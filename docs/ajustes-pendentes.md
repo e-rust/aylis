@@ -13,6 +13,20 @@ leitor NFC, um aparelho Bluetooth, um controle, um Mac, uma placa NVIDIA, outro 
 depois; os itens feitos que só esperam a confirmação dele são conferidos primeiro, pelo
 [roteiro de conferência](roteiro-de-conferencia.md), e saem daqui para os concluídos.
 
+**O designer de 04/12/2026: o form transparente e os ícones**
+
+Feito, esperando a conferência (roteiro, item 244; o porquê no histórico, seção 32):
+
+- o xadrez (ou branco, ou preto) atrás de um form ou frame transparente;
+- os ícones de pacote e os nomes de fonte do projeto sumiam do designer ao desfazer, ao refazer e
+  quando o arquivo do form mudava fora da IDE: o `Ui` do form é refeito nesses casos, e o novo
+  nascia sem eles.
+
+**A Landing de 04/12/2026: os projetos feitos com o Aylis**
+
+Feito, esperando a conferência (roteiro, item 245): a seção "Feitos com o Aylis", com o link do
+GitHub de cada projeto aberto. Falta publicar o site.
+
 **A IDE de 02/12/2026: o agente e as abas**
 
 Feito, sem commit, esperando a conferência (roteiro, item 243; o porquê no histórico, seção 31):

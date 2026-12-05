@@ -1718,6 +1718,13 @@ impl Ui {
         self.request_repaint();
     }
 
+    /// Os ícones registrados e os nomes de fonte de outro `Ui`: o designer refaz o `Ui` do form
+    /// ao desfazer e ao recarregar, e o novo precisa dos do projeto.
+    pub fn copy_assets_from(&mut self, other: &Ui) {
+        self.icons.extend(other.icons.iter().map(|(name, icon)| (name.clone(), icon.clone())));
+        self.font_names = other.font_names.clone();
+    }
+
     /// Registra um ícone a partir de caminhos SVG (`d`), na grade `size` × `size`.
     pub fn register_icon_svg(&mut self, name: &str, stroke: &str, fill: &str, size: f32) -> crate::Result<()> {
         let icon = crate::icons::Icon::from_svg(stroke, fill, size)
@@ -3137,6 +3144,20 @@ impl Ui {
             }
             None => 0.0,
         }
+    }
+
+    /// O fundo do controle cobre o que está atrás dele: a cor (a do tema ou o `fill` próprio)
+    /// é opaca e o desenho ocupa o retângulo todo. O designer põe um fundo atrás de um form
+    /// transparente por aqui.
+    pub fn covers_background(&self, id: ComponentId) -> bool {
+        let Some((component, cb)) = self.component(id).and_then(|c| c.control().map(|cb| (c, cb))) else { return false };
+        let mut classes = Vec::new();
+        component.class_chain(&mut classes);
+        let mut style = self.mixed_theme(self.theme_of(id), &classes).resolve(&classes, cb.style(), cb.state());
+        if let Some(fill) = cb.colors().fill {
+            style.fill = fill;
+        }
+        cb.opacity() >= 1.0 && component.opaque(&style) && component.clip_shape().is_none()
     }
 
     pub fn style_padding(&self, id: ComponentId) -> crate::geometry::Bounds {

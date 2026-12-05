@@ -2004,11 +2004,18 @@ fn ide_options(st: &crate::state::State) -> Value {
     let mut options = serde_json::Map::new();
     options.insert(MCP_LIVE_OPTION.into(), Value::Bool(st.mcp_live));
     options.insert(aylis_tools::settings::MCP_HEADLESS.into(), Value::Bool(aylis_tools::settings::mcp_headless()));
+    options.insert(crate::actions::BACKDROP_OPTION.into(), Value::from(st.backdrop.name()));
     Value::Object(options)
 }
 
 /// `set_project_setting` com `ide.<chave>`: uma opção da IDE (as mesmas das Opções → MCP).
 fn set_ide_option(state: &Shared, option: &str, value: &Value) -> Result<Value, String> {
+    // A única que não é de ligar e desligar.
+    if option == crate::actions::BACKDROP_OPTION {
+        let backdrop = value.as_str().and_then(crate::surface::Backdrop::from_name).ok_or_else(|| format!("ide.{option}: use checker, white ou black"))?;
+        crate::actions::set_backdrop(state, backdrop);
+        return Ok(Value::String(format!("ide.{option}: {}", backdrop.name())));
+    }
     let on = match value {
         Value::Bool(b) => *b,
         Value::String(t) => match t.trim().to_ascii_lowercase().as_str() {
@@ -2021,7 +2028,7 @@ fn set_ide_option(state: &Shared, option: &str, value: &Value) -> Result<Value, 
     match option {
         MCP_LIVE_OPTION => set_live(state, on),
         aylis_tools::settings::MCP_HEADLESS => aylis_tools::settings::set_flag(aylis_tools::settings::MCP_HEADLESS, on)?,
-        _ => return Err(format!("a IDE não tem a opção '{option}' (as que valem: ide.{MCP_LIVE_OPTION}, ide.{})", aylis_tools::settings::MCP_HEADLESS)),
+        _ => return Err(format!("a IDE não tem a opção '{option}' (as que valem: ide.{MCP_LIVE_OPTION}, ide.{}, ide.{})", aylis_tools::settings::MCP_HEADLESS, crate::actions::BACKDROP_OPTION)),
     }
     let text = format!("ide.{option}: {on}");
     state.borrow_mut().status = text.clone();

@@ -15,6 +15,61 @@ const CHIP: f32 = 160.0;
 const HANDLE: f32 = 7.0;
 const MARGIN: f32 = 28.0;
 
+/// O que aparece atrás de um form (ou frame) transparente no designer. Sem ele, ficava o fundo
+/// escuro da IDE, e o texto escuro do form sumia.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Backdrop {
+    /// O xadrez dos editores de imagem.
+    #[default]
+    Checker,
+    White,
+    Black,
+}
+
+impl Backdrop {
+    /// Na ordem em que as Opções mostram.
+    pub const ALL: [Backdrop; 3] = [Backdrop::Checker, Backdrop::White, Backdrop::Black];
+
+    /// O nome gravado na configuração.
+    pub fn name(self) -> &'static str {
+        match self {
+            Backdrop::Checker => "checker",
+            Backdrop::White => "white",
+            Backdrop::Black => "black",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|b| b.name() == name)
+    }
+
+    /// Pinta o fundo em `area` (coordenadas da superfície); só o que está em `view`.
+    fn paint(self, canvas: &mut dyn Canvas, area: RectF, view: RectF) {
+        let base = if self == Backdrop::Black { Color::BLACK } else { Color::WHITE };
+        canvas.fill_rect(area, 0.0, &Brush::Solid(base));
+        if self != Backdrop::Checker {
+            return;
+        }
+        // Uma linha tracejada por fileira, e não um retângulo por quadradinho (seriam milhares
+        // por quadro). O tamanho não segue o zoom, como nos editores de imagem.
+        const CELL: f32 = 8.0;
+        let (left, top) = (area.x.floor(), area.y.floor());
+        let (right, bottom) = (area.right().min(view.right()), area.bottom().min(view.bottom()));
+        let gray = Stroke::new(Color::rgb(0xDD, 0xDD, 0xDD), CELL).dashed(vec![CELL, CELL]);
+        // O começo do que aparece, sem mudar o desenho (um período são dois quadradinhos).
+        let skip = ((view.x - left) / (2.0 * CELL)).floor().max(0.0) * 2.0 * CELL;
+        let mut row = ((view.y - top) / CELL).floor().max(0.0) as i32;
+        while top + row as f32 * CELL < bottom {
+            let x = left + skip + if row % 2 == 0 { 0.0 } else { CELL };
+            let y = top + (row as f32 + 0.5) * CELL;
+            if x < right {
+                canvas.draw_line(PointF::new(x, y), PointF::new(right + CELL, y), &gray);
+            }
+            row += 1;
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 enum Drag {
     None,
@@ -628,6 +683,7 @@ impl Component for DesignSurface {
         let zoom = self.zoom();
         let mut st = self.state.borrow_mut();
         let pending = st.pending.clone();
+        let backdrop = st.backdrop;
         let doc = &mut st.doc;
         let form_rect = doc.rect_of(doc.root).unwrap_or_default();
         let work = RectF::new(0.0, 0.0, r.width, tray.map_or(r.height, |t| t.y));
@@ -670,6 +726,13 @@ impl Component for DesignSurface {
         }
         if device.is_none() {
             canvas.fill_rect(screen_form.offset(0.0, 6.0).inflate(2.0), 8.0, &Brush::Solid(Color::BLACK.with_opacity(0.25)));
+        }
+        // Atrás de um form transparente (um frame): o xadrez, ou a cor das Opções.
+        if !doc.is_data_module() && !doc.ui.covers_background(doc.root) {
+            canvas.save();
+            canvas.clip_round_rect(screen_form, rounded * zoom);
+            backdrop.paint(canvas, screen_form, work);
+            canvas.restore();
         }
         canvas.save();
         canvas.translate(self.origin.x, self.origin.y);

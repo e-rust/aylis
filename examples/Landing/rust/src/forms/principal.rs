@@ -49,5 +49,10 @@ impl FrmPrincipal {
             let _ = ui.show(form);
         }
     }
-}
 
+    /// "Ver no GitHub" de cada projeto: o endereço está na `tag_string` do botão.
+    pub fn abrir_projeto(&mut self, ui: &mut Ui, sender: ComponentId, _args: &EventArgs) {
+        let url = ui.control(sender).map(|c| c.tag_string().to_string()).unwrap_or_default();
+        let _ = aylis::controls::AppLink::open_url(ui, &url);
+    }
+}

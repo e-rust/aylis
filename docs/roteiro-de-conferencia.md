@@ -1343,6 +1343,19 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
        Gerenciador de Tarefas quando a sessão termina.
      *Esperado:* tudo como descrito.
 
+244. **O form transparente e os ícones no designer** (04/12). Na IDE:
+     - abra um frame com `fill: transparent`: o fundo é um xadrez claro, e os textos escuros se leem;
+     - em Ferramentas → Opções da IDE → Geral, troque para Branco e para Preto: o fundo muda, e a
+       escolha continua depois de reabrir a IDE;
+     - num form com botões de ícone (`fluent:...`), mude uma propriedade e desfaça (Ctrl+Z): os
+       ícones continuam.
+     *Esperado:* tudo como descrito, e os forms opacos iguais a antes.
+
+245. **Os projetos na Landing** (04/12). Abra a `Landing` e role até o fim: a seção "Feitos com o
+     Aylis" tem NoOBS, Myopsee, Lerdo, Reflex, audioroute e a IDE, e "Ver no GitHub" abre o
+     repositório de cada um.
+     *Esperado:* os seis cartões em três colunas (uma no celular), cada botão no projeto certo.
+
 ## Os ajustes de 08/11 que faltam conferir
 
 Cada um tem, nos pendentes ("Conferência de 08/11/2026" e "Achados e feitos na conferência de 08/11

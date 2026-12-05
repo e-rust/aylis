@@ -430,6 +430,12 @@ pub fn open_at(ui: &mut Ui, state: &Shared, ids: &Ids, tab: &str) {
     let splash = ui.add(CheckBox::new("Mostrar a tela de abertura ao iniciar a IDE"), general);
     ui.control_mut(splash).unwrap().set_align(Align::Top).set_height(30.0);
     let _ = ui.set_prop(splash, "checked", crate::splash::enabled());
+    // O fundo do designer atrás dos forms e frames transparentes.
+    let line = crate::dialogs::field(ui, general, "Fundo do form transparente no designer");
+    let _ = ui.set_prop(ui.children(line)[0], "width", 300.0);
+    let backdrop = crate::dialogs::combo(ui, line, &["Xadrez", "Branco", "Preto"], "");
+    let chosen = crate::surface::Backdrop::ALL.iter().position(|b| *b == state.borrow().backdrop).unwrap_or(0);
+    let _ = ui.set_prop(backdrop, "item_index", chosen as i64);
     let trusted_title = caption(ui, general, "Projetos confiáveis (compilam e executam sem perguntar)");
     ui.control_mut(trusted_title).unwrap().set_margins([0.0, 14.0, 0.0, 2.0]);
     let trusted = ui.add(Memo::new(aylis_tools::trust::list().join("\n")), general);
@@ -557,6 +563,10 @@ pub fn open_at(ui: &mut Ui, state: &Shared, ids: &Ids, tab: &str) {
         if result == aylis_core::ModalResult::Ok {
             let mut errors = Vec::new();
             apply_package_sources(ui, &sources, &mut errors);
+            let index = ui.get::<aylis_controls::ComboBox>(backdrop).map_or(0, |c| c.item_index.max(0) as usize);
+            if let Some(&b) = crate::surface::Backdrop::ALL.get(index).filter(|b| **b != state2.borrow().backdrop) {
+                crate::actions::set_backdrop(&state2, b);
+            }
             if !errors.is_empty() {
                 state2.borrow_mut().status = format!("⚠ {}", errors.join("; "));
             }

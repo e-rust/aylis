@@ -392,6 +392,8 @@ impl Document {
     /// Troca o conteúdo pelo layout JSON dado (desfazível).
     pub fn replace_json(&mut self, json: &str) -> Result<(), String> {
         let value: Value = serde_json::from_str(json).map_err(|e| format!("JSON inválido: {e}"))?;
+        // Os ícones que só o layout novo cita (o arquivo mudou no disco, um agente trocou).
+        crate::assetdialogs::register_icons_in(&mut self.ui, json);
         self.begin_change();
         if let Err(e) = self.replace(&value) {
             self.undo();
@@ -447,6 +449,8 @@ impl Document {
     fn replace(&mut self, document: &Value) -> Result<(), String> {
         let mut ui = new_document_ui(self.dark);
         ui.set_shared_theme(self.theme.clone());
+        // Os ícones e as fontes do projeto continuam (sumiam ao desfazer e ao recarregar).
+        ui.copy_assets_from(&self.ui);
         // Mantém o acesso aos arquivos do projeto (imagens) ao recarregar.
         if let Some(resources) = self.ui.services_mut().resources.take() {
             ui.services_mut().resources = Some(resources);

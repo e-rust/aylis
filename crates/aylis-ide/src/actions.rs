@@ -174,6 +174,15 @@ pub fn set_show_hidden(state: &Shared, on: bool) {
     update_config(SHOW_HIDDEN_OPTION, Value::Bool(on));
 }
 
+/// O fundo do designer atrás de um form transparente, guardado na configuração.
+pub const BACKDROP_OPTION: &str = "designer_backdrop";
+
+/// Troca o fundo atrás dos forms transparentes e guarda a escolha.
+pub fn set_backdrop(state: &Shared, backdrop: crate::surface::Backdrop) {
+    state.borrow_mut().backdrop = backdrop;
+    update_config(BACKDROP_OPTION, Value::from(backdrop.name()));
+}
+
 /// Lê os arquivos recentes guardados.
 pub fn load_config(state: &Shared) {
     let Some(path) = config_path() else { return };
@@ -181,6 +190,9 @@ pub fn load_config(state: &Shared) {
     let Ok(value) = serde_json::from_str::<Value>(&text) else { return };
     if let Some(on) = value[SHOW_HIDDEN_OPTION].as_bool() {
         state.borrow_mut().show_hidden = on;
+    }
+    if let Some(backdrop) = value[BACKDROP_OPTION].as_str().and_then(crate::surface::Backdrop::from_name) {
+        state.borrow_mut().backdrop = backdrop;
     }
     if let Some(list) = value["recent"].as_array() {
         state.borrow_mut().recent = list.iter().filter_map(Value::as_str).map(PathBuf::from).filter(|p| p.exists()).collect();

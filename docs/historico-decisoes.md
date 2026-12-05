@@ -634,3 +634,9 @@ Cinco pedidos para a IDE, decididos com o autor.
 | O MCP "ao vivo" atrapalha quem usa a IDE junto | Opção "Mostrar ao vivo o que o agente faz" (ligada por padrão, `ide.mcp_live` no `set_project_setting`). Desligada, o agente trabalha nos forms dele sem trocar a aba nem a seleção de quem usa a IDE; as mudanças aparecem quando o form é aberto. O código, os menus e o editor continuam na tela. |
 | Ver tudo o que está aberto nas abas e fechar as outras | No framework, no `TabStrip`: `show_list` (a lista das abas na ponta) e `tab_menu` (o menu de contexto com Fechar, Fechar as outras, as da direita e as da esquerda), desligados por padrão; os métodos `select_tab` e `close_tabs`. A IDE liga os dois nas abas dos forms e do código. |
 | Trabalhar com o MCP sem abrir a IDE | Opção do `aylis-tool mcp` (`mcp_headless` no `tools.json`, desligada por padrão): cada sessão do agente abre uma IDE sem janela (`aylis-ide --headless`), que aparece na lista das IDEs abertas e fecha quando a sessão termina. |
+
+## 32. O fundo do form transparente no designer (04/12)
+
+| Pedido | Decisão |
+|---|---|
+| Um frame transparente aparece com fundo preto no designer | Um xadrez atrás, como nos editores de imagem, com a escolha (xadrez, branco ou preto) em Opções da IDE → Geral (`ide.designer_backdrop` no `set_project_setting`). Só atrás do form que não é opaco; o app em execução não muda. |

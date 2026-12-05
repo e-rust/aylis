@@ -1,9 +1,9 @@
 {
   "_": "aylis-tool test-all: o resultado de cada alvo de teste do workspace (sem os tempos: duas rodadas boas dão o mesmo arquivo).",
   "summary": {
-    "targets": 422,
+    "targets": 423,
     "failed": 0,
-    "tests": 2142
+    "tests": 2146
   },
   "targets": {
     "abas/arrastar": {
@@ -1130,7 +1130,7 @@
     },
     "aylis-d2d/compare_skia": {
       "status": "ok",
-      "passed": 3,
+      "passed": 4,
       "failed": 0,
       "ignored": 1
     },
@@ -1449,6 +1449,12 @@
     "aylis-ide/assets": {
       "status": "ok",
       "passed": 4,
+      "failed": 0,
+      "ignored": 0
+    },
+    "aylis-ide/backdrop": {
+      "status": "ok",
+      "passed": 3,
       "failed": 0,
       "ignored": 0
     },

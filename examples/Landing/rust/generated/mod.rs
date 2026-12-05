@@ -21,6 +21,7 @@ pub fn register(ui: &mut Ui) {
     ui.register_handler("frmPrincipal.abrir_documentacao", aylis::prelude::instances::form_handler(FrmPrincipal::abrir_documentacao));
     ui.register_handler("frmPrincipal.experimentar", aylis::prelude::instances::form_handler(FrmPrincipal::experimentar));
     ui.register_handler("frmPrincipal.baixar", aylis::prelude::instances::form_handler(FrmPrincipal::baixar));
+    ui.register_handler("frmPrincipal.abrir_projeto", aylis::prelude::instances::form_handler(FrmPrincipal::abrir_projeto));
     ui.register_form_class("frmDocumentacao", FrmDocumentacao::bind);
     ui.register_handler("frmDocumentacao.form_show", aylis::prelude::instances::form_handler(FrmDocumentacao::form_show));
     ui.register_handler("frmDocumentacao.navegar", aylis::prelude::instances::form_handler(FrmDocumentacao::navegar));

@@ -150,6 +150,8 @@ pub struct State {
     /// Exibir → Mostrar componentes escondidos (vale para todos os forms abertos; ligado por
     /// padrão: os escondidos ficam translúcidos, selecionados ou não).
     pub show_hidden: bool,
+    /// O que o designer mostra atrás de um form transparente (Opções → Geral).
+    pub backdrop: crate::surface::Backdrop,
     /// Propriedades expandidas no Object Inspector (margins, padding).
     pub expanded: std::collections::HashSet<String>,
     /// Pedido de fechar a IDE já confirmado (não pergunta de novo).
@@ -237,6 +239,7 @@ impl Default for State {
             trace_events: false,
             show_messages: false,
             show_hidden: true,
+            backdrop: Default::default(),
             expanded: Default::default(),
             quit_confirmed: false,
             leave_warned: false,

@@ -223,3 +223,20 @@ fn the_cost_of_watermarks_in_opacity_layers() {
         println!("Direct2D, 52 células 1920 × 1080, {name}: {best:.1} ms por quadro (o melhor de 10, com a cópia da GPU para a CPU)");
     }
 }
+
+/// O xadrez do designer (uma linha tracejada por fileira) cai no pixel nos dois: só as duas
+/// cores, e o mesmo desenho.
+#[test]
+fn a_checkerboard_of_dashed_lines_is_the_same_in_both() {
+    let (d2d, skia) = both(W, H, |c| {
+        let gray = aylis_core::Stroke::new(Color::rgb(0xDD, 0xDD, 0xDD), 8.0).dashed(vec![8.0, 8.0]);
+        for row in 0..H / 8 {
+            let x = if row % 2 == 0 { 0.0 } else { 8.0 };
+            let y = row as f32 * 8.0 + 4.0;
+            c.draw_line(PointF::new(x, y), PointF::new(W as f32 + 8.0, y), &gray);
+        }
+    });
+    let colors: std::collections::BTreeSet<u8> = d2d.chunks(4).map(|p| p[0]).collect();
+    assert_eq!(colors, [0xDD, 0xFF].into());
+    assert!(d2d == skia, "o Direct2D e o Skia desenham diferente");
+}

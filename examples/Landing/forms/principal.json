@@ -86,6 +86,15 @@
           },
           "grdRecursos": {
             "columns": 1
+          },
+          "lblProjetosTitulo": {
+            "font_size": 24
+          },
+          "secProjetos": {
+            "padding": [20, 32, 20, 24]
+          },
+          "grdProjetos": {
+            "columns": 1
           }
         }
       },
@@ -112,6 +121,9 @@
             "columns": 3
           },
           "grdRecursos": {
+            "columns": 2
+          },
+          "grdProjetos": {
             "columns": 2
           }
         }
@@ -2147,6 +2159,425 @@
                         "delay": 0.2,
                         "easing": "out_cubic",
                         "trigger": "appear"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "class": "Layout",
+            "name": "secProjetos",
+            "height": 579,
+            "align": "top",
+            "padding": [56, 40, 56, 24],
+            "max_width": 1180,
+            "auto_size": true,
+            "children": [
+              {
+                "class": "Label",
+                "name": "lblProjetosContador",
+                "text": "Código aberto",
+                "bold": true,
+                "color": "#FF8A3D",
+                "letter_spacing": 1.5,
+                "text_case": "upper",
+                "height": 40,
+                "align": "top",
+                "font_size": 22
+              },
+              {
+                "class": "Label",
+                "name": "lblProjetosTitulo",
+                "text": "Feitos com o Aylis",
+                "wrap": true,
+                "bold": true,
+                "height": 43,
+                "align": "top",
+                "margins": [0, 0, 0, 24],
+                "auto_size": true,
+                "font_size": 32
+              },
+              {
+                "class": "GridLayout",
+                "name": "grdProjetos",
+                "columns": 3,
+                "gap": 16,
+                "row_height": 196,
+                "height": 408,
+                "align": "top",
+                "auto_size": true,
+                "children": [
+                  {
+                    "class": "Card",
+                    "name": "crdProjNoOBS",
+                    "fill": "#181B25",
+                    "radius": 14,
+                    "children": [
+                      {
+                        "class": "Layout",
+                        "name": "lytProjNoOBS",
+                        "height": 40,
+                        "align": "top",
+                        "margins": [0, 0, 0, 8],
+                        "children": [
+                          {
+                            "class": "Image",
+                            "name": "imgProjNoOBS",
+                            "image": "assets/images/projetos/noobs.png",
+                            "width": 40,
+                            "align": "left",
+                            "margins": [0, 0, 12, 0]
+                          },
+                          {
+                            "class": "Label",
+                            "name": "lblProjNoOBS",
+                            "text": "NoOBS",
+                            "bold": true,
+                            "color": "#4CA3F5",
+                            "align": "client",
+                            "font_size": 20
+                          }
+                        ]
+                      },
+                      {
+                        "class": "Layout",
+                        "name": "lytProjNoOBSLink",
+                        "height": 34,
+                        "align": "bottom",
+                        "children": [
+                          {
+                            "class": "Button",
+                            "name": "btnProjNoOBS",
+                            "text": "Ver no GitHub",
+                            "width": 140,
+                            "align": "left",
+                            "style": "outline",
+                            "accent_color": "#FF8A3D",
+                            "tag_string": "https://github.com/e-rust/noobs",
+                            "accessible_name": "Ver NoOBS no GitHub",
+                            "on_click": "abrir_projeto"
+                          }
+                        ]
+                      },
+                      {
+                        "class": "Label",
+                        "name": "lblProjNoOBSTexto",
+                        "text": "Gravador de tela para Windows, com captura própria e sem instalar o OBS.",
+                        "wrap": true,
+                        "color": "#A7ADBD",
+                        "align": "client"
+                      }
+                    ]
+                  },
+                  {
+                    "class": "Card",
+                    "name": "crdProjMyopsee",
+                    "fill": "#181B25",
+                    "radius": 14,
+                    "children": [
+                      {
+                        "class": "Layout",
+                        "name": "lytProjMyopsee",
+                        "height": 40,
+                        "align": "top",
+                        "margins": [0, 0, 0, 8],
+                        "children": [
+                          {
+                            "class": "Image",
+                            "name": "imgProjMyopsee",
+                            "image": "assets/images/projetos/myopsee.png",
+                            "width": 40,
+                            "align": "left",
+                            "margins": [0, 0, 12, 0]
+                          },
+                          {
+                            "class": "Label",
+                            "name": "lblProjMyopsee",
+                            "text": "Myopsee",
+                            "bold": true,
+                            "color": "#3DDC84",
+                            "align": "client",
+                            "font_size": 20
+                          }
+                        ]
+                      },
+                      {
+                        "class": "Layout",
+                        "name": "lytProjMyopseeLink",
+                        "height": 34,
+                        "align": "bottom",
+                        "children": [
+                          {
+                            "class": "Button",
+                            "name": "btnProjMyopsee",
+                            "text": "Ver no GitHub",
+                            "width": 140,
+                            "align": "left",
+                            "style": "outline",
+                            "accent_color": "#FF8A3D",
+                            "tag_string": "https://github.com/e-rust/myopsee",
+                            "accessible_name": "Ver Myopsee no GitHub",
+                            "on_click": "abrir_projeto"
+                          }
+                        ]
+                      },
+                      {
+                        "class": "Label",
+                        "name": "lblProjMyopseeTexto",
+                        "text": "Grava câmeras RTSP e DVRIP, detecta eventos e controla o PTZ, no Windows e no Android.",
+                        "wrap": true,
+                        "color": "#A7ADBD",
+                        "align": "client"
+                      }
+                    ]
+                  },
+                  {
+                    "class": "Card",
+                    "name": "crdProjLerdo",
+                    "fill": "#181B25",
+                    "radius": 14,
+                    "children": [
+                      {
+                        "class": "Layout",
+                        "name": "lytProjLerdo",
+                        "height": 40,
+                        "align": "top",
+                        "margins": [0, 0, 0, 8],
+                        "children": [
+                          {
+                            "class": "Image",
+                            "name": "imgProjLerdo",
+                            "image": "assets/images/projetos/lerdo.png",
+                            "width": 40,
+                            "align": "left",
+                            "margins": [0, 0, 12, 0]
+                          },
+                          {
+                            "class": "Label",
+                            "name": "lblProjLerdo",
+                            "text": "Lerdo",
+                            "bold": true,
+                            "color": "#B78CFF",
+                            "align": "client",
+                            "font_size": 20
+                          }
+                        ]
+                      },
+                      {
+                        "class": "Layout",
+                        "name": "lytProjLerdoLink",
+                        "height": 34,
+                        "align": "bottom",
+                        "children": [
+                          {
+                            "class": "Button",
+                            "name": "btnProjLerdo",
+                            "text": "Ver no GitHub",
+                            "width": 140,
+                            "align": "left",
+                            "style": "outline",
+                            "accent_color": "#FF8A3D",
+                            "tag_string": "https://github.com/e-rust/lerdo",
+                            "accessible_name": "Ver Lerdo no GitHub",
+                            "on_click": "abrir_projeto"
+                          }
+                        ]
+                      },
+                      {
+                        "class": "Label",
+                        "name": "lblProjLerdoTexto",
+                        "text": "Treina classificação e detecção em imagens e entrega o modelo em ONNX.",
+                        "wrap": true,
+                        "color": "#A7ADBD",
+                        "align": "client"
+                      }
+                    ]
+                  },
+                  {
+                    "class": "Card",
+                    "name": "crdProjReflex",
+                    "fill": "#181B25",
+                    "radius": 14,
+                    "children": [
+                      {
+                        "class": "Layout",
+                        "name": "lytProjReflex",
+                        "height": 40,
+                        "align": "top",
+                        "margins": [0, 0, 0, 8],
+                        "children": [
+                          {
+                            "class": "Image",
+                            "name": "imgProjReflex",
+                            "image": "assets/images/projetos/reflex.png",
+                            "width": 40,
+                            "align": "left",
+                            "margins": [0, 0, 12, 0]
+                          },
+                          {
+                            "class": "Label",
+                            "name": "lblProjReflex",
+                            "text": "Reflex",
+                            "bold": true,
+                            "color": "#FFC24B",
+                            "align": "client",
+                            "font_size": 20
+                          }
+                        ]
+                      },
+                      {
+                        "class": "Layout",
+                        "name": "lytProjReflexLink",
+                        "height": 34,
+                        "align": "bottom",
+                        "children": [
+                          {
+                            "class": "Button",
+                            "name": "btnProjReflex",
+                            "text": "Ver no GitHub",
+                            "width": 140,
+                            "align": "left",
+                            "style": "outline",
+                            "accent_color": "#FF8A3D",
+                            "tag_string": "https://github.com/e-rust/reflex",
+                            "accessible_name": "Ver Reflex no GitHub",
+                            "on_click": "abrir_projeto"
+                          }
+                        ]
+                      },
+                      {
+                        "class": "Label",
+                        "name": "lblProjReflexTexto",
+                        "text": "Controle remoto de tela para Windows, para administrar máquinas na rede local.",
+                        "wrap": true,
+                        "color": "#A7ADBD",
+                        "align": "client"
+                      }
+                    ]
+                  },
+                  {
+                    "class": "Card",
+                    "name": "crdProjAudioroute",
+                    "fill": "#181B25",
+                    "radius": 14,
+                    "children": [
+                      {
+                        "class": "Layout",
+                        "name": "lytProjAudioroute",
+                        "height": 40,
+                        "align": "top",
+                        "margins": [0, 0, 0, 8],
+                        "children": [
+                          {
+                            "class": "Image",
+                            "name": "imgProjAudioroute",
+                            "image": "assets/images/projetos/audioroute.png",
+                            "width": 40,
+                            "align": "left",
+                            "margins": [0, 0, 12, 0]
+                          },
+                          {
+                            "class": "Label",
+                            "name": "lblProjAudioroute",
+                            "text": "audioroute",
+                            "bold": true,
+                            "color": "#FF6F91",
+                            "align": "client",
+                            "font_size": 20
+                          }
+                        ]
+                      },
+                      {
+                        "class": "Layout",
+                        "name": "lytProjAudiorouteLink",
+                        "height": 34,
+                        "align": "bottom",
+                        "children": [
+                          {
+                            "class": "Button",
+                            "name": "btnProjAudioroute",
+                            "text": "Ver no GitHub",
+                            "width": 140,
+                            "align": "left",
+                            "style": "outline",
+                            "accent_color": "#FF8A3D",
+                            "tag_string": "https://github.com/e-rust/audioroute",
+                            "accessible_name": "Ver audioroute no GitHub",
+                            "on_click": "abrir_projeto"
+                          }
+                        ]
+                      },
+                      {
+                        "class": "Label",
+                        "name": "lblProjAudiorouteTexto",
+                        "text": "Liga microfones e saídas de som com cabos virtuais, até entre computadores da rede.",
+                        "wrap": true,
+                        "color": "#A7ADBD",
+                        "align": "client"
+                      }
+                    ]
+                  },
+                  {
+                    "class": "Card",
+                    "name": "crdProjAylis",
+                    "fill": "#181B25",
+                    "radius": 14,
+                    "children": [
+                      {
+                        "class": "Layout",
+                        "name": "lytProjAylis",
+                        "height": 40,
+                        "align": "top",
+                        "margins": [0, 0, 0, 8],
+                        "children": [
+                          {
+                            "class": "Image",
+                            "name": "imgProjAylis",
+                            "image": "assets/images/projetos/aylis.png",
+                            "width": 40,
+                            "align": "left",
+                            "margins": [0, 0, 12, 0]
+                          },
+                          {
+                            "class": "Label",
+                            "name": "lblProjAylis",
+                            "text": "IDE do Aylis",
+                            "bold": true,
+                            "color": "#FF8A3D",
+                            "align": "client",
+                            "font_size": 20
+                          }
+                        ]
+                      },
+                      {
+                        "class": "Layout",
+                        "name": "lytProjAylisLink",
+                        "height": 34,
+                        "align": "bottom",
+                        "children": [
+                          {
+                            "class": "Button",
+                            "name": "btnProjAylis",
+                            "text": "Ver no GitHub",
+                            "width": 140,
+                            "align": "left",
+                            "style": "outline",
+                            "accent_color": "#FF8A3D",
+                            "tag_string": "https://github.com/e-rust/aylis",
+                            "accessible_name": "Ver IDE do Aylis no GitHub",
+                            "on_click": "abrir_projeto"
+                          }
+                        ]
+                      },
+                      {
+                        "class": "Label",
+                        "name": "lblProjAylisTexto",
+                        "text": "O designer, o editor de código e o depurador, feitos com o próprio Aylis.",
+                        "wrap": true,
+                        "color": "#A7ADBD",
+                        "align": "client"
                       }
                     ]
                   }
