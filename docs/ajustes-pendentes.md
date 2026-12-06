@@ -70,7 +70,7 @@ Feito também, esperando a conferência (roteiro, item 249), o pedido do autor d
   página (`locales/`) e as 290 páginas da documentação traduzidas nas 11 línguas, conferidas
   por programa (código entre crases, links, marcas do Markdown e `{0}` iguais ao original).
   A escolha do seletor não fica guardada: ao recarregar, vale de novo o idioma do navegador.
-  Falta publicar o site.
+  Publicado no site com a 0.17.0.
 
 **O designer de 04/12/2026: o form transparente e os ícones**
 
@@ -84,7 +84,7 @@ Feito, esperando a conferência (roteiro, item 244; o porquê no histórico, se�
 **A Landing de 04/12/2026: os projetos feitos com o Aylis**
 
 Feito, esperando a conferência (roteiro, item 245): a seção "Feitos com o Aylis", com o link do
-GitHub de cada projeto aberto. Falta publicar o site.
+GitHub de cada projeto aberto. Publicado no site com a 0.16.2.
 
 **A IDE de 02/12/2026: o agente e as abas**
 
