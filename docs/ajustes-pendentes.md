@@ -13,6 +13,65 @@ leitor NFC, um aparelho Bluetooth, um controle, um Mac, uma placa NVIDIA, outro 
 depois; os itens feitos que só esperam a confirmação dele são conferidos primeiro, pelo
 [roteiro de conferência](roteiro-de-conferencia.md), e saem daqui para os concluídos.
 
+**A aba escondida de 06/12/2026 (pedido do Lerdo)**
+
+Feito, esperando a conferência (roteiro, item 250): o `tab_visible` do `TabItem` (ligado por
+padrão). Desligado, a aba sai da barra do `TabControl` (pintura, clique, Ctrl+Tab, setas, o dedo
+e a acessibilidade), mas continua contando no `tab_index`; escolher uma escondida pelo código vai
+à próxima que aparece, e esconder a aba à vista passa a página para a próxima. No designer,
+todas aparecem (a escondida ainda é editada lá). Não é o
+`visible`: esse o `TabControl` liga só na página à vista. Teste:
+`more_controls::a_hidden_tab_leaves_the_tab_bar`.
+
+**A compilação de 06/12/2026: a barra pelas unidades e a limpeza com pouco disco**
+
+Feito, esperando a conferência (roteiro, itens 247 e 248):
+
+- **A barra pelas unidades:** a barra de progresso da compilação em Rust deixou de estimar
+  pelo tempo da última vez (que falhava quando a compilação mudava de tamanho, como ao atualizar
+  o Aylis) e usa o contador do próprio cargo (`CARGO_TERM_PROGRESS_WHEN=always`): as unidades
+  prontas e o total desta compilação, sem as que já estavam prontas. O cargo sabe exatamente
+  quais unidades esta compilação refaz, então não se guarda a lista da última vez. Nas outras
+  linguagens, que não contam unidades, fica o tempo.
+- **A limpeza com pouco disco:** `cleanup_min_free_gb` nas Opções (padrão 10 GB; 0 desliga).
+  Abaixo disso, a limpeza automática (antes de cada compilação e ao abrir a IDE) não espera a
+  hora e, depois das regras de dias, apaga o usado há mais tempo até o disco voltar ao mínimo;
+  o usado na última hora fica.
+
+**A tradução de 06/12/2026: o mecanismo do framework e a Landing nos 12 idiomas**
+
+Feito, esperando a conferência (roteiro, item 246; o porquê no histórico, seção 33): o plural
+(`tr_plural`, regras do CLDR), a tradução de um componente só (`@frmX.comp.prop`), a nota e a
+marca de revisão no arquivo de tradução, os valores das mensagens montadas sem tradução, os
+formatos de número e data de cada idioma, as mensagens do Aylis nos 12 idiomas e o `tr` nos 7
+clientes.
+
+O peso das mensagens do Aylis nos 12 idiomas: os 11 catálogos (`aylis-core/resources/messages`)
+vão no binário com `include_str!`, 171 KB de JSON (33 KB com gzip, 29 KB com brotli, como a
+página chega ao navegador); antes, o inglês e o espanhol eram tabelas no código, ~26 KB. Só o
+do idioma escolhido é lido, na primeira mensagem. Se pesar no wasm, a saída é a mesma dos
+arquivos sob demanda abaixo: na web, baixar só o catálogo do idioma.
+
+Feito também, esperando a conferência (roteiro, item 249), o pedido do autor de 06/12:
+
+- **O idioma do usuário ao abrir:** `locale_auto` no projeto (Projeto → Opções), e o app abre
+  no idioma mais próximo do sistema ou do navegador, entre os `locales/` dele
+  (`aylis_project::i18n::app_language`); desligado, nada muda.
+- **Arquivos sob demanda na web:** `publish.web_on_demand` no projeto. As pastas marcadas ficam
+  fora do wasm, a publicação as põe ao lado da página e o app as baixa quando pede
+  (`Ui::load_asset`); nas outras plataformas, vão dentro do app como sempre. Na Landing, o
+  `assets/docs-i18n` (13,8 MB nas 11 línguas) sai do wasm; cada língua é baixada só ao abrir a
+  documentação nela: ~1 MB a 1,8 MB, 280 KB a 350 KB com gzip.
+- **A documentação por trechos:** o `aylis-tool docs` divide as páginas em títulos, parágrafos,
+  itens e células (6519 trechos), e cada trecho é uma chave de `docs/i18n/<língua>.json`; ao
+  refazer, só o que mudou fica sem tradução (`aylis-tool docs --missing` lista). As páginas
+  traduzidas vão para `assets/docs-i18n/<língua>.json`.
+- **A Landing:** o seletor dos 12 idiomas no topo da página e da documentação; os textos da
+  página (`locales/`) e as 290 páginas da documentação traduzidas nas 11 línguas, conferidas
+  por programa (código entre crases, links, marcas do Markdown e `{0}` iguais ao original).
+  A escolha do seletor não fica guardada: ao recarregar, vale de novo o idioma do navegador.
+  Falta publicar o site.
+
 **O designer de 04/12/2026: o form transparente e os ícones**
 
 Feito, esperando a conferência (roteiro, item 244; o porquê no histórico, seção 32):

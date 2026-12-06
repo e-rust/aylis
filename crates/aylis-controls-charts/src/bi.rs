@@ -21,13 +21,7 @@ pub fn format_number(v: f64, decimals: usize, locale: &LocaleInfo) -> String {
     }
     let text = format!("{:.*}", decimals, v.abs());
     let (int, frac) = text.split_once('.').unwrap_or((&text, ""));
-    let mut grouped = String::new();
-    for (i, c) in int.chars().enumerate() {
-        if i > 0 && (int.len() - i) % 3 == 0 {
-            grouped.push(locale.thousand_separator);
-        }
-        grouped.push(c);
-    }
+    let grouped = locale.group_digits(int);
     let sign = if v < 0.0 && text.chars().any(|c| c != '0' && c != '.') { "-" } else { "" };
     if frac.is_empty() { format!("{sign}{grouped}") } else { format!("{sign}{grouped}{}{frac}", locale.decimal_separator) }
 }

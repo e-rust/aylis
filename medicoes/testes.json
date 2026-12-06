@@ -1,9 +1,9 @@
 {
   "_": "aylis-tool test-all: o resultado de cada alvo de teste do workspace (sem os tempos: duas rodadas boas dão o mesmo arquivo).",
   "summary": {
-    "targets": 423,
-    "failed": 0,
-    "tests": 2146
+    "targets": 424,
+    "failed": 1,
+    "tests": 2164
   },
   "targets": {
     "abas/arrastar": {
@@ -80,7 +80,7 @@
     },
     "aylis-build/build": {
       "status": "ok",
-      "passed": 13,
+      "passed": 14,
       "failed": 0,
       "ignored": 0
     },
@@ -488,7 +488,7 @@
     },
     "aylis-controls/memo_scroll": {
       "status": "ok",
-      "passed": 10,
+      "passed": 11,
       "failed": 0,
       "ignored": 0
     },
@@ -512,7 +512,7 @@
     },
     "aylis-controls/more_controls": {
       "status": "ok",
-      "passed": 26,
+      "passed": 27,
       "failed": 0,
       "ignored": 0
     },
@@ -1041,6 +1041,12 @@
     "aylis-core/pinch": {
       "status": "ok",
       "passed": 1,
+      "failed": 0,
+      "ignored": 0
+    },
+    "aylis-core/plural": {
+      "status": "ok",
+      "passed": 5,
       "failed": 0,
       "ignored": 0
     },
@@ -1580,7 +1586,7 @@
     },
     "aylis-ide/lib": {
       "status": "ok",
-      "passed": 48,
+      "passed": 49,
       "failed": 0,
       "ignored": 1
     },
@@ -1934,7 +1940,7 @@
     },
     "aylis-project/i18n": {
       "status": "ok",
-      "passed": 3,
+      "passed": 5,
       "failed": 0,
       "ignored": 0
     },
@@ -2186,7 +2192,7 @@
     },
     "aylis-tools/lib": {
       "status": "ok",
-      "passed": 198,
+      "passed": 204,
       "failed": 0,
       "ignored": 1
     },
@@ -2426,7 +2432,7 @@
     },
     "landing/lib": {
       "status": "ok",
-      "passed": 2,
+      "passed": 3,
       "failed": 0,
       "ignored": 0
     },

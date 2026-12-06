@@ -9,14 +9,20 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-aylis-core = { version = "0.16.2", path = "../aylis-core" }
-aylis-vector = { version = "0.16.2", path = "../aylis-vector" }
-aylis-json = { version = "0.16.2", path = "../aylis-json" }
-aylis-build = { version = "0.16.2", path = "../aylis-build" }
+aylis-core = { version = "0.17.0", path = "../aylis-core" }
+aylis-vector = { version = "0.17.0", path = "../aylis-vector" }
+aylis-json = { version = "0.17.0", path = "../aylis-json" }
+aylis-build = { version = "0.17.0", path = "../aylis-build" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 # Para atualizar o Cargo.toml de projetos antigos sem perder comentários e edições.
 toml_edit = "0.25"
+
+# Os idiomas do sistema (`locale_auto`): no navegador, os do `navigator.languages`.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+sys-locale = "0.3"
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+sys-locale = { version = "0.3", features = ["js"] }
 
 # A junção `.aylis/sdk` do projeto até o aylis instalado (sem administrador, sem shell).
 [target.'cfg(windows)'.dependencies]

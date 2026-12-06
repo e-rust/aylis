@@ -19,9 +19,13 @@
   ],
   "theme": "Aylis Dark",
   "locale": "pt-BR",
+  "locale_auto": true,
   "publish": {
     "app_name": "Aylis",
-    "icon": "icon.png"
+    "icon": "icon.png",
+    "web_on_demand": [
+      "assets/docs-i18n"
+    ]
   },
   "render": {
     "windows": "d2d",

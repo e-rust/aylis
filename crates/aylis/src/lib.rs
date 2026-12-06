@@ -64,7 +64,7 @@ pub use aylis_controls as controls;
 pub use aylis_core as core;
 /// O texto no idioma do app de qualquer lugar e thread (o mesmo dicionário do `ui.tr`):
 /// `aylis::tr("Gravando")`, `aylis::tr_with("{0} de {1}", &[&a, &b])`.
-pub use aylis_core::{tr, tr_with};
+pub use aylis_core::{tr, tr_plural, tr_plural_with, tr_with};
 
 /// Utilitários de texto para o app: [`text::fold`] (sem acento e sem maiúscula, para comparar
 /// numa busca), a mesma função do `AutoComplete` e da `CommandPalette`.
@@ -77,12 +77,12 @@ pub mod text {
 /// [`Application::set_language`] faz isto e traduz a tela.
 pub fn load_translations(embedded: &EmbeddedProject, language: &str) {
     aylis_core::messages::set_language(language);
-    let map = aylis_project::Bundle::parse(embedded.bundle)
+    let catalog = aylis_project::Bundle::parse(embedded.bundle)
         .ok()
         .and_then(|b| aylis_project::Files::Bundle(b).read(&aylis_project::i18n::locale_file(language)))
-        .map(|text| aylis_project::i18n::parse(&String::from_utf8_lossy(&text)))
-        .unwrap_or_default();
-    aylis_core::i18n::set_dictionary(map);
+        .map(|text| aylis_project::i18n::parse(language, &String::from_utf8_lossy(&text)))
+        .unwrap_or_else(|| aylis_core::i18n::Catalog { language: language.to_string(), ..Default::default() });
+    aylis_core::i18n::set_app_catalog(&catalog);
 }
 /// O serviço em segundo plano: a lógica sem tela do projeto (`src/background.rs`).
 pub use aylis_core::background;

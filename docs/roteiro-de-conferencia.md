@@ -1356,6 +1356,52 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
      repositório de cada um.
      *Esperado:* os seis cartões em três colunas (uma no celular), cada botão no projeto certo.
 
+246. **A tradução aperfeiçoada** (06/12). Num projeto com um `locales/ru.json` (ou pelo MCP,
+     `set_translations`):
+     - no código, `ui.tr_plural(n, "{0} arquivo", "{0} arquivos")`; em Projeto → Traduções →
+       Atualizar textos, o russo mostra quatro linhas para esse texto (`one`, `few`, `many`,
+       `other`); traduzidas, o app mostra 1 файл, 3 файла, 5 файлов, 21 файл;
+     - no designer, corrija um texto já traduzido: na aba, ele aparece com ⚠ e a dica diz o
+       texto de antes; aplicar uma tradução tira a marca;
+     - em `locales/en-US.json`, `"@frmPrincipal.btnSalvar.text": "Store"` muda só esse botão;
+     - com o idioma em alemão, um `DateEdit` mostra `dd.mm.yyyy` e a semana na segunda, e um
+       `MessageDialog` com Sim/Não/Cancelar mostra Ja/Nein/Abbrechen; em hindi, um valor
+       grande sai `12,34,567`.
+     *Esperado:* tudo como descrito, e os projetos em português, inglês e espanhol iguais a
+     antes.
+
+247. **A barra da compilação pelas unidades** (06/12). Na IDE, num projeto em Rust, mude algo
+     que recompile o Aylis (ou apague a pasta do projeto no `target`) e Executar.
+     *Esperado:* a barra de status diz "Executando… 1 min 10 s · 120 de 300 unidades (40%)", e a
+     barra sobe conforme o cargo termina as unidades (as que já estavam prontas não contam). Sem
+     unidades a compilar, nenhuma barra; nas outras linguagens, a barra pelo tempo da última vez,
+     como antes.
+
+248. **A limpeza com pouco disco** (06/12). Em Ferramentas → Opções da IDE → Rust e Python, o
+     campo "Espaço livre mínimo no disco (GB)" (padrão 10). Ponha um valor maior que o livre no
+     disco da pasta de compilação (no F:, por exemplo, o livre + 2) e Executar um projeto.
+     *Esperado:* nas Mensagens, "limpeza do target por falta de espaço: N unidades, M MB (livres
+     agora: X GB)", com o espaço solto saindo do que foi usado há mais tempo (o projeto aberto
+     não recompila tudo); de volta ao valor normal, a limpeza volta a ser de hora em hora. Com 0,
+     nunca limpa por espaço.
+
+249. **A Landing nos 12 idiomas** (06/12). Publique a Landing (`aylis-tool publish
+     examples/Landing/Landing.aylisproj --target web --out <página>`, depois `ide-web` e `demos`)
+     e abra com o navegador em inglês (ou outro dos 12).
+     *Esperado:* a página abre em inglês; o seletor no topo troca o idioma (a página toda, na
+     hora; o árabe espelhado). Na Documentação, o índice, a trilha, "Anterior"/"Próxima" e as
+     páginas no idioma escolhido, com as imagens; a busca acha pelo texto traduzido; o seletor da
+     documentação troca e o da página principal acompanha. Nas ferramentas do navegador, o
+     `assets/docs-i18n/<língua>.json` só é baixado ao abrir a documentação nesse idioma, e o
+     português não baixa nada. A publicação diz "assets/docs-i18n: 11 arquivo(s) ao lado da
+     página". No celular, o seletor fica só na página principal.
+
+250. **A aba escondida** (06/12). Num form com um `TabControl` de três abas, ponha
+     `tab_visible` desligado na do meio e execute.
+     *Esperado:* a barra mostra duas abas; Ctrl+Tab e as setas pulam a escondida; escolher a
+     escondida pelo `tab_index` mostra a seguinte; desligar o `tab_visible` da aba à vista
+     passa a página para a próxima. No designer, a aba escondida continua na barra (para editar o conteúdo dela).
+
 ## Os ajustes de 08/11 que faltam conferir
 
 Cada um tem, nos pendentes ("Conferência de 08/11/2026" e "Achados e feitos na conferência de 08/11

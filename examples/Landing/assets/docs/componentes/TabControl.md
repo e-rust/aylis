@@ -2,7 +2,7 @@
 
 ![TabControl](img/TabControl.png)
 
-Abas: os filhos são `TabItem`s, cada um uma página; só a de `tab_index` aparece. Clique numa aba (ou Ctrl+Tab com o foco) troca; `on_change` traz o índice. Sem `show_tabs`, só as páginas, sem barra nem moldura (como um `PageControl` com as abas escondidas): a tela tem a própria navegação e troca a página pelo `tab_index`; no designer aparece uma página por vez.
+Abas: os filhos são `TabItem`s, cada um uma página; só a de `tab_index` aparece. Clique numa aba (ou Ctrl+Tab com o foco) troca; `on_change` traz o índice. Uma aba com `tab_visible` desligado sai da barra (e da troca pelo teclado, pelo dedo e pela acessibilidade), mas continua contando no `tab_index`. Sem `show_tabs`, só as páginas, sem barra nem moldura (como um `PageControl` com as abas escondidas): a tela tem a própria navegação e troca a página pelo `tab_index`; no designer aparece uma página por vez.
 
 **Paleta:** Layouts · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 

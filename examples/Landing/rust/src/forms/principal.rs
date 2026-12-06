@@ -17,6 +17,8 @@ impl FrmPrincipal {
     /// fora do wasm da página, que abre rápido. Fora do navegador, o `Model3D` de verdade.
     pub fn abrir(&mut self, ui: &mut Ui, sender: ComponentId, args: &EventArgs) {
         let _ = (sender, args);
+        // O seletor no idioma em que a página abriu (o do navegador, se traduzido).
+        let _ = ui.set_prop(self.cbxIdioma.id, "item_index", crate::idioma_atual() as i64);
         #[cfg(target_arch = "wasm32")]
         {
             let _ = ui.set_prop(self.wbLingote.id, "url", "demos/3d/index.html?class=Model3D&scene=ingot&fill=1&bg=0F1117".to_string());
@@ -47,6 +49,13 @@ impl FrmPrincipal {
     pub fn abrir_documentacao(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
         if let Ok(form) = FrmDocumentacao::create(ui) {
             let _ = ui.show(form);
+        }
+    }
+
+    /// O seletor de idioma: a página (e a documentação, ao abrir) no idioma escolhido.
+    pub fn trocar_idioma(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        if let Ok(PropValue::Int(i)) = ui.get_prop(self.cbxIdioma.id, "item_index") {
+            crate::trocar_idioma(ui, i.max(0) as usize);
         }
     }
 

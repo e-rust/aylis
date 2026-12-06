@@ -1100,40 +1100,36 @@ thread_local! {
     /// O `value_format` do gráfico sendo pintado (e os separadores do idioma): a pintura é uma
     /// por vez, na thread da interface, e assim cada desenho de número (eixos, dicas, fatias)
     /// segue o formato sem levá-lo por todas as funções.
-    static FORMAT: std::cell::RefCell<(String, char, char)> = std::cell::RefCell::new((String::new(), ',', '.'));
+    static FORMAT: std::cell::RefCell<(String, char, char, [u8; 2])> = std::cell::RefCell::new((String::new(), ',', '.', [3, 3]));
 }
 
 /// Usa o formato do gráfico nos números desenhados a partir daqui.
 fn set_format(format: &str, ctx: &PaintCtx<'_>) {
     // Só no formato `full`/`percent` o idioma importa (o `locale()` monta a informação inteira).
     let wanted = matches!(format.trim(), "full" | "percent");
-    let (decimal, thousands) = ctx.ui.services().locale.as_ref().filter(|_| wanted).map_or((',', '.'), |l| {
+    let (decimal, thousands, grouping) = ctx.ui.services().locale.as_ref().filter(|_| wanted).map_or((',', '.', [3, 3]), |l| {
         let info = l.locale();
-        (info.decimal_separator, info.thousand_separator)
+        (info.decimal_separator, info.thousand_separator, info.grouping)
     });
-    FORMAT.with(|f| *f.borrow_mut() = (format.trim().to_ascii_lowercase(), decimal, thousands));
+    FORMAT.with(|f| *f.borrow_mut() = (format.trim().to_ascii_lowercase(), decimal, thousands, grouping));
 }
 
-/// O número inteiro com os milhares separados, e até duas casas.
-fn full(v: f64, decimal: char, thousands: char) -> String {
+/// O número inteiro com os milhares separados (os grupos do idioma: `[3, 2]` no hindi), e até
+/// duas casas.
+fn full(v: f64, decimal: char, thousands: char, grouping: [u8; 2]) -> String {
     let text = if v.fract().abs() < 1e-9 { format!("{:.0}", v.abs()) } else { format!("{:.2}", v.abs()) };
     let (int, frac) = text.split_once('.').unwrap_or((&text, ""));
-    let mut grouped = String::new();
-    for (i, c) in int.chars().enumerate() {
-        if i > 0 && (int.len() - i) % 3 == 0 {
-            grouped.push(thousands);
-        }
-        grouped.push(c);
-    }
+    let info = aylis_core::platform::LocaleInfo { thousand_separator: thousands, grouping, ..Default::default() };
+    let grouped = info.group_digits(int);
     let sign = if v < 0.0 { "-" } else { "" };
     if frac.is_empty() { format!("{sign}{grouped}") } else { format!("{sign}{grouped}{decimal}{frac}") }
 }
 
 pub(crate) fn short(v: f64) -> String {
-    let (format, decimal, thousands) = FORMAT.with(|f| f.borrow().clone());
+    let (format, decimal, thousands, grouping) = FORMAT.with(|f| f.borrow().clone());
     match format.as_str() {
-        "full" => return full(v, decimal, thousands),
-        "percent" => return format!("{}%", full(v, decimal, thousands)),
+        "full" => return full(v, decimal, thousands, grouping),
+        "percent" => return format!("{}%", full(v, decimal, thousands, grouping)),
         _ => {}
     }
     let a = v.abs();
@@ -1813,9 +1809,11 @@ mod format_tests {
     /// `value_format: "full"`: os milhares separados pelo idioma, em vez de "60k".
     #[test]
     fn full_numbers_keep_the_digits() {
-        assert_eq!(super::full(60000.0, ',', '.'), "60.000");
-        assert_eq!(super::full(1234567.5, ',', '.'), "1.234.567,50");
-        assert_eq!(super::full(-950.0, '.', ','), "-950");
-        assert_eq!(super::full(1000.0, '.', ','), "1,000");
+        assert_eq!(super::full(60000.0, ',', '.', [3, 3]), "60.000");
+        assert_eq!(super::full(1234567.5, ',', '.', [3, 3]), "1.234.567,50");
+        assert_eq!(super::full(-950.0, '.', ',', [3, 3]), "-950");
+        assert_eq!(super::full(1000.0, '.', ',', [3, 3]), "1,000");
+        // O hindi agrupa de dois em dois depois do primeiro milhar.
+        assert_eq!(super::full(1234567.0, '.', ',', [3, 2]), "12,34,567");
     }
 }

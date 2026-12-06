@@ -354,6 +354,55 @@ fn tab_control_shows_one_page() {
     assert_eq!(ui.get::<TabControl>(tc).unwrap().tab_index, 0);
 }
 
+/// Uma aba com `tab_visible` desligado sai da barra: não é pintada nem clicada, o teclado e a
+/// acessibilidade pulam ela, o `tab_index` continua contando todas, e escondida a aba à vista,
+/// a página vai para a próxima.
+#[test]
+fn a_hidden_tab_leaves_the_tab_bar() {
+    let (mut ui, f) = setup();
+    let tc = ui.add(TabControl::default(), f);
+    place(&mut ui, tc, 0.0, 0.0, 400.0, 300.0);
+    let a = TabControl::add_tab(&mut ui, tc, "Dados");
+    let b = TabControl::add_tab(&mut ui, tc, "Endereço");
+    let c = TabControl::add_tab(&mut ui, tc, "Notas");
+    ui.set_prop(b, "tab_visible", false).unwrap();
+    ui.process_posted();
+    paint(&mut ui, f);
+    // Na barra, só "Dados" e "Notas"; a segunda posição da barra é a "Notas" (índice 2).
+    let names: Vec<String> = ui.access_items(tc).iter().map(|i| i.name.clone()).collect();
+    assert_eq!(names, ["Dados", "Notas"]);
+    let notas = ui.access_items(tc)[1].rect.expect("a aba pintada tem o lugar dela");
+    ui.pointer_down(f, at(notas.x + notas.width / 2.0, notas.y + notas.height / 2.0));
+    assert_eq!(ui.get::<TabControl>(tc).unwrap().tab_index, 2);
+    assert!(ui.control(c).unwrap().visible() && !ui.control(b).unwrap().visible());
+    // Ctrl+Tab de "Notas" dá a volta e vai a "Dados"; Ctrl+Shift+Tab volta a "Notas", sem
+    // passar pela escondida.
+    ui.set_focus(tc);
+    let ctrl_tab = |shift| KeyEvent { key: Key::Tab, modifiers: Modifiers { ctrl: true, shift, ..Default::default() }, ..Default::default() };
+    ui.key_down(f, ctrl_tab(false));
+    assert_eq!(ui.get::<TabControl>(tc).unwrap().tab_index, 0);
+    ui.key_down(f, ctrl_tab(true));
+    assert_eq!(ui.get::<TabControl>(tc).unwrap().tab_index, 2);
+    // A acessibilidade escolhe pela lista dela (só as que aparecem).
+    assert!(ui.access_action(tc, 0, aylis_core::automation::ItemAction::Click));
+    assert_eq!(ui.get::<TabControl>(tc).unwrap().tab_index, 0);
+    // Pelo código, escolher a escondida vai à próxima que aparece.
+    ui.set_prop(tc, "tab_index", 1i64).unwrap();
+    assert_eq!(ui.get::<TabControl>(tc).unwrap().tab_index, 2);
+    assert!(ui.control(c).unwrap().visible() && !ui.control(b).unwrap().visible());
+    // Esconder a aba à vista: a página passa para a próxima ("Dados", dando a volta).
+    ui.set_prop(c, "tab_visible", false).unwrap();
+    ui.process_posted();
+    assert_eq!(ui.get::<TabControl>(tc).unwrap().tab_index, 0);
+    assert!(ui.control(a).unwrap().visible() && !ui.control(c).unwrap().visible());
+    // Mostrar de novo: volta à barra.
+    ui.set_prop(b, "tab_visible", true).unwrap();
+    ui.process_posted();
+    paint(&mut ui, f);
+    let names: Vec<String> = ui.access_items(tc).iter().map(|i| i.name.clone()).collect();
+    assert_eq!(names, ["Dados", "Endereço"]);
+}
+
 #[test]
 fn expander_collapses_to_the_header() {
     let (mut ui, f) = setup();

@@ -48,8 +48,13 @@ fn aylis_messages_follow_the_language() {
     assert_eq!(ui.tr("Sim"), "Vale");
     assert_eq!(ui.tr("Não"), "No");
 
-    // Idioma sem catálogo: fica em português.
+    // Os 12 idiomas da IDE têm as mensagens do Aylis (o alemão desde 06/12).
     messages::set_language("de");
+    assert_eq!(messages::t("Cancelar"), "Abbrechen");
+    assert_eq!(messages::language(), "de");
+    // Idioma sem catálogo: fica em português.
+    messages::set_language("nl");
     assert_eq!(messages::t("Cancelar"), "Cancelar");
+    assert_eq!(messages::language(), "pt");
     messages::set_language("pt-BR");
 }

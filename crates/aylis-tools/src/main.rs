@@ -380,6 +380,13 @@ fn main() -> ExitCode {
         }
         // Refaz a documentação da página do aylis (os guias de docs/ e a referência de cada
         // componente) em examples/Landing/assets/docs.
+        // `--missing`: quantos trechos da documentação faltam traduzir em cada idioma.
+        Some("docs") if args.iter().any(|a| a == "--missing") => {
+            for r in aylis_tools::docs_i18n::missing(&PathBuf::from(aylis_project::codegen::aylis_root()).join("docs/i18n")) {
+                println!("{}: {} trechos, {} sem tradução", r.language, r.segments, r.missing);
+            }
+            Ok(())
+        }
         Some("docs") => {
             let root = aylis_project::codegen::aylis_root();
             let mut command = std::process::Command::new("cargo");
@@ -715,6 +722,7 @@ fn setup_run(args: &[String], utf16: bool, causes: &mut u8) -> Result<(), String
                 say(utf16, &format!("  {l}"))
             }
             Event::Diagnostic(d) => say(utf16, &format!("  {}", d.message)),
+            Event::Progress { .. } => {}
         });
         // No desktop conta também o que falta com aviso (o depurador, o servidor de
         // linguagem); nas outras saídas, só o que falta de fato (um aparelho conectado não).
@@ -1102,6 +1110,7 @@ fn print(event: Event) {
     match event {
         Event::Step(s) => println!("▶ {s}"),
         Event::Line(l, _) => println!("{l}"),
+        Event::Progress { .. } => {}
         Event::Diagnostic(d) => {
             let level = match d.level {
                 Level::Error => "erro",

@@ -140,6 +140,24 @@ impl Ui {
         }
     }
 
+    /// Um arquivo do projeto (`assets/docs-i18n/en.json`), esperando: o que o app leva (o
+    /// serviço de recursos) ou, faltando, o que está ao lado da página publicada (o HTTP, com o
+    /// caminho relativo: as pastas do `publish.web_on_demand`, que ficam fora do wasm).
+    /// `None`: não achou.
+    pub fn load_asset(&mut self, path: &str) -> CallbackFuture<Option<Vec<u8>>> {
+        if let Some(bytes) = self.services().resources.as_ref().and_then(|r| r.read(path)) {
+            return CallbackFuture::ready(Some(bytes));
+        }
+        // Só no navegador: lá o endereço relativo é o da página.
+        if !cfg!(target_arch = "wasm32") || path.split('/').any(|p| p == "..") || path.contains(':') {
+            return CallbackFuture::ready(None);
+        }
+        match self.services_mut().http.as_mut() {
+            Some(http) => from_callback(|done| http.get(path, Box::new(move |r: Result<Vec<u8>, String>| done(r.ok())))),
+            None => CallbackFuture::ready(None),
+        }
+    }
+
     /// O diálogo de arquivos, esperando a escolha: `let arquivos = ui.choose_files(opções).await`.
     pub fn choose_files(&mut self, options: crate::platform::FileDialogOptions) -> CallbackFuture<Vec<String>> {
         match self.services_mut().file_dialogs.as_mut() {

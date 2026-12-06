@@ -597,6 +597,27 @@ public class Aylis {
         return value == null ? null : new java.math.BigDecimal(value.toString());
     }
 
+    /** O texto no idioma do aplicativo (locales/&lt;idioma&gt;.json do projeto); {@code {0}},
+     *  {@code {1}}... no texto traduzido recebem os {@code values}: {@code tr("Olá, {0}", nome)}. */
+    public String tr(String text, Object... values) {
+        Map<String, Object> fields = obj("text", text);
+        if (values.length > 0) fields.put("values", java.util.Arrays.asList(values));
+        return String.valueOf(call("tr", fields));
+    }
+
+    /** A quantidade no idioma do aplicativo: {@code trPlural(n, "{0} arquivo", "{0} arquivos")};
+     *  {@code {0}} é a quantidade, e os {@code values} vão para {@code {1}}, {@code {2}}... */
+    public String trPlural(double count, String one, String other, Object... values) {
+        Map<String, Object> fields = obj("count", count, "one", one, "other", other);
+        if (values.length > 0) fields.put("values", java.util.Arrays.asList(values));
+        return String.valueOf(call("tr_plural", fields));
+    }
+
+    /** Troca o idioma com o app aberto (formatos e textos da tela). */
+    public void setLanguage(String language) {
+        send("set_language", obj("language", language));
+    }
+
     /** Caixa de mensagem que espera: devolve o botão ({@code "yes"},
      *  {@code "no"}, {@code "ok"}...). Enquanto espera, os eventos continuam rodando. */
     public String messageDlg(String text, String kind, String... buttons) {

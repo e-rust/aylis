@@ -58,7 +58,7 @@ fn the_typed_records_and_enums_do_not_clash_with_the_prelude() {
         match e {
             Event::Line(line, _) => lines.push(line),
             Event::Diagnostic(d) => lines.push(format!("{d:?}")),
-            Event::Step(_) => {}
+            Event::Step(_) | Event::Progress { .. } => {}
         }
     });
     let errors: Vec<&String> = lines.iter().filter(|l| l.contains("rror") || l.contains("ambiguous")).collect();

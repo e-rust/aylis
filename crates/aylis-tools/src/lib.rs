@@ -22,6 +22,7 @@ pub mod agent;
 pub mod cputime;
 pub mod dap;
 pub mod debug;
+pub mod docs_i18n;
 pub mod devkeys;
 pub mod downloads;
 pub mod installer;

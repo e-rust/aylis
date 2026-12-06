@@ -11,4 +11,18 @@ fn main() {
             std::process::exit(1);
         }
     }
+    // Os outros idiomas, por trechos (`aylis_tools::docs_i18n`): os catálogos em `docs/i18n` e as
+    // páginas traduzidas ao lado de `assets/docs`.
+    let translated = out.parent().map(|p| p.join("docs-i18n")).unwrap_or_else(|| out.join("i18n"));
+    match aylis_tools::docs_i18n::build(&out, &root.join("docs/i18n"), &translated) {
+        Ok(reports) => {
+            for r in reports {
+                println!("{}: {} trechos, {} sem tradução", r.language, r.segments, r.missing);
+            }
+        }
+        Err(e) => {
+            eprintln!("docs: {e}");
+            std::process::exit(1);
+        }
+    }
 }

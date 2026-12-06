@@ -51,6 +51,9 @@ pub enum Event {
     /// Uma linha de saída.
     Line(String, LineKind),
     Diagnostic(Diagnostic),
+    /// Quantas unidades da compilação terminaram e quantas são ao todo (o contador do cargo:
+    /// a barra de progresso da IDE sobe com o que compilou, não com o tempo).
+    Progress { done: usize, total: usize },
 }
 
 /// Recebe o andamento (a IDE manda para a thread da interface).
@@ -215,8 +218,15 @@ pub fn cargo(
     // `envs` pode trocar a pasta (os testes usam uma só deles).
     let target = envs.iter().find(|(k, _)| *k == "CARGO_TARGET_DIR").map_or_else(crate::shared_target_dir, |(_, v)| v.to_path_buf());
     // No máximo uma vez por hora, o que nenhum projeto usa mais sai da pasta de compilação.
-    if let Some(r) = crate::cleanup::automatic(&target).filter(|r| r.bytes > 0) {
-        sink(Event::Line(format!("limpeza do target: {} unidades sem uso, {} MB", r.units, r.bytes / (1024 * 1024)), LineKind::Tool));
+    // Com o disco abaixo do mínimo das Opções, na hora, até voltar a ele.
+    if let Some(r) = crate::cleanup::automatic(&target).filter(|r| r.bytes > 0 || r.low_space) {
+        let line = if r.low_space {
+            let free = crate::cleanup::free_space(&target).map_or("?".to_string(), |f| format!("{:.1}", f as f64 / (1024.0 * 1024.0 * 1024.0)));
+            format!("limpeza do target por falta de espaço: {} unidades, {} MB (livres agora: {free} GB)", r.units, r.bytes / (1024 * 1024))
+        } else {
+            format!("limpeza do target: {} unidades sem uso, {} MB", r.units, r.bytes / (1024 * 1024))
+        };
+        sink(Event::Line(line, LineKind::Tool));
     }
     let mut command = Command::new(program);
     command.args(args).args(["--message-format=json", "--color", "never"]).current_dir(dir);
@@ -224,6 +234,9 @@ pub fn cargo(
     // código do projeto continua depurável.
     command.args(["--config", &format!("profile.dev.package.\"*\".{DEPENDENCY_DEBUG}")]);
     command.env("CARGO_TARGET_DIR", &target);
+    // O contador do cargo (`Building [==> ] 59/69: ...`) mesmo sem terminal: vira
+    // `Event::Progress`, e a linha não vai para as mensagens.
+    command.env("CARGO_TERM_PROGRESS_WHEN", "always").env("CARGO_TERM_PROGRESS_WIDTH", "200");
     for (k, v) in envs {
         command.env(k, v);
     }
@@ -241,7 +254,14 @@ pub fn cargo(
     let mut used = crate::build_index::Collector::default();
     let code = run_lines(&mut command, control, |line, _| {
         let Some(json) = line.starts_with('{').then(|| serde_json::from_str::<Value>(&line).ok()).flatten() else {
-            sink(Event::Line(line, LineKind::Tool));
+            // O contador vem entre `\r`, colado nas linhas do cargo.
+            for part in line.split('\r') {
+                match cargo_progress(part) {
+                    Some((done, total)) => sink(Event::Progress { done, total }),
+                    None if part.trim().is_empty() => {}
+                    None => sink(Event::Line(part.trim_end().to_string(), LineKind::Tool)),
+                }
+            }
             return;
         };
         used.message(&json, &target, dir);
@@ -283,6 +303,31 @@ pub fn cargo(
         Err(format!("a compilação falhou: {} erro(s)", out.errors))
     } else {
         Err(format!("{program} falhou (código {})", code.map_or("?".into(), |c| c.to_string())))
+    }
+}
+
+/// O contador do cargo numa linha (`    Building [=====>   ] 59/69: serde, syn`): (prontas, total).
+pub fn cargo_progress(line: &str) -> Option<(usize, usize)> {
+    let rest = line.trim_start().strip_prefix("Building [")?;
+    let (_, counts) = rest.split_once(']')?;
+    let counts = counts.trim_start();
+    let counts = counts.split(':').next()?.trim();
+    let (done, total) = counts.split_once('/')?;
+    let (done, total) = (done.trim().parse().ok()?, total.trim().parse().ok()?);
+    (total > 0 && done <= total).then_some((done, total))
+}
+
+#[cfg(test)]
+mod progress_tests {
+    use super::cargo_progress;
+
+    #[test]
+    fn the_cargo_counter_is_read() {
+        assert_eq!(cargo_progress("    Building [=====>      ] 59/69: memchr, serde_core"), Some((59, 69)));
+        assert_eq!(cargo_progress("    Building [            ] 0/412"), Some((0, 412)));
+        assert_eq!(cargo_progress("   Compiling aylis v0.16.1"), None);
+        assert_eq!(cargo_progress("    Building [==] x/69"), None);
+        assert_eq!(cargo_progress(""), None);
     }
 }
 

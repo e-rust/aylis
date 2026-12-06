@@ -396,7 +396,7 @@ impl Component for Calendar {
                     canvas.fill_rect(rect, rect.height / 2.0, &Brush::Solid(theme.color("primary")));
                     style.color = theme.color("on_primary");
                 }
-                let name: String = locale.month_names[m as usize].chars().take(3).collect();
+                let name = locale.short_month_names[m as usize];
                 canvas.draw_text(&name, rect, &style);
             }
             return;

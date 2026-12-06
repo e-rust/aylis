@@ -59,6 +59,7 @@ pub mod instances;
 pub mod geometry;
 pub mod gpu;
 pub mod i18n;
+pub mod plural;
 pub mod icons;
 pub mod image;
 pub mod image_cache;
@@ -110,7 +111,7 @@ pub mod views;
 pub mod window;
 
 pub use align::{Align, Anchors, SelfAlign};
-pub use i18n::{tr, tr_with};
+pub use i18n::{tr, tr_plural, tr_plural_with, tr_with};
 pub use anim::{AnimationOptions, ColorAnimation, Easing, FloatAnimation, PropertyAnimation, Trigger};
 pub use canvas::{
     BlendMode, Brush, Canvas, FontSpec, FontWeight, GpuDevice, GpuSurface, GradientStop, SurfaceColor, LineCap, LineJoin, Shadow, Stroke, TextAlign,

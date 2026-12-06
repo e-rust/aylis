@@ -46,7 +46,8 @@ impl TabPosition {
 
 /// Abas: os filhos são [`TabItem`]s, cada um uma página; só a de
 /// `tab_index` aparece. Clique numa aba (ou Ctrl+Tab com o foco) troca; `on_change`
-/// traz o índice. Sem `show_tabs`, só as páginas, sem barra nem moldura (como um
+/// traz o índice. Uma aba com `tab_visible` desligado sai da barra (e da troca pelo teclado,
+/// pelo dedo e pela acessibilidade), mas continua contando no `tab_index`. Sem `show_tabs`, só as páginas, sem barra nem moldura (como um
 /// `PageControl` com as abas escondidas): a tela tem a própria navegação e troca a página
 /// pelo `tab_index`; no designer aparece uma página por vez.
 pub struct TabControl {
@@ -125,6 +126,37 @@ impl TabControl {
         }
     }
 
+    /// A partir da aba `index`, andando de `step` (1 ou -1), a primeira que aparece na barra
+    /// (`tab_visible`); `wrap` dá a volta nas pontas. Nenhuma: `None`.
+    fn shown_from(ui: &Ui, tabs: &[ComponentId], index: i64, step: i64, wrap: bool) -> Option<i64> {
+        let n = tabs.len() as i64;
+        let step = if step < 0 { -1 } else { 1 };
+        (0..n).find_map(|k| {
+            let i = index + k * step;
+            let i = if wrap { i.rem_euclid(n) } else { i };
+            ((0..n).contains(&i) && shown(ui, tabs[i as usize])).then_some(i)
+        })
+    }
+
+    /// O `tab_visible` de uma aba mudou: a barra se refaz e, se a aba escondida era a da
+    /// página à vista, a página passa para a próxima que aparece (como o `on_change`).
+    fn tab_visibility_changed(ui: &mut Ui, id: ComponentId) {
+        let Some(index) = ui.get::<TabControl>(id).map(|t| t.tab_index) else { return };
+        let tabs = Self::tabs(ui, id);
+        if let Some(next) = Self::shown_from(ui, &tabs, index, 1, true).filter(|&n| n != index) {
+            ui.with_component(id, |c, ctx| {
+                let any: &mut dyn std::any::Any = c;
+                if let Some(t) = any.downcast_mut::<TabControl>() {
+                    t.change(ctx, next, 1);
+                }
+            });
+        }
+        if let Some(t) = ui.get::<TabControl>(id) {
+            t.reveal.set(true);
+        }
+        ui.damage(id);
+    }
+
     /// O índice da aba sob `p` (só as que estão à vista na barra).
     fn tab_at(&self, ui: &Ui, id: ComponentId, p: PointF) -> Option<usize> {
         let tab = self.headers.borrow().iter().find(|(_, r)| r.contains(p)).map(|(t, _)| *t)?;
@@ -160,12 +192,14 @@ impl TabControl {
         apply_visibility(ui, &tabs, index);
     }
 
-    fn change(&mut self, ctx: &mut EventCtx<'_>, index: i64) {
+    /// Escolhe a aba `index` (dando a volta nas pontas); escondida (`tab_visible`), a próxima
+    /// que aparece andando de `step`.
+    fn change(&mut self, ctx: &mut EventCtx<'_>, index: i64, step: i64) {
         let tabs = Self::tabs(ctx.ui, ctx.id);
         if tabs.is_empty() {
             return;
         }
-        let index = index.rem_euclid(tabs.len() as i64);
+        let Some(index) = Self::shown_from(ctx.ui, &tabs, index.rem_euclid(tabs.len() as i64), step, true) else { return };
         if index != self.tab_index {
             let old = self.tab_index;
             self.tab_index = index;
@@ -205,6 +239,12 @@ fn switch(ui: &mut Ui, tabs: &[ComponentId], old: i64, new: i64, transition: Tra
     ui.transition(Some(from), Some(to), kind, TRANSITION_MS);
 }
 
+/// A aba aparece na barra (o `tab_visible` dela). No designer, todas: a escondida ainda é
+/// editada lá.
+fn shown(ui: &Ui, tab: ComponentId) -> bool {
+    ui.design_mode() || ui.get::<TabItem>(tab).is_none_or(|t| t.tab_visible)
+}
+
 fn apply_visibility(ui: &mut Ui, tabs: &[ComponentId], index: i64) {
     for (i, &tab) in tabs.iter().enumerate() {
         if let Some(cb) = ui.control_mut(tab) {
@@ -235,10 +275,9 @@ impl Component for TabControl {
             aylis_core::SwipeDirection::Right => -1,
             _ => return,
         };
-        let count = Self::tabs(ctx.ui, ctx.id).len() as i64;
-        let next = self.tab_index + step;
-        if (0..count).contains(&next) {
-            self.change(ctx, next);
+        let tabs = Self::tabs(ctx.ui, ctx.id);
+        if let Some(next) = Self::shown_from(ctx.ui, &tabs, self.tab_index + step, step, false) {
+            self.change(ctx, next, step);
             ctx.set_handled();
         }
     }
@@ -264,6 +303,10 @@ impl Component for TabControl {
         if name == "tab_index" {
             self.reveal.set(true);
             let tabs = Self::tabs(ctx.ui, ctx.id);
+            // Uma aba escondida não é escolhida: vai a próxima que aparece.
+            if let Some(i) = tabs.get(self.tab_index.max(0) as usize).filter(|&&t| !shown(ctx.ui, t)).and_then(|_| Self::shown_from(ctx.ui, &tabs, self.tab_index, 1, true)) {
+                self.tab_index = i;
+            }
             // A aba que estava à vista (para a transição sair dela).
             let old = tabs.iter().position(|&t| ctx.ui.control(t).is_some_and(|c| c.visible())).map_or(-1, |i| i as i64);
             switch(ctx.ui, &tabs, old, self.tab_index, self.transition);
@@ -291,7 +334,7 @@ impl Component for TabControl {
         if event.kind == PointerKind::Touch {
             self.pressed.set(Some(i));
         } else {
-            self.change(ctx, i as i64);
+            self.change(ctx, i as i64, 1);
         }
     }
 
@@ -299,7 +342,7 @@ impl Component for TabControl {
         if let Some(i) = self.pressed.take()
             && self.tab_at(ctx.ui, ctx.id, event.position) == Some(i)
         {
-            self.change(ctx, i as i64);
+            self.change(ctx, i as i64, 1);
         }
     }
 
@@ -330,7 +373,7 @@ impl Component for TabControl {
             Key::Down if self.tab_position.is_vertical() => 1,
             _ => return,
         };
-        self.change(ctx, self.tab_index + delta);
+        self.change(ctx, self.tab_index + delta, delta);
         ctx.set_handled();
     }
 
@@ -352,7 +395,9 @@ impl Component for TabControl {
         let mut text = ctx.text_style();
         // Nas laterais o texto encosta à esquerda, como numa lista.
         text.h_align = if vertical { TextAlign::Leading } else { TextAlign::Center };
-        let tabs = TabControl::tabs(ctx.ui, ctx.id);
+        // Só as abas que aparecem (`tab_visible`), com o índice de cada uma entre todas.
+        let all = TabControl::tabs(ctx.ui, ctx.id);
+        let (indexes, tabs): (Vec<i64>, Vec<ComponentId>) = all.iter().enumerate().filter(|(_, t)| shown(ctx.ui, **t)).map(|(i, t)| (i as i64, *t)).unzip();
         let captions: Vec<String> = tabs.iter().map(|&t| ctx.ui.get::<TabItem>(t).map(|t| t.caption.clone()).unwrap_or_default()).collect();
         // O tamanho de cada aba ao longo da barra: a largura do texto em cima e embaixo, a
         // altura da barra nas laterais.
@@ -364,7 +409,7 @@ impl Component for TabControl {
         let max_scroll = (total - along).max(0.0);
         let mut scroll = self.scroll.get().min(max_scroll);
         if self.reveal.replace(false) {
-            let index = (self.tab_index.max(0) as usize).min(sizes.len());
+            let index = indexes.iter().position(|&i| i == self.tab_index).unwrap_or(sizes.len());
             let first: f32 = sizes[..index].iter().sum::<f32>() + 4.0;
             let last = first + sizes.get(index).copied().unwrap_or(0.0);
             if first - 4.0 < scroll {
@@ -393,7 +438,7 @@ impl Component for TabControl {
                 TabPosition::Left => RectF::new(bar.x, bar.y + at, bar.width - 1.0, size),
                 TabPosition::Right => RectF::new(bar.x + 1.0, bar.y + at, bar.width - 1.0, size),
             };
-            let active = i as i64 == self.tab_index;
+            let active = indexes[i] == self.tab_index;
             let mut style = text.clone();
             if themed {
                 let state = aylis_core::ControlState { checked: active, focused: active && ctx.state.focused, ..Default::default() };
@@ -460,6 +505,7 @@ impl aylis_core::AccessibleItems for TabControl {
         TabControl::tabs(ui, id)
             .iter()
             .enumerate()
+            .filter(|(_, tab)| shown(ui, **tab))
             .map(|(i, &tab)| {
                 let caption = ui.get::<TabItem>(tab).map(|t| t.caption.clone()).unwrap_or_default();
                 let mut item = AccessItem::new(ItemRole::Tab, caption).selected(i as i64 == self.tab_index);
@@ -471,11 +517,11 @@ impl aylis_core::AccessibleItems for TabControl {
             .collect()
     }
 
+    // O índice é o da lista acima (só as abas que aparecem).
     fn access_action(&mut self, ctx: &mut EventCtx<'_>, index: usize, _: ItemAction) -> bool {
-        if index >= TabControl::tabs(ctx.ui, ctx.id).len() {
-            return false;
-        }
-        self.change(ctx, index as i64);
+        let tabs = TabControl::tabs(ctx.ui, ctx.id);
+        let Some(i) = tabs.iter().enumerate().filter(|(_, t)| shown(ctx.ui, **t)).nth(index).map(|(i, _)| i) else { return false };
+        self.change(ctx, i as i64, 1);
         true
     }
 }
@@ -485,13 +531,18 @@ pub struct TabItem {
     pub base: ControlBase,
     /// O título da aba.
     pub caption: String,
+    /// A aba aparece na barra. Desligado, ela sai da barra e não é escolhida (nem pelo
+    /// teclado, pelo dedo ou pela acessibilidade; o `tab_index` pula para a próxima), mas
+    /// continua contando no `tab_index`. O `visible` não serve para isso: é o `TabControl`
+    /// que o liga só na página à vista.
+    pub tab_visible: bool,
 }
 
 impl Default for TabItem {
     fn default() -> Self {
         let mut base = ControlBase::new(200.0, 200.0);
         base.set_align(Align::Client).set_padding(8.0);
-        Self { base, caption: "Aba".into() }
+        Self { base, caption: "Aba".into(), tab_visible: true }
     }
 }
 
@@ -505,8 +556,20 @@ impl Component for TabItem {
     leaf_control!("TabItem");
 
     properties! {
-        caption: String => "Appearance";
+        caption: String => "Appearance",
+        tab_visible: bool => "Behavior";
         events: on_show: ()
+    }
+
+    // A aba entrou ou saiu da barra: o `TabControl` se acerta logo depois (aqui a aba está
+    // fora da árvore, emprestada para esta chamada).
+    fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
+        if name == "tab_visible"
+            && let Some(parent) = ctx.ui.parent(ctx.id).filter(|&p| ctx.ui.get::<TabControl>(p).is_some())
+        {
+            ctx.ui.poster().post_to(parent, move |ui| TabControl::tab_visibility_changed(ui, parent));
+            ctx.ui.damage(parent);
+        }
     }
 
     fn paint(&self, _canvas: &mut dyn Canvas, _ctx: &PaintCtx<'_>) {}

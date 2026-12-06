@@ -1108,13 +1108,13 @@ pub fn ide_tools() -> Vec<Value> {
         ),
         tool(
             "translations",
-            "As traduções do projeto (como Opções do projeto → Traduções): sem `language`, os idiomas com quantos textos faltam em cada; com ele, os textos (o original, que é a chave, e a tradução; `missing_only`: só os sem tradução). Salva antes os forms alterados.",
+            "As traduções do projeto (como Opções do projeto → Traduções): sem `language`, os idiomas com quantos textos faltam em cada; com ele, os textos (o original, que é a chave, e a tradução; `missing_only`: só os sem tradução). Plural: objeto com as formas (`one`, `other`...); `review`: o original mudou. Salva antes os forms alterados.",
             json!({ "language": s("código do idioma (en-US, es...), opcional"), "missing_only": { "type": "boolean" } }),
             &[],
         ),
         tool(
             "set_translations",
-            "Grava traduções de um idioma do projeto: `texts` é {\"texto original\": \"tradução\"} (tradução vazia: mostra o original). Um idioma novo nasce assim; os textos novos dos forms entram juntos, vazios.",
+            "Grava traduções de um idioma do projeto: `texts` é {\"texto original\": \"tradução\"} (tradução vazia: mostra o original). Plural e `note`: objeto ({\"one\": ..., \"other\": ...}); `@frmX.comp.prop`: só aquele componente. Gravar tira o `review`. Um idioma novo nasce assim; os textos novos dos forms entram juntos, vazios.",
             json!({ "language": s("código do idioma (en-US, es...)"), "texts": { "type": "object", "description": "original → tradução" } }),
             &["language", "texts"],
         ),

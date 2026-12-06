@@ -493,6 +493,31 @@ export class Aylis {
   }
 
   /**
+   * O texto no idioma do aplicativo (locales/<idioma>.json do projeto); `{0}`, `{1}`... no
+   * texto traduzido recebem os `values`: `tr("Olá, {0}", nome)`.
+   */
+  async tr(text: string, ...values: Json[]): Promise<string> {
+    const fields: { [key: string]: Json } = { text };
+    if (values.length > 0) fields.values = values;
+    return String(await this.call("tr", fields));
+  }
+
+  /**
+   * A quantidade no idioma do aplicativo: `trPlural(n, "{0} arquivo", "{0} arquivos")`; `{0}` é
+   * a quantidade, e os `values` vão para `{1}`, `{2}`...
+   */
+  async trPlural(count: number, one: string, other: string, ...values: Json[]): Promise<string> {
+    const fields: { [key: string]: Json } = { count, one, other };
+    if (values.length > 0) fields.values = values;
+    return String(await this.call("tr_plural", fields));
+  }
+
+  /** Troca o idioma com o app aberto (formatos e textos da tela). */
+  setLanguage(language: string) {
+    this.send("set_language", { language });
+  }
+
+  /**
    * O valor de um campo decimal (Currency, BCD) como o texto exato (`"1234.50"`): o JavaScript
    * não tem decimal, e o `number` perderia centavos; use uma biblioteca de decimal com ele.
    * `null` se o campo é nulo.

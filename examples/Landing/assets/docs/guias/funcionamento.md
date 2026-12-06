@@ -1774,16 +1774,67 @@ O exemplo `examples/pacotes/Medidor` é um mostrador com alarme, e serve de mode
 ### Idiomas
 
 O texto do form é a chave da tradução: `locales/en-US.json` diz `{"Salvar": "Save"}` e o
-`Ui::tr` devolve o texto no idioma escolhido (`aylis_project::i18n::set_language`). Junto
-com o idioma muda o `LocaleInfo` (separador decimal, formato de data, nomes dos meses):
-`en` usa o americano, `es` o espanhol, os outros o brasileiro.
+`Ui::tr` devolve o texto no idioma escolhido (`aylis_project::i18n::set_language`). A chave é
+a frase inteira, não a palavra (o modelo do gettext): quem traduz escreve a frase do jeito do
+idioma dele, na ordem que quiser.
+
+Com `locale_auto` no `.aylisproj` (Opções do projeto → Idioma, "Abrir no idioma do usuário"),
+o app abre no idioma do usuário (os do sistema; no navegador, o `navigator.languages`): o mais
+próximo, na ordem de preferência dele, entre o `locale` e os `locales/` do projeto, primeiro a
+etiqueta igual e depois o mesmo idioma de outra região (`es` para quem pede `es-MX`). Sem
+nenhum próximo, o `locale`. `AYLIS_LANG` vence os dois, para testar.
+
+O valor de uma chave pode ser também um objeto:
+
+```json
+{
+  "Salvar": "Save",
+  "{0} arquivos": { "one": "{0} file", "other": "{0} files", "note": "a contagem da lista" },
+  "Gravar": { "text": "Save", "review": "Salvar" },
+  "@frmPorta.btnAbrir.text": "Unlock"
+}
+```
+
+- **Plural:** `ui.tr_plural(n, "{0} arquivo", "{0} arquivos")` (e `aylis::tr_plural`, livre,
+  e `tr_plural_with` com mais valores em `{1}`, `{2}`...). A chave é a forma do plural, e a
+  tradução traz uma forma por categoria do idioma, pelas regras do CLDR
+  (`aylis_core::plural`): o inglês tem `one` e `other`; o russo, `one` (1, 21), `few` (2–4,
+  22), `many` (5–20, 11) e `other` (1,5); o árabe, seis; o japonês e o chinês, só `other`.
+  Faltando a forma do número, vale a `other`; sem plural no arquivo, a tradução simples; sem
+  nada, o original (o singular só para exatamente 1). A aba Traduções e o "Atualizar textos"
+  criam as formas que o idioma usa.
+- **Um componente só:** a chave `@<form>.<componente>.<propriedade>` (`@frmPorta.caption`
+  para o próprio form) vence a tradução da frase. É para quando a mesma frase pede outra
+  tradução num lugar (o "Abrir" de uma porta e o do menu Arquivo), sem mexer no texto do
+  form. O contexto no próprio texto (`arquivo|Abrir`) continua valendo.
+- **Nota:** `note` é para quem traduz (onde aparece, quanto espaço tem); a aba mostra na dica
+  do texto.
+- **Revisão:** corrigir um texto no designer leva a tradução para o texto novo com
+  `review` (o original de antes), e a aba marca com ⚠ até alguém conferir e aplicar. A
+  tradução continua valendo enquanto isso.
+- **Valores:** uma mensagem montada no código vai com `tr_with("Cliente {0} gravado",
+  &[&nome])`. O texto já montado ainda é reconhecido pelo modelo (`"Cliente {} gravado"`),
+  mas os valores ficam como estão: um cliente chamado "Vendas" não vira "Sales".
+
+Junto com o idioma muda o `LocaleInfo` (`LocaleInfo::for_language`): separadores, o
+agrupamento dos dígitos (o hindi e o bengali agrupam `12,34,567`), a data, a moeda e se ela vai
+antes ou depois (`R$ 1,00`, `1,00 €`), os meses (inteiros e abreviados) e o primeiro dia da
+semana. Vêm do CLDR para os 12 idiomas da IDE, e a região muda o que muda de verdade
+(`pt-PT`, `en-GB`, `es-MX`, `fr-CA`, `de-CH`, `zh-TW`...). Idioma desconhecido usa o inglês
+dos EUA; projeto sem idioma, o português do Brasil.
 
 As mensagens do próprio Aylis também acompanham o idioma: títulos e botões do `message_dlg` (Sim/Não/Cancelar...), as mensagens de validação
 do `Edit`, os erros dos campos (`'x' não é um número inteiro válido para Idade`, `Nome é
 obrigatório`), os textos do grid (`Sem registros`, `Buscar:`), os placeholders padrão e
-os erros de mídia. O Aylis traz inglês e espanhol (`aylis_core::messages`); em outro idioma
-elas ficam em português. O app troca qualquer uma pondo a frase em português no próprio
-`locales/<idioma>.json`: o dicionário do app vem antes do catálogo do Aylis.
+os erros de mídia. O Aylis traz os 12 idiomas da IDE (`aylis_core::messages`, um arquivo
+por língua em `crates/aylis-core/resources/messages/`, lido só quando o idioma é escolhido);
+em outro idioma elas ficam em português. O app troca qualquer uma pondo a frase em português no
+próprio `locales/<idioma>.json`: o dicionário do app vem antes do catálogo do Aylis.
+
+Nas outras linguagens, o cliente tem `tr(texto, valores...)`, `tr_plural(n, um, vários,
+valores...)` e `set_language` (`trPlural`, `TrPlural`... no estilo de cada uma), pelos
+comandos `tr`, `tr_plural` e `set_language` do protocolo. A aba Traduções acha os textos
+desses chamados no código das 8 linguagens.
 
 **A própria IDE** fala português, inglês, chinês, hindi, espanhol, francês, árabe, bengali,
 russo, japonês, alemão e indonésio. Ela abre no idioma do sistema (português se o do

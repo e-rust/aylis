@@ -246,29 +246,52 @@ fn translations(state: &Shared, args: &Value) -> Result<Value, String> {
         let languages: Vec<Value> = aylis_project::i18n::languages(&project)
             .into_iter()
             .map(|l| match aylis_project::i18n::merge_locale(&project, &l) {
-                Ok(m) => json!({ "language": l, "texts": m.map.len(), "missing": m.missing }),
+                Ok(m) => json!({ "language": l, "texts": m.map.len(), "missing": m.missing, "to_review": m.to_review }),
                 Err(e) => json!({ "language": l, "error": e }),
             })
             .collect();
         let app = if project.locale.is_empty() { "pt-BR" } else { project.locale.as_str() };
-        return Ok(json!({ "app_language": app, "languages": languages, "note": "o texto escrito no designer (e o do tr(\"...\") no código) é a chave; set_translations grava as traduções de um idioma (um idioma novo nasce assim)" }));
+        return Ok(json!({ "app_language": app, "languages": languages, "note": "o texto escrito no designer (e o do tr(\"...\") no código) é a chave; set_translations grava as traduções de um idioma (um idioma novo nasce assim). Um tr_plural traz as formas do idioma ({\"one\": ..., \"other\": ...}); \"@frmX.comp.prop\" é a tradução só daquele componente; review: o original mudou depois de traduzido" }));
     }
     let language = language_arg(args)?;
     let merged = aylis_project::i18n::merge_locale(&project, &language)?;
     let missing_only = args.get("missing_only").and_then(Value::as_bool).unwrap_or(false);
-    let texts: serde_json::Map<String, Value> = merged.map.iter().filter(|(_, v)| !missing_only || v.is_empty()).map(|(k, v)| (k.clone(), Value::String(v.clone()))).collect();
+    let texts: serde_json::Map<String, Value> = merged.map.iter().filter(|(_, v)| !missing_only || !v.is_translated()).map(|(k, v)| (k.clone(), entry_json(v))).collect();
     Ok(json!({
         "language": language,
         "file": aylis_project::i18n::locale_file(&language),
         "exists": merged.path.exists(),
         "missing": merged.missing,
+        "to_review": merged.to_review,
         "texts": texts,
     }))
 }
 
+/// Uma tradução para o MCP: o texto, ou o objeto com as formas de plural, a nota e a revisão.
+fn entry_json(entry: &aylis_project::i18n::LocaleEntry) -> Value {
+    if !entry.is_plural() && entry.note.is_empty() && entry.review.is_empty() {
+        return Value::String(entry.text.clone());
+    }
+    let mut obj = serde_json::Map::new();
+    if !entry.is_plural() {
+        obj.insert("text".into(), Value::String(entry.text.clone()));
+    }
+    for (category, text) in &entry.plural {
+        obj.insert(category.clone(), Value::String(text.clone()));
+    }
+    if !entry.note.is_empty() {
+        obj.insert("note".into(), Value::String(entry.note.clone()));
+    }
+    if !entry.review.is_empty() {
+        obj.insert("review".into(), Value::String(entry.review.clone()));
+    }
+    Value::Object(obj)
+}
+
 /// `set_translations`: grava `texts` (`{"original": "tradução"}`) no idioma, com os textos novos
 /// do projeto juntados, como o OK da aba Traduções. Tradução vazia: sem tradução (mostra o
-/// original).
+/// original). Um plural vai como objeto (`{"one": "...", "other": "..."}`), e `note` também;
+/// gravar uma tradução tira a marca de revisão dela.
 fn set_translations(ui: &mut Ui, state: &Shared, ids: &Ids, args: &Value) -> Result<Value, String> {
     let language = language_arg(args)?;
     let texts = args.get("texts").and_then(Value::as_object).ok_or("falta `texts`: { \"texto original\": \"tradução\", ... }")?;
@@ -277,14 +300,39 @@ fn set_translations(ui: &mut Ui, state: &Shared, ids: &Ids, args: &Value) -> Res
     let mut merged = aylis_project::i18n::merge_locale(&project, &language)?;
     let mut unknown = Vec::new();
     for (source, translated) in texts {
-        let translated = translated.as_str().ok_or_else(|| format!("a tradução de '{source}' tem de ser texto"))?;
-        if !merged.map.contains_key(source) {
+        // `@frmX.comp.prop` não está nos forms como texto: é a tradução só de um componente.
+        if !merged.map.contains_key(source) && !source.starts_with('@') {
             unknown.push(source.clone());
         }
-        merged.map.insert(source.clone(), translated.to_string());
+        let entry = merged.map.entry(source.clone()).or_default();
+        match translated {
+            Value::String(t) if entry.is_plural() => {
+                entry.plural.insert("other".into(), t.clone());
+            }
+            Value::String(t) => entry.text = t.clone(),
+            Value::Object(obj) => {
+                for (key, value) in obj {
+                    let value = value.as_str().ok_or_else(|| format!("'{source}': '{key}' tem de ser texto"))?.to_string();
+                    match key.as_str() {
+                        "text" => entry.text = value,
+                        "note" => entry.note = value,
+                        "review" => entry.review = value,
+                        category if aylis_core::i18n::PluralCategory::from_name(category).is_some() => {
+                            entry.plural.insert(category.to_string(), value);
+                        }
+                        other => return Err(format!("'{source}': '{other}' não é text, note, review nem uma forma de plural (zero, one, two, few, many, other)")),
+                    }
+                }
+            }
+            _ => return Err(format!("a tradução de '{source}' tem de ser texto ou objeto")),
+        }
+        // Gravada de novo: revisada (a não ser que o próprio pedido mande a marca).
+        if !translated.get("review").is_some_and(Value::is_string) {
+            entry.review.clear();
+        }
     }
     let path = aylis_project::i18n::save_locale(&project, &language, &merged.map)?;
-    let missing = merged.map.values().filter(|v| v.is_empty()).count();
+    let missing = merged.map.values().filter(|v| !v.is_translated()).count();
     state.borrow_mut().status = format!("Traduções gravadas: {} (troque o idioma em Projeto → Opções)", path.display());
     refresh(ui, state, ids);
     let mut out = json!({ "file": aylis_project::i18n::locale_file(&language), "set": texts.len(), "missing": missing });

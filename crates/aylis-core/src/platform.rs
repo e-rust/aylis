@@ -186,23 +186,32 @@ pub trait TextInputService {
     fn set_ime_rect(&mut self, rect: RectF);
 }
 
-/// Formatos regionais.
+/// Formatos regionais (os do CLDR, o banco de dados de idiomas do Unicode).
 #[derive(Clone, Debug, PartialEq)]
 pub struct LocaleInfo {
     pub decimal_separator: char,
     pub thousand_separator: char,
+    /// Os tamanhos dos grupos de dígitos: o primeiro (o da direita) e os seguintes. Quase todos
+    /// usam `[3, 3]` (`1.234.567`); o hindi e o bengali, `[3, 2]` (`12,34,567`).
+    pub grouping: [u8; 2],
     pub short_date_format: String,
     pub long_time_format: String,
     pub currency_symbol: String,
+    /// A moeda depois do número (`1.234,56 €`), e não antes (`R$ 1.234,56`).
+    pub currency_after: bool,
     /// Nomes dos meses (janeiro a dezembro) e dos dias da semana abreviados (domingo
     /// primeiro), para calendários.
     pub month_names: [&'static str; 12],
+    /// Os meses abreviados (`jan`, `févr.`, `1月`): cortar o nome inteiro não serve em todo
+    /// idioma.
+    pub short_month_names: [&'static str; 12],
     pub short_day_names: [&'static str; 7],
-    /// Primeiro dia da semana nos calendários (0 = domingo).
+    /// Primeiro dia da semana nos calendários (0 = domingo, 1 = segunda, 6 = sábado).
     pub first_day_of_week: u8,
 }
 
 const MONTHS_EN: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const SHORT_MONTHS_EN: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAYS_EN: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 impl Default for LocaleInfo {
@@ -210,57 +219,196 @@ impl Default for LocaleInfo {
         Self {
             decimal_separator: '.',
             thousand_separator: ',',
+            grouping: [3, 3],
             short_date_format: "yyyy-mm-dd".into(),
             long_time_format: "hh:nn:ss".into(),
             currency_symbol: "$".into(),
+            currency_after: false,
             month_names: MONTHS_EN,
+            short_month_names: SHORT_MONTHS_EN,
             short_day_names: DAYS_EN,
             first_day_of_week: 0,
         }
     }
 }
 
+/// Os nomes de um idioma: os meses, os meses abreviados e os dias abreviados (domingo
+/// primeiro).
+struct Names {
+    months: [&'static str; 12],
+    short_months: [&'static str; 12],
+    days: [&'static str; 7],
+}
+
+const PT: Names = Names {
+    months: ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"],
+    short_months: ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"],
+    days: ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"],
+};
+const ES: Names = Names {
+    months: ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"],
+    short_months: ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic"],
+    days: ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"],
+};
+const EN: Names = Names { months: MONTHS_EN, short_months: SHORT_MONTHS_EN, days: DAYS_EN };
+const FR: Names = Names {
+    months: ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"],
+    short_months: ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."],
+    days: ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."],
+};
+const DE: Names = Names {
+    months: ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"],
+    short_months: ["Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sept.", "Okt.", "Nov.", "Dez."],
+    days: ["So.", "Mo.", "Di.", "Mi.", "Do.", "Fr.", "Sa."],
+};
+// O russo: o nome sozinho (o do título do calendário), não o de "5 января".
+const RU: Names = Names {
+    months: ["январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"],
+    short_months: ["янв.", "февр.", "март", "апр.", "май", "июнь", "июль", "авг.", "сент.", "окт.", "нояб.", "дек."],
+    days: ["вс", "пн", "вт", "ср", "чт", "пт", "сб"],
+};
+const ZH: Names = Names {
+    months: ["一月", "二月", "三月", "四月", "五月", "六月", "七月", "八月", "九月", "十月", "十一月", "十二月"],
+    short_months: ["1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月"],
+    days: ["周日", "周一", "周二", "周三", "周四", "周五", "周六"],
+};
+const JA: Names = Names {
+    months: ["1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月"],
+    short_months: ["1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月"],
+    days: ["日", "月", "火", "水", "木", "金", "土"],
+};
+const HI: Names = Names {
+    months: ["जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर", "अक्तूबर", "नवंबर", "दिसंबर"],
+    short_months: ["जन॰", "फ़र॰", "मार्च", "अप्रैल", "मई", "जून", "जुल॰", "अग॰", "सित॰", "अक्तू॰", "नव॰", "दिस॰"],
+    days: ["रवि", "सोम", "मंगल", "बुध", "गुरु", "शुक्र", "शनि"],
+};
+const AR: Names = Names {
+    months: ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"],
+    short_months: ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"],
+    days: ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"],
+};
+const BN: Names = Names {
+    months: ["জানুয়ারী", "ফেব্রুয়ারী", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর"],
+    short_months: ["জানু", "ফেব", "মার্চ", "এপ্রি", "মে", "জুন", "জুল", "আগ", "সেপ", "অক্টো", "নভে", "ডিসে"],
+    days: ["রবি", "সোম", "মঙ্গল", "বুধ", "বৃহস্পতি", "শুক্র", "শনি"],
+};
+const ID: Names = Names {
+    months: ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"],
+    short_months: ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"],
+    days: ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"],
+};
+
+/// Monta um `LocaleInfo`: separadores (decimal, milhar), data, moeda, onde a moeda vai, os
+/// nomes e o primeiro dia da semana.
+fn locale(decimal: char, thousands: char, date: &str, currency: &str, currency_after: bool, names: Names, first_day: u8) -> LocaleInfo {
+    LocaleInfo {
+        decimal_separator: decimal,
+        thousand_separator: thousands,
+        grouping: [3, 3],
+        short_date_format: date.into(),
+        long_time_format: "hh:nn:ss".into(),
+        currency_symbol: currency.into(),
+        currency_after,
+        month_names: names.months,
+        short_month_names: names.short_months,
+        short_day_names: names.days,
+        first_day_of_week: first_day,
+    }
+}
+
+/// O espaço fino que o francês usa entre os milhares (`1 234,56`).
+const NARROW_SPACE: char = '\u{202F}';
+const NO_BREAK_SPACE: char = '\u{00A0}';
+
 impl LocaleInfo {
     /// Português do Brasil: `1.234,56`, `dd/mm/yyyy`, `R$`.
     pub fn pt_br() -> Self {
-        Self {
-            decimal_separator: ',',
-            thousand_separator: '.',
-            short_date_format: "dd/mm/yyyy".into(),
-            long_time_format: "hh:nn:ss".into(),
-            currency_symbol: "R$".into(),
-            month_names: ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"],
-            short_day_names: ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"],
-            first_day_of_week: 0,
-        }
+        locale(',', '.', "dd/mm/yyyy", "R$", false, PT, 0)
     }
 
-    /// Espanhol: `1.234,56`, `dd/mm/yyyy`, `€`, semana começando na segunda.
+    /// Espanhol (da Espanha): `1.234,56`, `dd/mm/yyyy`, `€` depois, semana começando na segunda.
     pub fn es() -> Self {
-        Self {
-            decimal_separator: ',',
-            thousand_separator: '.',
-            short_date_format: "dd/mm/yyyy".into(),
-            long_time_format: "hh:nn:ss".into(),
-            currency_symbol: "€".into(),
-            month_names: ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"],
-            short_day_names: ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"],
-            first_day_of_week: 1,
-        }
+        locale(',', '.', "dd/mm/yyyy", "€", true, ES, 1)
     }
 
     /// Inglês dos EUA: `1,234.56`, `mm/dd/yyyy`, `$`.
     pub fn en_us() -> Self {
-        Self {
-            decimal_separator: '.',
-            thousand_separator: ',',
-            short_date_format: "mm/dd/yyyy".into(),
-            long_time_format: "hh:nn:ss".into(),
-            currency_symbol: "$".into(),
-            month_names: MONTHS_EN,
-            short_day_names: DAYS_EN,
-            first_day_of_week: 0,
+        Self { short_date_format: "mm/dd/yyyy".into(), ..Self::default() }
+    }
+
+    /// Os formatos de um idioma (`pt-BR`, `de`, `fr-CA`, `zh-TW`...). A região muda a moeda e
+    /// às vezes a data e os separadores; sem região, vale a principal do idioma (o Brasil para
+    /// `pt`, os EUA para `en`, a Espanha para `es`). Idioma desconhecido: o inglês dos EUA.
+    pub fn for_language(tag: &str) -> Self {
+        let lower = tag.to_ascii_lowercase().replace('_', "-");
+        let mut parts = lower.split('-');
+        let language = parts.next().unwrap_or_default();
+        // A região: a parte de duas letras (ou três dígitos, `es-419`), pulando a escrita
+        // (`zh-Hant-TW`).
+        let region = parts.find(|p| p.len() == 2 || (p.len() == 3 && p.chars().all(|c| c.is_ascii_digit()))).unwrap_or("");
+        match (language, region) {
+            // Sem idioma no projeto: o português do Brasil, como sempre foi.
+            ("", _) => Self::pt_br(),
+            ("pt", "pt" | "ao" | "mz") => locale(',', NO_BREAK_SPACE, "dd/mm/yyyy", if region == "pt" { "€" } else if region == "ao" { "Kz" } else { "MTn" }, true, PT, 1),
+            ("pt", _) => Self::pt_br(),
+            ("en", "gb" | "ie") => locale('.', ',', "dd/mm/yyyy", if region == "gb" { "£" } else { "€" }, false, EN, 1),
+            ("en", "au" | "nz") => locale('.', ',', "dd/mm/yyyy", "$", false, EN, 1),
+            ("en", "ca") => locale('.', ',', "yyyy-mm-dd", "$", false, EN, 0),
+            ("en", "in") => Self { grouping: [3, 2], ..locale('.', ',', "dd/mm/yyyy", "₹", false, EN, 0) },
+            ("en", _) => Self::en_us(),
+            // A América Latina: semana no domingo; o México e os EUA com ponto decimal.
+            ("es", "mx" | "us" | "419") => locale('.', ',', "dd/mm/yyyy", "$", false, ES, 0),
+            ("es", "ar" | "co" | "cl" | "uy" | "py" | "ve" | "ec" | "bo") => locale(',', '.', "dd/mm/yyyy", "$", false, ES, if region == "ar" || region == "co" { 0 } else { 1 }),
+            ("es", "pe") => locale('.', ',', "dd/mm/yyyy", "S/", false, ES, 0),
+            ("es", _) => Self::es(),
+            ("fr", "ca") => locale(',', NO_BREAK_SPACE, "yyyy-mm-dd", "$", true, FR, 0),
+            ("fr", "ch") => locale(',', NARROW_SPACE, "dd.mm.yyyy", "CHF", true, FR, 1),
+            ("fr", _) => locale(',', NARROW_SPACE, "dd/mm/yyyy", "€", true, FR, 1),
+            ("de", "ch" | "li") => locale('.', '\u{2019}', "dd.mm.yyyy", "CHF", false, DE, 1),
+            ("de", _) => locale(',', '.', "dd.mm.yyyy", "€", true, DE, 1),
+            ("ru", _) => locale(',', NO_BREAK_SPACE, "dd.mm.yyyy", "₽", true, RU, 1),
+            ("zh", "tw") => locale('.', ',', "yyyy/mm/dd", "$", false, ZH, 0),
+            ("zh", "hk" | "mo") => locale('.', ',', "dd/mm/yyyy", "HK$", false, ZH, 0),
+            ("zh", _) => locale('.', ',', "yyyy/mm/dd", "¥", false, ZH, 1),
+            ("ja", _) => locale('.', ',', "yyyy/mm/dd", "¥", false, JA, 0),
+            ("hi", _) => Self { grouping: [3, 2], ..locale('.', ',', "dd/mm/yyyy", "₹", false, HI, 0) },
+            // O árabe com algarismos ocidentais (o texto do app é que vem da direita).
+            ("ar", "sa") => locale('.', ',', "dd/mm/yyyy", "ر.س.", true, AR, 0),
+            ("ar", "ae") => locale('.', ',', "dd/mm/yyyy", "د.إ.", true, AR, 1),
+            ("ar", "ma") => locale(',', '.', "dd/mm/yyyy", "د.م.", true, AR, 1),
+            ("ar", _) => locale('.', ',', "dd/mm/yyyy", "ج.م.", true, AR, 6),
+            ("bn", "in") => Self { grouping: [3, 2], ..locale('.', ',', "dd/mm/yyyy", "₹", false, BN, 0) },
+            ("bn", _) => Self { grouping: [3, 2], ..locale('.', ',', "dd/mm/yyyy", "৳", true, BN, 0) },
+            ("id", _) => locale(',', '.', "dd/mm/yyyy", "Rp", false, ID, 0),
+            _ => Self::en_us(),
         }
+    }
+
+    /// Os dígitos de um número inteiro (`1234567`) com os separadores de milhar do idioma
+    /// (`1.234.567`, `12,34,567`).
+    pub fn group_digits(&self, digits: &str) -> String {
+        let chars: Vec<char> = digits.chars().collect();
+        let (first, rest) = (self.grouping[0].max(1) as usize, self.grouping[1].max(1) as usize);
+        if chars.len() <= first {
+            return digits.to_string();
+        }
+        // De trás para frente: o primeiro grupo e depois os seguintes.
+        let mut groups: Vec<String> = Vec::new();
+        let mut end = chars.len();
+        let mut size = first;
+        while end > 0 {
+            let begin = end.saturating_sub(size);
+            groups.push(chars[begin..end].iter().collect());
+            end = begin;
+            size = rest;
+        }
+        groups.reverse();
+        groups.join(&self.thousand_separator.to_string())
+    }
+
+    /// O valor com a moeda no lugar do idioma (`R$ 1.234,56`, `1.234,56 €`).
+    pub fn with_currency(&self, amount: &str) -> String {
+        if self.currency_after { format!("{amount}\u{00A0}{}", self.currency_symbol) } else { format!("{} {amount}", self.currency_symbol) }
     }
 }
 

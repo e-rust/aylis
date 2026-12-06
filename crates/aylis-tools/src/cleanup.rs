@@ -27,6 +27,11 @@
 //! O `incremental/` (nomes `<crate>-<base36>`, sem o hash) segue a regra de dias e de
 //! substituição por crate. Se uma unidade apagada ainda for usada, o cargo vê que falta e
 //! compila de novo.
+//!
+//! Com o disco abaixo de `min_free_gb` livres (`cleanup_min_free_gb` nas Opções; 0 desliga), a
+//! limpeza automática não espera a hora: depois das regras acima, se ainda faltar espaço, saem
+//! as unidades e o incremental usados há mais tempo, até o disco voltar ao mínimo (o usado na
+//! última hora fica: é o que se está compilando).
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -39,12 +44,15 @@ use crate::build_index::{self, Index};
 pub struct Cleanup {
     pub units: usize,
     pub bytes: u64,
+    /// Foi por falta de espaço: o disco estava abaixo do mínimo das Opções.
+    pub low_space: bool,
 }
 
 impl std::ops::AddAssign for Cleanup {
     fn add_assign(&mut self, r: Cleanup) {
         self.units += r.units;
         self.bytes += r.bytes;
+        self.low_space |= r.low_space;
     }
 }
 
@@ -54,6 +62,12 @@ pub const DEFAULT_DAYS: u64 = 7;
 pub const DEFAULT_PROJECT_DAYS: u64 = 14;
 /// Dias que o compartilhado (o Aylis, as dependências) fica depois do último projeto que usou.
 pub const DEFAULT_SHARED_DAYS: u64 = 30;
+/// O espaço livre mínimo no disco da pasta de compilação, em GB: abaixo dele, a limpeza
+/// apaga o usado há mais tempo até voltar a ele.
+pub const DEFAULT_MIN_FREE_GB: u64 = 10;
+/// O que foi usado há menos que isto não sai por falta de espaço (a compilação em curso).
+const IN_USE: Duration = Duration::from_secs(3600);
+const GB: u64 = 1024 * 1024 * 1024;
 /// Uma unidade do índice que nenhum projeto quer mais ainda fica este tempo depois do último
 /// uso no disco (o cargo de fora do aylis pode estar usando).
 const ORPHAN: Duration = ALTERNATE;
@@ -75,20 +89,107 @@ pub fn automatic(target: &Path) -> Option<Cleanup> {
 /// O [`automatic`] com a resposta de "tem cargo, rustc ou rustdoc rodando" (os testes passam).
 /// Ocupado, não limpa nem marca a hora: tenta de novo na próxima vez.
 fn automatic_unless(target: &Path, busy: bool) -> Option<Cleanup> {
-    if busy {
+    automatic_with(target, busy, &Policy::from_settings(), free_space(target), SystemTime::now())
+}
+
+/// O [`automatic`] com os prazos, o espaço livre do disco e "agora" dados (os testes).
+fn automatic_with(target: &Path, busy: bool, policy: &Policy, free: Option<u64>, now: SystemTime) -> Option<Cleanup> {
+    if busy || !target.is_dir() {
         return None;
     }
+    // Faltando espaço, não espera a hora.
+    let short = shortage(policy, free);
     let marker = target.join(".aylis-cleanup");
     let recent = std::fs::metadata(&marker)
         .and_then(|m| m.modified())
         .ok()
         .and_then(|t| t.elapsed().ok())
         .is_some_and(|e| e < Duration::from_secs(3600));
-    if recent || !target.is_dir() {
+    if recent && short == 0 {
         return None;
     }
     let _ = std::fs::write(&marker, b"");
-    Some(clean_with(target, &Policy::from_settings(), SystemTime::now()))
+    let mut r = clean_with(target, policy, now);
+    if short > r.bytes {
+        r += free_up(target, short - r.bytes, now);
+    }
+    r.low_space = short > 0;
+    Some(r)
+}
+
+/// Quantos bytes faltam para o disco ficar com o mínimo livre (0: está bem, ou desligado).
+fn shortage(policy: &Policy, free: Option<u64>) -> u64 {
+    match free {
+        Some(free) if policy.min_free_gb > 0 => (policy.min_free_gb.saturating_mul(GB)).saturating_sub(free),
+        _ => 0,
+    }
+}
+
+/// O espaço livre no disco de `path` (o disco montado mais fundo que o contém).
+pub fn free_space(path: &Path) -> Option<u64> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        // Comparando o texto (o `canonicalize` do Windows põe `\\?\` na frente).
+        let norm = |p: &Path| {
+            let s = p.to_string_lossy().replace('\\', "/");
+            let s = s.strip_prefix("//?/").unwrap_or(&s).to_string();
+            if cfg!(windows) { s.to_lowercase() } else { s }
+        };
+        let full = norm(&path.canonicalize().unwrap_or_else(|_| path.to_path_buf()));
+        let disks = sysinfo::Disks::new_with_refreshed_list();
+        disks
+            .list()
+            .iter()
+            .filter_map(|d| {
+                let mount = norm(d.mount_point());
+                let mount = if mount.ends_with('/') { mount } else { format!("{mount}/") };
+                (full.starts_with(&mount) || format!("{full}/") == mount).then_some((mount.len(), d.available_space()))
+            })
+            .max_by_key(|(len, _)| *len)
+            .map(|(_, free)| free)
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = path;
+        None
+    }
+}
+
+/// Apaga o usado há mais tempo (unidades de todos os perfis e pastas do incremental) até soltar
+/// `needed` bytes; o usado na última hora fica.
+fn free_up(target: &Path, needed: u64, now: SystemTime) -> Cleanup {
+    enum Item {
+        Unit(String),
+        Incremental(PathBuf),
+    }
+    let mut r = Cleanup::default();
+    for profile in profiles(target) {
+        let Some(_lock) = cargo_lock(&profile) else { continue };
+        let mut items: Vec<(SystemTime, Item)> = Vec::new();
+        for e in std::fs::read_dir(profile.join(".fingerprint")).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            let (Some((_, hash)), Some(used)) = (name_and_hash(&name), newest(&e.path())) else { continue };
+            items.push((used, Item::Unit(hash.to_string())));
+        }
+        for e in std::fs::read_dir(profile.join("incremental")).into_iter().flatten().flatten() {
+            if let Some(used) = newest(&e.path()) {
+                items.push((used, Item::Incremental(e.path())));
+            }
+        }
+        items.retain(|(used, _)| now.duration_since(*used).is_ok_and(|d| d > IN_USE));
+        items.sort_by_key(|(used, _)| *used);
+        // Os perfis em ordem; cada um, do mais antigo para o mais novo.
+        for (_, item) in items {
+            if r.bytes >= needed {
+                return r;
+            }
+            match item {
+                Item::Unit(hash) => r += delete_units(&profile, &HashSet::from([hash])),
+                Item::Incremental(path) => r.bytes += delete(&path),
+            }
+        }
+    }
+    r
 }
 
 /// Um cargo, rustc ou rustdoc rodando nesta máquina. A trava do perfil (`.cargo-lock`) só
@@ -122,22 +223,26 @@ pub struct Policy {
     pub project_days: u64,
     /// O compartilhado entre projetos.
     pub shared_days: u64,
+    /// O espaço livre mínimo no disco, em GB (0: sem limpeza por espaço).
+    pub min_free_gb: u64,
 }
 
 impl Default for Policy {
     fn default() -> Self {
-        Policy { untracked_days: DEFAULT_DAYS, project_days: DEFAULT_PROJECT_DAYS, shared_days: DEFAULT_SHARED_DAYS }
+        Policy { untracked_days: DEFAULT_DAYS, project_days: DEFAULT_PROJECT_DAYS, shared_days: DEFAULT_SHARED_DAYS, min_free_gb: DEFAULT_MIN_FREE_GB }
     }
 }
 
 impl Policy {
-    /// Os prazos das Opções da IDE (`cleanup_project_days`, `cleanup_shared_days`).
+    /// Os prazos das Opções da IDE (`cleanup_project_days`, `cleanup_shared_days`) e o mínimo
+    /// livre (`cleanup_min_free_gb`).
     pub fn from_settings() -> Policy {
         let d = Policy::default();
         Policy {
             untracked_days: d.untracked_days,
             project_days: crate::settings::number("cleanup_project_days").unwrap_or(d.project_days),
             shared_days: crate::settings::number("cleanup_shared_days").unwrap_or(d.shared_days),
+            min_free_gb: crate::settings::number("cleanup_min_free_gb").unwrap_or(d.min_free_gb),
         }
     }
 }
@@ -569,6 +674,59 @@ mod tests {
             assert!(rust_running());
         }
         let _ = std::fs::remove_dir_all(&target);
+    }
+
+    /// Com o disco abaixo do mínimo livre, a limpeza não espera a hora e apaga o usado há mais
+    /// tempo até soltar o que falta (mesmo o que as regras de dias guardariam); o usado na
+    /// última hora fica. Com espaço, ou com o mínimo em 0, nada além das regras.
+    #[test]
+    fn a_disk_short_of_space_loses_the_oldest_units_first() {
+        let target = std::env::temp_dir().join(format!("aylis_cleanup_space_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&target);
+        let profile = target.join("debug");
+        let (older, old, fresh) = ("00000000000000e0", "00000000000000e1", "00000000000000e2");
+        unit(&profile, "velho", older, "lib-velho", "velho");
+        unit(&profile, "medio", old, "lib-medio", "medio");
+        unit(&profile, "novo", fresh, "lib-novo", "novo");
+        // O uso de cada uma pelos arquivos da impressão digital, no futuro (a data da pasta é a
+        // de agora e não muda no Windows): "agora" é daqui a 5 horas.
+        let real = SystemTime::now();
+        let used = |hash: &str, package: &str, hours: u64| {
+            for e in std::fs::read_dir(profile.join(".fingerprint").join(format!("{package}-{hash}"))).unwrap().flatten() {
+                std::fs::File::options().write(true).open(e.path()).unwrap().set_modified(real + Duration::from_secs(hours * 3600)).unwrap();
+            }
+        };
+        used(older, "velho", 1);
+        used(old, "medio", 2);
+        used(fresh, "novo", 5);
+        let now = real + Duration::from_secs(5 * 3600);
+        let exists = |h: &str| std::fs::read_dir(profile.join(".fingerprint")).unwrap().flatten().any(|e| e.file_name().to_string_lossy().ends_with(h));
+        let policy = Policy { min_free_gb: 10, ..Policy::default() };
+
+        // Com espaço: as regras de dias guardam tudo (é tudo recente).
+        let r = automatic_with(&target, false, &policy, Some(50 * GB), now).unwrap();
+        assert_eq!((r.units, r.low_space), (0, false));
+        // Na mesma hora, com espaço, não roda de novo.
+        assert_eq!(automatic_with(&target, false, &policy, Some(50 * GB), now), None);
+        // Desligado (0): nem com o disco cheio.
+        assert_eq!(automatic_with(&target, false, &Policy { min_free_gb: 0, ..policy }, Some(0), now), None);
+
+        // Faltando 1 byte: sai só a mais antiga.
+        let r = automatic_with(&target, false, &policy, Some(10 * GB - 1), now).unwrap();
+        assert!(r.low_space && r.units == 1, "{r:?}");
+        assert!(!exists(older) && exists(old) && exists(fresh));
+        // Faltando muito: sai a outra antiga, e a em uso fica.
+        let r = automatic_with(&target, false, &policy, Some(0), now).unwrap();
+        assert_eq!(r.units, 1);
+        assert!(!exists(old) && exists(fresh), "a usada na última hora fica");
+        let _ = std::fs::remove_dir_all(&target);
+    }
+
+    /// O espaço livre do disco da pasta (o da pasta temporária existe em qualquer máquina).
+    #[test]
+    fn the_free_space_of_a_folder_is_found() {
+        let free = free_space(&std::env::temp_dir());
+        assert!(free.is_some_and(|f| f > 0), "{free:?}");
     }
 
     #[test]

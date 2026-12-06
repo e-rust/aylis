@@ -7,13 +7,19 @@
 //! "Próxima"; à direita, "Nesta página" (os títulos da página, que levam até eles).
 //!
 //! O conteúdo vem de `assets/docs` (`aylis-tool docs` refaz: os guias de `docs/` e a referência
-//! de cada componente); o `indice.json` diz as seções e as páginas.
+//! de cada componente); o `indice.json` diz as seções e as páginas. Noutro idioma, o índice e
+//! as páginas traduzidas vêm de `assets/docs-i18n/<língua>.json`, que no navegador fica fora do
+//! wasm (o `publish.web_on_demand` do projeto) e é baixado só quando a pessoa abre a
+//! documentação nesse idioma.
+
+use std::collections::HashMap;
+use std::rc::Rc;
 
 use aylis::controls::{TreeNode, TreeView};
 use aylis::prelude::*;
 use serde_json::Value;
 
-use crate::generated::FrmDocumentacao;
+use crate::generated::{FrmDocumentacao, FrmPrincipal};
 
 /// A pasta da documentação, dentro do projeto.
 const DOCS: &str = "assets/docs/";
@@ -26,9 +32,32 @@ struct Pagina {
     arquivo: String,
 }
 
+/// A documentação traduzida de uma língua (`assets/docs-i18n/<língua>.json`).
+struct Traducao {
+    /// O `indice.json` traduzido.
+    indice: Value,
+    /// O Markdown traduzido de cada página (`guias/README.md`).
+    paginas: HashMap<String, String>,
+}
+
+impl Traducao {
+    fn de(bytes: &[u8]) -> Option<Traducao> {
+        let mut valor: Value = serde_json::from_slice(bytes).ok()?;
+        let paginas = match valor["paginas"].take() {
+            Value::Object(m) => m.into_iter().filter_map(|(k, v)| Some((k, v.as_str()?.to_string()))).collect(),
+            _ => HashMap::new(),
+        };
+        Some(Traducao { indice: valor["indice"].take(), paginas })
+    }
+}
+
 /// O estado do form: cada janela aberta dele tem o seu (`self.data`).
 #[derive(Default)]
 pub struct Data {
+    /// A língua em que a documentação está (`pt`, `en`...) e a tradução dela (nenhuma no
+    /// português ou enquanto baixa).
+    lingua: String,
+    traducao: Option<Rc<Traducao>>,
     /// As seções do índice, na ordem, com as páginas de cada uma.
     secoes: Vec<(String, Vec<Pagina>)>,
     /// Todas as páginas na ordem do índice ("Anterior" e "Próxima" andam por ela).
@@ -58,7 +87,75 @@ pub struct Data {
 
 impl FrmDocumentacao {
     pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let indice: Value = ler(ui, "indice.json").and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+        let _ = ui.set_prop(self.cbxIdioma.id, "item_index", crate::idioma_atual() as i64);
+        self.data.lingua = "pt".into();
+        self.montar_indice(ui);
+        self.abrir(ui, "guias/README.md", "");
+        self.carregar_traducao(ui);
+    }
+
+    /// O seletor de idioma: a página toda (e a página principal, ao voltar) no idioma
+    /// escolhido, e a documentação traduzida.
+    pub fn trocar_idioma(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        let Ok(PropValue::Int(i)) = ui.get_prop(self.cbxIdioma.id, "item_index") else { return };
+        if crate::trocar_idioma(ui, i.max(0) as usize) {
+            if let Some(principal) = FrmPrincipal::components(ui) {
+                let _ = ui.set_prop(principal.cbxIdioma.id, "item_index", i);
+            }
+            self.carregar_traducao(ui);
+        }
+    }
+
+    /// A documentação na língua atual: no português, a original; noutra, a tradução, baixada
+    /// (no navegador) sem prender a tela. Enquanto não chega, fica a que está.
+    fn carregar_traducao(&mut self, ui: &mut Ui) {
+        let lingua = crate::lingua_atual();
+        if lingua == self.data.lingua {
+            return;
+        }
+        self.data.lingua = lingua.clone();
+        if lingua == "pt" {
+            self.data.traducao = None;
+            return self.refazer(ui);
+        }
+        let form = self.form.id;
+        let pedido = ui.load_asset(&format!("assets/docs-i18n/{lingua}.json"));
+        ui.spawn_local(form, pedido, move |ui, bytes| {
+            let traducao = bytes.as_deref().and_then(Traducao::de).map(Rc::new);
+            ui.with_form::<FrmDocumentacao>(form, move |frm, ui| {
+                // Trocou de novo enquanto baixava: vale a última.
+                if frm.data.lingua == lingua {
+                    frm.data.traducao = traducao;
+                    frm.refazer(ui);
+                }
+            });
+        });
+    }
+
+    /// Depois de trocar de língua: o índice, a busca e a página aberta de novo.
+    fn refazer(&mut self, ui: &mut Ui) {
+        self.montar_indice(ui);
+        self.data.textos.clear();
+        let atual = self.data.atual.clone();
+        self.data.navegando = true;
+        self.abrir(ui, &atual, "");
+        self.data.navegando = false;
+        if !self.data.busca.is_empty() {
+            let busca = EventArgs::Text(self.data.busca.clone());
+            self.buscar(ui, self.form.id, &busca);
+        }
+    }
+
+    /// As seções e a ordem das páginas, do índice da língua atual.
+    fn montar_indice(&mut self, ui: &mut Ui) {
+        let original;
+        let indice: &Value = match &self.data.traducao {
+            Some(t) => &t.indice,
+            None => {
+                original = ler(ui, "indice.json").and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+                &original
+            }
+        };
         let texto = |v: &Value, k: &str| v[k].as_str().unwrap_or_default().to_string();
         self.data.secoes = indice["secoes"]
             .as_array()
@@ -76,7 +173,28 @@ impl FrmDocumentacao {
             })
             .unwrap_or_default();
         self.data.ordem = self.data.secoes.iter().flat_map(|(_, p)| p.iter().cloned()).collect();
-        self.abrir(ui, "guias/README.md", "");
+    }
+
+    /// O texto de uma página na língua atual (a original, se ela não tem tradução).
+    fn texto_de(&self, ui: &Ui, arquivo: &str) -> Option<String> {
+        self.data.traducao.as_ref().and_then(|t| t.paginas.get(arquivo).cloned()).or_else(|| ler(ui, arquivo))
+    }
+
+    /// Mostra a página aberta: a original pelo `source` (as imagens relativas a ela) ou, traduzida
+    /// ou com o componente ao vivo no lugar da imagem, pelo `text`.
+    fn mostrar_pagina(&mut self, ui: &mut Ui, sem_imagem: bool) {
+        let arquivo = self.data.atual.clone();
+        let traduzida = self.data.traducao.as_ref().and_then(|t| t.paginas.get(&arquivo).cloned());
+        if traduzida.is_none() && !sem_imagem {
+            let _ = ui.set_prop(self.mdPagina.id, "text", String::new());
+            let _ = ui.set_prop(self.mdPagina.id, "source", format!("{DOCS}{arquivo}"));
+            return;
+        }
+        let texto = traduzida.or_else(|| ler(ui, &arquivo)).unwrap_or_default();
+        let texto = if sem_imagem { texto.lines().filter(|l| !(l.starts_with("![") && l.contains("](img/"))).collect::<Vec<_>>().join("\n") } else { texto };
+        let pasta = arquivo.rsplit_once('/').map_or("", |(p, _)| p);
+        let _ = ui.set_prop(self.mdPagina.id, "source", String::new());
+        let _ = ui.set_prop(self.mdPagina.id, "text", imagens_do_projeto(&texto, &format!("{DOCS}{pasta}")));
     }
 
     /// Abre a página `arquivo` (no título `titulo`, se houver) e acerta o resto da tela: a
@@ -99,6 +217,7 @@ impl FrmDocumentacao {
         if let Some(id) = self.data.demo.take() {
             ui.free(id);
         }
+        // O tipo da página vem do original (a linha `**Paleta:**` em português).
         let texto = ler(ui, arquivo);
         let classe = texto.as_deref().and_then(|t| classe_visual(arquivo, t));
         let na_pagina = classe.and_then(|c| aylis::samples::demo(ui, c, self.pnlDemo.id, self.form.id));
@@ -117,17 +236,8 @@ impl FrmDocumentacao {
                 let _ = ui.set_prop(self.pnlDemo.id, "height", (altura as f32 + RODAPE_DEMO).min(ALTURA_DEMO_MAX));
             }
         }
-        match texto.filter(|_| na_pagina.is_some() || no_quadro.is_some()) {
-            // Com o componente ao vivo, a página sem a imagem dele.
-            Some(texto) => {
-                let sem_imagem: Vec<&str> = texto.lines().filter(|l| !(l.starts_with("![") && l.contains("](img/"))).collect();
-                let _ = ui.set_prop(self.mdPagina.id, "source", String::new());
-                let _ = ui.set_prop(self.mdPagina.id, "text", sem_imagem.join("\n"));
-            }
-            None => {
-                let _ = ui.set_prop(self.mdPagina.id, "source", format!("{DOCS}{arquivo}"));
-            }
-        }
+        // Com o componente ao vivo, a página sem a imagem dele.
+        self.mostrar_pagina(ui, texto.is_some() && (na_pagina.is_some() || no_quadro.is_some()));
         let _ = ui.set_prop(self.mdPagina.id, "anchor", titulo.to_string());
         // O achado da busca: o texto buscado destacado (a página rola até ele); aberta de outro
         // jeito, sem destaque.
@@ -162,10 +272,10 @@ impl FrmDocumentacao {
         }
         ui.damage(self.tvIndice.id);
         // A trilha: a seção e a página.
-        let trilha = if atual.titulo.is_empty() { "Documentação".to_string() } else { format!("{}  ›  {}", atual.secao, atual.titulo) };
+        let trilha = if atual.titulo.is_empty() { ui.tr("Documentação") } else { format!("{}  ›  {}", atual.secao, atual.titulo) };
         let _ = ui.set_prop(self.lblTrilha.id, "text", trilha);
         // "Nesta página": os títulos de segundo e terceiro nível (os de terceiro, recuados).
-        let texto = ler(ui, arquivo).unwrap_or_default();
+        let texto = self.texto_de(ui, arquivo).unwrap_or_default();
         let titulos = titulos_de(&texto);
         let rotulos: Vec<String> = titulos.iter().map(|(nivel, t)| format!("{}{}", if *nivel >= 3 { "    " } else { "" }, t.replace(';', ","))).collect();
         let _ = ui.set_prop(self.lbTitulos.id, "items", rotulos.join(";"));
@@ -175,8 +285,8 @@ impl FrmDocumentacao {
         let anterior = vizinha(pagina.and_then(|i| i.checked_sub(1)));
         let proxima = vizinha(pagina.map(|i| i + 1));
         for (botao, alvo, rotulo) in [
-            (self.btnAnterior.id, anterior.clone(), anterior.map(|t| format!("‹  Anterior: {t}"))),
-            (self.btnProxima.id, proxima.clone(), proxima.map(|t| format!("Próxima: {t}  ›"))),
+            (self.btnAnterior.id, anterior.clone(), anterior.map(|t| aylis::tr_with("‹  Anterior: {0}", &[&t]))),
+            (self.btnProxima.id, proxima.clone(), proxima.map(|t| aylis::tr_with("Próxima: {0}  ›", &[&t]))),
         ] {
             let _ = ui.set_prop(botao, "visible", alvo.is_some());
             if let Some(rotulo) = rotulo {
@@ -195,7 +305,7 @@ impl FrmDocumentacao {
         } else {
             let _ = ui.set_prop(self.pnlDemo.id, "visible", false);
             let _ = ui.set_prop(self.wbDemo.id, "url", String::new());
-            let _ = ui.set_prop(self.mdPagina.id, "source", format!("{DOCS}{}", self.data.atual));
+            self.mostrar_pagina(ui, false);
         }
     }
 
@@ -249,7 +359,7 @@ impl FrmDocumentacao {
         // No celular os achados ficam no menu: ele abre.
         self.mostrar_menu(ui, true);
         if self.data.textos.len() != self.data.ordem.len() {
-            self.data.textos = self.data.ordem.iter().map(|p| ler(ui, &p.arquivo).unwrap_or_default().to_lowercase()).collect();
+            self.data.textos = self.data.ordem.iter().map(|p| self.texto_de(ui, &p.arquivo).unwrap_or_default().to_lowercase()).collect();
         }
         // Primeiro os que batem no título, depois os que batem só no texto.
         let (mut no_titulo, mut no_texto) = (Vec::new(), Vec::new());
@@ -392,6 +502,48 @@ fn sem_marcas(titulo: &str) -> String {
     titulo.replace('`', "").replace("**", "").trim().to_string()
 }
 
+/// O Markdown de uma página mostrado pelo `text` (sem `source`): as imagens relativas
+/// (`img/Button.png`, `../componentes/img/x.png`) passam a ser caminhos do projeto, a partir da
+/// pasta da página (`assets/docs/componentes`). Endereços (`https://`) ficam como estão.
+fn imagens_do_projeto(md: &str, pasta: &str) -> String {
+    let mut saida = String::with_capacity(md.len() + 64);
+    let mut resto = md;
+    while let Some(i) = resto.find("![") {
+        let (antes, depois) = resto.split_at(i);
+        saida.push_str(antes);
+        let Some(meio) = depois.find("](") else {
+            saida.push_str(depois);
+            return saida;
+        };
+        let alvo_inicio = meio + 2;
+        let Some(fim) = depois[alvo_inicio..].find(')') else {
+            saida.push_str(depois);
+            return saida;
+        };
+        let alvo = &depois[alvo_inicio..alvo_inicio + fim];
+        saida.push_str(&depois[..alvo_inicio]);
+        if alvo.contains("://") || alvo.starts_with('/') || alvo.starts_with("data:") {
+            saida.push_str(alvo);
+        } else {
+            let mut partes: Vec<&str> = pasta.split('/').filter(|p| !p.is_empty()).collect();
+            for parte in alvo.split('/') {
+                match parte {
+                    ".." => {
+                        partes.pop();
+                    }
+                    "." | "" => {}
+                    p => partes.push(p),
+                }
+            }
+            saida.push_str(&partes.join("/"));
+        }
+        saida.push(')');
+        resto = &depois[alvo_inicio + fim + 1..];
+    }
+    saida.push_str(resto);
+    saida
+}
+
 /// O texto de um arquivo da documentação.
 fn ler(ui: &Ui, arquivo: &str) -> Option<String> {
     let bytes = ui.services().resources.as_ref()?.read(&format!("{DOCS}{arquivo}"))?;
@@ -426,7 +578,18 @@ fn titulos_de(texto: &str) -> Vec<(u8, String)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{demo_de, sem_marcas};
+    use super::{demo_de, imagens_do_projeto, sem_marcas};
+
+    /// A página traduzida é mostrada pelo `text`: as imagens relativas viram caminhos do
+    /// projeto, e os endereços ficam como estão.
+    #[test]
+    fn translated_pages_keep_their_images() {
+        let md = "![Button](img/Button.png)\n\nVeja ![x](../guias/img/a.png) e ![w](https://x.dev/a.png).";
+        assert_eq!(
+            imagens_do_projeto(md, "assets/docs/componentes"),
+            "![Button](assets/docs/componentes/img/Button.png)\n\nVeja ![x](assets/docs/guias/img/a.png) e ![w](https://x.dev/a.png)."
+        );
+    }
 
     /// Os títulos do índice vêm do Markdown dos guias: a crase e o negrito saem.
     #[test]

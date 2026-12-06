@@ -8,6 +8,7 @@ pub struct FrmPrincipal {
     pub pnlTopo: Layout,
     pub lblLogo: Label,
     pub fluMenu: FlowLayout,
+    pub cbxIdioma: ComboBox,
     pub btnDocumentacao: Button,
     pub btnExperimentar: Button,
     pub scrPagina: ScrollBox,
@@ -292,6 +293,7 @@ pub struct FrmPrincipalComponents {
     pub pnlTopo: Layout,
     pub lblLogo: Label,
     pub fluMenu: FlowLayout,
+    pub cbxIdioma: ComboBox,
     pub btnDocumentacao: Button,
     pub btnExperimentar: Button,
     pub scrPagina: ScrollBox,
@@ -585,6 +587,7 @@ impl FrmPrincipal {
             pnlTopo: Layout { id: handles::resolve(ui, root, "pnlTopo", "Layout", &mut problems) },
             lblLogo: Label { id: handles::resolve(ui, root, "lblLogo", "Label", &mut problems) },
             fluMenu: FlowLayout { id: handles::resolve(ui, root, "fluMenu", "FlowLayout", &mut problems) },
+            cbxIdioma: ComboBox { id: handles::resolve(ui, root, "cbxIdioma", "ComboBox", &mut problems) },
             btnDocumentacao: Button { id: handles::resolve(ui, root, "btnDocumentacao", "Button", &mut problems) },
             btnExperimentar: Button { id: handles::resolve(ui, root, "btnExperimentar", "Button", &mut problems) },
             scrPagina: ScrollBox { id: handles::resolve(ui, root, "scrPagina", "ScrollBox", &mut problems) },
@@ -868,6 +871,7 @@ impl FrmPrincipal {
             pnlTopo: instance.pnlTopo,
             lblLogo: instance.lblLogo,
             fluMenu: instance.fluMenu,
+            cbxIdioma: instance.cbxIdioma,
             btnDocumentacao: instance.btnDocumentacao,
             btnExperimentar: instance.btnExperimentar,
             scrPagina: instance.scrPagina,
@@ -1289,6 +1293,19 @@ impl FrmPrincipal {
     /// O Card que disparou o evento (`None` se o `sender` não é um Card deste form).
     pub fn sender_as_card(&self, ui: &Ui, sender: ComponentId) -> Option<Card> {
         self.find_card(ui.name(sender)?)
+    }
+
+    /// O ComboBox deste form com o nome (`None` se não há um ComboBox com ele).
+    pub fn find_combo_box(&self, name: &str) -> Option<ComboBox> {
+        match name {
+            "cbxIdioma" => Some(self.cbxIdioma),
+            _ => None,
+        }
+    }
+
+    /// O ComboBox que disparou o evento (`None` se o `sender` não é um ComboBox deste form).
+    pub fn sender_as_combo_box(&self, ui: &Ui, sender: ComponentId) -> Option<ComboBox> {
+        self.find_combo_box(ui.name(sender)?)
     }
 
     /// O FloatAnimation deste form com o nome (`None` se não há um FloatAnimation com ele).

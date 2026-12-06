@@ -158,6 +158,17 @@
             "align": "client",
             "children": [
               {
+                "class": "ComboBox",
+                "name": "cbxIdioma",
+                "items": "Português;English;Español;Français;Deutsch;Русский;中文;日本語;हिन्दी;العربية;বাংলা;Bahasa Indonesia",
+                "item_index": 0,
+                "on_change": "trocar_idioma",
+                "width": 150,
+                "height": 40,
+                "translate": false,
+                "hint": "Idioma"
+              },
+              {
                 "class": "Button",
                 "name": "btnDocumentacao",
                 "text": "Documentação",

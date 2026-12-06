@@ -12,6 +12,12 @@ Uma página do `TabControl`: um contêiner com o título da aba.
 |---|---|---|---|
 | `caption` | Título | texto | O título da aba. |
 
+### Comportamento
+
+| Propriedade | No Object Inspector | Tipo | O que faz |
+|---|---|---|---|
+| `tab_visible` | Aba aparece | lógico | A aba aparece na barra. Desligado, ela sai da barra e não é escolhida (nem pelo teclado, pelo dedo ou pela acessibilidade; o `tab_index` pula para a próxima), mas continua contando no `tab_index`. O `visible` não serve para isso: é o `TabControl` que o liga só na página à vista. |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |

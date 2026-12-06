@@ -4,19 +4,21 @@
     "frmDocumentacao.abrir_no": 2,
     "frmDocumentacao.alternar_menu": 1,
     "frmDocumentacao.anterior": 1,
-    "frmDocumentacao.buscar": 4,
-    "frmDocumentacao.demo_mensagem": 1,
-    "frmDocumentacao.form_show": 3,
+    "frmDocumentacao.buscar": 5,
+    "frmDocumentacao.demo_mensagem": 2,
+    "frmDocumentacao.form_show": 4,
     "frmDocumentacao.ir_para_titulo": 1,
     "frmDocumentacao.navegar": 1,
     "frmDocumentacao.proxima": 1,
     "frmDocumentacao.seguir_link": 3,
+    "frmDocumentacao.trocar_idioma": 1,
     "frmDocumentacao.voltar": 1,
-    "frmPrincipal.abrir": 3,
+    "frmPrincipal.abrir": 4,
     "frmPrincipal.abrir_documentacao": 2,
     "frmPrincipal.abrir_projeto": 1,
     "frmPrincipal.baixar": 2,
-    "frmPrincipal.experimentar": 2
+    "frmPrincipal.experimentar": 2,
+    "frmPrincipal.trocar_idioma": 1
   },
   "languages": {
     "rust": {
@@ -25,6 +27,7 @@
         "frmDocumentacao/btnMenu.on_click": "alternar_menu",
         "frmDocumentacao/btnProxima.on_click": "proxima",
         "frmDocumentacao/btnVoltar.on_click": "voltar",
+        "frmDocumentacao/cbxIdioma.on_change": "trocar_idioma",
         "frmDocumentacao/edtBusca.on_change": "buscar",
         "frmDocumentacao/frmDocumentacao.on_navigate": "navegar",
         "frmDocumentacao/frmDocumentacao.on_show": "form_show",
@@ -43,6 +46,7 @@
         "frmPrincipal/btnProjMyopsee.on_click": "abrir_projeto",
         "frmPrincipal/btnProjNoOBS.on_click": "abrir_projeto",
         "frmPrincipal/btnProjReflex.on_click": "abrir_projeto",
+        "frmPrincipal/cbxIdioma.on_change": "trocar_idioma",
         "frmPrincipal/frmPrincipal.on_show": "abrir"
       },
       "handlers": {
@@ -63,16 +67,16 @@
           "seen": 1
         },
         "frmDocumentacao.buscar": {
-          "hash": "v2:ce3b88c3e12b8062",
-          "seen": 4
+          "hash": "v2:fd5957794da312e9",
+          "seen": 5
         },
         "frmDocumentacao.demo_mensagem": {
-          "hash": "v2:a2623fd47dfa1878",
-          "seen": 1
+          "hash": "v2:6d02af30978b6c39",
+          "seen": 2
         },
         "frmDocumentacao.form_show": {
-          "hash": "v2:4348a5f978c22fec",
-          "seen": 3
+          "hash": "v2:3de56f18b0827c84",
+          "seen": 4
         },
         "frmDocumentacao.ir_para_titulo": {
           "hash": "v2:34cdd9a38577d025",
@@ -90,13 +94,17 @@
           "hash": "v2:0c9d92fc840cb627",
           "seen": 3
         },
+        "frmDocumentacao.trocar_idioma": {
+          "hash": "v2:97bdd5d98d975cf5",
+          "seen": 1
+        },
         "frmDocumentacao.voltar": {
           "hash": "v2:3b23edff4f9bb512",
           "seen": 1
         },
         "frmPrincipal.abrir": {
-          "hash": "v2:dcc9b2c84cec69f6",
-          "seen": 3
+          "hash": "v2:197184f9fe9a8090",
+          "seen": 4
         },
         "frmPrincipal.abrir_documentacao": {
           "hash": "v2:923c211bfbab32dc",
@@ -113,6 +121,10 @@
         "frmPrincipal.experimentar": {
           "hash": "v2:e59ed58bb70f834e",
           "seen": 2
+        },
+        "frmPrincipal.trocar_idioma": {
+          "hash": "v2:e4f4a731d1dba8da",
+          "seen": 1
         }
       }
     }
@@ -149,6 +161,7 @@
     "btnRecursos",
     "btnVoltar",
     "cbSecao",
+    "cbxIdioma",
     "chpAndroid",
     "chpIos",
     "chpLinux",

@@ -567,9 +567,13 @@ pub fn translations(ui: &mut Ui, state: &Shared, ids: &Ids) {
     let _ = ui.set_prop(hint, "font_size", 12);
     muted(ui, hint);
     let list = crate::widgets::framed_list(ui, d.body);
-    let rows: std::rc::Rc<std::cell::RefCell<Vec<(String, ComponentId)>>> = Default::default();
-    // Como o arquivo do idioma mostrado está no disco: aplicar sem mudar nada não grava.
-    let saved: std::rc::Rc<std::cell::RefCell<Option<std::collections::BTreeMap<String, String>>>> = Default::default();
+    // Cada campo: a chave, a forma de plural (`None`: o texto) e o campo.
+    type Rows = Vec<(String, Option<String>, ComponentId)>;
+    let rows: std::rc::Rc<std::cell::RefCell<Rows>> = Default::default();
+    // As traduções mostradas (com as notas e as marcas de revisão, que o campo não mostra) e
+    // como o arquivo do idioma está no disco: aplicar sem mudar nada não grava.
+    type Shown = (aylis_project::i18n::LocaleMap, Option<aylis_project::i18n::LocaleMap>);
+    let saved: std::rc::Rc<std::cell::RefCell<Shown>> = Default::default();
     let fill = {
         let (rows, saved, project) = (rows.clone(), saved.clone(), project.clone());
         move |ui: &mut Ui, language: &str| -> String {
@@ -580,20 +584,43 @@ pub fn translations(ui: &mut Ui, state: &Shared, ids: &Ids) {
                 Ok(r) => r,
                 Err(e) => return format!("⚠ {e}"),
             };
-            let (path, added, missing) = (merged.path, merged.added, merged.missing);
-            *saved.borrow_mut() = path.exists().then_some(merged.saved);
-            for (source, translated) in merged.map {
-                let row = ui.add(Layout::default(), list);
-                ui.control_mut(row).unwrap().set_align(Align::Top).set_height(32.0).set_margins([0.0, 0.0, 0.0, 4.0]);
-                let l = ui.add(Label::new(source.as_str()), row);
-                ui.control_mut(l).unwrap().set_align(Align::Left).set_width(360.0).set_margins([0.0, 0.0, 10.0, 0.0]);
-                let e = ui.add(aylis_controls::Edit::new(translated), row);
-                ui.control_mut(e).unwrap().set_align(Align::Client);
-                let _ = ui.set_prop(e, "placeholder", source.as_str());
-                rows.borrow_mut().push((source, e));
+            let (path, added, missing, to_review) = (merged.path, merged.added, merged.missing, merged.to_review);
+            let mut count = 0;
+            for (source, entry) in &merged.map {
+                count += 1;
+                // O texto, ou uma linha por forma de plural (`{0} arquivos · few`).
+                let forms: Vec<(Option<String>, String)> =
+                    if entry.is_plural() { entry.plural.iter().map(|(c, t)| (Some(c.clone()), t.clone())).collect() } else { vec![(None, entry.text.clone())] };
+                for (category, translated) in forms {
+                    let row = ui.add(Layout::default(), list);
+                    ui.control_mut(row).unwrap().set_align(Align::Top).set_height(32.0).set_margins([0.0, 0.0, 0.0, 4.0]);
+                    // A marca de revisão: o original mudou depois de traduzido.
+                    let mark = if entry.review.is_empty() { "" } else { "⚠ " };
+                    let caption = match &category {
+                        Some(c) => format!("{mark}{source} · {c}"),
+                        None => format!("{mark}{source}"),
+                    };
+                    let l = ui.add(Label::new(caption.as_str()), row);
+                    ui.control_mut(l).unwrap().set_align(Align::Left).set_width(360.0).set_margins([0.0, 0.0, 10.0, 0.0]);
+                    let mut hint = Vec::new();
+                    if !entry.review.is_empty() {
+                        hint.push(ui.tr("O original mudou depois da tradução (era: {0}). Confira e aplique.").replace("{0}", &entry.review));
+                    }
+                    if !entry.note.is_empty() {
+                        hint.push(entry.note.clone());
+                    }
+                    if !hint.is_empty() {
+                        let _ = ui.set_prop(l, "hint", hint.join("\n"));
+                    }
+                    let e = ui.add(aylis_controls::Edit::new(translated), row);
+                    ui.control_mut(e).unwrap().set_align(Align::Client);
+                    let _ = ui.set_prop(e, "placeholder", source.as_str());
+                    rows.borrow_mut().push((source.clone(), category, e));
+                }
             }
+            *saved.borrow_mut() = (merged.map, path.exists().then_some(merged.saved));
             ui.invalidate();
-            format!("{}: {} texto(s), {added} novo(s), {missing} sem tradução", path.display(), rows.borrow().len())
+            format!("{}: {count} texto(s), {added} novo(s), {missing} sem tradução, {to_review} para revisar", path.display())
         }
     };
     let status = fill(ui, &first);
@@ -667,12 +694,24 @@ pub fn translations(ui: &mut Ui, state: &Shared, ids: &Ids) {
         |_| Ok(()),
         move |ui| {
             let language = current.borrow().clone();
-            let map: std::collections::BTreeMap<String, String> =
-                rows.borrow().iter().map(|(k, e)| (k.clone(), crate::dialogs::text_of(ui, *e))).collect();
+            let (shown, on_disk) = saved.borrow().clone();
+            let mut map = shown.clone();
+            for (key, category, e) in rows.borrow().iter() {
+                let text = crate::dialogs::text_of(ui, *e);
+                let entry = map.entry(key.clone()).or_default();
+                let before = match category {
+                    Some(c) => entry.plural.insert(c.clone(), text.clone()).unwrap_or_default(),
+                    None => std::mem::replace(&mut entry.text, text.clone()),
+                };
+                // Mexeu na tradução: revisada.
+                if before != text {
+                    entry.review.clear();
+                }
+            }
             // Nada traduzido num idioma sem arquivo, ou igual ao gravado: não grava.
-            let unchanged = match saved.borrow().as_ref() {
+            let unchanged = match on_disk.as_ref() {
                 Some(saved) => *saved == map,
-                None => map.values().all(String::is_empty),
+                None => map.values().all(|e| !e.is_translated() && e.plural.values().all(String::is_empty)),
             };
             if unchanged {
                 return;

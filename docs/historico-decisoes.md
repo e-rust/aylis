@@ -640,3 +640,12 @@ Cinco pedidos para a IDE, decididos com o autor.
 | Pedido | Decisão |
 |---|---|
 | Um frame transparente aparece com fundo preto no designer | Um xadrez atrás, como nos editores de imagem, com a escolha (xadrez, branco ou preto) em Opções da IDE → Geral (`ide.designer_backdrop` no `set_project_setting`). Só atrás do form que não é opaco; o app em execução não muda. |
+
+## 33. A tradução aperfeiçoada (06/12)
+
+| Pedido | Decisão |
+|---|---|
+| A Landing em vários idiomas (o tradutor do navegador não lê o canvas), com a documentação inteira nos 12 idiomas da IDE | Antes, o mecanismo de tradução do framework, decidido com o autor. A Landing vem depois, já no formato novo. |
+| "Cada idioma escreve as frases de um jeito; a tradução por palavra-chave funciona?" | A chave continua sendo a frase inteira (o modelo do gettext, do Linux e do WordPress), e o mecanismo fica completo nos pontos fracos: o plural pelas regras do CLDR (`tr_plural`), a tradução de um componente só (`@frmX.comp.prop`), a nota para quem traduz, a marca de revisão quando o original muda, os valores de uma mensagem montada que não se traduzem mais (um cliente "Vendas" virava "Sales") e os formatos de número e data de cada idioma (antes, só o inglês e o espanhol tinham os próprios; o resto usava os do Brasil). |
+| As mensagens do Aylis (Sim/Não, validação, grid) | Nos 12 idiomas da IDE, um arquivo por língua lido só quando o idioma é escolhido. |
+| O `tr` nas outras linguagens | Só o Python tinha. Os 7 clientes ganham `tr`, `tr_plural` e `set_language`, e a extração dos textos olha o código das 8 linguagens. |

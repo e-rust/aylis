@@ -237,6 +237,27 @@ fn dragging_the_minimap_to_the_bottom_reaches_the_last_line() {
     assert!(shown.iter().any(|t| t == "linha 20000"), "o fim não apareceu; à vista: {:?}", shown.first());
 }
 
+/// Sobre o minimapa o cursor é a seta (ali não se escreve); de volta ao texto, o I do editor.
+#[test]
+fn the_cursor_over_the_minimap_is_the_arrow() {
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    let form = ui.add_root(Form::new("f", 900.0, 600.0));
+    let editor = ui.create("CodeEditor", Some(form)).unwrap();
+    let text: Vec<String> = (1..=200).map(|i| format!("linha {i}")).collect();
+    ui.set_prop(editor, "text", text.join("\n")).unwrap();
+    ui.control_mut(editor).unwrap().set_rect(0.0, 0.0, 900.0, 600.0);
+    ui.layout();
+    let _ = first_line(&mut ui, form);
+    let at = |ui: &mut Ui, x: f32| {
+        ui.pointer_move(form, PointerEvent { position: PointF::new(x, 100.0), ..Default::default() });
+        ui.control(editor).unwrap().cursor()
+    };
+    assert_eq!(at(&mut ui, 300.0), CursorShape::Text, "no texto");
+    assert_eq!(at(&mut ui, 840.0), CursorShape::Default, "no minimapa");
+    assert_eq!(at(&mut ui, 300.0), CursorShape::Text, "de volta ao texto");
+}
+
 /// O `on_change` leva o texto inteiro: com handler ele chega com o texto novo; sem ninguém que
 /// receba (handler, interceptador ou ligação a dados), o Memo nem copia o texto (decidido pelo
 /// autor em 15/11: a cópia era o que mais custava por tecla num texto grande).

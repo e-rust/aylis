@@ -14,7 +14,7 @@
 //! `.pfx` nunca: só a variável `AYLIS_SIGN_PASSWORD`). O iPhone ([`crate::ios_device`]):
 //! `ios_profile` (o `.mobileprovision`) e `ios_sign_identity` (o certificado). E a compilação dos projetos em Rust: `target_dir` (a pasta de
 //! compilação de todos os projetos), `cleanup_project_days` e `cleanup_shared_days` (os dias
-//! da limpeza, veja [`crate::cleanup`]). E as origens dos pacotes de ferramentas
+//! da limpeza) e `cleanup_min_free_gb` (o espaço livre mínimo no disco; veja [`crate::cleanup`]). E as origens dos pacotes de ferramentas
 //! ([`crate::toolpacks`]): `package_dirs` e `package_mirrors`, listas. E a ponte do MCP:
 //! `mcp_headless` (abre a IDE sem janela para o agente, [`MCP_HEADLESS`]).
 

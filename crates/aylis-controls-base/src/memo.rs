@@ -258,7 +258,9 @@ pub struct Memo {
     /// da faixa e das cores: só o cursor andando não refaz nada.
     minimap_strokes: RefCell<(u64, Rc<Vec<(RectF, aylis_core::Color)>>)>,
     bar_hover: Cell<bool>,
-    /// O cursor do form: a seta sobre as barras, o declarado no resto.
+    /// O mouse sobre o minimapa (a seta, como sobre as barras: ali não se escreve).
+    minimap_hover: bool,
+    /// O cursor do form: a seta sobre as barras e o minimapa, o declarado no resto.
     cursor: crate::basic::DeclaredCursor,
     /// Editor de código (o que o VS Code tem): pares que fecham, operações de linha,
     /// Ctrl+D, as ocorrências da palavra e os pedidos ao servidor de linguagem.
@@ -403,6 +405,7 @@ impl Default for Memo {
             painting: RefCell::new(None),
             minimap_strokes: RefCell::new((0, Rc::new(Vec::new()))),
             bar_hover: Cell::new(false),
+            minimap_hover: false,
             cursor: crate::basic::DeclaredCursor::new(CursorShape::Text),
             origin: Cell::new(PointF::ZERO),
             line_height: Cell::new(20.0),
@@ -1989,10 +1992,15 @@ impl Component for Memo {
             self.drag_bar(ctx, event.position);
             return;
         }
-        // Sobre uma barra: elas ficam mais fortes e o cursor vira a seta.
+        // Sobre uma barra: elas ficam mais fortes e o cursor vira a seta; sobre o minimapa,
+        // só a seta.
         let over = self.bar_at(event.position).is_some();
-        if over != self.bar_hover.replace(over) {
-            self.cursor.show(&mut self.base, over.then_some(CursorShape::Default));
+        let on_minimap = !over && self.in_minimap(event.position);
+        let bar_changed = over != self.bar_hover.replace(over);
+        if bar_changed || on_minimap != std::mem::replace(&mut self.minimap_hover, on_minimap) {
+            self.cursor.show(&mut self.base, (over || on_minimap).then_some(CursorShape::Default));
+        }
+        if bar_changed {
             ctx.repaint();
         }
         self.pointer_at = Some(event.position);
@@ -2032,6 +2040,9 @@ impl Component for Memo {
         }
         self.pointer_at = None;
         self.update_link(ctx, false);
+        if std::mem::take(&mut self.minimap_hover) {
+            self.cursor.show(&mut self.base, None);
+        }
         if self.bar_hover.replace(false) {
             self.cursor.show(&mut self.base, None);
             ctx.repaint();

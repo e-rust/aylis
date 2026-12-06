@@ -365,3 +365,22 @@ fn the_workspace_package_version_is_read_from_the_manifest() {
     assert_eq!(workspace_package_version(text).as_deref(), Some("2.3.4"));
     assert_eq!(workspace_package_version("[package]\nversion = \"1.0.0\"\n"), None);
 }
+
+/// As pastas do `publish.web_on_demand` ficam fora do pacote do navegador (a publicação as põe
+/// ao lado da página) e dentro do das outras plataformas; `..` não vale.
+#[test]
+fn the_web_on_demand_folders_stay_out_of_the_web_bundle() {
+    let dir = std::env::temp_dir().join(format!("aylis_build_on_demand_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("assets/docs-i18n")).unwrap();
+    std::fs::create_dir_all(dir.join("assets/docs")).unwrap();
+    std::fs::write(dir.join("Loja.aylisproj"), r#"{ "publish": { "web_on_demand": ["assets/docs-i18n/", "../fora", " "] } }"#).unwrap();
+    std::fs::write(dir.join("assets/docs-i18n/en.json"), "{}").unwrap();
+    std::fs::write(dir.join("assets/docs/README.md"), "# Olá").unwrap();
+    assert_eq!(web_on_demand(&dir), ["assets/docs-i18n"]);
+    let names = |web: bool| unpack(&pack_for_target(&dir, &dir.join("rust/src"), web).unwrap()).unwrap().into_iter().map(|(n, _)| n).collect::<Vec<_>>();
+    let web = names(true);
+    assert!(web.contains(&"assets/docs/README.md".to_string()) && !web.iter().any(|n| n.starts_with("assets/docs-i18n/")), "{web:?}");
+    assert!(names(false).contains(&"assets/docs-i18n/en.json".to_string()));
+    let _ = std::fs::remove_dir_all(&dir);
+}

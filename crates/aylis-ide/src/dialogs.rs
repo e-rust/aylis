@@ -369,6 +369,12 @@ pub fn project_options(ui: &mut Ui, project: &Project, ide_locale: &str, on_ok: 
     }
     let language_refs: Vec<&str> = languages.iter().map(String::as_str).collect();
     let locale = combo(ui, line, &language_refs, if project.locale.is_empty() { &ide_locale } else { &project.locale });
+    // O `locale_auto`: abre no idioma do usuário entre o do projeto e os traduzidos.
+    let line = field(ui, d.body, "");
+    let locale_auto = ui.add(CheckBox::new("Abrir no idioma do usuário (o do sistema ou do navegador), entre os traduzidos (locale_auto)"), line);
+    ui.control_mut(locale_auto).unwrap().set_align(Align::Client);
+    let _ = ui.set_prop(locale_auto, "checked", project.locale_auto);
+    let _ = ui.set_prop(locale_auto, "hint", "O mais próximo dos idiomas do usuário entre o idioma acima e os de locales/; sem nenhum próximo, o idioma acima.");
     // O fuso do app (o `time_zone`): vazio, o do aparelho; com nome, todos veem a hora da empresa.
     let line = field(ui, d.body, "Fuso horário");
     let time_zone = edit(ui, line, &project.time_zone);
@@ -545,6 +551,7 @@ pub fn project_options(ui: &mut Ui, project: &Project, ide_locale: &str, on_ok: 
             p.language = Language::from_name(&combo_text(ui, lang)).unwrap_or_default();
             p.main_form = combo_text(ui, main);
             p.locale = combo_text(ui, locale);
+            p.locale_auto = ui.get::<CheckBox>(locale_auto).is_some_and(|c| c.checked);
             p.time_zone = text_of(ui, time_zone).trim().to_string();
             p.icons = text_of(ui, extra_icons).split([';', ',', ' ']).map(str::trim).filter(|s| s.contains(':')).map(str::to_string).collect();
             let chosen = ui.get::<ComboBox>(orientation).map_or(0, |c| c.item_index.max(0) as usize);

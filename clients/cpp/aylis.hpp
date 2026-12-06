@@ -32,6 +32,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -704,6 +705,27 @@ public:
         return call("data", {{"target", data_set}, {"op", "value"}, {"field", field}}).str();
     }
 
+    /// O texto no idioma do aplicativo (locales/<idioma>.json do projeto); `{0}`, `{1}`... no
+    /// texto traduzido recebem os `values`: `app.tr("Olá, {0}", nome)`.
+    template <class... Values>
+    std::string tr(const std::string& text, const Values&... values) {
+        Json fields{{"text", text}};
+        if constexpr (sizeof...(values) > 0) fields.set("values", Json::array({tr_value(values)...}));
+        return call("tr", std::move(fields)).str();
+    }
+
+    /// A quantidade no idioma do aplicativo: `app.tr_plural(n, "{0} arquivo", "{0} arquivos")`;
+    /// `{0}` é a quantidade, e os `values` vão para `{1}`, `{2}`...
+    template <class... Values>
+    std::string tr_plural(double count, const std::string& one, const std::string& other, const Values&... values) {
+        Json fields{{"count", count}, {"one", one}, {"other", other}};
+        if constexpr (sizeof...(values) > 0) fields.set("values", Json::array({tr_value(values)...}));
+        return call("tr_plural", std::move(fields)).str();
+    }
+
+    /// Troca o idioma com o app aberto (formatos e textos da tela).
+    void set_language(const std::string& language) { send("set_language", {{"language", language}}); }
+
     /// Caixa de mensagem que espera: devolve o botão (`"yes"`,
     /// `"no"`, `"ok"`...). Enquanto espera, os eventos continuam rodando. `icon` (nome de ícone) e
     /// `icon_color` (token do tema, como `"danger"`, ou `"#rrggbb"`) trocam o ícone do tipo.
@@ -920,6 +942,15 @@ private:
     static void dialog_icon(Json& fields, const std::string& icon, const std::string& icon_color) {
         if (!icon.empty()) fields.set("icon", icon);
         if (!icon_color.empty()) fields.set("icon_color", icon_color);
+    }
+    /// Um valor do `{n}` do `tr` e do `tr_plural`: qualquer inteiro ou real vira número (sem a
+    /// ambiguidade do `size_t` entre os construtores do `Json`); o resto vai como `Json`.
+    template <class V>
+    static Json tr_value(const V& value) {
+        if constexpr (std::is_same_v<V, bool>) return Json(value);
+        else if constexpr (std::is_integral_v<V>) return Json(static_cast<long long>(value));
+        else if constexpr (std::is_floating_point_v<V>) return Json(static_cast<double>(value));
+        else return Json(value);
     }
     std::string wait_for(const std::string& cmd, Json fields) { return wait_for_value(cmd, std::move(fields)).str(); }
     Json wait_for_value(const std::string& cmd, Json fields) {

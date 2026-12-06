@@ -723,9 +723,20 @@ class Aylis:
         """Fecha o form (o on_close_query pode impedir). Fechar o principal encerra."""
         return self.call("close", target=form)
 
-    def tr(self, text):
-        """O texto no idioma do aplicativo (locales/<idioma>.json do projeto)."""
+    def tr(self, text, *values):
+        """O texto no idioma do aplicativo (locales/<idioma>.json do projeto);
+        {0}, {1}... no texto traduzido recebem os values: tr("Olá, {0}", nome)."""
+        if values:
+            return self.call("tr", text=text, values=list(values))
         return self.call("tr", text=text)
+
+    def tr_plural(self, count, one, other, *values):
+        """A quantidade no idioma do aplicativo: tr_plural(n, "{0} arquivo", "{0} arquivos");
+        {0} é a quantidade, e os values vão para {1}, {2}..."""
+        fields = {"count": count, "one": one, "other": other}
+        if values:
+            fields["values"] = list(values)
+        return self.call("tr_plural", **fields)
 
     def set_language(self, language):
         """Troca o idioma com o app aberto (formatos e textos da tela)."""

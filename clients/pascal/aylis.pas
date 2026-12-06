@@ -234,6 +234,16 @@ type
       o protocolo manda o texto, e ele nunca passa por Double. Nulo: 0. }
     function FieldAsCurrency(const DataSet, Field: string): Currency;
     function FieldAsBCD(const DataSet, Field: string): TBCD;
+    // O texto no idioma do aplicativo (locales/<idioma>.json do projeto); {0}, {1}... no texto
+    // traduzido recebem os Values: Tr('Olá, {0}', [Nome]).
+    function Tr(const Text: string): string; overload;
+    function Tr(const Text: string; const Values: array of const): string; overload;
+    // A quantidade no idioma do aplicativo: TrPlural(N, '{0} arquivo', '{0} arquivos'); {0} é
+    // a quantidade, e os Values vão para {1}, {2}...
+    function TrPlural(Count: Double; const One, Other: string): string; overload;
+    function TrPlural(Count: Double; const One, Other: string; const Values: array of const): string; overload;
+    { Troca o idioma com o app aberto (formatos e textos da tela). }
+    procedure SetLanguage(const Language: string);
     { Caixa de mensagem que espera: devolve o botão ('yes', 'no',
       'ok'...). Kind: information, warning, error, confirmation. Enquanto espera, os eventos
       continuam rodando (os Post também). }
@@ -1738,6 +1748,53 @@ begin
   Fmt.DecimalSeparator := '.';
   Fmt.ThousandSeparator := #0;
   Result := StrToBCD(FieldText(DataSet, Field), Fmt);
+end;
+
+{ O texto que um Call devolve (o tr e o tr_plural); vazio se não veio nada. }
+function CallText(Got: TJSONData): string;
+begin
+  if (Got <> nil) and (Got.JSONType = jtString) then
+    Result := Got.AsString
+  else if (Got <> nil) and (Got.JSONType <> jtNull) then
+    Result := Got.AsJSON
+  else
+    Result := '';
+end;
+
+function TAylis.Tr(const Text: string): string;
+begin
+  Result := CallText(Call('tr', TJSONObject.Create(['text', Text])));
+end;
+
+function TAylis.Tr(const Text: string; const Values: array of const): string;
+var
+  Fields: TJSONObject;
+begin
+  Fields := TJSONObject.Create(['text', Text]);
+  if Length(Values) > 0 then
+    Fields.Add('values', TJSONArray.Create(Values));
+  Result := CallText(Call('tr', Fields));
+end;
+
+function TAylis.TrPlural(Count: Double; const One, Other: string): string;
+begin
+  Result := TrPlural(Count, One, Other, []);
+end;
+
+function TAylis.TrPlural(Count: Double; const One, Other: string; const Values: array of const): string;
+var
+  Fields: TJSONObject;
+begin
+  Fields := TJSONObject.Create(['one', One, 'other', Other]);
+  Fields.Add('count', Count);
+  if Length(Values) > 0 then
+    Fields.Add('values', TJSONArray.Create(Values));
+  Result := CallText(Call('tr_plural', Fields));
+end;
+
+procedure TAylis.SetLanguage(const Language: string);
+begin
+  Send('set_language', TJSONObject.Create(['language', Language]));
 end;
 
 function TAylis.WaitFor(const Cmd: string; Fields: TJSONObject): string;

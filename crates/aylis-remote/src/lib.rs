@@ -564,11 +564,7 @@ pub fn execute(ui: &mut Ui, command: &Value) -> Result<Value, String> {
             Ok(Value::Null)
         }
         "locale" => {
-            let locale = match string(obj, "locale")? {
-                "pt-BR" | "pt_BR" | "pt" => LocaleInfo::pt_br(),
-                "en-US" | "en_US" | "en" => LocaleInfo::en_us(),
-                other => return Err(format!("idioma '{other}' não suportado (use pt-BR ou en-US)")),
-            };
+            let locale = LocaleInfo::for_language(string(obj, "locale")?);
             ui.services_mut().locale = Some(Box::new(locale));
             Ok(Value::Null)
         }
@@ -681,7 +677,24 @@ pub fn execute(ui: &mut Ui, command: &Value) -> Result<Value, String> {
             inspect::highlight(ui, id)?;
             Ok(Value::Null)
         }
-        "tr" => Ok(Value::String(ui.tr(string(obj, "text")?))),
+        // `values`: os `{0}`, `{1}`... do texto (o texto traduzido muda a ordem se precisar).
+        "tr" => {
+            let text = ui.tr(string(obj, "text")?);
+            Ok(Value::String(match obj.get("values").and_then(Value::as_array) {
+                Some(values) => fill_values(&text, values, 0),
+                None => text,
+            }))
+        }
+        // A quantidade: `count`, a forma do singular (`one`) e a do plural (`other`, a chave da
+        // tradução); `{0}` é a quantidade e `values` vêm em `{1}`, `{2}`...
+        "tr_plural" => {
+            let count = obj.get("count").and_then(Value::as_f64).ok_or("falta \"count\" (número)")?;
+            let text = ui.tr_plural(count, string(obj, "one")?, string(obj, "other")?);
+            Ok(Value::String(match obj.get("values").and_then(Value::as_array) {
+                Some(values) => fill_values(&text, values, 1),
+                None => text,
+            }))
+        }
         "set_language" => {
             aylis_project::i18n::set_language(ui, string(obj, "language")?);
             Ok(Value::Null)
@@ -864,6 +877,20 @@ fn media(ui: &mut Ui, obj: &Map<String, Value>) -> Result<Value, String> {
         ("ready", false) => json!(MediaPlayer::is_ready(ui, id)),
         (other, _) => return Err(format!("operação de mídia desconhecida '{other}'")),
     })
+}
+
+/// Os valores de `values` nos `{first}`, `{first + 1}`... do texto (texto como está, número e
+/// o resto em JSON).
+fn fill_values(text: &str, values: &[Value], first: usize) -> String {
+    let mut out = text.to_string();
+    for (i, v) in values.iter().enumerate() {
+        let shown = match v {
+            Value::String(s) => s.clone(),
+            other => other.to_string(),
+        };
+        out = out.replace(&format!("{{{}}}", first + i), &shown);
+    }
+    out
 }
 
 fn string<'a>(obj: &'a Map<String, Value>, key: &str) -> Result<&'a str, String> {

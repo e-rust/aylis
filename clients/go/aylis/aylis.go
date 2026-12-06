@@ -721,6 +721,43 @@ func (i *Aylis) FieldDecimal(dataSet, field string) (*big.Rat, error) {
 	return r, nil
 }
 
+// Tr é o texto no idioma do aplicativo (locales/<idioma>.json do projeto); {0}, {1}... no texto
+// traduzido recebem os values: Tr("Olá, {0}", nome).
+func (i *Aylis) Tr(text string, values ...any) (string, error) {
+	fields := M{"text": text}
+	if len(values) > 0 {
+		fields["values"] = values
+	}
+	return i.callText("tr", fields)
+}
+
+// TrPlural é a quantidade no idioma do aplicativo: TrPlural(n, "{0} arquivo", "{0} arquivos");
+// {0} é a quantidade, e os values vão para {1}, {2}...
+func (i *Aylis) TrPlural(count float64, one, other string, values ...any) (string, error) {
+	fields := M{"count": count, "one": one, "other": other}
+	if len(values) > 0 {
+		fields["values"] = values
+	}
+	return i.callText("tr_plural", fields)
+}
+
+// SetLanguage troca o idioma com o app aberto (formatos e textos da tela).
+func (i *Aylis) SetLanguage(language string) {
+	i.Send("set_language", M{"language": language})
+}
+
+// callText é o Call de um comando que devolve texto.
+func (i *Aylis) callText(cmd string, fields M) (string, error) {
+	value, err := i.Call(cmd, fields)
+	if err != nil {
+		return "", err
+	}
+	if text, ok := value.(string); ok {
+		return text, nil
+	}
+	return fmt.Sprint(value), nil
+}
+
 // MessageDlg é a caixa de mensagem que espera: devolve o botão
 // ("yes", "no", "ok"...). Enquanto espera, os eventos continuam rodando.
 func (i *Aylis) MessageDlg(text, kind string, buttons ...string) string {

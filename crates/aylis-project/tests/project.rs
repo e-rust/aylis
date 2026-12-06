@@ -754,7 +754,8 @@ fn a_misspelled_class_is_pointed_out() {
     assert!(found[0].contains("imgFoto") && found[0].contains("'Image'"), "{found:?}");
 }
 
-/// O02 do Tabernáculo: corrigir o texto leva as traduções dele, sem tirar a do texto antigo.
+/// O02 do Tabernáculo: corrigir o texto leva as traduções dele, sem tirar a do texto antigo, e a
+/// levada fica marcada para revisão (o `review` guarda o texto de antes).
 #[test]
 fn a_corrected_text_keeps_its_translations() {
     let base = temp("follow");
@@ -763,7 +764,9 @@ fn a_corrected_text_keeps_its_translations() {
     std::fs::write(dir.join("locales/en.json"), "{\n  \"Salvar\": \"Save\"\n}\n").unwrap();
     assert_eq!(aylis_project::i18n::follow_text_change(&dir, "Salvar", "Gravar"), 1);
     let text = std::fs::read_to_string(dir.join("locales/en.json")).unwrap();
-    assert!(text.contains("\"Gravar\": \"Save\"") && text.contains("\"Salvar\": \"Save\""), "{text}");
+    let map = aylis_project::i18n::read_locale(&text);
+    assert_eq!(map["Salvar"], "Save".into(), "{text}");
+    assert_eq!((map["Gravar"].text.as_str(), map["Gravar"].review.as_str()), ("Save", "Salvar"), "{text}");
     assert_eq!(aylis_project::i18n::follow_text_change(&dir, "Salvar", "Gravar"), 0, "já tem");
 }
 

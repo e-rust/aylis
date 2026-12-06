@@ -459,6 +459,37 @@ public class Aylis
         return value is null ? null : decimal.Parse(value is JsonValue v && v.TryGetValue<string>(out var s) ? s : value.ToJsonString(), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture);
     }
 
+    /// <summary>O texto no idioma do aplicativo (locales/&lt;idioma&gt;.json do projeto);
+    /// <c>{0}</c>, <c>{1}</c>... no texto traduzido recebem os <paramref name="values"/>:
+    /// <c>Tr("Olá, {0}", nome)</c>.</summary>
+    public string Tr(string text, params object?[] values)
+    {
+        var fields = new JsonObject { ["text"] = text };
+        if (values.Length > 0) fields["values"] = TrValues(values);
+        return Call("tr", fields)?.ToString() ?? text;
+    }
+
+    /// <summary>A quantidade no idioma do aplicativo: <c>TrPlural(n, "{0} arquivo", "{0} arquivos")</c>;
+    /// <c>{0}</c> é a quantidade, e os <paramref name="values"/> vão para <c>{1}</c>, <c>{2}</c>...</summary>
+    public string TrPlural(double count, string one, string other, params object?[] values)
+    {
+        var fields = new JsonObject { ["count"] = count, ["one"] = one, ["other"] = other };
+        if (values.Length > 0) fields["values"] = TrValues(values);
+        return Call("tr_plural", fields)?.ToString() ?? other;
+    }
+
+    /// <summary>Os valores do <c>{n}</c> como JSON (o texto vai como está; o resto, como JSON).</summary>
+    private static JsonArray TrValues(object?[] values)
+    {
+        var list = new JsonArray();
+        foreach (var value in values)
+            list.Add(value is JsonNode node ? node.DeepClone() : JsonSerializer.SerializeToNode(value));
+        return list;
+    }
+
+    /// <summary>Troca o idioma com o app aberto (formatos e textos da tela).</summary>
+    public void SetLanguage(string language) => Send("set_language", new() { ["language"] = language });
+
     /// <summary>Caixa de mensagem que espera: devolve o botão
     /// (<c>"yes"</c>, <c>"no"</c>, <c>"ok"</c>...). Enquanto espera, os eventos continuam rodando.</summary>
     public string MessageDlg(string text, string kind = "information", params string[] buttons)

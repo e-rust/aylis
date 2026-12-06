@@ -253,7 +253,7 @@ fn template(ui: &Ui, ds: ComponentId, text: &str) -> String {
             ("", _) => v.text(name).unwrap_or_default(),
             (_, Ok(value)) if value.is_null() => String::new(),
             ("moeda" | "currency", Ok(value)) => match decimal(&value, 2) {
-                Some(n) => format!("{} {}", locale.currency_symbol, crate::format::format_number(n, "#,##0.00", &locale)),
+                Some(n) => locale.with_currency(&crate::format::format_number(n, "#,##0.00", &locale)),
                 None => text_of(&value),
             },
             (pattern, Ok(value)) if value.as_f64().is_some() => match decimal(&value, 6) {

@@ -46,7 +46,7 @@ toml_edit = "0.25"
 getrandom = "0.3"
 ureq = "3"
 trash = "5"
-sysinfo = { version = "0.38", default-features = false, features = ["system"] }
+sysinfo = { version = "0.38", default-features = false, features = ["system", "disk"] }
 # O agente remoto (debug-agent): o WebSocket do canal cifrado.
 tungstenite = "0.26"
 # O `aylis-tool check <projeto>` carrega os forms com todas as classes registradas.

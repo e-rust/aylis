@@ -135,6 +135,39 @@ pub struct Job {
     expected: Option<std::time::Duration>,
     /// O cargo compilou algo (sem isso foi só conferir; o tempo não serve de estimativa).
     compiled: bool,
+    /// O contador do cargo: as unidades prontas no primeiro aviso (as que não precisavam
+    /// compilar), as prontas agora e o total.
+    units: Option<Units>,
+}
+
+/// O contador de unidades de uma compilação do cargo.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Units {
+    first: usize,
+    done: usize,
+    total: usize,
+}
+
+impl Units {
+    /// Junta um aviso do cargo. Outro total é outra chamada do cargo no mesmo trabalho (o
+    /// `check` antes do `build`, os alvos de um publicar): começa de novo.
+    fn update(units: Option<Units>, done: usize, total: usize) -> Units {
+        match units {
+            Some(u) if u.total == total && done >= u.first => Units { done, ..u },
+            _ => Units { first: done, done, total },
+        }
+    }
+
+    /// Quanto já foi das unidades que esta compilação compila de fato (sem as que já estavam
+    /// prontas e o cargo conta logo no começo) e quantas são.
+    fn compiled(&self) -> (usize, usize) {
+        (self.done - self.first, self.total - self.first)
+    }
+
+    fn fraction(&self) -> Option<f64> {
+        let (done, total) = self.compiled();
+        (total > 0).then(|| (done as f64 / total as f64).min(0.99))
+    }
 }
 
 impl Job {
@@ -234,7 +267,7 @@ pub fn start(
             sender.send(Msg::Done(result));
         })
         .expect("thread de trabalho");
-    let job = Job { title: title.clone(), control, rx, started: std::time::Instant::now(), built: None, build_key: None, expected: None, compiled: false };
+    let job = Job { title: title.clone(), control, rx, started: std::time::Instant::now(), built: None, build_key: None, expected: None, compiled: false, units: None };
     match slot {
         Slot::Main => {
             st.job = Some(job);
@@ -307,6 +340,11 @@ pub fn drain(ui: &mut Ui, state: &Shared, ids: &Ids) -> bool {
             changed = true;
             let mut st = state.borrow_mut();
             match msg {
+                Msg::Event(Event::Progress { done, total }) => {
+                    if job.built.is_none() {
+                        job.units = Some(Units::update(job.units, done, total));
+                    }
+                }
                 Msg::Event(event) => {
                     // O aylis-host informou o processo da lógica: o depurador da IDE se anexa.
                     if let Event::Line(text, _) = &event {
@@ -511,6 +549,8 @@ fn aylis_note_kind(text: &str) -> OutKind {
 fn output_line(event: Event, base: &Path) -> OutputLine {
     match event {
         Event::Step(text) => OutputLine::new(format!("▶ {text}"), OutKind::Step),
+        // Não chega aqui: o contador vai para a barra de progresso (`drain`).
+        Event::Progress { done, total } => OutputLine::new(format!("{done}/{total}"), OutKind::Muted),
         Event::Line(text, kind) => {
             let out_kind = match kind {
                 LineKind::Tool => OutKind::Muted,
@@ -1120,13 +1160,22 @@ pub fn tick(ui: &mut Ui, state: &Shared, ids: &Ids) {
         match st.job.as_ref().filter(|j| j.built.is_none()) {
             Some(job) => {
                 let elapsed = job.started.elapsed();
-                let fraction = job.expected.map(|e| (elapsed.as_secs_f64() / e.as_secs_f64().max(0.1)).min(0.99));
-                let text = match (job.expected, fraction) {
+                // O contador do cargo, se houver: a barra sobe com as unidades compiladas. Sem
+                // ele (as outras linguagens), o tempo da última vez.
+                let by_units = job.units.and_then(|u| u.fraction().map(|f| (u, f)));
+                let fraction = by_units.map(|(_, f)| f).or_else(|| job.expected.map(|e| (elapsed.as_secs_f64() / e.as_secs_f64().max(0.1)).min(0.99)));
+                let text = match (by_units, job.expected, fraction) {
+                    (Some((u, f)), _, _) => {
+                        let (done, total) = u.compiled();
+                        format!("{}… {} · {done} de {total} unidades ({}%)", job.title, elapsed_text(elapsed), (f * 100.0).round())
+                    }
+                    (None, expected, fraction) => match (expected, fraction) {
                     (Some(e), Some(f)) if elapsed <= e => {
                         format!("{}… {} de ~{} ({}%)", job.title, elapsed_text(elapsed), elapsed_text(e), (f * 100.0).round())
                     }
                     (Some(e), _) => format!("{}… {} (passou dos ~{} da última vez)", job.title, elapsed_text(elapsed), elapsed_text(e)),
                     _ => format!("{}… {}", job.title, elapsed_text(elapsed)),
+                    },
                 };
                 st.status = text.clone();
                 Some((text, fraction))
@@ -1157,6 +1206,23 @@ pub fn tick(ui: &mut Ui, state: &Shared, ids: &Ids) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A barra sobe com as unidades compiladas: as que já estavam prontas no primeiro aviso do
+    /// cargo não contam, e outra chamada do cargo (outro total) começa de novo.
+    #[test]
+    fn the_progress_counts_the_compiled_units() {
+        let u = Units::update(None, 290, 300);
+        assert_eq!(u.compiled(), (0, 10));
+        let u = Units::update(Some(u), 295, 300);
+        assert_eq!(u.compiled(), (5, 10));
+        assert_eq!(u.fraction(), Some(0.5));
+        // O fim é o programa rodando.
+        assert_eq!(Units::update(Some(u), 300, 300).fraction(), Some(0.99));
+        let other = Units::update(Some(u), 3, 40);
+        assert_eq!(other.compiled(), (0, 37));
+        // Nada a compilar: sem barra.
+        assert_eq!(Units::update(None, 5, 5).fraction(), None);
+    }
 
     /// As notas do Aylis no erro padrão do app não saem em vermelho; os erros, sim.
     #[test]

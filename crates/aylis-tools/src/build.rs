@@ -136,6 +136,7 @@ pub fn to_json(event: &BuildEvent) -> Value {
     match event {
         BuildEvent::Event(Event::Step(text)) => json!({ "event": "step", "text": text }),
         BuildEvent::Event(Event::Line(text, kind)) => json!({ "event": "line", "text": text, "kind": kind_name(*kind) }),
+        BuildEvent::Event(Event::Progress { done, total }) => json!({ "event": "progress", "done": done, "total": total }),
         BuildEvent::Event(Event::Diagnostic(d)) => {
             let mut v = json!({ "event": "diagnostic", "level": level_name(d.level), "message": d.message, "rendered": d.rendered });
             if let Some(code) = &d.code {
@@ -171,6 +172,7 @@ pub fn from_json(line: &str) -> Option<Line> {
         "done" => return Some(Line::Done(if v["ok"].as_bool()? { Ok(text("message")) } else { Err(text("message")) })),
         "step" => Event::Step(text("text")),
         "line" => Event::Line(text("text"), kind_from(&text("kind"))),
+        "progress" => Event::Progress { done: v["done"].as_u64()? as usize, total: v["total"].as_u64()? as usize },
         "diagnostic" => Event::Diagnostic(Diagnostic {
             level: level_from(&text("level")),
             message: text("message"),

@@ -25,7 +25,16 @@ A API é a mesma em todas, com os nomes de cada linguagem:
 - `call(cmd, campos)`: um comando que devolve o resultado (`get`, `run`, `data`...);
 - `on(nome, handler)`: o handler pelo nome usado no layout (`"on_click": "salvar"`), ou
   `"frmClientes.salvar"` só para aquele form;
-- `run(form)` / `loop()`: abre a tela e trata os eventos até ela fechar.
+- `run(form)` / `loop()`: abre a tela e trata os eventos até ela fechar;
+- `tr(texto, valores...)`: o texto no idioma do aplicativo (`locales/<idioma>.json` do
+  projeto), com `{0}`, `{1}`... trocados pelos valores;
+- `tr_plural(n, "{0} arquivo", "{0} arquivos", valores...)` (`trPlural`/`TrPlural`): a forma
+  certa do plural no idioma do aplicativo; `{0}` é a quantidade, e os valores vão para `{1}`,
+  `{2}`...;
+- `set_language(idioma)` (`setLanguage`/`SetLanguage`): troca o idioma com o app aberto.
+
+A IDE acha os textos a traduzir procurando `tr(`, `Tr(`, `tr_plural(`, `trPlural(` e
+`TrPlural(` seguidos de um texto entre aspas: use esses nomes, com o texto escrito ali.
 
 Os comandos estão documentados no `aylis-remote` (`crates/aylis-remote/src/lib.rs`).
 

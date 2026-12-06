@@ -75,6 +75,24 @@ impl aylis::prelude::PropEnum for CardStyle {
 
 /// Os valores de um enum do acesso tipado.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ComboBoxStyle {
+    #[default]
+    Default,
+    Outlined,
+}
+
+impl aylis::prelude::PropEnum for ComboBoxStyle {
+    const NAMES: &'static [&'static str] = &["", "outlined"];
+    fn from_index(index: usize) -> Option<Self> {
+        [Self::Default, Self::Outlined].get(index).copied()
+    }
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// Os valores de um enum do acesso tipado.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum EditStyle {
     #[default]
     Default,
@@ -512,6 +530,7 @@ impl Default for TreeNode {
 include!("components/classes/AppLink.rs");
 include!("components/classes/Button.rs");
 include!("components/classes/Card.rs");
+include!("components/classes/ComboBox.rs");
 include!("components/classes/Edit.rs");
 include!("components/classes/FloatAnimation.rs");
 include!("components/classes/FlowLayout.rs");

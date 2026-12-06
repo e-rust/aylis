@@ -288,6 +288,11 @@ pub struct Project {
     /// `"pt-BR"` ou `"en-US"`. Vazio = pt-BR.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub locale: String,
+    /// Abrir no idioma do usuário (o do sistema; no navegador, o do navegador): o mais
+    /// próximo entre o `locale` e os `locales/` do projeto ([`i18n::app_language`]).
+    /// Desligado (o padrão): sempre o `locale`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub locale_auto: bool,
     /// Nome, versão, ícone e identificador do aplicativo publicado.
     #[serde(default, skip_serializing_if = "PublishOptions::is_empty")]
     pub publish: PublishOptions,
@@ -762,6 +767,12 @@ pub struct PublishOptions {
     /// Vazio: o nome e a versão do app (`MeuApp/1.2.0`), como diz [`Project::user_agent`].
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub user_agent: String,
+    /// No navegador, as pastas do projeto (`assets/docs-i18n`) que ficam fora do wasm: vão ao
+    /// lado da página publicada e o app as baixa quando pede (`Ui::load_asset`). Para o que é
+    /// grande e nem todo usuário usa (as traduções de uma documentação). Nas outras plataformas,
+    /// vão dentro do app como sempre.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub web_on_demand: Vec<String>,
 }
 
 impl PublishOptions {
@@ -1612,6 +1623,7 @@ pub fn create_at(dir: &Path, name: &str, language: Language) -> Result<Project, 
         theme_mix: Default::default(),
         font: String::new(),
         locale: "pt-BR".into(),
+        locale_auto: false,
         publish: PublishOptions::default(),
         // Projetos novos: Direct2D no Windows, Skia nas outras.
         render: Some(RenderOptions::default()),
@@ -2323,12 +2335,14 @@ pub fn install_with(ui: &mut Ui, project: &Project, files: Files) -> Result<Comp
     aylis_core::providers::set_app_version(project.version());
     let aumid = project.publish.windows.app_user_model_id.trim();
     aylis_core::providers::set_app_user_model_id(if valid_app_user_model_id(aumid) { aumid } else { "" });
-    // O idioma: `AYLIS_LANG` (para testar) ou o do projeto.
-    let language = std::env::var("AYLIS_LANG").unwrap_or_else(|_| project.locale.clone());
+    // O idioma: `AYLIS_LANG` (para testar), o do usuário (`locale_auto`) ou o do projeto.
+    let language = i18n::app_language(project, &files);
     ui.services_mut().locale = Some(Box::new(i18n::locale_info(&language)));
     aylis_core::messages::set_language(&language);
-    if let Some(text) = files.read(&i18n::locale_file(&language)) {
-        ui.set_translations(i18n::parse(&String::from_utf8_lossy(&text)));
+    match files.read(&i18n::locale_file(&language)) {
+        Some(text) => ui.set_catalog(i18n::parse(&language, &String::from_utf8_lossy(&text))),
+        // Sem arquivo, o idioma ainda escolhe a regra de plural dos textos originais.
+        None => ui.set_catalog(aylis_core::i18n::Catalog { language: language.clone(), ..Default::default() }),
     }
     ui.services_mut().resources = Some(Box::new(files.clone()));
     let installing = std::rc::Rc::new(std::cell::Cell::new(true));
@@ -2383,7 +2397,7 @@ pub fn hot_reload(ui: &mut Ui, project: &Project) {
     let theme_file = project.theme.ends_with(".json").then(|| project.theme.clone());
     let dir = Files::Dir(project.dir());
     // A tradução do idioma atual também (o arquivo pode ainda não existir).
-    let language = std::env::var("AYLIS_LANG").unwrap_or_else(|_| project.locale.clone());
+    let language = i18n::app_language(project, &Files::Dir(project.dir()));
     files.push((None, project.file(&i18n::locale_file(&language))));
     let poster = ui.poster();
     let mix = project.theme_mix.clone();
@@ -2462,7 +2476,7 @@ pub fn apply_change(ui: &mut Ui, change: Change<'_>, text: &str) -> Result<Strin
             "tema recarregado".to_string()
         }
         Change::Locale => {
-            ui.set_translations(i18n::parse(text));
+            ui.set_catalog(i18n::parse(&aylis_core::messages::language_tag(), text));
             ui.retranslate();
             "traduções recarregadas".to_string()
         }

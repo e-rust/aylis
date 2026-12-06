@@ -5,8 +5,16 @@
 //! traduzem ao carregar as propriedades de texto ([`TRANSLATABLE`]); o código traduz com
 //! [`Ui::tr`]. Trocar de idioma com o app aberto ([`Ui::set_translations`] +
 //! [`Ui::retranslate`]) refaz os textos que vieram do layout.
+//!
+//! O valor de cada chave no arquivo é a tradução (`"Salvar": "Save"`) ou um objeto: as formas de
+//! plural (`{"one": "{0} file", "other": "{0} files"}`, pelas regras do [`crate::plural`]), e
+//! `note` (para quem traduz) e `review` (o texto original de quando a tradução foi feita: o
+//! original mudou e ela pede revisão; continua valendo até lá). Uma chave `@frmX.btnY.text` é a
+//! tradução só daquele componente e vence a da frase.
 
 use std::collections::HashMap;
+
+pub use crate::plural::{Count, PluralCategory, plural_categories, plural_category};
 
 use crate::component::ComponentId;
 use crate::prop::PropValue;
@@ -22,9 +30,61 @@ fn is_list(prop: &str) -> bool {
     matches!(prop, "items" | "labels" | "display_values")
 }
 
+/// As traduções de um idioma: os textos e as formas de plural (o `locales/<idioma>.json` lido).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Catalog {
+    /// O idioma (`pt-BR`, `ru`...): diz a regra de plural.
+    pub language: String,
+    pub texts: HashMap<String, String>,
+    /// O texto do plural (a forma `other` do original) → as formas traduzidas.
+    pub plurals: HashMap<String, Vec<(PluralCategory, String)>>,
+}
+
+impl Catalog {
+    /// Lê um arquivo de traduções (vazio se for inválido). Traduções vazias ficam de fora.
+    pub fn parse(language: &str, text: &str) -> Catalog {
+        let mut catalog = Catalog { language: language.to_string(), ..Default::default() };
+        let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(text.trim_start_matches('\u{feff}')) else {
+            return catalog;
+        };
+        for (key, value) in map {
+            match value {
+                serde_json::Value::String(t) if !t.is_empty() => {
+                    catalog.texts.insert(key, t);
+                }
+                serde_json::Value::Object(obj) => {
+                    if let Some(t) = obj.get("text").and_then(|t| t.as_str()).filter(|t| !t.is_empty()) {
+                        catalog.texts.insert(key.clone(), t.to_string());
+                    }
+                    let forms: Vec<(PluralCategory, String)> = PluralCategory::ALL
+                        .into_iter()
+                        .filter_map(|c| obj.get(c.name()).and_then(|t| t.as_str()).filter(|t| !t.is_empty()).map(|t| (c, t.to_string())))
+                        .collect();
+                    if !forms.is_empty() {
+                        catalog.plurals.insert(key, forms);
+                    }
+                }
+                _ => {}
+            }
+        }
+        catalog
+    }
+
+    /// Só textos, sem plural (o que o `set_translations` recebe).
+    pub fn from_texts(texts: HashMap<String, String>) -> Catalog {
+        Catalog { texts, ..Default::default() }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.texts.is_empty() && self.plurals.is_empty()
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Translations {
     pub(crate) map: HashMap<String, String>,
+    pub(crate) plurals: HashMap<String, Vec<(PluralCategory, String)>>,
+    pub(crate) language: String,
     /// Texto original de cada propriedade traduzida (para traduzir de novo).
     pub(crate) sources: HashMap<(ComponentId, String), String>,
     /// Os modelos com valores (`"Form {} criado"` → `"Form {} created"`): as partes fixas e a
@@ -87,8 +147,13 @@ fn fill_template(translated: &str, values: &[String]) -> String {
     out
 }
 
-/// O dicionário do app (o último do [`Ui::set_translations`]) para quem traduz sem o `Ui`.
-type Dictionary = (HashMap<String, String>, Vec<(Vec<String>, String)>);
+/// O dicionário do app (o último do [`Ui::set_catalog`]) para quem traduz sem o `Ui`.
+struct Dictionary {
+    texts: HashMap<String, String>,
+    templates: Vec<(Vec<String>, String)>,
+    plurals: HashMap<String, Vec<(PluralCategory, String)>>,
+    language: String,
+}
 static APP: std::sync::RwLock<Option<std::sync::Arc<Dictionary>>> = std::sync::RwLock::new(None);
 
 /// A busca do [`Ui::tr`] e do [`tr`]: o dicionário do app, um texto já montado pelo modelo
@@ -120,8 +185,8 @@ fn lookup_in(map: &HashMap<String, String>, templates: &[(Vec<String>, String)],
     // Uma mensagem já montada (`"Form Cadastro criado"`): pelo modelo dela, com os
     // valores no lugar (e traduzidos, se forem textos do catálogo).
     for (parts, translated) in templates {
+        // Os valores ficam como estão: um nome de cliente "Vendas" não vira "Sales".
         if let Some(values) = match_template(parts, text) {
-            let values: Vec<String> = values.iter().map(|v| map.get(v).filter(|t| !t.is_empty()).cloned().unwrap_or_else(|| v.clone())).collect();
             return fill_template(translated, &values);
         }
     }
@@ -141,13 +206,22 @@ fn templates_of(map: &HashMap<String, String>) -> Vec<(Vec<String>, String)> {
 }
 
 /// Troca o dicionário do [`tr`] sem o `Ui` (vazio: os textos originais): o app que traduz
-/// antes de a janela existir (a bandeja, o log da largada). O [`Ui::set_translations`] faz
-/// isto e mais os textos da tela.
+/// antes de a janela existir (a bandeja, o log da largada). O [`Ui::set_catalog`] faz isto e
+/// mais os textos da tela.
 pub fn set_dictionary(map: HashMap<String, String>) {
-    let templates = templates_of(&map);
+    set_app_catalog(&Catalog::from_texts(map));
+}
+
+/// Como [`set_dictionary`], com os plurais e o idioma.
+pub fn set_app_catalog(catalog: &Catalog) {
+    let dict = Dictionary { templates: templates_of(&catalog.texts), texts: catalog.texts.clone(), plurals: catalog.plurals.clone(), language: catalog.language.clone() };
     if let Ok(mut app) = APP.write() {
-        *app = Some(std::sync::Arc::new((map, templates)));
+        *app = Some(std::sync::Arc::new(dict));
     }
+}
+
+fn app_dictionary() -> Option<std::sync::Arc<Dictionary>> {
+    APP.read().ok().and_then(|a| a.clone())
 }
 
 /// O texto no idioma do app, de qualquer lugar e de qualquer thread: o mesmo dicionário do
@@ -155,9 +229,8 @@ pub fn set_dictionary(map: HashMap<String, String>) {
 /// bandeja, uma notificação, uma mensagem montada numa thread de trabalho. Antes do app
 /// carregar as traduções, só as mensagens do aylis.
 pub fn tr(text: &str) -> String {
-    let app = APP.read().ok().and_then(|a| a.clone());
-    match app {
-        Some(dict) => lookup(&dict.0, &dict.1, text),
+    match app_dictionary() {
+        Some(dict) => lookup(&dict.texts, &dict.templates, text),
         None => crate::messages::t(text),
     }
 }
@@ -169,6 +242,51 @@ pub fn tr_with(text: &str, values: &[&dyn std::fmt::Display]) -> String {
     fill_template(&tr(text), &values)
 }
 
+/// O texto de uma quantidade no idioma do app: `tr_plural(n, "{0} arquivo", "{0} arquivos")`.
+/// A chave da tradução é a forma do plural (`"{0} arquivos"`), e a tradução traz uma forma por
+/// categoria do idioma (o russo tem `one`, `few`, `many` e `other`). `{0}` é a quantidade.
+pub fn tr_plural(count: impl Count, one: &str, other: &str) -> String {
+    tr_plural_with(count, one, other, &[])
+}
+
+/// [`tr_plural`] com mais valores: `{0}` é a quantidade, e `values` vêm em `{1}`, `{2}`...
+pub fn tr_plural_with(count: impl Count, one: &str, other: &str, values: &[&dyn std::fmt::Display]) -> String {
+    let dict = app_dictionary();
+    let empty = HashMap::new();
+    let (texts, plurals, language) = match &dict {
+        Some(d) => (&d.texts, &d.plurals, d.language.as_str()),
+        None => (&empty, &HashMap::new(), ""),
+    };
+    plural_text(texts, plurals, language, count.count_value(), one, other, values)
+}
+
+/// A forma da quantidade: a tradução da categoria do número (ou a `other`, se faltar a dele);
+/// sem tradução de plural, a tradução simples do texto; sem nada, o original (`one` só para
+/// exatamente 1). Com os valores no lugar.
+fn plural_text(
+    texts: &HashMap<String, String>,
+    plurals: &HashMap<String, Vec<(PluralCategory, String)>>,
+    language: &str,
+    count: f64,
+    one: &str,
+    other: &str,
+    values: &[&dyn std::fmt::Display],
+) -> String {
+    let language = if language.is_empty() { crate::messages::language_tag() } else { language.to_string() };
+    let category = plural_category(&language, count);
+    let chosen = match plurals.get(other) {
+        Some(forms) => forms.iter().find(|(c, _)| *c == category).or_else(|| forms.iter().find(|(c, _)| *c == PluralCategory::Other)).map(|(_, t)| t.clone()),
+        None => None,
+    };
+    let text = chosen
+        .or_else(|| (category == PluralCategory::One).then(|| texts.get(one).cloned()).flatten())
+        .or_else(|| texts.get(other).cloned())
+        .unwrap_or_else(|| crate::messages::t(if count.abs() == 1.0 { one } else { other }));
+    let mut all = vec![format!("{count}")];
+    all.extend(values.iter().map(|v| v.to_string()));
+    fill_template(&text, &all)
+}
+
 impl Ui {
     /// O texto no idioma atual (ou o próprio texto, sem tradução).
     /// Sem tradução no dicionário do app, vale a do aylis (as mensagens do próprio aylis:
@@ -177,16 +295,32 @@ impl Ui {
         lookup(&self.translations.map, &self.translations.templates, text)
     }
 
-    /// Troca o dicionário de traduções (vazio = textos originais). Para refazer a tela
-    /// aberta, chame [`retranslate`](Self::retranslate) em seguida.
+    /// O texto de uma quantidade no idioma atual (veja o [`tr_plural`] livre).
+    pub fn tr_plural(&self, count: impl Count, one: &str, other: &str) -> String {
+        self.tr_plural_with(count, one, other, &[])
+    }
+
+    /// [`Ui::tr_plural`] com mais valores (`{1}`, `{2}`...).
+    pub fn tr_plural_with(&self, count: impl Count, one: &str, other: &str, values: &[&dyn std::fmt::Display]) -> String {
+        plural_text(&self.translations.map, &self.translations.plurals, &self.translations.language, count.count_value(), one, other, values)
+    }
+
+    /// Troca o dicionário de traduções (vazio = textos originais), só com textos. Para refazer
+    /// a tela aberta, chame [`retranslate`](Self::retranslate) em seguida.
     pub fn set_translations(&mut self, map: HashMap<String, String>) {
-        let templates = templates_of(&map);
+        let language = self.translations.language.clone();
+        self.set_catalog(Catalog { language, ..Catalog::from_texts(map) });
+    }
+
+    /// Troca as traduções (os textos, os plurais e o idioma da regra de plural). Para refazer a
+    /// tela aberta, chame [`retranslate`](Self::retranslate) em seguida.
+    pub fn set_catalog(&mut self, catalog: Catalog) {
         // O mesmo dicionário para o [`tr`] livre (a bandeja, uma notificação, uma thread).
-        if let Ok(mut app) = APP.write() {
-            *app = Some(std::sync::Arc::new((map.clone(), templates.clone())));
-        }
-        self.translations.templates = templates;
-        self.translations.map = map;
+        set_app_catalog(&catalog);
+        self.translations.templates = templates_of(&catalog.texts);
+        self.translations.map = catalog.texts;
+        self.translations.plurals = catalog.plurals;
+        self.translations.language = catalog.language;
     }
 
     pub fn has_translations(&self) -> bool {
@@ -211,10 +345,33 @@ impl Ui {
         if self.design_mode || self.cb(id).is_some_and(|cb| !cb.translatable()) {
             return self.set_prop_quiet(id, prop, PropValue::String(original.to_string()));
         }
-        let translated = self.translate_prop(prop, original);
+        let translated = self.translate_for(id, prop, original);
         self.set_prop_quiet(id, prop, PropValue::String(translated))?;
         self.translations.sources.insert((id, prop.to_string()), original.to_string());
         Ok(())
+    }
+
+    /// A chave da tradução só deste componente: `@frmCadastro.btnAbrir.text` (o form:
+    /// `@frmCadastro.caption`). Sem nome, não tem.
+    pub fn component_translation_key(&self, id: ComponentId, prop: &str) -> Option<String> {
+        let form = self.form_of(id);
+        let form_name = self.name(form).filter(|n| !n.is_empty())?;
+        if form == id {
+            return Some(format!("@{form_name}.{prop}"));
+        }
+        let name = self.name(id).filter(|n| !n.is_empty())?;
+        Some(format!("@{form_name}.{name}.{prop}"))
+    }
+
+    /// A tradução do texto `original` na propriedade `prop` de `id`: a só dele, se houver;
+    /// senão a da frase.
+    fn translate_for(&self, id: ComponentId, prop: &str, original: &str) -> String {
+        if !self.translations.map.is_empty() {
+            if let Some(own) = self.component_translation_key(id, prop).and_then(|k| self.translations.map.get(&k)).filter(|t| !t.is_empty()) {
+                return own.clone();
+            }
+        }
+        self.translate_prop(prop, original)
     }
 
     /// Aplica de novo as traduções nos textos que vieram dos layouts (depois de trocar o
@@ -226,7 +383,7 @@ impl Ui {
                 self.translations.sources.remove(&(id, prop));
                 continue;
             }
-            let translated = self.translate_prop(&prop, &original);
+            let translated = self.translate_for(id, &prop, &original);
             let _ = self.set_prop_quiet(id, &prop, PropValue::String(translated));
             // `set_prop` esquece a origem (o código mudou o texto): lembra de novo.
             self.translations.sources.insert((id, prop), original);
@@ -256,7 +413,7 @@ impl Ui {
                 if original.is_empty() {
                     continue;
                 }
-                let translated = self.translate_prop(prop, &original);
+                let translated = self.translate_for(id, prop, &original);
                 if translated != original {
                     let _ = self.set_translated(id, prop, &original);
                 }

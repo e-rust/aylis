@@ -1736,6 +1736,23 @@ fn web_release_env<'a>() -> Vec<(&'a str, &'a Path)> {
     WEB_RELEASE.iter().map(|(k, v)| (*k, Path::new(*v))).collect()
 }
 
+/// Copia a pasta `from` (com as subpastas) para `to`; devolve quantos arquivos.
+fn copy_tree(from: &Path, to: &Path) -> Result<usize, String> {
+    let mut count = 0;
+    let Ok(entries) = std::fs::read_dir(from) else { return Ok(0) };
+    std::fs::create_dir_all(to).map_err(|e| format!("{}: {e}", to.display()))?;
+    for e in entries.flatten() {
+        let (path, name) = (e.path(), e.file_name());
+        if path.is_dir() {
+            count += copy_tree(&path, &to.join(&name))?;
+        } else {
+            std::fs::copy(&path, to.join(&name)).map_err(|e| format!("{}: {e}", path.display()))?;
+            count += 1;
+        }
+    }
+    Ok(count)
+}
+
 fn web(project: &Project, options: &Options, out: &Path, control: &Control, sink: Sink) -> Result<Published, String> {
     sink(Event::Step("Compilando para WebAssembly…".into()));
     // O `.wasm` e o que o wasm-bindgen gera levam o nome da biblioteca (com `_`).
@@ -1805,6 +1822,13 @@ fn web(project: &Project, options: &Options, out: &Path, control: &Control, sink
         sw = REGISTER_SERVICE_WORKER,
     );
     std::fs::write(&index, html).map_err(|e| e.to_string())?;
+    // As pastas que ficaram fora do wasm (`publish.web_on_demand`): ao lado da página, onde o
+    // `Ui::load_asset` do app as procura.
+    for folder in aylis_build::web_on_demand(&project.dir()) {
+        let (from, to) = (project.file(&folder), out.join(&folder));
+        let copied = copy_tree(&from, &to)?;
+        sink(Event::Line(format!("{folder}: {copied} arquivo(s) ao lado da página (baixados sob demanda)"), LineKind::Tool));
+    }
     let wasm_out = out.join("pkg").join(&wasm_file);
     sink(Event::Line(format!("{} ({} de wasm)", out.display(), size(&wasm_out)), LineKind::Tool));
     Ok(Published { main: index, dir: out.to_path_buf() })

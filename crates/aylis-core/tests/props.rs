@@ -157,7 +157,7 @@ fn messages_built_with_values_are_translated_by_their_template() {
     assert_eq!(ui.tr("Projeto Loja aberto (Rust)"), "Project Loja opened (Rust)");
     assert_eq!(ui.tr("3 min 12 s"), "12 s, 3 min", "a ordem pela posição");
     assert_eq!(ui.tr("Salvo"), "Saved", "a chave exata vale mais que o modelo");
-    assert_eq!(ui.tr("Salvo: Salvo"), "Saved: Saved", "um valor que é texto do catálogo também traduz");
+    assert_eq!(ui.tr("Salvo: Salvo"), "Saved: Salvo", "o valor fica como está, mesmo sendo um texto do catálogo");
     assert_eq!(ui.tr("Outra coisa"), "Outra coisa");
 }
 

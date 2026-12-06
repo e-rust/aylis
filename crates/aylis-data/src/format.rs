@@ -50,7 +50,7 @@ pub fn format_number(value: Decimal, pattern: &str, locale: &LocaleInfo) -> Stri
         int_text.insert(0, '0');
     }
     if grouping {
-        int_text = group_thousands(&int_text, locale.thousand_separator);
+        int_text = locale.group_digits(&int_text);
     }
 
     let mut out = String::new();
@@ -64,17 +64,6 @@ pub fn format_number(value: Decimal, pattern: &str, locale: &LocaleInfo) -> Stri
         out.push_str(&frac);
     }
     out.push_str(suffix);
-    out
-}
-
-fn group_thousands(digits: &str, separator: char) -> String {
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            out.push(separator);
-        }
-        out.push(c);
-    }
     out
 }
 

@@ -725,9 +725,28 @@ fn code_icon_packs(dir: &Path, src: &Path) -> std::collections::BTreeMap<String,
 }
 
 /// O pacote do projeto como o `build.rs` embute: [`pack`] com os ícones que só o código de
-/// `src` cita (veja [`code_icons`]).
+/// `src` cita (veja [`code_icons`]). Compilando para o navegador, sem as pastas do
+/// `publish.web_on_demand` (a publicação as põe ao lado da página).
 pub fn pack_for_build(dir: &Path, src: &Path) -> Result<Vec<u8>, String> {
-    pack_with(dir, &code_icon_packs(dir, src))
+    pack_for_target(dir, src, std::env::var("CARGO_CFG_TARGET_ARCH").is_ok_and(|a| a == "wasm32"))
+}
+
+/// O [`pack_for_build`] com o alvo dito: `web`, sem as pastas do `publish.web_on_demand`.
+pub fn pack_for_target(dir: &Path, src: &Path, web: bool) -> Result<Vec<u8>, String> {
+    let skip = if web { web_on_demand(dir) } else { Vec::new() };
+    pack_filtered(dir, &code_icon_packs(dir, src), &skip)
+}
+
+/// As pastas do `publish.web_on_demand` do `.aylisproj` de `dir` (`assets/docs-i18n`), sem a
+/// barra do fim.
+pub fn web_on_demand(dir: &Path) -> Vec<String> {
+    let Some(value) = find_project(dir).and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) else {
+        return Vec::new();
+    };
+    value["publish"]["web_on_demand"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|v| v.as_str()).map(|s| s.trim().trim_matches('/').replace('\\', "/")).filter(|s| !s.is_empty() && !s.split('/').any(|p| p == "..")).collect())
+        .unwrap_or_default()
 }
 
 /// As classes que aparecem nos forms da pasta (e subpastas), sem repetir, em ordem. Um
@@ -1107,6 +1126,11 @@ pub fn pack(dir: &Path) -> Result<Vec<u8>, String> {
 /// Como [`pack`], com alguns arquivos trocados (ou acrescentados) por `replaced`: o nome no
 /// pacote (`assets/icons/material.txt`) → o conteúdo.
 pub fn pack_with(dir: &Path, replaced: &std::collections::BTreeMap<String, Vec<u8>>) -> Result<Vec<u8>, String> {
+    pack_filtered(dir, replaced, &[])
+}
+
+/// Como [`pack_with`], sem o que está nas pastas `skip` (`assets/docs-i18n`).
+fn pack_filtered(dir: &Path, replaced: &std::collections::BTreeMap<String, Vec<u8>>, skip: &[String]) -> Result<Vec<u8>, String> {
     let mut files = Vec::new();
     if let Some(project) = find_project(dir) {
         let name = project.file_name().and_then(|n| n.to_str()).ok_or("nome do .aylisproj")?.to_string();
@@ -1115,6 +1139,7 @@ pub fn pack_with(dir: &Path, replaced: &std::collections::BTreeMap<String, Vec<u
     for sub in PACKED_DIRS {
         collect(&dir.join(sub), sub, &mut files)?;
     }
+    files.retain(|(name, _)| !skip.iter().any(|s| name.starts_with(&format!("{s}/"))));
     let added: Vec<String> = replaced.keys().filter(|n| !files.iter().any(|(f, _)| f == *n)).cloned().collect();
     files.extend(added.into_iter().map(|name| (name, PathBuf::new())));
     files.sort_by(|a, b| a.0.cmp(&b.0));

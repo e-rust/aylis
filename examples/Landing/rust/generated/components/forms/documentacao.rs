@@ -9,6 +9,7 @@ pub struct FrmDocumentacao {
     pub lblMarca: Label,
     pub lblDocs: Label,
     pub btnVoltar: Button,
+    pub cbxIdioma: ComboBox,
     pub edtBusca: Edit,
     pub pnlLateral: Panel,
     pub tvIndice: TreeView,
@@ -38,6 +39,7 @@ pub struct FrmDocumentacaoComponents {
     pub lblMarca: Label,
     pub lblDocs: Label,
     pub btnVoltar: Button,
+    pub cbxIdioma: ComboBox,
     pub edtBusca: Edit,
     pub pnlLateral: Panel,
     pub tvIndice: TreeView,
@@ -76,6 +78,7 @@ impl FrmDocumentacao {
             lblMarca: Label { id: handles::resolve(ui, root, "lblMarca", "Label", &mut problems) },
             lblDocs: Label { id: handles::resolve(ui, root, "lblDocs", "Label", &mut problems) },
             btnVoltar: Button { id: handles::resolve(ui, root, "btnVoltar", "Button", &mut problems) },
+            cbxIdioma: ComboBox { id: handles::resolve(ui, root, "cbxIdioma", "ComboBox", &mut problems) },
             edtBusca: Edit { id: handles::resolve(ui, root, "edtBusca", "Edit", &mut problems) },
             pnlLateral: Panel { id: handles::resolve(ui, root, "pnlLateral", "Panel", &mut problems) },
             tvIndice: TreeView { id: handles::resolve(ui, root, "tvIndice", "TreeView", &mut problems) },
@@ -104,6 +107,7 @@ impl FrmDocumentacao {
             lblMarca: instance.lblMarca,
             lblDocs: instance.lblDocs,
             btnVoltar: instance.btnVoltar,
+            cbxIdioma: instance.cbxIdioma,
             edtBusca: instance.edtBusca,
             pnlLateral: instance.pnlLateral,
             tvIndice: instance.tvIndice,
@@ -188,6 +192,19 @@ impl FrmDocumentacao {
     /// O Button que disparou o evento (`None` se o `sender` não é um Button deste form).
     pub fn sender_as_button(&self, ui: &Ui, sender: ComponentId) -> Option<Button> {
         self.find_button(ui.name(sender)?)
+    }
+
+    /// O ComboBox deste form com o nome (`None` se não há um ComboBox com ele).
+    pub fn find_combo_box(&self, name: &str) -> Option<ComboBox> {
+        match name {
+            "cbxIdioma" => Some(self.cbxIdioma),
+            _ => None,
+        }
+    }
+
+    /// O ComboBox que disparou o evento (`None` se o `sender` não é um ComboBox deste form).
+    pub fn sender_as_combo_box(&self, ui: &Ui, sender: ComponentId) -> Option<ComboBox> {
+        self.find_combo_box(ui.name(sender)?)
     }
 
     /// O Edit deste form com o nome (`None` se não há um Edit com ele).

@@ -483,7 +483,7 @@ impl Component for EventCalendar {
             CalendarView::Week => {
                 let days = self.columns(locale.first_day_of_week);
                 let (f, l) = (days[0], days[6]);
-                let short = |d: Day| -> String { locale.month_names[(d.month - 1) as usize].chars().take(3).collect() };
+                let short = |d: Day| -> String { locale.short_month_names[(d.month - 1) as usize].to_string() };
                 if f.month == l.month {
                     format!("{} – {} {} {}", f.day, l.day, short(l), l.year)
                 } else {

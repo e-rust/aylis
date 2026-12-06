@@ -18,6 +18,7 @@ pub mod documentacao;
 pub fn register(ui: &mut Ui) {
     ui.register_form_class("frmPrincipal", FrmPrincipal::bind);
     ui.register_handler("frmPrincipal.abrir", aylis::prelude::instances::form_handler(FrmPrincipal::abrir));
+    ui.register_handler("frmPrincipal.trocar_idioma", aylis::prelude::instances::form_handler(FrmPrincipal::trocar_idioma));
     ui.register_handler("frmPrincipal.abrir_documentacao", aylis::prelude::instances::form_handler(FrmPrincipal::abrir_documentacao));
     ui.register_handler("frmPrincipal.experimentar", aylis::prelude::instances::form_handler(FrmPrincipal::experimentar));
     ui.register_handler("frmPrincipal.baixar", aylis::prelude::instances::form_handler(FrmPrincipal::baixar));
@@ -27,6 +28,7 @@ pub fn register(ui: &mut Ui) {
     ui.register_handler("frmDocumentacao.navegar", aylis::prelude::instances::form_handler(FrmDocumentacao::navegar));
     ui.register_handler("frmDocumentacao.alternar_menu", aylis::prelude::instances::form_handler(FrmDocumentacao::alternar_menu));
     ui.register_handler("frmDocumentacao.voltar", aylis::prelude::instances::form_handler(FrmDocumentacao::voltar));
+    ui.register_handler("frmDocumentacao.trocar_idioma", aylis::prelude::instances::form_handler(FrmDocumentacao::trocar_idioma));
     ui.register_handler("frmDocumentacao.buscar", aylis::prelude::instances::form_handler(FrmDocumentacao::buscar));
     ui.register_handler("frmDocumentacao.abrir_no", aylis::prelude::instances::form_handler(FrmDocumentacao::abrir_no));
     ui.register_handler("frmDocumentacao.abrir_achado", aylis::prelude::instances::form_handler(FrmDocumentacao::abrir_achado));
