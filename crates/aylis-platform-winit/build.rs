@@ -1,8 +1,8 @@
 //! Apelidos de configuração usados no código:
 //! - `web`: navegador (wasm32);
 //! - `native_cpu`, `native_gpu`, `native_clipboard`: fora do navegador, com a feature
-//!   correspondente (`native_clipboard` só no desktop; `native_gpu` ainda não no iOS,
-//!   que não tem OpenGL no glutin: lá desenha na CPU até existir o backend Metal);
+//!   correspondente (`native_clipboard` só no desktop; `native_gpu` não no iOS, que não
+//!   tem OpenGL no glutin: lá a GPU é a do Metal, `native_metal`);
 //! - `native_metal`: iOS com a feature `metal` (Skia na GPU pelo Metal);
 //! - `native_skia`: `native_cpu`, `native_gpu` ou `native_metal` (o Skia está presente);
 //! - `native_d2d`: Windows com a feature `d2d` (Direct2D, sem Skia);
