@@ -68,3 +68,23 @@ fn max_lines_clamps_with_or_without_line_height() {
     let (both, _) = lines(&[("max_lines", PropValue::Int(1)), ("line_height", PropValue::Float(1.05))]);
     assert_eq!(both.len(), 1, "{both:?}");
 }
+
+/// Com `markup`, o `max_lines` e o `line_height` também valem: as palavras param na última
+/// linha permitida, com "…", e as linhas ficam na altura pedida (antes, cada linha tinha a
+/// altura da fonte e o texto descia sem limite; item 106 de um app).
+#[test]
+fn markup_text_keeps_the_line_height_and_the_max_lines() {
+    let (drawn, rect) = lines(&[("markup", PropValue::Bool(true)), ("max_lines", PropValue::Int(2)), ("height", PropValue::Float(300.0))]);
+    let tops: Vec<f32> = drawn.iter().map(|(_, r)| r.y).collect();
+    let mut rows: Vec<f32> = tops.clone();
+    rows.dedup_by(|a, b| (*a - *b).abs() < 0.5);
+    assert_eq!(rows.len(), 2, "duas linhas: {drawn:?}");
+    assert_eq!(drawn.last().unwrap().0, "…", "{drawn:?}");
+    assert!(drawn.iter().all(|(_, r)| r.right() <= rect.right() + 1.0), "{drawn:?}");
+    // O `line_height` 2: a segunda linha começa 40 pontos depois da primeira (fonte 20).
+    let (drawn, _) = lines(&[("markup", PropValue::Bool(true)), ("line_height", PropValue::Float(2.0)), ("height", PropValue::Float(300.0))]);
+    let mut rows: Vec<f32> = drawn.iter().map(|(_, r)| r.y).collect();
+    rows.dedup_by(|a, b| (*a - *b).abs() < 0.5);
+    assert!(rows.len() >= 2, "{drawn:?}");
+    assert!((rows[1] - rows[0] - 40.0).abs() < 0.5, "linhas de 40: {rows:?}");
+}

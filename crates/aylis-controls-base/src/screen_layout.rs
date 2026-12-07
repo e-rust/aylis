@@ -99,6 +99,10 @@ impl ScreenLayout {
 }
 
 impl Component for ScreenLayout {
+    fn layout_hooks(&self) -> Option<&dyn aylis_core::LayoutHooks> {
+        Some(self)
+    }
+
     leaf_control!("ScreenLayout");
 
     properties! {
@@ -217,4 +221,11 @@ impl Component for ScreenLayout {
 /// Degradê de 135° (do canto de cima à esquerda ao de baixo à direita).
 fn aylis_controls_gradient(r: RectF, from: Color, to: Color) -> Brush {
     crate::basic::linear_gradient(r, 135.0, from, to)
+}
+
+/// Contêiner: com `auto_size` e sem filhos, mede 0 (a altura sai dos filhos).
+impl aylis_core::LayoutHooks for ScreenLayout {
+    fn holds_children(&self) -> bool {
+        true
+    }
 }

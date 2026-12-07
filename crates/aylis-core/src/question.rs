@@ -281,6 +281,9 @@ pub const QUESTION_EVENTS: &[(&str, &[&str])] = &[
     // O colar do `Edit` e do `Memo`: antes de colar, com o tipo do que há na área de
     // transferência (`text`, `image`, `files`, `html`); recusar deixa o colar com o app.
     ("on_paste", &[]),
+    // Outra abertura do app (`single_instance`): recusar não traz a janela para a frente (o
+    // "Sair" de uma Jump List, o `--minimizado`), também pelo backend que responde depois.
+    ("on_second_instance", &[]),
 ];
 
 /// Os campos da resposta do evento-pergunta `event` (`None` se não é pergunta).

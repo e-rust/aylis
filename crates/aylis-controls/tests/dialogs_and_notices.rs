@@ -194,3 +194,26 @@ fn fold_ignores_accents_and_case() {
     assert!(fold("Configurações").contains(&fold("CONFIGURACOES")));
     assert_eq!(fold("Straße"), "straße", "não troca letras");
 }
+
+/// `danger` no componente: o primeiro botão sai com o estilo `danger`. O `confirm_with_icon`
+/// sem o ícone: a caixa sem o círculo.
+#[test]
+fn the_message_dialog_can_be_a_danger_confirmation_and_confirm_can_hide_the_icon() {
+    let (mut ui, form) = setup();
+    let d = ui.add(MessageDialog::default(), form);
+    ui.set_prop(d, "text", "Excluir o perfil?").unwrap();
+    ui.set_prop(d, "buttons", "yes,no").unwrap();
+    ui.set_prop(d, "danger", true).unwrap();
+    let dialog = MessageDialog::execute(&mut ui, d).unwrap();
+    let styled: Vec<String> = find_class(&ui, dialog, "Button").into_iter().map(|b| ui.control(b).unwrap().style().to_string()).collect();
+    assert!(styled.iter().any(|s| s == "danger"), "o botão de perigo: {styled:?}");
+    ui.set_modal_result(dialog, ModalResult::No);
+
+    let with_icon = confirm_with(&mut ui, "Excluir", "Excluir?", &["Excluir"], true, |_, _| {});
+    let icons = find_class(&ui, with_icon, "DlgIcon").into_iter().filter(|&i| ui.control(i).unwrap().visible() && ui.control(i).unwrap().width() > 0.0).count();
+    assert_eq!(icons, 1);
+    ui.set_modal_result(with_icon, ModalResult::Cancel);
+    let plain = confirm_with_icon(&mut ui, "Excluir", "Excluir?", &["Excluir"], true, false, |_, _| {});
+    let shown = find_class(&ui, plain, "DlgIcon").into_iter().filter(|&i| ui.control(i).unwrap().visible() && ui.control(i).unwrap().width() > 0.0).count();
+    assert_eq!(shown, 0, "sem o ícone");
+}

@@ -182,5 +182,6 @@
   "Não foi possível trocar o executável: {0}": "تعذّر استبدال الملف التنفيذي: {0}",
   "A chave não pode ser vazia.": "لا يمكن أن يكون المفتاح فارغًا.",
   "Este aparelho não tem onde guardar os dados do app.": "لا يوجد في هذا الجهاز مكان لحفظ بيانات التطبيق.",
-  "O navegador não deixa guardar dados desta página.": "لا يسمح المتصفح لهذه الصفحة بحفظ البيانات."
+  "O navegador não deixa guardar dados desta página.": "لا يسمح المتصفح لهذه الصفحة بحفظ البيانات.",
+  "Não foi possível abrir o instalador: {0}": "تعذّر فتح برنامج التثبيت: {0}"
 }

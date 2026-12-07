@@ -47,7 +47,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use aylis_core::{ArrangeItem, ChildPointer, Component, ComponentId, ControlBase, EventArgs, EventCtx, Key, KeyEvent, PointerEvent, PropEnum, PropValue, RectF, Ui, WheelEvent, properties};
+use aylis_core::{ArrangeItem, ChildPointer, Component, ComponentId, ControlBase, EventArgs, EventCtx, Key, KeyEvent, PointF, PointerEvent, PropEnum, PropValue, RectF, Ui, WheelEvent, properties};
 
 use crate::leaf_control;
 
@@ -397,8 +397,13 @@ pub struct VirtualList {
     /// O campo da fonte (o `DataRepeater`) com o nome do modelo de cada item, no lugar de `kinds`.
     pub kind_field: String,
     kinder: Option<Kinder>,
-    /// Os modelos: o nome, o componente e a altura desenhada.
-    templates: Vec<(String, ComponentId, f32)>,
+    /// Os modelos: o nome, o componente, a altura desenhada e o `max_width` (0: sem).
+    templates: Vec<(String, ComponentId, f32, f32)>,
+    /// As margens laterais de cada modelo (somadas), para a coluna do `max_width`.
+    template_margins: RefCell<HashMap<ComponentId, f32>>,
+    /// O último `scroll_to_item` sem animação: refeito depois que as linhas são medidas (a
+    /// conta usou a altura estimada). Sai quando a pessoa rola ou quando as medidas param.
+    pending_scroll: Option<(usize, ScrollAlign, f32)>,
     /// O modelo de cada linha (a posição em `templates`).
     row_kind: RefCell<HashMap<ComponentId, usize>>,
     /// Onde começou a escolha com Shift.
@@ -472,6 +477,8 @@ impl Default for VirtualList {
             kind_field: String::new(),
             kinder: None,
             templates: Vec::new(),
+            template_margins: RefCell::default(),
+            pending_scroll: None,
             row_kind: RefCell::default(),
             shift_anchor: None,
             bar_drag: None,
@@ -531,7 +538,7 @@ impl VirtualList {
         let mut path = Vec::new();
         let mut current = part;
         let kind = loop {
-            if let Some(k) = self.templates.iter().position(|(_, t, _)| *t == current) {
+            if let Some(k) = self.templates.iter().position(|(_, t, _, _)| *t == current) {
                 break k;
             }
             if self.templates.is_empty() && Some(current) == self.template {
@@ -559,7 +566,7 @@ impl VirtualList {
     pub fn rows_and_templates(ui: &Ui, list: ComponentId) -> Vec<ComponentId> {
         let Some(l) = ui.get::<VirtualList>(list) else { return Vec::new() };
         let mut out: Vec<ComponentId> = l.pool.borrow().iter().map(|(id, _)| *id).collect();
-        out.extend(l.templates.iter().map(|(_, t, _)| *t));
+        out.extend(l.templates.iter().map(|(_, t, _, _)| *t));
         out
     }
 
@@ -687,7 +694,7 @@ impl VirtualList {
         } else {
             self.kinds.split(';').nth(index).unwrap_or_default().trim().to_string()
         };
-        self.templates.iter().position(|(n, _, _)| n.eq_ignore_ascii_case(name.trim())).unwrap_or(0)
+        self.templates.iter().position(|(n, _, _, _)| n.eq_ignore_ascii_case(name.trim())).unwrap_or(0)
     }
 
     /// O modelo do item pela lista `kinds` ou pelo código (sem o `Ui`: a altura de cada linha).
@@ -700,15 +707,24 @@ impl VirtualList {
             None if !self.kinds.trim().is_empty() => self.kinds.split(';').nth(index).unwrap_or_default().trim().to_string(),
             None => return None,
         };
-        Some(self.templates.iter().position(|(n, _, _)| n.eq_ignore_ascii_case(name.trim())).unwrap_or(0))
+        Some(self.templates.iter().position(|(n, _, _, _)| n.eq_ignore_ascii_case(name.trim())).unwrap_or(0))
     }
 
-    /// A barra de rolagem aparece agora.
+    /// A barra de rolagem aparece agora: só com o que rolar (no `always` também; ele guarda o
+    /// lugar dela, veja [`Self::reserves_bar`], mas não desenha a barra vazia).
     fn shows_bar(&self, count: usize) -> bool {
         match self.scroll_bar {
             ScrollBarMode::None => false,
+            ScrollBarMode::Always | ScrollBarMode::Auto => self.line_start(self.lines(count), count) > self.viewport() + 0.5,
+        }
+    }
+
+    /// O lugar da barra sai da largura das linhas: no `always` sempre (a largura dos itens não
+    /// muda quando a barra aparece, e o texto não quebra de novo), no `auto` quando ela aparece.
+    fn reserves_bar(&self, count: usize) -> bool {
+        match self.scroll_bar {
             ScrollBarMode::Always => true,
-            ScrollBarMode::Auto => self.line_start(self.lines(count), count) > self.viewport() + 0.5,
+            _ => self.shows_bar(count),
         }
     }
 
@@ -766,8 +782,14 @@ impl VirtualList {
         Self::refresh(ui, list);
     }
 
-    /// Mostra de novo todos os itens à vista (os dados mudaram).
+    /// Mostra de novo todos os itens à vista (os dados mudaram). Pedido de dentro de um
+    /// handler da própria lista (o `on_bind` que descobre que os dados mudaram), quando ela
+    /// está ocupada, é feito assim que o handler termina.
     pub fn refresh(ui: &mut Ui, list: ComponentId) {
+        if ui.is_busy(list) {
+            ui.poster().post_to(list, move |ui| VirtualList::refresh(ui, list));
+            return;
+        }
         if let Some(l) = ui.get_mut::<VirtualList>(list) {
             l.rebind_all.set(true);
             l.forget_items();
@@ -808,15 +830,58 @@ impl VirtualList {
     }
 
     /// A largura útil de um item (na horizontal, a altura): a da área sem o padding e sem a
-    /// barra de rolagem, dividida pelas colunas.
+    /// barra de rolagem, dividida pelas colunas; com o `max_width` no modelo, a da coluna.
     pub fn item_extent(ui: &Ui, list: ComponentId) -> f32 {
         ui.get::<VirtualList>(list).map_or(0.0, |l| l.extent(l.known_count.get()))
     }
 
-    /// A largura útil de um item, com `count` itens (a barra aparece ou não).
+    /// O item sob o ponto `at` (nas coordenadas da lista): arrastar, a seleção por retângulo.
+    /// `None`: fora das linhas (no padding, na barra ou depois do último item).
+    pub fn index_at_point(ui: &Ui, list: ComponentId, at: PointF) -> Option<usize> {
+        let l = ui.get::<VirtualList>(list)?;
+        l.item_at(l.count(ui), at)
+    }
+
+    fn item_at(&self, count: usize, at: PointF) -> Option<usize> {
+        let p = self.base.padding();
+        let (main, cross) = if self.horizontal() { (at.x - p.left, at.y - p.top) } else { (at.y - p.top, at.x - p.left) };
+        let lane = self.lane(count);
+        if main < 0.0 || cross < 0.0 || main >= self.viewport() || lane <= 0.0 || cross >= lane * self.lanes() as f32 {
+            return None;
+        }
+        let pos = main + self.offset;
+        if pos >= self.line_start(self.lines(count), count) {
+            return None;
+        }
+        let index = self.line_at(pos, count) * self.lanes() + (cross / lane) as usize;
+        (index < count).then_some(index)
+    }
+
+    /// A largura útil de um item, com `count` itens (a barra aparece ou não): a coluna do
+    /// modelo padrão.
     fn extent(&self, count: usize) -> f32 {
+        self.column(0, self.lane(count)).1
+    }
+
+    /// A coluna de uma linha do modelo `kind` na faixa de largura `lane`: (onde começa, a
+    /// largura). O `max_width` do modelo (mais as margens dele) limita a linha, que fica no
+    /// meio da faixa, como um controle com `max_width` alinhado em cima; a barra continua na
+    /// borda da lista. Só na lista vertical de uma coluna.
+    fn column(&self, kind: usize, lane: f32) -> (f32, f32) {
+        let Some(&(_, template, _, max)) = self.templates.get(kind) else { return (0.0, lane) };
+        if max <= 0.0 || self.horizontal() || self.lanes() != 1 {
+            return (0.0, lane);
+        }
+        let margins = self.template_margins.borrow().get(&template).copied().unwrap_or_default();
+        let width = lane.min(max + margins);
+        ((lane - width) / 2.0, width)
+    }
+
+    /// A faixa de cada item, com `count` itens: a área sem o padding e sem a barra, dividida
+    /// pelas colunas.
+    fn lane(&self, count: usize) -> f32 {
         let (size, p) = (self.base.inner_size(), self.base.padding());
-        let bar = if self.shows_bar(count) { self.bar } else { 0.0 };
+        let bar = if self.reserves_bar(count) { self.bar } else { 0.0 };
         let cross = if self.horizontal() { size.height - p.vertical() } else { size.width - p.horizontal() };
         ((cross - bar) / self.lanes() as f32).max(0.0)
     }
@@ -855,10 +920,12 @@ impl VirtualList {
         }
     }
 
-    /// Para o deslize do código (a pessoa rolou no meio).
+    /// Para o deslize do código (a pessoa rolou no meio) e esquece o pedido de rolagem
+    /// guardado.
     fn stop_glide(&mut self) {
         self.glide = None;
         self.glide_item = None;
+        self.pending_scroll = None;
     }
 
     /// O `scroll_offset` (a rolagem, em pontos no sentido da lista).
@@ -884,6 +951,9 @@ impl VirtualList {
         }
         self.stop_glide();
         self.offset = target;
+        if self.measures() {
+            self.pending_scroll = item;
+        }
         self.sync(ctx);
     }
 
@@ -895,7 +965,7 @@ impl VirtualList {
             return false;
         }
         let count = self.count(ctx.ui);
-        let width = self.extent(count);
+        let width = self.lane(count);
         if (width - self.measure_width.get()).abs() >= 0.5 {
             self.measure_width.set(width);
             self.tree.borrow_mut().valid = false;
@@ -910,7 +980,9 @@ impl VirtualList {
                 continue;
             }
             let m = ctx.ui.control(row).map(|cb| cb.margins()).unwrap_or_default();
-            let Some(h) = ctx.ui.content_height(row, (width - m.horizontal()).max(0.0)) else { continue };
+            let kind = self.row_kind.borrow().get(&row).copied().unwrap_or(0);
+            let column = self.column(kind, width).1;
+            let Some(h) = ctx.ui.content_height(row, (column - m.horizontal()).max(0.0)) else { continue };
             let h = (h + m.vertical()).max(1.0);
             self.measured.borrow_mut().insert(item, (width, h));
             if known.is_none_or(|(_, old)| (old - h).abs() >= 0.01) {
@@ -921,7 +993,10 @@ impl VirtualList {
             return false;
         }
         self.update_lines(count, changed.iter().copied());
-        if stick {
+        if let Some((index, align, inset)) = self.pending_scroll {
+            // O `scroll_to_item` foi feito com a estimativa: refeito com as medidas.
+            self.offset = self.item_target(count, index, align, inset);
+        } else if stick {
             self.offset = self.max_offset(count);
         } else if let Some(a) = anchor {
             self.restore_anchor(count, a);
@@ -959,6 +1034,7 @@ impl VirtualList {
             self.set_selected_items(&items);
         }
         self.shift_anchor = self.shift_anchor.map(shift);
+        self.pending_scroll = self.pending_scroll.map(|(i, a, d)| (shift(i), a, d));
         self.swiped.set(self.swiped.get().map(|(i, x)| (shift(i), x)));
     }
 
@@ -1082,7 +1158,7 @@ impl VirtualList {
             }
         }
         // Com vários modelos (pela lista ou pelo código): a altura desenhada do modelo do item.
-        let by_kind = || self.kind_without_ui(line).and_then(|k| self.templates.get(k)).map(|(_, _, h)| *h).filter(|h| *h > 0.0);
+        let by_kind = || self.kind_without_ui(line).and_then(|k| self.templates.get(k)).map(|(_, _, h, _)| *h).filter(|h| *h > 0.0);
         self.listed_size(line).or_else(by_kind).unwrap_or_else(|| self.uniform()).max(1.0)
     }
 
@@ -1194,7 +1270,7 @@ impl VirtualList {
     /// Acha (ou cria) os modelos e esconde: as linhas são cópias deles. Os modelos são os
     /// filhos diretos da lista (ou o form de `item_form`); o primeiro é o padrão.
     fn ensure_template(&mut self, ctx: &mut EventCtx<'_>) -> Option<ComponentId> {
-        if self.template.is_some_and(|t| ctx.ui.contains(t)) && self.templates.iter().all(|(_, t, _)| ctx.ui.contains(*t)) {
+        if self.template.is_some_and(|t| ctx.ui.contains(t)) && self.templates.iter().all(|(_, t, _, _)| ctx.ui.contains(*t)) {
             return self.template;
         }
         let pool: Vec<ComponentId> = self.pool.borrow().iter().map(|(id, _)| *id).collect();
@@ -1206,8 +1282,10 @@ impl VirtualList {
         };
         self.templates.clear();
         for t in &list {
-            let height = ctx.ui.control(*t).map_or(0.0, |cb| cb.height());
-            self.templates.push((ctx.ui.name(*t).unwrap_or_default().to_string(), *t, height));
+            let (height, max_width) = ctx.ui.control(*t).map_or((0.0, 0.0), |cb| (cb.height(), cb.max_width()));
+            self.templates.push((ctx.ui.name(*t).unwrap_or_default().to_string(), *t, height, max_width));
+            let margins = ctx.ui.control(*t).map_or(0.0, |cb| cb.margins().horizontal());
+            self.template_margins.borrow_mut().insert(*t, margins);
             if let Some(cb) = ctx.ui.control_mut(*t) {
                 cb.set_visible(false);
             }
@@ -1285,7 +1363,7 @@ impl VirtualList {
         let Some(template) = self.ensure_template(ctx) else { return };
         let count = self.count(ctx.ui);
         if self.measures() {
-            let width = self.extent(count);
+            let width = self.lane(count);
             if (width - self.measure_width.get()).abs() >= 0.5 {
                 self.measure_width.set(width);
                 self.tree.borrow_mut().valid = false;
@@ -1343,7 +1421,7 @@ impl VirtualList {
         }
         // Linhas que faltam: cópias do modelo do item.
         for (item, kind) in unplaced {
-            let Some(model) = self.templates.get(kind).map(|(_, t, _)| *t).or(self.template) else { continue };
+            let Some(model) = self.templates.get(kind).map(|(_, t, _, _)| *t).or(self.template) else { continue };
             let Ok((copy, map)) = ctx.ui.clone_component_mapped(model, Some(ctx.id)) else { break };
             self.part_maps.borrow_mut().insert(copy, map.into_iter().collect());
             if let Some(cb) = ctx.ui.control_mut(copy) {
@@ -1570,6 +1648,7 @@ impl Component for VirtualList {
             MethodInfo::new("insert_items", &[PropKind::Int, PropKind::Int], None).params(&["at", "count"]),
             MethodInfo::new("invalidate_sizes", &[PropKind::Int, PropKind::Int], None).params(&["from", "count"]),
             MethodInfo::new("item_extent", &[], Some(PropKind::Float)),
+            MethodInfo::new("index_at_point", &[PropKind::Float, PropKind::Float], Some(PropKind::Int)).params(&["x", "y"]),
             MethodInfo::new("refresh_item", &[PropKind::Int], None).params(&["index"]),
             MethodInfo::new("refresh", &[], None),
         ];
@@ -1660,6 +1739,11 @@ impl Component for VirtualList {
                 Ok(PropValue::Null)
             }
             "item_extent" => Ok(PropValue::Float(f64::from(self.extent(self.count(ctx.ui))))),
+            "index_at_point" => {
+                let coord = |i: usize| args.get(i).and_then(|v| v.to_f64().ok()).unwrap_or(0.0) as f32;
+                let at = PointF::new(coord(0), coord(1));
+                Ok(PropValue::Int(self.item_at(self.count(ctx.ui), at).map_or(-1, |i| i as i64)))
+            }
             _ => Err(format!("VirtualList não tem o método '{method}'")),
         }
     }
@@ -1944,8 +2028,12 @@ impl aylis_core::Timed for VirtualList {
     /// `on_bind` delas) e anda o deslize do `scroll_to` animado.
     fn frame(&mut self, ctx: &mut EventCtx<'_>) -> bool {
         // As medidas: até três voltas (uma medida nova pode trazer outras linhas à vista).
-        for _ in 0..3 {
+        for round in 0..3 {
             if !self.measure_rows(ctx) {
+                // Nada mudou: as medidas pararam e o pedido de rolagem já valeu.
+                if round == 0 {
+                    self.pending_scroll = None;
+                }
                 break;
             }
             self.sync(ctx);
@@ -1996,7 +2084,7 @@ impl aylis_core::LayoutHooks for VirtualList {
         let lanes = self.lanes();
         let count = self.known_count.get();
         // A barra de rolagem fica fora das linhas (o mouse nela é da lista).
-        let bar = if self.shows_bar(count) { self.bar } else { 0.0 };
+        let bar = if self.reserves_bar(count) { self.bar } else { 0.0 };
         let cross_total = if self.horizontal() { area.height - bar } else { area.width - bar };
         let lane_size = cross_total / lanes as f32;
         Some(
@@ -2007,7 +2095,9 @@ impl aylis_core::LayoutHooks for VirtualList {
                         let (line, lane) = (i / lanes, i % lanes);
                         let main = self.line_start(line, count) - self.offset;
                         let size = self.line_size(line);
-                        let cross = lane as f32 * lane_size;
+                        let kind = self.row_kind.borrow().get(&c.id).copied().unwrap_or(0);
+                        let (start, lane_size) = self.column(kind, lane_size);
+                        let cross = lane as f32 * lane_size + start;
                         let m = c.margins;
                         // O lugar inteiro do item, menos as margens do modelo.
                         if self.horizontal() {

@@ -182,5 +182,6 @@
   "Não foi possível trocar o executável: {0}": "Не удалось заменить исполняемый файл: {0}",
   "A chave não pode ser vazia.": "Ключ не может быть пустым.",
   "Este aparelho não tem onde guardar os dados do app.": "На этом устройстве негде хранить данные приложения.",
-  "O navegador não deixa guardar dados desta página.": "Браузер не разрешает этой странице сохранять данные."
+  "O navegador não deixa guardar dados desta página.": "Браузер не разрешает этой странице сохранять данные.",
+  "Não foi possível abrir o instalador: {0}": "Не удалось открыть установщик: {0}"
 }

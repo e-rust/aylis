@@ -1440,6 +1440,33 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
      U+1FAEA (Unicode 17), além de 😳, 🫨 e 🥲, e um `⚠` sem U+FE0F. Repita com o Skia.
      *Esperado:* todos os emoji saem coloridos, nenhum quadradinho; o `⚠` continua na cor do texto.
 
+257. **O menu do topo da Landing numa linha só** (07/12). Na Landing publicada para a web, estreite a
+     janela de 1200 até 360 px passando por 700, 650 e 600, e troque o idioma para English e
+     Español no caminho.
+     *Esperado:* o idioma, a Documentação e o Experimentar (este some abaixo de 600) ficam sempre
+     na mesma linha, dentro da faixa do topo; nada fica debaixo do lingote 3D, e o texto do botão
+     da documentação não é cortado em nenhum idioma.
+258. **O DocViewer seleciona e copia** (07/12). Abra um PDF, uma planilha e um DOCX no `DocViewer`;
+     em cada um, arraste para selecionar, use Shift+setas, Ctrl+A, Ctrl+C e o Copiar do menu de
+     contexto, e cole num editor.
+     *Esperado:* o texto (ou as células, separadas por tabulação) chega igual ao selecionado.
+259. **A VirtualList não pula ao medir** (07/12). Numa lista de chat com `measure_items` e linhas de
+     alturas diferentes, abra no fim, vá a uma mensagem citada e carregue as anteriores no topo.
+     *Esperado:* a linha pedida fica no lugar e a tela não dá pulo quando as medidas chegam; numa
+     tela larga, com `max_width` no modelo, as linhas ficam centradas e a barra na borda.
+260. **A janela sem barra não trava** (07/12). Num app com `border_style: custom`, clique e solte
+     rápido na área de arrastar várias vezes enquanto o app está ocupado, depois arraste e
+     redimensione.
+     *Esperado:* a janela continua arrastando e redimensionando.
+261. **O Markdown com blocos do app** (07/12). Num `Markdown` com `code_renderers` (um bloco
+     `mermaid`, por exemplo) e um bloco `csv` com `;`.
+     *Esperado:* o bloco do app tem a faixa e o "Código"/"Visualizar"; o csv sai em colunas; com
+     `code_renderer_header` desligado, o bloco do app volta a ocupar a área inteira.
+262. **A atualização pelo instalador** (07/12). Publique um app com `Updater` e o instalador NSIS
+     (depois, com o MSI), suba a versão nova com o `update.json` e atualize pelo app.
+     *Esperado:* o instalador roda sem janelas e o app reabre na versão nova; com o MSI, o UAC
+     pede o administrador e, recusado, o app segue na versão antiga.
+
 ## Os ajustes de 08/11 que faltam conferir
 
 Cada um tem, nos pendentes ("Conferência de 08/11/2026" e "Achados e feitos na conferência de 08/11

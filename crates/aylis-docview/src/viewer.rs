@@ -13,6 +13,9 @@ use aylis_core::{
 use crate::office::{self, Block, Sheet};
 use crate::pdf::{self, Renderer};
 
+mod select;
+use select::Mark;
+
 const GAP: f32 = 12.0;
 const ROW: f32 = 26.0;
 const HEADER: f32 = 24.0;
@@ -93,7 +96,7 @@ enum Doc {
     /// Lendo numa thread (PDF, planilha ou texto grande não congela a tela).
     Loading,
     Error(DocErrorKind),
-    Pdf { sizes: Vec<(f32, f32)>, renderer: Renderer },
+    Pdf { sizes: Vec<(f32, f32)>, renderer: Renderer, bytes: Arc<Vec<u8>> },
     Sheets(Vec<Sheet>),
     Text(Vec<Block>),
 }
@@ -143,12 +146,25 @@ pub struct DocViewer {
     content: std::cell::Cell<(f32, f32)>,
     widths: RefCell<(usize, Vec<f32>)>,
     text_layout: RefCell<(f32, Vec<Line>)>,
+    /// A seleção: a ponta onde começou e a que se move (`None`: nada selecionado).
+    selection: Option<(Mark, Mark)>,
+    /// O botão está apertado e o arrasto estende a seleção.
+    selecting: bool,
+    /// PDF: o documento lido na thread da tela e o texto de cada página, só quando a seleção
+    /// precisa (a rasterização continua na thread dela).
+    pdf: RefCell<Option<hayro::hayro_syntax::Pdf>>,
+    pdf_text: RefCell<HashMap<usize, Vec<pdf::PageChar>>>,
+    /// Texto: onde fica cada caractere das linhas já pintadas, (byte, x), para o clique.
+    char_x: RefCell<HashMap<usize, Vec<(usize, f32)>>>,
+    /// O menu de contexto (Copiar, Selecionar tudo), refeito a cada abertura.
+    menu: Option<ComponentId>,
 }
 
 /// Uma linha já quebrada do texto (ou uma linha de tabela).
 #[derive(Clone)]
 enum Line {
-    Text { text: String, size: f32, bold: bool, y: f32 },
+    /// `cont`: a linha continua o parágrafo da anterior (a cópia junta com espaço).
+    Text { text: String, size: f32, bold: bool, y: f32, cont: bool },
     Row { cells: Vec<String>, y: f32, height: f32, first: bool },
 }
 
@@ -178,6 +194,12 @@ impl Default for DocViewer {
             content: std::cell::Cell::new((0.0, 0.0)),
             widths: RefCell::default(),
             text_layout: RefCell::default(),
+            selection: None,
+            selecting: false,
+            pdf: RefCell::default(),
+            pdf_text: RefCell::default(),
+            char_x: RefCell::default(),
+            menu: None,
         }
     }
 }
@@ -226,10 +248,10 @@ impl Drop for CountGuard {
 fn pdf_doc(ui: &Ui, id: ComponentId, bytes: Arc<Vec<u8>>, sizes: Result<Vec<(f32, f32)>, String>, max_pixels: f32) -> Doc {
     let poster = ui.poster();
     let opened = sizes.and_then(|sizes| {
-        let renderer = Renderer::new(bytes, max_pixels, move |page| {
+        let renderer = Renderer::new(bytes.clone(), max_pixels, move |page| {
             poster.post(move |ui| DocViewer::page_ready(ui, id, page));
         })?;
-        Ok(Doc::Pdf { sizes, renderer })
+        Ok(Doc::Pdf { sizes, renderer, bytes })
     });
     opened.unwrap_or_else(|e| Doc::Error(DocErrorKind::of_reader(&e)))
 }
@@ -407,6 +429,11 @@ impl DocViewer {
             d.asked.borrow_mut().clear();
             d.widths.borrow_mut().1.clear();
             d.text_layout.borrow_mut().1.clear();
+            d.selection = None;
+            d.selecting = false;
+            d.pdf.borrow_mut().take();
+            d.pdf_text.borrow_mut().clear();
+            d.char_x.borrow_mut().clear();
         }
         if let Some(kind) = error {
             ui.fire(id, "on_error", &EventArgs::Text(kind.message()));
@@ -515,6 +542,7 @@ impl DocViewer {
                     canvas.draw_image(&img, RectF::from_size(size), page, 1.0);
                 }
             }
+            self.paint_pdf_selection(canvas, ctx, i, page, s);
             if !self.pages.borrow().contains_key(&key) && self.asked.borrow_mut().insert(key) {
                 if let Some(done) = renderer.request(key.0, key.1) {
                     ready.push(done);
@@ -604,6 +632,7 @@ impl DocViewer {
             for (c, w) in widths.iter().enumerate() {
                 if x + w >= r.x && x <= r.right() {
                     let cell = RectF::new(x, y, *w, row_h);
+                    self.paint_cell_selection(canvas, ctx, cell, n, c);
                     canvas.stroke_rect(cell, 0.0, &grid);
                     if let Some(text) = row.get(c).filter(|s| !s.is_empty()) {
                         let mut ct = t.clone();
@@ -683,17 +712,19 @@ impl DocViewer {
                     let line_h = size * 1.45;
                     for para in text.split('\n') {
                         let mut current = String::new();
+                        let mut cont = false;
                         for word in para.split(' ') {
                             let candidate = if current.is_empty() { word.to_string() } else { format!("{current} {word}") };
                             if !current.is_empty() && canvas.measure_text(&candidate, &style).width > width {
-                                lines.push(Line::Text { text: std::mem::take(&mut current), size, bold: *level > 0, y });
+                                lines.push(Line::Text { text: std::mem::take(&mut current), size, bold: *level > 0, y, cont });
+                                cont = true;
                                 y += line_h;
                                 current = word.to_string();
                             } else {
                                 current = candidate;
                             }
                         }
-                        lines.push(Line::Text { text: current, size, bold: *level > 0, y });
+                        lines.push(Line::Text { text: current, size, bold: *level > 0, y, cont });
                         y += line_h;
                     }
                     y += size * 0.5;
@@ -709,7 +740,7 @@ impl DocViewer {
                 }
             }
         }
-        lines.push(Line::Text { text: String::new(), size: 0.0, bold: false, y: y + 16.0 });
+        lines.push(Line::Text { text: String::new(), size: 0.0, bold: false, y: y + 16.0, cont: false });
         lines
     }
 
@@ -717,11 +748,12 @@ impl DocViewer {
         let r = ctx.rect;
         let theme = ctx.theme;
         canvas.fill_rect(r, 0.0, &Brush::Solid(theme.color("surface")));
-        let margin = 24.0;
+        let margin = select::TEXT_MARGIN;
         let width = (r.width - 2.0 * margin).max(80.0);
         let key = width * 1000.0 + self.zoom;
         if self.text_layout.borrow().0 != key || self.text_layout.borrow().1.is_empty() {
             *self.text_layout.borrow_mut() = (key, Self::layout_text(canvas, blocks, width, &ctx.text_style(), self.zoom));
+            self.char_x.borrow_mut().clear();
         }
         let layout = self.text_layout.borrow();
         let bottom = layout.1.last().map_or(0.0, |l| match l {
@@ -730,9 +762,9 @@ impl DocViewer {
         });
         self.content.set((r.width, bottom));
         let grid = Stroke::new(theme.color("border"), 1.0);
-        for line in &layout.1 {
+        for (index, line) in layout.1.iter().enumerate() {
             match line {
-                Line::Text { text, size, bold, y } => {
+                Line::Text { text, size, bold, y, .. } => {
                     let top = r.y + y - self.scroll.y;
                     if top + size * 2.0 < r.y || top > r.bottom() || text.is_empty() {
                         continue;
@@ -742,6 +774,7 @@ impl DocViewer {
                     if *bold {
                         t.font.weight = FontWeight::Bold;
                     }
+                    self.paint_text_selection(canvas, ctx, (index, text, &t), r.x + margin, top, size * 1.45);
                     canvas.draw_text(text, RectF::new(r.x + margin, top, width, size * 1.45), &t);
                 }
                 Line::Row { cells, y, height, first } => {
@@ -750,6 +783,9 @@ impl DocViewer {
                         continue;
                     }
                     let w = width / cells.len() as f32;
+                    if self.row_selected(index) {
+                        canvas.fill_rect(RectF::new(r.x + margin, top, width, *height), 0.0, &select::selection_brush(ctx));
+                    }
                     let mut t = ctx.text_style();
                     t.font.size *= self.zoom;
                     if *first {
@@ -801,6 +837,10 @@ impl Component for DocViewer {
             MethodInfo::new("zoom_out", &[], None),
             MethodInfo::new("current_page", &[], Some(PropKind::Int)),
             MethodInfo::new("page_count", &[], Some(PropKind::Int)),
+            MethodInfo::new("select_all", &[], None),
+            MethodInfo::new("clear_selection", &[], None),
+            MethodInfo::new("copy", &[], Some(PropKind::Bool)),
+            MethodInfo::new("selected_text", &[], Some(PropKind::String)),
         ];
         METHODS
     }
@@ -830,6 +870,10 @@ impl Component for DocViewer {
             }
             "current_page" => return Ok(PropValue::Int(page() as i64)),
             "page_count" => return Ok(PropValue::Int(self.page_count() as i64)),
+            "select_all" => self.select_all(),
+            "clear_selection" => self.clear_selection(),
+            "copy" => return Ok(PropValue::Bool(self.copy_to(ctx.ui))),
+            "selected_text" => return Ok(PropValue::String(self.selected_text())),
             _ => return Err(format!("DocViewer não tem o método '{method}'")),
         }
         self.notify(ctx);
@@ -841,12 +885,16 @@ impl Component for DocViewer {
         if self.provider == Some(freed) {
             self.provider = None;
         }
+        if self.menu == Some(freed) {
+            self.menu = None;
+        }
     }
 
     fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
         match name {
             "sheet" => {
                 self.scroll = PointF::ZERO;
+                self.selection = None;
                 ctx.repaint();
             }
             "zoom" => {
@@ -887,6 +935,12 @@ impl Component for DocViewer {
     }
 
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        if self.select_key(ctx, event) {
+            self.notify(ctx);
+            ctx.repaint();
+            ctx.set_handled();
+            return;
+        }
         let page = self.base.bounds().height - 40.0;
         match event.key {
             aylis_core::Key::Down => self.scroll.y += 40.0,
@@ -903,14 +957,37 @@ impl Component for DocViewer {
         ctx.set_handled();
     }
 
+    fn pointer_down(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        // As abas das planilhas são do clique (no soltar), não da seleção.
+        if self.tabs.borrow().iter().any(|(r, _)| r.contains(event.position)) {
+            return;
+        }
+        if self.select_down(event) {
+            ctx.repaint();
+        }
+    }
+
+    fn pointer_move(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        if self.select_move(event.position) {
+            self.notify(ctx);
+            ctx.repaint();
+        }
+    }
+
+    fn context_menu(&mut self, ctx: &mut EventCtx<'_>, at: PointF, _touch: bool) -> bool {
+        self.open_menu(ctx, at)
+    }
+
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         if event.button != PointerButton::Primary {
             return;
         }
+        self.selecting = false;
         let hit = self.tabs.borrow().iter().find(|(r, _)| r.contains(event.position)).map(|(_, i)| *i);
         if let Some(i) = hit {
             self.sheet = i as i64;
             self.scroll = PointF::ZERO;
+            self.selection = None;
             ctx.fire("on_change", EventArgs::Value((i as i64).into()));
             self.notify(ctx);
             ctx.repaint();
@@ -926,7 +1003,7 @@ impl Component for DocViewer {
         canvas.save();
         canvas.clip_rect(r);
         match &self.doc {
-            Doc::Pdf { sizes, renderer } => self.paint_pdf(canvas, ctx, sizes, renderer),
+            Doc::Pdf { sizes, renderer, .. } => self.paint_pdf(canvas, ctx, sizes, renderer),
             Doc::Sheets(s) => self.paint_sheets(canvas, ctx, s),
             Doc::Text(b) => self.paint_text(canvas, ctx, b),
             Doc::Error(kind) => {

@@ -56,7 +56,8 @@ impl fmt::Display for Error {
             Error::Busy(path) => write!(
                 f,
                 "{path} está ocupado: um método dele está rodando. Dentro do componente, use `self`; num componente \
-                 composto, o pai lê os filhos, e o filho avisa o pai por evento"
+                 composto, o pai lê os filhos, e o filho avisa o pai por evento; para chamá-lo quando ficar livre, \
+                 agende com `ui.poster().post_to(id, ...)`"
             ),
             Error::UnknownClass(c) => write!(f, "classe '{c}' não registrada"),
             Error::UnknownProperty(p) => write!(f, "propriedade '{p}' não existe"),

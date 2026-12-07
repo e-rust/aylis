@@ -347,6 +347,7 @@ fn nsis_script(p: &Plan, target: &Path) -> String {
     line("!include \"LogicLib.nsh\"");
     line("!include \"Sections.nsh\"");
     line("!include \"x64.nsh\"");
+    line("!include \"FileFunc.nsh\"");
     line(&format!("Name {}", nsis_str(app)));
     line(&format!("OutFile {}", nsis_str(&target.display().to_string())));
     line(&format!("InstallDir \"{}\"", p.install_dir(true)));
@@ -546,11 +547,20 @@ fn nsis_script(p: &Plan, target: &Path) -> String {
         line("  ${EndIf}");
         line("FunctionEnd");
     }
+    // Abre o app no fim: o `run_after_install` sempre; a atualização pelo `Updater` (em
+    // silêncio, com `/RELAUNCH`), também sem ele.
+    line("Function .onInstSuccess");
     if p.w.run_after_install {
-        line("Function .onInstSuccess");
         line(&format!("  Exec '\"{exe_target}\"'"));
-        line("FunctionEnd");
+    } else {
+        line("  ${GetParameters} $R0");
+        line("  ClearErrors");
+        line("  ${GetOptions} $R0 \"/RELAUNCH\" $R1");
+        line("  ${IfNot} ${Errors}");
+        line(&format!("    Exec '\"{exe_target}\"'"));
+        line("  ${EndIf}");
     }
+    line("FunctionEnd");
     if p.w.close_running {
         line("Function un.onInit");
         line("  Call un.AylisCloseApp");
@@ -762,14 +772,21 @@ fn inno_script(p: &Plan, out: &Path, guid: &str) -> String {
         // Desmarcado: tira a entrada de uma instalação anterior.
         line(&format!("Root: HKCU; Subkey: \"{run}\"; ValueType: none; ValueName: \"{app}\"; Tasks: not autostart; Flags: deletevalue"));
     }
+    line("");
+    line("[Run]");
     if p.w.run_after_install {
-        line("");
-        line("[Run]");
         line(&format!("Filename: \"{exe_rel}\"; Flags: nowait postinstall skipifsilent"));
     }
+    // A atualização pelo `Updater` (em silêncio, com `/RELAUNCH`): o app volta aberto.
+    line(&format!("Filename: \"{exe_rel}\"; Flags: nowait; Check: AylisRelaunch"));
+    line("");
+    line("[Code]");
+    line("function AylisRelaunch: Boolean;");
+    line("begin");
+    line("  Result := WizardSilent and (Pos('/RELAUNCH', Uppercase(GetCmdTail)) > 0);");
+    line("end;");
     if !p.data_dirs.is_empty() {
         line("");
-        line("[Code]");
         line("procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);");
         line("begin");
         line("  if CurUninstallStep = usPostUninstall then");
@@ -1002,5 +1019,23 @@ mod tests {
         assert_eq!(expand("{localappdata}/NoOBS", true), "$LOCALAPPDATA\\NoOBS");
         assert_eq!(expand("{localappdata}/NoOBS", false), "{localappdata}\\NoOBS");
         assert_eq!(expand("{programfiles}\\App", false), "{autopf}\\App");
+    }
+
+    /// A atualização pelo `Updater` roda o instalador em silêncio com `/RELAUNCH`: o NSIS e o
+    /// Inno abrem o app no fim, também sem o `run_after_install`.
+    #[test]
+    fn the_silent_update_reopens_the_app() {
+        let base = std::env::temp_dir().join(format!("aylis_relaunch_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let mut project = aylis_project::create(&base, "Loja", aylis_project::Language::Rust).unwrap();
+        project.publish.windows.run_after_install = false;
+        let p = Plan::new(&project, Path::new("C:/build/loja.exe"), &[]);
+        let nsis = nsis_script(&p, Path::new("C:/out/Loja-setup.exe"));
+        assert!(nsis.contains("${GetOptions} $R0 \"/RELAUNCH\" $R1") && nsis.contains("!include \"FileFunc.nsh\""), "{nsis}");
+        let inno = inno_script(&p, Path::new("C:/out"), "{0000}");
+        assert!(inno.contains("Check: AylisRelaunch") && inno.contains("function AylisRelaunch: Boolean;"), "{inno}");
+        assert_eq!(inno.matches("[Code]").count(), 1, "uma seção [Code] só");
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

@@ -18,6 +18,7 @@ use crate::ImageView;
 /// | `copy_html(html, text)`, `paste_html()` | o HTML, com o texto para quem não entende HTML |
 /// | `copy_data(format, data, text)`, `paste_data(format)` | um formato do app |
 /// | `copy_image(source)`, `paste_image(target)` | a imagem de um `Image` (ou a foto de outro controle) e a colada num `Image` |
+/// | `copy_files(paths)`, `paste_files()` | os arquivos (os caminhos separados por `;`): colar no Explorer, no Finder ou no gerenciador de arquivos copia os arquivos |
 /// | `has_format(format)` | se há `text/plain`, `text/html`, `image` ou o formato do app para colar |
 /// | `clear()` | esvazia |
 ///
@@ -57,7 +58,7 @@ impl Component for Clipboard {
     }
 
     fn methods(&self) -> &'static [MethodInfo] {
-        use PropKind::{Bool, Component, String};
+        use PropKind::{Bool, Component, List, String};
         const METHODS: &[MethodInfo] = &[
             MethodInfo::new("copy_text", &[String], Some(Bool)).params(&["text"]),
             MethodInfo::new("copy_html", &[String, String], Some(Bool)).params(&["html", "text"]),
@@ -67,6 +68,8 @@ impl Component for Clipboard {
             MethodInfo::new("paste_html", &[], Some(String)),
             MethodInfo::new("paste_data", &[String], Some(String)).params(&["format"]),
             MethodInfo::new("paste_image", &[Component], Some(Bool)).params(&["target"]),
+            MethodInfo::new("copy_files", &[List], Some(Bool)).params(&["paths"]),
+            MethodInfo::new("paste_files", &[], Some(List)),
             MethodInfo::new("has_format", &[String], Some(Bool)).params(&["format"]),
             MethodInfo::new("clear", &[], None),
         ];
@@ -114,6 +117,15 @@ impl Component for Clipboard {
                 ui.damage(target);
                 Ok(PropValue::Bool(true))
             }
+            "copy_files" => {
+                let paths: Vec<std::string::String> = aylis_core::handles::split_list(&text(0)).into_iter().map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect();
+                if paths.is_empty() {
+                    return Ok(PropValue::Bool(false));
+                }
+                clipboard::set_files(ui, &paths);
+                Ok(PropValue::Bool(true))
+            }
+            "paste_files" => Ok(aylis_core::handles::list_value(&clipboard::files(ui))),
             "has_format" => Ok(PropValue::Bool(clipboard::has(ui, &text(0)))),
             "clear" => {
                 clipboard::clear(ui);

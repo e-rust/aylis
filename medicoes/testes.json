@@ -1,9 +1,9 @@
 {
   "_": "aylis-tool test-all: o resultado de cada alvo de teste do workspace (sem os tempos: duas rodadas boas dão o mesmo arquivo).",
   "summary": {
-    "targets": 424,
+    "targets": 427,
     "failed": 0,
-    "tests": 2174
+    "tests": 2210
   },
   "targets": {
     "abas/arrastar": {
@@ -218,7 +218,7 @@
     },
     "aylis-controls/auto_size": {
       "status": "ok",
-      "passed": 4,
+      "passed": 6,
       "failed": 0,
       "ignored": 0
     },
@@ -278,7 +278,7 @@
     },
     "aylis-controls/clipboard": {
       "status": "ok",
-      "passed": 5,
+      "passed": 6,
       "failed": 0,
       "ignored": 0
     },
@@ -326,7 +326,7 @@
     },
     "aylis-controls/desktop": {
       "status": "ok",
-      "passed": 8,
+      "passed": 9,
       "failed": 0,
       "ignored": 0
     },
@@ -338,13 +338,13 @@
     },
     "aylis-controls/dialogs_and_notices": {
       "status": "ok",
-      "passed": 8,
+      "passed": 9,
       "failed": 0,
       "ignored": 0
     },
     "aylis-controls/drag_drop": {
       "status": "ok",
-      "passed": 6,
+      "passed": 7,
       "failed": 0,
       "ignored": 0
     },
@@ -368,7 +368,7 @@
     },
     "aylis-controls/emoji_picker_features": {
       "status": "ok",
-      "passed": 5,
+      "passed": 6,
       "failed": 0,
       "ignored": 0
     },
@@ -438,9 +438,15 @@
       "failed": 0,
       "ignored": 0
     },
+    "aylis-controls/keyboard_only": {
+      "status": "ok",
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0
+    },
     "aylis-controls/label_lines": {
       "status": "ok",
-      "passed": 2,
+      "passed": 3,
       "failed": 0,
       "ignored": 0
     },
@@ -696,6 +702,12 @@
       "failed": 0,
       "ignored": 0
     },
+    "aylis-controls/style_padding": {
+      "status": "ok",
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0
+    },
     "aylis-controls/swipe": {
       "status": "ok",
       "passed": 7,
@@ -710,7 +722,7 @@
     },
     "aylis-controls/system_events": {
       "status": "ok",
-      "passed": 13,
+      "passed": 14,
       "failed": 0,
       "ignored": 0
     },
@@ -794,7 +806,7 @@
     },
     "aylis-controls/text_field_features": {
       "status": "ok",
-      "passed": 11,
+      "passed": 13,
       "failed": 0,
       "ignored": 0
     },
@@ -872,7 +884,7 @@
     },
     "aylis-controls/virtual_list_chat": {
       "status": "ok",
-      "passed": 10,
+      "passed": 17,
       "failed": 0,
       "ignored": 0
     },
@@ -956,7 +968,7 @@
     },
     "aylis-core/forms": {
       "status": "ok",
-      "passed": 9,
+      "passed": 10,
       "failed": 0,
       "ignored": 0
     },
@@ -1028,7 +1040,7 @@
     },
     "aylis-core/lib": {
       "status": "ok",
-      "passed": 45,
+      "passed": 46,
       "failed": 0,
       "ignored": 0
     },
@@ -1383,6 +1395,12 @@
     "aylis-docview/pdf_colors": {
       "status": "ok",
       "passed": 1,
+      "failed": 0,
+      "ignored": 0
+    },
+    "aylis-docview/selection": {
+      "status": "ok",
+      "passed": 4,
       "failed": 0,
       "ignored": 0
     },
@@ -1766,7 +1784,7 @@
     },
     "aylis-markdown/code_blocks_and_spans": {
       "status": "ok",
-      "passed": 13,
+      "passed": 17,
       "failed": 0,
       "ignored": 0
     },
@@ -1970,7 +1988,7 @@
     },
     "aylis-project/project": {
       "status": "ok",
-      "passed": 33,
+      "passed": 34,
       "failed": 0,
       "ignored": 0
     },
@@ -2060,7 +2078,7 @@
     },
     "aylis-providers/update": {
       "status": "ok",
-      "passed": 5,
+      "passed": 8,
       "failed": 0,
       "ignored": 0
     },
@@ -2192,7 +2210,7 @@
     },
     "aylis-tools/lib": {
       "status": "ok",
-      "passed": 204,
+      "passed": 205,
       "failed": 0,
       "ignored": 1
     },
@@ -2438,7 +2456,7 @@
     },
     "landing/pagina": {
       "status": "ok",
-      "passed": 2,
+      "passed": 3,
       "failed": 0,
       "ignored": 0
     },

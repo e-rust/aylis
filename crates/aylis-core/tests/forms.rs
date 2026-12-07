@@ -253,3 +253,27 @@ fn closing_a_form_without_focus_does_not_activate_another_window() {
     assert!(ui.close(other));
     assert_eq!(ui.take_activation(), None);
 }
+
+#[test]
+fn the_close_command_of_the_main_form_asks_like_the_window_x() {
+    let mut ui = Ui::new();
+    let (main_form, _) = form(&mut ui, "frmPrincipal");
+    ui.set_main_form(main_form);
+    ui.show(main_form).unwrap();
+    let allow = Rc::new(RefCell::new(false));
+    let a = allow.clone();
+    ui.on(main_form, "on_close_query", move |ui, _, _| {
+        if !*a.borrow() {
+            ui.cancel_close();
+        }
+    });
+    // O Fechar da barra própria (o `WindowCommand::Close`): o form recusa e o app continua.
+    ui.window_command(main_form, WindowCommand::Close);
+    assert!(ui.is_open(main_form), "o on_close_query cancelou");
+    assert!(!ui.close_requested(), "o app não encerra");
+    // Aceito: fecha e o app encerra, como pelo X.
+    *allow.borrow_mut() = true;
+    ui.window_command(main_form, WindowCommand::Close);
+    assert!(!ui.is_open(main_form));
+    assert!(ui.close_requested());
+}

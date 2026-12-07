@@ -127,7 +127,14 @@ pub(crate) struct SystemState {
     idle_now: bool,
     /// Um `on_idle` agendado (para não agendar dois).
     idle_scheduled: bool,
+    /// Uma conferência do "não perturbe" agendada (para não agendar duas).
+    dnd_scheduled: bool,
 }
+
+/// De quanto em quanto tempo o "não perturbe" é conferido enquanto alguém ouve o
+/// `on_do_not_disturb_change`: a apresentação e o jogo em tela cheia não avisam o app (no
+/// Windows, não vem o `WM_SETTINGCHANGE`), e o estado só se sabe perguntando.
+const DO_NOT_DISTURB_EVERY_MS: u64 = 5000;
 
 impl Ui {
     fn system_state(&mut self) -> &mut SystemState {
@@ -176,6 +183,7 @@ impl Ui {
                 if before.is_some_and(|b| b != on) {
                     fire(self, "on_do_not_disturb_change", EventArgs::Value(PropValue::Bool(on)));
                 }
+                self.watch_do_not_disturb();
             }
             SystemEvent::Network(n) => {
                 let before = self.system_state().network.replace(n);
@@ -271,6 +279,26 @@ impl Ui {
 
     pub fn idle_threshold(&self) -> f64 {
         self.system_state_ref().map_or(0.0, |s| s.idle_threshold)
+    }
+
+    /// Enquanto um `ApplicationEvents` ouve o `on_do_not_disturb_change` (e o sistema informa o
+    /// estado), confere de tempos em tempos; sem quem ouça, o timer para (parado não gasta).
+    pub(crate) fn watch_do_not_disturb(&mut self) {
+        if self.system_state_ref().is_some_and(|s| s.dnd_scheduled) {
+            return;
+        }
+        let listened = self.application_events().into_iter().any(|a| self.has_handler(a, "on_do_not_disturb_change"));
+        if !listened || self.services().desktop.as_ref().and_then(|d| d.do_not_disturb()).is_none() {
+            return;
+        }
+        self.system_state().dnd_scheduled = true;
+        self.set_timeout(DO_NOT_DISTURB_EVERY_MS, |ui| {
+            ui.system_state().dnd_scheduled = false;
+            // (o `system_event` agenda a próxima)
+            if let Some(on) = ui.services().desktop.as_ref().and_then(|d| d.do_not_disturb()) {
+                ui.system_event(SystemEvent::DoNotDisturb(on));
+            }
+        });
     }
 
     fn schedule_idle_check(&mut self) {

@@ -27,6 +27,7 @@ fn the_catalog_enums_are_in_the_prelude() {
     let _: Option<aylis::prelude::ColorOutput> = None;
     let _: Option<aylis::prelude::ColumnKind> = None;
     let _: Option<aylis::prelude::ComboArrow> = None;
+    let _: Option<aylis::prelude::CsvSeparator> = None;
     let _: Option<aylis::prelude::CursorConfine> = None;
     let _: Option<aylis::prelude::CursorShape> = None;
     let _: Option<aylis::prelude::DialogKind> = None;

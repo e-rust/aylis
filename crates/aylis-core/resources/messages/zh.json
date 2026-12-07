@@ -182,5 +182,6 @@
   "Não foi possível trocar o executável: {0}": "无法替换可执行文件: {0}",
   "A chave não pode ser vazia.": "键不能为空。",
   "Este aparelho não tem onde guardar os dados do app.": "此设备没有可保存应用数据的位置。",
-  "O navegador não deixa guardar dados desta página.": "浏览器不允许此页面保存数据。"
+  "O navegador não deixa guardar dados desta página.": "浏览器不允许此页面保存数据。",
+  "Não foi possível abrir o instalador: {0}": "无法打开安装程序：{0}"
 }

@@ -39,6 +39,7 @@ Todo controle visual (o que tem `ControlBase`) tem estas, além das próprias.
 | `can_focus` | Recebe foco | lógico | Pode receber o foco do teclado (clique ou Tab). |
 | `draggable` | Arrastável | lógico | Pode ser arrastado (o `drag` diz o que vai junto). |
 | `accepts_drops` | Aceita soltar | lógico | Aceita o que é solto em cima dele (`on_drop`). |
+| `drop_outline` | Contorno ao soltar | lógico | Mostra o contorno de destino (2 px na cor `primary`) enquanto algo é arrastado sobre ele; desligado, o app desenha o próprio destino. |
 | `accepts_files` | Aceita arquivos | lógico | Aceita arquivos do sistema soltos em cima dele (`on_files_enter`, `on_files_over`, `on_files_leave`, `on_files_drop`). |
 | `captures_zoom_wheel` | Captura o Ctrl+roda | lógico | O Ctrl+roda vem a ele antes de virar o zoom do app (a imagem que amplia). |
 | `drag_data` | Dados do arrasto | texto | O que vai num arrasto que começa nele, sem handler (`"cliente:123"`: o tipo é o que vem antes do primeiro `:`); vazio: o arrasto declarado não leva nada. |

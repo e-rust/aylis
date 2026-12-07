@@ -22,8 +22,8 @@ update = ["http", "dep:sha2", "dep:windows"]
 websocket = ["dep:tungstenite", "dep:rustls", "dep:webpki-roots", "dep:serde", "dep:web-sys", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:js-sys"]
 
 [dependencies]
-aylis-core = { version = "0.18.0", path = "../aylis-core" }
-aylis-data = { version = "0.18.0", path = "../aylis-data" }
+aylis-core = { version = "0.18.1", path = "../aylis-core" }
+aylis-data = { version = "0.18.1", path = "../aylis-data" }
 # O QR Code do provedor padrão de códigos de barras (sem dependências).
 qrcode = { version = "0.14", default-features = false }
 # A planilha do XlsxProvider.
@@ -60,7 +60,7 @@ ureq = { version = "3", optional = true, features = ["platform-verifier"] }
 
 # A assinatura Authenticode do `.exe` da atualização (o `Updater`).
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", optional = true, features = ["Win32_Foundation", "Win32_Security_WinTrust", "Win32_Security_Cryptography", "Win32_Security_Cryptography_Catalog", "Win32_Security_Cryptography_Sip"] }
+windows = { version = "0.62", optional = true, features = ["Win32_Foundation", "Win32_Security_WinTrust", "Win32_Security_Cryptography", "Win32_Security_Cryptography_Catalog", "Win32_Security_Cryptography_Sip", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 web-sys = { version = "0.3", optional = true, features = ["Window", "Headers", "Request", "RequestInit", "RequestCredentials", "RequestRedirect", "Response", "AbortController", "AbortSignal", "WebSocket", "MessageEvent", "CloseEvent", "BinaryType"] }

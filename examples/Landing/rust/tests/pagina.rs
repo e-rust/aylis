@@ -64,3 +64,33 @@ fn scrolling_on_the_phone_does_not_lay_out_the_page_again() {
     let before = run(ui, true);
     println!("rolagem da Landing no celular, por passo: {now:.3} ms (antes, com o layout: {before:.3} ms)");
 }
+
+/// O menu do topo cabe numa linha em toda largura: o topo tem altura fixa, e o botão que
+/// quebrava para a segunda linha (por volta de 600 pontos) saía do topo e caía em cima da página,
+/// debaixo do `<iframe>` do lingote. O logo ocupava a largura padrão do Label (120), e não a do
+/// texto. A partir de 360, a largura dos celulares de hoje: em 320 não cabem o idioma e a
+/// documentação lado a lado.
+#[test]
+fn the_top_menu_stays_in_the_top_bar_at_every_width() {
+    let mut app = landing::app().expect("o app abre");
+    let ui = &mut app.ui;
+    let form = ui.find("frmPrincipal").expect("o form principal");
+    let top = ui.find_path("frmPrincipal.pnlTopo").unwrap();
+    let items = ["cbxIdioma", "btnDocumentacao", "btnExperimentar"].map(|n| ui.find_path(&format!("frmPrincipal.{n}")).unwrap());
+    let mut bad = Vec::new();
+    for width in (360..=1280).step_by(10) {
+        ui.control_mut(form).unwrap().set_width(width as f32).set_height(800.0);
+        ui.layout();
+        let bar = ui.absolute_rect(top).unwrap();
+        for &item in &items {
+            if !ui.control(item).unwrap().visible() {
+                continue;
+            }
+            let r = ui.absolute_rect(item).unwrap();
+            if r.bottom() > bar.bottom() || r.right() > width as f32 {
+                bad.push(format!("{width}: {} em {r:?} (topo {bar:?})", ui.name(item).unwrap_or_default()));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "fora do topo:\n{}", bad.join("\n"));
+}

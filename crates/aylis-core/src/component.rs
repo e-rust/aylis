@@ -717,6 +717,13 @@ pub trait LayoutHooks {
     fn auto_width(&self, _ui: &crate::Ui, _id: ComponentId) -> Option<f32> {
         None
     }
+
+    /// É um contêiner (Panel, Layout, fluxo, grade...): com `auto_size`, a altura sai dos
+    /// filhos e do padding, e sem filhos é 0. Um controle que não é contêiner e não mede a
+    /// própria altura (`auto_height`) fica com a altura declarada. Padrão: não é.
+    fn holds_children(&self) -> bool {
+        false
+    }
 }
 
 /// O relógio e a animação quadro a quadro do próprio componente (o `Timer`, a animação que
@@ -1144,6 +1151,9 @@ pub struct ControlBase {
     margins: Bounds,
     /// Espaço por dentro, até os filhos: número, `[h, v]` ou `[esquerda, cima, direita, baixo]`.
     padding: Bounds,
+    /// O `padding` foi posto (pelo form, pelo código ou pelo próprio controle). Sem ele, o
+    /// contêiner usa o `padding` do estilo do tema no layout dos filhos.
+    padding_set: bool,
     /// Encaixe no pai: `top`/`bottom` esticam na largura, `left`/`right` na altura, `client` ocupa o resto; `none` usa `left`/`top`.
     align: Align,
     /// Com `align: none`, os lados que acompanham o pai quando ele muda de tamanho: `left,right` estica na largura, só `right` anda junto com a borda direita.
@@ -1178,6 +1188,9 @@ pub struct ControlBase {
     draggable: bool,
     /// Aceita o que é solto em cima dele (`on_drop`).
     accepts_drops: bool,
+    /// Mostra o contorno de destino (2 px na cor `primary`) enquanto algo é arrastado sobre
+    /// ele; desligado, o app desenha o próprio destino.
+    drop_outline: bool,
     /// Aceita arquivos do sistema soltos em cima dele (`on_files_enter`, `on_files_over`,
     /// `on_files_leave`, `on_files_drop`).
     accepts_files: bool,
@@ -1316,6 +1329,7 @@ impl ControlBase {
         PropInfo::new("can_focus", PropKind::Bool, "Behavior"),
         PropInfo::new("draggable", PropKind::Bool, "Behavior"),
         PropInfo::new("accepts_drops", PropKind::Bool, "Behavior"),
+        PropInfo::new("drop_outline", PropKind::Bool, "Behavior"),
         PropInfo::new("accepts_files", PropKind::Bool, "Behavior"),
         PropInfo::new("captures_zoom_wheel", PropKind::Bool, "Behavior"),
         PropInfo::new("drag_data", PropKind::String, "Behavior"),
@@ -1406,6 +1420,7 @@ impl ControlBase {
             height,
             margins: Bounds::ZERO,
             padding: Bounds::ZERO,
+            padding_set: false,
             align: Align::None,
             anchors: Anchors::default(),
             visible: true,
@@ -1420,6 +1435,7 @@ impl ControlBase {
             focus_declined: false,
             draggable: false,
             accepts_drops: false,
+            drop_outline: true,
             accepts_files: false,
             captures_zoom_wheel: false,
             drag: None,
@@ -1609,6 +1625,18 @@ impl ControlBase {
 
     pub fn set_accepts_drops(&mut self, v: bool) -> &mut Self {
         self.accepts_drops = v;
+        self
+    }
+
+    /// O contorno de destino enquanto algo é arrastado sobre o controle (ligado por padrão).
+    /// Desligado, o destino não ganha o contorno do núcleo: o app mostra onde entra (uma
+    /// linha entre os itens, um fundo) pelo `on_drag_over`.
+    pub fn drop_outline(&self) -> bool {
+        self.drop_outline
+    }
+
+    pub fn set_drop_outline(&mut self, v: bool) -> &mut Self {
+        self.drop_outline = v;
         self
     }
 
@@ -2131,7 +2159,13 @@ impl ControlBase {
 
     pub fn set_padding(&mut self, v: impl Into<Bounds>) -> &mut Self {
         self.padding = v.into();
+        self.padding_set = true;
         self
+    }
+
+    /// O `padding` foi posto; sem ele, o contêiner segue o do estilo do tema.
+    pub fn padding_set(&self) -> bool {
+        self.padding_set
     }
 
     pub fn set_align(&mut self, v: Align) -> &mut Self {
@@ -2286,6 +2320,7 @@ impl ControlBase {
             "can_focus" => self.can_focus.into(),
             "draggable" => self.draggable.into(),
             "accepts_drops" => self.accepts_drops.into(),
+            "drop_outline" => self.drop_outline.into(),
             "accepts_files" => self.accepts_files.into(),
             "captures_zoom_wheel" => self.captures_zoom_wheel.into(),
             "drag_data" => self.drag_data().into(),
@@ -2366,6 +2401,7 @@ impl ControlBase {
             }
             "draggable" => self.set_draggable(value.to_bool()?),
             "accepts_drops" => self.set_accepts_drops(value.to_bool()?),
+            "drop_outline" => self.set_drop_outline(value.to_bool()?),
             "accepts_files" => self.set_accepts_files(value.to_bool()?),
             "captures_zoom_wheel" => self.set_captures_zoom_wheel(value.to_bool()?),
             "drag_data" => {

@@ -25,11 +25,44 @@ use aylis_core::{
     WheelEvent, properties,
 };
 
-pub use layout::{CodeBlock, CodeColors, CodeOptions, EditorCode, Heading, Item, Layout, Palette, Sep, SpanLook, TextPos, slug};
+pub use layout::{CodeBlock, CodeColors, CodeOptions, EditorCode, Heading, Item, Layout, Palette, Sep, SpanLook, TextPos, detect_separator, slug};
 pub use parse::{Block, Inline, parse};
 
 /// Como o `highlight` acha o texto: o mesmo enum do `Label` (um nome só no catálogo).
 pub use aylis_controls_base::HighlightMode;
+
+/// O separador das colunas na prévia de um bloco `csv` (o `csv_separator`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CsvSeparator {
+    /// Achado pelo texto (vírgula, ponto e vírgula ou tabulação).
+    #[default]
+    Auto,
+    Comma,
+    Semicolon,
+    Tab,
+}
+
+impl CsvSeparator {
+    /// O caractere pedido (`None`: achar pelo texto).
+    pub fn char(self) -> Option<char> {
+        match self {
+            Self::Auto => None,
+            Self::Comma => Some(','),
+            Self::Semicolon => Some(';'),
+            Self::Tab => Some('\t'),
+        }
+    }
+}
+
+impl aylis_core::PropEnum for CsvSeparator {
+    const NAMES: &'static [&'static str] = &["auto", "comma", "semicolon", "tab"];
+    fn from_index(index: usize) -> Option<Self> {
+        [Self::Auto, Self::Comma, Self::Semicolon, Self::Tab].get(index).copied()
+    }
+    fn index(self) -> usize {
+        self as usize
+    }
+}
 
 /// O registro do [`Markdown::link_at_point`] no acesso tipado (o endereço e o retângulo do
 /// trecho, nas coordenadas do controle).
@@ -83,6 +116,12 @@ pub struct Markdown {
     /// componente filho do `Markdown` (o primeiro filho no primeiro desses blocos, e assim por
     /// diante), na altura do componente.
     pub code_renderers: String,
+    /// Os blocos que o app desenha ganham a faixa com a linguagem, o "Copiar" e o
+    /// "Código"/"Visualizar" para ver o original (o padrão). Desligado: só a área do
+    /// componente.
+    pub code_renderer_header: bool,
+    /// O separador das colunas na prévia dos blocos `csv` (`auto`: achado pelo texto).
+    pub csv_separator: CsvSeparator,
     /// Os esquemas de link que viram trecho com estilo (`mention` em `[Ana](mention:42)`): o
     /// estilo `Markdown.mention` do tema, e o clique dispara `on_span_click`.
     pub spans: String,
@@ -103,6 +142,9 @@ pub struct Markdown {
     highlighted: RefCell<(u64, String)>,
     loaded: RefCell<Option<(String, String)>>,
     cache: RefCell<Option<(u64, f32, Layout)>>,
+    /// O texto montado pelo `Ui`, sem pintura (o `auto_size`, os blocos do app, o
+    /// `link_at_point` antes da primeira pintura): vale enquanto não há o da pintura.
+    built: RefCell<Option<Layout>>,
     scroll: Cell<f32>,
     content_height: Cell<f32>,
     /// Arrastando a barra: onde o polegar foi pego (distância do topo dele).
@@ -180,6 +222,8 @@ impl Default for Markdown {
             code_open: String::new(),
             code_raw: String::new(),
             code_renderers: String::new(),
+            code_renderer_header: true,
+            csv_separator: CsvSeparator::Auto,
             spans: String::new(),
             selectable: true,
             highlight_mode: HighlightMode::Phrase,
@@ -189,6 +233,7 @@ impl Default for Markdown {
             highlighted: RefCell::default(),
             loaded: RefCell::new(None),
             cache: RefCell::new(None),
+            built: RefCell::new(None),
             scroll: Cell::new(0.0),
             content_height: Cell::new(0.0),
             bar_drag: None,
@@ -280,13 +325,17 @@ impl Markdown {
         }
         self.code_renderers = list.join("; ");
         self.cache.replace(None);
+        self.built.replace(None);
     }
 
     /// O link no ponto `p` (coordenadas do controle): o endereço e o retângulo do trecho (nas
     /// mesmas coordenadas). Vale também para os trechos com estilo (`mention:42`).
+    /// Antes da primeira pintura (uma linha de lista que ainda não apareceu), vale o texto
+    /// montado pelo `Ui` (pelo `invoke`, ou o do `auto_size`).
     pub fn link_at_point(&self, p: PointF) -> Option<(String, RectF)> {
         let cache = self.cache.borrow();
-        let (_, _, layout) = cache.as_ref()?;
+        let built = self.built.borrow();
+        let layout = cache.as_ref().map(|(_, _, l)| l).or(built.as_ref())?;
         let at = self.content_point(p);
         let (url, rect) = layout.items.iter().find_map(|i| match i {
             Item::Text { rect, link: Some(l), .. } if rect.contains(at) => Some((l.clone(), *rect)),
@@ -318,6 +367,7 @@ impl Markdown {
             self.editor_code = self.editor_look.then(|| EditorCode { color_theme: self.code_theme.clone(), language: self.code_language.clone() });
         }
         self.cache.replace(None);
+        self.built.replace(None);
         // Abrir, recolher e trocar a prévia de um bloco não volta ao começo (o `on_bind` de uma
         // lista devolve os dois junto com o texto, que já volta).
         if matches!(name, "code_open" | "code_raw") {
@@ -434,6 +484,8 @@ impl Markdown {
             raw: numbers(&self.code_raw),
             renderers: names(&self.code_renderers),
             rendered,
+            renderer_header: self.code_renderer_header,
+            csv_separator: self.csv_separator.char(),
         };
     }
 
@@ -506,7 +558,9 @@ impl Markdown {
         if announce && key != self.announced {
             self.announced = key;
             let renderers = names(&self.code_renderers);
-            for b in layout.code_blocks.iter().filter(|b| renderers.iter().any(|r| r.eq_ignore_ascii_case(&b.lang))) {
+            // (com a faixa, a área do componente e o bloco têm o mesmo número: um aviso só)
+            let mut seen = std::collections::HashSet::new();
+            for b in layout.code_blocks.iter().filter(|b| renderers.iter().any(|r| r.eq_ignore_ascii_case(&b.lang)) && seen.insert(b.index)) {
                 ctx.fire("on_code_block", EventArgs::List(vec![b.lang.clone(), b.text.clone(), b.index.to_string()]));
             }
         }
@@ -591,6 +645,7 @@ impl Markdown {
         set.sort_unstable();
         *list = set.iter().map(usize::to_string).collect::<Vec<_>>().join(";");
         self.cache.replace(None);
+        self.built.replace(None);
         self.selection.set(None);
         ctx.fire("on_code_toggle", EventArgs::Text(action.to_string()));
         // A altura mudou: quem mede pelo conteúdo (`auto_size`) e os componentes dos blocos.
@@ -653,7 +708,9 @@ impl Component for Markdown {
         code_scroll: bool => "Appearance",
         code_open: String as NumberList => "Data",
         code_raw: String as NumberList => "Data",
-        code_renderers: String as List => "Behavior";
+        code_renderers: String as List => "Behavior",
+        code_renderer_header: bool => "Appearance",
+        csv_separator: CsvSeparator => "Behavior";
         events: on_link: String, on_link_hover: Vec<String>, on_span_click: Vec<String>, on_code_toggle: String, on_code_block: Vec<String>;
         on_set: sync
     }
@@ -669,10 +726,18 @@ impl Component for Markdown {
     fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[PropValue]) -> Result<PropValue, String> {
         let float = |i: usize| args.get(i).and_then(|v| v.to_f64().ok()).unwrap_or(0.0) as f32;
         match method {
-            "link_at_point" => Ok(PropValue::String(match self.link_at_point(PointF::new(float(0), float(1))) {
+            "link_at_point" => Ok({
+                // Sem pintura ainda: monta pelo `Ui`, como a pintura montaria.
+                let inner = self.inner().width;
+                if self.cache.borrow().is_none() && inner > 0.0 {
+                    let (_, layout) = self.build_with_ui(ctx.ui, ctx.id, inner);
+                    self.built.replace(Some(layout));
+                }
+                PropValue::String(match self.link_at_point(PointF::new(float(0), float(1))) {
                 Some((url, r)) => format!("{{\"url\":{},\"x\":{},\"y\":{},\"width\":{},\"height\":{}}}", json_string(&url), r.x, r.y, r.width, r.height),
                 None => "null".into(),
-            })),
+            })
+            }),
             "set_code_renderer" => {
                 let language = args.first().and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
                 let on = args.get(1).and_then(|v| v.to_bool().ok()).unwrap_or(true);
@@ -692,7 +757,7 @@ impl Component for Markdown {
     /// O texto (ou as linguagens desenhadas pelo app) mudou por nome: os componentes dos blocos
     /// vão para o lugar novo, e o app é avisado de cada bloco a desenhar.
     fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
-        if matches!(name, "text" | "source" | "code_renderers" | "font_size" | "code_open" | "code_raw" | "code_header" | "code_max_height" | "code_previews") {
+        if matches!(name, "text" | "source" | "code_renderers" | "font_size" | "code_open" | "code_raw" | "code_header" | "code_max_height" | "code_previews" | "code_renderer_header" | "csv_separator") {
             self.prepare(ctx, true);
         }
     }
@@ -866,6 +931,7 @@ impl Component for Markdown {
         if loading.get() && self.image_waits.get() < 200 {
             self.image_waits.set(self.image_waits.get() + 1);
             self.cache.replace(None);
+            self.built.replace(None);
             ctx.request_frame_at(ctx.time + 0.05);
         } else if stale {
             self.image_waits.set(0);
@@ -1102,12 +1168,16 @@ impl Component for Markdown {
         if let Some(lang) = self.tab_at(event.position) {
             self.lang = lang;
             self.cache.replace(None);
+            self.built.replace(None);
             ctx.repaint();
             return;
         }
         if let Some(url) = self.link_at(event.position) {
-            // O trecho com estilo (`mention:42`): o esquema e o valor, no `on_span_click`.
-            let span = names(&self.spans).into_iter().find_map(|s| {
+            // O trecho com estilo (`mention:42`): o esquema e o valor, no `on_span_click`. Na
+            // prévia de um bloco `md`, link comum (`on_link`).
+            let at = self.content_point(event.position);
+            let preview = self.cache.borrow().as_ref().is_some_and(|(_, _, l)| l.in_markdown_preview(at));
+            let span = names(&self.spans).into_iter().filter(|_| !preview).find_map(|s| {
                 let (scheme, value) = url.split_once(':')?;
                 scheme.eq_ignore_ascii_case(&s).then(|| (s, value.to_string()))
             });
@@ -1135,7 +1205,7 @@ impl aylis_core::LayoutHooks for Markdown {
         // A chave sem montar: o texto, a fonte e as opções (a mesma do `build_with_ui`).
         let theme = ui.theme_of(id);
         let probe = format!(
-            "{:?}{:?}{}{}{}{:?}{}{}{}{}{}{}{:?}{:?}",
+            "{:?}{:?}{}{}{}{:?}{}{}{}{}{}{}{:?}{:?}{}{:?}",
             ui.font_of(id),
             self.base.font().size,
             self.base.text_scale(),
@@ -1150,6 +1220,8 @@ impl aylis_core::LayoutHooks for Markdown {
             self.code_renderers,
             self.rendered_heights(ui, id),
             (self.spans.as_str(), self.font_size, self.image_sizes.borrow().len()),
+            self.code_renderer_header,
+            self.csv_separator,
         );
         let key = hash(&text, inner, &probe);
         if let Some((k, w, h)) = *self.measured.borrow() {
@@ -1159,7 +1231,9 @@ impl aylis_core::LayoutHooks for Markdown {
         }
         let (_, layout) = self.build_with_ui(ui, id, inner);
         self.measured.replace(Some((key, inner, layout.height)));
-        Some(layout.height + padding.vertical())
+        let height = layout.height;
+        self.built.replace(Some(layout));
+        Some(height + padding.vertical())
     }
 
     /// Os componentes filhos (soltos) vão nas áreas dos blocos que o app desenha, na ordem,
@@ -1179,6 +1253,8 @@ impl aylis_core::LayoutHooks for Markdown {
                 .iter()
                 .enumerate()
                 .map(|(k, child)| match slots.get(k) {
+                    // O bloco mostra o original: o componente fica sem largura, com a altura dele.
+                    Some(slot) if slot.width <= 0.0 => RectF::new(area.x + slot.x, area.y + slot.y + shift - scroll, 0.0, child.size.height),
                     Some(slot) => {
                         let r = RectF::new(area.x + slot.x, area.y + slot.y + shift - scroll, slot.width, child.size.height);
                         shift += child.size.height - heights.get(k).copied().unwrap_or(child.size.height);

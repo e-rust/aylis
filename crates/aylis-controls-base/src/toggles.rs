@@ -234,7 +234,36 @@ impl Component for RadioButton {
     }
 
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
-        space_clicks(self, ctx, event);
+        // As setas passam ao rádio seguinte (ou anterior) do grupo, dando a volta, e marcam
+        // esse: como nos grupos de rádio do sistema (o caminho de quem usa só o teclado).
+        let step = match event.key {
+            Key::Down | Key::Right => 1isize,
+            Key::Up | Key::Left => -1,
+            _ => return space_clicks(self, ctx, event),
+        };
+        let Some(parent) = ctx.ui.parent(ctx.id) else { return };
+        let group: Vec<aylis_core::ComponentId> = ctx
+            .ui
+            .children(parent)
+            .iter()
+            .copied()
+            .filter(|&c| c == ctx.id || (ctx.ui.get::<RadioButton>(c).is_some_and(|r| r.group == self.group) && ctx.ui.control(c).is_some_and(|cb| cb.visible() && cb.enabled())))
+            .collect();
+        let Some(at) = group.iter().position(|&c| c == ctx.id) else { return };
+        if group.len() < 2 {
+            return;
+        }
+        let next = group[(at as isize + step).rem_euclid(group.len() as isize) as usize];
+        ctx.ui.set_focus(next);
+        ctx.ui.click(next);
+        // Este está fora do `Ui` enquanto trata a tecla: o clique do outro não o desmarca.
+        if self.checked && ctx.ui.get::<RadioButton>(next).is_some_and(|r| r.checked) {
+            self.checked = false;
+            self.sync("checked");
+            ctx.fire("on_change", EventArgs::Value(false.into()));
+            ctx.repaint();
+        }
+        ctx.set_handled();
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
@@ -246,6 +275,12 @@ impl Component for RadioButton {
 }
 
 impl aylis_core::LayoutHooks for RadioButton {
+    /// `auto_size`: uma linha de texto (ou a bolinha, se for maior).
+    fn auto_height(&self, ui: &aylis_core::Ui, id: aylis_core::ComponentId, _width: f32) -> Option<f32> {
+        let style = aylis_core::TextStyle { font: ui.font_of(id), ..Default::default() };
+        Some(ui.measure_text("Ág", &style).height.max(crate::looks::mark_size(ui.theme().look)))
+    }
+
     fn auto_width(&self, ui: &aylis_core::Ui, id: aylis_core::ComponentId) -> Option<f32> {
         Some(caption_width(ui, id, &self.text, crate::looks::mark_size(ui.theme().look)))
     }
@@ -289,6 +324,10 @@ impl Component for Switch {
     }
 
     leaf_control!("Switch");
+
+    fn layout_hooks(&self) -> Option<&dyn aylis_core::LayoutHooks> {
+        Some(self)
+    }
 
     fn checked_state(&self) -> Option<bool> {
         Some(self.checked)
@@ -337,5 +376,18 @@ impl Component for Switch {
         let position = if self.checked { progress } else { 1.0 - progress };
         crate::looks::paint_switch(canvas, ctx, track, position, self.checked);
         paint_caption(canvas, ctx, &self.text, w + GAP + 2.0);
+    }
+}
+
+impl aylis_core::LayoutHooks for Switch {
+    /// `auto_size`: uma linha de texto (ou o trilho, se for maior).
+    fn auto_height(&self, ui: &aylis_core::Ui, id: aylis_core::ComponentId, _width: f32) -> Option<f32> {
+        let style = aylis_core::TextStyle { font: ui.font_of(id), ..Default::default() };
+        Some(ui.measure_text("Ág", &style).height.max(crate::looks::switch_track(ui.theme().look).1))
+    }
+
+    fn auto_width(&self, ui: &aylis_core::Ui, id: aylis_core::ComponentId) -> Option<f32> {
+        // O texto começa depois do trilho e de mais 1 ponto (veja `paint`).
+        Some(caption_width(ui, id, &self.text, crate::looks::switch_track(ui.theme().look).0 + 1.0))
     }
 }

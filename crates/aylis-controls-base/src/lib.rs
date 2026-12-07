@@ -117,7 +117,7 @@ pub use image_list::{IMAGE_LIST_ITEM, ImageList, ImageListItem, Picture};
 pub use list_header::{HEADER_COLUMN, HeaderColumn, ListHeader};
 pub use recycler::{Kinder, ListAnchor, ListOrientation, LoadMoreAt, RowSource, ScrollAlign, ScrollBarMode, SelectionMode, Sizer, SwipeAction, VirtualList};
 pub use recorder::{Analytics, EventRecorder, Recording, RECORDING_EXTENSION};
-pub use system::{ApplicationEvents, ExceptionEvent, NotificationEvent, NotificationInputValue, BusyAction, BusyWatcher, DataModule, DialogKind, FrameTimer, DlgKind, EventInterceptor, InterceptScope, MessageDialog, Notification, OpenDialog, SaveDialog, Timer, confirm, confirm_with, message_dlg, parse_filter, prompt, set_dialog_icon, set_prompt_required, show_message, toast};
+pub use system::{ApplicationEvents, ExceptionEvent, NotificationEvent, NotificationInputValue, BusyAction, BusyWatcher, DataModule, DialogKind, FrameTimer, DlgKind, EventInterceptor, InterceptScope, MessageDialog, Notification, OpenDialog, SaveDialog, Timer, confirm, confirm_with, confirm_with_icon, message_dlg, parse_filter, prompt, set_dialog_icon, set_prompt_required, show_message, toast};
 pub use tabs::{Expander, GroupBox, StatusBar, TabControl, TabItem, TabPosition, ToolBar};
 pub use feedback::{ToastKind, ToastStack, notify};
 pub use frame_view::FrameView;

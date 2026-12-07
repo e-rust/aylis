@@ -67,6 +67,23 @@ enquanto decodificam.
 5. **Pânico.** Um pânico numa thread de trabalho termina só aquela thread; numa função
    postada, acontece na thread da interface (como qualquer evento).
 
+## Chamar um componente ocupado: `post_to`
+
+Enquanto um método ou um handler de um componente roda (o `on_bind` de uma `VirtualList`, por
+exemplo), ele está **ocupado**: o `invoke` e o `send_message` para ele são recusados (e, em
+desenvolvimento, a recusa vai para o log com o caminho do componente). É a regra de um handler
+por vez, sem reentrância no mesmo componente. Para pedir algo a ele de dentro desse handler,
+agende para quando ele ficar livre:
+
+```rust
+let lista = self.lstMensagens.id();
+ui.poster().post_to(lista, move |ui| VirtualList::invalidate_sizes(ui, lista, 0, 10));
+```
+
+A função roda na próxima volta da tela, depois que o handler termina; se o componente foi
+liberado até lá, ela é descartada. O `refresh` da `VirtualList` já faz isso sozinho quando é
+pedido de dentro de um handler dela.
+
 ## Fora do Rust
 
 - **C ABI (`aylis.dll`):** o C não tem o compilador para proteger. `aylis_execute` só vale

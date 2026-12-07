@@ -146,6 +146,11 @@ pub struct CodeOptions {
     pub renderers: Vec<String>,
     /// A altura de cada componente do app, na ordem dos blocos dessas linguagens.
     pub rendered: Vec<f32>,
+    /// Os blocos que o app desenha ganham a faixa, com "Código"/"Visualizar" para ver o
+    /// original (desligado: só a área do componente).
+    pub renderer_header: bool,
+    /// O separador das colunas do `csv` (`None`: achado pelo texto).
+    pub csv_separator: Option<char>,
 }
 
 impl CodeOptions {
@@ -155,15 +160,56 @@ impl CodeOptions {
     }
 }
 
-/// A linguagem com prévia formatada (`md`, `csv`, `tsv`): o separador das colunas, ou `None`
-/// para o Markdown.
-fn preview_kind(lang: &str) -> Option<Option<char>> {
+/// O que a prévia de um bloco mostra no lugar do código.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Preview {
+    /// O Markdown formatado.
+    Markdown,
+    /// A tabela de um CSV/TSV, com o separador das colunas.
+    Table(char),
+    /// A área do componente que o app pôs, na altura dele.
+    Slot(f32),
+}
+
+/// A linguagem com prévia formatada (`md`, `csv`, `tsv`). O separador do `csv` é o pedido
+/// (`separator`) ou o achado no texto.
+fn preview_kind(lang: &str, code: &str, separator: Option<char>) -> Option<Preview> {
     match lang.to_ascii_lowercase().as_str() {
-        "md" | "markdown" => Some(None),
-        "csv" => Some(Some(',')),
-        "tsv" => Some(Some('\t')),
+        "md" | "markdown" => Some(Preview::Markdown),
+        "csv" => Some(Preview::Table(separator.unwrap_or_else(|| detect_separator(code)))),
+        "tsv" => Some(Preview::Table('\t')),
         _ => None,
     }
+}
+
+/// O separador de um CSV pelo texto: entre vírgula, ponto e vírgula e tabulação, o que aparece
+/// (fora das aspas) o mesmo número de vezes nas primeiras linhas, e mais vezes; na dúvida, a
+/// vírgula. O `;` é o do Excel em português (a vírgula é a casa decimal).
+pub fn detect_separator(code: &str) -> char {
+    let lines: Vec<&str> = code.lines().filter(|l| !l.trim().is_empty()).take(10).collect();
+    let count = |line: &str, sep: char| {
+        let mut quoted = false;
+        line.chars().filter(|&c| {
+            if c == '"' {
+                quoted = !quoted;
+            }
+            c == sep && !quoted
+        }).count()
+    };
+    let mut best = (',', 0usize, false);
+    for sep in [',', ';', '\t'] {
+        let counts: Vec<usize> = lines.iter().map(|l| count(l, sep)).collect();
+        let first = counts.first().copied().unwrap_or(0);
+        if first == 0 {
+            continue;
+        }
+        let steady = counts.iter().all(|&c| c == first);
+        // O constante ganha do que varia; entre iguais, o que separa mais colunas.
+        if (steady, first) > (best.2, best.1) {
+            best = (sep, first, steady);
+        }
+    }
+    best.0
 }
 
 /// As linhas de um CSV/TSV (os campos entre aspas podem ter o separador e aspas dobradas).
@@ -434,7 +480,7 @@ impl Layout {
         measure: &mut dyn FnMut(&str, &TextStyle) -> f32,
         images: &mut dyn FnMut(&str) -> Option<SizeF>,
     ) -> Layout {
-        let mut b = Builder { items: Vec::new(), next_sep: Sep::None, lang, headings: Vec::new(), pal: palette, measure, images, code_blocks: Vec::new(), code_count: 0, slot_count: 0 };
+        let mut b = Builder { items: Vec::new(), next_sep: Sep::None, lang, headings: Vec::new(), pal: palette, measure, images, code_blocks: Vec::new(), code_count: 0, slot_count: 0, in_preview: false };
         let ctx = Ctx { color: palette.text, scale: 1.0, align: TextAlign::Leading, bold: false };
         let y = b.blocks(blocks, 0.0, width, 0.0, ctx);
         Layout { items: b.items, height: y.max(0.0), headings: b.headings, code_blocks: b.code_blocks }
@@ -456,6 +502,11 @@ impl Layout {
     /// O bloco cuja parte que rola contém o trecho `item`.
     pub fn block_of_item(&self, item: usize) -> Option<&CodeBlock> {
         self.code_blocks.iter().find(|b| b.items.contains(&item))
+    }
+
+    /// O ponto (coordenadas do conteúdo) cai na prévia formatada de um bloco `md`.
+    pub fn in_markdown_preview(&self, p: PointF) -> bool {
+        self.code_blocks.iter().any(|b| !b.slot && b.view.contains(p) && matches!(b.lang.to_ascii_lowercase().as_str(), "md" | "markdown"))
     }
 
     /// As áreas dos blocos que o app desenha, na ordem ([`CodeOptions::renderers`]).
@@ -616,6 +667,9 @@ struct Builder<'a> {
     code_count: usize,
     /// Os blocos que o app desenha montados até agora (o componente do próximo).
     slot_count: usize,
+    /// Dentro da prévia de um bloco `md` (o exemplo de quem escreve Markdown): os links com
+    /// esquema de trecho (`mention:42`) ficam como link comum.
+    in_preview: bool,
 }
 
 const HEADINGS: [f32; 6] = [1.8, 1.5, 1.25, 1.1, 1.0, 0.9];
@@ -691,19 +745,35 @@ impl Builder<'_> {
         let index = self.code_count;
         self.code_count += 1;
         let o = &self.pal.options;
-        // O bloco que o app desenha: a área do componente dele, na altura que ele tem.
+        // O bloco que o app desenha: a área do componente dele, na altura que ele tem (com a
+        // faixa, o "Código" mostra o original, como a prévia de um `md`).
+        let mut slot_h = None;
         if o.renders(lang) {
             let slot = self.slot_count;
             self.slot_count += 1;
             if let Some(&h) = o.rendered.get(slot) {
-                let rect = RectF::new(x, y, width, h.max(0.0));
-                let at = self.items.len();
-                self.code_blocks.push(CodeBlock { index, lang: lang.to_string(), text: code.to_string(), rect, view: rect, content_width: width, items: at..at, slot: true });
-                return y + h.max(0.0);
+                if !o.renderer_header {
+                    let rect = RectF::new(x, y, width, h.max(0.0));
+                    let at = self.items.len();
+                    self.code_blocks.push(CodeBlock { index, lang: lang.to_string(), text: code.to_string(), rect, view: rect, content_width: width, items: at..at, slot: true });
+                    return y + h.max(0.0);
+                }
+                slot_h = Some(h.max(0.0));
             }
         }
-        let preview = if o.previews { preview_kind(lang) } else { None };
+        let preview = match slot_h {
+            Some(h) => Some(Preview::Slot(h)),
+            None if o.previews => preview_kind(lang, code, o.csv_separator),
+            None => None,
+        };
         let showing_preview = preview.is_some() && !o.raw.contains(&index);
+        if let (Some(h), false) = (slot_h, showing_preview) {
+            // O original à mostra: a área do componente fica sem largura (o filho continua na
+            // ordem dos blocos e guarda a altura para quando voltar).
+            let at = self.items.len();
+            let rect = RectF::new(x, y, 0.0, h);
+            self.code_blocks.push(CodeBlock { index, lang: lang.to_string(), text: code.to_string(), rect, view: rect, content_width: 0.0, items: at..at, slot: true });
+        }
         let header = o.header || preview.is_some();
         let (max_height, scroll, open) = (o.max_height, o.scroll, o.open.contains(&index));
         let header_look = o.header_look.clone();
@@ -745,13 +815,21 @@ impl Builder<'_> {
         }
         let first = self.items.len();
         let (full, content_width) = match preview.filter(|_| showing_preview) {
-            // A prévia: o Markdown formatado, ou o CSV/TSV como tabela.
-            Some(None) => {
+            // A prévia: o Markdown formatado, o CSV/TSV como tabela ou o componente do app.
+            Some(Preview::Slot(h)) => {
+                let rect = RectF::new(x, top, width, h);
+                let at = self.items.len();
+                self.code_blocks.push(CodeBlock { index, lang: lang.to_string(), text: code.to_string(), rect, view: rect, content_width: width, items: at..at, slot: true });
+                (h, width)
+            }
+            Some(Preview::Markdown) => {
                 let blocks = crate::parse::parse(code);
+                let outer = std::mem::replace(&mut self.in_preview, true);
                 let bottom = self.blocks(&blocks, x + pad, width - 2.0 * pad, top + pad, ctx);
+                self.in_preview = outer;
                 (bottom - top + pad, width)
             }
-            Some(Some(sep)) => {
+            Some(Preview::Table(sep)) => {
                 let rows: Vec<Vec<Vec<Inline>>> = parse_delimited(code, sep)
                     .into_iter()
                     .map(|r| r.into_iter().map(|cell| vec![Inline::Text { text: cell, emphasis: Default::default(), link: None }]).collect())
@@ -762,7 +840,8 @@ impl Builder<'_> {
             }
             None => self.code_lines(code, lang, x, width, top, pad, line_h, plain, scroll, (max_height > 0.0 && !open).then_some(max_height)),
         };
-        let collapsible = max_height > 0.0 && full > max_height;
+        // O componente do app não recolhe (a altura é dele).
+        let collapsible = max_height > 0.0 && full > max_height && !(showing_preview && slot_h.is_some());
         let view_h = if collapsible && !open { max_height } else { full };
         let last = self.items.len();
         let mut bottom = top + view_h;
@@ -1201,7 +1280,7 @@ impl Builder<'_> {
                     font.italic |= emphasis.italic;
                     // O link pelo estilo `Markdown.link` e o trecho com estilo (`mention:42`) pelo
                     // do esquema dele; sem estilo no tema, o link como sempre.
-                    let span = link.as_deref().and_then(|l| self.pal.span_of(l)).map(|(_, look)| look.clone());
+                    let span = link.as_deref().filter(|_| !self.in_preview).and_then(|l| self.pal.span_of(l)).map(|(_, look)| look.clone());
                     let look = match (&span, link) {
                         (Some(look), _) => Some(look.clone()),
                         (None, Some(_)) => Some(self.pal.link_look.clone()),

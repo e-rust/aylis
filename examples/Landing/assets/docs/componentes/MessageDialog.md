@@ -17,6 +17,7 @@ Caixa de mensagem com título, texto, tipo e botões; on_close recebe a resposta
 | `icon_color` | Cor do ícone | cor | A cor do círculo do ícone (um token do tema ou uma cor); vazio: a do tipo. |
 | `captions` | Textos dos botões | lista de textos (separados por `;`) | Os textos dos botões, na ordem de `buttons`, separados por `;` (`Salvar;Descartar`); o que faltar ou ficar vazio: o texto padrão do botão. |
 | `show_icon` | Mostrar o ícone | lógico | Mostra o ícone redondo do tipo à esquerda (o padrão); desligado, só o texto. |
+| `danger` | Perigoso | lógico | A confirmação de perigo (excluir, apagar): o primeiro botão em vermelho (o estilo `danger`), e o Esc e o Enter ficam no outro (não confirma sem querer). |
 
 ### Comportamento
 

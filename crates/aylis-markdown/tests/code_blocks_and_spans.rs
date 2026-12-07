@@ -447,3 +447,100 @@ fn highlight_words_marks_each_term() {
     assert_ne!(plain, words, "cada termo marcado");
     assert_eq!(ui.get_prop(md, "highlight_mode").ok(), Some(PropValue::Enum("words".into())));
 }
+
+/// Os blocos que o app desenha ganham a faixa (o padrão): "Código" mostra o original, e o
+/// componente fica sem largura até o "Visualizar"; com `code_renderer_header` desligado, só a
+/// área do componente.
+#[test]
+fn the_blocks_drawn_by_the_app_get_the_band_and_the_code_toggle() {
+    let (mut ui, renderer) = ui_with_text();
+    let form = ui.add_root(Form::new("md", 500.0, 700.0));
+    let md = ui.add(Markdown::new(DIAGRAM), form);
+    ui.control_mut(md).unwrap().set_rect(0.0, 0.0, 480.0, 600.0);
+    let blocks = record(&mut ui, md, "on_code_block");
+    let diagram = ui.add(Panel::new(100.0, 150.0), md);
+    ui.set_prop(md, "code_renderers", "mermaid").unwrap();
+    ui.layout();
+    paint(&mut ui, &renderer, form);
+    ui.layout();
+    let layout = layout_of(&ui, md);
+    let caption = layout.items.iter().find_map(|i| if let Item::Caption { text, rect, .. } = i { Some((text.clone(), *rect)) } else { None }).expect("a faixa");
+    assert_eq!(caption.0, "mermaid");
+    let slot = layout.code_blocks.iter().find(|b| b.slot).unwrap().clone();
+    assert!(slot.rect.y >= caption.1.bottom() - 0.5, "o componente abaixo da faixa: {slot:?}");
+    let raw = layout.items.iter().find_map(|i| if let Item::Action { rect, action, .. } = i { (action == "raw:0").then_some(*rect) } else { None }).expect("o botão Código");
+    // O "Código": o original à mostra, o componente sem largura (com a altura dele).
+    click(&mut ui, form, raw.center());
+    paint(&mut ui, &renderer, form);
+    ui.layout();
+    let layout = layout_of(&ui, md);
+    assert!(texts(&layout).iter().any(|t| t.contains("graph")), "o código à mostra");
+    assert!(layout.items.iter().any(|i| matches!(i, Item::Action { action, .. } if action == "view:0")));
+    let r = ui.control(diagram).unwrap().bounds();
+    assert_eq!((r.width, r.height), (0.0, 150.0));
+    // O "Visualizar" volta o componente.
+    let view = layout.items.iter().find_map(|i| if let Item::Action { rect, action, .. } = i { (action == "view:0").then_some(*rect) } else { None }).unwrap();
+    click(&mut ui, form, view.center());
+    paint(&mut ui, &renderer, form);
+    ui.layout();
+    let r = ui.control(diagram).unwrap().bounds();
+    assert!(r.width > 400.0 && r.height == 150.0, "{r:?}");
+    assert_eq!(blocks.borrow().len(), 1, "um aviso só por bloco");
+    // Sem a faixa: só a área, como antes.
+    ui.set_prop(md, "code_renderer_header", false).unwrap();
+    paint(&mut ui, &renderer, form);
+    let layout = layout_of(&ui, md);
+    assert!(!layout.items.iter().any(|i| matches!(i, Item::Caption { .. } | Item::Action { .. })));
+    assert!(layout.code_blocks[0].slot);
+}
+
+/// O `csv` acha o separador pelo texto (o `;` do Excel em português, a tabulação); o
+/// `csv_separator` fixa um.
+#[test]
+fn the_csv_preview_finds_the_separator() {
+    assert_eq!(aylis_markdown::detect_separator("nome;valor\nAna;1,5\nBia;2,0"), ';');
+    assert_eq!(aylis_markdown::detect_separator("nome,valor\nAna,1\n\"Silva; Bia\",2"), ',');
+    assert_eq!(aylis_markdown::detect_separator("nome\tvalor\nAna\t1,5"), '\t');
+    assert_eq!(aylis_markdown::detect_separator("uma coluna só"), ',');
+    let text = "```csv\nnome;valor\nAna;1,5\n```";
+    let (ui, ..) = markdown(text, &[("code_previews", true.into())]);
+    let t = texts(&layout_of(&ui, ui.children(ui.roots()[0])[0]));
+    assert!(t.iter().any(|s| s == "1,5"), "a célula com a vírgula decimal: {t:?}");
+    let (ui, ..) = markdown(text, &[("code_previews", true.into()), ("csv_separator", "comma".into())]);
+    let t = texts(&layout_of(&ui, ui.children(ui.roots()[0])[0]));
+    assert!(t.iter().any(|s| s == "nome;valor"), "a vírgula pedida: {t:?}");
+}
+
+/// Na prévia de um bloco `md`, a menção é link comum (sublinhado, `on_link`): o exemplo de
+/// quem escreve Markdown não vira trecho com estilo.
+#[test]
+fn a_mention_inside_a_markdown_preview_is_a_plain_link() {
+    let text = "Fora [Ana](mention:42).\n\n```md\nDentro [Bia](mention:7).\n```";
+    let (mut ui, _renderer, form, md) = markdown(text, &[("code_previews", true.into()), ("spans", "mention".into())]);
+    let spans = record(&mut ui, md, "on_span_click");
+    let links = record(&mut ui, md, "on_link");
+    let layout = layout_of(&ui, md);
+    let item = |word: &str| layout.items.iter().find_map(|i| if let Item::Text { text, rect, underline, .. } = i { (text.trim() == word).then_some((*rect, *underline)) } else { None }).unwrap();
+    let ((ana, ana_line), (bia, bia_line)) = (item("Ana"), item("Bia"));
+    assert!(!ana_line && bia_line, "fora com estilo, dentro sublinhado");
+    click(&mut ui, form, bia.center());
+    assert_eq!(*links.borrow(), vec![EventArgs::Text("mention:7".into())]);
+    assert!(spans.borrow().is_empty());
+    click(&mut ui, form, PointF::new(ana.center().x, ana.center().y));
+    assert_eq!(*spans.borrow(), vec![EventArgs::List(vec!["mention".into(), "42".into()])]);
+}
+
+/// `link_at_point` antes da primeira pintura (uma linha de lista que ainda não apareceu): o
+/// texto montado pelo `Ui`.
+#[test]
+fn the_link_at_a_point_works_before_the_first_paint() {
+    let (mut ui, _renderer) = ui_with_text();
+    let form = ui.add_root(Form::new("md", 500.0, 700.0));
+    let md = ui.add(Markdown::new("[o site](https://aylis.dev)"), form);
+    ui.control_mut(md).unwrap().set_rect(0.0, 0.0, 480.0, 600.0);
+    ui.layout();
+    assert!(ui.get::<Markdown>(md).unwrap().layout().is_none(), "sem pintura");
+    let json = ui.invoke(md, "link_at_point", &[12.0f64.into(), 14.0f64.into()]).unwrap();
+    assert!(matches!(&json, PropValue::String(s) if s.contains("https://aylis.dev")), "{json:?}");
+    assert!(ui.get::<Markdown>(md).unwrap().link_at_point(PointF::new(12.0, 14.0)).is_some(), "o Rust também, depois de montado");
+}

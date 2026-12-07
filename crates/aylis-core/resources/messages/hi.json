@@ -182,5 +182,6 @@
   "Não foi possível trocar o executável: {0}": "एक्ज़ीक्यूटेबल बदला नहीं जा सका: {0}",
   "A chave não pode ser vazia.": "कुंजी खाली नहीं हो सकती।",
   "Este aparelho não tem onde guardar os dados do app.": "इस डिवाइस में ऐप का डेटा रखने की जगह नहीं है।",
-  "O navegador não deixa guardar dados desta página.": "ब्राउज़र इस पेज को डेटा सहेजने की अनुमति नहीं देता।"
+  "O navegador não deixa guardar dados desta página.": "ब्राउज़र इस पेज को डेटा सहेजने की अनुमति नहीं देता।",
+  "Não foi possível abrir o instalador: {0}": "इंस्टॉलर नहीं खोला जा सका: {0}"
 }

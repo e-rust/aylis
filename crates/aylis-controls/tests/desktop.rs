@@ -69,6 +69,32 @@ fn a_second_instance_brings_the_window_forward_and_gives_the_arguments() {
     assert!(ui.take_window_commands().is_empty(), "recusado: a janela não vem para a frente");
 }
 
+/// O handler que responde depois (o backend em outra linguagem): a janela espera a resposta, e
+/// a recusa adiada também segura o `Show`.
+#[test]
+fn a_deferred_answer_to_the_second_instance_can_refuse_the_window() {
+    let mut ui = ui();
+    let form = ui.create("Form", None).unwrap();
+    let events = ui.create("ApplicationEvents", Some(form)).unwrap();
+    ui.show(form).unwrap();
+    ui.set_main_form(form);
+    let token: Rc<RefCell<u64>> = Rc::default();
+    let t = token.clone();
+    ui.on(events, "on_second_instance", move |ui, _, _| *t.borrow_mut() = ui.defer_question());
+    assert!(aylis_core::question::question_fields("on_second_instance").is_some(), "é pergunta no catálogo");
+    ui.take_window_commands();
+    ui.fire_second_instance(vec!["--minimizado".into()]);
+    assert!(ui.take_window_commands().is_empty(), "espera a resposta");
+    let refused = *token.borrow();
+    ui.answer(refused, aylis_core::question::Answer::Refused(String::new()));
+    assert!(ui.take_window_commands().is_empty(), "recusado depois: a janela fica");
+    ui.fire_second_instance(vec!["--abrir".into()]);
+    let accepted = *token.borrow();
+    assert_ne!(accepted, refused);
+    ui.answer(accepted, aylis_core::question::Answer::Accepted(Vec::new()));
+    assert_eq!(ui.take_window_commands(), vec![(form, WindowCommand::Show)], "aceito depois: vem para a frente");
+}
+
 #[test]
 fn the_screen_answers_outside_the_windows() {
     let mut ui = ui();

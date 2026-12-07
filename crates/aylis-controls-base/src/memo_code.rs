@@ -76,6 +76,7 @@ pub(super) const METHODS: &[aylis_core::MethodInfo] = {
         MethodInfo::new("cut", &[], None),
         MethodInfo::new("copy", &[], None),
         MethodInfo::new("paste", &[], None),
+        MethodInfo::new("insert_text", &[PropKind::String], None).params(&["text"]),
         MethodInfo::new("show_suggestions", &[PropKind::RecordList(&SUGGESTION), PropKind::Int], None).params(&["items", "start"]),
         MethodInfo::new("hide_suggestions", &[], None),
         MethodInfo::new("set_highlights", &[PropKind::RecordList(&TEXT_RANGE)], None).params(&["ranges"]),
@@ -614,6 +615,13 @@ impl Memo {
             "copy" => self.copy_selection(ctx),
             "paste" => {
                 self.paste(ctx);
+            }
+            // Como o digitado: o `on_change` e o `auto_size` (dentro do próprio `on_change`, o
+            // texto entra sem disparar de novo).
+            "insert_text" => {
+                self.insert_text(&text(0));
+                self.code_changed(ctx);
+                self.activity(ctx);
             }
             "show_suggestions" => {
                 let items: Vec<Suggestion> = crate::records::parse_list(&text(0));
@@ -1560,17 +1568,22 @@ impl Memo {
             canvas.fill_rect(r, 6.0, &Brush::Solid(fill));
             canvas.stroke_rect(r, 6.0, &Stroke::new(border, 1.0));
         };
-        // A lista de sugestões, embaixo do cursor (ou em cima, sem lugar).
+        // A lista de sugestões, embaixo do cursor (ou em cima, sem lugar), por cima do form (o
+        // `overlay`): num campo baixo ela sai do controle em vez de ser cortada.
         if self.suggestions_visible() {
             let row_h = (ui_style.font.size * 1.7).round();
             let rows = self.suggest_shown.len().min(LIST_ROWS);
             let width = 420.0f32.min(area.width.max(200.0));
             let height = rows as f32 * row_h + 4.0;
-            let below = caret.y + lh + height <= area.bottom() || caret.y - height < area.y;
+            // O espaço do form, nas coordenadas do controle.
+            let space = match (ctx.ui.absolute_rect(ctx.id), ctx.ui.control(ctx.ui.root_of(ctx.id))) {
+                (Some(at), Some(form)) => RectF::new(-at.x, -at.y, form.width(), form.height()),
+                _ => area,
+            };
+            let below = caret.y + lh + height <= space.bottom() || caret.y - height < space.y;
             let y = if below { caret.y + lh + 2.0 } else { caret.y - height - 2.0 };
-            let x = caret.x.min(area.right() - width).max(area.x);
+            let x = caret.x.min(space.right() - width).max(space.x);
             let rect = RectF::new(x, y, width, height);
-            box_at(canvas, rect);
             // A rolagem da lista segue o marcado.
             let first = if self.suggest_index >= self.suggest_first.get() + LIST_ROWS {
                 self.suggest_index + 1 - LIST_ROWS
@@ -1583,29 +1596,43 @@ impl Memo {
             let first = first.min(self.suggest_shown.len().saturating_sub(rows));
             self.suggest_first.set(first);
             self.suggest_rect.set(Some((RectF::new(rect.x, rect.y + 2.0, rect.width, rows as f32 * row_h), row_h)));
-            for (k, &i) in self.suggest_shown.iter().skip(first).take(rows).enumerate() {
-                let s = &self.suggestions[i];
-                let r = RectF::new(rect.x + 2.0, rect.y + 2.0 + k as f32 * row_h, rect.width - 4.0, row_h);
-                if first + k == self.suggest_index {
-                    canvas.fill_rect(r, 4.0, &Brush::Solid(ctx.theme.color("selection")));
+            // A largura do detalhe medida aqui (o canvas do `overlay` só grava).
+            let details: Vec<f32> = self
+                .suggest_shown
+                .iter()
+                .skip(first)
+                .take(rows)
+                .map(|&i| {
+                    let d = &self.suggestions[i].detail;
+                    if d.is_empty() { 0.0 } else { ((rect.width - 4.0) * 0.45).min(canvas.measure_text(d, &ui_style).width + 8.0) }
+                })
+                .collect();
+            ctx.overlay(|canvas| {
+                box_at(canvas, rect);
+                for (k, &i) in self.suggest_shown.iter().skip(first).take(rows).enumerate() {
+                    let s = &self.suggestions[i];
+                    let r = RectF::new(rect.x + 2.0, rect.y + 2.0 + k as f32 * row_h, rect.width - 4.0, row_h);
+                    if first + k == self.suggest_index {
+                        canvas.fill_rect(r, 4.0, &Brush::Solid(ctx.theme.color("selection")));
+                    }
+                    let (letter, color) = kind_badge(&s.kind, ctx);
+                    let mut badge = ui_style.clone();
+                    badge.color = color;
+                    badge.h_align = TextAlign::Center;
+                    badge.font.weight = aylis_core::FontWeight::Bold;
+                    canvas.draw_text(letter, RectF::new(r.x + 4.0, r.y, 18.0, row_h), &badge);
+                    let mut label = ui_style.clone();
+                    label.color = style.color;
+                    let detail_w = details[k];
+                    canvas.draw_text(&s.label, RectF::new(r.x + 26.0, r.y, r.width - 34.0 - detail_w, row_h), &label);
+                    if detail_w > 0.0 {
+                        let mut d = ui_style.clone();
+                        d.color = muted;
+                        d.h_align = TextAlign::Trailing;
+                        canvas.draw_text(&s.detail, RectF::new(r.right() - detail_w - 6.0, r.y, detail_w, row_h), &d);
+                    }
                 }
-                let (letter, color) = kind_badge(&s.kind, ctx);
-                let mut badge = ui_style.clone();
-                badge.color = color;
-                badge.h_align = TextAlign::Center;
-                badge.font.weight = aylis_core::FontWeight::Bold;
-                canvas.draw_text(letter, RectF::new(r.x + 4.0, r.y, 18.0, row_h), &badge);
-                let mut label = ui_style.clone();
-                label.color = style.color;
-                let detail_w = if s.detail.is_empty() { 0.0 } else { (r.width * 0.45).min(canvas.measure_text(&s.detail, &ui_style).width + 8.0) };
-                canvas.draw_text(&s.label, RectF::new(r.x + 26.0, r.y, r.width - 34.0 - detail_w, row_h), &label);
-                if detail_w > 0.0 {
-                    let mut d = ui_style.clone();
-                    d.color = muted;
-                    d.h_align = TextAlign::Trailing;
-                    canvas.draw_text(&s.detail, RectF::new(r.right() - detail_w - 6.0, r.y, detail_w, row_h), &d);
-                }
-            }
+            });
         } else {
             self.suggest_rect.set(None);
         }

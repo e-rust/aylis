@@ -1416,7 +1416,18 @@ impl Memo {
         }
     }
 
+    /// O texto mudou pelo código (`insert_text`, `sel_text`): como o digitado, mas sem o
+    /// `on_change` quando quem chama é o próprio `on_change` deste campo (a trava contra o laço).
+    pub(crate) fn code_changed(&mut self, ctx: &mut EventCtx<'_>) {
+        let fire = !ctx.ui.in_handler(ctx.id, "on_change");
+        self.changed_with(ctx, fire);
+    }
+
     fn changed(&mut self, ctx: &mut EventCtx<'_>) {
+        self.changed_with(ctx, true);
+    }
+
+    fn changed_with(&mut self, ctx: &mut EventCtx<'_>, fire: bool) {
         // Digitando, a dica do mouse some.
         self.tip = None;
         self.shift_bookmarks();
@@ -1427,7 +1438,7 @@ impl Memo {
         }
         // O texto inteiro vai como valor: só se alguém recebe (com um texto grande, a cópia era
         // o que mais custava por tecla).
-        if ctx.ui.listens(ctx.id, "on_change") {
+        if fire && ctx.ui.listens(ctx.id, "on_change") {
             ctx.fire("on_change", EventArgs::Value(self.text.to_string().into()));
         }
     }
@@ -1788,13 +1799,19 @@ impl Component for Memo {
     }
 
     // As alças da seleção pelo toque podem passar da borda de baixo: o dedo as pega.
+    // A lista de sugestões também (desenhada por cima do form, pode sair do controle).
     fn hit_slop(&self) -> f32 {
-        if self.handles.get().is_some() { crate::text_menu::HANDLE_REACH } else { 0.0 }
+        let list = self.suggest_rect.get().filter(|_| self.suggestions_visible()).map_or(0.0, |(r, _)| {
+            let size = self.base.bounds();
+            (-r.x).max(-r.y).max(r.right() - size.width).max(r.bottom() - size.height).max(0.0) + 4.0
+        });
+        if self.handles.get().is_some() { list.max(crate::text_menu::HANDLE_REACH) } else { list }
     }
 
     fn contains_point(&self, local: PointF, size: aylis_core::SizeF) -> bool {
         let inside = local.x >= 0.0 && local.y >= 0.0 && local.x < size.width && local.y < size.height;
-        inside || crate::text_menu::handle_at(self.handles.get(), local).is_some()
+        let on_list = self.suggest_rect.get().is_some_and(|(r, _)| self.suggestions_visible() && r.contains(local));
+        inside || on_list || crate::text_menu::handle_at(self.handles.get(), local).is_some()
     }
 
     fn props(&self) -> &'static [aylis_core::PropInfo] {
@@ -2119,7 +2136,7 @@ impl Component for Memo {
             }
         }
         if name == "sel_text" {
-            self.changed(ctx);
+            self.code_changed(ctx);
         }
         // Texto vindo do form, do banco ou do código: sublinha já (sem sugerir).
         if matches!(name, "text" | "spellcheck" | "language") {

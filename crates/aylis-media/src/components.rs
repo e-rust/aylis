@@ -1035,14 +1035,18 @@ impl VideoPlayer {
         }
     }
 
-    /// O quadro que o relógio mostra agora, com os pixels (para pintar o vídeo na ordem da
-    /// cena, com `show_video` desligado; W12). Pedir os pixels faz o decodificador voltar a
-    /// entregá-los na CPU; para pintar sem a ida e volta pela CPU, use
+    /// O quadro que o relógio mostra agora, com os pixels: a cópia de um quadro (o "copiar
+    /// quadro") ou, com `show_video` desligado, o vídeo pintado pelo app na ordem da cena (W12).
+    /// Com o player pintando, só este quadro desce da placa e o vídeo continua nela; sem o
+    /// `show_video`, o app pede os pixels de todo quadro e o decodificador passa a entregá-los
+    /// na CPU. Para pintar sem a ida e volta pela CPU, use
     /// [`current_video_frame`](Self::current_video_frame) e [`Frame::draw`](crate::Frame::draw).
     pub fn current_frame(ui: &Ui, id: ComponentId) -> Option<aylis_core::Image> {
         let v = ui.get::<VideoPlayer>(id)?;
-        if let Ok(mut f) = v.frames.lock() {
-            f.cpu_only = true;
+        if !v.show_video {
+            if let Ok(mut f) = v.frames.lock() {
+                f.cpu_only = true;
+            }
         }
         v.clock.borrow().current.as_ref().and_then(Frame::to_image)
     }

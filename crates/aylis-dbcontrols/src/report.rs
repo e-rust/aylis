@@ -134,6 +134,10 @@ impl Report {
 }
 
 impl Component for Report {
+    fn layout_hooks(&self) -> Option<&dyn aylis_core::LayoutHooks> {
+        Some(self)
+    }
+
     fn class_name(&self) -> &'static str {
         "Report"
     }
@@ -262,6 +266,10 @@ impl ReportBand {
 }
 
 impl Component for ReportBand {
+    fn layout_hooks(&self) -> Option<&dyn aylis_core::LayoutHooks> {
+        Some(self)
+    }
+
     fn class_name(&self) -> &'static str {
         "ReportBand"
     }
@@ -1124,5 +1132,19 @@ impl Component for ReportPreview {
         page.replay(canvas);
         canvas.restore();
         canvas.restore();
+    }
+}
+
+/// Contêiner: com `auto_size` e sem filhos, mede 0 (a altura sai dos filhos).
+impl aylis_core::LayoutHooks for Report {
+    fn holds_children(&self) -> bool {
+        true
+    }
+}
+
+/// Contêiner: com `auto_size` e sem filhos, mede 0 (a altura sai dos filhos).
+impl aylis_core::LayoutHooks for ReportBand {
+    fn holds_children(&self) -> bool {
+        true
     }
 }

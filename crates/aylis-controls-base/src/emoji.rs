@@ -5,8 +5,8 @@ use std::cell::{Cell, RefCell};
 use std::sync::OnceLock;
 
 use aylis_core::{
-    Brush, Canvas, Component, ControlBase, CursorShape, Error, EventArgs, EventCtx, Key, KeyEvent, PaintCtx, PointF, PointerButton,
-    PointerEvent, PropKind, PropValue, RectF, Stroke, TextAlign, TextStyle, Ui, WheelEvent, properties,
+    Anchors, Brush, Canvas, Component, ComponentId, ControlBase, CursorShape, Error, EventArgs, EventCtx, Key, KeyEvent, PaintCtx, PointF,
+    PointerButton, PointerEvent, PropKind, PropValue, RectF, Stroke, TextAlign, TextStyle, Ui, WheelEvent, properties,
 };
 use aylis_core::prop::PropType;
 
@@ -185,6 +185,10 @@ pub struct EmojiPicker {
     tabs: RefCell<Vec<(RectF, usize)>>,
     /// Onde cada seção começa (no conteúdo rolável) e a altura total.
     sections: RefCell<(Vec<f32>, f32)>,
+    /// O campo da busca: um `Edit` de verdade (cursor, seleção, colar, IME), criado quando o
+    /// seletor ganha o foco fora do designer. Antes a busca era desenhada à mão e só escrevia
+    /// no fim (item 110 de um app).
+    search: Cell<Option<ComponentId>>,
 }
 
 impl Default for EmojiPicker {
@@ -207,6 +211,7 @@ impl Default for EmojiPicker {
             cells: RefCell::default(),
             tabs: RefCell::default(),
             sections: RefCell::default(),
+            search: Cell::new(None),
         }
     }
 }
@@ -309,6 +314,43 @@ impl EmojiPicker {
         ctx.repaint();
     }
 
+    /// O campo da busca (criado na primeira vez, fora do designer): fica sobre a pílula de
+    /// cima, depois da lupa, e cada letra digitada vira o `filter`.
+    fn search_edit(&self, ctx: &mut EventCtx<'_>) -> Option<ComponentId> {
+        if let Some(edit) = self.search.get().filter(|&e| ctx.ui.contains(e)) {
+            return Some(edit);
+        }
+        if ctx.ui.design_mode() {
+            return None;
+        }
+        let me = ctx.id;
+        let edit = ctx.ui.create("Edit", Some(me)).ok()?;
+        let width = self.base.bounds().width;
+        if let Some(cb) = ctx.ui.control_mut(edit) {
+            cb.set_rect(40.0, 6.0, (width - 56.0).max(20.0), SEARCH - 10.0);
+            cb.set_anchors(Anchors::LEFT | Anchors::TOP | Anchors::RIGHT);
+        }
+        let _ = ctx.ui.set_prop(edit, "plain", true);
+        let _ = ctx.ui.set_prop(edit, "placeholder", ctx.ui.tr("Buscar emoji"));
+        let _ = ctx.ui.set_prop(edit, "text", self.filter.clone());
+        ctx.ui.on(edit, "on_change", move |ui, edit, _| {
+            if let Ok(PropValue::String(text)) = ui.get_prop(edit, "text") {
+                let _ = ui.set_prop(me, "filter", text);
+            }
+        });
+        // Esc apaga a busca (como antes); com ela vazia, segue para quem estiver em volta.
+        ctx.ui.on(edit, "on_key_down", move |ui, edit, args| {
+            if let EventArgs::Key(k) = args {
+                if k.key == Key::Escape && ui.get_prop(edit, "text").is_ok_and(|t| t != PropValue::String(String::new())) {
+                    let _ = ui.set_prop(edit, "text", "");
+                    let _ = ui.set_prop(me, "filter", "");
+                }
+            }
+        });
+        self.search.set(Some(edit));
+        Some(edit)
+    }
+
     fn max_scroll(&self) -> f32 {
         let view = self.base.bounds().height - SEARCH - BAR;
         (self.sections.borrow().1 - view).max(0.0)
@@ -334,8 +376,37 @@ impl Component for EmojiPicker {
         true
     }
 
+    /// Com o foco, o campo da busca recebe o teclado.
+    fn focus_enter(&mut self, ctx: &mut EventCtx<'_>) {
+        if let Some(edit) = self.search_edit(ctx) {
+            ctx.request_focus(edit);
+        }
+    }
+
+    fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
+        if name == "filter" {
+            // Pelo código ou pelo campo: a grade volta ao começo, e o campo mostra a busca.
+            self.scroll = 0.0;
+            if let Some(edit) = self.search.get().filter(|&e| ctx.ui.contains(e)) {
+                if ctx.ui.get_prop(edit, "text").ok() != Some(PropValue::String(self.filter.clone())) {
+                    let _ = ctx.ui.set_prop(edit, "text", self.filter.clone());
+                }
+            }
+            ctx.repaint();
+        }
+    }
+
+    /// Sem o campo (no designer, ou antes de ele existir): o texto vai direto para a busca.
     fn text_input(&mut self, ctx: &mut EventCtx<'_>, text: &str) {
-        self.filter.extend(text.chars().filter(|c| !c.is_control()));
+        if let Some(edit) = self.search_edit(ctx) {
+            let mut filter = self.filter.clone();
+            filter.extend(text.chars().filter(|c| !c.is_control()));
+            let _ = ctx.ui.set_prop(edit, "text", filter.clone());
+            self.filter = filter;
+            ctx.request_focus(edit);
+        } else {
+            self.filter.extend(text.chars().filter(|c| !c.is_control()));
+        }
         self.scroll = 0.0;
         ctx.repaint();
     }
@@ -404,18 +475,22 @@ impl Component for EmojiPicker {
         let search = RectF::new(r.x + 8.0, r.y + 6.0, r.width - 16.0, SEARCH - 10.0);
         canvas.fill_rect(search, search.height / 2.0, &Brush::Solid(theme.color("background")));
         ctx.draw_icon(canvas, "search", RectF::new(search.x + 8.0, search.y + (search.height - 16.0) / 2.0, 16.0, 16.0), theme.color("text_muted"));
-        let mut t = ctx.text_style();
-        let text_r = RectF::new(search.x + 32.0, search.y, search.width - 40.0, search.height);
-        if self.filter.is_empty() {
-            t.color = theme.color("text_muted");
-            canvas.draw_text(&ctx.ui.tr("Buscar emoji"), text_r, &t);
-        } else {
-            canvas.draw_text(&self.filter, text_r, &t);
-        }
-        if ctx.state.focused {
-            let w = canvas.measure_text(&self.filter, &ctx.text_style()).width;
-            let x = text_r.x + w + 1.0;
-            canvas.draw_line(PointF::new(x, search.y + 7.0), PointF::new(x, search.bottom() - 7.0), &Stroke::new(theme.color("text"), 1.5));
+        // Com o campo da busca (o `Edit` filho), ele desenha o texto, o cursor e a seleção; sem
+        // ele (no designer), o texto pintado aqui.
+        if self.search.get().is_none() {
+            let mut t = ctx.text_style();
+            let text_r = RectF::new(search.x + 32.0, search.y, search.width - 40.0, search.height);
+            if self.filter.is_empty() {
+                t.color = theme.color("text_muted");
+                canvas.draw_text(&ctx.ui.tr("Buscar emoji"), text_r, &t);
+            } else {
+                canvas.draw_text(&self.filter, text_r, &t);
+            }
+            if ctx.state.focused {
+                let w = canvas.measure_text(&self.filter, &ctx.text_style()).width;
+                let x = text_r.x + w + 1.0;
+                canvas.draw_line(PointF::new(x, search.y + 7.0), PointF::new(x, search.bottom() - 7.0), &Stroke::new(theme.color("text"), 1.5));
+            }
         }
 
         // Seções: onde cada uma começa (para a barra e a rolagem).

@@ -477,3 +477,74 @@ fn block_editor_moves_a_dragged_card_between_paragraphs() {
     key(&mut ui, form, Key::Char('z'), ctrl());
     assert_eq!(document(&mut ui, editor), doc(&[("text", ""), ("object", "c"), ("text", "um\ndois\ntrês")]));
 }
+
+/// Num campo baixo, a lista de sugestões sai por cima do form (o `overlay`), em vez de ser
+/// cortada pelo controle; embaixo do cursor, ou em cima quando falta lugar embaixo. O clique na
+/// parte de fora do controle escolhe o item.
+#[test]
+fn the_suggestion_list_leaves_a_short_memo() {
+    let (mut ui, form) = setup();
+    let memo = memo_in(&mut ui, form, "oi @a");
+    ui.control_mut(memo).unwrap().set_rect(10.0, 10.0, 400.0, 30.0);
+    ui.set_prop(memo, "suggest_triggers", "@").unwrap();
+    let picked = Rc::new(RefCell::new(None::<SuggestionPick>));
+    let p = picked.clone();
+    ui.on(memo, "on_suggestion_pick", move |_, _, args| *p.borrow_mut() = SuggestionPick::from_args(args));
+    key(&mut ui, form, Key::End, plain());
+    let items = r#"[{"label":"ana"},{"label":"anabela"},{"label":"antonio"}]"#;
+    ui.invoke(memo, "show_suggestions", &[PropValue::from(items), PropValue::Int(-1)]).unwrap();
+    let record = paint(&mut ui, form);
+    let antonio = record.texts.iter().find(|(t, ..)| t == "antonio").map(|(_, r, ..)| *r).expect("a lista pintada");
+    assert!(antonio.bottom() > 40.0, "embaixo do campo, fora dele: {antonio:?}");
+    // O clique na lista, fora do retângulo do campo.
+    let at = PointF::new(antonio.x + 4.0, antonio.y + antonio.height / 2.0);
+    ui.pointer_down(form, PointerEvent { position: at, ..Default::default() });
+    ui.pointer_up(form, PointerEvent { position: at, ..Default::default() });
+    ui.process_events();
+    assert_eq!(text_of(&ui, memo), "oi @antonio");
+    assert_eq!(picked.borrow().as_ref().map(|p| p.index), Some(2));
+
+    // Perto do fim do form, a lista abre em cima.
+    let memo = memo_in(&mut ui, form, "oi @a");
+    ui.control_mut(memo).unwrap().set_rect(10.0, 360.0, 400.0, 30.0);
+    ui.set_prop(memo, "suggest_triggers", "@").unwrap();
+    key(&mut ui, form, Key::End, plain());
+    ui.invoke(memo, "show_suggestions", &[PropValue::from(items), PropValue::Int(-1)]).unwrap();
+    let record = paint(&mut ui, form);
+    let ana = record.texts.iter().find(|(t, ..)| t == "ana").map(|(_, r, ..)| *r).expect("a lista pintada");
+    assert!(ana.y < 330.0, "em cima do campo: {ana:?}");
+}
+
+/// O `insert_text` por nome (e o `sel_text`) vale como o digitado: dispara o `on_change` e o
+/// `auto_size` mede de novo. Dentro do próprio `on_change`, o texto entra sem disparar outra vez
+/// (a trava contra o laço).
+#[test]
+fn insert_text_fires_on_change_and_resizes_without_looping() {
+    let (mut ui, form) = setup();
+    for class in ["Edit", "Memo"] {
+        let field = ui.create(class, Some(form)).unwrap();
+        ui.control_mut(field).unwrap().set_rect(10.0, 250.0, 300.0, 30.0);
+        ui.layout();
+        let changes = Rc::new(RefCell::new(Vec::<String>::new()));
+        let c = changes.clone();
+        ui.on(field, "on_change", move |ui, id, args| {
+            c.borrow_mut().push(args.text().unwrap_or_default().to_string());
+            // O app completa o que entrou: sem a trava, cada inserção dispararia outra.
+            let _ = ui.invoke(id, "insert_text", &[PropValue::from("!")]);
+        });
+        ui.invoke(field, "insert_text", &[PropValue::from("oi")]).unwrap();
+        for _ in 0..5 {
+            ui.process_events();
+        }
+        assert_eq!(*changes.borrow(), ["oi"], "{class}: um on_change, sem laço");
+        assert_eq!(text_of(&ui, field), "oi!", "{class}");
+    }
+    // O `auto_size` do Memo acompanha o texto inserido.
+    let memo = memo_in(&mut ui, form, "");
+    ui.control_mut(memo).unwrap().set_auto_size(true);
+    ui.layout();
+    let before = ui.control(memo).unwrap().height();
+    ui.invoke(memo, "insert_text", &[PropValue::from("um\ndois\ntrês\nquatro\ncinco")]).unwrap();
+    ui.layout();
+    assert!(ui.control(memo).unwrap().height() > before, "o auto_size mediu de novo");
+}

@@ -9,6 +9,15 @@
 //! 3. [`apply`] troca o executável (o atual vira `<app>.exe.old`, o novo toma o lugar), solta
 //!    a instância única e abre o novo com os mesmos argumentos, fechando este.
 //!
+//! O manifesto pode trazer, no lugar do `.exe` só, um dos outros dois modos (o [`Updater`] e o
+//! [`download_update`]/[`apply_staged`] escolhem pelo que veio):
+//!
+//! - `installer`: o instalador publicado (NSIS, Inno ou MSI), rodado em silêncio; o "para
+//!   todos" (`all_users`, o MSI) pede o administrador pelo UAC. O instalador do Aylis reabre o
+//!   app no fim (`/RELAUNCH`);
+//! - `files`: os arquivos da pasta do app (o `.exe` e as DLLs), cada um com o SHA-256,
+//!   baixados para `<arquivo>.new` e trocados um a um (uma falha desfaz os já trocados).
+//!
 //! Só HTTPS, no manifesto e no arquivo (nem `http://localhost`): o SHA-256 vem do manifesto, e
 //! o manifesto só vale se chegou cifrado. Sem SHA-256 no manifesto, nada é baixado. Fora do
 //! Windows o componente existe e responde que a atualização não existe na plataforma (o
@@ -32,19 +41,96 @@ const MAX_DOWNLOAD: u64 = 512 * 1024 * 1024;
 pub struct UpdateInfo {
     /// A versão publicada (`1.2.0`, `1.2.0-beta.1`).
     pub version: String,
-    /// O endereço do `.exe` (relativo ao manifesto, ou `https://` completo).
+    /// O endereço do `.exe` (relativo ao manifesto, ou `https://` completo); pode faltar com o
+    /// `installer` ou os `files`.
+    #[serde(default)]
     pub url: String,
     /// O SHA-256 do `.exe`, em hexadecimal.
+    #[serde(default)]
     pub sha256: String,
     /// O tamanho, em bytes (0: não informado).
     #[serde(default)]
     pub size: u64,
+    /// O instalador a rodar em silêncio, no lugar do `.exe` (vem antes dos `files`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installer: Option<InstallerInfo>,
+    /// Os arquivos da pasta do app, trocados um a um (sem o `installer`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<UpdateFile>,
+}
+
+/// O instalador do manifesto (`installer`): onde está, o SHA-256, o tipo e se instala para
+/// todos os usuários.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct InstallerInfo {
+    /// O endereço (relativo ao manifesto, ou `https://` completo).
+    pub url: String,
+    pub sha256: String,
+    #[serde(default)]
+    pub size: u64,
+    /// `nsis`, `inno` ou `msi`: dá os argumentos do modo silencioso.
+    pub kind: String,
+    /// Instala para todos os usuários (em `Program Files`): pede o administrador (o UAC).
+    #[serde(default)]
+    pub all_users: bool,
+}
+
+/// Um arquivo da pasta do app no manifesto (`files`): o caminho relativo à pasta do `.exe`,
+/// o endereço e o SHA-256.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct UpdateFile {
+    /// Relativo à pasta do app, sem `..` (`App.exe`, `plugins/x.dll`).
+    pub path: String,
+    pub url: String,
+    pub sha256: String,
+    #[serde(default)]
+    pub size: u64,
+}
+
+/// O manifesto com o instalador (o que a publicação grava quando gera o instalador): o `.exe`
+/// continua junto, para quem só troca o executável.
+pub fn manifest_with_installer(version: &str, exe_name: &str, exe: &[u8], installer_name: &str, installer: &[u8], kind: &str, all_users: bool) -> String {
+    let mut value: serde_json::Value = serde_json::from_str(&manifest_json(version, exe_name, exe)).unwrap_or_default();
+    value["installer"] = serde_json::json!({
+        "url": installer_name, "sha256": sha256_hex(installer), "size": installer.len(), "kind": kind, "all_users": all_users,
+    });
+    serde_json::to_string_pretty(&value).unwrap_or_default()
+}
+
+/// O manifesto com os arquivos da pasta do app (`files`: o caminho relativo e os bytes de cada
+/// um); o primeiro é o `.exe`.
+pub fn manifest_with_files(version: &str, files: &[(&str, &[u8])]) -> String {
+    let Some((exe_name, exe)) = files.first() else { return String::new() };
+    let mut value: serde_json::Value = serde_json::from_str(&manifest_json(version, exe_name, exe)).unwrap_or_default();
+    value["files"] = files
+        .iter()
+        .map(|(path, bytes)| serde_json::json!({ "path": path, "url": path, "sha256": sha256_hex(bytes), "size": bytes.len() }))
+        .collect();
+    serde_json::to_string_pretty(&value).unwrap_or_default()
+}
+
+/// Um caminho de `files` vale: relativo, sem `..`, sem unidade (`C:`) nem barra no começo.
+pub fn safe_relative(path: &str) -> bool {
+    let path = path.trim();
+    !path.is_empty()
+        && !path.starts_with(['/', '\\'])
+        && !path.contains(':')
+        && path.split(['/', '\\']).all(|part| !part.is_empty() && part != ".." && part != ".")
+}
+
+/// O SHA-256 com 64 dígitos hexadecimais (em minúsculas), ou o erro do manifesto.
+fn checked_hash(hash: &str, invalid: &dyn Fn(&str) -> String, field: &str) -> Result<String, String> {
+    let hash = hash.trim().to_ascii_lowercase();
+    if hash.len() != 64 || !hash.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(invalid(field));
+    }
+    Ok(hash)
 }
 
 /// O manifesto (`update.json`) do `.exe` publicado: a versão, o nome do arquivo (relativo ao
 /// manifesto) e o SHA-256. A publicação grava; o app lê com [`check`].
 pub fn manifest_json(version: &str, file_name: &str, bytes: &[u8]) -> String {
-    let info = UpdateInfo { version: version.to_string(), url: file_name.to_string(), sha256: sha256_hex(bytes), size: bytes.len() as u64 };
+    let info = UpdateInfo { version: version.to_string(), url: file_name.to_string(), sha256: sha256_hex(bytes), size: bytes.len() as u64, ..Default::default() };
     serde_json::to_string_pretty(&serde_json::json!({ "aylis_update": 1, "version": info.version, "url": info.url, "sha256": info.sha256, "size": info.size }))
         .unwrap_or_default()
 }
@@ -65,11 +151,29 @@ pub fn parse_manifest(text: &str, base: &str) -> Result<UpdateInfo, String> {
     if info.version.is_empty() || !info.version.chars().next().is_some_and(|c| c.is_ascii_digit()) {
         return Err(invalid("version"));
     }
-    if info.sha256.len() != 64 || !info.sha256.chars().all(|c| c.is_ascii_hexdigit()) {
-        return Err(invalid("sha256"));
+    if let Some(installer) = &mut info.installer {
+        installer.sha256 = checked_hash(&installer.sha256, &invalid, "installer.sha256")?;
+        installer.kind = installer.kind.trim().to_ascii_lowercase();
+        if !matches!(installer.kind.as_str(), "nsis" | "inno" | "msi") {
+            return Err(invalid("installer.kind"));
+        }
+        installer.url = resolve(base, installer.url.trim());
+        require_https(&installer.url)?;
     }
-    info.url = resolve(base, info.url.trim());
-    require_https(&info.url)?;
+    for file in &mut info.files {
+        if !safe_relative(&file.path) {
+            return Err(invalid("files.path"));
+        }
+        file.sha256 = checked_hash(&file.sha256, &invalid, "files.sha256")?;
+        file.url = resolve(base, file.url.trim());
+        require_https(&file.url)?;
+    }
+    // O `.exe` só é obrigatório sem os outros modos.
+    if info.installer.is_none() && info.files.is_empty() || !info.sha256.is_empty() || !info.url.trim().is_empty() {
+        info.sha256 = checked_hash(&info.sha256, &invalid, "sha256")?;
+        info.url = resolve(base, info.url.trim());
+        require_https(&info.url)?;
+    }
     Ok(info)
 }
 
@@ -292,6 +396,259 @@ pub fn remove_old(exe: &Path) {
     let _ = std::fs::remove_file(old_path(exe));
 }
 
+/// A atualização baixada e conferida, pronta para o [`apply_staged`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Staged {
+    /// O `.exe` novo (`<app>.exe.new`).
+    Exe(PathBuf),
+    /// O instalador (na pasta temporária), com o tipo e se instala para todos.
+    Installer { path: PathBuf, kind: String, all_users: bool },
+    /// Os arquivos da pasta do app: o destino e o `.new` baixado de cada um.
+    Files(Vec<(PathBuf, PathBuf)>),
+}
+
+/// Baixa a atualização no modo que o manifesto pede (o instalador, os arquivos ou o `.exe`) e
+/// confere cada arquivo (o SHA-256 e, nos executáveis, a assinatura do mesmo publicador do app
+/// `exe`). `done` roda na thread do HTTP.
+pub fn download_update(info: &UpdateInfo, exe: &Path, done: impl FnOnce(Result<Staged, String>) + Send + 'static) {
+    if !supported() {
+        return done(Err(t("A atualização automática não existe nesta plataforma.")));
+    }
+    if let Some(installer) = &info.installer {
+        let name = format!("{}-setup.{}", sanitize(&info.version), if installer.kind == "msi" { "msi" } else { "exe" });
+        let target = std::env::temp_dir().join("aylis-update").join(name);
+        let (kind, all_users, exe) = (installer.kind.clone(), installer.all_users, exe.to_path_buf());
+        // (o SHA-256 do manifesto é conferido no `fetch`)
+        return fetch(&installer.url, move |bytes| {
+            let bytes = bytes?;
+            if let Some(dir) = target.parent() {
+                std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+            }
+            let path = write_checked(&bytes, &sha256_hex(&bytes), &target, &exe)?;
+            Ok(Staged::Installer { path, kind, all_users })
+        }, info.installer.as_ref().map(|i| i.sha256.clone()).unwrap_or_default(), done);
+    }
+    if !info.files.is_empty() {
+        let dir = exe.parent().map(Path::to_path_buf).unwrap_or_default();
+        return fetch_files(info.files.clone(), dir, exe.to_path_buf(), Vec::new(), Box::new(done));
+    }
+    download(info, exe, move |r| done(r.map(Staged::Exe)));
+}
+
+/// A versão como parte de nome de arquivo (só letras, números, `.` e `-`).
+fn sanitize(text: &str) -> String {
+    text.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-') { c } else { '_' }).collect()
+}
+
+/// Baixa `url` (só HTTPS), confere o SHA-256 `expected` e entrega os bytes a `then`, cujo
+/// resultado vai para `done`.
+fn fetch<T: Send + 'static>(
+    url: &str,
+    then: impl FnOnce(Result<Vec<u8>, String>) -> Result<T, String> + Send + 'static,
+    expected: String,
+    done: impl FnOnce(Result<T, String>) + Send + 'static,
+) {
+    if let Err(e) = require_https(url) {
+        return done(Err(e));
+    }
+    let mut request = HttpRequest::get(url);
+    request.max_response_bytes = MAX_DOWNLOAD;
+    request.timeout_ms = 30 * 60 * 1000;
+    crate::net::send(
+        request,
+        Box::new(move |response| {
+            let bytes = response.and_then(|r| {
+                if !r.ok() {
+                    return Err(format!("HTTP {}", r.status));
+                }
+                require_https(&r.url).or_else(|e| if r.url.is_empty() { Ok(()) } else { Err(e) })?;
+                if sha256_hex(&r.body) != expected.trim().to_ascii_lowercase() {
+                    return Err(t("O arquivo baixado não confere com o SHA-256 do manifesto."));
+                }
+                Ok(r.body)
+            });
+            done(then(bytes));
+        }),
+    );
+}
+
+/// Os `files`, um depois do outro: cada um vai para `<destino>.new` na pasta `dir` do app.
+fn fetch_files(
+    mut files: Vec<UpdateFile>,
+    dir: PathBuf,
+    exe: PathBuf,
+    mut staged: Vec<(PathBuf, PathBuf)>,
+    done: Box<dyn FnOnce(Result<Staged, String>) + Send>,
+) {
+    if files.is_empty() {
+        return done(Ok(Staged::Files(staged)));
+    }
+    let file = files.remove(0);
+    let target = dir.join(&file.path);
+    let expected = file.sha256.clone();
+    fetch(
+        &file.url,
+        {
+            let (target, exe) = (target.clone(), exe.clone());
+            move |bytes| {
+                let bytes = bytes?;
+                if let Some(parent) = target.parent() {
+                    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                }
+                write_checked(&bytes, &sha256_hex(&bytes), &new_path(&target), &exe)
+            }
+        },
+        expected,
+        move |result: Result<PathBuf, String>| match result {
+            Ok(new) => {
+                staged.push((target, new));
+                fetch_files(files, dir, exe, staged, done);
+            }
+            Err(e) => {
+                // O que já foi baixado não fica.
+                for (_, new) in &staged {
+                    let _ = std::fs::remove_file(new);
+                }
+                done(Err(e));
+            }
+        },
+    );
+}
+
+/// Grava `bytes` em `target` e, num executável (`.exe`, `.dll`, `.msi`), confere a assinatura
+/// pela do app `exe` (como o [`verify_downloaded`]). Uma falha apaga o arquivo.
+fn write_checked(bytes: &[u8], expected_sha256: &str, target: &Path, exe: &Path) -> Result<PathBuf, String> {
+    if sha256_hex(bytes) != expected_sha256.trim().to_ascii_lowercase() {
+        return Err(t("O arquivo baixado não confere com o SHA-256 do manifesto."));
+    }
+    std::fs::write(target, bytes).map_err(|e| tf("Não foi possível trocar o executável: {0}", &[&e.to_string()]))?;
+    let executable = target
+        .to_string_lossy()
+        .trim_end_matches(".new")
+        .rsplit('.')
+        .next()
+        .is_some_and(|ext| ["exe", "dll", "msi"].iter().any(|e| ext.eq_ignore_ascii_case(e)));
+    if executable {
+        if let Signature::Valid(publisher) = signature(exe) {
+            let checked = match signature(target) {
+                Signature::Valid(new) if new == publisher => Ok(()),
+                Signature::Valid(new) => Err(tf("O arquivo baixado é de outro publicador ({0}).", &[&new])),
+                _ => Err(t("O arquivo baixado não tem assinatura válida.")),
+            };
+            if let Err(e) = checked {
+                let _ = std::fs::remove_file(target);
+                return Err(e);
+            }
+        }
+    }
+    Ok(target.to_path_buf())
+}
+
+/// Troca os arquivos baixados (cada destino vira `.old`, o `.new` toma o lugar); uma falha
+/// desfaz os já trocados.
+pub fn swap_files(staged: &[(PathBuf, PathBuf)]) -> Result<(), String> {
+    let mut done: Vec<&(PathBuf, PathBuf)> = Vec::new();
+    for pair @ (target, new) in staged {
+        let result = if target.exists() {
+            swap(target, new)
+        } else {
+            std::fs::rename(new, target).map_err(|e| tf("Não foi possível trocar o executável: {0}", &[&e.to_string()]))
+        };
+        if let Err(e) = result {
+            for (target, _) in done.iter().rev() {
+                let old = old_path(target);
+                if old.exists() {
+                    let _ = std::fs::remove_file(target);
+                    let _ = std::fs::rename(&old, target);
+                } else {
+                    let _ = std::fs::remove_file(target);
+                }
+            }
+            return Err(e);
+        }
+        done.push(pair);
+    }
+    Ok(())
+}
+
+/// O programa e os argumentos do instalador em silêncio: o NSIS (`/S`), o Inno
+/// (`/VERYSILENT`) e o MSI (pelo `msiexec`, `/qn`). O `/RELAUNCH` pede ao instalador do Aylis
+/// que abra o app no fim.
+pub fn silent_command(kind: &str, installer: &Path) -> (PathBuf, Vec<String>) {
+    let path = installer.display().to_string();
+    match kind {
+        "msi" => (PathBuf::from("msiexec.exe"), vec!["/i".into(), path, "/qn".into(), "/norestart".into()]),
+        "inno" => (installer.to_path_buf(), vec!["/VERYSILENT".into(), "/SUPPRESSMSGBOXES".into(), "/NORESTART".into(), "/RELAUNCH".into()]),
+        _ => (installer.to_path_buf(), vec!["/S".into(), "/RELAUNCH".into()]),
+    }
+}
+
+/// Aplica a atualização baixada: o `.exe` ([`apply`]); os arquivos (trocados um a um e o app
+/// reaberto); ou o instalador em silêncio (com o UAC no "para todos"), fechando este app.
+pub fn apply_staged(ui: &mut Ui, staged: &Staged) -> Result<(), String> {
+    if !supported() {
+        return Err(t("A atualização automática não existe nesta plataforma."));
+    }
+    match staged {
+        Staged::Exe(path) => apply(ui, path),
+        Staged::Files(files) => {
+            let exe = std::env::current_exe().map_err(|e| tf("Não foi possível trocar o executável: {0}", &[&e.to_string()]))?;
+            swap_files(files)?;
+            ui.release_single_instance();
+            let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+            std::process::Command::new(&exe).args(args).spawn().map_err(|e| tf("Não foi possível trocar o executável: {0}", &[&e.to_string()]))?;
+            ui.terminate();
+            Ok(())
+        }
+        Staged::Installer { path, kind, all_users } => {
+            let (program, args) = silent_command(kind, path);
+            ui.release_single_instance();
+            if *all_users {
+                elevated::run(&program, &args)?;
+            } else {
+                std::process::Command::new(&program).args(&args).spawn().map_err(|e| tf("Não foi possível abrir o instalador: {0}", &[&e.to_string()]))?;
+            }
+            ui.terminate();
+            Ok(())
+        }
+    }
+}
+
+/// Abre um programa pedindo o administrador (o UAC, o verbo `runas`).
+mod elevated {
+    use std::path::Path;
+
+    #[cfg(windows)]
+    pub(super) fn run(program: &Path, args: &[String]) -> Result<(), String> {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::Win32::UI::Shell::{SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW};
+        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        use windows::core::{PCWSTR, w};
+        let wide = |s: &std::ffi::OsStr| s.encode_wide().chain(Some(0)).collect::<Vec<u16>>();
+        let file = wide(program.as_os_str());
+        // Cada argumento entre aspas (as aspas de dentro dobradas pelas regras do Windows).
+        let line = args.iter().map(|a| if a.contains([' ', '"']) { format!("\"{}\"", a.replace('"', "\\\"")) } else { a.clone() }).collect::<Vec<_>>().join(" ");
+        let params = wide(std::ffi::OsStr::new(&line));
+        let mut info = SHELLEXECUTEINFOW {
+            cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+            fMask: SEE_MASK_NOASYNC,
+            lpVerb: w!("runas"),
+            lpFile: PCWSTR(file.as_ptr()),
+            lpParameters: PCWSTR(params.as_ptr()),
+            nShow: SW_SHOWNORMAL.0,
+            ..Default::default()
+        };
+        // SAFETY: as cadeias UTF-16 terminadas em zero vivem até o fim da chamada, e `info` tem
+        // o tamanho certo.
+        unsafe { ShellExecuteExW(&mut info) }.map_err(|e| super::tf("Não foi possível abrir o instalador: {0}", &[&e.to_string()]))
+    }
+
+    #[cfg(not(windows))]
+    pub(super) fn run(_program: &Path, _args: &[String]) -> Result<(), String> {
+        Err(super::t("A atualização automática não existe nesta plataforma."))
+    }
+}
+
 /// A assinatura Authenticode de um arquivo.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Signature {
@@ -430,8 +787,8 @@ pub struct Updater {
     pub available_version: String,
     /// O que o último `check` achou, para o `download`.
     available: Option<UpdateInfo>,
-    /// O `.exe` baixado e conferido, para o `apply`.
-    downloaded: Option<PathBuf>,
+    /// A atualização baixada e conferida, para o `apply`.
+    downloaded: Option<Staged>,
 }
 
 impl Updater {
@@ -500,7 +857,7 @@ impl Component for Updater {
                     return Ok(PropValue::Null);
                 };
                 let version = info.version.clone();
-                download(&info, &exe, move |result| {
+                download_update(&info, &exe, move |result| {
                     poster.post(move |ui| match result {
                         Ok(path) => {
                             if let Some(u) = ui.get_mut::<Updater>(id) {
@@ -522,7 +879,7 @@ impl Component for Updater {
                 // A troca e o fechamento rodam fora deste método (o `terminate` precisa do `Ui`
                 // inteiro, com este componente de volta nele).
                 ctx.ui.poster().post(move |ui| {
-                    if let Err(e) = apply(ui, &path) {
+                    if let Err(e) = apply_staged(ui, &path) {
                         ui.fire(id, "on_error", &EventArgs::Text(e));
                     }
                 });

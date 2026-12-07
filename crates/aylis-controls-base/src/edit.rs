@@ -485,6 +485,16 @@ impl Edit {
         ctx.fire("on_change", EventArgs::Value(self.text.clone().into()));
     }
 
+    /// O texto mudou pelo código (`insert_text`, `sel_text`): como o digitado, mas sem o
+    /// `on_change` quando quem chama é o próprio `on_change` deste campo (a trava contra o laço).
+    fn code_changed(&mut self, ctx: &mut EventCtx<'_>) {
+        let looping = ctx.ui.in_handler(ctx.id, "on_change");
+        let silent = self.silent;
+        self.silent = silent || looping;
+        self.changed(ctx);
+        self.silent = silent;
+    }
+
     /// Consulta o motor de texto: as palavras erradas e (se `typing`, com o cursor no fim
     /// de uma palavra) o resto da palavra sugerida.
     fn assist(&mut self, ui: &mut Ui, typing: bool) {
@@ -751,6 +761,7 @@ const EDIT_METHODS: &[aylis_core::MethodInfo] = &[
     aylis_core::MethodInfo::new("cut", &[], None),
     aylis_core::MethodInfo::new("copy", &[], None),
     aylis_core::MethodInfo::new("paste", &[], None),
+    aylis_core::MethodInfo::new("insert_text", &[aylis_core::PropKind::String], None).params(&["text"]),
 ];
 
 /// As correções de uma palavra errada no menu do campo (Edit e Memo): as sugestões do motor
@@ -998,8 +1009,16 @@ impl Component for Edit {
         EDIT_METHODS
     }
 
-    fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, _args: &[aylis_core::PropValue]) -> Result<aylis_core::PropValue, String> {
+    fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[aylis_core::PropValue]) -> Result<aylis_core::PropValue, String> {
         match method {
+            // Como o digitado: o `on_change` e o `auto_size` (dentro do próprio `on_change`, o
+            // texto entra sem disparar de novo).
+            "insert_text" => {
+                let text = args.first().and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+                self.insert_text(&text);
+                self.code_changed(ctx);
+                self.activity(ctx);
+            }
             "cut" => self.cut(ctx),
             "copy" => self.copy_selection(ctx),
             "paste" => {
@@ -1199,7 +1218,7 @@ impl Component for Edit {
             }
         }
         if name == "sel_text" {
-            self.changed(ctx);
+            self.code_changed(ctx);
         }
         // Texto vindo do form, do banco ou do código: o histórico do usuário recomeça.
         // Outro texto: a seleção de antes não vale mais.

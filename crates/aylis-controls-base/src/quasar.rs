@@ -265,6 +265,10 @@ impl Default for Card {
 }
 
 impl Component for Card {
+    fn layout_hooks(&self) -> Option<&dyn aylis_core::LayoutHooks> {
+        Some(self)
+    }
+
     fn class_name(&self) -> &'static str {
         "Card"
     }
@@ -853,6 +857,10 @@ impl Default for Parallax {
 }
 
 impl Component for Parallax {
+    fn layout_hooks(&self) -> Option<&dyn aylis_core::LayoutHooks> {
+        Some(self)
+    }
+
     leaf_control!("Parallax");
 
     properties! {
@@ -1670,6 +1678,20 @@ impl aylis_core::PlatformHooks for Uploader {
             self.send(ctx);
         }
         ctx.repaint();
+        true
+    }
+}
+
+/// Contêiner: com `auto_size` e sem filhos, mede 0 (a altura sai dos filhos).
+impl aylis_core::LayoutHooks for Card {
+    fn holds_children(&self) -> bool {
+        true
+    }
+}
+
+/// Contêiner: com `auto_size` e sem filhos, mede 0 (a altura sai dos filhos).
+impl aylis_core::LayoutHooks for Parallax {
+    fn holds_children(&self) -> bool {
         true
     }
 }

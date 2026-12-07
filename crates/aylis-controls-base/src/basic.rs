@@ -563,6 +563,10 @@ impl Form {
 }
 
 impl Component for Form {
+    fn layout_hooks(&self) -> Option<&dyn aylis_core::LayoutHooks> {
+        Some(self)
+    }
+
     /// Só fundo e borda pelo estilo: o ensaio do desenho (`Ui::drawing_unchanged`) vale.
     fn paint_is_pure(&self) -> bool {
         true
@@ -902,6 +906,11 @@ impl Component for Layout {
 }
 
 impl aylis_core::LayoutHooks for Layout {
+    /// Contêiner: com `auto_size` e sem filhos, mede 0 (a altura sai dos filhos).
+    fn holds_children(&self) -> bool {
+        true
+    }
+
     fn dock_gap(&self) -> f32 {
         self.gap
     }
@@ -938,6 +947,10 @@ impl Frame {
 }
 
 impl Component for Frame {
+    fn layout_hooks(&self) -> Option<&dyn aylis_core::LayoutHooks> {
+        Some(self)
+    }
+
     /// Só fundo e borda pelo estilo: o ensaio do desenho (`Ui::drawing_unchanged`) vale.
     fn paint_is_pure(&self) -> bool {
         true
@@ -1070,6 +1083,10 @@ pub fn linear_gradient_stops(r: RectF, angle: f32, stops: Vec<GradientStop>) -> 
 }
 
 impl Component for Rectangle {
+    fn layout_hooks(&self) -> Option<&dyn aylis_core::LayoutHooks> {
+        Some(self)
+    }
+
     /// Só fundo e borda pelo estilo: o ensaio do desenho (`Ui::drawing_unchanged`) vale.
     fn paint_is_pure(&self) -> bool {
         true
@@ -1291,6 +1308,11 @@ impl Component for Panel {
 }
 
 impl aylis_core::LayoutHooks for Panel {
+    /// Contêiner: com `auto_size` e sem filhos, mede 0 (a altura sai dos filhos).
+    fn holds_children(&self) -> bool {
+        true
+    }
+
     fn dock_gap(&self) -> f32 {
         self.gap
     }
@@ -1570,7 +1592,10 @@ impl Component for Label {
             let highlight = (!query.is_empty()).then(|| (query, highlight_color(ctx.theme), self.highlight_mode));
             Self::paint_lines(canvas, &text, area, &style, line_height, self.max_lines, highlight);
         } else if self.markup {
-            paint_runs(canvas, markup_spans(&self.text), area, &style, letter_spacing, ctx.theme);
+            // O `line_height` e o `max_lines` valem também com marcas (antes, cada linha tinha a
+            // altura da fonte e o texto não tinha limite; item 106 de um app).
+            let lines = RunLines { line_height: if line_height > 0.0 { style.font.size * line_height } else { 0.0 }, max_lines: self.max_lines };
+            paint_runs_in(canvas, markup_spans(&self.text), area, &style, letter_spacing, ctx.theme, lines);
         } else if letter_spacing != 0.0 && self.wrap {
             // Com quebra de linha: as palavras em linhas, cada linha com o espaçamento (antes o
             // espaçamento era ignorado com `wrap` ou `markup`; o relatório do Tabernáculo, C04).
@@ -1617,7 +1642,8 @@ impl aylis_core::LayoutHooks for Label {
         let inner = (width - pad.horizontal()).max(1.0) * if self.markup { 0.97 } else { 1.0 };
         // Com a altura de linha própria ou o `max_lines`: as linhas quebradas (até o limite)
         // vezes a altura de cada uma.
-        if (line_height > 0.0 || self.max_lines > 0) && self.wrap && !self.markup {
+        // Com marcas, a conta é a do texto sem elas (a mesma folga de largura de cima).
+        if (line_height > 0.0 || self.max_lines > 0) && self.wrap {
             let mut measure = |s: &str| ui.measure_text(s, &style).width;
             let limit = if self.max_lines > 0 { self.max_lines as usize } else { usize::MAX };
             let lines = aylis_core::text::layout_lines(&text, inner, limit, true, Trimming::None, &mut measure).len().max(1);
@@ -1838,6 +1864,22 @@ fn spaced_width(canvas: &mut dyn Canvas, word: &str, style: &TextStyle, spacing:
 /// de linha. Cada linha tem a altura do trecho mais alto dela, e as palavras ficam na mesma
 /// base (o `<big>` no meio de uma frase não sobe o resto).
 fn paint_runs(canvas: &mut dyn Canvas, runs: Vec<MarkupSpan>, area: RectF, style: &TextStyle, spacing: f32, theme: &aylis_core::Theme) {
+    paint_runs_in(canvas, runs, area, style, spacing, theme, RunLines::default());
+}
+
+/// A altura e o limite das linhas do texto com marcas: o `line_height` (em pontos; 0: a da
+/// fonte) e o `max_lines` (0: sem limite) do [`Label`].
+#[derive(Clone, Copy, Default)]
+struct RunLines {
+    line_height: f32,
+    max_lines: u32,
+}
+
+/// O [`paint_runs`] com a altura e o limite das linhas: com algum dos dois, as linhas param na
+/// altura da área e em `max_lines`, e a última que corta termina com "…" (como no texto sem
+/// marcas, em `Label::paint_lines`).
+#[allow(clippy::too_many_arguments)]
+fn paint_runs_in(canvas: &mut dyn Canvas, runs: Vec<MarkupSpan>, area: RectF, style: &TextStyle, spacing: f32, theme: &aylis_core::Theme, lines: RunLines) {
     let mut one = style.clone();
     one.h_align = TextAlign::Leading;
     one.v_align = TextAlign::Leading;
@@ -1921,6 +1963,54 @@ fn paint_runs(canvas: &mut dyn Canvas, runs: Vec<MarkupSpan>, area: RectF, style
             x += w;
         }
     }
+    // O `line_height` próprio: cada linha passa a ter essa altura (mais o que um trecho maior
+    // pede), com o texto no meio dela.
+    let mut lead = 0.0;
+    if lines.line_height > 0.0 {
+        lead = ((lines.line_height - base_h) / 2.0).max(0.0);
+        for h in &mut heights {
+            *h = (*h - base_h + lines.line_height).max(1.0);
+        }
+    }
+    // O limite: as linhas que cabem na área e no `max_lines`; a última que corta ganha "…".
+    if lines.line_height > 0.0 || lines.max_lines > 0 {
+        let mut fit = 0usize;
+        let mut used = 0.0;
+        for h in &heights {
+            if fit > 0 && used + h > area.height + 0.5 {
+                break;
+            }
+            used += h;
+            fit += 1;
+        }
+        let limit = if lines.max_lines > 0 { fit.min(lines.max_lines as usize) } else { fit }.max(1);
+        if heights.len() > limit {
+            heights.truncate(limit);
+            placed.retain(|p| p.3 < limit);
+            boxes.retain(|b| b.2 < limit);
+            let last = limit - 1;
+            if let Some(i) = placed.iter().rposition(|p| p.3 == last) {
+                let ellipsis = "…";
+                let (ew, room) = {
+                    let st = &placed[i].1;
+                    (canvas.measure_text(ellipsis, st).width, area.right())
+                };
+                // Tira letras da última palavra até o "…" caber.
+                loop {
+                    let (word, st, x, _, w, _) = &placed[i];
+                    if x + w + ew <= room + 0.5 || word.chars().count() <= 1 {
+                        break;
+                    }
+                    let shorter: String = { let mut c: Vec<char> = word.chars().collect(); c.pop(); c.into_iter().collect() };
+                    let nw = spaced_width(canvas, &shorter, st, spacing);
+                    placed[i].0 = shorter;
+                    placed[i].4 = nw;
+                }
+                let (st, x, w, h) = (placed[i].1.clone(), placed[i].2, placed[i].4, placed[i].5);
+                placed.push((ellipsis.to_string(), st, x + w, last, ew, h));
+            }
+        }
+    }
     let total: f32 = if placed.is_empty() { 0.0 } else { heights.iter().sum() };
     let dy = match style.v_align {
         TextAlign::Leading | TextAlign::Justify => 0.0,
@@ -1952,7 +2042,7 @@ fn paint_runs(canvas: &mut dyn Canvas, runs: Vec<MarkupSpan>, area: RectF, style
     }).collect();
     for (fill, border, line, x, w, h) in boxes {
         let x = x + shifts[line];
-        let r = RectF::new(x, tops[line] + (heights[line] - h) * 0.8, w, h);
+        let r = RectF::new(x, tops[line] + (heights[line] - 2.0 * lead - h) * 0.8 + lead, w, h);
         canvas.fill_rect(r, tag_radius, &Brush::Solid(fill));
         if let Some(border) = border {
             canvas.stroke_rect(r.inflate(-0.5), tag_radius, &aylis_core::Stroke::new(border, 1.0));
@@ -1960,7 +2050,7 @@ fn paint_runs(canvas: &mut dyn Canvas, runs: Vec<MarkupSpan>, area: RectF, style
     }
     for (word, st, x, line, w, h) in placed {
         // Na base da linha: o trecho menor desce o que falta da altura dela.
-        let y = tops[line] + (heights[line] - h) * 0.8;
+        let y = tops[line] + (heights[line] - 2.0 * lead - h) * 0.8 + lead;
         let x = x + shifts[line];
         if spacing == 0.0 {
             canvas.draw_text(&word, RectF::new(x, y, w + 2.0, h), &st);
@@ -2526,5 +2616,26 @@ impl Component for ProgressBar {
             canvas.fill_rect(bar, radius, &Brush::Solid(color));
             crate::looks::paint_progress_gloss(canvas, ctx, bar);
         }
+    }
+}
+
+/// Contêiner: com `auto_size` e sem filhos, mede 0 (a altura sai dos filhos).
+impl aylis_core::LayoutHooks for Form {
+    fn holds_children(&self) -> bool {
+        true
+    }
+}
+
+/// Contêiner: com `auto_size` e sem filhos, mede 0 (a altura sai dos filhos).
+impl aylis_core::LayoutHooks for Frame {
+    fn holds_children(&self) -> bool {
+        true
+    }
+}
+
+/// Contêiner: com `auto_size` e sem filhos, mede 0 (a altura sai dos filhos).
+impl aylis_core::LayoutHooks for Rectangle {
+    fn holds_children(&self) -> bool {
+        true
     }
 }

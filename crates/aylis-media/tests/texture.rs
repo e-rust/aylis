@@ -192,10 +192,17 @@ fn the_player_composes_textures_where_the_canvas_can_and_pixels_elsewhere() {
     assert!(skia.images.iter().all(|i| i.known_size() == Some(SizeF::new(320.0, 240.0))), "os pixels de cada quadro");
     assert!(VideoPlayer::current_video_frame(&ui, player).is_some_and(|f| f.gpu.is_none()), "o decodificador voltou aos pixels");
 
-    // De volta ao Direct2D; e o app que pede os pixels (`current_frame`) fica com eles.
+    // De volta ao Direct2D; a cópia de um quadro (`current_frame` com o player pintando) desce
+    // só aquele quadro: o vídeo continua na placa.
     paint_until(&mut ui, form, &mut d2d, |ui, _| VideoPlayer::current_video_frame(ui, player).is_some_and(|f| f.gpu.is_some()));
     assert!(VideoPlayer::current_video_frame(&ui, player).is_some_and(|f| f.gpu.is_some()), "texturas de novo");
     assert!(VideoPlayer::current_frame(&ui, player).is_some_and(|i| i.known_size() == Some(SizeF::new(320.0, 240.0))));
+    let before = d2d.surfaces.len();
+    paint_until(&mut ui, form, &mut d2d, |_, p| p.surfaces.len() >= before + 3);
+    assert!(VideoPlayer::current_video_frame(&ui, player).is_some_and(|f| f.gpu.is_some()), "depois da cópia, ainda na placa");
+    // Sem o `show_video`, o app pinta os pixels de todo quadro: o decodificador passa a eles.
+    ui.set_prop(player, "show_video", false).unwrap();
+    assert!(VideoPlayer::current_frame(&ui, player).is_some());
     paint_until(&mut ui, form, &mut d2d, |ui, _| VideoPlayer::current_video_frame(ui, player).is_some_and(|f| f.gpu.is_none()));
-    assert!(VideoPlayer::current_video_frame(&ui, player).is_some_and(|f| f.gpu.is_none()), "o app pediu os pixels");
+    assert!(VideoPlayer::current_video_frame(&ui, player).is_some_and(|f| f.gpu.is_none()), "o app pinta os pixels");
 }

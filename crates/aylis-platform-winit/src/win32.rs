@@ -2387,3 +2387,52 @@ fn covering_window(hwnd: Option<HWND>) -> Covering {
 pub(crate) fn take_topmost_lost() -> Vec<(ComponentId, String)> {
     TOPMOST_LOST.with(|l| std::mem::take(&mut *l.borrow_mut()))
 }
+
+/// Começa a mover (`hit` = `HTCAPTION`) ou a redimensionar (`HTLEFT`...) a janela pelo próprio
+/// Windows, como um clique na moldura.
+///
+/// No lugar do `drag_window`/`drag_resize_window` do winit 0.30: ele marca a janela como
+/// "arrastando" e só desmarca no `WM_EXITSIZEMOVE`. Quando o Windows não entra no laço do
+/// arrasto (o botão já solto quando a mensagem chega, num clique rápido com o app ocupado), o
+/// fim não vem e a marca fica: todos os pedidos seguintes eram ignorados, e a janela sem a barra
+/// do sistema não arrastava nem redimensionava mais. Aqui não há marca, e com o botão já solto
+/// nada é pedido (o Windows entraria no modo de mover pelo teclado).
+pub(crate) fn start_os_drag(window: &winit::window::Window, hit: u32) -> bool {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, ReleaseCapture, VK_LBUTTON, VK_RBUTTON};
+    use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetSystemMetrics, PostMessageW, SM_SWAPBUTTON, WM_NCLBUTTONDOWN};
+    let Some(hwnd) = hwnd_of(window) else { return false };
+    // SAFETY: só lê o estado do mouse e a posição do cursor; `ReleaseCapture` solta a captura
+    // desta thread, e a mensagem vai para uma janela deste processo, viva (o winit a guarda).
+    unsafe {
+        // O botão "esquerdo" lógico (com os botões trocados, é o direito físico).
+        let button = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
+        if (GetAsyncKeyState(i32::from(button.0)) as u16 & 0x8000) == 0 {
+            return false;
+        }
+        let mut point = POINT::default();
+        if GetCursorPos(&mut point).is_err() {
+            return false;
+        }
+        let _ = ReleaseCapture();
+        // `MAKELPARAM(x, y)`, como o `POINTS` que o Windows manda no clique de verdade.
+        let lparam = ((point.y as i16 as u16 as u32) << 16) | (point.x as i16 as u16 as u32);
+        PostMessageW(Some(hwnd), WM_NCLBUTTONDOWN, WPARAM(hit as usize), LPARAM(lparam as i32 as isize)).is_ok()
+    }
+}
+
+/// O `HT*` da borda de `direction` (para o [`start_os_drag`]).
+pub(crate) fn resize_hit(direction: winit::window::ResizeDirection) -> u32 {
+    use winit::window::ResizeDirection as D;
+    use windows::Win32::UI::WindowsAndMessaging::{HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT};
+    match direction {
+        D::East => HTRIGHT,
+        D::North => HTTOP,
+        D::NorthEast => HTTOPRIGHT,
+        D::NorthWest => HTTOPLEFT,
+        D::South => HTBOTTOM,
+        D::SouthEast => HTBOTTOMRIGHT,
+        D::SouthWest => HTBOTTOMLEFT,
+        D::West => HTLEFT,
+    }
+}

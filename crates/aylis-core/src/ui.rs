@@ -144,6 +144,8 @@ pub struct Ui {
     /// Os eventos cujos handlers estão rodando agora (o de cima é o mais recente): o aviso de
     /// evento adiado, em desenvolvimento, pula os automáticos (`on_resize`...).
     pub(crate) running_events: Vec<String>,
+    /// De quem é cada handler de [`running_events`](Self::running_events) (na mesma ordem).
+    running_on: Vec<ComponentId>,
     /// Rastro de eventos (depuração): chamado a cada evento com handler.
     trace: Option<std::rc::Rc<TraceFn>>,
     /// Quem ouve a atividade do app ([`crate::activity`]).
@@ -433,6 +435,7 @@ impl Ui {
             event_depth: 0,
             quiet_changes: 0,
             running_events: Vec::new(),
+            running_on: Vec::new(),
             trace: None,
             observers: Default::default(),
             binding_sink: None,
@@ -2365,6 +2368,10 @@ impl Ui {
             entry.events.retain(|(n, _)| n != event);
             if let Some(h) = handler {
                 entry.events.push((event.to_string(), h));
+                // Alguém passou a ouvir o "não perturbe": começa a conferir.
+                if event == "on_do_not_disturb_change" {
+                    self.watch_do_not_disturb();
+                }
             }
         }
     }
@@ -2545,11 +2552,20 @@ impl Ui {
         // Um pânico no meio de um `without_change_events` não deixa o `on_change` desligado.
         let quiet = self.quiet_changes;
         self.running_events.push(event.to_string());
+        self.running_on.push(id);
         self.guarded(id, event, call);
         self.running_events.pop();
+        self.running_on.pop();
         self.event_depth = depth - 1;
         self.quiet_changes = quiet;
         true
+    }
+
+    /// Um handler de `event` de `id` está rodando (o código do app chamou de dentro dele): o
+    /// controle que dispararia o mesmo evento de novo evita o laço (o `insert_text` dentro do
+    /// `on_change`).
+    pub fn in_handler(&self, id: ComponentId, event: &str) -> bool {
+        self.running_on.iter().zip(&self.running_events).any(|(&c, e)| c == id && e == event)
     }
 
     /// Muda os limites de segurança (o `limits` do `.aylisproj`): a profundidade da árvore de
@@ -2839,6 +2855,13 @@ impl Ui {
 
     /// O erro de "ocupado", se o componente existe mas está fora do `Ui` (um método dele
     /// rodando).
+    /// O componente está ocupado: um método ou handler dele está rodando agora, e o `invoke`
+    /// e o `send_message` para ele seriam recusados. Para chamá-lo quando ficar livre, o
+    /// [`Poster::post_to`](crate::Poster::post_to).
+    pub fn is_busy(&self, id: ComponentId) -> bool {
+        self.busy_error(id).is_some()
+    }
+
     fn busy_error(&self, id: ComponentId) -> Option<Error> {
         self.entry(id).filter(|e| e.component.is_none()).map(|_| Error::Busy(self.path_of(id)))
     }

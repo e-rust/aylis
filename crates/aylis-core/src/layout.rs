@@ -16,7 +16,7 @@
 use crate::align::{Align, Anchors};
 use crate::component::{AnchorRef, ComponentId, ControlBase};
 use crate::event::EventArgs;
-use crate::geometry::{PointF, RectF, SizeF};
+use crate::geometry::{Bounds, PointF, RectF, SizeF};
 use crate::ui::Ui;
 
 const DOCK_ORDER: [Align; 8] = [
@@ -199,12 +199,34 @@ impl Ui {
         self.process_events();
     }
 
+    /// O padding dos filhos de `id`: o da propriedade e, num contêiner sem ela, o do estilo do
+    /// tema (o `padding` de um `Panel.<nome>`). O form manda; o tema vale quando ele não diz.
+    pub(crate) fn layout_padding(&self, id: ComponentId) -> Bounds {
+        let Some(cb) = self.cb(id) else { return Bounds::ZERO };
+        if cb.padding_set() {
+            return cb.padding();
+        }
+        let Some(component) = self.component(id) else { return cb.padding() };
+        if !component.layout_hooks().is_some_and(|l| l.holds_children()) {
+            return cb.padding();
+        }
+        let mut classes = Vec::new();
+        component.class_chain(&mut classes);
+        let theme = self.theme_of(id);
+        match self.mixed_theme(theme, &classes).style_padding(&classes, cb.style()) {
+            Some(p) if cb.spacing_scale() != 1.0 => p.scaled(cb.spacing_scale()),
+            Some(p) => p,
+            None => cb.padding(),
+        }
+    }
+
     fn realign(&mut self, id: ComponentId, resized: &mut Vec<ComponentId>) {
+        let padding = self.layout_padding(id);
         let Some(cb) = self.cb(id) else { return };
         // O espaço de dentro (com `scale`, o retângulo dividido pela escala).
         let size = cb.inner_size();
         let full = RectF::from_size(size);
-        let mut area = full.deflate(cb.padding()).deflate(cb.safe_area);
+        let mut area = full.deflate(padding).deflate(cb.safe_area);
         let scales = (cb.text_scale, cb.spacing_scale);
         let children = self.children(id).to_vec();
         // As escalas da vista do form valem para todos os controles dele (um form embutido
@@ -269,6 +291,9 @@ impl Ui {
             };
             if let Some(h) = self.auto_height_of(child, width) {
                 if let Some(cb) = self.cb_mut(child) {
+                    // A medida respeita a `min_height` e a `max_height`, como a dos encaixados
+                    // em `auto_height_inside` (o `min_height` no form segurava só a desses).
+                    let h = cb.clamp_height(h);
                     cb.set_measured_height(h);
                 }
             }
@@ -369,7 +394,7 @@ impl Ui {
 
         // Tamanho do conteúdo e rolagem.
         let (padding, offset) = match self.cb(id) {
-            Some(cb) => (cb.padding(), cb.scroll_offset()),
+            Some(cb) => (self.layout_padding(id), cb.scroll_offset()),
             None => return,
         };
         let mut extent = SizeF::new(padding.horizontal(), padding.vertical());
@@ -482,7 +507,7 @@ impl Ui {
     pub(crate) fn auto_width_of(&self, id: ComponentId) -> Option<f32> {
         let cb = self.cb(id)?;
         let scale = cb.scale();
-        let padding = cb.padding();
+        let padding = self.layout_padding(id);
         let gap = self.component(id).and_then(|c| c.layout_hooks()).map_or(0.0, |l| l.dock_gap()) * cb.spacing_scale();
         let (mut sides, mut side_count, mut widest) = (0.0f32, 0usize, 0.0f32);
         for &child in self.children(id) {
@@ -536,7 +561,13 @@ impl Ui {
             return Some(h.ceil());
         }
         let cb = self.cb(id)?;
-        let padding = cb.padding();
+        // Um controle que não é contêiner, sem filhos e sem `auto_height`, não tem o que medir:
+        // fica com a altura declarada (a conta de contêiner dava 0, e o rádio sumia no fluxo).
+        let container = self.component(id).and_then(|c| c.layout_hooks()).is_some_and(|l| l.holds_children());
+        if !container && self.children(id).is_empty() {
+            return None;
+        }
+        let padding = self.layout_padding(id);
         let inner = width - padding.horizontal();
         let mut total = padding.vertical();
         let gap = self.component(id).and_then(|c| c.layout_hooks()).map_or(0.0, |l| l.dock_gap()) * cb.spacing_scale();

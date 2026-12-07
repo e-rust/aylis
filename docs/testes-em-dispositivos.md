@@ -183,6 +183,28 @@ campos).
 | Coreano (a sílaba montada letra a letra) e o árabe (da direita para a esquerda) | IME do sistema | o mesmo, com o form espelhado no árabe |
 | Botão com `accessible_name` (o relatório do Tabernáculo, C29) | Narrador e NVDA, TalkBack, VoiceOver | o leitor diz o `accessible_name`, e não o texto ou o ícone do botão |
 
+**Roteiro do Narrador (Windows), para ouvir**
+
+O que a UI Automation entrega já é conferido sem ouvir: o teste `ui_automation` (janela real,
+`cargo test -p aylis-platform-winit --features cpu --test ui_automation`) lê o tipo, o nome, o
+valor e o AutomationId de um rótulo, um campo, uma caixa, um deslizante e um botão, e escreve,
+marca, desliza, clica e muda o foco pelos padrões; o `keyboard_only` (`aylis-controls`) faz o
+caminho só pelo teclado. Falta ouvir, com o Narrador (Ctrl+Win+Enter liga e desliga):
+
+1. Abrir a `Galeria` (ou o `IBGE`). O Narrador diz o título da janela.
+2. Tab por todos os controles. Cada um diz o nome e o papel ("Salvar, botão"; "Aceito os
+   termos, caixa de seleção, desmarcada"); o campo vazio diz a dica (`placeholder`).
+3. Num `Edit`, digitar: o Narrador repete as letras; Caps+setas leem o texto.
+4. Espaço numa `CheckBox`: diz "marcada"/"desmarcada". Setas num grupo de `RadioButton`: passa
+   ao próximo, marca e diz o nome.
+5. Setas num `TrackBar`: diz o valor novo. Setas num `ListBox` e num `ComboBox`: diz o item.
+6. Caps+Espaço (modo de verificação) e as setas: o Narrador anda pelos controles sem o Tab,
+   inclusive pelos rótulos.
+7. Abrir uma caixa do `message_dlg`: o texto é lido e o foco volta ao fechar.
+8. O mesmo com o NVDA (Insert como tecla do leitor), se der.
+
+Anotar o que o leitor disse de diferente do esperado, com o controle e a tecla.
+
 **Do relatório do Tabernáculo (12/11), fora do Windows**
 
 - O vídeo por endereço (`file` com `https://`), W11: no Linux pelo `uridecodebin` do GStreamer, no

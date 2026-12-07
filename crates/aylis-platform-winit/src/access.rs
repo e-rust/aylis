@@ -299,9 +299,9 @@ fn build(ui: &Ui, id: ComponentId, scale: f64, out: &mut Vec<(NodeId, Node)>) {
     let label = ["caption", "text", "title", "placeholder"].iter().find_map(|p| text_prop(ui, id, p));
     match role {
         Role::TextInput | Role::MultilineTextInput => {
-            if let Some(v) = text_prop(ui, id, "text").or_else(|| text_prop(ui, id, "date")).or_else(|| text_prop(ui, id, "time")) {
-                node.set_value(v);
-            }
+            // Vazio também: sem valor, a UI Automation não dá o `ValuePattern`, e o leitor de
+            // tela não consegue escrever no campo.
+            node.set_value(text_prop(ui, id, "text").or_else(|| text_prop(ui, id, "date")).or_else(|| text_prop(ui, id, "time")).unwrap_or_default());
             if let Some(p) = text_prop(ui, id, "placeholder") {
                 node.set_label(p);
             }
@@ -497,6 +497,21 @@ mod tests {
         assert_eq!(toggled(&ui, plain), None, "o botão comum");
         ui.set_prop(toggle, "checked", true).unwrap();
         assert_eq!(toggled(&ui, toggle), Some(Toggled::True), "marcado");
+    }
+
+    /// O campo vazio tem valor (vazio): sem ele, a UI Automation não dá o `ValuePattern`, e o
+    /// leitor de tela não escreve no campo.
+    #[test]
+    fn the_empty_field_has_a_value_to_write_into() {
+        let mut ui = Ui::new();
+        aylis_controls::register(&mut ui);
+        let form = ui.add_root(Form::new("Cadastro", 600.0, 400.0));
+        let edit = ui.add(aylis_controls::Edit::new(""), form);
+        ui.layout();
+        let update = tree(&ui, form, 1.0);
+        let node = update.nodes.iter().find(|(n, _)| *n == node_id(edit)).map(|(_, n)| n).unwrap();
+        assert_eq!(node.value(), Some(""));
+        assert!(node.supports_action(Action::SetValue));
     }
 
     /// Uma tela com `labels` rótulos (em painéis de 100) e um grid de `rows` registros.

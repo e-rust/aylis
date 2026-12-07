@@ -182,5 +182,6 @@
   "Não foi possível trocar o executável: {0}": "এক্সিকিউটেবল প্রতিস্থাপন করা গেল না: {0}",
   "A chave não pode ser vazia.": "কী খালি হতে পারে না।",
   "Este aparelho não tem onde guardar os dados do app.": "এই ডিভাইসে অ্যাপের ডেটা রাখার জায়গা নেই।",
-  "O navegador não deixa guardar dados desta página.": "ব্রাউজার এই পৃষ্ঠাকে ডেটা সংরক্ষণ করতে দেয় না।"
+  "O navegador não deixa guardar dados desta página.": "ব্রাউজার এই পৃষ্ঠাকে ডেটা সংরক্ষণ করতে দেয় না।",
+  "Não foi possível abrir o instalador: {0}": "ইনস্টলার খোলা যায়নি: {0}"
 }

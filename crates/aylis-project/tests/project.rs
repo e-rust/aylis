@@ -179,7 +179,7 @@ fn renderer_per_platform_goes_to_cargo_toml() {
     assert!(!codegen::sync_cargo(&project).unwrap(), "nada mudou");
     let reopened = Project::open(&project.path).unwrap();
     assert_eq!(reopened.render().windows, RenderChoice::Gpu);
-    assert_eq!(reopened.render().ios, RenderChoice::Cpu);
+    assert_eq!(reopened.render().ios, RenderChoice::Auto, "no iOS, o Metal (o automático) é o padrão");
 
     // Projeto de antes da opção: Skia em todo lugar, Cargo.toml do jeito que estava.
     let legacy: Project = serde_json::from_str(r#"{"aylis_project":1,"name":"Velho","main_form":"f","forms":[]}"#).unwrap();

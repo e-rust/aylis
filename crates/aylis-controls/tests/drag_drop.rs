@@ -279,3 +279,33 @@ fn a_label_drags_without_turning_hit_test_on() {
     ui.pointer_up(form, at(350.0, 30.0));
     assert_eq!(events.borrow().as_slice(), ["on_drag_drop item-1"]);
 }
+
+/// O contorno de destino (2 px na cor `primary`) aparece sobre quem aceita soltar e some com o
+/// `drop_outline` desligado: o app mostra o próprio destino (item 105 de um app).
+#[test]
+fn the_drop_outline_can_be_turned_off() {
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    let form = ui.add_root(Form::new("t", 600.0, 300.0));
+    let source = panel(&mut ui, form, 10.0);
+    let target = panel(&mut ui, form, 200.0);
+    ui.control_mut(source).unwrap().set_draggable(true);
+    ui.control_mut(target).unwrap().set_accepts_drops(true);
+    ui.on(source, "on_drag_start", |ui, _, _| ui.begin_drag("x", ""));
+    ui.layout();
+    let primary = ui.theme().color("primary");
+    let outlines = |ui: &mut Ui| {
+        let mut canvas = pages::RecordingCanvas::new(None);
+        ui.paint(form, &mut canvas);
+        canvas.ops.iter().filter(|op| matches!(op, pages::Op::StrokeRect { color, width, .. } if *color == primary && *width == 2.0)).count()
+    };
+    assert_eq!(ui.get_prop(target, "drop_outline"), Ok(PropValue::Bool(true)), "ligado por padrão");
+    ui.pointer_down(form, at(50.0, 50.0));
+    ui.pointer_move(form, at(120.0, 50.0));
+    ui.pointer_move(form, at(250.0, 50.0));
+    assert_eq!(outlines(&mut ui), 1, "o destino ganha o contorno");
+    ui.set_prop(target, "drop_outline", false).unwrap();
+    assert_eq!(outlines(&mut ui), 0, "desligado, o app desenha o destino");
+    assert_eq!(ui.drag_view(form).map(|v| v.2), Some(Some(target)), "e continua sendo o destino");
+    ui.pointer_up(form, at(250.0, 50.0));
+}

@@ -1224,7 +1224,7 @@ fn generator(language: Language, m: &Model) -> Out {
 /// 37: o conjunto com tipo do framework (`Anchors`, `EmojiGroups`) lido pelo `PropType` dele, e
 /// não pelo `to_anchors` (01/12).
 /// 38: o `on_paste` virou evento-pergunta (o handler responde se cola) (01/12).
-const GENERATOR_VERSION: u32 = 38;
+const GENERATOR_VERSION: u32 = 39;
 
 /// Entre os pedaços de um arquivo (os laços do gerador), nos arquivos das linguagens que juntam.
 const SEP: &str = "\u{1e}\n";

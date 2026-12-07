@@ -13,6 +13,44 @@ leitor NFC, um aparelho Bluetooth, um controle, um Mac, uma placa NVIDIA, outro 
 depois; os itens feitos que só esperam a confirmação dele são conferidos primeiro, pelo
 [roteiro de conferência](roteiro-de-conferencia.md), e saem daqui para os concluídos.
 
+**Os pedidos de 07/12/2026 para a 0.18.1 (de dois apps)**
+
+Feito, esperando a conferência (roteiro, itens 258 a 262). Pedidos de um app de chat e de um app
+de formulários, decididos item a item pelo autor:
+
+- **Layout:** o `RadioButton` e o `Switch` medem a altura com `auto_size`; um controle folha sem
+  `auto_height` fica com a altura declarada (antes, 0); a medida passa pelo `clamp_height`. O
+  `padding` do estilo de um contêiner no tema vale no layout quando o form não põe a propriedade
+  (`Ui::layout_padding`).
+- **Texto:** o U+00A0 volta a não quebrar linha (regressão da 0.18.0); o `Label` com `markup`
+  segue o `line_height` e o `max_lines`; o `insert_text` (Edit, Memo, MemoCode) e o `sel_text`
+  disparam o `on_change` e o `auto_size`, sem laço (`Ui::in_handler`); a lista de sugestões do
+  `Memo` sai no `ctx.overlay`.
+- **Controles:** `drop_outline` em todo controle; o `scroll_bar: always` só desenha a barra
+  quando rola; a busca do `EmojiPicker` é um `Edit`; o `DocViewer` seleciona e copia (PDF,
+  planilha, DOCX/ODT: mouse, teclado, Ctrl+C/A, menu); o `MessageDialog.danger` e o
+  `confirm_with_icon`; o `Clipboard.copy_files`/`paste_files`; o `current_frame` do `VideoPlayer`
+  liga o `cpu_only` só para aquele quadro.
+- **`VirtualList`:** o `refresh` pedido de dentro do próprio handler fica guardado e é feito no
+  fim; o `max_width` do modelo limita e centra as linhas; a rolagem pedida (`scroll_to_item`, a
+  âncora do `insert_items`/`refresh`) é refeita depois da medida; `index_at_point` público.
+- **`Markdown`:** a faixa e o "Visualizar"/"Código" nos blocos do `code_renderers`
+  (`code_renderer_header`); o separador do csv (`csv_separator`, `auto` descobre); o `mention:`
+  dentro da prévia `md` é link comum; o `link_at_point` antes da primeira pintura.
+- **Janelas e sistema:** a janela sem barra não trava o arrasto (a marca do winit limpa antes de
+  cada pedido; conferir de novo ao subir o winit); o `Close` do form principal passa pelo
+  `on_close_query`; o `on_second_instance` é pergunta (`GENERATOR_VERSION` 39); o "não perturbe"
+  consultado a cada 5 s só enquanto alguém ouve; a feature `opus` no crate `aylis`.
+- **Acessibilidade:** o teste `ui_automation` (janela real e cliente UIA) e o
+  `keyboard_only`; o campo vazio passou a ter `ValuePattern`; as setas do `RadioButton` andam no
+  grupo. Ouvir com o Narrador: `testes-em-dispositivos.md`.
+- **`Updater`:** o manifesto com `installer` (NSIS/Inno/MSI em silêncio, `/RELAUNCH`, UAC para o
+  MSI) e com `files` (troca um a um, com volta); a publicação grava os dois.
+- **Não conferido:** o script Inno com o `/RELAUNCH` não foi compilado (o ISCC não está nesta
+  máquina; o NSIS foi, com o `makensis`); a atualização pelo instalador com o UAC real não rodou
+  de ponta a ponta; a documentação traduzida do `Updater` espera o próximo `aylis-tool docs`.
+- **iOS:** o `Auto` (Metal, senão CPU) virou o padrão do iOS, como decidido no merge do PR #1.
+
 **Os emoji do Unicode 16 e 17 no Windows de 06/12/2026 (pedido pelo NoOBS)**
 
 Feito, esperando a conferência (roteiro, item 256): U+1FAE9 (Unicode 16) e U+1FAEA (Unicode 17)
@@ -41,10 +79,15 @@ Feito, esperando a conferência (roteiro, itens 251 a 255):
 - **A Landing guarda o idioma** escolhido no seletor (`stoPreferencias`), e ele vale sobre o do
   navegador na próxima visita. Conferido no navegador; publicado no site com a 0.18.0, com o
   link traduzido e o recorte novo do `<iframe>` (no ar, o `clip-path` já sai como polígono; no
-  layout atual a lista de idiomas não chega a cruzar o lingote em nenhuma largura). Visto no ar:
-  por volta de 600 px de largura o botão Experimentar desce para a segunda linha e o `<iframe>` do
-  lingote cobre a parte de baixo dele (não é popup, então o recorte não pega: é o layout da
-  Landing).
+  layout atual a lista de idiomas não chega a cruzar o lingote em nenhuma largura).
+- **O menu do topo da Landing numa linha só** (07/12, visto no ar com a 0.18.0): por volta de
+  600 px, o Experimentar descia para a segunda linha, saía do topo (altura fixa de 64) e ficava
+  debaixo do `<iframe>` do lingote; no celular, até 450, o Documentação fazia o mesmo. A causa era
+  o logo ocupar a largura padrão do Label (120), e não a do texto. Agora o `lblLogo` tem
+  `auto_size`, e a vista `phone` diminui o logo (24), o padding do topo e os dois itens (idioma
+  124, documentação 136). O menu cabe numa linha de 360 a 1280; em 320 não cabem os dois lado a
+  lado. Teste: `the_top_menu_stays_in_the_top_bar_at_every_width` (Landing, `tests/pagina.rs`).
+  Falta publicar o site (roteiro, item 257).
 - **O link para um título na página traduzida:** o `#título` vem do original (`#dados`); a
   documentação usa o título da mesma posição na tradução ("Data"). Teste:
   `a_link_to_a_heading_finds_it_in_the_translated_page`. Só há um link assim hoje (Funcionamento →

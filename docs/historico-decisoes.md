@@ -649,3 +649,20 @@ Cinco pedidos para a IDE, decididos com o autor.
 | "Cada idioma escreve as frases de um jeito; a tradução por palavra-chave funciona?" | A chave continua sendo a frase inteira (o modelo do gettext, do Linux e do WordPress), e o mecanismo fica completo nos pontos fracos: o plural pelas regras do CLDR (`tr_plural`), a tradução de um componente só (`@frmX.comp.prop`), a nota para quem traduz, a marca de revisão quando o original muda, os valores de uma mensagem montada que não se traduzem mais (um cliente "Vendas" virava "Sales") e os formatos de número e data de cada idioma (antes, só o inglês e o espanhol tinham os próprios; o resto usava os do Brasil). |
 | As mensagens do Aylis (Sim/Não, validação, grid) | Nos 12 idiomas da IDE, um arquivo por língua lido só quando o idioma é escolhido. |
 | O `tr` nas outras linguagens | Só o Python tinha. Os 7 clientes ganham `tr`, `tr_plural` e `set_language`, e a extração dos textos olha o código das 8 linguagens. |
+
+## 34. Os pedidos de dois apps e o Metal no iOS (07/12)
+
+| Pedido | Decisão |
+|---|---|
+| O padrão do iOS depois do Metal (PR #1) | O `Auto` vira o padrão: Metal, e a CPU se ele não abrir. Os exemplos que gravam `cpu` ficam como estão. |
+| O `RadioButton` com `auto_size` some (altura 0) | Corrigir a causa, nas três partes: o `auto_height` no `RadioButton` e no `Switch`, o controle folha sem `auto_height` com a altura declarada e a medida pelo `clamp_height`. |
+| Os 7 patches de um app de chat (NBSP, janela sem barra, `drop_outline`, `markup`, `scroll_bar: always`, busca do `EmojiPicker`, seleção no `DocViewer`) | Todos refeitos a partir da descrição. O `DocViewer` com o que se espera de um visualizador: mouse, teclado, Ctrl+C/A e o menu, nos três formatos. |
+| Chamar um componente ocupado | Sem mudar a regra de um handler por vez: o `post_to` documentado, a mensagem de ocupado sugerindo-o, e o `refresh` da `VirtualList` de dentro do próprio handler guardado para o fim. |
+| A `VirtualList`: `max_width`, alturas, rolagem que pula, `index_at_point` | A linha centrada no `max_width`; a troca de largura remede; o pedido de rolagem é refeito depois da medida; `index_at_point` com nome no registro. |
+| O `padding` do estilo no tema | O form manda; sem a propriedade, vale o do estilo. |
+| O `Markdown` com blocos do app, csv com `;`, `mention:` na prévia, `link_at_point` | A faixa e a troca ligadas por padrão (`code_renderer_header` desliga); o separador descoberto, ou fixado pelo enum `csv_separator`; link comum na prévia; o layout quando não há pintura. |
+| Conferir com o Narrador | A UI Automation e o teclado com teste (achou o campo vazio sem `ValuePattern`); ouvir fica com o autor, pelo roteiro em `testes-em-dispositivos.md`. |
+| `insert_text`/`sel_text` sem `on_change` | Disparam o `on_change` e o `auto_size`, com trava contra o laço; a propriedade `text` fica como está. |
+| `on_second_instance` com resposta adiada | Vira pergunta, como o `on_close_query` (`GENERATOR_VERSION` 39). |
+| "Não perturbe" em apresentação | Consultado num timer de 5 s só enquanto alguém ouve o evento. |
+| O atualizador com vários arquivos e o instalador | As duas etapas: o instalador em silêncio (NSIS, Inno, MSI com UAC, reabrindo o app) e o manifesto com `files` trocados um a um, com volta. |

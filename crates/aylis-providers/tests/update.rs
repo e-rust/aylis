@@ -121,3 +121,69 @@ fn the_updater_component_reports_through_on_error() {
     assert_eq!(ui.get_prop(updater, "available_version").unwrap(), PropValue::String(String::new()));
     assert!(ui.invoke(updater, "outro", &[]).is_err());
 }
+
+/// O manifesto com o instalador e com os arquivos: os endereços relativos ao manifesto, só
+/// HTTPS, o tipo do instalador conhecido e os caminhos sem `..` nem absolutos.
+#[test]
+fn the_manifest_can_bring_an_installer_or_the_app_files() {
+    let base = "https://downloads.exemplo.com/loja/update.json";
+    let json = manifest_with_installer("2.0.0", "Loja.exe", b"exe", "Loja-2.0.0-setup.exe", b"setup", "nsis", false);
+    let info = parse_manifest(&json, base).unwrap();
+    let installer = info.installer.clone().unwrap();
+    assert_eq!((installer.url.as_str(), installer.kind.as_str(), installer.all_users), ("https://downloads.exemplo.com/loja/Loja-2.0.0-setup.exe", "nsis", false));
+    assert_eq!(installer.sha256, sha256_hex(b"setup"));
+    let json = manifest_with_files("2.0.0", &[("Loja.exe", b"exe"), ("plugins/extra.dll", b"dll")]);
+    let info = parse_manifest(&json, base).unwrap();
+    assert_eq!(info.files.len(), 2);
+    assert_eq!(info.files[1].url, "https://downloads.exemplo.com/loja/plugins/extra.dll");
+    // Só o instalador, sem o `.exe`: vale.
+    let only = format!(r#"{{"version": "2.0.0", "installer": {{"url": "s.msi", "sha256": "{}", "kind": "msi", "all_users": true}}}}"#, sha256_hex(b"m"));
+    assert!(parse_manifest(&only, base).unwrap().installer.unwrap().all_users);
+    // O tipo desconhecido e os caminhos que saem da pasta não valem.
+    let bad_kind = only.replace("\"msi\"", "\"bat\"");
+    assert!(parse_manifest(&bad_kind, base).is_err());
+    for path in ["../fora.dll", "C:/Windows/x.dll", "/raiz.dll", "a/../../b.dll", ""] {
+        assert!(!safe_relative(path), "{path}");
+        let json = format!(r#"{{"version": "2.0.0", "files": [{{"path": "{path}", "url": "x", "sha256": "{}"}}]}}"#, sha256_hex(b"x"));
+        assert!(parse_manifest(&json, base).is_err(), "{path}");
+    }
+    assert!(safe_relative("plugins/sub/x.dll"));
+}
+
+/// Os arquivos trocados um a um; se um falha, os já trocados voltam.
+#[test]
+fn the_app_files_are_swapped_together_or_not_at_all() {
+    let dir = temp_dir("files");
+    let (a, b) = (dir.join("App.exe"), dir.join("extra.dll"));
+    std::fs::write(&a, b"a velho").unwrap();
+    std::fs::write(&b, b"b velho").unwrap();
+    std::fs::write(new_path(&a), b"a novo").unwrap();
+    // O segundo não foi baixado: a troca falha e o primeiro volta.
+    let staged = vec![(a.clone(), new_path(&a)), (b.clone(), new_path(&b))];
+    assert!(swap_files(&staged).is_err());
+    assert_eq!(std::fs::read(&a).unwrap(), b"a velho");
+    assert_eq!(std::fs::read(&b).unwrap(), b"b velho");
+    // Com os dois: trocados, e um arquivo novo (sem antigo) entra também.
+    std::fs::write(new_path(&a), b"a novo").unwrap();
+    std::fs::write(new_path(&b), b"b novo").unwrap();
+    let c = dir.join("novo.dat");
+    std::fs::write(new_path(&c), b"c").unwrap();
+    swap_files(&[(a.clone(), new_path(&a)), (b.clone(), new_path(&b)), (c.clone(), new_path(&c))]).unwrap();
+    assert_eq!(std::fs::read(&a).unwrap(), b"a novo");
+    assert_eq!(std::fs::read(&b).unwrap(), b"b novo");
+    assert_eq!(std::fs::read(&c).unwrap(), b"c");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Os argumentos do modo silencioso de cada instalador (o `/RELAUNCH` reabre o app no
+/// instalador do Aylis).
+#[test]
+fn each_installer_runs_silently() {
+    let setup = std::path::Path::new("C:/tmp/setup.exe");
+    assert_eq!(silent_command("nsis", setup).1, ["/S", "/RELAUNCH"]);
+    assert_eq!(silent_command("inno", setup).1[0], "/VERYSILENT");
+    let (program, args) = silent_command("msi", std::path::Path::new("C:/tmp/a.msi"));
+    assert_eq!(program, std::path::PathBuf::from("msiexec.exe"));
+    assert_eq!(args[0], "/i");
+    assert!(args.contains(&"/qn".to_string()));
+}

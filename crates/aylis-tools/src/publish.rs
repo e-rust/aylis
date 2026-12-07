@@ -320,18 +320,24 @@ fn desktop_rust(project: &Project, options: &Options, out: &Path, control: &Cont
     };
     crate::codesign::apply(&signing, std::slice::from_ref(&dest), true, control, sink)?;
     // O manifesto do `Updater` (depois da assinatura: o SHA-256 é o do `.exe` que vai subir).
-    if cfg!(windows) && aylis_build::used_classes(&project.dir().join("forms")).iter().any(|c| c == "Updater") {
-        let manifest = write_update_manifest(project, &dest)?;
+    // Com os arquivos ao lado do `.exe` (as DLLs), o manifesto leva todos (`files`).
+    let updater = cfg!(windows) && aylis_build::used_classes(&project.dir().join("forms")).iter().any(|c| c == "Updater");
+    if updater {
+        let manifest = write_update_manifest(project, &dest, &extra, None)?;
         sink(Event::Line(format!("{} (suba junto com o executável)", manifest.display()), LineKind::Tool));
     }
     if options.installer && cfg!(windows) {
         // O tipo de instalador do projeto (`publish.windows.installer`): o `.msi` é o padrão.
-        let main = match project.publish.windows.kind() {
-            aylis_project::WindowsInstaller::Msi => windows_installer(project, &dest, &extra, out, control, sink)?,
-            aylis_project::WindowsInstaller::Nsis => win_installer::nsis(project, &dest, &extra, out, control, sink)?,
-            aylis_project::WindowsInstaller::Inno => win_installer::inno(project, &dest, &extra, out, control, sink)?,
+        let (main, kind) = match project.publish.windows.kind() {
+            aylis_project::WindowsInstaller::Msi => (windows_installer(project, &dest, &extra, out, control, sink)?, "msi"),
+            aylis_project::WindowsInstaller::Nsis => (win_installer::nsis(project, &dest, &extra, out, control, sink)?, "nsis"),
+            aylis_project::WindowsInstaller::Inno => (win_installer::inno(project, &dest, &extra, out, control, sink)?, "inno"),
         };
         crate::codesign::apply(&signing, std::slice::from_ref(&main), false, control, sink)?;
+        // O `Updater` roda o instalador em silêncio (o `.msi` instala para todos: o UAC).
+        if updater {
+            write_update_manifest(project, &dest, &extra, Some((&main, kind, kind == "msi")))?;
+        }
         return Ok(Published { main, dir: out.to_path_buf() });
     }
     // No Linux, o pacote de `publish.linux.installer` (o `.deb` por padrão), com o executável e
@@ -1181,13 +1187,32 @@ pub const UPDATE_MANIFEST: &str = "update.json";
 
 /// Grava o manifesto que o `Updater` do app lê (`update.json`, ao lado do `.exe`): a versão
 /// publicada, o nome do `.exe` (relativo ao manifesto: os dois sobem para a mesma pasta), o
-/// SHA-256 e o tamanho.
-pub fn write_update_manifest(project: &Project, exe: &Path) -> Result<PathBuf, String> {
+/// SHA-256 e o tamanho. Com `extra` (os arquivos ao lado do `.exe`), todos vão em `files` (a
+/// atualização troca um a um); com o `installer` (o arquivo, o tipo e se é para todos), o
+/// `Updater` roda o instalador em silêncio.
+pub fn write_update_manifest(project: &Project, exe: &Path, extra: &[PathBuf], installer: Option<(&Path, &str, bool)>) -> Result<PathBuf, String> {
     use sha2::Digest;
-    let bytes = std::fs::read(exe).map_err(|e| format!("{}: {e}", exe.display()))?;
-    let sha256: String = sha2::Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
-    let file = exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let manifest = serde_json::json!({ "aylis_update": 1, "version": project.version(), "url": file, "sha256": sha256, "size": bytes.len() });
+    let read = |p: &Path| -> Result<(String, String, usize), String> {
+        let bytes = std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))?;
+        let sha256: String = sha2::Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+        Ok((p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), sha256, bytes.len()))
+    };
+    let (file, sha256, size) = read(exe)?;
+    let mut manifest = serde_json::json!({ "aylis_update": 1, "version": project.version(), "url": file, "sha256": sha256, "size": size });
+    let dir = exe.parent().unwrap_or(Path::new("."));
+    let beside: Vec<&PathBuf> = extra.iter().filter(|p| p.is_file() && p.parent() == Some(dir)).collect();
+    if !beside.is_empty() {
+        let mut files = vec![serde_json::json!({ "path": file, "url": file, "sha256": sha256, "size": size })];
+        for p in beside {
+            let (name, sha256, size) = read(p)?;
+            files.push(serde_json::json!({ "path": name, "url": name, "sha256": sha256, "size": size }));
+        }
+        manifest["files"] = serde_json::Value::Array(files);
+    }
+    if let Some((setup, kind, all_users)) = installer {
+        let (name, sha256, size) = read(setup)?;
+        manifest["installer"] = serde_json::json!({ "url": name, "sha256": sha256, "size": size, "kind": kind, "all_users": all_users });
+    }
     let path = exe.with_file_name(UPDATE_MANIFEST);
     std::fs::write(&path, serde_json::to_string_pretty(&manifest).unwrap_or_default()).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(path)

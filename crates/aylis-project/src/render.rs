@@ -122,9 +122,8 @@ impl Platform {
         match self {
             Platform::Windows => &[RenderChoice::D2d, RenderChoice::Gpu, RenderChoice::Cpu, RenderChoice::Auto],
             Platform::Linux | Platform::MacOs | Platform::Android => &[RenderChoice::Auto, RenderChoice::Gpu, RenderChoice::Cpu],
-            // No iOS a GPU é a do Metal (o glutin não tem OpenGL lá); a CPU segue o padrão até o
-            // Metal ser conferido em mais aparelhos.
-            Platform::Ios => &[RenderChoice::Cpu, RenderChoice::Auto, RenderChoice::Gpu],
+            // No iOS a GPU é a do Metal (o glutin não tem OpenGL lá).
+            Platform::Ios => &[RenderChoice::Auto, RenderChoice::Gpu, RenderChoice::Cpu],
         }
     }
 
@@ -157,7 +156,7 @@ pub struct RenderOptions {
     pub macos: RenderChoice,
     #[serde(default)]
     pub android: RenderChoice,
-    #[serde(default = "cpu")]
+    #[serde(default)]
     pub ios: RenderChoice,
 }
 
@@ -165,14 +164,11 @@ fn d2d() -> RenderChoice {
     RenderChoice::D2d
 }
 
-fn cpu() -> RenderChoice {
-    RenderChoice::Cpu
-}
-
 impl Default for RenderOptions {
-    /// O recomendado: Direct2D no Windows, Skia automático nas outras.
+    /// O recomendado: Direct2D no Windows, Skia automático nas outras (no iOS, o Metal e, se
+    /// ele não abrir, a CPU).
     fn default() -> Self {
-        Self { windows: RenderChoice::D2d, linux: RenderChoice::Auto, macos: RenderChoice::Auto, android: RenderChoice::Auto, ios: RenderChoice::Cpu }
+        Self { windows: RenderChoice::D2d, linux: RenderChoice::Auto, macos: RenderChoice::Auto, android: RenderChoice::Auto, ios: RenderChoice::Auto }
     }
 }
 

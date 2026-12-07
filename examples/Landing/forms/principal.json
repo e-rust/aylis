@@ -19,7 +19,16 @@
             "padding": [20, 36, 20, 16]
           },
           "pnlTopo": {
-            "padding": [20, 12]
+            "padding": [16, 12]
+          },
+          "lblLogo": {
+            "font_size": 24
+          },
+          "cbxIdioma": {
+            "width": 124
+          },
+          "btnDocumentacao": {
+            "width": 136
           },
           "lblTitulo": {
             "font_size": 30
@@ -153,7 +162,9 @@
             "text": "Aylis",
             "bold": true,
             "color": "#FF8A3D",
+            "width": 90,
             "align": "left",
+            "auto_size": true,
             "font_size": 32
           },
           {

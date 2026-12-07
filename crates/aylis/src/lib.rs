@@ -131,7 +131,7 @@ pub mod prelude {
         CalendarEventClick, CalendarView, CALL_RECORD, Card, CaretStyle, Carousel, Chart, CHART_SERIES,
         ChartKind, ChartSync, ChatBubble, ChatMessage, ChatView, check_rules, CheckBox, Chip, ChipGroup,
         Clipboard, CloseAction, CodeEditor, ColorEdit, ColorPicker, ComboArrow, ComboBox, CommandPalette,
-        Compass, confirm, confirm_with, Conveyor, CropBox, CropSelection, CursorConfine, DataModule, DateEdit, DateTimeEdit,
+        Compass, confirm, confirm_with, confirm_with_icon, Conveyor, CropBox, CropSelection, CursorConfine, DataModule, DateEdit, DateTimeEdit,
         Day, days_in_month, Diagnostic, DialogKind, DirectionPad, Divider, DlgKind, docking, DragImage,
         DrawMode, EasingEditor, Edit, ElectricalSymbol, EmergencyStop, emoji_groups, emoji_list, EmojiGroups, EmojiInfo,
         EmojiPicker, EmptyState, EventCalendar, EventInterceptor, EventRecorder, ExceptionEvent, Expander,
@@ -187,7 +187,7 @@ pub mod prelude {
     #[cfg(feature = "vector")]
     pub use aylis_vector::{Lottie, Svg};
     #[cfg(feature = "markdown")]
-    pub use aylis_markdown::Markdown;
+    pub use aylis_markdown::{CsvSeparator, Markdown};
     #[cfg(feature = "docview")]
     pub use aylis_docview::DocViewer;
     #[cfg(feature = "webview")]

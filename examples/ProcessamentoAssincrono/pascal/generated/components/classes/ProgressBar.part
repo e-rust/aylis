@@ -47,6 +47,8 @@
     procedure SetDraggable(Value: Boolean);
     function GetAcceptsDrops: Boolean;
     procedure SetAcceptsDrops(Value: Boolean);
+    function GetDropOutline: Boolean;
+    procedure SetDropOutline(Value: Boolean);
     function GetAcceptsFiles: Boolean;
     procedure SetAcceptsFiles(Value: Boolean);
     function GetCapturesZoomWheel: Boolean;
@@ -221,6 +223,7 @@
     property CanFocus: Boolean read GetCanFocus write SetCanFocus;
     property Draggable: Boolean read GetDraggable write SetDraggable;
     property AcceptsDrops: Boolean read GetAcceptsDrops write SetAcceptsDrops;
+    property DropOutline: Boolean read GetDropOutline write SetDropOutline;
     property AcceptsFiles: Boolean read GetAcceptsFiles write SetAcceptsFiles;
     property CapturesZoomWheel: Boolean read GetCapturesZoomWheel write SetCapturesZoomWheel;
     property DragData: string read GetDragData write SetDragData;
@@ -526,6 +529,16 @@ end;
 procedure TProgressBar.SetAcceptsDrops(Value: Boolean);
 begin
   SetProp('accepts_drops', TJSONBoolean.Create(Value));
+end;
+
+function TProgressBar.GetDropOutline: Boolean;
+begin
+  Result := GetProp('drop_outline').AsBoolean;
+end;
+
+procedure TProgressBar.SetDropOutline(Value: Boolean);
+begin
+  SetProp('drop_outline', TJSONBoolean.Create(Value));
 end;
 
 function TProgressBar.GetAcceptsFiles: Boolean;

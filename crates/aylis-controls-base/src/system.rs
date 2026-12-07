@@ -741,6 +741,9 @@ pub struct MessageDialog {
     pub captions: String,
     /// Mostra o ícone redondo do tipo à esquerda (o padrão); desligado, só o texto.
     pub show_icon: bool,
+    /// A confirmação de perigo (excluir, apagar): o primeiro botão em vermelho (o estilo
+    /// `danger`), e o Esc e o Enter ficam no outro (não confirma sem querer).
+    pub danger: bool,
 }
 
 impl Default for MessageDialog {
@@ -757,6 +760,7 @@ impl Default for MessageDialog {
             required: false,
             captions: String::new(),
             show_icon: true,
+            danger: false,
         }
     }
 }
@@ -804,7 +808,8 @@ impl MessageDialog {
         };
         let captions: Vec<String> = if d.captions.trim().is_empty() { Vec::new() } else { d.captions.split(';').map(|c| c.trim().to_string()).collect() };
         let captions: Vec<&str> = captions.iter().map(String::as_str).collect();
-        Some(message_box(ui, &title, &text, kind, &buttons, &captions, false, extras, move |ui, result, value| {
+        let danger = d.danger;
+        Some(message_box(ui, &title, &text, kind, &buttons, &captions, danger, extras, move |ui, result, value| {
             if let (Some(value), true) = (value, matches!(result, ModalResult::Ok | ModalResult::Yes)) {
                 if let Some(d) = ui.get_mut::<MessageDialog>(id) {
                     d.value = value;
@@ -832,7 +837,8 @@ impl Component for MessageDialog {
         value: String => "Data",
         required: bool => "Behavior",
         captions: String as List => "Appearance",
-        show_icon: bool => "Appearance";
+        show_icon: bool => "Appearance",
+        danger: bool => "Appearance";
         events: on_close: aylis_core::ModalResult
     }
 }
@@ -932,8 +938,23 @@ pub fn confirm(ui: &mut Ui, title: &str, text: &str, ok: &str, danger: bool, on_
 /// O [`confirm`] com os textos dos dois botões na ordem (`["Excluir", "Manter"]`): o que
 /// faltar ou vier vazio fica com o padrão (OK e Cancelar). `on_close` recebe `true` no primeiro.
 pub fn confirm_with(ui: &mut Ui, title: &str, text: &str, captions: &[&str], danger: bool, on_close: impl FnOnce(&mut Ui, bool) + 'static) -> ComponentId {
+    confirm_with_icon(ui, title, text, captions, danger, true, on_close)
+}
+
+/// O [`confirm_with`] escolhendo se o ícone redondo aparece (`show_icon` desligado: só o
+/// texto e os botões, como numa folha de confirmação do celular).
+pub fn confirm_with_icon(
+    ui: &mut Ui,
+    title: &str,
+    text: &str,
+    captions: &[&str],
+    danger: bool,
+    show_icon: bool,
+    on_close: impl FnOnce(&mut Ui, bool) + 'static,
+) -> ComponentId {
     let kind = if danger { DlgKind::Warning } else { DlgKind::Confirmation };
-    message_box(ui, title, text, kind, &[ModalResult::Ok, ModalResult::Cancel], captions, danger, BoxExtras::default(), move |ui, r, _| {
+    let extras = BoxExtras { hide_icon: !show_icon, ..Default::default() };
+    message_box(ui, title, text, kind, &[ModalResult::Ok, ModalResult::Cancel], captions, danger, extras, move |ui, r, _| {
         on_close(ui, r == ModalResult::Ok)
     })
 }

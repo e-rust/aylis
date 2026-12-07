@@ -114,7 +114,8 @@ Como o Direct2D faz o que não tem pronto:
 
 Cada projeto escolhe o renderizador **por plataforma**. Os projetos novos vêm com o
 recomendado: **Direct2D no Windows** e Skia automático (GPU, senão CPU) no Linux, macOS
-e Android. No iOS, por enquanto, só existe o Skia CPU.
+e Android. No iOS, a GPU é a do Metal (feature `skia-metal`, que a IDE põe para o `gpu` e
+o `auto` do iOS); o `auto` cai para o Skia CPU se o Metal não abrir.
 
 - **Na IDE:** ao criar o projeto (Novo projeto) e depois em Projeto → Opções. Cada
   escolha mostra o que esperar: tamanho do executável, tempo de quadro e memória

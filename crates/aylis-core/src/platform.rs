@@ -1358,23 +1358,50 @@ impl crate::Ui {
     /// argumento inteiro) **antes** de a janela vir para a frente, e pode recusar (o erro do
     /// handler, ou `ui.refuse("")`): o app que trata a abertura sem mostrar nada. Sem recusa, a
     /// janela ativa (ou a principal) vem para a frente, como o `Show` (a escondida na bandeja
-    /// também aparece). Um handler do backend, que responde depois, não segura a janela. Os
-    /// argumentos vêm de outro processo do mesmo usuário: o app valida o que usa.
+    /// também aparece). O handler do backend, que responde depois, também recusa: a janela
+    /// espera a resposta. Os argumentos vêm de outro processo do mesmo usuário: o app valida o
+    /// que usa.
     pub fn fire_second_instance(&mut self, args: Vec<String>) {
+        use std::cell::Cell;
+        use std::rc::Rc;
         self.extension::<SecondInstanceArgs>().0 = args.clone();
         let list = crate::EventArgs::List(args);
         let mut show = true;
+        let mut deferred = Vec::new();
         for app in self.components().filter(|&c| self.class_name(c) == Some("ApplicationEvents")).collect::<Vec<_>>() {
-            if let crate::question::Asked::Answered(answer) = self.ask(app, "on_second_instance", &list) {
-                show &= !answer.is_refused();
+            match self.ask(app, "on_second_instance", &list) {
+                crate::question::Asked::Answered(answer) => show &= !answer.is_refused(),
+                crate::question::Asked::Deferred(token) => deferred.push(token),
             }
         }
-        if show {
-            if let Some(form) = self.active_form().or_else(|| self.main_form()).filter(|f| self.is_open(*f)) {
-                self.window_command(form, crate::WindowCommand::Show);
-            }
+        if !show {
+            return self.process_events();
+        }
+        if deferred.is_empty() {
+            self.show_for_second_instance();
+            return self.process_events();
+        }
+        // Mostra quando a última resposta chegar, se nenhuma recusou.
+        let left = Rc::new(Cell::new(deferred.len()));
+        let refused = Rc::new(Cell::new(false));
+        for token in deferred {
+            let (left, refused) = (left.clone(), refused.clone());
+            self.on_answer(token, move |ui, answer| {
+                refused.set(refused.get() || answer.is_refused());
+                left.set(left.get() - 1);
+                if left.get() == 0 && !refused.get() {
+                    ui.show_for_second_instance();
+                }
+            });
         }
         self.process_events();
+    }
+
+    /// A janela ativa (ou a principal) vem para a frente, pela outra abertura do app.
+    fn show_for_second_instance(&mut self) {
+        if let Some(form) = self.active_form().or_else(|| self.main_form()).filter(|f| self.is_open(*f)) {
+            self.window_command(form, crate::WindowCommand::Show);
+        }
     }
 
     /// Na segunda abertura, a lista que vai para a primeira no lugar dos argumentos da linha

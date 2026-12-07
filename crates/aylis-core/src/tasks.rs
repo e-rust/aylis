@@ -21,7 +21,9 @@ use crate::ui::Ui;
 
 impl Poster {
     /// Como [`post`](Self::post), ligado a `owner`: se ele foi liberado até lá, `job` é
-    /// descartado.
+    /// descartado. É também o caminho para chamar um componente ocupado (de dentro de um
+    /// handler dele, o `invoke` e o `send_message` são recusados): `job` roda depois que o
+    /// handler termina (veja `docs/threads.md`).
     pub fn post_to(&self, owner: ComponentId, job: impl FnOnce(&mut Ui) + Send + 'static) {
         self.post(move |ui| {
             if ui.contains(owner) {

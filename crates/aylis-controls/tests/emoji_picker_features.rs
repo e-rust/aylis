@@ -199,3 +199,25 @@ fn group_icons_and_empty_text_come_from_properties() {
     assert!(drawn.iter().any(|t| t == "★"));
     assert!(drawn.iter().any(|t| t == "🧑") && drawn.iter().any(|t| t == "🐻"), "os não dados seguem os de sempre");
 }
+
+#[test]
+fn the_search_is_an_edit_that_drives_the_filter() {
+    let (mut ui, form, picker) = picker();
+    aylis_controls::register(&mut ui);
+    ui.show(form).unwrap();
+    // Com o foco, o campo da busca nasce dentro do seletor e fica com o teclado.
+    assert!(ui.set_focus(picker));
+    let edit = ui.focused(form).expect("o campo ficou com o foco");
+    assert_eq!(ui.parent(edit), Some(picker));
+    assert_eq!(ui.class_name(edit), Some("Edit"));
+    // O que se digita no campo vira o `filter` (e a grade filtra).
+    ui.text_input(form, "gato");
+    assert_eq!(ui.get::<EmojiPicker>(picker).unwrap().filter, "gato");
+    // O `filter` mudado pelo código aparece no campo.
+    ui.set_prop(picker, "filter", "cão").unwrap();
+    assert_eq!(ui.get_prop(edit, "text").unwrap(), PropValue::String("cão".into()));
+    // Esc apaga a busca.
+    ui.key_down(form, KeyEvent { key: Key::Escape, ..Default::default() });
+    assert_eq!(ui.get::<EmojiPicker>(picker).unwrap().filter, "");
+    assert_eq!(ui.children(picker), [edit], "um campo só, reaproveitado");
+}

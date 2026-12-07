@@ -149,10 +149,15 @@ impl App {
                 }
                 WindowCommand::ToggleMaximize => window.set_maximized(!window.is_maximized()),
                 WindowCommand::StartDrag => {
+                    // No Windows, pelo próprio sistema (`win32::start_os_drag`: a marca do winit
+                    // travava a janela).
+                    #[cfg(windows)]
+                    win32::start_os_drag(window, windows::Win32::UI::WindowsAndMessaging::HTCAPTION);
+                    #[cfg(not(windows))]
                     let _ = window.drag_window();
                 }
                 WindowCommand::StartResize(edge) => {
-                    let _ = window.drag_resize_window(match edge {
+                    let direction = match edge {
                         ResizeEdge::Left => D::West,
                         ResizeEdge::Right => D::East,
                         ResizeEdge::Top => D::North,
@@ -161,7 +166,11 @@ impl App {
                         ResizeEdge::TopRight => D::NorthEast,
                         ResizeEdge::BottomLeft => D::SouthWest,
                         ResizeEdge::BottomRight => D::SouthEast,
-                    });
+                    };
+                    #[cfg(windows)]
+                    win32::start_os_drag(window, win32::resize_hit(direction));
+                    #[cfg(not(windows))]
+                    let _ = window.drag_resize_window(direction);
                 }
                 WindowCommand::SetTopmost(on) => {
                     window.set_window_level(if on { winit::window::WindowLevel::AlwaysOnTop } else { winit::window::WindowLevel::Normal });

@@ -436,8 +436,8 @@ pub(crate) struct Frames {
     pub(crate) hdr: bool,
     /// A correção de cor (as propriedades `color_*` do player; `None`: nenhuma).
     pub(crate) grade: Option<std::sync::Arc<crate::ColorGrade>>,
-    /// O app pediu os pixels ([`VideoPlayer::current_frame`](crate::VideoPlayer::current_frame))
-    /// ou o canvas recusou a textura: quadros na CPU daqui em diante.
+    /// O app pinta os pixels (o [`VideoPlayer::current_frame`](crate::VideoPlayer::current_frame)
+    /// com `show_video` desligado) ou o canvas recusou a textura: quadros na CPU daqui em diante.
     pub(crate) cpu_only: bool,
 }
 

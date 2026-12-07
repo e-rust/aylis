@@ -1309,6 +1309,24 @@ impl Theme {
         reach
     }
 
+    /// O `padding` do estilo das classes `classes` (com a variante), sem os estados: o que o
+    /// layout dos filhos de um contêiner usa quando o form não põe o dele. Sem resolver o estilo
+    /// inteiro (o layout chama para cada contêiner).
+    pub fn style_padding(&self, classes: &[&str], variant: &str) -> Option<Bounds> {
+        let mut padding = None;
+        for class in classes.iter().rev() {
+            if let Some(p) = self.styles.get(*class).and_then(|s| s.base.padding) {
+                padding = Some(p);
+            }
+            if !variant.is_empty() {
+                if let Some(p) = self.styles.get(&format!("{class}.{variant}")).and_then(|s| s.base.padding) {
+                    padding = Some(p);
+                }
+            }
+        }
+        padding
+    }
+
     pub fn resolve(&self, classes: &[&str], variant: &str, state: ControlState) -> ResolvedStyle {
         let mut layers: Vec<&Style> = Vec::new();
         for class in classes.iter().rev() {

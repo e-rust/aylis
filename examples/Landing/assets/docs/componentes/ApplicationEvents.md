@@ -33,7 +33,7 @@ Os eventos da aplicação inteira, num componente não visual de qualquer form: 
 | `on_key_press` | — | — | sim: `key` |
 | `on_exception` | — | — |  |
 | `on_terminate` | — | — |  |
-| `on_second_instance` | — | — |  |
+| `on_second_instance` | — | — | sim (recusar com a exceção) |
 | `on_notification` | — | — |  |
 | `on_suspend` | — | — |  |
 | `on_resume` | — | — |  |

@@ -124,6 +124,13 @@ pub fn no_line_end(c: char) -> bool {
     "（［｛〔〈《「『【〘〖〝‘“([{".contains(c)
 }
 
+/// Um espaço onde a linha pode quebrar: os espaços menos os que não quebram (U+00A0, U+2007,
+/// U+202F e U+2060), que seguram as palavras juntas e o recuo no começo da linha (a 0.18.0
+/// quebrava em qualquer `is_whitespace`, e o recuo feito com U+00A0 sumia).
+pub fn breaking_space(c: char) -> bool {
+    c.is_whitespace() && !matches!(c, '\u{A0}' | '\u{2007}' | '\u{202F}' | '\u{2060}')
+}
+
 /// Dá para quebrar a linha antes de `chars[i]`? Depois de um espaço e, na escrita sem espaços
 /// ([`breaks_anywhere`]), entre dois caracteres, menos antes do que não começa linha e depois
 /// do que não termina.
@@ -132,10 +139,10 @@ pub fn break_before(chars: &[char], i: usize) -> bool {
         return false;
     }
     let (a, b) = (chars[i - 1], chars[i]);
-    if b.is_whitespace() {
+    if breaking_space(b) {
         return false;
     }
-    if a.is_whitespace() {
+    if breaking_space(a) {
         return true;
     }
     (breaks_anywhere(a) || breaks_anywhere(b)) && !no_line_start(b) && !no_line_end(a)
@@ -197,7 +204,7 @@ pub fn wrap_ranges(line: &str, width: f32, measure: &mut dyn FnMut(&str) -> f32)
             fits_end = lo.max(start + 1);
         } else {
             // Os espaços depois da última palavra ficam nesta linha.
-            while fits_end < chars.len() && chars[fits_end].is_whitespace() {
+            while fits_end < chars.len() && breaking_space(chars[fits_end]) {
                 fits_end += 1;
             }
         }
@@ -339,6 +346,16 @@ mod tests {
         // No meio do texto latino, nada muda; entre o latino e o ideograma, pode quebrar.
         assert_eq!(break_pieces("Aylis は Rust の"), ["Aylis ", "は ", "Rust ", "の"]);
         assert_eq!(break_pieces("配置(Align)、テーマ"), ["配", "置", "(Align)、", "テー", "マ"]);
+    }
+
+    /// O espaço que não quebra (U+00A0, U+2007, U+202F) segura o que está dos dois lados: o
+    /// recuo no começo da linha fica com a palavra, e "10 km" não se separa.
+    #[test]
+    fn the_no_break_space_is_not_a_break_point() {
+        assert_eq!(break_pieces("\u{A0}\u{A0}recuado"), ["\u{A0}\u{A0}recuado"]);
+        assert_eq!(break_pieces("a 10\u{202F}km b"), ["a ", "10\u{202F}km ", "b"]);
+        assert_eq!(break_pieces("1\u{2007}000"), ["1\u{2007}000"]);
+        assert_eq!(layout_lines("aa 10\u{A0}km", 4.0, 10, true, Trimming::None, &mut m), ["aa", "10\u{A0}k", "m"]);
     }
 
     #[test]

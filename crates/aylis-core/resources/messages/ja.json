@@ -182,5 +182,6 @@
   "Não foi possível trocar o executável: {0}": "実行ファイルを置き換えられませんでした: {0}",
   "A chave não pode ser vazia.": "キーを空にすることはできません。",
   "Este aparelho não tem onde guardar os dados do app.": "このデバイスにはアプリのデータを保存する場所がありません。",
-  "O navegador não deixa guardar dados desta página.": "ブラウザーがこのページのデータ保存を許可していません。"
+  "O navegador não deixa guardar dados desta página.": "ブラウザーがこのページのデータ保存を許可していません。",
+  "Não foi possível abrir o instalador: {0}": "インストーラーを開けませんでした: {0}"
 }

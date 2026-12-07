@@ -111,3 +111,69 @@ fn a_grid_and_a_flow_take_the_height_of_what_they_arrange() {
     let h = ui.bounds(flow).unwrap().height;
     assert!((120.0..=160.0).contains(&h), "2 por linha em 900: 3 linhas de 40 e os vãos, veio {h}");
 }
+
+/// Rádios criados em código num `FlowLayout` com `auto_size` dentro de um painel com
+/// `auto_size`: o painel cresce uma linha de rádios (o rádio media 0 e ficava por cima do
+/// texto de cima; pedido de um app).
+#[test]
+fn radio_buttons_in_an_auto_size_flow_take_their_line() {
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    let form = ui.add_root(Form::new("t", 400.0, 300.0));
+    let panel = ui.create("Panel", Some(form)).unwrap();
+    ui.set_prop(panel, "align", "top").unwrap();
+    ui.set_prop(panel, "auto_size", true).unwrap();
+    ui.control_mut(panel).unwrap().set_padding([12.0, 6.0, 12.0, 6.0]);
+    let label = ui.create("Label", Some(panel)).unwrap();
+    ui.set_prop(label, "text", "Escolha o canal:").unwrap();
+    ui.set_prop(label, "align", "top").unwrap();
+    ui.set_prop(label, "auto_size", true).unwrap();
+    let flow = ui.create("FlowLayout", Some(panel)).unwrap();
+    ui.set_prop(flow, "align", "top").unwrap();
+    ui.set_prop(flow, "auto_size", true).unwrap();
+    let mut radios = Vec::new();
+    for n in 1..=4 {
+        let r = ui.create("RadioButton", Some(flow)).unwrap();
+        ui.set_prop(r, "auto_size", true).unwrap();
+        ui.set_prop(r, "text", format!("Canal {n}")).unwrap();
+        radios.push(r);
+    }
+    ui.layout();
+    let radio = ui.bounds(radios[0]).unwrap();
+    assert!(radio.height >= 14.0, "o rádio tem a altura de uma linha: {radio:?}");
+    let (label_h, flow_h) = (ui.bounds(label).unwrap().height, ui.bounds(flow).unwrap().height);
+    assert!(flow_h >= radio.height, "o fluxo tem a linha dos rádios: {flow_h}");
+    assert_eq!(ui.bounds(panel).unwrap().height, 12.0 + label_h + flow_h, "o painel cresce com os rádios");
+    // A `min_height` segura a medida do `auto_size`, e a `max_height` a limita.
+    ui.set_prop(radios[0], "min_height", 40.0).unwrap();
+    ui.layout();
+    assert_eq!(ui.bounds(radios[0]).unwrap().height, 40.0);
+}
+
+/// Todo controle sem filhos com `auto_size` e um texto ocupa altura: quem não mede a própria
+/// altura (`LayoutHooks::auto_height`) cai na conta de contêiner e mede 0 (o `RadioButton` e o
+/// `Switch` mediam; agora um controle que não é contêiner fica com a altura declarada). Os
+/// contêineres vazios (`LayoutHooks::holds_children`) medem 0 de propósito.
+#[test]
+fn every_leaf_control_with_auto_size_has_a_height() {
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    let classes: Vec<&'static str> = ui.registry().iter().map(|c| c.name).filter(|n| *n != "Form").collect();
+    let mut zero = Vec::new();
+    for class in classes {
+        let form = ui.add_root(Form::new("t", 600.0, 400.0));
+        let Ok(id) = ui.create(class, Some(form)) else { continue };
+        if ui.control(id).is_none() || ui.set_prop(id, "align", "top").is_err() || ui.set_prop(id, "auto_size", true).is_err() {
+            continue;
+        }
+        let _ = ui.set_prop(id, "text", "Canal");
+        let _ = ui.set_prop(id, "caption", "Canal");
+        ui.layout();
+        let container = ui.component(id).and_then(|c| c.layout_hooks()).is_some_and(|l| l.holds_children());
+        // A `VirtualList` mede as próprias linhas: vazia, 0 é a medida dela.
+        if !container && class != "VirtualList" && ui.children(id).is_empty() && ui.bounds(id).is_some_and(|b| b.height == 0.0) {
+            zero.push(class);
+        }
+    }
+    assert!(zero.is_empty(), "medem 0 com auto_size: {zero:?}");
+}

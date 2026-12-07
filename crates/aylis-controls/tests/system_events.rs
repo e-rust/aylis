@@ -37,6 +37,9 @@ fn names(log: &Log) -> Vec<String> {
 struct FakeDesktop {
     idle: Arc<Mutex<f64>>,
     dragged: Arc<Mutex<Vec<String>>>,
+    /// O "não perturbe" de agora (`None`: o sistema não informa) e quantas vezes foi perguntado.
+    dnd: Arc<Mutex<Option<bool>>>,
+    dnd_asked: Arc<Mutex<usize>>,
 }
 
 impl DesktopService for FakeDesktop {
@@ -44,7 +47,8 @@ impl DesktopService for FakeDesktop {
         Some(*self.idle.lock().unwrap())
     }
     fn do_not_disturb(&self) -> Option<bool> {
-        None
+        *self.dnd_asked.lock().unwrap() += 1;
+        *self.dnd.lock().unwrap()
     }
     fn drag_files(&mut self, _form: ComponentId, paths: &[String]) -> Result<bool, String> {
         self.dragged.lock().unwrap().extend(paths.iter().cloned());
@@ -312,4 +316,33 @@ fn the_ime_composition_belongs_to_the_focused_field() {
     ui.text_input(form, "日本");
     assert_eq!(ui.ime_preedit_of(edit), None);
     assert_eq!(ui.get_prop(edit, "text").unwrap(), PropValue::String("abc日本".into()));
+}
+
+/// O "não perturbe" que o sistema não avisa (a apresentação, o jogo em tela cheia): enquanto
+/// alguém ouve o `on_do_not_disturb_change`, o Aylis pergunta de tempos em tempos; sem quem
+/// ouça, para de perguntar.
+#[test]
+fn do_not_disturb_is_polled_only_while_someone_listens() {
+    let (mut ui, _form, app, _log) = app(&[]);
+    let desktop = FakeDesktop::default();
+    *desktop.dnd.lock().unwrap() = Some(false);
+    ui.services_mut().desktop = Some(Box::new(desktop.clone()));
+    ui.advance(30.0);
+    assert_eq!(*desktop.dnd_asked.lock().unwrap(), 0, "sem quem ouça, não pergunta");
+    let seen: Log = Rc::default();
+    let s = seen.clone();
+    ui.on(app, "on_do_not_disturb_change", move |_, _, args| s.borrow_mut().push(("dnd".into(), args.clone())));
+    ui.advance(6.0);
+    *desktop.dnd.lock().unwrap() = Some(true);
+    ui.advance(6.0);
+    ui.process_events();
+    assert_eq!(seen.borrow().iter().map(|(_, a)| a.clone()).collect::<Vec<_>>(), [EventArgs::Value(PropValue::Bool(true))]);
+    // Pela consulta na hora, também.
+    assert_eq!(ui.invoke(app, "do_not_disturb", &[]).unwrap(), PropValue::Bool(true));
+    // Ninguém mais ouve: depois da volta agendada, para.
+    ui.clear_event(app, "on_do_not_disturb_change");
+    ui.advance(6.0);
+    let asked = *desktop.dnd_asked.lock().unwrap();
+    ui.advance(60.0);
+    assert_eq!(*desktop.dnd_asked.lock().unwrap(), asked, "parado não gasta");
 }

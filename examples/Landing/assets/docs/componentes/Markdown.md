@@ -19,6 +19,7 @@ Mostra texto em Markdown com as cores e fontes do tema: títulos, listas, tabela
 | `code_max_height` | Altura máxima do código | número | Acima desta altura (> 0), o código fica recolhido, com um degradê e a faixa "Expandir código" (aberto: "Recolher código"). 0: inteiro, como sempre. |
 | `code_previews` | Prévias do código | lógico | O bloco `md` formatado e o `csv`/`tsv` como tabela, com o botão para ver o código e o "Copiar" do original. |
 | `code_scroll` | Rolar o código de lado | lógico | A linha longa do código rola de lado (a roda com Shift, ou a de lado), em vez de terminar em "…". |
+| `code_renderer_header` | Faixa nos blocos do app | lógico | Os blocos que o app desenha ganham a faixa com a linguagem, o "Copiar" e o "Código"/"Visualizar" para ver o original (o padrão). Desligado: só a área do componente. |
 
 ### Comportamento
 
@@ -28,6 +29,7 @@ Mostra texto em Markdown com as cores e fontes do tema: títulos, listas, tabela
 | `selectable` | Selecionável | lógico | O texto pode ser selecionado e copiado (o padrão). Desligado: sem seleção e sem foco. |
 | `spans` | Trechos com estilo | lista de textos (separados por `;`) | Os esquemas de link que viram trecho com estilo (`mention` em `[Ana](mention:42)`): o estilo `Markdown.mention` do tema, e o clique dispara `on_span_click`. |
 | `code_renderers` | Desenhistas de bloco | lista de textos (separados por `;`) | As linguagens que o app desenha (`mermaid; plantuml`): o bloco vira a área de um componente filho do `Markdown` (o primeiro filho no primeiro desses blocos, e assim por diante), na altura do componente. |
+| `csv_separator` | Separador do CSV | um de: `auto`, `comma`, `semicolon`, `tab` | O separador das colunas na prévia dos blocos `csv` (`auto`: achado pelo texto). |
 
 ### Dados
 

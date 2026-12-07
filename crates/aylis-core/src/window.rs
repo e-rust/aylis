@@ -189,8 +189,9 @@ impl Ui {
     }
 
     fn pending_closes_from_window(&mut self, form: ComponentId) {
-        // Como o X da janela: o form principal encerra o app.
-        if self.main_form() == Some(form) && self.open_forms().len() <= 1 {
+        // Como o X da janela: pergunta ao form (`on_close_query`), e o principal fechado
+        // encerra o app. Só o principal que nem foi aberto pelo `show` encerra direto.
+        if self.main_form() == Some(form) && !self.is_open(form) {
             self.request_close();
         } else {
             self.close(form);

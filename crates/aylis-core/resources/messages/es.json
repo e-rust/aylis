@@ -182,5 +182,6 @@
   "Não foi possível trocar o executável: {0}": "No se pudo reemplazar el ejecutable: {0}",
   "A chave não pode ser vazia.": "La clave no puede estar vacía.",
   "Este aparelho não tem onde guardar os dados do app.": "Este dispositivo no tiene dónde guardar los datos de la app.",
-  "O navegador não deixa guardar dados desta página.": "El navegador no permite guardar datos de esta página."
+  "O navegador não deixa guardar dados desta página.": "El navegador no permite guardar datos de esta página.",
+  "Não foi possível abrir o instalador: {0}": "No se pudo abrir el instalador: {0}"
 }

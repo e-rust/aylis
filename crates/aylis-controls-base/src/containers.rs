@@ -299,6 +299,10 @@ const END_MARGIN: f32 = 48.0;
 const PULL: f32 = 64.0;
 
 impl Component for ScrollBox {
+    fn layout_hooks(&self) -> Option<&dyn aylis_core::LayoutHooks> {
+        Some(self)
+    }
+
     fn timed(&self) -> Option<&dyn aylis_core::Timed> {
         Some(self)
     }
@@ -666,5 +670,12 @@ impl Component for Splitter {
             RectF::new(r.x, r.center().y - 0.5, r.width, 1.0)
         };
         canvas.fill_rect(line, 0.0, &Brush::Solid(color));
+    }
+}
+
+/// Contêiner: com `auto_size` e sem filhos, mede 0 (a altura sai dos filhos).
+impl aylis_core::LayoutHooks for ScrollBox {
+    fn holds_children(&self) -> bool {
+        true
     }
 }

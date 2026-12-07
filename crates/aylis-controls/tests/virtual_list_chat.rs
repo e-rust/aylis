@@ -356,3 +356,157 @@ fn a_million_measured_items_cost_per_frame_what_appears() {
     eprintln!("rolar medindo as linhas, um passo: mil {:.3} ms, um milhão {:.3} ms", small * 1e3, big * 1e3);
     assert!(big < small * 4.0 + 0.0005, "medir não cresce com o total ({small} → {big})");
 }
+
+/// O `scroll_bar: always` guarda o lugar da barra (a largura das linhas não muda quando ela
+/// aparece), mas só a desenha com o que rolar: com uma mensagem só, nada de barra vazia
+/// (item 109 de um app).
+#[test]
+fn always_keeps_the_bar_room_but_draws_it_only_with_something_to_scroll() {
+    let mut ui = Ui::new();
+    let (form, list) = scene(&mut ui, 1);
+    ui.set_prop(list, "scroll_bar", "always").unwrap();
+    ui.layout();
+    let thumbs = |ui: &mut Ui| {
+        let mut canvas = pages::RecordingCanvas::new(None);
+        ui.paint(form, &mut canvas);
+        let muted = ui.theme().color("text_muted").with_opacity(0.45);
+        canvas.ops.iter().filter(|op| matches!(op, pages::Op::FillRect { color, .. } if *color == muted)).count()
+    };
+    assert_eq!(VirtualList::item_extent(&ui, list), 390.0, "o lugar da barra fica guardado");
+    assert_eq!(thumbs(&mut ui), 0, "uma linha só: sem barra");
+    ui.set_prop(list, "item_count", 100i64).unwrap();
+    ui.layout();
+    assert_eq!(VirtualList::item_extent(&ui, list), 390.0, "a largura não muda");
+    assert_eq!(thumbs(&mut ui), 1, "com o que rolar, a barra aparece");
+}
+
+#[test]
+fn a_new_width_measures_the_rows_again() {
+    let mut ui = Ui::new();
+    let long = "uma mensagem comprida que quebra em várias linhas ".repeat(3);
+    let (_, list) = chat_scene(&mut ui, vec![long; 50]);
+    let (_, wide) = VirtualList::item_span(&ui, list, 0).unwrap();
+    // A lista mais estreita: o texto quebra em mais linhas e a altura medida acompanha.
+    ui.control_mut(list).unwrap().set_width(150.0);
+    for _ in 0..2 {
+        ui.layout();
+        ui.tick();
+    }
+    ui.layout();
+    let (_, narrow) = VirtualList::item_span(&ui, list, 0).unwrap();
+    assert!(narrow > wide + 10.0, "medida de novo na largura nova: {wide} -> {narrow}");
+    let row = VirtualList::item(&ui, list, 0).unwrap();
+    assert_eq!(ui.control(row).unwrap().bounds().height, narrow);
+}
+
+#[test]
+fn the_scroll_to_an_item_is_redone_after_the_rows_are_measured() {
+    let mut ui = Ui::new();
+    let long = "uma mensagem comprida que quebra em várias linhas ".repeat(4);
+    let (_, list) = chat_scene(&mut ui, vec![long; 2000]);
+    // Rolar até um item longe: a conta usa a estimativa (40) e a medida chega depois.
+    VirtualList::scroll_to_item(&mut ui, list, 1000, ScrollAlign::Start, 0.0, false);
+    for _ in 0..3 {
+        ui.layout();
+        ui.tick();
+    }
+    ui.layout();
+    assert_eq!(row_y(&ui, list, 1000), 0.0, "o item pedido fica no topo depois da medida");
+    VirtualList::scroll_to_item(&mut ui, list, 1500, ScrollAlign::End, 8.0, false);
+    for _ in 0..3 {
+        ui.layout();
+        ui.tick();
+    }
+    ui.layout();
+    let row = VirtualList::item(&ui, list, 1500).unwrap();
+    assert_eq!(ui.control(row).unwrap().bounds().bottom(), 292.0, "no fim, a 8 da borda");
+}
+
+#[test]
+fn inserting_at_the_start_keeps_the_first_row_in_place_after_measuring() {
+    let mut ui = Ui::new();
+    let long = "uma mensagem comprida que quebra em várias linhas ".repeat(4);
+    let texts: Vec<String> = (0..400).map(|i| if i % 3 == 0 { format!("oi {i}") } else { long.clone() }).collect();
+    let (form, list) = chat_scene(&mut ui, texts);
+    wheel(&mut ui, form, 900.0);
+    ui.tick();
+    ui.layout();
+    let first = VirtualList::visible(&ui, list)[1];
+    let y = row_y(&ui, list, first);
+    // Vinte itens novos no começo (a fonte já os tem: os textos são os mesmos por índice).
+    VirtualList::insert_items(&mut ui, list, 0, 20);
+    for _ in 0..3 {
+        ui.layout();
+        ui.tick();
+    }
+    ui.layout();
+    assert_eq!(row_y(&ui, list, first + 20), y, "o que se lia fica no mesmo pixel");
+}
+
+#[test]
+fn the_template_max_width_keeps_the_rows_in_a_centered_column() {
+    let mut ui = Ui::new();
+    let (_, list) = scene(&mut ui, 50);
+    ui.set_prop(list, "scroll_bar", "always").unwrap();
+    let template = ui.children(list)[0];
+    ui.set_prop(template, "max_width", 200.0).unwrap();
+    // A primeira arrumação cria as linhas; a segunda as põe no lugar.
+    ui.layout();
+    ui.layout();
+    let row = VirtualList::item(&ui, list, 0).unwrap();
+    // 400 menos a barra (10) = 390 de faixa; a coluna de 200 no meio dela, a barra na borda.
+    assert_eq!(ui.control(row).unwrap().bounds(), RectF::new(95.0, 0.0, 200.0, 50.0));
+    assert_eq!(VirtualList::item_extent(&ui, list), 200.0, "a largura útil é a da coluna");
+}
+
+#[test]
+fn the_index_at_a_point_is_public_and_by_name() {
+    let mut ui = Ui::new();
+    let (_, list) = scene(&mut ui, 50);
+    ui.layout();
+    assert_eq!(VirtualList::index_at_point(&ui, list, PointF::new(10.0, 120.0)), Some(2));
+    assert_eq!(ui.invoke(list, "index_at_point", &[PropValue::Float(10.0), PropValue::Float(120.0)]).unwrap(), PropValue::Int(2));
+    VirtualList::scroll_by(&mut ui, list, 75.0);
+    ui.layout();
+    assert_eq!(VirtualList::index_at_point(&ui, list, PointF::new(10.0, 0.0)), Some(1));
+    // Fora das linhas: nenhum.
+    ui.set_prop(list, "item_count", 2i64).unwrap();
+    ui.layout();
+    assert_eq!(VirtualList::index_at_point(&ui, list, PointF::new(10.0, 250.0)), None);
+    assert_eq!(ui.invoke(list, "index_at_point", &[PropValue::Float(10.0), PropValue::Float(250.0)]).unwrap(), PropValue::Int(-1));
+}
+
+#[test]
+fn a_refresh_asked_while_the_list_is_busy_runs_when_it_is_free() {
+    let mut ui = Ui::new();
+    let (_, list) = scene(&mut ui, 20);
+    let version = Rc::new(std::cell::Cell::new(1));
+    let v = version.clone();
+    ui.on(list, "on_bind", move |ui, list, args| {
+        let EventArgs::Value(PropValue::Int(i)) = args else { return };
+        let label = VirtualList::part_named(ui, list, *i as usize, "lblTexto").unwrap();
+        let _ = ui.set_prop(label, "text", format!("v{} {i}", v.get()));
+    });
+    ui.layout();
+    ui.layout();
+    // Um handler que roda com a lista no meio de um método dela (o caso de um evento de uma
+    // linha entregue durante a medida): os dados mudaram e ele pede o refresh.
+    version.set(2);
+    let refused = ui
+        .with_component(list, |_, ctx| {
+            let busy = ctx.ui.is_busy(ctx.id);
+            VirtualList::refresh(ctx.ui, ctx.id);
+            busy
+        })
+        .unwrap();
+    assert!(refused, "a lista estava ocupada");
+    // Na próxima volta da tela, livre, o refresh roda: as linhas à vista com os dados novos.
+    ui.process_posted();
+    ui.layout();
+    let visible = VirtualList::visible(&ui, list);
+    assert!(!visible.is_empty());
+    for i in visible {
+        let label = VirtualList::part_named(&ui, list, i, "lblTexto").unwrap();
+        assert_eq!(ui.get_prop(label, "text").unwrap(), PropValue::String(format!("v2 {i}")));
+    }
+}

@@ -223,6 +223,9 @@ impl App {
                 if self.windows[index].edge.is_some() =>
             {
                 if let Some(d) = self.windows[index].edge {
+                    #[cfg(windows)]
+                    crate::win32::start_os_drag(&self.windows[index].window, crate::win32::resize_hit(d));
+                    #[cfg(not(windows))]
                     let _ = self.windows[index].window.drag_resize_window(d);
                 }
             }
