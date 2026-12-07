@@ -5,6 +5,8 @@ dist/
 __pycache__/
 *.pyc
 .claude/settings.local.json
+# O .gitignore que a IDE do Aylis põe ao lado do gancho dela, nos projetos abertos com o Claude
+**/.claude/.gitignore
 # Saídas dos clientes de outras linguagens
 clients/**/bin/
 clients/**/obj/
