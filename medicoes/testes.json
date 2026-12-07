@@ -3,7 +3,7 @@
   "summary": {
     "targets": 424,
     "failed": 0,
-    "tests": 2173
+    "tests": 2174
   },
   "targets": {
     "abas/arrastar": {
@@ -1838,7 +1838,7 @@
     },
     "aylis-media/media": {
       "status": "ok",
-      "passed": 13,
+      "passed": 14,
       "failed": 0,
       "ignored": 0
     },
