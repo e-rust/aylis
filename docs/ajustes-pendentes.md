@@ -71,6 +71,11 @@ Feito, esperando a conferência (roteiro, itens 251 a 255):
   ou buscar marca o player para repintar (`frame_ready`; antes só acordava a tela). Teste:
   `setting_the_file_opens_it_and_shows_the_first_frame_without_playing`. A sessão do Lerdo
   foi avisada.
+- **O `play` depois do fim** (achado no Lerdo, 06/12): tocava e terminava na hora, para
+  sempre. O `play` com o vídeo no fim mandava a busca à thread, mas a pintura lia o `eof` velho
+  da fila antes de a thread ver a busca, encerrava de novo e punha o alvo no fim, onde a thread
+  voltava a parar. Agora o `play` tira o fim da fila na hora (como o `seek` já fazia). Teste:
+  `play_after_the_end_plays_again` (o `play` e a busca seguida do `play` depois do fim).
 
 **A aba escondida de 06/12/2026 (pedido do Lerdo)**
 

@@ -208,6 +208,63 @@ fn a_registered_decoder_plays_in_the_video_player_on_its_clock() {
     assert!(end >= 0.9, "a posição no fim: {end}");
 }
 
+/// Achado no Lerdo: depois do fim, o `play` (ou a busca e o `play`) tocava de novo e
+/// terminava na hora, porque o player lia o fim velho da fila antes de a thread ver a busca.
+#[test]
+fn play_after_the_end_plays_again() {
+    register_decoder(RampFactory);
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    register(&mut ui);
+    let form = ui.add_root(Form::new("v", 200.0, 120.0));
+    let player = ui.add(VideoPlayer::new("teste.rampa"), form);
+    ui.control_mut(player).unwrap().set_rect(0.0, 0.0, 200.0, 120.0);
+    let ends = Rc::new(RefCell::new(0));
+    let e = ends.clone();
+    ui.on(player, "on_end", move |_, _, _| *e.borrow_mut() += 1);
+    let play_to_the_end = |ui: &mut Ui, start: f64| {
+        for i in 0..40 {
+            ui.set_time(start + i as f64 * 0.1);
+            shown(ui, form);
+            ui.process_posted();
+            settle();
+            if !VideoPlayer::is_playing(ui, player) {
+                return;
+            }
+        }
+        panic!("não chegou ao fim");
+    };
+    ui.set_time(10.0);
+    VideoPlayer::play(&mut ui, player).unwrap();
+    wait_ready(&mut ui, player);
+    settle();
+    play_to_the_end(&mut ui, 10.0);
+    assert_eq!(*ends.borrow(), 1);
+
+    // De novo, do começo: o primeiro quadro pintado logo depois do `play` não encerra.
+    ui.set_time(20.0);
+    VideoPlayer::play(&mut ui, player).unwrap();
+    shown(&mut ui, form);
+    ui.process_posted();
+    assert!(VideoPlayer::is_playing(&ui, player), "o play depois do fim termina na hora");
+    settle();
+    ui.set_time(20.35);
+    assert_eq!(shown(&mut ui, form), Some(3));
+    play_to_the_end(&mut ui, 20.4);
+    assert_eq!(*ends.borrow(), 2);
+
+    // Depois do fim, buscar e tocar: continua de lá.
+    VideoPlayer::seek(&mut ui, player, 0.5);
+    ui.set_time(30.0);
+    VideoPlayer::play(&mut ui, player).unwrap();
+    shown(&mut ui, form);
+    ui.process_posted();
+    assert!(VideoPlayer::is_playing(&ui, player), "a busca e o play depois do fim terminam na hora");
+    settle();
+    ui.set_time(30.25);
+    assert_eq!(shown(&mut ui, form), Some(7));
+}
+
 /// O pedido do Lerdo: o `file` abre o arquivo sem `play`. Parado, aparece o primeiro quadro e
 /// o `on_ready` avisa; a busca feita antes de abrir vale ao abrir, e a busca com o player parado
 /// mostra o quadro de lá.

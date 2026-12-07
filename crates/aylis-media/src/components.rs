@@ -928,6 +928,14 @@ impl VideoPlayer {
                 clock.current = None;
                 if let Some(d) = &v.decode_thread {
                     d.seek(0.0);
+                    // O fim velho sai da fila já: a thread, parada no fim, só vê a busca na
+                    // próxima volta, e a pintura de antes disso lia o `eof` e encerrava de novo
+                    // (pondo o alvo no fim, onde a thread voltava a parar; achado no Lerdo).
+                    if let Ok(mut f) = v.frames.lock() {
+                        f.queue.clear();
+                        f.eof = false;
+                        f.target = 0.0;
+                    }
                 }
                 if let Some(a) = &v.audio {
                     a.seek(0.0);
