@@ -39,7 +39,12 @@ Feito, esperando a conferência (roteiro, itens 251 a 255):
   Testes: `device::local_storage_keeps_each_prefix_apart` e
   `storage::tests::the_file_keeps_the_values_for_the_next_run`.
 - **A Landing guarda o idioma** escolhido no seletor (`stoPreferencias`), e ele vale sobre o do
-  navegador na próxima visita. Conferido no navegador.
+  navegador na próxima visita. Conferido no navegador; publicado no site com a 0.18.0, com o
+  link traduzido e o recorte novo do `<iframe>` (no ar, o `clip-path` já sai como polígono; no
+  layout atual a lista de idiomas não chega a cruzar o lingote em nenhuma largura). Visto no ar:
+  por volta de 600 px de largura o botão Experimentar desce para a segunda linha e o `<iframe>` do
+  lingote cobre a parte de baixo dele (não é popup, então o recorte não pega: é o layout da
+  Landing).
 - **O link para um título na página traduzida:** o `#título` vem do original (`#dados`); a
   documentação usa o título da mesma posição na tradução ("Data"). Teste:
   `a_link_to_a_heading_finds_it_in_the_translated_page`. Só há um link assim hoje (Funcionamento →
