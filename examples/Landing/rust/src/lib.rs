@@ -35,15 +35,26 @@ pub fn idioma_atual() -> usize {
     IDIOMAS.iter().position(|i| i.split('-').next() == Some(lingua.as_str())).unwrap_or(0)
 }
 
-/// Troca o idioma da página pelo da posição `indice` do seletor. Devolve se trocou.
+/// Troca o idioma da página pelo da posição `indice` do seletor e guarda a escolha (no
+/// `localStorage` do navegador, pelo `stoPreferencias`): ao voltar, a página abre nele, e não
+/// no do navegador. Devolve se trocou.
 pub fn trocar_idioma(ui: &mut aylis::prelude::Ui, indice: usize) -> bool {
-    match IDIOMAS.get(indice) {
-        Some(idioma) if indice != idioma_atual() => {
-            aylis::Application::set_language(ui, idioma);
-            true
-        }
-        _ => false,
+    let Some(idioma) = IDIOMAS.get(indice) else { return false };
+    if let Some(principal) = generated::FrmPrincipal::components(ui) {
+        let _ = principal.stoPreferencias.write(ui, "idioma", idioma);
     }
+    if indice == idioma_atual() {
+        return false;
+    }
+    aylis::Application::set_language(ui, idioma);
+    true
+}
+
+/// O idioma guardado da última visita (a posição no seletor), se houver.
+pub fn idioma_guardado(ui: &mut aylis::prelude::Ui) -> Option<usize> {
+    let principal = generated::FrmPrincipal::components(ui)?;
+    let idioma = principal.stoPreferencias.read(ui, "idioma", "").ok()?;
+    IDIOMAS.iter().position(|i| *i == idioma)
 }
 
 /// As classes das famílias que a documentação mostra ao vivo no próprio wasm da página.

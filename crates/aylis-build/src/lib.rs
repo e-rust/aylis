@@ -98,6 +98,7 @@ pub const CLASSES: &[(&str, &str)] = &[
     ("Clipboard", ""),
     ("Permissions", ""),
     ("Biometrics", ""),
+    ("LocalStorage", ""),
     ("AppLink", ""),
     ("UrlScheme", ""),
     ("KeyboardCapture", ""),

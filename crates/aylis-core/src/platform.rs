@@ -38,6 +38,19 @@ pub trait TimerService {
     fn now(&self) -> f64;
 }
 
+/// O armazenamento local do app: pares de chave e texto que ficam de uma execução para a
+/// outra (o `localStorage` do navegador; um arquivo na pasta de dados do app nas outras
+/// plataformas). Os apps usam o componente `LocalStorage` ou o [`crate::storage`], que
+/// guarda na memória quando a plataforma não tem o serviço.
+pub trait StorageService {
+    fn get(&self, key: &str) -> Option<String>;
+    /// Grava já (o app pode fechar logo depois); o erro é o do disco ou da cota do navegador.
+    fn set(&mut self, key: &str, value: &str) -> Result<(), String>;
+    fn remove(&mut self, key: &str) -> Result<(), String>;
+    /// As chaves guardadas, em ordem alfabética.
+    fn keys(&self) -> Vec<String>;
+}
+
 /// Área de transferência (como `IFMXClipboardService`). Os controles e os apps usam o
 /// [`crate::clipboard`], que guarda no processo o que a plataforma não souber guardar.
 pub trait ClipboardService {
@@ -1456,6 +1469,10 @@ pub struct Services {
     pub clipboard: Option<Box<dyn ClipboardService>>,
     /// O que foi copiado por último, para o que a plataforma não guarda ([`crate::clipboard`]).
     pub clipboard_local: crate::clipboard::LocalClipboard,
+    /// O armazenamento local do app (o componente `LocalStorage`); sem ele, o
+    /// [`crate::storage`] guarda só na memória, até o app fechar.
+    pub storage: Option<Box<dyn StorageService>>,
+    pub storage_memory: crate::storage::MemoryStorage,
     pub cursor: Option<Box<dyn CursorService>>,
     pub screen: Option<Box<dyn ScreenService>>,
     pub text_input: Option<Box<dyn TextInputService>>,

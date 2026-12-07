@@ -179,5 +179,8 @@
   "O arquivo baixado não tem assinatura válida.": "ডাউনলোড করা ফাইলটিতে বৈধ স্বাক্ষর নেই।",
   "O arquivo baixado é de outro publicador ({0}).": "ডাউনলোড করা ফাইলটি অন্য প্রকাশকের ({0})।",
   "Nenhuma atualização foi baixada.": "কোনো আপডেট ডাউনলোড হয়নি।",
-  "Não foi possível trocar o executável: {0}": "এক্সিকিউটেবল প্রতিস্থাপন করা গেল না: {0}"
+  "Não foi possível trocar o executável: {0}": "এক্সিকিউটেবল প্রতিস্থাপন করা গেল না: {0}",
+  "A chave não pode ser vazia.": "কী খালি হতে পারে না।",
+  "Este aparelho não tem onde guardar os dados do app.": "এই ডিভাইসে অ্যাপের ডেটা রাখার জায়গা নেই।",
+  "O navegador não deixa guardar dados desta página.": "ব্রাউজার এই পৃষ্ঠাকে ডেটা সংরক্ষণ করতে দেয় না।"
 }

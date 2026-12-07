@@ -179,5 +179,8 @@
   "O arquivo baixado não tem assinatura válida.": "File yang diunduh tidak memiliki tanda tangan yang valid.",
   "O arquivo baixado é de outro publicador ({0}).": "File yang diunduh berasal dari penerbit lain ({0}).",
   "Nenhuma atualização foi baixada.": "Tidak ada pembaruan yang diunduh.",
-  "Não foi possível trocar o executável: {0}": "Tidak dapat mengganti file executable: {0}"
+  "Não foi possível trocar o executável: {0}": "Tidak dapat mengganti file executable: {0}",
+  "A chave não pode ser vazia.": "Kunci tidak boleh kosong.",
+  "Este aparelho não tem onde guardar os dados do app.": "Perangkat ini tidak punya tempat untuk menyimpan data aplikasi.",
+  "O navegador não deixa guardar dados desta página.": "Peramban tidak mengizinkan halaman ini menyimpan data."
 }

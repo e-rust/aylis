@@ -135,6 +135,11 @@
         "name": "lnkSite"
       },
       {
+        "class": "LocalStorage",
+        "name": "stoPreferencias",
+        "prefix": "landing."
+      },
+      {
         "class": "Layout",
         "name": "pnlTopo",
         "height": 64,

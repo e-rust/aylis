@@ -446,7 +446,8 @@ impl Clock {
 /// mostra uma nota musical com o nome do arquivo no lugar da imagem.
 pub struct VideoPlayer {
     pub base: ControlBase,
-    /// Arquivo do aplicativo (`assets/video/abertura.mp4`) ou caminho no disco.
+    /// Arquivo do aplicativo (`assets/video/abertura.mp4`) ou caminho no disco. Fora do designer,
+    /// abre ao ser definido, sem esperar o `play`: o primeiro quadro aparece e o `on_ready` avisa.
     pub file: String,
     /// Começa a tocar assim que o arquivo abre.
     pub autoplay: bool,
@@ -535,6 +536,8 @@ pub struct VideoPlayer {
     opening: Option<String>,
     /// O `play` chegou antes de abrir: toca quando ficar pronto.
     play_when_ready: bool,
+    /// O `seek` chegou antes de abrir: vale quando ficar pronto.
+    seek_when_ready: Option<f64>,
     listeners: Listeners,
     /// O id deste componente (guardado na pintura, para os avisos da thread).
     id_hint: std::cell::Cell<Option<ComponentId>>,
@@ -590,6 +593,7 @@ impl Default for VideoPlayer {
             poster: None,
             opening: None,
             play_when_ready: false,
+            seek_when_ready: None,
             listeners: Listeners::default(),
             id_hint: std::cell::Cell::new(None),
             last_announced: std::cell::Cell::new(None),
@@ -717,6 +721,7 @@ impl VideoPlayer {
                     self.web = None;
                 }
                 self.decode_thread = None;
+                self.seek_when_ready = None;
                 self.audio = None;
                 self.audio_only = false;
                 *self.clock.borrow_mut() = Clock::at_rate(self.rate);
@@ -763,6 +768,9 @@ impl VideoPlayer {
                 v.poster = Some(poster);
                 *v.clock.borrow_mut() = Clock::at_rate(v.rate);
             }
+            if let Some(t) = ui.get_mut::<VideoPlayer>(id).and_then(|v| v.seek_when_ready.take()) {
+                Self::seek(ui, id, t);
+            }
             ui.fire(id, "on_ready", &EventArgs::None);
             return Ok(true);
         }
@@ -778,7 +786,7 @@ impl VideoPlayer {
                     Self::open_audio_only(&source, id, &poster, outputs)
                 } else {
                     // O decodificador abre e vive na thread de vídeo.
-                    match DecodeThread::open(source.clone(), frames, poster.clone()) {
+                    match DecodeThread::open(source.clone(), frames, poster.clone(), id) {
                         Ok((thread, audio_source)) => {
                             // O sistema não decodificou o som (o Opus de um WebM no Windows sem
                             // as extensões de mídia): o Symphonia, com a feature `opus`.
@@ -852,6 +860,7 @@ impl VideoPlayer {
         }
         v.opening = None;
         let play = std::mem::take(&mut v.play_when_ready);
+        let seek = v.seek_when_ready.take();
         match opened {
             Ok(o) => {
                 if let Some(a) = &o.audio {
@@ -870,6 +879,10 @@ impl VideoPlayer {
                 v.loaded = file;
                 v.poster = Some(poster);
                 *v.clock.borrow_mut() = Clock::at_rate(v.rate);
+                // A busca feita enquanto abria: o primeiro quadro já é o de lá.
+                if let Some(t) = seek {
+                    Self::seek(ui, id, t);
+                }
                 ui.fire(id, "on_ready", &EventArgs::None);
                 if play {
                     let _ = Self::play(ui, id);
@@ -960,7 +973,15 @@ impl VideoPlayer {
         crate::session::MediaSession::player_changed(ui, id);
     }
 
+    /// Vai para `seconds`. Com o player parado, mostra o quadro de lá; antes de o arquivo abrir,
+    /// vale quando ele abrir (o primeiro quadro já é o de lá).
     pub fn seek(ui: &mut Ui, id: ComponentId, seconds: f64) {
+        if !Self::is_ready(ui, id) {
+            if let Some(v) = ui.get_mut::<VideoPlayer>(id) {
+                v.seek_when_ready = Some(seconds.max(0.0));
+            }
+            return;
+        }
         #[cfg(target_arch = "wasm32")]
         if let Some(w) = ui.get::<VideoPlayer>(id).and_then(|v| v.web.as_ref()) {
             w.seek(seconds);
@@ -975,6 +996,15 @@ impl VideoPlayer {
             clock.ended = false;
             if let Some(d) = &v.decode_thread {
                 d.seek(seconds);
+                // Os quadros de antes da busca saem já: parado, o próximo pintado é o de lá
+                // (a thread descarta o que decodificou antes de ver a busca).
+                if let Ok(mut f) = v.frames.lock() {
+                    if !f.live {
+                        f.queue.clear();
+                        f.eof = false;
+                        f.target = seconds.max(0.0);
+                    }
+                }
             }
             if let Some(a) = &v.audio {
                 a.seek(seconds);
@@ -1204,6 +1234,19 @@ impl Component for VideoPlayer {
     fn property_changed(&mut self, ctx: &mut aylis_core::EventCtx<'_>, name: &str) {
         if name == "mirror" {
             ctx.repaint();
+            return;
+        }
+        // O arquivo novo abre já (em segundo plano), sem esperar o `play`: o primeiro quadro
+        // aparece, a duração e o tamanho ficam prontos e o `on_ready` avisa. No designer, não.
+        if name == "file" {
+            if !ctx.ui.design_mode() && !self.file.is_empty() {
+                let id = ctx.id;
+                ctx.ui.poster().post(move |ui| {
+                    if let Err(e) = Self::ensure(ui, id) {
+                        report(ui, id, &e);
+                    }
+                });
+            }
             return;
         }
         if name != "rate" {

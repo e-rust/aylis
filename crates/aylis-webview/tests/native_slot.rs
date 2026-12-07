@@ -28,3 +28,54 @@ fn a_view_in_a_scrolled_box_moves_with_it_and_is_clipped_by_it() {
     assert_eq!(s.clip.map(|c| (c.y, c.bottom())), Some((60.0, 300.0)));
     assert!(s.visible);
 }
+
+/// A lista aberta de um ComboBox por cima da vista: a vista leva o buraco dela (a vista do
+/// sistema fica acima do canvas e cobria a lista, como o seletor de idioma da Landing debaixo
+/// do `<iframe>` do lingote). Fechada a lista, a vista volta inteira.
+#[test]
+fn an_open_combo_list_cuts_a_hole_in_the_view() {
+    use aylis_controls::ComboBox;
+    use aylis_core::PointerEvent;
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    let form = ui.add_root(Form::new("f", 400.0, 300.0));
+    let web = ui.add(WebView::new("https://aylis.dev"), form);
+    ui.control_mut(web).unwrap().set_align(Align::None).set_rect(0.0, 40.0, 400.0, 260.0);
+    let combo = ui.add(ComboBox::new(&["um", "dois", "três"]), form);
+    ui.control_mut(combo).unwrap().set_align(Align::None).set_rect(10.0, 5.0, 150.0, 30.0);
+    ui.layout();
+    let slot = |ui: &Ui| ui.native_views(form).into_iter().find(|s| s.id == web).unwrap();
+    assert!(slot(&ui).holes.is_empty());
+    assert_eq!(slot(&ui).visible_parts(), None, "inteira");
+
+    let at = |x: f32, y: f32| PointerEvent { position: PointF::new(x, y), ..Default::default() };
+    ui.pointer_move(form, at(30.0, 15.0));
+    ui.pointer_down(form, at(30.0, 15.0));
+    ui.pointer_up(form, at(30.0, 15.0));
+    ui.layout();
+    assert!(ui.get::<ComboBox>(combo).unwrap().is_open());
+    let s = slot(&ui);
+    assert_eq!(s.holes.len(), 1, "a lista aberta");
+    let hole = s.holes[0];
+    assert!(hole.y < 40.0 + 260.0 && hole.bottom() > 40.0, "a lista desce sobre a vista: {hole:?}");
+    let parts = s.visible_parts().unwrap();
+    // As partes cobrem a vista menos a lista, sem sobreposição.
+    let area: f32 = parts.iter().map(|p| p.width * p.height).sum();
+    let cut = hole.intersect(s.rect).unwrap();
+    assert!((area - (s.rect.width * s.rect.height - cut.width * cut.height)).abs() < 0.5, "área {area}");
+    for (i, a) in parts.iter().enumerate() {
+        assert!(s.rect.contains_rect(*a));
+        assert!(a.intersect(hole).is_none(), "nada da lista fica coberto");
+        for b in &parts[i + 1..] {
+            assert!(a.intersect(*b).is_none());
+        }
+    }
+
+
+    // Fechada (o clique fora), a vista volta inteira.
+    ui.pointer_down(form, at(390.0, 20.0));
+    ui.pointer_up(form, at(390.0, 20.0));
+    ui.layout();
+    assert!(!ui.get::<ComboBox>(combo).unwrap().is_open());
+    assert!(slot(&ui).holes.is_empty());
+}

@@ -639,6 +639,10 @@
           "arquivo": "componentes/KeyboardCapture.md"
         },
         {
+          "titulo": "LocalStorage",
+          "arquivo": "componentes/LocalStorage.md"
+        },
+        {
           "titulo": "McpPrompt",
           "arquivo": "componentes/McpPrompt.md"
         },

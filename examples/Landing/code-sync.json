@@ -13,7 +13,7 @@
     "frmDocumentacao.seguir_link": 3,
     "frmDocumentacao.trocar_idioma": 1,
     "frmDocumentacao.voltar": 1,
-    "frmPrincipal.abrir": 4,
+    "frmPrincipal.abrir": 5,
     "frmPrincipal.abrir_documentacao": 2,
     "frmPrincipal.abrir_projeto": 1,
     "frmPrincipal.baixar": 2,
@@ -103,8 +103,8 @@
           "seen": 1
         },
         "frmPrincipal.abrir": {
-          "hash": "v2:197184f9fe9a8090",
-          "seen": 4
+          "hash": "v2:4008dd9761ad45df",
+          "seen": 5
         },
         "frmPrincipal.abrir_documentacao": {
           "hash": "v2:923c211bfbab32dc",
@@ -452,6 +452,7 @@
     "secProjetos",
     "secRecursos",
     "splIndice",
+    "stoPreferencias",
     "svgAndroid",
     "svgCSharp",
     "svgCpp",

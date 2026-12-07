@@ -99,9 +99,71 @@ pub fn trim_line(text: &str, width: f32, trimming: Trimming, measure: &mut dyn F
     chars[..lo].iter().collect::<String>().trim_end().to_string() + ELLIPSIS
 }
 
-/// Quebra uma linha (sem `\n`) em pedaços que cabem em `width`: nos espaços e, se uma
-/// palavra sozinha não couber, no caractere. Devolve as posições (em caracteres) de
-/// início e fim de cada pedaço; o espaço da quebra fica no fim do pedaço de cima.
+/// Escrita sem espaço entre as palavras (os ideogramas chineses e japoneses, o kana, a
+/// pontuação de largura cheia): a linha pode quebrar entre dois caracteres dela.
+pub fn breaks_anywhere(c: char) -> bool {
+    matches!(c as u32,
+        0x3000..=0x303F // símbolos e pontuação CJK
+        | 0x3040..=0x30FF // hiragana e katakana
+        | 0x31F0..=0x31FF // katakana (extensão)
+        | 0x3400..=0x4DBF // ideogramas (extensão A)
+        | 0x4E00..=0x9FFF // ideogramas
+        | 0xF900..=0xFAFF // ideogramas de compatibilidade
+        | 0xFF00..=0xFFEF // formas de largura cheia e meia
+        | 0x20000..=0x3FFFF) // ideogramas (extensões B em diante)
+}
+
+/// O que não começa linha (o kinsoku japonês e o fechamento do chinês): a pontuação que fecha,
+/// o kana pequeno e a marca de som longo.
+pub fn no_line_start(c: char) -> bool {
+    "、。，．・：；！？）］｝〕〉》」』】〙〗〟’”ーぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶㇰㇱㇲㇳㇴㇵㇶㇷㇸㇹㇺㇻㇼㇽㇾㇿゝゞヽヾ々〻‐゠–〜～,.!?:;)]}%".contains(c)
+}
+
+/// O que não termina linha: a pontuação que abre.
+pub fn no_line_end(c: char) -> bool {
+    "（［｛〔〈《「『【〘〖〝‘“([{".contains(c)
+}
+
+/// Dá para quebrar a linha antes de `chars[i]`? Depois de um espaço e, na escrita sem espaços
+/// ([`breaks_anywhere`]), entre dois caracteres, menos antes do que não começa linha e depois
+/// do que não termina.
+pub fn break_before(chars: &[char], i: usize) -> bool {
+    if i == 0 || i >= chars.len() {
+        return false;
+    }
+    let (a, b) = (chars[i - 1], chars[i]);
+    if b.is_whitespace() {
+        return false;
+    }
+    if a.is_whitespace() {
+        return true;
+    }
+    (breaks_anywhere(a) || breaks_anywhere(b)) && !no_line_start(b) && !no_line_end(a)
+}
+
+/// Divide `text` nos pontos onde a linha pode quebrar ([`break_before`]); os espaços ficam no
+/// fim do pedaço de antes. Juntos, os pedaços são o texto.
+pub fn break_pieces(text: &str) -> Vec<&str> {
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let only: Vec<char> = chars.iter().map(|(_, c)| *c).collect();
+    let mut pieces = Vec::new();
+    let mut from = 0;
+    for i in 1..only.len() {
+        if break_before(&only, i) {
+            pieces.push(&text[from..chars[i].0]);
+            from = chars[i].0;
+        }
+    }
+    if from < text.len() {
+        pieces.push(&text[from..]);
+    }
+    pieces
+}
+
+/// Quebra uma linha (sem `\n`) em pedaços que cabem em `width`: onde a linha pode quebrar
+/// ([`break_before`]: nos espaços e entre os ideogramas) e, se uma palavra sozinha não couber,
+/// no caractere. Devolve as posições (em caracteres) de início e fim de cada pedaço; o espaço
+/// da quebra fica no fim do pedaço de cima.
 pub fn wrap_ranges(line: &str, width: f32, measure: &mut dyn FnMut(&str) -> f32) -> Vec<(usize, usize)> {
     let chars: Vec<char> = line.chars().collect();
     let text = |a: usize, b: usize| chars[a..b].iter().collect::<String>();
@@ -111,26 +173,16 @@ pub fn wrap_ranges(line: &str, width: f32, measure: &mut dyn FnMut(&str) -> f32)
         return vec![(0, 0)];
     }
     while start < chars.len() {
-        // Avança palavra por palavra enquanto couber.
-        let mut end = start;
+        // Avança de ponto de quebra em ponto de quebra enquanto couber.
         let mut fits_end = start;
-        loop {
-            let mut next = end;
-            while next < chars.len() && chars[next].is_whitespace() {
+        let mut next = start;
+        while next < chars.len() {
+            next += 1;
+            while next < chars.len() && !break_before(&chars, next) {
                 next += 1;
-            }
-            while next < chars.len() && !chars[next].is_whitespace() {
-                next += 1;
-            }
-            if next == end {
-                break;
             }
             if measure(text(start, next).trim_end()) <= width {
                 fits_end = next;
-                end = next;
-                if next >= chars.len() {
-                    break;
-                }
             } else {
                 break;
             }
@@ -272,6 +324,21 @@ mod tests {
         assert_eq!(wrap_ranges("", 5.0, &mut m), [(0, 0)]);
         assert_eq!(wrap_ranges("aa bb cc", 5.0, &mut m), [(0, 6), (6, 8)]);
         assert_eq!(wrap_ranges("abcdefgh", 3.0, &mut m), [(0, 3), (3, 6), (6, 8)]);
+    }
+
+    /// O japonês e o chinês quebram entre os caracteres (sem esperar um espaço), mas a linha
+    /// não começa com "、" nem com o kana pequeno, e não termina com "「".
+    #[test]
+    fn cjk_wraps_between_characters_but_keeps_the_punctuation_attached() {
+        let lines = layout_lines("フォームとイベント、配置", 4.0, 10, true, Trimming::None, &mut m);
+        assert_eq!(lines, ["フォーム", "とイベン", "ト、配置"]);
+        // "、" e "っ" vão com o caractere de antes; "「" com o de depois.
+        assert_eq!(layout_lines("あいう、えお", 3.0, 10, true, Trimming::None, &mut m), ["あい", "う、え", "お"]);
+        assert_eq!(layout_lines("ちょっと", 3.0, 10, true, Trimming::None, &mut m), ["ちょっ", "と"]);
+        assert_eq!(layout_lines("あい「うえ」", 3.0, 10, true, Trimming::None, &mut m), ["あい", "「う", "え」"]);
+        // No meio do texto latino, nada muda; entre o latino e o ideograma, pode quebrar.
+        assert_eq!(break_pieces("Aylis は Rust の"), ["Aylis ", "は ", "Rust ", "の"]);
+        assert_eq!(break_pieces("配置(Align)、テーマ"), ["配", "置", "(Align)、", "テー", "マ"]);
     }
 
     #[test]

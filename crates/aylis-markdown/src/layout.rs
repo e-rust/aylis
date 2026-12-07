@@ -1072,7 +1072,7 @@ impl Builder<'_> {
                     }
                     let style = TextStyle { font, ..Default::default() };
                     line += (self.measure)(text, &style);
-                    for token in text.split(' ').filter(|t| !t.is_empty()) {
+                    for token in aylis_core::text::break_pieces(text).into_iter().map(str::trim).filter(|t| !t.is_empty()) {
                         word = word.max((self.measure)(token, &style));
                     }
                 }
@@ -1220,7 +1220,9 @@ impl Builder<'_> {
                     // Uma palavra mais larga que a linha inteira (um caminho comprido numa coluna
                     // estreita) quebra por caractere, em vez de passar por cima do vizinho.
                     let mut tokens: Vec<std::borrow::Cow<'_, str>> = Vec::new();
-                    for token in text.split_inclusive(' ') {
+                    // Onde a linha pode quebrar: nos espaços e, no chinês e no japonês, entre os
+                    // caracteres (sem começar linha com "、" nem terminar com "「").
+                    for token in aylis_core::text::break_pieces(text) {
                         if (self.measure)(token.trim_end(), &style) <= width {
                             tokens.push(token.into());
                             continue;
@@ -1245,7 +1247,10 @@ impl Builder<'_> {
                             continue;
                         }
                         let w = (self.measure)(token, &style);
-                        let fits = cx + w.min(width) <= x + width + 0.5 || cx == x;
+                        // A pontuação que fecha (o ")、" depois de um código) não começa linha:
+                        // fica pendurada no fim desta, como na tipografia japonesa.
+                        let hangs = token.trim_end().chars().all(aylis_core::text::no_line_start) && !token.trim().is_empty();
+                        let fits = cx + w.min(width) <= x + width + 0.5 || cx == x || hangs;
                         if !fits {
                             // Quebra: o espaço do fim da linha não conta.
                             finish_line(&mut self.items, line_start, cx);
@@ -1417,6 +1422,25 @@ mod tests {
         let lines: std::collections::BTreeSet<i32> = l.items.iter().map(|i| i.rect().y as i32).collect();
         assert!(lines.len() >= 2, "{l:?}");
         assert!(l.items.iter().all(|i| i.rect().right() <= 100.5), "{l:?}");
+    }
+
+    /// O japonês enche a linha (quebra entre os caracteres, sem esperar um espaço), e o ")、"
+    /// depois de um código fica no fim da linha, não no começo da de baixo.
+    #[test]
+    fn japanese_fills_the_line_and_keeps_the_closing_punctuation() {
+        let l = build("あいうえおかきくけこさしすせそ配置（`Align`）、テーマとデータ層", 70.0);
+        let mut lines: std::collections::BTreeMap<i32, Vec<(f32, String)>> = Default::default();
+        for item in &l.items {
+            if let Item::Text { rect, text, .. } = item {
+                lines.entry(rect.y as i32).or_default().push((rect.x, text.clone()));
+            }
+        }
+        let first: String = lines.values().next().unwrap().iter().map(|(_, t)| t.as_str()).collect();
+        assert_eq!(first, "あいうえおかきくけこ", "a primeira linha cheia: {l:?}");
+        for words in lines.values() {
+            let start = words.iter().min_by(|a, b| a.0.total_cmp(&b.0)).unwrap().1.chars().next().unwrap();
+            assert!(!aylis_core::text::no_line_start(start), "linha começando com {start:?}: {l:?}");
+        }
     }
 
     #[test]

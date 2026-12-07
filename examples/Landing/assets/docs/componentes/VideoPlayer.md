@@ -21,7 +21,7 @@ Mostra vídeo: **ele mesmo desenha cada quadro**, então dá para ter cantos arr
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `file` | Arquivo | texto | Arquivo do aplicativo (`assets/video/abertura.mp4`) ou caminho no disco. |
+| `file` | Arquivo | texto | Arquivo do aplicativo (`assets/video/abertura.mp4`) ou caminho no disco. Fora do designer, abre ao ser definido, sem esperar o `play`: o primeiro quadro aparece e o `on_ready` avisa. |
 | `autoplay` | Toca sozinho | lógico | Começa a tocar assim que o arquivo abre. |
 | `looping` | Repetindo | lógico | Volta ao começo ao terminar, sem parar. |
 | `volume` | Volume | número | O volume, de 0 (mudo) a 2 (o dobro): 1 é o volume do arquivo; no navegador, até 1. |

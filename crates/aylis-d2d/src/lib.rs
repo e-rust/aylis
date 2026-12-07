@@ -136,6 +136,44 @@ fn emoji_presentation_ranges(text: &str) -> Vec<(usize, usize)> {
     out
 }
 
+/// Os emoji de `text` (em bytes): o caractere e o resto da sequência (U+FE0F, tom de pele,
+/// tecla, marcas de bandeira, ZWJ e o que vem depois dele), com o caractere de partida. O que
+/// tem U+FE0E fica de fora (é texto). Além da tabela de emoji do crate (Unicode 15), todo o
+/// plano dos emoji (U+1F000 a U+1FAFF): os do Unicode mais novo que ela também entram. A mesma
+/// regra do Skia.
+fn emoji_sequences(text: &str) -> Vec<(usize, usize, char)> {
+    use unicode_properties::UnicodeEmoji;
+    let is_part = |c: char| matches!(c, '\u{FE0E}' | '\u{FE0F}' | '\u{200D}' | '\u{20E3}' | '\u{1F3FB}'..='\u{1F3FF}' | '\u{E0020}'..='\u{E007F}');
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let mut out = Vec::new();
+    let mut k = 0;
+    while k < chars.len() {
+        let (i, c) = chars[k];
+        if c.is_ascii() || is_part(c) || !(c.is_emoji_char() || ('\u{1F000}'..='\u{1FAFF}').contains(&c)) {
+            k += 1;
+            continue;
+        }
+        let mut e = k + 1;
+        let mut text_style = false;
+        loop {
+            match chars.get(e).map(|&(_, c)| c) {
+                Some('\u{FE0E}') => {
+                    text_style = true;
+                    e += 1;
+                }
+                Some('\u{FE0F}' | '\u{20E3}' | '\u{1F3FB}'..='\u{1F3FF}' | '\u{E0020}'..='\u{E007F}') => e += 1,
+                Some('\u{200D}') if e + 1 < chars.len() => e += 2,
+                _ => break,
+            }
+        }
+        if !text_style {
+            out.push((i, chars.get(e).map_or(text.len(), |&(j, _)| j), c));
+        }
+        k = e;
+    }
+    out
+}
+
 const INFINITE: D2D_RECT_F = D2D_RECT_F { left: -1.0e9, top: -1.0e9, right: 1.0e9, bottom: 1.0e9 };
 
 // ---------------------------------------------------------------------------
@@ -338,6 +376,30 @@ impl Text {
         }
     }
 
+    /// O emoji que a fonte pedida não tem vai para a Segoe UI Emoji quando ela o tem, sem
+    /// esperar a fonte de reserva do sistema: ela demora a conhecer os emoji novos (os do
+    /// Unicode 16 e 17 saíam como quadradinho, com a Segoe UI Emoji já tendo os dois). Vem
+    /// antes do `text_presentation`, que manda os símbolos de texto para a Segoe UI Symbol.
+    fn missing_emoji(&self, layout: &IDWriteTextLayout, text: &str, key: &FontKey) {
+        let sequences = emoji_sequences(text);
+        if sequences.is_empty() {
+            return;
+        }
+        let emoji_key = FontKey { family: GLYPH_FALLBACK_FONTS[0].to_string(), weight: 400, italic: false, ..key.clone() };
+        let emoji = wide("Segoe UI Emoji\0");
+        for (start, end, c) in sequences {
+            if self.has_char(key, c) || !self.has_char(&emoji_key, c) {
+                continue;
+            }
+            let at = text[..start].encode_utf16().count() as u32;
+            let length = text[start..end].encode_utf16().count() as u32;
+            // SAFETY: `emoji` termina em zero e vive até o fim da chamada; o layout é válido.
+            unsafe {
+                let _ = layout.SetFontFamilyName(PCWSTR(emoji.as_ptr()), DWRITE_TEXT_RANGE { startPosition: at, length });
+            }
+        }
+    }
+
     /// `color_glyphs: false`: os emoji ([`aylis_core::canvas::MONO_EMOJI_RANGES`]) vão para a
     /// Noto Emoji sem cor quando o app a registrou; sem ela, o desenho sem
     /// `ENABLE_COLOR_FONT` já tira a cor da fonte de emoji do sistema.
@@ -409,6 +471,7 @@ impl Text {
         let format = self.format(key)?;
         let w = wide(text);
         let layout = unsafe { self.dwrite.CreateTextLayout(&w, &format, 1.0e6, 1.0e6).ok()? };
+        self.missing_emoji(&layout, text, key);
         self.text_presentation(&layout, text, key);
         self.emoji_presentation(&layout, text);
         if key.mono_emoji {

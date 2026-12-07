@@ -490,7 +490,7 @@ pub(crate) struct DecodeThread {
 impl DecodeThread {
     /// Abre o vídeo numa thread própria (o decodificador nasce e vive nela) e decodifica à
     /// frente (até alguns quadros na fila). Devolve também a trilha de áudio, se houver.
-    pub(crate) fn open(source: MediaSource, frames: Arc<Mutex<Frames>>, poster: Poster) -> Result<(Self, Option<AudioOpener>), String> {
+    pub(crate) fn open(source: MediaSource, frames: Arc<Mutex<Frames>>, poster: Poster, id: aylis_core::ComponentId) -> Result<(Self, Option<AudioOpener>), String> {
         let control = Arc::new(Mutex::new(DecodeControl::default()));
         let thread_control = control.clone();
         let (opened_tx, opened_rx) = std::sync::mpsc::channel::<Result<Option<AudioOpener>, String>>();
@@ -621,7 +621,10 @@ impl DecodeThread {
                         let first = f.queue.is_empty();
                         // O decodificador abre o arquivo aqui (na thread dele): as medidas chegam agora.
                         f.info = decoder.info();
+                        // Uma busca chegou enquanto este quadro decodificava: ele é de antes dela.
+                        let stale = thread_control.lock().is_ok_and(|c| c.seek.is_some());
                         match frame {
+                            Some(_) if stale => {}
                             Some(frame) => {
                                 last = frame.time;
                                 f.queue.push_back(frame)
@@ -635,9 +638,10 @@ impl DecodeThread {
                     } else {
                         false
                     };
-                    // O primeiro quadro (depois de abrir ou buscar) já pode aparecer.
+                    // O primeiro quadro (depois de abrir ou buscar) já pode aparecer, mesmo com o
+                    // player parado: o player é repintado.
                     if first {
-                        poster.wake();
+                        notify_frame(&poster, id);
                     }
                 }
             })

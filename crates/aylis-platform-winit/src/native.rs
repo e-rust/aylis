@@ -23,6 +23,8 @@ struct Hosted {
     _context: Option<Box<wry::WebContext>>,
     generation: u64,
     rect: RectF,
+    /// As partes que aparecem (`NativeViewSlot::visible_parts`, na janela); `None`: inteira.
+    shape: Option<Vec<RectF>>,
     visible: bool,
     /// Para onde a página pode navegar (o handler do wry consulta na hora).
     navigation: Rc<RefCell<Vec<String>>>,
@@ -35,6 +37,8 @@ struct Hosted {
     scale: f32,
     generation: u64,
     rect: RectF,
+    /// As partes que aparecem; o `WebView` do Android ainda não recorta (fica inteiro).
+    shape: Option<Vec<RectF>>,
     visible: bool,
 }
 
@@ -47,8 +51,9 @@ struct Hosted {
     placed: RefCell<String>,
     generation: u64,
     rect: RectF,
-    /// A parte que aparece (o recorte dos pais), nas coordenadas de `rect`.
-    clip: Option<RectF>,
+    /// As partes que aparecem (o recorte dos pais menos os popups por cima), nas coordenadas
+    /// de `rect`; `None`: inteira.
+    shape: Option<Vec<RectF>>,
     visible: bool,
     _listeners: Vec<wasm_bindgen::closure::Closure<dyn FnMut(web_sys::Event)>>,
 }
@@ -83,8 +88,10 @@ impl NativeViews {
             let first = ui.tab_order(*form).first().copied();
             for mut slot in ui.native_views(*form) {
                 let to_window = |r: RectF| RectF::new(origin.x + r.x * zoom, origin.y + r.y * zoom, r.width * zoom, r.height * zoom);
+                // O recorte dos pais e os buracos dos popups abertos por cima (a lista do
+                // ComboBox não fica mais debaixo da vista).
+                let shape = slot.visible_parts().map(|parts| parts.into_iter().map(to_window).collect::<Vec<_>>());
                 slot.rect = to_window(slot.rect);
-                slot.clip = slot.clip.map(to_window);
                 slot.visible &= *shown;
                 seen.insert(slot.id);
                 let NativeView::Web { url, html, generation, navigation, sandbox, background, data_dir, browser_args } = &slot.view;
@@ -96,12 +103,9 @@ impl NativeViews {
                             set_sandbox(h, sandbox);
                             load(h, url, html);
                         }
-                        if h.rect != slot.rect || cfg!(web_webview) {
+                        if h.rect != slot.rect || h.shape != shape || cfg!(web_webview) {
                             h.rect = slot.rect;
-                            #[cfg(web_webview)]
-                            {
-                                h.clip = slot.clip;
-                            }
+                            h.shape = shape;
                             place(h);
                         }
                         if h.visible != slot.visible {
@@ -121,6 +125,10 @@ impl NativeViews {
                         let page = Page { url, html, navigation, sandbox, background: *background, data_dir, browser_args };
                         if let Some(mut h) = create(window, slot.id, &page, slot.rect, slot.visible, first == Some(slot.id), &self.events) {
                             h.generation = *generation;
+                            if shape.is_some() {
+                                h.shape = shape;
+                                place(&h);
+                            }
                             for c in &slot.commands {
                                 command(&h, c);
                             }
@@ -269,7 +277,7 @@ fn create(window: &Rc<Window>, id: ComponentId, page: &Page<'_>, rect: RectF, vi
     #[cfg(not(target_os = "ios"))]
     let built = builder.build_as_child(&**window);
     match built {
-        Ok(view) => Some(Hosted { view, _context: context, generation: 0, rect, visible, navigation }),
+        Ok(view) => Some(Hosted { view, _context: context, generation: 0, rect, shape: None, visible, navigation }),
         Err(e) => {
             aylis_core::stderr_line!("aylis: WebView: {e}");
             None
@@ -296,7 +304,49 @@ fn set_sandbox(_h: &Hosted, _sandbox: &str) {}
 #[cfg(native_webview)]
 fn place(h: &Hosted) {
     let _ = h.view.set_bounds(bounds(h.rect));
+    shape_window(h);
 }
+
+/// Recorta a janela da vista nas partes que aparecem (`SetWindowRgn`): o recorte dos pais e os
+/// buracos dos popups do Aylis abertos por cima. As janelas filhas do WebView2 ficam dentro da
+/// região da janela que as contém.
+#[cfg(all(native_webview, target_os = "windows"))]
+fn shape_window(h: &Hosted) {
+    use windows::Win32::Foundation::{HWND, RECT};
+    use windows::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, RGN_OR, SetWindowRgn};
+    use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
+    use wry::WebViewExtWindows;
+    let view = HWND(h.view.hwnd().0);
+    // SAFETY: `view` é a janela viva da vista. As regiões criadas aqui são apagadas depois de
+    // somadas, e a final passa a ser do sistema com o `SetWindowRgn` (que apaga a anterior).
+    unsafe {
+        let Some(parts) = &h.shape else {
+            SetWindowRgn(view, None, true);
+            return;
+        };
+        // Pontos da janela para pixels: o tamanho da vista em pixels (o `set_bounds` acima já
+        // aplicou) sobre o tamanho em pontos.
+        let mut client = RECT::default();
+        let _ = GetClientRect(view, &mut client);
+        let sx = client.right as f32 / h.rect.width.max(1.0);
+        let sy = client.bottom as f32 / h.rect.height.max(1.0);
+        let region = CreateRectRgn(0, 0, 0, 0);
+        for p in parts {
+            let x0 = ((p.x - h.rect.x) * sx).round() as i32;
+            let y0 = ((p.y - h.rect.y) * sy).round() as i32;
+            let x1 = ((p.right() - h.rect.x) * sx).round() as i32;
+            let y1 = ((p.bottom() - h.rect.y) * sy).round() as i32;
+            let part = CreateRectRgn(x0, y0, x1, y1);
+            CombineRgn(Some(region), Some(region), Some(part), RGN_OR);
+            let _ = DeleteObject(part.into());
+        }
+        SetWindowRgn(view, Some(region), true);
+    }
+}
+
+/// O macOS e o Linux ainda não recortam a vista (ela fica inteira por cima dos popups).
+#[cfg(all(native_webview, not(target_os = "windows")))]
+fn shape_window(_h: &Hosted) {}
 
 #[cfg(native_webview)]
 fn show(h: &Hosted) {
@@ -375,7 +425,7 @@ fn create(window: &Rc<Window>, id: ComponentId, page: &Page<'_>, rect: RectF, vi
         }
         return None;
     }
-    let h = Hosted { id: id.to_u64(), scale: window.scale_factor() as f32, generation: 0, rect, visible };
+    let h = Hosted { id: id.to_u64(), scale: window.scale_factor() as f32, generation: 0, rect, shape: None, visible };
     crate::android_jni::web_create(h.id);
     load(&h, url, html);
     place(&h);
@@ -470,7 +520,7 @@ fn create(window: &Rc<Window>, id: ComponentId, page: &Page<'_>, rect: RectF, vi
     });
     let _ = web_sys::window()?.add_event_listener_with_callback("message", on_message.as_ref().unchecked_ref());
     listeners.push(on_message);
-    let h = Hosted { frame, canvas, placed: RefCell::new(String::new()), generation: 0, rect, clip: None, visible, _listeners: listeners };
+    let h = Hosted { frame, canvas, placed: RefCell::new(String::new()), generation: 0, rect, shape: None, visible, _listeners: listeners };
     load(&h, url, html);
     place(&h);
     show(&h);
@@ -502,11 +552,9 @@ fn place(h: &Hosted) {
     let (Some(window), b) = (web_sys::window(), h.canvas.get_bounding_client_rect()) else { return };
     let x = b.left() + window.scroll_x().unwrap_or(0.0) + h.rect.x as f64;
     let y = b.top() + window.scroll_y().unwrap_or(0.0) + h.rect.y as f64;
-    // O recorte dos pais (a caixa rolada): o que passa dela não aparece por cima do resto.
-    let inset = h.clip.map_or(String::from("none"), |c| {
-        let r = h.rect;
-        format!("inset({}px {}px {}px {}px)", (c.y - r.y).max(0.0), (r.right() - c.right()).max(0.0), (r.bottom() - c.bottom()).max(0.0), (c.x - r.x).max(0.0))
-    });
+    // O recorte dos pais (a caixa rolada) menos os popups abertos por cima: o que passa dele
+    // não aparece por cima do resto, e a lista do ComboBox aparece por cima da vista.
+    let inset = clip_path(h.rect, h.shape.as_deref());
     let key = format!("{x};{y};{};{};{inset}", h.rect.width, h.rect.height);
     if *h.placed.borrow() == key {
         return;
@@ -518,6 +566,23 @@ fn place(h: &Hosted) {
     let _ = style.set_property("width", &format!("{}px", h.rect.width));
     let _ = style.set_property("height", &format!("{}px", h.rect.height));
     *h.placed.borrow_mut() = key;
+}
+
+/// O `clip-path` das partes que aparecem: um polígono só, cada parte um retângulo ligado ao
+/// canto por uma ponte de largura zero (a regra `evenodd` com partes sem sobreposição deixa
+/// cada uma por dentro, e as pontes, idas e voltas, não ocupam nada).
+#[cfg(any(web_webview, test))]
+fn clip_path(rect: RectF, parts: Option<&[RectF]>) -> String {
+    let Some(parts) = parts else { return String::from("none") };
+    let mut points = vec![String::from("0px 0px")];
+    for p in parts {
+        let (x0, y0, x1, y1) = (p.x - rect.x, p.y - rect.y, p.right() - rect.x, p.bottom() - rect.y);
+        for (x, y) in [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)] {
+            points.push(format!("{x}px {y}px"));
+        }
+        points.push(String::from("0px 0px"));
+    }
+    format!("polygon(evenodd, {})", points.join(", "))
 }
 
 #[cfg(web_webview)]
@@ -552,4 +617,23 @@ fn command(h: &Hosted, c: &NativeCommand) {
 #[cfg(web_webview)]
 fn destroy(h: &Hosted) {
     h.frame.remove();
+}
+
+#[cfg(test)]
+mod tests {
+    use aylis_core::RectF;
+
+    /// O `clip-path` do `<iframe>`: inteira sem nada; com um popup por cima, um polígono que
+    /// passa pelas partes que ficam (o canto da vista em `0 0`).
+    #[test]
+    fn the_clip_path_traces_the_parts_that_show() {
+        let rect = RectF::new(100.0, 50.0, 200.0, 100.0);
+        assert_eq!(super::clip_path(rect, None), "none");
+        let parts = [RectF::new(100.0, 90.0, 200.0, 60.0), RectF::new(200.0, 50.0, 100.0, 40.0)];
+        assert_eq!(
+            super::clip_path(rect, Some(&parts)),
+            "polygon(evenodd, 0px 0px, 0px 40px, 200px 40px, 200px 100px, 0px 100px, 0px 40px, 0px 0px, \
+             100px 0px, 200px 0px, 200px 40px, 100px 40px, 100px 0px, 0px 0px)"
+        );
+    }
 }

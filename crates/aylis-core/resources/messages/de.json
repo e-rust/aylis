@@ -179,5 +179,8 @@
   "O arquivo baixado não tem assinatura válida.": "Die heruntergeladene Datei hat keine gültige Signatur.",
   "O arquivo baixado é de outro publicador ({0}).": "Die heruntergeladene Datei stammt von einem anderen Herausgeber ({0}).",
   "Nenhuma atualização foi baixada.": "Es wurde keine Aktualisierung heruntergeladen.",
-  "Não foi possível trocar o executável: {0}": "Die ausführbare Datei konnte nicht ersetzt werden: {0}"
+  "Não foi possível trocar o executável: {0}": "Die ausführbare Datei konnte nicht ersetzt werden: {0}",
+  "A chave não pode ser vazia.": "Der Schlüssel darf nicht leer sein.",
+  "Este aparelho não tem onde guardar os dados do app.": "Dieses Gerät hat keinen Ort, um die Daten der App zu speichern.",
+  "O navegador não deixa guardar dados desta página.": "Der Browser erlaubt dieser Seite nicht, Daten zu speichern."
 }

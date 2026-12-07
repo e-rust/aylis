@@ -19,7 +19,7 @@ pub(crate) struct Placements {
 }
 
 /// A pasta de dados do usuário para o app (pelo nome do executável).
-fn app_dir() -> Option<PathBuf> {
+pub(crate) fn app_dir() -> Option<PathBuf> {
     let app = std::env::current_exe().ok()?.file_stem()?.to_string_lossy().to_string();
     let base = if cfg!(windows) {
         std::env::var_os("LOCALAPPDATA").map(PathBuf::from)

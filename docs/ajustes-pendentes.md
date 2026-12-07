@@ -13,6 +13,65 @@ leitor NFC, um aparelho Bluetooth, um controle, um Mac, uma placa NVIDIA, outro 
 depois; os itens feitos que só esperam a confirmação dele são conferidos primeiro, pelo
 [roteiro de conferência](roteiro-de-conferencia.md), e saem daqui para os concluídos.
 
+**Os emoji do Unicode 16 e 17 no Windows de 06/12/2026 (pedido pelo NoOBS)**
+
+Feito, esperando a conferência (roteiro, item 256): U+1FAE9 (Unicode 16) e U+1FAEA (Unicode 17)
+chegavam certos ao `Edit` e ao `Memo`, mas saíam como quadradinho com a fonte "Segoe UI": a
+fonte de reserva do sistema (DirectWrite) ainda não os manda para a Segoe UI Emoji, que já tem
+os dois. Agora o emoji que a fonte pedida não tem vai direto para a Segoe UI Emoji quando ela o
+tem (a sequência inteira: tom de pele, ZWJ, U+FE0F), sem esperar o sistema. Vale para os da
+tabela de emoji e para todo o plano U+1F000 a U+1FAFF (os do Unicode mais novo que a tabela do
+`unicode-properties`). No Direct2D, `missing_emoji` antes do `text_presentation` (os símbolos
+de texto seguem na Segoe UI Symbol); no Skia, a sequência procura na fonte pedida e depois nas
+de emoji (`EMOJI_FONTS`). O `color_glyphs: false` não mudou. Teste:
+`text_and_layers::new_emoji_missing_from_the_font_are_drawn_in_color` (nos dois renderizadores).
+
+**O armazenamento local de 06/12/2026 (pedido do autor)**
+
+Feito, esperando a conferência (roteiro, itens 251 a 255):
+
+- **O `LocalStorage`** (System, `aylis-controls-device`), não visual: `read`, `write`,
+  `remove`, `contains`, `keys` e `clear`, e o `prefix` para separar as chaves de cada
+  componente. Quem guarda é o `StorageService` da plataforma (`aylis_core::storage`): o
+  `localStorage` no navegador (as chaves com `aylis.app:` na frente), um `storage.json` na pasta
+  de dados do app no desktop (a do `remember_placement`) e na pasta interna no Android e no iOS
+  (não conferidos num aparelho). Sem o serviço (testes, app sem janela), guarda na memória.
+  Testes: `device::local_storage_keeps_each_prefix_apart` e
+  `storage::tests::the_file_keeps_the_values_for_the_next_run`.
+- **A Landing guarda o idioma** escolhido no seletor (`stoPreferencias`), e ele vale sobre o do
+  navegador na próxima visita. Conferido no navegador.
+- **O link para um título na página traduzida:** o `#título` vem do original (`#dados`); a
+  documentação usa o título da mesma posição na tradução ("Data"). Teste:
+  `a_link_to_a_heading_finds_it_in_the_translated_page`. Só há um link assim hoje (Funcionamento →
+  Em tempo de execução).
+- **A vista nativa por cima da lista e do menu:** a vista nativa (o `WebView`; o `<iframe>` no
+  navegador) fica acima do canvas e cobria os popups do Aylis (na Landing, o `<iframe>` do
+  lingote 3D cortava a lista de idiomas). Agora o `NativeViewSlot` leva os buracos (`holes`: os
+  popups abertos por cima, menos o popup que contém a própria vista) e as partes que aparecem
+  (`visible_parts`, com o recorte dos pais). No navegador, um `clip-path: polygon(evenodd, ...)`;
+  no Windows, a região da janela do WebView2 (`SetWindowRgn`), que também passa a respeitar o
+  recorte dos pais (antes o Windows ignorava a caixa rolada). **Ainda não recortam:** macOS e
+  Linux (WKWebView/WebKitGTK), Android e iOS: a vista fica inteira por cima do popup. Testes:
+  `native_slot::an_open_combo_list_cuts_a_hole_in_the_view`,
+  `geometry::tests::subtract_leaves_the_pieces_around_the_cut` e
+  `native::tests::the_clip_path_traces_the_parts_that_show`.
+- **A quebra de linha em chinês e japonês:** o núcleo quebra entre os ideogramas e os kana (uma
+  UAX #14 simplificada, `aylis_core::text::break_pieces`), com o kinsoku: a pontuação de fechar
+  e os kana pequenos não começam linha, e a de abrir não termina. O `wrap_ranges` (os rótulos,
+  os editores), o Markdown (com a pontuação de fechar pendurada na margem) e a medida do
+  `aylis-web` usam a mesma regra (o `wrap_lines` do `aylis-web` saiu: a medida usa o
+  `wrapped_size` do núcleo). Testes:
+  `text::tests::cjk_wraps_between_characters_but_keeps_the_punctuation_attached` e
+  `japanese_fills_the_line_and_keeps_the_closing_punctuation` (Markdown).
+- **O VideoPlayer abre ao receber o `file`** (pedido do Lerdo, 06/12): fora do designer, o `file`
+  abre o arquivo em segundo plano sem o `play`. Parado, mostra o primeiro quadro, e o `on_ready`,
+  a `duration` e o `video_size` ficam prontos. O `seek` antes de abrir vale ao abrir, e o `seek`
+  com o player parado mostra o quadro de lá (os quadros de antes da busca saem da fila na hora,
+  e a thread descarta o que decodificou antes de ver a busca). O primeiro quadro depois de abrir
+  ou buscar marca o player para repintar (`frame_ready`; antes só acordava a tela). Teste:
+  `setting_the_file_opens_it_and_shows_the_first_frame_without_playing`. A sessão do Lerdo
+  foi avisada.
+
 **A aba escondida de 06/12/2026 (pedido do Lerdo)**
 
 Feito, esperando a conferência (roteiro, item 250): o `tab_visible` do `TabItem` (ligado por

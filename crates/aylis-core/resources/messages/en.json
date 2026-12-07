@@ -179,5 +179,8 @@
   "O arquivo baixado não tem assinatura válida.": "The downloaded file has no valid signature.",
   "O arquivo baixado é de outro publicador ({0}).": "The downloaded file is from another publisher ({0}).",
   "Nenhuma atualização foi baixada.": "No update was downloaded.",
-  "Não foi possível trocar o executável: {0}": "Could not replace the executable: {0}"
+  "Não foi possível trocar o executável: {0}": "Could not replace the executable: {0}",
+  "A chave não pode ser vazia.": "The key cannot be empty.",
+  "Este aparelho não tem onde guardar os dados do app.": "This device has no place to keep the app's data.",
+  "O navegador não deixa guardar dados desta página.": "The browser does not allow this page to store data."
 }

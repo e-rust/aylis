@@ -147,6 +147,10 @@ pub(crate) fn install_services(ui: &mut Ui, renderer: &Painters, chosen: Rendere
     if services.printer.is_none() {
         services.printer = Some(Box::new(print::SystemPrinter));
     }
+    // O `LocalStorage`: o `storage.json` na pasta de dados do app.
+    if services.storage.is_none() {
+        services.storage = Some(Box::new(crate::storage::FileStorage::load()));
+    }
     #[cfg(native_clipboard)]
     if services.clipboard.is_none() {
         if let Some(clipboard) = clipboard::SystemClipboard::new() {
@@ -361,6 +365,10 @@ pub(crate) fn install_web_services(ui: &mut Ui) {
     let paste = poster.clone();
     aylis_web::on_image_loaded(move || poster.post(|ui| ui.request_repaint()));
     let services = ui.services_mut();
+    // O `LocalStorage` pelo `localStorage` da página.
+    if services.storage.is_none() {
+        services.storage = Some(Box::new(crate::storage::WebStorage));
+    }
     // Copiar e colar pela área de transferência do sistema.
     if services.clipboard.is_none() {
         services.clipboard = Some(Box::new(web::WebClipboard));

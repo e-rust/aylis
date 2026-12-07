@@ -1242,10 +1242,11 @@ impl TextService for WebTextService {
         match max_width {
             None => measure_line(&self.ctx, text, style),
             Some(width) => {
+                // A mesma quebra do `draw_text` (e dos outros renderizadores): nos espaços e entre
+                // os ideogramas.
                 let font = font_css(&style.font, !style.color_glyphs);
-                let lines = wrap_lines(&self.ctx, &font, style.letter_spacing, text, width);
-                let widest = lines.iter().map(|l| text_width(&self.ctx, &font, style.letter_spacing, l)).fold(0.0, f32::max);
-                SizeF::new(widest.ceil(), line_height(&style.font) * lines.len() as f32)
+                let size = aylis_core::canvas::wrapped_size(text, width, line_height(&style.font), &mut |s| text_width(&self.ctx, &font, style.letter_spacing, s));
+                SizeF::new(size.width.ceil(), size.height)
             }
         }
     }
@@ -1425,21 +1426,3 @@ fn measure_line(ctx: &CanvasRenderingContext2d, text: &str, style: &TextStyle) -
     SizeF::new(text_width(ctx, &font_css(&style.font, !style.color_glyphs), style.letter_spacing, text), line_height(&style.font))
 }
 
-/// Quebra por palavras para caber em `width` na fonte `font`.
-fn wrap_lines(ctx: &CanvasRenderingContext2d, font: &str, spacing: f32, text: &str, width: f32) -> Vec<String> {
-    let mut lines = Vec::new();
-    for paragraph in text.split('\n') {
-        let mut line = String::new();
-        for word in paragraph.split_whitespace() {
-            let candidate = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
-            if !line.is_empty() && text_width(ctx, font, spacing, &candidate) > width {
-                lines.push(std::mem::take(&mut line));
-                line = word.to_string();
-            } else {
-                line = candidate;
-            }
-        }
-        lines.push(line);
-    }
-    lines
-}

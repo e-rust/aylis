@@ -179,5 +179,8 @@
   "O arquivo baixado não tem assinatura válida.": "الملف الذي تم تنزيله لا يحمل توقيعًا صالحًا.",
   "O arquivo baixado é de outro publicador ({0}).": "الملف الذي تم تنزيله من ناشر آخر ({0}).",
   "Nenhuma atualização foi baixada.": "لم يتم تنزيل أي تحديث.",
-  "Não foi possível trocar o executável: {0}": "تعذّر استبدال الملف التنفيذي: {0}"
+  "Não foi possível trocar o executável: {0}": "تعذّر استبدال الملف التنفيذي: {0}",
+  "A chave não pode ser vazia.": "لا يمكن أن يكون المفتاح فارغًا.",
+  "Este aparelho não tem onde guardar os dados do app.": "لا يوجد في هذا الجهاز مكان لحفظ بيانات التطبيق.",
+  "O navegador não deixa guardar dados desta página.": "لا يسمح المتصفح لهذه الصفحة بحفظ البيانات."
 }

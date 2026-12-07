@@ -238,7 +238,13 @@ impl FrmDocumentacao {
         }
         // Com o componente ao vivo, a página sem a imagem dele.
         self.mostrar_pagina(ui, texto.is_some() && (na_pagina.is_some() || no_quadro.is_some()));
-        let _ = ui.set_prop(self.mdPagina.id, "anchor", titulo.to_string());
+        // O `#título` de um link é o do original: na página traduzida, o da mesma posição.
+        let traduzida = self.data.traducao.as_ref().and_then(|t| t.paginas.get(arquivo));
+        let titulo = match (texto.as_deref(), traduzida) {
+            (Some(original), Some(traduzido)) if !titulo.is_empty() => titulo_na_traducao(original, traduzido, titulo),
+            _ => titulo.to_string(),
+        };
+        let _ = ui.set_prop(self.mdPagina.id, "anchor", titulo);
         // O achado da busca: o texto buscado destacado (a página rola até ele); aberta de outro
         // jeito, sem destaque.
         let _ = ui.set_prop(self.mdPagina.id, "highlight", std::mem::take(&mut self.data.destaque));
@@ -576,9 +582,57 @@ fn titulos_de(texto: &str) -> Vec<(u8, String)> {
     titulos
 }
 
+/// Todos os títulos de um Markdown (de `#` a `######`, fora dos blocos de código), sem as
+/// marcas de código e de negrito.
+fn todos_os_titulos(texto: &str) -> Vec<String> {
+    let mut dentro_de_codigo = false;
+    let mut titulos = Vec::new();
+    for linha in texto.lines() {
+        let linha = linha.trim_end();
+        if linha.trim_start().starts_with("```") {
+            dentro_de_codigo = !dentro_de_codigo;
+            continue;
+        }
+        let marcas = linha.chars().take_while(|c| *c == '#').count();
+        if dentro_de_codigo || !(1..=6).contains(&marcas) || !linha[marcas..].starts_with(' ') {
+            continue;
+        }
+        titulos.push(linha[marcas..].replace('`', "").replace("**", "").trim().to_string());
+    }
+    titulos
+}
+
+/// O identificador de um título, como o do Markdown (`## Gravar no banco` → `gravar-no-banco`).
+fn identificador(titulo: &str) -> String {
+    titulo.trim().chars().flat_map(char::to_lowercase).filter_map(|c| match c {
+        c if c.is_alphanumeric() || c == '_' || c == '-' => Some(c),
+        c if c.is_whitespace() => Some('-'),
+        _ => None,
+    }).collect()
+}
+
+/// O `#título` de um link vem do original em português (`tempo-de-execucao.md#dados`); na
+/// página traduzida o título é outro ("Data"). Como a tradução mantém os títulos na mesma
+/// ordem, vale o da mesma posição. Sem achar, fica o pedido.
+fn titulo_na_traducao(original: &str, traduzido: &str, titulo: &str) -> String {
+    let alvo = titulo.trim_start_matches('#');
+    let posicao = todos_os_titulos(original).iter().position(|t| t == alvo || identificador(t) == alvo || identificador(t) == identificador(alvo));
+    posicao.and_then(|i| todos_os_titulos(traduzido).get(i).cloned()).unwrap_or_else(|| titulo.to_string())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{demo_de, imagens_do_projeto, sem_marcas};
+    use super::{demo_de, imagens_do_projeto, sem_marcas, titulo_na_traducao};
+
+    /// O `#dados` do link acha "Data" na página em inglês, pela posição do título.
+    #[test]
+    fn a_link_to_a_heading_finds_it_in_the_translated_page() {
+        let original = "# Em tempo de execução\n\n## Componentes\n\n```text\n## não é título\n```\n\n## Dados\n\ntexto";
+        let traduzido = "# At run time\n\n## Components\n\n```text\n## não é título\n```\n\n## Data\n\ntext";
+        assert_eq!(titulo_na_traducao(original, traduzido, "dados"), "Data");
+        assert_eq!(titulo_na_traducao(original, traduzido, "Componentes"), "Components");
+        assert_eq!(titulo_na_traducao(original, traduzido, "sumiu"), "sumiu");
+    }
 
     /// A página traduzida é mostrada pelo `text`: as imagens relativas viram caminhos do
     /// projeto, e os endereços ficam como estão.

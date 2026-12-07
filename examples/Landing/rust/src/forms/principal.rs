@@ -17,6 +17,10 @@ impl FrmPrincipal {
     /// fora do wasm da página, que abre rápido. Fora do navegador, o `Model3D` de verdade.
     pub fn abrir(&mut self, ui: &mut Ui, sender: ComponentId, args: &EventArgs) {
         let _ = (sender, args);
+        // O idioma escolhido na última visita vale sobre o do navegador.
+        if let Some(i) = crate::idioma_guardado(ui) {
+            crate::trocar_idioma(ui, i);
+        }
         // O seletor no idioma em que a página abriu (o do navegador, se traduzido).
         let _ = ui.set_prop(self.cbxIdioma.id, "item_index", crate::idioma_atual() as i64);
         #[cfg(target_arch = "wasm32")]

@@ -79,6 +79,7 @@ pub mod system_keys;
 pub mod system_state;
 /// Um form em vários monitores (uma janela por monitor).
 pub mod span;
+pub mod storage;
 pub mod pages;
 pub mod paint;
 pub mod palette;

@@ -1598,25 +1598,37 @@ fn build_paragraph(fonts: &FontCollection, text: &str, style: &TextStyle) -> Par
     // primeiro numa fonte de símbolos monocromática, depois da fonte pedida: sem isso, a
     // fonte de emoji do sistema os pintava coloridos. E o emoji pedido com U+FE0F (`❤️`)
     // procura primeiro nas fontes de emoji coloridas: a pedida, quando tinha o caractere, o
-    // desenhava sem cor.
-    let mut ranges: Vec<(usize, usize, bool)> = text_presentation_ranges(text).into_iter().map(|(a, b)| (a, b, false)).collect();
-    ranges.extend(emoji_presentation_ranges(text).into_iter().map(|(a, b)| (a, b, true)));
+    // desenhava sem cor. Os outros emoji procuram na fonte pedida e depois nas de emoji, sem
+    // esperar a fonte de reserva do sistema: no Windows ela demora a conhecer os emoji novos
+    // (os do Unicode 16 e 17 saíam como quadradinho, com a Segoe UI Emoji já tendo os dois).
+    // No mesmo começo, vale a primeira regra (texto, U+FE0F, os outros).
+    let mut ranges: Vec<(usize, u8, usize)> = text_presentation_ranges(text).into_iter().map(|(a, b)| (a, 0, b)).collect();
+    ranges.extend(emoji_presentation_ranges(text).into_iter().map(|(a, b)| (a, 1, b)));
+    ranges.extend(emoji_sequences(text).into_iter().map(|(a, b)| (a, 2, b)));
     ranges.sort_unstable();
     let mut at = 0;
-    for (start, end, emoji) in ranges {
+    for (start, kind, end) in ranges {
         if start < at {
             continue;
         }
         builder.add_text(&text[at..start]);
         let mut mono = text_style.clone();
-        let families = if emoji {
-            let mut families = EMOJI_FONTS.to_vec();
-            families.extend(font_families(&style.font));
-            families
-        } else {
-            let mut families = font_families(&style.font);
-            families.extend_from_slice(SYMBOL_FONTS);
-            families
+        let families = match kind {
+            0 => {
+                let mut families = font_families(&style.font);
+                families.extend_from_slice(SYMBOL_FONTS);
+                families
+            }
+            1 => {
+                let mut families = EMOJI_FONTS.to_vec();
+                families.extend(font_families(&style.font));
+                families
+            }
+            _ => {
+                let mut families = font_families(&style.font);
+                families.extend_from_slice(EMOJI_FONTS);
+                families
+            }
         };
         mono.set_font_families(&families);
         builder.push_style(&mono);
@@ -1688,6 +1700,44 @@ fn emoji_presentation_ranges(text: &str) -> Vec<(usize, usize)> {
             }
         }
         out.push((i, chars.get(e).map_or(text.len(), |&(j, _)| j)));
+        k = e;
+    }
+    out
+}
+
+/// Os emoji de `text` (em bytes): o caractere e o resto da sequência (U+FE0F, tom de pele,
+/// tecla, marcas de bandeira, ZWJ e o que vem depois dele). O que tem U+FE0E fica de fora (é
+/// texto). Além da tabela de emoji do crate (Unicode 15), todo o plano dos emoji (U+1F000 a
+/// U+1FAFF): os do Unicode mais novo que ela também entram. A mesma regra do Direct2D
+/// (`aylis-d2d`).
+fn emoji_sequences(text: &str) -> Vec<(usize, usize)> {
+    use unicode_properties::UnicodeEmoji;
+    let is_part = |c: char| matches!(c, '\u{FE0E}' | '\u{FE0F}' | '\u{200D}' | '\u{20E3}' | '\u{1F3FB}'..='\u{1F3FF}' | '\u{E0020}'..='\u{E007F}');
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let mut out = Vec::new();
+    let mut k = 0;
+    while k < chars.len() {
+        let (i, c) = chars[k];
+        if c.is_ascii() || is_part(c) || !(c.is_emoji_char() || ('\u{1F000}'..='\u{1FAFF}').contains(&c)) {
+            k += 1;
+            continue;
+        }
+        let mut e = k + 1;
+        let mut text_style = false;
+        loop {
+            match chars.get(e).map(|&(_, c)| c) {
+                Some('\u{FE0E}') => {
+                    text_style = true;
+                    e += 1;
+                }
+                Some('\u{FE0F}' | '\u{20E3}' | '\u{1F3FB}'..='\u{1F3FF}' | '\u{E0020}'..='\u{E007F}') => e += 1,
+                Some('\u{200D}') if e + 1 < chars.len() => e += 2,
+                _ => break,
+            }
+        }
+        if !text_style {
+            out.push((i, chars.get(e).map_or(text.len(), |&(j, _)| j)));
+        }
         k = e;
     }
     out

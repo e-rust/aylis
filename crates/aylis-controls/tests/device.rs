@@ -325,3 +325,28 @@ fn screen_answers_the_monitors_through_invoke() {
     let text = json.to_str().unwrap();
     assert!(text.starts_with('[') && text.contains("PHL 288P6L") && text.contains("\"refresh_hz\":160"), "{text}");
 }
+
+/// O `LocalStorage` sem serviço de plataforma guarda na memória; com o `prefix`, cada
+/// componente só vê e apaga as próprias chaves.
+#[test]
+fn local_storage_keeps_each_prefix_apart() {
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    let form = ui.add_root(Form::new("t", 100.0, 100.0));
+    let prefs = ui.create("LocalStorage", Some(form)).unwrap();
+    let cache = ui.create("LocalStorage", Some(form)).unwrap();
+    ui.set_prop(prefs, "prefix", "prefs.").unwrap();
+    ui.set_prop(cache, "prefix", "cache.").unwrap();
+    let s = |v: &str| PropValue::from(v);
+    assert_eq!(ui.invoke(prefs, "read", &[s("idioma"), s("pt-BR")]).unwrap(), s("pt-BR"), "sem valor, o padrão");
+    ui.invoke(prefs, "write", &[s("idioma"), s("en")]).unwrap();
+    ui.invoke(prefs, "write", &[s("aba"), s("2")]).unwrap();
+    ui.invoke(cache, "write", &[s("idioma"), s("ja")]).unwrap();
+    assert_eq!(ui.invoke(prefs, "read", &[s("idioma"), s("")]).unwrap(), s("en"));
+    assert_eq!(ui.invoke(prefs, "keys", &[]).unwrap(), s("aba;idioma"));
+    assert_eq!(aylis_core::storage::get(&ui, "cache.idioma").as_deref(), Some("ja"));
+    ui.invoke(prefs, "clear", &[]).unwrap();
+    assert_eq!(ui.invoke(prefs, "contains", &[s("idioma")]).unwrap(), PropValue::Bool(false));
+    assert_eq!(ui.invoke(cache, "contains", &[s("idioma")]).unwrap(), PropValue::Bool(true), "o clear de um não apaga o outro");
+    assert!(ui.invoke(cache, "write", &[s(""), s("x")]).is_err(), "chave vazia");
+}

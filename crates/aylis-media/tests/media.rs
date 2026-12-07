@@ -208,6 +208,64 @@ fn a_registered_decoder_plays_in_the_video_player_on_its_clock() {
     assert!(end >= 0.9, "a posição no fim: {end}");
 }
 
+/// O pedido do Lerdo: o `file` abre o arquivo sem `play`. Parado, aparece o primeiro quadro e
+/// o `on_ready` avisa; a busca feita antes de abrir vale ao abrir, e a busca com o player parado
+/// mostra o quadro de lá.
+#[test]
+fn setting_the_file_opens_it_and_shows_the_first_frame_without_playing() {
+    register_decoder(RampFactory);
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    register(&mut ui);
+    let form = ui.add_root(Form::new("v", 200.0, 120.0));
+    let player = ui.add(VideoPlayer::default(), form);
+    ui.control_mut(player).unwrap().set_rect(0.0, 0.0, 200.0, 120.0);
+    let ready = Rc::new(RefCell::new(0));
+    let r = ready.clone();
+    ui.on(player, "on_ready", move |_, _, _| *r.borrow_mut() += 1);
+    ui.set_time(10.0);
+    ui.set_prop(player, "file", "teste.rampa").unwrap();
+    wait_ready(&mut ui, player);
+    assert!(VideoPlayer::is_ready(&ui, player), "abriu sem o play");
+    ui.process_posted();
+    assert_eq!(*ready.borrow(), 1, "on_ready uma vez");
+    settle();
+    ui.set_time(12.0);
+    assert_eq!(shown(&mut ui, form), Some(0), "o primeiro quadro, parado");
+    assert!(!VideoPlayer::is_playing(&ui, player));
+    assert_eq!(VideoPlayer::duration(&ui, player), Some(1.0));
+
+    // parado, a busca mostra o quadro de lá
+    VideoPlayer::seek(&mut ui, player, 0.5);
+    settle();
+    assert_eq!(shown(&mut ui, form), Some(5));
+    VideoPlayer::seek(&mut ui, player, 0.2);
+    settle();
+    assert_eq!(shown(&mut ui, form), Some(2));
+
+    // outro arquivo com a busca antes de abrir: o primeiro quadro já é o de lá
+    ui.set_prop(player, "file", "outro.rampa").unwrap();
+    VideoPlayer::seek(&mut ui, player, 0.7);
+    wait_ready(&mut ui, player);
+    settle();
+    assert_eq!(shown(&mut ui, form), Some(7));
+    assert!((VideoPlayer::position(&ui, player) - 0.7).abs() < 1e-9);
+
+    // no designer, o `file` não abre nada
+    let mut design = Ui::new();
+    aylis_controls::register(&mut design);
+    register(&mut design);
+    design.set_design_mode(true);
+    let form = design.add_root(Form::new("v", 200.0, 120.0));
+    let player = design.add(VideoPlayer::default(), form);
+    design.set_prop(player, "file", "teste.rampa").unwrap();
+    for _ in 0..20 {
+        design.process_posted();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(!VideoPlayer::is_ready(&design, player));
+}
+
 /// W12 e W13: sem `show_video`, o player não pinta, mas o quadro e o relógio seguem como API, e
 /// cada quadro novo avisa em `on_frame`.
 #[test]

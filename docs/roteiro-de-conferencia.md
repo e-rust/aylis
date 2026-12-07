@@ -1402,6 +1402,44 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
      escondida pelo `tab_index` mostra a seguinte; desligar o `tab_visible` da aba à vista
      passa a página para a próxima. No designer, a aba escondida continua na barra (para editar o conteúdo dela).
 
+251. **O `LocalStorage` e o idioma guardado da Landing** (06/12). Publique a Landing para a web,
+     abra, escolha English no seletor e recarregue a página.
+     *Esperado:* a página volta em inglês, e não no idioma do navegador; no console,
+     `localStorage` tem `aylis.app:landing.idioma` = `en`. Num app de desktop com um
+     `LocalStorage`, o `write` grava `storage.json` em `%LOCALAPPDATA%\<app>`, e o `read`
+     devolve o valor depois de fechar e abrir o app.
+
+252. **O link para um título na documentação traduzida** (06/12). Na documentação em English,
+     abra o guia "How Aylis works" e clique, no fim, no link para "At run time".
+     *Esperado:* abre a página rolada até o título "Data" (o link aponta para `#dados`, o
+     título em português).
+
+253. **A lista por cima da vista nativa** (06/12). Na Landing publicada para a web, numa janela
+     estreita (o seletor de idioma sobre o lingote 3D), abra a lista de idiomas. Depois, num app
+     de Windows com um `WebView` e um `ComboBox` logo acima, abra a lista sobre a página, e
+     também um menu de contexto por cima dela.
+     *Esperado:* a lista e o menu aparecem inteiros por cima da página; fechados, a página volta
+     inteira. Num `WebView` dentro de uma `ScrollBox` rolada no Windows, a página não passa da
+     borda da caixa.
+
+254. **O japonês e o chinês quebram a linha como deveriam** (06/12). Na documentação da Landing
+     em 日本語 e em 中文, leia uma página longa (um guia) com a janela estreita, e um `Label` com
+     `word_wrap` e um texto em japonês sem espaços.
+     *Esperado:* as linhas enchem até a margem, sem buracos no fim; nenhuma linha começa com
+     `、`, `。`, `」` ou um kana pequeno (`ょ`, `っ`), e nenhuma termina com `「`.
+
+255. **O VideoPlayer abre ao receber o `file`** (06/12). Num form com um `VideoPlayer` com
+     `file` e sem `autoplay`, execute; depois, pelo código, troque o `file` e chame
+     `seek(5.0)` logo em seguida.
+     *Esperado:* o player mostra o primeiro quadro parado, o `on_ready` chega e a `duration` já
+     tem valor; depois da troca, aparece o quadro dos 5 s, parado. Um `seek` com o player
+     parado mostra o quadro da nova posição.
+
+256. **Os emoji novos coloridos no Windows** (06/12). Num app de Windows (Direct2D) com um `Edit`
+     e um `Memo` na fonte "Segoe UI", digite pelo Win+. 🫩 (U+1FAE9, rosto com olheiras) e o
+     U+1FAEA (Unicode 17), além de 😳, 🫨 e 🥲, e um `⚠` sem U+FE0F. Repita com o Skia.
+     *Esperado:* todos os emoji saem coloridos, nenhum quadradinho; o `⚠` continua na cor do texto.
+
 ## Os ajustes de 08/11 que faltam conferir
 
 Cada um tem, nos pendentes ("Conferência de 08/11/2026" e "Achados e feitos na conferência de 08/11

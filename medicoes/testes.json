@@ -2,8 +2,8 @@
   "_": "aylis-tool test-all: o resultado de cada alvo de teste do workspace (sem os tempos: duas rodadas boas dão o mesmo arquivo).",
   "summary": {
     "targets": 424,
-    "failed": 1,
-    "tests": 2164
+    "failed": 0,
+    "tests": 2173
   },
   "targets": {
     "abas/arrastar": {
@@ -332,7 +332,7 @@
     },
     "aylis-controls/device": {
       "status": "ok",
-      "passed": 6,
+      "passed": 7,
       "failed": 0,
       "ignored": 0
     },
@@ -1028,7 +1028,7 @@
     },
     "aylis-core/lib": {
       "status": "ok",
-      "passed": 43,
+      "passed": 45,
       "failed": 0,
       "ignored": 0
     },
@@ -1178,7 +1178,7 @@
     },
     "aylis-d2d/text_and_layers": {
       "status": "ok",
-      "passed": 3,
+      "passed": 4,
       "failed": 0,
       "ignored": 0
     },
@@ -1778,7 +1778,7 @@
     },
     "aylis-markdown/lib": {
       "status": "ok",
-      "passed": 12,
+      "passed": 13,
       "failed": 0,
       "ignored": 0
     },
@@ -1838,7 +1838,7 @@
     },
     "aylis-media/media": {
       "status": "ok",
-      "passed": 12,
+      "passed": 13,
       "failed": 0,
       "ignored": 0
     },
@@ -2150,7 +2150,7 @@
     },
     "aylis-skia/text_and_layers": {
       "status": "ok",
-      "passed": 2,
+      "passed": 3,
       "failed": 0,
       "ignored": 0
     },
@@ -2276,7 +2276,7 @@
     },
     "aylis-webview/native_slot": {
       "status": "ok",
-      "passed": 1,
+      "passed": 2,
       "failed": 0,
       "ignored": 0
     },
@@ -2432,7 +2432,7 @@
     },
     "landing/lib": {
       "status": "ok",
-      "passed": 3,
+      "passed": 4,
       "failed": 0,
       "ignored": 0
     },

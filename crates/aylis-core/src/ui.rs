@@ -1417,6 +1417,15 @@ impl Ui {
         if self.design_mode() {
             return out;
         }
+        // Os popups abertos (a lista do ComboBox, os menus): desenhados no canvas, ficavam
+        // debaixo da vista nativa, que é do sistema e fica por cima de tudo.
+        let popups: Vec<(ComponentId, RectF)> = self
+            .open_popups(form)
+            .into_iter()
+            .filter(|&p| self.control(p).is_some_and(|c| c.visible()))
+            .filter_map(|p| Some((p, self.absolute_rect(p)?)))
+            .filter(|(_, r)| r.width > 0.0 && r.height > 0.0)
+            .collect();
         let mut stack = vec![(form, true)];
         while let Some((id, shown)) = stack.pop() {
             let shown = shown && self.control(id).is_none_or(|c| c.visible());
@@ -1439,7 +1448,9 @@ impl Ui {
                 let clip = clip.filter(|c| !(c.x <= rect.x && c.y <= rect.y && c.right() >= rect.right() && c.bottom() >= rect.bottom()));
                 let visible = shown && rect.width > 0.0 && rect.height > 0.0 && clip.is_none_or(|c| c.intersect(rect).is_some_and(|i| i.width > 0.0 && i.height > 0.0));
                 let commands = self.component(id).and_then(|c| c.platform_hooks()).map(|h| h.take_native_commands()).unwrap_or_default();
-                out.push(crate::NativeViewSlot { id, rect, clip, visible, view, commands });
+                // A vista dentro do próprio popup (um Popover com um WebView) não se recorta.
+                let holes = popups.iter().filter(|(p, r)| r.intersects(rect) && !self.is_ancestor(*p, id)).map(|(_, r)| *r).collect();
+                out.push(crate::NativeViewSlot { id, rect, clip, holes, visible, view, commands });
             }
             for c in self.children(id) {
                 stack.push((*c, shown));

@@ -105,3 +105,13 @@ fn a_long_text_is_measured_in_blocks() {
     println!("40 prefixos de {:.1} MB: {spent:?}", long.len() as f64 / 1e6);
     assert!(spent < std::time::Duration::from_secs(3), "{spent:?}");
 }
+
+/// Os emoji do Unicode 16 e 17 (U+1FAE9, U+1FAEA) saíam como quadradinho com a fonte "Segoe UI":
+/// a fonte de reserva do sistema ainda não os mandava para a Segoe UI Emoji, que já os tem. Agora
+/// todo emoji que a fonte pedida não tem vai para ela, colorido; os mais antigos seguem iguais.
+#[test]
+fn new_emoji_missing_from_the_font_are_drawn_in_color() {
+    for emoji in ["\u{1FAE9}", "\u{1FAEA}", "\u{1FAE8}", "\u{1F633}", "\u{1F972}", "a\u{1FAEA}b"] {
+        assert!(colored(&text(emoji)) > 100, "{emoji:?} colorido");
+    }
+}

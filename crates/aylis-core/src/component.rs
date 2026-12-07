@@ -1010,9 +1010,29 @@ pub struct NativeViewSlot {
     /// A parte que aparece (os pais que recortam, como uma caixa rolada, cortam o resto),
     /// nas mesmas coordenadas de `rect`; `None`: inteira.
     pub clip: Option<crate::RectF>,
+    /// Os menus e listas abertos por cima dela (a lista de um ComboBox, um menu de contexto),
+    /// nas mesmas coordenadas de `rect`: a vista nativa fica acima do canvas e, sem o buraco,
+    /// cobriria o popup.
+    pub holes: Vec<crate::RectF>,
     pub visible: bool,
     pub view: NativeView,
     pub commands: Vec<NativeCommand>,
+}
+
+impl NativeViewSlot {
+    /// As partes da vista que aparecem, sem sobreposição e nas coordenadas de `rect`: o
+    /// recorte dos pais menos os popups. `None`: aparece inteira.
+    pub fn visible_parts(&self) -> Option<Vec<crate::RectF>> {
+        if self.clip.is_none() && self.holes.is_empty() {
+            return None;
+        }
+        let start = match self.clip {
+            Some(c) => c.intersect(self.rect).into_iter().collect(),
+            None => vec![self.rect],
+        };
+        let parts = self.holes.iter().fold(start, |parts: Vec<crate::RectF>, hole| parts.into_iter().flat_map(|p| p.subtract(*hole)).collect());
+        Some(parts)
+    }
 }
 
 /// Todas as propriedades publicadas de um componente: as da classe, as das camadas de

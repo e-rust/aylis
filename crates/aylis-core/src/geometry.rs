@@ -145,6 +145,26 @@ impl RectF {
         let b = self.bottom().min(other.bottom());
         (r > x && b > y).then(|| RectF::new(x, y, r - x, b - y))
     }
+
+    /// O que sobra deste retângulo tirando `other`: até quatro pedaços sem sobreposição (a
+    /// faixa de cima e a de baixo inteiras, e as laterais na altura do meio).
+    pub fn subtract(self, other: RectF) -> Vec<RectF> {
+        let Some(cut) = self.intersect(other) else { return vec![self] };
+        let mut out = Vec::with_capacity(4);
+        if cut.y > self.y {
+            out.push(RectF::new(self.x, self.y, self.width, cut.y - self.y));
+        }
+        if cut.bottom() < self.bottom() {
+            out.push(RectF::new(self.x, cut.bottom(), self.width, self.bottom() - cut.bottom()));
+        }
+        if cut.x > self.x {
+            out.push(RectF::new(self.x, cut.y, cut.x - self.x, cut.height));
+        }
+        if cut.right() < self.right() {
+            out.push(RectF::new(cut.right(), cut.y, self.right() - cut.right(), cut.height));
+        }
+        out
+    }
 }
 
 /// Quatro medidas, uma por lado: usado em `margins` e `padding`.
@@ -204,5 +224,29 @@ impl From<(f32, f32)> for Bounds {
 impl From<[f32; 4]> for Bounds {
     fn from([l, t, r, b]: [f32; 4]) -> Self {
         Bounds::new(l, t, r, b)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RectF;
+
+    #[test]
+    fn subtract_leaves_the_pieces_around_the_cut() {
+        let r = RectF::new(0.0, 0.0, 100.0, 100.0);
+        assert_eq!(r.subtract(RectF::new(200.0, 0.0, 10.0, 10.0)), vec![r], "fora: inteiro");
+        assert!(r.subtract(RectF::new(-5.0, -5.0, 200.0, 200.0)).is_empty(), "coberto: nada");
+        let pieces = r.subtract(RectF::new(20.0, 30.0, 40.0, 10.0));
+        assert_eq!(
+            pieces,
+            vec![
+                RectF::new(0.0, 0.0, 100.0, 30.0),
+                RectF::new(0.0, 40.0, 100.0, 60.0),
+                RectF::new(0.0, 30.0, 20.0, 10.0),
+                RectF::new(60.0, 30.0, 40.0, 10.0),
+            ]
+        );
+        let area: f32 = pieces.iter().map(|p| p.width * p.height).sum();
+        assert_eq!(area, 100.0 * 100.0 - 40.0 * 10.0);
     }
 }

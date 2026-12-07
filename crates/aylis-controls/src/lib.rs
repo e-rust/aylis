@@ -36,6 +36,7 @@
 //! | [`OpenDialog`], [`SaveDialog`] | os diálogos de abrir e salvar arquivo (assíncronos; desktop, navegador, Android e iOS: leia e grave com `aylis_core::files`) |
 //! | [`Clipboard`] | a área de transferência (texto, HTML, imagem e os formatos do app; no Rust, `aylis_core::clipboard`) |
 //! | [`Permissions`], [`Biometrics`] | consultar e pedir permissões; digital, rosto, Windows Hello |
+//! | [`LocalStorage`] | textos pequenos que ficam de uma execução para a outra (o `localStorage` no navegador, um arquivo do app nas outras) |
 //! | [`AppLink`] | abrir endereços e outros apps, compartilhar, receber links e o que foi compartilhado |
 //! | [`UrlScheme`] | um prefixo de URL próprio (`meuapp://`) que abre o app e entrega o endereço no `on_link` |
 //! | [`KeyboardCapture`] | as teclas do sistema (Windows/Super, Alt+Tab, Ctrl+Esc) para a janela em foco |
@@ -64,7 +65,7 @@ pub use aylis_controls_charts::{
     unproject,
 };
 pub use aylis_controls_device::{
-    AppLink, BackgroundService, Battery, Biometrics, Bluetooth, KeyboardCapture, Nfc, parse_hex, Compass, Gamepad, LightSensor, Location, LockScreen, MotionSensor, Network, Permissions, Phone, ProximitySensor,
+    AppLink, BackgroundService, Battery, Biometrics, Bluetooth, KeyboardCapture, LocalStorage, Nfc, parse_hex, Compass, Gamepad, LightSensor, Location, LockScreen, MotionSensor, Network, Permissions, Phone, ProximitySensor,
     PushNotifications, PushTrigger, WakeAppAction, NotifyAction, Ringtone,
     Screen, SystemBars, SchemeRegister, UrlScheme, Vibration,
 };
@@ -188,6 +189,7 @@ pub fn register(ui: &mut Ui) {
     ui.register_class::<OpenDialog>("System");
     ui.register_class::<Permissions>("System");
     ui.register_class::<Biometrics>("System");
+    ui.register_class::<LocalStorage>("System");
     ui.register_class::<AppLink>("System");
     ui.register_class::<UrlScheme>("System");
     ui.register_class::<KeyboardCapture>("System");

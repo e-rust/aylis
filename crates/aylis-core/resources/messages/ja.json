@@ -179,5 +179,8 @@
   "O arquivo baixado não tem assinatura válida.": "ダウンロードしたファイルに有効な署名がありません。",
   "O arquivo baixado é de outro publicador ({0}).": "ダウンロードしたファイルは別の発行元のものです ({0})。",
   "Nenhuma atualização foi baixada.": "更新はダウンロードされていません。",
-  "Não foi possível trocar o executável: {0}": "実行ファイルを置き換えられませんでした: {0}"
+  "Não foi possível trocar o executável: {0}": "実行ファイルを置き換えられませんでした: {0}",
+  "A chave não pode ser vazia.": "キーを空にすることはできません。",
+  "Este aparelho não tem onde guardar os dados do app.": "このデバイスにはアプリのデータを保存する場所がありません。",
+  "O navegador não deixa guardar dados desta página.": "ブラウザーがこのページのデータ保存を許可していません。"
 }

@@ -132,6 +132,7 @@ mod input;
 mod cursor_images;
 mod system_events;
 mod keyboard_capture;
+mod storage;
 #[cfg(target_os = "android")]
 mod android_jni;
 #[cfg(target_os = "android")]
@@ -575,6 +576,10 @@ pub mod android {
     /// mais de uma vez não faz mal.
     pub fn prepare(app: &AndroidApp) {
         crate::diag::android_logger();
+        // A pasta do `storage.json` (o `LocalStorage`).
+        if let Some(files) = app.internal_data_path() {
+            let _ = crate::storage::ANDROID_FILES.set(files);
+        }
         if std::env::var_os("TMPDIR").is_none()
             && let Some(cache) = app.internal_data_path().and_then(|files| files.parent().map(|dir| dir.join("cache")))
             && std::fs::create_dir_all(&cache).is_ok()

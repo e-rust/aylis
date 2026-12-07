@@ -179,5 +179,8 @@
   "O arquivo baixado não tem assinatura válida.": "下载的文件没有有效签名。",
   "O arquivo baixado é de outro publicador ({0}).": "下载的文件来自其他发布者 ({0})。",
   "Nenhuma atualização foi baixada.": "未下载任何更新。",
-  "Não foi possível trocar o executável: {0}": "无法替换可执行文件: {0}"
+  "Não foi possível trocar o executável: {0}": "无法替换可执行文件: {0}",
+  "A chave não pode ser vazia.": "键不能为空。",
+  "Este aparelho não tem onde guardar os dados do app.": "此设备没有可保存应用数据的位置。",
+  "O navegador não deixa guardar dados desta página.": "浏览器不允许此页面保存数据。"
 }

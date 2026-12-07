@@ -5,6 +5,7 @@
 pub struct FrmPrincipal {
     pub form: Form,
     pub lnkSite: AppLink,
+    pub stoPreferencias: LocalStorage,
     pub pnlTopo: Layout,
     pub lblLogo: Label,
     pub fluMenu: FlowLayout,
@@ -290,6 +291,7 @@ pub struct FrmPrincipal {
 pub struct FrmPrincipalComponents {
     pub form: Form,
     pub lnkSite: AppLink,
+    pub stoPreferencias: LocalStorage,
     pub pnlTopo: Layout,
     pub lblLogo: Label,
     pub fluMenu: FlowLayout,
@@ -584,6 +586,7 @@ impl FrmPrincipal {
         let instance = Self {
             form: Form { id: root },
             lnkSite: AppLink { id: handles::resolve(ui, root, "lnkSite", "AppLink", &mut problems) },
+            stoPreferencias: LocalStorage { id: handles::resolve(ui, root, "stoPreferencias", "LocalStorage", &mut problems) },
             pnlTopo: Layout { id: handles::resolve(ui, root, "pnlTopo", "Layout", &mut problems) },
             lblLogo: Label { id: handles::resolve(ui, root, "lblLogo", "Label", &mut problems) },
             fluMenu: FlowLayout { id: handles::resolve(ui, root, "fluMenu", "FlowLayout", &mut problems) },
@@ -868,6 +871,7 @@ impl FrmPrincipal {
         ui.set_form_components(root, Box::new(FrmPrincipalComponents {
             form: instance.form,
             lnkSite: instance.lnkSite,
+            stoPreferencias: instance.stoPreferencias,
             pnlTopo: instance.pnlTopo,
             lblLogo: instance.lblLogo,
             fluMenu: instance.fluMenu,
@@ -1589,6 +1593,19 @@ impl FrmPrincipal {
     /// O Layout que disparou o evento (`None` se o `sender` não é um Layout deste form).
     pub fn sender_as_layout(&self, ui: &Ui, sender: ComponentId) -> Option<Layout> {
         self.find_layout(ui.name(sender)?)
+    }
+
+    /// O LocalStorage deste form com o nome (`None` se não há um LocalStorage com ele).
+    pub fn find_local_storage(&self, name: &str) -> Option<LocalStorage> {
+        match name {
+            "stoPreferencias" => Some(self.stoPreferencias),
+            _ => None,
+        }
+    }
+
+    /// O LocalStorage que disparou o evento (`None` se o `sender` não é um LocalStorage deste form).
+    pub fn sender_as_local_storage(&self, ui: &Ui, sender: ComponentId) -> Option<LocalStorage> {
+        self.find_local_storage(ui.name(sender)?)
     }
 
     /// O ScrollBox deste form com o nome (`None` se não há um ScrollBox com ele).

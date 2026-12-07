@@ -179,5 +179,8 @@
   "O arquivo baixado não tem assinatura válida.": "У загруженного файла нет действительной подписи.",
   "O arquivo baixado é de outro publicador ({0}).": "Загруженный файл от другого издателя ({0}).",
   "Nenhuma atualização foi baixada.": "Обновление не загружено.",
-  "Não foi possível trocar o executável: {0}": "Не удалось заменить исполняемый файл: {0}"
+  "Não foi possível trocar o executável: {0}": "Не удалось заменить исполняемый файл: {0}",
+  "A chave não pode ser vazia.": "Ключ не может быть пустым.",
+  "Este aparelho não tem onde guardar os dados do app.": "На этом устройстве негде хранить данные приложения.",
+  "O navegador não deixa guardar dados desta página.": "Браузер не разрешает этой странице сохранять данные."
 }

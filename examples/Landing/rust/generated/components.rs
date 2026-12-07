@@ -541,6 +541,7 @@ include!("components/classes/Image.rs");
 include!("components/classes/Label.rs");
 include!("components/classes/Layout.rs");
 include!("components/classes/ListBox.rs");
+include!("components/classes/LocalStorage.rs");
 include!("components/classes/Markdown.rs");
 include!("components/classes/Panel.rs");
 include!("components/classes/ScrollBox.rs");

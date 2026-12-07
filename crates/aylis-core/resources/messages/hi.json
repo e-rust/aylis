@@ -179,5 +179,8 @@
   "O arquivo baixado não tem assinatura válida.": "डाउनलोड की गई फ़ाइल पर मान्य हस्ताक्षर नहीं है।",
   "O arquivo baixado é de outro publicador ({0}).": "डाउनलोड की गई फ़ाइल किसी अन्य प्रकाशक ({0}) की है।",
   "Nenhuma atualização foi baixada.": "कोई अपडेट डाउनलोड नहीं हुआ।",
-  "Não foi possível trocar o executável: {0}": "एक्ज़ीक्यूटेबल बदला नहीं जा सका: {0}"
+  "Não foi possível trocar o executável: {0}": "एक्ज़ीक्यूटेबल बदला नहीं जा सका: {0}",
+  "A chave não pode ser vazia.": "कुंजी खाली नहीं हो सकती।",
+  "Este aparelho não tem onde guardar os dados do app.": "इस डिवाइस में ऐप का डेटा रखने की जगह नहीं है।",
+  "O navegador não deixa guardar dados desta página.": "ब्राउज़र इस पेज को डेटा सहेजने की अनुमति नहीं देता।"
 }

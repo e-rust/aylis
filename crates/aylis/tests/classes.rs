@@ -229,6 +229,7 @@ fn each_class_function_registers_its_class() {
         ("TrayIcon", aylis::classes::TrayIcon),
         ("Permissions", aylis::classes::Permissions),
         ("Biometrics", aylis::classes::Biometrics),
+        ("LocalStorage", aylis::classes::LocalStorage),
         ("AppLink", aylis::classes::AppLink),
         ("UrlScheme", aylis::classes::UrlScheme),
         ("KeyboardCapture", aylis::classes::KeyboardCapture),
