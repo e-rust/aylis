@@ -385,6 +385,12 @@ impl Edit {
     pub fn set_accepts_drops(self, ui: &mut Ui, value: bool) {
         handles::write(ui, self.id, "accepts_drops", value)
     }
+    pub fn drop_outline(self, ui: &Ui) -> bool {
+        handles::read(ui, self.id, "drop_outline").and_then(|v| v.to_bool().ok()).unwrap_or_default()
+    }
+    pub fn set_drop_outline(self, ui: &mut Ui, value: bool) {
+        handles::write(ui, self.id, "drop_outline", value)
+    }
     pub fn accepts_files(self, ui: &Ui) -> bool {
         handles::read(ui, self.id, "accepts_files").and_then(|v| v.to_bool().ok()).unwrap_or_default()
     }
@@ -837,6 +843,9 @@ impl Edit {
     }
     pub fn paste(self, ui: &mut Ui) -> Result<(), String> {
         handles::try_call(ui, self.id, "paste", &[]).map(|_| ())
+    }
+    pub fn insert_text(self, ui: &mut Ui, text: &str) -> Result<(), String> {
+        handles::try_call(ui, self.id, "insert_text", &[PropValue::String(text.to_string())]).map(|_| ())
     }
     pub fn set_focus(self, ui: &mut Ui) -> bool {
         ui.set_focus(self.id)

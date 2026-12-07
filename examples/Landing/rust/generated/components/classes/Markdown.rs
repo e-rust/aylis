@@ -127,6 +127,18 @@ impl Markdown {
     pub fn set_code_renderers(self, ui: &mut Ui, value: &[impl AsRef<str>]) {
         handles::write(ui, self.id, "code_renderers", handles::list_value(value))
     }
+    pub fn code_renderer_header(self, ui: &Ui) -> bool {
+        handles::read(ui, self.id, "code_renderer_header").and_then(|v| v.to_bool().ok()).unwrap_or_default()
+    }
+    pub fn set_code_renderer_header(self, ui: &mut Ui, value: bool) {
+        handles::write(ui, self.id, "code_renderer_header", value)
+    }
+    pub fn csv_separator(self, ui: &Ui) -> aylis::prelude::CsvSeparator {
+        handles::read_enum::<aylis::prelude::CsvSeparator>(ui, self.id, "csv_separator")
+    }
+    pub fn set_csv_separator(self, ui: &mut Ui, value: aylis::prelude::CsvSeparator) {
+        handles::write(ui, self.id, "csv_separator", PropValue::enum_value(value))
+    }
     pub fn on_link(self, ui: &Ui) -> String {
         handles::text(ui, handles::read(ui, self.id, "on_link"))
     }
@@ -270,6 +282,12 @@ impl Markdown {
     }
     pub fn set_accepts_drops(self, ui: &mut Ui, value: bool) {
         handles::write(ui, self.id, "accepts_drops", value)
+    }
+    pub fn drop_outline(self, ui: &Ui) -> bool {
+        handles::read(ui, self.id, "drop_outline").and_then(|v| v.to_bool().ok()).unwrap_or_default()
+    }
+    pub fn set_drop_outline(self, ui: &mut Ui, value: bool) {
+        handles::write(ui, self.id, "drop_outline", value)
     }
     pub fn accepts_files(self, ui: &Ui) -> bool {
         handles::read(ui, self.id, "accepts_files").and_then(|v| v.to_bool().ok()).unwrap_or_default()
