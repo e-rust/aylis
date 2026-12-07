@@ -1457,6 +1457,8 @@ pub mod metal {
         /// # Safety
         /// Os dois ponteiros precisam ser objetos Metal válidos.
         pub unsafe fn new(device: *const c_void, queue: *const c_void) -> Option<Self> {
+            // SAFETY: quem chama garante que `device` e `queue` são objetos Metal válidos (veja
+            // `# Safety`); o `BackendContext` toma as próprias referências.
             let backend = unsafe { gpu::mtl::BackendContext::new(device as gpu::mtl::Handle, queue as gpu::mtl::Handle) };
             let context = gpu::direct_contexts::make_metal(&backend, None)?;
             Some(Self { context, layer: None })
@@ -1489,6 +1491,8 @@ pub mod metal {
             paint: impl FnOnce(&mut SkiaCanvas<'_>, Option<&[aylis_core::RectF]>),
         ) -> Option<bool> {
             let size = (width as i32, height as i32);
+            // SAFETY: quem chama garante que `texture` é uma textura Metal válida deste aparelho
+            // (veja `# Safety`); ela vive até o fim do quadro, depois do `flush_and_submit`.
             let info = unsafe { gpu::mtl::TextureInfo::new(texture as gpu::mtl::Handle) };
             let target = gpu::backend_render_targets::make_mtl(size, &info);
             let mut surface = gpu::surfaces::wrap_backend_render_target(

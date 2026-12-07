@@ -24,11 +24,14 @@ use winit::window::{Window, WindowAttributes};
 
 use crate::Error;
 
+// SAFETY: a assinatura é a do cabeçalho do Metal (`MTLDevice.h`): sem argumentos, devolve
+// `id<MTLDevice>` com referência para quem chama (regra do `Create`), ou nulo.
 #[link(name = "Metal", kind = "framework")]
 unsafe extern "C" {
     fn MTLCreateSystemDefaultDevice() -> *mut AnyObject;
 }
 
+// Só liga o QuartzCore (o `CAMetalLayer` e o `CATransaction` são achados por nome).
 #[link(name = "QuartzCore", kind = "framework")]
 unsafe extern "C" {}
 
@@ -45,52 +48,45 @@ pub(crate) struct MetalBackend {
     view: *mut AnyObject,
     /// O tamanho (pixels) com que o `CAMetalLayer` foi posto.
     size: (u32, u32),
-    // A janela vive tanto quanto a camada.
+    /// O próximo quadro repinta a janela inteira: um quadro foi pulado, e as áreas que o núcleo
+    /// já deu por pintadas não chegaram à imagem guardada.
+    full_next: bool,
+    /// A janela vive tanto quanto a camada (e o quadro pulado pede outro por ela).
     _window: Rc<Window>,
 }
 
 /// Sem as animações implícitas do Core Animation (a camada mudaria de tamanho devagar).
 fn without_animation(f: impl FnOnce()) {
     let Some(transaction) = AnyClass::get("CATransaction") else { return f() };
+    // SAFETY: métodos de classe do `CATransaction`, sem argumentos de ponteiro; o `commit` fecha
+    // o `begin` deste mesmo bloco.
     unsafe {
         let _: () = msg_send![transaction, begin];
         let _: () = msg_send![transaction, setDisableActions: Bool::YES];
     }
     f();
+    // SAFETY: veja acima.
     unsafe {
         let _: () = msg_send![transaction, commit];
     }
 }
 
 pub(crate) fn create(event_loop: &ActiveEventLoop, attributes: WindowAttributes) -> Result<(Rc<Window>, MetalBackend), Error> {
+    // O Metal primeiro e a janela por último: se algo faltar, nenhuma janela fica criada, e a
+    // volta à CPU abre a única janela do app.
+    let parts = MetalParts::new()?;
+    // SAFETY: `device` e `queue` acabaram de ser criados (não nulos) e são do mesmo aparelho; o
+    // Skia guarda as próprias referências (e é solto antes de `parts` num erro abaixo).
+    let skia = unsafe { SkiaMetal::new(parts.device as *const c_void, parts.queue as *const c_void) }
+        .ok_or("Metal: o Skia não criou o contexto")?;
     let window = Rc::new(event_loop.create_window(attributes)?);
     let view = match window.window_handle()?.as_raw() {
         RawWindowHandle::UiKit(h) => h.ui_view.as_ptr() as *mut AnyObject,
         _ => return Err("Metal: a janela não é uma UIView".into()),
     };
-    let device = unsafe { MTLCreateSystemDefaultDevice() };
-    if device.is_null() {
-        return Err("Metal: sem aparelho (MTLCreateSystemDefaultDevice)".into());
-    }
-    let queue: *mut AnyObject = unsafe { msg_send![device, newCommandQueue] };
-    if queue.is_null() {
-        unsafe {
-            let _: () = msg_send![device, release];
-        }
-        return Err("Metal: sem fila de comandos".into());
-    }
-    let Some(skia) = (unsafe { SkiaMetal::new(device as *const c_void, queue as *const c_void) }) else {
-        unsafe {
-            let _: () = msg_send![queue, release];
-            let _: () = msg_send![device, release];
-        }
-        return Err("Metal: o Skia não criou o contexto".into());
-    };
-    let class = AnyClass::get("CAMetalLayer").ok_or("Metal: sem a classe CAMetalLayer")?;
-    let layer: *mut AnyObject = unsafe { msg_send![class, new] };
-    if layer.is_null() {
-        return Err("Metal: sem o CAMetalLayer".into());
-    }
+    let (device, queue, layer) = parts.into_raw();
+    // SAFETY: `layer` é um `CAMetalLayer` nosso e `device`, um `MTLDevice` válido; `view` é a
+    // `UIView` viva da janela (o `Rc<Window>` fica no backend), e o `layer` dela existe sempre.
     unsafe {
         let _: () = msg_send![layer, setDevice: device];
         let _: () = msg_send![layer, setPixelFormat: BGRA8_UNORM];
@@ -101,7 +97,58 @@ pub(crate) fn create(event_loop: &ActiveEventLoop, attributes: WindowAttributes)
         let host: *mut AnyObject = msg_send![view, layer];
         let _: () = msg_send![host, insertSublayer: layer, atIndex: 0u32];
     }
-    Ok((window.clone(), MetalBackend { skia, device, queue, layer, view, size: (0, 0), _window: window }))
+    Ok((window.clone(), MetalBackend { skia, device, queue, layer, view, size: (0, 0), full_next: true, _window: window }))
+}
+
+/// O aparelho, a fila e a camada, soltos juntos se a criação parar no meio.
+struct MetalParts {
+    device: *mut AnyObject,
+    queue: *mut AnyObject,
+    layer: *mut AnyObject,
+}
+
+impl MetalParts {
+    fn new() -> Result<Self, Error> {
+        // SAFETY: função do Metal sem argumentos; devolve um objeto com referência nossa, ou nulo.
+        let device = unsafe { MTLCreateSystemDefaultDevice() };
+        if device.is_null() {
+            return Err("Metal: sem aparelho (MTLCreateSystemDefaultDevice)".into());
+        }
+        let mut parts = MetalParts { device, queue: std::ptr::null_mut(), layer: std::ptr::null_mut() };
+        // SAFETY: `device` é um `MTLDevice` válido; `newCommandQueue` devolve referência nossa.
+        parts.queue = unsafe { msg_send![device, newCommandQueue] };
+        if parts.queue.is_null() {
+            return Err("Metal: sem fila de comandos".into());
+        }
+        let class = AnyClass::get("CAMetalLayer").ok_or("Metal: sem a classe CAMetalLayer")?;
+        // SAFETY: `+new` de uma classe do Core Animation: devolve referência nossa, ou nulo.
+        parts.layer = unsafe { msg_send![class, new] };
+        if parts.layer.is_null() {
+            return Err("Metal: sem o CAMetalLayer".into());
+        }
+        Ok(parts)
+    }
+
+    /// O aparelho, a fila e a camada, sem soltá-los (passam a ser do `MetalBackend`).
+    fn into_raw(self) -> (*mut AnyObject, *mut AnyObject, *mut AnyObject) {
+        let raw = (self.device, self.queue, self.layer);
+        std::mem::forget(self);
+        raw
+    }
+}
+
+impl Drop for MetalParts {
+    fn drop(&mut self) {
+        // SAFETY: cada ponteiro não nulo tem uma referência nossa (de `new`/`newCommandQueue`/
+        // `MTLCreateSystemDefaultDevice`), solta uma vez só.
+        unsafe {
+            for object in [self.layer, self.queue, self.device] {
+                if !object.is_null() {
+                    let _: () = msg_send![object, release];
+                }
+            }
+        }
+    }
 }
 
 impl MetalBackend {
@@ -112,6 +159,8 @@ impl MetalBackend {
         }
         self.size = (width, height);
         let (layer, view) = (self.layer, self.view);
+        // SAFETY: `layer` é o nosso `CAMetalLayer` e `view`, a `UIView` viva da janela (o
+        // `Rc<Window>` fica no backend).
         without_animation(|| unsafe {
             let bounds: CGRect = msg_send![view, bounds];
             let frame = CGRect::new(CGPoint::new(0.0, 0.0), bounds.size);
@@ -135,28 +184,43 @@ impl MetalBackend {
         _capture: bool,
     ) -> Result<Option<Vec<u8>>, Error> {
         self.fit(width.get(), height.get());
-        let parts = parts.filter(|_| self.skia.keeps_image(width.get(), height.get()));
-        objc2::rc::autoreleasepool(|_| {
+        let full = std::mem::take(&mut self.full_next);
+        let parts = parts.filter(|_| !full && self.skia.keeps_image(width.get(), height.get()));
+        // Quadro que não sai (sem quadro livre, com o app indo para o fundo, ou o Skia que
+        // falhou) é pulado, não erro: um erro no desenho fecha o app. O seguinte repinta tudo.
+        let shown = objc2::rc::autoreleasepool(|_| {
             // Espera um dos (três) quadros da camada ficar livre: é o ritmo da tela.
+            // SAFETY: `layer` é o nosso `CAMetalLayer`, com aparelho e formato postos.
             let drawable: *mut AnyObject = unsafe { msg_send![self.layer, nextDrawable] };
             if drawable.is_null() {
-                return Err::<(), Error>("Metal: sem quadro livre (nextDrawable)".into());
+                return false;
             }
+            // SAFETY: `drawable` não é nulo e vive até o fim deste `autoreleasepool`.
             let texture: *mut AnyObject = unsafe { msg_send![drawable, texture] };
+            if texture.is_null() {
+                return false;
+            }
+            // SAFETY: `texture` é a textura BGRA8 do quadro, do mesmo aparelho do contexto do Skia.
             let done = unsafe { self.skia.render_parts(renderer, texture as *const c_void, width.get(), height.get(), scale, background, parts, paint) };
             if done.is_none() {
-                return Err("Metal: o Skia não pintou na textura do quadro".into());
+                return false;
             }
+            // SAFETY: `queue` é a nossa `MTLCommandQueue`; o buffer é autoliberado (deste pool),
+            // e `drawable` segue vivo até o `commit`.
             unsafe {
                 let buffer: *mut AnyObject = msg_send![self.queue, commandBuffer];
                 if buffer.is_null() {
-                    return Err("Metal: sem buffer de comandos".into());
+                    return false;
                 }
                 let _: () = msg_send![buffer, presentDrawable: drawable];
                 let _: () = msg_send![buffer, commit];
             }
-            Ok(())
-        })?;
+            true
+        });
+        if !shown {
+            self.full_next = true;
+            self._window.request_redraw();
+        }
         Ok(None)
     }
 }
@@ -164,6 +228,8 @@ impl MetalBackend {
 impl Drop for MetalBackend {
     fn drop(&mut self) {
         self.skia.abandon();
+        // SAFETY: as três referências são nossas (de `create`), soltas uma vez só; a camada sai
+        // da view antes.
         unsafe {
             let _: () = msg_send![self.layer, removeFromSuperlayer];
             let _: () = msg_send![self.layer, release];

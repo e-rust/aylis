@@ -852,7 +852,7 @@ pub fn render_block(project: &Project, crate_dir: &Path) -> String {
         out.push_str(&format!(
             "# {}: {}\n[target.'{}'.dependencies]\naylis = {{ {}, default-features = false, features = {} }}\n\n",
             platform.title(),
-            choice.title(),
+            choice.title_on(platform),
             platform.cfg(),
             source.spec("aylis"),
             features_list(choice.features_on(platform)),

@@ -187,7 +187,7 @@ pub struct RenderInputs {
 /// O texto de uma escolha no combo (a recomendada para a plataforma vem marcada).
 fn choice_label(platform: Platform, choice: RenderChoice) -> String {
     let recommended = platform.choices().first() == Some(&choice) && platform.choices().len() > 1;
-    if recommended { format!("{} (recomendado)", choice.title()) } else { choice.title().to_string() }
+    if recommended { format!("{} (recomendado)", choice.title_on(platform)) } else { choice.title_on(platform).to_string() }
 }
 
 /// Seção "Renderizador por plataforma": um combo por sistema e, embaixo, o que esperar da
@@ -212,7 +212,7 @@ pub fn render_section(ui: &mut Ui, body: ComponentId, render: RenderOptions) -> 
         let index = ui.get::<ComboBox>(combo).map_or(0, |c| c.item_index.max(0) as usize);
         let choice = platform.choices().get(index).copied().unwrap_or_default();
         // Cada pedaço pela tradução (em inglês saía o texto montado em português; conferência de 08/11).
-        let text = format!("{} → {}: {} ({})", platform.title(), ui.tr(choice.title()), ui.tr(choice.summary()), ui.tr("medido no Windows; veja docs/renderizadores.md"));
+        let text = format!("{} → {}: {} ({})", platform.title(), ui.tr(choice.title_on(platform)), ui.tr(choice.summary()), ui.tr("medido no Windows; veja docs/renderizadores.md"));
         let _ = ui.set_prop(info, "text", text);
     };
     if let Some(&(platform, c)) = combos.first() {

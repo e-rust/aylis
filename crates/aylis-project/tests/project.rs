@@ -187,6 +187,29 @@ fn renderer_per_platform_goes_to_cargo_toml() {
     assert_eq!(codegen::sync_render("[dependencies]\naylis = { path = \"x\" }\n", &legacy), None);
 }
 
+/// No iOS a GPU é a do Metal (`skia-metal`), não a do OpenGL: o automático tenta o Metal e cai
+/// na CPU; nas outras plataformas nada muda.
+#[test]
+fn ios_gpu_is_metal_in_cargo_toml() {
+    assert_eq!(RenderChoice::Auto.features_on(Platform::Ios), ["skia-metal", "skia-cpu"]);
+    assert_eq!(RenderChoice::Gpu.features_on(Platform::Ios), ["skia-metal"]);
+    assert_eq!(RenderChoice::Cpu.features_on(Platform::Ios), RenderChoice::Cpu.features());
+    assert_eq!(RenderChoice::Gpu.features_on(Platform::Linux), RenderChoice::Gpu.features());
+
+    let base = temp("render_ios");
+    let mut project = create(&base, "RenderIos", Language::Rust).unwrap();
+    let mut render = project.render();
+    render.set(Platform::Ios, RenderChoice::Gpu);
+    project.render = Some(render);
+    project.save().unwrap();
+    assert!(codegen::sync_cargo(&project).unwrap());
+    let cargo = std::fs::read_to_string(project.code_dir().join("Cargo.toml")).unwrap();
+    let ios = cargo.split("[target.'cfg(target_os = \"ios\")'.dependencies]").nth(1).unwrap().lines().nth(1).unwrap();
+    assert!(ios.contains("features = [\"skia-metal\"]"), "{ios}");
+    let linux = cargo.split("[target.'cfg(target_os = \"linux\")'.dependencies]").nth(1).unwrap().lines().nth(1).unwrap();
+    assert!(!linux.contains("skia-metal"), "{linux}");
+}
+
 /// Um comentário do usuário que cite o marcador do bloco do renderizador não abre o bloco: a
 /// geração apagava as dependências entre ele e o fim (relatório do Tabernáculo, G01).
 #[test]

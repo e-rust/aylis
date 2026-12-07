@@ -53,6 +53,14 @@ impl RenderChoice {
         }
     }
 
+    /// O nome para a plataforma: no iOS a GPU é a do Metal.
+    pub fn title_on(self, platform: Platform) -> &'static str {
+        match (platform, self) {
+            (Platform::Ios, RenderChoice::Gpu) => "Skia GPU (Metal)",
+            _ => self.title(),
+        }
+    }
+
     /// As features para a plataforma: no iOS a GPU é a do Metal (`skia-metal`; o iOS não tem
     /// OpenGL no glutin), nas outras a do OpenGL.
     pub fn features_on(self, platform: Platform) -> &'static [&'static str] {
@@ -114,8 +122,9 @@ impl Platform {
         match self {
             Platform::Windows => &[RenderChoice::D2d, RenderChoice::Gpu, RenderChoice::Cpu, RenderChoice::Auto],
             Platform::Linux | Platform::MacOs | Platform::Android => &[RenderChoice::Auto, RenderChoice::Gpu, RenderChoice::Cpu],
-            // No iOS ainda não há GPU (o glutin não tem OpenGL lá).
-            Platform::Ios => &[RenderChoice::Cpu],
+            // No iOS a GPU é a do Metal (o glutin não tem OpenGL lá); a CPU segue o padrão até o
+            // Metal ser conferido em mais aparelhos.
+            Platform::Ios => &[RenderChoice::Cpu, RenderChoice::Auto, RenderChoice::Gpu],
         }
     }
 
