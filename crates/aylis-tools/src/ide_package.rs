@@ -462,7 +462,9 @@ pub fn linux_rpm(pkg: &Path, out: &Path, version: &str) -> Result<PathBuf, Strin
     if !cfg!(target_os = "linux") {
         return Err("o .rpm é montado no Linux (pelo rpmbuild)".into());
     }
-    let work = out.join("rpm-build");
+    // Absoluta: o `rpmbuild` roda o `%install` noutra pasta, e um `--out` relativo não achava o
+    // `root/` (a 0.19.0 precisou do caminho absoluto).
+    let work = std::path::absolute(out.join("rpm-build")).map_err(|e| e.to_string())?;
     let _ = std::fs::remove_dir_all(&work);
     let stage = work.join("root");
     // A mesma árvore do `.deb`.
