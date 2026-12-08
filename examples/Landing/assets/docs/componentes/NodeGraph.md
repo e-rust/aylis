@@ -27,6 +27,14 @@ Editor de nós ligados por cabos: fluxos, roteamento de áudio, automações. Ar
 |---|---|---|---|
 | `snap` | Passo com Shift | lógico | Encaixa o nó na grade enquanto ele é arrastado e ao soltar. |
 
+### Dados
+
+| Propriedade | No Object Inspector | Tipo | O que faz |
+|---|---|---|---|
+| `nodes` | Nós | lista de `GraphNode` | Os nós, em JSON (`GRAPH_NODE`): `[{"id": "mic", "title": "Microfone", "x": 0, "y": 0, "source": true, "meter": true, "level": 0.6}]`. Arrastar um nó muda o `x` e o `y` dele. |
+| `cables` | Cabos | lista de `GraphCable` | Os cabos, em JSON (`GRAPH_CABLE`): `[{"id": "c1", "from": "mic", "to": "fone", "label": "0.0 dB"}]`. Ligar e apagar cabos com o mouse e o teclado mudam a lista. |
+| `zones` | Áreas | lista de `GraphZone` | As áreas onde os nós podem ficar, em JSON (`GRAPH_ZONE`): `[{"id": "saidas", "title": "Saídas", "x": 400, "y": 0, "width": 340, "height": 300}]`. |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |

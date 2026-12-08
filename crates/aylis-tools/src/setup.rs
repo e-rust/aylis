@@ -148,6 +148,35 @@ pub fn msvc() -> Fix {
     )
 }
 
+/// O componente do Visual Studio com o compilador e as bibliotecas do C++ para ARM64 (o linker
+/// do Rust para o Windows ARM64 e o C dos crates com código em C).
+pub const MSVC_ARM64_COMPONENT: &str = "Microsoft.VisualStudio.Component.VC.Tools.ARM64";
+
+/// O componente ARM64 do Visual C++: na instalação do Visual Studio que já existe
+/// (`installation`, pelo instalador dele, com a janela de andamento); sem nenhuma, as Build
+/// Tools com o C++ e o ARM64 pelo winget.
+pub fn msvc_arm64(installation: Option<&Path>) -> Fix {
+    let installer = std::env::var_os("ProgramFiles(x86)").map(|p| PathBuf::from(p).join("Microsoft Visual Studio").join("Installer").join("setup.exe")).filter(|p| p.is_file());
+    match (installation, installer) {
+        (Some(dir), Some(setup)) => {
+            let command = [setup.display().to_string(), "modify".into(), "--installPath".into(), dir.display().to_string(), "--add".into(), MSVC_ARM64_COMPONENT.into(), "--passive".into(), "--norestart".into()];
+            Fix {
+                description: "Acrescenta o C++ para ARM64 ao Visual Studio (pode levar vários minutos)".into(),
+                command: command.to_vec(),
+                interactive: true,
+                fetch: None,
+                env: Vec::new(),
+                after: None,
+            }
+        }
+        _ => winget(
+            "Instala as Build Tools do Visual Studio com C++ e ARM64 (pode levar vários minutos)",
+            "Microsoft.VisualStudio.2022.BuildTools",
+            &["--override", &format!("--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --add {MSVC_ARM64_COMPONENT} --includeRecommended")],
+        ),
+    }
+}
+
 /// O git (o pasls do Pascal vem do GitHub): o do PATH ou o que o winget instala.
 pub fn git() -> String {
     which("git").map(|p| p.display().to_string()).unwrap_or_else(|| {
@@ -262,7 +291,7 @@ fn split_registry_path(value: &str) -> Vec<PathBuf> {
 }
 
 /// Um valor de uma chave do registro (`reg query`), com as `%VARIAVEIS%` trocadas.
-fn registry_value(key: &str, name: &str) -> Option<String> {
+pub(crate) fn registry_value(key: &str, name: &str) -> Option<String> {
     let mut command = Command::new("reg");
     command.args(["query", key, "/v", name]);
     let out = crate::env::output_within(crate::process::quiet(&mut command), crate::env::PROCESS_LIMIT).ok()?;

@@ -67,7 +67,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         if let Ok(exe) = std::env::current_exe() {
             aylis_tools::mcp::repair_claude_desktops(&exe.with_file_name(format!("aylis-tool{}", std::env::consts::EXE_SUFFIX)));
         }
-        aylis_tools::cleanup::automatic(&aylis_tools::shared_target_dir())
+        // E de tempos em tempos, não só ao abrir: o cargo chamado direto (terminal, editor,
+        // agentes) não passa pelo Aylis, e o disco enchia com a IDE aberta (07/12). Cada vez é
+        // barata: sem faltar espaço, a limpeza só roda uma vez por hora.
+        loop {
+            aylis_tools::cleanup::automatic(&aylis_tools::shared_target_dir());
+            std::thread::sleep(std::time::Duration::from_secs(10 * 60));
+        }
     });
     // Dois cliques num projeto já aberto em outra IDE (ou com uma na tela inicial): ele vai
     // para lá e esta não abre. `--new-window` (Arquivo → Nova janela) abre sempre.

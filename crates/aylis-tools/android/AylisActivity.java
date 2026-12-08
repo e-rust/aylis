@@ -47,9 +47,13 @@ public class AylisActivity extends NativeActivity {
     static native void nativeIncoming(int kind, String text);
     /** Resposta de um pedido a outro app: ok 1 = RESULT_OK, com o que ele devolveu. */
     static native void nativeLinkResult(long request, int ok, String text);
+    /** Um comando dos controles de mídia do sistema: 0 tocar, 1 pausar, 2 alternar, 3 parar, 4 próxima, 5 anterior, 6 ir para (ms). */
+    static native void nativeMediaCommand(int code, long positionMs);
 
     private InputView input;
     private final HashMap<Long, WebView> webviews = new HashMap<>();
+    /** O painel de cada WebView (a janela-filha), que recorta a vista nas partes que aparecem. */
+    private final HashMap<Long, ClipFrame> webframes = new HashMap<>();
 
     @Override
     protected void onCreate(Bundle state) {
@@ -1534,11 +1538,15 @@ public class AylisActivity extends NativeActivity {
 
     @Override
     protected void onDestroy() {
+        mediaRelease();
+        for (ClipFrame f : webframes.values()) {
+            getWindowManager().removeViewImmediate(f);
+        }
         for (WebView w : webviews.values()) {
-            getWindowManager().removeViewImmediate(w);
             w.destroy();
         }
         webviews.clear();
+        webframes.clear();
         super.onDestroy();
     }
 
@@ -1548,11 +1556,15 @@ public class AylisActivity extends NativeActivity {
     // próprios. Todos chamados pelo aylis de qualquer thread; o trabalho vai para a thread
     // da tela. Posições em pixels da janela.
 
-    private WindowManager.LayoutParams panel(int x, int y, int width, int height) {
+    private WindowManager.LayoutParams panel(int x, int y, int width, int height, boolean touchable) {
+        int flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN;
+        if (!touchable) {
+            flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        }
         WindowManager.LayoutParams p = new WindowManager.LayoutParams(
                 Math.max(1, width), Math.max(1, height), x, y,
                 WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                flags,
                 PixelFormat.TRANSLUCENT);
         p.gravity = Gravity.TOP | Gravity.LEFT;
         p.token = getWindow().getDecorView().getWindowToken();
@@ -1590,9 +1602,12 @@ public class AylisActivity extends NativeActivity {
                         nativeWebEvent(id, 2, text);
                     }
                 }, "ipc");
-                w.setVisibility(View.GONE);
-                getWindowManager().addView(w, panel(0, 0, 1, 1));
+                ClipFrame f = new ClipFrame(AylisActivity.this);
+                f.addView(w, new android.widget.FrameLayout.LayoutParams(1, 1));
+                f.setVisibility(View.GONE);
+                getWindowManager().addView(f, panel(0, 0, 1, 1, true));
                 webviews.put(id, w);
+                webframes.put(id, f);
             }
         });
     }
@@ -1614,18 +1629,100 @@ public class AylisActivity extends NativeActivity {
         });
     }
 
-    public void webBounds(final long id, final int x, final int y, final int width, final int height, final boolean visible) {
+    /**
+     * Posição e tamanho da vista, e as partes que aparecem (parts: x, y, largura, altura em
+     * sequência, em pixels da janela; null: inteira; vazio: nada aparece). As partes vêm do
+     * recorte dos pais (a caixa rolada) menos os popups do Aylis abertos por cima, que são
+     * pintados na superfície da Activity, debaixo do painel. O painel encolhe ao retângulo
+     * que contém as partes (o que passa dele não pinta nem recebe toques), e a vista fica no
+     * lugar dela dentro dele. Com buracos (um popup no meio), o painel recorta a pintura
+     * nas partes e deixa de receber toques enquanto o buraco existe: o toque vai ao Aylis,
+     * para o popup (o Android não recorta a entrada de uma janela por região).
+     */
+    public void webBounds(final long id, final int x, final int y, final int width, final int height, final boolean visible, final int[] parts) {
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
                 WebView w = webviews.get(id);
-                if (w == null) {
+                ClipFrame f = webframes.get(id);
+                if (w == null || f == null) {
                     return;
                 }
-                getWindowManager().updateViewLayout(w, panel(x, y, width, height));
-                w.setVisibility(visible ? View.VISIBLE : View.GONE);
+                int bx = x, by = y, bw = width, bh = height;
+                boolean shown = visible;
+                android.graphics.Path clip = null;
+                if (parts != null) {
+                    int n = parts.length / 4;
+                    if (n == 0) {
+                        shown = false;
+                    } else {
+                        int x0 = Integer.MAX_VALUE, y0 = Integer.MAX_VALUE, x1 = Integer.MIN_VALUE, y1 = Integer.MIN_VALUE;
+                        long area = 0;
+                        for (int i = 0; i < n; i++) {
+                            int px = parts[i * 4], py = parts[i * 4 + 1], pw = parts[i * 4 + 2], ph = parts[i * 4 + 3];
+                            x0 = Math.min(x0, px);
+                            y0 = Math.min(y0, py);
+                            x1 = Math.max(x1, px + pw);
+                            y1 = Math.max(y1, py + ph);
+                            area += (long) pw * ph;
+                        }
+                        bx = x0;
+                        by = y0;
+                        bw = x1 - x0;
+                        bh = y1 - y0;
+                        // As partes não se sobrepõem: somam menos que o retângulo só com buraco.
+                        if (area < (long) bw * bh) {
+                            clip = new android.graphics.Path();
+                            for (int i = 0; i < n; i++) {
+                                int px = parts[i * 4] - bx, py = parts[i * 4 + 1] - by;
+                                clip.addRect(px, py, px + parts[i * 4 + 2], py + parts[i * 4 + 3], android.graphics.Path.Direction.CW);
+                            }
+                        }
+                    }
+                }
+                android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(Math.max(1, width), Math.max(1, height));
+                lp.leftMargin = x - bx;
+                lp.topMargin = y - by;
+                w.setLayoutParams(lp);
+                f.setClip(clip, w);
+                getWindowManager().updateViewLayout(f, panel(bx, by, bw, bh, clip == null));
+                f.setVisibility(shown ? View.VISIBLE : View.GONE);
             }
         });
+    }
+
+    /**
+     * O painel de um WebView: recorta a pintura dos filhos num caminho (as partes da vista que
+     * aparecem). Com recorte, a vista pinta numa camada (LAYER_TYPE_HARDWARE), para o recorte
+     * que não é retângulo valer também para o que o WebView desenha por conta própria.
+     */
+    static class ClipFrame extends android.widget.FrameLayout {
+        private android.graphics.Path clip;
+
+        ClipFrame(Context context) {
+            super(context);
+        }
+
+        void setClip(android.graphics.Path path, View child) {
+            if (clip == null && path == null) {
+                return;
+            }
+            clip = path;
+            child.setLayerType(path == null ? View.LAYER_TYPE_NONE : View.LAYER_TYPE_HARDWARE, null);
+            invalidate();
+        }
+
+        @Override
+        protected void dispatchDraw(android.graphics.Canvas canvas) {
+            if (clip == null) {
+                super.dispatchDraw(canvas);
+                return;
+            }
+            int saved = canvas.save();
+            canvas.clipPath(clip);
+            super.dispatchDraw(canvas);
+            canvas.restoreToCount(saved);
+        }
     }
 
     /** cmd: 0 = rodar JavaScript (text), 1 = voltar, 2 = avançar, 3 = recarregar, 4 = fechar. */
@@ -1651,7 +1748,10 @@ public class AylisActivity extends NativeActivity {
                         w.reload();
                         break;
                     default:
-                        getWindowManager().removeViewImmediate(w);
+                        ClipFrame f = webframes.remove(id);
+                        if (f != null) {
+                            getWindowManager().removeViewImmediate(f);
+                        }
                         w.destroy();
                         webviews.remove(id);
                 }
@@ -2694,6 +2794,230 @@ public class AylisActivity extends NativeActivity {
             }
             actionEvent(context, kind, component, intent.getStringExtra("button"), intent.getStringExtra("data"));
         }
+    }
+
+    // ----- MediaSession (os controles de mídia do sistema) -----
+    // A sessão (android.media.session) recebe os botões do fone, do Bluetooth e do sistema; a
+    // notificação de mídia (MediaStyle) põe o player na tela bloqueada e nas configurações
+    // rápidas. Do Android 13 em diante os botões vêm do PlaybackState; antes, das ações da
+    // notificação, que voltam por um receiver registrado em execução (sem entrada no manifesto)
+    // e conferido por um segredo da sessão. A notificação de mídia não precisa da permissão
+    // POST_NOTIFICATIONS. Chamados pelo aylis de qualquer thread; o trabalho vai para a da tela.
+
+    private static final String MEDIA_TAG = "aylis.media";
+    private static final String MEDIA_CHANNEL = "aylis.media";
+    private android.media.session.MediaSession media;
+    private android.content.BroadcastReceiver mediaReceiver;
+    private String mediaSecret = "";
+    private String mediaTitle = "", mediaArtist = "", mediaAlbum = "";
+    private android.graphics.Bitmap mediaCover;
+    private boolean mediaPlaying, mediaNext, mediaPrevious;
+
+    public void mediaStart() {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (media != null) {
+                    return;
+                }
+                media = new android.media.session.MediaSession(AylisActivity.this, "aylis");
+                media.setCallback(new android.media.session.MediaSession.Callback() {
+                    @Override
+                    public void onPlay() {
+                        nativeMediaCommand(0, 0);
+                    }
+
+                    @Override
+                    public void onPause() {
+                        nativeMediaCommand(1, 0);
+                    }
+
+                    @Override
+                    public void onStop() {
+                        nativeMediaCommand(3, 0);
+                    }
+
+                    @Override
+                    public void onSkipToNext() {
+                        nativeMediaCommand(4, 0);
+                    }
+
+                    @Override
+                    public void onSkipToPrevious() {
+                        nativeMediaCommand(5, 0);
+                    }
+
+                    @Override
+                    public void onSeekTo(long position) {
+                        nativeMediaCommand(6, position);
+                    }
+                });
+                // Tocar a notificação abre o app como estava.
+                android.content.Intent open = new android.content.Intent(AylisActivity.this, AylisActivity.class);
+                open.setFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP | android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+                media.setSessionActivity(android.app.PendingIntent.getActivity(AylisActivity.this, 0x6d656469, open,
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE));
+                media.setActive(true);
+                // Os botões da notificação antes do Android 13 (o segredo: só as intenções deste app).
+                mediaSecret = java.util.UUID.randomUUID().toString();
+                mediaReceiver = new android.content.BroadcastReceiver() {
+                    @Override
+                    public void onReceive(Context context, android.content.Intent intent) {
+                        if (!mediaSecret.equals(intent.getStringExtra("secret"))) {
+                            return;
+                        }
+                        nativeMediaCommand(intent.getIntExtra("code", -1), 0);
+                    }
+                };
+                android.content.IntentFilter filter = new android.content.IntentFilter("dev.aylis.MEDIA");
+                if (Build.VERSION.SDK_INT >= 33) {
+                    registerReceiver(mediaReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+                } else {
+                    registerReceiver(mediaReceiver, filter);
+                }
+                mediaTitle = mediaArtist = mediaAlbum = "";
+                mediaCover = null;
+                mediaPlaying = mediaNext = mediaPrevious = false;
+            }
+        });
+    }
+
+    /** O que toca: título, artista, álbum, duração (ms; 0 não se sabe) e a capa (null: a mesma de antes, se !coverChanged). */
+    public void mediaMetadata(final String title, final String artist, final String album, final long durationMs, final byte[] cover, final boolean coverChanged) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (media == null) {
+                    return;
+                }
+                mediaTitle = title;
+                mediaArtist = artist;
+                mediaAlbum = album;
+                if (coverChanged) {
+                    mediaCover = cover != null && cover.length > 0 ? android.graphics.BitmapFactory.decodeByteArray(cover, 0, cover.length) : null;
+                }
+                android.media.MediaMetadata.Builder m = new android.media.MediaMetadata.Builder()
+                    .putString(android.media.MediaMetadata.METADATA_KEY_TITLE, title)
+                    .putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, artist)
+                    .putString(android.media.MediaMetadata.METADATA_KEY_ALBUM, album);
+                if (durationMs > 0) {
+                    m.putLong(android.media.MediaMetadata.METADATA_KEY_DURATION, durationMs);
+                }
+                if (mediaCover != null) {
+                    m.putBitmap(android.media.MediaMetadata.METADATA_KEY_ALBUM_ART, mediaCover);
+                }
+                media.setMetadata(m.build());
+                mediaNotify();
+            }
+        });
+    }
+
+    /** Tocando ou pausado, a posição (ms) e se há próxima e anterior. */
+    public void mediaState(final boolean playing, final long positionMs, final boolean canNext, final boolean canPrevious) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (media == null) {
+                    return;
+                }
+                long actions = android.media.session.PlaybackState.ACTION_PLAY | android.media.session.PlaybackState.ACTION_PAUSE
+                    | android.media.session.PlaybackState.ACTION_PLAY_PAUSE | android.media.session.PlaybackState.ACTION_STOP
+                    | android.media.session.PlaybackState.ACTION_SEEK_TO;
+                if (canNext) {
+                    actions |= android.media.session.PlaybackState.ACTION_SKIP_TO_NEXT;
+                }
+                if (canPrevious) {
+                    actions |= android.media.session.PlaybackState.ACTION_SKIP_TO_PREVIOUS;
+                }
+                media.setPlaybackState(new android.media.session.PlaybackState.Builder()
+                    .setActions(actions)
+                    .setState(playing ? android.media.session.PlaybackState.STATE_PLAYING : android.media.session.PlaybackState.STATE_PAUSED,
+                        positionMs, playing ? 1f : 0f)
+                    .build());
+                // A notificação só muda com os botões (a posição o sistema acompanha pelo estado).
+                if (playing != mediaPlaying || canNext != mediaNext || canPrevious != mediaPrevious) {
+                    mediaPlaying = playing;
+                    mediaNext = canNext;
+                    mediaPrevious = canPrevious;
+                    mediaNotify();
+                }
+            }
+        });
+    }
+
+    /** Sai dos controles do sistema (a sessão e a notificação). */
+    public void mediaStop() {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                mediaRelease();
+            }
+        });
+    }
+
+    private void mediaRelease() {
+        if (media == null) {
+            return;
+        }
+        try {
+            unregisterReceiver(mediaReceiver);
+        } catch (Exception e) {
+            // Já tirado.
+        }
+        mediaReceiver = null;
+        media.setActive(false);
+        media.release();
+        media = null;
+        ((android.app.NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE)).cancel(MEDIA_TAG, 1);
+    }
+
+    private android.app.Notification.Action mediaAction(int icon, String title, int code) {
+        android.content.Intent i = new android.content.Intent("dev.aylis.MEDIA");
+        i.setPackage(getPackageName());
+        i.putExtra("code", code);
+        i.putExtra("secret", mediaSecret);
+        android.app.PendingIntent pi = android.app.PendingIntent.getBroadcast(this, 0x6d650000 + code, i,
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+        return new android.app.Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, icon), title, pi).build();
+    }
+
+    /** A notificação de mídia (o player da tela bloqueada e das configurações rápidas). */
+    private void mediaNotify() {
+        if (media == null) {
+            return;
+        }
+        android.app.NotificationManager manager = (android.app.NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        android.app.NotificationChannel channel = new android.app.NotificationChannel(MEDIA_CHANNEL,
+            getApplicationInfo().loadLabel(getPackageManager()), android.app.NotificationManager.IMPORTANCE_LOW);
+        channel.setShowBadge(false);
+        manager.createNotificationChannel(channel);
+        int icon = getApplicationInfo().icon != 0 ? getApplicationInfo().icon : android.R.drawable.ic_media_play;
+        android.app.Notification.Builder b = new android.app.Notification.Builder(this, MEDIA_CHANNEL)
+            .setSmallIcon(icon)
+            .setContentTitle(mediaTitle)
+            .setContentText(mediaArtist)
+            .setSubText(mediaAlbum)
+            .setLargeIcon(mediaCover)
+            .setVisibility(android.app.Notification.VISIBILITY_PUBLIC)
+            .setShowWhen(false)
+            .setOngoing(mediaPlaying)
+            .setContentIntent(media.getController().getSessionActivity());
+        // Os títulos dos botões são símbolos (o Java do Aylis não tem as traduções); o ícone é o que aparece.
+        int[] compact;
+        if (mediaPrevious) {
+            b.addAction(mediaAction(android.R.drawable.ic_media_previous, "\u23EE", 5));
+        }
+        b.addAction(mediaPlaying ? mediaAction(android.R.drawable.ic_media_pause, "\u23F8", 1) : mediaAction(android.R.drawable.ic_media_play, "\u25B6", 0));
+        if (mediaNext) {
+            b.addAction(mediaAction(android.R.drawable.ic_media_next, "\u23ED", 4));
+        }
+        int count = (mediaPrevious ? 1 : 0) + 1 + (mediaNext ? 1 : 0);
+        compact = new int[count];
+        for (int i = 0; i < count; i++) {
+            compact[i] = i;
+        }
+        b.setStyle(new android.app.Notification.MediaStyle().setMediaSession(media.getSessionToken()).setShowActionsInCompactView(compact));
+        manager.notify(MEDIA_TAG, 1, b.build());
     }
 
     // ----- notificações -----

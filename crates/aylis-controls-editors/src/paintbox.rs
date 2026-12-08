@@ -14,8 +14,9 @@
 //!   contornados com `color`.
 //! - **Tamanho:** `brush_size` (1 a 64 pixels); `zoom` aumenta a imagem na tela.
 //! - **Eventos:** `on_change` (depois de cada traço), `on_pick` (o conta-gotas achou uma
-//!   cor: `"#RRGGBB"`, e `"2"` no fim se foi com o botão direito), `on_cursor` (a posição do
-//!   mouse na imagem, `"120, 45"`, ou `""` ao sair).
+//!   cor: o [`ColorPick`], com a cor e se foi com o botão direito), `on_cursor` (o
+//!   [`PaintCursor`]: o pixel debaixo do mouse e o tamanho da imagem, o novo enquanto uma
+//!   alça da borda é arrastada, e `inside` falso ao sair).
 //! - **Métodos** (`Ui::invoke`, ou `invoke` pelo protocolo, iguais em todas as linguagens):
 //!   `undo`, `redo`, `clear`, `new` (largura, altura), `resize` (largura, altura), `open` (arquivo), `save` (arquivo:
 //!   PNG, JPEG ou BMP pela extensão), `can_undo`, `can_redo`, `size` (`"800 × 600"`) e
@@ -877,6 +878,86 @@ pub struct ImageSize {
     pub height: u32,
 }
 
+/// O registro do [`ColorPick`] no acesso tipado.
+pub const COLOR_PICK: aylis_core::RecordInfo =
+    aylis_core::RecordInfo { name: "ColorPick", fields: &[("color", PropKind::Color), ("secondary", PropKind::Bool)] };
+
+/// A cor que o conta-gotas pegou (`on_pick`): a cor e se foi com o botão direito (a cor 2,
+/// `back_color`) ou com o esquerdo (a cor 1, `color`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct ColorPick {
+    #[serde(with = "hex_color")]
+    pub color: Color,
+    pub secondary: bool,
+}
+
+impl aylis_core::EventValue for ColorPick {
+    const ARG: aylis_core::EventArg = aylis_core::EventArg::Value(PropKind::Record(&COLOR_PICK));
+    fn from_args(args: &EventArgs) -> Option<Self> {
+        record_of(args)
+    }
+}
+
+/// O registro do [`PaintCursor`] no acesso tipado.
+pub const PAINT_CURSOR: aylis_core::RecordInfo = aylis_core::RecordInfo {
+    name: "PaintCursor",
+    fields: &[
+        ("x", PropKind::Int),
+        ("y", PropKind::Int),
+        ("width", PropKind::Int),
+        ("height", PropKind::Int),
+        ("inside", PropKind::Bool),
+        ("resizing", PropKind::Bool),
+    ],
+};
+
+/// O mouse sobre a imagem (`on_cursor`), para o rodapé de um editor: o pixel debaixo dele
+/// (`x`, `y`, que podem cair fora da imagem) e o tamanho da imagem (`width`, `height`).
+/// Arrastando uma alça da borda, `resizing` e o tamanho é o novo; saindo do controle,
+/// `inside` fica falso.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct PaintCursor {
+    pub x: i64,
+    pub y: i64,
+    pub width: i64,
+    pub height: i64,
+    pub inside: bool,
+    pub resizing: bool,
+}
+
+impl aylis_core::EventValue for PaintCursor {
+    const ARG: aylis_core::EventArg = aylis_core::EventArg::Value(PropKind::Record(&PAINT_CURSOR));
+    fn from_args(args: &EventArgs) -> Option<Self> {
+        record_of(args)
+    }
+}
+
+/// O registro que um evento leva (o JSON no `EventArgs::Text`, ou num valor texto).
+fn record_of<T: serde::de::DeserializeOwned>(args: &EventArgs) -> Option<T> {
+    serde_json::from_str(args.text()?).ok()
+}
+
+/// O JSON de um registro de evento.
+fn record_event<T: serde::Serialize>(value: &T) -> EventArgs {
+    EventArgs::Text(serde_json::to_string(value).unwrap_or_default())
+}
+
+/// A cor de um registro no JSON: `#RRGGBB` (ou `#RRGGBBAA`), como nas propriedades.
+mod hex_color {
+    use aylis_core::Color;
+
+    pub fn serialize<S: serde::Serializer>(color: &Color, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&color.to_hex())
+    }
+
+    pub fn deserialize<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Color, D::Error> {
+        let text = <String as serde::Deserialize>::deserialize(d)?;
+        Ok(Color::from_hex(&text).unwrap_or_default())
+    }
+}
+
 impl Component for PaintCanvas {
     crate::leaf_control!("PaintCanvas");
 
@@ -914,7 +995,7 @@ impl Component for PaintCanvas {
         brush_size: i64 => "Behavior",
         filled: bool => "Behavior",
         zoom: f32 => "Appearance";
-        events: on_change: (), on_pick: String, on_cursor: String;
+        events: on_change: (), on_pick: ColorPick, on_cursor: PaintCursor;
         on_set: after_set
     }
 
@@ -1118,7 +1199,7 @@ impl Component for PaintCanvas {
                     } else {
                         self.color = c;
                     }
-                    ctx.fire("on_pick", EventArgs::Text(format!("{}{}", c.to_hex(), if second { "2" } else { "" })));
+                    ctx.fire("on_pick", record_event(&ColorPick { color: c, secondary: second }));
                 }
             }
             PaintTool::Fill => {
@@ -1173,7 +1254,8 @@ impl Component for PaintCanvas {
                 Edge::Corner => (w, h),
             };
             self.resizing = Some((edge, size));
-            ctx.fire("on_cursor", EventArgs::Text(format!("{} × {}", size.0, size.1)));
+            let cursor = PaintCursor { x: p.0 as i64, y: p.1 as i64, width: size.0 as i64, height: size.1 as i64, inside: true, resizing: true };
+            ctx.fire("on_cursor", record_event(&cursor));
             ctx.repaint();
             return;
         }
@@ -1185,7 +1267,8 @@ impl Component for PaintCanvas {
             None => CursorShape::Crosshair,
         };
         self.base.set_cursor(cursor);
-        ctx.fire("on_cursor", EventArgs::Text(format!("{}, {}", p.0, p.1)));
+        let (width, height) = (self.bitmap.width as i64, self.bitmap.height as i64);
+        ctx.fire("on_cursor", record_event(&PaintCursor { x: p.0 as i64, y: p.1 as i64, width, height, inside: true, resizing: false }));
         let Some((button, start, _)) = self.drag else { return };
         if self.tool == PaintTool::Select {
             // Arrastando a seleção solta: só onde ela estava e onde ficou (numa imagem 4K, a
@@ -1227,6 +1310,13 @@ impl Component for PaintCanvas {
                 ctx.fire("on_change", EventArgs::None);
                 ctx.invalidate();
             }
+            // Soltou fora do controle: a saída já foi avisada durante o arrasto (o núcleo tira
+            // o hover com a captura ativa), e o `on_cursor` do arrasto a desfez; avisa de novo.
+            let b = self.base.bounds();
+            if !RectF::new(0.0, 0.0, b.width, b.height).contains(e.position) {
+                let (width, height) = (self.bitmap.width as i64, self.bitmap.height as i64);
+                ctx.fire("on_cursor", record_event(&PaintCursor { width, height, ..Default::default() }));
+            }
             ctx.repaint();
             return;
         }
@@ -1260,7 +1350,8 @@ impl Component for PaintCanvas {
     }
 
     fn pointer_leave(&mut self, ctx: &mut EventCtx<'_>) {
-        ctx.fire("on_cursor", EventArgs::Text(String::new()));
+        let (width, height) = (self.bitmap.width as i64, self.bitmap.height as i64);
+        ctx.fire("on_cursor", record_event(&PaintCursor { width, height, ..Default::default() }));
     }
 
     fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[PropValue]) -> Result<PropValue, String> {

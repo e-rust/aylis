@@ -974,6 +974,8 @@ fn add_tab(ui: &mut Ui, file: &Path) -> Result<usize, String> {
     if let Some(h) = hooks() {
         editor.memo.set_breakpoints(&(h.breakpoints)(file));
     }
+    // A cobertura e as notas dos handlers da última execução (`linemarks`).
+    crate::linemarks::apply(file, &mut editor.memo);
     // Opções da IDE: o código digitado entra nas gravações de uso só mascarado.
     editor.memo.sensitive = crate::actions::config_flag("mask_editor_text", false);
     // O que a IDE refaz a cada geração: somente leitura (a faixa explica).
@@ -2794,17 +2796,25 @@ mod bookmark_tests {
 /// pelo editor (o Ctrl+Z dele desfaz; o arquivo fica para salvar) e devolve `true`. `edits` são
 /// trechos em bytes de `disk` (o conteúdo no disco); com o editor diferente do disco (mudanças
 /// não salvas), não troca nada e devolve `true` (o arquivo não é sobrescrito).
+///
+/// O fonte travado pelo agente (a IDE aberta por ele) também troca, como o `edit_code`: a trava é
+/// para o teclado, e a substituição é um pedido explícito do usuário; antes, o editor recusava
+/// em silêncio e nada era trocado nem gravado (24/11). O gerado pela IDE continua sem troca.
 pub fn apply_to_open_file(ui: &mut Ui, file: &Path, disk: &str, edits: &[(usize, usize, String)]) -> bool {
     let key = file.to_path_buf();
     let Some((form, i)) = find_file(ui, &key) else { return false };
     let Some(memo) = with_editor_at(ui, form, |ed| ed.tabs.get(i).map(|t| t.memo)).flatten() else { return false };
     let now = ui.time();
+    let agent_lock = is_agent_locked(ui, memo);
     let changed = ui.get_mut::<Memo>(memo).is_some_and(|m| {
         if m.text != disk {
             return false;
         }
         let chars = |byte: usize| disk[..byte].chars().count();
-        m.apply_edits(edits.iter().map(|(a, b, t)| (chars(*a), chars(*b), t.clone())).collect(), now)
+        let read_only = if agent_lock { std::mem::replace(&mut m.read_only, false) } else { m.read_only };
+        let applied = m.apply_edits(edits.iter().map(|(a, b, t)| (chars(*a), chars(*b), t.clone())).collect(), now);
+        m.read_only = read_only;
+        applied
     });
     if changed {
         let text = ui.get::<Memo>(memo).map(|m| m.text.to_string()).unwrap_or_default();
@@ -2841,7 +2851,8 @@ thread_local! {
     static OPENED_BY_AGENT: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
-/// A IDE foi aberta pela ponte do MCP (o `aylis-tool mcp` põe `AYLIS_IDE_MCP` ao iniciá-la).
+/// A IDE foi aberta pela ponte do MCP (o `aylis-tool mcp` põe `AYLIS_IDE_MCP` ao iniciá-la) ou
+/// está com o servidor MCP ligado ([`mcp_server_changed`]).
 pub fn opened_by_agent() -> bool {
     OPENED_BY_AGENT.with(|o| match o.get() {
         Some(on) => on,
@@ -2856,6 +2867,14 @@ pub fn opened_by_agent() -> bool {
 /// Diz se a IDE foi aberta por um agente (os testes; a IDE de verdade olha o ambiente).
 pub fn set_opened_by_agent(on: bool) {
     OPENED_BY_AGENT.with(|o| o.set(Some(on)));
+}
+
+/// O servidor MCP desta IDE ligou ou desligou (o menu, as Opções da IDE, o ligado da última vez):
+/// com ele ligado, um agente pode estar editando, e os fontes que abrem daí em diante travam como
+/// na IDE aberta pela ponte (antes só o `AYLIS_IDE_MCP` ao iniciar contava; 24/11). Desligado,
+/// volta ao que o ambiente diz. As abas já abertas ficam como estão.
+pub fn mcp_server_changed(on: bool) {
+    set_opened_by_agent(on || std::env::var_os("AYLIS_IDE_MCP").is_some());
 }
 
 /// O fonte que abre agora fica travado para o teclado do usuário: a IDE foi aberta por um

@@ -228,6 +228,8 @@ struct AndroidCamera {
     full_size: (u32, u32),
     /// O último quadro cru, quando a tela mostra o reduzido (para a foto cheia).
     raw: std::sync::Arc<std::sync::Mutex<Option<RawYuv>>>,
+    /// Os buffers dos quadros em pixels: voltam quando a tela solta o quadro.
+    pool: aylis_core::PixelPool,
     // As callbacks que o NDK guarda pelo ponteiro: vivem tanto quanto a câmera (o `Drop`
     // fecha a sessão e o aparelho antes de elas saírem).
     device_cb: Box<sys::ACameraDevice_StateCallbacks>,
@@ -268,6 +270,7 @@ pub fn open_camera(id: &str, request: &crate::camera::CameraRequest) -> Result<B
         want: (0, 0),
         full_size: (0, 0),
         raw: Default::default(),
+        pool: aylis_core::PixelPool::default(),
         device_cb: Box::new(sys::ACameraDevice_StateCallbacks { context: null_mut(), onDisconnected: Some(device_event), onError: Some(device_error) }),
         session_cb: Box::new(sys::ACameraCaptureSession_stateCallbacks {
             context: null_mut(),
@@ -384,6 +387,7 @@ impl AndroidCamera {
                 h,
                 degrees,
                 step,
+                Some(&self.pool),
             );
             sys::AImage_delete(image);
             Some((w as u32, h as u32, out))
@@ -416,6 +420,7 @@ impl RawYuv {
             self.height,
             self.degrees,
             1,
+            None,
         );
         Frame::rgba(w as u32, h as u32, px, 0.0)
     }
@@ -434,7 +439,7 @@ impl VideoDecoder for AndroidCamera {
             if let Some((w, h, px)) = self.take() {
                 // O tamanho da câmera (o quadro pode vir reduzido para a tela).
                 (self.info.width, self.info.height) = self.full_size;
-                return Some(Frame::rgba(w, h, px, self.started.elapsed().as_secs_f64()));
+                return Some(Frame::rgba_in(w, h, px, self.started.elapsed().as_secs_f64(), &self.pool));
             }
             if waited.elapsed() > Duration::from_secs(5) {
                 self.error = Some(aylis_core::messages::t("a câmera não mandou imagem"));

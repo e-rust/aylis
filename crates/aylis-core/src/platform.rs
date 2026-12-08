@@ -1362,8 +1362,18 @@ impl crate::Ui {
     /// espera a resposta. Os argumentos vêm de outro processo do mesmo usuário: o app valida o
     /// que usa.
     pub fn fire_second_instance(&mut self, args: Vec<String>) {
+        self.fire_second_instance_with_token(args, None);
+    }
+
+    /// Como [`fire_second_instance`](Self::fire_second_instance), com o token de ativação que a
+    /// outra abertura trouxe (no Wayland, o `XDG_ACTIVATION_TOKEN` dela): sem recusa, a janela
+    /// aparece (o `Show`) e vem para a frente com ele (o
+    /// [`BringToFront`](crate::WindowCommand::BringToFront)), porque o compositor só dá o foco
+    /// a quem tem um token. Sem token, só o `Show`.
+    pub fn fire_second_instance_with_token(&mut self, args: Vec<String>, activation_token: Option<String>) {
         use std::cell::Cell;
         use std::rc::Rc;
+        let token = activation_token.filter(|t| !t.trim().is_empty());
         self.extension::<SecondInstanceArgs>().0 = args.clone();
         let list = crate::EventArgs::List(args);
         let mut show = true;
@@ -1378,29 +1388,34 @@ impl crate::Ui {
             return self.process_events();
         }
         if deferred.is_empty() {
-            self.show_for_second_instance();
+            self.show_for_second_instance(token);
             return self.process_events();
         }
         // Mostra quando a última resposta chegar, se nenhuma recusou.
         let left = Rc::new(Cell::new(deferred.len()));
         let refused = Rc::new(Cell::new(false));
-        for token in deferred {
-            let (left, refused) = (left.clone(), refused.clone());
-            self.on_answer(token, move |ui, answer| {
+        for question in deferred {
+            let (left, refused, token) = (left.clone(), refused.clone(), token.clone());
+            self.on_answer(question, move |ui, answer| {
                 refused.set(refused.get() || answer.is_refused());
                 left.set(left.get() - 1);
                 if left.get() == 0 && !refused.get() {
-                    ui.show_for_second_instance();
+                    ui.show_for_second_instance(token);
                 }
             });
         }
         self.process_events();
     }
 
-    /// A janela ativa (ou a principal) vem para a frente, pela outra abertura do app.
-    fn show_for_second_instance(&mut self) {
+    /// A janela ativa (ou a principal) vem para a frente, pela outra abertura do app: o `Show`
+    /// e, com o token de ativação da outra abertura, o `BringToFront` que o usa (o Wayland).
+    fn show_for_second_instance(&mut self, activation_token: Option<String>) {
         if let Some(form) = self.active_form().or_else(|| self.main_form()).filter(|f| self.is_open(*f)) {
             self.window_command(form, crate::WindowCommand::Show);
+            if let Some(token) = activation_token {
+                self.set_activation_token(&token);
+                self.window_command(form, crate::WindowCommand::BringToFront);
+            }
         }
     }
 
@@ -1545,6 +1560,9 @@ pub struct Services {
     /// executadas pela plataforma, também com o app fechado. Sem ele, os componentes fazem o
     /// que dá com o app aberto (mostrar o form, a notificação comum).
     pub actions: Option<Box<dyn ActionService>>,
+    /// O toque que repete até a resposta (o `WakeAppAction` sem o [`ActionService`]): o do
+    /// `aylis-media`. Sem ele, a ação avisa sem tocar.
+    pub ringtone: Option<Box<dyn RingtoneService>>,
     /// Automação OLE dos programas instalados (o `OleObject`): só no Windows.
     pub ole: Option<Box<dyn OleService>>,
     /// O WMI do Windows (o `WmiQuery`): consultas e eventos do sistema.
@@ -2065,6 +2083,32 @@ pub trait ActionService {
     fn set_push_rules(&mut self, rules: &str);
     /// O que aconteceu desde a última consulta (também o que aconteceu com o app fechado).
     fn poll(&mut self) -> Vec<ActionEvent>;
+}
+
+/// O som de um toque que repete até a resposta ([`RingtoneService`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RingtoneKind {
+    /// O toque de chamada.
+    #[default]
+    Call,
+    /// O som de notificação.
+    Notification,
+    /// O som de alarme.
+    Alarm,
+}
+
+/// Toca um toque em repetição até alguém parar: o `WakeAppAction` no desktop, onde não há o
+/// [`ActionService`] que toca pelo sistema. O `aylis-media` põe o dele ao registrar as
+/// classes (o som do sistema, ou um toque sintetizado quando o sistema não tem o arquivo);
+/// sem ele, a ação avisa sem tocar. `owner` é o caminho do componente que toca: cada um para
+/// só o seu.
+pub trait RingtoneService {
+    /// Começa a tocar `kind` em repetição (o toque anterior do mesmo `owner` para).
+    fn start(&mut self, owner: &str, kind: RingtoneKind) -> Result<(), String>;
+    /// Para o toque de `owner` (sem toque, nada).
+    fn stop(&mut self, owner: &str);
+    /// O toque de `owner` está tocando.
+    fn is_playing(&self, owner: &str) -> bool;
 }
 
 /// Um valor da automação OLE (o `VARIANT` do Windows, no que interessa a um app).

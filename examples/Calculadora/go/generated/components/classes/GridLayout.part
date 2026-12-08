@@ -14,6 +14,12 @@ func (c aylisGridLayout) SetGap(v float64) { c.Set("gap", v) }
 func (c aylisGridLayout) RowHeight() float64 { return asNumber(c.Get("row_height")) }
 func (c aylisGridLayout) SetRowHeight(v float64) { c.Set("row_height", v) }
 
+func (c aylisGridLayout) FillRows() bool { return asBool(c.Get("fill_rows")) }
+func (c aylisGridLayout) SetFillRows(v bool) { c.Set("fill_rows", v) }
+
+func (c aylisGridLayout) MinRowHeight() float64 { return asNumber(c.Get("min_row_height")) }
+func (c aylisGridLayout) SetMinRowHeight(v float64) { c.Set("min_row_height", v) }
+
 func (c aylisGridLayout) Left() float64 { return asNumber(c.Get("left")) }
 func (c aylisGridLayout) SetLeft(v float64) { c.Set("left", v) }
 
@@ -70,6 +76,15 @@ func (c aylisGridLayout) SetDraggable(v bool) { c.Set("draggable", v) }
 
 func (c aylisGridLayout) AcceptsDrops() bool { return asBool(c.Get("accepts_drops")) }
 func (c aylisGridLayout) SetAcceptsDrops(v bool) { c.Set("accepts_drops", v) }
+
+func (c aylisGridLayout) DropOutline() bool { return asBool(c.Get("drop_outline")) }
+func (c aylisGridLayout) SetDropOutline(v bool) { c.Set("drop_outline", v) }
+
+func (c aylisGridLayout) AcceptsFiles() bool { return asBool(c.Get("accepts_files")) }
+func (c aylisGridLayout) SetAcceptsFiles(v bool) { c.Set("accepts_files", v) }
+
+func (c aylisGridLayout) CapturesZoomWheel() bool { return asBool(c.Get("captures_zoom_wheel")) }
+func (c aylisGridLayout) SetCapturesZoomWheel(v bool) { c.Set("captures_zoom_wheel", v) }
 
 func (c aylisGridLayout) DragData() string { return asText(c.Get("drag_data")) }
 func (c aylisGridLayout) SetDragData(v string) { c.Set("drag_data", v) }
@@ -130,6 +145,9 @@ func (c aylisGridLayout) SetSelfAlign(v SelfAlign) { c.Set("self_align", string(
 
 func (c aylisGridLayout) AutoSize() bool { return asBool(c.Get("auto_size")) }
 func (c aylisGridLayout) SetAutoSize(v bool) { c.Set("auto_size", v) }
+
+func (c aylisGridLayout) AutoWidth() bool { return asBool(c.Get("auto_width")) }
+func (c aylisGridLayout) SetAutoWidth(v bool) { c.Set("auto_width", v) }
 
 func (c aylisGridLayout) ColumnSpan() int64 { return int64(asNumber(c.Get("column_span"))) }
 func (c aylisGridLayout) SetColumnSpan(v int64) { c.Set("column_span", v) }
@@ -209,6 +227,12 @@ func (c aylisGridLayout) SetAccessibleName(v string) { c.Set("accessible_name", 
 func (c aylisGridLayout) PopupMenu() *aylis.Component { return c.GetRef("popup_menu") }
 func (c aylisGridLayout) SetPopupMenu(v aylis.Ref) { c.SetRef("popup_menu", v) }
 
+func (c aylisGridLayout) HoverCard() *aylis.Component { return c.GetRef("hover_card") }
+func (c aylisGridLayout) SetHoverCard(v aylis.Ref) { c.SetRef("hover_card", v) }
+
+func (c aylisGridLayout) HoverDelay() float64 { return asNumber(c.Get("hover_delay")) }
+func (c aylisGridLayout) SetHoverDelay(v float64) { c.Set("hover_delay", v) }
+
 func (c aylisGridLayout) OnClick() string { return asText(c.Get("on_click")) }
 func (c aylisGridLayout) SetOnClick(v string) { c.Set("on_click", v) }
 
@@ -265,3 +289,17 @@ func (c aylisGridLayout) SetOnDragDrop(v string) { c.Set("on_drag_drop", v) }
 
 func (c aylisGridLayout) OnDragEnd() string { return asText(c.Get("on_drag_end")) }
 func (c aylisGridLayout) SetOnDragEnd(v string) { c.Set("on_drag_end", v) }
+
+func (c aylisGridLayout) OnFilesEnter() string { return asText(c.Get("on_files_enter")) }
+func (c aylisGridLayout) SetOnFilesEnter(v string) { c.Set("on_files_enter", v) }
+
+func (c aylisGridLayout) OnFilesOver() string { return asText(c.Get("on_files_over")) }
+func (c aylisGridLayout) SetOnFilesOver(v string) { c.Set("on_files_over", v) }
+
+func (c aylisGridLayout) OnFilesLeave() string { return asText(c.Get("on_files_leave")) }
+func (c aylisGridLayout) SetOnFilesLeave(v string) { c.Set("on_files_leave", v) }
+
+func (c aylisGridLayout) OnFilesDrop() string { return asText(c.Get("on_files_drop")) }
+func (c aylisGridLayout) SetOnFilesDrop(v string) { c.Set("on_files_drop", v) }
+func (c aylisGridLayout) ContentHeight(width float64) float64 { return asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "content_height", "args": []any{width}})) }
+func (c aylisGridLayout) BeginDragFiles(paths []string) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "begin_drag_files", "args": []any{strings.Join(paths, ";")}}) }

@@ -241,6 +241,8 @@ struct GstVideo {
     error: Option<String>,
     /// Câmera: os tamanhos que ela entrega (lidos do V4L2).
     camera_caps: Option<crate::camera::CameraCaps>,
+    /// Os buffers dos quadros em pixels: voltam quando a tela solta o quadro.
+    pool: aylis_core::PixelPool,
 }
 
 /// Escapa o caminho para a descrição do pipeline (entre aspas).
@@ -276,7 +278,7 @@ impl GstVideo {
             }
             let name = CString::new("sink").expect("sem zero");
             let sink = (gst.bin_get_by_name)(pipeline, name.as_ptr());
-            let mut me = Self { gst, path, audio_bytes, pipeline, sink, info: VideoInfo::default(), error: None, camera_caps: None };
+            let mut me = Self { gst, path, audio_bytes, pipeline, sink, info: VideoInfo::default(), error: None, camera_caps: None, pool: aylis_core::PixelPool::default() };
             if sink.is_null() {
                 return Err("GStreamer: appsink".into());
             }
@@ -354,7 +356,9 @@ impl VideoDecoder for GstVideo {
                     let data = std::slice::from_raw_parts(map.data, map.size);
                     // Linhas alinhadas em 4 bytes: em RGBA não há enchimento.
                     if data.len() >= w * h * 4 {
-                        pixels = Some(data[..w * h * 4].to_vec());
+                        let mut buffer = self.pool.take(w * h * 4);
+                        buffer.copy_from_slice(&data[..w * h * 4]);
+                        pixels = Some(buffer);
                     }
                     (gst.buffer_unmap)(buffer, &mut map);
                 }
@@ -371,7 +375,7 @@ impl VideoDecoder for GstVideo {
                     self.info.fps = Some(num as f64 / den as f64);
                 }
                 let time = if pts == u64::MAX { 0.0 } else { pts as f64 / SECOND };
-                return Some(Frame::rgba(w as u32, h as u32, pixels, time));
+                return Some(Frame::rgba_in(w as u32, h as u32, pixels, time, &self.pool));
             }
         }
     }

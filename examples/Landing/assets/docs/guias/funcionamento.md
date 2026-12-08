@@ -71,8 +71,9 @@ Paint. Ferramentas (`tool`): `select`, `pencil`, `brush`, `eraser`, `fill`, `pic
 `brush_size`, `filled`, `zoom`. A seleção anda com o mouse e com as setas (Shift: 10
 pixels), Delete apaga, Esc/Enter soltam. Métodos: `undo`, `redo`, `clear`, `new`, `open`,
 `save` (PNG, JPEG, BMP), `select_all`, `copy`, `cut`, `paste`, `delete`, `size`,
-`checksum`. Eventos: `on_change`, `on_pick` (o conta-gotas), `on_cursor` (a posição do
-mouse na imagem). Desenha nos próprios pixels: o resultado é igual em qualquer
+`checksum`. Eventos: `on_change`, `on_pick` (o conta-gotas: o registro `ColorPick`, com a
+cor e `secondary` para o botão direito), `on_cursor` (o registro `PaintCursor`: o pixel do
+mouse, o tamanho da imagem, `resizing` arrastando a borda e `inside` falso ao sair). Desenha nos próprios pixels: o resultado é igual em qualquer
 renderizador. O Paint de `examples` usa.
 
 ## Layout
@@ -945,7 +946,8 @@ Sankey e waffle.
   (rótulos com datas viram um eixo de tempo), o eixo da direita.
 - **Linhas:** `stepped` (degraus) e `tension` (suavizada, monotônica: não passa dos pontos).
 - **Interação:** clicar na legenda esconde ou mostra a série; dica com o valor em todos os
-  tipos; `on_click` com `"série;índice"` (`Chart::clicked_series`, `clicked_index`); com
+  tipos; `on_click` com o registro `ChartClick` (`series`, `index`, `series_name`, `label` e
+  `value`; fora de um ponto, `series` e `index` -1; também `clicked_series` e `clicked_index`); com
   `zoom`, a roda aproxima, arrastar anda pelo eixo X e o duplo clique volta ao todo; os
   dados novos entram com animação.
 - **DBChart** (paleta "Data Controls"): um `DataSource`, o campo dos rótulos

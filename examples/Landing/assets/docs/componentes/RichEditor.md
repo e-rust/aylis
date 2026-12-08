@@ -21,6 +21,7 @@ O editor de texto rico (`QEditor`): o texto com formato e, em cima, a barra de f
 |---|---|---|---|
 | `overscroll` | Fim da rolagem | um de: `auto`, `glow`, `stretch`, `bounce`, `none` | O efeito de fim da rolagem no toque (`auto`: o do sistema; veja `aylis_core::overscroll`). |
 | `read_only` | Somente leitura | lógico | Só leitura: dá para selecionar e copiar, mas não editar. |
+| `text_menu` | Menu de texto | lógico | O menu de texto (Recortar, Copiar, Colar, Selecionar tudo) no botão direito e no toque longo, quando nem o editor nem um pai tem `popup_menu`. Ligado por padrão. |
 
 ### Dados
 

@@ -937,8 +937,46 @@ fn measure_line(fonts: &FontCollection, text: &str, style: &TextStyle) -> SizeF 
         }
         return SizeF::new(width - style.letter_spacing, height);
     }
-    let paragraph = line_paragraph(fonts, text, style);
-    SizeF::new(line_width(&paragraph, style), paragraph.height())
+    // Só o tamanho, num cache à parte e leve (como as larguras do Direct2D): a quebra mede
+    // muitos trechos (cada começo de linha até a próxima palavra), e com eles no cache dos
+    // parágrafos 1000 rótulos com quebra (a grade de vídeos com marca d'água) passavam do
+    // limite a cada quadro, o cache se esvaziava e cada medida e cada desenho montavam o
+    // parágrafo de novo. A cor e o alinhamento não mudam o tamanho.
+    if !width_cache_enabled() {
+        // O caminho de antes (a medida pelo cache dos parágrafos), para comparar.
+        let paragraph = line_paragraph(fonts, text, style);
+        return SizeF::new(line_width(&paragraph, style), paragraph.height());
+    }
+    let mut key = line_key(fonts, text, style);
+    key.color = 0;
+    key.align = 0;
+    if let Some(size) = WIDTHS.with(|w| w.borrow().get(&key).copied()) {
+        return size;
+    }
+    let mut paragraph = build_paragraph(fonts, text, style);
+    paragraph.layout(1.0e6);
+    let size = SizeF::new(line_width(&paragraph, style), paragraph.height());
+    WIDTHS.with(|w| {
+        let mut w = w.borrow_mut();
+        if w.len() >= MAX_WIDTHS {
+            w.clear();
+        }
+        w.insert(key, size);
+    });
+    size
+}
+
+/// Quantos tamanhos o cache de medidas guarda antes de esvaziar (texto e número: alguns MB no
+/// máximo; o `WIDTH_CACHE` do Direct2D).
+const MAX_WIDTHS: usize = 65_536;
+
+/// `AYLIS_TEXT_WIDTH_CACHE=0` desliga o cache de medidas (medir sem ele, o "antes" do
+/// `text_grid` em `tests/text_grid.rs`); lido uma vez.
+fn width_cache_enabled() -> bool {
+    thread_local! {
+        static ON: bool = std::env::var("AYLIS_TEXT_WIDTH_CACHE").map_or(true, |v| v != "0");
+    }
+    ON.with(|on| *on)
 }
 
 /// O Skia põe metade do `letter_spacing` antes de cada letra e metade depois; o Direct2D e o
@@ -979,6 +1017,9 @@ thread_local! {
     /// custam caro): a tela repintada a cada quadro (a rolagem, uma animação) desenha e mede
     /// os mesmos textos de novo. Cheio, esvazia.
     static LINES: RefCell<HashMap<LineKey, Rc<Paragraph>>> = RefCell::new(HashMap::new());
+    /// Os tamanhos já medidos (`measure_line`), sem o parágrafo: a chave com a cor e o
+    /// alinhamento zerados.
+    static WIDTHS: RefCell<HashMap<LineKey, SizeF>> = RefCell::new(HashMap::new());
     /// Os tamanhos de `measure_text_wrapped` já calculados.
     static WRAPPED: RefCell<aylis_core::canvas::WrapCache> = RefCell::new(aylis_core::canvas::WrapCache::default());
 }
@@ -994,10 +1035,10 @@ thread_local! {
     static LONG_LINES: RefCell<Vec<(LineKey, Rc<Paragraph>)>> = const { RefCell::new(Vec::new()) };
 }
 
-/// O parágrafo de uma linha (`layout` sem limite de largura), montado ou do cache.
-fn line_paragraph(fonts: &FontCollection, text: &str, style: &TextStyle) -> Rc<Paragraph> {
+/// A chave de `text` com `style` nos caches de linhas.
+fn line_key(fonts: &FontCollection, text: &str, style: &TextStyle) -> LineKey {
     let font = &style.font;
-    let key = LineKey {
+    LineKey {
         text: text.to_string(),
         family: font.family.clone(),
         size: font.size.to_bits(),
@@ -1009,7 +1050,12 @@ fn line_paragraph(fonts: &FontCollection, text: &str, style: &TextStyle) -> Rc<P
         color_glyphs: style.color_glyphs,
         fonts: fonts as *const FontCollection as usize,
         generation: aylis_core::fonts::generation(),
-    };
+    }
+}
+
+/// O parágrafo de uma linha (`layout` sem limite de largura), montado ou do cache.
+fn line_paragraph(fonts: &FontCollection, text: &str, style: &TextStyle) -> Rc<Paragraph> {
+    let key = line_key(fonts, text, style);
     // Um texto longo (a linha de um JSON minificado) num cache à parte, de poucos: o parágrafo
     // de 1 MB de texto passa de 200 MB, e o cache comum guardava milhares (medido em 26/11:
     // 9 GB numa linha de 1 MB editada, cada prefixo até o cursor guardado).

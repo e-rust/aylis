@@ -93,7 +93,7 @@
   "ChatView": { "size": [452, 360] },
   "BlockEditor": { "size": [380, 240], "props": { "placeholder": "Escreva aqui…" } },
   "TimeAndSales": { "size": [312, 352] },
-  "NodeGraph": { "size": [672, 360] },
+  "NodeGraph": { "size": [672, 360], "props": { "nodes": [{"id": "mic", "title": "Microfone", "subtitle": "Entrada", "x": 20, "y": 40, "width": 200}, {"id": "mix", "title": "Mixer", "subtitle": "2 canais", "x": 200, "y": 150, "width": 200}, {"id": "out", "title": "Fones", "subtitle": "Saída", "x": 420, "y": 60, "width": 200}], "cables": [{"id": "c1", "from": "mic", "to": "mix"}, {"id": "c2", "from": "mix", "to": "out", "label": "estéreo"}] } },
   "ScreenLayout": { "size": [512, 282] },
   "Model3D": { "size": [352, 272] }
 }

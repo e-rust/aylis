@@ -219,12 +219,17 @@ pub(crate) struct Plane<'a> {
 /// em centenas. Com `step` > 1, pega um pixel a cada `step` em cada direção: o quadro já no
 /// tamanho em que aparece (a foto converte o quadro cheio, com `step` 1).
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
-pub(crate) fn yuv420_to_rgba(y: Plane<'_>, u: Plane<'_>, v: Plane<'_>, w: usize, h: usize, degrees: i32, step: usize) -> (usize, usize, Vec<u8>) {
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn yuv420_to_rgba(y: Plane<'_>, u: Plane<'_>, v: Plane<'_>, w: usize, h: usize, degrees: i32, step: usize, pool: Option<&aylis_core::PixelPool>) -> (usize, usize, Vec<u8>) {
     let degrees = degrees.rem_euclid(360);
     let step = step.max(1);
     let (fw, fh) = if degrees == 90 || degrees == 270 { (h, w) } else { (w, h) };
     let (ow, oh) = (fw.div_ceil(step), fh.div_ceil(step));
-    let mut out = vec![0u8; ow * oh * 4];
+    // Cada pixel é escrito (os quatro canais): o buffer do `pool` não precisa ser zerado.
+    let mut out = match pool {
+        Some(pool) => pool.take(ow * oh * 4),
+        None => vec![0u8; ow * oh * 4],
+    };
     if ow == 0 || oh == 0 {
         return (ow, oh, out);
     }
@@ -293,8 +298,8 @@ mod tests {
         let cs: Vec<u8> = vec![128; w * h];
         let (y, c) = (Plane { data: &ys, row: w, pixel: 1 }, Plane { data: &cs, row: w, pixel: 2 });
         for degrees in [0, 90, 180, 270] {
-            let (fw, fh, full) = yuv420_to_rgba(y, c, c, w, h, degrees, 1);
-            let (ow, oh, small) = yuv420_to_rgba(y, c, c, w, h, degrees, 3);
+            let (fw, fh, full) = yuv420_to_rgba(y, c, c, w, h, degrees, 1, None);
+            let (ow, oh, small) = yuv420_to_rgba(y, c, c, w, h, degrees, 3, None);
             assert_eq!((ow, oh), (fw.div_ceil(3), fh.div_ceil(3)));
             for (ox, oy) in [(0, 0), (ow - 1, oh - 1), (5, 7), (ow / 2, oh / 2)] {
                 let (sx, sy) = ((ox * 3).min(fw - 1), (oy * 3).min(fh - 1));
@@ -320,7 +325,7 @@ mod tests {
             [(l + 1.402 * cv).clamp(0.0, 255.0) as i32, (l - 0.344 * cu - 0.714 * cv).clamp(0.0, 255.0) as i32, (l + 1.772 * cu).clamp(0.0, 255.0) as i32]
         };
         for degrees in [0, 90, 180, 270] {
-            let (ow, oh, out) = yuv420_to_rgba(y, u, v, w, h, degrees, 1);
+            let (ow, oh, out) = yuv420_to_rgba(y, u, v, w, h, degrees, 1, None);
             assert_eq!((ow, oh), if degrees % 180 == 0 { (w, h) } else { (h, w) });
             for (ox, oy) in [(0, 0), (ow - 1, 0), (0, oh - 1), (ow - 1, oh - 1), (123, 77), (ow / 2, oh / 3)] {
                 // O pixel de origem pelo giro da função antiga (`rotate`).

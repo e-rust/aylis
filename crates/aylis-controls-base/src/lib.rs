@@ -97,7 +97,7 @@ pub use popover::{Popover, PopoverPlacement};
 pub use lists::{LIST_VIEW_ITEM, ListBox, ListItem, ListView, RadioGroup, TREE_NODE, TreeLeafLayout, TreeNode, TreeNodeRects, TreeView};
 pub use code_editor::CodeEditor;
 pub use tab_strip::{Tab, TabDrop, TabMove, TabStrip};
-pub use memo::{Bookmark, Diagnostic, Memo, SUGGESTION, SUGGESTION_PICK, Suggestion, SuggestionPick, TEXT_RANGE, TextRange, block_end};
+pub use memo::{Bookmark, Diagnostic, LineMark, Memo, SUGGESTION, SUGGESTION_PICK, Suggestion, SuggestionPick, TEXT_RANGE, TextRange, block_end};
 pub use block_editor::{BLOCK_PART, BlockEditor, BlockPart};
 pub use text_buffer::TextBuffer;
 pub use navigation::{AvatarGroup, BottomNavigation, BottomSheet, Carousel, NavigationDrawer, SpeedDial};

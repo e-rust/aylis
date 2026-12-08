@@ -81,6 +81,23 @@ pub(super) const METHODS: &[aylis_core::MethodInfo] = {
         MethodInfo::new("hide_suggestions", &[], None),
         MethodInfo::new("set_highlights", &[PropKind::RecordList(&TEXT_RANGE)], None).params(&["ranges"]),
         MethodInfo::new("highlights", &[], Some(PropKind::RecordList(&TEXT_RANGE))),
+        // O desfazer pelo nome (antes só pela API Rust: `clear_undo`, 24/11).
+        MethodInfo::new("undo", &[], Some(PropKind::Bool)),
+        MethodInfo::new("redo", &[], Some(PropKind::Bool)),
+        MethodInfo::new("can_undo", &[], Some(PropKind::Bool)),
+        MethodInfo::new("can_redo", &[], Some(PropKind::Bool)),
+        MethodInfo::new("clear_undo", &[], None),
+        // A seleção e as linhas (o resto já é propriedade: `sel_start`, `caret_line`...).
+        MethodInfo::new("select_all", &[], None),
+        MethodInfo::new("select", &[PropKind::Int, PropKind::Int], None).params(&["start", "end"]),
+        MethodInfo::new("add_line", &[PropKind::String], None).params(&["line"]),
+        MethodInfo::new("line_count", &[], Some(PropKind::Int)),
+        MethodInfo::new("line_text", &[PropKind::Int], Some(PropKind::String)).params(&["line"]),
+        // O localizar: seleciona a próxima ocorrência (dando a volta) e troca todas.
+        MethodInfo::new("find", &[PropKind::String, PropKind::Bool, PropKind::Bool, PropKind::Bool], Some(PropKind::Bool))
+            .params(&["query", "match_case", "whole_word", "forward"]),
+        MethodInfo::new("replace_all", &[PropKind::String, PropKind::String, PropKind::Bool, PropKind::Bool], Some(PropKind::Int))
+            .params(&["query", "replacement", "match_case", "whole_word"]),
     ]
 };
 
@@ -152,6 +169,16 @@ const PAIRS: [(char, char); 6] = [('(', ')'), ('[', ']'), ('{', '}'), ('"', '"')
 
 fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
+}
+
+/// Quantos caracteres o localizar lê de cada vez (veja `Memo::find_in`).
+const FIND_WINDOW: usize = 1 << 16;
+
+/// A busca é o texto exato (sem expressão regular) e, com a palavra inteira, começa e termina
+/// em letra: o localizar pelas janelas dá o mesmo que a expressão escapada, sem montar o texto.
+fn plain_search(options: &crate::search::SearchOptions) -> bool {
+    let q = &options.query;
+    !options.regex && (!options.whole || (q.chars().next().is_some_and(is_word) && q.chars().next_back().is_some_and(is_word)))
 }
 
 /// O trecho de `new` que difere de `old` (em caracteres): o começo e o fim, sem o que os dois
@@ -410,55 +437,95 @@ impl Memo {
     /// Onde `query` aparece (em caracteres), com ou sem diferenciar maiúsculas e só a palavra
     /// inteira.
     pub fn find_all(&self, query: &str, case: bool, whole: bool) -> Vec<(usize, usize)> {
-        if query.is_empty() {
-            return Vec::new();
-        }
-        let fold = |s: &str| if case { s.to_string() } else { s.to_lowercase() };
-        let chars: Vec<char> = self.text.chars().collect();
-        let hay: Vec<char> = fold(&self.text.contents()).chars().collect();
-        let needle: Vec<char> = fold(query).chars().collect();
-        // Com o minúsculo mudando o tamanho (raro), cai no exato.
-        let (hay, needle) = if hay.len() == chars.len() { (hay, needle) } else { (chars.clone(), query.chars().collect()) };
+        self.find_in(query, case, whole, 0, self.len(), false)
+    }
+
+    /// As ocorrências de `query` que começam entre os caracteres `from` e `to`, sem se
+    /// sobrepor; `first`: para na primeira. O texto é lido em janelas de [`FIND_WINDOW`]
+    /// caracteres da *piece table* (emprestadas quando cabem num pedaço): antes, cada busca
+    /// copiava o texto inteiro duas vezes num `Vec<char>` (16 bytes por caractere).
+    pub(super) fn find_in(&self, query: &str, case: bool, whole: bool, from: usize, to: usize, first: bool) -> Vec<(usize, usize)> {
         let mut out = Vec::new();
-        let mut i = 0;
-        while i + needle.len() <= hay.len() {
-            if hay[i..i + needle.len()] == needle[..] {
-                let end = i + needle.len();
-                let ok = !whole || ((i == 0 || !is_word(chars[i - 1])) && (end == chars.len() || !is_word(chars[end])));
-                if ok {
-                    out.push((i, end));
-                    i = end;
-                    continue;
+        let to = to.min(self.len());
+        if query.is_empty() || from >= to {
+            return out;
+        }
+        let exact: Vec<char> = query.chars().collect();
+        let folded: Vec<char> = if case { Vec::new() } else { query.to_lowercase().chars().collect() };
+        let n = exact.len();
+        // O caractere antes da janela (a palavra inteira olha para ele).
+        let mut before = if from == 0 { None } else { self.char_at(from - 1) };
+        let mut byte = self.byte_at(from);
+        let (mut at, mut skip) = (from, from);
+        while at < to {
+            let window = (to - at).min(FIND_WINDOW);
+            let end = self.text.advance_chars(byte, window);
+            // Mais `n` caracteres depois: a ocorrência que começa no fim da janela e o
+            // caractere depois dela.
+            let ahead = self.text.advance_chars(end, n);
+            let piece = self.text.slice(byte, ahead);
+            let chars: Vec<char> = piece.chars().collect();
+            // Sem diferenciar maiúsculas, compara os minúsculos; se o minúsculo muda o tamanho
+            // (raro), cai no exato.
+            let lowered: Vec<char>;
+            let (hay, needle): (&[char], &[char]) = if case || folded.len() != n {
+                (&chars, &exact)
+            } else {
+                lowered = piece.to_lowercase().chars().collect();
+                if lowered.len() == chars.len() { (&lowered, &folded) } else { (&chars, &exact) }
+            };
+            let mut i = skip.saturating_sub(at);
+            while i < window && i + n <= hay.len() {
+                if hay[i..i + n] == needle[..] {
+                    let prev = if i == 0 { before } else { Some(chars[i - 1]) };
+                    let next = chars.get(i + n).copied();
+                    if !whole || (!prev.is_some_and(is_word) && !next.is_some_and(is_word)) {
+                        out.push((at + i, at + i + n));
+                        if first {
+                            return out;
+                        }
+                        i += n;
+                        continue;
+                    }
                 }
+                i += 1;
             }
-            i += 1;
+            skip = skip.max(at + i);
+            before = window.checked_sub(1).and_then(|k| chars.get(k).copied());
+            at += window;
+            byte = end;
         }
         out
     }
 
-    /// Seleciona a próxima (ou a anterior) ocorrência a partir do cursor, dando a volta.
+    /// Seleciona a próxima (ou a anterior) ocorrência a partir do cursor, dando a volta. Para
+    /// a frente, lê só até a próxima (antes, o texto inteiro a cada F3).
     pub fn find(&mut self, query: &str, case: bool, whole: bool, forward: bool) -> bool {
-        let all = self.find_all(query, case, whole);
-        if all.is_empty() {
-            return false;
-        }
         let (a, b) = self.selection();
+        let len = self.len();
         let pick = if forward {
-            all.iter().find(|m| m.0 >= b && (m.0, m.1) != (a, b)).or(all.first())
+            self.find_in(query, case, whole, b, len, true).first().copied().or_else(|| self.find_in(query, case, whole, 0, b, true).first().copied())
         } else {
-            all.iter().rev().find(|m| m.1 <= a).or(all.last())
+            // A última que termina até o começo da seleção; senão, a última do texto.
+            let before: Vec<(usize, usize)> = self.find_in(query, case, whole, 0, a, false);
+            before.iter().rev().find(|m| m.1 <= a).copied().or_else(|| self.find_in(query, case, whole, a, len, false).last().copied()).or_else(|| before.last().copied())
         };
-        let &(s, e) = pick.expect("há ocorrências");
+        let Some((s, e)) = pick else { return false };
         self.anchor = s;
         self.caret = e;
         self.reveal.set(true);
         true
     }
 
+    /// A seleção `sel` é uma ocorrência (lendo só ela e as pontas).
+    fn is_occurrence(&self, sel: (usize, usize), query: &str, case: bool, whole: bool) -> bool {
+        sel.0 != sel.1 && self.find_in(query, case, whole, sel.0, sel.0 + 1, true).first() == Some(&sel)
+    }
+
     /// Substituir: troca a seleção se ela é uma ocorrência e vai para a próxima.
     pub fn replace(&mut self, query: &str, replacement: &str, case: bool, whole: bool, now: f64) -> bool {
         let sel = self.selection();
-        let hit = self.find_all(query, case, whole).contains(&sel) && sel.0 != sel.1;
+        let hit = self.is_occurrence(sel, query, case, whole);
         if hit {
             self.begin_edit(EditKind::Other, now);
             self.insert(replacement);
@@ -471,7 +538,10 @@ impl Memo {
     pub fn replace_all(&mut self, query: &str, replacement: &str, case: bool, whole: bool, now: f64) -> usize {
         let all = self.find_all(query, case, whole);
         let n = all.len();
-        self.apply_edits(all.into_iter().map(|(a, b)| (a, b, replacement.to_string())).collect(), now);
+        // No somente leitura nada é trocado: 0, não as achadas.
+        if !self.apply_edits(all.into_iter().map(|(a, b)| (a, b, replacement.to_string())).collect(), now) {
+            return 0;
+        }
         n
     }
 
@@ -479,8 +549,33 @@ impl Memo {
     /// e o resto, veja [`SearchOptions`](crate::search::SearchOptions)); `within` limita a um
     /// trecho (o "Na seleção"). Erro: a expressão não é válida.
     pub fn find_with(&self, options: &crate::search::SearchOptions, within: Option<(usize, usize)>) -> Result<Vec<(usize, usize)>, String> {
-        let found = options.find_all(&self.text.contents())?;
+        // O texto exato: pelas janelas da *piece table*, só no trecho pedido.
+        if plain_search(options) {
+            let (s, e) = within.unwrap_or((0, self.len()));
+            return Ok(self.find_in(&options.query, options.case, options.whole, s, e, false).into_iter().filter(|&(_, b)| b <= e).collect());
+        }
+        let found = self.with_search_text(|text| options.find_all(text))?;
         Ok(found.into_iter().map(|f| (f.start, f.end)).filter(|&(a, b)| within.is_none_or(|(s, e)| a >= s && b <= e)).collect())
+    }
+
+    /// O texto inteiro para a busca por expressão: o pedaço emprestado, se o texto é um só;
+    /// senão a cópia guardada desta versão do texto (montada uma vez, e não a cada busca ou a
+    /// cada letra digitada na caixa do localizar).
+    fn with_search_text<R>(&self, f: impl FnOnce(&str) -> R) -> R {
+        if self.text.piece_count() <= 1 {
+            return f(&self.text.contents());
+        }
+        let key = self.text_key();
+        let cached = {
+            let c = self.search_text.borrow();
+            if c.0 == key { c.1.clone() } else { None }
+        };
+        let text = cached.unwrap_or_else(|| {
+            let t: std::rc::Rc<str> = std::rc::Rc::from(self.text.contents().into_owned());
+            *self.search_text.borrow_mut() = (key, Some(t.clone()));
+            t
+        });
+        f(&text)
     }
 
     /// Seleciona a próxima (ou a anterior) ocorrência com as opções, dando a volta.
@@ -502,25 +597,49 @@ impl Memo {
     /// caixa) e vai para a próxima.
     pub fn replace_with(&mut self, options: &crate::search::SearchOptions, within: Option<(usize, usize)>, template: &str, now: f64) -> bool {
         let sel = self.selection();
-        let text = self.text.contents().into_owned();
-        let found = options.find_all(&text).unwrap_or_default();
-        let hit = found.iter().find(|f| (f.start, f.end) == sel && f.start != f.end).copied();
-        if let Some(f) = hit {
-            let with = options.replacement(&text, &f, template);
+        // O que entra no lugar da seleção, se ela é uma ocorrência. O texto exato lê só a
+        // seleção; a expressão, o texto guardado (antes, uma cópia do texto a cada clique).
+        let with = if plain_search(options) {
+            self.is_occurrence(sel, &options.query, options.case, options.whole).then(|| {
+                if options.preserve_case { crate::search::match_case(&self.selected_text(), template) } else { template.to_string() }
+            })
+        } else {
+            self.with_search_text(|text| {
+                let found = options.find_all(text).unwrap_or_default();
+                found.iter().find(|f| (f.start, f.end) == sel && f.start != f.end).map(|f| options.replacement(text, f, template))
+            })
+        };
+        let hit = with.is_some();
+        if let Some(with) = with {
             self.begin_edit(EditKind::Other, now);
             self.insert(&with);
             self.end_edit();
         }
-        self.find_next_with(options, within, true) || hit.is_some()
+        self.find_next_with(options, within, true) || hit
     }
 
     /// Substituir todos com as opções (um passo do desfazer). Devolve quantos.
     pub fn replace_all_with(&mut self, options: &crate::search::SearchOptions, within: Option<(usize, usize)>, template: &str, now: f64) -> usize {
-        let text = self.text.contents().into_owned();
-        let found: Vec<crate::search::Found> = options.find_all(&text).unwrap_or_default().into_iter().filter(|f| within.is_none_or(|(s, e)| f.start >= s && f.end <= e)).collect();
-        let edits = found.iter().map(|f| (f.start, f.end, options.replacement(&text, f, template))).collect::<Vec<_>>();
+        let edits: Vec<(usize, usize, String)> = if plain_search(options) {
+            let found = self.find_with(options, within).unwrap_or_default();
+            found
+                .into_iter()
+                .map(|(a, b)| {
+                    let with = if options.preserve_case { crate::search::match_case(&self.slice(a, b), template) } else { template.to_string() };
+                    (a, b, with)
+                })
+                .collect()
+        } else {
+            self.with_search_text(|text| {
+                let found = options.find_all(text).unwrap_or_default();
+                found.iter().filter(|f| within.is_none_or(|(s, e)| f.start >= s && f.end <= e)).map(|f| (f.start, f.end, options.replacement(text, f, template))).collect()
+            })
+        };
         let n = edits.len();
-        self.apply_edits(edits, now);
+        // No somente leitura nada é trocado: 0, não as achadas.
+        if !self.apply_edits(edits, now) {
+            return 0;
+        }
         n
     }
 
@@ -645,6 +764,60 @@ impl Memo {
             "highlights" => {
                 let ranges: Vec<TextRange> = self.highlights.iter().map(|&(a, b)| TextRange { start: a as i64, end: b as i64 }).collect();
                 return Ok(PropValue::String(crate::records::to_json(&ranges)));
+            }
+            // Desfazer e refazer pelo código valem também no somente leitura (como o
+            // `insert_text`: quem chama é o app). O texto mudou: o `on_change` como no Ctrl+Z.
+            "undo" | "redo" => {
+                let changed = if method == "undo" { self.undo() } else { self.redo() };
+                if changed {
+                    self.hide_suggestions();
+                    self.code_changed(ctx);
+                    self.activity(ctx);
+                }
+                return Ok(PropValue::Bool(changed));
+            }
+            "can_undo" => return Ok(PropValue::Bool(self.can_undo())),
+            "can_redo" => return Ok(PropValue::Bool(self.can_redo())),
+            "clear_undo" => self.clear_undo(),
+            "select_all" => {
+                self.select_all();
+                self.reveal.set(true);
+                self.activity(ctx);
+            }
+            "select" => {
+                let at = |i: usize| args.get(i).and_then(|v| v.to_i64().ok()).unwrap_or(0).max(0) as usize;
+                self.select(at(0), at(1));
+                self.reveal.set(true);
+                self.activity(ctx);
+            }
+            "add_line" => {
+                self.add_line(&text(0));
+                self.code_changed(ctx);
+                self.activity(ctx);
+            }
+            "line_count" => return Ok(PropValue::Int(self.line_count() as i64)),
+            // A linha a partir de 0 (como no `line_text` do Rust); vazio além do fim.
+            "line_text" => {
+                let line = args.first().and_then(|v| v.to_i64().ok()).unwrap_or(-1);
+                let s = if line < 0 { String::new() } else { self.line_text(line as usize).into_owned() };
+                return Ok(PropValue::String(s));
+            }
+            "find" => {
+                let flag = |i: usize, default: bool| args.get(i).and_then(|v| v.to_bool().ok()).unwrap_or(default);
+                let found = self.find(&text(0), flag(1, false), flag(2, false), flag(3, true));
+                if found {
+                    self.activity(ctx);
+                }
+                return Ok(PropValue::Bool(found));
+            }
+            "replace_all" => {
+                let flag = |i: usize| args.get(i).and_then(|v| v.to_bool().ok()).unwrap_or(false);
+                let n = self.replace_all(&text(0), &text(1), flag(2), flag(3), ctx.ui.time());
+                if n > 0 {
+                    self.code_changed(ctx);
+                    self.activity(ctx);
+                }
+                return Ok(PropValue::Int(n as i64));
             }
             _ => return Err(format!("Memo não tem o método '{method}'")),
         }

@@ -497,25 +497,15 @@ impl Memo {
         if !self.has_selection() && !self.select_next_occurrence() {
             return false;
         }
-        let query: Vec<char> = self.selected_text().chars().collect();
+        let query = self.selected_text().into_owned();
         if query.is_empty() {
             return false;
         }
-        let chars: Vec<char> = self.text.chars().collect();
-        let mut found = Vec::new();
-        let mut i = 0;
-        while i + query.len() <= chars.len() {
-            if chars[i..i + query.len()] == query[..] {
-                found.push(i);
-                i += query.len();
-            } else {
-                i += 1;
-            }
-        }
+        // Pelas janelas da *piece table* (antes, o texto inteiro num `Vec<char>`).
+        let found = self.find_in(&query, true, false, 0, self.len(), false);
         let current = self.selection().0;
-        for start in found {
+        for (start, end) in found {
             if start != current {
-                let end = start + query.len();
                 self.extra.push((start, end));
             }
         }

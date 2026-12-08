@@ -54,6 +54,8 @@ def _datetime_text(d):
 
 
 def _list(value):
+    if isinstance(value, list):
+        return [str(s) for s in value]
     return [s.strip() for s in (value or "").split(";") if s.strip()]
 
 
@@ -188,6 +190,14 @@ class CloseAction(str, Enum):
     FREE = "free"
 
 
+class ColorOutput(str, Enum):
+    """Os valores de um enum do acesso tipado."""
+
+    STANDARD = "standard"
+    DEEP = "deep"
+    HDR = "hdr"
+
+
 class CursorConfine(str, Enum):
     """Os valores de um enum do acesso tipado."""
 
@@ -258,6 +268,7 @@ class FormPosition(str, Enum):
     TOP_RIGHT = "top_right"
     BOTTOM_LEFT = "bottom_left"
     BOTTOM_RIGHT = "bottom_right"
+    MAIN_FORM_CENTER = "main_form_center"
 
 
 class FormPresent(str, Enum):
@@ -286,6 +297,13 @@ class GridLayoutStyle(str, Enum):
     """Os valores de um enum do acesso tipado."""
 
     DEFAULT = ""
+
+
+class HighlightMode(str, Enum):
+    """Os valores de um enum do acesso tipado."""
+
+    PHRASE = "phrase"
+    WORDS = "words"
 
 
 class IconPosition(str, Enum):
@@ -894,6 +912,33 @@ class SwipeEvent:
 
 
 @dataclass
+class TopmostLost:
+    """Um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos)."""
+
+    process: "str" = ""
+    window_class: "str" = ""
+    title: "str" = ""
+    system: "bool" = False
+
+    @staticmethod
+    def from_json(data):
+        return TopmostLost(
+            process=str(data.get("process") or ""),
+            window_class=str(data.get("window_class") or ""),
+            title=str(data.get("title") or ""),
+            system=bool(data.get("system") or False),
+        )
+
+    def to_json(self):
+        return {
+            "process": self.process,
+            "window_class": self.window_class,
+            "title": self.title,
+            "system": self.system,
+        }
+
+
+@dataclass
 class WheelEvent:
     """Um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos)."""
 
@@ -978,6 +1023,14 @@ class Button(AylisComponent):
     @checked.setter
     def checked(self, value: bool) -> None:
         self._set("checked", value)
+
+    @property
+    def auto_check(self) -> bool:
+        return self._get("auto_check")
+
+    @auto_check.setter
+    def auto_check(self, value: bool) -> None:
+        self._set("auto_check", value)
 
     @property
     def modal_result(self) -> ModalResult:
@@ -1196,6 +1249,30 @@ class Button(AylisComponent):
         self._set("accepts_drops", value)
 
     @property
+    def drop_outline(self) -> bool:
+        return self._get("drop_outline")
+
+    @drop_outline.setter
+    def drop_outline(self, value: bool) -> None:
+        self._set("drop_outline", value)
+
+    @property
+    def accepts_files(self) -> bool:
+        return self._get("accepts_files")
+
+    @accepts_files.setter
+    def accepts_files(self, value: bool) -> None:
+        self._set("accepts_files", value)
+
+    @property
+    def captures_zoom_wheel(self) -> bool:
+        return self._get("captures_zoom_wheel")
+
+    @captures_zoom_wheel.setter
+    def captures_zoom_wheel(self, value: bool) -> None:
+        self._set("captures_zoom_wheel", value)
+
+    @property
     def drag_data(self) -> str:
         return self._get("drag_data")
 
@@ -1354,6 +1431,14 @@ class Button(AylisComponent):
     @auto_size.setter
     def auto_size(self, value: bool) -> None:
         self._set("auto_size", value)
+
+    @property
+    def auto_width(self) -> bool:
+        return self._get("auto_width")
+
+    @auto_width.setter
+    def auto_width(self, value: bool) -> None:
+        self._set("auto_width", value)
 
     @property
     def column_span(self) -> int:
@@ -1564,6 +1649,22 @@ class Button(AylisComponent):
         self._set_ref("popup_menu", value)
 
     @property
+    def hover_card(self) -> AylisComponent | None:
+        return self._get_ref("hover_card")
+
+    @hover_card.setter
+    def hover_card(self, value: AylisComponent | None) -> None:
+        self._set_ref("hover_card", value)
+
+    @property
+    def hover_delay(self) -> float:
+        return self._get("hover_delay")
+
+    @hover_delay.setter
+    def hover_delay(self, value: float) -> None:
+        self._set("hover_delay", value)
+
+    @property
     def on_click(self) -> str:
         return self._get("on_click")
 
@@ -1715,8 +1816,46 @@ class Button(AylisComponent):
     def on_drag_end(self, value: str) -> None:
         self._set("on_drag_end", value)
 
+    @property
+    def on_files_enter(self) -> str:
+        return self._get("on_files_enter")
+
+    @on_files_enter.setter
+    def on_files_enter(self, value: str) -> None:
+        self._set("on_files_enter", value)
+
+    @property
+    def on_files_over(self) -> str:
+        return self._get("on_files_over")
+
+    @on_files_over.setter
+    def on_files_over(self, value: str) -> None:
+        self._set("on_files_over", value)
+
+    @property
+    def on_files_leave(self) -> str:
+        return self._get("on_files_leave")
+
+    @on_files_leave.setter
+    def on_files_leave(self, value: str) -> None:
+        self._set("on_files_leave", value)
+
+    @property
+    def on_files_drop(self) -> str:
+        return self._get("on_files_drop")
+
+    @on_files_drop.setter
+    def on_files_drop(self, value: str) -> None:
+        self._set("on_files_drop", value)
+
     def set_focus(self) -> None:
         self.aylis.send("focus", target=self.id)
+
+    def content_height(self, width: float) -> float:
+        return self.aylis.call("invoke", target=self.id, method="content_height", args=[width])
+
+    def begin_drag_files(self, paths: list[str]) -> None:
+        self.aylis.send("invoke", target=self.id, method="begin_drag_files", args=[";".join(paths)])
 
 
 class Form(AylisForm):
@@ -2035,6 +2174,14 @@ class Form(AylisForm):
         self._set("blend_compositor", value.value)
 
     @property
+    def color_output(self) -> ColorOutput:
+        return _enum(ColorOutput, self._get("color_output"))
+
+    @color_output.setter
+    def color_output(self, value: ColorOutput) -> None:
+        self._set("color_output", value.value)
+
+    @property
     def span_monitors(self) -> bool:
         return self._get("span_monitors")
 
@@ -2081,6 +2228,14 @@ class Form(AylisForm):
     @frame_rate.setter
     def frame_rate(self, value: float) -> None:
         self._set("frame_rate", value)
+
+    @property
+    def max_paint_rate(self) -> float:
+        return self._get("max_paint_rate")
+
+    @max_paint_rate.setter
+    def max_paint_rate(self, value: float) -> None:
+        self._set("max_paint_rate", value)
 
     @property
     def orientation(self) -> FormOrientation:
@@ -2227,12 +2382,28 @@ class Form(AylisForm):
         self._set("on_scale_change", value)
 
     @property
+    def on_monitor_change(self) -> str:
+        return self._get("on_monitor_change")
+
+    @on_monitor_change.setter
+    def on_monitor_change(self, value: str) -> None:
+        self._set("on_monitor_change", value)
+
+    @property
     def on_resize_end(self) -> str:
         return self._get("on_resize_end")
 
     @on_resize_end.setter
     def on_resize_end(self, value: str) -> None:
         self._set("on_resize_end", value)
+
+    @property
+    def on_visibility_change(self) -> str:
+        return self._get("on_visibility_change")
+
+    @on_visibility_change.setter
+    def on_visibility_change(self, value: str) -> None:
+        self._set("on_visibility_change", value)
 
     @property
     def client_width(self) -> float:
@@ -2403,6 +2574,30 @@ class Form(AylisForm):
         self._set("accepts_drops", value)
 
     @property
+    def drop_outline(self) -> bool:
+        return self._get("drop_outline")
+
+    @drop_outline.setter
+    def drop_outline(self, value: bool) -> None:
+        self._set("drop_outline", value)
+
+    @property
+    def accepts_files(self) -> bool:
+        return self._get("accepts_files")
+
+    @accepts_files.setter
+    def accepts_files(self, value: bool) -> None:
+        self._set("accepts_files", value)
+
+    @property
+    def captures_zoom_wheel(self) -> bool:
+        return self._get("captures_zoom_wheel")
+
+    @captures_zoom_wheel.setter
+    def captures_zoom_wheel(self, value: bool) -> None:
+        self._set("captures_zoom_wheel", value)
+
+    @property
     def drag_data(self) -> str:
         return self._get("drag_data")
 
@@ -2561,6 +2756,14 @@ class Form(AylisForm):
     @auto_size.setter
     def auto_size(self, value: bool) -> None:
         self._set("auto_size", value)
+
+    @property
+    def auto_width(self) -> bool:
+        return self._get("auto_width")
+
+    @auto_width.setter
+    def auto_width(self, value: bool) -> None:
+        self._set("auto_width", value)
 
     @property
     def column_span(self) -> int:
@@ -2771,6 +2974,22 @@ class Form(AylisForm):
         self._set_ref("popup_menu", value)
 
     @property
+    def hover_card(self) -> AylisComponent | None:
+        return self._get_ref("hover_card")
+
+    @hover_card.setter
+    def hover_card(self, value: AylisComponent | None) -> None:
+        self._set_ref("hover_card", value)
+
+    @property
+    def hover_delay(self) -> float:
+        return self._get("hover_delay")
+
+    @hover_delay.setter
+    def hover_delay(self, value: float) -> None:
+        self._set("hover_delay", value)
+
+    @property
     def on_click(self) -> str:
         return self._get("on_click")
 
@@ -2922,11 +3141,41 @@ class Form(AylisForm):
     def on_drag_end(self, value: str) -> None:
         self._set("on_drag_end", value)
 
+    @property
+    def on_files_enter(self) -> str:
+        return self._get("on_files_enter")
+
+    @on_files_enter.setter
+    def on_files_enter(self, value: str) -> None:
+        self._set("on_files_enter", value)
+
+    @property
+    def on_files_over(self) -> str:
+        return self._get("on_files_over")
+
+    @on_files_over.setter
+    def on_files_over(self, value: str) -> None:
+        self._set("on_files_over", value)
+
+    @property
+    def on_files_leave(self) -> str:
+        return self._get("on_files_leave")
+
+    @on_files_leave.setter
+    def on_files_leave(self, value: str) -> None:
+        self._set("on_files_leave", value)
+
     def move_to_monitor(self, monitor: int) -> None:
         self.aylis.send("invoke", target=self.id, method="move_to_monitor", args=[monitor])
 
     def request_attention(self, critical: bool) -> None:
         self.aylis.send("invoke", target=self.id, method="request_attention", args=[critical])
+
+    def flash(self, critical: bool, count: int) -> None:
+        self.aylis.send("invoke", target=self.id, method="flash", args=[critical, count])
+
+    def stop_attention(self) -> None:
+        self.aylis.send("invoke", target=self.id, method="stop_attention", args=[])
 
     def bring_to_front(self) -> None:
         self.aylis.send("invoke", target=self.id, method="bring_to_front", args=[])
@@ -2957,6 +3206,12 @@ class Form(AylisForm):
 
     def render_rgba(self, x: float, y: float, width: float, height: float, scale: float) -> str:
         return self.aylis.call("invoke", target=self.id, method="render_rgba", args=[x, y, width, height, scale])
+
+    def content_height(self, width: float) -> float:
+        return self.aylis.call("invoke", target=self.id, method="content_height", args=[width])
+
+    def begin_drag_files(self, paths: list[str]) -> None:
+        self.aylis.send("invoke", target=self.id, method="begin_drag_files", args=[";".join(paths)])
 
     def focused(self) -> str:
         return self.aylis.call("focused", target=self.id)
@@ -3002,6 +3257,22 @@ class GridLayout(AylisComponent):
     @row_height.setter
     def row_height(self, value: float) -> None:
         self._set("row_height", value)
+
+    @property
+    def fill_rows(self) -> bool:
+        return self._get("fill_rows")
+
+    @fill_rows.setter
+    def fill_rows(self, value: bool) -> None:
+        self._set("fill_rows", value)
+
+    @property
+    def min_row_height(self) -> float:
+        return self._get("min_row_height")
+
+    @min_row_height.setter
+    def min_row_height(self, value: float) -> None:
+        self._set("min_row_height", value)
 
     @property
     def left(self) -> float:
@@ -3154,6 +3425,30 @@ class GridLayout(AylisComponent):
     @accepts_drops.setter
     def accepts_drops(self, value: bool) -> None:
         self._set("accepts_drops", value)
+
+    @property
+    def drop_outline(self) -> bool:
+        return self._get("drop_outline")
+
+    @drop_outline.setter
+    def drop_outline(self, value: bool) -> None:
+        self._set("drop_outline", value)
+
+    @property
+    def accepts_files(self) -> bool:
+        return self._get("accepts_files")
+
+    @accepts_files.setter
+    def accepts_files(self, value: bool) -> None:
+        self._set("accepts_files", value)
+
+    @property
+    def captures_zoom_wheel(self) -> bool:
+        return self._get("captures_zoom_wheel")
+
+    @captures_zoom_wheel.setter
+    def captures_zoom_wheel(self, value: bool) -> None:
+        self._set("captures_zoom_wheel", value)
 
     @property
     def drag_data(self) -> str:
@@ -3314,6 +3609,14 @@ class GridLayout(AylisComponent):
     @auto_size.setter
     def auto_size(self, value: bool) -> None:
         self._set("auto_size", value)
+
+    @property
+    def auto_width(self) -> bool:
+        return self._get("auto_width")
+
+    @auto_width.setter
+    def auto_width(self, value: bool) -> None:
+        self._set("auto_width", value)
 
     @property
     def column_span(self) -> int:
@@ -3524,6 +3827,22 @@ class GridLayout(AylisComponent):
         self._set_ref("popup_menu", value)
 
     @property
+    def hover_card(self) -> AylisComponent | None:
+        return self._get_ref("hover_card")
+
+    @hover_card.setter
+    def hover_card(self, value: AylisComponent | None) -> None:
+        self._set_ref("hover_card", value)
+
+    @property
+    def hover_delay(self) -> float:
+        return self._get("hover_delay")
+
+    @hover_delay.setter
+    def hover_delay(self, value: float) -> None:
+        self._set("hover_delay", value)
+
+    @property
     def on_click(self) -> str:
         return self._get("on_click")
 
@@ -3675,6 +3994,44 @@ class GridLayout(AylisComponent):
     def on_drag_end(self, value: str) -> None:
         self._set("on_drag_end", value)
 
+    @property
+    def on_files_enter(self) -> str:
+        return self._get("on_files_enter")
+
+    @on_files_enter.setter
+    def on_files_enter(self, value: str) -> None:
+        self._set("on_files_enter", value)
+
+    @property
+    def on_files_over(self) -> str:
+        return self._get("on_files_over")
+
+    @on_files_over.setter
+    def on_files_over(self, value: str) -> None:
+        self._set("on_files_over", value)
+
+    @property
+    def on_files_leave(self) -> str:
+        return self._get("on_files_leave")
+
+    @on_files_leave.setter
+    def on_files_leave(self, value: str) -> None:
+        self._set("on_files_leave", value)
+
+    @property
+    def on_files_drop(self) -> str:
+        return self._get("on_files_drop")
+
+    @on_files_drop.setter
+    def on_files_drop(self, value: str) -> None:
+        self._set("on_files_drop", value)
+
+    def content_height(self, width: float) -> float:
+        return self.aylis.call("invoke", target=self.id, method="content_height", args=[width])
+
+    def begin_drag_files(self, paths: list[str]) -> None:
+        self.aylis.send("invoke", target=self.id, method="begin_drag_files", args=[";".join(paths)])
+
 
 class Label(AylisComponent):
     """Um Label de um form."""
@@ -3742,6 +4099,14 @@ class Label(AylisComponent):
     @highlight.setter
     def highlight(self, value: str) -> None:
         self._set("highlight", value)
+
+    @property
+    def highlight_mode(self) -> HighlightMode:
+        return _enum(HighlightMode, self._get("highlight_mode"))
+
+    @highlight_mode.setter
+    def highlight_mode(self, value: HighlightMode) -> None:
+        self._set("highlight_mode", value.value)
 
     @property
     def letter_spacing(self) -> float:
@@ -3968,6 +4333,30 @@ class Label(AylisComponent):
         self._set("accepts_drops", value)
 
     @property
+    def drop_outline(self) -> bool:
+        return self._get("drop_outline")
+
+    @drop_outline.setter
+    def drop_outline(self, value: bool) -> None:
+        self._set("drop_outline", value)
+
+    @property
+    def accepts_files(self) -> bool:
+        return self._get("accepts_files")
+
+    @accepts_files.setter
+    def accepts_files(self, value: bool) -> None:
+        self._set("accepts_files", value)
+
+    @property
+    def captures_zoom_wheel(self) -> bool:
+        return self._get("captures_zoom_wheel")
+
+    @captures_zoom_wheel.setter
+    def captures_zoom_wheel(self, value: bool) -> None:
+        self._set("captures_zoom_wheel", value)
+
+    @property
     def drag_data(self) -> str:
         return self._get("drag_data")
 
@@ -4126,6 +4515,14 @@ class Label(AylisComponent):
     @auto_size.setter
     def auto_size(self, value: bool) -> None:
         self._set("auto_size", value)
+
+    @property
+    def auto_width(self) -> bool:
+        return self._get("auto_width")
+
+    @auto_width.setter
+    def auto_width(self, value: bool) -> None:
+        self._set("auto_width", value)
 
     @property
     def column_span(self) -> int:
@@ -4336,6 +4733,22 @@ class Label(AylisComponent):
         self._set_ref("popup_menu", value)
 
     @property
+    def hover_card(self) -> AylisComponent | None:
+        return self._get_ref("hover_card")
+
+    @hover_card.setter
+    def hover_card(self, value: AylisComponent | None) -> None:
+        self._set_ref("hover_card", value)
+
+    @property
+    def hover_delay(self) -> float:
+        return self._get("hover_delay")
+
+    @hover_delay.setter
+    def hover_delay(self, value: float) -> None:
+        self._set("hover_delay", value)
+
+    @property
     def on_click(self) -> str:
         return self._get("on_click")
 
@@ -4487,11 +4900,49 @@ class Label(AylisComponent):
     def on_drag_end(self, value: str) -> None:
         self._set("on_drag_end", value)
 
+    @property
+    def on_files_enter(self) -> str:
+        return self._get("on_files_enter")
+
+    @on_files_enter.setter
+    def on_files_enter(self, value: str) -> None:
+        self._set("on_files_enter", value)
+
+    @property
+    def on_files_over(self) -> str:
+        return self._get("on_files_over")
+
+    @on_files_over.setter
+    def on_files_over(self, value: str) -> None:
+        self._set("on_files_over", value)
+
+    @property
+    def on_files_leave(self) -> str:
+        return self._get("on_files_leave")
+
+    @on_files_leave.setter
+    def on_files_leave(self, value: str) -> None:
+        self._set("on_files_leave", value)
+
+    @property
+    def on_files_drop(self) -> str:
+        return self._get("on_files_drop")
+
+    @on_files_drop.setter
+    def on_files_drop(self, value: str) -> None:
+        self._set("on_files_drop", value)
+
     def min_content_width(self) -> float:
         return self.aylis.call("invoke", target=self.id, method="min_content_width", args=[])
 
     def max_content_width(self) -> float:
         return self.aylis.call("invoke", target=self.id, method="max_content_width", args=[])
+
+    def content_height(self, width: float) -> float:
+        return self.aylis.call("invoke", target=self.id, method="content_height", args=[width])
+
+    def begin_drag_files(self, paths: list[str]) -> None:
+        self.aylis.send("invoke", target=self.id, method="begin_drag_files", args=[";".join(paths)])
 
 
 class Layout(AylisComponent):
@@ -4698,6 +5149,30 @@ class Layout(AylisComponent):
         self._set("accepts_drops", value)
 
     @property
+    def drop_outline(self) -> bool:
+        return self._get("drop_outline")
+
+    @drop_outline.setter
+    def drop_outline(self, value: bool) -> None:
+        self._set("drop_outline", value)
+
+    @property
+    def accepts_files(self) -> bool:
+        return self._get("accepts_files")
+
+    @accepts_files.setter
+    def accepts_files(self, value: bool) -> None:
+        self._set("accepts_files", value)
+
+    @property
+    def captures_zoom_wheel(self) -> bool:
+        return self._get("captures_zoom_wheel")
+
+    @captures_zoom_wheel.setter
+    def captures_zoom_wheel(self, value: bool) -> None:
+        self._set("captures_zoom_wheel", value)
+
+    @property
     def drag_data(self) -> str:
         return self._get("drag_data")
 
@@ -4856,6 +5331,14 @@ class Layout(AylisComponent):
     @auto_size.setter
     def auto_size(self, value: bool) -> None:
         self._set("auto_size", value)
+
+    @property
+    def auto_width(self) -> bool:
+        return self._get("auto_width")
+
+    @auto_width.setter
+    def auto_width(self, value: bool) -> None:
+        self._set("auto_width", value)
 
     @property
     def column_span(self) -> int:
@@ -5066,6 +5549,22 @@ class Layout(AylisComponent):
         self._set_ref("popup_menu", value)
 
     @property
+    def hover_card(self) -> AylisComponent | None:
+        return self._get_ref("hover_card")
+
+    @hover_card.setter
+    def hover_card(self, value: AylisComponent | None) -> None:
+        self._set_ref("hover_card", value)
+
+    @property
+    def hover_delay(self) -> float:
+        return self._get("hover_delay")
+
+    @hover_delay.setter
+    def hover_delay(self, value: float) -> None:
+        self._set("hover_delay", value)
+
+    @property
     def on_click(self) -> str:
         return self._get("on_click")
 
@@ -5216,6 +5715,44 @@ class Layout(AylisComponent):
     @on_drag_end.setter
     def on_drag_end(self, value: str) -> None:
         self._set("on_drag_end", value)
+
+    @property
+    def on_files_enter(self) -> str:
+        return self._get("on_files_enter")
+
+    @on_files_enter.setter
+    def on_files_enter(self, value: str) -> None:
+        self._set("on_files_enter", value)
+
+    @property
+    def on_files_over(self) -> str:
+        return self._get("on_files_over")
+
+    @on_files_over.setter
+    def on_files_over(self, value: str) -> None:
+        self._set("on_files_over", value)
+
+    @property
+    def on_files_leave(self) -> str:
+        return self._get("on_files_leave")
+
+    @on_files_leave.setter
+    def on_files_leave(self, value: str) -> None:
+        self._set("on_files_leave", value)
+
+    @property
+    def on_files_drop(self) -> str:
+        return self._get("on_files_drop")
+
+    @on_files_drop.setter
+    def on_files_drop(self, value: str) -> None:
+        self._set("on_files_drop", value)
+
+    def content_height(self, width: float) -> float:
+        return self.aylis.call("invoke", target=self.id, method="content_height", args=[width])
+
+    def begin_drag_files(self, paths: list[str]) -> None:
+        self.aylis.send("invoke", target=self.id, method="begin_drag_files", args=[";".join(paths)])
 
 
 class ListView(AylisComponent):
@@ -5422,6 +5959,30 @@ class ListView(AylisComponent):
         self._set("accepts_drops", value)
 
     @property
+    def drop_outline(self) -> bool:
+        return self._get("drop_outline")
+
+    @drop_outline.setter
+    def drop_outline(self, value: bool) -> None:
+        self._set("drop_outline", value)
+
+    @property
+    def accepts_files(self) -> bool:
+        return self._get("accepts_files")
+
+    @accepts_files.setter
+    def accepts_files(self, value: bool) -> None:
+        self._set("accepts_files", value)
+
+    @property
+    def captures_zoom_wheel(self) -> bool:
+        return self._get("captures_zoom_wheel")
+
+    @captures_zoom_wheel.setter
+    def captures_zoom_wheel(self, value: bool) -> None:
+        self._set("captures_zoom_wheel", value)
+
+    @property
     def drag_data(self) -> str:
         return self._get("drag_data")
 
@@ -5580,6 +6141,14 @@ class ListView(AylisComponent):
     @auto_size.setter
     def auto_size(self, value: bool) -> None:
         self._set("auto_size", value)
+
+    @property
+    def auto_width(self) -> bool:
+        return self._get("auto_width")
+
+    @auto_width.setter
+    def auto_width(self, value: bool) -> None:
+        self._set("auto_width", value)
 
     @property
     def column_span(self) -> int:
@@ -5790,6 +6359,22 @@ class ListView(AylisComponent):
         self._set_ref("popup_menu", value)
 
     @property
+    def hover_card(self) -> AylisComponent | None:
+        return self._get_ref("hover_card")
+
+    @hover_card.setter
+    def hover_card(self, value: AylisComponent | None) -> None:
+        self._set_ref("hover_card", value)
+
+    @property
+    def hover_delay(self) -> float:
+        return self._get("hover_delay")
+
+    @hover_delay.setter
+    def hover_delay(self, value: float) -> None:
+        self._set("hover_delay", value)
+
+    @property
     def on_click(self) -> str:
         return self._get("on_click")
 
@@ -5941,8 +6526,46 @@ class ListView(AylisComponent):
     def on_drag_end(self, value: str) -> None:
         self._set("on_drag_end", value)
 
+    @property
+    def on_files_enter(self) -> str:
+        return self._get("on_files_enter")
+
+    @on_files_enter.setter
+    def on_files_enter(self, value: str) -> None:
+        self._set("on_files_enter", value)
+
+    @property
+    def on_files_over(self) -> str:
+        return self._get("on_files_over")
+
+    @on_files_over.setter
+    def on_files_over(self, value: str) -> None:
+        self._set("on_files_over", value)
+
+    @property
+    def on_files_leave(self) -> str:
+        return self._get("on_files_leave")
+
+    @on_files_leave.setter
+    def on_files_leave(self, value: str) -> None:
+        self._set("on_files_leave", value)
+
+    @property
+    def on_files_drop(self) -> str:
+        return self._get("on_files_drop")
+
+    @on_files_drop.setter
+    def on_files_drop(self, value: str) -> None:
+        self._set("on_files_drop", value)
+
     def set_focus(self) -> None:
         self.aylis.send("focus", target=self.id)
+
+    def content_height(self, width: float) -> float:
+        return self.aylis.call("invoke", target=self.id, method="content_height", args=[width])
+
+    def begin_drag_files(self, paths: list[str]) -> None:
+        self.aylis.send("invoke", target=self.id, method="begin_drag_files", args=[";".join(paths)])
 
 
 class Panel(AylisComponent):
@@ -6261,6 +6884,30 @@ class Panel(AylisComponent):
         self._set("accepts_drops", value)
 
     @property
+    def drop_outline(self) -> bool:
+        return self._get("drop_outline")
+
+    @drop_outline.setter
+    def drop_outline(self, value: bool) -> None:
+        self._set("drop_outline", value)
+
+    @property
+    def accepts_files(self) -> bool:
+        return self._get("accepts_files")
+
+    @accepts_files.setter
+    def accepts_files(self, value: bool) -> None:
+        self._set("accepts_files", value)
+
+    @property
+    def captures_zoom_wheel(self) -> bool:
+        return self._get("captures_zoom_wheel")
+
+    @captures_zoom_wheel.setter
+    def captures_zoom_wheel(self, value: bool) -> None:
+        self._set("captures_zoom_wheel", value)
+
+    @property
     def drag_data(self) -> str:
         return self._get("drag_data")
 
@@ -6419,6 +7066,14 @@ class Panel(AylisComponent):
     @auto_size.setter
     def auto_size(self, value: bool) -> None:
         self._set("auto_size", value)
+
+    @property
+    def auto_width(self) -> bool:
+        return self._get("auto_width")
+
+    @auto_width.setter
+    def auto_width(self, value: bool) -> None:
+        self._set("auto_width", value)
 
     @property
     def column_span(self) -> int:
@@ -6621,6 +7276,22 @@ class Panel(AylisComponent):
         self._set_ref("popup_menu", value)
 
     @property
+    def hover_card(self) -> AylisComponent | None:
+        return self._get_ref("hover_card")
+
+    @hover_card.setter
+    def hover_card(self, value: AylisComponent | None) -> None:
+        self._set_ref("hover_card", value)
+
+    @property
+    def hover_delay(self) -> float:
+        return self._get("hover_delay")
+
+    @hover_delay.setter
+    def hover_delay(self, value: float) -> None:
+        self._set("hover_delay", value)
+
+    @property
     def on_click(self) -> str:
         return self._get("on_click")
 
@@ -6771,6 +7442,44 @@ class Panel(AylisComponent):
     @on_drag_end.setter
     def on_drag_end(self, value: str) -> None:
         self._set("on_drag_end", value)
+
+    @property
+    def on_files_enter(self) -> str:
+        return self._get("on_files_enter")
+
+    @on_files_enter.setter
+    def on_files_enter(self, value: str) -> None:
+        self._set("on_files_enter", value)
+
+    @property
+    def on_files_over(self) -> str:
+        return self._get("on_files_over")
+
+    @on_files_over.setter
+    def on_files_over(self, value: str) -> None:
+        self._set("on_files_over", value)
+
+    @property
+    def on_files_leave(self) -> str:
+        return self._get("on_files_leave")
+
+    @on_files_leave.setter
+    def on_files_leave(self, value: str) -> None:
+        self._set("on_files_leave", value)
+
+    @property
+    def on_files_drop(self) -> str:
+        return self._get("on_files_drop")
+
+    @on_files_drop.setter
+    def on_files_drop(self, value: str) -> None:
+        self._set("on_files_drop", value)
+
+    def content_height(self, width: float) -> float:
+        return self.aylis.call("invoke", target=self.id, method="content_height", args=[width])
+
+    def begin_drag_files(self, paths: list[str]) -> None:
+        self.aylis.send("invoke", target=self.id, method="begin_drag_files", args=[";".join(paths)])
 
 
 class TabControl(AylisComponent):
@@ -6985,6 +7694,30 @@ class TabControl(AylisComponent):
         self._set("accepts_drops", value)
 
     @property
+    def drop_outline(self) -> bool:
+        return self._get("drop_outline")
+
+    @drop_outline.setter
+    def drop_outline(self, value: bool) -> None:
+        self._set("drop_outline", value)
+
+    @property
+    def accepts_files(self) -> bool:
+        return self._get("accepts_files")
+
+    @accepts_files.setter
+    def accepts_files(self, value: bool) -> None:
+        self._set("accepts_files", value)
+
+    @property
+    def captures_zoom_wheel(self) -> bool:
+        return self._get("captures_zoom_wheel")
+
+    @captures_zoom_wheel.setter
+    def captures_zoom_wheel(self, value: bool) -> None:
+        self._set("captures_zoom_wheel", value)
+
+    @property
     def drag_data(self) -> str:
         return self._get("drag_data")
 
@@ -7143,6 +7876,14 @@ class TabControl(AylisComponent):
     @auto_size.setter
     def auto_size(self, value: bool) -> None:
         self._set("auto_size", value)
+
+    @property
+    def auto_width(self) -> bool:
+        return self._get("auto_width")
+
+    @auto_width.setter
+    def auto_width(self, value: bool) -> None:
+        self._set("auto_width", value)
 
     @property
     def column_span(self) -> int:
@@ -7353,6 +8094,22 @@ class TabControl(AylisComponent):
         self._set_ref("popup_menu", value)
 
     @property
+    def hover_card(self) -> AylisComponent | None:
+        return self._get_ref("hover_card")
+
+    @hover_card.setter
+    def hover_card(self, value: AylisComponent | None) -> None:
+        self._set_ref("hover_card", value)
+
+    @property
+    def hover_delay(self) -> float:
+        return self._get("hover_delay")
+
+    @hover_delay.setter
+    def hover_delay(self, value: float) -> None:
+        self._set("hover_delay", value)
+
+    @property
     def on_click(self) -> str:
         return self._get("on_click")
 
@@ -7504,8 +8261,46 @@ class TabControl(AylisComponent):
     def on_drag_end(self, value: str) -> None:
         self._set("on_drag_end", value)
 
+    @property
+    def on_files_enter(self) -> str:
+        return self._get("on_files_enter")
+
+    @on_files_enter.setter
+    def on_files_enter(self, value: str) -> None:
+        self._set("on_files_enter", value)
+
+    @property
+    def on_files_over(self) -> str:
+        return self._get("on_files_over")
+
+    @on_files_over.setter
+    def on_files_over(self, value: str) -> None:
+        self._set("on_files_over", value)
+
+    @property
+    def on_files_leave(self) -> str:
+        return self._get("on_files_leave")
+
+    @on_files_leave.setter
+    def on_files_leave(self, value: str) -> None:
+        self._set("on_files_leave", value)
+
+    @property
+    def on_files_drop(self) -> str:
+        return self._get("on_files_drop")
+
+    @on_files_drop.setter
+    def on_files_drop(self, value: str) -> None:
+        self._set("on_files_drop", value)
+
     def set_focus(self) -> None:
         self.aylis.send("focus", target=self.id)
+
+    def content_height(self, width: float) -> float:
+        return self.aylis.call("invoke", target=self.id, method="content_height", args=[width])
+
+    def begin_drag_files(self, paths: list[str]) -> None:
+        self.aylis.send("invoke", target=self.id, method="begin_drag_files", args=[";".join(paths)])
 
 
 class TabItem(AylisComponent):
@@ -7518,6 +8313,14 @@ class TabItem(AylisComponent):
     @caption.setter
     def caption(self, value: str) -> None:
         self._set("caption", value)
+
+    @property
+    def tab_visible(self) -> bool:
+        return self._get("tab_visible")
+
+    @tab_visible.setter
+    def tab_visible(self, value: bool) -> None:
+        self._set("tab_visible", value)
 
     @property
     def on_show(self) -> str:
@@ -7680,6 +8483,30 @@ class TabItem(AylisComponent):
         self._set("accepts_drops", value)
 
     @property
+    def drop_outline(self) -> bool:
+        return self._get("drop_outline")
+
+    @drop_outline.setter
+    def drop_outline(self, value: bool) -> None:
+        self._set("drop_outline", value)
+
+    @property
+    def accepts_files(self) -> bool:
+        return self._get("accepts_files")
+
+    @accepts_files.setter
+    def accepts_files(self, value: bool) -> None:
+        self._set("accepts_files", value)
+
+    @property
+    def captures_zoom_wheel(self) -> bool:
+        return self._get("captures_zoom_wheel")
+
+    @captures_zoom_wheel.setter
+    def captures_zoom_wheel(self, value: bool) -> None:
+        self._set("captures_zoom_wheel", value)
+
+    @property
     def drag_data(self) -> str:
         return self._get("drag_data")
 
@@ -7838,6 +8665,14 @@ class TabItem(AylisComponent):
     @auto_size.setter
     def auto_size(self, value: bool) -> None:
         self._set("auto_size", value)
+
+    @property
+    def auto_width(self) -> bool:
+        return self._get("auto_width")
+
+    @auto_width.setter
+    def auto_width(self, value: bool) -> None:
+        self._set("auto_width", value)
 
     @property
     def column_span(self) -> int:
@@ -8048,6 +8883,22 @@ class TabItem(AylisComponent):
         self._set_ref("popup_menu", value)
 
     @property
+    def hover_card(self) -> AylisComponent | None:
+        return self._get_ref("hover_card")
+
+    @hover_card.setter
+    def hover_card(self, value: AylisComponent | None) -> None:
+        self._set_ref("hover_card", value)
+
+    @property
+    def hover_delay(self) -> float:
+        return self._get("hover_delay")
+
+    @hover_delay.setter
+    def hover_delay(self, value: float) -> None:
+        self._set("hover_delay", value)
+
+    @property
     def on_click(self) -> str:
         return self._get("on_click")
 
@@ -8198,6 +9049,44 @@ class TabItem(AylisComponent):
     @on_drag_end.setter
     def on_drag_end(self, value: str) -> None:
         self._set("on_drag_end", value)
+
+    @property
+    def on_files_enter(self) -> str:
+        return self._get("on_files_enter")
+
+    @on_files_enter.setter
+    def on_files_enter(self, value: str) -> None:
+        self._set("on_files_enter", value)
+
+    @property
+    def on_files_over(self) -> str:
+        return self._get("on_files_over")
+
+    @on_files_over.setter
+    def on_files_over(self, value: str) -> None:
+        self._set("on_files_over", value)
+
+    @property
+    def on_files_leave(self) -> str:
+        return self._get("on_files_leave")
+
+    @on_files_leave.setter
+    def on_files_leave(self, value: str) -> None:
+        self._set("on_files_leave", value)
+
+    @property
+    def on_files_drop(self) -> str:
+        return self._get("on_files_drop")
+
+    @on_files_drop.setter
+    def on_files_drop(self, value: str) -> None:
+        self._set("on_files_drop", value)
+
+    def content_height(self, width: float) -> float:
+        return self.aylis.call("invoke", target=self.id, method="content_height", args=[width])
+
+    def begin_drag_files(self, paths: list[str]) -> None:
+        self.aylis.send("invoke", target=self.id, method="begin_drag_files", args=[";".join(paths)])
 
 
 class FrmCalculadoraComponents(Form):

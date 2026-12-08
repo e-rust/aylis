@@ -736,6 +736,8 @@ struct MfVideo {
     caps: Option<crate::camera::CameraCaps>,
     /// Onde decodificar (a propriedade `decoder` do player).
     decode: VideoDecode,
+    /// Os buffers dos quadros em pixels: voltam quando a tela solta o quadro.
+    pool: aylis_core::PixelPool,
 }
 
 impl MfVideo {
@@ -765,6 +767,7 @@ impl MfVideo {
             request,
             caps: None,
             decode: VideoDecode::Auto,
+            pool: aylis_core::PixelPool::default(),
         }
     }
 
@@ -1024,7 +1027,8 @@ impl MfVideo {
                 }
             }
             let (w, h) = (self.info.width as usize, self.info.height as usize);
-            let mut pixels = vec![0u8; w * h * 4];
+            // Todas as linhas são copiadas: o buffer reaproveitado não precisa ser zerado.
+            let mut pixels = self.pool.take(w * h * 4);
             // SAFETY: o buffer fica travado enquanto copiamos; a cópia respeita o passo das
             // linhas informado pelo próprio buffer (negativo = de baixo para cima).
             unsafe {
@@ -1058,7 +1062,7 @@ impl MfVideo {
                     px[3] = 255;
                 }
             }
-            return Ok(Some(Frame::bgra(w as u32, h as u32, pixels, time)));
+            return Ok(Some(Frame::bgra_in(w as u32, h as u32, pixels, time, &self.pool)));
         }
     }
 }

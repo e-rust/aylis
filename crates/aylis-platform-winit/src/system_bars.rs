@@ -116,6 +116,49 @@ impl App {
         }
     }
 
+    /// Navegador: a orientação pedida pelo form (ou pelo app) trava a tela pelo
+    /// `screen.orientation.lock`, que só vale com a página em tela cheia: aplica ao entrar nela
+    /// (o redimensionar repinta e passa por aqui) e quando o pedido muda; `any` solta. Ao sair da
+    /// tela cheia o navegador já solta sozinho; fora dela, nada. Navegador sem a API (o Safari
+    /// do iPhone) ou que recusa (o desktop): fica como está.
+    #[cfg(web)]
+    pub(crate) fn sync_orientation(&mut self) {
+        use crate::web_device::{call, get, window};
+        let wanted = self.ui.requested_orientation();
+        let document = get(&window(), "document");
+        let present = |key: &str| {
+            let v = get(&document, key);
+            !v.is_undefined() && !v.is_null()
+        };
+        let fullscreen = present("fullscreenElement") || present("webkitFullscreenElement");
+        let state = (wanted, fullscreen);
+        let previous = self.web_orientation.replace(state);
+        if previous == Some(state) {
+            return;
+        }
+        let orientation = get(&get(&window(), "screen"), "orientation");
+        if orientation.is_undefined() || orientation.is_null() {
+            return;
+        }
+        match web_lock_type(wanted).filter(|_| fullscreen) {
+            Some(kind) => {
+                // A promessa recusada (o navegador que não deixa) não vira erro no console.
+                if let Ok(promise) = call(&orientation, "lock", &[wasm_bindgen::JsValue::from_str(kind)]) {
+                    if let Ok(promise) = wasm_bindgen::JsCast::dyn_into::<js_sys::Promise>(promise) {
+                        wasm_bindgen_futures::spawn_local(async move {
+                            let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
+                        });
+                    }
+                }
+            }
+            // Em tela cheia com `any`: solta a trava de antes.
+            None if fullscreen && previous.is_some_and(|(o, f)| f && web_lock_type(o).is_some()) => {
+                let _ = call(&orientation, "unlock", &[]);
+            }
+            None => {}
+        }
+    }
+
     /// Passa ao form as faixas da tela cobertas pelo sistema (o layout só refaz se mudou).
     pub(crate) fn update_safe_area(&mut self, index: usize) {
         let Some(w) = self.windows.get(index) else { return };
@@ -137,5 +180,33 @@ impl App {
                 }
             }
         }
+    }
+}
+
+/// O tipo do `screen.orientation.lock` para a orientação pedida (`None`: gira livre).
+#[cfg(any(web, test))]
+fn web_lock_type(o: aylis_core::ScreenOrientation) -> Option<&'static str> {
+    use aylis_core::ScreenOrientation as O;
+    match o {
+        O::Any => None,
+        O::Portrait => Some("portrait-primary"),
+        O::Landscape => Some("landscape-primary"),
+        O::SensorPortrait => Some("portrait"),
+        O::SensorLandscape => Some("landscape"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use aylis_core::ScreenOrientation as O;
+
+    /// Os tipos da trava do navegador: em pé e deitado num sentido (`-primary`) ou nos dois.
+    #[test]
+    fn the_web_lock_types_follow_the_orientation() {
+        assert_eq!(super::web_lock_type(O::Any), None);
+        assert_eq!(super::web_lock_type(O::Portrait), Some("portrait-primary"));
+        assert_eq!(super::web_lock_type(O::Landscape), Some("landscape-primary"));
+        assert_eq!(super::web_lock_type(O::SensorPortrait), Some("portrait"));
+        assert_eq!(super::web_lock_type(O::SensorLandscape), Some("landscape"));
     }
 }

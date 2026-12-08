@@ -351,17 +351,12 @@ pub fn new_project(
         ui.on(dir, "on_change", move |ui, _, _| update(ui));
     }
     {
-        let state = state.clone();
         let update = update.clone();
-        ui.on_click(browse, move |_, _| {
-            let (state2, update) = (state.clone(), update.clone());
-            crate::actions::spawn(&state, async move {
-                if let Some(folder) = crate::files::AsyncFileDialog::new().pick_folder().await {
-                    state2.borrow_mut().after_task = Some(Box::new(move |ui: &mut Ui| {
-                        let _ = ui.set_prop(dir, "text", folder.path().display().to_string());
-                        update(ui);
-                    }));
-                }
+        ui.on_click(browse, move |ui, sender| {
+            let update = update.clone();
+            crate::files::pick_folder(ui, sender, move |ui, folder| {
+                let _ = ui.set_prop(dir, "text", folder.display().to_string());
+                update(ui);
             });
         });
     }

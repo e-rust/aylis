@@ -372,6 +372,31 @@ fn frames_pushed_from_another_thread_are_shown() {
     assert_eq!(shown(&mut ui, form), Some(30), "mostra o último");
 }
 
+/// O `FrameSink::buffer` devolve os pixels dos quadros que a tela já soltou: com a tela
+/// pintando, o produtor para de alocar depois dos primeiros quadros, e cada quadro mostra os
+/// pixels dele (nada de um quadro antigo no reaproveitado).
+#[test]
+fn the_sink_reuses_the_buffers_of_the_frames_the_screen_dropped() {
+    let mut ui = Ui::new();
+    let form = ui.add_root(Form::new("v", 200.0, 120.0));
+    let player = ui.add(VideoPlayer::default(), form);
+    ui.control_mut(player).unwrap().set_rect(0.0, 0.0, 200.0, 120.0);
+    let sink = VideoPlayer::sink(&ui, player).unwrap();
+    let mut addresses = std::collections::HashSet::new();
+    for i in 1..=20u8 {
+        let mut pixels = sink.buffer(2, 2);
+        addresses.insert(pixels.as_ptr() as usize);
+        pixels.fill(i * 10);
+        sink.push_rgba(2, 2, pixels, 0.0);
+        assert_eq!(shown(&mut ui, form), Some(i * 10), "o quadro {i} mostra os pixels dele");
+    }
+    assert!(sink.buffers_reused() >= 15, "reaproveitados: {}", sink.buffers_reused());
+    assert!(addresses.len() <= 4, "buffers diferentes: {}", addresses.len());
+    // Outro tamanho: os antigos saem e o novo nasce do tamanho pedido.
+    let pixels = sink.buffer(4, 2);
+    assert_eq!(pixels.len(), 32);
+}
+
 #[cfg(windows)]
 #[test]
 fn media_foundation_writes_and_reads_an_mp4() {

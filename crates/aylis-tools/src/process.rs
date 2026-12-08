@@ -104,6 +104,44 @@ pub fn quiet(command: &mut Command) -> &mut Command {
     command
 }
 
+/// As variáveis que o cargo põe no ambiente do programa que ele roda (`cargo run`, `cargo
+/// test`, e o `test-all` imita) e que descrevem o pacote dele, não a máquina.
+const PACKAGE_ENV: &[&str] = &[
+    "CARGO_MANIFEST_DIR",
+    "CARGO_MANIFEST_PATH",
+    "CARGO_MANIFEST_LINKS",
+    "CARGO_CRATE_NAME",
+    "CARGO_BIN_NAME",
+    "CARGO_PRIMARY_PACKAGE",
+    "CARGO_TARGET_TMPDIR",
+    "OUT_DIR",
+];
+
+/// Se `name` é uma variável de pacote ([`PACKAGE_ENV`] ou `CARGO_PKG_*`).
+pub fn is_package_env(name: &str) -> bool {
+    name.starts_with("CARGO_PKG_") || PACKAGE_ENV.contains(&name)
+}
+
+/// Tira do `command` (um cargo) as variáveis de pacote herdadas. O build script do `ring` (e
+/// outros) declara `rerun-if-env-changed` para `CARGO_MANIFEST_DIR`, `CARGO_PKG_NAME`,
+/// `OUT_DIR`..., e o cargo compara com o ambiente dele: um cargo aberto de dentro de um teste
+/// (ou de um `aylis-tool` rodado pelo `cargo run`) via outros valores, rodava o build script de
+/// novo e relinkava tudo o que depende do `ring` (o `rcgen`, o `rustls`, ...); a rodada
+/// seguinte do `test-all`, sem eles, relinkava de volta (~130 alvos e ~60 s a mais, 22/11).
+///
+/// `AYLIS_KEEP_PACKAGE_ENV=1` deixa como era, só para medir o antes (`medicoes/`).
+pub fn without_package_env(command: &mut Command) -> &mut Command {
+    if std::env::var_os("AYLIS_KEEP_PACKAGE_ENV").is_some_and(|v| v == "1") {
+        return command;
+    }
+    for (name, _) in std::env::vars_os() {
+        if name.to_str().is_some_and(is_package_env) {
+            command.env_remove(&name);
+        }
+    }
+    command
+}
+
 /// Roda o comando até o fim, mandando cada linha (stdout e stderr) para `on_line`.
 /// Devolve o código de saída (`None` se o processo foi morto).
 pub fn run_lines(command: &mut Command, control: &Control, on_line: impl FnMut(String, bool)) -> Result<Option<i32>, String> {
@@ -229,6 +267,7 @@ pub fn cargo(
         sink(Event::Line(line, LineKind::Tool));
     }
     let mut command = Command::new(program);
+    without_package_env(&mut command);
     command.args(args).args(["--message-format=json", "--color", "never"]).current_dir(dir);
     // Dependências sem informação de depuração (os .pdb delas passam de gigabytes); o
     // código do projeto continua depurável.
@@ -328,6 +367,28 @@ mod progress_tests {
         assert_eq!(cargo_progress("   Compiling aylis v0.16.1"), None);
         assert_eq!(cargo_progress("    Building [==] x/69"), None);
         assert_eq!(cargo_progress(""), None);
+    }
+
+    /// O cargo aberto pelo Aylis não herda as variáveis do pacote que o rodou (o `cargo test`
+    /// e o `test-all` põem `CARGO_MANIFEST_DIR` e `CARGO_PKG_NAME` neste teste); as da máquina
+    /// (`CARGO_HOME`, `CARGO_TARGET_DIR`) ficam.
+    #[test]
+    fn the_cargo_does_not_inherit_the_package_variables() {
+        use super::{is_package_env, without_package_env};
+        if std::env::var_os("AYLIS_KEEP_PACKAGE_ENV").is_some() {
+            return; // a medição do antes
+        }
+        assert!(is_package_env("CARGO_MANIFEST_DIR") && is_package_env("CARGO_PKG_NAME") && is_package_env("CARGO_PKG_VERSION_MAJOR") && is_package_env("OUT_DIR"));
+        assert!(!is_package_env("CARGO_HOME") && !is_package_env("CARGO_TARGET_DIR") && !is_package_env("CARGO") && !is_package_env("PATH"));
+        let mut command = std::process::Command::new("cargo");
+        without_package_env(&mut command);
+        let removed: Vec<String> = command.get_envs().filter(|(_, v)| v.is_none()).map(|(k, _)| k.to_string_lossy().to_string()).collect();
+        for name in ["CARGO_MANIFEST_DIR", "CARGO_PKG_NAME"] {
+            if std::env::var_os(name).is_some() {
+                assert!(removed.iter().any(|r| r == name), "{name} ficou: {removed:?}");
+            }
+        }
+        assert!(removed.iter().all(|r| is_package_env(r)), "{removed:?}");
     }
 }
 

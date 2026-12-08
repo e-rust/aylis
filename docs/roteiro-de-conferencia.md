@@ -1,9 +1,11 @@
 # Roteiro de conferência
 
-Os itens dos [ajustes pendentes](ajustes-pendentes.md) que estão feitos e só esperam a
-confirmação do autor (os que precisam de hardware ou de outra máquina ficaram para depois,
-decidido em 05/11). Cada item diz onde ir, o que fazer e o que deve acontecer. Responda pelo
-número (ok, ou o que deu diferente); o que for confirmado sai dos pendentes e deste roteiro.
+O que está feito e só espera a confirmação do autor (desde 07/12, os
+[ajustes pendentes](ajustes-pendentes.md) têm só o que falta fazer: o feito sai de lá e entra
+aqui). O que precisa de hardware ou de outra máquina ficou para depois (decidido em 05/11). Cada
+item diz onde ir, o que fazer e o que deve acontecer. Responda pelo número (ok, ou o que deu
+diferente); o que for confirmado sai deste roteiro. Onde um item diz "detalhes nos pendentes", é
+o `ajustes-pendentes.md` de antes de 07/12/2026: `git show d033a451:docs/ajustes-pendentes.md`.
 
 Antes de começar, a IDE do repositório recompilada: `cargo run --release -p aylis-ide`.
 
@@ -1066,9 +1068,9 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
     e 5,7 GB), e o "Decodificação de vídeo" da placa quase parado (os vídeos de 320 × 240 vão
     para a CPU). Um vídeo 1080p num `VideoPlayer` comum continua na placa (o "Decodificação de
     vídeo" sobe).
-202. **A janela fantasma do NoOBS** (correção de 26/11). Com o Aylis da pasta no NoOBS, devolva o
-    `WindowSettings { animation: false }` ao form do print (`forms/print.json`, o `wsShot`),
-    deixe o NoOBS na bandeja, tire um print e volte à área de trabalho. *Esperado:* o print abre
+202. **A janela fantasma do NoOBS** (correção de 26/11). Com o NoOBS atual (o Aylis da pasta; o
+    form do print, `forms/print.json`, já tem o `wsShot` com `animation: false`), deixe o NoOBS
+    na bandeja, tire um print e volte à área de trabalho. *Esperado:* o print abre
     sem a animação do Windows, e nenhuma imagem branca da janela principal fica na tela.
 203. **A enxurrada de eventos remotos** (pedido de 26/11). `cargo test -p aylis-remote --release
      --test flood -- --ignored --nocapture`. *Esperado:* em `medicoes/enxurrada.json`, o
@@ -1466,11 +1468,268 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
      (depois, com o MSI), suba a versão nova com o `update.json` e atualize pelo app.
      *Esperado:* o instalador roda sem janelas e o app reabre na versão nova; com o MSI, o UAC
      pede o administrador e, recusado, o app segue na versão antiga.
+263. **Os buffers dos quadros reaproveitados** (07/12). Rode `AYLIS_SINK_POOL=0` e depois sem a
+     variável: `cargo run --release -p aylis-media --example many_videos -- 81 30 5`. Num app seu
+     com câmeras ou stream, troque o `Vec` novo por quadro pelo `sink.buffer(w, h)` e o
+     `push_frame(Frame::bgra(...))` pelo `sink.push_bgra(...)`. Depois, um vídeo 4K com o
+     `decoder: cpu` no `VideoPlayer` e a câmera no `CameraView` (no Windows; Linux, macOS e
+     Android em `testes-em-dispositivos.md`).
+     *Esperado:* a linha `AYLIS_SINK_POOL` mostra as alocações grandes caindo de ~2.400 para ~40
+     por segundo; no app, no vídeo e na câmera, as imagens aparecem iguais (sem quadro velho
+     piscando, sem faixa de outra cor) e a memória fica parada.
+264. **A limpeza com as pastas `target-*` e a aba Rust rolável** (07/12). Abra Ferramentas → Opções
+     da IDE → Rust e Python e role até o fim. Depois, com uma pasta `F:\aylis\target-x` sem uso
+     há mais de 7 dias, rode `aylis-tool clean`; e, com o disco abaixo do "Espaço livre mínimo",
+     abra a IDE (ou espere 10 minutos com ela aberta) com outra compilação rodando.
+     *Esperado:* as abas numa coluna à esquerda, todas à vista (a Pacotes por último); o "Limpar
+     agora" aparece ao rolar; o `clean` apaga a `target-x` inteira; com
+     o disco cheio, saem primeiro as `target-*` usadas há mais tempo (a usada na última hora
+     fica), mesmo com o cargo de outra sessão rodando.
+
+265. **Os outros pedidos da 0.18.1** (07/12). Num form: um `RadioButton` e um `Switch` com
+     `auto_size`; um texto com U+00A0 entre duas palavras num `Label` estreito; um `Label` com
+     `markup`, `line_height` e `max_lines`; um `Edit` com `insert_text` pelo código; um botão com
+     `drop_outline`; um `ScrollBox` com `scroll_bar: always` sem conteúdo para rolar; um
+     `MessageDialog` com `danger`; feche o form principal pelo `Close` com `on_close_query`.
+     *Esperado:* o rádio e o switch com a altura do texto; as duas palavras não se separam; o rótulo
+     respeita o espaçamento e as linhas; o `on_change` dispara uma vez; a barra aparece sem ter o
+     que rolar; o `on_close_query` é perguntado antes de fechar.
+266. **O `play` depois do fim** (06/12). Num form com um `VideoPlayer` curto, deixe tocar até o fim
+     e chame `play`; no fim de novo, `seek(1.0)` e depois `play`.
+     *Esperado:* o vídeo toca de novo do começo (no segundo caso, de 1 s), e não termina na hora.
+267. **As peças do player de música** (21 e 22/11). Num app com `MediaPlayer`, `Playlist`,
+     `MediaInfo`, `AudioSpectrum`, `MediaSession` e uma `VirtualList` de faixas: abra uma pasta pelo
+     `OpenDialog` com `kind: folder`, toque, pule com `next`/`previous`, ligue `shuffle` e `repeat`.
+     *Esperado:* a troca de faixa sem silêncio; o título e a capa na tela e no quadro de volume do
+     Windows (as teclas de mídia controlam o app); o `AudioSpectrum` anda e para com o som; a faixa
+     tocando selecionada na lista, que rola sem a linha trocar de item.
+268. **Depurar um app Rust pela IDE no Windows** (20 e 22/11). Num projeto Rust, ponha um ponto de
+     parada num `on_click` e use Executar → Depurar (F5).
+     *Esperado:* o app abre e para na linha com a pilha e as variáveis; o passo leva ~1 s; "Avaliar"
+     de um nome que não existe ali diz "não existe neste ponto" sem derrubar o app; Parar encerra o
+     app e a compilação seguinte não fica presa.
+269. **Os recursos de janela e o form que vira aba** (20/11). `cargo run -p aylis-platform-winit
+     --example window_features` e `--example docking`.
+     *Esperado:* `request_attention` pisca o botão na barra de tarefas; `keep_awake = display`
+     segura a tela (`powercfg /requests`); `bottommost` fica atrás mesmo ativada; `confine_cursor =
+     monitor` prende o mouse no monitor da janela; `window_opacity` 50% igual no Direct2D e no Skia.
+     No `docking`, a aba puxada para fora vira janela e a janela arrastada pela barra até a faixa
+     volta como aba; um form em tela cheia fechado com `remember_placement` reabre em tela cheia no
+     mesmo monitor.
+270. **O iPhone pelo GitHub nas Opções do projeto** (18/11). Num projeto num repositório do GitHub,
+     Projeto → Opções do projeto → iPhone (GitHub): "Criar o workflow" sem assinatura e "Abrir no
+     GitHub"; rode o workflow lá.
+     *Esperado:* o repositório lido do `.git/config`; o `.github/workflows/ios-<app>.yml` gravado; o
+     `.ipa` nos Artifacts; com assinatura, "Copiar de um .p12…" e "Copiar de um .mobileprovision…"
+     copiam o base64 (o perfil de outro bundle id é recusado).
+271. **Soltar numa janela do app que está por cima** (17/11). Num app com uma janela pequena por
+     cima de uma grande, arraste um item da grande até a de cima.
+     *Esperado:* a de cima acende ao passar e recebe o soltar; a de baixo não recebe o movimento.
+272. **Fechar uma janela sem piscar** (17/11). No NoOBS, tire do `close()` do editor de print o
+     contorno de esconder e fechar 50 ms depois, e feche o editor várias vezes.
+     *Esperado:* nenhum quadro preto ou branco ao fechar, também com o form em vários monitores.
+273. **O item pai clicável e o conteúdo no item de menu** (17/11). Num `PopupMenu`, um item com
+     submenu e `on_click`, e outro com `content` apontando para um Layout invisível com dois botões.
+     *Esperado:* clicar no item pai dispara o `on_click` e o submenu fica aberto; o Layout aparece
+     no item (a linha cresce até a altura dele), clicar num botão não fecha o menu e, fechado o
+     menu, o Layout volta ao lugar, invisível.
+274. **O publicar em Free Pascal com dois executáveis** (17/11). Pela IDE, publique um projeto em
+     Pascal para Windows.
+     *Esperado:* na pasta, `<App>.exe` e `backend\app.exe`, sem `aylis-host.exe`, forms,
+     `.aylisproj`, `.cmd` nem `.o`/`.ppu`; o app abre, responde, e fechar a janela encerra o
+     backend.
+275. **A versão beta ao publicar** (17/11). No NoOBS, ponha a versão `1.2.0-beta.1` nas Opções do
+     projeto e publique para Windows com `.msi`; depois publique a `1.2.0`.
+     *Esperado:* a tela aceita a versão; o arquivo leva `1.2.0-beta.1` e os detalhes do `.exe`
+     mostram `1.2.0`; a final instala por cima da beta.
+276. **O Abrir fonte pelo nome do form** (17/11). Na IDE com o NoOBS, Ctrl+F12 e digite
+     `fraGeneral`.
+     *Esperado:* aparece `settings/general.rs — fraGeneral`; ↑/↓ e PageUp/PageDown andam sem sair do
+     filtro, e Enter abre.
+277. **A roda no DataGrid dentro de uma ScrollBox** (16/11). Num `ScrollBox` alto com um `DataGrid`
+     no meio, role a roda sobre a grade.
+     *Esperado:* a grade rola até a última linha e depois a página continua; Shift+roda rola as
+     colunas e, na última, segue para fora; `horizontal_wheel = always` rola as colunas com a roda
+     comum; `captures_wheel` prende a roda na grade.
+278. **As propriedades do `WindowSettings`** (16/11). Num form com um `WindowSettings`, troque com o
+     app aberto: `capture_excluded`, `click_through`, `backdrop` Mica e Acrylic,
+     `title_color`/`border_color`, `no_activate` e `alt_tab` desligado.
+     *Esperado:* cada uma vale na hora (a janela some do print do Windows; o clique passa para trás;
+     clicar não tira o foco do Bloco de Notas; some do Alt+Tab); com `scope = app` num DataModule,
+     vale para os forms sem um próprio.
+279. **O maximizar das janelas com a barra do Windows** (16/11). Num app com um form de barra
+     própria (`border_style = custom`) e outro com a barra do Windows, clique no maximizar do
+     segundo.
+     *Esperado:* ele maximiza e restaura; o de barra própria continua igual.
+280. **O cursor sobre o print em tela cheia** (15/11). No NoOBS, ponha `"present": "composed"` no
+     form do print e abra o print na placa AMD com o MPO ligado.
+     *Esperado:* o cursor anda sem congelar; trocar o `present` com a janela aberta vale sem
+     reabrir.
+281. **O ícone da janela sem achatar** (15/11). Num app com um ícone PNG de 1024 × 768 com margem
+     transparente, olhe a barra de título, a barra de tarefas e a bandeja.
+     *Esperado:* o ícone quadrado, nítido e do tamanho certo, como no `.ico` publicado.
+282. **O PDF do relatório com as fontes** (15/11). Num relatório com a fonte do projeto, acentos, €,
+     chinês e árabe, exporte o PDF e abra no Edge e no Acrobat.
+     *Esperado:* o texto na fonte do relatório, nada em quadradinhos, o justificado e as reticências
+     como na visualização; o texto selecionável e copiável.
+283. **A pinça presa no controle (`captures_gesture`)** (15/11). No RTSPlayer, no celular ou no
+     emulador, ponha `captures_gesture` no `pnlRegua` e faça a pinça na linha do tempo.
+     *Esperado:* só a régua amplia; o `pnlPalco` não recebe a pinça nem o deslizar.
+284. **"Abrir como administrador" no instalador** (14/11). Num projeto com o instalador `nsis`
+     (depois `inno`), em Projeto → Opções do projeto → Windows, ponha "Abrir como administrador" em
+     `on` e publique com `--installer`; instale, desmarque a caixa e instale de novo por cima.
+     *Esperado:* o instalador mostra a caixa sem pedir administrador e grava
+     `HKCU\Software\<app>\RunAsAdmin` (1 ou 0); na atualização, a caixa vem como ficou; com o campo
+     vazio, a caixa não aparece.
+285. **A pintura por parte do componente do app** (13/11). Num teste de um projeto em Rust, monte um
+     componente próprio com `aylis::headless::Headless` e chame `check_partial_paint` mudando um
+     dado de fora sem `ctx.repaint()`.
+     *Esperado:* o relatório aponta o desenho que mudou sem aviso; com o `ctx.repaint()`, passa. O
+     guia `docs/criar-componente.md` explica o que avisa sozinho e o que não.
+286. **A explicação das propriedades** (11/11). Pelo Claude, `component_docs` com `class` Panel e
+     `property` radius; na Landing, a página do Panel e a do `Image`.
+     *Esperado:* a resposta traz só a linha do `radius` (o negativo curva o canto para fora) e a
+     seção escrita à mão; as páginas têm a coluna "O que faz" preenchida.
+287. **Abas que saem e entram em janelas** (06/11). `examples/Abas` e, na IDE, as abas do designer e
+     do código: arraste uma aba dentro da faixa, feche outras pelo ×, puxe uma aba para fora e solte
+     longe, depois de volta noutra janela.
+     *Esperado:* a aba segue o mouse e as vizinhas deslizam; fechando, a largura fica até o mouse
+     sair; o "+" acompanha a última; solta fora vira janela com o conteúdo, e solta noutra faixa
+     entra no lugar marcado (a janela vazia fecha).
+288. **O recuo do Object Inspector e o menu Telas** (06 e 09/11). Na IDE, selecione um componente e
+     olhe a aba Propriedades; depois abra o seletor de vistas do designer.
+     *Esperado:* o nome de cada grupo na borda, alinhado com a busca, e as propriedades 16 px à
+     frente; o menu "Telas…" com PC, Tablet e Smartphone › Android / iOS, o "Editar vistas…" e o
+     aparelho em uso no combo.
+289. **As vistas por largura no designer** (06/11). Num form com um `GridLayout` de 3 colunas e um
+     `Panel`, escolha Celular no seletor e mude o `font_size` de um Label, o `padding` do form e o
+     `column_span` de um filho da grade para 2; arraste um botão para dentro do Panel. Em "Editar
+     vistas…", crie uma vista "Paisagem" (orientação paisagem, `font_scale` 1,2).
+     *Esperado:* no base, nada disso aparece; na vista, tudo volta e o filho ocupa duas colunas;
+     "Voltar ao base" devolve o botão; Ctrl+Z desfaz o editor de vistas; no app, a vista certa vale
+     ao redimensionar a janela.
+290. **O assistente de novo projeto** (03/11). Arquivo → Novo projeto: percorra os 5 passos (só
+     Windows e Android nas plataformas; ícone e a permissão de câmera no quarto), voltando um passo
+     no meio.
+     *Esperado:* Avançar só habilita com o passo válido (id inválido recusado); o projeto tem
+     `platforms` com os dois, o ícone em `assets/images` e um `Permissions` no form principal; com o
+     compilador faltando, o passo 1 oferece "Instalar…".
+291. **O backend ocupado e o `BusyWatcher`** (02/11). No `examples/ProcessamentoAssincrono`
+     (Pascal), faça o fechamento rodar no próprio handler (sem thread) e clique em Fechar; depois,
+     com um `BusyWatcher` (`action: form`, um `busy_form`).
+     *Esperado:* o clique seguinte é recusado e as teclas esperam; em 1 s, o cursor de espera; em
+     uns 3 s, "Aguardando o programa…"; o segundo X pergunta se encerra o programa. Com o
+     `BusyWatcher`, o form de espera aparece por cima no lugar do aviso e some no fim.
+292. **A entrada de texto** (02/11). Num Edit, abra o editor "Entrada de texto" (categoria Teclado):
+     `char_map` `,` → `.`, `char_case` `upper` e `allowed_chars` só dígitos, ponto e letras.
+     *Esperado:* digitar "a,b" dá "A.B"; colar faz o mesmo; gravar o `text` pelo código também sai
+     em maiúsculas; num Panel com o `char_map`, os Edits de dentro herdam.
+293. **Rolar um Memo comprido sem resto na tela** (05/11). Um Memo com 2.000 linhas: role pela roda
+     e arrastando a barra no Direct2D, no Skia CPU, no Skia GPU e publicado para a web.
+     *Esperado:* nenhuma linha duplicada, cortada ou de resto; ao parar, igual a um quadro inteiro
+     (minimizar e restaurar não muda nada).
+294. **O `Joystick` na tela** (01/11). Num form, um `Joystick` com `spring` ligado e um `Label` com
+     `x` e `y` no evento de mudança; arraste a alavanca até a borda e solte.
+     *Esperado:* os valores vão de -1 a 1, ficam em 0 dentro da `dead_zone` e, com `spring`, a
+     alavanca volta ao meio.
+295. **Os exemplos do clone noutra máquina** (29/11). Na VM Windows 11 limpa, instale a IDE pelo
+     instalador novo, clone o repositório e abra `examples/Calculadora`; gere o código e compile.
+     *Esperado:* o `Cargo.toml` aponta para o clone (`../../..`), não para a `.aylis/sdk`; compila
+     contra o clone e o `git status` não mostra o `Cargo.toml` mudado; um projeto fora do clone
+     continua usando a junção.
+296. **Só a janela que anima repinta, e o mouse no fundo não pede quadro** (07/12). Num app com
+     duas janelas, uma com uma animação contínua, ligue o Profiler. *Esperado:* a outra janela não
+     pinta a cada quadro. No TestePintura, mova o mouse no fundo de um form por 15 s. *Esperado:*
+     quase nenhum quadro (antes, ~900); o quadro sem área marcada sai vazio
+     (`FrameDamage::is_empty`, `Ui::frame_skipped`).
+297. **A rolagem por cópia com escala quebrada** (07/12). `cargo run --release -p aylis-controls
+     --example scroll_copy 60 1,1.5,2.625`. *Esperado:* com 2,625 a rolagem cai em pixels inteiros
+     do aparelho (`Ui::snap_scroll`) e copia, em vez de repintar a caixa (as linhas
+     `AYLIS_SCROLL_COPY`; "sem cópia" é o antes). Medido: a área pintada cai de ~96% para ~5%
+     em todas as escalas (`medicoes/pendentes_07_12.json`).
+298. **Os métodos do `Memo` e do `CodeEditor` pelo nome** (07/12). Pelo `invoke` (ou num cliente de
+     outra linguagem): `undo`, `redo`, `can_undo`, `can_redo`, `clear_undo`, `select_all`,
+     `select`, `add_line`, `line_count`, `line_text`, `find`, `replace_all`. *Esperado:* fazem o
+     mesmo que a API Rust.
+299. **A gota do cursor no toque** (07/12). Num celular (ou com o toque do Windows), toque num
+     `Edit`/`Memo` com foco. *Esperado:* uma gota sob o cursor; arrastar move o cursor sem
+     selecionar; some em 4 s.
+300. **A linha enorme e a busca no `Memo`** (07/12). `cargo run --release -p aylis-dbcontrols
+     --example pathological_text -- linha 50` e `cargo run --release -p aylis-controls --example
+     memo_search`. *Esperado:* o primeiro quadro da linha de 50 MB não mede a linha inteira (com
+     `AYLIS_MEMO_MEASURE_ALL=1`, o antes); o localizar, o corretor e o autocompletar leem só os
+     pedaços da *piece table*. Medido: o primeiro quadro de 13,1 s para 1,0 s e o Enter de 12,6 s
+     para 0,4 s (`medicoes/texto_patologico.json`).
+301. **O `NodeGraph` pelo registro** (07/12). Num form com um `NodeGraph`, edite `nodes`, `cables` e
+     `zones` (Nós, Cabos, Áreas) no Object Inspector, salve e reabra. *Esperado:* o grafo volta
+     igual; os métodos do `invoke` (acrescentar nó, cabo, área...) valem nos clientes.
+302. **Os eventos com registro** (07/12). Um `Chart` com `on_click`: *Esperado:* o handler recebe
+     um `ChartClick` (série, índice, nome da série, rótulo, valor; fora de um ponto, -1). O Paint
+     de exemplo: o rodapé mostra o pixel e o tamanho (`PaintCursor`), e o conta-gotas com o botão
+     esquerdo e o direito (`ColorPick`) troca a cor 1 e a cor 2; soltar a alça da borda fora do
+     controle apaga a posição do rodapé.
+303. **Os gráficos empilhados com milhões de pontos** (07/12). `cargo test -p
+     aylis-controls-charts --release --test huge_series -- --ignored --nocapture --exact
+     stacked_and_mixed_cost`. *Esperado:* o empilhado e o misto com dispersão reduzem por pixel,
+     como a linha com datas (`medicoes/grafico_milhoes.json`).
+304. **O menu de texto do `RichEditor` e o foco no menu** (07/12). Clique direito num
+     `RichEditor`. *Esperado:* Recortar, Copiar, Colar, Selecionar tudo (`text_menu` desliga).
+     Num `PopupMenu` com um item que tem um botão no `content`: *Esperado:* as setas andam e o Esc
+     fecha o menu, mesmo com o foco no botão.
+305. **O `WakeAppAction` toca no desktop** (07/12). Dispare um `WakeAppAction` com `ringtone` no
+     Windows. *Esperado:* o som repete até a resposta (ou o prazo) e para no `stop`.
+306. **A IDE (07/12):**
+     - Opções do projeto → Geral → Mistura: Direct2D ou Direct3D 11, gravado como
+       `blend_compositor`.
+     - Ligue o MCP pelo menu (sem a ponte) e peça a um agente que edite um fonte. *Esperado:* o
+       fonte fica travado; substituir na pesquisa do projeto num fonte travado avisa.
+     - Um "Procurar…" de pasta abre o `OpenDialog` do Aylis em modo pasta.
+     - Um projeto com `"theme": "dark"`. *Esperado:* o form sai escuro no designer.
+     - Num projeto C#, edite enquanto o csharp-ls carrega. *Esperado:* os diagnósticos aparecem
+       quando ele termina, sem esperar a próxima edição.
+     - Um form com `orientation` deitada. *Esperado:* o aparelho do designer vem deitado.
+     - Opções → Pacotes: a caixa "Baixar do site oficial do fabricante…" (`package_official`);
+       `aylis-tool packages sources` mostra a mesma escolha.
+307. **O Linux (07/12), numa VM:**
+     - Com `single_instance`, abra o app duas vezes no Wayland. *Esperado:* a primeira vem para a
+       frente.
+     - `keep_awake`. *Esperado:* `gnome-session-inhibit --list` mostra o pedido.
+     - `window_opacity` 0,5 e `full_screen_mode = exclusive` com 1280 × 720.
+     - No X11 (Mint), arraste um form `dockable` pela barra até uma faixa com `accept_forms`.
+     - O compartilhar do `AppLink`. *Esperado:* a janela do portal.
+308. **A vista nativa sob os popups no Linux e no Android, e a orientação no navegador** (07/12).
+     Abra um combo por cima de um `WebView`. *Esperado:* a lista aparece por cima da página. No
+     Android, a `MediaSession` mostra os botões na notificação. No navegador do celular, com
+     tela cheia, a orientação deitada trava.
+309. **As ferramentas (07/12):**
+     - `aylis-tool test-all` duas vezes. *Esperado:* a segunda compila em segundos e só os
+       `always` rodam (`AYLIS_KEEP_PACKAGE_ENV=1` é o antes).
+     - Um projeto em Go ou Python → Executar com "Linux (WSL)". *Esperado:* abre pelo WSLg, e o
+       `.aylis/build` do Windows fica intacto (o do Linux vai para `.aylis/build-wsl`).
+     - Publicar um projeto em Python com instalador (msi, NSIS e Inno). *Esperado:* instala com o
+       `backend/` e desinstala tudo.
+     - Com o WebView2 fixo, instalar. *Esperado:* a pasta `WebView2` tem leitura para "ALL
+       APPLICATION PACKAGES" e "ALL RESTRICTED APPLICATION PACKAGES".
+     - Verificar ambiente → Windows ARM64; `aylis-tool publish app.aylisproj --target
+       windows-arm64 --installer`. *Esperado:* o `.exe` de ARM64 e o instalador; o Executar numa
+       máquina x64 recusa explicando.
+310. **A pintura no navegador e o texto no Skia** (07/12). Um painel com `rotation` e `scale` no
+     navegador. *Esperado:* igual ao Skia e ao Direct2D, com a sombra girando junto. A pintura por
+     parte no navegador sai igual à inteira. `cargo test --release -p aylis-controls --test
+     text_grid -- --ignored --nocapture`: a grade de 1000 textos custa por célula menos de 2 vezes
+     a de 256 (`AYLIS_TEXT_WIDTH_CACHE=0` é o antes). Medido no Skia: 1000 células de 329,6 ms
+     para 20,5 ms por quadro.
+311. **O estudo de CI: tempo do backend, cobertura e gravações** (07/12). Num projeto em Python, com
+     o Profiler ligado, clique num botão. *Esperado:* o handler aparece com o tempo do backend.
+     Executar → Executar com cobertura, use o app e feche pela janela. *Esperado:* linhas verdes e
+     vermelhas na margem e o resumo na saída; "Limpar as marcas de execução no editor" tira tudo.
+     Numa gravação, clique num evento. *Esperado:* "Abrir … no código" leva ao handler, e o editor
+     mostra "N×" (e o tempo, vindo do Profiler) ao lado do handler.
 
 ## Os ajustes de 08/11 que faltam conferir
 
-Cada um tem, nos pendentes ("Conferência de 08/11/2026" e "Achados e feitos na conferência de 08/11
-à noite"), a nota "Feito em 08/11" com o que mudou. Conferir na IDE recompilada, por grupo:
+O que mudou em cada um está nos pendentes de antes de 07/12 ("Conferência de 08/11/2026" e "Achados
+e feitos na conferência de 08/11 à noite", em `git show d033a451:docs/ajustes-pendentes.md`). Conferir na IDE recompilada, por grupo:
 
 - **IDE:** F12 volta onde estava; Ctrl+Z depois do `edit_code`; marcadores numerados (um por linha);
   a dica do código como no VS Code e a dica do rodapé do servidor de linguagem; as dicas nos botões da

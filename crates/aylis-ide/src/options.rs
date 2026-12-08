@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use aylis_controls::{Button, CheckBox, Edit, Form, Layout, Memo, TabControl};
+use aylis_controls::{Button, CheckBox, Edit, Form, Layout, Memo, ScrollBox, TabControl};
 use aylis_core::{Align, ComponentId, Ui};
 use aylis_project::Language;
 use aylis_tools::hostlang;
@@ -88,11 +88,17 @@ fn tool_row(ui: &mut Ui, state: &Shared, page: ComponentId, key: &'static str) -
     let used = label(ui, page, &if optional_file { String::new() } else { in_use_text(ui, key) }, Align::Top, if optional_file { 0.0 } else { 22.0 });
     muted(ui, used);
     let state2 = state.clone();
-    ui.on_click(browse, move |_, _| {
+    ui.on_click(browse, move |ui, sender| {
+        // A pasta das units do Free Pascal: pelo OpenDialog do Aylis (`kind: folder`).
+        if key == "fpc_units" {
+            crate::files::pick_folder(ui, sender, move |ui, folder| {
+                let _ = ui.set_prop(edit, "text", folder.display().to_string());
+            });
+            return;
+        }
         let state3 = state2.clone();
         crate::actions::spawn(&state2, async move {
-            let picked = if key == "fpc_units" { crate::files::AsyncFileDialog::new().pick_folder().await } else { crate::files::AsyncFileDialog::new().pick_file().await };
-            let Some(file) = picked else { return };
+            let Some(file) = crate::files::AsyncFileDialog::new().pick_file().await else { return };
             let path = file.path().display().to_string();
             state3.borrow_mut().after_task = Some(Box::new(move |ui: &mut Ui| {
                 let _ = ui.set_prop(edit, "text", path);
@@ -139,15 +145,9 @@ fn build_folder(ui: &mut Ui, state: &Shared, page: ComponentId) -> BuildFolder {
     let dir = ui.add(Edit::new(aylis_tools::settings::tool_text("target_dir")), line);
     ui.control_mut(dir).unwrap().set_align(Align::Client);
     let _ = ui.set_prop(dir, "placeholder", format!("{}: {}", ui.tr("automático"), aylis_tools::default_target_dir().display()));
-    let state2 = state.clone();
-    ui.on_click(browse, move |_, _| {
-        let state3 = state2.clone();
-        crate::actions::spawn(&state2, async move {
-            let Some(folder) = crate::files::AsyncFileDialog::new().pick_folder().await else { return };
-            let path = folder.path().display().to_string();
-            state3.borrow_mut().after_task = Some(Box::new(move |ui: &mut Ui| {
-                let _ = ui.set_prop(dir, "text", path);
-            }));
+    ui.on_click(browse, move |ui, sender| {
+        crate::files::pick_folder(ui, sender, move |ui, folder| {
+            let _ = ui.set_prop(dir, "text", folder.display().to_string());
         });
     });
     // `aylis_tools::cargo_config`: o padrão é ligado.
@@ -174,7 +174,8 @@ fn build_folder(ui: &mut Ui, state: &Shared, page: ComponentId) -> BuildFolder {
         page,
         "O que é só de um projeto (o código dele, os testes e os exemplos compilados) sai depois desses dias sem compilar o projeto (cada projeto pode ter o seu prazo em Projeto → Opções); o compartilhado (o Aylis, as dependências), depois do último projeto que o usou. O que nenhum projeto usa mais (outra versão do Rust ou de uma dependência, um projeto apagado) sai na limpeza automática, uma vez por hora.",
         Align::Top,
-        66.0,
+        // Quatro linhas (a aba rola; as traduções são mais longas).
+        88.0,
     );
     let _ = ui.set_prop(about, "wrap", true);
     muted(ui, about);
@@ -280,6 +281,8 @@ pub const PACKAGES_TAB: &str = "Pacotes";
 struct PackageSources {
     dirs: ComponentId,
     mirrors: ComponentId,
+    /// O site do fabricante por último (`package_official`; o padrão, ligado).
+    official: ComponentId,
 }
 
 /// O texto de um campo de várias linhas como lista (sem linhas vazias).
@@ -315,10 +318,16 @@ fn package_sources(ui: &mut Ui, state: &Shared, page: ComponentId) -> PackageSou
     ui.control_mut(title).unwrap().set_margins([0.0, 12.0, 0.0, 2.0]);
     let mirrors = ui.add(Memo::new(list(PACKAGE_MIRRORS).join("\n")), page);
     ui.control_mut(mirrors).unwrap().set_align(Align::Top).set_height(84.0);
+    // A origem oficial (o site do fabricante), por último: a empresa que só aceita as origens
+    // dela desliga (`package_official = off` no tools.json; decisão de 20/11).
+    let official = ui.add(CheckBox::new("Baixar do site oficial do fabricante quando as pastas e os espelhos não tiverem o arquivo"), page);
+    ui.control_mut(official).unwrap().set_align(Align::Top).set_height(30.0).set_margins([0.0, 10.0, 0.0, 0.0]);
+    let _ = ui.set_prop(official, "checked", aylis_tools::settings::package_official());
+    let _ = ui.set_prop(official, "hint", "Desligue na empresa que só aceita as próprias origens: sem pasta nem espelho com o arquivo, a instalação avisa e não baixa");
     let hint = label(
         ui,
         page,
-        "Na ordem: o cache, as pastas e os espelhos; vale o primeiro arquivo com o SHA-256 do manifesto do Aylis. Não há endereço oficial: quem distribui monta a pasta com aylis-tool packages pack.",
+        "Na ordem: o cache, as pastas, os espelhos e, por último, o site do fabricante; vale o primeiro arquivo com o SHA-256 do manifesto do Aylis. Quem distribui monta a pasta com aylis-tool packages pack.",
         Align::Top,
         40.0,
     );
@@ -334,17 +343,11 @@ fn package_sources(ui: &mut Ui, state: &Shared, page: ComponentId) -> PackageSou
     let _ = ui.set_prop(result, "font_size", 12);
     state.borrow_mut().sources_view = Some(result);
     {
-        let state2 = state.clone();
-        ui.on_click(browse, move |_, _| {
-            let state3 = state2.clone();
-            crate::actions::spawn(&state2, async move {
-                let Some(folder) = crate::files::AsyncFileDialog::new().pick_folder().await else { return };
-                let path = folder.path().display().to_string();
-                state3.borrow_mut().after_task = Some(Box::new(move |ui: &mut Ui| {
-                    let mut all = lines_of(ui, dirs);
-                    all.push(path);
-                    let _ = ui.set_prop(dirs, "text", all.join("\n"));
-                }));
+        ui.on_click(browse, move |ui, sender| {
+            crate::files::pick_folder(ui, sender, move |ui, folder| {
+                let mut all = lines_of(ui, dirs);
+                all.push(folder.display().to_string());
+                let _ = ui.set_prop(dirs, "text", all.join("\n"));
             });
         });
     }
@@ -364,7 +367,7 @@ fn package_sources(ui: &mut Ui, state: &Shared, page: ComponentId) -> PackageSou
             let _ = ui.set_prop(result, "text", text);
         });
     }
-    PackageSources { dirs, mirrors }
+    PackageSources { dirs, mirrors, official }
 }
 
 /// Mostra o resultado do "Testar as origens" (se as Opções ainda estiverem abertas).
@@ -400,6 +403,13 @@ fn apply_package_sources(ui: &Ui, p: &PackageSources, errors: &mut Vec<String>) 
             errors.push(e);
         }
     }
+    // Ligada é o padrão: a chave sai do tools.json; desligada, `off`. Só grava quando muda.
+    let official = ui.get_prop(p.official, "checked").ok().and_then(|v| v.to_bool().ok()).unwrap_or(true);
+    if official != aylis_tools::settings::package_official() {
+        if let Err(e) = aylis_tools::settings::set_tool(aylis_tools::settings::PACKAGE_OFFICIAL, (!official).then_some("off")) {
+            errors.push(e);
+        }
+    }
 }
 
 /// Abre a tela de opções.
@@ -412,7 +422,7 @@ pub fn open_at(ui: &mut Ui, state: &Shared, ids: &Ids, tab: &str) {
     if ui.find("frmOpcoesIde").is_some() {
         return;
     }
-    let form = ui.add_root(Form::new("Opções da IDE", 940.0, 600.0));
+    let form = ui.add_root(Form::new("Opções da IDE", 1080.0, 600.0));
     let _ = ui.set_name(form, "frmOpcoesIde");
     let _ = ui.set_prop(form, "border_style", "single");
     ui.control_mut(form).unwrap().set_padding(16.0);
@@ -428,6 +438,10 @@ pub fn open_at(ui: &mut Ui, state: &Shared, ids: &Ids, tab: &str) {
 
     let tabs = ui.add(TabControl::default(), form);
     ui.control_mut(tabs).unwrap().set_align(Align::Client);
+    // As abas na coluna da esquerda: em cima, as 13 não cabiam na largura e a última (Pacotes)
+    // só aparecia rolando a barra (e as traduções são mais longas).
+    let _ = ui.set_prop(tabs, "tab_position", "left");
+    let _ = ui.set_prop(tabs, "tab_width", 170.0);
 
     // Geral: a gravação do uso e os projetos confiáveis.
     let general = TabControl::add_tab(ui, tabs, "Geral");
@@ -487,8 +501,12 @@ pub fn open_at(ui: &mut Ui, state: &Shared, ids: &Ids, tab: &str) {
         }
     }
     // Rust e Python: o que está em uso (instalados pelo Configurar linguagens).
-    let page = TabControl::add_tab(ui, tabs, "Rust e Python");
-    ui.control_mut(page).unwrap().set_padding(12.0);
+    let rust_tab = TabControl::add_tab(ui, tabs, "Rust e Python");
+    ui.control_mut(rust_tab).unwrap().set_padding(12.0);
+    // Rolável: a pasta de compilação e a limpeza passam da altura da tela (o "Limpar agora"
+    // ficava cortado embaixo), e mais ainda nas traduções mais longas.
+    let page = ui.add(ScrollBox::default(), rust_tab);
+    ui.control_mut(page).unwrap().set_align(Align::Client);
     let cargo = hostlang::which("cargo").map_or_else(|| ui.tr("não encontrado"), |p| p.display().to_string());
     let python = aylis_tools::env::python().map_or_else(|| ui.tr("não encontrado"), |(p, _)| p);
     label(ui, page, &format!("cargo: {cargo}"), Align::Top, 26.0);

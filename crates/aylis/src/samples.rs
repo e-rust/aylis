@@ -281,17 +281,6 @@ fn fill(ui: &mut Ui, id: ComponentId, class: &str) {
                 trader::TimeAndSales::add(ui, id, trader::Trade { time: format!("10:{:02}:{:02}", 32 - n / 4, 59 - n * 4), price, size, buy });
             }
         }
-        "NodeGraph" => {
-            if let Some(graph) = ui.get_mut::<NodeGraph>(id) {
-                for (id, title, subtitle, x, y) in [("mic", "Microfone", "Entrada", 20.0, 40.0), ("mix", "Mixer", "2 canais", 200.0, 150.0), ("out", "Fones", "Saída", 420.0, 60.0)] {
-                    let mut node = GraphNode::new(id, title, x, y).subtitle(subtitle);
-                    node.width = 200.0;
-                    graph.add_node(node);
-                }
-                graph.connect(GraphCable::new("c1", "mic", "mix"));
-                graph.connect(GraphCable::new("c2", "mix", "out").label("estéreo"));
-            }
-        }
         "TreeView" => {
             // Com os nós abertos (sem o `expanded` no JSON de `items`, eles começam fechados). Pastas nos que têm
             // filhos, casas no último nível, e dois sem ícone: o texto fica alinhado em todos.

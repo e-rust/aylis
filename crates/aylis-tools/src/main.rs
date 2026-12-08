@@ -1,8 +1,8 @@
 //! `aylis-tool`: o Executar e o Publicar da IDE na linha de comando.
 //!
 //! ```text
-//! aylis-tool check [--python] [--target desktop|android|web|ios]...
-//! aylis-tool run <projeto.aylisproj> [--target ...] [--language go] [--device] [--serial s]
+//! aylis-tool check [--python] [--target desktop|linux|windows-arm64|android|web|ios]...
+//! aylis-tool run <projeto.aylisproj> [--target ...] [--language go] [--device] [--serial s] [--coverage]
 //! aylis-tool publish <projeto.aylisproj> [--target ...] [--out pasta] [--debug] [--features a,b] [--abis arm64-v8a,armeabi-v7a]
 //! aylis-tool clean [--days 7] [--target pasta] [--project projeto.aylisproj]
 //! aylis-tool installer-ide [--out pasta] [--skip-build] [--with-packages nome,...|all]
@@ -352,11 +352,13 @@ fn main() -> ExitCode {
                     std::fs::write(&copy, value.to_string()).map_err(|e| e.to_string())?;
                     script = copy;
                 }
-                let state = run::script(&project, &script, &output, aylis_host(), &Control::new(), &mut print)?;
+                // --coverage: as linhas que o roteiro tocou (aylis_tools::line_coverage).
+                let coverage = args.iter().any(|a| a == "--coverage");
+                let state = run::script_with(&project, &script, &output, aylis_host(), coverage, &Control::new(), &mut print)?;
                 println!("{state}");
                 Ok(())
             }),
-            _ => Err("uso: aylis-tool script <projeto.aylisproj> <roteiro.json> [--output estado.json]".into()),
+            _ => Err("uso: aylis-tool script <projeto.aylisproj> <roteiro.json> [--output estado.json] [--profile] [--coverage]".into()),
         },
         // Configura linguagens sem passo manual (o assistente "Configurar linguagens" da IDE).
         Some("setup") => setup(&args[1..]),
@@ -390,6 +392,7 @@ fn main() -> ExitCode {
         Some("docs") => {
             let root = aylis_project::codegen::aylis_root();
             let mut command = std::process::Command::new("cargo");
+            aylis_tools::process::without_package_env(&mut command);
             command.args(["run", "-q", "-p", "aylis-ide", "--example", "docs"]).current_dir(&root);
             aylis_tools::process::run_tool(&mut command, &Control::new(), &mut print, aylis_tools::LineKind::Tool)
         }
@@ -397,6 +400,7 @@ fn main() -> ExitCode {
         Some("update-catalog") => {
             let root = aylis_project::codegen::aylis_root();
             let mut command = std::process::Command::new("cargo");
+            aylis_tools::process::without_package_env(&mut command);
             command.args(["run", "-q", "-p", "aylis-remote", "--example", "update_catalog"]).current_dir(&root);
             aylis_tools::process::run_tool(&mut command, &Control::new(), &mut print, aylis_tools::LineKind::Tool)
         }
@@ -458,6 +462,9 @@ fn main() -> ExitCode {
             // --serial X: o aparelho (o número de série do Android, o UDID ou o nome do iPhone);
             // --device no iOS: o iPhone conectado, no lugar do simulador.
             options.device = value_of(&args, "--serial").or_else(|| (target == aylis_tools::Target::Ios && args.iter().any(|a| a == "--device")).then(String::new));
+            // --coverage: pela ferramenta de cobertura da linguagem; as linhas que rodaram vão
+            // para `.aylis/line-coverage.json` (aylis_tools::line_coverage).
+            options.coverage = args.iter().any(|a| a == "--coverage");
             let control = Control::new();
             let message = run::run(&project, &options, &control, &mut print)?;
             println!("{message}");
@@ -626,7 +633,7 @@ fn main() -> ExitCode {
             println!("pronto: {}", published.main.display());
             Ok(())
         }),
-        _ => Err("uso: aylis-tool check [<projeto.aylisproj> [--web]] | build <projeto.aylisproj> [--target t] [--release] [--no-generate] [--no-compile] [--json] | run <projeto.aylisproj> [--target t] [--device] [--serial s] | publish <projeto.aylisproj> [--target desktop|android|web|ios] [--out pasta] [--aab] [--installer] [--no-sign] [--abis a,b] [--device] | ci-ios <projeto.aylisproj> [--signed] | debug-android <projeto.aylisproj> [--serial s] [--lldb] | android-wifi [--serial s] | debug-agent [--listen endereço] [--dir pasta] | agent-run <projeto.aylisproj> --agent código | agent-dap --agent código --project <projeto.aylisproj> -- adaptador... | keystore <arquivo> [--alias a] [--name n] | clean [--days 7] | installer-ide [--out pasta] [--skip-build] | ide-package --target linux|macos --binary aylis-ide [--out pasta] [--deb] | new <pasta> <nome> | generate <projeto.aylisproj> | script <projeto.aylisproj> <roteiro.json> | translations | resources | emoji <pasta> | bench <saída.json> | test-docs | bench-frames [--cameras 1,4,9,16,36] [--frames 600] [--width 1920 --height 1080] [--json saída.json] | skia-android [--libclang pasta] [--ninja ninja.exe] [--work pasta] | fpc-package --installer fpc-3.2.2.win32.and.win64.exe --innoextract innoextract.exe | docs".into()),
+        _ => Err("uso: aylis-tool check [<projeto.aylisproj> [--web]] | build <projeto.aylisproj> [--target t] [--release] [--no-generate] [--no-compile] [--json] | run <projeto.aylisproj> [--target t] [--device] [--serial s] [--coverage] | publish <projeto.aylisproj> [--target desktop|linux|windows-arm64|android|web|ios] [--out pasta] [--aab] [--installer] [--no-sign] [--abis a,b] [--device] | ci-ios <projeto.aylisproj> [--signed] | debug-android <projeto.aylisproj> [--serial s] [--lldb] | android-wifi [--serial s] | debug-agent [--listen endereço] [--dir pasta] | agent-run <projeto.aylisproj> --agent código | agent-dap --agent código --project <projeto.aylisproj> -- adaptador... | keystore <arquivo> [--alias a] [--name n] | clean [--days 7] | installer-ide [--out pasta] [--skip-build] | ide-package --target linux|macos --binary aylis-ide [--out pasta] [--deb] | new <pasta> <nome> | generate <projeto.aylisproj> | script <projeto.aylisproj> <roteiro.json> | translations | resources | emoji <pasta> | bench <saída.json> | test-docs | bench-frames [--cameras 1,4,9,16,36] [--frames 600] [--width 1920 --height 1080] [--json saída.json] | skia-android [--libclang pasta] [--ninja ninja.exe] [--work pasta] | fpc-package --installer fpc-3.2.2.win32.and.win64.exe --innoextract innoextract.exe | docs".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -750,7 +757,7 @@ const PACKAGES_USAGE: &str = "uso:
   aylis-tool packages list
   aylis-tool packages install <nome>... [--from <pasta>]... [--mirror <url>]... [--no-settings] [--utf16-output]
   aylis-tool packages remove <nome>
-  aylis-tool packages sources [--add-dir <pasta>] [--add-mirror <url>] [--clear]
+  aylis-tool packages sources [--add-dir <pasta>] [--add-mirror <url>] [--clear] [--official on|off]
   aylis-tool packages pack --out <pasta> [nome...] [--platform <p>,...|all]
   aylis-tool packages update [nome...] [--force]
   aylis-tool packages env";
@@ -790,10 +797,19 @@ fn say(utf16: bool, line: &str) {
     let _ = out.flush();
 }
 
+/// `on`/`off` de uma opção da linha de comando (também `sim`/`não`, `true`/`false`, `1`/`0`).
+fn parse_on_off(value: &str) -> Option<bool> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "on" | "sim" | "true" | "1" => Some(true),
+        "off" | "não" | "nao" | "false" | "0" => Some(false),
+        _ => None,
+    }
+}
+
 fn packages_run(args: &[String], utf16: bool) -> Result<(), String> {
     use aylis_tools::toolpacks::{self, Installer, Progress};
     // Os valores das opções não são nomes de pacote.
-    let with_value = ["--from", "--mirror", "--out", "--platform", "--add-dir", "--add-mirror"];
+    let with_value = ["--from", "--mirror", "--out", "--platform", "--add-dir", "--add-mirror", "--official"];
     let mut names = Vec::new();
     let mut it = args.iter().skip(1);
     while let Some(a) = it.next() {
@@ -856,6 +872,16 @@ fn packages_run(args: &[String], utf16: bool) -> Result<(), String> {
                 if !m.starts_with("https://") {
                     return Err(format!("{m}: o espelho tem de ser https"));
                 }
+            }
+            // A origem oficial (o site do fabricante, por último): `on` (o padrão, a chave sai do
+            // tools.json) ou `off` (a empresa que só aceita as origens dela; decisão de 20/11).
+            let official = match values("--official").last() {
+                None => None,
+                Some(v) => Some(parse_on_off(v).ok_or_else(|| format!("--official {v}: use on ou off"))?),
+            };
+            if let Some(on) = official {
+                aylis_tools::settings::set_tool(aylis_tools::settings::PACKAGE_OFFICIAL, (!on).then_some("off"))?;
+                installer.sources = toolpacks::Sources::configured();
             }
             if args.iter().any(|a| a == "--clear") || !add_dirs.is_empty() || !add_mirrors.is_empty() {
                 // Sem repetir (o instalador da IDE grava o espelho a cada instalação).
@@ -1129,4 +1155,19 @@ fn print(event: Event) {
 fn aylis_host() -> Option<PathBuf> {
     let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
     Some(dir.join(env::exe("aylis-host"))).filter(|p| p.is_file())
+}
+
+#[cfg(test)]
+mod packages_tests {
+    /// O `--official` do `packages sources`: `on`/`off` e os sinônimos; o resto é recusado.
+    #[test]
+    fn the_official_option_reads_on_and_off() {
+        for on in ["on", "ON", "sim", "true", "1"] {
+            assert_eq!(super::parse_on_off(on), Some(true), "{on}");
+        }
+        for off in ["off", "não", "nao", "false", "0", " Off "] {
+            assert_eq!(super::parse_on_off(off), Some(false), "{off}");
+        }
+        assert_eq!(super::parse_on_off("talvez"), None);
+    }
 }

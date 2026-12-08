@@ -143,12 +143,17 @@ mod android_device;
 mod android_radio;
 #[cfg(target_os = "android")]
 mod android_push;
+#[cfg(target_os = "android")]
+mod android_media;
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 mod apple_push;
 #[cfg(windows)]
 mod windows_push;
 #[cfg(all(target_os = "linux", not(target_os = "android")))]
 mod linux_push;
+/// Linux: manter acordado e compartilhar pelos portais (D-Bus).
+#[cfg(all(target_os = "linux", not(target_os = "android")))]
+mod linux_session;
 #[cfg(windows)]
 mod windows_media;
 #[cfg(all(target_os = "linux", not(target_os = "android")))]
@@ -634,6 +639,12 @@ fn run_on(
 ) -> Result<(), Error> {
     // O AppUserModelID do projeto, antes da primeira janela (a barra de tarefas lê ao criar).
     app_id::apply();
+    // Linux: o laço é Wayland ou X11 (a tela cheia exclusiva só existe no X11).
+    #[cfg(all(target_os = "linux", not(target_os = "android")))]
+    {
+        use winit::platform::wayland::EventLoopExtWayland;
+        window_reports::ON_WAYLAND.store(event_loop.is_wayland(), std::sync::atomic::Ordering::Relaxed);
+    }
     // `ui.poster()`: outras threads agendam funções e acordam a interface. Antes da bomba, para
     // um acorde dela não se perder.
     let proxy = std::sync::Mutex::new(event_loop.create_proxy());
@@ -780,6 +791,8 @@ fn run_on(
         system_bars_applied: 0,
         #[cfg(mobile)]
         orientation_applied: None,
+        #[cfg(web)]
+        web_orientation: None,
         tapped: false,
         started_once: false,
         #[cfg(windows)]
@@ -1045,6 +1058,10 @@ struct App {
     /// Celular: a orientação já pedida ao sistema (`Ui::requested_orientation`).
     #[cfg(mobile)]
     orientation_applied: Option<aylis_core::ScreenOrientation>,
+    /// Navegador: a orientação pedida e se a página estava em tela cheia na última vez (a trava
+    /// do `screen.orientation` só vale em tela cheia).
+    #[cfg(web)]
+    web_orientation: Option<(aylis_core::ScreenOrientation, bool)>,
     /// Houve um toque: se o foco está num campo, pede o teclado de novo (o usuário pode
     /// tê-lo fechado com o "voltar" sem o campo perder o foco).
     tapped: bool,
@@ -1261,6 +1278,13 @@ impl App {
         if self.ui.paint_held_until(w.form).is_some() {
             return Ok(());
         }
+        // O quadro foi pedido pelo núcleo (há algo marcado ou animando neste form) ou pelo
+        // sistema (a janela descoberta, restaurada)? Só no primeiro caso um quadro que sai sem
+        // nada marcado deixa de desenhar; o do sistema pinta inteiro, como antes.
+        let asked = {
+            let form = w.form;
+            self.ui.forms_to_paint(&[form]).contains(&form)
+        };
         if let Some(w) = self.windows.get_mut(index) {
             w.last_draw = now;
         }
@@ -1304,6 +1328,19 @@ impl App {
         // tudo na janela (o aparelho simulado, o painel de memória) não deixa copiar.
         let bounds = ui.control(form).map(|cb| cb.bounds());
         let damage = ui.take_frame(form);
+        // Nada marcado neste form (o mouse no fundo, uma animação que ainda não mexeu em nada):
+        // nenhum desenho, e a tela fica com o quadro anterior (antes, a janela inteira). Só no
+        // desktop, onde cada form aberto tem a janela dele: no celular e no navegador a tela
+        // mostra também os forms de cima (as janelas do `web_windows`, o form de baixo), e as
+        // marcas deles chegam por esta pintura.
+        if damage.is_empty() && asked && !SINGLE_SURFACE && !capture && under.is_none() {
+            ui.frame_skipped(form);
+            if let Some(w) = self.wakes.as_mut() {
+                w.count("quadro vazio");
+            }
+            return Ok(());
+        }
+        let damage = if damage.is_empty() { aylis_core::FrameDamage::Whole } else { damage };
         let damage = if simulated_device().is_some() || ui.memory_panel_visible() { damage.without_moves() } else { damage.snapped(scale) };
         let (moves, areas): (Vec<aylis_core::ScrollMove>, Vec<aylis_core::RectF>) = match damage {
             aylis_core::FrameDamage::Parts { moves, areas } if !capture && under.is_none() => (moves, areas.into_iter().filter_map(|r| pixel_area(r, scale, bounds)).collect()),
@@ -2197,7 +2234,7 @@ impl ApplicationHandler for App {
                 self.follow_monitor(index, false);
                 // A janela de um form `dockable` arrastada pela barra de título: o destino sob o
                 // mouse (a faixa de abas de outra janela do app) acende.
-                #[cfg(windows)]
+                #[cfg(any(windows, all(target_os = "linux", not(target_os = "android"))))]
                 self.window_drag_over(index);
                 #[cfg(not(any(web, mobile)))]
                 if self.windows[index].focused {
@@ -2225,7 +2262,7 @@ impl ApplicationHandler for App {
                 }
                 #[cfg(any(target_os = "android", target_os = "ios", web))]
                 self.sync_system_bars();
-                #[cfg(mobile)]
+                #[cfg(any(mobile, web))]
                 self.sync_orientation();
                 // A tela mudou: o leitor de tela recebe a árvore nova (só se estiver ativo, e
                 // no máximo a cada `access::ACCESS_EVERY`).

@@ -212,19 +212,21 @@ impl FrmPaint {
         self.marcar_modificado(ui);
     }
 
-    pub fn desenho_pick(&mut self, ui: &mut Ui, _sender: crate::generated::PaintCanvas, value: String) {
-        // "#RRGGBB" (cor 1) ou "#RRGGBB2" (cor 2, o botão direito)
-        let (botao, cor) = match value.strip_suffix('2') {
-            Some(cor) => (self.btnCor2, cor),
-            None => (self.btnCor1, value.as_str()),
-        };
-        if let Some(cor) = Color::from_hex(cor) {
-            botao.set_fill(ui, cor);
-        }
+    pub fn desenho_pick(&mut self, ui: &mut Ui, _sender: crate::generated::PaintCanvas, value: ColorPick) {
+        // O botão direito pega a cor 2; o esquerdo, a cor 1.
+        let botao = if value.secondary { self.btnCor2 } else { self.btnCor1 };
+        botao.set_fill(ui, value.color);
     }
 
-    pub fn desenho_cursor(&mut self, ui: &mut Ui, _sender: crate::generated::PaintCanvas, value: String) {
-        self.lblPosicao.set_text(ui, if value.is_empty() { String::new() } else { format!("{value}px") });
+    pub fn desenho_cursor(&mut self, ui: &mut Ui, _sender: crate::generated::PaintCanvas, value: PaintCursor) {
+        let texto = if !value.inside {
+            String::new()
+        } else if value.resizing {
+            format!("{} × {}px", value.width, value.height)
+        } else {
+            format!("{}, {}px", value.x, value.y)
+        };
+        self.lblPosicao.set_text(ui, texto);
     }
 
     pub fn abrir_select(&mut self, ui: &mut Ui, _sender: crate::generated::OpenDialog, value: Vec<String>) {

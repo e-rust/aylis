@@ -12,7 +12,7 @@
 
 use std::sync::Mutex;
 
-use aylis_core::platform::{ActionEvent, NotificationPriority, SystemNotification, data_matches, json_quote, render_template};
+use aylis_core::platform::{ActionEvent, NotificationPriority, RingtoneKind, SystemNotification, data_matches, json_quote, render_template};
 use aylis_core::prop::PropKind;
 use aylis_core::{Component, ComponentId, EventArgs, EventCtx, MethodInfo, PropEnum, PropValue, Ui, properties};
 
@@ -28,6 +28,18 @@ pub enum Ringtone {
     Alarm,
     /// Sem som.
     None,
+}
+
+impl Ringtone {
+    /// O som para o [`RingtoneService`](aylis_core::platform::RingtoneService); `None`: sem som.
+    pub fn kind(self) -> Option<RingtoneKind> {
+        match self {
+            Self::Default => Some(RingtoneKind::Call),
+            Self::Notification => Some(RingtoneKind::Notification),
+            Self::Alarm => Some(RingtoneKind::Alarm),
+            Self::None => None,
+        }
+    }
 }
 
 impl PropEnum for Ringtone {
@@ -366,7 +378,9 @@ pub(crate) fn all_rules(ui: &Ui) -> String {
 /// Store só libera para apps de chamada e alarme), com o estilo de chamada do Android 12+
 /// (`call_style`, com os botões `answer` e `reject`/`decline`) e o toque repetindo até a
 /// resposta. Nas outras plataformas, com o app aberto: mostra o form, traz a janela para a
-/// frente e avisa por uma notificação comum (sem tocar).
+/// frente, avisa por uma notificação comum e toca o `ringtone` em repetição pelo
+/// [`RingtoneService`](aylis_core::platform::RingtoneService) (no Windows, no Linux e no macOS,
+/// o do `aylis-media`: o toque do sistema ou um sintetizado) até o `stop()` ou o `timeout`.
 pub struct WakeAppAction {
     /// O form que abre por cima da tela bloqueada (o nome dele); vazio: o form onde a ação está.
     pub form: String,
@@ -458,6 +472,14 @@ impl WakeAppAction {
         show_form(ctx.ui, ctx.id, &self.form);
         let buttons = parse_buttons(&self.buttons).into_iter().map(|(id, label)| (id, render_template(&label, data))).collect();
         system_notification(ctx.ui, ctx.id, &path, render_template(&self.title, data), render_template(&self.text, data), buttons, NotificationPriority::High);
+        // O toque repete até a resposta (o `stop()`) ou o `timeout`; sem o serviço (sem o
+        // `aylis-media`, ou o navegador), fica só a notificação.
+        if let Some(kind) = self.ringtone.kind()
+            && let Some(service) = ctx.ui.services_mut().ringtone.as_mut()
+            && let Err(e) = service.start(&path, kind)
+        {
+            eprintln!("aylis: WakeAppAction sem toque: {e}");
+        }
         self.deadline = (self.timeout > 0.0).then(|| ctx.ui.time() + f64::from(self.timeout));
         ctx.fire("on_open", EventArgs::Text(data.to_string()));
         Ok(())
@@ -471,6 +493,9 @@ impl WakeAppAction {
             service.stop(&path);
         } else if let Some(service) = ctx.ui.services_mut().notifications.as_mut() {
             let _ = service.cancel(notification_id(&path));
+        }
+        if let Some(service) = ctx.ui.services_mut().ringtone.as_mut() {
+            service.stop(&path);
         }
     }
 }

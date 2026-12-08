@@ -299,3 +299,66 @@ fn memo_and_composed_fields_have_the_menu_too() {
     ui.key_down(f, KeyEvent { key: Key::Enter, ..Default::default() });
     assert_eq!(ui.get_prop(n, "value").ok(), Some(PropValue::Float(42.0)));
 }
+
+#[test]
+fn rich_editor_has_the_menu_and_the_handles_too() {
+    let mut editor = RichEditor::new("olá mundo bonito");
+    editor.toolbar = String::new();
+    let (mut ui, f, r, clipboard) = setup(editor);
+    ui.control_mut(r).unwrap().set_rect(10.0, 10.0, 300.0, 120.0);
+    paint(&mut ui, f);
+    // O x (no form) dentro do caractere `n`: o editor em 10, o recuo do texto (10) e os 7,7
+    // por caractere da medida falsa; sem a barra, a primeira linha começa em 20.
+    let x = |n: usize| 10.0 + 10.0 + n as f32 * 7.7 + 2.0;
+    let y = 10.0 + 10.0 + 8.0;
+    let selection = |ui: &Ui| ui.get::<RichEditor>(r).unwrap().selection();
+
+    // O toque longo seleciona a palavra, abre o menu e mostra as alças.
+    long_press(&mut ui, f, x(6), y);
+    assert_eq!(selection(&ui), (4, 9), "a palavra sob o dedo");
+    assert_eq!(items(&ui, r), all_four());
+    let primary = ui.theme().color("primary");
+    let handles: Vec<RectF> = paint(&mut ui, f).into_iter().filter(|(_, c)| *c == primary).map(|(r, _)| r).collect();
+    assert_eq!(handles.len(), 2, "as duas alças: {handles:?}");
+    assert!(handles[0].center().x < handles[1].center().x && handles[0].y >= y, "embaixo das pontas: {handles:?}");
+    choose(&mut ui, f, r, "Copiar");
+    assert_eq!(*clipboard.0.borrow(), "mundo");
+    assert_eq!(ui.focused(f), Some(r), "o foco volta ao editor");
+    assert_eq!(selection(&ui), (4, 9), "a seleção fica");
+
+    // A alça do fim arrastada até o fim do texto.
+    let handles: Vec<RectF> = paint(&mut ui, f).into_iter().filter(|(_, c)| *c == primary).map(|(r, _)| r).collect();
+    assert_eq!(handles.len(), 2, "as alças continuam depois do Copiar");
+    let grab = handles[1].center();
+    ui.set_time(5.0);
+    ui.pointer_down(f, touch(grab.x, grab.y));
+    ui.pointer_move(f, touch(grab.x + 30.0, grab.y));
+    ui.pointer_move(f, touch(x(16) + 30.0, grab.y));
+    ui.pointer_up(f, touch(x(16) + 30.0, grab.y));
+    assert_eq!(selection(&ui), (4, 16));
+
+    // O botão direito abre o mesmo menu; cada item vai pelo teclado (Ctrl+A, Ctrl+X, Ctrl+V).
+    right_click(&mut ui, f, x(1), y);
+    choose(&mut ui, f, r, "Selecionar tudo");
+    assert_eq!(selection(&ui), (0, 16));
+    right_click(&mut ui, f, x(1), y);
+    choose(&mut ui, f, r, "Recortar");
+    assert_eq!(ui.get::<RichEditor>(r).unwrap().plain_text(), "");
+    assert_eq!(*clipboard.0.borrow(), "olá mundo bonito");
+    right_click(&mut ui, f, x(0), y);
+    choose(&mut ui, f, r, "Colar");
+    assert_eq!(ui.get::<RichEditor>(r).unwrap().plain_text(), "olá mundo bonito");
+    // O mouse não tem alças.
+    assert!(paint(&mut ui, f).iter().all(|(_, c)| *c != primary));
+
+    // Só leitura: só Copiar e Selecionar tudo; `text_menu` desligado: nada abre.
+    ui.set_prop(r, "read_only", true).unwrap();
+    right_click(&mut ui, f, x(2), y);
+    let names: Vec<String> = items(&ui, r).into_iter().map(|(t, _)| t).collect();
+    assert_eq!(names, ["Copiar", "Selecionar tudo"]);
+    ui.key_down(f, KeyEvent { key: Key::Escape, ..Default::default() });
+    assert!(overlay(&ui, f).is_none());
+    ui.set_prop(r, "text_menu", false).unwrap();
+    right_click(&mut ui, f, x(2), y);
+    assert!(overlay(&ui, f).is_none());
+}

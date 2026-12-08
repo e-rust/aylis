@@ -58,6 +58,32 @@ pub(super) fn copy_extra_files(project: &Project, out: &Path, sink: Sink) -> Res
     Ok(copied)
 }
 
+/// O executável é de Windows ARM64: a máquina do cabeçalho PE (`IMAGE_FILE_MACHINE_ARM64`,
+/// 0xAA64). Os instaladores saem para a arquitetura do que levam; o que não abre ou não é PE
+/// conta como x64.
+pub(super) fn is_arm64_exe(path: &Path) -> bool {
+    use std::io::Read;
+    // O cabeçalho fica no começo (o `e_lfanew` dos executáveis do link.exe é < 0x200).
+    let mut head = Vec::with_capacity(4096);
+    let Ok(file) = std::fs::File::open(path) else { return false };
+    if file.take(4096).read_to_end(&mut head).is_err() {
+        return false;
+    }
+    pe_machine(&head) == Some(0xAA64)
+}
+
+/// A máquina do cabeçalho PE (`e_lfanew` em 0x3C, `PE\0\0` e o campo `Machine` em seguida).
+fn pe_machine(bytes: &[u8]) -> Option<u16> {
+    if bytes.get(..2)? != b"MZ" {
+        return None;
+    }
+    let at = u32::from_le_bytes(bytes.get(0x3C..0x40)?.try_into().ok()?) as usize;
+    if bytes.get(at..at + 4)? != b"PE\0\0" {
+        return None;
+    }
+    Some(u16::from_le_bytes(bytes.get(at + 4..at + 6)?.try_into().ok()?))
+}
+
 /// A versão com 4 partes numéricas (`0.52.7-beta` → `0.52.7.0`), como os dados de versão pedem.
 pub(super) fn version4(version: &str) -> String {
     aylis_build::version4(version)
@@ -90,6 +116,8 @@ struct Texts {
     still_running: &'static str,
     remove_data: &'static str,
     need_64: &'static str,
+    /// O instalador do Windows ARM64 numa máquina que não é ARM64.
+    need_arm64: &'static str,
     description: &'static str,
 }
 
@@ -104,6 +132,7 @@ fn texts(locale: &str) -> Texts {
             still_running: "continua aberto e não pôde ser fechado (talvez esteja rodando como administrador). Feche-o e tente de novo.",
             remove_data: "Apagar também as configurações e os dados?",
             need_64: "precisa do Windows de 64 bits.",
+            need_arm64: "é para Windows ARM64 (esta máquina não é ARM).",
             description: "Instalador do",
         },
         "es" => Texts {
@@ -115,6 +144,7 @@ fn texts(locale: &str) -> Texts {
             still_running: "sigue abierto y no se pudo cerrar (quizás se ejecuta como administrador). Ciérrelo e inténtelo de nuevo.",
             remove_data: "¿Borrar también la configuración y los datos?",
             need_64: "necesita Windows de 64 bits.",
+            need_arm64: "es para Windows ARM64 (este equipo no es ARM).",
             description: "Instalador de",
         },
         _ => Texts {
@@ -126,6 +156,7 @@ fn texts(locale: &str) -> Texts {
             still_running: "is still open and could not be closed (it may be running as administrator). Close it and try again.",
             remove_data: "Also delete the settings and data?",
             need_64: "needs 64-bit Windows.",
+            need_arm64: "is for Windows ARM64 (this computer is not ARM).",
             description: "Installer for",
         },
     }
@@ -142,6 +173,8 @@ struct Plan<'a> {
     w: &'a WindowsOptions,
     exe: PathBuf,
     exe_name: String,
+    /// O executável é de Windows ARM64 ([`is_arm64_exe`]): o instalador só aceita essa máquina.
+    arm64: bool,
     extra: Vec<PathBuf>,
     icon: Option<PathBuf>,
     texts: Texts,
@@ -174,6 +207,7 @@ impl<'a> Plan<'a> {
             w: &project.publish.windows,
             exe_name: exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
             exe: exe.to_path_buf(),
+            arm64: is_arm64_exe(exe),
             extra: extra.to_vec(),
             icon,
             texts: texts(&project.locale),
@@ -290,6 +324,24 @@ fn activator(p: &Plan) -> Option<(String, String)> {
     let id = p.aumid.clone()?;
     let clsid = aylis_core::platform::clsid_text(aylis_core::platform::toast_activator_clsid(&id));
     Some((id, clsid))
+}
+
+/// As contas de contêiner de app (ALL APPLICATION PACKAGES e ALL RESTRICTED APPLICATION
+/// PACKAGES) que precisam ler a pasta do runtime de versão fixa do WebView2: no Windows 10, da
+/// versão 120 em diante, o renderizador roda num AppContainer, e sem esta permissão a página não
+/// abre num app Win32 não empacotado (a documentação da Microsoft, "Distribute your app and the
+/// WebView2 Runtime" → "The Fixed Version runtime distribution mode", passo 6; o Windows 11 e os
+/// apps empacotados, como o MSIX, não precisam).
+pub const WEBVIEW2_FIXED_GRANTS: [&str; 2] = ["*S-1-15-2-2:(OI)(CI)(RX)", "*S-1-15-2-1:(OI)(CI)(RX)"];
+
+/// O nome da pasta do runtime de versão fixa do WebView2 entre os arquivos do instalador, se
+/// ela vai (uma pasta [`aylis_project::WEBVIEW2_FIXED_DIR`] em `extra`).
+pub(super) fn webview2_fixed_dir(extra: &[PathBuf]) -> Option<String> {
+    extra
+        .iter()
+        .filter(|p| p.is_dir())
+        .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .find(|n| n.eq_ignore_ascii_case(aylis_project::WEBVIEW2_FIXED_DIR))
 }
 
 /// Texto entre aspas no NSIS (`$\"` para as aspas). O `$` fica: os caminhos usam as variáveis
@@ -420,8 +472,15 @@ fn nsis_script(p: &Plan, target: &Path) -> String {
         line(NSIS_SET_AUMID);
     }
     line("Function .onInit");
-    line("  ${IfNot} ${RunningX64}");
-    line(&format!("    MessageBox MB_OK|MB_ICONSTOP {}", nsis_str(&format!("{app} {}", t.need_64))));
+    // O de ARM64 só numa máquina ARM64 (o `x64.nsh` do NSIS 3.04+); o de x64 em qualquer Windows de
+    // 64 bits (o ARM64 roda o x64 emulado).
+    if p.arm64 {
+        line("  ${IfNot} ${IsNativeARM64}");
+        line(&format!("    MessageBox MB_OK|MB_ICONSTOP {}", nsis_str(&format!("{app} {}", t.need_arm64))));
+    } else {
+        line("  ${IfNot} ${RunningX64}");
+        line(&format!("    MessageBox MB_OK|MB_ICONSTOP {}", nsis_str(&format!("{app} {}", t.need_64))));
+    }
     line("    Abort");
     line("  ${EndIf}");
     if p.w.close_running {
@@ -439,6 +498,13 @@ fn nsis_script(p: &Plan, target: &Path) -> String {
         // Uma pasta (o runtime de versão fixa do WebView2) vai inteira, com o nome dela.
         let recursive = if f.is_dir() { "/r " } else { "" };
         line(&format!("  File {recursive}{}", nsis_str(&f.display().to_string())));
+    }
+    // O WebView2 de versão fixa no Windows 10: a leitura para as contas de contêiner de app.
+    if let Some(name) = webview2_fixed_dir(&p.extra) {
+        for grant in WEBVIEW2_FIXED_GRANTS {
+            line(&format!("  nsExec::Exec '\"$SYSDIR\\icacls.exe\" \"{exe_dir}\\{name}\" /grant {grant}'"));
+            line("  Pop $0");
+        }
     }
     line("  SetOutPath \"$INSTDIR\"");
     line("  WriteUninstaller \"$INSTDIR\\uninstall.exe\"");
@@ -672,8 +738,10 @@ fn inno_script(p: &Plan, out: &Path, guid: &str) -> String {
     line(&format!("DefaultGroupName={app}"));
     line("DisableProgramGroupPage=yes");
     line("PrivilegesRequired=lowest");
-    line("ArchitecturesAllowed=x64compatible");
-    line("ArchitecturesInstallIn64BitMode=x64compatible");
+    // O de ARM64 só numa máquina ARM64; o de x64 também nela (emulado).
+    let arch = if p.arm64 { "arm64" } else { "x64compatible" };
+    line(&format!("ArchitecturesAllowed={arch}"));
+    line(&format!("ArchitecturesInstallIn64BitMode={arch}"));
     line(&format!("OutputDir={}", out.display()));
     line(&format!("OutputBaseFilename={base}"));
     if let Some(icon) = &p.icon {
@@ -774,6 +842,13 @@ fn inno_script(p: &Plan, out: &Path, guid: &str) -> String {
     }
     line("");
     line("[Run]");
+    // O WebView2 de versão fixa no Windows 10: a leitura para as contas de contêiner de app
+    // (antes de abrir o app).
+    if let Some(name) = webview2_fixed_dir(&p.extra) {
+        for grant in WEBVIEW2_FIXED_GRANTS {
+            line(&format!("Filename: \"{{sys}}\\icacls.exe\"; Parameters: \"\"\"{exe_dir}\\{name}\"\" /grant {grant}\"; Flags: runhidden waituntilterminated"));
+        }
+    }
     if p.w.run_after_install {
         line(&format!("Filename: \"{exe_rel}\"; Flags: nowait postinstall skipifsilent"));
     }
@@ -1014,6 +1089,91 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    /// O projeto em outra linguagem: a pasta do app inteira (a tela, o `backend/` com as
+    /// subpastas e o WebView2 de versão fixa) vai nos três instaladores, e o WebView2 ganha a
+    /// leitura das contas de contêiner de app (o Windows 10 com o runtime 120+).
+    #[test]
+    fn the_app_folder_and_the_fixed_webview2_go_into_the_three_installers() {
+        let base = std::env::temp_dir().join(format!("aylis_installer_folders_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let project = aylis_project::create(&base, "Loja", aylis_project::Language::Go).unwrap();
+        let app = base.join("saida").join("Loja");
+        std::fs::create_dir_all(app.join("backend").join("dados")).unwrap();
+        std::fs::create_dir_all(app.join(aylis_project::WEBVIEW2_FIXED_DIR)).unwrap();
+        std::fs::write(app.join("Loja.exe"), b"MZ").unwrap();
+        std::fs::write(app.join("backend").join("app.exe"), b"MZ").unwrap();
+        std::fs::write(app.join("backend").join("dados").join("a.txt"), b"a").unwrap();
+        std::fs::write(app.join("vcruntime140.dll"), b"MZ").unwrap();
+        let exe = app.join("Loja.exe");
+        let extra = super::super::beside_exe(&app, &exe).unwrap();
+        assert_eq!(extra, [app.join("WebView2"), app.join("backend"), app.join("vcruntime140.dll")], "tudo menos o executável, em ordem");
+        assert_eq!(webview2_fixed_dir(&extra).as_deref(), Some("WebView2"));
+        let p = Plan::new(&project, &exe, &extra);
+
+        let nsis = nsis_script(&p, &base.join("Loja-setup.exe"));
+        assert!(nsis.contains(&format!("File /r {}", nsis_str(&app.join("backend").display().to_string()))), "{nsis}");
+        assert!(nsis.contains(r#"nsExec::Exec '"$SYSDIR\icacls.exe" "$INSTDIR\WebView2" /grant *S-1-15-2-2:(OI)(CI)(RX)'"#), "{nsis}");
+        assert!(nsis.contains(r#"/grant *S-1-15-2-1:(OI)(CI)(RX)'"#), "{nsis}");
+        let uninstall = &nsis[nsis.find("Section \"Uninstall\"").unwrap()..];
+        assert!(uninstall.contains(r#"RMDir /r "$INSTDIR\backend""#), "{uninstall}");
+
+        let inno = inno_script(&p, &base, "{0000}");
+        assert!(inno.contains(r#"DestDir: "{app}\backend"; Flags: ignoreversion recursesubdirs createallsubdirs"#), "{inno}");
+        assert!(inno.contains(r#"Filename: "{sys}\icacls.exe"; Parameters: """{app}\WebView2"" /grant *S-1-15-2-2:(OI)(CI)(RX)"; Flags: runhidden waituntilterminated"#), "{inno}");
+
+        let wxs = super::super::wix_source(&project, &exe, &extra);
+        assert!(wxs.contains(r#"<Directory Id="ExtraDir1" Name="backend" />"#), "{wxs}");
+        assert!(wxs.contains(r#"ExeCommand="&quot;[System64Folder]icacls.exe&quot; &quot;[INSTALLFOLDER]WebView2&quot; /grant *S-1-15-2-1:(OI)(CI)(RX)""#), "{wxs}");
+        assert!(wxs.contains(r#"<Custom Action="AylisWebView2Acl0" Before="InstallFinalize" Condition="NOT REMOVE" />"#), "{wxs}");
+
+        // Sem o WebView2 de versão fixa, nenhum icacls.
+        let plain: Vec<PathBuf> = extra.iter().filter(|e| !e.ends_with("WebView2")).cloned().collect();
+        let p = Plan::new(&project, &exe, &plain);
+        assert!(!nsis_script(&p, &base.join("Loja-setup.exe")).contains("icacls"));
+        assert!(!inno_script(&p, &base, "{0000}").contains("icacls"));
+        assert!(!super::super::wix_source(&project, &exe, &plain).contains("icacls"));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Um executável de Windows ARM64 (pela máquina do cabeçalho PE) sai com o instalador de
+    /// ARM64: o NSIS e o Inno só aceitam uma máquina ARM64; o de x64 continua como antes.
+    #[test]
+    fn an_arm64_exe_gets_an_arm64_installer() {
+        let pe = |machine: u16| {
+            let mut b = vec![0u8; 0x100];
+            b[..2].copy_from_slice(b"MZ");
+            b[0x3C..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+            b[0x80..0x84].copy_from_slice(b"PE\0\0");
+            b[0x84..0x86].copy_from_slice(&machine.to_le_bytes());
+            b
+        };
+        assert_eq!(pe_machine(&pe(0xAA64)), Some(0xAA64));
+        assert_eq!(pe_machine(&pe(0x8664)), Some(0x8664));
+        assert_eq!(pe_machine(b"MZ"), None, "curto demais");
+        assert_eq!(pe_machine(b"#!/bin/sh\n"), None);
+
+        let base = std::env::temp_dir().join(format!("aylis_arm64_installer_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let project = aylis_project::create(&base, "Loja", aylis_project::Language::Rust).unwrap();
+        let (arm, x64) = (base.join("arm.exe"), base.join("x64.exe"));
+        std::fs::write(&arm, pe(0xAA64)).unwrap();
+        std::fs::write(&x64, pe(0x8664)).unwrap();
+        assert!(is_arm64_exe(&arm) && !is_arm64_exe(&x64) && !is_arm64_exe(&base.join("nao-existe.exe")));
+
+        let p = Plan::new(&project, &arm, &[]);
+        let nsis = nsis_script(&p, &base.join("Loja-setup.exe"));
+        assert!(nsis.contains("${IfNot} ${IsNativeARM64}") && !nsis.contains("${RunningX64}"), "{nsis}");
+        let inno = inno_script(&p, &base, "{0000}");
+        assert!(inno.contains("ArchitecturesAllowed=arm64\n") && inno.contains("ArchitecturesInstallIn64BitMode=arm64\n"), "{inno}");
+
+        let p = Plan::new(&project, &x64, &[]);
+        assert!(nsis_script(&p, &base.join("Loja-setup.exe")).contains("${IfNot} ${RunningX64}"));
+        assert!(inno_script(&p, &base, "{0000}").contains("ArchitecturesAllowed=x64compatible\n"));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     #[test]
     fn folder_marks_become_each_installer_variables() {
         assert_eq!(expand("{localappdata}/NoOBS", true), "$LOCALAPPDATA\\NoOBS");
@@ -1036,6 +1196,33 @@ mod tests {
         let inno = inno_script(&p, Path::new("C:/out"), "{0000}");
         assert!(inno.contains("Check: AylisRelaunch") && inno.contains("function AylisRelaunch: Boolean;"), "{inno}");
         assert_eq!(inno.matches("[Code]").count(), 1, "uma seção [Code] só");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// O script do Inno (com o `/RELAUNCH` e as escolhas) compila no ISCC de verdade; sem o
+    /// Inno Setup na máquina, pula.
+    #[test]
+    fn the_inno_script_compiles_with_iscc() {
+        let Some(iscc) = iscc() else {
+            eprintln!("sem o Inno Setup: pulado");
+            return;
+        };
+        let base = std::env::temp_dir().join(format!("aylis_iscc_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let mut project = aylis_project::create(&base.join("proj"), "Loja", aylis_project::Language::Rust).unwrap();
+        project.publish.windows.run_after_install = false;
+        let exe = base.join("loja.exe");
+        std::fs::write(&exe, b"MZ").unwrap();
+        let out = base.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        let p = Plan::new(&project, &exe, &[]);
+        let script = base.join("instalador.iss");
+        std::fs::write(&script, format!("\u{feff}{}", inno_script(&p, &out, "6F1D2C3B-0000-4000-8000-000000000001"))).unwrap();
+        let run = Command::new(&iscc).arg("/Qp").arg(&script).output().unwrap();
+        let log = format!("{}{}", String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr));
+        assert!(run.status.success(), "{log}");
+        assert!(out.join(&p.out_name).is_file(), "o instalador: {log}");
         let _ = std::fs::remove_dir_all(&base);
     }
 }

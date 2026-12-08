@@ -5,6 +5,9 @@ type aylisTabItem struct{ aylis.Component }
 func (c aylisTabItem) Caption() string { return asText(c.Get("caption")) }
 func (c aylisTabItem) SetCaption(v string) { c.Set("caption", v) }
 
+func (c aylisTabItem) TabVisible() bool { return asBool(c.Get("tab_visible")) }
+func (c aylisTabItem) SetTabVisible(v bool) { c.Set("tab_visible", v) }
+
 func (c aylisTabItem) OnShow() string { return asText(c.Get("on_show")) }
 func (c aylisTabItem) SetOnShow(v string) { c.Set("on_show", v) }
 
@@ -65,6 +68,15 @@ func (c aylisTabItem) SetDraggable(v bool) { c.Set("draggable", v) }
 func (c aylisTabItem) AcceptsDrops() bool { return asBool(c.Get("accepts_drops")) }
 func (c aylisTabItem) SetAcceptsDrops(v bool) { c.Set("accepts_drops", v) }
 
+func (c aylisTabItem) DropOutline() bool { return asBool(c.Get("drop_outline")) }
+func (c aylisTabItem) SetDropOutline(v bool) { c.Set("drop_outline", v) }
+
+func (c aylisTabItem) AcceptsFiles() bool { return asBool(c.Get("accepts_files")) }
+func (c aylisTabItem) SetAcceptsFiles(v bool) { c.Set("accepts_files", v) }
+
+func (c aylisTabItem) CapturesZoomWheel() bool { return asBool(c.Get("captures_zoom_wheel")) }
+func (c aylisTabItem) SetCapturesZoomWheel(v bool) { c.Set("captures_zoom_wheel", v) }
+
 func (c aylisTabItem) DragData() string { return asText(c.Get("drag_data")) }
 func (c aylisTabItem) SetDragData(v string) { c.Set("drag_data", v) }
 
@@ -124,6 +136,9 @@ func (c aylisTabItem) SetSelfAlign(v SelfAlign) { c.Set("self_align", string(v))
 
 func (c aylisTabItem) AutoSize() bool { return asBool(c.Get("auto_size")) }
 func (c aylisTabItem) SetAutoSize(v bool) { c.Set("auto_size", v) }
+
+func (c aylisTabItem) AutoWidth() bool { return asBool(c.Get("auto_width")) }
+func (c aylisTabItem) SetAutoWidth(v bool) { c.Set("auto_width", v) }
 
 func (c aylisTabItem) ColumnSpan() int64 { return int64(asNumber(c.Get("column_span"))) }
 func (c aylisTabItem) SetColumnSpan(v int64) { c.Set("column_span", v) }
@@ -203,6 +218,12 @@ func (c aylisTabItem) SetAccessibleName(v string) { c.Set("accessible_name", v) 
 func (c aylisTabItem) PopupMenu() *aylis.Component { return c.GetRef("popup_menu") }
 func (c aylisTabItem) SetPopupMenu(v aylis.Ref) { c.SetRef("popup_menu", v) }
 
+func (c aylisTabItem) HoverCard() *aylis.Component { return c.GetRef("hover_card") }
+func (c aylisTabItem) SetHoverCard(v aylis.Ref) { c.SetRef("hover_card", v) }
+
+func (c aylisTabItem) HoverDelay() float64 { return asNumber(c.Get("hover_delay")) }
+func (c aylisTabItem) SetHoverDelay(v float64) { c.Set("hover_delay", v) }
+
 func (c aylisTabItem) OnClick() string { return asText(c.Get("on_click")) }
 func (c aylisTabItem) SetOnClick(v string) { c.Set("on_click", v) }
 
@@ -259,3 +280,17 @@ func (c aylisTabItem) SetOnDragDrop(v string) { c.Set("on_drag_drop", v) }
 
 func (c aylisTabItem) OnDragEnd() string { return asText(c.Get("on_drag_end")) }
 func (c aylisTabItem) SetOnDragEnd(v string) { c.Set("on_drag_end", v) }
+
+func (c aylisTabItem) OnFilesEnter() string { return asText(c.Get("on_files_enter")) }
+func (c aylisTabItem) SetOnFilesEnter(v string) { c.Set("on_files_enter", v) }
+
+func (c aylisTabItem) OnFilesOver() string { return asText(c.Get("on_files_over")) }
+func (c aylisTabItem) SetOnFilesOver(v string) { c.Set("on_files_over", v) }
+
+func (c aylisTabItem) OnFilesLeave() string { return asText(c.Get("on_files_leave")) }
+func (c aylisTabItem) SetOnFilesLeave(v string) { c.Set("on_files_leave", v) }
+
+func (c aylisTabItem) OnFilesDrop() string { return asText(c.Get("on_files_drop")) }
+func (c aylisTabItem) SetOnFilesDrop(v string) { c.Set("on_files_drop", v) }
+func (c aylisTabItem) ContentHeight(width float64) float64 { return asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "content_height", "args": []any{width}})) }
+func (c aylisTabItem) BeginDragFiles(paths []string) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "begin_drag_files", "args": []any{strings.Join(paths, ";")}}) }

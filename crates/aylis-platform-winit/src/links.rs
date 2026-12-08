@@ -18,11 +18,16 @@ impl LinkService for DesktopLinks {
         open(app, true)
     }
 
-    // Windows: a folha "Compartilhar" do sistema. macOS e Linux: ainda não (o macOS pede um
-    // Mac; o Linux não tem um portal de compartilhar padrão).
+    // Windows: a folha "Compartilhar" do sistema. Linux: os portais mais perto dela (o
+    // `OpenURI` com a escolha do app, o `Email`: `linux_session`). macOS: ainda não (pede um Mac).
     #[cfg(windows)]
     fn share(&mut self, text: &str, files: &[String]) -> Result<(), String> {
         crate::share_windows::share(text, files)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn share(&mut self, text: &str, files: &[String]) -> Result<(), String> {
+        crate::linux_session::share(text, files)
     }
 
     #[cfg(windows)]

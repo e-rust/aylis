@@ -88,6 +88,21 @@ fn not_knowing_where_repaints_the_whole_window() {
     assert_eq!(ui.take_damage(form), None);
 }
 
+/// O quadro pedido sem nada marcado (o mouse no fundo, uma animação que ainda não mexeu em
+/// nada) não pinta nada; antes era a janela inteira. O pedido sem dizer onde continua inteiro.
+#[test]
+fn a_frame_without_marks_paints_nothing() {
+    let (mut ui, form, child) = setup();
+    let frame = ui.take_frame(form);
+    assert!(frame.is_empty(), "nada marcado: {frame:?}");
+    assert_eq!(frame.bounds(), None);
+    ui.request_repaint();
+    assert_eq!(ui.take_frame(form), FrameDamage::Whole, "pedido sem dizer onde");
+    ui.damage(child);
+    assert!(!ui.take_frame(form).is_empty(), "o controle marcado");
+    assert!(ui.take_frame(form).is_empty(), "já atendido");
+}
+
 #[test]
 fn a_translated_control_repaints_where_it_was_and_where_it_is() {
     let (mut ui, form, child) = setup();

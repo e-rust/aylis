@@ -192,5 +192,74 @@
       "quadro_ms": 170.87,
       "set_data_ms": 106.06
     }
+  ],
+  "empilhada_area_depois": [
+    {
+      "operacoes": 23,
+      "pontos": 10000,
+      "primeiro_quadro_ms": 61.98,
+      "quadro_ms": 59.26,
+      "set_data_ms": 2.28
+    },
+    {
+      "operacoes": 23,
+      "pontos": 100000,
+      "primeiro_quadro_ms": 41.2,
+      "quadro_ms": 35.27,
+      "set_data_ms": 13.3
+    },
+    {
+      "operacoes": 23,
+      "pontos": 1000000,
+      "primeiro_quadro_ms": 88.47,
+      "quadro_ms": 37.1,
+      "set_data_ms": 129.07
+    }
+  ],
+  "empilhada_barras_depois": [
+    {
+      "operacoes": 12506,
+      "pontos": 10000,
+      "primeiro_quadro_ms": 9.44,
+      "quadro_ms": 8.56,
+      "set_data_ms": 1.5
+    },
+    {
+      "operacoes": 13910,
+      "pontos": 100000,
+      "primeiro_quadro_ms": 12.47,
+      "quadro_ms": 6.99,
+      "set_data_ms": 13.91
+    },
+    {
+      "operacoes": 14057,
+      "pontos": 1000000,
+      "primeiro_quadro_ms": 58.35,
+      "quadro_ms": 7.18,
+      "set_data_ms": 134.15
+    }
+  ],
+  "misto_numerico_depois": [
+    {
+      "operacoes": 423,
+      "pontos": 10000,
+      "primeiro_quadro_ms": 5.98,
+      "quadro_ms": 5.54,
+      "set_data_ms": 1.08
+    },
+    {
+      "operacoes": 423,
+      "pontos": 100000,
+      "primeiro_quadro_ms": 6.95,
+      "quadro_ms": 5.33,
+      "set_data_ms": 9.46
+    },
+    {
+      "operacoes": 423,
+      "pontos": 1000000,
+      "primeiro_quadro_ms": 15.16,
+      "quadro_ms": 5.53,
+      "set_data_ms": 91.9
+    }
   ]
 }

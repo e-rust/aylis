@@ -73,6 +73,8 @@ mod win_audio;
 mod microphone;
 pub mod output;
 mod sound;
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+mod ringtone;
 #[cfg(target_vendor = "apple")]
 pub mod avf;
 mod components;
@@ -131,6 +133,11 @@ pub fn register(ui: &mut Ui) {
     ui.register_class::<AudioSpectrum>("Media");
     ui.register_class::<VideoScope>("Media");
     ui.register_class::<MediaSession>("Media");
+    // O toque do `WakeAppAction` no desktop (o que o sistema já instalou fica).
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    if ui.services_mut().ringtone.is_none() {
+        ui.services_mut().ringtone = Some(Box::new(ringtone::DesktopRingtone::default()));
+    }
 }
 
 /// Começa a tocar os players com `autoplay` (o `aylis::Application` chama ao abrir). Os

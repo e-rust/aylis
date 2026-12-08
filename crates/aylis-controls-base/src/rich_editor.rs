@@ -13,7 +13,7 @@ use std::rc::Rc;
 
 use aylis_core::{
     Brush, Canvas, Color, Component, ComponentId, ControlBase, CursorShape, EventArgs, EventCtx, FontWeight, Key, KeyEvent, PaintCtx,
-    PointF, PointerButton, PointerEvent, PropValue, RectF, Stroke, TextAlign, TextStyle, Trimming, Ui, WheelEvent, properties,
+    PointF, PointerButton, PointerEvent, PointerKind, PropValue, RectF, Stroke, TextAlign, TextStyle, Trimming, Ui, WheelEvent, properties,
 };
 
 use aylis_core::messages::t;
@@ -780,6 +780,10 @@ type Snapshot = (Doc, usize, usize);
 /// Sem seleção, o negrito (e os outros) vale para o que for digitado em seguida. O link pede
 /// o endereço num campo em cima da barra (Enter grava, Esc desiste); num link, o botão tira
 /// o link.
+///
+/// O botão direito e o toque longo abrem o menu de texto dos campos (Recortar, Copiar,
+/// Colar, Selecionar tudo; `text_menu` desliga), e a seleção feita pelo toque ganha as alças
+/// nas pontas, como no `Edit` e no `Memo`.
 pub struct RichEditor {
     pub base: ControlBase,
     /// O conteúdo em HTML (lido e escrito; muda a cada edição).
@@ -791,6 +795,25 @@ pub struct RichEditor {
     pub placeholder: String,
     /// Só leitura: dá para selecionar e copiar, mas não editar.
     pub read_only: bool,
+    /// O menu de texto (Recortar, Copiar, Colar, Selecionar tudo) no botão direito e no
+    /// toque longo, quando nem o editor nem um pai tem `popup_menu`. Ligado por padrão.
+    pub text_menu: bool,
+    /// O `PopupMenu` do menu de texto (filho do editor, refeito a cada abertura).
+    menu: Option<ComponentId>,
+    /// O menu de texto está aberto: a seleção fica à vista e as alças também.
+    menu_open: bool,
+    /// A seleção veio do toque (o toque longo): as pontas ganham as alças.
+    touch_select: bool,
+    /// As áreas de toque das alças na última pintura (começo, fim), locais.
+    handles: Cell<Option<(RectF, RectF)>>,
+    /// Arrastando uma alça: qual (`true`, a do começo) e o `pan_on_touch` de antes.
+    handle_drag: Option<(bool, bool)>,
+    /// Até quando a alça única do cursor fica à vista depois de um toque.
+    caret_handle_until: f64,
+    /// A área de toque da alça do cursor na última pintura, local.
+    caret_handle: Cell<Option<RectF>>,
+    /// Arrastando a alça do cursor: o `pan_on_touch` de antes.
+    caret_drag: Option<bool>,
     doc: Doc,
     caret: usize,
     anchor: usize,
@@ -834,6 +857,15 @@ impl Default for RichEditor {
             toolbar: DEFAULT_TOOLBAR.into(),
             placeholder: "Digite aqui…".into(),
             read_only: false,
+            text_menu: true,
+            menu: None,
+            menu_open: false,
+            touch_select: false,
+            handles: Cell::new(None),
+            handle_drag: None,
+            caret_handle_until: 0.0,
+            caret_handle: Cell::new(None),
+            caret_drag: None,
             doc: Doc::default(),
             caret: 0,
             anchor: 0,
@@ -1577,6 +1609,75 @@ impl RichEditor {
         let (tools, _) = self.toolbar_layout(self.local_rect().width);
         tools.iter().position(|(name, r)| *name != "|" && r.contains(p))
     }
+
+    fn has_selection(&self) -> bool {
+        self.caret != self.anchor
+    }
+
+    /// O pé (y local) da linha da tela onde fica o índice, e a altura dela.
+    fn line_bottom(&self, ui: &Ui, index: usize) -> (f32, f32) {
+        let content = self.content_rect(self.local_rect());
+        let layout = self.layout_ui(ui);
+        let l = &layout.lines[visual_line_of(&layout, index)];
+        (content.y + l.y + l.height - self.scroll.get(), l.height)
+    }
+
+    /// O menu de texto dos campos (o mesmo do `Edit` e do `Memo`, `text_menu.rs`). No toque,
+    /// a palavra sob o dedo é selecionada, com as alças, e o menu abre embaixo da linha.
+    fn open_text_menu(&mut self, ctx: &mut EventCtx<'_>, at: PointF, touch: bool) -> bool {
+        if !self.text_menu {
+            return false;
+        }
+        // Na barra de ferramentas, não.
+        let (_, bar) = self.toolbar_layout(self.local_rect().width);
+        if at.y < bar {
+            return false;
+        }
+        self.dragging = false;
+        let index = self.index_at(ctx.ui, at);
+        if touch && self.doc.len() > 0 {
+            let (a, b) = self.word_bounds(index);
+            self.select(a, b);
+        }
+        self.touch_select = touch && self.has_selection();
+        self.caret_handle_until = 0.0;
+        let menu = crate::text_menu::menu_slot(ctx, &mut self.menu);
+        let what = crate::text_menu::TextMenu { selected: self.has_selection(), has_text: self.doc.len() > 0, read_only: self.read_only, password: false };
+        crate::text_menu::add_text_items(ctx.ui, menu, ctx.id, what, Self::menu_closed);
+        // No toque, embaixo da linha da ponta de baixo da seleção (com as alças); no mouse, no
+        // clique.
+        let at = if touch {
+            let (bottom, _) = self.line_bottom(ctx.ui, self.selection().1);
+            PointF::new(at.x, bottom + crate::text_menu::BELOW_HANDLES)
+        } else {
+            at
+        };
+        self.menu_open = true;
+        crate::text_menu::popup(ctx, menu, at, self.base.bounds(), Self::menu_closed);
+        ctx.repaint();
+        true
+    }
+
+    /// O menu de texto fechou: sem o foco, as alças somem.
+    fn menu_closed(ui: &mut Ui, id: ComponentId) {
+        let focused = ui.focused(ui.root_of(id)) == Some(id);
+        if let Some(editor) = ui.get_mut::<RichEditor>(id) {
+            editor.menu_open = false;
+            if !focused {
+                editor.touch_select = false;
+            }
+        }
+    }
+
+    /// A alça do cursor cabe aqui: há texto, dá para editar e não há seleção nem menu aberto.
+    fn caret_handle_allowed(&self) -> bool {
+        self.doc.len() > 0 && !self.read_only && !self.has_selection() && !self.touch_select && !self.menu_open
+    }
+
+    /// A alça do cursor está à vista em `now` (arrastando, sempre).
+    fn caret_handle_visible(&self, now: f64) -> bool {
+        self.caret_drag.is_some() || (now < self.caret_handle_until && self.caret_handle_allowed())
+    }
 }
 
 impl Component for RichEditor {
@@ -1602,19 +1703,46 @@ impl Component for RichEditor {
             && matches!(event.key, Key::Enter | Key::Up | Key::Down | Key::Left | Key::Right | Key::Home | Key::End | Key::Backspace | Key::Delete)
     }
 
+    fn context_menu(&mut self, ctx: &mut EventCtx<'_>, at: PointF, touch: bool) -> bool {
+        self.open_text_menu(ctx, at, touch)
+    }
+
+    // As alças da seleção pelo toque podem passar da borda de baixo: o dedo as pega.
+    fn hit_slop(&self) -> f32 {
+        if self.handles.get().is_some() || self.caret_handle.get().is_some() { crate::text_menu::HANDLE_REACH } else { 0.0 }
+    }
+
+    fn contains_point(&self, local: PointF, size: aylis_core::SizeF) -> bool {
+        let inside = local.x >= 0.0 && local.y >= 0.0 && local.x < size.width && local.y < size.height;
+        inside || crate::text_menu::handle_at(self.handles.get(), local).is_some() || crate::text_menu::caret_handle_at(self.caret_handle.get(), local)
+    }
+
     properties! {
         overscroll: aylis_core::Overscroll => "Behavior",
         html: String => "Data",
         toolbar: String as List => "Appearance",
         placeholder: String => "Appearance",
-        read_only: bool => "Behavior";
+        read_only: bool => "Behavior",
+        text_menu: bool => "Behavior";
         events: on_change: String;
         on_set: after_set
     }
 
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        // Shift+Insert, Ctrl+Insert e Shift+Delete: os atalhos antigos de colar, copiar e recortar.
+        if let Some(alias) = crate::text_menu::clipboard_alias(event, self.has_selection()) {
+            return self.key_down(ctx, &alias);
+        }
         let shift = event.modifiers.shift;
         let ctrl = event.modifiers.ctrl || event.modifiers.meta;
+        // Do teclado (o físico ou o do menu): as alças do toque saem, menos no Ctrl+A e no
+        // Ctrl+C (a seleção continua a mesma); a do cursor sai com qualquer tecla.
+        if !(matches!(event.key, Key::Char('a' | 'c')) && ctrl) {
+            self.touch_select = false;
+        }
+        if !matches!(event.key, Key::Shift | Key::Control | Key::Alt | Key::Meta) {
+            self.caret_handle_until = 0.0;
+        }
         let mut changed = false;
         let keep_goal = matches!(event.key, Key::Up | Key::Down);
         match event.key {
@@ -1685,6 +1813,8 @@ impl Component for RichEditor {
 
     fn text_input(&mut self, ctx: &mut EventCtx<'_>, text: &str) {
         self.goal_x = None;
+        self.touch_select = false;
+        self.caret_handle_until = 0.0;
         if self.insert(text) {
             self.changed(ctx);
         }
@@ -1695,6 +1825,29 @@ impl Component for RichEditor {
         if event.button != PointerButton::Primary {
             return;
         }
+        // O dedo numa alça: arrasta aquela ponta da seleção (sem rolar o texto).
+        if event.kind == PointerKind::Touch
+            && let Some(start) = crate::text_menu::handle_at(self.handles.get(), event.position)
+        {
+            let (a, b) = self.selection();
+            (self.anchor, self.caret) = if start { (b, a) } else { (a, b) };
+            let pan = self.base.pan_on_touch();
+            self.base.set_pan_on_touch(false);
+            self.handle_drag = Some((start, pan));
+            ctx.set_handled();
+            return;
+        }
+        // O dedo na alça do cursor: arrasta o cursor, sem selecionar (nem rolar o texto).
+        if event.kind == PointerKind::Touch && self.caret_handle_visible(ctx.ui.time()) && crate::text_menu::caret_handle_at(self.caret_handle.get(), event.position) {
+            let pan = self.base.pan_on_touch();
+            self.base.set_pan_on_touch(false);
+            self.caret_drag = Some(pan);
+            ctx.set_handled();
+            ctx.repaint();
+            return;
+        }
+        self.caret_handle_until = 0.0;
+        self.touch_select = false;
         if let Some(i) = self.tool_at(event.position) {
             let (tools, _) = self.toolbar_layout(self.local_rect().width);
             let name = tools[i].0.to_string();
@@ -1729,6 +1882,20 @@ impl Component for RichEditor {
     }
 
     fn pointer_move(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        // As alças: o dedo fica na bolinha, embaixo da linha; a ponta é a da linha de cima dele.
+        if self.handle_drag.is_some() || self.caret_drag.is_some() {
+            let (_, height) = self.line_bottom(ctx.ui, self.caret);
+            let index = self.index_at(ctx.ui, PointF::new(event.position.x, event.position.y - height));
+            if let Some((start, _)) = self.handle_drag {
+                self.caret = crate::text_menu::drag_handle(self.anchor, index, start, self.doc.len());
+            } else {
+                self.move_to(index, false);
+            }
+            self.goal_x = None;
+            self.blink_start = ctx.ui.time();
+            ctx.repaint();
+            return;
+        }
         if self.dragging {
             let index = self.index_at(ctx.ui, event.position);
             if index != self.caret {
@@ -1746,8 +1913,22 @@ impl Component for RichEditor {
         self.cursor.show(&mut self.base, tool);
     }
 
-    fn pointer_up(&mut self, _ctx: &mut EventCtx<'_>, _event: &PointerEvent) {
-        self.dragging = false;
+    fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        let placed = std::mem::take(&mut self.dragging);
+        if let Some((_, pan)) = self.handle_drag.take() {
+            self.base.set_pan_on_touch(pan);
+        }
+        // Depois de um toque (ou do arrasto da alça), sem seleção: a alça do cursor aparece e
+        // some sozinha, como no `Memo`.
+        let dragged = self.caret_drag.take();
+        if let Some(pan) = dragged {
+            self.base.set_pan_on_touch(pan);
+        }
+        let tapped = placed && event.kind == PointerKind::Touch && event.button == PointerButton::Primary;
+        if (dragged.is_some() || tapped) && self.caret_handle_allowed() {
+            self.caret_handle_until = ctx.ui.time() + crate::text_menu::CARET_HANDLE_SECONDS;
+            ctx.repaint();
+        }
     }
 
     fn pointer_leave(&mut self, ctx: &mut EventCtx<'_>) {
@@ -1777,6 +1958,10 @@ impl Component for RichEditor {
 
     fn focus_exit(&mut self, ctx: &mut EventCtx<'_>) {
         self.dragging = false;
+        if !self.menu_open {
+            self.touch_select = false;
+        }
+        self.caret_handle_until = 0.0;
         ctx.repaint();
     }
 
@@ -1916,6 +2101,53 @@ impl Component for RichEditor {
             canvas.fill_rect(RectF::new(r.right() - 6.0, y, 3.0, thumb), 1.5, &Brush::Solid(muted.with_opacity(0.45)));
         }
         canvas.restore();
+
+        // As alças da seleção feita pelo toque, embaixo das pontas (só as que estão à vista),
+        // por cima de tudo do form: podem passar da borda (o mesmo desenho do `Edit`/`Memo`).
+        let visible = |bottom: f32| bottom > content.y && bottom <= content.bottom() + 1.0;
+        let end_at = |i: usize, end: bool| {
+            // A ponta do fim fica na linha do último caractere selecionado (não no começo da
+            // linha de baixo, numa quebra).
+            let l = &layout.lines[if end && i > 0 { visual_line_of(&layout, i - 1) } else { visual_line_of(&layout, i) }];
+            let bottom = content.y + l.y + l.height - scroll;
+            (content.x + Self::caret_x(l, i), bottom, visible(bottom))
+        };
+        let handles = ((focused || self.menu_open) && self.touch_select && sa < sb && !ctx.state.disabled)
+            .then(|| (end_at(sa, false), end_at(sb, true)))
+            .filter(|(a, b)| a.2 || b.2);
+        self.handles.set(handles.map(|(a, b)| {
+            let (mut start, mut end) = crate::text_menu::handle_rects(a.0, a.1, b.0, b.1);
+            // A que está fora da vista não pega o dedo.
+            if !a.2 {
+                start = RectF::default();
+            }
+            if !b.2 {
+                end = RectF::default();
+            }
+            (start, end)
+        }));
+        let primary = ctx.theme.color("primary");
+        if let Some((a, b)) = handles {
+            ctx.overlay(move |c| {
+                for (x, bottom, shown) in [a, b] {
+                    if shown {
+                        crate::text_menu::draw_handle(c, x, bottom, primary);
+                    }
+                }
+            });
+        }
+        // A alça única do cursor, depois de um toque: some sozinha no prazo (um quadro pedido
+        // para a hora, sem repintar enquanto isso).
+        let caret_handle = (focused && !ctx.state.disabled && self.caret_handle_visible(ctx.time))
+            .then(|| (content.x + Self::caret_x(cl, self.caret), content.y + cl.y + cl.height - scroll))
+            .filter(|&(_, bottom)| visible(bottom));
+        self.caret_handle.set(caret_handle.map(|(x, bottom)| crate::text_menu::caret_handle_rect(x, bottom)));
+        if let Some((x, bottom)) = caret_handle {
+            if self.caret_drag.is_none() {
+                ctx.request_frame_at(self.caret_handle_until);
+            }
+            ctx.overlay(move |c| crate::text_menu::draw_caret_handle(c, x, bottom, primary));
+        }
     }
 }
 

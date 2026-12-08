@@ -940,9 +940,10 @@ mod tests {
         state.borrow_mut().project.as_mut().unwrap().platforms.clear();
         state.borrow_mut().run_target = Target::Desktop;
         assert_eq!(project_targets(&state.borrow()), Target::available(Language::Rust));
-        // Outra linguagem: só o desktop.
+        // Outra linguagem: o desktop (e o WSL num Windows).
         state.borrow_mut().project.as_mut().unwrap().language = Language::Python;
-        assert_eq!(project_targets(&state.borrow()), vec![Target::Desktop]);
+        let expected = if cfg!(windows) { vec![Target::Desktop, Target::Linux] } else { vec![Target::Desktop] };
+        assert_eq!(project_targets(&state.borrow()), expected);
     }
 
     #[test]

@@ -26,6 +26,15 @@ fn target_dir() -> PathBuf {
     Path::new(env!("CARGO_TARGET_TMPDIR")).parent().unwrap().to_path_buf()
 }
 
+/// Compila o `aylis-host` desta versão do código. Sem as variáveis de pacote que o cargo (ou o
+/// `test-all`) pôs neste teste: o build script do `ring` as rastreia, e o cargo daqui relinkava
+/// metade do workspace a cada rodada (`process::without_package_env`).
+fn build_host() -> std::process::ExitStatus {
+    let mut cargo = Command::new("cargo");
+    aylis_tools::process::without_package_env(&mut cargo);
+    cargo.current_dir(root()).args(["build", "-q", "-p", "aylis-host"]).status().unwrap()
+}
+
 fn project(app: &str) -> Project {
     Project::open(root().join("examples").join(app).join(format!("{app}.aylisproj"))).unwrap()
 }
@@ -47,7 +56,7 @@ fn every_app_has_all_languages_and_nothing_to_port() {
 #[ignore]
 fn the_same_script_gives_the_same_state_in_every_language() {
     // O aylis-host do teste tem de ser o desta versão do código.
-    let status = Command::new("cargo").current_dir(root()).args(["build", "-q", "-p", "aylis-host"]).status().unwrap();
+    let status = build_host();
     assert!(status.success(), "não compilou o aylis-host");
     let host = target_dir().join("debug").join(aylis_tools::env::exe("aylis-host"));
     let output = std::env::temp_dir().join(format!("aylis_apps_{}", std::process::id()));
@@ -89,7 +98,7 @@ fn processamento_assincrono_runs_the_work_in_a_thread() {
     if aylis_tools::hostlang::find(Language::Pascal).is_err() {
         return eprintln!("ProcessamentoAssincrono: sem o Free Pascal, pulado");
     }
-    let status = Command::new("cargo").current_dir(root()).args(["build", "-q", "-p", "aylis-host"]).status().unwrap();
+    let status = build_host();
     assert!(status.success(), "não compilou o aylis-host");
     let host = target_dir().join("debug").join(aylis_tools::env::exe("aylis-host"));
     let output = std::env::temp_dir().join(format!("aylis_processamento_{}", std::process::id()));
@@ -117,4 +126,97 @@ fn remove_saved() -> std::io::Result<()> {
         let _ = std::fs::remove_file(paint.join(language.folder()).join("script-paint.png"));
     }
     Ok(())
+}
+
+/// O tempo do backend em todas as linguagens (item 38, 3b): o roteiro da Calculadora com
+/// `"profile"` grava os tempos dos handlers ao lado do estado (`estado.handlers.json`). Nas
+/// linguagens do `aylis-host`, a tela mede cada evento do envio até o `done` do cliente. Os
+/// mesmos handlers, o mesmo número de vezes, em todas.
+#[test]
+#[ignore]
+fn the_profile_measures_the_handlers_in_every_language() {
+    let status = build_host();
+    assert!(status.success(), "não compilou o aylis-host");
+    let host = target_dir().join("debug").join(aylis_tools::env::exe("aylis-host"));
+    let output = std::env::temp_dir().join(format!("aylis_apps_profile_{}", std::process::id()));
+    std::fs::create_dir_all(&output).unwrap();
+    // O roteiro da Calculadora com o rastro, sem mexer no arquivo do exemplo.
+    let text = std::fs::read_to_string(root().join("examples/scripts/calculadora.json")).unwrap();
+    let mut value: serde_json::Value = serde_json::from_str(&text).unwrap();
+    value["profile"] = serde_json::Value::Bool(true);
+    let script = output.join("calculadora-profile.json");
+    std::fs::write(&script, value.to_string()).unwrap();
+    let mut reference: Option<(String, Vec<(String, u64)>)> = None;
+    let mut failures = Vec::new();
+    for language in Language::ALL {
+        let project = project("Calculadora").with_language(language);
+        if language != Language::Rust && language != Language::Python && aylis_tools::hostlang::find(language).is_err() {
+            eprintln!("Calculadora em {}: sem as ferramentas da linguagem, pulado", language.name());
+            continue;
+        }
+        let file = output.join(format!("calculadora-{}.json", language.folder()));
+        if let Err(e) = aylis_tools::run::script(&project, &script, &file, Some(host.clone()), &Control::new(), &mut |_| {}) {
+            failures.push(format!("{}: {e}", language.name()));
+            continue;
+        }
+        let times: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(file.with_extension("handlers.json")).unwrap_or_default()).unwrap_or_default();
+        let counts: Vec<(String, u64)> = times["handlers"].as_object().map(|h| h.iter().map(|(name, t)| (name.clone(), t["count"].as_u64().unwrap_or(0))).collect()).unwrap_or_default();
+        if counts.is_empty() {
+            failures.push(format!("{}: nenhum handler medido ({times})", language.name()));
+            continue;
+        }
+        match &reference {
+            None => reference = Some((language.name().to_string(), counts)),
+            Some((name, r)) if *r != counts => failures.push(format!("{}: handlers diferentes de {name}\n{r:?}\n{counts:?}", language.name())),
+            Some(_) => eprintln!("Calculadora em {}: os mesmos handlers", language.name()),
+        }
+    }
+    let _ = std::fs::remove_dir_all(&output);
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
+/// "Executar com cobertura" (item 38, 4c) pelo roteiro da Calculadora: em cada linguagem com
+/// ferramenta de cobertura na máquina, as linhas que rodaram vão para
+/// `.aylis/line-coverage.json`, com algum fonte do app e linhas que rodaram. Java e Free Pascal
+/// não têm ferramenta; Rust precisa do `llvm-tools`; C#, do `dotnet-coverage`; C++, do clang.
+#[test]
+#[ignore]
+fn the_coverage_marks_the_lines_that_ran() {
+    use aylis_tools::line_coverage;
+    let status = build_host();
+    assert!(status.success(), "não compilou o aylis-host");
+    let host = target_dir().join("debug").join(aylis_tools::env::exe("aylis-host"));
+    let output = std::env::temp_dir().join(format!("aylis_apps_coverage_{}", std::process::id()));
+    std::fs::create_dir_all(&output).unwrap();
+    let script = root().join("examples/scripts/calculadora.json");
+    let mut failures = Vec::new();
+    for language in Language::ALL {
+        if line_coverage::unsupported(language).is_some() {
+            continue;
+        }
+        let project = project("Calculadora").with_language(language);
+        let file = output.join(format!("calculadora-{}.json", language.folder()));
+        match aylis_tools::run::script_with(&project, &script, &file, Some(host.clone()), true, &Control::new(), &mut |_| {}) {
+            // Sem a ferramenta da linguagem nesta máquina: a mensagem diz o que falta.
+            Err(e) if e.contains("precisa") || e.contains("não encontrado") || e.contains("não traz") => {
+                eprintln!("Calculadora em {}: pulado ({e})", language.name());
+                continue;
+            }
+            Err(e) => {
+                failures.push(format!("{}: {e}", language.name()));
+                continue;
+            }
+            Ok(_) => {}
+        }
+        let report = line_coverage::load(&line_coverage::report_path(&project));
+        let (hit, total) = line_coverage::summary(&report);
+        let code = project.code_dir();
+        if hit == 0 || !report.keys().all(|f| line_coverage::keep(&code, f)) {
+            failures.push(format!("{}: {hit} de {total} linhas, arquivos {:?}", language.name(), report.keys().collect::<Vec<_>>()));
+        } else {
+            eprintln!("Calculadora em {}: {hit} de {total} linhas rodaram", language.name());
+        }
+    }
+    let _ = std::fs::remove_dir_all(&output);
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }

@@ -177,16 +177,21 @@ def desenho_change(aylis, sender: "PaintCanvas"):
     marcar_modificado(aylis)
 
 
-def desenho_pick(aylis, sender: "PaintCanvas", value: "str"):
-    # "#RRGGBB" (cor 1) ou "#RRGGBB2" (cor 2, o botão direito)
-    if value.endswith("2"):
-        frmPaint.btnCor2.fill = Color.hex(value[:-1])
+def desenho_pick(aylis, sender: "PaintCanvas", value: "ColorPick"):
+    # O botão direito pega a cor 2; o esquerdo, a cor 1.
+    if value.secondary:
+        frmPaint.btnCor2.fill = value.color
     else:
-        frmPaint.btnCor1.fill = Color.hex(value)
+        frmPaint.btnCor1.fill = value.color
 
 
-def desenho_cursor(aylis, sender: "PaintCanvas", value: "str"):
-    frmPaint.lblPosicao.text = value + "px" if value else ""
+def desenho_cursor(aylis, sender: "PaintCanvas", value: "PaintCursor"):
+    if not value.inside:
+        frmPaint.lblPosicao.text = ""
+    elif value.resizing:
+        frmPaint.lblPosicao.text = "%d × %dpx" % (value.width, value.height)
+    else:
+        frmPaint.lblPosicao.text = "%d, %dpx" % (value.x, value.y)
 
 
 def abrir_select(aylis, sender: "OpenDialog", value: "list[str]"):

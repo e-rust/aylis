@@ -1,5 +1,21 @@
 {
   "descricao": "Muitos vídeos ao vivo e a entrada (30/11): N VideoPlayer numa grade de 1280 x 800, cada um alimentado por um FrameSink numa thread própria (quadros BGRA de 320 x 180), e 5 cliques com o SendInput na faixa livre de cima. 'apertar'/'soltar': do SendInput ao on_pointer_down/on_pointer_up do form. 'acordes_por_s': o 'waker (bomba)' do AYLIS_WAKE_TRACE (mensagens postadas que acordaram o laço, num segundo típico). 'entrada_ao_quadro': o AYLIS_LATENCY. Direct2D, release, na máquina do autor (AMD RX 9070 XT). 'antes': cada post era um PostMessage, e o trabalho rodava no user_event; 'depois': os acordes se juntam (um pendente até o process_posted), o process_posted roda só o que já estava na fila, e o trabalho espera a entrada (about_to_wait, ou o user_event sem entrada na fila / depois de um quadro). cargo run --release -p aylis-media --example many_videos -- <videos> <fps> 5",
+  "buffers_dos_decodificadores_07_12": {
+    "descricao": "O PixelPool nos decodificadores do Aylis (07/12): o Media Foundation pela CPU (o caminho 'pixels' do texture_bench, decodificando na placa e copiando o quadro) pega o buffer do pool em vez de um Vec novo por quadro. 'antes': o mf.rs do commit d033a451; 'depois': com o pool. Duas rodadas de cada executável, intercaladas duas vezes. 'alocacoes_grandes_por_quadro': as de 1 MB ou mais. make_mp4 hd.mp4 1920 1080 60 10 e 4k.mp4 3840 2160 60 6; texture_bench, release, AMD RX 9070 XT.",
+    "1920x1080": {
+      "antes": { "media_ms": [4.13, 4.48, 4.63, 4.88], "quadros_por_s": [225, 206, 200, 190], "alocacoes_grandes_por_quadro": 1.0 },
+      "depois": { "media_ms": [3.72, 3.82, 4.06, 3.58], "quadros_por_s": [268, 261, 246, 279], "alocacoes_grandes_por_quadro": 0.0 }
+    },
+    "3840x2160": {
+      "antes": { "media_ms": [14.47, 12.83, 13.10, 12.99], "quadros_por_s": [62, 71, 69, 69], "alocacoes_grandes_por_quadro": 1.0 },
+      "depois": { "media_ms": [10.75, 10.24, 9.99, 10.74], "quadros_por_s": [93, 98, 100, 93], "alocacoes_grandes_por_quadro": 0.0 }
+    }
+  },
+  "buffers_do_frame_sink_07_12": {
+    "descricao": "Os buffers dos quadros do app (07/12): o produtor pede o buffer ao FrameSink::buffer (os pixels dos quadros que a tela já soltou voltam ao PixelPool do player) e entrega com push_bgra; 'desligado' (AYLIS_SINK_POOL=0) aloca um Vec novo por quadro, com o mesmo preenchimento. 'alocacoes_grandes_por_s': as de 64 KB ou mais no processo inteiro (um alocador que conta, no exemplo); 'produtor_us_por_quadro': buffer, preenchimento e push na thread que produz, na média. Duas rodadas de cada, intercaladas. many_videos -- 81 30 5, Direct2D, release.",
+    "desligado": { "alocacoes_grandes_por_s": [2412.3, 2424.3], "produtor_us_por_quadro": [97.6, 142.9] },
+    "ligado": { "alocacoes_grandes_por_s": [41.6, 39.3], "produtor_us_por_quadro": [65.1, 92.9] }
+  },
   "antes": {
     "81_videos_15_fps": { "acordes_por_s": 1217, "apertar_p50_ms": 1.22, "apertar_max_ms": 6.63, "soltar_p50_ms": 0.99, "soltar_max_ms": 1.76, "perdidos": 0, "entrada_ao_quadro_p95_ms": 6.19 },
     "81_videos_60_fps": { "acordes_por_s": 4879, "apertar_p50_ms": 2.0, "apertar_max_ms": 8.01, "soltar_p50_ms": 3.19, "soltar_max_ms": 32.0, "perdidos": 0, "entrada_ao_quadro_p95_ms": 10.79 },

@@ -41,6 +41,7 @@ pub mod ibge;
 pub mod translations;
 pub mod jdb_dap;
 pub mod lint;
+pub mod line_coverage;
 pub mod linux_deps;
 pub mod lsp;
 pub mod mcp;
@@ -92,24 +93,51 @@ pub enum Target {
     Ios,
     /// Linux a partir do Windows, pelo WSL (a janela aparece pelo WSLg).
     Linux,
+    /// Windows ARM64 (`aarch64-pc-windows-msvc`) a partir de um Windows: publicar de qualquer um
+    /// (de um x64, compilado de forma cruzada); executar só numa máquina ARM.
+    WindowsArm64,
+}
+
+/// O alvo do Rust do Windows ARM64.
+pub const WINDOWS_ARM64_TRIPLE: &str = "aarch64-pc-windows-msvc";
+
+/// A máquina é um Windows ARM64, mesmo com este programa compilado para x64 (que o Windows ARM
+/// roda emulado): pelo `PROCESSOR_ARCHITECTURE` do sistema, no registro, que é o da máquina e
+/// não o do processo.
+pub fn windows_arm64_machine() -> bool {
+    static ARM: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ARM.get_or_init(|| {
+        if !cfg!(windows) {
+            return false;
+        }
+        if cfg!(target_arch = "aarch64") {
+            return true;
+        }
+        setup::registry_value(r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment", "PROCESSOR_ARCHITECTURE").is_some_and(|v| v.trim().eq_ignore_ascii_case("ARM64"))
+    })
 }
 
 impl Target {
-    pub const ALL: [Target; 5] = [Target::Desktop, Target::Linux, Target::Android, Target::Web, Target::Ios];
+    pub const ALL: [Target; 6] = [Target::Desktop, Target::Linux, Target::WindowsArm64, Target::Android, Target::Web, Target::Ios];
+
+    /// O alvo do Rust (`--target`) quando não é o de quem compila: só o Windows ARM64.
+    pub fn rust_triple(self) -> Option<&'static str> {
+        (self == Target::WindowsArm64).then_some(WINDOWS_ARM64_TRIPLE)
+    }
 
     /// As saídas que fazem sentido para a linguagem do projeto, neste sistema:
-    /// - em Rust, o desktop, o Linux pelo WSL (num Windows), o Android, a web e o iOS (só num
-    ///   Mac, onde o Xcode compila);
-    /// - nas outras linguagens, só o desktop (o código delas roda no computador; no celular
-    ///   e no navegador é a casca da Publicação, ligada a um servidor).
+    /// - em Rust, o desktop, o Linux pelo WSL e o Windows ARM64 (num Windows), o Android, a web
+    ///   e o iOS (só num Mac, onde o Xcode compila);
+    /// - nas outras linguagens, o desktop e o Linux pelo WSL (o código delas roda no computador;
+    ///   no celular e no navegador é a casca da Publicação, ligada a um servidor).
     pub fn available(language: aylis_project::Language) -> Vec<Target> {
         if language != aylis_project::Language::Rust {
-            return vec![Target::Desktop];
+            return [Target::Desktop, Target::Linux].into_iter().filter(|t| *t == Target::Desktop || cfg!(windows)).collect();
         }
         Target::ALL
             .into_iter()
             .filter(|t| match t {
-                Target::Linux => cfg!(windows),
+                Target::Linux | Target::WindowsArm64 => cfg!(windows),
                 Target::Ios => cfg!(target_os = "macos"),
                 _ => true,
             })
@@ -120,6 +148,7 @@ impl Target {
         match self {
             Target::Desktop => desktop_name(),
             Target::Linux => "Linux (WSL)",
+            Target::WindowsArm64 => "Windows ARM64",
             Target::Android => "Android",
             Target::Web => "Navegador (web)",
             Target::Ios => "iOS",
@@ -142,12 +171,14 @@ impl Target {
             Target::Web => "web",
             Target::Ios => "ios",
             Target::Linux => "linux",
+            Target::WindowsArm64 => "windows-arm64",
         }
     }
 
     pub fn from_id(id: &str) -> Option<Target> {
         match id.to_lowercase().as_str() {
             "linux" | "wsl" if cfg!(windows) => Some(Target::Linux),
+            "windows-arm64" | "windows-aarch64" | "arm64" if cfg!(windows) => Some(Target::WindowsArm64),
             "desktop" | "windows" | "linux" | "macos" => Some(Target::Desktop),
             "android" | "apk" => Some(Target::Android),
             "web" | "wasm" | "navegador" => Some(Target::Web),

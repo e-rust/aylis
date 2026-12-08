@@ -183,5 +183,8 @@
   "A chave não pode ser vazia.": "Ключ не может быть пустым.",
   "Este aparelho não tem onde guardar os dados do app.": "На этом устройстве негде хранить данные приложения.",
   "O navegador não deixa guardar dados desta página.": "Браузер не разрешает этой странице сохранять данные.",
-  "Não foi possível abrir o instalador: {0}": "Не удалось открыть установщик: {0}"
+  "Não foi possível abrir o instalador: {0}": "Не удалось открыть установщик: {0}",
+  "O app pediu para o computador ficar acordado.": "Приложение попросило компьютер не засыпать.",
+  "nada para compartilhar": "нечего отправить",
+  "o portal de compartilhar recusou o pedido": "портал отправки отклонил запрос"
 }

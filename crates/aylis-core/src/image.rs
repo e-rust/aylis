@@ -146,6 +146,94 @@ pub fn rgba16_to_rgba8(pixels: &[u16]) -> Vec<u8> {
 struct ImageData {
     id: u64,
     source: ImageSource,
+    /// Para onde os pixels voltam quando a imagem morre ([`Image::bgra_in`]).
+    pool: Option<PixelPool>,
+}
+
+impl Drop for ImageData {
+    fn drop(&mut self) {
+        if let Some(pool) = self.pool.take() {
+            if let ImageSource::Rgba { pixels, .. } | ImageSource::Bgra { pixels, .. } = &mut self.source {
+                pool.give(std::mem::take(pixels));
+            }
+        }
+    }
+}
+
+/// Buffers de pixels reaproveitados entre quadros: quem produz um quadro por vez (uma câmera,
+/// um codec, o `FrameSink` do `aylis-media`) pede o buffer com [`PixelPool::take`], escreve
+/// nele e cria a imagem com [`Image::bgra_in`]/[`Image::rgba_in`]; quando a última cópia da
+/// imagem some (a tela trocou de quadro e o renderizador soltou o anterior), os pixels voltam
+/// para cá em vez de voltar ao sistema. Sem isso, cada quadro alocava e soltava um buffer
+/// inteiro (230 KB num 320×180; 8 MB num 1080p).
+///
+/// Guarda só buffers do último tamanho pedido (a troca de resolução solta os outros) e no
+/// máximo `max` deles; o que passa disso volta ao sistema.
+#[derive(Clone)]
+pub struct PixelPool(Arc<Mutex<PoolState>>);
+
+struct PoolState {
+    free: Vec<Vec<u8>>,
+    /// O tamanho, em bytes, do último pedido.
+    len: usize,
+    max: usize,
+    /// Quantos pedidos saíram de um buffer reaproveitado (para os testes e as medições).
+    reused: u64,
+}
+
+impl std::fmt::Debug for PixelPool {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PixelPool")
+    }
+}
+
+impl Default for PixelPool {
+    /// Quatro buffers: o quadro na tela, o que o renderizador ainda segura até a pintura
+    /// seguinte, o que está na fila e o que o produtor está escrevendo.
+    fn default() -> Self {
+        Self::new(4)
+    }
+}
+
+impl PixelPool {
+    /// Um pool que guarda até `max` buffers soltos.
+    pub fn new(max: usize) -> Self {
+        Self(Arc::new(Mutex::new(PoolState { free: Vec::new(), len: 0, max, reused: 0 })))
+    }
+
+    /// Um buffer de `len` bytes. O reaproveitado traz os pixels de um quadro antigo (quem pede
+    /// escreve todos); o novo vem zerado.
+    pub fn take(&self, len: usize) -> Vec<u8> {
+        let mut s = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if s.len != len {
+            s.len = len;
+            s.free.clear();
+        }
+        match s.free.pop() {
+            Some(buffer) => {
+                s.reused += 1;
+                buffer
+            }
+            None => vec![0; len],
+        }
+    }
+
+    fn give(&self, buffer: Vec<u8>) {
+        let mut s = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if buffer.len() == s.len && s.free.len() < s.max {
+            s.free.push(buffer);
+        }
+    }
+
+    /// Quantos pedidos foram atendidos com um buffer reaproveitado.
+    pub fn reused(&self) -> u64 {
+        self.0.lock().map(|s| s.reused).unwrap_or(0)
+    }
+
+    /// Quantos buffers soltos o pool guarda agora.
+    pub fn free_count(&self) -> usize {
+        self.0.lock().map(|s| s.free.len()).unwrap_or(0)
+    }
 }
 
 /// Imagem para [`Canvas::draw_image`](crate::Canvas::draw_image).
@@ -200,8 +288,25 @@ impl Image {
         Self::new(ImageSource::Bgra { width, height, pixels })
     }
 
+    /// Como [`Image::bgra`], com os pixels tirados do `pool` ([`PixelPool::take`]): quando a
+    /// imagem morre, eles voltam para lá.
+    pub fn bgra_in(width: u32, height: u32, pixels: Vec<u8>, pool: &PixelPool) -> Self {
+        debug_assert_eq!(pixels.len(), width as usize * height as usize * 4);
+        Self::with_pool(ImageSource::Bgra { width, height, pixels }, Some(pool.clone()))
+    }
+
+    /// Como [`Image::rgba`], com os pixels tirados do `pool` (veja [`Image::bgra_in`]).
+    pub fn rgba_in(width: u32, height: u32, pixels: Vec<u8>, pool: &PixelPool) -> Self {
+        debug_assert_eq!(pixels.len(), width as usize * height as usize * 4);
+        Self::with_pool(ImageSource::Rgba { width, height, pixels }, Some(pool.clone()))
+    }
+
     fn new(source: ImageSource) -> Self {
-        Self(Arc::new(ImageData { id: NEXT_ID.fetch_add(1, Ordering::Relaxed), source }))
+        Self::with_pool(source, None)
+    }
+
+    fn with_pool(source: ImageSource, pool: Option<PixelPool>) -> Self {
+        Self(Arc::new(ImageData { id: NEXT_ID.fetch_add(1, Ordering::Relaxed), source, pool }))
     }
 
     /// Identificador único (cada imagem criada tem um novo): a chave do cache do canvas.
@@ -356,4 +461,35 @@ pub fn ico_frame_for_size(bytes: &[u8], size: u32) -> Option<Vec<u8>> {
     out.extend_from_slice(&22u32.to_le_bytes());
     out.extend_from_slice(best.3);
     Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pool_gets_the_pixels_back_only_when_the_last_copy_dies() {
+        let pool = PixelPool::new(2);
+        let image = Image::bgra_in(2, 1, pool.take(8), &pool);
+        let copy = image.clone();
+        drop(image);
+        assert_eq!(pool.free_count(), 0, "uma cópia ainda segura os pixels");
+        drop(copy);
+        assert_eq!(pool.free_count(), 1);
+        let again = pool.take(8);
+        assert_eq!((again.len(), pool.reused()), (8, 1));
+    }
+
+    #[test]
+    fn the_pool_keeps_at_most_max_buffers_of_the_last_size() {
+        let pool = PixelPool::new(2);
+        let images: Vec<Image> = (0..4).map(|_| Image::rgba_in(1, 1, pool.take(4), &pool)).collect();
+        drop(images);
+        assert_eq!(pool.free_count(), 2, "o que passa do máximo volta ao sistema");
+        let bigger = pool.take(16);
+        assert_eq!((bigger.len(), pool.free_count()), (16, 0), "a troca de tamanho solta os antigos");
+        // Uma imagem do tamanho antigo que morre depois da troca também não volta.
+        drop(Image::rgba_in(1, 1, vec![0; 4], &pool));
+        assert_eq!(pool.free_count(), 0);
+    }
 }

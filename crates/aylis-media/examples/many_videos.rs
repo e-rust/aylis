@@ -23,6 +23,10 @@
 //! `AYLIS_STACKS=<segundos>`: amostra a pilha da thread da tela (o amostrador do profiler da
 //! IDE, a cada 2 ms) durante esse tempo, depois de 4 s no ar, imprime as funções que mais
 //! aparecem (só nela e com o que ela chama) e fecha.
+//!
+//! `AYLIS_SINK_POOL=0` (07/12): os produtores alocam um buffer novo por quadro, como antes do
+//! `FrameSink::buffer`; a linha `AYLIS_SINK_POOL` diz as alocações grandes por segundo e o custo
+//! de cada quadro na thread que produz.
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(windows)]
@@ -305,6 +309,7 @@ mod windows_main {
 
         // Os vídeos: um quadro de 320×180 a cada `1/fps`, cada um na sua thread.
         let stop = Arc::new(AtomicBool::new(false));
+        let pooled = std::env::var("AYLIS_SINK_POOL").map_or(true, |v| v.trim() != "0");
         for (i, &p) in players.iter().enumerate() {
             let sink = VideoPlayer::sink(&ui, p).expect("o player dá um FrameSink");
             let stop = stop.clone();
@@ -315,8 +320,20 @@ mod windows_main {
                 let mut n = 0u32;
                 while !stop.load(Ordering::Relaxed) {
                     let shade = ((n * 7 + i as u32 * 13) % 255) as u8;
-                    let pixels: Vec<u8> = (0..w * h).flat_map(|_| [shade, 255 - shade, 128, 255]).collect();
-                    sink.push_frame(Frame::bgra(w, h, pixels, n as f64 / fps));
+                    let t0 = Instant::now();
+                    // O buffer do pool (o que a tela soltou) ou, com `AYLIS_SINK_POOL=0`, um novo
+                    // por quadro, como antes de 07/12; o preenchimento é o mesmo nos dois.
+                    let mut pixels = if pooled { sink.buffer(w, h) } else { vec![0u8; (w * h * 4) as usize] };
+                    for px in pixels.chunks_exact_mut(4) {
+                        px.copy_from_slice(&[shade, 255 - shade, 128, 255]);
+                    }
+                    if pooled {
+                        sink.push_bgra(w, h, pixels, n as f64 / fps);
+                    } else {
+                        sink.push_frame(Frame::bgra(w, h, pixels, n as f64 / fps));
+                    }
+                    PRODUCER_NANOS.fetch_add(t0.elapsed().as_nanos() as u64, Ordering::Relaxed);
+                    PRODUCED.fetch_add(1, Ordering::Relaxed);
                     n += 1;
                     next += every;
                     std::thread::sleep(next.saturating_duration_since(Instant::now()));
@@ -443,7 +460,59 @@ mod windows_main {
         if copies > 0 {
             println!("AYLIS_FRAME_COPIES copias={copies} por_segundo={:.1}", copies as f64 / started.elapsed().as_secs_f64());
         }
+        // Os buffers grandes (quadros) alocados e o custo de cada quadro na thread que produz.
+        let secs = started.elapsed().as_secs_f64();
+        let produced = PRODUCED.load(Ordering::Relaxed).max(1);
+        println!(
+            "AYLIS_SINK_POOL pool={} quadros={produced} alocacoes_grandes_por_segundo={:.1} produtor_us_por_quadro={:.1}",
+            if pooled { "ligado" } else { "desligado" },
+            BIG_ALLOCS.load(Ordering::Relaxed) as f64 / secs,
+            PRODUCER_NANOS.load(Ordering::Relaxed) as f64 / produced as f64 / 1000.0,
+        );
         stop.store(true, Ordering::Relaxed);
         Ok(())
+    }
+
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::sync::atomic::AtomicU64;
+
+    /// Os quadros produzidos e o tempo somado das threads que os produzem.
+    static PRODUCED: AtomicU64 = AtomicU64::new(0);
+    static PRODUCER_NANOS: AtomicU64 = AtomicU64::new(0);
+    /// As alocações de 64 KB ou mais (os buffers de quadro; as texturas da placa não passam aqui).
+    static BIG_ALLOCS: AtomicU64 = AtomicU64::new(0);
+
+    struct Counting;
+
+    #[global_allocator]
+    static COUNTING: Counting = Counting;
+
+    // SAFETY: repassa ao alocador do sistema, só contando as alocações grandes.
+    unsafe impl GlobalAlloc for Counting {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            if layout.size() >= 64 * 1024 {
+                BIG_ALLOCS.fetch_add(1, Ordering::Relaxed);
+            }
+            // SAFETY: o mesmo contrato do `alloc` de quem chamou.
+            unsafe { System.alloc(layout) }
+        }
+        unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+            if layout.size() >= 64 * 1024 {
+                BIG_ALLOCS.fetch_add(1, Ordering::Relaxed);
+            }
+            // SAFETY: o mesmo contrato do `alloc_zeroed` de quem chamou.
+            unsafe { System.alloc_zeroed(layout) }
+        }
+        unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+            // SAFETY: o mesmo contrato do `dealloc` de quem chamou.
+            unsafe { System.dealloc(ptr, layout) }
+        }
+        unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+            if new_size >= 64 * 1024 {
+                BIG_ALLOCS.fetch_add(1, Ordering::Relaxed);
+            }
+            // SAFETY: o mesmo contrato do `realloc` de quem chamou.
+            unsafe { System.realloc(ptr, layout, new_size) }
+        }
     }
 }

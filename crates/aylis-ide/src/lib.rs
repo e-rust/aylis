@@ -52,6 +52,7 @@ pub mod instance;
 pub mod intel;
 pub mod jobs;
 pub mod lang;
+pub mod linemarks;
 pub mod lite;
 pub mod live;
 pub mod mdview;

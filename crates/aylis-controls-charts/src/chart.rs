@@ -529,6 +529,33 @@ impl Series {
     }
 }
 
+/// O registro do ponto clicado (o `on_click` do [`Chart`]).
+pub const CHART_CLICK: aylis_core::RecordInfo = aylis_core::RecordInfo {
+    name: "ChartClick",
+    fields: &[
+        ("series", aylis_core::PropKind::Int),
+        ("index", aylis_core::PropKind::Int),
+        ("series_name", aylis_core::PropKind::String),
+        ("label", aylis_core::PropKind::String),
+        ("value", aylis_core::PropKind::Float),
+    ],
+};
+
+/// O que o `on_click` do [`Chart`] leva: a série (a partir de 0) e o índice do ponto, o nome da
+/// série, o rótulo do ponto e o valor. Clicar fora de um ponto: `series` e `index` -1. Na coluna
+/// de um rótulo (linha, barra, área), a série é a primeira visível.
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(default)]
+pub struct ChartClick {
+    pub series: i64,
+    pub index: i64,
+    pub series_name: String,
+    pub label: String,
+    pub value: f64,
+}
+
+crate::records::record_event!(ChartClick, CHART_CLICK);
+
 /// Paleta das séries (a primeira é a cor `primary` do tema).
 const PALETTE: [&str; 7] = ["#F59E0B", "#10B981", "#EF4444", "#8B5CF6", "#06B6D4", "#EC4899", "#84CC16"];
 
@@ -700,6 +727,9 @@ pub struct Chart {
     data_version: u64,
     /// As linhas enormes reduzidas por pixel na última pintura ([`cartesian::Reduced`]).
     reduced: RefCell<Vec<cartesian::Reduced>>,
+    /// A soma ponto a ponto dos empilhados ([`cartesian::Stacks`]), refeita só quando os dados
+    /// ou as séries visíveis mudam.
+    stacks: RefCell<Option<std::rc::Rc<cartesian::Stacks>>>,
     /// As datas dos rótulos (`time_axis`) lidas uma vez por versão dos dados, e se estão todas
     /// lá e em ordem (a linha no eixo de datas pode ser reduzida por pixel).
     times: RefCell<Option<(u64, Times)>>,
@@ -766,6 +796,7 @@ impl Default for Chart {
             published_range: RefCell::new(None),
             data_version: 0,
             reduced: RefCell::new(Vec::new()),
+            stacks: RefCell::new(None),
             times: RefCell::new(None),
         };
         c.sync("series");
@@ -1196,7 +1227,7 @@ impl Component for Chart {
         highlight_index: i64 => "Data",
         border_width: Option<f32> => "Appearance",
         select_range: bool => "Behavior";
-        events: on_hover: i64;
+        events: on_hover: i64, on_click: ChartClick;
         on_set: sync
     }
 
@@ -1290,18 +1321,27 @@ impl Component for Chart {
         }
     }
 
+    /// O `on_click` com o ponto ([`ChartClick`]); fora de um ponto, a série e o índice -1.
     fn click(&mut self, ctx: &mut EventCtx<'_>) {
-        match self.pressed.take() {
+        let click = match self.pressed.take() {
             Some(hit) => {
                 // Na coluna (todas as séries), a série é a primeira visível.
                 let series = if hit.is_column() { self.data.iter().position(|s| !s.hidden).unwrap_or(0) } else { hit.series };
                 self.clicked_series = series as i64;
                 self.clicked_index = hit.index as i64;
-                let name = self.data.get(series).map(|s| s.name.clone()).unwrap_or_default();
-                ctx.fire("on_click", EventArgs::Text(format!("{name};{}", hit.index)));
+                let s = self.data.get(series);
+                ChartClick {
+                    series: series as i64,
+                    index: hit.index as i64,
+                    series_name: s.map(|s| s.name.clone()).unwrap_or_default(),
+                    label: self.data_labels.get(hit.index).cloned().unwrap_or_default(),
+                    // Um valor que o JSON não tem (NaN, infinito) vai como 0.
+                    value: s.and_then(|s| s.values.get(hit.index)).copied().filter(|v| v.is_finite()).unwrap_or(0.0),
+                }
             }
-            None => ctx.fire("on_click", EventArgs::None),
-        }
+            None => ChartClick { series: -1, index: -1, ..Default::default() },
+        };
+        ctx.fire("on_click", EventArgs::Text(serde_json::to_string(&click).unwrap_or_default()));
     }
 
     fn wheel(&mut self, ctx: &mut EventCtx<'_>, event: &WheelEvent) {

@@ -151,6 +151,13 @@ pub struct Edit {
     handle_drag: Option<(bool, bool)>,
     /// As áreas de toque das alças na última pintura (local).
     handles: Cell<Option<(RectF, RectF)>>,
+    /// A alça única do cursor (depois de um toque, sem seleção) fica à vista até este tempo
+    /// (`Ui::time`); 0: escondida.
+    caret_handle_until: f64,
+    /// Arrastando a alça do cursor: o `pan_on_touch` de antes.
+    caret_drag: Option<bool>,
+    /// A área de toque da alça do cursor na última pintura (local).
+    caret_handle: Cell<Option<RectF>>,
     /// O pé da linha do texto na última pintura (as alças e o menu do toque ficam embaixo).
     line_bottom: Cell<f32>,
     /// Onde ficou o "×" na última pintura (local).
@@ -232,6 +239,9 @@ impl Default for Edit {
             touch_select: false,
             handle_drag: None,
             handles: Cell::new(None),
+            caret_handle_until: 0.0,
+            caret_drag: None,
+            caret_handle: Cell::new(None),
             line_bottom: Cell::new(0.0),
             clear_rect: Cell::new(None),
             undo: Vec::new(),
@@ -326,6 +336,16 @@ impl Edit {
 
     fn has_selection(&self) -> bool {
         self.caret != self.anchor
+    }
+
+    /// A alça do cursor cabe aqui: há texto, dá para editar e não há seleção nem menu aberto.
+    fn caret_handle_allowed(&self) -> bool {
+        !self.text.is_empty() && !self.read_only && !self.has_selection() && !self.touch_select && !self.menu_open
+    }
+
+    /// A alça do cursor está à vista em `now` (arrastando, sempre).
+    fn caret_handle_visible(&self, now: f64) -> bool {
+        self.caret_drag.is_some() || (now < self.caret_handle_until && self.caret_handle_allowed())
     }
 
     fn delete_range(&mut self, start: usize, end: usize) -> bool {
@@ -952,12 +972,12 @@ impl Component for Edit {
 
     // As alças da seleção pelo toque ficam embaixo do texto, fora do campo: o dedo as pega.
     fn hit_slop(&self) -> f32 {
-        if self.handles.get().is_some() { crate::text_menu::HANDLE_REACH } else { 0.0 }
+        if self.handles.get().is_some() || self.caret_handle.get().is_some() { crate::text_menu::HANDLE_REACH } else { 0.0 }
     }
 
     fn contains_point(&self, local: PointF, size: aylis_core::SizeF) -> bool {
         let inside = local.x >= 0.0 && local.y >= 0.0 && local.x < size.width && local.y < size.height;
-        inside || crate::text_menu::handle_at(self.handles.get(), local).is_some()
+        inside || crate::text_menu::handle_at(self.handles.get(), local).is_some() || crate::text_menu::caret_handle_at(self.caret_handle.get(), local)
     }
 
     properties! {
@@ -1039,6 +1059,10 @@ impl Component for Edit {
         // Ctrl+C (a seleção continua a mesma).
         if !(matches!(event.key, Key::Char('a' | 'c')) && (event.modifiers.ctrl || event.modifiers.meta)) {
             self.touch_select = false;
+        }
+        // A alça do cursor sai com a tecla (como no Android); o modificador sozinho não conta.
+        if !matches!(event.key, Key::Shift | Key::Control | Key::Alt | Key::Meta) {
+            self.caret_handle_until = 0.0;
         }
         let shift = event.modifiers.shift;
         let ctrl = event.modifiers.ctrl || event.modifiers.meta;
@@ -1123,6 +1147,7 @@ impl Component for Edit {
     fn text_input(&mut self, ctx: &mut EventCtx<'_>, text: &str) {
         self.start_history();
         self.touch_select = false;
+        self.caret_handle_until = 0.0;
         if self.insert(text) {
             self.changed(ctx);
         }
@@ -1146,6 +1171,16 @@ impl Component for Edit {
             ctx.set_handled();
             return;
         }
+        // O dedo na alça do cursor: arrasta o cursor, sem selecionar.
+        if event.kind == PointerKind::Touch && self.caret_handle_visible(ctx.ui.time()) && crate::text_menu::caret_handle_at(self.caret_handle.get(), event.position) {
+            let pan = self.base.pan_on_touch();
+            self.base.set_pan_on_touch(false);
+            self.caret_drag = Some(pan);
+            ctx.set_handled();
+            ctx.repaint();
+            return;
+        }
+        self.caret_handle_until = 0.0;
         self.touch_select = false;
         self.completion.clear();
         if self.clear_rect.get().is_some_and(|r| r.inflate(4.0).contains(event.position)) {
@@ -1178,6 +1213,12 @@ impl Component for Edit {
             self.activity(ctx);
             return;
         }
+        if self.caret_drag.is_some() {
+            let index = self.index_at(ctx, event.position.x);
+            self.move_to(index, false);
+            self.activity(ctx);
+            return;
+        }
         if self.dragging {
             let index = self.index_at(ctx, event.position.x);
             self.move_to(index, true);
@@ -1185,10 +1226,22 @@ impl Component for Edit {
         }
     }
 
-    fn pointer_up(&mut self, _ctx: &mut EventCtx<'_>, _event: &PointerEvent) {
-        self.dragging = false;
+    fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        // O toque simples no texto (não no "×") põe o cursor e liga o `dragging`.
+        let placed = std::mem::take(&mut self.dragging);
         if let Some((_, pan)) = self.handle_drag.take() {
             self.base.set_pan_on_touch(pan);
+        }
+        // Depois de um toque (ou do arrasto da alça), sem seleção: a alça do cursor aparece e
+        // some sozinha. O toque que virou rolagem não chega aqui (o núcleo solta o controle).
+        let dragged = self.caret_drag.take();
+        if let Some(pan) = dragged {
+            self.base.set_pan_on_touch(pan);
+        }
+        let tapped = placed && event.kind == PointerKind::Touch && event.button == PointerButton::Primary;
+        if (dragged.is_some() || tapped) && self.caret_handle_allowed() {
+            self.caret_handle_until = ctx.ui.time() + crate::text_menu::CARET_HANDLE_SECONDS;
+            ctx.repaint();
         }
     }
 
@@ -1254,6 +1307,7 @@ impl Component for Edit {
         self.left_selection = Some((self.anchor, self.caret));
         self.anchor = self.caret;
         self.touch_select = false;
+        self.caret_handle_until = 0.0;
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
@@ -1480,6 +1534,17 @@ impl Component for Edit {
                 crate::text_menu::draw_handle(c, x1, bottom, color);
                 crate::text_menu::draw_handle(c, x2, bottom, color);
             });
+        }
+        // A alça única do cursor, depois de um toque: some sozinha no prazo (um quadro pedido
+        // para a hora, sem repintar enquanto isso).
+        let caret_handle = (ctx.state.focused && !ctx.state.disabled && self.caret_handle_visible(ctx.time)).then(|| (origin + caret_x).clamp(inner.x, inner.right()));
+        self.caret_handle.set(caret_handle.map(|x| crate::text_menu::caret_handle_rect(x, bottom)));
+        if let Some(x) = caret_handle {
+            if self.caret_drag.is_none() {
+                ctx.request_frame_at(self.caret_handle_until);
+            }
+            let color = ctx.theme.color("primary");
+            ctx.overlay(move |c| crate::text_menu::draw_caret_handle(c, x, bottom, color));
         }
         // A composição do IME no cursor.
         if focused {

@@ -54,6 +54,34 @@ fn versions_and_names() {
     assert_eq!(Target::from_id(Target::Web.id()), Some(Target::Web));
 }
 
+/// O Windows ARM64: o alvo do `aylis-tool` (publicar, executar, verificar) só a partir de um
+/// Windows, só em Rust, com o `--target` do Rust; e o Linux pelo WSL em todas as linguagens.
+#[test]
+fn the_windows_arm64_and_wsl_targets() {
+    use aylis_project::Language;
+    let arm = Target::WindowsArm64;
+    assert_eq!(arm.id(), "windows-arm64");
+    assert_eq!(arm.rust_triple(), Some(aylis_tools::WINDOWS_ARM64_TRIPLE));
+    assert_eq!(Target::Desktop.rust_triple(), None);
+    assert!(Target::ALL.contains(&arm));
+    assert_eq!(Target::from_id("windows-arm64"), cfg!(windows).then_some(arm));
+    assert_eq!(Target::from_id("ARM64"), cfg!(windows).then_some(arm));
+    assert_eq!(Target::available(Language::Rust).contains(&arm), cfg!(windows));
+    assert!(!Target::available(Language::Go).contains(&arm), "o backend das outras linguagens não sai para ARM64");
+    assert_eq!(Target::available(Language::Go).contains(&Target::Linux), cfg!(windows));
+    assert!(!aylis_tools::windows_arm64_machine() || cfg!(windows));
+    // Numa máquina que não é ARM64, o Executar recusa com a mensagem, sem compilar.
+    if cfg!(windows) && !aylis_tools::windows_arm64_machine() {
+        let base = std::env::temp_dir().join(format!("aylis_arm64_run_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let project = aylis_project::create(&base, "OlaArm", Language::Rust).unwrap();
+        let result = aylis_tools::run::run(&project, &aylis_tools::run::Options::new(arm), &Control::new(), &mut |_| {});
+        assert_eq!(result.unwrap_err(), aylis_tools::run::ARM64_RUN_REFUSED);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+}
+
 #[test]
 fn a_cancelled_control_stops_the_process() {
     let control = Control::new();

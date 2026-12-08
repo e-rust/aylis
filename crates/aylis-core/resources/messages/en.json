@@ -183,5 +183,8 @@
   "A chave não pode ser vazia.": "The key cannot be empty.",
   "Este aparelho não tem onde guardar os dados do app.": "This device has no place to keep the app's data.",
   "O navegador não deixa guardar dados desta página.": "The browser does not allow this page to store data.",
-  "Não foi possível abrir o instalador: {0}": "Could not open the installer: {0}"
+  "Não foi possível abrir o instalador: {0}": "Could not open the installer: {0}",
+  "O app pediu para o computador ficar acordado.": "The app asked the computer to stay awake.",
+  "nada para compartilhar": "nothing to share",
+  "o portal de compartilhar recusou o pedido": "the share portal refused the request"
 }

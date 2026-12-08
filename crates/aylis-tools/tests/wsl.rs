@@ -17,7 +17,7 @@ fn a_rust_project_publishes_and_runs_on_linux_through_wsl() {
     std::fs::create_dir_all(&base).unwrap();
     let project = aylis_project::create(&base, "OlaLinux", Language::Rust).unwrap();
     assert!(Target::available(Language::Rust).contains(&Target::Linux));
-    assert_eq!(Target::available(Language::Python), [Target::Desktop]);
+    assert_eq!(Target::available(Language::Python), [Target::Desktop, Target::Linux]);
 
     let mut lines = Vec::new();
     let mut sink = |e: Event| {

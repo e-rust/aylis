@@ -35,8 +35,8 @@ type
     procedure cor2_click(Sender: TCircle);
     procedure paleta_click(Sender: TCircle);
     procedure desenho_change(Sender: TPaintCanvas);
-    procedure desenho_pick(Sender: TPaintCanvas; Value: string);
-    procedure desenho_cursor(Sender: TPaintCanvas; Value: string);
+    procedure desenho_pick(Sender: TPaintCanvas; Value: TColorPick);
+    procedure desenho_cursor(Sender: TPaintCanvas; Value: TPaintCursor);
     procedure abrir_select(Sender: TOpenDialog; Value: TStringArray);
     procedure salvar_select(Sender: TSaveDialog; Value: TStringArray);
   end;
@@ -351,21 +351,23 @@ begin
   MarcarModificado(Aylis);
 end;
 
-procedure TFrmPaint.desenho_pick(Sender: TPaintCanvas; Value: string);
+procedure TFrmPaint.desenho_pick(Sender: TPaintCanvas; Value: TColorPick);
 begin
-  { "#RRGGBB" (cor 1) ou "#RRGGBB2" (cor 2, o botão direito) }
-  if (Length(Value) > 0) and (Value[Length(Value)] = '2') then
-    btnCor2.Fill := AylisColorHex(Copy(Value, 1, Length(Value) - 1))
+  { O botão direito pega a cor 2; o esquerdo, a cor 1. }
+  if Value.Secondary then
+    btnCor2.Fill := Value.Color
   else
-    btnCor1.Fill := AylisColorHex(Value);
+    btnCor1.Fill := Value.Color;
 end;
 
-procedure TFrmPaint.desenho_cursor(Sender: TPaintCanvas; Value: string);
+procedure TFrmPaint.desenho_cursor(Sender: TPaintCanvas; Value: TPaintCursor);
 begin
-  if Value <> '' then
-    lblPosicao.Text := Value + 'px'
+  if not Value.Inside then
+    lblPosicao.Text := ''
+  else if Value.Resizing then
+    lblPosicao.Text := IntToStr(Value.Width) + ' × ' + IntToStr(Value.Height) + 'px'
   else
-    lblPosicao.Text := '';
+    lblPosicao.Text := IntToStr(Value.X) + ', ' + IntToStr(Value.Y) + 'px';
 end;
 
 procedure TFrmPaint.abrir_select(Sender: TOpenDialog; Value: TStringArray);

@@ -363,3 +363,62 @@ fn templates_and_filters() {
     assert_eq!(parse_action_line("timeout\tfrm.x").unwrap().data, "{}");
     assert!(parse_action_line("").is_none());
 }
+
+// ---------------------------------------------------------------------------
+// O toque do WakeAppAction sem o ActionService (desktop)
+
+use aylis_core::platform::{RingtoneKind, RingtoneService};
+
+/// O toque falso: grava o que começou e o que parou.
+struct FakeRingtone(Arc<Mutex<Vec<String>>>);
+
+impl RingtoneService for FakeRingtone {
+    fn start(&mut self, owner: &str, kind: RingtoneKind) -> Result<(), String> {
+        self.0.lock().unwrap().push(format!("start {owner} {kind:?}"));
+        Ok(())
+    }
+    fn stop(&mut self, owner: &str) {
+        self.0.lock().unwrap().push(format!("stop {owner}"));
+    }
+    fn is_playing(&self, _owner: &str) -> bool {
+        false
+    }
+}
+
+#[test]
+fn wake_action_rings_until_stop_or_timeout_without_the_platform() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let mut ui = Ui::new();
+    let (_push, _trigger, wake) = call_form(&mut ui);
+    let link: Link = Default::default();
+    let rings: Arc<Mutex<Vec<String>>> = Default::default();
+    ui.services_mut().notifications = Some(Box::new(FakeNotifications(link.clone())));
+    ui.services_mut().ringtone = Some(Box::new(FakeRingtone(rings.clone())));
+    let mut t = 0.0;
+    step(&mut ui, &mut t);
+
+    // Executar toca o toque de chamada (o `default`) até o `stop()` (a resposta do app).
+    ui.invoke(wake, "execute", &[PropValue::from(r#"{"caller":"Ana"}"#)]).unwrap();
+    assert_eq!(*rings.lock().unwrap(), ["start frmPrincipal.tocar Call"]);
+    ui.invoke(wake, "stop", &[]).unwrap();
+    assert_eq!(rings.lock().unwrap().last().unwrap(), "stop frmPrincipal.tocar");
+
+    // O alarme, sem resposta no tempo: o timeout para o toque e avisa.
+    rings.lock().unwrap().clear();
+    ui.set_prop(wake, "ringtone", PropValue::Enum("alarm".into())).unwrap();
+    ui.set_prop(wake, "timeout", 2.0f32).unwrap();
+    let wake_log = record(&mut ui, wake, &["on_timeout"]);
+    ui.invoke(wake, "execute", &[PropValue::from(r#"{"caller":"Bia"}"#)]).unwrap();
+    assert_eq!(*rings.lock().unwrap(), ["start frmPrincipal.tocar Alarm"]);
+    step(&mut ui, &mut t);
+    step(&mut ui, &mut t);
+    assert_eq!(wake_log.borrow().len(), 1, "{:?}", wake_log.borrow());
+    assert_eq!(*rings.lock().unwrap(), ["start frmPrincipal.tocar Alarm", "stop frmPrincipal.tocar"]);
+
+    // `none`: só a notificação, sem som.
+    rings.lock().unwrap().clear();
+    ui.set_prop(wake, "ringtone", PropValue::Enum("none".into())).unwrap();
+    ui.invoke(wake, "execute", &[PropValue::from("{}")]).unwrap();
+    assert!(rings.lock().unwrap().iter().all(|r| !r.starts_with("start")), "{:?}", rings.lock().unwrap());
+    ui.invoke(wake, "stop", &[]).unwrap();
+}

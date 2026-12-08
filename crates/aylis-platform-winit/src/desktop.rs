@@ -140,6 +140,36 @@ pub(crate) fn track_x11_window(window: &winit::window::Window, form: ComponentId
     x11::track(form, id);
 }
 
+/// O mouse na tela (pixels físicos) e se o botão principal está apertado, no X11 (no Wayland,
+/// `None`: o cliente não sabe onde está o mouse fora das janelas dele). O arrasto da janela
+/// pela barra de título: o gerenciador de janelas segura o mouse, e o botão apertado diz que o
+/// arrasto continua.
+#[cfg(all(target_os = "linux", not(target_os = "android")))]
+pub(crate) fn x11_pointer() -> Option<(i32, i32, bool)> {
+    x11::pointer()
+}
+
+/// O form do app cuja janela está à vista no ponto (pixels da tela), sem contar a janela de
+/// `skip` (a que está sendo arrastada, que fica sob o mouse): a de baixo dela. Outro programa
+/// por cima, ou nenhuma janela do app: `None`. Só no X11.
+#[cfg(all(target_os = "linux", not(target_os = "android")))]
+pub(crate) fn x11_form_below(x: i32, y: i32, skip: ComponentId) -> Option<ComponentId> {
+    x11::form_below(x, y, skip)
+}
+
+/// O `window_opacity` da janela no X11 (o `_NET_WM_WINDOW_OPACITY`, que o compositor do
+/// gerenciador de janelas aplica; 1 tira a propriedade). Fora do X11, nada.
+#[cfg(all(target_os = "linux", not(target_os = "android")))]
+pub(crate) fn set_x11_opacity(window: &winit::window::Window, opacity: f32) {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let id = match window.window_handle().map(|h| h.as_raw()) {
+        Ok(RawWindowHandle::Xlib(h)) => h.window as u64,
+        Ok(RawWindowHandle::Xcb(h)) => u64::from(h.window.get()),
+        _ => return,
+    };
+    x11::set_opacity(id, opacity);
+}
+
 /// A redução de uma área `width × height` para no máximo `max_width` de largura (0: inteira),
 /// mantendo a proporção.
 #[cfg_attr(not(any(windows, all(target_os = "linux", not(target_os = "android")))), allow(dead_code))]
@@ -264,6 +294,119 @@ mod x11 {
     thread_local! {
         /// A janela X (o id do servidor) de cada form aberto no X11.
         static WINDOWS: std::cell::RefCell<Vec<(aylis_core::ComponentId, u64)>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// O mouse na tela e o botão principal (o `Button1Mask` do `XQueryPointer`).
+    pub(super) fn pointer() -> Option<(i32, i32, bool)> {
+        if wayland_session() {
+            return None;
+        }
+        with(|lib, display| {
+            let (mut root, mut child) = (0, 0);
+            let (mut rx, mut ry, mut wx, mut wy, mut mask) = (0, 0, 0, 0, 0u32);
+            // SAFETY: a conexão é válida e os ponteiros são das variáveis acima.
+            let ok = unsafe {
+                let window = (lib.XDefaultRootWindow)(display);
+                (lib.XQueryPointer)(display, window, &mut root, &mut child, &mut rx, &mut ry, &mut wx, &mut wy, &mut mask)
+            };
+            (ok != 0).then_some((rx, ry, mask & x11_dl::xlib::Button1Mask != 0))
+        })
+        .flatten()
+    }
+
+    /// As filhas de `window`, de baixo para cima (a ordem do `XQueryTree`).
+    ///
+    /// # Safety
+    /// `display` é a conexão aberta de [`with`].
+    unsafe fn children(lib: &Xlib, display: *mut Display, window: x11_dl::xlib::Window) -> Vec<x11_dl::xlib::Window> {
+        let (mut root, mut parent) = (0, 0);
+        let mut list: *mut x11_dl::xlib::Window = std::ptr::null_mut();
+        let mut count: std::os::raw::c_uint = 0;
+        // SAFETY: a conexão é válida (quem chama garante); a lista que o servidor devolve é lida
+        // e liberada com o `XFree`.
+        unsafe {
+            if (lib.XQueryTree)(display, window, &mut root, &mut parent, &mut list, &mut count) == 0 || list.is_null() {
+                return Vec::new();
+            }
+            let out = std::slice::from_raw_parts(list, count as usize).to_vec();
+            (lib.XFree)(list.cast());
+            out
+        }
+    }
+
+    /// A janela do app em `window` ou abaixo dela (a moldura do gerenciador envolve a janela do
+    /// app), até 4 níveis.
+    ///
+    /// # Safety
+    /// `display` é a conexão aberta de [`with`].
+    unsafe fn ours_in(lib: &Xlib, display: *mut Display, window: x11_dl::xlib::Window, ours: &[(aylis_core::ComponentId, u64)], depth: u32) -> Option<aylis_core::ComponentId> {
+        if let Some((form, _)) = ours.iter().find(|(_, w)| *w == window as u64) {
+            return Some(*form);
+        }
+        if depth == 0 {
+            return None;
+        }
+        // SAFETY: a mesma conexão.
+        unsafe { children(lib, display, window) }.into_iter().find_map(|child| {
+            // SAFETY: a mesma conexão.
+            unsafe { ours_in(lib, display, child, ours, depth - 1) }
+        })
+    }
+
+    /// Das janelas de cima da tela para baixo, a primeira à vista que contém o ponto, pulando
+    /// a de `skip`: a do app (o form dela) ou, se for de outro programa, nenhuma.
+    pub(super) fn form_below(x: i32, y: i32, skip: aylis_core::ComponentId) -> Option<aylis_core::ComponentId> {
+        if wayland_session() {
+            return None;
+        }
+        let ours = WINDOWS.with(|w| w.borrow().clone());
+        if ours.iter().all(|(f, _)| *f == skip) {
+            return None;
+        }
+        with(|lib, display| {
+            // SAFETY: a conexão é válida; as janelas são só ids do servidor (uma que deixou de
+            // existir faz o `XGetWindowAttributes` falhar, e ela é pulada).
+            unsafe {
+                let root = (lib.XDefaultRootWindow)(display);
+                for top in children(lib, display, root).into_iter().rev() {
+                    let mut a: x11_dl::xlib::XWindowAttributes = std::mem::zeroed();
+                    if (lib.XGetWindowAttributes)(display, top, &mut a) == 0 || a.map_state != x11_dl::xlib::IsViewable {
+                        continue;
+                    }
+                    let (w, h) = (a.width + 2 * a.border_width, a.height + 2 * a.border_width);
+                    if x < a.x || y < a.y || x >= a.x + w || y >= a.y + h {
+                        continue;
+                    }
+                    match ours_in(lib, display, top, &ours, 4) {
+                        Some(form) if form == skip => continue,
+                        found => return found,
+                    }
+                }
+                None
+            }
+        })
+        .flatten()
+    }
+
+    /// A opacidade da janela X (`_NET_WM_WINDOW_OPACITY`, CARDINAL de 32 bits: 0 a
+    /// 0xFFFFFFFF); opaca, a propriedade sai (a janela volta a ser composta como as outras).
+    pub(super) fn set_opacity(window: u64, opacity: f32) {
+        with(|lib, display| {
+            // SAFETY: a conexão é válida; o nome do átomo é um C string estático; o dado é um
+            // `c_ulong` (o formato 32 do Xlib) que vive durante a chamada. Uma janela que deixou
+            // de existir só gera um erro assíncrono do servidor.
+            unsafe {
+                let atom = (lib.XInternAtom)(display, c"_NET_WM_WINDOW_OPACITY".as_ptr(), x11_dl::xlib::False);
+                let window = window as x11_dl::xlib::Window;
+                if opacity >= 0.999 {
+                    (lib.XDeleteProperty)(display, window, atom);
+                } else {
+                    let value: std::os::raw::c_ulong = (f64::from(opacity.clamp(0.0, 1.0)) * f64::from(u32::MAX)).round() as std::os::raw::c_ulong;
+                    (lib.XChangeProperty)(display, window, atom, x11_dl::xlib::XA_CARDINAL, 32, x11_dl::xlib::PropModeReplace, (&value as *const std::os::raw::c_ulong).cast(), 1);
+                }
+                (lib.XFlush)(display);
+            }
+        });
     }
 
     /// Guarda a janela X do form (a do winit; a anterior do mesmo form sai).

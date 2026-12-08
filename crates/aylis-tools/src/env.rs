@@ -526,6 +526,7 @@ fn platform(target: Target, language: Language, rust: &SharedRust, aylis_host: O
         Target::Web => web(&mut out, language, rust),
         Target::Ios => ios(&mut out, language, rust),
         Target::Linux => linux_wsl(&mut out, language),
+        Target::WindowsArm64 => windows_arm64(&mut out, language, rust),
     }
     out
 }
@@ -1217,6 +1218,53 @@ pub fn python() -> Option<(String, (u32, u32, u32))> {
     })
 }
 
+/// O `vswhere` do instalador do Visual Studio, com os `args` (`-property ...`): a primeira
+/// linha da resposta, se houver.
+fn vswhere(args: &[&str]) -> Option<String> {
+    let program_files = std::env::var("ProgramFiles(x86)").ok()?;
+    let vswhere = Path::new(&program_files).join("Microsoft Visual Studio/Installer/vswhere.exe");
+    if !vswhere.is_file() {
+        return None;
+    }
+    output(&vswhere.display().to_string(), args).and_then(|o| o.lines().map(str::trim).find(|l| !l.is_empty()).map(str::to_string))
+}
+
+/// Windows ARM64 (`aarch64-pc-windows-msvc`): o Rust com o alvo e o C++ do Visual Studio para
+/// ARM64 (o linker e o compilador de C dos crates). Só os projetos em Rust: o backend das
+/// outras linguagens precisaria das ferramentas delas para ARM64.
+fn windows_arm64(out: &mut Vec<Check>, language: Language, rust: &SharedRust) {
+    let t = Target::WindowsArm64;
+    if !cfg!(windows) {
+        out.push(Check::ok(t, "Windows ARM64", "não se aplica (só a partir de um Windows)"));
+        return;
+    }
+    if language != Language::Rust {
+        out.push(Check::missing(t, "Linguagem", format!("{}: o Windows ARM64 por enquanto é só dos projetos em Rust", language.name())));
+        return;
+    }
+    // As instalações do Visual Studio (o vswhere lê daqui).
+    if let Some(data) = std::env::var_os("ProgramData") {
+        crate::env_cache::note_path(&PathBuf::from(data).join("Microsoft").join("VisualStudio").join("Packages").join("_Instances"));
+    }
+    rust_items(out, t, rust.get());
+    rust_targets(out, t, rust.get(), "Alvo do Rust para Windows ARM64", &[crate::WINDOWS_ARM64_TRIPLE], "rust-windows-arm64");
+    let name = "C++ do Visual Studio para ARM64";
+    let found = vswhere(&["-latest", "-products", "*", "-requires", crate::setup::MSVC_ARM64_COMPONENT, "-property", "displayName"]);
+    out.push(match found {
+        Some(v) => Check::ok(t, name, v),
+        None => {
+            // A instalação que já existe ganha o componente; sem nenhuma, as Build Tools.
+            let installation = vswhere(&["-latest", "-products", "*", "-property", "installationPath"]).map(PathBuf::from);
+            Check::missing(t, name, format!("falta o componente {} (MSVC ARM64)", crate::setup::MSVC_ARM64_COMPONENT)).fix(crate::setup::msvc_arm64(installation.as_deref()))
+        }
+    });
+    out.push(if crate::windows_arm64_machine() {
+        Check::ok(t, "Executar", "esta máquina é ARM64")
+    } else {
+        Check::warning(t, "Executar", "esta máquina não é ARM64: só publicar (copie para um Windows ARM)")
+    });
+}
+
 /// O link.exe do Visual C++ (pelo vswhere, como o Rust faz).
 fn msvc_linker() -> Option<String> {
     let program_files = std::env::var("ProgramFiles(x86)").ok()?;
@@ -1620,10 +1668,11 @@ fn linux_wsl(out: &mut Vec<Check>, language: Language) {
         out.push(Check::ok(t, "WSL", "não se aplica (fora do Windows, a saída do sistema já é o Linux ou o macOS)"));
         return;
     }
-    // As outras linguagens publicam para o Linux pelo `aylis-tool` de Linux no WSL (a tela, o
-    // backend e o `.deb`; 21/11), que usa as mesmas peças abaixo; o Executar no WSL é só do Rust.
+    // As outras linguagens executam e publicam para o Linux pelo `aylis-tool` de Linux no WSL
+    // (a tela, o backend e o `.deb`; 21/11), que usa as mesmas peças abaixo e prepara a
+    // linguagem no Linux na primeira vez (`aylis-tool setup`).
     if language != Language::Rust {
-        out.push(Check::warning(t, "Linguagem", format!("{}: o Publicar para Linux funciona (com o .deb); o Executar no WSL é só do Rust", language.name())));
+        out.push(Check::ok(t, "Linguagem", format!("{}: Executar e Publicar pelo aylis-tool de Linux no WSL (a linguagem é preparada no Linux na primeira vez)", language.name())));
     }
     // O que dentro do Linux mudou o Windows não vê: vale o prazo do resultado guardado
     // (`env_cache::MAX_AGE_SECS`), o "Verificar de novo" e o "Corrigir".

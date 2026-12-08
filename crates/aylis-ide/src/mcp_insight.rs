@@ -101,5 +101,25 @@ pub fn coverage(args: &Value, poster: &Poster) -> Result<Value, String> {
     if report.since_ms == 0 && report.total() > 0 {
         out["note"] = json!("nada rodou ainda: execute o app pela IDE (run_without_debug) e use-o, ou comande pelo app_command; cada handler que disparar sai da lista");
     }
+    // A cobertura por linha do último "Executar com cobertura" (item 38, 4c), se houver.
+    let lines = aylis_tools::line_coverage::load(&aylis_tools::line_coverage::report_path(&project));
+    if !lines.is_empty() {
+        out["lines"] = line_coverage_json(&project.code_dir(), &lines);
+    }
     Ok(out)
+}
+
+/// A cobertura por linha, por arquivo (relativo à pasta do código): quantas rodaram, quantas
+/// têm código e os trechos que não rodaram (`12-15, 20`).
+pub fn line_coverage_json(code_dir: &std::path::Path, report: &aylis_tools::line_coverage::Report) -> Value {
+    let (hit, total) = aylis_tools::line_coverage::summary(report);
+    let files: Vec<Value> = report
+        .iter()
+        .map(|(file, lines)| {
+            let shown = file.strip_prefix(code_dir).map(|p| p.display().to_string().replace('\\', "/")).unwrap_or_else(|_| file.display().to_string());
+            let covered = lines.values().filter(|&&c| c > 0).count();
+            json!({ "file": shown, "hit": covered, "lines": lines.len(), "missed": aylis_tools::line_coverage::missed_ranges(lines) })
+        })
+        .collect();
+    json!({ "hit": hit, "lines": total, "files": files })
 }

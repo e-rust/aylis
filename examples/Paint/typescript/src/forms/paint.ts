@@ -177,14 +177,16 @@ export async function desenho_change(aylis: Aylis, sender: PaintCanvas) {
     await marcarModificado(aylis);
 }
 
-export function desenho_pick(aylis: Aylis, sender: PaintCanvas, value: string) {
-    // "#RRGGBB" (cor 1) ou "#RRGGBB2" (cor 2, o botão direito)
-    if (value.endsWith("2")) frmPaint.btnCor2.fill = Color.hex(value.slice(0, -1));
-    else frmPaint.btnCor1.fill = Color.hex(value);
+export function desenho_pick(aylis: Aylis, sender: PaintCanvas, value: import("./components.ts").ColorPick) {
+    // O botão direito pega a cor 2; o esquerdo, a cor 1.
+    if (value.secondary) frmPaint.btnCor2.fill = value.color;
+    else frmPaint.btnCor1.fill = value.color;
 }
 
-export function desenho_cursor(aylis: Aylis, sender: PaintCanvas, value: string) {
-    frmPaint.lblPosicao.text = value ? `${value}px` : "";
+export function desenho_cursor(aylis: Aylis, sender: PaintCanvas, value: import("./components.ts").PaintCursor) {
+    if (!value.inside) frmPaint.lblPosicao.text = "";
+    else if (value.resizing) frmPaint.lblPosicao.text = `${value.width} × ${value.height}px`;
+    else frmPaint.lblPosicao.text = `${value.x}, ${value.y}px`;
 }
 
 export async function abrir_select(aylis: Aylis, sender: OpenDialog, value: string[]) {

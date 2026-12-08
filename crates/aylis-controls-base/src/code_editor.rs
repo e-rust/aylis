@@ -103,6 +103,12 @@ impl Component for CodeEditor {
         Some(&mut self.memo)
     }
 
+    /// Os métodos do `Memo` de dentro (o `invoke` já vai a ele): o catálogo, o acesso tipado e
+    /// os clientes os veem também no `CodeEditor`.
+    fn methods(&self) -> &'static [aylis_core::MethodInfo] {
+        self.memo.methods()
+    }
+
     properties! {
         highlight_line_budget_ms: f64 => "Behavior"
         ; events: on_word_click: String, on_complete_request: i64, on_signature_request: i64, on_hover_index: i64

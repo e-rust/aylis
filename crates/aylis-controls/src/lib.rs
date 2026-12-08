@@ -80,7 +80,7 @@ pub use aylis_controls_charts::trader::{DrawMode, LowerPanel};
 pub use aylis_controls_industrial::{Port, SignalState, Symbol, ValveState};
 // Os registros (as listas em JSON, os resultados dos métodos e o que os eventos levam).
 pub use aylis_controls_charts::{
-    CHART_SERIES, MAP_LAYER, MAP_LINE, MAP_MARKER, MAP_MARKER_MOVE, MAP_POINT, MapLayer, MapLine, MapMarker, MapMarkerMove, MapPoint, set_tile_cache_limit,
+    CHART_CLICK, CHART_SERIES, ChartClick, GRAPH_CABLE, GRAPH_NODE, GRAPH_ZONE, GraphCables, GraphNodes, GraphZones, MAP_LAYER, MAP_LINE, MAP_MARKER, MAP_MARKER_MOVE, MAP_POINT, MapLayer, MapLine, MapMarker, MapMarkerMove, MapPoint, set_tile_cache_limit,
     tile_cache_usage,
 };
 pub use aylis_controls_device::{
@@ -88,7 +88,7 @@ pub use aylis_controls_device::{
     NOTIFICATION_BUTTON, NfcRecord, NotificationButton, PAIRED_DEVICE, PERMISSION_ANSWER, PERMISSION_REASON, PERMISSION_RESULT, PairedDevice,
     PermissionAnswer, PermissionReason, PermissionResult, SHARED_CONTENT, SharedContent,
 };
-pub use aylis_controls_editors::{IMAGE_SIZE, ImageSize, TEXT_EFFECT};
+pub use aylis_controls_editors::{COLOR_PICK, ColorPick, IMAGE_SIZE, ImageSize, PAINT_CURSOR, PaintCursor, TEXT_EFFECT};
 pub use aylis_controls_industrial::{PUSH_BUTTON, PushButton};
 
 use aylis_core::{ColorAnimation, FloatAnimation, Ui};

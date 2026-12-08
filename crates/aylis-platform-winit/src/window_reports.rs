@@ -88,17 +88,40 @@ fn startup_token() -> Option<String> {
     None
 }
 
+/// O laço do winit é Wayland (gravado no começo do `run_on`): lá não há tela cheia exclusiva
+/// (o winit ignora o pedido, e a janela nem entrava em tela cheia).
+#[cfg(all(target_os = "linux", not(target_os = "android")))]
+pub(crate) static ON_WAYLAND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// O `window_opacity` da janela inteira no Linux (1 = opaca): no Wayland, o
+/// `wp_alpha_modifier_v1` (o compositor multiplica o alfa: GNOME 47+, KDE 6.2+; sem o protocolo,
+/// fica opaca); no X11, o `_NET_WM_WINDOW_OPACITY` (o compositor do gerenciador de janelas
+/// aplica; sem compositor, fica opaca). Quem chama pede um quadro: no Wayland, o valor vale no
+/// próximo `commit` da superfície.
+#[cfg(all(target_os = "linux", not(target_os = "android")))]
+pub(crate) fn set_window_opacity(window: &Window, opacity: f32) {
+    if wayland::is_wayland(window) {
+        wayland::set_opacity(window, opacity);
+    } else {
+        crate::desktop::set_x11_opacity(window, opacity);
+    }
+}
+
 /// A ativação do Wayland (`xdg_activation_v1.activate`): o winit só usa um token ao criar a
-/// janela, e aqui ele vale para a janela que já existe.
+/// janela, e aqui ele vale para a janela que já existe. E a opacidade da janela inteira
+/// (`wp_alpha_modifier_v1`), que o winit não tem.
 #[cfg(all(target_os = "linux", not(target_os = "android")))]
 mod wayland {
     use std::cell::RefCell;
+    use std::collections::HashMap;
     use std::ffi::c_void;
 
     use wayland_client::backend::{Backend, ObjectId};
     use wayland_client::protocol::wl_registry::{self, WlRegistry};
     use wayland_client::protocol::wl_surface::WlSurface;
     use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle};
+    use wayland_protocols::wp::alpha_modifier::v1::client::wp_alpha_modifier_surface_v1::{self, WpAlphaModifierSurfaceV1};
+    use wayland_protocols::wp::alpha_modifier::v1::client::wp_alpha_modifier_v1::{self, WpAlphaModifierV1};
     use wayland_protocols::xdg::activation::v1::client::xdg_activation_v1::{self, XdgActivationV1};
     use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
     use winit::window::Window;
@@ -117,6 +140,7 @@ mod wayland {
     #[derive(Default)]
     struct State {
         activation: Option<XdgActivationV1>,
+        alpha: Option<WpAlphaModifierV1>,
     }
 
     /// A conexão sobre o `wl_display` do winit e a fila própria, abertas uma vez (a fila fica
@@ -125,6 +149,8 @@ mod wayland {
         conn: Connection,
         queue: EventQueue<State>,
         state: State,
+        /// A opacidade de cada janela que não está opaca, pelo endereço do `wl_surface`.
+        alpha_surfaces: HashMap<usize, WpAlphaModifierSurfaceV1>,
     }
 
     thread_local! {
@@ -139,8 +165,40 @@ mod wayland {
         let mut state = State::default();
         conn.display().get_registry(&qh, ());
         queue.roundtrip(&mut state).ok()?;
-        state.activation.as_ref()?;
-        Some(Link { conn, queue, state })
+        // Sem nenhum dos dois protocolos, nada a fazer por aqui.
+        if state.activation.is_none() && state.alpha.is_none() {
+            return None;
+        }
+        Some(Link { conn, queue, state, alpha_surfaces: HashMap::new() })
+    }
+
+    /// A opacidade da janela inteira (`wp_alpha_modifier_v1`). `false`: o compositor não tem o
+    /// protocolo. O objeto da superfície é refeito a cada mudança (o anterior sai antes, também
+    /// o de uma janela fechada que deixou o mesmo endereço): um segundo objeto para a mesma
+    /// superfície é erro de protocolo. Opaca, sai sem outro (no próximo `commit`, o alfa volta).
+    pub(super) fn set_opacity(window: &Window, opacity: f32) -> bool {
+        let Some((display, surface)) = handles(window) else { return false };
+        LINK.with(|link| {
+            let mut link = link.borrow_mut();
+            let Some(link) = link.get_or_insert_with(|| open(display)).as_mut() else { return false };
+            let _ = link.queue.dispatch_pending(&mut link.state);
+            let Some(alpha) = link.state.alpha.clone() else { return false };
+            let key = surface as usize;
+            if let Some(old) = link.alpha_surfaces.remove(&key) {
+                old.destroy();
+            }
+            if opacity < 0.999 {
+                // SAFETY: o `wl_surface` é o da janela, viva enquanto o winit a guarda (e o pedido
+                // é feito agora, com ela aberta).
+                let Ok(id) = (unsafe { ObjectId::from_ptr(WlSurface::interface(), surface.cast()) }) else { return false };
+                let Ok(surface) = WlSurface::from_id(&link.conn, id) else { return false };
+                let object = alpha.get_surface(&surface, &link.queue.handle(), ());
+                // O fator vai de 0 (transparente) a `u32::MAX` (opaca).
+                object.set_multiplier((f64::from(opacity.clamp(0.0, 1.0)) * f64::from(u32::MAX)).round() as u32);
+                link.alpha_surfaces.insert(key, object);
+            }
+            link.conn.flush().is_ok()
+        })
     }
 
     /// Ativa a janela com o token. `false`: o compositor não tem o `xdg-activation`.
@@ -162,15 +220,25 @@ mod wayland {
 
     impl Dispatch<WlRegistry, ()> for State {
         fn event(state: &mut Self, registry: &WlRegistry, event: wl_registry::Event, _: &(), _: &Connection, qh: &QueueHandle<Self>) {
-            if let wl_registry::Event::Global { name, interface, .. } = event
-                && interface == XdgActivationV1::interface().name
-            {
-                state.activation = Some(registry.bind(name, 1, qh, ()));
+            if let wl_registry::Event::Global { name, interface, .. } = event {
+                if interface == XdgActivationV1::interface().name {
+                    state.activation = Some(registry.bind(name, 1, qh, ()));
+                } else if interface == WpAlphaModifierV1::interface().name {
+                    state.alpha = Some(registry.bind(name, 1, qh, ()));
+                }
             }
         }
     }
 
     impl Dispatch<XdgActivationV1, ()> for State {
         fn event(_: &mut Self, _: &XdgActivationV1, _: xdg_activation_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+    }
+
+    impl Dispatch<WpAlphaModifierV1, ()> for State {
+        fn event(_: &mut Self, _: &WpAlphaModifierV1, _: wp_alpha_modifier_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+    }
+
+    impl Dispatch<WpAlphaModifierSurfaceV1, ()> for State {
+        fn event(_: &mut Self, _: &WpAlphaModifierSurfaceV1, _: wp_alpha_modifier_surface_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
     }
 }

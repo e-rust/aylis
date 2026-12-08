@@ -183,5 +183,8 @@
   "A chave não pode ser vazia.": "キーを空にすることはできません。",
   "Este aparelho não tem onde guardar os dados do app.": "このデバイスにはアプリのデータを保存する場所がありません。",
   "O navegador não deixa guardar dados desta página.": "ブラウザーがこのページのデータ保存を許可していません。",
-  "Não foi possível abrir o instalador: {0}": "インストーラーを開けませんでした: {0}"
+  "Não foi possível abrir o instalador: {0}": "インストーラーを開けませんでした: {0}",
+  "O app pediu para o computador ficar acordado.": "アプリがコンピューターをスリープさせないよう要求しました。",
+  "nada para compartilhar": "共有するものがありません",
+  "o portal de compartilhar recusou o pedido": "共有ポータルが要求を拒否しました"
 }

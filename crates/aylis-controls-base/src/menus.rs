@@ -13,7 +13,9 @@
 //! `on_item_click` do menu) e o submenu continua aberto. O que o item mostra
 //! além do texto vem de `content`: qualquer controle do form (um `Frame`, um `Layout` com
 //! botões), emprestado ao item enquanto o menu está aberto e devolvido ao fechar. `close()`
-//! fecha o menu pelo código (de um botão desse conteúdo, por exemplo).
+//! fecha o menu pelo código (de um botão desse conteúdo, por exemplo). Com o foco num botão
+//! desse conteúdo, o Enter e o Espaço são do botão; as setas andam pelos itens (e o teclado
+//! volta ao menu) e o Esc fecha, devolvendo o foco a quem o tinha antes do menu.
 
 use std::any::Any;
 use std::cell::RefCell;
@@ -182,9 +184,10 @@ fn close_menu(ui: &mut Ui, menu: ComponentId) {
     let root = ui.root_of(menu);
     let open: Vec<ComponentId> = ui.children(root).iter().copied().filter(|&c| ui.get::<MenuOverlay>(c).is_some_and(|o| o.owner == menu)).collect();
     for overlay in open {
+        let in_menu = focus_in_menu(ui, overlay);
         release(ui, overlay);
         let before = ui.get::<MenuOverlay>(overlay).and_then(|o| o.focus_before);
-        give_focus_back(ui, overlay, before);
+        give_focus_back(ui, overlay, before, in_menu);
         ui.free(overlay);
         ui.send_message(menu, &MenuClosed(None));
     }
@@ -431,11 +434,20 @@ struct MenuOverlay {
     size: aylis_core::SizeF,
 }
 
-/// O menu `overlay` fechou: o foco volta a `before` (quem o tinha quando ele abriu), como nos
-/// modais, se ele ainda existe e pode ter foco, e se o foco não foi para outro lugar.
-fn give_focus_back(ui: &mut Ui, overlay: ComponentId, before: Option<ComponentId>) {
+/// O foco está no menu `overlay`: nele, num controle do conteúdo emprestado a um item (um
+/// botão) ou em lugar nenhum. Perguntado antes de devolver o conteúdo (depois, o botão já
+/// voltou ao lugar de origem e pareceria estar fora do menu).
+fn focus_in_menu(ui: &Ui, overlay: ComponentId) -> bool {
     let root = ui.root_of(overlay);
-    if ui.focused(root).is_some_and(|f| f != overlay) {
+    ui.focused(root).is_none_or(|f| is_inside(ui, f, overlay))
+}
+
+/// O menu `overlay` fechou: o foco volta a `before` (quem o tinha quando ele abriu), como nos
+/// modais, se ele ainda existe e pode ter foco, e se o foco estava no menu (`in_menu`, de
+/// [`focus_in_menu`]) e não foi para outro lugar. Com o foco num botão do conteúdo, ele também
+/// volta: senão ficaria no botão devolvido (escondido, muitas vezes), que levaria as teclas.
+fn give_focus_back(ui: &mut Ui, overlay: ComponentId, before: Option<ComponentId>, in_menu: bool) {
+    if !in_menu {
         return;
     }
     if let Some(before) = before.filter(|&b| b != overlay && ui.contains(b)) {
@@ -716,10 +728,11 @@ impl MenuOverlay {
 
     fn close(&mut self, ctx: &mut EventCtx<'_>) {
         let owner = self.owner;
+        let in_menu = focus_in_menu(ctx.ui, ctx.id);
         for b in std::mem::take(&mut self.borrowed) {
             give_back(ctx.ui, b);
         }
-        give_focus_back(ctx.ui, ctx.id, self.focus_before);
+        give_focus_back(ctx.ui, ctx.id, self.focus_before, in_menu);
         ctx.ui.free(ctx.id);
         ctx.ui.send_message(owner, &MenuClosed(None));
     }
@@ -854,6 +867,16 @@ impl Component for MenuOverlay {
 
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
         ctx.set_handled();
+        // Com o foco num controle do conteúdo de um item (um botão), as teclas que ele não usa
+        // sobem até aqui. As setas andam pelo menu e levam o teclado de volta a ele (o Enter
+        // seguinte escolhe o item marcado); o Enter e o Espaço ficam no botão, que os trata
+        // antes; o Esc fecha e devolve o foco a quem o tinha antes do menu.
+        if matches!(event.key, Key::Up | Key::Down | Key::Left | Key::Right) {
+            let root = ctx.ui.root_of(ctx.id);
+            if ctx.ui.focused(root).is_some_and(|f| f != ctx.id) {
+                ctx.request_focus(ctx.id);
+            }
+        }
         match event.key {
             Key::Down => self.move_hover(ctx, 1),
             Key::Up => self.move_hover(ctx, -1),

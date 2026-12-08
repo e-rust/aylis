@@ -183,5 +183,8 @@
   "A chave não pode ser vazia.": "कुंजी खाली नहीं हो सकती।",
   "Este aparelho não tem onde guardar os dados do app.": "इस डिवाइस में ऐप का डेटा रखने की जगह नहीं है।",
   "O navegador não deixa guardar dados desta página.": "ब्राउज़र इस पेज को डेटा सहेजने की अनुमति नहीं देता।",
-  "Não foi possível abrir o instalador: {0}": "इंस्टॉलर नहीं खोला जा सका: {0}"
+  "Não foi possível abrir o instalador: {0}": "इंस्टॉलर नहीं खोला जा सका: {0}",
+  "O app pediu para o computador ficar acordado.": "ऐप ने कंप्यूटर को जगाए रखने का अनुरोध किया।",
+  "nada para compartilhar": "साझा करने के लिए कुछ नहीं",
+  "o portal de compartilhar recusou o pedido": "साझा करने वाले पोर्टल ने अनुरोध अस्वीकार किया"
 }

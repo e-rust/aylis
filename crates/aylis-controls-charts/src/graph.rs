@@ -14,16 +14,225 @@
 //!
 //! Os eventos levam o id (texto) do nó ou do cabo; os dados ficam no próprio controle
 //! ([`NodeGraph::node`], [`NodeGraph::cable`]).
+//!
+//! Pelo registro (o form em JSON, o protocolo, a API C e as outras linguagens): as
+//! propriedades `nodes`, `cables` e `zones` são as listas de registros ([`GRAPH_NODE`],
+//! [`GRAPH_CABLE`], [`GRAPH_ZONE`]) e seguem o que o usuário faz (arrastar um nó muda o `x` e o
+//! `y` dele; ligar e apagar cabos mudam o `cables`), e os métodos do `invoke` (`add_node`,
+//! `connect`, `set_level`...) mexem num item só.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 use aylis_core::{
-    Brush, Canvas, Color, Component, ControlBase, Easing, EventArgs, EventCtx, FontWeight, Key, KeyEvent,
-    PaintCtx, Path, PointF, PointerButton, PointerEvent, RectF, Stroke, TextAlign, Trimming, WheelEvent, properties,
+    Brush, Canvas, Color, Component, ControlBase, Easing, EventArgs, EventCtx, FontWeight, Key, KeyEvent, MethodInfo,
+    PaintCtx, Path, PointF, PointerButton, PointerEvent, PropKind, PropValue, RectF, Stroke, TextAlign, Trimming, WheelEvent, properties,
 };
+use serde_json::{Value, json};
 
 use crate::leaf_control;
+
+/// O registro de um nó (o `nodes` do [`NodeGraph`]). `x` e `y` em unidades do mundo (antes do
+/// zoom); sem `width`, 300. `source`: só a porta de saída (um microfone); `sink`: só a de
+/// entrada (um alto-falante). `meter` liga o medidor embaixo, com o `level` de 0 a 1. Sem
+/// `color`, a `primary` do tema. `zones`: os ids das áreas onde o nó pode ficar.
+pub const GRAPH_NODE: aylis_core::RecordInfo = aylis_core::RecordInfo {
+    name: "GraphNode",
+    fields: &[
+        ("id", PropKind::String),
+        ("title", PropKind::String),
+        ("subtitle", PropKind::String),
+        ("icon", PropKind::String),
+        ("color", PropKind::Color),
+        ("x", PropKind::Float),
+        ("y", PropKind::Float),
+        ("width", PropKind::Float),
+        ("source", PropKind::Bool),
+        ("sink", PropKind::Bool),
+        ("meter", PropKind::Bool),
+        ("level", PropKind::Float),
+        ("badges", PropKind::List),
+        ("zones", PropKind::List),
+    ],
+};
+
+/// O registro de um cabo (o `cables` do [`NodeGraph`]): de que nó (`from`, a saída) a que nó
+/// (`to`, a entrada), o rótulo no meio, tracejado e a cor (sem ela, a do nó de origem).
+pub const GRAPH_CABLE: aylis_core::RecordInfo = aylis_core::RecordInfo {
+    name: "GraphCable",
+    fields: &[
+        ("id", PropKind::String),
+        ("from", PropKind::String),
+        ("to", PropKind::String),
+        ("label", PropKind::String),
+        ("dashed", PropKind::Bool),
+        ("color", PropKind::Color),
+    ],
+};
+
+/// O registro de uma área (o `zones` do [`NodeGraph`]): o retângulo no mundo, o título no canto
+/// e a cor (sem ela, a `primary` do tema).
+pub const GRAPH_ZONE: aylis_core::RecordInfo = aylis_core::RecordInfo {
+    name: "GraphZone",
+    fields: &[
+        ("id", PropKind::String),
+        ("title", PropKind::String),
+        ("x", PropKind::Float),
+        ("y", PropKind::Float),
+        ("width", PropKind::Float),
+        ("height", PropKind::Float),
+        ("color", PropKind::Color),
+    ],
+};
+
+/// Um número do mundo no JSON: o texto mais curto do `f32` (o `0.1` não vira
+/// `0.10000000149011612`), e inteiro quando é inteiro. Lido de volta, dá o mesmo `f32`: o form
+/// gravado e lido de novo sai igual.
+fn number(v: f32) -> Value {
+    if v.fract() == 0.0 && v.abs() < 1e9 {
+        return json!(v as i64);
+    }
+    json!(v.to_string().parse::<f64>().unwrap_or(0.0))
+}
+
+/// A cor de um registro: `#RRGGBB` (ou `#AARRGGBB`); vazia ou inválida, nenhuma.
+fn record_color(text: &Option<String>) -> Option<Color> {
+    text.as_deref().and_then(|c| Color::from_hex(c.trim()))
+}
+
+/// Um nó como vem no JSON ([`GRAPH_NODE`]).
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+struct NodeRecord {
+    id: String,
+    title: String,
+    subtitle: String,
+    icon: String,
+    color: Option<String>,
+    x: f64,
+    y: f64,
+    width: Option<f64>,
+    source: bool,
+    sink: bool,
+    meter: bool,
+    level: f64,
+    badges: Vec<String>,
+    zones: Vec<String>,
+}
+
+impl NodeRecord {
+    fn into_item(self) -> GraphNode {
+        let r = self;
+        GraphNode {
+            id: r.id,
+            title: r.title,
+            subtitle: r.subtitle,
+            icon: r.icon,
+            color: record_color(&r.color),
+            position: PointF::new(r.x as f32, r.y as f32),
+            width: r.width.map_or(300.0, |w| w as f32),
+            has_input: !r.source,
+            has_output: !r.sink,
+            level: r.meter.then_some(r.level as f32),
+            badges: r.badges,
+            zones: r.zones,
+        }
+    }
+}
+
+/// Um cabo como vem no JSON ([`GRAPH_CABLE`]).
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+struct CableRecord {
+    id: String,
+    from: String,
+    to: String,
+    label: String,
+    dashed: bool,
+    color: Option<String>,
+}
+
+impl CableRecord {
+    fn into_item(self) -> GraphCable {
+        let r = self;
+        GraphCable { id: r.id, from: r.from, to: r.to, label: r.label, dashed: r.dashed, color: record_color(&r.color) }
+    }
+}
+
+/// Uma área como vem no JSON ([`GRAPH_ZONE`]).
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+struct ZoneRecord {
+    id: String,
+    title: String,
+    x: f64,
+    y: f64,
+    width: Option<f64>,
+    height: Option<f64>,
+    color: Option<String>,
+}
+
+impl ZoneRecord {
+    fn into_item(self) -> GraphZone {
+        let r = self;
+        let size = |v: Option<f64>| v.unwrap_or(0.0).max(0.0) as f32;
+        GraphZone { id: r.id, title: r.title, rect: RectF::new(r.x as f32, r.y as f32, size(r.width), size(r.height)), color: record_color(&r.color) }
+    }
+}
+
+/// Uma lista de nós, cabos ou áreas que é também uma propriedade com a lista de registros em
+/// JSON (`nodes`, `cables`, `zones`): o texto é feito na hora em que alguém lê a propriedade
+/// (gravar o form, o protocolo), então ele sempre segue o que o usuário e o código mudaram, e
+/// a pintura usa as structs, sem ler JSON.
+macro_rules! record_list {
+    ($name:ident, $item:ty, $raw:ty, $record:expr) => {
+        #[doc = concat!("A lista de [`", stringify!($item), "`] do [`NodeGraph`] (a propriedade com o registro [`", stringify!($record), "`]).")]
+        #[derive(Clone, Debug, Default, PartialEq)]
+        pub struct $name(pub Vec<$item>);
+
+        impl std::ops::Deref for $name {
+            type Target = Vec<$item>;
+            fn deref(&self) -> &Vec<$item> {
+                &self.0
+            }
+        }
+
+        impl std::ops::DerefMut for $name {
+            fn deref_mut(&mut self) -> &mut Vec<$item> {
+                &mut self.0
+            }
+        }
+
+        impl $name {
+            /// A lista em JSON, como o form grava (vazia: texto vazio).
+            pub fn to_text(&self) -> String {
+                if self.0.is_empty() {
+                    return String::new();
+                }
+                Value::Array(self.0.iter().map(<$item>::to_record).collect()).to_string()
+            }
+
+            /// A lista do JSON; vazio ou inválido: nenhum item (sem pânico).
+            pub fn from_text(text: &str) -> Self {
+                $name(crate::records::parse_list::<$raw>(text).into_iter().map(<$raw>::into_item).collect())
+            }
+        }
+
+        impl aylis_core::prop::PropType for $name {
+            const KIND: PropKind = PropKind::RecordList(&$record);
+            fn to_value(&self) -> PropValue {
+                PropValue::String(self.to_text())
+            }
+            fn from_value(value: PropValue) -> aylis_core::Result<Self> {
+                value.to_str().map($name::from_text)
+            }
+        }
+    };
+}
+
+record_list!(GraphNodes, GraphNode, NodeRecord, GRAPH_NODE);
+record_list!(GraphCables, GraphCable, CableRecord, GRAPH_CABLE);
+record_list!(GraphZones, GraphZone, ZoneRecord, GRAPH_ZONE);
 
 /// Um nó do grafo. Posição e tamanho em unidades do "mundo" (antes do zoom).
 #[derive(Clone, Debug, PartialEq)]
@@ -108,6 +317,45 @@ impl GraphNode {
         self
     }
 
+    /// O nó no JSON do `nodes` ([`GRAPH_NODE`]), na ordem do registro e só com o que não é o
+    /// padrão (o id, o título e a posição sempre).
+    pub fn to_record(&self) -> Value {
+        let mut o = serde_json::Map::new();
+        o.insert("id".into(), json!(self.id));
+        o.insert("title".into(), json!(self.title));
+        if !self.subtitle.is_empty() {
+            o.insert("subtitle".into(), json!(self.subtitle));
+        }
+        if !self.icon.is_empty() {
+            o.insert("icon".into(), json!(self.icon));
+        }
+        if let Some(c) = self.color {
+            o.insert("color".into(), json!(c.to_hex()));
+        }
+        o.insert("x".into(), number(self.position.x));
+        o.insert("y".into(), number(self.position.y));
+        if self.width != 300.0 {
+            o.insert("width".into(), number(self.width));
+        }
+        if !self.has_input {
+            o.insert("source".into(), Value::Bool(true));
+        }
+        if !self.has_output {
+            o.insert("sink".into(), Value::Bool(true));
+        }
+        if let Some(level) = self.level {
+            o.insert("meter".into(), Value::Bool(true));
+            o.insert("level".into(), number(level));
+        }
+        if !self.badges.is_empty() {
+            o.insert("badges".into(), json!(self.badges));
+        }
+        if !self.zones.is_empty() {
+            o.insert("zones".into(), json!(self.zones));
+        }
+        Value::Object(o)
+    }
+
     fn height(&self) -> f32 {
         if self.level.is_some() { 84.0 } else { 72.0 }
     }
@@ -146,6 +394,23 @@ impl GraphZone {
         self.color = Some(c);
         self
     }
+
+    /// A área no JSON do `zones` ([`GRAPH_ZONE`]), só com o que não é o padrão.
+    pub fn to_record(&self) -> Value {
+        let mut o = serde_json::Map::new();
+        o.insert("id".into(), json!(self.id));
+        if !self.title.is_empty() {
+            o.insert("title".into(), json!(self.title));
+        }
+        o.insert("x".into(), number(self.rect.x));
+        o.insert("y".into(), number(self.rect.y));
+        o.insert("width".into(), number(self.rect.width));
+        o.insert("height".into(), number(self.rect.height));
+        if let Some(c) = self.color {
+            o.insert("color".into(), json!(c.to_hex()));
+        }
+        Value::Object(o)
+    }
 }
 
 /// Um cabo, de um nó (saída) a outro (entrada).
@@ -175,6 +440,29 @@ impl GraphCable {
     pub fn dashed(mut self, d: bool) -> Self {
         self.dashed = d;
         self
+    }
+
+    pub fn color(mut self, c: Color) -> Self {
+        self.color = Some(c);
+        self
+    }
+
+    /// O cabo no JSON do `cables` ([`GRAPH_CABLE`]), só com o que não é o padrão.
+    pub fn to_record(&self) -> Value {
+        let mut o = serde_json::Map::new();
+        o.insert("id".into(), json!(self.id));
+        o.insert("from".into(), json!(self.from));
+        o.insert("to".into(), json!(self.to));
+        if !self.label.is_empty() {
+            o.insert("label".into(), json!(self.label));
+        }
+        if self.dashed {
+            o.insert("dashed".into(), Value::Bool(true));
+        }
+        if let Some(c) = self.color {
+            o.insert("color".into(), json!(c.to_hex()));
+        }
+        Value::Object(o)
     }
 }
 
@@ -225,9 +513,15 @@ pub struct NodeGraph {
     pub glide_duration_ms: f64,
     /// A curva do deslizar (a velocidade ao longo do tempo).
     pub glide_easing: Easing,
-    nodes: Vec<GraphNode>,
-    zones: Vec<GraphZone>,
-    cables: Vec<GraphCable>,
+    /// Os nós, em JSON ([`GRAPH_NODE`]): `[{"id": "mic", "title": "Microfone", "x": 0, "y": 0,
+    /// "source": true, "meter": true, "level": 0.6}]`. Arrastar um nó muda o `x` e o `y` dele.
+    nodes: GraphNodes,
+    /// As áreas onde os nós podem ficar, em JSON ([`GRAPH_ZONE`]): `[{"id": "saidas", "title":
+    /// "Saídas", "x": 400, "y": 0, "width": 340, "height": 300}]`.
+    zones: GraphZones,
+    /// Os cabos, em JSON ([`GRAPH_CABLE`]): `[{"id": "c1", "from": "mic", "to": "fone", "label":
+    /// "0.0 dB"}]`. Ligar e apagar cabos com o mouse e o teclado mudam a lista.
+    cables: GraphCables,
     selection: GraphSelection,
     /// Deslocamento da vista (pixels) e zoom.
     pan: PointF,
@@ -257,9 +551,9 @@ impl Default for NodeGraph {
             show_grid: true,
             glide_duration_ms: 90.0,
             glide_easing: Easing::OutCubic,
-            nodes: Vec::new(),
-            zones: Vec::new(),
-            cables: Vec::new(),
+            nodes: GraphNodes::default(),
+            zones: GraphZones::default(),
+            cables: GraphCables::default(),
             selection: GraphSelection::None,
             pan: PointF::new(0.0, 0.0),
             zoom: 1.0,
@@ -428,6 +722,51 @@ impl NodeGraph {
 
     pub fn zoom(&self) -> f32 {
         self.zoom
+    }
+
+    /// Tira todos os nós, cabos e áreas.
+    pub fn clear(&mut self) {
+        self.nodes.clear();
+        self.cables.clear();
+        self.zones.clear();
+        self.selection = GraphSelection::None;
+        self.after_set("nodes");
+    }
+
+    /// Depois de trocar uma lista inteira (a propriedade, o `clear`): a seleção e o que guardava
+    /// índices ou ids dos itens de antes saem.
+    fn after_set(&mut self, name: &str) {
+        match name {
+            "nodes" => {
+                if let GraphSelection::Node(id) = &self.selection {
+                    if self.node(id).is_none() {
+                        self.selection = GraphSelection::None;
+                    }
+                }
+                self.hover_port.set(None);
+                self.glides.borrow_mut().clear();
+            }
+            "cables" => {
+                if let GraphSelection::Cable(id) = &self.selection {
+                    if self.cable(id).is_none() {
+                        self.selection = GraphSelection::None;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Um id de cabo que ainda não existe (`cabo1`, `cabo2`...): os cabos lidos do form podem
+    /// já usar os primeiros.
+    fn new_cable_id(&mut self) -> String {
+        loop {
+            let id = format!("cabo{}", self.next_cable);
+            self.next_cable += 1;
+            if self.cable(&id).is_none() {
+                return id;
+            }
+        }
     }
 
     /// Um cabo novo de `from` para `to` é aceito? (não liga um nó nele mesmo nem repete).
@@ -620,11 +959,114 @@ impl Component for NodeGraph {
     leaf_control!("NodeGraph");
 
     properties! {
+        nodes: GraphNodes => "Data",
+        cables: GraphCables => "Data",
+        zones: GraphZones => "Data",
         snap: bool => "Behavior",
         show_grid: bool => "Appearance",
         glide_duration_ms: f64 => "Animation",
         glide_easing: Easing => "Animation";
-        events: on_node_click: String, on_node_moved: String, on_cable_click: String, on_cable_delete: String, on_connect: String, on_pane_click: ()
+        events: on_node_click: String, on_node_moved: String, on_cable_click: String, on_cable_delete: String, on_connect: String, on_pane_click: ();
+        on_set: after_set
+    }
+
+    fn methods(&self) -> &'static [MethodInfo] {
+        use PropKind::{Bool, Float, Record, String};
+        const METHODS: &[MethodInfo] = &[
+            MethodInfo::new("add_node", &[Record(&GRAPH_NODE)], None).params(&["node"]),
+            MethodInfo::new("remove_node", &[String], None).params(&["id"]),
+            MethodInfo::new("node", &[String], Some(Record(&GRAPH_NODE))).params(&["id"]),
+            MethodInfo::new("move_node", &[String, Float, Float], None).params(&["id", "x", "y"]),
+            MethodInfo::new("set_level", &[String, Float], None).params(&["id", "level"]),
+            MethodInfo::new("connect", &[Record(&GRAPH_CABLE)], None).params(&["cable"]),
+            MethodInfo::new("disconnect", &[String], None).params(&["id"]),
+            MethodInfo::new("cable", &[String], Some(Record(&GRAPH_CABLE))).params(&["id"]),
+            MethodInfo::new("can_connect", &[String, String], Some(Bool)).params(&["from", "to"]),
+            MethodInfo::new("add_zone", &[Record(&GRAPH_ZONE)], None).params(&["zone"]),
+            MethodInfo::new("remove_zone", &[String], None).params(&["id"]),
+            MethodInfo::new("zone", &[String], Some(Record(&GRAPH_ZONE))).params(&["id"]),
+            MethodInfo::new("clear", &[], None),
+            MethodInfo::new("fit", &[], None),
+        ];
+        METHODS
+    }
+
+    /// Os métodos do registro: um item de cada vez (as listas inteiras são as propriedades).
+    /// Os registros chegam e saem em JSON; o que não existe sai vazio (no acesso tipado, nenhum).
+    fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[PropValue]) -> Result<PropValue, std::string::String> {
+        let text = |i: usize| -> Result<std::string::String, std::string::String> {
+            args.get(i).and_then(|v| v.to_str().ok()).map(str::to_string).ok_or_else(|| format!("NodeGraph.{method}: falta o argumento {}", i + 1))
+        };
+        let float = |i: usize| -> Result<f32, std::string::String> {
+            args.get(i).and_then(|v| v.to_f32().ok()).ok_or_else(|| format!("NodeGraph.{method}: falta o número {}", i + 1))
+        };
+        let record = |i: usize| -> Result<Value, std::string::String> {
+            serde_json::from_str::<Value>(&text(i)?).ok().filter(Value::is_object).ok_or_else(|| format!("NodeGraph.{method}: o registro {} não é um objeto JSON", i + 1))
+        };
+        let found = |v: Option<Value>| PropValue::String(v.map(|v| v.to_string()).unwrap_or_default());
+        let result = match method {
+            "add_node" => {
+                let node: NodeRecord = serde_json::from_value(record(0)?).map_err(|e| format!("NodeGraph.add_node: {e}"))?;
+                self.add_node(node.into_item());
+                PropValue::Null
+            }
+            "remove_node" => {
+                self.remove_node(&text(0)?);
+                PropValue::Null
+            }
+            "node" => return Ok(found(self.node(&text(0)?).map(GraphNode::to_record))),
+            "move_node" => {
+                let (id, x, y) = (text(0)?, float(1)?, float(2)?);
+                if let Some(n) = self.node_mut(&id) {
+                    n.position = PointF::new(x, y);
+                }
+                PropValue::Null
+            }
+            "set_level" => {
+                let (id, level) = (text(0)?, float(1)?);
+                self.set_level(&id, level);
+                PropValue::Null
+            }
+            "connect" => {
+                let cable: CableRecord = serde_json::from_value(record(0)?).map_err(|e| format!("NodeGraph.connect: {e}"))?;
+                self.connect(cable.into_item());
+                PropValue::Null
+            }
+            "disconnect" => {
+                self.disconnect(&text(0)?);
+                PropValue::Null
+            }
+            "cable" => return Ok(found(self.cable(&text(0)?).map(GraphCable::to_record))),
+            "can_connect" => return Ok(PropValue::Bool(self.can_connect(&text(0)?, &text(1)?))),
+            "add_zone" => {
+                let zone: ZoneRecord = serde_json::from_value(record(0)?).map_err(|e| format!("NodeGraph.add_zone: {e}"))?;
+                self.add_zone(zone.into_item());
+                PropValue::Null
+            }
+            "remove_zone" => {
+                self.remove_zone(&text(0)?);
+                PropValue::Null
+            }
+            "zone" => return Ok(found(self.zone(&text(0)?).map(GraphZone::to_record))),
+            "clear" => {
+                self.clear();
+                PropValue::Null
+            }
+            "fit" => {
+                self.fit();
+                PropValue::Null
+            }
+            _ => return Err(format!("NodeGraph não tem o método '{method}'")),
+        };
+        ctx.repaint();
+        Ok(result)
+    }
+
+    /// As listas trocadas pela propriedade (o form, o protocolo): repinta com os itens novos.
+    fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
+        if matches!(name, "nodes" | "cables" | "zones" | "show_grid") {
+            ctx.repaint();
+        }
     }
 
     /// Enquadra os nós ao ganhar tamanho, até a vista ser enquadrada uma vez com conteúdo (aqui
@@ -743,8 +1185,7 @@ impl Component for NodeGraph {
             }
             Drag::Wire { from, .. } => {
                 if let Some(to) = self.drop_target(&from, w) {
-                    let id = format!("cabo{}", self.next_cable);
-                    self.next_cable += 1;
+                    let id = self.new_cable_id();
                     self.cables.push(GraphCable::new(id.clone(), from, to));
                     self.selection = GraphSelection::Cable(id.clone());
                     ctx.fire("on_connect", EventArgs::Text(id));
@@ -812,7 +1253,7 @@ impl Component for NodeGraph {
             Drag::Node { id, .. } => self.node(id),
             _ => None,
         };
-        for z in &self.zones {
+        for z in self.zones.iter() {
             let color = z.color.unwrap_or_else(|| theme.color("primary"));
             let target = dragged.is_some_and(|n| n.zones.contains(&z.id));
             canvas.fill_rect(z.rect, 12.0, &Brush::Solid(color.with_opacity(if target { 0.14 } else { 0.06 })));
@@ -828,7 +1269,7 @@ impl Component for NodeGraph {
             }
         }
         // Cabos.
-        for c in &self.cables {
+        for c in self.cables.iter() {
             let (Some(a), Some(b)) = (self.node(&c.from), self.node(&c.to)) else { continue };
             let (path, mid) = cable_path(shift(&a.id, a.out_port()), shift(&b.id, b.in_port()));
             let selected = self.selection == GraphSelection::Cable(c.id.clone());

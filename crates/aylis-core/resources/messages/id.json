@@ -183,5 +183,8 @@
   "A chave não pode ser vazia.": "Kunci tidak boleh kosong.",
   "Este aparelho não tem onde guardar os dados do app.": "Perangkat ini tidak punya tempat untuk menyimpan data aplikasi.",
   "O navegador não deixa guardar dados desta página.": "Peramban tidak mengizinkan halaman ini menyimpan data.",
-  "Não foi possível abrir o instalador: {0}": "Tidak dapat membuka penginstal: {0}"
+  "Não foi possível abrir o instalador: {0}": "Tidak dapat membuka penginstal: {0}",
+  "O app pediu para o computador ficar acordado.": "Aplikasi meminta komputer tetap terjaga.",
+  "nada para compartilhar": "tidak ada yang dibagikan",
+  "o portal de compartilhar recusou o pedido": "portal berbagi menolak permintaan"
 }

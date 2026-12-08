@@ -556,6 +556,10 @@ pub fn build(state: Shared) -> Ide {
     // Roda sem o depurador mesmo com pontos de parada.
     add_item(&mut ui, run_menu, "Executar sem depurar", "Ctrl+Shift+F9", Some(|ui, s, _| actions::run_project(ui, s)), &ids);
     add_item(&mut ui, run_menu, "Compilar e executar em release", "", Some(|ui, s, _| actions::run_release(ui, s)), &ids);
+    // Pela ferramenta de cobertura da linguagem: ao fechar o app, as linhas que rodaram na
+    // calha do editor (item 38, 4c).
+    add_item(&mut ui, run_menu, "Executar com cobertura", "", Some(|ui, s, _| actions::run_coverage(ui, s)), &ids);
+    add_item(&mut ui, run_menu, "Limpar as marcas de execução no editor", "", Some(|ui, _, _| crate::linemarks::clear(ui)), &ids);
     add_item(&mut ui, run_menu, "Compilar", "Ctrl+F9", Some(|ui, s, _| {
         crate::codewindow::save_all(ui);
         crate::jobs::build(s, false)

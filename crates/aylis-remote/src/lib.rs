@@ -49,7 +49,7 @@
 //! | `exception` | `message`, `path`?, `handler`? | um handler do backend falhou: a tela mostra o erro (a caixa do aylis ou o `on_exception` da aplicação), como um erro do próprio app |
 //! | `components` | `target` (o form) | os componentes da instância do form: `[{"name", "id", "class"}]` (as classes de form dos clientes se montam com eles) |
 //! | `wake` | — | devolve o evento `{"event": "__post"}`: o `Post` de outra thread do backend acorda o laço dele, parado lendo a entrada |
-//! | `done` | `seq` | o handler do evento `seq` terminou (o cliente manda sozinho; a tela deixa de mostrar o backend ocupado). Só vale para o cliente que anuncia `"features": ["done"]` no `hello` |
+//! | `done` | `seq` | o handler do evento `seq` terminou (o cliente manda sozinho; a tela deixa de mostrar o backend ocupado e, com o profiler ligado, mede o handler do envio do evento até aqui). Só vale para o cliente que anuncia `"features": ["done"]` no `hello` |
 //! | `answer` | `ask`, `values`? ou `error`? | a resposta de um evento-pergunta (o evento veio com `ask`): `values` com os campos respondidos (`can_close`, `key`, `key_char`, `data`, `label`, `accept`) ou `error` para recusar (a mensagem vai para a tela) |
 //!
 //! `target`/`parent` é o **nome** do componente, um **caminho** com pontos
@@ -1517,6 +1517,19 @@ struct BusyTrack {
     running: std::collections::HashMap<u64, (u64, String)>,
     /// O último que chegou enquanto o anterior rodava (só ele sai, depois do `done`).
     latest: std::collections::HashMap<(u64, String), Value>,
+    /// Com o profiler ligado: o handler (`Form.handler`) de cada evento no backend e quando
+    /// saiu. O `done` fecha o bloco na faixa dos handlers: é o tempo do backend nas outras
+    /// linguagens (item 38, 3b), medido pelo relógio da tela, sem mexer nos clientes.
+    profiled: std::collections::HashMap<u64, (String, f64)>,
+}
+
+/// O nome do handler no profiler (`Form.handler`, como o do Rust em `Ui::call_named`).
+fn profile_name(json: &Value) -> String {
+    let handler = json["handler"].as_str().unwrap_or_default();
+    match json["form"].as_str().unwrap_or_default() {
+        "" => handler.to_string(),
+        form => format!("{form}.{handler}"),
+    }
 }
 
 /// Eventos que se juntam (por componente e evento) enquanto o anterior não terminou: um
@@ -1531,6 +1544,11 @@ pub fn coalesces(ui: &Ui, sender: ComponentId, event: &str) -> bool {
 fn backend_done(ui: &mut Ui, seq: u64) {
     let next = {
         let b = &mut ui.extension::<Remote>().busy;
+        // O tempo do handler no backend: do envio do evento até o `done` (inclui a ida e a
+        // volta pelo canal e os comandos aplicados no caminho).
+        if let Some((name, sent)) = b.profiled.remove(&seq) {
+            aylis_core::profile::record(aylis_core::profile::Lane::Handler, &name, sent, (aylis_core::profile::now() - sent).max(0.0));
+        }
         b.running.remove(&seq).and_then(|key| b.latest.remove(&key))
     };
     ui.backend_done(seq);
@@ -1549,6 +1567,11 @@ fn send_event(ui: &mut Ui, sender: Option<ComponentId>, mut json: Value) {
             b.next
         };
         json["seq"] = Value::from(seq);
+        // Só os eventos com handler (o `__freed` não tem) e só com o profiler ligado.
+        if aylis_core::profile::is_on() && json["handler"].as_str().is_some_and(|h| !h.is_empty()) {
+            let name = profile_name(&json);
+            ui.extension::<Remote>().busy.profiled.insert(seq, (name, aylis_core::profile::now()));
+        }
         if let Some(sender) = sender {
             ui.backend_event_sent(seq, sender);
             let event = json["event"].as_str().unwrap_or_default().to_string();

@@ -63,6 +63,10 @@ public final class Components {
 
     static java.util.List<String> asList(Object v) {
         java.util.List<String> out = new java.util.ArrayList<>();
+        if (v instanceof java.util.List<?> items) {
+            for (Object s : items) out.add(asText(s));
+            return out;
+        }
         for (String s : asText(v).split(";")) if (!s.isBlank()) out.add(s.trim());
         return out;
     }
@@ -336,6 +340,36 @@ public final class Components {
     }
 
     /** Os valores de um enum do acesso tipado. */
+    public enum ColorOutput {
+        STANDARD("standard"),
+        DEEP("deep"),
+        HDR("hdr");
+
+        public final String value;
+
+        ColorOutput(String value) {
+            this.value = value;
+        }
+
+        public static ColorOutput of(Object v) {
+            for (ColorOutput e : values()) if (e.value.equals(v)) return e;
+            return values()[0];
+        }
+
+        public static java.util.List<ColorOutput> listOf(Object v) {
+            java.util.List<ColorOutput> out = new java.util.ArrayList<>();
+            if (v instanceof java.util.List<?> l) for (Object x : l) for (ColorOutput e : values()) if (e.value.equals(x)) out.add(e);
+            return out;
+        }
+
+        public static java.util.List<String> names(java.util.Collection<ColorOutput> values) {
+            java.util.List<String> out = new java.util.ArrayList<>();
+            for (ColorOutput e : values) out.add(e.value);
+            return out;
+        }
+    }
+
+    /** Os valores de um enum do acesso tipado. */
     public enum CursorConfine {
         NONE("none"),
         WINDOW("window"),
@@ -513,7 +547,8 @@ public final class Components {
         TOP_LEFT("top_left"),
         TOP_RIGHT("top_right"),
         BOTTOM_LEFT("bottom_left"),
-        BOTTOM_RIGHT("bottom_right");
+        BOTTOM_RIGHT("bottom_right"),
+        MAIN_FORM_CENTER("main_form_center");
 
         public final String value;
 
@@ -651,6 +686,35 @@ public final class Components {
         public static java.util.List<String> names(java.util.Collection<GridLayoutStyle> values) {
             java.util.List<String> out = new java.util.ArrayList<>();
             for (GridLayoutStyle e : values) out.add(e.value);
+            return out;
+        }
+    }
+
+    /** Os valores de um enum do acesso tipado. */
+    public enum HighlightMode {
+        PHRASE("phrase"),
+        WORDS("words");
+
+        public final String value;
+
+        HighlightMode(String value) {
+            this.value = value;
+        }
+
+        public static HighlightMode of(Object v) {
+            for (HighlightMode e : values()) if (e.value.equals(v)) return e;
+            return values()[0];
+        }
+
+        public static java.util.List<HighlightMode> listOf(Object v) {
+            java.util.List<HighlightMode> out = new java.util.ArrayList<>();
+            if (v instanceof java.util.List<?> l) for (Object x : l) for (HighlightMode e : values()) if (e.value.equals(x)) out.add(e);
+            return out;
+        }
+
+        public static java.util.List<String> names(java.util.Collection<HighlightMode> values) {
+            java.util.List<String> out = new java.util.ArrayList<>();
+            for (HighlightMode e : values) out.add(e.value);
             return out;
         }
     }
@@ -1912,6 +1976,69 @@ public final class Components {
     }
 
     /** Um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos). */
+    public record TopmostLost(String process, String windowClass, String title, boolean system) {
+        static TopmostLost fromJson(Object v) {
+            java.util.Map<?, ?> m = v instanceof java.util.Map<?, ?> map ? map : java.util.Map.of();
+            return new TopmostLost(asText(m.get("process")), asText(m.get("window_class")), asText(m.get("title")), asBool(m.get("system")));
+        }
+
+        java.util.Map<String, Object> toJson() {
+            java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+            m.put("process", process);
+            m.put("window_class", windowClass);
+            m.put("title", title);
+            m.put("system", system);
+            return m;
+        }
+
+        static java.util.List<TopmostLost> listFromJson(Object v) {
+            java.util.List<TopmostLost> out = new java.util.ArrayList<>();
+            if (v instanceof java.util.List<?> l) for (Object x : l) out.add(fromJson(x));
+            return out;
+        }
+
+        static TopmostLost fromText(Object v) {
+            String t = asText(v);
+            Object j = t.isEmpty() ? null : Aylis.Json.parse(t);
+            return j instanceof java.util.Map<?, ?> ? fromJson(j) : null;
+        }
+
+        static java.util.List<TopmostLost> listFromText(Object v) {
+            String t = asText(v);
+            return listFromJson(t.isEmpty() ? null : Aylis.Json.parse(t));
+        }
+
+        static String toText(TopmostLost r) {
+            return r == null ? "" : Aylis.Json.write(r.toJson());
+        }
+
+        static String listToText(java.util.List<TopmostLost> items) {
+            return Aylis.Json.write(items.stream().map(x -> (Object) x.toJson()).toList());
+        }
+
+        /** Com os padrões; os {@code with...} trocam um campo: {@code TopmostLost.of().with...(valor)}. */
+        public static TopmostLost of() {
+            return fromJson(null);
+        }
+
+        public TopmostLost withProcess(String v) {
+            return new TopmostLost(v, windowClass, title, system);
+        }
+
+        public TopmostLost withWindowClass(String v) {
+            return new TopmostLost(process, v, title, system);
+        }
+
+        public TopmostLost withTitle(String v) {
+            return new TopmostLost(process, windowClass, v, system);
+        }
+
+        public TopmostLost withSystem(boolean v) {
+            return new TopmostLost(process, windowClass, title, v);
+        }
+    }
+
+    /** Um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos). */
     public record WheelEvent(double x, double y, double dx, double dy) {
         static WheelEvent fromJson(Object v) {
             java.util.Map<?, ?> m = v instanceof java.util.Map<?, ?> map ? map : java.util.Map.of();
@@ -2041,6 +2168,14 @@ public final class Components {
 
         public void setChecked(boolean value) {
             setProp("checked", value);
+        }
+
+        public boolean isAutoCheck() {
+            return asBool(getProp("auto_check"));
+        }
+
+        public void setAutoCheck(boolean value) {
+            setProp("auto_check", value);
         }
 
         public ModalResult getModalResult() {
@@ -2259,6 +2394,30 @@ public final class Components {
             setProp("accepts_drops", value);
         }
 
+        public boolean isDropOutline() {
+            return asBool(getProp("drop_outline"));
+        }
+
+        public void setDropOutline(boolean value) {
+            setProp("drop_outline", value);
+        }
+
+        public boolean isAcceptsFiles() {
+            return asBool(getProp("accepts_files"));
+        }
+
+        public void setAcceptsFiles(boolean value) {
+            setProp("accepts_files", value);
+        }
+
+        public boolean isCapturesZoomWheel() {
+            return asBool(getProp("captures_zoom_wheel"));
+        }
+
+        public void setCapturesZoomWheel(boolean value) {
+            setProp("captures_zoom_wheel", value);
+        }
+
         public String getDragData() {
             return asText(getProp("drag_data"));
         }
@@ -2417,6 +2576,14 @@ public final class Components {
 
         public void setAutoSize(boolean value) {
             setProp("auto_size", value);
+        }
+
+        public boolean isAutoWidth() {
+            return asBool(getProp("auto_width"));
+        }
+
+        public void setAutoWidth(boolean value) {
+            setProp("auto_width", value);
         }
 
         public long getColumnSpan() {
@@ -2627,6 +2794,22 @@ public final class Components {
             setRef("popup_menu", value);
         }
 
+        public Aylis.AylisComponent getHoverCard() {
+            return getRef("hover_card");
+        }
+
+        public void setHoverCard(Aylis.AylisComponent value) {
+            setRef("hover_card", value);
+        }
+
+        public double getHoverDelay() {
+            return asNumber(getProp("hover_delay"));
+        }
+
+        public void setHoverDelay(double value) {
+            setProp("hover_delay", value);
+        }
+
         public String getOnClick() {
             return asText(getProp("on_click"));
         }
@@ -2777,6 +2960,46 @@ public final class Components {
 
         public void setOnDragEnd(String value) {
             setProp("on_drag_end", value);
+        }
+
+        public String getOnFilesEnter() {
+            return asText(getProp("on_files_enter"));
+        }
+
+        public void setOnFilesEnter(String value) {
+            setProp("on_files_enter", value);
+        }
+
+        public String getOnFilesOver() {
+            return asText(getProp("on_files_over"));
+        }
+
+        public void setOnFilesOver(String value) {
+            setProp("on_files_over", value);
+        }
+
+        public String getOnFilesLeave() {
+            return asText(getProp("on_files_leave"));
+        }
+
+        public void setOnFilesLeave(String value) {
+            setProp("on_files_leave", value);
+        }
+
+        public String getOnFilesDrop() {
+            return asText(getProp("on_files_drop"));
+        }
+
+        public void setOnFilesDrop(String value) {
+            setProp("on_files_drop", value);
+        }
+
+        public double contentHeight(double width) {
+            return asNumber(aylis.call("invoke", Aylis.obj("target", id, "method", "content_height", "args", java.util.List.of(width))));
+        }
+
+        public void beginDragFiles(java.util.List<String> paths) {
+            aylis.send("invoke", Aylis.obj("target", id, "method", "begin_drag_files", "args", java.util.List.of(listText(paths))));
         }
     }
 
@@ -3098,6 +3321,14 @@ public final class Components {
             setProp("blend_compositor", value.value);
         }
 
+        public ColorOutput getColorOutput() {
+            return ColorOutput.of(getProp("color_output"));
+        }
+
+        public void setColorOutput(ColorOutput value) {
+            setProp("color_output", value.value);
+        }
+
         public boolean isSpanMonitors() {
             return asBool(getProp("span_monitors"));
         }
@@ -3144,6 +3375,14 @@ public final class Components {
 
         public void setFrameRate(double value) {
             setProp("frame_rate", value);
+        }
+
+        public double getMaxPaintRate() {
+            return asNumber(getProp("max_paint_rate"));
+        }
+
+        public void setMaxPaintRate(double value) {
+            setProp("max_paint_rate", value);
         }
 
         public FormOrientation getOrientation() {
@@ -3290,12 +3529,28 @@ public final class Components {
             setProp("on_scale_change", value);
         }
 
+        public String getOnMonitorChange() {
+            return asText(getProp("on_monitor_change"));
+        }
+
+        public void setOnMonitorChange(String value) {
+            setProp("on_monitor_change", value);
+        }
+
         public String getOnResizeEnd() {
             return asText(getProp("on_resize_end"));
         }
 
         public void setOnResizeEnd(String value) {
             setProp("on_resize_end", value);
+        }
+
+        public String getOnVisibilityChange() {
+            return asText(getProp("on_visibility_change"));
+        }
+
+        public void setOnVisibilityChange(String value) {
+            setProp("on_visibility_change", value);
         }
 
         public double getClientWidth() {
@@ -3466,6 +3721,30 @@ public final class Components {
             setProp("accepts_drops", value);
         }
 
+        public boolean isDropOutline() {
+            return asBool(getProp("drop_outline"));
+        }
+
+        public void setDropOutline(boolean value) {
+            setProp("drop_outline", value);
+        }
+
+        public boolean isAcceptsFiles() {
+            return asBool(getProp("accepts_files"));
+        }
+
+        public void setAcceptsFiles(boolean value) {
+            setProp("accepts_files", value);
+        }
+
+        public boolean isCapturesZoomWheel() {
+            return asBool(getProp("captures_zoom_wheel"));
+        }
+
+        public void setCapturesZoomWheel(boolean value) {
+            setProp("captures_zoom_wheel", value);
+        }
+
         public String getDragData() {
             return asText(getProp("drag_data"));
         }
@@ -3624,6 +3903,14 @@ public final class Components {
 
         public void setAutoSize(boolean value) {
             setProp("auto_size", value);
+        }
+
+        public boolean isAutoWidth() {
+            return asBool(getProp("auto_width"));
+        }
+
+        public void setAutoWidth(boolean value) {
+            setProp("auto_width", value);
         }
 
         public long getColumnSpan() {
@@ -3834,6 +4121,22 @@ public final class Components {
             setRef("popup_menu", value);
         }
 
+        public Aylis.AylisComponent getHoverCard() {
+            return getRef("hover_card");
+        }
+
+        public void setHoverCard(Aylis.AylisComponent value) {
+            setRef("hover_card", value);
+        }
+
+        public double getHoverDelay() {
+            return asNumber(getProp("hover_delay"));
+        }
+
+        public void setHoverDelay(double value) {
+            setProp("hover_delay", value);
+        }
+
         public String getOnClick() {
             return asText(getProp("on_click"));
         }
@@ -3986,12 +4289,44 @@ public final class Components {
             setProp("on_drag_end", value);
         }
 
+        public String getOnFilesEnter() {
+            return asText(getProp("on_files_enter"));
+        }
+
+        public void setOnFilesEnter(String value) {
+            setProp("on_files_enter", value);
+        }
+
+        public String getOnFilesOver() {
+            return asText(getProp("on_files_over"));
+        }
+
+        public void setOnFilesOver(String value) {
+            setProp("on_files_over", value);
+        }
+
+        public String getOnFilesLeave() {
+            return asText(getProp("on_files_leave"));
+        }
+
+        public void setOnFilesLeave(String value) {
+            setProp("on_files_leave", value);
+        }
+
         public void moveToMonitor(long monitor) {
             aylis.send("invoke", Aylis.obj("target", id, "method", "move_to_monitor", "args", java.util.List.of(monitor)));
         }
 
         public void requestAttention(boolean critical) {
             aylis.send("invoke", Aylis.obj("target", id, "method", "request_attention", "args", java.util.List.of(critical)));
+        }
+
+        public void flash(boolean critical, long count) {
+            aylis.send("invoke", Aylis.obj("target", id, "method", "flash", "args", java.util.List.of(critical, count)));
+        }
+
+        public void stopAttention() {
+            aylis.send("invoke", Aylis.obj("target", id, "method", "stop_attention", "args", java.util.List.of()));
         }
 
         public void bringToFront() {
@@ -4032,6 +4367,14 @@ public final class Components {
 
         public String renderRgba(double x, double y, double width, double height, double scale) {
             return asText(aylis.call("invoke", Aylis.obj("target", id, "method", "render_rgba", "args", java.util.List.of(x, y, width, height, scale))));
+        }
+
+        public double contentHeight(double width) {
+            return asNumber(aylis.call("invoke", Aylis.obj("target", id, "method", "content_height", "args", java.util.List.of(width))));
+        }
+
+        public void beginDragFiles(java.util.List<String> paths) {
+            aylis.send("invoke", Aylis.obj("target", id, "method", "begin_drag_files", "args", java.util.List.of(listText(paths))));
         }
 
         public String focused() {
@@ -4083,6 +4426,22 @@ public final class Components {
 
         public void setRowHeight(double value) {
             setProp("row_height", value);
+        }
+
+        public boolean isFillRows() {
+            return asBool(getProp("fill_rows"));
+        }
+
+        public void setFillRows(boolean value) {
+            setProp("fill_rows", value);
+        }
+
+        public double getMinRowHeight() {
+            return asNumber(getProp("min_row_height"));
+        }
+
+        public void setMinRowHeight(double value) {
+            setProp("min_row_height", value);
         }
 
         public double getLeft() {
@@ -4235,6 +4594,30 @@ public final class Components {
 
         public void setAcceptsDrops(boolean value) {
             setProp("accepts_drops", value);
+        }
+
+        public boolean isDropOutline() {
+            return asBool(getProp("drop_outline"));
+        }
+
+        public void setDropOutline(boolean value) {
+            setProp("drop_outline", value);
+        }
+
+        public boolean isAcceptsFiles() {
+            return asBool(getProp("accepts_files"));
+        }
+
+        public void setAcceptsFiles(boolean value) {
+            setProp("accepts_files", value);
+        }
+
+        public boolean isCapturesZoomWheel() {
+            return asBool(getProp("captures_zoom_wheel"));
+        }
+
+        public void setCapturesZoomWheel(boolean value) {
+            setProp("captures_zoom_wheel", value);
         }
 
         public String getDragData() {
@@ -4395,6 +4778,14 @@ public final class Components {
 
         public void setAutoSize(boolean value) {
             setProp("auto_size", value);
+        }
+
+        public boolean isAutoWidth() {
+            return asBool(getProp("auto_width"));
+        }
+
+        public void setAutoWidth(boolean value) {
+            setProp("auto_width", value);
         }
 
         public long getColumnSpan() {
@@ -4605,6 +4996,22 @@ public final class Components {
             setRef("popup_menu", value);
         }
 
+        public Aylis.AylisComponent getHoverCard() {
+            return getRef("hover_card");
+        }
+
+        public void setHoverCard(Aylis.AylisComponent value) {
+            setRef("hover_card", value);
+        }
+
+        public double getHoverDelay() {
+            return asNumber(getProp("hover_delay"));
+        }
+
+        public void setHoverDelay(double value) {
+            setProp("hover_delay", value);
+        }
+
         public String getOnClick() {
             return asText(getProp("on_click"));
         }
@@ -4756,6 +5163,46 @@ public final class Components {
         public void setOnDragEnd(String value) {
             setProp("on_drag_end", value);
         }
+
+        public String getOnFilesEnter() {
+            return asText(getProp("on_files_enter"));
+        }
+
+        public void setOnFilesEnter(String value) {
+            setProp("on_files_enter", value);
+        }
+
+        public String getOnFilesOver() {
+            return asText(getProp("on_files_over"));
+        }
+
+        public void setOnFilesOver(String value) {
+            setProp("on_files_over", value);
+        }
+
+        public String getOnFilesLeave() {
+            return asText(getProp("on_files_leave"));
+        }
+
+        public void setOnFilesLeave(String value) {
+            setProp("on_files_leave", value);
+        }
+
+        public String getOnFilesDrop() {
+            return asText(getProp("on_files_drop"));
+        }
+
+        public void setOnFilesDrop(String value) {
+            setProp("on_files_drop", value);
+        }
+
+        public double contentHeight(double width) {
+            return asNumber(aylis.call("invoke", Aylis.obj("target", id, "method", "content_height", "args", java.util.List.of(width))));
+        }
+
+        public void beginDragFiles(java.util.List<String> paths) {
+            aylis.send("invoke", Aylis.obj("target", id, "method", "begin_drag_files", "args", java.util.List.of(listText(paths))));
+        }
     }
 
     /** Um Label de um form. */
@@ -4826,6 +5273,14 @@ public final class Components {
 
         public void setHighlight(String value) {
             setProp("highlight", value);
+        }
+
+        public HighlightMode getHighlightMode() {
+            return HighlightMode.of(getProp("highlight_mode"));
+        }
+
+        public void setHighlightMode(HighlightMode value) {
+            setProp("highlight_mode", value.value);
         }
 
         public double getLetterSpacing() {
@@ -5052,6 +5507,30 @@ public final class Components {
             setProp("accepts_drops", value);
         }
 
+        public boolean isDropOutline() {
+            return asBool(getProp("drop_outline"));
+        }
+
+        public void setDropOutline(boolean value) {
+            setProp("drop_outline", value);
+        }
+
+        public boolean isAcceptsFiles() {
+            return asBool(getProp("accepts_files"));
+        }
+
+        public void setAcceptsFiles(boolean value) {
+            setProp("accepts_files", value);
+        }
+
+        public boolean isCapturesZoomWheel() {
+            return asBool(getProp("captures_zoom_wheel"));
+        }
+
+        public void setCapturesZoomWheel(boolean value) {
+            setProp("captures_zoom_wheel", value);
+        }
+
         public String getDragData() {
             return asText(getProp("drag_data"));
         }
@@ -5210,6 +5689,14 @@ public final class Components {
 
         public void setAutoSize(boolean value) {
             setProp("auto_size", value);
+        }
+
+        public boolean isAutoWidth() {
+            return asBool(getProp("auto_width"));
+        }
+
+        public void setAutoWidth(boolean value) {
+            setProp("auto_width", value);
         }
 
         public long getColumnSpan() {
@@ -5420,6 +5907,22 @@ public final class Components {
             setRef("popup_menu", value);
         }
 
+        public Aylis.AylisComponent getHoverCard() {
+            return getRef("hover_card");
+        }
+
+        public void setHoverCard(Aylis.AylisComponent value) {
+            setRef("hover_card", value);
+        }
+
+        public double getHoverDelay() {
+            return asNumber(getProp("hover_delay"));
+        }
+
+        public void setHoverDelay(double value) {
+            setProp("hover_delay", value);
+        }
+
         public String getOnClick() {
             return asText(getProp("on_click"));
         }
@@ -5572,12 +6075,52 @@ public final class Components {
             setProp("on_drag_end", value);
         }
 
+        public String getOnFilesEnter() {
+            return asText(getProp("on_files_enter"));
+        }
+
+        public void setOnFilesEnter(String value) {
+            setProp("on_files_enter", value);
+        }
+
+        public String getOnFilesOver() {
+            return asText(getProp("on_files_over"));
+        }
+
+        public void setOnFilesOver(String value) {
+            setProp("on_files_over", value);
+        }
+
+        public String getOnFilesLeave() {
+            return asText(getProp("on_files_leave"));
+        }
+
+        public void setOnFilesLeave(String value) {
+            setProp("on_files_leave", value);
+        }
+
+        public String getOnFilesDrop() {
+            return asText(getProp("on_files_drop"));
+        }
+
+        public void setOnFilesDrop(String value) {
+            setProp("on_files_drop", value);
+        }
+
         public double minContentWidth() {
             return asNumber(aylis.call("invoke", Aylis.obj("target", id, "method", "min_content_width", "args", java.util.List.of())));
         }
 
         public double maxContentWidth() {
             return asNumber(aylis.call("invoke", Aylis.obj("target", id, "method", "max_content_width", "args", java.util.List.of())));
+        }
+
+        public double contentHeight(double width) {
+            return asNumber(aylis.call("invoke", Aylis.obj("target", id, "method", "content_height", "args", java.util.List.of(width))));
+        }
+
+        public void beginDragFiles(java.util.List<String> paths) {
+            aylis.send("invoke", Aylis.obj("target", id, "method", "begin_drag_files", "args", java.util.List.of(listText(paths))));
         }
     }
 
@@ -5787,6 +6330,30 @@ public final class Components {
             setProp("accepts_drops", value);
         }
 
+        public boolean isDropOutline() {
+            return asBool(getProp("drop_outline"));
+        }
+
+        public void setDropOutline(boolean value) {
+            setProp("drop_outline", value);
+        }
+
+        public boolean isAcceptsFiles() {
+            return asBool(getProp("accepts_files"));
+        }
+
+        public void setAcceptsFiles(boolean value) {
+            setProp("accepts_files", value);
+        }
+
+        public boolean isCapturesZoomWheel() {
+            return asBool(getProp("captures_zoom_wheel"));
+        }
+
+        public void setCapturesZoomWheel(boolean value) {
+            setProp("captures_zoom_wheel", value);
+        }
+
         public String getDragData() {
             return asText(getProp("drag_data"));
         }
@@ -5945,6 +6512,14 @@ public final class Components {
 
         public void setAutoSize(boolean value) {
             setProp("auto_size", value);
+        }
+
+        public boolean isAutoWidth() {
+            return asBool(getProp("auto_width"));
+        }
+
+        public void setAutoWidth(boolean value) {
+            setProp("auto_width", value);
         }
 
         public long getColumnSpan() {
@@ -6155,6 +6730,22 @@ public final class Components {
             setRef("popup_menu", value);
         }
 
+        public Aylis.AylisComponent getHoverCard() {
+            return getRef("hover_card");
+        }
+
+        public void setHoverCard(Aylis.AylisComponent value) {
+            setRef("hover_card", value);
+        }
+
+        public double getHoverDelay() {
+            return asNumber(getProp("hover_delay"));
+        }
+
+        public void setHoverDelay(double value) {
+            setProp("hover_delay", value);
+        }
+
         public String getOnClick() {
             return asText(getProp("on_click"));
         }
@@ -6305,6 +6896,46 @@ public final class Components {
 
         public void setOnDragEnd(String value) {
             setProp("on_drag_end", value);
+        }
+
+        public String getOnFilesEnter() {
+            return asText(getProp("on_files_enter"));
+        }
+
+        public void setOnFilesEnter(String value) {
+            setProp("on_files_enter", value);
+        }
+
+        public String getOnFilesOver() {
+            return asText(getProp("on_files_over"));
+        }
+
+        public void setOnFilesOver(String value) {
+            setProp("on_files_over", value);
+        }
+
+        public String getOnFilesLeave() {
+            return asText(getProp("on_files_leave"));
+        }
+
+        public void setOnFilesLeave(String value) {
+            setProp("on_files_leave", value);
+        }
+
+        public String getOnFilesDrop() {
+            return asText(getProp("on_files_drop"));
+        }
+
+        public void setOnFilesDrop(String value) {
+            setProp("on_files_drop", value);
+        }
+
+        public double contentHeight(double width) {
+            return asNumber(aylis.call("invoke", Aylis.obj("target", id, "method", "content_height", "args", java.util.List.of(width))));
+        }
+
+        public void beginDragFiles(java.util.List<String> paths) {
+            aylis.send("invoke", Aylis.obj("target", id, "method", "begin_drag_files", "args", java.util.List.of(listText(paths))));
         }
     }
 
@@ -6514,6 +7145,30 @@ public final class Components {
             setProp("accepts_drops", value);
         }
 
+        public boolean isDropOutline() {
+            return asBool(getProp("drop_outline"));
+        }
+
+        public void setDropOutline(boolean value) {
+            setProp("drop_outline", value);
+        }
+
+        public boolean isAcceptsFiles() {
+            return asBool(getProp("accepts_files"));
+        }
+
+        public void setAcceptsFiles(boolean value) {
+            setProp("accepts_files", value);
+        }
+
+        public boolean isCapturesZoomWheel() {
+            return asBool(getProp("captures_zoom_wheel"));
+        }
+
+        public void setCapturesZoomWheel(boolean value) {
+            setProp("captures_zoom_wheel", value);
+        }
+
         public String getDragData() {
             return asText(getProp("drag_data"));
         }
@@ -6672,6 +7327,14 @@ public final class Components {
 
         public void setAutoSize(boolean value) {
             setProp("auto_size", value);
+        }
+
+        public boolean isAutoWidth() {
+            return asBool(getProp("auto_width"));
+        }
+
+        public void setAutoWidth(boolean value) {
+            setProp("auto_width", value);
         }
 
         public long getColumnSpan() {
@@ -6882,6 +7545,22 @@ public final class Components {
             setRef("popup_menu", value);
         }
 
+        public Aylis.AylisComponent getHoverCard() {
+            return getRef("hover_card");
+        }
+
+        public void setHoverCard(Aylis.AylisComponent value) {
+            setRef("hover_card", value);
+        }
+
+        public double getHoverDelay() {
+            return asNumber(getProp("hover_delay"));
+        }
+
+        public void setHoverDelay(double value) {
+            setProp("hover_delay", value);
+        }
+
         public String getOnClick() {
             return asText(getProp("on_click"));
         }
@@ -7032,6 +7711,46 @@ public final class Components {
 
         public void setOnDragEnd(String value) {
             setProp("on_drag_end", value);
+        }
+
+        public String getOnFilesEnter() {
+            return asText(getProp("on_files_enter"));
+        }
+
+        public void setOnFilesEnter(String value) {
+            setProp("on_files_enter", value);
+        }
+
+        public String getOnFilesOver() {
+            return asText(getProp("on_files_over"));
+        }
+
+        public void setOnFilesOver(String value) {
+            setProp("on_files_over", value);
+        }
+
+        public String getOnFilesLeave() {
+            return asText(getProp("on_files_leave"));
+        }
+
+        public void setOnFilesLeave(String value) {
+            setProp("on_files_leave", value);
+        }
+
+        public String getOnFilesDrop() {
+            return asText(getProp("on_files_drop"));
+        }
+
+        public void setOnFilesDrop(String value) {
+            setProp("on_files_drop", value);
+        }
+
+        public double contentHeight(double width) {
+            return asNumber(aylis.call("invoke", Aylis.obj("target", id, "method", "content_height", "args", java.util.List.of(width))));
+        }
+
+        public void beginDragFiles(java.util.List<String> paths) {
+            aylis.send("invoke", Aylis.obj("target", id, "method", "begin_drag_files", "args", java.util.List.of(listText(paths))));
         }
     }
 
@@ -7353,6 +8072,30 @@ public final class Components {
             setProp("accepts_drops", value);
         }
 
+        public boolean isDropOutline() {
+            return asBool(getProp("drop_outline"));
+        }
+
+        public void setDropOutline(boolean value) {
+            setProp("drop_outline", value);
+        }
+
+        public boolean isAcceptsFiles() {
+            return asBool(getProp("accepts_files"));
+        }
+
+        public void setAcceptsFiles(boolean value) {
+            setProp("accepts_files", value);
+        }
+
+        public boolean isCapturesZoomWheel() {
+            return asBool(getProp("captures_zoom_wheel"));
+        }
+
+        public void setCapturesZoomWheel(boolean value) {
+            setProp("captures_zoom_wheel", value);
+        }
+
         public String getDragData() {
             return asText(getProp("drag_data"));
         }
@@ -7511,6 +8254,14 @@ public final class Components {
 
         public void setAutoSize(boolean value) {
             setProp("auto_size", value);
+        }
+
+        public boolean isAutoWidth() {
+            return asBool(getProp("auto_width"));
+        }
+
+        public void setAutoWidth(boolean value) {
+            setProp("auto_width", value);
         }
 
         public long getColumnSpan() {
@@ -7713,6 +8464,22 @@ public final class Components {
             setRef("popup_menu", value);
         }
 
+        public Aylis.AylisComponent getHoverCard() {
+            return getRef("hover_card");
+        }
+
+        public void setHoverCard(Aylis.AylisComponent value) {
+            setRef("hover_card", value);
+        }
+
+        public double getHoverDelay() {
+            return asNumber(getProp("hover_delay"));
+        }
+
+        public void setHoverDelay(double value) {
+            setProp("hover_delay", value);
+        }
+
         public String getOnClick() {
             return asText(getProp("on_click"));
         }
@@ -7863,6 +8630,46 @@ public final class Components {
 
         public void setOnDragEnd(String value) {
             setProp("on_drag_end", value);
+        }
+
+        public String getOnFilesEnter() {
+            return asText(getProp("on_files_enter"));
+        }
+
+        public void setOnFilesEnter(String value) {
+            setProp("on_files_enter", value);
+        }
+
+        public String getOnFilesOver() {
+            return asText(getProp("on_files_over"));
+        }
+
+        public void setOnFilesOver(String value) {
+            setProp("on_files_over", value);
+        }
+
+        public String getOnFilesLeave() {
+            return asText(getProp("on_files_leave"));
+        }
+
+        public void setOnFilesLeave(String value) {
+            setProp("on_files_leave", value);
+        }
+
+        public String getOnFilesDrop() {
+            return asText(getProp("on_files_drop"));
+        }
+
+        public void setOnFilesDrop(String value) {
+            setProp("on_files_drop", value);
+        }
+
+        public double contentHeight(double width) {
+            return asNumber(aylis.call("invoke", Aylis.obj("target", id, "method", "content_height", "args", java.util.List.of(width))));
+        }
+
+        public void beginDragFiles(java.util.List<String> paths) {
+            aylis.send("invoke", Aylis.obj("target", id, "method", "begin_drag_files", "args", java.util.List.of(listText(paths))));
         }
     }
 
@@ -8080,6 +8887,30 @@ public final class Components {
             setProp("accepts_drops", value);
         }
 
+        public boolean isDropOutline() {
+            return asBool(getProp("drop_outline"));
+        }
+
+        public void setDropOutline(boolean value) {
+            setProp("drop_outline", value);
+        }
+
+        public boolean isAcceptsFiles() {
+            return asBool(getProp("accepts_files"));
+        }
+
+        public void setAcceptsFiles(boolean value) {
+            setProp("accepts_files", value);
+        }
+
+        public boolean isCapturesZoomWheel() {
+            return asBool(getProp("captures_zoom_wheel"));
+        }
+
+        public void setCapturesZoomWheel(boolean value) {
+            setProp("captures_zoom_wheel", value);
+        }
+
         public String getDragData() {
             return asText(getProp("drag_data"));
         }
@@ -8238,6 +9069,14 @@ public final class Components {
 
         public void setAutoSize(boolean value) {
             setProp("auto_size", value);
+        }
+
+        public boolean isAutoWidth() {
+            return asBool(getProp("auto_width"));
+        }
+
+        public void setAutoWidth(boolean value) {
+            setProp("auto_width", value);
         }
 
         public long getColumnSpan() {
@@ -8448,6 +9287,22 @@ public final class Components {
             setRef("popup_menu", value);
         }
 
+        public Aylis.AylisComponent getHoverCard() {
+            return getRef("hover_card");
+        }
+
+        public void setHoverCard(Aylis.AylisComponent value) {
+            setRef("hover_card", value);
+        }
+
+        public double getHoverDelay() {
+            return asNumber(getProp("hover_delay"));
+        }
+
+        public void setHoverDelay(double value) {
+            setProp("hover_delay", value);
+        }
+
         public String getOnClick() {
             return asText(getProp("on_click"));
         }
@@ -8599,6 +9454,46 @@ public final class Components {
         public void setOnDragEnd(String value) {
             setProp("on_drag_end", value);
         }
+
+        public String getOnFilesEnter() {
+            return asText(getProp("on_files_enter"));
+        }
+
+        public void setOnFilesEnter(String value) {
+            setProp("on_files_enter", value);
+        }
+
+        public String getOnFilesOver() {
+            return asText(getProp("on_files_over"));
+        }
+
+        public void setOnFilesOver(String value) {
+            setProp("on_files_over", value);
+        }
+
+        public String getOnFilesLeave() {
+            return asText(getProp("on_files_leave"));
+        }
+
+        public void setOnFilesLeave(String value) {
+            setProp("on_files_leave", value);
+        }
+
+        public String getOnFilesDrop() {
+            return asText(getProp("on_files_drop"));
+        }
+
+        public void setOnFilesDrop(String value) {
+            setProp("on_files_drop", value);
+        }
+
+        public double contentHeight(double width) {
+            return asNumber(aylis.call("invoke", Aylis.obj("target", id, "method", "content_height", "args", java.util.List.of(width))));
+        }
+
+        public void beginDragFiles(java.util.List<String> paths) {
+            aylis.send("invoke", Aylis.obj("target", id, "method", "begin_drag_files", "args", java.util.List.of(listText(paths))));
+        }
     }
 
     /** Um TabItem de um form. */
@@ -8613,6 +9508,14 @@ public final class Components {
 
         public void setCaption(String value) {
             setProp("caption", value);
+        }
+
+        public boolean isTabVisible() {
+            return asBool(getProp("tab_visible"));
+        }
+
+        public void setTabVisible(boolean value) {
+            setProp("tab_visible", value);
         }
 
         public String getOnShow() {
@@ -8775,6 +9678,30 @@ public final class Components {
             setProp("accepts_drops", value);
         }
 
+        public boolean isDropOutline() {
+            return asBool(getProp("drop_outline"));
+        }
+
+        public void setDropOutline(boolean value) {
+            setProp("drop_outline", value);
+        }
+
+        public boolean isAcceptsFiles() {
+            return asBool(getProp("accepts_files"));
+        }
+
+        public void setAcceptsFiles(boolean value) {
+            setProp("accepts_files", value);
+        }
+
+        public boolean isCapturesZoomWheel() {
+            return asBool(getProp("captures_zoom_wheel"));
+        }
+
+        public void setCapturesZoomWheel(boolean value) {
+            setProp("captures_zoom_wheel", value);
+        }
+
         public String getDragData() {
             return asText(getProp("drag_data"));
         }
@@ -8933,6 +9860,14 @@ public final class Components {
 
         public void setAutoSize(boolean value) {
             setProp("auto_size", value);
+        }
+
+        public boolean isAutoWidth() {
+            return asBool(getProp("auto_width"));
+        }
+
+        public void setAutoWidth(boolean value) {
+            setProp("auto_width", value);
         }
 
         public long getColumnSpan() {
@@ -9143,6 +10078,22 @@ public final class Components {
             setRef("popup_menu", value);
         }
 
+        public Aylis.AylisComponent getHoverCard() {
+            return getRef("hover_card");
+        }
+
+        public void setHoverCard(Aylis.AylisComponent value) {
+            setRef("hover_card", value);
+        }
+
+        public double getHoverDelay() {
+            return asNumber(getProp("hover_delay"));
+        }
+
+        public void setHoverDelay(double value) {
+            setProp("hover_delay", value);
+        }
+
         public String getOnClick() {
             return asText(getProp("on_click"));
         }
@@ -9293,6 +10244,46 @@ public final class Components {
 
         public void setOnDragEnd(String value) {
             setProp("on_drag_end", value);
+        }
+
+        public String getOnFilesEnter() {
+            return asText(getProp("on_files_enter"));
+        }
+
+        public void setOnFilesEnter(String value) {
+            setProp("on_files_enter", value);
+        }
+
+        public String getOnFilesOver() {
+            return asText(getProp("on_files_over"));
+        }
+
+        public void setOnFilesOver(String value) {
+            setProp("on_files_over", value);
+        }
+
+        public String getOnFilesLeave() {
+            return asText(getProp("on_files_leave"));
+        }
+
+        public void setOnFilesLeave(String value) {
+            setProp("on_files_leave", value);
+        }
+
+        public String getOnFilesDrop() {
+            return asText(getProp("on_files_drop"));
+        }
+
+        public void setOnFilesDrop(String value) {
+            setProp("on_files_drop", value);
+        }
+
+        public double contentHeight(double width) {
+            return asNumber(aylis.call("invoke", Aylis.obj("target", id, "method", "content_height", "args", java.util.List.of(width))));
+        }
+
+        public void beginDragFiles(java.util.List<String> paths) {
+            aylis.send("invoke", Aylis.obj("target", id, "method", "begin_drag_files", "args", java.util.List.of(listText(paths))));
         }
     }
 

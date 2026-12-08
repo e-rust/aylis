@@ -301,6 +301,11 @@ impl App {
         if self.form_opacity(form) < 1.0 {
             win32::set_opacity(&window, self.form_opacity(form));
         }
+        // No Linux, antes do primeiro quadro (que faz o `commit` no Wayland).
+        #[cfg(all(target_os = "linux", not(target_os = "android")))]
+        if self.form_opacity(form) < 1.0 {
+            crate::window_reports::set_window_opacity(&window, self.form_opacity(form));
+        }
         #[cfg(windows)]
         if let Some(fullscreen) = fullscreen_later.filter(|_| !self.spans_full_screen(form)) {
             window.set_fullscreen(Some(fullscreen));

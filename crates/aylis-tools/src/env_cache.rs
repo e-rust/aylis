@@ -306,6 +306,7 @@ fn target_key(target: Target) -> &'static str {
         Target::Web => "web",
         Target::Ios => "ios",
         Target::Linux => "wsl",
+        Target::WindowsArm64 => "windows-arm64",
     }
 }
 

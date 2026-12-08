@@ -9,9 +9,9 @@ Onde está cada coisa:
 | Arquivo | O que tem |
 |---|---|
 | [docs/plano.md](docs/plano.md) | O plano inicial |
-| [docs/ajustes-pendentes.md](docs/ajustes-pendentes.md) | O que falta e o que espera o autor confirmar. Pedido novo entra aqui; o confirmado sai (o commit e o histórico guardam o resto) |
+| [docs/ajustes-pendentes.md](docs/ajustes-pendentes.md) | Só o que falta fazer. Pedido novo entra aqui; feito, sai na hora e ganha o seu item no roteiro (o commit e o histórico guardam o detalhe) |
 | [docs/historico-decisoes.md](docs/historico-decisoes.md) | Os pedidos e as decisões, com o porquê |
-| [docs/roteiro-de-conferencia.md](docs/roteiro-de-conferencia.md) | O que o autor confere, item por item |
+| [docs/roteiro-de-conferencia.md](docs/roteiro-de-conferencia.md) | O que foi feito e espera o autor conferir, item por item; o confirmado sai |
 | [docs/testes-em-dispositivos.md](docs/testes-em-dispositivos.md) | O que só dá para conferir num Mac, num celular ou noutro hardware |
 | [medicoes/](medicoes/) | As medições de desempenho (as bases dos testes e os números de antes e depois) |
 
@@ -186,7 +186,7 @@ A base para decidir onde entra uma melhoria (aprovada em 15/11):
   - `giant_screen`: a área e os controles pintados sempre; os tempos em release, antes do
     commit;
   - pintura por parte igual à inteira (`partial_paint`);
-  - a base só é regravada de propósito, com o motivo nos pendentes.
+  - a base só é regravada de propósito, com o motivo no commit.
 - **Custo por quadro proporcional ao que aparece, não ao total:**
   - listas e grades virtualizadas (o DBGrid custa o mesmo com 2 mil ou 1 milhão de linhas);
   - achar componente por índice, não percorrendo a árvore;
@@ -199,7 +199,7 @@ A base para decidir onde entra uma melhoria (aprovada em 15/11):
 - **Remoto:** nunca uma ida por célula ou por tecla; use lote, cache por valor e chamada
   assíncrona.
 - **Medir antes e depois** (`AYLIS_BENCH`, `aylis-tool bench`, os testes de desempenho abaixo,
-  `medicoes/`), e os números entram nos pendentes. Otimização sem medição não entra.
+  `medicoes/`), e os números entram no commit (e no item do roteiro). Otimização sem medição não entra.
 - **Tamanho:** o app liga só as features e as classes que os forms usam. Dependência nova e
   pesada fica atrás de feature e precisa de motivo (veja [docs/medidas.md](docs/medidas.md)).
 

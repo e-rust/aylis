@@ -54,6 +54,18 @@ impl Frame {
         Self { time, image: Image::bgra(width, height, pixels), gpu: None }
     }
 
+    /// Como [`Frame::bgra`], com os pixels tirados do `pool` ([`aylis_core::PixelPool::take`]):
+    /// quando a tela solta o quadro, eles voltam para lá (um decodificador não aloca um buffer
+    /// por quadro).
+    pub fn bgra_in(width: u32, height: u32, pixels: Vec<u8>, time: f64, pool: &aylis_core::PixelPool) -> Self {
+        Self { time, image: Image::bgra_in(width, height, pixels, pool), gpu: None }
+    }
+
+    /// Como [`Frame::bgra_in`], com pixels RGBA.
+    pub fn rgba_in(width: u32, height: u32, pixels: Vec<u8>, time: f64, pool: &aylis_core::PixelPool) -> Self {
+        Self { time, image: Image::rgba_in(width, height, pixels, pool), gpu: None }
+    }
+
     /// Quadro que está na placa de vídeo (uma textura compartilhada; veja [`GpuFrame`]).
     pub fn texture(gpu: GpuFrame, time: f64) -> Self {
         Self { time, image: Image::bgra(0, 0, Vec::new()), gpu: Some(gpu) }
@@ -439,6 +451,8 @@ pub(crate) struct Frames {
     /// O app pinta os pixels (o [`VideoPlayer::current_frame`](crate::VideoPlayer::current_frame)
     /// com `show_video` desligado) ou o canvas recusou a textura: quadros na CPU daqui em diante.
     pub(crate) cpu_only: bool,
+    /// Os buffers dos quadros que os `FrameSink` deste player reaproveitam.
+    pub(crate) pool: aylis_core::PixelPool,
 }
 
 /// Avisa a tela de um quadro novo do controle `id`: ele é marcado para o próximo quadro da tela
@@ -450,15 +464,43 @@ pub(crate) fn notify_frame(poster: &Poster, id: aylis_core::ComponentId) {
 
 /// Entrega quadros prontos ao `VideoPlayer`, de qualquer thread (câmera, rede, um codec
 /// seu). O player mostra sempre o último.
+///
+/// Para não alocar um buffer por quadro: peça o buffer com [`FrameSink::buffer`], escreva os
+/// pixels e entregue com [`FrameSink::push_bgra`] (ou [`FrameSink::push_rgba`]). Quando a tela
+/// solta o quadro, o buffer volta para o próximo `buffer`.
 #[derive(Clone)]
 pub struct FrameSink {
     pub(crate) frames: Arc<Mutex<Frames>>,
     pub(crate) poster: Poster,
     /// O player: só a área dele é repintada.
     pub(crate) id: aylis_core::ComponentId,
+    /// Os buffers reaproveitados (o mesmo de todos os sinks do player).
+    pub(crate) pool: aylis_core::PixelPool,
 }
 
 impl FrameSink {
+    /// Um buffer para um quadro `width × height` (4 bytes por pixel), reaproveitado de um quadro
+    /// que a tela já soltou quando houver. Traz os pixels de um quadro antigo: escreva todos.
+    pub fn buffer(&self, width: u32, height: u32) -> Vec<u8> {
+        self.pool.take(width as usize * height as usize * 4)
+    }
+
+    /// Entrega um quadro BGRA com os pixels de [`FrameSink::buffer`]; o buffer volta quando a
+    /// tela soltar o quadro.
+    pub fn push_bgra(&self, width: u32, height: u32, pixels: Vec<u8>, time: f64) {
+        self.push_frame(Frame::bgra_in(width, height, pixels, time, &self.pool));
+    }
+
+    /// Como [`FrameSink::push_bgra`], com pixels RGBA.
+    pub fn push_rgba(&self, width: u32, height: u32, pixels: Vec<u8>, time: f64) {
+        self.push_frame(Frame::rgba_in(width, height, pixels, time, &self.pool));
+    }
+
+    /// Quantos [`FrameSink::buffer`] saíram de um quadro reaproveitado.
+    pub fn buffers_reused(&self) -> u64 {
+        self.pool.reused()
+    }
+
     pub fn push_frame(&self, frame: Frame) {
         if let Ok(mut f) = self.frames.lock() {
             f.live = true;

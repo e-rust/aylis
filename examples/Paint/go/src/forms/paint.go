@@ -261,22 +261,23 @@ func (f FrmPaint) desenho_change(app *aylis.Aylis, sender aylisPaintCanvas) {
 	marcarModificado(app)
 }
 
-func (f FrmPaint) desenho_pick(app *aylis.Aylis, sender aylisPaintCanvas, value string) {
-	// "#RRGGBB" (cor 1) ou "#RRGGBB2" (cor 2, o botão direito)
-	if strings.HasSuffix(value, "2") {
-		c, _ := aylis.ColorHex(value[:len(value)-1])
-		frmPaint.btnCor2.SetFill(c)
+func (f FrmPaint) desenho_pick(app *aylis.Aylis, sender aylisPaintCanvas, value ColorPick) {
+	// O botão direito pega a cor 2; o esquerdo, a cor 1.
+	if value.Secondary {
+		frmPaint.btnCor2.SetFill(value.Color)
 	} else {
-		c, _ := aylis.ColorHex(value)
-		frmPaint.btnCor1.SetFill(c)
+		frmPaint.btnCor1.SetFill(value.Color)
 	}
 }
 
-func (f FrmPaint) desenho_cursor(app *aylis.Aylis, sender aylisPaintCanvas, value string) {
-	if value != "" {
-		value += "px"
+func (f FrmPaint) desenho_cursor(app *aylis.Aylis, sender aylisPaintCanvas, value PaintCursor) {
+	texto := ""
+	if value.Inside && value.Resizing {
+		texto = fmt.Sprintf("%d × %dpx", value.Width, value.Height)
+	} else if value.Inside {
+		texto = fmt.Sprintf("%d, %dpx", value.X, value.Y)
 	}
-	frmPaint.lblPosicao.SetText(value)
+	frmPaint.lblPosicao.SetText(texto)
 }
 
 func (f FrmPaint) abrir_select(app *aylis.Aylis, sender aylisOpenDialog, value []string) {

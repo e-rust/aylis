@@ -442,6 +442,10 @@ impl Ui {
         } else {
             offset
         };
+        // Os filhos ficam no pixel do aparelho (a rolagem guardada continua a pedida): é o que o
+        // `scroll_content` faz a cada passo, e assim o layout e a rolagem por cópia concordam.
+        // Sem rolagem (quase todos), nada a perguntar.
+        let offset = if offset == crate::geometry::PointF::ZERO { offset } else { self.snap_scroll(id, offset) };
         if let Some(cb) = self.cb_mut(id) {
             cb.laid_out_scroll = offset;
         }
@@ -847,6 +851,10 @@ impl Ui {
     /// quadro), e repintar a caixa inteira custava 15 a 27 ms por quadro no celular. Com
     /// layout pendente, ele refaz tudo com a rolagem nova. O que a caixa desenha por cima dos
     /// filhos (a barra) ela marca com [`Ui::damage_part`].
+    ///
+    /// Os filhos andam em pixels inteiros do aparelho ([`Ui::snap_scroll`]; a rolagem guardada
+    /// continua a pedida): com 2,625 pixels por ponto (muitos Android), um passo de pontos
+    /// inteiros não caía em pixels inteiros, a cópia não valia e cada passo repintava a caixa.
     pub fn scroll_content(&mut self, id: ComponentId, base: &mut ControlBase, offset: PointF) {
         let before = base.laid_out_scroll;
         base.set_scroll_offset(offset);
@@ -856,6 +864,7 @@ impl Ui {
             self.invalidate_form(id);
             return;
         }
+        let offset = self.snap_scroll(id, offset);
         let (dx, dy) = (before.x - offset.x, before.y - offset.y);
         let moved = dx != 0.0 || dy != 0.0;
         if moved {

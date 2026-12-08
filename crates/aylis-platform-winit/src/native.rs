@@ -37,7 +37,8 @@ struct Hosted {
     scale: f32,
     generation: u64,
     rect: RectF,
-    /// As partes que aparecem; o `WebView` do Android ainda não recorta (fica inteiro).
+    /// As partes que aparecem (`NativeViewSlot::visible_parts`, na janela); `None`: inteira.
+    /// A `AylisActivity` recorta o painel da vista nelas.
     shape: Option<Vec<RectF>>,
     visible: bool,
 }
@@ -344,8 +345,46 @@ fn shape_window(h: &Hosted) {
     }
 }
 
-/// O macOS e o Linux ainda não recortam a vista (ela fica inteira por cima dos popups).
-#[cfg(all(native_webview, not(target_os = "windows")))]
+/// Linux: recorta a janela X11 da vista (a janela GTK que o wry põe dentro da do form) nas
+/// partes que aparecem, na pintura e na entrada (`gtk_widget_shape_combine_region` e
+/// `input_shape_combine_region`, a extensão SHAPE do X11): o recorte dos pais e os buracos dos
+/// popups do Aylis abertos por cima, como o `SetWindowRgn` no Windows. As coordenadas do GTK
+/// são lógicas (as do `set_bounds` do wry), as mesmas da vista.
+#[cfg(all(native_webview, target_os = "linux"))]
+fn shape_window(h: &Hosted) {
+    use gtk::prelude::WidgetExt;
+    use wry::WebViewExtUnix;
+    // A janela GTK de topo que contém o WebKit (a do wry, sobre a janela X11 filha).
+    let Some(top) = h.view.webview().toplevel() else { return };
+    let region = h.shape.as_ref().map(|parts| {
+        let region = gtk::cairo::Region::create();
+        for r in gtk_parts(h.rect, parts) {
+            let _ = region.union_rectangle(&gtk::cairo::RectangleInt::new(r.0, r.1, r.2, r.3));
+        }
+        region
+    });
+    top.shape_combine_region(region.as_ref());
+    top.input_shape_combine_region(region.as_ref());
+}
+
+/// As partes que aparecem, relativas ao canto da vista, em `(x, y, largura, altura)` inteiros
+/// (as bordas arredondadas uma a uma, para partes vizinhas não deixarem fresta).
+#[cfg(any(all(native_webview, target_os = "linux"), test))]
+fn gtk_parts(rect: RectF, parts: &[RectF]) -> Vec<(i32, i32, i32, i32)> {
+    parts
+        .iter()
+        .filter_map(|p| {
+            let x0 = (p.x - rect.x).round() as i32;
+            let y0 = (p.y - rect.y).round() as i32;
+            let x1 = (p.right() - rect.x).round() as i32;
+            let y1 = (p.bottom() - rect.y).round() as i32;
+            (x1 > x0 && y1 > y0).then_some((x0, y0, x1 - x0, y1 - y0))
+        })
+        .collect()
+}
+
+/// O macOS ainda não recorta a vista (ela fica inteira por cima dos popups).
+#[cfg(all(native_webview, not(any(target_os = "windows", target_os = "linux"))))]
 fn shape_window(_h: &Hosted) {}
 
 #[cfg(native_webview)]
@@ -445,11 +484,30 @@ fn set_navigation(_h: &Hosted, _navigation: &[String]) {}
 #[cfg(android_webview)]
 fn set_sandbox(_h: &Hosted, _sandbox: &str) {}
 
+/// A posição, o tamanho e as partes que aparecem, em pixels da janela: a `AylisActivity`
+/// encolhe o painel ao que aparece e recorta os buracos dos popups do Aylis (como o
+/// `SetWindowRgn` no Windows e o `clip-path` no navegador).
 #[cfg(android_webview)]
 fn place(h: &Hosted) {
     let s = h.scale;
     let px = |v: f32| (v * s).round() as i32;
-    crate::android_jni::web_bounds(h.id, px(h.rect.x), px(h.rect.y), px(h.rect.width), px(h.rect.height), h.visible);
+    let parts = h.shape.as_deref().map(|parts| pixel_parts(parts, s));
+    crate::android_jni::web_bounds(h.id, px(h.rect.x), px(h.rect.y), px(h.rect.width), px(h.rect.height), h.visible, parts.as_deref());
+}
+
+/// As partes em pixels da janela, `x, y, largura, altura` em sequência (o `int[]` da
+/// `AylisActivity.webBounds`); as bordas arredondadas uma a uma, e as vazias ficam de fora.
+#[cfg(any(android_webview, test))]
+fn pixel_parts(parts: &[RectF], scale: f32) -> Vec<i32> {
+    let px = |v: f32| (v * scale).round() as i32;
+    let mut out = Vec::with_capacity(parts.len() * 4);
+    for p in parts {
+        let (x0, y0, x1, y1) = (px(p.x), px(p.y), px(p.right()), px(p.bottom()));
+        if x1 > x0 && y1 > y0 {
+            out.extend([x0, y0, x1 - x0, y1 - y0]);
+        }
+    }
+    out
 }
 
 #[cfg(android_webview)]
@@ -635,5 +693,23 @@ mod tests {
             "polygon(evenodd, 0px 0px, 0px 40px, 200px 40px, 200px 100px, 0px 100px, 0px 40px, 0px 0px, \
              100px 0px, 200px 0px, 200px 40px, 100px 40px, 100px 0px, 0px 0px)"
         );
+    }
+
+    /// O recorte do GTK (Linux): as partes relativas ao canto da vista, em inteiros, e as que
+    /// arredondam para nada ficam de fora.
+    #[test]
+    fn the_gtk_shape_is_relative_to_the_view() {
+        let rect = RectF::new(100.0, 50.0, 200.0, 100.0);
+        let parts = [RectF::new(100.0, 90.4, 200.0, 59.6), RectF::new(200.0, 50.0, 100.0, 40.4), RectF::new(150.0, 60.0, 0.2, 10.0)];
+        assert_eq!(super::gtk_parts(rect, &parts), vec![(0, 40, 200, 60), (100, 0, 100, 40)]);
+    }
+
+    /// As partes do Android: em pixels da janela, `x, y, largura, altura` em sequência, as
+    /// vizinhas sem fresta depois de arredondar.
+    #[test]
+    fn the_android_parts_are_window_pixels() {
+        let parts = [RectF::new(10.0, 20.0, 30.0, 10.5), RectF::new(10.0, 30.5, 30.0, 9.5)];
+        assert_eq!(super::pixel_parts(&parts, 2.0), vec![20, 40, 60, 21, 20, 61, 60, 19]);
+        assert!(super::pixel_parts(&[RectF::new(5.0, 5.0, 0.1, 10.0)], 2.0).is_empty());
     }
 }

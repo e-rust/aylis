@@ -225,6 +225,38 @@ pub(crate) fn handle_at(handles: Option<(RectF, RectF)>, p: PointF) -> Option<bo
     }
 }
 
+// ---------------------------------------------------------------------------
+// A alça única do cursor (depois de um toque, sem seleção)
+
+/// Quanto a alça do cursor fica à vista depois do toque (ou do fim do arrasto) sem nada
+/// acontecer: some sozinha, como no Android e no iOS.
+pub(crate) const CARET_HANDLE_SECONDS: f64 = 4.0;
+
+/// A área de toque da alça do cursor no pé da linha (`bottom`) em `x`.
+pub(crate) fn caret_handle_rect(x: f32, bottom: f32) -> RectF {
+    handle_rects(x, bottom, x, bottom).0
+}
+
+/// O ponto acerta a alça do cursor.
+pub(crate) fn caret_handle_at(rect: Option<RectF>, p: PointF) -> bool {
+    rect.is_some_and(|r| r.contains(p))
+}
+
+/// A alça do cursor: uma gota com a ponta no pé da linha em `x` (a das pontas da seleção é a
+/// bolinha com o traço), na cor `color` (o `primary` do tema).
+pub(crate) fn draw_caret_handle(canvas: &mut dyn Canvas, x: f32, bottom: f32, color: Color) {
+    let r = HANDLE_RADIUS;
+    let cy = bottom + STEM + r;
+    // A ponta encosta no pé da linha; os lados tocam o círculo na tangente.
+    let d = cy - bottom;
+    let sin = (r / d).min(1.0);
+    let cos = (1.0 - sin * sin).sqrt();
+    let mut path = aylis_core::Path::new();
+    path.move_to(x, bottom).line_to(x + r * cos, cy - r * sin).line_to(x - r * cos, cy - r * sin).close();
+    canvas.fill_path(&path, &Brush::Solid(color));
+    canvas.fill_ellipse(RectF::new(x - r, cy - r, r * 2.0, r * 2.0), &Brush::Solid(color));
+}
+
 /// O cursor arrastando a alça (a outra ponta fica na âncora): não cruza a outra ponta.
 pub(crate) fn drag_handle(anchor: usize, index: usize, start: bool, len: usize) -> usize {
     if start { index.min(anchor.saturating_sub(1)) } else { index.max(anchor + 1).min(len) }

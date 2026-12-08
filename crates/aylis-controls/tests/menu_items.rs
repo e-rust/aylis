@@ -126,3 +126,80 @@ fn the_popup_menu_rows_follow_the_theme_sizes() {
     assert_eq!(rows[0].height, 40.0);
     assert_eq!(rows[1].y - rows[0].bottom(), 15.0, "a divisória do tema");
 }
+
+/// Com o foco num botão do `content`: o Enter é do botão, as setas andam pelos itens (e o
+/// teclado volta ao menu) e o Esc fecha, devolvendo o foco a quem o tinha antes do menu (antes
+/// ele ficava no botão devolvido e escondido, que levava as teclas seguintes).
+#[test]
+fn arrows_and_escape_go_to_the_menu_with_the_focus_in_the_content() {
+    use aylis_controls::Edit;
+    use aylis_core::{Key, KeyEvent};
+    let key = |ui: &mut Ui, f: ComponentId, key: Key| {
+        ui.key_down(f, KeyEvent { key, ..Default::default() });
+        ui.key_up(f, KeyEvent { key, ..Default::default() });
+        ui.process_events();
+    };
+    let mut ui = Ui::new();
+    let f = form(&mut ui);
+    ui.show(f).unwrap();
+    let edit = ui.add(Edit::new("antes"), f);
+    ui.control_mut(edit).unwrap().set_rect(5.0, 360.0, 100.0, 30.0);
+    let menu = ui.add(PopupMenu::default(), f);
+    let first = ui.add(MenuItem::new("Microfone"), menu);
+    ui.add(MenuItem::new("Câmera"), menu);
+    let third = ui.add(MenuItem::new("Tela"), menu);
+    let toggle = ui.add(Button::new("Ativar"), f);
+    ui.control_mut(toggle).unwrap().set_rect(5.0, 300.0, 70.0, 40.0).set_visible(false);
+    ui.set_prop(first, "content", PropValue::Component(Some(toggle))).unwrap();
+    let toggled = counter(&mut ui, toggle);
+    let chosen = counter(&mut ui, third);
+    ui.update_layout();
+    ui.set_focus(edit);
+    assert_eq!(ui.focused(f), Some(edit));
+
+    let open = |ui: &mut Ui| -> ComponentId {
+        PopupMenu::popup(ui, menu, PointF::new(20.0, 20.0));
+        ui.update_layout();
+        overlay(ui, f).expect("o menu abriu")
+    };
+    // Clica o botão do conteúdo e deixa o foco nele (o clique ou o Tab o levariam até ali).
+    let click_toggle = |ui: &mut Ui| {
+        let r = ui.control(toggle).unwrap().bounds();
+        press(ui, f, PointF::new(r.x + r.width / 2.0, r.y + r.height / 2.0));
+        ui.set_focus(toggle);
+    };
+    let marked = |ui: &Ui, o: ComponentId| -> Vec<bool> { ui.access_items(o).iter().map(|i| i.selected).collect() };
+
+    // O clique no botão do conteúdo leva o foco a ele; o Enter é do botão.
+    let o = open(&mut ui);
+    click_toggle(&mut ui);
+    assert_eq!(toggled.get(), 1);
+    assert_eq!(ui.focused(f), Some(toggle), "o foco no botão do conteúdo");
+    key(&mut ui, f, Key::Enter);
+    assert_eq!(toggled.get(), 2, "o Enter clica o botão");
+    assert!(overlay(&ui, f).is_some(), "o menu fica aberto");
+
+    // As setas andam entre os itens e levam o teclado de volta ao menu.
+    key(&mut ui, f, Key::Down);
+    assert_eq!(marked(&ui, o), [true, false, false]);
+    assert_eq!(ui.focused(f), Some(o), "o teclado voltou ao menu");
+    key(&mut ui, f, Key::Up);
+    assert_eq!(marked(&ui, o), [false, false, true], "a seta para cima dá a volta");
+    // O Enter agora escolhe o item marcado (o menu fecha e o foco volta ao campo).
+    key(&mut ui, f, Key::Enter);
+    assert_eq!((chosen.get(), toggled.get()), (1, 2));
+    assert!(overlay(&ui, f).is_none());
+    assert_eq!(ui.focused(f), Some(edit));
+
+    // O Esc com o foco no botão fecha o menu e devolve o foco ao campo, não ao botão.
+    open(&mut ui);
+    click_toggle(&mut ui);
+    assert_eq!(toggled.get(), 3);
+    assert_eq!(ui.focused(f), Some(toggle));
+    key(&mut ui, f, Key::Escape);
+    assert!(overlay(&ui, f).is_none(), "o Esc fechou o menu");
+    assert_eq!(ui.parent(toggle), Some(f), "o botão voltou ao lugar");
+    assert_eq!(ui.focused(f), Some(edit), "o foco voltou a quem o tinha antes do menu");
+    key(&mut ui, f, Key::Enter);
+    assert_eq!(toggled.get(), 3, "o botão escondido não leva mais as teclas");
+}

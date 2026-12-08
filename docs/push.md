@@ -108,7 +108,7 @@ servidor. O `on_timeout` registra a chamada perdida.
 | Plataforma | Com o app fechado | Com o app aberto |
 |---|---|---|
 | Android | as regras ficam gravadas no aparelho e o próprio Android executa a ação: o app abre por cima do bloqueio (notificação de tela cheia) e toca até a resposta; os eventos chegam quando o app roda | igual |
-| Outras | a notificação comum do sistema | o `PushTrigger` casa a mensagem; o `WakeAppAction` mostra o form, traz a janela para a frente e avisa por uma notificação (sem tocar); o `NotifyAction` usa a notificação do sistema |
+| Outras | a notificação comum do sistema | o `PushTrigger` casa a mensagem; o `WakeAppAction` mostra o form, traz a janela para a frente e avisa por uma notificação; no Windows, no Linux e no macOS (com o `aylis-media`), toca o `ringtone` em repetição até o `stop()` ou o `timeout` (o toque do sistema; sem ele, um sintetizado); o `NotifyAction` usa a notificação do sistema |
 
 No Android 14, a Play Store só deixa um app usar a tela cheia (`USE_FULL_SCREEN_INTENT`) se ele
 for de chamadas ou de alarme; nos outros, o usuário libera nas configurações e, sem isso, a

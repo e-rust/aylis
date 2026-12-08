@@ -158,5 +158,20 @@
     "quadro_ms": 15.9,
     "memoria_mb": 1317,
     "nota": "29/11, depois dos blocos; o quadro inclui os 8 ms por quadro do realce em andamento (o arquivo ainda sendo colorido)"
+  },
+  "linha_50_mb_largura_estimada_07_12": {
+    "descricao": "07/12: a largura da linha enorme estimada pela fonte monoespaçada, medindo os blocos só quando aparecem (Memo::blocks_of). Antes: AYLIS_MEMO_MEASURE_ALL=1 (mede a linha inteira). `pathological_text -- linha 50`, release, Skia na CPU.",
+    "antes": {
+      "primeiro_quadro_ms": 13107.18,
+      "enter_quadro_ms": 12640.45,
+      "digitar_quadro_ms": 479.97,
+      "memoria_mb": 302
+    },
+    "depois": {
+      "primeiro_quadro_ms": 1048.77,
+      "enter_quadro_ms": 425.61,
+      "digitar_quadro_ms": 478.32,
+      "memoria_mb": 272
+    }
   }
 }

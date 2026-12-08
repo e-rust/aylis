@@ -235,6 +235,8 @@ pub fn set_mcp(ui: &mut Ui, state: &Shared, on: bool, port: u16, remember: bool)
     if remember {
         update_config("mcp", Value::from(st.mcp.is_some()));
     }
+    // Com o servidor ligado, os fontes que abrem travam para o teclado como na IDE da ponte.
+    crate::codewindow::mcp_server_changed(st.mcp.is_some());
     drop(st);
     install_edit_guard(state);
 }
@@ -494,24 +496,49 @@ pub fn project_document(project: &Project, form: &str, variant: Option<&str>) ->
         doc.set_shared_theme(theme);
     }
     // O aparelho do projeto (o modelo Smartphone vem com um): o form já abre nele, com a
-    // moldura.
-    if let Some(device) = aylis_core::devices::parse(&project.device) {
-        doc.show_device(Some(device));
+    // moldura; deitado ou em pé como o form roda (a `orientation` dele, ou a do app), e só
+    // quando ela gira com o aparelho, como o projeto guardou (14/11).
+    if let Some((device, landscape)) = aylis_core::devices::parse(&project.device) {
+        let landscape = forced_landscape(&doc, project).unwrap_or(landscape);
+        doc.show_device(Some((device, landscape)));
     }
     // O designer precisa mostrar as imagens: recarrega o layout já com o acesso aos arquivos.
     doc.ui.request_repaint();
     Ok(doc)
 }
 
+/// O form roda só deitado (`Some(true)`) ou só em pé (`Some(false)`): a `orientation` dele ou,
+/// com `project` nela, a do app. `None`: gira com o aparelho (o designer mostra como o usuário
+/// deixou).
+pub fn forced_landscape(doc: &Document, project: &Project) -> Option<bool> {
+    let own = doc.ui.get::<aylis_controls::Form>(doc.root).and_then(|f| f.orientation.own());
+    let orientation = own.unwrap_or_else(|| project.orientation());
+    if orientation.is_landscape() {
+        Some(true)
+    } else if orientation.is_portrait() {
+        Some(false)
+    } else {
+        None
+    }
+}
+
 /// O aparelho escolhido no designer vai para o projeto (`device`): o próximo form e a próxima
 /// vez que o projeto abrir mostram nele, e o Executar abre com a moldura dele. Só grava quando
-/// muda.
+/// muda. Num form de orientação fixa, o deitado/em pé é o dele e não vai para o projeto: antes,
+/// abrir um form deitado gravava `;deitado`, e os outros forms abriam deitados (14/11).
 pub fn sync_project_device(state: &Shared) {
     let mut st = state.borrow_mut();
     if st.no_form {
         return;
     }
-    let now = st.doc.device.map_or(String::new(), |(d, landscape)| if landscape { format!("{};deitado", d.name) } else { d.name.to_string() });
+    let saved = st.project.as_ref().map(|p| (forced_landscape(&st.doc, p), aylis_core::devices::parse(&p.device).is_some_and(|(_, l)| l)));
+    let now = st.doc.device.map_or(String::new(), |(d, landscape)| {
+        let landscape = match saved {
+            Some((Some(_), saved_landscape)) => saved_landscape,
+            _ => landscape,
+        };
+        if landscape { format!("{};deitado", d.name) } else { d.name.to_string() }
+    });
     let Some(project) = st.project.as_mut() else { return };
     if project.device != now {
         project.device = now;
@@ -591,18 +618,15 @@ pub fn open_project(ui: &mut Ui, state: &Shared, ids: &Ids, path: &Path) {
     let main = project.main_form.clone();
     let doc = project_document(&project, &main, None);
     let mut st = state.borrow_mut();
-    // O tema do projeto (o do app rodando) manda; num tema próprio, fica a escolha de antes.
-    let dark = match project.theme.as_str() {
-        "Aylis Dark" => true,
-        "Aylis Light" => false,
-        _ => st.doc.dark,
-    };
     st.close_all();
     match doc {
         Ok(mut doc) => {
-            // Um tema próprio (`themes/noobs-dark.json`) já diz se é claro ou escuro: o form
-            // abre como o app roda (antes, a escolha anterior da IDE trocava pelo Aylis Light).
-            let dark = if project.theme.ends_with(".json") { doc.theme.dark } else { dark };
+            // O tema do projeto (o do app rodando) manda, e o resolvido já diz se é claro ou
+            // escuro: `"dark"`, `"Aylis Dark"`, `"Material 3 Dark"`, `themes/noobs-dark.json`.
+            // Antes, só o `"Aylis Dark"`/`"Aylis Light"` e os arquivos contavam: com `"dark"`
+            // valia a escolha anterior da IDE, e o form abria claro no designer com o app escuro
+            // (relatório de 21/11).
+            let dark = project_theme_is_dark(&project, &doc);
             doc.set_dark(dark);
             st.doc = doc;
         }
@@ -619,6 +643,12 @@ pub fn open_project(ui: &mut Ui, state: &Shared, ids: &Ids, path: &Path) {
     install_edit_guard(state);
     // Um projeto de fora pergunta antes de rodar qualquer coisa dele.
     crate::trust::check(ui, state, ids, &dir);
+}
+
+/// O form do projeto abre escuro no designer: o tema resolvido do projeto (o que o app usa) é
+/// escuro. Sem tema no projeto, o claro (o padrão do app).
+fn project_theme_is_dark(project: &Project, doc: &Document) -> bool {
+    !project.theme.trim().is_empty() && doc.theme.dark
 }
 
 /// Antes de fechar ou trocar de projeto: fecha as abas de código, limpa as MENSAGENS e para o
@@ -1526,7 +1556,7 @@ pub fn open_form_path(state: &Shared, path: &Path) {
 pub fn open_recent(ui: &mut Ui, state: &Shared, ids: &Ids, path: &Path) {
     // Uma gravação de uso (dois cliques num `.aylisrec`) abre no visualizador.
     if path.extension().is_some_and(|e| e.eq_ignore_ascii_case(aylis_controls::RECORDING_EXTENSION)) {
-        crate::recordings::show(ui, path);
+        crate::recordings::show_for(ui, path, Some(state));
         return;
     }
     // Um relato de problema (dois cliques num `.aylisreport`) abre no visualizador.
@@ -1632,7 +1662,7 @@ fn refresh_frames(st: &mut crate::state::State) {
 /// Hot reload no Android, no iOS e no navegador: com o app conectado no canal, manda o
 /// arquivo salvo (no desktop o app lê do disco sozinho). `None` = não há app conectado.
 pub fn push_reload(st: &crate::state::State, kind: &str, name: &str, path: &Path) -> Option<Result<String, String>> {
-    if matches!(st.run_target, aylis_tools::Target::Desktop | aylis_tools::Target::Linux) {
+    if matches!(st.run_target, aylis_tools::Target::Desktop | aylis_tools::Target::Linux | aylis_tools::Target::WindowsArm64) {
         return None;
     }
     let dev = st.dev.as_ref().filter(|d| d.connected())?;
@@ -2215,6 +2245,21 @@ pub fn run_release(ui: &mut Ui, state: &Shared) {
         return;
     }
     crate::jobs::run_release(state);
+}
+
+/// Executar com cobertura (item 38, 4c): as linhas que rodaram aparecem na calha do editor
+/// quando o app fecha.
+pub fn run_coverage(ui: &mut Ui, state: &Shared) {
+    crate::codewindow::save_all(ui);
+    if state.borrow().project.is_none() {
+        state.borrow_mut().status = "Abra um projeto para executar com cobertura".into();
+        return;
+    }
+    if save_all(state) > 0 {
+        state.borrow_mut().status = "⚠ salve os forms novos antes (Salvar)".into();
+        return;
+    }
+    crate::jobs::run_coverage(state);
 }
 
 /// Para o programa em execução (ou a compilação).

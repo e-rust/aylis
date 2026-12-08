@@ -309,3 +309,9 @@ Ctrl+K Ctrl+J
 Ctrl+K Ctrl+L
 Ctrl+K Ctrl+[
 Ctrl+K Ctrl+]
+CS0103: o nome 'total' não existe
+fora da lista: o padrão
+o relatório completo
+pediu pasta, não arquivo
+um erro não apaga o que havia
+vazio limpa

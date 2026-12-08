@@ -116,6 +116,8 @@ pub enum Msg {
     ToolPacks(Vec<crate::toolpacksview::Row>),
     /// O que cada origem de pacotes tem (o "Testar as origens" das Opções).
     Sources(Vec<aylis_tools::toolpacks::Probe>),
+    /// A cobertura por linha do "Executar com cobertura": vai para a calha do editor.
+    LineCoverage(aylis_tools::line_coverage::Report),
     /// Terminou: a mensagem final ou o erro.
     Done(Result<String, String>),
 }
@@ -388,6 +390,11 @@ pub fn drain(ui: &mut Ui, state: &Shared, ids: &Ids) -> bool {
                         st.push(OutputLine::new(format!("⚠ A geração acrescentou código em {}, que tem alterações não salvas no editor: salve e gere de novo (Projeto → Gerar código)", file.display()), OutKind::Warning));
                     }
                 }
+                Msg::LineCoverage(report) => {
+                    drop(st);
+                    crate::linemarks::set_coverage(ui, &report);
+                    st = state.borrow_mut();
+                }
                 Msg::Issues(issues) => {
                     if let Some(project) = st.project.clone() {
                         for issue in &issues {
@@ -654,7 +661,29 @@ pub fn run_project(state: &Shared) {
         state.borrow_mut().status = "O programa já está em execução (Parar: Ctrl+F2)".into();
         return;
     }
-    run_with(state, false, false, false);
+    run_with(state, false, false, false, false);
+}
+
+/// Executar com cobertura (item 38, 4c): pela ferramenta de cobertura da linguagem; quando o
+/// app fecha, as linhas que rodaram aparecem na calha do editor (`linemarks`).
+pub fn run_coverage(state: &Shared) {
+    if !crate::trust::allowed(state) {
+        return;
+    }
+    if state.borrow().job.is_some() {
+        state.borrow_mut().status = "O programa já está em execução (Parar: Ctrl+F2)".into();
+        return;
+    }
+    let language = state.borrow().project.as_ref().map(|p| p.language);
+    if let Some(why) = language.and_then(aylis_tools::line_coverage::unsupported) {
+        state.borrow_mut().status = format!("⚠ {why}");
+        return;
+    }
+    if state.borrow().run_target != Target::Desktop {
+        state.borrow_mut().status = "⚠ a cobertura por linha roda só no desktop (troque o alvo para Desktop)".into();
+        return;
+    }
+    run_with(state, false, false, false, true);
 }
 
 /// Compila otimizado (release) e executa.
@@ -666,7 +695,7 @@ pub fn run_release(state: &Shared) {
         state.borrow_mut().status = "O programa já está em execução (Parar: Ctrl+F2)".into();
         return;
     }
-    run_with(state, false, false, true);
+    run_with(state, false, false, true, false);
 }
 
 /// Compilar (Ctrl+F9): só compila o executável do desktop, sem executar (com `release`,
@@ -707,19 +736,19 @@ pub fn build(state: &Shared, release: bool) {
 /// Executa um projeto Python com o `debugpy` esperando o depurador (o da IDE ou o do VS
 /// Code).
 pub fn run_debug(state: &Shared) {
-    run_with(state, true, false, false);
+    run_with(state, true, false, false, false);
 }
 
 /// Depurar na IDE as linguagens do `aylis-host`: executa sem esperar, e o depurador da
 /// linguagem se anexa ao processo da lógica (o `aylis-host` informa o número dele).
 pub fn run_debug_attach(state: &Shared) {
-    run_with(state, false, true, false);
+    run_with(state, false, true, false, false);
 }
 
 /// Executa; com `debug`, um projeto Python espera o depurador do VS Code; com
 /// `ide_debug`, as outras linguagens se preparam para o depurador da IDE; com `release`,
-/// compila otimizado.
-fn run_with(state: &Shared, debug: bool, ide_debug: bool, release: bool) {
+/// compila otimizado; com `coverage`, pela ferramenta de cobertura da linguagem.
+fn run_with(state: &Shared, debug: bool, ide_debug: bool, release: bool, coverage: bool) {
     crate::actions::save_all(state);
     let (project, target, trace) = {
         let st = state.borrow();
@@ -750,6 +779,7 @@ fn run_with(state: &Shared, debug: bool, ide_debug: bool, release: bool) {
         options.ide_debug = ide_debug;
         options.release = release;
         options.frame = frame.filter(|_| target == aylis_tools::Target::Desktop);
+        options.coverage = coverage;
         // O que o cargo mexer (o `Cargo.lock`) vai para as mensagens quando a compilação acaba, ou
         // no fim, se ela falhar (I06 do Tabernáculo).
         let before = std::cell::RefCell::new(Some(aylis_tools::touched::before(&project)));
@@ -766,6 +796,13 @@ fn run_with(state: &Shared, debug: bool, ide_debug: bool, release: bool) {
         };
         let result = run::run(&project, &options, control, &mut sink);
         report();
+        // As linhas que rodaram vão para a calha do editor.
+        if coverage {
+            let lines = aylis_tools::line_coverage::load(&aylis_tools::line_coverage::report_path(&project));
+            if !lines.is_empty() {
+                sender.send(Msg::LineCoverage(lines));
+            }
+        }
         result
     });
     if started {

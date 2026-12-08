@@ -76,6 +76,7 @@ fn register(env: &mut JNIEnv, activity: &JObject) -> jni::errors::Result<()> {
         ]
         .into_iter()
         .chain(super::android_device::natives())
+        .chain(super::android_media::natives())
         .collect::<Vec<_>>(),
     )?;
     // O link ou o compartilhar que abriu o app esperava os nativos.
@@ -239,15 +240,32 @@ pub(crate) fn web_load(id: u64, url: &str, html: &str) {
     });
 }
 
-/// Posição e tamanho em pixels da janela.
+/// Posição e tamanho em pixels da janela, e as partes que aparecem (`x, y, largura, altura`
+/// em sequência, em pixels da janela; `None`: inteira; vazio: nada aparece).
 #[cfg_attr(not(android_webview), allow(dead_code))]
-pub(crate) fn web_bounds(id: u64, x: i32, y: i32, width: i32, height: i32, visible: bool) {
+pub(crate) fn web_bounds(id: u64, x: i32, y: i32, width: i32, height: i32, visible: bool, parts: Option<&[i32]>) {
     with_env(|env, a| {
+        let parts = match parts {
+            Some(p) => {
+                let array = env.new_int_array(p.len() as i32)?;
+                env.set_int_array_region(&array, 0, p)?;
+                JObject::from(array)
+            }
+            None => JObject::null(),
+        };
         env.call_method(
             a,
             "webBounds",
-            "(JIIIIZ)V",
-            &[JValue::Long(id as i64), JValue::Int(x), JValue::Int(y), JValue::Int(width), JValue::Int(height), JValue::Bool(visible.into())],
+            "(JIIIIZ[I)V",
+            &[
+                JValue::Long(id as i64),
+                JValue::Int(x),
+                JValue::Int(y),
+                JValue::Int(width),
+                JValue::Int(height),
+                JValue::Bool(visible.into()),
+                (&parts).into(),
+            ],
         )
         .map(|_| ())
     });

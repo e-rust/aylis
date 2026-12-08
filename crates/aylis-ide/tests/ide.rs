@@ -1097,11 +1097,13 @@ fn the_run_target_combo_lists_only_what_the_language_supports() {
     let rust = items(&ide.ui);
     assert!(rust.contains("Linux (WSL)") && rust.contains("Android") && rust.contains("Navegador"), "{rust}");
     assert!(!rust.contains("iOS"), "iOS só num Mac: {rust}");
-    // Escolhe Android e troca a linguagem para Python: só o desktop sobra, e o alvo volta.
+    // Escolhe Android e troca a linguagem para Python: sobram o desktop (e o WSL num
+    // Windows), e o alvo volta.
     state.borrow_mut().run_target = aylis_tools::Target::Android;
     state.borrow_mut().project.as_mut().unwrap().language = aylis_project::Language::Python;
     app::refresh(&mut ide.ui, &state, &ide.ids);
-    assert_eq!(items(&ide.ui), aylis_tools::Target::Desktop.name());
+    let python = items(&ide.ui);
+    assert!(python.starts_with(aylis_tools::Target::Desktop.name()) && !python.contains("Android") && !python.contains("Navegador"), "{python}");
     assert_eq!(state.borrow().run_target, aylis_tools::Target::Desktop);
 }
 
@@ -1816,6 +1818,65 @@ fn the_project_theme_file_shows_in_the_designer() {
     assert_eq!(state.borrow().doc.theme.name, "Loja Light", "o claro da mesma família, do projeto");
     actions::set_dark(&state, true);
     assert_eq!(state.borrow().doc.theme.name, "Loja Dark");
+    aylis_tools::trust::forget_dir(&project.dir());
+}
+
+/// O projeto em `"theme": "dark"` (e os temas de plataforma escuros pelo nome) abre o form escuro
+/// no designer, como o app roda, mesmo com a IDE vinda de um form claro; e o form aberto depois
+/// numa aba nova também. Antes só `"Aylis Dark"` e os `themes/*.json` contavam: com `"dark"`
+/// valia a escolha anterior da IDE, e o form aparecia claro (relatório de 21/11).
+#[test]
+fn a_dark_project_opens_its_forms_dark_in_the_designer() {
+    for theme in ["dark", "Material 3 Dark"] {
+        let base = temp(&format!("tema_escuro_{}", theme.replace(' ', "_")));
+        let mut project = aylis_project::create(&base, "Loja", aylis_project::Language::Rust).unwrap();
+        project.theme = theme.into();
+        project.save().unwrap();
+        let state = shared(Document::new());
+        let mut ide = app::build(state.clone());
+        actions::set_dark(&state, false);
+        actions::open_project(&mut ide.ui, &state, &ide.ids, &project.path);
+        assert!(state.borrow().doc.dark && state.borrow().doc.theme.dark, "{theme}: o form abre escuro, como o app");
+        // O form seguinte, numa aba nova, também.
+        actions::create_form(&state, "frmSegundo", false, "").unwrap();
+        assert!(state.borrow().doc.theme.dark, "{theme}: o form novo também escuro");
+        aylis_tools::trust::forget_dir(&project.dir());
+    }
+    // Sem tema no projeto: claro.
+    let base = temp("tema_padrao");
+    let project = aylis_project::create(&base, "Loja", aylis_project::Language::Rust).unwrap();
+    let state = shared(Document::new());
+    let mut ide = app::build(state.clone());
+    actions::set_dark(&state, true);
+    actions::open_project(&mut ide.ui, &state, &ide.ids, &project.path);
+    assert!(!state.borrow().doc.theme.dark, "sem tema, o claro do app");
+    aylis_tools::trust::forget_dir(&project.dir());
+}
+
+/// O form com `orientation` deitada abre no aparelho deitado no designer, mesmo com o projeto
+/// guardando o aparelho em pé; o giro dele não vai para o `device` do projeto, e o form seguinte
+/// (que gira com o aparelho) abre em pé, como o projeto guardou (14/11).
+#[test]
+fn a_landscape_form_opens_the_device_lying_down() {
+    let base = temp("form_deitado");
+    let mut project = aylis_project::create(&base, "Loja", aylis_project::Language::Rust).unwrap();
+    project.device = "iPhone 15".into();
+    project.save().unwrap();
+    let main = project.file(&project.form(&project.main_form).unwrap().file);
+    let mut layout: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&main).unwrap()).unwrap();
+    layout["root"]["orientation"] = serde_json::Value::from("landscape");
+    std::fs::write(&main, serde_json::to_string_pretty(&layout).unwrap()).unwrap();
+    let state = shared(Document::new());
+    let mut ide = app::build(state.clone());
+    actions::open_project(&mut ide.ui, &state, &ide.ids, &project.path);
+    let device = state.borrow().doc.device.map(|(d, landscape)| (d.name, landscape));
+    assert_eq!(device, Some(("iPhone 15", true)), "o form deitado abre no aparelho deitado");
+    actions::sync_project_device(&state);
+    assert_eq!(state.borrow().project.as_ref().unwrap().device, "iPhone 15", "o giro do form não vai para o projeto");
+    // O form seguinte gira com o aparelho: em pé, como o projeto guardou.
+    actions::create_form(&state, "frmOutro", false, "").unwrap();
+    let device = state.borrow().doc.device.map(|(d, landscape)| (d.name, landscape));
+    assert_eq!(device, Some(("iPhone 15", false)));
     aylis_tools::trust::forget_dir(&project.dir());
 }
 

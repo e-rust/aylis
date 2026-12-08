@@ -287,6 +287,10 @@ pub(crate) fn install_services(ui: &mut Ui, renderer: &Painters, chosen: Rendere
         if services.biometrics.is_none() {
             services.biometrics = Some(Box::new(android_device::AndroidBiometrics));
         }
+        // Os controles de mídia do sistema (o `MediaSession`).
+        if services.media_session.is_none() {
+            services.media_session = Some(Box::new(android_media::AndroidMediaSession::default()));
+        }
         android_device::install_files();
     }
     let _ = poster;

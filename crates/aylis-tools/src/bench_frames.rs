@@ -79,6 +79,7 @@ fn median(mut v: Vec<f64>) -> f64 {
 /// Compila o exemplo (release) e devolve o executável.
 pub fn build(root: &Path, control: &Control, sink: Sink) -> Result<PathBuf, String> {
     let mut c = Command::new("cargo");
+    crate::process::without_package_env(&mut c);
     c.current_dir(root).args(["build", "--release", "-p", "aylis-d2d", "--example", "camera_frames"]);
     run_tool(&mut c, control, sink, LineKind::Tool)?;
     let exe = crate::cargo_target_dir(root).join("release").join("examples").join(crate::env::exe("camera_frames"));

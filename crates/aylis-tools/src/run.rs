@@ -38,11 +38,14 @@ pub struct Options {
     /// padrão estava ocupada): o app no desktop recebe pelo argumento `--aylis-dev-port`
     /// ([`DEV_PORT_ARG`]), o do Android pelo `adb reverse`.
     pub dev_port: Option<u16>,
+    /// Desktop: executa pela ferramenta de cobertura da linguagem e grava as linhas que rodaram
+    /// (`crate::line_coverage`, o "Executar com cobertura").
+    pub coverage: bool,
 }
 
 impl Options {
     pub fn new(target: Target) -> Self {
-        Self { target, aylis_host: None, device: None, script: None, debug: false, ide_debug: false, release: false, frame: None, dev_port: None }
+        Self { target, aylis_host: None, device: None, script: None, debug: false, ide_debug: false, release: false, frame: None, dev_port: None, coverage: false }
     }
 }
 
@@ -58,11 +61,11 @@ fn has_dev(project: &Project) -> bool {
 pub const DEV_PORT_ARG: &str = "--aylis-dev-port";
 
 /// `--aylis-dev-port N`, quando a IDE ouve noutra porta que não a do projeto.
-fn dev_port_args(options: &Options) -> Vec<String> {
+pub(crate) fn dev_port_args(options: &Options) -> Vec<String> {
     options.dev_port.map(|p| vec![DEV_PORT_ARG.to_string(), p.to_string()]).unwrap_or_default()
 }
 
-fn start_line(dev: Option<Value>, options: &Options) -> Option<String> {
+pub(crate) fn start_line(dev: Option<Value>, options: &Options) -> Option<String> {
     let mut line = serde_json::Map::new();
     if let Some(dev) = dev {
         line.insert("dev".into(), dev);
@@ -76,7 +79,7 @@ fn start_line(dev: Option<Value>, options: &Options) -> Option<String> {
 
 /// O canal de desenvolvimento no aylis-host (as outras linguagens): o alvo vai pelo stdin
 /// (`--dev`), nunca num arquivo ou variável de ambiente.
-fn dev_target(project: &Project, sink: Sink) -> Option<Value> {
+pub(crate) fn dev_target(project: &Project, sink: Sink) -> Option<Value> {
     match crate::devkeys::target(project) {
         Ok(target) => Some(target.to_json()),
         Err(e) => {
@@ -89,7 +92,7 @@ fn dev_target(project: &Project, sink: Sink) -> Option<Value> {
 /// Liga o canal de desenvolvimento no app que vai ser compilado: grava o alvo (o endereço da
 /// IDE, a chave pública e o segredo do projeto) onde o `build.rs` lê. Devolve se o projeto
 /// tem a feature `dev`.
-fn prepare_dev(project: &Project, sink: Sink) -> bool {
+pub(crate) fn prepare_dev(project: &Project, sink: Sink) -> bool {
     if !has_dev(project) {
         return false;
     }
@@ -105,23 +108,49 @@ pub fn run(project: &Project, options: &Options, control: &Control, sink: Sink) 
     if project.language != Language::Python {
         aylis_project::codegen::generate(project)?;
     }
+    if options.coverage {
+        return crate::line_coverage::run(project, options, control, sink);
+    }
     match (options.target, project.language) {
         (Target::Desktop, Language::Rust) => desktop_rust(project, options, control, sink),
         (Target::Desktop, Language::Python) => desktop_python(project, options, control, sink),
         (Target::Desktop, _) => desktop_host(project, options, control, sink),
-        (Target::Linux, Language::Rust) => linux_wsl(project, options, control, sink),
+        (Target::Linux, _) => linux_wsl(project, options, control, sink),
         (_, l) if l.uses_host() => Err(format!("projetos em {} só rodam no desktop (para {}, troque a linguagem para Rust)", l.name(), options.target.name())),
         (Target::Android, _) => android(project, options, control, sink),
         (Target::Web, _) => web(project, options, control, sink),
         (Target::Ios, _) => ios(project, options, control, sink),
-        (Target::Linux, _) => Err("o Linux pelo WSL só roda projetos em Rust".into()),
+        (Target::WindowsArm64, _) => windows_arm64(project, options, control, sink),
     }
+}
+
+/// A recusa do Executar para Windows ARM64 numa máquina que não é ARM.
+pub const ARM64_RUN_REFUSED: &str =
+    "o Windows ARM64 só executa numa máquina ARM64; nesta, publique para Windows ARM64 (aylis-tool publish --target windows-arm64) e copie a pasta para o aparelho";
+
+/// Windows ARM64: só numa máquina ARM. Com o `aylis-tool` nativo dela, é o desktop de sempre;
+/// com o de x64 (que o Windows ARM roda emulado), compila para `aarch64-pc-windows-msvc` e roda
+/// o executável nativo.
+fn windows_arm64(project: &Project, options: &Options, control: &Control, sink: Sink) -> Result<String, String> {
+    if !cfg!(windows) || !crate::windows_arm64_machine() {
+        return Err(ARM64_RUN_REFUSED.into());
+    }
+    if cfg!(target_arch = "aarch64") {
+        return desktop_rust(project, options, control, sink);
+    }
+    close_or_refuse_running(project, options.release, sink)?;
+    build_commands(project, &project.output.before_build, None, control, sink)?;
+    let exe = build_desktop_exe_for(project, options.release, Some(crate::WINDOWS_ARM64_TRIPLE), control, sink)?;
+    build_commands(project, &project.output.after_build, Some(&exe), control, sink)?;
+    run_desktop_exe(project, exe, options, control, sink)
 }
 
 /// Linux pelo WSL: compila dentro da distribuição e abre a janela pelo WSLg.
 fn linux_wsl(project: &Project, _options: &Options, control: &Control, sink: Sink) -> Result<String, String> {
     let distro = crate::wsl::distro().ok_or("nenhuma distribuição Linux no WSL (Ferramentas → Verificar ambiente instala o Ubuntu)")?;
-    let script = crate::wsl::run_script(project);
+    // O Rust compila na pasta-espelho; as outras linguagens, pelo Executar do Linux (o
+    // `aylis-tool` de Linux no WSL), como o publicar já fazia (21/11).
+    let script = if project.language == Language::Rust { crate::wsl::run_script(project) } else { crate::wsl::run_with_tool_script(project) };
     match crate::wsl::run(&distro, &script, control, sink, true)? {
         Some(0) | None => Ok("Programa terminou.".into()),
         Some(3) => Err("o Rust não está instalado no Linux do WSL (Ferramentas → Verificar ambiente instala)".into()),
@@ -135,7 +164,7 @@ fn watch(command: &mut Command, control: &Control, sink: Sink) -> Result<String,
 }
 
 /// Como [`watch`], escrevendo `input` no stdin do programa (o alvo do canal para o aylis-host).
-fn watch_with(command: &mut Command, input: Option<&str>, control: &Control, sink: Sink) -> Result<String, String> {
+pub(crate) fn watch_with(command: &mut Command, input: Option<&str>, control: &Control, sink: Sink) -> Result<String, String> {
     let code = crate::process::run_lines_with_input(command, control, input, |line, is_err| {
         sink(Event::Line(line, if is_err { LineKind::ProgramError } else { LineKind::Program }))
     })?;
@@ -291,6 +320,11 @@ fn build_commands(project: &Project, commands: &[aylis_project::BuildCommand], e
 }
 
 fn build_desktop_exe(project: &Project, release: bool, control: &Control, sink: Sink) -> Result<PathBuf, String> {
+    build_desktop_exe_for(project, release, None, control, sink)
+}
+
+/// O [`build_desktop_exe`] para outro alvo do Rust (`triple`; `None`: o de quem compila).
+fn build_desktop_exe_for(project: &Project, release: bool, triple: Option<&str>, control: &Control, sink: Sink) -> Result<PathBuf, String> {
     sink(Event::Step(format!("Compilando {}{}…", project.name, if release { " (release)" } else { "" })));
     // O executável pelo `[[bin]]` do Cargo.toml, que pode não ter o nome do pacote (relatório do
     // RTSPlayer, 10/11: "no bin target named 'rtsplayer-app'").
@@ -303,6 +337,9 @@ fn build_desktop_exe(project: &Project, release: bool, control: &Control, sink: 
     }
     if dev {
         args.extend(["--features", "dev"]);
+    }
+    if let Some(triple) = triple {
+        args.extend(["--target", triple]);
     }
     let built = cargo("cargo", &args, &project.code_dir(), &[], control, sink)?;
     if built.warnings > 0 {
@@ -331,6 +368,12 @@ fn build_desktop_exe(project: &Project, release: bool, control: &Control, sink: 
 
 fn desktop_rust(project: &Project, options: &Options, control: &Control, sink: Sink) -> Result<String, String> {
     let exe = build_desktop(project, options.release, control, sink)?;
+    run_desktop_exe(project, exe, options, control, sink)
+}
+
+/// Roda o executável do app em Rust compilado, com a saída nas mensagens (e, para depurar na
+/// IDE, avisando o processo).
+fn run_desktop_exe(project: &Project, exe: PathBuf, options: &Options, control: &Control, sink: Sink) -> Result<String, String> {
     let mut command = Command::new(exe);
     command.current_dir(project.dir()).env("RUST_BACKTRACE", "1").args(dev_port_args(options));
     frame_env(&mut command, options);
@@ -382,12 +425,20 @@ fn desktop_python(project: &Project, options: &Options, control: &Control, sink:
     watch_with(&mut command, line.as_deref(), control, sink)
 }
 
+/// A pasta do backend compilado dentro de `.aylis`: `build`, ou `build-wsl` no Linux do WSL. O
+/// Executar para Linux pelo WSL compila o mesmo projeto (em `/mnt/c/...`) com as ferramentas do
+/// Linux, e os intermediários de um sistema (as units do Free Pascal, os `.obj`) não podem
+/// sobrescrever os do outro.
+pub fn backend_build_dir() -> &'static str {
+    if cfg!(target_os = "linux") && std::env::var_os("WSL_DISTRO_NAME").is_some() { "build-wsl" } else { "build" }
+}
+
 /// TypeScript, C#, Java, Go, C++ e Free Pascal: compila o backend em `.aylis/build` e
 /// executa pelo aylis-host com o projeto.
 fn desktop_host(project: &Project, options: &Options, control: &Control, sink: Sink) -> Result<String, String> {
     let host = options.aylis_host.clone().filter(|h| h.is_file()).ok_or("aylis-host não encontrado ao lado da IDE (cargo build -p aylis-host)")?;
     let tc = crate::hostlang::find(project.language)?;
-    let out = project.dir().join(".aylis").join("build").join(project.language.folder());
+    let out = project.dir().join(".aylis").join(backend_build_dir()).join(project.language.folder());
     let mut backend = crate::hostlang::build(project, &tc, &out, false, control, sink)?;
     if (options.ide_debug || options.debug) && project.language == Language::TypeScript && !backend.iter().any(|a| a == "--experimental-strip-types") {
         // O inspetor do Bun não é o do Node: para depurar, o TypeScript roda no Node.
@@ -430,7 +481,7 @@ fn desktop_host(project: &Project, options: &Options, control: &Control, sink: S
 
 /// O aparelho do designer: a janela abre do tamanho dele (`AYLIS_DEVICE`, lido só em debug, pelo
 /// diagnóstico do app de desenvolvimento).
-fn frame_env(command: &mut Command, options: &Options) {
+pub(crate) fn frame_env(command: &mut Command, options: &Options) {
     if let Some(frame) = options.frame.as_deref().filter(|f| !f.is_empty()) {
         command.env("AYLIS_DEVICE", frame);
     }
@@ -552,8 +603,15 @@ fn run_dir(project: &Project, target: &str) -> PathBuf {
 /// mesmo nome, nas linguagens do aylis-host). O mesmo roteiro tem de dar o mesmo estado em
 /// todas as linguagens.
 pub fn script(project: &Project, script: &Path, output: &Path, aylis_host: Option<PathBuf>, control: &Control, sink: Sink) -> Result<String, String> {
+    script_with(project, script, output, aylis_host, false, control, sink)
+}
+
+/// O [`script`] com cobertura por linha (`coverage`; veja `crate::line_coverage`): as linhas
+/// que o roteiro tocou ficam em `.aylis/line-coverage.json`.
+pub fn script_with(project: &Project, script: &Path, output: &Path, aylis_host: Option<PathBuf>, coverage: bool, control: &Control, sink: Sink) -> Result<String, String> {
     let mut options = Options::new(Target::Desktop);
     options.aylis_host = aylis_host;
+    options.coverage = coverage;
     let text = std::fs::read_to_string(script).map_err(|e| format!("{}: {e}", script.display()))?;
     let steps: Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", script.display()))?;
     options.script = Some((steps, output.to_path_buf()));

@@ -69,6 +69,32 @@ fn a_second_instance_brings_the_window_forward_and_gives_the_arguments() {
     assert!(ui.take_window_commands().is_empty(), "recusado: a janela não vem para a frente");
 }
 
+/// A segunda abertura com o token de ativação (Wayland): a janela aparece e vem para a frente
+/// com ele (o `BringToFront` pega o token guardado); recusada, o token não fica guardado.
+#[test]
+fn a_second_instance_with_an_activation_token_brings_the_window_forward_with_it() {
+    let mut ui = ui();
+    let form = ui.create("Form", None).unwrap();
+    let events = ui.create("ApplicationEvents", Some(form)).unwrap();
+    ui.show(form).unwrap();
+    ui.set_main_form(form);
+    ui.on(events, "on_second_instance", move |ui, _, args| {
+        if args.list().unwrap_or_default().iter().any(|a| a == "--quieto") {
+            ui.refuse("");
+        }
+    });
+    ui.take_window_commands();
+    ui.fire_second_instance_with_token(vec!["--abrir".into()], Some("token-da-segunda".into()));
+    assert_eq!(ui.take_window_commands(), vec![(form, WindowCommand::Show), (form, WindowCommand::BringToFront)]);
+    assert_eq!(ui.take_activation_token().as_deref(), Some("token-da-segunda"));
+    ui.fire_second_instance_with_token(vec!["--quieto".into()], Some("outro".into()));
+    assert!(ui.take_window_commands().is_empty());
+    assert_eq!(ui.take_activation_token(), None, "recusada: o token não fica");
+    // Token vazio: como sem token.
+    ui.fire_second_instance_with_token(vec!["--abrir".into()], Some(" ".into()));
+    assert_eq!(ui.take_window_commands(), vec![(form, WindowCommand::Show)]);
+}
+
 /// O handler que responde depois (o backend em outra linguagem): a janela espera a resposta, e
 /// a recusa adiada também segura o `Show`.
 #[test]

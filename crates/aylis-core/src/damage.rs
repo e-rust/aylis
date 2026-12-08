@@ -159,6 +159,22 @@ impl Ui {
         self.scroll_moves.borrow_mut().push((id, rect, delta, children));
     }
 
+    /// Quantos pixels do aparelho há num ponto do form `root`: a escala da janela vezes o zoom
+    /// do form (como a plataforma desenha); em pixels físicos (`physical_pixels`), 1.
+    pub(crate) fn device_scale(&self, root: ComponentId) -> f32 {
+        let scale = if self.physical_pixels(root) { 1.0 } else { self.form_scale(root) * self.form_zoom(root) };
+        if scale.is_finite() && scale > 0.0 { scale } else { 1.0 }
+    }
+
+    /// A rolagem `offset` de `id` no pixel do aparelho mais perto: onde os filhos ficam
+    /// ([`Ui::scroll_content`] e o layout). Um deslocamento em pixels inteiros vira a cópia
+    /// dos pixels já pintados ([`FrameDamage::snapped`]); um fracionário repintava a caixa.
+    pub fn snap_scroll(&self, id: ComponentId, offset: crate::PointF) -> crate::PointF {
+        let scale = self.device_scale(self.root_of(id));
+        let snap = |v: f32| (v * scale).round() / scale;
+        crate::PointF::new(snap(offset.x), snap(offset.y))
+    }
+
     /// Onde os pixels de `rect` (de `id`, nas coordenadas dele) podem ser copiados para andar
     /// com a rolagem, nas coordenadas do form: o pedaço que aparece (recortado pelos
     /// ancestrais e pelo form), se nada é pintado por cima dele e se o fundo do controle é
@@ -237,7 +253,8 @@ impl Ui {
 
     /// O que repintar no form `root` no próximo quadro (nas coordenadas dele). Zera a conta
     /// (a plataforma chama uma vez por quadro). Com [`FrameDamage::Whole`], ou quando a imagem
-    /// anterior não está guardada, a janela inteira.
+    /// anterior não está guardada, a janela inteira. Sem nada marcado neste form, nada
+    /// ([`FrameDamage::is_empty`]; o [`Ui::take_damage`] continua dizendo `None`).
     pub fn take_frame(&mut self, root: ComponentId) -> FrameDamage {
         // O layout pendente antes: ele marca quem mudou de lugar.
         self.update_layout();
@@ -331,9 +348,20 @@ impl Ui {
         }
         // Algo por cima de tudo (a dica aberta, o arrasto): nada se copia.
         let floating = self.visible_hint(root).is_some() || self.drag_view(root).is_some();
+        let scale = if scrolled.is_empty() { 1.0 } else { self.device_scale(root) };
         for (id, rect, d, children) in scrolled {
             self.bump_versions(id, true);
             let region = if floating || changed.contains(&id) { None } else { self.movable(root, id, rect, children) };
+            // A cópia só vale em pixels inteiros do aparelho ([`FrameDamage::snapped`]): a região
+            // encolhe para dentro da grade deles, e a beirada que sobra (menos de um pixel de
+            // cada lado: a caixa num ponto que não cai num pixel, com 2,625 por ponto) é pintada.
+            let region = region.map(|r| match on_grid(r, scale) {
+                Some(g) => {
+                    areas.extend(rim(r, g));
+                    g
+                }
+                None => r,
+            });
             match region {
                 Some(r) if d.x.abs() < r.width && d.y.abs() < r.height && (d.x != 0.0 || d.y != 0.0) => {
                     // O que estava em `dest - d` vai para `dest`; a faixa que sobra aparece.
@@ -369,6 +397,10 @@ impl Ui {
             areas.push(mark);
             areas.extend(moves.iter().map(|m| mark.offset(m.delta.x, m.delta.y)));
         }
+        // Uma marca num form que não está aberto (o designer da IDE, pintado dentro de outra
+        // janela): ninguém mais a pinta, e o quadro sem área deste form continua inteiro.
+        let stray = |id: ComponentId| !self.is_open(self.root_of(id));
+        let strays = moves.is_empty() && areas.is_empty() && (others.iter().chain(others_placed.iter()).any(|&id| stray(id)) || other_parts.iter().any(|&(id, _)| stray(id)) || other_scrolls.iter().any(|&(id, ..)| stray(id)));
         // As dos outros forms ficam para a pintura deles.
         self.frame_ids.borrow_mut().extend(others);
         self.placed_ids.borrow_mut().extend(others_placed);
@@ -376,12 +408,18 @@ impl Ui {
         self.scroll_moves.borrow_mut().extend(other_scrolls);
         let epoch = self.damage_epoch;
         let full = self.painted_epoch.insert(root, epoch) != Some(epoch);
-        if full || whole || !anything {
+        if full || whole {
             return FrameDamage::Whole;
         }
-        let areas = merge_areas(areas);
+        let areas = if anything { merge_areas(areas) } else { areas };
         if moves.is_empty() && areas.is_empty() {
-            return FrameDamage::Whole;
+            // Nada marcado neste form (o quadro pedido à toa: o mouse no fundo, uma animação
+            // que ainda não mexeu em nada): nada a pintar, e a plataforma nem desenha
+            // ([`FrameDamage::is_empty`], [`Ui::frame_skipped`]). Antes era a janela inteira.
+            if strays {
+                return FrameDamage::Whole;
+            }
+            return FrameDamage::Parts { moves, areas };
         }
         FrameDamage::Parts { moves, areas }
     }
@@ -426,10 +464,18 @@ impl Ui {
     }
 
     fn forms_with_changes(&self, windows: &[ComponentId]) -> Vec<ComponentId> {
-        if self.layout_dirty || self.is_animating() {
+        if self.layout_dirty {
             return windows.to_vec();
         }
         let mut marked: std::collections::HashSet<ComponentId> = self.dirty_forms.iter().copied().collect();
+        // Uma animação pede quadro só para a janela do form dela (antes, todas: com um form
+        // animando, as outras repintavam inteiras a cada quadro).
+        if self.is_animating() {
+            match self.animating_forms() {
+                Some(roots) => marked.extend(roots),
+                None => return windows.to_vec(),
+            }
+        }
         marked.extend(self.dirty_parts.iter().filter(|&&p| self.contains(p)).map(|&p| self.root_of(p)));
         let ids = self.frame_ids.borrow();
         let placed = self.placed_ids.borrow();
@@ -446,6 +492,23 @@ impl Ui {
         }
         let epoch = self.damage_epoch;
         windows.iter().copied().filter(|w| marked.contains(w) || self.painted_epoch.get(w) != Some(&epoch)).collect()
+    }
+
+    /// Os forms com animação andando (o que faz o [`Ui::is_animating`]): o de cada propriedade
+    /// animada, o de cada controle que pediu quadros (`request_frames`) e o de cada um com
+    /// transição de estilo na pintura. `None` quando alguma não diz o form (a inércia, a
+    /// rolagem pelo botão do meio, o puxão da borda, a transição entre telas): aí todas as
+    /// janelas, como antes. São curtas e vêm da entrada do usuário.
+    pub(crate) fn animating_forms(&self) -> Option<std::collections::HashSet<ComponentId>> {
+        if self.is_flinging() || self.is_middle_scrolling() || self.overscroll_active() || !self.transitions.is_empty() {
+            return None;
+        }
+        let live = |id: ComponentId| self.contains(id) && self.form_shown(id);
+        let mut roots = std::collections::HashSet::new();
+        roots.extend(self.animations.iter().map(|a| a.target).filter(|&id| live(id)).map(|id| self.root_of(id)));
+        roots.extend(self.frame_hooks.iter().copied().filter(|&id| live(id)).map(|id| self.root_of(id)));
+        roots.extend(self.frame_requests.borrow().iter().filter(|(id, f)| f.0 && live(**id)).map(|(id, _)| self.root_of(*id)));
+        Some(roots)
     }
 
     /// A área a repintar do form `root` na próxima pintura (nas coordenadas dele), num
@@ -475,6 +538,13 @@ pub enum FrameDamage {
 }
 
 impl FrameDamage {
+    /// Nada a pintar: o quadro foi pedido, mas nada deste form foi marcado. A plataforma não
+    /// desenha (a imagem na tela continua a do quadro anterior), a não ser que o pedido tenha
+    /// vindo do sistema (a janela descoberta), quando pinta inteira.
+    pub fn is_empty(&self) -> bool {
+        matches!(self, FrameDamage::Parts { moves, areas } if moves.is_empty() && areas.is_empty())
+    }
+
     /// Tudo o que muda, num retângulo (as cópias contam a origem e o destino). `None`: a
     /// janela inteira.
     pub fn bounds(&self) -> Option<RectF> {
@@ -511,6 +581,28 @@ impl FrameDamage {
         areas.extend(moves.iter().map(|m| m.rect.union(m.rect.offset(m.delta.x, m.delta.y))));
         FrameDamage::Parts { moves: Vec::new(), areas }
     }
+}
+
+/// A maior parte de `r` com as bordas em pixels inteiros na escala `scale` (`None` se não
+/// sobra nada). Uma borda que já está num pixel (a menos do arredondamento) fica onde está.
+fn on_grid(r: RectF, scale: f32) -> Option<RectF> {
+    const SLACK: f32 = 0.01;
+    let (x0, y0) = ((r.x * scale - SLACK).ceil() / scale, (r.y * scale - SLACK).ceil() / scale);
+    let (x1, y1) = ((r.right() * scale + SLACK).floor() / scale, (r.bottom() * scale + SLACK).floor() / scale);
+    (x1 > x0 && y1 > y0).then(|| RectF::new(x0, y0, x1 - x0, y1 - y0))
+}
+
+/// O que sobra de `outer` em volta de `inner` (que está dentro dele): até quatro faixas. As
+/// mais finas que um milésimo de ponto são só o arredondamento (a borda já estava no pixel).
+fn rim(outer: RectF, inner: RectF) -> impl Iterator<Item = RectF> {
+    [
+        RectF::new(outer.x, outer.y, outer.width, inner.y - outer.y),
+        RectF::new(outer.x, inner.bottom(), outer.width, outer.bottom() - inner.bottom()),
+        RectF::new(outer.x, inner.y, inner.x - outer.x, inner.height),
+        RectF::new(inner.right(), inner.y, outer.right() - inner.right(), inner.height),
+    ]
+    .into_iter()
+    .filter(|r| r.width > 0.001 && r.height > 0.001)
 }
 
 /// A interseção de dois retângulos (`None` se não se tocam).

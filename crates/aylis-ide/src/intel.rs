@@ -37,6 +37,8 @@ enum Ask {
     Format { file: PathBuf },
     Symbols { file: PathBuf },
     QuickFix,
+    /// Os diagnósticos de um fonte pedidos de novo (o `textDocument/diagnostic`).
+    Diagnostics { file: PathBuf },
 }
 
 /// O servidor do projeto e o que está pendente.
@@ -59,6 +61,9 @@ pub struct Intel {
     server: Option<lsp::Server>,
     /// Por que ele não abriu (ou que fechou); vazio sem erro.
     error: String,
+    /// O servidor estava trabalhando (o `$/progress`: carregando o projeto, indexando). Ao
+    /// terminar, os diagnósticos dos fontes abertos são pedidos de novo.
+    busy: bool,
 }
 
 impl Intel {
@@ -95,6 +100,7 @@ fn ensure(state: &Shared) -> bool {
     st.intel.starting = None;
     st.intel.pending.clear();
     st.intel.diagnostics.clear();
+    st.intel.busy = false;
     st.intel.key = key.clone();
     st.intel.server_hint.clear();
     st.intel.server = None;
@@ -304,30 +310,25 @@ pub fn poll(ui: &mut Ui, state: &Shared) -> bool {
     for msg in incoming {
         changed = true;
         match msg {
-            Incoming::Diagnostics { file, items } => {
-                let file = crate::debugger::norm(&file);
-                codewindow::set_diagnostics(ui, &file, &items);
-                let mut st = state.borrow_mut();
-                if items.is_empty() {
-                    st.intel.diagnostics.remove(&file);
-                } else {
-                    st.intel.diagnostics.insert(file, items);
-                }
-                let all = st.intel.diagnostics.clone();
-                drop(st);
-                codewindow::show_problems(ui, &all);
-            }
+            Incoming::Diagnostics { file, items } => show_diagnostics(ui, state, &file, items),
             Incoming::Message(text) => codewindow::set_status(ui, &text),
             // Indexando, lendo o projeto: o rótulo do servidor diz o quê e quanto falta.
             Incoming::Progress => {
-                {
+                let finished = {
                     let mut st = state.borrow_mut();
                     let Some(c) = st.intel.client.as_ref() else { continue };
-                    let (status, hint) = lsp::work_text(c.server.name, &c.work());
+                    let work = c.work();
+                    let (status, hint) = lsp::work_text(c.server.name, &work);
+                    let finished = st.intel.busy && work.is_empty();
+                    st.intel.busy = !work.is_empty();
                     st.intel.server_status = status;
                     st.intel.server_hint = hint;
-                }
+                    finished
+                };
                 show_server_status(ui, state);
+                if finished {
+                    refresh_diagnostics(ui, state);
+                }
             }
             Incoming::Response { id, result } => {
                 let Some(ask) = state.borrow_mut().intel.pending.remove(&id) else { continue };
@@ -347,6 +348,61 @@ pub fn poll(ui: &mut Ui, state: &Shared) -> bool {
         }
     }
     changed
+}
+
+/// Os erros e avisos de um fonte chegaram (empurrados pelo servidor ou pedidos): o editor e o
+/// painel Problemas.
+fn show_diagnostics(ui: &mut Ui, state: &Shared, file: &Path, items: Vec<lsp::Diag>) {
+    let file = crate::debugger::norm(file);
+    codewindow::set_diagnostics(ui, &file, &items);
+    let mut st = state.borrow_mut();
+    if items.is_empty() {
+        st.intel.diagnostics.remove(&file);
+    } else {
+        st.intel.diagnostics.insert(file, items);
+    }
+    let all = st.intel.diagnostics.clone();
+    drop(st);
+    codewindow::show_problems(ui, &all);
+}
+
+/// O servidor terminou de carregar o projeto (o csharp-ls, o rust-analyzer indexando): os
+/// diagnósticos dos fontes abertos são pedidos de novo. Os que ele mandou durante o carregamento
+/// eram do projeto pela metade, e a edição feita nesse meio só aparecia na edição seguinte
+/// (21/11). Com o `diagnosticProvider`, pelo `textDocument/diagnostic`; sem ele, o texto vai de
+/// novo (`didChange`), e o servidor manda os diagnósticos dele.
+fn refresh_diagnostics(ui: &Ui, state: &Shared) {
+    let open = codewindow::open_files(ui);
+    let mut st = state.borrow_mut();
+    let Some(c) = st.intel.client.as_mut() else { return };
+    let pull = c.supports("diagnosticProvider");
+    let mut asked = Vec::new();
+    for (file, text) in open {
+        if !c.is_open(&file) {
+            continue;
+        }
+        if pull {
+            if let Ok(id) = c.request("textDocument/diagnostic", diagnostic_params(&file)) {
+                asked.push((id, file));
+            }
+        } else {
+            let _ = c.change(&file, &text);
+        }
+    }
+    for (id, file) in asked {
+        st.intel.pending.insert(id, Ask::Diagnostics { file });
+    }
+}
+
+/// Os parâmetros do `textDocument/diagnostic` de um fonte.
+fn diagnostic_params(file: &Path) -> Value {
+    json!({ "textDocument": { "uri": lsp::uri(file) } })
+}
+
+/// Os diagnósticos da resposta do `textDocument/diagnostic`: `None` quando não mudaram desde o
+/// último pedido (`"kind": "unchanged"`) ou a resposta não serve (erro, vazia).
+fn pulled_diagnostics(value: &Value) -> Option<Vec<lsp::Diag>> {
+    (value["kind"].as_str() == Some("full")).then(|| lsp::diagnostics(&value["items"]))
 }
 
 /// Trata a resposta de um pedido.
@@ -418,6 +474,11 @@ fn answer(ui: &mut Ui, state: &Shared, ask: Ask, value: &Value, stale: &dyn Fn(&
                 codewindow::set_status(ui, "Já está formatado");
             } else {
                 apply_workspace_edit(ui, vec![(file, edits)]);
+            }
+        }
+        Ask::Diagnostics { file } => {
+            if let Some(items) = pulled_diagnostics(value) {
+                show_diagnostics(ui, state, &file, items);
             }
         }
         Ask::Symbols { file } => {
@@ -647,4 +708,24 @@ pub fn stop(state: &Shared) {
     }
     st.intel.key = None;
     st.intel.starting = None;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A resposta do `textDocument/diagnostic` pedido quando o servidor termina de carregar: a
+    /// lista nova (`full`, vazia também, que limpa o painel) ou nada (`unchanged`, um erro).
+    #[test]
+    fn the_pulled_diagnostics_come_from_a_full_report() {
+        let full = json!({ "kind": "full", "items": [{ "range": { "start": { "line": 3, "character": 4 }, "end": { "line": 3, "character": 9 } }, "severity": 1, "message": "CS0103: o nome 'total' não existe", "source": "csharp" }] });
+        let items = pulled_diagnostics(&full).expect("o relatório completo");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].start, (3, 4));
+        assert!(items[0].message.contains("CS0103"));
+        assert_eq!(pulled_diagnostics(&json!({ "kind": "full", "items": [] })).map(|i| i.len()), Some(0), "vazio limpa");
+        assert!(pulled_diagnostics(&json!({ "kind": "unchanged", "resultId": "7" })).is_none());
+        assert!(pulled_diagnostics(&Value::Null).is_none(), "um erro não apaga o que havia");
+        assert_eq!(diagnostic_params(Path::new("C:/app/Program.cs"))["textDocument"]["uri"], json!(lsp::uri(Path::new("C:/app/Program.cs"))));
+    }
 }

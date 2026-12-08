@@ -257,14 +257,15 @@ pub struct Form {
     /// o `topmost`).
     pub bottommost: bool,
     /// Enquanto o form está aberto, o sistema não dorme (`system`) ou nem apaga a tela
-    /// (`display`). Vale o maior pedido entre os forms abertos. Windows; nas outras
-    /// plataformas, sem efeito por enquanto.
+    /// (`display`). Vale o maior pedido entre os forms abertos. Windows e Linux (o portal de
+    /// inibir do sistema); nas outras plataformas, sem efeito por enquanto.
     pub keep_awake: KeepAwake,
     /// Prende o mouse na janela (`window`) ou no monitor dela (`monitor`) enquanto ela está
     /// ativa; trocar de janela (Alt+Tab) solta.
     pub confine_cursor: CursorConfine,
-    /// A transparência da janela inteira, com a moldura (1 = opaca, 0,5 = metade). Windows;
-    /// nas outras plataformas, sem efeito. Para o fundo transparente com os controles opacos,
+    /// A transparência da janela inteira, com a moldura (1 = opaca, 0,5 = metade). Windows e
+    /// Linux (X11, e no Wayland quando o compositor tem o `wp_alpha_modifier_v1`); nas outras
+    /// plataformas, sem efeito. Para o fundo transparente com os controles opacos,
     /// use `transparent`.
     pub window_opacity: f32,
     /// A tela cheia sem bordas (o padrão) ou exclusiva, com o modo de vídeo pedido.
@@ -378,7 +379,8 @@ pub struct Form {
     pub host: Option<ComponentId>,
     /// A janela do form entra numa faixa de abas com `accept_forms` quando arrastada pela
     /// barra de título até ela (como as do navegador); embutido numa faixa, puxar a aba dele
-    /// para fora o solta. Windows (nas outras plataformas, só pelo `host`).
+    /// para fora o solta. Windows e Linux no X11 (nas outras plataformas e no Wayland, só pelo
+    /// `host`).
     pub dockable: bool,
     /// Onde ele está embutido agora (o `host` pedido, depois de entrar).
     pub(crate) docked_in: Option<ComponentId>,

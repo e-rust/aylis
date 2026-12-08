@@ -183,5 +183,8 @@
   "A chave não pode ser vazia.": "لا يمكن أن يكون المفتاح فارغًا.",
   "Este aparelho não tem onde guardar os dados do app.": "لا يوجد في هذا الجهاز مكان لحفظ بيانات التطبيق.",
   "O navegador não deixa guardar dados desta página.": "لا يسمح المتصفح لهذه الصفحة بحفظ البيانات.",
-  "Não foi possível abrir o instalador: {0}": "تعذّر فتح برنامج التثبيت: {0}"
+  "Não foi possível abrir o instalador: {0}": "تعذّر فتح برنامج التثبيت: {0}",
+  "O app pediu para o computador ficar acordado.": "طلب التطبيق إبقاء الحاسوب مستيقظًا.",
+  "nada para compartilhar": "لا شيء للمشاركة",
+  "o portal de compartilhar recusou o pedido": "رفضت بوابة المشاركة الطلب"
 }

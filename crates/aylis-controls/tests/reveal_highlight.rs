@@ -76,10 +76,10 @@ fn moving_the_mouse_repaints_only_near_the_light() {
     let _ = render(&mut ui, form);
     let _ = ui.take_damage(form);
     // Fora do alcance de qualquer controle com reveal: nada marcado (o `take_frame` sem marca
-    // nenhuma devolve `Whole`, e a plataforma nem pede o quadro).
+    // nenhuma não pinta nada, e a plataforma nem pede o quadro).
     mouse(&mut ui, form, 320.0, 150.0);
     let d = ui.take_frame(form);
-    assert!(!matches!(d, FrameDamage::Parts { .. }), "repintou sem luz por perto: {d:?}");
+    assert!(d.is_empty(), "repintou sem luz por perto: {d:?}");
     // Perto do botão: só a parte dele que a luz alcança (o botão, mais a folga da borda e a margem
     // que o núcleo põe em toda área).
     mouse(&mut ui, form, 200.0, 60.0);

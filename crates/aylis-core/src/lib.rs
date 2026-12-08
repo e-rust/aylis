@@ -148,7 +148,7 @@ pub use window::{BorderColor, ResizeEdge, WINDOW_SETTINGS_CLASS, WindowBackdrop,
 pub use geometry::{Bounds, PointF, RectF, SizeF};
 pub use icons::Icon;
 pub use keys::{CharCase, CharFilter, mnemonic, parse_shortcut, shortcut_matches, shortcut_text, strip_mnemonic};
-pub use image::{Image, ImageFit, ImageSource, WeakImage, rgba16_to_rgba8};
+pub use image::{Image, ImageFit, ImageSource, PixelPool, WeakImage, rgba16_to_rgba8};
 pub use image_cache::{ImageCache, ImageCacheLimits, LayerCache, LayerCaching};
 pub use paint::PaintCtx;
 pub use path::{Path, PathCmd};

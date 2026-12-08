@@ -81,6 +81,8 @@ struct Form : aylis::FormBase {
     void set_present(FormPresent v) const { set_prop_("present", aylis::Json(FormPresent_names[static_cast<int>(v)])); }
     FormBlendCompositor blend_compositor() const { return enum_of_<FormBlendCompositor>(get_prop_("blend_compositor"), FormBlendCompositor_names); }
     void set_blend_compositor(FormBlendCompositor v) const { set_prop_("blend_compositor", aylis::Json(FormBlendCompositor_names[static_cast<int>(v)])); }
+    ColorOutput color_output() const { return enum_of_<ColorOutput>(get_prop_("color_output"), ColorOutput_names); }
+    void set_color_output(ColorOutput v) const { set_prop_("color_output", aylis::Json(ColorOutput_names[static_cast<int>(v)])); }
     bool span_monitors() const { return get_prop_("span_monitors").boolean(); }
     void set_span_monitors(bool v) const { set_prop_("span_monitors", v); }
     bool physical_pixels() const { return get_prop_("physical_pixels").boolean(); }
@@ -93,6 +95,8 @@ struct Form : aylis::FormBase {
     void set_close_action(CloseAction v) const { set_prop_("close_action", aylis::Json(CloseAction_names[static_cast<int>(v)])); }
     double frame_rate() const { return get_prop_("frame_rate").number(); }
     void set_frame_rate(double v) const { set_prop_("frame_rate", v); }
+    double max_paint_rate() const { return get_prop_("max_paint_rate").number(); }
+    void set_max_paint_rate(double v) const { set_prop_("max_paint_rate", v); }
     FormOrientation orientation() const { return enum_of_<FormOrientation>(get_prop_("orientation"), FormOrientation_names); }
     void set_orientation(FormOrientation v) const { set_prop_("orientation", aylis::Json(FormOrientation_names[static_cast<int>(v)])); }
     std::optional<aylis::Component> host() const { return get_ref_("host"); }
@@ -129,8 +133,12 @@ struct Form : aylis::FormBase {
     void set_on_topmost_lost(const std::string& v) const { set_prop_("on_topmost_lost", v); }
     std::string on_scale_change() const { return get_prop_("on_scale_change").str(); }
     void set_on_scale_change(const std::string& v) const { set_prop_("on_scale_change", v); }
+    std::string on_monitor_change() const { return get_prop_("on_monitor_change").str(); }
+    void set_on_monitor_change(const std::string& v) const { set_prop_("on_monitor_change", v); }
     std::string on_resize_end() const { return get_prop_("on_resize_end").str(); }
     void set_on_resize_end(const std::string& v) const { set_prop_("on_resize_end", v); }
+    std::string on_visibility_change() const { return get_prop_("on_visibility_change").str(); }
+    void set_on_visibility_change(const std::string& v) const { set_prop_("on_visibility_change", v); }
     double client_width() const { return get_prop_("client_width").number(); }
     void set_client_width(double v) const { set_prop_("client_width", v); }
     double client_height() const { return get_prop_("client_height").number(); }
@@ -173,6 +181,12 @@ struct Form : aylis::FormBase {
     void set_draggable(bool v) const { set_prop_("draggable", v); }
     bool accepts_drops() const { return get_prop_("accepts_drops").boolean(); }
     void set_accepts_drops(bool v) const { set_prop_("accepts_drops", v); }
+    bool drop_outline() const { return get_prop_("drop_outline").boolean(); }
+    void set_drop_outline(bool v) const { set_prop_("drop_outline", v); }
+    bool accepts_files() const { return get_prop_("accepts_files").boolean(); }
+    void set_accepts_files(bool v) const { set_prop_("accepts_files", v); }
+    bool captures_zoom_wheel() const { return get_prop_("captures_zoom_wheel").boolean(); }
+    void set_captures_zoom_wheel(bool v) const { set_prop_("captures_zoom_wheel", v); }
     std::string drag_data() const { return get_prop_("drag_data").str(); }
     void set_drag_data(const std::string& v) const { set_prop_("drag_data", v); }
     std::string drag_label() const { return get_prop_("drag_label").str(); }
@@ -213,6 +227,8 @@ struct Form : aylis::FormBase {
     void set_self_align(SelfAlign v) const { set_prop_("self_align", aylis::Json(SelfAlign_names[static_cast<int>(v)])); }
     bool auto_size() const { return get_prop_("auto_size").boolean(); }
     void set_auto_size(bool v) const { set_prop_("auto_size", v); }
+    bool auto_width() const { return get_prop_("auto_width").boolean(); }
+    void set_auto_width(bool v) const { set_prop_("auto_width", v); }
     long long column_span() const { return static_cast<long long>(get_prop_("column_span").number()); }
     void set_column_span(long long v) const { set_prop_("column_span", v); }
     long long grid_row() const { return static_cast<long long>(get_prop_("grid_row").number()); }
@@ -265,6 +281,10 @@ struct Form : aylis::FormBase {
     void set_accessible_name(const std::string& v) const { set_prop_("accessible_name", v); }
     std::optional<aylis::Component> popup_menu() const { return get_ref_("popup_menu"); }
     void set_popup_menu(const std::optional<aylis::Component>& v) const { set_ref_("popup_menu", v); }
+    std::optional<aylis::Component> hover_card() const { return get_ref_("hover_card"); }
+    void set_hover_card(const std::optional<aylis::Component>& v) const { set_ref_("hover_card", v); }
+    double hover_delay() const { return get_prop_("hover_delay").number(); }
+    void set_hover_delay(double v) const { set_prop_("hover_delay", v); }
     std::string on_click() const { return get_prop_("on_click").str(); }
     void set_on_click(const std::string& v) const { set_prop_("on_click", v); }
     std::string on_dbl_click() const { return get_prop_("on_dbl_click").str(); }
@@ -303,8 +323,16 @@ struct Form : aylis::FormBase {
     void set_on_drag_drop(const std::string& v) const { set_prop_("on_drag_drop", v); }
     std::string on_drag_end() const { return get_prop_("on_drag_end").str(); }
     void set_on_drag_end(const std::string& v) const { set_prop_("on_drag_end", v); }
+    std::string on_files_enter() const { return get_prop_("on_files_enter").str(); }
+    void set_on_files_enter(const std::string& v) const { set_prop_("on_files_enter", v); }
+    std::string on_files_over() const { return get_prop_("on_files_over").str(); }
+    void set_on_files_over(const std::string& v) const { set_prop_("on_files_over", v); }
+    std::string on_files_leave() const { return get_prop_("on_files_leave").str(); }
+    void set_on_files_leave(const std::string& v) const { set_prop_("on_files_leave", v); }
     void move_to_monitor(long long monitor) const { tell_("invoke", {{"target", aylis::Json(id_)}, {"method", "move_to_monitor"}, {"args", aylis::Json::array({monitor})}}); }
     void request_attention(bool critical) const { tell_("invoke", {{"target", aylis::Json(id_)}, {"method", "request_attention"}, {"args", aylis::Json::array({critical})}}); }
+    void flash(bool critical, long long count) const { tell_("invoke", {{"target", aylis::Json(id_)}, {"method", "flash"}, {"args", aylis::Json::array({critical, count})}}); }
+    void stop_attention() const { tell_("invoke", {{"target", aylis::Json(id_)}, {"method", "stop_attention"}, {"args", aylis::Json::array({})}}); }
     void bring_to_front() const { tell_("invoke", {{"target", aylis::Json(id_)}, {"method", "bring_to_front"}, {"args", aylis::Json::array({})}}); }
     void set_activation_token(const std::string& token) const { tell_("invoke", {{"target", aylis::Json(id_)}, {"method", "set_activation_token"}, {"args", aylis::Json::array({token})}}); }
     double window_scale() const { return ask_("invoke", {{"target", aylis::Json(id_)}, {"method", "window_scale"}, {"args", aylis::Json::array({})}}).number(); }
@@ -315,6 +343,8 @@ struct Form : aylis::FormBase {
     double drop_x() const { return ask_("invoke", {{"target", aylis::Json(id_)}, {"method", "drop_x"}, {"args", aylis::Json::array({})}}).number(); }
     double drop_y() const { return ask_("invoke", {{"target", aylis::Json(id_)}, {"method", "drop_y"}, {"args", aylis::Json::array({})}}).number(); }
     std::string render_rgba(double x, double y, double width, double height, double scale) const { return ask_("invoke", {{"target", aylis::Json(id_)}, {"method", "render_rgba"}, {"args", aylis::Json::array({x, y, width, height, scale})}}).str(); }
+    double content_height(double width) const { return ask_("invoke", {{"target", aylis::Json(id_)}, {"method", "content_height"}, {"args", aylis::Json::array({width})}}).number(); }
+    void begin_drag_files(const std::vector<std::string>& paths) const { tell_("invoke", {{"target", aylis::Json(id_)}, {"method", "begin_drag_files"}, {"args", aylis::Json::array({join_(paths)})}}); }
     void show() const { tell_("show", {{"target", aylis::Json(id_)}}); }
     bool close() const { return ask_("close", {{"target", aylis::Json(id_)}}).boolean(); }
     std::string focused() const { return ask_("focused", {{"target", aylis::Json(id_)}}).str(); }

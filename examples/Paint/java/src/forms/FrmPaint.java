@@ -217,14 +217,16 @@ public final class FrmPaint {
         marcarModificado(aylis);
     }
 
-    public static void desenho_pick(Aylis aylis, Components.PaintCanvas sender, String value) {
-        // "#RRGGBB" (cor 1) ou "#RRGGBB2" (cor 2, o botão direito)
-        if (value.endsWith("2")) frmPaint.btnCor2.setFill(Aylis.Color.hex(value.substring(0, value.length() - 1)));
-        else frmPaint.btnCor1.setFill(Aylis.Color.hex(value));
+    public static void desenho_pick(Aylis aylis, Components.PaintCanvas sender, Components.ColorPick value) {
+        // O botão direito pega a cor 2; o esquerdo, a cor 1.
+        if (value.secondary()) frmPaint.btnCor2.setFill(value.color());
+        else frmPaint.btnCor1.setFill(value.color());
     }
 
-    public static void desenho_cursor(Aylis aylis, Components.PaintCanvas sender, String value) {
-        frmPaint.lblPosicao.setText(value.isEmpty() ? "" : value + "px");
+    public static void desenho_cursor(Aylis aylis, Components.PaintCanvas sender, Components.PaintCursor value) {
+        if (!value.inside()) frmPaint.lblPosicao.setText("");
+        else if (value.resizing()) frmPaint.lblPosicao.setText(value.width() + " × " + value.height() + "px");
+        else frmPaint.lblPosicao.setText(value.x() + ", " + value.y() + "px");
     }
 
     public static void abrir_select(Aylis aylis, Components.OpenDialog sender, List<String> value) {

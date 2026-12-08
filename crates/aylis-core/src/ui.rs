@@ -2623,15 +2623,17 @@ impl Ui {
             }
         }
         let form_name = self.form_class(form).or_else(|| self.name(form)).unwrap_or_default();
-        // O form e o método (o que a tabela do profiler mostra e leva ao código); o texto só
-        // é montado com o profiler ligado.
-        let _profile = crate::profile::scope(crate::profile::Lane::Handler, || {
-            if form_name.is_empty() { handler_name.to_string() } else { format!("{form_name}.{handler_name}") }
-        });
         let of_form = |form: &str| self.handlers.get(form).and_then(|m| m.get(handler_name)).cloned();
         // Um clone do `Rc`: o handler continua registrado enquanto roda (reentrante).
         let found = if form_name.is_empty() { None } else { of_form(form_name) }.or_else(|| of_form(""));
         if let Some(f) = found {
+            // O form e o método (o que a tabela do profiler mostra e leva ao código); o texto
+            // só é montado com o profiler ligado. O handler de outro processo (o `event_sink`)
+            // é medido pelo protocolo, do envio ao `done` (`aylis_remote`): aqui só levaria o
+            // tempo de mandar a linha.
+            let _profile = crate::profile::scope(crate::profile::Lane::Handler, || {
+                if form_name.is_empty() { handler_name.to_string() } else { format!("{form_name}.{handler_name}") }
+            });
             return self.nested(id, event, |ui| f(ui, id, args));
         }
         if let Some(sink) = self.event_sink.clone() {

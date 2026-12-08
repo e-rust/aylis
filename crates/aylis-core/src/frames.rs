@@ -88,6 +88,27 @@ impl Ui {
         }
     }
 
+    /// A plataforma pediu o quadro do form `root` e não desenhou: nada dele estava marcado
+    /// ([`crate::FrameDamage::is_empty`]). Não conta como quadro (o `fps` e o ritmo do
+    /// `max_paint_rate` ficam como estão); a entrada que o pediu não mede latência (não houve
+    /// quadro para ela); o pedido de mais quadros da última pintura dele se apaga (quem o fez
+    /// marcou a área, e ela não está mais lá: um controle liberado), como uma pintura sem
+    /// animação faria; e, sem nada marcado em form nenhum, o pedido de pintura se apaga
+    /// (senão o laço continuaria achando que há o que pintar).
+    pub fn frame_skipped(&mut self, root: ComponentId) {
+        if let Some(log) = self.frames.latency.as_mut() {
+            log.pending = None;
+        }
+        self.rearm_frames();
+        if let Some(request) = self.frame_requests.borrow_mut().get_mut(&root) {
+            request.0 = false;
+        }
+        let marked = !self.frame_ids.borrow().is_empty() || !self.placed_ids.borrow().is_empty() || !self.part_ids.borrow().is_empty() || !self.scroll_moves.borrow().is_empty();
+        if !marked && !self.needs_layout() {
+            self.repaint_requested = false;
+        }
+    }
+
     /// A plataforma diz quanto o último quadro levou para ser desenhado (em segundos).
     pub fn frame_cost_measured(&mut self, seconds: f64) {
         let c = &mut self.frames.cost;

@@ -32,6 +32,25 @@ fn the_options_screen_has_a_tab_per_language_and_mcp() {
     assert!(buttons.iter().any(|b| b == "Limpar agora"), "a pasta de compilação, na aba do Rust: {buttons:?}");
     assert!(buttons.iter().any(|b| b == "Testar as origens"), "as origens dos pacotes: {buttons:?}");
 
+    // Todas as abas à vista, inteiras, sem rolar a barra (a Pacotes ficava escondida à direita).
+    {
+        use aylis_core::AccessibleItems;
+        let renderer = aylis_skia::SkiaRenderer::new();
+        ui.services_mut().text = Some(Box::new(renderer.text_service()));
+        ui.layout();
+        let (w, h) = ui.control(form).map_or((800.0, 600.0), |cb| (cb.width(), cb.height()));
+        let _ = renderer.render_png(w as u32, h as u32, 1.0, ui.theme().color("background"), |c| ui.paint(form, c)).unwrap();
+        let tab_control = all.iter().copied().find(|&c| ui.get::<aylis_controls::TabControl>(c).is_some()).unwrap();
+        let items = ui.get::<aylis_controls::TabControl>(tab_control).unwrap().access_items(ui, tab_control);
+        // Nas coordenadas do controle.
+        let (tw, th) = ui.laid_out_bounds(tab_control).map(|b| (b.width, b.height)).unwrap();
+        assert_eq!(items.len(), tabs.len());
+        for item in &items {
+            let r = item.rect.unwrap_or_else(|| panic!("a aba {} não aparece", item.name));
+            assert!(r.x >= -0.5 && r.y >= -0.5 && r.right() <= tw + 0.5 && r.bottom() <= th + 0.5, "a aba {} cortada: {r:?} (abas {tw} × {th})", item.name);
+        }
+    }
+
     // A captura (para conferir o visual): AYLIS_SHOTS=pasta.
     if let Ok(dir) = std::env::var("AYLIS_SHOTS") {
         let renderer = aylis_skia::SkiaRenderer::new();

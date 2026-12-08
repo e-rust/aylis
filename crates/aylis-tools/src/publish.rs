@@ -219,7 +219,25 @@ pub fn publish(project: &Project, options: &Options, control: &Control, sink: Si
         (Target::Web, _) => web(project, options, &out, control, sink),
         (Target::Ios, _) => ios(project, options, &out, control, sink),
         (Target::Linux, _) => linux_wsl(project, options, &out, control, sink),
+        // Os projetos em Rust (as outras linguagens pararam acima).
+        (Target::WindowsArm64, _) => windows_arm64(project, options, &out, control, sink),
     }
+}
+
+/// Windows ARM64: o mesmo desktop em Rust, compilado para `aarch64-pc-windows-msvc` (de um x64,
+/// de forma cruzada, pelo C++ para ARM64 do Visual Studio), com o runtime do Visual C++ de ARM64
+/// e o instalador para ARM64.
+fn windows_arm64(project: &Project, options: &Options, out: &Path, control: &Control, sink: Sink) -> Result<Published, String> {
+    if !cfg!(windows) {
+        return Err("o Windows ARM64 publica a partir de um Windows".into());
+    }
+    if project.publish.windows.webview2_runtime() == aylis_project::WebView2Runtime::Fixed {
+        return Err("o runtime de versão fixa do WebView2 do Aylis é o de x64: para o Windows ARM64, use o do Windows (Projeto → Windows → WebView2)".into());
+    }
+    if !crate::env::rust_has_target(crate::WINDOWS_ARM64_TRIPLE) {
+        return Err(format!("falta o alvo do Rust {0} (rustup target add {0}; Ferramentas → Verificar ambiente → Windows ARM64)", crate::WINDOWS_ARM64_TRIPLE));
+    }
+    desktop_rust(project, options, out, control, sink)
 }
 
 /// Linux pelo WSL: o executável otimizado e, com `installer`, o pacote `.deb`.
@@ -290,6 +308,11 @@ fn desktop_rust(project: &Project, options: &Options, out: &Path, control: &Cont
     if !options.debug {
         args.push("--release");
     }
+    // Outro alvo (o Windows ARM64): o executável e o que vai ao lado dele são dessa arquitetura.
+    let triple = options.target.rust_triple();
+    if let Some(triple) = triple {
+        args.extend(["--target", triple]);
+    }
     let built = cargo("cargo", &args, &project.code_dir(), &[], control, sink)?;
     let exe_path = built
         .artifacts
@@ -304,10 +327,20 @@ fn desktop_rust(project: &Project, options: &Options, out: &Path, control: &Cont
     if cfg!(target_os = "linux") {
         check_glibc(&dest, sink);
     }
-    let mut extra = ray_tracing_dlls(project, out, sink)?;
+    let mut extra = if triple.is_none() {
+        ray_tracing_dlls(project, out, sink)?
+    } else {
+        if cfg!(windows) && uses_ray_tracing(project) {
+            sink(Event::Line("Traçado de raios: o compilador DXC desta máquina é o de x64; o app para Windows ARM64 desenha o 3D sem raios.".into(), LineKind::Tool));
+        }
+        Vec::new()
+    };
     // Os arquivos que o projeto pede ao lado do executável (DLLs de terceiros).
     if cfg!(windows) {
-        extra.extend(visual_cpp_runtime(project, out, sink)?);
+        extra.extend(match triple {
+            Some(_) => visual_cpp_runtime_for(project, out, "arm64", sink)?,
+            None => visual_cpp_runtime(project, out, sink)?,
+        });
         extra.extend(webview2_fixed_runtime(project, out, control, sink)?);
         extra.extend(win_installer::copy_extra_files(project, out, sink)?);
     }
@@ -372,7 +405,7 @@ fn windows_installer(project: &Project, exe_path: &Path, extra: &[PathBuf], out:
     let wxs_path = out.join("instalador.wxs");
     std::fs::write(&wxs_path, wxs).map_err(|e| e.to_string())?;
     let msi = out.join(format!("{}-{}.msi", file_name(project.app_name()), project.version()));
-    run_tool(wix_command(&wix)?.arg("build").arg(&wxs_path).arg("-arch").arg("x64").arg("-o").arg(&msi), control, sink, LineKind::Tool)?;
+    run_tool(wix_command(&wix)?.arg("build").arg(&wxs_path).arg("-arch").arg(if win_installer::is_arm64_exe(exe_path) { "arm64" } else { "x64" }).arg("-o").arg(&msi), control, sink, LineKind::Tool)?;
     let _ = std::fs::remove_file(&wxs_path);
     let _ = std::fs::remove_file(msi.with_extension("wixpdb"));
     sink(Event::Line(format!("{} ({})", msi.display(), size(&msi)), LineKind::Tool));
@@ -398,6 +431,21 @@ pub fn wix_source(project: &Project, exe_path: &Path, extra: &[PathBuf]) -> Stri
         .map(|(i, p)| format!("\n        <Directory Id=\"ExtraDir{i}\" Name=\"{}\" />", xml_escape(&p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())))
         .collect();
     let dir_files: String = extra_dirs.iter().map(|(i, p)| format!("\n      <Files Directory=\"ExtraDir{i}\" Include=\"{}\\**\" />", xml_escape(&p.display().to_string()))).collect();
+    // O WebView2 de versão fixa no Windows 10: a leitura para as contas de contêiner de app
+    // (`win_installer::WEBVIEW2_FIXED_GRANTS`), pelo `icacls` como sistema, depois de copiar os
+    // arquivos. Sem a barra no fim do caminho: entre aspas, ela escaparia a aspa.
+    let webview_acl: String = win_installer::webview2_fixed_dir(extra)
+        .map(|name| {
+            let name = xml_escape(&name);
+            let actions: String = win_installer::WEBVIEW2_FIXED_GRANTS
+                .iter()
+                .enumerate()
+                .map(|(i, grant)| format!("\n    <CustomAction Id=\"AylisWebView2Acl{i}\" Directory=\"INSTALLFOLDER\" ExeCommand=\"&quot;[System64Folder]icacls.exe&quot; &quot;[INSTALLFOLDER]{name}&quot; /grant {grant}\" Execute=\"deferred\" Impersonate=\"no\" Return=\"ignore\" />"))
+                .collect();
+            let custom: String = (0..win_installer::WEBVIEW2_FIXED_GRANTS.len()).map(|i| format!("\n      <Custom Action=\"AylisWebView2Acl{i}\" Before=\"InstallFinalize\" Condition=\"NOT REMOVE\" />")).collect();
+            format!("{actions}\n    <InstallExecuteSequence>{custom}\n    </InstallExecuteSequence>")
+        })
+        .unwrap_or_default();
     let icon = if project.publish.icon.is_empty() { String::new() } else { format!("\n    <Property Id=\"ARPPRODUCTICON\" Value=\"AppIcon\" />\n    <Icon Id=\"AppIcon\" SourceFile=\"{}\" />", xml_escape(&exe_path.display().to_string())) };
     // Os prefixos dos `UrlScheme` e os de `publish.windows.url_schemes`: registrados na
     // instalação e tirados na desinstalação.
@@ -478,7 +526,7 @@ pub fn wix_source(project: &Project, exe_path: &Path, extra: &[PathBuf]) -> Stri
     <Feature Id="Main" Title="{app}">
       <ComponentRef Id="MainExe" />
       <ComponentRef Id="StartMenu" />{scheme_ref}{toast_ref}{dir_files}
-    </Feature>
+    </Feature>{webview_acl}
   </Package>
 </Wix>
 "#,
@@ -596,12 +644,31 @@ fn desktop_shell(project: &Project, options: &Options, out: &Path, control: &Con
             let package = linux_package(project, &crate::app_linux::files_in(&app)?, &main, out, sink)?;
             return Ok(Published { main: package, dir: app });
         }
-        if cfg!(target_os = "linux") {
-            linux_menu_shortcut(project, &dest, sink);
+        // No Windows, o instalador do tipo do projeto com a pasta inteira: a tela, o `backend/`
+        // (com as subpastas dele) e o que vai ao lado (o runtime do Visual C++, o WebView2 de
+        // versão fixa, os arquivos do projeto). Os três montadores levam uma pasta inteira, com
+        // o nome dela, ao lado do executável.
+        if cfg!(windows) {
+            let extra = beside_exe(&app, &dest)?;
+            let main = match project.publish.windows.kind() {
+                aylis_project::WindowsInstaller::Msi => windows_installer(project, &dest, &extra, out, control, sink)?,
+                aylis_project::WindowsInstaller::Nsis => win_installer::nsis(project, &dest, &extra, out, control, sink)?,
+                aylis_project::WindowsInstaller::Inno => win_installer::inno(project, &dest, &extra, out, control, sink)?,
+            };
+            crate::codesign::apply(&signing, std::slice::from_ref(&main), false, control, sink)?;
+            return Ok(Published { main, dir: app });
         }
-        sink(Event::Line(format!("O instalador ainda não sai para projetos em {}: distribua a pasta {}", project.language.name(), app.display()), LineKind::Tool));
+        sink(Event::Line(format!("O instalador ainda não sai para projetos em {} neste sistema: distribua a pasta {}", project.language.name(), app.display()), LineKind::Tool));
     }
     Ok(Published { main: dest, dir: app })
+}
+
+/// O que está na pasta do app além do executável `exe` (arquivos e pastas, em ordem): o que o
+/// instalador leva ao lado dele.
+fn beside_exe(dir: &Path, exe: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut list: Vec<PathBuf> = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten().map(|e| e.path()).filter(|p| p.as_path() != exe).collect();
+    list.sort();
+    Ok(list)
 }
 
 /// Tira as pastas `__pycache__` (o que o Python gerou ao rodar no desenvolvimento).
@@ -2577,11 +2644,16 @@ fn webview2_fixed_runtime(project: &Project, dir: &Path, control: &Control, sink
 /// máquina que não tem o Visual Studio nem o redistribuível (testado num Windows limpo em 20/11).
 /// Com `publish.windows.static_crt`, o runtime já vai dentro do `.exe` e nada é copiado.
 fn visual_cpp_runtime(project: &Project, dir: &Path, sink: Sink) -> Result<Vec<PathBuf>, String> {
+    visual_cpp_runtime_for(project, dir, if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" }, sink)
+}
+
+/// O [`visual_cpp_runtime`] da arquitetura `arch` (`x64`, `arm64`: o Windows ARM64).
+fn visual_cpp_runtime_for(project: &Project, dir: &Path, arch: &str, sink: Sink) -> Result<Vec<PathBuf>, String> {
     if project.publish.windows.static_crt {
         sink(Event::Line("O runtime do Visual C++ vai dentro do executável (+crt-static): nenhuma DLL ao lado.".into(), LineKind::Tool));
         return Ok(Vec::new());
     }
-    let copied = crate::vcruntime::copy_beside(dir)?;
+    let copied = crate::vcruntime::copy_beside_for(dir, arch)?;
     if copied.is_empty() {
         sink(Event::Line(
             format!("O runtime do Visual C++ ({}) não foi achado: o app só abre onde o redistribuível do Visual C++ estiver instalado.", crate::vcruntime::DLLS.join(", ")),

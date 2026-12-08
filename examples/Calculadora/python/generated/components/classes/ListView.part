@@ -204,6 +204,30 @@ class ListView(AylisComponent):
         self._set("accepts_drops", value)
 
     @property
+    def drop_outline(self) -> bool:
+        return self._get("drop_outline")
+
+    @drop_outline.setter
+    def drop_outline(self, value: bool) -> None:
+        self._set("drop_outline", value)
+
+    @property
+    def accepts_files(self) -> bool:
+        return self._get("accepts_files")
+
+    @accepts_files.setter
+    def accepts_files(self, value: bool) -> None:
+        self._set("accepts_files", value)
+
+    @property
+    def captures_zoom_wheel(self) -> bool:
+        return self._get("captures_zoom_wheel")
+
+    @captures_zoom_wheel.setter
+    def captures_zoom_wheel(self, value: bool) -> None:
+        self._set("captures_zoom_wheel", value)
+
+    @property
     def drag_data(self) -> str:
         return self._get("drag_data")
 
@@ -362,6 +386,14 @@ class ListView(AylisComponent):
     @auto_size.setter
     def auto_size(self, value: bool) -> None:
         self._set("auto_size", value)
+
+    @property
+    def auto_width(self) -> bool:
+        return self._get("auto_width")
+
+    @auto_width.setter
+    def auto_width(self, value: bool) -> None:
+        self._set("auto_width", value)
 
     @property
     def column_span(self) -> int:
@@ -572,6 +604,22 @@ class ListView(AylisComponent):
         self._set_ref("popup_menu", value)
 
     @property
+    def hover_card(self) -> AylisComponent | None:
+        return self._get_ref("hover_card")
+
+    @hover_card.setter
+    def hover_card(self, value: AylisComponent | None) -> None:
+        self._set_ref("hover_card", value)
+
+    @property
+    def hover_delay(self) -> float:
+        return self._get("hover_delay")
+
+    @hover_delay.setter
+    def hover_delay(self, value: float) -> None:
+        self._set("hover_delay", value)
+
+    @property
     def on_click(self) -> str:
         return self._get("on_click")
 
@@ -723,5 +771,43 @@ class ListView(AylisComponent):
     def on_drag_end(self, value: str) -> None:
         self._set("on_drag_end", value)
 
+    @property
+    def on_files_enter(self) -> str:
+        return self._get("on_files_enter")
+
+    @on_files_enter.setter
+    def on_files_enter(self, value: str) -> None:
+        self._set("on_files_enter", value)
+
+    @property
+    def on_files_over(self) -> str:
+        return self._get("on_files_over")
+
+    @on_files_over.setter
+    def on_files_over(self, value: str) -> None:
+        self._set("on_files_over", value)
+
+    @property
+    def on_files_leave(self) -> str:
+        return self._get("on_files_leave")
+
+    @on_files_leave.setter
+    def on_files_leave(self, value: str) -> None:
+        self._set("on_files_leave", value)
+
+    @property
+    def on_files_drop(self) -> str:
+        return self._get("on_files_drop")
+
+    @on_files_drop.setter
+    def on_files_drop(self, value: str) -> None:
+        self._set("on_files_drop", value)
+
     def set_focus(self) -> None:
         self.aylis.send("focus", target=self.id)
+
+    def content_height(self, width: float) -> float:
+        return self.aylis.call("invoke", target=self.id, method="content_height", args=[width])
+
+    def begin_drag_files(self, paths: list[str]) -> None:
+        self.aylis.send("invoke", target=self.id, method="begin_drag_files", args=[";".join(paths)])

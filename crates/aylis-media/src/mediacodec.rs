@@ -109,6 +109,8 @@ struct McVideo {
     input_done: bool,
     skip_until: Option<f64>,
     error: Option<String>,
+    /// Os buffers dos quadros em pixels: voltam quando a tela solta o quadro.
+    pool: aylis_core::PixelPool,
 }
 
 impl McVideo {
@@ -133,6 +135,7 @@ impl McVideo {
                 input_done: false,
                 skip_until: None,
                 error: None,
+                pool: aylis_core::PixelPool::default(),
             };
             if sys::AMediaExtractor_setDataSourceFd(extractor, me._file.as_raw_fd(), 0, len).0 != 0 {
                 return Err("MediaCodec: formato de arquivo não reconhecido".into());
@@ -257,7 +260,8 @@ impl McVideo {
         if data.len() < y_size {
             return None;
         }
-        let mut out = vec![0u8; w * h * 4];
+        // Cada pixel é escrito: o buffer reaproveitado não precisa ser zerado.
+        let mut out = self.pool.take(w * h * 4);
         for y in 0..h {
             let sy = y + top;
             let crow = sy / 2;
@@ -339,7 +343,7 @@ impl VideoDecoder for McVideo {
                     if let Some(t) = self.layout.hdr {
                         crate::hdr_to_sdr(&mut pixels, t, true);
                     }
-                    return Some(Frame::rgba(self.info.width, self.info.height, pixels, time));
+                    return Some(Frame::rgba_in(self.info.width, self.info.height, pixels, time, &self.pool));
                 }
                 if eos {
                     return None;

@@ -1,9 +1,9 @@
 {
   "_": "aylis-tool test-all: o resultado de cada alvo de teste do workspace (sem os tempos: duas rodadas boas dão o mesmo arquivo).",
   "summary": {
-    "targets": 427,
+    "targets": 440,
     "failed": 0,
-    "tests": 2210
+    "tests": 2280
   },
   "targets": {
     "abas/arrastar": {
@@ -116,7 +116,7 @@
     },
     "aylis-controls-base/lib": {
       "status": "ok",
-      "passed": 57,
+      "passed": 59,
       "failed": 0,
       "ignored": 0
     },
@@ -152,9 +152,9 @@
     },
     "aylis-controls-charts/huge_series": {
       "status": "ok",
-      "passed": 3,
+      "passed": 7,
       "failed": 0,
-      "ignored": 2
+      "ignored": 3
     },
     "aylis-controls-charts/lib": {
       "status": "ok",
@@ -167,6 +167,12 @@
       "passed": 1,
       "failed": 0,
       "ignored": 1
+    },
+    "aylis-controls-charts/node_graph_registry": {
+      "status": "ok",
+      "passed": 4,
+      "failed": 0,
+      "ignored": 0
     },
     "aylis-controls-device/lib": {
       "status": "ok",
@@ -258,6 +264,12 @@
       "failed": 0,
       "ignored": 0
     },
+    "aylis-controls/caret_handle": {
+      "status": "ok",
+      "passed": 2,
+      "failed": 0,
+      "ignored": 0
+    },
     "aylis-controls/catalogs": {
       "status": "ok",
       "passed": 6,
@@ -326,7 +338,7 @@
     },
     "aylis-controls/desktop": {
       "status": "ok",
-      "passed": 9,
+      "passed": 10,
       "failed": 0,
       "ignored": 0
     },
@@ -393,6 +405,12 @@
     "aylis-controls/form_window": {
       "status": "ok",
       "passed": 7,
+      "failed": 0,
+      "ignored": 0
+    },
+    "aylis-controls/frame_requests": {
+      "status": "ok",
+      "passed": 2,
       "failed": 0,
       "ignored": 0
     },
@@ -486,9 +504,27 @@
       "failed": 0,
       "ignored": 0
     },
+    "aylis-controls/memo_assist": {
+      "status": "ok",
+      "passed": 3,
+      "failed": 0,
+      "ignored": 0
+    },
     "aylis-controls/memo_hbar": {
       "status": "ok",
       "passed": 4,
+      "failed": 0,
+      "ignored": 0
+    },
+    "aylis-controls/memo_long_line": {
+      "status": "ok",
+      "passed": 2,
+      "failed": 0,
+      "ignored": 0
+    },
+    "aylis-controls/memo_methods": {
+      "status": "ok",
+      "passed": 3,
       "failed": 0,
       "ignored": 0
     },
@@ -500,7 +536,7 @@
     },
     "aylis-controls/menu_items": {
       "status": "ok",
-      "passed": 4,
+      "passed": 5,
       "failed": 0,
       "ignored": 0
     },
@@ -548,7 +584,7 @@
     },
     "aylis-controls/paint": {
       "status": "ok",
-      "passed": 6,
+      "passed": 7,
       "failed": 0,
       "ignored": 0
     },
@@ -602,7 +638,7 @@
     },
     "aylis-controls/push": {
       "status": "ok",
-      "passed": 7,
+      "passed": 8,
       "failed": 0,
       "ignored": 0
     },
@@ -675,6 +711,12 @@
     "aylis-controls/scroll_box": {
       "status": "ok",
       "passed": 6,
+      "failed": 0,
+      "ignored": 0
+    },
+    "aylis-controls/scroll_fractional_scale": {
+      "status": "ok",
+      "passed": 2,
       "failed": 0,
       "ignored": 0
     },
@@ -810,9 +852,15 @@
       "failed": 0,
       "ignored": 0
     },
+    "aylis-controls/text_grid": {
+      "status": "ok",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 2
+    },
     "aylis-controls/text_menu": {
       "status": "ok",
-      "passed": 6,
+      "passed": 7,
       "failed": 0,
       "ignored": 0
     },
@@ -944,7 +992,7 @@
     },
     "aylis-core/damage": {
       "status": "ok",
-      "passed": 7,
+      "passed": 8,
       "failed": 0,
       "ignored": 0
     },
@@ -1040,7 +1088,7 @@
     },
     "aylis-core/lib": {
       "status": "ok",
-      "passed": 46,
+      "passed": 48,
       "failed": 0,
       "ignored": 0
     },
@@ -1466,7 +1514,7 @@
     },
     "aylis-ide/agent_editing": {
       "status": "ok",
-      "passed": 5,
+      "passed": 7,
       "failed": 0,
       "ignored": 0
     },
@@ -1592,7 +1640,7 @@
     },
     "aylis-ide/ide": {
       "status": "ok",
-      "passed": 60,
+      "passed": 62,
       "failed": 0,
       "ignored": 0
     },
@@ -1604,9 +1652,15 @@
     },
     "aylis-ide/lib": {
       "status": "ok",
-      "passed": 49,
+      "passed": 55,
       "failed": 0,
       "ignored": 1
+    },
+    "aylis-ide/linemarks": {
+      "status": "ok",
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0
     },
     "aylis-ide/mcp": {
       "status": "ok",
@@ -1746,6 +1800,12 @@
       "failed": 0,
       "ignored": 0
     },
+    "aylis-json/node_graph": {
+      "status": "ok",
+      "passed": 2,
+      "failed": 0,
+      "ignored": 0
+    },
     "aylis-json/reload": {
       "status": "ok",
       "passed": 2,
@@ -1836,6 +1896,12 @@
       "failed": 0,
       "ignored": 0
     },
+    "aylis-media/decoder_pool": {
+      "status": "ok",
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0
+    },
     "aylis-media/grade": {
       "status": "ok",
       "passed": 1,
@@ -1850,13 +1916,13 @@
     },
     "aylis-media/lib": {
       "status": "ok",
-      "passed": 29,
+      "passed": 31,
       "failed": 0,
       "ignored": 0
     },
     "aylis-media/media": {
       "status": "ok",
-      "passed": 14,
+      "passed": 15,
       "failed": 0,
       "ignored": 0
     },
@@ -2136,6 +2202,12 @@
       "failed": 0,
       "ignored": 1
     },
+    "aylis-remote/remote_profile": {
+      "status": "ok",
+      "passed": 2,
+      "failed": 0,
+      "ignored": 0
+    },
     "aylis-remote/script_profile": {
       "status": "ok",
       "passed": 1,
@@ -2178,15 +2250,21 @@
       "failed": 0,
       "ignored": 0
     },
+    "aylis-skia/text_widths": {
+      "status": "ok",
+      "passed": 2,
+      "failed": 0,
+      "ignored": 0
+    },
     "aylis-tools/apps": {
       "status": "ok",
       "passed": 2,
       "failed": 0,
-      "ignored": 1
+      "ignored": 3
     },
     "aylis-tools/bin:aylis-tool": {
       "status": "ok",
-      "passed": 0,
+      "passed": 1,
       "failed": 0,
       "ignored": 0
     },
@@ -2210,7 +2288,7 @@
     },
     "aylis-tools/lib": {
       "status": "ok",
-      "passed": 205,
+      "passed": 220,
       "failed": 0,
       "ignored": 1
     },
@@ -2234,7 +2312,7 @@
     },
     "aylis-tools/tools": {
       "status": "ok",
-      "passed": 7,
+      "passed": 8,
       "failed": 0,
       "ignored": 0
     },

@@ -771,10 +771,10 @@ fn menu_items(ui: &Ui, ids: &Ids) -> Vec<Value> {
 /// Um alvo pelo nome (`desktop`, `linux`, `android`, `web`, `ios`, ou o nome mostrado).
 fn target_of(name: &str) -> Result<aylis_tools::Target, String> {
     let wanted = name.trim().to_lowercase();
-    aylis_tools::Target::ALL
-        .into_iter()
-        .find(|t| format!("{t:?}").to_lowercase() == wanted || t.name().to_lowercase() == wanted)
-        .ok_or_else(|| format!("alvo desconhecido: {name} (desktop, linux, android, web, ios)"))
+    // Os nomes do `aylis-tool --target` (windows-arm64, wasm...) primeiro; depois o nome da tela.
+    aylis_tools::Target::from_id(&wanted)
+        .or_else(|| aylis_tools::Target::ALL.into_iter().find(|t| format!("{t:?}").to_lowercase() == wanted || t.name().to_lowercase() == wanted))
+        .ok_or_else(|| format!("alvo desconhecido: {name} (desktop, linux, windows-arm64, android, web, ios)"))
 }
 
 /// O diálogo por cima (o último form aberto que não é a IDE nem a janela de código).
@@ -1937,7 +1937,10 @@ fn run_tool_on(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value)
         }
         "run_without_debug" => {
             restricted(state)?;
-            if args.get("release").and_then(Value::as_bool).unwrap_or(false) {
+            if args.get("coverage").and_then(Value::as_bool).unwrap_or(false) {
+                // Pela ferramenta de cobertura da linguagem (o `coverage` lê as linhas depois).
+                crate::actions::run_coverage(ui, state);
+            } else if args.get("release").and_then(Value::as_bool).unwrap_or(false) {
                 crate::actions::run_release(ui, state);
             } else {
                 crate::actions::run_project(ui, state);

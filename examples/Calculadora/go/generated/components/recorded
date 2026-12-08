@@ -1,6 +1,6 @@
 {
   "cpp/frmCalculadora": {
-    "nanos": 1795567489939472700,
+    "nanos": 1795568774350876300,
     "len": 4051
   },
   "csharp/frmCalculadora": {
@@ -24,8 +24,8 @@
     "len": 3156
   },
   "rust/frmCalculadora": {
-    "nanos": 1795567453843508800,
-    "len": 4965
+    "nanos": 1795567634434945900,
+    "len": 4964
   },
   "typescript/frmCalculadora": {
     "nanos": 1795567517411224400,

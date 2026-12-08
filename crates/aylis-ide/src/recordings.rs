@@ -95,14 +95,25 @@ pub fn open_dialog(state: &Shared) {
             return;
         };
         let path = file.path().to_path_buf();
+        let state3 = state2.clone();
         state2.borrow_mut().after_task = Some(Box::new(move |ui: &mut Ui| {
-            show(ui, &path);
+            show_for(ui, &path, Some(&state3));
         }));
     });
 }
 
 /// Abre o visualizador de uma gravação; devolve o form dele.
 pub fn show(ui: &mut Ui, path: &Path) -> Option<ComponentId> {
+    show_for(ui, path, None)
+}
+
+/// O evento escolhido na lista e o botão que abre o handler dele no código.
+type CodeLink = (ComponentId, std::rc::Rc<std::cell::RefCell<Option<(String, String)>>>);
+
+/// O [`show`] com o projeto aberto (`state`): o evento escolhido leva ao handler no código, e
+/// ao lado de cada handler do projeto o editor mostra quantas vezes ele rodou na gravação
+/// (item 38, 3d).
+pub fn show_for(ui: &mut Ui, path: &Path, state: Option<&Shared>) -> Option<ComponentId> {
     let recording = match Recording::open(path) {
         Ok(r) => r,
         Err(e) => {
@@ -120,6 +131,26 @@ pub fn show(ui: &mut Ui, path: &Path) -> Option<ComponentId> {
     let close = ui.add(Button::new("Fechar"), d.footer);
     ui.control_mut(close).unwrap().set_align(Align::Right).set_width(110.0);
     let _ = ui.set_prop(close, "modal_result", "cancel");
+    // O handler do evento escolhido, no código do projeto aberto (o botão aparece com ele).
+    let link: Option<CodeLink> = state.map(|state| {
+        let target: std::rc::Rc<std::cell::RefCell<Option<(String, String)>>> = std::rc::Rc::default();
+        let button = ui.add(Button::new("Abrir o handler no código"), d.footer);
+        ui.control_mut(button).unwrap().set_align(Align::Left).set_width(340.0).set_visible(false);
+        let (state, target2) = (state.clone(), target.clone());
+        ui.on_click(button, move |ui, _| {
+            let Some((form, handler)) = target2.borrow().clone() else { return };
+            if let Err(e) = crate::coverage::open_handler(ui, &state, &form, &handler) {
+                aylis_controls::message_dlg(ui, &e, aylis_controls::DlgKind::Warning, &[aylis_core::ModalResult::Ok], |_, _| {});
+            }
+        });
+        (button, target)
+    });
+    // Quantas vezes cada handler rodou, ao lado dele no editor (uma gravação de outro app não
+    // apaga as notas de antes).
+    if let Some(state) = state {
+        let counts = crate::linemarks::handler_counts(&recording.entries);
+        crate::linemarks::set_handler_stats(ui, state, &counts, true);
+    }
 
     let h = &recording.header;
     let summary = format!(
@@ -165,7 +196,7 @@ pub fn show(ui: &mut Ui, path: &Path) -> Option<ComponentId> {
         std::rc::Rc::new(move |ui: &mut Ui| {
             let text = ui.get::<Edit>(search).map(|e| e.text.to_lowercase()).unwrap_or_default();
             let kind = ui.get::<ComboBox>(filter).map_or(0, |c| c.item_index.max(0) as usize);
-            fill_list(ui, list, &recording, &text, kind, side_title, details_text);
+            fill_list(ui, list, &recording, &text, kind, side_title, details_text, link.clone());
         })
     };
     fill(ui);
@@ -192,7 +223,8 @@ const FILTERS: [(&str, &[&str]); 6] = [
     ("Erros", &["error"]),
 ];
 
-fn fill_list(ui: &mut Ui, list: ComponentId, rec: &std::rc::Rc<Recording>, text: &str, kind: usize, side_title: ComponentId, details: ComponentId) {
+#[allow(clippy::too_many_arguments)]
+fn fill_list(ui: &mut Ui, list: ComponentId, rec: &std::rc::Rc<Recording>, text: &str, kind: usize, side_title: ComponentId, details: ComponentId, link: Option<CodeLink>) {
     clear(ui, list);
     let types = FILTERS.get(kind).map_or(&[][..], |(_, t)| *t);
     let matching: Vec<usize> = rec
@@ -222,11 +254,31 @@ fn fill_list(ui: &mut Ui, list: ComponentId, rec: &std::rc::Rc<Recording>, text:
             }
         }
         let rec = rec.clone();
+        let link = link.clone();
         ui.on_click(r, move |ui, _| {
             let _ = ui.set_prop(side_title, "text", format!("ACONTECIMENTO {} DE {}", i + 1, rec.entries.len()));
             let _ = ui.set_prop(details, "text", details_text(&rec, i));
+            // Um evento com handler: o botão leva ao código dele.
+            if let Some((button, target)) = &link {
+                let found = event_handler(&rec.entries[i]);
+                if let Some((form, handler)) = &found {
+                    let text = ui.tr("Abrir {0} no código").replace("{0}", &format!("{form}.{handler}"));
+                    let _ = ui.set_prop(*button, "text", text);
+                }
+                let _ = ui.set_prop(*button, "visible", found.is_some());
+                *target.borrow_mut() = found;
+            }
         });
     }
+}
+
+/// O form e o handler de um evento da gravação (`None`: não é evento, ou não tem handler).
+pub fn event_handler(entry: &Value) -> Option<(String, String)> {
+    if entry["type"] != "event" {
+        return None;
+    }
+    let handler = entry["handler"].as_str().filter(|h| !h.is_empty())?;
+    Some((crate::linemarks::event_form(entry)?, handler.to_string()))
 }
 
 /// O acontecimento em JSON e os cinco anteriores (o que levou até ele).

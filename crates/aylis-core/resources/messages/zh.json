@@ -183,5 +183,8 @@
   "A chave não pode ser vazia.": "键不能为空。",
   "Este aparelho não tem onde guardar os dados do app.": "此设备没有可保存应用数据的位置。",
   "O navegador não deixa guardar dados desta página.": "浏览器不允许此页面保存数据。",
-  "Não foi possível abrir o instalador: {0}": "无法打开安装程序：{0}"
+  "Não foi possível abrir o instalador: {0}": "无法打开安装程序：{0}",
+  "O app pediu para o computador ficar acordado.": "应用请求让电脑保持唤醒。",
+  "nada para compartilhar": "没有可分享的内容",
+  "o portal de compartilhar recusou o pedido": "分享门户拒绝了请求"
 }

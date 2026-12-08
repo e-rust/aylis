@@ -124,9 +124,10 @@ fn every_kind_paints_and_the_legend_hides_series() {
 fn clicking_a_bar_tells_the_series_and_the_point() {
     let (mut ui, f, c) = setup();
     ui.set_prop(c, "kind", "bar").unwrap();
-    let got = Rc::new(RefCell::new(String::new()));
+    // O `on_click` leva o registro `ChartClick` (antes, o texto `série;índice`).
+    let got: Rc<RefCell<Option<ChartClick>>> = Rc::new(RefCell::new(None));
     let g = got.clone();
-    ui.on(c, "on_click", move |_, _, args| *g.borrow_mut() = args.text().unwrap_or_default().to_string());
+    ui.on(c, "on_click", move |_, _, args| *g.borrow_mut() = ChartClick::from_args(args));
     paint(&mut ui, f);
     let plot = ui.get::<Chart>(c).unwrap().plot_rect();
     let p = PointF::new(plot.x + plot.width * (2.5 / 6.0), plot.bottom() - 5.0);
@@ -134,7 +135,8 @@ fn clicking_a_bar_tells_the_series_and_the_point() {
     ui.pointer_down(f, at(p));
     ui.pointer_up(f, at(p));
     ui.process_posted();
-    assert_eq!(*got.borrow(), "Vendas;2");
+    let click = got.borrow().clone().expect("o on_click com o ChartClick");
+    assert_eq!((click.series, click.index, click.series_name.as_str(), click.label.as_str(), click.value), (0, 2, "Vendas", "Mar", 15.0));
     assert_eq!(ui.get_prop(c, "clicked_index").unwrap(), PropValue::Int(2));
     // A dica: passar o mouse marca a coluna.
     ui.pointer_move(f, at(p));

@@ -888,3 +888,6 @@ tab_menu	Menu da aba	Tab menu	Menú de pestaña	Menu de l’onglet	Registerkarte
 drop_outline	Contorno ao soltar	Drop outline	Contorno al soltar	Contour au dépôt	Umriss beim Ablegen	Контур при перетаскивании	放置轮廓	ドロップ時の枠線	إطار الإفلات	ড্রপের রূপরেখা	ड्रॉप की रूपरेखा	Garis tepi saat dilepas
 code_renderer_header	Faixa nos blocos do app	Header on app blocks	Franja en los bloques de la app	Bandeau sur les blocs de l'app	Kopfzeile bei App-Blöcken	Заголовок блоков приложения	应用块的标题栏	アプリのブロックの見出し	شريط كتل التطبيق	অ্যাপ ব্লকের শিরোনাম	ऐप ब्लॉक का शीर्षक	Header pada blok aplikasi
 csv_separator	Separador do CSV	CSV separator	Separador del CSV	Séparateur CSV	CSV-Trennzeichen	Разделитель CSV	CSV 分隔符	CSV の区切り文字	فاصل CSV	CSV বিভাজক	CSV विभाजक	Pemisah CSV
+nodes	Nós	Nodes	Nodos	Nœuds	Knoten	Узлы	节点	ノード	العُقد	নোড	नोड	Node
+cables	Cabos	Cables	Cables	Câbles	Kabel	Кабели	连线	ケーブル	الكابلات	কেবল	केबल	Kabel
+zones	Áreas	Areas	Áreas	Zones	Bereiche	Области	区域	エリア	المناطق	এলাকা	क्षेत्र	Area

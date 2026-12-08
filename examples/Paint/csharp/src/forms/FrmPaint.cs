@@ -186,16 +186,16 @@ public static class FrmPaint
 
     public static void desenho_change(Aylis aylis, AylisUi.PaintCanvas sender) => MarcarModificado(aylis);
 
-    public static void desenho_pick(Aylis aylis, AylisUi.PaintCanvas sender, string value)
+    public static void desenho_pick(Aylis aylis, AylisUi.PaintCanvas sender, global::App.Forms.ColorPick value)
     {
-        // "#RRGGBB" (cor 1) ou "#RRGGBB2" (cor 2, o botão direito)
-        if (value.EndsWith('2')) frmPaint.btnCor2.Fill = Color.Hex(value[..^1]);
-        else frmPaint.btnCor1.Fill = Color.Hex(value);
+        // O botão direito pega a cor 2; o esquerdo, a cor 1.
+        if (value.Secondary) frmPaint.btnCor2.Fill = value.Color;
+        else frmPaint.btnCor1.Fill = value.Color;
     }
 
-    public static void desenho_cursor(Aylis aylis, AylisUi.PaintCanvas sender, string value)
+    public static void desenho_cursor(Aylis aylis, AylisUi.PaintCanvas sender, global::App.Forms.PaintCursor value)
     {
-        frmPaint.lblPosicao.Text = value == "" ? "" : $"{value}px";
+        frmPaint.lblPosicao.Text = !value.Inside ? "" : value.Resizing ? $"{value.Width} × {value.Height}px" : $"{value.X}, {value.Y}px";
     }
 
     public static void abrir_select(Aylis aylis, AylisUi.OpenDialog sender, string[] value)

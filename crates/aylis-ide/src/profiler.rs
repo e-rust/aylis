@@ -713,6 +713,7 @@ pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
                 *view.borrow().data.borrow_mut() = Recording::default();
             } else {
                 take(ui, &view);
+                mark_handlers(ui, &state, &view);
             }
             view.borrow_mut().recording = on;
             let _ = ui.set_prop(timer, "enabled", on);
@@ -822,6 +823,8 @@ pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
         if let Some(link) = view2.borrow().link.clone() {
             let _ = link.call(json!({ "cmd": "profile", "on": false }));
         }
+        // O que foi medido fica ao lado de cada handler no editor.
+        mark_handlers(ui, &state2, &view2);
         ui.free(form);
         refresh(ui, &state2, &ids2);
     });
@@ -853,6 +856,26 @@ fn show(ui: &mut Ui, view: &Rc<RefCell<View>>) {
     let _ = ui.set_prop(v.status, "text", text);
     drop(v);
     ui.request_repaint();
+}
+
+/// Os handlers medidos vão para o editor, ao lado de cada um: quantas vezes rodou, a média e
+/// o máximo (`linemarks`, item 38, 3d). Nada medido: as notas de antes ficam.
+fn mark_handlers(ui: &mut Ui, state: &Shared, view: &Rc<RefCell<View>>) {
+    let stats: std::collections::BTreeMap<String, crate::linemarks::HandlerStat> = {
+        let v = view.borrow();
+        let data = v.data.borrow();
+        aggregate(&data.blocks)
+            .into_iter()
+            .filter(|r| r.lane == Lane::Handler)
+            .map(|r| {
+                let stat = crate::linemarks::HandlerStat { count: r.calls, mean_ms: Some(r.average() * 1000.0), max_ms: Some(r.max * 1000.0) };
+                (r.name, stat)
+            })
+            .collect()
+    };
+    if !stats.is_empty() {
+        crate::linemarks::set_handler_stats(ui, state, &stats, false);
+    }
 }
 
 /// Abre o código de um handler (`frmClientes.btn_salvar_click`) no projeto aberto, na linha dele.

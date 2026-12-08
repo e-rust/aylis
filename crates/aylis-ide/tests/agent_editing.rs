@@ -209,6 +209,58 @@ fn opened_by_the_user_the_sources_are_editable() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// A IDE aberta por um agente: o Substituir da pesquisa no projeto troca no fonte travado (como o
+/// `edit_code`), e o fonte continua travado para o teclado. Antes, o editor recusava a troca em
+/// silêncio: nada mudava, nada era gravado e nada avisava (24/11).
+#[test]
+fn project_replace_changes_a_source_locked_by_the_agent() {
+    codewindow::set_opened_by_agent(true);
+    let base = temp("substituir");
+    let file = base.join("alvo.rs");
+    std::fs::write(&file, "fn main() {\n    let alvo = 1;\n}\n").unwrap();
+    let file = aylis_ide::debugger::norm(&file);
+    let state = shared(Document::new());
+    let mut ide = app::build(state.clone());
+    ide.ui.show(ide.form).unwrap();
+    codewindow::open(&mut ide.ui, &file, 1).unwrap();
+    assert!(codewindow::is_locked_for_user(&ide.ui, &file));
+    let options = aylis_controls::search::SearchOptions { query: "alvo".into(), case: true, whole: true, ..Default::default() };
+    let results = aylis_ide::projectsearch::search(&options, std::slice::from_ref(&file), &[]).unwrap();
+    assert_eq!(results.text.len(), 1);
+    let (count, _) = aylis_ide::projectsearch::apply(&mut ide.ui, &state, &options, "destino", &results, &Default::default());
+    assert_eq!(count, 1);
+    let text = codewindow::text_of(&ide.ui, &file).unwrap();
+    assert!(text.contains("let destino = 1;"), "a troca entrou no editor: {text}");
+    assert!(codewindow::is_locked_for_user(&ide.ui, &file), "continua travado para o teclado");
+    drop(ide);
+    codewindow::set_opened_by_agent(false);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// O servidor MCP ligado pelo menu (sem a ponte): os fontes abertos daí em diante travam como na
+/// IDE aberta pelo agente; desligado, os que abrem depois ficam livres.
+#[test]
+fn the_mcp_turned_on_by_the_menu_locks_the_sources() {
+    codewindow::set_opened_by_agent(false);
+    let base = temp("menu_mcp");
+    std::fs::write(base.join("primeiro.rs"), "fn a() {}\n").unwrap();
+    std::fs::write(base.join("segundo.rs"), "fn b() {}\n").unwrap();
+    let first = aylis_ide::debugger::norm(&base.join("primeiro.rs"));
+    let second = aylis_ide::debugger::norm(&base.join("segundo.rs"));
+    let state = shared(Document::new());
+    let mut ide = app::build(state.clone());
+    ide.ui.show(ide.form).unwrap();
+    codewindow::mcp_server_changed(true);
+    codewindow::open(&mut ide.ui, &first, 1).unwrap();
+    assert!(codewindow::is_locked_for_user(&ide.ui, &first), "com o MCP ligado, trava");
+    codewindow::mcp_server_changed(false);
+    codewindow::open(&mut ide.ui, &second, 1).unwrap();
+    assert!(!codewindow::is_locked_for_user(&ide.ui, &second), "desligado, o que abre depois fica livre");
+    drop(ide);
+    codewindow::set_opened_by_agent(false);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 /// Um fonte com CRLF: o `read_code` entrega o texto com `\n` (inteiro ou um trecho) e diz a quebra
 /// do arquivo; o `edit_code` acha um trecho de várias linhas escrito com `\n` (ou com `\r\n`), e o
 /// `new` entra com a quebra da linha trocada. Antes, o trecho que atravessava um CRLF não era

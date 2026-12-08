@@ -8,7 +8,8 @@
 //!
 //! O núcleo só guarda o pedido ([`Ui::requested_orientation`]); a plataforma compara com o
 //! que aplicou e pede ao sistema quando muda (o Android pelo `setRequestedOrientation`, o iOS
-//! pelas orientações válidas da janela). No desktop e no navegador não tem efeito. No
+//! pelas orientações válidas da janela, o navegador pelo `screen.orientation.lock`, que só vale
+//! com a página em tela cheia). No desktop não tem efeito. No
 //! desenvolvimento, `AYLIS_ORIENTATION` passa por cima de tudo (só em debug:
 //! [`Ui::set_orientation_override`]).
 

@@ -222,6 +222,12 @@ impl App {
                 WindowCommand::UpdateOpacity => {
                     #[cfg(windows)]
                     win32::set_opacity(window, self.form_opacity(form));
+                    // No Wayland, o valor vale no próximo `commit`: o quadro pedido aqui.
+                    #[cfg(all(target_os = "linux", not(target_os = "android")))]
+                    {
+                        crate::window_reports::set_window_opacity(window, self.form_opacity(form));
+                        window.request_redraw();
+                    }
                 }
                 WindowCommand::Hide => {
                     window.set_visible(false);
@@ -481,7 +487,7 @@ impl App {
     }
 
     /// O `window_opacity` do form (1 sem a propriedade).
-    #[cfg_attr(not(windows), allow(dead_code))]
+    #[cfg_attr(not(any(windows, all(target_os = "linux", not(target_os = "android")))), allow(dead_code))]
     pub(crate) fn form_opacity(&self, form: ComponentId) -> f32 {
         match self.ui.get_prop(form, "window_opacity") {
             Ok(PropValue::Float(v)) => (v as f32).clamp(0.05, 1.0),
@@ -491,10 +497,16 @@ impl App {
 
     /// A tela cheia do form no `monitor`: sem bordas ou, com `full_screen_mode = exclusive`, o
     /// modo de vídeo do monitor mais perto do pedido (`video_width`, `video_height`,
-    /// `video_refresh`; zero: o atual). Sem modos (o monitor não diz), sem bordas.
+    /// `video_refresh`; zero: o atual). Sem modos (o monitor não diz), sem bordas. No Linux, o
+    /// X11 troca o modo pelo XRandR (o winit); no Wayland o cliente não troca o modo de vídeo (o
+    /// winit ignora o `Exclusive`), e a tela cheia é a sem bordas.
     pub(crate) fn full_screen(&self, form: ComponentId, monitor: Option<winit::monitor::MonitorHandle>) -> winit::window::Fullscreen {
         use winit::window::Fullscreen;
         if self.enum_prop(form, "full_screen_mode") != "exclusive" {
+            return Fullscreen::Borderless(monitor);
+        }
+        #[cfg(all(target_os = "linux", not(target_os = "android")))]
+        if crate::window_reports::ON_WAYLAND.load(std::sync::atomic::Ordering::Relaxed) {
             return Fullscreen::Borderless(monitor);
         }
         let Some(m) = monitor else { return Fullscreen::Borderless(None) };
@@ -537,6 +549,9 @@ impl App {
             self.keep_awake = level;
             #[cfg(windows)]
             win32::keep_awake(level);
+            // Linux: o portal de inibição (ou o `ScreenSaver`), numa thread própria.
+            #[cfg(all(target_os = "linux", not(target_os = "android")))]
+            crate::linux_session::keep_awake(level);
         }
     }
 

@@ -933,18 +933,19 @@ impl Canvas for Canvas2d<'_> {
         // O próprio canvas desenhado sobre si, desfocado (`filter: blur()`), recortado
         // nos cantos. Em pixels: lê a transformação atual.
         let ctx = &self.ctx.clone();
-        let read = || -> Option<[f64; 6]> {
-            let f: js_sys::Function = js_sys::Reflect::get(ctx, &"getTransform".into()).ok()?.dyn_into().ok()?;
-            let m = f.call0(ctx).ok()?;
-            let g = |k: &str| js_sys::Reflect::get(&m, &k.into()).ok().and_then(|v| v.as_f64());
-            Some([g("a")?, g("b")?, g("c")?, g("d")?, g("e")?, g("f")?])
-        };
-        let (Some([a, _b, _c, d, e, f]), Some(canvas)) = (read(), ctx.canvas()) else { return false };
-        let pad = (blur as f64) * a.abs() * 3.0;
-        let x0 = (rect.x as f64 * a + e - pad).max(0.0);
-        let y0 = (rect.y as f64 * d + f - pad).max(0.0);
-        let x1 = ((rect.right() as f64) * a + e + pad).min(canvas.width() as f64);
-        let y1 = ((rect.bottom() as f64) * d + f + pad).min(canvas.height() as f64);
+        let Some(canvas) = ctx.canvas() else { return false };
+        // A caixa do retângulo na tela: os quatro cantos pela matriz (girado, num painel com
+        // `rotation`, a caixa é maior que o retângulo; o recorte abaixo segue a forma).
+        let [a, b, c, d, e, f] = canvas_matrix(ctx);
+        let (sx, sy) = canvas_scale(ctx);
+        let scale = ((sx * sy) as f64).sqrt();
+        let corners = [(rect.x, rect.y), (rect.right(), rect.y), (rect.x, rect.bottom()), (rect.right(), rect.bottom())]
+            .map(|(x, y)| (a * x as f64 + c * y as f64 + e, b * x as f64 + d * y as f64 + f));
+        let pad = (blur as f64) * scale * 3.0;
+        let x0 = (corners.iter().map(|p| p.0).fold(f64::MAX, f64::min) - pad).max(0.0);
+        let y0 = (corners.iter().map(|p| p.1).fold(f64::MAX, f64::min) - pad).max(0.0);
+        let x1 = (corners.iter().map(|p| p.0).fold(f64::MIN, f64::max) + pad).min(canvas.width() as f64);
+        let y1 = (corners.iter().map(|p| p.1).fold(f64::MIN, f64::max) + pad).min(canvas.height() as f64);
         if x1 <= x0 || y1 <= y0 {
             return false;
         }
@@ -952,7 +953,7 @@ impl Canvas for Canvas2d<'_> {
         self.rect_path(rect, radius);
         ctx.clip();
         let _ = ctx.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
-        let sigma = blur as f64 * a.abs();
+        let sigma = blur as f64 * scale;
         if has_canvas_filter() {
             ctx.set_filter(&format!("blur({sigma}px)"));
             let _ = ctx.draw_image_with_html_canvas_element_and_sw_and_sh_and_dx_and_dy_and_dw_and_dh(&canvas, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0);
@@ -998,12 +999,16 @@ impl Canvas for Canvas2d<'_> {
         const FAR: f32 = 100_000.0;
         let ctx = &self.ctx.clone();
         ctx.save();
-        // O deslocamento da sombra não segue a transformação: converte para pixels.
+        // O deslocamento e o desfoque da sombra não seguem a transformação (são em pixels da
+        // tela): o deslocamento passa pela matriz (girado junto, como no Skia e no Direct2D) e
+        // o desfoque, pela escala.
+        let [a, b, c, d, ..] = canvas_matrix(ctx);
         let (sx, sy) = canvas_scale(ctx);
+        let (ox, oy) = ((shadow.offset.x + FAR) as f64, shadow.offset.y as f64);
         ctx.set_shadow_color(&css_color(shadow.color));
-        ctx.set_shadow_blur((shadow.blur * sx) as f64);
-        ctx.set_shadow_offset_x(((shadow.offset.x + FAR) * sx) as f64);
-        ctx.set_shadow_offset_y((shadow.offset.y * sy) as f64);
+        ctx.set_shadow_blur(shadow.blur as f64 * ((sx * sy) as f64).sqrt());
+        ctx.set_shadow_offset_x(a * ox + c * oy);
+        ctx.set_shadow_offset_y(b * ox + d * oy);
         ctx.set_fill_style_str("#000");
         let r = rect.inflate(shadow.spread);
         self.rect_path(RectF::new(r.x - FAR, r.y, r.width, r.height), (radius + shadow.spread).max(0.0));
@@ -1101,9 +1106,10 @@ impl Canvas for Canvas2d<'_> {
         })
     }
 
+    /// A raiz do determinante, como no Skia e no Direct2D: o giro não muda a escala.
     fn device_scale(&self) -> f32 {
-        let (sx, sy) = canvas_scale(&self.ctx);
-        (sx * sy).abs().sqrt()
+        let [a, b, c, d, ..] = canvas_matrix(&self.ctx);
+        (a * d - b * c).abs().sqrt() as f32
     }
 
     fn gpu_device(&self) -> Option<aylis_core::GpuDevice> {
@@ -1150,6 +1156,115 @@ impl Canvas for Canvas2d<'_> {
         self.rect_path(rect, radius);
         self.ctx.clip();
     }
+}
+
+/// Quanto a imagem à parte da pintura por parte passa da área, em pixels (o `REGION_MARGIN` do
+/// `aylis-skia`): o corte das curvas fica fora do que volta para a tela.
+const REGION_MARGIN: f64 = 16.0;
+
+/// Até quantos pixels a pintura por parte vai para a imagem à parte (o `REGION_ASIDE_MAX` do
+/// `aylis-skia`, uns 2 MB): acima disso, copiar custa mais que a beirada vale.
+const REGION_ASIDE_MAX: f64 = 512.0 * 1024.0;
+
+thread_local! {
+    /// O canvas à parte da pintura por parte ([`paint_areas`]), reaproveitado entre os quadros.
+    static ASIDE: RefCell<Option<(HtmlCanvasElement, CanvasRenderingContext2d)>> = const { RefCell::new(None) };
+}
+
+/// O canvas à parte com pelo menos `width` × `height` pixels (o guardado, se couber).
+fn aside_canvas(width: u32, height: u32) -> Option<(HtmlCanvasElement, CanvasRenderingContext2d)> {
+    ASIDE.with(|cell| {
+        let mut cell = cell.borrow_mut();
+        if cell.is_none() {
+            let canvas: HtmlCanvasElement = web_sys::window()?.document()?.create_element("canvas").ok()?.dyn_into().ok()?;
+            let ctx: CanvasRenderingContext2d = canvas.get_context("2d").ok()??.dyn_into().ok()?;
+            *cell = Some((canvas, ctx));
+        }
+        let (canvas, ctx) = cell.as_ref()?;
+        let (w, h) = (canvas.width(), canvas.height());
+        // Cresce para caber; passando do dobro do limite (áreas altas e depois largas), volta
+        // ao tamanho pedido.
+        let (mut nw, mut nh) = (w.max(width), h.max(height));
+        if nw as f64 * nh as f64 > 2.0 * REGION_ASIDE_MAX {
+            (nw, nh) = (width, height);
+        }
+        if (nw, nh) != (w, h) {
+            canvas.set_width(nw);
+            canvas.set_height(nh);
+        }
+        Some((canvas.clone(), ctx.clone()))
+    })
+}
+
+/// A área (unidades lógicas) alargada até os pixels inteiros: `(esquerda, topo, direita, base)`.
+fn pixel_box(a: &RectF, scale: f64) -> (f64, f64, f64, f64) {
+    ((a.x as f64 * scale).floor(), (a.y as f64 * scale).floor(), (a.right() as f64 * scale).ceil(), (a.bottom() as f64 * scale).ceil())
+}
+
+/// Pinta `paint` só em `areas` (unidades lógicas, com `scale` pixels por unidade) por cima do
+/// que já está em `ctx`, com o fundo `background` nelas; o resto fica como estava (o quadro
+/// anterior). É a pintura por parte da janela no navegador e do [`WebOffscreen`].
+///
+/// O Canvas 2D é o Skia no Chrome, no Edge e no Firefox, e o rasterizador dele na CPU corta as
+/// curvas na borda do recorte e as refaz em retas: um círculo cortado pela área sai com a
+/// beirada diferente da pintura inteira (no `aylis-skia`, até uns 100 tons, até 4 pixels para
+/// dentro). Como no `SkiaRenderer::draw_region`, a pintura vai para um canvas à parte
+/// [`REGION_MARGIN`] pixels maior de cada lado, e só as áreas voltam. Pintam direto: a janela
+/// inteira (nada é cortado), as áreas espalhadas (o retângulo que as junta passa do dobro delas)
+/// e as grandes (mais de [`REGION_ASIDE_MAX`] pixels).
+pub fn paint_areas(ctx: &CanvasRenderingContext2d, scale: f32, background: Color, areas: &[RectF], paint: impl FnOnce(&mut Canvas2d<'_>)) {
+    let Some(canvas) = ctx.canvas() else { return };
+    if areas.is_empty() {
+        return;
+    }
+    let s = scale as f64;
+    let (cw, ch) = (canvas.width() as f64, canvas.height() as f64);
+    let boxes: Vec<(f64, f64, f64, f64)> = areas.iter().map(|a| pixel_box(a, s)).collect();
+    let pixels: f64 = boxes.iter().map(|b| (b.2 - b.0).max(0.0) * (b.3 - b.1).max(0.0)).sum();
+    let bounds = boxes.iter().skip(1).fold(boxes[0], |u, b| (u.0.min(b.0), u.1.min(b.1), u.2.max(b.2), u.3.max(b.3)));
+    let outer = ((bounds.0 - REGION_MARGIN).max(0.0), (bounds.1 - REGION_MARGIN).max(0.0), (bounds.2 + REGION_MARGIN).min(cw), (bounds.3 + REGION_MARGIN).min(ch));
+    let (ow, oh) = (outer.2 - outer.0, outer.3 - outer.1);
+    let whole = outer.0 <= 0.0 && outer.1 <= 0.0 && outer.2 >= cw && outer.3 >= ch;
+    let together = (bounds.2 - bounds.0) * (bounds.3 - bounds.1) <= pixels * 2.0;
+    let small = together && !whole && ow >= 1.0 && oh >= 1.0 && ow * oh <= REGION_ASIDE_MAX;
+    let aside = if small { aside_canvas(ow as u32, oh as u32) } else { None };
+
+    ctx.save();
+    let _ = ctx.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+    ctx.set_global_alpha(1.0);
+    let _ = ctx.set_global_composite_operation("source-over");
+    ctx.begin_path();
+    for &(l, t, r, b) in &boxes {
+        ctx.rect(l, t, r - l, b - t);
+    }
+    ctx.clip();
+    // O fundo substitui o que estava (como o `clear` do Skia), também quando é transparente.
+    ctx.clear_rect(bounds.0, bounds.1, bounds.2 - bounds.0, bounds.3 - bounds.1);
+    match aside {
+        Some((aside, aside_ctx)) => {
+            aside_ctx.save();
+            let _ = aside_ctx.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+            aside_ctx.set_global_alpha(1.0);
+            let _ = aside_ctx.set_global_composite_operation("source-over");
+            aside_ctx.clear_rect(0.0, 0.0, ow, oh);
+            aside_ctx.set_fill_style_str(&css_color(background));
+            aside_ctx.fill_rect(0.0, 0.0, ow, oh);
+            // O mesmo desenho, com a origem no canto da imagem à parte.
+            let _ = aside_ctx.set_transform(s, 0.0, 0.0, s, -outer.0, -outer.1);
+            paint(&mut Canvas2d::new(&aside_ctx));
+            aside_ctx.restore();
+            let _ = ctx.draw_image_with_html_canvas_element_and_sw_and_sh_and_dx_and_dy_and_dw_and_dh(&aside, 0.0, 0.0, ow, oh, outer.0, outer.1, ow, oh);
+        }
+        None => {
+            ctx.set_fill_style_str(&css_color(background));
+            for &(l, t, r, b) in &boxes {
+                ctx.fill_rect(l, t, r - l, b - t);
+            }
+            let _ = ctx.scale(s, s);
+            paint(&mut Canvas2d::new(ctx));
+        }
+    }
+    ctx.restore();
 }
 
 /// O desenho fora da tela no navegador: um `<canvas>` solto, desenhado pelo [`Canvas2d`] e lido
@@ -1206,18 +1321,13 @@ impl aylis_core::platform::OffscreenService for WebOffscreen {
             let (_, ctx) = loose_canvas(width, height, background)?;
             return draw_loose(&ctx, width, height, 1.0, paint);
         };
-        // A imagem de antes, e só a área repintada por cima (com o fundo nela).
+        // A imagem de antes, e só a área repintada por cima (com o fundo nela), pelo mesmo
+        // caminho da janela ([`paint_areas`]).
         let (_, ctx) = loose_canvas(width, height, Color::TRANSPARENT)?;
         let image = ImageData::new_with_u8_clamped_array_and_sh(Clamped(previous), width, height).ok()?;
         ctx.put_image_data(&image, 0.0, 0.0).ok()?;
-        ctx.set_fill_style_str(&css_color(background));
-        ctx.fill_rect(area.x as f64, area.y as f64, area.width as f64, area.height as f64);
-        draw_loose(&ctx, width, height, 1.0, &mut |c| {
-            c.save();
-            c.clip_rect(area);
-            paint(c);
-            c.restore();
-        })
+        paint_areas(&ctx, 1.0, background, &[area], |c| paint(c));
+        Some(ctx.get_image_data(0.0, 0.0, width.max(1) as f64, height.max(1) as f64).ok()?.data().0)
     }
 }
 
@@ -1311,17 +1421,17 @@ fn conic_gradient(ctx: &CanvasRenderingContext2d, start_angle: f32, center: Poin
         .ok()
 }
 
-/// Escala atual do contexto (`getTransform().a` e `.d`), pelo nome: o web-sys só tem
-/// esse método com a feature `DomMatrix`.
+/// A transformação atual do contexto, `[a, b, c, d, e, f]` (a identidade, se não der para ler).
+fn canvas_matrix(ctx: &CanvasRenderingContext2d) -> [f64; 6] {
+    ctx.get_transform().map_or([1.0, 0.0, 0.0, 1.0, 0.0, 0.0], |m| [m.a(), m.b(), m.c(), m.d(), m.e(), m.f()])
+}
+
+/// Quanto a transformação atual amplia cada eixo (o comprimento das colunas da matriz). Com
+/// giro, o `a` e o `d` sozinhos encolhem com o cosseno (a 90°, zero), e o `scale` de um painel
+/// girado dava sombra sem desfoque e `device_scale` zero.
 fn canvas_scale(ctx: &CanvasRenderingContext2d) -> (f32, f32) {
-    let read = || -> Option<(f32, f32)> {
-        let f: js_sys::Function = js_sys::Reflect::get(ctx, &"getTransform".into()).ok()?.dyn_into().ok()?;
-        let m = f.call0(ctx).ok()?;
-        let a = js_sys::Reflect::get(&m, &"a".into()).ok()?.as_f64()?;
-        let d = js_sys::Reflect::get(&m, &"d".into()).ok()?.as_f64()?;
-        Some((a as f32, d as f32))
-    };
-    read().unwrap_or((1.0, 1.0))
+    let [a, b, c, d, ..] = canvas_matrix(ctx);
+    (a.hypot(b) as f32, c.hypot(d) as f32)
 }
 
 fn css_color(c: Color) -> String {
@@ -1365,8 +1475,11 @@ thread_local! {
 }
 
 /// Acima disto, as larguras guardadas recomeçam (um editor com um texto enorme não cresce
-/// sem fim).
-const MAX_WIDTHS: usize = 20_000;
+/// sem fim). O mesmo limite das larguras do Direct2D e do Skia (texto e número: alguns MB): com
+/// 20 mil, 1000 rótulos com quebra (a grade de vídeos com marca d'água: cada começo de linha
+/// até a próxima palavra é um trecho medido, ~15 por célula) passavam do limite a cada quadro e
+/// tudo era medido de novo pelo `measureText`.
+const MAX_WIDTHS: usize = 65_536;
 
 /// A partir de quantos bytes a largura de um texto é medida em blocos (de um quarto disto).
 const LONG_TEXT: usize = 4096;

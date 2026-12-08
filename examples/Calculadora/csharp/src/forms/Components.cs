@@ -113,6 +113,14 @@ namespace App.Forms
     }
 
     /// <summary>Os valores de um enum do acesso tipado.</summary>
+    public enum ColorOutput
+    {
+        Standard,
+        Deep,
+        Hdr,
+    }
+
+    /// <summary>Os valores de um enum do acesso tipado.</summary>
     public enum CursorConfine
     {
         None,
@@ -182,6 +190,7 @@ namespace App.Forms
         TopRight,
         BottomLeft,
         BottomRight,
+        MainFormCenter,
     }
 
     /// <summary>Os valores de um enum do acesso tipado.</summary>
@@ -210,6 +219,13 @@ namespace App.Forms
     public enum GridLayoutStyle
     {
         Default,
+    }
+
+    /// <summary>Os valores de um enum do acesso tipado.</summary>
+    public enum HighlightMode
+    {
+        Phrase,
+        Words,
     }
 
     /// <summary>Os valores de um enum do acesso tipado.</summary>
@@ -630,16 +646,18 @@ namespace App.Forms
         public static readonly string[] BorderStyle = ["sizeable", "single", "none", "custom"];
         public static readonly string[] ButtonStyle = ["", "accent", "danger", "elevated", "fab", "fab_extended", "flat", "ghost", "glass", "glass_prominent", "glossy", "icon", "icon_filled", "icon_outlined", "icon_tonal", "info", "link", "negative", "outline", "pill", "positive", "push", "reveal", "round", "rounded", "secondary", "success", "text", "tonal", "unelevated", "warning"];
         public static readonly string[] CloseAction = ["hide", "free"];
+        public static readonly string[] ColorOutput = ["standard", "deep", "hdr"];
         public static readonly string[] CursorConfine = ["none", "window", "monitor"];
         public static readonly string[] CursorShape = ["default", "pointer", "text", "wait", "crosshair", "move", "not_allowed", "resize_horizontal", "resize_vertical", "resize_ne_sw", "resize_nw_se", "grab", "grabbing", "none"];
         public static readonly string[] FontWeight = ["default", "thin", "light", "normal", "medium", "semibold", "bold", "black"];
         public static readonly string[] FormBlendCompositor = ["project", "direct2d", "direct3d"];
         public static readonly string[] FormOrientation = ["project", "any", "portrait", "landscape", "sensor_portrait", "sensor_landscape"];
-        public static readonly string[] FormPosition = ["center", "screen_center", "designed", "default", "top_left", "top_right", "bottom_left", "bottom_right"];
+        public static readonly string[] FormPosition = ["center", "screen_center", "designed", "default", "top_left", "top_right", "bottom_left", "bottom_right", "main_form_center"];
         public static readonly string[] FormPresent = ["project", "window", "composition", "composed"];
         public static readonly string[] FormStyle = [""];
         public static readonly string[] FullScreenMode = ["borderless", "exclusive"];
         public static readonly string[] GridLayoutStyle = [""];
+        public static readonly string[] HighlightMode = ["phrase", "words"];
         public static readonly string[] IconPosition = ["left", "right", "top"];
         public static readonly string[] KeepAwake = ["off", "system", "display"];
         public static readonly string[] KeyCode = ["Unidentified", "KeyA", "KeyB", "KeyC", "KeyD", "KeyE", "KeyF", "KeyG", "KeyH", "KeyI", "KeyJ", "KeyK", "KeyL", "KeyM", "KeyN", "KeyO", "KeyP", "KeyQ", "KeyR", "KeyS", "KeyT", "KeyU", "KeyV", "KeyW", "KeyX", "KeyY", "KeyZ", "Digit0", "Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "Digit8", "Digit9", "Numpad0", "Numpad1", "Numpad2", "Numpad3", "Numpad4", "Numpad5", "Numpad6", "Numpad7", "Numpad8", "Numpad9", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "F13", "F14", "F15", "F16", "F17", "F18", "F19", "F20", "F21", "F22", "F23", "F24", "F25", "F26", "F27", "F28", "F29", "F30", "F31", "F32", "F33", "F34", "F35", "Lang1", "Lang2", "Lang3", "Lang4", "Lang5", "Backquote", "Backslash", "BracketLeft", "BracketRight", "Comma", "Equal", "IntlBackslash", "IntlRo", "IntlYen", "Minus", "Period", "Quote", "Semicolon", "Slash", "AltLeft", "AltRight", "Backspace", "CapsLock", "ContextMenu", "ControlLeft", "ControlRight", "Enter", "MetaLeft", "MetaRight", "ShiftLeft", "ShiftRight", "Space", "Tab", "Convert", "KanaMode", "NonConvert", "Delete", "End", "Help", "Home", "Insert", "PageDown", "PageUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ArrowUp", "NumLock", "NumpadAdd", "NumpadComma", "NumpadDecimal", "NumpadDivide", "NumpadEnter", "NumpadEqual", "NumpadMultiply", "NumpadSubtract", "Escape", "Fn", "PrintScreen", "ScrollLock", "Pause", "AudioVolumeDown", "AudioVolumeMute", "AudioVolumeUp", "MediaPlayPause", "MediaSelect", "MediaStop", "MediaTrackNext", "MediaTrackPrevious", "BrowserBack", "BrowserFavorites", "BrowserForward", "BrowserHome", "BrowserRefresh", "BrowserSearch", "BrowserStop", "LaunchApp1", "LaunchApp2", "LaunchMail", "Power", "Sleep", "WakeUp", "NumpadBackspace", "NumpadClear", "NumpadClearEntry", "NumpadHash", "NumpadMemoryAdd", "NumpadMemoryClear", "NumpadMemoryRecall", "NumpadMemoryStore", "NumpadMemorySubtract", "NumpadParenLeft", "NumpadParenRight", "NumpadStar", "FnLock", "Hiragana", "Katakana", "Again", "Copy", "Cut", "Find", "Open", "Paste", "Props", "Select", "Undo", "Resume", "Suspend"];
@@ -771,6 +789,25 @@ namespace App.Forms
     }
 
     /// <summary>Um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos).</summary>
+    public sealed record TopmostLost(string Process, string WindowClass, string Title, bool System)
+    {
+        /// <summary>Com os padrões: <c>new TopmostLost { Campo = valor }</c> preenche só os dados.</summary>
+        public TopmostLost() : this(FromJson(null)) { }
+
+        internal static TopmostLost FromJson(JsonNode? n) => new(Components.Text(n?["process"]), Components.Text(n?["window_class"]), Components.Text(n?["title"]), Components.Bool(n?["system"]));
+
+        internal JsonObject ToJson() => new() { ["process"] = JsonValue.Create(Process), ["window_class"] = JsonValue.Create(WindowClass), ["title"] = JsonValue.Create(Title), ["system"] = JsonValue.Create(System) };
+
+        internal static TopmostLost? FromText(JsonNode? v) => Components.Text(v) is { Length: > 0 } t && JsonNode.Parse(t) is JsonObject o ? FromJson(o) : null;
+
+        internal static TopmostLost[] ListFromText(JsonNode? v) => Components.Text(v) is { Length: > 0 } t && JsonNode.Parse(t) is JsonArray a ? a.Select(FromJson).ToArray() : [];
+
+        internal static string ToText(TopmostLost? r) => r?.ToJson().ToJsonString() ?? "";
+
+        internal static string ListToText(System.Collections.Generic.IEnumerable<TopmostLost> items) => new JsonArray(items.Select(x => (JsonNode?)x.ToJson()).ToArray()).ToJsonString();
+    }
+
+    /// <summary>Um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos).</summary>
     public sealed record WheelEvent(double X, double Y, double Dx, double Dy)
     {
         /// <summary>Com os padrões: <c>new WheelEvent { Campo = valor }</c> preenche só os dados.</summary>
@@ -802,7 +839,7 @@ namespace App.Forms
         internal static string DateText(DateOnly? d) => d?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "";
         internal static string TimeText(TimeOnly? t) => t is { } x ? x.ToString(x.Second == 0 ? "HH:mm" : "HH:mm:ss", CultureInfo.InvariantCulture) : "";
         internal static string DateTimeText(DateTime? d) => d is { } x ? x.ToString(x.Second == 0 ? "yyyy-MM-dd'T'HH:mm" : "yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture) : "";
-        internal static string[] ListOf(JsonNode? v) => Text(v).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        internal static string[] ListOf(JsonNode? v) => v is JsonArray a ? a.Select(x => Text(x)).ToArray() : Text(v).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         internal static double[] NumbersOf(JsonNode? v) => ListOf(v).Select(s => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? (double?)d : null).OfType<double>().ToArray();
         internal static Color[] ColorsOf(JsonNode? v) => ListOf(v).Where(s => s.StartsWith('#')).Select(Color.Hex).ToArray();
         internal static string NumbersText(System.Collections.Generic.IEnumerable<double> v) => string.Join(";", v.Select(d => d.ToString(CultureInfo.InvariantCulture)));
@@ -840,6 +877,7 @@ namespace App.Forms.AylisUi
         public double IconSize { get => Number(GetProp("icon_size")); set => SetProp("icon_size", value); }
         public bool Checkable { get => Bool(GetProp("checkable")); set => SetProp("checkable", value); }
         public bool Checked { get => Bool(GetProp("checked")); set => SetProp("checked", value); }
+        public bool AutoCheck { get => Bool(GetProp("auto_check")); set => SetProp("auto_check", value); }
         public ModalResult ModalResult { get => EnumNames.Of<ModalResult>(GetProp("modal_result"), EnumNames.ModalResult); set => SetProp("modal_result", EnumNames.ModalResult[(int)value]); }
         public bool RepeatEnter { get => Bool(GetProp("repeat_enter")); set => SetProp("repeat_enter", value); }
         public bool DefaultButton { get => Bool(GetProp("default_button")); set => SetProp("default_button", value); }
@@ -867,6 +905,9 @@ namespace App.Forms.AylisUi
         public bool CanFocus { get => Bool(GetProp("can_focus")); set => SetProp("can_focus", value); }
         public bool Draggable { get => Bool(GetProp("draggable")); set => SetProp("draggable", value); }
         public bool AcceptsDrops { get => Bool(GetProp("accepts_drops")); set => SetProp("accepts_drops", value); }
+        public bool DropOutline { get => Bool(GetProp("drop_outline")); set => SetProp("drop_outline", value); }
+        public bool AcceptsFiles { get => Bool(GetProp("accepts_files")); set => SetProp("accepts_files", value); }
+        public bool CapturesZoomWheel { get => Bool(GetProp("captures_zoom_wheel")); set => SetProp("captures_zoom_wheel", value); }
         public string DragData { get => Text(GetProp("drag_data")); set => SetProp("drag_data", value); }
         public string DragLabel { get => Text(GetProp("drag_label")); set => SetProp("drag_label", value); }
         public AylisComponent? DragImage { get => GetRef("drag_image"); set => SetRef("drag_image", value); }
@@ -887,6 +928,7 @@ namespace App.Forms.AylisUi
         public double MaxHeight { get => Number(GetProp("max_height")); set => SetProp("max_height", value); }
         public SelfAlign SelfAlign { get => EnumNames.Of<SelfAlign>(GetProp("self_align"), EnumNames.SelfAlign); set => SetProp("self_align", EnumNames.SelfAlign[(int)value]); }
         public bool AutoSize { get => Bool(GetProp("auto_size")); set => SetProp("auto_size", value); }
+        public bool AutoWidth { get => Bool(GetProp("auto_width")); set => SetProp("auto_width", value); }
         public long ColumnSpan { get => (long)Number(GetProp("column_span")); set => SetProp("column_span", value); }
         public long GridRow { get => (long)Number(GetProp("grid_row")); set => SetProp("grid_row", value); }
         public long GridColumn { get => (long)Number(GetProp("grid_column")); set => SetProp("grid_column", value); }
@@ -913,6 +955,8 @@ namespace App.Forms.AylisUi
         public string TagString { get => Text(GetProp("tag_string")); set => SetProp("tag_string", value); }
         public string AccessibleName { get => Text(GetProp("accessible_name")); set => SetProp("accessible_name", value); }
         public AylisComponent? PopupMenu { get => GetRef("popup_menu"); set => SetRef("popup_menu", value); }
+        public AylisComponent? HoverCard { get => GetRef("hover_card"); set => SetRef("hover_card", value); }
+        public double HoverDelay { get => Number(GetProp("hover_delay")); set => SetProp("hover_delay", value); }
         public string OnClick { get => Text(GetProp("on_click")); set => SetProp("on_click", value); }
         public string OnDblClick { get => Text(GetProp("on_dbl_click")); set => SetProp("on_dbl_click", value); }
         public string OnLongPress { get => Text(GetProp("on_long_press")); set => SetProp("on_long_press", value); }
@@ -932,6 +976,12 @@ namespace App.Forms.AylisUi
         public string OnDragLeave { get => Text(GetProp("on_drag_leave")); set => SetProp("on_drag_leave", value); }
         public string OnDragDrop { get => Text(GetProp("on_drag_drop")); set => SetProp("on_drag_drop", value); }
         public string OnDragEnd { get => Text(GetProp("on_drag_end")); set => SetProp("on_drag_end", value); }
+        public string OnFilesEnter { get => Text(GetProp("on_files_enter")); set => SetProp("on_files_enter", value); }
+        public string OnFilesOver { get => Text(GetProp("on_files_over")); set => SetProp("on_files_over", value); }
+        public string OnFilesLeave { get => Text(GetProp("on_files_leave")); set => SetProp("on_files_leave", value); }
+        public string OnFilesDrop { get => Text(GetProp("on_files_drop")); set => SetProp("on_files_drop", value); }
+        public double ContentHeight(double width) => Number(Aylis.Call("invoke", new JsonObject { ["target"] = Id, ["method"] = "content_height", ["args"] = new JsonArray(width) }));
+        public void BeginDragFiles(string[] paths) => Aylis.Send("invoke", new JsonObject { ["target"] = Id, ["method"] = "begin_drag_files", ["args"] = new JsonArray(string.Join(";", paths)) });
     }
 
     /// <summary>Um Form de um form.</summary>
@@ -976,12 +1026,14 @@ namespace App.Forms.AylisUi
         public string Gpu { get => Text(GetProp("gpu")); set => SetProp("gpu", value); }
         public FormPresent Present { get => EnumNames.Of<FormPresent>(GetProp("present"), EnumNames.FormPresent); set => SetProp("present", EnumNames.FormPresent[(int)value]); }
         public FormBlendCompositor BlendCompositor { get => EnumNames.Of<FormBlendCompositor>(GetProp("blend_compositor"), EnumNames.FormBlendCompositor); set => SetProp("blend_compositor", EnumNames.FormBlendCompositor[(int)value]); }
+        public ColorOutput ColorOutput { get => EnumNames.Of<ColorOutput>(GetProp("color_output"), EnumNames.ColorOutput); set => SetProp("color_output", EnumNames.ColorOutput[(int)value]); }
         public bool SpanMonitors { get => Bool(GetProp("span_monitors")); set => SetProp("span_monitors", value); }
         public bool PhysicalPixels { get => Bool(GetProp("physical_pixels")); set => SetProp("physical_pixels", value); }
         public bool ActivateOnShow { get => Bool(GetProp("activate_on_show")); set => SetProp("activate_on_show", value); }
         public bool ForceForeground { get => Bool(GetProp("force_foreground")); set => SetProp("force_foreground", value); }
         public CloseAction CloseAction { get => EnumNames.Of<CloseAction>(GetProp("close_action"), EnumNames.CloseAction); set => SetProp("close_action", EnumNames.CloseAction[(int)value]); }
         public double FrameRate { get => Number(GetProp("frame_rate")); set => SetProp("frame_rate", value); }
+        public double MaxPaintRate { get => Number(GetProp("max_paint_rate")); set => SetProp("max_paint_rate", value); }
         public FormOrientation Orientation { get => EnumNames.Of<FormOrientation>(GetProp("orientation"), EnumNames.FormOrientation); set => SetProp("orientation", EnumNames.FormOrientation[(int)value]); }
         public AylisComponent? Host { get => GetRef("host"); set => SetRef("host", value); }
         public bool Dockable { get => Bool(GetProp("dockable")); set => SetProp("dockable", value); }
@@ -1000,7 +1052,9 @@ namespace App.Forms.AylisUi
         public string OnViewChange { get => Text(GetProp("on_view_change")); set => SetProp("on_view_change", value); }
         public string OnTopmostLost { get => Text(GetProp("on_topmost_lost")); set => SetProp("on_topmost_lost", value); }
         public string OnScaleChange { get => Text(GetProp("on_scale_change")); set => SetProp("on_scale_change", value); }
+        public string OnMonitorChange { get => Text(GetProp("on_monitor_change")); set => SetProp("on_monitor_change", value); }
         public string OnResizeEnd { get => Text(GetProp("on_resize_end")); set => SetProp("on_resize_end", value); }
+        public string OnVisibilityChange { get => Text(GetProp("on_visibility_change")); set => SetProp("on_visibility_change", value); }
         public double ClientWidth { get => Number(GetProp("client_width")); set => SetProp("client_width", value); }
         public double ClientHeight { get => Number(GetProp("client_height")); set => SetProp("client_height", value); }
         public double Left { get => Number(GetProp("left")); set => SetProp("left", value); }
@@ -1022,6 +1076,9 @@ namespace App.Forms.AylisUi
         public bool CanFocus { get => Bool(GetProp("can_focus")); set => SetProp("can_focus", value); }
         public bool Draggable { get => Bool(GetProp("draggable")); set => SetProp("draggable", value); }
         public bool AcceptsDrops { get => Bool(GetProp("accepts_drops")); set => SetProp("accepts_drops", value); }
+        public bool DropOutline { get => Bool(GetProp("drop_outline")); set => SetProp("drop_outline", value); }
+        public bool AcceptsFiles { get => Bool(GetProp("accepts_files")); set => SetProp("accepts_files", value); }
+        public bool CapturesZoomWheel { get => Bool(GetProp("captures_zoom_wheel")); set => SetProp("captures_zoom_wheel", value); }
         public string DragData { get => Text(GetProp("drag_data")); set => SetProp("drag_data", value); }
         public string DragLabel { get => Text(GetProp("drag_label")); set => SetProp("drag_label", value); }
         public AylisComponent? DragImage { get => GetRef("drag_image"); set => SetRef("drag_image", value); }
@@ -1042,6 +1099,7 @@ namespace App.Forms.AylisUi
         public double MaxHeight { get => Number(GetProp("max_height")); set => SetProp("max_height", value); }
         public SelfAlign SelfAlign { get => EnumNames.Of<SelfAlign>(GetProp("self_align"), EnumNames.SelfAlign); set => SetProp("self_align", EnumNames.SelfAlign[(int)value]); }
         public bool AutoSize { get => Bool(GetProp("auto_size")); set => SetProp("auto_size", value); }
+        public bool AutoWidth { get => Bool(GetProp("auto_width")); set => SetProp("auto_width", value); }
         public long ColumnSpan { get => (long)Number(GetProp("column_span")); set => SetProp("column_span", value); }
         public long GridRow { get => (long)Number(GetProp("grid_row")); set => SetProp("grid_row", value); }
         public long GridColumn { get => (long)Number(GetProp("grid_column")); set => SetProp("grid_column", value); }
@@ -1068,6 +1126,8 @@ namespace App.Forms.AylisUi
         public string TagString { get => Text(GetProp("tag_string")); set => SetProp("tag_string", value); }
         public string AccessibleName { get => Text(GetProp("accessible_name")); set => SetProp("accessible_name", value); }
         public AylisComponent? PopupMenu { get => GetRef("popup_menu"); set => SetRef("popup_menu", value); }
+        public AylisComponent? HoverCard { get => GetRef("hover_card"); set => SetRef("hover_card", value); }
+        public double HoverDelay { get => Number(GetProp("hover_delay")); set => SetProp("hover_delay", value); }
         public string OnClick { get => Text(GetProp("on_click")); set => SetProp("on_click", value); }
         public string OnDblClick { get => Text(GetProp("on_dbl_click")); set => SetProp("on_dbl_click", value); }
         public string OnLongPress { get => Text(GetProp("on_long_press")); set => SetProp("on_long_press", value); }
@@ -1087,8 +1147,13 @@ namespace App.Forms.AylisUi
         public string OnDragLeave { get => Text(GetProp("on_drag_leave")); set => SetProp("on_drag_leave", value); }
         public string OnDragDrop { get => Text(GetProp("on_drag_drop")); set => SetProp("on_drag_drop", value); }
         public string OnDragEnd { get => Text(GetProp("on_drag_end")); set => SetProp("on_drag_end", value); }
+        public string OnFilesEnter { get => Text(GetProp("on_files_enter")); set => SetProp("on_files_enter", value); }
+        public string OnFilesOver { get => Text(GetProp("on_files_over")); set => SetProp("on_files_over", value); }
+        public string OnFilesLeave { get => Text(GetProp("on_files_leave")); set => SetProp("on_files_leave", value); }
         public void MoveToMonitor(long monitor) => Aylis.Send("invoke", new JsonObject { ["target"] = Id, ["method"] = "move_to_monitor", ["args"] = new JsonArray(monitor) });
         public void RequestAttention(bool critical) => Aylis.Send("invoke", new JsonObject { ["target"] = Id, ["method"] = "request_attention", ["args"] = new JsonArray(critical) });
+        public void Flash(bool critical, long count) => Aylis.Send("invoke", new JsonObject { ["target"] = Id, ["method"] = "flash", ["args"] = new JsonArray(critical, count) });
+        public void StopAttention() => Aylis.Send("invoke", new JsonObject { ["target"] = Id, ["method"] = "stop_attention", ["args"] = new JsonArray() });
         public void BringToFront() => Aylis.Send("invoke", new JsonObject { ["target"] = Id, ["method"] = "bring_to_front", ["args"] = new JsonArray() });
         public void SetActivationToken(string token) => Aylis.Send("invoke", new JsonObject { ["target"] = Id, ["method"] = "set_activation_token", ["args"] = new JsonArray(token) });
         public double WindowScale() => Number(Aylis.Call("invoke", new JsonObject { ["target"] = Id, ["method"] = "window_scale", ["args"] = new JsonArray() }));
@@ -1099,6 +1164,8 @@ namespace App.Forms.AylisUi
         public double DropX() => Number(Aylis.Call("invoke", new JsonObject { ["target"] = Id, ["method"] = "drop_x", ["args"] = new JsonArray() }));
         public double DropY() => Number(Aylis.Call("invoke", new JsonObject { ["target"] = Id, ["method"] = "drop_y", ["args"] = new JsonArray() }));
         public string RenderRgba(double x, double y, double width, double height, double scale) => Text(Aylis.Call("invoke", new JsonObject { ["target"] = Id, ["method"] = "render_rgba", ["args"] = new JsonArray(x, y, width, height, scale) }));
+        public double ContentHeight(double width) => Number(Aylis.Call("invoke", new JsonObject { ["target"] = Id, ["method"] = "content_height", ["args"] = new JsonArray(width) }));
+        public void BeginDragFiles(string[] paths) => Aylis.Send("invoke", new JsonObject { ["target"] = Id, ["method"] = "begin_drag_files", ["args"] = new JsonArray(string.Join(";", paths)) });
         public string Focused() => Text(Aylis.Call("focused", new JsonObject { ["target"] = Id }));
         public void FocusNext() => Aylis.Send("focus_next", new JsonObject { ["target"] = Id });
         public void FocusPrev() => Aylis.Send("focus_prev", new JsonObject { ["target"] = Id });
@@ -1111,6 +1178,8 @@ namespace App.Forms.AylisUi
         public double MinColumnWidth { get => Number(GetProp("min_column_width")); set => SetProp("min_column_width", value); }
         public double Gap { get => Number(GetProp("gap")); set => SetProp("gap", value); }
         public double RowHeight { get => Number(GetProp("row_height")); set => SetProp("row_height", value); }
+        public bool FillRows { get => Bool(GetProp("fill_rows")); set => SetProp("fill_rows", value); }
+        public double MinRowHeight { get => Number(GetProp("min_row_height")); set => SetProp("min_row_height", value); }
         public double Left { get => Number(GetProp("left")); set => SetProp("left", value); }
         public double Top { get => Number(GetProp("top")); set => SetProp("top", value); }
         public double Width { get => Number(GetProp("width")); set => SetProp("width", value); }
@@ -1130,6 +1199,9 @@ namespace App.Forms.AylisUi
         public bool CanFocus { get => Bool(GetProp("can_focus")); set => SetProp("can_focus", value); }
         public bool Draggable { get => Bool(GetProp("draggable")); set => SetProp("draggable", value); }
         public bool AcceptsDrops { get => Bool(GetProp("accepts_drops")); set => SetProp("accepts_drops", value); }
+        public bool DropOutline { get => Bool(GetProp("drop_outline")); set => SetProp("drop_outline", value); }
+        public bool AcceptsFiles { get => Bool(GetProp("accepts_files")); set => SetProp("accepts_files", value); }
+        public bool CapturesZoomWheel { get => Bool(GetProp("captures_zoom_wheel")); set => SetProp("captures_zoom_wheel", value); }
         public string DragData { get => Text(GetProp("drag_data")); set => SetProp("drag_data", value); }
         public string DragLabel { get => Text(GetProp("drag_label")); set => SetProp("drag_label", value); }
         public AylisComponent? DragImage { get => GetRef("drag_image"); set => SetRef("drag_image", value); }
@@ -1150,6 +1222,7 @@ namespace App.Forms.AylisUi
         public double MaxHeight { get => Number(GetProp("max_height")); set => SetProp("max_height", value); }
         public SelfAlign SelfAlign { get => EnumNames.Of<SelfAlign>(GetProp("self_align"), EnumNames.SelfAlign); set => SetProp("self_align", EnumNames.SelfAlign[(int)value]); }
         public bool AutoSize { get => Bool(GetProp("auto_size")); set => SetProp("auto_size", value); }
+        public bool AutoWidth { get => Bool(GetProp("auto_width")); set => SetProp("auto_width", value); }
         public long ColumnSpan { get => (long)Number(GetProp("column_span")); set => SetProp("column_span", value); }
         public long GridRow { get => (long)Number(GetProp("grid_row")); set => SetProp("grid_row", value); }
         public long GridColumn { get => (long)Number(GetProp("grid_column")); set => SetProp("grid_column", value); }
@@ -1176,6 +1249,8 @@ namespace App.Forms.AylisUi
         public string TagString { get => Text(GetProp("tag_string")); set => SetProp("tag_string", value); }
         public string AccessibleName { get => Text(GetProp("accessible_name")); set => SetProp("accessible_name", value); }
         public AylisComponent? PopupMenu { get => GetRef("popup_menu"); set => SetRef("popup_menu", value); }
+        public AylisComponent? HoverCard { get => GetRef("hover_card"); set => SetRef("hover_card", value); }
+        public double HoverDelay { get => Number(GetProp("hover_delay")); set => SetProp("hover_delay", value); }
         public string OnClick { get => Text(GetProp("on_click")); set => SetProp("on_click", value); }
         public string OnDblClick { get => Text(GetProp("on_dbl_click")); set => SetProp("on_dbl_click", value); }
         public string OnLongPress { get => Text(GetProp("on_long_press")); set => SetProp("on_long_press", value); }
@@ -1195,6 +1270,12 @@ namespace App.Forms.AylisUi
         public string OnDragLeave { get => Text(GetProp("on_drag_leave")); set => SetProp("on_drag_leave", value); }
         public string OnDragDrop { get => Text(GetProp("on_drag_drop")); set => SetProp("on_drag_drop", value); }
         public string OnDragEnd { get => Text(GetProp("on_drag_end")); set => SetProp("on_drag_end", value); }
+        public string OnFilesEnter { get => Text(GetProp("on_files_enter")); set => SetProp("on_files_enter", value); }
+        public string OnFilesOver { get => Text(GetProp("on_files_over")); set => SetProp("on_files_over", value); }
+        public string OnFilesLeave { get => Text(GetProp("on_files_leave")); set => SetProp("on_files_leave", value); }
+        public string OnFilesDrop { get => Text(GetProp("on_files_drop")); set => SetProp("on_files_drop", value); }
+        public double ContentHeight(double width) => Number(Aylis.Call("invoke", new JsonObject { ["target"] = Id, ["method"] = "content_height", ["args"] = new JsonArray(width) }));
+        public void BeginDragFiles(string[] paths) => Aylis.Send("invoke", new JsonObject { ["target"] = Id, ["method"] = "begin_drag_files", ["args"] = new JsonArray(string.Join(";", paths)) });
     }
 
     /// <summary>Um Label de um form.</summary>
@@ -1208,6 +1289,7 @@ namespace App.Forms.AylisUi
         public bool Bold { get => Bool(GetProp("bold")); set => SetProp("bold", value); }
         public Color Color { get => Color.FromJson(GetProp("color")); set => SetProp("color", value.ToJson()); }
         public string Highlight { get => Text(GetProp("highlight")); set => SetProp("highlight", value); }
+        public HighlightMode HighlightMode { get => EnumNames.Of<HighlightMode>(GetProp("highlight_mode"), EnumNames.HighlightMode); set => SetProp("highlight_mode", EnumNames.HighlightMode[(int)value]); }
         public double LetterSpacing { get => Number(GetProp("letter_spacing")); set => SetProp("letter_spacing", value); }
         public TextCase TextCase { get => EnumNames.Of<TextCase>(GetProp("text_case"), EnumNames.TextCase); set => SetProp("text_case", EnumNames.TextCase[(int)value]); }
         public bool Markup { get => Bool(GetProp("markup")); set => SetProp("markup", value); }
@@ -1236,6 +1318,9 @@ namespace App.Forms.AylisUi
         public bool CanFocus { get => Bool(GetProp("can_focus")); set => SetProp("can_focus", value); }
         public bool Draggable { get => Bool(GetProp("draggable")); set => SetProp("draggable", value); }
         public bool AcceptsDrops { get => Bool(GetProp("accepts_drops")); set => SetProp("accepts_drops", value); }
+        public bool DropOutline { get => Bool(GetProp("drop_outline")); set => SetProp("drop_outline", value); }
+        public bool AcceptsFiles { get => Bool(GetProp("accepts_files")); set => SetProp("accepts_files", value); }
+        public bool CapturesZoomWheel { get => Bool(GetProp("captures_zoom_wheel")); set => SetProp("captures_zoom_wheel", value); }
         public string DragData { get => Text(GetProp("drag_data")); set => SetProp("drag_data", value); }
         public string DragLabel { get => Text(GetProp("drag_label")); set => SetProp("drag_label", value); }
         public AylisComponent? DragImage { get => GetRef("drag_image"); set => SetRef("drag_image", value); }
@@ -1256,6 +1341,7 @@ namespace App.Forms.AylisUi
         public double MaxHeight { get => Number(GetProp("max_height")); set => SetProp("max_height", value); }
         public SelfAlign SelfAlign { get => EnumNames.Of<SelfAlign>(GetProp("self_align"), EnumNames.SelfAlign); set => SetProp("self_align", EnumNames.SelfAlign[(int)value]); }
         public bool AutoSize { get => Bool(GetProp("auto_size")); set => SetProp("auto_size", value); }
+        public bool AutoWidth { get => Bool(GetProp("auto_width")); set => SetProp("auto_width", value); }
         public long ColumnSpan { get => (long)Number(GetProp("column_span")); set => SetProp("column_span", value); }
         public long GridRow { get => (long)Number(GetProp("grid_row")); set => SetProp("grid_row", value); }
         public long GridColumn { get => (long)Number(GetProp("grid_column")); set => SetProp("grid_column", value); }
@@ -1282,6 +1368,8 @@ namespace App.Forms.AylisUi
         public string TagString { get => Text(GetProp("tag_string")); set => SetProp("tag_string", value); }
         public string AccessibleName { get => Text(GetProp("accessible_name")); set => SetProp("accessible_name", value); }
         public AylisComponent? PopupMenu { get => GetRef("popup_menu"); set => SetRef("popup_menu", value); }
+        public AylisComponent? HoverCard { get => GetRef("hover_card"); set => SetRef("hover_card", value); }
+        public double HoverDelay { get => Number(GetProp("hover_delay")); set => SetProp("hover_delay", value); }
         public string OnClick { get => Text(GetProp("on_click")); set => SetProp("on_click", value); }
         public string OnDblClick { get => Text(GetProp("on_dbl_click")); set => SetProp("on_dbl_click", value); }
         public string OnLongPress { get => Text(GetProp("on_long_press")); set => SetProp("on_long_press", value); }
@@ -1301,8 +1389,14 @@ namespace App.Forms.AylisUi
         public string OnDragLeave { get => Text(GetProp("on_drag_leave")); set => SetProp("on_drag_leave", value); }
         public string OnDragDrop { get => Text(GetProp("on_drag_drop")); set => SetProp("on_drag_drop", value); }
         public string OnDragEnd { get => Text(GetProp("on_drag_end")); set => SetProp("on_drag_end", value); }
+        public string OnFilesEnter { get => Text(GetProp("on_files_enter")); set => SetProp("on_files_enter", value); }
+        public string OnFilesOver { get => Text(GetProp("on_files_over")); set => SetProp("on_files_over", value); }
+        public string OnFilesLeave { get => Text(GetProp("on_files_leave")); set => SetProp("on_files_leave", value); }
+        public string OnFilesDrop { get => Text(GetProp("on_files_drop")); set => SetProp("on_files_drop", value); }
         public double MinContentWidth() => Number(Aylis.Call("invoke", new JsonObject { ["target"] = Id, ["method"] = "min_content_width", ["args"] = new JsonArray() }));
         public double MaxContentWidth() => Number(Aylis.Call("invoke", new JsonObject { ["target"] = Id, ["method"] = "max_content_width", ["args"] = new JsonArray() }));
+        public double ContentHeight(double width) => Number(Aylis.Call("invoke", new JsonObject { ["target"] = Id, ["method"] = "content_height", ["args"] = new JsonArray(width) }));
+        public void BeginDragFiles(string[] paths) => Aylis.Send("invoke", new JsonObject { ["target"] = Id, ["method"] = "begin_drag_files", ["args"] = new JsonArray(string.Join(";", paths)) });
     }
 
     /// <summary>Um Layout de um form.</summary>
@@ -1333,6 +1427,9 @@ namespace App.Forms.AylisUi
         public bool CanFocus { get => Bool(GetProp("can_focus")); set => SetProp("can_focus", value); }
         public bool Draggable { get => Bool(GetProp("draggable")); set => SetProp("draggable", value); }
         public bool AcceptsDrops { get => Bool(GetProp("accepts_drops")); set => SetProp("accepts_drops", value); }
+        public bool DropOutline { get => Bool(GetProp("drop_outline")); set => SetProp("drop_outline", value); }
+        public bool AcceptsFiles { get => Bool(GetProp("accepts_files")); set => SetProp("accepts_files", value); }
+        public bool CapturesZoomWheel { get => Bool(GetProp("captures_zoom_wheel")); set => SetProp("captures_zoom_wheel", value); }
         public string DragData { get => Text(GetProp("drag_data")); set => SetProp("drag_data", value); }
         public string DragLabel { get => Text(GetProp("drag_label")); set => SetProp("drag_label", value); }
         public AylisComponent? DragImage { get => GetRef("drag_image"); set => SetRef("drag_image", value); }
@@ -1353,6 +1450,7 @@ namespace App.Forms.AylisUi
         public double MaxHeight { get => Number(GetProp("max_height")); set => SetProp("max_height", value); }
         public SelfAlign SelfAlign { get => EnumNames.Of<SelfAlign>(GetProp("self_align"), EnumNames.SelfAlign); set => SetProp("self_align", EnumNames.SelfAlign[(int)value]); }
         public bool AutoSize { get => Bool(GetProp("auto_size")); set => SetProp("auto_size", value); }
+        public bool AutoWidth { get => Bool(GetProp("auto_width")); set => SetProp("auto_width", value); }
         public long ColumnSpan { get => (long)Number(GetProp("column_span")); set => SetProp("column_span", value); }
         public long GridRow { get => (long)Number(GetProp("grid_row")); set => SetProp("grid_row", value); }
         public long GridColumn { get => (long)Number(GetProp("grid_column")); set => SetProp("grid_column", value); }
@@ -1379,6 +1477,8 @@ namespace App.Forms.AylisUi
         public string TagString { get => Text(GetProp("tag_string")); set => SetProp("tag_string", value); }
         public string AccessibleName { get => Text(GetProp("accessible_name")); set => SetProp("accessible_name", value); }
         public AylisComponent? PopupMenu { get => GetRef("popup_menu"); set => SetRef("popup_menu", value); }
+        public AylisComponent? HoverCard { get => GetRef("hover_card"); set => SetRef("hover_card", value); }
+        public double HoverDelay { get => Number(GetProp("hover_delay")); set => SetProp("hover_delay", value); }
         public string OnClick { get => Text(GetProp("on_click")); set => SetProp("on_click", value); }
         public string OnDblClick { get => Text(GetProp("on_dbl_click")); set => SetProp("on_dbl_click", value); }
         public string OnLongPress { get => Text(GetProp("on_long_press")); set => SetProp("on_long_press", value); }
@@ -1398,6 +1498,12 @@ namespace App.Forms.AylisUi
         public string OnDragLeave { get => Text(GetProp("on_drag_leave")); set => SetProp("on_drag_leave", value); }
         public string OnDragDrop { get => Text(GetProp("on_drag_drop")); set => SetProp("on_drag_drop", value); }
         public string OnDragEnd { get => Text(GetProp("on_drag_end")); set => SetProp("on_drag_end", value); }
+        public string OnFilesEnter { get => Text(GetProp("on_files_enter")); set => SetProp("on_files_enter", value); }
+        public string OnFilesOver { get => Text(GetProp("on_files_over")); set => SetProp("on_files_over", value); }
+        public string OnFilesLeave { get => Text(GetProp("on_files_leave")); set => SetProp("on_files_leave", value); }
+        public string OnFilesDrop { get => Text(GetProp("on_files_drop")); set => SetProp("on_files_drop", value); }
+        public double ContentHeight(double width) => Number(Aylis.Call("invoke", new JsonObject { ["target"] = Id, ["method"] = "content_height", ["args"] = new JsonArray(width) }));
+        public void BeginDragFiles(string[] paths) => Aylis.Send("invoke", new JsonObject { ["target"] = Id, ["method"] = "begin_drag_files", ["args"] = new JsonArray(string.Join(";", paths)) });
     }
 
     /// <summary>Um ListView de um form.</summary>
@@ -1428,6 +1534,9 @@ namespace App.Forms.AylisUi
         public bool CanFocus { get => Bool(GetProp("can_focus")); set => SetProp("can_focus", value); }
         public bool Draggable { get => Bool(GetProp("draggable")); set => SetProp("draggable", value); }
         public bool AcceptsDrops { get => Bool(GetProp("accepts_drops")); set => SetProp("accepts_drops", value); }
+        public bool DropOutline { get => Bool(GetProp("drop_outline")); set => SetProp("drop_outline", value); }
+        public bool AcceptsFiles { get => Bool(GetProp("accepts_files")); set => SetProp("accepts_files", value); }
+        public bool CapturesZoomWheel { get => Bool(GetProp("captures_zoom_wheel")); set => SetProp("captures_zoom_wheel", value); }
         public string DragData { get => Text(GetProp("drag_data")); set => SetProp("drag_data", value); }
         public string DragLabel { get => Text(GetProp("drag_label")); set => SetProp("drag_label", value); }
         public AylisComponent? DragImage { get => GetRef("drag_image"); set => SetRef("drag_image", value); }
@@ -1448,6 +1557,7 @@ namespace App.Forms.AylisUi
         public double MaxHeight { get => Number(GetProp("max_height")); set => SetProp("max_height", value); }
         public SelfAlign SelfAlign { get => EnumNames.Of<SelfAlign>(GetProp("self_align"), EnumNames.SelfAlign); set => SetProp("self_align", EnumNames.SelfAlign[(int)value]); }
         public bool AutoSize { get => Bool(GetProp("auto_size")); set => SetProp("auto_size", value); }
+        public bool AutoWidth { get => Bool(GetProp("auto_width")); set => SetProp("auto_width", value); }
         public long ColumnSpan { get => (long)Number(GetProp("column_span")); set => SetProp("column_span", value); }
         public long GridRow { get => (long)Number(GetProp("grid_row")); set => SetProp("grid_row", value); }
         public long GridColumn { get => (long)Number(GetProp("grid_column")); set => SetProp("grid_column", value); }
@@ -1474,6 +1584,8 @@ namespace App.Forms.AylisUi
         public string TagString { get => Text(GetProp("tag_string")); set => SetProp("tag_string", value); }
         public string AccessibleName { get => Text(GetProp("accessible_name")); set => SetProp("accessible_name", value); }
         public AylisComponent? PopupMenu { get => GetRef("popup_menu"); set => SetRef("popup_menu", value); }
+        public AylisComponent? HoverCard { get => GetRef("hover_card"); set => SetRef("hover_card", value); }
+        public double HoverDelay { get => Number(GetProp("hover_delay")); set => SetProp("hover_delay", value); }
         public string OnClick { get => Text(GetProp("on_click")); set => SetProp("on_click", value); }
         public string OnDblClick { get => Text(GetProp("on_dbl_click")); set => SetProp("on_dbl_click", value); }
         public string OnLongPress { get => Text(GetProp("on_long_press")); set => SetProp("on_long_press", value); }
@@ -1493,6 +1605,12 @@ namespace App.Forms.AylisUi
         public string OnDragLeave { get => Text(GetProp("on_drag_leave")); set => SetProp("on_drag_leave", value); }
         public string OnDragDrop { get => Text(GetProp("on_drag_drop")); set => SetProp("on_drag_drop", value); }
         public string OnDragEnd { get => Text(GetProp("on_drag_end")); set => SetProp("on_drag_end", value); }
+        public string OnFilesEnter { get => Text(GetProp("on_files_enter")); set => SetProp("on_files_enter", value); }
+        public string OnFilesOver { get => Text(GetProp("on_files_over")); set => SetProp("on_files_over", value); }
+        public string OnFilesLeave { get => Text(GetProp("on_files_leave")); set => SetProp("on_files_leave", value); }
+        public string OnFilesDrop { get => Text(GetProp("on_files_drop")); set => SetProp("on_files_drop", value); }
+        public double ContentHeight(double width) => Number(Aylis.Call("invoke", new JsonObject { ["target"] = Id, ["method"] = "content_height", ["args"] = new JsonArray(width) }));
+        public void BeginDragFiles(string[] paths) => Aylis.Send("invoke", new JsonObject { ["target"] = Id, ["method"] = "begin_drag_files", ["args"] = new JsonArray(string.Join(";", paths)) });
     }
 
     /// <summary>Um Panel de um form.</summary>
@@ -1537,6 +1655,9 @@ namespace App.Forms.AylisUi
         public bool CanFocus { get => Bool(GetProp("can_focus")); set => SetProp("can_focus", value); }
         public bool Draggable { get => Bool(GetProp("draggable")); set => SetProp("draggable", value); }
         public bool AcceptsDrops { get => Bool(GetProp("accepts_drops")); set => SetProp("accepts_drops", value); }
+        public bool DropOutline { get => Bool(GetProp("drop_outline")); set => SetProp("drop_outline", value); }
+        public bool AcceptsFiles { get => Bool(GetProp("accepts_files")); set => SetProp("accepts_files", value); }
+        public bool CapturesZoomWheel { get => Bool(GetProp("captures_zoom_wheel")); set => SetProp("captures_zoom_wheel", value); }
         public string DragData { get => Text(GetProp("drag_data")); set => SetProp("drag_data", value); }
         public string DragLabel { get => Text(GetProp("drag_label")); set => SetProp("drag_label", value); }
         public AylisComponent? DragImage { get => GetRef("drag_image"); set => SetRef("drag_image", value); }
@@ -1557,6 +1678,7 @@ namespace App.Forms.AylisUi
         public double MaxHeight { get => Number(GetProp("max_height")); set => SetProp("max_height", value); }
         public SelfAlign SelfAlign { get => EnumNames.Of<SelfAlign>(GetProp("self_align"), EnumNames.SelfAlign); set => SetProp("self_align", EnumNames.SelfAlign[(int)value]); }
         public bool AutoSize { get => Bool(GetProp("auto_size")); set => SetProp("auto_size", value); }
+        public bool AutoWidth { get => Bool(GetProp("auto_width")); set => SetProp("auto_width", value); }
         public long ColumnSpan { get => (long)Number(GetProp("column_span")); set => SetProp("column_span", value); }
         public long GridRow { get => (long)Number(GetProp("grid_row")); set => SetProp("grid_row", value); }
         public long GridColumn { get => (long)Number(GetProp("grid_column")); set => SetProp("grid_column", value); }
@@ -1582,6 +1704,8 @@ namespace App.Forms.AylisUi
         public string TagString { get => Text(GetProp("tag_string")); set => SetProp("tag_string", value); }
         public string AccessibleName { get => Text(GetProp("accessible_name")); set => SetProp("accessible_name", value); }
         public AylisComponent? PopupMenu { get => GetRef("popup_menu"); set => SetRef("popup_menu", value); }
+        public AylisComponent? HoverCard { get => GetRef("hover_card"); set => SetRef("hover_card", value); }
+        public double HoverDelay { get => Number(GetProp("hover_delay")); set => SetProp("hover_delay", value); }
         public string OnClick { get => Text(GetProp("on_click")); set => SetProp("on_click", value); }
         public string OnDblClick { get => Text(GetProp("on_dbl_click")); set => SetProp("on_dbl_click", value); }
         public string OnLongPress { get => Text(GetProp("on_long_press")); set => SetProp("on_long_press", value); }
@@ -1601,6 +1725,12 @@ namespace App.Forms.AylisUi
         public string OnDragLeave { get => Text(GetProp("on_drag_leave")); set => SetProp("on_drag_leave", value); }
         public string OnDragDrop { get => Text(GetProp("on_drag_drop")); set => SetProp("on_drag_drop", value); }
         public string OnDragEnd { get => Text(GetProp("on_drag_end")); set => SetProp("on_drag_end", value); }
+        public string OnFilesEnter { get => Text(GetProp("on_files_enter")); set => SetProp("on_files_enter", value); }
+        public string OnFilesOver { get => Text(GetProp("on_files_over")); set => SetProp("on_files_over", value); }
+        public string OnFilesLeave { get => Text(GetProp("on_files_leave")); set => SetProp("on_files_leave", value); }
+        public string OnFilesDrop { get => Text(GetProp("on_files_drop")); set => SetProp("on_files_drop", value); }
+        public double ContentHeight(double width) => Number(Aylis.Call("invoke", new JsonObject { ["target"] = Id, ["method"] = "content_height", ["args"] = new JsonArray(width) }));
+        public void BeginDragFiles(string[] paths) => Aylis.Send("invoke", new JsonObject { ["target"] = Id, ["method"] = "begin_drag_files", ["args"] = new JsonArray(string.Join(";", paths)) });
     }
 
     /// <summary>Um TabControl de um form.</summary>
@@ -1632,6 +1762,9 @@ namespace App.Forms.AylisUi
         public bool CanFocus { get => Bool(GetProp("can_focus")); set => SetProp("can_focus", value); }
         public bool Draggable { get => Bool(GetProp("draggable")); set => SetProp("draggable", value); }
         public bool AcceptsDrops { get => Bool(GetProp("accepts_drops")); set => SetProp("accepts_drops", value); }
+        public bool DropOutline { get => Bool(GetProp("drop_outline")); set => SetProp("drop_outline", value); }
+        public bool AcceptsFiles { get => Bool(GetProp("accepts_files")); set => SetProp("accepts_files", value); }
+        public bool CapturesZoomWheel { get => Bool(GetProp("captures_zoom_wheel")); set => SetProp("captures_zoom_wheel", value); }
         public string DragData { get => Text(GetProp("drag_data")); set => SetProp("drag_data", value); }
         public string DragLabel { get => Text(GetProp("drag_label")); set => SetProp("drag_label", value); }
         public AylisComponent? DragImage { get => GetRef("drag_image"); set => SetRef("drag_image", value); }
@@ -1652,6 +1785,7 @@ namespace App.Forms.AylisUi
         public double MaxHeight { get => Number(GetProp("max_height")); set => SetProp("max_height", value); }
         public SelfAlign SelfAlign { get => EnumNames.Of<SelfAlign>(GetProp("self_align"), EnumNames.SelfAlign); set => SetProp("self_align", EnumNames.SelfAlign[(int)value]); }
         public bool AutoSize { get => Bool(GetProp("auto_size")); set => SetProp("auto_size", value); }
+        public bool AutoWidth { get => Bool(GetProp("auto_width")); set => SetProp("auto_width", value); }
         public long ColumnSpan { get => (long)Number(GetProp("column_span")); set => SetProp("column_span", value); }
         public long GridRow { get => (long)Number(GetProp("grid_row")); set => SetProp("grid_row", value); }
         public long GridColumn { get => (long)Number(GetProp("grid_column")); set => SetProp("grid_column", value); }
@@ -1678,6 +1812,8 @@ namespace App.Forms.AylisUi
         public string TagString { get => Text(GetProp("tag_string")); set => SetProp("tag_string", value); }
         public string AccessibleName { get => Text(GetProp("accessible_name")); set => SetProp("accessible_name", value); }
         public AylisComponent? PopupMenu { get => GetRef("popup_menu"); set => SetRef("popup_menu", value); }
+        public AylisComponent? HoverCard { get => GetRef("hover_card"); set => SetRef("hover_card", value); }
+        public double HoverDelay { get => Number(GetProp("hover_delay")); set => SetProp("hover_delay", value); }
         public string OnClick { get => Text(GetProp("on_click")); set => SetProp("on_click", value); }
         public string OnDblClick { get => Text(GetProp("on_dbl_click")); set => SetProp("on_dbl_click", value); }
         public string OnLongPress { get => Text(GetProp("on_long_press")); set => SetProp("on_long_press", value); }
@@ -1697,12 +1833,19 @@ namespace App.Forms.AylisUi
         public string OnDragLeave { get => Text(GetProp("on_drag_leave")); set => SetProp("on_drag_leave", value); }
         public string OnDragDrop { get => Text(GetProp("on_drag_drop")); set => SetProp("on_drag_drop", value); }
         public string OnDragEnd { get => Text(GetProp("on_drag_end")); set => SetProp("on_drag_end", value); }
+        public string OnFilesEnter { get => Text(GetProp("on_files_enter")); set => SetProp("on_files_enter", value); }
+        public string OnFilesOver { get => Text(GetProp("on_files_over")); set => SetProp("on_files_over", value); }
+        public string OnFilesLeave { get => Text(GetProp("on_files_leave")); set => SetProp("on_files_leave", value); }
+        public string OnFilesDrop { get => Text(GetProp("on_files_drop")); set => SetProp("on_files_drop", value); }
+        public double ContentHeight(double width) => Number(Aylis.Call("invoke", new JsonObject { ["target"] = Id, ["method"] = "content_height", ["args"] = new JsonArray(width) }));
+        public void BeginDragFiles(string[] paths) => Aylis.Send("invoke", new JsonObject { ["target"] = Id, ["method"] = "begin_drag_files", ["args"] = new JsonArray(string.Join(";", paths)) });
     }
 
     /// <summary>Um TabItem de um form.</summary>
     public class TabItem(Aylis aylis, long id, string name) : AylisComponent(aylis, id, name)
     {
         public string Caption { get => Text(GetProp("caption")); set => SetProp("caption", value); }
+        public bool TabVisible { get => Bool(GetProp("tab_visible")); set => SetProp("tab_visible", value); }
         public string OnShow { get => Text(GetProp("on_show")); set => SetProp("on_show", value); }
         public double Left { get => Number(GetProp("left")); set => SetProp("left", value); }
         public double Top { get => Number(GetProp("top")); set => SetProp("top", value); }
@@ -1723,6 +1866,9 @@ namespace App.Forms.AylisUi
         public bool CanFocus { get => Bool(GetProp("can_focus")); set => SetProp("can_focus", value); }
         public bool Draggable { get => Bool(GetProp("draggable")); set => SetProp("draggable", value); }
         public bool AcceptsDrops { get => Bool(GetProp("accepts_drops")); set => SetProp("accepts_drops", value); }
+        public bool DropOutline { get => Bool(GetProp("drop_outline")); set => SetProp("drop_outline", value); }
+        public bool AcceptsFiles { get => Bool(GetProp("accepts_files")); set => SetProp("accepts_files", value); }
+        public bool CapturesZoomWheel { get => Bool(GetProp("captures_zoom_wheel")); set => SetProp("captures_zoom_wheel", value); }
         public string DragData { get => Text(GetProp("drag_data")); set => SetProp("drag_data", value); }
         public string DragLabel { get => Text(GetProp("drag_label")); set => SetProp("drag_label", value); }
         public AylisComponent? DragImage { get => GetRef("drag_image"); set => SetRef("drag_image", value); }
@@ -1743,6 +1889,7 @@ namespace App.Forms.AylisUi
         public double MaxHeight { get => Number(GetProp("max_height")); set => SetProp("max_height", value); }
         public SelfAlign SelfAlign { get => EnumNames.Of<SelfAlign>(GetProp("self_align"), EnumNames.SelfAlign); set => SetProp("self_align", EnumNames.SelfAlign[(int)value]); }
         public bool AutoSize { get => Bool(GetProp("auto_size")); set => SetProp("auto_size", value); }
+        public bool AutoWidth { get => Bool(GetProp("auto_width")); set => SetProp("auto_width", value); }
         public long ColumnSpan { get => (long)Number(GetProp("column_span")); set => SetProp("column_span", value); }
         public long GridRow { get => (long)Number(GetProp("grid_row")); set => SetProp("grid_row", value); }
         public long GridColumn { get => (long)Number(GetProp("grid_column")); set => SetProp("grid_column", value); }
@@ -1769,6 +1916,8 @@ namespace App.Forms.AylisUi
         public string TagString { get => Text(GetProp("tag_string")); set => SetProp("tag_string", value); }
         public string AccessibleName { get => Text(GetProp("accessible_name")); set => SetProp("accessible_name", value); }
         public AylisComponent? PopupMenu { get => GetRef("popup_menu"); set => SetRef("popup_menu", value); }
+        public AylisComponent? HoverCard { get => GetRef("hover_card"); set => SetRef("hover_card", value); }
+        public double HoverDelay { get => Number(GetProp("hover_delay")); set => SetProp("hover_delay", value); }
         public string OnClick { get => Text(GetProp("on_click")); set => SetProp("on_click", value); }
         public string OnDblClick { get => Text(GetProp("on_dbl_click")); set => SetProp("on_dbl_click", value); }
         public string OnLongPress { get => Text(GetProp("on_long_press")); set => SetProp("on_long_press", value); }
@@ -1788,6 +1937,12 @@ namespace App.Forms.AylisUi
         public string OnDragLeave { get => Text(GetProp("on_drag_leave")); set => SetProp("on_drag_leave", value); }
         public string OnDragDrop { get => Text(GetProp("on_drag_drop")); set => SetProp("on_drag_drop", value); }
         public string OnDragEnd { get => Text(GetProp("on_drag_end")); set => SetProp("on_drag_end", value); }
+        public string OnFilesEnter { get => Text(GetProp("on_files_enter")); set => SetProp("on_files_enter", value); }
+        public string OnFilesOver { get => Text(GetProp("on_files_over")); set => SetProp("on_files_over", value); }
+        public string OnFilesLeave { get => Text(GetProp("on_files_leave")); set => SetProp("on_files_leave", value); }
+        public string OnFilesDrop { get => Text(GetProp("on_files_drop")); set => SetProp("on_files_drop", value); }
+        public double ContentHeight(double width) => Number(Aylis.Call("invoke", new JsonObject { ["target"] = Id, ["method"] = "content_height", ["args"] = new JsonArray(width) }));
+        public void BeginDragFiles(string[] paths) => Aylis.Send("invoke", new JsonObject { ["target"] = Id, ["method"] = "begin_drag_files", ["args"] = new JsonArray(string.Join(";", paths)) });
     }
 
     /// <summary>O form frmCalculadora e os componentes dele (resolvidos ao abrir; cada janela tem a sua instância).</summary>

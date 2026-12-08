@@ -298,6 +298,21 @@ pub const GPU_CHOICES: [&str; 4] = ["Automática (a do sistema)", "Alto desempen
 /// [`present_modes`].
 pub const PRESENT_CHOICES: [&str; 3] = ["Janela (como os jogos)", "DirectComposition (como os navegadores)", "Sempre composta (fora do overlay)"];
 
+/// As escolhas do combo "Mistura (Direct2D)" (o `"blend_compositor"`), na ordem de
+/// [`aylis_core::gpu::BlendCompositor`]: o efeito do Direct2D (o padrão) e o shader do Aylis
+/// em Direct3D 11.
+pub const BLEND_CHOICES: [&str; 2] = ["Efeito do Direct2D", "Shader em Direct3D 11"];
+
+/// O que vai para o `.aylisproj` (`"blend_compositor"`) pela posição no combo: o padrão
+/// (o Direct2D) sai do arquivo.
+pub fn blend_value(index: usize) -> String {
+    use aylis_core::PropEnum;
+    match aylis_core::gpu::BlendCompositor::from_index(index).unwrap_or_default() {
+        aylis_core::gpu::BlendCompositor::Direct2d => String::new(),
+        other => other.name().to_string(),
+    }
+}
+
 /// Os modos de apresentar na ordem do combo.
 fn present_modes() -> [aylis_core::gpu::PresentMode; 3] {
     use aylis_core::gpu::PresentMode;
@@ -466,6 +481,19 @@ pub fn project_options(ui: &mut Ui, project: &Project, ide_locale: &str, on_ok: 
         "hint",
         "Janela: como os jogos, a menor latência em tela cheia. DirectComposition: como os navegadores, sempre pelo compositor do Windows.",
     );
+    // Quem junta as camadas com `blend_mode` ao fundo no Direct2D (o `"blend_compositor"`);
+    // cada form ainda pode ter o seu no Object Inspector.
+    let line = field(ui, d.body, "Mistura (Direct2D)");
+    let blend_now = {
+        use aylis_core::PropEnum;
+        BLEND_CHOICES[project.blend_compositor().index().min(BLEND_CHOICES.len() - 1)]
+    };
+    let blend = combo(ui, line, &BLEND_CHOICES, blend_now);
+    let _ = ui.set_prop(
+        blend,
+        "hint",
+        "Quem junta ao fundo as camadas com blend_mode no Windows. Direct3D 11: o shader do Aylis, quando o alvo é a placa de vídeo. Cada form pode ter o seu.",
+    );
     // Onde o Executar põe e roda o executável (ao lado das DLLs que o app precisa).
     let line = field(ui, d.body, "Pasta de saída");
     let out_dir = edit(ui, line, &project.output.dir);
@@ -585,6 +613,7 @@ pub fn project_options(ui: &mut Ui, project: &Project, ide_locale: &str, on_ok: 
             p.gpu = gpu_value(&gpu_text);
             let index = ui.get::<ComboBox>(present).map_or(0, |c| c.item_index.max(0) as usize);
             p.present = present_modes().get(index).copied().unwrap_or_default().name().to_string();
+            p.blend_compositor = blend_value(ui.get::<ComboBox>(blend).map_or(0, |c| c.item_index.max(0) as usize));
             p.output.dir = text_of(ui, out_dir).trim().to_string();
             p.output.name = text_of(ui, out_name).trim().trim_end_matches(".exe").to_string();
             p.output.bin = text_of(ui, out_bin).trim().to_string();
@@ -649,6 +678,18 @@ mod build_command_tests {
         assert_eq!(list[1].command, "Write-Host \"pronto\"");
         assert_eq!(list[2].command, "echo ok");
         assert_eq!(parse_build_commands(&build_commands_text(&list)), list);
+    }
+
+    /// O combo "Mistura (Direct2D)": o padrão sai do `.aylisproj`, o Direct3D grava `direct3d`,
+    /// e as escolhas seguem a ordem do `BlendCompositor`.
+    #[test]
+    fn the_blend_compositor_choice_maps_to_the_project_key() {
+        use aylis_core::PropEnum;
+        assert_eq!(blend_value(0), "");
+        assert_eq!(blend_value(1), "direct3d");
+        assert_eq!(blend_value(9), "", "fora da lista: o padrão");
+        assert_eq!(BLEND_CHOICES.len(), aylis_core::gpu::BlendCompositor::NAMES.len());
+        assert_eq!(aylis_core::gpu::BlendCompositor::from_name(&blend_value(1)), Some(aylis_core::gpu::BlendCompositor::Direct3d));
     }
 }
 

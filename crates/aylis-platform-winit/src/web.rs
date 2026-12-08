@@ -107,23 +107,10 @@ impl WebBackend {
         let whole = [aylis_core::RectF::new(0.0, 0.0, width.get() as f32 / scale, height.get() as f32 / scale)];
         let areas = parts.map_or(&whole[..], |(_, areas)| areas);
         let given = parts.map(|(_, areas)| areas);
-        ctx.save();
-        let _ = ctx.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
-        ctx.set_global_alpha(1.0);
-        ctx.begin_path();
-        for a in areas {
-            let (x, y, w, h) = pixels(a);
-            ctx.rect(x, y, w, h);
-        }
-        ctx.clip();
-        ctx.set_fill_style_str(&format!("rgb({},{},{})", background.r, background.g, background.b));
-        for a in areas {
-            let (x, y, w, h) = pixels(a);
-            ctx.fill_rect(x, y, w, h);
-        }
-        let _ = ctx.scale(s, s);
-        paint(&mut Canvas2d::new(ctx), given);
-        ctx.restore();
+        // As áreas com o fundo (opaco: o canvas da página não deixa ver o que está atrás) e a
+        // pintura, com a margem que guarda a beirada das curvas cortadas (`aylis_web::paint_areas`).
+        let opaque = Color::rgb(background.r, background.g, background.b);
+        aylis_web::paint_areas(ctx, scale, opaque, areas, |c: &mut Canvas2d<'_>| paint(c, given));
         Ok(())
     }
 }

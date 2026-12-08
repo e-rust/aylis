@@ -140,11 +140,18 @@ const REDUCE_ABOVE: f64 = 4.0;
 pub(crate) struct Reduced {
     version: u64,
     series: usize,
+    /// A soma das empilhadas de que a redução saiu ([`Stacks::tag`]); 0 nas outras.
+    stack: u64,
     /// Os extremos da série inteira (o eixo Y automático é o da série toda) e o menor
     /// positivo (o logarítmico).
     lo: f64,
     hi: f64,
     min_pos: f64,
+    /// No eixo de números (o misto com dispersão): o primeiro e o último X da série, ou `None`
+    /// se o X não cresce com o índice (aí a linha não é reduzida, e a entrada só guarda isso).
+    x_span: Option<(f64, f64)>,
+    /// Feita no eixo de números (trocar o tipo do gráfico muda o eixo sem mudar os dados).
+    numeric: bool,
     /// A faixa de índices, as colunas e a janela do zoom da última redução, e os índices
     /// escolhidos.
     range: (usize, usize),
@@ -181,9 +188,125 @@ fn summary(values: &[f64]) -> (f64, f64, f64) {
     (lo, hi, min_pos)
 }
 
-/// Os índices de `values[first..=last]` que ficam, `columns` colunas, `column(i)` dizendo a
-/// coluna de cada índice (crescente).
-fn reduce(values: &[f64], first: usize, last: usize, columns: usize, column: impl Fn(usize) -> usize) -> Vec<usize> {
+/// As séries empilhadas somadas ponto a ponto: o topo de cada uma em cada índice (a base é o
+/// topo menos o valor). Refeita só quando os dados mudam ou quando muda quem está escondido ou
+/// em que eixo: com milhões de pontos, somar a cada quadro (num mapa por índice) custava mais
+/// que o desenho reduzido.
+pub(crate) struct Stacks {
+    version: u64,
+    /// (escondida, no eixo da direita) de cada série: a soma depende disso.
+    key: Vec<(bool, bool)>,
+    /// Um resumo da `key`: a redução guardada de uma série empilhada vale só para esta soma.
+    tag: u64,
+    /// O topo de cada série em cada índice; vazio nas escondidas.
+    tops: Vec<Vec<f64>>,
+    /// O menor e o maior (dos topos e das bases) e o menor positivo de cada série.
+    extremes: Vec<(f64, f64, f64)>,
+}
+
+/// A soma das empilhadas (do cache, se os dados e as séries visíveis são os mesmos). Na
+/// animação os valores mudam a cada quadro: soma sem guardar. Positivos e negativos se
+/// empilham separados, e cada eixo Y tem a sua pilha.
+fn stacks(chart: &Chart, data: &[Series], animating: bool) -> std::rc::Rc<Stacks> {
+    let key: Vec<(bool, bool)> = data.iter().map(|s| (s.hidden, s.right_axis)).collect();
+    if !animating {
+        if let Some(s) = chart.stacks.borrow().as_ref().filter(|s| s.version == chart.data_version && s.key == key) {
+            return s.clone();
+        }
+    }
+    let n = data.iter().map(|s| s.values.len()).max().unwrap_or(0);
+    // [eixo da direita][negativos]: os acumulados, criados só os usados.
+    let mut acc: [[Vec<f64>; 2]; 2] = Default::default();
+    let mut tops = Vec::with_capacity(data.len());
+    let mut extremes = Vec::with_capacity(data.len());
+    for s in data {
+        if s.hidden {
+            tops.push(Vec::new());
+            extremes.push((f64::MAX, f64::MIN, f64::MAX));
+            continue;
+        }
+        let [pos, neg] = &mut acc[usize::from(s.right_axis)];
+        if pos.is_empty() {
+            pos.resize(n, 0.0);
+            neg.resize(n, 0.0);
+        }
+        let mut top = Vec::with_capacity(s.values.len());
+        let (mut lo, mut hi, mut min_pos) = (f64::MAX, f64::MIN, f64::MAX);
+        for (i, &v) in s.values.iter().enumerate() {
+            let a = if v >= 0.0 { &mut pos[i] } else { &mut neg[i] };
+            let base = *a;
+            *a += v;
+            for y in [base, *a] {
+                lo = lo.min(y);
+                hi = hi.max(y);
+                if y > 0.0 {
+                    min_pos = min_pos.min(y);
+                }
+            }
+            top.push(*a);
+        }
+        tops.push(top);
+        extremes.push((lo, hi, min_pos));
+    }
+    let tag = {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (chart.data_version, &key).hash(&mut h);
+        // 0 é o "não empilhada" do [`Reduced::stack`].
+        h.finish().max(1)
+    };
+    let stacks = std::rc::Rc::new(Stacks { version: chart.data_version, key, tag, tops, extremes });
+    if !animating {
+        *chart.stacks.borrow_mut() = Some(stacks.clone());
+    }
+    stacks
+}
+
+/// O primeiro e o último X de uma série no eixo de números (o `x` de cada ponto ou, sem ele, o
+/// índice), se o X cresce com o índice: só aí a linha pode ser reduzida por pixel (a janela vira
+/// uma busca binária e cada coluna de pixel é uma faixa de índices). `None` fora de ordem.
+fn x_span(x: &[f64], len: usize) -> Option<(f64, f64)> {
+    if len == 0 {
+        return None;
+    }
+    if x.is_empty() {
+        return Some((0.0, (len - 1) as f64));
+    }
+    let x = x.get(..len)?;
+    (x.iter().all(|v| v.is_finite()) && x.windows(2).all(|w| w[0] <= w[1])).then(|| (x[0], x[len - 1]))
+}
+
+/// Duas listas de índices em ordem crescente numa só, sem repetir.
+fn merge(a: &[usize], b: &[usize]) -> Vec<usize> {
+    let mut out = Vec::with_capacity(a.len() + b.len());
+    let (mut i, mut j) = (0, 0);
+    while i < a.len() || j < b.len() {
+        let next = if j >= b.len() || (i < a.len() && a[i] <= b[j]) {
+            i += 1;
+            a[i - 1]
+        } else {
+            j += 1;
+            b[j - 1]
+        };
+        if out.last() != Some(&next) {
+            out.push(next);
+        }
+    }
+    out
+}
+
+/// Uma série a reduzir por pixel depois de saber o eixo X: onde ela está em `series_pts`, o
+/// índice dela, os extremos da série inteira e o primeiro e o último X (no eixo de números).
+struct Pending {
+    at: usize,
+    series: usize,
+    extremes: (f64, f64, f64),
+    x_span: (f64, f64),
+}
+
+/// Os índices de `first..=last` que ficam, `columns` colunas, `value(i)` o valor de cada
+/// índice e `column(i)` a coluna dele (crescente).
+fn reduce(value: impl Fn(usize) -> f64, first: usize, last: usize, columns: usize, column: impl Fn(usize) -> usize) -> Vec<usize> {
     let mut picked = Vec::with_capacity(columns * 4 + 2);
     let flush = |b: &mut [usize; 4], picked: &mut Vec<usize>| {
         b.sort_unstable();
@@ -196,20 +319,25 @@ fn reduce(values: &[f64], first: usize, last: usize, columns: usize, column: imp
     // O primeiro, o menor, o maior e o último da coluna atual.
     let mut bucket = [first; 4];
     let mut current = column(first);
+    // O menor e o maior valor da coluna (sem recalcular o `value` deles a cada índice).
+    let (mut lo, mut hi) = (value(first), value(first));
     for i in first + 1..=last {
         let c = column(i);
+        let v = value(i);
         if c != current {
             flush(&mut bucket, &mut picked);
             bucket = [i; 4];
+            (lo, hi) = (v, v);
             current = c;
             continue;
         }
-        let v = values[i];
-        if v < values[bucket[1]] {
+        if v < lo {
             bucket[1] = i;
+            lo = v;
         }
-        if v > values[bucket[2]] {
+        if v > hi {
             bucket[2] = i;
+            hi = v;
         }
         bucket[3] = i;
     }
@@ -236,24 +364,59 @@ pub(super) fn paint(chart: &Chart, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, 
     // redução por pixel na janela do zoom; aqui, só os extremos da série inteira. Na animação
     // (os valores mudam a cada quadro), sem guardar.
     let animating = !chart.anim_from.borrow().is_empty();
-    // No eixo de datas, só com todas as datas lá e em ordem (o X cresce com o índice).
-    let reducible = !legacy_x && !numeric && !stacked(kind) && times_info.as_ref().is_none_or(|t| t.ordered);
-    // (posição em `series_pts`, a série, os extremos)
-    let mut pending: Vec<(usize, usize, (f64, f64, f64))> = Vec::new();
+    // Empilhados: cada série começa onde as de baixo (no mesmo eixo) terminaram, positivos e
+    // negativos separados. A soma é refeita só por versão dos dados (`stacks`).
+    let stack = stacked(kind).then(|| stacks(chart, data, animating));
+    // O X tem de crescer com o índice: no eixo de datas, todas as datas lá e em ordem; no de
+    // números (o misto com dispersão), o `x` da série em ordem (conferido em `x_span`).
+    let reducible = !legacy_x && times_info.as_ref().is_none_or(|t| t.ordered);
+    let mut pending: Vec<Pending> = Vec::new();
     for (si, s) in data.iter().enumerate() {
         if s.hidden || (legacy_x && si == 0) {
             continue;
         }
         let draw = draw_of(kind, s);
-        if reducible && matches!(draw, Draw::Line | Draw::Area) && s.values.len() as f64 > REDUCE_ABOVE * area.width.max(1.0) as f64 && times.is_none_or(|t| s.values.len() <= t.len()) {
+        // A linha e a área (e, empilhadas, as barras: a pilha inteira é desenhada por coluna).
+        let shape = matches!(draw, Draw::Line | Draw::Area) || (stack.is_some() && draw == Draw::Bar);
+        let fits = times.is_none_or(|t| s.values.len() <= t.len()) && (!numeric || s.x.is_empty() || s.x.len() >= s.values.len());
+        if reducible && shape && fits && s.values.len() as f64 > REDUCE_ABOVE * area.width.max(1.0) as f64 {
+            if let Some(st) = &stack {
+                pending.push(Pending { at: series_pts.len(), series: si, extremes: st.extremes[si], x_span: (0.0, 0.0) });
+                series_pts.push((si, draw, Vec::new()));
+                continue;
+            }
             let cached = (!animating)
-                .then(|| chart.reduced.borrow().iter().find(|r| r.version == chart.data_version && r.series == si).map(|r| (r.lo, r.hi, r.min_pos)))
+                .then(|| {
+                    chart.reduced.borrow().iter().find(|r| r.version == chart.data_version && r.series == si && r.stack == 0 && r.numeric == numeric).map(|r| ((r.lo, r.hi, r.min_pos), r.x_span))
+                })
                 .flatten();
-            let extremes = cached.unwrap_or_else(|| summary(&s.values));
-            pending.push((series_pts.len(), si, extremes));
-            series_pts.push((si, draw, Vec::new()));
-            continue;
+            let (extremes, span) = cached.unwrap_or_else(|| (summary(&s.values), if numeric { x_span(&s.x, s.values.len()) } else { Some((0.0, 0.0)) }));
+            if let Some(span) = span {
+                pending.push(Pending { at: series_pts.len(), series: si, extremes, x_span: span });
+                series_pts.push((si, draw, Vec::new()));
+                continue;
+            }
+            // O X fora de ordem: ponto por ponto, como antes. Guardado, para não conferir a
+            // série inteira de novo a cada quadro.
+            if cached.is_none() && !animating {
+                let (lo, hi, min_pos) = extremes;
+                chart.reduced.borrow_mut().push(Reduced {
+                    version: chart.data_version,
+                    series: si,
+                    stack: 0,
+                    lo,
+                    hi,
+                    min_pos,
+                    x_span: None,
+                    numeric,
+                    range: (0, 0),
+                    columns: 0,
+                    window: (0, 0),
+                    picked: Vec::new(),
+                });
+            }
         }
+        let tops = stack.as_ref().map(|st| st.tops[si].as_slice());
         let pts = s
             .values
             .iter()
@@ -268,25 +431,13 @@ pub(super) fn paint(chart: &Chart, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, 
                 } else {
                     i as f64
                 };
-                Some(Point { index: i, x, y: *v, base: 0.0 })
+                Some(match tops {
+                    Some(t) => Point { index: i, x, y: t[i], base: t[i] - v },
+                    None => Point { index: i, x, y: *v, base: 0.0 },
+                })
             })
             .collect();
         series_pts.push((si, draw, pts));
-    }
-    // Empilhar: cada série começa onde as de baixo (no mesmo eixo) terminaram; positivos
-    // e negativos separados.
-    if stacked(kind) {
-        let mut pos: std::collections::HashMap<(bool, usize), f64> = Default::default();
-        let mut neg: std::collections::HashMap<(bool, usize), f64> = Default::default();
-        for (si, _, pts) in series_pts.iter_mut() {
-            let right = data[*si].right_axis;
-            for p in pts.iter_mut() {
-                let acc = if p.y >= 0.0 { pos.entry((right, p.index)).or_insert(0.0) } else { neg.entry((right, p.index)).or_insert(0.0) };
-                p.base = *acc;
-                *acc += p.y;
-                p.y = *acc;
-            }
-        }
     }
     // As faixas de cada eixo.
     let range = |right: bool| {
@@ -310,12 +461,13 @@ pub(super) fn paint(chart: &Chart, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, 
             }
         }
         // As linhas reduzidas: os extremos da série inteira (a área vai até o zero).
-        for &(at, si, (l, h, m)) in &pending {
-            if data[si].right_axis != right {
+        for p in &pending {
+            let (l, h, m) = p.extremes;
+            if data[p.series].right_axis != right {
                 continue;
             }
             any = true;
-            let area_base = if series_pts[at].1 == Draw::Area { 0.0 } else { l };
+            let area_base = if series_pts[p.at].1 == Draw::Area { 0.0 } else { l };
             lo = lo.min(l).min(area_base);
             hi = hi.max(h).max(area_base);
             min_pos = min_pos.min(m);
@@ -336,7 +488,12 @@ pub(super) fn paint(chart: &Chart, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, 
 
     // O eixo X.
     let x_axis = if numeric || legacy_x {
-        let (lo, hi) = series_pts.iter().flat_map(|(_, _, p)| p.iter().map(|p| p.x)).fold((f64::MAX, f64::MIN), |(a, b), x| (a.min(x), b.max(x)));
+        // As linhas reduzidas entram pelo primeiro e o último X (os pontos saem depois).
+        let (lo, hi) = series_pts
+            .iter()
+            .flat_map(|(_, _, p)| p.iter().map(|p| p.x))
+            .chain(pending.iter().flat_map(|p| [p.x_span.0, p.x_span.1]))
+            .fold((f64::MAX, f64::MIN), |(a, b), x| (a.min(x), b.max(x)));
         let (lo, hi) = if lo > hi { (0.0, 1.0) } else { (lo, hi) };
         // Uma folga nas pontas: os pontos (e as bolhas) não ficam em cima da borda.
         let pad = (hi - lo).max(1e-9) * if kind == ChartKind::Bubble { 0.12 } else { 0.05 };
@@ -355,57 +512,94 @@ pub(super) fn paint(chart: &Chart, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, 
         chart.window.set(window);
         *chart.published_range.borrow_mut() = None;
     }
-    // As linhas enormes: os pontos da janela do zoom, reduzidos por coluna de pixel (a área
+    // As séries enormes: os pontos da janela do zoom, reduzidos por coluna de pixel (a área
     // é mais larga que o desenho: a coluna nunca é mais grossa que um pixel). No eixo de
-    // categorias o X é o índice; no de datas, a data do rótulo (em ordem: a janela vira uma
-    // busca binária).
+    // categorias o X é o índice; no de datas, a data do rótulo; no de números, o `x` do ponto
+    // (nos dois, em ordem: a janela vira uma busca binária). Empilhada, a redução é do topo e
+    // da base (a borda de baixo da área e da barra é a série de baixo).
     if !pending.is_empty() {
         let (w0, w1) = chart.window.get();
         let span = (w1 - w0).max(1e-6);
         let total = n.max(1) as f64;
         let columns = (area.width.ceil() as usize).max(1);
-        // A fração do eixo X (0 a 1) de cada índice.
-        let frac = |i: usize| -> f64 {
-            match (x_axis, times) {
-                (XAxis::Time(lo, hi), Some(t)) => (t[i].unwrap_or(lo) - lo) / (hi - lo).max(1e-12),
-                _ => (i as f64 + 0.5) / total,
-            }
-        };
         let window_bits = (w0.to_bits(), w1.to_bits());
         let mut cache = chart.reduced.borrow_mut();
         cache.retain(|r| r.version == chart.data_version);
-        for &(at, si, (lo, hi, min_pos)) in &pending {
-            let values = &data[si].values;
+        for p in &pending {
+            let (si, (lo, hi, min_pos)) = (p.series, p.extremes);
+            let s = &data[si];
+            let values = &s.values;
             let len = values.len();
+            // O X de cada índice (no modo do eixo) e a fração dele no eixo (0 a 1).
+            let x_of = |i: usize| -> f64 {
+                if numeric {
+                    s.x.get(i).copied().unwrap_or(i as f64)
+                } else {
+                    times.and_then(|t| t[i]).unwrap_or(i as f64)
+                }
+            };
+            let frac = |i: usize| -> f64 {
+                match (x_axis, times) {
+                    (XAxis::Time(lo, hi), Some(t)) => (t[i].unwrap_or(lo) - lo) / (hi - lo).max(1e-12),
+                    (XAxis::Value(lo, hi), _) => (x_of(i) - lo) / (hi - lo).max(1e-12),
+                    _ => (i as f64 + 0.5) / total,
+                }
+            };
             // A faixa à vista, com um ponto a mais de cada lado (a linha chega até a borda).
-            let (first, last) = match (x_axis, times) {
-                (XAxis::Time(..), Some(_)) => {
+            let (first, last) = match x_axis {
+                XAxis::Time(..) | XAxis::Value(..) => {
                     let first = partition(len, |i| frac(i) < w0).saturating_sub(1);
                     let last = partition(len, |i| frac(i) <= w1).min(len - 1).max(first);
                     (first, last)
                 }
-                _ => {
+                XAxis::Category(_) => {
                     let first = ((w0 * total - 0.5).floor() as isize - 1).clamp(0, len as isize - 1) as usize;
                     let last = ((w1 * total - 0.5).ceil() as isize + 1).clamp(first as isize, len as isize - 1) as usize;
                     (first, last)
                 }
             };
             let column = |i: usize| (((frac(i) - w0) / span * columns as f64).floor().max(0.0) as usize).min(columns - 1);
+            let tops = stack.as_ref().map(|st| st.tops[si].as_slice());
+            let tag = stack.as_ref().map_or(0, |st| st.tag);
             let reuse = if animating {
                 None
             } else {
-                cache.iter().find(|r| r.series == si && r.range == (first, last) && r.columns == columns && r.window == window_bits).map(|r| r.picked.clone())
+                cache
+                    .iter()
+                    .find(|r| r.series == si && r.stack == tag && r.numeric == numeric && r.range == (first, last) && r.columns == columns && r.window == window_bits)
+                    .map(|r| r.picked.clone())
             };
             let picked = reuse.unwrap_or_else(|| {
-                let picked = reduce(values, first, last, columns, column);
+                let picked = match tops {
+                    Some(t) => merge(&reduce(|i| t[i], first, last, columns, &column), &reduce(|i| t[i] - values[i], first, last, columns, &column)),
+                    None => reduce(|i| values[i], first, last, columns, &column),
+                };
                 if !animating {
                     cache.retain(|r| r.series != si);
-                    cache.push(Reduced { version: chart.data_version, series: si, lo, hi, min_pos, range: (first, last), columns, window: window_bits, picked: picked.clone() });
+                    cache.push(Reduced {
+                        version: chart.data_version,
+                        series: si,
+                        stack: tag,
+                        lo,
+                        hi,
+                        min_pos,
+                        x_span: Some(p.x_span),
+                        numeric,
+                        range: (first, last),
+                        columns,
+                        window: window_bits,
+                        picked: picked.clone(),
+                    });
                 }
                 picked
             });
-            let x_of = |i: usize| times.and_then(|t| t[i]).unwrap_or(i as f64);
-            series_pts[at].2 = picked.into_iter().map(|i| Point { index: i, x: x_of(i), y: values[i], base: 0.0 }).collect();
+            series_pts[p.at].2 = picked
+                .into_iter()
+                .map(|i| match tops {
+                    Some(t) => Point { index: i, x: x_of(i), y: t[i], base: t[i] - values[i] },
+                    None => Point { index: i, x: x_of(i), y: values[i], base: 0.0 },
+                })
+                .collect();
         }
     }
     let reduced_any = !pending.is_empty();

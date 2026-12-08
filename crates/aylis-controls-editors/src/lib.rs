@@ -10,6 +10,6 @@ mod paintbox;
 
 pub use animated_text::{AnimatedText, TEXT_EFFECT};
 pub use editors::{AngleDial, EasingEditor, ShadowEditor, TimingEditor};
-pub use paintbox::{Bitmap, IMAGE_SIZE, ImageSize, PaintCanvas, PaintTool};
+pub use paintbox::{Bitmap, COLOR_PICK, ColorPick, IMAGE_SIZE, ImageSize, PAINT_CURSOR, PaintCanvas, PaintCursor, PaintTool};
 
 pub(crate) use aylis_core::leaf_control;

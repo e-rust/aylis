@@ -725,6 +725,58 @@ impl App {
         });
         self.ui.window_drag_over(form, over);
     }
+
+    /// O mesmo no Linux, no X11: o gerenciador de janelas move a janela (a barra do sistema, ou
+    /// o `StartDrag` da barra própria, pelo `_NET_WM_MOVERESIZE`) e o app só recebe o `Moved`;
+    /// o botão apertado (`XQueryPointer`) diz que é o arrasto do usuário, e não uma mudança de
+    /// lugar pelo app. O gerenciador segura o mouse até soltar, e o soltar não chega ao app: um
+    /// timer curto confere o botão só enquanto o arrasto dura ([`watch_window_drag_release`]).
+    /// No Wayland não há como: o compositor não diz ao cliente onde está a janela nem o mouse
+    /// durante o `xdg_toplevel.move` (limitação documentada).
+    #[cfg(all(target_os = "linux", not(target_os = "android")))]
+    pub(crate) fn window_drag_over(&mut self, index: usize) {
+        let Some(w) = self.windows.get(index).filter(|w| !w.is_extra()) else { return };
+        let form = w.form;
+        if !matches!(self.ui.get_prop(form, "dockable"), Ok(PropValue::Bool(true))) {
+            return;
+        }
+        let Some((x, y, true)) = crate::desktop::x11_pointer() else { return };
+        let over = crate::desktop::x11_form_below(x, y, form).and_then(|below| {
+            let i = self.windows.iter().position(|o| o.form == below && !o.is_extra())?;
+            let at = self.windows[i].window.inner_position().ok()?;
+            let local = (x as f64 - at.x as f64, y as f64 - at.y as f64);
+            Some((below, self.window_to_form(i, local.0, local.1, self.input_scale(i))))
+        });
+        self.ui.window_drag_over(form, over);
+        if !LINUX_WINDOW_DRAG.with(|d| d.replace(Some(form))).is_some_and(|f| f == form) {
+            self.ui.set_timeout(WINDOW_DRAG_POLL_MS, move |ui| watch_window_drag_release(ui, form));
+        }
+    }
+}
+
+/// A cada quanto o botão é conferido durante o arrasto da janela no X11 (o timer só existe
+/// enquanto o botão estiver apertado).
+#[cfg(all(target_os = "linux", not(target_os = "android")))]
+const WINDOW_DRAG_POLL_MS: u64 = 50;
+
+#[cfg(all(target_os = "linux", not(target_os = "android")))]
+thread_local! {
+    /// O form `dockable` cuja janela o usuário arrasta agora no X11 (o timer da soltura vigia).
+    static LINUX_WINDOW_DRAG: std::cell::Cell<Option<ComponentId>> = const { std::cell::Cell::new(None) };
+}
+
+/// O botão ainda apertado: confere de novo daqui a pouco. Solto (ou sem como saber): o
+/// arrasto acabou, e o destino sob o mouse recebe o form (`window_drag_end`).
+#[cfg(all(target_os = "linux", not(target_os = "android")))]
+fn watch_window_drag_release(ui: &mut Ui, form: ComponentId) {
+    if crate::desktop::x11_pointer().is_some_and(|(_, _, down)| down) && ui.contains(form) {
+        ui.set_timeout(WINDOW_DRAG_POLL_MS, move |ui| watch_window_drag_release(ui, form));
+        return;
+    }
+    LINUX_WINDOW_DRAG.with(|d| d.set(None));
+    if ui.contains(form) {
+        ui.window_drag_end(form);
+    }
 }
 
 impl App {

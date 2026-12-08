@@ -35,7 +35,14 @@ const MAX_MESSAGE: u64 = 64 * 1024;
 
 /// Para onde vão os argumentos que chegam: o `Poster` do `Ui` (depois do `run`) ou, antes dele,
 /// a fila.
-static INBOX: Mutex<(Option<aylis_core::Poster>, Vec<Vec<String>>)> = Mutex::new((None, Vec::new()));
+static INBOX: Mutex<(Option<aylis_core::Poster>, Vec<Arrival>)> = Mutex::new((None, Vec::new()));
+
+/// O que chega de outra abertura: os argumentos e o token de ativação dela (no Wayland).
+type Arrival = (Vec<String>, Option<String>);
+
+/// A marca do token de ativação no começo do pedido (antes dos argumentos): caracteres de
+/// controle com que uma linha de comando não começa; o token termina no primeiro NUL.
+const TOKEN_MARK: &str = "\u{1}aylis-activation-token\u{1}";
 
 /// O canal servido por este processo (para a soltura acordar quem espera nele).
 static SERVED: Mutex<Option<u64>> = Mutex::new(None);
@@ -142,19 +149,19 @@ pub fn release_single_instance() {
 /// saem agora.
 pub(crate) fn attach(poster: aylis_core::Poster) {
     let Ok(mut inbox) = INBOX.lock() else { return };
-    for args in std::mem::take(&mut inbox.1) {
-        poster.post(move |ui| ui.fire_second_instance(args));
+    for (args, token) in std::mem::take(&mut inbox.1) {
+        poster.post(move |ui| ui.fire_second_instance_with_token(args, token));
     }
     inbox.0 = Some(poster);
 }
 
 /// Chegaram os argumentos de outra abertura.
 fn deliver(text: &str) {
-    let args: Vec<String> = if text.is_empty() { Vec::new() } else { text.split('\0').map(str::to_string).collect() };
+    let (args, token) = decode_message(text);
     let Ok(mut inbox) = INBOX.lock() else { return };
     match &inbox.0 {
-        Some(poster) => poster.post(move |ui| ui.fire_second_instance(args)),
-        None => inbox.1.push(args),
+        Some(poster) => poster.post(move |ui| ui.fire_second_instance_with_token(args, token)),
+        None => inbox.1.push((args, token)),
     }
 }
 
@@ -171,6 +178,40 @@ fn hash(bytes: &[u8]) -> u64 {
 /// Os argumentos como vão pelo canal: separados por NUL (que um argumento não tem).
 fn encode(args: &[String]) -> String {
     args.join("\0")
+}
+
+/// O pedido inteiro: o token de ativação desta abertura, quando há ([`TOKEN_MARK`], o token e
+/// um NUL), e os argumentos.
+#[cfg_attr(windows, allow(dead_code))]
+fn encode_message(args: &[String], token: Option<&str>) -> String {
+    match token.map(str::trim).filter(|t| !t.is_empty() && !t.contains('\0')) {
+        Some(token) => format!("{TOKEN_MARK}{token}\0{}", encode(args)),
+        None => encode(args),
+    }
+}
+
+/// Separa o token de ativação (se veio) dos argumentos. Sem a marca, o pedido é só a lista.
+fn decode_message(text: &str) -> Arrival {
+    let (token, rest) = match text.strip_prefix(TOKEN_MARK) {
+        Some(tail) => match tail.split_once('\0') {
+            Some((token, rest)) => (Some(token.to_string()), rest),
+            None => (Some(tail.to_string()), ""),
+        },
+        None => (None, text),
+    };
+    let args = if rest.is_empty() { Vec::new() } else { rest.split('\0').map(str::to_string).collect() };
+    (args, token.filter(|t| !t.trim().is_empty()))
+}
+
+/// O token de ativação com que esta abertura começou (no Wayland, o `XDG_ACTIVATION_TOKEN`:
+/// quem abriu o app deu o direito de ativar uma janela), para a primeira vir para a frente com
+/// ele. Fora do Linux, nenhum.
+#[cfg_attr(not(all(target_os = "linux", not(target_os = "android"))), allow(dead_code))]
+fn own_activation_token() -> Option<String> {
+    #[cfg(all(target_os = "linux", not(target_os = "android")))]
+    return std::env::var("XDG_ACTIVATION_TOKEN").ok().filter(|t| !t.trim().is_empty());
+    #[allow(unreachable_code)]
+    None
 }
 
 /// Lê um pedido do canal (até o limite).
@@ -394,7 +435,9 @@ mod platform {
         let path = socket(channel);
         for _ in 0..60 {
             match UnixStream::connect(&path) {
-                Ok(mut stream) => return stream.write_all(encode(args).as_bytes()).is_ok(),
+                // No Wayland, o token desta abertura vai junto: a primeira usa para vir para a
+                // frente (sem ele, o compositor só marca a janela).
+                Ok(mut stream) => return stream.write_all(encode_message(args, own_activation_token().as_deref()).as_bytes()).is_ok(),
                 Err(_) => std::thread::sleep(std::time::Duration::from_millis(50)),
             }
         }
@@ -414,6 +457,23 @@ mod tests {
         assert_eq!(back, args);
         assert_eq!(hash(b"app|user"), hash(b"app|user"));
         assert_ne!(hash(b"app|user"), hash(b"app|outro"));
+        // Sem token, o pedido é só a lista (como antes).
+        assert_eq!(encode_message(&args, None), text);
+        assert_eq!(decode_message(&text), (args.clone(), None));
+    }
+
+    /// O token de ativação da segunda abertura (Wayland) vai à frente dos argumentos e volta
+    /// separado; os argumentos chegam inteiros, mesmo a lista vazia.
+    #[test]
+    fn the_activation_token_goes_with_the_arguments() {
+        let args = vec!["--abrir".to_string(), "a b.txt".to_string()];
+        let text = encode_message(&args, Some("gnome-shell/aylis/1234_TIME5678"));
+        assert_eq!(decode_message(&text), (args, Some("gnome-shell/aylis/1234_TIME5678".to_string())));
+        assert_eq!(decode_message(&encode_message(&[], Some("t"))), (Vec::new(), Some("t".to_string())));
+        // Token vazio (ou com NUL) não vai.
+        assert_eq!(encode_message(&["x".to_string()], Some("  ")), "x");
+        assert_eq!(encode_message(&["x".to_string()], Some("a\0b")), "x");
+        assert_eq!(decode_message("x"), (vec!["x".to_string()], None));
     }
 
     /// O identificador do app nos dois processos do teste abaixo (único por rodada).

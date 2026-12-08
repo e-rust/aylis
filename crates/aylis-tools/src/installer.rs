@@ -151,6 +151,7 @@ pub fn installer_ide(options: &Options) -> Result<PathBuf, String> {
     if !options.skip_build {
         println!("▶ compilando em release: aylis-ide, aylis-host, aylis-tool");
         let mut cmd = Command::new("cargo");
+        crate::process::without_package_env(&mut cmd);
         cmd.args(["build", "--release"]).current_dir(&root);
         for (package, _) in BINARIES {
             cmd.args(["-p", package]);

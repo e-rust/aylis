@@ -1087,7 +1087,12 @@ pub fn ide_tools() -> Vec<Value> {
         tool("targets", "Os alvos (desktop, linux, android, web, ios) e o escolhido para Executar e Compilar.", json!({}), &[]),
         tool("set_target", "Escolhe o alvo do Executar (desktop, linux, android, web, ios).", json!({ "target": s("o alvo") }), &["target"]),
         tool("build", "Compilar (Ctrl+F9), sem executar (`release` true: otimizado). Espera até `max_wait`: a resposta diz se compilou, com os erros e as últimas linhas, ou \"ainda compilando\" (a primeira compilação leva minutos): aí build_wait. `wait` false só começa.", json!({ "release": { "type": "boolean" }, "wait": { "type": "boolean" }, "max_wait": max_wait() }), &[]),
-        tool("run_without_debug", "Executar sem depurar (Ctrl+Shift+F9; `release` true: otimizado). Espera como o `build` e diz se o app abriu (ou caiu logo).", json!({ "release": { "type": "boolean" }, "max_wait": max_wait() }), &[]),
+        tool(
+            "run_without_debug",
+            "Executar sem depurar (Ctrl+Shift+F9; `release`: otimizado; `coverage`: cobertura por linha, lida no `coverage` quando o app fecha). Espera como o `build` e diz se o app abriu (ou caiu logo).",
+            json!({ "release": { "type": "boolean" }, "coverage": { "type": "boolean" }, "max_wait": max_wait() }),
+            &[],
+        ),
         tool(
             "publish",
             "Publica para um alvo (desktop, linux, android, web, ios), como Executar → Publicar; espera como o `build`. `bundle`: AAB (Play Store); `installer`: o instalador do Windows; `sign` false: sem assinar. Nome, versão e identificador ficam em `publish.*` (set_project_setting). Certificados e senhas não passam pelo MCP (a chave do Android vem de AYLIS_KEYSTORE_PASSWORD).",
@@ -1156,7 +1161,7 @@ pub fn ide_tools() -> Vec<Value> {
         ),
         tool(
             "coverage",
-            "A cobertura de handlers do projeto, em qualquer linguagem: os handlers que os forms ligam a eventos e quais nenhum uso ou teste do app em execução pela IDE (run, run_without_debug, app_command) disparou, somados entre as execuções. Cada um que falta vem com os eventos que o chamam e o arquivo e a linha do código. `clear` recomeça do zero.",
+            "A cobertura de handlers: os ligados a eventos que nenhuma execução pela IDE disparou (somados), com os eventos, o arquivo e a linha. `clear` recomeça. Depois de um run_without_debug com `coverage`, `lines` traz as linhas que rodaram e as que não.",
             json!({ "clear": { "type": "boolean", "description": "esquece o que já rodou" } }),
             &[],
         ),

@@ -32,6 +32,13 @@
 //! limpeza automática não espera a hora: depois das regras acima, se ainda faltar espaço, saem
 //! as unidades e o incremental usados há mais tempo, até o disco voltar ao mínimo (o usado na
 //! última hora fica: é o que se está compilando).
+//!
+//! As pastas irmãs da compartilhada (`target-rel`, `target-pr1` ao lado de `target`), que o
+//! cargo cria com um `CARGO_TARGET_DIR` próprio, saem inteiras: sem uso há `untracked_days`,
+//! e, faltando espaço, antes de qualquer unidade da compartilhada, da usada há mais tempo
+//! para a mais nova (a usada na última hora e a com um cargo compilando ficam). Faltando
+//! espaço, a limpeza roda mesmo com outro cargo na máquina; e a IDE confere o disco de tempos
+//! em tempos, não só ao abrir (o cargo chamado direto não passa pelo Aylis).
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -93,12 +100,20 @@ fn automatic_unless(target: &Path, busy: bool) -> Option<Cleanup> {
 }
 
 /// O [`automatic`] com os prazos, o espaço livre do disco e "agora" dados (os testes).
+///
+/// Faltando espaço, roda mesmo com outro cargo trabalhando na máquina (com várias sessões
+/// compilando, quase sempre há um, e o disco chegou a zero com a limpeza esperando, 07/12):
+/// aí o "ocupado" é por pasta e por unidade (a trava do perfil e o usado na última hora), e
+/// as regras de substituição, que podem tirar o recente, ficam para quando a máquina parar.
 fn automatic_with(target: &Path, busy: bool, policy: &Policy, free: Option<u64>, now: SystemTime) -> Option<Cleanup> {
-    if busy || !target.is_dir() {
+    if !target.is_dir() {
         return None;
     }
     // Faltando espaço, não espera a hora.
     let short = shortage(policy, free);
+    if busy && short == 0 {
+        return None;
+    }
     let marker = target.join(".aylis-cleanup");
     let recent = std::fs::metadata(&marker)
         .and_then(|m| m.modified())
@@ -108,13 +123,98 @@ fn automatic_with(target: &Path, busy: bool, policy: &Policy, free: Option<u64>,
     if recent && short == 0 {
         return None;
     }
-    let _ = std::fs::write(&marker, b"");
-    let mut r = clean_with(target, policy, now);
+    let mut r = Cleanup::default();
+    if !busy {
+        let _ = std::fs::write(&marker, b"");
+        r += clean_with(target, policy, now);
+        r += clean_sibling_units(target, policy, now);
+        r += clean_siblings(target, days_before(now, policy.untracked_days), u64::MAX, now);
+    }
+    // As pastas irmãs (`target-*`) antes da compartilhada: são cópias que nenhum projeto indexa.
+    if short > r.bytes {
+        r += clean_siblings(target, now, short - r.bytes, now);
+    }
     if short > r.bytes {
         r += free_up(target, short - r.bytes, now);
     }
     r.low_space = short > 0;
     Some(r)
+}
+
+/// As pastas de compilação irmãs da compartilhada (`F:\aylis\target-rel` ao lado de
+/// `F:\aylis\target`): o cargo chamado com um `CARGO_TARGET_DIR` próprio (o release longe do
+/// debug, um worktree na mesma versão, os checks de outra plataforma) as cria e ninguém apaga.
+/// Só conta a que tem um perfil do cargo (`.fingerprint`); com o último uso de cada uma.
+fn siblings(target: &Path) -> Vec<(PathBuf, SystemTime)> {
+    let (Some(parent), Some(name)) = (target.parent(), target.file_name()) else { return Vec::new() };
+    let prefix = format!("{}-", name.to_string_lossy());
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(parent).into_iter().flatten().flatten() {
+        let path = e.path();
+        if !e.file_name().to_string_lossy().starts_with(&prefix) || !path.is_dir() {
+            continue;
+        }
+        let found = profiles(&path);
+        // O último uso: o que o cargo grava no perfil e nas pastas dele. A data das pastas não
+        // serve: apagar algo dentro delas (uma limpeza) também a muda.
+        // No perfil, só os arquivos (as subpastas são as que a limpeza esvazia).
+        let used = found
+            .iter()
+            .flat_map(|p| [(p.clone(), true), (p.join(".fingerprint"), false), (p.join("deps"), false), (p.join("incremental"), false)])
+            .flat_map(|(p, files_only)| std::fs::read_dir(p).into_iter().flatten().flatten().map(move |e| (e, files_only)))
+            .filter_map(|(e, files_only)| e.metadata().ok().filter(|m| !(files_only && m.is_dir())).and_then(|m| m.modified().ok()))
+            .max();
+        if let Some(used) = used {
+            out.push((path, used));
+        }
+    }
+    out
+}
+
+/// As regras por unidade (a substituição, os dias, o incremental) também nas pastas irmãs: a
+/// `target-rel` tinha 7.582 unidades para 1.063 alvos (75 cópias do `aylis-core`, uma por
+/// versão, features ou `-p`; 169 GB, 07/12). A usada na última hora fica de fora: o cargo de
+/// outra sessão pode estar nos testes, já sem a trava, lendo as bibliotecas.
+fn clean_sibling_units(target: &Path, policy: &Policy, now: SystemTime) -> Cleanup {
+    let mut r = Cleanup::default();
+    for (dir, used) in siblings(target) {
+        if now.duration_since(used).is_ok_and(|d| d > IN_USE) {
+            r += clean_with(&dir, policy, now);
+        }
+    }
+    r
+}
+
+/// Apaga inteiras as pastas irmãs sem uso desde `limit`, da usada há mais tempo para a mais
+/// nova, até soltar `needed` bytes. A usada na última hora fica, e a que tem um cargo
+/// compilando (a trava de um perfil) também.
+fn clean_siblings(target: &Path, limit: SystemTime, needed: u64, now: SystemTime) -> Cleanup {
+    let mut found = siblings(target);
+    found.retain(|(_, used)| *used < limit && now.duration_since(*used).is_ok_and(|d| d > IN_USE));
+    found.sort_by_key(|(_, used)| *used);
+    let mut r = Cleanup::default();
+    for (dir, _) in found {
+        if r.bytes >= needed {
+            break;
+        }
+        // Todas as travas soltas; as nossas são largadas antes de apagar (o Windows não apaga
+        // um arquivo aberto).
+        let profiles = profiles(&dir);
+        let locks: Vec<_> = profiles.iter().map(|p| cargo_lock(p)).collect();
+        if locks.iter().any(Option::is_none) {
+            continue;
+        }
+        drop(locks);
+        let units = profiles.iter().map(|p| std::fs::read_dir(p.join(".fingerprint")).map_or(0, |d| d.count())).sum::<usize>();
+        // O que saiu mesmo se o meio falhar (um arquivo aberto por outro programa).
+        let before = size(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        let bytes = before.saturating_sub(size(&dir));
+        if bytes > 0 {
+            r += Cleanup { units, bytes, low_space: false };
+        }
+    }
+    r
 }
 
 /// Quantos bytes faltam para o disco ficar com o mínimo livre (0: está bem, ou desligado).
@@ -249,8 +349,25 @@ impl Policy {
 
 /// Apaga o que não serve mais, em todos os perfis e alvos de `target`; `days` é o prazo do
 /// que está fora do índice (os outros vêm das Opções).
+/// Com o disco abaixo do mínimo, também solta o que falta, como a automática (as pastas
+/// irmãs primeiro).
 pub fn clean(target: &Path, days: u64) -> Cleanup {
-    clean_with(target, &Policy { untracked_days: days, ..Policy::from_settings() }, SystemTime::now())
+    let now = SystemTime::now();
+    let policy = Policy { untracked_days: days, ..Policy::from_settings() };
+    let mut r = clean_with(target, &policy, now);
+    r += clean_sibling_units(target, &policy, now);
+    r += clean_siblings(target, days_before(now, days), u64::MAX, now);
+    let short = shortage(&policy, free_space(target));
+    if short > 0 {
+        r += clean_siblings(target, now, short, now);
+        // O disco medido de novo: o que as irmãs soltaram já conta.
+        let rest = shortage(&policy, free_space(target));
+        if rest > 0 {
+            r += free_up(target, rest, now);
+        }
+        r.low_space = true;
+    }
+    r
 }
 
 /// O que o índice decide: as unidades que ficam e todas as que ele conhece.
@@ -720,6 +837,89 @@ mod tests {
         assert_eq!(r.units, 1);
         assert!(!exists(old) && exists(fresh), "a usada na última hora fica");
         let _ = std::fs::remove_dir_all(&target);
+    }
+
+    /// As pastas `target-*` ao lado da compartilhada (o cargo com um `CARGO_TARGET_DIR`
+    /// próprio): faltando espaço, saem inteiras antes de qualquer unidade da compartilhada, da
+    /// usada há mais tempo para a mais nova, mesmo com outro cargo rodando na máquina; a usada
+    /// na última hora fica. Sem faltar, só saem depois dos dias, e só com a máquina parada.
+    #[test]
+    fn sibling_target_folders_go_first_when_the_disk_is_short() {
+        let base = std::env::temp_dir().join(format!("aylis_cleanup_siblings_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let target = base.join("target");
+        unit(&target.join("debug"), "shared", "00000000000000f0", "lib-shared", "shared");
+        unit(&base.join("target-rel").join("release"), "rel", "00000000000000f1", "lib-rel", "rel");
+        unit(&base.join("target-pr").join("debug"), "pr", "00000000000000f2", "lib-pr", "pr");
+        unit(&base.join("target-now").join("debug"), "now", "00000000000000f3", "lib-now", "now");
+        // Sem perfil do cargo: não é pasta de compilação, nunca sai.
+        std::fs::create_dir_all(base.join("target-notes")).unwrap();
+        std::fs::write(base.join("target-notes").join("leia.txt"), b"x").unwrap();
+        // O uso pelos arquivos de `deps` (no futuro: a data das pastas não muda no Windows).
+        let real = SystemTime::now();
+        let used = |sibling: &str, profile: &str, hours: u64| {
+            for e in std::fs::read_dir(base.join(sibling).join(profile).join("deps")).unwrap().flatten() {
+                std::fs::File::options().write(true).open(e.path()).unwrap().set_modified(real + Duration::from_secs(hours * 3600)).unwrap();
+            }
+        };
+        used("target-pr", "debug", 2);
+        used("target-now", "debug", 5);
+        let now = real + Duration::from_secs(5 * 3600);
+        let policy = Policy { min_free_gb: 10, ..Policy::default() };
+        let gone = |name: &str| !base.join(name).exists();
+
+        // Com espaço e outro cargo rodando: nada.
+        assert_eq!(automatic_with(&target, true, &policy, Some(50 * GB), now), None);
+        // Faltando 1 byte, com outro cargo rodando: sai só a usada há mais tempo.
+        let r = automatic_with(&target, true, &policy, Some(10 * GB - 1), now).unwrap();
+        assert!(r.low_space && r.units == 1 && r.bytes > 0, "{r:?}");
+        assert!(gone("target-rel") && !gone("target-pr") && !gone("target-now"));
+        // Faltando muito: a outra irmã velha, e depois as unidades velhas da compartilhada; a
+        // irmã usada na última hora e a pasta que não é de compilação ficam.
+        automatic_with(&target, true, &policy, Some(0), now).unwrap();
+        assert!(gone("target-pr") && !gone("target-now") && !gone("target-notes"));
+        assert!(!target.join("debug").join("deps").join("libshared-00000000000000f0.rlib").exists(), "depois das irmãs, a compartilhada");
+
+        // Sem faltar espaço: a irmã sai depois dos dias (aqui, 8 dias depois).
+        assert_eq!(clean_siblings(&target, days_before(now, 7), u64::MAX, now).units, 0, "ainda não");
+        let later = now + Duration::from_secs(8 * 24 * 3600);
+        assert_eq!(clean_siblings(&target, days_before(later, 7), u64::MAX, later).units, 1);
+        assert!(gone("target-now") && !gone("target-notes"));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Numa pasta irmã, a compilação substituída sai como na compartilhada, sem esperar faltar
+    /// espaço; a irmã usada na última hora fica inteira.
+    #[test]
+    fn sibling_target_folders_lose_their_superseded_units() {
+        let base = std::env::temp_dir().join(format!("aylis_cleanup_sibling_units_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let target = base.join("target");
+        std::fs::create_dir_all(target.join("debug")).unwrap();
+        let (old_profile, busy_profile) = (base.join("target-rel").join("debug"), base.join("target-now").join("debug"));
+        let (old, new) = ("00000000000000a8", "00000000000000a9");
+        for profile in [&old_profile, &busy_profile] {
+            unit(profile, "core", old, "lib-core", "core");
+            unit(profile, "core", new, "lib-core", "core");
+        }
+        // A nova compilada 50 horas depois da velha (outra versão): a velha foi substituída.
+        let real = SystemTime::now();
+        let touch = |dir: PathBuf, hours: u64| {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                std::fs::File::options().write(true).open(e.path()).unwrap().set_modified(real + Duration::from_secs(hours * 3600)).unwrap();
+            }
+        };
+        touch(old_profile.join(".fingerprint").join(format!("core-{new}")), 50);
+        touch(old_profile.join("deps"), 50);
+        touch(busy_profile.join(".fingerprint").join(format!("core-{new}")), 52);
+        touch(busy_profile.join("deps"), 52);
+        let now = real + Duration::from_secs(52 * 3600);
+        let r = automatic_with(&target, false, &Policy::default(), Some(50 * GB), now).unwrap();
+        assert_eq!(r.units, 1, "{r:?}");
+        let has = |profile: &Path, h: &str| profile.join(".fingerprint").join(format!("core-{h}")).exists();
+        assert!(!has(&old_profile, old) && has(&old_profile, new));
+        assert!(has(&busy_profile, old) && has(&busy_profile, new), "a irmã em uso fica como está");
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// O espaço livre do disco da pasta (o da pasta temporária existe em qualquer máquina).

@@ -279,7 +279,7 @@ fn target_id(kind: &[Value], name: &str) -> String {
 /// Compila os testes e devolve os executáveis.
 fn build(root: &Path, opts: &Options) -> Result<Vec<TestExe>, String> {
     // Os nomes dos pacotes pela pasta do manifesto.
-    let meta = crate::process::quiet(Command::new("cargo").args(["metadata", "--no-deps", "--format-version", "1"]).current_dir(root))
+    let meta = crate::process::quiet(crate::process::without_package_env(&mut Command::new("cargo")).args(["metadata", "--no-deps", "--format-version", "1"]).current_dir(root))
         .output()
         .map_err(|e| format!("cargo metadata: {e}"))?;
     let meta: Value = serde_json::from_slice(&meta.stdout).map_err(|e| format!("cargo metadata: {e}"))?;
@@ -299,7 +299,7 @@ fn build(root: &Path, opts: &Options) -> Result<Vec<TestExe>, String> {
     }
     println!("▶ compilando os testes (cargo test --no-run)…");
     let started = Instant::now();
-    let out = crate::process::quiet(Command::new("cargo").args(&args).current_dir(root).stderr(std::process::Stdio::inherit()))
+    let out = crate::process::quiet(crate::process::without_package_env(&mut Command::new("cargo")).args(&args).current_dir(root).stderr(std::process::Stdio::inherit()))
         .output()
         .map_err(|e| format!("cargo test --no-run: {e}"))?;
     if !out.status.success() {
@@ -335,6 +335,9 @@ fn run_exe(exe: &TestExe, limit: Duration) -> (Outcome, Duration) {
     let started = Instant::now();
     let mut cmd = if exe.doc {
         let mut c = Command::new("cargo");
+        // Sem as variáveis de pacote herdadas, como a compilação de `build` (o fingerprint do
+        // `ring` não pode ver outro ambiente: `process::without_package_env`).
+        crate::process::without_package_env(&mut c);
         c.args(["test", "--doc", "--workspace", "--exclude", EXCLUDED]).current_dir(&exe.manifest_dir);
         c
     } else {
@@ -476,6 +479,11 @@ pub fn run(root: &Path, opts: &Options) -> Result<(), String> {
         Ok(text) => parse_inputs(&text)?,
         Err(_) => BTreeMap::new(),
     };
+    // A bateria compila muito: antes, a limpeza (por falta de espaço, mesmo com outro cargo
+    // rodando; `crate::cleanup`).
+    if let Some(r) = crate::cleanup::automatic(&crate::shared_target_dir()).filter(|r| r.bytes > 0) {
+        eprintln!("limpeza do target: {} unidades, {} MB", r.units, r.bytes / (1024 * 1024));
+    }
     let exes = build(root, opts)?;
     let cache_path = crate::shared_target_dir().join(".aylis-tests.json");
     let mut cache = load_cache(&cache_path);

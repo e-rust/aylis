@@ -1,0 +1,104 @@
+{
+  "descricao": "Os pendentes de 07/12 medidos no fim, em release, na máquina do autor (Windows, sem janela).",
+  "rolagem_por_copia": {
+    "descricao": "`cargo run --release -p aylis-controls --example scroll_copy 60 1,1.5,2.625`: 60 passos de 37 pontos num ScrollBox, mediana em ms por quadro. 'sem cópia' é o antes (repinta a caixa); com 2,625 a rolagem agora cai em pixels inteiros do aparelho (Ui::snap_scroll) e copia. A área pintada cai de ~96% para ~5% em todas as escalas; no Skia na CPU a cópia ainda custa mais que repintar esta caixa simples.",
+    "linhas": [
+      {
+        "pintor": "Skia",
+        "escala": 1.0,
+        "inteiro_ms": 0.26,
+        "com_copia_ms": 0.4,
+        "sem_copia_ms": 0.52,
+        "area_com_copia": 0.047,
+        "area_sem_copia": 0.957
+      },
+      {
+        "pintor": "Direct2D",
+        "escala": 1.0,
+        "inteiro_ms": 3.3,
+        "com_copia_ms": 4.02,
+        "sem_copia_ms": 4.07,
+        "area_com_copia": 0.047,
+        "area_sem_copia": 0.957
+      },
+      {
+        "pintor": "Skia",
+        "escala": 1.5,
+        "inteiro_ms": 0.54,
+        "com_copia_ms": 1.1,
+        "sem_copia_ms": 0.68,
+        "area_com_copia": 0.05,
+        "area_sem_copia": 0.957
+      },
+      {
+        "pintor": "Direct2D",
+        "escala": 1.5,
+        "inteiro_ms": 6.89,
+        "com_copia_ms": 8.96,
+        "sem_copia_ms": 8.96,
+        "area_com_copia": 0.05,
+        "area_sem_copia": 0.957
+      },
+      {
+        "pintor": "Skia",
+        "escala": 2.625,
+        "inteiro_ms": 1.92,
+        "com_copia_ms": 3.69,
+        "sem_copia_ms": 1.95,
+        "area_com_copia": 0.049,
+        "area_sem_copia": 0.957
+      },
+      {
+        "pintor": "Direct2D",
+        "escala": 2.625,
+        "inteiro_ms": 22.88,
+        "com_copia_ms": 29.47,
+        "sem_copia_ms": 29.25,
+        "area_com_copia": 0.049,
+        "area_sem_copia": 0.957
+      }
+    ]
+  },
+  "grade_de_textos": {
+    "descricao": "`cargo test --release -p aylis-controls --test text_grid -- --ignored --nocapture`, 1440 × 748, quadro seguinte (o melhor de 5). Antes: AYLIS_TEXT_WIDTH_CACHE=0 (o cache de parágrafos do Skia guardava as medidas e estourava com 1000 textos).",
+    "skia": {
+      "antes": {
+        "celulas_256_ms": 12.1,
+        "celulas_1000_ms": 329.6
+      },
+      "depois": {
+        "celulas_256_ms": 11.5,
+        "celulas_1000_ms": 20.5
+      }
+    },
+    "direct2d": {
+      "celulas_256_ms": 26.3,
+      "celulas_1000_ms": 50.2,
+      "nota": "inalterado (já acertado antes), com a cópia da GPU para a CPU"
+    }
+  },
+  "localizar_no_memo": {
+    "descricao": "`cargo run --release -p aylis-controls --example memo_search`: 5 MB, 98.020 linhas, lendo só os pedaços da piece table. Depois apenas (o antes pede o exemplo na d033a451).",
+    "carregar_com_corretor_ms": 221,
+    "digitar_no_meio_ms": 0.33,
+    "localizar_proximo_ms": 0.39,
+    "todas_as_ocorrencias_ms": 32.8,
+    "opcoes_texto_exato_ms": 32.7,
+    "opcoes_regex_ms": 130.4
+  },
+  "test_all_segunda_rodada": {
+    "descricao": "`aylis-tool test-all` duas vezes seguidas, sem mudança entre elas (os cargo filhos sem as variáveis de pacote herdadas, `process::without_package_env`). Antes (22/11): ~60 s compilando e ~130 alvos que viriam do cache rodando de novo.",
+    "primeira_rodada": {
+      "compilado_s": 325,
+      "alvos_rodados": 439,
+      "total_s": 455
+    },
+    "segunda_rodada": {
+      "compilado_s": 6,
+      "do_cache": 309,
+      "alvos_rodados": 131,
+      "total_s": 165,
+      "nota": "os 131 são os sem declaração no test-inputs.json (rodam sempre)"
+    }
+  }
+}

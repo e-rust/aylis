@@ -239,16 +239,19 @@ void desenho_change(aylis::Aylis& app, aylis_components::PaintCanvas sender) {
     marcar_modificado(app);
 }
 
-void desenho_pick(aylis::Aylis& app, aylis_components::PaintCanvas sender, std::string value) {
-    // "#RRGGBB" (cor 1) ou "#RRGGBB2" (cor 2, o botão direito)
+void desenho_pick(aylis::Aylis& app, aylis_components::PaintCanvas sender, aylis_components::ColorPick value) {
+    // O botão direito pega a cor 2; o esquerdo, a cor 1.
     (void)sender;
-    if (!value.empty() && value.back() == '2') frmPaint.btnCor2.set_fill(aylis::Color::hex(value.substr(0, value.size() - 1)));
-    else frmPaint.btnCor1.set_fill(aylis::Color::hex(value));
+    if (value.secondary) frmPaint.btnCor2.set_fill(value.color);
+    else frmPaint.btnCor1.set_fill(value.color);
 }
 
-void desenho_cursor(aylis::Aylis& app, aylis_components::PaintCanvas sender, std::string value) {
+void desenho_cursor(aylis::Aylis& app, aylis_components::PaintCanvas sender, aylis_components::PaintCursor value) {
     (void)sender;
-    frmPaint.lblPosicao.set_text(value.empty() ? value : value + "px");
+    std::string texto;
+    if (value.inside && value.resizing) texto = std::to_string(value.width) + " × " + std::to_string(value.height) + "px";
+    else if (value.inside) texto = std::to_string(value.x) + ", " + std::to_string(value.y) + "px";
+    frmPaint.lblPosicao.set_text(texto);
 }
 
 void abrir_select(aylis::Aylis& app, aylis_components::OpenDialog sender, std::vector<std::string> value) {

@@ -14,6 +14,15 @@ use crate::shifted::{Shift, Shifted};
 use highlight::SpanLines;
 use crate::syntax::{self, Span};
 
+/// Uma marca da calha de uma linha ([`Memo::set_line_marks`]): a cobertura.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineMark {
+    /// A linha rodou.
+    Hit,
+    /// A linha tem código e não rodou.
+    Missed,
+}
+
 /// Texto de várias linhas.
 ///
 /// - Enter quebra a linha (Tab continua passando o foco, como o `WantTabs = False`);
@@ -153,8 +162,16 @@ pub struct Memo {
     pub caret_style: crate::CaretStyle,
     /// Intervalo de piscar (ms); 0: não pisca.
     pub caret_blink: u32,
-    /// Palavras erradas (trechos em caracteres do texto).
+    /// Palavras erradas (trechos em caracteres do texto), em ordem.
     misspelled: Vec<(usize, usize)>,
+    /// A chave do texto a que as `misspelled` se referem: as edições por dentro as acompanham
+    /// (`spell_edit`); outra chave (o texto trocado de fora), o corretor relê tudo.
+    spell_key: u64,
+    /// O trecho editado desde o último `assist` (em caracteres de agora): só ele é relido.
+    spell_dirty: Option<(usize, usize)>,
+    /// O texto inteiro para a busca por expressão, montado uma vez por versão do texto (só
+    /// quando ele está em vários pedaços; com um só, a busca lê o pedaço emprestado).
+    search_text: RefCell<(u64, Option<Rc<str>>)>,
     /// O resto da palavra sugerida (depois do cursor).
     completion: String,
     /// O menu de texto e das correções (filho do próprio Memo, criado na primeira vez).
@@ -167,11 +184,23 @@ pub struct Memo {
     handle_drag: Option<(bool, bool)>,
     /// As áreas de toque das alças na última pintura (local).
     handles: Cell<Option<(RectF, RectF)>>,
+    /// A alça única do cursor (depois de um toque, sem seleção) fica à vista até este tempo
+    /// (`Ui::time`); 0: escondida.
+    caret_handle_until: f64,
+    /// Arrastando a alça do cursor: o `pan_on_touch` de antes.
+    caret_drag: Option<bool>,
+    /// A área de toque da alça do cursor na última pintura (local).
+    caret_handle: Cell<Option<RectF>>,
     /// Linhas com ponto de parada (a partir de 1) e a linha onde o programa parou.
     breakpoints: Vec<usize>,
     exec_line: Option<usize>,
     /// O texto no fim da linha onde parou (o tempo e a memória do passo, no depurador).
     exec_note: String,
+    /// As marcas da calha por linha (a partir de 1): a cobertura ([`Memo::set_line_marks`]).
+    line_marks: std::collections::HashMap<usize, LineMark>,
+    /// Os textos apagados no fim das linhas (a partir de 1): quantas vezes o handler rodou e
+    /// quanto levou ([`Memo::set_line_notes`]).
+    line_notes: Vec<(usize, String)>,
     /// Marcadores (veja `memo_marks.rs`) e o texto da última vez (para eles acompanharem as
     /// linhas).
     bookmarks: Vec<marks::Bookmark>,
@@ -237,6 +266,9 @@ pub struct Memo {
     caret_x_cache: Cell<Option<(u64, usize, u64, f32)>>,
     /// Os blocos medidos das linhas enormes à vista (texto, início da linha, fonte).
     long_blocks: RefCell<Vec<LongBlocks>>,
+    /// Conta as vezes que um bloco estimado de uma linha enorme foi medido e a largura mudou
+    /// (o x do cursor guardado deixa de valer).
+    blocks_gen: Cell<u64>,
     /// O `auto_size`: a largura de cada linha, exata (a caixa também encolhe ao apagar).
     auto_widths: RefCell<AutoWidths>,
     /// O começo de cada linha do texto (em caracteres e em bytes), pelo hash do texto: a
@@ -367,12 +399,18 @@ impl Default for Memo {
             caret_style: crate::CaretStyle::Line,
             caret_blink: 1000,
             misspelled: Vec::new(),
+            spell_key: 0,
+            spell_dirty: None,
+            search_text: RefCell::new((0, None)),
             completion: String::new(),
             spell_menu: None,
             menu_open: false,
             touch_select: false,
             handle_drag: None,
             handles: Cell::new(None),
+            caret_handle_until: 0.0,
+            caret_drag: None,
+            caret_handle: Cell::new(None),
             highlight: RefCell::new(None),
             incremental: RefCell::default(),
             line_budget_ms: crate::code_editor::DEFAULT_LINE_BUDGET_MS,
@@ -383,6 +421,8 @@ impl Default for Memo {
             marks_key: Cell::new(0),
             exec_line: None,
             exec_note: String::new(),
+            line_marks: std::collections::HashMap::new(),
+            line_notes: Vec::new(),
             gutter_width: Cell::new(0.0),
             caret: 0,
             anchor: 0,
@@ -397,6 +437,7 @@ impl Default for Memo {
             widest: RefCell::new((0, 0, 0.0, Vec::new())),
             caret_x_cache: Cell::new(None),
             long_blocks: RefCell::new(Vec::new()),
+            blocks_gen: Cell::new(0),
             auto_widths: RefCell::default(),
             line_table: RefCell::new((0, Rc::new(Lines::default()))),
             rows_cache: RefCell::new((0, 0, Rc::new(Rows::default()))),
@@ -453,6 +494,15 @@ impl Default for Memo {
 /// dobrar): o bastante para qualquer região de verdade, sem ler o arquivo inteiro.
 const FOLD_LOOKAHEAD: usize = 20_000;
 
+/// Quantos bytes de linhas inteiras o corretor lê de cada vez no texto todo.
+const SPELL_CHUNK: usize = 64 * 1024;
+
+/// Até quantos caracteres para cada lado do trecho editado o corretor relê (até o espaço).
+const SPELL_REACH: usize = 256;
+
+/// Quantos caracteres antes do cursor vão de contexto para o autocompletar.
+const AUTOCOMPLETE_CONTEXT: usize = 1000;
+
 /// O byte do caractere `chars` pela tabela das linhas: acha a linha e conta só dentro dela.
 fn byte_in(text: &TextBuffer, table: &Lines, chars: usize) -> usize {
     let i = table.partition_point(|&(c, _)| c <= chars).saturating_sub(1);
@@ -484,10 +534,55 @@ struct LongBlocks {
     font: u64,
     line: std::rc::Rc<str>,
     blocks: Blocks,
+    /// Os blocos já medidos; os outros têm a largura estimada pela média de um caractere
+    /// (`advance`) e são medidos quando aparecem ([`Memo::visible_blocks`]).
+    measured: Vec<bool>,
+    /// A largura média de um caractere da linha (medida numa amostra do começo dela): exata na
+    /// fonte monoespaçada.
+    advance: f32,
 }
 
 /// Quantos caracteres tem cada bloco medido de uma linha enorme.
 const BLOCK: usize = 256;
+
+/// Até quantos bytes um trecho novo de linha enorme é medido na hora; acima, os blocos saem
+/// estimados e só os que aparecem são medidos (a linha de 50 MB levava ~19 s no primeiro
+/// quadro, medida inteira: o Skia forma ~0,4 µs por caractere).
+const MEASURE_NOW: usize = 64 * BLOCK;
+
+/// `AYLIS_MEMO_MEASURE_ALL=1`: mede a linha enorme inteira na hora, como antes (para medir o
+/// antes e o depois no mesmo binário: `pathological_text linha 50`).
+fn measure_all() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("AYLIS_MEMO_MEASURE_ALL").is_some_and(|v| v == "1"))
+}
+
+/// A largura estimada de `piece` pela média de um caractere (a tabulação vale 4).
+fn estimate(piece: &str, advance: f32) -> f32 {
+    let (mut n, mut tabs) = (0usize, 0usize);
+    for c in piece.chars() {
+        n += 1;
+        tabs += usize::from(c == '\t');
+    }
+    (n + 3 * tabs) as f32 * advance
+}
+
+/// A largura média de um caractere de `line`, medida nos primeiros [`BLOCK`] caracteres.
+fn sample_advance(line: &str, measure: &mut dyn FnMut(&str) -> f32) -> f32 {
+    let end = line.char_indices().nth(BLOCK).map_or(line.len(), |(b, _)| b);
+    let sample = &line[..end];
+    let units = estimate(sample, 1.0);
+    if units > 0.0 { measure(sample) / units } else { 0.0 }
+}
+
+/// O primeiro e o último bloco que cobrem de `left` a `right` (a linha começa em `x0`), com
+/// um a mais de cada lado.
+fn block_range(blocks: &[Block], x0: f32, left: f32, right: f32) -> (usize, usize) {
+    let last_index = blocks.len().saturating_sub(1);
+    let first = blocks.partition_point(|b| x0 + b.2 < left).min(last_index);
+    let last = blocks.partition_point(|b| x0 + b.2 <= right).min(last_index);
+    (first.saturating_sub(1), (last + 1).min(last_index))
+}
 
 /// Mede `line` em blocos de [`BLOCK`] caracteres, somando as larguras.
 fn measure_blocks(line: &str, measure: &mut dyn FnMut(&str) -> f32) -> Vec<Block> {
@@ -769,6 +864,10 @@ impl Memo {
     /// O texto mudou aqui dentro (os caches que dependem dele são refeitos).
     fn text_changed(&self) {
         self.text_rev.set(self.text_rev.get() + 1);
+        // A cópia para a busca é da versão de antes: sai já (num log enorme, é muita memória).
+        if let Ok(mut cached) = self.search_text.try_borrow_mut() {
+            cached.1 = None;
+        }
     }
 
     /// A tabela das linhas do texto de chave `key` (refeita só quando o texto muda).
@@ -1054,21 +1153,28 @@ impl Memo {
     /// Os blocos medidos da linha enorme que começa em `row_start`, guardados entre os
     /// quadros. Mudou o texto: os blocos do começo igual valem como estão e os do fim igual,
     /// deslocados (o byte, o caractere e a largura); só o meio é medido de novo (digitar numa
-    /// linha de 5 MB mede um bloco, e não a linha toda).
+    /// linha de 5 MB mede um bloco, e não a linha toda). O trecho novo maior que
+    /// [`MEASURE_NOW`] sai estimado pela largura média de um caractere (exata na fonte
+    /// monoespaçada) e cada bloco é medido quando aparece ([`visible_blocks`](Self::visible_blocks)).
     fn blocks_of(&self, key: u64, row_start: usize, font: u64, line: &str, measure: &mut dyn FnMut(&str) -> f32) -> Blocks {
         let mut cache = self.long_blocks.borrow_mut();
         if let Some(e) = cache.iter().find(|e| (e.key, e.row_start, e.font) == (key, row_start, font)) {
             return e.blocks.clone();
         }
         let mut blocks: Vec<Block> = Vec::new();
+        let mut measured: Vec<bool> = Vec::new();
         let mut tail: Vec<Block> = Vec::new();
+        let mut tail_measured: Vec<bool> = Vec::new();
         let mut middle_end = line.len();
+        let mut advance = None;
         if let Some(old) = cache.iter().find(|e| e.row_start == row_start && e.font == font) {
+            advance = Some(old.advance);
             let (a, b) = (old.line.as_bytes(), line.as_bytes());
             let prefix = a.iter().zip(b).take_while(|(x, y)| x == y).count();
             let limit = a.len().min(b.len()) - prefix;
             let suffix = a.iter().rev().zip(b.iter().rev()).take(limit).take_while(|(x, y)| x == y).count();
             blocks = old.blocks.iter().copied().take_while(|b| b.0 <= prefix).collect();
+            measured = old.measured[..blocks.len()].to_vec();
             // O primeiro bloco antigo que começa no fim igual, e o começo dele.
             let old_tail_from = a.len() - suffix;
             let mut prev: Block = (0, 0, 0.0);
@@ -1088,20 +1194,106 @@ impl Memo {
                     // trecho novo (o meio), feita na hora de juntar.
                     middle_end = start_new;
                     tail = old.blocks[i..].iter().map(|&(end, chars, w)| ((end as isize + shift) as usize, chars - chars_old, w - x_old)).collect();
+                    tail_measured = old.measured[i..].to_vec();
                 }
             }
         }
+        let advance = advance.unwrap_or_else(|| sample_advance(line, measure));
         let (start, chars, x) = blocks.last().copied().unwrap_or((0, 0, 0.0));
-        blocks.extend(measure_blocks(&line[start..middle_end], measure).into_iter().map(|(end, c, w)| (start + end, chars + c, x + w)));
+        let middle = &line[start..middle_end];
+        let exact = middle.len() <= MEASURE_NOW || measure_all();
+        let fresh = if exact { measure_blocks(middle, measure) } else { measure_blocks(middle, &mut |s: &str| estimate(s, advance)) };
+        measured.extend(std::iter::repeat_n(exact, fresh.len()));
+        blocks.extend(fresh.into_iter().map(|(end, c, w)| (start + end, chars + c, x + w)));
         let (_, chars_mid, x_mid) = blocks.last().copied().unwrap_or((0, 0, 0.0));
         blocks.extend(tail.into_iter().map(|(end, c, w)| (end, chars_mid + c, x_mid + w)));
+        measured.extend(tail_measured);
         let blocks: Blocks = std::rc::Rc::new(blocks);
         cache.retain(|e| e.font == font && e.row_start != row_start);
         if cache.len() >= 4 {
             cache.remove(0);
         }
-        cache.push(LongBlocks { key, row_start, font, line: line.into(), blocks: blocks.clone() });
+        cache.push(LongBlocks { key, row_start, font, line: line.into(), blocks: blocks.clone(), measured, advance });
         blocks
+    }
+
+    /// Os blocos da linha enorme com os que cobrem de `left` a `right` (a linha começando em
+    /// `x0`) medidos de verdade: o estimado que aparece é medido uma vez, e a diferença anda
+    /// para os blocos de depois. Só a parte à vista custa, qualquer que seja o tamanho da
+    /// linha.
+    fn visible_blocks(&self, key: u64, row_start: usize, font: u64, line: &str, x0: f32, (left, right): (f32, f32), measure: &mut dyn FnMut(&str) -> f32) -> Blocks {
+        // Monta (ou acha) os blocos e solta a cópia: a lista guardada é mudada no lugar.
+        drop(self.blocks_of(key, row_start, font, line, measure));
+        let mut cache = self.long_blocks.borrow_mut();
+        let Some(e) = cache.iter_mut().find(|e| (e.key, e.row_start, e.font) == (key, row_start, font)) else {
+            return std::rc::Rc::new(Vec::new());
+        };
+        let mut changed = false;
+        // A medida muda o x dos de depois, e outro bloco pode entrar na vista: poucas voltas
+        // bastam (a estimativa erra pouco).
+        for _ in 0..4 {
+            let (first, last) = block_range(&e.blocks, x0, left, right);
+            let todo: Vec<usize> = (first..=last).filter(|&i| !e.measured.get(i).copied().unwrap_or(true)).collect();
+            if todo.is_empty() {
+                break;
+            }
+            // A diferença de cada um (medida − estimada), com as larguras de antes.
+            let deltas: Vec<(usize, f32)> = todo
+                .iter()
+                .map(|&i| {
+                    let (start, before) = if i == 0 { (0, 0.0) } else { (e.blocks[i - 1].0, e.blocks[i - 1].2) };
+                    let (end, _, x) = e.blocks[i];
+                    (i, measure(&line[start..end]) - (x - before))
+                })
+                .collect();
+            for &(i, _) in &deltas {
+                e.measured[i] = true;
+            }
+            if deltas.iter().all(|&(_, d)| d == 0.0) {
+                continue;
+            }
+            changed = true;
+            let blocks = std::rc::Rc::make_mut(&mut e.blocks);
+            let (mut shift, mut k) = (0.0f32, 0);
+            for (i, block) in blocks.iter_mut().enumerate().skip(deltas[0].0) {
+                while k < deltas.len() && deltas[k].0 == i {
+                    shift += deltas[k].1;
+                    k += 1;
+                }
+                block.2 += shift;
+            }
+        }
+        if changed {
+            self.blocks_gen.set(self.blocks_gen.get().wrapping_add(1));
+        }
+        e.blocks.clone()
+    }
+
+    /// O caractere de uma linha enorme mais perto de `x` (pixels a partir do começo do texto
+    /// da linha), pelos blocos: o bloco do `x` (medido, se ainda estimado) e a busca só dentro
+    /// dele. Antes, o clique media a linha inteira várias vezes.
+    fn index_in_long_row(&self, ui: &aylis_core::Ui, row: Row, x: f32) -> usize {
+        let style = self.text_style.borrow().clone();
+        let line = self.slice(row.start, row.end);
+        let line: &str = &line;
+        let mut measure = |s: &str| ui.measure_text(&expand_tabs(s), &style).width;
+        let blocks = self.visible_blocks(self.text_key(), row.start, font_key(&style), line, 0.0, (x, x), &mut measure);
+        let Some(last) = blocks.len().checked_sub(1) else { return row.start };
+        let i = blocks.partition_point(|b| b.2 < x).min(last);
+        let (start, chars, x0) = if i == 0 { (0, 0, 0.0) } else { blocks[i - 1] };
+        let piece = &line[start..blocks[i].0];
+        let count = blocks[i].1 - chars;
+        let x = x - x0;
+        let width = |n: usize| measure(&piece[..byte_index(piece, n)]);
+        let (mut lo, mut hi) = (0usize, count);
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            if width(mid + 1) <= x { lo = mid + 1 } else { hi = mid }
+        }
+        if lo < count && x - width(lo) > width(lo + 1) - x {
+            lo += 1;
+        }
+        row.start + chars + lo
     }
 
     /// Deslocamento horizontal de uma linha pelo alinhamento.
@@ -1119,6 +1311,17 @@ impl Memo {
 
     fn has_selection(&self) -> bool {
         self.caret != self.anchor
+    }
+
+    /// A alça do cursor cabe aqui: há texto, dá para editar e não há seleção, vários cursores
+    /// nem menu aberto.
+    fn caret_handle_allowed(&self) -> bool {
+        !self.text.is_empty() && !self.read_only && !self.has_selection() && self.extra.is_empty() && !self.touch_select && !self.menu_open
+    }
+
+    /// A alça do cursor está à vista em `now` (arrastando, sempre).
+    fn caret_handle_visible(&self, now: f64) -> bool {
+        self.caret_drag.is_some() || (now < self.caret_handle_until && self.caret_handle_allowed())
     }
 
     fn delete_range(&mut self, start: usize, end: usize) -> bool {
@@ -1258,6 +1461,12 @@ impl Memo {
             self.marks_text.replace(a, b, new);
             self.marks_key.set(new_key);
         }
+        // O corretor: as palavras erradas andam com o texto, e só o trecho editado é relido
+        // no próximo `assist` (antes, o texto inteiro a cada tecla).
+        if self.spell_key == old_key && old_key != 0 {
+            self.spell_edit(start, end, (end as isize + dc) as usize);
+            self.spell_key = new_key;
+        }
         (start, removed)
     }
 
@@ -1388,6 +1597,11 @@ impl Memo {
         let rows = self.rows(self.text_width.get(), &mut |s: &str| ui.measure_text(s, &style).width);
         let r = (((p.y - origin.y + scroll.y) / lh).max(0.0) as usize).min(rows.len().saturating_sub(1));
         let Some(row) = rows.get(r) else { return 0 };
+        // A linha enorme alinhada à esquerda: pelos blocos, sem medir a linha inteira.
+        let leading = matches!(self.h_align, TextAlign::Leading | TextAlign::Justify);
+        if leading && !row.folded && row.end - row.start > LONG_ROW {
+            return self.index_in_long_row(ui, row, p.x - origin.x + scroll.x);
+        }
         let row_width = ui.measure_text(&expand_tabs(&self.slice(row.start, row.end)), &style).width;
         let x = p.x - origin.x + scroll.x - self.shift(row_width);
         self.index_in_row(ui, row, x)
@@ -1448,26 +1662,42 @@ impl Memo {
         self.completion.clear();
         let Some(engine) = ui.services_mut().text_assist.as_mut().filter(|_| !self.read_only) else {
             self.misspelled.clear();
+            self.spell_key = 0;
+            self.spell_dirty = None;
             return;
         };
         let caret = self.caret;
-        let to_chars = |text: &str, byte: usize| text[..byte].chars().count();
         if self.spellcheck {
-            let text = self.text.contents();
-            let text = text.as_ref();
-            self.misspelled = engine
-                .check(text, &self.language)
-                .into_iter()
-                .map(|m| (to_chars(text, m.start), to_chars(text, m.end)))
-                .filter(|&(s, e)| !(typing && s <= caret && e == caret))
-                .collect();
+            // Digitando, só o trecho editado (até os espaços em volta) é relido; o texto vindo
+            // de fora (ou o idioma trocado), tudo, em trechos de linhas inteiras. Antes, o
+            // texto inteiro era montado e relido a cada tecla.
+            let key = self.text_key();
+            let dirty = self.spell_dirty.take();
+            if !typing || self.spell_key != key {
+                self.misspelled = self.check_range(engine.as_mut(), 0, self.len());
+            } else if let Some((a, b)) = dirty {
+                let (from, to) = self.spell_region(a, b);
+                let fresh = self.check_range(engine.as_mut(), from, to);
+                self.misspelled.retain(|&(s, e)| e < from || s > to);
+                let at = self.misspelled.partition_point(|&(s, _)| s < from);
+                self.misspelled.splice(at..at, fresh);
+            }
+            // A palavra que está sendo digitada não é marcada ainda.
+            if typing {
+                self.misspelled.retain(|&(s, e)| !(s <= caret && e == caret));
+            }
+            self.spell_key = key;
         } else {
             self.misspelled.clear();
+            self.spell_key = 0;
+            self.spell_dirty = None;
         }
         // No fim de uma palavra (o que vem depois não é letra), sem seleção.
         let next = self.char_at(caret);
         if self.autocomplete && typing && !self.has_selection() && next.is_none_or(|c| !aylis_core::textassist::is_word_char(c)) {
-            let before = self.text.slice(0, self.byte_at(caret));
+            // O contexto do motor: só o fim do texto antes do cursor (antes, o texto todo até
+            // ali, montado a cada tecla).
+            let before = self.text.slice(self.byte_at(caret.saturating_sub(AUTOCOMPLETE_CONTEXT)), self.byte_at(caret));
             let before = before.as_ref();
             let typed = aylis_core::textassist::word_before(before).to_string();
             if typed.chars().count() >= 2 {
@@ -1481,6 +1711,89 @@ impl Memo {
                 }
             }
         }
+    }
+
+    /// As palavras erradas dos caracteres `from..to`, em caracteres do texto, em ordem. O motor
+    /// lê trechos de linhas inteiras de até [`SPELL_CHUNK`] bytes (uma linha maior vai
+    /// inteira), emprestados da *piece table* quando cabem num pedaço: o texto todo não é
+    /// montado.
+    fn check_range(&self, engine: &mut dyn aylis_core::textassist::TextAssist, from: usize, to: usize) -> Vec<(usize, usize)> {
+        let (from, to) = (from.min(self.len()), to.min(self.len()));
+        let table = self.lines_of(self.text_key());
+        let line_of = |c: usize| table.partition_point(|&(s, _)| s <= c).saturating_sub(1);
+        let (first, last) = (line_of(from), line_of(to));
+        let mut out = Vec::new();
+        let mut line = first;
+        while line <= last {
+            // O começo do trecho: o `from` na primeira linha, o começo da linha nas outras.
+            let start_char = if line == first { from } else { table.at(line).0 };
+            let start_byte = if line == first { self.byte_at(from) } else { table.at(line).1 };
+            // Junta linhas inteiras até o tamanho do trecho.
+            let mut end_line = line;
+            while end_line < last && table.at(end_line + 1).1 - start_byte < SPELL_CHUNK {
+                end_line += 1;
+            }
+            let end_byte = if end_line == last { self.byte_at(to) } else { table.at(end_line + 1).1 - 1 };
+            let piece = self.text.slice(start_byte, end_byte.max(start_byte));
+            let piece: &str = &piece;
+            let mut found: Vec<(usize, usize)> = engine
+                .check(piece, &self.language)
+                .into_iter()
+                .filter(|m| m.start <= m.end && piece.is_char_boundary(m.start) && piece.is_char_boundary(m.end))
+                .map(|m| (m.start, m.end))
+                .collect();
+            found.sort_unstable();
+            // Os bytes viram caracteres andando junto (em ordem, sem recontar do começo).
+            let (mut byte, mut chars) = (0usize, 0usize);
+            let mut to_chars = |target: usize| {
+                if target < byte {
+                    (byte, chars) = (0, 0);
+                }
+                chars += piece[byte..target].chars().count();
+                byte = target;
+                chars
+            };
+            for (s, e) in found {
+                let s = to_chars(s);
+                let e = to_chars(e);
+                out.push((start_char + s, start_char + e));
+            }
+            line = end_line + 1;
+        }
+        out
+    }
+
+    /// O trecho que o corretor relê depois de editar `a..b`: até o espaço (ou a quebra) antes
+    /// e depois, no máximo [`SPELL_REACH`] caracteres para cada lado (a palavra que mudou e
+    /// as vizinhas que encostam nela).
+    fn spell_region(&self, a: usize, b: usize) -> (usize, usize) {
+        let (a, b) = (a.min(self.len()), b.min(self.len()));
+        let back = self.text.chars_before(self.byte_at(a)).take(SPELL_REACH).take_while(|c| !c.is_whitespace()).count();
+        let ahead = self.text.chars_from(self.byte_at(b)).take(SPELL_REACH).take_while(|c| !c.is_whitespace()).count();
+        (a - back, b + ahead)
+    }
+
+    /// Uma edição trocou os caracteres `start..end` pelos que agora vão até `new_end`: as
+    /// palavras erradas de depois andam, as que encostam no trecho saem (são relidas), e o
+    /// trecho entra no que o próximo `assist` relê.
+    fn spell_edit(&mut self, start: usize, end: usize, new_end: usize) {
+        let map = |p: usize| {
+            if p <= start {
+                p
+            } else if p >= end {
+                (p as isize + new_end as isize - end as isize) as usize
+            } else {
+                new_end
+            }
+        };
+        self.misspelled.retain(|&(s, e)| e < start || s > end);
+        for m in &mut self.misspelled {
+            *m = (map(m.0), map(m.1));
+        }
+        self.spell_dirty = Some(match self.spell_dirty {
+            Some((a, b)) => (map(a).min(start), map(b).max(new_end)),
+            None => (start, new_end),
+        });
     }
 
     /// Seleciona de `start` a `end` (em caracteres; iguais: só o cursor).
@@ -1593,7 +1906,11 @@ impl Memo {
         let caret = start + text.chars().count();
         self.caret = caret;
         self.anchor = caret;
-        self.misspelled.retain(|&(s, _)| s < start);
+        // Acompanhadas pelo `splice` (a palavra trocada já saiu); sem o acompanhamento, as de
+        // depois não valem mais.
+        if self.spell_key != self.text_key() {
+            self.misspelled.retain(|&(s, _)| s < start);
+        }
     }
 
     /// O menu sobre uma palavra errada: as correções e "Adicionar ao dicionário".
@@ -1726,6 +2043,27 @@ impl Memo {
         &self.exec_note
     }
 
+    /// As marcas da calha (linha a partir de 1): uma faixa fina na beirada, da cor de quem
+    /// rodou ou não (o "Executar com cobertura" da IDE). Vazio tira todas. As linhas não
+    /// acompanham a edição: quem marca refaz depois de executar de novo.
+    pub fn set_line_marks(&mut self, marks: impl IntoIterator<Item = (usize, LineMark)>) {
+        self.line_marks = marks.into_iter().collect();
+    }
+
+    pub fn line_mark(&self, line: usize) -> Option<LineMark> {
+        self.line_marks.get(&line).copied()
+    }
+
+    /// Textos apagados no fim das linhas (a partir de 1), como a nota do depurador: a IDE põe
+    /// ao lado de cada handler quantas vezes rodou e o tempo. Vazio tira todos.
+    pub fn set_line_notes(&mut self, notes: Vec<(usize, String)>) {
+        self.line_notes = notes;
+    }
+
+    pub fn line_notes(&self) -> &[(usize, String)] {
+        &self.line_notes
+    }
+
     /// Põe o cursor no começo da linha `line` (a partir de 0) do texto; a próxima pintura
     /// rola até ela (mesmo sem o foco).
     pub fn go_to_line(&mut self, line: usize) {
@@ -1805,13 +2143,13 @@ impl Component for Memo {
             let size = self.base.bounds();
             (-r.x).max(-r.y).max(r.right() - size.width).max(r.bottom() - size.height).max(0.0) + 4.0
         });
-        if self.handles.get().is_some() { list.max(crate::text_menu::HANDLE_REACH) } else { list }
+        if self.handles.get().is_some() || self.caret_handle.get().is_some() { list.max(crate::text_menu::HANDLE_REACH) } else { list }
     }
 
     fn contains_point(&self, local: PointF, size: aylis_core::SizeF) -> bool {
         let inside = local.x >= 0.0 && local.y >= 0.0 && local.x < size.width && local.y < size.height;
         let on_list = self.suggest_rect.get().is_some_and(|(r, _)| self.suggestions_visible() && r.contains(local));
-        inside || on_list || crate::text_menu::handle_at(self.handles.get(), local).is_some()
+        inside || on_list || crate::text_menu::handle_at(self.handles.get(), local).is_some() || crate::text_menu::caret_handle_at(self.caret_handle.get(), local)
     }
 
     fn props(&self) -> &'static [aylis_core::PropInfo] {
@@ -1858,6 +2196,7 @@ impl Component for Memo {
     fn text_input(&mut self, ctx: &mut EventCtx<'_>, text: &str) {
         self.goal_x = None;
         self.touch_select = false;
+        self.caret_handle_until = 0.0;
         if self.code_editing && self.multi_text(ctx, text) {
             return;
         }
@@ -1904,6 +2243,16 @@ impl Component for Memo {
             ctx.set_handled();
             return;
         }
+        // O dedo na alça do cursor: arrasta o cursor, sem selecionar (nem rolar o texto).
+        if event.kind == PointerKind::Touch && self.caret_handle_visible(ctx.ui.time()) && crate::text_menu::caret_handle_at(self.caret_handle.get(), event.position) {
+            let pan = self.base.pan_on_touch();
+            self.base.set_pan_on_touch(false);
+            self.caret_drag = Some(pan);
+            ctx.set_handled();
+            ctx.repaint();
+            return;
+        }
+        self.caret_handle_until = 0.0;
         self.touch_select = false;
         // A barra de rolagem: pegar o polegar (ou clicar no trilho, que leva o polegar até
         // ali) rola sem mexer no cursor.
@@ -2000,6 +2349,15 @@ impl Component for Memo {
             self.activity(ctx);
             return;
         }
+        if self.caret_drag.is_some() {
+            // Como nas alças da seleção: o dedo fica na gota, embaixo da linha.
+            let lh = self.line_height.get();
+            let index = self.index_at(ctx, PointF::new(event.position.x, event.position.y - lh));
+            self.goal_x = None;
+            self.move_to(index, false);
+            self.activity(ctx);
+            return;
+        }
         if self.minimap_drag {
             self.minimap_scroll(event.position);
             ctx.repaint();
@@ -2038,10 +2396,23 @@ impl Component for Memo {
         }
     }
 
-    fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, _event: &PointerEvent) {
-        self.dragging = false;
+    fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        // O toque simples no texto (não na calha, na barra ou numa sugestão) põe o cursor e
+        // liga o `dragging`.
+        let placed = std::mem::take(&mut self.dragging);
         if let Some((_, pan)) = self.handle_drag.take() {
             self.base.set_pan_on_touch(pan);
+        }
+        // Depois de um toque (ou do arrasto da alça), sem seleção: a alça do cursor aparece e
+        // some sozinha. O toque que virou rolagem não chega aqui (o núcleo solta o controle).
+        let dragged = self.caret_drag.take();
+        if let Some(pan) = dragged {
+            self.base.set_pan_on_touch(pan);
+        }
+        let tapped = placed && event.kind == PointerKind::Touch && event.button == PointerButton::Primary;
+        if (dragged.is_some() || tapped) && self.caret_handle_allowed() {
+            self.caret_handle_until = ctx.ui.time() + crate::text_menu::CARET_HANDLE_SECONDS;
+            ctx.repaint();
         }
         self.minimap_drag = false;
         if self.bar_grab.take().is_some() {
@@ -2151,6 +2522,7 @@ impl Component for Memo {
         if !self.menu_open {
             self.touch_select = false;
         }
+        self.caret_handle_until = 0.0;
         ctx.repaint();
     }
 
@@ -2232,6 +2604,10 @@ impl Memo {
         // Ctrl+C (a seleção continua a mesma).
         if !(matches!(event.key, Key::Char('a' | 'c')) && (event.modifiers.ctrl || event.modifiers.meta)) {
             self.touch_select = false;
+        }
+        // A alça do cursor sai com a tecla (como no Android); o modificador sozinho não conta.
+        if !matches!(event.key, Key::Shift | Key::Control | Key::Alt | Key::Meta) {
+            self.caret_handle_until = 0.0;
         }
         // Ctrl apertado com o mouse parado sobre um nome: a mãozinha aparece já.
         if matches!(event.key, Key::Control | Key::Meta) {
@@ -2548,7 +2924,10 @@ impl Memo {
         let leading = matches!(self.h_align, TextAlign::Leading | TextAlign::Justify);
         let caret_row_width = if leading { 0.0 } else { width_of(canvas, row.start, row.end) };
         // O x do cursor na linha, guardado enquanto o texto, o cursor e a fonte não mudam.
-        let caret_key = (key, self.caret, font_key(&style));
+        // Com a fonte, a vez das medidas dos blocos estimados (`blocks_gen`): medido um bloco
+        // antes do cursor, o x dele muda.
+        let blocks_gen = self.blocks_gen.get();
+        let caret_key = (key, self.caret, font_key(&style) ^ blocks_gen.wrapping_mul(0x9E37_79B9_7F4A_7C15));
         let caret_in_row = match self.caret_x_cache.get() {
             Some((k, c, f, x)) if (k, c, f) == caret_key => x,
             _ => {
@@ -2556,7 +2935,7 @@ impl Memo {
                 let x = if leading && row.end - row.start > LONG_ROW {
                     let line = self.slice(row.start, row.end);
                     let line = line.as_ref();
-                    let blocks = self.blocks_of(key, row.start, caret_key.2, line, &mut |s: &str| canvas.measure_text(&expand_tabs(s), &style).width);
+                    let blocks = self.blocks_of(key, row.start, font_key(&style), line, &mut |s: &str| canvas.measure_text(&expand_tabs(s), &style).width);
                     x_of_char(&blocks, line, self.caret - row.start, &mut |s: &str| canvas.measure_text(&expand_tabs(s), &style).width)
                 } else {
                     width_of(canvas, row.start, self.caret)
@@ -2746,6 +3125,24 @@ impl Memo {
                 canvas.draw_text(&self.exec_note, RectF::new(x, y, (inner.right() - x).max(400.0), lh), &note);
             }
         }
+        // As notas das linhas (handlers: vezes e tempo), depois do texto da última linha visual
+        // de cada uma; só as que estão à vista.
+        for (line, text) in self.line_notes.iter().filter(|(_, t)| !t.is_empty()) {
+            let line = line.saturating_sub(1);
+            let Some(last) = rows.partition_point(|row| row.line <= line).checked_sub(1).filter(|&i| rows.at(i).line == line) else { continue };
+            if last < first || last >= first + shown {
+                continue;
+            }
+            let row = rows.at(last);
+            let x = inner.x - scroll.x + width_of(canvas, row.start, row.end) + style.font.size * 2.0;
+            let y = inner.y + last as f32 * lh - scroll.y;
+            let mut note = style.clone();
+            note.font.italic = true;
+            note.color = ctx.theme.color("text_muted");
+            note.v_align = TextAlign::Center;
+            note.h_align = TextAlign::Leading;
+            canvas.draw_text(text, RectF::new(x, y, (inner.right() - x).max(400.0), lh), &note);
+        }
         if code && focused {
             // A linha do cursor, de leve.
             let y = inner.y + caret_y - scroll.y;
@@ -2757,9 +3154,12 @@ impl Memo {
             // parte à vista (veja `visible_part`).
             let long = leading && !trim && !row.folded && row.end - row.start > LONG_ROW;
             let row_width = if long { 0.0 } else { width_of(canvas, row.start, row.end) };
-            // Os blocos medidos da linha enorme (guardados entre os quadros).
-            let blocks = long.then(|| self.blocks_of(key, row.start, font_key(&text_style), &self.slice(row.start, row.end), &mut |s: &str| canvas.measure_text(&expand_tabs(s), &text_style).width));
             let x = inner.x - scroll.x + self.shift(row_width);
+            // Os blocos da linha enorme (guardados entre os quadros), com os à vista medidos.
+            let blocks = long.then(|| {
+                let mut measure = |s: &str| canvas.measure_text(&expand_tabs(s), &text_style).width;
+                self.visible_blocks(key, row.start, font_key(&text_style), &self.slice(row.start, row.end), x, (inner.x, inner.right()), &mut measure)
+            });
             let mut selected_rect = None;
             // Com o menu de texto aberto (ele tem o foco), a seleção continua à vista.
             if (focused || self.menu_open || self.keep_selection) && self.has_selection() && sel_b > row.start && sel_a <= row.end {
@@ -2994,6 +3394,12 @@ impl Memo {
             }
         }
         canvas.restore();
+        // Um bloco estimado de linha enorme foi medido agora e mudou de largura: o cursor (já
+        // desenhado com a estimativa) vai ao lugar certo no quadro seguinte (um só: o que foi
+        // medido fica medido).
+        if self.blocks_gen.get() != blocks_gen {
+            ctx.request_frame();
+        }
         // As alças da seleção feita pelo toque, embaixo das pontas (só as que estão à vista).
         // Podem passar da borda: por cima de tudo do form (o vizinho de baixo não as cobre).
         let handles = ((focused || self.menu_open) && self.touch_select && self.has_selection() && !ctx.state.disabled)
@@ -3029,6 +3435,19 @@ impl Memo {
                     }
                 }
             });
+        }
+        // A alça única do cursor, depois de um toque (só com o cursor à vista): some sozinha
+        // no prazo (um quadro pedido para a hora, sem repintar enquanto isso).
+        let caret_handle = (focused && !ctx.state.disabled && self.caret_handle_visible(ctx.time))
+            .then(|| (inner.x - scroll.x + caret_x, inner.y + caret_y + lh - scroll.y))
+            .filter(|&(x, bottom)| bottom > inner.y && bottom <= inner.bottom() + 1.0 && x >= inner.x - 1.0 && x <= inner.right() + 1.0);
+        self.caret_handle.set(caret_handle.map(|(x, bottom)| crate::text_menu::caret_handle_rect(x, bottom)));
+        if let Some((x, bottom)) = caret_handle {
+            if self.caret_drag.is_none() {
+                ctx.request_frame_at(self.caret_handle_until);
+            }
+            let color = ctx.theme.color("primary");
+            ctx.overlay(move |c| crate::text_menu::draw_caret_handle(c, x, bottom, color));
         }
         // A lista de sugestões, a ajuda dos parâmetros e a dica, por cima do texto.
         let caret_screen = PointF::new(inner.x - scroll.x + caret_x, inner.y + caret_y - scroll.y);
@@ -3076,6 +3495,14 @@ impl Memo {
                     Self::paint_fold_mark(canvas, gutter_rect.x + gutter - fold_w, y, lh, row.folded, color);
                 }
                 self.paint_bookmark(canvas, row.line, gutter_rect.x, y, lh, &ns, ctx.theme.color("primary"));
+                // A cobertura: a faixa fina na beirada da calha (rodou ou não).
+                if let Some(mark) = self.line_marks.get(&(row.line + 1)) {
+                    let color = match mark {
+                        LineMark::Hit => ctx.theme.color("success"),
+                        LineMark::Missed => danger,
+                    };
+                    canvas.fill_rect(RectF::new(gutter_rect.x + gutter - 3.0, y, 3.0, lh), 0.0, &Brush::Solid(color.with_opacity(0.75)));
+                }
                 // Ponto de parada: o círculo vermelho no lugar do número.
                 if self.breakpoints.contains(&(row.line + 1)) {
                     let d = (lh * 0.55).min(gutter - 6.0);
@@ -3317,3 +3744,55 @@ mod splice_tests {
     }
 }
 
+
+#[cfg(test)]
+mod long_line_tests {
+    use super::*;
+    use std::cell::Cell;
+
+    /// A linha enorme (26/11): os blocos saem estimados (só a amostra do começo é medida), e
+    /// só os que aparecem são medidos; a diferença anda para os de depois.
+    #[test]
+    fn huge_line_blocks_are_estimated_and_measured_only_when_seen() {
+        let m = Memo::new("");
+        let line: String = "a".repeat(300_000) + &"W".repeat(300_000);
+        let count = Cell::new(0usize);
+        let mut measure = |s: &str| {
+            count.set(count.get() + s.chars().count());
+            s.chars().map(|c| if c == 'W' { 12.0 } else { 7.0 }).sum::<f32>()
+        };
+        let blocks = m.blocks_of(1, 0, 7, &line, &mut measure);
+        assert!(count.get() <= BLOCK, "só a amostra foi medida: {}", count.get());
+        let total = blocks.last().unwrap();
+        assert_eq!(total.1, 600_000);
+        assert_eq!(total.2, 600_000.0 * 7.0, "estimada pela amostra");
+        drop(blocks);
+
+        // O fim à vista: só os últimos blocos são medidos.
+        let x0 = 1000.0 - 600_000.0 * 7.0;
+        count.set(0);
+        let seen = m.visible_blocks(1, 0, 7, &line, x0, (0.0, 1000.0), &mut measure);
+        assert!(count.get() < 2_000, "mediu só a parte à vista: {}", count.get());
+        let n = seen.len();
+        // 600.000 = 2343 blocos de 256 e um de 192.
+        assert_eq!(seen[n - 1].1 - seen[n - 2].1, 192);
+        assert_eq!(seen[n - 1].2 - seen[n - 2].2, 192.0 * 12.0, "o último medido");
+        assert_eq!(seen[1500].2 - seen[1499].2, 256.0 * 7.0, "um bloco do meio continua estimado");
+        assert!(m.blocks_gen.get() > 0, "a largura mudou: o x do cursor guardado não vale");
+
+        // De novo, nada a medir.
+        count.set(0);
+        let again = m.visible_blocks(1, 0, 7, &line, x0, (0.0, 1000.0), &mut measure);
+        assert_eq!(count.get(), 0);
+        assert_eq!(again.last().unwrap().2, seen.last().unwrap().2);
+    }
+
+    /// A linha curta para a regra (até `MEASURE_NOW`) é medida inteira, como antes.
+    #[test]
+    fn a_long_line_below_the_limit_is_measured_at_once() {
+        let m = Memo::new("");
+        let line = "W".repeat(MEASURE_NOW / 2);
+        let blocks = m.blocks_of(1, 0, 7, &line, &mut |s: &str| s.chars().count() as f32 * 12.0);
+        assert_eq!(blocks.last().unwrap().2, (MEASURE_NOW / 2) as f32 * 12.0);
+    }
+}

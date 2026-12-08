@@ -116,6 +116,8 @@ struct AvVideo {
     output: *mut AnyObject,
     info: VideoInfo,
     error: Option<String>,
+    /// Os buffers dos quadros em pixels: voltam quando a tela solta o quadro.
+    pool: aylis_core::PixelPool,
 }
 
 impl AvVideo {
@@ -147,6 +149,7 @@ impl AvVideo {
                 output: std::ptr::null_mut(),
                 info: VideoInfo::default(),
                 error: None,
+                pool: aylis_core::PixelPool::default(),
             };
             if count == 0 {
                 return Err(aylis_core::messages::t("o arquivo não tem vídeo"));
@@ -250,11 +253,12 @@ impl VideoDecoder for AvVideo {
                     row >= line && row.checked_mul(h.saturating_sub(1)).and_then(|r| r.checked_add(line)).is_some_and(|need| need <= CVPixelBufferGetDataSize(image))
                 });
                 if !base.is_null() && w > 0 && h > 0 && fits {
-                    let mut pixels = Vec::with_capacity(w * h * 4);
-                    for y in 0..h {
-                        pixels.extend_from_slice(std::slice::from_raw_parts(base.add(y * row), w * 4));
+                    // Todas as linhas são copiadas: o buffer reaproveitado não precisa ser zerado.
+                    let mut pixels = self.pool.take(w * h * 4);
+                    for (y, line) in pixels.chunks_exact_mut(w * 4).enumerate() {
+                        line.copy_from_slice(std::slice::from_raw_parts(base.add(y * row), w * 4));
                     }
-                    frame = Some(Frame::bgra(w as u32, h as u32, pixels, time));
+                    frame = Some(Frame::bgra_in(w as u32, h as u32, pixels, time, &self.pool));
                     self.info.width = w as u32;
                     self.info.height = h as u32;
                 }

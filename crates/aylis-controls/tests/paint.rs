@@ -51,11 +51,11 @@ fn tools_draw_and_undo_restores() {
 
     // Conta-gotas com o botão direito vira a cor 2.
     ui.set_prop(pc, "tool", "picker").unwrap();
-    let picked = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
+    let picked = std::rc::Rc::new(std::cell::RefCell::new(None));
     let p = picked.clone();
-    ui.on(pc, "on_pick", move |_, _, args| *p.borrow_mut() = args.text().unwrap_or_default().to_string());
+    ui.on(pc, "on_pick", move |_, _, args| *p.borrow_mut() = aylis_controls::ColorPick::from_args(args));
     drag(&mut ui, form, (30.0, 10.0), (30.0, 10.0), PointerButton::Secondary);
-    assert_eq!(picked.borrow().as_str(), "#FF00002");
+    assert_eq!(*picked.borrow(), Some(aylis_controls::ColorPick { color: Color::rgb(255, 0, 0), secondary: true }), "o registro, não o texto");
     assert_eq!(ui.get_prop(pc, "back_color").unwrap(), PropValue::Color(Color::rgb(255, 0, 0)));
 
     // Desfazer três vezes volta à imagem em branco; refazer devolve.
@@ -133,6 +133,30 @@ fn selection_moves_with_the_mouse_and_the_arrows() {
     ui.key_down(form, key(Key::Delete, false));
     assert_eq!(ui.invoke(pc, "has_selection", &[]).unwrap(), PropValue::Bool(false));
     assert_eq!(pixel(&ui, pc, 15, 15), red, "apagar a cópia solta não mexe na imagem");
+}
+
+#[test]
+fn the_cursor_event_brings_the_pixel_and_the_size_as_a_record() {
+    use aylis_controls::PaintCursor;
+    let (mut ui, form, pc) = scene();
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::<PaintCursor>::new()));
+    let s = seen.clone();
+    ui.on(pc, "on_cursor", move |_, _, args| s.borrow_mut().extend(PaintCursor::from_args(args)));
+    let ev = |x: f32, y: f32| PointerEvent { position: PointF::new(x, y), ..Default::default() };
+
+    // O mouse por cima: o pixel e o tamanho da imagem.
+    ui.pointer_move(form, ev(30.5, 12.5));
+    assert_eq!(seen.borrow().last(), Some(&PaintCursor { x: 30, y: 12, width: 200, height: 100, inside: true, resizing: false }));
+
+    // Arrastando a alça do canto: o tamanho novo, com `resizing`.
+    seen.borrow_mut().clear();
+    drag(&mut ui, form, (204.0, 104.0), (119.0, 159.0), PointerButton::Primary);
+    let resizing = seen.borrow().iter().rev().find(|c| c.resizing).copied().expect("um on_cursor durante o arrasto");
+    assert_eq!((resizing.width, resizing.height, resizing.inside), (120, 160, true));
+
+    // Saindo do controle: `inside` falso (o rodapé apaga a posição).
+    ui.pointer_move(form, ev(390.0, 290.0));
+    assert_eq!(seen.borrow().last().map(|c| c.inside), Some(false), "a saída avisa");
 }
 
 #[test]

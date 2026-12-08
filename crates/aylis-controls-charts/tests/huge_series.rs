@@ -257,3 +257,169 @@ fn a_huge_scatter_draws_one_marker_per_cell() {
     assert!(markers < 120_000, "marcadores: {markers}");
     assert!(markers > 1000, "marcadores: {markers}");
 }
+
+/// Os empilhados e a linha no eixo de números do misto com dispersão (07/12), com `n` pontos
+/// por série: `empilhada_area` e `empilhada_barras` (três séries do sinal) e `misto_numerico`
+/// (a linha com o `x` de cada ponto, em ordem, e uma dispersão de 200 pontos por cima).
+fn third_chart(case: &str, n: usize) -> (Ui, ComponentId) {
+    use aylis_controls_charts::{PointStyle, SeriesKind};
+    let mut ui = Ui::new();
+    let kind = match case {
+        "empilhada_area" => ChartKind::StackedArea,
+        "empilhada_barras" => ChartKind::StackedBar,
+        _ => ChartKind::Mixed,
+    };
+    let c = ui.add_root(Chart::new(kind));
+    ui.control_mut(c).unwrap().set_rect(0.0, 0.0, WIDTH, HEIGHT);
+    ui.set_prop(c, "animate", false).unwrap();
+    ui.set_prop(c, "legend", false).unwrap();
+    let values = signal(n);
+    let series = if case == "misto_numerico" {
+        let line: Vec<(f64, f64)> = values.iter().enumerate().map(|(i, &y)| (i as f64 * 0.5, y)).collect();
+        let mut line = Series::points("sensor", &line).with_kind(SeriesKind::Line);
+        line.point = PointStyle::None;
+        let dots: Vec<(f64, f64)> = (0..200).map(|k| (k as f64 * n as f64 / 400.0, (k % 17) as f64)).collect();
+        vec![line, Series::points("amostras", &dots).with_kind(SeriesKind::Scatter)]
+    } else {
+        (0..3)
+            .map(|k| {
+                let mut s = Series::new(format!("s{k}"), values.iter().map(|v| v.abs() + k as f64).collect());
+                s.point = PointStyle::None;
+                s
+            })
+            .collect()
+    };
+    ui.get_mut::<Chart>(c).unwrap().set_data(Vec::new(), series);
+    ui.layout();
+    (ui, c)
+}
+
+/// Os pontos dos caminhos (`StrokePath` e `FillPath`) e os retângulos desenhados.
+fn shape_count(ops: &[Op]) -> (usize, usize) {
+    let mut points = 0;
+    let mut rects = 0;
+    for op in ops {
+        match op {
+            Op::StrokePath { contours, .. } | Op::FillPath { contours, .. } => points += contours.iter().map(|(c, _)| c.len()).sum::<usize>(),
+            Op::FillRect { .. } => rects += 1,
+            _ => {}
+        }
+    }
+    (points, rects)
+}
+
+/// A área empilhada enorme (07/12): reduzida por pixel (o topo e a base de cada série), o
+/// desenho não cresce com a série e o pico chega ao mesmo topo.
+#[test]
+fn a_huge_stacked_area_is_reduced_per_pixel() {
+    let (mut small, c1) = third_chart("empilhada_area", 100_000);
+    let (mut big, c2) = third_chart("empilhada_area", 1_000_000);
+    let a = record(&mut small, c1);
+    let b = record(&mut big, c2);
+    let (pa, _) = shape_count(&a);
+    let (pb, _) = shape_count(&b);
+    // Por série: no máximo 8 pontos por coluna de pixel (4 do topo e 4 da base), na linha e na
+    // área (que volta pela base).
+    let limit = 3 * 3 * (8 * WIDTH as usize + 16);
+    assert!(pa <= limit && pb <= limit, "pontos nos caminhos: {pa} e {pb}");
+    assert!(b.len() <= a.len() * 2, "operações: {} com 100 mil, {} com 1 milhão", a.len(), b.len());
+    let (_, lo_a, _) = path_extremes(&a);
+    let (_, lo_b, _) = path_extremes(&b);
+    assert!((lo_a - lo_b).abs() < 2.0, "o topo desenhado: {lo_a} e {lo_b}");
+}
+
+/// As barras empilhadas enormes também: o número de barras segue a largura, não a série.
+#[test]
+fn huge_stacked_bars_are_reduced_per_pixel() {
+    let (mut ui, c) = third_chart("empilhada_barras", 300_000);
+    let (_, rects) = shape_count(&record(&mut ui, c));
+    assert!(rects <= 3 * 8 * WIDTH as usize + 64, "barras: {rects}");
+    assert!(rects > 100, "barras: {rects}");
+}
+
+/// A soma guardada das empilhadas é refeita ao esconder uma série (a de cima desce), com o eixo
+/// fixo para comparar os pixels.
+#[test]
+fn hiding_a_stacked_series_restacks_the_reduced_ones() {
+    let (mut ui, c) = third_chart("empilhada_area", 300_000);
+    ui.set_prop(c, "auto_scale", false).unwrap();
+    ui.set_prop(c, "y_max", 300.0).unwrap();
+    let (_, before, _) = path_extremes(&record(&mut ui, c));
+    ui.get_mut::<Chart>(c).unwrap().set_series_visible(1, false);
+    let (_, after, _) = path_extremes(&record(&mut ui, c));
+    assert!(after > before + 10.0, "o topo desenhado (y na tela): {before} antes, {after} depois de esconder");
+    ui.get_mut::<Chart>(c).unwrap().set_series_visible(1, true);
+    let (_, again, _) = path_extremes(&record(&mut ui, c));
+    assert!((again - before).abs() < 0.5, "mostrar de novo volta ao topo de antes: {before} e {again}");
+}
+
+/// No misto com dispersão (o eixo X de números), a linha enorme com o `x` em ordem é reduzida
+/// por pixel; com um `x` fora de ordem, ela é desenhada ponto por ponto, como antes.
+#[test]
+fn a_huge_line_on_a_number_axis_is_reduced_when_x_is_in_order() {
+    let (mut ui, c) = third_chart("misto_numerico", 300_000);
+    let (points, lo, hi) = path_extremes(&record(&mut ui, c));
+    assert!(points <= 4 * WIDTH as usize + 8, "pontos no caminho: {points}");
+    assert!(hi > lo);
+    // Um `x` fora de ordem: sem redução.
+    let values = signal(20_000);
+    let mut line: Vec<(f64, f64)> = values.iter().enumerate().map(|(i, &y)| (i as f64, y)).collect();
+    line.swap(10, 11);
+    let dots = Series::points("amostras", &[(5.0, 1.0), (19_000.0, 2.0)]).with_kind(aylis_controls_charts::SeriesKind::Scatter);
+    let mut line = Series::points("sensor", &line);
+    line.point = aylis_controls_charts::PointStyle::None;
+    ui.get_mut::<Chart>(c).unwrap().set_data(Vec::new(), vec![line, dots]);
+    let (points, _, _) = path_extremes(&record(&mut ui, c));
+    assert!(points >= 20_000, "pontos no caminho: {points}");
+}
+
+/// A medição dos empilhados e do misto (07/12). Grava em `medicoes/grafico_milhoes.json`, com o
+/// rótulo de `AYLIS_CHART_LABEL` (padrão `depois`) depois do nome do caso
+/// (`empilhada_area_depois`...). O "antes" é este mesmo arquivo de teste rodando no código de
+/// antes da redução (veja o relatório da mudança), com `AYLIS_CHART_LABEL=antes`.
+#[test]
+#[ignore = "medição: rode em release (veja o cabeçalho)"]
+fn stacked_and_mixed_cost() {
+    let sizes: Vec<usize> = std::env::var("AYLIS_CHART_POINTS")
+        .ok()
+        .map(|v| v.split(',').filter_map(|s| s.trim().parse().ok()).collect())
+        .unwrap_or_else(|| vec![10_000, 100_000, 1_000_000]);
+    let renderer = aylis_skia::SkiaRenderer::new();
+    let (w, h) = (WIDTH as u32, HEIGHT as u32);
+    let mut pixels = vec![0u32; (w * h) as usize];
+    let label = std::env::var("AYLIS_CHART_LABEL").unwrap_or_else(|_| "depois".into());
+    let out = concat!(env!("CARGO_MANIFEST_DIR"), "/../../medicoes/grafico_milhoes.json");
+    let cases: Vec<String> = std::env::var("AYLIS_CHART_CASES")
+        .ok()
+        .map(|v| v.split(',').map(|s| s.trim().to_string()).collect())
+        .unwrap_or_else(|| ["empilhada_area", "empilhada_barras", "misto_numerico"].map(String::from).to_vec());
+    for case in &cases {
+        let mut rows = Vec::new();
+        for &n in &sizes {
+            let started = Instant::now();
+            let (mut ui, c) = third_chart(case, n);
+            let set_ms = ms(started);
+            ui.services_mut().text = Some(Box::new(renderer.text_service()));
+            let mut frames = Vec::new();
+            for _ in 0..4 {
+                let started = Instant::now();
+                renderer.render_area_to_pixels(&mut pixels, w, h, 1.0, Color::WHITE, None, |canvas| ui.paint_region(c, canvas, None));
+                frames.push(ms(started));
+            }
+            let first = frames[0];
+            let mut rest = frames[1..].to_vec();
+            rest.sort_by(f64::total_cmp);
+            let ops = record(&mut ui, c).len();
+            if let Some(dir) = std::env::var_os("AYLIS_CHART_PNG") {
+                let rgba: Vec<u8> = pixels.iter().flat_map(|p| { let [b, g, r, a] = p.to_le_bytes(); [r, g, b, a.max(255)] }).collect();
+                let png = aylis_skia::encode_png(&rgba, w, h).unwrap();
+                std::fs::write(std::path::Path::new(&dir).join(format!("{case}-{label}-{n}.png")), png).unwrap();
+            }
+            println!("{case}, {n} pontos por série: set_data {set_ms} ms, 1º quadro {first} ms, quadro {} ms, {ops} operações", rest[rest.len() / 2]);
+            rows.push(json!({ "pontos": n, "set_data_ms": set_ms, "primeiro_quadro_ms": first, "quadro_ms": rest[rest.len() / 2], "operacoes": ops }));
+        }
+        let mut merged = std::fs::read_to_string(out).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).unwrap_or(json!({}));
+        merged[format!("{case}_{label}")] = json!(rows);
+        std::fs::write(out, serde_json::to_string_pretty(&merged).unwrap() + "\n").unwrap();
+    }
+}
