@@ -663,7 +663,6 @@
  "Métodos": "Méthodes",
  "Métricas de uso somadas entre as sessões (cliques, telas, erros).": "Métriques d'utilisation cumulées entre les sessions (clics, écrans, erreurs).",
  "Na nuvem: a conta e o perfil (/dmd, metadata.json)": "Dans le cloud : le compte et le profil (/dmd, metadata.json)",
- "Na ordem: o cache, as pastas e os espelhos; vale o primeiro arquivo com o SHA-256 do manifesto do Aylis. Não há endereço oficial: quem distribui monta a pasta com aylis-tool packages pack.": "Dans l'ordre : le cache, les dossiers et les miroirs ; le premier fichier avec le SHA-256 du manifeste d'Aylis l'emporte. Il n'y a pas d'adresse officielle : le distributeur prépare le dossier avec aylis-tool packages pack.",
  "Na ordem: o cache, as pastas, os espelhos e, por último, o site do fabricante; vale o primeiro arquivo com o SHA-256 do manifesto do Aylis. Quem distribui monta a pasta com aylis-tool packages pack.": "Dans l'ordre : le cache, les dossiers, les miroirs et, en dernier, le site de l'éditeur ; le premier fichier avec le SHA-256 du manifeste d'Aylis l'emporte. Qui distribue monte le dossier avec aylis-tool packages pack.",
  "Na seleção": "Dans la sélection",
  "Nada a portar para {}: a linguagem está em dia com as outras": "Rien à porter vers {} : le langage est à jour avec les autres",

@@ -12,7 +12,8 @@
 //!
 //! - **Rust:** `-C instrument-coverage` do `rustc`, com o `llvm-profdata` e o `llvm-cov` do
 //!   componente `llvm-tools` (o do rustup; o pacote `rust` do Aylis ainda não traz). Compila
-//!   numa pasta à parte (`<target>/aylis-coverage`), para não refazer a compilação de sempre;
+//!   numa pasta à parte (`<target>/aylis-coverage`), para não refazer a compilação de sempre
+//!   (a limpeza tira dela o que nenhum projeto usou em 7 dias: [`crate::cleanup::COVERAGE_DAYS`]);
 //! - **Python:** um executor com a biblioteca padrão (`sys.monitoring` do 3.12, ou
 //!   `sys.settrace`), sem o `coverage.py`;
 //! - **TypeScript:** o `NODE_V8_COVERAGE` do Node (o Bun não tem cobertura fora do `bun test`);
@@ -124,7 +125,7 @@ fn rust(project: &Project, options: &Options, work: &Path, control: &Control, si
         args.extend(["--features", "dev"]);
     }
     // Pasta à parte: o `RUSTFLAGS` diferente refaria a compilação de sempre a cada troca.
-    let target = crate::shared_target_dir().join("aylis-coverage");
+    let target = crate::cleanup::coverage_dir(&crate::shared_target_dir());
     // Os scripts de build também gravam (são instrumentados): fora da pasta do código.
     let build_raw = work.join("build").join("%p-%m.profraw");
     let flags = Path::new("-C instrument-coverage");

@@ -992,6 +992,8 @@ fn add_tab(ui: &mut Ui, file: &Path) -> Result<usize, String> {
     let memo = ui.add(editor, area);
     ui.control_mut(memo).unwrap().set_align(Align::Client).set_visible(false);
     attach_bookmarks(ui, memo, file);
+    // A cobertura e as notas andam com as linhas editadas, e o `linemarks` guarda onde ficaram.
+    crate::linemarks::attach(ui, memo, file);
     if let Some(size) = with_editor(ui, |ed| ed.font_size).filter(|s| *s > 0.0) {
         let _ = ui.set_prop(memo, "font_size", size);
     }
@@ -1282,6 +1284,7 @@ fn save_memo(ui: &mut Ui, memo: ComponentId) -> Saved {
             show_status(ui);
             // As linhas dos marcadores como ficaram no arquivo salvo.
             save_bookmarks_of(ui, memo);
+            crate::linemarks::sync(ui, memo, &file);
             lsp_event(ui, LspEvent::Saved { file, text });
             Saved::Done
         }
@@ -2330,6 +2333,8 @@ pub fn edit_text(ui: &mut Ui, file: &Path, old: &str, new: &str, all: bool) -> R
     };
     let text = ui.get::<Memo>(memo).map(|m| m.text.to_string()).unwrap_or_default();
     ui.fire(memo, "on_change", &aylis_core::EventArgs::Value(text.into()));
+    // A cobertura e as notas que andaram com a troca (sem o evento da tela).
+    crate::linemarks::sync(ui, memo, file);
     ui.request_repaint();
     Ok(result)
 }
@@ -2851,8 +2856,12 @@ thread_local! {
     static OPENED_BY_AGENT: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
-/// A IDE foi aberta pela ponte do MCP (o `aylis-tool mcp` põe `AYLIS_IDE_MCP` ao iniciá-la) ou
-/// está com o servidor MCP ligado ([`mcp_server_changed`]).
+thread_local! {
+    /// O servidor MCP desta IDE está ligado ([`mcp_server_changed`]).
+    static MCP_SERVER_ON: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// A IDE foi aberta pela ponte do MCP (o `aylis-tool mcp` põe `AYLIS_IDE_MCP` ao iniciá-la).
 pub fn opened_by_agent() -> bool {
     OPENED_BY_AGENT.with(|o| match o.get() {
         Some(on) => on,
@@ -2869,19 +2878,27 @@ pub fn set_opened_by_agent(on: bool) {
     OPENED_BY_AGENT.with(|o| o.set(Some(on)));
 }
 
-/// O servidor MCP desta IDE ligou ou desligou (o menu, as Opções da IDE, o ligado da última vez):
-/// com ele ligado, um agente pode estar editando, e os fontes que abrem daí em diante travam como
-/// na IDE aberta pela ponte (antes só o `AYLIS_IDE_MCP` ao iniciar contava; 24/11). Desligado,
-/// volta ao que o ambiente diz. As abas já abertas ficam como estão.
+/// O servidor MCP desta IDE ligou ou desligou (o menu, as Opções da IDE, o ligado da última vez).
+/// Ligado, só ele não trava nada: o fonte trava ao abrir enquanto um agente estiver pedindo
+/// ([`agent_working`]). Antes (24/11 a 08/12), o servidor ligado travava todo fonte, e o MCP
+/// lembrado como ligado travava a IDE de quem nem usava agente. As abas já abertas ficam como
+/// estão.
 pub fn mcp_server_changed(on: bool) {
-    set_opened_by_agent(on || std::env::var_os("AYLIS_IDE_MCP").is_some());
+    MCP_SERVER_ON.with(|s| s.set(on));
 }
 
-/// O fonte que abre agora fica travado para o teclado do usuário: a IDE foi aberta por um
-/// agente e a opção está ligada (o padrão). Pedido do autor em 24/11: o F12 dele no fonte que o
-/// agente editava apagou uma linha, e o Ctrl+Z desfazia até o que o agente fez.
+/// Um agente está trabalhando nesta IDE: ela foi aberta pela ponte (`AYLIS_IDE_MCP`), ou o
+/// servidor MCP está ligado e um cliente chamou uma ferramenta há menos de
+/// [`crate::mcp::CLIENT_ACTIVE_WINDOW`] (decidido em 08/12: pela conexão ativa).
+pub fn agent_working() -> bool {
+    opened_by_agent() || (MCP_SERVER_ON.with(|s| s.get()) && crate::mcp::client_active())
+}
+
+/// O fonte que abre agora fica travado para o teclado do usuário: um agente está trabalhando
+/// nesta IDE e a opção está ligada (o padrão). Pedido do autor em 24/11: o F12 dele no fonte que
+/// o agente editava apagou uma linha, e o Ctrl+Z desfazia até o que o agente fez.
 fn agent_read_only() -> bool {
-    opened_by_agent() && crate::actions::config_flag(AGENT_READ_ONLY_OPTION, true)
+    agent_working() && crate::actions::config_flag(AGENT_READ_ONLY_OPTION, true)
 }
 
 /// A aba do editor `memo` está travada para o usuário porque a IDE foi aberta por um agente.

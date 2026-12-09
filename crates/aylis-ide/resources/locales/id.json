@@ -663,7 +663,6 @@
  "Métodos": "Metode",
  "Métricas de uso somadas entre as sessões (cliques, telas, erros).": "Metrik penggunaan yang dijumlahkan antarsesi (klik, layar, kesalahan).",
  "Na nuvem: a conta e o perfil (/dmd, metadata.json)": "Di cloud: akun dan profil (/dmd, metadata.json)",
- "Na ordem: o cache, as pastas e os espelhos; vale o primeiro arquivo com o SHA-256 do manifesto do Aylis. Não há endereço oficial: quem distribui monta a pasta com aylis-tool packages pack.": "Urutannya: cache, folder, lalu mirror; berkas pertama dengan SHA-256 dari manifes Aylis yang dipakai. Tidak ada alamat resmi: pendistribusi menyiapkan folder dengan aylis-tool packages pack.",
  "Na ordem: o cache, as pastas, os espelhos e, por último, o site do fabricante; vale o primeiro arquivo com o SHA-256 do manifesto do Aylis. Quem distribui monta a pasta com aylis-tool packages pack.": "Urutannya: cache, folder, mirror, dan terakhir situs pembuat; berkas pertama dengan SHA-256 dari manifes Aylis yang dipakai. Pihak yang mendistribusikan menyiapkan folder dengan aylis-tool packages pack.",
  "Na seleção": "Dalam pilihan",
  "Nada a portar para {}: a linguagem está em dia com as outras": "Tidak ada yang perlu di-port ke {}: bahasa ini sudah setara dengan yang lain",

@@ -3820,12 +3820,6 @@ export class Layout extends AylisComponent {
     set theme(value: ThemeName) {
         this.setProp("theme", value);
     }
-    get fill(): Promise<Color> {
-        return this.getProp("fill").then(Color.fromJson);
-    }
-    set fill(value: Color) {
-        this.setProp("fill", value.toJson());
-    }
     get borderColor(): Promise<Color> {
         return this.getProp("border_color").then(Color.fromJson);
     }

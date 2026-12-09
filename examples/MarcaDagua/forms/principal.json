@@ -98,10 +98,12 @@
         "on_resize": "grdVideos_resize",
         "children": [
           {
-            "class": "Layout",
+            "class": "Panel",
             "name": "layCelula",
-            "clip_children": true,
             "fill": "#000000",
+            "stroke_width": 0,
+            "radius": 0,
+            "clip_children": true,
             "children": [
               {
                 "class": "Image",

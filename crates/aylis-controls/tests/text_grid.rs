@@ -8,7 +8,9 @@
 //!
 //! `cargo test --release -p aylis-controls --test text_grid -- --ignored --nocapture`; o "antes"
 //! no Skia é o mesmo comando com `AYLIS_TEXT_WIDTH_CACHE=0` (a medida pelo cache dos parágrafos,
-//! como era).
+//! como era). A grade de 10 mil células (08/12) passa do limite do `WrapCache` do núcleo; o
+//! "antes" dela é o mesmo comando com `AYLIS_WRAP_CACHE=single` (o cache de uma geração de 4096
+//! que se esvaziava inteiro).
 
 use aylis_core::*;
 use std::time::Instant;
@@ -47,9 +49,18 @@ fn grid(text: Box<dyn TextService>, cells: usize) -> (Ui, ComponentId) {
     let per_line = (diagonal / (font * 0.7 * longest as f32)).ceil() as usize + 1;
     for i in 0..cells {
         let (x, y) = ((i % columns as usize) as f32 * (col + 2.0), (i / columns as usize) as f32 * (row + 2.0));
-        let cell = ui.create("Layout", Some(form)).unwrap();
-        let values: [(&str, PropValue); 7] =
-            [("align", "none".into()), ("left", (x as f64).into()), ("top", (y as f64).into()), ("width", (col as f64).into()), ("height", (row as f64).into()), ("clip_children", true.into()), ("fill", "#000000".into())];
+        let cell = ui.create("Panel", Some(form)).unwrap();
+        let values: [(&str, PropValue); 9] = [
+            ("align", "none".into()),
+            ("left", (x as f64).into()),
+            ("top", (y as f64).into()),
+            ("width", (col as f64).into()),
+            ("height", (row as f64).into()),
+            ("clip_children", true.into()),
+            ("fill", "#000000".into()),
+            ("stroke_width", 0.0.into()),
+            ("radius", 0.0.into()),
+        ];
         for (prop, value) in values {
             ui.set_prop(cell, prop, value).unwrap();
         }
@@ -92,14 +103,17 @@ fn frames(mut frame: impl FnMut()) -> (f64, f64) {
     (first, best)
 }
 
-/// Mostra os tempos e cobra que o custo por célula não cresça muito de 256 para 1000 (o que
-/// cresce é o que passa do limite de algum cache).
+/// Mostra os tempos e cobra que o custo por célula não cresça muito de 256 para 1000 e para
+/// 10 mil (o que cresce é o que passa do limite de algum cache: com 10 mil, o `WrapCache` do
+/// núcleo, que até 08/12 se esvaziava ao chegar a 4096).
 fn report(name: &str, results: &[(usize, f64, f64)]) {
     for (cells, first, best) in results {
         println!("{name}, {cells} células {W} × {H}: o primeiro quadro {first:.1} ms, os seguintes {best:.1} ms (o melhor de 5), {:.3} ms por célula", best / *cells as f64);
     }
     let per_cell: Vec<f64> = results.iter().map(|(cells, _, best)| best / *cells as f64).collect();
-    assert!(per_cell[1] < per_cell[0] * 2.0 + 0.02, "{name}: o custo por célula cresceu de 256 para 1000: {per_cell:?} ms");
+    for (i, (cells, ..)) in results.iter().enumerate().skip(1) {
+        assert!(per_cell[i] < per_cell[0] * 2.0 + 0.02, "{name}: o custo por célula cresceu de 256 para {cells}: {per_cell:?} ms");
+    }
 }
 
 #[test]
@@ -107,7 +121,7 @@ fn report(name: &str, results: &[(usize, f64, f64)]) {
 fn a_grid_of_a_thousand_different_texts_in_skia() {
     let renderer = aylis_skia::SkiaRenderer::new();
     let mut results = Vec::new();
-    for cells in [256, 1000] {
+    for cells in [256, 1000, 10_000] {
         let (mut ui, form) = grid(Box::new(renderer.text_service()), cells);
         let mut pixels = vec![0u32; (W * H) as usize];
         let (first, best) = frames(|| {
@@ -125,7 +139,7 @@ fn a_grid_of_a_thousand_different_texts_in_skia() {
 fn a_grid_of_a_thousand_different_texts_in_direct2d() {
     let renderer = aylis_d2d::D2dRenderer::new().expect("Direct2D");
     let mut results = Vec::new();
-    for cells in [256, 1000] {
+    for cells in [256, 1000, 10_000] {
         let (mut ui, form) = grid(Box::new(renderer.text_service()), cells);
         let (first, best) = frames(|| {
             let _ = renderer.render_rgba(W, H, 1.0, Color::BLACK, |c| ui.paint(form, c));

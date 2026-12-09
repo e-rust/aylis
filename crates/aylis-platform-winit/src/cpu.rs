@@ -49,6 +49,26 @@ fn areas_for_age(age: u8, areas: &[RectF], history: &VecDeque<Option<Vec<RectF>>
 }
 
 impl CpuBackend {
+    /// Reenvia a última imagem, sem pintar nada (o quadro vazio no X11 sem compositor: o
+    /// servidor perdeu o que estava na janela e pediu de novo). Só quando o buffer ainda tem o
+    /// quadro de logo antes (idade 1, do mesmo tamanho); `false`: não deu, e o quadro pinta
+    /// inteiro.
+    pub(crate) fn present_again(&mut self, (width, height): (NonZeroU32, NonZeroU32)) -> Result<bool, Error> {
+        if (width.get(), height.get()) != self.size {
+            return Ok(false);
+        }
+        self.surface.resize(width, height)?;
+        let buffer = self.surface.buffer_mut()?;
+        if buffer.age() != 1 {
+            return Ok(false);
+        }
+        buffer.present()?;
+        // Um quadro que não pintou nada: os buffers mais velhos não perderam nada com ele.
+        self.history.push_front(Some(Vec::new()));
+        self.history.truncate(HISTORY);
+        Ok(true)
+    }
+
     #[allow(clippy::type_complexity, clippy::too_many_arguments)]
     pub(crate) fn draw(
         &mut self,

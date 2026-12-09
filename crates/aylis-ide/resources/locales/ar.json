@@ -663,7 +663,6 @@
  "Métodos": "الدوال",
  "Métricas de uso somadas entre as sessões (cliques, telas, erros).": "مقاييس الاستخدام مجمّعة عبر الجلسات (النقرات، الشاشات، الأخطاء).",
  "Na nuvem: a conta e o perfil (/dmd, metadata.json)": "في السحابة: الحساب والملف الشخصي (/dmd، metadata.json)",
- "Na ordem: o cache, as pastas e os espelhos; vale o primeiro arquivo com o SHA-256 do manifesto do Aylis. Não há endereço oficial: quem distribui monta a pasta com aylis-tool packages pack.": "بالترتيب: ذاكرة التخزين المؤقت ثم المجلدات ثم المرايا؛ يُعتمد أول ملف يطابق SHA-256 في بيان Aylis. لا يوجد عنوان رسمي: يُعدّ الموزّع المجلد باستخدام aylis-tool packages pack.",
  "Na ordem: o cache, as pastas, os espelhos e, por último, o site do fabricante; vale o primeiro arquivo com o SHA-256 do manifesto do Aylis. Quem distribui monta a pasta com aylis-tool packages pack.": "بالترتيب: الذاكرة المؤقتة، ثم المجلدات، ثم المرايا، وأخيرًا موقع المُصنّع؛ يُعتمد أول ملف يطابق SHA-256 في بيان Aylis. ومن يوزّع يجهّز المجلد بالأمر aylis-tool packages pack.",
  "Na seleção": "في التحديد",
  "Nada a portar para {}: a linguagem está em dia com as outras": "لا شيء لنقله إلى {}: اللغة محدّثة مع الأخرى",

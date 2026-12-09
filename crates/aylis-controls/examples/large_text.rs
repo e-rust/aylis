@@ -16,6 +16,11 @@ const W: u32 = 1600;
 const H: u32 = 900;
 
 fn main() {
+    // `linha [MB]`: um `Memo` com uma linha enorme só (veja `long_line`).
+    if std::env::args().nth(1).as_deref() == Some("linha") {
+        long_line(std::env::args().nth(2).and_then(|n| n.parse().ok()).unwrap_or(20));
+        return;
+    }
     let base = std::fs::read_to_string("examples/ERP/rust/generated/mod.rs").unwrap();
     let lines: Vec<&str> = base.lines().collect();
     let wanted: usize = std::env::args().nth(1).and_then(|n| n.parse().ok()).unwrap_or(lines.len());
@@ -132,6 +137,82 @@ fn main() {
         ui.key_down(form, KeyEvent { key: Key::Char('z'), modifiers: Modifiers { ctrl: true, ..Default::default() }, ..Default::default() });
     }
     println!("desfazer: {:.2} ms por passo", t.elapsed().as_secs_f64() * 1000.0 / edits as f64);
+}
+
+/// Uma linha enorme de `mb` megabytes num `Memo` (08/12): o primeiro quadro sem foco (o
+/// `trimming` corta a linha pelos blocos), a seleção que cresce pela linha (o x das pontas
+/// pelos blocos) e a primeira leitura do corretor (só os pedaços à vista na hora; o resto,
+/// um tanto por quadro). O antes: este arquivo copiado para uma árvore no commit `491985ba`.
+///
+/// ```text
+/// cargo run --release -p aylis-controls --example large_text linha [MB]
+/// ```
+fn long_line(mb: usize) {
+    let line = "palavra zzerro ".repeat(mb * 1_000_000 / 15);
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    let renderer = aylis_skia::SkiaRenderer::new();
+    ui.services_mut().text = Some(Box::new(renderer.text_service()));
+    ui.services_mut().text_assist = Some(Box::new(textassist::WordList::new(["palavra"])));
+    let form = ui.create("Form", None).unwrap();
+    ui.set_prop(form, "width", W as f64).unwrap();
+    ui.set_prop(form, "height", H as f64).unwrap();
+    ui.show(form).unwrap();
+    let memo = ui.create("Memo", Some(form)).unwrap();
+    ui.set_prop(memo, "align", "client").unwrap();
+    ui.set_prop(memo, "text", line).unwrap();
+    ui.layout();
+    let mut pixels = vec![0u32; (W * H) as usize];
+    let mut frame = |ui: &mut Ui| {
+        let t = Instant::now();
+        let damage = ui.take_frame(form).snapped(1.0);
+        match damage {
+            FrameDamage::Parts { moves, areas } => {
+                renderer.render_parts_to_pixels(&mut pixels, W, H, 1.0, Color::WHITE, &moves, &areas, |c, a| ui.paint_regions(form, c, a));
+            }
+            FrameDamage::Whole => {
+                renderer.render_area_to_pixels(&mut pixels, W, H, 1.0, Color::WHITE, None, |c| ui.paint_region(form, c, None));
+            }
+        }
+        t.elapsed().as_secs_f64() * 1000.0
+    };
+    println!("linha de {mb} MB");
+    // Sem foco, com o `trimming` (o padrão).
+    println!("sem foco (trimming): primeiro quadro {:.1} ms", frame(&mut ui));
+    // O corretor: a primeira leitura e o resto pelos quadros.
+    let t = Instant::now();
+    ui.set_prop(memo, "spellcheck", true).unwrap();
+    let first = t.elapsed().as_secs_f64() * 1000.0;
+    let (mut frames, mut total) = (0, 0.0);
+    let t = Instant::now();
+    for i in 0..100_000 {
+        ui.set_time(10.0 + i as f64 / 60.0);
+        // Como a plataforma: o `tick` antes de cada quadro (o corretor lê um tanto nele).
+        ui.tick();
+        total += frame(&mut ui);
+        frames += 1;
+        if !ui.is_animating() {
+            break;
+        }
+    }
+    println!(
+        "corretor: primeira leitura {first:.1} ms; o resto em {frames} quadros ({:.2} ms por quadro, {:.0} ms ao todo)",
+        total / frames as f64,
+        t.elapsed().as_secs_f64() * 1000.0
+    );
+    // A seleção do começo até o fim da linha, crescendo para a esquerda (Shift+←).
+    ui.set_focus(memo);
+    ui.set_prop(memo, "sel_start", 0.0).unwrap();
+    ui.set_prop(memo, "sel_length", (mb * 1_000_000 / 15 * 15) as f64).unwrap();
+    frame(&mut ui);
+    let (mut ev, mut pt) = (0.0, 0.0);
+    for _ in 0..20 {
+        let t = Instant::now();
+        ui.key_down(form, KeyEvent { key: Key::Left, modifiers: Modifiers { shift: true, ..Default::default() }, ..Default::default() });
+        ev += t.elapsed().as_secs_f64() * 1000.0;
+        pt += frame(&mut ui);
+    }
+    println!("seleção na linha: evento {:.2} ms, quadro {:.2} ms", ev / 20.0, pt / 20.0);
 }
 
 /// Conta os bytes alocados agora (a memória do desfazer sai da diferença).

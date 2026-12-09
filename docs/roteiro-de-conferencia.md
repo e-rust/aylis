@@ -1641,7 +1641,9 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
      duas janelas, uma com uma animação contínua, ligue o Profiler. *Esperado:* a outra janela não
      pinta a cada quadro. No TestePintura, mova o mouse no fundo de um form por 15 s. *Esperado:*
      quase nenhum quadro (antes, ~900); o quadro sem área marcada sai vazio
-     (`FrameDamage::is_empty`, `Ui::frame_skipped`).
+     (`FrameDamage::is_empty`, `Ui::frame_skipped`). Rode o TestePintura com
+     `$env:AYLIS_WAKE_TRACE="1"` e mova o mouse no fundo. *Esperado:* as linhas por segundo não
+     mostram quadro pintado pelo mouse; se mostrarem, o motivo da linha volta como pendente.
 297. **A rolagem por cópia com escala quebrada** (07/12). `cargo run --release -p aylis-controls
      --example scroll_copy 60 1,1.5,2.625`. *Esperado:* com 2,625 a rolagem cai em pixels inteiros
      do aparelho (`Ui::snap_scroll`) e copia, em vez de repintar a caixa (as linhas
@@ -1659,7 +1661,10 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
      memo_search`. *Esperado:* o primeiro quadro da linha de 50 MB não mede a linha inteira (com
      `AYLIS_MEMO_MEASURE_ALL=1`, o antes); o localizar, o corretor e o autocompletar leem só os
      pedaços da *piece table*. Medido: o primeiro quadro de 13,1 s para 1,0 s e o Enter de 12,6 s
-     para 0,4 s (`medicoes/texto_patologico.json`).
+     para 0,4 s (`medicoes/texto_patologico.json`). O `memo_search` (5 MB) contra a 0.18.1,
+     medido em 08/12: carregar com o corretor de 21,9 s para 0,22 s, a tecla no meio de 27,9 s
+     para 0,34 ms, o "localizar o próximo" de 50 ms para 0,42 ms, todas as ocorrências de 51 ms
+     para 35 ms; a expressão regular fica igual (~134 ms) (`medicoes/memo_search.json`).
 301. **O `NodeGraph` pelo registro** (07/12). Num form com um `NodeGraph`, edite `nodes`, `cables` e
      `zones` (Nós, Cabos, Áreas) no Object Inspector, salve e reabra. *Esperado:* o grafo volta
      igual; os métodos do `invoke` (acrescentar nó, cabo, área...) valem nos clientes.
@@ -1671,7 +1676,10 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
 303. **Os gráficos empilhados com milhões de pontos** (07/12). `cargo test -p
      aylis-controls-charts --release --test huge_series -- --ignored --nocapture --exact
      stacked_and_mixed_cost`. *Esperado:* o empilhado e o misto com dispersão reduzem por pixel,
-     como a linha com datas (`medicoes/grafico_milhoes.json`).
+     como a linha com datas (`medicoes/grafico_milhoes.json`). Contra a 0.18.1 (08/12), com 1
+     milhão de pontos por série, o quadro: a área empilhada de 13,6 s para 38 ms, as barras
+     empilhadas de 2,7 s para 7,8 ms (3 milhões de operações para 14 mil) e o misto com dispersão
+     de 4,7 s para 5,9 ms.
 304. **O menu de texto do `RichEditor` e o foco no menu** (07/12). Clique direito num
      `RichEditor`. *Esperado:* Recortar, Copiar, Colar, Selecionar tudo (`text_menu` desliga).
      Num `PopupMenu` com um item que tem um botão no `content`: *Esperado:* as setas andam e o Esc
@@ -1725,6 +1733,58 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
      vermelhas na margem e o resumo na saída; "Limpar as marcas de execução no editor" tira tudo.
      Numa gravação, clique num evento. *Esperado:* "Abrir … no código" leva ao handler, e o editor
      mostra "N×" (e o tempo, vindo do Profiler) ao lado do handler.
+312. **A linha enorme e o localizar do `Memo`** (08/12). Um `Memo` sem foco com um JSON de 50 MB
+     numa linha só. *Esperado:* abre na hora, com "…" no fim. Shift+End seleciona a linha toda sem
+     travar; com o corretor ligado, o que está à vista sublinha logo e o resto aos poucos (`cargo
+     run --release -p aylis-controls --example large_text linha 20`). Localize "ſ" ou "K" (Kelvin)
+     sem diferenciar maiúsculas, com e sem "expressão regular". *Esperado:* as mesmas ocorrências.
+     Em "aaaa", cursor na posição 1, F3 com "aa". *Esperado:* vai para 2..4, a segunda marcada.
+     Medido (linha de 20 MB, contra a 0.19.0): o primeiro quadro sem foco de 4,7 s para 78 ms; o
+     corretor, de mais de 10 min (interrompido) para 69 ms na primeira leitura e o resto em 2,5 s,
+     aos poucos (`medicoes/achados_08_12.json`).
+313. **O toque com `auto_select`** (08/12). Toque num `Edit` sem foco (toque simulado ou celular).
+     *Esperado:* tudo selecionado, com as duas alças e sem o menu; o segundo toque põe o cursor e a
+     gota.
+314. **Os quadros de cada janela e o texto em cache** (08/12). Com dois forms abertos, dê um
+     peteleco numa lista de um deles com `$env:AYLIS_WAKE_TRACE="1"`. *Esperado:* só a janela que
+     rola recebe quadros. `cargo test --release -p aylis-controls --test text_grid -- --ignored
+     --nocapture`. *Esperado:* a grade de 10 mil textos custa por célula menos de 2 vezes a de 256
+     (`AYLIS_WRAP_CACHE=single` é o antes). `cargo run --release -p aylis-controls --example
+     scroll_copy 60 1,1.5,2.625`. *Esperado:* no Skia, a cópia mais rápida que repintar nas três
+     escalas (`AYLIS_SCROLL_COPY=image` é o antes). Medido no Skia, com cópia: de 0,41/1,34/4,00 ms
+     para 0,14/0,55/1,26 ms por quadro (sem cópia: 0,62/0,79/2,25). O `WrapCache` não muda a grade
+     (0,013 ms por célula antes e depois, com 10 mil textos).
+315. **O gráfico misto com a linha em laço** (08/12). Um `Chart` misto com uma série de linha de 1
+     milhão de pontos em laço (uma curva de Lissajous) e uma de dispersão. *Esperado:* a curva igual
+     à de antes, sem riscos ligando voltas diferentes, e o zoom e a dica fluidos
+     (`AYLIS_CHART_LOOP_POINTS=1` é o antes; o caso `misto_laco` do `huge_series`). Medido com 1
+     milhão de pontos: o quadro de 372,7 ms para 6,2 ms.
+316. **O `WakeAppAction` no desktop** (08/12). Execute com o form aberto e clique num botão da
+     notificação. *Esperado:* o toque para na hora, chega o `on_button` e não vem o `on_timeout`.
+     Sem saída de som (desative o dispositivo). *Esperado:* o `on_error` com "Não há saída de som: a
+     ação segue sem tocar", e a notificação aparece.
+317. **O MCP e as marcas da cobertura** (08/12). Ligue o MCP nas Opções, reabra a IDE e abra um
+     fonte. *Esperado:* abre editável; depois de um agente chamar uma ferramenta, o próximo fonte
+     abre travado, e uns 5 minutos sem pedidos depois, livre de novo. "Executar com cobertura" e
+     insira linhas acima das marcadas. *Esperado:* as marcas descem junto; digitar numa linha
+     marcada tira a marca dela. No Profiler, "Abrir rastro…" com um `.aylisprof`. *Esperado:* as
+     notas "N× · x ms" aparecem ao lado dos handlers.
+318. **As ferramentas** (08/12). `aylis-tool test-all -p aylis-web`. *Esperado:* nenhuma janela, e o
+     alvo `aylis-web/browser:web_canvas` sai `ok` pelo Edge ou o Chrome instalado (sem
+     `msedgedriver`). `aylis-tool translations --unused`. *Esperado:* uma lista curta para revisar.
+     `aylis-tool clean`. *Esperado:* uma linha com o tamanho da `aylis-coverage`. `aylis-tool
+     translations` acusa também as mensagens do núcleo que faltam.
+319. **O `Layout` sem `fill`** (08/12). Na IDE, ponha um `Layout` num form. *Esperado:* o Inspetor
+     não mostra o `fill` (o `border_color` e as fontes continuam, para os filhos); para fundo, o
+     `Panel`. Abra o exemplo MarcaDagua e a Landing. *Esperado:* a célula da grade de vídeos e o
+     rodapé da Landing com o fundo escuro (eram `Layout` com um `fill` que não pintava; agora são
+     `Panel` sem borda nem cantos).
+320. **O Shift de um form em vários monitores** (08/12). Um form com `span_monitors` em dois
+     monitores ou mais, com um `on_key_up` que anota o Shift. Segure o Shift e clique no pedaço de
+     outro monitor. *Esperado:* nenhum `on_key_up` do Shift, e o clique chega com
+     `modifiers.shift = true` (antes: a soltura sintética do pedaço que perdia o foco passava, e o
+     clique chegava sem o Shift). Com o Shift ainda apertado, troque para outro app (Alt+Tab).
+     *Esperado:* o `on_key_up` do Shift chega, como num form comum.
 
 ## Os ajustes de 08/11 que faltam conferir
 

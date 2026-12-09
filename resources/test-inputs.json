@@ -523,6 +523,7 @@
     "resources/lottie/noto"
   ],
   "aylis-vector/svg": "pure",
+  "aylis-web/browser:web_canvas": "pure",
   "aylis-web/lib": "pure",
   "aylis-webview/environment": "pure",
   "aylis-webview/lib": "pure",

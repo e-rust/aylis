@@ -6,7 +6,7 @@
 
 use aylis_core::{Brush, Canvas, EventArgs, EventCtx, Key, KeyEvent, RectF, TextAlign, TextStyle};
 
-use crate::Memo;
+use crate::{LineMark, Memo};
 
 /// Um marcador: a linha (a partir de 0) e o número, se tiver.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,16 +105,19 @@ impl Memo {
     }
 
     /// Depois de uma edição: os marcadores abaixo do trecho mudado andam junto com as linhas
-    /// (as do meio ficam no começo dele). Compara o texto de antes linha a linha, pelas pontas.
+    /// (as do meio ficam no começo dele), e a cobertura e as notas também (as do trecho saem).
+    /// Compara o texto de antes linha a linha, pelas pontas.
     pub(super) fn shift_bookmarks(&mut self) {
         // As edições daqui já andaram com eles (veja `Memo::splice_raw`).
-        if self.bookmarks.is_empty() || self.marks_key.get() == self.text_key() {
+        if !self.has_marks() || self.marks_key.get() == self.text_key() {
             return;
         }
+        let line_marks = self.has_line_marks();
         let (old, new) = (self.marks_text.contents(), self.text.contents());
         let old: Vec<&str> = old.split('\n').collect();
         let new: Vec<&str> = new.split('\n').collect();
-        if old.len() != new.len() {
+        // Com o mesmo número de linhas, os marcadores ficam; a cobertura da linha mudada sai.
+        if old.len() != new.len() || line_marks {
             let prefix = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
             let max_suffix = old.len().min(new.len()) - prefix;
             let suffix = old.iter().rev().zip(new.iter().rev()).take(max_suffix).take_while(|(a, b)| a == b).count();
@@ -126,8 +129,10 @@ impl Memo {
     }
 
     /// As linhas `[prefix, old_end)` viraram `[prefix, new_end)` (o texto tem `lines` linhas):
-    /// os marcadores de depois andam junto; os do meio ficam no trecho.
+    /// os marcadores de depois andam junto; os do meio ficam no trecho. A cobertura e as notas
+    /// também andam, e as do trecho saem ([`Memo::move_line_marks`]).
     pub(super) fn move_marks(&mut self, prefix: usize, old_end: usize, new_end: usize, lines: usize) {
+        self.move_line_marks(prefix, old_end, new_end);
         if old_end == new_end {
             return;
         }
@@ -142,6 +147,109 @@ impl Memo {
             m.line = m.line.min(last);
         }
         self.bookmarks.dedup_by(|a, b| a.line == b.line && a.number == b.number);
+    }
+
+    /// A cobertura e as notas (linhas a partir de 1) depois de `[prefix, old_end)` virar
+    /// `[prefix, new_end)` (linhas a partir de 0): as de antes ficam, as do trecho saem (a linha
+    /// editada não é mais a que rodou) e as de depois andam junto. Pedido de 08/12: antes, as
+    /// marcas ficavam no número da linha e apontavam outra linha depois de uma edição acima.
+    pub(super) fn move_line_marks(&mut self, prefix: usize, old_end: usize, new_end: usize) {
+        if !self.has_line_marks() || (old_end <= prefix && old_end == new_end) {
+            return;
+        }
+        let delta = new_end as isize - old_end as isize;
+        let place = |line: usize| -> Option<usize> {
+            let Some(l) = line.checked_sub(1) else { return Some(line) };
+            if l < prefix {
+                Some(line)
+            } else if l < old_end {
+                None
+            } else {
+                Some((l as isize + delta).max(0) as usize + 1)
+            }
+        };
+        let mut changed = false;
+        if delta == 0 {
+            // O mesmo número de linhas: só as do trecho saem (digitar numa linha).
+            for l in prefix..old_end {
+                changed |= self.line_marks.remove(&(l + 1)).is_some();
+            }
+        } else if !self.line_marks.is_empty() {
+            let old = std::mem::take(&mut self.line_marks);
+            self.line_marks.reserve(old.len());
+            for (line, mark) in old {
+                match place(line) {
+                    Some(n) => {
+                        changed |= n != line;
+                        self.line_marks.insert(n, mark);
+                    }
+                    None => changed = true,
+                }
+            }
+        }
+        self.line_notes.retain_mut(|(line, _)| match place(*line) {
+            Some(n) => {
+                changed |= n != *line;
+                *line = n;
+                true
+            }
+            None => {
+                changed = true;
+                false
+            }
+        });
+        if changed {
+            self.line_marks_moved = true;
+        }
+    }
+
+    /// Há marcas que andam com as linhas (os marcadores, a cobertura ou as notas).
+    pub(super) fn has_marks(&self) -> bool {
+        !self.bookmarks.is_empty() || self.has_line_marks()
+    }
+
+    /// Há cobertura ou notas (que a linha editada perde, mesmo sem mudar o número de linhas).
+    pub(super) fn has_line_marks(&self) -> bool {
+        !self.line_marks.is_empty() || !self.line_notes.is_empty()
+    }
+
+    /// As marcas da calha (a cobertura), por linha a partir de 1, em ordem.
+    pub fn line_marks(&self) -> Vec<(usize, LineMark)> {
+        let mut marks: Vec<(usize, LineMark)> = self.line_marks.iter().map(|(&l, &m)| (l, m)).collect();
+        marks.sort_unstable_by_key(|(l, _)| *l);
+        marks
+    }
+
+    /// A cobertura ou as notas andaram ou saíram com uma edição desde a última vez, e o
+    /// `on_line_marks_change` ainda não disparou (quem edita pelo código, como o `apply_edits`,
+    /// pergunta aqui). Limpa o aviso.
+    pub fn take_line_marks_moved(&mut self) -> bool {
+        std::mem::take(&mut self.line_marks_moved)
+    }
+
+    /// Depois de uma edição pela tela: avisa quem guarda a cobertura e as notas
+    /// (`on_line_marks_change`), se elas andaram ou saíram.
+    pub(super) fn fire_line_marks_change(&mut self, ctx: &mut EventCtx<'_>) {
+        if self.take_line_marks_moved() {
+            ctx.fire("on_line_marks_change", EventArgs::None);
+        }
+    }
+
+    /// Antes de trocar a cobertura ou as notas: os marcadores se acertam com o texto de agora
+    /// (as marcas novas já valem para ele).
+    pub(super) fn before_line_marks(&mut self) {
+        if !self.bookmarks.is_empty() {
+            self.shift_bookmarks();
+        }
+    }
+
+    /// Depois de trocar a cobertura ou as notas: elas valem para o texto de agora (o que vier
+    /// depois anda com elas), e a troca vinda de fora não é aviso de edição.
+    pub(super) fn after_line_marks(&mut self) {
+        if self.marks_key.get() != self.text_key() {
+            self.sync_marks();
+        }
+        self.line_marks_moved = false;
     }
 
     /// Os marcadores valem para o texto de agora (guarda uma cópia, para acompanhar uma troca
@@ -288,6 +396,85 @@ mod tests {
         m.text = "a\nd".into();
         m.shift_bookmarks();
         assert_eq!(m.bookmarks().iter().map(|b| b.line).collect::<Vec<_>>(), vec![0, 1]);
+    }
+
+    fn coverage(m: &Memo) -> Vec<(usize, LineMark)> {
+        m.line_marks()
+    }
+
+    fn notes(m: &Memo) -> Vec<usize> {
+        m.line_notes().iter().map(|(l, _)| *l).collect()
+    }
+
+    /// A cobertura e as notas (linhas a partir de 1) andam com as linhas inseridas e apagadas
+    /// acima delas, pelo mesmo caminho dos marcadores, e avisam (`take_line_marks_moved`).
+    #[test]
+    fn coverage_and_notes_follow_inserted_and_deleted_lines() {
+        let mut m = memo("fn a() {\n    x();\n}\nfn b() {\n    y();\n}");
+        m.set_line_marks([(2, LineMark::Hit), (5, LineMark::Missed)]);
+        m.set_line_notes(vec![(4, "3×".into())]);
+        assert!(!m.take_line_marks_moved(), "a troca vinda de fora não é aviso");
+        // Duas linhas novas no topo: tudo desce duas.
+        m.text = "// um\n// dois\nfn a() {\n    x();\n}\nfn b() {\n    y();\n}".into();
+        m.shift_bookmarks();
+        assert_eq!(coverage(&m), vec![(4, LineMark::Hit), (7, LineMark::Missed)]);
+        assert_eq!(notes(&m), vec![6]);
+        assert!(m.take_line_marks_moved());
+        // Apagar as duas de novo: voltam.
+        m.text = "fn a() {\n    x();\n}\nfn b() {\n    y();\n}".into();
+        m.shift_bookmarks();
+        assert_eq!(coverage(&m), vec![(2, LineMark::Hit), (5, LineMark::Missed)]);
+        assert_eq!(notes(&m), vec![4]);
+        // Apagar o `fn a` inteiro (as linhas 1 a 3): a marca dele sai, as de baixo sobem.
+        m.text = "fn b() {\n    y();\n}".into();
+        m.shift_bookmarks();
+        assert_eq!(coverage(&m), vec![(2, LineMark::Missed)]);
+        assert_eq!(notes(&m), vec![1]);
+    }
+
+    /// A linha editada perde a marca (não é mais a que rodou), também sem mudar o número de
+    /// linhas; as outras ficam.
+    #[test]
+    fn the_edited_line_loses_its_coverage_mark() {
+        let mut m = memo("fn a() {\n    x();\n    y();\n}");
+        m.set_line_marks([(1, LineMark::Hit), (2, LineMark::Hit), (3, LineMark::Missed)]);
+        m.set_line_notes(vec![(1, "2×".into())]);
+        m.text = "fn a() {\n    x(1);\n    y();\n}".into();
+        m.shift_bookmarks();
+        assert_eq!(coverage(&m), vec![(1, LineMark::Hit), (3, LineMark::Missed)]);
+        assert_eq!(notes(&m), vec![1], "a nota de outra linha fica");
+        assert!(m.take_line_marks_moved());
+        // Editar a linha da nota (o cabeçalho do handler) tira a nota.
+        m.text = "fn a(v: i32) {\n    x(1);\n    y();\n}".into();
+        m.shift_bookmarks();
+        assert!(notes(&m).is_empty());
+        assert_eq!(coverage(&m), vec![(3, LineMark::Missed)]);
+    }
+
+    /// Pelo caminho das edições do próprio editor (`apply_edits` → `splice_raw`, o das teclas):
+    /// inserir uma linha acima anda com as marcas; digitar na linha marcada a tira.
+    #[test]
+    fn coverage_follows_the_editor_own_edits() {
+        let mut m = memo("a\nb\nc\nd");
+        m.set_line_marks([(3, LineMark::Hit), (4, LineMark::Missed)]);
+        // Uma linha nova no começo (antes do `a`).
+        assert!(m.apply_edits(vec![(0, 0, "nova\n".into())], 0.0));
+        assert_eq!(m.text.to_string(), "nova\na\nb\nc\nd");
+        assert_eq!(coverage(&m), vec![(4, LineMark::Hit), (5, LineMark::Missed)]);
+        assert!(m.take_line_marks_moved());
+        // Um caractere no fim do `c` (a linha 4 agora): ela perde a marca, a 5 fica.
+        let at = "nova\na\nb\nc".chars().count();
+        assert!(m.apply_edits(vec![(at, at, "!".into())], 1.0));
+        assert_eq!(coverage(&m), vec![(5, LineMark::Missed)]);
+        // Apagar a linha `a` inteira (com a quebra): a 5 sobe para a 4.
+        assert!(m.apply_edits(vec![(5, 7, String::new())], 2.0));
+        assert_eq!(m.text.to_string(), "nova\nb\nc!\nd");
+        assert_eq!(coverage(&m), vec![(4, LineMark::Missed)]);
+        // Com marcadores também, os dois andam juntos.
+        m.set_bookmarks(vec![Bookmark { line: 3, number: Some(1) }]);
+        assert!(m.apply_edits(vec![(0, 0, "x\n".into())], 3.0));
+        assert_eq!(m.bookmarks(), &[Bookmark { line: 4, number: Some(1) }]);
+        assert_eq!(coverage(&m), vec![(5, LineMark::Missed)]);
     }
 
     #[test]

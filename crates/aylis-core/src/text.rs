@@ -409,3 +409,52 @@ pub fn fold(text: &str) -> String {
         })
         .collect()
 }
+
+mod case_fold;
+
+/// O caractere para comparar sem diferenciar maiúsculas, um por um, igual ao `regex` no
+/// `case_insensitive` (a dobra simples de caixa do Unicode): dois caracteres são iguais sem
+/// caixa quando `fold_char(a) == fold_char(b)`. Diferente do `to_lowercase`, não muda o
+/// tamanho do texto (o `İ` continua um caractere só) e junta o que o minúsculo separa: o `ſ`
+/// e o `S`, o `ς` e o `Σ`, o `ϑ` e o `Θ`, o `K` do Kelvin e o `k`. O localizar do `Memo`
+/// compara assim no texto exato, e acha as mesmas posições que a expressão regular.
+///
+/// O resultado é o representante da classe (no ASCII, o minúsculo); não serve para mostrar.
+pub fn fold_char(c: char) -> char {
+    if c.is_ascii() {
+        return c.to_ascii_lowercase();
+    }
+    match case_fold::FOLDS.binary_search_by_key(&c, |&(from, _)| from) {
+        Ok(i) => case_fold::FOLDS[i].1,
+        Err(_) => c,
+    }
+}
+
+#[cfg(test)]
+mod fold_char_tests {
+    use super::fold_char;
+
+    /// A tabela em ordem (a busca binária depende disso) e o representante é ponto fixo.
+    #[test]
+    fn the_fold_table_is_sorted_and_stable() {
+        assert!(super::case_fold::FOLDS.windows(2).all(|w| w[0].0 < w[1].0));
+        for &(from, to) in super::case_fold::FOLDS {
+            assert_ne!(from, to);
+            assert_eq!(fold_char(to), to, "{from:?} -> {to:?}");
+        }
+    }
+
+    #[test]
+    fn letters_fold_like_the_regex() {
+        assert_eq!(fold_char('A'), 'a');
+        assert_eq!(fold_char('Á'), 'á');
+        assert_eq!(fold_char('\u{212A}'), 'k', "o K do Kelvin");
+        assert_eq!(fold_char('ſ'), fold_char('S'));
+        assert_eq!(fold_char('ς'), fold_char('Σ'));
+        assert_eq!(fold_char('ϑ'), fold_char('Θ'));
+        assert_eq!(fold_char('ẞ'), fold_char('ß'));
+        assert_eq!(fold_char('İ'), 'İ', "sem dobra simples: fica");
+        assert_eq!(fold_char('1'), '1');
+        assert_eq!(fold_char('中'), '中');
+    }
+}

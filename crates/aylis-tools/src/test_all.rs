@@ -20,6 +20,10 @@
 //!   (o resultado, as contagens e os testes que falharam, em ordem): duas rodadas boas dão o
 //!   mesmo arquivo, e o que quebrou aparece no diff. Os tempos e o que veio do cache ficam no
 //!   resumo do terminal.
+//! - Os testes do navegador (os de `tests/` do `aylis-web`, com `run_in_browser`) são
+//!   compilados para `wasm32-unknown-unknown` e rodam no Edge ou no Chrome instalado, sem janela,
+//!   pelo [`crate::browser_tests`] (alvo `<pacote>/browser:<nome>`), um por vez, no fim. Sem o
+//!   navegador, o `wasm-bindgen-test-runner` ou o alvo `wasm32`, pulam com aviso.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -35,6 +39,14 @@ const DOC_ID: &str = "workspace/doc";
 
 /// O pacote que não entra na bateria (o CLAUDE.md: ele precisa de janela e de GPU).
 const EXCLUDED: &str = "aylis-platform-winit";
+
+/// Os pacotes com testes que rodam no navegador (`wasm_bindgen_test_configure!(run_in_browser)`
+/// nos de `tests/`).
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+const BROWSER_PACKAGES: [&str; 1] = ["aylis-web"];
+
+/// O alvo que acusa a compilação dos testes do navegador que falhou.
+const BROWSER_BUILD_ID: &str = "workspace/browser-build";
 
 /// As opções da linha de comando.
 #[derive(Clone, Debug, Default)]
@@ -81,6 +93,8 @@ pub struct TestExe {
     /// não se somam como na bateria, e o `aylis-platform-winit` nem compila). A chave é a das
     /// bibliotecas: muda quando alguma muda.
     pub doc: bool,
+    /// Um `.wasm` que roda no navegador ([`crate::browser_tests`]): o runner e o navegador.
+    pub browser: Option<(PathBuf, PathBuf)>,
 }
 
 /// O resultado de um alvo.
@@ -317,14 +331,102 @@ fn build(root: &Path, opts: &Options) -> Result<Vec<TestExe>, String> {
         let package = names.get(&manifest).cloned().unwrap_or_else(|| manifest.parent().and_then(|d| d.file_name()).map_or_else(String::new, |n| n.to_string_lossy().to_string()));
         let target = target_id(v["target"]["kind"].as_array().map_or(&[][..], Vec::as_slice), v["target"]["name"].as_str().unwrap_or(""));
         let manifest_dir = manifest.parent().map(Path::to_path_buf).unwrap_or_default();
-        exes.push(TestExe { id: format!("{package}/{target}"), package, exe: PathBuf::from(exe), manifest_dir, doc: false });
+        exes.push(TestExe { id: format!("{package}/{target}"), package, exe: PathBuf::from(exe), manifest_dir, doc: false, browser: None });
     }
     exes.sort_by(|a, b| a.id.cmp(&b.id));
     exes.dedup_by(|a, b| a.id == b.id);
     if opts.packages.is_empty() {
-        exes.push(TestExe { id: DOC_ID.into(), package: "workspace".into(), exe: PathBuf::new(), manifest_dir: root.to_path_buf(), doc: true });
+        exes.push(TestExe { id: DOC_ID.into(), package: "workspace".into(), exe: PathBuf::new(), manifest_dir: root.to_path_buf(), doc: true, browser: None });
     }
     Ok(exes)
+}
+
+/// Os testes do navegador depois de compilados.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+enum BrowserBuild {
+    /// Os `.wasm` de `tests/` dos [`BROWSER_PACKAGES`] pedidos.
+    Built(Vec<TestExe>),
+    /// Falta algo na máquina (o navegador, o runner, o alvo `wasm32`): o aviso.
+    Skipped(String),
+    /// Não compilaram.
+    Failed(String),
+}
+
+/// Compila para `wasm32-unknown-unknown` os testes de `tests/` dos pacotes com testes do
+/// navegador (os pedidos, ou todos sem `-p`).
+#[cfg(not(target_arch = "wasm32"))]
+fn build_browser(root: &Path, opts: &Options) -> BrowserBuild {
+    let wanted: Vec<&str> = BROWSER_PACKAGES.into_iter().filter(|p| opts.packages.is_empty() || opts.packages.iter().any(|q| q == p)).collect();
+    if wanted.is_empty() {
+        return BrowserBuild::Built(Vec::new());
+    }
+    let tools = match crate::browser_tests::ready(root) {
+        Ok(tools) => tools,
+        Err(why) => return BrowserBuild::Skipped(why),
+    };
+    let target = crate::browser_tests::WASM_TARGET;
+    let mut args: Vec<String> = vec!["test".into(), "--target".into(), target.into(), "--no-run".into(), "--message-format=json-render-diagnostics".into()];
+    for p in &wanted {
+        args.extend(["-p".into(), p.to_string()]);
+    }
+    println!("▶ compilando os testes do navegador ({target})…");
+    let out = crate::process::quiet(crate::process::without_package_env(&mut Command::new("cargo")).args(&args).current_dir(root).stderr(Stdio::inherit())).output();
+    let out = match out {
+        Ok(out) => out,
+        Err(e) => return BrowserBuild::Failed(format!("cargo test --target {target}: {e}")),
+    };
+    if !out.status.success() {
+        return BrowserBuild::Failed(format!("os testes do navegador não compilaram para {target} (veja acima)"));
+    }
+    let mut exes = Vec::new();
+    for line in String::from_utf8_lossy(&out.stdout).lines() {
+        let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
+        if v["reason"] != "compiler-artifact" || v["profile"]["test"] != true {
+            continue;
+        }
+        // Só os de `tests/`: os testes de unidade da biblioteca rodam no computador.
+        if !v["target"]["kind"].as_array().is_some_and(|k| k.iter().any(|k| k == "test")) {
+            continue;
+        }
+        let (Some(exe), Some(manifest)) = (v["executable"].as_str(), v["manifest_path"].as_str()) else { continue };
+        let manifest_dir = Path::new(manifest).parent().map(Path::to_path_buf).unwrap_or_default();
+        let package = manifest_dir.file_name().map_or_else(String::new, |n| n.to_string_lossy().to_string());
+        let name = v["target"]["name"].as_str().unwrap_or("");
+        exes.push(TestExe { id: format!("{package}/browser:{name}"), package, exe: PathBuf::from(exe), manifest_dir, doc: false, browser: Some(tools.clone()) });
+    }
+    exes.sort_by(|a, b| a.id.cmp(&b.id));
+    exes.dedup_by(|a, b| a.id == b.id);
+    BrowserBuild::Built(exes)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn build_browser(_root: &Path, _opts: &Options) -> BrowserBuild {
+    BrowserBuild::Skipped("o navegador não roda daqui".into())
+}
+
+/// Roda um `.wasm` de testes no navegador ([`crate::browser_tests::run`]).
+#[cfg(not(target_arch = "wasm32"))]
+fn run_browser(exe: &TestExe, limit: Duration) -> (Outcome, Duration) {
+    use crate::browser_tests::Finished;
+    let started = Instant::now();
+    let crashed = |why: String| Outcome { passed: 0, failed: 0, ignored: 0, failures: vec![why], flaky: false, crashed: true, timed_out: false };
+    let Some((runner, browser)) = &exe.browser else { return (crashed("(sem o navegador)".into()), started.elapsed()) };
+    let outcome = match crate::browser_tests::run(runner, browser, &exe.exe, &[], limit) {
+        Ok(Finished::Done(text)) => parse_output(&text).unwrap_or_else(|| crashed("(a página não deu a linha de resultado)".into())),
+        Ok(Finished::TimedOut(text)) => {
+            // As últimas linhas da página: o teste em que parou.
+            let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+            let tail = lines[lines.len().saturating_sub(3)..].join(" | ");
+            Outcome { timed_out: true, ..crashed(format!("(a página parou: {tail})")) }
+        }
+        Err(e) => crashed(e),
+    };
+    (outcome, started.elapsed())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn run_browser(_exe: &TestExe, _limit: Duration) -> (Outcome, Duration) {
+    (Outcome { passed: 0, failed: 0, ignored: 0, failures: vec!["(o navegador não roda daqui)".into()], flaky: false, crashed: true, timed_out: false }, Duration::ZERO)
 }
 
 /// Roda um executável de teste como o `cargo test` roda (na pasta do pacote, com as variáveis
@@ -332,6 +434,9 @@ fn build(root: &Path, opts: &Options) -> Result<Vec<TestExe>, String> {
 /// como travado, com os testes que o libtest disse que ainda rodavam ("has been running for
 /// over 60 seconds").
 fn run_exe(exe: &TestExe, limit: Duration) -> (Outcome, Duration) {
+    if exe.browser.is_some() {
+        return run_browser(exe, limit);
+    }
     let started = Instant::now();
     let mut cmd = if exe.doc {
         let mut c = Command::new("cargo");
@@ -415,8 +520,8 @@ pub fn running_tests(text: &str) -> Vec<String> {
 }
 
 /// Encerra o processo e os que ele abriu (um teste que compila um projeto deixa o cargo e o
-/// rustc rodando).
-fn kill_tree(child: &mut std::process::Child) {
+/// rustc rodando; o navegador dos testes dele, as abas).
+pub(crate) fn kill_tree(child: &mut std::process::Child) {
     #[cfg(windows)]
     {
         let _ = crate::process::quiet(Command::new("taskkill").args(["/F", "/T", "/PID", &child.id().to_string()]))
@@ -484,10 +589,22 @@ pub fn run(root: &Path, opts: &Options) -> Result<(), String> {
     if let Some(r) = crate::cleanup::automatic(&crate::shared_target_dir()).filter(|r| r.bytes > 0) {
         eprintln!("limpeza do target: {} unidades, {} MB", r.units, r.bytes / (1024 * 1024));
     }
-    let exes = build(root, opts)?;
+    let mut exes = build(root, opts)?;
+    let mut results: BTreeMap<String, Outcome> = BTreeMap::new();
+    // Os do navegador (o `aylis-web`), compilados para wasm32; sem o que eles pedem, o aviso.
+    let mut browser_skipped = None;
+    match build_browser(root, opts) {
+        BrowserBuild::Built(found) => exes.extend(found),
+        BrowserBuild::Skipped(why) => {
+            println!("  testes do navegador pulados: {why}");
+            browser_skipped = Some(why);
+        }
+        BrowserBuild::Failed(why) => {
+            results.insert(BROWSER_BUILD_ID.into(), Outcome { passed: 0, failed: 0, ignored: 0, failures: vec![why], flaky: false, crashed: true, timed_out: false });
+        }
+    }
     let cache_path = crate::shared_target_dir().join(".aylis-tests.json");
     let mut cache = load_cache(&cache_path);
-    let mut results: BTreeMap<String, Outcome> = BTreeMap::new();
     let mut parallel: BTreeMap<String, Vec<(TestExe, Option<String>)>> = BTreeMap::new();
     let mut serial: Vec<(TestExe, Option<String>)> = Vec::new();
     let mut undeclared = Vec::new();
@@ -514,8 +631,9 @@ pub fn run(root: &Path, opts: &Options) -> Result<(), String> {
                 continue;
             }
         }
-        // Os que rodam o cargo (a documentação) e os `always`: no fim, um por vez.
-        if exe.doc || matches!(inputs, None | Some(Inputs::Always(_))) {
+        // Os que rodam o cargo (a documentação), os do navegador e os `always`: no fim, um por
+        // vez.
+        if exe.doc || exe.browser.is_some() || matches!(inputs, None | Some(Inputs::Always(_))) {
             serial.push((exe, k));
         } else {
             parallel.entry(exe.package.clone()).or_default().push((exe, k));
@@ -589,6 +707,9 @@ pub fn run(root: &Path, opts: &Options) -> Result<(), String> {
     if !undeclared.is_empty() {
         println!("  sem declaração em resources/test-inputs.json (rodam sempre): {}", undeclared.join(", "));
     }
+    if let Some(why) = &browser_skipped {
+        println!("  testes do navegador pulados: {why}");
+    }
     if opts.packages.is_empty() {
         println!("  relatório: {}", report_path.display());
     }
@@ -649,7 +770,7 @@ test c::terminou ... ok
         std::fs::create_dir_all(dir.join("data/sub")).unwrap();
         std::fs::write(dir.join("t.exe"), b"um").unwrap();
         std::fs::write(dir.join("data/sub/x.json"), b"1").unwrap();
-        let exe = TestExe { id: "p/t".into(), package: "p".into(), exe: dir.join("t.exe"), manifest_dir: dir.clone(), doc: false };
+        let exe = TestExe { id: "p/t".into(), package: "p".into(), exe: dir.join("t.exe"), manifest_dir: dir.clone(), doc: false, browser: None };
         let paths = Inputs::Paths(vec!["data".into()]);
         let k1 = key(&dir, &exe, Some(&paths)).unwrap();
         assert_eq!(key(&dir, &exe, Some(&paths)).unwrap(), k1, "nada mudou: a mesma chave");

@@ -1,0 +1,83 @@
+{
+  "descricao": "Os achados da 0.19.0 decididos em 08/12, medidos em release nesta máquina, o antes e o depois em seguida",
+  "scroll_copy": {
+    "comando": "cargo run --release -p aylis-controls --example scroll_copy 60 1,1.5,2.625 (o antes: AYLIS_SCROLL_COPY=image)",
+    "skia_ms_por_quadro": [
+      {
+        "escala": 1.0,
+        "com_copia_antes": 0.41,
+        "com_copia_depois": 0.14,
+        "sem_copia": 0.62,
+        "so_a_copia_antes": 0.347,
+        "so_a_copia_depois": 0.073
+      },
+      {
+        "escala": 1.5,
+        "com_copia_antes": 1.34,
+        "com_copia_depois": 0.55,
+        "sem_copia": 0.79,
+        "so_a_copia_antes": 1.192,
+        "so_a_copia_depois": 0.324
+      },
+      {
+        "escala": 2.625,
+        "com_copia_antes": 4.0,
+        "com_copia_depois": 1.26,
+        "sem_copia": 2.25,
+        "so_a_copia_antes": 3.883,
+        "so_a_copia_depois": 1.054
+      }
+    ],
+    "direct2d": "sem mudança (a cópia é da GPU)"
+  },
+  "text_grid": {
+    "comando": "cargo test --release -p aylis-controls --test text_grid -- --ignored --nocapture (o antes: AYLIS_WRAP_CACHE=single)",
+    "skia_ms_por_celula": {
+      "256": {
+        "antes": 0.049,
+        "depois": 0.048
+      },
+      "1000": {
+        "antes": 0.021,
+        "depois": 0.023
+      },
+      "10000": {
+        "antes": 0.013,
+        "depois": 0.013
+      }
+    },
+    "nota": "o WrapCache de duas gerações não muda esta grade: com uma geração de 4096 ela já não despencava (os rótulos não passam pelo measure_text_wrapped a cada quadro)"
+  },
+  "misto_laco": {
+    "comando": "AYLIS_CHART_CASES=misto_laco cargo test -p aylis-controls-charts --release --test huge_series stacked_and_mixed_cost -- --ignored --nocapture (o antes: AYLIS_CHART_LOOP_POINTS=1)",
+    "quadro_ms": {
+      "10000": {
+        "antes": 6.97,
+        "depois": 5.63
+      },
+      "100000": {
+        "antes": 37.94,
+        "depois": 6.02
+      },
+      "1000000": {
+        "antes": 372.73,
+        "depois": 6.22
+      }
+    }
+  },
+  "memo_linha_enorme": {
+    "comando": "cargo run --release -p aylis-controls --example large_text linha 20 (o antes: o mesmo exemplo copiado para uma árvore em 491985ba)",
+    "primeiro_quadro_sem_foco_ms": {
+      "antes": 4676.8,
+      "depois": 78.3
+    },
+    "corretor": {
+      "antes": "mais de 10 minutos na primeira leitura, interrompido",
+      "depois": "primeira leitura 69,4 ms; o resto em 76 quadros de 17 ms (2,45 s ao todo)"
+    },
+    "selecao_na_linha_depois": {
+      "evento_ms": 8.45,
+      "quadro_ms": 65.54
+    }
+  }
+}

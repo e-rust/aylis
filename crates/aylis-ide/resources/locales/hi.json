@@ -663,7 +663,6 @@
  "Métodos": "मेथड",
  "Métricas de uso somadas entre as sessões (cliques, telas, erros).": "सत्रों में जोड़े गए उपयोग के आँकड़े (क्लिक, स्क्रीन, त्रुटियाँ)।",
  "Na nuvem: a conta e o perfil (/dmd, metadata.json)": "क्लाउड में: खाता और प्रोफ़ाइल (/dmd, metadata.json)",
- "Na ordem: o cache, as pastas e os espelhos; vale o primeiro arquivo com o SHA-256 do manifesto do Aylis. Não há endereço oficial: quem distribui monta a pasta com aylis-tool packages pack.": "क्रम से: कैश, फ़ोल्डर और मिरर; Aylis मैनिफ़ेस्ट के SHA-256 वाली पहली फ़ाइल मान्य होती है। कोई आधिकारिक पता नहीं है: वितरक aylis-tool packages pack से फ़ोल्डर बनाता है।",
  "Na ordem: o cache, as pastas, os espelhos e, por último, o site do fabricante; vale o primeiro arquivo com o SHA-256 do manifesto do Aylis. Quem distribui monta a pasta com aylis-tool packages pack.": "क्रम में: कैश, फ़ोल्डर, मिरर और अंत में निर्माता की साइट; Aylis मैनिफ़ेस्ट के SHA-256 वाली पहली फ़ाइल मान्य होती है। वितरक aylis-tool packages pack से फ़ोल्डर बनाता है।",
  "Na seleção": "चयन में",
  "Nada a portar para {}: a linguagem está em dia com as outras": "{} में पोर्ट करने को कुछ नहीं: भाषा बाकी भाषाओं के साथ अद्यतन है",

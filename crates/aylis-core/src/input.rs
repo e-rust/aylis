@@ -2045,6 +2045,12 @@ impl Ui {
         self.input.values().any(|s| s.fling.is_some())
     }
 
+    /// Os forms com inércia andando (o estado da entrada é por form): só as janelas deles
+    /// pedem quadro ([`Ui::forms_to_paint`]).
+    pub(crate) fn flinging_forms(&self) -> impl Iterator<Item = ComponentId> + '_ {
+        self.input.iter().filter(|(_, s)| s.fling.is_some()).map(|(&root, _)| root)
+    }
+
     /// Avança a inércia (chamado por [`Ui::tick`]). Para quando a velocidade cai ou quando
     /// o conteúdo chega ao fim (ninguém trata a roda).
     pub(crate) fn tick_flings(&mut self) {

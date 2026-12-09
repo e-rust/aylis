@@ -3774,9 +3774,6 @@ func (c aylisLayout) SetStyle(v LayoutStyle) { c.Set("style", string(v)) }
 func (c aylisLayout) Theme() ThemeName { return ThemeName(asText(c.Get("theme"))) }
 func (c aylisLayout) SetTheme(v ThemeName) { c.Set("theme", string(v)) }
 
-func (c aylisLayout) Fill() aylis.Color { return aylis.ColorFromJSON(c.Get("fill")) }
-func (c aylisLayout) SetFill(v aylis.Color) { c.Set("fill", v.JSON()) }
-
 func (c aylisLayout) BorderColor() aylis.Color { return aylis.ColorFromJSON(c.Get("border_color")) }
 func (c aylisLayout) SetBorderColor(v aylis.Color) { c.Set("border_color", v.JSON()) }
 

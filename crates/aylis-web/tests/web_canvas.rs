@@ -1,9 +1,12 @@
 //! O Canvas 2D no navegador: o recorte, a máscara e o padrão do SVG, o espaço entre letras, a
 //! medida com quebra e os emoji sem cor, com as mesmas contas dos testes do Direct2D e do Skia.
 //!
-//! Rodar (abre um servidor; o resultado aparece na página):
+//! Rodar: o `aylis-tool test-all` roda estes no Edge ou no Chrome instalado, sem janela
+//! (`aylis_tools::browser_tests`, alvo `aylis-web/browser:web_canvas`). À mão, com o `aylis-tool`
+//! como runner do cargo: `CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER="aylis-tool browser-test"
+//! cargo test -p aylis-web --target wasm32-unknown-unknown`; ou, para ver a página,
 //! `CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner NO_HEADLESS=1 cargo test
-//! -p aylis-web --target wasm32-unknown-unknown`, e abrir o endereço que ele mostra.
+//! -p aylis-web --target wasm32-unknown-unknown` e abrir o endereço que ele mostra.
 #![cfg(target_arch = "wasm32")]
 
 use aylis_core::{Canvas, Color, RectF, TextAlign, TextStyle};
@@ -295,19 +298,19 @@ fn web_form(w: u32, h: u32) -> (aylis_core::Ui, aylis_core::ComponentId) {
     (ui, form)
 }
 
-/// Um painel com `scale` 2 pelo `Ui` inteiro (o layout, a pintura e a pintura por parte): o
+/// Um `Panel` (o `Layout` não pinta o `fill`) com `scale` 2 pelo `Ui` inteiro (o layout, a pintura e a pintura por parte): o
 /// filho em (10, 10) do espaço de dentro cai em (40, 40) na tela, com o dobro do tamanho, e a
 /// pintura só da área do painel dá a mesma imagem que a inteira.
 #[wasm_bindgen_test]
 fn a_scaled_panel_paints_like_skia() {
     let (mut ui, form) = web_form(200, 160);
-    let panel = ui.create("Layout", Some(form)).unwrap();
+    let panel = ui.create("Panel", Some(form)).unwrap();
     let values: [(&str, aylis_core::PropValue); 7] =
         [("align", "none".into()), ("left", 20.0.into()), ("top", 20.0.into()), ("width", 100.0.into()), ("height", 60.0.into()), ("fill", "#FF0000".into()), ("scale", 2.0.into())];
     for (prop, value) in values {
         ui.set_prop(panel, prop, value).unwrap();
     }
-    let child = ui.create("Layout", Some(panel)).unwrap();
+    let child = ui.create("Panel", Some(panel)).unwrap();
     let values: [(&str, aylis_core::PropValue); 6] = [("align", "none".into()), ("left", 10.0.into()), ("top", 10.0.into()), ("width", 20.0.into()), ("height", 10.0.into()), ("fill", "#0000FF".into())];
     for (prop, value) in values {
         ui.set_prop(child, prop, value).unwrap();
@@ -318,7 +321,8 @@ fn a_scaled_panel_paints_like_skia() {
         ((60, 50), [0, 0, 255], "o filho: (10, 10)–(30, 20) de dentro, (40, 40)–(80, 60) na tela"),
         ((30, 30), [255, 0, 0], "o painel, fora do filho"),
         ((110, 70), [255, 0, 0], "o painel perto do canto de baixo (o espaço de dentro é 50 × 30)"),
-        ((130, 50), [255, 255, 255], "fora do painel"),
+        // O fundo do form (o do tema, não o branco da imagem): o mesmo do canto de baixo.
+        ((130, 50), rgb_at(&full, 200, 190, 150), "fora do painel"),
     ] {
         let got = rgb_at(&full, 200, x, y);
         assert!(near_rgb(got, color), "({x}, {y}) {what}: {got:?}");
@@ -509,9 +513,18 @@ fn watermark_grid(ui: &mut aylis_core::Ui, form: aylis_core::ComponentId, w: f32
     let per_line = (diagonal / (font * 0.7 * longest as f32)).ceil() as usize + 1;
     for i in 0..cells {
         let (x, y) = ((i % columns as usize) as f32 * (col + 2.0), (i / columns as usize) as f32 * (row + 2.0));
-        let cell = ui.create("Layout", Some(form)).unwrap();
-        let values: [(&str, aylis_core::PropValue); 7] =
-            [("align", "none".into()), ("left", (x as f64).into()), ("top", (y as f64).into()), ("width", (col as f64).into()), ("height", (row as f64).into()), ("clip_children", true.into()), ("fill", "#000000".into())];
+        let cell = ui.create("Panel", Some(form)).unwrap();
+        let values: [(&str, aylis_core::PropValue); 9] = [
+            ("align", "none".into()),
+            ("left", (x as f64).into()),
+            ("top", (y as f64).into()),
+            ("width", (col as f64).into()),
+            ("height", (row as f64).into()),
+            ("clip_children", true.into()),
+            ("fill", "#000000".into()),
+            ("stroke_width", 0.0.into()),
+            ("radius", 0.0.into()),
+        ];
         for (prop, value) in values {
             ui.set_prop(cell, prop, value).unwrap();
         }

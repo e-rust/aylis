@@ -1,14 +1,16 @@
 //! As marcas da execução no editor (item 38, 3d e 4c): na calha, as linhas que rodaram ou não
 //! no último "Executar com cobertura"; no fim da linha de cada handler, quantas vezes rodou e
 //! quanto levou (o Profiler) ou só quantas vezes (a gravação de uso aberta por último). Ficam
-//! guardadas por arquivo: o fonte aberto depois também mostra ([`apply`], ao abrir a aba).
+//! guardadas por arquivo: o fonte aberto depois também mostra ([`apply`], ao abrir a aba). No
+//! editor, andam com as linhas inseridas e apagadas e saem da linha editada, e o guardado aqui
+//! acompanha ([`attach`]).
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use aylis_controls::{LineMark, Memo};
-use aylis_core::Ui;
+use aylis_core::{ComponentId, Ui};
 
 use crate::state::Shared;
 
@@ -154,6 +156,42 @@ pub fn apply(file: &Path, memo: &mut Memo) {
         }
         if let Some(notes) = m.notes.get(file) {
             memo.set_line_notes(notes.clone());
+        }
+    });
+}
+
+/// Liga o editor que acabou de abrir (`file` normalizado, como nas abas): quando a cobertura e
+/// as notas andam com as linhas inseridas e apagadas, ou saem da linha editada, o `Memo` avisa
+/// (`on_line_marks_change`) e o que fica guardado aqui passa a ser o dele (o fonte reaberto
+/// mostra as marcas onde as linhas estão agora). Decidido em 08/12.
+pub fn attach(ui: &mut Ui, memo: ComponentId, file: &Path) {
+    let file = file.to_path_buf();
+    ui.on(memo, "on_line_marks_change", move |ui, _, _| store_from(ui, memo, &file));
+}
+
+/// Depois de uma edição pelo código, que não passa pelo evento (o `edit_code` do MCP, o
+/// Substituir da pesquisa, o salvar): guarda as marcas do editor se elas andaram.
+pub fn sync(ui: &mut Ui, memo: ComponentId, file: &Path) {
+    if ui.get_mut::<Memo>(memo).is_some_and(|m| m.take_line_marks_moved()) {
+        store_from(ui, memo, &crate::debugger::norm(file));
+    }
+}
+
+/// O que o editor `memo` tem de cobertura e notas passa a ser o guardado de `file`.
+fn store_from(ui: &Ui, memo: ComponentId, file: &Path) {
+    let Some(m) = ui.get::<Memo>(memo) else { return };
+    let (coverage, notes) = (m.line_marks(), m.line_notes().to_vec());
+    MARKS.with(|all| {
+        let mut all = all.borrow_mut();
+        if coverage.is_empty() {
+            all.coverage.remove(file);
+        } else {
+            all.coverage.insert(file.to_path_buf(), coverage);
+        }
+        if notes.is_empty() {
+            all.notes.remove(file);
+        } else {
+            all.notes.insert(file.to_path_buf(), notes);
         }
     });
 }

@@ -28,6 +28,7 @@ Abre o app por cima da tela bloqueada e acende a tela, tocando, como uma chamada
 | `on_open` | — | — |  |
 | `on_button` | — | — |  |
 | `on_timeout` | — | — |  |
+| `on_error` | — | — |  |
 
 ## Em código
 

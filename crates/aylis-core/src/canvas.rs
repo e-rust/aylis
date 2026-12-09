@@ -432,52 +432,272 @@ pub fn wrapped_size(text: &str, max_width: f32, line_height: f32, measure: &mut 
 
 /// Guarda o resultado de [`Canvas::measure_text_wrapped`] por texto, estilo e largura: o
 /// layout de uma tela mede os mesmos textos a cada quadro. Cada renderizador tem o seu (as
-/// fontes são dele); recomeça quando as fontes do app mudam e quando passa do limite.
+/// fontes são dele); recomeça quando as fontes do app mudam.
+///
+/// Em duas gerações: cheia, a atual vira a anterior e a mais velha sai; o que é achado na
+/// anterior volta para a atual. Antes o cache se esvaziava inteiro ao chegar a 4096, e uma tela
+/// com mais textos que isso (a grade de 10 mil células) media tudo de novo a cada quadro; agora
+/// o que a tela usa a cada quadro fica, e só o que parou de aparecer sai. A consulta não aloca:
+/// a chave é um hash de 64 bits do texto e do estilo, e o texto guardado confere a colisão
+/// (antes, o texto e a família eram copiados em toda consulta).
 #[derive(Default)]
 pub struct WrapCache {
     generation: u64,
-    sizes: std::collections::HashMap<(String, WrapKey), SizeF>,
+    current: std::collections::HashMap<u64, WrapEntry, std::hash::BuildHasherDefault<PassHasher>>,
+    previous: std::collections::HashMap<u64, WrapEntry, std::hash::BuildHasherDefault<PassHasher>>,
+    /// Os bytes de texto da geração atual (um texto enorme não enche a memória).
+    bytes: usize,
 }
 
-/// O que do estilo muda a quebra: a fonte, o espaço entre letras, as cores dos emoji e a
-/// largura.
-#[derive(Clone, PartialEq, Eq, Hash)]
-struct WrapKey {
-    family: String,
+/// Um tamanho guardado e o que o mediu: o texto, a fonte, o espaço entre letras, as cores dos
+/// emoji e a largura (para conferir a colisão do hash).
+struct WrapEntry {
+    text: Box<str>,
+    family: Box<str>,
     size: u32,
     weight: u8,
     italic: bool,
     letter_spacing: u32,
     color_glyphs: bool,
     width: u32,
+    measured: SizeF,
+}
+
+impl WrapEntry {
+    fn new(text: &str, style: &TextStyle, width: f32, measured: SizeF) -> Self {
+        let font = &style.font;
+        Self {
+            text: text.into(),
+            family: font.family.as_str().into(),
+            size: font.size.to_bits(),
+            weight: font.weight as u8,
+            italic: font.italic,
+            letter_spacing: style.letter_spacing.to_bits(),
+            color_glyphs: style.color_glyphs,
+            width: width.to_bits(),
+            measured,
+        }
+    }
+
+    fn matches(&self, text: &str, style: &TextStyle, width: f32) -> bool {
+        let font = &style.font;
+        *self.text == *text
+            && *self.family == *font.family
+            && self.size == font.size.to_bits()
+            && self.weight == font.weight as u8
+            && self.italic == font.italic
+            && self.letter_spacing == style.letter_spacing.to_bits()
+            && self.color_glyphs == style.color_glyphs
+            && self.width == width.to_bits()
+    }
+
+    fn bytes(&self) -> usize {
+        self.text.len() + self.family.len()
+    }
+}
+
+/// O hasher das chaves já calculadas (`u64`): passa o número adiante, sem misturar de novo.
+#[derive(Default)]
+struct PassHasher(u64);
+
+impl std::hash::Hasher for PassHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = self.0.rotate_left(8) ^ u64::from(b);
+        }
+    }
+
+    fn write_u64(&mut self, value: u64) {
+        self.0 = value;
+    }
+}
+
+/// O hash de 64 bits do texto, do estilo que muda a quebra e da largura (sem alocar).
+fn wrap_key(text: &str, style: &TextStyle, width: f32) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    text.hash(&mut h);
+    style.font.family.hash(&mut h);
+    style.font.size.to_bits().hash(&mut h);
+    (style.font.weight as u8).hash(&mut h);
+    style.font.italic.hash(&mut h);
+    style.letter_spacing.to_bits().hash(&mut h);
+    style.color_glyphs.hash(&mut h);
+    width.to_bits().hash(&mut h);
+    h.finish()
+}
+
+/// `AYLIS_WRAP_CACHE=single` volta ao cache de antes (uma geração de 4096, que se esvazia
+/// inteira ao encher), para medir o antes no `text_grid`; lido uma vez.
+fn single_generation() -> bool {
+    static SINGLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *SINGLE.get_or_init(|| std::env::var("AYLIS_WRAP_CACHE").is_ok_and(|v| v.trim() == "single"))
 }
 
 impl WrapCache {
-    /// Quantos tamanhos guarda antes de recomeçar.
-    const MAX: usize = 4096;
+    /// Quantos tamanhos cada geração guarda (as duas juntas, o dobro).
+    const MAX: usize = 16_384;
+
+    /// Quantos bytes de texto cada geração guarda.
+    const MAX_BYTES: usize = 8 << 20;
 
     /// O tamanho guardado, ou o calculado por `compute` (e guardado).
     pub fn get_or(&mut self, text: &str, style: &TextStyle, max_width: f32, compute: impl FnOnce() -> SizeF) -> SizeF {
+        self.get_or_keyed(wrap_key(text, style, max_width), text, style, max_width, compute)
+    }
+
+    /// Como [`get_or`](Self::get_or), com a chave já calculada (os testes forçam a colisão).
+    fn get_or_keyed(&mut self, key: u64, text: &str, style: &TextStyle, max_width: f32, compute: impl FnOnce() -> SizeF) -> SizeF {
         let generation = crate::fonts::generation();
-        if generation != self.generation || self.sizes.len() >= Self::MAX {
-            self.sizes.clear();
+        if generation != self.generation {
+            self.clear();
             self.generation = generation;
         }
-        let key = WrapKey {
-            family: style.font.family.clone(),
-            size: style.font.size.to_bits(),
-            weight: style.font.weight as u8,
-            italic: style.font.italic,
-            letter_spacing: style.letter_spacing.to_bits(),
-            color_glyphs: style.color_glyphs,
-            width: max_width.to_bits(),
-        };
-        if let Some(size) = self.sizes.get(&(text.to_string(), key.clone())) {
-            return *size;
+        if let Some(entry) = self.current.get(&key).filter(|e| e.matches(text, style, max_width)) {
+            return entry.measured;
         }
-        let size = compute();
-        self.sizes.insert((text.to_string(), key), size);
-        size
+        // Achado na anterior: volta para a atual (o que a tela ainda usa não sai na próxima).
+        if let Some(entry) = self.previous.remove(&key) {
+            if entry.matches(text, style, max_width) {
+                let measured = entry.measured;
+                self.store(key, entry);
+                return measured;
+            }
+        }
+        let measured = compute();
+        self.store(key, WrapEntry::new(text, style, max_width, measured));
+        measured
+    }
+
+    /// Guarda na geração atual; cheia, ela vira a anterior (a mais velha sai).
+    fn store(&mut self, key: u64, entry: WrapEntry) {
+        if single_generation() {
+            // O "antes", para medir: uma geração de 4096 que se esvazia inteira.
+            if self.current.len() >= 4096 {
+                self.clear();
+            }
+        } else if self.current.len() >= Self::MAX || self.bytes >= Self::MAX_BYTES {
+            std::mem::swap(&mut self.current, &mut self.previous);
+            self.current.clear();
+            self.bytes = 0;
+        }
+        self.bytes += entry.bytes();
+        if let Some(old) = self.current.insert(key, entry) {
+            self.bytes = self.bytes.saturating_sub(old.bytes());
+        }
+    }
+
+    fn clear(&mut self) {
+        self.current.clear();
+        self.previous.clear();
+        self.bytes = 0;
+    }
+
+    /// Quantos tamanhos guarda (as duas gerações).
+    pub fn len(&self) -> usize {
+        self.current.len() + self.previous.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+#[cfg(test)]
+mod wrap_cache_tests {
+    use super::*;
+
+    fn style() -> TextStyle {
+        TextStyle::default()
+    }
+
+    /// Mede `text` pelo cache, contando as vezes que `compute` rodou.
+    fn measure(cache: &mut WrapCache, text: &str, computed: &mut usize) -> SizeF {
+        cache.get_or(text, &style(), 100.0, || {
+            *computed += 1;
+            SizeF::new(text.len() as f32, 10.0)
+        })
+    }
+
+    /// Cheia, a geração atual vira a anterior: o que estava nela ainda é achado (e volta para a
+    /// atual) sem medir de novo; antes, o cache se esvaziava e media tudo.
+    #[test]
+    fn a_full_generation_becomes_the_previous_and_is_still_found() {
+        let mut cache = WrapCache::default();
+        let mut computed = 0;
+        for i in 0..WrapCache::MAX {
+            measure(&mut cache, &format!("t{i}"), &mut computed);
+        }
+        assert_eq!(computed, WrapCache::MAX);
+        // Uma a mais: a atual vira a anterior.
+        measure(&mut cache, "novo", &mut computed);
+        assert_eq!(cache.previous.len(), WrapCache::MAX);
+        assert_eq!(cache.current.len(), 1);
+        // O mais antigo ainda está lá (na anterior) e volta para a atual.
+        assert_eq!(measure(&mut cache, "t0", &mut computed), SizeF::new(2.0, 10.0));
+        assert_eq!(computed, WrapCache::MAX + 1, "achado na anterior, sem medir");
+        assert_eq!(cache.current.len(), 2);
+        assert_eq!(cache.previous.len(), WrapCache::MAX - 1);
+    }
+
+    /// Uma tela do tamanho de uma geração, com a troca de geração no meio do primeiro quadro: o
+    /// que ficou na anterior volta para a atual, e nada é medido de novo (com mais textos que uma
+    /// geração, a anterior sai com parte da tela: o limite é por geração).
+    #[test]
+    fn a_screen_as_big_as_a_generation_measures_once_across_the_rotation() {
+        let mut cache = WrapCache::default();
+        let mut computed = 0;
+        for i in 0..1000 {
+            measure(&mut cache, &format!("antigo {i}"), &mut computed);
+        }
+        let texts: Vec<String> = (0..WrapCache::MAX).map(|i| format!("célula {i}")).collect();
+        for text in &texts {
+            measure(&mut cache, text, &mut computed);
+        }
+        let first = computed;
+        for _ in 0..3 {
+            for text in &texts {
+                measure(&mut cache, text, &mut computed);
+            }
+        }
+        assert_eq!(computed, first, "os quadros seguintes acharam tudo guardado");
+    }
+
+    /// A mais velha sai: duas gerações cheias depois, o primeiro texto é medido de novo.
+    #[test]
+    fn the_oldest_generation_goes_away() {
+        let mut cache = WrapCache::default();
+        let mut computed = 0;
+        measure(&mut cache, "velho", &mut computed);
+        for i in 0..2 * WrapCache::MAX {
+            measure(&mut cache, &format!("t{i}"), &mut computed);
+        }
+        let before = computed;
+        measure(&mut cache, "velho", &mut computed);
+        assert_eq!(computed, before + 1, "o mais velho saiu e foi medido de novo");
+        assert!(cache.len() <= 2 * WrapCache::MAX);
+    }
+
+    /// Dois textos com o mesmo hash (forçado): o guardado confere o texto, e o outro é medido
+    /// (nunca o tamanho de um devolvido para o outro).
+    #[test]
+    fn a_hash_collision_is_caught_by_the_stored_text() {
+        let mut cache = WrapCache::default();
+        let s = style();
+        let a = cache.get_or_keyed(42, "um texto", &s, 100.0, || SizeF::new(1.0, 1.0));
+        let b = cache.get_or_keyed(42, "outro texto", &s, 100.0, || SizeF::new(2.0, 2.0));
+        assert_eq!(a, SizeF::new(1.0, 1.0));
+        assert_eq!(b, SizeF::new(2.0, 2.0), "a colisão não devolveu o tamanho do outro");
+        // Outra largura, mesmo texto e mesmo hash: também medido.
+        let c = cache.get_or_keyed(42, "outro texto", &s, 50.0, || SizeF::new(3.0, 3.0));
+        assert_eq!(c, SizeF::new(3.0, 3.0));
+        // E o último guardado é achado.
+        let d = cache.get_or_keyed(42, "outro texto", &s, 50.0, || panic!("devia estar guardado"));
+        assert_eq!(d, SizeF::new(3.0, 3.0));
     }
 }
 

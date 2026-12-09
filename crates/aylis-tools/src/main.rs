@@ -7,7 +7,7 @@
 //! aylis-tool clean [--days 7] [--target pasta] [--project projeto.aylisproj]
 //! aylis-tool installer-ide [--out pasta] [--skip-build] [--with-packages nome,...|all]
 //! aylis-tool stop-installed --dir pasta [--started-before filetime]   o instalador encerra a IDE e o MCP
-//! aylis-tool translations [--apply tabela.tsv] [--templates]
+//! aylis-tool translations [--apply tabela.tsv] [--templates] [--messages] [--unused]
 //! aylis-tool new <pasta> <nome> [linguagem]
 //! aylis-tool generate <projeto.aylisproj>
 //! aylis-tool rename-project <projeto.aylisproj> <nome novo> [--new-identifier]
@@ -21,6 +21,7 @@
 //! aylis-tool ide-script roteiro.json [--headless]  ferramentas do MCP da IDE em sequência
 //! aylis-tool handler-times <base.json> <estado.json>... [--update] [--summary arquivo.md]
 //! aylis-tool test-all [--all] [--jobs n] [-p pacote]... [--report arquivo.json] [--timeout minutos]  a bateria sem repetir o que não mudou
+//! aylis-tool browser-test <testes.wasm> [filtro...]  os testes de um .wasm no Edge ou no Chrome sem janela (runner do cargo)
 //! ```
 
 use std::path::PathBuf;
@@ -46,15 +47,56 @@ fn main() -> ExitCode {
     }
     let result = match args.first().map(String::as_str) {
         Some("check") => check(&args[1..]),
-        // Os textos da IDE sem tradução; com --apply, acrescenta as da tabela.
+        // Os textos da IDE e as mensagens do núcleo sem tradução; com --apply, acrescenta as da
+        // tabela; com --unused, as chaves da IDE que nenhum fonte usa.
         Some("translations") => {
             let root = aylis_tools::aylis_root();
+            let flag = |f: &str| args.iter().any(|a| a == f);
             match value_of(&args[1..], "--apply") {
-                Some(table) => std::fs::read_to_string(&table).map_err(|e| format!("{table}: {e}")).and_then(|t| aylis_tools::translations::apply(&root, &t)).map(|n| println!("{n} textos acrescentados")),
+                Some(table) => std::fs::read_to_string(&table)
+                    .map_err(|e| format!("{table}: {e}"))
+                    .and_then(|t| aylis_tools::translations::apply(&root, &t))
+                    .map(|n| println!("{} textos acrescentados na IDE, {} nas mensagens do núcleo", n.ide, n.messages)),
+                None if flag("--unused") => {
+                    // Só a lista, para a revisão antes da release (há falsos positivos).
+                    let u = aylis_tools::translations::unused(&root);
+                    for s in &u.keys {
+                        println!("{s}");
+                    }
+                    if !u.elsewhere.is_empty() {
+                        println!("# sem literal na IDE, mas com literal em outro crate (provavelmente em uso):");
+                        for (s, file) in &u.elsewhere {
+                            println!("# {s}\t{}", file.display());
+                        }
+                    }
+                    eprintln!("{} chaves sem literal nos fontes da IDE; {} só em outro crate", u.keys.len(), u.elsewhere.len());
+                    Ok(())
+                }
                 None => {
-                    let list = if args.iter().any(|a| a == "--templates") { aylis_tools::translations::missing_templates(&root) } else { aylis_tools::translations::missing(&root) };
+                    let messages_only = flag("--messages");
+                    let list = if flag("--templates") {
+                        aylis_tools::translations::missing_templates(&root)
+                    } else if messages_only {
+                        Vec::new()
+                    } else {
+                        aylis_tools::translations::missing(&root)
+                    };
                     for s in list {
                         println!("{s}");
+                    }
+                    // As mensagens do núcleo (`messages::t("…")` do workspace) que faltam nos
+                    // `crates/aylis-core/resources/messages/*.json`; o `#` do cabeçalho faz o
+                    // `--apply` ignorar a linha, se a lista virar tabela.
+                    if !flag("--templates") {
+                        let messages = aylis_tools::translations::missing_messages(&root);
+                        if !messages.is_empty() {
+                            if !messages_only {
+                                println!("# mensagens do núcleo (crates/aylis-core/resources/messages):");
+                            }
+                            for (s, _) in messages {
+                                println!("{s}");
+                            }
+                        }
                     }
                     Ok(())
                 }
@@ -228,6 +270,27 @@ fn main() -> ExitCode {
             None => Err("uso: aylis-tool emoji <pasta com emoji-test.txt, pt.json e pt-derived.json>".into()),
         },
         // A bateria do workspace sem repetir o que não mudou (`aylis_tools::test_all`).
+        // Os testes de um `.wasm` no navegador instalado, pelo CDP (`aylis_tools::browser_tests`);
+        // como runner do cargo: CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER="aylis-tool browser-test".
+        Some("browser-test") => (|| -> Result<(), String> {
+            use aylis_tools::browser_tests::{self, Finished};
+            let wasm = args.get(1).filter(|a| !a.starts_with("--")).ok_or("uso: aylis-tool browser-test <testes.wasm> [filtro...]")?;
+            let (runner, browser) = browser_tests::ready(&aylis_tools::aylis_root())?;
+            let finished = browser_tests::run(&runner, &browser, std::path::Path::new(wasm), &args[2..], aylis_tools::test_all::DEFAULT_TIMEOUT)?;
+            match finished {
+                Finished::Done(text) => {
+                    print!("{text}");
+                    match aylis_tools::test_all::parse_output(&text) {
+                        Some(o) if o.ok() => Ok(()),
+                        _ => Err("os testes do navegador falharam".into()),
+                    }
+                }
+                Finished::TimedOut(text) => {
+                    print!("{text}");
+                    Err("a página parou antes do fim dos testes".into())
+                }
+            }
+        })(),
         Some("test-all") => {
             let packages: Vec<String> = args.iter().enumerate().filter(|(_, a)| *a == "-p" || *a == "--package").filter_map(|(i, _)| args.get(i + 1).cloned()).collect();
             let opts = aylis_tools::test_all::Options {
@@ -421,6 +484,15 @@ fn main() -> ExitCode {
             }
             let r = aylis_tools::cleanup::clean(&target, days);
             println!("{}: {} unidades que nenhum projeto usa mais, substituídas ou sem uso, {} MB", target.display(), r.units, r.bytes / (1024 * 1024));
+            // A compilação com cobertura (dentro da pasta, com prazo próprio): o que ocupa agora.
+            if let Some(bytes) = aylis_tools::cleanup::coverage_size(&target) {
+                println!(
+                    "{}: {} MB da compilação com cobertura (sai o que nenhum projeto usou nos últimos {} dias)",
+                    aylis_tools::cleanup::coverage_dir(&target).display(),
+                    bytes / (1024 * 1024),
+                    aylis_tools::cleanup::COVERAGE_DAYS
+                );
+            }
             Ok(())
         })(),
         // O instalador da IDE (dist/aylis-ide-<versão>-setup.exe). Rode pelo `cargo run`: o aylis-tool em

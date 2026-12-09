@@ -904,6 +904,15 @@ pub trait NotificationService {
     }
 }
 
+/// A mensagem ([`crate::Ui::send_message`]) que o componente dono de uma notificação recebe
+/// quando ela é respondida (o corpo ou um botão), antes dos eventos: o `WakeAppAction` deixa de
+/// esperar a resposta (o toque já parou, pelo [`RingtoneService`]). `action`: o id do botão
+/// (vazio: o corpo).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NotificationAnswered {
+    pub action: String,
+}
+
 impl crate::Ui {
     /// Entrega o toque numa notificação: o componente que mostrou (pelo caminho) recebe
     /// `on_click` (o corpo) ou `on_action` (um botão; quem não tem `on_action` recebe
@@ -912,13 +921,24 @@ impl crate::Ui {
     /// de cada `ApplicationEvents` recebe o mesmo registro e pode recusar a janela: devolve se o
     /// app abre a janela (padrão: abre, menos nos botões que não abrem o app; um handler muda com
     /// `ui.reply("open_window", ..)` ou recusa).
+    ///
+    /// A resposta para o toque do dono ([`RingtoneService::stop`] pelo caminho dele, mesmo com o
+    /// form fechado) e chega ao componente como [`NotificationAnswered`], antes dos eventos.
     pub fn fire_notification(&mut self, a: &NotificationActivation, starting: bool) -> bool {
         let args = crate::EventArgs::Text(a.event_json());
         // Pelo caminho; sem ele, pelo número (só com o app aberto desde que mostrou: aberto agora
         // pelo toque, o número seria de outro componente).
         let by_id = (!starting && a.component_id != 0).then(|| crate::ComponentId::from_u64(a.component_id)).filter(|&c| self.contains(c));
         let component = Some(a.component.as_str()).filter(|p| !p.is_empty()).and_then(|p| self.find_path(p)).or(by_id);
+        // O toque do dono para com a resposta (o caminho que o componente usou ao tocar).
+        let owner = component.map(|c| self.path_of(c)).unwrap_or_else(|| a.component.clone());
+        if !owner.is_empty()
+            && let Some(ringtone) = self.services_mut().ringtone.as_mut()
+        {
+            ringtone.stop(&owner);
+        }
         if let Some(c) = component {
+            self.send_message(c, &NotificationAnswered { action: a.action.clone() });
             if a.action.is_empty() {
                 self.fire(c, "on_click", &args);
             } else if !self.fire(c, "on_action", &args) {

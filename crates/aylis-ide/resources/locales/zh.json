@@ -663,7 +663,6 @@
  "Métodos": "方法",
  "Métricas de uso somadas entre as sessões (cliques, telas, erros).": "跨会话累计的使用指标（点击、界面、错误）。",
  "Na nuvem: a conta e o perfil (/dmd, metadata.json)": "云端：账户和配置文件（/dmd，metadata.json）",
- "Na ordem: o cache, as pastas e os espelhos; vale o primeiro arquivo com o SHA-256 do manifesto do Aylis. Não há endereço oficial: quem distribui monta a pasta com aylis-tool packages pack.": "依次为:缓存、文件夹和镜像;以第一个与 Aylis 清单中 SHA-256 一致的文件为准。没有官方地址:分发者用 aylis-tool packages pack 生成文件夹。",
  "Na ordem: o cache, as pastas, os espelhos e, por último, o site do fabricante; vale o primeiro arquivo com o SHA-256 do manifesto do Aylis. Quem distribui monta a pasta com aylis-tool packages pack.": "依次为：缓存、文件夹、镜像，最后是厂商网站；以第一个与 Aylis 清单中 SHA-256 相符的文件为准。分发者用 aylis-tool packages pack 制作文件夹。",
  "Na seleção": "在选区中",
  "Nada a portar para {}: a linguagem está em dia com as outras": "无需移植到 {}：此语言与其他语言保持一致",

@@ -663,7 +663,6 @@
  "Métodos": "মেথড",
  "Métricas de uso somadas entre as sessões (cliques, telas, erros).": "সেশন জুড়ে যোগ করা ব্যবহারের মেট্রিক (ক্লিক, স্ক্রিন, ত্রুটি)।",
  "Na nuvem: a conta e o perfil (/dmd, metadata.json)": "ক্লাউডে: অ্যাকাউন্ট ও প্রোফাইল (/dmd, metadata.json)",
- "Na ordem: o cache, as pastas e os espelhos; vale o primeiro arquivo com o SHA-256 do manifesto do Aylis. Não há endereço oficial: quem distribui monta a pasta com aylis-tool packages pack.": "ক্রমানুসারে: ক্যাশ, ফোল্ডার আর মিরর; Aylis ম্যানিফেস্টের SHA-256-যুক্ত প্রথম ফাইলটিই গণ্য হয়। কোনো অফিশিয়াল ঠিকানা নেই: বিতরণকারী aylis-tool packages pack দিয়ে ফোল্ডার তৈরি করেন।",
  "Na ordem: o cache, as pastas, os espelhos e, por último, o site do fabricante; vale o primeiro arquivo com o SHA-256 do manifesto do Aylis. Quem distribui monta a pasta com aylis-tool packages pack.": "ক্রমানুসারে: ক্যাশ, ফোল্ডার, মিরর এবং শেষে নির্মাতার সাইট; Aylis ম্যানিফেস্টের SHA-256 মেলে এমন প্রথম ফাইলটি গণ্য হয়। যিনি বিতরণ করেন তিনি aylis-tool packages pack দিয়ে ফোল্ডার তৈরি করেন।",
  "Na seleção": "নির্বাচনে",
  "Nada a portar para {}: a linguagem está em dia com as outras": "{}-এ পোর্ট করার কিছু নেই: ভাষাটি অন্যগুলোর সাথে হালনাগাদ",

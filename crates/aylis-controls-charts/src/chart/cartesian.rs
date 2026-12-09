@@ -147,9 +147,10 @@ pub(crate) struct Reduced {
     lo: f64,
     hi: f64,
     min_pos: f64,
-    /// No eixo de números (o misto com dispersão): o primeiro e o último X da série, ou `None`
-    /// se o X não cresce com o índice (aí a linha não é reduzida, e a entrada só guarda isso).
-    x_span: Option<(f64, f64)>,
+    /// O menor e o maior X da série no eixo de números (o misto com dispersão) e se o X cresce
+    /// com o índice (em ordem, são o primeiro e o último); `None` sem nenhum X finito (aí a
+    /// linha não é reduzida, e a entrada só guarda isso).
+    x_span: Option<((f64, f64), bool)>,
     /// Feita no eixo de números (trocar o tipo do gráfico muda o eixo sem mudar os dados).
     numeric: bool,
     /// A faixa de índices, as colunas e a janela do zoom da última redução, e os índices
@@ -262,18 +263,45 @@ fn stacks(chart: &Chart, data: &[Series], animating: bool) -> std::rc::Rc<Stacks
     stacks
 }
 
-/// O primeiro e o último X de uma série no eixo de números (o `x` de cada ponto ou, sem ele, o
-/// índice), se o X cresce com o índice: só aí a linha pode ser reduzida por pixel (a janela vira
-/// uma busca binária e cada coluna de pixel é uma faixa de índices). `None` fora de ordem.
-fn x_span(x: &[f64], len: usize) -> Option<(f64, f64)> {
+/// O menor e o maior X de uma série no eixo de números (o `x` de cada ponto ou, sem ele, o
+/// índice) e se ele cresce com o índice. Em ordem (todos finitos), a janela vira uma busca
+/// binária e cada coluna de pixel é uma faixa de índices ([`reduce`]); fora de ordem (o laço),
+/// a redução é pelos trechos seguidos ([`reduce_runs`]). `None` sem nenhum X finito.
+fn x_span(x: &[f64], len: usize) -> Option<((f64, f64), bool)> {
     if len == 0 {
         return None;
     }
     if x.is_empty() {
-        return Some((0.0, (len - 1) as f64));
+        return Some(((0.0, (len - 1) as f64), true));
     }
     let x = x.get(..len)?;
-    (x.iter().all(|v| v.is_finite()) && x.windows(2).all(|w| w[0] <= w[1])).then(|| (x[0], x[len - 1]))
+    let mut ordered = true;
+    let (mut lo, mut hi, mut prev) = (f64::MAX, f64::MIN, f64::NEG_INFINITY);
+    for &v in x {
+        if !v.is_finite() {
+            ordered = false;
+            continue;
+        }
+        if v < prev {
+            ordered = false;
+        }
+        prev = v;
+        lo = lo.min(v);
+        hi = hi.max(v);
+    }
+    (lo <= hi).then_some(((lo, hi), ordered))
+}
+
+/// `AYLIS_CHART_LOOP_POINTS=1`: a linha com o X fora de ordem desenhada ponto por ponto, como
+/// antes da redução por trechos (o "antes" da medição no mesmo binário: `stacked_and_mixed_cost`
+/// com o caso `misto_laco`, em `tests/huge_series.rs`).
+fn loop_point_by_point() -> bool {
+    #[cfg(test)]
+    if let Some(on) = tests::POINT_BY_POINT.with(|c| c.get()) {
+        return on;
+    }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("AYLIS_CHART_LOOP_POINTS").is_some_and(|v| v == "1"))
 }
 
 /// Duas listas de índices em ordem crescente numa só, sem repetir.
@@ -296,26 +324,31 @@ fn merge(a: &[usize], b: &[usize]) -> Vec<usize> {
 }
 
 /// Uma série a reduzir por pixel depois de saber o eixo X: onde ela está em `series_pts`, o
-/// índice dela, os extremos da série inteira e o primeiro e o último X (no eixo de números).
+/// índice dela, os extremos da série inteira, o menor e o maior X (no eixo de números) e se o X
+/// cresce com o índice.
 struct Pending {
     at: usize,
     series: usize,
     extremes: (f64, f64, f64),
     x_span: (f64, f64),
+    ordered: bool,
+}
+
+/// Os índices de um trecho (o primeiro, o do menor, o do maior e o último), na ordem e sem
+/// repetir.
+fn flush(b: &mut [usize; 4], picked: &mut Vec<usize>) {
+    b.sort_unstable();
+    for (k, &i) in b.iter().enumerate() {
+        if k == 0 || i != b[k - 1] {
+            picked.push(i);
+        }
+    }
 }
 
 /// Os índices de `first..=last` que ficam, `columns` colunas, `value(i)` o valor de cada
 /// índice e `column(i)` a coluna dele (crescente).
 fn reduce(value: impl Fn(usize) -> f64, first: usize, last: usize, columns: usize, column: impl Fn(usize) -> usize) -> Vec<usize> {
     let mut picked = Vec::with_capacity(columns * 4 + 2);
-    let flush = |b: &mut [usize; 4], picked: &mut Vec<usize>| {
-        b.sort_unstable();
-        for (k, &i) in b.iter().enumerate() {
-            if k == 0 || i != b[k - 1] {
-                picked.push(i);
-            }
-        }
-    };
     // O primeiro, o menor, o maior e o último da coluna atual.
     let mut bucket = [first; 4];
     let mut current = column(first);
@@ -325,6 +358,44 @@ fn reduce(value: impl Fn(usize) -> f64, first: usize, last: usize, columns: usiz
         let c = column(i);
         let v = value(i);
         if c != current {
+            flush(&mut bucket, &mut picked);
+            bucket = [i; 4];
+            (lo, hi) = (v, v);
+            current = c;
+            continue;
+        }
+        if v < lo {
+            bucket[1] = i;
+            lo = v;
+        }
+        if v > hi {
+            bucket[2] = i;
+            hi = v;
+        }
+        bucket[3] = i;
+    }
+    flush(&mut bucket, &mut picked);
+    picked
+}
+
+/// Os índices que ficam de uma linha com o X fora de ordem (o laço, a curva de Lissajous), na
+/// ordem dos dados: cada trecho de pontos seguidos na mesma coluna de pixel vira o primeiro, o
+/// do menor, o do maior e o último dele. Juntar por coluna, como o [`reduce`], ligaria pontos de
+/// voltas diferentes do laço; aqui só se junta o que já era seguido, e o trecho cabe numa coluna,
+/// então o desenho sai igual e o custo segue o caminho na tela, não a série. `column(i)`: a
+/// coluna do índice, `None` sem X finito (o ponto fica sozinho, como no ponto por ponto).
+fn reduce_runs(value: impl Fn(usize) -> f64, len: usize, column: impl Fn(usize) -> Option<i64>) -> Vec<usize> {
+    let mut picked = Vec::new();
+    if len == 0 {
+        return picked;
+    }
+    let mut bucket = [0; 4];
+    let mut current = column(0);
+    let (mut lo, mut hi) = (value(0), value(0));
+    for i in 1..len {
+        let c = column(i);
+        let v = value(i);
+        if c.is_none() || c != current {
             flush(&mut bucket, &mut picked);
             bucket = [i; 4];
             (lo, hi) = (v, v);
@@ -367,8 +438,8 @@ pub(super) fn paint(chart: &Chart, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, 
     // Empilhados: cada série começa onde as de baixo (no mesmo eixo) terminaram, positivos e
     // negativos separados. A soma é refeita só por versão dos dados (`stacks`).
     let stack = stacked(kind).then(|| stacks(chart, data, animating));
-    // O X tem de crescer com o índice: no eixo de datas, todas as datas lá e em ordem; no de
-    // números (o misto com dispersão), o `x` da série em ordem (conferido em `x_span`).
+    // No eixo de datas, todas as datas lá e em ordem. No de números (o misto com dispersão), o
+    // `x` em ordem é reduzido por coluna e o fora de ordem, pelos trechos seguidos (`x_span`).
     let reducible = !legacy_x && times_info.as_ref().is_none_or(|t| t.ordered);
     let mut pending: Vec<Pending> = Vec::new();
     for (si, s) in data.iter().enumerate() {
@@ -381,7 +452,7 @@ pub(super) fn paint(chart: &Chart, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, 
         let fits = times.is_none_or(|t| s.values.len() <= t.len()) && (!numeric || s.x.is_empty() || s.x.len() >= s.values.len());
         if reducible && shape && fits && s.values.len() as f64 > REDUCE_ABOVE * area.width.max(1.0) as f64 {
             if let Some(st) = &stack {
-                pending.push(Pending { at: series_pts.len(), series: si, extremes: st.extremes[si], x_span: (0.0, 0.0) });
+                pending.push(Pending { at: series_pts.len(), series: si, extremes: st.extremes[si], x_span: (0.0, 0.0), ordered: true });
                 series_pts.push((si, draw, Vec::new()));
                 continue;
             }
@@ -390,14 +461,16 @@ pub(super) fn paint(chart: &Chart, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, 
                     chart.reduced.borrow().iter().find(|r| r.version == chart.data_version && r.series == si && r.stack == 0 && r.numeric == numeric).map(|r| ((r.lo, r.hi, r.min_pos), r.x_span))
                 })
                 .flatten();
-            let (extremes, span) = cached.unwrap_or_else(|| (summary(&s.values), if numeric { x_span(&s.x, s.values.len()) } else { Some((0.0, 0.0)) }));
-            if let Some(span) = span {
-                pending.push(Pending { at: series_pts.len(), series: si, extremes, x_span: span });
+            let (extremes, span) = cached.unwrap_or_else(|| (summary(&s.values), if numeric { x_span(&s.x, s.values.len()) } else { Some(((0.0, 0.0), true)) }));
+            // O X fora de ordem (só no eixo de números) é reduzido pelos trechos seguidos
+            // (`reduce_runs`), salvo com `AYLIS_CHART_LOOP_POINTS=1` (o antes da medição).
+            if let Some((span, ordered)) = span.filter(|(_, ordered)| *ordered || !loop_point_by_point()) {
+                pending.push(Pending { at: series_pts.len(), series: si, extremes, x_span: span, ordered });
                 series_pts.push((si, draw, Vec::new()));
                 continue;
             }
-            // O X fora de ordem: ponto por ponto, como antes. Guardado, para não conferir a
-            // série inteira de novo a cada quadro.
+            // Sem X finito (ou fora de ordem com `AYLIS_CHART_LOOP_POINTS=1`): ponto por ponto,
+            // como antes. Guardado, para não conferir a série inteira de novo a cada quadro.
             if cached.is_none() && !animating {
                 let (lo, hi, min_pos) = extremes;
                 chart.reduced.borrow_mut().push(Reduced {
@@ -407,7 +480,7 @@ pub(super) fn paint(chart: &Chart, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, 
                     lo,
                     hi,
                     min_pos,
-                    x_span: None,
+                    x_span: span,
                     numeric,
                     range: (0, 0),
                     columns: 0,
@@ -545,8 +618,10 @@ pub(super) fn paint(chart: &Chart, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, 
                     _ => (i as f64 + 0.5) / total,
                 }
             };
-            // A faixa à vista, com um ponto a mais de cada lado (a linha chega até a borda).
+            // A faixa à vista, com um ponto a mais de cada lado (a linha chega até a borda). Fora
+            // de ordem, a série toda (o que fica fora da janela some no recorte).
             let (first, last) = match x_axis {
+                _ if !p.ordered => (0, len - 1),
                 XAxis::Time(..) | XAxis::Value(..) => {
                     let first = partition(len, |i| frac(i) < w0).saturating_sub(1);
                     let last = partition(len, |i| frac(i) <= w1).min(len - 1).max(first);
@@ -571,6 +646,17 @@ pub(super) fn paint(chart: &Chart, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, 
             };
             let picked = reuse.unwrap_or_else(|| {
                 let picked = match tops {
+                    // Fora de ordem: os trechos seguidos na mesma coluna, na ordem dos dados. A
+                    // coluna sem o limite da janela (o que está antes dela é -1 e o que está
+                    // depois, `columns`: o trecho de fora junta, e as pontas dele ficam).
+                    _ if !p.ordered => reduce_runs(
+                        |i| values[i],
+                        len,
+                        |i| {
+                            let at = (frac(i) - w0) / span * columns as f64;
+                            at.is_finite().then(|| at.floor().clamp(-1.0, columns as f64) as i64)
+                        },
+                    ),
                     Some(t) => merge(&reduce(|i| t[i], first, last, columns, &column), &reduce(|i| t[i] - values[i], first, last, columns, &column)),
                     None => reduce(|i| values[i], first, last, columns, &column),
                 };
@@ -583,7 +669,7 @@ pub(super) fn paint(chart: &Chart, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, 
                         lo,
                         hi,
                         min_pos,
-                        x_span: Some(p.x_span),
+                        x_span: Some((p.x_span, p.ordered)),
                         numeric,
                         range: (first, last),
                         columns,
@@ -1181,4 +1267,136 @@ fn time_ticks(lo: f64, hi: f64, max: usize) -> Vec<(f64, String)> {
         }
     }
     Vec::new()
+}
+
+/// A linha com o X fora de ordem reduzida pelos trechos seguidos (08/12): a imagem igual à do
+/// ponto por ponto. Aqui, e não em `tests/`, porque o ponto por ponto é ligado só nesta thread
+/// ([`POINT_BY_POINT`](tests::POINT_BY_POINT)), sem mexer nas variáveis de ambiente dos outros
+/// testes que rodam ao mesmo tempo.
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use aylis_core::pages::{Op, RecordingCanvas};
+    use aylis_core::{Color, ComponentId, Ui};
+
+    use crate::{Chart, ChartKind, PointStyle, Series, SeriesKind};
+
+    thread_local! {
+        /// `Some(true)`: a linha com o X fora de ordem ponto por ponto nesta thread; `Some(false)`:
+        /// reduzida; `None`: o que diz o `AYLIS_CHART_LOOP_POINTS`.
+        pub(super) static POINT_BY_POINT: Cell<Option<bool>> = const { Cell::new(None) };
+    }
+
+    const W: f32 = 1200.0;
+    const H: f32 = 400.0;
+
+    /// Uma curva de Lissajous (3:4) com `n` pontos: o X vai e volta 3 vezes, os laços se cruzam.
+    fn lissajous(n: usize) -> Vec<(f64, f64)> {
+        (0..n)
+            .map(|i| {
+                let t = i as f64 / n as f64 * std::f64::consts::TAU;
+                ((3.0 * t).sin(), (4.0 * t + 0.5).sin())
+            })
+            .collect()
+    }
+
+    /// O misto com a curva como linha (sem marcadores) e dois pontos de dispersão (o eixo X de
+    /// números), pintado com a redução ligada ou não.
+    fn loop_chart(n: usize, point_by_point: bool) -> (Ui, ComponentId) {
+        POINT_BY_POINT.with(|c| c.set(Some(point_by_point)));
+        let mut ui = Ui::new();
+        let c = ui.add_root(Chart::new(ChartKind::Mixed));
+        ui.control_mut(c).unwrap().set_rect(0.0, 0.0, W, H);
+        ui.set_prop(c, "animate", false).unwrap();
+        ui.set_prop(c, "legend", false).unwrap();
+        let mut line = Series::points("laco", &lissajous(n)).with_kind(SeriesKind::Line);
+        line.point = PointStyle::None;
+        let dots = Series::points("amostras", &[(-1.0, -1.0), (1.0, 1.0)]).with_kind(SeriesKind::Scatter);
+        ui.get_mut::<Chart>(c).unwrap().set_data(Vec::new(), vec![line, dots]);
+        ui.layout();
+        (ui, c)
+    }
+
+    /// Os pontos dos caminhos desenhados (só a linha desenha caminho neste gráfico).
+    fn path_points(ui: &mut Ui, c: ComponentId) -> usize {
+        let mut canvas = RecordingCanvas::new(None);
+        ui.paint(c, &mut canvas);
+        canvas.ops.iter().map(|op| if let Op::StrokePath { contours, .. } = op { contours.iter().map(|(p, _)| p.len()).sum() } else { 0 }).sum()
+    }
+
+    fn render(ui: &mut Ui, c: ComponentId, renderer: &aylis_skia::SkiaRenderer) -> Vec<u32> {
+        ui.services_mut().text = Some(Box::new(renderer.text_service()));
+        let (w, h) = (W as u32, H as u32);
+        let mut pixels = vec![0u32; (w * h) as usize];
+        assert!(renderer.render_area_to_pixels(&mut pixels, w, h, 1.0, Color::WHITE, None, |canvas| ui.paint_region(c, canvas, None)));
+        pixels
+    }
+
+    /// A maior diferença entre os canais de dois pixels (0xAARRGGBB).
+    fn channel_diff(a: u32, b: u32) -> u32 {
+        (0..4).map(|k| ((a >> (k * 8)) & 0xff).abs_diff((b >> (k * 8)) & 0xff)).max().unwrap_or(0)
+    }
+
+    /// 1 milhão de pontos em laço: reduzida, a imagem é a do ponto por ponto (a diferença fica
+    /// no antisserrilhado de um ou outro pixel na volta do X, que cabe numa coluna) e os pontos
+    /// do caminho seguem o caminho na tela, não a série.
+    #[test]
+    fn a_huge_loop_is_reduced_in_data_order_with_the_same_image() {
+        const N: usize = 1_000_000;
+        let renderer = aylis_skia::SkiaRenderer::new();
+        let (mut slow, c1) = loop_chart(N, true);
+        let reference = render(&mut slow, c1, &renderer);
+        let all = path_points(&mut slow, c1);
+        assert!(all >= N, "ponto por ponto, o caminho tem a série inteira: {all}");
+        let (mut fast, c2) = loop_chart(N, false);
+        let reduced = render(&mut fast, c2, &renderer);
+        let points = path_points(&mut fast, c2);
+        POINT_BY_POINT.with(|c| c.set(None));
+        // O X percorre a largura 6 vezes (3 idas e 3 voltas), e o eixo é mais largo que a
+        // curva: no máximo 6 trocas de coluna por coluna da área, 4 pontos por trecho.
+        let limit = 4 * (6 * W as usize + 2);
+        assert!(points <= limit, "pontos no caminho reduzido: {points} (limite {limit})");
+        assert!(points > 1000, "a curva foi desenhada: {points}");
+        let white = Color::WHITE;
+        let background = 0xff00_0000 | (u32::from(white.r) << 16) | (u32::from(white.g) << 8) | u32::from(white.b);
+        let line = reference.iter().filter(|p| channel_diff(**p, background) > 80).count();
+        let differ = reference.iter().zip(&reduced).filter(|(a, b)| channel_diff(**a, **b) > 80).count();
+        assert!(line > 5000, "pixels da curva na referência: {line}");
+        assert!(differ * 50 <= line, "pixels diferentes: {differ} de {line} da curva");
+    }
+
+    /// O número de pontos desenhados não cresce com a série (200 mil e 1 milhão no mesmo laço).
+    #[test]
+    fn the_reduced_loop_does_not_grow_with_the_series() {
+        let (mut a, c1) = loop_chart(200_000, false);
+        let (mut b, c2) = loop_chart(1_000_000, false);
+        let (pa, pb) = (path_points(&mut a, c1), path_points(&mut b, c2));
+        POINT_BY_POINT.with(|c| c.set(None));
+        assert!(pa > 1000 && pb <= pa + pa / 5 + 64, "pontos no caminho: {pa} com 200 mil, {pb} com 1 milhão");
+    }
+
+    /// Os trechos seguidos na mesma coluna viram o primeiro, o do menor, o do maior e o último,
+    /// na ordem; a volta para uma coluna já vista começa outro trecho; sem X, o ponto fica
+    /// sozinho.
+    #[test]
+    fn runs_keep_the_extremes_in_data_order() {
+        let values = [5.0, 1.0, 9.0, 4.0, 3.0, 7.0, 2.0, 8.0, 6.0];
+        let columns = [Some(0), Some(0), Some(0), Some(0), Some(1), Some(0), None, Some(0), Some(0)];
+        let picked = super::reduce_runs(|i| values[i], values.len(), |i| columns[i]);
+        assert_eq!(picked, vec![0, 1, 2, 3, 4, 5, 6, 7, 8]);
+        let values = [5.0, 1.0, 9.0, 4.0, 3.0, 2.0];
+        let picked = super::reduce_runs(|i| values[i], values.len(), |_| Some(3));
+        assert_eq!(picked, vec![0, 1, 2, 5]);
+    }
+
+    /// O X em ordem, fora de ordem e sem nenhum finito.
+    #[test]
+    fn x_span_tells_the_order() {
+        assert_eq!(super::x_span(&[0.0, 1.0, 1.0, 3.0], 4), Some(((0.0, 3.0), true)));
+        assert_eq!(super::x_span(&[0.0, 2.0, 1.0, 3.0], 4), Some(((0.0, 3.0), false)));
+        assert_eq!(super::x_span(&[0.0, f64::NAN, 3.0], 3), Some(((0.0, 3.0), false)));
+        assert_eq!(super::x_span(&[f64::NAN], 1), None);
+        assert_eq!(super::x_span(&[], 3), Some(((0.0, 2.0), true)));
+    }
 }

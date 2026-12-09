@@ -1961,8 +1961,6 @@ type
     procedure SetStyle(Value: TLayoutStyle);
     function GetTheme: TThemeName;
     procedure SetTheme(Value: TThemeName);
-    function GetFill: TAylisColor;
-    procedure SetFill(Value: TAylisColor);
     function GetBorderColor: TAylisColor;
     procedure SetBorderColor(Value: TAylisColor);
     function GetTextColor: TAylisColor;
@@ -2107,7 +2105,6 @@ type
     property Shadow: TAylisShadow read GetShadow write SetShadow;
     property Style: TLayoutStyle read GetStyle write SetStyle;
     property Theme: TThemeName read GetTheme write SetTheme;
-    property Fill: TAylisColor read GetFill write SetFill;
     property BorderColor: TAylisColor read GetBorderColor write SetBorderColor;
     property TextColor: TAylisColor read GetTextColor write SetTextColor;
     property AccentColor: TAylisColor read GetAccentColor write SetAccentColor;
@@ -11704,16 +11701,6 @@ end;
 procedure TLayout.SetTheme(Value: TThemeName);
 begin
   SetProp('theme', TJSONString.Create(ThemeNameNames[Value]));
-end;
-
-function TLayout.GetFill: TAylisColor;
-begin
-  Result := AylisColorFromJSON(GetProp('fill'));
-end;
-
-procedure TLayout.SetFill(Value: TAylisColor);
-begin
-  SetProp('fill', AylisColorToJSON(Value));
 end;
 
 function TLayout.GetBorderColor: TAylisColor;

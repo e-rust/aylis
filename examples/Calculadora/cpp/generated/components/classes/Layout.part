@@ -117,8 +117,6 @@ struct Layout : aylis::Component {
     void set_style(LayoutStyle v) const { set_prop_("style", aylis::Json(LayoutStyle_names[static_cast<int>(v)])); }
     ThemeName theme() const { return enum_of_<ThemeName>(get_prop_("theme"), ThemeName_names); }
     void set_theme(ThemeName v) const { set_prop_("theme", aylis::Json(ThemeName_names[static_cast<int>(v)])); }
-    aylis::Color fill() const { return aylis::Color::from_json(get_prop_("fill")); }
-    void set_fill(const aylis::Color& v) const { set_prop_("fill", v.to_json()); }
     aylis::Color border_color() const { return aylis::Color::from_json(get_prop_("border_color")); }
     void set_border_color(const aylis::Color& v) const { set_prop_("border_color", v.to_json()); }
     aylis::Color text_color() const { return aylis::Color::from_json(get_prop_("text_color")); }

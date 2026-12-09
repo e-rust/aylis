@@ -254,7 +254,8 @@ impl ScrollBox {
         if let Some(cb) = ui.control_mut(scroll_box) {
             cb.set_scroll_offset(if horizontal { PointF::new(target, 0.0) } else { PointF::new(0.0, target) });
         }
-        ui.invalidate();
+        // Só o form da caixa (antes, o layout de todos, e todas as janelas pediam quadro).
+        ui.invalidate_form(scroll_box);
     }
 
     /// Os filhos de `list` (um componente dentro da caixa, ou a própria caixa) que estão à

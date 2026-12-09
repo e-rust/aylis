@@ -162,6 +162,39 @@ mod tests {
         assert!(SearchOptions { regex: true, ..opts("(") }.find_all("x").is_err());
     }
 
+    /// A dobra de caixa do caminho rápido do `Memo` (`aylis_core::text::fold_char`) é a do
+    /// `regex` (08/12): para cada caractere com caixa do Unicode, procurado sem diferenciar
+    /// maiúsculas num texto com todas as letras (e os outros caracteres com caixa), a
+    /// expressão e a comparação pela dobra acham as mesmas posições. Uma letra sem caixa só
+    /// acha a si mesma dos dois jeitos (e entra no texto, que tem todas).
+    #[test]
+    fn the_fast_search_folds_every_letter_like_the_regex() {
+        use aylis_core::text::fold_char;
+        let all = (0..=0x10FFFFu32).filter_map(char::from_u32);
+        // Com caixa: muda no minúsculo, no maiúsculo ou na dobra (o que o `regex` pode juntar).
+        let cased = |c: char| fold_char(c) != c || c.to_lowercase().ne(std::iter::once(c)) || c.to_uppercase().ne(std::iter::once(c));
+        // Só as com caixa: com todas as letras (~140 mil), as ~3 mil buscas do `regex` em debug
+        // passavam do prazo do `test-all`.
+        let hay: Vec<char> = all.clone().filter(|&c| cased(c)).collect();
+        let text: String = hay.iter().collect();
+        let folded: Vec<char> = hay.iter().map(|&c| fold_char(c)).collect();
+        let mut queries: Vec<char> = hay.iter().copied().filter(|&c| cased(c)).collect();
+        // E os representantes (um minúsculo sem maiúsculo próprio pode ser o de uma classe).
+        queries.extend(folded.iter().copied());
+        queries.sort_unstable();
+        queries.dedup();
+        assert!(queries.len() > 2_000, "{} caracteres com caixa", queries.len());
+        for q in queries {
+            let regex: Vec<usize> = SearchOptions::new(q.to_string()).find_all(&text).unwrap().into_iter().map(|f| f.start).collect();
+            let fq = fold_char(q);
+            let fast: Vec<usize> = folded.iter().enumerate().filter(|&(_, &c)| c == fq).map(|(i, _)| i).collect();
+            assert_eq!(fast, regex, "{q:?} (U+{:04X})", q as u32);
+        }
+        // As letras sem caixa ficam como estão (e, sendo de uma classe só, nenhuma outra dobra
+        // nelas: as que dobram estão todas entre as procuradas acima).
+        assert!(all.filter(|c| c.is_alphabetic() && !cased(*c)).all(|c| fold_char(c) == c));
+    }
+
     #[test]
     fn preserving_case() {
         let o = SearchOptions { preserve_case: true, ..opts("nome") };

@@ -836,6 +836,7 @@ fn run_on(
         spans: Default::default(),
         span_checks: Vec::new(),
         deactivations: Vec::new(),
+        held_keys: Default::default(),
         recorded_placements: Default::default(),
         pointer_down: false,
     };
@@ -977,6 +978,64 @@ impl Backend {
 /// Celular e navegador têm uma tela só: ela mostra o form do topo (o último aberto).
 /// No desktop, cada form aberto tem a sua janela.
 const SINGLE_SURFACE: bool = cfg!(any(web, mobile));
+
+/// O que fazer com um quadro (veja [`empty_frame`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EmptyFrame {
+    /// Pinta (o que está marcado ou, sem nada marcado, a janela inteira).
+    Paint,
+    /// Não desenha: a tela fica com o quadro anterior.
+    Skip,
+    /// Reenvia a última imagem do renderizador, sem pintar controles (no X11).
+    PresentAgain,
+}
+
+/// Um quadro sem nada marcado (`empty`) que o núcleo pediu (`asked`) não desenha, só no
+/// desktop (`single_surface`: o celular e o navegador mostram também os forms de cima), sem
+/// captura e sem transição (`under`). No X11 (`x11`), o mesmo quadro pode ser também o pedido
+/// do servidor (a janela descoberta, sem compositor, perdeu a imagem): reenvia a última. O
+/// quadro do sistema sozinho (`asked` falso) pinta inteiro, como sempre.
+fn empty_frame(empty: bool, asked: bool, single_surface: bool, capture: bool, under: bool, x11: bool) -> EmptyFrame {
+    if !empty || !asked || single_surface || capture || under {
+        EmptyFrame::Paint
+    } else if x11 {
+        EmptyFrame::PresentAgain
+    } else {
+        EmptyFrame::Skip
+    }
+}
+
+#[cfg(test)]
+mod empty_frame_tests {
+    use super::{EmptyFrame, empty_frame};
+
+    /// O quadro vazio pedido pelo núcleo: pulado no desktop, reenviado no X11; com algo
+    /// marcado, pedido só pelo sistema, no celular, na captura ou na transição, pinta.
+    #[test]
+    fn the_empty_frame_is_presented_again_only_on_x11() {
+        assert_eq!(empty_frame(true, true, false, false, false, false), EmptyFrame::Skip);
+        assert_eq!(empty_frame(true, true, false, false, false, true), EmptyFrame::PresentAgain);
+        assert_eq!(empty_frame(false, true, false, false, false, true), EmptyFrame::Paint, "com algo marcado");
+        assert_eq!(empty_frame(true, false, false, false, false, true), EmptyFrame::Paint, "só o sistema pediu: inteiro");
+        assert_eq!(empty_frame(true, true, true, false, false, false), EmptyFrame::Paint, "celular e navegador");
+        assert_eq!(empty_frame(true, true, false, true, false, true), EmptyFrame::Paint, "captura");
+        assert_eq!(empty_frame(true, true, false, false, true, true), EmptyFrame::Paint, "transição");
+    }
+}
+
+/// A janela é do X11 (no Linux pelo `x11`; fora do Linux, nunca).
+fn on_x11(window: &Window) -> bool {
+    #[cfg(all(target_os = "linux", not(target_os = "android")))]
+    {
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        matches!(window.window_handle().map(|h| h.as_raw()), Ok(RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_)))
+    }
+    #[cfg(not(all(target_os = "linux", not(target_os = "android"))))]
+    {
+        let _ = window;
+        false
+    }
+}
 
 /// Uma janela e o form que ela mostra.
 struct FormWindow {
@@ -1138,6 +1197,9 @@ struct App {
     span_checks: Vec<ComponentId>,
     /// Os forms com um pedaço que perdeu o foco (o `on_deactivate` sai se nenhum ganhou).
     deactivations: Vec<ComponentId>,
+    /// A soltura sintética do pedaço que perdeu o foco, até saber se o foco saiu do form
+    /// (`span::HeldKeys`).
+    held_keys: span::HeldKeys,
     /// O último lugar de cada janela que a própria plataforma anotou (ao mover, ao mudar de
     /// tamanho): ao reabrir, só ele não vence o `position` do form, salvo com
     /// `remember_placement`. O que o app pôs com `set_window_placement` vale sempre.
@@ -1333,12 +1395,36 @@ impl App {
         // desktop, onde cada form aberto tem a janela dele: no celular e no navegador a tela
         // mostra também os forms de cima (as janelas do `web_windows`, o form de baixo), e as
         // marcas deles chegam por esta pintura.
-        if damage.is_empty() && asked && !SINGLE_SURFACE && !capture && under.is_none() {
-            ui.frame_skipped(form);
-            if let Some(w) = self.wakes.as_mut() {
-                w.count("quadro vazio");
+        match empty_frame(damage.is_empty(), asked, SINGLE_SURFACE, capture, under.is_some(), on_x11(&w.window)) {
+            EmptyFrame::Paint => {}
+            EmptyFrame::Skip => {
+                ui.frame_skipped(form);
+                if let Some(w) = self.wakes.as_mut() {
+                    w.count("quadro vazio");
+                }
+                return Ok(());
             }
-            return Ok(());
+            // No X11 sem compositor, um pedido do sistema (a janela descoberta) que chega junto
+            // com um do núcleo vira um quadro só: pular deixaria a janela sem imagem. Reenvia a
+            // última, sem pintar controles; sem ela (outro tamanho, buffer novo), pinta inteiro.
+            EmptyFrame::PresentAgain => {
+                #[allow(unused_variables)]
+                let shown = match &mut w.backend {
+                    #[cfg(native_cpu)]
+                    Backend::Cpu(cpu) => cpu.present_again(size)?,
+                    #[cfg(native_gpu)]
+                    Backend::Gpu(gpu) => gpu.present_again(&self.renderer.skia, size, scale, background)?,
+                    #[allow(unreachable_patterns)]
+                    _ => false,
+                };
+                if shown {
+                    ui.frame_skipped(form);
+                    if let Some(w) = self.wakes.as_mut() {
+                        w.count("quadro vazio reapresentado");
+                    }
+                    return Ok(());
+                }
+            }
         }
         let damage = if damage.is_empty() { aylis_core::FrameDamage::Whole } else { damage };
         let damage = if simulated_device().is_some() || ui.memory_panel_visible() { damage.without_moves() } else { damage.snapped(scale) };

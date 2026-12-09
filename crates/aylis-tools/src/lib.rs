@@ -19,6 +19,9 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod agent;
+// Os testes do navegador pelo CDP (o WebSocket do `tungstenite`, só no desktop).
+#[cfg(not(target_arch = "wasm32"))]
+pub mod browser_tests;
 pub mod cputime;
 pub mod dap;
 pub mod debug;

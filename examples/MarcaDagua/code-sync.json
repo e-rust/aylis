@@ -7,7 +7,7 @@
     "frmPrincipal.chkVideo_change": 1,
     "frmPrincipal.dlgAbrir_select": 3,
     "frmPrincipal.edtTexto_change": 2,
-    "frmPrincipal.frmPrincipal_show": 4,
+    "frmPrincipal.frmPrincipal_show": 5,
     "frmPrincipal.grdVideos_resize": 1,
     "frmPrincipal.segGrade_change": 1,
     "frmPrincipal.vpVideo_error": 2
@@ -57,8 +57,8 @@
           "seen": 2
         },
         "frmPrincipal.frmPrincipal_show": {
-          "hash": "v2:cfd65c7c9cc36d48",
-          "seen": 4
+          "hash": "v2:440d74f9f7ee2731",
+          "seen": 5
         },
         "frmPrincipal.grdVideos_resize": {
           "hash": "v2:92c3f4ddc55e8800",

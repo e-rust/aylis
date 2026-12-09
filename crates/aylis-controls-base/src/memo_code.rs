@@ -450,9 +450,12 @@ impl Memo {
         if query.is_empty() || from >= to {
             return out;
         }
-        let exact: Vec<char> = query.chars().collect();
-        let folded: Vec<char> = if case { Vec::new() } else { query.to_lowercase().chars().collect() };
-        let n = exact.len();
+        // Sem diferenciar maiúsculas, os dois lados pela dobra de caixa do `regex`
+        // (`fold_char`): as mesmas posições da expressão regular, e o tamanho não muda (o
+        // `to_lowercase` separava o `ſ` do `S` e mudava o tamanho do `İ`).
+        let fold = |c: char| if case { c } else { aylis_core::text::fold_char(c) };
+        let needle: Vec<char> = query.chars().map(fold).collect();
+        let n = needle.len();
         // O caractere antes da janela (a palavra inteira olha para ele).
         let mut before = if from == 0 { None } else { self.char_at(from - 1) };
         let mut byte = self.byte_at(from);
@@ -465,14 +468,12 @@ impl Memo {
             let ahead = self.text.advance_chars(end, n);
             let piece = self.text.slice(byte, ahead);
             let chars: Vec<char> = piece.chars().collect();
-            // Sem diferenciar maiúsculas, compara os minúsculos; se o minúsculo muda o tamanho
-            // (raro), cai no exato.
-            let lowered: Vec<char>;
-            let (hay, needle): (&[char], &[char]) = if case || folded.len() != n {
-                (&chars, &exact)
+            let folded: Vec<char>;
+            let hay: &[char] = if case {
+                &chars
             } else {
-                lowered = piece.to_lowercase().chars().collect();
-                if lowered.len() == chars.len() { (&lowered, &folded) } else { (&chars, &exact) }
+                folded = chars.iter().map(|&c| fold(c)).collect();
+                &folded
             };
             let mut i = skip.saturating_sub(at);
             while i < window && i + n <= hay.len() {
@@ -504,7 +505,9 @@ impl Memo {
         let (a, b) = self.selection();
         let len = self.len();
         let pick = if forward {
-            self.find_in(query, case, whole, b, len, true).first().copied().or_else(|| self.find_in(query, case, whole, 0, b, true).first().copied())
+            // A próxima da lista sem sobreposição (a das marcas e do "Substituir todos"), e não
+            // a que recomeça no cursor: em "aaaa", com o cursor em 1, "aa" vai a 2..4.
+            self.next_occurrence(query, case, whole, (0, len), b).or_else(|| self.find_in(query, case, whole, 0, b, true).first().copied())
         } else {
             // A última que termina até o começo da seleção; senão, a última do texto.
             let before: Vec<(usize, usize)> = self.find_in(query, case, whole, 0, a, false);
@@ -515,6 +518,33 @@ impl Memo {
         self.caret = e;
         self.reveal.set(true);
         true
+    }
+
+    /// A primeira ocorrência da lista sem sobreposição do trecho `(from, to)` (a que o
+    /// [`find_in`](Self::find_in) monta a partir de `from`) que começa em `at` ou depois, sem
+    /// ler o trecho desde o começo: volta só enquanto alguma ocorrência atravessa o ponto de
+    /// partida (dali para trás, a lista não muda), e anda de uma em uma até passar de `at`.
+    pub(super) fn next_occurrence(&self, query: &str, case: bool, whole: bool, (from, to): (usize, usize), at: usize) -> Option<(usize, usize)> {
+        let n = query.chars().count();
+        if n == 0 || at >= to {
+            return None;
+        }
+        let mut p = at.max(from);
+        while p > from && n > 1 {
+            let lo = p.saturating_sub(n - 1).max(from);
+            match self.find_in(query, case, whole, lo, p, true).first() {
+                Some(&(s, _)) => p = s,
+                None => break,
+            }
+        }
+        while p < to {
+            let &(s, e) = self.find_in(query, case, whole, p, to, true).first()?;
+            if s >= at {
+                return Some((s, e));
+            }
+            p = e;
+        }
+        None
     }
 
     /// A seleção `sel` é uma ocorrência (lendo só ela e as pontas).
@@ -579,7 +609,22 @@ impl Memo {
     }
 
     /// Seleciona a próxima (ou a anterior) ocorrência com as opções, dando a volta.
+    /// Para a frente, a primeira da lista sem sobreposição (a das marcas e do "Substituir
+    /// todos") que começa no cursor ou depois: em "aaaa", com o cursor em 1, "aa" vai a 2..4.
+    /// No texto exato, sem montar a lista inteira ([`next_occurrence`](Self::next_occurrence)).
     pub fn find_next_with(&mut self, options: &crate::search::SearchOptions, within: Option<(usize, usize)>, forward: bool) -> bool {
+        if forward && plain_search(options) {
+            let (s, e) = within.unwrap_or((0, self.len()));
+            let (a, b) = self.selection();
+            let (q, case, whole) = (options.query.as_str(), options.case, options.whole);
+            let fits = |m: &(usize, usize)| m.1 <= e;
+            let pick = self.next_occurrence(q, case, whole, (s, e), b.max(s)).filter(fits).filter(|&m| m != (a, b)).or_else(|| self.find_in(q, case, whole, s, e, true).first().copied().filter(fits));
+            let Some((s, e)) = pick else { return false };
+            self.anchor = s;
+            self.caret = e;
+            self.reveal.set(true);
+            return true;
+        }
         let all = self.find_with(options, within).unwrap_or_default();
         if all.is_empty() {
             return false;
@@ -1890,5 +1935,71 @@ mod undo_tests {
         // Digitação: o cursor guardado está no trecho e continua valendo.
         assert_eq!(changed_region("abc", "abXc"), (2, 3));
         assert_eq!(changed_region("abXc", "abc"), (2, 2));
+    }
+}
+
+#[cfg(test)]
+mod find_tests {
+    use super::*;
+    use crate::search::SearchOptions;
+
+    /// O "Localizar próximo" vai à primeira da lista sem sobreposição que começa no cursor
+    /// ou depois (08/12): em "aaaa", com o cursor em 1, "aa" vai a 2..4 (a lista é 0..2 e
+    /// 2..4, a mesma das marcas e do "Substituir todos"); antes, recomeçava no cursor (1..3).
+    #[test]
+    fn find_next_goes_to_the_next_of_the_non_overlapping_list() {
+        let plain = SearchOptions::new("aa");
+        let mut m = Memo::new("aaaa");
+        assert_eq!(m.find_with(&plain, None).unwrap(), vec![(0, 2), (2, 4)]);
+        m.caret = 1;
+        m.anchor = 1;
+        assert!(m.find_next_with(&plain, None, true));
+        assert_eq!(m.selection(), (2, 4));
+        // De novo: dá a volta para a primeira.
+        assert!(m.find_next_with(&plain, None, true));
+        assert_eq!(m.selection(), (0, 2));
+
+        // O `find` (F3 e o método `find`) também.
+        m.caret = 1;
+        m.anchor = 1;
+        assert!(m.find("aa", false, false, true));
+        assert_eq!(m.selection(), (2, 4));
+
+        // Uma cadeia longa (dez "a" de 1 a 10): o alinhamento vem do começo dela; com o cursor
+        // em 8, a próxima é 9..11 (recomeçando no cursor, seria 8..10).
+        let mut m = Memo::new("xaaaaaaaaaay");
+        m.caret = 8;
+        m.anchor = 8;
+        assert!(m.find("aa", false, false, true));
+        assert_eq!(m.selection(), (9, 11));
+        assert!(m.find_with(&plain, None).unwrap().contains(&(9, 11)));
+
+        // Com a expressão regular, o mesmo.
+        let re = SearchOptions { regex: true, ..SearchOptions::new("aa") };
+        let mut m = Memo::new("aaaa");
+        m.caret = 1;
+        m.anchor = 1;
+        assert!(m.find_next_with(&re, None, true));
+        assert_eq!(m.selection(), (2, 4));
+
+        // No "Na seleção", só o que cabe no trecho.
+        let mut m = Memo::new("aaaaaa");
+        m.caret = 3;
+        m.anchor = 3;
+        assert!(m.find_next_with(&plain, Some((1, 5)), true));
+        assert_eq!(m.selection(), (3, 5));
+    }
+
+    /// O texto exato sem diferenciar maiúsculas acha as mesmas posições que a expressão
+    /// regular nas letras em que o minúsculo e a dobra de caixa diferem (08/12).
+    #[test]
+    fn the_plain_search_finds_what_the_regex_finds() {
+        let text = "Straße STRASSE ſtraẞe ΣΑΣ σας ϑΘθϴ \u{212A}elvin kelvin İstanbul istanbul ǅǄǆ Ꭰꭰ";
+        let m = Memo::new(text);
+        for query in ["s", "ſ", "ß", "ẞ", "σ", "ς", "θ", "ϑ", "k", "\u{212A}", "i", "İ", "ǅ", "ꭰ", "Ꭰ", "straße", "σας"] {
+            let regex = SearchOptions::new(query).find_all(text).unwrap();
+            let regex: Vec<(usize, usize)> = regex.into_iter().map(|f| (f.start, f.end)).collect();
+            assert_eq!(m.find_all(query, false, false), regex, "{query:?}");
+        }
     }
 }

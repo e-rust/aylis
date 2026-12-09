@@ -67,6 +67,12 @@ impl VideoPlayer {
     pub fn set_rate(self, ui: &mut Ui, value: f64) {
         handles::write(ui, self.id, "rate", value)
     }
+    pub fn mirror(self, ui: &Ui) -> bool {
+        handles::read(ui, self.id, "mirror").and_then(|v| v.to_bool().ok()).unwrap_or_default()
+    }
+    pub fn set_mirror(self, ui: &mut Ui, value: bool) {
+        handles::write(ui, self.id, "mirror", value)
+    }
     pub fn output(self, ui: &Ui) -> Vec<OutputSpec> {
         OutputSpec::list_from_text(&handles::text(ui, handles::read(ui, self.id, "output")))
     }
@@ -84,6 +90,102 @@ impl VideoPlayer {
     }
     pub fn set_frames_ahead(self, ui: &mut Ui, value: i64) {
         handles::write(ui, self.id, "frames_ahead", value)
+    }
+    pub fn decoder(self, ui: &Ui) -> aylis::prelude::VideoDecode {
+        handles::read_enum::<aylis::prelude::VideoDecode>(ui, self.id, "decoder")
+    }
+    pub fn set_decoder(self, ui: &mut Ui, value: aylis::prelude::VideoDecode) {
+        handles::write(ui, self.id, "decoder", PropValue::enum_value(value))
+    }
+    pub fn color_lut(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "color_lut"))
+    }
+    pub fn set_color_lut(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "color_lut", Into::<String>::into(value))
+    }
+    pub fn color_lut_amount(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "color_lut_amount").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_color_lut_amount(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "color_lut_amount", value)
+    }
+    pub fn color_lift(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "color_lift").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_color_lift(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "color_lift", value)
+    }
+    pub fn color_gamma(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "color_gamma").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_color_gamma(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "color_gamma", value)
+    }
+    pub fn color_gain(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "color_gain").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_color_gain(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "color_gain", value)
+    }
+    pub fn color_saturation(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "color_saturation").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_color_saturation(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "color_saturation", value)
+    }
+    pub fn color_lift_red(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "color_lift_red").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_color_lift_red(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "color_lift_red", value)
+    }
+    pub fn color_lift_green(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "color_lift_green").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_color_lift_green(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "color_lift_green", value)
+    }
+    pub fn color_lift_blue(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "color_lift_blue").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_color_lift_blue(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "color_lift_blue", value)
+    }
+    pub fn color_gamma_red(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "color_gamma_red").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_color_gamma_red(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "color_gamma_red", value)
+    }
+    pub fn color_gamma_green(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "color_gamma_green").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_color_gamma_green(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "color_gamma_green", value)
+    }
+    pub fn color_gamma_blue(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "color_gamma_blue").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_color_gamma_blue(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "color_gamma_blue", value)
+    }
+    pub fn color_gain_red(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "color_gain_red").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_color_gain_red(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "color_gain_red", value)
+    }
+    pub fn color_gain_green(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "color_gain_green").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_color_gain_green(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "color_gain_green", value)
+    }
+    pub fn color_gain_blue(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "color_gain_blue").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_color_gain_blue(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "color_gain_blue", value)
     }
     pub fn on_ready(self, ui: &Ui) -> String {
         handles::text(ui, handles::read(ui, self.id, "on_ready"))
@@ -140,7 +242,7 @@ impl VideoPlayer {
         handles::write(ui, self.id, "align", PropValue::enum_value(value))
     }
     pub fn anchors(self, ui: &Ui) -> aylis::prelude::Anchors {
-        handles::read(ui, self.id, "anchors").and_then(|v| v.to_anchors().ok()).unwrap_or_default()
+        handles::read(ui, self.id, "anchors").and_then(|v| <aylis::prelude::Anchors as aylis::core::prop::PropType>::from_value(v).ok()).unwrap_or_default()
     }
     pub fn set_anchors(self, ui: &mut Ui, value: aylis::prelude::Anchors) {
         handles::write(ui, self.id, "anchors", PropValue::from(value))
@@ -222,6 +324,24 @@ impl VideoPlayer {
     }
     pub fn set_accepts_drops(self, ui: &mut Ui, value: bool) {
         handles::write(ui, self.id, "accepts_drops", value)
+    }
+    pub fn drop_outline(self, ui: &Ui) -> bool {
+        handles::read(ui, self.id, "drop_outline").and_then(|v| v.to_bool().ok()).unwrap_or_default()
+    }
+    pub fn set_drop_outline(self, ui: &mut Ui, value: bool) {
+        handles::write(ui, self.id, "drop_outline", value)
+    }
+    pub fn accepts_files(self, ui: &Ui) -> bool {
+        handles::read(ui, self.id, "accepts_files").and_then(|v| v.to_bool().ok()).unwrap_or_default()
+    }
+    pub fn set_accepts_files(self, ui: &mut Ui, value: bool) {
+        handles::write(ui, self.id, "accepts_files", value)
+    }
+    pub fn captures_zoom_wheel(self, ui: &Ui) -> bool {
+        handles::read(ui, self.id, "captures_zoom_wheel").and_then(|v| v.to_bool().ok()).unwrap_or_default()
+    }
+    pub fn set_captures_zoom_wheel(self, ui: &mut Ui, value: bool) {
+        handles::write(ui, self.id, "captures_zoom_wheel", value)
     }
     pub fn drag_data(self, ui: &Ui) -> String {
         handles::text(ui, handles::read(ui, self.id, "drag_data"))
@@ -342,6 +462,12 @@ impl VideoPlayer {
     }
     pub fn set_auto_size(self, ui: &mut Ui, value: bool) {
         handles::write(ui, self.id, "auto_size", value)
+    }
+    pub fn auto_width(self, ui: &Ui) -> bool {
+        handles::read(ui, self.id, "auto_width").and_then(|v| v.to_bool().ok()).unwrap_or_default()
+    }
+    pub fn set_auto_width(self, ui: &mut Ui, value: bool) {
+        handles::write(ui, self.id, "auto_width", value)
     }
     pub fn column_span(self, ui: &Ui) -> i64 {
         handles::read(ui, self.id, "column_span").and_then(|v| v.to_i64().ok()).unwrap_or_default()
@@ -499,6 +625,18 @@ impl VideoPlayer {
     pub fn set_popup_menu(self, ui: &mut Ui, value: impl Into<handles::Ref>) {
         handles::write(ui, self.id, "popup_menu", Into::<handles::Ref>::into(value))
     }
+    pub fn hover_card(self, ui: &Ui) -> Option<ComponentId> {
+        handles::read_ref(ui, self.id, "hover_card")
+    }
+    pub fn set_hover_card(self, ui: &mut Ui, value: impl Into<handles::Ref>) {
+        handles::write(ui, self.id, "hover_card", Into::<handles::Ref>::into(value))
+    }
+    pub fn hover_delay(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "hover_delay").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_hover_delay(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "hover_delay", value)
+    }
     pub fn on_click(self, ui: &Ui) -> String {
         handles::text(ui, handles::read(ui, self.id, "on_click"))
     }
@@ -612,6 +750,37 @@ impl VideoPlayer {
     }
     pub fn set_on_drag_end(self, ui: &mut Ui, value: impl Into<String>) {
         handles::write(ui, self.id, "on_drag_end", Into::<String>::into(value))
+    }
+    pub fn on_files_enter(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "on_files_enter"))
+    }
+    pub fn set_on_files_enter(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "on_files_enter", Into::<String>::into(value))
+    }
+    pub fn on_files_over(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "on_files_over"))
+    }
+    pub fn set_on_files_over(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "on_files_over", Into::<String>::into(value))
+    }
+    pub fn on_files_leave(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "on_files_leave"))
+    }
+    pub fn set_on_files_leave(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "on_files_leave", Into::<String>::into(value))
+    }
+    pub fn on_files_drop(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "on_files_drop"))
+    }
+    pub fn set_on_files_drop(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "on_files_drop", Into::<String>::into(value))
+    }
+    pub fn content_height(self, ui: &mut Ui, width: f64) -> Result<f64, String> {
+        let v = handles::try_call(ui, self.id, "content_height", &[width.into()])?;
+        Ok(v.to_f64().unwrap_or_default())
+    }
+    pub fn begin_drag_files(self, ui: &mut Ui, paths: &[&str]) -> Result<(), String> {
+        handles::try_call(ui, self.id, "begin_drag_files", &[handles::list_value(paths)]).map(|_| ())
     }
     pub fn play(self, ui: &mut Ui) {
         let _ = aylis::prelude::VideoPlayer::play(ui, self.id);

@@ -380,9 +380,98 @@ impl RingtoneService for FakeRingtone {
     fn stop(&mut self, owner: &str) {
         self.0.lock().unwrap().push(format!("stop {owner}"));
     }
+    /// Tocando: o último registro do dono é um `start`.
+    fn is_playing(&self, owner: &str) -> bool {
+        let stop = format!("stop {owner}");
+        let start = format!("start {owner} ");
+        self.0.lock().unwrap().iter().rev().find_map(|r| if *r == stop { Some(false) } else { r.starts_with(&start).then_some(true) }).unwrap_or(false)
+    }
+}
+
+/// Sem saída de som: o toque não começa.
+struct SilentRingtone;
+
+impl RingtoneService for SilentRingtone {
+    fn start(&mut self, _owner: &str, _kind: RingtoneKind) -> Result<(), String> {
+        Err("nenhum dispositivo de saída".into())
+    }
+    fn stop(&mut self, _owner: &str) {}
     fn is_playing(&self, _owner: &str) -> bool {
         false
     }
+}
+
+#[test]
+fn answering_the_notification_stops_the_ring_without_timeout() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let mut ui = Ui::new();
+    let (_push, _trigger, wake) = call_form(&mut ui);
+    let link: Link = Default::default();
+    let rings: Arc<Mutex<Vec<String>>> = Default::default();
+    ui.services_mut().notifications = Some(Box::new(FakeNotifications(link.clone())));
+    ui.services_mut().ringtone = Some(Box::new(FakeRingtone(rings.clone())));
+    ui.set_prop(wake, "timeout", 2.0f32).unwrap();
+    let wake_log = record(&mut ui, wake, &["on_button", "on_timeout", "on_error"]);
+    let mut t = 0.0;
+    step(&mut ui, &mut t);
+
+    // O botão "Atender" na notificação do desktop: o toque do dono para, o `running` desliga
+    // na hora e o botão chega; o `timeout` não vem mais.
+    ui.invoke(wake, "execute", &[PropValue::from(r#"{"caller":"Ana"}"#)]).unwrap();
+    assert_eq!(ui.get_prop(wake, "running").unwrap(), PropValue::Bool(true));
+    let answer = aylis_core::platform::NotificationActivation { action: "answer".into(), component: "frmPrincipal.tocar".into(), ..Default::default() };
+    ui.fire_notification(&answer, false);
+    assert_eq!(rings.lock().unwrap().last().unwrap(), "stop frmPrincipal.tocar");
+    assert_eq!(ui.get_prop(wake, "running").unwrap(), PropValue::Bool(false));
+    for _ in 0..3 {
+        step(&mut ui, &mut t);
+    }
+    assert_eq!(*wake_log.borrow(), ["on_button:answer"]);
+
+    // Parado por fora (o serviço deixou de tocar): o timer lê o `is_playing` e a ação acaba,
+    // também sem `on_timeout`.
+    wake_log.borrow_mut().clear();
+    ui.invoke(wake, "execute", &[PropValue::from("{}")]).unwrap();
+    ui.services_mut().ringtone.as_mut().unwrap().stop("frmPrincipal.tocar");
+    step(&mut ui, &mut t);
+    assert_eq!(ui.get_prop(wake, "running").unwrap(), PropValue::Bool(false));
+    for _ in 0..3 {
+        step(&mut ui, &mut t);
+    }
+    assert!(wake_log.borrow().is_empty(), "{:?}", wake_log.borrow());
+
+    // O corpo da notificação com o form fechado: o toque para pelo caminho, mesmo sem o
+    // componente vivo.
+    rings.lock().unwrap().clear();
+    ui.services_mut().ringtone.as_mut().unwrap().start("frmOutro.tocar", RingtoneKind::Call).unwrap();
+    let body = aylis_core::platform::NotificationActivation { component: "frmOutro.tocar".into(), ..Default::default() };
+    ui.fire_notification(&body, false);
+    assert_eq!(rings.lock().unwrap().last().unwrap(), "stop frmOutro.tocar");
+}
+
+#[test]
+fn wake_action_without_sound_output_reports_on_error() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let mut ui = Ui::new();
+    let (_push, _trigger, wake) = call_form(&mut ui);
+    let link: Link = Default::default();
+    ui.services_mut().notifications = Some(Box::new(FakeNotifications(link.clone())));
+    ui.services_mut().ringtone = Some(Box::new(SilentRingtone));
+    ui.set_prop(wake, "timeout", 2.0f32).unwrap();
+    let wake_log = record(&mut ui, wake, &["on_open", "on_error", "on_timeout"]);
+    let mut t = 0.0;
+    step(&mut ui, &mut t);
+
+    // A ação continua (a notificação e o `on_open`), e o app sabe que ficou sem som.
+    ui.invoke(wake, "execute", &[PropValue::from(r#"{"caller":"Ana"}"#)]).unwrap();
+    assert_eq!(link.lock().unwrap().shown.last().map(|s| s.0.as_str()), Some("Ana"));
+    assert_eq!(*wake_log.borrow(), ["on_error:Não há saída de som: a ação segue sem tocar", r#"on_open:{"caller":"Ana"}"#]);
+    // Sem toque, o `timeout` ainda vale (a notificação espera a resposta).
+    assert_eq!(ui.get_prop(wake, "running").unwrap(), PropValue::Bool(true));
+    for _ in 0..3 {
+        step(&mut ui, &mut t);
+    }
+    assert_eq!(wake_log.borrow().last().map(String::as_str), Some(r#"on_timeout:{"caller":"Ana"}"#));
 }
 
 #[test]

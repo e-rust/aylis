@@ -205,6 +205,32 @@ impl aylis::prelude::PropEnum for LayoutStyle {
 
 /// Os valores de um enum do acesso tipado.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum PanelStyle {
+    #[default]
+    Default,
+    Appbar,
+    Card,
+    Filled,
+    Flat,
+    Glass,
+    Outlined,
+    Overlay,
+    Reveal,
+    Sidebar,
+}
+
+impl aylis::prelude::PropEnum for PanelStyle {
+    const NAMES: &'static [&'static str] = &["", "appbar", "card", "filled", "flat", "glass", "outlined", "overlay", "reveal", "sidebar"];
+    fn from_index(index: usize) -> Option<Self> {
+        [Self::Default, Self::Appbar, Self::Card, Self::Filled, Self::Flat, Self::Glass, Self::Outlined, Self::Overlay, Self::Reveal, Self::Sidebar].get(index).copied()
+    }
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// Os valores de um enum do acesso tipado.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum SegmentedControlStyle {
     #[default]
     Default,
@@ -343,6 +369,7 @@ include!("components/classes/Image.rs");
 include!("components/classes/Label.rs");
 include!("components/classes/Layout.rs");
 include!("components/classes/OpenDialog.rs");
+include!("components/classes/Panel.rs");
 include!("components/classes/SegmentedControl.rs");
 include!("components/classes/VideoPlayer.rs");
 include!("components/forms/principal.rs");

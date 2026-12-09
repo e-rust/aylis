@@ -663,7 +663,6 @@
  "Métodos": "Методы",
  "Métricas de uso somadas entre as sessões (cliques, telas, erros).": "Метрики использования, суммированные по сеансам (щелчки, экраны, ошибки).",
  "Na nuvem: a conta e o perfil (/dmd, metadata.json)": "В облаке: учётная запись и профиль (/dmd, metadata.json)",
- "Na ordem: o cache, as pastas e os espelhos; vale o primeiro arquivo com o SHA-256 do manifesto do Aylis. Não há endereço oficial: quem distribui monta a pasta com aylis-tool packages pack.": "По порядку: кэш, папки и зеркала; используется первый файл с SHA-256 из манифеста Aylis. Официального адреса нет: распространитель собирает папку командой aylis-tool packages pack.",
  "Na ordem: o cache, as pastas, os espelhos e, por último, o site do fabricante; vale o primeiro arquivo com o SHA-256 do manifesto do Aylis. Quem distribui monta a pasta com aylis-tool packages pack.": "По порядку: кэш, папки, зеркала и в конце сайт производителя; используется первый файл с SHA-256 из манифеста Aylis. Тот, кто распространяет, собирает папку командой aylis-tool packages pack.",
  "Na seleção": "В выделении",
  "Nada a portar para {}: a linguagem está em dia com as outras": "Нечего переносить в {}: язык не отстаёт от остальных",

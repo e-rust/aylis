@@ -451,6 +451,18 @@ impl GpuBackend {
         self.skia.as_ref().is_some_and(|s| s.keeps_image(width.get(), height.get()))
     }
 
+    /// Reenvia a última imagem, sem pintar nenhum controle (o quadro vazio no X11 sem
+    /// compositor): a imagem guardada do quadro anterior vai de novo para a janela e troca os
+    /// buffers. `false`: não há imagem guardada neste tamanho, e o quadro pinta inteiro.
+    pub(crate) fn present_again(&mut self, renderer: &SkiaRenderer, size: (NonZeroU32, NonZeroU32), scale: f32, background: Color) -> Result<bool, Error> {
+        if !self.keeps_image(size) {
+            return Ok(false);
+        }
+        // Sem cópias nem áreas: o `render_parts` só copia a imagem guardada para a janela.
+        self.draw(renderer, size, scale, background, Some((&[], &[])), |_, _| {}, false)?;
+        Ok(true)
+    }
+
     /// Pinta o quadro; com `parts` (as cópias da rolagem e as áreas, unidades lógicas alinhadas
     /// ao pixel), só elas, por cima da imagem guardada do quadro anterior.
     #[allow(clippy::too_many_arguments)]

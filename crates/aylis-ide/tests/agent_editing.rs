@@ -237,26 +237,37 @@ fn project_replace_changes_a_source_locked_by_the_agent() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
-/// O servidor MCP ligado pelo menu (sem a ponte): os fontes abertos daí em diante travam como na
-/// IDE aberta pelo agente; desligado, os que abrem depois ficam livres.
+/// O servidor MCP ligado pelo menu (sem a ponte): sem um cliente pedindo, o fonte abre livre; com
+/// uma chamada de ferramenta recente, o que abre daí em diante trava (e o já aberto fica como
+/// está); desligado, o que abre depois fica livre de novo (decidido em 08/12: pela conexão ativa).
 #[test]
-fn the_mcp_turned_on_by_the_menu_locks_the_sources() {
+fn the_mcp_turned_on_by_the_menu_locks_the_sources_only_with_an_active_client() {
     codewindow::set_opened_by_agent(false);
+    aylis_ide::mcp::forget_client_request();
     let base = temp("menu_mcp");
-    std::fs::write(base.join("primeiro.rs"), "fn a() {}\n").unwrap();
-    std::fs::write(base.join("segundo.rs"), "fn b() {}\n").unwrap();
+    for name in ["livre.rs", "primeiro.rs", "segundo.rs"] {
+        std::fs::write(base.join(name), "fn a() {}\n").unwrap();
+    }
+    let free = aylis_ide::debugger::norm(&base.join("livre.rs"));
     let first = aylis_ide::debugger::norm(&base.join("primeiro.rs"));
     let second = aylis_ide::debugger::norm(&base.join("segundo.rs"));
     let state = shared(Document::new());
     let mut ide = app::build(state.clone());
     ide.ui.show(ide.form).unwrap();
     codewindow::mcp_server_changed(true);
+    codewindow::open(&mut ide.ui, &free, 1).unwrap();
+    assert!(!codewindow::is_locked_for_user(&ide.ui, &free), "com o MCP ligado e sem cliente, abre livre");
+    // Um agente chamou uma ferramenta agora (o que o servidor anota a cada `tools/call`).
+    aylis_ide::mcp::note_client_request();
+    assert!(codewindow::agent_working());
     codewindow::open(&mut ide.ui, &first, 1).unwrap();
-    assert!(codewindow::is_locked_for_user(&ide.ui, &first), "com o MCP ligado, trava");
+    assert!(codewindow::is_locked_for_user(&ide.ui, &first), "com um pedido recente, trava");
+    assert!(!codewindow::is_locked_for_user(&ide.ui, &free), "a aba já aberta fica como estava");
     codewindow::mcp_server_changed(false);
     codewindow::open(&mut ide.ui, &second, 1).unwrap();
     assert!(!codewindow::is_locked_for_user(&ide.ui, &second), "desligado, o que abre depois fica livre");
     drop(ide);
+    aylis_ide::mcp::forget_client_request();
     codewindow::set_opened_by_agent(false);
     let _ = std::fs::remove_dir_all(&base);
 }

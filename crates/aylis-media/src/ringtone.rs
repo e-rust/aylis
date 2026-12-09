@@ -2,9 +2,11 @@
 //! toca o `ringtone` por ele quando o sistema não tem um serviço de ações (o Android tem).
 //!
 //! O som é o toque do próprio sistema quando ele existe e o Symphonia abre (os `.wav` do
-//! Windows, os `.oga` do tema freedesktop no Linux); sem ele (o macOS só tem `.aiff`, que o
-//! Symphonia daqui não lê), um toque sintetizado de dois tons. Toca na saída padrão, pelo
-//! mesmo [`AudioPlayer`] do `Sound`, em repetição até o `stop`.
+//! Windows, os `.oga` do tema freedesktop no Linux, os `.aiff` de `/System/Library/Sounds`
+//! no macOS, pela feature `aiff` do Symphonia); sem ele, ou quando o arquivo não abre, um
+//! toque sintetizado de dois tons. Toca na saída padrão, pelo mesmo [`AudioPlayer`] do
+//! `Sound`, em repetição até o `stop` (o do app, o do `timeout` ou o da resposta na
+//! notificação, pelo `Ui::fire_notification`).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -46,7 +48,8 @@ impl RingtoneService for DesktopRingtone {
     }
 
     fn is_playing(&self, owner: &str) -> bool {
-        self.playing.contains_key(owner)
+        // O player do dono, e ainda tocando (a saída pode ter caído no meio).
+        self.playing.get(owner).is_some_and(AudioPlayer::is_playing)
     }
 }
 
@@ -77,8 +80,27 @@ fn system_candidates(kind: RingtoneKind) -> Vec<PathBuf> {
     names.iter().map(|n| PathBuf::from("/usr/share/sounds/freedesktop/stereo").join(n)).collect()
 }
 
-/// O macOS só tem `.aiff` em `/System/Library/Sounds`: fica o sintetizado.
-#[cfg(not(any(windows, target_os = "linux")))]
+/// Os sons curtos do macOS (`.aiff`), tocados em repetição; os toques de chamada de verdade
+/// ficam numa framework privada (`ToneLibrary`), em `.m4r`, e não entram.
+#[cfg(target_os = "macos")]
+fn system_candidates(kind: RingtoneKind) -> Vec<PathBuf> {
+    macos_names(kind).iter().map(|n| PathBuf::from("/System/Library/Sounds").join(n)).collect()
+}
+
+/// Os nomes dos sons do macOS por toque, do preferido ao de reserva (fora do `cfg` para o
+/// teste rodar em qualquer sistema).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn macos_names(kind: RingtoneKind) -> &'static [&'static str] {
+    match kind {
+        RingtoneKind::Call => &["Submarine.aiff", "Glass.aiff"],
+        RingtoneKind::Alarm => &["Sosumi.aiff", "Funk.aiff"],
+        RingtoneKind::Notification => &["Glass.aiff", "Ping.aiff"],
+    }
+}
+
+/// O navegador, o Android e o iOS: sem arquivo, fica o sintetizado (o Android toca pelo
+/// `ActionService`, e o `aylis-media` só põe este serviço no desktop).
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn system_candidates(_kind: RingtoneKind) -> Vec<PathBuf> {
     Vec::new()
 }
@@ -164,6 +186,58 @@ mod tests {
         assert!(!loud(44_100 * 2 + 1_000..44_100 * 4 - 1_000), "entre as rajadas, silêncio");
         assert!(loud(44_100 * 4 + 1_000..44_100 * 5), "a rajada seguinte soa");
         assert!(out.iter().all(|s| s.abs() <= 0.31), "sem saturar");
+    }
+
+    /// Um AIFF mínimo (PCM de 16 bits, mono, 44,1 kHz, big-endian), como os sons do macOS.
+    fn tiny_aiff(frames: u32) -> Vec<u8> {
+        let mut ssnd = Vec::new();
+        ssnd.extend_from_slice(&0u32.to_be_bytes()); // offset
+        ssnd.extend_from_slice(&0u32.to_be_bytes()); // block size
+        for i in 0..frames {
+            // Uma onda quadrada de ~100 Hz, a um quarto do volume.
+            let s: i16 = if (i / 220) % 2 == 0 { 8000 } else { -8000 };
+            ssnd.extend_from_slice(&s.to_be_bytes());
+        }
+        let mut comm = Vec::new();
+        comm.extend_from_slice(&1u16.to_be_bytes()); // canais
+        comm.extend_from_slice(&frames.to_be_bytes());
+        comm.extend_from_slice(&16u16.to_be_bytes()); // bits
+        // 44100 em ponto flutuante estendido de 80 bits.
+        comm.extend_from_slice(&[0x40, 0x0E, 0xAC, 0x44, 0, 0, 0, 0, 0, 0]);
+        let mut body = b"AIFF".to_vec();
+        for (id, chunk) in [(b"COMM", &comm), (b"SSND", &ssnd)] {
+            body.extend_from_slice(id);
+            body.extend_from_slice(&(chunk.len() as u32).to_be_bytes());
+            body.extend_from_slice(chunk);
+        }
+        let mut file = b"FORM".to_vec();
+        file.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        file.extend_from_slice(&body);
+        file
+    }
+
+    #[test]
+    fn the_symphonia_here_reads_aiff_like_the_macos_sounds() {
+        let path = std::env::temp_dir().join(format!("aylis-ringtone-{}.aiff", std::process::id()));
+        std::fs::write(&path, tiny_aiff(4_410)).unwrap();
+        let mut out = Vec::new();
+        let opened = SymphoniaSource::open_file(&path).map(|mut source| {
+            while source.read(&mut out) && out.len() < 4_410 {}
+            source.sample_rate()
+        });
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(opened, Ok(44_100), "a feature `aiff` do Symphonia lê o AIFF");
+        assert!(out.iter().any(|s| s.abs() > 0.2), "o AIFF tem som ({} amostras)", out.len());
+    }
+
+    #[test]
+    fn the_macos_candidates_are_aiff_in_the_system_sounds() {
+        for kind in [RingtoneKind::Call, RingtoneKind::Alarm, RingtoneKind::Notification] {
+            let names = macos_names(kind);
+            assert!(!names.is_empty() && names.iter().all(|n| n.ends_with(".aiff")), "{kind:?}: {names:?}");
+        }
+        #[cfg(target_os = "macos")]
+        assert!(system_candidates(RingtoneKind::Call).iter().all(|p| p.starts_with("/System/Library/Sounds")));
     }
 
     #[test]

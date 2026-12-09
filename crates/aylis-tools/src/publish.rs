@@ -2922,4 +2922,38 @@ mod tests {
         assert!(plist.contains("UIFileSharingEnabled"));
         let _ = std::fs::remove_dir_all(&base);
     }
+
+    /// O `.wxs` com o WebView2 de versão fixa (as `CustomAction` do `icacls`) e o `backend/`
+    /// compila no `wix build` de verdade; sem o WiX na máquina, pula. Que a permissão é dada de
+    /// fato só se confere instalando num Windows 10 (testes-em-dispositivos).
+    #[test]
+    fn the_msi_with_the_fixed_webview2_builds_with_wix() {
+        let Some(wix) = wix() else {
+            eprintln!("sem o WiX: pulado");
+            return;
+        };
+        let base = std::env::temp_dir().join(format!("aylis_wix_build_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let project = aylis_project::create(&base.join("proj"), "Loja", aylis_project::Language::Go).unwrap();
+        let app = base.join("Loja");
+        std::fs::create_dir_all(app.join("backend")).unwrap();
+        std::fs::create_dir_all(app.join(aylis_project::WEBVIEW2_FIXED_DIR)).unwrap();
+        std::fs::write(app.join("Loja.exe"), b"MZ").unwrap();
+        std::fs::write(app.join("backend").join("app.exe"), b"MZ").unwrap();
+        std::fs::write(app.join(aylis_project::WEBVIEW2_FIXED_DIR).join("msedgewebview2.exe"), b"MZ").unwrap();
+        let exe = app.join("Loja.exe");
+        let extra = beside_exe(&app, &exe).unwrap();
+        let wxs = wix_source(&project, &exe, &extra);
+        assert!(wxs.contains("icacls"), "o teste é do .wxs com o WebView2 fixo");
+        let wxs_path = base.join("instalador.wxs");
+        std::fs::write(&wxs_path, &wxs).unwrap();
+        let msi = base.join("Loja.msi");
+        let run = wix_command(&wix).unwrap().arg("build").arg(&wxs_path).arg("-arch").arg("x64").arg("-o").arg(&msi).output().unwrap();
+        let log = format!("{}{}", String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr));
+        assert!(run.status.success(), "{log}
+{wxs}");
+        assert!(msi.is_file(), "o .msi: {log}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

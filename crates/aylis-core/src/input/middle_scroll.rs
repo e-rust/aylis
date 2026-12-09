@@ -135,6 +135,12 @@ impl Ui {
         self.input.values().any(|s| s.middle.is_some_and(|m| m.moving()))
     }
 
+    /// Os forms com rolagem pelo botão do meio andando: só as janelas deles pedem quadro
+    /// ([`Ui::forms_to_paint`]).
+    pub(crate) fn middle_scrolling_forms(&self) -> impl Iterator<Item = ComponentId> + '_ {
+        self.input.iter().filter(|(_, s)| s.middle.is_some_and(|m| m.moving())).map(|(&root, _)| root)
+    }
+
     /// O form `root` está numa rolagem pelo botão do meio (o cursor de mover).
     pub(crate) fn in_middle_scroll(&self, root: ComponentId) -> bool {
         self.input.get(&root).is_some_and(|s| s.middle.is_some())

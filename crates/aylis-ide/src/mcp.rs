@@ -51,6 +51,34 @@ pub fn start(poster: Poster, port: u16, token: String) -> Result<McpServer, Stri
     http::start(port, token, "aylis-ide-mcp", Arc::new(move |message| handle_message(message, &poster)))
 }
 
+/// Por quanto tempo depois da última chamada de ferramenta um cliente MCP conta como trabalhando
+/// nesta IDE: os fontes que abrem nesse prazo travam para o teclado (`codewindow::agent_working`).
+pub const CLIENT_ACTIVE_WINDOW: Duration = Duration::from_secs(5 * 60);
+
+/// A hora da última chamada de ferramenta (`tools/call`) de um cliente. Chega na thread das
+/// conexões e é lida na da interface. `std::time::Instant` só é lido quando há uma hora gravada,
+/// e só o servidor (que não existe na IDE lite) grava.
+static LAST_CLIENT_REQUEST: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+/// Anota que um cliente acabou de chamar uma ferramenta (também os testes).
+pub fn note_client_request() {
+    if let Ok(mut last) = LAST_CLIENT_REQUEST.lock() {
+        *last = Some(std::time::Instant::now());
+    }
+}
+
+/// Esquece o último pedido (os testes).
+pub fn forget_client_request() {
+    if let Ok(mut last) = LAST_CLIENT_REQUEST.lock() {
+        *last = None;
+    }
+}
+
+/// Um cliente chamou uma ferramenta há menos de [`CLIENT_ACTIVE_WINDOW`].
+pub fn client_active() -> bool {
+    LAST_CLIENT_REQUEST.lock().ok().and_then(|last| *last).is_some_and(|t| t.elapsed() < CLIENT_ACTIVE_WINDOW)
+}
+
 /// Responde uma mensagem JSON-RPC (`None` para notificações).
 fn handle_message(message: Value, poster: &Poster) -> Option<Value> {
     let id = message.get("id").cloned();
@@ -88,6 +116,10 @@ fn handle_message(message: Value, poster: &Poster) -> Option<Value> {
         }
         "tools/list" => Ok(json!({ "tools": tools() })),
         "tools/call" => {
+            // Só a chamada de ferramenta conta como agente trabalhando: o `initialize`, o
+            // `tools/list` e o `aylis/session` chegam de toda sessão do cliente que abre, mesmo
+            // sem usar a IDE.
+            note_client_request();
             let name = params.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
             let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
             Ok(call_tool(&name, args, poster))

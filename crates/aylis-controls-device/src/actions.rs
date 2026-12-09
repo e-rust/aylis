@@ -370,9 +370,10 @@ pub(crate) fn all_rules(ui: &Ui) -> String {
 /// `open_buttons` abrem o app (`*`: todos), os outros respondem sem abrir. Com a tela
 /// bloqueada ou apagada, o app abre direto no `form`.
 ///
-/// Eventos: `on_open` (o app abriu pela ação, com os dados), `on_button` (o id do botão) e
-/// `on_timeout` (passou o `timeout` sem resposta). `stop()` para o toque, tira a notificação
-/// e deixa de mostrar o app por cima do bloqueio: chame ao atender ou ao encerrar.
+/// Eventos: `on_open` (o app abriu pela ação, com os dados), `on_button` (o id do botão),
+/// `on_timeout` (passou o `timeout` sem resposta) e `on_error` (sem saída de som: a ação
+/// continua, sem tocar). `stop()` para o toque, tira a notificação e deixa de mostrar o app
+/// por cima do bloqueio: chame ao atender ou ao encerrar.
 ///
 /// Android: a notificação de tela cheia (`USE_FULL_SCREEN_INTENT`; no Android 14, a Play
 /// Store só libera para apps de chamada e alarme), com o estilo de chamada do Android 12+
@@ -380,7 +381,9 @@ pub(crate) fn all_rules(ui: &Ui) -> String {
 /// resposta. Nas outras plataformas, com o app aberto: mostra o form, traz a janela para a
 /// frente, avisa por uma notificação comum e toca o `ringtone` em repetição pelo
 /// [`RingtoneService`](aylis_core::platform::RingtoneService) (no Windows, no Linux e no macOS,
-/// o do `aylis-media`: o toque do sistema ou um sintetizado) até o `stop()` ou o `timeout`.
+/// o do `aylis-media`: o toque do sistema ou um sintetizado) até o `stop()`, o `timeout` ou a
+/// resposta na notificação (o corpo ou um botão: o `Ui::fire_notification` para o toque, e o
+/// `running` desliga).
 pub struct WakeAppAction {
     /// O form que abre por cima da tela bloqueada (o nome dele); vazio: o form onde a ação está.
     pub form: String,
@@ -410,6 +413,9 @@ pub struct WakeAppAction {
     running: bool,
     /// Sem o `ActionService`: quando o tempo acaba (o relógio do `Ui`).
     deadline: Option<f64>,
+    /// Sem o `ActionService`: o toque começou pelo `RingtoneService`, que passa a dizer se a
+    /// ação ainda espera (parado por fora, como a resposta na notificação, ela acabou).
+    ringing: bool,
 }
 
 impl Default for WakeAppAction {
@@ -428,6 +434,7 @@ impl Default for WakeAppAction {
             data: "{}".into(),
             running: false,
             deadline: None,
+            ringing: false,
         }
     }
 }
@@ -472,22 +479,40 @@ impl WakeAppAction {
         show_form(ctx.ui, ctx.id, &self.form);
         let buttons = parse_buttons(&self.buttons).into_iter().map(|(id, label)| (id, render_template(&label, data))).collect();
         system_notification(ctx.ui, ctx.id, &path, render_template(&self.title, data), render_template(&self.text, data), buttons, NotificationPriority::High);
-        // O toque repete até a resposta (o `stop()`) ou o `timeout`; sem o serviço (sem o
-        // `aylis-media`, ou o navegador), fica só a notificação.
+        // O toque repete até a resposta (o `stop()`, o botão na notificação) ou o `timeout`; sem
+        // o serviço (sem o `aylis-media`, ou o navegador), fica só a notificação.
+        self.ringing = false;
+        let mut no_sound = None;
         if let Some(kind) = self.ringtone.kind()
             && let Some(service) = ctx.ui.services_mut().ringtone.as_mut()
-            && let Err(e) = service.start(&path, kind)
         {
-            eprintln!("aylis: WakeAppAction sem toque: {e}");
+            match service.start(&path, kind) {
+                Ok(()) => self.ringing = true,
+                Err(e) => no_sound = Some(e),
+            }
         }
         self.deadline = (self.timeout > 0.0).then(|| ctx.ui.time() + f64::from(self.timeout));
+        if let Some(e) = no_sound {
+            // O aviso é para o app (o `on_error`); o console fica com o motivo, como rastro.
+            eprintln!("aylis: WakeAppAction sem toque: {e}");
+            ctx.fire("on_error", EventArgs::Text(aylis_core::messages::t("Não há saída de som: a ação segue sem tocar")));
+        }
         ctx.fire("on_open", EventArgs::Text(data.to_string()));
         Ok(())
+    }
+
+    /// A ação acabou por fora (a resposta na notificação, ou o toque parado pelo serviço):
+    /// deixa de esperar, sem `on_timeout`.
+    fn answered(&mut self) {
+        self.running = false;
+        self.deadline = None;
+        self.ringing = false;
     }
 
     fn stop(&mut self, ctx: &mut EventCtx<'_>) {
         self.running = false;
         self.deadline = None;
+        self.ringing = false;
         let path = ctx.ui.path_of(ctx.id);
         if let Some(service) = ctx.ui.services_mut().actions.as_mut() {
             service.stop(&path);
@@ -524,8 +549,15 @@ impl Component for WakeAppAction {
         timeout: f32 => "Behavior",
         call_style: bool => "Behavior",
         turn_screen_on: bool => "Behavior";
-        events: on_open: String, on_button: String, on_timeout: String;
+        events: on_open: String, on_button: String, on_timeout: String, on_error: String;
         computed: data: String => data / set_s, running: bool => running / set_b
+    }
+
+    /// A notificação foi respondida (o `Ui::fire_notification`, que já parou o toque).
+    fn message(&mut self, _ctx: &mut EventCtx<'_>, message: &dyn std::any::Any) {
+        if message.downcast_ref::<aylis_core::platform::NotificationAnswered>().is_some() {
+            self.answered();
+        }
     }
 
     fn methods(&self) -> &'static [MethodInfo] {
@@ -560,6 +592,13 @@ impl aylis_core::Timed for WakeAppAction {
             return;
         }
         drain_action_events(ctx.ui);
+        // Tocando pelo serviço: o "tocando" é o dele (parado por fora, a ação acabou).
+        if self.ringing {
+            let path = ctx.ui.path_of(ctx.id);
+            if ctx.ui.services().ringtone.as_ref().is_none_or(|s| !s.is_playing(&path)) {
+                self.answered();
+            }
+        }
         if self.deadline.is_some_and(|d| ctx.ui.time() >= d) {
             self.stop(ctx);
             ctx.fire("on_timeout", EventArgs::Text(self.data.clone()));

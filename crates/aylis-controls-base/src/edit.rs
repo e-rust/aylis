@@ -179,6 +179,9 @@ pub struct Edit {
     text_style: RefCell<TextStyle>,
     blink_start: f64,
     dragging: bool,
+    /// O `pointer_down` que ligou o `dragging` foi um toque: o foco que ele dá (no núcleo, o
+    /// toque dá o foco no `pointer_up`, depois do `pointer_down` daqui) vem do dedo.
+    touch_down: bool,
     /// Caracteres aceitos ao digitar ou colar (NumberBox, DateEdit...). `None` = todos.
     pub(crate) filter: Option<fn(char) -> bool>,
     /// Não dispara `on_change` (quem compõe o Edit dispara o próprio).
@@ -255,6 +258,7 @@ impl Default for Edit {
             text_style: RefCell::default(),
             blink_start: 0.0,
             dragging: false,
+            touch_down: false,
             filter: None,
             silent: false,
             right_inset: 0.0,
@@ -1201,6 +1205,7 @@ impl Component for Edit {
             _ => {
                 self.move_to(index, event.modifiers.shift);
                 self.dragging = true;
+                self.touch_down = event.kind == PointerKind::Touch;
             }
         }
         self.activity(ctx);
@@ -1257,6 +1262,12 @@ impl Component for Edit {
             }
         } else if self.auto_select && !self.menu_open {
             self.select_all();
+            // O foco veio de um toque (o dedo ainda no campo): as alças da seleção, como as do
+            // toque longo, sem o menu de texto. O toque seguinte põe o cursor e a gota.
+            if self.dragging && self.touch_down && self.has_selection() {
+                self.touch_select = true;
+                ctx.repaint();
+            }
         }
         self.activity(ctx);
     }

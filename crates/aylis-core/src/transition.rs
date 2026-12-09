@@ -113,8 +113,7 @@ impl Ui {
         }
         self.apply_transition(&running, 0.0);
         self.transitions.push(running);
-        self.invalidate();
-        self.request_repaint();
+        self.invalidate_transition(from, to);
     }
 
     /// O controle está entrando (uma transição de entrada em andamento).
@@ -125,6 +124,38 @@ impl Ui {
     /// Há transição em andamento com este controle.
     pub fn in_transition(&self, id: ComponentId) -> bool {
         self.transitions.iter().any(|r| r.from == Some(id) || r.to == Some(id))
+    }
+
+    /// Os forms das transições em andamento (o de quem entra e o de quem sai): só as janelas
+    /// deles pedem quadro ([`Ui::forms_to_paint`]). `None` quando alguma já não tem nenhum dos
+    /// dois no `Ui` (sem dono: todas as janelas).
+    pub(crate) fn transition_forms(&self) -> Option<Vec<ComponentId>> {
+        let mut roots = Vec::new();
+        for r in &self.transitions {
+            let before = roots.len();
+            roots.extend([r.from, r.to].into_iter().flatten().filter(|&id| self.contains(id)).map(|id| self.root_of(id)));
+            if roots.len() == before {
+                return None;
+            }
+        }
+        Some(roots)
+    }
+
+    /// O layout e a repintura inteira dos forms de quem entra e de quem sai (o começo e o fim
+    /// de uma transição): antes o layout de todos e todas as janelas inteiras
+    /// (`invalidate` e `request_repaint`), com uma janela só mudando. Sem nenhum dos dois no
+    /// `Ui`, como antes.
+    fn invalidate_transition(&mut self, from: Option<ComponentId>, to: Option<ComponentId>) {
+        let ids: Vec<ComponentId> = [from, to].into_iter().flatten().filter(|&id| self.contains(id)).collect();
+        if ids.is_empty() {
+            self.invalidate();
+            self.request_repaint();
+            return;
+        }
+        for id in ids {
+            self.invalidate_form(id);
+            self.repaint_form(id);
+        }
     }
 
     pub(crate) fn tick_transitions(&mut self) {
@@ -224,7 +255,6 @@ impl Ui {
                 cb.set_visible(false);
             }
         }
-        self.invalidate();
-        self.request_repaint();
+        self.invalidate_transition(r.from, r.to);
     }
 }

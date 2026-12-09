@@ -258,14 +258,17 @@ pub struct Form {
     pub bottommost: bool,
     /// Enquanto o form está aberto, o sistema não dorme (`system`) ou nem apaga a tela
     /// (`display`). Vale o maior pedido entre os forms abertos. Windows e Linux (o portal de
-    /// inibir do sistema); nas outras plataformas, sem efeito por enquanto.
+    /// inibir do sistema; sem ele, o logind para o `system` e o `org.freedesktop.ScreenSaver`
+    /// para o `display`, ou para os dois sem o logind, quando a tela também fica acesa); nas
+    /// outras plataformas, sem efeito por enquanto.
     pub keep_awake: KeepAwake,
     /// Prende o mouse na janela (`window`) ou no monitor dela (`monitor`) enquanto ela está
     /// ativa; trocar de janela (Alt+Tab) solta.
     pub confine_cursor: CursorConfine,
     /// A transparência da janela inteira, com a moldura (1 = opaca, 0,5 = metade). Windows e
-    /// Linux (X11, e no Wayland quando o compositor tem o `wp_alpha_modifier_v1`); nas outras
-    /// plataformas, sem efeito. Para o fundo transparente com os controles opacos,
+    /// Linux (X11, e no Wayland quando o compositor tem o `wp_alpha_modifier_v1`: GNOME 47+ ou
+    /// KDE Plasma 6.2+; nos mais velhos, a janela fica opaca); nas outras plataformas, sem
+    /// efeito. Para o fundo transparente com os controles opacos,
     /// use `transparent`.
     pub window_opacity: f32,
     /// A tela cheia sem bordas (o padrão) ou exclusiva, com o modo de vídeo pedido.
@@ -441,6 +444,8 @@ pub enum FullScreenMode {
     Borderless,
     /// O monitor passa para o modo de vídeo pedido (`video_width`, `video_height`,
     /// `video_refresh`; zero: o atual dele) enquanto o form está em tela cheia, como um jogo.
+    /// No Wayland não existe modo exclusivo (o protocolo não deixa o app trocar o modo do
+    /// monitor): vira a tela cheia sem bordas.
     Exclusive,
 }
 
@@ -896,6 +901,11 @@ impl Component for Layout {
     }
 
     leaf_control!("Layout");
+
+    /// Invisível: o fundo é do `Panel` (ou do `Rectangle`).
+    fn hidden_base_props(&self) -> &'static [&'static str] {
+        &["fill"]
+    }
 
     properties! {
         allowed_chars: String => "Keyboard",

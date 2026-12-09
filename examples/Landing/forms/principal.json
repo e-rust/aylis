@@ -2613,12 +2613,14 @@
             ]
           },
           {
-            "class": "Layout",
+            "class": "Panel",
             "name": "pnlRodape",
+            "fill": "#0A0C11",
+            "stroke_width": 0,
+            "radius": 0,
             "height": 96,
             "align": "top",
             "padding": [56, 24],
-            "fill": "#0A0C11",
             "children": [
               {
                 "class": "Label",

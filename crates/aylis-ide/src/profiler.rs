@@ -797,13 +797,14 @@ pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
             crate::actions::spawn(&state, async move {
                 let Some(file) = crate::files::AsyncFileDialog::new().add_filter("Rastro do Aylis", &[TRACE_EXTENSION]).pick_file().await else { return };
                 let path = file.path().to_path_buf();
+                let state3 = state2.clone();
                 state2.borrow_mut().after_task = Some(Box::new(move |ui: &mut Ui| {
-                    let read = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display())).and_then(|t| Recording::parse(&t));
-                    match read {
-                        Ok(rec) => {
-                            if view.borrow().recording {
-                                return;
-                            }
+                    if view.borrow().recording {
+                        return;
+                    }
+                    // As notas dos handlers do rastro vão para o editor, como na gravação ao vivo.
+                    match load_trace(ui, &state3, &path) {
+                        Ok((rec, _)) => {
                             *view.borrow().data.borrow_mut() = rec;
                             show(ui, &view);
                         }
@@ -861,21 +862,35 @@ fn show(ui: &mut Ui, view: &Rc<RefCell<View>>) {
 /// Os handlers medidos vão para o editor, ao lado de cada um: quantas vezes rodou, a média e
 /// o máximo (`linemarks`, item 38, 3d). Nada medido: as notas de antes ficam.
 fn mark_handlers(ui: &mut Ui, state: &Shared, view: &Rc<RefCell<View>>) {
-    let stats: std::collections::BTreeMap<String, crate::linemarks::HandlerStat> = {
-        let v = view.borrow();
-        let data = v.data.borrow();
-        aggregate(&data.blocks)
-            .into_iter()
-            .filter(|r| r.lane == Lane::Handler)
-            .map(|r| {
-                let stat = crate::linemarks::HandlerStat { count: r.calls, mean_ms: Some(r.average() * 1000.0), max_ms: Some(r.max * 1000.0) };
-                (r.name, stat)
-            })
-            .collect()
-    };
+    let stats = handler_stats(&view.borrow().data.borrow());
     if !stats.is_empty() {
         crate::linemarks::set_handler_stats(ui, state, &stats, false);
     }
+}
+
+/// Os handlers medidos num rastro: quantas vezes cada um rodou, a média e o máximo.
+fn handler_stats(rec: &Recording) -> std::collections::BTreeMap<String, crate::linemarks::HandlerStat> {
+    aggregate(&rec.blocks)
+        .into_iter()
+        .filter(|r| r.lane == Lane::Handler)
+        .map(|r| {
+            let stat = crate::linemarks::HandlerStat { count: r.calls, mean_ms: Some(r.average() * 1000.0), max_ms: Some(r.max * 1000.0) };
+            (r.name, stat)
+        })
+        .collect()
+}
+
+/// "Abrir rastro…": reabre um rastro salvo no formato próprio e põe ao lado de cada handler do
+/// projeto as vezes e o tempo dele, pelo `linemarks`, como a gravação ao vivo (decidido em
+/// 08/12: antes, o rastro aberto só ia para a linha do tempo). Um rastro de outro app, sem
+/// nenhum handler no código, não apaga as notas de antes. Devolve o rastro e quantos handlers
+/// achou no código.
+pub fn load_trace(ui: &mut Ui, state: &Shared, path: &std::path::Path) -> Result<(Recording, usize), String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let rec = Recording::parse(&text)?;
+    let stats = handler_stats(&rec);
+    let found = if stats.is_empty() { 0 } else { crate::linemarks::set_handler_stats(ui, state, &stats, true) };
+    Ok((rec, found))
 }
 
 /// Abre o código de um handler (`frmClientes.btn_salvar_click`) no projeto aberto, na linha dele.

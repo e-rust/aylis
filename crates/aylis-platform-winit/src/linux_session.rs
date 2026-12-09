@@ -2,10 +2,13 @@
 //! MPRIS):
 //!
 //! - **manter acordado** (o `keep_awake` dos forms): o portal de inibição
-//!   (`org.freedesktop.portal.Inhibit`: o suspender e, com `display`, o ocioso que apaga a tela)
-//!   e, sem ele, o `org.freedesktop.ScreenSaver.Inhibit` (o ocioso: a tela e o suspender por
-//!   ociosidade juntos). O pedido vale enquanto a conexão viver: fica numa thread própria, que
-//!   também tira o pedido do caminho da tela (a chamada espera a resposta da sessão);
+//!   (`org.freedesktop.portal.Inhibit`: o suspender e, com `display`, o ocioso que apaga a tela);
+//!   sem ele, para o `system`, o logind (`org.freedesktop.login1.Manager.Inhibit("sleep", ...,
+//!   "block")` no barramento do sistema: só o suspender, a tela apaga como sempre) e, para o
+//!   `display` ou sem o logind, o `org.freedesktop.ScreenSaver.Inhibit` (o ocioso: a tela e o
+//!   suspender por ociosidade juntos). A ordem é a do [`inhibit_routes`]. O pedido vale enquanto
+//!   a conexão (ou, no logind, o descritor) viver: fica numa thread própria, que também tira o
+//!   pedido do caminho da tela (a chamada espera a resposta da sessão);
 //! - **compartilhar** (o `share` do `AppLink`): o Linux não tem uma folha de compartilhar como a
 //!   do Windows; os portais mais perto são o `OpenURI` com a escolha do app (`ask`), para um
 //!   endereço ou um arquivo, e o `Email` (o programa de e-mail com o texto e os anexos).
@@ -15,11 +18,14 @@ use std::sync::mpsc::{Sender, channel};
 use std::sync::{Mutex, OnceLock};
 
 use zbus::blocking::Connection;
-use zbus::zvariant::{Fd, OwnedObjectPath, Value};
+use zbus::zvariant::{Fd, OwnedFd, OwnedObjectPath, Value};
 
 const PORTAL: &str = "org.freedesktop.portal.Desktop";
 const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
 const SCREENSAVER: &str = "org.freedesktop.ScreenSaver";
+const LOGIN1: &str = "org.freedesktop.login1";
+const LOGIN1_PATH: &str = "/org/freedesktop/login1";
+const LOGIN1_MANAGER: &str = "org.freedesktop.login1.Manager";
 
 // ---------------------------------------------------------------------------
 // Manter acordado.
@@ -48,18 +54,48 @@ pub(crate) fn keep_awake(level: u8) {
     }
 }
 
+/// Por onde o pedido de manter acordado vai.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum InhibitRoute {
+    /// O portal de inibição (o suspender e, com `display`, o ocioso).
+    Portal,
+    /// O logind no barramento do sistema: só o suspender (`sleep`, `block`).
+    Logind,
+    /// O `org.freedesktop.ScreenSaver`: o ocioso (a tela e o suspender por ociosidade).
+    ScreenSaver,
+}
+
+/// Os caminhos do `level` (0: nada, 1: o sistema, 2: o sistema e a tela), na ordem de tentar:
+/// o portal sempre primeiro (faz exatamente o pedido); sem ele, o `system` vai ao logind, que
+/// não segura a tela, e só então ao `ScreenSaver` (que segura a tela também: mais que o pedido,
+/// melhor que nada); o `display` vai ao `ScreenSaver` e, sem ele, ao logind (ao menos o
+/// suspender).
+pub(crate) fn inhibit_routes(level: u8) -> &'static [InhibitRoute] {
+    use InhibitRoute::*;
+    match level {
+        0 => &[],
+        1 => &[Portal, Logind, ScreenSaver],
+        _ => &[Portal, ScreenSaver, Logind],
+    }
+}
+
 /// O pedido de inibição que a sessão aceitou.
 enum Held {
     /// O `Request` do portal (sai com o `Close` dele).
     Portal(OwnedObjectPath),
+    /// O descritor que o logind devolveu: a inibição vale enquanto ele estiver aberto (sai ao
+    /// fechar, solto).
+    Logind(OwnedFd),
     /// O cookie do `ScreenSaver`, no caminho que respondeu (sai com o `UnInhibit`).
     ScreenSaver(&'static str, u32),
 }
 
-/// A conexão com a sessão e o pedido de agora (a inibição cai com a conexão).
+/// As conexões com a sessão e com o sistema e o pedido de agora (a inibição cai com a conexão).
 #[derive(Default)]
 struct Inhibitor {
     conn: Option<Connection>,
+    /// O barramento do sistema, só para o logind (aberto na primeira vez que precisa).
+    system: Option<Connection>,
     held: Option<Held>,
 }
 
@@ -68,19 +104,50 @@ impl Inhibitor {
     /// sem inibição entre os dois).
     fn apply(&mut self, level: u8) {
         let previous = self.held.take();
-        if level > 0 {
-            if self.conn.is_none() {
-                self.conn = Connection::session().ok();
-            }
-            if let Some(conn) = self.conn.as_ref() {
-                self.held = portal_inhibit(conn, level).map(Held::Portal).or_else(|| screensaver_inhibit(conn).map(|(path, cookie)| Held::ScreenSaver(path, cookie)));
-            }
-            if self.held.is_none() {
-                aylis_core::stderr_line!("aylis: keep_awake: a sessão não aceitou o pedido (sem o portal de inibição nem o org.freedesktop.ScreenSaver)");
+        for &route in inhibit_routes(level) {
+            self.held = self.try_route(route, level);
+            if self.held.is_some() {
+                break;
             }
         }
-        if let (Some(previous), Some(conn)) = (previous, self.conn.as_ref()) {
-            release(conn, previous);
+        if level > 0 && self.held.is_none() {
+            aylis_core::stderr_line!("aylis: keep_awake: a sessão não aceitou o pedido (sem o portal de inibição, o logind nem o org.freedesktop.ScreenSaver)");
+        }
+        if let Some(previous) = previous {
+            self.release(previous);
+        }
+    }
+
+    fn try_route(&mut self, route: InhibitRoute, level: u8) -> Option<Held> {
+        match route {
+            InhibitRoute::Portal => portal_inhibit(self.session()?, level).map(Held::Portal),
+            InhibitRoute::ScreenSaver => screensaver_inhibit(self.session()?).map(|(path, cookie)| Held::ScreenSaver(path, cookie)),
+            InhibitRoute::Logind => {
+                if self.system.is_none() {
+                    self.system = Connection::system().ok();
+                }
+                logind_inhibit(self.system.as_ref()?).map(Held::Logind)
+            }
+        }
+    }
+
+    /// A conexão com a sessão (aberta na primeira vez que precisa).
+    fn session(&mut self) -> Option<&Connection> {
+        if self.conn.is_none() {
+            self.conn = Connection::session().ok();
+        }
+        self.conn.as_ref()
+    }
+
+    fn release(&self, held: Held) {
+        match held {
+            // Fechar o descritor solta o logind (não precisa da conexão).
+            Held::Logind(fd) => drop(fd),
+            other => {
+                if let Some(conn) = self.conn.as_ref() {
+                    release(conn, other);
+                }
+            }
         }
     }
 }
@@ -104,7 +171,7 @@ fn portal_inhibit(conn: &Connection, level: u8) -> Option<OwnedObjectPath> {
 /// também). Inibe o ocioso: a tela não apaga e o suspender por ociosidade não vem (mais que o
 /// `system` pede, que é o que há sem o portal).
 fn screensaver_inhibit(conn: &Connection) -> Option<(&'static str, u32)> {
-    let app = std::env::current_exe().ok().and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned())).unwrap_or_else(|| "aylis".into());
+    let app = inhibit_who();
     let reason = inhibit_reason();
     for path in ["/org/freedesktop/ScreenSaver", "/ScreenSaver"] {
         let Ok(reply) = conn.call_method(Some(SCREENSAVER), path, Some(SCREENSAVER), "Inhibit", &(app.as_str(), reason.as_str())) else { continue };
@@ -115,6 +182,21 @@ fn screensaver_inhibit(conn: &Connection) -> Option<(&'static str, u32)> {
     None
 }
 
+/// O nome do app no pedido (o `systemd-inhibit --list` e a sessão mostram).
+fn inhibit_who() -> String {
+    std::env::current_exe().ok().and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned())).unwrap_or_else(|| "aylis".into())
+}
+
+/// O logind (`systemd-logind`, ou o `elogind`): `Inhibit("sleep", quem, por quê, "block")`
+/// devolve um descritor, e o suspender fica bloqueado enquanto ele estiver aberto. Um usuário
+/// na sessão ativa pode pedir sem senha (a regra padrão do polkit para o `block` do `sleep`).
+fn logind_inhibit(system: &Connection) -> Option<OwnedFd> {
+    let (who, why) = (inhibit_who(), inhibit_reason());
+    let reply = system.call_method(Some(LOGIN1), LOGIN1_PATH, Some(LOGIN1_MANAGER), "Inhibit", &("sleep", who.as_str(), why.as_str(), "block")).ok()?;
+    // O `OwnedFd` é uma cópia do descritor (o da mensagem fecha com ela).
+    reply.body().deserialize::<OwnedFd>().ok()
+}
+
 fn release(conn: &Connection, held: Held) {
     match held {
         Held::Portal(handle) => {
@@ -123,6 +205,7 @@ fn release(conn: &Connection, held: Held) {
         Held::ScreenSaver(path, cookie) => {
             let _ = conn.call_method(Some(SCREENSAVER), path, Some(SCREENSAVER), "UnInhibit", &(cookie,));
         }
+        Held::Logind(fd) => drop(fd),
     }
 }
 
@@ -236,6 +319,25 @@ mod tests {
         assert_eq!(share_route("", &["/tmp/a".into(), "/tmp/b".into()]), ShareRoute::Email);
         assert_eq!(share_route("https://aylis.dev", &["/tmp/a".into()]), ShareRoute::Email);
         assert_eq!(share_route("C:", &[]), ShareRoute::Email);
+    }
+
+    #[test]
+    fn keep_awake_tries_the_portal_then_logind_for_system_and_the_screensaver_for_display() {
+        use InhibitRoute::*;
+        assert!(inhibit_routes(0).is_empty(), "nada a segurar");
+        // `system`: sem o portal, o logind (só o suspender; a tela apaga) antes do ScreenSaver.
+        assert_eq!(inhibit_routes(1), [Portal, Logind, ScreenSaver]);
+        // `display`: o ScreenSaver segura a tela; sem ele, ao menos o suspender pelo logind.
+        assert_eq!(inhibit_routes(2), [Portal, ScreenSaver, Logind]);
+        assert_eq!(inhibit_routes(7), inhibit_routes(2));
+        // O primeiro que a sessão aceita é o que vale (como no `Inhibitor::apply`).
+        let first = |level: u8, works: &[InhibitRoute]| inhibit_routes(level).iter().copied().find(|r| works.contains(r));
+        assert_eq!(first(1, &[Logind, ScreenSaver]), Some(Logind), "sem o portal, o system não apaga a tela");
+        assert_eq!(first(1, &[ScreenSaver]), Some(ScreenSaver), "sem o logind (um contêiner), o ScreenSaver");
+        assert_eq!(first(2, &[Logind, ScreenSaver]), Some(ScreenSaver));
+        assert_eq!(first(2, &[Logind]), Some(Logind));
+        assert_eq!(first(1, &[Portal, Logind]), Some(Portal));
+        assert_eq!(first(1, &[]), None);
     }
 
     #[test]

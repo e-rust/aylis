@@ -5405,14 +5405,6 @@ class Layout(AylisComponent):
         self._set("theme", value.value)
 
     @property
-    def fill(self) -> Color:
-        return Color.from_json(self._get("fill"))
-
-    @fill.setter
-    def fill(self, value: Color) -> None:
-        self._set("fill", value.to_json())
-
-    @property
     def border_color(self) -> Color:
         return Color.from_json(self._get("border_color"))
 

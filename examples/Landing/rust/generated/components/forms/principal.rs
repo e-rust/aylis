@@ -280,7 +280,7 @@ pub struct FrmPrincipal {
     pub lytProjAylisLink: Layout,
     pub btnProjAylis: Button,
     pub lblProjAylisTexto: Label,
-    pub pnlRodape: Layout,
+    pub pnlRodape: Panel,
     pub lblRodape: Label,
     pub data: super::principal::Data,
 }
@@ -566,7 +566,7 @@ pub struct FrmPrincipalComponents {
     pub lytProjAylisLink: Layout,
     pub btnProjAylis: Button,
     pub lblProjAylisTexto: Label,
-    pub pnlRodape: Layout,
+    pub pnlRodape: Panel,
     pub lblRodape: Label,
 }
 
@@ -861,7 +861,7 @@ impl FrmPrincipal {
             lytProjAylisLink: Layout { id: handles::resolve(ui, root, "lytProjAylisLink", "Layout", &mut problems) },
             btnProjAylis: Button { id: handles::resolve(ui, root, "btnProjAylis", "Button", &mut problems) },
             lblProjAylisTexto: Label { id: handles::resolve(ui, root, "lblProjAylisTexto", "Label", &mut problems) },
-            pnlRodape: Layout { id: handles::resolve(ui, root, "pnlRodape", "Layout", &mut problems) },
+            pnlRodape: Panel { id: handles::resolve(ui, root, "pnlRodape", "Panel", &mut problems) },
             lblRodape: Label { id: handles::resolve(ui, root, "lblRodape", "Label", &mut problems) },
             data: Default::default(),
         };
@@ -1585,7 +1585,6 @@ impl FrmPrincipal {
             "lytProjAudiorouteLink" => Some(self.lytProjAudiorouteLink),
             "lytProjAylis" => Some(self.lytProjAylis),
             "lytProjAylisLink" => Some(self.lytProjAylisLink),
-            "pnlRodape" => Some(self.pnlRodape),
             _ => None,
         }
     }
@@ -1606,6 +1605,19 @@ impl FrmPrincipal {
     /// O LocalStorage que disparou o evento (`None` se o `sender` não é um LocalStorage deste form).
     pub fn sender_as_local_storage(&self, ui: &Ui, sender: ComponentId) -> Option<LocalStorage> {
         self.find_local_storage(ui.name(sender)?)
+    }
+
+    /// O Panel deste form com o nome (`None` se não há um Panel com ele).
+    pub fn find_panel(&self, name: &str) -> Option<Panel> {
+        match name {
+            "pnlRodape" => Some(self.pnlRodape),
+            _ => None,
+        }
+    }
+
+    /// O Panel que disparou o evento (`None` se o `sender` não é um Panel deste form).
+    pub fn sender_as_panel(&self, ui: &Ui, sender: ComponentId) -> Option<Panel> {
+        self.find_panel(ui.name(sender)?)
     }
 
     /// O ScrollBox deste form com o nome (`None` se não há um ScrollBox com ele).

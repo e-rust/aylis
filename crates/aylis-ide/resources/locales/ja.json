@@ -663,7 +663,6 @@
  "Métodos": "メソッド",
  "Métricas de uso somadas entre as sessões (cliques, telas, erros).": "セッションをまたいで集計した使用状況の指標（クリック、画面、エラー）。",
  "Na nuvem: a conta e o perfil (/dmd, metadata.json)": "クラウド：アカウントとプロファイル（/dmd、metadata.json）",
- "Na ordem: o cache, as pastas e os espelhos; vale o primeiro arquivo com o SHA-256 do manifesto do Aylis. Não há endereço oficial: quem distribui monta a pasta com aylis-tool packages pack.": "順番: キャッシュ、フォルダー、ミラー。Aylis のマニフェストの SHA-256 と一致する最初のファイルが使われます。公式のアドレスはありません: 配布する人が aylis-tool packages pack でフォルダーを作ります。",
  "Na ordem: o cache, as pastas, os espelhos e, por último, o site do fabricante; vale o primeiro arquivo com o SHA-256 do manifesto do Aylis. Quem distribui monta a pasta com aylis-tool packages pack.": "順番は、キャッシュ、フォルダー、ミラー、最後にメーカーのサイトです。Aylis のマニフェストの SHA-256 と一致する最初のファイルが使われます。配布する側は aylis-tool packages pack でフォルダーを作ります。",
  "Na seleção": "選択範囲内",
  "Nada a portar para {}: a linguagem está em dia com as outras": "{} へ移植するものはありません：他の言語と同じ状態です",

@@ -686,3 +686,27 @@ Cinco pedidos para a IDE, decididos com o autor.
 | "distribua o trabalho entre agentes e controle para que as outras sessões não compilem, só editem o código.. no final de tudo quando todos terminarem você compila e valida todo o trabalho" | Dez sessões, uma por área e sem arquivos em comum, só editaram; a compilação, os testes, as traduções, o catálogo e os documentos foram feitos uma vez no fim, por quem coordenou. Por quê: compilações em paralelo na mesma pasta brigam pelo disco e pelas bibliotecas (o F: já tinha enchido), e o que uma sessão quebra na outra só aparece compilando tudo junto. |
 | O "Windows ARM64" nas outras linguagens | Fica só para Rust por enquanto (nos pendentes): as outras precisariam do host e das ferramentas de cada linguagem em ARM64. |
 | As traduções "trocadas" do `bn.json` (16/11) | Eram falso positivo (conferido texto a texto pela sessão da IDE); o item saiu dos pendentes. |
+
+## 37. Os achados da 0.19.0, um por um (08/12)
+
+| Pedido | Decisão |
+|---|---|
+| "registre para depois a gente analizar um por um e definir a correção" | Os achados das sessões da 0.19.0 (o que ficou estranho, em parte ou pendente) foram listados nos pendentes e decididos item por item, cada um com contexto, sugestão, ponto positivo e negativo e uma alternativa. Por quê: o que as sessões viram e não corrigiram se perdia nos relatórios. |
+| O quadro vazio no X11 | Reapresentar a última imagem só no X11 (sem compositor, a exposição precisa dela); conferir na VM. |
+| O `.msi` com o WebView2 fixo | Um teste que compila no WiX de verdade; a VM com Windows 10 confere o resto. |
+| Os testes do navegador | "Preciso que automatize para que funcione mesmo se o navegador atualizar": o `aylis-tool` abre o Edge ou o Chrome instalado pelo CDP, sem driver de versão casada. |
+| A rolagem por cópia no Skia, a linha enorme do `Memo`, o `WrapCache`, o gráfico misto com o `x` fora de ordem | Medir e corrigir pelo que aparece na tela (a cópia no próprio buffer, os blocos, duas gerações sem alocar, os trechos no mesmo pixel na ordem dos dados). |
+| As mensagens do núcleo sem tradução | Traduzir e estender o `aylis-tool translations` aos `messages::t`, para o próximo texto não passar. |
+| As janelas que repintam juntas | Dar dono aos pedidos de quadro (rolagem, transições, layout); o que ficar sem dono acorda todas, para nunca faltar quadro. |
+| Os "antes" não medidos | Medidos numa worktree na 0.18.1, na mesma máquina e em seguida. |
+| Os ~900 quadros com o mouse no fundo | Um teste que fixa a correção, e o autor confere no app real com `AYLIS_WAKE_TRACE`. |
+| O `WakeAppAction` | Responder à notificação para o toque (o núcleo para o do dono), o macOS lê o `.aiff` do sistema, e sem saída de som o app recebe `on_error`. |
+| O MCP lembrado como ligado travando os fontes | Escolhida a trava pela conexão ativa (um cliente que chamou uma ferramenta há menos de 5 minutos), e não pelo que o agente mexe: mais simples, e o autor prefere. |
+| O localizar do `Memo` | Uma dobra de caixa só (a do `regex`) e o "próximo" pela lista sem sobreposição, como o VS Code. |
+| A gota com `auto_select` | O toque que dá o foco mostra as alças da seleção; o `auto_select` continua valendo no toque, como no FMX. |
+| O Linux | O `system` sem o portal pelo logind; a tela cheia exclusiva e a opacidade no Wayland ficam como limitação documentada (são do compositor). |
+| A cobertura | As marcas andam com a edição, o "Abrir rastro…" põe as notas, a pasta da cobertura entra na limpeza e um teste por linguagem confere o executor. |
+| A chave sem uso nas traduções | Tirada, e o `translations --unused` lista as próximas (só lista: tem falso positivo). |
+| "faz o layout sem o fill, igual ao fmx" | O `Layout` é invisível como o `TLayout`: não publica o `fill` (o núcleo ganhou o `Component::hidden_base_props`, para uma classe dispensar uma propriedade comum sem efeito nela), e o fundo é do `Panel`. Os dois forms de exemplo que punham `fill` num `Layout` (a célula do MarcaDagua e o rodapé da Landing) viraram `Panel` sem borda nem cantos. |
+| O Shift perdido entre os pedaços de um form em vários monitores | A soltura sintética e os modificadores zerados do pedaço que perde o foco esperam o fim da volta do laço (`span::HeldKeys`, junto do `settle_deactivations`): com o foco em outro pedaço do mesmo form, somem e os modificadores de antes continuam (o clique sai com o Shift); fora do form, saem como num form comum. |
+| O `WakeAppAction` com `ringtone = none` respondido com o form fechado | Fica como está: sem o componente não há estado a marcar, e o form aberto de novo nasce com `running = false` (escondido, o componente existe e recebe a resposta). A resposta vai ao `on_notification` do `ApplicationEvents`. |

@@ -85,6 +85,7 @@ Campo de texto de várias linhas: observações, descrições, código. Rola, qu
 | `on_caret_move` | — | — |  |
 | `on_gutter_click` | — | — |  |
 | `on_bookmarks_change` | — | — |  |
+| `on_line_marks_change` | — | — |  |
 | `on_paste` | — | — | sim (recusar com a exceção) |
 | `on_suggest` | — | — |  |
 | `on_suggestion_pick` | — | — |  |

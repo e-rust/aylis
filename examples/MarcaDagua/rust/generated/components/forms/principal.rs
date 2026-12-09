@@ -14,7 +14,7 @@ pub struct FrmPrincipal {
     pub chkMover: CheckBox,
     pub chkVideo: CheckBox,
     pub grdVideos: GridLayout,
-    pub layCelula: Layout,
+    pub layCelula: Panel,
     pub imgQuadro: Image,
     pub vpVideo: VideoPlayer,
     pub layMarca: Layout,
@@ -39,7 +39,7 @@ pub struct FrmPrincipalComponents {
     pub chkMover: CheckBox,
     pub chkVideo: CheckBox,
     pub grdVideos: GridLayout,
-    pub layCelula: Layout,
+    pub layCelula: Panel,
     pub imgQuadro: Image,
     pub vpVideo: VideoPlayer,
     pub layMarca: Layout,
@@ -73,7 +73,7 @@ impl FrmPrincipal {
             chkMover: CheckBox { id: handles::resolve(ui, root, "chkMover", "CheckBox", &mut problems) },
             chkVideo: CheckBox { id: handles::resolve(ui, root, "chkVideo", "CheckBox", &mut problems) },
             grdVideos: GridLayout { id: handles::resolve(ui, root, "grdVideos", "GridLayout", &mut problems) },
-            layCelula: Layout { id: handles::resolve(ui, root, "layCelula", "Layout", &mut problems) },
+            layCelula: Panel { id: handles::resolve(ui, root, "layCelula", "Panel", &mut problems) },
             imgQuadro: Image { id: handles::resolve(ui, root, "imgQuadro", "Image", &mut problems) },
             vpVideo: VideoPlayer { id: handles::resolve(ui, root, "vpVideo", "VideoPlayer", &mut problems) },
             layMarca: Layout { id: handles::resolve(ui, root, "layMarca", "Layout", &mut problems) },
@@ -269,7 +269,6 @@ impl FrmPrincipal {
     pub fn find_layout(&self, name: &str) -> Option<Layout> {
         match name {
             "layBarra" => Some(self.layBarra),
-            "layCelula" => Some(self.layCelula),
             "layMarca" => Some(self.layMarca),
             _ => None,
         }
@@ -291,6 +290,19 @@ impl FrmPrincipal {
     /// O OpenDialog que disparou o evento (`None` se o `sender` não é um OpenDialog deste form).
     pub fn sender_as_open_dialog(&self, ui: &Ui, sender: ComponentId) -> Option<OpenDialog> {
         self.find_open_dialog(ui.name(sender)?)
+    }
+
+    /// O Panel deste form com o nome (`None` se não há um Panel com ele).
+    pub fn find_panel(&self, name: &str) -> Option<Panel> {
+        match name {
+            "layCelula" => Some(self.layCelula),
+            _ => None,
+        }
+    }
+
+    /// O Panel que disparou o evento (`None` se o `sender` não é um Panel deste form).
+    pub fn sender_as_panel(&self, ui: &Ui, sender: ComponentId) -> Option<Panel> {
+        self.find_panel(ui.name(sender)?)
     }
 
     /// O SegmentedControl deste form com o nome (`None` se não há um SegmentedControl com ele).

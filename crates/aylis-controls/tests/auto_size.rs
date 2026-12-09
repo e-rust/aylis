@@ -177,3 +177,18 @@ fn every_leaf_control_with_auto_size_has_a_height() {
     }
     assert!(zero.is_empty(), "medem 0 com auto_size: {zero:?}");
 }
+
+/// O `Layout` é invisível: não publica o `fill` (o fundo é do `Panel`),
+/// e gravar um dá erro em vez de sumir sem pintar.
+#[test]
+fn the_layout_does_not_publish_a_fill() {
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    let form = ui.add_root(Form::new("t", 300.0, 300.0));
+    let layout = ui.add(Layout::default(), form);
+    assert!(ui.prop_infos(layout).iter().all(|p| p.name != "fill"));
+    assert!(ui.prop_info(layout, "border_color").is_some(), "só o fill sai");
+    assert!(matches!(ui.set_prop(layout, "fill", "#000000"), Err(Error::UnknownProperty(_))));
+    let label = ui.add(Label::new("x"), layout);
+    assert!(ui.prop_info(label, "fill").is_some(), "os filhos continuam com o fill");
+}

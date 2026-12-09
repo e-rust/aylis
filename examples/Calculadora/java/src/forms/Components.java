@@ -6586,14 +6586,6 @@ public final class Components {
             setProp("theme", value.value);
         }
 
-        public Aylis.Color getFill() {
-            return Aylis.Color.fromJson(getProp("fill"));
-        }
-
-        public void setFill(Aylis.Color value) {
-            setProp("fill", value.toJson());
-        }
-
         public Aylis.Color getBorderColor() {
             return Aylis.Color.fromJson(getProp("border_color"));
         }

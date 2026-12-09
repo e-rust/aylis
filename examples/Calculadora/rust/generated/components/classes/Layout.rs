@@ -361,12 +361,6 @@ impl Layout {
     pub fn set_theme(self, ui: &mut Ui, value: ThemeName) {
         handles::write(ui, self.id, "theme", PropValue::enum_value(value))
     }
-    pub fn fill(self, ui: &Ui) -> aylis::prelude::Color {
-        handles::read(ui, self.id, "fill").and_then(|v| v.to_color().ok()).unwrap_or_default()
-    }
-    pub fn set_fill(self, ui: &mut Ui, value: impl Into<handles::ColorRef>) {
-        handles::write(ui, self.id, "fill", Into::<handles::ColorRef>::into(value))
-    }
     pub fn border_color(self, ui: &Ui) -> aylis::prelude::Color {
         handles::read(ui, self.id, "border_color").and_then(|v| v.to_color().ok()).unwrap_or_default()
     }

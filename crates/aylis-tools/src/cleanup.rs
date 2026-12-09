@@ -39,6 +39,12 @@
 //! para a mais nova (a usada na última hora e a com um cargo compilando ficam). Faltando
 //! espaço, a limpeza roda mesmo com outro cargo na máquina; e a IDE confere o disco de tempos
 //! em tempos, não só ao abrir (o cargo chamado direto não passa pelo Aylis).
+//!
+//! A compilação com cobertura do Rust ([`crate::line_coverage`]) fica em `<target>/aylis-coverage`,
+//! com o seu próprio índice (o `process::cargo` anota na pasta que recebe): sai o que nenhum
+//! projeto vivo usou nos últimos [`COVERAGE_DAYS`] dias (decidido em 08/12), e, faltando espaço,
+//! ela perde as unidades antes da compartilhada (é uma cópia, refeita no próximo "Executar com
+//! cobertura"). As regras de fora do índice da compartilhada não entram nela.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -86,6 +92,33 @@ const SAME_BUILD: Duration = Duration::from_secs(15 * 60);
 const ALTERNATE: Duration = Duration::from_secs(24 * 3600);
 /// Quantas pastas do `incremental/` ficam por crate (lib, bin e teste da lib dividem o nome).
 const INCREMENTAL_PER_CRATE: usize = 4;
+/// A pasta da compilação com cobertura, dentro da compartilhada (`line_coverage`).
+pub const COVERAGE_DIR: &str = "aylis-coverage";
+/// Dias sem uso até a compilação com cobertura de um projeto sair.
+pub const COVERAGE_DAYS: u64 = 7;
+
+/// A pasta da compilação com cobertura da pasta de compilação `target`.
+pub fn coverage_dir(target: &Path) -> PathBuf {
+    target.join(COVERAGE_DIR)
+}
+
+/// O tamanho da pasta da cobertura (`None`: ela não existe), para o `aylis-tool clean`.
+pub fn coverage_size(target: &Path) -> Option<u64> {
+    let dir = coverage_dir(target);
+    dir.is_dir().then(|| size(&dir))
+}
+
+/// A limpeza da pasta da cobertura pelo índice dela: sai o que nenhum projeto vivo usou nos
+/// últimos [`COVERAGE_DAYS`] dias (o `output.cleanup_days` do `.aylisproj`, como no resto, vale
+/// também aqui), o substituído e o de projeto apagado.
+fn clean_coverage(target: &Path, policy: &Policy, now: SystemTime) -> Cleanup {
+    let dir = coverage_dir(target);
+    if !dir.is_dir() {
+        return Cleanup::default();
+    }
+    let policy = Policy { untracked_days: COVERAGE_DAYS, project_days: COVERAGE_DAYS, shared_days: COVERAGE_DAYS, min_free_gb: policy.min_free_gb };
+    clean_with(&dir, &policy, now)
+}
 
 /// A limpeza automática: no máximo uma vez por hora (o `aylis-tool` chama antes de compilar,
 /// a IDE ao abrir). Guarda a hora da última em `target/.aylis-cleanup`.
@@ -127,6 +160,7 @@ fn automatic_with(target: &Path, busy: bool, policy: &Policy, free: Option<u64>,
     if !busy {
         let _ = std::fs::write(&marker, b"");
         r += clean_with(target, policy, now);
+        r += clean_coverage(target, policy, now);
         r += clean_sibling_units(target, policy, now);
         r += clean_siblings(target, days_before(now, policy.untracked_days), u64::MAX, now);
     }
@@ -263,7 +297,8 @@ fn free_up(target: &Path, needed: u64, now: SystemTime) -> Cleanup {
         Incremental(PathBuf),
     }
     let mut r = Cleanup::default();
-    for profile in profiles(target) {
+    // A cobertura primeiro: é uma cópia, refeita no próximo "Executar com cobertura".
+    for profile in profiles(&coverage_dir(target)).into_iter().chain(profiles(target)) {
         let Some(_lock) = cargo_lock(&profile) else { continue };
         let mut items: Vec<(SystemTime, Item)> = Vec::new();
         for e in std::fs::read_dir(profile.join(".fingerprint")).into_iter().flatten().flatten() {
@@ -355,6 +390,7 @@ pub fn clean(target: &Path, days: u64) -> Cleanup {
     let now = SystemTime::now();
     let policy = Policy { untracked_days: days, ..Policy::from_settings() };
     let mut r = clean_with(target, &policy, now);
+    r += clean_coverage(target, &policy, now);
     r += clean_sibling_units(target, &policy, now);
     r += clean_siblings(target, days_before(now, days), u64::MAX, now);
     let short = shortage(&policy, free_space(target));
@@ -440,8 +476,18 @@ pub fn clean_with(target: &Path, policy: &Policy, now: SystemTime) -> Cleanup {
 }
 
 /// Apaga o que é só do projeto em `dir` (o que outro projeto vivo usa fica) e tira o projeto
-/// do índice: o "Limpar a compilação deste projeto".
+/// do índice: o "Limpar a compilação deste projeto". Vale também para a compilação com
+/// cobertura dele.
 pub fn clean_project(target: &Path, dir: &Path) -> Cleanup {
+    let mut total = clean_project_in(target, dir);
+    let coverage = coverage_dir(target);
+    if coverage.is_dir() {
+        total += clean_project_in(&coverage, dir);
+    }
+    total
+}
+
+fn clean_project_in(target: &Path, dir: &Path) -> Cleanup {
     let Some(_lock) = build_index::lock(target) else { return Cleanup::default() };
     let mut index = Index::load(target);
     let Some(entry) = index.projects.remove(&build_index::project_key(dir)) else { return Cleanup::default() };
@@ -462,13 +508,14 @@ pub fn size_of(target: &Path) -> u64 {
 }
 
 /// As pastas de perfil (`target/debug`, `target/x86_64-linux-android/release`...): as que
-/// têm `.fingerprint`.
+/// têm `.fingerprint`. Sem as da cobertura (`aylis-coverage/debug`), que têm índice e regra
+/// próprios ([`clean_coverage`]).
 fn profiles(target: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let Ok(entries) = std::fs::read_dir(target) else { return out };
     for e in entries.flatten() {
         let p = e.path();
-        if !p.is_dir() {
+        if !p.is_dir() || e.file_name() == COVERAGE_DIR {
             continue;
         }
         if p.join(".fingerprint").is_dir() {
@@ -920,6 +967,54 @@ mod tests {
         assert!(!has(&old_profile, old) && has(&old_profile, new));
         assert!(has(&busy_profile, old) && has(&busy_profile, new), "a irmã em uso fica como está");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A compilação com cobertura (`<target>/aylis-coverage`, com o índice dela): fica enquanto
+    /// o projeto a usou nos últimos 7 dias, sai depois, e o "Limpar a compilação deste projeto"
+    /// tira a dele; as regras da compartilhada não a veem como perfil dela.
+    #[test]
+    fn the_coverage_build_leaves_after_seven_days_without_use() {
+        let target = std::env::temp_dir().join(format!("aylis_cleanup_coverage_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&target);
+        let coverage = coverage_dir(&target);
+        let profile = coverage.join("debug");
+        let app = target.join("projetos").join("app");
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::write(app.join("Cargo.toml"), b"[package]").unwrap();
+        unit(&target.join("debug"), "core", "00000000000000c0", "lib-core", "core");
+        let (own, shared) = ("00000000000000c8", "00000000000000c9");
+        let index_with_units = || {
+            unit(&profile, "app", own, "bin-app", "app");
+            unit(&profile, "aylis-core", shared, "lib-aylis_core", "aylis_core");
+            let mut index = Index::default();
+            let used = at(SystemTime::now());
+            let mut entry = ProjectEntry { built: used, ..Default::default() };
+            entry.units.insert(own.into(), UnitUse { used, own: true, target: "debug/app/bin/app".into() });
+            entry.units.insert(shared.into(), UnitUse { used, own: false, target: "debug/aylis-core/lib/aylis_core".into() });
+            index.projects.insert(build_index::project_key(&app), entry);
+            index.save(&coverage).unwrap();
+        };
+        index_with_units();
+        let exists = |h: &str| std::fs::read_dir(profile.join(".fingerprint")).unwrap().flatten().any(|e| e.file_name().to_string_lossy().ends_with(h));
+        assert_eq!(profiles(&target), vec![target.join("debug")], "a cobertura não é perfil da compartilhada");
+        assert!(coverage_size(&target).is_some_and(|b| b >= 400));
+        assert_eq!(coverage_size(&target.join("nao-existe")), None);
+
+        let day = Duration::from_secs(24 * 3600);
+        let now = SystemTime::now();
+        assert_eq!(clean_coverage(&target, &Policy::default(), now + 6 * day).units, 0, "usada há 6 dias: fica");
+        assert!(exists(own) && exists(shared));
+        assert_eq!(clean_coverage(&target, &Policy::default(), now + 8 * day).units, 2, "8 dias sem uso: sai");
+        assert!(!exists(own) && !exists(shared));
+        assert!(Index::load(&coverage).projects.is_empty(), "e o projeto sai do índice dela");
+
+        // O "Limpar a compilação deste projeto" também limpa a cobertura dele (o compartilhado
+        // fica, como na pasta de sempre).
+        index_with_units();
+        clean_project(&target, &app);
+        assert!(!exists(own) && exists(shared));
+        assert!(Index::load(&coverage).projects.is_empty());
+        let _ = std::fs::remove_dir_all(&target);
     }
 
     /// O espaço livre do disco da pasta (o da pasta temporária existe em qualquer máquina).

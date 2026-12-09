@@ -60,6 +60,8 @@ struct Run {
     copy: Vec<f64>,
     redraw: Vec<f64>,
     copied: usize,
+    /// Só as cópias da rolagem, sem pintar as áreas (Skia): onde vai o tempo da cópia.
+    moves_only: Vec<f64>,
     /// A fração da imagem pintada por passo, com a cópia e sem.
     area_copy: Vec<f64>,
     area_redraw: Vec<f64>,
@@ -99,6 +101,11 @@ fn skia(steps: usize, scale: f32) -> Run {
         let started = Instant::now();
         renderer.render_parts_to_pixels(&mut copy, w, h, scale, Color::WHITE, &moves, &areas, |c, a| ui.paint_regions(form, c, a));
         run.copy.push(started.elapsed().as_secs_f64() * 1000.0);
+        // Só as cópias (o `AYLIS_SCROLL_COPY=image` mede o caminho antigo, pela imagem do Skia).
+        let mut only = pixels.clone();
+        let started = Instant::now();
+        renderer.render_parts_to_pixels(&mut only, w, h, scale, Color::WHITE, &moves, &[], |_, _| {});
+        run.moves_only.push(started.elapsed().as_secs_f64() * 1000.0);
         // Sem a cópia: a origem e o destino de cada uma viram área.
         let FrameDamage::Parts { moves: none, areas: redraw_areas } = damage.without_moves() else { continue };
         run.area_redraw.push(fraction(&redraw_areas, FORM));
@@ -159,13 +166,14 @@ fn report(name: &str, scale: f32, steps: usize, run: &Run) {
         run.copied
     );
     println!(
-        "AYLIS_SCROLL_COPY renderer={name} scale={scale} steps={steps} full_ms={:.3} copy_ms={:.3} redraw_ms={:.3} copy_area={:.4} redraw_area={:.4} copied={}",
+        "AYLIS_SCROLL_COPY renderer={name} scale={scale} steps={steps} full_ms={:.3} copy_ms={:.3} redraw_ms={:.3} copy_area={:.4} redraw_area={:.4} copied={} moves_only_ms={:.3}",
         median(&run.full),
         median(&run.copy),
         median(&run.redraw),
         median(&run.area_copy),
         median(&run.area_redraw),
-        run.copied
+        run.copied,
+        median(&run.moves_only)
     );
 }
 

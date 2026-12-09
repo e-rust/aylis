@@ -130,7 +130,14 @@ impl App {
         let modifiers = self.modifiers;
         let pointer_event = |position: PointF, button, kind| PointerEvent { position, button, kind, modifiers, ..Default::default() };
         match event {
-            WindowEvent::ModifiersChanged(m) => self.modifiers = input::modifiers(m.state()),
+            WindowEvent::ModifiersChanged(m) => {
+                let m = input::modifiers(m.state());
+                // Num pedaço de um form em vários monitores, os zerados da perda do foco esperam
+                // saber se o foco só passou para outro pedaço (`span::HeldKeys`).
+                if !(self.windows[index].span.is_some() && self.held_keys.hold_modifiers(form, m)) {
+                    self.modifiers = m;
+                }
+            }
             WindowEvent::CursorMoved { position, .. } => {
                 // O ponto no form (num pedaço de um form em vários monitores, mais a origem dele).
                 let p = self.window_to_form(index, position.x, position.y, scale);
@@ -279,6 +286,13 @@ impl App {
             // ela e a confirmava sozinho). A soltura sintética, ao perder o foco, passa: quem
             // guarda as teclas apertadas fica sabendo que soltaram.
             WindowEvent::KeyboardInput { event, is_synthetic: true, .. } if input::is_pressed(event) => {}
+            // Num form em vários monitores, a soltura sintética espera o fim da volta do laço: se
+            // o foco só passou para outro pedaço, a tecla continua apertada (o Shift de um
+            // Shift+arrastar que clica em outro monitor).
+            WindowEvent::KeyboardInput { event, is_synthetic: true, .. } if self.windows[index].span.is_some() => {
+                let key = input::key_event(event, modifiers);
+                self.held_keys.hold_release(form, modifiers, key);
+            }
             // Celular: o "voltar" fecha o form de cima (um modal, uma tela aberta com show);
             // no principal, encerra (o Android volta para a tela anterior).
             WindowEvent::KeyboardInput { event, .. }
@@ -384,6 +398,9 @@ impl App {
                 let moved = self.deactivations.contains(&form);
                 if *focused {
                     self.deactivations.retain(|&f| f != form);
+                    if let Some(before) = self.held_keys.regained(form) {
+                        self.modifiers = before;
+                    }
                     if !moved {
                         self.ui.fire(form, "on_activate", &aylis_core::EventArgs::None);
                     }

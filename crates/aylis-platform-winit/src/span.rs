@@ -488,6 +488,18 @@ impl App {
     /// Os pedaços que perderam o foco: se nenhum pedaço do form ganhou (o foco não só passou
     /// de um monitor para o outro), o form perde.
     pub(crate) fn settle_deactivations(&mut self) {
+        // As soltas sintéticas do pedaço que perdeu o foco: com o foco ainda no form, não
+        // houve soltura (o Shift continua apertado); fora dele, saem como num form comum.
+        if let Some(held) = self.held_keys.settle()
+            && !self.windows.iter().any(|w| w.form == held.form && w.focused)
+        {
+            for key in held.releases {
+                self.ui.key_up(held.form, key);
+            }
+            if let Some(m) = held.modifiers {
+                self.modifiers = m;
+            }
+        }
         for form in std::mem::take(&mut self.deactivations) {
             if !self.windows.iter().any(|w| w.form == form && w.focused) {
                 self.ui.pointer_cancel(form);
@@ -589,4 +601,105 @@ impl FormWindow {
 fn place(window: &Window, rect: ScreenRect) {
     window.set_outer_position(PhysicalPosition::new(rect.x, rect.y));
     let _ = window.request_inner_size(PhysicalSize::new(rect.width, rect.height));
+}
+
+/// O teclado de um form em vários monitores enquanto o foco passa de um pedaço para outro.
+///
+/// Quem perde o foco recebe do sistema a soltura sintética das teclas apertadas e os
+/// modificadores zerados; quem ganha, o aperto sintético (descartado: não é tecla nova). Entre
+/// pedaços do mesmo form o foco não saiu do form: o Shift do arraste continua apertado. Então a
+/// soltura e os modificadores zerados esperam o fim da volta do laço (`settle_deactivations`):
+/// com o foco de volta ao form, somem; fora dele, saem como num form comum.
+#[derive(Default)]
+pub(crate) struct HeldKeys {
+    form: Option<ComponentId>,
+    /// Os modificadores de antes da perda (o pedaço novo continua com eles).
+    before: aylis_core::Modifiers,
+    releases: Vec<aylis_core::KeyEvent>,
+    /// O último `ModifiersChanged` segurado.
+    modifiers: Option<aylis_core::Modifiers>,
+}
+
+/// O que sai no fim da volta: as soltas e os modificadores do form que perdeu o foco.
+pub(crate) struct HeldRelease {
+    pub form: ComponentId,
+    pub releases: Vec<aylis_core::KeyEvent>,
+    pub modifiers: Option<aylis_core::Modifiers>,
+}
+
+impl HeldKeys {
+    /// Uma soltura sintética num pedaço do form: segura (`current`, os modificadores de agora).
+    pub(crate) fn hold_release(&mut self, form: ComponentId, current: aylis_core::Modifiers, key: aylis_core::KeyEvent) {
+        if self.form != Some(form) {
+            *self = Self { form: Some(form), before: current, ..Self::default() };
+        }
+        self.releases.push(key);
+    }
+
+    /// Os modificadores mudaram num pedaço do form: `true` se ficaram segurados (há soltura
+    /// segurada dele).
+    pub(crate) fn hold_modifiers(&mut self, form: ComponentId, modifiers: aylis_core::Modifiers) -> bool {
+        let held = self.form == Some(form);
+        if held {
+            self.modifiers = Some(modifiers);
+        }
+        held
+    }
+
+    /// Um pedaço do form ganhou o foco: a soltura segurada some, e os modificadores voltam aos
+    /// de antes (`None`: nada segurado deste form).
+    pub(crate) fn regained(&mut self, form: ComponentId) -> Option<aylis_core::Modifiers> {
+        if self.form != Some(form) {
+            return None;
+        }
+        let before = self.before;
+        *self = Self::default();
+        Some(before)
+    }
+
+    /// O fim da volta do laço: o que estava segurado.
+    pub(crate) fn settle(&mut self) -> Option<HeldRelease> {
+        let held = std::mem::take(self);
+        held.form.map(|form| HeldRelease { form, releases: held.releases, modifiers: held.modifiers })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aylis_core::{Key, KeyEvent, Modifiers};
+
+    fn shift() -> Modifiers {
+        Modifiers { shift: true, ..Default::default() }
+    }
+
+    /// O foco passa do pedaço da esquerda para o da direita com o Shift apertado (o clique em
+    /// outro monitor no meio de um Shift+arrastar): nada de soltura, e o Shift continua.
+    #[test]
+    fn the_focus_moving_between_pieces_keeps_the_shift() {
+        let form = ComponentId::from_u64(7);
+        let mut held = HeldKeys::default();
+        // O pedaço que perde: a soltura sintética, depois os modificadores zerados.
+        held.hold_release(form, shift(), KeyEvent { key: Key::Shift, ..Default::default() });
+        assert!(held.hold_modifiers(form, Modifiers::default()));
+        // O pedaço que ganha: o Shift de antes volta antes do clique.
+        assert_eq!(held.regained(form), Some(shift()));
+        assert!(held.settle().is_none(), "nada a entregar no fim da volta");
+    }
+
+    /// O foco sai do form (outro app): a soltura e os modificadores zerados saem no fim da volta.
+    #[test]
+    fn the_focus_leaving_the_form_delivers_the_release() {
+        let form = ComponentId::from_u64(7);
+        let other = ComponentId::from_u64(9);
+        let mut held = HeldKeys::default();
+        held.hold_release(form, shift(), KeyEvent { key: Key::Shift, ..Default::default() });
+        assert!(held.hold_modifiers(form, Modifiers::default()));
+        assert!(!held.hold_modifiers(other, shift()), "outro form não fica segurado");
+        assert_eq!(held.regained(other), None);
+        let out = held.settle().expect("a soltura sai");
+        assert_eq!(out.form, form);
+        assert_eq!(out.releases.len(), 1);
+        assert_eq!(out.modifiers, Some(Modifiers::default()));
+    }
 }

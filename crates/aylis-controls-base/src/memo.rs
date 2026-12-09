@@ -169,6 +169,16 @@ pub struct Memo {
     spell_key: u64,
     /// O trecho editado desde o último `assist` (em caracteres de agora): só ele é relido.
     spell_dirty: Option<(usize, usize)>,
+    /// Os pedaços de linha enorme que o corretor ainda vai ler (em caracteres de agora, em
+    /// ordem): a leitura inteira lê já só os à vista, e o resto vai aos poucos, a cada quadro
+    /// ([`Memo::spell_step`]).
+    spell_queue: std::collections::VecDeque<(usize, usize)>,
+    /// Onde terminou o último pedaço lido da fila: a chave do texto, o caractere e o byte
+    /// (o pedaço seguinte começa ali, sem contar a linha enorme desde o começo).
+    spell_cursor: Option<(u64, usize, usize)>,
+    /// A parte do texto pintada no último quadro (a chave do texto e os caracteres): o
+    /// corretor lê primeiro o que está nela.
+    spell_view: Cell<Option<(u64, usize, usize)>>,
     /// O texto inteiro para a busca por expressão, montado uma vez por versão do texto (só
     /// quando ele está em vários pedaços; com um só, a busca lê o pedaço emprestado).
     search_text: RefCell<(u64, Option<Rc<str>>)>,
@@ -201,6 +211,9 @@ pub struct Memo {
     /// Os textos apagados no fim das linhas (a partir de 1): quantas vezes o handler rodou e
     /// quanto levou ([`Memo::set_line_notes`]).
     line_notes: Vec<(usize, String)>,
+    /// A cobertura ou as notas andaram ou saíram com uma edição e o `on_line_marks_change`
+    /// ainda não disparou (veja `memo_marks.rs`).
+    line_marks_moved: bool,
     /// Marcadores (veja `memo_marks.rs`) e o texto da última vez (para eles acompanharem as
     /// linhas).
     bookmarks: Vec<marks::Bookmark>,
@@ -401,6 +414,9 @@ impl Default for Memo {
             misspelled: Vec::new(),
             spell_key: 0,
             spell_dirty: None,
+            spell_queue: std::collections::VecDeque::new(),
+            spell_cursor: None,
+            spell_view: Cell::new(None),
             search_text: RefCell::new((0, None)),
             completion: String::new(),
             spell_menu: None,
@@ -423,6 +439,7 @@ impl Default for Memo {
             exec_note: String::new(),
             line_marks: std::collections::HashMap::new(),
             line_notes: Vec::new(),
+            line_marks_moved: false,
             gutter_width: Cell::new(0.0),
             caret: 0,
             anchor: 0,
@@ -499,6 +516,69 @@ const SPELL_CHUNK: usize = 64 * 1024;
 
 /// Até quantos caracteres para cada lado do trecho editado o corretor relê (até o espaço).
 const SPELL_REACH: usize = 256;
+
+/// Quantos bytes da fila do corretor (os pedaços de linha enorme fora da vista) são lidos
+/// por quadro.
+const SPELL_STEP: usize = 4 * SPELL_CHUNK;
+
+/// As palavras erradas de `piece` (que começa no caractere `start_char` do texto), em
+/// caracteres do texto, em ordem.
+fn check_piece(engine: &mut dyn aylis_core::textassist::TextAssist, piece: &str, language: &str, start_char: usize) -> Vec<(usize, usize)> {
+    let mut found: Vec<(usize, usize)> = engine
+        .check(piece, language)
+        .into_iter()
+        .filter(|m| m.start <= m.end && piece.is_char_boundary(m.start) && piece.is_char_boundary(m.end))
+        .map(|m| (m.start, m.end))
+        .collect();
+    found.sort_unstable();
+    // Os bytes viram caracteres andando junto (em ordem, sem recontar do começo).
+    let (mut byte, mut chars) = (0usize, 0usize);
+    let mut to_chars = |target: usize| {
+        if target < byte {
+            (byte, chars) = (0, 0);
+        }
+        chars += piece[byte..target].chars().count();
+        byte = target;
+        chars
+    };
+    found
+        .into_iter()
+        .map(|(s, e)| {
+            let s = to_chars(s);
+            let e = to_chars(e);
+            (start_char + s, start_char + e)
+        })
+        .collect()
+}
+
+/// Onde o corretor corta um trecho de linha enorme: o fim (byte e caractere, contados do
+/// começo de `piece`) de cada pedaço. Cada pedaço tem pelo menos `limit` bytes e termina num
+/// limite de bloco da pintura ([`BLOCK`] caracteres contados do começo da linha; `piece`
+/// começa no caractere `first_char` dela), ajustado ao espaço mais perto dentro de um bloco
+/// para não partir palavra (sem espaço perto, no próprio limite). O último vai até o fim.
+fn spell_cuts(piece: &str, first_char: usize, limit: usize) -> Vec<(usize, usize)> {
+    let mut cuts = Vec::new();
+    let (mut start, mut chars) = (0usize, 0usize);
+    for (b, _) in piece.char_indices() {
+        if b >= start + limit.max(1) && (first_char + chars) % BLOCK == 0 {
+            // O espaço mais perto: para trás (corta depois dele) ou para a frente.
+            let back = piece[..b].char_indices().rev().take(BLOCK).enumerate().find(|(_, (_, c))| c.is_whitespace()).map(|(k, (i, c))| (k, i + c.len_utf8(), chars - k));
+            let ahead = piece[b..].char_indices().take(BLOCK).enumerate().find(|(_, (_, c))| c.is_whitespace()).map(|(k, (i, c))| (k + 1, b + i + c.len_utf8(), chars + k + 1));
+            let cut = match (back, ahead) {
+                (Some(x), Some(y)) => if y.0 < x.0 { y } else { x },
+                (Some(x), None) | (None, Some(x)) => x,
+                (None, None) => (0, b, chars),
+            };
+            if cut.1 > start && cut.1 < piece.len() {
+                cuts.push((cut.1, cut.2));
+                start = cut.1;
+            }
+        }
+        chars += 1;
+    }
+    cuts.push((piece.len(), chars));
+    cuts
+}
 
 /// Quantos caracteres antes do cursor vão de contexto para o autocompletar.
 const AUTOCOMPLETE_CONTEXT: usize = 1000;
@@ -1360,7 +1440,8 @@ impl Memo {
         let line_end = |i: usize| table.get(i + 1).map_or(self.text.len(), |next| next.1 - 1);
         let new_nl = new.bytes().filter(|&c| c == b'\n').count();
         // As linhas de antes do trecho (os marcadores comparam com as de depois).
-        let marks = !self.bookmarks.is_empty() && self.marks_key.get() == old_key && new_nl != lb - la;
+        // A cobertura e as notas também com o mesmo número de linhas: a linha editada perde a marca.
+        let marks = self.marks_key.get() == old_key && ((!self.bookmarks.is_empty() && new_nl != lb - la) || self.has_line_marks());
         let old_local = marks.then(|| self.text.slice(table.at(la).1, line_end(lb)).into_owned());
         drop(table);
         let removed = self.text.slice(a, b).into_owned();
@@ -1457,7 +1538,7 @@ impl Memo {
             let suffix = old_l.iter().rev().zip(new_l.iter().rev()).take(max_suffix).take_while(|(x, y)| x == y).count();
             self.move_marks(la + prefix, lb + 1 - suffix, la + new_l.len() - suffix, table.len());
         }
-        if !self.bookmarks.is_empty() && self.marks_key.get() == old_key {
+        if self.has_marks() && self.marks_key.get() == old_key {
             self.marks_text.replace(a, b, new);
             self.marks_key.set(new_key);
         }
@@ -1645,7 +1726,9 @@ impl Memo {
         // Digitando, a dica do mouse some.
         self.tip = None;
         self.shift_bookmarks();
+        self.fire_line_marks_change(ctx);
         self.assist(ctx.ui, true);
+        self.spell_later(ctx);
         // Crescendo com o texto: o layout mede de novo antes da próxima pintura.
         if self.base.auto_size() {
             ctx.invalidate();
@@ -1664,6 +1747,7 @@ impl Memo {
             self.misspelled.clear();
             self.spell_key = 0;
             self.spell_dirty = None;
+            self.spell_queue.clear();
             return;
         };
         let caret = self.caret;
@@ -1674,7 +1758,12 @@ impl Memo {
             let key = self.text_key();
             let dirty = self.spell_dirty.take();
             if !typing || self.spell_key != key {
-                self.misspelled = self.check_range(engine.as_mut(), 0, self.len());
+                // A linha enorme em pedaços: já só os à vista, o resto pela fila.
+                let now = self.spell_visible(key);
+                let (found, later) = self.check_pieces(engine.as_mut(), 0, self.len(), Some(now));
+                self.misspelled = found;
+                self.spell_queue = later;
+                self.spell_cursor = None;
             } else if let Some((a, b)) = dirty {
                 let (from, to) = self.spell_region(a, b);
                 let fresh = self.check_range(engine.as_mut(), from, to);
@@ -1691,6 +1780,7 @@ impl Memo {
             self.misspelled.clear();
             self.spell_key = 0;
             self.spell_dirty = None;
+            self.spell_queue.clear();
         }
         // No fim de uma palavra (o que vem depois não é letra), sem seleção.
         let next = self.char_at(caret);
@@ -1718,11 +1808,21 @@ impl Memo {
     /// inteira), emprestados da *piece table* quando cabem num pedaço: o texto todo não é
     /// montado.
     fn check_range(&self, engine: &mut dyn aylis_core::textassist::TextAssist, from: usize, to: usize) -> Vec<(usize, usize)> {
+        self.check_pieces(engine, from, to, None).0
+    }
+
+    /// Como [`check_range`](Self::check_range), com a linha enorme (maior que
+    /// [`SPELL_CHUNK`]) em pedaços nos limites dos blocos da pintura, ajustados ao espaço mais
+    /// perto ([`spell_cuts`]). Com `now`, só os pedaços que tocam esses caracteres são lidos;
+    /// os outros saem na segunda lista, em ordem, para a fila do corretor. Antes, a primeira
+    /// leitura passava a linha inteira ao motor (50 MB de uma vez).
+    fn check_pieces(&self, engine: &mut dyn aylis_core::textassist::TextAssist, from: usize, to: usize, now: Option<(usize, usize)>) -> (Vec<(usize, usize)>, std::collections::VecDeque<(usize, usize)>) {
         let (from, to) = (from.min(self.len()), to.min(self.len()));
         let table = self.lines_of(self.text_key());
         let line_of = |c: usize| table.partition_point(|&(s, _)| s <= c).saturating_sub(1);
         let (first, last) = (line_of(from), line_of(to));
         let mut out = Vec::new();
+        let mut later = std::collections::VecDeque::new();
         let mut line = first;
         while line <= last {
             // O começo do trecho: o `from` na primeira linha, o começo da linha nas outras.
@@ -1736,31 +1836,68 @@ impl Memo {
             let end_byte = if end_line == last { self.byte_at(to) } else { table.at(end_line + 1).1 - 1 };
             let piece = self.text.slice(start_byte, end_byte.max(start_byte));
             let piece: &str = &piece;
-            let mut found: Vec<(usize, usize)> = engine
-                .check(piece, &self.language)
-                .into_iter()
-                .filter(|m| m.start <= m.end && piece.is_char_boundary(m.start) && piece.is_char_boundary(m.end))
-                .map(|m| (m.start, m.end))
-                .collect();
-            found.sort_unstable();
-            // Os bytes viram caracteres andando junto (em ordem, sem recontar do começo).
-            let (mut byte, mut chars) = (0usize, 0usize);
-            let mut to_chars = |target: usize| {
-                if target < byte {
-                    (byte, chars) = (0, 0);
+            if end_line == line && piece.len() > SPELL_CHUNK {
+                // Uma linha enorme: em pedaços, contados do começo dela (os blocos da pintura).
+                let (mut b0, mut c0) = (0usize, 0usize);
+                for (b1, c1) in spell_cuts(piece, start_char - table.at(line).0, SPELL_CHUNK) {
+                    let (a, z) = (start_char + c0, start_char + c1);
+                    if now.is_none_or(|(va, vb)| z >= va && a <= vb) {
+                        out.extend(check_piece(engine, &piece[b0..b1], &self.language, a));
+                    } else {
+                        later.push_back((a, z));
+                    }
+                    (b0, c0) = (b1, c1);
                 }
-                chars += piece[byte..target].chars().count();
-                byte = target;
-                chars
-            };
-            for (s, e) in found {
-                let s = to_chars(s);
-                let e = to_chars(e);
-                out.push((start_char + s, start_char + e));
+            } else {
+                out.extend(check_piece(engine, piece, &self.language, start_char));
             }
             line = end_line + 1;
         }
-        out
+        (out, later)
+    }
+
+    /// Os caracteres que o corretor lê primeiro: os pintados no último quadro (do mesmo
+    /// texto); sem eles, os em volta do cursor.
+    fn spell_visible(&self, key: u64) -> (usize, usize) {
+        match self.spell_view.get() {
+            Some((k, a, b)) if k == key => (a, b),
+            _ => (self.caret.saturating_sub(SPELL_CHUNK / 2), self.caret + SPELL_CHUNK / 2),
+        }
+    }
+
+    /// Lê os pedaços da fila do corretor até [`SPELL_STEP`] bytes (um quadro), juntando as
+    /// palavras erradas na ordem. Devolve se ainda falta.
+    pub(crate) fn spell_step(&mut self, ui: &mut aylis_core::Ui) -> bool {
+        if self.spell_queue.is_empty() {
+            return false;
+        }
+        let key = self.text_key();
+        let engine = ui.services_mut().text_assist.as_mut();
+        let Some(engine) = engine.filter(|_| self.spellcheck && !self.read_only && self.spell_key == key) else {
+            self.spell_queue.clear();
+            return false;
+        };
+        let len = self.len();
+        let mut budget = SPELL_STEP;
+        while budget > 0 {
+            let Some((a, b)) = self.spell_queue.pop_front() else { break };
+            let (a, b) = (a.min(len), b.min(len));
+            if a >= b {
+                continue;
+            }
+            let start_byte = match self.spell_cursor {
+                Some((k, c, byte)) if k == key && c == a => byte,
+                _ => self.byte_at(a),
+            };
+            let end_byte = self.text.advance_chars(start_byte, b - a);
+            let found = check_piece(engine.as_mut(), &self.text.slice(start_byte, end_byte), &self.language, a);
+            budget = budget.saturating_sub((end_byte - start_byte).max(1));
+            self.spell_cursor = Some((key, b, end_byte));
+            self.misspelled.retain(|&(s, e)| e <= a || s >= b);
+            let at = self.misspelled.partition_point(|&(s, _)| s < a);
+            self.misspelled.splice(at..at, found);
+        }
+        !self.spell_queue.is_empty()
     }
 
     /// O trecho que o corretor relê depois de editar `a..b`: até o espaço (ou a quebra) antes
@@ -1789,6 +1926,10 @@ impl Memo {
         self.misspelled.retain(|&(s, e)| e < start || s > end);
         for m in &mut self.misspelled {
             *m = (map(m.0), map(m.1));
+        }
+        // Os pedaços ainda na fila andam junto (o que cair na edição é relido por ela).
+        for q in &mut self.spell_queue {
+            *q = (map(q.0), map(q.1));
         }
         self.spell_dirty = Some(match self.spell_dirty {
             Some((a, b)) => (map(a).min(start), map(b).max(new_end)),
@@ -2044,10 +2185,13 @@ impl Memo {
     }
 
     /// As marcas da calha (linha a partir de 1): uma faixa fina na beirada, da cor de quem
-    /// rodou ou não (o "Executar com cobertura" da IDE). Vazio tira todas. As linhas não
-    /// acompanham a edição: quem marca refaz depois de executar de novo.
+    /// rodou ou não (o "Executar com cobertura" da IDE). Vazio tira todas. Andam com as linhas
+    /// inseridas e apagadas como os marcadores, e a linha editada perde a sua
+    /// (`on_line_marks_change` avisa; veja `memo_marks.rs`).
     pub fn set_line_marks(&mut self, marks: impl IntoIterator<Item = (usize, LineMark)>) {
+        self.before_line_marks();
         self.line_marks = marks.into_iter().collect();
+        self.after_line_marks();
     }
 
     pub fn line_mark(&self, line: usize) -> Option<LineMark> {
@@ -2055,9 +2199,12 @@ impl Memo {
     }
 
     /// Textos apagados no fim das linhas (a partir de 1), como a nota do depurador: a IDE põe
-    /// ao lado de cada handler quantas vezes rodou e o tempo. Vazio tira todos.
+    /// ao lado de cada handler quantas vezes rodou e o tempo. Vazio tira todos. Andam com as
+    /// linhas como a cobertura ([`Memo::set_line_marks`]).
     pub fn set_line_notes(&mut self, notes: Vec<(usize, String)>) {
+        self.before_line_marks();
         self.line_notes = notes;
+        self.after_line_marks();
     }
 
     pub fn line_notes(&self) -> &[(usize, String)] {
@@ -2512,6 +2659,7 @@ impl Component for Memo {
         // Texto vindo do form, do banco ou do código: sublinha já (sem sugerir).
         if matches!(name, "text" | "spellcheck" | "language") {
             self.assist(ctx.ui, false);
+            self.spell_later(ctx);
             ctx.repaint();
         }
     }
@@ -2587,7 +2735,8 @@ impl MemoProps for Memo {
         caret_width: f32 => "Caret",
         caret_style: crate::CaretStyle => "Caret",
         caret_blink: u32 as Duration => "Caret";
-        events: on_change: String, on_caret_move: (), on_gutter_click: i64, on_bookmarks_change: (), on_paste: String,
+        events: on_change: String, on_caret_move: (), on_gutter_click: i64, on_bookmarks_change: (), on_line_marks_change: (),
+            on_paste: String,
             on_suggest: String, on_suggestion_pick: SuggestionPick;
         computed: sel_start: usize => sel_start / set_sel_start,
             sel_length: usize => sel_length / set_sel_length,
@@ -2807,7 +2956,27 @@ impl aylis_core::LayoutHooks for Memo {
 
 impl aylis_core::Timed for Memo {
     /// Um passo do deslize da roda, no tempo do quadro (acompanha o monitor, sem degraus).
+    /// E os pedaços de linha enorme que o corretor ainda vai ler (um tanto por quadro).
     fn frame(&mut self, ctx: &mut EventCtx<'_>) -> bool {
+        let spelling = !self.spell_queue.is_empty() && {
+            let more = self.spell_step(ctx.ui);
+            ctx.repaint();
+            more
+        };
+        self.glide_frame(ctx) || spelling
+    }
+}
+
+impl Memo {
+    /// Sobrou fila para o corretor: os quadros seguintes a leem ([`Memo::spell_step`]).
+    fn spell_later(&self, ctx: &mut EventCtx<'_>) {
+        if !self.spell_queue.is_empty() {
+            ctx.ui.request_frames(ctx.id);
+        }
+    }
+
+    /// Um passo do deslize da roda (devolve se ainda anda).
+    fn glide_frame(&mut self, ctx: &mut EventCtx<'_>) -> bool {
         let Some(glide) = self.glide.get() else { return false };
         let (y, done) = glide.position(ctx.ui.time());
         let mut s = self.scroll.get();
@@ -3148,24 +3317,43 @@ impl Memo {
             let y = inner.y + caret_y - scroll.y;
             canvas.fill_rect(RectF::new(inner.x, y, inner.width, lh), 0.0, &Brush::Solid(ct.map_or(style.color.with_opacity(0.05), |t| t.line_highlight())));
         }
+        // A parte do texto pintada (para o corretor ler primeiro o que está à vista).
+        let mut seen: Option<(usize, usize)> = None;
         for (i, row) in (first..).zip(rows.iter_from(first)).take(shown) {
             let y = inner.y + i as f32 * lh - scroll.y;
+            let row_text = self.slice(row.start, row.end);
             // A linha enorme alinhada à esquerda: sem medir a linha inteira, e o texto só da
-            // parte à vista (veja `visible_part`).
-            let long = leading && !trim && !row.folded && row.end - row.start > LONG_ROW;
-            let row_width = if long { 0.0 } else { width_of(canvas, row.start, row.end) };
-            let x = inner.x - scroll.x + self.shift(row_width);
-            // Os blocos da linha enorme (guardados entre os quadros), com os à vista medidos.
-            let blocks = long.then(|| {
+            // parte à vista (veja `visible_part`). Com o `trimming` (sem foco), também pelos
+            // blocos: a linha é cortada logo depois da largura antes de ir ao `draw_text`.
+            let huge = (leading || trim) && !row.folded && row.end - row.start > LONG_ROW;
+            let long = huge && !trim;
+            // Os blocos da linha enorme (guardados entre os quadros), com os à vista medidos. A
+            // linha enorme não tem folga para o alinhamento: começa no x da rolagem.
+            let blocks = huge.then(|| {
                 let mut measure = |s: &str| canvas.measure_text(&expand_tabs(s), &text_style).width;
-                self.visible_blocks(key, row.start, font_key(&text_style), &self.slice(row.start, row.end), x, (inner.x, inner.right()), &mut measure)
+                self.visible_blocks(key, row.start, font_key(&text_style), &row_text, inner.x - scroll.x, (inner.x, inner.right()), &mut measure)
             });
+            let row_width = match blocks.as_deref() {
+                _ if long => 0.0,
+                Some(b) => b.last().map_or(0.0, |b| b.2),
+                None => width_of(canvas, row.start, row.end),
+            };
+            let x = inner.x - scroll.x + self.shift(row_width);
+            // O x de um caractere da linha: na enorme, pela soma dos blocos, medindo só o
+            // pedaço do bloco da ponta (antes, a seleção media desde o começo da linha).
+            let row_x = |canvas: &mut dyn Canvas, index: usize| -> f32 {
+                let index = index.clamp(row.start, row.end);
+                match blocks.as_deref() {
+                    Some(b) => x_of_char(b, &row_text, index - row.start, &mut |s: &str| canvas.measure_text(&expand_tabs(s), &text_style).width),
+                    None => width_of(canvas, row.start, index),
+                }
+            };
             let mut selected_rect = None;
             // Com o menu de texto aberto (ele tem o foco), a seleção continua à vista.
             if (focused || self.menu_open || self.keep_selection) && self.has_selection() && sel_b > row.start && sel_a <= row.end {
-                let from = width_of(canvas, row.start, sel_a.max(row.start));
+                let from = row_x(canvas, sel_a);
                 let to_index = sel_b.min(row.end);
-                let mut to = width_of(canvas, row.start, to_index);
+                let mut to = row_x(canvas, to_index);
                 if sel_b > row.end {
                     to += 6.0; // a seleção continua na linha de baixo
                 }
@@ -3178,8 +3366,8 @@ impl Memo {
                 for &(ea, ec) in &self.extra {
                     let (a, b) = (ea.min(ec), ea.max(ec));
                     if a != b && b > row.start && a <= row.end {
-                        let from = width_of(canvas, row.start, a.max(row.start));
-                        let mut to = width_of(canvas, row.start, b.min(row.end));
+                        let from = row_x(canvas, a);
+                        let mut to = row_x(canvas, b);
                         if b > row.end {
                             to += 6.0;
                         }
@@ -3199,16 +3387,17 @@ impl Memo {
             }
             // As marcas da linha enorme só na parte à vista (a palavra do cursor aparece
             // milhares de vezes num JSON minificado, e cada marca mede o começo da linha).
-            let window = if long {
-                let (_, from, _, _, to) = visible_part(blocks.as_deref().map_or(&[][..], |b| &b[..]), x, inner.x, inner.right());
+            let window = if let Some(b) = blocks.as_deref() {
+                let (_, from, _, _, to) = visible_part(b, x, inner.x, inner.right());
                 (row.start + from, row.start + to)
             } else {
                 (row.start, row.end)
             };
-            let row_text = self.slice(row.start, row.end);
+            seen = Some(seen.map_or(window, |(a, b)| (a.min(window.0), b.max(window.1))));
             let marks_line = blocks.as_ref().map(|b| (&b[..], row_text.as_ref()));
             self.paint_row_marks(canvas, ctx, &text_style, (row.start, row.end), window, marks_line, x, y, lh, &occurrences, brackets, (&mark_look, &marked, &words));
-            let line = expand_tabs(&row_text).into_owned();
+            // Sem cópia (a linha enorme tinha os megabytes copiados a cada quadro).
+            let line = expand_tabs(&row_text);
             if line.is_empty() {
                 continue;
             }
@@ -3221,7 +3410,7 @@ impl Memo {
                     .filter(|&&(a, b)| b > row.start && a < row.end && b > window.0 && a < window.1)
                     .map(|&(a, b)| {
                         let (a, b) = (a.max(row.start), b.min(row.end));
-                        (x + width_of(canvas, row.start, a), x + width_of(canvas, row.start, b), a, b)
+                        (x + row_x(canvas, a), x + row_x(canvas, b), a, b)
                     })
                     .collect()
             } else {
@@ -3302,7 +3491,18 @@ impl Memo {
                 let mut ts = text_style.clone();
                 ts.trimming = self.trimming;
                 ts.h_align = self.h_align;
-                canvas.draw_text(&line, RectF::new(inner.x, y, inner.width, lh), &ts);
+                // A linha enorme vai cortada no bloco que passa da largura, mais um de folga: o
+                // `draw_text` mede e corta só o que pode aparecer (antes, a linha inteira).
+                let cut_text;
+                let shown: &str = match blocks.as_deref().filter(|b| !b.is_empty()) {
+                    Some(b) => {
+                        let i = (b.partition_point(|k| k.2 <= inner.width) + 1).min(b.len() - 1);
+                        cut_text = expand_tabs(&row_text[..b[i].0]);
+                        &cut_text
+                    }
+                    None => &line,
+                };
+                canvas.draw_text(shown, RectF::new(inner.x, y, inner.width, lh), &ts);
             } else if long {
                 let raw = self.slice(row.start, row.end);
                 let (from, _, at, to, _) = visible_part(blocks.as_deref().map_or(&[][..], |b| &b[..]), x, inner.x, inner.right());
@@ -3346,20 +3546,35 @@ impl Memo {
                 canvas.clip_rect(rect);
                 let mut ts = text_style.clone();
                 ts.color = color;
-                canvas.draw_text(&line, RectF::new(x, y, row_width + 8.0, lh), &ts);
+                // Na linha enorme, só a parte à vista.
+                match blocks.as_deref() {
+                    Some(b) => {
+                        let (from, _, at, to, _) = visible_part(b, x, inner.x, inner.right());
+                        let part = expand_tabs(&row_text[from..to]);
+                        let w = canvas.measure_text(&part, &ts).width;
+                        canvas.draw_text(&part, RectF::new(at, y, w + 8.0, lh), &ts);
+                    }
+                    None => canvas.draw_text(&line, RectF::new(x, y, row_width + 8.0, lh), &ts),
+                }
                 canvas.restore();
             }
-            // Palavras erradas desta linha: o sublinhado ondulado.
+            // Palavras erradas desta linha: o sublinhado ondulado (na linha enorme, só as da
+            // parte à vista).
             let wave = Stroke::new(ctx.theme.color("danger"), 1.2);
-            for &(a, b) in &self.misspelled {
-                if b <= row.start || a >= row.end {
+            let (wa, wb) = if blocks.is_some() { window } else { (row.start, row.end) };
+            for &(a, b) in &self.misspelled[self.misspelled.partition_point(|&(_, e)| e <= row.start)..] {
+                if a >= row.end {
+                    break;
+                }
+                if b <= row.start || b < wa || a > wb {
                     continue;
                 }
-                let x1 = x + width_of(canvas, row.start, a.max(row.start));
-                let x2 = x + width_of(canvas, row.start, b.min(row.end));
+                let x1 = x + row_x(canvas, a);
+                let x2 = x + row_x(canvas, b);
                 crate::edit::draw_wave(canvas, x1, x2, y + lh - 3.0, &wave);
             }
         }
+        self.spell_view.set(seen.map(|(a, b)| (key, a, b)));
         // A palavra sugerida, apagada, depois do cursor.
         if focused && !self.completion.is_empty() {
             let mut ghost = text_style.clone();
@@ -3407,7 +3622,15 @@ impl Memo {
                 let mut at = |i: usize| {
                     let r = Self::row_of(&rows, i);
                     let row = rows.at(r);
-                    let x = inner.x - scroll.x + width_of(canvas, row.start, i.max(row.start).min(row.end)) + self.shift(width_of(canvas, row.start, row.end));
+                    // Na linha enorme, pelos blocos (sem medir desde o começo dela).
+                    let x = if leading && !row.folded && row.end - row.start > LONG_ROW {
+                        let line = self.slice(row.start, row.end);
+                        let mut measure = |s: &str| canvas.measure_text(&expand_tabs(s), &text_style).width;
+                        let blocks = self.blocks_of(key, row.start, font_key(&text_style), &line, &mut measure);
+                        inner.x - scroll.x + x_of_char(&blocks, &line, i.clamp(row.start, row.end) - row.start, &mut measure)
+                    } else {
+                        inner.x - scroll.x + width_of(canvas, row.start, i.max(row.start).min(row.end)) + self.shift(width_of(canvas, row.start, row.end))
+                    };
                     let bottom = inner.y + (r + 1) as f32 * lh - scroll.y;
                     let shown = bottom > inner.y && bottom <= inner.bottom() + 1.0 && x >= inner.x - 1.0 && x <= inner.right() + 1.0;
                     (x, bottom, shown)
@@ -3794,5 +4017,167 @@ mod long_line_tests {
         let line = "W".repeat(MEASURE_NOW / 2);
         let blocks = m.blocks_of(1, 0, 7, &line, &mut |s: &str| s.chars().count() as f32 * 12.0);
         assert_eq!(blocks.last().unwrap().2, (MEASURE_NOW / 2) as f32 * 12.0);
+    }
+
+    /// Um canvas que conta os caracteres medidos e guarda o maior texto desenhado e os
+    /// retângulos pintados (a medida falsa: 0,55 do tamanho da fonte por caractere).
+    #[derive(Default)]
+    struct Counting {
+        measured: usize,
+        longest_draw: usize,
+        fills: Vec<RectF>,
+    }
+
+    impl Canvas for Counting {
+        fn save(&mut self) {}
+        fn restore(&mut self) {}
+        fn translate(&mut self, _: f32, _: f32) {}
+        fn scale(&mut self, _: f32, _: f32) {}
+        fn rotate(&mut self, _: f32) {}
+        fn clip_rect(&mut self, _: RectF) {}
+        fn save_layer(&mut self, _: f32) {}
+        fn fill_rect(&mut self, rect: RectF, _: f32, _: &Brush) {
+            self.fills.push(rect);
+        }
+        fn stroke_rect(&mut self, _: RectF, _: f32, _: &Stroke) {}
+        fn fill_ellipse(&mut self, _: RectF, _: &Brush) {}
+        fn stroke_ellipse(&mut self, _: RectF, _: &Stroke) {}
+        fn draw_line(&mut self, _: PointF, _: PointF, _: &Stroke) {}
+        fn draw_text(&mut self, text: &str, _: RectF, _: &TextStyle) {
+            self.longest_draw = self.longest_draw.max(text.chars().count());
+        }
+        fn measure_text(&mut self, text: &str, style: &TextStyle) -> aylis_core::SizeF {
+            let n = text.chars().count();
+            self.measured += n;
+            aylis_core::SizeF::new(n as f32 * style.font.size * 0.55, style.font.size * 1.3)
+        }
+    }
+
+    /// Um form com um `Memo` de 300 × 120 com `text`.
+    fn form_with(text: &str) -> (aylis_core::Ui, aylis_core::ComponentId, aylis_core::ComponentId) {
+        let mut ui = aylis_core::Ui::new();
+        let form = ui.add_root(crate::Form::new("f", 500.0, 400.0));
+        ui.show(form).unwrap();
+        let m = ui.add(Memo::new(text), form);
+        ui.control_mut(m).unwrap().set_rect(10.0, 10.0, 300.0, 120.0);
+        ui.layout();
+        (ui, form, m)
+    }
+
+    /// Uma linha de `n` caracteres, com palavras de 7 letras e um espaço.
+    fn words_line(n: usize) -> String {
+        "palavra ".repeat(n / 8 + 1).chars().take(n).collect()
+    }
+
+    /// Sem foco e com o `trimming` (o padrão), a linha enorme é cortada pelos blocos antes do
+    /// `draw_text` (08/12): antes, ela era medida e desenhada inteira (1 milhão de caracteres
+    /// por quadro).
+    #[test]
+    fn a_trimmed_huge_line_is_cut_by_the_blocks() {
+        let (mut ui, form, m) = form_with(&words_line(1_000_000));
+        assert!(!ui.get::<Memo>(m).unwrap().wrap);
+        assert_ne!(ui.get::<Memo>(m).unwrap().trimming, Trimming::None);
+        let mut canvas = Counting::default();
+        ui.paint(form, &mut canvas);
+        assert!(canvas.measured < 20_000, "mediu {} caracteres", canvas.measured);
+        assert!(canvas.longest_draw > 0, "o texto foi desenhado");
+        assert!(canvas.longest_draw < 2_000, "desenhou {} caracteres (a largura e um bloco de folga)", canvas.longest_draw);
+    }
+
+    /// A seleção numa linha enorme (08/12): o x das pontas vem da soma dos blocos, e só o
+    /// pedaço do bloco da ponta é medido (antes, desde o começo da linha).
+    #[test]
+    fn the_selection_in_a_huge_line_is_measured_by_the_blocks() {
+        let (mut ui, form, m) = form_with(&words_line(1_000_000));
+        ui.set_focus(m);
+        {
+            let memo = ui.get_mut::<Memo>(m).unwrap();
+            memo.anchor = 10;
+            memo.caret = 999_000;
+        }
+        // O primeiro quadro rola até o cursor; o segundo é o que conta.
+        ui.paint(form, &mut Counting::default());
+        let mut canvas = Counting::default();
+        ui.paint(form, &mut canvas);
+        assert!(canvas.measured < 20_000, "mediu {} caracteres", canvas.measured);
+        let unit = ui.get::<Memo>(m).unwrap().text_style.borrow().font.size * 0.55;
+        let expected = (999_000 - 10) as f32 * unit;
+        assert!(
+            canvas.fills.iter().any(|r| ((r.width - expected) / expected).abs() < 1e-3),
+            "a seleção com a largura certa ({expected}): {:?}",
+            canvas.fills.iter().filter(|r| r.width > 1000.0).collect::<Vec<_>>()
+        );
+    }
+
+    /// O motor de lista de palavras, contando os bytes que recebe.
+    struct CountingAssist {
+        inner: aylis_core::textassist::WordList,
+        checked: std::rc::Rc<Cell<usize>>,
+    }
+
+    impl aylis_core::textassist::TextAssist for CountingAssist {
+        fn check(&mut self, text: &str, language: &str) -> Vec<aylis_core::textassist::Misspelling> {
+            self.checked.set(self.checked.get() + text.len());
+            aylis_core::textassist::TextAssist::check(&mut self.inner, text, language)
+        }
+        fn suggest(&mut self, word: &str, language: &str) -> Vec<String> {
+            aylis_core::textassist::TextAssist::suggest(&mut self.inner, word, language)
+        }
+        fn complete(&mut self, before: &str, language: &str) -> Vec<String> {
+            aylis_core::textassist::TextAssist::complete(&mut self.inner, before, language)
+        }
+    }
+
+    /// A primeira leitura do corretor numa linha enorme (08/12): só os pedaços à vista vão
+    /// ao motor na hora (antes, a linha inteira), e o resto vem pela fila, um tanto por
+    /// quadro, com o mesmo resultado da leitura inteira e sem partir palavras.
+    #[test]
+    fn the_first_spell_check_of_a_huge_line_reads_the_visible_pieces_first() {
+        let n = 1_000_000;
+        let line: String = "alfa zzerro ".repeat(n / 12);
+        let checked = std::rc::Rc::new(Cell::new(0usize));
+        let mut ui = aylis_core::Ui::new();
+        ui.services_mut().text_assist = Some(Box::new(CountingAssist { inner: aylis_core::textassist::WordList::new(["alfa"]), checked: checked.clone() }));
+        let mut m = Memo::new(line.as_str());
+        m.spellcheck = true;
+        m.caret = 0;
+        m.anchor = 0;
+        m.assist(&mut ui, false);
+        assert!(checked.get() <= 3 * SPELL_CHUNK, "a primeira leitura passou {} bytes de {}", checked.get(), line.len());
+        assert!(!m.spell_queue.is_empty(), "o resto ficou para depois");
+        let first = m.misspelled.len();
+        assert!(first > 0 && first < n / 12);
+
+        // Os quadros seguintes leem o resto.
+        let mut steps = 0;
+        while m.spell_step(&mut ui) {
+            steps += 1;
+            assert!(steps < 10_000);
+        }
+        assert!(steps > 1, "em vários quadros");
+        assert_eq!(checked.get(), line.len(), "cada byte lido uma vez");
+        // Uma marca por "zzerro": nenhum pedaço partiu uma palavra.
+        assert_eq!(m.misspelled.len(), n / 12);
+        assert!(m.misspelled.windows(2).all(|w| w[0].1 <= w[1].0), "em ordem");
+        assert_eq!(m.misspelled[0], (5, 11));
+    }
+
+    /// Os cortes do corretor caem num limite de bloco ajustado ao espaço mais perto, e sem
+    /// espaço por perto, no próprio limite.
+    #[test]
+    fn spell_cuts_follow_the_blocks_and_the_spaces() {
+        let text = "abcdefg ".repeat(1000);
+        let cuts = spell_cuts(&text, 0, 1000);
+        assert_eq!(cuts.last(), Some(&(text.len(), 8000)));
+        for w in cuts.windows(2) {
+            assert!(w[1].0 - w[0].0 >= 1000 - BLOCK);
+        }
+        for &(b, c) in &cuts[..cuts.len() - 1] {
+            assert_eq!(&text[b - 1..b], " ", "corta depois de um espaço");
+            assert!((c % BLOCK).min(BLOCK - c % BLOCK) <= 8, "perto do limite de um bloco: {c}");
+        }
+        let solid = "x".repeat(3000);
+        let cuts = spell_cuts(&solid, 0, 1000);
+        assert_eq!(cuts, vec![(1024, 1024), (2048, 2048), (3000, 3000)]);
     }
 }

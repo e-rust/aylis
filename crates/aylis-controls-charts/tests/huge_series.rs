@@ -259,8 +259,10 @@ fn a_huge_scatter_draws_one_marker_per_cell() {
 }
 
 /// Os empilhados e a linha no eixo de números do misto com dispersão (07/12), com `n` pontos
-/// por série: `empilhada_area` e `empilhada_barras` (três séries do sinal) e `misto_numerico`
-/// (a linha com o `x` de cada ponto, em ordem, e uma dispersão de 200 pontos por cima).
+/// por série: `empilhada_area` e `empilhada_barras` (três séries do sinal), `misto_numerico`
+/// (a linha com o `x` de cada ponto, em ordem, e uma dispersão de 200 pontos por cima) e
+/// `misto_laco` (08/12: a linha em laço, uma curva de Lissajous com o `x` indo e voltando, e a
+/// mesma dispersão).
 fn third_chart(case: &str, n: usize) -> (Ui, ComponentId) {
     use aylis_controls_charts::{PointStyle, SeriesKind};
     let mut ui = Ui::new();
@@ -279,6 +281,11 @@ fn third_chart(case: &str, n: usize) -> (Ui, ComponentId) {
         let mut line = Series::points("sensor", &line).with_kind(SeriesKind::Line);
         line.point = PointStyle::None;
         let dots: Vec<(f64, f64)> = (0..200).map(|k| (k as f64 * n as f64 / 400.0, (k % 17) as f64)).collect();
+        vec![line, Series::points("amostras", &dots).with_kind(SeriesKind::Scatter)]
+    } else if case == "misto_laco" {
+        let mut line = Series::points("laco", &lissajous(n)).with_kind(SeriesKind::Line);
+        line.point = PointStyle::None;
+        let dots: Vec<(f64, f64)> = (0..200).map(|k| ((k as f64 / 100.0 - 1.0) * 1000.0, (k % 17) as f64 - 8.0)).collect();
         vec![line, Series::points("amostras", &dots).with_kind(SeriesKind::Scatter)]
     } else {
         (0..3)
@@ -354,29 +361,59 @@ fn hiding_a_stacked_series_restacks_the_reduced_ones() {
 }
 
 /// No misto com dispersão (o eixo X de números), a linha enorme com o `x` em ordem é reduzida
-/// por pixel; com um `x` fora de ordem, ela é desenhada ponto por ponto, como antes.
+/// por pixel; com um `x` fora de ordem (08/12), ela é reduzida pelos trechos seguidos na mesma
+/// coluna, na ordem dos dados (o pico continua lá).
 #[test]
 fn a_huge_line_on_a_number_axis_is_reduced_when_x_is_in_order() {
     let (mut ui, c) = third_chart("misto_numerico", 300_000);
     let (points, lo, hi) = path_extremes(&record(&mut ui, c));
     assert!(points <= 4 * WIDTH as usize + 8, "pontos no caminho: {points}");
     assert!(hi > lo);
-    // Um `x` fora de ordem: sem redução.
-    let values = signal(20_000);
+    // Um `x` fora de ordem: reduzida em ordem dos dados (um trecho a mais em volta da troca).
+    let mut values = signal(20_000);
+    values[7_000] = 50.0;
     let mut line: Vec<(f64, f64)> = values.iter().enumerate().map(|(i, &y)| (i as f64, y)).collect();
     line.swap(10, 11);
     let dots = Series::points("amostras", &[(5.0, 1.0), (19_000.0, 2.0)]).with_kind(aylis_controls_charts::SeriesKind::Scatter);
     let mut line = Series::points("sensor", &line);
     line.point = aylis_controls_charts::PointStyle::None;
     ui.get_mut::<Chart>(c).unwrap().set_data(Vec::new(), vec![line, dots]);
-    let (points, _, _) = path_extremes(&record(&mut ui, c));
-    assert!(points >= 20_000, "pontos no caminho: {points}");
+    let (points, top, _) = path_extremes(&record(&mut ui, c));
+    assert!(points <= 4 * WIDTH as usize + 16, "pontos no caminho: {points}");
+    // O pico (50) é o topo do desenho, perto do alto do gráfico (sem ele, o sinal de ±10 ficaria
+    // pelo meio, perto de y = 240).
+    assert!(top < 120.0, "o topo desenhado: {top}");
+}
+
+/// Uma curva de Lissajous (3:4) com `n` pontos: o X vai e volta 3 vezes, os laços se cruzam.
+fn lissajous(n: usize) -> Vec<(f64, f64)> {
+    (0..n)
+        .map(|i| {
+            let t = i as f64 / n as f64 * std::f64::consts::TAU;
+            ((3.0 * t).sin() * 1000.0, (4.0 * t + 0.5).sin() * 10.0)
+        })
+        .collect()
+}
+
+/// A linha em laço de 1 milhão de pontos no misto (08/12): reduzida pelos trechos seguidos, o
+/// caminho segue o percurso na tela (o X atravessa a largura 6 vezes, no máximo 4 pontos por
+/// troca de coluna), não a série. A imagem igual à do ponto por ponto é conferida no teste de
+/// unidade `a_huge_loop_is_reduced_in_data_order_with_the_same_image` (`chart/cartesian.rs`).
+#[test]
+fn a_huge_loop_on_a_number_axis_is_reduced_in_data_order() {
+    let (mut ui, c) = third_chart("misto_laco", 1_000_000);
+    let (points, lo, hi) = path_extremes(&record(&mut ui, c));
+    let limit = 4 * (6 * WIDTH as usize + 2);
+    assert!(points <= limit, "pontos no caminho: {points} (limite {limit})");
+    assert!(points > 1000 && hi - lo > HEIGHT / 2.0, "a curva inteira foi desenhada: {points} pontos, de {lo} a {hi}");
 }
 
 /// A medição dos empilhados e do misto (07/12). Grava em `medicoes/grafico_milhoes.json`, com o
 /// rótulo de `AYLIS_CHART_LABEL` (padrão `depois`) depois do nome do caso
 /// (`empilhada_area_depois`...). O "antes" é este mesmo arquivo de teste rodando no código de
-/// antes da redução (veja o relatório da mudança), com `AYLIS_CHART_LABEL=antes`.
+/// antes da redução (veja o relatório da mudança), com `AYLIS_CHART_LABEL=antes`. O `misto_laco`
+/// (08/12) mede o antes no mesmo binário: `AYLIS_CHART_LOOP_POINTS=1` desenha a linha em laço
+/// ponto por ponto, como antes da redução pelos trechos seguidos.
 #[test]
 #[ignore = "medição: rode em release (veja o cabeçalho)"]
 fn stacked_and_mixed_cost() {
@@ -392,7 +429,7 @@ fn stacked_and_mixed_cost() {
     let cases: Vec<String> = std::env::var("AYLIS_CHART_CASES")
         .ok()
         .map(|v| v.split(',').map(|s| s.trim().to_string()).collect())
-        .unwrap_or_else(|| ["empilhada_area", "empilhada_barras", "misto_numerico"].map(String::from).to_vec());
+        .unwrap_or_else(|| ["empilhada_area", "empilhada_barras", "misto_numerico", "misto_laco"].map(String::from).to_vec());
     for case in &cases {
         let mut rows = Vec::new();
         for &n in &sizes {

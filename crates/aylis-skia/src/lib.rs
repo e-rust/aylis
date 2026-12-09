@@ -310,18 +310,30 @@ impl SkiaRenderer {
         if width == 0 || height == 0 || pixels.len() != (width as usize) * (height as usize) {
             return false;
         }
+        // As cópias da rolagem no próprio buffer, linha a linha (`move_pixels`): antes iam por
+        // uma imagem intermediária do Skia (alocar e copiar a região, desenhá-la de volta e zerar
+        // o byte alto de novo), e com 2,625 a cópia custava mais que repintar (3,69 contra
+        // 1,95 ms). `AYLIS_SCROLL_COPY=image` volta ao caminho antigo, para medir o antes.
+        let in_buffer = scroll_copy_in_buffer();
+        if in_buffer {
+            move_pixels(pixels, width, height, scale, moves);
+        }
         let info = sk::ImageInfo::new((width as i32, height as i32), sk::ColorType::BGRA8888, sk::AlphaType::Premul, None);
         // SAFETY: como em `render_area_to_pixels`.
         let bytes = unsafe { std::slice::from_raw_parts_mut(pixels.as_mut_ptr().cast::<u8>(), pixels.len() * 4) };
         let Some(mut surface) = sk::surfaces::wrap_pixels(&info, bytes, Some(width as usize * 4), surface_props(background).as_ref()) else {
             return false;
         };
-        apply_moves(&mut surface, scale, moves);
+        if !in_buffer {
+            apply_moves(&mut surface, scale, moves);
+        }
         self.draw_areas(surface.canvas(), scale, background, areas, paint);
         drop(surface);
-        let moved: Vec<aylis_core::RectF> = moves.iter().map(|m| m.rect.offset(m.delta.x, m.delta.y)).collect();
         clear_alpha(pixels, width, height, scale, areas);
-        if !moved.is_empty() {
+        // Copiados no buffer, os pixels vêm de quadros já entregues, com o byte alto já zerado;
+        // pela imagem do Skia, ele volta.
+        if !in_buffer && !moves.is_empty() {
+            let moved: Vec<aylis_core::RectF> = moves.iter().map(|m| m.rect.offset(m.delta.x, m.delta.y)).collect();
             clear_alpha(pixels, width, height, scale, &moved);
         }
         true
@@ -1966,6 +1978,110 @@ pub fn apply_moves(surface: &mut sk::Surface, scale: f32, moves: &[aylis_core::S
         paint.set_blend_mode(sk::BlendMode::Src);
         canvas.draw_image(&image, at, Some(&paint));
         canvas.restore();
+    }
+}
+
+/// As cópias da rolagem na CPU vão no próprio buffer ([`move_pixels`]); com
+/// `AYLIS_SCROLL_COPY=image`, pela imagem intermediária do Skia ([`apply_moves`]), o caminho de
+/// antes (para medir a diferença no exemplo `scroll_copy`). Lido uma vez.
+fn scroll_copy_in_buffer() -> bool {
+    static IN_BUFFER: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *IN_BUFFER.get_or_init(|| !matches!(std::env::var("AYLIS_SCROLL_COPY").as_deref().map(str::trim), Ok("image")))
+}
+
+/// Copia, no próprio buffer (`0x00RRGGBB`, `width` por linha), os pixels que andaram (`moves`,
+/// em unidades lógicas, arredondados como em [`apply_moves`]): uma `copy_within` por linha, na
+/// ordem que não pisa na origem antes de lê-la (descendo, de baixo para cima; subindo ou de
+/// lado, de cima para baixo). Sem imagem intermediária: uma passada só pelos pixels copiados.
+/// A origem e o destino ficam dentro do buffer (o que sairia dele não é copiado).
+fn move_pixels(pixels: &mut [u32], width: u32, height: u32, scale: f32, moves: &[aylis_core::ScrollMove]) {
+    let (w, h) = (i64::from(width), i64::from(height));
+    if pixels.len() as i64 != w * h {
+        return;
+    }
+    let px = |v: f32| (v * scale).round() as i64;
+    for m in moves {
+        let r = m.rect;
+        let (dx, dy) = (px(m.delta.x), px(m.delta.y));
+        // A origem recortada no buffer e de modo que o destino também caia nele.
+        let left = px(r.x).max(0).max(-dx);
+        let right = px(r.right()).min(w).min(w - dx);
+        let top = px(r.y).max(0).max(-dy);
+        let bottom = px(r.bottom()).min(h).min(h - dy);
+        if left >= right || top >= bottom || (dx == 0 && dy == 0) {
+            continue;
+        }
+        let len = (right - left) as usize;
+        let mut row = |y: i64| {
+            let from = (y * w + left) as usize;
+            let to = ((y + dy) * w + left + dx) as usize;
+            pixels.copy_within(from..from + len, to);
+        };
+        if dy > 0 {
+            (top..bottom).rev().for_each(&mut row);
+        } else {
+            (top..bottom).for_each(&mut row);
+        }
+    }
+}
+
+#[cfg(test)]
+mod move_pixels_tests {
+    use super::move_pixels;
+    use aylis_core::{PointF, RectF, ScrollMove};
+
+    /// Um buffer 6 × 6 com o número de cada pixel (linha × 10 + coluna).
+    fn grid() -> Vec<u32> {
+        (0..6u32).flat_map(|y| (0..6u32).map(move |x| y * 10 + x)).collect()
+    }
+
+    fn mv(rect: RectF, dx: f32, dy: f32) -> ScrollMove {
+        ScrollMove { rect, delta: PointF::new(dx, dy) }
+    }
+
+    /// Igual a desenhar a região copiada por cima (a referência, pixel a pixel, por uma cópia à
+    /// parte): para cima, para baixo, de lado, com escala e passando da borda.
+    fn reference(pixels: &[u32], w: i64, h: i64, scale: f32, m: &ScrollMove) -> Vec<u32> {
+        let px = |v: f32| (v * scale).round() as i64;
+        let (l, t, r, b) = (px(m.rect.x), px(m.rect.y), px(m.rect.right()), px(m.rect.bottom()));
+        let (dx, dy) = (px(m.delta.x), px(m.delta.y));
+        let source = pixels.to_vec();
+        let mut out = pixels.to_vec();
+        for y in t.max(0)..b.min(h) {
+            for x in l.max(0)..r.min(w) {
+                let (tx, ty) = (x + dx, y + dy);
+                if (0..w).contains(&tx) && (0..h).contains(&ty) {
+                    out[(ty * w + tx) as usize] = source[(y * w + x) as usize];
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn the_copy_in_the_buffer_matches_a_copy_through_another_image() {
+        let cases = [
+            (1.0, mv(RectF::new(1.0, 2.0, 4.0, 4.0), 0.0, -2.0)), // sobe (o conteúdo da rolagem para baixo)
+            (1.0, mv(RectF::new(1.0, 0.0, 4.0, 4.0), 0.0, 2.0)),  // desce, sobrepondo
+            (1.0, mv(RectF::new(0.0, 1.0, 5.0, 3.0), 1.0, 0.0)),  // para a direita, sobrepondo
+            (1.0, mv(RectF::new(1.0, 1.0, 5.0, 3.0), -1.0, 1.0)), // na diagonal
+            (2.0, mv(RectF::new(0.5, 0.5, 2.0, 2.0), 0.0, 0.5)),  // com escala 2
+            (1.0, mv(RectF::new(-2.0, 3.0, 10.0, 5.0), 0.0, 2.0)), // passando da borda
+        ];
+        for (scale, m) in cases {
+            let mut pixels = grid();
+            let expected = reference(&pixels, 6, 6, scale, &m);
+            move_pixels(&mut pixels, 6, 6, scale, std::slice::from_ref(&m));
+            assert_eq!(pixels, expected, "escala {scale}, {m:?}");
+        }
+    }
+
+    /// Fora do buffer, ou parada, a cópia não mexe em nada.
+    #[test]
+    fn a_copy_outside_the_buffer_changes_nothing() {
+        let mut pixels = grid();
+        move_pixels(&mut pixels, 6, 6, 1.0, &[mv(RectF::new(0.0, 0.0, 6.0, 6.0), 0.0, 6.0), mv(RectF::new(1.0, 1.0, 2.0, 2.0), 0.0, 0.0)]);
+        assert_eq!(pixels, grid());
     }
 }
 

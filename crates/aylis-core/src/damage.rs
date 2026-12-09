@@ -55,6 +55,14 @@ impl Ui {
         push_recent(&mut self.placed_ids.borrow_mut(), id);
     }
 
+    /// Como [`Ui::request_repaint`], só para a janela do form de `id`: o próximo quadro dele é
+    /// inteiro, e as outras janelas ficam como estão.
+    pub(crate) fn repaint_form(&mut self, id: ComponentId) {
+        self.repaint_requested = true;
+        let root = self.root_of(id);
+        self.painted_epoch.remove(&root);
+    }
+
     /// O desenho de dentro de `id` (o próprio, ou o de um descendente) mudou: a camada
     /// guardada dele e a de cada ancestral não valem mais.
     fn bump_versions(&self, id: ComponentId, itself: bool) {
@@ -448,9 +456,11 @@ impl Ui {
 
     /// Das janelas (`windows`, os forms delas), as que têm o que pintar no próximo quadro.
     /// Um quadro de câmera num `VideoPlayer` repinta só a janela dele, e não as outras
-    /// abertas (antes, todas, e cada uma inteira). Na dúvida, todas: o layout por refazer, uma
-    /// animação, um [`Ui::request_repaint`] (que não diz onde) ou uma marca num form que não é
-    /// janela (o designer da IDE, pintado dentro dela).
+    /// abertas (antes, todas, e cada uma inteira). A animação, a inércia, a rolagem pelo botão
+    /// do meio, o puxão da borda, a transição e o layout de um form ([`Ui::invalidate_form`])
+    /// pedem só a janela do form deles. Na dúvida, todas: o layout de todos
+    /// ([`Ui::invalidate`]), um [`Ui::request_repaint`] (que não diz onde) ou uma marca num form
+    /// que não é janela (o designer da IDE, pintado dentro dela).
     ///
     /// O form com `max_paint_rate` que só mudou sem entrada do usuário espera a vez dele
     /// ([`Ui::paint_held_until`]); o que mudou continua marcado e pinta junto, e o
@@ -495,16 +505,22 @@ impl Ui {
     }
 
     /// Os forms com animação andando (o que faz o [`Ui::is_animating`]): o de cada propriedade
-    /// animada, o de cada controle que pediu quadros (`request_frames`) e o de cada um com
-    /// transição de estilo na pintura. `None` quando alguma não diz o form (a inércia, a
-    /// rolagem pelo botão do meio, o puxão da borda, a transição entre telas): aí todas as
-    /// janelas, como antes. São curtas e vêm da entrada do usuário.
+    /// animada, o de cada controle que pediu quadros (`request_frames`), o de cada um com
+    /// transição de estilo na pintura, o da inércia e o da rolagem pelo botão do meio (o estado
+    /// da entrada é por form), o do contêiner puxado além da borda e o de quem entra e sai numa
+    /// transição entre telas. Antes os quatro últimos pediam quadro em todas as janelas: com a
+    /// inércia numa, as outras abertas acordavam junto. `None` quando alguma não diz mais o form
+    /// (o contêiner puxado ou os dois lados da transição já liberados): aí todas, como antes.
     pub(crate) fn animating_forms(&self) -> Option<std::collections::HashSet<ComponentId>> {
-        if self.is_flinging() || self.is_middle_scrolling() || self.overscroll_active() || !self.transitions.is_empty() {
-            return None;
+        let mut roots: std::collections::HashSet<ComponentId> = self.flinging_forms().chain(self.middle_scrolling_forms()).collect();
+        for &host in self.pulls.borrow().by_host.keys() {
+            if !self.contains(host) {
+                return None;
+            }
+            roots.insert(self.root_of(host));
         }
+        roots.extend(self.transition_forms()?);
         let live = |id: ComponentId| self.contains(id) && self.form_shown(id);
-        let mut roots = std::collections::HashSet::new();
         roots.extend(self.animations.iter().map(|a| a.target).filter(|&id| live(id)).map(|id| self.root_of(id)));
         roots.extend(self.frame_hooks.iter().copied().filter(|&id| live(id)).map(|id| self.root_of(id)));
         roots.extend(self.frame_requests.borrow().iter().filter(|(id, f)| f.0 && live(**id)).map(|(id, _)| self.root_of(*id)));

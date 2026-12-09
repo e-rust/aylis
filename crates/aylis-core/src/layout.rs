@@ -787,7 +787,8 @@ impl Ui {
         if let Some(cb) = self.cb_mut(id) {
             cb.follow = Some(crate::component::Follow { target, at: None, hidden: false });
         }
-        self.invalidate();
+        // Só o layout do form dele (antes, o de todos, e todas as janelas pediam quadro).
+        self.invalidate_form(id);
     }
 
     /// Solta o controle preso por [`Ui::follow`]: para de acompanhar o alvo e o layout não

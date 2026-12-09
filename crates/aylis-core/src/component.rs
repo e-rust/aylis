@@ -197,6 +197,13 @@ pub trait Component: Any {
         &[]
     }
 
+    /// As propriedades comuns do [`ControlBase`] que esta classe não publica, por não terem
+    /// efeito nela (o `fill` do `Layout`, que é invisível). Somem do
+    /// Inspetor, do catálogo e do JSON; gravar uma delas dá [`Error::UnknownProperty`].
+    fn hidden_base_props(&self) -> &'static [&'static str] {
+        self.inner().map_or(&[], |i| i.hidden_base_props())
+    }
+
     /// O evento padrão: o duplo clique no designer cria o handler dele e abre o código.
     /// `None`: a IDE escolhe pelo nome (o `on_change` da classe, o
     /// `on_timer`... ou o `on_click`).
@@ -1063,7 +1070,8 @@ pub fn prop_infos_of(component: &dyn Component) -> Vec<PropInfo> {
         layer = l.inner();
     }
     if component.control().is_some() {
-        ControlBase::PROPS.iter().for_each(&mut push);
+        let hidden = component.hidden_base_props();
+        ControlBase::PROPS.iter().filter(|p| !hidden.contains(&p.name)).for_each(&mut push);
     }
     out
 }
@@ -1078,7 +1086,7 @@ pub fn prop_info_of(component: &dyn Component, name: &str) -> Option<PropInfo> {
         }
         layer = l.inner();
     }
-    if component.control().is_some() {
+    if component.control().is_some() && !component.hidden_base_props().contains(&name) {
         return ControlBase::PROPS.iter().find(|p| p.name == name).copied();
     }
     None

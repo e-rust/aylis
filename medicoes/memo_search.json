@@ -1,0 +1,19 @@
+{
+  "descricao": "memo_search: 5 MB, 98.020 linhas, sem janela (cargo run --release -p aylis-controls --example memo_search); o antes é o mesmo exemplo na 0.18.1 (d033a451), medido em 08/12 na mesma máquina, em seguida",
+  "antes": {
+    "carregar_com_corretor_ms": 21943,
+    "digitar_no_meio_ms_por_tecla": 27912.09,
+    "localizar_proximo_ms": 50.39,
+    "todas_as_ocorrencias_ms": 51.0,
+    "opcoes_texto_exato_ms": 134.7,
+    "opcoes_regex_ms": 133.1
+  },
+  "depois": {
+    "carregar_com_corretor_ms": 221,
+    "digitar_no_meio_ms_por_tecla": 0.34,
+    "localizar_proximo_ms": 0.42,
+    "todas_as_ocorrencias_ms": 35.1,
+    "opcoes_texto_exato_ms": 35.1,
+    "opcoes_regex_ms": 134.8
+  }
+}
