@@ -1,0 +1,26 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmTabStripDocuments",
+    "caption": "Documentos",
+    "width": 520,
+    "height": 300,
+    "children": [
+      {
+        "class": "TabStrip",
+        "name": "tsDocumentos",
+        "on_change": "ts_documentos_change",
+        "on_close": "ts_documentos_close",
+        "on_add": "ts_documentos_add",
+        "align": "top"
+      },
+      {
+        "class": "Label",
+        "name": "lblAberto",
+        "align": "client",
+        "margins": 16
+      }
+    ]
+  }
+}

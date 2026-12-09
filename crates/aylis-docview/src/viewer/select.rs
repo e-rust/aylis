@@ -1,11 +1,13 @@
-//! A seleção do [`DocViewer`] e a cópia: o texto do PDF (letra a letra, pelo texto que o PDF
-//! desenha), as células da planilha (copiadas separadas por tabulação, como as planilhas colam)
-//! e o texto do DOCX/ODT. Arrastar o mouse seleciona, o clique duplo pega a palavra, Shift com
+//! A seleção do [`DocViewer`] e a cópia: o texto do PDF (letra a letra, pelo texto que o
+//! provedor dá), as células da planilha (copiadas separadas por tabulação, como as planilhas
+//! colam, e também numa tabela HTML com a formatação, para o Word e o e-mail) e o texto do
+//! DOCX/ODT. Arrastar o mouse seleciona, o clique duplo pega a palavra, Shift com
 //! o clique ou as setas estende, Ctrl+A seleciona tudo, Ctrl+C copia e o botão direito abre o
 //! menu com Copiar.
 
 use super::*;
-use crate::pdf::PageChar;
+use aylis_core::clipboard::ClipboardContent;
+use aylis_core::providers::join_page_text;
 
 /// A margem do texto (DOCX/ODT) à esquerda e à direita.
 pub(super) const TEXT_MARGIN: f32 = 24.0;
@@ -19,6 +21,14 @@ pub(crate) enum Mark {
     Cell(usize, usize),
     /// Texto: a linha (do texto já quebrado) e o byte nela.
     Text(usize, usize),
+}
+
+/// A geometria da planilha mostrada na escala da tela (da última pintura).
+struct SheetGeometry {
+    widths: Vec<f32>,
+    header_h: f32,
+    nums_w: f32,
+    rows: usize,
 }
 
 /// O que há sob o ponteiro numa planilha.
@@ -50,20 +60,14 @@ fn word_char(text: &str) -> bool {
 }
 
 impl DocViewer {
-    /// O documento PDF lido na thread da tela (só na primeira vez que a seleção precisa).
-    fn with_pdf<R>(&self, f: impl FnOnce(&hayro::hayro_syntax::Pdf) -> R) -> Option<R> {
-        let Doc::Pdf { bytes, .. } = &self.doc else { return None };
-        let mut parsed = self.pdf.borrow_mut();
-        if parsed.is_none() {
-            *parsed = hayro::hayro_syntax::Pdf::new(bytes.as_ref().clone()).ok();
-        }
-        parsed.as_ref().map(f)
-    }
-
-    /// O texto da página `page` do PDF (extraído uma vez por página).
+    /// O texto da página `page` do PDF (pedido ao provedor uma vez por página; o motor que
+    /// responde depois manda pelo `PagedEvent::Text`, e até lá a página fica sem letras).
     pub(super) fn pdf_chars(&self, page: usize) -> std::cell::Ref<'_, Vec<PageChar>> {
         if !self.pdf_text.borrow().contains_key(&page) {
-            let chars = self.with_pdf(|pdf| pdf::page_text(pdf, page)).unwrap_or_default();
+            let chars = match &self.doc {
+                Doc::Pdf { doc, .. } => doc.page_text(page).unwrap_or_default(),
+                _ => Vec::new(),
+            };
             self.pdf_text.borrow_mut().insert(page, chars);
         }
         std::cell::Ref::map(self.pdf_text.borrow(), |m| &m[&page])
@@ -87,25 +91,25 @@ impl DocViewer {
             .collect()
     }
 
-    /// A geometria da planilha mostrada: as larguras das colunas, a altura da linha, a do
-    /// cabeçalho, a largura dos números e quantas linhas e colunas (da última pintura).
-    fn sheet_geometry(&self) -> Option<(Vec<f32>, f32, f32, f32, usize)> {
-        let Doc::Sheets(sheets) = &self.doc else { return None };
-        let sheet = sheets.get((self.sheet.max(0) as usize).min(sheets.len().saturating_sub(1)))?;
+    /// A geometria da planilha mostrada: as larguras das colunas, a altura do cabeçalho, a
+    /// largura dos números e quantas linhas (da última pintura).
+    fn sheet_geometry(&self) -> Option<SheetGeometry> {
+        let Doc::Sheets(_) = &self.doc else { return None };
         let z = self.zoom;
-        let widths: Vec<f32> = self.widths.borrow().1.iter().map(|w| w * z).collect();
-        if widths.is_empty() {
+        let layout = self.layout.borrow();
+        let widths: Vec<f32> = layout.cols.iter().map(|w| w * z).collect();
+        if !layout.ready || widths.is_empty() {
             return None;
         }
-        Some((widths, ROW * z, HEADER * z, ROW_NUMBERS * z, sheet.rows.len()))
+        Some(SheetGeometry { widths, header_h: HEADER * z, nums_w: ROW_NUMBERS * z, rows: layout.rows })
     }
 
     fn sheet_hit(&self, p: PointF) -> Option<SheetHit> {
-        let (widths, row_h, header_h, nums_w, rows) = self.sheet_geometry()?;
+        let SheetGeometry { widths, header_h, nums_w, rows } = self.sheet_geometry()?;
         if rows == 0 {
             return None;
         }
-        let row = (((p.y - header_h + self.scroll.y) / row_h).floor().max(0.0) as usize).min(rows - 1);
+        let row = self.layout.borrow().row_at((p.y - header_h + self.scroll.y) / self.zoom).min(rows - 1);
         let mut x = nums_w - self.scroll.x;
         let mut col = widths.len() - 1;
         for (c, w) in widths.iter().enumerate() {
@@ -176,23 +180,16 @@ impl DocViewer {
                     let from = if page == p0 { i0.min(chars.len()) } else { 0 };
                     let to = if page == p1 { i1.min(chars.len()) } else { chars.len() };
                     if from < to {
-                        parts.push(pdf::join_text(&chars[from..to]));
+                        parts.push(join_page_text(&chars[from..to]));
                     }
                 }
                 parts.join("\n")
             }
             (Mark::Cell(..), Mark::Cell(..), Doc::Sheets(sheets)) => {
                 let Some((Mark::Cell(ar, ac), Mark::Cell(br, bc))) = self.selection else { return String::new() };
-                let Some(sheet) = sheets.get(self.sheet.max(0) as usize) else { return String::new() };
+                let Some((_, sheet)) = self.shown_sheet(sheets) else { return String::new() };
                 let cols = ac.min(bc)..=ac.max(bc);
-                sheet
-                    .rows
-                    .iter()
-                    .skip(ar.min(br))
-                    .take(ar.max(br) - ar.min(br) + 1)
-                    .map(|row| cols.clone().map(|c| row.get(c).map_or("", String::as_str)).collect::<Vec<_>>().join("\t"))
-                    .collect::<Vec<_>>()
-                    .join("\n")
+                (ar.min(br)..=ar.max(br)).map(|r| cols.clone().map(|c| sheet.text(r, c)).collect::<Vec<_>>().join("\t")).collect::<Vec<_>>().join("\n")
             }
             (Mark::Text(l0, b0), Mark::Text(l1, b1), Doc::Text(_)) => {
                 let layout = self.text_layout.borrow();
@@ -220,9 +217,9 @@ impl DocViewer {
                 let len = self.pdf_chars(last).len();
                 Some((Mark::Pdf(0, 0), Mark::Pdf(last, len)))
             }
-            Doc::Sheets(sheets) => sheets.get(self.sheet.max(0) as usize).and_then(|s| {
-                let cols = s.rows.iter().map(Vec::len).max().unwrap_or(0);
-                (!s.rows.is_empty() && cols > 0).then(|| (Mark::Cell(0, 0), Mark::Cell(s.rows.len() - 1, cols - 1)))
+            Doc::Sheets(book) => self.shown_sheet(book).and_then(|(_, s)| {
+                let (rows, cols) = (sheet_rows(s), s.columns().max(self.layout.borrow().cols.len()));
+                (rows > 0 && cols > 0).then(|| (Mark::Cell(0, 0), Mark::Cell(rows - 1, cols - 1)))
             }),
             Doc::Text(_) => {
                 let layout = self.text_layout.borrow();
@@ -238,13 +235,27 @@ impl DocViewer {
         self.selection = None;
     }
 
-    /// Copia o selecionado para a área de transferência; `false` sem nada selecionado.
-    pub(super) fn copy_to(&self, ui: &mut Ui) -> bool {
+    /// A seleção da planilha numa tabela HTML com a formatação das células (o estilo de cada
+    /// uma e as mescladas), para colar no Word e no e-mail; `None` fora de uma planilha.
+    pub fn selected_html(&self) -> Option<String> {
+        let (Some((Mark::Cell(ar, ac), Mark::Cell(br, bc))), Doc::Sheets(book)) = (self.selection, &self.doc) else { return None };
+        let (_, sheet) = self.shown_sheet(book)?;
+        Some(crate::html::sheet_html(book, sheet, CellRange::new(ar, ac, br, bc)))
+    }
+
+    /// O que a cópia grava: o texto e, na planilha, também a tabela em HTML.
+    fn clipboard_content(&self) -> Option<ClipboardContent> {
         let text = self.selected_text();
         if text.is_empty() {
-            return false;
+            return None;
         }
-        aylis_core::clipboard::set_text(ui, &text);
+        Some(ClipboardContent { text: Some(text), html: self.selected_html(), ..Default::default() })
+    }
+
+    /// Copia o selecionado para a área de transferência; `false` sem nada selecionado.
+    pub(super) fn copy_to(&self, ui: &mut Ui) -> bool {
+        let Some(content) = self.clipboard_content() else { return false };
+        aylis_core::clipboard::set(ui, content);
         true
     }
 
@@ -285,7 +296,7 @@ impl DocViewer {
         let p = event.position;
         // Planilha: o cabeçalho pega a coluna, o número pega a linha e o canto pega tudo.
         if matches!(self.doc, Doc::Sheets(_)) {
-            let rows_cols = self.sheet_geometry().map(|(w, _, _, _, rows)| (rows.saturating_sub(1), w.len().saturating_sub(1)));
+            let rows_cols = self.sheet_geometry().map(|g| (g.rows.saturating_sub(1), g.widths.len().saturating_sub(1)));
             match (self.sheet_hit(p), rows_cols) {
                 (Some(SheetHit::Row(r)), Some((_, last_col))) => {
                     self.selection = Some((Mark::Cell(r, 0), Mark::Cell(r, last_col)));
@@ -377,8 +388,8 @@ impl DocViewer {
     fn step(&self, mark: Mark, dx: i64, dy: i64) -> Option<Mark> {
         match mark {
             Mark::Cell(r, c) => {
-                let (_, _, _, _, rows) = self.sheet_geometry()?;
-                let cols = self.sheet_geometry()?.0.len();
+                let g = self.sheet_geometry()?;
+                let (rows, cols) = (g.rows, g.widths.len());
                 let r = (r as i64 + dy).clamp(0, rows as i64 - 1) as usize;
                 let c = (c as i64 + dx).clamp(0, cols as i64 - 1) as usize;
                 Some(Mark::Cell(r, c))
@@ -436,7 +447,11 @@ impl DocViewer {
         let b = self.base.bounds();
         let (top, bottom) = match mark {
             Mark::Cell(r, _) => match self.sheet_geometry() {
-                Some((_, row_h, header_h, _, _)) => (r as f32 * row_h, r as f32 * row_h + row_h + header_h),
+                Some(g) => {
+                    let layout = self.layout.borrow();
+                    let top = layout.top(r) * self.zoom;
+                    (top, top + layout.height(r) * self.zoom + g.header_h)
+                }
                 None => return,
             },
             Mark::Text(line, _) => {
@@ -488,8 +503,8 @@ impl DocViewer {
             ui.on_click(item, move |ui, _| action(ui, id));
         };
         item(ctx.ui, "Copiar", selected, |ui, id| {
-            if let Some(text) = ui.get::<DocViewer>(id).map(DocViewer::selected_text).filter(|t| !t.is_empty()) {
-                aylis_core::clipboard::set_text(ui, &text);
+            if let Some(content) = ui.get::<DocViewer>(id).and_then(DocViewer::clipboard_content) {
+                aylis_core::clipboard::set(ui, content);
             }
         });
         item(ctx.ui, "Selecionar tudo", true, |ui, id| {
@@ -540,16 +555,19 @@ impl DocViewer {
         (inside, (br, bc) == (row, col))
     }
 
-    /// Pinta a seleção da célula `cell` (o fundo e, na ativa, a borda).
+    /// Pinta o fundo da seleção na célula `cell` (a borda da ativa vem depois, por cima das
+    /// bordas da planilha: [`paint_active_cell`](Self::paint_active_cell)).
     pub(super) fn paint_cell_selection(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, cell: RectF, row: usize, col: usize) {
-        let (inside, active) = self.cell_selected(row, col);
+        let (inside, _) = self.cell_selected(row, col);
         let single = matches!(self.selection, Some((a, b)) if a == b);
         if inside && !single {
             canvas.fill_rect(cell, 0.0, &selection_brush(ctx));
         }
-        if active {
-            canvas.stroke_rect(cell.inflate(-1.0), 0.0, &Stroke::new(ctx.theme.color("primary"), 2.0));
-        }
+    }
+
+    /// A borda da célula ativa (a ponta que se move).
+    pub(super) fn paint_active_cell(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, cell: RectF) {
+        canvas.stroke_rect(cell.inflate(-1.0), 0.0, &Stroke::new(ctx.theme.color("primary"), 2.0));
     }
 
     /// Guarda onde fica cada caractere da linha `line` (para o clique) e pinta a seleção nela.

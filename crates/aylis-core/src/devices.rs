@@ -144,6 +144,17 @@ impl Device {
             _ => Bounds::new(0.0, self.top.min(24.0), 0.0, self.bottom),
         }
     }
+
+    /// As barras que o núcleo pinta com a cor do `SystemBars` neste aparelho: a de status (o
+    /// iOS e o Android) e a espessura da de navegação em cada borda (o Android: a barra de
+    /// gestos embaixo). O computador não tem barras.
+    pub fn bar_strips(&self, landscape: bool) -> (bool, Option<Bounds>) {
+        match self.os {
+            DeviceOs::Desktop => (false, None),
+            DeviceOs::Ios => (true, None),
+            DeviceOs::Android => (true, Some(Bounds::new(0.0, 0.0, 0.0, self.safe_area(landscape).bottom))),
+        }
+    }
 }
 
 /// Pinta por cima da tela `rect` (já do tamanho do aparelho) o que o sistema desenha: a hora e

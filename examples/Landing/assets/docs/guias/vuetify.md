@@ -60,7 +60,7 @@ plataforma.
 | VTextarea | `Memo` |
 | VNumberInput | `NumberBox` |
 | VSelect | `ComboBox` |
-| VAutocomplete, VCombobox | `AutoComplete` (filtra sem acento; `strict`) |
+| VAutocomplete, VCombobox | `ComboBox` com `search` (pesquisa na lista, sem acento) ou `free_text` (texto livre com sugestões) |
 | VCheckbox, VRadio, VRadioGroup, VSwitch | `CheckBox`, `RadioButton`, `RadioGroup`, `Switch` |
 | VSelectionControl, VSelectionControlGroup, VItemGroup | `RadioGroup`, `ChipGroup` |
 | VSlider | `TrackBar` |

@@ -388,7 +388,10 @@ impl App {
         use aylis_core::PointerButton;
         for (form, kind, x, y) in win32::take_caption_input() {
             let Some(w) = self.window_of(form) else { continue };
-            let scale = if self.ui.physical_pixels(form) { 1.0 } else { w.window.scale_factor() };
+            // O zoom do form entra, como na área do botão (abaixo) e no mouse da área cliente:
+            // sem ele, com o zoom, o clique caía fora do botão.
+            let system = if self.ui.physical_pixels(form) { 1.0 } else { w.window.scale_factor() };
+            let scale = system * f64::from(self.ui.form_zoom(form));
             let p = winit::dpi::PhysicalPosition::new(f64::from(x), f64::from(y)).to_logical::<f32>(scale);
             let at = |button| PointerEvent { position: PointF::new(p.x, p.y), button, kind: PointerKind::Mouse, modifiers: self.modifiers, ..Default::default() };
             match kind {

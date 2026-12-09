@@ -2,6 +2,8 @@
   "HttpClient": { "props": { "base_url": "https://api.exemplo.com/v1", "headers": [{"name": "Accept", "value": "application/json"}], "request_timeout": 15000 } },
   "KeyboardCapture": { "props": { "alt_f4": true } },
   "OfficeConverter": { "props": { "timeout": 90 } },
+  "WordListSpellChecker": { "props": { "words": "Aylis;DataGrid;ClientDataSet", "file": "assets/termos.txt" } },
+  "HunspellSpellChecker": { "props": { "language": "pt_BR", "dictionary": "assets/dictionaries" } },
   "Updater": { "props": { "manifest_url": "https://downloads.exemplo.com/app/latest.json" } },
   "WebSocketClient": { "props": { "url": "wss://eventos.exemplo.com/alertas", "reconnect_delay": 1000, "reconnect_max_delay": 30000 } },
   "McpResource": { "props": { "uri": "app://tabelas/{tabela}", "title": "Colunas de uma tabela", "description": "As colunas, os tipos e as chaves de uma tabela do sistema.", "mime_type": "application/json" } },

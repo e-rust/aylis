@@ -1785,6 +1785,219 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
      `modifiers.shift = true` (antes: a soltura sintética do pedaço que perdia o foco passava, e o
      clique chegava sem o Shift). Com o Shift ainda apertado, troque para outro app (Alt+Tab).
      *Esperado:* o `on_key_up` do Shift chega, como num form comum.
+321. **O painel de emoji junto do campo** (09/12, Windows). Clique num `Edit` ou num `Memo` e
+     aperte Win + . *Esperado:* o painel "Emoji e mais" abre junto do cursor de texto, não no canto
+     da tela (um caret do sistema invisível acompanha o cursor do campo: `win32::system_caret`). A
+     Lupa do Windows também segue o cursor.
+322. **O submenu com um item só de `content`** (09/12). Um `PopupMenu` com um item que tem submenu,
+     e no submenu um item sem texto com um `content` de 220 px. Passe o mouse no item pai, saia dos
+     dois painéis e volte, algumas vezes. *Esperado:* o submenu fica com a mesma largura (antes,
+     crescia 26 px a cada volta; o teste `a_submenu_with_a_content_only_item_keeps_its_width`).
+323. **O zoom num form com a barra própria** (09/12, Windows). Um form com `border_style: custom` e
+     o botão de maximizar; Ctrl+= duas vezes. *Esperado:* o clique e o realce do maximizar caem no
+     botão. Com Ctrl+= e Ctrl+− numa lista com imagens. *Esperado:* nenhum pedaço do quadro na
+     escala antiga (o form é pintado inteiro quando o zoom muda).
+324. **A `VirtualList` com outra largura e um modelo novo** (09/12). Uma lista com linhas medidas e o
+     modelo com `max_width` menor que ela; maximize e volte a janela. *Esperado:* as linhas não se
+     sobrepõem. Depois de a lista mostrar as linhas, acrescente outro modelo (um filho dela com
+     nome) e um `set_kind` que devolve esse nome. *Esperado:* as linhas daquele tipo são cópias do
+     modelo novo (os testes `a_new_width_within_the_template_max_width_keeps_the_rows_apart` e
+     `a_template_added_after_the_first_rows_becomes_a_template`, que falham sem a correção).
+325. **O `DocViewer` em provedores e a planilha com formatação** (09/12; o pedido 122).
+     `cargo run -p aylis-platform-winit --example documents --features cpu`, e com um XLSX seu
+     formatado (`-- planilha.xlsx`). *Esperado:* PDF, planilha e DOCX como antes; na planilha, a
+     fonte (negrito, itálico, sublinhado, tachado, cor, tamanho), o fundo, as bordas, o
+     alinhamento, as mescladas e a largura das colunas do arquivo, e a célula sem cor própria com
+     as cores do tema (troque para o tema escuro). Selecione um trecho com mescladas, Ctrl+C e cole
+     no Excel ou no LibreOffice Calc e no Word. *Esperado:* a tabela colada com o formato e as
+     mescladas; no Bloco de Notas, o texto com tabulações. Na IDE, a categoria Providers da paleta
+     com `HayroPdf`, `CalamineSheets` e `OfficeText`, e o `DocViewer` com `paged_provider`,
+     `sheet_provider` e `text_provider` (sem nada ligado, os padrões leem). Mudou: a planilha
+     começa na posição do arquivo (uma aba cujos dados começam em C5 mostra as linhas e colunas
+     vazias antes, como o Excel; antes, o dado ia para A1). Medição
+     (`cargo run --release -p aylis-providers --example sheets_bench`, `medicoes/docview_planilha.json`):
+     200 mil linhas lidas em 800 ms (antes 807) e abertas e pintadas em 804 ms (antes 813), agora
+     com estilos, mescladas e larguras.
+326. **O `WakeAppAction` sozinho toca no desktop** (09/12). Um projeto com só um `WakeAppAction`
+     (`ringtone: alarm`) no form, publicado para Windows e disparado. *Esperado:* o toque repete até
+     a resposta, como num form que também tem um `Sound`. Antes, o app publicado não ligava o
+     `aylis-media` (a classe não pedia a feature) e, mesmo ligado, o registro por classe não instalava
+     o toque: a notificação aparecia muda (teste `the_wake_app_action_alone_brings_the_ringtone`).
+327. **A pesquisa e o texto livre no `ComboBox`, e o `AutoComplete` dentro dele** (09/12). Conferir
+     também contra o exemplo que o autor mandou (o comportamento fino da lista ainda pode mudar).
+     Na IDE, um `ComboBox` com 31 opções no formato "código-APELIDO — NOME": o Inspetor mostra
+     `search` (`auto`, `always`, `never`), `search_threshold` (10), `search_placeholder` e
+     `free_text`, com rótulos traduzidos. Execute. *Esperado:* com o foco, uma letra ou número
+     abre a lista já pesquisando, com a linha da pesquisa em cima (lupa, o digitado, o cursor;
+     vazia, "Digite para pesquisar" no idioma do app). A pesquisa casa palavras em qualquer
+     ordem, sem acento nem maiúscula, as que começam com o digitado primeiro; o trecho em negrito;
+     a altura da lista não muda enquanto filtra; sem nada, "Nada encontrado". O foco fica no
+     combo. Fechada: Espaço, Enter, F4 e Alt+↓ abrem; ↑↓ trocam a opção. Aberta: ↑↓ andam,
+     PgUp/PgDn andam uma página, Backspace apaga a última letra, Espaço separa palavras, Enter
+     escolhe a marcada e fecha, Esc fecha sem escolher, Tab fecha e sai. Ao abrir, a escolhida
+     fica marcada (ou a primeira); ao filtrar, a primeira que casa. Mouse: passar marca, clicar
+     escolhe, a roda rola, clicar fora fecha. Com `groups` e `disabled_items`: a cabeça do grupo
+     só aparece se ele tem opção que casa, a desligada aparece fraca e não se escolhe, e o
+     `item_index` é sempre o da lista inteira (o `on_change` só se mudou). Com até 10 opções
+     (`auto`) ou `never`, o combo é como era. **`search: auto` é o padrão**: muda a aparência dos
+     forms existentes com mais de 10 opções (a troca é uma linha, `combo::DEFAULT_SEARCH`).
+     `free_text`: o combo vira um campo de texto (cursor, seleção, Ctrl+V, Ctrl+Z, IME) com as
+     sugestões pela mesma regra, nenhuma marcada; Enter ou sair aceita o digitado (`value` é o
+     texto, `item_index` -1; o nome de uma opção, mesmo sem acento, vira a opção). E o gancho
+     `Application::open_with`/`bundled_with(embedded, |ui| ...)`: registra classes e serviços do
+     app antes dos forms "criar no início". Testes: `cargo test -p aylis-controls-base --lib
+     combo`, `cargo test -p aylis --test combo_search --test application_hook` (31 e 3 opções, a
+     pintura por parte abrindo, filtrando e rolando). A galeria (`--example gallery`) troca o
+     cartão do `AutoComplete` por "ComboBox (digitar)", com `free_text`.
+     Notas da próxima versão: **Muda o form: o `AutoComplete` saiu; troque por `ComboBox` com
+     `free_text` (ou com a pesquisa, `search`, no lugar do `strict`). Os `ComboBox` com mais de 10
+     opções ganham a pesquisa na lista (`search: never` volta ao de antes).** Nenhum form do
+     repositório usava o `AutoComplete` (só a documentação, refeita).
+328. **A subpasta do form no código de TypeScript, C#, Java, C++ e Pascal** (09/12; a L-19). Na
+     IDE, um projeto em cada uma dessas linguagens com um form novo criado na pasta `painel`
+     (`forms/painel/inicio.json`, `frmInicio`), com um handler, e Gerar código. *Esperado:* o
+     fonte em `typescript/src/forms/painel/inicio.ts`, `csharp/src/Forms/Painel/FrmInicio.cs`
+     (`namespace App.Forms.Painel`), `java/src/forms/painel/FrmInicio.java` (`package
+     forms.painel`), `cpp/src/forms/painel/inicio.cpp` e `pascal/src/forms/painel/painel_inicio.pas`
+     (a unit `painel_inicio`); F12 no handler abre esse arquivo; F9 compila e roda. O Go fica
+     em `go/src/forms/painel_inicio.go`, como antes (no Go cada pasta é um pacote; a limitação
+     está no guia "Funcionamento", em "Forms em subpastas"). Mova o form para `vendas` ("Salvar
+     como…" ou o `move_form` do MCP). *Esperado:* o fonte vai junto, com os `import`/`#include`,
+     o namespace, o pacote e o nome da unit refeitos, o código escrito fica, e compila. Um projeto
+     de antes com form em subpasta (o fonte direto em `src/forms` com o nome único, como
+     `painel_inicio.ts`): ao abrir e gerar, o fonte vai uma vez para a subpasta, com o código. No
+     Python, o form de subpasta passa a importar o acesso tipado do pacote de cima (`from
+     ..components`; antes, o `from .components` não achava o módulo). Testes: `cargo test -p
+     aylis-project --test project subfolder`, `cargo test -p aylis-project --lib hostlang` e
+     `cargo test -p aylis-host --test language_projects subfolder` (compila e roda as 5, com dois
+     forms `principal` em pastas diferentes). Sobe o `GENERATOR_VERSION` (40): os projetos
+     regeneram ao abrir.
+
+329. **O `aylis-tray-icon` na 0.28.0** (09/12). A cópia em `third_party/tray_icon` subiu da 0.25.1
+     para a 0.28.0 do `tray-icon`, com as duas mudanças nossas reaplicadas (a dica com o GUID e o
+     `with_uid`); o `muda` foi junto da 0.20 para a 0.22 (só a bandeja o usa). Rode `cargo run -p
+     aylis-platform-winit --example tray --features cpu,tray`. *Esperado:* o ícone com o indicador
+     "3" perto do relógio, a dica "aylis — 3 mensagens" ao passar o mouse, e o clique direito abre o
+     menu escuro (Abrir, Não perturbe, Sair); "Sair" fecha. Num app com `guid` no `TrayIcon`, mudar
+     o `hint` com o app aberto muda a dica (conferido aqui: a 0.28.0 original ainda devolve erro do
+     `Shell_NotifyIconW` nesse caso, a cópia não; e um ícone com `with_uid(1)` registra e acha o
+     retângulo pelo uID 1). Testes: `cargo test -p aylis-controls --test tray`; `aylis-tool audit`
+     limpo. `third_party/tray_icon/UPSTREAM.md` tem o patch contra a 0.28.0, sem PR (decisão de
+     09/12). O macOS da cópia não foi compilado aqui (falta o `cc` de Mac).
+330. **O amostrador do profiler no Windows ARM64** (09/12).
+     `aylis_platform_winit::sampler` lê os registradores pelo módulo `regs` de cada arquitetura: no
+     ARM64, `Pc`/`Sp` com `CONTEXT_CONTROL_ARM64 | CONTEXT_INTEGER_ARM64`, os mesmos
+     `RtlLookupFunctionEntry`/`RtlVirtualUnwind`, e a função folha sem tabela de unwind volta pelo
+     `Lr` (uma vez só; sem tabela de novo mais acima, a amostra para). O `aylis` (`dev.rs`, o
+     comando `profile`) e os testes ligam o amostrador também no ARM64. *Esperado:* no x64, nada
+     muda (`cargo test -p aylis-platform-winit --test sampler` passa: a função ocupada e quem a
+     chamou aparecem). O código do ARM64 compila e passa no clippy para `aarch64-pc-windows-msvc`
+     (conferido num crate só com o `sampler.rs` e o mesmo `windows` 0.62.2: o crate inteiro para
+     ARM64 pede o C++ de ARM64 do Visual Studio por causa do `ring`, que esta máquina não tem).
+     Rodar num Windows ARM está em [testes-em-dispositivos.md](testes-em-dispositivos.md).
+331. **O pacote `webview2-fixed`** (09/12). O runtime de versão fixa do WebView2 158.0.4370.61 (x64)
+     está no `resources/packages.lock.json` (o `.cab` de 438.710.732 bytes da Microsoft, SHA-256
+     `46f5d06f…0514567`, `strip: 1`: dentro do `.cab` tudo fica sob a pasta
+     `Microsoft.WebView2.FixedVersionRuntime.158.0.4370.61.x64`). Com o `aylis-tool` recompilado,
+     num projeto com um `WebView` e Projeto → Windows → WebView2 "de versão fixa"
+     (`publish.windows.webview2: fixed`), publique para Windows. *Esperado:* na primeira vez, o
+     pacote baixa (~420 MB) e instala em `%USERPROFILE%\.aylis\tools\webview2-fixed`; a pasta
+     publicada tem `WebView2\msedgewebview2.exe` (versão 158.0.4370.61) e, ao abrir o app, os
+     processos `msedgewebview2.exe` filhos dele vêm dessa pasta (no Gerenciador de Tarefas, a coluna
+     "Linha de comando" ou o caminho). Conferido aqui assim, com um app de teste: sete processos,
+     todos da pasta publicada. Só o x64: o Windows ARM64 continua recusando o de versão fixa (fica
+     para quando pedirem). O guia "Publicar para Windows" diz a versão nova.
+332. **O `WebView` recortado pelos popups e pelos pais no macOS e no iOS** (09/12). Como no Windows,
+     na web, no Linux e no Android, o recorte sai do `NativeViewSlot::visible_parts`
+     (`aylis-platform-winit/src/native.rs`, `apple_clip` e o módulo `apple`): o WKWebView fica dentro
+     de um contêiner do tamanho do retângulo que envolve as partes que aparecem (o recorte dos pais:
+     a pintura e o clique fora dele não chegam à página), e os buracos dos popups do Aylis saem pela
+     máscara da camada do contêiner (um `CAShapeLayer` com a união dos retângulos, na escala da
+     camada, refeito só quando as partes mudam); sem parte que apareça, o contêiner some. No macOS o
+     eixo Y vira dentro do contêiner (que não é flipped). No iOS, com um buraco, a página não recebe
+     toque enquanto o popup está aberto (como no Android), e a vista passa a ser posicionada pelo
+     Aylis (o wry a deixava do tamanho da tela). *Esperado:* `cargo test -p aylis-platform-winit
+     --features webview --lib native::` passa (as partes viram contêiner e máscara; o eixo Y do
+     macOS); o `cargo check` e o clippy para `aarch64-apple-darwin` e `aarch64-apple-ios` passam
+     (conferido aqui com o `clang` do NDK no lugar do da Apple, só para os crates em C: `DOCS_RS=1`
+     para o `objc2-exception-helper` e um `TargetConditionals.h` de rascunho para o `ring`). Num Mac
+     e num iPhone: [testes-em-dispositivos.md](testes-em-dispositivos.md).
+333. **O corretor ortográfico por provedor** (09/12). O `Edit` e o `Memo` (e os que herdam deles)
+     ganharam o `spell_provider`: o provedor do corretor (`aylis_core::providers::SpellProvider`; a
+     cadeia sai do `Ui::text_assist`). Sem provedor, o de `Services::text_assist`, como antes.
+     Provedores novos no `aylis-providers` (paleta Providers): `SystemSpellChecker` (o do sistema,
+     explícito), `WordListSpellChecker` (`words`, `file` dos assets, `fallback`, `use_system`: a
+     palavra é marcada só se todos da cadeia a desconhecem) e `HunspellSpellChecker` (feature
+     `hunspell`, o `spellbook` 0.4, MPL-2.0: `language` e `dictionary`, a pasta
+     `assets/dictionaries` com `pt_BR.aff`/`.dic`; no navegador é o padrão). "Adicionar ao
+     dicionário" dispara `on_add_word` no provedor. Nativos novos: `NSSpellChecker`/`UITextChecker`
+     (`textassist_apple.rs`) e o do Android (`textassist_android.rs` e o `spellQuery` da
+     `AylisActivity`). *Esperado:* num form, um `WordListSpellChecker` com `words = Aylis;ERP` ligado
+     ao `spell_provider` de um `Memo` com `spellcheck`: "Aylis" deixa de ser sublinhado e o resto
+     continua com o corretor do Windows; com `use_system` desligado, só a lista vale; um
+     `HunspellSpellChecker` com um dicionário nos assets marca e sugere igual no Windows e no
+     navegador. `cargo test -p aylis-providers --test spell` passa (5 testes, com um dicionário mínimo
+     em `tests/dictionaries`). Medido (release, máquina carregada por outras compilações): o `Memo`
+     de uma linha de 20 MB (`large_text linha`), antes 148,9 ms na primeira leitura e 42,1 ms por
+     quadro, depois 61–101 ms e 28–39 ms (sem regressão); `spell_bench` com 50 mil linhas e o
+     `en_US` de verdade (546 KB): primeira leitura com o dicionário 83 ms, 0,6 ms por tecla. O
+     `spellbook` acrescenta ~400 KB ao executável e ~340 KB ao wasm (só no app que usa a classe ou
+     tem dicionário nos assets). macOS e iOS só compilados; no Android o caminho rodou no emulador,
+     mas o Gboard dele não marcou nenhuma palavra (veja
+     [testes-em-dispositivos.md](testes-em-dispositivos.md)).
+334. **Exemplos de uso na página dos componentes** (09/12). O projeto `examples/DocsUsage` tem 54
+     casos curtos, como num app de verdade, cada um num form (`forms/<caso>.json`) e no código dele
+     (`rust/src/forms/<caso>.rs`): handlers com o acesso tipado (`self.cmbCidade`,
+     `DmDados::components(ui)`), `Result` com a recusa por erro e as mensagens pelo
+     `MessageDialog`. O cabeçalho do código (`//! # Classe, Classe: título` e um texto curto) diz em
+     que páginas o caso aparece, e o `aylis-tool docs` (`aylis_ide::reference`) põe cada um na
+     página da classe, logo abaixo da demonstração, como "Exemplo: <título>", o texto, o form e o
+     código; os trechos novos estão traduzidos nos 11 idiomas (`docs/i18n`). Os 59 componentes com
+     exemplo: Button, Label, NumberBox, Edit (2), ListBox, Memo, CheckBox, ComboBox (2, um com
+     `ClientDataSet` e outro com `search`/`free_text`), RadioGroup, RadioButton, Panel, Switch,
+     GroupBox, TrackBar, Timer (2), ProgressBar, SegmentedControl, ChipGroup, Rating, RangeSlider,
+     Form, ClientDataSet, Field, DataSource, DataGrid, Column, DataNavigator, DBChart, Chart,
+     DateEdit, TimeEdit, TreeView, ListView, Calendar, PageControl, Pagination, Markdown,
+     ColorPicker, OtpInput, Stepper, TabControl, TabItem, TabStrip, ToolBar, StatusBar, Expander,
+     MainMenu, MenuItem, PopupMenu, MessageDialog, OpenDialog, Image, SaveDialog, Clipboard,
+     LocalStorage, VirtualList, ToastStack, Snackbar e DataModule (2). Os outros continuam só com o
+     trecho gerado ("Em código"). *Esperado:* `cargo test -p docs_usage` passa (53 testes: cada um
+     abre o form sem janela, dispara os eventos como o usuário e confere o resultado; uma página
+     que mentir quebra ali), e `cargo test -p aylis-ide --lib reference::` e `--test docs_fresh`
+     passam. No site: `aylis-tool publish examples/Landing/Landing.aylisproj --target web --out
+     <página>`, `aylis-tool ide-web --out <página>/ide`, `aylis-tool demos --out <página>/demos` e
+     `aylis-tool serve <página>`; abra Documentação → Componentes → ComboBox (dois exemplos abaixo
+     da demonstração), DataModule, ClientDataSet e um sem exemplo (Gauge, só com "Em código"), e
+     troque o idioma para English (os títulos viram "Example: ..."). Na IDE, o projeto
+     `examples/DocsUsage` abre e cada caso é um form dele (o `frmPrincipal` só explica isso).
+335. **O `targetSdk` 36 no Android e o `SystemBars` pintado pelo Aylis** (09/12). O `targetSdk` sem
+     escolha no projeto subiu de 34 para 36 (`aylis_tools::publish::ANDROID_TARGET_SDK`; a Play Store
+     exige 36 para app novo e atualização desde 31/08/2026); quem pôs um valor em Projeto → Android
+     (`publish.android.target_sdk`) continua com ele, e o `minSdk` segue no 26 (o app roda nos
+     Androids antigos do mesmo jeito). **O que muda para quem publica:** a verificação de ambiente
+     pede a plataforma `android-36` e as build tools 36 (o botão instala pelo `sdkmanager`; o pacote
+     `android-sdk` do `aylis-tool packages` foi para a `platform-36_r02` e as `build-tools_r36`, com
+     os SHA-256); quem tem só a 34 ainda compila, mas o aviso aparece; e do Android 15 em diante o
+     sistema põe o app atrás das barras (edge-to-edge): a `AylisActivity` devolve o conteúdo à área
+     livre (o recuo do `content` pelos insets das barras, do recorte da câmera e do teclado), então
+     o form fica igual. Achado no caminho: as cores do `SystemBars` nunca apareciam em Android
+     nenhum (a `NativeActivity` toma a superfície da janela e a `DecorView` não desenha o fundo das
+     barras; só parecia certo quando a cor era a do fundo do form). Agora o núcleo pinta as faixas
+     com a cor pedida em todo Android (`Ui::set_navigation_strip`, `bar_strips`; a de navegação
+     onde o sistema diz, de lado deitado com os três botões; sem cor de navegação, a de status; cor
+     com alfa 0 não pinta), por baixo das barras; os ícones claros/escuros e o esconder seguem pelo
+     `WindowInsetsController`. O aparelho simulado no desktop (`AYLIS_DEVICE`) pinta as faixas como
+     o aparelho. Também: o `d8` recebe as classes da `AylisActivity` num `.jar` (uma por argumento
+     passava do limite de linha do `cmd` com uma pasta de compilação comprida). *Esperado:* `cargo
+     test -p aylis-controls --test system_bars` (as faixas com insets simulados, em pé e deitado) e
+     `cargo test -p aylis-tools --lib android_manifest` passam. No emulador, um app com um
+     `SystemBars` (`status_bar_color` vermelho, `navigation_bar_color` azul) e painéis alinhados em
+     cima e embaixo: `aylis-tool run app.aylisproj --target android` com o `aylis-tool` recompilado.
+     Conferido aqui por captura (`adb exec-out screencap -p`) no Android 14 e no 16 (AVD novo
+     `aylis_pixel_36`, imagem `android-36;google_apis;x86_64`): a faixa vermelha atrás da barra de
+     status com ícones claros, o painel de cima logo abaixo dela, o de baixo logo acima da faixa azul
+     da barra de gestos. Não conferido: deitado com os três botões, esconder as barras no 15+ e o
+     teclado no 15+ (em [testes-em-dispositivos.md](testes-em-dispositivos.md)).
 
 ## Os ajustes de 08/11 que faltam conferir
 
@@ -1818,3 +2031,19 @@ e feitos na conferência de 08/11 à noite", em `git show d033a451:docs/ajustes-
 
 O que precisa de Mac, celular ou outro hardware está em
 [testes-em-dispositivos.md](testes-em-dispositivos.md).
+336. **O gerador e o `code-sync` acertados na validação da 0.21.0** (09/12). Três defeitos achados
+     ao juntar o trabalho das sessões:
+     - o esqueleto do handler de um evento que leva `ChartClick`, `BluetoothDevice`, `MapPoint` ou
+       `MapMarkerMove` usava `aylis::prelude::X`, que não existe (eles ficam fora do prelude): agora
+       vai por `aylis::controls::X`, e o teste `every_event_record_resolves_in_rust` confere todo
+       registro de evento do catálogo contra o prelude;
+     - o handler da raiz de um `DataModule` (o `on_create`) recebia `sender: crate::generated::DataModule`,
+       que não era gerado: a classe da raiz de cada form entra no acesso tipado;
+     - no `code-sync.json`, o handler de C# ou TypeScript escrito numa expressão só (`=> Marcar(aylis);`)
+       ficava com o corpo do handler seguinte, e mudar o seguinte o dava como alterado (o
+       `desenho_change` do Paint): o corpo agora vai até o `;` (teste
+       `an_expression_bodied_handler_has_its_own_body`). Na primeira geração depois de atualizar, um
+       handler assim pode aparecer uma vez como alterado; confira e marque como portado.
+     *Esperado:* `cargo test -p aylis-project` e `cargo test -p aylis-tools --test apps` passam; num
+     projeto com um `Chart` e um `on_click`, "Gerar código" cria o handler com `value:
+     aylis::controls::ChartClick` e compila.

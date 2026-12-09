@@ -6,6 +6,149 @@ Campo de texto de uma linha para o usuário digitar: nome, e-mail, busca. Tem te
 
 **Paleta:** Standard · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
+## Exemplo: Conferir o e-mail ao sair do campo
+
+Ao sair do campo (`on_exit`), o e-mail é conferido e o erro aparece embaixo dele (`error`); digitar de novo apaga o aviso. O "Enviar" recusa enquanto houver erro, com a mensagem pelo `MessageDialog`, e devolve o foco ao campo.
+
+O form:
+
+```json
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmEditEmail",
+    "caption": "Cadastro",
+    "width": 400,
+    "height": 220,
+    "padding": 16,
+    "children": [
+      {
+        "class": "Edit",
+        "name": "edtEmail",
+        "label": "E-mail",
+        "on_change": "edt_email_change",
+        "height": 56,
+        "align": "top",
+        "on_exit": "edt_email_exit"
+      },
+      {
+        "class": "Button",
+        "name": "btnEnviar",
+        "text": "Enviar",
+        "height": 40,
+        "align": "top",
+        "margins": [0, 12, 0, 0],
+        "on_click": "btn_enviar_click"
+      }
+    ]
+  }
+}
+```
+
+E o código dele:
+
+```rust
+use aylis::prelude::*;
+
+use crate::generated::FrmEditEmail;
+
+/// O que há de errado com o e-mail (`None`: está bom).
+fn problema(email: &str) -> Option<&'static str> {
+    let email = email.trim();
+    match email.split_once('@') {
+        _ if email.is_empty() => Some("Informe o e-mail."),
+        Some((nome, dominio)) if !nome.is_empty() && dominio.contains('.') && !dominio.ends_with('.') => None,
+        _ => Some("O e-mail não parece válido (exemplo: ana@empresa.com)."),
+    }
+}
+
+impl FrmEditEmail {
+    /// Digitou: o aviso de antes não vale mais.
+    pub fn edt_email_change(&mut self, ui: &mut Ui, _sender: crate::generated::Edit, _value: String) {
+        self.edtEmail.set_error(ui, "");
+    }
+
+    pub fn edt_email_exit(&mut self, ui: &mut Ui, _sender: crate::generated::Edit) {
+        let email = self.edtEmail.text(ui);
+        self.edtEmail.set_error(ui, problema(&email).unwrap_or_default());
+    }
+
+    pub fn btn_enviar_click(&mut self, ui: &mut Ui, _sender: crate::generated::Button) {
+        if let Some(erro) = problema(&self.edtEmail.text(ui)) {
+            self.edtEmail.set_error(ui, erro);
+            message_dlg(ui, erro, DlgKind::Warning, &[ModalResult::Ok], |_, _| {});
+            self.edtEmail.set_focus(ui);
+            return;
+        }
+        self.edtEmail.set_text(ui, "");
+    }
+}
+```
+
+## Exemplo: Filtrar uma lista enquanto se digita
+
+A lista completa fica no estado do form (`self.data`); cada tecla no campo de busca refaz os itens do `ListBox` com os que contêm o texto, sem diferença de maiúsculas.
+
+O form:
+
+```json
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmEditSearch",
+    "caption": "Produtos",
+    "width": 360,
+    "height": 360,
+    "padding": 16,
+    "children": [
+      {
+        "class": "Edit",
+        "name": "edtBusca",
+        "placeholder": "Buscar produto",
+        "clear_button": true,
+        "on_change": "edt_busca_change",
+        "height": 36,
+        "align": "top"
+      },
+      {
+        "class": "ListBox",
+        "name": "lstProdutos",
+        "items": "Caderno;Caneta azul;Caneta preta;Lápis;Borracha;Régua",
+        "align": "client",
+        "margins": [0, 8, 0, 0]
+      }
+    ]
+  }
+}
+```
+
+E o código dele:
+
+```rust
+use aylis::prelude::*;
+
+use crate::generated::FrmEditSearch;
+
+/// O estado do form: a lista completa, guardada ao filtrar pela primeira vez.
+#[derive(Default)]
+pub struct Data {
+    todos: Vec<String>,
+}
+
+impl FrmEditSearch {
+    pub fn edt_busca_change(&mut self, ui: &mut Ui, _sender: crate::generated::Edit, busca: String) {
+        if self.data.todos.is_empty() {
+            self.data.todos = self.lstProdutos.items(ui);
+        }
+        let busca = busca.trim().to_lowercase();
+        let achados: Vec<&String> = self.data.todos.iter().filter(|p| p.to_lowercase().contains(&busca)).collect();
+        self.lstProdutos.set_items(ui, &achados);
+    }
+}
+```
+
 ## Propriedades
 
 ### Aparência
@@ -37,6 +180,7 @@ Campo de texto de uma linha para o usuário digitar: nome, e-mail, busca. Tem te
 | `spellcheck` | Corretor ortográfico | lógico | Sublinha as palavras erradas (o motor de texto da plataforma ou o do app); o clique direito numa delas mostra as correções. |
 | `autocomplete` | Completar sozinho | lógico | Completa a palavra enquanto digita: o resto aparece apagado depois do cursor e o Tab (ou a seta para a direita) aceita. |
 | `language` | Idioma | texto | Idioma da correção e das sugestões (`"pt-BR"`); vazio: o do sistema. |
+| `spell_provider` | Provedor do corretor | componente | O provedor do corretor (`SystemSpellChecker`, `WordListSpellChecker`, `HunspellSpellChecker`); vazio: o motor do sistema. |
 | `keyboard_suggestions` | Sugestões do teclado | lógico | Celular: a faixa de sugestões e a correção automática do teclado do sistema (desligue em códigos, logins, identificadores). |
 | `text_menu` | Menu de texto | lógico | O menu de texto padrão (Recortar, Copiar, Colar, Selecionar tudo) no botão direito e no toque longo, que no toque seleciona a palavra (com as alças para ajustar). Só abre quando nem o campo nem um pai tem `popup_menu`. Ligado por padrão. |
 

@@ -1,6 +1,6 @@
 [package]
 name = "aylis-providers"
-description = "Provedores do Aylis (código de barras, exportação CSV e XLSX, PDF, servidor de mapa) e os componentes que os usam"
+description = "Provedores do Aylis (código de barras, exportação CSV e XLSX, PDF, servidor de mapa, leitores de documentos) e os componentes que os usam"
 readme = "README.md"
 version.workspace = true
 edition.workspace = true
@@ -19,15 +19,32 @@ tags = ["dep:lofty"]
 http = ["dep:ureq", "dep:serde", "dep:web-sys", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:js-sys"]
 # A atualização do app (`Updater`): o HTTP, o SHA-256 e, no Windows, a assinatura Authenticode.
 update = ["http", "dep:sha2", "dep:windows"]
+# Os leitores padrão do `DocViewer` (o `aylis-docview` é só a vista): o PDF pelo hayro, as
+# planilhas pelo calamine (e o CSV) e os textos DOCX/ODT por um leitor próprio. O `aylis` liga as
+# três com a feature `docview`.
+docs-pdf = ["dep:hayro"]
+docs-sheets = ["dep:calamine", "dep:zip", "dep:quick-xml"]
+docs-text = ["dep:zip", "dep:quick-xml"]
+documents = ["docs-pdf", "docs-sheets", "docs-text"]
+# O corretor ortográfico pelos dicionários do Hunspell (`HunspellSpellChecker`): o spellbook, em
+# Rust puro (o mesmo em todas as plataformas; o padrão no navegador).
+hunspell = ["dep:spellbook"]
 websocket = ["dep:tungstenite", "dep:rustls", "dep:webpki-roots", "dep:serde", "dep:web-sys", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:js-sys"]
 
 [dependencies]
-aylis-core = { version = "0.20.0", path = "../aylis-core" }
-aylis-data = { version = "0.20.0", path = "../aylis-data" }
+aylis-core = { version = "0.21.0", path = "../aylis-core" }
+aylis-data = { version = "0.21.0", path = "../aylis-data" }
 # O QR Code do provedor padrão de códigos de barras (sem dependências).
 qrcode = { version = "0.14", default-features = false }
 # A planilha do XlsxProvider.
 rust_xlsxwriter = { version = "0.102", default-features = false }
+# Os leitores de documentos (features `docs-*`).
+hayro = { version = "0.8", optional = true }
+calamine = { version = "0.39", optional = true }
+zip = { version = "9", optional = true, default-features = false, features = ["deflate"] }
+quick-xml = { version = "0.42", optional = true }
+# Os dicionários do Hunspell (feature `hunspell`; MPL-2.0).
+spellbook = { version = "0.4", optional = true }
 # As tags de mídia do `LoftyTagsProvider` (atrás da feature `tags`).
 lofty = { version = "0.25", optional = true }
 # As matrizes do OleObject (`get_values`/`set_values`).
@@ -72,9 +89,13 @@ js-sys = { version = "0.3", optional = true }
 aylis-controls = { path = "../aylis-controls" }
 aylis-dbcontrols = { path = "../aylis-dbcontrols" }
 zip = { version = "9", default-features = false, features = ["deflate"] }
-# Ler de volta o PDF do krilla nos testes (o texto desenhado de verdade).
+# O DocViewer com os leitores daqui na medição de planilhas (examples/sheets_bench.rs).
 aylis-docview = { path = "../aylis-docview" }
 # Os testes de rede: os clientes ligados e o servidor WebSocket de teste.
-aylis-providers = { path = ".", features = ["http", "websocket", "update"] }
+aylis-providers = { path = ".", features = ["http", "websocket", "update", "documents", "hunspell"] }
 aylis-json = { path = "../aylis-json" }
 tungstenite = "0.26"
+
+[[example]]
+name = "spell_bench"
+required-features = ["hunspell"]

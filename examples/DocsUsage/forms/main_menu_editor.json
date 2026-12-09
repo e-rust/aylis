@@ -1,0 +1,52 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmMainMenuEditor",
+    "caption": "Bloco de notas",
+    "width": 520,
+    "height": 320,
+    "children": [
+      {
+        "class": "MainMenu",
+        "name": "mnuPrincipal",
+        "height": 32,
+        "children": [
+          {
+            "class": "MenuItem",
+            "name": "mnuArquivo",
+            "text": "Arquivo",
+            "children": [
+              {
+                "class": "MenuItem",
+                "name": "mnuNovo",
+                "text": "Novo",
+                "shortcut": "Ctrl+N",
+                "on_click": "mnu_novo_click"
+              }
+            ]
+          },
+          {
+            "class": "MenuItem",
+            "name": "mnuExibir",
+            "text": "Exibir",
+            "children": [
+              {
+                "class": "MenuItem",
+                "name": "mnuQuebrar",
+                "text": "Quebrar linhas",
+                "auto_check": true,
+                "on_click": "mnu_quebrar_click"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "class": "Memo",
+        "name": "mmoTexto",
+        "align": "client"
+      }
+    ]
+  }
+}

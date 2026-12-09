@@ -6,6 +6,63 @@ Campo de data com calendário suspenso. Digite no formato do idioma ou escolha n
 
 **Paleta:** Additional · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
+## Exemplo: Conferir que o fim do período não vem antes do início
+
+Os dois campos chamam o mesmo handler, que chega com a data (`Option<Date>`: vazio é `None`). O erro aparece embaixo do campo "Até" (`error`) enquanto o período estiver ao contrário.
+
+O form:
+
+```json
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmDateEditRange",
+    "caption": "Período",
+    "width": 400,
+    "height": 220,
+    "padding": 16,
+    "children": [
+      {
+        "class": "DateEdit",
+        "name": "dtInicio",
+        "on_change": "periodo_change",
+        "label": "De",
+        "height": 56,
+        "align": "top"
+      },
+      {
+        "class": "DateEdit",
+        "name": "dtFim",
+        "on_change": "periodo_change",
+        "label": "Até",
+        "height": 56,
+        "align": "top",
+        "margins": [0, 8, 0, 0]
+      }
+    ]
+  }
+}
+```
+
+E o código dele:
+
+```rust
+use aylis::prelude::*;
+
+use crate::generated::FrmDateEditRange;
+
+impl FrmDateEditRange {
+    pub fn periodo_change(&mut self, ui: &mut Ui, _sender: crate::generated::DateEdit, _data: Option<Date>) {
+        let erro = match (self.dtInicio.date(ui), self.dtFim.date(ui)) {
+            (Some(inicio), Some(fim)) if fim < inicio => format!("O fim vem antes do início ({inicio})."),
+            _ => String::new(),
+        };
+        self.dtFim.set_error(ui, erro);
+    }
+}
+```
+
 ## Propriedades
 
 ### Aparência
@@ -37,6 +94,7 @@ Campo de data com calendário suspenso. Digite no formato do idioma ou escolha n
 | `spellcheck` | Corretor ortográfico | lógico | Sublinha as palavras erradas (o motor de texto da plataforma ou o do app); o clique direito numa delas mostra as correções. |
 | `autocomplete` | Completar sozinho | lógico | Completa a palavra enquanto digita: o resto aparece apagado depois do cursor e o Tab (ou a seta para a direita) aceita. |
 | `language` | Idioma | texto | Idioma da correção e das sugestões (`"pt-BR"`); vazio: o do sistema. |
+| `spell_provider` | Provedor do corretor | componente | O provedor do corretor (`SystemSpellChecker`, `WordListSpellChecker`, `HunspellSpellChecker`); vazio: o motor do sistema. |
 | `keyboard_suggestions` | Sugestões do teclado | lógico | Celular: a faixa de sugestões e a correção automática do teclado do sistema (desligue em códigos, logins, identificadores). |
 | `text_menu` | Menu de texto | lógico | O menu de texto padrão (Recortar, Copiar, Colar, Selecionar tudo) no botão direito e no toque longo, que no toque seleciona a palavra (com as alças para ajustar). Só abre quando nem o campo nem um pai tem `popup_menu`. Ligado por padrão. |
 

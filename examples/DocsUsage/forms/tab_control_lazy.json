@@ -1,0 +1,57 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmTabControlLazy",
+    "caption": "Cliente",
+    "width": 480,
+    "height": 320,
+    "padding": 16,
+    "children": [
+      {
+        "class": "Label",
+        "name": "lblAba",
+        "height": 24,
+        "align": "bottom",
+        "margins": [0, 8, 0, 0]
+      },
+      {
+        "class": "TabControl",
+        "name": "tcCliente",
+        "on_change": "tc_cliente_change",
+        "align": "client",
+        "children": [
+          {
+            "class": "TabItem",
+            "name": "tabDados",
+            "caption": "Dados",
+            "children": [
+              {
+                "class": "Edit",
+                "name": "edtNome",
+                "label": "Nome",
+                "height": 56,
+                "align": "top",
+                "margins": [8, 8, 8, 0]
+              }
+            ]
+          },
+          {
+            "class": "TabItem",
+            "name": "tabHistorico",
+            "caption": "Histórico",
+            "on_show": "tab_historico_show",
+            "children": [
+              {
+                "class": "ListBox",
+                "name": "lstHistorico",
+                "align": "client",
+                "margins": 8
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

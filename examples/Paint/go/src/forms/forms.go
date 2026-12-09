@@ -29,8 +29,8 @@ func Register(app *aylis.Aylis) {
 	app.On("frmPaint.cor2_click", func(ev aylis.Event) { FrmPaint{}.cor2_click(app, frmPaint.SenderAsCircle(ev)) })
 	app.On("frmPaint.paleta_click", func(ev aylis.Event) { FrmPaint{}.paleta_click(app, frmPaint.SenderAsCircle(ev)) })
 	app.On("frmPaint.desenho_change", func(ev aylis.Event) { FrmPaint{}.desenho_change(app, frmPaint.SenderAsPaintCanvas(ev)) })
-	app.On("frmPaint.desenho_pick", func(ev aylis.Event) { FrmPaint{}.desenho_pick(app, frmPaint.SenderAsPaintCanvas(ev), asText(ev.Args)) })
-	app.On("frmPaint.desenho_cursor", func(ev aylis.Event) { FrmPaint{}.desenho_cursor(app, frmPaint.SenderAsPaintCanvas(ev), asText(ev.Args)) })
+	app.On("frmPaint.desenho_pick", func(ev aylis.Event) { FrmPaint{}.desenho_pick(app, frmPaint.SenderAsPaintCanvas(ev), recordOfColorPick(ev.Args)) })
+	app.On("frmPaint.desenho_cursor", func(ev aylis.Event) { FrmPaint{}.desenho_cursor(app, frmPaint.SenderAsPaintCanvas(ev), recordOfPaintCursor(ev.Args)) })
 	app.On("frmPaint.abrir_select", func(ev aylis.Event) { FrmPaint{}.abrir_select(app, frmPaint.SenderAsOpenDialog(ev), asList(ev.Args)) })
 	app.On("frmPaint.salvar_select", func(ev aylis.Event) { FrmPaint{}.salvar_select(app, frmPaint.SenderAsSaveDialog(ev), asList(ev.Args)) })
 }

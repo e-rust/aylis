@@ -1,0 +1,25 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmMarkdownPreview",
+    "caption": "Anotações",
+    "height": 360,
+    "padding": 16,
+    "children": [
+      {
+        "class": "Memo",
+        "name": "mmoFonte",
+        "on_change": "mmo_fonte_change",
+        "width": 300,
+        "align": "left"
+      },
+      {
+        "class": "Markdown",
+        "name": "mdPrevia",
+        "align": "client",
+        "margins": [8, 0, 0, 0]
+      }
+    ]
+  }
+}

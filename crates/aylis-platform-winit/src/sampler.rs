@@ -1,8 +1,9 @@
 //! A amostragem da pilha da thread da interface, para o profiler da IDE (a árvore de
-//! chamadas e o flame graph), no Windows x64: uma thread pausa a da interface de 2 em 2 ms,
-//! lê os registradores e desenrola a pilha pelas tabelas de unwind do executável
+//! chamadas e o flame graph), no Windows x64 e ARM64: uma thread pausa a da interface de 2 em
+//! 2 ms, lê os registradores e desenrola a pilha pelas tabelas de unwind do executável
 //! (`RtlVirtualUnwind`), sem alocar nada enquanto ela está pausada (o alocador pode estar
-//! preso nela). Os nomes das funções vêm do PDB pelo `dbghelp`, depois, fora da pausa.
+//! preso nela). Os nomes das funções vêm do PDB pelo `dbghelp`, depois, fora da pausa. Só os
+//! registradores mudam de uma arquitetura para a outra (o módulo [`regs`]).
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,8 +11,8 @@ use std::time::Duration;
 
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::System::Diagnostics::Debug::{
-    CONTEXT, CONTEXT_CONTROL_AMD64, CONTEXT_INTEGER_AMD64, GetThreadContext, RtlLookupFunctionEntry, RtlVirtualUnwind, SYMBOL_INFOW, SYMOPT_DEFERRED_LOADS,
-    SYMOPT_UNDNAME, SymFromAddrW, SymInitializeW, SymSetOptions, UNW_FLAG_NHANDLER,
+    CONTEXT, GetThreadContext, RtlLookupFunctionEntry, RtlVirtualUnwind, SYMBOL_INFOW, SYMOPT_DEFERRED_LOADS, SYMOPT_UNDNAME, SymFromAddrW, SymInitializeW,
+    SymSetOptions, UNW_FLAG_NHANDLER,
 };
 use windows::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentThreadId, OpenThread, ResumeThread, SuspendThread, THREAD_GET_CONTEXT, THREAD_QUERY_INFORMATION, THREAD_SUSPEND_RESUME,
@@ -25,6 +26,66 @@ const DEPTH: usize = 96;
 /// O `CONTEXT` precisa de alinhamento de 16 bytes.
 #[repr(C, align(16))]
 struct Aligned(CONTEXT);
+
+/// Os registradores de cada arquitetura: o endereço da instrução, o da pilha e o que fazer
+/// numa função folha sem tabela de unwind.
+#[cfg(target_arch = "x86_64")]
+mod regs {
+    use windows::Win32::System::Diagnostics::Debug::{CONTEXT, CONTEXT_CONTROL_AMD64, CONTEXT_FLAGS, CONTEXT_INTEGER_AMD64};
+
+    pub const FLAGS: CONTEXT_FLAGS = CONTEXT_FLAGS(CONTEXT_CONTROL_AMD64.0 | CONTEXT_INTEGER_AMD64.0);
+
+    pub fn pc(c: &CONTEXT) -> u64 {
+        c.Rip
+    }
+
+    pub fn sp(c: &CONTEXT) -> u64 {
+        c.Rsp
+    }
+
+    /// Uma função folha (sem tabela): o retorno está no topo da pilha.
+    ///
+    /// # Safety
+    /// `c.Rsp` aponta para a pilha da thread pausada.
+    pub unsafe fn leaf(c: &mut CONTEXT) -> bool {
+        c.Rip = unsafe { *(c.Rsp as *const u64) };
+        c.Rsp += 8;
+        true
+    }
+}
+
+#[cfg(target_arch = "aarch64")]
+mod regs {
+    use windows::Win32::System::Diagnostics::Debug::{CONTEXT, CONTEXT_CONTROL_ARM64, CONTEXT_FLAGS, CONTEXT_INTEGER_ARM64};
+
+    pub const FLAGS: CONTEXT_FLAGS = CONTEXT_FLAGS(CONTEXT_CONTROL_ARM64.0 | CONTEXT_INTEGER_ARM64.0);
+
+    pub fn pc(c: &CONTEXT) -> u64 {
+        c.Pc
+    }
+
+    pub fn sp(c: &CONTEXT) -> u64 {
+        c.Sp
+    }
+
+    /// Uma função folha (sem tabela): no ARM64 ela não grava o retorno na pilha, que fica no
+    /// `Lr`. Ele vale uma vez só: sem tabela de novo, mais acima, o `Lr` já não é daquele
+    /// quadro, e a amostra para ali.
+    ///
+    /// # Safety
+    /// Só mexe no `CONTEXT` copiado (nada da pilha é lido).
+    pub unsafe fn leaf(c: &mut CONTEXT) -> bool {
+        // SAFETY: o `CONTEXT_INTEGER_ARM64` preencheu os registradores inteiros (a união é
+        // `X0..X28, Fp, Lr` ou `X[31]`, a mesma memória).
+        let lr = unsafe { &mut c.Anonymous.Anonymous.Lr };
+        if *lr == 0 || *lr == c.Pc {
+            return false;
+        }
+        c.Pc = *lr;
+        *lr = 0;
+        true
+    }
+}
 
 /// Começa a amostrar a thread que chamou (a da interface), enquanto o profiler estiver ligado.
 pub fn start() {
@@ -75,23 +136,24 @@ unsafe fn capture(thread: HANDLE, out: &mut [u64; DEPTH]) -> usize {
         return 0;
     }
     let mut context = Aligned(unsafe { std::mem::zeroed() });
-    context.0.ContextFlags = CONTEXT_CONTROL_AMD64 | CONTEXT_INTEGER_AMD64;
+    context.0.ContextFlags = regs::FLAGS;
     let mut n = 0;
     if unsafe { GetThreadContext(thread, &mut context.0) }.is_ok() {
         let c = &mut context.0;
-        while n < out.len() && c.Rip != 0 && c.Rsp != 0 {
-            out[n] = c.Rip;
+        while n < out.len() && regs::pc(c) != 0 && regs::sp(c) != 0 {
+            let pc = regs::pc(c);
+            out[n] = pc;
             n += 1;
-            let mut image_base = 0u64;
-            let entry = unsafe { RtlLookupFunctionEntry(c.Rip, &mut image_base, None) };
+            let mut image_base = 0;
+            let entry = unsafe { RtlLookupFunctionEntry(pc as _, &mut image_base, None) };
             if entry.is_null() {
-                // Uma função folha (sem tabela): o retorno está no topo da pilha.
-                c.Rip = unsafe { *(c.Rsp as *const u64) };
-                c.Rsp += 8;
+                if !unsafe { regs::leaf(c) } {
+                    break;
+                }
             } else {
                 let mut handler_data = std::ptr::null_mut();
-                let mut establisher = 0u64;
-                unsafe { RtlVirtualUnwind(UNW_FLAG_NHANDLER, image_base, c.Rip, entry, c, &mut handler_data, &mut establisher, None) };
+                let mut establisher = 0;
+                unsafe { RtlVirtualUnwind(UNW_FLAG_NHANDLER, image_base, pc as _, entry, c, &mut handler_data, &mut establisher, None) };
             }
         }
     }

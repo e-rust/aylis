@@ -6,6 +6,59 @@ Controle deslizante: arraste o polegar, clique no trilho, use as setas, Home/End
 
 **Paleta:** Standard · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
+## Exemplo: Mostrar o valor enquanto se arrasta
+
+O `on_change` chega a cada passo do arrasto, com o valor (`f64`) entre `min` e `max`.
+
+O form:
+
+```json
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmTrackBarVolume",
+    "caption": "Som",
+    "width": 400,
+    "height": 160,
+    "padding": 16,
+    "children": [
+      {
+        "class": "TrackBar",
+        "name": "tbVolume",
+        "value": 70,
+        "on_change": "tb_volume_change",
+        "height": 36,
+        "align": "top"
+      },
+      {
+        "class": "Label",
+        "name": "lblVolume",
+        "text": "Volume: 70%",
+        "height": 28,
+        "align": "top",
+        "margins": [0, 8, 0, 0]
+      }
+    ]
+  }
+}
+```
+
+E o código dele:
+
+```rust
+use aylis::prelude::*;
+
+use crate::generated::FrmTrackBarVolume;
+
+impl FrmTrackBarVolume {
+    pub fn tb_volume_change(&mut self, ui: &mut Ui, _sender: crate::generated::TrackBar, volume: f64) {
+        let texto = if volume <= 0.0 { "Sem som".to_string() } else { format!("Volume: {volume:.0}%") };
+        self.lblVolume.set_text(ui, texto);
+    }
+}
+```
+
 ## Propriedades
 
 ### Aparência

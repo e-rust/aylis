@@ -6,6 +6,71 @@ Campo numérico com setas para aumentar e diminuir, mínimo, máximo, passo e ca
 
 **Paleta:** Standard · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
+## Exemplo: Recalcular o total ao mudar a quantidade
+
+O `on_change` do `NumberBox` já chega com o número (`f64`), dentro do `min` e do `max`; o `Label` mostra o total em reais.
+
+O form:
+
+```json
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmNumberBoxTotal",
+    "caption": "Pedido",
+    "width": 400,
+    "height": 200,
+    "padding": 16,
+    "children": [
+      {
+        "class": "NumberBox",
+        "name": "nbQuantidade",
+        "value": 1,
+        "min": 1,
+        "max": 99,
+        "on_change": "nb_quantidade_change",
+        "text": "1",
+        "label": "Quantidade",
+        "height": 56,
+        "align": "top"
+      },
+      {
+        "class": "Label",
+        "name": "lblTotal",
+        "text": "Total: R$ 19,90",
+        "bold": true,
+        "height": 28,
+        "align": "top",
+        "margins": [0, 12, 0, 0]
+      }
+    ]
+  }
+}
+```
+
+E o código dele:
+
+```rust
+use aylis::prelude::*;
+
+use crate::generated::FrmNumberBoxTotal;
+
+/// O preço do item, em reais.
+const PRECO: f64 = 19.90;
+
+/// `1234.5` → `R$ 1234,50`.
+fn reais(valor: f64) -> String {
+    format!("R$ {:.2}", valor).replace('.', ",")
+}
+
+impl FrmNumberBoxTotal {
+    pub fn nb_quantidade_change(&mut self, ui: &mut Ui, _sender: crate::generated::NumberBox, quantidade: f64) {
+        self.lblTotal.set_text(ui, format!("Total: {}", reais(quantidade * PRECO)));
+    }
+}
+```
+
 ## Propriedades
 
 ### Aparência
@@ -41,6 +106,7 @@ Campo numérico com setas para aumentar e diminuir, mínimo, máximo, passo e ca
 | `spellcheck` | Corretor ortográfico | lógico | Sublinha as palavras erradas (o motor de texto da plataforma ou o do app); o clique direito numa delas mostra as correções. |
 | `autocomplete` | Completar sozinho | lógico | Completa a palavra enquanto digita: o resto aparece apagado depois do cursor e o Tab (ou a seta para a direita) aceita. |
 | `language` | Idioma | texto | Idioma da correção e das sugestões (`"pt-BR"`); vazio: o do sistema. |
+| `spell_provider` | Provedor do corretor | componente | O provedor do corretor (`SystemSpellChecker`, `WordListSpellChecker`, `HunspellSpellChecker`); vazio: o motor do sistema. |
 | `keyboard_suggestions` | Sugestões do teclado | lógico | Celular: a faixa de sugestões e a correção automática do teclado do sistema (desligue em códigos, logins, identificadores). |
 | `text_menu` | Menu de texto | lógico | O menu de texto padrão (Recortar, Copiar, Colar, Selecionar tudo) no botão direito e no toque longo, que no toque seleciona a palavra (com as alças para ajustar). Só abre quando nem o campo nem um pai tem `popup_menu`. Ligado por padrão. |
 

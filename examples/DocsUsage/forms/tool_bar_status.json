@@ -1,0 +1,56 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmToolBarStatus",
+    "caption": "Editor",
+    "width": 520,
+    "height": 320,
+    "children": [
+      {
+        "class": "ToolBar",
+        "name": "tbEditor",
+        "children": [
+          {
+            "class": "Button",
+            "name": "btnNovo",
+            "text": "Novo",
+            "icon": "material:add",
+            "width": 90,
+            "align": "left",
+            "style": "flat",
+            "on_click": "btn_novo_click"
+          },
+          {
+            "class": "Button",
+            "name": "btnMaiusculas",
+            "text": "MAIÚSCULAS",
+            "width": 120,
+            "align": "left",
+            "style": "flat",
+            "on_click": "btn_maiusculas_click"
+          }
+        ]
+      },
+      {
+        "class": "StatusBar",
+        "name": "sbEditor",
+        "children": [
+          {
+            "class": "Label",
+            "name": "lblLinhas",
+            "text": "0 linhas",
+            "width": 160,
+            "align": "left"
+          }
+        ]
+      },
+      {
+        "class": "Memo",
+        "name": "mmoEditor",
+        "on_change": "mmo_editor_change",
+        "align": "client"
+      }
+    ]
+  }
+}

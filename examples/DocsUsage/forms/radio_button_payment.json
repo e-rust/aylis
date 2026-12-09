@@ -1,0 +1,49 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmRadioButtonPayment",
+    "caption": "Pagamento",
+    "width": 400,
+    "height": 260,
+    "padding": 16,
+    "children": [
+      {
+        "class": "RadioButton",
+        "name": "rbPix",
+        "text": "Pix",
+        "checked": true,
+        "group": "pagamento",
+        "on_change": "forma_change",
+        "height": 32,
+        "align": "top"
+      },
+      {
+        "class": "RadioButton",
+        "name": "rbCartao",
+        "text": "Cartão de crédito",
+        "group": "pagamento",
+        "on_change": "forma_change",
+        "height": 32,
+        "align": "top"
+      },
+      {
+        "class": "Panel",
+        "name": "pnlCartao",
+        "align": "top",
+        "margins": [0, 8, 0, 0],
+        "padding": 8,
+        "visible": false,
+        "children": [
+          {
+            "class": "Edit",
+            "name": "edtNumeroCartao",
+            "label": "Número do cartão",
+            "height": 56,
+            "align": "top"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -17,6 +17,9 @@ func (c aylisSeekBar) SetMarkers(v []float64) { c.Set("markers", numbersText(v))
 func (c aylisSeekBar) ShowTime() bool { return asBool(c.Get("show_time")) }
 func (c aylisSeekBar) SetShowTime(v bool) { c.Set("show_time", v) }
 
+func (c aylisSeekBar) ShowLabels() bool { return asBool(c.Get("show_labels")) }
+func (c aylisSeekBar) SetShowLabels(v bool) { c.Set("show_labels", v) }
+
 func (c aylisSeekBar) OnChange() string { return asText(c.Get("on_change")) }
 func (c aylisSeekBar) SetOnChange(v string) { c.Set("on_change", v) }
 
@@ -80,6 +83,15 @@ func (c aylisSeekBar) SetDraggable(v bool) { c.Set("draggable", v) }
 func (c aylisSeekBar) AcceptsDrops() bool { return asBool(c.Get("accepts_drops")) }
 func (c aylisSeekBar) SetAcceptsDrops(v bool) { c.Set("accepts_drops", v) }
 
+func (c aylisSeekBar) DropOutline() bool { return asBool(c.Get("drop_outline")) }
+func (c aylisSeekBar) SetDropOutline(v bool) { c.Set("drop_outline", v) }
+
+func (c aylisSeekBar) AcceptsFiles() bool { return asBool(c.Get("accepts_files")) }
+func (c aylisSeekBar) SetAcceptsFiles(v bool) { c.Set("accepts_files", v) }
+
+func (c aylisSeekBar) CapturesZoomWheel() bool { return asBool(c.Get("captures_zoom_wheel")) }
+func (c aylisSeekBar) SetCapturesZoomWheel(v bool) { c.Set("captures_zoom_wheel", v) }
+
 func (c aylisSeekBar) DragData() string { return asText(c.Get("drag_data")) }
 func (c aylisSeekBar) SetDragData(v string) { c.Set("drag_data", v) }
 
@@ -139,6 +151,9 @@ func (c aylisSeekBar) SetSelfAlign(v SelfAlign) { c.Set("self_align", string(v))
 
 func (c aylisSeekBar) AutoSize() bool { return asBool(c.Get("auto_size")) }
 func (c aylisSeekBar) SetAutoSize(v bool) { c.Set("auto_size", v) }
+
+func (c aylisSeekBar) AutoWidth() bool { return asBool(c.Get("auto_width")) }
+func (c aylisSeekBar) SetAutoWidth(v bool) { c.Set("auto_width", v) }
 
 func (c aylisSeekBar) ColumnSpan() int64 { return int64(asNumber(c.Get("column_span"))) }
 func (c aylisSeekBar) SetColumnSpan(v int64) { c.Set("column_span", v) }
@@ -218,6 +233,12 @@ func (c aylisSeekBar) SetAccessibleName(v string) { c.Set("accessible_name", v) 
 func (c aylisSeekBar) PopupMenu() *aylis.Component { return c.GetRef("popup_menu") }
 func (c aylisSeekBar) SetPopupMenu(v aylis.Ref) { c.SetRef("popup_menu", v) }
 
+func (c aylisSeekBar) HoverCard() *aylis.Component { return c.GetRef("hover_card") }
+func (c aylisSeekBar) SetHoverCard(v aylis.Ref) { c.SetRef("hover_card", v) }
+
+func (c aylisSeekBar) HoverDelay() float64 { return asNumber(c.Get("hover_delay")) }
+func (c aylisSeekBar) SetHoverDelay(v float64) { c.Set("hover_delay", v) }
+
 func (c aylisSeekBar) OnClick() string { return asText(c.Get("on_click")) }
 func (c aylisSeekBar) SetOnClick(v string) { c.Set("on_click", v) }
 
@@ -274,4 +295,18 @@ func (c aylisSeekBar) SetOnDragDrop(v string) { c.Set("on_drag_drop", v) }
 
 func (c aylisSeekBar) OnDragEnd() string { return asText(c.Get("on_drag_end")) }
 func (c aylisSeekBar) SetOnDragEnd(v string) { c.Set("on_drag_end", v) }
+
+func (c aylisSeekBar) OnFilesEnter() string { return asText(c.Get("on_files_enter")) }
+func (c aylisSeekBar) SetOnFilesEnter(v string) { c.Set("on_files_enter", v) }
+
+func (c aylisSeekBar) OnFilesOver() string { return asText(c.Get("on_files_over")) }
+func (c aylisSeekBar) SetOnFilesOver(v string) { c.Set("on_files_over", v) }
+
+func (c aylisSeekBar) OnFilesLeave() string { return asText(c.Get("on_files_leave")) }
+func (c aylisSeekBar) SetOnFilesLeave(v string) { c.Set("on_files_leave", v) }
+
+func (c aylisSeekBar) OnFilesDrop() string { return asText(c.Get("on_files_drop")) }
+func (c aylisSeekBar) SetOnFilesDrop(v string) { c.Set("on_files_drop", v) }
 func (c aylisSeekBar) SetFocus() { c.App.Send("focus", aylis.M{"target": c.ID}) }
+func (c aylisSeekBar) ContentHeight(width float64) float64 { return asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "content_height", "args": []any{width}})) }
+func (c aylisSeekBar) BeginDragFiles(paths []string) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "begin_drag_files", "args": []any{strings.Join(paths, ";")}}) }

@@ -14,7 +14,8 @@ fn click(ui: &mut Ui, form: ComponentId, x: f32, y: f32) {
     ui.pointer_up(form, at(x, y));
 }
 
-/// Um form 400x300 com um ComboBox de 20 opções (`opção 0`...) em `(10, y)`, 150x32.
+/// Um form 400x300 com um ComboBox de 20 opções (`opção 0`...) em `(10, y)`, 150x32, sem a
+/// pesquisa.
 fn combo_at(y: f32) -> (Ui, ComponentId, ComponentId) {
     let mut ui = Ui::new();
     aylis_controls::register(&mut ui);
@@ -22,6 +23,8 @@ fn combo_at(y: f32) -> (Ui, ComponentId, ComponentId) {
     let items: Vec<String> = (0..20).map(|i| format!("opção {i}")).collect();
     let combo = ui.add(ComboBox::new(&items.iter().map(String::as_str).collect::<Vec<_>>()), form);
     ui.control_mut(combo).unwrap().set_rect(10.0, y, 150.0, 32.0);
+    // A lista sem a linha da pesquisa (a pesquisa tem os testes dela, em `combo_tests.rs`).
+    ui.set_prop(combo, "search", "never").unwrap();
     ui.layout();
     (ui, form, combo)
 }

@@ -101,7 +101,7 @@ mod http;
 #[cfg(not(mobile))]
 mod links;
 /// A amostragem da pilha da thread da interface (o profiler da IDE).
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
 pub mod sampler;
 #[cfg(any(windows, all(target_os = "linux", not(target_os = "android"))))]
 mod sensors;
@@ -233,6 +233,10 @@ mod textassist_win;
 mod hello;
 #[cfg(all(target_os = "linux", not(target_os = "android")))]
 mod textassist_linux;
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+mod textassist_apple;
+#[cfg(target_os = "android")]
+mod textassist_android;
 
 /// Windows: interceptar as mensagens da janela de um form (impedir ou trocar).
 #[cfg(windows)]
@@ -1701,6 +1705,11 @@ impl App {
         if self.ui.take_zoom_changed() {
             for index in 0..self.windows.len() {
                 self.sync_form_size(index);
+                // Com outro zoom, cada pixel da janela muda: o quadro guardado (a pintura por
+                // parte e as cópias da rolagem) não vale mais, e o form é pintado inteiro
+                // (antes, ficavam pedaços do quadro na escala antiga).
+                let form = self.windows[index].form;
+                self.ui.invalidate_form(form);
                 self.windows[index].window.request_redraw();
             }
             // Com outro zoom, os pedaços mudam de lugar no form.

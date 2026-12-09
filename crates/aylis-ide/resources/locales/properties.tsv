@@ -891,3 +891,15 @@ csv_separator	Separador do CSV	CSV separator	Separador del CSV	Séparateur CSV	C
 nodes	Nós	Nodes	Nodos	Nœuds	Knoten	Узлы	节点	ノード	العُقد	নোড	नोड	Node
 cables	Cabos	Cables	Cables	Câbles	Kabel	Кабели	连线	ケーブル	الكابلات	কেবল	केबल	Kabel
 zones	Áreas	Areas	Áreas	Zones	Bereiche	Области	区域	エリア	المناطق	এলাকা	क्षेत्र	Area
+paged_provider	Provedor de PDF	PDF provider	Proveedor de PDF	Fournisseur PDF	PDF-Anbieter	Поставщик PDF	PDF 提供程序	PDF プロバイダー	مزوّد PDF	PDF প্রদানকারী	PDF प्रदाता	Penyedia PDF
+sheet_provider	Provedor de planilhas	Spreadsheet provider	Proveedor de hojas de cálculo	Fournisseur de tableurs	Tabellen-Anbieter	Поставщик таблиц	电子表格提供程序	スプレッドシート プロバイダー	مزوّد جداول البيانات	স্প্রেডশিট প্রদানকারী	स्प्रेडशीट प्रदाता	Penyedia spreadsheet
+text_provider	Provedor de textos	Text document provider	Proveedor de documentos de texto	Fournisseur de documents texte	Textdokument-Anbieter	Поставщик текстовых документов	文本文档提供程序	文書プロバイダー	مزوّد المستندات النصية	লেখা নথির প্রদানকারী	टेक्स्ट दस्तावेज़ प्रदाता	Penyedia dokumen teks
+search	Pesquisa na lista	Search in list	Búsqueda en la lista	Recherche dans la liste	Suche in der Liste	Поиск в списке	列表搜索	リスト内検索	البحث في القائمة	তালিকায় খোঁজা	सूची में खोज	Pencarian di daftar
+search_threshold	Pesquisa a partir de	Search above	Búsqueda a partir de	Recherche à partir de	Suche ab	Поиск начиная с	搜索阈值	検索のしきい値	البحث ابتداءً من	খোঁজা শুরু হয়	खोज की सीमा	Pencarian mulai dari
+search_placeholder	Convite da pesquisa	Search placeholder	Texto de la búsqueda	Invite de recherche	Suchhinweis	Подсказка поиска	搜索提示	検索のプレースホルダー	نص البحث التوضيحي	খোঁজার সংকেত	खोज संकेत	Petunjuk pencarian
+free_text	Texto livre	Free text	Texto libre	Texte libre	Freier Text	Свободный текст	自由文本	自由入力	نص حر	মুক্ত লেখা	मुक्त पाठ	Teks bebas
+spell_provider	Provedor do corretor	Spell checker provider	Proveedor del corrector	Fournisseur du correcteur	Rechtschreibprüfungsanbieter	Поставщик проверки орфографии	拼写检查提供程序	スペルチェックのプロバイダー	مزوّد المدقق الإملائي	বানান পরীক্ষকের প্রদানকারী	वर्तनी जाँच प्रदाता	Penyedia pemeriksa ejaan
+words	Palavras	Words	Palabras	Mots	Wörter	Слова	单词	単語	الكلمات	শব্দ	शब्द	Kata
+fallback	Depois deste	Fallback	Respaldo	Repli	Ausweichlösung	Резервный	后备	フォールバック	البديل	বিকল্প	विकल्प	Cadangan
+use_system	Usar o do sistema	Use the system's	Usar el del sistema	Utiliser celui du système	System verwenden	Использовать системный	使用系统的	システムのものを使う	استخدام الخاص بالنظام	সিস্টেমেরটি ব্যবহার করুন	सिस्टम वाला उपयोग करें	Gunakan milik sistem
+dictionary	Dicionário	Dictionary	Diccionario	Dictionnaire	Wörterbuch	Словарь	词典	辞書	القاموس	অভিধান	शब्दकोश	Kamus

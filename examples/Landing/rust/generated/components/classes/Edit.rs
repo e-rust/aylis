@@ -205,6 +205,12 @@ impl Edit {
     pub fn set_language(self, ui: &mut Ui, value: impl Into<String>) {
         handles::write(ui, self.id, "language", Into::<String>::into(value))
     }
+    pub fn spell_provider(self, ui: &Ui) -> Option<ComponentId> {
+        handles::read_ref(ui, self.id, "spell_provider")
+    }
+    pub fn set_spell_provider(self, ui: &mut Ui, value: impl Into<handles::Ref>) {
+        handles::write(ui, self.id, "spell_provider", Into::<handles::Ref>::into(value))
+    }
     pub fn keyboard_suggestions(self, ui: &Ui) -> bool {
         handles::read(ui, self.id, "keyboard_suggestions").and_then(|v| v.to_bool().ok()).unwrap_or_default()
     }

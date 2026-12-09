@@ -1,0 +1,33 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmToastStackSaved",
+    "caption": "Configurações",
+    "width": 420,
+    "height": 240,
+    "padding": 16,
+    "children": [
+      {
+        "class": "ToastStack",
+        "name": "tsAvisos"
+      },
+      {
+        "class": "Edit",
+        "name": "edtEmpresa",
+        "label": "Nome da empresa",
+        "height": 56,
+        "align": "top"
+      },
+      {
+        "class": "Button",
+        "name": "btnSalvar",
+        "text": "Salvar",
+        "height": 40,
+        "align": "top",
+        "margins": [0, 8, 0, 0],
+        "on_click": "btn_salvar_click"
+      }
+    ]
+  }
+}

@@ -4,6 +4,187 @@ Tabela de dados em memória: campos, registros, filtros.
 
 **Paleta:** Data · **componente não visual**
 
+## Exemplo: Recusar a gravação de um registro inválido
+
+O `before_post` é uma pergunta: o `Err` recusa a gravação, com a mensagem na tela, e o registro continua em edição. O campo obrigatório (`required`) o próprio dataset confere; o que é regra do app (o e-mail com `@`) fica no handler.
+
+O form:
+
+```json
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmClientDataSetBeforePost",
+    "caption": "Clientes",
+    "width": 520,
+    "height": 320,
+    "padding": 16,
+    "children": [
+      {
+        "class": "ClientDataSet",
+        "name": "cdsClientes",
+        "key_fields": "codigo",
+        "before_post": "cds_clientes_before_post",
+        "children": [
+          {
+            "class": "Field",
+            "name": "cdsClientesCodigo",
+            "field_name": "codigo",
+            "type": "integer"
+          },
+          {
+            "class": "Field",
+            "name": "cdsClientesNome",
+            "field_name": "nome",
+            "required": true
+          },
+          {
+            "class": "Field",
+            "name": "cdsClientesEmail",
+            "field_name": "email"
+          }
+        ]
+      },
+      {
+        "class": "DataSource",
+        "name": "dsClientes",
+        "data_set": "cdsClientes"
+      },
+      {
+        "class": "DataGrid",
+        "name": "grdClientes",
+        "data_source": "dsClientes",
+        "align": "client"
+      }
+    ]
+  }
+}
+```
+
+E o código dele:
+
+```rust
+use aylis::prelude::*;
+
+use crate::generated::FrmClientDataSetBeforePost;
+
+impl FrmClientDataSetBeforePost {
+    pub fn cds_clientes_before_post(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) -> Result<(), String> {
+        let email = view(ui, self.cdsClientes.id).text("email").map_err(|e| e.message)?;
+        if !email.is_empty() && !email.contains('@') {
+            return Err(format!("O e-mail \"{email}\" não tem @."));
+        }
+        Ok(())
+    }
+}
+```
+
+## Exemplo: Encher com os dados de um dataset e reagir à escolha
+
+As cidades chegam num `ClientDataSet` (aqui, de um JSON; num app, do backend). O combo mostra o nome e guarda o código de cada uma em `values`; ao escolher, o `on_change` acha a cidade no dataset pelo código e mostra a UF.
+
+O form:
+
+```json
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmComboBoxDataset",
+    "caption": "Cidade de entrega",
+    "on_show": "form_show",
+    "width": 400,
+    "height": 180,
+    "padding": 16,
+    "children": [
+      {
+        "class": "ClientDataSet",
+        "name": "cdsCidades",
+        "key_fields": "codigo",
+        "children": [
+          {
+            "class": "Field",
+            "name": "cdsCidadesCodigo",
+            "field_name": "codigo",
+            "type": "integer"
+          },
+          {
+            "class": "Field",
+            "name": "cdsCidadesNome",
+            "field_name": "nome"
+          },
+          {
+            "class": "Field",
+            "name": "cdsCidadesUf",
+            "field_name": "uf",
+            "size": 2
+          }
+        ]
+      },
+      {
+        "class": "ComboBox",
+        "name": "cmbCidade",
+        "label": "Cidade",
+        "on_change": "cmb_cidade_change",
+        "height": 56,
+        "align": "top"
+      },
+      {
+        "class": "Label",
+        "name": "lblEscolha",
+        "height": 28,
+        "align": "top",
+        "margins": [0, 12, 0, 0]
+      }
+    ]
+  }
+}
+```
+
+E o código dele:
+
+```rust
+use aylis::json::serde_json::json;
+use aylis::prelude::*;
+
+use crate::generated::FrmComboBoxDataset;
+
+impl FrmComboBoxDataset {
+    pub fn form_show(&mut self, ui: &mut Ui, _sender: crate::generated::Form) -> Result<(), String> {
+        let cidades = json!([
+            { "codigo": 3550308, "nome": "São Paulo", "uf": "SP" },
+            { "codigo": 3304557, "nome": "Rio de Janeiro", "uf": "RJ" },
+            { "codigo": 3106200, "nome": "Belo Horizonte", "uf": "MG" },
+        ]);
+        data_set(ui, self.cdsCidades.id).load_json(&cidades).map_err(|e| e.message)?;
+        // Os nomes na lista e os códigos em `values`, na mesma ordem.
+        let cidades = view(ui, self.cdsCidades.id);
+        let mut nomes = Vec::new();
+        let mut codigos = Vec::new();
+        for linha in 0..cidades.record_count() {
+            nomes.push(cidades.text_at(linha, "nome").map_err(|e| e.message)?);
+            codigos.push(cidades.text_at(linha, "codigo").map_err(|e| e.message)?);
+        }
+        self.cmbCidade.set_items(ui, &nomes);
+        self.cmbCidade.set_values(ui, codigos.join(";"));
+        Ok(())
+    }
+
+    /// Outra cidade escolhida: o `value` do combo é o código dela.
+    pub fn cmb_cidade_change(&mut self, ui: &mut Ui, _sender: crate::generated::ComboBox, _value: String) -> Result<(), String> {
+        let codigo: i64 = self.cmbCidade.value(ui).parse().map_err(|_| "Escolha uma cidade da lista.".to_string())?;
+        let mut cidades = data_set(ui, self.cdsCidades.id);
+        if !cidades.locate("codigo", codigo).map_err(|e| e.message)? {
+            return Err(format!("A cidade {codigo} não está no cadastro."));
+        }
+        let texto = format!("{} — {}", cidades.text("nome").map_err(|e| e.message)?, cidades.text("uf").map_err(|e| e.message)?);
+        self.lblEscolha.set_text(ui, texto);
+        Ok(())
+    }
+}
+```
+
 ## Propriedades
 
 ### Dados

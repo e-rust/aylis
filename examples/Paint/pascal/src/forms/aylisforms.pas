@@ -89,10 +89,10 @@ begin
     TFrmPaint(Instance).desenho_change(TPaintCanvas(Sender))
   else
   if Handler = 'desenho_pick' then
-    TFrmPaint(Instance).desenho_pick(TPaintCanvas(Sender), AsText(Msg.Find('args')))
+    TFrmPaint(Instance).desenho_pick(TPaintCanvas(Sender), ColorPickFromJSON(Msg.Find('args')))
   else
   if Handler = 'desenho_cursor' then
-    TFrmPaint(Instance).desenho_cursor(TPaintCanvas(Sender), AsText(Msg.Find('args')))
+    TFrmPaint(Instance).desenho_cursor(TPaintCanvas(Sender), PaintCursorFromJSON(Msg.Find('args')))
   else
   if Handler = 'abrir_select' then
     TFrmPaint(Instance).abrir_select(TOpenDialog(Sender), AsList(Msg.Find('args')))

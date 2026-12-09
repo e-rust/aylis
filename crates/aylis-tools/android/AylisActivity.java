@@ -50,6 +50,262 @@ public class AylisActivity extends NativeActivity {
     /** Um comando dos controles de mídia do sistema: 0 tocar, 1 pausar, 2 alternar, 3 parar, 4 próxima, 5 anterior, 6 ir para (ms). */
     static native void nativeMediaCommand(int code, long positionMs);
 
+    // ----- Corretor ortográfico (o TextAssist do Aylis): o TextServicesManager -----
+    // O Aylis chama o spellQuery na thread do android_main, que não é a principal; a sessão do
+    // corretor responde por callback na principal. Por isso o spellQuery espera a resposta num
+    // CountDownLatch com prazo curto (e não espera se for chamado da principal, para não
+    // travá-la). As respostas ficam guardadas por idioma e palavra; a que chega depois do prazo
+    // fica guardada e o nativeSpellReady avisa o Aylis, que confere os campos de novo.
+
+    /** Chegaram respostas do corretor depois do prazo: o Aylis confere os campos de novo. */
+    static native void nativeSpellReady();
+
+    private static final String SPELL = "aylis.spell";
+    private final Object spellLock = new Object();
+    /** Uma sessão por idioma ("" = o do corretor do sistema); null = sem corretor. Só na thread principal. */
+    private final HashMap<String, android.view.textservice.SpellCheckerSession> spellSessions = new HashMap<>();
+    /** As respostas por idioma e palavra ("atributos\tsugestão..."); as menos usadas saem. */
+    private final java.util.LinkedHashMap<String, String> spellCache = new java.util.LinkedHashMap<String, String>(256, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(java.util.Map.Entry<String, String> eldest) {
+            return size() > 5000;
+        }
+    };
+    /** As palavras perguntadas e ainda sem resposta, pela sequência do TextInfo. */
+    private final HashMap<Integer, SpellAsk> spellAsked = new HashMap<>();
+    private final java.util.HashSet<String> spellAskedKeys = new java.util.HashSet<>();
+    private int spellSequence;
+    private java.util.HashSet<String> spellLearned;
+
+    private static final class SpellRequest {
+        final java.util.concurrent.CountDownLatch done;
+        /** Ninguém espera mais (passou o prazo): a resposta que chegar avisa o Aylis. */
+        boolean late;
+
+        SpellRequest(int words) {
+            done = new java.util.concurrent.CountDownLatch(words);
+        }
+    }
+
+    private static final class SpellAsk {
+        final String key;
+        final SpellRequest request;
+        final long time = android.os.SystemClock.uptimeMillis();
+
+        SpellAsk(String key, SpellRequest request) {
+            this.key = key;
+            this.request = request;
+        }
+    }
+
+    private static String spellKey(String lang, String word) {
+        return lang + "\n" + word;
+    }
+
+    /** As palavras que o usuário acrescentou ao dicionário do app (nas preferências). */
+    private java.util.HashSet<String> spellLearned() {
+        if (spellLearned == null) {
+            spellLearned = new java.util.HashSet<>(getSharedPreferences(SPELL, MODE_PRIVATE).getStringSet("words", new java.util.HashSet<String>()));
+        }
+        return spellLearned;
+    }
+
+    /**
+     * Pergunta ao corretor do sistema. Para cada palavra: "atributos\tsugestão\t..." (os
+     * RESULT_ATTR_* do SuggestionsInfo) ou null sem resposta ainda. Fora da thread principal,
+     * espera até timeoutMs pelas palavras que não estavam guardadas.
+     */
+    public String[] spellQuery(String[] words, String lang, int timeoutMs) {
+        final String language = lang == null ? "" : lang;
+        String[] out = new String[words.length];
+        final java.util.ArrayList<android.view.textservice.TextInfo> ask = new java.util.ArrayList<>();
+        final SpellRequest request;
+        synchronized (spellLock) {
+            // A pergunta sem resposta há muito tempo (o corretor caiu ou ignorou): esquecida.
+            long now = android.os.SystemClock.uptimeMillis();
+            java.util.Iterator<java.util.Map.Entry<Integer, SpellAsk>> it = spellAsked.entrySet().iterator();
+            while (it.hasNext()) {
+                SpellAsk a = it.next().getValue();
+                if (now - a.time > 10000) {
+                    spellAskedKeys.remove(a.key);
+                    it.remove();
+                }
+            }
+            java.util.HashSet<String> learned = spellLearned();
+            java.util.ArrayList<String> missing = new java.util.ArrayList<>();
+            for (int i = 0; i < words.length; i++) {
+                String w = words[i];
+                if (w == null || w.isEmpty()) continue;
+                if (learned.contains(w) || learned.contains(w.toLowerCase())) {
+                    out[i] = "1";
+                    continue;
+                }
+                String key = spellKey(language, w);
+                String cached = spellCache.get(key);
+                if (cached != null) {
+                    out[i] = cached;
+                } else if (spellAskedKeys.add(key)) {
+                    missing.add(w);
+                }
+            }
+            if (missing.isEmpty()) return out;
+            request = new SpellRequest(missing.size());
+            for (String w : missing) {
+                int seq = ++spellSequence;
+                spellAsked.put(seq, new SpellAsk(spellKey(language, w), request));
+                ask.add(new android.view.textservice.TextInfo(w, seq, seq));
+            }
+        }
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                android.view.textservice.SpellCheckerSession session = spellSession(language);
+                if (session == null) {
+                    spellForget(request);
+                    return;
+                }
+                // Cada palavra é uma "frase" (a API por palavra, getSuggestions, está obsoleta desde o
+                // Android 12 e o corretor do Gboard responde a ela com tudo certo). As respostas
+                // voltam na ordem dos pedidos: a fila do ouvinte diz de que palavras são.
+                int[] sequences = new int[ask.size()];
+                for (int i = 0; i < sequences.length; i++) sequences[i] = ask.get(i).getSequence();
+                spellListeners.get(language).batches.add(sequences);
+                session.getSentenceSuggestions(ask.toArray(new android.view.textservice.TextInfo[0]), 8);
+            }
+        });
+        boolean finished = false;
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            try {
+                finished = request.done.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        synchronized (spellLock) {
+            request.late = !finished;
+            for (int i = 0; i < words.length; i++) {
+                if (out[i] == null && words[i] != null) out[i] = spellCache.get(spellKey(language, words[i]));
+            }
+        }
+        return out;
+    }
+
+    /** A sessão do corretor para o idioma (na thread principal, onde as respostas chegam). */
+    private android.view.textservice.SpellCheckerSession spellSession(String language) {
+        if (spellSessions.containsKey(language)) return spellSessions.get(language);
+        android.view.textservice.SpellCheckerSession session = null;
+        try {
+            android.view.textservice.TextServicesManager tsm =
+                    (android.view.textservice.TextServicesManager) getSystemService(Context.TEXT_SERVICES_MANAGER_SERVICE);
+            java.util.Locale locale = language.isEmpty() ? null : java.util.Locale.forLanguageTag(language);
+            // Sem idioma: o das configurações do corretor. Null: sem corretor ou sem o idioma.
+            SpellListener listener = new SpellListener();
+            if (tsm != null) session = tsm.newSpellCheckerSession(null, locale, listener, locale == null);
+            spellListeners.put(language, listener);
+        } catch (Throwable e) {
+            session = null;
+        }
+        spellSessions.put(language, session);
+        return session;
+    }
+
+    /** Sem corretor: as palavras do pedido ficam sem resposta e quem espera é solto. */
+    private void spellForget(SpellRequest request) {
+        synchronized (spellLock) {
+            java.util.Iterator<java.util.Map.Entry<Integer, SpellAsk>> it = spellAsked.entrySet().iterator();
+            while (it.hasNext()) {
+                SpellAsk a = it.next().getValue();
+                if (a.request == request) {
+                    spellAskedKeys.remove(a.key);
+                    it.remove();
+                    request.done.countDown();
+                }
+            }
+        }
+    }
+
+    /** O ouvinte de cada sessão (na thread principal): os pedidos ainda sem resposta, em ordem. */
+    private final HashMap<String, SpellListener> spellListeners = new HashMap<>();
+
+    private final class SpellListener implements android.view.textservice.SpellCheckerSession.SpellCheckerSessionListener {
+        final java.util.ArrayDeque<int[]> batches = new java.util.ArrayDeque<>();
+
+        @Override
+        public void onGetSuggestions(android.view.textservice.SuggestionsInfo[] results) {
+        }
+
+        @Override
+        public void onGetSentenceSuggestions(android.view.textservice.SentenceSuggestionsInfo[] results) {
+            spellResults(batches.poll(), results);
+        }
+    }
+
+    /** As respostas do corretor (thread principal): guardadas, e quem espera é solto. */
+    private void spellResults(int[] sequences, android.view.textservice.SentenceSuggestionsInfo[] results) {
+        if (results == null) return;
+        boolean late = false;
+        synchronized (spellLock) {
+            for (int r = 0; r < results.length; r++) {
+                android.view.textservice.SentenceSuggestionsInfo sentence = results[r];
+                int words = sentence == null ? 0 : sentence.getSuggestionsCount();
+                // A palavra do pedido pela posição; sem a fila, pela sequência que o corretor devolveu.
+                int seq = sequences != null && r < sequences.length ? sequences[r]
+                        : words > 0 && sentence.getSuggestionsInfoAt(0) != null ? sentence.getSuggestionsInfoAt(0).getSequence() : -1;
+                SpellAsk a = spellAsked.remove(seq);
+                if (a == null) continue;
+                spellAskedKeys.remove(a.key);
+                // Sem nenhum trecho marcado, a palavra está certa.
+                int attrs = 0;
+                StringBuilder suggestions = new StringBuilder();
+                for (int j = 0; j < words; j++) {
+                    android.view.textservice.SuggestionsInfo info = sentence.getSuggestionsInfoAt(j);
+                    if (info == null) continue;
+                    attrs |= info.getSuggestionsAttributes();
+                    for (int i = 0; i < info.getSuggestionsCount(); i++) {
+                        String s = info.getSuggestionAt(i);
+                        if (s != null && !s.isEmpty()) suggestions.append('\t').append(s.replace('\t', ' '));
+                    }
+                }
+                if (attrs == 0) attrs = android.view.textservice.SuggestionsInfo.RESULT_ATTR_IN_THE_DICTIONARY;
+                String answer = attrs + suggestions.toString();
+                spellCache.put(a.key, answer);
+                late |= a.request.late;
+                a.request.done.countDown();
+            }
+        }
+        if (late) {
+            try {
+                nativeSpellReady();
+            } catch (Throwable e) {
+                // Os nativos ainda não registrados: a próxima conferência acha o guardado.
+            }
+        }
+    }
+
+    /**
+     * "Adicionar ao dicionário": a palavra passa a valer no app (guardada nas preferências) e
+     * vai ao dicionário do usuário, se o sistema deixar (desde o Android 6, só o teclado e o
+     * corretor gravam lá).
+     */
+    public void spellAddWord(String word, String lang) {
+        if (word == null || word.isEmpty()) return;
+        synchronized (spellLock) {
+            java.util.HashSet<String> learned = spellLearned();
+            learned.add(word);
+            getSharedPreferences(SPELL, MODE_PRIVATE).edit().putStringSet("words", new java.util.HashSet<>(learned)).apply();
+            java.util.Iterator<String> it = spellCache.keySet().iterator();
+            while (it.hasNext()) {
+                if (it.next().endsWith("\n" + word)) it.remove();
+            }
+        }
+        try {
+            java.util.Locale locale = lang == null || lang.isEmpty() ? null : java.util.Locale.forLanguageTag(lang);
+            android.provider.UserDictionary.Words.addWord(this, word, 250, null, locale);
+        } catch (Throwable e) {
+            // Recusado pelo sistema: vale só no app.
+        }
+    }
+
     private InputView input;
     private final HashMap<Long, WebView> webviews = new HashMap<>();
     /** O painel de cada WebView (a janela-filha), que recorta a vista nas partes que aparecem. */
@@ -61,6 +317,7 @@ public class AylisActivity extends NativeActivity {
         current = this;
         input = new InputView(this);
         addContentView(input, new ViewGroup.LayoutParams(1, 1));
+        fitSystemBars();
         // O link ou o compartilhar que abriu o app: entregue quando o aylis registrar os
         // nativos (deliverPending), que ainda não existem aqui.
         pendingIntent = getIntent();
@@ -3154,10 +3411,65 @@ public class AylisActivity extends NativeActivity {
         });
     }
 
+    /** O app atrás das barras (o Android 15+ com o targetSdk 35 ou mais). */
+    private boolean edgeToEdge;
+    /** A barra de navegação em cada borda, em pixels (esquerda, cima, direita, baixo), no 15+. */
+    private volatile int[] navigationInsets = new int[4];
+
+    /**
+     * Do Android 15 em diante (com o targetSdk 35+) a janela vai atrás das barras, do recorte
+     * da câmera e do teclado. O conteúdo volta para a área livre (o recuo do content), como
+     * antes: o aylis recebe a mesma área do form. As faixas das barras são sempre do aylis (a
+     * NativeActivity toma a superfície da janela, e a DecorView não desenha o fundo delas):
+     * navigationBarInsets diz onde fica a de navegação. Sem o véu que o sistema põe sobre os
+     * três botões: a cor é a pedida.
+     */
+    private void fitSystemBars() {
+        edgeToEdge = Build.VERSION.SDK_INT >= 35 && getApplicationInfo().targetSdkVersion >= 35;
+        if (!edgeToEdge) {
+            return;
+        }
+        getWindow().setNavigationBarContrastEnforced(false);
+        getWindow().setStatusBarContrastEnforced(false);
+        View content = findViewById(android.R.id.content);
+        content.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override
+            public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                android.graphics.Insets all = insets.getInsets(
+                        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                android.graphics.Insets nav = insets.getInsets(WindowInsets.Type.navigationBars());
+                navigationInsets = new int[] { nav.left, nav.top, nav.right, nav.bottom };
+                v.setPadding(all.left, all.top, all.right, all.bottom);
+                return insets;
+            }
+        });
+    }
+
+    /**
+     * A espessura da barra de navegação em cada borda (zero com ela escondida): no 15+ a que o
+     * recuo guardou; antes, a dos insets da janela (do 11 em diante pelo tipo; antes, os
+     * estáveis dos lados e de baixo).
+     */
+    public int[] navigationBarInsets() {
+        if (edgeToEdge) {
+            return navigationInsets;
+        }
+        WindowInsets w = getWindow().getDecorView().getRootWindowInsets();
+        if (w == null) {
+            return new int[4];
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.graphics.Insets n = w.getInsets(WindowInsets.Type.navigationBars());
+            return new int[] { n.left, n.top, n.right, n.bottom };
+        }
+        return new int[] { w.getStableInsetLeft(), 0, w.getStableInsetRight(), w.getStableInsetBottom() };
+    }
+
     /**
      * As barras do sistema (o SystemBars do Aylis): a de status com statusColor e a de
      * navegação com navColor; light* = fundo claro (ícones escuros); show* = aparece (escondida,
-     * volta deslizando da borda, por um tempo).
+     * volta deslizando da borda, por um tempo). A cor vale só para quem desenha a DecorView (o
+     * aylis pinta as faixas: fitSystemBars); os ícones e o esconder, sim.
      */
     public void setSystemBars(final int statusColor, final int navColor, final boolean lightStatus, final boolean lightNav,
             final boolean showStatus, final boolean showNav) {

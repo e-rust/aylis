@@ -82,7 +82,7 @@ pub struct FileSpec {
     pub strip: usize,
     /// Só as entradas abaixo desta pasta, sem ela (`tools` do pacote NuGet do Python).
     pub prefix: Option<String>,
-    /// A subpasta do pacote onde extrair (`platforms/android-34`); vazia, a raiz.
+    /// A subpasta do pacote onde extrair (`platforms/android-36`); vazia, a raiz.
     pub into: String,
     /// Extrair (zip, vsix, nupkg, whl, tar.gz) ou copiar como está.
     pub extract: bool,

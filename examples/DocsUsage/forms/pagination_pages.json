@@ -1,0 +1,28 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmPaginationPages",
+    "caption": "Clientes",
+    "on_show": "form_show",
+    "width": 400,
+    "height": 380,
+    "padding": 16,
+    "children": [
+      {
+        "class": "Pagination",
+        "name": "pagClientes",
+        "length": 1,
+        "on_change": "pag_clientes_change",
+        "height": 40,
+        "align": "bottom",
+        "margins": [0, 8, 0, 0]
+      },
+      {
+        "class": "ListBox",
+        "name": "lstClientes",
+        "align": "client"
+      }
+    ]
+  }
+}

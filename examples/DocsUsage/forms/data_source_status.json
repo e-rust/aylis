@@ -1,0 +1,57 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmDataSourceStatus",
+    "caption": "Produtos",
+    "on_show": "form_show",
+    "width": 520,
+    "height": 320,
+    "padding": 16,
+    "children": [
+      {
+        "class": "ClientDataSet",
+        "name": "cdsProdutos",
+        "key_fields": "codigo",
+        "children": [
+          {
+            "class": "Field",
+            "name": "cdsProdutosCodigo",
+            "field_name": "codigo",
+            "type": "integer"
+          },
+          {
+            "class": "Field",
+            "name": "cdsProdutosNome",
+            "field_name": "nome"
+          }
+        ]
+      },
+      {
+        "class": "DataSource",
+        "name": "dsProdutos",
+        "data_set": "cdsProdutos",
+        "on_data_change": "ds_produtos_data_change",
+        "on_state_change": "ds_produtos_state_change"
+      },
+      {
+        "class": "Label",
+        "name": "lblPosicao",
+        "height": 24,
+        "align": "bottom"
+      },
+      {
+        "class": "Label",
+        "name": "lblEstado",
+        "height": 24,
+        "align": "bottom"
+      },
+      {
+        "class": "DataGrid",
+        "name": "grdProdutos",
+        "data_source": "dsProdutos",
+        "align": "client"
+      }
+    ]
+  }
+}

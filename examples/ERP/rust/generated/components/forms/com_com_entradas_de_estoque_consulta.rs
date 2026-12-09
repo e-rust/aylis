@@ -75,6 +75,7 @@ impl FrmComEntradasDeEstoqueConsulta {
     /// Monta a instância de um frmComEntradasDeEstoqueConsulta recém-criado (o `register` liga). Um componente que
     /// sumiu do form ou mudou de classe impede o form de abrir, com a lista do que não bate.
     pub fn bind(ui: &mut Ui, root: ComponentId) -> Result<Box<dyn std::any::Any>, String> {
+        #[allow(unused_mut)] // um form sem componentes não acrescenta nada
         let mut problems: Vec<String> = Vec::new();
         let instance = Self {
             form: Form { id: root },
@@ -140,12 +141,13 @@ impl FrmComEntradasDeEstoqueConsulta {
     }
 
     /// Os componentes do frmComEntradasDeEstoqueConsulta aberto (o primeiro, se houver dois), sem o estado: valem
-    /// também enquanto um handler dele roda, quando o `get` dá `None`.
+    /// também enquanto um handler dele roda, quando o `get` dá `None`. É o caminho no
+    /// código que um handler do próprio frmComEntradasDeEstoqueConsulta chama (no handler mesmo, o `self`).
     pub fn components(ui: &Ui) -> Option<FrmComEntradasDeEstoqueConsultaComponents> {
         ui.form_components(ui.find_path("frmComEntradasDeEstoqueConsulta")?)
     }
 
-    /// Cria o frmComEntradasDeEstoqueConsulta (ou devolve o que já está criado, como o `CreateForm`); mostrar é com
+    /// Cria o frmComEntradasDeEstoqueConsulta (ou devolve o que já está criado); mostrar é com
     /// `ui.show`.
     pub fn create(ui: &mut Ui) -> Result<ComponentId, aylis::prelude::Error> {
         ui.create_form("frmComEntradasDeEstoqueConsulta")
@@ -175,6 +177,10 @@ impl FrmComEntradasDeEstoqueConsulta {
     }
 
     /// O frmComEntradasDeEstoqueConsulta aberto (o primeiro, se houver dois), para outro form ler ou mexer nele.
+    ///
+    /// Dentro de um handler do próprio frmComEntradasDeEstoqueConsulta, dá `None`: a instância está emprestada ao
+    /// handler que roda. Ali, use o `self` do handler ou, no código chamado por ele,
+    /// [`components`](Self::components) (em debug, o `None` por empréstimo avisa no stderr).
     pub fn get(ui: &Ui) -> Option<&FrmComEntradasDeEstoqueConsulta> {
         ui.form_instance(ui.find_path("frmComEntradasDeEstoqueConsulta")?)
     }

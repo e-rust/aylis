@@ -56,6 +56,11 @@ const SEE_ALSO: &[(&str, &str, &str)] = &[
     ("ApplicationEvents", "Interceptar eventos num lugar só", "../guias/interceptador.md"),
 ];
 
+/// As classes que só se registram com uma feature que a IDE não liga (os leitores de documento
+/// do `aylis-providers`, como o `DocViewer` do `aylis-docview`): fora da referência, para a página
+/// sair igual com qualquer combinação de features (no `test-all` o cargo junta as do workspace).
+const FEATURE_ONLY: &[&str] = &["CalamineSheets", "HayroPdf", "OfficeText"];
+
 /// Subcomponentes e raízes, que têm página mas ficam no fim do índice.
 const SUBCOMPONENTS: &[&str] = &["Form", "DataModule", "Field", "Column", "MenuItem", "TabItem", "ReportBand"];
 
@@ -204,7 +209,7 @@ pub fn write(out: &Path, docs: &Path) -> std::io::Result<usize> {
 
     // A referência: uma página por classe, agrupada pela aba da paleta.
     let ui = new_document_ui(false);
-    let classes: Vec<_> = ui.registry().iter().copied().collect();
+    let classes: Vec<_> = ui.registry().iter().copied().filter(|c| !FEATURE_ONLY.contains(&c.name)).collect();
     let all: Vec<(&str, Vec<PropInfo>, bool)> = classes
         .iter()
         .map(|c| {
@@ -235,6 +240,8 @@ pub fn write(out: &Path, docs: &Path) -> std::io::Result<usize> {
     let common: Vec<&'static str> = ControlBase::PROPS.iter().map(|p| p.name).collect();
     let mut by_category: BTreeMap<String, Vec<Value>> = BTreeMap::new();
     let from_sources = docs.parent().map(source_descriptions).unwrap_or_default();
+    // Os exemplos de uso escritos à mão (`examples/DocsUsage`), por classe.
+    let usage = docs.parent().map(usage_examples).unwrap_or_default();
     for ((info, (name, props, is_visual)), layers) in classes.iter().zip(&all).zip(&layers) {
         let prop_docs = prop_docs_of(&field_docs, layers, false);
         let shown: Vec<&PropInfo> = props.iter().filter(|p| !p.runtime).collect();
@@ -262,6 +269,11 @@ pub fn write(out: &Path, docs: &Path) -> std::io::Result<usize> {
             if *is_visual { "controle visual" } else { "componente não visual" },
             if *is_visual { " · também tem as [propriedades e eventos comuns a todo controle](controles.md)" } else { "" }
         );
+        // Logo abaixo da demonstração ao vivo (que a Landing mostra acima da página): o caso
+        // de uso de verdade, com o form e o código que o teste do `examples/DocsUsage` roda.
+        for example in usage.get(*name).into_iter().flatten() {
+            s.push_str(&usage_section(example));
+        }
         s.push_str("## Propriedades\n\n");
         if own_props.is_empty() {
             s.push_str("Só as comuns.\n\n");
@@ -363,6 +375,94 @@ pub fn write(out: &Path, docs: &Path) -> std::io::Result<usize> {
     }
     std::fs::write(out.join("indice.json"), serde_json::to_string_pretty(&json!({ "secoes": sections })).unwrap_or_default() + "\n")?;
     Ok(pages)
+}
+
+/// Um exemplo de uso de `examples/DocsUsage`: o form (`forms/<x>.json`) e o código dele
+/// (`rust/src/forms/<x>.rs`).
+#[derive(Debug, Clone, PartialEq)]
+struct UsageExample {
+    /// As classes em cuja página o exemplo aparece.
+    classes: Vec<String>,
+    title: String,
+    /// Os parágrafos do texto curto (cada um numa linha, para a tradução).
+    paragraphs: Vec<String>,
+    form: String,
+    code: String,
+}
+
+/// O cabeçalho que o exemplo traz no topo do código (`//! # Button, Label: Confirmar antes de
+/// cancelar`, uma linha vazia e o texto) e o código sem ele e sem o estado vazio do form, que
+/// todo form tem e não ensina nada.
+fn parse_usage(code: &str, form: &str) -> Option<UsageExample> {
+    let mut lines = code.lines();
+    let (classes, title) = lines.next()?.strip_prefix("//! # ")?.split_once(':')?;
+    let mut paragraphs = vec![String::new()];
+    let mut rest = Vec::new();
+    for line in lines.by_ref() {
+        match line.strip_prefix("//!") {
+            Some(text) if text.trim().is_empty() => paragraphs.push(String::new()),
+            Some(text) => {
+                let last = paragraphs.last_mut().expect("sempre há um");
+                if !last.is_empty() {
+                    last.push(' ');
+                }
+                last.push_str(text.trim());
+            }
+            None => {
+                rest.push(line);
+                break;
+            }
+        }
+    }
+    rest.extend(lines);
+    paragraphs.retain(|p| !p.is_empty());
+    let empty_state = "/// O estado do form: cada janela aberta dele tem o seu (`self.data`).\n#[derive(Default)]\npub struct Data {}\n\n";
+    let code = rest.join("\n").replace(empty_state, "").trim().to_string();
+    Some(UsageExample {
+        classes: classes.split(',').map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).collect(),
+        title: title.trim().to_string(),
+        paragraphs,
+        form: form.trim().to_string(),
+        code,
+    })
+}
+
+/// Os exemplos de uso de `examples/DocsUsage`, por classe (na ordem dos arquivos). Sem a pasta
+/// (outra árvore), nenhum.
+fn usage_examples(root: &Path) -> BTreeMap<String, Vec<UsageExample>> {
+    let dir = root.join("examples").join("DocsUsage");
+    let code_dir = dir.join("rust").join("src").join("forms");
+    let mut stems: Vec<String> = std::fs::read_dir(&code_dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.file_name().to_string_lossy().strip_suffix(".rs").map(str::to_string))
+        .collect();
+    stems.sort();
+    let mut out: BTreeMap<String, Vec<UsageExample>> = BTreeMap::new();
+    for stem in stems {
+        let (Ok(code), Ok(form)) =
+            (std::fs::read_to_string(code_dir.join(format!("{stem}.rs"))), std::fs::read_to_string(dir.join("forms").join(format!("{stem}.json"))))
+        else {
+            continue;
+        };
+        let Some(example) = parse_usage(&code.replace("\r\n", "\n"), &form.replace("\r\n", "\n")) else { continue };
+        for class in &example.classes {
+            out.entry(class.clone()).or_default().push(example.clone());
+        }
+    }
+    out
+}
+
+/// A seção de um exemplo de uso na página do componente.
+fn usage_section(example: &UsageExample) -> String {
+    let mut s = format!("## Exemplo: {}\n\n", example.title);
+    for paragraph in &example.paragraphs {
+        let _ = writeln!(s, "{paragraph}\n");
+    }
+    let _ = writeln!(s, "O form:\n\n```json\n{}\n```\n", example.form);
+    let _ = writeln!(s, "E o código dele:\n\n```rust\n{}\n```\n", example.code);
+    s
 }
 
 /// O desenho de cada componente visual (o exemplo da galeria, no tema escuro do site), com uma
@@ -763,4 +863,34 @@ fn include_sources(text: &str, root: &Path) -> String {
         let _ = writeln!(out, "```{lang}\n{code}\n```");
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_usage_header_gives_classes_title_and_text() {
+        let code = "//! # RadioButton, Panel: Mostrar os campos\n//!\n//! Os botões se\n//! excluem.\n//!\n//! Outro.\n\nuse aylis::prelude::*;\n\n/// O estado do form: cada janela aberta dele tem o seu (`self.data`).\n#[derive(Default)]\npub struct Data {}\n\nimpl FrmX {}\n";
+        let example = parse_usage(code, "{}\n").expect("cabeçalho válido");
+        assert_eq!(example.classes, ["RadioButton", "Panel"]);
+        assert_eq!(example.title, "Mostrar os campos");
+        assert_eq!(example.paragraphs, ["Os botões se excluem.", "Outro."]);
+        assert_eq!(example.code, "use aylis::prelude::*;\n\nimpl FrmX {}");
+        let page = usage_section(&example);
+        assert!(page.starts_with("## Exemplo: Mostrar os campos\n\nOs botões se excluem.\n\nOutro.\n\nO form:"), "{page}");
+        // Sem o cabeçalho, não é exemplo.
+        assert_eq!(parse_usage("use aylis::prelude::*;\n", "{}"), None);
+    }
+
+    #[test]
+    fn every_usage_example_of_the_repository_names_registered_classes() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let usage = usage_examples(&root);
+        assert!(usage.len() >= 50, "as classes com exemplo em examples/DocsUsage: {}", usage.len());
+        let ui = new_document_ui(false);
+        for class in usage.keys() {
+            assert!(ui.registry().iter().any(|c| c.name == class), "{class} não é classe registrada");
+        }
+    }
 }

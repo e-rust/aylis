@@ -1,0 +1,291 @@
+{
+  "aylis_project": 1,
+  "name": "DocsUsage",
+  "language": "rust",
+  "main_form": "frmPrincipal",
+  "forms": [
+    {
+      "name": "frmPrincipal",
+      "file": "forms/principal.json",
+      "auto_create": true
+    },
+    {
+      "name": "frmButtonConfirm",
+      "file": "forms/button_confirm.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmCalendarDelivery",
+      "file": "forms/calendar_delivery.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmChartCode",
+      "file": "forms/chart_code.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmCheckBoxTerms",
+      "file": "forms/check_box_terms.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmChipGroupFilter",
+      "file": "forms/chip_group_filter.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmClientDataSetBeforePost",
+      "file": "forms/client_data_set_before_post.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmClipboardCopy",
+      "file": "forms/clipboard_copy.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmColorPickerTag",
+      "file": "forms/color_picker_tag.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmComboBoxDataset",
+      "file": "forms/combo_box_dataset.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmComboBoxFreeText",
+      "file": "forms/combo_box_free_text.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmDataGridOpen",
+      "file": "forms/data_grid_open.json",
+      "auto_create": false
+    },
+    {
+      "name": "dmDados",
+      "file": "forms/data_module_data.json",
+      "auto_create": true
+    },
+    {
+      "name": "frmDataModuleSummary",
+      "file": "forms/data_module_summary.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmDataNavigatorGuard",
+      "file": "forms/data_navigator_guard.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmDataSourceStatus",
+      "file": "forms/data_source_status.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmDateEditRange",
+      "file": "forms/date_edit_range.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmDBChartSales",
+      "file": "forms/db_chart_sales.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmEditEmail",
+      "file": "forms/edit_email.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmEditSearch",
+      "file": "forms/edit_search.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmExpanderFilters",
+      "file": "forms/expander_filters.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmFieldValidate",
+      "file": "forms/field_validate.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmFormCloseQuery",
+      "file": "forms/form_close_query.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmListBoxTasks",
+      "file": "forms/list_box_tasks.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmListViewContacts",
+      "file": "forms/list_view_contacts.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmLocalStorageRemember",
+      "file": "forms/local_storage_remember.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmMainMenuEditor",
+      "file": "forms/main_menu_editor.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmMarkdownPreview",
+      "file": "forms/markdown_preview.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmMemoCounter",
+      "file": "forms/memo_counter.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmMessageDialogDelete",
+      "file": "forms/message_dialog_delete.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmNumberBoxTotal",
+      "file": "forms/number_box_total.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmOpenDialogImage",
+      "file": "forms/open_dialog_image.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmOtpInputVerify",
+      "file": "forms/otp_input_verify.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmPageControlWizard",
+      "file": "forms/page_control_wizard.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmPaginationPages",
+      "file": "forms/pagination_pages.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmPopupMenuList",
+      "file": "forms/popup_menu_list.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmRadioButtonPayment",
+      "file": "forms/radio_button_payment.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmRadioGroupShipping",
+      "file": "forms/radio_group_shipping.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmRangeSliderPrice",
+      "file": "forms/range_slider_price.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmRatingFeedback",
+      "file": "forms/rating_feedback.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmSaveDialogExport",
+      "file": "forms/save_dialog_export.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmSegmentedControlPeriod",
+      "file": "forms/segmented_control_period.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmSnackbarUndo",
+      "file": "forms/snackbar_undo.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmStepperOrder",
+      "file": "forms/stepper_order.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmSwitchNotifications",
+      "file": "forms/switch_notifications.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmTabControlLazy",
+      "file": "forms/tab_control_lazy.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmTabStripDocuments",
+      "file": "forms/tab_strip_documents.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmTimeEditHours",
+      "file": "forms/time_edit_hours.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmTimerAutosave",
+      "file": "forms/timer_autosave.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmTimerProgress",
+      "file": "forms/timer_progress.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmToastStackSaved",
+      "file": "forms/toast_stack_saved.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmToolBarStatus",
+      "file": "forms/tool_bar_status.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmTrackBarVolume",
+      "file": "forms/track_bar_volume.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmTreeViewCategories",
+      "file": "forms/tree_view_categories.json",
+      "auto_create": false
+    },
+    {
+      "name": "frmVirtualListLog",
+      "file": "forms/virtual_list_log.json",
+      "auto_create": false
+    }
+  ],
+  "locale": "pt-BR",
+  "render": {
+    "windows": "d2d",
+    "linux": "auto",
+    "macos": "auto",
+    "android": "auto",
+    "ios": "cpu"
+  }
+}

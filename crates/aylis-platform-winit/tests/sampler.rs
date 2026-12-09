@@ -1,7 +1,7 @@
 //! A amostragem da pilha (o profiler da IDE): com a thread ocupada numa função conhecida, as
 //! amostras trazem o nome dela, abaixo de quem a chamou.
 
-#![cfg(all(windows, target_arch = "x86_64"))]
+#![cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
 
 use std::time::{Duration, Instant};
 

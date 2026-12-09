@@ -1,9 +1,9 @@
 {
   "_": "aylis-tool test-all: o resultado de cada alvo de teste do workspace (sem os tempos: duas rodadas boas dão o mesmo arquivo).",
   "summary": {
-    "targets": 442,
+    "targets": 449,
     "failed": 0,
-    "tests": 2339
+    "tests": 2442
   },
   "targets": {
     "abas/arrastar": {
@@ -116,7 +116,7 @@
     },
     "aylis-controls-base/lib": {
       "status": "ok",
-      "passed": 69,
+      "passed": 79,
       "failed": 0,
       "ignored": 0
     },
@@ -542,7 +542,7 @@
     },
     "aylis-controls/menu_items": {
       "status": "ok",
-      "passed": 5,
+      "passed": 6,
       "failed": 0,
       "ignored": 0
     },
@@ -764,7 +764,7 @@
     },
     "aylis-controls/system_bars": {
       "status": "ok",
-      "passed": 2,
+      "passed": 4,
       "failed": 0,
       "ignored": 0
     },
@@ -938,7 +938,7 @@
     },
     "aylis-controls/virtual_list_chat": {
       "status": "ok",
-      "passed": 17,
+      "passed": 19,
       "failed": 0,
       "ignored": 0
     },
@@ -950,7 +950,7 @@
     },
     "aylis-controls/vuetify": {
       "status": "ok",
-      "passed": 13,
+      "passed": 12,
       "failed": 0,
       "ignored": 0
     },
@@ -1428,15 +1428,9 @@
       "failed": 0,
       "ignored": 0
     },
-    "aylis-docview/docs": {
-      "status": "ok",
-      "passed": 5,
-      "failed": 0,
-      "ignored": 0
-    },
     "aylis-docview/lib": {
       "status": "ok",
-      "passed": 5,
+      "passed": 1,
       "failed": 0,
       "ignored": 0
     },
@@ -1455,6 +1449,12 @@
     "aylis-docview/selection": {
       "status": "ok",
       "passed": 4,
+      "failed": 0,
+      "ignored": 0
+    },
+    "aylis-docview/sheet_format": {
+      "status": "ok",
+      "passed": 3,
       "failed": 0,
       "ignored": 0
     },
@@ -1484,7 +1484,7 @@
     },
     "aylis-host/language_projects": {
       "status": "ok",
-      "passed": 6,
+      "passed": 11,
       "failed": 0,
       "ignored": 0
     },
@@ -1658,7 +1658,7 @@
     },
     "aylis-ide/lib": {
       "status": "ok",
-      "passed": 55,
+      "passed": 57,
       "failed": 0,
       "ignored": 1
     },
@@ -2036,7 +2036,7 @@
     },
     "aylis-project/lib": {
       "status": "ok",
-      "passed": 21,
+      "passed": 26,
       "failed": 0,
       "ignored": 0
     },
@@ -2060,7 +2060,7 @@
     },
     "aylis-project/project": {
       "status": "ok",
-      "passed": 34,
+      "passed": 35,
       "failed": 0,
       "ignored": 0
     },
@@ -2112,9 +2112,15 @@
       "failed": 0,
       "ignored": 0
     },
+    "aylis-providers/documents": {
+      "status": "ok",
+      "passed": 9,
+      "failed": 0,
+      "ignored": 0
+    },
     "aylis-providers/lib": {
       "status": "ok",
-      "passed": 7,
+      "passed": 15,
       "failed": 0,
       "ignored": 0
     },
@@ -2145,6 +2151,12 @@
     "aylis-providers/providers": {
       "status": "ok",
       "passed": 6,
+      "failed": 0,
+      "ignored": 0
+    },
+    "aylis-providers/spell": {
+      "status": "ok",
+      "passed": 5,
       "failed": 0,
       "ignored": 0
     },
@@ -2294,7 +2306,7 @@
     },
     "aylis-tools/lib": {
       "status": "ok",
-      "passed": 230,
+      "passed": 231,
       "failed": 0,
       "ignored": 2
     },
@@ -2388,6 +2400,12 @@
       "failed": 0,
       "ignored": 0
     },
+    "aylis/application_hook": {
+      "status": "ok",
+      "passed": 2,
+      "failed": 0,
+      "ignored": 0
+    },
     "aylis/blend": {
       "status": "ok",
       "passed": 5,
@@ -2402,13 +2420,19 @@
     },
     "aylis/classes": {
       "status": "ok",
-      "passed": 2,
+      "passed": 3,
       "failed": 0,
       "ignored": 0
     },
     "aylis/colors_and_fonts": {
       "status": "ok",
       "passed": 2,
+      "failed": 0,
+      "ignored": 0
+    },
+    "aylis/combo_search": {
+      "status": "ok",
+      "passed": 3,
       "failed": 0,
       "ignored": 0
     },
@@ -2469,6 +2493,24 @@
     "counter-button-aylis/lib": {
       "status": "ok",
       "passed": 1,
+      "failed": 0,
+      "ignored": 0
+    },
+    "docs_usage/bin:docs_usage": {
+      "status": "ok",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    "docs_usage/lib": {
+      "status": "ok",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    "docs_usage/usage": {
+      "status": "ok",
+      "passed": 53,
       "failed": 0,
       "ignored": 0
     },
@@ -2656,7 +2698,7 @@
       "status": "ok",
       "passed": 13,
       "failed": 0,
-      "ignored": 11
+      "ignored": 12
     }
   }
 }

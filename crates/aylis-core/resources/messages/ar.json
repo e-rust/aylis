@@ -232,5 +232,7 @@
   "sem a permissão do histórico de chamadas (pedida agora; tente de novo)": "لا يوجد إذن لسجل المكالمات (طُلب الآن؛ حاول مرة أخرى)",
   "sem permissão para a câmera": "لا يوجد إذن للكاميرا",
   "tentativas esgotadas": "استُنفدت المحاولات",
-  "Não há saída de som: a ação segue sem tocar": "لا يوجد إخراج للصوت: يستمر الإجراء دون رنين"
+  "Não há saída de som: a ação segue sem tocar": "لا يوجد إخراج للصوت: يستمر الإجراء دون رنين",
+  "Digite para pesquisar": "اكتب للبحث",
+  "Nada encontrado": "لم يتم العثور على شيء"
 }

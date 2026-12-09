@@ -1,0 +1,39 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmMemoCounter",
+    "caption": "Observações",
+    "width": 420,
+    "height": 300,
+    "padding": 16,
+    "children": [
+      {
+        "class": "Button",
+        "name": "btnConferido",
+        "text": "Acrescentar \"Conferido\"",
+        "height": 36,
+        "align": "bottom",
+        "margins": [0, 8, 0, 0],
+        "on_click": "btn_conferido_click"
+      },
+      {
+        "class": "Label",
+        "name": "lblContagem",
+        "text": "0/200 caracteres",
+        "height": 24,
+        "align": "bottom",
+        "margins": [0, 8, 0, 0]
+      },
+      {
+        "class": "Memo",
+        "name": "mmoObservacoes",
+        "placeholder": "Observações do pedido",
+        "max_length": 200,
+        "wrap": true,
+        "on_change": "mmo_observacoes_change",
+        "align": "client"
+      }
+    ]
+  }
+}

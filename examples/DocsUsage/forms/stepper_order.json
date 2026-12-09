@@ -1,0 +1,29 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmStepperOrder",
+    "caption": "Pedido 1042",
+    "width": 480,
+    "height": 200,
+    "padding": 16,
+    "children": [
+      {
+        "class": "Stepper",
+        "name": "stpPedido",
+        "items": "Recebido;Separando;Enviado;Entregue",
+        "step": 0,
+        "align": "top"
+      },
+      {
+        "class": "Button",
+        "name": "btnAvancar",
+        "text": "Avançar etapa",
+        "height": 40,
+        "align": "top",
+        "margins": [0, 12, 0, 0],
+        "on_click": "btn_avancar_click"
+      }
+    ]
+  }
+}

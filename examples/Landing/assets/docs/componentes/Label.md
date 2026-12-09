@@ -6,6 +6,71 @@ Texto fixo na tela: um título, uma legenda, a explicação de um campo. Quebra 
 
 **Paleta:** Standard · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
+## Exemplo: Recalcular o total ao mudar a quantidade
+
+O `on_change` do `NumberBox` já chega com o número (`f64`), dentro do `min` e do `max`; o `Label` mostra o total em reais.
+
+O form:
+
+```json
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmNumberBoxTotal",
+    "caption": "Pedido",
+    "width": 400,
+    "height": 200,
+    "padding": 16,
+    "children": [
+      {
+        "class": "NumberBox",
+        "name": "nbQuantidade",
+        "value": 1,
+        "min": 1,
+        "max": 99,
+        "on_change": "nb_quantidade_change",
+        "text": "1",
+        "label": "Quantidade",
+        "height": 56,
+        "align": "top"
+      },
+      {
+        "class": "Label",
+        "name": "lblTotal",
+        "text": "Total: R$ 19,90",
+        "bold": true,
+        "height": 28,
+        "align": "top",
+        "margins": [0, 12, 0, 0]
+      }
+    ]
+  }
+}
+```
+
+E o código dele:
+
+```rust
+use aylis::prelude::*;
+
+use crate::generated::FrmNumberBoxTotal;
+
+/// O preço do item, em reais.
+const PRECO: f64 = 19.90;
+
+/// `1234.5` → `R$ 1234,50`.
+fn reais(valor: f64) -> String {
+    format!("R$ {:.2}", valor).replace('.', ",")
+}
+
+impl FrmNumberBoxTotal {
+    pub fn nb_quantidade_change(&mut self, ui: &mut Ui, _sender: crate::generated::NumberBox, quantidade: f64) {
+        self.lblTotal.set_text(ui, format!("Total: {}", reais(quantidade * PRECO)));
+    }
+}
+```
+
 ## Propriedades
 
 ### Aparência

@@ -11,6 +11,8 @@
     procedure SetFileName(Value: string);
     function GetMultiple: Boolean;
     procedure SetMultiple(Value: Boolean);
+    function GetKind: TDialogKind;
+    procedure SetKind(Value: TDialogKind);
     function GetOnSelect: string;
     procedure SetOnSelect(Value: string);
     function GetOnCancel: string;
@@ -22,6 +24,7 @@
     property InitialDir: string read GetInitialDir write SetInitialDir;
     property FileName: string read GetFileName write SetFileName;
     property Multiple: Boolean read GetMultiple write SetMultiple;
+    property Kind: TDialogKind read GetKind write SetKind;
     property OnSelect: string read GetOnSelect write SetOnSelect;
     property OnCancel: string read GetOnCancel write SetOnCancel;
   end;
@@ -75,6 +78,16 @@ end;
 procedure TOpenDialog.SetMultiple(Value: Boolean);
 begin
   SetProp('multiple', TJSONBoolean.Create(Value));
+end;
+
+function TOpenDialog.GetKind: TDialogKind;
+begin
+  Result := DialogKindOf(GetProp('kind'));
+end;
+
+procedure TOpenDialog.SetKind(Value: TDialogKind);
+begin
+  SetProp('kind', TJSONString.Create(DialogKindNames[Value]));
 end;
 
 function TOpenDialog.GetOnSelect: string;

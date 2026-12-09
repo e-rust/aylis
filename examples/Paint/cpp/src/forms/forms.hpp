@@ -29,8 +29,8 @@ void cor1_click(aylis::Aylis& app, aylis_components::Circle sender);
 void cor2_click(aylis::Aylis& app, aylis_components::Circle sender);
 void paleta_click(aylis::Aylis& app, aylis_components::Circle sender);
 void desenho_change(aylis::Aylis& app, aylis_components::PaintCanvas sender);
-void desenho_pick(aylis::Aylis& app, aylis_components::PaintCanvas sender, std::string value);
-void desenho_cursor(aylis::Aylis& app, aylis_components::PaintCanvas sender, std::string value);
+void desenho_pick(aylis::Aylis& app, aylis_components::PaintCanvas sender, aylis_components::ColorPick value);
+void desenho_cursor(aylis::Aylis& app, aylis_components::PaintCanvas sender, aylis_components::PaintCursor value);
 void abrir_select(aylis::Aylis& app, aylis_components::OpenDialog sender, std::vector<std::string> value);
 void salvar_select(aylis::Aylis& app, aylis_components::SaveDialog sender, std::vector<std::string> value);
 }  // namespace frm_paint
@@ -132,11 +132,11 @@ inline void register_forms(aylis::Aylis& app) {
     });
     app.on("frmPaint.desenho_pick", [&app](const aylis::Event& ev) {
         using namespace aylis_components;
-        frm_paint::desenho_pick(app, frmPaint.sender_as_paint_canvas(ev), ev.args.str());
+        frm_paint::desenho_pick(app, frmPaint.sender_as_paint_canvas(ev), aylis_components::ColorPick::from_json(ev.args));
     });
     app.on("frmPaint.desenho_cursor", [&app](const aylis::Event& ev) {
         using namespace aylis_components;
-        frm_paint::desenho_cursor(app, frmPaint.sender_as_paint_canvas(ev), ev.args.str());
+        frm_paint::desenho_cursor(app, frmPaint.sender_as_paint_canvas(ev), aylis_components::PaintCursor::from_json(ev.args));
     });
     app.on("frmPaint.abrir_select", [&app](const aylis::Event& ev) {
         using namespace aylis_components;

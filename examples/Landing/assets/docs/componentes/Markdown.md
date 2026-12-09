@@ -6,6 +6,54 @@ Mostra texto em Markdown com as cores e fontes do tema: títulos, listas, tabela
 
 **Paleta:** Additional · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
+## Exemplo: Mostrar a prévia enquanto se escreve
+
+O texto do `Memo` vai para o `text` do `Markdown` a cada mudança: títulos, listas e código aparecem formatados ao lado.
+
+O form:
+
+```json
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmMarkdownPreview",
+    "caption": "Anotações",
+    "height": 360,
+    "padding": 16,
+    "children": [
+      {
+        "class": "Memo",
+        "name": "mmoFonte",
+        "on_change": "mmo_fonte_change",
+        "width": 300,
+        "align": "left"
+      },
+      {
+        "class": "Markdown",
+        "name": "mdPrevia",
+        "align": "client",
+        "margins": [8, 0, 0, 0]
+      }
+    ]
+  }
+}
+```
+
+E o código dele:
+
+```rust
+use aylis::prelude::*;
+
+use crate::generated::FrmMarkdownPreview;
+
+impl FrmMarkdownPreview {
+    pub fn mmo_fonte_change(&mut self, ui: &mut Ui, _sender: crate::generated::Memo, texto: String) {
+        self.mdPrevia.set_text(ui, texto);
+    }
+}
+```
+
 ## Propriedades
 
 ### Aparência

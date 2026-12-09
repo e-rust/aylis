@@ -1,0 +1,29 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmSegmentedControlPeriod",
+    "caption": "Pedidos",
+    "width": 420,
+    "height": 200,
+    "padding": 16,
+    "children": [
+      {
+        "class": "SegmentedControl",
+        "name": "sgPeriodo",
+        "items": "Hoje;Semana;Mês",
+        "on_change": "sg_periodo_change",
+        "height": 36,
+        "align": "top"
+      },
+      {
+        "class": "Label",
+        "name": "lblResumo",
+        "text": "3 pedidos hoje",
+        "height": 28,
+        "align": "top",
+        "margins": [0, 12, 0, 0]
+      }
+    ]
+  }
+}

@@ -191,9 +191,10 @@ pub fn server(language: Language, code_dir: &Path) -> Option<Server> {
             }
             // As units do projeto (relativas à pasta do código, uma por linha): `src` e as
             // pastas de dentro (o pasls da Castle Engine lê o `projectSearchPaths`).
-            let mut dirs = vec!["src".to_string()];
+            // As de `src/forms` em todas as profundidades: a unit de um form numa subpasta fica nela.
+            let mut dirs = crate::hostlang::pascal_unit_dirs(code_dir);
             if let Ok(entries) = std::fs::read_dir(code_dir.join("src")) {
-                let mut subs: Vec<String> = entries.flatten().filter(|e| e.path().is_dir()).map(|e| format!("src/{}", e.file_name().to_string_lossy())).collect();
+                let mut subs: Vec<String> = entries.flatten().filter(|e| e.path().is_dir()).map(|e| format!("src/{}", e.file_name().to_string_lossy())).filter(|d| !dirs.contains(d)).collect();
                 subs.sort();
                 dirs.extend(subs);
             }

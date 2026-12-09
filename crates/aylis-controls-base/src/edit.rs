@@ -9,6 +9,7 @@ use aylis_core::{
 };
 
 use aylis_core::messages::{t, tf};
+use aylis_core::textassist::TextAssist as _;
 
 use crate::leaf_control;
 
@@ -116,6 +117,9 @@ pub struct Edit {
     pub autocomplete: bool,
     /// Idioma da correção e das sugestões (`"pt-BR"`); vazio: o do sistema.
     pub language: String,
+    /// O provedor do corretor (`SystemSpellChecker`, `WordListSpellChecker`,
+    /// `HunspellSpellChecker`); vazio: o motor do sistema.
+    pub spell_provider: Option<ComponentId>,
     /// Celular: a faixa de sugestões e a correção automática do teclado do sistema
     /// (desligue em códigos, logins, identificadores).
     pub keyboard_suggestions: bool,
@@ -188,6 +192,9 @@ pub struct Edit {
     pub(crate) silent: bool,
     /// Espaço reservado à direita (botões do NumberBox, do DateEdit).
     pub(crate) right_inset: f32,
+    /// Pinta com a moldura e os ícones de outra classe (o `ComboBox` que digita): sem a linha
+    /// de baixo dos looks nem o estilo `Edit.empty`. `None`: a do `Edit`.
+    pub(crate) frame_class: Option<&'static str>,
 }
 
 impl Default for Edit {
@@ -227,6 +234,7 @@ impl Default for Edit {
             spellcheck: false,
             autocomplete: false,
             language: String::new(),
+            spell_provider: None,
             keyboard_suggestions: true,
             text_menu: true,
             caret_color: None,
@@ -262,6 +270,7 @@ impl Default for Edit {
             filter: None,
             silent: false,
             right_inset: 0.0,
+            frame_class: None,
         }
     }
 }
@@ -524,7 +533,8 @@ impl Edit {
     fn assist(&mut self, ui: &mut Ui, typing: bool) {
         self.completion.clear();
         let active = !self.password && !self.read_only && self.mask.is_empty();
-        let Some(engine) = ui.services_mut().text_assist.as_mut().filter(|_| active) else {
+        let engine = if active { ui.text_assist(self.spell_provider, &self.language) } else { None };
+        let Some(mut engine) = engine else {
             self.misspelled.clear();
             return;
         };
@@ -599,7 +609,7 @@ impl Edit {
                 edit.misspelled.retain(|&r| r != (start, end));
             }
         };
-        add_spelling_items(ctx, menu, &word, &self.language, replace, learned);
+        add_spelling_items(ctx, menu, &word, &self.language, self.spell_provider, replace, learned);
     }
 
     /// A palavra (até o espaço) em volta do caractere `index`: o duplo clique e o toque longo.
@@ -649,10 +659,25 @@ impl Edit {
         true
     }
 
+    /// O menu de texto está aberto (o foco foi para ele): quem compõe o campo não trata a saída
+    /// do foco como o fim da edição.
+    pub(crate) fn menu_is_open(&self) -> bool {
+        self.menu_open
+    }
+
+    /// O campo de texto do controle `id`: um `Edit` (ou um controle feito dele) ou o campo do
+    /// `ComboBox` que digita.
+    fn edit_at(ui: &mut Ui, id: ComponentId) -> Option<&mut Edit> {
+        if ui.get::<Edit>(id).is_some() {
+            return ui.get_mut::<Edit>(id);
+        }
+        ui.get_mut::<crate::ComboBox>(id).map(|c| &mut c.edit)
+    }
+
     /// O menu de texto fechou: sem o foco, a seleção some (como ao sair do campo).
     fn menu_closed(ui: &mut Ui, id: ComponentId) {
         let focused = ui.focused(ui.root_of(id)) == Some(id);
-        if let Some(edit) = ui.get_mut::<Edit>(id) {
+        if let Some(edit) = Self::edit_at(ui, id) {
             edit.menu_open = false;
             if !focused {
                 edit.anchor = edit.caret;
@@ -796,10 +821,11 @@ pub(crate) fn add_spelling_items(
     menu: ComponentId,
     word: &str,
     language: &str,
+    provider: Option<ComponentId>,
     replace: impl Fn(&mut Ui, &str) + Clone + 'static,
     learned: impl Fn(&mut Ui) + 'static,
 ) {
-    let suggestions = ctx.ui.services_mut().text_assist.as_mut().map(|e| e.suggest(word, language)).unwrap_or_default();
+    let suggestions = ctx.ui.text_assist(provider, language).map(|mut e| e.suggest(word, language)).unwrap_or_default();
     if suggestions.is_empty() {
         let none = ctx.ui.add(crate::MenuItem::new(t("(sem sugestões)")), menu);
         let _ = ctx.ui.set_prop(none, "enabled", false);
@@ -816,8 +842,13 @@ pub(crate) fn add_spelling_items(
     let learn = ctx.ui.add(crate::MenuItem::new(t("Adicionar ao dicionário")), menu);
     let (word, language) = (word.to_string(), language.to_string());
     ctx.ui.on_click(learn, move |ui, _| {
-        if let Some(engine) = ui.services_mut().text_assist.as_mut() {
+        // O provedor que aprendeu avisa o app (que grava a palavra onde quiser).
+        let owner = ui.text_assist(provider, &language).and_then(|mut engine| {
             engine.add_word(&word, &language);
+            engine.owner
+        });
+        if let Some(owner) = owner {
+            ui.fire(owner, "on_add_word", &EventArgs::Value(word.clone().into()));
         }
         learned(ui);
         ui.request_repaint();
@@ -1016,6 +1047,7 @@ impl Component for Edit {
         spellcheck: bool => "Behavior",
         autocomplete: bool => "Behavior",
         language: String => "Behavior",
+        spell_provider: Option<ComponentId> => "Behavior",
         keyboard_suggestions: bool => "Behavior",
         text_menu: bool => "Behavior",
         caret_color: Option<Color> => "Caret",
@@ -1295,12 +1327,18 @@ impl Component for Edit {
             self.committed = None;
         }
         // Texto vindo do form, do banco ou do código: sublinha já (sem sugerir).
-        if matches!(name, "text" | "spellcheck" | "language") {
+        if matches!(name, "text" | "spellcheck" | "language" | "spell_provider") {
             self.assist(ctx.ui, false);
             ctx.repaint();
         }
         if matches!(name, "sel_text" | "sel_start" | "sel_length") {
             self.activity(ctx);
+        }
+    }
+
+    fn notification(&mut self, freed: ComponentId) {
+        if self.spell_provider == Some(freed) {
+            self.spell_provider = None;
         }
     }
 
@@ -1350,8 +1388,8 @@ impl Component for Edit {
             error: !self.error.is_empty(),
             has_value: !self.text.is_empty(),
             border: self.border,
-            underline: !self.plain,
-            empty_style: Some("Edit.empty"),
+            underline: !self.plain && self.frame_class.is_none(),
+            empty_style: if self.frame_class.is_some() { None } else { Some("Edit.empty") },
         };
         frame.paint_box(canvas, ctx, s, boxr);
         if below {
@@ -1374,7 +1412,7 @@ impl Component for Edit {
         inner.width = (inner.width - self.right_inset).max(0.0);
         let muted = ctx.theme.color("text_muted");
         // O ícone e o "×" pelo estilo (`icon_size`, `icon_color`, `icon_gap`).
-        let icon = crate::field::FieldIcon::of(ctx, "Edit", !self.error.is_empty());
+        let icon = crate::field::FieldIcon::of(ctx, self.frame_class.unwrap_or("Edit"), !self.error.is_empty());
         if !self.icon.is_empty() {
             icon.paint_leading(canvas, ctx, &self.icon, &mut inner);
         }

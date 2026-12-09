@@ -12,46 +12,16 @@ detalhe de cada correção, está no git (`git show d033a451:docs/ajustes-penden
 
 ## Para o autor decidir
 
-- **O amostrador do profiler no Windows ARM** (29/11): portar o `aylis_platform_winit::sampler`
-  para ARM64 ou deixar como limitação documentada.
-- **Um teto no `Canvas::hdr_headroom()`** (29/11): depois de trocar o modo HDR no menu do
-  monitor, o Windows passou a informar 9.600 nits de pico e a folga foi a 35; hoje o Aylis usa o
-  que o sistema diz (`aylis-d2d`, `hdr.rs`). Um teto de, por exemplo, 10 vezes o branco do SDR?
-- **O `targetSdk` 35 do Android** (14/11): o padrão continua 34 (`aylis-tools`, `publish.rs`); a
-  Play Store pede 35 para apps novos, e com ele o Android ignora a cor da barra e o `SystemBars`
-  deixa de pintar (o app desenharia atrás da barra).
-- **A subpasta do form nas outras 6 linguagens** (L-19, 11/11): só Rust e Python repetem
-  `forms/painel/x.json` → `.../forms/painel/x.*`; TypeScript, C#, Java, Go, C++ e Pascal põem o
-  fonte na pasta de sempre com o nome único (`painel_x`). Fazer o gerador de cada uma
-  (`aylis-project`, `codegen.rs`/`hostlang.rs`) ou ficar assim.
-- **A vista nativa recortada pelos popups no macOS, Linux, Android e iOS** (06/12): fazer (abaixo,
-  em Plataformas) ou documentar como limitação.
-- **O pacote `webview2-fixed`** (24/11): fixar o SHA-256 pede baixar o `.cab` de ~420 MB, o que é
-  aceitar a licença do runtime da Microsoft. A entrada pronta para o
-  `resources/packages.lock.json` (depois, `aylis-tool packages update webview2-fixed`; o `strip`
-  supõe a pasta de cima dentro do `.cab`, a conferir):
-  `"webview2-fixed": {"title": "WebView2 de versão fixa 158", "version": "158.0.4370.33",
-  "install": "extract", "platforms": {"windows-x86_64": {"files": [{"name":
-  "Microsoft.WebView2.FixedVersionRuntime.158.0.4370.33.x64.cab", "size": 437849994,
-  "sha256": "", "url": "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/ecc2761e-1380-46ee-9552-995b039e4e47/Microsoft.WebView2.FixedVersionRuntime.158.0.4370.33.x64.cab",
-  "strip": 1}]}}}`. Até lá, a publicação com `webview2: fixed` para e explica como pôr a pasta à
-  mão.
-- **Mandar ao `tray-icon` original** o `with_uid(u32)` e a correção do `set_tooltip` com
-  `NIF_GUID` (25/11): o texto está em `third_party/tray_icon/UPSTREAM.md`; aceito lá, a cópia
-  `aylis-tray-icon` pode sair. Abrir o PR é do autor.
-- **Exemplos de uso escritos para cada componente** na documentação (`aylis-tool docs`,
-  `aylis_ide::reference`): hoje a página tem o trecho gerado e a demonstração ao vivo; adiado pelo
-  autor em 05/11 e em 14/11.
-- **O `WakeAppAction` no `aylis_build::CLASSES` sem a feature `media`** (07/12): o toque no
-  desktop agora vem do `RingtoneService` (`aylis-media/src/ringtone.rs`); um app que usa só o
-  `WakeAppAction` liga o `aylis-media` para tocar, ou fica sem som (a notificação continua)?
+- **A página do `DocViewer` e dos leitores (`HayroPdf`, `CalamineSheets`, `OfficeText`) na
+  documentação** (09/12). O gerador documenta as classes que a IDE registra, e a IDE não liga o
+  `aylis-docview` nem as features `docs-*` do `aylis-providers` (o hayro e o calamine pesariam na
+  IDE). Os três leitores ficam fora da referência (`FEATURE_ONLY` em `reference.rs`) para a página
+  sair igual com qualquer combinação de features. Caminhos: ligar os leitores na IDE (mais peso),
+  ou registrar as classes sempre e só o motor depender da feature (o componente existe e não liga
+  sem ela, como nas plataformas).
 
 ## Plataformas
 
-- **A vista nativa (`WebView`) sob os popups** no macOS (WKWebView) e no iOS (06/12): recortar
-  pelos buracos dos popups e pelo recorte dos pais. O Windows (`SetWindowRgn`), a web
-  (`clip-path`), o Linux e o Android já usam o `NativeViewSlot::visible_parts`
-  (`aylis-platform-winit/src/native.rs`).
 - **`keep_awake`, `window_opacity` e `full_screen_mode = exclusive` no macOS** (20/11): o Windows
   e o Linux já fazem (`aylis-platform-winit`, `window_commands.rs`).
 - **O form `dockable` arrastado pela barra até uma faixa com `accept_forms` no macOS** (20/11): o
@@ -77,6 +47,9 @@ detalhe de cada correção, está no git (`git show d033a451:docs/ajustes-penden
 
 ## Componentes
 
+- **O `WakeAppAction` liga a mídia no desktop** (09/12, decidido): no `aylis_build::CLASSES` com a
+  feature `media` (fora do Android, onde o sistema toca), para o `ringtone` não sair mudo num form
+  sem outro componente de mídia.
 - **O `WmiQuery.on_event` ainda chega como texto** (18/11): fica assim até haver jeito de tipar as
   propriedades da classe WMI (o `Chart.on_click` e o `PaintCanvas.on_pick`/`on_cursor` já são
   registros).

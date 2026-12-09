@@ -1,8 +1,9 @@
 # tray-icon (cópia do Aylis)
 
-Cópia do `tray-icon` 0.25.1 (crates.io, licença MIT OR Apache-2.0, projeto Tauri:
-https://github.com/tauri-apps/tray-icon, commit `b09ceda9f7357b4a1f6bc361fd912a7dfca077cc`) com
-uma correção e um acréscimo, os dois só no Windows:
+Cópia do `tray-icon` 0.28.0 (crates.io, licença MIT OR Apache-2.0, projeto Tauri:
+https://github.com/tauri-apps/tray-icon, commit `acf89a034f43b15fc0c0491ac700a4802835a9d5`) com
+uma correção e um acréscimo, os dois só no Windows (a cópia veio da 0.25.1 e subiu para a 0.28.0
+em 09/12/2026, com as duas mudanças reaplicadas; a 0.28.0 ainda não tem nenhuma das duas):
 
 - `set_tooltip` com o GUID (`src/platform_impl/windows/mod.rs`): o original não põe o
   `NIF_GUID` ao trocar a dica (o `set_icon` e o `set_visible` põem), e num ícone criado com

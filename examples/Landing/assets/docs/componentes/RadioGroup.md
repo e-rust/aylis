@@ -6,6 +6,68 @@ Grupo de opções exclusivas com título e moldura. `items` separados por `;`, `
 
 **Paleta:** Standard · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
+## Exemplo: Recalcular o total pela opção escolhida
+
+O grupo mostra as opções de `items` e guarda a escolhida em `item_index`; o `on_change` chega com o texto dela, e o total muda com o preço de cada frete.
+
+O form:
+
+```json
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmRadioGroupShipping",
+    "caption": "Entrega",
+    "width": 400,
+    "height": 240,
+    "padding": 16,
+    "children": [
+      {
+        "class": "RadioGroup",
+        "name": "rgFrete",
+        "caption": "Frete",
+        "items": "Retirar na loja;Econômico;Expresso",
+        "item_index": 0,
+        "on_change": "rg_frete_change",
+        "align": "top"
+      },
+      {
+        "class": "Label",
+        "name": "lblTotal",
+        "text": "Total: R$ 100,00",
+        "bold": true,
+        "height": 28,
+        "align": "top",
+        "margins": [0, 12, 0, 0]
+      }
+    ]
+  }
+}
+```
+
+E o código dele:
+
+```rust
+use aylis::prelude::*;
+
+use crate::generated::FrmRadioGroupShipping;
+
+/// O valor dos produtos, em reais.
+const PRODUTOS: f64 = 100.0;
+/// O preço de cada frete, na ordem dos itens do grupo.
+const FRETES: [f64; 3] = [0.0, 15.0, 32.5];
+
+impl FrmRadioGroupShipping {
+    pub fn rg_frete_change(&mut self, ui: &mut Ui, _sender: crate::generated::RadioGroup, _opcao: String) -> Result<(), String> {
+        let escolhido = usize::try_from(self.rgFrete.item_index(ui)).map_err(|_| "Escolha um frete.".to_string())?;
+        let frete = FRETES.get(escolhido).ok_or("Frete sem preço.")?;
+        self.lblTotal.set_text(ui, format!("Total: R$ {:.2}", PRODUTOS + frete).replace('.', ","));
+        Ok(())
+    }
+}
+```
+
 ## Propriedades
 
 ### Aparência

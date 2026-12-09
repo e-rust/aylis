@@ -5,7 +5,7 @@ O Reprodutor Multimídia do Windows: a fila de reprodução, os botões de tocar
 anterior e próxima, embaralhar, repetir (todos ou um), volume e a barra de posição. Quem
 toca é o componente VideoPlayer (vpVideo), áudio e vídeo."""
 
-from .components import frmPlayer, ListViewItem  # noqa: E402
+from .components import AylisComponent, Button, ListView, ListViewItem, MenuItem, OpenDialog, SeekBar, Timer, TrackBar, VideoPlayer, frmPlayer  # noqa: E402
 
 import math
 

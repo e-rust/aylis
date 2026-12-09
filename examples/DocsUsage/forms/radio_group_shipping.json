@@ -1,0 +1,31 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmRadioGroupShipping",
+    "caption": "Entrega",
+    "width": 400,
+    "height": 240,
+    "padding": 16,
+    "children": [
+      {
+        "class": "RadioGroup",
+        "name": "rgFrete",
+        "caption": "Frete",
+        "items": "Retirar na loja;Econômico;Expresso",
+        "item_index": 0,
+        "on_change": "rg_frete_change",
+        "align": "top"
+      },
+      {
+        "class": "Label",
+        "name": "lblTotal",
+        "text": "Total: R$ 100,00",
+        "bold": true,
+        "height": 28,
+        "align": "top",
+        "margins": [0, 12, 0, 0]
+      }
+    ]
+  }
+}

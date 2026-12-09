@@ -44,11 +44,11 @@ pub(crate) fn answer(ui: &mut Ui, mix: &BTreeMap<String, String>, command: &Valu
             if command.get("on").and_then(Value::as_bool).unwrap_or(false) {
                 aylis_core::profile::start();
                 // As amostras da pilha desta thread (a da interface): a árvore de chamadas.
-                #[cfg(all(windows, target_arch = "x86_64"))]
+                #[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
                 aylis_platform_winit::sampler::start();
             } else {
                 aylis_core::profile::stop();
-                #[cfg(all(windows, target_arch = "x86_64"))]
+                #[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
                 aylis_platform_winit::sampler::stop();
             }
             Ok(Value::Null)

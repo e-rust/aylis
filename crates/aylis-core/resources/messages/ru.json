@@ -232,5 +232,7 @@
   "sem a permissão do histórico de chamadas (pedida agora; tente de novo)": "нет разрешения на журнал звонков (запрошено сейчас; попробуйте снова)",
   "sem permissão para a câmera": "нет разрешения на камеру",
   "tentativas esgotadas": "попытки исчерпаны",
-  "Não há saída de som: a ação segue sem tocar": "Нет вывода звука: действие продолжается без звонка"
+  "Não há saída de som: a ação segue sem tocar": "Нет вывода звука: действие продолжается без звонка",
+  "Digite para pesquisar": "Введите для поиска",
+  "Nada encontrado": "Ничего не найдено"
 }

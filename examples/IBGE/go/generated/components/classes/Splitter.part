@@ -62,6 +62,15 @@ func (c aylisSplitter) SetDraggable(v bool) { c.Set("draggable", v) }
 func (c aylisSplitter) AcceptsDrops() bool { return asBool(c.Get("accepts_drops")) }
 func (c aylisSplitter) SetAcceptsDrops(v bool) { c.Set("accepts_drops", v) }
 
+func (c aylisSplitter) DropOutline() bool { return asBool(c.Get("drop_outline")) }
+func (c aylisSplitter) SetDropOutline(v bool) { c.Set("drop_outline", v) }
+
+func (c aylisSplitter) AcceptsFiles() bool { return asBool(c.Get("accepts_files")) }
+func (c aylisSplitter) SetAcceptsFiles(v bool) { c.Set("accepts_files", v) }
+
+func (c aylisSplitter) CapturesZoomWheel() bool { return asBool(c.Get("captures_zoom_wheel")) }
+func (c aylisSplitter) SetCapturesZoomWheel(v bool) { c.Set("captures_zoom_wheel", v) }
+
 func (c aylisSplitter) DragData() string { return asText(c.Get("drag_data")) }
 func (c aylisSplitter) SetDragData(v string) { c.Set("drag_data", v) }
 
@@ -121,6 +130,9 @@ func (c aylisSplitter) SetSelfAlign(v SelfAlign) { c.Set("self_align", string(v)
 
 func (c aylisSplitter) AutoSize() bool { return asBool(c.Get("auto_size")) }
 func (c aylisSplitter) SetAutoSize(v bool) { c.Set("auto_size", v) }
+
+func (c aylisSplitter) AutoWidth() bool { return asBool(c.Get("auto_width")) }
+func (c aylisSplitter) SetAutoWidth(v bool) { c.Set("auto_width", v) }
 
 func (c aylisSplitter) ColumnSpan() int64 { return int64(asNumber(c.Get("column_span"))) }
 func (c aylisSplitter) SetColumnSpan(v int64) { c.Set("column_span", v) }
@@ -200,6 +212,12 @@ func (c aylisSplitter) SetAccessibleName(v string) { c.Set("accessible_name", v)
 func (c aylisSplitter) PopupMenu() *aylis.Component { return c.GetRef("popup_menu") }
 func (c aylisSplitter) SetPopupMenu(v aylis.Ref) { c.SetRef("popup_menu", v) }
 
+func (c aylisSplitter) HoverCard() *aylis.Component { return c.GetRef("hover_card") }
+func (c aylisSplitter) SetHoverCard(v aylis.Ref) { c.SetRef("hover_card", v) }
+
+func (c aylisSplitter) HoverDelay() float64 { return asNumber(c.Get("hover_delay")) }
+func (c aylisSplitter) SetHoverDelay(v float64) { c.Set("hover_delay", v) }
+
 func (c aylisSplitter) OnClick() string { return asText(c.Get("on_click")) }
 func (c aylisSplitter) SetOnClick(v string) { c.Set("on_click", v) }
 
@@ -256,3 +274,17 @@ func (c aylisSplitter) SetOnDragDrop(v string) { c.Set("on_drag_drop", v) }
 
 func (c aylisSplitter) OnDragEnd() string { return asText(c.Get("on_drag_end")) }
 func (c aylisSplitter) SetOnDragEnd(v string) { c.Set("on_drag_end", v) }
+
+func (c aylisSplitter) OnFilesEnter() string { return asText(c.Get("on_files_enter")) }
+func (c aylisSplitter) SetOnFilesEnter(v string) { c.Set("on_files_enter", v) }
+
+func (c aylisSplitter) OnFilesOver() string { return asText(c.Get("on_files_over")) }
+func (c aylisSplitter) SetOnFilesOver(v string) { c.Set("on_files_over", v) }
+
+func (c aylisSplitter) OnFilesLeave() string { return asText(c.Get("on_files_leave")) }
+func (c aylisSplitter) SetOnFilesLeave(v string) { c.Set("on_files_leave", v) }
+
+func (c aylisSplitter) OnFilesDrop() string { return asText(c.Get("on_files_drop")) }
+func (c aylisSplitter) SetOnFilesDrop(v string) { c.Set("on_files_drop", v) }
+func (c aylisSplitter) ContentHeight(width float64) float64 { return asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "content_height", "args": []any{width}})) }
+func (c aylisSplitter) BeginDragFiles(paths []string) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "begin_drag_files", "args": []any{strings.Join(paths, ";")}}) }

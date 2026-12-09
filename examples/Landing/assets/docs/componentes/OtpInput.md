@@ -6,6 +6,79 @@ Código de verificação (o `v-otp-input`): `length` caixas de um caractere. `te
 
 **Paleta:** Additional · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
+## Exemplo: Conferir o código quando o último dígito entra
+
+O `on_complete` chega com o código inteiro assim que as casas (`length`) se completam. Errado, o campo é limpo para tentar de novo.
+
+O form:
+
+```json
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmOtpInputVerify",
+    "caption": "Confirmação",
+    "width": 400,
+    "height": 200,
+    "padding": 16,
+    "children": [
+      {
+        "class": "Label",
+        "name": "lblInstrucao",
+        "text": "Digite o código que enviamos por SMS",
+        "height": 28,
+        "align": "top"
+      },
+      {
+        "class": "OtpInput",
+        "name": "otpCodigo",
+        "on_complete": "otp_codigo_complete",
+        "align": "top",
+        "margins": [0, 8, 0, 0]
+      },
+      {
+        "class": "Label",
+        "name": "lblResultado",
+        "height": 28,
+        "align": "top",
+        "margins": [0, 8, 0, 0]
+      }
+    ]
+  }
+}
+```
+
+E o código dele:
+
+```rust
+use aylis::prelude::*;
+
+use crate::generated::FrmOtpInputVerify;
+
+/// O estado do form: o código enviado ao usuário (num app, o backend confere).
+pub struct Data {
+    pub enviado: String,
+}
+
+impl Default for Data {
+    fn default() -> Self {
+        Self { enviado: "246810".into() }
+    }
+}
+
+impl FrmOtpInputVerify {
+    pub fn otp_codigo_complete(&mut self, ui: &mut Ui, _sender: crate::generated::OtpInput, codigo: String) {
+        if codigo == self.data.enviado {
+            self.lblResultado.set_text(ui, "Telefone confirmado");
+        } else {
+            self.lblResultado.set_text(ui, "Código errado, tente de novo");
+            self.otpCodigo.set_text(ui, "");
+        }
+    }
+}
+```
+
 ## Propriedades
 
 ### Comportamento

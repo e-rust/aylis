@@ -6,6 +6,61 @@ Etapas de um processo (o `v-stepper`): `items` com os nomes, `step` a atual (0 �
 
 **Paleta:** Additional · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
+## Exemplo: Mostrar a etapa de um pedido
+
+O `step` é a etapa atual (0 é a primeira de `items`); o botão avança e se desliga na última.
+
+O form:
+
+```json
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmStepperOrder",
+    "caption": "Pedido 1042",
+    "width": 480,
+    "height": 200,
+    "padding": 16,
+    "children": [
+      {
+        "class": "Stepper",
+        "name": "stpPedido",
+        "items": "Recebido;Separando;Enviado;Entregue",
+        "step": 0,
+        "align": "top"
+      },
+      {
+        "class": "Button",
+        "name": "btnAvancar",
+        "text": "Avançar etapa",
+        "height": 40,
+        "align": "top",
+        "margins": [0, 12, 0, 0],
+        "on_click": "btn_avancar_click"
+      }
+    ]
+  }
+}
+```
+
+E o código dele:
+
+```rust
+use aylis::prelude::*;
+
+use crate::generated::FrmStepperOrder;
+
+impl FrmStepperOrder {
+    pub fn btn_avancar_click(&mut self, ui: &mut Ui, _sender: crate::generated::Button) {
+        let ultima = self.stpPedido.items(ui).len() as i64 - 1;
+        let etapa = (self.stpPedido.step(ui) + 1).min(ultima);
+        self.stpPedido.set_step(ui, etapa);
+        self.btnAvancar.set_enabled(ui, etapa < ultima);
+    }
+}
+```
+
 ## Propriedades
 
 ### Aparência

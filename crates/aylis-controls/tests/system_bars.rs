@@ -59,3 +59,70 @@ fn the_status_strip_is_painted_only_where_the_platform_asks() {
     assert_eq!(pixel(&mut ui, 180, 20), 0x00FF_0000, "a faixa vermelha na área de cima");
     assert_eq!(pixel(&mut ui, 180, 60), 0x00FF_FFFF, "abaixo da área segura, o form");
 }
+
+/// No Android a cor das barras é do núcleo (a superfície do app cobre o fundo delas, e o 15+
+/// ignora a cor): a faixa de status em cima e a de navegação onde o sistema diz (embaixo em pé,
+/// de lado deitado), com a cor pedida; sem cor de navegação, a de status; cor sem alfa ou barra
+/// escondida, nada.
+#[test]
+fn the_android_15_strips_follow_the_insets() {
+    let (mut ui, form, bars) = setup();
+    let renderer = aylis_skia::SkiaRenderer::new();
+    ui.services_mut().text = Some(Box::new(renderer.text_service()));
+    ui.set_prop(form, "fill", "#FFFFFF").unwrap();
+    ui.set_prop(bars, "status_bar_color", "#FF0000").unwrap();
+    ui.set_prop(bars, "navigation_bar_color", "#0000FF").unwrap();
+    ui.advance(0.01);
+    // Em pé: a barra de status de 32 e a de gestos de 24 (a área segura e a barra de navegação).
+    ui.set_safe_area(form, Bounds::new(0.0, 32.0, 0.0, 24.0));
+    ui.layout();
+    let pixel = |ui: &mut Ui, x: usize, y: usize| {
+        let mut pixels = vec![0u32; 360 * 640];
+        renderer.render_area_to_pixels(&mut pixels, 360, 640, 1.0, Color::WHITE, None, |c| ui.paint_region(form, c, None));
+        pixels[y * 360 + x] & 0x00FF_FFFF
+    };
+    assert_eq!(pixel(&mut ui, 180, 630), 0x00FF_FFFF, "sem a plataforma pedir, nada embaixo");
+    ui.set_paints_status_strip(true);
+    ui.set_navigation_strip(Some(Bounds::new(0.0, 0.0, 0.0, 24.0)));
+    assert_eq!(pixel(&mut ui, 180, 16), 0x00FF_0000, "a de status em cima");
+    assert_eq!(pixel(&mut ui, 180, 630), 0x0000_00FF, "a de navegação embaixo");
+    assert_eq!(pixel(&mut ui, 180, 320), 0x00FF_FFFF, "no meio, o form");
+    // Deitado com os três botões: a de navegação à direita, abaixo da de status.
+    ui.set_safe_area(form, Bounds::new(0.0, 24.0, 48.0, 0.0));
+    ui.set_navigation_strip(Some(Bounds::new(0.0, 0.0, 48.0, 0.0)));
+    ui.layout();
+    assert_eq!(pixel(&mut ui, 340, 320), 0x0000_00FF, "a de navegação à direita");
+    assert_eq!(pixel(&mut ui, 340, 10), 0x00FF_0000, "o canto é da de status");
+    assert_eq!(pixel(&mut ui, 180, 630), 0x00FF_FFFF, "embaixo, o form");
+    assert_eq!(pixel(&mut ui, 10, 320), 0x00FF_FFFF, "à esquerda, o form");
+    // Sem cor de navegação: a de status nas duas.
+    ui.set_safe_area(form, Bounds::new(0.0, 32.0, 0.0, 24.0));
+    ui.set_navigation_strip(Some(Bounds::new(0.0, 0.0, 0.0, 24.0)));
+    ui.layout();
+    ui.set_prop(bars, "navigation_bar_color", "").unwrap();
+    ui.advance(0.01);
+    assert_eq!(pixel(&mut ui, 180, 630), 0x00FF_0000, "a de status também embaixo");
+    // Cor sem alfa: nada (o fundo do form, como sem pedido).
+    ui.set_prop(bars, "status_bar_color", "#00FF0000").unwrap();
+    ui.advance(0.01);
+    assert_eq!(pixel(&mut ui, 180, 16), 0x00FF_FFFF, "transparente não pinta em cima");
+    assert_eq!(pixel(&mut ui, 180, 630), 0x00FF_FFFF, "nem embaixo");
+    // A de navegação escondida: o sistema zera a espessura, e o pedido também diz.
+    ui.set_prop(bars, "status_bar_color", "#FF0000").unwrap();
+    ui.set_prop(bars, "navigation_bar_color", "#0000FF").unwrap();
+    ui.set_prop(bars, "navigation_bar_visible", false).unwrap();
+    ui.advance(0.01);
+    assert_eq!(pixel(&mut ui, 180, 630), 0x00FF_FFFF, "escondida, nada embaixo");
+    assert_eq!(pixel(&mut ui, 180, 16), 0x00FF_0000, "a de status continua");
+}
+
+/// O aparelho simulado no desktop (`AYLIS_DEVICE`) pinta as faixas como o aparelho: o Android
+/// as duas, o iPhone só a de status e a tela de computador nenhuma.
+#[test]
+fn the_simulated_device_paints_the_strips_of_its_system() {
+    let pixel = devices::find("Pixel 9").unwrap();
+    assert_eq!(pixel.bar_strips(false), (true, Some(Bounds::new(0.0, 0.0, 0.0, pixel.safe_area(false).bottom))));
+    assert!(pixel.bar_strips(false).1.unwrap().bottom > 0.0);
+    assert_eq!(devices::find("iPhone 16").unwrap().bar_strips(false), (true, None));
+    assert_eq!(devices::find("Full HD (1920×1080)").unwrap().bar_strips(false), (false, None));
+}

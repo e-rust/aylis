@@ -247,7 +247,6 @@ pub fn register(ui: &mut Ui) {
     ui.register_class::<RangeSlider>("Standard");
     ui.register_class::<OtpInput>("Additional");
     ui.register_class::<SplitButton>("Standard");
-    ui.register_class::<AutoComplete>("Standard");
     ui.register_class::<ColorPicker>("Additional");
     ui.register_class::<ColorEdit>("Additional");
     ui.register_class::<FileInput>("Additional");

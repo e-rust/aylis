@@ -985,7 +985,9 @@ impl VirtualList {
             let Some(h) = ctx.ui.content_height(row, (column - m.horizontal()).max(0.0)) else { continue };
             let h = (h + m.vertical()).max(1.0);
             self.measured.borrow_mut().insert(item, (width, h));
-            if known.is_none_or(|(_, old)| (old - h).abs() >= 0.01) {
+            // Medida de outra largura: a árvore já voltou às estimativas no `sync`,
+            // então a linha entra mesmo com a altura igual à de antes.
+            if known.is_none_or(|(w, old)| (w - width).abs() >= 0.5 || (old - h).abs() >= 0.01) {
                 changed.push(item);
             }
         }
@@ -1270,7 +1272,13 @@ impl VirtualList {
     /// Acha (ou cria) os modelos e esconde: as linhas são cópias deles. Os modelos são os
     /// filhos diretos da lista (ou o form de `item_form`); o primeiro é o padrão.
     fn ensure_template(&mut self, ctx: &mut EventCtx<'_>) -> Option<ComponentId> {
-        if self.template.is_some_and(|t| ctx.ui.contains(t)) && self.templates.iter().all(|(_, t, _, _)| ctx.ui.contains(*t)) {
+        // Um modelo que entrou depois (o app monta um por tipo de item, quando aparece o primeiro)
+        // também refaz a lista dos modelos: os que já havia ficam na mesma posição.
+        let added = self.item_form.is_empty() && {
+            let pool = self.pool.borrow();
+            ctx.ui.children(ctx.id).iter().filter(|c| !pool.iter().any(|(id, _)| id == *c)).count() != self.templates.len()
+        };
+        if !added && self.template.is_some_and(|t| ctx.ui.contains(t)) && self.templates.iter().all(|(_, t, _, _)| ctx.ui.contains(*t)) {
             return self.template;
         }
         let pool: Vec<ComponentId> = self.pool.borrow().iter().map(|(id, _)| *id).collect();

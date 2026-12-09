@@ -6,6 +6,106 @@ Gráfico ligado a um DataSource: um ponto por registro, o rótulo de `label_fiel
 
 **Paleta:** Data Controls · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
+## Exemplo: Um gráfico ligado ao dataset e o valor sob o mouse
+
+O `DBChart` lê as barras do dataset pelo `DataSource` (`label_field` e `value_fields`): basta carregar os dados. O `on_hover` chega com o índice do ponto sob o mouse (-1: nenhum).
+
+O form:
+
+```json
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmDBChartSales",
+    "caption": "Vendas",
+    "on_show": "form_show",
+    "width": 560,
+    "height": 360,
+    "padding": 16,
+    "children": [
+      {
+        "class": "ClientDataSet",
+        "name": "cdsVendas",
+        "children": [
+          {
+            "class": "Field",
+            "name": "cdsVendasMes",
+            "field_name": "mes"
+          },
+          {
+            "class": "Field",
+            "name": "cdsVendasTotal",
+            "field_name": "total",
+            "type": "float"
+          }
+        ]
+      },
+      {
+        "class": "DataSource",
+        "name": "dsVendas",
+        "data_set": "cdsVendas"
+      },
+      {
+        "class": "Label",
+        "name": "lblDestaque",
+        "height": 24,
+        "align": "bottom"
+      },
+      {
+        "class": "DBChart",
+        "name": "chVendas",
+        "data_source": "dsVendas",
+        "label_field": "mes",
+        "value_fields": "total",
+        "kind": "bar",
+        "labels": "",
+        "series": [
+          {
+            "name": "total",
+            "values": []
+          }
+        ],
+        "on_hover": "ch_vendas_hover",
+        "align": "client"
+      }
+    ]
+  }
+}
+```
+
+E o código dele:
+
+```rust
+use aylis::json::serde_json::json;
+use aylis::prelude::*;
+
+use crate::generated::FrmDBChartSales;
+
+impl FrmDBChartSales {
+    pub fn form_show(&mut self, ui: &mut Ui, _sender: crate::generated::Form) -> Result<(), String> {
+        let vendas = json!([
+            { "mes": "Jan", "total": 12300.0 },
+            { "mes": "Fev", "total": 9800.0 },
+            { "mes": "Mar", "total": 15100.0 },
+        ]);
+        data_set(ui, self.cdsVendas.id).load_json(&vendas).map_err(|e| e.message)
+    }
+
+    pub fn ch_vendas_hover(&mut self, ui: &mut Ui, _sender: crate::generated::DBChart, ponto: i64) -> Result<(), String> {
+        let Ok(linha) = usize::try_from(ponto) else {
+            self.lblDestaque.set_text(ui, "");
+            return Ok(());
+        };
+        let vendas = view(ui, self.cdsVendas.id);
+        let mes = vendas.text_at(linha, "mes").map_err(|e| e.message)?;
+        let total = vendas.value_at(linha, "total").map_err(|e| e.message)?.as_f64().unwrap_or_default();
+        self.lblDestaque.set_text(ui, format!("{mes}: R$ {total:.2}").replace('.', ","));
+        Ok(())
+    }
+}
+```
+
 ## Propriedades
 
 ### Aparência

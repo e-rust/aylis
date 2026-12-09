@@ -494,7 +494,7 @@ impl Ui {
             page.replay(canvas);
             canvas.restore();
         }
-        if let Some((strip, color)) = self.status_strip(root) {
+        for (strip, color) in self.bar_strips(root) {
             canvas.fill_rect(strip, 0.0, &crate::Brush::Solid(color));
         }
         self.paint_drag(root, canvas);

@@ -2,7 +2,7 @@
 //! componentes resolvidos ao abrir (`self.edtNome.set_text(ui, ...)`).
 //! Gerado pela IDE do Aylis a cada "Gerar código": não edite.
 
-#![allow(non_snake_case, dead_code, unused_imports)]
+#![allow(non_snake_case, dead_code, unused_imports, clippy::too_many_arguments)]
 
 use aylis::prelude::handles::{self, Handle};
 use aylis::prelude::{ComponentId, PropValue, Ui};
@@ -94,12 +94,13 @@ impl aylis::prelude::PropEnum for CircleStyle {
 pub enum ComboBoxStyle {
     #[default]
     Default,
+    Outlined,
 }
 
 impl aylis::prelude::PropEnum for ComboBoxStyle {
-    const NAMES: &'static [&'static str] = &[""];
+    const NAMES: &'static [&'static str] = &["", "outlined"];
     fn from_index(index: usize) -> Option<Self> {
-        [Self::Default].get(index).copied()
+        [Self::Default, Self::Outlined].get(index).copied()
     }
     fn index(self) -> usize {
         self as usize
@@ -117,30 +118,6 @@ impl aylis::prelude::PropEnum for DividerStyle {
     const NAMES: &'static [&'static str] = &[""];
     fn from_index(index: usize) -> Option<Self> {
         [Self::Default].get(index).copied()
-    }
-    fn index(self) -> usize {
-        self as usize
-    }
-}
-
-/// Os valores de um enum do acesso tipado.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum FontWeight {
-    #[default]
-    Default,
-    Thin,
-    Light,
-    Normal,
-    Medium,
-    Semibold,
-    Bold,
-    Black,
-}
-
-impl aylis::prelude::PropEnum for FontWeight {
-    const NAMES: &'static [&'static str] = &["default", "thin", "light", "normal", "medium", "semibold", "bold", "black"];
-    fn from_index(index: usize) -> Option<Self> {
-        [Self::Default, Self::Thin, Self::Light, Self::Normal, Self::Medium, Self::Semibold, Self::Bold, Self::Black].get(index).copied()
     }
     fn index(self) -> usize {
         self as usize
@@ -390,8 +367,8 @@ impl ImageSize {
     /// O registro em JSON.
     pub fn to_json(&self) -> aylis::json::serde_json::Value {
         let mut m = aylis::json::serde_json::Map::new();
-        m.insert("width".into(), aylis::json::serde_json::Value::from(self.width.clone()));
-        m.insert("height".into(), aylis::json::serde_json::Value::from(self.height.clone()));
+        m.insert("width".into(), aylis::json::serde_json::Value::from(self.width));
+        m.insert("height".into(), aylis::json::serde_json::Value::from(self.height));
         aylis::json::serde_json::Value::Object(m)
     }
 

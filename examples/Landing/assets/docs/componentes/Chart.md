@@ -6,6 +6,65 @@ Gráfico de linhas, barras, áreas, pizza e outros tipos, com legenda e eixos; a
 
 **Paleta:** Additional · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
+## Exemplo: Montar as séries por código e responder ao clique num ponto
+
+Os rótulos e as séries são registros tipados (`ChartSeries`): o app monta com os números que tem. O `on_click` chega com o ponto clicado (a série, o rótulo e o valor).
+
+O form:
+
+```json
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmChartCode",
+    "caption": "Acessos",
+    "on_show": "form_show",
+    "width": 560,
+    "height": 360,
+    "padding": 16,
+    "children": [
+      {
+        "class": "Label",
+        "name": "lblDia",
+        "height": 24,
+        "align": "bottom"
+      },
+      {
+        "class": "Chart",
+        "name": "chAcessos",
+        "title": "Acessos na semana",
+        "on_click": "ch_acessos_click",
+        "align": "client"
+      }
+    ]
+  }
+}
+```
+
+E o código dele:
+
+```rust
+use aylis::prelude::*;
+
+use crate::generated::{ChartSeries, FrmChartCode};
+
+impl FrmChartCode {
+    pub fn form_show(&mut self, ui: &mut Ui, _sender: crate::generated::Form) {
+        self.chAcessos.set_labels(ui, &["Seg", "Ter", "Qua", "Qui", "Sex"]);
+        let series = [
+            ChartSeries { name: "Site".into(), values: vec![120.0, 180.0, 150.0, 210.0, 190.0], ..Default::default() },
+            ChartSeries { name: "Aplicativo".into(), values: vec![80.0, 95.0, 130.0, 160.0, 175.0], ..Default::default() },
+        ];
+        self.chAcessos.set_series(ui, &series);
+    }
+
+    pub fn ch_acessos_click(&mut self, ui: &mut Ui, _sender: crate::generated::Chart, ponto: aylis::controls::ChartClick) {
+        self.lblDia.set_text(ui, format!("{} na {}: {:.0} acessos", ponto.series_name, ponto.label, ponto.value));
+    }
+}
+```
+
 ## Propriedades
 
 ### Aparência

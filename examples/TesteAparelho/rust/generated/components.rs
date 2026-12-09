@@ -2,7 +2,7 @@
 //! componentes resolvidos ao abrir (`self.edtNome.set_text(ui, ...)`).
 //! Gerado pela IDE do Aylis a cada "Gerar código": não edite.
 
-#![allow(non_snake_case, dead_code, unused_imports)]
+#![allow(non_snake_case, dead_code, unused_imports, clippy::too_many_arguments)]
 
 use aylis::prelude::handles::{self, Handle};
 use aylis::prelude::{ComponentId, PropValue, Ui};
@@ -106,30 +106,6 @@ impl aylis::prelude::PropEnum for EditStyle {
     const NAMES: &'static [&'static str] = &["", "filled", "flat", "outlined", "search"];
     fn from_index(index: usize) -> Option<Self> {
         [Self::Default, Self::Filled, Self::Flat, Self::Outlined, Self::Search].get(index).copied()
-    }
-    fn index(self) -> usize {
-        self as usize
-    }
-}
-
-/// Os valores de um enum do acesso tipado.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum FontWeight {
-    #[default]
-    Default,
-    Thin,
-    Light,
-    Normal,
-    Medium,
-    Semibold,
-    Bold,
-    Black,
-}
-
-impl aylis::prelude::PropEnum for FontWeight {
-    const NAMES: &'static [&'static str] = &["default", "thin", "light", "normal", "medium", "semibold", "bold", "black"];
-    fn from_index(index: usize) -> Option<Self> {
-        [Self::Default, Self::Thin, Self::Light, Self::Normal, Self::Medium, Self::Semibold, Self::Bold, Self::Black].get(index).copied()
     }
     fn index(self) -> usize {
         self as usize
@@ -421,7 +397,7 @@ impl CallRecord {
         m.insert("number".into(), aylis::json::serde_json::Value::from(self.number.clone()));
         m.insert("kind".into(), aylis::json::serde_json::Value::from(aylis::prelude::PropEnum::name(self.kind)));
         m.insert("date".into(), aylis::json::serde_json::Value::from(self.date.map(|d| d.to_string()).unwrap_or_default()));
-        m.insert("duration".into(), aylis::json::serde_json::Value::from(self.duration.clone()));
+        m.insert("duration".into(), aylis::json::serde_json::Value::from(self.duration));
         aylis::json::serde_json::Value::Object(m)
     }
 
@@ -444,9 +420,61 @@ impl Default for CallRecord {
 
 /// Um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos).
 #[derive(Clone, Debug, PartialEq)]
+pub struct InputDevice {
+    pub name: String,
+    pub id: String,
+    pub is_default: bool,
+    pub is_communications: bool,
+    pub is_loopback: bool,
+}
+
+impl InputDevice {
+    /// O registro lido do JSON.
+    pub fn from_json(v: &aylis::json::serde_json::Value) -> Self {
+        Self {
+            name: v.get("name").and_then(|x| x.as_str()).unwrap_or_default().to_string(),
+            id: v.get("id").and_then(|x| x.as_str()).unwrap_or_default().to_string(),
+            is_default: v.get("is_default").and_then(|x| x.as_bool()).unwrap_or_default(),
+            is_communications: v.get("is_communications").and_then(|x| x.as_bool()).unwrap_or_default(),
+            is_loopback: v.get("is_loopback").and_then(|x| x.as_bool()).unwrap_or_default(),
+        }
+    }
+
+    /// O registro em JSON.
+    pub fn to_json(&self) -> aylis::json::serde_json::Value {
+        let mut m = aylis::json::serde_json::Map::new();
+        m.insert("name".into(), aylis::json::serde_json::Value::from(self.name.clone()));
+        m.insert("id".into(), aylis::json::serde_json::Value::from(self.id.clone()));
+        m.insert("is_default".into(), aylis::json::serde_json::Value::from(self.is_default));
+        m.insert("is_communications".into(), aylis::json::serde_json::Value::from(self.is_communications));
+        m.insert("is_loopback".into(), aylis::json::serde_json::Value::from(self.is_loopback));
+        aylis::json::serde_json::Value::Object(m)
+    }
+
+    /// A lista em JSON, como a tela grava.
+    pub fn list_text(items: &[Self]) -> String {
+        aylis::json::serde_json::Value::Array(items.iter().map(Self::to_json).collect()).to_string()
+    }
+
+    /// A lista do texto com o JSON (vazia se não é uma lista).
+    pub fn list_from_text(text: &str) -> Vec<Self> {
+        aylis::json::serde_json::from_str::<aylis::json::serde_json::Value>(text).ok().and_then(|j| j.as_array().map(|a| a.iter().map(Self::from_json).collect())).unwrap_or_default()
+    }
+}
+
+impl Default for InputDevice {
+    fn default() -> Self {
+        Self::from_json(&aylis::json::serde_json::Value::Null)
+    }
+}
+
+/// Um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos).
+#[derive(Clone, Debug, PartialEq)]
 pub struct NotificationAction {
     pub id: String,
     pub text: String,
+    pub input: String,
+    pub background: bool,
 }
 
 impl NotificationAction {
@@ -455,6 +483,8 @@ impl NotificationAction {
         Self {
             id: v.get("id").and_then(|x| x.as_str()).unwrap_or_default().to_string(),
             text: v.get("text").and_then(|x| x.as_str()).unwrap_or_default().to_string(),
+            input: v.get("input").and_then(|x| x.as_str()).unwrap_or_default().to_string(),
+            background: v.get("background").and_then(|x| x.as_bool()).unwrap_or_default(),
         }
     }
 
@@ -463,6 +493,8 @@ impl NotificationAction {
         let mut m = aylis::json::serde_json::Map::new();
         m.insert("id".into(), aylis::json::serde_json::Value::from(self.id.clone()));
         m.insert("text".into(), aylis::json::serde_json::Value::from(self.text.clone()));
+        m.insert("input".into(), aylis::json::serde_json::Value::from(self.input.clone()));
+        m.insert("background".into(), aylis::json::serde_json::Value::from(self.background));
         aylis::json::serde_json::Value::Object(m)
     }
 
@@ -478,6 +510,47 @@ impl NotificationAction {
 }
 
 impl Default for NotificationAction {
+    fn default() -> Self {
+        Self::from_json(&aylis::json::serde_json::Value::Null)
+    }
+}
+
+/// Um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos).
+#[derive(Clone, Debug, PartialEq)]
+pub struct NotificationInput {
+    pub id: String,
+    pub hint: String,
+}
+
+impl NotificationInput {
+    /// O registro lido do JSON.
+    pub fn from_json(v: &aylis::json::serde_json::Value) -> Self {
+        Self {
+            id: v.get("id").and_then(|x| x.as_str()).unwrap_or_default().to_string(),
+            hint: v.get("hint").and_then(|x| x.as_str()).unwrap_or_default().to_string(),
+        }
+    }
+
+    /// O registro em JSON.
+    pub fn to_json(&self) -> aylis::json::serde_json::Value {
+        let mut m = aylis::json::serde_json::Map::new();
+        m.insert("id".into(), aylis::json::serde_json::Value::from(self.id.clone()));
+        m.insert("hint".into(), aylis::json::serde_json::Value::from(self.hint.clone()));
+        aylis::json::serde_json::Value::Object(m)
+    }
+
+    /// A lista em JSON, como a tela grava.
+    pub fn list_text(items: &[Self]) -> String {
+        aylis::json::serde_json::Value::Array(items.iter().map(Self::to_json).collect()).to_string()
+    }
+
+    /// A lista do texto com o JSON (vazia se não é uma lista).
+    pub fn list_from_text(text: &str) -> Vec<Self> {
+        aylis::json::serde_json::from_str::<aylis::json::serde_json::Value>(text).ok().and_then(|j| j.as_array().map(|a| a.iter().map(Self::from_json).collect())).unwrap_or_default()
+    }
+}
+
+impl Default for NotificationInput {
     fn default() -> Self {
         Self::from_json(&aylis::json::serde_json::Value::Null)
     }
@@ -505,8 +578,8 @@ impl OutputSpec {
     pub fn to_json(&self) -> aylis::json::serde_json::Value {
         let mut m = aylis::json::serde_json::Map::new();
         m.insert("name".into(), aylis::json::serde_json::Value::from(self.name.clone()));
-        m.insert("volume".into(), aylis::json::serde_json::Value::from(self.volume.clone()));
-        m.insert("delay_ms".into(), aylis::json::serde_json::Value::from(self.delay_ms.clone()));
+        m.insert("volume".into(), aylis::json::serde_json::Value::from(self.volume));
+        m.insert("delay_ms".into(), aylis::json::serde_json::Value::from(self.delay_ms));
         aylis::json::serde_json::Value::Object(m)
     }
 

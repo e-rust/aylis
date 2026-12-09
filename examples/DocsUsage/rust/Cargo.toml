@@ -1,0 +1,47 @@
+[package]
+name = "docs_usage"
+version = "1.0.0"
+edition = "2024"
+publish = false
+
+# Os exemplos de uso da documentação dos componentes: cada form é um caso, e o `aylis-tool
+# docs` põe o form e o código dele na página do componente. O teste `usage` roda cada um sem
+# janela, para o exemplo do site nunca ficar errado.
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "docs_usage"
+path = "src/main.rs"
+
+[dependencies]
+aylis = { path = "../../../crates/aylis", default-features = false, features = ["data", "dbcontrols", "markdown"] }
+
+[features]
+dev = ["aylis/dev"]
+
+[build-dependencies]
+aylis-build = { path = "../../../crates/aylis-build" }
+
+# aylis:render: o renderizador de cada plataforma (Projeto → Opções; a IDE reescreve este bloco)
+# Windows: Direct2D
+[target.'cfg(windows)'.dependencies]
+aylis = { path = "../../../crates/aylis", default-features = false, features = ["d2d"] }
+
+# Linux: Automático (Skia GPU, senão CPU)
+[target.'cfg(target_os = "linux")'.dependencies]
+aylis = { path = "../../../crates/aylis", default-features = false, features = ["skia-gpu", "skia-cpu"] }
+
+# macOS: Automático (Skia GPU, senão CPU)
+[target.'cfg(target_os = "macos")'.dependencies]
+aylis = { path = "../../../crates/aylis", default-features = false, features = ["skia-gpu", "skia-cpu"] }
+
+# Android: Automático (Skia GPU, senão CPU)
+[target.'cfg(target_os = "android")'.dependencies]
+aylis = { path = "../../../crates/aylis", default-features = false, features = ["skia-gpu", "skia-cpu"] }
+
+# iOS: Skia CPU
+[target.'cfg(target_os = "ios")'.dependencies]
+aylis = { path = "../../../crates/aylis", default-features = false, features = ["skia-cpu"] }
+
+# aylis:render-end

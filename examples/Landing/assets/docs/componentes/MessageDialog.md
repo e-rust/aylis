@@ -4,6 +4,85 @@ Caixa de mensagem com título, texto, tipo e botões; on_close recebe a resposta
 
 **Paleta:** System · **componente não visual**
 
+## Exemplo: Confirmar a exclusão com a caixa desenhada no form
+
+O `MessageDialog` fica no form com o título, o tipo e os botões; o texto muda a cada vez. O `execute` abre a caixa, e a resposta chega no `on_close` com o botão escolhido.
+
+O form:
+
+```json
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmMessageDialogDelete",
+    "caption": "Clientes",
+    "width": 400,
+    "height": 300,
+    "padding": 16,
+    "children": [
+      {
+        "class": "MessageDialog",
+        "name": "dlgExcluir",
+        "title": "Excluir cliente",
+        "kind": "confirmation",
+        "buttons": "yes;no",
+        "danger": true,
+        "on_close": "dlg_excluir_close"
+      },
+      {
+        "class": "Button",
+        "name": "btnExcluir",
+        "text": "Excluir o selecionado",
+        "height": 40,
+        "align": "bottom",
+        "margins": [0, 8, 0, 0],
+        "on_click": "btn_excluir_click"
+      },
+      {
+        "class": "ListBox",
+        "name": "lstClientes",
+        "items": "Ana Souza;Bruno Lima;Carla Dias",
+        "item_index": 0,
+        "align": "client"
+      }
+    ]
+  }
+}
+```
+
+E o código dele:
+
+```rust
+use aylis::prelude::*;
+
+use crate::generated::FrmMessageDialogDelete;
+
+impl FrmMessageDialogDelete {
+    pub fn btn_excluir_click(&mut self, ui: &mut Ui, _sender: crate::generated::Button) {
+        let clientes = self.lstClientes.items(ui);
+        let Some(nome) = usize::try_from(self.lstClientes.item_index(ui)).ok().and_then(|i| clientes.get(i)) else { return };
+        self.dlgExcluir.set_text(ui, format!("Excluir {nome}? Não dá para desfazer."));
+        MessageDialog::execute(ui, self.dlgExcluir.id);
+    }
+
+    /// Chega com o nome do botão (`yes`, `no`...).
+    pub fn dlg_excluir_close(&mut self, ui: &mut Ui, _sender: ComponentId, args: &EventArgs) {
+        if args.text() != Some(ModalResult::Yes.name()) {
+            return;
+        }
+        let mut clientes = self.lstClientes.items(ui);
+        if let Ok(i) = usize::try_from(self.lstClientes.item_index(ui))
+            && i < clientes.len()
+        {
+            clientes.remove(i);
+            self.lstClientes.set_items(ui, &clientes);
+            self.lstClientes.set_item_index(ui, if clientes.is_empty() { -1 } else { 0 });
+        }
+    }
+}
+```
+
 ## Propriedades
 
 ### Aparência

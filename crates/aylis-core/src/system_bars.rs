@@ -1,9 +1,11 @@
 //! As barras do sistema no celular (a de status e a de navegação), pedidas pelo componente
 //! `SystemBars` (decidido em 14/11). O `Ui` guarda o pedido e a plataforma aplica: o Android
-//! pinta as barras e esconde; o iOS escolhe a cor dos ícones e esconde (a cor da barra no iOS
+//! escolhe os ícones e esconde; o iOS escolhe a cor dos ícones e esconde (a cor da barra no iOS
 //! é o que o app desenha por baixo dela: a faixa que o núcleo pinta, [`Ui::paints_status_strip`]);
-//! o navegador põe a cor na `theme-color` da página. Sem pedido, a plataforma faz o de sempre
-//! (no Android, as barras com o fundo do form principal).
+//! no Android o núcleo pinta as duas faixas ([`Ui::set_navigation_strip`]: a superfície do app
+//! cobre o fundo das barras, e o 15+ ainda ignora a cor delas); o navegador põe a cor na
+//! `theme-color` da página. Sem pedido, a plataforma faz o de sempre (no Android, as barras com
+//! o fundo do form principal).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -93,25 +95,62 @@ impl Ui {
         self.system_bars_version
     }
 
-    /// Onde a barra de status não tem cor própria (o iOS), o núcleo pinta a faixa dela (a área
-    /// segura de cima do form principal) com a cor pedida.
+    /// Onde a barra de status não tem cor própria (o iOS, o Android), o núcleo pinta a faixa
+    /// dela (a área segura de cima do form principal) com a cor pedida.
     pub fn set_paints_status_strip(&mut self, paints: bool) {
-        self.paints_status_strip = paints;
+        if self.paints_status_strip != paints {
+            self.paints_status_strip = paints;
+            self.request_repaint();
+        }
     }
 
     pub fn paints_status_strip(&self) -> bool {
         self.paints_status_strip
     }
 
-    /// A faixa da barra de status a pintar por cima de `root` (nas coordenadas dele), com a cor.
-    pub(crate) fn status_strip(&self, root: crate::component::ComponentId) -> Option<(crate::geometry::RectF, Color)> {
-        if !self.paints_status_strip || self.main_form() != Some(root) {
-            return None;
+    /// Onde a barra de navegação não tem cor própria (o Android), a espessura dela em cada
+    /// borda do form principal (embaixo em pé; de um lado deitado, com os três botões): o núcleo
+    /// pinta ali a cor pedida (sem cor de navegação, a de status). `None`: não pinta.
+    pub fn set_navigation_strip(&mut self, edges: Option<crate::geometry::Bounds>) {
+        if self.navigation_strip != edges {
+            self.navigation_strip = edges;
+            self.request_repaint();
         }
-        let style = self.system_bars.as_ref().filter(|s| s.status_visible)?;
-        let color = style.status_color?;
-        let cb = self.cb(root)?;
+    }
+
+    pub fn navigation_strip(&self) -> Option<crate::geometry::Bounds> {
+        self.navigation_strip
+    }
+
+    /// As faixas das barras a pintar por cima de `root` (nas coordenadas dele), com a cor: a
+    /// de status em cima e a de navegação nas bordas dela. Cor sem alfa não pinta.
+    pub(crate) fn bar_strips(&self, root: crate::component::ComponentId) -> Vec<(crate::geometry::RectF, Color)> {
+        let mut out = Vec::new();
+        if (!self.paints_status_strip && self.navigation_strip.is_none()) || self.main_form() != Some(root) {
+            return out;
+        }
+        let (Some(style), Some(cb)) = (self.system_bars.as_ref(), self.cb(root)) else { return out };
+        let (width, height) = (cb.bounds().width, cb.bounds().height);
+        let visible = |c: &Option<Color>| c.filter(|c| c.a > 0);
+        let status = visible(&style.status_color).filter(|_| style.status_visible && self.paints_status_strip);
         let top = cb.safe_area.top;
-        (top > 0.0).then(|| (crate::geometry::RectF::new(0.0, 0.0, cb.bounds().width, top), color))
+        if let Some(color) = status.filter(|_| top > 0.0) {
+            out.push((crate::geometry::RectF::new(0.0, 0.0, width, top), color));
+        }
+        let navigation = visible(&style.navigation_color.or(style.status_color)).filter(|_| style.navigation_visible);
+        if let (Some(color), Some(e)) = (navigation, self.navigation_strip) {
+            let below = if status.is_some() { top } else { 0.0 };
+            let side = (height - below - e.bottom).max(0.0);
+            for rect in [
+                crate::geometry::RectF::new(0.0, height - e.bottom, width, e.bottom),
+                crate::geometry::RectF::new(0.0, below, e.left, side),
+                crate::geometry::RectF::new(width - e.right, below, e.right, side),
+            ] {
+                if rect.width > 0.0 && rect.height > 0.0 {
+                    out.push((rect, color));
+                }
+            }
+        }
+        out
     }
 }

@@ -1,0 +1,43 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmLocalStorageRemember",
+    "caption": "Entrar",
+    "on_show": "form_show",
+    "width": 400,
+    "height": 240,
+    "padding": 16,
+    "children": [
+      {
+        "class": "LocalStorage",
+        "name": "lsPreferencias",
+        "prefix": "login."
+      },
+      {
+        "class": "Edit",
+        "name": "edtUsuario",
+        "label": "Usuário",
+        "height": 56,
+        "align": "top"
+      },
+      {
+        "class": "CheckBox",
+        "name": "chkLembrar",
+        "text": "Lembrar o usuário",
+        "height": 32,
+        "align": "top",
+        "margins": [0, 8, 0, 0]
+      },
+      {
+        "class": "Button",
+        "name": "btnEntrar",
+        "text": "Entrar",
+        "height": 40,
+        "align": "top",
+        "margins": [0, 8, 0, 0],
+        "on_click": "btn_entrar_click"
+      }
+    ]
+  }
+}

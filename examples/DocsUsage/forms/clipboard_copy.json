@@ -1,0 +1,41 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmClipboardCopy",
+    "caption": "Cupom",
+    "width": 400,
+    "height": 180,
+    "padding": 16,
+    "children": [
+      {
+        "class": "Clipboard",
+        "name": "clpArea"
+      },
+      {
+        "class": "Edit",
+        "name": "edtCupom",
+        "text": "BEMVINDO10",
+        "read_only": true,
+        "height": 36,
+        "align": "top"
+      },
+      {
+        "class": "Button",
+        "name": "btnCopiar",
+        "text": "Copiar o cupom",
+        "height": 40,
+        "align": "top",
+        "margins": [0, 8, 0, 0],
+        "on_click": "btn_copiar_click"
+      },
+      {
+        "class": "Label",
+        "name": "lblCopiado",
+        "height": 24,
+        "align": "top",
+        "margins": [0, 8, 0, 0]
+      }
+    ]
+  }
+}

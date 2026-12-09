@@ -7,7 +7,6 @@ class-without-sample	crates/aylis/src/samples.json#AppBar	1
 class-without-sample	crates/aylis/src/samples.json#Arc	1
 class-without-sample	crates/aylis/src/samples.json#AudioMixer	1
 class-without-sample	crates/aylis/src/samples.json#AudioOutput	1
-class-without-sample	crates/aylis/src/samples.json#AutoComplete	1
 class-without-sample	crates/aylis/src/samples.json#Avatar	1
 class-without-sample	crates/aylis/src/samples.json#AvatarGroup	1
 class-without-sample	crates/aylis/src/samples.json#AylisBarcodeProvider	1

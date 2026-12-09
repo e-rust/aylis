@@ -67,7 +67,7 @@ pub use aylis_core as core;
 pub use aylis_core::{tr, tr_plural, tr_plural_with, tr_with};
 
 /// Utilitários de texto para o app: [`text::fold`] (sem acento e sem maiúscula, para comparar
-/// numa busca), a mesma função do `AutoComplete` e da `CommandPalette`.
+/// numa busca), a mesma função do filtro do `ComboBox` e da `CommandPalette`.
 pub mod text {
     pub use aylis_controls::fold;
 }
@@ -124,13 +124,13 @@ pub mod prelude {
     // (`aylis::controls::TreeNode`). O teste `prelude_names` do `aylis-tools` confere.
     pub use aylis_controls::{
         action_sheet, ActionSheet, ActivityIndicator, ActivityRings, Aggregate, AjaxBar, Analytics, AngleDial,
-        AnimatedText, AppBar, AppBarSize, ApplicationEvents, AppLink, apply_mask, AutoComplete, Avatar, AvatarInitials,
+        AnimatedText, AppBar, AppBarSize, ApplicationEvents, AppLink, apply_mask, Avatar, AvatarInitials,
         AvatarGroup, BackgroundService, Badge, BadgeAnchor, Banner, Battery, bi, Biometrics, Bitmap,
         BLOCK_PART, block_end, BlockEditor, Bluetooth, BLUETOOTH_DEVICE, BLUETOOTH_VALUE, BluetoothValue, Bookmark, BorderStyle,
         BottomNavigation, BottomSheet, Breadcrumb, BusyAction, BusyWatcher, Button, ButtonGroup, Calendar,
         CalendarEventClick, CalendarView, CALL_RECORD, Card, CaretStyle, Carousel, Chart, CHART_SERIES,
         ChartKind, ChartSync, ChatBubble, ChatMessage, ChatView, check_rules, CheckBox, Chip, ChipGroup,
-        Clipboard, CloseAction, CodeEditor, ColorEdit, COLOR_PICK, ColorPick, ColorPicker, ComboArrow, ComboBox, CommandPalette,
+        Clipboard, CloseAction, CodeEditor, ColorEdit, COLOR_PICK, ColorPick, ColorPicker, ComboArrow, ComboBox, ComboSearch, CommandPalette,
         Compass, confirm, confirm_with, confirm_with_icon, Conveyor, CropBox, CropSelection, CursorConfine, DataModule, DateEdit, DateTimeEdit,
         Day, days_in_month, Diagnostic, DialogKind, DirectionPad, Divider, DlgKind, docking, DragImage,
         DrawMode, EasingEditor, Edit, ElectricalSymbol, EmergencyStop, emoji_groups, emoji_list, EmojiGroups, EmojiInfo,
@@ -208,6 +208,10 @@ pub mod prelude {
     pub use aylis_docview::DocErrorKind;
     #[cfg(feature = "providers")]
     pub use aylis_providers::OfficeConverter;
+    #[cfg(feature = "providers")]
+    pub use aylis_providers::{SystemSpellChecker, WordListSpellChecker};
+    #[cfg(feature = "hunspell")]
+    pub use aylis_providers::HunspellSpellChecker;
 
     pub use crate::Application;
 }
@@ -332,7 +336,6 @@ pub mod classes {
         Bluetooth: aylis_controls::Bluetooth => "Device",
         PushNotifications: aylis_controls::PushNotifications => "Device",
         PushTrigger: aylis_controls::PushTrigger => "Device",
-        WakeAppAction: aylis_controls::WakeAppAction => "Device",
         NotifyAction: aylis_controls::NotifyAction => "Device",
         AnimatedText: aylis_controls::AnimatedText => "Standard",
         FloatAnimation: aylis_core::FloatAnimation => "Animations",
@@ -383,7 +386,6 @@ pub mod classes {
         RangeSlider: aylis_controls::RangeSlider => "Standard",
         OtpInput: aylis_controls::OtpInput => "Additional",
         SplitButton: aylis_controls::SplitButton => "Standard",
-        AutoComplete: aylis_controls::AutoComplete => "Standard",
         ColorPicker: aylis_controls::ColorPicker => "Additional",
         ColorEdit: aylis_controls::ColorEdit => "Additional",
         FileInput: aylis_controls::FileInput => "Additional",
@@ -447,6 +449,9 @@ pub mod classes {
         #[cfg(feature = "providers")] OleObject: aylis_providers::OleObject => "System",
         #[cfg(feature = "providers")] WmiQuery: aylis_providers::WmiQuery => "System",
         #[cfg(feature = "providers")] OfficeConverter: aylis_providers::OfficeConverter => "Providers",
+        #[cfg(feature = "providers")] SystemSpellChecker: aylis_providers::SystemSpellChecker => "Providers",
+        #[cfg(feature = "providers")] WordListSpellChecker: aylis_providers::WordListSpellChecker => "Providers",
+        #[cfg(feature = "hunspell")] HunspellSpellChecker: aylis_providers::HunspellSpellChecker => "Providers",
         #[cfg(feature = "update")] Updater: aylis_providers::Updater => "System",
         #[cfg(feature = "media")] MediaPlayer: aylis_media::MediaPlayer => "Media",
         #[cfg(feature = "media")] VideoPlayer: aylis_media::VideoPlayer => "Media",
@@ -466,6 +471,9 @@ pub mod classes {
         #[cfg(feature = "vector")] Svg: aylis_vector::Svg => "Additional",
         #[cfg(feature = "markdown")] Markdown: aylis_markdown::Markdown => "Additional",
         #[cfg(feature = "docview")] DocViewer: aylis_docview::DocViewer => "Additional",
+        #[cfg(feature = "docview")] HayroPdf: aylis_providers::HayroPdf => "Providers",
+        #[cfg(feature = "docview")] CalamineSheets: aylis_providers::CalamineSheets => "Providers",
+        #[cfg(feature = "docview")] OfficeText: aylis_providers::OfficeText => "Providers",
         #[cfg(feature = "webview")] WebView: aylis_webview::WebView => "Additional",
         Manometer: aylis_controls::Manometer => "Industrial",
         Thermometer: aylis_controls::Thermometer => "Industrial",
@@ -493,6 +501,14 @@ pub mod classes {
         #[cfg(feature = "http")] AylisHttpProvider: aylis_providers::net::AylisHttpProvider => "Providers",
         #[cfg(feature = "websocket")] WebSocketClient: aylis_providers::net::WebSocketClient => "System",
         #[cfg(feature = "websocket")] AylisWebSocketProvider: aylis_providers::net::AylisWebSocketProvider => "Providers",
+    }
+
+    /// Registra a classe `WakeAppAction` e, no desktop, o toque que ela pede (o `ringtone`),
+    /// que vem do `aylis-media`.
+    pub fn WakeAppAction(ui: &mut Ui) {
+        ui.register_class::<aylis_controls::WakeAppAction>("Device");
+        #[cfg(feature = "media")]
+        aylis_media::install_ringtone(ui);
     }
 
     /// O símbolo elétrico, com os subtipos da paleta.
@@ -641,9 +657,15 @@ pub struct Application {
 impl Application {
     /// Abre o projeto de uma pasta (o caminho do `.aylisproj`).
     pub fn open(path: impl AsRef<std::path::Path>) -> Result<Self, Error> {
+        Self::open_with(path, |_| {})
+    }
+
+    /// Como o [`open`](Self::open), chamando `before_forms` antes de criar os forms marcados
+    /// como "criar no início" (veja o [`bundled_with`](Self::bundled_with)).
+    pub fn open_with(path: impl AsRef<std::path::Path>, before_forms: impl FnOnce(&mut Ui)) -> Result<Self, Error> {
         let project = aylis_project::Project::open(path)?;
         let files = aylis_project::Files::Dir(project.dir());
-        let mut app = Self::start(project, files)?;
+        let mut app = Self::start(project, files, before_forms)?;
         app.from_disk = true;
         Ok(app)
     }
@@ -654,6 +676,20 @@ impl Application {
     /// no lugar, lê da pasta: um form ou imagem alterados aparecem sem recompilar. Sem `dev`
     /// (o app publicado), sempre o pacote embutido.
     pub fn bundled(embedded: EmbeddedProject) -> Result<Self, Error> {
+        Self::bundled_with(embedded, |_| {})
+    }
+
+    /// Como o [`bundled`](Self::bundled), chamando `before_forms` depois de registrar as
+    /// classes do Aylis e antes de criar os forms marcados como "criar no início": o lugar de
+    /// registrar uma classe do app (ou trocar uma do Aylis por outra com o mesmo nome) e de
+    /// instalar um serviço que esses forms já usam ao nascer.
+    ///
+    /// ```ignore
+    /// let app = aylis::Application::bundled_with(aylis::include_project!(), |ui| {
+    ///     ui.register_class::<MeuMedidor>("Indicadores");
+    /// })?;
+    /// ```
+    pub fn bundled_with(embedded: EmbeddedProject, before_forms: impl FnOnce(&mut Ui)) -> Result<Self, Error> {
         #[cfg(feature = "dev")]
         dev::set_embedded(embedded.dev);
         let bundle = aylis_project::Bundle::parse(embedded.bundle)?;
@@ -665,23 +701,23 @@ impl Application {
         if from_disk {
             if let Some(path) = aylis_build::find_project(&dir) {
                 // A versão gravada no build (a da tag do git, se o projeto pede), não a da pasta.
-                let mut app = Self::open(path)?;
+                let mut app = Self::open_with(path, before_forms)?;
                 app.project.publish.version = project.publish.version.clone();
                 set_app_version(project.version());
                 return Ok(app);
             }
         }
         project.path = dir.join(&project.path);
-        Self::start_with(project, aylis_project::Files::Bundle(bundle), embedded.register)
+        Self::start_with(project, aylis_project::Files::Bundle(bundle), embedded.register, before_forms)
     }
 
     /// Lendo da pasta (desenvolvimento) registra todas as classes: com o hot reload, um
     /// form pode ganhar um componente novo sem recompilar.
-    fn start(project: aylis_project::Project, files: aylis_project::Files) -> Result<Self, Error> {
-        Self::start_with(project, files, register_all)
+    fn start(project: aylis_project::Project, files: aylis_project::Files, before_forms: impl FnOnce(&mut Ui)) -> Result<Self, Error> {
+        Self::start_with(project, files, register_all, before_forms)
     }
 
-    fn start_with(project: aylis_project::Project, files: aylis_project::Files, register: fn(&mut Ui)) -> Result<Self, Error> {
+    fn start_with(project: aylis_project::Project, files: aylis_project::Files, register: fn(&mut Ui), before_forms: impl FnOnce(&mut Ui)) -> Result<Self, Error> {
         let mut ui = Ui::new();
         register(&mut ui);
         set_app_version(project.version());
@@ -694,6 +730,9 @@ impl Application {
         if ui.services().pdf.is_none() {
             ui.services_mut().pdf = Some(Box::new(aylis_providers::KrillaPdf));
         }
+        // Os leitores padrão do DocViewer sem provedor ligado (PDF, planilhas, textos).
+        #[cfg(feature = "docview")]
+        aylis_providers::install_documents(&mut ui);
         time_zone::install(&project.time_zone);
         // Quem mede e desenha o texto nesta plataforma (o `text` do projeto, item 10).
         ui.set_text_mode(match project.text().current() {
@@ -703,6 +742,9 @@ impl Application {
         });
         // O texto medido pelo renderizador do projeto já na montagem dos forms (T01).
         aylis_platform_winit::install_text_service(&mut ui, project.render().current().map_or(aylis_platform_winit::Renderer::Auto, renderer_for));
+        // O gancho do app (`open_with`, `bundled_with`): as classes e os serviços dele antes dos
+        // forms do início.
+        before_forms(&mut ui);
         let main_form = aylis_project::install_with(&mut ui, &project, files)?;
         let created = aylis_project::data_modules(&ui);
         // O principal é o do projeto, mesmo que outro form (uma abertura) apareça antes dele (o

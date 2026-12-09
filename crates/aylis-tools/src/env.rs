@@ -1487,11 +1487,16 @@ fn android(out: &mut Vec<Check>, language: Language, rust: &SharedRust) {
     let sdk_fix = |package: &str, what: &str| -> Option<Fix> {
         manager.as_ref().map(|m| Fix::new(format!("Instala {what} pelo sdkmanager"), &[&m.display().to_string(), "--install", package]))
     };
+    // A plataforma e as build tools do `targetSdk` padrão (`publish::ANDROID_TARGET_SDK`): uma
+    // mais velha compila, mas não o que o app pede ao sistema novo.
+    let target = crate::publish::ANDROID_TARGET_SDK as u64;
     let mut item = |name: &str, found: Option<String>, package: &str, what: &str| {
-        let check = match found {
-            Some(v) => Check::ok(t, name, v),
-            None => {
-                let c = Check::missing(t, name, "não instalado");
+        let old = found.as_ref().filter(|v| version_key(v).first().is_some_and(|n| *n < target) && (package.starts_with("platforms;") || package.starts_with("build-tools;")));
+        let check = match (old, found.as_ref()) {
+            (None, Some(v)) => Check::ok(t, name, v.clone()),
+            _ => {
+                let detail = old.map_or_else(|| "não instalado".to_string(), |v| format!("{v} (o targetSdk {target} pede {what})"));
+                let c = Check::missing(t, name, detail);
                 match sdk_fix(package, what) {
                     Some(f) => c.fix(f),
                     None => c.help(format!("Instale \"{package}\" pelo SDK Manager do Android Studio")),
@@ -1501,8 +1506,8 @@ fn android(out: &mut Vec<Check>, language: Language, rust: &SharedRust) {
         out.push(check);
     };
     let name_of = |p: PathBuf| p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    item("Plataforma Android", android_platform(&sdk).map(name_of), "platforms;android-34", "a plataforma Android 34");
-    item("Build tools", android_build_tools(&sdk).map(name_of), "build-tools;34.0.0", "as build tools 34");
+    item("Plataforma Android", android_platform(&sdk).map(name_of), "platforms;android-36", "a plataforma Android 36");
+    item("Build tools", android_build_tools(&sdk).map(name_of), "build-tools;36.0.0", "as build tools 36");
     item("Platform tools (adb)", adb(&sdk).is_file().then(|| "adb".to_string()), "platform-tools", "as platform tools");
     // O NDK pelo pacote (o SDK do sistema fica como está; o pacote aponta o ANDROID_NDK_HOME).
     match (android_ndk(&sdk), package_fix("android-ndk", sdk_fix("ndk;27.2.12479018", "o NDK 27").as_ref())) {

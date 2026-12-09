@@ -21,6 +21,14 @@
             setRef("data_source", value);
         }
 
+        public Aylis.AylisComponent getImages() {
+            return getRef("images");
+        }
+
+        public void setImages(Aylis.AylisComponent value) {
+            setRef("images", value);
+        }
+
         public java.util.List<ColumnSpec> getColumns() {
             return ColumnSpec.listFromText(getProp("columns"));
         }
@@ -131,6 +139,22 @@
 
         public void setHorizontalWheel(HorizontalWheel value) {
             setProp("horizontal_wheel", value.value);
+        }
+
+        public String getEmptyText() {
+            return asText(getProp("empty_text"));
+        }
+
+        public void setEmptyText(String value) {
+            setProp("empty_text", value);
+        }
+
+        public boolean isFrame() {
+            return asBool(getProp("frame"));
+        }
+
+        public void setFrame(boolean value) {
+            setProp("frame", value);
         }
 
         public String getOnError() {
@@ -333,6 +357,30 @@
             setProp("accepts_drops", value);
         }
 
+        public boolean isDropOutline() {
+            return asBool(getProp("drop_outline"));
+        }
+
+        public void setDropOutline(boolean value) {
+            setProp("drop_outline", value);
+        }
+
+        public boolean isAcceptsFiles() {
+            return asBool(getProp("accepts_files"));
+        }
+
+        public void setAcceptsFiles(boolean value) {
+            setProp("accepts_files", value);
+        }
+
+        public boolean isCapturesZoomWheel() {
+            return asBool(getProp("captures_zoom_wheel"));
+        }
+
+        public void setCapturesZoomWheel(boolean value) {
+            setProp("captures_zoom_wheel", value);
+        }
+
         public String getDragData() {
             return asText(getProp("drag_data"));
         }
@@ -491,6 +539,14 @@
 
         public void setAutoSize(boolean value) {
             setProp("auto_size", value);
+        }
+
+        public boolean isAutoWidth() {
+            return asBool(getProp("auto_width"));
+        }
+
+        public void setAutoWidth(boolean value) {
+            setProp("auto_width", value);
         }
 
         public long getColumnSpan() {
@@ -701,6 +757,22 @@
             setRef("popup_menu", value);
         }
 
+        public Aylis.AylisComponent getHoverCard() {
+            return getRef("hover_card");
+        }
+
+        public void setHoverCard(Aylis.AylisComponent value) {
+            setRef("hover_card", value);
+        }
+
+        public double getHoverDelay() {
+            return asNumber(getProp("hover_delay"));
+        }
+
+        public void setHoverDelay(double value) {
+            setProp("hover_delay", value);
+        }
+
         public String getOnClick() {
             return asText(getProp("on_click"));
         }
@@ -851,5 +923,53 @@
 
         public void setOnDragEnd(String value) {
             setProp("on_drag_end", value);
+        }
+
+        public String getOnFilesEnter() {
+            return asText(getProp("on_files_enter"));
+        }
+
+        public void setOnFilesEnter(String value) {
+            setProp("on_files_enter", value);
+        }
+
+        public String getOnFilesOver() {
+            return asText(getProp("on_files_over"));
+        }
+
+        public void setOnFilesOver(String value) {
+            setProp("on_files_over", value);
+        }
+
+        public String getOnFilesLeave() {
+            return asText(getProp("on_files_leave"));
+        }
+
+        public void setOnFilesLeave(String value) {
+            setProp("on_files_leave", value);
+        }
+
+        public String getOnFilesDrop() {
+            return asText(getProp("on_files_drop"));
+        }
+
+        public void setOnFilesDrop(String value) {
+            setProp("on_files_drop", value);
+        }
+
+        public long rowAt(double y) {
+            return (long) asNumber(aylis.call("invoke", Aylis.obj("target", id, "method", "row_at", "args", java.util.List.of(y))));
+        }
+
+        public String valueAt(long row, String field) {
+            return asText(aylis.call("invoke", Aylis.obj("target", id, "method", "value_at", "args", java.util.List.of(row, field))));
+        }
+
+        public double contentHeight(double width) {
+            return asNumber(aylis.call("invoke", Aylis.obj("target", id, "method", "content_height", "args", java.util.List.of(width))));
+        }
+
+        public void beginDragFiles(java.util.List<String> paths) {
+            aylis.send("invoke", Aylis.obj("target", id, "method", "begin_drag_files", "args", java.util.List.of(listText(paths))));
         }
     }

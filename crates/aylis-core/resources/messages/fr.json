@@ -232,5 +232,7 @@
   "sem a permissão do histórico de chamadas (pedida agora; tente de novo)": "pas d'autorisation pour le journal d'appels (demandée maintenant ; réessayez)",
   "sem permissão para a câmera": "pas d'autorisation pour la caméra",
   "tentativas esgotadas": "nombre de tentatives épuisé",
-  "Não há saída de som: a ação segue sem tocar": "Aucune sortie audio : l'action continue sans sonner"
+  "Não há saída de som: a ação segue sem tocar": "Aucune sortie audio : l'action continue sans sonner",
+  "Digite para pesquisar": "Tapez pour rechercher",
+  "Nada encontrado": "Aucun résultat"
 }

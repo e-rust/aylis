@@ -1,0 +1,6 @@
+SET UTF-8
+TRY aeiosrnmtcdlupvgbfhqzjxkçãéáíóúâêô
+
+SFX S Y 2
+SFX S 0 s [aeiou]
+SFX S 0 es [rz]

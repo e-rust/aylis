@@ -1,0 +1,48 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmSwitchNotifications",
+    "caption": "Notificações",
+    "width": 400,
+    "height": 260,
+    "padding": 16,
+    "children": [
+      {
+        "class": "Switch",
+        "name": "swNotificar",
+        "text": "Receber notificações",
+        "checked": true,
+        "on_change": "sw_notificar_change",
+        "height": 32,
+        "align": "top"
+      },
+      {
+        "class": "GroupBox",
+        "name": "gbCanais",
+        "caption": "Por onde",
+        "height": 120,
+        "align": "top",
+        "margins": [0, 8, 0, 0],
+        "padding": 8,
+        "children": [
+          {
+            "class": "CheckBox",
+            "name": "chkEmail",
+            "text": "E-mail",
+            "checked": true,
+            "height": 32,
+            "align": "top"
+          },
+          {
+            "class": "CheckBox",
+            "name": "chkCelular",
+            "text": "Celular",
+            "height": 32,
+            "align": "top"
+          }
+        ]
+      }
+    ]
+  }
+}

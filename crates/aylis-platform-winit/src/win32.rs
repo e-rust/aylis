@@ -1136,6 +1136,51 @@ pub(crate) fn hwnd_of(window: &winit::window::Window) -> Option<HWND> {
     }
 }
 
+thread_local! {
+    /// O caret do sistema desta thread (há um só por thread): a janela, o lugar e a altura.
+    static SYSTEM_CARET: std::cell::Cell<Option<(isize, i32, i32, u32)>> = const { std::cell::Cell::new(None) };
+}
+
+/// Põe o caret do sistema (invisível: o Aylis pinta o dele) no cursor de texto de `window`,
+/// em pixels da área cliente, ou o tira (`None`). O painel "Emoji e mais" (Win + .) e a Lupa
+/// do Windows abrem junto dele.
+pub(crate) fn system_caret(window: &winit::window::Window, area: Option<(i32, i32, u32)>) {
+    use windows::Win32::UI::WindowsAndMessaging::{CreateCaret, DestroyCaret, SetCaretPos};
+    let Some(hwnd) = hwnd_of(window) else { return };
+    let current = SYSTEM_CARET.with(std::cell::Cell::get);
+    match area {
+        Some((x, y, height)) => {
+            let wanted = (hwnd.0 as isize, x, y, height.max(1));
+            if current == Some(wanted) {
+                return;
+            }
+            // SAFETY: a janela é deste processo e desta thread (a do winit); o caret é da thread.
+            unsafe {
+                if current.is_none_or(|(h, _, _, ch)| h != wanted.0 || ch != wanted.3) {
+                    if current.is_some() {
+                        let _ = DestroyCaret();
+                    }
+                    if CreateCaret(hwnd, None, 1, wanted.3 as i32).is_err() {
+                        SYSTEM_CARET.with(|c| c.set(None));
+                        return;
+                    }
+                }
+                let _ = SetCaretPos(x, y);
+            }
+            SYSTEM_CARET.with(|c| c.set(Some(wanted)));
+        }
+        None => {
+            if current.is_some_and(|(h, ..)| h == hwnd.0 as isize) {
+                // SAFETY: o caret é desta thread, criado acima.
+                unsafe {
+                    let _ = DestroyCaret();
+                }
+                SYSTEM_CARET.with(|c| c.set(None));
+            }
+        }
+    }
+}
+
 /// A janela dona de `window` no sistema (`None`: sem dona).
 pub(crate) fn owner_of(window: &winit::window::Window) -> Option<isize> {
     use windows::Win32::UI::WindowsAndMessaging::{GW_OWNER, GetWindow};

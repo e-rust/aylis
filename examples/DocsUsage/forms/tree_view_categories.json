@@ -1,0 +1,27 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmTreeViewCategories",
+    "caption": "Categorias",
+    "on_show": "form_show",
+    "width": 400,
+    "height": 360,
+    "padding": 16,
+    "children": [
+      {
+        "class": "Label",
+        "name": "lblCaminho",
+        "height": 24,
+        "align": "bottom",
+        "margins": [0, 8, 0, 0]
+      },
+      {
+        "class": "TreeView",
+        "name": "tvCategorias",
+        "on_change": "tv_categorias_change",
+        "align": "client"
+      }
+    ]
+  }
+}

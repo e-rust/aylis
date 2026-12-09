@@ -33,7 +33,11 @@ d2d = ["dep:aylis-d2d"]
 clipboard = ["dep:arboard", "dep:clipboard-win"]
 # Navegador embutido (componente WebView): WebView2 no Windows, WKWebView no macOS e no
 # iOS, WebKitGTK no Linux (precisa da libwebkit2gtk-4.1), o WebView do Android.
-webview = ["dep:wry", "dep:gtk"]
+webview = [
+    "dep:wry", "dep:gtk",
+    # O recorte da vista no macOS e no iOS (o contêiner e a máscara da camada).
+    "dep:objc2-app-kit", "dep:objc2-ui-kit", "dep:objc2-quartz-core", "dep:objc2-core-graphics", "dep:objc2-core-foundation", "dep:objc2-06",
+]
 # Ícone na bandeja (TrayIcon): Windows e macOS.
 tray = ["dep:tray-icon"]
 # Leitores NFC USB (o componente Nfc no desktop) pelo PC/SC: o winscard do Windows, o
@@ -44,14 +48,14 @@ nfc = ["dep:pcsc"]
 bluetooth = ["dep:btleplug", "dep:tokio", "dep:futures", "dep:uuid"]
 
 [dependencies]
-aylis-core = { version = "0.20.0", path = "../aylis-core" }
+aylis-core = { version = "0.21.0", path = "../aylis-core" }
 winit = "0.30"
 web-time = "1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # A posição guardada dos forms (`remember_placement`).
 serde_json = "1"
-aylis-skia = { version = "0.20.0", path = "../aylis-skia", optional = true }
+aylis-skia = { version = "0.21.0", path = "../aylis-skia", optional = true }
 # HTTP (o HttpService: blocos do mapa, imagens de endereços), com rustls (sem OpenSSL).
 ureq = "3"
 softbuffer = { version = "0.4", optional = true }
@@ -62,7 +66,7 @@ softbuffer = { version = "0.4", optional = true }
 ureq = { version = "3", features = ["platform-verifier"] }
 
 [target.'cfg(windows)'.dependencies]
-aylis-d2d = { version = "0.20.0", path = "../aylis-d2d", optional = true }
+aylis-d2d = { version = "0.21.0", path = "../aylis-d2d", optional = true }
 # A área de transferência do Windows: texto, HTML, imagem e os formatos do app gravados de uma
 # vez (o arboard grava um só; o clipboard-win já vinha com ele).
 clipboard-win = { version = "5", optional = true }
@@ -128,7 +132,7 @@ wry = { version = "0.57", optional = true }
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 # Cópia com o `with_uid` (o uID fixo do ícone no Windows; third_party/tray_icon/AYLIS.md). No
 # crates.io, publicada como `aylis-tray-icon` (o nome do original é do Tauri).
-tray-icon = { package = "aylis-tray-icon", version = "0.25.1", path = "../../third_party/tray_icon", optional = true, default-features = false }
+tray-icon = { package = "aylis-tray-icon", version = "0.28.0", path = "../../third_party/tray_icon", optional = true, default-features = false }
 
 # Linux: o WebKitGTK do wry roda no laço do GTK, que o aylis avança junto com o dele.
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -195,15 +199,30 @@ accesskit_android = { package = "aylis-accesskit-android", version = "0.9.1", pa
 # Os avisos e erros do `log` (os do wgpu, por exemplo) vão para o logcat (diag::android_logger).
 log = "0.4"
 
-# iOS: o teclado virtual; iOS e macOS: o push do APNs (as mesmas versões que o winit usa).
+# iOS: o teclado virtual; iOS e macOS: o push do APNs e o corretor do sistema (as mesmas
+# versões que o winit usa).
 [target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
 objc2 = "0.5"
 block2 = "0.5"
-objc2-foundation = { version = "0.2", features = ["NSString", "NSGeometry"] }
+# O `NSRange`: os trechos do corretor do sistema (`textassist_apple.rs`).
+objc2-foundation = { version = "0.2", features = ["NSString", "NSGeometry", "NSRange"] }
+# O recorte do `WebView` (`native.rs`): a máscara da camada (`CAShapeLayer`) com o caminho dos
+# retângulos que aparecem. As mesmas versões que o wry já usa (nada a mais para baixar).
+objc2-06 = { package = "objc2", version = "0.6", optional = true }
+objc2-core-foundation = { version = "0.3.2", optional = true, default-features = false, features = ["std", "CFCGTypes"] }
+objc2-core-graphics = { version = "0.3.2", optional = true, default-features = false, features = ["std", "CGPath"] }
+objc2-quartz-core = { version = "0.3.2", optional = true, default-features = false, features = ["std", "objc2-core-foundation", "objc2-core-graphics", "CALayer", "CAShapeLayer"] }
+
+# O contêiner que recorta o `WebView` (`native.rs`), na versão que o wry usa.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3.2", optional = true, default-features = false, features = ["std", "objc2-core-foundation", "objc2-quartz-core", "NSResponder", "NSView"] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2-ui-kit = { version = "0.3.2", optional = true, default-features = false, features = ["std", "objc2-core-foundation", "objc2-quartz-core", "UIResponder", "UIView"] }
 
 # No navegador as features acima não se aplicam: desenha sempre com Canvas 2D.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-aylis-web = { version = "0.20.0", path = "../aylis-web" }
+aylis-web = { version = "0.21.0", path = "../aylis-web" }
 # A árvore de acessibilidade (vira elementos ARIA sobre o canvas).
 accesskit = "0.25"
 wasm-bindgen-futures = "0.4"
@@ -220,8 +239,8 @@ aylis-webview = { path = "../aylis-webview" }
 aylis-json = { path = "../aylis-json" }
 aylis-data = { path = "../aylis-data" }
 aylis-dbcontrols = { path = "../aylis-dbcontrols" }
-# O PDF do exemplo `report` (o provedor padrão, o krilla).
-aylis-providers = { path = "../aylis-providers" }
+# O PDF do exemplo `report` (o provedor padrão, o krilla) e os leitores do exemplo `documents`.
+aylis-providers = { path = "../aylis-providers", features = ["documents"] }
 serde_json = "1"
 aylis-3d = { path = "../aylis-3d", features = ["gl", "diagnostics", "release-diagnostics"] }
 aylis-docview = { path = "../aylis-docview" }

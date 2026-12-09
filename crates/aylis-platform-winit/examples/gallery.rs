@@ -110,9 +110,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             top(ui, p, e3, 54.0);
         },
     );
-    card(&mut ui, grid, "AutoComplete", 230.0, |ui, p| {
-        let mut a = AutoComplete::default();
-        a.base.label = "Cidade".into();
+    card(&mut ui, grid, "ComboBox (digitar)", 230.0, |ui, p| {
+        let mut a = ComboBox::new(&["Belo Horizonte", "Brasília", "Curitiba", "Fortaleza", "Porto Alegre", "Recife", "Salvador", "São Paulo"]);
+        a.label = "Cidade".into();
+        a.free_text = true;
+        a.placeholder = "Digite para buscar…".into();
         top(ui, p, a, 36.0);
         let ac = top(ui, p, ColorEdit::default(), 36.0);
         let _ = ac;

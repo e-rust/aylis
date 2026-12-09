@@ -1564,6 +1564,11 @@ pub struct Services {
     /// O PDF padrão (o `Report` sem provedor ligado, a impressão fora do Windows): o
     /// `aylis-providers` põe o dele ao registrar as classes. Sem ele, exportar PDF é um erro.
     pub pdf: Option<Box<dyn crate::providers::PdfProvider>>,
+    /// Os leitores padrão do `DocViewer` sem provedor ligado (o PDF, as planilhas e os textos):
+    /// o `aylis-providers` põe os dele ao registrar. Sem eles, o formato não é suportado.
+    pub paged_document: Option<Box<dyn crate::providers::PagedDocumentProvider>>,
+    pub spreadsheet: Option<Box<dyn crate::providers::SpreadsheetProvider>>,
+    pub text_document: Option<Box<dyn crate::providers::TextDocumentProvider>>,
     /// Correção e sugestão de texto dos campos (`spellcheck`, `autocomplete`): o motor
     /// nativo da plataforma, ou outro que o app ponha no lugar ([`crate::textassist`]).
     pub text_assist: Option<Box<dyn crate::textassist::TextAssist>>,

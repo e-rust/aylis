@@ -6,6 +6,75 @@ Avaliação em estrelas (o `v-rating`): `value` de 0 a `max`, com meia estrela (
 
 **Paleta:** Standard · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
+## Exemplo: Pedir o motivo de uma nota baixa
+
+O `on_change` chega com a nota; abaixo de 3 estrelas, aparece o campo para o cliente dizer o que melhorar.
+
+O form:
+
+```json
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmRatingFeedback",
+    "caption": "Avaliação",
+    "width": 400,
+    "height": 220,
+    "padding": 16,
+    "children": [
+      {
+        "class": "Rating",
+        "name": "rtNota",
+        "on_change": "rt_nota_change",
+        "height": 40,
+        "align": "top"
+      },
+      {
+        "class": "Label",
+        "name": "lblNota",
+        "text": "Toque nas estrelas",
+        "height": 28,
+        "align": "top",
+        "margins": [0, 8, 0, 0]
+      },
+      {
+        "class": "Edit",
+        "name": "edtMotivo",
+        "label": "O que podemos melhorar?",
+        "height": 56,
+        "align": "top",
+        "margins": [0, 8, 0, 0],
+        "visible": false
+      }
+    ]
+  }
+}
+```
+
+E o código dele:
+
+```rust
+use aylis::prelude::*;
+
+use crate::generated::FrmRatingFeedback;
+
+impl FrmRatingFeedback {
+    pub fn rt_nota_change(&mut self, ui: &mut Ui, _sender: crate::generated::Rating, nota: f64) {
+        let texto = match nota as i64 {
+            5 => "Excelente!",
+            4 => "Muito bom",
+            3 => "Bom",
+            1 | 2 => "Poxa, conte o que houve",
+            _ => "Toque nas estrelas",
+        };
+        self.lblNota.set_text(ui, texto);
+        let baixa = nota > 0.0 && nota < 3.0;
+        self.edtMotivo.set_visible(ui, baixa);
+    }
+}
+```
+
 ## Propriedades
 
 ### Comportamento

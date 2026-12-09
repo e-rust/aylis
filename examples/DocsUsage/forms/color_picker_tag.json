@@ -1,0 +1,34 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmColorPickerTag",
+    "caption": "Etiqueta",
+    "width": 400,
+    "height": 420,
+    "padding": 16,
+    "children": [
+      {
+        "class": "Panel",
+        "name": "pnlEtiqueta",
+        "height": 48,
+        "align": "top",
+        "children": [
+          {
+            "class": "Label",
+            "name": "lblEtiqueta",
+            "text": "Urgente",
+            "align": "client"
+          }
+        ]
+      },
+      {
+        "class": "ColorPicker",
+        "name": "cpCor",
+        "on_change": "cp_cor_change",
+        "align": "client",
+        "margins": [0, 8, 0, 0]
+      }
+    ]
+  }
+}

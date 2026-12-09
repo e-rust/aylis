@@ -6,6 +6,68 @@ Seção que abre e fecha: clique no cabeçalho (ou Espaço/Enter). Fechada, fica
 
 **Paleta:** Layouts · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
+## Exemplo: Mostrar no título quantos filtros estão ligados
+
+O `on_change` chega com `expanded`. Fechado, o título conta os filtros marcados lá dentro, para o usuário saber que eles continuam valendo.
+
+O form:
+
+```json
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmExpanderFilters",
+    "caption": "Busca",
+    "width": 420,
+    "height": 300,
+    "padding": 16,
+    "children": [
+      {
+        "class": "Expander",
+        "name": "expFiltros",
+        "caption": "Filtros",
+        "on_change": "exp_filtros_change",
+        "height": 140,
+        "align": "top",
+        "children": [
+          {
+            "class": "CheckBox",
+            "name": "chkEmEstoque",
+            "text": "Só em estoque",
+            "height": 32,
+            "align": "top"
+          },
+          {
+            "class": "CheckBox",
+            "name": "chkPromocao",
+            "text": "Em promoção",
+            "height": 32,
+            "align": "top"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+E o código dele:
+
+```rust
+use aylis::prelude::*;
+
+use crate::generated::FrmExpanderFilters;
+
+impl FrmExpanderFilters {
+    pub fn exp_filtros_change(&mut self, ui: &mut Ui, _sender: crate::generated::Expander, aberto: bool) {
+        let ligados = [self.chkEmEstoque.checked(ui), self.chkPromocao.checked(ui)].iter().filter(|&&l| l).count();
+        let titulo = if aberto || ligados == 0 { "Filtros".to_string() } else { format!("Filtros ({ligados})") };
+        self.expFiltros.set_caption(ui, titulo);
+    }
+}
+```
+
 ## Propriedades
 
 ### Aparência

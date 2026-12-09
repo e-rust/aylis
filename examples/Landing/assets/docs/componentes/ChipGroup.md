@@ -6,6 +6,77 @@ Grupo de chips para escolher (o `v-chip-group`): uma opção ou várias (`multip
 
 **Paleta:** Standard · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
+## Exemplo: Filtrar uma lista por etiquetas
+
+Com `multiple`, várias etiquetas ficam marcadas (`selected`); a lista mostra os pratos que têm todas elas.
+
+O form:
+
+```json
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmChipGroupFilter",
+    "caption": "Cardápio",
+    "on_show": "form_show",
+    "width": 420,
+    "height": 340,
+    "padding": 16,
+    "children": [
+      {
+        "class": "ChipGroup",
+        "name": "chpFiltros",
+        "items": "Vegano;Sem glúten;Doce",
+        "selected": "",
+        "multiple": true,
+        "on_change": "chp_filtros_change",
+        "align": "top"
+      },
+      {
+        "class": "ListBox",
+        "name": "lstPratos",
+        "align": "client",
+        "margins": [0, 8, 0, 0]
+      }
+    ]
+  }
+}
+```
+
+E o código dele:
+
+```rust
+use aylis::prelude::*;
+
+use crate::generated::FrmChipGroupFilter;
+
+/// Os pratos e as etiquetas de cada um.
+const PRATOS: [(&str, &[&str]); 4] = [
+    ("Salada de grão-de-bico", &["Vegano", "Sem glúten"]),
+    ("Lasanha", &[]),
+    ("Mousse de cacau", &["Vegano", "Doce"]),
+    ("Pudim", &["Doce", "Sem glúten"]),
+];
+
+impl FrmChipGroupFilter {
+    pub fn form_show(&mut self, ui: &mut Ui, _sender: crate::generated::Form) {
+        self.filtrar(ui);
+    }
+
+    pub fn chp_filtros_change(&mut self, ui: &mut Ui, _sender: crate::generated::ChipGroup, _etiqueta: String) {
+        self.filtrar(ui);
+    }
+
+    /// Os pratos com todas as etiquetas marcadas.
+    fn filtrar(&mut self, ui: &mut Ui) {
+        let marcadas = self.chpFiltros.selected(ui);
+        let pratos: Vec<&str> = PRATOS.iter().filter(|(_, etiquetas)| marcadas.iter().all(|m| etiquetas.contains(&m.as_str()))).map(|(nome, _)| *nome).collect();
+        self.lstPratos.set_items(ui, &pratos);
+    }
+}
+```
+
 ## Propriedades
 
 ### Aparência

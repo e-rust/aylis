@@ -582,6 +582,123 @@ fn the_form_subfolder_repeats_in_the_code() {
     let _ = std::fs::remove_dir_all(base);
 }
 
+/// A subpasta do form se repete também em TypeScript, C#, Java, C++ e Pascal (decisão de
+/// 09/12): é caminho no TypeScript, no C++ e no Pascal, namespace no C# e pacote no Java, e o
+/// registro gerado acha o fonte lá. O fonte de antes (no lugar de sempre, com o nome único) vai
+/// uma vez para a subpasta, com o código do usuário e o que depende do lugar refeito; mover o
+/// form de novo leva o fonte junto. O Go fica com o nome único (no Go cada pasta é um pacote).
+#[test]
+fn the_form_subfolder_repeats_in_the_other_languages() {
+    struct Case {
+        lang: Language,
+        old: &'static str,
+        old_text: &'static str,
+        new: &'static str,
+        fixed: &'static [&'static str],
+        registry: (&'static str, &'static str),
+        again: &'static str,
+    }
+    let cases = [
+        Case {
+            lang: Language::TypeScript,
+            old: "src/forms/painel_inicio.ts",
+            old_text: "import type { Aylis, AylisEvent } from \"../aylis.ts\";\nimport { frmInicio } from \"./components.ts\";\n\n// meu código\nexport function ao_abrir(aylis: Aylis, ev: AylisEvent) {\n    void aylis, ev, frmInicio;\n}\n",
+            new: "src/forms/painel/inicio.ts",
+            fixed: &["from \"../../aylis.ts\"", "from \"../components.ts\""],
+            registry: ("src/forms/index.ts", "import * as painel_inicio from \"./painel/inicio.ts\";"),
+            again: "src/forms/vendas/inicio.ts",
+        },
+        Case {
+            lang: Language::CSharp,
+            old: "src/Forms/FrmInicio.cs",
+            old_text: "using AylisClient;\n\nnamespace App.Forms;\n\npublic static class FrmInicio\n{\n    // meu código\n    public static void ao_abrir(Aylis aylis, AylisEvent ev)\n    {\n    }\n}\n",
+            new: "src/Forms/Painel/FrmInicio.cs",
+            fixed: &["namespace App.Forms.Painel;"],
+            registry: ("src/Forms/AllForms.cs", "global::App.Forms.Painel.FrmInicio.ao_abrir("),
+            again: "src/Forms/Vendas/FrmInicio.cs",
+        },
+        Case {
+            lang: Language::Java,
+            old: "src/forms/FrmInicio.java",
+            old_text: "package forms;\n\nimport dev.aylis.Aylis;\n\npublic final class FrmInicio {\n    // meu código\n    public static void ao_abrir(Aylis aylis, Aylis.Event ev) {\n    }\n}\n",
+            new: "src/forms/painel/FrmInicio.java",
+            fixed: &["package forms.painel;", "import forms.*;"],
+            registry: ("src/forms/Forms.java", "forms.painel.FrmInicio.ao_abrir("),
+            again: "src/forms/vendas/FrmInicio.java",
+        },
+        Case {
+            lang: Language::Cpp,
+            old: "src/forms/painel_inicio.cpp",
+            old_text: "#include \"../aylis.hpp\"\n#include \"forms.hpp\"\n\nnamespace frm_painel_inicio {\n\n// meu código\nvoid ao_abrir(aylis::Aylis& app, const aylis::Event& ev) {\n    (void)app;\n    (void)ev;\n}\n\n}  // namespace frm_painel_inicio\n",
+            new: "src/forms/painel/inicio.cpp",
+            fixed: &["#include \"../../aylis.hpp\"", "#include \"../forms.hpp\""],
+            registry: ("src/forms/forms.hpp", "namespace frm_painel_inicio {"),
+            again: "src/forms/vendas/inicio.cpp",
+        },
+        Case {
+            lang: Language::Pascal,
+            old: "src/forms/painel_inicio.pas",
+            old_text: "unit painel_inicio;\n\n{$mode objfpc}{$H+}\n\ninterface\n\nuses\n  fpjson, aylis, ayliscomponents;\n\ntype\n  TFrmInicio = class(TFrmInicioBase)\n  published\n    procedure ao_abrir(Sender: TAylisComponent; Event: TJSONObject);\n  end;\n\nvar\n  frmInicio: TFrmInicio;\n\nimplementation\n\n{ meu código }\nprocedure TFrmInicio.ao_abrir(Sender: TAylisComponent; Event: TJSONObject);\nbegin\nend;\n\ninitialization\n  RegisterForm(TFrmInicio, 'frmInicio', @frmInicio);\nend.\n",
+            new: "src/forms/painel/painel_inicio.pas",
+            fixed: &["unit painel_inicio;"],
+            registry: ("src/forms/aylisforms.pas", "painel_inicio"),
+            again: "src/forms/vendas/vendas_inicio.pas",
+        },
+        Case {
+            lang: Language::Go,
+            old: "src/forms/painel_inicio.go",
+            old_text: "package forms\n\nimport \"aylis.dev/cliente/aylis\"\n\n// meu código\ntype FrmInicio struct{}\n\nfunc (f FrmInicio) ao_abrir(app *aylis.Aylis, ev aylis.Event) {\n}\n",
+            new: "src/forms/painel_inicio.go",
+            fixed: &["package forms\n"],
+            registry: ("src/forms/forms.go", "FrmInicio{}.ao_abrir("),
+            again: "src/forms/vendas_inicio.go",
+        },
+    ];
+    for case in cases {
+        let name = case.lang.name();
+        let base = temp(&format!("subpasta_{}", case.lang.folder()));
+        let mut project = create(&base, "Agenda", case.lang).unwrap();
+        project.add_form("frmInicio", "Início").unwrap();
+        // O form numa subpasta, com um handler (o registro cita a classe e o fonte).
+        let entry = project.form("frmInicio").unwrap().clone();
+        let mut layout: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(project.file(&entry.file)).unwrap()).unwrap();
+        layout["root"]["on_show"] = "ao_abrir".into();
+        std::fs::create_dir_all(project.dir().join("forms/painel")).unwrap();
+        std::fs::write(project.dir().join("forms/painel/inicio.json"), serde_json::to_string_pretty(&layout).unwrap()).unwrap();
+        std::fs::remove_file(project.file(&entry.file)).unwrap();
+        project.forms.iter_mut().find(|f| f.name == "frmInicio").unwrap().file = "forms/painel/inicio.json".into();
+        project.save().unwrap();
+        // Um projeto de antes: o fonte no lugar de sempre, com o código do usuário.
+        let code = project.code_dir();
+        let old = code.join(case.old);
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::write(&old, case.old_text).unwrap();
+        codegen::generate(&project).unwrap();
+        let new = code.join(case.new);
+        assert_eq!(codegen::form_source(&project, "frmInicio").as_deref(), Some(new.as_path()), "{name}: o fonte do form");
+        let text = std::fs::read_to_string(&new).unwrap_or_else(|e| panic!("{name}: {} não existe ({e})", new.display()));
+        assert!(old == new || !old.exists(), "{name}: o de antes saiu");
+        assert!(text.contains("meu código"), "{name}: o código do usuário veio junto\n{text}");
+        assert_eq!(text.matches("ao_abrir(").count(), case.old_text.matches("ao_abrir(").count(), "{name}: o handler não foi duplicado\n{text}");
+        for f in case.fixed {
+            assert!(text.contains(f), "{name}: falta {f:?}\n{text}");
+        }
+        let registry = std::fs::read_to_string(code.join(case.registry.0)).unwrap();
+        assert!(registry.contains(case.registry.1), "{name}: o registro\n{registry}");
+        // Gerar de novo não mexe no fonte.
+        codegen::generate(&project).unwrap();
+        assert_eq!(std::fs::read_to_string(&new).unwrap(), text, "{name}: a segunda geração mudou o fonte");
+        // Mover o form de pasta leva o fonte junto, refeito para o lugar novo.
+        project.move_form("frmInicio", "forms/vendas/inicio.json").unwrap();
+        let again = code.join(case.again);
+        let moved = std::fs::read_to_string(&again).unwrap_or_else(|e| panic!("{name}: {} não existe ({e})", again.display()));
+        assert!(moved.contains("meu código") && !new.exists(), "{name}: mudou de pasta\n{moved}");
+        codegen::generate(&project).unwrap();
+        assert_eq!(std::fs::read_to_string(&again).unwrap(), moved, "{name}: a geração depois de mover não mudou o fonte");
+        let _ = std::fs::remove_dir_all(base);
+    }
+}
+
 /// A geração tira o acesso de uma classe que nenhum form usa mais, e o `.aylisproj` pode pedir
 /// features que o código usa sem componente no form (o RTSPlayer, 10/11: o `VideoPlayer` saiu
 /// do form, a feature `media` saiu, e o acesso gerado dele ficou e quebrou o build).

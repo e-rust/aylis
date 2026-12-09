@@ -213,6 +213,58 @@ pub(crate) fn files(dir: &Path, ext: &str, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Num .bat, `%` expande variável: um nome de pasta com `%` vira `%%`.
+pub(crate) fn bat_path(p: &Path) -> String {
+    p.display().to_string().replace('%', "%%")
+}
+
+/// As linhas do .bat que compilam `sources` com o `cl` do Visual C++ (`flags`: as opções, como
+/// `/Od /Zi`) em `program`, com os objetos em `objs`. O `/Fo` de uma pasta põe o objeto com o
+/// nome do fonte: dois forms com o mesmo nome de arquivo em subpastas diferentes
+/// (`painel/inicio.cpp` e `vendas/inicio.cpp`) se sobrescreviam. Então os fontes vão em grupos
+/// sem nome repetido, cada um na sua pasta de objetos, e a ligação junta todos.
+pub(crate) fn msvc_lines(flags: &str, sources: &[PathBuf], program: &Path, objs: &Path) -> String {
+    let base = "cl /nologo /std:c++17 /EHsc /utf-8";
+    let stem = |p: &Path| p.file_stem().map(|s| s.to_string_lossy().to_lowercase());
+    let quoted = |list: &[&PathBuf]| list.iter().map(|p| format!("\"{}\"", bat_path(p))).collect::<Vec<_>>().join(" ");
+    let mut groups: Vec<Vec<&PathBuf>> = Vec::new();
+    for source in sources {
+        match groups.iter_mut().find(|g| !g.iter().any(|p| stem(p) == stem(source))) {
+            Some(group) => group.push(source),
+            None => groups.push(vec![source]),
+        }
+    }
+    if groups.len() <= 1 {
+        let all: Vec<&PathBuf> = sources.iter().collect();
+        return format!("{base} {flags} {} /Fe:\"{}\" /Fo:\"{}/\"\r\n", quoted(&all), bat_path(program), bat_path(objs));
+    }
+    let mut script = String::new();
+    let mut objects = Vec::new();
+    for (i, group) in groups.iter().enumerate() {
+        let dir = objs.join(i.to_string());
+        let _ = std::fs::create_dir_all(&dir);
+        script.push_str(&format!("{base} {flags} /c {} /Fo:\"{}/\"\r\nif errorlevel 1 exit /b 1\r\n", quoted(group), bat_path(&dir)));
+        objects.extend(group.iter().filter_map(|p| p.file_stem()).map(|s| format!("\"{}\"", bat_path(&dir.join(format!("{}.obj", s.to_string_lossy()))))));
+    }
+    script.push_str(&format!("{base} {flags} {} /Fe:\"{}\"\r\n", objects.join(" "), bat_path(program)));
+    script
+}
+
+/// As pastas das units de um projeto em Free Pascal, relativas à pasta do código: `src`,
+/// `src/forms` e as subpastas dele (a unit de um form numa subpasta fica nela).
+pub(crate) fn pascal_unit_dirs(code_dir: &Path) -> Vec<String> {
+    let mut dirs = vec!["src".to_string(), "src/forms".to_string()];
+    let mut stack = vec![(code_dir.join("src/forms"), "src/forms".to_string())];
+    while let Some((dir, rel)) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        let mut subs: Vec<(PathBuf, String)> = entries.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| (e.path(), format!("{rel}/{}", e.file_name().to_string_lossy()))).collect();
+        subs.sort();
+        dirs.extend(subs.iter().map(|(_, r)| r.clone()));
+        stack.extend(subs.into_iter().rev());
+    }
+    dirs
+}
+
 /// O que o [`build`] deixa em `out` só para compilar (as units do Free Pascal, os `.obj` e o
 /// `.bat` do Visual C++): o publicar tira da pasta do app.
 pub const INTERMEDIATES: &[&str] = &["units", "obj", "compilar.bat"];
@@ -278,17 +330,7 @@ pub fn build(project: &Project, tc: &Toolchain, out: &Path, release: bool, contr
                 // Visual C++: um .bat que prepara o ambiente e chama o cl.
                 let objs = out.join("obj");
                 std::fs::create_dir_all(&objs).map_err(|e| e.to_string())?;
-                // Num .bat, `%` expande variável: um nome de pasta com `%` vira `%%`.
-                let bat_path = |p: &Path| p.display().to_string().replace('%', "%%");
-                let list: Vec<String> = sources.iter().map(|p| format!("\"{}\"", bat_path(p))).collect();
-                let script = format!(
-                    "@call \"{}\" >nul\r\ncl /nologo /std:c++17 /EHsc /utf-8 {} {} /Fe:\"{}\" /Fo:\"{}/\"\r\n",
-                    bat_path(&tc.program),
-                    if release { "/O2" } else { "/Od /Zi" },
-                    list.join(" "),
-                    bat_path(&program),
-                    bat_path(&objs)
-                );
+                let script = format!("@call \"{}\" >nul\r\n{}", bat_path(&tc.program), msvc_lines(if release { "/O2" } else { "/Od /Zi" }, &sources, &program, &objs));
                 let bat = out.join("compilar.bat");
                 std::fs::write(&bat, script).map_err(|e| e.to_string())?;
                 // lint-allow: cmd-shell (o .bat é nosso: chama o vcvars do MSVC antes do cl)
@@ -312,7 +354,11 @@ pub fn build(project: &Project, tc: &Toolchain, out: &Path, release: bool, contr
                 c.arg(format!("-Fu{}", u.join("*").display())).arg(format!("-Fu{}", u.join("rtl").display()));
             }
             // Desenvolvimento: informação de depuração DWARF (o LLDB da IDE lê).
-            c.arg(if release { "-O2" } else { "-gw3" }).arg("-Fusrc").arg("-Fusrc/forms").arg(format!("-FU{}", units.display())).arg(format!("-FE{}", out.display())).arg("src/app.lpr");
+            c.arg(if release { "-O2" } else { "-gw3" });
+            for d in pascal_unit_dirs(&dir) {
+                c.arg(format!("-Fu{d}"));
+            }
+            c.arg(format!("-FU{}", units.display())).arg(format!("-FE{}", out.display())).arg("src/app.lpr");
             run_tool(&mut c, control, sink, LineKind::Tool)?;
             Ok(vec![s(&out.join(exe("app")))])
         }

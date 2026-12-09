@@ -6,6 +6,69 @@
 
 **Paleta:** Additional · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
+## Exemplo: Montar a árvore por código e mostrar o caminho escolhido
+
+Os nós são registros tipados (`TreeNode`, com os filhos dentro); o `data` de cada um guarda o que o app precisa (aqui, o código da categoria). O `on_change` chega com o caminho dos textos (`Eletrônicos/Celulares`).
+
+O form:
+
+```json
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmTreeViewCategories",
+    "caption": "Categorias",
+    "on_show": "form_show",
+    "width": 400,
+    "height": 360,
+    "padding": 16,
+    "children": [
+      {
+        "class": "Label",
+        "name": "lblCaminho",
+        "height": 24,
+        "align": "bottom",
+        "margins": [0, 8, 0, 0]
+      },
+      {
+        "class": "TreeView",
+        "name": "tvCategorias",
+        "on_change": "tv_categorias_change",
+        "align": "client"
+      }
+    ]
+  }
+}
+```
+
+E o código dele:
+
+```rust
+use aylis::prelude::*;
+
+use crate::generated::{FrmTreeViewCategories, TreeNode};
+
+/// Um nó com o texto e o código.
+fn no(texto: &str, codigo: &str, filhos: Vec<TreeNode>) -> TreeNode {
+    TreeNode { text: texto.into(), data: codigo.into(), expanded: !filhos.is_empty(), children: filhos, ..Default::default() }
+}
+
+impl FrmTreeViewCategories {
+    pub fn form_show(&mut self, ui: &mut Ui, _sender: crate::generated::Form) {
+        let categorias = [
+            no("Eletrônicos", "10", vec![no("Celulares", "11", vec![]), no("Notebooks", "12", vec![])]),
+            no("Casa", "20", vec![no("Cozinha", "21", vec![])]),
+        ];
+        self.tvCategorias.set_items(ui, &categorias);
+    }
+
+    pub fn tv_categorias_change(&mut self, ui: &mut Ui, _sender: crate::generated::TreeView, caminho: String) {
+        self.lblCaminho.set_text(ui, caminho.replace('/', " › "));
+    }
+}
+```
+
 ## Propriedades
 
 ### Aparência

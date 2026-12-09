@@ -1,0 +1,87 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmDataGridOpen",
+    "caption": "Pedidos",
+    "on_show": "form_show",
+    "width": 560,
+    "height": 340,
+    "padding": 16,
+    "children": [
+      {
+        "class": "ClientDataSet",
+        "name": "cdsPedidos",
+        "key_fields": "numero",
+        "read_only": true,
+        "children": [
+          {
+            "class": "Field",
+            "name": "cdsPedidosNumero",
+            "field_name": "numero",
+            "type": "integer",
+            "display_label": "Nº"
+          },
+          {
+            "class": "Field",
+            "name": "cdsPedidosCliente",
+            "field_name": "cliente",
+            "display_label": "Cliente"
+          },
+          {
+            "class": "Field",
+            "name": "cdsPedidosTotal",
+            "field_name": "total",
+            "type": "currency",
+            "display_label": "Total",
+            "display_format": "R$ #,##0.00"
+          }
+        ]
+      },
+      {
+        "class": "DataSource",
+        "name": "dsPedidos",
+        "data_set": "cdsPedidos"
+      },
+      {
+        "class": "Label",
+        "name": "lblAberto",
+        "height": 24,
+        "align": "bottom",
+        "margins": [0, 8, 0, 0]
+      },
+      {
+        "class": "DataGrid",
+        "name": "grdPedidos",
+        "data_source": "dsPedidos",
+        "read_only": true,
+        "align": "client",
+        "on_dbl_click": "grd_pedidos_dbl_click",
+        "children": [
+          {
+            "class": "Column",
+            "name": "colNumero",
+            "field_name": "numero",
+            "title": "Nº",
+            "width": 60
+          },
+          {
+            "class": "Column",
+            "name": "colCliente",
+            "field_name": "cliente",
+            "title": "Cliente",
+            "width": 260
+          },
+          {
+            "class": "Column",
+            "name": "colTotal",
+            "field_name": "total",
+            "title": "Total",
+            "width": 120,
+            "alignment": "trailing"
+          }
+        ]
+      }
+    ]
+  }
+}

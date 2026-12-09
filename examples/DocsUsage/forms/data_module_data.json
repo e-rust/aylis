@@ -1,0 +1,34 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "DataModule",
+    "name": "dmDados",
+    "on_create": "dm_dados_create",
+    "children": [
+      {
+        "class": "ClientDataSet",
+        "name": "cdsEstoque",
+        "key_fields": "codigo",
+        "children": [
+          {
+            "class": "Field",
+            "name": "cdsEstoqueCodigo",
+            "field_name": "codigo",
+            "type": "integer"
+          },
+          {
+            "class": "Field",
+            "name": "cdsEstoqueNome",
+            "field_name": "nome"
+          },
+          {
+            "class": "Field",
+            "name": "cdsEstoqueQuantidade",
+            "field_name": "quantidade",
+            "type": "integer"
+          }
+        ]
+      }
+    ]
+  }
+}

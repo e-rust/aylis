@@ -927,11 +927,16 @@ fn android_activity_dex(tools: &AndroidTools, work: &Path, control: &Control, si
         sink,
         LineKind::Tool,
     )?;
-    let class_files: Vec<PathBuf> = std::fs::read_dir(classes.join("dev/aylis"))
-        .map_err(|e| e.to_string())?
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.extension().is_some_and(|x| x == "class"))
-        .collect();
+    // As classes vão num .jar: uma por argumento passava do limite de linha do `cmd` que roda o
+    // `d8.bat` (8191 caracteres) com dezenas de classes internas e uma pasta comprida.
+    let jar = work.join("classes.jar");
+    let _ = std::fs::remove_file(&jar);
+    run_tool(
+        Command::new(tools.java.join(exe("jar"))).arg("--create").arg("--no-manifest").arg("--file").arg(&jar).arg("-C").arg(&classes).arg("."),
+        control,
+        sink,
+        LineKind::Tool,
+    )?;
     let d8 = tools.build_tools.join(if cfg!(windows) { "d8.bat" } else { "d8" });
     run_tool(
         Command::new(d8)
@@ -939,7 +944,7 @@ fn android_activity_dex(tools: &AndroidTools, work: &Path, control: &Control, si
             .arg(&tools.platform_jar)
             .arg("--output")
             .arg(&dex)
-            .args(&class_files)
+            .arg(&jar)
             .env("JAVA_HOME", tools.java.parent().unwrap_or(&tools.java)),
         control,
         sink,
@@ -1481,6 +1486,11 @@ pub fn form_orientations(project: &Project) -> Vec<aylis_core::ScreenOrientation
     out
 }
 
+/// O `targetSdk` sem escolha no projeto: o que a Play Store exige de app novo e de atualização
+/// (36 desde 31/08/2026). Com 35 ou mais, o Android 15+ põe o app atrás das barras do sistema e
+/// a `AylisActivity` devolve o conteúdo à área livre (o `SystemBars` pinta as faixas).
+pub const ANDROID_TARGET_SDK: u32 = 36;
+
 pub fn android_manifest_preview(project: &Project) -> Result<String, String> {
     let has_icon = !project.publish.icon.is_empty();
     android_manifest(project, &project.lib_name(), has_icon)
@@ -1498,7 +1508,7 @@ fn android_manifest(project: &Project, package: &str, icon: bool) -> Result<Stri
         let x = if aylis_build::version_core(project.version()).is_empty() { 1 } else { x };
         (x * 10000 + y * 100 + z).max(1)
     };
-    let (min_sdk, target_sdk) = (if a.min_sdk > 0 { a.min_sdk } else { 26 }, if a.target_sdk > 0 { a.target_sdk } else { 34 });
+    let (min_sdk, target_sdk) = (if a.min_sdk > 0 { a.min_sdk } else { 26 }, if a.target_sdk > 0 { a.target_sdk } else { ANDROID_TARGET_SDK });
     let mut permissions = String::new();
     let mut declared: Vec<String> = Vec::new();
     for (name, _) in android_required_permissions(project).into_iter().chain(a.permissions.iter().map(|p| (p.clone(), String::new()))) {
@@ -2772,6 +2782,24 @@ mod tests {
                 None => assert!(!manifest.contains("screenOrientation"), "{value}: {manifest}"),
             }
         }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// O `targetSdk` sem escolha é o 36 (o que a Play Store exige desde 31/08/2026); o projeto
+    /// ainda escolhe outro, e o `minSdk` fica no 26.
+    #[test]
+    fn the_android_manifest_targets_sdk_36_by_default() {
+        let base = std::env::temp_dir().join(format!("aylis_target_sdk_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let mut project = aylis_project::create(&base, "Alvo", Language::Rust).unwrap();
+        assert_eq!(ANDROID_TARGET_SDK, 36);
+        let manifest = android_manifest_preview(&project).unwrap();
+        assert!(manifest.contains(r#"<uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />"#), "{manifest}");
+        project.publish.android.target_sdk = 34;
+        project.publish.android.min_sdk = 28;
+        let manifest = android_manifest_preview(&project).unwrap();
+        assert!(manifest.contains(r#"<uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />"#), "{manifest}");
         let _ = std::fs::remove_dir_all(&base);
     }
 

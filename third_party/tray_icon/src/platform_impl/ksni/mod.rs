@@ -4,6 +4,7 @@
 
 mod icon;
 mod menu;
+mod util;
 
 use std::{path::Path, thread::JoinHandle};
 
@@ -12,7 +13,8 @@ use ksni::blocking::{Handle, TrayMethods};
 use muda::{ContextMenu, MenuChangeEvent, MenuSnapshotHandle};
 
 use crate::{
-    icon::Icon, MouseButton, MouseButtonState, Rect, TrayIconAttributes, TrayIconEvent, TrayIconId,
+    icon::IconType, MouseButton, MouseButtonState, Rect, TrayIconAttributes, TrayIconEvent,
+    TrayIconId,
 };
 
 pub(crate) use icon::PlatformIcon;
@@ -28,6 +30,11 @@ pub struct TrayIcon {
 
 impl TrayIcon {
     pub fn new(id: TrayIconId, attrs: TrayIconAttributes) -> crate::Result<Self> {
+        // A custom icon takes precedence over a native icon
+        let icon_name = match (&attrs.icon, &attrs.native_icon) {
+            (None, Some(icon)) => icon.freedesktop_name().to_owned(),
+            _ => String::new(),
+        };
         let handle = StatusNotifierTray {
             id,
             icon: attrs
@@ -35,11 +42,14 @@ impl TrayIcon {
                 .map(|icon| icon.inner.into())
                 .into_iter()
                 .collect(),
+            icon_name,
             title: attrs.title.unwrap_or_default(),
             tooltip: attrs.tooltip.unwrap_or_default(),
             status: ksni::Status::Active,
             menu_snapshot: attrs.menu.as_ref().map(|menu| menu.snapshot_handle()),
         }
+        .assume_sni_available(true)
+        .disable_dbus_name(util::is_sandboxed())
         .spawn()?;
 
         let (menu_watcher_thread_shutdown_tx, menu_watcher_thread_shutdown_rx) = unbounded();
@@ -60,9 +70,8 @@ impl TrayIcon {
         })
     }
 
-    pub fn set_icon(&mut self, icon: Option<Icon>) -> crate::Result<()> {
-        let icon = icon.map(|icon| icon.inner.into()).into_iter().collect();
-        let _ = self.handle.update(move |tray| tray.icon = icon);
+    pub fn set_icon(&mut self, icon: Option<IconType>) -> crate::Result<()> {
+        let _ = self.handle.update(move |tray| tray.set_icon(icon));
         Ok(())
     }
 
@@ -91,6 +100,22 @@ impl TrayIcon {
             .unwrap_or_default()
             .to_string();
         let _ = self.handle.update(move |tray| tray.title = title);
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn set_status(&mut self, status: crate::TrayIconStatus) -> crate::Result<()> {
+        use crate::TrayIconStatus;
+        let status = match status {
+            TrayIconStatus::Passive => ksni::Status::Passive,
+            TrayIconStatus::Active => ksni::Status::Active,
+            TrayIconStatus::NeedsAttention => ksni::Status::NeedsAttention,
+        };
+        self.handle
+            .update(move |tray| tray.status = status)
+            .ok_or_else(|| {
+                std::io::Error::new(std::io::ErrorKind::BrokenPipe, "tray service stopped")
+            })?;
+        Ok(())
     }
 
     pub fn set_visible(&mut self, visible: bool) -> crate::Result<()> {
@@ -140,6 +165,7 @@ fn watch_menu_changes(handle: Handle<StatusNotifierTray>, shutdown: Receiver<()>
 pub(super) struct StatusNotifierTray {
     id: TrayIconId,
     icon: Vec<ksni::Icon>,
+    icon_name: String,
     title: String,
     tooltip: String,
     status: ksni::Status,
@@ -147,6 +173,16 @@ pub(super) struct StatusNotifierTray {
 }
 
 impl StatusNotifierTray {
+    fn set_icon(&mut self, icon: Option<IconType>) {
+        self.icon.clear();
+        self.icon_name.clear();
+        match icon {
+            Some(IconType::Custom(icon)) => self.icon.push(icon.inner.into()),
+            Some(IconType::Native(icon)) => self.icon_name = icon.freedesktop_name().to_owned(),
+            None => {}
+        }
+    }
+
     fn emit_click(&self, x: i32, y: i32, button: MouseButton) {
         TrayIconEvent::send(TrayIconEvent::Click {
             id: self.id.clone(),
@@ -177,6 +213,10 @@ impl ksni::Tray for StatusNotifierTray {
 
     fn status(&self) -> ksni::Status {
         self.status
+    }
+
+    fn icon_name(&self) -> String {
+        self.icon_name.clone()
     }
 
     fn icon_pixmap(&self) -> Vec<ksni::Icon> {

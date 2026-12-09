@@ -1291,7 +1291,9 @@ impl Project {
 
     /// Move ou renomeia o arquivo do form `name` para `new_file` (`forms/painel/inicio.json`):
     /// o JSON e as variantes dele, e o fonte do form em cada linguagem do projeto (o módulo sai
-    /// do nome do arquivo: renomear muda o módulo; mudar só de pasta, não). Grava o `.aylisproj`.
+    /// do nome do arquivo e da subpasta), com o que depende do lugar refeito no fonte (os caminhos
+    /// relativos, o namespace, o pacote, o nome da unit: `hostlang::moved_source`). Grava o
+    /// `.aylisproj`.
     /// Antes, só o "Salvar como…" com a janela do sistema fazia isso, fora do alcance do MCP
     /// (relatório do InsightDB, 11/11).
     pub fn move_form(&mut self, name: &str, new_file: &str) -> Result<(), Error> {
@@ -1323,16 +1325,26 @@ impl Project {
                 if to.exists() {
                     return Err(format!("{} já existe", to.display()));
                 }
-                sources.push((from, to));
+                sources.push((language, from, to));
             }
         }
         let mut files = vec![(old.file.clone(), new_file.clone())];
         files.extend(VARIANTS.iter().map(|v| (variant_file(&old.file, v), variant_file(&new_file, v))).filter(|(from, _)| self.file(from).is_file()));
-        for (from, to) in files.iter().map(|(a, b)| (self.file(a), self.file(b))).chain(sources) {
+        for (from, to) in files.iter().map(|(a, b)| (self.file(a), self.file(b))).chain(sources.iter().map(|(_, from, to)| (from.clone(), to.clone()))) {
             if let Some(dir) = to.parent() {
                 std::fs::create_dir_all(dir).map_err(|e| format!("não consegui criar {}: {e}", dir.display()))?;
             }
             std::fs::rename(&from, &to).map_err(|e| format!("não consegui mover {} para {}: {e}", from.display(), to.display()))?;
+        }
+        // O fonte que mudou de subpasta: os caminhos relativos, o namespace ou o pacote que
+        // dependem dela (o código do usuário fica como está).
+        for (language, _, to) in &sources {
+            if let Ok(text) = std::fs::read_to_string(to) {
+                let moved = hostlang::moved_source(*language, &text, &old.file, &new_file);
+                if moved != text {
+                    std::fs::write(to, moved).map_err(|e| format!("não consegui gravar {}: {e}", to.display()))?;
+                }
+            }
         }
         self.forms[index] = moved;
         self.save()

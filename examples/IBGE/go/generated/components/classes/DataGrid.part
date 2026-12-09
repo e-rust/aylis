@@ -8,6 +8,9 @@ func (c aylisDataGrid) SetOverscroll(v Overscroll) { c.Set("overscroll", string(
 func (c aylisDataGrid) DataSource() *aylis.Component { return c.GetRef("data_source") }
 func (c aylisDataGrid) SetDataSource(v aylis.Ref) { c.SetRef("data_source", v) }
 
+func (c aylisDataGrid) Images() *aylis.Component { return c.GetRef("images") }
+func (c aylisDataGrid) SetImages(v aylis.Ref) { c.SetRef("images", v) }
+
 func (c aylisDataGrid) Columns() []ColumnSpec { return recordsColumnSpec(c.Get("columns")) }
 func (c aylisDataGrid) SetColumns(v []ColumnSpec) { c.Set("columns", recordsTextColumnSpec(v)) }
 
@@ -49,6 +52,12 @@ func (c aylisDataGrid) SetHighlightCurrent(v bool) { c.Set("highlight_current", 
 
 func (c aylisDataGrid) HorizontalWheel() HorizontalWheel { return HorizontalWheel(asText(c.Get("horizontal_wheel"))) }
 func (c aylisDataGrid) SetHorizontalWheel(v HorizontalWheel) { c.Set("horizontal_wheel", string(v)) }
+
+func (c aylisDataGrid) EmptyText() string { return asText(c.Get("empty_text")) }
+func (c aylisDataGrid) SetEmptyText(v string) { c.Set("empty_text", v) }
+
+func (c aylisDataGrid) Frame() bool { return asBool(c.Get("frame")) }
+func (c aylisDataGrid) SetFrame(v bool) { c.Set("frame", v) }
 
 func (c aylisDataGrid) OnError() string { return asText(c.Get("on_error")) }
 func (c aylisDataGrid) SetOnError(v string) { c.Set("on_error", v) }
@@ -125,6 +134,15 @@ func (c aylisDataGrid) SetDraggable(v bool) { c.Set("draggable", v) }
 func (c aylisDataGrid) AcceptsDrops() bool { return asBool(c.Get("accepts_drops")) }
 func (c aylisDataGrid) SetAcceptsDrops(v bool) { c.Set("accepts_drops", v) }
 
+func (c aylisDataGrid) DropOutline() bool { return asBool(c.Get("drop_outline")) }
+func (c aylisDataGrid) SetDropOutline(v bool) { c.Set("drop_outline", v) }
+
+func (c aylisDataGrid) AcceptsFiles() bool { return asBool(c.Get("accepts_files")) }
+func (c aylisDataGrid) SetAcceptsFiles(v bool) { c.Set("accepts_files", v) }
+
+func (c aylisDataGrid) CapturesZoomWheel() bool { return asBool(c.Get("captures_zoom_wheel")) }
+func (c aylisDataGrid) SetCapturesZoomWheel(v bool) { c.Set("captures_zoom_wheel", v) }
+
 func (c aylisDataGrid) DragData() string { return asText(c.Get("drag_data")) }
 func (c aylisDataGrid) SetDragData(v string) { c.Set("drag_data", v) }
 
@@ -184,6 +202,9 @@ func (c aylisDataGrid) SetSelfAlign(v SelfAlign) { c.Set("self_align", string(v)
 
 func (c aylisDataGrid) AutoSize() bool { return asBool(c.Get("auto_size")) }
 func (c aylisDataGrid) SetAutoSize(v bool) { c.Set("auto_size", v) }
+
+func (c aylisDataGrid) AutoWidth() bool { return asBool(c.Get("auto_width")) }
+func (c aylisDataGrid) SetAutoWidth(v bool) { c.Set("auto_width", v) }
 
 func (c aylisDataGrid) ColumnSpan() int64 { return int64(asNumber(c.Get("column_span"))) }
 func (c aylisDataGrid) SetColumnSpan(v int64) { c.Set("column_span", v) }
@@ -263,6 +284,12 @@ func (c aylisDataGrid) SetAccessibleName(v string) { c.Set("accessible_name", v)
 func (c aylisDataGrid) PopupMenu() *aylis.Component { return c.GetRef("popup_menu") }
 func (c aylisDataGrid) SetPopupMenu(v aylis.Ref) { c.SetRef("popup_menu", v) }
 
+func (c aylisDataGrid) HoverCard() *aylis.Component { return c.GetRef("hover_card") }
+func (c aylisDataGrid) SetHoverCard(v aylis.Ref) { c.SetRef("hover_card", v) }
+
+func (c aylisDataGrid) HoverDelay() float64 { return asNumber(c.Get("hover_delay")) }
+func (c aylisDataGrid) SetHoverDelay(v float64) { c.Set("hover_delay", v) }
+
 func (c aylisDataGrid) OnClick() string { return asText(c.Get("on_click")) }
 func (c aylisDataGrid) SetOnClick(v string) { c.Set("on_click", v) }
 
@@ -319,4 +346,20 @@ func (c aylisDataGrid) SetOnDragDrop(v string) { c.Set("on_drag_drop", v) }
 
 func (c aylisDataGrid) OnDragEnd() string { return asText(c.Get("on_drag_end")) }
 func (c aylisDataGrid) SetOnDragEnd(v string) { c.Set("on_drag_end", v) }
+
+func (c aylisDataGrid) OnFilesEnter() string { return asText(c.Get("on_files_enter")) }
+func (c aylisDataGrid) SetOnFilesEnter(v string) { c.Set("on_files_enter", v) }
+
+func (c aylisDataGrid) OnFilesOver() string { return asText(c.Get("on_files_over")) }
+func (c aylisDataGrid) SetOnFilesOver(v string) { c.Set("on_files_over", v) }
+
+func (c aylisDataGrid) OnFilesLeave() string { return asText(c.Get("on_files_leave")) }
+func (c aylisDataGrid) SetOnFilesLeave(v string) { c.Set("on_files_leave", v) }
+
+func (c aylisDataGrid) OnFilesDrop() string { return asText(c.Get("on_files_drop")) }
+func (c aylisDataGrid) SetOnFilesDrop(v string) { c.Set("on_files_drop", v) }
+func (c aylisDataGrid) RowAt(y float64) int64 { return int64(asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "row_at", "args": []any{y}}))) }
+func (c aylisDataGrid) ValueAt(row int64, field string) string { return asText(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "value_at", "args": []any{row, field}})) }
 func (c aylisDataGrid) SetFocus() { c.App.Send("focus", aylis.M{"target": c.ID}) }
+func (c aylisDataGrid) ContentHeight(width float64) float64 { return asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "content_height", "args": []any{width}})) }
+func (c aylisDataGrid) BeginDragFiles(paths []string) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "begin_drag_files", "args": []any{strings.Join(paths, ";")}}) }

@@ -44,6 +44,14 @@ class OpenDialog(AylisComponent):
         self._set("multiple", value)
 
     @property
+    def kind(self) -> DialogKind:
+        return _enum(DialogKind, self._get("kind"))
+
+    @kind.setter
+    def kind(self, value: DialogKind) -> None:
+        self._set("kind", value.value)
+
+    @property
     def on_select(self) -> str:
         return self._get("on_select")
 

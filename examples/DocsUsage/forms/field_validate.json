@@ -1,0 +1,51 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmFieldValidate",
+    "caption": "Produtos",
+    "width": 520,
+    "height": 320,
+    "padding": 16,
+    "children": [
+      {
+        "class": "ClientDataSet",
+        "name": "cdsProdutos",
+        "key_fields": "codigo",
+        "children": [
+          {
+            "class": "Field",
+            "name": "cdsProdutosCodigo",
+            "field_name": "codigo",
+            "type": "integer"
+          },
+          {
+            "class": "Field",
+            "name": "cdsProdutosEan",
+            "field_name": "ean",
+            "display_label": "Código de barras",
+            "on_validate": "cds_produtos_ean_validate"
+          },
+          {
+            "class": "Field",
+            "name": "cdsProdutosPreco",
+            "field_name": "preco",
+            "type": "currency",
+            "display_format": "R$ #,##0.00"
+          }
+        ]
+      },
+      {
+        "class": "DataSource",
+        "name": "dsProdutos",
+        "data_set": "cdsProdutos"
+      },
+      {
+        "class": "DataGrid",
+        "name": "grdProdutos",
+        "data_source": "dsProdutos",
+        "align": "client"
+      }
+    ]
+  }
+}

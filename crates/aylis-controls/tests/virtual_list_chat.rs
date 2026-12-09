@@ -510,3 +510,58 @@ fn a_refresh_asked_while_the_list_is_busy_runs_when_it_is_free() {
         assert_eq!(ui.get_prop(label, "text").unwrap(), PropValue::String(format!("v2 {i}")));
     }
 }
+
+/// A coluna presa no `max_width` do modelo: com a lista mais larga, a altura medida de novo sai
+/// igual, mas a soma das posições, que voltou às estimativas, é refeita (as linhas não se
+/// sobrepõem).
+#[test]
+fn a_new_width_within_the_template_max_width_keeps_the_rows_apart() {
+    let mut ui = Ui::new();
+    let long = "uma mensagem comprida que quebra em várias linhas ".repeat(3);
+    let (_, list) = chat_scene(&mut ui, vec![long; 50]);
+    let template = ui.children(list).iter().copied().find(|&c| VirtualList::item(&ui, list, 0) != Some(c)).unwrap();
+    ui.set_prop(template, "max_width", 200.0).unwrap();
+    for _ in 0..2 {
+        ui.layout();
+        ui.tick();
+    }
+    ui.layout();
+    // Mais larga, sem passar do `max_width`: a coluna continua com 200.
+    ui.control_mut(list).unwrap().set_width(380.0);
+    for _ in 0..3 {
+        ui.layout();
+        ui.tick();
+    }
+    ui.layout();
+    let visible = VirtualList::visible(&ui, list);
+    assert!(visible.len() > 2);
+    for pair in visible.windows(2) {
+        let a = ui.control(VirtualList::item(&ui, list, pair[0]).unwrap()).unwrap().bounds();
+        let b = ui.control(VirtualList::item(&ui, list, pair[1]).unwrap()).unwrap().bounds();
+        assert_eq!(b.y, a.bottom(), "a linha {} começa onde a {} acaba", pair[1], pair[0]);
+    }
+}
+
+/// Um modelo novo, acrescentado depois que a lista já fez as linhas (o app monta um por tipo de
+/// item, quando aparece o primeiro), vale no `set_kind`.
+#[test]
+fn a_template_added_after_the_first_rows_becomes_a_template() {
+    let mut ui = Ui::new();
+    let (_, list) = scene(&mut ui, 20);
+    ui.layout();
+    ui.layout();
+    assert!(VirtualList::item(&ui, list, 1).is_some());
+    let other = ui.add(Panel::new(400.0, 80.0), list);
+    ui.set_name(other, "tplImagem").unwrap();
+    let label = ui.add(Label::new("imagem"), other);
+    ui.set_name(label, "lblImagem").unwrap();
+    VirtualList::set_kind(&mut ui, list, |i| if i % 2 == 1 { "tplImagem".into() } else { String::new() });
+    for _ in 0..2 {
+        ui.layout();
+        ui.tick();
+    }
+    ui.layout();
+    assert!(VirtualList::part_named(&ui, list, 1, "lblImagem").is_some(), "o item 1 é cópia do modelo novo");
+    assert!(VirtualList::part_named(&ui, list, 0, "lblTexto").is_some(), "o item 0 continua com o primeiro");
+    assert!(!ui.control(other).unwrap().visible(), "o modelo novo fica escondido, como os outros");
+}

@@ -723,10 +723,10 @@ impl CommandPalette {
     /// repetem embaixo); com texto, os que contêm a busca (sem acento e sem maiúscula). Os
     /// comandos ficam agrupados pela categoria, na ordem em que ela aparece no `items`.
     fn refresh(&mut self) {
-        let q = crate::autocomplete::fold(self.query.trim());
+        let q = crate::fold(self.query.trim());
         let filtering = self.filter && !q.is_empty();
         let fits = |c: &PaletteCommandRecord| {
-            !filtering || [&c.name, &c.description, &c.category].iter().any(|t| crate::autocomplete::fold(t).contains(&q))
+            !filtering || [&c.name, &c.description, &c.category].iter().any(|t| crate::fold(t).contains(&q))
         };
         let mut rows = Vec::new();
         let mut taken = vec![false; self.commands.len()];

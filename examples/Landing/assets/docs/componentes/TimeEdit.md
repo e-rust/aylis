@@ -6,6 +6,55 @@ Campo de hora: `time` é `14:30` (ou `14:30:15` com `seconds`). ↑/↓ e a roda
 
 **Paleta:** Additional · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
+## Exemplo: Aceitar só o horário de atendimento
+
+O `on_change` chega com a hora (`Option<Time>`); fora do horário de atendimento, o campo mostra o erro (`error`).
+
+O form:
+
+```json
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmTimeEditHours",
+    "caption": "Agendamento",
+    "width": 400,
+    "height": 160,
+    "padding": 16,
+    "children": [
+      {
+        "class": "TimeEdit",
+        "name": "tmHorario",
+        "increment": 15,
+        "on_change": "tm_horario_change",
+        "label": "Horário",
+        "height": 56,
+        "align": "top"
+      }
+    ]
+  }
+}
+```
+
+E o código dele:
+
+```rust
+use aylis::prelude::*;
+
+use crate::generated::FrmTimeEditHours;
+
+impl FrmTimeEditHours {
+    pub fn tm_horario_change(&mut self, ui: &mut Ui, _sender: crate::generated::TimeEdit, horario: Option<Time>) {
+        let erro = match horario {
+            Some(h) if !(8..18).contains(&h.hour()) => "Atendemos das 8h às 18h.",
+            _ => "",
+        };
+        self.tmHorario.set_error(ui, erro);
+    }
+}
+```
+
 ## Propriedades
 
 ### Aparência
@@ -39,6 +88,7 @@ Campo de hora: `time` é `14:30` (ou `14:30:15` com `seconds`). ↑/↓ e a roda
 | `spellcheck` | Corretor ortográfico | lógico | Sublinha as palavras erradas (o motor de texto da plataforma ou o do app); o clique direito numa delas mostra as correções. |
 | `autocomplete` | Completar sozinho | lógico | Completa a palavra enquanto digita: o resto aparece apagado depois do cursor e o Tab (ou a seta para a direita) aceita. |
 | `language` | Idioma | texto | Idioma da correção e das sugestões (`"pt-BR"`); vazio: o do sistema. |
+| `spell_provider` | Provedor do corretor | componente | O provedor do corretor (`SystemSpellChecker`, `WordListSpellChecker`, `HunspellSpellChecker`); vazio: o motor do sistema. |
 | `keyboard_suggestions` | Sugestões do teclado | lógico | Celular: a faixa de sugestões e a correção automática do teclado do sistema (desligue em códigos, logins, identificadores). |
 | `text_menu` | Menu de texto | lógico | O menu de texto padrão (Recortar, Copiar, Colar, Selecionar tudo) no botão direito e no toque longo, que no toque seleciona a palavra (com as alças para ajustar). Só abre quando nem o campo nem um pai tem `popup_menu`. Ligado por padrão. |
 

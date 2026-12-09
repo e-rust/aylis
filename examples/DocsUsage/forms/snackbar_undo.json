@@ -1,0 +1,35 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmSnackbarUndo",
+    "caption": "Caixa de entrada",
+    "width": 420,
+    "height": 320,
+    "padding": 16,
+    "children": [
+      {
+        "class": "Snackbar",
+        "name": "sbDesfazer",
+        "timeout": 5,
+        "on_action": "sb_desfazer_action"
+      },
+      {
+        "class": "Button",
+        "name": "btnArquivar",
+        "text": "Arquivar a selecionada",
+        "height": 40,
+        "align": "bottom",
+        "margins": [0, 8, 0, 0],
+        "on_click": "btn_arquivar_click"
+      },
+      {
+        "class": "ListBox",
+        "name": "lstMensagens",
+        "items": "Reunião às 10h;Fatura de dezembro;Boas-vindas",
+        "item_index": 0,
+        "align": "client"
+      }
+    ]
+  }
+}

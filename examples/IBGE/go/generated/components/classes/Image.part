@@ -14,6 +14,9 @@ func (c aylisImage) SetRadius(v float64) { c.Set("radius", v) }
 func (c aylisImage) Zoomable() bool { return asBool(c.Get("zoomable")) }
 func (c aylisImage) SetZoomable(v bool) { c.Set("zoomable", v) }
 
+func (c aylisImage) Animate() bool { return asBool(c.Get("animate")) }
+func (c aylisImage) SetAnimate(v bool) { c.Set("animate", v) }
+
 func (c aylisImage) Left() float64 { return asNumber(c.Get("left")) }
 func (c aylisImage) SetLeft(v float64) { c.Set("left", v) }
 
@@ -70,6 +73,15 @@ func (c aylisImage) SetDraggable(v bool) { c.Set("draggable", v) }
 
 func (c aylisImage) AcceptsDrops() bool { return asBool(c.Get("accepts_drops")) }
 func (c aylisImage) SetAcceptsDrops(v bool) { c.Set("accepts_drops", v) }
+
+func (c aylisImage) DropOutline() bool { return asBool(c.Get("drop_outline")) }
+func (c aylisImage) SetDropOutline(v bool) { c.Set("drop_outline", v) }
+
+func (c aylisImage) AcceptsFiles() bool { return asBool(c.Get("accepts_files")) }
+func (c aylisImage) SetAcceptsFiles(v bool) { c.Set("accepts_files", v) }
+
+func (c aylisImage) CapturesZoomWheel() bool { return asBool(c.Get("captures_zoom_wheel")) }
+func (c aylisImage) SetCapturesZoomWheel(v bool) { c.Set("captures_zoom_wheel", v) }
 
 func (c aylisImage) DragData() string { return asText(c.Get("drag_data")) }
 func (c aylisImage) SetDragData(v string) { c.Set("drag_data", v) }
@@ -130,6 +142,9 @@ func (c aylisImage) SetSelfAlign(v SelfAlign) { c.Set("self_align", string(v)) }
 
 func (c aylisImage) AutoSize() bool { return asBool(c.Get("auto_size")) }
 func (c aylisImage) SetAutoSize(v bool) { c.Set("auto_size", v) }
+
+func (c aylisImage) AutoWidth() bool { return asBool(c.Get("auto_width")) }
+func (c aylisImage) SetAutoWidth(v bool) { c.Set("auto_width", v) }
 
 func (c aylisImage) ColumnSpan() int64 { return int64(asNumber(c.Get("column_span"))) }
 func (c aylisImage) SetColumnSpan(v int64) { c.Set("column_span", v) }
@@ -209,6 +224,12 @@ func (c aylisImage) SetAccessibleName(v string) { c.Set("accessible_name", v) }
 func (c aylisImage) PopupMenu() *aylis.Component { return c.GetRef("popup_menu") }
 func (c aylisImage) SetPopupMenu(v aylis.Ref) { c.SetRef("popup_menu", v) }
 
+func (c aylisImage) HoverCard() *aylis.Component { return c.GetRef("hover_card") }
+func (c aylisImage) SetHoverCard(v aylis.Ref) { c.SetRef("hover_card", v) }
+
+func (c aylisImage) HoverDelay() float64 { return asNumber(c.Get("hover_delay")) }
+func (c aylisImage) SetHoverDelay(v float64) { c.Set("hover_delay", v) }
+
 func (c aylisImage) OnClick() string { return asText(c.Get("on_click")) }
 func (c aylisImage) SetOnClick(v string) { c.Set("on_click", v) }
 
@@ -265,3 +286,20 @@ func (c aylisImage) SetOnDragDrop(v string) { c.Set("on_drag_drop", v) }
 
 func (c aylisImage) OnDragEnd() string { return asText(c.Get("on_drag_end")) }
 func (c aylisImage) SetOnDragEnd(v string) { c.Set("on_drag_end", v) }
+
+func (c aylisImage) OnFilesEnter() string { return asText(c.Get("on_files_enter")) }
+func (c aylisImage) SetOnFilesEnter(v string) { c.Set("on_files_enter", v) }
+
+func (c aylisImage) OnFilesOver() string { return asText(c.Get("on_files_over")) }
+func (c aylisImage) SetOnFilesOver(v string) { c.Set("on_files_over", v) }
+
+func (c aylisImage) OnFilesLeave() string { return asText(c.Get("on_files_leave")) }
+func (c aylisImage) SetOnFilesLeave(v string) { c.Set("on_files_leave", v) }
+
+func (c aylisImage) OnFilesDrop() string { return asText(c.Get("on_files_drop")) }
+func (c aylisImage) SetOnFilesDrop(v string) { c.Set("on_files_drop", v) }
+func (c aylisImage) SetImageFile(path string) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "set_image_file", "args": []any{path}}) }
+func (c aylisImage) SetImageBytes(data string) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "set_image_bytes", "args": []any{data}}) }
+func (c aylisImage) DominantColor() aylis.Color { return aylis.ColorFromJSON(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "dominant_color", "args": []any{}})) }
+func (c aylisImage) ContentHeight(width float64) float64 { return asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "content_height", "args": []any{width}})) }
+func (c aylisImage) BeginDragFiles(paths []string) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "begin_drag_files", "args": []any{strings.Join(paths, ";")}}) }

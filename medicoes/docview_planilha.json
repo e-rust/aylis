@@ -1,0 +1,12 @@
+{
+  "como": "cargo run --release -p aylis-providers --example sheets_bench [linhas]: um XLSX gerado (8 colunas, título mesclado, cabeçalho formatado, faixas coloridas, larguras de coluna), lido pelo leitor de planilhas e aberto no DocViewer (leitura síncrona e primeira pintura). Antes: o leitor dentro do aylis-docview (só valores); depois: o provedor padrão CalamineSheets (valores, estilos, mescladas e larguras). Rodadas alternadas na mesma máquina, release.",
+  "200 mil linhas (8,9 MB)": {
+    "antes": { "leitura_ms": 807, "abrir_e_pintar_ms": 813 },
+    "depois": { "leitura_ms": 800, "abrir_e_pintar_ms": 804 }
+  },
+  "20 mil linhas": {
+    "antes": { "leitura_ms": 91, "abrir_e_pintar_ms": 91 },
+    "depois": { "leitura_ms": 81, "abrir_e_pintar_ms": 82 }
+  },
+  "nota": "A primeira versão do provedor custava 1100 ms nas 200 mil linhas: as mescladas pelo calamine (merge_cells_by_sheet_name) interpretam a aba inteira de novo (~380 ms). As mescladas e as larguras passaram a sair de uma descompactação só da aba (~56 ms), procurando o <mergeCells> depois do <sheetData>."
+}

@@ -1,0 +1,27 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmCalendarDelivery",
+    "caption": "Entrega",
+    "width": 360,
+    "height": 400,
+    "padding": 16,
+    "children": [
+      {
+        "class": "Label",
+        "name": "lblEntrega",
+        "text": "Escolha o dia da entrega",
+        "height": 24,
+        "align": "bottom",
+        "margins": [0, 8, 0, 0]
+      },
+      {
+        "class": "Calendar",
+        "name": "calEntrega",
+        "on_change": "cal_entrega_change",
+        "align": "client"
+      }
+    ]
+  }
+}

@@ -199,17 +199,9 @@ fn minimal(project: &Project, control: &Control, sink: Sink) -> Result<(Command,
                 // Visual C++: um .bat que prepara o ambiente e chama o cl, como o build.
                 let objs = out.join("obj");
                 std::fs::create_dir_all(&objs).map_err(|e| e.to_string())?;
-                let bat_path = |p: &Path| p.display().to_string().replace('%', "%%");
-                let list: Vec<String> = all.iter().map(|p| format!("\"{}\"", bat_path(p))).collect();
+                let bat_path = crate::hostlang::bat_path;
                 let inc: Vec<String> = includes.iter().map(|p| format!("/I\"{}\"", bat_path(p))).collect();
-                let script = format!(
-                    "@call \"{}\" >nul\r\ncl /nologo /std:c++17 /EHsc /utf-8 /Od {} {} /Fe:\"{}\" /Fo:\"{}/\"\r\n",
-                    bat_path(&tc.program),
-                    inc.join(" "),
-                    list.join(" "),
-                    bat_path(&program),
-                    bat_path(&objs)
-                );
+                let script = format!("@call \"{}\" >nul\r\n{}", bat_path(&tc.program), crate::hostlang::msvc_lines(&format!("/Od {}", inc.join(" ")), &all, &program, &objs));
                 let bat = out.join("compilar-testes.bat");
                 std::fs::write(&bat, script).map_err(|e| e.to_string())?;
                 // lint-allow: cmd-shell (o .bat é nosso: chama o vcvars do MSVC antes do cl)
@@ -251,7 +243,11 @@ fn minimal(project: &Project, control: &Control, sink: Sink) -> Result<(Command,
             if let Some(dir) = fpcunit.filter(|d| d.is_dir()) {
                 c.arg(format!("-Fu{}", dir.display()));
             }
-            c.arg("-gw3").arg("-Fusrc").arg("-Fusrc/forms").arg("-Futests").arg(format!("-Fu{}", clients.join("pascal").display()));
+            c.arg("-gw3");
+            for d in crate::hostlang::pascal_unit_dirs(&dir) {
+                c.arg(format!("-Fu{d}"));
+            }
+            c.arg("-Futests").arg(format!("-Fu{}", clients.join("pascal").display()));
             c.arg(format!("-FU{}", unit_dir.display())).arg(format!("-FE{}", out.display())).arg(&program);
             run_tool(&mut c, control, sink, LineKind::Tool)?;
             let exe = out.join(crate::env::exe("aylistests"));

@@ -232,5 +232,7 @@
   "sem a permissão do histórico de chamadas (pedida agora; tente de novo)": "no permission for the call log (requested now; try again)",
   "sem permissão para a câmera": "no permission for the camera",
   "tentativas esgotadas": "too many attempts",
-  "Não há saída de som: a ação segue sem tocar": "There is no sound output: the action continues without ringing"
+  "Não há saída de som: a ação segue sem tocar": "There is no sound output: the action continues without ringing",
+  "Digite para pesquisar": "Type to search",
+  "Nada encontrado": "Nothing found"
 }

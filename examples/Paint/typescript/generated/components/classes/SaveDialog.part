@@ -31,6 +31,12 @@ export class SaveDialog extends AylisComponent {
     set multiple(value: boolean) {
         this.setProp("multiple", value);
     }
+    get kind(): Promise<DialogKind> {
+        return this.getProp("kind") as Promise<any>;
+    }
+    set kind(value: DialogKind) {
+        this.setProp("kind", value);
+    }
     get onSelect(): Promise<string> {
         return this.getProp("on_select") as Promise<any>;
     }

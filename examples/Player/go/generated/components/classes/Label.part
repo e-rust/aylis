@@ -26,6 +26,9 @@ func (c aylisLabel) SetColor(v aylis.Color) { c.Set("color", v.JSON()) }
 func (c aylisLabel) Highlight() string { return asText(c.Get("highlight")) }
 func (c aylisLabel) SetHighlight(v string) { c.Set("highlight", v) }
 
+func (c aylisLabel) HighlightMode() HighlightMode { return HighlightMode(asText(c.Get("highlight_mode"))) }
+func (c aylisLabel) SetHighlightMode(v HighlightMode) { c.Set("highlight_mode", string(v)) }
+
 func (c aylisLabel) LetterSpacing() float64 { return asNumber(c.Get("letter_spacing")) }
 func (c aylisLabel) SetLetterSpacing(v float64) { c.Set("letter_spacing", v) }
 
@@ -46,6 +49,9 @@ func (c aylisLabel) SetLineHeight(v float64) { c.Set("line_height", v) }
 
 func (c aylisLabel) TextShadow() *aylis.Shadow { return aylis.ShadowFromJSON(c.Get("text_shadow")) }
 func (c aylisLabel) SetTextShadow(v *aylis.Shadow) { c.Set("text_shadow", v.JSON()) }
+
+func (c aylisLabel) MaxLines() int64 { return int64(asNumber(c.Get("max_lines"))) }
+func (c aylisLabel) SetMaxLines(v int64) { c.Set("max_lines", v) }
 
 func (c aylisLabel) FocusControl() *aylis.Component { return c.GetRef("focus_control") }
 func (c aylisLabel) SetFocusControl(v aylis.Ref) { c.SetRef("focus_control", v) }
@@ -107,6 +113,15 @@ func (c aylisLabel) SetDraggable(v bool) { c.Set("draggable", v) }
 func (c aylisLabel) AcceptsDrops() bool { return asBool(c.Get("accepts_drops")) }
 func (c aylisLabel) SetAcceptsDrops(v bool) { c.Set("accepts_drops", v) }
 
+func (c aylisLabel) DropOutline() bool { return asBool(c.Get("drop_outline")) }
+func (c aylisLabel) SetDropOutline(v bool) { c.Set("drop_outline", v) }
+
+func (c aylisLabel) AcceptsFiles() bool { return asBool(c.Get("accepts_files")) }
+func (c aylisLabel) SetAcceptsFiles(v bool) { c.Set("accepts_files", v) }
+
+func (c aylisLabel) CapturesZoomWheel() bool { return asBool(c.Get("captures_zoom_wheel")) }
+func (c aylisLabel) SetCapturesZoomWheel(v bool) { c.Set("captures_zoom_wheel", v) }
+
 func (c aylisLabel) DragData() string { return asText(c.Get("drag_data")) }
 func (c aylisLabel) SetDragData(v string) { c.Set("drag_data", v) }
 
@@ -166,6 +181,9 @@ func (c aylisLabel) SetSelfAlign(v SelfAlign) { c.Set("self_align", string(v)) }
 
 func (c aylisLabel) AutoSize() bool { return asBool(c.Get("auto_size")) }
 func (c aylisLabel) SetAutoSize(v bool) { c.Set("auto_size", v) }
+
+func (c aylisLabel) AutoWidth() bool { return asBool(c.Get("auto_width")) }
+func (c aylisLabel) SetAutoWidth(v bool) { c.Set("auto_width", v) }
 
 func (c aylisLabel) ColumnSpan() int64 { return int64(asNumber(c.Get("column_span"))) }
 func (c aylisLabel) SetColumnSpan(v int64) { c.Set("column_span", v) }
@@ -245,6 +263,12 @@ func (c aylisLabel) SetAccessibleName(v string) { c.Set("accessible_name", v) }
 func (c aylisLabel) PopupMenu() *aylis.Component { return c.GetRef("popup_menu") }
 func (c aylisLabel) SetPopupMenu(v aylis.Ref) { c.SetRef("popup_menu", v) }
 
+func (c aylisLabel) HoverCard() *aylis.Component { return c.GetRef("hover_card") }
+func (c aylisLabel) SetHoverCard(v aylis.Ref) { c.SetRef("hover_card", v) }
+
+func (c aylisLabel) HoverDelay() float64 { return asNumber(c.Get("hover_delay")) }
+func (c aylisLabel) SetHoverDelay(v float64) { c.Set("hover_delay", v) }
+
 func (c aylisLabel) OnClick() string { return asText(c.Get("on_click")) }
 func (c aylisLabel) SetOnClick(v string) { c.Set("on_click", v) }
 
@@ -301,5 +325,19 @@ func (c aylisLabel) SetOnDragDrop(v string) { c.Set("on_drag_drop", v) }
 
 func (c aylisLabel) OnDragEnd() string { return asText(c.Get("on_drag_end")) }
 func (c aylisLabel) SetOnDragEnd(v string) { c.Set("on_drag_end", v) }
+
+func (c aylisLabel) OnFilesEnter() string { return asText(c.Get("on_files_enter")) }
+func (c aylisLabel) SetOnFilesEnter(v string) { c.Set("on_files_enter", v) }
+
+func (c aylisLabel) OnFilesOver() string { return asText(c.Get("on_files_over")) }
+func (c aylisLabel) SetOnFilesOver(v string) { c.Set("on_files_over", v) }
+
+func (c aylisLabel) OnFilesLeave() string { return asText(c.Get("on_files_leave")) }
+func (c aylisLabel) SetOnFilesLeave(v string) { c.Set("on_files_leave", v) }
+
+func (c aylisLabel) OnFilesDrop() string { return asText(c.Get("on_files_drop")) }
+func (c aylisLabel) SetOnFilesDrop(v string) { c.Set("on_files_drop", v) }
 func (c aylisLabel) MinContentWidth() float64 { return asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "min_content_width", "args": []any{}})) }
 func (c aylisLabel) MaxContentWidth() float64 { return asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "max_content_width", "args": []any{}})) }
+func (c aylisLabel) ContentHeight(width float64) float64 { return asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "content_height", "args": []any{width}})) }
+func (c aylisLabel) BeginDragFiles(paths []string) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "begin_drag_files", "args": []any{strings.Join(paths, ";")}}) }

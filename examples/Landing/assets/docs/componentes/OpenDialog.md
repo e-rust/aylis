@@ -4,6 +4,78 @@ Escolher um arquivo para abrir (diálogo do sistema).
 
 **Paleta:** System · **componente não visual**
 
+## Exemplo: Escolher uma foto e mostrar
+
+O `execute` abre a caixa do sistema e volta na hora; o arquivo escolhido chega depois, no `on_select` (uma lista: com `multiple`, vários). A imagem mostra o arquivo pelo `set_image_file`.
+
+O form:
+
+```json
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmOpenDialogImage",
+    "caption": "Foto",
+    "width": 420,
+    "height": 360,
+    "padding": 16,
+    "children": [
+      {
+        "class": "OpenDialog",
+        "name": "dlgFoto",
+        "title": "Escolha a foto",
+        "filter": "Imagens|*.png;*.jpg;*.jpeg",
+        "on_select": "dlg_foto_select"
+      },
+      {
+        "class": "Button",
+        "name": "btnEscolher",
+        "text": "Escolher foto…",
+        "height": 40,
+        "align": "top",
+        "on_click": "btn_escolher_click"
+      },
+      {
+        "class": "Label",
+        "name": "lblArquivo",
+        "height": 24,
+        "align": "bottom",
+        "margins": [0, 8, 0, 0]
+      },
+      {
+        "class": "Image",
+        "name": "imgFoto",
+        "align": "client",
+        "margins": [0, 8, 0, 0]
+      }
+    ]
+  }
+}
+```
+
+E o código dele:
+
+```rust
+use aylis::prelude::*;
+
+use crate::generated::FrmOpenDialogImage;
+
+impl FrmOpenDialogImage {
+    pub fn btn_escolher_click(&mut self, ui: &mut Ui, _sender: crate::generated::Button) {
+        self.dlgFoto.execute(ui);
+    }
+
+    pub fn dlg_foto_select(&mut self, ui: &mut Ui, _sender: crate::generated::OpenDialog, arquivos: Vec<String>) -> Result<(), String> {
+        let Some(arquivo) = arquivos.first() else { return Ok(()) };
+        self.imgFoto.set_image_file(ui, arquivo)?;
+        let nome = std::path::Path::new(arquivo).file_name().map_or(arquivo.clone(), |n| n.to_string_lossy().to_string());
+        self.lblArquivo.set_text(ui, nome);
+        Ok(())
+    }
+}
+```
+
 ## Propriedades
 
 ### Aparência

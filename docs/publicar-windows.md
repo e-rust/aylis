@@ -159,7 +159,7 @@ O **carregador** do WebView2 já vai dentro do `.exe`: o `webview2-com` liga o
   criar o primeiro `WebView`, o app aponta para ela pela `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER`
   (quem já definiu a variável vale). Sem a pasta, o do Windows.
 
-O de versão fixa tem cerca de 420 MB (x64, 158.0.4370.33), **não se atualiza sozinho** (as
+O de versão fixa tem cerca de 420 MB (x64, 158.0.4370.61), **não se atualiza sozinho** (as
 correções de segurança chegam só quando o app publica de novo com a versão nova) e a Microsoft o
 documenta para ser levado junto do app ("Fixed Version distribution mode"), sob os termos de
 licença do runtime aceitos ao baixá-lo. Os cuidados da Microsoft: extrair com o `expand
@@ -167,8 +167,8 @@ licença do runtime aceitos ao baixá-lo. Os cuidados da Microsoft: extrair com 
 no **Windows 10**, a partir da versão 120, dar leitura às contas das apps em contêiner
 (`icacls <pasta> /grant *S-1-15-2-2:(OI)(CI)(RX)` e `*S-1-15-2-1`), o que o instalador do app tem
 de fazer. O pacote de ferramenta `webview2-fixed` (versão fixa e SHA-256 no
-`resources/packages.lock.json`) ainda espera o hash; até lá, a publicação diz como pôr a pasta à
-mão.
+`resources/packages.lock.json`) traz esse runtime, só o de x64: a publicação o instala na
+primeira vez e copia a pasta.
 
 ## Assinatura de código
 

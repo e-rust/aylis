@@ -120,7 +120,6 @@ fn each_class_function_registers_its_class() {
         ("RangeSlider", aylis::classes::RangeSlider),
         ("OtpInput", aylis::classes::OtpInput),
         ("SplitButton", aylis::classes::SplitButton),
-        ("AutoComplete", aylis::classes::AutoComplete),
         ("ColorPicker", aylis::classes::ColorPicker),
         ("ColorEdit", aylis::classes::ColorEdit),
         ("FileInput", aylis::classes::FileInput),
@@ -194,6 +193,9 @@ fn each_class_function_registers_its_class() {
         ("OleObject", aylis::classes::OleObject),
         ("WmiQuery", aylis::classes::WmiQuery),
         ("OfficeConverter", aylis::classes::OfficeConverter),
+        ("SystemSpellChecker", aylis::classes::SystemSpellChecker),
+        ("WordListSpellChecker", aylis::classes::WordListSpellChecker),
+        ("HunspellSpellChecker", aylis::classes::HunspellSpellChecker),
         ("Updater", aylis::classes::Updater),
         ("EmojiPicker", aylis::classes::EmojiPicker),
         ("MapView", aylis::classes::MapView),
@@ -226,6 +228,9 @@ fn each_class_function_registers_its_class() {
         ("MediaSession", aylis::classes::MediaSession),
         ("LoftyTagsProvider", aylis::classes::LoftyTagsProvider),
         ("DocViewer", aylis::classes::DocViewer),
+        ("HayroPdf", aylis::classes::HayroPdf),
+        ("CalamineSheets", aylis::classes::CalamineSheets),
+        ("OfficeText", aylis::classes::OfficeText),
         ("TrayIcon", aylis::classes::TrayIcon),
         ("Permissions", aylis::classes::Permissions),
         ("Biometrics", aylis::classes::Biometrics),
@@ -288,4 +293,16 @@ fn each_class_function_registers_its_class() {
         let names: Vec<&str> = ui.registry().iter().map(|c| c.name).collect();
         assert_eq!(names, [*name], "aylis::classes::{name} registra a classe errada");
     }
+}
+
+/// O app que só usa o `WakeAppAction` registra só ele, e o toque (`ringtone`) tem de tocar no
+/// desktop do mesmo jeito: o registro da classe instala o serviço do `aylis-media`.
+#[test]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+fn the_wake_app_action_alone_brings_the_ringtone() {
+    assert_eq!(aylis_build::feature_of("WakeAppAction"), Some("media"));
+    let mut ui = Ui::new();
+    assert!(ui.services_mut().ringtone.is_none());
+    aylis::classes::WakeAppAction(&mut ui);
+    assert!(ui.services_mut().ringtone.is_some(), "sem o toque, o `ringtone` sai mudo");
 }

@@ -15,8 +15,13 @@
 //! - [`WmiQuery`]: consultas e eventos do WMI (hardware, discos, processos), no Windows;
 //! - [`OfficeConverter`]: o provedor de documentos do `DocViewer` (o LibreOffice instalado
 //!   converte os do Office para PDF);
+//! - [`docs`] (features `docs-pdf`, `docs-sheets`, `docs-text`): os leitores padrão do
+//!   `DocViewer`, o `HayroPdf`, o `CalamineSheets` e o `OfficeText`;
 //! - `update` (feature `update`): a atualização do app publicado no Windows, com o
 //!   componente `Updater` (o manifesto, o SHA-256 e a assinatura do mesmo publicador).
+//! - [`spell`]: os provedores do corretor ortográfico dos campos (`spell_provider`): o
+//!   [`SystemSpellChecker`], o [`WordListSpellChecker`] e, com a feature `hunspell`, o
+//!   `HunspellSpellChecker` (o padrão no navegador);
 //! - `net` (features `http` e `websocket`): o `HttpClient` e o `WebSocketClient`, com os
 //!   provedores `AylisHttpProvider` e `AylisWebSocketProvider` (o ureq e o tungstenite, ou o
 //!   `fetch` e o `WebSocket` do navegador).
@@ -25,11 +30,13 @@
 
 mod barcode;
 pub mod barcodes;
+pub mod docs;
 mod export;
 #[cfg(any(feature = "http", feature = "websocket"))]
 pub mod net;
 pub mod ole;
 pub mod office;
+pub mod spell;
 #[cfg(feature = "update")]
 pub mod update;
 #[cfg(feature = "pdf")]
@@ -40,9 +47,19 @@ pub mod wmi;
 
 pub use barcode::{Barcode, AylisBarcodeProvider};
 pub use barcodes::BuiltinBarcodes;
+#[cfg(feature = "docs-sheets")]
+pub use docs::CalamineSheets;
+#[cfg(feature = "docs-pdf")]
+pub use docs::HayroPdf;
+#[cfg(feature = "docs-text")]
+pub use docs::OfficeText;
+pub use docs::install_documents;
 pub use export::{CsvProvider, Export, XlsxProvider};
 pub use ole::OleObject;
 pub use office::OfficeConverter;
+pub use spell::{SystemSpellChecker, WordListSpellChecker};
+#[cfg(feature = "hunspell")]
+pub use spell::HunspellSpellChecker;
 #[cfg(feature = "update")]
 pub use update::Updater;
 #[cfg(feature = "pdf")]
@@ -118,6 +135,19 @@ pub fn register(ui: &mut Ui) {
     }
     ui.register_class::<TileServerProvider>("Providers");
     ui.register_class::<OfficeConverter>("Providers");
+    ui.register_class::<SystemSpellChecker>("Providers");
+    ui.register_class::<WordListSpellChecker>("Providers");
+    #[cfg(feature = "hunspell")]
+    {
+        ui.register_class::<HunspellSpellChecker>("Providers");
+        // No navegador não há corretor do sistema que o app alcance: o padrão é o Hunspell,
+        // com o dicionário do idioma nos assets (`assets/dictionaries/pt_BR.aff` e `.dic`).
+        #[cfg(target_arch = "wasm32")]
+        if ui.services().text_assist.is_none() {
+            ui.services_mut().text_assist = Some(Box::new(spell::HunspellEngine::new(spell::DEFAULT_DICTIONARIES, "")));
+        }
+    }
+    docs::register_documents(ui);
     #[cfg(feature = "update")]
     ui.register_class::<Updater>("System");
     #[cfg(any(feature = "http", feature = "websocket"))]

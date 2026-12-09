@@ -107,6 +107,15 @@ func (c aylisScrollBox) SetDraggable(v bool) { c.Set("draggable", v) }
 func (c aylisScrollBox) AcceptsDrops() bool { return asBool(c.Get("accepts_drops")) }
 func (c aylisScrollBox) SetAcceptsDrops(v bool) { c.Set("accepts_drops", v) }
 
+func (c aylisScrollBox) DropOutline() bool { return asBool(c.Get("drop_outline")) }
+func (c aylisScrollBox) SetDropOutline(v bool) { c.Set("drop_outline", v) }
+
+func (c aylisScrollBox) AcceptsFiles() bool { return asBool(c.Get("accepts_files")) }
+func (c aylisScrollBox) SetAcceptsFiles(v bool) { c.Set("accepts_files", v) }
+
+func (c aylisScrollBox) CapturesZoomWheel() bool { return asBool(c.Get("captures_zoom_wheel")) }
+func (c aylisScrollBox) SetCapturesZoomWheel(v bool) { c.Set("captures_zoom_wheel", v) }
+
 func (c aylisScrollBox) DragData() string { return asText(c.Get("drag_data")) }
 func (c aylisScrollBox) SetDragData(v string) { c.Set("drag_data", v) }
 
@@ -166,6 +175,9 @@ func (c aylisScrollBox) SetSelfAlign(v SelfAlign) { c.Set("self_align", string(v
 
 func (c aylisScrollBox) AutoSize() bool { return asBool(c.Get("auto_size")) }
 func (c aylisScrollBox) SetAutoSize(v bool) { c.Set("auto_size", v) }
+
+func (c aylisScrollBox) AutoWidth() bool { return asBool(c.Get("auto_width")) }
+func (c aylisScrollBox) SetAutoWidth(v bool) { c.Set("auto_width", v) }
 
 func (c aylisScrollBox) ColumnSpan() int64 { return int64(asNumber(c.Get("column_span"))) }
 func (c aylisScrollBox) SetColumnSpan(v int64) { c.Set("column_span", v) }
@@ -245,6 +257,12 @@ func (c aylisScrollBox) SetAccessibleName(v string) { c.Set("accessible_name", v
 func (c aylisScrollBox) PopupMenu() *aylis.Component { return c.GetRef("popup_menu") }
 func (c aylisScrollBox) SetPopupMenu(v aylis.Ref) { c.SetRef("popup_menu", v) }
 
+func (c aylisScrollBox) HoverCard() *aylis.Component { return c.GetRef("hover_card") }
+func (c aylisScrollBox) SetHoverCard(v aylis.Ref) { c.SetRef("hover_card", v) }
+
+func (c aylisScrollBox) HoverDelay() float64 { return asNumber(c.Get("hover_delay")) }
+func (c aylisScrollBox) SetHoverDelay(v float64) { c.Set("hover_delay", v) }
+
 func (c aylisScrollBox) OnClick() string { return asText(c.Get("on_click")) }
 func (c aylisScrollBox) SetOnClick(v string) { c.Set("on_click", v) }
 
@@ -301,5 +319,19 @@ func (c aylisScrollBox) SetOnDragDrop(v string) { c.Set("on_drag_drop", v) }
 
 func (c aylisScrollBox) OnDragEnd() string { return asText(c.Get("on_drag_end")) }
 func (c aylisScrollBox) SetOnDragEnd(v string) { c.Set("on_drag_end", v) }
+
+func (c aylisScrollBox) OnFilesEnter() string { return asText(c.Get("on_files_enter")) }
+func (c aylisScrollBox) SetOnFilesEnter(v string) { c.Set("on_files_enter", v) }
+
+func (c aylisScrollBox) OnFilesOver() string { return asText(c.Get("on_files_over")) }
+func (c aylisScrollBox) SetOnFilesOver(v string) { c.Set("on_files_over", v) }
+
+func (c aylisScrollBox) OnFilesLeave() string { return asText(c.Get("on_files_leave")) }
+func (c aylisScrollBox) SetOnFilesLeave(v string) { c.Set("on_files_leave", v) }
+
+func (c aylisScrollBox) OnFilesDrop() string { return asText(c.Get("on_files_drop")) }
+func (c aylisScrollBox) SetOnFilesDrop(v string) { c.Set("on_files_drop", v) }
 func (c aylisScrollBox) ScrollTo(component aylis.Ref) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "scroll_to", "args": []any{component.ComponentID()}}) }
 func (c aylisScrollBox) VisibleComponents(list aylis.Ref, fully bool) string { return asText(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "visible_components", "args": []any{list.ComponentID(), fully}})) }
+func (c aylisScrollBox) ContentHeight(width float64) float64 { return asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "content_height", "args": []any{width}})) }
+func (c aylisScrollBox) BeginDragFiles(paths []string) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "begin_drag_files", "args": []any{strings.Join(paths, ";")}}) }

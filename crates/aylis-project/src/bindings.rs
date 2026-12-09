@@ -97,6 +97,10 @@ pub(crate) fn handler_signature(events: &[(String, String)]) -> Option<HandlerSi
     Some(HandlerSig { sender, arg: arg? })
 }
 
+/// Os registros de evento que o `aylis::prelude` não traz: vão pelo `aylis::controls`. O teste
+/// `every_event_record_resolves_in_rust` confere contra o prelude.
+const EVENT_RECORDS_OUTSIDE_PRELUDE: [&str; 4] = ["BluetoothDevice", "ChartClick", "MapMarkerMove", "MapPoint"];
+
 /// O tipo do que o evento leva, em Rust (`None`: o evento não leva nada).
 fn rust_event_ty(arg: &EventKind) -> Option<String> {
     let catalog = catalog();
@@ -108,7 +112,9 @@ fn rust_event_ty(arg: &EventKind) -> Option<String> {
         EventKind::Swipe => "aylis::prelude::SwipeEvent".into(),
         EventKind::Key => "aylis::prelude::KeyEvent".into(),
         EventKind::DateRange => "aylis::prelude::DateRange".into(),
-        // O registro de um evento (o texto com o JSON): a struct do framework, no prelude.
+        // O registro de um evento (o texto com o JSON): a struct do framework, no prelude; as
+        // que ficam fora dele, pelo `aylis::controls`.
+        EventKind::Value(Kind::Record(n)) if EVENT_RECORDS_OUTSIDE_PRELUDE.contains(&n.as_str()) => format!("aylis::controls::{n}"),
         EventKind::Value(Kind::Record(n)) => format!("aylis::prelude::{n}"),
         EventKind::Value(k) => rust_ty(k, &catalog.enums),
     })
@@ -569,18 +575,23 @@ struct FormModel {
     /// Cada `VirtualList` e as peças do modelo da linha dela (os componentes de dentro):
     /// o acesso tipado da linha (`lstMusicas_row(ui, i).lblTitulo`; decidido em 21/11).
     lists: Vec<(String, Vec<(String, Vec<String>)>)>,
+    /// A classe da raiz (`Form`, `DataModule`, `Frame`): o `sender` do `on_create` dela.
+    root: String,
 }
 
 /// O modelo de um form, lido do disco.
 fn form_model(project: &Project, entry: &crate::FormEntry, files: &mut crate::FormFiles) -> Result<FormModel, String> {
     {
-        let mut model = FormModel { name: entry.name.clone(), components: Vec::new(), module: crate::codegen::module_name(&entry.file), optional: BTreeSet::new(), lists: Vec::new() };
+        let mut model = FormModel { name: entry.name.clone(), components: Vec::new(), module: crate::codegen::module_name(&entry.file), optional: BTreeSet::new(), lists: Vec::new(), root: String::new() };
         let mut each: Vec<BTreeSet<String>> = Vec::new();
         for (_, layout) in project.read_entry_variants(entry, files)? {
             let doc: Value = serde_json::from_str(layout.trim_start_matches('\u{feff}')).map_err(|e| format!("{}: {e}", entry.file))?;
             let root = doc.get("root").unwrap_or(&doc);
             if let Some(name) = root.get("name").and_then(Value::as_str) {
                 model.name = name.to_string();
+            }
+            if let Some(class) = root.get("class").and_then(Value::as_str) {
+                model.root = class.split('.').next().unwrap_or(class).to_string();
             }
             let mut mine = Vec::new();
             for child in root.get("children").and_then(Value::as_array).into_iter().flatten() {
@@ -1065,6 +1076,8 @@ fn model_of(catalog: &Catalog, mut forms: Vec<FormModel>) -> Model {
     }
     let mut used: BTreeSet<String> = forms.iter().flat_map(|f| f.components.iter().map(|(_, c)| c.clone())).collect();
     used.insert("Form".into());
+    // A raiz de outra classe (o `DataModule`): o handler dela recebe o handle como `sender`.
+    used.extend(forms.iter().map(|f| f.root.clone()).filter(|c| catalog.has(c)));
     model_with(catalog, forms, used)
 }
 
@@ -1224,7 +1237,10 @@ fn generator(language: Language, m: &Model) -> Out {
 /// 37: o conjunto com tipo do framework (`Anchors`, `EmojiGroups`) lido pelo `PropType` dele, e
 /// não pelo `to_anchors` (01/12).
 /// 38: o `on_paste` virou evento-pergunta (o handler responde se cola) (01/12).
-const GENERATOR_VERSION: u32 = 39;
+/// 40: a subpasta do form se repete no código em TypeScript, C#, Java, C++ e Pascal (o
+/// registro importa da subpasta, e os fontes de antes vão uma vez para ela); no Python de
+/// subpasta, o acesso tipado vem do pacote de cima (`from ..components`) (09/12).
+const GENERATOR_VERSION: u32 = 40;
 
 /// Entre os pedaços de um arquivo (os laços do gerador), nos arquivos das linguagens que juntam.
 const SEP: &str = "\u{1e}\n";
@@ -1538,7 +1554,7 @@ pub fn generate_in(project: &Project, only: Option<&str>) -> Result<Vec<PathBuf>
     for entry in project.forms.iter().filter(|e| regenerated.contains(&e.name) || only.is_some_and(|o| e.name.eq_ignore_ascii_case(o))) {
         let source = crate::codegen::entry_source(project, entry);
         let Ok(text) = std::fs::read_to_string(&source) else { continue };
-        if let Some(new) = with_import(language, &text, &entry.name) {
+        if let Some(new) = with_import(language, &text, &entry.name, crate::codegen::code_folders(&entry.file).len()) {
             std::fs::write(&source, new).map_err(|e| format!("não consegui gravar {}: {e}", source.display()))?;
             written.push(source);
         }
@@ -1561,8 +1577,10 @@ fn python_sender_classes(text: &str) -> Vec<String> {
     out
 }
 
-/// O arquivo de eventos com a linha que traz a instância do form, se ainda não tem.
-fn with_import(language: Language, text: &str, form: &str) -> Option<String> {
+/// O arquivo de eventos com a linha que traz a instância do form, se ainda não tem. `depth`: as
+/// subpastas do form (no TypeScript e no C++, o caminho até o acesso tipado sobe por elas).
+fn with_import(language: Language, text: &str, form: &str, depth: usize) -> Option<String> {
+    let up = "../".repeat(depth);
     let insert_after = |text: &str, line_matches: &dyn Fn(&str) -> bool, new: &str| -> Option<String> {
         let mut lines: Vec<&str> = text.split('\n').collect();
         let at = lines.iter().rposition(|l| line_matches(l)).map_or(0, |i| i + 1);
@@ -1591,17 +1609,25 @@ fn with_import(language: Language, text: &str, form: &str) -> Option<String> {
                 all.push(form.to_string());
                 all.join(", ")
             };
-            if text.contains("from .components import") {
+            // Numa subpasta, o acesso tipado está no pacote de cima (`from ..components`).
+            let head = format!("from {}components import ", ".".repeat(depth + 1));
+            // O de antes num form de subpasta (`from .components`, que não existe no pacote
+            // dela e quebrava o import) passa a subir a pasta.
+            let original = text;
+            let fixed = if depth > 0 { text.replace("\nfrom .components import ", &format!("\n{head}")) } else { text.to_string() };
+            let text = fixed.as_str();
+            let only_fixed = || (text != original).then(|| text.to_string());
+            if text.contains(head.as_str()) {
                 // Só a linha no formato gerado; uma mudada pelo usuário fica como está.
                 let lines: Vec<&str> = text.split('\n').collect();
-                let at = lines.iter().position(|l| l.starts_with("from .components import ") && l.ends_with("  # noqa: E402"))?;
-                let current: Vec<String> = lines[at]["from .components import ".len()..lines[at].len() - "  # noqa: E402".len()].split(',').map(|s| s.trim().to_string()).collect();
+                let Some(at) = lines.iter().position(|l| l.starts_with(head.as_str()) && l.ends_with("  # noqa: E402")) else { return only_fixed() };
+                let current: Vec<String> = lines[at][head.len()..lines[at].len() - "  # noqa: E402".len()].split(',').map(|s| s.trim().to_string()).collect();
                 if classes.iter().all(|c| current.contains(c)) {
-                    return None;
+                    return only_fixed();
                 }
                 let mut wanted = current.clone();
                 wanted.extend(classes);
-                let line = format!("from .components import {}  # noqa: E402", names(&wanted));
+                let line = format!("{head}{}  # noqa: E402", names(&wanted));
                 let mut out: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
                 out[at] = line;
                 return Some(out.join("\n"));
@@ -1614,15 +1640,16 @@ fn with_import(language: Language, text: &str, form: &str) -> Option<String> {
             } else {
                 0
             };
-            let new = format!("\nfrom .components import {}  # noqa: E402", names(&classes));
+            let new = format!("\n{head}{}  # noqa: E402", names(&classes));
             lines.insert(end + 1, &new);
             Some(lines.join("\n"))
         }
         Language::TypeScript => {
-            if text.contains("./components.ts") {
+            if text.contains("/components.ts\"") {
                 return None;
             }
-            insert_after(text, &|l| l.starts_with("import "), &format!("import {{ {form} }} from \"./components.ts\";"))
+            let from = if depth == 0 { "./".to_string() } else { up };
+            insert_after(text, &|l| l.starts_with("import "), &format!("import {{ {form} }} from \"{from}components.ts\";"))
         }
         Language::CSharp => {
             if text.contains("using static App.Forms.Components;") {
@@ -1642,10 +1669,10 @@ fn with_import(language: Language, text: &str, form: &str) -> Option<String> {
             (out != text).then_some(out)
         }
         Language::Cpp => {
-            if text.contains("\"components.hpp\"") || text.contains("\"forms.hpp\"") {
+            if text.contains("components.hpp\"") || text.contains("forms.hpp\"") {
                 return None;
             }
-            insert_after(text, &|l| l.starts_with("#include "), "#include \"components.hpp\"")
+            insert_after(text, &|l| l.starts_with("#include "), &format!("#include \"{up}components.hpp\""))
         }
         Language::Pascal => {
             if text.to_lowercase().contains("ayliscomponents") {
@@ -5131,6 +5158,33 @@ fn pascal_records(records: &Records, order: &[String]) -> (String, String, Strin
 mod tests {
     use super::*;
 
+    /// Todo registro que um evento leva está no `aylis::prelude` ou na lista dos que vão pelo
+    /// `aylis::controls`: senão o esqueleto do handler não compila (o `Chart.on_click` usava
+    /// `aylis::prelude::ChartClick`).
+    #[test]
+    fn every_event_record_resolves_in_rust() {
+        let lib = include_str!("../../aylis/src/lib.rs");
+        let start = lib.find("pub mod prelude").expect("o prelude");
+        let prelude = &lib[start..];
+        let prelude = &prelude[..prelude.find("
+}
+").unwrap_or(prelude.len())];
+        let has = |name: &str| prelude.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w == name);
+        let catalog = catalog();
+        let mut missing = Vec::new();
+        for (class, props) in catalog.map.iter().filter(|(c, v)| !c.starts_with('$') && v.is_object()) {
+            for event in props.as_object().into_iter().flat_map(|o| o.keys()).filter(|k| k.starts_with("on_")) {
+                if let Some(EventKind::Value(Kind::Record(n))) = catalog.event_kind(class, event) {
+                    let listed = EVENT_RECORDS_OUTSIDE_PRELUDE.contains(&n.as_str());
+                    if has(&n) == listed {
+                        missing.push(format!("{class}.{event}: {n} (no prelude: {}, na lista: {listed})", has(&n)));
+                    }
+                }
+            }
+        }
+        assert!(missing.is_empty(), "{missing:#?}");
+    }
+
     /// O import do form em Python traz as classes das anotações dos handlers (sem ele, o
     /// servidor de linguagem marcava "undefined name 'Button'"); a linha mudada pelo usuário
     /// fica como está (21/11).
@@ -5138,16 +5192,25 @@ mod tests {
     fn the_python_import_brings_the_sender_classes() {
         let doc = "\"\"\"Eventos.\"\"\"\n";
         let handlers = "\n\ndef btnOk_click(aylis, sender: \"Button\"):\n    pass\n\n\ndef edtNome_change(aylis, sender: \"Edit\", value: str):\n    pass\n";
-        let new = with_import(Language::Python, &format!("{doc}{handlers}"), "frmCliente").unwrap();
+        let new = with_import(Language::Python, &format!("{doc}{handlers}"), "frmCliente", 0).unwrap();
         assert!(new.contains("from .components import Button, Edit, frmCliente  # noqa: E402"), "{new}");
         // Já com o import gerado: só acrescenta o que falta, e depois não mexe mais.
         let old = format!("{doc}\nfrom .components import frmCliente  # noqa: E402\n{handlers}");
-        let updated = with_import(Language::Python, &old, "frmCliente").unwrap();
+        let updated = with_import(Language::Python, &old, "frmCliente", 0).unwrap();
         assert!(updated.contains("from .components import Button, Edit, frmCliente  # noqa: E402"), "{updated}");
-        assert_eq!(with_import(Language::Python, &updated, "frmCliente"), None);
+        assert_eq!(with_import(Language::Python, &updated, "frmCliente", 0), None);
         // Mudada pelo usuário: fica.
         let mine = format!("{doc}\nfrom .components import frmCliente as janela\n{handlers}");
-        assert_eq!(with_import(Language::Python, &mine, "frmCliente"), None);
+        assert_eq!(with_import(Language::Python, &mine, "frmCliente", 0), None);
+        // Num form de subpasta, o acesso tipado está no pacote de cima; o import de antes, que
+        // não achava o `components` no pacote da subpasta, passa a subir a pasta.
+        let sub = with_import(Language::Python, &format!("{doc}{handlers}"), "frmCliente", 1).unwrap();
+        assert!(sub.contains("\nfrom ..components import Button, Edit, frmCliente  # noqa: E402"), "{sub}");
+        assert_eq!(with_import(Language::Python, &old, "frmCliente", 1).as_deref(), Some(updated.replace("from .components", "from ..components").as_str()));
+        assert_eq!(with_import(Language::Python, &sub, "frmCliente", 1), None);
+        // Num form de subpasta, o TypeScript e o C++ também sobem a pasta.
+        assert!(with_import(Language::TypeScript, "import type { Aylis } from \"../../aylis.ts\";\n", "frmX", 1).unwrap().contains("import { frmX } from \"../components.ts\";"));
+        assert!(with_import(Language::Cpp, "#include \"../../aylis.hpp\"\n", "frmX", 2).unwrap().contains("#include \"../../components.hpp\""));
     }
 
     /// Os registros tipados em Rust: a cor e a medida sem valor são `None` (e ficam fora do

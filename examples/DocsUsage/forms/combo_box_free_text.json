@@ -1,0 +1,31 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmComboBoxFreeText",
+    "caption": "Categoria",
+    "width": 400,
+    "height": 180,
+    "padding": 16,
+    "children": [
+      {
+        "class": "ComboBox",
+        "name": "cmbCategoria",
+        "items": "Alimentos;Bebidas;Limpeza;Papelaria",
+        "label": "Categoria",
+        "search": "always",
+        "free_text": true,
+        "on_change": "cmb_categoria_change",
+        "height": 56,
+        "align": "top"
+      },
+      {
+        "class": "Label",
+        "name": "lblCategoria",
+        "height": 28,
+        "align": "top",
+        "margins": [0, 12, 0, 0]
+      }
+    ]
+  }
+}

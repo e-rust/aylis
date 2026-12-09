@@ -86,6 +86,15 @@ func (c aylisPaintCanvas) SetDraggable(v bool) { c.Set("draggable", v) }
 func (c aylisPaintCanvas) AcceptsDrops() bool { return asBool(c.Get("accepts_drops")) }
 func (c aylisPaintCanvas) SetAcceptsDrops(v bool) { c.Set("accepts_drops", v) }
 
+func (c aylisPaintCanvas) DropOutline() bool { return asBool(c.Get("drop_outline")) }
+func (c aylisPaintCanvas) SetDropOutline(v bool) { c.Set("drop_outline", v) }
+
+func (c aylisPaintCanvas) AcceptsFiles() bool { return asBool(c.Get("accepts_files")) }
+func (c aylisPaintCanvas) SetAcceptsFiles(v bool) { c.Set("accepts_files", v) }
+
+func (c aylisPaintCanvas) CapturesZoomWheel() bool { return asBool(c.Get("captures_zoom_wheel")) }
+func (c aylisPaintCanvas) SetCapturesZoomWheel(v bool) { c.Set("captures_zoom_wheel", v) }
+
 func (c aylisPaintCanvas) DragData() string { return asText(c.Get("drag_data")) }
 func (c aylisPaintCanvas) SetDragData(v string) { c.Set("drag_data", v) }
 
@@ -145,6 +154,9 @@ func (c aylisPaintCanvas) SetSelfAlign(v SelfAlign) { c.Set("self_align", string
 
 func (c aylisPaintCanvas) AutoSize() bool { return asBool(c.Get("auto_size")) }
 func (c aylisPaintCanvas) SetAutoSize(v bool) { c.Set("auto_size", v) }
+
+func (c aylisPaintCanvas) AutoWidth() bool { return asBool(c.Get("auto_width")) }
+func (c aylisPaintCanvas) SetAutoWidth(v bool) { c.Set("auto_width", v) }
 
 func (c aylisPaintCanvas) ColumnSpan() int64 { return int64(asNumber(c.Get("column_span"))) }
 func (c aylisPaintCanvas) SetColumnSpan(v int64) { c.Set("column_span", v) }
@@ -224,6 +236,12 @@ func (c aylisPaintCanvas) SetAccessibleName(v string) { c.Set("accessible_name",
 func (c aylisPaintCanvas) PopupMenu() *aylis.Component { return c.GetRef("popup_menu") }
 func (c aylisPaintCanvas) SetPopupMenu(v aylis.Ref) { c.SetRef("popup_menu", v) }
 
+func (c aylisPaintCanvas) HoverCard() *aylis.Component { return c.GetRef("hover_card") }
+func (c aylisPaintCanvas) SetHoverCard(v aylis.Ref) { c.SetRef("hover_card", v) }
+
+func (c aylisPaintCanvas) HoverDelay() float64 { return asNumber(c.Get("hover_delay")) }
+func (c aylisPaintCanvas) SetHoverDelay(v float64) { c.Set("hover_delay", v) }
+
 func (c aylisPaintCanvas) OnClick() string { return asText(c.Get("on_click")) }
 func (c aylisPaintCanvas) SetOnClick(v string) { c.Set("on_click", v) }
 
@@ -280,6 +298,18 @@ func (c aylisPaintCanvas) SetOnDragDrop(v string) { c.Set("on_drag_drop", v) }
 
 func (c aylisPaintCanvas) OnDragEnd() string { return asText(c.Get("on_drag_end")) }
 func (c aylisPaintCanvas) SetOnDragEnd(v string) { c.Set("on_drag_end", v) }
+
+func (c aylisPaintCanvas) OnFilesEnter() string { return asText(c.Get("on_files_enter")) }
+func (c aylisPaintCanvas) SetOnFilesEnter(v string) { c.Set("on_files_enter", v) }
+
+func (c aylisPaintCanvas) OnFilesOver() string { return asText(c.Get("on_files_over")) }
+func (c aylisPaintCanvas) SetOnFilesOver(v string) { c.Set("on_files_over", v) }
+
+func (c aylisPaintCanvas) OnFilesLeave() string { return asText(c.Get("on_files_leave")) }
+func (c aylisPaintCanvas) SetOnFilesLeave(v string) { c.Set("on_files_leave", v) }
+
+func (c aylisPaintCanvas) OnFilesDrop() string { return asText(c.Get("on_files_drop")) }
+func (c aylisPaintCanvas) SetOnFilesDrop(v string) { c.Set("on_files_drop", v) }
 func (c aylisPaintCanvas) Undo() bool { return asBool(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "undo", "args": []any{}})) }
 func (c aylisPaintCanvas) Redo() bool { return asBool(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "redo", "args": []any{}})) }
 func (c aylisPaintCanvas) CanUndo() bool { return asBool(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "can_undo", "args": []any{}})) }
@@ -298,4 +328,8 @@ func (c aylisPaintCanvas) Cut() bool { return asBool(askCmd(c.App, "invoke", ayl
 func (c aylisPaintCanvas) Paste() bool { return asBool(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "paste", "args": []any{}})) }
 func (c aylisPaintCanvas) Delete() bool { return asBool(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "delete", "args": []any{}})) }
 func (c aylisPaintCanvas) Deselect() bool { return asBool(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "deselect", "args": []any{}})) }
+func (c aylisPaintCanvas) DrawText(x int64, y int64, text string) bool { return asBool(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "draw_text", "args": []any{x, y, text}})) }
+func (c aylisPaintCanvas) CommitText() bool { return asBool(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "commit_text", "args": []any{}})) }
 func (c aylisPaintCanvas) SetFocus() { c.App.Send("focus", aylis.M{"target": c.ID}) }
+func (c aylisPaintCanvas) ContentHeight(width float64) float64 { return asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "content_height", "args": []any{width}})) }
+func (c aylisPaintCanvas) BeginDragFiles(paths []string) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "begin_drag_files", "args": []any{strings.Join(paths, ";")}}) }

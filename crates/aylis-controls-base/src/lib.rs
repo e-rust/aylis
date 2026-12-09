@@ -7,7 +7,6 @@
 //! Toda a aparência vem do tema (estilo com o nome da classe); propriedades da instância
 //! como `fill` ou `color`, quando definidas, ganham do tema.
 
-mod autocomplete;
 mod basic;
 pub mod docking;
 mod mnemonic;
@@ -72,7 +71,9 @@ mod screen_layout;
 mod toggles;
 mod widgets;
 
-pub use autocomplete::{AutoComplete, fold};
+/// O texto para comparar numa busca, sem acento e sem maiúscula (o [`aylis_core::text::fold`],
+/// que diz o que cobre).
+pub use aylis_core::text::fold;
 pub use basic::{
     BorderStyle, Button, CloseAction, CursorConfine, Form, FullScreenMode, KeepAwake, WindowCorners, WindowShape, FormPosition, Frame, IconPosition, Label, Layout, Panel, ProgressBar, Rectangle, TOPMOST_LOST, TopmostLost, WindowState, find_matches, highlight_ranges, HighlightMode, markup_plain, markup_runs, markup_spans, MarkupSpan,
     window_state_commands,
@@ -81,7 +82,7 @@ pub use chips::{Chip, ChipGroup, OtpInput, RangeSlider, Rating, SplitButton};
 pub use clipboard::Clipboard;
 pub use clock::TimePicker;
 pub use color::{ColorEdit, ColorPicker};
-pub use combo::{ComboArrow, ComboBox};
+pub use combo::{ComboArrow, ComboBox, ComboSearch, search_items};
 pub use feedback::{ActionSheet, action_sheet, EmptyState, Pagination, ProgressCircle, SkeletonLoader, SnackAction, Snackbar, Stepper, Timeline, snackbar};
 pub use files::{FileDropZone, FileInput};
 pub use grid::{Divider, FlowLayout, GridLayout};

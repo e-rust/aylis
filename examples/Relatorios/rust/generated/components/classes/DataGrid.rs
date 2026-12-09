@@ -31,6 +31,12 @@ impl DataGrid {
     pub fn set_data_source(self, ui: &mut Ui, value: impl Into<handles::Ref>) {
         handles::write(ui, self.id, "data_source", Into::<handles::Ref>::into(value))
     }
+    pub fn images(self, ui: &Ui) -> Option<ComponentId> {
+        handles::read_ref(ui, self.id, "images")
+    }
+    pub fn set_images(self, ui: &mut Ui, value: impl Into<handles::Ref>) {
+        handles::write(ui, self.id, "images", Into::<handles::Ref>::into(value))
+    }
     pub fn columns(self, ui: &Ui) -> Vec<ColumnSpec> {
         ColumnSpec::list_from_text(&handles::text(ui, handles::read(ui, self.id, "columns")))
     }
@@ -115,6 +121,18 @@ impl DataGrid {
     pub fn set_horizontal_wheel(self, ui: &mut Ui, value: aylis::prelude::HorizontalWheel) {
         handles::write(ui, self.id, "horizontal_wheel", PropValue::enum_value(value))
     }
+    pub fn empty_text(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "empty_text"))
+    }
+    pub fn set_empty_text(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "empty_text", Into::<String>::into(value))
+    }
+    pub fn frame(self, ui: &Ui) -> bool {
+        handles::read(ui, self.id, "frame").and_then(|v| v.to_bool().ok()).unwrap_or_default()
+    }
+    pub fn set_frame(self, ui: &mut Ui, value: bool) {
+        handles::write(ui, self.id, "frame", value)
+    }
     pub fn on_error(self, ui: &Ui) -> String {
         handles::text(ui, handles::read(ui, self.id, "on_error"))
     }
@@ -182,7 +200,7 @@ impl DataGrid {
         handles::write(ui, self.id, "align", PropValue::enum_value(value))
     }
     pub fn anchors(self, ui: &Ui) -> aylis::prelude::Anchors {
-        handles::read(ui, self.id, "anchors").and_then(|v| v.to_anchors().ok()).unwrap_or_default()
+        handles::read(ui, self.id, "anchors").and_then(|v| <aylis::prelude::Anchors as aylis::core::prop::PropType>::from_value(v).ok()).unwrap_or_default()
     }
     pub fn set_anchors(self, ui: &mut Ui, value: aylis::prelude::Anchors) {
         handles::write(ui, self.id, "anchors", PropValue::from(value))
@@ -264,6 +282,24 @@ impl DataGrid {
     }
     pub fn set_accepts_drops(self, ui: &mut Ui, value: bool) {
         handles::write(ui, self.id, "accepts_drops", value)
+    }
+    pub fn drop_outline(self, ui: &Ui) -> bool {
+        handles::read(ui, self.id, "drop_outline").and_then(|v| v.to_bool().ok()).unwrap_or_default()
+    }
+    pub fn set_drop_outline(self, ui: &mut Ui, value: bool) {
+        handles::write(ui, self.id, "drop_outline", value)
+    }
+    pub fn accepts_files(self, ui: &Ui) -> bool {
+        handles::read(ui, self.id, "accepts_files").and_then(|v| v.to_bool().ok()).unwrap_or_default()
+    }
+    pub fn set_accepts_files(self, ui: &mut Ui, value: bool) {
+        handles::write(ui, self.id, "accepts_files", value)
+    }
+    pub fn captures_zoom_wheel(self, ui: &Ui) -> bool {
+        handles::read(ui, self.id, "captures_zoom_wheel").and_then(|v| v.to_bool().ok()).unwrap_or_default()
+    }
+    pub fn set_captures_zoom_wheel(self, ui: &mut Ui, value: bool) {
+        handles::write(ui, self.id, "captures_zoom_wheel", value)
     }
     pub fn drag_data(self, ui: &Ui) -> String {
         handles::text(ui, handles::read(ui, self.id, "drag_data"))
@@ -385,6 +421,12 @@ impl DataGrid {
     pub fn set_auto_size(self, ui: &mut Ui, value: bool) {
         handles::write(ui, self.id, "auto_size", value)
     }
+    pub fn auto_width(self, ui: &Ui) -> bool {
+        handles::read(ui, self.id, "auto_width").and_then(|v| v.to_bool().ok()).unwrap_or_default()
+    }
+    pub fn set_auto_width(self, ui: &mut Ui, value: bool) {
+        handles::write(ui, self.id, "auto_width", value)
+    }
     pub fn column_span(self, ui: &Ui) -> i64 {
         handles::read(ui, self.id, "column_span").and_then(|v| v.to_i64().ok()).unwrap_or_default()
     }
@@ -487,10 +529,10 @@ impl DataGrid {
     pub fn set_font_size(self, ui: &mut Ui, value: f64) {
         handles::write(ui, self.id, "font_size", value)
     }
-    pub fn font_weight(self, ui: &Ui) -> FontWeight {
-        handles::read_enum::<FontWeight>(ui, self.id, "font_weight")
+    pub fn font_weight(self, ui: &Ui) -> Option<aylis::prelude::FontWeight> {
+        handles::read_enum::<Option<aylis::prelude::FontWeight>>(ui, self.id, "font_weight")
     }
-    pub fn set_font_weight(self, ui: &mut Ui, value: FontWeight) {
+    pub fn set_font_weight(self, ui: &mut Ui, value: Option<aylis::prelude::FontWeight>) {
         handles::write(ui, self.id, "font_weight", PropValue::enum_value(value))
     }
     pub fn font_italic(self, ui: &Ui) -> bool {
@@ -540,6 +582,18 @@ impl DataGrid {
     }
     pub fn set_popup_menu(self, ui: &mut Ui, value: impl Into<handles::Ref>) {
         handles::write(ui, self.id, "popup_menu", Into::<handles::Ref>::into(value))
+    }
+    pub fn hover_card(self, ui: &Ui) -> Option<ComponentId> {
+        handles::read_ref(ui, self.id, "hover_card")
+    }
+    pub fn set_hover_card(self, ui: &mut Ui, value: impl Into<handles::Ref>) {
+        handles::write(ui, self.id, "hover_card", Into::<handles::Ref>::into(value))
+    }
+    pub fn hover_delay(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "hover_delay").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_hover_delay(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "hover_delay", value)
     }
     pub fn on_click(self, ui: &Ui) -> String {
         handles::text(ui, handles::read(ui, self.id, "on_click"))
@@ -655,7 +709,46 @@ impl DataGrid {
     pub fn set_on_drag_end(self, ui: &mut Ui, value: impl Into<String>) {
         handles::write(ui, self.id, "on_drag_end", Into::<String>::into(value))
     }
+    pub fn on_files_enter(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "on_files_enter"))
+    }
+    pub fn set_on_files_enter(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "on_files_enter", Into::<String>::into(value))
+    }
+    pub fn on_files_over(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "on_files_over"))
+    }
+    pub fn set_on_files_over(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "on_files_over", Into::<String>::into(value))
+    }
+    pub fn on_files_leave(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "on_files_leave"))
+    }
+    pub fn set_on_files_leave(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "on_files_leave", Into::<String>::into(value))
+    }
+    pub fn on_files_drop(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "on_files_drop"))
+    }
+    pub fn set_on_files_drop(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "on_files_drop", Into::<String>::into(value))
+    }
+    pub fn row_at(self, ui: &mut Ui, y: f64) -> Result<i64, String> {
+        let v = handles::try_call(ui, self.id, "row_at", &[y.into()])?;
+        Ok(v.to_i64().unwrap_or_default())
+    }
+    pub fn value_at(self, ui: &mut Ui, row: i64, field: &str) -> Result<String, String> {
+        let v = handles::try_call(ui, self.id, "value_at", &[row.into(), PropValue::String(field.to_string())])?;
+        Ok(handles::text(ui, Some(v)))
+    }
     pub fn set_focus(self, ui: &mut Ui) -> bool {
         ui.set_focus(self.id)
+    }
+    pub fn content_height(self, ui: &mut Ui, width: f64) -> Result<f64, String> {
+        let v = handles::try_call(ui, self.id, "content_height", &[width.into()])?;
+        Ok(v.to_f64().unwrap_or_default())
+    }
+    pub fn begin_drag_files(self, ui: &mut Ui, paths: &[&str]) -> Result<(), String> {
+        handles::try_call(ui, self.id, "begin_drag_files", &[handles::list_value(paths)]).map(|_| ())
     }
 }

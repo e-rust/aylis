@@ -68,6 +68,15 @@ func (c aylisCircle) SetDraggable(v bool) { c.Set("draggable", v) }
 func (c aylisCircle) AcceptsDrops() bool { return asBool(c.Get("accepts_drops")) }
 func (c aylisCircle) SetAcceptsDrops(v bool) { c.Set("accepts_drops", v) }
 
+func (c aylisCircle) DropOutline() bool { return asBool(c.Get("drop_outline")) }
+func (c aylisCircle) SetDropOutline(v bool) { c.Set("drop_outline", v) }
+
+func (c aylisCircle) AcceptsFiles() bool { return asBool(c.Get("accepts_files")) }
+func (c aylisCircle) SetAcceptsFiles(v bool) { c.Set("accepts_files", v) }
+
+func (c aylisCircle) CapturesZoomWheel() bool { return asBool(c.Get("captures_zoom_wheel")) }
+func (c aylisCircle) SetCapturesZoomWheel(v bool) { c.Set("captures_zoom_wheel", v) }
+
 func (c aylisCircle) DragData() string { return asText(c.Get("drag_data")) }
 func (c aylisCircle) SetDragData(v string) { c.Set("drag_data", v) }
 
@@ -127,6 +136,9 @@ func (c aylisCircle) SetSelfAlign(v SelfAlign) { c.Set("self_align", string(v)) 
 
 func (c aylisCircle) AutoSize() bool { return asBool(c.Get("auto_size")) }
 func (c aylisCircle) SetAutoSize(v bool) { c.Set("auto_size", v) }
+
+func (c aylisCircle) AutoWidth() bool { return asBool(c.Get("auto_width")) }
+func (c aylisCircle) SetAutoWidth(v bool) { c.Set("auto_width", v) }
 
 func (c aylisCircle) ColumnSpan() int64 { return int64(asNumber(c.Get("column_span"))) }
 func (c aylisCircle) SetColumnSpan(v int64) { c.Set("column_span", v) }
@@ -203,6 +215,12 @@ func (c aylisCircle) SetAccessibleName(v string) { c.Set("accessible_name", v) }
 func (c aylisCircle) PopupMenu() *aylis.Component { return c.GetRef("popup_menu") }
 func (c aylisCircle) SetPopupMenu(v aylis.Ref) { c.SetRef("popup_menu", v) }
 
+func (c aylisCircle) HoverCard() *aylis.Component { return c.GetRef("hover_card") }
+func (c aylisCircle) SetHoverCard(v aylis.Ref) { c.SetRef("hover_card", v) }
+
+func (c aylisCircle) HoverDelay() float64 { return asNumber(c.Get("hover_delay")) }
+func (c aylisCircle) SetHoverDelay(v float64) { c.Set("hover_delay", v) }
+
 func (c aylisCircle) OnClick() string { return asText(c.Get("on_click")) }
 func (c aylisCircle) SetOnClick(v string) { c.Set("on_click", v) }
 
@@ -259,3 +277,17 @@ func (c aylisCircle) SetOnDragDrop(v string) { c.Set("on_drag_drop", v) }
 
 func (c aylisCircle) OnDragEnd() string { return asText(c.Get("on_drag_end")) }
 func (c aylisCircle) SetOnDragEnd(v string) { c.Set("on_drag_end", v) }
+
+func (c aylisCircle) OnFilesEnter() string { return asText(c.Get("on_files_enter")) }
+func (c aylisCircle) SetOnFilesEnter(v string) { c.Set("on_files_enter", v) }
+
+func (c aylisCircle) OnFilesOver() string { return asText(c.Get("on_files_over")) }
+func (c aylisCircle) SetOnFilesOver(v string) { c.Set("on_files_over", v) }
+
+func (c aylisCircle) OnFilesLeave() string { return asText(c.Get("on_files_leave")) }
+func (c aylisCircle) SetOnFilesLeave(v string) { c.Set("on_files_leave", v) }
+
+func (c aylisCircle) OnFilesDrop() string { return asText(c.Get("on_files_drop")) }
+func (c aylisCircle) SetOnFilesDrop(v string) { c.Set("on_files_drop", v) }
+func (c aylisCircle) ContentHeight(width float64) float64 { return asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "content_height", "args": []any{width}})) }
+func (c aylisCircle) BeginDragFiles(paths []string) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "begin_drag_files", "args": []any{strings.Join(paths, ";")}}) }

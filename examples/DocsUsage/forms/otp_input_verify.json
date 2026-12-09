@@ -1,0 +1,34 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmOtpInputVerify",
+    "caption": "Confirmação",
+    "width": 400,
+    "height": 200,
+    "padding": 16,
+    "children": [
+      {
+        "class": "Label",
+        "name": "lblInstrucao",
+        "text": "Digite o código que enviamos por SMS",
+        "height": 28,
+        "align": "top"
+      },
+      {
+        "class": "OtpInput",
+        "name": "otpCodigo",
+        "on_complete": "otp_codigo_complete",
+        "align": "top",
+        "margins": [0, 8, 0, 0]
+      },
+      {
+        "class": "Label",
+        "name": "lblResultado",
+        "height": 28,
+        "align": "top",
+        "margins": [0, 8, 0, 0]
+      }
+    ]
+  }
+}

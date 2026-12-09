@@ -6,6 +6,75 @@ Campo de texto de várias linhas: observações, descrições, código. Rola, qu
 
 **Paleta:** Standard · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
+## Exemplo: Contar caracteres e linhas e acrescentar uma linha
+
+O `on_change` chega com o texto inteiro; o rótulo mostra quanto falta do `max_length`. O botão acrescenta uma linha no fim pelo método `add_line` (os métodos devolvem `Result`, e o `?` repassa a falha).
+
+O form:
+
+```json
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmMemoCounter",
+    "caption": "Observações",
+    "width": 420,
+    "height": 300,
+    "padding": 16,
+    "children": [
+      {
+        "class": "Button",
+        "name": "btnConferido",
+        "text": "Acrescentar \"Conferido\"",
+        "height": 36,
+        "align": "bottom",
+        "margins": [0, 8, 0, 0],
+        "on_click": "btn_conferido_click"
+      },
+      {
+        "class": "Label",
+        "name": "lblContagem",
+        "text": "0/200 caracteres",
+        "height": 24,
+        "align": "bottom",
+        "margins": [0, 8, 0, 0]
+      },
+      {
+        "class": "Memo",
+        "name": "mmoObservacoes",
+        "placeholder": "Observações do pedido",
+        "max_length": 200,
+        "wrap": true,
+        "on_change": "mmo_observacoes_change",
+        "align": "client"
+      }
+    ]
+  }
+}
+```
+
+E o código dele:
+
+```rust
+use aylis::prelude::*;
+
+use crate::generated::FrmMemoCounter;
+
+impl FrmMemoCounter {
+    pub fn mmo_observacoes_change(&mut self, ui: &mut Ui, _sender: crate::generated::Memo, texto: String) -> Result<(), String> {
+        let limite = self.mmoObservacoes.max_length(ui);
+        let linhas = self.mmoObservacoes.line_count(ui)?;
+        self.lblContagem.set_text(ui, format!("{}/{limite} caracteres · {linhas} linha(s)", texto.chars().count()));
+        Ok(())
+    }
+
+    pub fn btn_conferido_click(&mut self, ui: &mut Ui, _sender: crate::generated::Button) -> Result<(), String> {
+        self.mmoObservacoes.add_line(ui, "Conferido.")
+    }
+}
+```
+
 ## Propriedades
 
 ### Aparência
@@ -30,6 +99,7 @@ Campo de texto de várias linhas: observações, descrições, código. Rola, qu
 | `spellcheck` | Corretor ortográfico | lógico | Sublinha as palavras erradas; o clique direito numa delas mostra as correções. |
 | `autocomplete` | Completar sozinho | lógico | Completa a palavra enquanto digita (Tab ou seta para a direita aceita). |
 | `language` | Idioma | texto | Idioma da correção e das sugestões; vazio: o do sistema. |
+| `spell_provider` | Provedor do corretor | componente | O provedor do corretor (`SystemSpellChecker`, `WordListSpellChecker`, `HunspellSpellChecker`); vazio: o motor do sistema. |
 | `keyboard_suggestions` | Sugestões do teclado | lógico | Celular: a faixa de sugestões e a correção automática do teclado do sistema (desligue em códigos, logins, identificadores). |
 | `text_menu` | Menu de texto | lógico | O menu de texto padrão (Recortar, Copiar, Colar, Selecionar tudo) no botão direito e no toque longo, que no toque seleciona a palavra (com as alças para ajustar). Só abre quando nem o campo nem um pai tem `popup_menu`. Ligado por padrão. |
 | `suggest_triggers` | Gatilhos de sugestão | texto | Os caracteres que, no começo de uma palavra, pedem sugestões ao app (`@#`, por exemplo): o `on_suggest` leva o trecho do gatilho até o cursor, e o app responde com o `show_suggestions`. O `@` no meio de um e-mail não pede. Vazio (o padrão): nenhum. |

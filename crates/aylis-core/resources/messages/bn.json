@@ -232,5 +232,7 @@
   "sem a permissão do histórico de chamadas (pedida agora; tente de novo)": "কল লগের অনুমতি নেই (এখন চাওয়া হয়েছে; আবার চেষ্টা করুন)",
   "sem permissão para a câmera": "ক্যামেরার অনুমতি নেই",
   "tentativas esgotadas": "চেষ্টার সীমা শেষ",
-  "Não há saída de som: a ação segue sem tocar": "কোনো শব্দ আউটপুট নেই: কাজটি না বেজেই চলবে"
+  "Não há saída de som: a ação segue sem tocar": "কোনো শব্দ আউটপুট নেই: কাজটি না বেজেই চলবে",
+  "Digite para pesquisar": "খুঁজতে লিখুন",
+  "Nada encontrado": "কিছু পাওয়া যায়নি"
 }

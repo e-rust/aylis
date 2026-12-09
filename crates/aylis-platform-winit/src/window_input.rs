@@ -583,6 +583,8 @@ impl App {
             if was != Some(wanted) {
                 w.window.set_ime_allowed(wanted);
             }
+            #[cfg(windows)]
+            let mut caret = None;
             if wanted {
                 if let Some(r) = self.ui.focused(w.form).and_then(|f| self.ui.text_caret_rect(f)) {
                     let scale = self.system_scale(self.windows.iter().position(|x| x.form == w.form).unwrap_or(0)) * f64::from(self.ui.form_zoom(w.form));
@@ -592,7 +594,18 @@ impl App {
                     if IME_AREA.with(|m| m.borrow_mut().insert(w.form, key)) != Some(key) {
                         w.window.set_ime_cursor_area(at, size);
                     }
+                    #[cfg(windows)]
+                    {
+                        caret = Some(key);
+                    }
                 }
+            }
+            // No Windows, o painel "Emoji e mais" (Win + .) e a Lupa não olham a janela de
+            // candidatos do IME: procuram o caret do sistema. Sem ele, o painel abre no canto da
+            // tela. Um caret invisível acompanha o cursor do campo na janela com o foco.
+            #[cfg(windows)]
+            if w.window.has_focus() {
+                crate::win32::system_caret(&w.window, caret);
             }
         }
         // No celular, o teclado do sistema.

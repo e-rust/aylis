@@ -388,6 +388,8 @@ pub struct Ui {
     pub(crate) system_bars: Option<crate::system_bars::SystemBarsStyle>,
     pub(crate) system_bars_version: u64,
     pub(crate) paints_status_strip: bool,
+    /// A espessura da barra de navegação em cada borda, onde o núcleo pinta a faixa dela.
+    pub(crate) navigation_strip: Option<crate::geometry::Bounds>,
     /// As camadas guardadas que deixaram de valer fora da pintura (a transição acabou, o
     /// controle foi liberado): a próxima pintura as solta do renderizador (`forget_cached`).
     pub(crate) dead_layers: std::cell::RefCell<Vec<u64>>,
@@ -549,6 +551,7 @@ impl Ui {
             system_bars: None,
             system_bars_version: 0,
             paints_status_strip: false,
+            navigation_strip: None,
             dead_layers: Default::default(),
             auto_layers: std::cell::Cell::new(true),
             movers: Default::default(),

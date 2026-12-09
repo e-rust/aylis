@@ -139,6 +139,15 @@ pub(crate) fn install_services(ui: &mut Ui, renderer: &Painters, chosen: Rendere
     if services.text_assist.is_none() {
         services.text_assist = Some(Box::new(textassist_linux::LinuxTextAssist::new()));
     }
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    if services.text_assist.is_none() {
+        services.text_assist = Some(Box::new(textassist_apple::AppleTextAssist::new()));
+    }
+    // Android: o corretor do sistema pela `AylisActivity` (sem ela, nada).
+    #[cfg(target_os = "android")]
+    if services.text_assist.is_none() && android_jni::has_aylis_activity() {
+        services.text_assist = Some(Box::new(textassist_android::AndroidTextAssist::new(poster.clone())));
+    }
     #[cfg(not(mobile))]
     if services.file_dialogs.is_none() {
         services.file_dialogs = Some(Box::new(SystemFileDialogs));

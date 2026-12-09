@@ -1,0 +1,20 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmPrincipal",
+    "caption": "Exemplos de uso",
+    "width": 480,
+    "height": 200,
+    "padding": 24,
+    "children": [
+      {
+        "class": "Label",
+        "name": "lblSobre",
+        "text": "Cada form deste projeto é um exemplo da documentação dos componentes.",
+        "wrap": true,
+        "align": "client"
+      }
+    ]
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmChartCode",
+    "caption": "Acessos",
+    "on_show": "form_show",
+    "width": 560,
+    "height": 360,
+    "padding": 16,
+    "children": [
+      {
+        "class": "Label",
+        "name": "lblDia",
+        "height": 24,
+        "align": "bottom"
+      },
+      {
+        "class": "Chart",
+        "name": "chAcessos",
+        "title": "Acessos na semana",
+        "on_click": "ch_acessos_click",
+        "align": "client"
+      }
+    ]
+  }
+}

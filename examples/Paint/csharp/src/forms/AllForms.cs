@@ -33,8 +33,8 @@ public static class AllForms
         aylis.On("frmPaint.cor2_click", ev => FrmPaint.cor2_click(aylis, Components.frmPaint.SenderAsCircle(ev)!));
         aylis.On("frmPaint.paleta_click", ev => FrmPaint.paleta_click(aylis, Components.frmPaint.SenderAsCircle(ev)!));
         aylis.On("frmPaint.desenho_change", ev => FrmPaint.desenho_change(aylis, Components.frmPaint.SenderAsPaintCanvas(ev)!));
-        aylis.On("frmPaint.desenho_pick", ev => FrmPaint.desenho_pick(aylis, Components.frmPaint.SenderAsPaintCanvas(ev)!, Components.Text(ev.Args)));
-        aylis.On("frmPaint.desenho_cursor", ev => FrmPaint.desenho_cursor(aylis, Components.frmPaint.SenderAsPaintCanvas(ev)!, Components.Text(ev.Args)));
+        aylis.On("frmPaint.desenho_pick", ev => FrmPaint.desenho_pick(aylis, Components.frmPaint.SenderAsPaintCanvas(ev)!, global::App.Forms.ColorPick.FromJson(ev.Args)));
+        aylis.On("frmPaint.desenho_cursor", ev => FrmPaint.desenho_cursor(aylis, Components.frmPaint.SenderAsPaintCanvas(ev)!, global::App.Forms.PaintCursor.FromJson(ev.Args)));
         aylis.On("frmPaint.abrir_select", ev => FrmPaint.abrir_select(aylis, Components.frmPaint.SenderAsOpenDialog(ev)!, Components.ListOf(ev.Args)));
         aylis.On("frmPaint.salvar_select", ev => FrmPaint.salvar_select(aylis, Components.frmPaint.SenderAsSaveDialog(ev)!, Components.ListOf(ev.Args)));
     }

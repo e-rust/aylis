@@ -17,12 +17,46 @@
     procedure SetRadius(Value: Double);
     function GetRate: Double;
     procedure SetRate(Value: Double);
+    function GetMirror: Boolean;
+    procedure SetMirror(Value: Boolean);
     function GetOutput: TOutputSpecArray;
     procedure SetOutput(Value: TOutputSpecArray);
     function GetShowVideo: Boolean;
     procedure SetShowVideo(Value: Boolean);
     function GetFramesAhead: Int64;
     procedure SetFramesAhead(Value: Int64);
+    function GetDecoder: TVideoDecode;
+    procedure SetDecoder(Value: TVideoDecode);
+    function GetColorLut: string;
+    procedure SetColorLut(Value: string);
+    function GetColorLutAmount: Double;
+    procedure SetColorLutAmount(Value: Double);
+    function GetColorLift: Double;
+    procedure SetColorLift(Value: Double);
+    function GetColorGamma: Double;
+    procedure SetColorGamma(Value: Double);
+    function GetColorGain: Double;
+    procedure SetColorGain(Value: Double);
+    function GetColorSaturation: Double;
+    procedure SetColorSaturation(Value: Double);
+    function GetColorLiftRed: Double;
+    procedure SetColorLiftRed(Value: Double);
+    function GetColorLiftGreen: Double;
+    procedure SetColorLiftGreen(Value: Double);
+    function GetColorLiftBlue: Double;
+    procedure SetColorLiftBlue(Value: Double);
+    function GetColorGammaRed: Double;
+    procedure SetColorGammaRed(Value: Double);
+    function GetColorGammaGreen: Double;
+    procedure SetColorGammaGreen(Value: Double);
+    function GetColorGammaBlue: Double;
+    procedure SetColorGammaBlue(Value: Double);
+    function GetColorGainRed: Double;
+    procedure SetColorGainRed(Value: Double);
+    function GetColorGainGreen: Double;
+    procedure SetColorGainGreen(Value: Double);
+    function GetColorGainBlue: Double;
+    procedure SetColorGainBlue(Value: Double);
     function GetOnReady: string;
     procedure SetOnReady(Value: string);
     function GetOnEnd: string;
@@ -69,6 +103,12 @@
     procedure SetDraggable(Value: Boolean);
     function GetAcceptsDrops: Boolean;
     procedure SetAcceptsDrops(Value: Boolean);
+    function GetDropOutline: Boolean;
+    procedure SetDropOutline(Value: Boolean);
+    function GetAcceptsFiles: Boolean;
+    procedure SetAcceptsFiles(Value: Boolean);
+    function GetCapturesZoomWheel: Boolean;
+    procedure SetCapturesZoomWheel(Value: Boolean);
     function GetDragData: string;
     procedure SetDragData(Value: string);
     function GetDragLabel: string;
@@ -109,6 +149,8 @@
     procedure SetSelfAlign(Value: TSelfAlign);
     function GetAutoSize: Boolean;
     procedure SetAutoSize(Value: Boolean);
+    function GetAutoWidth: Boolean;
+    procedure SetAutoWidth(Value: Boolean);
     function GetColumnSpan: Int64;
     procedure SetColumnSpan(Value: Int64);
     function GetGridRow: Int64;
@@ -161,6 +203,10 @@
     procedure SetAccessibleName(Value: string);
     function GetPopupMenu: TAylisComponent;
     procedure SetPopupMenu(Value: TAylisComponent);
+    function GetHoverCard: TAylisComponent;
+    procedure SetHoverCard(Value: TAylisComponent);
+    function GetHoverDelay: Double;
+    procedure SetHoverDelay(Value: Double);
     function GetOnClick: string;
     procedure SetOnClick(Value: string);
     function GetOnDblClick: string;
@@ -199,13 +245,25 @@
     procedure SetOnDragDrop(Value: string);
     function GetOnDragEnd: string;
     procedure SetOnDragEnd(Value: string);
+    function GetOnFilesEnter: string;
+    procedure SetOnFilesEnter(Value: string);
+    function GetOnFilesOver: string;
+    procedure SetOnFilesOver(Value: string);
+    function GetOnFilesLeave: string;
+    procedure SetOnFilesLeave(Value: string);
+    function GetOnFilesDrop: string;
+    procedure SetOnFilesDrop(Value: string);
   public
+    function ContentHeight(AWidth: Double): Double;
+    procedure BeginDragFiles(APaths: TStringArray);
     procedure Play;
     procedure Pause;
     procedure Stop;
     procedure Seek(ASeconds: Double);
     function Position: Double;
     function Duration: Double;
+    function Playing: Boolean;
+    function Ready: Boolean;
     property &File: string read GetFile write SetFile;
     property Autoplay: Boolean read GetAutoplay write SetAutoplay;
     property Looping: Boolean read GetLooping write SetLooping;
@@ -214,9 +272,26 @@
     property Fit: TImageFit read GetFit write SetFit;
     property Radius: Double read GetRadius write SetRadius;
     property Rate: Double read GetRate write SetRate;
+    property Mirror: Boolean read GetMirror write SetMirror;
     property Output: TOutputSpecArray read GetOutput write SetOutput;
     property ShowVideo: Boolean read GetShowVideo write SetShowVideo;
     property FramesAhead: Int64 read GetFramesAhead write SetFramesAhead;
+    property Decoder: TVideoDecode read GetDecoder write SetDecoder;
+    property ColorLut: string read GetColorLut write SetColorLut;
+    property ColorLutAmount: Double read GetColorLutAmount write SetColorLutAmount;
+    property ColorLift: Double read GetColorLift write SetColorLift;
+    property ColorGamma: Double read GetColorGamma write SetColorGamma;
+    property ColorGain: Double read GetColorGain write SetColorGain;
+    property ColorSaturation: Double read GetColorSaturation write SetColorSaturation;
+    property ColorLiftRed: Double read GetColorLiftRed write SetColorLiftRed;
+    property ColorLiftGreen: Double read GetColorLiftGreen write SetColorLiftGreen;
+    property ColorLiftBlue: Double read GetColorLiftBlue write SetColorLiftBlue;
+    property ColorGammaRed: Double read GetColorGammaRed write SetColorGammaRed;
+    property ColorGammaGreen: Double read GetColorGammaGreen write SetColorGammaGreen;
+    property ColorGammaBlue: Double read GetColorGammaBlue write SetColorGammaBlue;
+    property ColorGainRed: Double read GetColorGainRed write SetColorGainRed;
+    property ColorGainGreen: Double read GetColorGainGreen write SetColorGainGreen;
+    property ColorGainBlue: Double read GetColorGainBlue write SetColorGainBlue;
     property OnReady: string read GetOnReady write SetOnReady;
     property OnEnd: string read GetOnEnd write SetOnEnd;
     property OnError: string read GetOnError write SetOnError;
@@ -240,6 +315,9 @@
     property CanFocus: Boolean read GetCanFocus write SetCanFocus;
     property Draggable: Boolean read GetDraggable write SetDraggable;
     property AcceptsDrops: Boolean read GetAcceptsDrops write SetAcceptsDrops;
+    property DropOutline: Boolean read GetDropOutline write SetDropOutline;
+    property AcceptsFiles: Boolean read GetAcceptsFiles write SetAcceptsFiles;
+    property CapturesZoomWheel: Boolean read GetCapturesZoomWheel write SetCapturesZoomWheel;
     property DragData: string read GetDragData write SetDragData;
     property DragLabel: string read GetDragLabel write SetDragLabel;
     property DragImage: TAylisComponent read GetDragImage write SetDragImage;
@@ -260,6 +338,7 @@
     property MaxHeight: Double read GetMaxHeight write SetMaxHeight;
     property SelfAlign: TSelfAlign read GetSelfAlign write SetSelfAlign;
     property AutoSize: Boolean read GetAutoSize write SetAutoSize;
+    property AutoWidth: Boolean read GetAutoWidth write SetAutoWidth;
     property ColumnSpan: Int64 read GetColumnSpan write SetColumnSpan;
     property GridRow: Int64 read GetGridRow write SetGridRow;
     property GridColumn: Int64 read GetGridColumn write SetGridColumn;
@@ -286,6 +365,8 @@
     property TagString: string read GetTagString write SetTagString;
     property AccessibleName: string read GetAccessibleName write SetAccessibleName;
     property PopupMenu: TAylisComponent read GetPopupMenu write SetPopupMenu;
+    property HoverCard: TAylisComponent read GetHoverCard write SetHoverCard;
+    property HoverDelay: Double read GetHoverDelay write SetHoverDelay;
     property OnClick: string read GetOnClick write SetOnClick;
     property OnDblClick: string read GetOnDblClick write SetOnDblClick;
     property OnLongPress: string read GetOnLongPress write SetOnLongPress;
@@ -305,6 +386,10 @@
     property OnDragLeave: string read GetOnDragLeave write SetOnDragLeave;
     property OnDragDrop: string read GetOnDragDrop write SetOnDragDrop;
     property OnDragEnd: string read GetOnDragEnd write SetOnDragEnd;
+    property OnFilesEnter: string read GetOnFilesEnter write SetOnFilesEnter;
+    property OnFilesOver: string read GetOnFilesOver write SetOnFilesOver;
+    property OnFilesLeave: string read GetOnFilesLeave write SetOnFilesLeave;
+    property OnFilesDrop: string read GetOnFilesDrop write SetOnFilesDrop;
   end;
 
 
@@ -388,6 +473,16 @@ begin
   SetProp('rate', TJSONFloatNumber.Create(Value));
 end;
 
+function TVideoPlayer.GetMirror: Boolean;
+begin
+  Result := GetProp('mirror').AsBoolean;
+end;
+
+procedure TVideoPlayer.SetMirror(Value: Boolean);
+begin
+  SetProp('mirror', TJSONBoolean.Create(Value));
+end;
+
 function TVideoPlayer.GetOutput: TOutputSpecArray;
 begin
   Result := OutputSpecListFromText(GetProp('output'));
@@ -416,6 +511,166 @@ end;
 procedure TVideoPlayer.SetFramesAhead(Value: Int64);
 begin
   SetProp('frames_ahead', TJSONInt64Number.Create(Value));
+end;
+
+function TVideoPlayer.GetDecoder: TVideoDecode;
+begin
+  Result := VideoDecodeOf(GetProp('decoder'));
+end;
+
+procedure TVideoPlayer.SetDecoder(Value: TVideoDecode);
+begin
+  SetProp('decoder', TJSONString.Create(VideoDecodeNames[Value]));
+end;
+
+function TVideoPlayer.GetColorLut: string;
+begin
+  Result := AsText(GetProp('color_lut'));
+end;
+
+procedure TVideoPlayer.SetColorLut(Value: string);
+begin
+  SetProp('color_lut', TJSONString.Create(Value));
+end;
+
+function TVideoPlayer.GetColorLutAmount: Double;
+begin
+  Result := GetProp('color_lut_amount').AsFloat;
+end;
+
+procedure TVideoPlayer.SetColorLutAmount(Value: Double);
+begin
+  SetProp('color_lut_amount', TJSONFloatNumber.Create(Value));
+end;
+
+function TVideoPlayer.GetColorLift: Double;
+begin
+  Result := GetProp('color_lift').AsFloat;
+end;
+
+procedure TVideoPlayer.SetColorLift(Value: Double);
+begin
+  SetProp('color_lift', TJSONFloatNumber.Create(Value));
+end;
+
+function TVideoPlayer.GetColorGamma: Double;
+begin
+  Result := GetProp('color_gamma').AsFloat;
+end;
+
+procedure TVideoPlayer.SetColorGamma(Value: Double);
+begin
+  SetProp('color_gamma', TJSONFloatNumber.Create(Value));
+end;
+
+function TVideoPlayer.GetColorGain: Double;
+begin
+  Result := GetProp('color_gain').AsFloat;
+end;
+
+procedure TVideoPlayer.SetColorGain(Value: Double);
+begin
+  SetProp('color_gain', TJSONFloatNumber.Create(Value));
+end;
+
+function TVideoPlayer.GetColorSaturation: Double;
+begin
+  Result := GetProp('color_saturation').AsFloat;
+end;
+
+procedure TVideoPlayer.SetColorSaturation(Value: Double);
+begin
+  SetProp('color_saturation', TJSONFloatNumber.Create(Value));
+end;
+
+function TVideoPlayer.GetColorLiftRed: Double;
+begin
+  Result := GetProp('color_lift_red').AsFloat;
+end;
+
+procedure TVideoPlayer.SetColorLiftRed(Value: Double);
+begin
+  SetProp('color_lift_red', TJSONFloatNumber.Create(Value));
+end;
+
+function TVideoPlayer.GetColorLiftGreen: Double;
+begin
+  Result := GetProp('color_lift_green').AsFloat;
+end;
+
+procedure TVideoPlayer.SetColorLiftGreen(Value: Double);
+begin
+  SetProp('color_lift_green', TJSONFloatNumber.Create(Value));
+end;
+
+function TVideoPlayer.GetColorLiftBlue: Double;
+begin
+  Result := GetProp('color_lift_blue').AsFloat;
+end;
+
+procedure TVideoPlayer.SetColorLiftBlue(Value: Double);
+begin
+  SetProp('color_lift_blue', TJSONFloatNumber.Create(Value));
+end;
+
+function TVideoPlayer.GetColorGammaRed: Double;
+begin
+  Result := GetProp('color_gamma_red').AsFloat;
+end;
+
+procedure TVideoPlayer.SetColorGammaRed(Value: Double);
+begin
+  SetProp('color_gamma_red', TJSONFloatNumber.Create(Value));
+end;
+
+function TVideoPlayer.GetColorGammaGreen: Double;
+begin
+  Result := GetProp('color_gamma_green').AsFloat;
+end;
+
+procedure TVideoPlayer.SetColorGammaGreen(Value: Double);
+begin
+  SetProp('color_gamma_green', TJSONFloatNumber.Create(Value));
+end;
+
+function TVideoPlayer.GetColorGammaBlue: Double;
+begin
+  Result := GetProp('color_gamma_blue').AsFloat;
+end;
+
+procedure TVideoPlayer.SetColorGammaBlue(Value: Double);
+begin
+  SetProp('color_gamma_blue', TJSONFloatNumber.Create(Value));
+end;
+
+function TVideoPlayer.GetColorGainRed: Double;
+begin
+  Result := GetProp('color_gain_red').AsFloat;
+end;
+
+procedure TVideoPlayer.SetColorGainRed(Value: Double);
+begin
+  SetProp('color_gain_red', TJSONFloatNumber.Create(Value));
+end;
+
+function TVideoPlayer.GetColorGainGreen: Double;
+begin
+  Result := GetProp('color_gain_green').AsFloat;
+end;
+
+procedure TVideoPlayer.SetColorGainGreen(Value: Double);
+begin
+  SetProp('color_gain_green', TJSONFloatNumber.Create(Value));
+end;
+
+function TVideoPlayer.GetColorGainBlue: Double;
+begin
+  Result := GetProp('color_gain_blue').AsFloat;
+end;
+
+procedure TVideoPlayer.SetColorGainBlue(Value: Double);
+begin
+  SetProp('color_gain_blue', TJSONFloatNumber.Create(Value));
 end;
 
 function TVideoPlayer.GetOnReady: string;
@@ -648,6 +903,36 @@ begin
   SetProp('accepts_drops', TJSONBoolean.Create(Value));
 end;
 
+function TVideoPlayer.GetDropOutline: Boolean;
+begin
+  Result := GetProp('drop_outline').AsBoolean;
+end;
+
+procedure TVideoPlayer.SetDropOutline(Value: Boolean);
+begin
+  SetProp('drop_outline', TJSONBoolean.Create(Value));
+end;
+
+function TVideoPlayer.GetAcceptsFiles: Boolean;
+begin
+  Result := GetProp('accepts_files').AsBoolean;
+end;
+
+procedure TVideoPlayer.SetAcceptsFiles(Value: Boolean);
+begin
+  SetProp('accepts_files', TJSONBoolean.Create(Value));
+end;
+
+function TVideoPlayer.GetCapturesZoomWheel: Boolean;
+begin
+  Result := GetProp('captures_zoom_wheel').AsBoolean;
+end;
+
+procedure TVideoPlayer.SetCapturesZoomWheel(Value: Boolean);
+begin
+  SetProp('captures_zoom_wheel', TJSONBoolean.Create(Value));
+end;
+
 function TVideoPlayer.GetDragData: string;
 begin
   Result := AsText(GetProp('drag_data'));
@@ -846,6 +1131,16 @@ end;
 procedure TVideoPlayer.SetAutoSize(Value: Boolean);
 begin
   SetProp('auto_size', TJSONBoolean.Create(Value));
+end;
+
+function TVideoPlayer.GetAutoWidth: Boolean;
+begin
+  Result := GetProp('auto_width').AsBoolean;
+end;
+
+procedure TVideoPlayer.SetAutoWidth(Value: Boolean);
+begin
+  SetProp('auto_width', TJSONBoolean.Create(Value));
 end;
 
 function TVideoPlayer.GetColumnSpan: Int64;
@@ -1108,6 +1403,26 @@ begin
   SetRef('popup_menu', Value);
 end;
 
+function TVideoPlayer.GetHoverCard: TAylisComponent;
+begin
+  Result := GetRef('hover_card');
+end;
+
+procedure TVideoPlayer.SetHoverCard(Value: TAylisComponent);
+begin
+  SetRef('hover_card', Value);
+end;
+
+function TVideoPlayer.GetHoverDelay: Double;
+begin
+  Result := GetProp('hover_delay').AsFloat;
+end;
+
+procedure TVideoPlayer.SetHoverDelay(Value: Double);
+begin
+  SetProp('hover_delay', TJSONFloatNumber.Create(Value));
+end;
+
 function TVideoPlayer.GetOnClick: string;
 begin
   Result := AsText(GetProp('on_click'));
@@ -1298,6 +1613,56 @@ begin
   SetProp('on_drag_end', TJSONString.Create(Value));
 end;
 
+function TVideoPlayer.GetOnFilesEnter: string;
+begin
+  Result := AsText(GetProp('on_files_enter'));
+end;
+
+procedure TVideoPlayer.SetOnFilesEnter(Value: string);
+begin
+  SetProp('on_files_enter', TJSONString.Create(Value));
+end;
+
+function TVideoPlayer.GetOnFilesOver: string;
+begin
+  Result := AsText(GetProp('on_files_over'));
+end;
+
+procedure TVideoPlayer.SetOnFilesOver(Value: string);
+begin
+  SetProp('on_files_over', TJSONString.Create(Value));
+end;
+
+function TVideoPlayer.GetOnFilesLeave: string;
+begin
+  Result := AsText(GetProp('on_files_leave'));
+end;
+
+procedure TVideoPlayer.SetOnFilesLeave(Value: string);
+begin
+  SetProp('on_files_leave', TJSONString.Create(Value));
+end;
+
+function TVideoPlayer.GetOnFilesDrop: string;
+begin
+  Result := AsText(GetProp('on_files_drop'));
+end;
+
+procedure TVideoPlayer.SetOnFilesDrop(Value: string);
+begin
+  SetProp('on_files_drop', TJSONString.Create(Value));
+end;
+
+function TVideoPlayer.ContentHeight(AWidth: Double): Double;
+begin
+  Result := Aylis.Call('invoke', TJSONObject.Create(['target', Id, 'method', 'content_height', 'args', TJSONArray.Create([AWidth])])).AsFloat;
+end;
+
+procedure TVideoPlayer.BeginDragFiles(APaths: TStringArray);
+begin
+  Aylis.Send('invoke', TJSONObject.Create(['target', Id, 'method', 'begin_drag_files', 'args', TJSONArray.Create([ListText(APaths)])]));
+end;
+
 procedure TVideoPlayer.Play;
 begin
   Aylis.Send('media', TJSONObject.Create(['target', Id, 'op', 'play']));
@@ -1326,5 +1691,15 @@ end;
 function TVideoPlayer.Duration: Double;
 begin
   Result := Aylis.Call('media', TJSONObject.Create(['target', Id, 'op', 'duration'])).AsFloat;
+end;
+
+function TVideoPlayer.Playing: Boolean;
+begin
+  Result := Aylis.Call('media', TJSONObject.Create(['target', Id, 'op', 'playing'])).AsBoolean;
+end;
+
+function TVideoPlayer.Ready: Boolean;
+begin
+  Result := Aylis.Call('media', TJSONObject.Create(['target', Id, 'op', 'ready'])).AsBoolean;
 end;
 

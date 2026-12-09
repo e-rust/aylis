@@ -6,6 +6,66 @@ Seletor segmentado: opções lado a lado, uma escolhida (abas de modo, filtro de
 
 **Paleta:** Standard · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
+## Exemplo: Trocar o período de um resumo
+
+O `on_change` chega com o índice do segmento escolhido (0, 1, 2...), na ordem de `items`.
+
+O form:
+
+```json
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmSegmentedControlPeriod",
+    "caption": "Pedidos",
+    "width": 420,
+    "height": 200,
+    "padding": 16,
+    "children": [
+      {
+        "class": "SegmentedControl",
+        "name": "sgPeriodo",
+        "items": "Hoje;Semana;Mês",
+        "on_change": "sg_periodo_change",
+        "height": 36,
+        "align": "top"
+      },
+      {
+        "class": "Label",
+        "name": "lblResumo",
+        "text": "3 pedidos hoje",
+        "height": 28,
+        "align": "top",
+        "margins": [0, 12, 0, 0]
+      }
+    ]
+  }
+}
+```
+
+E o código dele:
+
+```rust
+use aylis::prelude::*;
+
+use crate::generated::FrmSegmentedControlPeriod;
+
+impl FrmSegmentedControlPeriod {
+    pub fn sg_periodo_change(&mut self, ui: &mut Ui, _sender: crate::generated::SegmentedControl, periodo: i64) -> Result<(), String> {
+        // Num app, a contagem viria do backend; aqui, fixa.
+        let resumo = match periodo {
+            0 => "3 pedidos hoje",
+            1 => "21 pedidos nesta semana",
+            2 => "87 pedidos neste mês",
+            outro => return Err(format!("Período desconhecido: {outro}")),
+        };
+        self.lblResumo.set_text(ui, resumo);
+        Ok(())
+    }
+}
+```
+
 ## Propriedades
 
 ### Aparência

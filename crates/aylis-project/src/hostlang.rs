@@ -6,6 +6,12 @@
 //! "Gerar código") e as funções dos handlers (do usuário: a IDE só acrescenta as novas).
 //! Mais o arquivo que registra todos os forms, o ponto de entrada e o arquivo de projeto da
 //! linguagem (`.csproj`, `go.mod`).
+//!
+//! A subpasta do form se repete no código (`forms/painel/x.json`): no TypeScript, no C++ e no
+//! Pascal ela é caminho (`src/forms/painel/x.ts`, `x.cpp`, a unit `painel_x.pas`); no C# vira o
+//! namespace (`App.Forms.Painel`, em `src/Forms/Painel/`) e no Java o pacote (`forms.painel`).
+//! O Go fica com o nome único na pasta de sempre (`src/forms/painel_x.go`): no Go cada pasta é
+//! um pacote separado, e os forms de um projeto precisam estar no mesmo.
 
 use std::path::{Path, PathBuf};
 
@@ -44,6 +50,256 @@ fn insert_before_last(text: &str, marker: &str, insert: &str) -> String {
         Some(i) => format!("{}{}{}", &text[..i + 1], insert.trim_start_matches('\n'), &text[i + 1..]),
         None => format!("{text}{insert}"),
     }
+}
+
+/// Onde fica o fonte de um form: o nome único do módulo (`painel_x`, o mesmo do acesso tipado),
+/// o caminho dentro de `src/forms` sem a extensão (`painel/x`) e as subpastas (`["painel"]`).
+struct Place {
+    module: String,
+    path: String,
+    folders: Vec<String>,
+}
+
+impl Place {
+    /// O lugar do form de arquivo `file` (`forms/painel/x.json`).
+    fn of(file: &str) -> Self {
+        Place { module: crate::codegen::module_name(file), path: crate::codegen::module_path(file), folders: crate::codegen::code_folders(file) }
+    }
+
+    /// Um form da raiz de `forms/` (quem só precisa dos nomes: o marcador de um handler).
+    fn root(module: &str) -> Self {
+        Place { module: module.to_string(), path: module.to_string(), folders: Vec::new() }
+    }
+
+    /// `../` uma vez por subpasta: de onde o fonte está até `src/forms`.
+    fn up(&self) -> String {
+        "../".repeat(self.folders.len())
+    }
+
+    /// As subpastas como caminho, com a barra no fim (`painel/`; vazio na raiz).
+    fn dir(&self) -> String {
+        self.folders.iter().map(|f| format!("{f}/")).collect()
+    }
+
+    /// As subpastas como as pastas e o namespace do C# (`Painel`).
+    fn csharp_folders(&self) -> Vec<String> {
+        self.folders.iter().map(|f| identifier(&f.split('_').filter(|p| !p.is_empty()).map(|p| p[..1].to_uppercase() + &p[1..]).collect::<String>())).collect()
+    }
+
+    /// As subpastas como o pacote do Java (`painel`).
+    fn java_folders(&self) -> Vec<String> {
+        self.folders.iter().map(|f| identifier(f)).collect()
+    }
+
+    /// O namespace do C# (`App.Forms.Painel`).
+    fn csharp_namespace(&self) -> String {
+        std::iter::once("App.Forms".to_string()).chain(self.csharp_folders()).collect::<Vec<_>>().join(".")
+    }
+
+    /// O pacote do Java (`forms.painel`).
+    fn java_package(&self) -> String {
+        std::iter::once("forms".to_string()).chain(self.java_folders()).collect::<Vec<_>>().join(".")
+    }
+}
+
+/// Uma parte de namespace ou de pacote: não começa com algarismo (`2024` → `_2024`).
+fn identifier(part: &str) -> String {
+    if part.starts_with(|c: char| c.is_ascii_digit()) || part.is_empty() { format!("_{part}") } else { part.to_string() }
+}
+
+/// Um caminho relativo (`../aylis.ts`, `./components.ts`) escrito num fonte na subpasta `from`
+/// de `src/forms`, refeito para um fonte na subpasta `to`: aponta para o mesmo arquivo.
+/// `dot`: o resultado que fica na mesma pasta começa com `./` (o TypeScript exige; o
+/// `#include` não).
+fn rebase_path(spec: &str, from: &[String], to: &[String], dot: bool) -> String {
+    // O alvo a partir de `src/forms` (os `..` do começo sobem acima dela).
+    let mut target: Vec<&str> = from.iter().map(String::as_str).collect();
+    for part in spec.split('/') {
+        match part {
+            "" | "." => {}
+            ".." if target.last().is_some_and(|t| *t != "..") => {
+                target.pop();
+            }
+            other => target.push(other),
+        }
+    }
+    let common = to.iter().zip(&target).take_while(|(a, b)| a.as_str() == **b).count();
+    let up = "../".repeat(to.len() - common);
+    let rest = target[common..].join("/");
+    if up.is_empty() && dot && !rest.starts_with("../") { format!("./{rest}") } else { format!("{up}{rest}") }
+}
+
+/// Os `import` relativos do TypeScript (`from "./x.ts"`, `import("../aylis.ts")`) de um fonte
+/// na subpasta `from` de `src/forms`, refeitos para um na subpasta `to`.
+fn rebase_imports(text: &str, from: &[String], to: &[String]) -> String {
+    if from == to {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len() + 16);
+    let mut rest = text;
+    while let Some(i) = rest.find(['"', '\'', '`']) {
+        let (before, after) = rest.split_at(i);
+        out.push_str(before);
+        let quote = &after[..1];
+        let tail = &after[1..];
+        let head = out.trim_end();
+        let import = head.ends_with("from") || head.ends_with("import") || head.ends_with("import(") || head.ends_with("require(");
+        out.push_str(quote);
+        rest = tail;
+        if import
+            && (tail.starts_with("./") || tail.starts_with("../"))
+            && let Some(end) = tail.find(quote)
+        {
+            out.push_str(&rebase_path(&tail[..end], from, to, true));
+            out.push_str(quote);
+            rest = &tail[end + 1..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Os `#include "..."` de um fonte em C++ na subpasta `from` de `src/forms`, refeitos para um
+/// na subpasta `to` (os `<...>` e os absolutos ficam).
+fn rebase_includes(text: &str, from: &[String], to: &[String]) -> String {
+    if from == to {
+        return text.to_string();
+    }
+    text.split_inclusive('\n')
+        .map(|line| {
+            let t = line.trim_start();
+            let Some(after) = t.strip_prefix("#include") else { return line.to_string() };
+            let Some(spec) = after.trim_start().strip_prefix('"') else { return line.to_string() };
+            let Some(end) = spec.find('"') else { return line.to_string() };
+            let path = &spec[..end];
+            if path.starts_with('/') || path.get(1..2) == Some(":") {
+                return line.to_string();
+            }
+            let indent = &line[..line.len() - t.len()];
+            format!("{indent}#include \"{}\"{}", rebase_path(path, from, to, false), &spec[end + 1..])
+        })
+        .collect()
+}
+
+/// Troca o nome `old` por `new` onde ele aparece inteiro (sem letra, algarismo ou `_` dos lados).
+fn replace_word(text: &str, old: &str, new: &str) -> String {
+    let ident = |c: char| c.is_alphanumeric() || c == '_';
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(i) = rest.find(old) {
+        let before = if i > 0 { rest[..i].chars().last() } else { out.chars().last() };
+        let after = rest[i + old.len()..].chars().next();
+        out.push_str(&rest[..i]);
+        if before.is_some_and(ident) || after.is_some_and(ident) {
+            out.push_str(old);
+        } else {
+            out.push_str(new);
+        }
+        rest = &rest[i + old.len()..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// O fonte de um form que mudou de lugar (`from` → `to`), com o que depende do lugar refeito: os
+/// caminhos relativos do TypeScript e do C++, o namespace do C# e o pacote do Java (que passa a
+/// importar o de `forms`, onde estão o acesso tipado e o que o usuário escreveu ao lado), e o
+/// nome do módulo onde o fonte o escreve (o `namespace frm_x` do C++, o `unit x;` do Pascal). O
+/// resto do texto, o código do usuário, fica como está.
+fn moved(lang: Language, text: &str, from: &Place, to: &Place) -> String {
+    let (old, new) = (&from.module, &to.module);
+    let renamed = !old.is_empty() && old != new;
+    match lang {
+        Language::TypeScript => rebase_imports(text, &from.folders, &to.folders),
+        Language::Cpp => {
+            let text = rebase_includes(text, &from.folders, &to.folders);
+            if renamed { replace_word(&text, &format!("frm_{old}"), &format!("frm_{new}")) } else { text }
+        }
+        Language::Pascal if renamed => text
+            .split_inclusive('\n')
+            .map(|line| match line.trim_start().strip_prefix("unit ").map(str::trim_start) {
+                Some(rest) if rest.len() > old.len() && rest[..old.len()].eq_ignore_ascii_case(old) && rest[old.len()..].trim_start().starts_with(';') => {
+                    format!("unit {new}{}", &rest[old.len()..])
+                }
+                _ => line.to_string(),
+            })
+            .collect(),
+        Language::CSharp => {
+            let namespace = to.csharp_namespace();
+            text.split_inclusive('\n')
+                .map(|line| {
+                    let t = line.trim_start();
+                    let Some(rest) = t.strip_prefix("namespace App.Forms") else { return line.to_string() };
+                    // `App.Forms`, `App.Forms.Painel`: até o `;`, o `{` ou o fim da linha.
+                    let end = rest.find([';', '{', ' ', '\r', '\n']).unwrap_or(rest.len());
+                    if rest[..end].chars().any(|c| !(c.is_alphanumeric() || c == '_' || c == '.')) || (end > 0 && !rest.starts_with('.')) {
+                        return line.to_string();
+                    }
+                    let indent = &line[..line.len() - t.len()];
+                    format!("{indent}namespace {namespace}{}", &rest[end..])
+                })
+                .collect()
+        }
+        Language::Java => {
+            let package = to.java_package();
+            let Some(start) = text.find("package forms") else { return text.to_string() };
+            let Some(end) = text[start..].find(';').map(|i| start + i) else { return text.to_string() };
+            let current = text[start + "package ".len()..end].trim();
+            if current != "forms" && !current.strip_prefix("forms.").is_some_and(|p| p.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '.')) {
+                return text.to_string();
+            }
+            // Numa subpasta, o pacote de cima (o acesso tipado e o resto do código) é importado.
+            let import = if to.folders.is_empty() || text.contains("import forms.*;") { String::new() } else { "\n\nimport forms.*;".to_string() };
+            format!("{}package {package};{import}{}", &text[..start], &text[end + 1..])
+        }
+        _ => text.to_string(),
+    }
+}
+
+/// O fonte de um form que o [`crate::Project::move_form`] levou de `old_file` para `new_file`
+/// (os arquivos do form, `forms/painel/x.json`), com o que depende do lugar refeito.
+pub(crate) fn moved_source(lang: Language, text: &str, old_file: &str, new_file: &str) -> String {
+    moved(lang, text, &Place::of(old_file), &Place::of(new_file))
+}
+
+/// O fonte de um form de antes (no lugar de sempre, com o nome único) levado para a subpasta.
+fn relocated(lang: Language, text: &str, place: &Place) -> String {
+    moved(lang, text, &Place::root(&place.module), place)
+}
+
+/// Onde o fonte de um form ficava antes de a subpasta se repetir no código (relativo à pasta
+/// da linguagem): no lugar de sempre, com o nome único.
+fn flat_file(lang: Language, place: &Place, form: &str) -> Option<String> {
+    let class = class_name(form);
+    let module = &place.module;
+    Some(match lang {
+        Language::TypeScript => format!("src/forms/{module}.ts"),
+        Language::CSharp => format!("src/Forms/{class}.cs"),
+        Language::Java => format!("src/forms/{class}.java"),
+        Language::Cpp => format!("src/forms/{module}.cpp"),
+        Language::Pascal => format!("src/forms/{module}.pas"),
+        _ => return None,
+    })
+}
+
+/// Leva o fonte de um form numa subpasta do lugar de antes para o de agora, uma vez (se o de
+/// agora ainda não existe), sem perder nada do que o usuário escreveu. Devolve o caminho novo.
+fn relocate(dir: &Path, lang: Language, place: &Place, form: &str, file: &str) -> Result<Option<PathBuf>, String> {
+    if place.folders.is_empty() {
+        return Ok(None);
+    }
+    let Some(old) = flat_file(lang, place, form).map(|f| dir.join(f)) else { return Ok(None) };
+    let new = dir.join(file);
+    if old == new || new.exists() || !old.is_file() {
+        return Ok(None);
+    }
+    let text = std::fs::read_to_string(&old).map_err(|e| format!("{}: {e}", old.display()))?;
+    if let Some(parent) = new.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    write(&new, &relocated(lang, &text, place))?;
+    std::fs::remove_file(&old).map_err(|e| format!("{}: {e}", old.display()))?;
+    Ok(Some(new))
 }
 
 /// Como cada linguagem escreve o arquivo de eventos de um form.
@@ -96,26 +352,32 @@ fn stubs(lang: Language, form: &str, handlers: &[String], plain: impl Fn(&str) -
         .collect()
 }
 
-fn form_code(lang: Language, module: &str, form: &str, handlers: &[String]) -> FormCode {
+fn form_code(lang: Language, place: &Place, form: &str, handlers: &[String]) -> FormCode {
     let class = class_name(form);
+    let module = place.module.as_str();
+    let (up, path) = (place.up(), place.path.as_str());
     match lang {
         Language::TypeScript => FormCode {
-            file: format!("src/forms/{module}.ts"),
+            file: format!("src/forms/{path}.ts"),
             // O arquivo é do usuário: os handlers exportados (o registro fica no index.ts
             // gerado); dentro deles, {form} é a janela do evento.
             new: format!(
                 "// Eventos do form {form}: o código é seu (o registro dos handlers fica no index.ts\n\
                  // gerado; a IDE só acrescenta os handlers novos). Dentro de um handler, {form} é a\n\
                  // janela do evento.\n\n\
-                 import type {{ Aylis, AylisEvent }} from \"../aylis.ts\";\n"
+                 import type {{ Aylis, AylisEvent }} from \"{up}../aylis.ts\";\n"
             ),
             block: String::new(),
             decl: None,
-            stubs: stubs(lang, form, handlers, |h| (format!("function {h}("), format!("\nexport function {h}(aylis: Aylis, ev: AylisEvent) {{\n    void aylis, ev;\n}}\n"))),
+            // Os tipos dos handlers tipados citam `./components.ts` e `../aylis.ts`: a partir da subpasta.
+            stubs: stubs(lang, form, handlers, |h| (format!("function {h}("), format!("\nexport function {h}(aylis: Aylis, ev: AylisEvent) {{\n    void aylis, ev;\n}}\n")))
+                .into_iter()
+                .map(|(marker, stub)| (marker, rebase_imports(&stub, &[], &place.folders)))
+                .collect(),
             insert_before: "",
         },
         Language::CSharp => FormCode {
-            file: format!("src/Forms/{class}.cs"),
+            file: format!("src/Forms/{}{class}.cs", place.csharp_folders().iter().map(|f| format!("{f}/")).collect::<String>()),
             // A unit é do usuário (o registro fica no AllForms.cs gerado); dentro de um
             // handler, {form} é a janela do evento.
             new: format!(
@@ -123,8 +385,9 @@ fn form_code(lang: Language, module: &str, form: &str, handlers: &[String]) -> F
                  // gerado; a IDE só acrescenta os handlers novos). Dentro de um handler, {form} é a\n\
                  // janela do evento.\n\n\
                  using AylisClient;\n\n\
-                 namespace App.Forms;\n\n\
-                 public static class {class}\n{{\n}}\n"
+                 namespace {namespace};\n\n\
+                 public static class {class}\n{{\n}}\n",
+                namespace = place.csharp_namespace()
             ),
             block: String::new(),
             decl: None,
@@ -132,16 +395,19 @@ fn form_code(lang: Language, module: &str, form: &str, handlers: &[String]) -> F
             insert_before: "}",
         },
         Language::Java => FormCode {
-            file: format!("src/forms/{class}.java"),
+            file: format!("src/forms/{}{class}.java", place.java_folders().iter().map(|f| format!("{f}/")).collect::<String>()),
             // A unit é do usuário (o registro fica no Forms.java gerado); dentro de um handler,
             // {form} é a janela do evento.
             new: format!(
                 "// Eventos do form {form}: o código é seu (o registro dos handlers fica no Forms.java\n\
                  // gerado; a IDE só acrescenta os handlers novos). Dentro de um handler, {form} é a\n\
                  // janela do evento.\n\n\
-                 package forms;\n\n\
-                 import dev.aylis.Aylis;\n\n\
-                 public final class {class} {{\n}}\n"
+                 package {package};\n\n\
+                 import dev.aylis.Aylis;\n{components}\n\
+                 public final class {class} {{\n}}\n",
+                package = place.java_package(),
+                // Numa subpasta, o acesso tipado (`Components.Button`) vem do pacote de cima.
+                components = if place.folders.is_empty() { "" } else { "import forms.Components;\n" }
             ),
             block: String::new(),
             decl: None,
@@ -170,13 +436,13 @@ fn form_code(lang: Language, module: &str, form: &str, handlers: &[String]) -> F
         Language::Cpp => {
             let ns = format!("frm_{module}");
             FormCode {
-                file: format!("src/forms/{module}.cpp"),
+                file: format!("src/forms/{path}.cpp"),
                 new: format!(
                     "// Eventos do form {form}: o código é seu (as declarações e o registro dos handlers\n\
                      // ficam no forms.hpp gerado; a IDE só acrescenta os handlers novos). Dentro de um\n\
                      // handler, {form} é a janela do evento.\n\n\
-                     #include \"../aylis.hpp\"\n\
-                     #include \"forms.hpp\"\n\n\
+                     #include \"{up}../aylis.hpp\"\n\
+                     #include \"{up}forms.hpp\"\n\n\
                      namespace {ns} {{\n\n}}  // namespace {ns}\n"
                 ),
                 block: String::new(),
@@ -191,8 +457,10 @@ fn form_code(lang: Language, module: &str, form: &str, handlers: &[String]) -> F
         // (os componentes), os handlers são métodos published (a tela os acha pelo nome) e o
         // RegisterForm fica na initialization. A geração só acrescenta os handlers novos
         // (`update_pascal_unit`).
+        // A unit tem o nome único (`painel_x`: o Free Pascal acha a unit pelo nome do arquivo),
+        // na subpasta do form.
         Language::Pascal => FormCode {
-            file: format!("src/forms/{module}.pas"),
+            file: format!("src/forms/{}{module}.pas", place.dir()),
             new: format!(
                 "{{ O form {form}: os handlers são métodos published (achados pelo nome usado no\n  \
                  layout) e o estado fica em campos private, um por janela aberta. Os componentes e a\n  \
@@ -281,22 +549,33 @@ fn update_form(existing: Option<String>, code: &FormCode) -> String {
 /// O handler vazio que a geração acrescenta (`stub`) e o texto que marca a definição dele
 /// no arquivo (`marker`), como `function salvar_click(`.
 pub(crate) fn stub(lang: Language, module: &str, form: &str, handler: &str) -> (String, String) {
-    let code = form_code(lang, module, form, &[handler.to_string()]);
+    let code = form_code(lang, &Place::root(module), form, &[handler.to_string()]);
     let (marker, stub) = code.stubs.into_iter().next().unwrap_or_default();
     (marker, stub)
 }
 
-/// O arquivo de eventos de um form (para a IDE abrir).
-pub fn form_file(lang: Language, module: &str, form: &str) -> String {
-    form_code(lang, module, form, &[]).file
+/// O arquivo de eventos de um form (para a IDE abrir), relativo à pasta da linguagem; `file` é o
+/// do form (`forms/painel/x.json`).
+pub fn form_file(lang: Language, file: &str, form: &str) -> String {
+    form_code(lang, &Place::of(file), form, &[]).file
 }
 
-/// Gera o código de um projeto: os arquivos dos forms (`forms`: módulo, form, handlers),
+/// Gera o código de um projeto: os arquivos dos forms (`forms`: o arquivo do form, o form e os
+/// handlers),
 /// o registro de todos, o ponto de entrada, o cliente e o arquivo de projeto. A unit de um form
 /// só é aberta se ele está em `changed` (`None`: todos) ou se ainda não existe: os handlers só
 /// mudam quando o form muda.
 pub fn generate(dir: &Path, project_name: &str, lang: Language, forms: &[(String, String, Vec<String>)], changed: Option<&[String]>) -> Result<Vec<PathBuf>, String> {
     let mut written = Vec::new();
+    let places: Vec<Place> = forms.iter().map(|(file, _, _)| Place::of(file)).collect();
+    // Os fontes de antes (no lugar de sempre, com o nome único) vão uma vez para a subpasta do
+    // form, antes de qualquer consulta à pasta.
+    for ((_, form, _), place) in forms.iter().zip(&places) {
+        let file = form_code(lang, place, form, &[]).file;
+        if let Some(moved) = relocate(dir, lang, place, form, &file)? {
+            written.push(moved);
+        }
+    }
     let mut put = |rel: &str, text: &str, always: bool| -> Result<(), String> {
         let path = dir.join(rel);
         if always || !path.exists() {
@@ -313,8 +592,8 @@ pub fn generate(dir: &Path, project_name: &str, lang: Language, forms: &[(String
     // Os handlers que o usuário já escreveu com a assinatura tipada: o registro chama esses com
     // quem disparou e o valor; os outros, com o evento inteiro.
     let mut typed: std::collections::HashSet<(String, String)> = Default::default();
-    for (module, form, handlers) in forms {
-        let code = form_code(lang, module, form, handlers);
+    for ((_, form, handlers), place) in forms.iter().zip(&places) {
+        let code = form_code(lang, place, form, handlers);
         let unit = dir.join(&code.file);
         let has_typed = handlers.iter().any(|h| crate::codegen::handler_sig_for(lang, form, h).is_some());
         if changed.is_some_and(|c| !c.iter().any(|n| n.eq_ignore_ascii_case(form))) && files.exists(&unit) {
@@ -336,7 +615,10 @@ pub fn generate(dir: &Path, project_name: &str, lang: Language, forms: &[(String
     }
     // O handler tipado que o usuário escreveu: a assinatura dele e a chamada do registro.
     let sig_of = |form: &str, h: &str| crate::codegen::handler_sig_for(lang, form, h).filter(|_| typed.contains(&(form.to_string(), h.to_string())));
-    let classes: Vec<(String, String)> = forms.iter().map(|(m, f, _)| (m.clone(), class_name(f))).collect();
+    let classes: Vec<(String, String)> = forms.iter().zip(&places).map(|((_, f, _), p)| (p.module.clone(), class_name(f))).collect();
+    // O form com o módulo (`painel_x`) no lugar do arquivo, como os registros abaixo usam.
+    let forms: Vec<(String, String, Vec<String>)> = forms.iter().zip(&places).map(|((_, f, h), p)| (p.module.clone(), f.clone(), h.clone())).collect();
+    let forms = &forms;
     let header = "Forms do projeto. Gerado pela IDE do Aylis a cada \"Gerar código\": não edite.";
     match lang {
         Language::TypeScript => {
@@ -345,8 +627,8 @@ pub fn generate(dir: &Path, project_name: &str, lang: Language, forms: &[(String
             put("src/aylis.ts", &format!("// {BRIDGE_MARK} (a instalação, ou o repositório): este arquivo só aponta para ele.\n// {GENERATED}\n\nexport * from \"{from}\";\n"), true)?;
             // As classes dos forms se registram ao carregar o components.ts; aqui, os handlers.
             let mut t = format!("// {header}\n\nimport type {{ Aylis }} from \"../aylis.ts\";\nimport {{ AylisComponent, Color, Shadow, Easing }} from \"../aylis.ts\";\nimport * as components from \"./components.ts\";\nvoid AylisComponent, Color, Shadow, Easing, components;\n");
-            for (m, _) in &classes {
-                t.push_str(&format!("import * as {m} from \"./{m}.ts\";\n"));
+            for p in &places {
+                t.push_str(&format!("import * as {} from \"./{}.ts\";\n", p.module, p.path));
             }
             t.push_str("\n/** Registra os handlers de todos os forms. */\nexport function registerForms(aylis: Aylis) {\n");
             for (m, form, handlers) in forms {
@@ -380,8 +662,9 @@ pub fn generate(dir: &Path, project_name: &str, lang: Language, forms: &[(String
             remove_client_copy(dir, "src/Aylis.cs", "protocolo do aylis");
             // As classes dos forms e os handlers (as units do usuário só têm os métodos).
             let mut t = format!("// {header}\n\nusing AylisClient;\n\nnamespace App.Forms;\n\npublic static class AllForms\n{{\n    /// <summary>Registra as classes dos forms e os handlers de todos.</summary>\n    public static void Register(Aylis aylis)\n    {{\n        Components.RegisterClasses();\n");
-            for (_, form, handlers) in forms {
-                let c = class_name(form);
+            for ((_, form, handlers), place) in forms.iter().zip(&places) {
+                // Numa subpasta, a classe está no namespace dela.
+                let c = if place.folders.is_empty() { class_name(form) } else { format!("global::{}.{}", place.csharp_namespace(), class_name(form)) };
                 for h in handlers {
                     match sig_of(form, h) {
                         Some(sig) => {
@@ -422,8 +705,9 @@ pub fn generate(dir: &Path, project_name: &str, lang: Language, forms: &[(String
             let _ = std::fs::remove_dir(dir.join("src/dev"));
             // As classes dos forms e os handlers (as units do usuário só têm os métodos).
             let mut t = format!("// {header}\n\npackage forms;\n\nimport dev.aylis.Aylis;\n\npublic final class Forms {{\n    /** Registra as classes dos forms e os handlers de todos. */\n    public static void register(Aylis aylis) {{\n        Components.registerClasses();\n");
-            for (_, form, handlers) in forms {
-                let c = class_name(form);
+            for ((_, form, handlers), place) in forms.iter().zip(&places) {
+                // Numa subpasta, a classe está no pacote dela.
+                let c = if place.folders.is_empty() { class_name(form) } else { format!("{}.{}", place.java_package(), class_name(form)) };
                 for h in handlers {
                     match sig_of(form, h) {
                         Some(sig) => {
@@ -693,5 +977,68 @@ pub fn program_files(lang: Language) -> &'static [&'static str] {
         Language::Go => &["main.go"],
         Language::Cpp => &["src/main.cpp"],
         Language::Pascal => &["src/app.lpr"],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folders(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// O caminho relativo aponta para o mesmo arquivo depois de o fonte mudar de pasta.
+    #[test]
+    fn a_relative_path_follows_the_source() {
+        let (root, painel, sub) = (folders(&[]), folders(&["painel"]), folders(&["painel", "sub"]));
+        assert_eq!(rebase_path("../aylis.ts", &root, &painel, true), "../../aylis.ts");
+        assert_eq!(rebase_path("./components.ts", &root, &painel, true), "../components.ts");
+        assert_eq!(rebase_path("components.hpp", &root, &sub, false), "../../components.hpp");
+        assert_eq!(rebase_path("../components.ts", &painel, &root, true), "./components.ts");
+        assert_eq!(rebase_path("./ajuda.ts", &painel, &folders(&["vendas"]), true), "../painel/ajuda.ts", "o vizinho de antes");
+        assert_eq!(rebase_path("../../aylis.ts", &painel, &painel, true), "../../aylis.ts");
+    }
+
+    /// Mudar de pasta refaz o que depende do lugar e deixa o código do usuário como está.
+    #[test]
+    fn a_moved_source_keeps_the_user_code() {
+        let ts = "import type { Aylis } from \"../aylis.ts\";\nimport { frmInicio } from './components.ts';\nconst s = \"./nao-e-import.ts\";\nexport function ok(a: import(\"./components.ts\").Button) {}\n";
+        let moved = moved_source(Language::TypeScript, ts, "forms/inicio.json", "forms/painel/inicio.json");
+        assert_eq!(
+            moved,
+            "import type { Aylis } from \"../../aylis.ts\";\nimport { frmInicio } from '../components.ts';\nconst s = \"./nao-e-import.ts\";\nexport function ok(a: import(\"../components.ts\").Button) {}\n"
+        );
+        assert_eq!(moved_source(Language::TypeScript, &moved, "forms/painel/inicio.json", "forms/inicio.json"), ts, "e volta");
+
+        let cpp = "#include \"../aylis.hpp\"\n#include <vector>\n#include \"forms.hpp\"\n\nnamespace frm_inicio {\nint frm_inicio_x;\n}  // namespace frm_inicio\n";
+        assert_eq!(
+            moved_source(Language::Cpp, cpp, "forms/inicio.json", "forms/painel/inicio.json"),
+            "#include \"../../aylis.hpp\"\n#include <vector>\n#include \"../forms.hpp\"\n\nnamespace frm_painel_inicio {\nint frm_inicio_x;\n}  // namespace frm_painel_inicio\n"
+        );
+
+        let pas = "unit inicio;\n\n{ unit inicio; no comentário fica }\ninterface\nend.\n";
+        assert_eq!(moved_source(Language::Pascal, pas, "forms/inicio.json", "forms/painel/inicio.json"), "unit painel_inicio;\n\n{ unit inicio; no comentário fica }\ninterface\nend.\n");
+
+        let cs = "using AylisClient;\n\nnamespace App.Forms;\n\npublic static class FrmInicio\n{\n}\n";
+        let moved = moved_source(Language::CSharp, cs, "forms/inicio.json", "forms/painel_geral/inicio.json");
+        assert!(moved.contains("namespace App.Forms.PainelGeral;\n"), "{moved}");
+        assert_eq!(moved_source(Language::CSharp, &moved, "forms/painel_geral/inicio.json", "forms/inicio.json"), cs);
+        let block = "namespace App.Forms.Painel\n{\n}\nnamespace App.FormsExtra;\n";
+        assert_eq!(moved_source(Language::CSharp, block, "forms/painel/x.json", "forms/vendas/x.json"), "namespace App.Forms.Vendas\n{\n}\nnamespace App.FormsExtra;\n");
+
+        let java = "// meu\npackage forms;\n\nimport dev.aylis.Aylis;\n";
+        let moved = moved_source(Language::Java, java, "forms/inicio.json", "forms/painel/inicio.json");
+        assert_eq!(moved, "// meu\npackage forms.painel;\n\nimport forms.*;\n\nimport dev.aylis.Aylis;\n");
+        assert_eq!(moved_source(Language::Java, &moved, "forms/painel/inicio.json", "forms/vendas/inicio.json"), moved.replace("forms.painel;", "forms.vendas;"), "sem importar duas vezes");
+    }
+
+    /// O nome de uma subpasta que começa com algarismo vira um namespace e um pacote válidos.
+    #[test]
+    fn a_numeric_folder_is_a_valid_namespace() {
+        let place = Place::of("forms/2024/x.json");
+        assert_eq!(place.csharp_namespace(), "App.Forms._2024");
+        assert_eq!(place.java_package(), "forms._2024");
+        assert_eq!(form_file(Language::Pascal, "forms/2024/x.json", "frmX"), format!("src/forms/2024/{}.pas", place.module));
     }
 }

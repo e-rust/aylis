@@ -6,6 +6,110 @@ Pontos de página (o "page control" do iOS): `count` pontos, o atual (`index`) d
 
 **Paleta:** Additional · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
+## Exemplo: Um assistente de passos com "Voltar" e "Próximo"
+
+Cada filho do `PageControl` é uma página, e `index` diz qual aparece. O "Próximo" confere a página atual antes de avançar: sem o nome, recusa com a mensagem pelo `MessageDialog`.
+
+O form:
+
+```json
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmPageControlWizard",
+    "caption": "Assistente",
+    "width": 420,
+    "height": 300,
+    "padding": 16,
+    "children": [
+      {
+        "class": "Layout",
+        "name": "layBotoes",
+        "height": 40,
+        "align": "bottom",
+        "children": [
+          {
+            "class": "Button",
+            "name": "btnProximo",
+            "text": "Próximo",
+            "width": 110,
+            "align": "right",
+            "on_click": "btn_proximo_click"
+          },
+          {
+            "class": "Button",
+            "name": "btnVoltar",
+            "text": "Voltar",
+            "width": 110,
+            "align": "right",
+            "margins": [0, 0, 8, 0],
+            "enabled": false,
+            "on_click": "btn_voltar_click"
+          }
+        ]
+      },
+      {
+        "class": "PageControl",
+        "name": "pgPassos",
+        "count": 2,
+        "align": "client",
+        "children": [
+          {
+            "class": "Edit",
+            "name": "edtNome",
+            "label": "Seu nome",
+            "height": 56,
+            "align": "top"
+          },
+          {
+            "class": "Label",
+            "name": "lblConfirmacao",
+            "height": 28,
+            "align": "top"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+E o código dele:
+
+```rust
+use aylis::prelude::*;
+
+use crate::generated::FrmPageControlWizard;
+
+impl FrmPageControlWizard {
+    pub fn btn_proximo_click(&mut self, ui: &mut Ui, _sender: crate::generated::Button) {
+        let nome = self.edtNome.text(ui).trim().to_string();
+        if self.pgPassos.index(ui) == 0 {
+            if nome.is_empty() {
+                message_dlg(ui, "Informe o seu nome para continuar.", DlgKind::Warning, &[ModalResult::Ok], |_, _| {});
+                return;
+            }
+            self.lblConfirmacao.set_text(ui, format!("Tudo certo, {nome}!"));
+        }
+        let ultima = self.pgPassos.count(ui) - 1;
+        self.ir_para(ui, (self.pgPassos.index(ui) + 1).min(ultima));
+    }
+
+    pub fn btn_voltar_click(&mut self, ui: &mut Ui, _sender: crate::generated::Button) {
+        self.ir_para(ui, (self.pgPassos.index(ui) - 1).max(0));
+    }
+
+    /// Mostra a página e acerta os botões.
+    fn ir_para(&mut self, ui: &mut Ui, pagina: i64) {
+        self.pgPassos.set_index(ui, pagina);
+        self.btnVoltar.set_enabled(ui, pagina > 0);
+        let ultima = pagina == self.pgPassos.count(ui) - 1;
+        self.btnProximo.set_text(ui, if ultima { "Concluir" } else { "Próximo" });
+    }
+}
+```
+
 ## Propriedades
 
 ### Dados

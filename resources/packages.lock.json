@@ -314,8 +314,8 @@
     },
     "android-sdk": {
       "title": "Android SDK",
-      "description": "As command-line tools 23.0, as platform tools 37.0.3 (adb), a plataforma android-34 e as build tools 34.0.0, nos lugares em que o sdkmanager as põe.",
-      "version": "34.0.0",
+      "description": "As command-line tools 23.0, as platform tools 37.0.3 (adb), a plataforma android-36 e as build tools 36.0.0 (o targetSdk padrão), nos lugares em que o sdkmanager as põe.",
+      "version": "36.0.0",
       "install": "extract",
       "exports": {
         "path": [
@@ -343,20 +343,20 @@
               "url": "https://dl.google.com/android/repository/platform-tools_r37.0.3-win.zip"
             },
             {
-              "name": "platform-34-ext7_r03.zip",
-              "size": 63180081,
-              "sha256": "16fdb74c55e59ae3ef52def135aec713508467bd56d7dabcd8c9be31fa8b20f3",
-              "url": "https://dl.google.com/android/repository/platform-34-ext7_r03.zip",
+              "name": "platform-36_r02.zip",
+              "size": 65878410,
+              "sha256": "37607369a28c5b640b3a7998868d45898ebcb777565a0e85f9acf36f29631d2e",
+              "url": "https://dl.google.com/android/repository/platform-36_r02.zip",
               "strip": 1,
-              "into": "platforms/android-34"
+              "into": "platforms/android-36"
             },
             {
-              "name": "build-tools_r34-windows.zip",
-              "size": 58253258,
-              "sha256": "9be665ad74ef22bf0e489b37db465074484df79b95f26d759945d5c25a47b326",
-              "url": "https://dl.google.com/android/repository/build-tools_r34-windows.zip",
+              "name": "build-tools_r36_windows.zip",
+              "size": 58699878,
+              "sha256": "aa1095cb14d83e483818a748a2c06faaeb8e601561b06a356a119a1b2ca280d3",
+              "url": "https://dl.google.com/android/repository/build-tools_r36_windows.zip",
               "strip": 1,
-              "into": "build-tools/34.0.0"
+              "into": "build-tools/36.0.0"
             }
           ]
         },
@@ -377,20 +377,20 @@
               "url": "https://dl.google.com/android/repository/platform-tools_r37.0.3-linux.zip"
             },
             {
-              "name": "platform-34-ext7_r03.zip",
-              "size": 63180081,
-              "sha256": "16fdb74c55e59ae3ef52def135aec713508467bd56d7dabcd8c9be31fa8b20f3",
-              "url": "https://dl.google.com/android/repository/platform-34-ext7_r03.zip",
+              "name": "platform-36_r02.zip",
+              "size": 65878410,
+              "sha256": "37607369a28c5b640b3a7998868d45898ebcb777565a0e85f9acf36f29631d2e",
+              "url": "https://dl.google.com/android/repository/platform-36_r02.zip",
               "strip": 1,
-              "into": "platforms/android-34"
+              "into": "platforms/android-36"
             },
             {
-              "name": "build-tools_r34-linux.zip",
-              "size": 61224257,
-              "sha256": "e858c4b60069d0431051b225d384413b1643e1289b00a4825aed347f25bd510f",
-              "url": "https://dl.google.com/android/repository/build-tools_r34-linux.zip",
+              "name": "build-tools_r36_linux.zip",
+              "size": 63737259,
+              "sha256": "5d9ac77fb6ff43d9da518a337b4fcf8f9097113df531d99ccefe80ef7ce8250b",
+              "url": "https://dl.google.com/android/repository/build-tools_r36_linux.zip",
               "strip": 1,
-              "into": "build-tools/34.0.0"
+              "into": "build-tools/36.0.0"
             }
           ]
         },
@@ -411,20 +411,20 @@
               "url": "https://dl.google.com/android/repository/platform-tools_r37.0.3-darwin.zip"
             },
             {
-              "name": "platform-34-ext7_r03.zip",
-              "size": 63180081,
-              "sha256": "16fdb74c55e59ae3ef52def135aec713508467bd56d7dabcd8c9be31fa8b20f3",
-              "url": "https://dl.google.com/android/repository/platform-34-ext7_r03.zip",
+              "name": "platform-36_r02.zip",
+              "size": 65878410,
+              "sha256": "37607369a28c5b640b3a7998868d45898ebcb777565a0e85f9acf36f29631d2e",
+              "url": "https://dl.google.com/android/repository/platform-36_r02.zip",
               "strip": 1,
-              "into": "platforms/android-34"
+              "into": "platforms/android-36"
             },
             {
-              "name": "build-tools_r34-macosx.zip",
-              "size": 76559180,
-              "sha256": "76bf668fe037b1a69197e298ddae5633d4d7f0f41af7ed17e537c80c1ed8a6f3",
-              "url": "https://dl.google.com/android/repository/build-tools_r34-macosx.zip",
+              "name": "build-tools_r36_macosx.zip",
+              "size": 79121749,
+              "sha256": "04e7f3a72044de4926fa038fa0e251a37bba1e1c3fb8beab6f8401bfd9eb4bf3",
+              "url": "https://dl.google.com/android/repository/build-tools_r36_macosx.zip",
               "strip": 1,
-              "into": "build-tools/34.0.0"
+              "into": "build-tools/36.0.0"
             }
           ]
         },
@@ -445,20 +445,20 @@
               "url": "https://dl.google.com/android/repository/platform-tools_r37.0.3-darwin.zip"
             },
             {
-              "name": "platform-34-ext7_r03.zip",
-              "size": 63180081,
-              "sha256": "16fdb74c55e59ae3ef52def135aec713508467bd56d7dabcd8c9be31fa8b20f3",
-              "url": "https://dl.google.com/android/repository/platform-34-ext7_r03.zip",
+              "name": "platform-36_r02.zip",
+              "size": 65878410,
+              "sha256": "37607369a28c5b640b3a7998868d45898ebcb777565a0e85f9acf36f29631d2e",
+              "url": "https://dl.google.com/android/repository/platform-36_r02.zip",
               "strip": 1,
-              "into": "platforms/android-34"
+              "into": "platforms/android-36"
             },
             {
-              "name": "build-tools_r34-macosx.zip",
-              "size": 76559180,
-              "sha256": "76bf668fe037b1a69197e298ddae5633d4d7f0f41af7ed17e537c80c1ed8a6f3",
-              "url": "https://dl.google.com/android/repository/build-tools_r34-macosx.zip",
+              "name": "build-tools_r36_macosx.zip",
+              "size": 79121749,
+              "sha256": "04e7f3a72044de4926fa038fa0e251a37bba1e1c3fb8beab6f8401bfd9eb4bf3",
+              "url": "https://dl.google.com/android/repository/build-tools_r36_macosx.zip",
               "strip": 1,
-              "into": "build-tools/34.0.0"
+              "into": "build-tools/36.0.0"
             }
           ]
         }
@@ -891,6 +891,25 @@
               "sha256": "f30ef0c74e2a986126539c5780be93ac24e8136eaf723b1937b26272703ae173",
               "url": "https://www.nuget.org/api/v2/package/wix/5.0.2",
               "prefix": "tools/net6.0/any"
+            }
+          ]
+        }
+      }
+    },
+    "webview2-fixed": {
+      "title": "WebView2 158 (versão fixa, x64)",
+      "description": "O runtime de versão fixa do WebView2 da Microsoft, que a publicação para Windows leva ao lado do app com webview2: fixed (Projeto → Windows → WebView2). Não se atualiza sozinho: a versão nova chega quando o app é publicado de novo. Só o x64.",
+      "version": "158.0.4370.61",
+      "install": "extract",
+      "platforms": {
+        "windows-x86_64": {
+          "files": [
+            {
+              "name": "Microsoft.WebView2.FixedVersionRuntime.158.0.4370.61.x64.cab",
+              "size": 438710732,
+              "sha256": "46f5d06fa2d0709513f0e92df5ece1d95acd22b2748bb17385bd35e8b0514567",
+              "url": "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/fb04cb1e-4719-4b6d-adbd-c0733f160944/Microsoft.WebView2.FixedVersionRuntime.158.0.4370.61.x64.cab",
+              "strip": 1
             }
           ]
         }

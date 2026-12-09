@@ -4,6 +4,78 @@ Escolher onde salvar um arquivo (diálogo do sistema).
 
 **Paleta:** System · **componente não visual**
 
+## Exemplo: Exportar o texto para um arquivo
+
+O `execute` abre a caixa com o nome sugerido (`file_name`); o caminho escolhido chega no `on_select`. Uma falha ao gravar volta como `Err`, e a caixa de erro mostra o motivo.
+
+O form:
+
+```json
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmSaveDialogExport",
+    "caption": "Exportar",
+    "width": 420,
+    "height": 300,
+    "padding": 16,
+    "children": [
+      {
+        "class": "SaveDialog",
+        "name": "dlgExportar",
+        "title": "Exportar as anotações",
+        "filter": "Texto|*.txt",
+        "file_name": "anotacoes.txt",
+        "on_select": "dlg_exportar_select"
+      },
+      {
+        "class": "Label",
+        "name": "lblExportado",
+        "height": 24,
+        "align": "bottom",
+        "margins": [0, 8, 0, 0]
+      },
+      {
+        "class": "Button",
+        "name": "btnExportar",
+        "text": "Exportar…",
+        "height": 40,
+        "align": "bottom",
+        "margins": [0, 8, 0, 0],
+        "on_click": "btn_exportar_click"
+      },
+      {
+        "class": "Memo",
+        "name": "mmoAnotacoes",
+        "align": "client"
+      }
+    ]
+  }
+}
+```
+
+E o código dele:
+
+```rust
+use aylis::prelude::*;
+
+use crate::generated::FrmSaveDialogExport;
+
+impl FrmSaveDialogExport {
+    pub fn btn_exportar_click(&mut self, ui: &mut Ui, _sender: crate::generated::Button) {
+        self.dlgExportar.execute(ui);
+    }
+
+    pub fn dlg_exportar_select(&mut self, ui: &mut Ui, _sender: crate::generated::SaveDialog, arquivos: Vec<String>) -> Result<(), String> {
+        let Some(arquivo) = arquivos.first() else { return Ok(()) };
+        std::fs::write(arquivo, self.mmoAnotacoes.text(ui)).map_err(|e| format!("Não foi possível gravar {arquivo}: {e}"))?;
+        self.lblExportado.set_text(ui, format!("Exportado para {arquivo}"));
+        Ok(())
+    }
+}
+```
+
 ## Propriedades
 
 ### Aparência

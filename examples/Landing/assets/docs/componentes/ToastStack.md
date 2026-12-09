@@ -6,6 +6,69 @@ Avisos que não bloqueiam, empilhados de cima para baixo, encostados à direita 
 
 **Paleta:** Additional · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
+## Exemplo: Avisar que salvou sem interromper
+
+O `show` empilha um aviso que some sozinho depois de `ttl_ms`; o tipo (`ToastKind`) dá a cor. Faltando o nome, o aviso é de erro e nada é salvo.
+
+O form:
+
+```json
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmToastStackSaved",
+    "caption": "Configurações",
+    "width": 420,
+    "height": 240,
+    "padding": 16,
+    "children": [
+      {
+        "class": "ToastStack",
+        "name": "tsAvisos"
+      },
+      {
+        "class": "Edit",
+        "name": "edtEmpresa",
+        "label": "Nome da empresa",
+        "height": 56,
+        "align": "top"
+      },
+      {
+        "class": "Button",
+        "name": "btnSalvar",
+        "text": "Salvar",
+        "height": 40,
+        "align": "top",
+        "margins": [0, 8, 0, 0],
+        "on_click": "btn_salvar_click"
+      }
+    ]
+  }
+}
+```
+
+E o código dele:
+
+```rust
+use aylis::prelude::*;
+
+use crate::generated::FrmToastStackSaved;
+
+impl FrmToastStackSaved {
+    pub fn btn_salvar_click(&mut self, ui: &mut Ui, _sender: crate::generated::Button) -> Result<(), String> {
+        let empresa = self.edtEmpresa.text(ui).trim().to_string();
+        if empresa.is_empty() {
+            self.tsAvisos.show(ui, "Falta o nome", "Informe o nome da empresa.", ToastKind::Error, 5000)?;
+            return Ok(());
+        }
+        // Num app, aqui o nome iria para o backend.
+        self.tsAvisos.show(ui, "Salvo", &format!("{empresa} foi salvo."), ToastKind::Success, 3000)?;
+        Ok(())
+    }
+}
+```
+
 ## Propriedades
 
 ### Aparência

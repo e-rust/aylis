@@ -14,6 +14,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut ui = Ui::new();
     aylis_controls::register(&mut ui);
     aylis_docview::register(&mut ui);
+    // Quem lê os arquivos: os provedores padrão (PDF, planilhas, textos).
+    aylis_providers::install_documents(&mut ui);
     let form = ui.add_root(Form::new("aylis — documentos", 900.0, 700.0));
     let tabs = ui.add(TabControl::default(), form);
     ui.control_mut(tabs).unwrap().set_align(Align::Client);

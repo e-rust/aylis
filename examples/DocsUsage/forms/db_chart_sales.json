@@ -1,0 +1,59 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmDBChartSales",
+    "caption": "Vendas",
+    "on_show": "form_show",
+    "width": 560,
+    "height": 360,
+    "padding": 16,
+    "children": [
+      {
+        "class": "ClientDataSet",
+        "name": "cdsVendas",
+        "children": [
+          {
+            "class": "Field",
+            "name": "cdsVendasMes",
+            "field_name": "mes"
+          },
+          {
+            "class": "Field",
+            "name": "cdsVendasTotal",
+            "field_name": "total",
+            "type": "float"
+          }
+        ]
+      },
+      {
+        "class": "DataSource",
+        "name": "dsVendas",
+        "data_set": "cdsVendas"
+      },
+      {
+        "class": "Label",
+        "name": "lblDestaque",
+        "height": 24,
+        "align": "bottom"
+      },
+      {
+        "class": "DBChart",
+        "name": "chVendas",
+        "data_source": "dsVendas",
+        "label_field": "mes",
+        "value_fields": "total",
+        "kind": "bar",
+        "labels": "",
+        "series": [
+          {
+            "name": "total",
+            "values": []
+          }
+        ],
+        "on_hover": "ch_vendas_hover",
+        "align": "client"
+      }
+    ]
+  }
+}

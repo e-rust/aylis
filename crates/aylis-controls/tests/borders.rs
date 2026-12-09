@@ -51,7 +51,7 @@ fn text_components_can_drop_the_border() {
     let mut ui = Ui::new();
     aylis_controls::register(&mut ui);
     let form = ui.add_root(Form::new("Teste", 400.0, 300.0));
-    for class in ["Edit", "Memo", "CodeEditor", "NumberBox", "AutoComplete"] {
+    for class in ["Edit", "Memo", "CodeEditor", "NumberBox"] {
         let id = ui.create(class, Some(form)).unwrap();
         assert_eq!(ui.get_prop(id, "border").unwrap(), PropValue::Bool(true), "{class}: com borda por padrão");
         ui.set_prop(id, "border", false).unwrap();

@@ -26,6 +26,9 @@ func (c aylisVideoPlayer) SetRadius(v float64) { c.Set("radius", v) }
 func (c aylisVideoPlayer) Rate() float64 { return asNumber(c.Get("rate")) }
 func (c aylisVideoPlayer) SetRate(v float64) { c.Set("rate", v) }
 
+func (c aylisVideoPlayer) Mirror() bool { return asBool(c.Get("mirror")) }
+func (c aylisVideoPlayer) SetMirror(v bool) { c.Set("mirror", v) }
+
 func (c aylisVideoPlayer) Output() []OutputSpec { return recordsOutputSpec(c.Get("output")) }
 func (c aylisVideoPlayer) SetOutput(v []OutputSpec) { c.Set("output", recordsTextOutputSpec(v)) }
 
@@ -34,6 +37,54 @@ func (c aylisVideoPlayer) SetShowVideo(v bool) { c.Set("show_video", v) }
 
 func (c aylisVideoPlayer) FramesAhead() int64 { return int64(asNumber(c.Get("frames_ahead"))) }
 func (c aylisVideoPlayer) SetFramesAhead(v int64) { c.Set("frames_ahead", v) }
+
+func (c aylisVideoPlayer) Decoder() VideoDecode { return VideoDecode(asText(c.Get("decoder"))) }
+func (c aylisVideoPlayer) SetDecoder(v VideoDecode) { c.Set("decoder", string(v)) }
+
+func (c aylisVideoPlayer) ColorLut() string { return asText(c.Get("color_lut")) }
+func (c aylisVideoPlayer) SetColorLut(v string) { c.Set("color_lut", v) }
+
+func (c aylisVideoPlayer) ColorLutAmount() float64 { return asNumber(c.Get("color_lut_amount")) }
+func (c aylisVideoPlayer) SetColorLutAmount(v float64) { c.Set("color_lut_amount", v) }
+
+func (c aylisVideoPlayer) ColorLift() float64 { return asNumber(c.Get("color_lift")) }
+func (c aylisVideoPlayer) SetColorLift(v float64) { c.Set("color_lift", v) }
+
+func (c aylisVideoPlayer) ColorGamma() float64 { return asNumber(c.Get("color_gamma")) }
+func (c aylisVideoPlayer) SetColorGamma(v float64) { c.Set("color_gamma", v) }
+
+func (c aylisVideoPlayer) ColorGain() float64 { return asNumber(c.Get("color_gain")) }
+func (c aylisVideoPlayer) SetColorGain(v float64) { c.Set("color_gain", v) }
+
+func (c aylisVideoPlayer) ColorSaturation() float64 { return asNumber(c.Get("color_saturation")) }
+func (c aylisVideoPlayer) SetColorSaturation(v float64) { c.Set("color_saturation", v) }
+
+func (c aylisVideoPlayer) ColorLiftRed() float64 { return asNumber(c.Get("color_lift_red")) }
+func (c aylisVideoPlayer) SetColorLiftRed(v float64) { c.Set("color_lift_red", v) }
+
+func (c aylisVideoPlayer) ColorLiftGreen() float64 { return asNumber(c.Get("color_lift_green")) }
+func (c aylisVideoPlayer) SetColorLiftGreen(v float64) { c.Set("color_lift_green", v) }
+
+func (c aylisVideoPlayer) ColorLiftBlue() float64 { return asNumber(c.Get("color_lift_blue")) }
+func (c aylisVideoPlayer) SetColorLiftBlue(v float64) { c.Set("color_lift_blue", v) }
+
+func (c aylisVideoPlayer) ColorGammaRed() float64 { return asNumber(c.Get("color_gamma_red")) }
+func (c aylisVideoPlayer) SetColorGammaRed(v float64) { c.Set("color_gamma_red", v) }
+
+func (c aylisVideoPlayer) ColorGammaGreen() float64 { return asNumber(c.Get("color_gamma_green")) }
+func (c aylisVideoPlayer) SetColorGammaGreen(v float64) { c.Set("color_gamma_green", v) }
+
+func (c aylisVideoPlayer) ColorGammaBlue() float64 { return asNumber(c.Get("color_gamma_blue")) }
+func (c aylisVideoPlayer) SetColorGammaBlue(v float64) { c.Set("color_gamma_blue", v) }
+
+func (c aylisVideoPlayer) ColorGainRed() float64 { return asNumber(c.Get("color_gain_red")) }
+func (c aylisVideoPlayer) SetColorGainRed(v float64) { c.Set("color_gain_red", v) }
+
+func (c aylisVideoPlayer) ColorGainGreen() float64 { return asNumber(c.Get("color_gain_green")) }
+func (c aylisVideoPlayer) SetColorGainGreen(v float64) { c.Set("color_gain_green", v) }
+
+func (c aylisVideoPlayer) ColorGainBlue() float64 { return asNumber(c.Get("color_gain_blue")) }
+func (c aylisVideoPlayer) SetColorGainBlue(v float64) { c.Set("color_gain_blue", v) }
 
 func (c aylisVideoPlayer) OnReady() string { return asText(c.Get("on_ready")) }
 func (c aylisVideoPlayer) SetOnReady(v string) { c.Set("on_ready", v) }
@@ -104,6 +155,15 @@ func (c aylisVideoPlayer) SetDraggable(v bool) { c.Set("draggable", v) }
 func (c aylisVideoPlayer) AcceptsDrops() bool { return asBool(c.Get("accepts_drops")) }
 func (c aylisVideoPlayer) SetAcceptsDrops(v bool) { c.Set("accepts_drops", v) }
 
+func (c aylisVideoPlayer) DropOutline() bool { return asBool(c.Get("drop_outline")) }
+func (c aylisVideoPlayer) SetDropOutline(v bool) { c.Set("drop_outline", v) }
+
+func (c aylisVideoPlayer) AcceptsFiles() bool { return asBool(c.Get("accepts_files")) }
+func (c aylisVideoPlayer) SetAcceptsFiles(v bool) { c.Set("accepts_files", v) }
+
+func (c aylisVideoPlayer) CapturesZoomWheel() bool { return asBool(c.Get("captures_zoom_wheel")) }
+func (c aylisVideoPlayer) SetCapturesZoomWheel(v bool) { c.Set("captures_zoom_wheel", v) }
+
 func (c aylisVideoPlayer) DragData() string { return asText(c.Get("drag_data")) }
 func (c aylisVideoPlayer) SetDragData(v string) { c.Set("drag_data", v) }
 
@@ -163,6 +223,9 @@ func (c aylisVideoPlayer) SetSelfAlign(v SelfAlign) { c.Set("self_align", string
 
 func (c aylisVideoPlayer) AutoSize() bool { return asBool(c.Get("auto_size")) }
 func (c aylisVideoPlayer) SetAutoSize(v bool) { c.Set("auto_size", v) }
+
+func (c aylisVideoPlayer) AutoWidth() bool { return asBool(c.Get("auto_width")) }
+func (c aylisVideoPlayer) SetAutoWidth(v bool) { c.Set("auto_width", v) }
 
 func (c aylisVideoPlayer) ColumnSpan() int64 { return int64(asNumber(c.Get("column_span"))) }
 func (c aylisVideoPlayer) SetColumnSpan(v int64) { c.Set("column_span", v) }
@@ -242,6 +305,12 @@ func (c aylisVideoPlayer) SetAccessibleName(v string) { c.Set("accessible_name",
 func (c aylisVideoPlayer) PopupMenu() *aylis.Component { return c.GetRef("popup_menu") }
 func (c aylisVideoPlayer) SetPopupMenu(v aylis.Ref) { c.SetRef("popup_menu", v) }
 
+func (c aylisVideoPlayer) HoverCard() *aylis.Component { return c.GetRef("hover_card") }
+func (c aylisVideoPlayer) SetHoverCard(v aylis.Ref) { c.SetRef("hover_card", v) }
+
+func (c aylisVideoPlayer) HoverDelay() float64 { return asNumber(c.Get("hover_delay")) }
+func (c aylisVideoPlayer) SetHoverDelay(v float64) { c.Set("hover_delay", v) }
+
 func (c aylisVideoPlayer) OnClick() string { return asText(c.Get("on_click")) }
 func (c aylisVideoPlayer) SetOnClick(v string) { c.Set("on_click", v) }
 
@@ -298,9 +367,25 @@ func (c aylisVideoPlayer) SetOnDragDrop(v string) { c.Set("on_drag_drop", v) }
 
 func (c aylisVideoPlayer) OnDragEnd() string { return asText(c.Get("on_drag_end")) }
 func (c aylisVideoPlayer) SetOnDragEnd(v string) { c.Set("on_drag_end", v) }
+
+func (c aylisVideoPlayer) OnFilesEnter() string { return asText(c.Get("on_files_enter")) }
+func (c aylisVideoPlayer) SetOnFilesEnter(v string) { c.Set("on_files_enter", v) }
+
+func (c aylisVideoPlayer) OnFilesOver() string { return asText(c.Get("on_files_over")) }
+func (c aylisVideoPlayer) SetOnFilesOver(v string) { c.Set("on_files_over", v) }
+
+func (c aylisVideoPlayer) OnFilesLeave() string { return asText(c.Get("on_files_leave")) }
+func (c aylisVideoPlayer) SetOnFilesLeave(v string) { c.Set("on_files_leave", v) }
+
+func (c aylisVideoPlayer) OnFilesDrop() string { return asText(c.Get("on_files_drop")) }
+func (c aylisVideoPlayer) SetOnFilesDrop(v string) { c.Set("on_files_drop", v) }
+func (c aylisVideoPlayer) ContentHeight(width float64) float64 { return asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "content_height", "args": []any{width}})) }
+func (c aylisVideoPlayer) BeginDragFiles(paths []string) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "begin_drag_files", "args": []any{strings.Join(paths, ";")}}) }
 func (c aylisVideoPlayer) Play() { c.App.Send("media", aylis.M{"target": c.ID, "op": "play"}) }
 func (c aylisVideoPlayer) Pause() { c.App.Send("media", aylis.M{"target": c.ID, "op": "pause"}) }
 func (c aylisVideoPlayer) Stop() { c.App.Send("media", aylis.M{"target": c.ID, "op": "stop"}) }
 func (c aylisVideoPlayer) Seek(seconds float64) { c.App.Send("media", aylis.M{"target": c.ID, "op": "seek", "seconds": seconds}) }
 func (c aylisVideoPlayer) Position() float64 { return asNumber(askCmd(c.App, "media", aylis.M{"target": c.ID, "op": "position"})) }
 func (c aylisVideoPlayer) Duration() float64 { return asNumber(askCmd(c.App, "media", aylis.M{"target": c.ID, "op": "duration"})) }
+func (c aylisVideoPlayer) Playing() bool { return asBool(askCmd(c.App, "media", aylis.M{"target": c.ID, "op": "playing"})) }
+func (c aylisVideoPlayer) Ready() bool { return asBool(askCmd(c.App, "media", aylis.M{"target": c.ID, "op": "ready"})) }

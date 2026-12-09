@@ -1,0 +1,222 @@
+{
+  "rust/dmDados": {
+    "nanos": 1796845807170788700,
+    "len": 979
+  },
+  "rust/frmButtonConfirm": {
+    "nanos": 1796845604205810600,
+    "len": 1055
+  },
+  "rust/frmCalendarDelivery": {
+    "nanos": 1796845760299854200,
+    "len": 1314
+  },
+  "rust/frmChartCode": {
+    "nanos": 1796845924449290400,
+    "len": 1205
+  },
+  "rust/frmCheckBoxTerms": {
+    "nanos": 1796845617668002300,
+    "len": 559
+  },
+  "rust/frmChipGroupFilter": {
+    "nanos": 1796845659214393500,
+    "len": 1249
+  },
+  "rust/frmClientDataSetBeforePost": {
+    "nanos": 1796845599929473700,
+    "len": 915
+  },
+  "rust/frmClipboardCopy": {
+    "nanos": 1796845852142374100,
+    "len": 775
+  },
+  "rust/frmColorPickerTag": {
+    "nanos": 1796845775942744400,
+    "len": 621
+  },
+  "rust/frmComboBoxDataset": {
+    "nanos": 1796845439409390300,
+    "len": 2293
+  },
+  "rust/frmComboBoxFreeText": {
+    "nanos": 1796845621777101900,
+    "len": 1010
+  },
+  "rust/frmDBChartSales": {
+    "nanos": 1796845705465310200,
+    "len": 1472
+  },
+  "rust/frmDataGridOpen": {
+    "nanos": 1796845695435560800,
+    "len": 1651
+  },
+  "rust/frmDataModuleSummary": {
+    "nanos": 1796845810878985200,
+    "len": 1034
+  },
+  "rust/frmDataNavigatorGuard": {
+    "nanos": 1796846460113163400,
+    "len": 1684
+  },
+  "rust/frmDataSourceStatus": {
+    "nanos": 1796845689680087900,
+    "len": 1724
+  },
+  "rust/frmDateEditRange": {
+    "nanos": 1796845742270545900,
+    "len": 854
+  },
+  "rust/frmEditEmail": {
+    "nanos": 1796845448855174400,
+    "len": 1730
+  },
+  "rust/frmEditSearch": {
+    "nanos": 1796845610911230600,
+    "len": 901
+  },
+  "rust/frmExpanderFilters": {
+    "nanos": 1796845829387457800,
+    "len": 819
+  },
+  "rust/frmFieldValidate": {
+    "nanos": 1796845674685317700,
+    "len": 1066
+  },
+  "rust/frmFormCloseQuery": {
+    "nanos": 1796845670062511600,
+    "len": 1123
+  },
+  "rust/frmListBoxTasks": {
+    "nanos": 1796845627066705100,
+    "len": 1597
+  },
+  "rust/frmListViewContacts": {
+    "nanos": 1796845755200835900,
+    "len": 1453
+  },
+  "rust/frmLocalStorageRemember": {
+    "nanos": 1796845856351551300,
+    "len": 1116
+  },
+  "rust/frmMainMenuEditor": {
+    "nanos": 1796845832407188700,
+    "len": 765
+  },
+  "rust/frmMarkdownPreview": {
+    "nanos": 1796845773369596600,
+    "len": 546
+  },
+  "rust/frmMemoCounter": {
+    "nanos": 1796845615133629100,
+    "len": 1044
+  },
+  "rust/frmMessageDialogDelete": {
+    "nanos": 1796845840821106400,
+    "len": 1495
+  },
+  "rust/frmNumberBoxTotal": {
+    "nanos": 1796845607454494500,
+    "len": 785
+  },
+  "rust/frmOpenDialogImage": {
+    "nanos": 1796845845011964800,
+    "len": 1041
+  },
+  "rust/frmOtpInputVerify": {
+    "nanos": 1796845779551840400,
+    "len": 909
+  },
+  "rust/frmPageControlWizard": {
+    "nanos": 1796845766544879400,
+    "len": 1580
+  },
+  "rust/frmPaginationPages": {
+    "nanos": 1796845770815260700,
+    "len": 1250
+  },
+  "rust/frmPopupMenuList": {
+    "nanos": 1796845835621952900,
+    "len": 801
+  },
+  "rust/frmPrincipal": {
+    "nanos": 1796845326319617300,
+    "len": 476
+  },
+  "rust/frmRadioButtonPayment": {
+    "nanos": 1796845636967921000,
+    "len": 723
+  },
+  "rust/frmRadioGroupShipping": {
+    "nanos": 1796845633762348600,
+    "len": 1046
+  },
+  "rust/frmRangeSliderPrice": {
+    "nanos": 1796845666035358000,
+    "len": 694
+  },
+  "rust/frmRatingFeedback": {
+    "nanos": 1796845662920497100,
+    "len": 832
+  },
+  "rust/frmSaveDialogExport": {
+    "nanos": 1796845848791801300,
+    "len": 1017
+  },
+  "rust/frmSegmentedControlPeriod": {
+    "nanos": 1796845654213009900,
+    "len": 882
+  },
+  "rust/frmSnackbarUndo": {
+    "nanos": 1796845871387018400,
+    "len": 1498
+  },
+  "rust/frmStepperOrder": {
+    "nanos": 1796845782421238600,
+    "len": 674
+  },
+  "rust/frmSwitchNotifications": {
+    "nanos": 1796845639403981100,
+    "len": 595
+  },
+  "rust/frmTabControlLazy": {
+    "nanos": 1796845814724287000,
+    "len": 991
+  },
+  "rust/frmTabStripDocuments": {
+    "nanos": 1796845821342563500,
+    "len": 1916
+  },
+  "rust/frmTimeEditHours": {
+    "nanos": 1796845744935329800,
+    "len": 699
+  },
+  "rust/frmTimerAutosave": {
+    "nanos": 1796845650600634800,
+    "len": 1011
+  },
+  "rust/frmTimerProgress": {
+    "nanos": 1796845646607959400,
+    "len": 1097
+  },
+  "rust/frmToastStackSaved": {
+    "nanos": 1796845865993705200,
+    "len": 948
+  },
+  "rust/frmToolBarStatus": {
+    "nanos": 1796845825617012900,
+    "len": 1128
+  },
+  "rust/frmTrackBarVolume": {
+    "nanos": 1796845642097726000,
+    "len": 609
+  },
+  "rust/frmTreeViewCategories": {
+    "nanos": 1796845749951181100,
+    "len": 1307
+  },
+  "rust/frmVirtualListLog": {
+    "nanos": 1796845861851291800,
+    "len": 1349
+  }
+}

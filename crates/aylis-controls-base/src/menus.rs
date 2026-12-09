@@ -665,7 +665,11 @@ impl MenuOverlay {
                 continue;
             }
             let text = ui.measure_text(&it.text, &style).width;
-            let content = content_of(ui, id).and_then(|c| ui.control(c)).map(|cb| cb.width());
+            // A largura de antes do empréstimo: o conteúdo de um item sem texto é esticado até a
+            // largura da linha, e medir essa largura faria o painel crescer a cada medida.
+            let content = content_of(ui, id).and_then(|c| {
+                self.borrowed.iter().find(|b| b.id == c).map(|b| b.rect.width).or_else(|| ui.control(c).map(|cb| cb.width()))
+            });
             // O conteúdo toma o lugar do atalho, à direita (e do texto, sem texto).
             let shortcut = match content {
                 Some(w) if it.text.is_empty() => w + 8.0 - text_x,

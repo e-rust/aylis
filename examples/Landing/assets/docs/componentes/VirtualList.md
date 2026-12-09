@@ -6,6 +6,86 @@ Lista virtual com modelo de item e reciclagem.
 
 **Paleta:** Additional · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
+## Exemplo: Cem mil linhas sem travar
+
+A lista só cria as linhas que aparecem: o `item_count` diz quantos itens há, e o `on_bind` chega com o índice de cada um que entra na tela, para o app preencher a linha (uma cópia do modelo, os componentes de dentro da lista). O clique chega com o índice.
+
+O form:
+
+```json
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmVirtualListLog",
+    "caption": "Registro",
+    "on_show": "form_show",
+    "width": 420,
+    "height": 400,
+    "padding": 16,
+    "children": [
+      {
+        "class": "Label",
+        "name": "lblLinha",
+        "height": 24,
+        "align": "bottom",
+        "margins": [0, 8, 0, 0]
+      },
+      {
+        "class": "VirtualList",
+        "name": "vlRegistro",
+        "item_height": 28,
+        "selection": "single",
+        "on_bind": "vl_registro_bind",
+        "on_item_click": "vl_registro_item_click",
+        "align": "client",
+        "can_focus": true,
+        "children": [
+          {
+            "class": "Label",
+            "name": "lblTexto",
+            "align": "client",
+            "margins": [8, 0]
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+E o código dele:
+
+```rust
+use aylis::prelude::*;
+
+use crate::generated::FrmVirtualListLog;
+
+/// Quantas linhas o registro tem.
+const LINHAS: i64 = 100_000;
+
+/// O texto da linha `i` (num app, viria dos dados).
+fn linha(i: i64) -> String {
+    format!("{:06} · evento {}", i + 1, if i % 10 == 0 { "de aviso" } else { "normal" })
+}
+
+impl FrmVirtualListLog {
+    pub fn form_show(&mut self, ui: &mut Ui, _sender: crate::generated::Form) {
+        self.vlRegistro.set_item_count(ui, LINHAS);
+    }
+
+    pub fn vl_registro_bind(&mut self, ui: &mut Ui, _sender: crate::generated::VirtualList, indice: i64) {
+        if let Some(row) = self.vlRegistro_row(ui, indice as usize) {
+            row.lblTexto.set_text(ui, linha(indice));
+        }
+    }
+
+    pub fn vl_registro_item_click(&mut self, ui: &mut Ui, _sender: crate::generated::VirtualList, indice: i64) {
+        self.lblLinha.set_text(ui, format!("Escolhida: {}", linha(indice)));
+    }
+}
+```
+
 ## Propriedades
 
 ### Aparência

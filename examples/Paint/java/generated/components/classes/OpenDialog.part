@@ -45,6 +45,14 @@
             setProp("multiple", value);
         }
 
+        public DialogKind getKind() {
+            return DialogKind.of(getProp("kind"));
+        }
+
+        public void setKind(DialogKind value) {
+            setProp("kind", value.value);
+        }
+
         public String getOnSelect() {
             return asText(getProp("on_select"));
         }

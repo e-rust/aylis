@@ -1,0 +1,49 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmClientDataSetBeforePost",
+    "caption": "Clientes",
+    "width": 520,
+    "height": 320,
+    "padding": 16,
+    "children": [
+      {
+        "class": "ClientDataSet",
+        "name": "cdsClientes",
+        "key_fields": "codigo",
+        "before_post": "cds_clientes_before_post",
+        "children": [
+          {
+            "class": "Field",
+            "name": "cdsClientesCodigo",
+            "field_name": "codigo",
+            "type": "integer"
+          },
+          {
+            "class": "Field",
+            "name": "cdsClientesNome",
+            "field_name": "nome",
+            "required": true
+          },
+          {
+            "class": "Field",
+            "name": "cdsClientesEmail",
+            "field_name": "email"
+          }
+        ]
+      },
+      {
+        "class": "DataSource",
+        "name": "dsClientes",
+        "data_set": "cdsClientes"
+      },
+      {
+        "class": "DataGrid",
+        "name": "grdClientes",
+        "data_source": "dsClientes",
+        "align": "client"
+      }
+    ]
+  }
+}

@@ -104,7 +104,7 @@ própria. Em qualquer tema dá para usar `Button.glass`, `Button.glass_prominent
 | Pickers | `WheelPicker` (a roda), `Calendar`, `TimePicker` |
 | Segmented controls, Sliders, Toggles | `SegmentedControl`, `TrackBar`, `Switch` (com a forma do iOS) |
 | Steppers | `UpDown` (− e +, segurar repete) |
-| Text fields, Combo boxes | `Edit`, `AutoComplete` / `ComboBox` |
+| Text fields, Combo boxes | `Edit` / `ComboBox` (`search`, `free_text`) |
 | Color wells, Digit entry | `ColorEdit`, `OtpInput` |
 | Context menus, Menus, Pull-down buttons | `PopupMenu`, `SplitButton` |
 | Activity rings | `ActivityRings` (Mover, Exercício, Em pé; passando de 1 dá outra volta) |

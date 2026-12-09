@@ -59,8 +59,7 @@ fn selected(ui: &mut Ui, id: ComponentId) -> String {
 
 /// Onde fica, na tela, o ponto (x, y) em pontos da primeira página do PDF de exemplo.
 fn on_first_page(x: f32, y: f32) -> (f32, f32) {
-    let pdf = hayro::hayro_syntax::Pdf::new(std::fs::read(data("sample.pdf")).unwrap()).unwrap();
-    let (w, _) = pdf.pages()[0].render_dimensions();
+    let (w, _) = aylis_providers::docs::hayro_pdf::page_sizes(&std::fs::read(data("sample.pdf")).unwrap()).unwrap()[0];
     let s = (400.0 - 24.0) / w;
     let left = ((400.0 - w * s) / 2.0).max(12.0);
     (left + x * s, 12.0 + y * s)
@@ -69,6 +68,7 @@ fn on_first_page(x: f32, y: f32) -> (f32, f32) {
 #[test]
 fn the_pdf_text_is_selected_by_dragging_and_by_the_double_click() {
     let mut ui = Ui::new();
+    aylis_providers::install_documents(&mut ui);
     let id = opened(&mut ui, "sample.pdf");
     // O título começa em x = 72 pt, na faixa de 49,6 a 78 pt.
     let (x0, y) = on_first_page(70.0, 64.0);
@@ -96,6 +96,7 @@ fn the_pdf_text_is_selected_by_dragging_and_by_the_double_click() {
 #[test]
 fn the_cells_are_selected_and_copied_as_tab_separated_text() {
     let mut ui = Ui::new();
+    aylis_providers::install_documents(&mut ui);
     let id = opened(&mut ui, "sample.xlsx");
     // O cabeçalho das colunas tem 24 px, cada linha 26 px e os números das linhas 48 px.
     let row = |r: f32| 24.0 + r * 26.0 + 13.0;
@@ -125,6 +126,7 @@ fn the_cells_are_selected_and_copied_as_tab_separated_text() {
 #[test]
 fn the_document_text_is_selected_with_the_keys_and_by_dragging() {
     let mut ui = Ui::new();
+    aylis_providers::install_documents(&mut ui);
     let id = opened(&mut ui, "sample.docx");
     // O título fica na primeira linha (16 px do topo), a 24 px da borda.
     click(&mut ui, id, 24.0, 22.0, 1, false);
@@ -149,6 +151,7 @@ fn the_document_text_is_selected_with_the_keys_and_by_dragging() {
 #[test]
 fn the_context_menu_has_copy_and_select_all() {
     let mut ui = Ui::new();
+    aylis_providers::install_documents(&mut ui);
     ui.register_class::<aylis_controls_base::PopupMenu>("Standard");
     ui.register_class::<aylis_controls_base::MenuItem>("Standard");
     let id = opened(&mut ui, "sample.xlsx");

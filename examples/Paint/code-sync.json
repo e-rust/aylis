@@ -7,9 +7,9 @@
     "frmPaint.copiar_click": 4,
     "frmPaint.cor1_click": 4,
     "frmPaint.cor2_click": 4,
-    "frmPaint.desenho_change": 3,
-    "frmPaint.desenho_cursor": 2,
-    "frmPaint.desenho_pick": 3,
+    "frmPaint.desenho_change": 4,
+    "frmPaint.desenho_cursor": 3,
+    "frmPaint.desenho_pick": 4,
     "frmPaint.desfazer_click": 3,
     "frmPaint.espessura_change": 2,
     "frmPaint.excluir_click": 4,
@@ -120,15 +120,15 @@
         },
         "frmPaint.desenho_change": {
           "hash": "v2:8b07d97a0c7bbc89",
-          "seen": 3
+          "seen": 4
         },
         "frmPaint.desenho_cursor": {
-          "hash": "v2:bf1b03163eaf9a9a",
-          "seen": 2
+          "hash": "v2:7eb6c6b0f0f1ebed",
+          "seen": 3
         },
         "frmPaint.desenho_pick": {
-          "hash": "v2:4cff9c839e69a65a",
-          "seen": 3
+          "hash": "v2:8a0c0d902f3bffc9",
+          "seen": 4
         },
         "frmPaint.desfazer_click": {
           "hash": "v2:2671e38a0bef1beb",
@@ -290,16 +290,16 @@
           "seen": 4
         },
         "frmPaint.desenho_change": {
-          "hash": "v2:c761b5b99c4ebdf8",
-          "seen": 3
+          "hash": "v2:6bfeb6d9efce60aa",
+          "seen": 4
         },
         "frmPaint.desenho_cursor": {
-          "hash": "v2:4f6b1a9ceb64bc9c",
-          "seen": 2
+          "hash": "v2:4b5833801a19675b",
+          "seen": 3
         },
         "frmPaint.desenho_pick": {
-          "hash": "v2:c761b5b99c4ebdf8",
-          "seen": 3
+          "hash": "v2:6bfeb6d9efce60aa",
+          "seen": 4
         },
         "frmPaint.desfazer_click": {
           "hash": "v2:f5e99c96f38c5008",
@@ -462,15 +462,15 @@
         },
         "frmPaint.desenho_change": {
           "hash": "v2:22944cfa8d3d10ba",
-          "seen": 3
+          "seen": 4
         },
         "frmPaint.desenho_cursor": {
-          "hash": "v2:4b4de8ad946eff4a",
-          "seen": 2
+          "hash": "v2:8cd5ee0f4af34950",
+          "seen": 3
         },
         "frmPaint.desenho_pick": {
-          "hash": "v2:095e57916a738b9a",
-          "seen": 3
+          "hash": "v2:667c242a9a814a9f",
+          "seen": 4
         },
         "frmPaint.desfazer_click": {
           "hash": "v2:590dacbc1616ecdf",
@@ -633,15 +633,15 @@
         },
         "frmPaint.desenho_change": {
           "hash": "v2:59a5c5aacd034f3a",
-          "seen": 3
+          "seen": 4
         },
         "frmPaint.desenho_cursor": {
-          "hash": "v2:203aae55172d0521",
-          "seen": 2
+          "hash": "v2:7380d423f43dee87",
+          "seen": 3
         },
         "frmPaint.desenho_pick": {
-          "hash": "v2:0617df16fb3ea1eb",
-          "seen": 3
+          "hash": "v2:30206c8de886787f",
+          "seen": 4
         },
         "frmPaint.desfazer_click": {
           "hash": "v2:b754ba792bbc9a08",
@@ -804,15 +804,15 @@
         },
         "frmPaint.desenho_change": {
           "hash": "v2:7522798ec004573f",
-          "seen": 3
+          "seen": 4
         },
         "frmPaint.desenho_cursor": {
-          "hash": "v2:c0e6ee31ab7a3e1b",
-          "seen": 2
+          "hash": "v2:c9981a60445eb399",
+          "seen": 3
         },
         "frmPaint.desenho_pick": {
-          "hash": "v2:9c03ea69f8e7ce0b",
-          "seen": 3
+          "hash": "v2:fcb1cabaa830c006",
+          "seen": 4
         },
         "frmPaint.desfazer_click": {
           "hash": "v2:185fec9d961baf0b",
@@ -975,15 +975,15 @@
         },
         "frmPaint.desenho_change": {
           "hash": "v2:695dba366c1ba794",
-          "seen": 3
+          "seen": 4
         },
         "frmPaint.desenho_cursor": {
-          "hash": "v2:685fc0af0d132551",
-          "seen": 2
+          "hash": "v2:89f0a2ccc7564618",
+          "seen": 3
         },
         "frmPaint.desenho_pick": {
-          "hash": "v2:74a3f08816a0c7f0",
-          "seen": 3
+          "hash": "v2:01b1ae9b4daf9235",
+          "seen": 4
         },
         "frmPaint.desfazer_click": {
           "hash": "v2:168ddf21957dbd2f",
@@ -1146,15 +1146,15 @@
         },
         "frmPaint.desenho_change": {
           "hash": "v2:48d8f210ee178275",
-          "seen": 3
+          "seen": 4
         },
         "frmPaint.desenho_cursor": {
-          "hash": "v2:3915e2b706a57f5d",
-          "seen": 2
+          "hash": "v2:1375fbfa4a64ab6a",
+          "seen": 3
         },
         "frmPaint.desenho_pick": {
-          "hash": "v2:ce21387e88449f2a",
-          "seen": 3
+          "hash": "v2:db26518fad743112",
+          "seen": 4
         },
         "frmPaint.desfazer_click": {
           "hash": "v2:807be7e487ef7539",
@@ -1317,15 +1317,15 @@
         },
         "frmPaint.desenho_change": {
           "hash": "v2:6939cf522a8e1222",
-          "seen": 3
+          "seen": 4
         },
         "frmPaint.desenho_cursor": {
-          "hash": "v2:374c1da60c008c48",
-          "seen": 2
+          "hash": "v2:457acec757195a51",
+          "seen": 3
         },
         "frmPaint.desenho_pick": {
-          "hash": "v2:bf515a0f302859e2",
-          "seen": 3
+          "hash": "v2:813f5a8a75961eca",
+          "seen": 4
         },
         "frmPaint.desfazer_click": {
           "hash": "v2:99a9ac53f3272040",

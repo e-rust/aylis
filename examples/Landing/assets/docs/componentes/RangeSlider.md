@@ -6,6 +6,63 @@ Controle deslizante de intervalo (o `v-range-slider`): `low` e `high` entre `min
 
 **Paleta:** Standard · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
+## Exemplo: Mostrar a faixa de preço escolhida
+
+O `on_change` não traz valor: as duas pontas estão em `low` e `high`.
+
+O form:
+
+```json
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmRangeSliderPrice",
+    "caption": "Filtro",
+    "width": 400,
+    "height": 160,
+    "padding": 16,
+    "children": [
+      {
+        "class": "RangeSlider",
+        "name": "rsPreco",
+        "low": 50,
+        "high": 200,
+        "max": 500,
+        "step": 10,
+        "on_change": "rs_preco_change",
+        "height": 36,
+        "align": "top"
+      },
+      {
+        "class": "Label",
+        "name": "lblFaixa",
+        "text": "De R$ 50 a R$ 200",
+        "height": 28,
+        "align": "top",
+        "margins": [0, 8, 0, 0]
+      }
+    ]
+  }
+}
+```
+
+E o código dele:
+
+```rust
+use aylis::prelude::*;
+
+use crate::generated::FrmRangeSliderPrice;
+
+impl FrmRangeSliderPrice {
+    pub fn rs_preco_change(&mut self, ui: &mut Ui, _sender: crate::generated::RangeSlider) {
+        let (de, ate) = (self.rsPreco.low(ui), self.rsPreco.high(ui));
+        let texto = if ate >= self.rsPreco.max(ui) { format!("A partir de R$ {de:.0}") } else { format!("De R$ {de:.0} a R$ {ate:.0}") };
+        self.lblFaixa.set_text(ui, texto);
+    }
+}
+```
+
 ## Propriedades
 
 ### Dados

@@ -679,6 +679,8 @@ fn generate_language(project: &Project, changed: Option<&[String]>) -> Result<(V
     }
     // TypeScript, C#, Java, Go, C++ e Free Pascal: o gerador delas.
     if !units {
+        // O gerador delas recebe o arquivo do form (a subpasta dele se repete no código).
+        let list: Vec<(String, String, Vec<String>)> = project.forms.iter().zip(list).map(|(entry, (_, form, handlers))| (entry.file.clone(), form, handlers)).collect();
         written.extend(crate::hostlang::generate(&dir, &project.name, project.language, &list, changed)?);
     } else {
         written.extend(match project.language {
@@ -719,7 +721,13 @@ fn module_folders(file: &str) -> Vec<String> {
 /// repete no código (`forms/painel/inicio.json` → `painel/inicio`), e o código fica
 /// junto do form (pedido do autor em 11/11). Vale para Rust e Python.
 pub fn module_path(file: &str) -> String {
-    module_folders(file).iter().map(|f| snake(f)).chain(std::iter::once(module_stem(file))).collect::<Vec<_>>().join("/")
+    code_folders(file).into_iter().chain(std::iter::once(module_stem(file))).collect::<Vec<_>>().join("/")
+}
+
+/// As subpastas do form como ficam no código (`forms/Painel Geral/x.json` → `["painel_geral"]`):
+/// cada linguagem põe o fonte nelas, e o C#, o Java e o Go fazem delas o namespace ou o pacote.
+pub fn code_folders(file: &str) -> Vec<String> {
+    module_folders(file).iter().map(|f| snake(f)).collect()
 }
 
 /// Nome do pacote do Cargo para um projeto (`Vendas Web` → `vendas_web`).
@@ -769,6 +777,10 @@ fn features_for(project: &Project, mut classes: Vec<String>) -> Vec<&'static str
     if has_fonts(project) {
         features.push("text-shaping");
     }
+    // Dicionários do Hunspell nos assets: o corretor deles (o padrão no navegador).
+    if has_dictionaries(project) {
+        features.push("hunspell");
+    }
     // As que o código usa por conta própria (`features` no `.aylisproj`), entre as do `aylis`
     // que um app escolhe (os renderizadores e o `dev` a IDE põe sozinha).
     features.extend(project.features.iter().filter_map(|f| APP_FEATURES.iter().find(|k| k.eq_ignore_ascii_case(f.trim())).copied()));
@@ -787,9 +799,15 @@ fn has_fonts(project: &Project) -> bool {
     })
 }
 
+/// O projeto tem dicionários do Hunspell em `assets/dictionaries` (`.dic`).
+fn has_dictionaries(project: &Project) -> bool {
+    std::fs::read_dir(project.dir().join("assets").join("dictionaries"))
+        .is_ok_and(|entries| entries.flatten().any(|e| e.file_name().to_string_lossy().to_lowercase().ends_with(".dic")))
+}
+
 /// As features do crate `aylis` que o `.aylisproj` pode pedir (`features`).
 pub const APP_FEATURES: &[&str] =
-    &["data", "dbcontrols", "providers", "media", "media-tags", "markdown", "tray", "nfc", "bluetooth", "docview", "webview", "vector", "3d", "remote", "mcp", "http", "websocket", "time-zones", "text-shaping"];
+    &["data", "dbcontrols", "providers", "media", "media-tags", "markdown", "tray", "nfc", "bluetooth", "docview", "hunspell", "webview", "vector", "3d", "remote", "mcp", "http", "websocket", "time-zones", "text-shaping"];
 
 /// A linha `features = [...]` da dependência do aylis.
 fn features_list(features: &[&str]) -> String {
@@ -2295,12 +2313,11 @@ pub fn form_source(project: &Project, form: &str) -> Option<PathBuf> {
 /// O [`form_source`] de uma entrada já achada (quem percorre todos os forms não procura cada
 /// um pelo nome: com 1000 forms, isso era 1 milhão de comparações).
 pub fn entry_source(project: &Project, entry: &crate::FormEntry) -> PathBuf {
-    let module = module_name(&entry.file);
     let path = module_path(&entry.file);
     let file = match project.language {
         Language::Rust => format!("src/forms/{path}.rs"),
         Language::Python => format!("src/forms/{path}.py"),
-        other => crate::hostlang::form_file(other, &module, &entry.name),
+        other => crate::hostlang::form_file(other, &entry.file, &entry.name),
     };
     project.code_dir().join(file)
 }

@@ -384,7 +384,7 @@ mod tests {
 }
 
 /// O texto para comparar numa busca, sem acento e sem maiúscula: "São Paulo" vira
-/// "sao paulo", e a busca por "sao" acha "São" (o `AutoComplete`, a `CommandPalette`; para o app,
+/// "sao paulo", e a busca por "sao" acha "São" (o filtro do `ComboBox`, a `CommandPalette`; para o app,
 /// `aylis::text::fold`; nas expressões do `aylis-data`, `fold()`).
 ///
 /// O que cobre: as minúsculas de qualquer escrita (o `to_lowercase` do Unicode) e os acentos

@@ -1,0 +1,41 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmOpenDialogImage",
+    "caption": "Foto",
+    "width": 420,
+    "height": 360,
+    "padding": 16,
+    "children": [
+      {
+        "class": "OpenDialog",
+        "name": "dlgFoto",
+        "title": "Escolha a foto",
+        "filter": "Imagens|*.png;*.jpg;*.jpeg",
+        "on_select": "dlg_foto_select"
+      },
+      {
+        "class": "Button",
+        "name": "btnEscolher",
+        "text": "Escolher foto…",
+        "height": 40,
+        "align": "top",
+        "on_click": "btn_escolher_click"
+      },
+      {
+        "class": "Label",
+        "name": "lblArquivo",
+        "height": 24,
+        "align": "bottom",
+        "margins": [0, 8, 0, 0]
+      },
+      {
+        "class": "Image",
+        "name": "imgFoto",
+        "align": "client",
+        "margins": [0, 8, 0, 0]
+      }
+    ]
+  }
+}

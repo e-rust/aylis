@@ -8,6 +8,9 @@ func (c aylisIcon) SetIcon(v string) { c.Set("icon", v) }
 func (c aylisIcon) Color() aylis.Color { return aylis.ColorFromJSON(c.Get("color")) }
 func (c aylisIcon) SetColor(v aylis.Color) { c.Set("color", v.JSON()) }
 
+func (c aylisIcon) StrokeWidth() float64 { return asNumber(c.Get("stroke_width")) }
+func (c aylisIcon) SetStrokeWidth(v float64) { c.Set("stroke_width", v) }
+
 func (c aylisIcon) Left() float64 { return asNumber(c.Get("left")) }
 func (c aylisIcon) SetLeft(v float64) { c.Set("left", v) }
 
@@ -64,6 +67,15 @@ func (c aylisIcon) SetDraggable(v bool) { c.Set("draggable", v) }
 
 func (c aylisIcon) AcceptsDrops() bool { return asBool(c.Get("accepts_drops")) }
 func (c aylisIcon) SetAcceptsDrops(v bool) { c.Set("accepts_drops", v) }
+
+func (c aylisIcon) DropOutline() bool { return asBool(c.Get("drop_outline")) }
+func (c aylisIcon) SetDropOutline(v bool) { c.Set("drop_outline", v) }
+
+func (c aylisIcon) AcceptsFiles() bool { return asBool(c.Get("accepts_files")) }
+func (c aylisIcon) SetAcceptsFiles(v bool) { c.Set("accepts_files", v) }
+
+func (c aylisIcon) CapturesZoomWheel() bool { return asBool(c.Get("captures_zoom_wheel")) }
+func (c aylisIcon) SetCapturesZoomWheel(v bool) { c.Set("captures_zoom_wheel", v) }
 
 func (c aylisIcon) DragData() string { return asText(c.Get("drag_data")) }
 func (c aylisIcon) SetDragData(v string) { c.Set("drag_data", v) }
@@ -124,6 +136,9 @@ func (c aylisIcon) SetSelfAlign(v SelfAlign) { c.Set("self_align", string(v)) }
 
 func (c aylisIcon) AutoSize() bool { return asBool(c.Get("auto_size")) }
 func (c aylisIcon) SetAutoSize(v bool) { c.Set("auto_size", v) }
+
+func (c aylisIcon) AutoWidth() bool { return asBool(c.Get("auto_width")) }
+func (c aylisIcon) SetAutoWidth(v bool) { c.Set("auto_width", v) }
 
 func (c aylisIcon) ColumnSpan() int64 { return int64(asNumber(c.Get("column_span"))) }
 func (c aylisIcon) SetColumnSpan(v int64) { c.Set("column_span", v) }
@@ -203,6 +218,12 @@ func (c aylisIcon) SetAccessibleName(v string) { c.Set("accessible_name", v) }
 func (c aylisIcon) PopupMenu() *aylis.Component { return c.GetRef("popup_menu") }
 func (c aylisIcon) SetPopupMenu(v aylis.Ref) { c.SetRef("popup_menu", v) }
 
+func (c aylisIcon) HoverCard() *aylis.Component { return c.GetRef("hover_card") }
+func (c aylisIcon) SetHoverCard(v aylis.Ref) { c.SetRef("hover_card", v) }
+
+func (c aylisIcon) HoverDelay() float64 { return asNumber(c.Get("hover_delay")) }
+func (c aylisIcon) SetHoverDelay(v float64) { c.Set("hover_delay", v) }
+
 func (c aylisIcon) OnClick() string { return asText(c.Get("on_click")) }
 func (c aylisIcon) SetOnClick(v string) { c.Set("on_click", v) }
 
@@ -259,3 +280,18 @@ func (c aylisIcon) SetOnDragDrop(v string) { c.Set("on_drag_drop", v) }
 
 func (c aylisIcon) OnDragEnd() string { return asText(c.Get("on_drag_end")) }
 func (c aylisIcon) SetOnDragEnd(v string) { c.Set("on_drag_end", v) }
+
+func (c aylisIcon) OnFilesEnter() string { return asText(c.Get("on_files_enter")) }
+func (c aylisIcon) SetOnFilesEnter(v string) { c.Set("on_files_enter", v) }
+
+func (c aylisIcon) OnFilesOver() string { return asText(c.Get("on_files_over")) }
+func (c aylisIcon) SetOnFilesOver(v string) { c.Set("on_files_over", v) }
+
+func (c aylisIcon) OnFilesLeave() string { return asText(c.Get("on_files_leave")) }
+func (c aylisIcon) SetOnFilesLeave(v string) { c.Set("on_files_leave", v) }
+
+func (c aylisIcon) OnFilesDrop() string { return asText(c.Get("on_files_drop")) }
+func (c aylisIcon) SetOnFilesDrop(v string) { c.Set("on_files_drop", v) }
+func (c aylisIcon) IconRgba(name string, color aylis.Color, side int64) string { return asText(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "icon_rgba", "args": []any{name, color.JSON(), side}})) }
+func (c aylisIcon) ContentHeight(width float64) float64 { return asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "content_height", "args": []any{width}})) }
+func (c aylisIcon) BeginDragFiles(paths []string) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "begin_drag_files", "args": []any{strings.Join(paths, ";")}}) }

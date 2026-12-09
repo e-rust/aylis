@@ -17,6 +17,9 @@ func (c aylisOpenDialog) SetFileName(v string) { c.Set("file_name", v) }
 func (c aylisOpenDialog) Multiple() bool { return asBool(c.Get("multiple")) }
 func (c aylisOpenDialog) SetMultiple(v bool) { c.Set("multiple", v) }
 
+func (c aylisOpenDialog) Kind() DialogKind { return DialogKind(asText(c.Get("kind"))) }
+func (c aylisOpenDialog) SetKind(v DialogKind) { c.Set("kind", string(v)) }
+
 func (c aylisOpenDialog) OnSelect() string { return asText(c.Get("on_select")) }
 func (c aylisOpenDialog) SetOnSelect(v string) { c.Set("on_select", v) }
 

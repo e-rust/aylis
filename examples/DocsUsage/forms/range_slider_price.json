@@ -1,0 +1,32 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmRangeSliderPrice",
+    "caption": "Filtro",
+    "width": 400,
+    "height": 160,
+    "padding": 16,
+    "children": [
+      {
+        "class": "RangeSlider",
+        "name": "rsPreco",
+        "low": 50,
+        "high": 200,
+        "max": 500,
+        "step": 10,
+        "on_change": "rs_preco_change",
+        "height": 36,
+        "align": "top"
+      },
+      {
+        "class": "Label",
+        "name": "lblFaixa",
+        "text": "De R$ 50 a R$ 200",
+        "height": 28,
+        "align": "top",
+        "margins": [0, 8, 0, 0]
+      }
+    ]
+  }
+}

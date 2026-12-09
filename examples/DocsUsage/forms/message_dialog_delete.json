@@ -1,0 +1,38 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmMessageDialogDelete",
+    "caption": "Clientes",
+    "width": 400,
+    "height": 300,
+    "padding": 16,
+    "children": [
+      {
+        "class": "MessageDialog",
+        "name": "dlgExcluir",
+        "title": "Excluir cliente",
+        "kind": "confirmation",
+        "buttons": "yes;no",
+        "danger": true,
+        "on_close": "dlg_excluir_close"
+      },
+      {
+        "class": "Button",
+        "name": "btnExcluir",
+        "text": "Excluir o selecionado",
+        "height": 40,
+        "align": "bottom",
+        "margins": [0, 8, 0, 0],
+        "on_click": "btn_excluir_click"
+      },
+      {
+        "class": "ListBox",
+        "name": "lstClientes",
+        "items": "Ana Souza;Bruno Lima;Carla Dias",
+        "item_index": 0,
+        "align": "client"
+      }
+    ]
+  }
+}

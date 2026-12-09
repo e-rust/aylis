@@ -9,7 +9,7 @@ escolhido: as bandeiras, os mapas e os dados dos gráficos."""
 import json
 import os
 
-from .components import frmIBGE  # noqa: E402
+from .components import ClientDataSet, Form, frmIBGE  # noqa: E402
 
 # A pasta dos dados no projeto (para os componentes) e no disco (para o backend, que roda
 # na pasta da linguagem).

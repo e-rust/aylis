@@ -5,7 +5,9 @@ use super::*;
 impl App {
     /// Android: as barras de status e de navegação com o pedido do `SystemBars` ou, sem ele (ou
     /// sem cor), com a cor de fundo do form principal (muda junto com o tema); ícones escuros
-    /// sobre fundo claro.
+    /// sobre fundo claro. As faixas com a cor são do núcleo (`update_safe_area`: a `NativeActivity`
+    /// não desenha o fundo das barras, e o Android 15+ ignora a cor), e aqui vão os ícones e o
+    /// esconder.
     #[cfg(target_os = "android")]
     pub(crate) fn sync_system_bars(&mut self) {
         let Some(form) = self.ui.main_form() else { return };
@@ -165,6 +167,10 @@ impl App {
         // O aparelho simulado: a área segura dele, no form principal.
         if let Some((device, landscape)) = simulated_device().filter(|_| self.ui.main_form() == Some(w.form)) {
             self.ui.set_safe_area(w.form, device.safe_area(landscape));
+            // As faixas das barras como no aparelho.
+            let (status, navigation) = device.bar_strips(landscape);
+            self.ui.set_paints_status_strip(status);
+            self.ui.set_navigation_strip(navigation);
             return;
         }
         if let Some(insets) = system_insets(&w.window) {
@@ -173,6 +179,15 @@ impl App {
             let insets = Bounds::new(insets.left / z, insets.top / z, insets.right / z, insets.bottom / z);
             let changed = self.ui.safe_area(form) != insets;
             self.ui.set_safe_area(form, insets);
+            // Android com a `AylisActivity`: o núcleo pinta as faixas das barras, e a de
+            // navegação vem do sistema (só quando a área segura muda: é uma ida ao Java).
+            #[cfg(target_os = "android")]
+            if android_jni::paints_bar_strips() && (changed || !self.ui.paints_status_strip()) {
+                let s = w.window.scale_factor() as f32 * z;
+                let n = android_jni::navigation_bar_insets().unwrap_or_default();
+                self.ui.set_paints_status_strip(true);
+                self.ui.set_navigation_strip(Some(Bounds::new(n[0] as f32 / s, n[1] as f32 / s, n[2] as f32 / s, n[3] as f32 / s)));
+            }
             // O teclado abriu (ou mudou de tamanho): o campo com foco fica à vista.
             if changed && self.keyboard {
                 if let Some(f) = self.ui.focused(self.ui.root_of(form)) {

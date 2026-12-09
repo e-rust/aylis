@@ -68,6 +68,14 @@ class VideoPlayer(AylisComponent):
         self._set("rate", value)
 
     @property
+    def mirror(self) -> bool:
+        return self._get("mirror")
+
+    @mirror.setter
+    def mirror(self, value: bool) -> None:
+        self._set("mirror", value)
+
+    @property
     def output(self) -> list[OutputSpec]:
         return _records(OutputSpec, self._get("output"))
 
@@ -90,6 +98,134 @@ class VideoPlayer(AylisComponent):
     @frames_ahead.setter
     def frames_ahead(self, value: int) -> None:
         self._set("frames_ahead", value)
+
+    @property
+    def decoder(self) -> VideoDecode:
+        return _enum(VideoDecode, self._get("decoder"))
+
+    @decoder.setter
+    def decoder(self, value: VideoDecode) -> None:
+        self._set("decoder", value.value)
+
+    @property
+    def color_lut(self) -> str:
+        return self._get("color_lut")
+
+    @color_lut.setter
+    def color_lut(self, value: str) -> None:
+        self._set("color_lut", value)
+
+    @property
+    def color_lut_amount(self) -> float:
+        return self._get("color_lut_amount")
+
+    @color_lut_amount.setter
+    def color_lut_amount(self, value: float) -> None:
+        self._set("color_lut_amount", value)
+
+    @property
+    def color_lift(self) -> float:
+        return self._get("color_lift")
+
+    @color_lift.setter
+    def color_lift(self, value: float) -> None:
+        self._set("color_lift", value)
+
+    @property
+    def color_gamma(self) -> float:
+        return self._get("color_gamma")
+
+    @color_gamma.setter
+    def color_gamma(self, value: float) -> None:
+        self._set("color_gamma", value)
+
+    @property
+    def color_gain(self) -> float:
+        return self._get("color_gain")
+
+    @color_gain.setter
+    def color_gain(self, value: float) -> None:
+        self._set("color_gain", value)
+
+    @property
+    def color_saturation(self) -> float:
+        return self._get("color_saturation")
+
+    @color_saturation.setter
+    def color_saturation(self, value: float) -> None:
+        self._set("color_saturation", value)
+
+    @property
+    def color_lift_red(self) -> float:
+        return self._get("color_lift_red")
+
+    @color_lift_red.setter
+    def color_lift_red(self, value: float) -> None:
+        self._set("color_lift_red", value)
+
+    @property
+    def color_lift_green(self) -> float:
+        return self._get("color_lift_green")
+
+    @color_lift_green.setter
+    def color_lift_green(self, value: float) -> None:
+        self._set("color_lift_green", value)
+
+    @property
+    def color_lift_blue(self) -> float:
+        return self._get("color_lift_blue")
+
+    @color_lift_blue.setter
+    def color_lift_blue(self, value: float) -> None:
+        self._set("color_lift_blue", value)
+
+    @property
+    def color_gamma_red(self) -> float:
+        return self._get("color_gamma_red")
+
+    @color_gamma_red.setter
+    def color_gamma_red(self, value: float) -> None:
+        self._set("color_gamma_red", value)
+
+    @property
+    def color_gamma_green(self) -> float:
+        return self._get("color_gamma_green")
+
+    @color_gamma_green.setter
+    def color_gamma_green(self, value: float) -> None:
+        self._set("color_gamma_green", value)
+
+    @property
+    def color_gamma_blue(self) -> float:
+        return self._get("color_gamma_blue")
+
+    @color_gamma_blue.setter
+    def color_gamma_blue(self, value: float) -> None:
+        self._set("color_gamma_blue", value)
+
+    @property
+    def color_gain_red(self) -> float:
+        return self._get("color_gain_red")
+
+    @color_gain_red.setter
+    def color_gain_red(self, value: float) -> None:
+        self._set("color_gain_red", value)
+
+    @property
+    def color_gain_green(self) -> float:
+        return self._get("color_gain_green")
+
+    @color_gain_green.setter
+    def color_gain_green(self, value: float) -> None:
+        self._set("color_gain_green", value)
+
+    @property
+    def color_gain_blue(self) -> float:
+        return self._get("color_gain_blue")
+
+    @color_gain_blue.setter
+    def color_gain_blue(self, value: float) -> None:
+        self._set("color_gain_blue", value)
 
     @property
     def on_ready(self) -> str:
@@ -276,6 +412,30 @@ class VideoPlayer(AylisComponent):
         self._set("accepts_drops", value)
 
     @property
+    def drop_outline(self) -> bool:
+        return self._get("drop_outline")
+
+    @drop_outline.setter
+    def drop_outline(self, value: bool) -> None:
+        self._set("drop_outline", value)
+
+    @property
+    def accepts_files(self) -> bool:
+        return self._get("accepts_files")
+
+    @accepts_files.setter
+    def accepts_files(self, value: bool) -> None:
+        self._set("accepts_files", value)
+
+    @property
+    def captures_zoom_wheel(self) -> bool:
+        return self._get("captures_zoom_wheel")
+
+    @captures_zoom_wheel.setter
+    def captures_zoom_wheel(self, value: bool) -> None:
+        self._set("captures_zoom_wheel", value)
+
+    @property
     def drag_data(self) -> str:
         return self._get("drag_data")
 
@@ -434,6 +594,14 @@ class VideoPlayer(AylisComponent):
     @auto_size.setter
     def auto_size(self, value: bool) -> None:
         self._set("auto_size", value)
+
+    @property
+    def auto_width(self) -> bool:
+        return self._get("auto_width")
+
+    @auto_width.setter
+    def auto_width(self, value: bool) -> None:
+        self._set("auto_width", value)
 
     @property
     def column_span(self) -> int:
@@ -644,6 +812,22 @@ class VideoPlayer(AylisComponent):
         self._set_ref("popup_menu", value)
 
     @property
+    def hover_card(self) -> AylisComponent | None:
+        return self._get_ref("hover_card")
+
+    @hover_card.setter
+    def hover_card(self, value: AylisComponent | None) -> None:
+        self._set_ref("hover_card", value)
+
+    @property
+    def hover_delay(self) -> float:
+        return self._get("hover_delay")
+
+    @hover_delay.setter
+    def hover_delay(self, value: float) -> None:
+        self._set("hover_delay", value)
+
+    @property
     def on_click(self) -> str:
         return self._get("on_click")
 
@@ -795,6 +979,44 @@ class VideoPlayer(AylisComponent):
     def on_drag_end(self, value: str) -> None:
         self._set("on_drag_end", value)
 
+    @property
+    def on_files_enter(self) -> str:
+        return self._get("on_files_enter")
+
+    @on_files_enter.setter
+    def on_files_enter(self, value: str) -> None:
+        self._set("on_files_enter", value)
+
+    @property
+    def on_files_over(self) -> str:
+        return self._get("on_files_over")
+
+    @on_files_over.setter
+    def on_files_over(self, value: str) -> None:
+        self._set("on_files_over", value)
+
+    @property
+    def on_files_leave(self) -> str:
+        return self._get("on_files_leave")
+
+    @on_files_leave.setter
+    def on_files_leave(self, value: str) -> None:
+        self._set("on_files_leave", value)
+
+    @property
+    def on_files_drop(self) -> str:
+        return self._get("on_files_drop")
+
+    @on_files_drop.setter
+    def on_files_drop(self, value: str) -> None:
+        self._set("on_files_drop", value)
+
+    def content_height(self, width: float) -> float:
+        return self.aylis.call("invoke", target=self.id, method="content_height", args=[width])
+
+    def begin_drag_files(self, paths: list[str]) -> None:
+        self.aylis.send("invoke", target=self.id, method="begin_drag_files", args=[";".join(paths)])
+
     def play(self) -> None:
         self.aylis.send("media", target=self.id, op="play")
 
@@ -812,3 +1034,9 @@ class VideoPlayer(AylisComponent):
 
     def duration(self) -> float:
         return self.aylis.call("media", target=self.id, op="duration")
+
+    def playing(self) -> bool:
+        return self.aylis.call("media", target=self.id, op="playing")
+
+    def ready(self) -> bool:
+        return self.aylis.call("media", target=self.id, op="ready")

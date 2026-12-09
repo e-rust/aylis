@@ -32,6 +32,30 @@ func (c aylisComboBox) SetDisabledItems(v []string) { c.Set("disabled_items", st
 func (c aylisComboBox) DropDownCount() int64 { return int64(asNumber(c.Get("drop_down_count"))) }
 func (c aylisComboBox) SetDropDownCount(v int64) { c.Set("drop_down_count", v) }
 
+func (c aylisComboBox) Label() string { return asText(c.Get("label")) }
+func (c aylisComboBox) SetLabel(v string) { c.Set("label", v) }
+
+func (c aylisComboBox) ClearButton() bool { return asBool(c.Get("clear_button")) }
+func (c aylisComboBox) SetClearButton(v bool) { c.Set("clear_button", v) }
+
+func (c aylisComboBox) Search() ComboSearch { return ComboSearch(asText(c.Get("search"))) }
+func (c aylisComboBox) SetSearch(v ComboSearch) { c.Set("search", string(v)) }
+
+func (c aylisComboBox) SearchThreshold() int64 { return int64(asNumber(c.Get("search_threshold"))) }
+func (c aylisComboBox) SetSearchThreshold(v int64) { c.Set("search_threshold", v) }
+
+func (c aylisComboBox) SearchPlaceholder() string { return asText(c.Get("search_placeholder")) }
+func (c aylisComboBox) SetSearchPlaceholder(v string) { c.Set("search_placeholder", v) }
+
+func (c aylisComboBox) FreeText() bool { return asBool(c.Get("free_text")) }
+func (c aylisComboBox) SetFreeText(v bool) { c.Set("free_text", v) }
+
+func (c aylisComboBox) Placeholder() string { return asText(c.Get("placeholder")) }
+func (c aylisComboBox) SetPlaceholder(v string) { c.Set("placeholder", v) }
+
+func (c aylisComboBox) MaxLength() int64 { return int64(asNumber(c.Get("max_length"))) }
+func (c aylisComboBox) SetMaxLength(v int64) { c.Set("max_length", v) }
+
 func (c aylisComboBox) OnChange() string { return asText(c.Get("on_change")) }
 func (c aylisComboBox) SetOnChange(v string) { c.Set("on_change", v) }
 
@@ -95,6 +119,15 @@ func (c aylisComboBox) SetDraggable(v bool) { c.Set("draggable", v) }
 func (c aylisComboBox) AcceptsDrops() bool { return asBool(c.Get("accepts_drops")) }
 func (c aylisComboBox) SetAcceptsDrops(v bool) { c.Set("accepts_drops", v) }
 
+func (c aylisComboBox) DropOutline() bool { return asBool(c.Get("drop_outline")) }
+func (c aylisComboBox) SetDropOutline(v bool) { c.Set("drop_outline", v) }
+
+func (c aylisComboBox) AcceptsFiles() bool { return asBool(c.Get("accepts_files")) }
+func (c aylisComboBox) SetAcceptsFiles(v bool) { c.Set("accepts_files", v) }
+
+func (c aylisComboBox) CapturesZoomWheel() bool { return asBool(c.Get("captures_zoom_wheel")) }
+func (c aylisComboBox) SetCapturesZoomWheel(v bool) { c.Set("captures_zoom_wheel", v) }
+
 func (c aylisComboBox) DragData() string { return asText(c.Get("drag_data")) }
 func (c aylisComboBox) SetDragData(v string) { c.Set("drag_data", v) }
 
@@ -154,6 +187,9 @@ func (c aylisComboBox) SetSelfAlign(v SelfAlign) { c.Set("self_align", string(v)
 
 func (c aylisComboBox) AutoSize() bool { return asBool(c.Get("auto_size")) }
 func (c aylisComboBox) SetAutoSize(v bool) { c.Set("auto_size", v) }
+
+func (c aylisComboBox) AutoWidth() bool { return asBool(c.Get("auto_width")) }
+func (c aylisComboBox) SetAutoWidth(v bool) { c.Set("auto_width", v) }
 
 func (c aylisComboBox) ColumnSpan() int64 { return int64(asNumber(c.Get("column_span"))) }
 func (c aylisComboBox) SetColumnSpan(v int64) { c.Set("column_span", v) }
@@ -233,6 +269,12 @@ func (c aylisComboBox) SetAccessibleName(v string) { c.Set("accessible_name", v)
 func (c aylisComboBox) PopupMenu() *aylis.Component { return c.GetRef("popup_menu") }
 func (c aylisComboBox) SetPopupMenu(v aylis.Ref) { c.SetRef("popup_menu", v) }
 
+func (c aylisComboBox) HoverCard() *aylis.Component { return c.GetRef("hover_card") }
+func (c aylisComboBox) SetHoverCard(v aylis.Ref) { c.SetRef("hover_card", v) }
+
+func (c aylisComboBox) HoverDelay() float64 { return asNumber(c.Get("hover_delay")) }
+func (c aylisComboBox) SetHoverDelay(v float64) { c.Set("hover_delay", v) }
+
 func (c aylisComboBox) OnClick() string { return asText(c.Get("on_click")) }
 func (c aylisComboBox) SetOnClick(v string) { c.Set("on_click", v) }
 
@@ -289,4 +331,18 @@ func (c aylisComboBox) SetOnDragDrop(v string) { c.Set("on_drag_drop", v) }
 
 func (c aylisComboBox) OnDragEnd() string { return asText(c.Get("on_drag_end")) }
 func (c aylisComboBox) SetOnDragEnd(v string) { c.Set("on_drag_end", v) }
+
+func (c aylisComboBox) OnFilesEnter() string { return asText(c.Get("on_files_enter")) }
+func (c aylisComboBox) SetOnFilesEnter(v string) { c.Set("on_files_enter", v) }
+
+func (c aylisComboBox) OnFilesOver() string { return asText(c.Get("on_files_over")) }
+func (c aylisComboBox) SetOnFilesOver(v string) { c.Set("on_files_over", v) }
+
+func (c aylisComboBox) OnFilesLeave() string { return asText(c.Get("on_files_leave")) }
+func (c aylisComboBox) SetOnFilesLeave(v string) { c.Set("on_files_leave", v) }
+
+func (c aylisComboBox) OnFilesDrop() string { return asText(c.Get("on_files_drop")) }
+func (c aylisComboBox) SetOnFilesDrop(v string) { c.Set("on_files_drop", v) }
 func (c aylisComboBox) SetFocus() { c.App.Send("focus", aylis.M{"target": c.ID}) }
+func (c aylisComboBox) ContentHeight(width float64) float64 { return asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "content_height", "args": []any{width}})) }
+func (c aylisComboBox) BeginDragFiles(paths []string) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "begin_drag_files", "args": []any{strings.Join(paths, ";")}}) }

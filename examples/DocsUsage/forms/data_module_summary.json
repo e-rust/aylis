@@ -1,0 +1,20 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmDataModuleSummary",
+    "caption": "Resumo",
+    "on_show": "form_show",
+    "width": 400,
+    "height": 160,
+    "padding": 16,
+    "children": [
+      {
+        "class": "Label",
+        "name": "lblResumo",
+        "height": 28,
+        "align": "top"
+      }
+    ]
+  }
+}

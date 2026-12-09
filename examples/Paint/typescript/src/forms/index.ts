@@ -31,8 +31,8 @@ export function registerForms(aylis: Aylis) {
     aylis.on("frmPaint.cor2_click", (ev) => paint.cor2_click(aylis, components.frmPaint.senderAsCircle(ev)!));
     aylis.on("frmPaint.paleta_click", (ev) => paint.paleta_click(aylis, components.frmPaint.senderAsCircle(ev)!));
     aylis.on("frmPaint.desenho_change", (ev) => paint.desenho_change(aylis, components.frmPaint.senderAsPaintCanvas(ev)!));
-    aylis.on("frmPaint.desenho_pick", (ev) => paint.desenho_pick(aylis, components.frmPaint.senderAsPaintCanvas(ev)!, String(ev.args ?? "")));
-    aylis.on("frmPaint.desenho_cursor", (ev) => paint.desenho_cursor(aylis, components.frmPaint.senderAsPaintCanvas(ev)!, String(ev.args ?? "")));
+    aylis.on("frmPaint.desenho_pick", (ev) => paint.desenho_pick(aylis, components.frmPaint.senderAsPaintCanvas(ev)!, components.colorPickFromJson(ev.args)));
+    aylis.on("frmPaint.desenho_cursor", (ev) => paint.desenho_cursor(aylis, components.frmPaint.senderAsPaintCanvas(ev)!, components.paintCursorFromJson(ev.args)));
     aylis.on("frmPaint.abrir_select", (ev) => paint.abrir_select(aylis, components.frmPaint.senderAsOpenDialog(ev)!, components.listOf(ev.args)));
     aylis.on("frmPaint.salvar_select", (ev) => paint.salvar_select(aylis, components.frmPaint.senderAsSaveDialog(ev)!, components.listOf(ev.args)));
 }

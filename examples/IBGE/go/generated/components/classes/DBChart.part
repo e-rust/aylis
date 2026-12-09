@@ -95,6 +95,24 @@ func (c aylisDBChart) SetCenterText(v string) { c.Set("center_text", v) }
 func (c aylisDBChart) SliceLabels() string { return asText(c.Get("slice_labels")) }
 func (c aylisDBChart) SetSliceLabels(v string) { c.Set("slice_labels", v) }
 
+func (c aylisDBChart) Sync() *aylis.Component { return c.GetRef("sync") }
+func (c aylisDBChart) SetSync(v aylis.Ref) { c.SetRef("sync", v) }
+
+func (c aylisDBChart) HighlightIndex() int64 { return int64(asNumber(c.Get("highlight_index"))) }
+func (c aylisDBChart) SetHighlightIndex(v int64) { c.Set("highlight_index", v) }
+
+func (c aylisDBChart) BorderWidth() float64 { return asNumber(c.Get("border_width")) }
+func (c aylisDBChart) SetBorderWidth(v float64) { c.Set("border_width", v) }
+
+func (c aylisDBChart) SelectRange() bool { return asBool(c.Get("select_range")) }
+func (c aylisDBChart) SetSelectRange(v bool) { c.Set("select_range", v) }
+
+func (c aylisDBChart) OnHover() string { return asText(c.Get("on_hover")) }
+func (c aylisDBChart) SetOnHover(v string) { c.Set("on_hover", v) }
+
+func (c aylisDBChart) OnClick() string { return asText(c.Get("on_click")) }
+func (c aylisDBChart) SetOnClick(v string) { c.Set("on_click", v) }
+
 func (c aylisDBChart) Left() float64 { return asNumber(c.Get("left")) }
 func (c aylisDBChart) SetLeft(v float64) { c.Set("left", v) }
 
@@ -151,6 +169,15 @@ func (c aylisDBChart) SetDraggable(v bool) { c.Set("draggable", v) }
 
 func (c aylisDBChart) AcceptsDrops() bool { return asBool(c.Get("accepts_drops")) }
 func (c aylisDBChart) SetAcceptsDrops(v bool) { c.Set("accepts_drops", v) }
+
+func (c aylisDBChart) DropOutline() bool { return asBool(c.Get("drop_outline")) }
+func (c aylisDBChart) SetDropOutline(v bool) { c.Set("drop_outline", v) }
+
+func (c aylisDBChart) AcceptsFiles() bool { return asBool(c.Get("accepts_files")) }
+func (c aylisDBChart) SetAcceptsFiles(v bool) { c.Set("accepts_files", v) }
+
+func (c aylisDBChart) CapturesZoomWheel() bool { return asBool(c.Get("captures_zoom_wheel")) }
+func (c aylisDBChart) SetCapturesZoomWheel(v bool) { c.Set("captures_zoom_wheel", v) }
 
 func (c aylisDBChart) DragData() string { return asText(c.Get("drag_data")) }
 func (c aylisDBChart) SetDragData(v string) { c.Set("drag_data", v) }
@@ -211,6 +238,9 @@ func (c aylisDBChart) SetSelfAlign(v SelfAlign) { c.Set("self_align", string(v))
 
 func (c aylisDBChart) AutoSize() bool { return asBool(c.Get("auto_size")) }
 func (c aylisDBChart) SetAutoSize(v bool) { c.Set("auto_size", v) }
+
+func (c aylisDBChart) AutoWidth() bool { return asBool(c.Get("auto_width")) }
+func (c aylisDBChart) SetAutoWidth(v bool) { c.Set("auto_width", v) }
 
 func (c aylisDBChart) ColumnSpan() int64 { return int64(asNumber(c.Get("column_span"))) }
 func (c aylisDBChart) SetColumnSpan(v int64) { c.Set("column_span", v) }
@@ -290,8 +320,11 @@ func (c aylisDBChart) SetAccessibleName(v string) { c.Set("accessible_name", v) 
 func (c aylisDBChart) PopupMenu() *aylis.Component { return c.GetRef("popup_menu") }
 func (c aylisDBChart) SetPopupMenu(v aylis.Ref) { c.SetRef("popup_menu", v) }
 
-func (c aylisDBChart) OnClick() string { return asText(c.Get("on_click")) }
-func (c aylisDBChart) SetOnClick(v string) { c.Set("on_click", v) }
+func (c aylisDBChart) HoverCard() *aylis.Component { return c.GetRef("hover_card") }
+func (c aylisDBChart) SetHoverCard(v aylis.Ref) { c.SetRef("hover_card", v) }
+
+func (c aylisDBChart) HoverDelay() float64 { return asNumber(c.Get("hover_delay")) }
+func (c aylisDBChart) SetHoverDelay(v float64) { c.Set("hover_delay", v) }
 
 func (c aylisDBChart) OnDblClick() string { return asText(c.Get("on_dbl_click")) }
 func (c aylisDBChart) SetOnDblClick(v string) { c.Set("on_dbl_click", v) }
@@ -346,3 +379,17 @@ func (c aylisDBChart) SetOnDragDrop(v string) { c.Set("on_drag_drop", v) }
 
 func (c aylisDBChart) OnDragEnd() string { return asText(c.Get("on_drag_end")) }
 func (c aylisDBChart) SetOnDragEnd(v string) { c.Set("on_drag_end", v) }
+
+func (c aylisDBChart) OnFilesEnter() string { return asText(c.Get("on_files_enter")) }
+func (c aylisDBChart) SetOnFilesEnter(v string) { c.Set("on_files_enter", v) }
+
+func (c aylisDBChart) OnFilesOver() string { return asText(c.Get("on_files_over")) }
+func (c aylisDBChart) SetOnFilesOver(v string) { c.Set("on_files_over", v) }
+
+func (c aylisDBChart) OnFilesLeave() string { return asText(c.Get("on_files_leave")) }
+func (c aylisDBChart) SetOnFilesLeave(v string) { c.Set("on_files_leave", v) }
+
+func (c aylisDBChart) OnFilesDrop() string { return asText(c.Get("on_files_drop")) }
+func (c aylisDBChart) SetOnFilesDrop(v string) { c.Set("on_files_drop", v) }
+func (c aylisDBChart) ContentHeight(width float64) float64 { return asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "content_height", "args": []any{width}})) }
+func (c aylisDBChart) BeginDragFiles(paths []string) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "begin_drag_files", "args": []any{strings.Join(paths, ";")}}) }

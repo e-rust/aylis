@@ -77,6 +77,7 @@ fn register(env: &mut JNIEnv, activity: &JObject) -> jni::errors::Result<()> {
         .into_iter()
         .chain(super::android_device::natives())
         .chain(super::android_media::natives())
+        .chain(super::textassist_android::natives())
         .collect::<Vec<_>>(),
     )?;
     // O link ou o compartilhar que abriu o app esperava os nativos.
@@ -222,6 +223,11 @@ pub(crate) fn take_web_events() -> Vec<(u64, i32, String)> {
     WEB_EVENTS.lock().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default()
 }
 
+/// A Activity é a `AylisActivity` (com os serviços em Java dela).
+pub(crate) fn has_aylis_activity() -> bool {
+    STATE.get().is_some_and(|s| s.aylis_activity)
+}
+
 /// O WebView está disponível (a Activity é a `AylisActivity`).
 pub(crate) fn has_webview() -> bool {
     STATE.get().is_some_and(|s| s.aylis_activity)
@@ -304,6 +310,25 @@ pub(crate) fn show_keyboard(show: bool, kind: i32) -> bool {
     }
     with_env(|env, activity| env.call_method(activity, "showKeyboard", "(ZI)V", &[JValue::Bool(show.into()), JValue::Int(kind)]).map(|_| ()))
         .is_some()
+}
+
+/// As faixas das barras do sistema são do núcleo com a `AylisActivity`: a `NativeActivity` toma
+/// a superfície da janela, e a `DecorView` não desenha o fundo delas (o `setStatusBarColor` não
+/// aparece); do Android 15 em diante (com o `targetSdk` 35+) o app ainda fica atrás das barras,
+/// e a `AylisActivity` devolve o conteúdo à área livre.
+pub(crate) fn paints_bar_strips() -> bool {
+    STATE.get().is_some_and(|s| s.aylis_activity)
+}
+
+/// A espessura da barra de navegação em cada borda (esquerda, cima, direita, baixo), em
+/// pixels; zero com ela escondida.
+pub(crate) fn navigation_bar_insets() -> Option<[i32; 4]> {
+    with_env(|env, activity| {
+        let array = jni::objects::JIntArray::from(env.call_method(activity, "navigationBarInsets", "()[I", &[])?.l()?);
+        let mut out = [0i32; 4];
+        env.get_int_array_region(&array, 0, &mut out)?;
+        Ok(out)
+    })
 }
 
 /// Pinta a barra de status com `status` e a de navegação com `navigation` (ARGB), os ícones

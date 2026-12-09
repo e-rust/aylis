@@ -1,0 +1,30 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmDateEditRange",
+    "caption": "Período",
+    "width": 400,
+    "height": 220,
+    "padding": 16,
+    "children": [
+      {
+        "class": "DateEdit",
+        "name": "dtInicio",
+        "on_change": "periodo_change",
+        "label": "De",
+        "height": 56,
+        "align": "top"
+      },
+      {
+        "class": "DateEdit",
+        "name": "dtFim",
+        "on_change": "periodo_change",
+        "label": "Até",
+        "height": 56,
+        "align": "top",
+        "margins": [0, 8, 0, 0]
+      }
+    ]
+  }
+}

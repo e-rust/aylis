@@ -1,0 +1,30 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmButtonConfirm",
+    "caption": "Pedido",
+    "width": 400,
+    "height": 200,
+    "padding": 16,
+    "children": [
+      {
+        "class": "Button",
+        "name": "btnCancelarPedido",
+        "text": "Cancelar o pedido",
+        "height": 40,
+        "align": "top",
+        "style": "danger",
+        "on_click": "btn_cancelar_pedido_click"
+      },
+      {
+        "class": "Label",
+        "name": "lblSituacao",
+        "text": "Pedido em aberto",
+        "height": 28,
+        "align": "top",
+        "margins": [0, 12, 0, 0]
+      }
+    ]
+  }
+}

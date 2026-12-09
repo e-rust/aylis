@@ -548,7 +548,15 @@ fn classes(root: &Path, out: &mut Vec<Finding>) {
         ui
     };
     #[cfg(not(target_arch = "wasm32"))]
-    let nonvisual = |name: &str| ui.registry().get(name).is_some_and(|c| (c.create)().control().is_none());
+    #[cfg(not(target_arch = "wasm32"))]
+    let catalog = std::fs::read_to_string(root.join("resources/components.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&t).ok()).unwrap_or_default();
+    // A classe de uma feature que o `aylis-remote` não liga (os leitores de documentos do
+    // `aylis-providers`) vem do catálogo: sem `width` (o do `ControlBase`), não é visual.
+    #[cfg(not(target_arch = "wasm32"))]
+    let nonvisual = |name: &str| match ui.registry().get(name) {
+        Some(c) => (c.create)().control().is_none(),
+        None => catalog.get(name).is_some_and(|props| props.get("width").is_none()),
+    };
     #[cfg(target_arch = "wasm32")]
     let nonvisual = |_: &str| false;
     for name in &listed {

@@ -8,6 +8,7 @@ use aylis_docview::DocViewer;
 /// Pinta o PDF de teste no tema dado e devolve os preenchimentos e a cor do texto da pílula.
 fn paint(theme: Theme) -> (Vec<Color>, Option<Color>) {
     let mut ui = Ui::new();
+    aylis_providers::install_documents(&mut ui);
     ui.set_theme(theme);
     let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/sample.pdf");
     let viewer = ui.add_root(DocViewer::new(file.display().to_string()));

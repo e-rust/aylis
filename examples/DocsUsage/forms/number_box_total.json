@@ -1,0 +1,34 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmNumberBoxTotal",
+    "caption": "Pedido",
+    "width": 400,
+    "height": 200,
+    "padding": 16,
+    "children": [
+      {
+        "class": "NumberBox",
+        "name": "nbQuantidade",
+        "value": 1,
+        "min": 1,
+        "max": 99,
+        "on_change": "nb_quantidade_change",
+        "text": "1",
+        "label": "Quantidade",
+        "height": 56,
+        "align": "top"
+      },
+      {
+        "class": "Label",
+        "name": "lblTotal",
+        "text": "Total: R$ 19,90",
+        "bold": true,
+        "height": 28,
+        "align": "top",
+        "margins": [0, 12, 0, 0]
+      }
+    ]
+  }
+}

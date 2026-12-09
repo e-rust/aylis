@@ -31,6 +31,7 @@ Editor de código com realce de sintaxe, números de linha, minimapa e dobra de 
 | `spellcheck` | Corretor ortográfico | lógico | Sublinha as palavras erradas; o clique direito numa delas mostra as correções. |
 | `autocomplete` | Completar sozinho | lógico | Completa a palavra enquanto digita (Tab ou seta para a direita aceita). |
 | `language` | Idioma | texto | Idioma da correção e das sugestões; vazio: o do sistema. |
+| `spell_provider` | Provedor do corretor | componente | O provedor do corretor (`SystemSpellChecker`, `WordListSpellChecker`, `HunspellSpellChecker`); vazio: o motor do sistema. |
 | `keyboard_suggestions` | Sugestões do teclado | lógico | Celular: a faixa de sugestões e a correção automática do teclado do sistema (desligue em códigos, logins, identificadores). |
 | `text_menu` | Menu de texto | lógico | O menu de texto padrão (Recortar, Copiar, Colar, Selecionar tudo) no botão direito e no toque longo, que no toque seleciona a palavra (com as alças para ajustar). Só abre quando nem o campo nem um pai tem `popup_menu`. Ligado por padrão. |
 | `suggest_triggers` | Gatilhos de sugestão | texto | Os caracteres que, no começo de uma palavra, pedem sugestões ao app (`@#`, por exemplo): o `on_suggest` leva o trecho do gatilho até o cursor, e o app responde com o `show_suggestions`. O `@` no meio de um e-mail não pede. Vazio (o padrão): nenhum. |

@@ -1,0 +1,27 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmListViewContacts",
+    "caption": "Contatos",
+    "on_show": "form_show",
+    "width": 400,
+    "height": 360,
+    "padding": 16,
+    "children": [
+      {
+        "class": "Label",
+        "name": "lblContato",
+        "height": 24,
+        "align": "bottom",
+        "margins": [0, 8, 0, 0]
+      },
+      {
+        "class": "ListView",
+        "name": "lvContatos",
+        "on_item_click": "lv_contatos_item_click",
+        "align": "client"
+      }
+    ]
+  }
+}

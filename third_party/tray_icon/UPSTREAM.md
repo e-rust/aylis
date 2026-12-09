@@ -2,8 +2,10 @@
 
 O que oferecer ao `tray-icon` (https://github.com/tauri-apps/tray-icon), sem PR aberto: duas
 mudanças independentes (a correção pode ir sozinha, antes), com o texto em inglês e o patch
-contra a 0.25.1. Quando as duas estiverem numa versão publicada, a cópia em
-`third_party/tray_icon` sai e o `aylis-platform-winit` volta ao crate do crates.io.
+contra a 0.28.0 (commit `acf89a03`; a 0.28.0 ainda tem os dois pontos). Por decisão do autor
+(09/12/2026), o PR não é aberto por enquanto: o texto fica aqui para um dia. Quando as duas
+estiverem numa versão publicada, a cópia em `third_party/tray_icon` sai e o
+`aylis-platform-winit` volta ao crate do crates.io.
 
 ---
 
@@ -54,10 +56,10 @@ with a fixed `uID` and one with a GUID; one with a fixed `uID` and one with the 
 ```diff
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -241,6 +241,25 @@
+@@ -287,6 +287,25 @@
      ///
-     /// - **Linux / macOS:** Ignored.
-     pub guid: Option<u128>,
+     /// - **Linux / Windows:** Ignored.
+     pub autosave_name: Option<String>,
 +
 +    /// A fixed `uID` for the tray icon. **Windows only**.
 +    ///
@@ -80,15 +82,15 @@ with a fixed `uID` and one with a GUID; one with a fixed `uID` and one with the 
  }
  
  impl Default for TrayIconAttributes {
-@@ -255,6 +274,7 @@
-             menu_on_right_click: true,
+@@ -303,6 +322,7 @@
              title: None,
              guid: None,
+             autosave_name: None,
 +            uid: None,
          }
      }
  }
-@@ -373,6 +393,14 @@
+@@ -463,6 +483,14 @@
          self
      }
  
@@ -105,16 +107,16 @@ with a fixed `uID` and one with a GUID; one with a fixed `uID` and one with the 
      pub fn id(&self) -> &TrayIconId {
 --- a/src/platform_impl/windows/mod.rs
 +++ b/src/platform_impl/windows/mod.rs
-@@ -94,7 +94,7 @@
+@@ -102,7 +102,7 @@
  
  impl TrayIcon {
-     pub fn new(id: TrayIconId, attrs: TrayIconAttributes) -> crate::Result<Self> {
+     pub fn new(id: TrayIconId, mut attrs: TrayIconAttributes) -> crate::Result<Self> {
 -        let internal_id = COUNTER.next();
 +        let internal_id = attrs.uid.unwrap_or_else(|| COUNTER.next());
          let guid = attrs.guid.map(GUID::from_u128);
- 
-         let class_name = util::encode_wide("tray_icon_app");
-@@ -243,6 +243,7 @@
+         let icon = match (attrs.icon.take(), attrs.native_icon.take()) {
+             (Some(icon), _) => Some(IconType::Custom(icon)),
+@@ -258,6 +258,7 @@
                      nid.szTip[i] = tip[i];
                  }
              }

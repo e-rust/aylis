@@ -93,7 +93,7 @@ fn profile_scrolling_the_code_editor() {
 
     let memo_rect = ui.absolute_rect(window.memo).unwrap();
     let at = PointF::new(memo_rect.x + memo_rect.width / 2.0, memo_rect.y + memo_rect.height / 2.0);
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
     {
         aylis_core::profile::start();
         aylis_platform_winit::sampler::start();
@@ -120,7 +120,7 @@ fn profile_scrolling_the_code_editor() {
         paint_t.push(ms(t));
         total_t.push(ms(start));
     }
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
     aylis_platform_winit::sampler::stop();
     println!("deslize: {}", ui.smooth_scrolling());
     stats("roda", &mut wheel_t);
@@ -129,7 +129,7 @@ fn profile_scrolling_the_code_editor() {
     stats("quadro inteiro", &mut total_t);
 
     // Onde o tempo vai: as funções mais vistas nas amostras (a própria e a que inclui).
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
     {
         std::thread::sleep(std::time::Duration::from_millis(50));
         let stacks = aylis_core::profile::take_stacks();

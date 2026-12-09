@@ -51,7 +51,7 @@ pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
     let min_sdk = edit(ui, line, &if a.min_sdk == 0 { String::new() } else { a.min_sdk.to_string() });
     let _ = ui.set_prop(min_sdk, "placeholder", "26");
     let target_sdk = edit(ui, line, &if a.target_sdk == 0 { String::new() } else { a.target_sdk.to_string() });
-    let _ = ui.set_prop(target_sdk, "placeholder", "34");
+    let _ = ui.set_prop(target_sdk, "placeholder", aylis_tools::publish::ANDROID_TARGET_SDK.to_string());
     // A orientação vale para o Android e o iOS: fica em Opções do projeto → Geral (14/11).
     let line = field(ui, d.body, "Orientação");
     let moved = ui.tr("(em Opções do projeto → Geral: vale também no iOS)");

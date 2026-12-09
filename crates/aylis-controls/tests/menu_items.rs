@@ -203,3 +203,41 @@ fn arrows_and_escape_go_to_the_menu_with_the_focus_in_the_content() {
     key(&mut ui, f, Key::Enter);
     assert_eq!(toggled.get(), 3, "o botão escondido não leva mais as teclas");
 }
+
+/// O submenu com um item só de `content` (sem texto) mede o conteúdo pela largura de antes do
+/// empréstimo: passar de novo pelo item pai não faz o submenu crescer a cada medida.
+#[test]
+fn a_submenu_with_a_content_only_item_keeps_its_width() {
+    let mut ui = Ui::new();
+    let f = form(&mut ui);
+    let menu = ui.add(PopupMenu::default(), f);
+    let parent = ui.add(MenuItem::new("Mover para"), menu);
+    ui.add(MenuItem::new("Excluir"), menu);
+    let item = ui.add(MenuItem::new(""), parent);
+    let field = ui.add(Button::new("Nova seção"), f);
+    ui.control_mut(field).unwrap().set_rect(0.0, 0.0, 220.0, 32.0).set_visible(false);
+    ui.set_prop(item, "content", PropValue::Component(Some(field))).unwrap();
+    PopupMenu::popup(&mut ui, menu, PointF::new(20.0, 20.0));
+    let o = overlay(&ui, f).unwrap();
+    let rows = ui.access_items(o);
+    let on_parent = rows[0].rect.unwrap();
+    // Fora dos dois painéis: o submenu fica aberto, e voltar ao item pai o mede de novo.
+    let outside = aylis_core::RectF::new(500.0, 300.0, 10.0, 10.0);
+    let hover = |ui: &mut Ui, r: aylis_core::RectF| {
+        ui.pointer_move(f, PointerEvent { position: PointF::new(r.x + 10.0, r.y + r.height / 2.0), ..Default::default() });
+        for _ in 0..40 {
+            ui.set_time(ui.time() + 0.05);
+            ui.tick();
+            ui.process_posted();
+            ui.update_layout();
+        }
+    };
+    let mut widths = Vec::new();
+    for _ in 0..4 {
+        hover(&mut ui, outside);
+        hover(&mut ui, on_parent);
+        let sub = ui.access_items(o).last().and_then(|i| i.rect).expect("o submenu abriu");
+        widths.push(sub.width);
+    }
+    assert!(widths.iter().all(|&w| (w - widths[0]).abs() < 0.5), "o submenu não cresce: {widths:?}");
+}

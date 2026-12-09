@@ -133,11 +133,19 @@ pub fn register(ui: &mut Ui) {
     ui.register_class::<AudioSpectrum>("Media");
     ui.register_class::<VideoScope>("Media");
     ui.register_class::<MediaSession>("Media");
-    // O toque do `WakeAppAction` no desktop (o que o sistema já instalou fica).
+    install_ringtone(ui);
+}
+
+/// Instala o toque do `WakeAppAction` no desktop, quando o sistema não instalou um (o
+/// Android tem o dele). O registro por classe (`aylis::classes::WakeAppAction`) chama, para o
+/// app que só usa a ação tocar do mesmo jeito.
+pub fn install_ringtone(ui: &mut Ui) {
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     if ui.services_mut().ringtone.is_none() {
         ui.services_mut().ringtone = Some(Box::new(ringtone::DesktopRingtone::default()));
     }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    let _ = ui;
 }
 
 /// Começa a tocar os players com `autoplay` (o `aylis::Application` chama ao abrir). Os

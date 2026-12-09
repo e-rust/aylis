@@ -1,0 +1,29 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmEditSearch",
+    "caption": "Produtos",
+    "width": 360,
+    "height": 360,
+    "padding": 16,
+    "children": [
+      {
+        "class": "Edit",
+        "name": "edtBusca",
+        "placeholder": "Buscar produto",
+        "clear_button": true,
+        "on_change": "edt_busca_change",
+        "height": 36,
+        "align": "top"
+      },
+      {
+        "class": "ListBox",
+        "name": "lstProdutos",
+        "items": "Caderno;Caneta azul;Caneta preta;Lápis;Borracha;Régua",
+        "align": "client",
+        "margins": [0, 8, 0, 0]
+      }
+    ]
+  }
+}

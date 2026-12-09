@@ -115,6 +115,18 @@ impl Notification {
     pub fn set_full_screen(self, ui: &mut Ui, value: bool) {
         handles::write(ui, self.id, "full_screen", value)
     }
+    pub fn tag(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "tag"))
+    }
+    pub fn set_tag(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "tag", Into::<String>::into(value))
+    }
+    pub fn inputs(self, ui: &Ui) -> Vec<NotificationInput> {
+        NotificationInput::list_from_text(&handles::text(ui, handles::read(ui, self.id, "inputs")))
+    }
+    pub fn set_inputs(self, ui: &mut Ui, value: &[NotificationInput]) {
+        handles::write(ui, self.id, "inputs", PropValue::String(NotificationInput::list_text(value)))
+    }
     pub fn on_click(self, ui: &Ui) -> String {
         handles::text(ui, handles::read(ui, self.id, "on_click"))
     }
@@ -126,5 +138,15 @@ impl Notification {
     }
     pub fn set_on_action(self, ui: &mut Ui, value: impl Into<String>) {
         handles::write(ui, self.id, "on_action", Into::<String>::into(value))
+    }
+    pub fn show(self, ui: &mut Ui) -> Result<i64, String> {
+        let v = handles::try_call(ui, self.id, "show", &[])?;
+        Ok(v.to_i64().unwrap_or_default())
+    }
+    pub fn cancel(self, ui: &mut Ui, id: i64) -> Result<(), String> {
+        handles::try_call(ui, self.id, "cancel", &[id.into()]).map(|_| ())
+    }
+    pub fn cancel_all(self, ui: &mut Ui) -> Result<(), String> {
+        handles::try_call(ui, self.id, "cancel_all", &[]).map(|_| ())
     }
 }

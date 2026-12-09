@@ -1,0 +1,29 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmTrackBarVolume",
+    "caption": "Som",
+    "width": 400,
+    "height": 160,
+    "padding": 16,
+    "children": [
+      {
+        "class": "TrackBar",
+        "name": "tbVolume",
+        "value": 70,
+        "on_change": "tb_volume_change",
+        "height": 36,
+        "align": "top"
+      },
+      {
+        "class": "Label",
+        "name": "lblVolume",
+        "text": "Volume: 70%",
+        "height": 28,
+        "align": "top",
+        "margins": [0, 8, 0, 0]
+      }
+    ]
+  }
+}

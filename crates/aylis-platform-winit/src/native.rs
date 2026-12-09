@@ -28,6 +28,9 @@ struct Hosted {
     visible: bool,
     /// Para onde a página pode navegar (o handler do wry consulta na hora).
     navigation: Rc<RefCell<Vec<String>>>,
+    /// macOS e iOS: o contêiner que recorta a vista (veja `apple_clip`).
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    clip: apple::Clip,
 }
 
 #[cfg(android_webview)]
@@ -204,7 +207,8 @@ struct Page<'a> {
     background: Option<aylis_core::Color>,
     #[cfg_attr(not(native_webview), allow(dead_code))]
     data_dir: &'a str,
-    #[cfg_attr(not(native_webview), allow(dead_code))]
+    /// Só o WebView2 (Windows) aceita argumentos do navegador.
+    #[cfg_attr(not(all(native_webview, target_os = "windows")), allow(dead_code))]
     browser_args: &'a str,
 }
 
@@ -278,7 +282,25 @@ fn create(window: &Rc<Window>, id: ComponentId, page: &Page<'_>, rect: RectF, vi
     #[cfg(not(target_os = "ios"))]
     let built = builder.build_as_child(&**window);
     match built {
-        Ok(view) => Some(Hosted { view, _context: context, generation: 0, rect, shape: None, visible, navigation }),
+        Ok(view) => {
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            let clip = apple::Clip::wrap(&view);
+            let h = Hosted {
+                view,
+                _context: context,
+                generation: 0,
+                rect,
+                shape: None,
+                visible,
+                navigation,
+                #[cfg(any(target_os = "macos", target_os = "ios"))]
+                clip,
+            };
+            // No iOS o wry não posiciona a vista (ela nasce do tamanho da do app): o contêiner põe.
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            place(&h);
+            Some(h)
+        }
         Err(e) => {
             aylis_core::stderr_line!("aylis: WebView: {e}");
             None
@@ -302,10 +324,19 @@ fn set_navigation(h: &Hosted, navigation: &[String]) {
 #[cfg(native_webview)]
 fn set_sandbox(_h: &Hosted, _sandbox: &str) {}
 
-#[cfg(native_webview)]
+#[cfg(all(native_webview, not(any(target_os = "macos", target_os = "ios"))))]
 fn place(h: &Hosted) {
     let _ = h.view.set_bounds(bounds(h.rect));
     shape_window(h);
+}
+
+/// macOS e iOS: o contêiner fica no retângulo que envolve as partes que aparecem e recorta a
+/// vista (a pintura e o clique fora dele não chegam a ela: o recorte dos pais, como o painel
+/// encolhido do Android), e os buracos dos popups do Aylis abertos por cima saem pela máscara
+/// da camada. Sem parte que apareça, o contêiner some.
+#[cfg(all(native_webview, any(target_os = "macos", target_os = "ios")))]
+fn place(h: &Hosted) {
+    h.clip.place(&h.view, &apple_clip(h.rect, h.shape.as_deref()));
 }
 
 /// Recorta a janela da vista nas partes que aparecem (`SetWindowRgn`): o recorte dos pais e os
@@ -383,9 +414,180 @@ fn gtk_parts(rect: RectF, parts: &[RectF]) -> Vec<(i32, i32, i32, i32)> {
         .collect()
 }
 
-/// O macOS ainda não recorta a vista (ela fica inteira por cima dos popups).
-#[cfg(all(native_webview, not(any(target_os = "windows", target_os = "linux"))))]
-fn shape_window(_h: &Hosted) {}
+/// Onde ficam, no macOS e no iOS, o contêiner que recorta a vista e a vista dentro dele.
+#[derive(Debug, PartialEq)]
+#[cfg_attr(not(any(test, all(native_webview, any(target_os = "macos", target_os = "ios")))), allow(dead_code))]
+struct AppleClip {
+    /// O contêiner, em pontos da janela: o retângulo que envolve as partes que aparecem.
+    frame: RectF,
+    /// A vista, relativa ao canto do contêiner (o tamanho de sempre: a página não muda de
+    /// layout por estar recortada).
+    view: RectF,
+    /// Os retângulos da máscara, relativos ao canto do contêiner; `None`: sem buraco, o
+    /// contêiner já recorta.
+    mask: Option<Vec<RectF>>,
+}
+
+/// O recorte da vista no macOS e no iOS, das partes que aparecem (`None`: inteira). Volta
+/// `None` quando nada aparece (a vista some). Com coordenadas de cima para baixo; o macOS
+/// vira o eixo com `flip_y` onde a vista não é flipped.
+#[cfg(any(test, all(native_webview, any(target_os = "macos", target_os = "ios"))))]
+fn apple_clip(rect: RectF, parts: Option<&[RectF]>) -> Option<AppleClip> {
+    let Some(parts) = parts else {
+        return Some(AppleClip { frame: rect, view: RectF::new(0.0, 0.0, rect.width, rect.height), mask: None });
+    };
+    let parts: Vec<RectF> = parts.iter().copied().filter(|p| p.width > 0.0 && p.height > 0.0).collect();
+    let first = parts.first()?;
+    let (mut x0, mut y0, mut x1, mut y1) = (first.x, first.y, first.right(), first.bottom());
+    let mut area = 0.0;
+    for p in &parts {
+        x0 = x0.min(p.x);
+        y0 = y0.min(p.y);
+        x1 = x1.max(p.right());
+        y1 = y1.max(p.bottom());
+        area += p.width * p.height;
+    }
+    let frame = RectF::new(x0, y0, x1 - x0, y1 - y0);
+    let relative = |r: &RectF| RectF::new(r.x - x0, r.y - y0, r.width, r.height);
+    // As partes não se sobrepõem: somam menos que o retângulo que as envolve só com buraco.
+    let hole = area < frame.width * frame.height - 0.01;
+    Some(AppleClip { frame, view: relative(&rect), mask: hole.then(|| parts.iter().map(relative).collect()) })
+}
+
+/// O retângulo `r` (de cima para baixo) numa vista de altura `height` com a origem embaixo,
+/// como as vistas do macOS que não são flipped.
+#[cfg(any(test, all(native_webview, target_os = "macos")))]
+fn flip_y(r: RectF, height: f32) -> RectF {
+    RectF::new(r.x, height - r.y - r.height, r.width, r.height)
+}
+
+/// O contêiner das plataformas da Apple: uma vista simples entre a do app e o WKWebView.
+#[cfg(all(native_webview, any(target_os = "macos", target_os = "ios")))]
+mod apple {
+    use super::{AppleClip, RectF};
+    use objc2_06::MainThreadOnly;
+    use objc2_06::rc::Retained;
+    use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+    use objc2_core_graphics::CGMutablePath;
+    use objc2_quartz_core::{CALayer, CAShapeLayer};
+    #[cfg(target_os = "macos")]
+    use objc2_app_kit::NSView as View;
+    #[cfg(target_os = "ios")]
+    use objc2_ui_kit::UIView as View;
+
+    pub(super) struct Clip {
+        view: Retained<View>,
+    }
+
+    #[cfg(target_os = "macos")]
+    fn superview(view: &View) -> Option<Retained<View>> {
+        // SAFETY: só lê o pai de uma vista viva (o `unsafe` do AppKit é pelo retorno sem
+        // garantia de tipo em subclasses, e aqui o tipo é `NSView` mesmo).
+        unsafe { view.superview() }
+    }
+
+    #[cfg(target_os = "ios")]
+    fn superview(view: &View) -> Option<Retained<View>> {
+        view.superview()
+    }
+
+    fn cg(r: RectF) -> CGRect {
+        CGRect::new(CGPoint::new(r.x as f64, r.y as f64), CGSize::new(r.width as f64, r.height as f64))
+    }
+
+    impl Clip {
+        /// Põe o contêiner onde o wry pôs a vista e a vista dentro dele.
+        pub(super) fn wrap(web: &wry::WebView) -> Clip {
+            #[cfg(target_os = "macos")]
+            use wry::WebViewExtMacOS;
+            #[cfg(target_os = "ios")]
+            use wry::WebViewExtIOS;
+            let inner = web.webview();
+            let inner: &View = &inner;
+            let view = View::initWithFrame(View::alloc(inner.mtm()), inner.frame());
+            #[cfg(target_os = "macos")]
+            {
+                view.setWantsLayer(true);
+                if let Some(layer) = view.layer() {
+                    layer.setMasksToBounds(true);
+                }
+            }
+            #[cfg(target_os = "ios")]
+            view.setClipsToBounds(true);
+            if let Some(parent) = superview(inner) {
+                parent.addSubview(&view);
+            }
+            // Tirada da do app e posta no contêiner (o `addSubview` muda o pai).
+            view.addSubview(inner);
+            Clip { view }
+        }
+
+        /// O contêiner e a vista no lugar, a máscara dos buracos e, no iOS, o toque.
+        pub(super) fn place(&self, web: &wry::WebView, clip: &Option<AppleClip>) {
+            #[cfg(target_os = "macos")]
+            use wry::WebViewExtMacOS;
+            #[cfg(target_os = "ios")]
+            use wry::WebViewExtIOS;
+            let Some(clip) = clip else {
+                self.view.setHidden(true);
+                return;
+            };
+            let inner = web.webview();
+            let inner: &View = &inner;
+            // macOS: a vista do winit é flipped (origem em cima); o contêiner, não (origem
+            // embaixo), e o eixo vira dentro dele.
+            #[cfg(target_os = "macos")]
+            let (frame, view, mask) = {
+                let frame = match superview(&self.view) {
+                    Some(p) if !p.isFlipped() => super::flip_y(clip.frame, p.frame().size.height as f32),
+                    _ => clip.frame,
+                };
+                let flip = |r: RectF| if self.view.isFlipped() { r } else { super::flip_y(r, clip.frame.height) };
+                (frame, flip(clip.view), clip.mask.as_ref().map(|m| m.iter().map(|r| flip(*r)).collect::<Vec<_>>()))
+            };
+            #[cfg(target_os = "ios")]
+            let (frame, view, mask) = (clip.frame, clip.view, clip.mask.clone());
+            self.view.setFrame(cg(frame));
+            inner.setFrame(cg(view));
+            self.view.setHidden(false);
+            #[cfg(target_os = "macos")]
+            let Some(layer) = self.view.layer() else { return };
+            #[cfg(target_os = "ios")]
+            let layer = self.view.layer();
+            set_mask(&layer, frame, mask.as_deref());
+            // iOS: com um popup do Aylis aberto por cima, o toque não vai à página e chega à
+            // vista do app (no buraco, o popup; fora, o Aylis fecha o popup), como no Android.
+            // O macOS não tem como deixar passar só o clique no buraco (limitação documentada).
+            #[cfg(target_os = "ios")]
+            self.view.setUserInteractionEnabled(mask.is_none());
+        }
+
+        pub(super) fn remove(&self) {
+            self.view.removeFromSuperview();
+        }
+    }
+
+    /// A máscara da camada: um `CAShapeLayer` com a união dos retângulos (uma camada nova a
+    /// cada mudança, sem animação implícita), na escala da tela da camada.
+    fn set_mask(layer: &CALayer, frame: RectF, parts: Option<&[RectF]>) {
+        let Some(parts) = parts else {
+            // SAFETY: tirar a máscara é sempre válido.
+            unsafe { layer.setMask(None) };
+            return;
+        };
+        let path = CGMutablePath::new();
+        for p in parts {
+            // SAFETY: o caminho é novo e a transformação nula é aceita (identidade).
+            unsafe { CGMutablePath::add_rect(Some(&path), std::ptr::null(), cg(*p)) };
+        }
+        let shape = CAShapeLayer::new();
+        shape.setFrame(cg(RectF::new(0.0, 0.0, frame.width, frame.height)));
+        shape.setContentsScale(layer.contentsScale());
+        shape.setPath(Some(&path));
+        // SAFETY: a camada da máscara é nova e não está em outra árvore de camadas.
+        unsafe { layer.setMask(Some(&shape)) };
+    }
+}
 
 #[cfg(native_webview)]
 fn show(h: &Hosted) {
@@ -441,6 +643,9 @@ fn destroy(h: &Hosted) {
     if holds_focus(h) {
         give_focus_back(h);
     }
+    // O contêiner sai junto (o wry tira a vista dele ao liberar).
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    h.clip.remove();
 }
 
 /// Linux: o WebKitGTK precisa do laço do GTK andando (o aylis chama a cada volta).
@@ -711,5 +916,41 @@ mod tests {
         let parts = [RectF::new(10.0, 20.0, 30.0, 10.5), RectF::new(10.0, 30.5, 30.0, 9.5)];
         assert_eq!(super::pixel_parts(&parts, 2.0), vec![20, 40, 60, 21, 20, 61, 60, 19]);
         assert!(super::pixel_parts(&[RectF::new(5.0, 5.0, 0.1, 10.0)], 2.0).is_empty());
+    }
+
+    /// O recorte do macOS e do iOS: inteira, o contêiner é a vista; só com o recorte dos pais,
+    /// o contêiner encolhe e a vista fica no lugar, sem máscara; com um buraco, a máscara tem as
+    /// partes; sem parte que apareça, nada (a vista some).
+    #[test]
+    fn the_apple_clip_wraps_the_parts_that_show() {
+        use super::{AppleClip, apple_clip};
+        let rect = RectF::new(100.0, 50.0, 200.0, 100.0);
+        assert_eq!(apple_clip(rect, None), Some(AppleClip { frame: rect, view: RectF::new(0.0, 0.0, 200.0, 100.0), mask: None }));
+        // A caixa rolada mostra só a metade de baixo.
+        let clipped = [RectF::new(100.0, 100.0, 200.0, 50.0)];
+        assert_eq!(
+            apple_clip(rect, Some(&clipped)),
+            Some(AppleClip { frame: clipped[0], view: RectF::new(0.0, -50.0, 200.0, 100.0), mask: None })
+        );
+        // A lista de um combo cobre o canto de cima à esquerda.
+        let parts = [RectF::new(100.0, 90.0, 200.0, 60.0), RectF::new(200.0, 50.0, 100.0, 40.0)];
+        assert_eq!(
+            apple_clip(rect, Some(&parts)),
+            Some(AppleClip {
+                frame: rect,
+                view: RectF::new(0.0, 0.0, 200.0, 100.0),
+                mask: Some(vec![RectF::new(0.0, 40.0, 200.0, 60.0), RectF::new(100.0, 0.0, 100.0, 40.0)]),
+            })
+        );
+        assert_eq!(apple_clip(rect, Some(&[])), None);
+        assert_eq!(apple_clip(rect, Some(&[RectF::new(120.0, 60.0, 0.0, 10.0)])), None);
+    }
+
+    /// O eixo Y das vistas do macOS que não são flipped: a origem embaixo.
+    #[test]
+    fn the_macos_y_axis_flips_from_the_bottom() {
+        assert_eq!(super::flip_y(RectF::new(0.0, 40.0, 200.0, 60.0), 100.0), RectF::new(0.0, 0.0, 200.0, 60.0));
+        assert_eq!(super::flip_y(RectF::new(100.0, 0.0, 100.0, 40.0), 100.0), RectF::new(100.0, 60.0, 100.0, 40.0));
+        assert_eq!(super::flip_y(RectF::new(0.0, -50.0, 200.0, 100.0), 50.0), RectF::new(0.0, 0.0, 200.0, 100.0));
     }
 }

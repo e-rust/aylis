@@ -6,6 +6,82 @@ Painel: um `Rectangle` com o estilo `Panel` do tema (fundo, borda e cantos).
 
 **Paleta:** Standard · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
+## Exemplo: Mostrar os campos da opção escolhida
+
+Os botões com o mesmo `group` se excluem. Os dois chamam o mesmo handler, e o `Panel` com os dados do cartão só aparece com o cartão escolhido.
+
+O form:
+
+```json
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmRadioButtonPayment",
+    "caption": "Pagamento",
+    "width": 400,
+    "height": 260,
+    "padding": 16,
+    "children": [
+      {
+        "class": "RadioButton",
+        "name": "rbPix",
+        "text": "Pix",
+        "checked": true,
+        "group": "pagamento",
+        "on_change": "forma_change",
+        "height": 32,
+        "align": "top"
+      },
+      {
+        "class": "RadioButton",
+        "name": "rbCartao",
+        "text": "Cartão de crédito",
+        "group": "pagamento",
+        "on_change": "forma_change",
+        "height": 32,
+        "align": "top"
+      },
+      {
+        "class": "Panel",
+        "name": "pnlCartao",
+        "align": "top",
+        "margins": [0, 8, 0, 0],
+        "padding": 8,
+        "visible": false,
+        "children": [
+          {
+            "class": "Edit",
+            "name": "edtNumeroCartao",
+            "label": "Número do cartão",
+            "height": 56,
+            "align": "top"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+E o código dele:
+
+```rust
+use aylis::prelude::*;
+
+use crate::generated::FrmRadioButtonPayment;
+
+impl FrmRadioButtonPayment {
+    pub fn forma_change(&mut self, ui: &mut Ui, _sender: crate::generated::RadioButton, _marcado: bool) {
+        let cartao = self.rbCartao.checked(ui);
+        self.pnlCartao.set_visible(ui, cartao);
+        if cartao {
+            self.edtNumeroCartao.set_focus(ui);
+        }
+    }
+}
+```
+
 ## Propriedades
 
 ### Aparência

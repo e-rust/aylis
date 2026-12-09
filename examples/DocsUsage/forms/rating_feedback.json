@@ -1,0 +1,37 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmRatingFeedback",
+    "caption": "Avaliação",
+    "width": 400,
+    "height": 220,
+    "padding": 16,
+    "children": [
+      {
+        "class": "Rating",
+        "name": "rtNota",
+        "on_change": "rt_nota_change",
+        "height": 40,
+        "align": "top"
+      },
+      {
+        "class": "Label",
+        "name": "lblNota",
+        "text": "Toque nas estrelas",
+        "height": 28,
+        "align": "top",
+        "margins": [0, 8, 0, 0]
+      },
+      {
+        "class": "Edit",
+        "name": "edtMotivo",
+        "label": "O que podemos melhorar?",
+        "height": 56,
+        "align": "top",
+        "margins": [0, 8, 0, 0],
+        "visible": false
+      }
+    ]
+  }
+}

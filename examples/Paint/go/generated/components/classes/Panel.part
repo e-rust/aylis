@@ -20,6 +20,18 @@ func (c aylisPanel) SetCharMap(v string) { c.Set("char_map", v) }
 func (c aylisPanel) Gap() float64 { return asNumber(c.Get("gap")) }
 func (c aylisPanel) SetGap(v float64) { c.Set("gap", v) }
 
+func (c aylisPanel) HoverFill() aylis.Color { return aylis.ColorFromJSON(c.Get("hover_fill")) }
+func (c aylisPanel) SetHoverFill(v aylis.Color) { c.Set("hover_fill", v.JSON()) }
+
+func (c aylisPanel) PressedFill() aylis.Color { return aylis.ColorFromJSON(c.Get("pressed_fill")) }
+func (c aylisPanel) SetPressedFill(v aylis.Color) { c.Set("pressed_fill", v.JSON()) }
+
+func (c aylisPanel) Interactive() bool { return asBool(c.Get("interactive")) }
+func (c aylisPanel) SetInteractive(v bool) { c.Set("interactive", v) }
+
+func (c aylisPanel) SelectedFill() aylis.Color { return aylis.ColorFromJSON(c.Get("selected_fill")) }
+func (c aylisPanel) SetSelectedFill(v aylis.Color) { c.Set("selected_fill", v.JSON()) }
+
 func (c aylisPanel) Fill() aylis.Color { return aylis.ColorFromJSON(c.Get("fill")) }
 func (c aylisPanel) SetFill(v aylis.Color) { c.Set("fill", v.JSON()) }
 
@@ -43,6 +55,9 @@ func (c aylisPanel) SetStroke(v aylis.Color) { c.Set("stroke", v.JSON()) }
 
 func (c aylisPanel) StrokeWidth() float64 { return asNumber(c.Get("stroke_width")) }
 func (c aylisPanel) SetStrokeWidth(v float64) { c.Set("stroke_width", v) }
+
+func (c aylisPanel) StrokeDash() []float64 { return asNumbers(c.Get("stroke_dash")) }
+func (c aylisPanel) SetStrokeDash(v []float64) { c.Set("stroke_dash", numbersText(v)) }
 
 func (c aylisPanel) Radius() aylis.Bounds { return aylis.BoundsFromJSON(c.Get("radius")) }
 func (c aylisPanel) SetRadius(v aylis.Bounds) { c.Set("radius", v.JSON()) }
@@ -104,6 +119,15 @@ func (c aylisPanel) SetDraggable(v bool) { c.Set("draggable", v) }
 func (c aylisPanel) AcceptsDrops() bool { return asBool(c.Get("accepts_drops")) }
 func (c aylisPanel) SetAcceptsDrops(v bool) { c.Set("accepts_drops", v) }
 
+func (c aylisPanel) DropOutline() bool { return asBool(c.Get("drop_outline")) }
+func (c aylisPanel) SetDropOutline(v bool) { c.Set("drop_outline", v) }
+
+func (c aylisPanel) AcceptsFiles() bool { return asBool(c.Get("accepts_files")) }
+func (c aylisPanel) SetAcceptsFiles(v bool) { c.Set("accepts_files", v) }
+
+func (c aylisPanel) CapturesZoomWheel() bool { return asBool(c.Get("captures_zoom_wheel")) }
+func (c aylisPanel) SetCapturesZoomWheel(v bool) { c.Set("captures_zoom_wheel", v) }
+
 func (c aylisPanel) DragData() string { return asText(c.Get("drag_data")) }
 func (c aylisPanel) SetDragData(v string) { c.Set("drag_data", v) }
 
@@ -163,6 +187,9 @@ func (c aylisPanel) SetSelfAlign(v SelfAlign) { c.Set("self_align", string(v)) }
 
 func (c aylisPanel) AutoSize() bool { return asBool(c.Get("auto_size")) }
 func (c aylisPanel) SetAutoSize(v bool) { c.Set("auto_size", v) }
+
+func (c aylisPanel) AutoWidth() bool { return asBool(c.Get("auto_width")) }
+func (c aylisPanel) SetAutoWidth(v bool) { c.Set("auto_width", v) }
 
 func (c aylisPanel) ColumnSpan() int64 { return int64(asNumber(c.Get("column_span"))) }
 func (c aylisPanel) SetColumnSpan(v int64) { c.Set("column_span", v) }
@@ -239,6 +266,12 @@ func (c aylisPanel) SetAccessibleName(v string) { c.Set("accessible_name", v) }
 func (c aylisPanel) PopupMenu() *aylis.Component { return c.GetRef("popup_menu") }
 func (c aylisPanel) SetPopupMenu(v aylis.Ref) { c.SetRef("popup_menu", v) }
 
+func (c aylisPanel) HoverCard() *aylis.Component { return c.GetRef("hover_card") }
+func (c aylisPanel) SetHoverCard(v aylis.Ref) { c.SetRef("hover_card", v) }
+
+func (c aylisPanel) HoverDelay() float64 { return asNumber(c.Get("hover_delay")) }
+func (c aylisPanel) SetHoverDelay(v float64) { c.Set("hover_delay", v) }
+
 func (c aylisPanel) OnClick() string { return asText(c.Get("on_click")) }
 func (c aylisPanel) SetOnClick(v string) { c.Set("on_click", v) }
 
@@ -295,3 +328,17 @@ func (c aylisPanel) SetOnDragDrop(v string) { c.Set("on_drag_drop", v) }
 
 func (c aylisPanel) OnDragEnd() string { return asText(c.Get("on_drag_end")) }
 func (c aylisPanel) SetOnDragEnd(v string) { c.Set("on_drag_end", v) }
+
+func (c aylisPanel) OnFilesEnter() string { return asText(c.Get("on_files_enter")) }
+func (c aylisPanel) SetOnFilesEnter(v string) { c.Set("on_files_enter", v) }
+
+func (c aylisPanel) OnFilesOver() string { return asText(c.Get("on_files_over")) }
+func (c aylisPanel) SetOnFilesOver(v string) { c.Set("on_files_over", v) }
+
+func (c aylisPanel) OnFilesLeave() string { return asText(c.Get("on_files_leave")) }
+func (c aylisPanel) SetOnFilesLeave(v string) { c.Set("on_files_leave", v) }
+
+func (c aylisPanel) OnFilesDrop() string { return asText(c.Get("on_files_drop")) }
+func (c aylisPanel) SetOnFilesDrop(v string) { c.Set("on_files_drop", v) }
+func (c aylisPanel) ContentHeight(width float64) float64 { return asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "content_height", "args": []any{width}})) }
+func (c aylisPanel) BeginDragFiles(paths []string) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "begin_drag_files", "args": []any{strings.Join(paths, ";")}}) }

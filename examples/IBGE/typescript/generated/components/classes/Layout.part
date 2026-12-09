@@ -151,6 +151,24 @@ export class Layout extends AylisComponent {
     set acceptsDrops(value: boolean) {
         this.setProp("accepts_drops", value);
     }
+    get dropOutline(): Promise<boolean> {
+        return this.getProp("drop_outline") as Promise<any>;
+    }
+    set dropOutline(value: boolean) {
+        this.setProp("drop_outline", value);
+    }
+    get acceptsFiles(): Promise<boolean> {
+        return this.getProp("accepts_files") as Promise<any>;
+    }
+    set acceptsFiles(value: boolean) {
+        this.setProp("accepts_files", value);
+    }
+    get capturesZoomWheel(): Promise<boolean> {
+        return this.getProp("captures_zoom_wheel") as Promise<any>;
+    }
+    set capturesZoomWheel(value: boolean) {
+        this.setProp("captures_zoom_wheel", value);
+    }
     get dragData(): Promise<string> {
         return this.getProp("drag_data") as Promise<any>;
     }
@@ -271,6 +289,12 @@ export class Layout extends AylisComponent {
     set autoSize(value: boolean) {
         this.setProp("auto_size", value);
     }
+    get autoWidth(): Promise<boolean> {
+        return this.getProp("auto_width") as Promise<any>;
+    }
+    set autoWidth(value: boolean) {
+        this.setProp("auto_width", value);
+    }
     get columnSpan(): Promise<number> {
         return this.getProp("column_span") as Promise<any>;
     }
@@ -318,12 +342,6 @@ export class Layout extends AylisComponent {
     }
     set theme(value: ThemeName) {
         this.setProp("theme", value);
-    }
-    get fill(): Promise<Color> {
-        return this.getProp("fill").then(Color.fromJson);
-    }
-    set fill(value: Color) {
-        this.setProp("fill", value.toJson());
     }
     get borderColor(): Promise<Color> {
         return this.getProp("border_color").then(Color.fromJson);
@@ -426,6 +444,18 @@ export class Layout extends AylisComponent {
     }
     set popupMenu(value: AylisComponent | null) {
         this.setRef("popup_menu", value);
+    }
+    get hoverCard(): Promise<AylisComponent | null> {
+        return this.getRef("hover_card");
+    }
+    set hoverCard(value: AylisComponent | null) {
+        this.setRef("hover_card", value);
+    }
+    get hoverDelay(): Promise<number> {
+        return this.getProp("hover_delay") as Promise<any>;
+    }
+    set hoverDelay(value: number) {
+        this.setProp("hover_delay", value);
     }
     get onClick(): Promise<string> {
         return this.getProp("on_click") as Promise<any>;
@@ -540,5 +570,35 @@ export class Layout extends AylisComponent {
     }
     set onDragEnd(value: string) {
         this.setProp("on_drag_end", value);
+    }
+    get onFilesEnter(): Promise<string> {
+        return this.getProp("on_files_enter") as Promise<any>;
+    }
+    set onFilesEnter(value: string) {
+        this.setProp("on_files_enter", value);
+    }
+    get onFilesOver(): Promise<string> {
+        return this.getProp("on_files_over") as Promise<any>;
+    }
+    set onFilesOver(value: string) {
+        this.setProp("on_files_over", value);
+    }
+    get onFilesLeave(): Promise<string> {
+        return this.getProp("on_files_leave") as Promise<any>;
+    }
+    set onFilesLeave(value: string) {
+        this.setProp("on_files_leave", value);
+    }
+    get onFilesDrop(): Promise<string> {
+        return this.getProp("on_files_drop") as Promise<any>;
+    }
+    set onFilesDrop(value: string) {
+        this.setProp("on_files_drop", value);
+    }
+    contentHeight(width: number): Promise<number> {
+        return this.aylis.call("invoke", { target: this.id, method: "content_height", args: [width] }) as Promise<any>;
+    }
+    beginDragFiles(paths: string[]) {
+        this.aylis.send("invoke", { target: this.id, method: "begin_drag_files", args: [paths.join(";")] });
     }
 }

@@ -11,11 +11,11 @@
 
 [package]
 edition = "2021"
-rust-version = "1.90"
+rust-version = "1.92"
 # O nome no crates.io: a cópia do Aylis, publicada à parte do original (AYLIS.md). A biblioteca
 # continua `tray_icon`.
 name = "aylis-tray-icon"
-version = "0.25.1"
+version = "0.28.0"
 build = "build.rs"
 include = [
     "README.md",
@@ -33,7 +33,7 @@ autobins = false
 autoexamples = false
 autotests = false
 autobenches = false
-description = "Cópia do tray-icon 0.25.1 (Tauri) com o with_uid (o uID fixo do ícone no Windows), usada pelo Aylis até o recurso sair no original"
+description = "Cópia do tray-icon 0.28.0 (Tauri) com o with_uid (o uID fixo do ícone no Windows), usada pelo Aylis até o recurso sair no original"
 readme = "README.md"
 categories = ["gui"]
 license = "MIT OR Apache-2.0"
@@ -41,11 +41,17 @@ license = "MIT OR Apache-2.0"
 # https://github.com/tauri-apps/tray-icon.
 repository = "https://github.com/e-rust/aylis"
 
-[features]
-default = [
-    "muda-libxdo",
-    "libappindicator",
+[package.metadata.docs.rs]
+all-features = true
+default-target = "x86_64-unknown-linux-gnu"
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "aarch64-apple-darwin",
 ]
+
+[features]
+default = ["libappindicator"]
 ksni = [
     "dep:ksni",
     "muda-snapshot",
@@ -58,7 +64,6 @@ libappindicator = [
 muda-common-controls-v6 = ["muda/common-controls-v6"]
 muda-gtk3 = ["muda/gtk3"]
 muda-gtk4 = ["muda/gtk4"]
-muda-libxdo = ["muda/libxdo"]
 muda-serde = ["muda/serde"]
 muda-snapshot = ["muda/snapshot"]
 serde = [
@@ -74,11 +79,8 @@ path = "src/lib.rs"
 version = "0.5"
 
 [dependencies.muda]
-version = "0.20"
+version = "0.22"
 default-features = false
-
-[dependencies.once_cell]
-version = "1"
 
 [dependencies.serde]
 version = "1"
@@ -101,7 +103,7 @@ optional = true
 default-features = false
 
 [target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies.libappindicator]
-version = "0.9"
+version = "0.10"
 optional = true
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies.png]
@@ -155,6 +157,7 @@ features = [
     "block2",
     "objc2-core-foundation",
     "NSArray",
+    "NSAttributedString",
     "NSData",
     "NSEnumerator",
     "NSGeometry",

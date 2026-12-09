@@ -6,6 +6,64 @@ Seletor de cor (o `v-color-picker`): quadro de saturação × brilho, faixa de m
 
 **Paleta:** Additional · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
+## Exemplo: Escolher a cor de uma etiqueta
+
+O `on_change` chega com a cor (`Color`); o painel da etiqueta muda de fundo na hora, e o código da cor vai para o rótulo.
+
+O form:
+
+```json
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmColorPickerTag",
+    "caption": "Etiqueta",
+    "width": 400,
+    "height": 420,
+    "padding": 16,
+    "children": [
+      {
+        "class": "Panel",
+        "name": "pnlEtiqueta",
+        "height": 48,
+        "align": "top",
+        "children": [
+          {
+            "class": "Label",
+            "name": "lblEtiqueta",
+            "text": "Urgente",
+            "align": "client"
+          }
+        ]
+      },
+      {
+        "class": "ColorPicker",
+        "name": "cpCor",
+        "on_change": "cp_cor_change",
+        "align": "client",
+        "margins": [0, 8, 0, 0]
+      }
+    ]
+  }
+}
+```
+
+E o código dele:
+
+```rust
+use aylis::prelude::*;
+
+use crate::generated::FrmColorPickerTag;
+
+impl FrmColorPickerTag {
+    pub fn cp_cor_change(&mut self, ui: &mut Ui, _sender: crate::generated::ColorPicker, cor: Color) {
+        self.pnlEtiqueta.set_fill(ui, cor);
+        self.lblEtiqueta.set_text(ui, format!("Urgente ({})", cor.to_hex()));
+    }
+}
+```
+
 ## Propriedades
 
 ### Aparência

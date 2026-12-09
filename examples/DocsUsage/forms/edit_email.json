@@ -1,0 +1,31 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmEditEmail",
+    "caption": "Cadastro",
+    "width": 400,
+    "height": 220,
+    "padding": 16,
+    "children": [
+      {
+        "class": "Edit",
+        "name": "edtEmail",
+        "label": "E-mail",
+        "on_change": "edt_email_change",
+        "height": 56,
+        "align": "top",
+        "on_exit": "edt_email_exit"
+      },
+      {
+        "class": "Button",
+        "name": "btnEnviar",
+        "text": "Enviar",
+        "height": 40,
+        "align": "top",
+        "margins": [0, 12, 0, 0],
+        "on_click": "btn_enviar_click"
+      }
+    ]
+  }
+}

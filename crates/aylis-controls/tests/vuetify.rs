@@ -263,27 +263,6 @@ fn pagination_stepper_and_snackbar() {
 }
 
 #[test]
-fn autocomplete_suggests_and_picks() {
-    let (mut ui, f) = setup();
-    let a = ui.add(AutoComplete::default(), f);
-    place(&mut ui, a, 10.0, 10.0, 240.0, 34.0);
-    let picked = log(&mut ui, a, "on_select");
-    ui.layout();
-    ui.set_focus(a);
-    ui.text_input(f, "sao");
-    ui.layout();
-    // A lista aparece no form, abaixo do campo.
-    let list = *ui.children(f).last().unwrap();
-    assert_eq!(ui.class_name(list), Some("Suggestions"));
-    assert_eq!(ui.bounds(list).unwrap().y, 46.0);
-    key(&mut ui, f, Key::Down);
-    key(&mut ui, f, Key::Enter);
-    assert_eq!(ui.get::<AutoComplete>(a).unwrap().base.text, "São Paulo");
-    assert_eq!(picked.borrow().as_slice(), ["São Paulo"]);
-    assert!(!ui.contains(list), "fechou");
-}
-
-#[test]
 fn color_edit_opens_picker_and_files_drop() {
     let (mut ui, f) = setup();
     let edit = ui.add(ColorEdit::default(), f);

@@ -110,6 +110,12 @@ func dateTimeText(t time.Time) string {
 
 func asList(v any) []string {
 	var out []string
+	if items, ok := v.([]any); ok {
+		for _, s := range items {
+			out = append(out, asText(s))
+		}
+		return out
+	}
 	for _, s := range strings.Split(asText(v), ";") {
 		if s = strings.TrimSpace(s); s != "" {
 			out = append(out, s)
@@ -513,6 +519,87 @@ func enumNamesCloseAction(vs []CloseAction) []string {
 	return out
 }
 
+// ColorOutput são os valores de um enum do acesso tipado.
+type ColorOutput string
+
+const (
+	ColorOutputStandard ColorOutput = "standard"
+	ColorOutputDeep ColorOutput = "deep"
+	ColorOutputHdr ColorOutput = "hdr"
+)
+
+func enumListColorOutput(v any) []ColorOutput {
+	var out []ColorOutput
+	if l, ok := v.([]any); ok {
+		for _, x := range l {
+			out = append(out, ColorOutput(asText(x)))
+		}
+	}
+	return out
+}
+
+func enumNamesColorOutput(vs []ColorOutput) []string {
+	out := make([]string, len(vs))
+	for i, v := range vs {
+		out[i] = string(v)
+	}
+	return out
+}
+
+// ColumnSpecKind são os valores de um enum do acesso tipado.
+type ColumnSpecKind string
+
+const (
+	ColumnSpecKindText ColumnSpecKind = "text"
+	ColumnSpecKindIcon ColumnSpecKind = "icon"
+	ColumnSpecKindImage ColumnSpecKind = "image"
+)
+
+func enumListColumnSpecKind(v any) []ColumnSpecKind {
+	var out []ColumnSpecKind
+	if l, ok := v.([]any); ok {
+		for _, x := range l {
+			out = append(out, ColumnSpecKind(asText(x)))
+		}
+	}
+	return out
+}
+
+func enumNamesColumnSpecKind(vs []ColumnSpecKind) []string {
+	out := make([]string, len(vs))
+	for i, v := range vs {
+		out[i] = string(v)
+	}
+	return out
+}
+
+// CursorConfine são os valores de um enum do acesso tipado.
+type CursorConfine string
+
+const (
+	CursorConfineNone CursorConfine = "none"
+	CursorConfineWindow CursorConfine = "window"
+	CursorConfineMonitor CursorConfine = "monitor"
+)
+
+func enumListCursorConfine(v any) []CursorConfine {
+	var out []CursorConfine
+	if l, ok := v.([]any); ok {
+		for _, x := range l {
+			out = append(out, CursorConfine(asText(x)))
+		}
+	}
+	return out
+}
+
+func enumNamesCursorConfine(vs []CursorConfine) []string {
+	out := make([]string, len(vs))
+	for i, v := range vs {
+		out[i] = string(v)
+	}
+	return out
+}
+
 // CursorShape são os valores de um enum do acesso tipado.
 type CursorShape string
 
@@ -696,6 +783,33 @@ func enumNamesFontWeight(vs []FontWeight) []string {
 	return out
 }
 
+// FormBlendCompositor são os valores de um enum do acesso tipado.
+type FormBlendCompositor string
+
+const (
+	FormBlendCompositorProject FormBlendCompositor = "project"
+	FormBlendCompositorDirect2d FormBlendCompositor = "direct2d"
+	FormBlendCompositorDirect3d FormBlendCompositor = "direct3d"
+)
+
+func enumListFormBlendCompositor(v any) []FormBlendCompositor {
+	var out []FormBlendCompositor
+	if l, ok := v.([]any); ok {
+		for _, x := range l {
+			out = append(out, FormBlendCompositor(asText(x)))
+		}
+	}
+	return out
+}
+
+func enumNamesFormBlendCompositor(vs []FormBlendCompositor) []string {
+	out := make([]string, len(vs))
+	for i, v := range vs {
+		out[i] = string(v)
+	}
+	return out
+}
+
 // FormOrientation são os valores de um enum do acesso tipado.
 type FormOrientation string
 
@@ -738,6 +852,7 @@ const (
 	FormPositionTopRight FormPosition = "top_right"
 	FormPositionBottomLeft FormPosition = "bottom_left"
 	FormPositionBottomRight FormPosition = "bottom_right"
+	FormPositionMainFormCenter FormPosition = "main_form_center"
 )
 
 func enumListFormPosition(v any) []FormPosition {
@@ -811,6 +926,32 @@ func enumNamesFormStyle(vs []FormStyle) []string {
 	return out
 }
 
+// FullScreenMode são os valores de um enum do acesso tipado.
+type FullScreenMode string
+
+const (
+	FullScreenModeBorderless FullScreenMode = "borderless"
+	FullScreenModeExclusive FullScreenMode = "exclusive"
+)
+
+func enumListFullScreenMode(v any) []FullScreenMode {
+	var out []FullScreenMode
+	if l, ok := v.([]any); ok {
+		for _, x := range l {
+			out = append(out, FullScreenMode(asText(x)))
+		}
+	}
+	return out
+}
+
+func enumNamesFullScreenMode(vs []FullScreenMode) []string {
+	out := make([]string, len(vs))
+	for i, v := range vs {
+		out[i] = string(v)
+	}
+	return out
+}
+
 // GridTotalFunction são os valores de um enum do acesso tipado.
 type GridTotalFunction string
 
@@ -858,6 +999,32 @@ func enumListGroupBoxStyle(v any) []GroupBoxStyle {
 }
 
 func enumNamesGroupBoxStyle(vs []GroupBoxStyle) []string {
+	out := make([]string, len(vs))
+	for i, v := range vs {
+		out[i] = string(v)
+	}
+	return out
+}
+
+// HighlightMode são os valores de um enum do acesso tipado.
+type HighlightMode string
+
+const (
+	HighlightModePhrase HighlightMode = "phrase"
+	HighlightModeWords HighlightMode = "words"
+)
+
+func enumListHighlightMode(v any) []HighlightMode {
+	var out []HighlightMode
+	if l, ok := v.([]any); ok {
+		for _, x := range l {
+			out = append(out, HighlightMode(asText(x)))
+		}
+	}
+	return out
+}
+
+func enumNamesHighlightMode(vs []HighlightMode) []string {
 	out := make([]string, len(vs))
 	for i, v := range vs {
 		out[i] = string(v)
@@ -939,6 +1106,247 @@ func enumListImageStyle(v any) []ImageStyle {
 }
 
 func enumNamesImageStyle(vs []ImageStyle) []string {
+	out := make([]string, len(vs))
+	for i, v := range vs {
+		out[i] = string(v)
+	}
+	return out
+}
+
+// KeepAwake são os valores de um enum do acesso tipado.
+type KeepAwake string
+
+const (
+	KeepAwakeOff KeepAwake = "off"
+	KeepAwakeSystem KeepAwake = "system"
+	KeepAwakeDisplay KeepAwake = "display"
+)
+
+func enumListKeepAwake(v any) []KeepAwake {
+	var out []KeepAwake
+	if l, ok := v.([]any); ok {
+		for _, x := range l {
+			out = append(out, KeepAwake(asText(x)))
+		}
+	}
+	return out
+}
+
+func enumNamesKeepAwake(vs []KeepAwake) []string {
+	out := make([]string, len(vs))
+	for i, v := range vs {
+		out[i] = string(v)
+	}
+	return out
+}
+
+// KeyCode são os valores de um enum do acesso tipado.
+type KeyCode string
+
+const (
+	KeyCodeUnidentified KeyCode = "Unidentified"
+	KeyCodeKeyA KeyCode = "KeyA"
+	KeyCodeKeyB KeyCode = "KeyB"
+	KeyCodeKeyC KeyCode = "KeyC"
+	KeyCodeKeyD KeyCode = "KeyD"
+	KeyCodeKeyE KeyCode = "KeyE"
+	KeyCodeKeyF KeyCode = "KeyF"
+	KeyCodeKeyG KeyCode = "KeyG"
+	KeyCodeKeyH KeyCode = "KeyH"
+	KeyCodeKeyI KeyCode = "KeyI"
+	KeyCodeKeyJ KeyCode = "KeyJ"
+	KeyCodeKeyK KeyCode = "KeyK"
+	KeyCodeKeyL KeyCode = "KeyL"
+	KeyCodeKeyM KeyCode = "KeyM"
+	KeyCodeKeyN KeyCode = "KeyN"
+	KeyCodeKeyO KeyCode = "KeyO"
+	KeyCodeKeyP KeyCode = "KeyP"
+	KeyCodeKeyQ KeyCode = "KeyQ"
+	KeyCodeKeyR KeyCode = "KeyR"
+	KeyCodeKeyS KeyCode = "KeyS"
+	KeyCodeKeyT KeyCode = "KeyT"
+	KeyCodeKeyU KeyCode = "KeyU"
+	KeyCodeKeyV KeyCode = "KeyV"
+	KeyCodeKeyW KeyCode = "KeyW"
+	KeyCodeKeyX KeyCode = "KeyX"
+	KeyCodeKeyY KeyCode = "KeyY"
+	KeyCodeKeyZ KeyCode = "KeyZ"
+	KeyCodeDigit0 KeyCode = "Digit0"
+	KeyCodeDigit1 KeyCode = "Digit1"
+	KeyCodeDigit2 KeyCode = "Digit2"
+	KeyCodeDigit3 KeyCode = "Digit3"
+	KeyCodeDigit4 KeyCode = "Digit4"
+	KeyCodeDigit5 KeyCode = "Digit5"
+	KeyCodeDigit6 KeyCode = "Digit6"
+	KeyCodeDigit7 KeyCode = "Digit7"
+	KeyCodeDigit8 KeyCode = "Digit8"
+	KeyCodeDigit9 KeyCode = "Digit9"
+	KeyCodeNumpad0 KeyCode = "Numpad0"
+	KeyCodeNumpad1 KeyCode = "Numpad1"
+	KeyCodeNumpad2 KeyCode = "Numpad2"
+	KeyCodeNumpad3 KeyCode = "Numpad3"
+	KeyCodeNumpad4 KeyCode = "Numpad4"
+	KeyCodeNumpad5 KeyCode = "Numpad5"
+	KeyCodeNumpad6 KeyCode = "Numpad6"
+	KeyCodeNumpad7 KeyCode = "Numpad7"
+	KeyCodeNumpad8 KeyCode = "Numpad8"
+	KeyCodeNumpad9 KeyCode = "Numpad9"
+	KeyCodeF1 KeyCode = "F1"
+	KeyCodeF2 KeyCode = "F2"
+	KeyCodeF3 KeyCode = "F3"
+	KeyCodeF4 KeyCode = "F4"
+	KeyCodeF5 KeyCode = "F5"
+	KeyCodeF6 KeyCode = "F6"
+	KeyCodeF7 KeyCode = "F7"
+	KeyCodeF8 KeyCode = "F8"
+	KeyCodeF9 KeyCode = "F9"
+	KeyCodeF10 KeyCode = "F10"
+	KeyCodeF11 KeyCode = "F11"
+	KeyCodeF12 KeyCode = "F12"
+	KeyCodeF13 KeyCode = "F13"
+	KeyCodeF14 KeyCode = "F14"
+	KeyCodeF15 KeyCode = "F15"
+	KeyCodeF16 KeyCode = "F16"
+	KeyCodeF17 KeyCode = "F17"
+	KeyCodeF18 KeyCode = "F18"
+	KeyCodeF19 KeyCode = "F19"
+	KeyCodeF20 KeyCode = "F20"
+	KeyCodeF21 KeyCode = "F21"
+	KeyCodeF22 KeyCode = "F22"
+	KeyCodeF23 KeyCode = "F23"
+	KeyCodeF24 KeyCode = "F24"
+	KeyCodeF25 KeyCode = "F25"
+	KeyCodeF26 KeyCode = "F26"
+	KeyCodeF27 KeyCode = "F27"
+	KeyCodeF28 KeyCode = "F28"
+	KeyCodeF29 KeyCode = "F29"
+	KeyCodeF30 KeyCode = "F30"
+	KeyCodeF31 KeyCode = "F31"
+	KeyCodeF32 KeyCode = "F32"
+	KeyCodeF33 KeyCode = "F33"
+	KeyCodeF34 KeyCode = "F34"
+	KeyCodeF35 KeyCode = "F35"
+	KeyCodeLang1 KeyCode = "Lang1"
+	KeyCodeLang2 KeyCode = "Lang2"
+	KeyCodeLang3 KeyCode = "Lang3"
+	KeyCodeLang4 KeyCode = "Lang4"
+	KeyCodeLang5 KeyCode = "Lang5"
+	KeyCodeBackquote KeyCode = "Backquote"
+	KeyCodeBackslash KeyCode = "Backslash"
+	KeyCodeBracketLeft KeyCode = "BracketLeft"
+	KeyCodeBracketRight KeyCode = "BracketRight"
+	KeyCodeComma KeyCode = "Comma"
+	KeyCodeEqual KeyCode = "Equal"
+	KeyCodeIntlBackslash KeyCode = "IntlBackslash"
+	KeyCodeIntlRo KeyCode = "IntlRo"
+	KeyCodeIntlYen KeyCode = "IntlYen"
+	KeyCodeMinus KeyCode = "Minus"
+	KeyCodePeriod KeyCode = "Period"
+	KeyCodeQuote KeyCode = "Quote"
+	KeyCodeSemicolon KeyCode = "Semicolon"
+	KeyCodeSlash KeyCode = "Slash"
+	KeyCodeAltLeft KeyCode = "AltLeft"
+	KeyCodeAltRight KeyCode = "AltRight"
+	KeyCodeBackspace KeyCode = "Backspace"
+	KeyCodeCapsLock KeyCode = "CapsLock"
+	KeyCodeContextMenu KeyCode = "ContextMenu"
+	KeyCodeControlLeft KeyCode = "ControlLeft"
+	KeyCodeControlRight KeyCode = "ControlRight"
+	KeyCodeEnter KeyCode = "Enter"
+	KeyCodeMetaLeft KeyCode = "MetaLeft"
+	KeyCodeMetaRight KeyCode = "MetaRight"
+	KeyCodeShiftLeft KeyCode = "ShiftLeft"
+	KeyCodeShiftRight KeyCode = "ShiftRight"
+	KeyCodeSpace KeyCode = "Space"
+	KeyCodeTab KeyCode = "Tab"
+	KeyCodeConvert KeyCode = "Convert"
+	KeyCodeKanaMode KeyCode = "KanaMode"
+	KeyCodeNonConvert KeyCode = "NonConvert"
+	KeyCodeDelete KeyCode = "Delete"
+	KeyCodeEnd KeyCode = "End"
+	KeyCodeHelp KeyCode = "Help"
+	KeyCodeHome KeyCode = "Home"
+	KeyCodeInsert KeyCode = "Insert"
+	KeyCodePageDown KeyCode = "PageDown"
+	KeyCodePageUp KeyCode = "PageUp"
+	KeyCodeArrowDown KeyCode = "ArrowDown"
+	KeyCodeArrowLeft KeyCode = "ArrowLeft"
+	KeyCodeArrowRight KeyCode = "ArrowRight"
+	KeyCodeArrowUp KeyCode = "ArrowUp"
+	KeyCodeNumLock KeyCode = "NumLock"
+	KeyCodeNumpadAdd KeyCode = "NumpadAdd"
+	KeyCodeNumpadComma KeyCode = "NumpadComma"
+	KeyCodeNumpadDecimal KeyCode = "NumpadDecimal"
+	KeyCodeNumpadDivide KeyCode = "NumpadDivide"
+	KeyCodeNumpadEnter KeyCode = "NumpadEnter"
+	KeyCodeNumpadEqual KeyCode = "NumpadEqual"
+	KeyCodeNumpadMultiply KeyCode = "NumpadMultiply"
+	KeyCodeNumpadSubtract KeyCode = "NumpadSubtract"
+	KeyCodeEscape KeyCode = "Escape"
+	KeyCodeFn KeyCode = "Fn"
+	KeyCodePrintScreen KeyCode = "PrintScreen"
+	KeyCodeScrollLock KeyCode = "ScrollLock"
+	KeyCodePause KeyCode = "Pause"
+	KeyCodeAudioVolumeDown KeyCode = "AudioVolumeDown"
+	KeyCodeAudioVolumeMute KeyCode = "AudioVolumeMute"
+	KeyCodeAudioVolumeUp KeyCode = "AudioVolumeUp"
+	KeyCodeMediaPlayPause KeyCode = "MediaPlayPause"
+	KeyCodeMediaSelect KeyCode = "MediaSelect"
+	KeyCodeMediaStop KeyCode = "MediaStop"
+	KeyCodeMediaTrackNext KeyCode = "MediaTrackNext"
+	KeyCodeMediaTrackPrevious KeyCode = "MediaTrackPrevious"
+	KeyCodeBrowserBack KeyCode = "BrowserBack"
+	KeyCodeBrowserFavorites KeyCode = "BrowserFavorites"
+	KeyCodeBrowserForward KeyCode = "BrowserForward"
+	KeyCodeBrowserHome KeyCode = "BrowserHome"
+	KeyCodeBrowserRefresh KeyCode = "BrowserRefresh"
+	KeyCodeBrowserSearch KeyCode = "BrowserSearch"
+	KeyCodeBrowserStop KeyCode = "BrowserStop"
+	KeyCodeLaunchApp1 KeyCode = "LaunchApp1"
+	KeyCodeLaunchApp2 KeyCode = "LaunchApp2"
+	KeyCodeLaunchMail KeyCode = "LaunchMail"
+	KeyCodePower KeyCode = "Power"
+	KeyCodeSleep KeyCode = "Sleep"
+	KeyCodeWakeUp KeyCode = "WakeUp"
+	KeyCodeNumpadBackspace KeyCode = "NumpadBackspace"
+	KeyCodeNumpadClear KeyCode = "NumpadClear"
+	KeyCodeNumpadClearEntry KeyCode = "NumpadClearEntry"
+	KeyCodeNumpadHash KeyCode = "NumpadHash"
+	KeyCodeNumpadMemoryAdd KeyCode = "NumpadMemoryAdd"
+	KeyCodeNumpadMemoryClear KeyCode = "NumpadMemoryClear"
+	KeyCodeNumpadMemoryRecall KeyCode = "NumpadMemoryRecall"
+	KeyCodeNumpadMemoryStore KeyCode = "NumpadMemoryStore"
+	KeyCodeNumpadMemorySubtract KeyCode = "NumpadMemorySubtract"
+	KeyCodeNumpadParenLeft KeyCode = "NumpadParenLeft"
+	KeyCodeNumpadParenRight KeyCode = "NumpadParenRight"
+	KeyCodeNumpadStar KeyCode = "NumpadStar"
+	KeyCodeFnLock KeyCode = "FnLock"
+	KeyCodeHiragana KeyCode = "Hiragana"
+	KeyCodeKatakana KeyCode = "Katakana"
+	KeyCodeAgain KeyCode = "Again"
+	KeyCodeCopy KeyCode = "Copy"
+	KeyCodeCut KeyCode = "Cut"
+	KeyCodeFind KeyCode = "Find"
+	KeyCodeOpen KeyCode = "Open"
+	KeyCodePaste KeyCode = "Paste"
+	KeyCodeProps KeyCode = "Props"
+	KeyCodeSelect KeyCode = "Select"
+	KeyCodeUndo KeyCode = "Undo"
+	KeyCodeResume KeyCode = "Resume"
+	KeyCodeSuspend KeyCode = "Suspend"
+)
+
+func enumListKeyCode(v any) []KeyCode {
+	var out []KeyCode
+	if l, ok := v.([]any); ok {
+		for _, x := range l {
+			out = append(out, KeyCode(asText(x)))
+		}
+	}
+	return out
+}
+
+func enumNamesKeyCode(vs []KeyCode) []string {
 	out := make([]string, len(vs))
 	for i, v := range vs {
 		out[i] = string(v)
@@ -1171,6 +1579,33 @@ func enumListSelfAlign(v any) []SelfAlign {
 }
 
 func enumNamesSelfAlign(vs []SelfAlign) []string {
+	out := make([]string, len(vs))
+	for i, v := range vs {
+		out[i] = string(v)
+	}
+	return out
+}
+
+// ServerQueryKind são os valores de um enum do acesso tipado.
+type ServerQueryKind string
+
+const (
+	ServerQueryKindFilter ServerQueryKind = "filter"
+	ServerQueryKindSort ServerQueryKind = "sort"
+	ServerQueryKindLocate ServerQueryKind = "locate"
+)
+
+func enumListServerQueryKind(v any) []ServerQueryKind {
+	var out []ServerQueryKind
+	if l, ok := v.([]any); ok {
+		for _, x := range l {
+			out = append(out, ServerQueryKind(asText(x)))
+		}
+	}
+	return out
+}
+
+func enumNamesServerQueryKind(vs []ServerQueryKind) []string {
 	out := make([]string, len(vs))
 	for i, v := range vs {
 		out[i] = string(v)
@@ -1556,6 +1991,81 @@ func jsonNumbers(v any) []float64 {
 	return out
 }
 
+// ChartClick é um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos).
+type ChartClick struct {
+	Series int64
+	Index int64
+	SeriesName string
+	Label string
+	Value float64
+}
+
+func recordOfChartClick(v any) ChartClick {
+	m, _ := v.(map[string]any)
+	return ChartClick{
+		Series: int64(asNumber(m["series"])),
+		Index: int64(asNumber(m["index"])),
+		SeriesName: asText(m["series_name"]),
+		Label: asText(m["label"]),
+		Value: asNumber(m["value"]),
+	}
+}
+
+func (r ChartClick) jsonValue() map[string]any {
+	return map[string]any{
+		"series": r.Series,
+		"index": r.Index,
+		"series_name": r.SeriesName,
+		"label": r.Label,
+		"value": r.Value,
+	}
+}
+
+func jsonListChartClick(items []ChartClick) []any {
+	out := make([]any, len(items))
+	for i, r := range items {
+		out[i] = r.jsonValue()
+	}
+	return out
+}
+
+func listOfChartClick(v any) []ChartClick {
+	l, _ := v.([]any)
+	out := make([]ChartClick, 0, len(l))
+	for _, x := range l {
+		out = append(out, recordOfChartClick(x))
+	}
+	return out
+}
+
+func recordChartClick(v any) *ChartClick {
+	var j any
+	if json.Unmarshal([]byte(asText(v)), &j) != nil || j == nil {
+		return nil
+	}
+	r := recordOfChartClick(j)
+	return &r
+}
+
+func recordsChartClick(v any) []ChartClick {
+	var j any
+	_ = json.Unmarshal([]byte(asText(v)), &j)
+	return listOfChartClick(j)
+}
+
+func recordTextChartClick(r *ChartClick) string {
+	if r == nil {
+		return ""
+	}
+	b, _ := json.Marshal(r.jsonValue())
+	return string(b)
+}
+
+func recordsTextChartClick(items []ChartClick) string {
+	b, _ := json.Marshal(jsonListChartClick(items))
+	return string(b)
+}
+
 // ChartSeries é um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos).
 type ChartSeries struct {
 	Name string
@@ -1659,10 +2169,12 @@ func recordsTextChartSeries(items []ChartSeries) string {
 type ColumnSpec struct {
 	Field string
 	Title string
+	Hint string
 	Width float64
 	ReadOnly bool
 	Color aylis.Color
 	TextColor aylis.Color
+	Kind ColumnSpecKind
 }
 
 func recordOfColumnSpec(v any) ColumnSpec {
@@ -1670,10 +2182,12 @@ func recordOfColumnSpec(v any) ColumnSpec {
 	return ColumnSpec{
 		Field: asText(m["field"]),
 		Title: asText(m["title"]),
+		Hint: asText(m["hint"]),
 		Width: asNumber(m["width"]),
 		ReadOnly: asBool(m["read_only"]),
 		Color: aylis.ColorFromJSON(m["color"]),
 		TextColor: aylis.ColorFromJSON(m["text_color"]),
+		Kind: ColumnSpecKind(asText(m["kind"])),
 	}
 }
 
@@ -1681,10 +2195,12 @@ func (r ColumnSpec) jsonValue() map[string]any {
 	return map[string]any{
 		"field": r.Field,
 		"title": r.Title,
+		"hint": r.Hint,
 		"width": r.Width,
 		"read_only": r.ReadOnly,
 		"color": r.Color.JSON(),
 		"text_color": r.TextColor.JSON(),
+		"kind": string(r.Kind),
 	}
 }
 
@@ -1730,6 +2246,72 @@ func recordTextColumnSpec(r *ColumnSpec) string {
 
 func recordsTextColumnSpec(items []ColumnSpec) string {
 	b, _ := json.Marshal(jsonListColumnSpec(items))
+	return string(b)
+}
+
+// FieldValue é um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos).
+type FieldValue struct {
+	Field string
+	Value string
+}
+
+func recordOfFieldValue(v any) FieldValue {
+	m, _ := v.(map[string]any)
+	return FieldValue{
+		Field: asText(m["field"]),
+		Value: asText(m["value"]),
+	}
+}
+
+func (r FieldValue) jsonValue() map[string]any {
+	return map[string]any{
+		"field": r.Field,
+		"value": r.Value,
+	}
+}
+
+func jsonListFieldValue(items []FieldValue) []any {
+	out := make([]any, len(items))
+	for i, r := range items {
+		out[i] = r.jsonValue()
+	}
+	return out
+}
+
+func listOfFieldValue(v any) []FieldValue {
+	l, _ := v.([]any)
+	out := make([]FieldValue, 0, len(l))
+	for _, x := range l {
+		out = append(out, recordOfFieldValue(x))
+	}
+	return out
+}
+
+func recordFieldValue(v any) *FieldValue {
+	var j any
+	if json.Unmarshal([]byte(asText(v)), &j) != nil || j == nil {
+		return nil
+	}
+	r := recordOfFieldValue(j)
+	return &r
+}
+
+func recordsFieldValue(v any) []FieldValue {
+	var j any
+	_ = json.Unmarshal([]byte(asText(v)), &j)
+	return listOfFieldValue(j)
+}
+
+func recordTextFieldValue(r *FieldValue) string {
+	if r == nil {
+		return ""
+	}
+	b, _ := json.Marshal(r.jsonValue())
+	return string(b)
+}
+
+func recordsTextFieldValue(items []FieldValue) string {
+	b, _ := json.Marshal(jsonListFieldValue(items))
 	return string(b)
 }
 
@@ -1886,6 +2468,72 @@ func recordsTextGestureEvent(items []GestureEvent) string {
 	return string(b)
 }
 
+// GetTextRequest é um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos).
+type GetTextRequest struct {
+	Field string
+	Values []string
+}
+
+func recordOfGetTextRequest(v any) GetTextRequest {
+	m, _ := v.(map[string]any)
+	return GetTextRequest{
+		Field: asText(m["field"]),
+		Values: jsonTexts(m["values"]),
+	}
+}
+
+func (r GetTextRequest) jsonValue() map[string]any {
+	return map[string]any{
+		"field": r.Field,
+		"values": r.Values,
+	}
+}
+
+func jsonListGetTextRequest(items []GetTextRequest) []any {
+	out := make([]any, len(items))
+	for i, r := range items {
+		out[i] = r.jsonValue()
+	}
+	return out
+}
+
+func listOfGetTextRequest(v any) []GetTextRequest {
+	l, _ := v.([]any)
+	out := make([]GetTextRequest, 0, len(l))
+	for _, x := range l {
+		out = append(out, recordOfGetTextRequest(x))
+	}
+	return out
+}
+
+func recordGetTextRequest(v any) *GetTextRequest {
+	var j any
+	if json.Unmarshal([]byte(asText(v)), &j) != nil || j == nil {
+		return nil
+	}
+	r := recordOfGetTextRequest(j)
+	return &r
+}
+
+func recordsGetTextRequest(v any) []GetTextRequest {
+	var j any
+	_ = json.Unmarshal([]byte(asText(v)), &j)
+	return listOfGetTextRequest(j)
+}
+
+func recordTextGetTextRequest(r *GetTextRequest) string {
+	if r == nil {
+		return ""
+	}
+	b, _ := json.Marshal(r.jsonValue())
+	return string(b)
+}
+
+func recordsTextGetTextRequest(items []GetTextRequest) string {
+	b, _ := json.Marshal(jsonListGetTextRequest(items))
+	return string(b)
+}
+
 // GridTotal é um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos).
 type GridTotal struct {
 	Field string
@@ -2024,6 +2672,14 @@ type KeyEvent struct {
 	Ctrl bool
 	Shift bool
 	Alt bool
+	Meta bool
+	CapsLock bool
+	NumLock bool
+	ScrollLock bool
+	Code KeyCode
+	Scancode int64
+	Form string
+	FormId int64
 }
 
 func recordOfKeyEvent(v any) KeyEvent {
@@ -2033,6 +2689,14 @@ func recordOfKeyEvent(v any) KeyEvent {
 		Ctrl: asBool(m["ctrl"]),
 		Shift: asBool(m["shift"]),
 		Alt: asBool(m["alt"]),
+		Meta: asBool(m["meta"]),
+		CapsLock: asBool(m["caps_lock"]),
+		NumLock: asBool(m["num_lock"]),
+		ScrollLock: asBool(m["scroll_lock"]),
+		Code: KeyCode(asText(m["code"])),
+		Scancode: int64(asNumber(m["scancode"])),
+		Form: asText(m["form"]),
+		FormId: int64(asNumber(m["form_id"])),
 	}
 }
 
@@ -2042,6 +2706,14 @@ func (r KeyEvent) jsonValue() map[string]any {
 		"ctrl": r.Ctrl,
 		"shift": r.Shift,
 		"alt": r.Alt,
+		"meta": r.Meta,
+		"caps_lock": r.CapsLock,
+		"num_lock": r.NumLock,
+		"scroll_lock": r.ScrollLock,
+		"code": string(r.Code),
+		"scancode": r.Scancode,
+		"form": r.Form,
+		"form_id": r.FormId,
 	}
 }
 
@@ -2087,6 +2759,69 @@ func recordTextKeyEvent(r *KeyEvent) string {
 
 func recordsTextKeyEvent(items []KeyEvent) string {
 	b, _ := json.Marshal(jsonListKeyEvent(items))
+	return string(b)
+}
+
+// MasterChange é um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos).
+type MasterChange struct {
+	Values []FieldValue
+}
+
+func recordOfMasterChange(v any) MasterChange {
+	m, _ := v.(map[string]any)
+	return MasterChange{
+		Values: listOfFieldValue(m["values"]),
+	}
+}
+
+func (r MasterChange) jsonValue() map[string]any {
+	return map[string]any{
+		"values": jsonListFieldValue(r.Values),
+	}
+}
+
+func jsonListMasterChange(items []MasterChange) []any {
+	out := make([]any, len(items))
+	for i, r := range items {
+		out[i] = r.jsonValue()
+	}
+	return out
+}
+
+func listOfMasterChange(v any) []MasterChange {
+	l, _ := v.([]any)
+	out := make([]MasterChange, 0, len(l))
+	for _, x := range l {
+		out = append(out, recordOfMasterChange(x))
+	}
+	return out
+}
+
+func recordMasterChange(v any) *MasterChange {
+	var j any
+	if json.Unmarshal([]byte(asText(v)), &j) != nil || j == nil {
+		return nil
+	}
+	r := recordOfMasterChange(j)
+	return &r
+}
+
+func recordsMasterChange(v any) []MasterChange {
+	var j any
+	_ = json.Unmarshal([]byte(asText(v)), &j)
+	return listOfMasterChange(j)
+}
+
+func recordTextMasterChange(r *MasterChange) string {
+	if r == nil {
+		return ""
+	}
+	b, _ := json.Marshal(r.jsonValue())
+	return string(b)
+}
+
+func recordsTextMasterChange(items []MasterChange) string {
+	b, _ := json.Marshal(jsonListMasterChange(items))
 	return string(b)
 }
 
@@ -2228,6 +2963,150 @@ func recordsTextPointerEvent(items []PointerEvent) string {
 	return string(b)
 }
 
+// ServerQuery é um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos).
+type ServerQuery struct {
+	Kind ServerQueryKind
+	Index string
+	Filter string
+	Loaded int64
+	Field string
+	Value string
+}
+
+func recordOfServerQuery(v any) ServerQuery {
+	m, _ := v.(map[string]any)
+	return ServerQuery{
+		Kind: ServerQueryKind(asText(m["kind"])),
+		Index: asText(m["index"]),
+		Filter: asText(m["filter"]),
+		Loaded: int64(asNumber(m["loaded"])),
+		Field: asText(m["field"]),
+		Value: asText(m["value"]),
+	}
+}
+
+func (r ServerQuery) jsonValue() map[string]any {
+	return map[string]any{
+		"kind": string(r.Kind),
+		"index": r.Index,
+		"filter": r.Filter,
+		"loaded": r.Loaded,
+		"field": r.Field,
+		"value": r.Value,
+	}
+}
+
+func jsonListServerQuery(items []ServerQuery) []any {
+	out := make([]any, len(items))
+	for i, r := range items {
+		out[i] = r.jsonValue()
+	}
+	return out
+}
+
+func listOfServerQuery(v any) []ServerQuery {
+	l, _ := v.([]any)
+	out := make([]ServerQuery, 0, len(l))
+	for _, x := range l {
+		out = append(out, recordOfServerQuery(x))
+	}
+	return out
+}
+
+func recordServerQuery(v any) *ServerQuery {
+	var j any
+	if json.Unmarshal([]byte(asText(v)), &j) != nil || j == nil {
+		return nil
+	}
+	r := recordOfServerQuery(j)
+	return &r
+}
+
+func recordsServerQuery(v any) []ServerQuery {
+	var j any
+	_ = json.Unmarshal([]byte(asText(v)), &j)
+	return listOfServerQuery(j)
+}
+
+func recordTextServerQuery(r *ServerQuery) string {
+	if r == nil {
+		return ""
+	}
+	b, _ := json.Marshal(r.jsonValue())
+	return string(b)
+}
+
+func recordsTextServerQuery(items []ServerQuery) string {
+	b, _ := json.Marshal(jsonListServerQuery(items))
+	return string(b)
+}
+
+// SetTextRequest é um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos).
+type SetTextRequest struct {
+	Field string
+	Text string
+}
+
+func recordOfSetTextRequest(v any) SetTextRequest {
+	m, _ := v.(map[string]any)
+	return SetTextRequest{
+		Field: asText(m["field"]),
+		Text: asText(m["text"]),
+	}
+}
+
+func (r SetTextRequest) jsonValue() map[string]any {
+	return map[string]any{
+		"field": r.Field,
+		"text": r.Text,
+	}
+}
+
+func jsonListSetTextRequest(items []SetTextRequest) []any {
+	out := make([]any, len(items))
+	for i, r := range items {
+		out[i] = r.jsonValue()
+	}
+	return out
+}
+
+func listOfSetTextRequest(v any) []SetTextRequest {
+	l, _ := v.([]any)
+	out := make([]SetTextRequest, 0, len(l))
+	for _, x := range l {
+		out = append(out, recordOfSetTextRequest(x))
+	}
+	return out
+}
+
+func recordSetTextRequest(v any) *SetTextRequest {
+	var j any
+	if json.Unmarshal([]byte(asText(v)), &j) != nil || j == nil {
+		return nil
+	}
+	r := recordOfSetTextRequest(j)
+	return &r
+}
+
+func recordsSetTextRequest(v any) []SetTextRequest {
+	var j any
+	_ = json.Unmarshal([]byte(asText(v)), &j)
+	return listOfSetTextRequest(j)
+}
+
+func recordTextSetTextRequest(r *SetTextRequest) string {
+	if r == nil {
+		return ""
+	}
+	b, _ := json.Marshal(r.jsonValue())
+	return string(b)
+}
+
+func recordsTextSetTextRequest(items []SetTextRequest) string {
+	b, _ := json.Marshal(jsonListSetTextRequest(items))
+	return string(b)
+}
+
 // SwipeEvent é um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos).
 type SwipeEvent struct {
 	Direction string
@@ -2306,6 +3185,78 @@ func recordTextSwipeEvent(r *SwipeEvent) string {
 
 func recordsTextSwipeEvent(items []SwipeEvent) string {
 	b, _ := json.Marshal(jsonListSwipeEvent(items))
+	return string(b)
+}
+
+// TopmostLost é um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos).
+type TopmostLost struct {
+	Process string
+	WindowClass string
+	Title string
+	System bool
+}
+
+func recordOfTopmostLost(v any) TopmostLost {
+	m, _ := v.(map[string]any)
+	return TopmostLost{
+		Process: asText(m["process"]),
+		WindowClass: asText(m["window_class"]),
+		Title: asText(m["title"]),
+		System: asBool(m["system"]),
+	}
+}
+
+func (r TopmostLost) jsonValue() map[string]any {
+	return map[string]any{
+		"process": r.Process,
+		"window_class": r.WindowClass,
+		"title": r.Title,
+		"system": r.System,
+	}
+}
+
+func jsonListTopmostLost(items []TopmostLost) []any {
+	out := make([]any, len(items))
+	for i, r := range items {
+		out[i] = r.jsonValue()
+	}
+	return out
+}
+
+func listOfTopmostLost(v any) []TopmostLost {
+	l, _ := v.([]any)
+	out := make([]TopmostLost, 0, len(l))
+	for _, x := range l {
+		out = append(out, recordOfTopmostLost(x))
+	}
+	return out
+}
+
+func recordTopmostLost(v any) *TopmostLost {
+	var j any
+	if json.Unmarshal([]byte(asText(v)), &j) != nil || j == nil {
+		return nil
+	}
+	r := recordOfTopmostLost(j)
+	return &r
+}
+
+func recordsTopmostLost(v any) []TopmostLost {
+	var j any
+	_ = json.Unmarshal([]byte(asText(v)), &j)
+	return listOfTopmostLost(j)
+}
+
+func recordTextTopmostLost(r *TopmostLost) string {
+	if r == nil {
+		return ""
+	}
+	b, _ := json.Marshal(r.jsonValue())
+	return string(b)
+}
+
+func recordsTextTopmostLost(items []TopmostLost) string {
+	b, _ := json.Marshal(jsonListTopmostLost(items))
 	return string(b)
 }
 
@@ -2554,6 +3505,24 @@ func (c aylisDBChart) SetCenterText(v string) { c.Set("center_text", v) }
 func (c aylisDBChart) SliceLabels() string { return asText(c.Get("slice_labels")) }
 func (c aylisDBChart) SetSliceLabels(v string) { c.Set("slice_labels", v) }
 
+func (c aylisDBChart) Sync() *aylis.Component { return c.GetRef("sync") }
+func (c aylisDBChart) SetSync(v aylis.Ref) { c.SetRef("sync", v) }
+
+func (c aylisDBChart) HighlightIndex() int64 { return int64(asNumber(c.Get("highlight_index"))) }
+func (c aylisDBChart) SetHighlightIndex(v int64) { c.Set("highlight_index", v) }
+
+func (c aylisDBChart) BorderWidth() float64 { return asNumber(c.Get("border_width")) }
+func (c aylisDBChart) SetBorderWidth(v float64) { c.Set("border_width", v) }
+
+func (c aylisDBChart) SelectRange() bool { return asBool(c.Get("select_range")) }
+func (c aylisDBChart) SetSelectRange(v bool) { c.Set("select_range", v) }
+
+func (c aylisDBChart) OnHover() string { return asText(c.Get("on_hover")) }
+func (c aylisDBChart) SetOnHover(v string) { c.Set("on_hover", v) }
+
+func (c aylisDBChart) OnClick() string { return asText(c.Get("on_click")) }
+func (c aylisDBChart) SetOnClick(v string) { c.Set("on_click", v) }
+
 func (c aylisDBChart) Left() float64 { return asNumber(c.Get("left")) }
 func (c aylisDBChart) SetLeft(v float64) { c.Set("left", v) }
 
@@ -2610,6 +3579,15 @@ func (c aylisDBChart) SetDraggable(v bool) { c.Set("draggable", v) }
 
 func (c aylisDBChart) AcceptsDrops() bool { return asBool(c.Get("accepts_drops")) }
 func (c aylisDBChart) SetAcceptsDrops(v bool) { c.Set("accepts_drops", v) }
+
+func (c aylisDBChart) DropOutline() bool { return asBool(c.Get("drop_outline")) }
+func (c aylisDBChart) SetDropOutline(v bool) { c.Set("drop_outline", v) }
+
+func (c aylisDBChart) AcceptsFiles() bool { return asBool(c.Get("accepts_files")) }
+func (c aylisDBChart) SetAcceptsFiles(v bool) { c.Set("accepts_files", v) }
+
+func (c aylisDBChart) CapturesZoomWheel() bool { return asBool(c.Get("captures_zoom_wheel")) }
+func (c aylisDBChart) SetCapturesZoomWheel(v bool) { c.Set("captures_zoom_wheel", v) }
 
 func (c aylisDBChart) DragData() string { return asText(c.Get("drag_data")) }
 func (c aylisDBChart) SetDragData(v string) { c.Set("drag_data", v) }
@@ -2670,6 +3648,9 @@ func (c aylisDBChart) SetSelfAlign(v SelfAlign) { c.Set("self_align", string(v))
 
 func (c aylisDBChart) AutoSize() bool { return asBool(c.Get("auto_size")) }
 func (c aylisDBChart) SetAutoSize(v bool) { c.Set("auto_size", v) }
+
+func (c aylisDBChart) AutoWidth() bool { return asBool(c.Get("auto_width")) }
+func (c aylisDBChart) SetAutoWidth(v bool) { c.Set("auto_width", v) }
 
 func (c aylisDBChart) ColumnSpan() int64 { return int64(asNumber(c.Get("column_span"))) }
 func (c aylisDBChart) SetColumnSpan(v int64) { c.Set("column_span", v) }
@@ -2749,8 +3730,11 @@ func (c aylisDBChart) SetAccessibleName(v string) { c.Set("accessible_name", v) 
 func (c aylisDBChart) PopupMenu() *aylis.Component { return c.GetRef("popup_menu") }
 func (c aylisDBChart) SetPopupMenu(v aylis.Ref) { c.SetRef("popup_menu", v) }
 
-func (c aylisDBChart) OnClick() string { return asText(c.Get("on_click")) }
-func (c aylisDBChart) SetOnClick(v string) { c.Set("on_click", v) }
+func (c aylisDBChart) HoverCard() *aylis.Component { return c.GetRef("hover_card") }
+func (c aylisDBChart) SetHoverCard(v aylis.Ref) { c.SetRef("hover_card", v) }
+
+func (c aylisDBChart) HoverDelay() float64 { return asNumber(c.Get("hover_delay")) }
+func (c aylisDBChart) SetHoverDelay(v float64) { c.Set("hover_delay", v) }
 
 func (c aylisDBChart) OnDblClick() string { return asText(c.Get("on_dbl_click")) }
 func (c aylisDBChart) SetOnDblClick(v string) { c.Set("on_dbl_click", v) }
@@ -2806,6 +3790,20 @@ func (c aylisDBChart) SetOnDragDrop(v string) { c.Set("on_drag_drop", v) }
 func (c aylisDBChart) OnDragEnd() string { return asText(c.Get("on_drag_end")) }
 func (c aylisDBChart) SetOnDragEnd(v string) { c.Set("on_drag_end", v) }
 
+func (c aylisDBChart) OnFilesEnter() string { return asText(c.Get("on_files_enter")) }
+func (c aylisDBChart) SetOnFilesEnter(v string) { c.Set("on_files_enter", v) }
+
+func (c aylisDBChart) OnFilesOver() string { return asText(c.Get("on_files_over")) }
+func (c aylisDBChart) SetOnFilesOver(v string) { c.Set("on_files_over", v) }
+
+func (c aylisDBChart) OnFilesLeave() string { return asText(c.Get("on_files_leave")) }
+func (c aylisDBChart) SetOnFilesLeave(v string) { c.Set("on_files_leave", v) }
+
+func (c aylisDBChart) OnFilesDrop() string { return asText(c.Get("on_files_drop")) }
+func (c aylisDBChart) SetOnFilesDrop(v string) { c.Set("on_files_drop", v) }
+func (c aylisDBChart) ContentHeight(width float64) float64 { return asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "content_height", "args": []any{width}})) }
+func (c aylisDBChart) BeginDragFiles(paths []string) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "begin_drag_files", "args": []any{strings.Join(paths, ";")}}) }
+
 // aylisDataGrid é um DataGrid de um form.
 type aylisDataGrid struct{ aylis.Component }
 
@@ -2814,6 +3812,9 @@ func (c aylisDataGrid) SetOverscroll(v Overscroll) { c.Set("overscroll", string(
 
 func (c aylisDataGrid) DataSource() *aylis.Component { return c.GetRef("data_source") }
 func (c aylisDataGrid) SetDataSource(v aylis.Ref) { c.SetRef("data_source", v) }
+
+func (c aylisDataGrid) Images() *aylis.Component { return c.GetRef("images") }
+func (c aylisDataGrid) SetImages(v aylis.Ref) { c.SetRef("images", v) }
 
 func (c aylisDataGrid) Columns() []ColumnSpec { return recordsColumnSpec(c.Get("columns")) }
 func (c aylisDataGrid) SetColumns(v []ColumnSpec) { c.Set("columns", recordsTextColumnSpec(v)) }
@@ -2856,6 +3857,12 @@ func (c aylisDataGrid) SetHighlightCurrent(v bool) { c.Set("highlight_current", 
 
 func (c aylisDataGrid) HorizontalWheel() HorizontalWheel { return HorizontalWheel(asText(c.Get("horizontal_wheel"))) }
 func (c aylisDataGrid) SetHorizontalWheel(v HorizontalWheel) { c.Set("horizontal_wheel", string(v)) }
+
+func (c aylisDataGrid) EmptyText() string { return asText(c.Get("empty_text")) }
+func (c aylisDataGrid) SetEmptyText(v string) { c.Set("empty_text", v) }
+
+func (c aylisDataGrid) Frame() bool { return asBool(c.Get("frame")) }
+func (c aylisDataGrid) SetFrame(v bool) { c.Set("frame", v) }
 
 func (c aylisDataGrid) OnError() string { return asText(c.Get("on_error")) }
 func (c aylisDataGrid) SetOnError(v string) { c.Set("on_error", v) }
@@ -2932,6 +3939,15 @@ func (c aylisDataGrid) SetDraggable(v bool) { c.Set("draggable", v) }
 func (c aylisDataGrid) AcceptsDrops() bool { return asBool(c.Get("accepts_drops")) }
 func (c aylisDataGrid) SetAcceptsDrops(v bool) { c.Set("accepts_drops", v) }
 
+func (c aylisDataGrid) DropOutline() bool { return asBool(c.Get("drop_outline")) }
+func (c aylisDataGrid) SetDropOutline(v bool) { c.Set("drop_outline", v) }
+
+func (c aylisDataGrid) AcceptsFiles() bool { return asBool(c.Get("accepts_files")) }
+func (c aylisDataGrid) SetAcceptsFiles(v bool) { c.Set("accepts_files", v) }
+
+func (c aylisDataGrid) CapturesZoomWheel() bool { return asBool(c.Get("captures_zoom_wheel")) }
+func (c aylisDataGrid) SetCapturesZoomWheel(v bool) { c.Set("captures_zoom_wheel", v) }
+
 func (c aylisDataGrid) DragData() string { return asText(c.Get("drag_data")) }
 func (c aylisDataGrid) SetDragData(v string) { c.Set("drag_data", v) }
 
@@ -2991,6 +4007,9 @@ func (c aylisDataGrid) SetSelfAlign(v SelfAlign) { c.Set("self_align", string(v)
 
 func (c aylisDataGrid) AutoSize() bool { return asBool(c.Get("auto_size")) }
 func (c aylisDataGrid) SetAutoSize(v bool) { c.Set("auto_size", v) }
+
+func (c aylisDataGrid) AutoWidth() bool { return asBool(c.Get("auto_width")) }
+func (c aylisDataGrid) SetAutoWidth(v bool) { c.Set("auto_width", v) }
 
 func (c aylisDataGrid) ColumnSpan() int64 { return int64(asNumber(c.Get("column_span"))) }
 func (c aylisDataGrid) SetColumnSpan(v int64) { c.Set("column_span", v) }
@@ -3070,6 +4089,12 @@ func (c aylisDataGrid) SetAccessibleName(v string) { c.Set("accessible_name", v)
 func (c aylisDataGrid) PopupMenu() *aylis.Component { return c.GetRef("popup_menu") }
 func (c aylisDataGrid) SetPopupMenu(v aylis.Ref) { c.SetRef("popup_menu", v) }
 
+func (c aylisDataGrid) HoverCard() *aylis.Component { return c.GetRef("hover_card") }
+func (c aylisDataGrid) SetHoverCard(v aylis.Ref) { c.SetRef("hover_card", v) }
+
+func (c aylisDataGrid) HoverDelay() float64 { return asNumber(c.Get("hover_delay")) }
+func (c aylisDataGrid) SetHoverDelay(v float64) { c.Set("hover_delay", v) }
+
 func (c aylisDataGrid) OnClick() string { return asText(c.Get("on_click")) }
 func (c aylisDataGrid) SetOnClick(v string) { c.Set("on_click", v) }
 
@@ -3126,7 +4151,23 @@ func (c aylisDataGrid) SetOnDragDrop(v string) { c.Set("on_drag_drop", v) }
 
 func (c aylisDataGrid) OnDragEnd() string { return asText(c.Get("on_drag_end")) }
 func (c aylisDataGrid) SetOnDragEnd(v string) { c.Set("on_drag_end", v) }
+
+func (c aylisDataGrid) OnFilesEnter() string { return asText(c.Get("on_files_enter")) }
+func (c aylisDataGrid) SetOnFilesEnter(v string) { c.Set("on_files_enter", v) }
+
+func (c aylisDataGrid) OnFilesOver() string { return asText(c.Get("on_files_over")) }
+func (c aylisDataGrid) SetOnFilesOver(v string) { c.Set("on_files_over", v) }
+
+func (c aylisDataGrid) OnFilesLeave() string { return asText(c.Get("on_files_leave")) }
+func (c aylisDataGrid) SetOnFilesLeave(v string) { c.Set("on_files_leave", v) }
+
+func (c aylisDataGrid) OnFilesDrop() string { return asText(c.Get("on_files_drop")) }
+func (c aylisDataGrid) SetOnFilesDrop(v string) { c.Set("on_files_drop", v) }
+func (c aylisDataGrid) RowAt(y float64) int64 { return int64(asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "row_at", "args": []any{y}}))) }
+func (c aylisDataGrid) ValueAt(row int64, field string) string { return asText(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "value_at", "args": []any{row, field}})) }
 func (c aylisDataGrid) SetFocus() { c.App.Send("focus", aylis.M{"target": c.ID}) }
+func (c aylisDataGrid) ContentHeight(width float64) float64 { return asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "content_height", "args": []any{width}})) }
+func (c aylisDataGrid) BeginDragFiles(paths []string) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "begin_drag_files", "args": []any{strings.Join(paths, ";")}}) }
 
 // aylisDataSource é um DataSource de um form.
 type aylisDataSource struct{ aylis.Component }
@@ -3281,6 +4322,30 @@ func (c aylisForm) SetFrameReuseKb(v int64) { c.Set("frame_reuse_kb", v) }
 func (c aylisForm) Topmost() bool { return asBool(c.Get("topmost")) }
 func (c aylisForm) SetTopmost(v bool) { c.Set("topmost", v) }
 
+func (c aylisForm) Bottommost() bool { return asBool(c.Get("bottommost")) }
+func (c aylisForm) SetBottommost(v bool) { c.Set("bottommost", v) }
+
+func (c aylisForm) KeepAwake() KeepAwake { return KeepAwake(asText(c.Get("keep_awake"))) }
+func (c aylisForm) SetKeepAwake(v KeepAwake) { c.Set("keep_awake", string(v)) }
+
+func (c aylisForm) ConfineCursor() CursorConfine { return CursorConfine(asText(c.Get("confine_cursor"))) }
+func (c aylisForm) SetConfineCursor(v CursorConfine) { c.Set("confine_cursor", string(v)) }
+
+func (c aylisForm) WindowOpacity() float64 { return asNumber(c.Get("window_opacity")) }
+func (c aylisForm) SetWindowOpacity(v float64) { c.Set("window_opacity", v) }
+
+func (c aylisForm) FullScreenMode() FullScreenMode { return FullScreenMode(asText(c.Get("full_screen_mode"))) }
+func (c aylisForm) SetFullScreenMode(v FullScreenMode) { c.Set("full_screen_mode", string(v)) }
+
+func (c aylisForm) VideoWidth() int64 { return int64(asNumber(c.Get("video_width"))) }
+func (c aylisForm) SetVideoWidth(v int64) { c.Set("video_width", v) }
+
+func (c aylisForm) VideoHeight() int64 { return int64(asNumber(c.Get("video_height"))) }
+func (c aylisForm) SetVideoHeight(v int64) { c.Set("video_height", v) }
+
+func (c aylisForm) VideoRefresh() float64 { return asNumber(c.Get("video_refresh")) }
+func (c aylisForm) SetVideoRefresh(v float64) { c.Set("video_refresh", v) }
+
 func (c aylisForm) ShowInTaskbar() bool { return asBool(c.Get("show_in_taskbar")) }
 func (c aylisForm) SetShowInTaskbar(v bool) { c.Set("show_in_taskbar", v) }
 
@@ -3329,6 +4394,12 @@ func (c aylisForm) SetGpu(v string) { c.Set("gpu", v) }
 func (c aylisForm) Present() FormPresent { return FormPresent(asText(c.Get("present"))) }
 func (c aylisForm) SetPresent(v FormPresent) { c.Set("present", string(v)) }
 
+func (c aylisForm) BlendCompositor() FormBlendCompositor { return FormBlendCompositor(asText(c.Get("blend_compositor"))) }
+func (c aylisForm) SetBlendCompositor(v FormBlendCompositor) { c.Set("blend_compositor", string(v)) }
+
+func (c aylisForm) ColorOutput() ColorOutput { return ColorOutput(asText(c.Get("color_output"))) }
+func (c aylisForm) SetColorOutput(v ColorOutput) { c.Set("color_output", string(v)) }
+
 func (c aylisForm) SpanMonitors() bool { return asBool(c.Get("span_monitors")) }
 func (c aylisForm) SetSpanMonitors(v bool) { c.Set("span_monitors", v) }
 
@@ -3347,8 +4418,17 @@ func (c aylisForm) SetCloseAction(v CloseAction) { c.Set("close_action", string(
 func (c aylisForm) FrameRate() float64 { return asNumber(c.Get("frame_rate")) }
 func (c aylisForm) SetFrameRate(v float64) { c.Set("frame_rate", v) }
 
+func (c aylisForm) MaxPaintRate() float64 { return asNumber(c.Get("max_paint_rate")) }
+func (c aylisForm) SetMaxPaintRate(v float64) { c.Set("max_paint_rate", v) }
+
 func (c aylisForm) Orientation() FormOrientation { return FormOrientation(asText(c.Get("orientation"))) }
 func (c aylisForm) SetOrientation(v FormOrientation) { c.Set("orientation", string(v)) }
+
+func (c aylisForm) Host() *aylis.Component { return c.GetRef("host") }
+func (c aylisForm) SetHost(v aylis.Ref) { c.SetRef("host", v) }
+
+func (c aylisForm) Dockable() bool { return asBool(c.Get("dockable")) }
+func (c aylisForm) SetDockable(v bool) { c.Set("dockable", v) }
 
 func (c aylisForm) OnShow() string { return asText(c.Get("on_show")) }
 func (c aylisForm) SetOnShow(v string) { c.Set("on_show", v) }
@@ -3376,6 +4456,33 @@ func (c aylisForm) SetOnNavigate(v string) { c.Set("on_navigate", v) }
 
 func (c aylisForm) OnGpuChange() string { return asText(c.Get("on_gpu_change")) }
 func (c aylisForm) SetOnGpuChange(v string) { c.Set("on_gpu_change", v) }
+
+func (c aylisForm) OnDock() string { return asText(c.Get("on_dock")) }
+func (c aylisForm) SetOnDock(v string) { c.Set("on_dock", v) }
+
+func (c aylisForm) OnUndock() string { return asText(c.Get("on_undock")) }
+func (c aylisForm) SetOnUndock(v string) { c.Set("on_undock", v) }
+
+func (c aylisForm) OnFilesDrop() string { return asText(c.Get("on_files_drop")) }
+func (c aylisForm) SetOnFilesDrop(v string) { c.Set("on_files_drop", v) }
+
+func (c aylisForm) OnViewChange() string { return asText(c.Get("on_view_change")) }
+func (c aylisForm) SetOnViewChange(v string) { c.Set("on_view_change", v) }
+
+func (c aylisForm) OnTopmostLost() string { return asText(c.Get("on_topmost_lost")) }
+func (c aylisForm) SetOnTopmostLost(v string) { c.Set("on_topmost_lost", v) }
+
+func (c aylisForm) OnScaleChange() string { return asText(c.Get("on_scale_change")) }
+func (c aylisForm) SetOnScaleChange(v string) { c.Set("on_scale_change", v) }
+
+func (c aylisForm) OnMonitorChange() string { return asText(c.Get("on_monitor_change")) }
+func (c aylisForm) SetOnMonitorChange(v string) { c.Set("on_monitor_change", v) }
+
+func (c aylisForm) OnResizeEnd() string { return asText(c.Get("on_resize_end")) }
+func (c aylisForm) SetOnResizeEnd(v string) { c.Set("on_resize_end", v) }
+
+func (c aylisForm) OnVisibilityChange() string { return asText(c.Get("on_visibility_change")) }
+func (c aylisForm) SetOnVisibilityChange(v string) { c.Set("on_visibility_change", v) }
 
 func (c aylisForm) ClientWidth() float64 { return asNumber(c.Get("client_width")) }
 func (c aylisForm) SetClientWidth(v float64) { c.Set("client_width", v) }
@@ -3440,6 +4547,15 @@ func (c aylisForm) SetDraggable(v bool) { c.Set("draggable", v) }
 func (c aylisForm) AcceptsDrops() bool { return asBool(c.Get("accepts_drops")) }
 func (c aylisForm) SetAcceptsDrops(v bool) { c.Set("accepts_drops", v) }
 
+func (c aylisForm) DropOutline() bool { return asBool(c.Get("drop_outline")) }
+func (c aylisForm) SetDropOutline(v bool) { c.Set("drop_outline", v) }
+
+func (c aylisForm) AcceptsFiles() bool { return asBool(c.Get("accepts_files")) }
+func (c aylisForm) SetAcceptsFiles(v bool) { c.Set("accepts_files", v) }
+
+func (c aylisForm) CapturesZoomWheel() bool { return asBool(c.Get("captures_zoom_wheel")) }
+func (c aylisForm) SetCapturesZoomWheel(v bool) { c.Set("captures_zoom_wheel", v) }
+
 func (c aylisForm) DragData() string { return asText(c.Get("drag_data")) }
 func (c aylisForm) SetDragData(v string) { c.Set("drag_data", v) }
 
@@ -3499,6 +4615,9 @@ func (c aylisForm) SetSelfAlign(v SelfAlign) { c.Set("self_align", string(v)) }
 
 func (c aylisForm) AutoSize() bool { return asBool(c.Get("auto_size")) }
 func (c aylisForm) SetAutoSize(v bool) { c.Set("auto_size", v) }
+
+func (c aylisForm) AutoWidth() bool { return asBool(c.Get("auto_width")) }
+func (c aylisForm) SetAutoWidth(v bool) { c.Set("auto_width", v) }
 
 func (c aylisForm) ColumnSpan() int64 { return int64(asNumber(c.Get("column_span"))) }
 func (c aylisForm) SetColumnSpan(v int64) { c.Set("column_span", v) }
@@ -3578,6 +4697,12 @@ func (c aylisForm) SetAccessibleName(v string) { c.Set("accessible_name", v) }
 func (c aylisForm) PopupMenu() *aylis.Component { return c.GetRef("popup_menu") }
 func (c aylisForm) SetPopupMenu(v aylis.Ref) { c.SetRef("popup_menu", v) }
 
+func (c aylisForm) HoverCard() *aylis.Component { return c.GetRef("hover_card") }
+func (c aylisForm) SetHoverCard(v aylis.Ref) { c.SetRef("hover_card", v) }
+
+func (c aylisForm) HoverDelay() float64 { return asNumber(c.Get("hover_delay")) }
+func (c aylisForm) SetHoverDelay(v float64) { c.Set("hover_delay", v) }
+
 func (c aylisForm) OnClick() string { return asText(c.Get("on_click")) }
 func (c aylisForm) SetOnClick(v string) { c.Set("on_click", v) }
 
@@ -3634,10 +4759,31 @@ func (c aylisForm) SetOnDragDrop(v string) { c.Set("on_drag_drop", v) }
 
 func (c aylisForm) OnDragEnd() string { return asText(c.Get("on_drag_end")) }
 func (c aylisForm) SetOnDragEnd(v string) { c.Set("on_drag_end", v) }
+
+func (c aylisForm) OnFilesEnter() string { return asText(c.Get("on_files_enter")) }
+func (c aylisForm) SetOnFilesEnter(v string) { c.Set("on_files_enter", v) }
+
+func (c aylisForm) OnFilesOver() string { return asText(c.Get("on_files_over")) }
+func (c aylisForm) SetOnFilesOver(v string) { c.Set("on_files_over", v) }
+
+func (c aylisForm) OnFilesLeave() string { return asText(c.Get("on_files_leave")) }
+func (c aylisForm) SetOnFilesLeave(v string) { c.Set("on_files_leave", v) }
 func (c aylisForm) MoveToMonitor(monitor int64) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "move_to_monitor", "args": []any{monitor}}) }
+func (c aylisForm) RequestAttention(critical bool) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "request_attention", "args": []any{critical}}) }
+func (c aylisForm) Flash(critical bool, count int64) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "flash", "args": []any{critical, count}}) }
+func (c aylisForm) StopAttention() { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "stop_attention", "args": []any{}}) }
+func (c aylisForm) BringToFront() { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "bring_to_front", "args": []any{}}) }
+func (c aylisForm) SetActivationToken(token string) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "set_activation_token", "args": []any{token}}) }
+func (c aylisForm) WindowScale() float64 { return asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "window_scale", "args": []any{}})) }
+func (c aylisForm) PointerOver() bool { return asBool(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "pointer_over", "args": []any{}})) }
+func (c aylisForm) Place(monitor int64, x int64, y int64, width int64, height int64, activate bool) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "place", "args": []any{monitor, x, y, width, height, activate}}) }
 func (c aylisForm) GpuAdapter() string { return asText(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "gpu_adapter", "args": []any{}})) }
 func (c aylisForm) GpuAdapters() []string { return asList(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "gpu_adapters", "args": []any{}})) }
+func (c aylisForm) DropX() float64 { return asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "drop_x", "args": []any{}})) }
+func (c aylisForm) DropY() float64 { return asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "drop_y", "args": []any{}})) }
 func (c aylisForm) RenderRgba(x float64, y float64, width float64, height float64, scale float64) string { return asText(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "render_rgba", "args": []any{x, y, width, height, scale}})) }
+func (c aylisForm) ContentHeight(width float64) float64 { return asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "content_height", "args": []any{width}})) }
+func (c aylisForm) BeginDragFiles(paths []string) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "begin_drag_files", "args": []any{strings.Join(paths, ";")}}) }
 func (c aylisForm) Focused() string { return asText(askCmd(c.App, "focused", aylis.M{"target": c.ID})) }
 func (c aylisForm) FocusNext() { c.App.Send("focus_next", aylis.M{"target": c.ID}) }
 func (c aylisForm) FocusPrev() { c.App.Send("focus_prev", aylis.M{"target": c.ID}) }
@@ -3720,6 +4866,15 @@ func (c aylisGroupBox) SetDraggable(v bool) { c.Set("draggable", v) }
 func (c aylisGroupBox) AcceptsDrops() bool { return asBool(c.Get("accepts_drops")) }
 func (c aylisGroupBox) SetAcceptsDrops(v bool) { c.Set("accepts_drops", v) }
 
+func (c aylisGroupBox) DropOutline() bool { return asBool(c.Get("drop_outline")) }
+func (c aylisGroupBox) SetDropOutline(v bool) { c.Set("drop_outline", v) }
+
+func (c aylisGroupBox) AcceptsFiles() bool { return asBool(c.Get("accepts_files")) }
+func (c aylisGroupBox) SetAcceptsFiles(v bool) { c.Set("accepts_files", v) }
+
+func (c aylisGroupBox) CapturesZoomWheel() bool { return asBool(c.Get("captures_zoom_wheel")) }
+func (c aylisGroupBox) SetCapturesZoomWheel(v bool) { c.Set("captures_zoom_wheel", v) }
+
 func (c aylisGroupBox) DragData() string { return asText(c.Get("drag_data")) }
 func (c aylisGroupBox) SetDragData(v string) { c.Set("drag_data", v) }
 
@@ -3779,6 +4934,9 @@ func (c aylisGroupBox) SetSelfAlign(v SelfAlign) { c.Set("self_align", string(v)
 
 func (c aylisGroupBox) AutoSize() bool { return asBool(c.Get("auto_size")) }
 func (c aylisGroupBox) SetAutoSize(v bool) { c.Set("auto_size", v) }
+
+func (c aylisGroupBox) AutoWidth() bool { return asBool(c.Get("auto_width")) }
+func (c aylisGroupBox) SetAutoWidth(v bool) { c.Set("auto_width", v) }
 
 func (c aylisGroupBox) ColumnSpan() int64 { return int64(asNumber(c.Get("column_span"))) }
 func (c aylisGroupBox) SetColumnSpan(v int64) { c.Set("column_span", v) }
@@ -3858,6 +5016,12 @@ func (c aylisGroupBox) SetAccessibleName(v string) { c.Set("accessible_name", v)
 func (c aylisGroupBox) PopupMenu() *aylis.Component { return c.GetRef("popup_menu") }
 func (c aylisGroupBox) SetPopupMenu(v aylis.Ref) { c.SetRef("popup_menu", v) }
 
+func (c aylisGroupBox) HoverCard() *aylis.Component { return c.GetRef("hover_card") }
+func (c aylisGroupBox) SetHoverCard(v aylis.Ref) { c.SetRef("hover_card", v) }
+
+func (c aylisGroupBox) HoverDelay() float64 { return asNumber(c.Get("hover_delay")) }
+func (c aylisGroupBox) SetHoverDelay(v float64) { c.Set("hover_delay", v) }
+
 func (c aylisGroupBox) OnClick() string { return asText(c.Get("on_click")) }
 func (c aylisGroupBox) SetOnClick(v string) { c.Set("on_click", v) }
 
@@ -3915,6 +5079,20 @@ func (c aylisGroupBox) SetOnDragDrop(v string) { c.Set("on_drag_drop", v) }
 func (c aylisGroupBox) OnDragEnd() string { return asText(c.Get("on_drag_end")) }
 func (c aylisGroupBox) SetOnDragEnd(v string) { c.Set("on_drag_end", v) }
 
+func (c aylisGroupBox) OnFilesEnter() string { return asText(c.Get("on_files_enter")) }
+func (c aylisGroupBox) SetOnFilesEnter(v string) { c.Set("on_files_enter", v) }
+
+func (c aylisGroupBox) OnFilesOver() string { return asText(c.Get("on_files_over")) }
+func (c aylisGroupBox) SetOnFilesOver(v string) { c.Set("on_files_over", v) }
+
+func (c aylisGroupBox) OnFilesLeave() string { return asText(c.Get("on_files_leave")) }
+func (c aylisGroupBox) SetOnFilesLeave(v string) { c.Set("on_files_leave", v) }
+
+func (c aylisGroupBox) OnFilesDrop() string { return asText(c.Get("on_files_drop")) }
+func (c aylisGroupBox) SetOnFilesDrop(v string) { c.Set("on_files_drop", v) }
+func (c aylisGroupBox) ContentHeight(width float64) float64 { return asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "content_height", "args": []any{width}})) }
+func (c aylisGroupBox) BeginDragFiles(paths []string) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "begin_drag_files", "args": []any{strings.Join(paths, ";")}}) }
+
 // aylisImage é um Image de um form.
 type aylisImage struct{ aylis.Component }
 
@@ -3929,6 +5107,9 @@ func (c aylisImage) SetRadius(v float64) { c.Set("radius", v) }
 
 func (c aylisImage) Zoomable() bool { return asBool(c.Get("zoomable")) }
 func (c aylisImage) SetZoomable(v bool) { c.Set("zoomable", v) }
+
+func (c aylisImage) Animate() bool { return asBool(c.Get("animate")) }
+func (c aylisImage) SetAnimate(v bool) { c.Set("animate", v) }
 
 func (c aylisImage) Left() float64 { return asNumber(c.Get("left")) }
 func (c aylisImage) SetLeft(v float64) { c.Set("left", v) }
@@ -3986,6 +5167,15 @@ func (c aylisImage) SetDraggable(v bool) { c.Set("draggable", v) }
 
 func (c aylisImage) AcceptsDrops() bool { return asBool(c.Get("accepts_drops")) }
 func (c aylisImage) SetAcceptsDrops(v bool) { c.Set("accepts_drops", v) }
+
+func (c aylisImage) DropOutline() bool { return asBool(c.Get("drop_outline")) }
+func (c aylisImage) SetDropOutline(v bool) { c.Set("drop_outline", v) }
+
+func (c aylisImage) AcceptsFiles() bool { return asBool(c.Get("accepts_files")) }
+func (c aylisImage) SetAcceptsFiles(v bool) { c.Set("accepts_files", v) }
+
+func (c aylisImage) CapturesZoomWheel() bool { return asBool(c.Get("captures_zoom_wheel")) }
+func (c aylisImage) SetCapturesZoomWheel(v bool) { c.Set("captures_zoom_wheel", v) }
 
 func (c aylisImage) DragData() string { return asText(c.Get("drag_data")) }
 func (c aylisImage) SetDragData(v string) { c.Set("drag_data", v) }
@@ -4046,6 +5236,9 @@ func (c aylisImage) SetSelfAlign(v SelfAlign) { c.Set("self_align", string(v)) }
 
 func (c aylisImage) AutoSize() bool { return asBool(c.Get("auto_size")) }
 func (c aylisImage) SetAutoSize(v bool) { c.Set("auto_size", v) }
+
+func (c aylisImage) AutoWidth() bool { return asBool(c.Get("auto_width")) }
+func (c aylisImage) SetAutoWidth(v bool) { c.Set("auto_width", v) }
 
 func (c aylisImage) ColumnSpan() int64 { return int64(asNumber(c.Get("column_span"))) }
 func (c aylisImage) SetColumnSpan(v int64) { c.Set("column_span", v) }
@@ -4125,6 +5318,12 @@ func (c aylisImage) SetAccessibleName(v string) { c.Set("accessible_name", v) }
 func (c aylisImage) PopupMenu() *aylis.Component { return c.GetRef("popup_menu") }
 func (c aylisImage) SetPopupMenu(v aylis.Ref) { c.SetRef("popup_menu", v) }
 
+func (c aylisImage) HoverCard() *aylis.Component { return c.GetRef("hover_card") }
+func (c aylisImage) SetHoverCard(v aylis.Ref) { c.SetRef("hover_card", v) }
+
+func (c aylisImage) HoverDelay() float64 { return asNumber(c.Get("hover_delay")) }
+func (c aylisImage) SetHoverDelay(v float64) { c.Set("hover_delay", v) }
+
 func (c aylisImage) OnClick() string { return asText(c.Get("on_click")) }
 func (c aylisImage) SetOnClick(v string) { c.Set("on_click", v) }
 
@@ -4182,6 +5381,23 @@ func (c aylisImage) SetOnDragDrop(v string) { c.Set("on_drag_drop", v) }
 func (c aylisImage) OnDragEnd() string { return asText(c.Get("on_drag_end")) }
 func (c aylisImage) SetOnDragEnd(v string) { c.Set("on_drag_end", v) }
 
+func (c aylisImage) OnFilesEnter() string { return asText(c.Get("on_files_enter")) }
+func (c aylisImage) SetOnFilesEnter(v string) { c.Set("on_files_enter", v) }
+
+func (c aylisImage) OnFilesOver() string { return asText(c.Get("on_files_over")) }
+func (c aylisImage) SetOnFilesOver(v string) { c.Set("on_files_over", v) }
+
+func (c aylisImage) OnFilesLeave() string { return asText(c.Get("on_files_leave")) }
+func (c aylisImage) SetOnFilesLeave(v string) { c.Set("on_files_leave", v) }
+
+func (c aylisImage) OnFilesDrop() string { return asText(c.Get("on_files_drop")) }
+func (c aylisImage) SetOnFilesDrop(v string) { c.Set("on_files_drop", v) }
+func (c aylisImage) SetImageFile(path string) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "set_image_file", "args": []any{path}}) }
+func (c aylisImage) SetImageBytes(data string) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "set_image_bytes", "args": []any{data}}) }
+func (c aylisImage) DominantColor() aylis.Color { return aylis.ColorFromJSON(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "dominant_color", "args": []any{}})) }
+func (c aylisImage) ContentHeight(width float64) float64 { return asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "content_height", "args": []any{width}})) }
+func (c aylisImage) BeginDragFiles(paths []string) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "begin_drag_files", "args": []any{strings.Join(paths, ";")}}) }
+
 // aylisLabel é um Label de um form.
 type aylisLabel struct{ aylis.Component }
 
@@ -4209,6 +5425,9 @@ func (c aylisLabel) SetColor(v aylis.Color) { c.Set("color", v.JSON()) }
 func (c aylisLabel) Highlight() string { return asText(c.Get("highlight")) }
 func (c aylisLabel) SetHighlight(v string) { c.Set("highlight", v) }
 
+func (c aylisLabel) HighlightMode() HighlightMode { return HighlightMode(asText(c.Get("highlight_mode"))) }
+func (c aylisLabel) SetHighlightMode(v HighlightMode) { c.Set("highlight_mode", string(v)) }
+
 func (c aylisLabel) LetterSpacing() float64 { return asNumber(c.Get("letter_spacing")) }
 func (c aylisLabel) SetLetterSpacing(v float64) { c.Set("letter_spacing", v) }
 
@@ -4229,6 +5448,9 @@ func (c aylisLabel) SetLineHeight(v float64) { c.Set("line_height", v) }
 
 func (c aylisLabel) TextShadow() *aylis.Shadow { return aylis.ShadowFromJSON(c.Get("text_shadow")) }
 func (c aylisLabel) SetTextShadow(v *aylis.Shadow) { c.Set("text_shadow", v.JSON()) }
+
+func (c aylisLabel) MaxLines() int64 { return int64(asNumber(c.Get("max_lines"))) }
+func (c aylisLabel) SetMaxLines(v int64) { c.Set("max_lines", v) }
 
 func (c aylisLabel) FocusControl() *aylis.Component { return c.GetRef("focus_control") }
 func (c aylisLabel) SetFocusControl(v aylis.Ref) { c.SetRef("focus_control", v) }
@@ -4290,6 +5512,15 @@ func (c aylisLabel) SetDraggable(v bool) { c.Set("draggable", v) }
 func (c aylisLabel) AcceptsDrops() bool { return asBool(c.Get("accepts_drops")) }
 func (c aylisLabel) SetAcceptsDrops(v bool) { c.Set("accepts_drops", v) }
 
+func (c aylisLabel) DropOutline() bool { return asBool(c.Get("drop_outline")) }
+func (c aylisLabel) SetDropOutline(v bool) { c.Set("drop_outline", v) }
+
+func (c aylisLabel) AcceptsFiles() bool { return asBool(c.Get("accepts_files")) }
+func (c aylisLabel) SetAcceptsFiles(v bool) { c.Set("accepts_files", v) }
+
+func (c aylisLabel) CapturesZoomWheel() bool { return asBool(c.Get("captures_zoom_wheel")) }
+func (c aylisLabel) SetCapturesZoomWheel(v bool) { c.Set("captures_zoom_wheel", v) }
+
 func (c aylisLabel) DragData() string { return asText(c.Get("drag_data")) }
 func (c aylisLabel) SetDragData(v string) { c.Set("drag_data", v) }
 
@@ -4349,6 +5580,9 @@ func (c aylisLabel) SetSelfAlign(v SelfAlign) { c.Set("self_align", string(v)) }
 
 func (c aylisLabel) AutoSize() bool { return asBool(c.Get("auto_size")) }
 func (c aylisLabel) SetAutoSize(v bool) { c.Set("auto_size", v) }
+
+func (c aylisLabel) AutoWidth() bool { return asBool(c.Get("auto_width")) }
+func (c aylisLabel) SetAutoWidth(v bool) { c.Set("auto_width", v) }
 
 func (c aylisLabel) ColumnSpan() int64 { return int64(asNumber(c.Get("column_span"))) }
 func (c aylisLabel) SetColumnSpan(v int64) { c.Set("column_span", v) }
@@ -4428,6 +5662,12 @@ func (c aylisLabel) SetAccessibleName(v string) { c.Set("accessible_name", v) }
 func (c aylisLabel) PopupMenu() *aylis.Component { return c.GetRef("popup_menu") }
 func (c aylisLabel) SetPopupMenu(v aylis.Ref) { c.SetRef("popup_menu", v) }
 
+func (c aylisLabel) HoverCard() *aylis.Component { return c.GetRef("hover_card") }
+func (c aylisLabel) SetHoverCard(v aylis.Ref) { c.SetRef("hover_card", v) }
+
+func (c aylisLabel) HoverDelay() float64 { return asNumber(c.Get("hover_delay")) }
+func (c aylisLabel) SetHoverDelay(v float64) { c.Set("hover_delay", v) }
+
 func (c aylisLabel) OnClick() string { return asText(c.Get("on_click")) }
 func (c aylisLabel) SetOnClick(v string) { c.Set("on_click", v) }
 
@@ -4484,8 +5724,22 @@ func (c aylisLabel) SetOnDragDrop(v string) { c.Set("on_drag_drop", v) }
 
 func (c aylisLabel) OnDragEnd() string { return asText(c.Get("on_drag_end")) }
 func (c aylisLabel) SetOnDragEnd(v string) { c.Set("on_drag_end", v) }
+
+func (c aylisLabel) OnFilesEnter() string { return asText(c.Get("on_files_enter")) }
+func (c aylisLabel) SetOnFilesEnter(v string) { c.Set("on_files_enter", v) }
+
+func (c aylisLabel) OnFilesOver() string { return asText(c.Get("on_files_over")) }
+func (c aylisLabel) SetOnFilesOver(v string) { c.Set("on_files_over", v) }
+
+func (c aylisLabel) OnFilesLeave() string { return asText(c.Get("on_files_leave")) }
+func (c aylisLabel) SetOnFilesLeave(v string) { c.Set("on_files_leave", v) }
+
+func (c aylisLabel) OnFilesDrop() string { return asText(c.Get("on_files_drop")) }
+func (c aylisLabel) SetOnFilesDrop(v string) { c.Set("on_files_drop", v) }
 func (c aylisLabel) MinContentWidth() float64 { return asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "min_content_width", "args": []any{}})) }
 func (c aylisLabel) MaxContentWidth() float64 { return asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "max_content_width", "args": []any{}})) }
+func (c aylisLabel) ContentHeight(width float64) float64 { return asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "content_height", "args": []any{width}})) }
+func (c aylisLabel) BeginDragFiles(paths []string) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "begin_drag_files", "args": []any{strings.Join(paths, ";")}}) }
 
 // aylisLayout é um Layout de um form.
 type aylisLayout struct{ aylis.Component }
@@ -4565,6 +5819,15 @@ func (c aylisLayout) SetDraggable(v bool) { c.Set("draggable", v) }
 func (c aylisLayout) AcceptsDrops() bool { return asBool(c.Get("accepts_drops")) }
 func (c aylisLayout) SetAcceptsDrops(v bool) { c.Set("accepts_drops", v) }
 
+func (c aylisLayout) DropOutline() bool { return asBool(c.Get("drop_outline")) }
+func (c aylisLayout) SetDropOutline(v bool) { c.Set("drop_outline", v) }
+
+func (c aylisLayout) AcceptsFiles() bool { return asBool(c.Get("accepts_files")) }
+func (c aylisLayout) SetAcceptsFiles(v bool) { c.Set("accepts_files", v) }
+
+func (c aylisLayout) CapturesZoomWheel() bool { return asBool(c.Get("captures_zoom_wheel")) }
+func (c aylisLayout) SetCapturesZoomWheel(v bool) { c.Set("captures_zoom_wheel", v) }
+
 func (c aylisLayout) DragData() string { return asText(c.Get("drag_data")) }
 func (c aylisLayout) SetDragData(v string) { c.Set("drag_data", v) }
 
@@ -4625,6 +5888,9 @@ func (c aylisLayout) SetSelfAlign(v SelfAlign) { c.Set("self_align", string(v)) 
 func (c aylisLayout) AutoSize() bool { return asBool(c.Get("auto_size")) }
 func (c aylisLayout) SetAutoSize(v bool) { c.Set("auto_size", v) }
 
+func (c aylisLayout) AutoWidth() bool { return asBool(c.Get("auto_width")) }
+func (c aylisLayout) SetAutoWidth(v bool) { c.Set("auto_width", v) }
+
 func (c aylisLayout) ColumnSpan() int64 { return int64(asNumber(c.Get("column_span"))) }
 func (c aylisLayout) SetColumnSpan(v int64) { c.Set("column_span", v) }
 
@@ -4648,9 +5914,6 @@ func (c aylisLayout) SetStyle(v LayoutStyle) { c.Set("style", string(v)) }
 
 func (c aylisLayout) Theme() ThemeName { return ThemeName(asText(c.Get("theme"))) }
 func (c aylisLayout) SetTheme(v ThemeName) { c.Set("theme", string(v)) }
-
-func (c aylisLayout) Fill() aylis.Color { return aylis.ColorFromJSON(c.Get("fill")) }
-func (c aylisLayout) SetFill(v aylis.Color) { c.Set("fill", v.JSON()) }
 
 func (c aylisLayout) BorderColor() aylis.Color { return aylis.ColorFromJSON(c.Get("border_color")) }
 func (c aylisLayout) SetBorderColor(v aylis.Color) { c.Set("border_color", v.JSON()) }
@@ -4702,6 +5965,12 @@ func (c aylisLayout) SetAccessibleName(v string) { c.Set("accessible_name", v) }
 
 func (c aylisLayout) PopupMenu() *aylis.Component { return c.GetRef("popup_menu") }
 func (c aylisLayout) SetPopupMenu(v aylis.Ref) { c.SetRef("popup_menu", v) }
+
+func (c aylisLayout) HoverCard() *aylis.Component { return c.GetRef("hover_card") }
+func (c aylisLayout) SetHoverCard(v aylis.Ref) { c.SetRef("hover_card", v) }
+
+func (c aylisLayout) HoverDelay() float64 { return asNumber(c.Get("hover_delay")) }
+func (c aylisLayout) SetHoverDelay(v float64) { c.Set("hover_delay", v) }
 
 func (c aylisLayout) OnClick() string { return asText(c.Get("on_click")) }
 func (c aylisLayout) SetOnClick(v string) { c.Set("on_click", v) }
@@ -4760,6 +6029,20 @@ func (c aylisLayout) SetOnDragDrop(v string) { c.Set("on_drag_drop", v) }
 func (c aylisLayout) OnDragEnd() string { return asText(c.Get("on_drag_end")) }
 func (c aylisLayout) SetOnDragEnd(v string) { c.Set("on_drag_end", v) }
 
+func (c aylisLayout) OnFilesEnter() string { return asText(c.Get("on_files_enter")) }
+func (c aylisLayout) SetOnFilesEnter(v string) { c.Set("on_files_enter", v) }
+
+func (c aylisLayout) OnFilesOver() string { return asText(c.Get("on_files_over")) }
+func (c aylisLayout) SetOnFilesOver(v string) { c.Set("on_files_over", v) }
+
+func (c aylisLayout) OnFilesLeave() string { return asText(c.Get("on_files_leave")) }
+func (c aylisLayout) SetOnFilesLeave(v string) { c.Set("on_files_leave", v) }
+
+func (c aylisLayout) OnFilesDrop() string { return asText(c.Get("on_files_drop")) }
+func (c aylisLayout) SetOnFilesDrop(v string) { c.Set("on_files_drop", v) }
+func (c aylisLayout) ContentHeight(width float64) float64 { return asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "content_height", "args": []any{width}})) }
+func (c aylisLayout) BeginDragFiles(paths []string) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "begin_drag_files", "args": []any{strings.Join(paths, ";")}}) }
+
 // aylisPanel é um Panel de um form.
 type aylisPanel struct{ aylis.Component }
 
@@ -4780,6 +6063,18 @@ func (c aylisPanel) SetCharMap(v string) { c.Set("char_map", v) }
 
 func (c aylisPanel) Gap() float64 { return asNumber(c.Get("gap")) }
 func (c aylisPanel) SetGap(v float64) { c.Set("gap", v) }
+
+func (c aylisPanel) HoverFill() aylis.Color { return aylis.ColorFromJSON(c.Get("hover_fill")) }
+func (c aylisPanel) SetHoverFill(v aylis.Color) { c.Set("hover_fill", v.JSON()) }
+
+func (c aylisPanel) PressedFill() aylis.Color { return aylis.ColorFromJSON(c.Get("pressed_fill")) }
+func (c aylisPanel) SetPressedFill(v aylis.Color) { c.Set("pressed_fill", v.JSON()) }
+
+func (c aylisPanel) Interactive() bool { return asBool(c.Get("interactive")) }
+func (c aylisPanel) SetInteractive(v bool) { c.Set("interactive", v) }
+
+func (c aylisPanel) SelectedFill() aylis.Color { return aylis.ColorFromJSON(c.Get("selected_fill")) }
+func (c aylisPanel) SetSelectedFill(v aylis.Color) { c.Set("selected_fill", v.JSON()) }
 
 func (c aylisPanel) Fill() aylis.Color { return aylis.ColorFromJSON(c.Get("fill")) }
 func (c aylisPanel) SetFill(v aylis.Color) { c.Set("fill", v.JSON()) }
@@ -4804,6 +6099,9 @@ func (c aylisPanel) SetStroke(v aylis.Color) { c.Set("stroke", v.JSON()) }
 
 func (c aylisPanel) StrokeWidth() float64 { return asNumber(c.Get("stroke_width")) }
 func (c aylisPanel) SetStrokeWidth(v float64) { c.Set("stroke_width", v) }
+
+func (c aylisPanel) StrokeDash() []float64 { return asNumbers(c.Get("stroke_dash")) }
+func (c aylisPanel) SetStrokeDash(v []float64) { c.Set("stroke_dash", numbersText(v)) }
 
 func (c aylisPanel) Radius() aylis.Bounds { return aylis.BoundsFromJSON(c.Get("radius")) }
 func (c aylisPanel) SetRadius(v aylis.Bounds) { c.Set("radius", v.JSON()) }
@@ -4865,6 +6163,15 @@ func (c aylisPanel) SetDraggable(v bool) { c.Set("draggable", v) }
 func (c aylisPanel) AcceptsDrops() bool { return asBool(c.Get("accepts_drops")) }
 func (c aylisPanel) SetAcceptsDrops(v bool) { c.Set("accepts_drops", v) }
 
+func (c aylisPanel) DropOutline() bool { return asBool(c.Get("drop_outline")) }
+func (c aylisPanel) SetDropOutline(v bool) { c.Set("drop_outline", v) }
+
+func (c aylisPanel) AcceptsFiles() bool { return asBool(c.Get("accepts_files")) }
+func (c aylisPanel) SetAcceptsFiles(v bool) { c.Set("accepts_files", v) }
+
+func (c aylisPanel) CapturesZoomWheel() bool { return asBool(c.Get("captures_zoom_wheel")) }
+func (c aylisPanel) SetCapturesZoomWheel(v bool) { c.Set("captures_zoom_wheel", v) }
+
 func (c aylisPanel) DragData() string { return asText(c.Get("drag_data")) }
 func (c aylisPanel) SetDragData(v string) { c.Set("drag_data", v) }
 
@@ -4924,6 +6231,9 @@ func (c aylisPanel) SetSelfAlign(v SelfAlign) { c.Set("self_align", string(v)) }
 
 func (c aylisPanel) AutoSize() bool { return asBool(c.Get("auto_size")) }
 func (c aylisPanel) SetAutoSize(v bool) { c.Set("auto_size", v) }
+
+func (c aylisPanel) AutoWidth() bool { return asBool(c.Get("auto_width")) }
+func (c aylisPanel) SetAutoWidth(v bool) { c.Set("auto_width", v) }
 
 func (c aylisPanel) ColumnSpan() int64 { return int64(asNumber(c.Get("column_span"))) }
 func (c aylisPanel) SetColumnSpan(v int64) { c.Set("column_span", v) }
@@ -5000,6 +6310,12 @@ func (c aylisPanel) SetAccessibleName(v string) { c.Set("accessible_name", v) }
 func (c aylisPanel) PopupMenu() *aylis.Component { return c.GetRef("popup_menu") }
 func (c aylisPanel) SetPopupMenu(v aylis.Ref) { c.SetRef("popup_menu", v) }
 
+func (c aylisPanel) HoverCard() *aylis.Component { return c.GetRef("hover_card") }
+func (c aylisPanel) SetHoverCard(v aylis.Ref) { c.SetRef("hover_card", v) }
+
+func (c aylisPanel) HoverDelay() float64 { return asNumber(c.Get("hover_delay")) }
+func (c aylisPanel) SetHoverDelay(v float64) { c.Set("hover_delay", v) }
+
 func (c aylisPanel) OnClick() string { return asText(c.Get("on_click")) }
 func (c aylisPanel) SetOnClick(v string) { c.Set("on_click", v) }
 
@@ -5056,6 +6372,20 @@ func (c aylisPanel) SetOnDragDrop(v string) { c.Set("on_drag_drop", v) }
 
 func (c aylisPanel) OnDragEnd() string { return asText(c.Get("on_drag_end")) }
 func (c aylisPanel) SetOnDragEnd(v string) { c.Set("on_drag_end", v) }
+
+func (c aylisPanel) OnFilesEnter() string { return asText(c.Get("on_files_enter")) }
+func (c aylisPanel) SetOnFilesEnter(v string) { c.Set("on_files_enter", v) }
+
+func (c aylisPanel) OnFilesOver() string { return asText(c.Get("on_files_over")) }
+func (c aylisPanel) SetOnFilesOver(v string) { c.Set("on_files_over", v) }
+
+func (c aylisPanel) OnFilesLeave() string { return asText(c.Get("on_files_leave")) }
+func (c aylisPanel) SetOnFilesLeave(v string) { c.Set("on_files_leave", v) }
+
+func (c aylisPanel) OnFilesDrop() string { return asText(c.Get("on_files_drop")) }
+func (c aylisPanel) SetOnFilesDrop(v string) { c.Set("on_files_drop", v) }
+func (c aylisPanel) ContentHeight(width float64) float64 { return asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "content_height", "args": []any{width}})) }
+func (c aylisPanel) BeginDragFiles(paths []string) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "begin_drag_files", "args": []any{strings.Join(paths, ";")}}) }
 
 // aylisSplitter é um Splitter de um form.
 type aylisSplitter struct{ aylis.Component }
@@ -5120,6 +6450,15 @@ func (c aylisSplitter) SetDraggable(v bool) { c.Set("draggable", v) }
 func (c aylisSplitter) AcceptsDrops() bool { return asBool(c.Get("accepts_drops")) }
 func (c aylisSplitter) SetAcceptsDrops(v bool) { c.Set("accepts_drops", v) }
 
+func (c aylisSplitter) DropOutline() bool { return asBool(c.Get("drop_outline")) }
+func (c aylisSplitter) SetDropOutline(v bool) { c.Set("drop_outline", v) }
+
+func (c aylisSplitter) AcceptsFiles() bool { return asBool(c.Get("accepts_files")) }
+func (c aylisSplitter) SetAcceptsFiles(v bool) { c.Set("accepts_files", v) }
+
+func (c aylisSplitter) CapturesZoomWheel() bool { return asBool(c.Get("captures_zoom_wheel")) }
+func (c aylisSplitter) SetCapturesZoomWheel(v bool) { c.Set("captures_zoom_wheel", v) }
+
 func (c aylisSplitter) DragData() string { return asText(c.Get("drag_data")) }
 func (c aylisSplitter) SetDragData(v string) { c.Set("drag_data", v) }
 
@@ -5179,6 +6518,9 @@ func (c aylisSplitter) SetSelfAlign(v SelfAlign) { c.Set("self_align", string(v)
 
 func (c aylisSplitter) AutoSize() bool { return asBool(c.Get("auto_size")) }
 func (c aylisSplitter) SetAutoSize(v bool) { c.Set("auto_size", v) }
+
+func (c aylisSplitter) AutoWidth() bool { return asBool(c.Get("auto_width")) }
+func (c aylisSplitter) SetAutoWidth(v bool) { c.Set("auto_width", v) }
 
 func (c aylisSplitter) ColumnSpan() int64 { return int64(asNumber(c.Get("column_span"))) }
 func (c aylisSplitter) SetColumnSpan(v int64) { c.Set("column_span", v) }
@@ -5258,6 +6600,12 @@ func (c aylisSplitter) SetAccessibleName(v string) { c.Set("accessible_name", v)
 func (c aylisSplitter) PopupMenu() *aylis.Component { return c.GetRef("popup_menu") }
 func (c aylisSplitter) SetPopupMenu(v aylis.Ref) { c.SetRef("popup_menu", v) }
 
+func (c aylisSplitter) HoverCard() *aylis.Component { return c.GetRef("hover_card") }
+func (c aylisSplitter) SetHoverCard(v aylis.Ref) { c.SetRef("hover_card", v) }
+
+func (c aylisSplitter) HoverDelay() float64 { return asNumber(c.Get("hover_delay")) }
+func (c aylisSplitter) SetHoverDelay(v float64) { c.Set("hover_delay", v) }
+
 func (c aylisSplitter) OnClick() string { return asText(c.Get("on_click")) }
 func (c aylisSplitter) SetOnClick(v string) { c.Set("on_click", v) }
 
@@ -5314,6 +6662,20 @@ func (c aylisSplitter) SetOnDragDrop(v string) { c.Set("on_drag_drop", v) }
 
 func (c aylisSplitter) OnDragEnd() string { return asText(c.Get("on_drag_end")) }
 func (c aylisSplitter) SetOnDragEnd(v string) { c.Set("on_drag_end", v) }
+
+func (c aylisSplitter) OnFilesEnter() string { return asText(c.Get("on_files_enter")) }
+func (c aylisSplitter) SetOnFilesEnter(v string) { c.Set("on_files_enter", v) }
+
+func (c aylisSplitter) OnFilesOver() string { return asText(c.Get("on_files_over")) }
+func (c aylisSplitter) SetOnFilesOver(v string) { c.Set("on_files_over", v) }
+
+func (c aylisSplitter) OnFilesLeave() string { return asText(c.Get("on_files_leave")) }
+func (c aylisSplitter) SetOnFilesLeave(v string) { c.Set("on_files_leave", v) }
+
+func (c aylisSplitter) OnFilesDrop() string { return asText(c.Get("on_files_drop")) }
+func (c aylisSplitter) SetOnFilesDrop(v string) { c.Set("on_files_drop", v) }
+func (c aylisSplitter) ContentHeight(width float64) float64 { return asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "content_height", "args": []any{width}})) }
+func (c aylisSplitter) BeginDragFiles(paths []string) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "begin_drag_files", "args": []any{strings.Join(paths, ";")}}) }
 
 // aylisSvg é um Svg de um form.
 type aylisSvg struct{ aylis.Component }
@@ -5393,6 +6755,15 @@ func (c aylisSvg) SetDraggable(v bool) { c.Set("draggable", v) }
 func (c aylisSvg) AcceptsDrops() bool { return asBool(c.Get("accepts_drops")) }
 func (c aylisSvg) SetAcceptsDrops(v bool) { c.Set("accepts_drops", v) }
 
+func (c aylisSvg) DropOutline() bool { return asBool(c.Get("drop_outline")) }
+func (c aylisSvg) SetDropOutline(v bool) { c.Set("drop_outline", v) }
+
+func (c aylisSvg) AcceptsFiles() bool { return asBool(c.Get("accepts_files")) }
+func (c aylisSvg) SetAcceptsFiles(v bool) { c.Set("accepts_files", v) }
+
+func (c aylisSvg) CapturesZoomWheel() bool { return asBool(c.Get("captures_zoom_wheel")) }
+func (c aylisSvg) SetCapturesZoomWheel(v bool) { c.Set("captures_zoom_wheel", v) }
+
 func (c aylisSvg) DragData() string { return asText(c.Get("drag_data")) }
 func (c aylisSvg) SetDragData(v string) { c.Set("drag_data", v) }
 
@@ -5452,6 +6823,9 @@ func (c aylisSvg) SetSelfAlign(v SelfAlign) { c.Set("self_align", string(v)) }
 
 func (c aylisSvg) AutoSize() bool { return asBool(c.Get("auto_size")) }
 func (c aylisSvg) SetAutoSize(v bool) { c.Set("auto_size", v) }
+
+func (c aylisSvg) AutoWidth() bool { return asBool(c.Get("auto_width")) }
+func (c aylisSvg) SetAutoWidth(v bool) { c.Set("auto_width", v) }
 
 func (c aylisSvg) ColumnSpan() int64 { return int64(asNumber(c.Get("column_span"))) }
 func (c aylisSvg) SetColumnSpan(v int64) { c.Set("column_span", v) }
@@ -5531,6 +6905,12 @@ func (c aylisSvg) SetAccessibleName(v string) { c.Set("accessible_name", v) }
 func (c aylisSvg) PopupMenu() *aylis.Component { return c.GetRef("popup_menu") }
 func (c aylisSvg) SetPopupMenu(v aylis.Ref) { c.SetRef("popup_menu", v) }
 
+func (c aylisSvg) HoverCard() *aylis.Component { return c.GetRef("hover_card") }
+func (c aylisSvg) SetHoverCard(v aylis.Ref) { c.SetRef("hover_card", v) }
+
+func (c aylisSvg) HoverDelay() float64 { return asNumber(c.Get("hover_delay")) }
+func (c aylisSvg) SetHoverDelay(v float64) { c.Set("hover_delay", v) }
+
 func (c aylisSvg) OnClick() string { return asText(c.Get("on_click")) }
 func (c aylisSvg) SetOnClick(v string) { c.Set("on_click", v) }
 
@@ -5587,6 +6967,20 @@ func (c aylisSvg) SetOnDragDrop(v string) { c.Set("on_drag_drop", v) }
 
 func (c aylisSvg) OnDragEnd() string { return asText(c.Get("on_drag_end")) }
 func (c aylisSvg) SetOnDragEnd(v string) { c.Set("on_drag_end", v) }
+
+func (c aylisSvg) OnFilesEnter() string { return asText(c.Get("on_files_enter")) }
+func (c aylisSvg) SetOnFilesEnter(v string) { c.Set("on_files_enter", v) }
+
+func (c aylisSvg) OnFilesOver() string { return asText(c.Get("on_files_over")) }
+func (c aylisSvg) SetOnFilesOver(v string) { c.Set("on_files_over", v) }
+
+func (c aylisSvg) OnFilesLeave() string { return asText(c.Get("on_files_leave")) }
+func (c aylisSvg) SetOnFilesLeave(v string) { c.Set("on_files_leave", v) }
+
+func (c aylisSvg) OnFilesDrop() string { return asText(c.Get("on_files_drop")) }
+func (c aylisSvg) SetOnFilesDrop(v string) { c.Set("on_files_drop", v) }
+func (c aylisSvg) ContentHeight(width float64) float64 { return asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "content_height", "args": []any{width}})) }
+func (c aylisSvg) BeginDragFiles(paths []string) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "begin_drag_files", "args": []any{strings.Join(paths, ";")}}) }
 
 // frmIBGEComponents: o form frmIBGE e os componentes dele (resolvidos ao abrir; cada janela tem a sua instância).
 type frmIBGEComponents struct {

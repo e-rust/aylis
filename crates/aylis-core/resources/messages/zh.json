@@ -232,5 +232,7 @@
   "sem a permissão do histórico de chamadas (pedida agora; tente de novo)": "没有通话记录的权限（已请求；请重试）",
   "sem permissão para a câmera": "没有摄像头权限",
   "tentativas esgotadas": "尝试次数已用完",
-  "Não há saída de som: a ação segue sem tocar": "没有声音输出：操作将继续，但不会响铃"
+  "Não há saída de som: a ação segue sem tocar": "没有声音输出：操作将继续，但不会响铃",
+  "Digite para pesquisar": "输入以搜索",
+  "Nada encontrado": "未找到"
 }

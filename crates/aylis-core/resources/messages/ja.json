@@ -232,5 +232,7 @@
   "sem a permissão do histórico de chamadas (pedida agora; tente de novo)": "通話履歴の許可がありません（今リクエストしました。もう一度お試しください）",
   "sem permissão para a câmera": "カメラの許可がありません",
   "tentativas esgotadas": "試行回数の上限に達しました",
-  "Não há saída de som: a ação segue sem tocar": "音声出力がありません：鳴らさずに動作を続けます"
+  "Não há saída de som: a ação segue sem tocar": "音声出力がありません：鳴らさずに動作を続けます",
+  "Digite para pesquisar": "入力して検索",
+  "Nada encontrado": "見つかりません"
 }

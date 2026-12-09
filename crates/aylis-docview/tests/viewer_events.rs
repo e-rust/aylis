@@ -45,6 +45,7 @@ fn wheel(ui: &mut Ui, id: ComponentId, dy: f32, ctrl: bool) {
 #[test]
 fn the_page_and_the_zoom_are_told_by_the_wheel_and_the_methods() {
     let mut ui = Ui::new();
+    aylis_providers::install_documents(&mut ui);
     let (id, events) = viewer(&mut ui, &data("sample.pdf"));
     DocViewer::load(&mut ui, id);
     assert_eq!(*events.borrow(), ["on_load: "]);
@@ -75,6 +76,7 @@ fn the_page_and_the_zoom_are_told_by_the_wheel_and_the_methods() {
 fn the_page_indicator_can_be_turned_off() {
     let pill = |indicator: bool| {
         let mut ui = Ui::new();
+        aylis_providers::install_documents(&mut ui);
         let (id, _) = viewer(&mut ui, &data("sample.pdf"));
         DocViewer::load(&mut ui, id);
         ui.set_prop(id, "page_indicator", indicator).unwrap();
@@ -89,6 +91,7 @@ fn the_page_indicator_can_be_turned_off() {
 #[test]
 fn the_error_kind_comes_with_a_message_without_the_path() {
     let mut ui = Ui::new();
+    aylis_providers::install_documents(&mut ui);
     let missing = std::env::temp_dir().join("aylis_pasta_secreta").join("contrato.pdf").display().to_string();
     let (id, events) = viewer(&mut ui, &missing);
     DocViewer::load(&mut ui, id);
@@ -144,6 +147,7 @@ fn a_document_provider_turns_what_it_converts_into_a_pdf() {
     let slides = dir.join("aula.pptx");
     std::fs::write(&slides, b"slides").unwrap();
     let mut ui = Ui::new();
+    aylis_providers::install_documents(&mut ui);
     let (id, events) = viewer(&mut ui, &slides.display().to_string());
     let converter = ui.add_root(FakeConverter);
     ui.set_prop(id, "provider", PropValue::Component(Some(converter))).unwrap();

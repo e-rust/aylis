@@ -1,0 +1,22 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmTimeEditHours",
+    "caption": "Agendamento",
+    "width": 400,
+    "height": 160,
+    "padding": 16,
+    "children": [
+      {
+        "class": "TimeEdit",
+        "name": "tmHorario",
+        "increment": 15,
+        "on_change": "tm_horario_change",
+        "label": "Horário",
+        "height": 56,
+        "align": "top"
+      }
+    ]
+  }
+}

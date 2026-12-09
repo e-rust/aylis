@@ -1,0 +1,36 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmTimerAutosave",
+    "caption": "Rascunho",
+    "width": 420,
+    "height": 280,
+    "padding": 16,
+    "children": [
+      {
+        "class": "Timer",
+        "name": "tmrSalvar",
+        "interval": 2000,
+        "enabled": false,
+        "one_shot": true,
+        "on_timer": "tmr_salvar_timer"
+      },
+      {
+        "class": "Label",
+        "name": "lblRascunho",
+        "text": "Nada a salvar",
+        "height": 24,
+        "align": "bottom",
+        "margins": [0, 8, 0, 0]
+      },
+      {
+        "class": "Memo",
+        "name": "mmoTexto",
+        "placeholder": "Escreva aqui",
+        "on_change": "mmo_texto_change",
+        "align": "client"
+      }
+    ]
+  }
+}

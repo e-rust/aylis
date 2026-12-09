@@ -10,6 +10,20 @@
 //!
 //! [`WordList`] é um motor pronto com uma lista de palavras; [`Chain`] junta dois motores
 //! (o do app primeiro, o nativo depois).
+//!
+//! Pelo form (e pelo protocolo, nas outras linguagens), o motor é um provedor: o campo aponta
+//! um componente corretor pela propriedade `spell_provider` (o `SystemSpellChecker`, o
+//! `WordListSpellChecker`, o `HunspellSpellChecker`), e cada provedor pode passar adiante as
+//! palavras que não conhece ([`SpellFallback`](crate::providers::SpellFallback)). Sem
+//! provedor ligado, vale o de `Services::text_assist`. [`Ui::text_assist`] resolve a cadeia.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use crate::component::ComponentId;
+use crate::platform::ResourceService;
+use crate::providers::{Provided, SpellFallback};
+use crate::ui::Ui;
 
 /// Uma palavra errada no texto: o trecho em bytes (`start..end`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,6 +46,175 @@ pub trait TextAssist {
     /// "Adicionar ao dicionário": a palavra passa a valer.
     fn add_word(&mut self, word: &str, language: &str) {
         let _ = (word, language);
+    }
+    /// Antes de cada uso, com os arquivos do app: o motor que lê o dicionário ou a lista do
+    /// projeto carrega aqui (uma vez por idioma; as outras vezes custam só a conferência).
+    fn prepare(&mut self, resources: Option<&dyn ResourceService>, language: &str) {
+        let _ = (resources, language);
+    }
+    /// Sabe conferir o idioma preparado (o dicionário foi achado). O que não sabe não marca
+    /// nada e, numa cadeia, deixa a palavra para os outros.
+    fn available(&self) -> bool {
+        true
+    }
+}
+
+/// O motor de um provedor do corretor, o mesmo para todos os campos ligados a ele.
+pub type SharedAssist = Rc<RefCell<dyn TextAssist>>;
+
+/// Os motores de um campo, na ordem da cadeia de provedores (o do sistema por último): o que
+/// [`Ui::text_assist`] devolve. Uma palavra é errada só se todos os que sabem conferir
+/// concordam (o primeiro conhece os termos do app, os outros o idioma); as sugestões vêm na
+/// ordem da cadeia, sem repetir.
+pub struct Assist<'a> {
+    engines: Vec<SharedAssist>,
+    system: Option<&'a mut (dyn TextAssist + 'static)>,
+    /// O fim da cadeia faltou (o sistema sem corretor): ninguém confere o idioma, então nada é
+    /// marcado (completar e sugerir continuam).
+    open_end: bool,
+    /// O provedor do primeiro motor (o que aprende a palavra do "Adicionar ao dicionário" e
+    /// avisa o app pelo `on_add_word`); `None`: o do sistema.
+    pub owner: Option<ComponentId>,
+}
+
+impl Assist<'_> {
+    /// Cada motor da cadeia, na ordem, até `f` devolver `false`. Um motor já em uso (uma
+    /// cadeia que volta nele) fica de fora.
+    fn each(&mut self, mut f: impl FnMut(&mut dyn TextAssist) -> bool) {
+        for engine in &self.engines {
+            let Ok(mut engine) = engine.try_borrow_mut() else { continue };
+            if !f(&mut *engine) {
+                return;
+            }
+        }
+        if let Some(system) = self.system.as_deref_mut() {
+            f(system);
+        }
+    }
+
+    /// O último da cadeia sabe conferir (senão, uma lista de termos sozinha marcaria o
+    /// idioma inteiro).
+    fn closed(&self) -> bool {
+        if self.open_end {
+            return false;
+        }
+        match (&self.system, self.engines.last()) {
+            (Some(system), _) => system.available(),
+            (None, Some(last)) => last.try_borrow().is_ok_and(|e| e.available()),
+            (None, None) => false,
+        }
+    }
+
+    /// Junta as listas de cada motor, sem repetir.
+    fn merged(&mut self, mut f: impl FnMut(&mut dyn TextAssist) -> Vec<String>) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        self.each(|engine| {
+            for s in f(engine) {
+                if !out.contains(&s) {
+                    out.push(s);
+                }
+            }
+            true
+        });
+        out
+    }
+}
+
+impl TextAssist for Assist<'_> {
+    fn check(&mut self, text: &str, language: &str) -> Vec<Misspelling> {
+        if !self.closed() {
+            return Vec::new();
+        }
+        let mut found: Option<Vec<Misspelling>> = None;
+        self.each(|engine| {
+            if !engine.available() {
+                return true;
+            }
+            // Nada errado até aqui: os outros não precisam ler.
+            if found.as_ref().is_some_and(Vec::is_empty) {
+                return false;
+            }
+            let mine = engine.check(text, language);
+            found = Some(match found.take() {
+                None => mine,
+                Some(prev) => {
+                    let mine: std::collections::HashSet<(usize, usize)> = mine.into_iter().map(|m| (m.start, m.end)).collect();
+                    prev.into_iter().filter(|m| mine.contains(&(m.start, m.end))).collect()
+                }
+            });
+            true
+        });
+        found.unwrap_or_default()
+    }
+
+    fn suggest(&mut self, word: &str, language: &str) -> Vec<String> {
+        self.merged(|engine| engine.suggest(word, language))
+    }
+
+    fn complete(&mut self, before: &str, language: &str) -> Vec<String> {
+        self.merged(|engine| engine.complete(before, language))
+    }
+
+    fn add_word(&mut self, word: &str, language: &str) {
+        self.each(|engine| {
+            engine.add_word(word, language);
+            false
+        });
+    }
+}
+
+impl Ui {
+    /// Os motores de texto de um campo: os da cadeia que começa no provedor `provider` (o
+    /// `spell_provider` do campo) ou, sem provedor, o de `Services::text_assist`. Cada motor é
+    /// preparado para `language` (o dicionário do projeto é lido na primeira vez). `None`:
+    /// nenhum motor.
+    pub fn text_assist(&mut self, provider: Option<ComponentId>, language: &str) -> Option<Assist<'_>> {
+        let mut engines: Vec<SharedAssist> = Vec::new();
+        let mut system = provider.is_none();
+        let mut owner = None;
+        let mut seen: Vec<ComponentId> = Vec::new();
+        let mut next = provider;
+        while let Some(id) = next.take() {
+            // Uma cadeia que volta num provedor já visto acaba ali.
+            if seen.contains(&id) {
+                break;
+            }
+            seen.push(id);
+            match self.provided(id) {
+                Some(Provided::Spell(p)) => {
+                    if let Some(engine) = p.engine() {
+                        owner.get_or_insert(id);
+                        engines.push(engine);
+                    }
+                    match p.fallback() {
+                        SpellFallback::None => {}
+                        SpellFallback::System => system = true,
+                        SpellFallback::Provider(f) => next = Some(f),
+                    }
+                }
+                // Ligado a algo que não é corretor: o do sistema, como sem provedor.
+                _ => system = true,
+            }
+        }
+        let services = self.services_mut();
+        let resources = services.resources.as_deref();
+        for engine in &engines {
+            if let Ok(mut engine) = engine.try_borrow_mut() {
+                engine.prepare(resources, language);
+            }
+        }
+        let mut open_end = false;
+        let system = match services.text_assist.as_deref_mut().filter(|_| system) {
+            Some(engine) => {
+                engine.prepare(resources, language);
+                Some(engine)
+            }
+            None => {
+                open_end = system;
+                None
+            }
+        };
+        (!engines.is_empty() || system.is_some()).then_some(Assist { engines, system, open_end, owner })
     }
 }
 
@@ -147,7 +330,7 @@ impl TextAssist for WordList {
 }
 
 /// A sugestão com a caixa do que foi digitado (`"Compu"` → `"Computador"`).
-fn keep_case(typed: &str, word: &str) -> String {
+pub fn keep_case(typed: &str, word: &str) -> String {
     let upper_first = typed.chars().next().is_some_and(char::is_uppercase);
     let all_upper = typed.chars().count() > 1 && typed.chars().filter(|c| c.is_alphabetic()).all(char::is_uppercase);
     if all_upper {

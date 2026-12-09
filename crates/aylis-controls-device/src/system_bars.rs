@@ -11,7 +11,7 @@ use aylis_core::{BarIcons, Color, Component, ComponentId, EventCtx, SystemBarsSt
 ///
 /// | Plataforma | O que faz |
 /// |---|---|
-/// | Android | pinta as duas barras, escolhe os ícones e esconde (com o `targetSdk` 35, o Android 15 ignora a cor; os ícones e o esconder continuam) |
+/// | Android | a cor das duas barras é uma faixa que o Aylis pinta por baixo delas; escolhe os ícones e esconde. Do 15 em diante (com o `targetSdk` 35+; o padrão é 36) o sistema põe o app atrás das barras, e o Aylis devolve o conteúdo à área livre |
 /// | iOS | os ícones e o esconder pelo sistema; a cor é uma faixa que o Aylis pinta por baixo da barra de status (não há barra de navegação) |
 /// | Navegador | a cor vai para a `theme-color` da página (a barra do navegador no celular) |
 /// | Desktop | nada (`available` falso) |

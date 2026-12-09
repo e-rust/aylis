@@ -209,10 +209,17 @@
   "aylis-demos/lib": "pure",
   "aylis-demos/visible": "pure",
   "aylis-devlink/lib": "pure",
-  "aylis-docview/docs": [
+  "aylis-docview/lib": "pure",
+  "aylis-docview/pdf_async": [
     "crates/aylis-docview/tests/data"
   ],
-  "aylis-docview/lib": "pure",
+  "aylis-docview/pdf_colors": [
+    "crates/aylis-docview/tests/data"
+  ],
+  "aylis-docview/selection": [
+    "crates/aylis-docview/tests/data"
+  ],
+  "aylis-docview/sheet_format": "pure",
   "aylis-docview/viewer_events": [
     "crates/aylis-docview/tests/data"
   ],
@@ -260,6 +267,7 @@
   "aylis-ide/docs_fresh": [
     "docs",
     "crates",
+    "examples/DocsUsage",
     "examples/Landing/assets/docs",
     "examples/pacotes/BotaoContador"
   ],
@@ -294,6 +302,7 @@
   ],
   "aylis-ide/languages": "pure",
   "aylis-ide/lib": [
+    "examples/DocsUsage",
     "resources/components.json",
     "resources/icons",
     "resources/lottie"
@@ -470,6 +479,9 @@
     "always": "rustfmt"
   },
   "aylis-project/version": "pure",
+  "aylis-providers/documents": [
+    "crates/aylis-docview/tests/data"
+  ],
   "aylis-providers/lib": "pure",
   "aylis-providers/office": [
     "crates/aylis-docview/tests/data"
@@ -546,6 +558,12 @@
   "calculadora/lib": "pure",
   "calculadora/motor": "pure",
   "counter-button-aylis/lib": "pure",
+  "docs_usage/bin:docs_usage": "pure",
+  "docs_usage/lib": "pure",
+  "docs_usage/usage": [
+    "examples/DocsUsage",
+    "examples/Landing/icon.png"
+  ],
   "estresse3_d/bin:estresse3_d": "pure",
   "estresse3_d/lib": "pure",
   "galeria/bin:galeria": "pure",

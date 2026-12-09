@@ -4,10 +4,11 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use aylis_core::{
-    Brush, Canvas, Component, ControlBase, CursorShape, EventArgs, EventCtx, Key, KeyEvent, PaintCtx, PointF,
+    Brush, Canvas, Component, ComponentId, ControlBase, CursorShape, EventArgs, EventCtx, Key, KeyEvent, PaintCtx, PointF,
     PointerButton, PointerEvent, PointerKind, RectF, Stroke, TextAlign, TextStyle, Trimming, WheelEvent, properties,
 };
 
+use aylis_core::textassist::TextAssist as _;
 use crate::leaf_control;
 use crate::text_buffer::TextBuffer;
 use crate::shifted::{Shift, Shifted};
@@ -140,6 +141,9 @@ pub struct Memo {
     pub autocomplete: bool,
     /// Idioma da correção e das sugestões; vazio: o do sistema.
     pub language: String,
+    /// O provedor do corretor (`SystemSpellChecker`, `WordListSpellChecker`,
+    /// `HunspellSpellChecker`); vazio: o motor do sistema.
+    pub spell_provider: Option<ComponentId>,
     /// Celular: a faixa de sugestões e a correção automática do teclado do sistema
     /// (desligue em códigos, logins, identificadores).
     pub keyboard_suggestions: bool,
@@ -403,6 +407,7 @@ impl Default for Memo {
             spellcheck: false,
             autocomplete: false,
             language: String::new(),
+            spell_provider: None,
             keyboard_suggestions: true,
             text_menu: true,
             suggest_triggers: String::new(),
@@ -1743,7 +1748,8 @@ impl Memo {
     /// As palavras erradas e, no fim de uma palavra, o resto sugerido (como no Edit).
     fn assist(&mut self, ui: &mut aylis_core::Ui, typing: bool) {
         self.completion.clear();
-        let Some(engine) = ui.services_mut().text_assist.as_mut().filter(|_| !self.read_only) else {
+        let engine = if self.read_only { None } else { ui.text_assist(self.spell_provider, &self.language) };
+        let Some(mut engine) = engine else {
             self.misspelled.clear();
             self.spell_key = 0;
             self.spell_dirty = None;
@@ -1760,13 +1766,13 @@ impl Memo {
             if !typing || self.spell_key != key {
                 // A linha enorme em pedaços: já só os à vista, o resto pela fila.
                 let now = self.spell_visible(key);
-                let (found, later) = self.check_pieces(engine.as_mut(), 0, self.len(), Some(now));
+                let (found, later) = self.check_pieces(&mut engine, 0, self.len(), Some(now));
                 self.misspelled = found;
                 self.spell_queue = later;
                 self.spell_cursor = None;
             } else if let Some((a, b)) = dirty {
                 let (from, to) = self.spell_region(a, b);
-                let fresh = self.check_range(engine.as_mut(), from, to);
+                let fresh = self.check_range(&mut engine, from, to);
                 self.misspelled.retain(|&(s, e)| e < from || s > to);
                 let at = self.misspelled.partition_point(|&(s, _)| s < from);
                 self.misspelled.splice(at..at, fresh);
@@ -1872,8 +1878,8 @@ impl Memo {
             return false;
         }
         let key = self.text_key();
-        let engine = ui.services_mut().text_assist.as_mut();
-        let Some(engine) = engine.filter(|_| self.spellcheck && !self.read_only && self.spell_key == key) else {
+        let engine = if self.spellcheck && !self.read_only && self.spell_key == key { ui.text_assist(self.spell_provider, &self.language) } else { None };
+        let Some(mut engine) = engine else {
             self.spell_queue.clear();
             return false;
         };
@@ -1890,7 +1896,7 @@ impl Memo {
                 _ => self.byte_at(a),
             };
             let end_byte = self.text.advance_chars(start_byte, b - a);
-            let found = check_piece(engine.as_mut(), &self.text.slice(start_byte, end_byte), &self.language, a);
+            let found = check_piece(&mut engine, &self.text.slice(start_byte, end_byte), &self.language, a);
             budget = budget.saturating_sub((end_byte - start_byte).max(1));
             self.spell_cursor = Some((key, b, end_byte));
             self.misspelled.retain(|&(s, e)| e <= a || s >= b);
@@ -2079,7 +2085,7 @@ impl Memo {
                 memo.misspelled.retain(|&r| r != (start, end));
             }
         };
-        crate::edit::add_spelling_items(ctx, menu, &word, &self.language, replace, learned);
+        crate::edit::add_spelling_items(ctx, menu, &word, &self.language, self.spell_provider, replace, learned);
     }
 
     /// O menu de texto (com as correções em cima, sobre uma palavra errada). No toque, a
@@ -2657,10 +2663,16 @@ impl Component for Memo {
             self.code_changed(ctx);
         }
         // Texto vindo do form, do banco ou do código: sublinha já (sem sugerir).
-        if matches!(name, "text" | "spellcheck" | "language") {
+        if matches!(name, "text" | "spellcheck" | "language" | "spell_provider") {
             self.assist(ctx.ui, false);
             self.spell_later(ctx);
             ctx.repaint();
+        }
+    }
+
+    fn notification(&mut self, freed: ComponentId) {
+        if self.spell_provider == Some(freed) {
+            self.spell_provider = None;
         }
     }
 
@@ -2727,6 +2739,7 @@ impl MemoProps for Memo {
         spellcheck: bool => "Behavior",
         autocomplete: bool => "Behavior",
         language: String => "Behavior",
+        spell_provider: Option<ComponentId> => "Behavior",
         keyboard_suggestions: bool => "Behavior",
         text_menu: bool => "Behavior",
         suggest_triggers: String => "Behavior",

@@ -2,10 +2,29 @@
 //! componentes resolvidos ao abrir (`self.edtNome.set_text(ui, ...)`).
 //! Gerado pela IDE do Aylis a cada "Gerar código": não edite.
 
-#![allow(non_snake_case, dead_code, unused_imports)]
+#![allow(non_snake_case, dead_code, unused_imports, clippy::too_many_arguments)]
 
 use aylis::prelude::handles::{self, Handle};
 use aylis::prelude::{ComponentId, PropValue, Ui};
+
+/// Os valores de um enum do acesso tipado.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ColumnSpecKind {
+    #[default]
+    Text,
+    Icon,
+    Image,
+}
+
+impl aylis::prelude::PropEnum for ColumnSpecKind {
+    const NAMES: &'static [&'static str] = &["text", "icon", "image"];
+    fn from_index(index: usize) -> Option<Self> {
+        [Self::Text, Self::Icon, Self::Image].get(index).copied()
+    }
+    fn index(self) -> usize {
+        self as usize
+    }
+}
 
 /// Os valores de um enum do acesso tipado.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -18,30 +37,6 @@ impl aylis::prelude::PropEnum for DataGridStyle {
     const NAMES: &'static [&'static str] = &[""];
     fn from_index(index: usize) -> Option<Self> {
         [Self::Default].get(index).copied()
-    }
-    fn index(self) -> usize {
-        self as usize
-    }
-}
-
-/// Os valores de um enum do acesso tipado.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum FontWeight {
-    #[default]
-    Default,
-    Thin,
-    Light,
-    Normal,
-    Medium,
-    Semibold,
-    Bold,
-    Black,
-}
-
-impl aylis::prelude::PropEnum for FontWeight {
-    const NAMES: &'static [&'static str] = &["default", "thin", "light", "normal", "medium", "semibold", "bold", "black"];
-    fn from_index(index: usize) -> Option<Self> {
-        [Self::Default, Self::Thin, Self::Light, Self::Normal, Self::Medium, Self::Semibold, Self::Bold, Self::Black].get(index).copied()
     }
     fn index(self) -> usize {
         self as usize
@@ -304,10 +299,12 @@ impl aylis::prelude::PropEnum for ThemeName {
 pub struct ColumnSpec {
     pub field: String,
     pub title: String,
-    pub width: f64,
+    pub hint: String,
+    pub width: Option<f64>,
     pub read_only: bool,
-    pub color: aylis::prelude::Color,
-    pub text_color: aylis::prelude::Color,
+    pub color: Option<aylis::prelude::Color>,
+    pub text_color: Option<aylis::prelude::Color>,
+    pub kind: ColumnSpecKind,
 }
 
 impl ColumnSpec {
@@ -316,10 +313,12 @@ impl ColumnSpec {
         Self {
             field: v.get("field").and_then(|x| x.as_str()).unwrap_or_default().to_string(),
             title: v.get("title").and_then(|x| x.as_str()).unwrap_or_default().to_string(),
-            width: v.get("width").and_then(|x| x.as_f64()).unwrap_or_default(),
+            hint: v.get("hint").and_then(|x| x.as_str()).unwrap_or_default().to_string(),
+            width: v.get("width").and_then(|x| x.as_f64()),
             read_only: v.get("read_only").and_then(|x| x.as_bool()).unwrap_or_default(),
-            color: v.get("color").and_then(|x| x.as_str()).and_then(aylis::prelude::Color::from_hex).unwrap_or_default(),
-            text_color: v.get("text_color").and_then(|x| x.as_str()).and_then(aylis::prelude::Color::from_hex).unwrap_or_default(),
+            color: v.get("color").and_then(|x| x.as_str()).and_then(aylis::prelude::Color::from_hex),
+            text_color: v.get("text_color").and_then(|x| x.as_str()).and_then(aylis::prelude::Color::from_hex),
+            kind: v.get("kind").and_then(|x| x.as_str()).and_then(<ColumnSpecKind as aylis::prelude::PropEnum>::from_name).or_else(|| <ColumnSpecKind as aylis::prelude::PropEnum>::from_index(0)).expect("enum"),
         }
     }
 
@@ -328,10 +327,18 @@ impl ColumnSpec {
         let mut m = aylis::json::serde_json::Map::new();
         m.insert("field".into(), aylis::json::serde_json::Value::from(self.field.clone()));
         m.insert("title".into(), aylis::json::serde_json::Value::from(self.title.clone()));
-        m.insert("width".into(), aylis::json::serde_json::Value::from(self.width.clone()));
-        m.insert("read_only".into(), aylis::json::serde_json::Value::from(self.read_only.clone()));
-        m.insert("color".into(), aylis::json::serde_json::Value::from(self.color.to_hex()));
-        m.insert("text_color".into(), aylis::json::serde_json::Value::from(self.text_color.to_hex()));
+        m.insert("hint".into(), aylis::json::serde_json::Value::from(self.hint.clone()));
+        if let Some(x) = self.width {
+            m.insert("width".into(), aylis::json::serde_json::Value::from(x));
+        }
+        m.insert("read_only".into(), aylis::json::serde_json::Value::from(self.read_only));
+        if let Some(x) = self.color {
+            m.insert("color".into(), aylis::json::serde_json::Value::from(x.to_hex()));
+        }
+        if let Some(x) = self.text_color {
+            m.insert("text_color".into(), aylis::json::serde_json::Value::from(x.to_hex()));
+        }
+        m.insert("kind".into(), aylis::json::serde_json::Value::from(aylis::prelude::PropEnum::name(self.kind)));
         aylis::json::serde_json::Value::Object(m)
     }
 

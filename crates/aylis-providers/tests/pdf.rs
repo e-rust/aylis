@@ -29,13 +29,10 @@ fn the_text_is_drawn_with_the_font_embedded() {
     assert!(pdf.starts_with(b"%PDF-"));
     assert!(pdf.windows(9).any(|w| w == b"/FontFile"), "a fonte vai embutida");
 
-    let (tx, rx) = std::sync::mpsc::channel();
-    let renderer = aylis_docview::pdf::Renderer::new(std::sync::Arc::new(pdf), 4_000_000.0, move |page| {
-        let _ = tx.send(page);
-    })
-    .unwrap();
-    let _ = renderer.request(0, 100);
-    let (_, _, w, h, rgba) = rx.recv_timeout(std::time::Duration::from_secs(20)).expect("a página desenhada");
+    // Desenhado de volta pelo leitor de PDF padrão do `DocViewer`.
+    let pdf = hayro::hayro_syntax::Pdf::new(pdf).unwrap();
+    let page = aylis_providers::docs::hayro_pdf::render_page(&pdf, 0, 1.0, 4_000_000.0).expect("a página desenhada");
+    let (w, h, rgba) = (page.width, page.height, page.rgba);
     assert_eq!((w, h), (400, 140));
     assert!(dark(w, &rgba, 10, 40) > 300, "a primeira linha aparece");
     if cfg!(windows) {

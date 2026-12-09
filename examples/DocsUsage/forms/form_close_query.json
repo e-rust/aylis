@@ -1,0 +1,31 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmFormCloseQuery",
+    "caption": "Editar cliente",
+    "on_close_query": "form_close_query",
+    "width": 400,
+    "height": 200,
+    "padding": 16,
+    "children": [
+      {
+        "class": "Edit",
+        "name": "edtNome",
+        "label": "Nome",
+        "on_change": "edt_nome_change",
+        "height": 56,
+        "align": "top"
+      },
+      {
+        "class": "Button",
+        "name": "btnSalvar",
+        "text": "Salvar",
+        "height": 40,
+        "align": "top",
+        "margins": [0, 12, 0, 0],
+        "on_click": "btn_salvar_click"
+      }
+    ]
+  }
+}

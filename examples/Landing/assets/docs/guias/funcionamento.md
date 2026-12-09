@@ -1158,7 +1158,7 @@ texto guardado.
 ### Fonte e cores próprias
 
 **Sem borda.** Os componentes de texto (`Edit`, `Memo`, `CodeEditor` e os que partem
-deles: `NumberBox`, `AutoComplete`, os campos de data) têm a
+deles: `NumberBox`, os campos de data) têm a
 propriedade `border`: desligada, some o contorno e o traço do foco (o campo dentro de um
 painel ou de uma tabela).
 
@@ -1346,6 +1346,31 @@ por linguagem. A linguagem ativa é a do `.aylisproj` (Projeto → Opções → 
 depurar e publicar usam a pasta dela, e as outras ficam intactas. Trocar para uma linguagem
 nova cria a pasta com os handlers vazios (a lógica não é convertida); voltar para uma que já
 existe traz o código dela de volta.
+
+**Forms em subpastas.** A subpasta do form se repete no código de cada linguagem, para o
+código ficar junto do form (`forms/painel/inicio.json`, form `frmInicio`):
+
+| Linguagem | O fonte do form | O que a subpasta vira |
+|---|---|---|
+| Rust | `rust/src/forms/painel/inicio.rs` | caminho (o módulo `painel_inicio`) |
+| Python | `python/src/forms/painel/inicio.py` | pacote (`forms.painel`) |
+| TypeScript | `typescript/src/forms/painel/inicio.ts` | caminho (os `import` relativos sobem a pasta) |
+| C# | `csharp/src/Forms/Painel/FrmInicio.cs` | namespace (`App.Forms.Painel`) |
+| Java | `java/src/forms/painel/FrmInicio.java` | pacote (`forms.painel`, que importa `forms.*`) |
+| C++ | `cpp/src/forms/painel/inicio.cpp` | caminho (os `#include` sobem a pasta) |
+| Free Pascal | `pascal/src/forms/painel/painel_inicio.pas` | caminho de busca (a unit `painel_inicio`) |
+| Go | `go/src/forms/painel_inicio.go` | só o nome (veja abaixo) |
+
+O nome do módulo, da classe e da unit é o mesmo de sempre (`painel_inicio`, `FrmInicio`): o
+código que chama o form não muda. Mover o form de pasta (o "Salvar como…" do form, ou o
+`move_form` do MCP) leva o fonte junto, com os caminhos relativos, o namespace, o pacote e o
+nome da unit refeitos; o resto do código fica como está. Num projeto de antes, a primeira
+geração leva uma vez para a subpasta o fonte que estava direto em `src/forms` com o nome único.
+
+**Limitação do Go:** no Go cada pasta é um pacote separado, e os forms de um projeto precisam
+estar no mesmo pacote (o registro chama os handlers de todos, e eles usam o acesso tipado).
+Por isso, em Go o fonte de um form numa subpasta fica na pasta de sempre, com a pasta no nome
+(`src/forms/painel_inicio.go`).
 
 **Sincronia entre as linguagens** (`aylis_project::sync`):
 - "Gerar código" acrescenta os handlers novos do form, vazios, em **todas** as pastas, e um

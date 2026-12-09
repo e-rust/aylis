@@ -178,12 +178,12 @@ fn the_pdf_opens_with_every_page() {
     let pages = report::prepare(&mut ui, rep).pages.len();
     let pdf = report::to_pdf(&mut ui, rep).unwrap();
     assert!(pdf.starts_with(b"%PDF-"));
-    let sizes = aylis_docview::pdf::page_sizes(&pdf).unwrap();
+    let sizes = aylis_providers::docs::hayro_pdf::page_sizes(&pdf).unwrap();
     assert_eq!(sizes.len(), pages);
     assert_eq!(sizes[0], (595.0, 842.0));
     // Deitada.
     ui.set_prop(rep, "landscape", true).unwrap();
-    let sizes = aylis_docview::pdf::page_sizes(&report::to_pdf(&mut ui, rep).unwrap()).unwrap();
+    let sizes = aylis_providers::docs::hayro_pdf::page_sizes(&report::to_pdf(&mut ui, rep).unwrap()).unwrap();
     assert_eq!(sizes[0], (842.0, 595.0));
 }
 
@@ -344,7 +344,7 @@ fn a_big_report_is_written_page_by_page_with_the_same_pages() {
     let written = report::write_pdf(&mut ui, rep, &mut streamed).unwrap();
     assert_eq!(written, pages);
     assert_eq!(streamed, whole, "o mesmo PDF, byte a byte");
-    assert_eq!(aylis_docview::pdf::page_sizes(&streamed).unwrap().len(), pages);
+    assert_eq!(aylis_providers::docs::hayro_pdf::page_sizes(&streamed).unwrap().len(), pages);
     // O [PAGES] da última página: o provedor recebe as páginas com o total certo (o krilla
     // grava o texto como glifos comprimidos, então os textos são lidos de um provedor de teste).
     let texts = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));

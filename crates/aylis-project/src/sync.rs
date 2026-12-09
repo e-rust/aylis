@@ -316,7 +316,17 @@ fn body_at(language: Language, rest: &str) -> Option<String> {
         }
         _ => {
             // Pula a lista de parâmetros (sem `{` nas linguagens geradas) até a chave.
-            let open = crate::codegen::find_in_code(rest, "{", 0)?;
+            let open = crate::codegen::find_in_code(rest, "{", 0);
+            // O método de uma expressão só (`... => Marcar(aylis);`, no C# e no TypeScript): o
+            // corpo vai até o `;`. Sem isso a chave achada era a do handler seguinte.
+            if let Some(arrow) = crate::codegen::find_in_code(rest, "=>", 0).filter(|&a| open.is_none_or(|o| a < o)) {
+                let after = arrow + 2;
+                if !rest[after..].trim_start().starts_with('{') {
+                    let end = crate::codegen::find_in_code(rest, ";", after).unwrap_or(rest.len());
+                    return Some(rest[after..end].to_string());
+                }
+            }
+            let open = open?;
             match crate::codegen::matching_brace(rest, open) {
                 Some(close) => Some(rest[open + 1..close].to_string()),
                 None => Some(rest[open + 1..].to_string()),
@@ -784,6 +794,17 @@ fn code_files(dir: &Path) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// O método de uma expressão só (`=> Marcar(aylis);`) tem o corpo dele, e não o do handler
+    /// seguinte: mudar o seguinte dava o primeiro como alterado (o Paint em C#).
+    #[test]
+    fn an_expression_bodied_handler_has_its_own_body() {
+        let cs = "    public static void a(Aylis aylis) => Marcar(aylis);\n\n    public static void b(Aylis aylis)\n    {\n        Outra(aylis);\n    }\n";
+        assert_eq!(body(Language::CSharp, cs, "void a(").map(|b| logic(Language::CSharp, &b)), Some("Marcar(aylis)".to_string()));
+        assert_eq!(body(Language::CSharp, cs, "void b(").map(|b| logic(Language::CSharp, &b)), Some("Outra(aylis);".to_string()));
+        let last = "    public static void a(Aylis aylis) => Marcar(aylis);\n}\n";
+        assert_eq!(body(Language::CSharp, last, "void a(").map(|b| logic(Language::CSharp, &b)), Some("Marcar(aylis)".to_string()));
+    }
 
     #[test]
     fn bodies_in_each_language() {

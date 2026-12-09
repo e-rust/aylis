@@ -871,6 +871,10 @@ pub trait Canvas {
     /// Quantas vezes o monitor passa do branco do SDR nesta janela (`color_output = hdr`, com
     /// o HDR ligado no sistema): 1,0 sem HDR. O vídeo pede os quadros em HDR só quando passa
     /// de 1 ([`SurfaceColor::LinearScrgb`]).
+    ///
+    /// O número é o que o sistema informa do monitor, sem teto: em alguns modos de HDR o
+    /// monitor anuncia um pico exagerado (já se viu folga de 35). Quem ajusta o próprio
+    /// conteúdo por ele limita do seu lado.
     fn hdr_headroom(&self) -> f32 {
         1.0
     }

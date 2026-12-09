@@ -87,6 +87,24 @@ type
 
   { Os valores de um enum do acesso tipado. }
   {$push}{$scopedenums on}
+  TColorOutput = (Standard, Deep, Hdr);
+  {$pop}
+  TColorOutputSet = set of TColorOutput;
+
+  { Os valores de um enum do acesso tipado. }
+  {$push}{$scopedenums on}
+  TColumnSpecKind = (Text, Icon, Image);
+  {$pop}
+  TColumnSpecKindSet = set of TColumnSpecKind;
+
+  { Os valores de um enum do acesso tipado. }
+  {$push}{$scopedenums on}
+  TCursorConfine = (None, Window, Monitor);
+  {$pop}
+  TCursorConfineSet = set of TCursorConfine;
+
+  { Os valores de um enum do acesso tipado. }
+  {$push}{$scopedenums on}
   TCursorShape = (Default, Pointer, Text, Wait, Crosshair, Move, NotAllowed, ResizeHorizontal, ResizeVertical, ResizeNeSw, ResizeNwSe, Grab, Grabbing, None);
   {$pop}
   TCursorShapeSet = set of TCursorShape;
@@ -123,13 +141,19 @@ type
 
   { Os valores de um enum do acesso tipado. }
   {$push}{$scopedenums on}
+  TFormBlendCompositor = (Project, Direct2d, Direct3d);
+  {$pop}
+  TFormBlendCompositorSet = set of TFormBlendCompositor;
+
+  { Os valores de um enum do acesso tipado. }
+  {$push}{$scopedenums on}
   TFormOrientation = (Project, Any, Portrait, Landscape, SensorPortrait, SensorLandscape);
   {$pop}
   TFormOrientationSet = set of TFormOrientation;
 
   { Os valores de um enum do acesso tipado. }
   {$push}{$scopedenums on}
-  TFormPosition = (Center, ScreenCenter, Designed, Default, TopLeft, TopRight, BottomLeft, BottomRight);
+  TFormPosition = (Center, ScreenCenter, Designed, Default, TopLeft, TopRight, BottomLeft, BottomRight, MainFormCenter);
   {$pop}
   TFormPositionSet = set of TFormPosition;
 
@@ -147,6 +171,12 @@ type
 
   { Os valores de um enum do acesso tipado. }
   {$push}{$scopedenums on}
+  TFullScreenMode = (Borderless, Exclusive);
+  {$pop}
+  TFullScreenModeSet = set of TFullScreenMode;
+
+  { Os valores de um enum do acesso tipado. }
+  {$push}{$scopedenums on}
   TGridTotalFunction = (Sum, Avg, Min, Max, Count);
   {$pop}
   TGridTotalFunctionSet = set of TGridTotalFunction;
@@ -156,6 +186,12 @@ type
   TGroupBoxStyle = (Default);
   {$pop}
   TGroupBoxStyleSet = set of TGroupBoxStyle;
+
+  { Os valores de um enum do acesso tipado. }
+  {$push}{$scopedenums on}
+  THighlightMode = (Phrase, Words);
+  {$pop}
+  THighlightModeSet = set of THighlightMode;
 
   { Os valores de um enum do acesso tipado. }
   {$push}{$scopedenums on}
@@ -174,6 +210,18 @@ type
   TImageStyle = (Default);
   {$pop}
   TImageStyleSet = set of TImageStyle;
+
+  { Os valores de um enum do acesso tipado. }
+  {$push}{$scopedenums on}
+  TKeepAwake = (Off, System, Display);
+  {$pop}
+  TKeepAwakeSet = set of TKeepAwake;
+
+  { Os valores de um enum do acesso tipado. }
+  {$push}{$scopedenums on}
+  TKeyCode = (Unidentified, KeyA, KeyB, KeyC, KeyD, KeyE, KeyF, KeyG, KeyH, KeyI, KeyJ, KeyK, KeyL, KeyM, KeyN, KeyO, KeyP, KeyQ, KeyR, KeyS, KeyT, KeyU, KeyV, KeyW, KeyX, KeyY, KeyZ, Digit0, Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9, Numpad0, Numpad1, Numpad2, Numpad3, Numpad4, Numpad5, Numpad6, Numpad7, Numpad8, Numpad9, F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24, F25, F26, F27, F28, F29, F30, F31, F32, F33, F34, F35, Lang1, Lang2, Lang3, Lang4, Lang5, Backquote, Backslash, BracketLeft, BracketRight, Comma, Equal, IntlBackslash, IntlRo, IntlYen, Minus, Period, Quote, Semicolon, Slash, AltLeft, AltRight, Backspace, CapsLock, ContextMenu, ControlLeft, ControlRight, Enter, MetaLeft, MetaRight, ShiftLeft, ShiftRight, Space, Tab, Convert, KanaMode, NonConvert, Delete, &End, Help, Home, Insert, PageDown, PageUp, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, NumLock, NumpadAdd, NumpadComma, NumpadDecimal, NumpadDivide, NumpadEnter, NumpadEqual, NumpadMultiply, NumpadSubtract, Escape, Fn, PrintScreen, ScrollLock, Pause, AudioVolumeDown, AudioVolumeMute, AudioVolumeUp, MediaPlayPause, MediaSelect, MediaStop, MediaTrackNext, MediaTrackPrevious, BrowserBack, BrowserFavorites, BrowserForward, BrowserHome, BrowserRefresh, BrowserSearch, BrowserStop, LaunchApp1, LaunchApp2, LaunchMail, Power, Sleep, WakeUp, NumpadBackspace, NumpadClear, NumpadClearEntry, NumpadHash, NumpadMemoryAdd, NumpadMemoryClear, NumpadMemoryRecall, NumpadMemoryStore, NumpadMemorySubtract, NumpadParenLeft, NumpadParenRight, NumpadStar, FnLock, Hiragana, Katakana, Again, Copy, Cut, Find, Open, Paste, Props, Select, Undo, Resume, Suspend);
+  {$pop}
+  TKeyCodeSet = set of TKeyCode;
 
   { Os valores de um enum do acesso tipado. }
   {$push}{$scopedenums on}
@@ -222,6 +270,12 @@ type
   TSelfAlign = (Stretch, Start, Center, &End);
   {$pop}
   TSelfAlignSet = set of TSelfAlign;
+
+  { Os valores de um enum do acesso tipado. }
+  {$push}{$scopedenums on}
+  TServerQueryKind = (Filter, Sort, Locate);
+  {$pop}
+  TServerQueryKindSet = set of TServerQueryKind;
 
   { Os valores de um enum do acesso tipado. }
   {$push}{$scopedenums on}
@@ -295,17 +349,34 @@ type
   {$pop}
   TWindowStateSet = set of TWindowState;
 
+  PChartClick = ^TChartClick;
   PChartSeries = ^TChartSeries;
   PColumnSpec = ^TColumnSpec;
+  PFieldValue = ^TFieldValue;
   PFilterParam = ^TFilterParam;
   PGestureEvent = ^TGestureEvent;
+  PGetTextRequest = ^TGetTextRequest;
   PGridTotal = ^TGridTotal;
   PIndexDef = ^TIndexDef;
   PKeyEvent = ^TKeyEvent;
+  PMasterChange = ^TMasterChange;
   PMasterField = ^TMasterField;
   PPointerEvent = ^TPointerEvent;
+  PServerQuery = ^TServerQuery;
+  PSetTextRequest = ^TSetTextRequest;
   PSwipeEvent = ^TSwipeEvent;
+  PTopmostLost = ^TTopmostLost;
   PWheelEvent = ^TWheelEvent;
+  { Um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos). }
+  TChartClick = record
+    Series: Int64;
+    Index: Int64;
+    SeriesName: string;
+    &Label: string;
+    Value: Double;
+  end;
+  TChartClickArray = array of TChartClick;
+
   { Um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos). }
   TChartSeries = record
     Name: string;
@@ -328,12 +399,21 @@ type
   TColumnSpec = record
     Field: string;
     Title: string;
+    Hint: string;
     Width: Double;
     ReadOnly: Boolean;
     Color: TAylisColor;
     TextColor: TAylisColor;
+    Kind: TColumnSpecKind;
   end;
   TColumnSpecArray = array of TColumnSpec;
+
+  { Um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos). }
+  TFieldValue = record
+    Field: string;
+    Value: string;
+  end;
+  TFieldValueArray = array of TFieldValue;
 
   { Um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos). }
   TFilterParam = record
@@ -357,6 +437,13 @@ type
   TGestureEventArray = array of TGestureEvent;
 
   { Um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos). }
+  TGetTextRequest = record
+    Field: string;
+    Values: TStringArray;
+  end;
+  TGetTextRequestArray = array of TGetTextRequest;
+
+  { Um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos). }
   TGridTotal = record
     Field: string;
     &Function: TGridTotalFunction;
@@ -376,8 +463,22 @@ type
     Ctrl: Boolean;
     Shift: Boolean;
     Alt: Boolean;
+    Meta: Boolean;
+    CapsLock: Boolean;
+    NumLock: Boolean;
+    ScrollLock: Boolean;
+    Code: TKeyCode;
+    Scancode: Int64;
+    Form: string;
+    FormId: Int64;
   end;
   TKeyEventArray = array of TKeyEvent;
+
+  { Um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos). }
+  TMasterChange = record
+    Values: array of TFieldValue;
+  end;
+  TMasterChangeArray = array of TMasterChange;
 
   { Um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos). }
   TMasterField = record
@@ -396,6 +497,24 @@ type
   TPointerEventArray = array of TPointerEvent;
 
   { Um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos). }
+  TServerQuery = record
+    Kind: TServerQueryKind;
+    Index: string;
+    Filter: string;
+    Loaded: Int64;
+    Field: string;
+    Value: string;
+  end;
+  TServerQueryArray = array of TServerQuery;
+
+  { Um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos). }
+  TSetTextRequest = record
+    Field: string;
+    Text: string;
+  end;
+  TSetTextRequestArray = array of TSetTextRequest;
+
+  { Um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos). }
   TSwipeEvent = record
     Direction: string;
     X: Double;
@@ -406,6 +525,15 @@ type
     Vy: Double;
   end;
   TSwipeEventArray = array of TSwipeEvent;
+
+  { Um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos). }
+  TTopmostLost = record
+    Process: string;
+    WindowClass: string;
+    Title: string;
+    System: Boolean;
+  end;
+  TTopmostLostArray = array of TTopmostLost;
 
   { Um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos). }
   TWheelEvent = record
@@ -561,6 +689,18 @@ type
     procedure SetCenterText(Value: string);
     function GetSliceLabels: string;
     procedure SetSliceLabels(Value: string);
+    function GetSync: TAylisComponent;
+    procedure SetSync(Value: TAylisComponent);
+    function GetHighlightIndex: Int64;
+    procedure SetHighlightIndex(Value: Int64);
+    function GetBorderWidth: Double;
+    procedure SetBorderWidth(Value: Double);
+    function GetSelectRange: Boolean;
+    procedure SetSelectRange(Value: Boolean);
+    function GetOnHover: string;
+    procedure SetOnHover(Value: string);
+    function GetOnClick: string;
+    procedure SetOnClick(Value: string);
     function GetLeft: Double;
     procedure SetLeft(Value: Double);
     function GetTop: Double;
@@ -599,6 +739,12 @@ type
     procedure SetDraggable(Value: Boolean);
     function GetAcceptsDrops: Boolean;
     procedure SetAcceptsDrops(Value: Boolean);
+    function GetDropOutline: Boolean;
+    procedure SetDropOutline(Value: Boolean);
+    function GetAcceptsFiles: Boolean;
+    procedure SetAcceptsFiles(Value: Boolean);
+    function GetCapturesZoomWheel: Boolean;
+    procedure SetCapturesZoomWheel(Value: Boolean);
     function GetDragData: string;
     procedure SetDragData(Value: string);
     function GetDragLabel: string;
@@ -639,6 +785,8 @@ type
     procedure SetSelfAlign(Value: TSelfAlign);
     function GetAutoSize: Boolean;
     procedure SetAutoSize(Value: Boolean);
+    function GetAutoWidth: Boolean;
+    procedure SetAutoWidth(Value: Boolean);
     function GetColumnSpan: Int64;
     procedure SetColumnSpan(Value: Int64);
     function GetGridRow: Int64;
@@ -691,8 +839,10 @@ type
     procedure SetAccessibleName(Value: string);
     function GetPopupMenu: TAylisComponent;
     procedure SetPopupMenu(Value: TAylisComponent);
-    function GetOnClick: string;
-    procedure SetOnClick(Value: string);
+    function GetHoverCard: TAylisComponent;
+    procedure SetHoverCard(Value: TAylisComponent);
+    function GetHoverDelay: Double;
+    procedure SetHoverDelay(Value: Double);
     function GetOnDblClick: string;
     procedure SetOnDblClick(Value: string);
     function GetOnLongPress: string;
@@ -729,7 +879,17 @@ type
     procedure SetOnDragDrop(Value: string);
     function GetOnDragEnd: string;
     procedure SetOnDragEnd(Value: string);
+    function GetOnFilesEnter: string;
+    procedure SetOnFilesEnter(Value: string);
+    function GetOnFilesOver: string;
+    procedure SetOnFilesOver(Value: string);
+    function GetOnFilesLeave: string;
+    procedure SetOnFilesLeave(Value: string);
+    function GetOnFilesDrop: string;
+    procedure SetOnFilesDrop(Value: string);
   public
+    function ContentHeight(AWidth: Double): Double;
+    procedure BeginDragFiles(APaths: TStringArray);
     property DataSource: TAylisComponent read GetDataSource write SetDataSource;
     property LabelField: string read GetLabelField write SetLabelField;
     property ValueFields: TStringArray read GetValueFields write SetValueFields;
@@ -761,6 +921,12 @@ type
     property Colors: string read GetColors write SetColors;
     property CenterText: string read GetCenterText write SetCenterText;
     property SliceLabels: string read GetSliceLabels write SetSliceLabels;
+    property Sync: TAylisComponent read GetSync write SetSync;
+    property HighlightIndex: Int64 read GetHighlightIndex write SetHighlightIndex;
+    property BorderWidth: Double read GetBorderWidth write SetBorderWidth;
+    property SelectRange: Boolean read GetSelectRange write SetSelectRange;
+    property OnHover: string read GetOnHover write SetOnHover;
+    property OnClick: string read GetOnClick write SetOnClick;
     property Left: Double read GetLeft write SetLeft;
     property Top: Double read GetTop write SetTop;
     property Width: Double read GetWidth write SetWidth;
@@ -780,6 +946,9 @@ type
     property CanFocus: Boolean read GetCanFocus write SetCanFocus;
     property Draggable: Boolean read GetDraggable write SetDraggable;
     property AcceptsDrops: Boolean read GetAcceptsDrops write SetAcceptsDrops;
+    property DropOutline: Boolean read GetDropOutline write SetDropOutline;
+    property AcceptsFiles: Boolean read GetAcceptsFiles write SetAcceptsFiles;
+    property CapturesZoomWheel: Boolean read GetCapturesZoomWheel write SetCapturesZoomWheel;
     property DragData: string read GetDragData write SetDragData;
     property DragLabel: string read GetDragLabel write SetDragLabel;
     property DragImage: TAylisComponent read GetDragImage write SetDragImage;
@@ -800,6 +969,7 @@ type
     property MaxHeight: Double read GetMaxHeight write SetMaxHeight;
     property SelfAlign: TSelfAlign read GetSelfAlign write SetSelfAlign;
     property AutoSize: Boolean read GetAutoSize write SetAutoSize;
+    property AutoWidth: Boolean read GetAutoWidth write SetAutoWidth;
     property ColumnSpan: Int64 read GetColumnSpan write SetColumnSpan;
     property GridRow: Int64 read GetGridRow write SetGridRow;
     property GridColumn: Int64 read GetGridColumn write SetGridColumn;
@@ -826,7 +996,8 @@ type
     property TagString: string read GetTagString write SetTagString;
     property AccessibleName: string read GetAccessibleName write SetAccessibleName;
     property PopupMenu: TAylisComponent read GetPopupMenu write SetPopupMenu;
-    property OnClick: string read GetOnClick write SetOnClick;
+    property HoverCard: TAylisComponent read GetHoverCard write SetHoverCard;
+    property HoverDelay: Double read GetHoverDelay write SetHoverDelay;
     property OnDblClick: string read GetOnDblClick write SetOnDblClick;
     property OnLongPress: string read GetOnLongPress write SetOnLongPress;
     property OnPointerDown: string read GetOnPointerDown write SetOnPointerDown;
@@ -845,6 +1016,10 @@ type
     property OnDragLeave: string read GetOnDragLeave write SetOnDragLeave;
     property OnDragDrop: string read GetOnDragDrop write SetOnDragDrop;
     property OnDragEnd: string read GetOnDragEnd write SetOnDragEnd;
+    property OnFilesEnter: string read GetOnFilesEnter write SetOnFilesEnter;
+    property OnFilesOver: string read GetOnFilesOver write SetOnFilesOver;
+    property OnFilesLeave: string read GetOnFilesLeave write SetOnFilesLeave;
+    property OnFilesDrop: string read GetOnFilesDrop write SetOnFilesDrop;
   end;
 
   { Um DataGrid de um form. }
@@ -854,6 +1029,8 @@ type
     procedure SetOverscroll(Value: TOverscroll);
     function GetDataSource: TAylisComponent;
     procedure SetDataSource(Value: TAylisComponent);
+    function GetImages: TAylisComponent;
+    procedure SetImages(Value: TAylisComponent);
     function GetColumns: TColumnSpecArray;
     procedure SetColumns(Value: TColumnSpecArray);
     function GetRowHeight: Double;
@@ -882,6 +1059,10 @@ type
     procedure SetHighlightCurrent(Value: Boolean);
     function GetHorizontalWheel: THorizontalWheel;
     procedure SetHorizontalWheel(Value: THorizontalWheel);
+    function GetEmptyText: string;
+    procedure SetEmptyText(Value: string);
+    function GetFrame: Boolean;
+    procedure SetFrame(Value: Boolean);
     function GetOnError: string;
     procedure SetOnError(Value: string);
     function GetOnTitleClick: string;
@@ -932,6 +1113,12 @@ type
     procedure SetDraggable(Value: Boolean);
     function GetAcceptsDrops: Boolean;
     procedure SetAcceptsDrops(Value: Boolean);
+    function GetDropOutline: Boolean;
+    procedure SetDropOutline(Value: Boolean);
+    function GetAcceptsFiles: Boolean;
+    procedure SetAcceptsFiles(Value: Boolean);
+    function GetCapturesZoomWheel: Boolean;
+    procedure SetCapturesZoomWheel(Value: Boolean);
     function GetDragData: string;
     procedure SetDragData(Value: string);
     function GetDragLabel: string;
@@ -972,6 +1159,8 @@ type
     procedure SetSelfAlign(Value: TSelfAlign);
     function GetAutoSize: Boolean;
     procedure SetAutoSize(Value: Boolean);
+    function GetAutoWidth: Boolean;
+    procedure SetAutoWidth(Value: Boolean);
     function GetColumnSpan: Int64;
     procedure SetColumnSpan(Value: Int64);
     function GetGridRow: Int64;
@@ -1024,6 +1213,10 @@ type
     procedure SetAccessibleName(Value: string);
     function GetPopupMenu: TAylisComponent;
     procedure SetPopupMenu(Value: TAylisComponent);
+    function GetHoverCard: TAylisComponent;
+    procedure SetHoverCard(Value: TAylisComponent);
+    function GetHoverDelay: Double;
+    procedure SetHoverDelay(Value: Double);
     function GetOnClick: string;
     procedure SetOnClick(Value: string);
     function GetOnDblClick: string;
@@ -1062,10 +1255,23 @@ type
     procedure SetOnDragDrop(Value: string);
     function GetOnDragEnd: string;
     procedure SetOnDragEnd(Value: string);
+    function GetOnFilesEnter: string;
+    procedure SetOnFilesEnter(Value: string);
+    function GetOnFilesOver: string;
+    procedure SetOnFilesOver(Value: string);
+    function GetOnFilesLeave: string;
+    procedure SetOnFilesLeave(Value: string);
+    function GetOnFilesDrop: string;
+    procedure SetOnFilesDrop(Value: string);
   public
+    function RowAt(AY: Double): Int64;
+    function ValueAt(ARow: Int64; AField: string): string;
     procedure SetFocus;
+    function ContentHeight(AWidth: Double): Double;
+    procedure BeginDragFiles(APaths: TStringArray);
     property Overscroll: TOverscroll read GetOverscroll write SetOverscroll;
     property DataSource: TAylisComponent read GetDataSource write SetDataSource;
+    property Images: TAylisComponent read GetImages write SetImages;
     property Columns: TColumnSpecArray read GetColumns write SetColumns;
     property RowHeight: Double read GetRowHeight write SetRowHeight;
     property ReadOnly: Boolean read GetReadOnly write SetReadOnly;
@@ -1080,6 +1286,8 @@ type
     property Indicator: Boolean read GetIndicator write SetIndicator;
     property HighlightCurrent: Boolean read GetHighlightCurrent write SetHighlightCurrent;
     property HorizontalWheel: THorizontalWheel read GetHorizontalWheel write SetHorizontalWheel;
+    property EmptyText: string read GetEmptyText write SetEmptyText;
+    property Frame: Boolean read GetFrame write SetFrame;
     property OnError: string read GetOnError write SetOnError;
     property OnTitleClick: string read GetOnTitleClick write SetOnTitleClick;
     property OnSelectionChange: string read GetOnSelectionChange write SetOnSelectionChange;
@@ -1105,6 +1313,9 @@ type
     property CanFocus: Boolean read GetCanFocus write SetCanFocus;
     property Draggable: Boolean read GetDraggable write SetDraggable;
     property AcceptsDrops: Boolean read GetAcceptsDrops write SetAcceptsDrops;
+    property DropOutline: Boolean read GetDropOutline write SetDropOutline;
+    property AcceptsFiles: Boolean read GetAcceptsFiles write SetAcceptsFiles;
+    property CapturesZoomWheel: Boolean read GetCapturesZoomWheel write SetCapturesZoomWheel;
     property DragData: string read GetDragData write SetDragData;
     property DragLabel: string read GetDragLabel write SetDragLabel;
     property DragImage: TAylisComponent read GetDragImage write SetDragImage;
@@ -1125,6 +1336,7 @@ type
     property MaxHeight: Double read GetMaxHeight write SetMaxHeight;
     property SelfAlign: TSelfAlign read GetSelfAlign write SetSelfAlign;
     property AutoSize: Boolean read GetAutoSize write SetAutoSize;
+    property AutoWidth: Boolean read GetAutoWidth write SetAutoWidth;
     property ColumnSpan: Int64 read GetColumnSpan write SetColumnSpan;
     property GridRow: Int64 read GetGridRow write SetGridRow;
     property GridColumn: Int64 read GetGridColumn write SetGridColumn;
@@ -1151,6 +1363,8 @@ type
     property TagString: string read GetTagString write SetTagString;
     property AccessibleName: string read GetAccessibleName write SetAccessibleName;
     property PopupMenu: TAylisComponent read GetPopupMenu write SetPopupMenu;
+    property HoverCard: TAylisComponent read GetHoverCard write SetHoverCard;
+    property HoverDelay: Double read GetHoverDelay write SetHoverDelay;
     property OnClick: string read GetOnClick write SetOnClick;
     property OnDblClick: string read GetOnDblClick write SetOnDblClick;
     property OnLongPress: string read GetOnLongPress write SetOnLongPress;
@@ -1170,6 +1384,10 @@ type
     property OnDragLeave: string read GetOnDragLeave write SetOnDragLeave;
     property OnDragDrop: string read GetOnDragDrop write SetOnDragDrop;
     property OnDragEnd: string read GetOnDragEnd write SetOnDragEnd;
+    property OnFilesEnter: string read GetOnFilesEnter write SetOnFilesEnter;
+    property OnFilesOver: string read GetOnFilesOver write SetOnFilesOver;
+    property OnFilesLeave: string read GetOnFilesLeave write SetOnFilesLeave;
+    property OnFilesDrop: string read GetOnFilesDrop write SetOnFilesDrop;
   end;
 
   { Um DataSource de um form. }
@@ -1317,6 +1535,22 @@ type
     procedure SetFrameReuseKb(Value: Int64);
     function GetTopmost: Boolean;
     procedure SetTopmost(Value: Boolean);
+    function GetBottommost: Boolean;
+    procedure SetBottommost(Value: Boolean);
+    function GetKeepAwake: TKeepAwake;
+    procedure SetKeepAwake(Value: TKeepAwake);
+    function GetConfineCursor: TCursorConfine;
+    procedure SetConfineCursor(Value: TCursorConfine);
+    function GetWindowOpacity: Double;
+    procedure SetWindowOpacity(Value: Double);
+    function GetFullScreenMode: TFullScreenMode;
+    procedure SetFullScreenMode(Value: TFullScreenMode);
+    function GetVideoWidth: Int64;
+    procedure SetVideoWidth(Value: Int64);
+    function GetVideoHeight: Int64;
+    procedure SetVideoHeight(Value: Int64);
+    function GetVideoRefresh: Double;
+    procedure SetVideoRefresh(Value: Double);
     function GetShowInTaskbar: Boolean;
     procedure SetShowInTaskbar(Value: Boolean);
     function GetActiveControl: TAylisComponent;
@@ -1349,6 +1583,10 @@ type
     procedure SetGpu(Value: string);
     function GetPresent: TFormPresent;
     procedure SetPresent(Value: TFormPresent);
+    function GetBlendCompositor: TFormBlendCompositor;
+    procedure SetBlendCompositor(Value: TFormBlendCompositor);
+    function GetColorOutput: TColorOutput;
+    procedure SetColorOutput(Value: TColorOutput);
     function GetSpanMonitors: Boolean;
     procedure SetSpanMonitors(Value: Boolean);
     function GetPhysicalPixels: Boolean;
@@ -1361,8 +1599,14 @@ type
     procedure SetCloseAction(Value: TCloseAction);
     function GetFrameRate: Double;
     procedure SetFrameRate(Value: Double);
+    function GetMaxPaintRate: Double;
+    procedure SetMaxPaintRate(Value: Double);
     function GetOrientation: TFormOrientation;
     procedure SetOrientation(Value: TFormOrientation);
+    function GetHost: TAylisComponent;
+    procedure SetHost(Value: TAylisComponent);
+    function GetDockable: Boolean;
+    procedure SetDockable(Value: Boolean);
     function GetOnShow: string;
     procedure SetOnShow(Value: string);
     function GetOnWindowCreated: string;
@@ -1381,6 +1625,24 @@ type
     procedure SetOnNavigate(Value: string);
     function GetOnGpuChange: string;
     procedure SetOnGpuChange(Value: string);
+    function GetOnDock: string;
+    procedure SetOnDock(Value: string);
+    function GetOnUndock: string;
+    procedure SetOnUndock(Value: string);
+    function GetOnFilesDrop: string;
+    procedure SetOnFilesDrop(Value: string);
+    function GetOnViewChange: string;
+    procedure SetOnViewChange(Value: string);
+    function GetOnTopmostLost: string;
+    procedure SetOnTopmostLost(Value: string);
+    function GetOnScaleChange: string;
+    procedure SetOnScaleChange(Value: string);
+    function GetOnMonitorChange: string;
+    procedure SetOnMonitorChange(Value: string);
+    function GetOnResizeEnd: string;
+    procedure SetOnResizeEnd(Value: string);
+    function GetOnVisibilityChange: string;
+    procedure SetOnVisibilityChange(Value: string);
     function GetClientWidth: Double;
     procedure SetClientWidth(Value: Double);
     function GetClientHeight: Double;
@@ -1423,6 +1685,12 @@ type
     procedure SetDraggable(Value: Boolean);
     function GetAcceptsDrops: Boolean;
     procedure SetAcceptsDrops(Value: Boolean);
+    function GetDropOutline: Boolean;
+    procedure SetDropOutline(Value: Boolean);
+    function GetAcceptsFiles: Boolean;
+    procedure SetAcceptsFiles(Value: Boolean);
+    function GetCapturesZoomWheel: Boolean;
+    procedure SetCapturesZoomWheel(Value: Boolean);
     function GetDragData: string;
     procedure SetDragData(Value: string);
     function GetDragLabel: string;
@@ -1463,6 +1731,8 @@ type
     procedure SetSelfAlign(Value: TSelfAlign);
     function GetAutoSize: Boolean;
     procedure SetAutoSize(Value: Boolean);
+    function GetAutoWidth: Boolean;
+    procedure SetAutoWidth(Value: Boolean);
     function GetColumnSpan: Int64;
     procedure SetColumnSpan(Value: Int64);
     function GetGridRow: Int64;
@@ -1515,6 +1785,10 @@ type
     procedure SetAccessibleName(Value: string);
     function GetPopupMenu: TAylisComponent;
     procedure SetPopupMenu(Value: TAylisComponent);
+    function GetHoverCard: TAylisComponent;
+    procedure SetHoverCard(Value: TAylisComponent);
+    function GetHoverDelay: Double;
+    procedure SetHoverDelay(Value: Double);
     function GetOnClick: string;
     procedure SetOnClick(Value: string);
     function GetOnDblClick: string;
@@ -1553,11 +1827,29 @@ type
     procedure SetOnDragDrop(Value: string);
     function GetOnDragEnd: string;
     procedure SetOnDragEnd(Value: string);
+    function GetOnFilesEnter: string;
+    procedure SetOnFilesEnter(Value: string);
+    function GetOnFilesOver: string;
+    procedure SetOnFilesOver(Value: string);
+    function GetOnFilesLeave: string;
+    procedure SetOnFilesLeave(Value: string);
   public
     procedure MoveToMonitor(AMonitor: Int64);
+    procedure RequestAttention(ACritical: Boolean);
+    procedure Flash(ACritical: Boolean; ACount: Int64);
+    procedure StopAttention;
+    procedure BringToFront;
+    procedure SetActivationToken(AToken: string);
+    function WindowScale: Double;
+    function PointerOver: Boolean;
+    procedure Place(AMonitor: Int64; AX: Int64; AY: Int64; AWidth: Int64; AHeight: Int64; AActivate: Boolean);
     function GpuAdapter: string;
     function GpuAdapters: TStringArray;
+    function DropX: Double;
+    function DropY: Double;
     function RenderRgba(AX: Double; AY: Double; AWidth: Double; AHeight: Double; AScale: Double): string;
+    function ContentHeight(AWidth: Double): Double;
+    procedure BeginDragFiles(APaths: TStringArray);
     function Focused: string;
     procedure FocusNext;
     procedure FocusPrev;
@@ -1575,6 +1867,14 @@ type
     property LayerCache: TLayerCaching read GetLayerCache write SetLayerCache;
     property FrameReuseKb: Int64 read GetFrameReuseKb write SetFrameReuseKb;
     property Topmost: Boolean read GetTopmost write SetTopmost;
+    property Bottommost: Boolean read GetBottommost write SetBottommost;
+    property KeepAwake: TKeepAwake read GetKeepAwake write SetKeepAwake;
+    property ConfineCursor: TCursorConfine read GetConfineCursor write SetConfineCursor;
+    property WindowOpacity: Double read GetWindowOpacity write SetWindowOpacity;
+    property FullScreenMode: TFullScreenMode read GetFullScreenMode write SetFullScreenMode;
+    property VideoWidth: Int64 read GetVideoWidth write SetVideoWidth;
+    property VideoHeight: Int64 read GetVideoHeight write SetVideoHeight;
+    property VideoRefresh: Double read GetVideoRefresh write SetVideoRefresh;
     property ShowInTaskbar: Boolean read GetShowInTaskbar write SetShowInTaskbar;
     property ActiveControl: TAylisComponent read GetActiveControl write SetActiveControl;
     property TabOrder: TStringArray read GetTabOrder write SetTabOrder;
@@ -1591,13 +1891,18 @@ type
     property RememberPlacement: Boolean read GetRememberPlacement write SetRememberPlacement;
     property Gpu: string read GetGpu write SetGpu;
     property Present: TFormPresent read GetPresent write SetPresent;
+    property BlendCompositor: TFormBlendCompositor read GetBlendCompositor write SetBlendCompositor;
+    property ColorOutput: TColorOutput read GetColorOutput write SetColorOutput;
     property SpanMonitors: Boolean read GetSpanMonitors write SetSpanMonitors;
     property PhysicalPixels: Boolean read GetPhysicalPixels write SetPhysicalPixels;
     property ActivateOnShow: Boolean read GetActivateOnShow write SetActivateOnShow;
     property ForceForeground: Boolean read GetForceForeground write SetForceForeground;
     property CloseAction: TCloseAction read GetCloseAction write SetCloseAction;
     property FrameRate: Double read GetFrameRate write SetFrameRate;
+    property MaxPaintRate: Double read GetMaxPaintRate write SetMaxPaintRate;
     property Orientation: TFormOrientation read GetOrientation write SetOrientation;
+    property Host: TAylisComponent read GetHost write SetHost;
+    property Dockable: Boolean read GetDockable write SetDockable;
     property OnShow: string read GetOnShow write SetOnShow;
     property OnWindowCreated: string read GetOnWindowCreated write SetOnWindowCreated;
     property OnClose: string read GetOnClose write SetOnClose;
@@ -1607,6 +1912,15 @@ type
     property OnRestore: string read GetOnRestore write SetOnRestore;
     property OnNavigate: string read GetOnNavigate write SetOnNavigate;
     property OnGpuChange: string read GetOnGpuChange write SetOnGpuChange;
+    property OnDock: string read GetOnDock write SetOnDock;
+    property OnUndock: string read GetOnUndock write SetOnUndock;
+    property OnFilesDrop: string read GetOnFilesDrop write SetOnFilesDrop;
+    property OnViewChange: string read GetOnViewChange write SetOnViewChange;
+    property OnTopmostLost: string read GetOnTopmostLost write SetOnTopmostLost;
+    property OnScaleChange: string read GetOnScaleChange write SetOnScaleChange;
+    property OnMonitorChange: string read GetOnMonitorChange write SetOnMonitorChange;
+    property OnResizeEnd: string read GetOnResizeEnd write SetOnResizeEnd;
+    property OnVisibilityChange: string read GetOnVisibilityChange write SetOnVisibilityChange;
     property ClientWidth: Double read GetClientWidth write SetClientWidth;
     property ClientHeight: Double read GetClientHeight write SetClientHeight;
     property Left: Double read GetLeft write SetLeft;
@@ -1628,6 +1942,9 @@ type
     property CanFocus: Boolean read GetCanFocus write SetCanFocus;
     property Draggable: Boolean read GetDraggable write SetDraggable;
     property AcceptsDrops: Boolean read GetAcceptsDrops write SetAcceptsDrops;
+    property DropOutline: Boolean read GetDropOutline write SetDropOutline;
+    property AcceptsFiles: Boolean read GetAcceptsFiles write SetAcceptsFiles;
+    property CapturesZoomWheel: Boolean read GetCapturesZoomWheel write SetCapturesZoomWheel;
     property DragData: string read GetDragData write SetDragData;
     property DragLabel: string read GetDragLabel write SetDragLabel;
     property DragImage: TAylisComponent read GetDragImage write SetDragImage;
@@ -1648,6 +1965,7 @@ type
     property MaxHeight: Double read GetMaxHeight write SetMaxHeight;
     property SelfAlign: TSelfAlign read GetSelfAlign write SetSelfAlign;
     property AutoSize: Boolean read GetAutoSize write SetAutoSize;
+    property AutoWidth: Boolean read GetAutoWidth write SetAutoWidth;
     property ColumnSpan: Int64 read GetColumnSpan write SetColumnSpan;
     property GridRow: Int64 read GetGridRow write SetGridRow;
     property GridColumn: Int64 read GetGridColumn write SetGridColumn;
@@ -1674,6 +1992,8 @@ type
     property TagString: string read GetTagString write SetTagString;
     property AccessibleName: string read GetAccessibleName write SetAccessibleName;
     property PopupMenu: TAylisComponent read GetPopupMenu write SetPopupMenu;
+    property HoverCard: TAylisComponent read GetHoverCard write SetHoverCard;
+    property HoverDelay: Double read GetHoverDelay write SetHoverDelay;
     property OnClick: string read GetOnClick write SetOnClick;
     property OnDblClick: string read GetOnDblClick write SetOnDblClick;
     property OnLongPress: string read GetOnLongPress write SetOnLongPress;
@@ -1693,6 +2013,9 @@ type
     property OnDragLeave: string read GetOnDragLeave write SetOnDragLeave;
     property OnDragDrop: string read GetOnDragDrop write SetOnDragDrop;
     property OnDragEnd: string read GetOnDragEnd write SetOnDragEnd;
+    property OnFilesEnter: string read GetOnFilesEnter write SetOnFilesEnter;
+    property OnFilesOver: string read GetOnFilesOver write SetOnFilesOver;
+    property OnFilesLeave: string read GetOnFilesLeave write SetOnFilesLeave;
   end;
 
   { Um GroupBox de um form. }
@@ -1748,6 +2071,12 @@ type
     procedure SetDraggable(Value: Boolean);
     function GetAcceptsDrops: Boolean;
     procedure SetAcceptsDrops(Value: Boolean);
+    function GetDropOutline: Boolean;
+    procedure SetDropOutline(Value: Boolean);
+    function GetAcceptsFiles: Boolean;
+    procedure SetAcceptsFiles(Value: Boolean);
+    function GetCapturesZoomWheel: Boolean;
+    procedure SetCapturesZoomWheel(Value: Boolean);
     function GetDragData: string;
     procedure SetDragData(Value: string);
     function GetDragLabel: string;
@@ -1788,6 +2117,8 @@ type
     procedure SetSelfAlign(Value: TSelfAlign);
     function GetAutoSize: Boolean;
     procedure SetAutoSize(Value: Boolean);
+    function GetAutoWidth: Boolean;
+    procedure SetAutoWidth(Value: Boolean);
     function GetColumnSpan: Int64;
     procedure SetColumnSpan(Value: Int64);
     function GetGridRow: Int64;
@@ -1840,6 +2171,10 @@ type
     procedure SetAccessibleName(Value: string);
     function GetPopupMenu: TAylisComponent;
     procedure SetPopupMenu(Value: TAylisComponent);
+    function GetHoverCard: TAylisComponent;
+    procedure SetHoverCard(Value: TAylisComponent);
+    function GetHoverDelay: Double;
+    procedure SetHoverDelay(Value: Double);
     function GetOnClick: string;
     procedure SetOnClick(Value: string);
     function GetOnDblClick: string;
@@ -1878,7 +2213,17 @@ type
     procedure SetOnDragDrop(Value: string);
     function GetOnDragEnd: string;
     procedure SetOnDragEnd(Value: string);
+    function GetOnFilesEnter: string;
+    procedure SetOnFilesEnter(Value: string);
+    function GetOnFilesOver: string;
+    procedure SetOnFilesOver(Value: string);
+    function GetOnFilesLeave: string;
+    procedure SetOnFilesLeave(Value: string);
+    function GetOnFilesDrop: string;
+    procedure SetOnFilesDrop(Value: string);
   public
+    function ContentHeight(AWidth: Double): Double;
+    procedure BeginDragFiles(APaths: TStringArray);
     property Caption: string read GetCaption write SetCaption;
     property AllowedChars: string read GetAllowedChars write SetAllowedChars;
     property BlockedChars: string read GetBlockedChars write SetBlockedChars;
@@ -1904,6 +2249,9 @@ type
     property CanFocus: Boolean read GetCanFocus write SetCanFocus;
     property Draggable: Boolean read GetDraggable write SetDraggable;
     property AcceptsDrops: Boolean read GetAcceptsDrops write SetAcceptsDrops;
+    property DropOutline: Boolean read GetDropOutline write SetDropOutline;
+    property AcceptsFiles: Boolean read GetAcceptsFiles write SetAcceptsFiles;
+    property CapturesZoomWheel: Boolean read GetCapturesZoomWheel write SetCapturesZoomWheel;
     property DragData: string read GetDragData write SetDragData;
     property DragLabel: string read GetDragLabel write SetDragLabel;
     property DragImage: TAylisComponent read GetDragImage write SetDragImage;
@@ -1924,6 +2272,7 @@ type
     property MaxHeight: Double read GetMaxHeight write SetMaxHeight;
     property SelfAlign: TSelfAlign read GetSelfAlign write SetSelfAlign;
     property AutoSize: Boolean read GetAutoSize write SetAutoSize;
+    property AutoWidth: Boolean read GetAutoWidth write SetAutoWidth;
     property ColumnSpan: Int64 read GetColumnSpan write SetColumnSpan;
     property GridRow: Int64 read GetGridRow write SetGridRow;
     property GridColumn: Int64 read GetGridColumn write SetGridColumn;
@@ -1950,6 +2299,8 @@ type
     property TagString: string read GetTagString write SetTagString;
     property AccessibleName: string read GetAccessibleName write SetAccessibleName;
     property PopupMenu: TAylisComponent read GetPopupMenu write SetPopupMenu;
+    property HoverCard: TAylisComponent read GetHoverCard write SetHoverCard;
+    property HoverDelay: Double read GetHoverDelay write SetHoverDelay;
     property OnClick: string read GetOnClick write SetOnClick;
     property OnDblClick: string read GetOnDblClick write SetOnDblClick;
     property OnLongPress: string read GetOnLongPress write SetOnLongPress;
@@ -1969,6 +2320,10 @@ type
     property OnDragLeave: string read GetOnDragLeave write SetOnDragLeave;
     property OnDragDrop: string read GetOnDragDrop write SetOnDragDrop;
     property OnDragEnd: string read GetOnDragEnd write SetOnDragEnd;
+    property OnFilesEnter: string read GetOnFilesEnter write SetOnFilesEnter;
+    property OnFilesOver: string read GetOnFilesOver write SetOnFilesOver;
+    property OnFilesLeave: string read GetOnFilesLeave write SetOnFilesLeave;
+    property OnFilesDrop: string read GetOnFilesDrop write SetOnFilesDrop;
   end;
 
   { Um Image de um form. }
@@ -1982,6 +2337,8 @@ type
     procedure SetRadius(Value: Double);
     function GetZoomable: Boolean;
     procedure SetZoomable(Value: Boolean);
+    function GetAnimate: Boolean;
+    procedure SetAnimate(Value: Boolean);
     function GetLeft: Double;
     procedure SetLeft(Value: Double);
     function GetTop: Double;
@@ -2020,6 +2377,12 @@ type
     procedure SetDraggable(Value: Boolean);
     function GetAcceptsDrops: Boolean;
     procedure SetAcceptsDrops(Value: Boolean);
+    function GetDropOutline: Boolean;
+    procedure SetDropOutline(Value: Boolean);
+    function GetAcceptsFiles: Boolean;
+    procedure SetAcceptsFiles(Value: Boolean);
+    function GetCapturesZoomWheel: Boolean;
+    procedure SetCapturesZoomWheel(Value: Boolean);
     function GetDragData: string;
     procedure SetDragData(Value: string);
     function GetDragLabel: string;
@@ -2060,6 +2423,8 @@ type
     procedure SetSelfAlign(Value: TSelfAlign);
     function GetAutoSize: Boolean;
     procedure SetAutoSize(Value: Boolean);
+    function GetAutoWidth: Boolean;
+    procedure SetAutoWidth(Value: Boolean);
     function GetColumnSpan: Int64;
     procedure SetColumnSpan(Value: Int64);
     function GetGridRow: Int64;
@@ -2112,6 +2477,10 @@ type
     procedure SetAccessibleName(Value: string);
     function GetPopupMenu: TAylisComponent;
     procedure SetPopupMenu(Value: TAylisComponent);
+    function GetHoverCard: TAylisComponent;
+    procedure SetHoverCard(Value: TAylisComponent);
+    function GetHoverDelay: Double;
+    procedure SetHoverDelay(Value: Double);
     function GetOnClick: string;
     procedure SetOnClick(Value: string);
     function GetOnDblClick: string;
@@ -2150,11 +2519,25 @@ type
     procedure SetOnDragDrop(Value: string);
     function GetOnDragEnd: string;
     procedure SetOnDragEnd(Value: string);
+    function GetOnFilesEnter: string;
+    procedure SetOnFilesEnter(Value: string);
+    function GetOnFilesOver: string;
+    procedure SetOnFilesOver(Value: string);
+    function GetOnFilesLeave: string;
+    procedure SetOnFilesLeave(Value: string);
+    function GetOnFilesDrop: string;
+    procedure SetOnFilesDrop(Value: string);
   public
+    procedure SetImageFile(APath: string);
+    procedure SetImageBytes(AData: string);
+    function DominantColor: TAylisColor;
+    function ContentHeight(AWidth: Double): Double;
+    procedure BeginDragFiles(APaths: TStringArray);
     property Image: string read GetImage write SetImage;
     property Fit: TImageFit read GetFit write SetFit;
     property Radius: Double read GetRadius write SetRadius;
     property Zoomable: Boolean read GetZoomable write SetZoomable;
+    property Animate: Boolean read GetAnimate write SetAnimate;
     property Left: Double read GetLeft write SetLeft;
     property Top: Double read GetTop write SetTop;
     property Width: Double read GetWidth write SetWidth;
@@ -2174,6 +2557,9 @@ type
     property CanFocus: Boolean read GetCanFocus write SetCanFocus;
     property Draggable: Boolean read GetDraggable write SetDraggable;
     property AcceptsDrops: Boolean read GetAcceptsDrops write SetAcceptsDrops;
+    property DropOutline: Boolean read GetDropOutline write SetDropOutline;
+    property AcceptsFiles: Boolean read GetAcceptsFiles write SetAcceptsFiles;
+    property CapturesZoomWheel: Boolean read GetCapturesZoomWheel write SetCapturesZoomWheel;
     property DragData: string read GetDragData write SetDragData;
     property DragLabel: string read GetDragLabel write SetDragLabel;
     property DragImage: TAylisComponent read GetDragImage write SetDragImage;
@@ -2194,6 +2580,7 @@ type
     property MaxHeight: Double read GetMaxHeight write SetMaxHeight;
     property SelfAlign: TSelfAlign read GetSelfAlign write SetSelfAlign;
     property AutoSize: Boolean read GetAutoSize write SetAutoSize;
+    property AutoWidth: Boolean read GetAutoWidth write SetAutoWidth;
     property ColumnSpan: Int64 read GetColumnSpan write SetColumnSpan;
     property GridRow: Int64 read GetGridRow write SetGridRow;
     property GridColumn: Int64 read GetGridColumn write SetGridColumn;
@@ -2220,6 +2607,8 @@ type
     property TagString: string read GetTagString write SetTagString;
     property AccessibleName: string read GetAccessibleName write SetAccessibleName;
     property PopupMenu: TAylisComponent read GetPopupMenu write SetPopupMenu;
+    property HoverCard: TAylisComponent read GetHoverCard write SetHoverCard;
+    property HoverDelay: Double read GetHoverDelay write SetHoverDelay;
     property OnClick: string read GetOnClick write SetOnClick;
     property OnDblClick: string read GetOnDblClick write SetOnDblClick;
     property OnLongPress: string read GetOnLongPress write SetOnLongPress;
@@ -2239,6 +2628,10 @@ type
     property OnDragLeave: string read GetOnDragLeave write SetOnDragLeave;
     property OnDragDrop: string read GetOnDragDrop write SetOnDragDrop;
     property OnDragEnd: string read GetOnDragEnd write SetOnDragEnd;
+    property OnFilesEnter: string read GetOnFilesEnter write SetOnFilesEnter;
+    property OnFilesOver: string read GetOnFilesOver write SetOnFilesOver;
+    property OnFilesLeave: string read GetOnFilesLeave write SetOnFilesLeave;
+    property OnFilesDrop: string read GetOnFilesDrop write SetOnFilesDrop;
   end;
 
   { Um Label de um form. }
@@ -2260,6 +2653,8 @@ type
     procedure SetColor(Value: TAylisColor);
     function GetHighlight: string;
     procedure SetHighlight(Value: string);
+    function GetHighlightMode: THighlightMode;
+    procedure SetHighlightMode(Value: THighlightMode);
     function GetLetterSpacing: Double;
     procedure SetLetterSpacing(Value: Double);
     function GetTextCase: TTextCase;
@@ -2274,6 +2669,8 @@ type
     procedure SetLineHeight(Value: Double);
     function GetTextShadow: TAylisShadow;
     procedure SetTextShadow(Value: TAylisShadow);
+    function GetMaxLines: Int64;
+    procedure SetMaxLines(Value: Int64);
     function GetFocusControl: TAylisComponent;
     procedure SetFocusControl(Value: TAylisComponent);
     function GetLeft: Double;
@@ -2314,6 +2711,12 @@ type
     procedure SetDraggable(Value: Boolean);
     function GetAcceptsDrops: Boolean;
     procedure SetAcceptsDrops(Value: Boolean);
+    function GetDropOutline: Boolean;
+    procedure SetDropOutline(Value: Boolean);
+    function GetAcceptsFiles: Boolean;
+    procedure SetAcceptsFiles(Value: Boolean);
+    function GetCapturesZoomWheel: Boolean;
+    procedure SetCapturesZoomWheel(Value: Boolean);
     function GetDragData: string;
     procedure SetDragData(Value: string);
     function GetDragLabel: string;
@@ -2354,6 +2757,8 @@ type
     procedure SetSelfAlign(Value: TSelfAlign);
     function GetAutoSize: Boolean;
     procedure SetAutoSize(Value: Boolean);
+    function GetAutoWidth: Boolean;
+    procedure SetAutoWidth(Value: Boolean);
     function GetColumnSpan: Int64;
     procedure SetColumnSpan(Value: Int64);
     function GetGridRow: Int64;
@@ -2406,6 +2811,10 @@ type
     procedure SetAccessibleName(Value: string);
     function GetPopupMenu: TAylisComponent;
     procedure SetPopupMenu(Value: TAylisComponent);
+    function GetHoverCard: TAylisComponent;
+    procedure SetHoverCard(Value: TAylisComponent);
+    function GetHoverDelay: Double;
+    procedure SetHoverDelay(Value: Double);
     function GetOnClick: string;
     procedure SetOnClick(Value: string);
     function GetOnDblClick: string;
@@ -2444,9 +2853,19 @@ type
     procedure SetOnDragDrop(Value: string);
     function GetOnDragEnd: string;
     procedure SetOnDragEnd(Value: string);
+    function GetOnFilesEnter: string;
+    procedure SetOnFilesEnter(Value: string);
+    function GetOnFilesOver: string;
+    procedure SetOnFilesOver(Value: string);
+    function GetOnFilesLeave: string;
+    procedure SetOnFilesLeave(Value: string);
+    function GetOnFilesDrop: string;
+    procedure SetOnFilesDrop(Value: string);
   public
     function MinContentWidth: Double;
     function MaxContentWidth: Double;
+    function ContentHeight(AWidth: Double): Double;
+    procedure BeginDragFiles(APaths: TStringArray);
     property Text: string read GetText write SetText;
     property HAlign: TTextAlign read GetHAlign write SetHAlign;
     property VAlign: TTextAlign read GetVAlign write SetVAlign;
@@ -2455,6 +2874,7 @@ type
     property Bold: Boolean read GetBold write SetBold;
     property Color: TAylisColor read GetColor write SetColor;
     property Highlight: string read GetHighlight write SetHighlight;
+    property HighlightMode: THighlightMode read GetHighlightMode write SetHighlightMode;
     property LetterSpacing: Double read GetLetterSpacing write SetLetterSpacing;
     property TextCase: TTextCase read GetTextCase write SetTextCase;
     property Markup: Boolean read GetMarkup write SetMarkup;
@@ -2462,6 +2882,7 @@ type
     property OutlineWidth: Double read GetOutlineWidth write SetOutlineWidth;
     property LineHeight: Double read GetLineHeight write SetLineHeight;
     property TextShadow: TAylisShadow read GetTextShadow write SetTextShadow;
+    property MaxLines: Int64 read GetMaxLines write SetMaxLines;
     property FocusControl: TAylisComponent read GetFocusControl write SetFocusControl;
     property Left: Double read GetLeft write SetLeft;
     property Top: Double read GetTop write SetTop;
@@ -2482,6 +2903,9 @@ type
     property CanFocus: Boolean read GetCanFocus write SetCanFocus;
     property Draggable: Boolean read GetDraggable write SetDraggable;
     property AcceptsDrops: Boolean read GetAcceptsDrops write SetAcceptsDrops;
+    property DropOutline: Boolean read GetDropOutline write SetDropOutline;
+    property AcceptsFiles: Boolean read GetAcceptsFiles write SetAcceptsFiles;
+    property CapturesZoomWheel: Boolean read GetCapturesZoomWheel write SetCapturesZoomWheel;
     property DragData: string read GetDragData write SetDragData;
     property DragLabel: string read GetDragLabel write SetDragLabel;
     property DragImage: TAylisComponent read GetDragImage write SetDragImage;
@@ -2502,6 +2926,7 @@ type
     property MaxHeight: Double read GetMaxHeight write SetMaxHeight;
     property SelfAlign: TSelfAlign read GetSelfAlign write SetSelfAlign;
     property AutoSize: Boolean read GetAutoSize write SetAutoSize;
+    property AutoWidth: Boolean read GetAutoWidth write SetAutoWidth;
     property ColumnSpan: Int64 read GetColumnSpan write SetColumnSpan;
     property GridRow: Int64 read GetGridRow write SetGridRow;
     property GridColumn: Int64 read GetGridColumn write SetGridColumn;
@@ -2528,6 +2953,8 @@ type
     property TagString: string read GetTagString write SetTagString;
     property AccessibleName: string read GetAccessibleName write SetAccessibleName;
     property PopupMenu: TAylisComponent read GetPopupMenu write SetPopupMenu;
+    property HoverCard: TAylisComponent read GetHoverCard write SetHoverCard;
+    property HoverDelay: Double read GetHoverDelay write SetHoverDelay;
     property OnClick: string read GetOnClick write SetOnClick;
     property OnDblClick: string read GetOnDblClick write SetOnDblClick;
     property OnLongPress: string read GetOnLongPress write SetOnLongPress;
@@ -2547,6 +2974,10 @@ type
     property OnDragLeave: string read GetOnDragLeave write SetOnDragLeave;
     property OnDragDrop: string read GetOnDragDrop write SetOnDragDrop;
     property OnDragEnd: string read GetOnDragEnd write SetOnDragEnd;
+    property OnFilesEnter: string read GetOnFilesEnter write SetOnFilesEnter;
+    property OnFilesOver: string read GetOnFilesOver write SetOnFilesOver;
+    property OnFilesLeave: string read GetOnFilesLeave write SetOnFilesLeave;
+    property OnFilesDrop: string read GetOnFilesDrop write SetOnFilesDrop;
   end;
 
   { Um Layout de um form. }
@@ -2602,6 +3033,12 @@ type
     procedure SetDraggable(Value: Boolean);
     function GetAcceptsDrops: Boolean;
     procedure SetAcceptsDrops(Value: Boolean);
+    function GetDropOutline: Boolean;
+    procedure SetDropOutline(Value: Boolean);
+    function GetAcceptsFiles: Boolean;
+    procedure SetAcceptsFiles(Value: Boolean);
+    function GetCapturesZoomWheel: Boolean;
+    procedure SetCapturesZoomWheel(Value: Boolean);
     function GetDragData: string;
     procedure SetDragData(Value: string);
     function GetDragLabel: string;
@@ -2642,6 +3079,8 @@ type
     procedure SetSelfAlign(Value: TSelfAlign);
     function GetAutoSize: Boolean;
     procedure SetAutoSize(Value: Boolean);
+    function GetAutoWidth: Boolean;
+    procedure SetAutoWidth(Value: Boolean);
     function GetColumnSpan: Int64;
     procedure SetColumnSpan(Value: Int64);
     function GetGridRow: Int64;
@@ -2658,8 +3097,6 @@ type
     procedure SetStyle(Value: TLayoutStyle);
     function GetTheme: TThemeName;
     procedure SetTheme(Value: TThemeName);
-    function GetFill: TAylisColor;
-    procedure SetFill(Value: TAylisColor);
     function GetBorderColor: TAylisColor;
     procedure SetBorderColor(Value: TAylisColor);
     function GetTextColor: TAylisColor;
@@ -2694,6 +3131,10 @@ type
     procedure SetAccessibleName(Value: string);
     function GetPopupMenu: TAylisComponent;
     procedure SetPopupMenu(Value: TAylisComponent);
+    function GetHoverCard: TAylisComponent;
+    procedure SetHoverCard(Value: TAylisComponent);
+    function GetHoverDelay: Double;
+    procedure SetHoverDelay(Value: Double);
     function GetOnClick: string;
     procedure SetOnClick(Value: string);
     function GetOnDblClick: string;
@@ -2732,7 +3173,17 @@ type
     procedure SetOnDragDrop(Value: string);
     function GetOnDragEnd: string;
     procedure SetOnDragEnd(Value: string);
+    function GetOnFilesEnter: string;
+    procedure SetOnFilesEnter(Value: string);
+    function GetOnFilesOver: string;
+    procedure SetOnFilesOver(Value: string);
+    function GetOnFilesLeave: string;
+    procedure SetOnFilesLeave(Value: string);
+    function GetOnFilesDrop: string;
+    procedure SetOnFilesDrop(Value: string);
   public
+    function ContentHeight(AWidth: Double): Double;
+    procedure BeginDragFiles(APaths: TStringArray);
     property AllowedChars: string read GetAllowedChars write SetAllowedChars;
     property BlockedChars: string read GetBlockedChars write SetBlockedChars;
     property OnlyAllowed: Boolean read GetOnlyAllowed write SetOnlyAllowed;
@@ -2758,6 +3209,9 @@ type
     property CanFocus: Boolean read GetCanFocus write SetCanFocus;
     property Draggable: Boolean read GetDraggable write SetDraggable;
     property AcceptsDrops: Boolean read GetAcceptsDrops write SetAcceptsDrops;
+    property DropOutline: Boolean read GetDropOutline write SetDropOutline;
+    property AcceptsFiles: Boolean read GetAcceptsFiles write SetAcceptsFiles;
+    property CapturesZoomWheel: Boolean read GetCapturesZoomWheel write SetCapturesZoomWheel;
     property DragData: string read GetDragData write SetDragData;
     property DragLabel: string read GetDragLabel write SetDragLabel;
     property DragImage: TAylisComponent read GetDragImage write SetDragImage;
@@ -2778,6 +3232,7 @@ type
     property MaxHeight: Double read GetMaxHeight write SetMaxHeight;
     property SelfAlign: TSelfAlign read GetSelfAlign write SetSelfAlign;
     property AutoSize: Boolean read GetAutoSize write SetAutoSize;
+    property AutoWidth: Boolean read GetAutoWidth write SetAutoWidth;
     property ColumnSpan: Int64 read GetColumnSpan write SetColumnSpan;
     property GridRow: Int64 read GetGridRow write SetGridRow;
     property GridColumn: Int64 read GetGridColumn write SetGridColumn;
@@ -2786,7 +3241,6 @@ type
     property Shadow: TAylisShadow read GetShadow write SetShadow;
     property Style: TLayoutStyle read GetStyle write SetStyle;
     property Theme: TThemeName read GetTheme write SetTheme;
-    property Fill: TAylisColor read GetFill write SetFill;
     property BorderColor: TAylisColor read GetBorderColor write SetBorderColor;
     property TextColor: TAylisColor read GetTextColor write SetTextColor;
     property AccentColor: TAylisColor read GetAccentColor write SetAccentColor;
@@ -2804,6 +3258,8 @@ type
     property TagString: string read GetTagString write SetTagString;
     property AccessibleName: string read GetAccessibleName write SetAccessibleName;
     property PopupMenu: TAylisComponent read GetPopupMenu write SetPopupMenu;
+    property HoverCard: TAylisComponent read GetHoverCard write SetHoverCard;
+    property HoverDelay: Double read GetHoverDelay write SetHoverDelay;
     property OnClick: string read GetOnClick write SetOnClick;
     property OnDblClick: string read GetOnDblClick write SetOnDblClick;
     property OnLongPress: string read GetOnLongPress write SetOnLongPress;
@@ -2823,6 +3279,10 @@ type
     property OnDragLeave: string read GetOnDragLeave write SetOnDragLeave;
     property OnDragDrop: string read GetOnDragDrop write SetOnDragDrop;
     property OnDragEnd: string read GetOnDragEnd write SetOnDragEnd;
+    property OnFilesEnter: string read GetOnFilesEnter write SetOnFilesEnter;
+    property OnFilesOver: string read GetOnFilesOver write SetOnFilesOver;
+    property OnFilesLeave: string read GetOnFilesLeave write SetOnFilesLeave;
+    property OnFilesDrop: string read GetOnFilesDrop write SetOnFilesDrop;
   end;
 
   { Um Panel de um form. }
@@ -2840,6 +3300,14 @@ type
     procedure SetCharMap(Value: string);
     function GetGap: Double;
     procedure SetGap(Value: Double);
+    function GetHoverFill: TAylisColor;
+    procedure SetHoverFill(Value: TAylisColor);
+    function GetPressedFill: TAylisColor;
+    procedure SetPressedFill(Value: TAylisColor);
+    function GetInteractive: Boolean;
+    procedure SetInteractive(Value: Boolean);
+    function GetSelectedFill: TAylisColor;
+    procedure SetSelectedFill(Value: TAylisColor);
     function GetFill: TAylisColor;
     procedure SetFill(Value: TAylisColor);
     function GetFill2: TAylisColor;
@@ -2856,6 +3324,8 @@ type
     procedure SetStroke(Value: TAylisColor);
     function GetStrokeWidth: Double;
     procedure SetStrokeWidth(Value: Double);
+    function GetStrokeDash: TAylisDoubleArray;
+    procedure SetStrokeDash(Value: TAylisDoubleArray);
     function GetRadius: TAylisBounds;
     procedure SetRadius(Value: TAylisBounds);
     function GetLeft: Double;
@@ -2896,6 +3366,12 @@ type
     procedure SetDraggable(Value: Boolean);
     function GetAcceptsDrops: Boolean;
     procedure SetAcceptsDrops(Value: Boolean);
+    function GetDropOutline: Boolean;
+    procedure SetDropOutline(Value: Boolean);
+    function GetAcceptsFiles: Boolean;
+    procedure SetAcceptsFiles(Value: Boolean);
+    function GetCapturesZoomWheel: Boolean;
+    procedure SetCapturesZoomWheel(Value: Boolean);
     function GetDragData: string;
     procedure SetDragData(Value: string);
     function GetDragLabel: string;
@@ -2936,6 +3412,8 @@ type
     procedure SetSelfAlign(Value: TSelfAlign);
     function GetAutoSize: Boolean;
     procedure SetAutoSize(Value: Boolean);
+    function GetAutoWidth: Boolean;
+    procedure SetAutoWidth(Value: Boolean);
     function GetColumnSpan: Int64;
     procedure SetColumnSpan(Value: Int64);
     function GetGridRow: Int64;
@@ -2986,6 +3464,10 @@ type
     procedure SetAccessibleName(Value: string);
     function GetPopupMenu: TAylisComponent;
     procedure SetPopupMenu(Value: TAylisComponent);
+    function GetHoverCard: TAylisComponent;
+    procedure SetHoverCard(Value: TAylisComponent);
+    function GetHoverDelay: Double;
+    procedure SetHoverDelay(Value: Double);
     function GetOnClick: string;
     procedure SetOnClick(Value: string);
     function GetOnDblClick: string;
@@ -3024,13 +3506,27 @@ type
     procedure SetOnDragDrop(Value: string);
     function GetOnDragEnd: string;
     procedure SetOnDragEnd(Value: string);
+    function GetOnFilesEnter: string;
+    procedure SetOnFilesEnter(Value: string);
+    function GetOnFilesOver: string;
+    procedure SetOnFilesOver(Value: string);
+    function GetOnFilesLeave: string;
+    procedure SetOnFilesLeave(Value: string);
+    function GetOnFilesDrop: string;
+    procedure SetOnFilesDrop(Value: string);
   public
+    function ContentHeight(AWidth: Double): Double;
+    procedure BeginDragFiles(APaths: TStringArray);
     property AllowedChars: string read GetAllowedChars write SetAllowedChars;
     property BlockedChars: string read GetBlockedChars write SetBlockedChars;
     property OnlyAllowed: Boolean read GetOnlyAllowed write SetOnlyAllowed;
     property CharsOverride: Boolean read GetCharsOverride write SetCharsOverride;
     property CharMap: string read GetCharMap write SetCharMap;
     property Gap: Double read GetGap write SetGap;
+    property HoverFill: TAylisColor read GetHoverFill write SetHoverFill;
+    property PressedFill: TAylisColor read GetPressedFill write SetPressedFill;
+    property Interactive: Boolean read GetInteractive write SetInteractive;
+    property SelectedFill: TAylisColor read GetSelectedFill write SetSelectedFill;
     property Fill: TAylisColor read GetFill write SetFill;
     property Fill2: TAylisColor read GetFill2 write SetFill2;
     property FillMid: TAylisColor read GetFillMid write SetFillMid;
@@ -3039,6 +3535,7 @@ type
     property GradientRadial: Boolean read GetGradientRadial write SetGradientRadial;
     property Stroke: TAylisColor read GetStroke write SetStroke;
     property StrokeWidth: Double read GetStrokeWidth write SetStrokeWidth;
+    property StrokeDash: TAylisDoubleArray read GetStrokeDash write SetStrokeDash;
     property Radius: TAylisBounds read GetRadius write SetRadius;
     property Left: Double read GetLeft write SetLeft;
     property Top: Double read GetTop write SetTop;
@@ -3059,6 +3556,9 @@ type
     property CanFocus: Boolean read GetCanFocus write SetCanFocus;
     property Draggable: Boolean read GetDraggable write SetDraggable;
     property AcceptsDrops: Boolean read GetAcceptsDrops write SetAcceptsDrops;
+    property DropOutline: Boolean read GetDropOutline write SetDropOutline;
+    property AcceptsFiles: Boolean read GetAcceptsFiles write SetAcceptsFiles;
+    property CapturesZoomWheel: Boolean read GetCapturesZoomWheel write SetCapturesZoomWheel;
     property DragData: string read GetDragData write SetDragData;
     property DragLabel: string read GetDragLabel write SetDragLabel;
     property DragImage: TAylisComponent read GetDragImage write SetDragImage;
@@ -3079,6 +3579,7 @@ type
     property MaxHeight: Double read GetMaxHeight write SetMaxHeight;
     property SelfAlign: TSelfAlign read GetSelfAlign write SetSelfAlign;
     property AutoSize: Boolean read GetAutoSize write SetAutoSize;
+    property AutoWidth: Boolean read GetAutoWidth write SetAutoWidth;
     property ColumnSpan: Int64 read GetColumnSpan write SetColumnSpan;
     property GridRow: Int64 read GetGridRow write SetGridRow;
     property GridColumn: Int64 read GetGridColumn write SetGridColumn;
@@ -3104,6 +3605,8 @@ type
     property TagString: string read GetTagString write SetTagString;
     property AccessibleName: string read GetAccessibleName write SetAccessibleName;
     property PopupMenu: TAylisComponent read GetPopupMenu write SetPopupMenu;
+    property HoverCard: TAylisComponent read GetHoverCard write SetHoverCard;
+    property HoverDelay: Double read GetHoverDelay write SetHoverDelay;
     property OnClick: string read GetOnClick write SetOnClick;
     property OnDblClick: string read GetOnDblClick write SetOnDblClick;
     property OnLongPress: string read GetOnLongPress write SetOnLongPress;
@@ -3123,6 +3626,10 @@ type
     property OnDragLeave: string read GetOnDragLeave write SetOnDragLeave;
     property OnDragDrop: string read GetOnDragDrop write SetOnDragDrop;
     property OnDragEnd: string read GetOnDragEnd write SetOnDragEnd;
+    property OnFilesEnter: string read GetOnFilesEnter write SetOnFilesEnter;
+    property OnFilesOver: string read GetOnFilesOver write SetOnFilesOver;
+    property OnFilesLeave: string read GetOnFilesLeave write SetOnFilesLeave;
+    property OnFilesDrop: string read GetOnFilesDrop write SetOnFilesDrop;
   end;
 
   { Um Splitter de um form. }
@@ -3168,6 +3675,12 @@ type
     procedure SetDraggable(Value: Boolean);
     function GetAcceptsDrops: Boolean;
     procedure SetAcceptsDrops(Value: Boolean);
+    function GetDropOutline: Boolean;
+    procedure SetDropOutline(Value: Boolean);
+    function GetAcceptsFiles: Boolean;
+    procedure SetAcceptsFiles(Value: Boolean);
+    function GetCapturesZoomWheel: Boolean;
+    procedure SetCapturesZoomWheel(Value: Boolean);
     function GetDragData: string;
     procedure SetDragData(Value: string);
     function GetDragLabel: string;
@@ -3208,6 +3721,8 @@ type
     procedure SetSelfAlign(Value: TSelfAlign);
     function GetAutoSize: Boolean;
     procedure SetAutoSize(Value: Boolean);
+    function GetAutoWidth: Boolean;
+    procedure SetAutoWidth(Value: Boolean);
     function GetColumnSpan: Int64;
     procedure SetColumnSpan(Value: Int64);
     function GetGridRow: Int64;
@@ -3260,6 +3775,10 @@ type
     procedure SetAccessibleName(Value: string);
     function GetPopupMenu: TAylisComponent;
     procedure SetPopupMenu(Value: TAylisComponent);
+    function GetHoverCard: TAylisComponent;
+    procedure SetHoverCard(Value: TAylisComponent);
+    function GetHoverDelay: Double;
+    procedure SetHoverDelay(Value: Double);
     function GetOnClick: string;
     procedure SetOnClick(Value: string);
     function GetOnDblClick: string;
@@ -3298,7 +3817,17 @@ type
     procedure SetOnDragDrop(Value: string);
     function GetOnDragEnd: string;
     procedure SetOnDragEnd(Value: string);
+    function GetOnFilesEnter: string;
+    procedure SetOnFilesEnter(Value: string);
+    function GetOnFilesOver: string;
+    procedure SetOnFilesOver(Value: string);
+    function GetOnFilesLeave: string;
+    procedure SetOnFilesLeave(Value: string);
+    function GetOnFilesDrop: string;
+    procedure SetOnFilesDrop(Value: string);
   public
+    function ContentHeight(AWidth: Double): Double;
+    procedure BeginDragFiles(APaths: TStringArray);
     property MinSize: Double read GetMinSize write SetMinSize;
     property Left: Double read GetLeft write SetLeft;
     property Top: Double read GetTop write SetTop;
@@ -3319,6 +3848,9 @@ type
     property CanFocus: Boolean read GetCanFocus write SetCanFocus;
     property Draggable: Boolean read GetDraggable write SetDraggable;
     property AcceptsDrops: Boolean read GetAcceptsDrops write SetAcceptsDrops;
+    property DropOutline: Boolean read GetDropOutline write SetDropOutline;
+    property AcceptsFiles: Boolean read GetAcceptsFiles write SetAcceptsFiles;
+    property CapturesZoomWheel: Boolean read GetCapturesZoomWheel write SetCapturesZoomWheel;
     property DragData: string read GetDragData write SetDragData;
     property DragLabel: string read GetDragLabel write SetDragLabel;
     property DragImage: TAylisComponent read GetDragImage write SetDragImage;
@@ -3339,6 +3871,7 @@ type
     property MaxHeight: Double read GetMaxHeight write SetMaxHeight;
     property SelfAlign: TSelfAlign read GetSelfAlign write SetSelfAlign;
     property AutoSize: Boolean read GetAutoSize write SetAutoSize;
+    property AutoWidth: Boolean read GetAutoWidth write SetAutoWidth;
     property ColumnSpan: Int64 read GetColumnSpan write SetColumnSpan;
     property GridRow: Int64 read GetGridRow write SetGridRow;
     property GridColumn: Int64 read GetGridColumn write SetGridColumn;
@@ -3365,6 +3898,8 @@ type
     property TagString: string read GetTagString write SetTagString;
     property AccessibleName: string read GetAccessibleName write SetAccessibleName;
     property PopupMenu: TAylisComponent read GetPopupMenu write SetPopupMenu;
+    property HoverCard: TAylisComponent read GetHoverCard write SetHoverCard;
+    property HoverDelay: Double read GetHoverDelay write SetHoverDelay;
     property OnClick: string read GetOnClick write SetOnClick;
     property OnDblClick: string read GetOnDblClick write SetOnDblClick;
     property OnLongPress: string read GetOnLongPress write SetOnLongPress;
@@ -3384,6 +3919,10 @@ type
     property OnDragLeave: string read GetOnDragLeave write SetOnDragLeave;
     property OnDragDrop: string read GetOnDragDrop write SetOnDragDrop;
     property OnDragEnd: string read GetOnDragEnd write SetOnDragEnd;
+    property OnFilesEnter: string read GetOnFilesEnter write SetOnFilesEnter;
+    property OnFilesOver: string read GetOnFilesOver write SetOnFilesOver;
+    property OnFilesLeave: string read GetOnFilesLeave write SetOnFilesLeave;
+    property OnFilesDrop: string read GetOnFilesDrop write SetOnFilesDrop;
   end;
 
   { Um Svg de um form. }
@@ -3439,6 +3978,12 @@ type
     procedure SetDraggable(Value: Boolean);
     function GetAcceptsDrops: Boolean;
     procedure SetAcceptsDrops(Value: Boolean);
+    function GetDropOutline: Boolean;
+    procedure SetDropOutline(Value: Boolean);
+    function GetAcceptsFiles: Boolean;
+    procedure SetAcceptsFiles(Value: Boolean);
+    function GetCapturesZoomWheel: Boolean;
+    procedure SetCapturesZoomWheel(Value: Boolean);
     function GetDragData: string;
     procedure SetDragData(Value: string);
     function GetDragLabel: string;
@@ -3479,6 +4024,8 @@ type
     procedure SetSelfAlign(Value: TSelfAlign);
     function GetAutoSize: Boolean;
     procedure SetAutoSize(Value: Boolean);
+    function GetAutoWidth: Boolean;
+    procedure SetAutoWidth(Value: Boolean);
     function GetColumnSpan: Int64;
     procedure SetColumnSpan(Value: Int64);
     function GetGridRow: Int64;
@@ -3531,6 +4078,10 @@ type
     procedure SetAccessibleName(Value: string);
     function GetPopupMenu: TAylisComponent;
     procedure SetPopupMenu(Value: TAylisComponent);
+    function GetHoverCard: TAylisComponent;
+    procedure SetHoverCard(Value: TAylisComponent);
+    function GetHoverDelay: Double;
+    procedure SetHoverDelay(Value: Double);
     function GetOnClick: string;
     procedure SetOnClick(Value: string);
     function GetOnDblClick: string;
@@ -3569,7 +4120,17 @@ type
     procedure SetOnDragDrop(Value: string);
     function GetOnDragEnd: string;
     procedure SetOnDragEnd(Value: string);
+    function GetOnFilesEnter: string;
+    procedure SetOnFilesEnter(Value: string);
+    function GetOnFilesOver: string;
+    procedure SetOnFilesOver(Value: string);
+    function GetOnFilesLeave: string;
+    procedure SetOnFilesLeave(Value: string);
+    function GetOnFilesDrop: string;
+    procedure SetOnFilesDrop(Value: string);
   public
+    function ContentHeight(AWidth: Double): Double;
+    procedure BeginDragFiles(APaths: TStringArray);
     property Source: string read GetSource write SetSource;
     property Color: TAylisColor read GetColor write SetColor;
     property Fit: TImageFit read GetFit write SetFit;
@@ -3595,6 +4156,9 @@ type
     property CanFocus: Boolean read GetCanFocus write SetCanFocus;
     property Draggable: Boolean read GetDraggable write SetDraggable;
     property AcceptsDrops: Boolean read GetAcceptsDrops write SetAcceptsDrops;
+    property DropOutline: Boolean read GetDropOutline write SetDropOutline;
+    property AcceptsFiles: Boolean read GetAcceptsFiles write SetAcceptsFiles;
+    property CapturesZoomWheel: Boolean read GetCapturesZoomWheel write SetCapturesZoomWheel;
     property DragData: string read GetDragData write SetDragData;
     property DragLabel: string read GetDragLabel write SetDragLabel;
     property DragImage: TAylisComponent read GetDragImage write SetDragImage;
@@ -3615,6 +4179,7 @@ type
     property MaxHeight: Double read GetMaxHeight write SetMaxHeight;
     property SelfAlign: TSelfAlign read GetSelfAlign write SetSelfAlign;
     property AutoSize: Boolean read GetAutoSize write SetAutoSize;
+    property AutoWidth: Boolean read GetAutoWidth write SetAutoWidth;
     property ColumnSpan: Int64 read GetColumnSpan write SetColumnSpan;
     property GridRow: Int64 read GetGridRow write SetGridRow;
     property GridColumn: Int64 read GetGridColumn write SetGridColumn;
@@ -3641,6 +4206,8 @@ type
     property TagString: string read GetTagString write SetTagString;
     property AccessibleName: string read GetAccessibleName write SetAccessibleName;
     property PopupMenu: TAylisComponent read GetPopupMenu write SetPopupMenu;
+    property HoverCard: TAylisComponent read GetHoverCard write SetHoverCard;
+    property HoverDelay: Double read GetHoverDelay write SetHoverDelay;
     property OnClick: string read GetOnClick write SetOnClick;
     property OnDblClick: string read GetOnDblClick write SetOnDblClick;
     property OnLongPress: string read GetOnLongPress write SetOnLongPress;
@@ -3660,6 +4227,10 @@ type
     property OnDragLeave: string read GetOnDragLeave write SetOnDragLeave;
     property OnDragDrop: string read GetOnDragDrop write SetOnDragDrop;
     property OnDragEnd: string read GetOnDragEnd write SetOnDragEnd;
+    property OnFilesEnter: string read GetOnFilesEnter write SetOnFilesEnter;
+    property OnFilesOver: string read GetOnFilesOver write SetOnFilesOver;
+    property OnFilesLeave: string read GetOnFilesLeave write SetOnFilesLeave;
+    property OnFilesDrop: string read GetOnFilesDrop write SetOnFilesDrop;
   end;
 
   { O form frmIBGE: a classe base com os componentes. A do form (TFrmIBGE), com os
@@ -3869,6 +4440,15 @@ function ChartSeriesPointSetToJSON(const S: TChartSeriesPointSet): TJSONData;
 function CloseActionOf(Data: TJSONData): TCloseAction;
 function CloseActionSetOf(Data: TJSONData): TCloseActionSet;
 function CloseActionSetToJSON(const S: TCloseActionSet): TJSONData;
+function ColorOutputOf(Data: TJSONData): TColorOutput;
+function ColorOutputSetOf(Data: TJSONData): TColorOutputSet;
+function ColorOutputSetToJSON(const S: TColorOutputSet): TJSONData;
+function ColumnSpecKindOf(Data: TJSONData): TColumnSpecKind;
+function ColumnSpecKindSetOf(Data: TJSONData): TColumnSpecKindSet;
+function ColumnSpecKindSetToJSON(const S: TColumnSpecKindSet): TJSONData;
+function CursorConfineOf(Data: TJSONData): TCursorConfine;
+function CursorConfineSetOf(Data: TJSONData): TCursorConfineSet;
+function CursorConfineSetToJSON(const S: TCursorConfineSet): TJSONData;
 function CursorShapeOf(Data: TJSONData): TCursorShape;
 function CursorShapeSetOf(Data: TJSONData): TCursorShapeSet;
 function CursorShapeSetToJSON(const S: TCursorShapeSet): TJSONData;
@@ -3887,6 +4467,9 @@ function FieldTypeSetToJSON(const S: TFieldTypeSet): TJSONData;
 function FontWeightOf(Data: TJSONData): TFontWeight;
 function FontWeightSetOf(Data: TJSONData): TFontWeightSet;
 function FontWeightSetToJSON(const S: TFontWeightSet): TJSONData;
+function FormBlendCompositorOf(Data: TJSONData): TFormBlendCompositor;
+function FormBlendCompositorSetOf(Data: TJSONData): TFormBlendCompositorSet;
+function FormBlendCompositorSetToJSON(const S: TFormBlendCompositorSet): TJSONData;
 function FormOrientationOf(Data: TJSONData): TFormOrientation;
 function FormOrientationSetOf(Data: TJSONData): TFormOrientationSet;
 function FormOrientationSetToJSON(const S: TFormOrientationSet): TJSONData;
@@ -3899,12 +4482,18 @@ function FormPresentSetToJSON(const S: TFormPresentSet): TJSONData;
 function FormStyleOf(Data: TJSONData): TFormStyle;
 function FormStyleSetOf(Data: TJSONData): TFormStyleSet;
 function FormStyleSetToJSON(const S: TFormStyleSet): TJSONData;
+function FullScreenModeOf(Data: TJSONData): TFullScreenMode;
+function FullScreenModeSetOf(Data: TJSONData): TFullScreenModeSet;
+function FullScreenModeSetToJSON(const S: TFullScreenModeSet): TJSONData;
 function GridTotalFunctionOf(Data: TJSONData): TGridTotalFunction;
 function GridTotalFunctionSetOf(Data: TJSONData): TGridTotalFunctionSet;
 function GridTotalFunctionSetToJSON(const S: TGridTotalFunctionSet): TJSONData;
 function GroupBoxStyleOf(Data: TJSONData): TGroupBoxStyle;
 function GroupBoxStyleSetOf(Data: TJSONData): TGroupBoxStyleSet;
 function GroupBoxStyleSetToJSON(const S: TGroupBoxStyleSet): TJSONData;
+function HighlightModeOf(Data: TJSONData): THighlightMode;
+function HighlightModeSetOf(Data: TJSONData): THighlightModeSet;
+function HighlightModeSetToJSON(const S: THighlightModeSet): TJSONData;
 function HorizontalWheelOf(Data: TJSONData): THorizontalWheel;
 function HorizontalWheelSetOf(Data: TJSONData): THorizontalWheelSet;
 function HorizontalWheelSetToJSON(const S: THorizontalWheelSet): TJSONData;
@@ -3914,6 +4503,12 @@ function ImageFitSetToJSON(const S: TImageFitSet): TJSONData;
 function ImageStyleOf(Data: TJSONData): TImageStyle;
 function ImageStyleSetOf(Data: TJSONData): TImageStyleSet;
 function ImageStyleSetToJSON(const S: TImageStyleSet): TJSONData;
+function KeepAwakeOf(Data: TJSONData): TKeepAwake;
+function KeepAwakeSetOf(Data: TJSONData): TKeepAwakeSet;
+function KeepAwakeSetToJSON(const S: TKeepAwakeSet): TJSONData;
+function KeyCodeOf(Data: TJSONData): TKeyCode;
+function KeyCodeSetOf(Data: TJSONData): TKeyCodeSet;
+function KeyCodeSetToJSON(const S: TKeyCodeSet): TJSONData;
 function LabelStyleOf(Data: TJSONData): TLabelStyle;
 function LabelStyleSetOf(Data: TJSONData): TLabelStyleSet;
 function LabelStyleSetToJSON(const S: TLabelStyleSet): TJSONData;
@@ -3938,6 +4533,9 @@ function RoundingSetToJSON(const S: TRoundingSet): TJSONData;
 function SelfAlignOf(Data: TJSONData): TSelfAlign;
 function SelfAlignSetOf(Data: TJSONData): TSelfAlignSet;
 function SelfAlignSetToJSON(const S: TSelfAlignSet): TJSONData;
+function ServerQueryKindOf(Data: TJSONData): TServerQueryKind;
+function ServerQueryKindSetOf(Data: TJSONData): TServerQueryKindSet;
+function ServerQueryKindSetToJSON(const S: TServerQueryKindSet): TJSONData;
 function SplitterStyleOf(Data: TJSONData): TSplitterStyle;
 function SplitterStyleSetOf(Data: TJSONData): TSplitterStyleSet;
 function SplitterStyleSetToJSON(const S: TSplitterStyleSet): TJSONData;
@@ -3978,6 +4576,14 @@ function AylisJSONTexts(Data: TJSONData): TStringArray;
 function AylisJSONNumbers(Data: TJSONData): TAylisDoubleArray;
 function AylisTextsToJSON(const A: TStringArray): TJSONArray;
 function AylisNumbersToJSON(const A: TAylisDoubleArray): TJSONArray;
+function ChartClickFromJSON(Data: TJSONData): TChartClick;
+function ChartClickListFromJSON(Data: TJSONData): TChartClickArray;
+function ChartClickFromText(Data: TJSONData): TChartClick;
+function ChartClickListFromText(Data: TJSONData): TChartClickArray;
+function ChartClickToJSON(const R: TChartClick): TJSONObject;
+function ChartClickListToJSON(const A: array of TChartClick): TJSONArray;
+function ChartClickText(const R: TChartClick): TJSONData;
+function ChartClickListText(const A: TChartClickArray): TJSONData;
 function ChartSeriesFromJSON(Data: TJSONData): TChartSeries;
 function ChartSeriesListFromJSON(Data: TJSONData): TChartSeriesArray;
 function ChartSeriesFromText(Data: TJSONData): TChartSeries;
@@ -3994,6 +4600,14 @@ function ColumnSpecToJSON(const R: TColumnSpec): TJSONObject;
 function ColumnSpecListToJSON(const A: array of TColumnSpec): TJSONArray;
 function ColumnSpecText(const R: TColumnSpec): TJSONData;
 function ColumnSpecListText(const A: TColumnSpecArray): TJSONData;
+function FieldValueFromJSON(Data: TJSONData): TFieldValue;
+function FieldValueListFromJSON(Data: TJSONData): TFieldValueArray;
+function FieldValueFromText(Data: TJSONData): TFieldValue;
+function FieldValueListFromText(Data: TJSONData): TFieldValueArray;
+function FieldValueToJSON(const R: TFieldValue): TJSONObject;
+function FieldValueListToJSON(const A: array of TFieldValue): TJSONArray;
+function FieldValueText(const R: TFieldValue): TJSONData;
+function FieldValueListText(const A: TFieldValueArray): TJSONData;
 function FilterParamFromJSON(Data: TJSONData): TFilterParam;
 function FilterParamListFromJSON(Data: TJSONData): TFilterParamArray;
 function FilterParamFromText(Data: TJSONData): TFilterParam;
@@ -4010,6 +4624,14 @@ function GestureEventToJSON(const R: TGestureEvent): TJSONObject;
 function GestureEventListToJSON(const A: array of TGestureEvent): TJSONArray;
 function GestureEventText(const R: TGestureEvent): TJSONData;
 function GestureEventListText(const A: TGestureEventArray): TJSONData;
+function GetTextRequestFromJSON(Data: TJSONData): TGetTextRequest;
+function GetTextRequestListFromJSON(Data: TJSONData): TGetTextRequestArray;
+function GetTextRequestFromText(Data: TJSONData): TGetTextRequest;
+function GetTextRequestListFromText(Data: TJSONData): TGetTextRequestArray;
+function GetTextRequestToJSON(const R: TGetTextRequest): TJSONObject;
+function GetTextRequestListToJSON(const A: array of TGetTextRequest): TJSONArray;
+function GetTextRequestText(const R: TGetTextRequest): TJSONData;
+function GetTextRequestListText(const A: TGetTextRequestArray): TJSONData;
 function GridTotalFromJSON(Data: TJSONData): TGridTotal;
 function GridTotalListFromJSON(Data: TJSONData): TGridTotalArray;
 function GridTotalFromText(Data: TJSONData): TGridTotal;
@@ -4034,6 +4656,14 @@ function KeyEventToJSON(const R: TKeyEvent): TJSONObject;
 function KeyEventListToJSON(const A: array of TKeyEvent): TJSONArray;
 function KeyEventText(const R: TKeyEvent): TJSONData;
 function KeyEventListText(const A: TKeyEventArray): TJSONData;
+function MasterChangeFromJSON(Data: TJSONData): TMasterChange;
+function MasterChangeListFromJSON(Data: TJSONData): TMasterChangeArray;
+function MasterChangeFromText(Data: TJSONData): TMasterChange;
+function MasterChangeListFromText(Data: TJSONData): TMasterChangeArray;
+function MasterChangeToJSON(const R: TMasterChange): TJSONObject;
+function MasterChangeListToJSON(const A: array of TMasterChange): TJSONArray;
+function MasterChangeText(const R: TMasterChange): TJSONData;
+function MasterChangeListText(const A: TMasterChangeArray): TJSONData;
 function MasterFieldFromJSON(Data: TJSONData): TMasterField;
 function MasterFieldListFromJSON(Data: TJSONData): TMasterFieldArray;
 function MasterFieldFromText(Data: TJSONData): TMasterField;
@@ -4050,6 +4680,22 @@ function PointerEventToJSON(const R: TPointerEvent): TJSONObject;
 function PointerEventListToJSON(const A: array of TPointerEvent): TJSONArray;
 function PointerEventText(const R: TPointerEvent): TJSONData;
 function PointerEventListText(const A: TPointerEventArray): TJSONData;
+function ServerQueryFromJSON(Data: TJSONData): TServerQuery;
+function ServerQueryListFromJSON(Data: TJSONData): TServerQueryArray;
+function ServerQueryFromText(Data: TJSONData): TServerQuery;
+function ServerQueryListFromText(Data: TJSONData): TServerQueryArray;
+function ServerQueryToJSON(const R: TServerQuery): TJSONObject;
+function ServerQueryListToJSON(const A: array of TServerQuery): TJSONArray;
+function ServerQueryText(const R: TServerQuery): TJSONData;
+function ServerQueryListText(const A: TServerQueryArray): TJSONData;
+function SetTextRequestFromJSON(Data: TJSONData): TSetTextRequest;
+function SetTextRequestListFromJSON(Data: TJSONData): TSetTextRequestArray;
+function SetTextRequestFromText(Data: TJSONData): TSetTextRequest;
+function SetTextRequestListFromText(Data: TJSONData): TSetTextRequestArray;
+function SetTextRequestToJSON(const R: TSetTextRequest): TJSONObject;
+function SetTextRequestListToJSON(const A: array of TSetTextRequest): TJSONArray;
+function SetTextRequestText(const R: TSetTextRequest): TJSONData;
+function SetTextRequestListText(const A: TSetTextRequestArray): TJSONData;
 function SwipeEventFromJSON(Data: TJSONData): TSwipeEvent;
 function SwipeEventListFromJSON(Data: TJSONData): TSwipeEventArray;
 function SwipeEventFromText(Data: TJSONData): TSwipeEvent;
@@ -4058,6 +4704,14 @@ function SwipeEventToJSON(const R: TSwipeEvent): TJSONObject;
 function SwipeEventListToJSON(const A: array of TSwipeEvent): TJSONArray;
 function SwipeEventText(const R: TSwipeEvent): TJSONData;
 function SwipeEventListText(const A: TSwipeEventArray): TJSONData;
+function TopmostLostFromJSON(Data: TJSONData): TTopmostLost;
+function TopmostLostListFromJSON(Data: TJSONData): TTopmostLostArray;
+function TopmostLostFromText(Data: TJSONData): TTopmostLost;
+function TopmostLostListFromText(Data: TJSONData): TTopmostLostArray;
+function TopmostLostToJSON(const R: TTopmostLost): TJSONObject;
+function TopmostLostListToJSON(const A: array of TTopmostLost): TJSONArray;
+function TopmostLostText(const R: TTopmostLost): TJSONData;
+function TopmostLostListText(const A: TTopmostLostArray): TJSONData;
 function WheelEventFromJSON(Data: TJSONData): TWheelEvent;
 function WheelEventListFromJSON(Data: TJSONData): TWheelEventArray;
 function WheelEventFromText(Data: TJSONData): TWheelEvent;
@@ -4162,8 +4816,15 @@ function AsList(Data: TJSONData): TStringArray;
 var
   Partes: TStringArray;
   P: string;
+  I: Integer;
 begin
   Result := nil;
+  if (Data <> nil) and (Data.JSONType = jtArray) then
+  begin
+    for I := 0 to Data.Count - 1 do
+      Insert(AsText(Data.Items[I]), Result, Length(Result));
+    Exit;
+  end;
   Partes := AsText(Data).Split(';');
   for P in Partes do
     if Trim(P) <> '' then
@@ -4675,6 +5336,120 @@ begin
 end;
 
 const
+  ColorOutputNames: array[TColorOutput] of string = ('standard', 'deep', 'hdr');
+
+function ColorOutputOf(Data: TJSONData): TColorOutput;
+var
+  V: TColorOutput;
+begin
+  Result := Low(TColorOutput);
+  if (Data <> nil) and (Data.JSONType = jtString) then
+    for V := Low(TColorOutput) to High(TColorOutput) do
+      if ColorOutputNames[V] = Data.AsString then
+        Exit(V);
+end;
+
+function ColorOutputSetOf(Data: TJSONData): TColorOutputSet;
+var
+  I: Integer;
+  V: TColorOutput;
+begin
+  Result := [];
+  if (Data = nil) or (Data.JSONType <> jtArray) then
+    Exit;
+  for I := 0 to TJSONArray(Data).Count - 1 do
+    for V := Low(TColorOutput) to High(TColorOutput) do
+      if ColorOutputNames[V] = TJSONArray(Data).Strings[I] then
+        Include(Result, V);
+end;
+
+function ColorOutputSetToJSON(const S: TColorOutputSet): TJSONData;
+var
+  V: TColorOutput;
+begin
+  Result := TJSONArray.Create;
+  for V := Low(TColorOutput) to High(TColorOutput) do
+    if V in S then
+      TJSONArray(Result).Add(ColorOutputNames[V]);
+end;
+
+const
+  ColumnSpecKindNames: array[TColumnSpecKind] of string = ('text', 'icon', 'image');
+
+function ColumnSpecKindOf(Data: TJSONData): TColumnSpecKind;
+var
+  V: TColumnSpecKind;
+begin
+  Result := Low(TColumnSpecKind);
+  if (Data <> nil) and (Data.JSONType = jtString) then
+    for V := Low(TColumnSpecKind) to High(TColumnSpecKind) do
+      if ColumnSpecKindNames[V] = Data.AsString then
+        Exit(V);
+end;
+
+function ColumnSpecKindSetOf(Data: TJSONData): TColumnSpecKindSet;
+var
+  I: Integer;
+  V: TColumnSpecKind;
+begin
+  Result := [];
+  if (Data = nil) or (Data.JSONType <> jtArray) then
+    Exit;
+  for I := 0 to TJSONArray(Data).Count - 1 do
+    for V := Low(TColumnSpecKind) to High(TColumnSpecKind) do
+      if ColumnSpecKindNames[V] = TJSONArray(Data).Strings[I] then
+        Include(Result, V);
+end;
+
+function ColumnSpecKindSetToJSON(const S: TColumnSpecKindSet): TJSONData;
+var
+  V: TColumnSpecKind;
+begin
+  Result := TJSONArray.Create;
+  for V := Low(TColumnSpecKind) to High(TColumnSpecKind) do
+    if V in S then
+      TJSONArray(Result).Add(ColumnSpecKindNames[V]);
+end;
+
+const
+  CursorConfineNames: array[TCursorConfine] of string = ('none', 'window', 'monitor');
+
+function CursorConfineOf(Data: TJSONData): TCursorConfine;
+var
+  V: TCursorConfine;
+begin
+  Result := Low(TCursorConfine);
+  if (Data <> nil) and (Data.JSONType = jtString) then
+    for V := Low(TCursorConfine) to High(TCursorConfine) do
+      if CursorConfineNames[V] = Data.AsString then
+        Exit(V);
+end;
+
+function CursorConfineSetOf(Data: TJSONData): TCursorConfineSet;
+var
+  I: Integer;
+  V: TCursorConfine;
+begin
+  Result := [];
+  if (Data = nil) or (Data.JSONType <> jtArray) then
+    Exit;
+  for I := 0 to TJSONArray(Data).Count - 1 do
+    for V := Low(TCursorConfine) to High(TCursorConfine) do
+      if CursorConfineNames[V] = TJSONArray(Data).Strings[I] then
+        Include(Result, V);
+end;
+
+function CursorConfineSetToJSON(const S: TCursorConfineSet): TJSONData;
+var
+  V: TCursorConfine;
+begin
+  Result := TJSONArray.Create;
+  for V := Low(TCursorConfine) to High(TCursorConfine) do
+    if V in S then
+      TJSONArray(Result).Add(CursorConfineNames[V]);
+end;
+
+const
   CursorShapeNames: array[TCursorShape] of string = ('default', 'pointer', 'text', 'wait', 'crosshair', 'move', 'not_allowed', 'resize_horizontal', 'resize_vertical', 'resize_ne_sw', 'resize_nw_se', 'grab', 'grabbing', 'none');
 
 function CursorShapeOf(Data: TJSONData): TCursorShape;
@@ -4903,6 +5678,44 @@ begin
 end;
 
 const
+  FormBlendCompositorNames: array[TFormBlendCompositor] of string = ('project', 'direct2d', 'direct3d');
+
+function FormBlendCompositorOf(Data: TJSONData): TFormBlendCompositor;
+var
+  V: TFormBlendCompositor;
+begin
+  Result := Low(TFormBlendCompositor);
+  if (Data <> nil) and (Data.JSONType = jtString) then
+    for V := Low(TFormBlendCompositor) to High(TFormBlendCompositor) do
+      if FormBlendCompositorNames[V] = Data.AsString then
+        Exit(V);
+end;
+
+function FormBlendCompositorSetOf(Data: TJSONData): TFormBlendCompositorSet;
+var
+  I: Integer;
+  V: TFormBlendCompositor;
+begin
+  Result := [];
+  if (Data = nil) or (Data.JSONType <> jtArray) then
+    Exit;
+  for I := 0 to TJSONArray(Data).Count - 1 do
+    for V := Low(TFormBlendCompositor) to High(TFormBlendCompositor) do
+      if FormBlendCompositorNames[V] = TJSONArray(Data).Strings[I] then
+        Include(Result, V);
+end;
+
+function FormBlendCompositorSetToJSON(const S: TFormBlendCompositorSet): TJSONData;
+var
+  V: TFormBlendCompositor;
+begin
+  Result := TJSONArray.Create;
+  for V := Low(TFormBlendCompositor) to High(TFormBlendCompositor) do
+    if V in S then
+      TJSONArray(Result).Add(FormBlendCompositorNames[V]);
+end;
+
+const
   FormOrientationNames: array[TFormOrientation] of string = ('project', 'any', 'portrait', 'landscape', 'sensor_portrait', 'sensor_landscape');
 
 function FormOrientationOf(Data: TJSONData): TFormOrientation;
@@ -4941,7 +5754,7 @@ begin
 end;
 
 const
-  FormPositionNames: array[TFormPosition] of string = ('center', 'screen_center', 'designed', 'default', 'top_left', 'top_right', 'bottom_left', 'bottom_right');
+  FormPositionNames: array[TFormPosition] of string = ('center', 'screen_center', 'designed', 'default', 'top_left', 'top_right', 'bottom_left', 'bottom_right', 'main_form_center');
 
 function FormPositionOf(Data: TJSONData): TFormPosition;
 var
@@ -5055,6 +5868,44 @@ begin
 end;
 
 const
+  FullScreenModeNames: array[TFullScreenMode] of string = ('borderless', 'exclusive');
+
+function FullScreenModeOf(Data: TJSONData): TFullScreenMode;
+var
+  V: TFullScreenMode;
+begin
+  Result := Low(TFullScreenMode);
+  if (Data <> nil) and (Data.JSONType = jtString) then
+    for V := Low(TFullScreenMode) to High(TFullScreenMode) do
+      if FullScreenModeNames[V] = Data.AsString then
+        Exit(V);
+end;
+
+function FullScreenModeSetOf(Data: TJSONData): TFullScreenModeSet;
+var
+  I: Integer;
+  V: TFullScreenMode;
+begin
+  Result := [];
+  if (Data = nil) or (Data.JSONType <> jtArray) then
+    Exit;
+  for I := 0 to TJSONArray(Data).Count - 1 do
+    for V := Low(TFullScreenMode) to High(TFullScreenMode) do
+      if FullScreenModeNames[V] = TJSONArray(Data).Strings[I] then
+        Include(Result, V);
+end;
+
+function FullScreenModeSetToJSON(const S: TFullScreenModeSet): TJSONData;
+var
+  V: TFullScreenMode;
+begin
+  Result := TJSONArray.Create;
+  for V := Low(TFullScreenMode) to High(TFullScreenMode) do
+    if V in S then
+      TJSONArray(Result).Add(FullScreenModeNames[V]);
+end;
+
+const
   GridTotalFunctionNames: array[TGridTotalFunction] of string = ('sum', 'avg', 'min', 'max', 'count');
 
 function GridTotalFunctionOf(Data: TJSONData): TGridTotalFunction;
@@ -5128,6 +5979,44 @@ begin
   for V := Low(TGroupBoxStyle) to High(TGroupBoxStyle) do
     if V in S then
       TJSONArray(Result).Add(GroupBoxStyleNames[V]);
+end;
+
+const
+  HighlightModeNames: array[THighlightMode] of string = ('phrase', 'words');
+
+function HighlightModeOf(Data: TJSONData): THighlightMode;
+var
+  V: THighlightMode;
+begin
+  Result := Low(THighlightMode);
+  if (Data <> nil) and (Data.JSONType = jtString) then
+    for V := Low(THighlightMode) to High(THighlightMode) do
+      if HighlightModeNames[V] = Data.AsString then
+        Exit(V);
+end;
+
+function HighlightModeSetOf(Data: TJSONData): THighlightModeSet;
+var
+  I: Integer;
+  V: THighlightMode;
+begin
+  Result := [];
+  if (Data = nil) or (Data.JSONType <> jtArray) then
+    Exit;
+  for I := 0 to TJSONArray(Data).Count - 1 do
+    for V := Low(THighlightMode) to High(THighlightMode) do
+      if HighlightModeNames[V] = TJSONArray(Data).Strings[I] then
+        Include(Result, V);
+end;
+
+function HighlightModeSetToJSON(const S: THighlightModeSet): TJSONData;
+var
+  V: THighlightMode;
+begin
+  Result := TJSONArray.Create;
+  for V := Low(THighlightMode) to High(THighlightMode) do
+    if V in S then
+      TJSONArray(Result).Add(HighlightModeNames[V]);
 end;
 
 const
@@ -5242,6 +6131,82 @@ begin
   for V := Low(TImageStyle) to High(TImageStyle) do
     if V in S then
       TJSONArray(Result).Add(ImageStyleNames[V]);
+end;
+
+const
+  KeepAwakeNames: array[TKeepAwake] of string = ('off', 'system', 'display');
+
+function KeepAwakeOf(Data: TJSONData): TKeepAwake;
+var
+  V: TKeepAwake;
+begin
+  Result := Low(TKeepAwake);
+  if (Data <> nil) and (Data.JSONType = jtString) then
+    for V := Low(TKeepAwake) to High(TKeepAwake) do
+      if KeepAwakeNames[V] = Data.AsString then
+        Exit(V);
+end;
+
+function KeepAwakeSetOf(Data: TJSONData): TKeepAwakeSet;
+var
+  I: Integer;
+  V: TKeepAwake;
+begin
+  Result := [];
+  if (Data = nil) or (Data.JSONType <> jtArray) then
+    Exit;
+  for I := 0 to TJSONArray(Data).Count - 1 do
+    for V := Low(TKeepAwake) to High(TKeepAwake) do
+      if KeepAwakeNames[V] = TJSONArray(Data).Strings[I] then
+        Include(Result, V);
+end;
+
+function KeepAwakeSetToJSON(const S: TKeepAwakeSet): TJSONData;
+var
+  V: TKeepAwake;
+begin
+  Result := TJSONArray.Create;
+  for V := Low(TKeepAwake) to High(TKeepAwake) do
+    if V in S then
+      TJSONArray(Result).Add(KeepAwakeNames[V]);
+end;
+
+const
+  KeyCodeNames: array[TKeyCode] of string = ('Unidentified', 'KeyA', 'KeyB', 'KeyC', 'KeyD', 'KeyE', 'KeyF', 'KeyG', 'KeyH', 'KeyI', 'KeyJ', 'KeyK', 'KeyL', 'KeyM', 'KeyN', 'KeyO', 'KeyP', 'KeyQ', 'KeyR', 'KeyS', 'KeyT', 'KeyU', 'KeyV', 'KeyW', 'KeyX', 'KeyY', 'KeyZ', 'Digit0', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Numpad0', 'Numpad1', 'Numpad2', 'Numpad3', 'Numpad4', 'Numpad5', 'Numpad6', 'Numpad7', 'Numpad8', 'Numpad9', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12', 'F13', 'F14', 'F15', 'F16', 'F17', 'F18', 'F19', 'F20', 'F21', 'F22', 'F23', 'F24', 'F25', 'F26', 'F27', 'F28', 'F29', 'F30', 'F31', 'F32', 'F33', 'F34', 'F35', 'Lang1', 'Lang2', 'Lang3', 'Lang4', 'Lang5', 'Backquote', 'Backslash', 'BracketLeft', 'BracketRight', 'Comma', 'Equal', 'IntlBackslash', 'IntlRo', 'IntlYen', 'Minus', 'Period', 'Quote', 'Semicolon', 'Slash', 'AltLeft', 'AltRight', 'Backspace', 'CapsLock', 'ContextMenu', 'ControlLeft', 'ControlRight', 'Enter', 'MetaLeft', 'MetaRight', 'ShiftLeft', 'ShiftRight', 'Space', 'Tab', 'Convert', 'KanaMode', 'NonConvert', 'Delete', 'End', 'Help', 'Home', 'Insert', 'PageDown', 'PageUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'NumLock', 'NumpadAdd', 'NumpadComma', 'NumpadDecimal', 'NumpadDivide', 'NumpadEnter', 'NumpadEqual', 'NumpadMultiply', 'NumpadSubtract', 'Escape', 'Fn', 'PrintScreen', 'ScrollLock', 'Pause', 'AudioVolumeDown', 'AudioVolumeMute', 'AudioVolumeUp', 'MediaPlayPause', 'MediaSelect', 'MediaStop', 'MediaTrackNext', 'MediaTrackPrevious', 'BrowserBack', 'BrowserFavorites', 'BrowserForward', 'BrowserHome', 'BrowserRefresh', 'BrowserSearch', 'BrowserStop', 'LaunchApp1', 'LaunchApp2', 'LaunchMail', 'Power', 'Sleep', 'WakeUp', 'NumpadBackspace', 'NumpadClear', 'NumpadClearEntry', 'NumpadHash', 'NumpadMemoryAdd', 'NumpadMemoryClear', 'NumpadMemoryRecall', 'NumpadMemoryStore', 'NumpadMemorySubtract', 'NumpadParenLeft', 'NumpadParenRight', 'NumpadStar', 'FnLock', 'Hiragana', 'Katakana', 'Again', 'Copy', 'Cut', 'Find', 'Open', 'Paste', 'Props', 'Select', 'Undo', 'Resume', 'Suspend');
+
+function KeyCodeOf(Data: TJSONData): TKeyCode;
+var
+  V: TKeyCode;
+begin
+  Result := Low(TKeyCode);
+  if (Data <> nil) and (Data.JSONType = jtString) then
+    for V := Low(TKeyCode) to High(TKeyCode) do
+      if KeyCodeNames[V] = Data.AsString then
+        Exit(V);
+end;
+
+function KeyCodeSetOf(Data: TJSONData): TKeyCodeSet;
+var
+  I: Integer;
+  V: TKeyCode;
+begin
+  Result := [];
+  if (Data = nil) or (Data.JSONType <> jtArray) then
+    Exit;
+  for I := 0 to TJSONArray(Data).Count - 1 do
+    for V := Low(TKeyCode) to High(TKeyCode) do
+      if KeyCodeNames[V] = TJSONArray(Data).Strings[I] then
+        Include(Result, V);
+end;
+
+function KeyCodeSetToJSON(const S: TKeyCodeSet): TJSONData;
+var
+  V: TKeyCode;
+begin
+  Result := TJSONArray.Create;
+  for V := Low(TKeyCode) to High(TKeyCode) do
+    if V in S then
+      TJSONArray(Result).Add(KeyCodeNames[V]);
 end;
 
 const
@@ -5546,6 +6511,44 @@ begin
   for V := Low(TSelfAlign) to High(TSelfAlign) do
     if V in S then
       TJSONArray(Result).Add(SelfAlignNames[V]);
+end;
+
+const
+  ServerQueryKindNames: array[TServerQueryKind] of string = ('filter', 'sort', 'locate');
+
+function ServerQueryKindOf(Data: TJSONData): TServerQueryKind;
+var
+  V: TServerQueryKind;
+begin
+  Result := Low(TServerQueryKind);
+  if (Data <> nil) and (Data.JSONType = jtString) then
+    for V := Low(TServerQueryKind) to High(TServerQueryKind) do
+      if ServerQueryKindNames[V] = Data.AsString then
+        Exit(V);
+end;
+
+function ServerQueryKindSetOf(Data: TJSONData): TServerQueryKindSet;
+var
+  I: Integer;
+  V: TServerQueryKind;
+begin
+  Result := [];
+  if (Data = nil) or (Data.JSONType <> jtArray) then
+    Exit;
+  for I := 0 to TJSONArray(Data).Count - 1 do
+    for V := Low(TServerQueryKind) to High(TServerQueryKind) do
+      if ServerQueryKindNames[V] = TJSONArray(Data).Strings[I] then
+        Include(Result, V);
+end;
+
+function ServerQueryKindSetToJSON(const S: TServerQueryKindSet): TJSONData;
+var
+  V: TServerQueryKind;
+begin
+  Result := TJSONArray.Create;
+  for V := Low(TServerQueryKind) to High(TServerQueryKind) do
+    if V in S then
+      TJSONArray(Result).Add(ServerQueryKindNames[V]);
 end;
 
 const
@@ -6046,6 +7049,108 @@ begin
     Result.Add(A[I]);
 end;
 
+function ChartClickFromJSON(Data: TJSONData): TChartClick;
+var
+  O: TJSONObject;
+begin
+  Result := Default(TChartClick);
+  if (Data = nil) or (Data.JSONType <> jtObject) then
+    Exit;
+  O := TJSONObject(Data);
+  Result.Series := O.Get('series', Int64(0));
+  Result.Index := O.Get('index', Int64(0));
+  Result.SeriesName := O.Get('series_name', '');
+  Result.&Label := O.Get('label', '');
+  Result.Value := O.Get('value', Double(0));
+end;
+
+function ChartClickToJSON(const R: TChartClick): TJSONObject;
+begin
+  Result := TJSONObject.Create;
+  Result.Add('series', R.Series);
+  Result.Add('index', R.Index);
+  Result.Add('series_name', R.SeriesName);
+  Result.Add('label', R.&Label);
+  Result.Add('value', R.Value);
+end;
+
+function ChartClickListFromJSON(Data: TJSONData): TChartClickArray;
+var
+  I: Integer;
+begin
+  Result := nil;
+  if (Data = nil) or (Data.JSONType <> jtArray) then
+    Exit;
+  SetLength(Result, Data.Count);
+  for I := 0 to Data.Count - 1 do
+    Result[I] := ChartClickFromJSON(Data.Items[I]);
+end;
+
+function ChartClickListToJSON(const A: array of TChartClick): TJSONArray;
+var
+  I: Integer;
+begin
+  Result := TJSONArray.Create;
+  for I := 0 to High(A) do
+    Result.Add(ChartClickToJSON(A[I]));
+end;
+
+function ChartClickText(const R: TChartClick): TJSONData;
+var
+  J: TJSONObject;
+begin
+  J := ChartClickToJSON(R);
+  try
+    Result := TJSONString.Create(J.AsJSON);
+  finally
+    J.Free;
+  end;
+end;
+
+function ChartClickListText(const A: TChartClickArray): TJSONData;
+var
+  J: TJSONArray;
+begin
+  J := ChartClickListToJSON(A);
+  try
+    Result := TJSONString.Create(J.AsJSON);
+  finally
+    J.Free;
+  end;
+end;
+
+function ChartClickFromText(Data: TJSONData): TChartClick;
+var
+  J: TJSONData;
+begin
+  try
+    J := GetJSON(AsText(Data));
+  except
+    J := nil;
+  end;
+  try
+    Result := ChartClickFromJSON(J);
+  finally
+    J.Free;
+  end;
+end;
+
+function ChartClickListFromText(Data: TJSONData): TChartClickArray;
+var
+  J: TJSONData;
+begin
+  try
+    J := GetJSON(AsText(Data));
+  except
+    J := nil;
+  end;
+  try
+    Result := ChartClickListFromJSON(J);
+  finally
+    J.Free;
+  end;
+end;
+
 function ChartSeriesFromJSON(Data: TJSONData): TChartSeries;
 var
   O: TJSONObject;
@@ -6174,10 +7279,12 @@ begin
   O := TJSONObject(Data);
   Result.Field := O.Get('field', '');
   Result.Title := O.Get('title', '');
+  Result.Hint := O.Get('hint', '');
   Result.Width := O.Get('width', Double(0));
   Result.ReadOnly := O.Get('read_only', False);
   Result.Color := AylisColorFromJSON(O.Find('color'));
   Result.TextColor := AylisColorFromJSON(O.Find('text_color'));
+  Result.Kind := ColumnSpecKindOf(O.Find('kind'));
 end;
 
 function ColumnSpecToJSON(const R: TColumnSpec): TJSONObject;
@@ -6185,10 +7292,12 @@ begin
   Result := TJSONObject.Create;
   Result.Add('field', R.Field);
   Result.Add('title', R.Title);
+  Result.Add('hint', R.Hint);
   Result.Add('width', R.Width);
   Result.Add('read_only', R.ReadOnly);
   Result.Add('color', AylisColorToJSON(R.Color));
   Result.Add('text_color', AylisColorToJSON(R.TextColor));
+  Result.Add('kind', ColumnSpecKindNames[R.Kind]);
 end;
 
 function ColumnSpecListFromJSON(Data: TJSONData): TColumnSpecArray;
@@ -6263,6 +7372,102 @@ begin
   end;
   try
     Result := ColumnSpecListFromJSON(J);
+  finally
+    J.Free;
+  end;
+end;
+
+function FieldValueFromJSON(Data: TJSONData): TFieldValue;
+var
+  O: TJSONObject;
+begin
+  Result := Default(TFieldValue);
+  if (Data = nil) or (Data.JSONType <> jtObject) then
+    Exit;
+  O := TJSONObject(Data);
+  Result.Field := O.Get('field', '');
+  Result.Value := O.Get('value', '');
+end;
+
+function FieldValueToJSON(const R: TFieldValue): TJSONObject;
+begin
+  Result := TJSONObject.Create;
+  Result.Add('field', R.Field);
+  Result.Add('value', R.Value);
+end;
+
+function FieldValueListFromJSON(Data: TJSONData): TFieldValueArray;
+var
+  I: Integer;
+begin
+  Result := nil;
+  if (Data = nil) or (Data.JSONType <> jtArray) then
+    Exit;
+  SetLength(Result, Data.Count);
+  for I := 0 to Data.Count - 1 do
+    Result[I] := FieldValueFromJSON(Data.Items[I]);
+end;
+
+function FieldValueListToJSON(const A: array of TFieldValue): TJSONArray;
+var
+  I: Integer;
+begin
+  Result := TJSONArray.Create;
+  for I := 0 to High(A) do
+    Result.Add(FieldValueToJSON(A[I]));
+end;
+
+function FieldValueText(const R: TFieldValue): TJSONData;
+var
+  J: TJSONObject;
+begin
+  J := FieldValueToJSON(R);
+  try
+    Result := TJSONString.Create(J.AsJSON);
+  finally
+    J.Free;
+  end;
+end;
+
+function FieldValueListText(const A: TFieldValueArray): TJSONData;
+var
+  J: TJSONArray;
+begin
+  J := FieldValueListToJSON(A);
+  try
+    Result := TJSONString.Create(J.AsJSON);
+  finally
+    J.Free;
+  end;
+end;
+
+function FieldValueFromText(Data: TJSONData): TFieldValue;
+var
+  J: TJSONData;
+begin
+  try
+    J := GetJSON(AsText(Data));
+  except
+    J := nil;
+  end;
+  try
+    Result := FieldValueFromJSON(J);
+  finally
+    J.Free;
+  end;
+end;
+
+function FieldValueListFromText(Data: TJSONData): TFieldValueArray;
+var
+  J: TJSONData;
+begin
+  try
+    J := GetJSON(AsText(Data));
+  except
+    J := nil;
+  end;
+  try
+    Result := FieldValueListFromJSON(J);
   finally
     J.Free;
   end;
@@ -6474,6 +7679,102 @@ begin
   end;
 end;
 
+function GetTextRequestFromJSON(Data: TJSONData): TGetTextRequest;
+var
+  O: TJSONObject;
+begin
+  Result := Default(TGetTextRequest);
+  if (Data = nil) or (Data.JSONType <> jtObject) then
+    Exit;
+  O := TJSONObject(Data);
+  Result.Field := O.Get('field', '');
+  Result.Values := AylisJSONTexts(O.Find('values'));
+end;
+
+function GetTextRequestToJSON(const R: TGetTextRequest): TJSONObject;
+begin
+  Result := TJSONObject.Create;
+  Result.Add('field', R.Field);
+  Result.Add('values', AylisTextsToJSON(R.Values));
+end;
+
+function GetTextRequestListFromJSON(Data: TJSONData): TGetTextRequestArray;
+var
+  I: Integer;
+begin
+  Result := nil;
+  if (Data = nil) or (Data.JSONType <> jtArray) then
+    Exit;
+  SetLength(Result, Data.Count);
+  for I := 0 to Data.Count - 1 do
+    Result[I] := GetTextRequestFromJSON(Data.Items[I]);
+end;
+
+function GetTextRequestListToJSON(const A: array of TGetTextRequest): TJSONArray;
+var
+  I: Integer;
+begin
+  Result := TJSONArray.Create;
+  for I := 0 to High(A) do
+    Result.Add(GetTextRequestToJSON(A[I]));
+end;
+
+function GetTextRequestText(const R: TGetTextRequest): TJSONData;
+var
+  J: TJSONObject;
+begin
+  J := GetTextRequestToJSON(R);
+  try
+    Result := TJSONString.Create(J.AsJSON);
+  finally
+    J.Free;
+  end;
+end;
+
+function GetTextRequestListText(const A: TGetTextRequestArray): TJSONData;
+var
+  J: TJSONArray;
+begin
+  J := GetTextRequestListToJSON(A);
+  try
+    Result := TJSONString.Create(J.AsJSON);
+  finally
+    J.Free;
+  end;
+end;
+
+function GetTextRequestFromText(Data: TJSONData): TGetTextRequest;
+var
+  J: TJSONData;
+begin
+  try
+    J := GetJSON(AsText(Data));
+  except
+    J := nil;
+  end;
+  try
+    Result := GetTextRequestFromJSON(J);
+  finally
+    J.Free;
+  end;
+end;
+
+function GetTextRequestListFromText(Data: TJSONData): TGetTextRequestArray;
+var
+  J: TJSONData;
+begin
+  try
+    J := GetJSON(AsText(Data));
+  except
+    J := nil;
+  end;
+  try
+    Result := GetTextRequestListFromJSON(J);
+  finally
+    J.Free;
+  end;
+end;
+
 function GridTotalFromJSON(Data: TJSONData): TGridTotal;
 var
   O: TJSONObject;
@@ -6678,6 +7979,14 @@ begin
   Result.Ctrl := O.Get('ctrl', False);
   Result.Shift := O.Get('shift', False);
   Result.Alt := O.Get('alt', False);
+  Result.Meta := O.Get('meta', False);
+  Result.CapsLock := O.Get('caps_lock', False);
+  Result.NumLock := O.Get('num_lock', False);
+  Result.ScrollLock := O.Get('scroll_lock', False);
+  Result.Code := KeyCodeOf(O.Find('code'));
+  Result.Scancode := O.Get('scancode', Int64(0));
+  Result.Form := O.Get('form', '');
+  Result.FormId := O.Get('form_id', Int64(0));
 end;
 
 function KeyEventToJSON(const R: TKeyEvent): TJSONObject;
@@ -6687,6 +7996,14 @@ begin
   Result.Add('ctrl', R.Ctrl);
   Result.Add('shift', R.Shift);
   Result.Add('alt', R.Alt);
+  Result.Add('meta', R.Meta);
+  Result.Add('caps_lock', R.CapsLock);
+  Result.Add('num_lock', R.NumLock);
+  Result.Add('scroll_lock', R.ScrollLock);
+  Result.Add('code', KeyCodeNames[R.Code]);
+  Result.Add('scancode', R.Scancode);
+  Result.Add('form', R.Form);
+  Result.Add('form_id', R.FormId);
 end;
 
 function KeyEventListFromJSON(Data: TJSONData): TKeyEventArray;
@@ -6761,6 +8078,100 @@ begin
   end;
   try
     Result := KeyEventListFromJSON(J);
+  finally
+    J.Free;
+  end;
+end;
+
+function MasterChangeFromJSON(Data: TJSONData): TMasterChange;
+var
+  O: TJSONObject;
+begin
+  Result := Default(TMasterChange);
+  if (Data = nil) or (Data.JSONType <> jtObject) then
+    Exit;
+  O := TJSONObject(Data);
+  Result.Values := FieldValueListFromJSON(O.Find('values'));
+end;
+
+function MasterChangeToJSON(const R: TMasterChange): TJSONObject;
+begin
+  Result := TJSONObject.Create;
+  Result.Add('values', FieldValueListToJSON(R.Values));
+end;
+
+function MasterChangeListFromJSON(Data: TJSONData): TMasterChangeArray;
+var
+  I: Integer;
+begin
+  Result := nil;
+  if (Data = nil) or (Data.JSONType <> jtArray) then
+    Exit;
+  SetLength(Result, Data.Count);
+  for I := 0 to Data.Count - 1 do
+    Result[I] := MasterChangeFromJSON(Data.Items[I]);
+end;
+
+function MasterChangeListToJSON(const A: array of TMasterChange): TJSONArray;
+var
+  I: Integer;
+begin
+  Result := TJSONArray.Create;
+  for I := 0 to High(A) do
+    Result.Add(MasterChangeToJSON(A[I]));
+end;
+
+function MasterChangeText(const R: TMasterChange): TJSONData;
+var
+  J: TJSONObject;
+begin
+  J := MasterChangeToJSON(R);
+  try
+    Result := TJSONString.Create(J.AsJSON);
+  finally
+    J.Free;
+  end;
+end;
+
+function MasterChangeListText(const A: TMasterChangeArray): TJSONData;
+var
+  J: TJSONArray;
+begin
+  J := MasterChangeListToJSON(A);
+  try
+    Result := TJSONString.Create(J.AsJSON);
+  finally
+    J.Free;
+  end;
+end;
+
+function MasterChangeFromText(Data: TJSONData): TMasterChange;
+var
+  J: TJSONData;
+begin
+  try
+    J := GetJSON(AsText(Data));
+  except
+    J := nil;
+  end;
+  try
+    Result := MasterChangeFromJSON(J);
+  finally
+    J.Free;
+  end;
+end;
+
+function MasterChangeListFromText(Data: TJSONData): TMasterChangeArray;
+var
+  J: TJSONData;
+begin
+  try
+    J := GetJSON(AsText(Data));
+  except
+    J := nil;
+  end;
+  try
+    Result := MasterChangeListFromJSON(J);
   finally
     J.Free;
   end;
@@ -6962,6 +8373,206 @@ begin
   end;
 end;
 
+function ServerQueryFromJSON(Data: TJSONData): TServerQuery;
+var
+  O: TJSONObject;
+begin
+  Result := Default(TServerQuery);
+  if (Data = nil) or (Data.JSONType <> jtObject) then
+    Exit;
+  O := TJSONObject(Data);
+  Result.Kind := ServerQueryKindOf(O.Find('kind'));
+  Result.Index := O.Get('index', '');
+  Result.Filter := O.Get('filter', '');
+  Result.Loaded := O.Get('loaded', Int64(0));
+  Result.Field := O.Get('field', '');
+  Result.Value := O.Get('value', '');
+end;
+
+function ServerQueryToJSON(const R: TServerQuery): TJSONObject;
+begin
+  Result := TJSONObject.Create;
+  Result.Add('kind', ServerQueryKindNames[R.Kind]);
+  Result.Add('index', R.Index);
+  Result.Add('filter', R.Filter);
+  Result.Add('loaded', R.Loaded);
+  Result.Add('field', R.Field);
+  Result.Add('value', R.Value);
+end;
+
+function ServerQueryListFromJSON(Data: TJSONData): TServerQueryArray;
+var
+  I: Integer;
+begin
+  Result := nil;
+  if (Data = nil) or (Data.JSONType <> jtArray) then
+    Exit;
+  SetLength(Result, Data.Count);
+  for I := 0 to Data.Count - 1 do
+    Result[I] := ServerQueryFromJSON(Data.Items[I]);
+end;
+
+function ServerQueryListToJSON(const A: array of TServerQuery): TJSONArray;
+var
+  I: Integer;
+begin
+  Result := TJSONArray.Create;
+  for I := 0 to High(A) do
+    Result.Add(ServerQueryToJSON(A[I]));
+end;
+
+function ServerQueryText(const R: TServerQuery): TJSONData;
+var
+  J: TJSONObject;
+begin
+  J := ServerQueryToJSON(R);
+  try
+    Result := TJSONString.Create(J.AsJSON);
+  finally
+    J.Free;
+  end;
+end;
+
+function ServerQueryListText(const A: TServerQueryArray): TJSONData;
+var
+  J: TJSONArray;
+begin
+  J := ServerQueryListToJSON(A);
+  try
+    Result := TJSONString.Create(J.AsJSON);
+  finally
+    J.Free;
+  end;
+end;
+
+function ServerQueryFromText(Data: TJSONData): TServerQuery;
+var
+  J: TJSONData;
+begin
+  try
+    J := GetJSON(AsText(Data));
+  except
+    J := nil;
+  end;
+  try
+    Result := ServerQueryFromJSON(J);
+  finally
+    J.Free;
+  end;
+end;
+
+function ServerQueryListFromText(Data: TJSONData): TServerQueryArray;
+var
+  J: TJSONData;
+begin
+  try
+    J := GetJSON(AsText(Data));
+  except
+    J := nil;
+  end;
+  try
+    Result := ServerQueryListFromJSON(J);
+  finally
+    J.Free;
+  end;
+end;
+
+function SetTextRequestFromJSON(Data: TJSONData): TSetTextRequest;
+var
+  O: TJSONObject;
+begin
+  Result := Default(TSetTextRequest);
+  if (Data = nil) or (Data.JSONType <> jtObject) then
+    Exit;
+  O := TJSONObject(Data);
+  Result.Field := O.Get('field', '');
+  Result.Text := O.Get('text', '');
+end;
+
+function SetTextRequestToJSON(const R: TSetTextRequest): TJSONObject;
+begin
+  Result := TJSONObject.Create;
+  Result.Add('field', R.Field);
+  Result.Add('text', R.Text);
+end;
+
+function SetTextRequestListFromJSON(Data: TJSONData): TSetTextRequestArray;
+var
+  I: Integer;
+begin
+  Result := nil;
+  if (Data = nil) or (Data.JSONType <> jtArray) then
+    Exit;
+  SetLength(Result, Data.Count);
+  for I := 0 to Data.Count - 1 do
+    Result[I] := SetTextRequestFromJSON(Data.Items[I]);
+end;
+
+function SetTextRequestListToJSON(const A: array of TSetTextRequest): TJSONArray;
+var
+  I: Integer;
+begin
+  Result := TJSONArray.Create;
+  for I := 0 to High(A) do
+    Result.Add(SetTextRequestToJSON(A[I]));
+end;
+
+function SetTextRequestText(const R: TSetTextRequest): TJSONData;
+var
+  J: TJSONObject;
+begin
+  J := SetTextRequestToJSON(R);
+  try
+    Result := TJSONString.Create(J.AsJSON);
+  finally
+    J.Free;
+  end;
+end;
+
+function SetTextRequestListText(const A: TSetTextRequestArray): TJSONData;
+var
+  J: TJSONArray;
+begin
+  J := SetTextRequestListToJSON(A);
+  try
+    Result := TJSONString.Create(J.AsJSON);
+  finally
+    J.Free;
+  end;
+end;
+
+function SetTextRequestFromText(Data: TJSONData): TSetTextRequest;
+var
+  J: TJSONData;
+begin
+  try
+    J := GetJSON(AsText(Data));
+  except
+    J := nil;
+  end;
+  try
+    Result := SetTextRequestFromJSON(J);
+  finally
+    J.Free;
+  end;
+end;
+
+function SetTextRequestListFromText(Data: TJSONData): TSetTextRequestArray;
+var
+  J: TJSONData;
+begin
+  try
+    J := GetJSON(AsText(Data));
+  except
+    J := nil;
+  end;
+  try
+    Result := SetTextRequestListFromJSON(J);
+  finally
+    J.Free;
+  end;
+end;
+
 function SwipeEventFromJSON(Data: TJSONData): TSwipeEvent;
 var
   O: TJSONObject;
@@ -7063,6 +8674,106 @@ begin
   end;
   try
     Result := SwipeEventListFromJSON(J);
+  finally
+    J.Free;
+  end;
+end;
+
+function TopmostLostFromJSON(Data: TJSONData): TTopmostLost;
+var
+  O: TJSONObject;
+begin
+  Result := Default(TTopmostLost);
+  if (Data = nil) or (Data.JSONType <> jtObject) then
+    Exit;
+  O := TJSONObject(Data);
+  Result.Process := O.Get('process', '');
+  Result.WindowClass := O.Get('window_class', '');
+  Result.Title := O.Get('title', '');
+  Result.System := O.Get('system', False);
+end;
+
+function TopmostLostToJSON(const R: TTopmostLost): TJSONObject;
+begin
+  Result := TJSONObject.Create;
+  Result.Add('process', R.Process);
+  Result.Add('window_class', R.WindowClass);
+  Result.Add('title', R.Title);
+  Result.Add('system', R.System);
+end;
+
+function TopmostLostListFromJSON(Data: TJSONData): TTopmostLostArray;
+var
+  I: Integer;
+begin
+  Result := nil;
+  if (Data = nil) or (Data.JSONType <> jtArray) then
+    Exit;
+  SetLength(Result, Data.Count);
+  for I := 0 to Data.Count - 1 do
+    Result[I] := TopmostLostFromJSON(Data.Items[I]);
+end;
+
+function TopmostLostListToJSON(const A: array of TTopmostLost): TJSONArray;
+var
+  I: Integer;
+begin
+  Result := TJSONArray.Create;
+  for I := 0 to High(A) do
+    Result.Add(TopmostLostToJSON(A[I]));
+end;
+
+function TopmostLostText(const R: TTopmostLost): TJSONData;
+var
+  J: TJSONObject;
+begin
+  J := TopmostLostToJSON(R);
+  try
+    Result := TJSONString.Create(J.AsJSON);
+  finally
+    J.Free;
+  end;
+end;
+
+function TopmostLostListText(const A: TTopmostLostArray): TJSONData;
+var
+  J: TJSONArray;
+begin
+  J := TopmostLostListToJSON(A);
+  try
+    Result := TJSONString.Create(J.AsJSON);
+  finally
+    J.Free;
+  end;
+end;
+
+function TopmostLostFromText(Data: TJSONData): TTopmostLost;
+var
+  J: TJSONData;
+begin
+  try
+    J := GetJSON(AsText(Data));
+  except
+    J := nil;
+  end;
+  try
+    Result := TopmostLostFromJSON(J);
+  finally
+    J.Free;
+  end;
+end;
+
+function TopmostLostListFromText(Data: TJSONData): TTopmostLostArray;
+var
+  J: TJSONData;
+begin
+  try
+    J := GetJSON(AsText(Data));
+  except
+    J := nil;
+  end;
+  try
+    Result := TopmostLostListFromJSON(J);
   finally
     J.Free;
   end;
@@ -7723,6 +9434,66 @@ begin
   SetProp('slice_labels', TJSONString.Create(Value));
 end;
 
+function TDBChart.GetSync: TAylisComponent;
+begin
+  Result := GetRef('sync');
+end;
+
+procedure TDBChart.SetSync(Value: TAylisComponent);
+begin
+  SetRef('sync', Value);
+end;
+
+function TDBChart.GetHighlightIndex: Int64;
+begin
+  Result := GetProp('highlight_index').AsInt64;
+end;
+
+procedure TDBChart.SetHighlightIndex(Value: Int64);
+begin
+  SetProp('highlight_index', TJSONInt64Number.Create(Value));
+end;
+
+function TDBChart.GetBorderWidth: Double;
+begin
+  Result := GetProp('border_width').AsFloat;
+end;
+
+procedure TDBChart.SetBorderWidth(Value: Double);
+begin
+  SetProp('border_width', TJSONFloatNumber.Create(Value));
+end;
+
+function TDBChart.GetSelectRange: Boolean;
+begin
+  Result := GetProp('select_range').AsBoolean;
+end;
+
+procedure TDBChart.SetSelectRange(Value: Boolean);
+begin
+  SetProp('select_range', TJSONBoolean.Create(Value));
+end;
+
+function TDBChart.GetOnHover: string;
+begin
+  Result := AsText(GetProp('on_hover'));
+end;
+
+procedure TDBChart.SetOnHover(Value: string);
+begin
+  SetProp('on_hover', TJSONString.Create(Value));
+end;
+
+function TDBChart.GetOnClick: string;
+begin
+  Result := AsText(GetProp('on_click'));
+end;
+
+procedure TDBChart.SetOnClick(Value: string);
+begin
+  SetProp('on_click', TJSONString.Create(Value));
+end;
+
 function TDBChart.GetLeft: Double;
 begin
   Result := GetProp('left').AsFloat;
@@ -7911,6 +9682,36 @@ end;
 procedure TDBChart.SetAcceptsDrops(Value: Boolean);
 begin
   SetProp('accepts_drops', TJSONBoolean.Create(Value));
+end;
+
+function TDBChart.GetDropOutline: Boolean;
+begin
+  Result := GetProp('drop_outline').AsBoolean;
+end;
+
+procedure TDBChart.SetDropOutline(Value: Boolean);
+begin
+  SetProp('drop_outline', TJSONBoolean.Create(Value));
+end;
+
+function TDBChart.GetAcceptsFiles: Boolean;
+begin
+  Result := GetProp('accepts_files').AsBoolean;
+end;
+
+procedure TDBChart.SetAcceptsFiles(Value: Boolean);
+begin
+  SetProp('accepts_files', TJSONBoolean.Create(Value));
+end;
+
+function TDBChart.GetCapturesZoomWheel: Boolean;
+begin
+  Result := GetProp('captures_zoom_wheel').AsBoolean;
+end;
+
+procedure TDBChart.SetCapturesZoomWheel(Value: Boolean);
+begin
+  SetProp('captures_zoom_wheel', TJSONBoolean.Create(Value));
 end;
 
 function TDBChart.GetDragData: string;
@@ -8111,6 +9912,16 @@ end;
 procedure TDBChart.SetAutoSize(Value: Boolean);
 begin
   SetProp('auto_size', TJSONBoolean.Create(Value));
+end;
+
+function TDBChart.GetAutoWidth: Boolean;
+begin
+  Result := GetProp('auto_width').AsBoolean;
+end;
+
+procedure TDBChart.SetAutoWidth(Value: Boolean);
+begin
+  SetProp('auto_width', TJSONBoolean.Create(Value));
 end;
 
 function TDBChart.GetColumnSpan: Int64;
@@ -8373,14 +10184,24 @@ begin
   SetRef('popup_menu', Value);
 end;
 
-function TDBChart.GetOnClick: string;
+function TDBChart.GetHoverCard: TAylisComponent;
 begin
-  Result := AsText(GetProp('on_click'));
+  Result := GetRef('hover_card');
 end;
 
-procedure TDBChart.SetOnClick(Value: string);
+procedure TDBChart.SetHoverCard(Value: TAylisComponent);
 begin
-  SetProp('on_click', TJSONString.Create(Value));
+  SetRef('hover_card', Value);
+end;
+
+function TDBChart.GetHoverDelay: Double;
+begin
+  Result := GetProp('hover_delay').AsFloat;
+end;
+
+procedure TDBChart.SetHoverDelay(Value: Double);
+begin
+  SetProp('hover_delay', TJSONFloatNumber.Create(Value));
 end;
 
 function TDBChart.GetOnDblClick: string;
@@ -8563,6 +10384,56 @@ begin
   SetProp('on_drag_end', TJSONString.Create(Value));
 end;
 
+function TDBChart.GetOnFilesEnter: string;
+begin
+  Result := AsText(GetProp('on_files_enter'));
+end;
+
+procedure TDBChart.SetOnFilesEnter(Value: string);
+begin
+  SetProp('on_files_enter', TJSONString.Create(Value));
+end;
+
+function TDBChart.GetOnFilesOver: string;
+begin
+  Result := AsText(GetProp('on_files_over'));
+end;
+
+procedure TDBChart.SetOnFilesOver(Value: string);
+begin
+  SetProp('on_files_over', TJSONString.Create(Value));
+end;
+
+function TDBChart.GetOnFilesLeave: string;
+begin
+  Result := AsText(GetProp('on_files_leave'));
+end;
+
+procedure TDBChart.SetOnFilesLeave(Value: string);
+begin
+  SetProp('on_files_leave', TJSONString.Create(Value));
+end;
+
+function TDBChart.GetOnFilesDrop: string;
+begin
+  Result := AsText(GetProp('on_files_drop'));
+end;
+
+procedure TDBChart.SetOnFilesDrop(Value: string);
+begin
+  SetProp('on_files_drop', TJSONString.Create(Value));
+end;
+
+function TDBChart.ContentHeight(AWidth: Double): Double;
+begin
+  Result := Aylis.Call('invoke', TJSONObject.Create(['target', Id, 'method', 'content_height', 'args', TJSONArray.Create([AWidth])])).AsFloat;
+end;
+
+procedure TDBChart.BeginDragFiles(APaths: TStringArray);
+begin
+  Aylis.Send('invoke', TJSONObject.Create(['target', Id, 'method', 'begin_drag_files', 'args', TJSONArray.Create([ListText(APaths)])]));
+end;
+
 function TDataGrid.GetOverscroll: TOverscroll;
 begin
   Result := OverscrollOf(GetProp('overscroll'));
@@ -8581,6 +10452,16 @@ end;
 procedure TDataGrid.SetDataSource(Value: TAylisComponent);
 begin
   SetRef('data_source', Value);
+end;
+
+function TDataGrid.GetImages: TAylisComponent;
+begin
+  Result := GetRef('images');
+end;
+
+procedure TDataGrid.SetImages(Value: TAylisComponent);
+begin
+  SetRef('images', Value);
 end;
 
 function TDataGrid.GetColumns: TColumnSpecArray;
@@ -8721,6 +10602,26 @@ end;
 procedure TDataGrid.SetHorizontalWheel(Value: THorizontalWheel);
 begin
   SetProp('horizontal_wheel', TJSONString.Create(HorizontalWheelNames[Value]));
+end;
+
+function TDataGrid.GetEmptyText: string;
+begin
+  Result := AsText(GetProp('empty_text'));
+end;
+
+procedure TDataGrid.SetEmptyText(Value: string);
+begin
+  SetProp('empty_text', TJSONString.Create(Value));
+end;
+
+function TDataGrid.GetFrame: Boolean;
+begin
+  Result := GetProp('frame').AsBoolean;
+end;
+
+procedure TDataGrid.SetFrame(Value: Boolean);
+begin
+  SetProp('frame', TJSONBoolean.Create(Value));
 end;
 
 function TDataGrid.GetOnError: string;
@@ -8973,6 +10874,36 @@ begin
   SetProp('accepts_drops', TJSONBoolean.Create(Value));
 end;
 
+function TDataGrid.GetDropOutline: Boolean;
+begin
+  Result := GetProp('drop_outline').AsBoolean;
+end;
+
+procedure TDataGrid.SetDropOutline(Value: Boolean);
+begin
+  SetProp('drop_outline', TJSONBoolean.Create(Value));
+end;
+
+function TDataGrid.GetAcceptsFiles: Boolean;
+begin
+  Result := GetProp('accepts_files').AsBoolean;
+end;
+
+procedure TDataGrid.SetAcceptsFiles(Value: Boolean);
+begin
+  SetProp('accepts_files', TJSONBoolean.Create(Value));
+end;
+
+function TDataGrid.GetCapturesZoomWheel: Boolean;
+begin
+  Result := GetProp('captures_zoom_wheel').AsBoolean;
+end;
+
+procedure TDataGrid.SetCapturesZoomWheel(Value: Boolean);
+begin
+  SetProp('captures_zoom_wheel', TJSONBoolean.Create(Value));
+end;
+
 function TDataGrid.GetDragData: string;
 begin
   Result := AsText(GetProp('drag_data'));
@@ -9171,6 +11102,16 @@ end;
 procedure TDataGrid.SetAutoSize(Value: Boolean);
 begin
   SetProp('auto_size', TJSONBoolean.Create(Value));
+end;
+
+function TDataGrid.GetAutoWidth: Boolean;
+begin
+  Result := GetProp('auto_width').AsBoolean;
+end;
+
+procedure TDataGrid.SetAutoWidth(Value: Boolean);
+begin
+  SetProp('auto_width', TJSONBoolean.Create(Value));
 end;
 
 function TDataGrid.GetColumnSpan: Int64;
@@ -9433,6 +11374,26 @@ begin
   SetRef('popup_menu', Value);
 end;
 
+function TDataGrid.GetHoverCard: TAylisComponent;
+begin
+  Result := GetRef('hover_card');
+end;
+
+procedure TDataGrid.SetHoverCard(Value: TAylisComponent);
+begin
+  SetRef('hover_card', Value);
+end;
+
+function TDataGrid.GetHoverDelay: Double;
+begin
+  Result := GetProp('hover_delay').AsFloat;
+end;
+
+procedure TDataGrid.SetHoverDelay(Value: Double);
+begin
+  SetProp('hover_delay', TJSONFloatNumber.Create(Value));
+end;
+
 function TDataGrid.GetOnClick: string;
 begin
   Result := AsText(GetProp('on_click'));
@@ -9623,9 +11584,69 @@ begin
   SetProp('on_drag_end', TJSONString.Create(Value));
 end;
 
+function TDataGrid.GetOnFilesEnter: string;
+begin
+  Result := AsText(GetProp('on_files_enter'));
+end;
+
+procedure TDataGrid.SetOnFilesEnter(Value: string);
+begin
+  SetProp('on_files_enter', TJSONString.Create(Value));
+end;
+
+function TDataGrid.GetOnFilesOver: string;
+begin
+  Result := AsText(GetProp('on_files_over'));
+end;
+
+procedure TDataGrid.SetOnFilesOver(Value: string);
+begin
+  SetProp('on_files_over', TJSONString.Create(Value));
+end;
+
+function TDataGrid.GetOnFilesLeave: string;
+begin
+  Result := AsText(GetProp('on_files_leave'));
+end;
+
+procedure TDataGrid.SetOnFilesLeave(Value: string);
+begin
+  SetProp('on_files_leave', TJSONString.Create(Value));
+end;
+
+function TDataGrid.GetOnFilesDrop: string;
+begin
+  Result := AsText(GetProp('on_files_drop'));
+end;
+
+procedure TDataGrid.SetOnFilesDrop(Value: string);
+begin
+  SetProp('on_files_drop', TJSONString.Create(Value));
+end;
+
+function TDataGrid.RowAt(AY: Double): Int64;
+begin
+  Result := Aylis.Call('invoke', TJSONObject.Create(['target', Id, 'method', 'row_at', 'args', TJSONArray.Create([AY])])).AsInt64;
+end;
+
+function TDataGrid.ValueAt(ARow: Int64; AField: string): string;
+begin
+  Result := AsText(Aylis.Call('invoke', TJSONObject.Create(['target', Id, 'method', 'value_at', 'args', TJSONArray.Create([ARow, AField])])));
+end;
+
 procedure TDataGrid.SetFocus;
 begin
   Aylis.Send('focus', TJSONObject.Create(['target', Id]));
+end;
+
+function TDataGrid.ContentHeight(AWidth: Double): Double;
+begin
+  Result := Aylis.Call('invoke', TJSONObject.Create(['target', Id, 'method', 'content_height', 'args', TJSONArray.Create([AWidth])])).AsFloat;
+end;
+
+procedure TDataGrid.BeginDragFiles(APaths: TStringArray);
+begin
+  Aylis.Send('invoke', TJSONObject.Create(['target', Id, 'method', 'begin_drag_files', 'args', TJSONArray.Create([ListText(APaths)])]));
 end;
 
 function TDataSource.GetDataSet: TAylisComponent;
@@ -10108,6 +12129,86 @@ begin
   SetProp('topmost', TJSONBoolean.Create(Value));
 end;
 
+function TForm.GetBottommost: Boolean;
+begin
+  Result := GetProp('bottommost').AsBoolean;
+end;
+
+procedure TForm.SetBottommost(Value: Boolean);
+begin
+  SetProp('bottommost', TJSONBoolean.Create(Value));
+end;
+
+function TForm.GetKeepAwake: TKeepAwake;
+begin
+  Result := KeepAwakeOf(GetProp('keep_awake'));
+end;
+
+procedure TForm.SetKeepAwake(Value: TKeepAwake);
+begin
+  SetProp('keep_awake', TJSONString.Create(KeepAwakeNames[Value]));
+end;
+
+function TForm.GetConfineCursor: TCursorConfine;
+begin
+  Result := CursorConfineOf(GetProp('confine_cursor'));
+end;
+
+procedure TForm.SetConfineCursor(Value: TCursorConfine);
+begin
+  SetProp('confine_cursor', TJSONString.Create(CursorConfineNames[Value]));
+end;
+
+function TForm.GetWindowOpacity: Double;
+begin
+  Result := GetProp('window_opacity').AsFloat;
+end;
+
+procedure TForm.SetWindowOpacity(Value: Double);
+begin
+  SetProp('window_opacity', TJSONFloatNumber.Create(Value));
+end;
+
+function TForm.GetFullScreenMode: TFullScreenMode;
+begin
+  Result := FullScreenModeOf(GetProp('full_screen_mode'));
+end;
+
+procedure TForm.SetFullScreenMode(Value: TFullScreenMode);
+begin
+  SetProp('full_screen_mode', TJSONString.Create(FullScreenModeNames[Value]));
+end;
+
+function TForm.GetVideoWidth: Int64;
+begin
+  Result := GetProp('video_width').AsInt64;
+end;
+
+procedure TForm.SetVideoWidth(Value: Int64);
+begin
+  SetProp('video_width', TJSONInt64Number.Create(Value));
+end;
+
+function TForm.GetVideoHeight: Int64;
+begin
+  Result := GetProp('video_height').AsInt64;
+end;
+
+procedure TForm.SetVideoHeight(Value: Int64);
+begin
+  SetProp('video_height', TJSONInt64Number.Create(Value));
+end;
+
+function TForm.GetVideoRefresh: Double;
+begin
+  Result := GetProp('video_refresh').AsFloat;
+end;
+
+procedure TForm.SetVideoRefresh(Value: Double);
+begin
+  SetProp('video_refresh', TJSONFloatNumber.Create(Value));
+end;
+
 function TForm.GetShowInTaskbar: Boolean;
 begin
   Result := GetProp('show_in_taskbar').AsBoolean;
@@ -10268,6 +12369,26 @@ begin
   SetProp('present', TJSONString.Create(FormPresentNames[Value]));
 end;
 
+function TForm.GetBlendCompositor: TFormBlendCompositor;
+begin
+  Result := FormBlendCompositorOf(GetProp('blend_compositor'));
+end;
+
+procedure TForm.SetBlendCompositor(Value: TFormBlendCompositor);
+begin
+  SetProp('blend_compositor', TJSONString.Create(FormBlendCompositorNames[Value]));
+end;
+
+function TForm.GetColorOutput: TColorOutput;
+begin
+  Result := ColorOutputOf(GetProp('color_output'));
+end;
+
+procedure TForm.SetColorOutput(Value: TColorOutput);
+begin
+  SetProp('color_output', TJSONString.Create(ColorOutputNames[Value]));
+end;
+
 function TForm.GetSpanMonitors: Boolean;
 begin
   Result := GetProp('span_monitors').AsBoolean;
@@ -10328,6 +12449,16 @@ begin
   SetProp('frame_rate', TJSONFloatNumber.Create(Value));
 end;
 
+function TForm.GetMaxPaintRate: Double;
+begin
+  Result := GetProp('max_paint_rate').AsFloat;
+end;
+
+procedure TForm.SetMaxPaintRate(Value: Double);
+begin
+  SetProp('max_paint_rate', TJSONFloatNumber.Create(Value));
+end;
+
 function TForm.GetOrientation: TFormOrientation;
 begin
   Result := FormOrientationOf(GetProp('orientation'));
@@ -10336,6 +12467,26 @@ end;
 procedure TForm.SetOrientation(Value: TFormOrientation);
 begin
   SetProp('orientation', TJSONString.Create(FormOrientationNames[Value]));
+end;
+
+function TForm.GetHost: TAylisComponent;
+begin
+  Result := GetRef('host');
+end;
+
+procedure TForm.SetHost(Value: TAylisComponent);
+begin
+  SetRef('host', Value);
+end;
+
+function TForm.GetDockable: Boolean;
+begin
+  Result := GetProp('dockable').AsBoolean;
+end;
+
+procedure TForm.SetDockable(Value: Boolean);
+begin
+  SetProp('dockable', TJSONBoolean.Create(Value));
 end;
 
 function TForm.GetOnShow: string;
@@ -10426,6 +12577,96 @@ end;
 procedure TForm.SetOnGpuChange(Value: string);
 begin
   SetProp('on_gpu_change', TJSONString.Create(Value));
+end;
+
+function TForm.GetOnDock: string;
+begin
+  Result := AsText(GetProp('on_dock'));
+end;
+
+procedure TForm.SetOnDock(Value: string);
+begin
+  SetProp('on_dock', TJSONString.Create(Value));
+end;
+
+function TForm.GetOnUndock: string;
+begin
+  Result := AsText(GetProp('on_undock'));
+end;
+
+procedure TForm.SetOnUndock(Value: string);
+begin
+  SetProp('on_undock', TJSONString.Create(Value));
+end;
+
+function TForm.GetOnFilesDrop: string;
+begin
+  Result := AsText(GetProp('on_files_drop'));
+end;
+
+procedure TForm.SetOnFilesDrop(Value: string);
+begin
+  SetProp('on_files_drop', TJSONString.Create(Value));
+end;
+
+function TForm.GetOnViewChange: string;
+begin
+  Result := AsText(GetProp('on_view_change'));
+end;
+
+procedure TForm.SetOnViewChange(Value: string);
+begin
+  SetProp('on_view_change', TJSONString.Create(Value));
+end;
+
+function TForm.GetOnTopmostLost: string;
+begin
+  Result := AsText(GetProp('on_topmost_lost'));
+end;
+
+procedure TForm.SetOnTopmostLost(Value: string);
+begin
+  SetProp('on_topmost_lost', TJSONString.Create(Value));
+end;
+
+function TForm.GetOnScaleChange: string;
+begin
+  Result := AsText(GetProp('on_scale_change'));
+end;
+
+procedure TForm.SetOnScaleChange(Value: string);
+begin
+  SetProp('on_scale_change', TJSONString.Create(Value));
+end;
+
+function TForm.GetOnMonitorChange: string;
+begin
+  Result := AsText(GetProp('on_monitor_change'));
+end;
+
+procedure TForm.SetOnMonitorChange(Value: string);
+begin
+  SetProp('on_monitor_change', TJSONString.Create(Value));
+end;
+
+function TForm.GetOnResizeEnd: string;
+begin
+  Result := AsText(GetProp('on_resize_end'));
+end;
+
+procedure TForm.SetOnResizeEnd(Value: string);
+begin
+  SetProp('on_resize_end', TJSONString.Create(Value));
+end;
+
+function TForm.GetOnVisibilityChange: string;
+begin
+  Result := AsText(GetProp('on_visibility_change'));
+end;
+
+procedure TForm.SetOnVisibilityChange(Value: string);
+begin
+  SetProp('on_visibility_change', TJSONString.Create(Value));
 end;
 
 function TForm.GetClientWidth: Double;
@@ -10638,6 +12879,36 @@ begin
   SetProp('accepts_drops', TJSONBoolean.Create(Value));
 end;
 
+function TForm.GetDropOutline: Boolean;
+begin
+  Result := GetProp('drop_outline').AsBoolean;
+end;
+
+procedure TForm.SetDropOutline(Value: Boolean);
+begin
+  SetProp('drop_outline', TJSONBoolean.Create(Value));
+end;
+
+function TForm.GetAcceptsFiles: Boolean;
+begin
+  Result := GetProp('accepts_files').AsBoolean;
+end;
+
+procedure TForm.SetAcceptsFiles(Value: Boolean);
+begin
+  SetProp('accepts_files', TJSONBoolean.Create(Value));
+end;
+
+function TForm.GetCapturesZoomWheel: Boolean;
+begin
+  Result := GetProp('captures_zoom_wheel').AsBoolean;
+end;
+
+procedure TForm.SetCapturesZoomWheel(Value: Boolean);
+begin
+  SetProp('captures_zoom_wheel', TJSONBoolean.Create(Value));
+end;
+
 function TForm.GetDragData: string;
 begin
   Result := AsText(GetProp('drag_data'));
@@ -10836,6 +13107,16 @@ end;
 procedure TForm.SetAutoSize(Value: Boolean);
 begin
   SetProp('auto_size', TJSONBoolean.Create(Value));
+end;
+
+function TForm.GetAutoWidth: Boolean;
+begin
+  Result := GetProp('auto_width').AsBoolean;
+end;
+
+procedure TForm.SetAutoWidth(Value: Boolean);
+begin
+  SetProp('auto_width', TJSONBoolean.Create(Value));
 end;
 
 function TForm.GetColumnSpan: Int64;
@@ -11098,6 +13379,26 @@ begin
   SetRef('popup_menu', Value);
 end;
 
+function TForm.GetHoverCard: TAylisComponent;
+begin
+  Result := GetRef('hover_card');
+end;
+
+procedure TForm.SetHoverCard(Value: TAylisComponent);
+begin
+  SetRef('hover_card', Value);
+end;
+
+function TForm.GetHoverDelay: Double;
+begin
+  Result := GetProp('hover_delay').AsFloat;
+end;
+
+procedure TForm.SetHoverDelay(Value: Double);
+begin
+  SetProp('hover_delay', TJSONFloatNumber.Create(Value));
+end;
+
 function TForm.GetOnClick: string;
 begin
   Result := AsText(GetProp('on_click'));
@@ -11288,9 +13589,79 @@ begin
   SetProp('on_drag_end', TJSONString.Create(Value));
 end;
 
+function TForm.GetOnFilesEnter: string;
+begin
+  Result := AsText(GetProp('on_files_enter'));
+end;
+
+procedure TForm.SetOnFilesEnter(Value: string);
+begin
+  SetProp('on_files_enter', TJSONString.Create(Value));
+end;
+
+function TForm.GetOnFilesOver: string;
+begin
+  Result := AsText(GetProp('on_files_over'));
+end;
+
+procedure TForm.SetOnFilesOver(Value: string);
+begin
+  SetProp('on_files_over', TJSONString.Create(Value));
+end;
+
+function TForm.GetOnFilesLeave: string;
+begin
+  Result := AsText(GetProp('on_files_leave'));
+end;
+
+procedure TForm.SetOnFilesLeave(Value: string);
+begin
+  SetProp('on_files_leave', TJSONString.Create(Value));
+end;
+
 procedure TForm.MoveToMonitor(AMonitor: Int64);
 begin
   Aylis.Send('invoke', TJSONObject.Create(['target', Id, 'method', 'move_to_monitor', 'args', TJSONArray.Create([AMonitor])]));
+end;
+
+procedure TForm.RequestAttention(ACritical: Boolean);
+begin
+  Aylis.Send('invoke', TJSONObject.Create(['target', Id, 'method', 'request_attention', 'args', TJSONArray.Create([ACritical])]));
+end;
+
+procedure TForm.Flash(ACritical: Boolean; ACount: Int64);
+begin
+  Aylis.Send('invoke', TJSONObject.Create(['target', Id, 'method', 'flash', 'args', TJSONArray.Create([ACritical, ACount])]));
+end;
+
+procedure TForm.StopAttention;
+begin
+  Aylis.Send('invoke', TJSONObject.Create(['target', Id, 'method', 'stop_attention', 'args', TJSONArray.Create]));
+end;
+
+procedure TForm.BringToFront;
+begin
+  Aylis.Send('invoke', TJSONObject.Create(['target', Id, 'method', 'bring_to_front', 'args', TJSONArray.Create]));
+end;
+
+procedure TForm.SetActivationToken(AToken: string);
+begin
+  Aylis.Send('invoke', TJSONObject.Create(['target', Id, 'method', 'set_activation_token', 'args', TJSONArray.Create([AToken])]));
+end;
+
+function TForm.WindowScale: Double;
+begin
+  Result := Aylis.Call('invoke', TJSONObject.Create(['target', Id, 'method', 'window_scale', 'args', TJSONArray.Create])).AsFloat;
+end;
+
+function TForm.PointerOver: Boolean;
+begin
+  Result := Aylis.Call('invoke', TJSONObject.Create(['target', Id, 'method', 'pointer_over', 'args', TJSONArray.Create])).AsBoolean;
+end;
+
+procedure TForm.Place(AMonitor: Int64; AX: Int64; AY: Int64; AWidth: Int64; AHeight: Int64; AActivate: Boolean);
+begin
+  Aylis.Send('invoke', TJSONObject.Create(['target', Id, 'method', 'place', 'args', TJSONArray.Create([AMonitor, AX, AY, AWidth, AHeight, AActivate])]));
 end;
 
 function TForm.GpuAdapter: string;
@@ -11303,9 +13674,29 @@ begin
   Result := AsList(Aylis.Call('invoke', TJSONObject.Create(['target', Id, 'method', 'gpu_adapters', 'args', TJSONArray.Create])));
 end;
 
+function TForm.DropX: Double;
+begin
+  Result := Aylis.Call('invoke', TJSONObject.Create(['target', Id, 'method', 'drop_x', 'args', TJSONArray.Create])).AsFloat;
+end;
+
+function TForm.DropY: Double;
+begin
+  Result := Aylis.Call('invoke', TJSONObject.Create(['target', Id, 'method', 'drop_y', 'args', TJSONArray.Create])).AsFloat;
+end;
+
 function TForm.RenderRgba(AX: Double; AY: Double; AWidth: Double; AHeight: Double; AScale: Double): string;
 begin
   Result := AsText(Aylis.Call('invoke', TJSONObject.Create(['target', Id, 'method', 'render_rgba', 'args', TJSONArray.Create([AX, AY, AWidth, AHeight, AScale])])));
+end;
+
+function TForm.ContentHeight(AWidth: Double): Double;
+begin
+  Result := Aylis.Call('invoke', TJSONObject.Create(['target', Id, 'method', 'content_height', 'args', TJSONArray.Create([AWidth])])).AsFloat;
+end;
+
+procedure TForm.BeginDragFiles(APaths: TStringArray);
+begin
+  Aylis.Send('invoke', TJSONObject.Create(['target', Id, 'method', 'begin_drag_files', 'args', TJSONArray.Create([ListText(APaths)])]));
 end;
 
 function TForm.Focused: string;
@@ -11573,6 +13964,36 @@ begin
   SetProp('accepts_drops', TJSONBoolean.Create(Value));
 end;
 
+function TGroupBox.GetDropOutline: Boolean;
+begin
+  Result := GetProp('drop_outline').AsBoolean;
+end;
+
+procedure TGroupBox.SetDropOutline(Value: Boolean);
+begin
+  SetProp('drop_outline', TJSONBoolean.Create(Value));
+end;
+
+function TGroupBox.GetAcceptsFiles: Boolean;
+begin
+  Result := GetProp('accepts_files').AsBoolean;
+end;
+
+procedure TGroupBox.SetAcceptsFiles(Value: Boolean);
+begin
+  SetProp('accepts_files', TJSONBoolean.Create(Value));
+end;
+
+function TGroupBox.GetCapturesZoomWheel: Boolean;
+begin
+  Result := GetProp('captures_zoom_wheel').AsBoolean;
+end;
+
+procedure TGroupBox.SetCapturesZoomWheel(Value: Boolean);
+begin
+  SetProp('captures_zoom_wheel', TJSONBoolean.Create(Value));
+end;
+
 function TGroupBox.GetDragData: string;
 begin
   Result := AsText(GetProp('drag_data'));
@@ -11771,6 +14192,16 @@ end;
 procedure TGroupBox.SetAutoSize(Value: Boolean);
 begin
   SetProp('auto_size', TJSONBoolean.Create(Value));
+end;
+
+function TGroupBox.GetAutoWidth: Boolean;
+begin
+  Result := GetProp('auto_width').AsBoolean;
+end;
+
+procedure TGroupBox.SetAutoWidth(Value: Boolean);
+begin
+  SetProp('auto_width', TJSONBoolean.Create(Value));
 end;
 
 function TGroupBox.GetColumnSpan: Int64;
@@ -12033,6 +14464,26 @@ begin
   SetRef('popup_menu', Value);
 end;
 
+function TGroupBox.GetHoverCard: TAylisComponent;
+begin
+  Result := GetRef('hover_card');
+end;
+
+procedure TGroupBox.SetHoverCard(Value: TAylisComponent);
+begin
+  SetRef('hover_card', Value);
+end;
+
+function TGroupBox.GetHoverDelay: Double;
+begin
+  Result := GetProp('hover_delay').AsFloat;
+end;
+
+procedure TGroupBox.SetHoverDelay(Value: Double);
+begin
+  SetProp('hover_delay', TJSONFloatNumber.Create(Value));
+end;
+
 function TGroupBox.GetOnClick: string;
 begin
   Result := AsText(GetProp('on_click'));
@@ -12223,6 +14674,56 @@ begin
   SetProp('on_drag_end', TJSONString.Create(Value));
 end;
 
+function TGroupBox.GetOnFilesEnter: string;
+begin
+  Result := AsText(GetProp('on_files_enter'));
+end;
+
+procedure TGroupBox.SetOnFilesEnter(Value: string);
+begin
+  SetProp('on_files_enter', TJSONString.Create(Value));
+end;
+
+function TGroupBox.GetOnFilesOver: string;
+begin
+  Result := AsText(GetProp('on_files_over'));
+end;
+
+procedure TGroupBox.SetOnFilesOver(Value: string);
+begin
+  SetProp('on_files_over', TJSONString.Create(Value));
+end;
+
+function TGroupBox.GetOnFilesLeave: string;
+begin
+  Result := AsText(GetProp('on_files_leave'));
+end;
+
+procedure TGroupBox.SetOnFilesLeave(Value: string);
+begin
+  SetProp('on_files_leave', TJSONString.Create(Value));
+end;
+
+function TGroupBox.GetOnFilesDrop: string;
+begin
+  Result := AsText(GetProp('on_files_drop'));
+end;
+
+procedure TGroupBox.SetOnFilesDrop(Value: string);
+begin
+  SetProp('on_files_drop', TJSONString.Create(Value));
+end;
+
+function TGroupBox.ContentHeight(AWidth: Double): Double;
+begin
+  Result := Aylis.Call('invoke', TJSONObject.Create(['target', Id, 'method', 'content_height', 'args', TJSONArray.Create([AWidth])])).AsFloat;
+end;
+
+procedure TGroupBox.BeginDragFiles(APaths: TStringArray);
+begin
+  Aylis.Send('invoke', TJSONObject.Create(['target', Id, 'method', 'begin_drag_files', 'args', TJSONArray.Create([ListText(APaths)])]));
+end;
+
 function TImage.GetImage: string;
 begin
   Result := AsText(GetProp('image'));
@@ -12261,6 +14762,16 @@ end;
 procedure TImage.SetZoomable(Value: Boolean);
 begin
   SetProp('zoomable', TJSONBoolean.Create(Value));
+end;
+
+function TImage.GetAnimate: Boolean;
+begin
+  Result := GetProp('animate').AsBoolean;
+end;
+
+procedure TImage.SetAnimate(Value: Boolean);
+begin
+  SetProp('animate', TJSONBoolean.Create(Value));
 end;
 
 function TImage.GetLeft: Double;
@@ -12451,6 +14962,36 @@ end;
 procedure TImage.SetAcceptsDrops(Value: Boolean);
 begin
   SetProp('accepts_drops', TJSONBoolean.Create(Value));
+end;
+
+function TImage.GetDropOutline: Boolean;
+begin
+  Result := GetProp('drop_outline').AsBoolean;
+end;
+
+procedure TImage.SetDropOutline(Value: Boolean);
+begin
+  SetProp('drop_outline', TJSONBoolean.Create(Value));
+end;
+
+function TImage.GetAcceptsFiles: Boolean;
+begin
+  Result := GetProp('accepts_files').AsBoolean;
+end;
+
+procedure TImage.SetAcceptsFiles(Value: Boolean);
+begin
+  SetProp('accepts_files', TJSONBoolean.Create(Value));
+end;
+
+function TImage.GetCapturesZoomWheel: Boolean;
+begin
+  Result := GetProp('captures_zoom_wheel').AsBoolean;
+end;
+
+procedure TImage.SetCapturesZoomWheel(Value: Boolean);
+begin
+  SetProp('captures_zoom_wheel', TJSONBoolean.Create(Value));
 end;
 
 function TImage.GetDragData: string;
@@ -12651,6 +15192,16 @@ end;
 procedure TImage.SetAutoSize(Value: Boolean);
 begin
   SetProp('auto_size', TJSONBoolean.Create(Value));
+end;
+
+function TImage.GetAutoWidth: Boolean;
+begin
+  Result := GetProp('auto_width').AsBoolean;
+end;
+
+procedure TImage.SetAutoWidth(Value: Boolean);
+begin
+  SetProp('auto_width', TJSONBoolean.Create(Value));
 end;
 
 function TImage.GetColumnSpan: Int64;
@@ -12913,6 +15464,26 @@ begin
   SetRef('popup_menu', Value);
 end;
 
+function TImage.GetHoverCard: TAylisComponent;
+begin
+  Result := GetRef('hover_card');
+end;
+
+procedure TImage.SetHoverCard(Value: TAylisComponent);
+begin
+  SetRef('hover_card', Value);
+end;
+
+function TImage.GetHoverDelay: Double;
+begin
+  Result := GetProp('hover_delay').AsFloat;
+end;
+
+procedure TImage.SetHoverDelay(Value: Double);
+begin
+  SetProp('hover_delay', TJSONFloatNumber.Create(Value));
+end;
+
 function TImage.GetOnClick: string;
 begin
   Result := AsText(GetProp('on_click'));
@@ -13103,6 +15674,71 @@ begin
   SetProp('on_drag_end', TJSONString.Create(Value));
 end;
 
+function TImage.GetOnFilesEnter: string;
+begin
+  Result := AsText(GetProp('on_files_enter'));
+end;
+
+procedure TImage.SetOnFilesEnter(Value: string);
+begin
+  SetProp('on_files_enter', TJSONString.Create(Value));
+end;
+
+function TImage.GetOnFilesOver: string;
+begin
+  Result := AsText(GetProp('on_files_over'));
+end;
+
+procedure TImage.SetOnFilesOver(Value: string);
+begin
+  SetProp('on_files_over', TJSONString.Create(Value));
+end;
+
+function TImage.GetOnFilesLeave: string;
+begin
+  Result := AsText(GetProp('on_files_leave'));
+end;
+
+procedure TImage.SetOnFilesLeave(Value: string);
+begin
+  SetProp('on_files_leave', TJSONString.Create(Value));
+end;
+
+function TImage.GetOnFilesDrop: string;
+begin
+  Result := AsText(GetProp('on_files_drop'));
+end;
+
+procedure TImage.SetOnFilesDrop(Value: string);
+begin
+  SetProp('on_files_drop', TJSONString.Create(Value));
+end;
+
+procedure TImage.SetImageFile(APath: string);
+begin
+  Aylis.Send('invoke', TJSONObject.Create(['target', Id, 'method', 'set_image_file', 'args', TJSONArray.Create([APath])]));
+end;
+
+procedure TImage.SetImageBytes(AData: string);
+begin
+  Aylis.Send('invoke', TJSONObject.Create(['target', Id, 'method', 'set_image_bytes', 'args', TJSONArray.Create([AData])]));
+end;
+
+function TImage.DominantColor: TAylisColor;
+begin
+  Result := AylisColorFromJSON(Aylis.Call('invoke', TJSONObject.Create(['target', Id, 'method', 'dominant_color', 'args', TJSONArray.Create])));
+end;
+
+function TImage.ContentHeight(AWidth: Double): Double;
+begin
+  Result := Aylis.Call('invoke', TJSONObject.Create(['target', Id, 'method', 'content_height', 'args', TJSONArray.Create([AWidth])])).AsFloat;
+end;
+
+procedure TImage.BeginDragFiles(APaths: TStringArray);
+begin
+  Aylis.Send('invoke', TJSONObject.Create(['target', Id, 'method', 'begin_drag_files', 'args', TJSONArray.Create([ListText(APaths)])]));
+end;
+
 function TLabel.GetText: string;
 begin
   Result := AsText(GetProp('text'));
@@ -13183,6 +15819,16 @@ begin
   SetProp('highlight', TJSONString.Create(Value));
 end;
 
+function TLabel.GetHighlightMode: THighlightMode;
+begin
+  Result := HighlightModeOf(GetProp('highlight_mode'));
+end;
+
+procedure TLabel.SetHighlightMode(Value: THighlightMode);
+begin
+  SetProp('highlight_mode', TJSONString.Create(HighlightModeNames[Value]));
+end;
+
 function TLabel.GetLetterSpacing: Double;
 begin
   Result := GetProp('letter_spacing').AsFloat;
@@ -13251,6 +15897,16 @@ end;
 procedure TLabel.SetTextShadow(Value: TAylisShadow);
 begin
   SetProp('text_shadow', AylisShadowToJSON(Value));
+end;
+
+function TLabel.GetMaxLines: Int64;
+begin
+  Result := GetProp('max_lines').AsInt64;
+end;
+
+procedure TLabel.SetMaxLines(Value: Int64);
+begin
+  SetProp('max_lines', TJSONInt64Number.Create(Value));
 end;
 
 function TLabel.GetFocusControl: TAylisComponent;
@@ -13453,6 +16109,36 @@ begin
   SetProp('accepts_drops', TJSONBoolean.Create(Value));
 end;
 
+function TLabel.GetDropOutline: Boolean;
+begin
+  Result := GetProp('drop_outline').AsBoolean;
+end;
+
+procedure TLabel.SetDropOutline(Value: Boolean);
+begin
+  SetProp('drop_outline', TJSONBoolean.Create(Value));
+end;
+
+function TLabel.GetAcceptsFiles: Boolean;
+begin
+  Result := GetProp('accepts_files').AsBoolean;
+end;
+
+procedure TLabel.SetAcceptsFiles(Value: Boolean);
+begin
+  SetProp('accepts_files', TJSONBoolean.Create(Value));
+end;
+
+function TLabel.GetCapturesZoomWheel: Boolean;
+begin
+  Result := GetProp('captures_zoom_wheel').AsBoolean;
+end;
+
+procedure TLabel.SetCapturesZoomWheel(Value: Boolean);
+begin
+  SetProp('captures_zoom_wheel', TJSONBoolean.Create(Value));
+end;
+
 function TLabel.GetDragData: string;
 begin
   Result := AsText(GetProp('drag_data'));
@@ -13651,6 +16337,16 @@ end;
 procedure TLabel.SetAutoSize(Value: Boolean);
 begin
   SetProp('auto_size', TJSONBoolean.Create(Value));
+end;
+
+function TLabel.GetAutoWidth: Boolean;
+begin
+  Result := GetProp('auto_width').AsBoolean;
+end;
+
+procedure TLabel.SetAutoWidth(Value: Boolean);
+begin
+  SetProp('auto_width', TJSONBoolean.Create(Value));
 end;
 
 function TLabel.GetColumnSpan: Int64;
@@ -13913,6 +16609,26 @@ begin
   SetRef('popup_menu', Value);
 end;
 
+function TLabel.GetHoverCard: TAylisComponent;
+begin
+  Result := GetRef('hover_card');
+end;
+
+procedure TLabel.SetHoverCard(Value: TAylisComponent);
+begin
+  SetRef('hover_card', Value);
+end;
+
+function TLabel.GetHoverDelay: Double;
+begin
+  Result := GetProp('hover_delay').AsFloat;
+end;
+
+procedure TLabel.SetHoverDelay(Value: Double);
+begin
+  SetProp('hover_delay', TJSONFloatNumber.Create(Value));
+end;
+
 function TLabel.GetOnClick: string;
 begin
   Result := AsText(GetProp('on_click'));
@@ -14103,6 +16819,46 @@ begin
   SetProp('on_drag_end', TJSONString.Create(Value));
 end;
 
+function TLabel.GetOnFilesEnter: string;
+begin
+  Result := AsText(GetProp('on_files_enter'));
+end;
+
+procedure TLabel.SetOnFilesEnter(Value: string);
+begin
+  SetProp('on_files_enter', TJSONString.Create(Value));
+end;
+
+function TLabel.GetOnFilesOver: string;
+begin
+  Result := AsText(GetProp('on_files_over'));
+end;
+
+procedure TLabel.SetOnFilesOver(Value: string);
+begin
+  SetProp('on_files_over', TJSONString.Create(Value));
+end;
+
+function TLabel.GetOnFilesLeave: string;
+begin
+  Result := AsText(GetProp('on_files_leave'));
+end;
+
+procedure TLabel.SetOnFilesLeave(Value: string);
+begin
+  SetProp('on_files_leave', TJSONString.Create(Value));
+end;
+
+function TLabel.GetOnFilesDrop: string;
+begin
+  Result := AsText(GetProp('on_files_drop'));
+end;
+
+procedure TLabel.SetOnFilesDrop(Value: string);
+begin
+  SetProp('on_files_drop', TJSONString.Create(Value));
+end;
+
 function TLabel.MinContentWidth: Double;
 begin
   Result := Aylis.Call('invoke', TJSONObject.Create(['target', Id, 'method', 'min_content_width', 'args', TJSONArray.Create])).AsFloat;
@@ -14111,6 +16867,16 @@ end;
 function TLabel.MaxContentWidth: Double;
 begin
   Result := Aylis.Call('invoke', TJSONObject.Create(['target', Id, 'method', 'max_content_width', 'args', TJSONArray.Create])).AsFloat;
+end;
+
+function TLabel.ContentHeight(AWidth: Double): Double;
+begin
+  Result := Aylis.Call('invoke', TJSONObject.Create(['target', Id, 'method', 'content_height', 'args', TJSONArray.Create([AWidth])])).AsFloat;
+end;
+
+procedure TLabel.BeginDragFiles(APaths: TStringArray);
+begin
+  Aylis.Send('invoke', TJSONObject.Create(['target', Id, 'method', 'begin_drag_files', 'args', TJSONArray.Create([ListText(APaths)])]));
 end;
 
 function TLayout.GetAllowedChars: string;
@@ -14363,6 +17129,36 @@ begin
   SetProp('accepts_drops', TJSONBoolean.Create(Value));
 end;
 
+function TLayout.GetDropOutline: Boolean;
+begin
+  Result := GetProp('drop_outline').AsBoolean;
+end;
+
+procedure TLayout.SetDropOutline(Value: Boolean);
+begin
+  SetProp('drop_outline', TJSONBoolean.Create(Value));
+end;
+
+function TLayout.GetAcceptsFiles: Boolean;
+begin
+  Result := GetProp('accepts_files').AsBoolean;
+end;
+
+procedure TLayout.SetAcceptsFiles(Value: Boolean);
+begin
+  SetProp('accepts_files', TJSONBoolean.Create(Value));
+end;
+
+function TLayout.GetCapturesZoomWheel: Boolean;
+begin
+  Result := GetProp('captures_zoom_wheel').AsBoolean;
+end;
+
+procedure TLayout.SetCapturesZoomWheel(Value: Boolean);
+begin
+  SetProp('captures_zoom_wheel', TJSONBoolean.Create(Value));
+end;
+
 function TLayout.GetDragData: string;
 begin
   Result := AsText(GetProp('drag_data'));
@@ -14563,6 +17359,16 @@ begin
   SetProp('auto_size', TJSONBoolean.Create(Value));
 end;
 
+function TLayout.GetAutoWidth: Boolean;
+begin
+  Result := GetProp('auto_width').AsBoolean;
+end;
+
+procedure TLayout.SetAutoWidth(Value: Boolean);
+begin
+  SetProp('auto_width', TJSONBoolean.Create(Value));
+end;
+
 function TLayout.GetColumnSpan: Int64;
 begin
   Result := GetProp('column_span').AsInt64;
@@ -14641,16 +17447,6 @@ end;
 procedure TLayout.SetTheme(Value: TThemeName);
 begin
   SetProp('theme', TJSONString.Create(ThemeNameNames[Value]));
-end;
-
-function TLayout.GetFill: TAylisColor;
-begin
-  Result := AylisColorFromJSON(GetProp('fill'));
-end;
-
-procedure TLayout.SetFill(Value: TAylisColor);
-begin
-  SetProp('fill', AylisColorToJSON(Value));
 end;
 
 function TLayout.GetBorderColor: TAylisColor;
@@ -14821,6 +17617,26 @@ end;
 procedure TLayout.SetPopupMenu(Value: TAylisComponent);
 begin
   SetRef('popup_menu', Value);
+end;
+
+function TLayout.GetHoverCard: TAylisComponent;
+begin
+  Result := GetRef('hover_card');
+end;
+
+procedure TLayout.SetHoverCard(Value: TAylisComponent);
+begin
+  SetRef('hover_card', Value);
+end;
+
+function TLayout.GetHoverDelay: Double;
+begin
+  Result := GetProp('hover_delay').AsFloat;
+end;
+
+procedure TLayout.SetHoverDelay(Value: Double);
+begin
+  SetProp('hover_delay', TJSONFloatNumber.Create(Value));
 end;
 
 function TLayout.GetOnClick: string;
@@ -15013,6 +17829,56 @@ begin
   SetProp('on_drag_end', TJSONString.Create(Value));
 end;
 
+function TLayout.GetOnFilesEnter: string;
+begin
+  Result := AsText(GetProp('on_files_enter'));
+end;
+
+procedure TLayout.SetOnFilesEnter(Value: string);
+begin
+  SetProp('on_files_enter', TJSONString.Create(Value));
+end;
+
+function TLayout.GetOnFilesOver: string;
+begin
+  Result := AsText(GetProp('on_files_over'));
+end;
+
+procedure TLayout.SetOnFilesOver(Value: string);
+begin
+  SetProp('on_files_over', TJSONString.Create(Value));
+end;
+
+function TLayout.GetOnFilesLeave: string;
+begin
+  Result := AsText(GetProp('on_files_leave'));
+end;
+
+procedure TLayout.SetOnFilesLeave(Value: string);
+begin
+  SetProp('on_files_leave', TJSONString.Create(Value));
+end;
+
+function TLayout.GetOnFilesDrop: string;
+begin
+  Result := AsText(GetProp('on_files_drop'));
+end;
+
+procedure TLayout.SetOnFilesDrop(Value: string);
+begin
+  SetProp('on_files_drop', TJSONString.Create(Value));
+end;
+
+function TLayout.ContentHeight(AWidth: Double): Double;
+begin
+  Result := Aylis.Call('invoke', TJSONObject.Create(['target', Id, 'method', 'content_height', 'args', TJSONArray.Create([AWidth])])).AsFloat;
+end;
+
+procedure TLayout.BeginDragFiles(APaths: TStringArray);
+begin
+  Aylis.Send('invoke', TJSONObject.Create(['target', Id, 'method', 'begin_drag_files', 'args', TJSONArray.Create([ListText(APaths)])]));
+end;
+
 function TPanel.GetAllowedChars: string;
 begin
   Result := AsText(GetProp('allowed_chars'));
@@ -15071,6 +17937,46 @@ end;
 procedure TPanel.SetGap(Value: Double);
 begin
   SetProp('gap', TJSONFloatNumber.Create(Value));
+end;
+
+function TPanel.GetHoverFill: TAylisColor;
+begin
+  Result := AylisColorFromJSON(GetProp('hover_fill'));
+end;
+
+procedure TPanel.SetHoverFill(Value: TAylisColor);
+begin
+  SetProp('hover_fill', AylisColorToJSON(Value));
+end;
+
+function TPanel.GetPressedFill: TAylisColor;
+begin
+  Result := AylisColorFromJSON(GetProp('pressed_fill'));
+end;
+
+procedure TPanel.SetPressedFill(Value: TAylisColor);
+begin
+  SetProp('pressed_fill', AylisColorToJSON(Value));
+end;
+
+function TPanel.GetInteractive: Boolean;
+begin
+  Result := GetProp('interactive').AsBoolean;
+end;
+
+procedure TPanel.SetInteractive(Value: Boolean);
+begin
+  SetProp('interactive', TJSONBoolean.Create(Value));
+end;
+
+function TPanel.GetSelectedFill: TAylisColor;
+begin
+  Result := AylisColorFromJSON(GetProp('selected_fill'));
+end;
+
+procedure TPanel.SetSelectedFill(Value: TAylisColor);
+begin
+  SetProp('selected_fill', AylisColorToJSON(Value));
 end;
 
 function TPanel.GetFill: TAylisColor;
@@ -15151,6 +18057,16 @@ end;
 procedure TPanel.SetStrokeWidth(Value: Double);
 begin
   SetProp('stroke_width', TJSONFloatNumber.Create(Value));
+end;
+
+function TPanel.GetStrokeDash: TAylisDoubleArray;
+begin
+  Result := AsNumbers(GetProp('stroke_dash'));
+end;
+
+procedure TPanel.SetStrokeDash(Value: TAylisDoubleArray);
+begin
+  SetProp('stroke_dash', NumbersText(Value));
 end;
 
 function TPanel.GetRadius: TAylisBounds;
@@ -15353,6 +18269,36 @@ begin
   SetProp('accepts_drops', TJSONBoolean.Create(Value));
 end;
 
+function TPanel.GetDropOutline: Boolean;
+begin
+  Result := GetProp('drop_outline').AsBoolean;
+end;
+
+procedure TPanel.SetDropOutline(Value: Boolean);
+begin
+  SetProp('drop_outline', TJSONBoolean.Create(Value));
+end;
+
+function TPanel.GetAcceptsFiles: Boolean;
+begin
+  Result := GetProp('accepts_files').AsBoolean;
+end;
+
+procedure TPanel.SetAcceptsFiles(Value: Boolean);
+begin
+  SetProp('accepts_files', TJSONBoolean.Create(Value));
+end;
+
+function TPanel.GetCapturesZoomWheel: Boolean;
+begin
+  Result := GetProp('captures_zoom_wheel').AsBoolean;
+end;
+
+procedure TPanel.SetCapturesZoomWheel(Value: Boolean);
+begin
+  SetProp('captures_zoom_wheel', TJSONBoolean.Create(Value));
+end;
+
 function TPanel.GetDragData: string;
 begin
   Result := AsText(GetProp('drag_data'));
@@ -15551,6 +18497,16 @@ end;
 procedure TPanel.SetAutoSize(Value: Boolean);
 begin
   SetProp('auto_size', TJSONBoolean.Create(Value));
+end;
+
+function TPanel.GetAutoWidth: Boolean;
+begin
+  Result := GetProp('auto_width').AsBoolean;
+end;
+
+procedure TPanel.SetAutoWidth(Value: Boolean);
+begin
+  SetProp('auto_width', TJSONBoolean.Create(Value));
 end;
 
 function TPanel.GetColumnSpan: Int64;
@@ -15803,6 +18759,26 @@ begin
   SetRef('popup_menu', Value);
 end;
 
+function TPanel.GetHoverCard: TAylisComponent;
+begin
+  Result := GetRef('hover_card');
+end;
+
+procedure TPanel.SetHoverCard(Value: TAylisComponent);
+begin
+  SetRef('hover_card', Value);
+end;
+
+function TPanel.GetHoverDelay: Double;
+begin
+  Result := GetProp('hover_delay').AsFloat;
+end;
+
+procedure TPanel.SetHoverDelay(Value: Double);
+begin
+  SetProp('hover_delay', TJSONFloatNumber.Create(Value));
+end;
+
 function TPanel.GetOnClick: string;
 begin
   Result := AsText(GetProp('on_click'));
@@ -15991,6 +18967,56 @@ end;
 procedure TPanel.SetOnDragEnd(Value: string);
 begin
   SetProp('on_drag_end', TJSONString.Create(Value));
+end;
+
+function TPanel.GetOnFilesEnter: string;
+begin
+  Result := AsText(GetProp('on_files_enter'));
+end;
+
+procedure TPanel.SetOnFilesEnter(Value: string);
+begin
+  SetProp('on_files_enter', TJSONString.Create(Value));
+end;
+
+function TPanel.GetOnFilesOver: string;
+begin
+  Result := AsText(GetProp('on_files_over'));
+end;
+
+procedure TPanel.SetOnFilesOver(Value: string);
+begin
+  SetProp('on_files_over', TJSONString.Create(Value));
+end;
+
+function TPanel.GetOnFilesLeave: string;
+begin
+  Result := AsText(GetProp('on_files_leave'));
+end;
+
+procedure TPanel.SetOnFilesLeave(Value: string);
+begin
+  SetProp('on_files_leave', TJSONString.Create(Value));
+end;
+
+function TPanel.GetOnFilesDrop: string;
+begin
+  Result := AsText(GetProp('on_files_drop'));
+end;
+
+procedure TPanel.SetOnFilesDrop(Value: string);
+begin
+  SetProp('on_files_drop', TJSONString.Create(Value));
+end;
+
+function TPanel.ContentHeight(AWidth: Double): Double;
+begin
+  Result := Aylis.Call('invoke', TJSONObject.Create(['target', Id, 'method', 'content_height', 'args', TJSONArray.Create([AWidth])])).AsFloat;
+end;
+
+procedure TPanel.BeginDragFiles(APaths: TStringArray);
+begin
+  Aylis.Send('invoke', TJSONObject.Create(['target', Id, 'method', 'begin_drag_files', 'args', TJSONArray.Create([ListText(APaths)])]));
 end;
 
 function TSplitter.GetMinSize: Double;
@@ -16193,6 +19219,36 @@ begin
   SetProp('accepts_drops', TJSONBoolean.Create(Value));
 end;
 
+function TSplitter.GetDropOutline: Boolean;
+begin
+  Result := GetProp('drop_outline').AsBoolean;
+end;
+
+procedure TSplitter.SetDropOutline(Value: Boolean);
+begin
+  SetProp('drop_outline', TJSONBoolean.Create(Value));
+end;
+
+function TSplitter.GetAcceptsFiles: Boolean;
+begin
+  Result := GetProp('accepts_files').AsBoolean;
+end;
+
+procedure TSplitter.SetAcceptsFiles(Value: Boolean);
+begin
+  SetProp('accepts_files', TJSONBoolean.Create(Value));
+end;
+
+function TSplitter.GetCapturesZoomWheel: Boolean;
+begin
+  Result := GetProp('captures_zoom_wheel').AsBoolean;
+end;
+
+procedure TSplitter.SetCapturesZoomWheel(Value: Boolean);
+begin
+  SetProp('captures_zoom_wheel', TJSONBoolean.Create(Value));
+end;
+
 function TSplitter.GetDragData: string;
 begin
   Result := AsText(GetProp('drag_data'));
@@ -16391,6 +19447,16 @@ end;
 procedure TSplitter.SetAutoSize(Value: Boolean);
 begin
   SetProp('auto_size', TJSONBoolean.Create(Value));
+end;
+
+function TSplitter.GetAutoWidth: Boolean;
+begin
+  Result := GetProp('auto_width').AsBoolean;
+end;
+
+procedure TSplitter.SetAutoWidth(Value: Boolean);
+begin
+  SetProp('auto_width', TJSONBoolean.Create(Value));
 end;
 
 function TSplitter.GetColumnSpan: Int64;
@@ -16653,6 +19719,26 @@ begin
   SetRef('popup_menu', Value);
 end;
 
+function TSplitter.GetHoverCard: TAylisComponent;
+begin
+  Result := GetRef('hover_card');
+end;
+
+procedure TSplitter.SetHoverCard(Value: TAylisComponent);
+begin
+  SetRef('hover_card', Value);
+end;
+
+function TSplitter.GetHoverDelay: Double;
+begin
+  Result := GetProp('hover_delay').AsFloat;
+end;
+
+procedure TSplitter.SetHoverDelay(Value: Double);
+begin
+  SetProp('hover_delay', TJSONFloatNumber.Create(Value));
+end;
+
 function TSplitter.GetOnClick: string;
 begin
   Result := AsText(GetProp('on_click'));
@@ -16841,6 +19927,56 @@ end;
 procedure TSplitter.SetOnDragEnd(Value: string);
 begin
   SetProp('on_drag_end', TJSONString.Create(Value));
+end;
+
+function TSplitter.GetOnFilesEnter: string;
+begin
+  Result := AsText(GetProp('on_files_enter'));
+end;
+
+procedure TSplitter.SetOnFilesEnter(Value: string);
+begin
+  SetProp('on_files_enter', TJSONString.Create(Value));
+end;
+
+function TSplitter.GetOnFilesOver: string;
+begin
+  Result := AsText(GetProp('on_files_over'));
+end;
+
+procedure TSplitter.SetOnFilesOver(Value: string);
+begin
+  SetProp('on_files_over', TJSONString.Create(Value));
+end;
+
+function TSplitter.GetOnFilesLeave: string;
+begin
+  Result := AsText(GetProp('on_files_leave'));
+end;
+
+procedure TSplitter.SetOnFilesLeave(Value: string);
+begin
+  SetProp('on_files_leave', TJSONString.Create(Value));
+end;
+
+function TSplitter.GetOnFilesDrop: string;
+begin
+  Result := AsText(GetProp('on_files_drop'));
+end;
+
+procedure TSplitter.SetOnFilesDrop(Value: string);
+begin
+  SetProp('on_files_drop', TJSONString.Create(Value));
+end;
+
+function TSplitter.ContentHeight(AWidth: Double): Double;
+begin
+  Result := Aylis.Call('invoke', TJSONObject.Create(['target', Id, 'method', 'content_height', 'args', TJSONArray.Create([AWidth])])).AsFloat;
+end;
+
+procedure TSplitter.BeginDragFiles(APaths: TStringArray);
+begin
+  Aylis.Send('invoke', TJSONObject.Create(['target', Id, 'method', 'begin_drag_files', 'args', TJSONArray.Create([ListText(APaths)])]));
 end;
 
 function TSvg.GetSource: string;
@@ -17093,6 +20229,36 @@ begin
   SetProp('accepts_drops', TJSONBoolean.Create(Value));
 end;
 
+function TSvg.GetDropOutline: Boolean;
+begin
+  Result := GetProp('drop_outline').AsBoolean;
+end;
+
+procedure TSvg.SetDropOutline(Value: Boolean);
+begin
+  SetProp('drop_outline', TJSONBoolean.Create(Value));
+end;
+
+function TSvg.GetAcceptsFiles: Boolean;
+begin
+  Result := GetProp('accepts_files').AsBoolean;
+end;
+
+procedure TSvg.SetAcceptsFiles(Value: Boolean);
+begin
+  SetProp('accepts_files', TJSONBoolean.Create(Value));
+end;
+
+function TSvg.GetCapturesZoomWheel: Boolean;
+begin
+  Result := GetProp('captures_zoom_wheel').AsBoolean;
+end;
+
+procedure TSvg.SetCapturesZoomWheel(Value: Boolean);
+begin
+  SetProp('captures_zoom_wheel', TJSONBoolean.Create(Value));
+end;
+
 function TSvg.GetDragData: string;
 begin
   Result := AsText(GetProp('drag_data'));
@@ -17291,6 +20457,16 @@ end;
 procedure TSvg.SetAutoSize(Value: Boolean);
 begin
   SetProp('auto_size', TJSONBoolean.Create(Value));
+end;
+
+function TSvg.GetAutoWidth: Boolean;
+begin
+  Result := GetProp('auto_width').AsBoolean;
+end;
+
+procedure TSvg.SetAutoWidth(Value: Boolean);
+begin
+  SetProp('auto_width', TJSONBoolean.Create(Value));
 end;
 
 function TSvg.GetColumnSpan: Int64;
@@ -17553,6 +20729,26 @@ begin
   SetRef('popup_menu', Value);
 end;
 
+function TSvg.GetHoverCard: TAylisComponent;
+begin
+  Result := GetRef('hover_card');
+end;
+
+procedure TSvg.SetHoverCard(Value: TAylisComponent);
+begin
+  SetRef('hover_card', Value);
+end;
+
+function TSvg.GetHoverDelay: Double;
+begin
+  Result := GetProp('hover_delay').AsFloat;
+end;
+
+procedure TSvg.SetHoverDelay(Value: Double);
+begin
+  SetProp('hover_delay', TJSONFloatNumber.Create(Value));
+end;
+
 function TSvg.GetOnClick: string;
 begin
   Result := AsText(GetProp('on_click'));
@@ -17741,6 +20937,56 @@ end;
 procedure TSvg.SetOnDragEnd(Value: string);
 begin
   SetProp('on_drag_end', TJSONString.Create(Value));
+end;
+
+function TSvg.GetOnFilesEnter: string;
+begin
+  Result := AsText(GetProp('on_files_enter'));
+end;
+
+procedure TSvg.SetOnFilesEnter(Value: string);
+begin
+  SetProp('on_files_enter', TJSONString.Create(Value));
+end;
+
+function TSvg.GetOnFilesOver: string;
+begin
+  Result := AsText(GetProp('on_files_over'));
+end;
+
+procedure TSvg.SetOnFilesOver(Value: string);
+begin
+  SetProp('on_files_over', TJSONString.Create(Value));
+end;
+
+function TSvg.GetOnFilesLeave: string;
+begin
+  Result := AsText(GetProp('on_files_leave'));
+end;
+
+procedure TSvg.SetOnFilesLeave(Value: string);
+begin
+  SetProp('on_files_leave', TJSONString.Create(Value));
+end;
+
+function TSvg.GetOnFilesDrop: string;
+begin
+  Result := AsText(GetProp('on_files_drop'));
+end;
+
+procedure TSvg.SetOnFilesDrop(Value: string);
+begin
+  SetProp('on_files_drop', TJSONString.Create(Value));
+end;
+
+function TSvg.ContentHeight(AWidth: Double): Double;
+begin
+  Result := Aylis.Call('invoke', TJSONObject.Create(['target', Id, 'method', 'content_height', 'args', TJSONArray.Create([AWidth])])).AsFloat;
+end;
+
+procedure TSvg.BeginDragFiles(APaths: TStringArray);
+begin
+  Aylis.Send('invoke', TJSONObject.Create(['target', Id, 'method', 'begin_drag_files', 'args', TJSONArray.Create([ListText(APaths)])]));
 end;
 
 procedure TFrmIBGEBase.BindComponents(List: TJSONArray);

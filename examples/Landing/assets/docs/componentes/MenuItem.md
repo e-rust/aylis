@@ -4,6 +4,86 @@ Item de um menu (texto, ícone, atalho, marca); dentro de outro vira submenu.
 
 **Paleta:** Menus · **componente não visual**
 
+## Exemplo: Os comandos do menu da janela
+
+Cada `MenuItem` tem o seu `on_click` (e o atalho de `shortcut` dispara o mesmo). Com `auto_check`, o item marca e desmarca sozinho, e o handler só lê `checked`.
+
+O form:
+
+```json
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmMainMenuEditor",
+    "caption": "Bloco de notas",
+    "width": 520,
+    "height": 320,
+    "children": [
+      {
+        "class": "MainMenu",
+        "name": "mnuPrincipal",
+        "height": 32,
+        "children": [
+          {
+            "class": "MenuItem",
+            "name": "mnuArquivo",
+            "text": "Arquivo",
+            "children": [
+              {
+                "class": "MenuItem",
+                "name": "mnuNovo",
+                "text": "Novo",
+                "shortcut": "Ctrl+N",
+                "on_click": "mnu_novo_click"
+              }
+            ]
+          },
+          {
+            "class": "MenuItem",
+            "name": "mnuExibir",
+            "text": "Exibir",
+            "children": [
+              {
+                "class": "MenuItem",
+                "name": "mnuQuebrar",
+                "text": "Quebrar linhas",
+                "auto_check": true,
+                "on_click": "mnu_quebrar_click"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "class": "Memo",
+        "name": "mmoTexto",
+        "align": "client"
+      }
+    ]
+  }
+}
+```
+
+E o código dele:
+
+```rust
+use aylis::prelude::*;
+
+use crate::generated::FrmMainMenuEditor;
+
+impl FrmMainMenuEditor {
+    pub fn mnu_novo_click(&mut self, ui: &mut Ui, _sender: crate::generated::MenuItem) {
+        self.mmoTexto.set_text(ui, "");
+    }
+
+    pub fn mnu_quebrar_click(&mut self, ui: &mut Ui, _sender: crate::generated::MenuItem) {
+        let quebrar = self.mnuQuebrar.checked(ui);
+        self.mmoTexto.set_wrap(ui, quebrar);
+    }
+}
+```
+
 ## Propriedades
 
 ### Aparência

@@ -42,7 +42,7 @@ pub fn emoji_list() -> &'static [EmojiInfo] {
                 let group = p.next()?.parse().ok()?;
                 let emoji = p.next()?;
                 let name = p.next()?;
-                let words = crate::autocomplete::fold(&format!("{name} {}", p.next().unwrap_or("")));
+                let words = crate::fold(&format!("{name} {}", p.next().unwrap_or("")));
                 Some(EmojiInfo { group, emoji, name, words })
             })
             .collect()
@@ -235,7 +235,7 @@ impl EmojiPicker {
         let supported = self.supported.borrow();
         let mask = supported.as_ref().filter(|_| self.hide_unsupported).map(|(_, m)| m.as_slice());
         let shown = |i: usize, e: &EmojiInfo| !self.hidden_groups.has_section(e.group + 1) && mask.is_none_or(|m| m.get(i).copied().unwrap_or(true));
-        let query = crate::autocomplete::fold(self.filter.trim());
+        let query = crate::fold(self.filter.trim());
         if !query.is_empty() {
             let terms: Vec<&str> = words_of(&query).collect();
             let limit = if self.max_results > 0 { self.max_results as usize } else { usize::MAX };

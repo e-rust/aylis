@@ -1,0 +1,33 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmPopupMenuList",
+    "caption": "Arquivos recentes",
+    "width": 400,
+    "height": 300,
+    "padding": 16,
+    "children": [
+      {
+        "class": "PopupMenu",
+        "name": "pmRecentes",
+        "children": [
+          {
+            "class": "MenuItem",
+            "name": "mnuRemover",
+            "text": "Remover da lista",
+            "danger": true,
+            "on_click": "mnu_remover_click"
+          }
+        ]
+      },
+      {
+        "class": "ListBox",
+        "name": "lstRecentes",
+        "items": "relatorio.pdf;planilha.xlsx;foto.png",
+        "align": "client",
+        "popup_menu": "pmRecentes"
+      }
+    ]
+  }
+}

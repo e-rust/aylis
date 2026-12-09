@@ -1,0 +1,778 @@
+{
+  "revisions": {
+    "dmDados.dm_dados_create": 1,
+    "frmButtonConfirm.btn_cancelar_pedido_click": 1,
+    "frmCalendarDelivery.cal_entrega_change": 1,
+    "frmChartCode.ch_acessos_click": 1,
+    "frmChartCode.form_show": 1,
+    "frmCheckBoxTerms.chk_aceito_change": 1,
+    "frmChipGroupFilter.chp_filtros_change": 1,
+    "frmChipGroupFilter.form_show": 1,
+    "frmClientDataSetBeforePost.cds_clientes_before_post": 2,
+    "frmClipboardCopy.btn_copiar_click": 1,
+    "frmColorPickerTag.cp_cor_change": 1,
+    "frmComboBoxDataset.cmb_cidade_change": 1,
+    "frmComboBoxDataset.form_show": 1,
+    "frmComboBoxFreeText.cmb_categoria_change": 1,
+    "frmDBChartSales.ch_vendas_hover": 1,
+    "frmDBChartSales.form_show": 1,
+    "frmDataGridOpen.form_show": 1,
+    "frmDataGridOpen.grd_pedidos_dbl_click": 1,
+    "frmDataModuleSummary.form_show": 1,
+    "frmDataNavigatorGuard.form_show": 1,
+    "frmDataNavigatorGuard.nav_notas_before_action": 2,
+    "frmDataNavigatorGuard.nav_notas_error": 1,
+    "frmDataSourceStatus.ds_produtos_data_change": 1,
+    "frmDataSourceStatus.ds_produtos_state_change": 1,
+    "frmDataSourceStatus.form_show": 1,
+    "frmDateEditRange.periodo_change": 1,
+    "frmEditEmail.btn_enviar_click": 1,
+    "frmEditEmail.edt_email_change": 1,
+    "frmEditEmail.edt_email_exit": 1,
+    "frmEditSearch.edt_busca_change": 1,
+    "frmExpanderFilters.exp_filtros_change": 1,
+    "frmFieldValidate.cds_produtos_ean_validate": 2,
+    "frmFormCloseQuery.btn_salvar_click": 1,
+    "frmFormCloseQuery.edt_nome_change": 1,
+    "frmFormCloseQuery.form_close_query": 2,
+    "frmListBoxTasks.btn_adicionar_click": 1,
+    "frmListBoxTasks.btn_remover_click": 1,
+    "frmListBoxTasks.lst_tarefas_change": 1,
+    "frmListViewContacts.form_show": 1,
+    "frmListViewContacts.lv_contatos_item_click": 1,
+    "frmLocalStorageRemember.btn_entrar_click": 1,
+    "frmLocalStorageRemember.form_show": 1,
+    "frmMainMenuEditor.mnu_novo_click": 1,
+    "frmMainMenuEditor.mnu_quebrar_click": 1,
+    "frmMarkdownPreview.mmo_fonte_change": 1,
+    "frmMemoCounter.btn_conferido_click": 1,
+    "frmMemoCounter.mmo_observacoes_change": 1,
+    "frmMessageDialogDelete.btn_excluir_click": 1,
+    "frmMessageDialogDelete.dlg_excluir_close": 1,
+    "frmNumberBoxTotal.nb_quantidade_change": 1,
+    "frmOpenDialogImage.btn_escolher_click": 1,
+    "frmOpenDialogImage.dlg_foto_select": 1,
+    "frmOtpInputVerify.otp_codigo_complete": 1,
+    "frmPageControlWizard.btn_proximo_click": 1,
+    "frmPageControlWizard.btn_voltar_click": 1,
+    "frmPaginationPages.form_show": 1,
+    "frmPaginationPages.pag_clientes_change": 1,
+    "frmPopupMenuList.mnu_remover_click": 1,
+    "frmRadioButtonPayment.forma_change": 1,
+    "frmRadioGroupShipping.rg_frete_change": 1,
+    "frmRangeSliderPrice.rs_preco_change": 1,
+    "frmRatingFeedback.rt_nota_change": 1,
+    "frmSaveDialogExport.btn_exportar_click": 1,
+    "frmSaveDialogExport.dlg_exportar_select": 1,
+    "frmSegmentedControlPeriod.sg_periodo_change": 1,
+    "frmSnackbarUndo.btn_arquivar_click": 1,
+    "frmSnackbarUndo.sb_desfazer_action": 1,
+    "frmStepperOrder.btn_avancar_click": 1,
+    "frmSwitchNotifications.sw_notificar_change": 1,
+    "frmTabControlLazy.tab_historico_show": 1,
+    "frmTabControlLazy.tc_cliente_change": 1,
+    "frmTabStripDocuments.ts_documentos_add": 1,
+    "frmTabStripDocuments.ts_documentos_change": 1,
+    "frmTabStripDocuments.ts_documentos_close": 1,
+    "frmTimeEditHours.tm_horario_change": 1,
+    "frmTimerAutosave.mmo_texto_change": 1,
+    "frmTimerAutosave.tmr_salvar_timer": 1,
+    "frmTimerProgress.btn_copiar_click": 1,
+    "frmTimerProgress.tmr_copia_timer": 1,
+    "frmToastStackSaved.btn_salvar_click": 1,
+    "frmToolBarStatus.btn_maiusculas_click": 1,
+    "frmToolBarStatus.btn_novo_click": 1,
+    "frmToolBarStatus.mmo_editor_change": 1,
+    "frmTrackBarVolume.tb_volume_change": 1,
+    "frmTreeViewCategories.form_show": 1,
+    "frmTreeViewCategories.tv_categorias_change": 1,
+    "frmVirtualListLog.form_show": 1,
+    "frmVirtualListLog.vl_registro_bind": 1,
+    "frmVirtualListLog.vl_registro_item_click": 1
+  },
+  "languages": {
+    "rust": {
+      "bindings": {
+        "dmDados/dmDados.on_create": "dm_dados_create",
+        "frmButtonConfirm/btnCancelarPedido.on_click": "btn_cancelar_pedido_click",
+        "frmCalendarDelivery/calEntrega.on_change": "cal_entrega_change",
+        "frmChartCode/chAcessos.on_click": "ch_acessos_click",
+        "frmChartCode/frmChartCode.on_show": "form_show",
+        "frmCheckBoxTerms/chkAceito.on_change": "chk_aceito_change",
+        "frmChipGroupFilter/chpFiltros.on_change": "chp_filtros_change",
+        "frmChipGroupFilter/frmChipGroupFilter.on_show": "form_show",
+        "frmClientDataSetBeforePost/cdsClientes.before_post": "cds_clientes_before_post",
+        "frmClipboardCopy/btnCopiar.on_click": "btn_copiar_click",
+        "frmColorPickerTag/cpCor.on_change": "cp_cor_change",
+        "frmComboBoxDataset/cmbCidade.on_change": "cmb_cidade_change",
+        "frmComboBoxDataset/frmComboBoxDataset.on_show": "form_show",
+        "frmComboBoxFreeText/cmbCategoria.on_change": "cmb_categoria_change",
+        "frmDBChartSales/chVendas.on_hover": "ch_vendas_hover",
+        "frmDBChartSales/frmDBChartSales.on_show": "form_show",
+        "frmDataGridOpen/frmDataGridOpen.on_show": "form_show",
+        "frmDataGridOpen/grdPedidos.on_dbl_click": "grd_pedidos_dbl_click",
+        "frmDataModuleSummary/frmDataModuleSummary.on_show": "form_show",
+        "frmDataNavigatorGuard/frmDataNavigatorGuard.on_show": "form_show",
+        "frmDataNavigatorGuard/navNotas.before_action": "nav_notas_before_action",
+        "frmDataNavigatorGuard/navNotas.on_error": "nav_notas_error",
+        "frmDataSourceStatus/dsProdutos.on_data_change": "ds_produtos_data_change",
+        "frmDataSourceStatus/dsProdutos.on_state_change": "ds_produtos_state_change",
+        "frmDataSourceStatus/frmDataSourceStatus.on_show": "form_show",
+        "frmDateEditRange/dtFim.on_change": "periodo_change",
+        "frmDateEditRange/dtInicio.on_change": "periodo_change",
+        "frmEditEmail/btnEnviar.on_click": "btn_enviar_click",
+        "frmEditEmail/edtEmail.on_change": "edt_email_change",
+        "frmEditEmail/edtEmail.on_exit": "edt_email_exit",
+        "frmEditSearch/edtBusca.on_change": "edt_busca_change",
+        "frmExpanderFilters/expFiltros.on_change": "exp_filtros_change",
+        "frmFieldValidate/cdsProdutosEan.on_validate": "cds_produtos_ean_validate",
+        "frmFormCloseQuery/btnSalvar.on_click": "btn_salvar_click",
+        "frmFormCloseQuery/edtNome.on_change": "edt_nome_change",
+        "frmFormCloseQuery/frmFormCloseQuery.on_close_query": "form_close_query",
+        "frmListBoxTasks/btnAdicionar.on_click": "btn_adicionar_click",
+        "frmListBoxTasks/btnRemover.on_click": "btn_remover_click",
+        "frmListBoxTasks/lstTarefas.on_change": "lst_tarefas_change",
+        "frmListViewContacts/frmListViewContacts.on_show": "form_show",
+        "frmListViewContacts/lvContatos.on_item_click": "lv_contatos_item_click",
+        "frmLocalStorageRemember/btnEntrar.on_click": "btn_entrar_click",
+        "frmLocalStorageRemember/frmLocalStorageRemember.on_show": "form_show",
+        "frmMainMenuEditor/mnuNovo.on_click": "mnu_novo_click",
+        "frmMainMenuEditor/mnuQuebrar.on_click": "mnu_quebrar_click",
+        "frmMarkdownPreview/mmoFonte.on_change": "mmo_fonte_change",
+        "frmMemoCounter/btnConferido.on_click": "btn_conferido_click",
+        "frmMemoCounter/mmoObservacoes.on_change": "mmo_observacoes_change",
+        "frmMessageDialogDelete/btnExcluir.on_click": "btn_excluir_click",
+        "frmMessageDialogDelete/dlgExcluir.on_close": "dlg_excluir_close",
+        "frmNumberBoxTotal/nbQuantidade.on_change": "nb_quantidade_change",
+        "frmOpenDialogImage/btnEscolher.on_click": "btn_escolher_click",
+        "frmOpenDialogImage/dlgFoto.on_select": "dlg_foto_select",
+        "frmOtpInputVerify/otpCodigo.on_complete": "otp_codigo_complete",
+        "frmPageControlWizard/btnProximo.on_click": "btn_proximo_click",
+        "frmPageControlWizard/btnVoltar.on_click": "btn_voltar_click",
+        "frmPaginationPages/frmPaginationPages.on_show": "form_show",
+        "frmPaginationPages/pagClientes.on_change": "pag_clientes_change",
+        "frmPopupMenuList/mnuRemover.on_click": "mnu_remover_click",
+        "frmRadioButtonPayment/rbCartao.on_change": "forma_change",
+        "frmRadioButtonPayment/rbPix.on_change": "forma_change",
+        "frmRadioGroupShipping/rgFrete.on_change": "rg_frete_change",
+        "frmRangeSliderPrice/rsPreco.on_change": "rs_preco_change",
+        "frmRatingFeedback/rtNota.on_change": "rt_nota_change",
+        "frmSaveDialogExport/btnExportar.on_click": "btn_exportar_click",
+        "frmSaveDialogExport/dlgExportar.on_select": "dlg_exportar_select",
+        "frmSegmentedControlPeriod/sgPeriodo.on_change": "sg_periodo_change",
+        "frmSnackbarUndo/btnArquivar.on_click": "btn_arquivar_click",
+        "frmSnackbarUndo/sbDesfazer.on_action": "sb_desfazer_action",
+        "frmStepperOrder/btnAvancar.on_click": "btn_avancar_click",
+        "frmSwitchNotifications/swNotificar.on_change": "sw_notificar_change",
+        "frmTabControlLazy/tabHistorico.on_show": "tab_historico_show",
+        "frmTabControlLazy/tcCliente.on_change": "tc_cliente_change",
+        "frmTabStripDocuments/tsDocumentos.on_add": "ts_documentos_add",
+        "frmTabStripDocuments/tsDocumentos.on_change": "ts_documentos_change",
+        "frmTabStripDocuments/tsDocumentos.on_close": "ts_documentos_close",
+        "frmTimeEditHours/tmHorario.on_change": "tm_horario_change",
+        "frmTimerAutosave/mmoTexto.on_change": "mmo_texto_change",
+        "frmTimerAutosave/tmrSalvar.on_timer": "tmr_salvar_timer",
+        "frmTimerProgress/btnCopiar.on_click": "btn_copiar_click",
+        "frmTimerProgress/tmrCopia.on_timer": "tmr_copia_timer",
+        "frmToastStackSaved/btnSalvar.on_click": "btn_salvar_click",
+        "frmToolBarStatus/btnMaiusculas.on_click": "btn_maiusculas_click",
+        "frmToolBarStatus/btnNovo.on_click": "btn_novo_click",
+        "frmToolBarStatus/mmoEditor.on_change": "mmo_editor_change",
+        "frmTrackBarVolume/tbVolume.on_change": "tb_volume_change",
+        "frmTreeViewCategories/frmTreeViewCategories.on_show": "form_show",
+        "frmTreeViewCategories/tvCategorias.on_change": "tv_categorias_change",
+        "frmVirtualListLog/frmVirtualListLog.on_show": "form_show",
+        "frmVirtualListLog/vlRegistro.on_bind": "vl_registro_bind",
+        "frmVirtualListLog/vlRegistro.on_item_click": "vl_registro_item_click"
+      },
+      "handlers": {
+        "dmDados.dm_dados_create": {
+          "hash": "v2:c22f4cf05be6787a",
+          "seen": 1
+        },
+        "frmButtonConfirm.btn_cancelar_pedido_click": {
+          "hash": "v2:bd9a2c5df41b26e6",
+          "seen": 1
+        },
+        "frmCalendarDelivery.cal_entrega_change": {
+          "hash": "v2:64c10d6be62f5ff1",
+          "seen": 1
+        },
+        "frmChartCode.ch_acessos_click": {
+          "hash": "v2:09a78fdf6c557d34",
+          "seen": 1
+        },
+        "frmChartCode.form_show": {
+          "hash": "v2:39d7942eea0dbeec",
+          "seen": 1
+        },
+        "frmCheckBoxTerms.chk_aceito_change": {
+          "hash": "v2:edec31d8c8fab297",
+          "seen": 1
+        },
+        "frmChipGroupFilter.chp_filtros_change": {
+          "hash": "v2:d2524a806753e2eb",
+          "seen": 1
+        },
+        "frmChipGroupFilter.form_show": {
+          "hash": "v2:d2524a806753e2eb",
+          "seen": 1
+        },
+        "frmClientDataSetBeforePost.cds_clientes_before_post": {
+          "hash": "v2:e801284bd2b19c64",
+          "seen": 2
+        },
+        "frmClipboardCopy.btn_copiar_click": {
+          "hash": "v2:8f9871e96f031507",
+          "seen": 1
+        },
+        "frmColorPickerTag.cp_cor_change": {
+          "hash": "v2:8b9aa973f96ba927",
+          "seen": 1
+        },
+        "frmComboBoxDataset.cmb_cidade_change": {
+          "hash": "v2:a054610e9a1bca00",
+          "seen": 1
+        },
+        "frmComboBoxDataset.form_show": {
+          "hash": "v2:0dcafba208834476",
+          "seen": 1
+        },
+        "frmComboBoxFreeText.cmb_categoria_change": {
+          "hash": "v2:7e2be63e7364555f",
+          "seen": 1
+        },
+        "frmDBChartSales.ch_vendas_hover": {
+          "hash": "v2:7021242ec093a22d",
+          "seen": 1
+        },
+        "frmDBChartSales.form_show": {
+          "hash": "v2:f216e3c5181fc2f9",
+          "seen": 1
+        },
+        "frmDataGridOpen.form_show": {
+          "hash": "v2:94191ba7271e9e47",
+          "seen": 1
+        },
+        "frmDataGridOpen.grd_pedidos_dbl_click": {
+          "hash": "v2:36ff089e9e73f3d4",
+          "seen": 1
+        },
+        "frmDataModuleSummary.form_show": {
+          "hash": "v2:20ce3a0c6b5291e5",
+          "seen": 1
+        },
+        "frmDataNavigatorGuard.form_show": {
+          "hash": "v2:10ef7564e4210c11",
+          "seen": 1
+        },
+        "frmDataNavigatorGuard.nav_notas_before_action": {
+          "hash": "v2:2818fc90217868b9",
+          "seen": 2
+        },
+        "frmDataNavigatorGuard.nav_notas_error": {
+          "hash": "v2:fd8eb0bec27e8e40",
+          "seen": 1
+        },
+        "frmDataSourceStatus.ds_produtos_data_change": {
+          "hash": "v2:a31497a61c753d87",
+          "seen": 1
+        },
+        "frmDataSourceStatus.ds_produtos_state_change": {
+          "hash": "v2:3bf89a61c06c6b50",
+          "seen": 1
+        },
+        "frmDataSourceStatus.form_show": {
+          "hash": "v2:1112267db91f8048",
+          "seen": 1
+        },
+        "frmDateEditRange.periodo_change": {
+          "hash": "v2:f76be3a59087d1ab",
+          "seen": 1
+        },
+        "frmEditEmail.btn_enviar_click": {
+          "hash": "v2:57784dc7bf25c923",
+          "seen": 1
+        },
+        "frmEditEmail.edt_email_change": {
+          "hash": "v2:b7b693d8f81d8e7b",
+          "seen": 1
+        },
+        "frmEditEmail.edt_email_exit": {
+          "hash": "v2:f8e414adec988ff0",
+          "seen": 1
+        },
+        "frmEditSearch.edt_busca_change": {
+          "hash": "v2:2b7b81c3bd7eac5f",
+          "seen": 1
+        },
+        "frmExpanderFilters.exp_filtros_change": {
+          "hash": "v2:108b620191a3966e",
+          "seen": 1
+        },
+        "frmFieldValidate.cds_produtos_ean_validate": {
+          "hash": "v2:85cccd2bbd44507c",
+          "seen": 2
+        },
+        "frmFormCloseQuery.btn_salvar_click": {
+          "hash": "v2:2ca6f29f91b13891",
+          "seen": 1
+        },
+        "frmFormCloseQuery.edt_nome_change": {
+          "hash": "v2:3e35feaa9060d3d9",
+          "seen": 1
+        },
+        "frmFormCloseQuery.form_close_query": {
+          "hash": "v2:5576e2c127792723",
+          "seen": 2
+        },
+        "frmListBoxTasks.btn_adicionar_click": {
+          "hash": "v2:2cb85aa5ff13ef19",
+          "seen": 1
+        },
+        "frmListBoxTasks.btn_remover_click": {
+          "hash": "v2:cdfa094039b2c3de",
+          "seen": 1
+        },
+        "frmListBoxTasks.lst_tarefas_change": {
+          "hash": "v2:6fc71425ec55b41d",
+          "seen": 1
+        },
+        "frmListViewContacts.form_show": {
+          "hash": "v2:d40f1c8a22fe41b5",
+          "seen": 1
+        },
+        "frmListViewContacts.lv_contatos_item_click": {
+          "hash": "v2:2f9b9fd7e5b1edef",
+          "seen": 1
+        },
+        "frmLocalStorageRemember.btn_entrar_click": {
+          "hash": "v2:06d2e42443d46104",
+          "seen": 1
+        },
+        "frmLocalStorageRemember.form_show": {
+          "hash": "v2:c67a685a63dd33da",
+          "seen": 1
+        },
+        "frmMainMenuEditor.mnu_novo_click": {
+          "hash": "v2:a459ac83beebaa5c",
+          "seen": 1
+        },
+        "frmMainMenuEditor.mnu_quebrar_click": {
+          "hash": "v2:84a57ae30e3198ec",
+          "seen": 1
+        },
+        "frmMarkdownPreview.mmo_fonte_change": {
+          "hash": "v2:49f197cd3c827593",
+          "seen": 1
+        },
+        "frmMemoCounter.btn_conferido_click": {
+          "hash": "v2:bd27fcf5bef14fa0",
+          "seen": 1
+        },
+        "frmMemoCounter.mmo_observacoes_change": {
+          "hash": "v2:aa1652dbb06344cd",
+          "seen": 1
+        },
+        "frmMessageDialogDelete.btn_excluir_click": {
+          "hash": "v2:49896a94bf13e0b0",
+          "seen": 1
+        },
+        "frmMessageDialogDelete.dlg_excluir_close": {
+          "hash": "v2:20e009778990eb3f",
+          "seen": 1
+        },
+        "frmNumberBoxTotal.nb_quantidade_change": {
+          "hash": "v2:7ad92a323893a75c",
+          "seen": 1
+        },
+        "frmOpenDialogImage.btn_escolher_click": {
+          "hash": "v2:ee4a4261fa993c47",
+          "seen": 1
+        },
+        "frmOpenDialogImage.dlg_foto_select": {
+          "hash": "v2:87409f87700a95cb",
+          "seen": 1
+        },
+        "frmOtpInputVerify.otp_codigo_complete": {
+          "hash": "v2:d19ba4d3222b552a",
+          "seen": 1
+        },
+        "frmPageControlWizard.btn_proximo_click": {
+          "hash": "v2:1aad0ae145cde670",
+          "seen": 1
+        },
+        "frmPageControlWizard.btn_voltar_click": {
+          "hash": "v2:7cf2e680e4a050dc",
+          "seen": 1
+        },
+        "frmPaginationPages.form_show": {
+          "hash": "v2:55fcfdd41628ed04",
+          "seen": 1
+        },
+        "frmPaginationPages.pag_clientes_change": {
+          "hash": "v2:331d7ada94525cd5",
+          "seen": 1
+        },
+        "frmPopupMenuList.mnu_remover_click": {
+          "hash": "v2:64acccac603bf22f",
+          "seen": 1
+        },
+        "frmRadioButtonPayment.forma_change": {
+          "hash": "v2:4dee892693868574",
+          "seen": 1
+        },
+        "frmRadioGroupShipping.rg_frete_change": {
+          "hash": "v2:2b7f33a5cf4572d4",
+          "seen": 1
+        },
+        "frmRangeSliderPrice.rs_preco_change": {
+          "hash": "v2:8603c6f77611db43",
+          "seen": 1
+        },
+        "frmRatingFeedback.rt_nota_change": {
+          "hash": "v2:860a9548fb802212",
+          "seen": 1
+        },
+        "frmSaveDialogExport.btn_exportar_click": {
+          "hash": "v2:e0ece29d51732b6e",
+          "seen": 1
+        },
+        "frmSaveDialogExport.dlg_exportar_select": {
+          "hash": "v2:a18d7ea6eeeb4b4c",
+          "seen": 1
+        },
+        "frmSegmentedControlPeriod.sg_periodo_change": {
+          "hash": "v2:e2938e39b0c9e8d2",
+          "seen": 1
+        },
+        "frmSnackbarUndo.btn_arquivar_click": {
+          "hash": "v2:3d0d0d91c7de232f",
+          "seen": 1
+        },
+        "frmSnackbarUndo.sb_desfazer_action": {
+          "hash": "v2:d1367f621bd70f80",
+          "seen": 1
+        },
+        "frmStepperOrder.btn_avancar_click": {
+          "hash": "v2:f3aecfcba78a3b08",
+          "seen": 1
+        },
+        "frmSwitchNotifications.sw_notificar_change": {
+          "hash": "v2:3ea3a651330c70df",
+          "seen": 1
+        },
+        "frmTabControlLazy.tab_historico_show": {
+          "hash": "v2:52819ef5e583ce2c",
+          "seen": 1
+        },
+        "frmTabControlLazy.tc_cliente_change": {
+          "hash": "v2:b575983c9ed9d1f3",
+          "seen": 1
+        },
+        "frmTabStripDocuments.ts_documentos_add": {
+          "hash": "v2:51c6b912fff7ee9e",
+          "seen": 1
+        },
+        "frmTabStripDocuments.ts_documentos_change": {
+          "hash": "v2:d4790f72abb5778d",
+          "seen": 1
+        },
+        "frmTabStripDocuments.ts_documentos_close": {
+          "hash": "v2:c1f5790e226d9902",
+          "seen": 1
+        },
+        "frmTimeEditHours.tm_horario_change": {
+          "hash": "v2:eafef36f35c9c1d7",
+          "seen": 1
+        },
+        "frmTimerAutosave.mmo_texto_change": {
+          "hash": "v2:c272516ed23ec418",
+          "seen": 1
+        },
+        "frmTimerAutosave.tmr_salvar_timer": {
+          "hash": "v2:888fac14a0d2727e",
+          "seen": 1
+        },
+        "frmTimerProgress.btn_copiar_click": {
+          "hash": "v2:5b95ff61af74cf7e",
+          "seen": 1
+        },
+        "frmTimerProgress.tmr_copia_timer": {
+          "hash": "v2:0b9acfcbc09687f5",
+          "seen": 1
+        },
+        "frmToastStackSaved.btn_salvar_click": {
+          "hash": "v2:9df989fe7aa97db5",
+          "seen": 1
+        },
+        "frmToolBarStatus.btn_maiusculas_click": {
+          "hash": "v2:ca0ed42065cb8b71",
+          "seen": 1
+        },
+        "frmToolBarStatus.btn_novo_click": {
+          "hash": "v2:46ab81517a5f9bae",
+          "seen": 1
+        },
+        "frmToolBarStatus.mmo_editor_change": {
+          "hash": "v2:f8f243036ac973fd",
+          "seen": 1
+        },
+        "frmTrackBarVolume.tb_volume_change": {
+          "hash": "v2:d3d9c158ae5f7179",
+          "seen": 1
+        },
+        "frmTreeViewCategories.form_show": {
+          "hash": "v2:ed30dba3f1b34dc0",
+          "seen": 1
+        },
+        "frmTreeViewCategories.tv_categorias_change": {
+          "hash": "v2:ad28c83a73f29e5d",
+          "seen": 1
+        },
+        "frmVirtualListLog.form_show": {
+          "hash": "v2:b21c267c9b838f13",
+          "seen": 1
+        },
+        "frmVirtualListLog.vl_registro_bind": {
+          "hash": "v2:8a528198ef605de7",
+          "seen": 1
+        },
+        "frmVirtualListLog.vl_registro_item_click": {
+          "hash": "v2:f6de7a976c8a3121",
+          "seen": 1
+        }
+      }
+    }
+  },
+  "components": [
+    "btnAdicionar",
+    "btnArquivar",
+    "btnAvancar",
+    "btnCancelarPedido",
+    "btnConferido",
+    "btnContinuar",
+    "btnCopiar",
+    "btnEntrar",
+    "btnEnviar",
+    "btnEscolher",
+    "btnExcluir",
+    "btnExportar",
+    "btnMaiusculas",
+    "btnNovo",
+    "btnProximo",
+    "btnRemover",
+    "btnSalvar",
+    "btnVoltar",
+    "calEntrega",
+    "cdsCidades",
+    "cdsCidadesCodigo",
+    "cdsCidadesNome",
+    "cdsCidadesUf",
+    "cdsClientes",
+    "cdsClientesCodigo",
+    "cdsClientesEmail",
+    "cdsClientesNome",
+    "cdsEstoque",
+    "cdsEstoqueCodigo",
+    "cdsEstoqueNome",
+    "cdsEstoqueQuantidade",
+    "cdsNotas",
+    "cdsNotasNumero",
+    "cdsNotasSituacao",
+    "cdsPedidos",
+    "cdsPedidosCliente",
+    "cdsPedidosNumero",
+    "cdsPedidosTotal",
+    "cdsProdutos",
+    "cdsProdutosCodigo",
+    "cdsProdutosEan",
+    "cdsProdutosNome",
+    "cdsProdutosPreco",
+    "cdsVendas",
+    "cdsVendasMes",
+    "cdsVendasTotal",
+    "chAcessos",
+    "chVendas",
+    "chkAceito",
+    "chkCelular",
+    "chkEmEstoque",
+    "chkEmail",
+    "chkLembrar",
+    "chkPromocao",
+    "chpFiltros",
+    "clpArea",
+    "cmbCategoria",
+    "cmbCidade",
+    "colCliente",
+    "colNumero",
+    "colTotal",
+    "cpCor",
+    "dlgExcluir",
+    "dlgExportar",
+    "dlgFoto",
+    "dmDados",
+    "dsClientes",
+    "dsNotas",
+    "dsPedidos",
+    "dsProdutos",
+    "dsVendas",
+    "dtFim",
+    "dtInicio",
+    "edtBusca",
+    "edtCupom",
+    "edtEmail",
+    "edtEmpresa",
+    "edtMotivo",
+    "edtNome",
+    "edtNumeroCartao",
+    "edtTarefa",
+    "edtUsuario",
+    "expFiltros",
+    "frmButtonConfirm",
+    "frmCalendarDelivery",
+    "frmChartCode",
+    "frmCheckBoxTerms",
+    "frmChipGroupFilter",
+    "frmClientDataSetBeforePost",
+    "frmClipboardCopy",
+    "frmColorPickerTag",
+    "frmComboBoxDataset",
+    "frmComboBoxFreeText",
+    "frmDBChartSales",
+    "frmDataGridOpen",
+    "frmDataModuleSummary",
+    "frmDataNavigatorGuard",
+    "frmDataSourceStatus",
+    "frmDateEditRange",
+    "frmEditEmail",
+    "frmEditSearch",
+    "frmExpanderFilters",
+    "frmFieldValidate",
+    "frmFormCloseQuery",
+    "frmListBoxTasks",
+    "frmListViewContacts",
+    "frmLocalStorageRemember",
+    "frmMainMenuEditor",
+    "frmMarkdownPreview",
+    "frmMemoCounter",
+    "frmMessageDialogDelete",
+    "frmNumberBoxTotal",
+    "frmOpenDialogImage",
+    "frmOtpInputVerify",
+    "frmPageControlWizard",
+    "frmPaginationPages",
+    "frmPopupMenuList",
+    "frmPrincipal",
+    "frmRadioButtonPayment",
+    "frmRadioGroupShipping",
+    "frmRangeSliderPrice",
+    "frmRatingFeedback",
+    "frmSaveDialogExport",
+    "frmSegmentedControlPeriod",
+    "frmSnackbarUndo",
+    "frmStepperOrder",
+    "frmSwitchNotifications",
+    "frmTabControlLazy",
+    "frmTabStripDocuments",
+    "frmTimeEditHours",
+    "frmTimerAutosave",
+    "frmTimerProgress",
+    "frmToastStackSaved",
+    "frmToolBarStatus",
+    "frmTrackBarVolume",
+    "frmTreeViewCategories",
+    "frmVirtualListLog",
+    "gbCanais",
+    "grdClientes",
+    "grdNotas",
+    "grdPedidos",
+    "grdProdutos",
+    "imgFoto",
+    "layBotoes",
+    "layNova",
+    "lblAba",
+    "lblAberto",
+    "lblArquivo",
+    "lblCaminho",
+    "lblCategoria",
+    "lblConfirmacao",
+    "lblContagem",
+    "lblContato",
+    "lblCopia",
+    "lblCopiado",
+    "lblDestaque",
+    "lblDia",
+    "lblEntrega",
+    "lblEscolha",
+    "lblEstado",
+    "lblEtiqueta",
+    "lblExportado",
+    "lblFaixa",
+    "lblInstrucao",
+    "lblLinha",
+    "lblLinhas",
+    "lblNota",
+    "lblPosicao",
+    "lblRascunho",
+    "lblResultado",
+    "lblResumo",
+    "lblSituacao",
+    "lblSobre",
+    "lblTexto",
+    "lblTotal",
+    "lblVolume",
+    "lsPreferencias",
+    "lstClientes",
+    "lstHistorico",
+    "lstMensagens",
+    "lstPratos",
+    "lstProdutos",
+    "lstRecentes",
+    "lstTarefas",
+    "lvContatos",
+    "mdPrevia",
+    "mmoAnotacoes",
+    "mmoEditor",
+    "mmoFonte",
+    "mmoObservacoes",
+    "mmoTexto",
+    "mnuArquivo",
+    "mnuExibir",
+    "mnuNovo",
+    "mnuPrincipal",
+    "mnuQuebrar",
+    "mnuRemover",
+    "navNotas",
+    "nbQuantidade",
+    "otpCodigo",
+    "pagClientes",
+    "pbCopia",
+    "pgPassos",
+    "pmRecentes",
+    "pnlCartao",
+    "pnlEtiqueta",
+    "rbCartao",
+    "rbPix",
+    "rgFrete",
+    "rsPreco",
+    "rtNota",
+    "sbDesfazer",
+    "sbEditor",
+    "sgPeriodo",
+    "stpPedido",
+    "swNotificar",
+    "tabDados",
+    "tabHistorico",
+    "tbEditor",
+    "tbVolume",
+    "tcCliente",
+    "tmHorario",
+    "tmrCopia",
+    "tmrSalvar",
+    "tsAvisos",
+    "tsDocumentos",
+    "tvCategorias",
+    "vlRegistro"
+  ]
+}

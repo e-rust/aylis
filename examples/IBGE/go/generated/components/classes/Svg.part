@@ -77,6 +77,15 @@ func (c aylisSvg) SetDraggable(v bool) { c.Set("draggable", v) }
 func (c aylisSvg) AcceptsDrops() bool { return asBool(c.Get("accepts_drops")) }
 func (c aylisSvg) SetAcceptsDrops(v bool) { c.Set("accepts_drops", v) }
 
+func (c aylisSvg) DropOutline() bool { return asBool(c.Get("drop_outline")) }
+func (c aylisSvg) SetDropOutline(v bool) { c.Set("drop_outline", v) }
+
+func (c aylisSvg) AcceptsFiles() bool { return asBool(c.Get("accepts_files")) }
+func (c aylisSvg) SetAcceptsFiles(v bool) { c.Set("accepts_files", v) }
+
+func (c aylisSvg) CapturesZoomWheel() bool { return asBool(c.Get("captures_zoom_wheel")) }
+func (c aylisSvg) SetCapturesZoomWheel(v bool) { c.Set("captures_zoom_wheel", v) }
+
 func (c aylisSvg) DragData() string { return asText(c.Get("drag_data")) }
 func (c aylisSvg) SetDragData(v string) { c.Set("drag_data", v) }
 
@@ -136,6 +145,9 @@ func (c aylisSvg) SetSelfAlign(v SelfAlign) { c.Set("self_align", string(v)) }
 
 func (c aylisSvg) AutoSize() bool { return asBool(c.Get("auto_size")) }
 func (c aylisSvg) SetAutoSize(v bool) { c.Set("auto_size", v) }
+
+func (c aylisSvg) AutoWidth() bool { return asBool(c.Get("auto_width")) }
+func (c aylisSvg) SetAutoWidth(v bool) { c.Set("auto_width", v) }
 
 func (c aylisSvg) ColumnSpan() int64 { return int64(asNumber(c.Get("column_span"))) }
 func (c aylisSvg) SetColumnSpan(v int64) { c.Set("column_span", v) }
@@ -215,6 +227,12 @@ func (c aylisSvg) SetAccessibleName(v string) { c.Set("accessible_name", v) }
 func (c aylisSvg) PopupMenu() *aylis.Component { return c.GetRef("popup_menu") }
 func (c aylisSvg) SetPopupMenu(v aylis.Ref) { c.SetRef("popup_menu", v) }
 
+func (c aylisSvg) HoverCard() *aylis.Component { return c.GetRef("hover_card") }
+func (c aylisSvg) SetHoverCard(v aylis.Ref) { c.SetRef("hover_card", v) }
+
+func (c aylisSvg) HoverDelay() float64 { return asNumber(c.Get("hover_delay")) }
+func (c aylisSvg) SetHoverDelay(v float64) { c.Set("hover_delay", v) }
+
 func (c aylisSvg) OnClick() string { return asText(c.Get("on_click")) }
 func (c aylisSvg) SetOnClick(v string) { c.Set("on_click", v) }
 
@@ -271,3 +289,17 @@ func (c aylisSvg) SetOnDragDrop(v string) { c.Set("on_drag_drop", v) }
 
 func (c aylisSvg) OnDragEnd() string { return asText(c.Get("on_drag_end")) }
 func (c aylisSvg) SetOnDragEnd(v string) { c.Set("on_drag_end", v) }
+
+func (c aylisSvg) OnFilesEnter() string { return asText(c.Get("on_files_enter")) }
+func (c aylisSvg) SetOnFilesEnter(v string) { c.Set("on_files_enter", v) }
+
+func (c aylisSvg) OnFilesOver() string { return asText(c.Get("on_files_over")) }
+func (c aylisSvg) SetOnFilesOver(v string) { c.Set("on_files_over", v) }
+
+func (c aylisSvg) OnFilesLeave() string { return asText(c.Get("on_files_leave")) }
+func (c aylisSvg) SetOnFilesLeave(v string) { c.Set("on_files_leave", v) }
+
+func (c aylisSvg) OnFilesDrop() string { return asText(c.Get("on_files_drop")) }
+func (c aylisSvg) SetOnFilesDrop(v string) { c.Set("on_files_drop", v) }
+func (c aylisSvg) ContentHeight(width float64) float64 { return asNumber(askCmd(c.App, "invoke", aylis.M{"target": c.ID, "method": "content_height", "args": []any{width}})) }
+func (c aylisSvg) BeginDragFiles(paths []string) { c.App.Send("invoke", aylis.M{"target": c.ID, "method": "begin_drag_files", "args": []any{strings.Join(paths, ";")}}) }

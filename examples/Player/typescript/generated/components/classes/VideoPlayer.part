@@ -49,6 +49,12 @@ export class VideoPlayer extends AylisComponent {
     set rate(value: number) {
         this.setProp("rate", value);
     }
+    get mirror(): Promise<boolean> {
+        return this.getProp("mirror") as Promise<any>;
+    }
+    set mirror(value: boolean) {
+        this.setProp("mirror", value);
+    }
     get output(): Promise<OutputSpec[]> {
         return this.getProp("output").then((t) => ((typeof t === "string" ? JSON.parse(t || "[]") : t) ?? []).map(outputSpecFromJson));
     }
@@ -66,6 +72,102 @@ export class VideoPlayer extends AylisComponent {
     }
     set framesAhead(value: number) {
         this.setProp("frames_ahead", value);
+    }
+    get decoder(): Promise<VideoDecode> {
+        return this.getProp("decoder") as Promise<any>;
+    }
+    set decoder(value: VideoDecode) {
+        this.setProp("decoder", value);
+    }
+    get colorLut(): Promise<string> {
+        return this.getProp("color_lut") as Promise<any>;
+    }
+    set colorLut(value: string) {
+        this.setProp("color_lut", value);
+    }
+    get colorLutAmount(): Promise<number> {
+        return this.getProp("color_lut_amount") as Promise<any>;
+    }
+    set colorLutAmount(value: number) {
+        this.setProp("color_lut_amount", value);
+    }
+    get colorLift(): Promise<number> {
+        return this.getProp("color_lift") as Promise<any>;
+    }
+    set colorLift(value: number) {
+        this.setProp("color_lift", value);
+    }
+    get colorGamma(): Promise<number> {
+        return this.getProp("color_gamma") as Promise<any>;
+    }
+    set colorGamma(value: number) {
+        this.setProp("color_gamma", value);
+    }
+    get colorGain(): Promise<number> {
+        return this.getProp("color_gain") as Promise<any>;
+    }
+    set colorGain(value: number) {
+        this.setProp("color_gain", value);
+    }
+    get colorSaturation(): Promise<number> {
+        return this.getProp("color_saturation") as Promise<any>;
+    }
+    set colorSaturation(value: number) {
+        this.setProp("color_saturation", value);
+    }
+    get colorLiftRed(): Promise<number> {
+        return this.getProp("color_lift_red") as Promise<any>;
+    }
+    set colorLiftRed(value: number) {
+        this.setProp("color_lift_red", value);
+    }
+    get colorLiftGreen(): Promise<number> {
+        return this.getProp("color_lift_green") as Promise<any>;
+    }
+    set colorLiftGreen(value: number) {
+        this.setProp("color_lift_green", value);
+    }
+    get colorLiftBlue(): Promise<number> {
+        return this.getProp("color_lift_blue") as Promise<any>;
+    }
+    set colorLiftBlue(value: number) {
+        this.setProp("color_lift_blue", value);
+    }
+    get colorGammaRed(): Promise<number> {
+        return this.getProp("color_gamma_red") as Promise<any>;
+    }
+    set colorGammaRed(value: number) {
+        this.setProp("color_gamma_red", value);
+    }
+    get colorGammaGreen(): Promise<number> {
+        return this.getProp("color_gamma_green") as Promise<any>;
+    }
+    set colorGammaGreen(value: number) {
+        this.setProp("color_gamma_green", value);
+    }
+    get colorGammaBlue(): Promise<number> {
+        return this.getProp("color_gamma_blue") as Promise<any>;
+    }
+    set colorGammaBlue(value: number) {
+        this.setProp("color_gamma_blue", value);
+    }
+    get colorGainRed(): Promise<number> {
+        return this.getProp("color_gain_red") as Promise<any>;
+    }
+    set colorGainRed(value: number) {
+        this.setProp("color_gain_red", value);
+    }
+    get colorGainGreen(): Promise<number> {
+        return this.getProp("color_gain_green") as Promise<any>;
+    }
+    set colorGainGreen(value: number) {
+        this.setProp("color_gain_green", value);
+    }
+    get colorGainBlue(): Promise<number> {
+        return this.getProp("color_gain_blue") as Promise<any>;
+    }
+    set colorGainBlue(value: number) {
+        this.setProp("color_gain_blue", value);
     }
     get onReady(): Promise<string> {
         return this.getProp("on_ready") as Promise<any>;
@@ -205,6 +307,24 @@ export class VideoPlayer extends AylisComponent {
     set acceptsDrops(value: boolean) {
         this.setProp("accepts_drops", value);
     }
+    get dropOutline(): Promise<boolean> {
+        return this.getProp("drop_outline") as Promise<any>;
+    }
+    set dropOutline(value: boolean) {
+        this.setProp("drop_outline", value);
+    }
+    get acceptsFiles(): Promise<boolean> {
+        return this.getProp("accepts_files") as Promise<any>;
+    }
+    set acceptsFiles(value: boolean) {
+        this.setProp("accepts_files", value);
+    }
+    get capturesZoomWheel(): Promise<boolean> {
+        return this.getProp("captures_zoom_wheel") as Promise<any>;
+    }
+    set capturesZoomWheel(value: boolean) {
+        this.setProp("captures_zoom_wheel", value);
+    }
     get dragData(): Promise<string> {
         return this.getProp("drag_data") as Promise<any>;
     }
@@ -324,6 +444,12 @@ export class VideoPlayer extends AylisComponent {
     }
     set autoSize(value: boolean) {
         this.setProp("auto_size", value);
+    }
+    get autoWidth(): Promise<boolean> {
+        return this.getProp("auto_width") as Promise<any>;
+    }
+    set autoWidth(value: boolean) {
+        this.setProp("auto_width", value);
     }
     get columnSpan(): Promise<number> {
         return this.getProp("column_span") as Promise<any>;
@@ -481,6 +607,18 @@ export class VideoPlayer extends AylisComponent {
     set popupMenu(value: AylisComponent | null) {
         this.setRef("popup_menu", value);
     }
+    get hoverCard(): Promise<AylisComponent | null> {
+        return this.getRef("hover_card");
+    }
+    set hoverCard(value: AylisComponent | null) {
+        this.setRef("hover_card", value);
+    }
+    get hoverDelay(): Promise<number> {
+        return this.getProp("hover_delay") as Promise<any>;
+    }
+    set hoverDelay(value: number) {
+        this.setProp("hover_delay", value);
+    }
     get onClick(): Promise<string> {
         return this.getProp("on_click") as Promise<any>;
     }
@@ -595,6 +733,36 @@ export class VideoPlayer extends AylisComponent {
     set onDragEnd(value: string) {
         this.setProp("on_drag_end", value);
     }
+    get onFilesEnter(): Promise<string> {
+        return this.getProp("on_files_enter") as Promise<any>;
+    }
+    set onFilesEnter(value: string) {
+        this.setProp("on_files_enter", value);
+    }
+    get onFilesOver(): Promise<string> {
+        return this.getProp("on_files_over") as Promise<any>;
+    }
+    set onFilesOver(value: string) {
+        this.setProp("on_files_over", value);
+    }
+    get onFilesLeave(): Promise<string> {
+        return this.getProp("on_files_leave") as Promise<any>;
+    }
+    set onFilesLeave(value: string) {
+        this.setProp("on_files_leave", value);
+    }
+    get onFilesDrop(): Promise<string> {
+        return this.getProp("on_files_drop") as Promise<any>;
+    }
+    set onFilesDrop(value: string) {
+        this.setProp("on_files_drop", value);
+    }
+    contentHeight(width: number): Promise<number> {
+        return this.aylis.call("invoke", { target: this.id, method: "content_height", args: [width] }) as Promise<any>;
+    }
+    beginDragFiles(paths: string[]) {
+        this.aylis.send("invoke", { target: this.id, method: "begin_drag_files", args: [paths.join(";")] });
+    }
     play() {
         this.aylis.send("media", { target: this.id, op: "play" });
     }
@@ -612,5 +780,11 @@ export class VideoPlayer extends AylisComponent {
     }
     duration(): Promise<number> {
         return this.aylis.call("media", { target: this.id, op: "duration" }) as Promise<any>;
+    }
+    playing(): Promise<boolean> {
+        return this.aylis.call("media", { target: this.id, op: "playing" }) as Promise<any>;
+    }
+    ready(): Promise<boolean> {
+        return this.aylis.call("media", { target: this.id, op: "ready" }) as Promise<any>;
     }
 }

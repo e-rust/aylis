@@ -4,7 +4,7 @@ forms/__init__.py gerado). Dentro de um handler, o form é a janela do evento.
 O desenho em si é do componente PaintCanvas (pcDesenho); aqui ficam o menu, as
 ferramentas, as cores, o zoom, o arquivo e a barra de status."""
 
-from .components import frmPaint, PaintTool  # noqa: E402
+from .components import AylisComponent, Button, CheckBox, Circle, ComboBox, MenuItem, OpenDialog, PaintCanvas, PaintTool, SaveDialog, frmPaint  # noqa: E402
 
 from aylis_client import AylisError, Color
 

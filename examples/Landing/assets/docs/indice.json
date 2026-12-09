@@ -147,10 +147,6 @@
           "arquivo": "componentes/AnimatedText.md"
         },
         {
-          "titulo": "AutoComplete",
-          "arquivo": "componentes/AutoComplete.md"
-        },
-        {
           "titulo": "BlockEditor",
           "arquivo": "componentes/BlockEditor.md"
         },
@@ -1131,6 +1127,10 @@
           "arquivo": "componentes/CsvProvider.md"
         },
         {
+          "titulo": "HunspellSpellChecker",
+          "arquivo": "componentes/HunspellSpellChecker.md"
+        },
+        {
           "titulo": "KrillaPdfProvider",
           "arquivo": "componentes/KrillaPdfProvider.md"
         },
@@ -1143,8 +1143,16 @@
           "arquivo": "componentes/OfficeConverter.md"
         },
         {
+          "titulo": "SystemSpellChecker",
+          "arquivo": "componentes/SystemSpellChecker.md"
+        },
+        {
           "titulo": "TileServerProvider",
           "arquivo": "componentes/TileServerProvider.md"
+        },
+        {
+          "titulo": "WordListSpellChecker",
+          "arquivo": "componentes/WordListSpellChecker.md"
         },
         {
           "titulo": "XlsxProvider",

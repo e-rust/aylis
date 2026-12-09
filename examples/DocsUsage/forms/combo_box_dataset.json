@@ -1,0 +1,53 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmComboBoxDataset",
+    "caption": "Cidade de entrega",
+    "on_show": "form_show",
+    "width": 400,
+    "height": 180,
+    "padding": 16,
+    "children": [
+      {
+        "class": "ClientDataSet",
+        "name": "cdsCidades",
+        "key_fields": "codigo",
+        "children": [
+          {
+            "class": "Field",
+            "name": "cdsCidadesCodigo",
+            "field_name": "codigo",
+            "type": "integer"
+          },
+          {
+            "class": "Field",
+            "name": "cdsCidadesNome",
+            "field_name": "nome"
+          },
+          {
+            "class": "Field",
+            "name": "cdsCidadesUf",
+            "field_name": "uf",
+            "size": 2
+          }
+        ]
+      },
+      {
+        "class": "ComboBox",
+        "name": "cmbCidade",
+        "label": "Cidade",
+        "on_change": "cmb_cidade_change",
+        "height": 56,
+        "align": "top"
+      },
+      {
+        "class": "Label",
+        "name": "lblEscolha",
+        "height": 28,
+        "align": "top",
+        "margins": [0, 12, 0, 0]
+      }
+    ]
+  }
+}

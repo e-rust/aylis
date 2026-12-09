@@ -8,8 +8,14 @@
 //!
 //! Um contrato (trait) por assunto, aqui no núcleo (sem nada de sistema nem de biblioteca):
 //! [`BarcodeProvider`], [`ExportProvider`], [`PdfProvider`], [`MapTileProvider`],
-//! [`MediaTagsProvider`], [`HttpProvider`] e [`WebSocketProvider`] (os clientes de rede). O
+//! [`MediaTagsProvider`], [`HttpProvider`] e [`WebSocketProvider`] (os clientes de rede), e os
+//! dos documentos do `DocViewer` ([`PagedDocumentProvider`], [`SpreadsheetProvider`],
+//! [`TextDocumentProvider`] e [`DocumentConverterProvider`]; veja [`documents`]) e o do corretor
+//! ortográfico dos campos ([`SpellProvider`], ligado pelo `spell_provider`). O
 //! componente provedor devolve o seu em [`Component::provided`](crate::Component::provided).
+
+pub mod documents;
+pub use documents::*;
 
 use crate::pages::{Page, PageSet};
 use crate::ui::Ui;
@@ -26,6 +32,39 @@ pub enum Provided<'a> {
     Http(&'a dyn HttpProvider),
     WebSocket(&'a dyn WebSocketProvider),
     DocumentConverter(&'a dyn DocumentConverterProvider),
+    PagedDocument(&'a dyn PagedDocumentProvider),
+    Spreadsheet(&'a dyn SpreadsheetProvider),
+    TextDocument(&'a dyn TextDocumentProvider),
+    Spell(&'a dyn SpellProvider),
+}
+
+// ---------------------------------------------------------------------------
+// Corretor ortográfico
+
+/// Quem confere depois de um provedor do corretor as palavras que ele não conhece.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SpellFallback {
+    /// Ninguém: o provedor sozinho decide (uma lista de termos vira um dicionário fechado).
+    #[default]
+    None,
+    /// O corretor do sistema (`Services::text_assist`).
+    System,
+    /// Outro provedor do corretor (o `fallback` do componente).
+    Provider(ComponentId),
+}
+
+/// Quem corrige e sugere o texto dos campos (`spell_provider` do `Edit` e do `Memo`): o motor
+/// ([`TextAssist`](crate::textassist::TextAssist)) e quem vem depois dele. Sem provedor ligado,
+/// o campo usa o de `Services::text_assist` (o nativo do sistema). [`Ui::text_assist`] monta a
+/// cadeia.
+pub trait SpellProvider {
+    /// O motor; `None`: este provedor não confere nada (o `SystemSpellChecker`, que só aponta o
+    /// do sistema).
+    fn engine(&self) -> Option<crate::textassist::SharedAssist>;
+    /// Quem vem depois.
+    fn fallback(&self) -> SpellFallback {
+        SpellFallback::None
+    }
 }
 
 // ---------------------------------------------------------------------------

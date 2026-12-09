@@ -1,0 +1,53 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmDataNavigatorGuard",
+    "caption": "Notas",
+    "on_show": "form_show",
+    "width": 560,
+    "height": 340,
+    "padding": 16,
+    "children": [
+      {
+        "class": "ClientDataSet",
+        "name": "cdsNotas",
+        "key_fields": "numero",
+        "children": [
+          {
+            "class": "Field",
+            "name": "cdsNotasNumero",
+            "field_name": "numero",
+            "type": "integer"
+          },
+          {
+            "class": "Field",
+            "name": "cdsNotasSituacao",
+            "field_name": "situacao"
+          }
+        ]
+      },
+      {
+        "class": "DataSource",
+        "name": "dsNotas",
+        "data_set": "cdsNotas"
+      },
+      {
+        "class": "DataNavigator",
+        "name": "navNotas",
+        "data_source": "dsNotas",
+        "before_action": "nav_notas_before_action",
+        "on_error": "nav_notas_error",
+        "height": 40,
+        "align": "top"
+      },
+      {
+        "class": "DataGrid",
+        "name": "grdNotas",
+        "data_source": "dsNotas",
+        "align": "client",
+        "margins": [0, 8, 0, 0]
+      }
+    ]
+  }
+}
