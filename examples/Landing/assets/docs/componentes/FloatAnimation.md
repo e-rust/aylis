@@ -19,7 +19,7 @@ Anima uma propriedade numérica (posição, tamanho, opacidade).
 | `trigger` | Gatilho | um de: `none`, `hover`, `pressed`, `focused`, `checked`, `appear`, `hover_within` | O estado do pai que dispara a animação (`hover`, `pressed`, `focused`, `checked`, `appear`); `none`: só por código. |
 | `auto_reverse` | Volta sozinho | lógico | Chegando ao fim, volta ao valor inicial pelo mesmo caminho. |
 | `looping` | Repetindo | lógico | Repete sem parar até ser desligada. |
-| `enabled` | Habilitado | lógico | Desligada, o gatilho não a dispara. |
+| `enabled` | Habilitado | lógico | Desligada, o gatilho não a dispara, e a que está rodando (a `looping` também) para onde está. |
 | `keyframes` | Passos (keyframes) | texto | Sequência de passos (`0:0; 0.6:1.15; 1:1`: fração do tempo e valor), no lugar de ir de `start_value` a `stop_value` (só números). |
 
 ## Em código
@@ -42,3 +42,10 @@ impl FrmPrincipal {
 ```
 
 (Sem eventos próprios: o exemplo usa o `on_show` do form.)
+
+## Mais sobre o FloatAnimation
+
+### Desligar
+
+Desligar o `enabled` para a animação que está rodando, inclusive a `looping` (o valor fica onde
+está), e o gatilho deixa de dispará-la. O mesmo vale para a `ColorAnimation`.

@@ -719,7 +719,13 @@ pub struct Theme {
     pub styles: HashMap<String, Style>,
     /// Classes que usam o visual de outro tema: classe → nome do tema ([`Theme::mix`]).
     pub components: HashMap<String, String>,
+    /// A opacidade do controle desligado que não tem estilo de desligado (`None`: 0,5; veja
+    /// [`Theme::disabled_opacity`]). No JSON, `"disabled_opacity"`.
+    pub disabled_opacity: Option<f32>,
 }
+
+/// A opacidade do desligado sem estilo próprio, quando o tema não diz outra.
+pub const DISABLED_OPACITY: f32 = 0.5;
 
 impl Theme {
     /// Põe a fonte do projeto (`font` do `.aylisproj`) em todas as fontes do tema, menos as de
@@ -1149,7 +1155,8 @@ impl Theme {
         );
         // ----- Panel -----
         self.set_style("Panel.card", Style::new(StyleProps::new().fill("surface").border("border", 1.0).radius("lg").shadow("sm")));
-        // O Card (do Quasar): o cartão, sem borda e com sombra; `flat` e `bordered` como no QCard.
+        // O Card (do Quasar): o cartão, com borda fina e sombra; `flat` tira a sombra e `bordered`
+        // fica só com a borda (sem sombra).
         self.set_style("Card", Style::new(StyleProps::new().fill("surface").text("text").border("border", 1.0).radius("lg").shadow("sm")));
         self.set_style("Popover", Style::new(StyleProps::new().fill("surface").text("text").border("border", 1.0).radius("md").shadow("lg").padding(12.0)));
         self.set_style("Card.flat", Style::new(StyleProps::new().shadow("none")));
@@ -1325,6 +1332,23 @@ impl Theme {
             }
         }
         padding
+    }
+
+    /// A opacidade com que o núcleo atenua o controle desligado que não tem estilo de
+    /// desligado (nem pinta o próprio, [`crate::Component::paints_disabled`]): o token
+    /// `disabled_opacity` do tema, 0,5 sem ele.
+    pub fn disabled_opacity(&self) -> f32 {
+        self.disabled_opacity.unwrap_or(DISABLED_OPACITY).clamp(0.0, 1.0)
+    }
+
+    /// Algum estilo das classes (e da variante) diz como fica o desligado: o próprio tema já
+    /// desenha o desligado delas, e o núcleo não atenua por cima.
+    pub fn styles_disabled(&self, classes: &[&str], variant: &str) -> bool {
+        let none = StyleProps::default();
+        classes.iter().any(|class| {
+            self.styles.get(*class).is_some_and(|s| s.disabled != none)
+                || (!variant.is_empty() && self.styles.get(&format!("{class}.{variant}")).is_some_and(|s| s.disabled != none))
+        })
     }
 
     pub fn resolve(&self, classes: &[&str], variant: &str, state: ControlState) -> ResolvedStyle {

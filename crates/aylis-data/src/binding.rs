@@ -85,6 +85,18 @@ fn metadata(ui: &mut Ui, id: ComponentId, b: &Binding) {
 }
 
 /// O dataset avisou: mostra de novo os componentes ligados a ele.
+/// O `DataSource` `source` foi ligado, desligado ou trocou de dataset: avisa os controles
+/// ligados a ele ([`SourceChanged`](crate::SourceChanged)) e mostra de novo as propriedades
+/// ligadas.
+pub(crate) fn source_changed(ui: &mut Ui, source: ComponentId) {
+    let message = crate::SourceChanged { source };
+    let links: Vec<ComponentId> = ui.referrers(source).into_iter().filter(|&(_, prop)| prop == "data_source").map(|(c, _)| c).collect();
+    for link in links {
+        ui.send_message(link, &message);
+    }
+    notify(ui, &[source], &DataEvent::DataSetChanged);
+}
+
 pub(crate) fn notify(ui: &mut Ui, sources: &[ComponentId], event: &DataEvent) {
     if *event == DataEvent::UpdateData {
         return;
@@ -165,7 +177,11 @@ fn series_of(v: &crate::handle::DataView<'_>, path: &str) -> String {
 
 /// O valor da ligação, já no tipo da propriedade.
 pub fn compute(ui: &Ui, id: ComponentId, b: &Binding) -> Option<PropValue> {
-    let ds = data_set_of(ui, b.source)?;
+    let Some(ds) = data_set_of(ui, b.source) else {
+        // O `DataSource` desligado (ou sem dataset): o controle fica sem dados.
+        b.source.and_then(|s| ui.get::<DataSource>(s))?;
+        return Some(empty(ui.prop_info(id, &b.property)?.kind));
+    };
     let v = view(ui, ds);
     if !v.is_active() {
         return None;
@@ -260,11 +276,11 @@ fn template(ui: &Ui, ds: ComponentId, text: &str) -> String {
                 Some(n) => crate::format::format_number(n, pattern, &locale),
                 None => text_of(&value),
             },
-            (pattern, Ok(Value::Date(d))) => crate::format::format_date_time(Some(d), None, pattern),
-            (pattern, Ok(Value::DateTime(dt))) => crate::format::format_date_time(Some(dt.date), Some(dt.time), pattern),
+            (pattern, Ok(Value::Date(d))) => crate::format::format_date_time_with(Some(d), None, pattern, &locale),
+            (pattern, Ok(Value::DateTime(dt))) => crate::format::format_date_time_with(Some(dt.date), Some(dt.time), pattern, &locale),
             (pattern, Ok(Value::Timestamp(ts))) => {
                 let dt = ts.to_local();
-                crate::format::format_date_time(Some(dt.date), Some(dt.time), pattern)
+                crate::format::format_date_time_with(Some(dt.date), Some(dt.time), pattern, &locale)
             }
             (_, Ok(value)) => text_of(&value),
             (_, Err(_)) => format!("{{{inner}?}}"),

@@ -43,9 +43,11 @@
   "aylis-controls/automation": "pure",
   "aylis-controls/bi_trader": "pure",
   "aylis-controls/borders": "pure",
+  "aylis-controls/button_choices": "pure",
   "aylis-controls/catalogs": "pure",
   "aylis-controls/change_by_code": "pure",
   "aylis-controls/charts": "pure",
+  "aylis-controls/charts_and_drawing_behavior": "pure",
   "aylis-controls/clipboard": "pure",
   "aylis-controls/code_editor": "pure",
   "aylis-controls/code_editor_extras": "pure",
@@ -74,6 +76,7 @@
   "aylis-controls/list_animations": "pure",
   "aylis-controls/map_view": "pure",
   "aylis-controls/media_card_rename": "pure",
+  "aylis-controls/media_controls_input": "pure",
   "aylis-controls/memo_scroll": "pure",
   "aylis-controls/menu_items": "pure",
   "aylis-controls/modern": "pure",
@@ -200,6 +203,7 @@
   "aylis-dbcontrols/grid_pictures": "pure",
   "aylis-dbcontrols/grid_wheel": "pure",
   "aylis-dbcontrols/huge_grid": "ignored",
+  "aylis-dbcontrols/languages": "pure",
   "aylis-dbcontrols/lib": "pure",
   "aylis-dbcontrols/more": "pure",
   "aylis-dbcontrols/report": "pure",
@@ -220,6 +224,9 @@
     "crates/aylis-docview/tests/data"
   ],
   "aylis-docview/sheet_format": "pure",
+  "aylis-docview/viewer_close_and_errors": [
+    "crates/aylis-docview/tests/data"
+  ],
   "aylis-docview/viewer_events": [
     "crates/aylis-docview/tests/data"
   ],
@@ -398,6 +405,9 @@
   "aylis-media/microphone": {
     "always": "microfone real"
   },
+  "aylis-media/players": {
+    "always": "saída de áudio real, Media Foundation e microfone; lê crates/aylis-media/tests/data/sample.mp4"
+  },
   "aylis-media/repaint": "pure",
   "aylis-media/session": "pure",
   "aylis-media/system": {
@@ -531,6 +541,7 @@
   },
   "aylis-tools/wsl": "ignored",
   "aylis-vector/lib": "pure",
+  "aylis-vector/lottie_playback": "pure",
   "aylis-vector/noto": [
     "resources/lottie/noto"
   ],
@@ -547,6 +558,7 @@
   "aylis/headless": "pure",
   "aylis/lib": "pure",
   "aylis/manual": "pure",
+  "aylis/password_never_leaves": "pure",
   "aylis/no_delphi": {
     "always": "percorre o repositório inteiro (rápido de rodar)"
   },

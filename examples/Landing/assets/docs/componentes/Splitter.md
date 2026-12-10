@@ -2,7 +2,7 @@
 
 ![Splitter](img/Splitter.png)
 
-Divisória arrastável: redimensiona o controle encaixado antes dela com o mesmo alinhamento (`left`, `right`, `top` ou `bottom`).
+Divisória arrastável: redimensiona o controle encaixado antes dela com o mesmo alinhamento (`left`, `right`, `top` ou `bottom`). O controle não passa de `min_size`, e o outro lado (o `client`, ou o resto do pai) também guarda `min_size`: a divisória nunca sai do form.
 
 **Paleta:** Layouts · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 

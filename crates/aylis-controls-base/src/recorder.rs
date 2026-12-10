@@ -185,7 +185,7 @@ fn is_sensitive(ui: &Ui, id: ComponentId) -> bool {
 fn is_secret(ui: &Ui, id: Option<ComponentId>, opts: Options) -> bool {
     let Some(id) = id else { return opts.mask_text };
     let text_box = ui.get_prop(id, "sensitive").is_ok();
-    flag(ui, id, "password") || (is_sensitive(ui, id) && !record_sensitive(ui, opts)) || (opts.mask_text && text_box)
+    aylis_core::secret::is_secret(ui, id) || (is_sensitive(ui, id) && !record_sensitive(ui, opts)) || (opts.mask_text && text_box)
 }
 
 /// O `record_sensitive` do gravador agora (liga e desliga durante a gravação).
@@ -308,10 +308,11 @@ fn entry(ui: &Ui, a: &Activity<'_>, opts: Options, track: &mut Track, now: f64) 
             }
             let focus = ui.focused(*form);
             let secret = is_secret(ui, focus, opts);
-            let printable = matches!(event.key, Key::Char(_)) && !event.modifiers.ctrl && !event.modifiers.alt && !event.modifiers.meta;
+            // No campo secreto, toda tecla vira `*`: o Espaço diria onde há espaço na senha, e
+            // o AltGr (Ctrl+Alt+Q é a `/` do ABNT2) diria que caracteres ela tem.
             o.insert("type".into(), json!("key"));
             o.insert("form".into(), json!(form_name(*form)));
-            o.insert("key".into(), json!(if secret && printable { "*".to_string() } else { chord_text(event.key, event.modifiers) }));
+            o.insert("key".into(), json!(if secret { "*".to_string() } else { chord_text(event.key, event.modifiers) }));
             if let Some(f) = focus {
                 describe(ui, f, &mut o, "focus", opts);
             }
@@ -952,7 +953,12 @@ impl Analytics {
                         m.bump("clicks", &path(ui, t));
                     }
                 }
-                Activity::KeyDown { event, .. } if !event.repeat && (event.modifiers.ctrl || event.modifiers.alt || matches!(event.key, Key::F(_))) => {
+                // No campo de senha, nada: o AltGr (Ctrl+Alt+...) diria que caracteres ela tem.
+                Activity::KeyDown { form, event }
+                    if !event.repeat
+                        && (event.modifiers.ctrl || event.modifiers.alt || matches!(event.key, Key::F(_)))
+                        && !ui.focused(*form).is_some_and(|f| aylis_core::secret::is_secret(ui, f)) =>
+                {
                     m.bump("shortcuts", &chord_text(event.key, event.modifiers));
                 }
                 Activity::Event { component, event, .. } if *event != "on_timer" => {

@@ -91,7 +91,7 @@ impl ImageView {
     /// baixada) no lugar do `image`. Vazio: volta ao `image`.
     pub fn set_image_bytes(ui: &mut Ui, id: ComponentId, bytes: Vec<u8>) {
         if let Some(v) = ui.get_mut::<ImageView>(id) {
-            v.picture = (!bytes.is_empty()).then(|| deep_png(&bytes).unwrap_or_else(|| Image::encoded(bytes)));
+            v.picture = picture_of(bytes);
         }
         ui.request_repaint();
     }
@@ -192,11 +192,11 @@ impl Component for ImageView {
             "set_image_file" => {
                 let path = text();
                 let bytes = aylis_core::files::read(&path).map_err(|e| format!("{path}: {e}"))?;
-                self.picture = Some(Image::encoded(bytes));
+                self.picture = picture_of(bytes);
             }
             "set_image_bytes" => {
                 let bytes = aylis_core::image::decode_base64(&text()).ok_or("set_image_bytes: os bytes vão em base64")?;
-                self.picture = (!bytes.is_empty()).then(|| Image::encoded(bytes));
+                self.picture = picture_of(bytes);
             }
             "dominant_color" => {
                 let image = self.current_image(ctx.ui);
@@ -308,6 +308,12 @@ fn dominant_of(image: &Image) -> Option<Color> {
     aylis_core::image::dominant_color(decoded.width(), decoded.height(), decoded.as_raw())
 }
 
+/// A imagem mostrada a partir de bytes, igual pelo Rust e pelo `invoke` das outras linguagens
+/// (o PNG de 16 bits com os 16 bits); vazio: nenhuma (volta ao `image`).
+fn picture_of(bytes: Vec<u8>) -> Option<Image> {
+    (!bytes.is_empty()).then(|| deep_png(&bytes).unwrap_or_else(|| Image::encoded(bytes)))
+}
+
 /// Um PNG de 16 bits por canal (a profundidade no cabeçalho IHDR) como imagem de 16 bits
 /// ([`aylis_core::ImageSource::Rgba16`]); `None` nos outros (o renderizador decodifica, em 8).
 pub(crate) fn deep_png(bytes: &[u8]) -> Option<Image> {
@@ -345,6 +351,22 @@ mod deep_png_tests {
         let mut eight = Vec::new();
         image::DynamicImage::ImageRgba8(image::RgbaImage::new(4, 4)).write_to(&mut std::io::Cursor::new(&mut eight), image::ImageFormat::Png).unwrap();
         assert!(super::deep_png(&eight).is_none());
+    }
+
+    /// O `invoke` (o caminho das outras linguagens) lê o PNG de 16 bits como o Rust: com os 16
+    /// bits (a auditoria de 10/12, O6).
+    #[test]
+    fn invoke_keeps_the_16_bits_like_the_rust_call() {
+        use aylis_core::{PropValue, Ui};
+        let mut bytes = Vec::new();
+        let buf = image::ImageBuffer::<image::Rgba<u16>, Vec<u16>>::from_raw(2, 1, vec![1000, 2000, 3000, u16::MAX, 4000, 5000, 6000, u16::MAX]).unwrap();
+        image::DynamicImage::ImageRgba16(buf).write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
+        let mut ui = Ui::new();
+        let form = ui.add_root(crate::Form::new("teste", 200.0, 200.0));
+        let view = ui.add(super::ImageView::default(), form);
+        ui.invoke(view, "set_image_bytes", &[PropValue::String(aylis_core::image::encode_base64(&bytes))]).unwrap();
+        let picture = ui.get::<super::ImageView>(view).and_then(|v| v.picture.clone()).expect("a imagem");
+        assert!(matches!(picture.source(), aylis_core::ImageSource::Rgba16 { .. }), "{:?}", picture.source());
     }
 }
 

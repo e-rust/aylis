@@ -63,6 +63,9 @@ fn placeholder(canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
 /// - `source`: `"noto:fogo"` (pacote de animações da IDE; o app leva só as citadas) ou um
 ///   caminho no projeto (`assets/lottie/carregando.json`);
 /// - `playing`, `repeat`, `speed` (1 = normal) e `position` (segundos; onde fica parada);
+///   desligar o `playing` deixa a animação onde estava (a `position` passa a ser esse ponto);
+/// - sem `repeat`, no fim a animação para no último quadro: o `playing` desliga, a `position`
+///   fica na duração e o `on_end` avisa;
 /// - pelo código: [`Lottie::set_animation`] com uma [`Animation`] lida de qualquer lugar.
 pub struct Lottie {
     pub base: ControlBase,
@@ -83,6 +86,8 @@ pub struct Lottie {
     loaded: RefCell<Option<(String, Option<Rc<Animation>>)>>,
     /// O instante (relógio da pintura) que corresponde ao começo da animação.
     started: Cell<Option<f64>>,
+    /// O fim (sem `repeat`) já foi avisado à fila: o `on_end` sai uma vez.
+    ending: Cell<bool>,
 }
 
 impl Default for Lottie {
@@ -100,6 +105,7 @@ impl Default for Lottie {
             animation: None,
             loaded: RefCell::new(None),
             started: Cell::new(None),
+            ending: Cell::new(false),
         }
     }
 }
@@ -113,6 +119,7 @@ impl Lottie {
     pub fn set_animation(&mut self, animation: Option<Animation>) {
         self.animation = animation.map(Rc::new);
         self.started.set(None);
+        self.ending.set(false);
     }
 
     /// Lê o JSON e usa a animação.
@@ -124,6 +131,7 @@ impl Lottie {
     pub fn play(&mut self) {
         self.playing = true;
         self.started.set(None);
+        self.ending.set(false);
     }
 
     /// Para onde está (continua dali com `play`).
@@ -143,9 +151,17 @@ impl Lottie {
     }
 
     fn sync(&mut self, name: &str) {
-        if matches!(name, "playing" | "position" | "speed" | "source") {
+        // O `playing` fica para o `property_changed`, que sabe a hora (para parar onde está).
+        if matches!(name, "position" | "speed" | "source") {
             self.started.set(None);
+            self.ending.set(false);
         }
+    }
+
+    /// A duração da animação já lida (0 sem animação).
+    fn known_duration(&self) -> f32 {
+        let loaded = self.loaded.borrow();
+        self.animation.as_ref().or_else(|| loaded.as_ref().and_then(|(_, a)| a.as_ref())).map_or(0.0, |a| a.duration())
     }
 
     fn current(&self, ctx: &PaintCtx<'_>) -> Option<Rc<Animation>> {
@@ -174,7 +190,31 @@ impl Component for Lottie {
         speed: f32 => "Behavior",
         position: f32 => "Behavior",
         fit: ImageFit => "Appearance";
+        events: on_end: ();
         on_set: sync
+    }
+
+    /// O `playing` desligado para onde a animação está (como o [`Lottie::pause`]); ligado,
+    /// ela anda a partir da `position`.
+    fn property_changed(&mut self, ctx: &mut aylis_core::EventCtx<'_>, name: &str) {
+        if name != "playing" {
+            return;
+        }
+        if !self.playing {
+            if let Some(start) = self.started.get() {
+                let mut at = ((ctx.ui.time() - start) as f32) * self.speed;
+                let duration = self.known_duration();
+                if duration > 0.0 && at.is_finite() {
+                    at = if self.repeat { at.rem_euclid(duration) } else { at.clamp(0.0, duration) };
+                }
+                if at.is_finite() {
+                    self.position = at;
+                }
+            }
+        }
+        self.started.set(None);
+        self.ending.set(false);
+        ctx.repaint();
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
@@ -200,8 +240,24 @@ impl Component for Lottie {
         canvas.clip_rect(ctx.rect);
         anim.render(canvas, anim.frame_at(seconds, self.repeat), dest);
         canvas.restore();
-        if playing && (self.repeat || seconds < anim.duration()) {
+        // Sem duração, nada anda: nada de quadros (parado não gasta).
+        let duration = anim.duration();
+        if playing && duration > 0.0 && (self.repeat || seconds < duration) {
             ctx.request_frame();
+        } else if playing && !self.repeat && duration > 0.0 && seconds >= duration && !self.ending.replace(true) {
+            // O fim: parada no último quadro, o `playing` desligado e o `on_end` (uma vez).
+            let id = ctx.id;
+            ctx.ui.poster().post(move |ui| {
+                if let Some(l) = ui.get_mut::<Lottie>(id) {
+                    if !l.playing || !l.ending.get() {
+                        return;
+                    }
+                    l.playing = false;
+                    l.position = duration;
+                    l.started.set(None);
+                }
+                ui.fire(id, "on_end", &aylis_core::EventArgs::None);
+            });
         }
     }
 }

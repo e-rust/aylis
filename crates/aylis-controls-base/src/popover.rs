@@ -39,13 +39,15 @@ pub struct Popover {
     /// A distância até o componente.
     pub gap: f32,
     anchor: Option<ComponentId>,
+    /// Aberto pelo `popup_hover` (sem o foco).
+    hover: bool,
 }
 
 impl Default for Popover {
     fn default() -> Self {
         let mut base = Rectangle::new(260.0, 160.0);
         base.base.set_visible(false).set_can_focus(true).set_tab_stop(false);
-        Self { base, placement: PopoverPlacement::Bottom, gap: 6.0, anchor: None }
+        Self { base, placement: PopoverPlacement::Bottom, gap: 6.0, anchor: None, hover: false }
     }
 }
 
@@ -70,10 +72,11 @@ impl Popover {
         }
         let root = ui.root_of(id);
         Self::move_to_root(ui, id, root)?;
-        let area = ui.popup_area(root, point);
         let (w, h) = ui.control(id).map(|cb| (cb.width(), cb.height())).unwrap_or((260.0, 160.0));
-        let x = point.x.min(area.right() - w - 4.0).max(area.x + 4.0);
-        let y = point.y.min(area.bottom() - h - 4.0).max(area.y + 4.0);
+        // O ponto vira uma âncora sem tamanho: embaixo e à direita dele, sem sair do form.
+        let anchor = aylis_core::RectF::new(point.x, point.y, 0.0, 0.0);
+        let place = ui.place_popup(root, anchor, aylis_core::SizeF::new(w, h), &aylis_core::PopupPlacement::default().gap(0.0));
+        let (x, y) = (place.rect.x, place.rect.y);
         ui.unfollow(id);
         if let Some(cb) = ui.control_mut(id) {
             cb.set_align(aylis_core::Align::None);
@@ -82,7 +85,9 @@ impl Popover {
         }
         if let Some(p) = ui.get_mut::<Popover>(id) {
             p.anchor = None;
+            p.hover = false;
         }
+        ui.show_popup(id, None, aylis_core::PopupOptions::default().focus_out(true));
         ui.set_focus(id);
         ui.invalidate();
         Ok(())
@@ -109,22 +114,19 @@ impl Popover {
         let (placement, gap) = ui.get::<Popover>(id).map(|p| (p.placement, p.gap)).ok_or("não é um Popover")?;
         let root = ui.root_of(anchor);
         Self::move_to_root(ui, id, root)?;
-        let target = ui.absolute_rect(anchor).unwrap_or_default();
-        // O form ou, com ele em vários monitores, o pedaço em que está a âncora.
-        let form = ui.popup_area(root, aylis_core::PointF::new(target.x + target.width / 2.0, target.y + target.height / 2.0));
+        let target = ui.anchor_rect(anchor);
         let (w, h) = ui.control(id).map(|cb| (cb.width(), cb.height())).unwrap_or((260.0, 160.0));
-        let below = target.bottom() + gap;
-        let above = target.y - gap - h;
-        let (x, y) = match placement {
-            PopoverPlacement::Bottom if below + h > form.bottom() && above >= form.y => (target.x, above),
-            PopoverPlacement::Bottom => (target.x, below),
-            PopoverPlacement::Top if above < form.y => (target.x, below),
-            PopoverPlacement::Top => (target.x, above),
-            PopoverPlacement::Right => (target.right() + gap, target.y),
-            PopoverPlacement::Left => (target.x - gap - w, target.y),
+        // O serviço de popup: do lado pedido; sem lugar, do oposto (o `left` na borda esquerda
+        // vira para a direita); sem lugar em nenhum, do lado com mais lugar, sem sair do form
+        // (ou do pedaço dele num monitor).
+        let side = match placement {
+            PopoverPlacement::Bottom => aylis_core::PopupSide::Below,
+            PopoverPlacement::Top => aylis_core::PopupSide::Above,
+            PopoverPlacement::Right => aylis_core::PopupSide::Right,
+            PopoverPlacement::Left => aylis_core::PopupSide::Left,
         };
-        let x = x.min(form.right() - w - 4.0).max(form.x + 4.0);
-        let y = y.min(form.bottom() - h - 4.0).max(form.y + 4.0);
+        let place = ui.place_popup(anchor, target, aylis_core::SizeF::new(w, h), &aylis_core::PopupPlacement::new(side).gap(gap));
+        let (x, y) = (place.rect.x, place.rect.y);
         if let Some(cb) = ui.control_mut(id) {
             cb.set_align(aylis_core::Align::None);
             cb.set_rect(x, y, w, h);
@@ -132,8 +134,13 @@ impl Popover {
         }
         if let Some(p) = ui.get_mut::<Popover>(id) {
             p.anchor = Some(anchor);
+            p.hover = !focus;
         }
         ui.follow(id, anchor);
+        // Fecha com o clique fora, o Esc e a âncora escondida ou liberada; aberto com o foco,
+        // também quando o foco sai dele (o Tab do último campo; a decisão D5 de 12/2026). O de
+        // hover não tem o foco e não fecha por ele.
+        ui.show_popup(id, Some(anchor), aylis_core::PopupOptions::default().focus_out(focus));
         if focus {
             ui.set_focus(id);
         }
@@ -141,8 +148,12 @@ impl Popover {
         Ok(())
     }
 
-    /// Fecha (esconde) e avisa em `on_close`.
+    /// Fecha (esconde) e avisa em `on_close`; o foco que estava nele volta para quem o tinha.
     pub fn close(ui: &mut Ui, id: ComponentId) {
+        if ui.is_popup_open(id) {
+            ui.close_popup(id);
+            return;
+        }
         let open = ui.control(id).is_some_and(|cb| cb.visible());
         if let Some(cb) = ui.control_mut(id) {
             cb.set_visible(false);
@@ -157,6 +168,7 @@ impl Popover {
 
     /// Esconde por dentro (o componente em uso: o clique fora, o Escape, o `close()`).
     fn hide(&mut self, ctx: &mut EventCtx<'_>) {
+        ctx.ui.forget_popup(ctx.id);
         self.base.base.unfollow();
         if self.base.base.visible() {
             self.base.base.set_visible(false);
@@ -241,7 +253,12 @@ impl Component for Popover {
                 Ok(PropValue::Null)
             }
             "close" => {
-                self.hide(ctx);
+                // Pelo serviço (o foco volta), depois deste evento.
+                if ctx.ui.is_popup_open(id) {
+                    ctx.ui.close_popup(id);
+                } else {
+                    self.hide(ctx);
+                }
                 Ok(PropValue::Null)
             }
             _ => Err(format!("método desconhecido: {method}")),
@@ -249,7 +266,9 @@ impl Component for Popover {
     }
 
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
-        if event.key == Key::Escape {
+        // Aberto pelo serviço de popup, o Esc chega ao núcleo, que fecha e devolve o foco a
+        // quem o tinha (a âncora). Mostrado de outro jeito (`visible` pelo código), fecha aqui.
+        if event.key == Key::Escape && !ctx.ui.is_popup_open(ctx.id) {
             self.hide(ctx);
             ctx.set_handled();
         }

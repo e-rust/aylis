@@ -20,7 +20,9 @@ Progresso redondo (o `v-progress-circular`): `value` de 0 a 100 com o número no
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `value` | Valor | número | O progresso, de 0 a 100. |
+| `value` | Valor | número | O progresso, entre `min` e `max` (de fábrica, de 0 a 100). |
+| `min` | Mínimo | número | O valor do anel vazio. |
+| `max` | Máximo | número | O valor do anel cheio. |
 
 ## Em código
 
@@ -42,3 +44,11 @@ impl FrmPrincipal {
 ```
 
 (Sem eventos próprios: o exemplo usa o `on_show` do form.)
+
+## Mais sobre o ProgressCircle
+
+### `min` e `max`
+
+Como no ProgressBar, o anel vai de `min` (vazio) a `max` (cheio), de fábrica de 0 a 100. O
+número do meio é a porcentagem. O `value` gravado é guardado como foi pedido e cortado só na
+leitura e na pintura: gravar o `value` antes do `max` dá o mesmo que depois.

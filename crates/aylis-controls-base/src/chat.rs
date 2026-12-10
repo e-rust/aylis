@@ -81,6 +81,68 @@ impl ChatMessage {
     }
 }
 
+/// O registro de uma mensagem nos métodos do [`ChatView`] (`add_messages`, `messages`): o que
+/// as outras linguagens, o protocolo e o form usam no lugar do [`ChatMessage`].
+pub const CHAT_MESSAGE: aylis_core::RecordInfo = aylis_core::RecordInfo {
+    name: "ChatMessageRecord",
+    fields: &[
+        ("id", aylis_core::PropKind::String),
+        ("author", aylis_core::PropKind::String),
+        ("text", aylis_core::PropKind::String),
+        ("time", aylis_core::PropKind::String),
+        ("mine", aylis_core::PropKind::Bool),
+        ("status", aylis_core::PropKind::Enum(<MessageStatus as PropEnum>::NAMES)),
+        ("reply_author", aylis_core::PropKind::String),
+        ("reply_text", aylis_core::PropKind::String),
+        ("system", aylis_core::PropKind::Bool),
+    ],
+};
+
+/// Uma mensagem no JSON do [`CHAT_MESSAGE`] (os campos no padrão ficam de fora).
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+#[serde(default)]
+struct MessageRecord {
+    id: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    author: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    text: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    time: String,
+    #[serde(skip_serializing_if = "crate::records::is_default")]
+    mine: bool,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    status: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    reply_author: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    reply_text: String,
+    #[serde(skip_serializing_if = "crate::records::is_default")]
+    system: bool,
+}
+
+impl MessageRecord {
+    fn to_message(&self) -> ChatMessage {
+        let reply = (!self.reply_author.is_empty() || !self.reply_text.is_empty()).then(|| (self.reply_author.clone(), self.reply_text.clone()));
+        ChatMessage {
+            id: self.id.clone(),
+            author: self.author.clone(),
+            text: self.text.clone(),
+            time: self.time.clone(),
+            mine: self.mine,
+            status: MessageStatus::from_name(self.status.trim()).unwrap_or_default(),
+            reply,
+            system: self.system,
+        }
+    }
+
+    fn from_message(m: &ChatMessage) -> Self {
+        let (reply_author, reply_text) = m.reply.clone().unwrap_or_default();
+        let status = if m.status == MessageStatus::None { String::new() } else { m.status.name().to_string() };
+        Self { id: m.id.clone(), author: m.author.clone(), text: m.text.clone(), time: m.time.clone(), mine: m.mine, status, reply_author, reply_text, system: m.system }
+    }
+}
+
 /// Medidas de uma mensagem já disposta.
 #[derive(Clone, Debug, Default)]
 struct Placed {
@@ -90,6 +152,8 @@ struct Placed {
     lines: Vec<String>,
     /// Primeira de uma sequência do mesmo autor (mostra nome e avatar).
     first: bool,
+    /// Onde começa a próxima (com o espaço entre elas): a mensagem que chega continua daqui.
+    next_y: f32,
 }
 
 const PAD_X: f32 = 12.0;
@@ -98,16 +162,22 @@ const AVATAR: f32 = 30.0;
 
 /// Lista de mensagens de uma conversa (como um app de chat): bolhas à direita para as
 /// suas e à esquerda para as dos outros, com nome e avatar no começo de cada sequência,
-/// citação de resposta, horário e confirmação de leitura. Só desenha o que está na tela
-/// (milhares de mensagens sem custo) e acompanha o fim quando chega mensagem nova, se
-/// já estava no fim.
+/// citação de resposta, horário e confirmação de leitura. Só desenha o que está na tela e só
+/// dispõe a mensagem que chegou (milhares de mensagens sem custo), e acompanha o fim quando
+/// chega mensagem nova, se já estava no fim.
+///
+/// Pelo nome (o form, o protocolo e as outras linguagens): `add_messages` com a lista de
+/// registros [`CHAT_MESSAGE`], `set_status`, `remove_message`, `clear`, `scroll_to_end`,
+/// `messages` e `count`.
 pub struct ChatView {
     pub base: ControlBase,
     /// Nome e avatar dos outros (conversa em grupo).
     pub show_authors: bool,
     messages: Vec<ChatMessage>,
     layout: RefCell<(f32, Vec<Placed>, f32)>,
-    dirty: Cell<bool>,
+    /// A primeira mensagem a dispor de novo (`usize::MAX`: nada mudou): a que chega só
+    /// dispõe ela mesma.
+    dirty_from: Cell<usize>,
     scroll: Cell<f32>,
     stick_bottom: Cell<bool>,
     view_height: Cell<f32>,
@@ -124,7 +194,7 @@ impl Default for ChatView {
             show_authors: true,
             messages: Vec::new(),
             layout: RefCell::new((0.0, Vec::new(), 0.0)),
-            dirty: Cell::new(true),
+            dirty_from: Cell::new(0),
             scroll: Cell::new(0.0),
             stick_bottom: Cell::new(true),
             view_height: Cell::new(0.0),
@@ -133,9 +203,14 @@ impl Default for ChatView {
 }
 
 impl ChatView {
+    /// Dispõe de novo a partir da mensagem `index` (as de antes ficam como estão).
+    fn touch(&self, index: usize) {
+        self.dirty_from.set(self.dirty_from.get().min(index));
+    }
+
     pub fn add_message(&mut self, message: ChatMessage) {
+        self.touch(self.messages.len());
         self.messages.push(message);
-        self.dirty.set(true);
     }
 
     pub fn messages(&self) -> &[ChatMessage] {
@@ -143,19 +218,28 @@ impl ChatView {
     }
 
     pub fn message_mut(&mut self, id: &str) -> Option<&mut ChatMessage> {
-        self.dirty.set(true);
-        self.messages.iter_mut().find(|m| m.id == id)
+        let index = self.messages.iter().position(|m| m.id == id)?;
+        self.touch(index);
+        self.messages.get_mut(index)
     }
 
     pub fn remove_message(&mut self, id: &str) {
-        self.messages.retain(|m| m.id != id);
-        self.dirty.set(true);
+        if let Some(index) = self.messages.iter().position(|m| m.id == id) {
+            self.touch(index);
+            self.messages.retain(|m| m.id != id);
+        }
     }
 
     pub fn clear(&mut self) {
         self.messages.clear();
-        self.dirty.set(true);
+        self.touch(0);
         self.scroll.set(0.0);
+    }
+
+    /// O tamanho do horário, do autor e da citação: um pouco menor que o texto (a fonte do
+    /// tema ou a do controle).
+    fn small_size(style: &TextStyle) -> f32 {
+        (style.font.size * 0.82).max(8.0)
     }
 
     /// Rola até a última mensagem (e continua acompanhando as novas).
@@ -177,23 +261,29 @@ impl ChatView {
     /// Dispõe as mensagens para a largura `width` (refaz só quando muda algo).
     fn relayout(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, width: f32) {
         let mut layout = self.layout.borrow_mut();
-        if !self.dirty.get() && (layout.0 - width).abs() < 0.5 {
+        // A largura mudou: tudo de novo; senão, só o que mudou (a mensagem que chegou).
+        let from = if (layout.0 - width).abs() < 0.5 { self.dirty_from.get().min(layout.1.len()) } else { 0 };
+        if from >= self.messages.len() && layout.1.len() == self.messages.len() && (layout.0 - width).abs() < 0.5 {
+            self.dirty_from.set(usize::MAX);
             return;
         }
         let style = Self::text_style(ctx);
         let lh = Self::line_height(&style);
-        let small = 11.5;
-        let mut placed = Vec::with_capacity(self.messages.len());
-        let mut y = 10.0;
-        let mut prev: Option<&ChatMessage> = None;
+        let small = Self::small_size(&style);
+        let mut placed = std::mem::take(&mut layout.1);
+        placed.truncate(from);
+        placed.reserve(self.messages.len().saturating_sub(from));
+        let mut y = placed.last().map_or(10.0, |p| p.next_y);
+        let mut prev: Option<&ChatMessage> = from.checked_sub(1).map(|i| &self.messages[i]).filter(|m| !m.system);
         let left = if self.show_authors { 12.0 + AVATAR + 8.0 } else { 12.0 };
         let max_w = ((width - left - 12.0) * 0.78).max(80.0);
-        for m in &self.messages {
+        for m in &self.messages[from..] {
             if m.system {
                 let h = 26.0;
                 y += 6.0;
-                placed.push(Placed { top: y, height: h, bubble: RectF::new(0.0, y, width, h), lines: vec![m.text.clone()], first: true });
+                let top = y;
                 y += h + 8.0;
+                placed.push(Placed { top, height: h, bubble: RectF::new(0.0, top, width, h), lines: vec![m.text.clone()], first: true, next_y: y });
                 prev = None;
                 continue;
             }
@@ -232,13 +322,14 @@ impl ChatView {
                 h += 16.0;
             }
             let x = if m.mine { width - 12.0 - bubble_w } else { left };
-            placed.push(Placed { top: y, height: h, bubble: RectF::new(x, y, bubble_w, h), lines, first });
+            let top = y;
             y += h + 3.0;
+            placed.push(Placed { top, height: h, bubble: RectF::new(x, top, bubble_w, h), lines, first, next_y: y });
             prev = Some(m);
         }
         let total = y + 10.0;
         *layout = (width, placed, total);
-        self.dirty.set(false);
+        self.dirty_from.set(usize::MAX);
     }
 
     fn max_scroll(&self) -> f32 {
@@ -265,8 +356,68 @@ impl Component for ChatView {
         events: on_message_click: String
     }
 
+    fn property_changed(&mut self, _ctx: &mut EventCtx<'_>, name: &str) {
+        if name == "show_authors" {
+            self.touch(0);
+        }
+    }
+
+    fn methods(&self) -> &'static [aylis_core::MethodInfo] {
+        use aylis_core::{MethodInfo, PropKind};
+        const METHODS: &[MethodInfo] = &[
+            MethodInfo::new("add_messages", &[PropKind::RecordList(&CHAT_MESSAGE)], None).params(&["messages"]),
+            MethodInfo::new("set_status", &[PropKind::String, PropKind::Enum(<MessageStatus as PropEnum>::NAMES)], Some(PropKind::Bool))
+                .params(&["id", "status"])
+                .types(&["", "MessageStatus"], ""),
+            MethodInfo::new("remove_message", &[PropKind::String], None).params(&["id"]),
+            MethodInfo::new("clear", &[], None),
+            MethodInfo::new("scroll_to_end", &[], None),
+            MethodInfo::new("messages", &[], Some(PropKind::RecordList(&CHAT_MESSAGE))),
+            MethodInfo::new("count", &[], Some(PropKind::Int)),
+        ];
+        METHODS
+    }
+
+    fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[aylis_core::PropValue]) -> Result<aylis_core::PropValue, String> {
+        use aylis_core::PropValue;
+        let text = |i: usize| args.get(i).and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+        match method {
+            "add_messages" => {
+                // Uma lista (`[{...}, {...}]`) ou um registro só (`{...}`).
+                let raw = text(0);
+                let records: Vec<MessageRecord> = if raw.trim_start().starts_with('{') {
+                    serde_json::from_str::<MessageRecord>(&raw).map(|r| vec![r]).map_err(|e| e.to_string())?
+                } else {
+                    serde_json::from_str(raw.trim()).or_else(|e| if raw.trim().is_empty() { Ok(Vec::new()) } else { Err(e.to_string()) })?
+                };
+                for r in &records {
+                    self.add_message(r.to_message());
+                }
+            }
+            "set_status" => {
+                let name = text(1);
+                let status = MessageStatus::from_name(name.trim()).ok_or_else(|| format!("situação de mensagem desconhecida: '{name}'"))?;
+                let found = self.message_mut(&text(0)).map(|m| m.status = status).is_some();
+                ctx.repaint();
+                return Ok(PropValue::Bool(found));
+            }
+            "remove_message" => self.remove_message(&text(0)),
+            "clear" => self.clear(),
+            "scroll_to_end" => self.scroll_to_end(),
+            "messages" => {
+                let records: Vec<MessageRecord> = self.messages.iter().map(MessageRecord::from_message).collect();
+                return Ok(PropValue::String(crate::records::to_json(&records)));
+            }
+            "count" => return Ok(PropValue::Int(self.messages.len() as i64)),
+            _ => return Err(format!("ChatView não tem o método '{method}'")),
+        }
+        ctx.repaint();
+        Ok(PropValue::Null)
+    }
+
     fn wheel(&mut self, ctx: &mut EventCtx<'_>, event: &WheelEvent) {
-        let dy = if event.touch { event.delta.y } else { event.delta.y.signum() * 60.0 };
+        // O passo da roda já vem no `delta` (o `wheel_step` do app), como nas listas.
+        let dy = event.delta.y;
         let max = self.max_scroll();
         let next = (self.scroll.get() - dy).clamp(0.0, max);
         if (next - self.scroll.get()).abs() < 0.5 {
@@ -305,7 +456,7 @@ impl Component for ChatView {
         let style = Self::text_style(ctx);
         let lh = Self::line_height(&style);
         let mut small = style.clone();
-        small.font.size = 11.5;
+        small.font.size = Self::small_size(&style);
         canvas.save();
         canvas.clip_rect(r);
         canvas.translate(0.0, -scroll);
@@ -393,8 +544,13 @@ impl Component for ChatView {
                     MessageStatus::Pending => ctx.draw_icon(canvas, "clock", icon_r, muted),
                     MessageStatus::Sent => ctx.draw_icon(canvas, "check", icon_r, muted),
                     MessageStatus::Delivered | MessageStatus::Read => {
-                        let color = if m.status == MessageStatus::Read { theme.color("info") } else { muted };
-                        let color = if m.status == MessageStatus::Read && m.mine { Color::rgb(0x7D, 0xD3, 0xFC) } else { color };
+                        // Lida: na cor de informação do tema (na bolha minha, a do texto dela, cheia,
+                        // para destacar do "entregue" apagado sobre o fundo de destaque).
+                        let color = match (m.status == MessageStatus::Read, m.mine) {
+                            (true, true) => fg,
+                            (true, false) => theme.color("info"),
+                            _ => muted,
+                        };
                         ctx.draw_icon(canvas, "check", RectF::new(icon_r.x - 4.0, icon_r.y, 16.0, 16.0), color);
                         ctx.draw_icon(canvas, "check", icon_r, color);
                     }
@@ -411,7 +567,9 @@ impl Component for ChatView {
 // ===========================================================================
 
 /// Onda de um áudio (mensagem de voz, gravação): barras com a intensidade de cada trecho,
-/// a parte já tocada em destaque. Clicar ou arrastar busca (`on_seek`, em segundos).
+/// a parte já tocada em destaque. Arrastar dispara `on_change` (a posição nova, a cada passo);
+/// soltar, ou clicar, `on_seek` (em segundos), como no `SeekBar`. Com o foco, ← e → andam 5 s
+/// (com Shift, 10), Home e End vão às pontas.
 pub struct Waveform {
     pub base: ControlBase,
     /// A posição tocada, em segundos: a onda fica em destaque até ela.
@@ -423,24 +581,40 @@ pub struct Waveform {
     pub seek_bar: bool,
     /// Com `seek_bar`: pausado, o trilho e o polegar saem na cor do texto em vez do destaque.
     pub paused: bool,
-    peaks: Vec<f32>,
-    dragging: bool,
+    /// As intensidades de 0 a 1, uma por barra, separadas por `;` (`0.2;0.8;0.5`). Vazio: no
+    /// designer, uma onda de exemplo; em execução, nada (até o app passar a verdadeira).
+    pub peaks: String,
+    /// O `peaks` lido (refeito quando ele muda).
+    bars: Vec<f32>,
+    /// A posição de antes do arraste (o `pointer_cancel` volta a ela).
+    drag_from: Option<f64>,
 }
 
 impl Default for Waveform {
     fn default() -> Self {
         let mut base = ControlBase::new(220.0, 36.0);
-        base.set_cursor(aylis_core::CursorShape::Pointer).set_pan_on_touch(false);
-        // Uma onda de exemplo até o app passar a verdadeira.
-        let peaks = (0..48).map(|i| 0.25 + 0.6 * ((i as f32 * 0.9).sin() * (i as f32 * 0.31).cos()).abs()).collect();
-        Self { base, position: 0.0, duration: 10.0, seek_bar: false, paused: false, peaks, dragging: false }
+        base.set_cursor(aylis_core::CursorShape::Pointer).set_pan_on_touch(false).set_can_focus(true);
+        Self { base, position: 0.0, duration: 10.0, seek_bar: false, paused: false, peaks: String::new(), bars: Vec::new(), drag_from: None }
     }
 }
 
+/// A onda de exemplo do designer.
+fn sample_peaks() -> Vec<f32> {
+    (0..48).map(|i| 0.25 + 0.6 * ((i as f32 * 0.9).sin() * (i as f32 * 0.31).cos()).abs()).collect()
+}
+
 impl Waveform {
-    /// Intensidades de 0 a 1, uma por barra.
+    /// Intensidades de 0 a 1, uma por barra (a propriedade `peaks`).
     pub fn set_peaks(&mut self, peaks: Vec<f32>) {
-        self.peaks = peaks;
+        self.peaks = peaks.iter().map(|p| format!("{p}")).collect::<Vec<_>>().join(";");
+        self.bars = peaks;
+    }
+
+    /// O `peaks` mudou pelo nome (JSON, protocolo): as barras são lidas de novo.
+    fn after_set(&mut self, name: &str) {
+        if name == "peaks" {
+            self.bars = self.peaks.split(';').filter_map(|p| p.trim().replace(',', ".").parse::<f32>().ok()).filter(|p| p.is_finite()).collect();
+        }
     }
 
     /// Calcula as barras a partir das amostras (-1 a 1): o pico de cada trecho.
@@ -454,11 +628,16 @@ impl Waveform {
                 *p /= max;
             }
         }
-        self.peaks = peaks;
+        self.set_peaks(peaks);
     }
 
     pub fn peaks(&self) -> &[f32] {
-        &self.peaks
+        &self.bars
+    }
+
+    /// As barras a pintar: as do app ou, no designer e sem elas, a onda de exemplo.
+    fn shown_bars(&self, design: bool) -> std::borrow::Cow<'_, [f32]> {
+        if self.bars.is_empty() && design { std::borrow::Cow::Owned(sample_peaks()) } else { std::borrow::Cow::Borrowed(&self.bars) }
     }
 
     /// Trilho de 4 px no meio, polegar de 14 (com um halo de 26 sob o mouse) e a onda,
@@ -468,11 +647,12 @@ impl Waveform {
         let text = ctx.theme.color("text");
         let p = if self.duration > 0.0 { (self.position / self.duration).clamp(0.0, 1.0) as f32 } else { 0.0 };
         let cy = r.y + r.height / 2.0;
-        let n = self.peaks.len();
+        let bars = self.shown_bars(ctx.design);
+        let n = bars.len();
         if n > 0 {
             let wave = text.with_opacity(0.75 * 0.55);
             let slot = r.width / n as f32;
-            for (i, h) in self.peaks.iter().enumerate() {
+            for (i, h) in bars.iter().enumerate() {
                 let bh = (14.0 * h.clamp(0.04, 1.0)).max(1.0);
                 let x = r.x + i as f32 * slot;
                 canvas.fill_rect(RectF::new(x, cy + 2.0, (slot * 0.88).max(0.75), bh), 0.0, &Brush::Solid(wave));
@@ -482,7 +662,7 @@ impl Waveform {
         canvas.fill_rect(RectF::new(r.x, cy - 2.0, r.width, 4.0), 2.0, &Brush::Solid(text.with_opacity(0.15)));
         canvas.fill_rect(RectF::new(r.x, cy - 2.0, r.width * p, 4.0), 2.0, &Brush::Solid(fill));
         let x = r.x + r.width * p;
-        if ctx.state.hover || self.dragging {
+        if ctx.state.hover || self.drag_from.is_some() || ctx.state.focused {
             let halo = if self.paused { text.with_opacity(0.18) } else { ctx.theme.color("primary").with_opacity(0.2) };
             canvas.fill_ellipse(RectF::new(x - 13.0, cy - 13.0, 26.0, 26.0), &Brush::Solid(halo));
         }
@@ -490,11 +670,21 @@ impl Waveform {
         canvas.fill_ellipse(RectF::new(x - 7.0, cy - 7.0, 14.0, 14.0), &Brush::Solid(thumb));
     }
 
-    fn seek(&mut self, ctx: &mut EventCtx<'_>, x: f32) {
-        let w = self.base.bounds().width.max(1.0);
-        self.position = ((x / w).clamp(0.0, 1.0) as f64) * self.duration;
-        ctx.fire("on_seek", EventArgs::Value(self.position.into()));
+    /// Põe a posição em `to` (dentro da duração) e avisa `on_change` se ela mudou.
+    fn move_to(&mut self, ctx: &mut EventCtx<'_>, to: f64) -> bool {
+        let to = if to.is_finite() { to.clamp(0.0, self.duration.max(0.0)) } else { 0.0 };
+        if (to - self.position).abs() <= 1e-6 {
+            return false;
+        }
+        self.position = to;
+        ctx.fire("on_change", EventArgs::Value(to.into()));
         ctx.repaint();
+        true
+    }
+
+    fn at(&self, x: f32) -> f64 {
+        let w = self.base.bounds().width.max(1.0);
+        ((x / w).clamp(0.0, 1.0) as f64) * self.duration
     }
 }
 
@@ -502,28 +692,63 @@ impl Component for Waveform {
     leaf_control!("Waveform");
 
     properties! {
-        position: f64 => "Data",
-        duration: f64 => "Data",
+        position: f64 [min(0.0)] => "Data",
+        duration: f64 [min(0.0)] => "Data",
         seek_bar: bool => "Appearance",
-        paused: bool => "Appearance";
-        events: on_seek: f64
+        paused: bool => "Appearance",
+        peaks: String as NumberList => "Data";
+        events: on_change: f64, on_seek: f64;
+        on_set: after_set
     }
 
     fn pointer_down(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         if event.button == PointerButton::Primary {
-            self.dragging = true;
-            self.seek(ctx, event.position.x);
+            self.drag_from = Some(self.position);
+            let to = self.at(event.position.x);
+            self.move_to(ctx, to);
+            ctx.repaint();
         }
     }
 
     fn pointer_move(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
-        if self.dragging {
-            self.seek(ctx, event.position.x);
+        if self.drag_from.is_some() {
+            let to = self.at(event.position.x);
+            self.move_to(ctx, to);
         }
     }
 
-    fn pointer_up(&mut self, _ctx: &mut EventCtx<'_>, _event: &PointerEvent) {
-        self.dragging = false;
+    /// Soltar busca onde a posição ficou (o `on_seek`, uma vez), se ela mudou.
+    fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, _event: &PointerEvent) {
+        if let Some(from) = self.drag_from.take() {
+            if (self.position - from).abs() > 1e-6 {
+                ctx.fire("on_seek", EventArgs::Value(self.position.into()));
+            }
+            ctx.repaint();
+        }
+    }
+
+    /// Cancelado o toque: a posição volta à de antes do arraste, sem buscar.
+    fn pointer_cancel(&mut self, ctx: &mut EventCtx<'_>) {
+        if let Some(from) = self.drag_from.take() {
+            self.move_to(ctx, from);
+            ctx.repaint();
+        }
+    }
+
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &aylis_core::KeyEvent) {
+        use aylis_core::Key;
+        let step = if event.modifiers.shift { 10.0 } else { 5.0 };
+        let to = match event.key {
+            Key::Left => self.position - step,
+            Key::Right => self.position + step,
+            Key::Home => 0.0,
+            Key::End => self.duration,
+            _ => return,
+        };
+        if self.move_to(ctx, to) {
+            ctx.fire("on_seek", EventArgs::Value(self.position.into()));
+        }
+        ctx.set_handled();
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
@@ -532,7 +757,8 @@ impl Component for Waveform {
             return;
         }
         let r = ctx.rect;
-        let n = self.peaks.len();
+        let bars = self.shown_bars(ctx.design);
+        let n = bars.len();
         if n == 0 {
             return;
         }
@@ -541,7 +767,7 @@ impl Component for Waveform {
         let bar = (slot * 0.6).clamp(1.0, 4.0);
         let primary = ctx.theme.color(if ctx.variant() == "light" { "on_primary" } else { "primary" });
         let rest = ctx.theme.color("text_muted").with_opacity(0.45);
-        for (i, p) in self.peaks.iter().enumerate() {
+        for (i, p) in bars.iter().enumerate() {
             let h = (r.height * p.clamp(0.06, 1.0)).max(2.0);
             let x = r.x + i as f32 * slot + (slot - bar) / 2.0;
             let color = if (i as f32 + 0.5) / n as f32 <= played { primary } else { rest };

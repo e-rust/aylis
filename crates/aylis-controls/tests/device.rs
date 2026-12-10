@@ -151,12 +151,14 @@ fn app_link_asks_the_platform_and_delivers_what_arrives() {
         ["on_error:não abriu", "on_error:abrir outro app não existe aqui (com.whatsapp)", "on_result:PICK:content://x"]
     );
 
-    // O que chega de fora espera um AppLink e vira evento no timer dele.
+    // O que chega de fora espera um AppLink e vira evento: o primeiro timer dele pega o que já
+    // estava na fila e pede o aviso da plataforma (depois, parado, não gasta).
     log.borrow_mut().clear();
     aylis_core::platform::push_incoming(Incoming::Link("meuapp://pedido/42".into()));
     aylis_core::platform::push_incoming(Incoming::Shared("um texto".into()));
     ui.set_time(1.0);
     ui.run_timers();
+    ui.process_posted();
     assert_eq!(log.borrow().as_slice(), ["on_link:meuapp://pedido/42", r#"on_shared:{"text":"um texto","files":[]}"#]);
     // Os arquivos chegam como caminhos absolutos separados por `;`.
     assert_eq!(SharedContent::from_platform("/data/a.png;/data/b.txt"), SharedContent { text: String::new(), files: vec!["/data/a.png".into(), "/data/b.txt".into()] });
@@ -210,7 +212,7 @@ fn sensors_read_the_platform_in_their_timer() {
     assert_eq!(log.borrow().len(), 1, "muda uma vez só");
     assert_eq!(ui.get_prop(battery, "level").unwrap(), PropValue::Float(42.0));
     assert_eq!(ui.get_prop(battery, "charging").unwrap(), PropValue::Bool(true));
-    assert_eq!(ui.get_prop(network, "kind").unwrap(), PropValue::from("wifi"));
+    assert_eq!(ui.get_prop(network, "kind").unwrap(), PropValue::enum_value(NetworkKind::Wifi));
     // Desligada, a localização nem liga.
     assert!(moved.borrow().is_empty() && !calls.lock().unwrap().iter().any(|c| c.starts_with("Location")));
     ui.set_prop(location, "active", true).unwrap();
@@ -268,7 +270,10 @@ fn gamepad_reports_buttons_sticks_and_connection() {
     // Dentro da zona morta (0,15): não conta.
     state.axes = [0.1, 0.0, 0.0, 0.0, 0.0, 0.0];
     pads.lock().unwrap().push(state.clone());
-    frame(&mut ui);
+    // Sem controle, ele confere a cada meio segundo (parado não gasta).
+    for _ in 0..30 {
+        frame(&mut ui);
+    }
     assert_eq!(*log.borrow(), ["on_connect:", "on_button_down:a"]);
     assert_eq!(ui.get_prop(pad, "device_name").unwrap(), PropValue::from("Xbox Controller"));
     assert_eq!(ui.invoke(pad, "pressed", &[PropValue::from("a")]).unwrap(), PropValue::Bool(true));
@@ -287,7 +292,9 @@ fn gamepad_reports_buttons_sticks_and_connection() {
     // O segundo controle (index 1) ainda não existe.
     let second = ui.create("Gamepad", Some(form)).unwrap();
     ui.set_prop(second, "index", 1u32).unwrap();
-    frame(&mut ui);
+    for _ in 0..30 {
+        frame(&mut ui);
+    }
     assert_eq!(ui.get_prop(second, "connected").unwrap(), PropValue::Bool(false));
     assert_eq!(ui.get_prop(second, "count").unwrap(), PropValue::from(1u32));
 

@@ -81,7 +81,7 @@ impl FrmToastStackSaved {
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_dismiss` | — | — |  |
+| `on_dismiss` | o usuário fechou um aviso (o clique ou Enter, Delete e Esc), com o número dele | — |  |
 
 ## Em código
 

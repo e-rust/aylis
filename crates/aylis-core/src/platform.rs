@@ -1204,6 +1204,23 @@ pub fn push_incoming(item: Incoming) {
     if let Ok(mut list) = INCOMING.lock() {
         list.push(item);
     }
+    if let Ok(wakers) = INCOMING_WAKERS.lock() {
+        for wake in wakers.iter() {
+            wake();
+        }
+    }
+}
+
+/// Quem quer saber quando algo chega de fora (o `AppLink`, pelo [`Poster`](crate::Poster) da
+/// tela dele): avisado a cada [`push_incoming`], sem ficar olhando a fila de tempos em tempos.
+static INCOMING_WAKERS: std::sync::Mutex<Vec<Box<dyn Fn() + Send>>> = std::sync::Mutex::new(Vec::new());
+
+/// Pede o aviso de [`push_incoming`] (de qualquer thread). O aviso fica para sempre: quem
+/// recebe confere se ainda existe.
+pub fn on_incoming(wake: impl Fn() + Send + 'static) {
+    if let Ok(mut wakers) = INCOMING_WAKERS.lock() {
+        wakers.push(Box::new(wake));
+    }
 }
 
 /// Tira da fila o que chegou de fora (o `AppLink` chama).
@@ -1683,7 +1700,9 @@ pub trait BluetoothService {
         self.available()
     }
     /// Começa (com os serviços que o aparelho anuncia e parte do nome; vazios, todos) ou
-    /// para de procurar.
+    /// para de procurar. A procura que termina por qualquer motivo (parada, erro, permissão
+    /// negada) manda [`BluetoothEvent::ScanStopped`], também depois de um `Error`: é ele que
+    /// desliga o `scanning` do componente.
     fn scan(&mut self, on: bool, services: Vec<String>, name: String);
     fn connect(&mut self, device: &str);
     fn disconnect(&mut self, device: &str);

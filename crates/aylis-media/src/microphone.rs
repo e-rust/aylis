@@ -1,7 +1,7 @@
 //! O componente [`Microphone`]: liga o microfone, mostra o nível do som e grava (WAV, M4A ou
 //! Opus).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use aylis_core::{Brush, Canvas, Color, Component, ComponentId, ControlBase, EventArgs, EventCtx, MethodInfo, PaintCtx, PointF, PropKind, PropValue, RectF, Ui, properties};
 
@@ -28,6 +28,8 @@ pub struct Microphone {
     error: RefCell<Option<String>>,
     /// A lista das entradas, lida na primeira vez que alguém pede (`devices`).
     devices: RefCell<Option<String>>,
+    /// A barra da última pintura (0 a 1): igual, o medidor não pede quadro a 30 por segundo.
+    shown: Cell<f32>,
 }
 
 impl Default for Microphone {
@@ -42,6 +44,7 @@ impl Default for Microphone {
             input: RefCell::default(),
             error: RefCell::default(),
             devices: RefCell::default(),
+            shown: Cell::new(0.0),
         }
     }
 }
@@ -136,7 +139,7 @@ impl Microphone {
         if let Some(e) = m.error.borrow().clone() {
             return Err(e);
         }
-        m.input.borrow().as_ref().ok_or("microfone desligado")?.start_recording();
+        m.input.borrow().as_ref().ok_or_else(|| aylis_core::messages::t("microfone desligado"))?.start_recording();
         Ok(())
     }
 
@@ -270,9 +273,11 @@ impl Component for Microphone {
             t.font.size = (t.font.size - 2.0).max(9.0);
             canvas.draw_text(&format!("⚠ {e}"), r.inflate(-6.0), &t);
         }
-        // Ligado: o medidor anda (30 quadros por segundo bastam).
+        // Ligado: o medidor anda a 30 quadros por segundo enquanto o nível muda; parado (o
+        // silêncio), só confere 4 vezes por segundo se voltou o som.
+        let changed = (self.shown.replace(shown) - shown).abs() > 0.002;
         if self.input.borrow().is_some() {
-            ctx.request_frame_at(ctx.time + 1.0 / 30.0);
+            ctx.request_frame_at(ctx.time + if changed || recording { 1.0 / 30.0 } else { 0.25 });
         }
         let _ = PointF::ZERO;
     }

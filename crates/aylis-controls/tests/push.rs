@@ -511,3 +511,46 @@ fn wake_action_rings_until_stop_or_timeout_without_the_platform() {
     assert!(rings.lock().unwrap().iter().all(|r| !r.starts_with("start")), "{:?}", rings.lock().unwrap());
     ui.invoke(wake, "stop", &[]).unwrap();
 }
+
+struct ImageNotifications(Arc<Mutex<Vec<usize>>>);
+
+impl NotificationService for ImageNotifications {
+    fn notify(&mut self, n: &SystemNotification) -> Result<(), String> {
+        self.0.lock().unwrap().push(n.image_png.len());
+        Ok(())
+    }
+}
+
+/// Os dados do push vêm de fora e não escolhem arquivo do disco (dispositivos B4 da
+/// auditoria): com `{chave}` no caminho, só um asset; o caminho escrito pelo app na
+/// propriedade vale; e só uma imagem vai para a notificação.
+#[test]
+fn notify_action_image_never_reads_a_file_chosen_by_the_data() {
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    let form = ui.add_root(Form::new("t", 100.0, 100.0));
+    let sizes = Arc::new(Mutex::new(Vec::new()));
+    ui.services_mut().notifications = Some(Box::new(ImageNotifications(sizes.clone())));
+    let note = ui.create("NotifyAction", Some(form)).unwrap();
+    let dir = std::env::temp_dir().join(format!("aylis_notify_image_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (png, text) = (dir.join("foto.png"), dir.join("segredo.txt"));
+    std::fs::write(&png, b"\x89PNG\r\n\x1a\n0000").unwrap();
+    std::fs::write(&text, "senha=123").unwrap();
+    let mut run = |image: &str, data: serde_json::Value| {
+        ui.set_prop(note, "image", image).unwrap();
+        ui.invoke(note, "execute", &[PropValue::from(data.to_string())]).unwrap();
+        sizes.lock().unwrap().pop().unwrap()
+    };
+    let from_data_text = run("{img}", serde_json::json!({ "img": text.display().to_string() }));
+    let from_data_png = run("{img}", serde_json::json!({ "img": png.display().to_string() }));
+    let up = run("{img}", serde_json::json!({ "img": "../../segredo.txt" }));
+    let by_app_png = run(&png.display().to_string(), serde_json::json!({}));
+    let by_app_text = run(&text.display().to_string(), serde_json::json!({}));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(from_data_text, 0, "um caminho dos dados leu um arquivo do disco");
+    assert_eq!(from_data_png, 0, "um caminho dos dados leu uma imagem do disco");
+    assert_eq!(up, 0, "`..` vindo dos dados");
+    assert_eq!(by_app_png, 12, "o caminho escrito pelo app vale");
+    assert_eq!(by_app_text, 0, "um arquivo que não é imagem não vai para a notificação");
+}

@@ -667,6 +667,18 @@ impl WebView {
     pub fn set_on_files_drop(self, ui: &mut Ui, value: impl Into<String>) {
         handles::write(ui, self.id, "on_files_drop", Into::<String>::into(value))
     }
+    pub fn eval(self, ui: &mut Ui, script: &str) -> Result<(), String> {
+        handles::try_call(ui, self.id, "eval", &[PropValue::String(script.to_string())]).map(|_| ())
+    }
+    pub fn back(self, ui: &mut Ui) -> Result<(), String> {
+        handles::try_call(ui, self.id, "back", &[]).map(|_| ())
+    }
+    pub fn forward(self, ui: &mut Ui) -> Result<(), String> {
+        handles::try_call(ui, self.id, "forward", &[]).map(|_| ())
+    }
+    pub fn reload(self, ui: &mut Ui) -> Result<(), String> {
+        handles::try_call(ui, self.id, "reload", &[]).map(|_| ())
+    }
     pub fn content_height(self, ui: &mut Ui, width: f64) -> Result<f64, String> {
         let v = handles::try_call(ui, self.id, "content_height", &[width.into()])?;
         Ok(v.to_f64().unwrap_or_default())

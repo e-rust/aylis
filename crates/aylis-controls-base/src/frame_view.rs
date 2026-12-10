@@ -1,7 +1,10 @@
 //! [`FrameView`]: mostra quadros prontos vindos de fora (um decodificador de vídeo, uma
 //! câmera, um renderizador próprio).
 
-use aylis_core::{Brush, Canvas, Color, Component, ControlBase, Image, PaintCtx, PointF, RectF, SizeF, properties};
+use aylis_core::{
+    Brush, Canvas, Color, Component, ControlBase, EventCtx, Image, MethodInfo, PaintCtx, PointF, PropKind, PropValue, RectF, SizeF,
+    properties,
+};
 
 use crate::leaf_control;
 
@@ -11,6 +14,10 @@ use crate::leaf_control;
 /// [`set_shift`](FrameView::set_shift) desloca o quadro enquanto o próximo não chega (o
 /// arrasto de uma vista com zoom). Os gestos (roda, arrasto, clique) chegam pelos eventos
 /// comuns (`on_wheel`, `on_pointer_down`...).
+///
+/// Pelo nome (o protocolo e as outras linguagens): `set_frame_bytes(data, x, y, width, height)`
+/// (um PNG ou JPEG em base64 e o retângulo), `clear_frame()` e `set_shift(dx, dy)`; esses
+/// repintam sozinhos. No Rust, depois do `set_frame` direto no componente, chame `ui.damage(id)`.
 pub struct FrameView {
     pub base: ControlBase,
     /// A cor do fundo (onde o quadro não cobre).
@@ -46,6 +53,31 @@ impl Component for FrameView {
 
     properties! {
         background: Color => "Appearance",
+    }
+
+    fn methods(&self) -> &'static [MethodInfo] {
+        const METHODS: &[MethodInfo] = &[
+            MethodInfo::new("set_frame_bytes", &[PropKind::String, PropKind::Float, PropKind::Float, PropKind::Float, PropKind::Float], None)
+                .params(&["data", "x", "y", "width", "height"]),
+            MethodInfo::new("clear_frame", &[], None),
+            MethodInfo::new("set_shift", &[PropKind::Float, PropKind::Float], None).params(&["dx", "dy"]),
+        ];
+        METHODS
+    }
+
+    fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[PropValue]) -> Result<PropValue, String> {
+        let number = |i: usize| args.get(i).and_then(|v| v.to_f64().ok()).filter(|v| v.is_finite()).unwrap_or(0.0) as f32;
+        match method {
+            "set_frame_bytes" => {
+                let image = crate::media_card::image_arg(method, args, 0)?;
+                self.set_frame(image.map(|i| (i, RectF::new(number(1), number(2), number(3).max(0.0), number(4).max(0.0)))));
+            }
+            "clear_frame" => self.set_frame(None),
+            "set_shift" => self.set_shift(number(0), number(1)),
+            _ => return Err(format!("FrameView não tem o método '{method}'")),
+        }
+        ctx.repaint();
+        Ok(PropValue::Null)
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {

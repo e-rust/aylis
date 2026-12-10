@@ -86,8 +86,10 @@ fn disabled_parent_disables_children_and_applies_theme_opacity() {
 
     let mut canvas = RecordingCanvas::default();
     ui.paint(form, &mut canvas);
+    // O painel atenuado leva o filho junto: a opacidade de desligado do filho não soma (antes,
+    // duas camadas de 0,5 davam 0,25 ao filho; N2 da auditoria de 10/12).
     let layers: Vec<_> = canvas.ops.iter().filter(|op| matches!(op, Op::Layer { .. })).collect();
-    assert_eq!(layers, vec![&Op::Layer { opacity: 0.5 }, &Op::Layer { opacity: 0.5 }]);
+    assert_eq!(layers, vec![&Op::Layer { opacity: 0.5 }]);
     assert!(canvas.balanced());
 }
 

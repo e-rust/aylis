@@ -62,9 +62,10 @@ impl PermissionResult {
         self.answers.iter().find(|a| a.permission == permission).map(|a| a.state)
     }
 
-    /// Todas as pedidas foram liberadas.
+    /// Todas as pedidas foram liberadas (nenhuma resposta: `false`, o que mexe em segurança
+    /// nasce fechado).
     pub fn all_granted(&self) -> bool {
-        self.answers.iter().all(|a| a.state == PermissionState::Granted)
+        !self.answers.is_empty() && self.answers.iter().all(|a| a.state == PermissionState::Granted)
     }
 }
 
@@ -142,6 +143,13 @@ pub struct Permissions {
 }
 
 impl Permissions {
+    /// Este sistema tem permissões para pedir (o celular, o Windows com a câmera e o microfone).
+    /// Sem elas (o desktop sem o serviço), o `state` diz liberada e o `request` responde
+    /// liberada sem perguntar: o `supported` separa esse "liberada" do de verdade.
+    pub fn supported(ui: &Ui) -> bool {
+        ui.services().permissions.is_some()
+    }
+
     /// A situação de uma permissão agora. Sem o serviço da plataforma (desktop), liberada.
     pub fn state(ui: &Ui, permission: Permission) -> PermissionState {
         ui.services().permissions.as_ref().map_or(PermissionState::Granted, |s| s.state(permission))
@@ -213,6 +221,7 @@ impl Component for Permissions {
                 .types(&["Permission"], "PermissionState"),
             MethodInfo::new("request", &[PropKind::Enum(<aylis_core::platform::Permission as aylis_core::PropEnum>::NAMES)], Some(PropKind::Bool)).params(&["permission"]).types(&["Permission"], ""),
             MethodInfo::new("request_all", &[], Some(PropKind::Bool)),
+            MethodInfo::new("supported", &[], Some(PropKind::Bool)),
             MethodInfo::new("denied_by_policy", &[PropKind::Enum(<aylis_core::platform::Permission as aylis_core::PropEnum>::NAMES)], Some(PropKind::Bool)).params(&["permission"]).types(&["Permission"], ""),
             MethodInfo::new("open_settings", &[PropKind::Enum(<aylis_core::platform::Permission as aylis_core::PropEnum>::NAMES)], None).params(&["permission"]).types(&["Permission"], ""),
         ];
@@ -222,6 +231,7 @@ impl Component for Permissions {
     fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[PropValue]) -> Result<PropValue, String> {
         let text = |i: usize| args.get(i).and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
         match method {
+            "supported" => Ok(PropValue::Bool(Self::supported(ctx.ui))),
             "state" => {
                 let p = Permission::parse(&text(0)).ok_or_else(|| format!("permissão desconhecida: {}", text(0)))?;
                 Ok(PropValue::String(Self::state(ctx.ui, p).name().to_string()))
@@ -229,7 +239,13 @@ impl Component for Permissions {
             "request" | "request_all" => {
                 // O pedido usa os serviços do Ui: sai depois deste evento, pela fila.
                 let id = ctx.id;
-                let list = if method == "request" { Permission::parse_list(&text(0)) } else { Permission::parse_list(&self.permissions) };
+                // Um nome errado (`camara`) é erro: aceito, a lista ficava vazia e o
+                // `all_granted` dizia que tudo foi liberado.
+                let names = if method == "request" { text(0) } else { self.permissions.clone() };
+                if let Some(bad) = names.split([';', ',']).map(str::trim).find(|n| !n.is_empty() && Permission::parse(n).is_none()) {
+                    return Err(format!("permissão desconhecida: {bad}"));
+                }
+                let list = Permission::parse_list(&names);
                 ctx.ui.poster().post(move |ui| Permissions::request(ui, id, &list));
                 Ok(PropValue::Bool(true))
             }
@@ -342,8 +358,33 @@ impl Component for Biometrics {
 /// | Android | `ACTION_VIEW` | pelo pacote | `ACTION_SEND` | `Intent` com resposta | links e compartilhar |
 /// | Windows, macOS, Linux | o programa padrão | executável ou nome registrado | não | não | o link na linha de comando |
 /// | Navegador | na mesma aba (relativo) ou noutra | não | `navigator.share` | não | não |
+///
+/// Parado, não gasta: o que chega de fora acorda a tela pelo aviso da plataforma
+/// ([`aylis_core::platform::on_incoming`]); o timer só roda uma vez, logo depois de criado,
+/// para pegar o que chegou antes (o link que abriu o app).
 #[derive(Default)]
-pub struct AppLink;
+pub struct AppLink {
+    /// Já pediu o aviso do que chega de fora (o timer parou).
+    listening: bool,
+}
+
+/// Entrega ao `AppLink` `id` o que está na fila (o `on_link` e o `on_shared`).
+fn deliver_incoming(ui: &mut Ui, id: ComponentId) {
+    if !ui.contains(id) {
+        return;
+    }
+    for item in aylis_core::platform::take_incoming() {
+        match item {
+            aylis_core::platform::Incoming::Link(url) => {
+                ui.fire(id, "on_link", &EventArgs::Text(url));
+            }
+            aylis_core::platform::Incoming::Shared(text) => {
+                let shared = SharedContent::from_platform(&text);
+                ui.fire(id, "on_shared", &EventArgs::Text(serde_json::to_string(&shared).unwrap_or_default()));
+            }
+        }
+    }
+}
 
 impl AppLink {
     /// Abre `url` no app que cuida dele.
@@ -454,19 +495,16 @@ impl Component for AppLink {
 }
 
 impl aylis_core::Timed for AppLink {
+    /// Só a primeira vez, logo depois de criado: depois o aviso da plataforma acorda a tela.
     fn timer_interval(&self) -> Option<f64> {
-        Some(0.25)
+        (!self.listening).then_some(0.05)
     }
 
     fn timer(&mut self, ctx: &mut EventCtx<'_>) {
-        for item in aylis_core::platform::take_incoming() {
-            match item {
-                aylis_core::platform::Incoming::Link(url) => ctx.fire("on_link", EventArgs::Text(url)),
-                aylis_core::platform::Incoming::Shared(text) => {
-                    let shared = SharedContent::from_platform(&text);
-                    ctx.fire("on_shared", EventArgs::Text(serde_json::to_string(&shared).unwrap_or_default()))
-                }
-            }
-        }
+        self.listening = true;
+        let (id, poster) = (ctx.id, ctx.ui.poster());
+        aylis_core::platform::on_incoming(move || poster.post(move |ui| deliver_incoming(ui, id)));
+        // O que chegou antes (o link que abriu o app), depois deste evento.
+        ctx.ui.poster().post(move |ui| deliver_incoming(ui, id));
     }
 }

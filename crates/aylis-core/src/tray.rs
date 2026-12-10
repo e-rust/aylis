@@ -71,7 +71,15 @@ pub struct TrayEvent {
 impl Ui {
     /// Os ícones de bandeja de todos os componentes (a plataforma sincroniza a cada volta).
     pub fn trays(&self) -> Vec<(ComponentId, TraySpec)> {
-        self.components().filter_map(|id| self.component(id).and_then(|c| c.platform_hooks()).and_then(|h| h.tray()).map(|spec| (id, spec))).collect()
+        self.components()
+            .filter_map(|id| self.component(id).and_then(|c| c.platform_hooks()).and_then(|h| h.tray()).map(|mut spec| {
+                // O selo sem cor escolhida (`badge_color` vazio) sai no `danger` do tema.
+                if matches!(self.get_prop(id, "badge_color"), Ok(crate::PropValue::Null)) {
+                    spec.badge_color = self.theme().color("danger");
+                }
+                (id, spec)
+            }))
+            .collect()
     }
 }
 

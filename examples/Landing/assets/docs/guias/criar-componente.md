@@ -290,6 +290,42 @@ impl aylis_core::Timed for Relogio {
 }
 ```
 
+#### Popups: o serviço do núcleo
+
+O que abre por cima do form (a lista de um campo, um seletor, um menu de ações, uma dica que
+pega o foco) usa o serviço de popup do `aylis-core` (`aylis_core::popup`), e não uma camada
+montada à mão. Ele dá a todos o mesmo comportamento:
+
+- **onde abrir:** `ui.open_popup(dono, camada, âncora, tamanho, &PopupPlacement, PopupOptions)`
+  põe a camada no form, ao lado da âncora (no lado pedido; sem lugar, no oposto; sem lugar em
+  nenhum, no que tem mais espaço), dentro da área do form (`popup_area`), e ela acompanha o
+  dono quando ele se move. `PopupPlacement::shrink(min)` deixa a camada encolher até `min` em
+  vez de cobrir o dono, e `narrow(min)`, estreitar num form mais estreito que ela. Para só
+  calcular o lugar (uma dica pintada pelo próprio controle), `ui.place_popup` ou a função
+  `place_popup`;
+- **fechar:** o clique fora e o Esc fecham e devolvem o foco a quem o tinha antes (ou ao dono);
+  liberar, esconder ou desabilitar o dono também fecha; `PopupOptions::focus_out(true)` fecha
+  quando o foco sai da camada (o Popover). Fechada, a camada some da árvore (ou, se o
+  `Popup::dismissed` devolver `true`, só se esconde) e não pega mais clique;
+- **teclado:** com `PopupOptions::keys(true)`, as teclas do dono vão antes para a camada (a
+  grade do calendário com o foco no campo);
+- **camada que já existe** (um componente do form que aparece e some, como o Popover e a
+  CommandPalette): `ui.show_popup(id, dono, opções)` ao mostrar e `ui.forget_popup(id)` ao
+  esconder por conta própria; `ui.close_popup(id)` fecha pelo serviço, com o foco de volta.
+
+```rust
+// No `pointer_up` do campo: o seletor embaixo do campo (ou em cima, perto do pé do form).
+let anchor = ctx.ui.to_form(ctx.id, self.base.bounds());
+let placement = PopupPlacement::default().shrink(200.0);
+let (picker, _) = ctx.ui.open_popup(ctx.id, MeuSeletor::default(), anchor, SizeF::new(240.0, 260.0), &placement, PopupOptions::default());
+self.picker = Some(picker);
+// Para fechar pelo código (escolheu um valor): ctx.ui.close_popup(picker).
+```
+
+O teste `crates/aylis/tests/popups.rs` passa por todas as classes que abrem camada (perto de
+cada borda, o clique fora, o Esc, o dono liberado, a pintura por parte): classe nova que abre
+uma camada entra na lista `cases()` dele.
+
 ### 5. Estilo no tema e subtipos
 
 Dê ao componente um estilo com o nome da classe e, se quiser, variantes:

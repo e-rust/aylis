@@ -478,3 +478,75 @@ fn changing_a_field_at_run_time_rebuilds_its_column() {
     s.ui.process_posted();
     assert_eq!(grid(&s).grid_columns().len(), 2);
 }
+
+/// A pergunta que acabou de abrir (o `confirm`), para o teste responder.
+fn new_dialog(ui: &Ui, before: &[ComponentId]) -> Option<ComponentId> {
+    ui.roots().iter().copied().find(|r| !before.contains(r) && ui.is_modal(*r))
+}
+
+#[test]
+fn ctrl_delete_asks_before_deleting_the_record() {
+    let mut s = setup(5);
+    let before = s.ui.roots().to_vec();
+    s.ui.key_down(s.form, ctrl(Key::Delete));
+    assert_eq!(data_set(&mut s.ui, s.cds).record_count(), 5, "Ctrl+Delete excluiu sem perguntar");
+    let dialog = new_dialog(&s.ui, &before).expect("a pergunta abriu");
+    s.ui.set_modal_result(dialog, ModalResult::Cancel);
+    s.ui.process_posted();
+    assert_eq!(data_set(&mut s.ui, s.cds).record_count(), 5, "Cancelar mantém o registro");
+
+    let before = s.ui.roots().to_vec();
+    s.ui.key_down(s.form, ctrl(Key::Delete));
+    let dialog = new_dialog(&s.ui, &before).expect("a pergunta abriu de novo");
+    s.ui.set_modal_result(dialog, ModalResult::Ok);
+    s.ui.process_posted();
+    assert_eq!(data_set(&mut s.ui, s.cds).record_count(), 4, "OK exclui");
+
+    // Desligado: exclui direto, sem pergunta.
+    s.ui.set_prop(s.grid, "confirm_delete", false).unwrap();
+    let before = s.ui.roots().to_vec();
+    s.ui.key_down(s.form, ctrl(Key::Delete));
+    assert_eq!(data_set(&mut s.ui, s.cds).record_count(), 3);
+    assert!(new_dialog(&s.ui, &before).is_none());
+}
+
+#[test]
+fn tab_on_the_last_column_goes_to_the_first_column_of_the_next_row() {
+    let mut s = setup(5);
+    let last = grid(&s).grid_columns().len() - 1;
+    s.ui.key_down(s.form, key(Key::End));
+    s.ui.key_down(s.form, key(Key::Enter));
+    assert!(grid(&s).editor().is_some());
+    s.ui.key_down(s.form, key(Key::Tab));
+    assert_eq!(rec_no(&mut s), Some(1), "Tab na última coluna fica na mesma linha");
+    assert_eq!(grid(&s).selected_column(), 0);
+    assert!(grid(&s).editor().is_some(), "o editor abre na primeira célula da linha seguinte");
+    // Shift+Tab na primeira volta à última da anterior.
+    s.ui.key_down(s.form, KeyEvent { key: Key::Tab, modifiers: Modifiers { shift: true, ..Default::default() }, ..Default::default() });
+    assert_eq!(rec_no(&mut s), Some(0));
+    assert_eq!(grid(&s).selected_column(), last);
+}
+
+#[test]
+fn dragging_a_column_border_reports_the_new_widths() {
+    let mut s = setup(3);
+    let layouts = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let l = layouts.clone();
+    s.ui.on(s.grid, "on_column_resized", move |_, _, args| l.borrow_mut().push(args.text().unwrap_or_default().to_string()));
+    let before = grid(&s).grid_columns()[0].width;
+    let right = 22.0 + before;
+    s.ui.pointer_move(s.form, at(right, 16.0));
+    s.ui.pointer_down(s.form, at(right, 16.0));
+    s.ui.pointer_move(s.form, at(right + 50.0, 16.0));
+    s.ui.pointer_up(s.form, at(right + 50.0, 16.0));
+    let now = grid(&s).grid_columns()[0].width;
+    assert!(now > before);
+    assert_eq!(layouts.borrow().len(), 1, "um aviso por arrasto");
+    let layout = layouts.borrow()[0].clone();
+    assert!(layout.contains(&format!("{}", now as i64)), "{layout}");
+    // Apertar na borda e soltar sem mexer não avisa.
+    s.ui.pointer_move(s.form, at(22.0 + now, 16.0));
+    s.ui.pointer_down(s.form, at(22.0 + now, 16.0));
+    s.ui.pointer_up(s.form, at(22.0 + now, 16.0));
+    assert_eq!(layouts.borrow().len(), 1);
+}

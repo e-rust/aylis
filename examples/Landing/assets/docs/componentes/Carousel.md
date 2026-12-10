@@ -2,7 +2,7 @@
 
 ![Carousel](img/Carousel.png)
 
-Slides (o `v-carousel` / `v-window`): os controles de dentro, um de cada vez. `index` é o slide; `interval` (ms, 0 = parado) passa sozinho; setas nas laterais (`show_arrows`), bolinhas embaixo e arrastar para os lados. `on_change`.
+Slides (o `v-carousel` / `v-window`): os controles de dentro, um de cada vez. `index` é o slide; `interval` (ms, 0 = parado) passa sozinho, menos com o mouse em cima ou o foco dentro (para quem está lendo); setas nas laterais (`show_arrows`; desligadas, o slide usa a largura toda), bolinhas embaixo e arrastar para os lados (o mouse também por cima do slide). Com o foco, ←/→ trocam e Home/End vão às pontas. `on_change`.
 
 **Paleta:** Layouts · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 

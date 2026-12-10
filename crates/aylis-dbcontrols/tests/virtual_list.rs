@@ -162,3 +162,85 @@ fn the_list_functions_work_on_a_data_repeater() {
     let row = VirtualList::item(&ui, list, 1).unwrap();
     assert_eq!(ui.control(row).unwrap().bounds().y, 200.0, "a linha no lugar do tamanho pelo código");
 }
+
+/// Um repetidor com preço em moeda, data e lógico, em português.
+fn priced_list(rows: usize) -> (Ui, ComponentId, ComponentId, ComponentId) {
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    aylis_data::register(&mut ui);
+    aylis_dbcontrols::register(&mut ui);
+    ui.services_mut().locale = Some(Box::new(LocaleInfo::pt_br()));
+    let form = ui.add_root(Form::new("lista", 400.0, 400.0));
+    let cds = ui.add(ClientDataSet::new().with_key("id"), form);
+    ui.add(Field::new("id", FieldType::Integer), cds);
+    ui.add(Field::new("preco", FieldType::Currency).format("#,##0.00"), cds);
+    ui.add(Field::new("dia", FieldType::Date), cds);
+    ui.add(Field::new("ativo", FieldType::Boolean).display_values("Sim;Não"), cds);
+    let ds = ui.add(DataSource::new(cds), form);
+    let data = (0..rows)
+        .map(|i| vec![(i as i64 + 1).into(), Decimal::new(123_450 + i as i128, 2).into(), Value::Date(Date::new(2024, 3, 5).unwrap()), (i % 2 == 0).into()])
+        .collect();
+    data_set(&mut ui, cds).load_rows(data).unwrap();
+    let list = ui.add(DataRepeater::default(), form);
+    ui.control_mut(list).unwrap().set_rect(0.0, 0.0, 400.0, 300.0);
+    let template = ui.add(Panel::new(400.0, 60.0), list);
+    for n in ["lblPreco", "lblDia", "lblAtivo"] {
+        let l = ui.add(Label::new(""), template);
+        ui.set_name(l, n).unwrap();
+    }
+    let check = ui.add(aylis_controls::CheckBox::new(""), template);
+    ui.set_name(check, "chkAtivo").unwrap();
+    ui.set_prop(list, "item_height", 60.0).unwrap();
+    ui.set_prop(
+        list,
+        "item_bindings",
+        r#"[{"component": "lblPreco", "field": "preco"}, {"component": "lblDia", "field": "dia"}, {"component": "lblAtivo", "field": "ativo"}, {"component": "chkAtivo", "property": "checked", "field": "ativo"}]"#,
+    )
+    .unwrap();
+    ui.set_prop(list, "data_source", ds).unwrap();
+    ui.layout();
+    (ui, form, cds, list)
+}
+
+#[test]
+fn the_items_show_the_fields_as_the_screen_does() {
+    let (ui, _, _, list) = priced_list(3);
+    let item = VirtualList::item(&ui, list, 0).unwrap();
+    let t = |n: &str| text(&ui, ui.find_in(item, n).unwrap());
+    assert_eq!(t("lblPreco"), "1.234,50", "o display_format do campo");
+    assert_eq!(t("lblDia"), "05/03/2024", "a data no formato do idioma, não em ISO");
+    assert_eq!(t("lblAtivo"), "Sim", "o lógico pelo display_values, não true/false");
+    // A propriedade lógica continua lendo o valor.
+    let second = VirtualList::item(&ui, list, 1).unwrap();
+    assert_eq!(ui.get_prop(ui.find_in(item, "chkAtivo").unwrap(), "checked").unwrap(), PropValue::Bool(true));
+    assert_eq!(ui.get_prop(ui.find_in(second, "chkAtivo").unwrap(), "checked").unwrap(), PropValue::Bool(false));
+}
+
+#[test]
+fn clicking_an_item_makes_it_the_current_record() {
+    let (mut ui, form, cds, list) = priced_list(50);
+    let at = |y: f32| PointerEvent { position: PointF::new(100.0, y), ..Default::default() };
+    // O 3º item (60 de altura cada).
+    ui.pointer_move(form, at(150.0));
+    ui.pointer_down(form, at(150.0));
+    ui.pointer_up(form, at(150.0));
+    ui.process_posted();
+    assert_eq!(data_set(&mut ui, cds).rec_no(), Some(2), "o clique no item não move o cursor do dataset");
+    // O teclado anda pelos registros.
+    ui.set_focus(list);
+    ui.key_down(form, KeyEvent { key: Key::Down, ..Default::default() });
+    assert_eq!(data_set(&mut ui, cds).rec_no(), Some(3));
+    ui.key_down(form, KeyEvent { key: Key::End, ..Default::default() });
+    assert_eq!(data_set(&mut ui, cds).rec_no(), Some(49));
+    ui.layout();
+    assert!(VirtualList::visible(&ui, list).contains(&49), "a lista acompanha o registro atual");
+    // Desligado, o clique só avisa.
+    ui.set_prop(list, "move_cursor", false).unwrap();
+    data_set(&mut ui, cds).first().unwrap();
+    ui.layout();
+    ui.pointer_move(form, at(150.0));
+    ui.pointer_down(form, at(150.0));
+    ui.pointer_up(form, at(150.0));
+    ui.process_posted();
+    assert_eq!(data_set(&mut ui, cds).rec_no(), Some(0));
+}

@@ -173,6 +173,18 @@ impl RadioButton {
         Self { text: text.into(), ..Default::default() }
     }
 
+    /// Desmarca os irmãos do mesmo `group` (no mesmo pai), cada um com o seu `on_change(false)`.
+    fn uncheck_others(&self, ctx: &mut EventCtx<'_>) {
+        let Some(parent) = ctx.ui.parent(ctx.id) else { return };
+        for sibling in ctx.ui.children(parent).to_vec() {
+            let same_group = ctx.ui.get::<RadioButton>(sibling).is_some_and(|r| r.checked && r.group == self.group);
+            if sibling != ctx.id && same_group {
+                let _ = ctx.ui.set_prop_quiet(sibling, "checked", false);
+                ctx.ui.queue_event(sibling, "on_change", EventArgs::Value(false.into()));
+            }
+        }
+    }
+
     fn sync(&mut self, _name: &str) {
         self.base.state_mut().checked = self.checked;
     }
@@ -216,21 +228,37 @@ impl Component for RadioButton {
             self.checked = true;
             self.sync("checked");
             ctx.fire("on_change", EventArgs::Value(true.into()));
-            if let Some(parent) = ctx.ui.parent(ctx.id) {
-                for sibling in ctx.ui.children(parent).to_vec() {
-                    let same_group = ctx
-                        .ui
-                        .get::<RadioButton>(sibling)
-                        .is_some_and(|r| r.checked && r.group == self.group);
-                    if sibling != ctx.id && same_group {
-                        let _ = ctx.ui.set_prop_quiet(sibling, "checked", false);
-                        ctx.ui.queue_event(sibling, "on_change", EventArgs::Value(false.into()));
-                    }
-                }
-            }
+            self.uncheck_others(ctx);
         }
         ctx.fire("on_click", EventArgs::None);
         ctx.repaint();
+    }
+
+    // Marcado pelo código (o acesso tipado, o protocolo, o form que traz dois marcados): os
+    // outros do grupo desmarcam como no clique.
+    fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
+        if name == "checked" && self.checked {
+            self.uncheck_others(ctx);
+        }
+    }
+
+    // O Tab entra no grupo uma vez, pelo marcado (sem marcado, pelo primeiro); as setas andam
+    // dentro, como nos grupos de opções do sistema e dos navegadores.
+    fn tab_group_leader(&self, ui: &aylis_core::Ui, id: aylis_core::ComponentId) -> Option<aylis_core::ComponentId> {
+        let parent = ui.parent(id)?;
+        let usable = |c: aylis_core::ComponentId| ui.control(c).is_some_and(|cb| cb.visible() && cb.enabled() && cb.can_focus() && cb.tab_stop());
+        let group: Vec<(aylis_core::ComponentId, bool)> = ui
+            .children(parent)
+            .iter()
+            .copied()
+            .filter_map(|c| {
+                if c == id {
+                    return Some((c, self.checked));
+                }
+                ui.get::<RadioButton>(c).filter(|r| r.group == self.group && usable(c)).map(|r| (c, r.checked))
+            })
+            .collect();
+        group.iter().find(|(_, on)| *on).or(group.first()).map(|(c, _)| *c)
     }
 
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {

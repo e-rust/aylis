@@ -245,6 +245,13 @@ fn shown(ui: &Ui, tab: ComponentId) -> bool {
     ui.design_mode() || ui.get::<TabItem>(tab).is_none_or(|t| t.tab_visible)
 }
 
+/// Acompanha a aba liberada em execução (o `child_freed`).
+impl aylis_core::LayoutHooks for TabControl {
+    fn tracks_children(&self) -> bool {
+        true
+    }
+}
+
 fn apply_visibility(ui: &mut Ui, tabs: &[ComponentId], index: i64) {
     for (i, &tab) in tabs.iter().enumerate() {
         if let Some(cb) = ui.control_mut(tab) {
@@ -265,6 +272,10 @@ impl Component for TabControl {
 
     leaf_control!("TabControl");
 
+    fn layout_hooks(&self) -> Option<&dyn aylis_core::LayoutHooks> {
+        Some(self)
+    }
+
     // Com `swipe`, deslizar o dedo para os lados troca de página (sem dar a volta nas pontas).
     fn swipe(&mut self, ctx: &mut EventCtx<'_>, event: &aylis_core::SwipeEvent) {
         if !self.swipe {
@@ -283,12 +294,12 @@ impl Component for TabControl {
     }
 
     properties! {
-        tab_index: i64 => "Behavior",
+        tab_index: i64 [min(-1.0)] => "Behavior",
         show_tabs: bool => "Appearance",
         transition: Transition => "Behavior",
         swipe: bool => "Behavior",
         tab_position: TabPosition => "Appearance",
-        tab_width: f32 => "Appearance";
+        tab_width: f32 [min(0.0), max(10000.0)] => "Appearance";
         events: on_change: i64
     }
 
@@ -300,9 +311,29 @@ impl Component for TabControl {
             self.reveal.set(true);
             ctx.invalidate();
         }
+        // A aba à vista (a última) foi liberada: a vizinha aparece, como no `TabStrip::remove`.
+        if name == "child_freed" {
+            let tabs = Self::tabs(ctx.ui, ctx.id);
+            let n = tabs.len() as i64;
+            if self.tab_index >= n {
+                self.tab_index = n - 1;
+                let index = self.tab_index;
+                ctx.fire("on_change", EventArgs::Value(index.into()));
+            }
+            if !tabs.iter().any(|&t| ctx.ui.in_transition(t)) {
+                apply_visibility(ctx.ui, &tabs, self.tab_index);
+            }
+            self.reveal.set(true);
+            ctx.invalidate();
+        }
         if name == "tab_index" {
             self.reveal.set(true);
             let tabs = Self::tabs(ctx.ui, ctx.id);
+            // Fora da faixa, a última aba; sem abas ainda (o form traz o `tab_index` antes das
+            // páginas), fica o pedido.
+            if !tabs.is_empty() {
+                self.tab_index = self.tab_index.clamp(-1, tabs.len() as i64 - 1);
+            }
             // Uma aba escondida não é escolhida: vai a próxima que aparece.
             if let Some(i) = tabs.get(self.tab_index.max(0) as usize).filter(|&&t| !shown(ctx.ui, t)).and_then(|_| Self::shown_from(ctx.ui, &tabs, self.tab_index, 1, true)) {
                 self.tab_index = i;
@@ -364,16 +395,33 @@ impl Component for TabControl {
 
     // As abas para leitores de tela e automação: o título, onde está e qual está à vista.
 
+    /// Ctrl+Tab e Ctrl+Shift+Tab dão a volta nas pontas; as setas e Home/End param nelas.
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
-        let delta = match event.key {
-            Key::Tab if event.modifiers.ctrl => if event.modifiers.shift { -1 } else { 1 },
-            Key::Left => -1,
-            Key::Right => 1,
-            Key::Up if self.tab_position.is_vertical() => -1,
-            Key::Down if self.tab_position.is_vertical() => 1,
+        if event.key == Key::Tab && event.modifiers.ctrl {
+            let delta = if event.modifiers.shift { -1 } else { 1 };
+            self.change(ctx, self.tab_index.saturating_add(delta), delta);
+            ctx.set_handled();
+            return;
+        }
+        if event.modifiers.ctrl || event.modifiers.alt {
+            return;
+        }
+        let vertical = self.tab_position.is_vertical();
+        let tabs = Self::tabs(ctx.ui, ctx.id);
+        let last = tabs.len() as i64 - 1;
+        // Somas saturadas: o `tab_index` gravado pelo código pode ser enorme.
+        let (from, step) = match event.key {
+            Key::Left => (self.tab_index.saturating_sub(1), -1),
+            Key::Right => (self.tab_index.saturating_add(1), 1),
+            Key::Up if vertical => (self.tab_index.saturating_sub(1), -1),
+            Key::Down if vertical => (self.tab_index.saturating_add(1), 1),
+            Key::Home => (0, 1),
+            Key::End => (last, -1),
             _ => return,
         };
-        self.change(ctx, self.tab_index + delta, delta);
+        if let Some(i) = Self::shown_from(ctx.ui, &tabs, from, step, false) {
+            self.change(ctx, i, step);
+        }
         ctx.set_handled();
     }
 
@@ -655,13 +703,16 @@ pub struct Expander {
     pub expanded: bool,
     /// Altura aberta (guardada ao fechar).
     full_height: f32,
+    /// Fechado, os filhos que o app já tinha escondido: ao abrir, continuam escondidos.
+    /// `None`: os filhos estão como o app deixou (aberto).
+    kept_hidden: Option<Vec<ComponentId>>,
 }
 
 impl Default for Expander {
     fn default() -> Self {
         let mut base = ControlBase::new(260.0, 160.0);
         base.set_padding([10.0, EXPANDER_HEADER + 4.0, 10.0, 10.0]).set_can_focus(true).set_clip_children(true);
-        Self { base, caption: "Detalhes".into(), expanded: true, full_height: 160.0 }
+        Self { base, caption: "Detalhes".into(), expanded: true, full_height: 160.0, kept_hidden: None }
     }
 }
 
@@ -680,9 +731,24 @@ impl Expander {
             }
             self.base.set_height(EXPANDER_HEADER);
         }
-        for child in ui.children(id).to_vec() {
-            if let Some(cb) = ui.control_mut(child) {
-                cb.set_visible(self.expanded);
+        let children = ui.children(id).to_vec();
+        if self.expanded {
+            // Volta como o app deixou: o que ele tinha escondido continua escondido.
+            if let Some(kept) = self.kept_hidden.take() {
+                for child in children {
+                    if let Some(cb) = ui.control_mut(child) {
+                        cb.set_visible(!kept.contains(&child));
+                    }
+                }
+            }
+        } else {
+            if self.kept_hidden.is_none() {
+                self.kept_hidden = Some(children.iter().copied().filter(|&c| ui.control(c).is_some_and(|cb| !cb.visible())).collect());
+            }
+            for &child in &children {
+                if let Some(cb) = ui.control_mut(child) {
+                    cb.set_visible(false);
+                }
             }
         }
         ui.invalidate();

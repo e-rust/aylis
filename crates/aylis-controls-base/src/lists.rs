@@ -234,6 +234,7 @@ impl ListBox {
         if self.item_index >= self.list.len() as i64 {
             self.item_index = -1;
         }
+        self.anchor = self.anchor.filter(|&a| a < self.list.len());
         self.marks.resize(self.list.len(), false);
         self.store_selected();
     }
@@ -303,6 +304,8 @@ impl ListBox {
         if self.item_index >= self.list.len() as i64 {
             self.item_index = -1;
         }
+        // A âncora do Shift+clique não fica depois do fim (os itens podem ter diminuído).
+        self.anchor = self.anchor.filter(|&a| a < self.list.len());
         self.marks.resize(self.list.len(), false);
         if name == "selected" {
             self.marks.iter_mut().for_each(|m| *m = false);
@@ -313,12 +316,20 @@ impl ListBox {
             }
             self.store_selected();
         }
+        // O item escolhido pelo código aparece, como o escolhido pelo teclado.
+        if name == "item_index" && self.item_index >= 0 {
+            let row = self.row();
+            self.rows.reveal(self.item_index as usize, row);
+        }
     }
 
     /// Seleção múltipla: `toggle` (Ctrl) alterna; `extend` (Shift) vai da âncora até `index`.
     fn select_multi(&mut self, ctx: &mut EventCtx<'_>, index: usize, toggle: bool, extend: bool) {
+        if index >= self.marks.len() {
+            return;
+        }
         if extend {
-            let anchor = self.anchor.unwrap_or(index);
+            let anchor = self.anchor.filter(|&a| a < self.marks.len()).unwrap_or(index);
             if !toggle {
                 self.marks.iter_mut().for_each(|m| *m = false);
             }
@@ -395,8 +406,8 @@ impl Component for ListBox {
     properties! {
         overscroll: aylis_core::Overscroll => "Behavior",
         items: String as List => "Data",
-        item_index: i64 => "Data",
-        item_height: f32 => "Appearance",
+        item_index: i64 [index(count)] => "Data",
+        item_height: f32 [min(0.0), max(10000.0)] => "Appearance",
         multi_select: bool => "Behavior",
         selected: String as NumberList => "Data";
         events: on_change: String;
@@ -594,16 +605,59 @@ impl RadioGroup {
         Self { caption: caption.into(), items: items.join(";"), ..Default::default() }
     }
 
+    fn item_count(&self) -> usize {
+        split_items(&self.items).len()
+    }
+
+    /// A opção marcada, lida e pintada: o `item_index` gravado cortado de -1 à última (o form
+    /// pode trazer o índice antes dos itens).
+    fn current(&self) -> i64 {
+        self.item_index.clamp(-1, self.item_count() as i64 - 1)
+    }
+
     pub fn text(&self) -> String {
-        usize::try_from(self.item_index).ok().and_then(|i| split_items(&self.items).get(i).cloned()).unwrap_or_default()
+        usize::try_from(self.current()).ok().and_then(|i| split_items(&self.items).get(i).cloned()).unwrap_or_default()
+    }
+
+    /// Quantas linhas as opções ocupam: com `columns`, elas descem pela primeira coluna e depois
+    /// pela seguinte (A C / B D), como nos grupos de opções dos sistemas de mesa.
+    fn rows(&self) -> usize {
+        let cols = self.columns.max(1) as usize;
+        self.item_count().div_ceil(cols).max(1)
     }
 
     fn cell(&self, index: usize) -> RectF {
         let b = self.base.bounds();
         let cols = self.columns.max(1) as usize;
         let w = (b.width - 24.0) / cols as f32;
-        let (row, col) = (index / cols, index % cols);
+        let rows = self.rows();
+        let (row, col) = (index % rows, index / rows);
         RectF::new(12.0 + col as f32 * w, RADIO_TOP + row as f32 * RADIO_ROW, w, RADIO_ROW)
+    }
+
+    /// A opção para onde a tecla leva, pela posição na tela: ↑/↓ andam na coluna, ←/→ passam à
+    /// coluna do lado (na mesma linha); Home e End vão à primeira e à última. Sem opção marcada,
+    /// qualquer uma delas marca a primeira.
+    fn key_target(&self, key: &Key) -> Option<usize> {
+        let count = self.item_count();
+        if count == 0 {
+            return None;
+        }
+        let current = self.current();
+        if current < 0 {
+            return matches!(key, Key::Up | Key::Down | Key::Left | Key::Right | Key::Home | Key::End).then_some(0);
+        }
+        let (i, rows, last) = (current as usize, self.rows(), count - 1);
+        let target = match key {
+            Key::Up => i.checked_sub(1).filter(|t| t / rows == i / rows),
+            Key::Down => Some(i + 1).filter(|t| *t <= last && t / rows == i / rows),
+            Key::Left => i.checked_sub(rows),
+            Key::Right => Some(i + rows).filter(|t| *t <= last),
+            Key::Home => Some(0),
+            Key::End => Some(last),
+            _ => return None,
+        };
+        Some(target.unwrap_or(i))
     }
 
     fn choose(&mut self, ctx: &mut EventCtx<'_>, index: usize) {
@@ -616,6 +670,10 @@ impl RadioGroup {
 }
 
 impl Component for RadioGroup {
+    fn layout_hooks(&self) -> Option<&dyn aylis_core::LayoutHooks> {
+        Some(self)
+    }
+
     fn accessible_items(&self) -> Option<&dyn aylis_core::AccessibleItems> {
         Some(self)
     }
@@ -634,8 +692,8 @@ impl Component for RadioGroup {
     properties! {
         caption: String => "Appearance",
         items: String => "Data",
-        item_index: i64 => "Data",
-        columns: u32 => "Appearance";
+        item_index: i64 [index(item_count)] => "Data",
+        columns: u32 [min(1.0), max(64.0)] => "Appearance";
         events: on_change: String
     }
 
@@ -649,14 +707,8 @@ impl Component for RadioGroup {
     }
 
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
-        let count = split_items(&self.items).len();
-        let i = match event.key {
-            Key::Left | Key::Up => (self.item_index - 1).max(0),
-            Key::Right | Key::Down => (self.item_index + 1).min(count as i64 - 1),
-            _ => return,
-        };
-        if i >= 0 {
-            self.choose(ctx, i as usize);
+        if let Some(i) = self.key_target(&event.key) {
+            self.choose(ctx, i);
             ctx.set_handled();
         }
     }
@@ -671,13 +723,13 @@ impl Component for RadioGroup {
         for (i, item) in split_items(&self.items).iter().enumerate() {
             let cell = self.cell(i);
             let dot = RectF::new(cell.x, cell.y + (RADIO_ROW - 18.0) / 2.0, 18.0, 18.0);
-            let on = i as i64 == self.item_index;
+            let on = i as i64 == self.current();
             canvas.fill_ellipse(dot, &Brush::Solid(theme.color("surface")));
             canvas.stroke_ellipse(dot, &Stroke::new(if on { primary } else { theme.color("text_muted") }, 1.5));
             if on {
                 canvas.fill_ellipse(dot.inflate(-4.5), &Brush::Solid(primary));
             }
-            if ctx.state.focused && (on || (self.item_index < 0 && i == self.focus_index.get())) {
+            if ctx.state.focused && (on || (self.current() < 0 && i == self.focus_index.get())) {
                 canvas.stroke_ellipse(dot.inflate(2.0), &Stroke::new(theme.color("focus_ring"), 1.5));
             }
             canvas.draw_text(item, RectF::new(dot.right() + 8.0, cell.y, cell.width - 30.0, RADIO_ROW), &text);
@@ -686,12 +738,19 @@ impl Component for RadioGroup {
     }
 }
 
+impl aylis_core::LayoutHooks for RadioGroup {
+    /// `auto_size`: a altura que mostra todas as opções (o título e as linhas).
+    fn auto_height(&self, _ui: &aylis_core::Ui, _id: aylis_core::ComponentId, _width: f32) -> Option<f32> {
+        Some(RADIO_TOP + self.rows() as f32 * RADIO_ROW + 8.0)
+    }
+}
+
 impl aylis_core::AccessibleItems for RadioGroup {
     fn access_items(&self, _: &aylis_core::Ui, _: aylis_core::ComponentId) -> Vec<AccessItem> {
         split_items(&self.items)
             .into_iter()
             .enumerate()
-            .map(|(i, t)| AccessItem::new(ItemRole::Radio, t).checked(i as i64 == self.item_index).selected(i as i64 == self.item_index).rect(self.cell(i)))
+            .map(|(i, t)| AccessItem::new(ItemRole::Radio, t).checked(i as i64 == self.current()).selected(i as i64 == self.current()).rect(self.cell(i)))
             .collect()
     }
 
@@ -776,6 +835,9 @@ pub struct ListView {
     list: Vec<ListItem>,
     rows: Rows,
     hovered: Option<usize>,
+    /// O que o mouse apertou: `Some(Some(i))` um item, `Some(None)` a área vazia, a barra ou um
+    /// item diferente do que soltou (o clique não vale); `None` sem mouse (a automação).
+    pressed: Option<Option<usize>>,
 }
 
 impl Default for ListView {
@@ -791,6 +853,7 @@ impl Default for ListView {
             list: Vec::new(),
             rows: Rows::default(),
             hovered: None,
+            pressed: None,
         }
     }
 }
@@ -825,6 +888,11 @@ impl ListView {
         }
         if self.item_index >= self.list.len() as i64 {
             self.item_index = -1;
+        }
+        // O item escolhido pelo código aparece, como o escolhido pelo teclado.
+        if name == "item_index" && self.item_index >= 0 {
+            let row = self.row();
+            self.rows.reveal(self.item_index as usize, row);
         }
     }
 
@@ -873,7 +941,7 @@ impl Component for ListView {
 
     properties! {
         items: String as RecordList(&LIST_VIEW_ITEM) => "Data",
-        item_index: i64 => "Data",
+        item_index: i64 [min(-1.0)] => "Data",
         item_height: f32 => "Appearance",
         accessory: bool => "Appearance";
         events: on_change: i64, on_item_click: i64;
@@ -883,28 +951,41 @@ impl Component for ListView {
     // Os itens (texto e detalhe) para leitores de tela e automação; clicar escolhe e dispara
     // o `on_item_click`, como o toque.
 
+    // O `on_item_click` só com o item apertado e solto no mesmo lugar: a área vazia e a barra
+    // de rolagem não são item.
     fn click(&mut self, ctx: &mut EventCtx<'_>) {
-        if self.item_index >= 0 {
-            ctx.fire("on_item_click", EventArgs::Value(self.item_index.into()));
+        let item = match self.pressed.take() {
+            Some(pressed) => pressed,
+            None => usize::try_from(self.item_index).ok(),
+        };
+        if let Some(i) = item {
+            ctx.fire("on_item_click", EventArgs::Value((i as i64).into()));
         }
         ctx.fire("on_click", EventArgs::None);
     }
 
     fn pointer_down(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         if event.button == PointerButton::Primary {
+            self.pressed = Some(None);
             if self.rows.bar_down(event.position) {
                 ctx.repaint();
                 return;
             }
             if let Some(i) = self.index_at(event.position.y) {
+                self.pressed = Some(Some(i));
                 self.choose(ctx, i);
             }
         }
     }
 
-    fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, _event: &PointerEvent) {
+    fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         if self.rows.bar_up() {
             ctx.repaint();
+        }
+        if let Some(Some(i)) = self.pressed {
+            if self.index_at(event.position.y) != Some(i) {
+                self.pressed = Some(None);
+            }
         }
     }
 
@@ -1137,6 +1218,12 @@ pub struct TreeView {
     pub icon_size: f32,
     /// O espaço entre o ícone e o texto, em pontos.
     pub icon_gap: f32,
+    /// As linhas visíveis, guardadas até a árvore mudar: o mouse, a tecla e a pintura não
+    /// percorrem a árvore inteira a cada vez (com 100 mil nós eram 15 ms por evento).
+    shown: std::cell::RefCell<Option<std::rc::Rc<Vec<Visible>>>>,
+    /// O clique do mouse: `Some(true)` no texto de um nó, solto no mesmo nó; `Some(false)` na
+    /// seta, na barra, fora dos nós ou solto noutro nó (não dá `on_click`); `None` sem mouse.
+    pressed: Option<bool>,
 }
 
 /// Onde ficam o ícone e o texto dos nós sem filhos do [`TreeView`] (`leaf_layout`).
@@ -1189,7 +1276,7 @@ impl Default for TreeView {
     fn default() -> Self {
         let mut base = ControlBase::new(240.0, 300.0);
         base.set_can_focus(true).set_cursor(CursorShape::Pointer);
-        Self { overscroll: aylis_core::Overscroll::Auto, base, items: String::new(), item_height: 26.0, nodes: Vec::new(), selected: None, rows: Rows::default(), hovered: None, toggled: None, context: None, icons: false, branch_icons: false, leaf_layout: TreeLeafLayout::Aligned, indent: 18.0, icon_size: 16.0, icon_gap: 5.0 }
+        Self { overscroll: aylis_core::Overscroll::Auto, base, items: String::new(), item_height: 26.0, nodes: Vec::new(), selected: None, rows: Rows::default(), hovered: None, toggled: None, context: None, icons: false, branch_icons: false, leaf_layout: TreeLeafLayout::Aligned, indent: 18.0, icon_size: 16.0, icon_gap: 5.0, shown: Default::default(), pressed: None }
     }
 }
 
@@ -1202,6 +1289,7 @@ struct Visible {
 impl TreeView {
     pub fn set_nodes(&mut self, nodes: Vec<TreeNode>) {
         self.nodes = nodes;
+        self.shown.get_mut().take();
         self.selected = None;
         self.icons = any_icon(&self.nodes);
         self.branch_icons = any_branch_icon(&self.nodes);
@@ -1217,7 +1305,9 @@ impl TreeView {
         rest.iter().try_fold(self.nodes.get(*first)?, |n, &i| n.children.get(i))
     }
 
+    /// O nó para mudar: as linhas visíveis guardadas são refeitas (ele pode abrir ou fechar).
     fn node_mut(&mut self, path: &[usize]) -> Option<&mut TreeNode> {
+        self.shown.get_mut().take();
         let (first, rest) = path.split_first()?;
         rest.iter().try_fold(self.nodes.get_mut(*first)?, |n, &i| n.children.get_mut(i))
     }
@@ -1344,6 +1434,7 @@ impl TreeView {
             }
         }
         walk(&mut self.nodes, expanded);
+        self.shown.get_mut().take();
     }
 
     fn sync(&mut self, name: &str) {
@@ -1351,12 +1442,16 @@ impl TreeView {
             return;
         }
         self.nodes = parse_list(&self.items);
+        self.shown.get_mut().take();
         self.selected = None;
         self.icons = any_icon(&self.nodes);
         self.branch_icons = any_branch_icon(&self.nodes);
     }
 
-    fn visible(&self) -> Vec<Visible> {
+    fn visible(&self) -> std::rc::Rc<Vec<Visible>> {
+        if let Some(rows) = self.shown.borrow().as_ref() {
+            return rows.clone();
+        }
         fn walk(nodes: &[TreeNode], prefix: &mut Vec<usize>, depth: usize, out: &mut Vec<Visible>) {
             for (i, n) in nodes.iter().enumerate() {
                 prefix.push(i);
@@ -1369,7 +1464,16 @@ impl TreeView {
         }
         let mut out = Vec::new();
         walk(&self.nodes, &mut Vec::new(), 0, &mut out);
-        out
+        let rows = std::rc::Rc::new(out);
+        *self.shown.borrow_mut() = Some(rows.clone());
+        rows
+    }
+
+    /// A linha do nó escolhido; escondido num nó fechado, a do ancestral visível mais perto
+    /// (as setas continuam dali, e não do começo).
+    fn current_row(&self, rows: &[Visible]) -> Option<usize> {
+        let path = self.selected.as_ref()?;
+        (1..=path.len()).rev().find_map(|n| rows.iter().position(|r| r.path[..] == path[..n]))
     }
 
     fn row(&self) -> f32 {
@@ -1387,13 +1491,15 @@ impl TreeView {
         ctx.repaint();
     }
 
+    /// Abre (`Some(true)`), fecha ou alterna o nó; o `on_expand`/`on_collapse` só quando muda.
     fn toggle(&mut self, ctx: &mut EventCtx<'_>, path: &[usize], open: Option<bool>) {
         self.toggled = Some(path.to_vec());
         if let Some(n) = self.node_mut(path) {
-            if !n.children.is_empty() {
-                n.expanded = open.unwrap_or(!n.expanded);
+            let expanded = open.unwrap_or(!n.expanded);
+            if !n.children.is_empty() && expanded != n.expanded {
+                n.expanded = expanded;
                 let text = n.text.clone();
-                ctx.fire(if n.expanded { "on_expand" } else { "on_collapse" }, EventArgs::Text(text));
+                ctx.fire(if expanded { "on_expand" } else { "on_collapse" }, EventArgs::Text(text));
             }
         }
         ctx.repaint();
@@ -1501,7 +1607,17 @@ impl Component for TreeView {
 
     // Os nós visíveis para leitores de tela e automação: nível, aberto/fechado e o escolhido.
 
+    // O `on_click` com o caminho do nó, no clique que começou e terminou no texto do mesmo nó
+    // (também no já escolhido, que não dá `on_change`: quem abre o que o nó aponta responde a
+    // cada clique). Pelo código (`Ui::click`), o do escolhido.
+    fn click(&mut self, ctx: &mut EventCtx<'_>) {
+        if self.pressed.take().unwrap_or(true) && self.selected.is_some() {
+            ctx.fire("on_click", EventArgs::Text(self.selected_path()));
+        }
+    }
+
     fn pointer_down(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        self.pressed = Some(false);
         if event.button != PointerButton::Primary {
             // O botão direito marca o nó do menu de contexto.
             let rows = self.visible();
@@ -1521,24 +1637,31 @@ impl Component for TreeView {
         let arrow = self.rects(1.0, 0.0, self.base.bounds().width - 2.0, rows[index].depth, false).arrow;
         let path = rows[index].path.clone();
         let on_arrow = event.position.x >= arrow.x && event.position.x < arrow.right();
-        if on_arrow || event.click_count == 2 {
+        // O duplo clique no texto abre e fecha o nó só quando ninguém ouve o `on_dbl_click`
+        // (quem ouve faz outra coisa com ele, como abrir o que o nó aponta).
+        let double = event.click_count == 2 && !on_arrow;
+        if on_arrow || (double && !ctx.ui.listens(ctx.id, "on_dbl_click")) {
             self.toggle(ctx, &path, None);
         }
         self.select_row(ctx, &rows, index);
-        // O clique num nó (também no já escolhido, que não dá `on_change`) e o duplo clique: quem
-        // abre o que o nó aponta (a pesquisa no projeto) responde a cada um (conferência de 08/11:
-        // mais de 30 cliques num resultado sem nada acontecer).
-        if !on_arrow {
-            ctx.fire("on_click", EventArgs::Text(self.selected_path()));
-            if event.click_count == 2 {
-                ctx.fire("on_dbl_click", EventArgs::Text(self.selected_path()));
-            }
+        self.pressed = Some(!on_arrow);
+        if double {
+            ctx.fire("on_dbl_click", EventArgs::Text(self.selected_path()));
         }
     }
 
-    fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, _event: &PointerEvent) {
+    fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         if self.rows.bar_up() {
             ctx.repaint();
+        }
+        // Solto noutra linha: não é clique no nó.
+        if self.pressed == Some(true) {
+            let rows = self.visible();
+            let index = ((event.position.y - 1.0 + self.rows.offset.get()) / self.row()) as usize;
+            let same = event.position.y >= 0.0 && rows.get(index).is_some_and(|r| Some(&r.path) == self.selected.as_ref());
+            if !same {
+                self.pressed = Some(false);
+            }
         }
     }
 
@@ -1574,7 +1697,7 @@ impl Component for TreeView {
 
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
         let rows = self.visible();
-        let current = self.selected.as_ref().and_then(|p| rows.iter().position(|r| &r.path == p)).map_or(-1, |i| i as i64);
+        let current = self.current_row(&rows).map_or(-1, |i| i as i64);
         match event.key {
             Key::Right | Key::Left | Key::Enter if current >= 0 => {
                 let path = rows[current as usize].path.clone();
@@ -1591,6 +1714,9 @@ impl Component for TreeView {
                     if let Some(i) = rows.iter().position(|r| r.path == parent) {
                         self.select_row(ctx, &rows, i);
                     }
+                } else if event.key == Key::Right && has_children && expanded {
+                    // → num nó aberto: vai para o primeiro filho (a linha seguinte).
+                    self.select_row(ctx, &rows, current as usize + 1);
                 } else {
                     self.toggle(ctx, &path, open);
                 }

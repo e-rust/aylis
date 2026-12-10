@@ -90,3 +90,13 @@ Se a gravação falhar, devolva o erro e ponha o `title` antigo de volta.
 ### rename
 
 O método `rename()` abre o campo pelo código, mesmo sem `editable_title`: é o F2 do app.
+
+### Teclado
+
+Com foco, Enter abre (`on_click`), Espaço seleciona (`on_select`) e F2 renomeia (com
+`editable_title`).
+
+### A miniatura
+
+Pelo protocolo: `set_image_bytes(dados)` (PNG ou JPEG em base64), `set_image_file(caminho)` e
+`clear_image`.

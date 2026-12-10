@@ -11,7 +11,7 @@ As tags de um arquivo ou de um player, com provedor. Não visual.
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
 | `file` | Arquivo | texto | O arquivo: do projeto (`assets/audio/musica.mp3`) ou um caminho do disco. |
-| `source` | Origem | componente | Um `MediaPlayer` a acompanhar: a cada arquivo que ele abre, as tags dele (no lugar de `file`). |
+| `source` | Origem | componente | Um `MediaPlayer` (ou um `VideoPlayer`) a acompanhar: a cada arquivo que ele abre, as tags dele (no lugar de `file`). |
 | `provider` | Provedor | componente | O provedor das tags (vazio: o Symphonia). |
 
 ### Dados

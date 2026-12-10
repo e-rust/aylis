@@ -2,7 +2,7 @@
 
 ![TimeEdit](img/TimeEdit.png)
 
-Campo de hora: `time` é `14:30` (ou `14:30:15` com `seconds`). ↑/↓ e a roda (com o foco) somam `increment` minutos. `on_change` traz a hora. O botão do relógio (ou F4, Alt+↓) abre o `TimePicker`.
+Campo de hora: `time` é `14:30` (ou `14:30:15` com `seconds`); digitado sem `:`, `1430` e `143015` também valem. ↑/↓ e a roda (com o foco) somam `increment` minutos. `on_change` traz a hora; Enter com o campo vazio apaga, e o texto que não é hora fica no campo, marcado como erro. O botão do relógio (ou F4, Alt+↓) abre o `TimePicker`, que troca a hora e o minuto e mantém os segundos.
 
 **Paleta:** Additional · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
@@ -77,7 +77,7 @@ impl FrmTimeEditHours {
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
 | `increment` | Incremento | inteiro | Minutos somados pelas setas. |
-| `max_length` | Tamanho máximo | inteiro | Limite de caracteres; 0 = sem limite. |
+| `max_length` | Tamanho máximo | inteiro | Limite de caracteres; 0 = sem limite. Vale para o que o usuário digita e cola (o emoji entra inteiro ou não entra); o `text` gravado pelo código fica como veio, sem cortar o dado (como o `maxlength` do HTML). |
 | `read_only` | Somente leitura | lógico | Mostra e deixa selecionar e copiar, mas não deixa editar. |
 | `password` | Senha (esconde o texto) | lógico | Mostra `•` no lugar dos caracteres e bloqueia copiar/recortar. |
 | `sensitive` | Dado pessoal (LGPD: mascarado nas gravações) | lógico | Dado pessoal (LGPD): as gravações do `EventRecorder` mascaram o que é digitado aqui, a não ser com o `record_sensitive` dele ligado. Liga e desliga em tempo de execução. |

@@ -11,7 +11,7 @@ use aylis_core::{Component, ComponentId, Error, PropEnum, PropInfo, PropKind, Pr
 use crate::expr::Expr;
 use crate::mask::Mask;
 
-use crate::format::{date_time_pattern, format_date_time, format_number, parse_date_time, parse_number, plain_number, split};
+use crate::format::{date_time_pattern, format_date_time_with, format_number, parse_date_time_with, parse_number, plain_number, split};
 use crate::value::{Date, DateTime, Decimal, Rounding, Time, Timestamp, Value};
 
 /// Tipo do campo; define como o valor é guardado, exibido e editado.
@@ -149,8 +149,11 @@ pub struct Field {
     /// Largura sugerida para grids, em unidades lógicas. 0 = automática.
     pub display_width: f32,
     /// Como o valor aparece (`R$ #,##0.00`, `dd/mm/yyyy`); vazio: o padrão do tipo e do idioma.
+    /// Nas datas, `mmmm`/`mmm` dão o nome do mês e `ddd` o dia da semana, no idioma, e o texto
+    /// entre aspas sai como está (`dd 'de' mmmm 'de' yyyy`).
     pub display_format: String,
-    /// Como um número aparece durante a edição; vazio: o `display_format`.
+    /// Como o valor aparece durante a edição (número ou data); vazio: o `display_format`. A
+    /// data digitada é lida por ele, depois pelo `display_format` e pelo formato do idioma.
     pub edit_format: String,
     /// `None` = conforme o tipo (números à direita).
     pub alignment: Option<TextAlign>,
@@ -304,6 +307,12 @@ impl Field {
     pub fn char_case(mut self, char_case: CharCase) -> Self {
         self.char_case = char_case;
         self
+    }
+
+    /// O texto na tela não é o valor gravado (`on_get_text` em Rust, `edit_mask` ou o lógico
+    /// com `display_values`): quem exporta "o que a tela mostra" usa o texto.
+    pub fn has_display_text(&self) -> bool {
+        self.get_text.is_some() || !self.edit_mask.trim().is_empty() || (self.field_type == FieldType::Boolean && !self.display_values.trim().is_empty())
     }
 
     /// Como o `OnGetText`: valor → texto. `display` é `true` para exibir e `false` para
@@ -472,16 +481,16 @@ impl Field {
                     plain_number(number, locale)
                 }
             }
-            Value::Date(d) => format_date_time(Some(*d), None, self.pattern(format, &locale.short_date_format)),
-            Value::Time(t) => format_date_time(None, Some(*t), self.pattern(format, &locale.long_time_format)),
+            Value::Date(d) => format_date_time_with(Some(*d), None, self.pattern(format, &locale.short_date_format), locale),
+            Value::Time(t) => format_date_time_with(None, Some(*t), self.pattern(format, &locale.long_time_format), locale),
             Value::DateTime(dt) => {
                 let (d, t) = split(*dt);
-                format_date_time(d, t, self.pattern(format, &date_time_pattern(locale)))
+                format_date_time_with(d, t, self.pattern(format, &date_time_pattern(locale)), locale)
             }
             // No horário local de quem vê.
             Value::Timestamp(ts) => {
                 let (d, t) = split(ts.to_local());
-                format_date_time(d, t, self.pattern(format, &date_time_pattern(locale)))
+                format_date_time_with(d, t, self.pattern(format, &date_time_pattern(locale)), locale)
             }
             Value::Blob(b) => format!("({} bytes)", b.len()),
         }
@@ -489,6 +498,14 @@ impl Field {
 
     fn pattern<'a>(&self, format: &'a str, fallback: &'a str) -> &'a str {
         if format.is_empty() { fallback } else { format }
+    }
+
+    /// Os padrões para ler uma data ou hora digitada, na ordem: o `edit_format` (o do texto
+    /// de edição), o `display_format` e o do idioma (`fallback`).
+    fn read_patterns<'a>(&'a self, fallback: &'a str) -> Vec<&'a str> {
+        let mut out: Vec<&str> = [self.edit_format.as_str(), self.display_format.as_str(), fallback].into_iter().filter(|p| !p.is_empty()).collect();
+        out.dedup();
+        out
     }
 
     /// O valor com as casas do campo, arredondado do jeito dele; estouro é erro (nunca um
@@ -551,27 +568,31 @@ impl Field {
                 }
             }
             FieldType::Date => {
-                let pattern = self.pattern(&self.display_format, &locale.short_date_format);
-                parse_date_time(trimmed, pattern)
-                    .and_then(|(d, _)| d)
+                let patterns = self.read_patterns(&locale.short_date_format);
+                patterns
+                    .iter()
+                    .find_map(|p| parse_date_time_with(trimmed, p, locale).and_then(|(d, _)| d))
                     .map(Value::Date)
-                    .ok_or_else(|| tf("'{0}' não é uma data válida ({1})", &[&text, &pattern]))
+                    .ok_or_else(|| tf("'{0}' não é uma data válida ({1})", &[&text, &patterns[0]]))
             }
             FieldType::Time => {
-                let pattern = self.pattern(&self.display_format, &locale.long_time_format);
-                parse_date_time(trimmed, pattern)
-                    .and_then(|(_, t)| t)
+                let patterns = self.read_patterns(&locale.long_time_format);
+                patterns
+                    .iter()
+                    .find_map(|p| parse_date_time_with(trimmed, p, locale).and_then(|(_, t)| t))
                     .or_else(|| Time::parse_iso(trimmed))
                     .map(Value::Time)
-                    .ok_or_else(|| tf("'{0}' não é uma hora válida ({1})", &[&text, &pattern]))
+                    .ok_or_else(|| tf("'{0}' não é uma hora válida ({1})", &[&text, &patterns[0]]))
             }
             FieldType::DateTime | FieldType::Timestamp => {
                 let full = date_time_pattern(locale);
-                let pattern = self.pattern(&self.display_format, &full);
-                let typed = parse_date_time(trimmed, pattern)
-                    .and_then(|(d, t)| Some(DateTime::new(d?, t.unwrap_or_default())))
+                let patterns = self.read_patterns(&full);
+                let pattern = patterns[0];
+                let typed = patterns
+                    .iter()
+                    .find_map(|p| parse_date_time_with(trimmed, p, locale).and_then(|(d, t)| Some(DateTime::new(d?, t.unwrap_or_default()))))
                     .or_else(|| {
-                        let date_only = parse_date_time(trimmed, &locale.short_date_format)?.0?;
+                        let date_only = parse_date_time_with(trimmed, &locale.short_date_format, locale)?.0?;
                         Some(DateTime::new(date_only, Time::default()))
                     })
                     .ok_or_else(|| tf("'{0}' não é uma data/hora válida ({1})", &[&text, &pattern]))?;

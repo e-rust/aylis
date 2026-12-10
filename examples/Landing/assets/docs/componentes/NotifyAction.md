@@ -14,7 +14,7 @@ Uma notificação montada com os dados: `execute(dados)` mostra `title`, `text` 
 | `text` | Texto | texto | O texto da notificação; `{chave}` vira o valor da chave nos dados. |
 | `image` | Imagem | texto | A imagem grande: um asset, um arquivo ou, no Android, um endereço `https`; vazio: sem imagem. |
 | `channel` | Canal | texto | O canal do Android (o usuário configura som e destaque por canal). |
-| `channel_name` | Nome do canal | texto | O nome do canal que o usuário vê nas configurações do Android. |
+| `channel_name` | Nome do canal | texto | O nome do canal que o usuário vê nas configurações do Android; vazio: "Geral", no idioma do app. |
 | `priority` | Prioridade | um de: `low`, `default`, `high` | `low` (silenciosa, só na lista), `default` ou `high` (aparece por cima do app, com som). |
 | `buttons` | Botões | lista de `NotificationButton` | Os botões da notificação, em JSON (`NOTIFICATION_BUTTON`): `[{"id": "ver", "text": "Ver pedido {order}"}]`; o toque chega em `on_button` com o id. |
 | `open_buttons` | Botões que abrem o app | lista de textos (separados por `;`) | Os botões (pelo id, separados por `;`) que abrem o app; `*`: todos. |

@@ -2,7 +2,7 @@
 
 ![Stepper](img/Stepper.png)
 
-Etapas de um processo (o `v-stepper`): `items` com os nomes, `step` a atual (0 é a primeira); as anteriores ficam com ✓. Horizontal ou `vertical`. Clicar numa etapa já feita volta para ela (`on_change`).
+Etapas de um processo (o `v-stepper`): `items` com os nomes, `step` a atual (0 é a primeira); as anteriores ficam com ✓. Horizontal ou `vertical`. Clicar numa etapa já feita volta para ela (`on_change`); com `linear` desligado, qualquer etapa pode ser escolhida. Teclado: as setas escolhem a etapa e Enter ou Espaço vão até ela.
 
 **Paleta:** Additional · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
@@ -68,6 +68,12 @@ impl FrmStepperOrder {
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
 | `vertical` | Vertical | lógico | As etapas uma embaixo da outra; desligado, lado a lado. |
+
+### Comportamento
+
+| Propriedade | No Object Inspector | Tipo | O que faz |
+|---|---|---|---|
+| `linear` | Linear | lógico | Só volta para as etapas feitas (o padrão); desligado, o clique vai a qualquer uma. |
 
 ### Dados
 

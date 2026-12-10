@@ -2,7 +2,7 @@
 
 ![Calendar](img/Calendar.png)
 
-Calendário de um mês: clique num dia escolhe; ‹ › trocam o mês; setas andam pelos dias, PageUp/PageDown pelos meses. `on_change` traz a data ISO.
+Calendário de um mês: clique num dia escolhe; ‹ › e a roda trocam o mês. Pelo teclado, as setas andam o destaque pelos dias, PageUp/PageDown pelos meses, Home/End vão ao começo e ao fim da semana e Ctrl+Home a hoje; só Enter ou Espaço escolhem (e disparam `on_change`). No modo mês, as setas andam pelos meses e PageUp/PageDown pelos anos. `on_change` traz a data ISO.
 
 **Paleta:** Additional · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 

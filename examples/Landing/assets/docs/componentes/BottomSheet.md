@@ -14,6 +14,7 @@ Folha que sobe do rodapé (o `v-bottom-sheet`, a "sheet" do iOS): um contêiner 
 |---|---|---|---|
 | `open` | Aberto | lógico | Aberta (aparece); fechada, some. |
 | `detents` | Alturas de parada | lista de números (separados por `;`) | As alturas de encaixe ao arrastar a alça, separadas por `;`: até 1 é fração do pai (`0.4;0.9`), acima são pontos. Vazio: a alça não muda a altura. |
+| `light_dismiss` | Fecha com clique fora | lógico | Aberta, fecha também com o clique fora dela (a folha modal); o Esc fecha sempre que o foco está nela. Desligado por padrão. |
 
 ### Posição e tamanho
 

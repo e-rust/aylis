@@ -52,7 +52,8 @@ pub fn props(ui: &Ui, id: ComponentId) -> Value {
         .prop_infos(id)
         .iter()
         .map(|info| {
-            let value = ui.get_prop(id, info.name).map(|v| aylis_json::prop_to_json(ui, &v)).unwrap_or(Value::Null);
+            // O Inspetor olha de fora: o valor de um campo de senha sai mascarado.
+            let value = aylis_core::secret::get_outside(ui, id, info.name).map(|v| aylis_json::prop_to_json(ui, &v)).unwrap_or(Value::Null);
             let (kind, options): (&str, &[&str]) = match info.kind {
                 PropKind::Bool => ("bool", &[]),
                 PropKind::Int => ("int", &[]),

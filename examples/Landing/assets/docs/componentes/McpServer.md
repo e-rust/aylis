@@ -1,6 +1,6 @@
 # McpServer
 
-Liga o app a agentes de IA pelo MCP. `active` liga (fora do designer); `port` 0 escolhe uma porta livre (o endereço fica em `url`); `token` vazio gera um aleatório ao ligar. Só aceita conexões deste computador, com o token.
+Liga o app a agentes de IA pelo MCP. `active` liga (fora do designer); `port` 0 escolhe uma porta livre (o endereço fica em `url`). Só aceita conexões deste computador, com o token.
 
 **Paleta:** System · **componente não visual**
 
@@ -12,7 +12,7 @@ Liga o app a agentes de IA pelo MCP. `active` liga (fora do designer); `port` 0 
 |---|---|---|---|
 | `active` | Ativo | lógico | Liga o servidor (fora do designer); desligado, ele para. |
 | `port` | Porta | inteiro | A porta em `127.0.0.1`; 0: uma porta livre (o endereço fica em `url`). |
-| `token` | Token de acesso | texto | O segredo que o agente precisa mandar; vazio: um aleatório gerado ao ligar. |
+| `token_env` | Variável do token | texto | O nome da variável de ambiente que traz o token (vazio: nenhuma). Com a variável ausente ou vazia, não liga (o `on_error`), em vez de um token que o agente não sabe. |
 | `server_name` | Nome do servidor | texto | O nome que o agente vê (vazio: o nome do componente). |
 | `server_version` | Versão do servidor | texto | A versão que o agente vê (`serverInfo.version`); vazia: a do app (a da publicação). |
 | `instructions` | Instruções | texto | O que o agente lê ao conectar: para que serve o app e como usar as ferramentas. |

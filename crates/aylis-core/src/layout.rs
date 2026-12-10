@@ -373,13 +373,14 @@ impl Ui {
             }
         }
 
-        // Conectores (canos, fios) presos a dois irmãos: em volta do caminho entre eles.
+        // Conectores (canos, fios) presos a dois componentes: em volta do caminho entre eles. Os
+        // dois podem estar noutro contêiner (antes, só irmãos: o fio ficava no retângulo padrão).
         for &child in &children {
             let Some(c) = self.component(child).and_then(|c| c.platform_hooks()).and_then(|h| h.connection()) else { continue };
-            if self.parent(c.from) != Some(id) || self.parent(c.to) != Some(id) || c.from == child || c.to == child {
+            if c.from == child || c.to == child || c.from == id || c.to == id {
                 continue;
             }
-            let (Some(a), Some(b)) = (self.cb(c.from).map(|cb| cb.bounds), self.cb(c.to).map(|cb| cb.bounds)) else { continue };
+            let (Some(a), Some(b)) = (self.rect_in(c.from, id), self.rect_in(c.to, id)) else { continue };
             let points = c.route(a, b);
             let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
             for p in &points {
@@ -842,6 +843,9 @@ impl Ui {
                 cb.follow = Some(crate::component::Follow { target, at: Some(at), hidden });
             }
         }
+        // O dono escondido ou desligado por um caminho que não passa pelo `set_prop` (uma aba
+        // trocada): a camada dele fecha.
+        self.close_popups_of_unusable(None);
     }
 
     /// Rola o conteúdo de `id` até `offset` (`base` é o `ControlBase` dele, que num método de
@@ -858,6 +862,7 @@ impl Ui {
     /// inteiros não caía em pixels inteiros, a cópia não valia e cada passo repintava a caixa.
     pub fn scroll_content(&mut self, id: ComponentId, base: &mut ControlBase, offset: PointF) {
         let before = base.laid_out_scroll;
+        let mut moved_by_position = Vec::new();
         base.set_scroll_offset(offset);
         if self.needs_layout() || self.control(id).is_some() {
             // Dentro do `Ui` (fora de um evento), o `ControlBase` passado é uma cópia: o
@@ -874,7 +879,7 @@ impl Ui {
                     cb.bounds = cb.bounds.offset(dx, dy);
                 }
             }
-            self.shift_painted(id, dx, dy);
+            moved_by_position = self.shift_painted(id, dx, dy);
         }
         base.laid_out_scroll = offset;
         // Uma janela presa a algo dentro da caixa (a lista de um ComboBox) acompanha.
@@ -883,6 +888,10 @@ impl Ui {
         if moved {
             let b = base.bounds();
             self.scroll_children_damage(id, RectF::new(0.0, 0.0, b.width, b.height), PointF::new(dx, dy));
+            // Quem pinta pela posição na janela não anda junto com a cópia: repinta inteiro.
+            for c in moved_by_position {
+                self.damage(c);
+            }
         } else {
             self.damage(id);
         }
@@ -891,7 +900,10 @@ impl Ui {
     /// Onde os descendentes de `id` desenharam na última pintura anda `(dx, dy)` com eles: a
     /// cópia da rolagem leva os pixels junto, e a próxima pintura por parte não confunde o
     /// lugar antigo com desenho que passou da área ([`crate::ink`]).
-    fn shift_painted(&self, id: ComponentId, dx: f32, dy: f32) {
+    /// Devolve os que pintam pela posição na janela ([`crate::Component::paints_by_position`]), que a
+    /// cópia não serve.
+    fn shift_painted(&self, id: ComponentId, dx: f32, dy: f32) -> Vec<ComponentId> {
+        let mut by_position = Vec::new();
         let mut stack: Vec<ComponentId> = self.children(id).to_vec();
         while let Some(c) = stack.pop() {
             if let Some(entry) = self.entry(c) {
@@ -899,8 +911,12 @@ impl Ui {
                 v.ink = v.ink.map(|r| r.offset(dx, dy));
                 v.plain = v.plain.offset(dx, dy);
             }
+            if self.component(c).is_some_and(|k| k.paints_by_position()) {
+                by_position.push(c);
+            }
             stack.extend_from_slice(self.children(c));
         }
+        by_position
     }
 }
 

@@ -12,7 +12,7 @@ Progresso, selo e botões no ícone do app na barra de tarefas.
 |---|---|---|---|
 | `badge` | Selo | texto | Indicador sobre o ícone: vazio, `•` ou um número. |
 | `badge_description` | Descrição do selo | texto | O que o leitor de tela diz do indicador (`3 mensagens novas`; vazio: o próprio `badge`). |
-| `badge_color` | Cor do selo | cor | A cor do fundo do indicador. |
+| `badge_color` | Cor do selo | cor | A cor do fundo do indicador (vazia: o `danger` do tema). |
 
 ### Comportamento
 

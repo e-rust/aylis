@@ -614,8 +614,18 @@ pub fn sort_order(a: &Value, b: &Value) -> Ordering {
         (true, true) => Ordering::Equal,
         (true, false) => Ordering::Less,
         (false, true) => Ordering::Greater,
-        _ => compare(a, b).unwrap_or(Ordering::Equal),
+        _ => match (a, b) {
+            (Value::String(a), Value::String(b)) => text_order(a, b),
+            _ => compare(a, b).unwrap_or(Ordering::Equal),
+        },
     }
+}
+
+/// A ordem alfabética dos índices: sem acento e sem maiúscula primeiro (`Álvaro`, `Ana`,
+/// `bruno`), depois o acento (`Ana` antes de `Âna`). Os que só diferem na caixa empatam (o
+/// índice desempata pela ordem de chegada).
+pub fn text_order(a: &str, b: &str) -> Ordering {
+    aylis_core::text::fold(a).cmp(&aylis_core::text::fold(b)).then_with(|| a.to_lowercase().cmp(&b.to_lowercase()))
 }
 
 fn binary(op: Op, a: Value, b: Value) -> Result<Value, String> {

@@ -2,7 +2,7 @@
 
 ![ShadowEditor](img/ShadowEditor.png)
 
-Editor de sombra (o do DevTools para `box-shadow`): o quadro arrasta o deslocamento (Shift trava num eixo), as faixas ajustam desfoque e espalhamento e a amostra mostra o resultado. A cor vem de `color` (a IDE abre o seletor de cores ao lado).
+Editor de sombra (o do DevTools para `box-shadow`): o quadro arrasta o deslocamento (Shift trava num eixo), as faixas ajustam desfoque e espalhamento e a amostra mostra o resultado. A cor vem de `color` (a IDE abre o seletor de cores ao lado). Teclado: as setas movem o deslocamento (1 px; com Shift, 10).
 
 **Paleta:** Additional · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 

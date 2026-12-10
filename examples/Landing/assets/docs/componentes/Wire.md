@@ -12,7 +12,7 @@ Fio elétrico preso a dois componentes (como o `Pipe`, fino); `energized` o pint
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `color` | Cor | cor | A cor do fio desenergizado. |
+| `color` | Cor | cor | A cor do fio desenergizado; vazio: a do texto do tema (visível no claro e no escuro). |
 
 ### Comportamento
 
@@ -27,7 +27,7 @@ Fio elétrico preso a dois componentes (como o `Pipe`, fino); `energized` o pint
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `energized` | Energizado | lógico | Energizado: o fio fica laranja, no lugar da `color`. |
+| `energized` | Energizado | lógico | Energizado: o fio fica na cor de aviso do tema (`warning`), no lugar da `color`. |
 
 ## Em código
 
@@ -49,3 +49,11 @@ impl FrmPrincipal {
 ```
 
 (Sem eventos próprios: o exemplo usa o `on_show` do form.)
+
+## Mais sobre o Wire
+
+### Ligado a componentes noutro contêiner
+
+`from` e `to` podem estar em contêineres diferentes do fio (um símbolo dentro de um painel): o
+fio vai de um ao outro pelas posições no form. Sem `color`, o fio usa a cor do texto do tema; o
+energizado usa a cor `warning`.

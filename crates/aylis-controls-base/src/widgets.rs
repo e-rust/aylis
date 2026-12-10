@@ -81,6 +81,15 @@ impl Component for IconView {
         ctx.draw_icon_width(canvas, &self.icon, ctx.rect, color, self.stroke_width.max(0.0));
     }
 
+    // O ícone de enfeite deixa o mouse passar (o clique vai ao botão embaixo); com dica (o "ⓘ"
+    // ao lado de um campo), passa a receber o mouse, para a dica aparecer.
+    fn property_changed(&mut self, _ctx: &mut EventCtx<'_>, name: &str) {
+        if name == "hint" {
+            let has_hint = !self.base.hint().is_empty();
+            self.base.set_hit_test(has_hint);
+        }
+    }
+
     fn methods(&self) -> &'static [aylis_core::MethodInfo] {
         use aylis_core::{MethodInfo, PropKind};
         const METHODS: &[MethodInfo] = &[
@@ -163,13 +172,22 @@ impl Badge {
         Self { text: text.into(), ..Default::default() }
     }
 
-    /// Preso a `target`: o tamanho segue o texto (bolinha sem texto).
+    /// Preso a `target`: o tamanho segue o texto e a fonte (`font_size`; 11 sem fonte própria),
+    /// e vira bolinha sem texto.
     fn sync(&mut self, name: &str) {
-        if self.target.is_some() && matches!(name, "target" | "text") {
+        if self.target.is_some() && matches!(name, "target" | "text" | "font_size") {
             let n = self.text.chars().count();
-            let (w, h) = if n == 0 { (10.0, 10.0) } else { ((n as f32 * 7.0 + 10.0).max(18.0), 18.0) };
+            let size = self.attached_font_size();
+            // A largura média de um algarismo na fonte da interface (~0,62 do tamanho).
+            let h = (size / 0.62).round().max(18.0);
+            let (w, h) = if n == 0 { (10.0, 10.0) } else { ((n as f32 * size * 0.64 + h * 0.55).max(h), h) };
             self.base.set_size(w, h);
         }
+    }
+
+    /// O tamanho do texto do selo preso: o `font_size` do controle, ou 11.
+    fn attached_font_size(&self) -> f32 {
+        self.base.font().size.filter(|s| *s > 0.0).unwrap_or(11.0)
     }
 }
 
@@ -191,6 +209,14 @@ impl Component for Badge {
         }
     }
 
+    // O `font_size` é do `ControlBase` (não passa pelo `on_set`): o selo preso cresce com ele.
+    fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
+        if name == "font_size" {
+            self.sync(name);
+            ctx.ui.invalidate();
+        }
+    }
+
     fn attach(&self) -> Option<(ComponentId, f32, f32)> {
         let (fx, fy) = match self.anchor {
             BadgeAnchor::TopRight => (1.0, 0.0),
@@ -206,16 +232,21 @@ impl Component for Badge {
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
         let s = ctx.style;
         let r = ctx.rect;
-        if self.target.is_some() {
+        if let Some(target) = self.target {
+            // O selo é parte do alvo: com o alvo escondido, some junto.
+            if ctx.ui.component(target).and_then(|c| c.control()).is_some_and(|cb| !cb.visible()) {
+                return;
+            }
             // Preso: pílula cheia na cor de destaque, com a borda do fundo em volta.
-            let color = ctx.theme.color(tone(ctx.variant(), "danger"));
+            let token = tone(ctx.variant(), "danger");
+            let color = ctx.theme.color(token);
             canvas.fill_rect(r.inflate(1.5), r.height / 2.0 + 1.5, &Brush::Solid(ctx.theme.color("background")));
             canvas.fill_rect(r, r.height / 2.0, &Brush::Solid(color));
             if !self.text.is_empty() {
                 let mut t = ctx.text_style();
                 t.h_align = TextAlign::Center;
-                t.color = Color::WHITE;
-                t.font.size = (r.height * 0.62).round();
+                t.color = ctx.theme.colors.get(&format!("on_{token}")).copied().unwrap_or(Color::WHITE);
+                t.font.size = self.attached_font_size();
                 t.font.weight = FontWeight::SemiBold;
                 canvas.draw_text(&self.text, r, &t);
             }
@@ -259,7 +290,8 @@ impl Component for Badge {
 
 /// Aviso em faixa (alerta): ícone, título e texto, com a cor da variante (`info` padrão,
 /// `success`, `warning`, `danger`). Com `closable`, um "×" esconde a faixa e dispara
-/// `on_close`.
+/// `on_close` (o "×" apertado e solto nele; pelo teclado, a faixa entra no Tab e Enter, Espaço ou
+/// Esc fecham). Com `auto_size`, a altura segue o título e o texto quebrado.
 pub struct Banner {
     pub base: ControlBase,
     /// O título do aviso, em destaque; vazio: só o texto.
@@ -271,6 +303,8 @@ pub struct Banner {
     /// Mostra o "×" que esconde a faixa e dispara o `on_close`.
     pub closable: bool,
     close_rect: Cell<Option<RectF>>,
+    /// O "×" foi apertado: fecha se soltar nele.
+    pressed: bool,
 }
 
 impl Default for Banner {
@@ -282,6 +316,7 @@ impl Default for Banner {
             icon: String::new(),
             closable: false,
             close_rect: Cell::new(None),
+            pressed: false,
         }
     }
 }
@@ -289,6 +324,44 @@ impl Default for Banner {
 impl Banner {
     pub fn new(title: impl Into<String>, text: impl Into<String>) -> Self {
         Self { title: title.into(), text: text.into(), ..Default::default() }
+    }
+
+    /// No Tab só quando tem o "×".
+    fn after_set(&mut self, name: &str) {
+        if name == "closable" {
+            self.base.set_can_focus(self.closable);
+        }
+    }
+
+    fn on_close_button(&self, p: PointF) -> bool {
+        self.close_rect.get().is_some_and(|r| r.inflate(4.0).contains(p))
+    }
+
+    fn close(&mut self, ctx: &mut EventCtx<'_>) {
+        self.base.set_visible(false);
+        ctx.ui.invalidate();
+        ctx.fire("on_close", EventArgs::None);
+        ctx.repaint();
+    }
+}
+
+impl aylis_core::LayoutHooks for Banner {
+    /// `auto_size`: o título (uma linha) e o texto quebrado na largura que sobra ao lado do ícone
+    /// (e do "×"), mais o padding do estilo; no mínimo a altura do ícone.
+    fn auto_height(&self, ui: &aylis_core::Ui, id: ComponentId, width: f32) -> Option<f32> {
+        let pad = ui.style_padding(id);
+        let font = ui.font_of(id);
+        let line = font.size * 1.45;
+        let inner = (width - pad.horizontal() - 34.0 - if self.closable { 24.0 } else { 0.0 }).max(1.0);
+        let mut h = 0.0;
+        if !self.title.is_empty() {
+            h += line;
+        }
+        if !self.text.is_empty() {
+            let style = aylis_core::TextStyle { font, wrap: true, ..Default::default() };
+            h += ui.measure_text_wrapped(&self.text, &style, inner).height.max(line);
+        }
+        Some(h.max(22.0) + pad.vertical() + 1.0)
     }
 }
 
@@ -300,15 +373,32 @@ impl Component for Banner {
         text: String => "Appearance",
         icon: String => "Appearance",
         closable: bool => "Behavior";
-        events: on_close: ()
+        events: on_close: ();
+        on_set: after_set
     }
 
-    fn pointer_down(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
-        if self.close_rect.get().is_some_and(|r| r.inflate(4.0).contains(event.position)) {
-            self.base.set_visible(false);
-            ctx.ui.invalidate();
-            ctx.fire("on_close", EventArgs::None);
-            ctx.repaint();
+    fn layout_hooks(&self) -> Option<&dyn aylis_core::LayoutHooks> {
+        Some(self)
+    }
+
+    fn pointer_down(&mut self, _ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        self.pressed = event.button == PointerButton::Primary && self.on_close_button(event.position);
+    }
+
+    fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        if std::mem::take(&mut self.pressed) && self.on_close_button(event.position) {
+            self.close(ctx);
+        }
+    }
+
+    fn pointer_cancel(&mut self, _ctx: &mut EventCtx<'_>) {
+        self.pressed = false;
+    }
+
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        if self.closable && matches!(event.key, Key::Enter | Key::Space | Key::Escape) {
+            self.close(ctx);
+            ctx.set_handled();
         }
     }
 
@@ -343,6 +433,9 @@ impl Component for Banner {
         if self.closable {
             let c = RectF::new(inner.right() - 16.0, inner.y + 2.0, 16.0, 16.0);
             ctx.draw_icon(canvas, "close", c, ctx.theme.color("text_muted"));
+            if ctx.state.focused {
+                canvas.stroke_rect(c.inflate(3.0), 4.0, &Stroke::new(ctx.theme.color("primary"), 2.0));
+            }
             self.close_rect.set(Some(c));
             right -= 24.0;
         } else {
@@ -450,6 +543,17 @@ fn first_grapheme(word: &str) -> String {
     out
 }
 
+/// As iniciais de um nome, como o `Avatar` mostra (o `AvatarGroup` usa as mesmas): o primeiro
+/// grafema do primeiro nome e, com `Two`, o do último.
+pub fn initials_of(name: &str, count: AvatarInitials) -> String {
+    let words: Vec<&str> = name.split_whitespace().collect();
+    match (words.as_slice(), count) {
+        ([], _) => String::new(),
+        ([one], _) | ([one, ..], AvatarInitials::One) => first_grapheme(one),
+        ([a, .., b], AvatarInitials::Two) => first_grapheme(a) + &first_grapheme(b),
+    }
+}
+
 /// Foto ou iniciais de uma pessoa, redondo (ou quadrado arredondado com a variante
 /// `square`), com a presença no canto. Sem foto, as iniciais de `display_name` sobre uma cor
 /// tirada do próprio nome (a mesma pessoa tem sempre a mesma cor).
@@ -513,16 +617,12 @@ impl Avatar {
 
     /// As iniciais: o primeiro grafema do primeiro e do último nome (`one`: só o do primeiro).
     pub fn initials(&self) -> String {
-        let words: Vec<&str> = self.display_name.split_whitespace().collect();
-        match (words.as_slice(), self.initials) {
-            ([], _) => String::new(),
-            ([one], _) | ([one, ..], AvatarInitials::One) => first_grapheme(one),
-            ([a, .., b], AvatarInitials::Two) => first_grapheme(a) + &first_grapheme(b),
-        }
+        initials_of(&self.display_name, self.initials)
     }
 
-    /// Tem uma foto para mostrar: a posta por código ou a de `image` que carregou. Antes da
-    /// primeira pintura, `image` preenchido conta como foto (a carga é na pintura).
+    /// Tem uma foto para mostrar: a posta por código ou a de `image` que carregou (o `image`
+    /// gravado por nome carrega na hora; mudado só pelo Rust, carrega na pintura e até lá
+    /// conta como foto).
     pub fn has_picture(&self) -> bool {
         if self.picture.is_some() {
             return true;
@@ -592,6 +692,14 @@ impl Component for Avatar {
             _ => return Err(aylis_core::Error::UnknownProperty(name.into())),
         }
         Ok(())
+    }
+
+    // O `image` gravado por nome carrega já (o `has_picture` responde certo antes da pintura).
+    fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
+        if name == "image" && !self.image.is_empty() {
+            let image = ctx.ui.services().resources.as_deref().and_then(|r| r.read(&self.image)).map(|bytes| Image::shared_file(&self.image, bytes));
+            *self.loaded.borrow_mut() = Some((self.image.clone(), image));
+        }
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
@@ -731,7 +839,9 @@ impl SegmentedControl {
     }
 
     fn select(&mut self, ctx: &mut EventCtx<'_>, index: i64) {
-        let index = index.clamp(0, self.count() as i64 - 1);
+        // Sem itens não há o que escolher (o `clamp(0, -1)` entrava em pânico).
+        let Some(last) = self.count().checked_sub(1) else { return };
+        let index = index.clamp(0, last as i64);
         if index != self.item_index {
             self.slide.set((self.shown.get(), ctx.ui.time()));
             self.item_index = index;
@@ -755,7 +865,7 @@ impl Component for SegmentedControl {
     properties! {
         items: String => "Data",
         icons: String => "Appearance",
-        item_index: i64 => "Data";
+        item_index: i64 [index(count)] => "Data";
         events: on_change: i64
     }
 
@@ -877,7 +987,8 @@ impl aylis_core::AccessibleItems for SegmentedControl {
 /// o desenho (os spinners do Quasar: `dots`, `bars`, `audio`, `ios`...).
 pub struct ActivityIndicator {
     pub base: ControlBase,
-    /// Gira e aparece; desligado, não desenha nada.
+    /// Gira e aparece; desligado, não desenha nada (o `enabled` não para o giro: o indicador
+    /// não recebe entrada, e "carregando" continua valendo com a tela desligada).
     pub active: bool,
     /// O desenho: o anel (o padrão) ou um dos outros spinners (`dots`, `bars`, `audio`, `ios`...).
     pub kind: crate::quasar::SpinnerKind,
@@ -918,7 +1029,7 @@ impl Component for ActivityIndicator {
         let width = (side / 9.0).max(2.0);
         let r = (side - width) / 2.0;
         let c = PointF::new(ctx.rect.width / 2.0, ctx.rect.height / 2.0);
-        let color = ctx.theme.color(tone(ctx.variant(), "primary"));
+        let color = ctx.colors.accent.unwrap_or_else(|| ctx.theme.color(tone(ctx.variant(), "primary")));
         canvas.stroke_ellipse(RectF::new(c.x - r - width / 2.0, c.y - r - width / 2.0, 2.0 * r + width, 2.0 * r + width), &Stroke::new(color.with_opacity(0.18), width));
         // Arco que gira e "respira" (cresce e encolhe).
         let t = ctx.time as f32;
@@ -1035,7 +1146,7 @@ impl Component for LevelMeter {
         muted: bool => "Data",
         dim: bool => "Appearance",
         vertical: bool => "Appearance",
-        segments: usize => "Appearance",
+        segments: usize [min(1.0), max(1000.0)] => "Appearance",
         show_peak: bool => "Appearance",
         mid: f32 => "Appearance",
         high: f32 => "Appearance",
@@ -1167,26 +1278,45 @@ impl LevelMeter {
 // ===========================================================================
 
 /// Trilha de navegação ("Início › Vídeos › 2026"): cada parte é clicável e dispara
-/// `on_change` com o índice. A última é a atual (em destaque).
+/// `on_change` com o índice (ao soltar na parte apertada). A última é a atual (em destaque, não
+/// navega). Estreita, as partes do começo viram "…" e a atual fica à vista. Teclado: ←/→
+/// escolhem a parte, Home/End vão às pontas, Enter ou Espaço navegam.
 pub struct Breadcrumb {
     pub base: ControlBase,
     /// As partes da trilha, separadas por `;`; a última é a atual.
     pub items: String,
-    hits: RefCell<Vec<RectF>>,
+    /// As partes desenhadas (o índice e o retângulo); as do começo que não couberam viram "…".
+    hits: RefCell<Vec<(usize, RectF)>>,
     hover: Cell<Option<usize>>,
+    /// A parte apertada: navega se soltar nela.
+    pressed: Option<usize>,
+    /// A parte escolhida pelo teclado.
+    focus: usize,
 }
 
 impl Default for Breadcrumb {
     fn default() -> Self {
         let mut base = ControlBase::new(320.0, 28.0);
-        base.set_cursor(CursorShape::Pointer);
-        Self { base, items: "Início;Pasta;Atual".into(), hits: RefCell::default(), hover: Cell::new(None) }
+        base.set_can_focus(true);
+        Self { base, items: "Início;Pasta;Atual".into(), hits: RefCell::default(), hover: Cell::new(None), pressed: None, focus: 0 }
     }
 }
 
 impl Breadcrumb {
+    /// A parte desenhada em `p`.
     fn item_at(&self, p: PointF) -> Option<usize> {
-        self.hits.borrow().iter().position(|r| r.contains(p))
+        self.hits.borrow().iter().find(|(_, r)| r.contains(p)).map(|(i, _)| *i)
+    }
+
+    /// A parte em `p`, se for navegável (a atual, a última, não é).
+    fn link_at(&self, p: PointF) -> Option<usize> {
+        let last = split_items(&self.items).len().saturating_sub(1);
+        self.item_at(p).filter(|&i| i < last)
+    }
+
+    /// As partes navegáveis (todas menos a atual).
+    fn links(&self) -> usize {
+        split_items(&self.items).len().saturating_sub(1)
     }
 }
 
@@ -1204,9 +1334,11 @@ impl Component for Breadcrumb {
     }
 
     fn pointer_move(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
-        let h = self.item_at(event.position);
+        let h = self.link_at(event.position);
         if h != self.hover.get() {
             self.hover.set(h);
+            // A mão só sobre as partes que navegam.
+            self.base.set_cursor(if h.is_some() { CursorShape::Pointer } else { CursorShape::Default });
             ctx.repaint();
         }
     }
@@ -1216,38 +1348,102 @@ impl Component for Breadcrumb {
         ctx.repaint();
     }
 
-    fn pointer_down(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
-        if let Some(i) = self.item_at(event.position) {
+    fn pointer_down(&mut self, _ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        self.pressed = if event.button == PointerButton::Primary { self.link_at(event.position) } else { None };
+    }
+
+    // Navega ao soltar na mesma parte apertada (como um link); a parte atual não navega.
+    fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        if let Some(i) = self.pressed.take().filter(|i| self.link_at(event.position) == Some(*i)) {
+            self.focus = i;
             ctx.fire("on_change", EventArgs::Value((i as i64).into()));
         }
+    }
+
+    fn pointer_cancel(&mut self, _ctx: &mut EventCtx<'_>) {
+        self.pressed = None;
+    }
+
+    // Setas escolhem a parte, Home/End vão às pontas, Enter ou Espaço navegam.
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        let links = self.links();
+        if links == 0 {
+            return;
+        }
+        let last = links - 1;
+        self.focus = self.focus.min(last);
+        match event.key {
+            Key::Left => self.focus = self.focus.saturating_sub(1),
+            Key::Right => self.focus = (self.focus + 1).min(last),
+            Key::Home => self.focus = 0,
+            Key::End => self.focus = last,
+            Key::Enter | Key::Space => ctx.fire("on_change", EventArgs::Value((self.focus as i64).into())),
+            _ => return,
+        }
+        ctx.repaint();
+        ctx.set_handled();
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
         let items = split_items(&self.items);
         let mut hits = self.hits.borrow_mut();
         hits.clear();
-        let mut x = ctx.rect.x;
+        if items.is_empty() {
+            return;
+        }
         let h = ctx.rect.height;
         let muted = ctx.theme.color("text_muted");
         let side = (ctx.style.font.size * 1.0).round();
-        for (i, item) in items.iter().enumerate() {
-            let last = i + 1 == items.len();
+        let gap = side + 4.0;
+        let n = items.len();
+        let style_of = |i: usize| {
             let mut text = ctx.text_style();
-            text.color = if last { ctx.theme.color("text") } else if self.hover.get() == Some(i) { ctx.theme.color("primary") } else { muted };
-            if last {
+            text.trimming = Trimming::Character;
+            text.color = if i + 1 == n {
+                ctx.theme.color("text")
+            } else if self.hover.get() == Some(i) {
+                ctx.theme.color("primary")
+            } else {
+                muted
+            };
+            if i + 1 == n {
                 text.font.weight = FontWeight::SemiBold;
             }
-            let w = canvas.measure_text(item, &text).width + 2.0;
-            let cell = RectF::new(x, 0.0, w.min((ctx.rect.right() - x).max(0.0)), h);
-            canvas.draw_text(item, cell, &text);
-            hits.push(cell);
-            x += w;
+            text
+        };
+        let widths: Vec<f32> = items.iter().enumerate().map(|(i, item)| canvas.measure_text(item, &style_of(i)).width + 2.0).collect();
+        // Não cabe tudo: as partes do começo viram "…" e a atual fica sempre à vista.
+        let ellipsis = "…";
+        let ellipsis_w = canvas.measure_text(ellipsis, &style_of(0)).width + 2.0 + gap;
+        let total: f32 = widths.iter().sum::<f32>() + gap * (n - 1) as f32;
+        let mut first = 0;
+        if total > ctx.rect.width {
+            let mut used = widths[n - 1];
+            first = n - 1;
+            while first > 0 && used + gap + widths[first - 1] + ellipsis_w <= ctx.rect.width {
+                first -= 1;
+                used += gap + widths[first];
+            }
+        }
+        let mut x = ctx.rect.x;
+        if first > 0 {
+            canvas.draw_text(ellipsis, RectF::new(x, 0.0, ellipsis_w - gap, h), &style_of(0));
+            x += ellipsis_w - gap;
+            ctx.draw_icon(canvas, "chevron-right", RectF::new(x + 2.0, (h - side) / 2.0, side, side), muted);
+            x += gap;
+        }
+        for (i, item) in items.iter().enumerate().skip(first) {
+            let last = i + 1 == n;
+            let cell = RectF::new(x, 0.0, widths[i].min((ctx.rect.right() - x).max(0.0)), h);
+            canvas.draw_text(item, cell, &style_of(i));
+            if ctx.state.focused && !last && i == self.focus.min(n.saturating_sub(2)) {
+                canvas.stroke_rect(cell.inflate(2.0), 4.0, &Stroke::new(ctx.theme.color("primary"), 1.5));
+            }
+            hits.push((i, cell));
+            x += widths[i];
             if !last {
                 ctx.draw_icon(canvas, "chevron-right", RectF::new(x + 2.0, (h - side) / 2.0, side, side), muted);
-                x += side + 4.0;
-            }
-            if x > ctx.rect.right() {
-                break;
+                x += gap;
             }
         }
     }
@@ -1340,9 +1536,9 @@ impl Component for SeekBar {
     leaf_control!("SeekBar");
 
     properties! {
-        position: f64 => "Data",
-        duration: f64 => "Data",
-        buffered: f64 => "Data",
+        position: f64 [min(0.0)] => "Data",
+        duration: f64 [min(0.0)] => "Data",
+        buffered: f64 [min(0.0)] => "Data",
         markers: String as NumberList => "Data",
         show_time: bool => "Appearance",
         show_labels: bool => "Appearance";
@@ -1368,6 +1564,15 @@ impl Component for SeekBar {
         }
     }
 
+    /// Cancelado o toque: o arraste termina sem buscar, e a posição do player volta a valer.
+    fn pointer_cancel(&mut self, ctx: &mut EventCtx<'_>) {
+        if self.dragging {
+            self.dragging = false;
+            self.held = None;
+            ctx.repaint();
+        }
+    }
+
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, _event: &PointerEvent) {
         if self.dragging {
             self.dragging = false;
@@ -1386,15 +1591,23 @@ impl Component for SeekBar {
 
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
         let step = if event.modifiers.shift { 10.0 } else { 5.0 };
+        // PgUp/PgDn: um décimo da duração (pelo menos 30 s), como o passo grande do TrackBar.
+        let page = (self.duration / 10.0).max(30.0);
         let to = match event.key {
-            Key::Left => self.position - step,
-            Key::Right => self.position + step,
+            Key::Left | Key::Down => self.position - step,
+            Key::Right | Key::Up => self.position + step,
+            Key::PageDown => self.position - page,
+            Key::PageUp => self.position + page,
             Key::Home => 0.0,
             Key::End => self.duration,
             _ => return,
         };
+        // Na ponta (← no começo, Home duas vezes) não há busca: o player não volta ao mesmo ponto.
+        let before = self.position;
         self.seek_to(ctx, to);
-        ctx.fire("on_seek", EventArgs::Value(self.position.into()));
+        if (self.position - before).abs() > 1e-6 {
+            ctx.fire("on_seek", EventArgs::Value(self.position.into()));
+        }
         ctx.set_handled();
     }
 
@@ -1455,7 +1668,12 @@ impl Component for SeekBar {
             text.color = ctx.theme.color("surface");
             let w = canvas.measure_text(&label, &text).width + 12.0;
             let x = (hx - w / 2.0).clamp(r.x, r.right() - w);
-            let bubble = RectF::new(x, r.y - 20.0, w, 18.0);
+            // A regra do serviço de popup: em cima da barra; sem lugar (a barra no topo do
+            // form), embaixo; sempre dentro do form (ou do pedaço dele num monitor).
+            let abs = ctx.ui.absolute_rect(ctx.id).unwrap_or_default();
+            let area = ctx.ui.popup_area(ctx.ui.root_of(ctx.id), abs.center()).offset(-abs.x, -abs.y);
+            let placement = aylis_core::PopupPlacement::new(aylis_core::PopupSide::Above).margin(0.0);
+            let bubble = aylis_core::place_popup(area, RectF::new(x, r.y, w, r.height), aylis_core::SizeF::new(w, 18.0), &placement).rect;
             let fill = Brush::Solid(ctx.theme.color("text"));
             // O balão sai por cima da barra: por cima de tudo, senão o painel de cima o cobre.
             ctx.overlay(move |c| {
@@ -1472,25 +1690,58 @@ impl Component for SeekBar {
 
 /// Campo de tecla de atalho: com o foco, a próxima combinação vira o texto
 /// ("Ctrl+Shift+R"). Backspace ou Delete sozinhos limpam. `on_change` a cada troca.
+///
+/// O nome é o da tecla física (Ctrl+Shift+1, não Ctrl+Shift+!), igual em qualquer layout de
+/// teclado. Esc e Enter sem modificador passam adiante (o Cancelar e o botão padrão do
+/// diálogo); `allow_plain` desligado também deixa passar as outras teclas sem modificador.
 pub struct HotkeyEdit {
     pub base: ControlBase,
     /// A combinação escolhida, como texto (`Ctrl+Shift+R`); vazio: nenhuma.
     pub hotkey: String,
-    /// O texto apagado mostrado enquanto não há combinação.
+    /// O texto apagado mostrado enquanto não há combinação; vazio: o do idioma
+    /// ("Pressione as teclas").
     pub placeholder: String,
+    /// Aceita tecla sem modificador (`A`, `F5`, a tecla de um jogo); desligado, só combinações
+    /// com Ctrl, Alt, Shift ou Meta (as teclas F continuam valendo sozinhas).
+    pub allow_plain: bool,
 }
+
+/// O texto mostrado no HotkeyEdit vazio, traduzido pelo `messages::t`.
+pub const HOTKEY_PLACEHOLDER: &str = "Pressione as teclas";
 
 impl Default for HotkeyEdit {
     fn default() -> Self {
         let mut base = ControlBase::new(180.0, 32.0);
         base.set_can_focus(true).set_cursor(CursorShape::Pointer);
-        Self { base, hotkey: String::new(), placeholder: "Pressione as teclas".into() }
+        Self { base, hotkey: String::new(), placeholder: String::new(), allow_plain: true }
+    }
+}
+
+/// As teclas de uma combinação ("Ctrl+Shift++" dá `Ctrl`, `Shift` e `+`): o `+` da própria
+/// tecla não separa.
+pub fn hotkey_parts(text: &str) -> Vec<&str> {
+    if text.is_empty() {
+        return Vec::new();
+    }
+    if text == "+" {
+        return vec!["+"];
+    }
+    match text.strip_suffix("++") {
+        Some(mods) => mods.split('+').chain(std::iter::once("+")).collect(),
+        None => text.split('+').collect(),
     }
 }
 
 /// Nome de uma combinação de teclas ("Ctrl+Alt+F5"); `None` para teclas que só modificam.
 pub fn hotkey_text(event: &KeyEvent) -> Option<String> {
+    use aylis_core::keycode::KeyCode;
     let key = match event.key {
+        // A tecla física, quando se sabe: Shift+1 é `1` (não `!`) em qualquer layout.
+        Key::Char(_) if matches!(event.code, KeyCode::Letter(_) | KeyCode::Digit(_)) => match event.code {
+            KeyCode::Letter(c) => c.to_ascii_uppercase().to_string(),
+            KeyCode::Digit(n) => n.to_string(),
+            _ => unreachable!(),
+        },
         Key::Char(c) => c.to_uppercase().collect::<String>(),
         Key::F(n) => format!("F{n}"),
         Key::Enter => "Enter".into(),
@@ -1534,15 +1785,21 @@ impl Component for HotkeyEdit {
 
     properties! {
         hotkey: String => "Data",
-        placeholder: String => "Appearance";
+        placeholder: String => "Appearance",
+        allow_plain: bool => "Behavior";
         events: on_change: String
     }
 
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
         let m = event.modifiers;
         let plain = !(m.ctrl || m.alt || m.shift || m.meta);
-        // Tab sem modificador continua passando o foco.
-        if plain && event.key == Key::Tab {
+        // Tab, Esc e Enter sem modificador continuam com o form (o foco, o Cancelar, o botão
+        // padrão).
+        if plain && matches!(event.key, Key::Tab | Key::Escape | Key::Enter) {
+            return;
+        }
+        let clears = plain && matches!(event.key, Key::Backspace | Key::Delete);
+        if plain && !clears && !self.allow_plain && !matches!(event.key, Key::F(_)) {
             return;
         }
         let next = if plain && matches!(event.key, Key::Backspace | Key::Delete) {
@@ -1570,7 +1827,8 @@ impl Component for HotkeyEdit {
         let mut text = ctx.text_style();
         if self.hotkey.is_empty() {
             text.color = ctx.theme.color("text_muted");
-            canvas.draw_text(&self.placeholder, inner, &text);
+            let placeholder = if self.placeholder.is_empty() { aylis_core::messages::t(HOTKEY_PLACEHOLDER) } else { ctx.ui.tr(&self.placeholder).to_string() };
+            canvas.draw_text(&placeholder, inner, &text);
             return;
         }
         // Cada tecla numa "tampinha".
@@ -1579,7 +1837,7 @@ impl Component for HotkeyEdit {
         text.h_align = TextAlign::Center;
         let cap_h = (inner.height - 2.0).min(text.font.size * 1.7);
         let y = inner.y + (inner.height - cap_h) / 2.0;
-        for (i, part) in self.hotkey.split('+').enumerate() {
+        for (i, part) in hotkey_parts(&self.hotkey).into_iter().enumerate() {
             if i > 0 {
                 let mut plus = text.clone();
                 plus.color = ctx.theme.color("text_muted");
@@ -1602,7 +1860,9 @@ impl Component for HotkeyEdit {
 
 /// Direcional redondo (controle PTZ de câmera, joystick): oito direções e o centro.
 /// Apertar dispara `on_press` com a direção ("up", "down_left", "center"...) e soltar,
-/// `on_release`. `diagonals = false` deixa só as quatro principais.
+/// `on_release`; escorregar o dedo para outra direção solta a velha e aperta a nova.
+/// `diagonals = false` deixa só as quatro principais. Teclado: as setas (duas juntas dão a
+/// diagonal) e Enter ou Espaço no centro.
 pub struct DirectionPad {
     pub base: ControlBase,
     /// Aceita as quatro diagonais; desligado, só cima, baixo, esquerda e direita.
@@ -1610,17 +1870,66 @@ pub struct DirectionPad {
     /// Ícone do botão do meio (vazio = sem botão).
     pub center_icon: String,
     pressed: Option<&'static str>,
+    /// Apertado pelo ponteiro (escorregar troca a direção).
+    dragging: bool,
+    /// As teclas seguradas: cima, baixo, esquerda, direita e o centro.
+    keys: [bool; 5],
 }
 
 impl Default for DirectionPad {
     fn default() -> Self {
         let mut base = ControlBase::new(140.0, 140.0);
-        base.set_cursor(CursorShape::Pointer).set_pan_on_touch(false);
-        Self { base, diagonals: true, center_icon: "home".into(), pressed: None }
+        base.set_cursor(CursorShape::Pointer).set_pan_on_touch(false).set_can_focus(true);
+        Self { base, diagonals: true, center_icon: "home".into(), pressed: None, dragging: false, keys: [false; 5] }
     }
 }
 
 impl DirectionPad {
+    /// Troca a direção apertada: solta a velha (`on_release`) e aperta a nova (`on_press`).
+    fn press(&mut self, ctx: &mut EventCtx<'_>, d: Option<&'static str>) {
+        if d == self.pressed {
+            return;
+        }
+        if let Some(old) = self.pressed.take() {
+            ctx.fire("on_release", EventArgs::Value(old.into()));
+        }
+        if let Some(new) = d {
+            self.pressed = Some(new);
+            ctx.fire("on_press", EventArgs::Value(new.into()));
+        }
+        ctx.repaint();
+    }
+
+    /// A direção das teclas seguradas (duas setas dão a diagonal, se houver).
+    fn key_direction(&self) -> Option<&'static str> {
+        let [up, down, left, right, center] = self.keys;
+        let v = if up && !down { -1 } else if down && !up { 1 } else { 0 };
+        let h = if left && !right { -1 } else if right && !left { 1 } else { 0 };
+        let (v, h) = if !self.diagonals && v != 0 && h != 0 { (v, 0) } else { (v, h) };
+        Some(match (v, h) {
+            (-1, 0) => "up",
+            (1, 0) => "down",
+            (0, -1) => "left",
+            (0, 1) => "right",
+            (-1, -1) => "up_left",
+            (-1, 1) => "up_right",
+            (1, -1) => "down_left",
+            (1, 1) => "down_right",
+            _ if center && !self.center_icon.is_empty() => "center",
+            _ => return None,
+        })
+    }
+
+    fn key_slot(key: Key) -> Option<usize> {
+        Some(match key {
+            Key::Up => 0,
+            Key::Down => 1,
+            Key::Left => 2,
+            Key::Right => 3,
+            Key::Enter | Key::Space => 4,
+            _ => return None,
+        })
+    }
     /// A direção de um ponto (local).
     pub fn direction_at(&self, p: PointF) -> Option<&'static str> {
         let b = self.base.bounds();
@@ -1659,16 +1968,55 @@ impl Component for DirectionPad {
             return;
         }
         if let Some(d) = self.direction_at(event.position) {
-            self.pressed = Some(d);
-            ctx.fire("on_press", EventArgs::Value(d.into()));
-            ctx.repaint();
+            self.dragging = true;
+            self.press(ctx, Some(d));
+        }
+    }
+
+    // Escorregar troca a direção; fora do círculo, mantém a última (o dedo passa da borda).
+    fn pointer_move(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        if self.dragging {
+            if let Some(d) = self.direction_at(event.position) {
+                self.press(ctx, Some(d));
+            }
         }
     }
 
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, _event: &PointerEvent) {
-        if let Some(d) = self.pressed.take() {
-            ctx.fire("on_release", EventArgs::Value(d.into()));
-            ctx.repaint();
+        self.dragging = false;
+        self.press(ctx, None);
+    }
+
+    fn pointer_cancel(&mut self, ctx: &mut EventCtx<'_>) {
+        self.dragging = false;
+        self.press(ctx, None);
+    }
+
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        let Some(slot) = Self::key_slot(event.key) else { return };
+        ctx.set_handled();
+        if event.repeat || self.dragging {
+            return;
+        }
+        self.keys[slot] = true;
+        let d = self.key_direction();
+        self.press(ctx, d);
+    }
+
+    fn key_up(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        let Some(slot) = Self::key_slot(event.key) else { return };
+        self.keys[slot] = false;
+        if !self.dragging {
+            let d = self.key_direction();
+            self.press(ctx, d);
+        }
+    }
+
+    // Sem o foco, nenhuma tecla fica segurada (a câmera não segue andando).
+    fn focus_exit(&mut self, ctx: &mut EventCtx<'_>) {
+        self.keys = [false; 5];
+        if !self.dragging {
+            self.press(ctx, None);
         }
     }
 
@@ -1678,7 +2026,7 @@ impl Component for DirectionPad {
         let r = RectF::new((b.width - side) / 2.0, (b.height - side) / 2.0, side, side);
         let c = r.center();
         canvas.fill_ellipse(r, &Brush::Solid(ctx.theme.color("surface_2")));
-        canvas.stroke_ellipse(r, &Stroke::new(ctx.theme.color("border"), 1.0));
+        canvas.stroke_ellipse(r, &Stroke::new(ctx.theme.color(if ctx.state.focused { "primary" } else { "border" }), if ctx.state.focused { 2.0 } else { 1.0 }));
         let primary = ctx.theme.color("primary");
         let muted = ctx.theme.color("text");
         // Setor apertado em destaque.
@@ -1731,8 +2079,9 @@ impl Component for DirectionPad {
 
 /// Alavanca analógica na tela (jogos no celular, controle de câmera): arrastar o botão dá `x`
 /// e `y` de -1 a 1 (y positivo para baixo) com a `dead_zone` aplicada, em `on_change`; soltar
-/// dispara `on_release` e, com `spring`, o botão volta ao centro. Para o controle de jogo
-/// de verdade, o componente `Gamepad`.
+/// dispara `on_release` e, com `spring`, o botão volta ao centro. `x` e `y` são só de leitura
+/// (o botão é do usuário). Teclado: as setas levam o botão à borda (duas juntas, à diagonal) e
+/// soltar volta. Para o controle de jogo de verdade, o componente `Gamepad`.
 pub struct Joystick {
     pub base: ControlBase,
     /// A zona morta, de 0 a 1: movimentos menores que ela dão 0 (o tremor do dedo).
@@ -1742,13 +2091,15 @@ pub struct Joystick {
     /// A posição do botão (sem a zona morta), de -1 a 1.
     knob: (f32, f32),
     dragging: bool,
+    /// As setas seguradas: cima, baixo, esquerda, direita.
+    keys: [bool; 4],
 }
 
 impl Default for Joystick {
     fn default() -> Self {
         let mut base = ControlBase::new(140.0, 140.0);
-        base.set_cursor(CursorShape::Pointer).set_pan_on_touch(false);
-        Self { base, dead_zone: 0.1, spring: true, knob: (0.0, 0.0), dragging: false }
+        base.set_cursor(CursorShape::Pointer).set_pan_on_touch(false).set_can_focus(true);
+        Self { base, dead_zone: 0.1, spring: true, knob: (0.0, 0.0), dragging: false, keys: [false; 4] }
     }
 }
 
@@ -1770,7 +2121,23 @@ impl Joystick {
     pub fn y(&self) -> f64 {
         f64::from(self.value().1)
     }
-    fn set_f(&mut self, _: f64) {}
+
+    /// O botão pelas setas seguradas (na borda; duas juntas, na diagonal).
+    fn key_knob(&mut self, ctx: &mut EventCtx<'_>) {
+        let [up, down, left, right] = self.keys;
+        let y = f32::from(down as u8) - f32::from(up as u8);
+        let x = f32::from(right as u8) - f32::from(left as u8);
+        let len = (x * x + y * y).sqrt();
+        if len > 0.0 {
+            self.set_knob(ctx, (x / len, y / len));
+        } else {
+            // Soltou todas: volta ao centro com `spring` (sem ele, fica onde está).
+            if self.spring {
+                self.set_knob(ctx, (0.0, 0.0));
+            }
+            ctx.fire("on_release", EventArgs::None);
+        }
+    }
 
     /// O raio da base e o do botão (o botão anda até encostar na borda).
     fn radii(&self) -> (f32, f32) {
@@ -1804,11 +2171,86 @@ impl Joystick {
 impl Component for Joystick {
     leaf_control!("Joystick");
 
-    properties! {
-        dead_zone: f32 => "Behavior",
-        spring: bool => "Behavior";
-        events: on_change: (), on_release: ();
-        computed: x: f64 => x / set_f, y: f64 => y / set_f
+    // À mão (não pelo `properties!`): `x` e `y` são só de leitura.
+    fn props(&self) -> &'static [PropInfo] {
+        const PROPS: &[PropInfo] = &[
+            PropInfo::new("dead_zone", PropKind::Float, "Behavior").rust_type("f32"),
+            PropInfo::new("spring", PropKind::Bool, "Behavior").rust_type("bool"),
+            PropInfo::new("on_change", PropKind::Event, "Events").event_arg(<() as aylis_core::EventValue>::ARG).rust_type("()"),
+            PropInfo::new("on_release", PropKind::Event, "Events").event_arg(<() as aylis_core::EventValue>::ARG).rust_type("()"),
+            PropInfo::new("x", PropKind::Float, "Runtime").read_only().runtime().rust_type("f64"),
+            PropInfo::new("y", PropKind::Float, "Runtime").read_only().runtime().rust_type("f64"),
+        ];
+        PROPS
+    }
+
+    fn get_prop(&self, name: &str) -> Option<PropValue> {
+        use aylis_core::prop::PropType;
+        Some(match name {
+            "dead_zone" => self.dead_zone.to_value(),
+            "spring" => self.spring.into(),
+            "x" => self.x().to_value(),
+            "y" => self.y().to_value(),
+            _ => return None,
+        })
+    }
+
+    fn set_prop(&mut self, name: &str, value: PropValue) -> aylis_core::Result<()> {
+        use aylis_core::prop::PropType;
+        match name {
+            "dead_zone" => self.dead_zone = f32::from_value(value)?,
+            "spring" => self.spring = bool::from_value(value)?,
+            "x" | "y" => return Err(aylis_core::Error::ReadOnly(name.into())),
+            _ => return Err(aylis_core::Error::UnknownProperty(name.into())),
+        }
+        Ok(())
+    }
+
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        let slot = match event.key {
+            Key::Up => 0,
+            Key::Down => 1,
+            Key::Left => 2,
+            Key::Right => 3,
+            _ => return,
+        };
+        ctx.set_handled();
+        if !event.repeat && !self.dragging {
+            self.keys[slot] = true;
+            self.key_knob(ctx);
+        }
+    }
+
+    fn key_up(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        let slot = match event.key {
+            Key::Up => 0,
+            Key::Down => 1,
+            Key::Left => 2,
+            Key::Right => 3,
+            _ => return,
+        };
+        self.keys[slot] = false;
+        if !self.dragging {
+            self.key_knob(ctx);
+        }
+    }
+
+    fn focus_exit(&mut self, ctx: &mut EventCtx<'_>) {
+        if self.keys.iter().any(|k| *k) {
+            self.keys = [false; 4];
+            self.key_knob(ctx);
+        }
+    }
+
+    fn pointer_cancel(&mut self, ctx: &mut EventCtx<'_>) {
+        if self.dragging {
+            self.dragging = false;
+            if self.spring {
+                self.set_knob(ctx, (0.0, 0.0));
+            }
+            ctx.fire("on_release", EventArgs::None);
+            ctx.repaint();
+        }
     }
 
     fn pointer_down(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
@@ -1841,7 +2283,7 @@ impl Component for Joystick {
         let c = PointF::new(b.x + b.width / 2.0, b.y + b.height / 2.0);
         let base = RectF::new(c.x - r, c.y - r, 2.0 * r, 2.0 * r);
         canvas.fill_ellipse(base, &Brush::Solid(ctx.theme.color("surface_2")));
-        canvas.stroke_ellipse(base, &Stroke::new(ctx.theme.color("border"), 1.0));
+        canvas.stroke_ellipse(base, &Stroke::new(ctx.theme.color(if ctx.state.focused { "primary" } else { "border" }), if ctx.state.focused { 2.0 } else { 1.0 }));
         // A zona morta, de leve.
         let reach = r - knob;
         let zone = reach * self.dead_zone.clamp(0.0, 0.95) + knob;

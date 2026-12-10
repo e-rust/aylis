@@ -92,8 +92,14 @@ pub fn parse_number(text: &str, locale: &LocaleInfo) -> Option<Decimal> {
 enum Token<'a> {
     Year4,
     Year2,
+    /// `mmmm`: o nome do mês (`março`).
+    MonthLong,
+    /// `mmm`: o nome curto do mês (`mar`).
+    MonthShort,
     Month2,
     Month1,
+    /// `ddd` e `dddd`: o nome curto do dia da semana (`ter`).
+    DayName,
     Day2,
     Day1,
     Hour2,
@@ -106,11 +112,22 @@ enum Token<'a> {
     Literal(&'a str),
 }
 
+impl Token<'_> {
+    /// Um nome (mês ou dia) em vez de um número.
+    fn is_name(&self) -> bool {
+        matches!(self, Token::MonthLong | Token::MonthShort | Token::DayName)
+    }
+}
+
 type TokenMaker = fn() -> Token<'static>;
 
 fn tokens(pattern: &str) -> Vec<Token<'_>> {
-    const TABLE: [(&str, TokenMaker); 13] = [
+    const TABLE: [(&str, TokenMaker); 17] = [
         ("yyyy", || Token::Year4),
+        ("mmmm", || Token::MonthLong),
+        ("mmm", || Token::MonthShort),
+        ("dddd", || Token::DayName),
+        ("ddd", || Token::DayName),
         ("zzz", || Token::Millis),
         ("yy", || Token::Year2),
         ("mm", || Token::Month2),
@@ -128,6 +145,19 @@ fn tokens(pattern: &str) -> Vec<Token<'_>> {
     let mut rest = pattern;
     let mut literal_start: Option<&str> = None;
     'outer: while !rest.is_empty() {
+        // Texto entre aspas (simples ou duplas) sai como está: `dd 'de' mmmm`.
+        if let Some(quote) = rest.chars().next().filter(|c| matches!(c, '\'' | '"')) {
+            if let Some(lit) = literal_start.take() {
+                out.push(Token::Literal(&lit[..lit.len() - rest.len()]));
+            }
+            let inner = &rest[1..];
+            let close = inner.find(quote).unwrap_or(inner.len());
+            if close > 0 {
+                out.push(Token::Literal(&inner[..close]));
+            }
+            rest = inner.get(close + 1..).unwrap_or("");
+            continue;
+        }
         let lower = rest.to_ascii_lowercase();
         for (key, make) in TABLE {
             if lower.starts_with(key) {
@@ -150,17 +180,31 @@ fn tokens(pattern: &str) -> Vec<Token<'_>> {
     out
 }
 
-/// Formata data e/ou hora com um padrão no estilo `FormatDateTime`.
+/// Formata data e/ou hora com um padrão no estilo `FormatDateTime`, com os nomes de mês e de
+/// dia em inglês (veja [`format_date_time_with`]).
 pub fn format_date_time(date: Option<Date>, time: Option<Time>, pattern: &str) -> String {
+    format_date_time_with(date, time, pattern, &LocaleInfo::default())
+}
+
+/// Formata data e/ou hora com um padrão no estilo `FormatDateTime`: `yyyy` `yy` `mmmm` (nome
+/// do mês) `mmm` (nome curto) `mm` `m` `ddd`/`dddd` (dia da semana, curto) `dd` `d` `hh` `h`
+/// `nn` `n` `ss` `s` `zzz`; texto entre aspas sai como está (`dd 'de' mmmm 'de' yyyy`). Os
+/// nomes são os do idioma.
+pub fn format_date_time_with(date: Option<Date>, time: Option<Time>, pattern: &str, locale: &LocaleInfo) -> String {
     let d = date.unwrap_or_else(|| Date::new(1899, 12, 30).expect("data válida"));
     let t = time.unwrap_or_default();
+    let month = usize::from(d.month().clamp(1, 12)) - 1;
     let mut out = String::new();
     for token in tokens(pattern) {
         match token {
             Token::Year4 => out.push_str(&format!("{:04}", d.year())),
             Token::Year2 => out.push_str(&format!("{:02}", d.year().rem_euclid(100))),
+            Token::MonthLong => out.push_str(locale.month_names[month]),
+            Token::MonthShort => out.push_str(locale.short_month_names[month]),
             Token::Month2 => out.push_str(&format!("{:02}", d.month())),
             Token::Month1 => out.push_str(&d.month().to_string()),
+            // 1970-01-01 foi uma quinta (domingo = 0).
+            Token::DayName => out.push_str(locale.short_day_names[(d.to_days() + 4).rem_euclid(7) as usize]),
             Token::Day2 => out.push_str(&format!("{:02}", d.day())),
             Token::Day1 => out.push_str(&d.day().to_string()),
             Token::Hour2 => out.push_str(&format!("{:02}", t.hour())),
@@ -176,9 +220,16 @@ pub fn format_date_time(date: Option<Date>, time: Option<Time>, pattern: &str) -
     out
 }
 
-/// Lê data e/ou hora digitadas seguindo o padrão. Separadores são flexíveis (`/`, `-`,
-/// `.` ou espaço servem para qualquer literal); os números podem ter 1 ou 2 dígitos.
+/// Lê data e/ou hora digitadas seguindo o padrão, com os nomes de mês em inglês (veja
+/// [`parse_date_time_with`]).
 pub fn parse_date_time(text: &str, pattern: &str) -> Option<(Option<Date>, Option<Time>)> {
+    parse_date_time_with(text, pattern, &LocaleInfo::default())
+}
+
+/// Lê data e/ou hora digitadas seguindo o padrão. Separadores são flexíveis (`/`, `-`,
+/// `.` ou espaço servem para qualquer literal); os números podem ter 1 ou 2 dígitos. O nome
+/// do mês (`mmmm`, `mmm`) é o do idioma, sem diferença de maiúscula; o dia da semana é pulado.
+pub fn parse_date_time_with(text: &str, pattern: &str, locale: &LocaleInfo) -> Option<(Option<Date>, Option<Time>)> {
     let mut rest = text.trim();
     let (mut y, mut mo, mut d) = (None, None, None);
     let (mut h, mut mi, mut s, mut ms) = (None, None, None, None);
@@ -191,17 +242,39 @@ pub fn parse_date_time(text: &str, pattern: &str) -> Option<(Option<Date>, Optio
         *rest = &rest[len..];
         Some(value)
     };
-    for token in tokens(pattern) {
+    let tokens = tokens(pattern);
+    for (i, token) in tokens.iter().enumerate() {
         match token {
-            Token::Literal(_) => {
-                rest = rest.trim_start_matches(|c: char| !c.is_ascii_digit());
+            Token::Literal(lit) => {
+                // O que vem depois dos textos seguidos (`' '`, `'de'`, `' '`).
+                if tokens[i + 1..].iter().find(|t| !matches!(t, Token::Literal(_))).is_some_and(Token::is_name) {
+                    // Antes de um nome: pula os separadores e a palavra do padrão (`de`), sem
+                    // comer o nome.
+                    rest = rest.trim_start_matches(|c: char| !c.is_alphanumeric());
+                    for word in lit.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()) {
+                        rest = strip_prefix_ci(rest, word).unwrap_or(rest).trim_start_matches(|c: char| !c.is_alphanumeric());
+                    }
+                } else {
+                    rest = rest.trim_start_matches(|c: char| !c.is_ascii_digit());
+                }
             }
             Token::Year4 => {
                 let v = take_digits(&mut rest, 4)?;
                 y = Some(if v < 100 { 2000 + v as i32 } else { v as i32 });
             }
             Token::Year2 => y = Some(2000 + take_digits(&mut rest, 2)? as i32),
+            Token::MonthLong | Token::MonthShort => {
+                rest = rest.trim_start_matches(|c: char| !c.is_alphanumeric());
+                // O nome mais longo primeiro (`junho` antes de `jun`).
+                let mut names: Vec<(usize, &str)> =
+                    locale.month_names.iter().chain(locale.short_month_names.iter()).enumerate().map(|(i, n)| (i % 12, *n)).collect();
+                names.sort_by_key(|(_, n)| std::cmp::Reverse(n.len()));
+                let (month, after) = names.iter().find_map(|(m, n)| strip_prefix_ci(rest, n).map(|after| (*m, after)))?;
+                mo = Some(month as u8 + 1);
+                rest = after;
+            }
             Token::Month2 | Token::Month1 => mo = Some(take_digits(&mut rest, 2)? as u8),
+            Token::DayName => rest = rest.trim_start_matches(|c: char| !c.is_ascii_digit()),
             Token::Day2 | Token::Day1 => d = Some(take_digits(&mut rest, 2)? as u8),
             Token::Hour2 | Token::Hour1 => h = Some(take_digits(&mut rest, 2)? as u8),
             Token::Minute2 | Token::Minute1 => mi = Some(take_digits(&mut rest, 2)? as u8),
@@ -223,6 +296,21 @@ pub fn parse_date_time(text: &str, pattern: &str) -> Option<(Option<Date>, Optio
         _ => return None,
     };
     Some((date, time))
+}
+
+/// `text` sem o começo `prefix`, sem diferença de maiúscula (`None` se não começa com ele).
+fn strip_prefix_ci<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
+    if prefix.is_empty() {
+        return None;
+    }
+    let mut chars = text.char_indices();
+    for p in prefix.chars() {
+        let (_, c) = chars.next()?;
+        if !c.to_lowercase().eq(p.to_lowercase()) {
+            return None;
+        }
+    }
+    Some(chars.next().map_or("", |(at, _)| &text[at..]))
 }
 
 /// Data e hora juntas, com o formato de data e de hora do idioma.

@@ -2,7 +2,7 @@
 
 ![NavigationDrawer](img/NavigationDrawer.png)
 
-Gaveta de navegação: fica à esquerda (`align` Left), aberta ou fechada (`open`); fechada em modo `rail` mostra só os ícones. Com `items`/`icons` desenha a lista de destinos (`item_index`, `on_change`); também aceita controles dentro.
+Gaveta de navegação: fica à esquerda (`align` Left), aberta ou fechada (`open`); fechada em modo `rail` mostra só os ícones. Com `items`/`icons` desenha a lista de destinos (`item_index`, `on_change`); também aceita controles dentro. Destinos que não cabem rolam com a roda. Com o foco, ↑/↓ e Home/End trocam de destino. Aberta ou fechada pelo dedo (ou pelo clique fora e o Esc, com `light_dismiss`), avisa em `on_open` e `on_close`; pelo código, não.
 
 **Paleta:** Layouts · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
@@ -21,6 +21,7 @@ Gaveta de navegação: fica à esquerda (`align` Left), aberta ou fechada (`open
 |---|---|---|---|
 | `open` | Aberto | lógico | Aberta (na largura `drawer_width`); fechada some ou, com `rail`, fica só com os ícones. |
 | `rail` | Só ícones | lógico | Fechada, mostra a faixa estreita só com os ícones (na largura `rail_width`) em vez de sumir. |
+| `light_dismiss` | Fecha com clique fora | lógico | Aberta, fecha com o clique fora dela e com o Esc (a gaveta modal do celular). Desligado por padrão: a gaveta encaixada fica aberta. |
 
 ### Dados
 
@@ -41,6 +42,8 @@ Gaveta de navegação: fica à esquerda (`align` Left), aberta ou fechada (`open
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
 | `on_change` | o valor mudou (pelo usuário ou pelo código) | — |  |
+| `on_open` | — | — |  |
+| `on_close` | o form fechou | — |  |
 
 ## Em código
 

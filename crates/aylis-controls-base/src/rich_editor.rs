@@ -1253,6 +1253,19 @@ impl RichEditor {
         true
     }
 
+    /// O começo do caractere que se vê antes de `caret` (o emoji de família, a bandeira, o
+    /// acento combinado andam juntos), lendo só uma janela curta.
+    fn grapheme_prev(&self, caret: usize) -> usize {
+        let from = caret.saturating_sub(64);
+        caret - aylis_core::grapheme::len_before(&self.doc.text(from, caret)).min(caret - from)
+    }
+
+    /// O fim do caractere que se vê depois de `caret`.
+    fn grapheme_next(&self, caret: usize) -> usize {
+        let to = (caret + 64).min(self.doc.len());
+        (caret + aylis_core::grapheme::len_after(&self.doc.text(caret, to)).min(to - caret)).min(self.doc.len())
+    }
+
     fn backspace(&mut self, word: bool) -> bool {
         if self.read_only {
             return false;
@@ -1274,7 +1287,7 @@ impl RichEditor {
         if c == 0 {
             return false;
         }
-        let from = if word { self.prev_word(c) } else { c - 1 };
+        let from = if word { self.prev_word(c) } else { self.grapheme_prev(c) };
         self.snapshot(false);
         self.doc.remove(from, c);
         self.caret = from;
@@ -1294,7 +1307,7 @@ impl RichEditor {
         if c >= self.doc.len() {
             return false;
         }
-        let to = if word { self.next_word(c) } else { c + 1 };
+        let to = if word { self.next_word(c) } else { self.grapheme_next(c) };
         self.snapshot(false);
         self.doc.remove(c, to);
         self.commit();
@@ -1753,7 +1766,7 @@ impl Component for RichEditor {
                 } else if ctrl {
                     self.prev_word(self.caret)
                 } else {
-                    self.caret.saturating_sub(1)
+                    self.grapheme_prev(self.caret)
                 };
                 self.move_to(to, shift);
             }
@@ -1764,7 +1777,7 @@ impl Component for RichEditor {
                 } else if ctrl {
                     self.next_word(self.caret)
                 } else {
-                    self.caret + 1
+                    self.grapheme_next(self.caret)
                 };
                 self.move_to(to, shift);
             }

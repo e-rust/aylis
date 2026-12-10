@@ -248,8 +248,9 @@ pub fn paint_spinner(canvas: &mut dyn Canvas, rect: RectF, kind: SpinnerKind, co
 // Card
 // ===========================================================================
 
-/// O cartão (`QCard`): um painel com a cara de cartão do tema (fundo, cantos e sombra), que
-/// recebe outros componentes. As variantes `flat` (sem sombra) e `bordered` (com borda).
+/// O cartão (`QCard`): um painel com a cara de cartão do tema (fundo, borda fina, cantos e
+/// sombra), que recebe outros componentes. As variantes `flat` (sem sombra) e `bordered` (só a
+/// borda, sem sombra).
 pub struct Card {
     pub base: Panel,
 }
@@ -324,13 +325,18 @@ impl Knob {
         (PointF::new(b.width / 2.0, b.height / 2.0), (b.width.min(b.height) / 2.0 - 2.0).max(4.0))
     }
 
+    /// O valor lido e pintado: entre `min` e `max` (grava-se o pedido, como no TrackBar).
+    fn current(&self) -> f32 {
+        aylis_core::clamp_f32(self.value, self.min, self.max)
+    }
+
     fn fraction(&self) -> f32 {
-        if self.max > self.min { ((self.value - self.min) / (self.max - self.min)).clamp(0.0, 1.0) } else { 0.0 }
+        if self.max > self.min { aylis_core::clamp_f32((self.current() - self.min) / (self.max - self.min), 0.0, 1.0) } else { 0.0 }
     }
 
     fn set(&mut self, ctx: &mut EventCtx<'_>, value: f32) {
         let step = if self.step > 0.0 { self.step } else { 1.0 };
-        let v = (((value - self.min) / step).round() * step + self.min).clamp(self.min.min(self.max), self.max.max(self.min));
+        let v = aylis_core::clamp_f32(((value - self.min) / step).round() * step + self.min, self.min, self.max);
         if v != self.value {
             self.value = v;
             ctx.fire("on_change", EventArgs::Value(PropValue::Float(v as f64)));
@@ -338,15 +344,31 @@ impl Knob {
         ctx.repaint();
     }
 
-    fn drag_to(&mut self, ctx: &mut EventCtx<'_>, p: PointF) {
+    /// `first`: o aperto, que pula para onde tocou. Arrastando, passar pelo topo não pula do
+    /// fim ao começo (nem do começo ao fim): o valor para na ponta, como num botão de mixer.
+    fn drag_to(&mut self, ctx: &mut EventCtx<'_>, p: PointF, first: bool) {
         let (c, _) = self.face();
         // 0 em cima, crescendo no sentido horário, como o QKnob.
         let mut a = (p.x - c.x).atan2(-(p.y - c.y)).to_degrees();
         if a < 0.0 {
             a += 360.0;
         }
-        self.set(ctx, self.min + a / 360.0 * (self.max - self.min));
+        let mut target = self.min + a / 360.0 * (self.max - self.min);
+        let current = self.current();
+        if !first && (target - current).abs() > (self.max - self.min).abs() / 2.0 {
+            target = if current > (self.min + self.max) / 2.0 { self.max } else { self.min };
+        }
+        self.set(ctx, target);
     }
+}
+
+/// As casas decimais que o passo pede (0,25: duas; 0,5: uma; 1: nenhuma), até quatro.
+fn step_decimals(step: f32) -> usize {
+    (0..=4).find(|&d| {
+        let k = 10f32.powi(d as i32);
+        ((step * k).round() - step * k).abs() < 1e-3
+    })
+    .unwrap_or(4)
 }
 
 impl Component for Knob {
@@ -358,11 +380,11 @@ impl Component for Knob {
     leaf_control!("Knob");
 
     properties! {
-        value: f32 => "Data",
+        value: f32 [between(min, max)] => "Data",
         min: f32 => "Data",
         max: f32 => "Data",
-        step: f32 => "Data",
-        thickness: f32 => "Appearance",
+        step: f32 [min(0.0)] => "Data",
+        thickness: f32 [min(0.0), max(1.0)] => "Appearance",
         show_value: bool => "Appearance",
         suffix: String => "Appearance",
         read_only: bool => "Behavior";
@@ -374,13 +396,18 @@ impl Component for Knob {
             return;
         }
         self.dragging.set(true);
-        self.drag_to(ctx, event.position);
+        self.drag_to(ctx, event.position, true);
     }
 
     fn pointer_move(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         if self.dragging.get() {
-            self.drag_to(ctx, event.position);
+            self.drag_to(ctx, event.position, false);
         }
+    }
+
+    /// Cancelado o toque (a janela perdeu o foco): o giro termina onde está.
+    fn pointer_cancel(&mut self, _ctx: &mut EventCtx<'_>) {
+        self.dragging.set(false);
     }
 
     fn pointer_up(&mut self, _ctx: &mut EventCtx<'_>, _event: &PointerEvent) {
@@ -388,11 +415,13 @@ impl Component for Knob {
     }
 
     fn wheel(&mut self, ctx: &mut EventCtx<'_>, event: &WheelEvent) {
-        if self.read_only {
+        // Como o TrackBar: o dedo rolando a página e a roda sem foco passam para os pais (a
+        // página rola); a roda só na horizontal não gira.
+        if self.read_only || event.touch || !self.base.state().focused || event.delta.y == 0.0 {
             return;
         }
         let step = if self.step > 0.0 { self.step } else { 1.0 };
-        self.set(ctx, self.value - event.delta.y.signum() * step);
+        self.set(ctx, self.current() + event.delta.y.signum() * step);
         ctx.set_handled();
     }
 
@@ -402,8 +431,8 @@ impl Component for Knob {
         }
         let step = if self.step > 0.0 { self.step } else { 1.0 };
         let v = match event.key {
-            Key::Right | Key::Up => self.value + step,
-            Key::Left | Key::Down => self.value - step,
+            Key::Right | Key::Up => self.current() + step,
+            Key::Left | Key::Down => self.current() - step,
             _ => return,
         };
         self.set(ctx, v);
@@ -423,7 +452,7 @@ impl Component for Knob {
             canvas.stroke_path(&arc, &Stroke::new(color, width));
         }
         if self.show_value && r >= 18.0 {
-            let shown = if self.step.fract() == 0.0 { format!("{:.0}{}", self.value, self.suffix) } else { format!("{:.1}{}", self.value, self.suffix) };
+            let shown = format!("{:.*}{}", step_decimals(self.step), self.current(), self.suffix);
             text(canvas, ctx, &shown, RectF::new(c.x - r, c.y - r * 0.4, r * 2.0, r * 0.8), (r * 0.36).clamp(10.0, 28.0), ctx.colors.text.unwrap_or(color), TextAlign::Center, true);
         }
         if self.base.state().focused {
@@ -704,6 +733,9 @@ pub struct SlideItem {
     offset: Cell<f32>,
     /// Voltando ao lugar: de onde e quando começou.
     back: Cell<Option<(f32, f64)>>,
+    /// O dedo arrastando para os lados (o núcleo entrega o arrasto do toque como roda com
+    /// `touch`, e o fim no `touch_end`).
+    touching: Cell<bool>,
 }
 
 impl Default for SlideItem {
@@ -724,7 +756,41 @@ impl Default for SlideItem {
             drag: Cell::new(None),
             offset: Cell::new(0.0),
             back: Cell::new(None),
+            touching: Cell::new(false),
         }
+    }
+}
+
+impl SlideItem {
+    /// O deslocamento possível: sem ação de um lado, não puxa para ele; no máximo a largura.
+    fn limit(&self, mut dx: f32) -> f32 {
+        let w = self.base.bounds().width;
+        if self.left_text.is_empty() && self.left_icon.is_empty() {
+            dx = dx.min(0.0);
+        }
+        if self.right_text.is_empty() && self.right_icon.is_empty() {
+            dx = dx.max(0.0);
+        }
+        dx.clamp(-w, w)
+    }
+
+    /// O fim do arrasto: passou de um terço, a ação; quase parado e `tap`, o clique. Depois,
+    /// volta ao lugar, animado.
+    fn release(&mut self, ctx: &mut EventCtx<'_>, tap: bool) {
+        let w = self.base.bounds().width.max(1.0);
+        let dx = self.offset.get();
+        if dx.abs() < 4.0 {
+            self.offset.set(0.0);
+            if tap {
+                ctx.fire("on_click", EventArgs::None);
+            }
+        } else if dx > w / 3.0 {
+            ctx.fire("on_left", EventArgs::None);
+        } else if dx < -w / 3.0 {
+            ctx.fire("on_right", EventArgs::None);
+        }
+        self.back.set(Some((self.offset.get(), -1.0)));
+        ctx.repaint();
     }
 }
 
@@ -754,37 +820,59 @@ impl Component for SlideItem {
 
     fn pointer_move(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         if let Some(start) = self.drag.get() {
-            let w = self.base.bounds().width;
-            let mut dx = event.position.x - start;
-            // Sem ação de um lado, não deixa puxar para ele.
-            if self.left_text.is_empty() && self.left_icon.is_empty() {
-                dx = dx.min(0.0);
-            }
-            if self.right_text.is_empty() && self.right_icon.is_empty() {
-                dx = dx.max(0.0);
-            }
-            self.offset.set(dx.clamp(-w, w));
+            self.offset.set(self.limit(event.position.x - start));
+            ctx.repaint();
+        }
+    }
+
+    /// Cancelado o toque: a linha volta ao lugar, sem ação.
+    fn pointer_cancel(&mut self, ctx: &mut EventCtx<'_>) {
+        if self.drag.take().is_some() {
+            self.back.set(Some((self.offset.get(), -1.0)));
             ctx.repaint();
         }
     }
 
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, _event: &PointerEvent) {
-        if self.drag.take().is_none() {
+        if self.drag.take().is_some() {
+            self.release(ctx, true);
+        }
+    }
+
+    /// O `on_click` do mouse e do toque sai do `pointer_up` (só sem arrasto): o clique do
+    /// núcleo, que viria também depois de um deslize, só vale pelo código (`ui.click`).
+    fn click(&mut self, ctx: &mut EventCtx<'_>) {
+        if ctx.ui.click_pointer().is_none() {
+            ctx.fire("on_click", EventArgs::None);
+        }
+    }
+
+    /// O dedo: o núcleo entrega o arrasto como roda com `touch`. Para os lados, a linha segue
+    /// o dedo; na vertical, não trata, e a lista em volta rola.
+    fn wheel(&mut self, ctx: &mut EventCtx<'_>, event: &WheelEvent) {
+        if !event.touch {
             return;
         }
-        let w = self.base.bounds().width.max(1.0);
-        let dx = self.offset.get();
-        if dx.abs() < 4.0 {
-            self.offset.set(0.0);
-            ctx.fire("on_click", EventArgs::None);
-        } else if dx > w / 3.0 {
-            ctx.fire("on_left", EventArgs::None);
-        } else if dx < -w / 3.0 {
-            ctx.fire("on_right", EventArgs::None);
+        let sideways = event.delta.x != 0.0 && event.delta.x.abs() > event.delta.y.abs() * 1.5;
+        if !self.touching.get() && !sideways {
+            return;
         }
-        // Volta ao lugar, animado.
-        self.back.set(Some((self.offset.get(), -1.0)));
+        self.touching.set(true);
+        self.drag.set(None);
+        self.back.set(None);
+        self.offset.set(self.limit(self.offset.get() + event.delta.x));
         ctx.repaint();
+        ctx.set_handled();
+    }
+
+    fn touch_end(&mut self, ctx: &mut EventCtx<'_>) {
+        let dragged = self.drag.take().is_some();
+        if self.touching.replace(false) {
+            self.release(ctx, false);
+        } else if dragged && self.offset.get() != 0.0 {
+            self.back.set(Some((self.offset.get(), -1.0)));
+            ctx.repaint();
+        }
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
@@ -807,7 +895,8 @@ impl Component for SlideItem {
                 (&self.right_text, &self.right_icon, self.right_color.unwrap_or_else(|| token(ctx, "negative", "danger")), false)
             };
             canvas.fill_rect(r, 0.0, &Brush::Solid(color));
-            let white = Color::rgb(0xFF, 0xFF, 0xFF);
+            // O texto sobre a cor da ação: o `on_primary` do tema (branco nos temas do Aylis).
+            let white = token(ctx, "on_primary", "background");
             let x = if left { r.x + 16.0 } else { r.right() - 16.0 - 20.0 };
             if !icon.is_empty() {
                 ctx.draw_icon(canvas, icon, RectF::new(x, r.y + (r.height - 20.0) / 2.0, 20.0, 20.0), white);
@@ -859,6 +948,11 @@ impl Default for Parallax {
 impl Component for Parallax {
     fn layout_hooks(&self) -> Option<&dyn aylis_core::LayoutHooks> {
         Some(self)
+    }
+
+    // A imagem anda conforme o lugar na janela: a rolagem por cópia não serve.
+    fn paints_by_position(&self) -> bool {
+        true
     }
 
     leaf_control!("Parallax");
@@ -928,9 +1022,16 @@ pub struct Uploader {
     pub filter: String,
     /// Deixa escolher vários arquivos de uma vez.
     pub multiple: bool,
-    /// Envia assim que os arquivos são escolhidos.
+    /// Envia assim que os arquivos são escolhidos (no "+" ou soltos em cima); o `files`
+    /// gravado pelo código não envia.
     pub auto_upload: bool,
     zones: RefCell<UploaderZones>,
+    /// O tamanho de cada arquivo, lido do disco uma vez (a pintura não consulta o disco).
+    sizes: RefCell<std::collections::HashMap<String, Option<u64>>>,
+    /// Quanto a lista de arquivos rolou (pontos).
+    scroll: Cell<f32>,
+    /// Onde o botão foi apertado: só age se soltar na mesma zona.
+    pressed: Cell<Option<UploaderZone>>,
 }
 
 #[derive(Default)]
@@ -938,13 +1039,25 @@ struct UploaderZones {
     add: RectF,
     send: RectF,
     clear: RectF,
-    remove: Vec<RectF>,
+    /// O botão de remover de cada arquivo visível: (o índice, o retângulo).
+    remove: Vec<(usize, RectF)>,
+    /// A área da lista (onde a roda rola) e o quanto ela pode rolar.
+    list: RectF,
+    max_scroll: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum UploaderZone {
+    Add,
+    Send,
+    Clear,
+    Remove(usize),
 }
 
 impl Default for Uploader {
     fn default() -> Self {
         let mut base = ControlBase::new(320.0, 220.0);
-        base.set_cursor(CursorShape::Pointer);
+        base.set_can_focus(true).set_cursor(CursorShape::Pointer);
         Self {
             base,
             title: "Enviar arquivos".into(),
@@ -954,16 +1067,10 @@ impl Default for Uploader {
             multiple: true,
             auto_upload: false,
             zones: RefCell::new(UploaderZones::default()),
+            sizes: RefCell::new(std::collections::HashMap::new()),
+            scroll: Cell::new(0.0),
+            pressed: Cell::new(None),
         }
-    }
-}
-
-fn file_size(path: &str) -> String {
-    match std::fs::metadata(path).map(|m| m.len()) {
-        Ok(b) if b >= 1024 * 1024 => format!("{:.1} MB", b as f64 / 1048576.0),
-        Ok(b) if b >= 1024 => format!("{:.1} KB", b as f64 / 1024.0),
-        Ok(b) => format!("{b} B"),
-        Err(_) => String::new(),
     }
 }
 
@@ -972,6 +1079,44 @@ impl Uploader {
         if !self.files.is_empty() {
             ctx.fire("on_upload", EventArgs::Text(self.files.clone()));
         }
+    }
+
+    /// O "+": o diálogo de abrir; com `auto_upload`, envia o que foi escolhido.
+    fn choose(&self, ctx: &mut EventCtx<'_>) {
+        let (id, filter, multiple) = (ctx.id, self.filter.clone(), self.multiple);
+        ctx.ui.poster().post(move |ui| {
+            crate::files::choose_then(ui, id, &filter, multiple, multiple, |ui, id| {
+                let files = ui.get::<Uploader>(id).filter(|u| u.auto_upload && !u.files.is_empty()).map(|u| u.files.clone());
+                if let Some(files) = files {
+                    ui.fire(id, "on_upload", &EventArgs::Text(files));
+                }
+            })
+        });
+    }
+
+    /// O tamanho do arquivo (lido do disco na primeira vez; sem disco, como na web, nenhum).
+    fn size_of(&self, path: &str) -> Option<u64> {
+        *self.sizes.borrow_mut().entry(path.to_string()).or_insert_with(|| std::fs::metadata(path).ok().map(|m| m.len()))
+    }
+
+    fn zone_at(&self, p: PointF) -> Option<UploaderZone> {
+        let z = self.zones.borrow();
+        if z.add.inflate(4.0).contains(p) {
+            Some(UploaderZone::Add)
+        } else if z.send.inflate(4.0).contains(p) {
+            Some(UploaderZone::Send)
+        } else if z.clear.inflate(4.0).contains(p) {
+            Some(UploaderZone::Clear)
+        } else {
+            z.remove.iter().find(|(_, r)| r.inflate(4.0).contains(p)).map(|(i, _)| UploaderZone::Remove(*i))
+        }
+    }
+
+    fn clear(&mut self, ctx: &mut EventCtx<'_>) {
+        self.files.clear();
+        self.progress.clear();
+        self.scroll.set(0.0);
+        ctx.fire("on_change", EventArgs::Text(String::new()));
     }
 }
 
@@ -993,25 +1138,30 @@ impl Component for Uploader {
         events: on_change: String, on_upload: String
     }
 
+    fn pointer_down(&mut self, _ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        if event.button == PointerButton::Primary {
+            self.pressed.set(self.zone_at(event.position));
+        }
+    }
+
+    fn pointer_cancel(&mut self, _ctx: &mut EventCtx<'_>) {
+        self.pressed.set(None);
+    }
+
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         if event.button != PointerButton::Primary {
             return;
         }
-        let p = event.position;
-        let (add, send, clear, remove) = {
-            let z = self.zones.borrow();
-            (z.add, z.send, z.clear, z.remove.iter().position(|r| r.inflate(4.0).contains(p)))
-        };
-        if add.inflate(4.0).contains(p) {
-            let (id, filter, multiple) = (ctx.id, self.filter.clone(), self.multiple);
-            ctx.ui.poster().post(move |ui| crate::files::choose(ui, id, &filter, multiple, multiple));
-        } else if send.inflate(4.0).contains(p) {
+        // Apertar num botão e soltar noutro lugar não faz nada.
+        let pressed = self.pressed.take();
+        let zone = self.zone_at(event.position).filter(|z| pressed == Some(*z));
+        if zone == Some(UploaderZone::Add) {
+            self.choose(ctx);
+        } else if zone == Some(UploaderZone::Send) {
             self.send(ctx);
-        } else if clear.inflate(4.0).contains(p) {
-            self.files.clear();
-            self.progress.clear();
-            ctx.fire("on_change", EventArgs::Text(String::new()));
-        } else if let Some(i) = remove {
+        } else if zone == Some(UploaderZone::Clear) {
+            self.clear(ctx);
+        } else if let Some(UploaderZone::Remove(i)) = zone {
             let mut all: Vec<&str> = split(&self.files);
             if i < all.len() {
                 all.remove(i);
@@ -1028,10 +1178,40 @@ impl Component for Uploader {
     }
 
     fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
-        // Escolhidos pelo diálogo (o `choose` grava `files`): com `auto_upload`, já envia.
-        if name == "files" && self.auto_upload && !ctx.ui.design_mode() {
-            self.send(ctx);
+        // Os tamanhos guardados só dos arquivos que ficaram; a rolagem dentro da lista nova.
+        if name == "files" {
+            let files: Vec<&str> = split(&self.files);
+            self.sizes.borrow_mut().retain(|k, _| files.contains(&k.as_str()));
+            ctx.repaint();
         }
+    }
+
+    /// A roda sobre a lista rola os arquivos que não cabem.
+    fn wheel(&mut self, ctx: &mut EventCtx<'_>, event: &WheelEvent) {
+        let (list, max) = {
+            let z = self.zones.borrow();
+            (z.list, z.max_scroll)
+        };
+        if !list.contains(event.position) || max <= 0.0 {
+            return;
+        }
+        let target = (self.scroll.get() - event.delta.y).clamp(0.0, max);
+        if (target - self.scroll.get()).abs() < 0.01 {
+            return; // no limite: a página em volta rola
+        }
+        self.scroll.set(target);
+        ctx.repaint();
+        ctx.set_handled();
+    }
+
+    /// O teclado: Enter ou Espaço abrem o "+"; Ctrl+Enter envia.
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        match event.key {
+            Key::Enter if event.modifiers.ctrl => self.send(ctx),
+            Key::Enter | Key::Space => self.choose(ctx),
+            _ => return,
+        }
+        ctx.set_handled();
     }
 
     fn platform_hooks(&self) -> Option<&dyn aylis_core::PlatformHooks> {
@@ -1058,9 +1238,9 @@ impl Component for Uploader {
         let files: Vec<&str> = split(&self.files);
         let progress: Vec<f32> = split(&self.progress).iter().map(|p| p.trim().replace(',', ".").parse::<f32>().unwrap_or(0.0)).collect();
         let done = files.iter().enumerate().filter(|(i, _)| progress.get(*i).is_some_and(|p| *p >= 1.0)).count();
-        let total: u64 = files.iter().filter_map(|f| std::fs::metadata(f).ok().map(|m| m.len())).sum();
+        let total: u64 = files.iter().filter_map(|f| self.size_of(f)).sum();
         text(canvas, ctx, &self.title, RectF::new(head.x + 14.0, head.y + 6.0, head.width - 140.0, 24.0), 14.0, on, TextAlign::Leading, true);
-        let summary = if files.is_empty() { "Nenhum arquivo".to_string() } else { format!("{done}/{} · {}", files.len(), file_size_bytes(total)) };
+        let summary = if files.is_empty() { aylis_core::messages::t("Nenhum arquivo") } else { format!("{done}/{} · {}", files.len(), file_size_bytes(total)) };
         text(canvas, ctx, &summary, RectF::new(head.x + 14.0, head.y + 28.0, head.width - 140.0, 20.0), 12.0, on.with_opacity(0.8), TextAlign::Leading, false);
         let button = |i: usize| RectF::new(head.right() - 40.0 * (i as f32 + 1.0), head.y + (head.height - 32.0) / 2.0, 32.0, 32.0);
         let (clear, send, add) = (button(2), button(1), button(0));
@@ -1069,22 +1249,32 @@ impl Component for Uploader {
                 ctx.draw_icon(canvas, icon, zone.deflate(aylis_core::Bounds::all(6.0)), on);
             }
         }
-        // Os arquivos.
+        // Os arquivos: os que não cabem rolam com a roda.
         let mut remove = Vec::new();
-        let mut y = head.bottom() + 6.0;
+        let list = RectF::new(r.x, head.bottom(), r.width, (r.bottom() - head.bottom()).max(0.0));
+        let max_scroll = (files.len() as f32 * 48.0 + 6.0 - list.height).max(0.0);
+        let scroll = self.scroll.get().min(max_scroll);
+        self.scroll.set(scroll);
+        let mut y = head.bottom() + 6.0 - scroll;
         if files.is_empty() {
-            text(canvas, ctx, "Clique no + ou solte os arquivos aqui", RectF::new(r.x, y, r.width, (r.bottom() - y).max(0.0)), 13.0, ctx.theme.color("text_muted"), TextAlign::Center, false);
+            text(canvas, ctx, &aylis_core::messages::t("Clique no + ou solte os arquivos aqui"), RectF::new(r.x, y, r.width, (r.bottom() - y).max(0.0)), 13.0, ctx.theme.color("text_muted"), TextAlign::Center, false);
         }
+        canvas.save();
+        canvas.clip_rect(list);
         for (i, f) in files.iter().enumerate() {
-            if y + 44.0 > r.bottom() {
+            if y >= list.bottom() {
                 break;
+            }
+            if y + 44.0 <= list.y {
+                y += 48.0;
+                continue;
             }
             let name = f.rsplit(['/', '\\']).next().unwrap_or(f);
             let p = progress.get(i).copied().unwrap_or(0.0).clamp(0.0, 1.0);
             ctx.draw_icon(canvas, if p >= 1.0 { "check" } else { "file" }, RectF::new(r.x + 12.0, y + 10.0, 20.0, 20.0), if p >= 1.0 { token(ctx, "positive", "success") } else { ctx.theme.color("text_muted") });
             let w = r.width - 44.0 - 44.0;
             text(canvas, ctx, name, RectF::new(r.x + 44.0, y + 2.0, w, 20.0), 13.0, ctx.theme.color("text"), TextAlign::Leading, false);
-            let detail = format!("{}{}", file_size(f), if p > 0.0 && p < 1.0 { format!(" · {:.0}%", p * 100.0) } else { String::new() });
+            let detail = format!("{}{}", self.size_of(f).map(file_size_bytes).unwrap_or_default(), if p > 0.0 && p < 1.0 { format!(" · {:.0}%", p * 100.0) } else { String::new() });
             text(canvas, ctx, &detail, RectF::new(r.x + 44.0, y + 20.0, w, 16.0), 11.0, ctx.theme.color("text_muted"), TextAlign::Leading, false);
             let bar = RectF::new(r.x + 44.0, y + 38.0, w, 3.0);
             canvas.fill_rect(bar, 1.5, &Brush::Solid(token(ctx, "track", "border")));
@@ -1093,10 +1283,17 @@ impl Component for Uploader {
             }
             let x = RectF::new(r.right() - 34.0, y + 10.0, 20.0, 20.0);
             ctx.draw_icon(canvas, "close", x, ctx.theme.color("text_muted"));
-            remove.push(x);
+            // Só o botão inteiro dentro da lista vale (o de baixo, cortado, não).
+            if x.y >= list.y && x.bottom() <= list.bottom() {
+                remove.push((i, x));
+            }
             y += 48.0;
         }
-        *self.zones.borrow_mut() = UploaderZones { add, send: if files.is_empty() { RectF::default() } else { send }, clear: if files.is_empty() { RectF::default() } else { clear }, remove };
+        canvas.restore();
+        if self.base.state().focused {
+            canvas.stroke_rect(r.inflate(-1.0), radius, &Stroke::new(color.with_opacity(0.6), 2.0));
+        }
+        *self.zones.borrow_mut() = UploaderZones { add, send: if files.is_empty() { RectF::default() } else { send }, clear: if files.is_empty() { RectF::default() } else { clear }, remove, list, max_scroll };
     }
 }
 
@@ -1121,16 +1318,20 @@ pub struct PopupEdit {
     pub base: ControlBase,
     /// O texto mostrado e editado; gravado ao confirmar a edição.
     pub text: String,
-    /// O texto apagado que aparece com o `text` vazio.
+    /// O texto apagado que aparece com o `text` vazio; vazio: o do idioma ("Clique para
+    /// editar").
     pub placeholder: String,
     editor: Cell<Option<ComponentId>>,
 }
+
+/// O texto do PopupEdit vazio, traduzido pelo `messages::t`.
+pub const POPUP_EDIT_PLACEHOLDER: &str = "Clique para editar";
 
 impl Default for PopupEdit {
     fn default() -> Self {
         let mut base = ControlBase::new(200.0, 32.0);
         base.set_can_focus(true).set_cursor(CursorShape::Pointer);
-        Self { base, text: "Clique para editar".into(), placeholder: "Vazio".into(), editor: Cell::new(None) }
+        Self { base, text: String::new(), placeholder: String::new(), editor: Cell::new(None) }
     }
 }
 
@@ -1213,8 +1414,15 @@ impl Component for PopupEdit {
         if hovered {
             canvas.fill_rect(r, 4.0, &Brush::Solid(ctx.theme.color("hover_overlay")));
         }
-        let (shown, color) = if self.text.is_empty() { (&self.placeholder, ctx.theme.color("text_muted")) } else { (&self.text, ctx.theme.color("text")) };
-        text(canvas, ctx, shown, RectF::new(r.x + 6.0, r.y, (r.width - 34.0).max(0.0), r.height), 14.0, color, TextAlign::Leading, false);
+        let placeholder = || if self.placeholder.is_empty() { aylis_core::messages::t(POPUP_EDIT_PLACEHOLDER) } else { ctx.ui.tr(&self.placeholder).to_string() };
+        let (shown, color) = if self.text.is_empty() { (placeholder(), ctx.theme.color("text_muted")) } else { (self.text.clone(), ctx.theme.color("text")) };
+        // A fonte do tema (ou a do controle), como num rótulo.
+        let mut style = ctx.text_style();
+        style.color = color;
+        style.h_align = TextAlign::Leading;
+        style.v_align = TextAlign::Center;
+        style.trimming = Trimming::Character;
+        canvas.draw_text(&shown, RectF::new(r.x + 6.0, r.y, (r.width - 34.0).max(0.0), r.height), &style);
         ctx.draw_icon(canvas, "edit", RectF::new(r.right() - 24.0, r.y + (r.height - 16.0) / 2.0, 16.0, 16.0), ctx.theme.color("text_muted").with_opacity(if hovered { 1.0 } else { 0.5 }));
         // A linha pontilhada do "editável".
         let y = r.bottom() - 2.0;
@@ -1268,6 +1476,8 @@ pub struct OptionGroup {
     pub inline: bool,
     rows: RefCell<Vec<RectF>>,
     focus: Cell<usize>,
+    /// A opção apertada: só ela muda ao soltar (apertar numa e soltar noutra não muda nada).
+    pressed: Cell<Option<usize>>,
 }
 
 impl Default for OptionGroup {
@@ -1283,6 +1493,7 @@ impl Default for OptionGroup {
             inline: false,
             rows: RefCell::new(Vec::new()),
             focus: Cell::new(0),
+            pressed: Cell::new(None),
         }
     }
 }
@@ -1316,6 +1527,8 @@ impl OptionGroup {
         let items: Vec<String> = split(&self.items).into_iter().map(str::to_string).collect();
         let Some(item) = items.get(i) else { return };
         match self.kind {
+            // O rádio já escolhido não muda: sem `on_change`.
+            OptionKind::Radio if self.item_index == i as i64 => {}
             OptionKind::Radio => {
                 self.item_index = i as i64;
                 self.selected = item.clone();
@@ -1361,12 +1574,23 @@ impl Component for OptionGroup {
         on_set: sync
     }
 
+    fn pointer_down(&mut self, _ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        if event.button == PointerButton::Primary {
+            self.pressed.set(self.rows.borrow().iter().position(|r| r.contains(event.position)));
+        }
+    }
+
+    fn pointer_cancel(&mut self, _ctx: &mut EventCtx<'_>) {
+        self.pressed.set(None);
+    }
+
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         if event.button != PointerButton::Primary {
             return;
         }
+        let pressed = self.pressed.take();
         let hit = self.rows.borrow().iter().position(|r| r.contains(event.position));
-        if let Some(i) = hit {
+        if let Some(i) = hit.filter(|&i| pressed == Some(i)) {
             self.toggle(ctx, i);
         }
     }
@@ -1376,7 +1600,11 @@ impl Component for OptionGroup {
         if n == 0 {
             return;
         }
-        let f = self.focus.get().min(n - 1);
+        // No rádio, as setas partem do escolhido (o `item_index` pode ter vindo do código).
+        let f = match usize::try_from(self.item_index) {
+            Ok(i) if self.kind == OptionKind::Radio && i < n => i,
+            _ => self.focus.get().min(n - 1),
+        };
         match event.key {
             Key::Down | Key::Right => {
                 self.focus.set((f + 1) % n);
@@ -1440,7 +1668,7 @@ impl Component for OptionGroup {
                     let track = RectF::new(row.x + 2.0, cy - 7.0, 36.0, 14.0);
                     canvas.fill_rect(track, 7.0, &Brush::Solid(if on { color.with_opacity(0.5) } else { token(ctx, "track", "border") }));
                     let knob_x = if on { track.right() - 10.0 } else { track.x + 10.0 };
-                    canvas.fill_ellipse(RectF::new(knob_x - 10.0, cy - 10.0, 20.0, 20.0), &Brush::Solid(if on { color } else { Color::rgb(0xFA, 0xFA, 0xFA) }));
+                    canvas.fill_ellipse(RectF::new(knob_x - 10.0, cy - 10.0, 20.0, 20.0), &Brush::Solid(if on { color } else { ctx.theme.color("surface") }));
                     if !on {
                         canvas.stroke_ellipse(RectF::new(knob_x - 10.0, cy - 10.0, 20.0, 20.0), &Stroke::new(ctx.theme.color("border"), 1.0));
                     }
@@ -1462,8 +1690,25 @@ impl Component for OptionGroup {
 }
 
 impl aylis_core::LayoutHooks for OptionGroup {
-    fn auto_height(&self, _ui: &aylis_core::Ui, _id: ComponentId, _width: f32) -> Option<f32> {
-        Some(if self.inline { 40.0 } else { 36.0 * split(&self.items).len().max(1) as f32 + 4.0 })
+    fn auto_height(&self, ui: &aylis_core::Ui, id: ComponentId, width: f32) -> Option<f32> {
+        if !self.inline {
+            return Some(36.0 * split(&self.items).len().max(1) as f32 + 4.0);
+        }
+        // Lado a lado, as linhas que quebram na largura (a mesma conta da pintura).
+        let mut font = ui.font_of(id);
+        font.size = self.base.font().size.unwrap_or(14.0);
+        let style = aylis_core::TextStyle { font, ..Default::default() };
+        let mark_w = if self.kind == OptionKind::Toggle { 40.0 } else { 22.0 };
+        let (mut x, mut lines) = (0.0f32, 1usize);
+        for item in split(&self.items) {
+            let w = mark_w + 10.0 + ui.measure_text(item, &style).width + 18.0;
+            if x + w > width && x > 0.0 {
+                x = 0.0;
+                lines += 1;
+            }
+            x += w;
+        }
+        Some(36.0 * lines as f32 + 4.0)
     }
 }
 
@@ -1583,6 +1828,10 @@ impl Default for ChatBubble {
 }
 
 impl Component for ChatBubble {
+    fn layout_hooks(&self) -> Option<&dyn aylis_core::LayoutHooks> {
+        Some(self)
+    }
+
     leaf_control!("ChatBubble");
 
     fn transparent_background(&self) -> bool {
@@ -1643,7 +1892,7 @@ impl Component for ChatBubble {
         body.wrap = true;
         body.v_align = TextAlign::Leading;
         let measured = canvas.measure_text(&self.text, &body);
-        let w = (measured.width + 24.0).clamp(60.0, max_w);
+        let w = aylis_core::clamp_f32(measured.width + 24.0, 60.0, max_w);
         let bubble_top = r.y + name_h + 2.0;
         let h = (r.bottom() - bubble_top).max(24.0);
         let bubble = if self.sent { RectF::new(avatar.x - 10.0 - w, bubble_top, w, h) } else { RectF::new(avatar.right() + 10.0, bubble_top, w, h) };
@@ -1666,6 +1915,15 @@ impl Component for ChatBubble {
 
 impl aylis_core::PlatformHooks for Uploader {
     fn files_dropped(&mut self, ctx: &mut EventCtx<'_>, paths: &[String]) -> bool {
+        // Desligado (ele ou um pai) não aceita; e o `filter` vale também para o que é solto em
+        // cima. Durante o evento ele está fora do `Ui`: o próprio `enabled` vem do `base`.
+        if !self.base.enabled() || !ctx.ui.is_effectively_enabled(ctx.id) {
+            return false;
+        }
+        let (paths, _) = crate::files::accepted(&self.filter, paths);
+        if paths.is_empty() {
+            return true;
+        }
         let mut all: Vec<String> = if self.multiple { split(&self.files).into_iter().map(str::to_string).collect() } else { Vec::new() };
         for p in paths.iter().take(if self.multiple { usize::MAX } else { 1 }) {
             if !all.contains(p) {
@@ -1679,6 +1937,23 @@ impl aylis_core::PlatformHooks for Uploader {
         }
         ctx.repaint();
         true
+    }
+}
+
+/// `auto_size`: a altura que a mensagem pede, quebrada na largura do balão (a mesma conta da
+/// pintura), com o nome em cima e a hora embaixo; no mínimo, a do avatar.
+impl aylis_core::LayoutHooks for ChatBubble {
+    fn auto_height(&self, ui: &aylis_core::Ui, id: ComponentId, width: f32) -> Option<f32> {
+        let side = 36.0;
+        let mut font = ui.font_of(id);
+        font.size = self.base.font().size.unwrap_or(14.0);
+        let style = aylis_core::TextStyle { font, wrap: true, ..Default::default() };
+        let max_w = (width - side - 20.0).max(40.0) * 0.9;
+        let w = aylis_core::clamp_f32(ui.measure_text(&self.text, &style).width + 24.0, 60.0, max_w);
+        let text_h = ui.measure_text_wrapped(&self.text, &style, (w - 24.0).max(1.0)).height;
+        let name_h = if self.author.is_empty() { 0.0 } else { 18.0 };
+        let stamp_h = if self.stamp.is_empty() { 0.0 } else { 16.0 };
+        Some((name_h + 2.0 + text_h + 12.0 + stamp_h).max(side).ceil())
     }
 }
 

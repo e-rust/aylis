@@ -413,6 +413,7 @@ impl Ui {
         let active = self.active_form.filter(|&a| a != form && self.open_forms.iter().any(|f| f.form == a));
         let owner = if self.main_form == Some(form) { None } else { active.or_else(|| self.open_forms.last().map(|f| f.form)) };
         self.open_forms.push(OpenForm { form, modal, owner, result: ModalResult::None, on_close });
+        self.timers_form_opened(form);
         if let Some(cb) = self.control_mut(form) {
             cb.set_visible(true);
         }
@@ -549,6 +550,7 @@ impl Ui {
         }
         let entry = self.open_forms.remove(pos);
         self.report(&crate::activity::Activity::FormClosed { form });
+        self.timers_form_closed(form);
         self.frame_requests.borrow_mut().remove(&form);
         if let Some(cb) = self.control_mut(form) {
             cb.set_visible(false);

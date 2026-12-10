@@ -17,8 +17,8 @@ mod more;
 use std::cell::{Cell, RefCell};
 
 use aylis_core::{
-    Brush, Canvas, Color, Component, ComponentId, ControlBase, CursorShape, EventArgs, EventCtx, FontWeight, PaintCtx, Path, PointF, PointerEvent, PropEnum,
-    PropValue, RectF, Stroke, TextAlign, TextStyle, WheelEvent, properties,
+    Brush, Canvas, Color, Component, ComponentId, ControlBase, CursorShape, EventArgs, EventCtx, FontWeight, Key, KeyEvent, PaintCtx, Path, PointF,
+    PointerEvent, PropEnum, PropValue, RectF, Stroke, TextAlign, TextStyle, WheelEvent, properties,
 };
 
 use crate::leaf_control;
@@ -733,6 +733,8 @@ pub struct Chart {
     /// As datas dos rótulos (`time_axis`) lidas uma vez por versão dos dados, e se estão todas
     /// lá e em ordem (a linha no eixo de datas pode ser reduzida por pixel).
     times: RefCell<Option<(u64, Times)>>,
+    /// O aperto foi na legenda ou foi cancelado pelo Esc: o clique que vem não é no gráfico.
+    skip_click: Cell<bool>,
 }
 
 impl Default for Chart {
@@ -798,7 +800,10 @@ impl Default for Chart {
             reduced: RefCell::new(Vec::new()),
             stacks: RefCell::new(None),
             times: RefCell::new(None),
+            skip_click: Cell::new(false),
         };
+        // O teclado: as setas andam pelos pontos, Enter clica, + e - aproximam e Esc desiste.
+        c.base.set_can_focus(true);
         c.sync("series");
         c
     }
@@ -869,6 +874,9 @@ impl Chart {
                 self.start_animation();
                 self.data_labels = if self.labels.is_empty() { Vec::new() } else { self.labels.split(';').map(|s| s.trim().to_string()).collect() };
                 self.data = parse_series(&self.series);
+                if self.data.is_empty() && !self.series.trim().is_empty() {
+                    aylis_core::stderr_line!("aylis: Chart com `series` que não é uma lista de séries em JSON: nenhuma série");
+                }
                 self.data_version += 1;
                 self.hidden_labels.clear();
             }
@@ -1028,13 +1036,16 @@ impl Chart {
         let width = lines.iter().map(|(_, l)| l).chain(std::iter::once(&title)).map(|l| canvas.measure_text(l, &tip).width).fold(0.0, f32::max) + 34.0;
         let rows = lines.len() + usize::from(!title.is_empty());
         let height = 12.0 + 18.0 * rows as f32;
-        let bounds = ctx.rect;
-        let mut x = hit.at.x + 12.0;
-        if x + width > bounds.right() - 4.0 {
-            x = hit.at.x - width - 12.0;
-        }
-        let y = (hit.at.y - height / 2.0).clamp(bounds.y + 4.0, (bounds.bottom() - height - 4.0).max(bounds.y + 4.0));
-        let rect = RectF::new(x.max(bounds.x + 4.0), y, width, height);
+        // A regra do serviço de popup, dentro do gráfico (que recorta o que pinta): à direita
+        // do ponto, à esquerda sem lugar, e mais estreita que o gráfico (o texto é cortado nela).
+        let anchor = RectF::new(hit.at.x, hit.at.y, 0.0, 0.0);
+        let placement = aylis_core::PopupPlacement::new(aylis_core::PopupSide::Right).align(aylis_core::PopupAlign::Center).gap(12.0).narrow(height).margin(4.0);
+        let mut rect = aylis_core::place_popup(ctx.rect, anchor, aylis_core::SizeF::new(width, height), &placement).rect;
+        rect.width = rect.width.min((ctx.rect.width - 8.0).max(24.0));
+        rect.x = rect.x.min(ctx.rect.right() - 4.0 - rect.width).max(ctx.rect.x + 4.0);
+        let width = rect.width;
+        canvas.save();
+        canvas.clip_rect(rect.inflate(1.0));
         canvas.fill_rect(rect.offset(0.0, 2.0), 6.0, &Brush::Solid(Color::BLACK.with_opacity(0.12)));
         canvas.fill_rect(rect, 6.0, &Brush::Solid(ctx.theme.color("surface")));
         canvas.stroke_rect(rect, 6.0, &Stroke::new(grid_color(ctx), 1.0));
@@ -1051,6 +1062,7 @@ impl Chart {
             canvas.draw_text(line, RectF::new(rect.x + 22.0, y, width - 26.0, 18.0), &tip);
             row += 1;
         }
+        canvas.restore();
     }
 }
 
@@ -1211,8 +1223,8 @@ impl Component for Chart {
         log_scale: bool => "Layout",
         reverse: bool => "Layout",
         time_axis: bool => "Layout",
-        clicked_series: i64 => "Data",
-        clicked_index: i64 => "Data",
+        clicked_series: i64 [min(-1.0)] => "Data",
+        clicked_index: i64 [min(-1.0)] => "Data",
         value_format: ValueFormat => "Appearance",
         label_angle: f32 => "Appearance",
         title_align: TitleAlign => "Appearance",
@@ -1224,7 +1236,7 @@ impl Component for Chart {
         center_text: String => "Appearance",
         slice_labels: String => "Appearance",
         sync: Option<ComponentId> => "Behavior",
-        highlight_index: i64 => "Data",
+        highlight_index: i64 [min(-1.0)] => "Data",
         border_width: Option<f32> => "Appearance",
         select_range: bool => "Behavior";
         events: on_hover: i64, on_click: ChartClick;
@@ -1279,9 +1291,11 @@ impl Component for Chart {
 
     fn pointer_down(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         let legend = self.legend_hits.borrow().iter().find(|(r, _)| r.contains(event.position)).map(|(_, i)| *i);
+        self.skip_click.set(false);
         if let Some(i) = legend {
             self.toggle_legend(i);
             self.pressed.set(None);
+            self.skip_click.set(true);
             ctx.repaint();
             return;
         }
@@ -1323,6 +1337,10 @@ impl Component for Chart {
 
     /// O `on_click` com o ponto ([`ChartClick`]); fora de um ponto, a série e o índice -1.
     fn click(&mut self, ctx: &mut EventCtx<'_>) {
+        if self.skip_click.replace(false) {
+            self.pressed.set(None);
+            return;
+        }
         let click = match self.pressed.take() {
             Some(hit) => {
                 // Na coluna (todas as séries), a série é a primeira visível.
@@ -1349,17 +1367,62 @@ impl Component for Chart {
         if !self.zoom || !self.kind.is_cartesian() || plot.width <= 0.0 {
             return;
         }
-        // Aproxima em volta do mouse (até 1/50 do eixo).
-        let (w0, w1) = self.window.get();
         let at = ((event.position.x - plot.x) / plot.width).clamp(0.0, 1.0) as f64;
-        let focus = w0 + (w1 - w0) * at;
-        let factor = if event.delta.y > 0.0 { 0.8 } else { 1.25 };
-        let span = ((w1 - w0) * factor).clamp(0.02, 1.0);
-        let start = (focus - span * at).clamp(0.0, 1.0 - span);
-        self.window.set((start, start + span));
-        self.publish_window(ctx);
+        self.zoom_by(ctx, if event.delta.y > 0.0 { 0.8 } else { 1.25 }, at);
         ctx.set_handled();
-        ctx.repaint();
+    }
+
+    /// O teclado: ← → Home End andam pelo ponto destacado (com `on_hover`), Enter e Espaço
+    /// clicam nele (`on_click`), + e - aproximam e afastam (com `zoom`) e Esc desiste da faixa
+    /// ou do arrasto em curso (a janela volta à de antes).
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        let n = self.points();
+        let current = usize::try_from(self.highlight_index).ok().filter(|i| *i < n);
+        let go = |i: usize| Some(i.min(n.saturating_sub(1)));
+        let next = match event.key {
+            Key::Escape => {
+                let busy = self.selecting.take().is_some();
+                let dragged = self.drag.take();
+                if let Some((_, window)) = dragged {
+                    self.window.set(window);
+                    self.publish_window(ctx);
+                }
+                if !busy && dragged.is_none() {
+                    return;
+                }
+                self.pressed.set(None);
+                self.skip_click.set(true);
+                ctx.repaint();
+                ctx.set_handled();
+                return;
+            }
+            Key::Char('+' | '=') | Key::Char('-' | '_') if self.zoom && self.kind.is_cartesian() => {
+                self.zoom_by(ctx, if matches!(event.key, Key::Char('+' | '=')) { 0.8 } else { 1.25 }, 0.5);
+                ctx.set_handled();
+                return;
+            }
+            Key::Enter | Key::Space => {
+                if let Some(index) = current {
+                    // Como o clique na coluna: a série é a primeira visível.
+                    self.pressed.set(Some(Hit { shape: Shape::Column(RectF::default()), series: 0, index, at: PointF::ZERO }));
+                    self.click(ctx);
+                    ctx.set_handled();
+                }
+                return;
+            }
+            _ if n == 0 => return,
+            Key::Left => current.map_or(go(n - 1), |i| go(i.saturating_sub(1))),
+            Key::Right => current.map_or(go(0), |i| go(i + 1)),
+            Key::Home => go(0),
+            Key::End => go(n - 1),
+            _ => return,
+        };
+        if next != current {
+            self.highlight_index = next.map_or(-1, |i| i as i64);
+            self.announce_hover(ctx, next);
+            ctx.repaint();
+        }
+        ctx.set_handled();
     }
 
     /// O `sync` mudou (outro gráfico ou o app): repinta com o cursor e a janela novos.
@@ -1380,6 +1443,9 @@ impl Component for Chart {
         self.hits.borrow_mut().clear();
         self.legend_hits.borrow_mut().clear();
         let data = self.shown(ctx);
+        // O formato dos números vale para a dica de todos os tipos (o heatmap e o sparkline
+        // voltam antes: usavam o do último gráfico pintado).
+        set_format(self.value_format.name(), ctx);
         match self.kind {
             ChartKind::Sparkline => return self.paint_sparkline(canvas, ctx, &data),
             ChartKind::Heatmap => {
@@ -1403,7 +1469,6 @@ impl Component for Chart {
         // O conteúdo dentro do `padding` (os padrões dão o desenho de antes).
         let r = frame.deflate(self.base.padding());
         let small = small_text(ctx);
-        set_format(self.value_format.name(), ctx);
         let mut top = r.y;
         if !self.title.is_empty() {
             let mut t = ctx.text_style();
@@ -1427,17 +1492,35 @@ impl Component for Chart {
             } else {
                 data.iter().enumerate().map(|(i, s)| (i, s.name.clone(), s.hidden)).collect()
             };
-            let widths: Vec<f32> = items.iter().map(|(_, name, _)| canvas.measure_text(name, &small).width).collect();
-            let total: f32 = widths.iter().map(|w| w + 30.0).sum::<f32>() - 14.0;
+            // Os nomes compridos são cortados na largura do gráfico, e os itens que não cabem
+            // numa linha vão para a seguinte (antes saíam do controle, fora do alcance do clique).
+            let room = (r.width - 8.0).max(40.0);
+            let widths: Vec<f32> = items.iter().map(|(_, name, _)| canvas.measure_text(name, &small).width.min(room - 30.0).max(0.0)).collect();
+            let mut lines: Vec<(usize, usize, f32)> = Vec::new();
+            let (mut start, mut width) = (0, 0.0f32);
+            for (k, w) in widths.iter().enumerate() {
+                let item = w + 30.0;
+                if k > start && width + item - 14.0 > room {
+                    lines.push((start, k, width - 14.0));
+                    (start, width) = (k, 0.0);
+                }
+                width += item;
+            }
+            lines.push((start, widths.len(), width - 14.0));
+            // No máximo metade da altura: o resto do gráfico continua à vista.
+            let max_lines = ((r.height / 2.0 / 20.0).floor() as usize).max(1);
+            lines.truncate(max_lines);
             let position = self.legend_position;
-            let y = if position == LegendPosition::Bottom { r.bottom() - 16.0 } else { top };
+            let block = 20.0 * lines.len() as f32;
+            let mut hits = self.legend_hits.borrow_mut();
+            for (line, &(from, to, total)) in lines.iter().enumerate() {
+            let y = if position == LegendPosition::Bottom { r.bottom() - block + 4.0 + 20.0 * line as f32 } else { top + 20.0 * line as f32 };
             let mut x = match position {
                 LegendPosition::TopLeft => r.x + 4.0,
                 LegendPosition::Top | LegendPosition::Bottom => r.x + (r.width - total) / 2.0,
                 LegendPosition::TopRight => r.right() - 4.0 - total,
             };
-            let mut hits = self.legend_hits.borrow_mut();
-            for ((i, name, hidden), w) in items.iter().zip(widths) {
+            for ((i, name, hidden), &w) in items[from..to].iter().zip(&widths[from..to]) {
                 let color = if self.kind.legend_by_label() { self.slice_color(ctx, *i) } else { self.color(ctx, *i) };
                 canvas.fill_rect(RectF::new(x, y + 4.0, 10.0, 10.0), 3.0, &Brush::Solid(if *hidden { color.with_opacity(0.3) } else { color }));
                 hits.push((RectF::new(x - 2.0, y, w + 20.0, 18.0), *i));
@@ -1452,10 +1535,11 @@ impl Component for Chart {
                 }
                 x += w + 14.0;
             }
+            }
             if position == LegendPosition::Bottom {
-                bottom -= 24.0;
+                bottom -= block + 4.0;
             } else {
-                top += 26.0;
+                top += block + 6.0;
             }
         }
         let area = RectF::new(r.x, top, r.width, bottom - top);
@@ -1470,6 +1554,9 @@ impl Component for Chart {
             self.paint_tooltip(canvas, ctx, &data, &h);
         } else if let Some(h) = self.lit_hit() {
             self.paint_tooltip(canvas, ctx, &data, &h);
+        }
+        if ctx.state.focused {
+            canvas.stroke_rect(frame, s.radius, &Stroke::new(theme.color("focus_ring"), 2.0));
         }
     }
 }
@@ -1631,6 +1718,20 @@ impl Chart {
     /// O índice destacado agora (o mouse ou, sem ele, o código e o `sync`).
     pub(crate) fn lit_index(&self) -> Option<usize> {
         self.hovered.get().filter(Hit::is_column).map(|h| h.index).or(self.lit.get())
+    }
+
+    /// Aproxima (`factor` < 1) ou afasta em volta de `at` (de 0 a 1 na área do gráfico). O
+    /// limite é 1/50 do eixo ou uns 10 pontos à vista, o que for menor (com muitos pontos, 1/50
+    /// do eixo ainda era milhares).
+    fn zoom_by(&self, ctx: &mut EventCtx<'_>, factor: f64, at: f64) {
+        let (w0, w1) = self.window.get();
+        let focus = w0 + (w1 - w0) * at;
+        let least = (10.0 / self.points().max(1) as f64).clamp(1e-6, 0.02);
+        let span = ((w1 - w0) * factor).clamp(least, 1.0);
+        let start = (focus - span * at).clamp(0.0, 1.0 - span);
+        self.window.set((start, start + span));
+        self.publish_window(ctx);
+        ctx.repaint();
     }
 
     /// A faixa sendo selecionada, em x.

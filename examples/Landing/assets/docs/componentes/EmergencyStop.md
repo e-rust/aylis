@@ -2,7 +2,7 @@
 
 ![EmergencyStop](img/EmergencyStop.png)
 
-Botão de emergência (cogumelo vermelho sobre fundo amarelo): o clique trava e destrava (`pressed`), com `on_change`.
+Botão de emergência (cogumelo vermelho sobre fundo amarelo): o clique (ou Espaço/Enter) trava (`pressed`), com `on_change`; destravar é do app, pelo código (`pressed = false`), depois de conferir a causa, como girar ou puxar o cogumelo de verdade.
 
 **Paleta:** Industrial · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
@@ -12,7 +12,7 @@ Botão de emergência (cogumelo vermelho sobre fundo amarelo): o clique trava e 
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `pressed` | Pressionado | lógico | Travado (apertado); o clique alterna e dispara `on_change`. |
+| `pressed` | Pressionado | lógico | Travado (apertado): o clique trava e dispara `on_change`; destrava pelo código. |
 
 ## Eventos
 
@@ -38,3 +38,12 @@ impl FrmPrincipal {
     }
 }
 ```
+
+## Mais sobre o EmergencyStop
+
+### Travar e destravar
+
+Como o botão de verdade, o clique (ou Espaço/Enter) só trava: o `pressed` vira `true` e o
+`on_change` chega uma vez, com `true`. Cliques a mais com o botão travado não mudam nada.
+Destravar é decisão do app, depois de conferir que a causa da parada foi resolvida: grave
+`pressed = false` pelo código (`self.EmergencyStop1.set_pressed(ui, false)`).

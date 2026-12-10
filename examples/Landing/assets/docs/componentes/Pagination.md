@@ -2,7 +2,7 @@
 
 ![Pagination](img/Pagination.png)
 
-Paginação (o `v-pagination`): `page` de 1 a `length`, com no máximo `total_visible` botões (o resto vira "…"). `on_change` com a página nova.
+Paginação (o `v-pagination`): `page` de 1 a `length`, com no máximo `total_visible` botões (o resto vira "…"; abaixo de 5, valem 5: a primeira, a última, a atual e as duas reticências). `on_change` com a página nova. ←/→ andam uma página, Home/End vão à primeira e à última.
 
 **Paleta:** Additional · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
@@ -84,7 +84,7 @@ impl FrmPaginationPages {
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `total_visible` | Páginas visíveis | inteiro | Quantos botões de página aparecem no máximo; o resto vira "…". |
+| `total_visible` | Páginas visíveis | inteiro | Quantos botões de página aparecem no máximo (no mínimo 5); o resto vira "…". |
 
 ### Dados
 

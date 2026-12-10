@@ -7,8 +7,8 @@
 use std::cell::{Cell, RefCell};
 
 use aylis_core::{
-    Brush, Canvas, Color, Component, ComponentId, ControlBase, CursorShape, EventArgs, EventCtx, FontWeight, PaintCtx, Path, PointF, PointerEvent, PropEnum, PropValue,
-    RectF, Stroke, TextAlign, TextStyle, Ui, WheelEvent, properties,
+    Brush, Canvas, Color, Component, ComponentId, ControlBase, CursorShape, EventArgs, EventCtx, FontWeight, Key, KeyEvent, MethodInfo, PaintCtx, Path, PointF,
+    PointerEvent, PropEnum, PropKind, PropValue, RectF, Stroke, TextAlign, TextStyle, Ui, WheelEvent, properties,
 };
 
 use crate::bi::format_number;
@@ -265,20 +265,63 @@ pub struct Drawing {
     pub to: (f64, f64),
 }
 
+/// O registro de um desenho (o `drawings` do [`CandleChart`]).
+pub const CANDLE_DRAWING: aylis_core::RecordInfo = aylis_core::RecordInfo {
+    name: "CandleDrawing",
+    fields: &[
+        ("kind", aylis_core::PropKind::Enum(&["trend", "fibonacci"])),
+        ("from_index", aylis_core::PropKind::Float),
+        ("from_price", aylis_core::PropKind::Float),
+        ("to_index", aylis_core::PropKind::Float),
+        ("to_price", aylis_core::PropKind::Float),
+    ],
+};
+
+/// Um desenho como vai no JSON (`{"kind": "trend", "from_index": 10, "from_price": 30.5,
+/// "to_index": 40, "to_price": 32}`).
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(default)]
+struct DrawingRecord {
+    kind: String,
+    from_index: f64,
+    from_price: f64,
+    to_index: f64,
+    to_price: f64,
+}
+
+impl From<&Drawing> for DrawingRecord {
+    fn from(d: &Drawing) -> Self {
+        Self { kind: if d.fibonacci { "fibonacci" } else { "trend" }.into(), from_index: d.from.0, from_price: d.from.1, to_index: d.to.0, to_price: d.to.1 }
+    }
+}
+
+impl DrawingRecord {
+    fn drawing(&self) -> Option<Drawing> {
+        let finite = [self.from_index, self.from_price, self.to_index, self.to_price].iter().all(|v| v.is_finite());
+        finite.then(|| Drawing { fibonacci: self.kind.trim().eq_ignore_ascii_case("fibonacci"), from: (self.from_index, self.from_price), to: (self.to_index, self.to_price) })
+    }
+}
+
 const FIBO: [f64; 6] = [0.0, 0.236, 0.382, 0.5, 0.618, 1.0];
 
 /// Gráfico de candles (OHLC) com volume, indicadores e ferramentas de desenho.
 ///
 /// `data`: os candles em JSON ([`CANDLE`]: `[{"time": "01/01", "open": 30, "high": 30.6,
 /// "low": 29.8, "close": 30.2, "volume": 2400}]`); pelo código, [`CandleChart::set_candles`]
-/// e [`CandleChart::push`] (o candle em formação: mesmo tempo atualiza o último).
+/// e o método `push` (o candle em formação: mesmo tempo atualiza o último), que valem em todas
+/// as linguagens. Ler o `data` dá os candles de agora, inclusive os do `push`. Os desenhos do
+/// usuário ficam em `drawings` (JSON, [`CANDLE_DRAWING`]), e `clear_drawings` apaga.
 /// `indicators` = `[{"kind": "sma", "period": 20}, {"kind": "bollinger", "period": 20}]`
 /// ([`PRICE_INDICATOR`]). Roda do mouse: zoom; arrastar: anda no tempo (ou desenha, com
 /// `draw_mode`); o cursor mostra o candle sob o mouse.
 pub struct CandleChart {
     pub base: ControlBase,
-    /// Os candles, em JSON ([`CANDLE`]).
+    /// O último JSON dado ao `data` ([`CANDLE`]); depois de um `push`, o `get_prop("data")`
+    /// refaz o texto a partir dos candles.
     pub data: String,
+    /// Os candles mudaram pelo código depois do último `data` (o texto refeito só quando lido:
+    /// um `push` por negócio não regrava a lista inteira).
+    data_stale: bool,
     /// Os indicadores sobre o preço, em JSON ([`PRICE_INDICATOR`]): `[{"kind": "sma",
     /// "period": 20}]`.
     pub indicators: String,
@@ -310,6 +353,7 @@ impl Default for CandleChart {
         let mut c = Self {
             base: ControlBase::new(640.0, 400.0),
             data: String::new(),
+            data_stale: false,
             indicators: r#"[{"kind":"sma","period":9},{"kind":"sma","period":21}]"#.into(),
             overlays: Vec::new(),
             lower: LowerPanel::Volume,
@@ -325,8 +369,7 @@ impl Default for CandleChart {
             drawings: Vec::new(),
             geometry: Cell::new((RectF::default(), 0.0, 1.0, 0, 1.0)),
         };
-        c.data = sample_candles(120);
-        c.sync("data");
+        c.set_data_text(sample_candles(120));
         c.sync("indicators");
         c.base.set_cursor(CursorShape::Crosshair);
         c
@@ -369,26 +412,49 @@ impl CandleChart {
 
     pub fn set_candles(&mut self, candles: Vec<Candle>) {
         self.candles = candles;
-        self.data.clear();
+        self.data_stale = true;
     }
 
     /// Acrescenta um candle; com o mesmo `time` do último, atualiza o último (o candle do
-    /// período em andamento, a cada negócio).
+    /// período em andamento, a cada negócio). Pelo nome: o método `push`.
     pub fn push(ui: &mut Ui, id: ComponentId, candle: Candle) {
         if let Some(c) = ui.get_mut::<CandleChart>(id) {
-            match c.candles.last_mut() {
-                Some(last) if last.time == candle.time => *last = candle,
-                _ => c.candles.push(candle),
-            }
-            c.data.clear();
+            c.push_candle(candle);
         }
         ui.request_repaint();
     }
 
-    fn sync(&mut self, name: &str) {
-        if name == "data" && !self.data.is_empty() {
-            self.candles = parse_list(&self.data);
+    fn push_candle(&mut self, candle: Candle) {
+        match self.candles.last_mut() {
+            Some(last) if last.time == candle.time => *last = candle,
+            _ => self.candles.push(candle),
         }
+        self.data_stale = true;
+    }
+
+    /// O `data` lido: o texto dado ou, depois de mudar pelo código, os candles de agora.
+    fn data_text(&self) -> String {
+        if self.data_stale { serde_json::to_string(&self.candles).unwrap_or_default() } else { self.data.clone() }
+    }
+
+    /// O `data` gravado: vazio (ou JSON sem candles) limpa o gráfico.
+    fn set_data_text(&mut self, text: String) {
+        self.candles = parse_list(&text);
+        self.data = text;
+        self.data_stale = false;
+    }
+
+    fn drawings_text(&self) -> String {
+        let records: Vec<DrawingRecord> = self.drawings.iter().map(DrawingRecord::from).collect();
+        serde_json::to_string(&records).unwrap_or_default()
+    }
+
+    fn set_drawings_text(&mut self, text: String) {
+        self.drawings = parse_list::<DrawingRecord>(&text).iter().filter_map(DrawingRecord::drawing).collect();
+        self.drawing = None;
+    }
+
+    fn sync(&mut self, name: &str) {
         if name == "indicators" {
             self.overlays = parse_list::<IndicatorRecord>(&self.indicators)
                 .into_iter()
@@ -431,14 +497,42 @@ impl Component for CandleChart {
     leaf_control!("CandleChart");
 
     properties! {
-        data: String as RecordList(&CANDLE) => "Data",
         indicators: String as RecordList(&PRICE_INDICATOR) => "Behavior",
         lower: LowerPanel => "Appearance",
         volume_profile: bool => "Appearance",
         draw_mode: DrawMode => "Behavior",
         decimals: u32 => "Appearance";
         events: on_drawing: i64;
+        computed: data: String as RecordList(&CANDLE) => data_text / set_data_text,
+        drawings: String as RecordList(&CANDLE_DRAWING) => drawings_text / set_drawings_text;
         on_set: sync
+    }
+
+    fn methods(&self) -> &'static [MethodInfo] {
+        use PropKind::{Float, String};
+        const METHODS: &[MethodInfo] = &[
+            MethodInfo::new("push", &[String, Float, Float, Float, Float, Float], None).params(&["time", "open", "high", "low", "close", "volume"]),
+            MethodInfo::new("clear_drawings", &[], None),
+        ];
+        METHODS
+    }
+
+    /// `push` (o candle novo ou o do período em andamento) e `clear_drawings`.
+    fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[PropValue]) -> Result<PropValue, String> {
+        match method {
+            "push" => {
+                let num = |i: usize| args.get(i).and_then(|v| v.to_f64().ok()).filter(|v| v.is_finite()).unwrap_or(0.0);
+                let time = args.first().and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+                self.push_candle(Candle { time, open: num(1), high: num(2), low: num(3), close: num(4), volume: num(5) });
+            }
+            "clear_drawings" => {
+                self.drawings.clear();
+                self.drawing = None;
+            }
+            _ => return Err(format!("CandleChart não tem o método '{method}'")),
+        }
+        ctx.repaint();
+        Ok(PropValue::Null)
     }
 
     fn wheel(&mut self, ctx: &mut EventCtx<'_>, event: &WheelEvent) {
@@ -627,7 +721,7 @@ impl Component for CandleChart {
                         }
                     }
                     canvas.stroke_path(&path, &Stroke::new(ctx.theme.color("primary"), 1.5));
-                    canvas.draw_text("IFR 14", RectF::new(lower.x + 4.0, lower.y, 80.0, 16.0), &pl);
+                    canvas.draw_text(&aylis_core::messages::tf("IFR {0}", &[&14]), RectF::new(lower.x + 4.0, lower.y, 80.0, 16.0), &pl);
                 }
                 LowerPanel::Macd => {
                     let values = macd(&closes);
@@ -806,7 +900,7 @@ impl Component for OrderBook {
             let mut h = head.clone();
             h.h_align = TextAlign::Trailing;
             let x0 = r.x + cols[..k].iter().sum::<f32>();
-            canvas.draw_text(label, RectF::new(x0, hy, cols[k] - 8.0, row_h), &h);
+            canvas.draw_text(&aylis_core::messages::t(label), RectF::new(x0, hy, cols[k] - 8.0, row_h), &h);
         }
         hy += row_h;
         let cum = |levels: &[(f64, f64)]| levels.iter().scan(0.0, |acc, (_, q)| { *acc += q; Some(*acc) }).collect::<Vec<f64>>();
@@ -1016,7 +1110,7 @@ impl Component for TickerTape {
     properties! {
         items: String as RecordList(&TICKER_QUOTE) => "Data",
         speed: f32 => "Behavior",
-        decimals: u32 => "Appearance"
+        decimals: u32 [max(12.0)] => "Appearance"
     }
 
     fn pointer_enter(&mut self, _ctx: &mut EventCtx<'_>) {
@@ -1055,7 +1149,8 @@ impl Component for TickerTape {
             .collect();
         let gap = 36.0;
         let cycle: f32 = pieces.iter().map(|(_, _, wa, wb)| wa + wb + 8.0 + gap).sum();
-        let offset = (self.shift.get() % cycle as f64) as f32;
+        // `rem_euclid`: com `speed` negativo o resto saía negativo e deixava um vazio.
+        let offset = if cycle > 0.0 { self.shift.get().rem_euclid(cycle as f64) as f32 } else { 0.0 };
         canvas.save();
         canvas.clip_rect(r);
         let mut x = r.x - offset;
@@ -1092,7 +1187,8 @@ pub struct Quote {
 }
 
 /// Lista de ativos: ativo, último preço e variação; a célula pisca verde na alta e
-/// vermelha na baixa a cada [`Watchlist::update`]. Clique: `on_select` com o ativo.
+/// vermelha na baixa a cada `update` (o método, em qualquer linguagem; o ativo novo entra no
+/// `symbols`). Clique, ou as setas com o foco: `on_select` com o ativo. A roda rola.
 pub struct Watchlist {
     pub base: ControlBase,
     /// `"PETR4;VALE3;ITUB4"` (os preços chegam por `update`).
@@ -1103,6 +1199,8 @@ pub struct Watchlist {
     selected: Option<usize>,
     pressed: Option<PointF>,
     row_h: Cell<f32>,
+    /// A primeira linha à vista (a rolagem).
+    top: usize,
 }
 
 impl Default for Watchlist {
@@ -1115,8 +1213,11 @@ impl Default for Watchlist {
             selected: None,
             pressed: None,
             row_h: Cell::new(28.0),
+            top: 0,
         };
         w.base.set_cursor(CursorShape::Pointer);
+        // O teclado: as setas escolhem o ativo (com `on_select`).
+        w.base.set_can_focus(true);
         w.sync("symbols");
         w
     }
@@ -1127,21 +1228,61 @@ impl Watchlist {
     pub fn update(ui: &mut Ui, id: ComponentId, symbol: &str, last: f64, change_pct: f64) {
         let now = ui.time();
         if let Some(w) = ui.get_mut::<Watchlist>(id) {
-            let i = match w.quotes.iter().position(|q| q.symbol.eq_ignore_ascii_case(symbol)) {
-                Some(i) => i,
-                None => {
-                    w.quotes.push(Quote { symbol: symbol.to_string(), ..Default::default() });
-                    w.quotes.len() - 1
-                }
-            };
-            let q = &mut w.quotes[i];
-            if q.last != 0.0 && last != q.last {
-                q.flash = Some((now, last > q.last));
-            }
-            q.last = last;
-            q.change = change_pct;
+            w.apply_update(now, symbol, last, change_pct);
         }
         ui.request_repaint();
+    }
+
+    /// O preço novo; um ativo que não estava entra na lista e no `symbols` (senão sumia na
+    /// próxima mudança do `symbols`).
+    fn apply_update(&mut self, now: f64, symbol: &str, last: f64, change_pct: f64) {
+        let symbol = symbol.trim();
+        if symbol.is_empty() || !last.is_finite() || !change_pct.is_finite() {
+            return;
+        }
+        let i = match self.quotes.iter().position(|q| q.symbol.eq_ignore_ascii_case(symbol)) {
+            Some(i) => i,
+            None => {
+                self.quotes.push(Quote { symbol: symbol.to_string(), ..Default::default() });
+                if !self.symbols.trim().is_empty() {
+                    self.symbols.push(';');
+                }
+                self.symbols.push_str(symbol);
+                self.quotes.len() - 1
+            }
+        };
+        let q = &mut self.quotes[i];
+        if q.last != 0.0 && last != q.last {
+            q.flash = Some((now, last > q.last));
+        }
+        q.last = last;
+        q.change = change_pct;
+    }
+
+    /// Quantas linhas cabem (sem o cabeçalho).
+    fn page(&self) -> usize {
+        let h = self.row_h.get().max(1.0);
+        ((self.base.height() / h) as usize).saturating_sub(1).max(1)
+    }
+
+    fn row_at(&self, p: PointF) -> Option<usize> {
+        let h = self.row_h.get();
+        let i = ((p.y - h) / h).floor();
+        (i >= 0.0).then(|| i as usize + self.top).filter(|i| *i < self.quotes.len())
+    }
+
+    fn select(&mut self, ctx: &mut EventCtx<'_>, i: usize) {
+        let page = self.page();
+        if i < self.top {
+            self.top = i;
+        } else if i >= self.top + page {
+            self.top = i + 1 - page;
+        }
+        if self.selected != Some(i) {
+            self.selected = Some(i);
+            ctx.fire("on_select", EventArgs::Text(self.quotes[i].symbol.clone()));
+        }
+        ctx.repaint();
     }
 
     pub fn quotes(&self) -> &[Quote] {
@@ -1174,19 +1315,73 @@ impl Component for Watchlist {
         on_set: sync
     }
 
+    fn methods(&self) -> &'static [MethodInfo] {
+        use PropKind::{Float, String};
+        const METHODS: &[MethodInfo] = &[MethodInfo::new("update", &[String, Float, Float], None).params(&["symbol", "last", "change_pct"])];
+        METHODS
+    }
+
+    /// `update(symbol, last, change_pct)`: o preço novo de um ativo.
+    fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[PropValue]) -> Result<PropValue, String> {
+        if method != "update" {
+            return Err(format!("Watchlist não tem o método '{method}'"));
+        }
+        let num = |i: usize| args.get(i).and_then(|v| v.to_f64().ok()).unwrap_or(0.0);
+        let symbol = args.first().and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+        let now = ctx.ui.time();
+        self.apply_update(now, &symbol, num(1), num(2));
+        ctx.repaint();
+        Ok(PropValue::Null)
+    }
+
     fn pointer_down(&mut self, _ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         self.pressed = Some(event.position);
     }
 
+    fn pointer_up(&mut self, _ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        // Apertou numa linha e soltou noutra: não escolhe nenhuma.
+        if self.pressed.is_some_and(|p| self.row_at(p) != self.row_at(event.position)) {
+            self.pressed = None;
+        }
+    }
+
     fn click(&mut self, ctx: &mut EventCtx<'_>) {
         let Some(p) = self.pressed.take() else { return };
-        let h = self.row_h.get();
-        let i = ((p.y - h) / h).floor();
-        if i >= 0.0 && (i as usize) < self.quotes.len() {
-            self.selected = Some(i as usize);
-            ctx.fire("on_select", EventArgs::Text(self.quotes[i as usize].symbol.clone()));
+        if let Some(i) = self.row_at(p) {
+            self.select(ctx, i);
+        }
+    }
+
+    fn wheel(&mut self, ctx: &mut EventCtx<'_>, event: &WheelEvent) {
+        let rows = (event.delta.y / self.row_h.get().max(1.0)).round() as i64;
+        let max = self.quotes.len().saturating_sub(self.page());
+        let next = (self.top as i64 - if rows == 0 { event.delta.y.signum() as i64 } else { rows }).clamp(0, max as i64) as usize;
+        if next != self.top {
+            self.top = next;
+            ctx.set_handled();
             ctx.repaint();
         }
+    }
+
+    /// ↑ ↓ PgUp PgDn Home End escolhem o ativo.
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        let n = self.quotes.len();
+        if n == 0 {
+            return;
+        }
+        let at = self.selected.filter(|i| *i < n);
+        let page = self.page();
+        let next = match event.key {
+            Key::Up => at.map_or(n - 1, |i| i.saturating_sub(1)),
+            Key::Down => at.map_or(0, |i| (i + 1).min(n - 1)),
+            Key::PageUp => at.map_or(0, |i| i.saturating_sub(page)),
+            Key::PageDown => at.map_or(0, |i| (i + page).min(n - 1)),
+            Key::Home => 0,
+            Key::End => n - 1,
+            _ => return,
+        };
+        self.select(ctx, next);
+        ctx.set_handled();
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
@@ -1203,12 +1398,13 @@ impl Component for Watchlist {
             let mut s = head.clone();
             s.h_align = if k == 0 { TextAlign::Leading } else { TextAlign::Trailing };
             let x0 = r.x + cols[..k].iter().sum::<f32>();
-            canvas.draw_text(label, RectF::new(x0 + 10.0, r.y, cols[k] - 20.0, h), &s);
+            canvas.draw_text(&aylis_core::messages::t(label), RectF::new(x0 + 10.0, r.y, cols[k] - 20.0, h), &s);
         }
         let line = Stroke::new(crate::chart::grid_color(ctx), 1.0);
         let mut animating = false;
-        for (i, q) in self.quotes.iter().enumerate() {
-            let y = r.y + h * (i + 1) as f32;
+        let top = self.top.min(self.quotes.len());
+        for (i, q) in self.quotes.iter().enumerate().skip(top) {
+            let y = r.y + h * (i - top + 1) as f32;
             if y > r.bottom() {
                 break;
             }
@@ -1238,6 +1434,9 @@ impl Component for Watchlist {
             canvas.draw_text(&format!("{}{}%", if q.change > 0.0 { "+" } else { "" }, format_number(q.change, 2, &locale)), RectF::new(r.x + cols[0] + cols[1] + 10.0, y, cols[2] - 20.0, h), &c);
             canvas.draw_line(PointF::new(r.x + 8.0, y + h - 0.5), PointF::new(r.right() - 8.0, y + h - 0.5), &line);
         }
+        if ctx.state.focused {
+            canvas.stroke_rect(r, 8.0, &Stroke::new(ctx.theme.color("focus_ring"), 2.0));
+        }
         if animating {
             ctx.request_frame();
         }
@@ -1258,7 +1457,8 @@ pub struct Trade {
 }
 
 /// Times & trades: os negócios do mais novo para o mais velho, verde na compra e vermelho
-/// na venda, em negrito a partir de `big_size`. [`TimeAndSales::add`] acrescenta.
+/// na venda, em negrito a partir de `big_size`. O método `add` acrescenta e `clear` limpa (em
+/// qualquer linguagem; no Rust, também [`TimeAndSales::add`]).
 pub struct TimeAndSales {
     pub base: ControlBase,
     /// Quantos negócios a lista guarda; os mais velhos saem.
@@ -1279,10 +1479,14 @@ impl Default for TimeAndSales {
 impl TimeAndSales {
     pub fn add(ui: &mut Ui, id: ComponentId, trade: Trade) {
         if let Some(t) = ui.get_mut::<TimeAndSales>(id) {
-            t.trades.push_front(trade);
-            t.trades.truncate(t.max_rows.max(1) as usize);
+            t.push(trade);
         }
         ui.request_repaint();
+    }
+
+    fn push(&mut self, trade: Trade) {
+        self.trades.push_front(trade);
+        self.trades.truncate(self.max_rows.max(1) as usize);
     }
 
     pub fn trades(&self) -> impl Iterator<Item = &Trade> {
@@ -1299,6 +1503,29 @@ impl Component for TimeAndSales {
         decimals: u32 => "Appearance"
     }
 
+    fn methods(&self) -> &'static [MethodInfo] {
+        use PropKind::{Bool, Float, String};
+        const METHODS: &[MethodInfo] =
+            &[MethodInfo::new("add", &[String, Float, Float, Bool], None).params(&["time", "price", "size", "buy"]), MethodInfo::new("clear", &[], None)];
+        METHODS
+    }
+
+    /// `add(time, price, size, buy)`: um negócio (o mais novo fica em cima); `clear`: limpa.
+    fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[PropValue]) -> Result<PropValue, String> {
+        match method {
+            "add" => {
+                let num = |i: usize| args.get(i).and_then(|v| v.to_f64().ok()).filter(|v| v.is_finite()).unwrap_or(0.0);
+                let time = args.first().and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+                let buy = args.get(3).and_then(|v| v.to_bool().ok()).unwrap_or(false);
+                self.push(Trade { time, price: num(1), size: num(2), buy });
+            }
+            "clear" => self.trades.clear(),
+            _ => return Err(format!("TimeAndSales não tem o método '{method}'")),
+        }
+        ctx.repaint();
+        Ok(PropValue::Null)
+    }
+
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
         let r = ctx.rect;
         canvas.fill_rect(r, 8.0, &Brush::Solid(ctx.theme.color("surface")));
@@ -1312,7 +1539,7 @@ impl Component for TimeAndSales {
             let mut s = head.clone();
             s.h_align = if k == 0 { TextAlign::Leading } else { TextAlign::Trailing };
             let x0 = r.x + cols[..k].iter().sum::<f32>();
-            canvas.draw_text(label, RectF::new(x0 + 8.0, r.y, cols[k] - 16.0, h), &s);
+            canvas.draw_text(&aylis_core::messages::t(label), RectF::new(x0 + 8.0, r.y, cols[k] - 16.0, h), &s);
         }
         canvas.save();
         canvas.clip_rect(RectF::new(r.x, r.y + h, r.width, r.height - h));

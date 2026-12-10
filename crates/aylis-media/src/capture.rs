@@ -327,7 +327,9 @@ fn input_thread(shared: Arc<Shared>, device: &str, ready: std::sync::mpsc::Sende
         None => host.input_devices().ok().and_then(|mut ds| ds.find(|d| same(d, device))),
     };
     let Some(device) = found else {
-        let _ = ready.send(Err(aylis_core::messages::t("nenhum microfone")));
+        // Sem nome, não há microfone; com nome, aquele não existe (há outros na máquina).
+        let error = if device.is_empty() { aylis_core::messages::t("nenhum microfone") } else { format!("{device}: {}", aylis_core::messages::t("não encontrado")) };
+        let _ = ready.send(Err(error));
         return;
     };
     let config = if loopback.is_some() { device.default_output_config() } else { device.default_input_config() };

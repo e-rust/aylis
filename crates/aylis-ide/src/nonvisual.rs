@@ -35,7 +35,7 @@ const INFO: &[(&str, &str, &str)] = &[
     ("DataSource", "link", "Liga um ClientDataSet aos controles de dados (DataGrid, \"Ligar a campo…\"...)."),
     ("FloatAnimation", "sliders", "Anima uma propriedade numérica (posição, tamanho, opacidade)."),
     ("ColorAnimation", "sun", "Anima uma propriedade de cor."),
-    ("MediaPlayer", "play", "Toca áudio e vídeo sem tela (sons, música)."),
+    ("MediaPlayer", "play", "Toca áudio sem tela (sons, música)."),
     ("Sound", "bell", "Som curto (efeito, alerta): toca por cima de si mesmo, na memória."),
     ("AudioOutput", "list", "As saídas de áudio do sistema e o aviso quando uma entra ou sai."),
     ("AudioMixer", "sliders", "Mistura microfones, o som das saídas e players: volume, mudo, panorâmica; grava em WAV."),

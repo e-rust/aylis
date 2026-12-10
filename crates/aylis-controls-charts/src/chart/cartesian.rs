@@ -57,8 +57,10 @@ impl Axis {
     /// De `lo` a `hi` (no logarítmico, `lo` é o menor positivo); `fixed`: mínimo e máximo à mão.
     fn new(lo: f64, hi: f64, log: bool, reverse: bool, fixed: Option<(f64, f64)>) -> Axis {
         if log {
-            let lo = if lo > 0.0 && lo.is_finite() { lo } else { 1.0 };
-            let hi = if hi > lo { hi } else { lo * 10.0 };
+            // Sem nenhum valor positivo o menor positivo vinha `f64::MAX` e o eixo ia ao infinito
+            // (o laço das marcas não terminava): sem dado válido, de 1 a 10.
+            let lo = if lo > 0.0 && lo < 1e300 { lo } else { 1.0 };
+            let hi = if hi > lo && hi < 1e300 { hi } else { lo * 10.0 };
             let (mut min, mut max) = (10f64.powf(lo.log10().floor()), 10f64.powf(hi.log10().ceil()));
             if let Some((a, b)) = fixed.filter(|(a, b)| *a > 0.0 && b > a) {
                 (min, max) = (a, b);
@@ -86,16 +88,19 @@ impl Axis {
     }
 
     fn ticks(&self) -> Vec<f64> {
+        // Teto de marcas: nenhum eixo na tela tem mil, e um eixo estragado (infinito, passo
+        // pequeno demais) não prende o laço.
+        const MAX_TICKS: usize = 1000;
         let mut out = Vec::new();
         if self.log {
             let mut v = self.min;
-            while v <= self.max * 1.0001 {
+            while v <= self.max * 1.0001 && v > 0.0 && v.is_finite() && out.len() < MAX_TICKS {
                 out.push(v);
                 v *= 10.0;
             }
         } else if self.step > 0.0 {
             let mut v = self.min;
-            while v <= self.max + self.step * 0.01 {
+            while v <= self.max + self.step * 0.01 && v.is_finite() && out.len() < MAX_TICKS {
                 out.push(v);
                 v += self.step;
             }

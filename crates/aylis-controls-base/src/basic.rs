@@ -617,15 +617,15 @@ impl Component for Form {
         window_state: WindowState => "Layout",
         transition: Transition => "Behavior",
         layer_cache: LayerCaching => "Behavior",
-        frame_reuse_kb: i64 => "Behavior",
+        frame_reuse_kb: i64 [min(0.0), max(16777216.0)] => "Behavior",
         topmost: bool => "Behavior",
         bottommost: bool => "Behavior",
         keep_awake: KeepAwake => "Behavior",
         confine_cursor: CursorConfine => "Behavior",
         window_opacity: f32 => "Appearance",
         full_screen_mode: FullScreenMode => "Layout",
-        video_width: i64 => "Layout",
-        video_height: i64 => "Layout",
+        video_width: i64 [min(0.0), max(16384.0)] => "Layout",
+        video_height: i64 [min(0.0), max(16384.0)] => "Layout",
         video_refresh: f32 => "Layout",
         show_in_taskbar: bool => "Behavior",
         active_control: Option<ComponentId> => "Behavior",
@@ -639,7 +639,7 @@ impl Component for Form {
         char_map: String => "Keyboard",
         key_preview: bool => "Keyboard",
         zoom: f32 => "Appearance",
-        monitor: i64 => "Layout",
+        monitor: i64 [min(-1.0), max(64.0)] => "Layout",
         remember_placement: bool => "Behavior",
         gpu: String => "Behavior",
         present: FormPresent => "Behavior",
@@ -944,11 +944,13 @@ pub struct Frame {
     /// Num frame de pacote (`form = "pkg:Nome"`): os valores das propriedades expostas pelo
     /// pacote, em JSON (`{"valor": 42}`).
     pub values: String,
+    /// O conteúdo do form já entrou (fora do designer): o `form` não muda mais.
+    loaded: bool,
 }
 
 impl Default for Frame {
     fn default() -> Self {
-        Self { base: ControlBase::new(320.0, 200.0), form: String::new(), values: String::new() }
+        Self { base: ControlBase::new(320.0, 200.0), form: String::new(), values: String::new(), loaded: false }
     }
 }
 
@@ -970,9 +972,47 @@ impl Component for Frame {
 
     leaf_control!("Frame");
 
-    properties! {
-        form: String as FormName => "Behavior",
-        values: String => "Behavior",
+    // À mão (e não pelo `properties!`): o `form` é recusado em execução depois que o conteúdo
+    // entrou. O conteúdo só entra ao carregar o form que tem o frame; para trocar de página em
+    // execução, o app cria o form com o `create_in` gerado.
+    fn props(&self) -> &'static [aylis_core::PropInfo] {
+        use aylis_core::{PropInfo, PropKind};
+        const PROPS: &[PropInfo] =
+            &[PropInfo::new("form", PropKind::FormName, "Behavior").rust_type("String"), PropInfo::new("values", PropKind::String, "Behavior").rust_type("String")];
+        PROPS
+    }
+
+    fn get_prop(&self, name: &str) -> Option<aylis_core::PropValue> {
+        match name {
+            "form" => Some(self.form.clone().into()),
+            "values" => Some(self.values.clone().into()),
+            _ => None,
+        }
+    }
+
+    fn set_prop(&mut self, name: &str, value: aylis_core::PropValue) -> aylis_core::Result<()> {
+        match name {
+            "form" => {
+                let form = <String as aylis_core::prop::PropType>::from_value(value)?;
+                if self.loaded && form != self.form {
+                    return Err(aylis_core::Error::InvalidValue {
+                        property: name.to_string(),
+                        message: "o form de um Frame só muda no designer; em execução, crie o form com o create_in gerado".into(),
+                    });
+                }
+                self.form = form;
+            }
+            "values" => self.values = <String as aylis_core::prop::PropType>::from_value(value)?,
+            _ => return Err(aylis_core::Error::UnknownProperty(name.to_string())),
+        }
+        Ok(())
+    }
+
+    // O conteúdo entrou (fora do designer): o `form` fica preso.
+    fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
+        if name == "child_added" && !ctx.ui.design_mode() {
+            self.loaded = true;
+        }
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
@@ -1273,8 +1313,28 @@ impl Component for Panel {
             if on && self.base.base.cursor() == aylis_core::CursorShape::Default && self.interactive {
                 self.base.base.set_cursor(aylis_core::CursorShape::Pointer);
             }
+            // O "botão feito de painel" também é do teclado: recebe o foco (decisão D8 da
+            // auditoria de 10/12). A linha de uma lista (VirtualList) fica com a lista, que já
+            // tem o foco e o teclado dela.
+            if name == "interactive" {
+                let keyboard = self.interactive && !inside_rows(ctx.ui, ctx.id);
+                self.base.base.set_can_focus(keyboard);
+            }
             ctx.repaint();
         }
+    }
+
+    // Com `interactive` e o foco no próprio painel (não num campo de dentro), Espaço e Enter
+    // clicam, como num botão.
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        if !self.interactive || event.repeat || !matches!(event.key, Key::Space | Key::Enter) {
+            return;
+        }
+        if event.form.and_then(|f| ctx.ui.focused(f)) != Some(ctx.id) || inside_rows(ctx.ui, ctx.id) {
+            return;
+        }
+        self.click(ctx);
+        ctx.set_handled();
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
@@ -1308,6 +1368,9 @@ impl Component for Panel {
         });
         let fill = fill.or(ctx.state.checked.then_some(rest));
         self.base.paint_filled(canvas, ctx, fill);
+        if self.interactive && ctx.state.focused {
+            canvas.stroke_rect(ctx.rect.inflate(-1.0), ctx.style.radius, &Stroke::new(ctx.theme.color("focus_ring"), 2.0));
+        }
     }
 
     fn inner(&self) -> Option<&dyn Component> {
@@ -1317,6 +1380,19 @@ impl Component for Panel {
     fn inner_mut(&mut self) -> Option<&mut dyn Component> {
         Some(&mut self.base)
     }
+}
+
+/// `id` é (ou está dentro de) uma linha de quem trata o ponteiro dos filhos (a VirtualList): a
+/// linha é da lista, e o teclado também.
+fn inside_rows(ui: &mut aylis_core::Ui, id: ComponentId) -> bool {
+    let mut at = ui.parent(id);
+    while let Some(a) = at {
+        if ui.component_mut(a).is_some_and(|c| c.child_pointer_mut().is_some()) {
+            return true;
+        }
+        at = ui.parent(a);
+    }
+    false
 }
 
 impl aylis_core::LayoutHooks for Panel {
@@ -2345,6 +2421,19 @@ impl Button {
         if self.checked && !self.checked_icon.is_empty() { &self.checked_icon } else { &self.icon }
     }
 
+    /// Desmarca os outros botões do mesmo `group_index` (no mesmo pai), cada um com o seu
+    /// `on_change(false)`.
+    fn uncheck_group(&self, ctx: &mut EventCtx<'_>) {
+        let (me, group) = (ctx.id, self.group_index);
+        let siblings: Vec<ComponentId> = ctx.ui.parent(me).map(|p| ctx.ui.children(p).to_vec()).unwrap_or_default();
+        for other in siblings.into_iter().filter(|&o| o != me) {
+            let same = matches!(ctx.ui.get_prop(other, "group_index"), Ok(aylis_core::PropValue::Int(g)) if g == group as i64);
+            if same && matches!(ctx.ui.get_prop(other, "checked"), Ok(aylis_core::PropValue::Bool(true))) {
+                let _ = ctx.ui.set_prop(other, "checked", false);
+            }
+        }
+    }
+
     /// O Espaço apertado ou solto: o botão aparece afundado enquanto ele está apertado.
     fn set_space_down(&mut self, ctx: &mut EventCtx<'_>, down: bool) {
         self.space_down = down;
@@ -2408,14 +2497,7 @@ impl Component for Button {
             ctx.repaint();
             ctx.fire("on_change", EventArgs::Value(self.checked.into()));
             if grouped {
-                let (me, group) = (ctx.id, self.group_index);
-                let siblings: Vec<ComponentId> = ctx.ui.parent(me).map(|p| ctx.ui.children(p).to_vec()).unwrap_or_default();
-                for other in siblings.into_iter().filter(|&o| o != me) {
-                    let same = matches!(ctx.ui.get_prop(other, "group_index"), Ok(aylis_core::PropValue::Int(g)) if g == group as i64);
-                    if same && matches!(ctx.ui.get_prop(other, "checked"), Ok(aylis_core::PropValue::Bool(true))) {
-                        let _ = ctx.ui.set_prop(other, "checked", false);
-                    }
-                }
+                self.uncheck_group(ctx);
             }
         }
         ctx.fire("on_click", EventArgs::None);
@@ -2500,6 +2582,13 @@ impl Component for Button {
                 ctx.draw_icon(canvas, icon, RectF::new(icon_x, icon_y, side, side), style.text);
                 crate::mnemonic::draw_text(canvas, label, at, RectF::new(text_x, inner.y, text_width + 1.0, inner.height), &text);
             }
+        }
+    }
+
+    // Marcado pelo código num grupo (`group_index`): os outros desmarcam como no clique.
+    fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
+        if name == "checked" && self.checked && self.checkable && self.group_index > 0 {
+            self.uncheck_group(ctx);
         }
     }
 
@@ -2604,7 +2693,7 @@ impl Component for ProgressBar {
     leaf_control!("ProgressBar");
 
     properties! {
-        value: f32 => "Data",
+        value: f32 [between(min, max)] => "Data",
         min: f32 => "Data",
         max: f32 => "Data",
         color: Option<Color> => "Appearance",
@@ -2641,6 +2730,11 @@ impl aylis_core::LayoutHooks for Form {
 /// Contêiner: com `auto_size` e sem filhos, mede 0 (a altura sai dos filhos).
 impl aylis_core::LayoutHooks for Frame {
     fn holds_children(&self) -> bool {
+        true
+    }
+
+    /// O conteúdo que entra prende o `form` (veja o `set_prop`).
+    fn tracks_children(&self) -> bool {
         true
     }
 }

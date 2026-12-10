@@ -13,7 +13,7 @@
         "name": "dlgExcluir",
         "title": "Excluir cliente",
         "kind": "confirmation",
-        "buttons": "yes;no",
+        "buttons": "yes,no",
         "danger": true,
         "on_close": "dlg_excluir_close"
       },

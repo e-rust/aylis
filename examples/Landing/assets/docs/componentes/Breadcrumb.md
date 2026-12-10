@@ -2,7 +2,7 @@
 
 ![Breadcrumb](img/Breadcrumb.png)
 
-Trilha de navegação ("Início › Vídeos › 2026"): cada parte é clicável e dispara `on_change` com o índice. A última é a atual (em destaque).
+Trilha de navegação ("Início › Vídeos › 2026"): cada parte é clicável e dispara `on_change` com o índice (ao soltar na parte apertada). A última é a atual (em destaque, não navega). Estreita, as partes do começo viram "…" e a atual fica à vista. Teclado: ←/→ escolhem a parte, Home/End vão às pontas, Enter ou Espaço navegam.
 
 **Paleta:** Additional · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
@@ -18,7 +18,7 @@ Trilha de navegação ("Início › Vídeos › 2026"): cada parte é clicável 
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_change` | o valor mudou (pelo usuário ou pelo código) | — |  |
+| `on_change` | uma parte anterior foi escolhida (soltar nela, ou Enter e Espaço), com o índice; a atual não navega | — |  |
 
 ## Em código
 

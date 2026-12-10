@@ -44,6 +44,30 @@ impl crate::prop::PropEnum for NetworkState {
     }
 }
 
+/// O tipo da conexão (o `kind` do componente `Network`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum NetworkKind {
+    /// Sem conexão (ou o sistema não diz).
+    #[default]
+    None,
+    Wifi,
+    /// A rede do celular.
+    Cellular,
+    Ethernet,
+    /// Outra (VPN, Bluetooth, USB).
+    Other,
+}
+
+impl crate::prop::PropEnum for NetworkKind {
+    const NAMES: &'static [&'static str] = &["none", "wifi", "cellular", "ethernet", "other"];
+    fn from_index(index: usize) -> Option<Self> {
+        [Self::None, Self::Wifi, Self::Cellular, Self::Ethernet, Self::Other].get(index).copied()
+    }
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
 /// De onde vem o tema claro ou escuro (o `theme_mode` do `ApplicationEvents`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum ThemeMode {

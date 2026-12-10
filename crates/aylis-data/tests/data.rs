@@ -513,3 +513,62 @@ fn a_post_waits_for_the_remote_on_set_text_answer() {
     ds.cancel().unwrap();
     assert!(!ds.awaiting_text());
 }
+
+#[test]
+fn sorting_by_text_is_alphabetical() {
+    let (mut ui, cds) = setup();
+    let mut d = data_set(&mut ui, cds);
+    for name in ["bruno", "Álvaro", "ana"] {
+        d.append().unwrap();
+        d.set_value("nome", name).unwrap();
+        d.post().unwrap();
+    }
+    d.set_index("nome").unwrap();
+    let order: Vec<String> = (0..d.view().visible_count()).map(|i| d.view().visible_text(i, "nome").unwrap()).collect();
+    // Sem acento e sem maiúscula primeiro: o Álvaro antes da Ana; os que só diferem na caixa
+    // ficam juntos, na ordem de chegada.
+    assert_eq!(order, ["Álvaro", "Ana", "ana", "Bruno", "bruno", "Carla"], "a ordem não é a alfabética");
+    d.set_index("nome desc").unwrap();
+    let first = d.view().visible_text(0, "nome").unwrap();
+    assert_eq!(first, "Carla");
+}
+
+#[test]
+fn an_invalid_filter_set_by_property_reports_once() {
+    let (mut ui, cds) = setup();
+    let errors = Rc::new(RefCell::new(Vec::new()));
+    let e = errors.clone();
+    ui.on(cds, "on_error", move |_, _, args| e.borrow_mut().push(args.text().unwrap_or_default().to_string()));
+    ui.set_prop(cds, "filter", "nome = = 'x'").unwrap();
+    ui.set_prop(cds, "filtered", true).unwrap();
+    ui.process_posted();
+    assert_eq!(errors.borrow().len(), 1, "um filtro inválido avisou mais de uma vez: {:?}", errors.borrow());
+    assert_eq!(data_set(&mut ui, cds).view().visible_count(), 3, "os registros continuam à vista");
+}
+
+#[test]
+fn date_formats_with_quoted_text_and_month_names() {
+    use aylis_data::format::*;
+    let br = LocaleInfo::pt_br();
+    let date = Date::new(2024, 3, 5).unwrap();
+    assert_eq!(format_date_time_with(Some(date), None, "dd 'de' mmmm 'de' yyyy", &br), "05 de março de 2024");
+    assert_eq!(format_date_time_with(Some(date), None, "ddd, d \"de\" mmm", &br), "ter, 5 de mar");
+    assert_eq!(parse_date_time_with("05 de março de 2024", "dd 'de' mmmm 'de' yyyy", &br), Some((Some(date), None)));
+    assert_eq!(parse_date_time_with("5 de MAR de 2024", "d 'de' mmm 'de' yyyy", &br), Some((Some(date), None)));
+
+    // O campo: mostra com o display_format, edita com o edit_format e lê o que mostrou.
+    let mut ui = Ui::new();
+    ui.services_mut().locale = Some(Box::new(br));
+    let cds = ui.add_root(ClientDataSet::new());
+    let field = ui.add(Field::new("dia", FieldType::Date).format("dd 'de' mmmm 'de' yyyy"), cds);
+    ui.set_prop(field, "edit_format", "dd/mm/yyyy").unwrap();
+    let mut d = data_set(&mut ui, cds);
+    d.load_rows(vec![vec![Value::Date(date)]]).unwrap();
+    assert_eq!(d.text("dia").unwrap(), "05 de março de 2024");
+    let edit = d.view().edit_text("dia").unwrap();
+    assert_eq!(edit, "05/03/2024");
+    d.edit().unwrap();
+    d.set_text("dia", &edit).unwrap();
+    d.set_text("dia", "06 de março de 2024").unwrap();
+    assert_eq!(d.value("dia").unwrap(), Value::Date(Date::new(2024, 3, 6).unwrap()));
+}

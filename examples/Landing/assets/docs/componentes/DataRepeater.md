@@ -2,7 +2,7 @@
 
 ![DataRepeater](img/DataRepeater.png)
 
-Lista virtual de registros: `data_source` dá a quantidade e os valores; `item_bindings` (`"lblNome=nome;lblPreco=preco"`) liga os componentes do modelo aos campos.
+Lista virtual de registros: `data_source` dá a quantidade e os valores; `item_bindings` (`"lblNome=nome;lblPreco=preco"`) liga os componentes do modelo aos campos. Com o foco, as setas, Home e End andam pelos registros.
 
 **Paleta:** Data Controls · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
@@ -21,6 +21,7 @@ Lista virtual de registros: `data_source` dá a quantidade e os valores; `item_b
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
+| `move_cursor` | Mover o cursor | lógico | O clique num item (e o teclado) faz dele o registro atual, e a lista acompanha o cursor do dataset. Desligado, o item clicado só chega no `on_item_click`. |
 | `overscroll` | Fim da rolagem | um de: `auto`, `glow`, `stretch`, `bounce`, `none` | O efeito de fim da rolagem no toque (`auto`: o do sistema; veja `aylis_core::overscroll`). |
 | `item_count` | Quantidade de itens | inteiro | Quantos itens (com uma fonte, vem dela). |
 | `item_form` | Form de cada item | nome de um form do projeto | Um form do projeto como modelo (vazio: o primeiro filho da lista). |
@@ -52,6 +53,7 @@ Lista virtual de registros: `data_source` dá a quantidade e os valores; `item_b
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
+| `on_error` | — | — |  |
 | `on_bind` | — | — |  |
 | `on_load_more` | — | — |  |
 | `on_load_previous` | — | — |  |
@@ -67,16 +69,28 @@ Lista virtual de registros: `data_source` dá a quantidade e os valores; `item_b
 No form, o `DataRepeater1` com o evento ligado (no Object Inspector, na aba Eventos):
 
 ```json
-{ "class": "DataRepeater", "name": "DataRepeater1", "on_bind": "data_repeater1_bind" }
+{ "class": "DataRepeater", "name": "DataRepeater1", "on_error": "data_repeater1_error" }
 ```
 
 E o handler, um método do form (`self.DataRepeater1` já é um `DataRepeater`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn data_repeater1_bind(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.DataRepeater1.item_count(ui);
-        self.DataRepeater1.set_item_count(ui, atual + 1);
+    pub fn data_repeater1_error(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        let atual = self.DataRepeater1.move_cursor(ui);
+        self.DataRepeater1.set_move_cursor(ui, !atual);
     }
 }
 ```
+
+## Mais sobre o DataRepeater
+
+### O item clicado vira o registro atual
+
+Com `move_cursor` (ligado por padrão), clicar num item faz dele o registro atual do dataset
+(os controles ligados ao mesmo `DataSource` acompanham), e a lista rola para mostrar o registro
+atual quando o cursor anda por outro controle. Com o foco, as setas, Home e End andam pelos
+registros. Desligado, o clique só chega no `on_item_click`, com o índice.
+
+Os campos de `item_bindings` aparecem como o campo exibe: o `display_format`, o lógico pelo
+`display_values` ("Sim"/"Não") e a data no formato do idioma.

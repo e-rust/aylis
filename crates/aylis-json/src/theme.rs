@@ -23,6 +23,9 @@
 //! }
 //! ```
 //!
+//! `disabled_opacity` (de 0 a 1; sem ele, 0,5) atenua o controle desligado cuja classe não tem
+//! estilo `disabled`.
+//!
 //! `look` escolhe a forma dos controles (`aylis`, `material2`, `material3`, `ios7`, `ios13`,
 //! `ios26`, `win7`, `win10`, `win11`); `family` e `dark` agrupam o claro e o escuro na IDE.
 //! Um tema próprio pode partir de um de plataforma só trocando as cores.
@@ -235,6 +238,10 @@ fn from_value(value: &Value, mut bases: Option<Bases<'_>>) -> Result<Theme> {
             "name" | "$schema" | "base" => {}
             "family" => theme.family = value.as_str().ok_or_else(|| fail(&path)("\"family\" deve ser texto".into()))?.to_string(),
             "dark" => theme.dark = value.as_bool().ok_or_else(|| fail(&path)("\"dark\" deve ser true/false".into()))?,
+            "disabled_opacity" => {
+                let v = value.as_f64().filter(|v| (0.0..=1.0).contains(v));
+                theme.disabled_opacity = Some(v.ok_or_else(|| fail(&path)("\"disabled_opacity\" deve ser um número de 0 a 1".into()))? as f32);
+            }
             "look" => {
                 let name = value.as_str().ok_or_else(|| fail(&path)("\"look\" deve ser texto".into()))?;
                 let index = Look::NAMES.iter().position(|n| *n == name).ok_or_else(|| {
@@ -302,7 +309,7 @@ fn from_value(value: &Value, mut bases: Option<Bases<'_>>) -> Result<Theme> {
             }
             other => {
                 return Err(fail("")(format!(
-                    "chave desconhecida '{other}' (use name, base, family, dark, look, colors, fonts, radius, spacing, durations, shadows, styles, components)"
+                    "chave desconhecida '{other}' (use name, base, family, dark, look, disabled_opacity, colors, fonts, radius, spacing, durations, shadows, styles, components)"
                 )));
             }
         }
@@ -334,6 +341,9 @@ pub fn theme_to_value(theme: &Theme) -> Value {
     }
     if theme.look != Look::Aylis {
         root.insert("look".into(), Value::String(Look::NAMES[theme.look.index()].to_string()));
+    }
+    if let Some(o) = theme.disabled_opacity {
+        root.insert("disabled_opacity".into(), number(o as f64));
     }
     root.insert("colors".into(), sorted(&theme.colors, |c| Value::String(c.to_hex())));
     root.insert("fonts".into(), sorted(&theme.fonts, font_value));

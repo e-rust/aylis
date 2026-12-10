@@ -219,8 +219,9 @@ fn deliver(ui: &mut Ui, id: ComponentId, event: ActionEvent) {
 /// - `replace_default`: a notificação comum da mensagem não aparece (a ação cuida).
 ///
 /// No Android a regra vale com o app fechado (fica gravada no aparelho e o próprio sistema
-/// executa a ação); nas outras plataformas, com o app aberto. O `on_trigger` traz os dados
-/// quando o app roda.
+/// executa a ação); nas outras plataformas, com o app aberto. Uma ação do app (que não seja o
+/// `WakeAppAction` nem o `NotifyAction`) roda só com o app aberto, em todas. O `on_trigger`
+/// traz os dados quando o app roda.
 pub struct PushTrigger {
     /// A regra vale; desligada, as mensagens passam sem disparar a ação.
     pub active: bool,
@@ -235,11 +236,13 @@ pub struct PushTrigger {
     /// A notificação comum da mensagem não aparece: a ação cuida dela.
     pub replace_default: bool,
     data: String,
+    /// Sem o serviço de ações da plataforma: não há o que esvaziar, e o timer para.
+    idle: bool,
 }
 
 impl Default for PushTrigger {
     fn default() -> Self {
-        Self { active: true, source: None, filter: String::new(), action: None, replace_default: true, data: "{}".into() }
+        Self { active: true, source: None, filter: String::new(), action: None, replace_default: true, data: "{}".into(), idle: false }
     }
 }
 
@@ -316,12 +319,14 @@ impl Component for PushTrigger {
 }
 
 impl aylis_core::Timed for PushTrigger {
+    /// Só com o serviço de ações (sem ele, as mensagens chegam pelo `PushNotifications`).
     fn timer_interval(&self) -> Option<f64> {
-        Some(0.25)
+        (!self.idle).then_some(0.25)
     }
 
     fn timer(&mut self, ctx: &mut EventCtx<'_>) {
         if !ctx.ui.design_mode() {
+            self.idle = ctx.ui.services().actions.is_none();
             drain_action_events(ctx.ui);
         }
     }
@@ -330,9 +335,13 @@ impl aylis_core::Timed for PushTrigger {
 /// Com o app aberto, onde a plataforma não executa as regras: a mensagem que chegou passa
 /// pelos `PushTrigger` ligados ao `source`. Devolve se algum pediu para não mostrar a
 /// notificação comum.
-pub(crate) fn run_triggers(ui: &mut Ui, source: ComponentId, data: &str) -> bool {
+///
+/// Com `platform_runs_rules` (o serviço de ações, no Android), só os que a plataforma não sabe
+/// executar: os de ação do app (os de `WakeAppAction` e `NotifyAction` ela já executou).
+pub(crate) fn run_triggers(ui: &mut Ui, source: ComponentId, data: &str, platform_runs_rules: bool) -> bool {
     let triggers: Vec<(ComponentId, Option<ComponentId>, bool)> = ui
         .components()
+        .filter(|&id| !platform_runs_rules || PushTrigger::rule(ui, id).is_none())
         .filter_map(|id| ui.get::<PushTrigger>(id).filter(|t| t.source == Some(source) && t.matches(data)).map(|t| (id, t.action, t.replace_default)))
         .collect();
     let mut replace = false;
@@ -625,7 +634,8 @@ pub struct NotifyAction {
     pub image: String,
     /// O canal do Android (o usuário configura som e destaque por canal).
     pub channel: String,
-    /// O nome do canal que o usuário vê nas configurações do Android.
+    /// O nome do canal que o usuário vê nas configurações do Android; vazio: "Geral", no
+    /// idioma do app.
     pub channel_name: String,
     /// `low` (silenciosa, só na lista), `default` ou `high` (aparece por cima do app, com som).
     pub priority: NotificationPriority,
@@ -635,6 +645,8 @@ pub struct NotifyAction {
     /// Os botões (pelo id, separados por `;`) que abrem o app; `*`: todos.
     pub open_buttons: String,
     data: String,
+    /// Sem o serviço de ações da plataforma: não há o que volte dela, e o timer para.
+    idle: bool,
 }
 
 impl Default for NotifyAction {
@@ -644,11 +656,12 @@ impl Default for NotifyAction {
             text: "{body}".into(),
             image: String::new(),
             channel: "geral".into(),
-            channel_name: "Geral".into(),
+            channel_name: String::new(),
             priority: NotificationPriority::Default,
             buttons: String::new(),
             open_buttons: "*".into(),
             data: "{}".into(),
+            idle: false,
         }
     }
 }
@@ -656,6 +669,11 @@ impl Default for NotifyAction {
 impl NotifyAction {
     pub fn data(&self) -> String {
         self.data.clone()
+    }
+
+    /// O nome do canal: o do app ou, vazio, "Geral" traduzido.
+    fn channel_label(&self) -> String {
+        if self.channel_name.is_empty() { aylis_core::messages::t("Geral") } else { self.channel_name.clone() }
     }
     fn set_s(&mut self, _: String) {}
 
@@ -675,22 +693,33 @@ impl NotifyAction {
             json_quote(&self.image),
             json_quote(image_png),
             json_quote(if self.channel.is_empty() { "geral" } else { &self.channel }),
-            json_quote(if self.channel_name.is_empty() { "Geral" } else { &self.channel_name }),
+            json_quote(&self.channel_label()),
             buttons_json(&parse_buttons(&self.buttons)),
             open_json(&self.open_buttons)
         )
     }
 
     /// A imagem do asset ou do arquivo (o endereço `https` fica para a plataforma baixar).
+    ///
+    /// Os dados vêm de fora (o servidor de push) e não escolhem arquivo: um caminho do disco
+    /// só vale escrito pelo app na propriedade; com `{chave}` no caminho, só um asset do
+    /// projeto, sem caminho absoluto nem `..`. E só uma imagem (PNG, JPEG, GIF, WebP ou BMP):
+    /// outro arquivo não vai para a notificação.
     fn image_bytes(&self, ui: &Ui, data: &str) -> Vec<u8> {
         let image = render_template(&self.image, data);
         if image.is_empty() || image.starts_with("http://") || image.starts_with("https://") {
             return Vec::new();
         }
-        if std::path::Path::new(&image).is_file() {
-            return std::fs::read(&image).unwrap_or_default();
+        let from_data = image != self.image;
+        if from_data && !plain_asset_path(&image) {
+            return Vec::new();
         }
-        ui.services().resources.as_ref().and_then(|r| r.read(&image)).unwrap_or_default()
+        let bytes = if !from_data && std::path::Path::new(&image).is_file() {
+            std::fs::read(&image).unwrap_or_default()
+        } else {
+            ui.services().resources.as_ref().and_then(|r| r.read(&image)).unwrap_or_default()
+        };
+        if is_image(&bytes) { bytes } else { Vec::new() }
     }
 
     fn execute(&mut self, ctx: &mut EventCtx<'_>, data: &str) -> Result<(), String> {
@@ -710,7 +739,7 @@ impl NotifyAction {
             image_png: png,
             id: notification_id(&path),
             channel: self.channel.clone(),
-            channel_name: self.channel_name.clone(),
+            channel_name: self.channel_label(),
             priority: self.priority,
             actions: parse_buttons(&self.buttons).into_iter().map(|(id, label)| (id, render_template(&label, data))).collect(),
             component: Some(ctx.id),
@@ -777,15 +806,34 @@ impl Component for NotifyAction {
 }
 
 impl aylis_core::Timed for NotifyAction {
+    /// Só com o serviço de ações (sem ele, não há o que volte da plataforma).
     fn timer_interval(&self) -> Option<f64> {
-        Some(0.25)
+        (!self.idle).then_some(0.25)
     }
 
     fn timer(&mut self, ctx: &mut EventCtx<'_>) {
         if !ctx.ui.design_mode() {
+            self.idle = ctx.ui.services().actions.is_none();
             drain_action_events(ctx.ui);
         }
     }
+}
+
+/// Um caminho de asset do projeto: relativo, sem `..`, sem unidade (`C:`) nem `\\servidor`.
+fn plain_asset_path(path: &str) -> bool {
+    !path.is_empty()
+        && !path.starts_with(['/', '\\'])
+        && !path.contains(':')
+        && path.split(['/', '\\']).all(|part| part != "..")
+}
+
+/// Os bytes começam como uma imagem (PNG, JPEG, GIF, WebP ou BMP)?
+fn is_image(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"\x89PNG")
+        || bytes.starts_with(&[0xFF, 0xD8, 0xFF])
+        || bytes.starts_with(b"GIF8")
+        || (bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"))
+        || bytes.starts_with(b"BM")
 }
 
 /// Base64 padrão (a imagem na ação para o Java).

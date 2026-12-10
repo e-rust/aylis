@@ -131,6 +131,14 @@ impl ListHeader {
 }
 
 impl Component for ListHeader {
+    fn accessible_items(&self) -> Option<&dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
+    fn accessible_items_mut(&mut self) -> Option<&mut dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
     leaf_control!("ListHeader");
 
     properties! {
@@ -235,5 +243,35 @@ impl Component for ListHeader {
             }
         }
         let _ = PropValue::Null;
+    }
+}
+
+
+// Os títulos das colunas para leitores de tela e automação (o da ordem de agora escolhido);
+// clicar num que ordena faz o mesmo que o clique.
+impl aylis_core::AccessibleItems for ListHeader {
+    fn access_items(&self, ui: &Ui, id: ComponentId) -> Vec<aylis_core::automation::AccessItem> {
+        use aylis_core::automation::{AccessItem, ItemRole};
+        let height = self.base.bounds().height;
+        let spans = self.spans(ui, id);
+        self.parsed()
+            .iter()
+            .zip(spans)
+            .enumerate()
+            .map(|(i, (c, (x, w)))| {
+                AccessItem::new(ItemRole::ColumnHeader, ui.tr(&c.title)).selected(!c.part.trim().is_empty() && c.part.trim() == self.sort_part).cell(0, i).rect(RectF::new(x, 0.0, w, height))
+            })
+            .collect()
+    }
+
+    fn access_action(&mut self, ctx: &mut EventCtx<'_>, index: usize, _: aylis_core::automation::ItemAction) -> bool {
+        let cols = self.parsed();
+        let Some(c) = cols.get(index).filter(|c| c.sortable) else { return false };
+        let part = c.part.trim().to_string();
+        self.sort_descending = self.sort_part == part && !self.sort_descending;
+        self.sort_part = part.clone();
+        ctx.repaint();
+        ctx.fire("on_sort", EventArgs::Text(part));
+        true
     }
 }

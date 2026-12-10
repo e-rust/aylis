@@ -55,12 +55,18 @@ impl ImageList {
         p.1.clone()
     }
 
-    /// A imagem de `key`: a posição (`0`, `1`...) ou o nome de um item. `None`: não há.
+    /// A imagem de `key`: o nome de um item ou a posição (`0`, `1`...). `None`: não há. O nome
+    /// igual vem antes (um item chamado `1` ganha da posição 1); depois a posição; por último o
+    /// nome sem diferença de maiúsculas.
     pub fn picture(ui: &Ui, id: ComponentId, key: &str) -> Option<Picture> {
         let me = ui.get::<ImageList>(id)?;
         let list = me.list();
         let key = key.trim();
-        let at = key.parse::<usize>().ok().filter(|i| *i < list.len()).or_else(|| list.iter().position(|i| i.name.eq_ignore_ascii_case(key)))?;
+        let at = list
+            .iter()
+            .position(|i| i.name == key)
+            .or_else(|| key.parse::<usize>().ok().filter(|i| *i < list.len()))
+            .or_else(|| list.iter().position(|i| i.name.eq_ignore_ascii_case(key)))?;
         let item = &list[at];
         if !item.icon.trim().is_empty() {
             return ui.icon(item.icon.trim()).cloned().map(Picture::Icon);

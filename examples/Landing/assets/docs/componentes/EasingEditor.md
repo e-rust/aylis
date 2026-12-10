@@ -2,7 +2,7 @@
 
 ![EasingEditor](img/EasingEditor.png)
 
-Editor da curva de suavização (o de `cubic-bezier` do DevTools): arraste os dois pontos de controle; o `y` pode passar de 0..1 (curvas que "passam do ponto"). Embaixo, uma bolinha mostra o movimento com a curva. `compact` desenha só a curva (para miniaturas).
+Editor da curva de suavização (o de `cubic-bezier` do DevTools): arraste os dois pontos de controle; o `y` pode passar de 0..1 (curvas que "passam do ponto"); o `x` fica em 0..1. Embaixo, uma bolinha mostra o movimento com a curva: uma vez ao aparecer e a cada mudança, e para. `compact` desenha só a curva (para miniaturas). Teclado: Espaço troca o ponto e as setas o movem (0,01; com Shift, 0,1).
 
 **Paleta:** Additional · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 

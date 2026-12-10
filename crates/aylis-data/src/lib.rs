@@ -49,7 +49,7 @@ mod value;
 
 pub use dataset::{
     ApplyMode, ApplyResult, Change, ChangeKind, ClientDataSet, DataError, DataEvent, DataMessage, DataResult, MasterLink,
-    DataSetState, DataSource, Row, RowStatus,
+    DataSetState, DataSource, Row, RowStatus, SourceChanged,
 };
 pub use delta::Delta;
 pub use records::{FILTER_PARAM_RECORD, INDEX_DEF_RECORD, MASTER_FIELD_RECORD};

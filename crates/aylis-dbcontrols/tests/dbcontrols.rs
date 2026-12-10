@@ -256,3 +256,107 @@ fn navigator_asks_before_action_and_a_refusal_keeps_the_record() {
     s.ui.process_posted();
     assert_eq!(data_set(&mut s.ui, s.cds).rec_no(), Some(1), "aceito: o botão age");
 }
+
+fn data_source(s: &Screen) -> ComponentId {
+    s.ui.components().find(|c| s.ui.class_name(*c) == Some("DataSource")).unwrap()
+}
+
+/// A pergunta que acabou de abrir (o `confirm`), para o teste responder.
+fn new_dialog(ui: &Ui, before: &[ComponentId]) -> Option<ComponentId> {
+    ui.roots().iter().copied().find(|r| !before.contains(r) && ui.is_modal(*r))
+}
+
+/// Os botões do navegador como o leitor de tela vê: (nome, desligado).
+fn nav_items(ui: &Ui, nav: ComponentId) -> Vec<(String, bool)> {
+    let items = ui.get::<DataNavigator>(nav).unwrap().accessible_items().unwrap().access_items(ui, nav);
+    items.into_iter().map(|i| (i.name, i.disabled)).collect()
+}
+
+#[test]
+fn navigator_delete_asks_first() {
+    let mut s = screen();
+    let before = s.ui.roots().to_vec();
+    let (x, y) = nav_button(NavButton::Delete);
+    click(&mut s.ui, s.form, x, y);
+    s.ui.process_posted();
+    assert_eq!(data_set(&mut s.ui, s.cds).record_count(), 2, "Excluir do navegador excluiu sem perguntar");
+    let dialog = new_dialog(&s.ui, &before).expect("a pergunta abriu");
+    s.ui.set_modal_result(dialog, ModalResult::Ok);
+    s.ui.process_posted();
+    assert_eq!(data_set(&mut s.ui, s.cds).record_count(), 1, "OK exclui");
+
+    s.ui.set_prop(s.nav, "confirm_delete", false).unwrap();
+    let before = s.ui.roots().to_vec();
+    click(&mut s.ui, s.form, x, y);
+    s.ui.process_posted();
+    assert_eq!(data_set(&mut s.ui, s.cds).record_count(), 0, "sem confirm_delete, exclui direto");
+    assert!(new_dialog(&s.ui, &before).is_none());
+}
+
+#[test]
+fn navigator_press_on_one_button_and_release_on_another_does_nothing() {
+    let mut s = screen();
+    let (x1, y) = nav_button(NavButton::Last);
+    let (x2, _) = nav_button(NavButton::Edit);
+    s.ui.pointer_move(s.form, at(x1, y));
+    s.ui.pointer_down(s.form, at(x1, y));
+    s.ui.pointer_move(s.form, at(x2, y));
+    s.ui.pointer_up(s.form, at(x2, y));
+    s.ui.process_posted();
+    let d = data_set(&mut s.ui, s.cds);
+    assert_eq!(d.rec_no(), Some(0), "apertou em Último e soltou em Editar: andou");
+    assert_eq!(d.state(), DataSetState::Browse, "apertou em Último e soltou em Editar: editou");
+}
+
+#[test]
+fn navigator_created_after_the_data_is_loaded_has_its_buttons_on() {
+    let mut s = screen();
+    let ds = data_source(&s);
+    // Criado em execução, depois da carga: nenhum aviso do dataset chega até ele.
+    let late = s.ui.add(DataNavigator::new(ds), s.form);
+    s.ui.control_mut(late).unwrap().set_rect(0.0, 200.0, 306.0, 32.0);
+    let items = nav_items(&s.ui, late);
+    assert_eq!(items[2], ("Próximo".to_string(), false), "Próximo desligado no navegador criado depois da carga: {items:?}");
+    assert!(items[0].1, "Primeiro fica desligado no primeiro registro");
+    // Ligado pela propriedade.
+    let by_prop = s.ui.add(DataNavigator::default(), s.form);
+    s.ui.set_prop(by_prop, "data_source", ds).unwrap();
+    assert!(s.ui.get::<DataNavigator>(by_prop).unwrap().is_enabled(NavButton::Next), "data_source pela propriedade: botões desligados");
+}
+
+#[test]
+fn navigator_works_from_the_keyboard() {
+    let mut s = screen();
+    // Como o TDBNavigator: o clique não tira o foco do campo; o teclado vale quando o app liga.
+    assert!(!s.ui.control(s.nav).unwrap().can_focus());
+    s.ui.set_prop(s.nav, "can_focus", true).unwrap();
+    s.ui.set_prop(s.nav, "tab_stop", true).unwrap();
+    assert!(s.ui.set_focus(s.nav));
+    // As setas escolhem o botão (Primeiro → Anterior → Próximo) e Enter aciona.
+    s.ui.key_down(s.form, KeyEvent { key: Key::Right, ..Default::default() });
+    s.ui.key_down(s.form, KeyEvent { key: Key::Right, ..Default::default() });
+    s.ui.key_down(s.form, KeyEvent { key: Key::Enter, ..Default::default() });
+    s.ui.process_posted();
+    assert_eq!(data_set(&mut s.ui, s.cds).rec_no(), Some(1), "Enter no Próximo");
+    // O leitor de tela vê os nove botões, com o nome e o escolhido.
+    let items = s.ui.get::<DataNavigator>(s.nav).unwrap().accessible_items().unwrap().access_items(&s.ui, s.nav);
+    assert_eq!(items.len(), 9);
+    assert_eq!(items[5].name, "Excluir");
+    assert!(items[2].selected);
+    assert!(items[2].disabled, "no último registro, Próximo fica desligado");
+}
+
+#[test]
+fn disabled_data_source_empties_the_controls_and_turns_the_navigator_off() {
+    let mut s = screen();
+    let ds = data_source(&s);
+    assert_eq!(s.ui.get_prop(s.title, "text").unwrap(), PropValue::String("Ana".into()));
+    s.ui.set_prop(ds, "enabled", false).unwrap();
+    s.ui.process_posted();
+    assert_eq!(s.ui.get_prop(s.title, "text").unwrap(), PropValue::String(String::new()), "desligado, o Label continua mostrando o registro");
+    assert!(!s.ui.get::<DataNavigator>(s.nav).unwrap().is_enabled(NavButton::Next), "desligado, o navegador continua ligado");
+    s.ui.set_prop(ds, "enabled", true).unwrap();
+    s.ui.process_posted();
+    assert_eq!(s.ui.get_prop(s.title, "text").unwrap(), PropValue::String("Ana".into()));
+    assert!(s.ui.get::<DataNavigator>(s.nav).unwrap().is_enabled(NavButton::Next));
+}

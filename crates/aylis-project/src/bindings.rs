@@ -1240,7 +1240,8 @@ fn generator(language: Language, m: &Model) -> Out {
 /// 40: a subpasta do form se repete no código em TypeScript, C#, Java, C++ e Pascal (o
 /// registro importa da subpasta, e os fontes de antes vão uma vez para ela); no Python de
 /// subpasta, o acesso tipado vem do pacote de cima (`from ..components`) (09/12).
-const GENERATOR_VERSION: u32 = 40;
+/// 41: `Gauge.decimals`, `Stepper.linear` e o `x`/`y` do `Joystick` só de leitura (10/12).
+const GENERATOR_VERSION: u32 = 41;
 
 /// Entre os pedaços de um arquivo (os laços do gerador), nos arquivos das linguagens que juntam.
 const SEP: &str = "\u{1e}\n";

@@ -40,6 +40,7 @@
   "SideSheet": { "size": [352, 260], "props": { "title": "Filtros", "open": true }, "children": [
     { "class": "CheckBox", "name": "chkFolha1", "text": "Só os ativos", "checked": true, "align": "top", "height": 32, "margins": [16, 8, 16, 0] },
     { "class": "CheckBox", "name": "chkFolha2", "text": "Com pedidos este mês", "align": "top", "height": 32, "margins": [16, 4, 16, 0] } ] },
+  "Waveform": { "size": [300, 36], "props": { "duration": 10, "position": 4, "peaks": "0.25;0.70;0.73;0.40;0.34;0.26;0.38;0.26;0.63;0.80;0.50;0.51;0.74;0.54;0.26;0.28;0.39;0.38;0.47;0.80;0.70;0.28;0.67;0.63;0.34;0.28;0.37;0.47;0.28;0.70;0.82;0.47;0.51;0.66;0.44;0.26;0.33;0.51;0.40;0.53;0.84;0.68;0.30;0.61;0.52;0.29;0.29;0.50" } },
   "SeekBar": { "size": [352, 60], "props": { "duration": 240, "position": 75, "buffered": 150, "show_time": true, "show_labels": true } },
   "AudioSpectrum": { "size": [320, 96], "props": { "bands": 32 } },
   "VideoScope": { "size": [320, 200], "props": { "kind": "waveform" } },

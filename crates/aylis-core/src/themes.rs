@@ -154,6 +154,8 @@ const DISABLED: f32 = 0.38;
 
 fn material3(dark: bool) -> Theme {
     let mut t = base(if dark { "Material 3 Dark" } else { "Material 3 Light" }, "Material 3", dark, Look::Material3);
+    // O desligado sem estilo próprio com a opacidade do Material 3, como os que têm.
+    t.disabled_opacity = Some(DISABLED);
     if dark {
         colors(&mut t, &[
             ("background", "#141218"), ("surface", "#1D1B20"), ("surface_2", "#2B2930"), ("text", "#E6E0E9"),

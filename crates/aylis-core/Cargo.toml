@@ -33,6 +33,10 @@ serde = { version = "1", optional = true }
 # língua. Não pesa no app: o `aylis-json` e o `aylis-project` já levam o mesmo crate.
 serde_json = "1"
 chrono = { version = "0.4", optional = true, default-features = false }
+# Os limites do caractere que se vê (o emoji de família, a bandeira, o acento combinado): o
+# Backspace e as setas dos campos de texto andam por eles. Pequeno, sem dependências, e já vinha
+# na árvore por outros crates.
+unicode-segmentation = "1"
 
 [dev-dependencies]
 # Os testes compilam com as features opcionais do `Date` ligadas (`tests/date_features.rs`).

@@ -36,7 +36,8 @@ pub struct RecordButton {
 impl Default for RecordButton {
     fn default() -> Self {
         let mut base = ControlBase::new(72.0, 72.0);
-        base.set_cursor(CursorShape::Pointer);
+        // Um botão: o Tab para nele, e Espaço ou Enter gravam e param.
+        base.set_cursor(CursorShape::Pointer).set_can_focus(true);
         Self { base, recording: false, paused: false, finalizing: false, countdown: 0, countdown_fraction: 1.0, glow: true, countdown_at: std::cell::Cell::new(0.0) }
     }
 }
@@ -80,7 +81,17 @@ impl Component for RecordButton {
     }
 
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        if event.key == aylis_core::Key::Enter && !event.repeat && !event.modifiers.ctrl && !event.modifiers.alt {
+            self.click(ctx);
+            ctx.set_handled();
+            return;
+        }
         crate::toggles::space_clicks(self, ctx, event);
+    }
+
+    /// O desligado tem desenho próprio (o anel cinza; gravando, continua vermelho).
+    fn paints_disabled(&self) -> bool {
+        true
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {

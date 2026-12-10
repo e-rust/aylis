@@ -270,6 +270,14 @@ pub struct DataMessage {
     pub event: DataEvent,
 }
 
+/// Mensagem entregue aos controles ligados a um `DataSource` quando ele é ligado, desligado
+/// ou troca de dataset: o `DataMessage` não chega (o dataset de antes não fala mais com
+/// eles), e o controle relê, ficando sem dados quando desligado.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SourceChanged {
+    pub source: ComponentId,
+}
+
 pub(crate) type DataSetHook = dyn FnMut(&mut Ui, ComponentId) -> Result<(), String>;
 pub(crate) type FetchHook = dyn FnMut(&mut Ui, ComponentId, usize);
 pub(crate) type ApplyHandler = dyn FnMut(&[Change]) -> Vec<ApplyResult>;
@@ -653,8 +661,11 @@ impl Component for ClientDataSet {
         }
         if self.needs_refilter && self.is_active() && REFILTER_PROPS.contains(&name) {
             let id = ctx.id;
+            // Uma vez só: o `data_set` refaz se ainda faltar (várias propriedades mudadas de
+            // uma vez, ou um filtro inválido, dão um refazer e um `on_error`, não um por
+            // propriedade).
             ctx.ui.poster().post(move |ui| {
-                let _ = crate::handle::data_set(ui, id).refilter();
+                crate::handle::data_set(ui, id);
             });
         }
     }
@@ -703,6 +714,15 @@ impl Component for DataSource {
         auto_edit: bool => "Data",
         enabled: bool => "Data";
         events: on_data_change: (), on_state_change: ()
+    }
+
+    /// Ligado, desligado ou com outro dataset: os controles ligados releem (o dataset só
+    /// avisa quem ainda está ligado a ele).
+    fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
+        if matches!(name, "enabled" | "data_set") {
+            let id = ctx.id;
+            ctx.ui.poster().post(move |ui| crate::binding::source_changed(ui, id));
+        }
     }
 
     fn notification(&mut self, freed: ComponentId) {

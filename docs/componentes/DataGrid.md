@@ -11,3 +11,12 @@ o `row_height` (a altura de todas as linhas).
 ```
 
 Vale nas 8 linguagens: o app só põe o número (ou o nome) e os bytes nos campos.
+
+### Excluir, Tab e a largura das colunas
+
+Ctrl+Delete exclui o registro atual depois de perguntar ("Excluir o registro atual?"); com
+`confirm_delete` desligado, exclui direto (o `before_delete` do dataset vale nos dois casos).
+No editor de célula, Tab na última coluna grava e passa para a primeira coluna da linha
+seguinte (Shift+Tab na primeira volta à última da anterior), como numa planilha. Arrastar a
+borda de um título dispara o `on_column_resized` com as colunas e as larguras, no mesmo formato
+de `columns` (o do `on_column_moved`): o app guarda o layout que a pessoa escolheu.

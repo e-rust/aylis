@@ -66,14 +66,16 @@ pub(crate) fn check_zip(bytes: &[u8], max: usize) -> Result<(), DocumentError> {
 /// `calamine` não aceita limite: o índice do ZIP é conferido antes (XLSX, XLSM, XLSB, ODS); o
 /// XLS antigo e o CSV, pelo tamanho do arquivo.
 pub fn read_workbook(bytes: &[u8], extension: &str, max: usize) -> Result<Workbook, DocumentError> {
-    let zipped = bytes.starts_with(b"PK");
+    let text = extension == "csv" || extension == "tsv";
+    // O CSV pode começar com "PK" (a coluna da chave primária): só o que não é texto é ZIP.
+    let zipped = !text && bytes.starts_with(b"PK");
     if zipped {
         check_zip(bytes, max)?;
     } else if bytes.len() > max {
         return Err(DocumentError::too_big());
     }
-    if extension == "csv" || extension == "tsv" {
-        return Ok(Workbook { sheets: vec![Sheet::from_text("CSV", parse_csv(&String::from_utf8_lossy(bytes)))], styles: Vec::new() });
+    if text {
+        return Ok(Workbook { sheets: vec![Sheet::from_text("CSV", parse_csv(&decode_text(bytes)))], styles: Vec::new() });
     }
     if zipped && matches!(extension, "xlsx" | "xlsm") {
         if let Ok(book) = calamine::Xlsx::new(Cursor::new(bytes)) {
@@ -447,10 +449,40 @@ pub fn excel_date(serial: f64) -> String {
     if minutes == 0 { format!("{d:02}/{m:02}/{y}") } else { format!("{d:02}/{m:02}/{y} {:02}:{:02}", minutes / 60, minutes % 60) }
 }
 
-/// CSV com `;`, `,` ou tabulação (a que aparecer mais na primeira linha), com aspas.
+/// O texto do CSV: sem o BOM, em UTF-8 ou, não sendo, em Latin-1 (o CSV do Excel em
+/// português, em Windows-1252, abre com os acentos).
+fn decode_text(bytes: &[u8]) -> String {
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    match std::str::from_utf8(bytes) {
+        Ok(text) => text.to_string(),
+        Err(_) => bytes.iter().map(|&b| char::from(b)).collect(),
+    }
+}
+
+/// O separador: o que mais aparece na primeira linha fora das aspas (`"Silva, João";30` é
+/// `;`); no empate, a ordem `;`, `,`, tabulação.
+fn guess_separator(text: &str) -> char {
+    let mut counts = [0usize; 3];
+    let mut quoted = false;
+    for c in text.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            '\n' if !quoted => break,
+            ';' if !quoted => counts[0] += 1,
+            ',' if !quoted => counts[1] += 1,
+            '\t' if !quoted => counts[2] += 1,
+            _ => {}
+        }
+    }
+    let best = (0..3).fold(0, |best, i| if counts[i] > counts[best] { i } else { best });
+    [';', ',', '\t'][best]
+}
+
+/// CSV com `;`, `,` ou tabulação (a que aparecer mais na primeira linha, fora das aspas), com
+/// aspas. Uma aspa que não fecha leva o resto do arquivo para a mesma célula, como fazem as
+/// planilhas, sem erro.
 pub fn parse_csv(text: &str) -> Vec<Vec<String>> {
-    let first = text.lines().next().unwrap_or("");
-    let sep = [';', ',', '\t'].into_iter().max_by_key(|s| first.matches(*s).count()).unwrap_or(',');
+    let sep = guess_separator(text);
     let mut rows = Vec::new();
     let mut row = Vec::new();
     let mut cell = String::new();

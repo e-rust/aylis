@@ -137,6 +137,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     text(&mut ui, seek, "markers", "120;505");
     let wave = new(&mut ui, "Waveform", form, x0, 600.0, 300.0, 34.0);
     ui.set_prop(wave, "position", 4.0)?;
+    text(&mut ui, wave, "peaks", "0.3;0.7;0.5;0.9;0.4;0.8;0.6;0.35;0.75;0.55;0.85;0.45;0.65;0.3;0.7;0.5;0.9;0.4;0.8;0.6;0.35;0.75;0.55;0.85");
     new(&mut ui, "ActivityIndicator", form, x0 + 380.0, 508.0, 36.0, 36.0);
 
     caption(&mut ui, form, "DirectionPad e Chart (rosca)", x0, 646.0);

@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 
 use aylis_core::platform::LocaleInfo;
 use aylis_core::{
-    Brush, Canvas, Color, Component, ControlBase, CursorShape, EventArgs, EventCtx, FontWeight, PaintCtx, Path, PointF, PointerEvent, PropEnum, RectF, Stroke, TextAlign,
-    TextStyle, WheelEvent, properties,
+    Brush, Canvas, Color, Component, ControlBase, CursorShape, EventArgs, EventCtx, FontWeight, Key, KeyEvent, PaintCtx, Path, PointF, PointerEvent, PropEnum, RectF,
+    Stroke, TextAlign, TextStyle, WheelEvent, properties,
 };
 
 use crate::leaf_control;
@@ -98,7 +98,7 @@ impl Component for KpiCard {
         previous: f64 => "Data",
         prefix: String => "Appearance",
         suffix: String => "Appearance",
-        decimals: u32 => "Appearance",
+        decimals: u32 [max(12.0)] => "Appearance",
         higher_is_better: bool => "Behavior",
         trend: String => "Data",
         subtitle: String => "Appearance"
@@ -204,6 +204,28 @@ impl Acc {
     }
 }
 
+/// O separador decimal de uma coluna de números escritos à mão: o que vem por último num valor
+/// com os dois (`1.234,56`, `1,234.56`); sem nenhum assim, a vírgula se algum valor tem só ela
+/// (`2,5`); senão, o ponto. Ler valor por valor fazia de `1.200` o 1,2 ao lado de `1.234,56`.
+fn decimal_separator_of<'a>(values: impl Iterator<Item = &'a str>) -> char {
+    let mut comma_only = false;
+    for v in values {
+        match (v.rfind('.'), v.rfind(',')) {
+            (Some(d), Some(c)) => return if c > d { ',' } else { '.' },
+            (None, Some(c)) if v.matches(',').count() == 1 && v.len() - c - 1 != 3 => comma_only = true,
+            _ => {}
+        }
+    }
+    if comma_only { ',' } else { '.' }
+}
+
+/// Um número escrito com o separador decimal `decimal` (o outro é o de milhar e sai).
+fn parse_number(text: &str, decimal: char) -> Option<f64> {
+    let thousands = if decimal == ',' { '.' } else { ',' };
+    let clean: String = text.chars().filter(|c| *c != thousands && !c.is_whitespace()).map(|c| if c == decimal { '.' } else { c }).collect();
+    clean.parse::<f64>().ok().filter(|v| v.is_finite())
+}
+
 /// O resultado da tabela dinâmica: rótulos das linhas e colunas e as células.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PivotResult {
@@ -239,7 +261,11 @@ pub struct PivotTable {
     pub totals: bool,
     result: PivotResult,
     hovered: Cell<Option<(usize, usize)>>,
+    /// A célula onde o dedo ou o mouse apertou: o clique vale nela (o toque não tem `hovered`).
+    pressed: Option<(usize, usize)>,
     offset: f32,
+    /// A rolagem das colunas (a primeira, com os rótulos das linhas, fica parada).
+    offset_x: f32,
     layout: Cell<(f32, f32, f32)>,
 }
 
@@ -256,9 +282,13 @@ impl Default for PivotTable {
             totals: true,
             result: PivotResult::default(),
             hovered: Cell::new(None),
+            pressed: None,
             offset: 0.0,
+            offset_x: 0.0,
             layout: Cell::new((0.0, 0.0, 0.0)),
         };
+        // O teclado: as setas andam pelas células, Enter clica, PgUp e PgDn rolam.
+        p.base.set_can_focus(true);
         p.sync("data");
         p
     }
@@ -291,15 +321,27 @@ impl PivotTable {
         let mut rows: BTreeMap<String, Acc> = BTreeMap::new();
         let mut cols: BTreeMap<String, Acc> = BTreeMap::new();
         let mut all = Acc::default();
-        for line in lines {
-            let f: Vec<&str> = line.split(';').map(str::trim).collect();
+        let records: Vec<Vec<&str>> = lines.map(|line| line.split(';').map(str::trim).collect()).collect();
+        let decimal = decimal_separator_of(records.iter().filter_map(|f| vi.and_then(|i| f.get(i)).copied()));
+        let mut invalid = 0usize;
+        for f in &records {
             let r = ri.and_then(|i| f.get(i)).copied().unwrap_or("").to_string();
             let c = ci.and_then(|i| f.get(i)).copied().unwrap_or("").to_string();
-            let v = vi.and_then(|i| f.get(i)).and_then(|v| v.replace(',', ".").parse::<f64>().ok()).unwrap_or(if vi.is_none() { 1.0 } else { 0.0 });
+            let v = match vi.and_then(|i| f.get(i)) {
+                None if vi.is_none() => 1.0,
+                None => 0.0,
+                Some(text) => parse_number(text, decimal).unwrap_or_else(|| {
+                    invalid += usize::from(!text.is_empty());
+                    0.0
+                }),
+            };
             cells.entry((r.clone(), c.clone())).or_default().add(v);
             rows.entry(r).or_default().add(v);
             cols.entry(c).or_default().add(v);
             all.add(v);
+        }
+        if invalid > 0 {
+            aylis_core::stderr_line!("aylis: PivotTable com {invalid} valor(es) de `{values_field}` que não são números (contados como 0)");
         }
         let row_keys: Vec<String> = rows.keys().cloned().collect();
         let col_keys: Vec<String> = cols.keys().cloned().collect();
@@ -322,13 +364,41 @@ impl PivotTable {
     fn cell_at(&self, p: PointF) -> Option<(usize, usize)> {
         let (first_w, col_w, row_h) = self.layout.get();
         let r = self.base.bounds();
-        let (x, y) = (p.x, p.y + self.offset);
-        if x < first_w || y < row_h || col_w <= 0.0 {
+        if p.x < first_w || p.y < row_h || col_w <= 0.0 {
             return None;
         }
+        let (x, y) = (p.x + self.offset_x, p.y + self.offset);
         let (row, col) = (((y - row_h) / row_h) as usize, ((x - first_w) / col_w) as usize);
         let _ = r;
         (row < self.result.rows.len() && col < self.result.columns.len()).then_some((row, col))
+    }
+
+    /// Até onde as linhas e as colunas rolam.
+    fn max_offsets(&self) -> (f32, f32) {
+        let (first_w, col_w, row_h) = self.layout.get();
+        let b = self.base.bounds();
+        let rows = row_h * (self.result.rows.len() + 1 + usize::from(self.totals)) as f32;
+        let cols = first_w + col_w * (self.result.columns.len() + usize::from(self.totals)) as f32;
+        ((cols - b.width).max(0.0), (rows - b.height).max(0.0))
+    }
+
+    /// Rola até a célula aparecer inteira (o teclado).
+    fn reveal(&mut self, (row, col): (usize, usize)) {
+        let (first_w, col_w, row_h) = self.layout.get();
+        let b = self.base.bounds();
+        let (top, left) = (row_h * row as f32, col_w * col as f32);
+        let (view_h, view_w) = ((b.height - row_h).max(row_h), (b.width - first_w).max(col_w));
+        self.offset = self.offset.min(top).max(top + row_h - view_h);
+        self.offset_x = self.offset_x.min(left).max(left + col_w - view_w);
+        let (mx, my) = self.max_offsets();
+        self.offset = self.offset.clamp(0.0, my);
+        self.offset_x = self.offset_x.clamp(0.0, mx);
+    }
+
+    fn fire_cell(&self, ctx: &mut EventCtx<'_>, (r, c): (usize, usize)) {
+        if let (Some(row), Some(col)) = (self.result.rows.get(r), self.result.columns.get(c)) {
+            ctx.fire("on_cell_click", EventArgs::Text(format!("{row}\t{col}")));
+        }
     }
 }
 
@@ -360,23 +430,69 @@ impl Component for PivotTable {
         ctx.repaint();
     }
 
-    fn click(&mut self, ctx: &mut EventCtx<'_>) {
-        if let Some((r, c)) = self.hovered.get() {
-            let text = format!("{}\t{}", self.result.rows[r], self.result.columns[c]);
-            ctx.fire("on_cell_click", EventArgs::Text(text));
+    fn pointer_down(&mut self, _ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        self.pressed = self.cell_at(event.position);
+    }
+
+    fn pointer_up(&mut self, _ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        // Apertou numa célula e soltou noutra: não é clique em nenhuma.
+        if self.cell_at(event.position) != self.pressed {
+            self.pressed = None;
         }
     }
 
+    /// A célula de onde o clique começou (no toque não há `hovered` antes).
+    fn click(&mut self, ctx: &mut EventCtx<'_>) {
+        if let Some(cell) = self.pressed.take() {
+            self.fire_cell(ctx, cell);
+        }
+    }
+
+    /// A roda rola as linhas; com Shift (ou a roda de lado), as colunas.
     fn wheel(&mut self, ctx: &mut EventCtx<'_>, event: &WheelEvent) {
-        let (_, _, row_h) = self.layout.get();
-        let content = row_h * (self.result.rows.len() + 1 + usize::from(self.totals)) as f32;
-        let max = (content - self.base.height()).max(0.0);
-        let next = (self.offset - event.delta.y).clamp(0.0, max);
-        if (next - self.offset).abs() > 0.1 {
-            self.offset = next;
+        let (max_x, max_y) = self.max_offsets();
+        let (dx, dy) = if event.modifiers.shift && event.delta.x == 0.0 { (event.delta.y, 0.0) } else { (event.delta.x, event.delta.y) };
+        let (nx, ny) = ((self.offset_x - dx).clamp(0.0, max_x), (self.offset - dy).clamp(0.0, max_y));
+        if (nx - self.offset_x).abs() > 0.1 || (ny - self.offset).abs() > 0.1 {
+            (self.offset_x, self.offset) = (nx, ny);
             ctx.set_handled();
             ctx.repaint();
         }
+    }
+
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        let (rows, cols) = (self.result.rows.len(), self.result.columns.len());
+        if rows == 0 || cols == 0 {
+            return;
+        }
+        let (_, _, row_h) = self.layout.get();
+        let page = ((self.base.height() / row_h.max(1.0)) as usize).saturating_sub(2).max(1);
+        let (r, c) = self.hovered.get().unwrap_or((0, 0));
+        let next = match event.key {
+            Key::Enter | Key::Space => {
+                if let Some(cell) = self.hovered.get() {
+                    self.fire_cell(ctx, cell);
+                    ctx.set_handled();
+                }
+                return;
+            }
+            _ if self.hovered.get().is_none() && matches!(event.key, Key::Left | Key::Right | Key::Up | Key::Down) => (0, 0),
+            Key::Left => (r, c.saturating_sub(1)),
+            Key::Right => (r, (c + 1).min(cols - 1)),
+            Key::Up => (r.saturating_sub(1), c),
+            Key::Down => ((r + 1).min(rows - 1), c),
+            Key::PageUp => (r.saturating_sub(page), c),
+            Key::PageDown => ((r + page).min(rows - 1), c),
+            Key::Home if event.modifiers.ctrl => (0, 0),
+            Key::End if event.modifiers.ctrl => (rows - 1, cols - 1),
+            Key::Home => (r, 0),
+            Key::End => (r, cols - 1),
+            _ => return,
+        };
+        self.hovered.set(Some(next));
+        self.reveal(next);
+        ctx.repaint();
+        ctx.set_handled();
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
@@ -412,12 +528,14 @@ impl Component for PivotTable {
             if total_row {
                 canvas.fill_rect(RectF::new(r.x, y, r.width, row_h), 0.0, &Brush::Solid(ctx.theme.color("primary").with_opacity(0.08)));
             }
-            let label = if total_row { "Total".to_string() } else { res.rows[i].clone() };
-            let mut l = bold.clone();
-            l.h_align = TextAlign::Leading;
-            canvas.draw_text(&label, RectF::new(r.x + 12.0, y, first_w - 16.0, row_h), &l);
+            let label = if total_row { aylis_core::messages::t("Total") } else { res.rows[i].clone() };
+            canvas.save();
+            canvas.clip_rect(RectF::new(r.x + first_w, r.y, (r.width - first_w).max(0.0), r.height));
             for j in 0..cols {
-                let x = r.x + first_w + col_w * j as f32;
+                let x = r.x + first_w + col_w * j as f32 - self.offset_x;
+                if x + col_w < r.x + first_w || x > r.right() {
+                    continue;
+                }
                 let total_col = j == res.columns.len();
                 let value = match (total_row, total_col) {
                     (true, true) => Some(res.total),
@@ -433,6 +551,11 @@ impl Component for PivotTable {
                     canvas.draw_text(&fmt(v), RectF::new(x, y, col_w - 12.0, row_h), style);
                 }
             }
+            canvas.restore();
+            // A primeira coluna fica parada por cima das que rolam.
+            let mut l = bold.clone();
+            l.h_align = TextAlign::Leading;
+            canvas.draw_text(&label, RectF::new(r.x + 12.0, y, first_w - 16.0, row_h), &l);
             canvas.draw_line(PointF::new(r.x, y + row_h - 0.5), PointF::new(r.right(), y + row_h - 0.5), &line);
         }
         // Cabeçalho fixo.
@@ -443,11 +566,17 @@ impl Component for PivotTable {
         let mut c = small(ctx);
         c.h_align = TextAlign::Leading;
         canvas.draw_text(&corner, RectF::new(r.x + 12.0, r.y, first_w - 16.0, row_h), &c);
+        canvas.save();
+        canvas.clip_rect(RectF::new(r.x + first_w, r.y, (r.width - first_w).max(0.0), row_h));
         for j in 0..cols {
-            let label = res.columns.get(j).cloned().unwrap_or_else(|| "Total".into());
-            canvas.draw_text(&label, RectF::new(r.x + first_w + col_w * j as f32, r.y, col_w - 12.0, row_h), &head);
+            let label = res.columns.get(j).cloned().unwrap_or_else(|| aylis_core::messages::t("Total"));
+            canvas.draw_text(&label, RectF::new(r.x + first_w + col_w * j as f32 - self.offset_x, r.y, col_w - 12.0, row_h), &head);
         }
+        canvas.restore();
         canvas.draw_line(PointF::new(r.x, r.y + row_h - 0.5), PointF::new(r.right(), r.y + row_h - 0.5), &line);
+        if ctx.state.focused {
+            canvas.stroke_rect(r, 10.0, &Stroke::new(ctx.theme.color("focus_ring"), 2.0));
+        }
         canvas.restore();
     }
 }
@@ -470,6 +599,8 @@ pub struct Slicer {
     rects: RefCell<Vec<RectF>>,
     clear_rect: Cell<Option<RectF>>,
     pressed: Option<PointF>,
+    /// O item do teclado (as setas andam, Espaço e Enter marcam).
+    cursor: Option<usize>,
 }
 
 impl Default for Slicer {
@@ -485,11 +616,39 @@ impl Default for Slicer {
             rects: RefCell::default(),
             clear_rect: Cell::new(None),
             pressed: None,
+            cursor: None,
         }
+        .focusable()
     }
 }
 
 impl Slicer {
+    fn focusable(mut self) -> Self {
+        self.base.set_can_focus(true);
+        self
+    }
+
+    /// Marca ou desmarca `item` (sem diferenciar maiúsculas, como o [`accepts`](Self::accepts)).
+    fn toggle(&mut self, item: &str) {
+        let mut chosen: Vec<String> = self.chosen().into_iter().map(str::to_string).collect();
+        if let Some(k) = chosen.iter().position(|c| c.eq_ignore_ascii_case(item)) {
+            chosen.remove(k);
+        } else if self.multi {
+            chosen.push(item.to_string());
+        } else {
+            chosen = vec![item.to_string()];
+        }
+        self.selected = chosen.join(";");
+    }
+
+    /// O que está sob `p` na última pintura: o "Limpar" (`None` dentro) ou um item.
+    fn hit(&self, p: PointF) -> Option<Option<usize>> {
+        if self.clear_rect.get().is_some_and(|r| r.contains(p)) {
+            return Some(None);
+        }
+        self.rects.borrow().iter().position(|r| r.contains(p)).map(Some)
+    }
+
     fn items(&self) -> Vec<&str> {
         self.items.split(';').map(str::trim).filter(|s| !s.is_empty()).collect()
     }
@@ -525,26 +684,59 @@ impl Component for Slicer {
         self.pressed = Some(event.position);
     }
 
+    fn pointer_up(&mut self, _ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        // Apertou num item e soltou noutro: não marca nenhum.
+        if self.pressed.is_some_and(|p| self.hit(p) != self.hit(event.position)) {
+            self.pressed = None;
+        }
+    }
+
     fn click(&mut self, ctx: &mut EventCtx<'_>) {
         let Some(p) = self.pressed.take() else { return };
-        if self.clear_rect.get().is_some_and(|r| r.contains(p)) {
-            self.selected.clear();
-        } else {
-            let hit = self.rects.borrow().iter().position(|r| r.contains(p));
-            let Some(i) = hit else { return };
-            let item = self.items()[i].to_string();
-            let mut chosen: Vec<String> = self.chosen().into_iter().map(str::to_string).collect();
-            if let Some(k) = chosen.iter().position(|c| *c == item) {
-                chosen.remove(k);
-            } else if self.multi {
-                chosen.push(item);
-            } else {
-                chosen = vec![item];
+        let before = self.selected.clone();
+        match self.hit(p) {
+            Some(None) => self.selected.clear(),
+            Some(Some(i)) => {
+                // Os retângulos são da última pintura: o código pode ter tirado o item depois dela.
+                let Some(item) = self.items().get(i).map(|s| s.to_string()) else { return };
+                self.cursor = Some(i);
+                self.toggle(&item);
             }
-            self.selected = chosen.join(";");
+            None => return,
         }
-        ctx.fire("on_change", EventArgs::Text(self.selected.clone()));
+        if self.selected != before {
+            ctx.fire("on_change", EventArgs::Text(self.selected.clone()));
+        }
         ctx.repaint();
+    }
+
+    /// ← → Home End andam pelos itens; Espaço e Enter marcam ou desmarcam; Delete limpa.
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        let n = self.items().len();
+        if n == 0 {
+            return;
+        }
+        let at = self.cursor.filter(|i| *i < n);
+        let before = self.selected.clone();
+        match event.key {
+            Key::Left | Key::Up => self.cursor = Some(at.map_or(n - 1, |i| i.saturating_sub(1))),
+            Key::Right | Key::Down => self.cursor = Some(at.map_or(0, |i| (i + 1).min(n - 1))),
+            Key::Home => self.cursor = Some(0),
+            Key::End => self.cursor = Some(n - 1),
+            Key::Space | Key::Enter => {
+                let i = at.unwrap_or(0);
+                self.cursor = Some(i);
+                let item = self.items()[i].to_string();
+                self.toggle(&item);
+            }
+            Key::Delete | Key::Backspace => self.selected.clear(),
+            _ => return,
+        }
+        if self.selected != before {
+            ctx.fire("on_change", EventArgs::Text(self.selected.clone()));
+        }
+        ctx.repaint();
+        ctx.set_handled();
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
@@ -560,7 +752,7 @@ impl Component for Slicer {
             c.color = ctx.theme.color("primary");
             c.h_align = TextAlign::Trailing;
             let rect = RectF::new(r.right() - 80.0, r.y + 8.0, 68.0, 18.0);
-            canvas.draw_text("Limpar", rect, &c);
+            canvas.draw_text(&aylis_core::messages::t("Limpar"), rect, &c);
             self.clear_rect.set(Some(rect));
         }
         let mut label = ctx.text_style();
@@ -582,6 +774,9 @@ impl Component for Slicer {
             let mut l = label.clone();
             l.color = fg;
             canvas.draw_text(item, rect, &l);
+            if ctx.state.focused && self.cursor.unwrap_or(0) == rects.len() {
+                canvas.stroke_rect(rect.inflate(2.0), h / 2.0 + 2.0, &Stroke::new(ctx.theme.color("focus_ring"), 2.0));
+            }
             rects.push(rect);
             x += w + 6.0;
         }
@@ -729,6 +924,16 @@ impl Component for ChoroplethMap {
         high_color: Option<Color> => "Appearance",
         decimals: u32 => "Appearance";
         events: on_region_click: String
+    }
+
+    /// Outro GeoJSON (ou outro nome de região): lê de novo. A chave do cache era o tamanho do
+    /// texto, e um GeoJSON trocado por outro do mesmo tamanho ficava com as regiões antigas.
+    fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
+        if matches!(name, "geojson" | "name_property") {
+            *self.regions.borrow_mut() = None;
+            self.hovered.set(None);
+            ctx.repaint();
+        }
     }
 
     fn pointer_move(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {

@@ -61,7 +61,8 @@ pub(crate) fn answer(ui: &mut Ui, mix: &BTreeMap<String, String>, command: &Valu
             ui.request_close();
             Ok(Value::Null)
         }
-        _ => aylis_remote::execute(ui, command),
+        // A IDE olha de fora: a senha sai mascarada (o Inspetor, o `app_command` do MCP).
+        _ => aylis_remote::execute_outside(ui, command),
     };
     match result {
         Ok(v) => json!({ "id": id, "ok": v }),

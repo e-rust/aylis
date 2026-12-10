@@ -360,7 +360,8 @@ impl ComboBox {
     /// A próxima opção ligada a partir de `from`, andando `step` (±1); nenhuma: `None`.
     fn next_enabled(&self, from: i64, step: i64) -> Option<usize> {
         let count = self.item_list().len() as i64;
-        let mut i = from + step;
+        // Saturada: o `item_index` gravado pelo código pode ser enorme.
+        let mut i = from.saturating_add(step);
         while (0..count).contains(&i) {
             if self.item_enabled(i as usize) {
                 return Some(i as usize);
@@ -509,13 +510,13 @@ impl ComboBox {
         // A altura: com a pesquisa, a da lista inteira (com as cabeças dos grupos).
         let size_rows = if search { self.rows_of(&(0..self.item_list().len()).collect::<Vec<_>>()).len().max(1) } else { count };
         let extra = if search { SEARCH_ROW } else { 0.0 };
-        let root = ctx.ui.root_of(ctx.id);
         let rect = ctx.ui.to_form(ctx.id, self.base.bounds());
-        // O form ou, com ele em vários monitores, o pedaço em que a lista abre.
-        let area = ctx.ui.popup_area(root, PointF::new(rect.x + rect.width / 2.0, rect.y + rect.height / 2.0));
+        // O serviço de popup: embaixo, se couber; senão em cima; senão do lado com mais lugar,
+        // com as linhas que couberem (ao menos uma), sem sair do form (ou do pedaço dele num
+        // monitor).
         let wanted = size_rows.min(self.drop_down_count.max(1) as usize);
-        let (top, visible) = drop_place(rect.offset(0.0, -area.y), area.height, wanted, extra);
-        let top = top + area.y;
+        let width = self.list_width(ctx.ui, ctx.id, rect.width);
+        let (left, top, width, visible) = drop_place(ctx.ui, ctx.id, rect, width, wanted, extra);
         let height = popup_height(visible) + extra;
         let first = hovered.or(selected).unwrap_or(0).saturating_sub(visible - 1);
         if let Some(id) = self.popup.filter(|&p| ctx.ui.contains(p)) {
@@ -528,7 +529,7 @@ impl ComboBox {
                 p.query = query;
             }
             if let Some(cb) = ctx.ui.control_mut(id) {
-                cb.set_rect(rect.x, top, rect.width, height);
+                cb.set_rect(left, top, width, height);
             }
             ctx.ui.damage(id);
             ctx.repaint();
@@ -543,7 +544,7 @@ impl ComboBox {
         let bar = theme.scroll_bar(own_bar.as_deref(), false).width.unwrap_or(BAR);
         let invite = if self.search_placeholder.is_empty() { aylis_core::messages::t(SEARCH_PLACEHOLDER) } else { ctx.ui.tr(&self.search_placeholder).to_string() };
         let popup = ComboPopup {
-            base: ControlBase::new(rect.width, height),
+            base: ControlBase::new(width, height),
             owner: ctx.id,
             items: rows,
             selected,
@@ -560,13 +561,21 @@ impl ComboBox {
             search,
             invite,
         };
-        let id = ctx.ui.add(popup, root);
-        if let Some(cb) = ctx.ui.control_mut(id) {
-            cb.set_rect(rect.x, top, rect.width, height);
-        }
-        ctx.ui.follow(id, ctx.id);
+        // O Esc e as setas ficam com o ComboBox (que tem o foco); o clique fora e o ComboBox
+        // liberado, escondido ou desligado fecham pelo núcleo.
+        let id = ctx.ui.open_popup_at(ctx.id, popup, RectF::new(left, top, width, height), aylis_core::PopupOptions::default());
         self.popup = Some(id);
         ctx.repaint();
+    }
+
+    /// A largura da lista: a do campo ou, com uma opção mais comprida, a dela (o recuo, a
+    /// margem e a barra), para a opção não sair cortada. Mede só as primeiras
+    /// [`MEASURED_ITEMS`] (abrir não fica caro numa lista enorme).
+    fn list_width(&self, ui: &aylis_core::Ui, id: ComponentId, field: f32) -> f32 {
+        let style = aylis_core::TextStyle { font: ui.font_of(id), ..Default::default() };
+        let indent = if self.groups.trim().is_empty() { 10.0 } else { 18.0 };
+        let widest = self.item_list().iter().take(MEASURED_ITEMS).map(|t| ui.measure_text(t, &style).width).fold(0.0f32, f32::max);
+        field.max((widest + indent + 10.0 + 4.0 + BAR + 4.0).ceil())
     }
 
     fn open(&mut self, ctx: &mut EventCtx<'_>) {
@@ -585,7 +594,7 @@ impl ComboBox {
         self.query.clear();
         self.space_opened = false;
         if let Some(popup) = self.popup.take() {
-            ctx.ui.free(popup);
+            ctx.ui.close_popup(popup);
             ctx.repaint();
         }
     }
@@ -751,6 +760,15 @@ impl ComboBox {
                 }
             }
             Key::F(4) | Key::Escape => self.close(ctx),
+            // O Tab aceita a opção marcada (quem digitou e viu a marcada espera que ela fique) e
+            // continua: o foco passa adiante.
+            Key::Tab => {
+                if let Some(i) = self.marked(ctx) {
+                    self.choose(ctx, i);
+                }
+                self.close(ctx);
+                return false;
+            }
             // O Espaço é texto (separa as palavras): vem pelo `text_input`.
             Key::Space => {
                 self.space_opened = false;
@@ -1092,25 +1110,23 @@ fn popup_height(rows: usize) -> f32 {
     ROW * rows as f32 + 4.0
 }
 
-/// Onde a lista abre (o topo, no form) e quantas linhas mostra, para um ComboBox em `rect`
-/// (no form) num form de altura `form_height`, querendo `wanted` linhas mais `extra` de altura
-/// (a linha da pesquisa): embaixo, se couber; senão em cima, se couber; senão do lado com mais
-/// lugar, com as linhas que couberem (ao menos uma).
-fn drop_place(rect: RectF, form_height: f32, wanted: usize, extra: f32) -> (f32, usize) {
-    let below = form_height - rect.bottom() - 2.0 - EDGE;
-    let above = rect.y - 2.0 - EDGE;
+/// Quantas opções o ComboBox mede para alargar a lista (veja `ComboBox::list_width`).
+const MEASURED_ITEMS: usize = 1000;
+
+/// Onde a lista abre (a esquerda e o topo, no form), com que largura e quantas linhas mostra,
+/// para um ComboBox `owner` em `rect` (no form), querendo `width` de largura e `wanted` linhas
+/// mais `extra` de altura (a linha da pesquisa): o
+/// [`Ui::place_popup`](aylis_core::Ui::place_popup) com a lista que encolhe até uma linha (e,
+/// na largura, até a do campo), e a altura arredondada em linhas inteiras (encostada no campo).
+fn drop_place(ui: &aylis_core::Ui, owner: ComponentId, rect: RectF, width: f32, wanted: usize, extra: f32) -> (f32, f32, f32, usize) {
     let height = popup_height(wanted) + extra;
-    let fit = |room: f32| (((room - extra - 4.0) / ROW).floor().max(1.0) as usize).min(wanted);
-    if height <= below {
-        (rect.bottom() + 2.0, wanted)
-    } else if height <= above {
-        (rect.y - height - 2.0, wanted)
-    } else if below >= above {
-        (rect.bottom() + 2.0, fit(below))
-    } else {
-        let rows = fit(above);
-        (rect.y - popup_height(rows) - extra - 2.0, rows)
-    }
+    let placement = aylis_core::PopupPlacement::default().gap(2.0).margin(EDGE).shrink(popup_height(1) + extra).narrow(rect.width);
+    let placed = ui.place_popup(owner, rect, aylis_core::SizeF::new(width, height), &placement);
+    let rows = (((placed.rect.height - extra - 4.0) / ROW).floor().max(1.0) as usize).min(wanted);
+    let h = popup_height(rows) + extra;
+    // Do lado de cima, a ponta de baixo fica encostada no campo (ou onde a área deixou).
+    let top = if placed.side == aylis_core::PopupSide::Above { placed.rect.bottom() - h } else { placed.rect.y };
+    (placed.rect.x, top, placed.rect.width, rows)
 }
 
 /// Uma linha da lista aberta: uma opção (com o índice dela) ou a cabeça de um grupo.
@@ -1348,6 +1364,10 @@ impl Component for ComboPopup {
 
     fn wheel(&mut self, ctx: &mut EventCtx<'_>, event: &aylis_core::WheelEvent) {
         let max = self.max_first();
+        // A roda de lado (touchpad, roda inclinável) não mexe na lista.
+        if !event.touch && (event.delta.y == 0.0 || event.delta.x.abs() > event.delta.y.abs()) {
+            return;
+        }
         // Dedo: a lista anda junto (uma linha a cada ROW); roda: uma linha por passo.
         let step = if event.touch {
             self.touch_rest -= event.delta.y;

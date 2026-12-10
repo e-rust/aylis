@@ -333,7 +333,14 @@ impl Ui {
     /// J09).
     pub fn open_popups(&self, form: ComponentId) -> Vec<ComponentId> {
         let root = self.root_of(form);
-        self.children(root).iter().copied().filter(|&c| self.component(c).and_then(|c| c.popup()).is_some_and(|p| p.closes_on_outside_press() || p.dies_with().is_some())).collect()
+        let mut out: Vec<ComponentId> = self.children(root).iter().copied().filter(|&c| self.component(c).and_then(|c| c.popup()).is_some_and(|p| p.closes_on_outside_press() || p.dies_with().is_some())).collect();
+        // As do serviço de popup que se mostram no lugar (um Popover, a paleta, uma folha).
+        for (p, _, _) in self.service_popups(root) {
+            if !out.contains(&p) && self.cb(p).is_none_or(|cb| cb.visible()) {
+                out.push(p);
+            }
+        }
+        out
     }
 
     // =====================================================================
@@ -698,11 +705,18 @@ impl Ui {
     }
 
     pub(crate) fn deliver(&mut self, id: ComponentId, f: impl FnOnce(&mut dyn Component, &mut EventCtx<'_>)) -> bool {
-        self.with_component(id, |c, ctx| {
-            f(c, ctx);
-            ctx.handled()
-        })
-        .unwrap_or(false)
+        let handled = self
+            .with_component(id, |c, ctx| {
+                f(c, ctx);
+                ctx.handled()
+            })
+            .unwrap_or(false);
+        // O evento pode ter ligado ou desligado um timer (segurar o botão do UpDown repete):
+        // o agendamento acompanha já (a plataforma dorme até o próximo timer que conhece).
+        if self.component(id).is_some_and(|c| c.timed().is_some()) {
+            self.sync_timer(id);
+        }
+        handled
     }
 
     fn set_state_flag(&mut self, id: ComponentId, trigger: Trigger, value: bool) {
@@ -1003,11 +1017,12 @@ impl Ui {
         }
     }
 
-    /// As camadas do form que fecham com o mouse apertado fora
-    /// ([`Component::closes_on_outside_press`]): sai a que não contém o ponto e cujo dono
-    /// também não. O dono repinta (a seta do ComboBox volta). O clique segue para quem está
-    /// embaixo (outro ComboBox abre a lista dele). A camada com o foco o perde antes de sair:
-    /// quem grava ao sair (o campo de renomear do MediaCard) grava.
+    /// As camadas do form que fecham com o mouse apertado fora (as do serviço de popup,
+    /// [`Ui::open_popup`], e as que dizem [`Component::closes_on_outside_press`]): sai a que não
+    /// contém o ponto e cujo dono também não. O dono repinta (a seta do ComboBox volta). O
+    /// clique segue para quem está embaixo (outro ComboBox abre a lista dele). A camada com o
+    /// foco o perde antes de sair: quem grava ao sair (o campo de renomear do MediaCard) grava,
+    /// e o clique decide quem fica com ele.
     fn dismiss_popups(&mut self, root: ComponentId, hit: Option<ComponentId>) {
         // O ponto caiu em `area` ou num descendente dela.
         let inside = |ui: &Ui, area: ComponentId| {
@@ -1020,14 +1035,24 @@ impl Ui {
             }
             false
         };
-        let doomed: Vec<(ComponentId, Option<ComponentId>)> = self
+        let mut candidates: Vec<(ComponentId, Option<ComponentId>)> = self
             .children(root)
             .iter()
-            .filter(|&&c| self.cb(c).is_none_or(|cb| cb.visible()))
             .filter_map(|&c| self.component(c).and_then(|c| c.popup()).filter(|p| p.closes_on_outside_press()).map(|p| (c, p.dies_with())))
-            .filter(|&(popup, owner)| !inside(self, popup) && !owner.is_some_and(|o| inside(self, o)))
             .collect();
-        for (popup, owner) in doomed {
+        for (p, owner, options) in self.service_popups(root) {
+            candidates.retain(|&(c, _)| c != p);
+            if options.outside_press {
+                candidates.push((p, owner));
+            }
+        }
+        let doomed: Vec<ComponentId> = candidates
+            .into_iter()
+            .filter(|&(c, _)| self.cb(c).is_none_or(|cb| cb.visible()))
+            .filter(|&(popup, owner)| !inside(self, popup) && !owner.is_some_and(|o| inside(self, o)))
+            .map(|(c, _)| c)
+            .collect();
+        for popup in doomed {
             let mut focused = self.input_state(root).focused;
             while let Some(f) = focused.filter(|&f| f != popup) {
                 focused = self.parent(f);
@@ -1035,13 +1060,7 @@ impl Ui {
             if focused.is_some() {
                 self.clear_focus(root);
             }
-            let kept = self.with_component(popup, |c, ctx| c.popup_mut().is_some_and(|p| p.dismissed(ctx))).unwrap_or(false);
-            if !kept {
-                self.free(popup);
-            }
-            if let Some(owner) = owner.filter(|&o| self.contains(o)) {
-                self.damage(owner);
-            }
+            self.close_popup(popup);
         }
     }
 
@@ -1679,6 +1698,10 @@ impl Ui {
         state.touch = None;
         if let Some(captured) = self.input_state(root).captured.take() {
             self.set_state_flag(captured, Trigger::Pressed, false);
+            // Não vem `pointer_up`: o dono termina o arraste que guardava (N2 da auditoria).
+            if self.contains(captured) {
+                self.deliver(captured, |c, ctx| c.pointer_cancel(ctx));
+            }
         }
         self.set_hover(root, None);
     }
@@ -2147,6 +2170,54 @@ impl Ui {
         self.set_state_flag(id, Trigger::Focused, true);
         self.fire(id, "on_enter", &EventArgs::None);
         self.deliver(id, |c, ctx| c.focus_enter(ctx));
+        // O Popover aberto com o foco fecha quando o foco sai dele (o serviço de popup).
+        self.close_popups_left_by_focus(root, id);
+        // O campo que recebe o foco (pelo Tab, pelo código) aparece: as caixas que rolam em
+        // volta dele andam o mínimo, como em todo sistema.
+        if self.focused(root) == Some(id) {
+            self.reveal_in_boxes(id);
+        }
+        true
+    }
+
+    /// O controle com o foco (`from`) deixou de aceitar o foco (desligado, escondido, ou um pai
+    /// dele): o foco vai para o próximo focável na ordem do Tab, dando a volta; sem nenhum, sai.
+    pub(crate) fn pass_focus_on(&mut self, root: ComponentId, from: ComponentId) {
+        let mut order = self.tab_order(root);
+        match self.inner_modal_scope(root) {
+            Some(modal) => order.retain(|&c| self.is_ancestor(modal, c)),
+            None => order.retain(|&c| !self.blocked_by_inner_modal(c)),
+        }
+        order.retain(|&c| c != from);
+        // A posição de cada um na árvore: o próximo é o primeiro da ordem depois de `from`.
+        let mut tree = Vec::new();
+        self.collect_tree(root, &mut tree);
+        let index: std::collections::HashMap<ComponentId, usize> = tree.iter().enumerate().map(|(i, &c)| (c, i)).collect();
+        let at = |id: ComponentId| index.get(&id).copied();
+        let from_at = at(from);
+        let next = order.iter().copied().find(|&c| at(c) > from_at).or_else(|| order.first().copied());
+        match next {
+            Some(n) if self.set_focus(n) => {}
+            _ => self.clear_focus(root),
+        }
+    }
+
+    fn collect_tree(&self, id: ComponentId, out: &mut Vec<ComponentId>) {
+        out.push(id);
+        for &c in self.children(id) {
+            self.collect_tree(c, out);
+        }
+    }
+
+    /// O controle com o foco do form foi desligado ou escondido por um caminho que não avisa
+    /// (direto no `ControlBase`, ou um pai trocado): o foco passa adiante e a tecla que chegou
+    /// é engolida (não vai para o desligado, e nem cai no próximo, que o usuário não escolheu).
+    fn focus_went_unusable(&mut self, root: ComponentId) -> bool {
+        let Some(focused) = self.focused(root) else { return false };
+        if focused == root || self.is_effectively_enabled(focused) {
+            return false;
+        }
+        self.pass_focus_on(root, focused);
         true
     }
 
@@ -2171,7 +2242,8 @@ impl Ui {
         if order.is_empty() {
             return false;
         }
-        let current = self.focused(root).and_then(|f| order.iter().position(|&c| c == f));
+        // O foco num rádio do grupo conta como o do grupo (quem o representa no Tab).
+        let current = self.focused(root).map(|f| self.tab_leader(f)).and_then(|f| order.iter().position(|&c| c == f));
         let next = match (current, forward) {
             (None, true) => 0,
             (None, false) => order.len() - 1,
@@ -2204,12 +2276,18 @@ impl Ui {
         order
     }
 
+    /// Quem representa `id` na ordem do Tab ([`Component::tab_group_leader`]): o próprio, fora
+    /// de um grupo que o Tab atravessa de uma vez.
+    fn tab_leader(&self, id: ComponentId) -> ComponentId {
+        self.component(id).and_then(|c| c.tab_group_leader(self, id)).filter(|&l| self.contains(l)).unwrap_or(id)
+    }
+
     fn collect_tab_order(&self, id: ComponentId, out: &mut Vec<ComponentId>) {
         let Some(cb) = self.cb(id) else { return };
         if !cb.visible() || !cb.enabled() {
             return;
         }
-        if cb.can_focus() && cb.tab_stop() {
+        if cb.can_focus() && cb.tab_stop() && self.tab_leader(id) == id {
             out.push(id);
         }
         for &c in self.children(id) {
@@ -2234,6 +2312,9 @@ impl Ui {
         }
         // Uma tecla anterior espera a resposta do backend: esta vai para a fila, em ordem.
         if self.hold_input(root, crate::keyflow::Held::Down(event)) {
+            return;
+        }
+        if self.focus_went_unusable(root) {
             return;
         }
         if event.key == Key::Escape && self.cancel_drag(root) {
@@ -2287,6 +2368,13 @@ impl Ui {
 
     /// O componente trata a tecla (o `key_down` dele)?
     pub(crate) fn deliver_key_down(&mut self, id: ComponentId, event: KeyEvent) -> bool {
+        // A camada aberta por ele que pede o teclado (o calendário de um campo de data) recebe
+        // antes: as setas andam nela, e o que ela não usa volta ao dono.
+        if let Some(popup) = self.key_popup_of(id) {
+            if self.deliver(popup, |c, ctx| c.key_down(ctx, &event)) {
+                return true;
+            }
+        }
         self.deliver(id, |c, ctx| c.key_down(ctx, &event))
     }
 
@@ -2295,6 +2383,10 @@ impl Ui {
         // O Enter e o Esc que ninguém usou: o botão padrão e o de cancelar do form (o relatório
         // do Tabernáculo, J23).
         let plain = !event.modifiers.ctrl && !event.modifiers.alt && !event.modifiers.shift && !event.modifiers.meta;
+        // O Esc fecha antes a camada aberta mais nova (o serviço de popup).
+        if plain && !event.repeat && event.key == Key::Escape && self.close_popup_on_escape(root) {
+            return;
+        }
         if plain && !event.repeat && matches!(event.key, Key::Enter | Key::Escape) {
             let prop = if event.key == Key::Enter { "default_button" } else { "cancel_button" };
             // Com o foco num modal de contêiner (`show_modal_in`), os botões dele; sem botão de
@@ -2557,6 +2649,9 @@ impl Ui {
         if self.hold_input(root, crate::keyflow::Held::Up(event)) {
             return;
         }
+        if self.focus_went_unusable(root) {
+            return;
+        }
         self.bubble_key(root, |c, ctx| c.key_up(ctx, &event), "on_key_up", event);
     }
 
@@ -2593,6 +2688,9 @@ impl Ui {
             return; // há um form modal aberto por cima
         }
         if self.hold_input(root, crate::keyflow::Held::Text(text.to_string())) {
+            return;
+        }
+        if self.focus_went_unusable(root) {
             return;
         }
         if let Some(id) = self.focused(root) {

@@ -758,7 +758,8 @@ pub struct PropertyAnimation {
     pub auto_reverse: bool,
     /// Repete sem parar até ser desligada.
     pub looping: bool,
-    /// Desligada, o gatilho não a dispara.
+    /// Desligada, o gatilho não a dispara, e a que está rodando (a `looping` também) para onde
+    /// está.
     pub enabled: bool,
     /// Sequência de passos (`0:0; 0.6:1.15; 1:1`: fração do tempo e valor), no lugar de ir de
     /// `start_value` a `stop_value` (só números).
@@ -950,6 +951,13 @@ impl Component for PropertyAnimation {
             _ => return Err(Error::UnknownProperty(name.to_string())),
         }
         Ok(())
+    }
+
+    /// Desligar a animação para a que está rodando (a `looping` não parava nunca).
+    fn property_changed(&mut self, ctx: &mut crate::EventCtx<'_>, name: &str) {
+        if name == "enabled" && !self.enabled {
+            ctx.ui.stop_animation(ctx.id);
+        }
     }
 
     fn methods(&self) -> &'static [MethodInfo] {

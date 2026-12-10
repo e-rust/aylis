@@ -427,7 +427,8 @@ impl AnimatedText {
         &self.errors
     }
 
-    /// Quanto dura a animação inteira (ms; os efeitos contínuos contam só até começar).
+    /// Quanto dura a animação inteira, em milissegundos (o método `duration` pelo nome também);
+    /// os efeitos contínuos contam só até começar.
     pub fn duration_ms(&self) -> f32 {
         let l = self.layout.borrow();
         let counts = (l.letters.max(1), l.words.max(1), l.lines.max(1));
@@ -652,7 +653,8 @@ impl Component for AnimatedText {
         const METHODS: &[MethodInfo] = &[
             MethodInfo::new("play", &[], Some(PropKind::Bool)),
             MethodInfo::new("stop", &[], Some(PropKind::Bool)),
-            MethodInfo::new("seek", &[PropKind::Float], Some(PropKind::Bool)).params(&["seconds"]),
+            // Os tempos do AnimatedText são todos em milissegundos (os efeitos, o `loop_delay`).
+            MethodInfo::new("seek", &[PropKind::Float], Some(PropKind::Bool)).params(&["ms"]),
             MethodInfo::new("is_playing", &[], Some(PropKind::Bool)),
             MethodInfo::new("duration", &[], Some(PropKind::Float)),
         ];
@@ -701,7 +703,9 @@ impl Component for AnimatedText {
         let counts = (layout.letters.max(1), layout.words.max(1), layout.lines.max(1));
         let times = schedule(&self.parsed, counts);
         let total = times.iter().map(|t| t.1).fold(0.0, f32::max);
-        let (ms, running) = if ctx.design { (total, false) } else { self.clock(ctx.time, total) };
+        // No designer e com o movimento reduzido do sistema, o estado final direto (e o
+        // `on_finish` logo, como se tivesse tocado).
+        let (ms, running) = if ctx.design || ctx.ui.reduced_motion() { (total, false) } else { self.clock(ctx.time, total) };
         if running {
             ctx.request_frame();
         } else if self.started.borrow().is_some() && !*self.finished.borrow() {

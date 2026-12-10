@@ -82,7 +82,9 @@ pub struct Memo {
     /// Dado pessoal (LGPD): as gravações do `EventRecorder` mascaram o que é digitado aqui,
     /// a não ser com o `record_sensitive` dele ligado. Liga e desliga em tempo de execução.
     pub sensitive: bool,
-    /// Limite de caracteres; 0 = sem limite.
+    /// Limite de caracteres; 0 = sem limite. Vale para o que o usuário digita e cola (o
+    /// emoji entra inteiro ou não entra); o `text` gravado pelo código fica como veio, sem
+    /// cortar o dado (como o `maxlength` do HTML).
     pub max_length: usize,
     /// Os caracteres liberados (vencem um bloqueio do form ou de um painel), os bloqueados
     /// e se só os liberados valem (`allowed_chars = "0-9"` com `only_allowed`: só números).
@@ -926,6 +928,19 @@ impl Memo {
             return self.text.slice(byte_in(&self.text, table, a), byte_in(&self.text, table, b));
         }
         self.text.slice(self.byte_at(a), self.byte_at(b))
+    }
+
+    /// O começo do caractere que se vê antes de `caret` (o emoji de família, a bandeira, o
+    /// acento combinado andam juntos). Lê só uma janela curta, não o texto inteiro.
+    fn grapheme_prev(&self, caret: usize) -> usize {
+        let from = caret.saturating_sub(64);
+        caret - aylis_core::grapheme::len_before(&self.slice(from, caret)).min(caret - from)
+    }
+
+    /// O fim do caractere que se vê depois de `caret`.
+    fn grapheme_next(&self, caret: usize) -> usize {
+        let to = (caret + 64).min(self.len());
+        caret + aylis_core::grapheme::len_after(&self.slice(caret, to)).min(to - caret)
     }
 
     /// A chave do texto para os caches da pintura, sem ler o texto (o tempo não cresce com o
@@ -2838,7 +2853,7 @@ impl Memo {
                 } else if ctrl {
                     self.prev_word(self.caret)
                 } else {
-                    self.caret.saturating_sub(1)
+                    self.grapheme_prev(self.caret)
                 };
                 self.move_to(to, shift);
             }
@@ -2848,7 +2863,7 @@ impl Memo {
                 } else if ctrl {
                     self.next_word(self.caret)
                 } else {
-                    self.caret + 1
+                    self.grapheme_next(self.caret)
                 };
                 self.move_to(to, shift);
             }
@@ -2883,13 +2898,13 @@ impl Memo {
             }
             Key::Backspace if !self.read_only => {
                 changed = self.delete_selection() || {
-                    let from = if ctrl { self.prev_word(self.caret) } else { self.caret.saturating_sub(1) };
+                    let from = if ctrl { self.prev_word(self.caret) } else { self.grapheme_prev(self.caret) };
                     self.delete_range(from, self.caret)
                 };
             }
             Key::Delete if !self.read_only => {
                 changed = self.delete_selection() || {
-                    let to = if ctrl { self.next_word(self.caret) } else { (self.caret + 1).min(self.len()) };
+                    let to = if ctrl { self.next_word(self.caret) } else { self.grapheme_next(self.caret) };
                     self.delete_range(self.caret, to)
                 };
             }

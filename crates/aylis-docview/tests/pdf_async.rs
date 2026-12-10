@@ -1,6 +1,7 @@
 //! O PDF do `DocViewer` é lido e medido fora da thread da tela (`async_load`, ligado por padrão):
-//! o `load` volta na hora, o `on_load` avisa o fim, e o `page_count` espera a contagem real (sem
-//! travar para sempre quando o arquivo falha).
+//! o `load` volta na hora, o `on_load` avisa o fim, o `page_count` não trava a tela (0 até a
+//! contagem chegar) e o `wait_page_count` espera a contagem real (sem travar para sempre quando o
+//! arquivo falha).
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -42,10 +43,10 @@ fn the_pdf_loads_off_the_ui_thread_and_tells_when_it_is_done() {
     // O `load` voltou sem o documento: ele está sendo lido em outra thread.
     assert!(ui.get::<DocViewer>(id).unwrap().loading(), "o PDF ainda carregando");
     assert!(events.borrow().is_empty(), "{:?}", events.borrow());
-    // O `page_count` espera a contagem real, mesmo antes do fim chegar à tela.
+    // O `wait_page_count` espera a contagem real, mesmo antes do fim chegar à tela.
     let expected = aylis_providers::docs::hayro_pdf::page_sizes(&std::fs::read(data("sample.pdf")).unwrap()).unwrap().len();
     assert!(expected > 0);
-    assert_eq!(ui.get::<DocViewer>(id).unwrap().page_count(), expected);
+    assert_eq!(ui.get::<DocViewer>(id).unwrap().wait_page_count(), expected);
     wait(&mut ui, |_| !events.borrow().is_empty());
     assert_eq!(*events.borrow(), vec!["on_load".to_string()]);
     assert!(!ui.get::<DocViewer>(id).unwrap().loading());
@@ -62,8 +63,8 @@ fn a_broken_pdf_fails_through_on_error_and_page_count_does_not_hang() {
     aylis_providers::install_documents(&mut ui);
     let (id, events) = viewer(&mut ui, broken.display().to_string());
     DocViewer::load(&mut ui, id);
-    // A falha também solta o `page_count`: 0, sem travar.
-    assert_eq!(ui.get::<DocViewer>(id).unwrap().page_count(), 0);
+    // A falha também solta o `wait_page_count`: 0, sem travar.
+    assert_eq!(ui.get::<DocViewer>(id).unwrap().wait_page_count(), 0);
     wait(&mut ui, |_| !events.borrow().is_empty());
     let got = events.borrow().clone();
     assert!(got.len() == 1 && got[0].starts_with("on_error: O arquivo está corrompido"), "{got:?}");

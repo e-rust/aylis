@@ -66,6 +66,12 @@ fn data_message(message: &dyn Any) -> Option<&DataMessage> {
     message.downcast_ref::<DataMessage>()
 }
 
+/// O `DataSource` deste controle (`source`) foi ligado, desligado ou trocou de dataset
+/// ([`aylis_data::SourceChanged`]): o controle relê.
+fn source_changed(message: &dyn Any, source: Option<ComponentId>) -> bool {
+    source.is_some() && message.downcast_ref::<aylis_data::SourceChanged>().is_some_and(|m| Some(m.source) == source)
+}
+
 // ---------------------------------------------------------------------------
 
 /// O editor de célula do [`DataGrid`]: um campo de texto ligado a um campo do dataset (não

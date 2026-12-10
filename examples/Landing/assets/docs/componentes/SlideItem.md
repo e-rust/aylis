@@ -26,8 +26,9 @@ O item que desliza (`QSlideItem`): uma linha de lista (`text`, `detail`, `icon`)
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_left` | — | — |  |
-| `on_right` | — | — |  |
+| `on_left` | a linha foi deslizada para a esquerda até o fim (a ação da direita) | — |  |
+| `on_right` | a linha foi deslizada para a direita até o fim (a ação da esquerda) | — |  |
+| `on_click` | o toque ou clique sem deslizar | — |  |
 
 ## Em código
 

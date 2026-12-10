@@ -12,7 +12,13 @@ Campo de tecla de atalho: com o foco, a próxima combinação vira o texto ("Ctr
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `placeholder` | Texto de exemplo | texto | O texto apagado mostrado enquanto não há combinação. |
+| `placeholder` | Texto de exemplo | texto | O texto apagado mostrado enquanto não há combinação; vazio: o do idioma ("Pressione as teclas"). |
+
+### Comportamento
+
+| Propriedade | No Object Inspector | Tipo | O que faz |
+|---|---|---|---|
+| `allow_plain` | Aceita tecla sem modificador | lógico | Aceita tecla sem modificador (`A`, `F5`, a tecla de um jogo); desligado, só combinações com Ctrl, Alt, Shift ou Meta (as teclas F continuam valendo sozinhas). |
 
 ### Dados
 

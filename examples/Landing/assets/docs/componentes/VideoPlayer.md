@@ -22,7 +22,7 @@ Mostra vídeo: **ele mesmo desenha cada quadro**, então dá para ter cantos arr
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
 | `file` | Arquivo | texto | Arquivo do aplicativo (`assets/video/abertura.mp4`) ou caminho no disco. Fora do designer, abre ao ser definido, sem esperar o `play`: o primeiro quadro aparece e o `on_ready` avisa. |
-| `autoplay` | Toca sozinho | lógico | Começa a tocar assim que o arquivo abre. |
+| `autoplay` | Toca sozinho | lógico | Começa a tocar assim que o arquivo abre, no form criado de onde for (o principal, ou um criado depois pelo código ou pelo protocolo). |
 | `looping` | Repetindo | lógico | Volta ao começo ao terminar, sem parar. |
 | `volume` | Volume | número | O volume, de 0 (mudo) a 2 (o dobro): 1 é o volume do arquivo; no navegador, até 1. |
 | `muted` | Mudo | lógico | Sem som, sem perder o `volume`. |
@@ -30,6 +30,7 @@ Mostra vídeo: **ele mesmo desenha cada quadro**, então dá para ter cantos arr
 | `output` | Saída | lista de `OutputSpec` | As saídas do som (como no `MediaPlayer`). No navegador, o `<video>` toca na saída padrão. |
 | `frames_ahead` | Quadros à frente | inteiro | Quantos quadros o decodificador prepara à frente do relógio (0: o padrão, 6; W13). |
 | `decoder` | Decodificador | um de: `auto`, `gpu`, `cpu` | Onde decodificar: `auto` (o padrão) na CPU até 480p e na placa os maiores, `gpu` ou `cpu`. Cada vídeo na placa é uma sessão do decodificador, que pesa (~16 MB no Windows): numa parede de câmeras pequenas, a CPU sai mais leve. Só o Windows escolhe; nas outras plataformas o sistema decide. Vale ao abrir o arquivo (o próximo `file`). |
+| `keyboard_controls` | Controles pelo teclado | lógico | Com o foco, o teclado comanda o vídeo: Espaço toca e pausa, ← e → andam 5 s (com Shift, 10), Home e End vão às pontas. Ligado, o player recebe o foco pelo Tab. |
 
 ### Color
 
@@ -78,3 +79,21 @@ impl FrmPrincipal {
     }
 }
 ```
+
+## Mais sobre o VideoPlayer
+
+### Abrir e tocar
+
+`file` abre o vídeo e `on_ready` avisa quando a duração e o tamanho já valem. O erro ao abrir
+chega no `on_error` e aparece no próprio controle. `on_end` chega no fim mesmo com o player
+escondido.
+
+### Teclado
+
+Com `keyboard_controls` ligado, o player recebe foco: Espaço toca e pausa, ← e → andam 5 s
+(10 s com Shift), Home e End vão às pontas. Desligado (o padrão), as teclas ficam para o app.
+
+### Com outros componentes
+
+A `Playlist`, o `MediaInfo` e a `MediaSession` aceitam o `VideoPlayer` como player, igual ao
+`MediaPlayer`.

@@ -21,7 +21,14 @@ administrador pelo UAC):
   "installer": { "url": "Loja-1.4.0-setup.exe", "sha256": "41ab…", "kind": "nsis", "all_users": false } }
 ```
 
-Suba o instalador junto. Os caminhos de `files` são relativos à pasta do app, sem `..`.
+Suba o instalador junto. Os caminhos de `files` são relativos à pasta do app, sem `..` e sem os
+nomes que o Windows não grava (`CON`, `NUL`, `COM1`..., o nome que termina em ponto).
+
+A `version` é como a publicação grava: números separados por ponto (`1.4.0`), com a
+pré-release (`-beta.2`) e a compilação (`+5`) opcionais; `v1.4.0` ou um texto solto tornam o
+manifesto inválido. Na versão atual do app (`current_version` ou a do projeto), o `v` da frente
+não conta (`v1.3.0` é `1.3.0`); sem ela, o `check` não roda e o `on_error` avisa (toda versão
+pareceria mais nova, e o app baixaria a mesma atualização a cada vez).
 
 ### O fluxo
 

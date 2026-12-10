@@ -4,8 +4,8 @@
 use std::cell::Cell;
 
 use aylis_core::{
-    Brush, Canvas, Color, Component, ControlBase, CursorShape, EventArgs, EventCtx, FontWeight, PaintCtx, PointF, PointerButton,
-    PointerEvent, RectF, Stroke, TextAlign, properties,
+    Brush, Canvas, Color, Component, ControlBase, CursorShape, EventArgs, EventCtx, FontWeight, Key, KeyEvent, PaintCtx, PointF,
+    PointerButton, PointerEvent, RectF, Stroke, TextAlign, properties,
 };
 
 use crate::leaf_control;
@@ -85,9 +85,12 @@ struct Drag {
 ///   fora da moldura (verdes arrastando) e o tamanho em cima, à esquerda (dentro, num
 ///   selo, quando não cabe acima). Desenha um pouco fora do controle: deixe uns 10 px
 ///   de margem em volta.
-/// - Eventos: `on_change` a cada passo do arrasto, `on_end` ao soltar (os dois com a
-///   seleção, o [`CropSelection`]) e `on_tap`
+/// - Eventos: `on_change` a cada passo do arrasto que muda a seleção, `on_end` ao soltar (os
+///   dois com a seleção, o [`CropSelection`]) e `on_tap`
 ///   num clique sem arrastar no miolo (o play/pausa de uma prévia, por exemplo).
+/// - Teclado, com o foco: as setas movem a seleção (um passo do `snap`; com Ctrl, dez),
+///   Shift+setas mudam o tamanho (→ e ↓ aumentam) e Esc no meio do arraste volta ao começo
+///   dele. Cada tecla dispara `on_change` e `on_end`.
 pub struct CropBox {
     pub base: ControlBase,
     /// Largura da imagem de origem, em pixels (o controle cobre a imagem inteira e escala).
@@ -121,7 +124,7 @@ pub struct CropBox {
 impl Default for CropBox {
     fn default() -> Self {
         let mut base = ControlBase::new(320.0, 180.0);
-        base.set_cursor(CursorShape::Move);
+        base.set_cursor(CursorShape::Move).set_can_focus(true);
         Self {
             base,
             source_width: 1920.0,
@@ -168,15 +171,30 @@ impl CropBox {
         self.dragging.get()
     }
 
+    /// A seleção dentro da origem, com o lado de pelo menos `min_size` (perto da borda, a
+    /// seleção recua em vez de encolher) e no passo do `snap`.
     fn fit(&self, x: f32, y: f32, w: f32, h: f32) -> (f32, f32, f32, f32) {
         let snap = |v: f32| if self.snap > 1.0 { (v / self.snap).floor() * self.snap } else { v.round() };
         let (sw, sh) = (snap(self.source_width.max(1.0)), snap(self.source_height.max(1.0)));
-        let x = snap(x.clamp(0.0, sw));
-        let y = snap(y.clamp(0.0, sh));
+        let step = self.snap.max(1.0).min(sw.min(sh));
         let min = self.min_size.max(1.0);
-        let w = snap(w).max(min.min(sw)).min(sw - x).max(self.snap.max(1.0));
-        let h = snap(h).max(min.min(sh)).min(sh - y).max(self.snap.max(1.0));
+        let side = |v: f32, total: f32| snap(v.max(min.min(total)).min(total)).max(step).min(total);
+        let (w, h) = (side(w, sw), side(h, sh));
+        let x = snap(x.clamp(0.0, (sw - w).max(0.0)));
+        let y = snap(y.clamp(0.0, (sh - h).max(0.0)));
         (x, y, w, h)
+    }
+
+    /// Troca a seleção e avisa `on_change` só se ela mudou.
+    fn change_to(&mut self, ctx: &mut EventCtx<'_>, x: f32, y: f32, w: f32, h: f32) -> bool {
+        let before = self.selection();
+        self.set_selection(x, y, w, h);
+        let changed = self.selection() != before;
+        if changed {
+            ctx.fire("on_change", self.selection_value());
+            ctx.repaint();
+        }
+        changed
     }
 
     /// O visual `framed`: moldura fina com fio escuro por fora, terços, alças de fora e o
@@ -283,14 +301,14 @@ impl Component for CropBox {
     leaf_control!("CropBox");
 
     properties! {
-        source_width: f32 => "Data",
-        source_height: f32 => "Data",
-        sel_x: f32 => "Data",
-        sel_y: f32 => "Data",
-        sel_width: f32 => "Data",
-        sel_height: f32 => "Data",
-        min_size: f32 => "Behavior",
-        snap: f32 => "Behavior",
+        source_width: f32 [min(0.0), max(1e6)] => "Data",
+        source_height: f32 [min(0.0), max(1e6)] => "Data",
+        sel_x: f32 [min(0.0), max(1e6)] => "Data",
+        sel_y: f32 [min(0.0), max(1e6)] => "Data",
+        sel_width: f32 [min(0.0), max(1e6)] => "Data",
+        sel_height: f32 [min(0.0), max(1e6)] => "Data",
+        min_size: f32 [min(0.0), max(1e6)] => "Behavior",
+        snap: f32 [min(0.0), max(1e6)] => "Behavior",
         caption: String => "Appearance",
         framed: bool => "Appearance",
         shade: Color => "Appearance";
@@ -309,7 +327,8 @@ impl Component for CropBox {
     }
 
     fn property_changed(&mut self, _ctx: &mut EventCtx<'_>, name: &str) {
-        if matches!(name, "source_width" | "source_height" | "min_size" | "snap") {
+        // A seleção vinda do código também fica dentro dos limites (a mesma regra do arraste).
+        if matches!(name, "source_width" | "source_height" | "min_size" | "snap" | "sel_x" | "sel_y" | "sel_width" | "sel_height") {
             let (x, y, w, h) = self.selection();
             self.set_selection(x, y, w, h);
         }
@@ -333,34 +352,79 @@ impl Component for CropBox {
         };
         let (dxp, dyp) = (event.position.x - d.from.x, event.position.y - d.from.y);
         d.moved = d.moved.max(dxp.abs() + dyp.abs());
+        // Mover só depois de 4 px: menos que isso ainda é um clique (o `on_tap`).
+        if d.grip.is_move() && d.moved < 4.0 {
+            return;
+        }
         let (grip, (sx, sy, sw, sh)) = (d.grip, d.start);
         let (kx, ky) = self.scale(self.area());
         let (dx, dy) = ((dxp / kx).round(), (dyp / ky).round());
         let min = self.min_size.max(1.0);
         let (mut x, mut y, mut w, mut h) = (sx, sy, sw, sh);
+        // As pontas nunca trocadas: a seleção mais estreita que o `min_size` encostada na borda
+        // (que o `set_selection` e o código aceitam) dava `clamp` com o mínimo acima do máximo.
+        let between = |v: f32, low: f32, high: f32| v.max(low).min(high.max(low));
         if grip.is_move() {
-            x = (sx + dx).clamp(0.0, (self.source_width - sw).max(0.0));
-            y = (sy + dy).clamp(0.0, (self.source_height - sh).max(0.0));
+            x = between(sx + dx, 0.0, self.source_width - sw);
+            y = between(sy + dy, 0.0, self.source_height - sh);
         } else {
             if grip.w {
-                let x2 = (sx + dx).clamp(0.0, sx + sw - min);
+                let x2 = between(sx + dx, 0.0, sx + sw - min);
                 w = sx + sw - x2;
                 x = x2;
             }
             if grip.e {
-                w = (sw + dx).clamp(min, self.source_width - sx);
+                let room = (self.source_width - sx).max(1.0);
+                w = between(sw + dx, min.min(room), room);
             }
             if grip.n {
-                let y2 = (sy + dy).clamp(0.0, sy + sh - min);
+                let y2 = between(sy + dy, 0.0, sy + sh - min);
                 h = sy + sh - y2;
                 y = y2;
             }
             if grip.s {
-                h = (sh + dy).clamp(min, self.source_height - sy);
+                let room = (self.source_height - sy).max(1.0);
+                h = between(sh + dy, min.min(room), room);
             }
         }
-        self.set_selection(x, y, w, h);
-        ctx.fire("on_change", self.selection_value());
+        self.change_to(ctx, x, y, w, h);
+    }
+
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        // Esc no meio do arraste: a seleção volta ao começo dele.
+        if event.key == Key::Escape {
+            let Some(d) = self.drag.take() else { return };
+            self.dragging.set(false);
+            let (x, y, w, h) = d.start;
+            self.change_to(ctx, x, y, w, h);
+            ctx.fire("on_end", self.selection_value());
+            ctx.repaint();
+            ctx.set_handled();
+            return;
+        }
+        let step = self.snap.max(1.0) * if event.modifiers.ctrl { 10.0 } else { 1.0 };
+        let (dx, dy) = match event.key {
+            Key::Left => (-step, 0.0),
+            Key::Right => (step, 0.0),
+            Key::Up => (0.0, -step),
+            Key::Down => (0.0, step),
+            _ => return,
+        };
+        let (x, y, w, h) = self.selection();
+        let changed = if event.modifiers.shift { self.change_to(ctx, x, y, w + dx, h + dy) } else { self.change_to(ctx, x + dx, y + dy, w, h) };
+        if changed {
+            ctx.fire("on_end", self.selection_value());
+        }
+        ctx.set_handled();
+    }
+
+    /// Cancelado o toque: o arraste termina com a seleção onde está (o `on_end`, se mexeu).
+    fn pointer_cancel(&mut self, ctx: &mut EventCtx<'_>) {
+        let Some(d) = self.drag.take() else { return };
+        self.dragging.set(false);
+        if !(d.grip.is_move() && d.moved < 4.0) {
+            ctx.fire("on_end", self.selection_value());
+        }
         ctx.repaint();
     }
 
@@ -368,7 +432,6 @@ impl Component for CropBox {
         let Some(d) = self.drag.take() else { return };
         self.dragging.set(false);
         if d.grip.is_move() && d.moved < 4.0 {
-            (self.sel_x, self.sel_y, self.sel_width, self.sel_height) = d.start;
             ctx.fire("on_tap", EventArgs::None);
         } else {
             ctx.fire("on_end", self.selection_value());

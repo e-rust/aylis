@@ -2,7 +2,7 @@
 
 ![DirectionPad](img/DirectionPad.png)
 
-Direcional redondo (controle PTZ de câmera, joystick): oito direções e o centro. Apertar dispara `on_press` com a direção ("up", "down_left", "center"...) e soltar, `on_release`. `diagonals = false` deixa só as quatro principais.
+Direcional redondo (controle PTZ de câmera, joystick): oito direções e o centro. Apertar dispara `on_press` com a direção ("up", "down_left", "center"...) e soltar, `on_release`; escorregar o dedo para outra direção solta a velha e aperta a nova. `diagonals = false` deixa só as quatro principais. Teclado: as setas (duas juntas dão a diagonal) e Enter ou Espaço no centro.
 
 **Paleta:** Additional · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 

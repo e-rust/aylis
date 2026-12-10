@@ -27,23 +27,27 @@ Bomba de supervisório: o símbolo com o rotor girando quando ligada e o estado 
 | `running` | Ligado | lógico | Ligado: gira e fica verde; desligado, parado e cinza. |
 | `alarm` | Alarme | lógico | Em alarme: fica vermelho e o contorno pisca. |
 
+## Eventos
+
+| Evento | Quando | No Object Inspector | Pergunta |
+|---|---|---|---|
+| `on_click` | o clique (ou Espaço/Enter): o app decide ligar ou desligar | — |  |
+
 ## Em código
 
 No form, o `Pump1` com o evento ligado (no Object Inspector, na aba Eventos):
 
 ```json
-{ "class": "Pump", "name": "Pump1" }
+{ "class": "Pump", "name": "Pump1", "on_click": "pump1_click" }
 ```
 
 E o handler, um método do form (`self.Pump1` já é um `Pump`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+    pub fn pump1_click(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
         let atual = self.Pump1.running(ui);
         self.Pump1.set_running(ui, !atual);
     }
 }
 ```
-
-(Sem eventos próprios: o exemplo usa o `on_show` do form.)

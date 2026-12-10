@@ -2,7 +2,7 @@
 
 ![TimePicker](img/TimePicker.png)
 
-Seletor de hora com relógio. `time` é `14:30`; `on_change` a cada mudança.
+Seletor de hora com relógio. `time` é `14:30`; `on_change` a cada mudança. Pelo teclado, ↑/↓ andam o que está ativo (horas ou minutos), ←/→ trocam entre os dois, PageUp/PageDown andam uma hora, Home/End vão a 00 e 23 (ou 59) e Enter confirma.
 
 **Paleta:** Additional · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 

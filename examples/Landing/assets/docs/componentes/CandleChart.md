@@ -23,12 +23,6 @@ Gráfico de candles (OHLC) com volume, indicadores e ferramentas de desenho.
 | `indicators` | Indicadores | lista de `PriceIndicator` | Os indicadores sobre o preço, em JSON (`PRICE_INDICATOR`): `[{"kind": "sma", "period": 20}]`. |
 | `draw_mode` | Modo de desenho | um de: `pan`, `trend`, `fibonacci` | O que arrastar faz: `pan` (anda no tempo), `trend` (desenha uma linha de tendência) ou `fibonacci` (desenha uma retração). |
 
-### Dados
-
-| Propriedade | No Object Inspector | Tipo | O que faz |
-|---|---|---|---|
-| `data` | Dados | lista de `Candle` | Os candles, em JSON (`CANDLE`). |
-
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
@@ -53,3 +47,15 @@ impl FrmPrincipal {
     }
 }
 ```
+
+## Mais sobre o CandleChart
+
+### Os candles e os desenhos em todas as linguagens
+
+O `data` lido dá os candles de agora, inclusive os que chegaram pelo `push`. O método `push`
+(`time`, `open`, `high`, `low`, `close`, `volume`) acrescenta um candle ou atualiza o último,
+quando o `time` é o mesmo. Esvaziar o `data` limpa o gráfico.
+
+Os desenhos do usuário (linhas de tendência e retrações de Fibonacci) ficam em `drawings`, em
+JSON (`[{"kind": "trend", "from_index": 10, "from_price": 30.5, "to_index": 40, "to_price":
+32}]`), e `clear_drawings` apaga todos.

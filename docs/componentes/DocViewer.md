@@ -32,3 +32,10 @@ O Ctrl+C (ou o "Copiar" do menu) numa seleção da planilha grava duas formas na
 transferência: o texto com tabulações e uma tabela HTML com o estilo de cada célula e as
 mescladas. O Excel, o LibreOffice e os editores de texto colam a tabela já formatada; quem só
 entende texto recebe as tabulações.
+
+### Fechar e contar as páginas
+
+Esvaziar o `file` fecha o documento: o visualizador volta ao vazio, sem evento. Um PDF sem
+nenhuma página (cortado no meio) dá `on_error` com `corrupt`. Enquanto o documento é lido em
+outra thread, o `page_count` dá 0 sem travar a tela (o fim chega no `on_load`). No Rust, quem
+precisa esperar usa o `wait_page_count`.

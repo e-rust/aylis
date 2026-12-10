@@ -6,7 +6,8 @@
 //! - arrastar um nó o move (`on_node_moved`); arrastar da porta de saída (direita) até um
 //!   nó com entrada cria um cabo (`on_connect`);
 //! - clicar seleciona nó (`on_node_click`) ou cabo (`on_cable_click`); Delete apaga o cabo
-//!   selecionado (`on_cable_delete`).
+//!   selecionado (`on_cable_delete`) ou o nó selecionado com os cabos dele (`on_node_delete`,
+//!   que pergunta antes: o `ui.refuse` no handler deixa o nó).
 //! - com `snap`, o nó desliza de ponto em ponto da grade (`glide_duration_ms` e a curva
 //!   `glide_easing`, que pode ser uma `cubic-bezier` com os pontos de controle);
 //! - áreas ([`GraphZone`]): o nó com [`GraphNode::zones`] só fica dentro delas; solto fora,
@@ -966,7 +967,7 @@ impl Component for NodeGraph {
         show_grid: bool => "Appearance",
         glide_duration_ms: f64 => "Animation",
         glide_easing: Easing => "Animation";
-        events: on_node_click: String, on_node_moved: String, on_cable_click: String, on_cable_delete: String, on_connect: String, on_pane_click: ();
+        events: on_node_click: String, on_node_moved: String, on_cable_click: String, on_cable_delete: String, on_node_delete: String, on_connect: String, on_pane_click: ();
         on_set: after_set
     }
 
@@ -1216,12 +1217,37 @@ impl Component for NodeGraph {
 
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
         if matches!(event.key, Key::Delete | Key::Backspace) {
-            if let GraphSelection::Cable(id) = self.selection.clone() {
-                self.disconnect(&id);
-                ctx.fire("on_cable_delete", EventArgs::Text(id));
-                ctx.repaint();
-                ctx.set_handled();
+            match self.selection.clone() {
+                GraphSelection::Cable(id) => {
+                    self.disconnect(&id);
+                    ctx.fire("on_cable_delete", EventArgs::Text(id));
+                }
+                // O nó sai com os cabos dele; o `on_node_delete` pergunta antes, e o
+                // `ui.refuse` no handler deixa o nó.
+                GraphSelection::Node(id) => {
+                    use aylis_core::question::{Answer, Asked};
+                    match ctx.ui.ask(ctx.id, "on_node_delete", &EventArgs::Text(id.clone())) {
+                        Asked::Answered(Answer::Refused(_)) => {}
+                        Asked::Answered(_) => self.remove_node(&id),
+                        // O backend em outro processo responde depois: o nó sai se ele aceitar.
+                        Asked::Deferred(token) => {
+                            let graph = ctx.id;
+                            ctx.ui.on_answer(token, move |ui, answer| {
+                                if matches!(answer, Answer::Refused(_)) {
+                                    return;
+                                }
+                                if let Some(g) = ui.get_mut::<NodeGraph>(graph) {
+                                    g.remove_node(&id);
+                                }
+                                ui.invalidate();
+                            });
+                        }
+                    }
+                }
+                GraphSelection::None => return,
             }
+            ctx.repaint();
+            ctx.set_handled();
         }
     }
 

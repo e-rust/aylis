@@ -131,7 +131,7 @@ pub fn default_reader() -> TagReader {
 pub struct MediaInfo {
     /// O arquivo: do projeto (`assets/audio/musica.mp3`) ou um caminho do disco.
     pub file: String,
-    /// Um `MediaPlayer` a acompanhar: a cada arquivo que ele abre, as tags dele (no lugar de
+    /// Um `MediaPlayer` (ou um `VideoPlayer`) a acompanhar: a cada arquivo que ele abre, as tags dele (no lugar de
     /// `file`).
     pub source: Option<ComponentId>,
     /// O provedor das tags (vazio: o Symphonia).
@@ -179,7 +179,17 @@ impl MediaInfo {
     /// `on_loaded` (ou no `on_error`).
     fn load(ui: &mut Ui, id: ComponentId, file: String) {
         let Some(m) = ui.get_mut::<MediaInfo>(id) else { return };
-        if file.is_empty() || m.loaded == file {
+        // Sem arquivo, as tags do anterior saem (o título e a capa não ficam de outro arquivo).
+        if file.is_empty() {
+            if !m.loaded.is_empty() {
+                m.loaded.clear();
+                (m.title, m.artist, m.album, m.track, m.year, m.duration) = Default::default();
+                *m.cover.borrow_mut() = None;
+                ui.request_repaint();
+            }
+            return;
+        }
+        if m.loaded == file {
             return;
         }
         m.loaded = file.clone();
@@ -215,16 +225,9 @@ impl MediaInfo {
         });
     }
 
-    /// Um `MediaPlayer` abriu `file`: os `MediaInfo` ligados a ele leem as tags.
+    /// Um `MediaPlayer` ou um `VideoPlayer` abriu `file`: os `MediaInfo` ligados a ele leem as tags.
     pub(crate) fn player_opened(ui: &mut Ui, player: ComponentId, file: &str) {
-        let mut followers = Vec::new();
-        let mut stack: Vec<ComponentId> = ui.roots().to_vec();
-        while let Some(c) = stack.pop() {
-            if ui.get::<MediaInfo>(c).is_some_and(|m| m.source == Some(player)) {
-                followers.push(c);
-            }
-            stack.extend(ui.children(c).iter().copied());
-        }
+        let followers: Vec<ComponentId> = crate::links::followers::<MediaInfo>(ui).into_iter().filter(|&c| ui.get::<MediaInfo>(c).is_some_and(|m| m.source == Some(player))).collect();
         for id in followers {
             Self::load(ui, id, file.to_string());
         }
@@ -298,9 +301,21 @@ impl Component for MediaInfo {
     }
 
     fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
+        if name == "source" {
+            crate::links::link(ctx.ui, ctx.id);
+        }
         if name == "file" && self.source.is_none() {
             let (id, file) = (ctx.id, self.file.clone());
             ctx.ui.poster().post_to(id, move |ui| MediaInfo::load(ui, id, file));
+        }
+        // Outro provedor: as tags são lidas de novo por ele (o mesmo arquivo).
+        if name == "provider" {
+            let loaded = std::mem::take(&mut self.loaded);
+            let file = if loaded.is_empty() && self.source.is_none() { self.file.clone() } else { loaded };
+            if !file.is_empty() {
+                let id = ctx.id;
+                ctx.ui.poster().post_to(id, move |ui| MediaInfo::load(ui, id, file));
+            }
         }
     }
 

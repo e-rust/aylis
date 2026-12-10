@@ -29,6 +29,8 @@ pub struct NumberBox {
     pub decimals: u32,
     /// Separador decimal do idioma (lido do `Ui` no primeiro layout).
     separator: char,
+    /// Separador de milhar do idioma (o `.` no pt-BR: `1.234` é mil duzentos e trinta e quatro).
+    thousands: char,
 }
 
 impl Default for NumberBox {
@@ -38,7 +40,7 @@ impl Default for NumberBox {
         edit.filter = Some(|c| c.is_ascii_digit() || matches!(c, ',' | '.' | '-' | '+'));
         edit.silent = true;
         edit.right_inset = SPIN;
-        let mut n = Self { edit, value: 0.0, min: 0.0, max: 100.0, increment: 1.0, decimals: 0, separator: '.' };
+        let mut n = Self { edit, value: 0.0, min: 0.0, max: 100.0, increment: 1.0, decimals: 0, separator: '.', thousands: ',' };
         n.show();
         n
     }
@@ -92,6 +94,28 @@ impl NumberBox {
         normalized.parse().ok()
     }
 
+    /// Lê o texto no idioma: o separador de milhar seguido de três dígitos é milhar (`1.234` no
+    /// pt-BR); fora disso, vale o [`NumberBox::parse`] (o último separador é o decimal).
+    pub fn parse_in(text: &str, decimal: char, thousands: char) -> Option<f64> {
+        let t: String = text.trim().chars().filter(|c| !c.is_whitespace()).collect();
+        if decimal != thousands && t.contains(thousands) {
+            let chars: Vec<char> = t.chars().collect();
+            let grouped = chars.iter().enumerate().filter(|(_, c)| **c == thousands).all(|(i, _)| {
+                let digits = chars[i + 1..].iter().take_while(|c| c.is_ascii_digit()).count();
+                digits == 3 && chars.get(i + 4).is_none_or(|c| *c == decimal || *c == thousands)
+            });
+            if grouped {
+                let plain: String = t.chars().filter(|c| *c != thousands).map(|c| if c == decimal { '.' } else { c }).collect();
+                return plain.parse().ok();
+            }
+        }
+        Self::parse(&t)
+    }
+
+    fn parse_here(&self, text: &str) -> Option<f64> {
+        Self::parse_in(text, self.separator, self.thousands)
+    }
+
     fn set(&mut self, ctx: &mut EventCtx<'_>, v: f64) {
         let v = self.clamp(v);
         let changed = (v - self.value).abs() > f64::EPSILON;
@@ -105,7 +129,7 @@ impl NumberBox {
 
     /// Confirma o que foi digitado.
     fn commit(&mut self, ctx: &mut EventCtx<'_>) {
-        match Self::parse(&self.edit.text) {
+        match self.parse_here(&self.edit.text) {
             Some(v) => self.set(ctx, v),
             None => {
                 self.show();
@@ -115,7 +139,7 @@ impl NumberBox {
     }
 
     fn step(&mut self, ctx: &mut EventCtx<'_>, times: f64) {
-        let current = Self::parse(&self.edit.text).unwrap_or(self.value);
+        let current = self.parse_here(&self.edit.text).unwrap_or(self.value);
         self.set(ctx, current + self.increment * times);
     }
 }
@@ -144,13 +168,15 @@ impl Component for NumberBox {
         min: f64 => "Behavior",
         max: f64 => "Behavior",
         increment: f64 => "Behavior",
-        decimals: u32 => "Behavior";
+        decimals: u32 [max(12.0)] => "Behavior";
         events: on_change: f64;
         on_set: after_set
     }
 
     fn resized(&mut self, ctx: &mut EventCtx<'_>) {
-        let sep = ctx.ui.locale().decimal_separator;
+        let locale = ctx.ui.locale();
+        let (sep, thousands) = (locale.decimal_separator, locale.thousand_separator);
+        self.thousands = thousands;
         if sep != self.separator {
             self.separator = sep;
             self.show();
@@ -161,7 +187,9 @@ impl Component for NumberBox {
         let width = self.edit.base.bounds().width;
         if event.button == PointerButton::Primary && event.position.x >= width - SPIN {
             let up = event.position.y < self.edit.base.bounds().height / 2.0;
-            self.step(ctx, if up { 1.0 } else { -1.0 });
+            if !self.edit.read_only {
+                self.step(ctx, if up { 1.0 } else { -1.0 });
+            }
             ctx.set_handled();
             return;
         }
@@ -172,11 +200,21 @@ impl Component for NumberBox {
         if event.touch || !self.edit.base.state().focused {
             return; // sem o foco, a roda rola a tela
         }
-        self.step(ctx, if event.delta.y > 0.0 { 1.0 } else { -1.0 });
+        // A roda de lado (touchpad, roda inclinável) não muda o número.
+        if event.delta.y == 0.0 || event.delta.x.abs() > event.delta.y.abs() {
+            return;
+        }
+        if !self.edit.read_only {
+            self.step(ctx, if event.delta.y > 0.0 { 1.0 } else { -1.0 });
+        }
         ctx.set_handled();
     }
 
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        if matches!(event.key, Key::Up | Key::Down | Key::PageUp | Key::PageDown) && self.edit.read_only {
+            ctx.set_handled();
+            return;
+        }
         match event.key {
             Key::Up => self.step(ctx, 1.0),
             Key::Down => self.step(ctx, -1.0),
@@ -186,10 +224,12 @@ impl Component for NumberBox {
                 self.commit(ctx);
                 return; // Enter continua (botão padrão do form)
             }
-            Key::Escape => {
+            // O Esc desfaz a digitação; sem nada digitado, é do form (o Cancelar).
+            Key::Escape if self.edit.text != self.format(self.value) => {
                 self.show();
                 ctx.repaint();
             }
+            Key::Escape => return,
             _ => return self.edit.key_down(ctx, event),
         }
         ctx.set_handled();
@@ -262,18 +302,21 @@ impl TrackBar {
     }
 
     fn clamp(&self, v: f64) -> f64 {
-        let (lo, hi) = if self.min <= self.max { (self.min, self.max) } else { (self.max, self.min) };
-        let v = if self.frequency > 0.0 { self.min + ((v - self.min) / self.frequency).round() * self.frequency } else { v };
-        v.clamp(lo, hi)
+        let v = if self.frequency > 0.0 { snap_to_step(v, self.min, self.frequency) } else { v };
+        aylis_core::clamp_f64(v, self.min, self.max)
     }
 
-    fn after_set(&mut self, _name: &str) {
-        self.value = self.clamp(self.value);
+    /// O valor lido e pintado. Grava-se o pedido e corta-se aqui (decisão D4 da auditoria):
+    /// `value` e depois `max` dá o mesmo que `max` e depois `value`.
+    pub fn current(&self) -> f64 {
+        self.clamp(self.value)
     }
+
+    fn after_set(&mut self, _name: &str) {}
 
     fn fraction(&self) -> f32 {
         let span = self.max - self.min;
-        if span.abs() < f64::EPSILON { 0.0 } else { ((self.value - self.min) / span).clamp(0.0, 1.0) as f32 }
+        if span.abs() < f64::EPSILON { 0.0 } else { aylis_core::clamp_f64((self.current() - self.min) / span, 0.0, 1.0) as f32 }
     }
 
     /// Trilho (onde o centro do polegar anda), em coordenadas locais.
@@ -295,8 +338,9 @@ impl TrackBar {
 
     fn set(&mut self, ctx: &mut EventCtx<'_>, v: f64) {
         let v = self.clamp(v);
-        if (v - self.value).abs() > f64::EPSILON {
-            self.value = v;
+        let changed = (v - self.current()).abs() > f64::EPSILON;
+        self.value = v;
+        if changed {
             ctx.fire("on_change", EventArgs::Value(v.into()));
         }
         ctx.repaint();
@@ -316,13 +360,13 @@ impl Component for TrackBar {
     leaf_control!("TrackBar");
 
     properties! {
-        value: f64 => "Data",
+        value: f64 [between(min, max), read(current)] => "Data",
         min: f64 => "Behavior",
         max: f64 => "Behavior",
-        frequency: f64 => "Behavior",
+        frequency: f64 [min(0.0)] => "Behavior",
         vertical: bool => "Appearance",
-        thumb_size: f32 => "Appearance",
-        track_size: f32 => "Appearance",
+        thumb_size: f32 [min(0.0), max(1000.0)] => "Appearance",
+        track_size: f32 [min(0.0), max(1000.0)] => "Appearance",
         solid_thumb: bool => "Appearance",
         limit: f64 => "Behavior";
         events: on_change: f64;
@@ -351,10 +395,10 @@ impl Component for TrackBar {
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
         let step = self.step_size();
         let v = match event.key {
-            Key::Right | Key::Up => self.value + step,
-            Key::Left | Key::Down => self.value - step,
-            Key::PageUp => self.value + step * 10.0,
-            Key::PageDown => self.value - step * 10.0,
+            Key::Right | Key::Up => self.current() + step,
+            Key::Left | Key::Down => self.current() - step,
+            Key::PageUp => self.current() + step * 10.0,
+            Key::PageDown => self.current() - step * 10.0,
             Key::Home => self.min,
             Key::End => self.max,
             _ => return,
@@ -364,10 +408,11 @@ impl Component for TrackBar {
     }
 
     fn wheel(&mut self, ctx: &mut EventCtx<'_>, event: &WheelEvent) {
-        if event.touch || !self.base.state().focused {
+        // Sem o foco a roda rola a tela; a roda de lado não mexe no valor.
+        if event.touch || !self.base.state().focused || event.delta.y == 0.0 || event.delta.x.abs() > event.delta.y.abs() {
             return;
         }
-        let v = self.value + if event.delta.y > 0.0 { self.step_size() } else { -self.step_size() };
+        let v = self.current() + if event.delta.y > 0.0 { self.step_size() } else { -self.step_size() };
         self.set(ctx, v);
         ctx.set_handled();
     }
@@ -399,7 +444,7 @@ impl Component for TrackBar {
         let primary = ctx.theme.color("primary");
         canvas.fill_rect(done, rail_radius, &Brush::Solid(primary));
         let span = self.max - self.min;
-        let over = self.limit > 0.0 && span.abs() > f64::EPSILON && self.value > self.limit;
+        let over = self.limit > 0.0 && span.abs() > f64::EPSILON && self.current() > self.limit;
         if self.limit > 0.0 && span.abs() > f64::EPSILON {
             // A parte acima do limite, na cor de perigo, e a marca no limite.
             let lf = ((self.limit - self.min) / span).clamp(0.0, 1.0) as f32;
@@ -427,5 +472,17 @@ impl Component for TrackBar {
         } else {
             crate::looks::paint_thumb(canvas, ctx, thumb, side, self.vertical);
         }
+    }
+}
+
+/// `v` no passo `step` mais perto, contado a partir de `origin`, sem a sujeira do ponto
+/// flutuante: com passo 0,1, três passos dão 0,3 e não 0,30000000000000004. Arredonda nas casas
+/// do passo e da origem (até 12).
+pub(crate) fn snap_to_step(v: f64, origin: f64, step: f64) -> f64 {
+    let raw = origin + ((v - origin) / step).round() * step;
+    let exact = |x: f64, f: f64| ((x * f).round() - x * f).abs() < 1e-6;
+    match (0..=12).map(|d| 10f64.powi(d)).find(|&f| exact(step, f) && exact(origin, f)) {
+        Some(f) => (raw * f).round() / f,
+        None => raw,
     }
 }

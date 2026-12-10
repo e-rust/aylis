@@ -2,7 +2,7 @@
 
 ![Banner](img/Banner.png)
 
-Aviso em faixa (alerta): ícone, título e texto, com a cor da variante (`info` padrão, `success`, `warning`, `danger`). Com `closable`, um "×" esconde a faixa e dispara `on_close`.
+Aviso em faixa (alerta): ícone, título e texto, com a cor da variante (`info` padrão, `success`, `warning`, `danger`). Com `closable`, um "×" esconde a faixa e dispara `on_close` (o "×" apertado e solto nele; pelo teclado, a faixa entra no Tab e Enter, Espaço ou Esc fecham). Com `auto_size`, a altura segue o título e o texto quebrado.
 
 **Paleta:** Additional · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
@@ -26,7 +26,7 @@ Aviso em faixa (alerta): ícone, título e texto, com a cor da variante (`info` 
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_close` | o form fechou | — |  |
+| `on_close` | o × foi apertado e solto (ou Enter, Espaço ou Esc com o foco): a faixa já sumiu | — |  |
 
 ## Em código
 

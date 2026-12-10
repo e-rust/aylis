@@ -2,7 +2,7 @@
 
 ![ChatView](img/ChatView.png)
 
-Lista de mensagens de uma conversa (como um app de chat): bolhas à direita para as suas e à esquerda para as dos outros, com nome e avatar no começo de cada sequência, citação de resposta, horário e confirmação de leitura. Só desenha o que está na tela (milhares de mensagens sem custo) e acompanha o fim quando chega mensagem nova, se já estava no fim.
+Lista de mensagens de uma conversa (como um app de chat): bolhas à direita para as suas e à esquerda para as dos outros, com nome e avatar no começo de cada sequência, citação de resposta, horário e confirmação de leitura. Só desenha o que está na tela e só dispõe a mensagem que chegou (milhares de mensagens sem custo), e acompanha o fim quando chega mensagem nova, se já estava no fim.
 
 **Paleta:** Additional · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 

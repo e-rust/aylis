@@ -198,6 +198,12 @@ impl Path {
 
     /// Arcos em pedaços de no máximo 90°, cada um como uma curva cúbica.
     fn arc_segments(&mut self, c: PointF, rx: f32, ry: f32, phi: f32, a0: f32, da: f32) {
+        // Mais de uma volta só repete o traço: um ângulo enorme (`i64::MAX` graus num `Pie`)
+        // pedia bilhões de curvas e esgotava a memória.
+        if !a0.is_finite() || !da.is_finite() {
+            return;
+        }
+        let da = da.clamp(-std::f32::consts::TAU, std::f32::consts::TAU);
         let n = (da.abs() / std::f32::consts::FRAC_PI_2).ceil().max(1.0) as usize;
         let step = da / n as f32;
         let k = 4.0 / 3.0 * (step / 4.0).tan();

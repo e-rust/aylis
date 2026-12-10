@@ -547,15 +547,33 @@ impl DecodeThread {
                     }
                 };
                 decoder.set_decode(frames.lock().map(|f| f.decode).unwrap_or_default());
+                // O primeiro quadro antes de avisar que abriu: há decodificador que só lê o
+                // arquivo nele (o Media Foundation), e o `on_ready` promete a duração e o tamanho
+                // prontos. Um arquivo que não decodifica falha aqui, já no `on_error`.
+                let first = decoder.next_frame();
+                if first.is_none() {
+                    if let Some(e) = decoder.error() {
+                        let _ = opened_tx.send(Err(e));
+                        return;
+                    }
+                }
+                // O último quadro decodificado (para saber se está atrás do relógio).
+                let mut last = f64::NEG_INFINITY;
                 if let Ok(mut f) = frames.lock() {
                     f.info = decoder.info();
                     f.live = false;
+                    match first {
+                        Some(frame) => {
+                            last = frame.time;
+                            f.queue.push_back(frame);
+                        }
+                        None => f.eof = true,
+                    }
                 }
                 let _ = opened_tx.send(Ok(decoder.audio()));
+                notify_frame(&poster, id);
                 // Quantos quadros à frente: o do player (`frames_ahead`), ou 6.
                 let ahead_of = |f: &Frames| if f.ahead > 0 { f.ahead } else { 6 };
-                // O último quadro decodificado (para saber se está atrás do relógio).
-                let mut last = f64::NEG_INFINITY;
                 // O tamanho já pedido ao decodificador.
                 let mut applied = (0u32, 0u32);
                 // A placa já avisada ao decodificador (W15), e o HDR.

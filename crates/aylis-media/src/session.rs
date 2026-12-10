@@ -16,14 +16,15 @@ use aylis_core::{Component, ComponentId, EventArgs, EventCtx, PropValue, Ui, pro
 use crate::{MediaInfo, MediaPlayer, Playlist, VideoPlayer};
 
 /// O player ligado: um `MediaPlayer` (o som) ou um `VideoPlayer` (o som do vídeo).
+/// O player de uma `MediaSession` ou de uma `Playlist`: um `MediaPlayer` ou um `VideoPlayer`.
 #[derive(Clone, Copy)]
-enum Target {
+pub(crate) enum Target {
     Audio(ComponentId),
     Video(ComponentId),
 }
 
 impl Target {
-    fn of(ui: &Ui, id: ComponentId) -> Option<Target> {
+    pub(crate) fn of(ui: &Ui, id: ComponentId) -> Option<Target> {
         match ui.class_name(id) {
             Some("MediaPlayer") => Some(Target::Audio(id)),
             Some("VideoPlayer") => Some(Target::Video(id)),
@@ -31,21 +32,21 @@ impl Target {
         }
     }
 
-    fn file(self, ui: &Ui) -> String {
+    pub(crate) fn file(self, ui: &Ui) -> String {
         match self {
             Target::Audio(p) => ui.get::<MediaPlayer>(p).map(|m| m.file.clone()).unwrap_or_default(),
             Target::Video(p) => ui.get::<VideoPlayer>(p).map(|v| v.file.clone()).unwrap_or_default(),
         }
     }
 
-    fn playing(self, ui: &Ui) -> bool {
+    pub(crate) fn playing(self, ui: &Ui) -> bool {
         match self {
             Target::Audio(p) => MediaPlayer::is_playing(ui, p),
             Target::Video(p) => VideoPlayer::is_playing(ui, p),
         }
     }
 
-    fn position(self, ui: &Ui) -> f64 {
+    pub(crate) fn position(self, ui: &Ui) -> f64 {
         match self {
             Target::Audio(p) => MediaPlayer::position(ui, p),
             Target::Video(p) => VideoPlayer::position(ui, p),
@@ -60,7 +61,7 @@ impl Target {
         .unwrap_or_default()
     }
 
-    fn play(self, ui: &mut Ui) -> Result<(), String> {
+    pub(crate) fn play(self, ui: &mut Ui) -> Result<(), String> {
         match self {
             Target::Audio(p) => MediaPlayer::play(ui, p),
             Target::Video(p) => VideoPlayer::play(ui, p),
@@ -74,14 +75,14 @@ impl Target {
         }
     }
 
-    fn stop(self, ui: &mut Ui) {
+    pub(crate) fn stop(self, ui: &mut Ui) {
         match self {
             Target::Audio(p) => MediaPlayer::stop(ui, p),
             Target::Video(p) => VideoPlayer::stop(ui, p),
         }
     }
 
-    fn seek(self, ui: &mut Ui, t: f64) {
+    pub(crate) fn seek(self, ui: &mut Ui, t: f64) {
         match self {
             Target::Audio(p) => MediaPlayer::seek(ui, p, t),
             Target::Video(p) => VideoPlayer::seek(ui, p, t),
@@ -104,11 +105,28 @@ pub struct MediaSession {
     started: bool,
     /// O último enviado ao sistema (para não mandar o mesmo de novo).
     last: Option<NowPlaying>,
+    /// Começada: a fila da tela e o próprio id, para sair dos controles do sistema ao ser
+    /// liberada (ou quando o player é liberado), sem o `Ui` à mão.
+    started_by: Option<(aylis_core::Poster, ComponentId)>,
 }
 
 impl Default for MediaSession {
     fn default() -> Self {
-        Self { player: None, playlist: None, info: None, active: true, forward: true, started: false, last: None }
+        Self { player: None, playlist: None, info: None, active: true, forward: true, started: false, last: None, started_by: None }
+    }
+}
+
+/// Liberada começada: sai dos controles do sistema (o app não fica no quadro de volume nem na
+/// tela bloqueada sem nada tocando).
+impl Drop for MediaSession {
+    fn drop(&mut self) {
+        if let (true, Some((poster, _))) = (self.started, self.started_by.take()) {
+            poster.post(|ui| {
+                if let Some(service) = ui.services_mut().media_session.as_mut() {
+                    service.stop();
+                }
+            });
+        }
     }
 }
 
@@ -160,8 +178,10 @@ impl MediaSession {
                 aylis_core::stderr_line!("aylis: MediaSession: {e}");
                 return;
             }
+            let poster = ui.poster();
             if let Some(s) = ui.get_mut::<MediaSession>(id) {
                 s.started = true;
+                s.started_by = Some((poster, id));
             }
         }
         let Some(now) = Self::now_playing(ui, id) else { return };
@@ -237,7 +257,7 @@ impl MediaSession {
     /// O player mudou (tocou, pausou, outro arquivo, as tags chegaram): as sessões ligadas a
     /// ele avisam o sistema.
     pub(crate) fn player_changed(ui: &mut Ui, player: ComponentId) {
-        let ids: Vec<ComponentId> = ui.components().filter(|&c| ui.get::<MediaSession>(c).is_some_and(|s| s.player == Some(player))).collect();
+        let ids: Vec<ComponentId> = crate::links::followers::<MediaSession>(ui).into_iter().filter(|&c| ui.get::<MediaSession>(c).is_some_and(|s| s.player == Some(player))).collect();
         for id in ids {
             Self::refresh(ui, id);
         }
@@ -260,6 +280,9 @@ impl Component for MediaSession {
 
     fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
         let id = ctx.id;
+        if name == "player" {
+            crate::links::link(ctx.ui, id);
+        }
         match name {
             "active" if !self.active => ctx.ui.poster().post_to(id, move |ui| MediaSession::end(ui, id)),
             "active" | "player" | "playlist" | "info" => {
@@ -271,6 +294,13 @@ impl Component for MediaSession {
     }
 
     fn notification(&mut self, freed: ComponentId) {
+        // O player liberado: nada mais a controlar, a sessão sai dos controles do sistema.
+        if self.player == Some(freed) {
+            if let (true, Some((poster, me))) = (self.started, &self.started_by) {
+                let me = *me;
+                poster.post_to(me, move |ui| MediaSession::end(ui, me));
+            }
+        }
         for link in [&mut self.player, &mut self.playlist, &mut self.info] {
             if *link == Some(freed) {
                 *link = None;

@@ -2,7 +2,7 @@
 
 ![AppBar](img/AppBar.png)
 
-Barra do topo (a "top app bar" do Material 3, a "navigation bar" do iOS): título, botão de navegação à esquerda (`nav_icon`: `arrow-left`, `menu`; no iOS com `back_text`) e ações à direita (`actions`: ícones separados por `;`). `on_nav` e `on_action` (índice da ação).
+Barra do topo (a "top app bar" do Material 3, a "navigation bar" do iOS): título, botão de navegação à esquerda (`nav_icon`: `arrow-left`, `menu`; no iOS com `back_text`) e ações à direita (`actions`: ícones separados por `;`). `on_nav` e `on_action` (índice da ação). Com o foco, ←/→ passam pelos botões e Enter ou Espaço aperta o marcado; o leitor de tela vê cada botão (as ações pelo nome do ícone).
 
 **Paleta:** Layouts · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 

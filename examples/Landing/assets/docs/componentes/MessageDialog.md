@@ -26,7 +26,7 @@ O form:
         "name": "dlgExcluir",
         "title": "Excluir cliente",
         "kind": "confirmation",
-        "buttons": "yes;no",
+        "buttons": "yes,no",
         "danger": true,
         "on_close": "dlg_excluir_close"
       },
@@ -102,7 +102,7 @@ impl FrmMessageDialogDelete {
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `buttons` | Botões | texto | Os botões, na ordem em que aparecem: `"yes,no"`, `"ok,cancel"`, `"yes,no,cancel"`... |
+| `buttons` | Botões | texto | Os botões, na ordem em que aparecem, separados por `,` ou `;`: `"yes,no"`, `"ok,cancel"`, `"yes,no,cancel"`... (um nome repetido conta uma vez). |
 | `input` | Campo de texto | lógico | Um campo de texto embaixo da mensagem (a pergunta do `prompt`). |
 | `required` | Obrigatório | lógico | Com `input`, o OK fica desligado enquanto o campo está vazio (só espaços contam como vazio). |
 

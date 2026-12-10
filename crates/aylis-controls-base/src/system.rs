@@ -19,7 +19,8 @@ use crate::{Button, Edit, Form, Label, Layout, ScrollBox, leaf_control};
 /// de ~15,6 ms), `high` (~1 ms) ou `exact` (abaixo de 0,1 ms, esperando ativo no fim).
 /// `background` conta numa thread própria, sem esperar o laço da tela (que pode estar
 /// ocupado); o `on_timer` continua chegando na tela. `drift` é quanto o último disparo
-/// atrasou, em milissegundos.
+/// atrasou, em milissegundos. Com o form fechado, o timer para e volta a contar quando o form
+/// abre de novo; `run_hidden` faz ele continuar disparando escondido.
 pub struct Timer {
     /// O intervalo entre os disparos do `on_timer`, em milissegundos.
     pub interval: u32,
@@ -33,6 +34,10 @@ pub struct Timer {
     pub background: bool,
     /// Dispara uma vez e se desliga (`enabled` volta a `false`); ligar de novo conta outra vez.
     pub one_shot: bool,
+    /// Continua disparando com o form fechado (um relógio de fundo, uma sincronização).
+    /// Desligado (o padrão), o timer para quando o form fecha e volta a contar quando ele abre
+    /// de novo.
+    pub run_hidden: bool,
     drift: f64,
 }
 
@@ -44,7 +49,7 @@ impl Default for Timer {
 
 impl Timer {
     pub fn new(interval_ms: u32) -> Self {
-        Self { interval: interval_ms, enabled: true, precision: TimerPrecision::Normal, background: false, one_shot: false, drift: 0.0 }
+        Self { interval: interval_ms, enabled: true, precision: TimerPrecision::Normal, background: false, one_shot: false, run_hidden: false, drift: 0.0 }
     }
 
     /// Recomeça a contar o intervalo a partir de agora (o próximo disparo fica a um intervalo
@@ -86,7 +91,8 @@ impl Component for Timer {
         enabled: bool => "Behavior",
         precision: TimerPrecision => "Behavior",
         background: bool => "Behavior",
-        one_shot: bool => "Behavior";
+        one_shot: bool => "Behavior",
+        run_hidden: bool => "Behavior";
         events: on_timer: ();
         computed: drift: f64 => drift / set_drift
     }
@@ -130,6 +136,10 @@ impl aylis_core::Timed for Timer {
 
     fn timer_background(&self) -> bool {
         self.background
+    }
+
+    fn timer_stops_when_closed(&self) -> bool {
+        !self.run_hidden
     }
 
     fn timer_late(&mut self, late: f64) {
@@ -518,11 +528,11 @@ impl Component for BusyWatcher {
     }
 
     properties! {
-        delay: i64 => "Behavior",
+        delay: i64 [min(0.0), max(3600000.0)] => "Behavior",
         action: BusyAction => "Behavior",
         busy_form: Option<ComponentId> => "Behavior",
         block_input: bool => "Behavior",
-        min_visible: i64 => "Behavior";
+        min_visible: i64 [min(0.0), max(3600000.0)] => "Behavior";
         events: on_busy_start: (), on_busy_end: ()
     }
 }
@@ -531,9 +541,16 @@ impl Component for BusyWatcher {
 // OpenDialog / SaveDialog
 
 /// Lê o filtro (pares de descrição e padrões, separados por `|`): `Imagens|*.png;*.jpg|Todos|*.*`. O `*.*` (ou `*`) vira a
-/// extensão `"*"`: todos os arquivos.
+/// extensão `"*"`: todos os arquivos. Só os padrões, sem `|` (`*.png;*.jpg`), valem como um
+/// filtro com eles mesmos de descrição.
 pub fn parse_filter(filter: &str) -> Vec<(String, Vec<String>)> {
-    let parts: Vec<&str> = filter.split('|').collect();
+    // Os trechos vazios (um `||` a mais, o `|` no fim) ficam de fora: senão os pares de
+    // nome e padrão se deslocavam e o filtro seguinte sumia.
+    let mut parts: Vec<&str> = filter.split('|').filter(|p| !p.trim().is_empty()).collect();
+    // Sem descrição: antes, o trecho sozinho ficava sem par e o filtro aceitava tudo.
+    if parts.len() == 1 && !filter.contains('|') {
+        parts.push(parts[0]);
+    }
     parts
         .chunks(2)
         .filter_map(|pair| {
@@ -541,7 +558,15 @@ pub fn parse_filter(filter: &str) -> Vec<(String, Vec<String>)> {
             let exts: Vec<String> = pair
                 .get(1)?
                 .split(';')
-                .map(|e| e.trim().trim_start_matches("*.").trim_start_matches('.').to_string())
+                .map(|e| {
+                    let e = e.trim().trim_start_matches("*.").trim_start_matches('.');
+                    // Um padrão com curinga no nome (`rel_*.pdf`): o diálogo do sistema só
+                    // filtra pela extensão.
+                    match e.rsplit_once('.') {
+                        Some((stem, ext)) if stem.contains(['*', '?']) && !ext.is_empty() => ext.to_string(),
+                        _ => e.to_string(),
+                    }
+                })
                 .filter(|e| !e.is_empty())
                 .collect();
             Some((name.to_string(), exts))
@@ -715,6 +740,10 @@ impl PropEnum for DlgKind {
 /// Com `input`, é a pergunta com um campo de texto (o [`prompt`]): `text` é o rótulo, `value`
 /// o texto inicial e, depois do OK, o digitado; `required` não deixa confirmar vazio. `icon` e
 /// `icon_color` trocam o ícone e a cor do círculo (vazios: os do tipo).
+///
+/// O teclado: o Tab anda pelos botões da esquerda para a direita, o Enter aperta o que tem o
+/// foco e o Esc fecha com o Cancelar; sem ele, com o Não; sem os dois, com o primeiro botão
+/// (em Abortar/Repetir/Ignorar, o Esc é o Abortar, como no Windows).
 pub struct MessageDialog {
     /// Título da janela; vazio: o do tipo ("Confirmação", "Aviso"...).
     pub title: String,
@@ -723,7 +752,8 @@ pub struct MessageDialog {
     /// O tipo, que dá o ícone e o título padrão: `information`, `warning`, `error` ou
     /// `confirmation`.
     pub kind: DlgKind,
-    /// Os botões, na ordem em que aparecem: `"yes,no"`, `"ok,cancel"`, `"yes,no,cancel"`...
+    /// Os botões, na ordem em que aparecem, separados por `,` ou `;`: `"yes,no"`,
+    /// `"ok,cancel"`, `"yes,no,cancel"`... (um nome repetido conta uma vez).
     pub buttons: String,
     /// O ícone no círculo (um nome de ícone, `"pacote:nome"`); vazio: o do tipo.
     pub icon: String,
@@ -776,13 +806,17 @@ impl MessageDialog {
         self
     }
 
-    /// Os botões de `buttons` (nomes desconhecidos ficam de fora; nenhum: OK).
+    /// Os botões de `buttons`, separados por `,` ou `;` (como o `captions`), cada um uma vez
+    /// (nomes desconhecidos ficam de fora; nenhum: OK).
     pub fn button_list(&self) -> Vec<ModalResult> {
-        self.buttons
-            .split(',')
-            .filter_map(|b| ModalResult::NAMES.iter().position(|n| n.eq_ignore_ascii_case(b.trim())).and_then(ModalResult::from_index))
-            .filter(|r| *r != ModalResult::None)
-            .collect()
+        let mut list = Vec::new();
+        for b in self.buttons.split([',', ';']) {
+            let found = ModalResult::NAMES.iter().position(|n| n.eq_ignore_ascii_case(b.trim())).and_then(ModalResult::from_index);
+            if let Some(r) = found.filter(|r| *r != ModalResult::None && !list.contains(r)) {
+                list.push(r);
+            }
+        }
+        list
     }
 
     /// Abre a caixa do componente `id`; a resposta chega em `on_close`.
@@ -1028,19 +1062,27 @@ fn message_box(
     } else {
         buttons[0]
     };
-    // Com align right, o primeiro fica mais à direita: a ordem visual é a da lista.
+    // Os botões numa fileira à direita, na ordem da lista da esquerda para a direita: a ordem
+    // dos filhos é a do Tab (com `align: right` direto no rodapé, a ordem dos filhos ficava ao
+    // contrário da que se vê, e o Tab andava de trás para a frente).
+    let row = ui.add(Layout::default(), footer);
+    if let Some(cb) = ui.control_mut(row) {
+        cb.set_align(Align::Right).set_width(buttons.len() as f32 * (BUTTON_WIDTH + BUTTON_GAP));
+    }
     let mut button_captions = Vec::with_capacity(buttons.len());
     let mut ok_button = None;
     let mut focus_escape = None;
-    for (i, result) in buttons.iter().rev().enumerate() {
+    for (index, result) in buttons.iter().enumerate() {
+        // `i` conta do último para o primeiro: o primeiro da lista é o principal.
+        let i = buttons.len() - 1 - index;
         let caption = captions
-            .get(buttons.len() - 1 - i)
+            .get(index)
             .filter(|c| !c.trim().is_empty())
             .map_or_else(|| aylis_core::messages::t(button_text(*result)).to_string(), |c| c.to_string());
-        button_captions.insert(0, caption.clone());
-        let b = ui.add(Button::new(caption), footer);
+        button_captions.push(caption.clone());
+        let b = ui.add(Button::new(caption), row);
         if let Some(cb) = ui.control_mut(b) {
-            cb.set_align(Align::Right).set_width(BUTTON_WIDTH).set_margins([BUTTON_GAP, 0.0, 0.0, 0.0]);
+            cb.set_align(Align::Left).set_width(BUTTON_WIDTH).set_margins([BUTTON_GAP, 0.0, 0.0, 0.0]);
         }
         let _ = ui.set_prop(b, "modal_result", result.name());
         // O botão do Esc é o `cancel_button` do diálogo: sem ele, o Esc não fechava o `confirm`.
@@ -1268,10 +1310,24 @@ pub fn toast(ui: &mut Ui, text: &str) {
     let Some(form) = ui.open_forms().last().copied().or_else(|| ui.roots().first().copied()) else { return };
     let size = ui.bounds(form).map_or((360.0, 640.0), |b| (b.width, b.height));
     let width = (text.chars().count() as f32 * 8.0 + 48.0).clamp(160.0, (size.0 - 32.0).max(160.0));
-    let mut base = ControlBase::new(width, 44.0);
-    base.set_rect((size.0 - width) / 2.0, size.1 - 44.0 - 32.0, width, 44.0).set_hit_test(false);
+    // O texto longo quebra em linhas (até a altura caber no form), em vez de cortar.
+    let font = ui.theme().resolve(&["Toast"], "", aylis_core::ControlState::default()).font;
+    let mut style = aylis_core::TextStyle { font, wrap: true, ..Default::default() };
+    style.h_align = TextAlign::Center;
+    let text_height = ui.measure_text_wrapped(text, &style, width - TOAST_PAD * 2.0).height;
+    let height = (text_height + TOAST_PAD * 2.0).clamp(TOAST_HEIGHT, (size.1 / 2.0).max(TOAST_HEIGHT));
+    // Os avisos que ainda estão na tela ficam embaixo: o novo sobe acima deles.
+    let shown: Vec<ComponentId> = ui.children(form).iter().copied().filter(|&c| ui.get::<Toast>(c).is_some()).collect();
+    let above: f32 = shown.into_iter().filter_map(|c| ui.bounds(c)).map(|b| b.height + TOAST_GAP).sum();
+    let mut base = ControlBase::new(width, height);
+    base.set_rect((size.0 - width) / 2.0, (size.1 - height - 32.0 - above).max(0.0), width, height).set_hit_test(false);
     ui.add(Toast { base, text: text.to_string() }, form);
 }
+
+/// A altura mínima do aviso, o espaço de dentro e o vão entre dois avisos na tela.
+const TOAST_HEIGHT: f32 = 44.0;
+const TOAST_PAD: f32 = 12.0;
+const TOAST_GAP: f32 = 8.0;
 
 struct Toast {
     base: ControlBase,
@@ -1291,12 +1347,17 @@ impl Component for Toast {
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
         let r = ctx.rect;
-        canvas.fill_rect(r.offset(0.0, 2.0), r.height / 2.0, &Brush::Solid(Color::BLACK.with_opacity(0.18)));
-        canvas.fill_rect(r, r.height / 2.0, &Brush::Solid(Color::from_hex("#323232").unwrap_or(Color::BLACK).with_opacity(0.94)));
+        // As cores do tema, invertidas (o fundo na cor do texto e o texto na da superfície),
+        // como o toast do sistema: lê-se no tema claro e no escuro.
+        let radius = (r.height / 2.0).min(TOAST_HEIGHT / 2.0);
+        canvas.fill_rect(r.offset(0.0, 2.0), radius, &Brush::Solid(ctx.theme.color("text").with_opacity(0.18)));
+        canvas.fill_rect(r, radius, &Brush::Solid(ctx.theme.color("text").with_opacity(0.94)));
         let mut text = ctx.text_style();
         text.h_align = TextAlign::Center;
-        text.color = Color::WHITE;
-        canvas.draw_text(&self.text, r.inflate(-12.0), &text);
+        text.v_align = TextAlign::Center;
+        text.wrap = true;
+        text.color = ctx.theme.color("surface");
+        canvas.draw_text(&self.text, r.inflate(-TOAST_PAD), &text);
     }
 }
 

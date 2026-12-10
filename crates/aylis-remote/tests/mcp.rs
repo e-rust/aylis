@@ -279,6 +279,74 @@ fn a_generated_token_and_the_client_command() {
     assert!(command.ends_with(&format!("Bearer {token}\"")), "{command}");
 }
 
+/// O token é segredo (D4, D6 e B17 da auditoria): não vai para o form gravado, vem da
+/// variável que o `token_env` nomeia, é gerado forte quando falta, e o esquema `Bearer` vale
+/// em qualquer caixa.
+#[test]
+fn the_token_is_never_saved_and_comes_from_the_environment() {
+    let var = format!("AYLIS_TEST_MCP_TOKEN_{}", std::process::id());
+    let from_env = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
+    // SAFETY: variável só deste teste (o nome leva o processo); ninguém mais a lê.
+    unsafe { std::env::set_var(&var, from_env) };
+    let mut ui = app(json!({ "token": "", "token_env": var }));
+    let id = ui.find("mcpLoja").unwrap();
+    let root = ui.root_of(id);
+    let port = start(&mut ui);
+    assert_eq!(ui.get_prop(id, "token").unwrap(), PropValue::from(from_env));
+    let saved = aylis_json::save(&ui, root).unwrap();
+    assert!(!saved.contains(from_env) && saved.contains(&var), "o token no form gravado: {saved}");
+    assert!(ui.prop_info(id, "token").unwrap().runtime, "token só em execução");
+
+    // `bearer` minúsculo e `BEARER` valem; outro esquema não.
+    let list = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }).to_string();
+    let status = |ui: &mut Ui, auth: String| {
+        let request = format!("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: {auth}\r\nContent-Length: {}\r\n\r\n{list}", list.len());
+        let client = std::thread::spawn(move || {
+            let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            s.write_all(request.as_bytes()).unwrap();
+            let mut out = String::new();
+            s.read_to_string(&mut out).unwrap();
+            out
+        });
+        while !client.is_finished() {
+            ui.process_posted();
+            std::thread::yield_now();
+        }
+        client.join().unwrap().split_whitespace().nth(1).unwrap().parse::<u16>().unwrap()
+    };
+    assert_eq!(status(&mut ui, format!("bearer {from_env}")), 200);
+    assert_eq!(status(&mut ui, format!("BEARER {from_env}")), 200);
+    assert_eq!(status(&mut ui, format!("Basic {from_env}")), 401);
+    assert_eq!(status(&mut ui, format!("Bearer{from_env}")), 401);
+    ui.set_prop(id, "active", false).unwrap();
+
+    // A variável nomeada e vazia: não liga (o agente não saberia o token).
+    let mut ui = app(json!({ "token": "", "token_env": format!("{var}_NAO_EXISTE") }));
+    let id = ui.find("mcpLoja").unwrap();
+    ui.set_prop(id, "active", true).unwrap();
+    let server = ui.get::<McpServer>(id).unwrap();
+    assert!(!server.running() && server.last_error().contains("_NAO_EXISTE"), "{}", server.last_error());
+    // SAFETY: como acima.
+    unsafe { std::env::remove_var(&var) };
+}
+
+/// O agente nunca lê a senha (sistema B1 da auditoria): o `ui_get` de um campo de senha
+/// devolve só `•`, com a propriedade pedida ou com todas.
+#[test]
+fn the_agent_never_reads_a_password() {
+    let mut ui = app(json!({}));
+    let edit = ui.find("edtNome").unwrap();
+    ui.set_prop(edit, "password", true).unwrap();
+    ui.set_prop(edit, "text", "segredo123").unwrap();
+    let port = start(&mut ui);
+    let (error, one) = call(&mut ui, port, "ui_get", json!({ "target": "frmLoja.edtNome", "prop": "text" }));
+    assert!(!error && one.contains("••••••••••") && !one.contains("segredo"), "{one}");
+    let (_, all) = call(&mut ui, port, "ui_get", json!({ "target": "frmLoja.edtNome" }));
+    assert!(!all.contains("segredo") && all.contains("password"), "{all}");
+    // O app (o backend) continua lendo.
+    assert_eq!(ui.get_prop(edit, "text").unwrap(), PropValue::from("segredo123"));
+}
+
 #[test]
 fn the_designer_never_starts_the_server() {
     let mut ui = app(json!({}));

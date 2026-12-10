@@ -21,7 +21,7 @@ O recorte de uma imagem de `source_width` × `source_height` (pixels da origem; 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
 | `min_size` | Tamanho mínimo | número | O menor lado que a seleção pode ter, em pixels da origem. |
-| `snap` | Passo com Shift | número | Arredonda posição e tamanho para múltiplos dele (2 = pares, o que os codificadores de vídeo pedem); 0 ou 1: só para o pixel inteiro. |
+| `snap` | Passo do ajuste | número | Arredonda posição e tamanho para múltiplos dele (2 = pares, o que os codificadores de vídeo pedem); 0 ou 1: só para o pixel inteiro. |
 
 ### Dados
 
@@ -60,3 +60,16 @@ impl FrmPrincipal {
     }
 }
 ```
+
+## Mais sobre o CropBox
+
+### A seleção
+
+`sel_x`, `sel_y`, `sel_width` e `sel_height` são ajustados à imagem também quando vêm do
+código: o lado fica entre o `min_size` e a imagem, e a seleção se afasta da borda em vez de
+encolher. `on_change` só sai quando a seleção muda, e um clique sem arraste não muda nada.
+
+### Teclado
+
+Com foco, as setas movem a seleção pelo `snap` (10 vezes com Ctrl), Shift + setas mudam o
+tamanho e Esc, no meio de um arraste, volta a seleção ao que era.

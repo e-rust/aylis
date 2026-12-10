@@ -13,6 +13,7 @@ Medidor de vazão: a turbina girando na velocidade da vazão e o valor.
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
 | `unit` | Unidade | texto | A unidade escrita depois do número (`m³/h`, `L/min`). |
+| `decimal_point` | Ponto decimal | lógico | Escreve o número sempre com ponto; desligado, com o separador decimal do idioma do app. |
 
 ### Dados
 
@@ -43,3 +44,11 @@ impl FrmPrincipal {
 ```
 
 (Sem eventos próprios: o exemplo usa o `on_show` do form.)
+
+## Mais sobre o FlowMeter
+
+### `decimal_point`: o separador decimal
+
+O valor no mostrador usa o separador decimal do idioma do app (a vírgula em pt-BR, o ponto em
+inglês). Ligue o `decimal_point` para mostrar sempre com ponto, como em muitos painéis
+industriais. Um valor que não é número (NaN, infinito) aparece como `--`.

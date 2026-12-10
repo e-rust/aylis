@@ -9,12 +9,15 @@ pub(crate) struct DesktopSensors {
     /// A última posição, medida numa thread enquanto a localização está ligada.
     location: std::sync::Arc<std::sync::Mutex<Option<Vec<f64>>>>,
     locating: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// A última tentativa falhou (negada nas configurações de privacidade ou sem
+    /// localização): o `available` fica falso, e o componente avisa o app pelo `on_change`.
+    denied: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 #[cfg(windows)]
 impl DesktopSensors {
     pub(crate) fn new() -> Self {
-        Self { location: Default::default(), locating: Default::default() }
+        Self { location: Default::default(), locating: Default::default(), denied: Default::default() }
     }
 
     fn power() -> Option<windows::Win32::System::Power::SYSTEM_POWER_STATUS> {
@@ -56,7 +59,8 @@ impl SensorService for DesktopSensors {
         match sensor {
             // 128: o sistema não tem bateria; 255: não sabe.
             Sensor::Battery => Self::power().is_some_and(|s| s.BatteryFlag != 128 && s.BatteryFlag != 255),
-            Sensor::Network | Sensor::Location => true,
+            Sensor::Network => true,
+            Sensor::Location => !self.denied.load(std::sync::atomic::Ordering::SeqCst),
             _ => false,
         }
     }
@@ -66,17 +70,22 @@ impl SensorService for DesktopSensors {
         if sensor != Sensor::Location || self.locating.swap(on, Ordering::SeqCst) == on || !on {
             return;
         }
-        let (flag, slot) = (self.locating.clone(), self.location.clone());
+        let (flag, slot, denied) = (self.locating.clone(), self.location.clone(), self.denied.clone());
         std::thread::spawn(move || {
             while flag.load(Ordering::SeqCst) {
                 match Self::locate() {
                     Ok(p) => {
+                        denied.store(false, Ordering::SeqCst);
                         if let Ok(mut s) = slot.lock() {
                             *s = Some(p);
                         }
                     }
-                    // Negada nas configurações de privacidade (ou sem localização): fica sem.
-                    Err(_) => std::thread::sleep(std::time::Duration::from_secs(4)),
+                    // Negada nas configurações de privacidade (ou sem localização): `available`
+                    // falso até uma medida dar certo.
+                    Err(_) => {
+                        denied.store(true, Ordering::SeqCst);
+                        std::thread::sleep(std::time::Duration::from_secs(4));
+                    }
                 }
                 std::thread::sleep(std::time::Duration::from_secs(1));
             }

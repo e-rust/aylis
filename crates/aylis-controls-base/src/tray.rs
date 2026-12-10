@@ -26,8 +26,8 @@ pub struct TrayIcon {
     pub hint: String,
     /// Indicador: vazio, `•` ou um texto curto (`3`, `9+`).
     pub badge: String,
-    /// A cor do fundo do indicador.
-    pub badge_color: Color,
+    /// A cor do fundo do indicador (vazia: o `danger` do tema).
+    pub badge_color: Option<Color>,
     /// O ícone aparece na bandeja; desligado, sai dela.
     pub visible: bool,
     /// O menu do clique direito, em JSON (o registro [`TRAY_MENU_ITEM`]):
@@ -61,7 +61,7 @@ impl Default for TrayIcon {
             interval: 250,
             hint: String::new(),
             badge: String::new(),
-            badge_color: Color::rgb(0xE5, 0x39, 0x35),
+            badge_color: None,
             visible: true,
             menu_items: String::new(),
             menu_theme: "light".into(),
@@ -212,11 +212,21 @@ impl TrayIcon {
             };
         }
         let list = ui.add(MenuList { items, colors, sizes, ..Default::default() }, form);
-        ui.control_mut(list).unwrap().set_align(aylis_core::Align::Client);
-        // Acima do clique (a barra de tarefas costuma estar embaixo), dentro da tela.
+        ui.control_mut(list).unwrap().set_align(aylis_core::Align::Client).set_can_focus(true);
+        ui.set_focus(list);
+        // Acima do clique (a barra de tarefas costuma estar embaixo), dentro da área útil do
+        // monitor do clique (o da esquerda tem x negativo; sem monitor conhecido, a partir de 0).
         let (w, h) = ((width * scale) as i32, (height * scale) as i32);
-        let x = (screen.x as i32 - w).max(0);
-        let y = (screen.y as i32 - h).max(0);
+        let (sx, sy) = (screen.x as i32, screen.y as i32);
+        let area = ui
+            .monitors()
+            .iter()
+            .find(|m| sx >= m.x && sy >= m.y && sx < m.x + m.width as i32 && sy < m.y + m.height as i32)
+            .map(|m| (m.work_x, m.work_y, m.work_x + m.work_width as i32, m.work_y + m.work_height as i32));
+        let (x, y) = match area {
+            Some((left, top, right, bottom)) => ((sx - w).min(right - w).max(left), (sy - h).min(bottom - h).max(top)),
+            None => ((sx - w).max(0), (sy - h).max(0)),
+        };
         ui.set_window_placement(form, WindowPlacement { x, y, width: w as u32, height: h as u32, maximized: false, full_screen: false });
         ui.on(list, "on_select", move |ui, list, args| {
             ui.close(form);
@@ -254,7 +264,7 @@ impl Component for TrayIcon {
         interval: u32 as Duration => "Appearance",
         hint: String => "Behavior",
         badge: String => "Appearance",
-        badge_color: Color => "Appearance",
+        badge_color: Option<Color> => "Appearance",
         visible: bool => "Behavior",
         menu_items: String as RecordList(&TRAY_MENU_ITEM) => "Behavior",
         menu_theme: String => "Appearance",
@@ -396,7 +406,9 @@ impl TrayIcon {
                 _ => None,
             })
             .unwrap_or_else(|| "aylis".into());
-        let app_id = format!("aylis.{}", app_name.to_lowercase().chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>());
+        // O mesmo remetente da `Notification` (o AppUserModelID do projeto): o app não aparece
+        // duas vezes nas configurações de notificação do sistema.
+        let app_id = aylis_core::platform::notification_app_id("", &app_name);
         let message = aylis_core::platform::SystemNotification {
             app_id,
             app_name,
@@ -491,7 +503,62 @@ impl MenuList {
     }
 
     fn at(&self, p: PointF) -> Option<usize> {
-        self.rows().into_iter().find(|(i, r)| r.contains(p) && self.items[*i].enabled && !self.items[*i].separator && !self.items[*i].header).map(|(i, _)| i)
+        self.rows().into_iter().find(|(i, r)| r.contains(p) && self.choosable(*i)).map(|(i, _)| i)
+    }
+
+    /// O item `i` pode ser escolhido (não é divisória, título nem desligado).
+    fn choosable(&self, i: usize) -> bool {
+        self.items.get(i).is_some_and(|e| e.enabled && !e.separator && !e.header)
+    }
+
+    /// O próximo item escolhível a partir de `from` (no sentido `step`), dando a volta.
+    fn step(&self, from: Option<usize>, forward: bool) -> Option<usize> {
+        let n = self.items.len();
+        if n == 0 {
+            return None;
+        }
+        let mut i = from.unwrap_or(if forward { n - 1 } else { 0 });
+        for _ in 0..n {
+            i = if forward { (i + 1) % n } else { (i + n - 1) % n };
+            if self.choosable(i) {
+                return Some(i);
+            }
+        }
+        None
+    }
+
+    /// Escolhe o item `i`: o `on_select` com o texto dele (o `TrayIcon` fecha o menu).
+    fn choose(&self, ctx: &mut EventCtx<'_>, i: usize) {
+        if self.choosable(i) {
+            self.chosen.set(self.items[i].item);
+            ctx.fire("on_select", EventArgs::Text(self.items[i].text.clone()));
+        }
+    }
+}
+
+impl aylis_core::AccessibleItems for MenuList {
+    fn access_items(&self, _: &Ui, _: ComponentId) -> Vec<aylis_core::automation::AccessItem> {
+        use aylis_core::automation::{AccessItem, ItemRole};
+        self.rows()
+            .into_iter()
+            .filter(|(i, _)| !self.items[*i].separator)
+            .map(|(i, r)| {
+                let e = &self.items[i];
+                let role = if e.checked { ItemRole::MenuItemCheck } else { ItemRole::MenuItem };
+                let mut a = AccessItem::new(role, e.text.clone()).disabled(!e.enabled || e.header).selected(self.hover.get() == Some(i)).rect(r);
+                if e.checked {
+                    a = a.checked(true);
+                }
+                a
+            })
+            .collect()
+    }
+
+    fn access_action(&mut self, ctx: &mut EventCtx<'_>, index: usize, _: aylis_core::automation::ItemAction) -> bool {
+        let Some(i) = (0..self.items.len()).filter(|&i| !self.items[i].separator).nth(index) else { return false };
+        let ok = self.choosable(i);
+        self.choose(ctx, i);
+        ok
     }
 }
 
@@ -514,9 +581,49 @@ impl Component for MenuList {
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         if event.button == PointerButton::Primary {
             if let Some(i) = self.at(event.position) {
-                self.chosen.set(self.items[i].item);
-                ctx.fire("on_select", EventArgs::Text(self.items[i].text.clone()));
+                self.choose(ctx, i);
             }
+        }
+    }
+
+    fn accessible_items(&self) -> Option<&dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
+    fn accessible_items_mut(&mut self) -> Option<&mut dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
+    /// As setas (e Home/End) andam pelos itens, Enter e Espaço escolhem e o Esc fecha o menu,
+    /// como no menu de bandeja do sistema.
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &aylis_core::KeyEvent) {
+        use aylis_core::Key;
+        let next = match event.key {
+            Key::Down => self.step(self.hover.get(), true),
+            Key::Up => self.step(self.hover.get(), false),
+            Key::Home => self.step(None, true),
+            Key::End => self.step(None, false),
+            Key::Enter | Key::Space => {
+                if let Some(i) = self.hover.get() {
+                    self.choose(ctx, i);
+                }
+                ctx.set_handled();
+                return;
+            }
+            Key::Escape => {
+                let form = ctx.ui.root_of(ctx.id);
+                ctx.ui.poster().post(move |ui| {
+                    ui.close(form);
+                });
+                ctx.set_handled();
+                return;
+            }
+            _ => return,
+        };
+        ctx.set_handled();
+        if next.is_some() && next != self.hover.get() {
+            self.hover.set(next);
+            ctx.repaint();
         }
     }
 
@@ -569,7 +676,8 @@ impl aylis_core::PlatformHooks for TrayIcon {
             interval_ms: self.interval,
             tooltip: self.hint.clone(),
             badge: self.badge.clone(),
-            badge_color: self.badge_color,
+            // Sem cor, o `Ui::taskbars`/`trays` põe o `danger` do tema.
+            badge_color: self.badge_color.unwrap_or(Color::TRANSPARENT),
             visible: self.visible,
             guid: aylis_core::parse_guid(&self.guid),
             uid: self.tray_uid,

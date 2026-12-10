@@ -2,7 +2,7 @@
 
 ![Snackbar](img/Snackbar.png)
 
-Aviso no rodapé com uma ação opcional (o `v-snackbar`): "Item apagado · DESFAZER". Aparece com `active` (ou `Snackbar::show`) e some sozinho depois de `timeout` ms (0 = fica). `on_action` no clique da ação; `on_close` quando cada mensagem some.
+Aviso no rodapé com uma ação opcional (o `v-snackbar`): "Item apagado · DESFAZER". Aparece com `active` (ou `Snackbar::show`) e some sozinho depois de `timeout` ms (0 = fica); mostrar de novo (o `show`, o `active` ou o `text` com o aviso na tela) recomeça o prazo. `on_action` no clique da ação; `on_close` quando cada mensagem some.
 
 **Paleta:** Additional · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
@@ -26,7 +26,7 @@ O form:
       {
         "class": "Snackbar",
         "name": "sbDesfazer",
-        "timeout": 5,
+        "timeout": 5000,
         "on_action": "sb_desfazer_action"
       },
       {
@@ -108,8 +108,8 @@ impl FrmSnackbarUndo {
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_action` | — | — |  |
-| `on_close` | o form fechou | — |  |
+| `on_action` | a ação foi apertada e solta (ou Enter e Espaço com o foco); o aviso fecha em seguida | — |  |
+| `on_close` | cada mensagem sumiu (pelo prazo, pela ação ou pelo Esc) | — |  |
 
 ## Em código
 

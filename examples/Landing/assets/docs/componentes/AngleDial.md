@@ -2,7 +2,7 @@
 
 ![AngleDial](img/AngleDial.png)
 
-Relógio de ângulo (o do DevTools): arraste o ponteiro; com Shift, ele anda de `snap` em `snap` graus. 0° aponta para cima e o ângulo cresce no sentido horário, como no `rotate()` e nos gradientes do CSS. Setas e roda do mouse andam 1° (com Shift, `snap`).
+Relógio de ângulo (o do DevTools): arraste o ponteiro; com Shift, ele anda de `snap` em `snap` graus. 0° aponta para cima e o ângulo cresce no sentido horário, como no `rotate()` e nos gradientes do CSS. Setas e roda do mouse andam 1° (com Shift, `snap`); Home volta a 0° e PgUp/PgDn andam de `snap` em `snap` (no múltiplo seguinte).
 
 **Paleta:** Additional · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
@@ -18,7 +18,7 @@ Relógio de ângulo (o do DevTools): arraste o ponteiro; com Shift, ele anda de 
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `snap` | Passo com Shift | número | Passo com Shift, em graus. |
+| `snap` | Passo do ajuste | número | Passo com Shift, em graus. |
 
 ### Dados
 

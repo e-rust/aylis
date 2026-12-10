@@ -880,8 +880,9 @@ palavra ou linha. A propriedade `effects` é a lista de efeitos em JSON (`TextEf
   Antes de começar, cada efeito segura o estado inicial dele sem esconder a letra: para
   aparecer deslizando, junte `fade` e `slide`.
 - **Tocar:** `autoplay` (padrão), `looping` com `loop_delay`; `AnimatedText::play`,
-  `stop`, `seek(ms)` e `is_playing` (nas outras linguagens, `frmX.txtTitulo.play()`); o
-  `on_finish` avisa o fim. No designer aparece o estado final.
+  `stop`, `seek(ms)`, `duration()` (também em milissegundos) e `is_playing` (nas outras
+  linguagens, `frmX.txtTitulo.play()`); o `on_finish` avisa o fim. No designer e com o
+  movimento reduzido do sistema aparece o estado final (e o `on_finish` dispara logo).
 
 A fonte, a cor e o alinhamento são os do controle (`font_size`, `text_color`, `h_align`,
 `v_align`, `wrap`). Exemplo:

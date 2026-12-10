@@ -48,6 +48,10 @@ pub struct KrillaPdf;
 
 impl PdfProvider for KrillaPdf {
     fn begin(&self, width: f32, height: f32) -> Result<Box<dyn PdfDocument>, String> {
+        // O PDF não passa de 14.400 pt por lado: maior, os leitores recusam ou cortam a página.
+        if !(width.is_finite() && height.is_finite()) || width > 14_400.0 || height > 14_400.0 {
+            return Err(format!("tamanho de página inválido: {width} × {height} (o PDF vai até 14400 pt por lado)"));
+        }
         let settings = PageSettings::from_wh(width, height).ok_or_else(|| format!("tamanho de página inválido: {width} × {height}"))?;
         Ok(Box::new(KrillaDocument { doc: Document::new(), settings }))
     }

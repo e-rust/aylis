@@ -24,8 +24,15 @@ use crate::{Edit, leaf_control};
 /// botão direito, `on_context` (com a posição).
 ///
 /// Renomear: com `editable_title`, o clique no nome abre um campo sobre ele (o método
-/// `rename` também abre, para o F2). Enter ou sair do campo grava no `title` e dispara
-/// `on_rename` com o nome novo; Esc cancela.
+/// `rename` também abre, mesmo sem `editable_title`). Enter ou sair do campo grava no `title` e
+/// dispara `on_rename` com o nome novo; Esc cancela.
+///
+/// Teclado, com o foco: Enter abre (`on_click`), Espaço marca (`on_select`) e F2 renomeia
+/// (com `editable_title`).
+///
+/// A miniatura pelo nome (JSON, protocolo, as outras linguagens): os métodos
+/// `set_image_bytes` (os bytes de um PNG ou JPEG em base64), `set_image_file` (o caminho) e
+/// `clear_image`.
 pub struct MediaCard {
     pub base: ControlBase,
     /// O nome do item, embaixo da miniatura.
@@ -71,7 +78,7 @@ pub struct MediaCard {
 impl Default for MediaCard {
     fn default() -> Self {
         let mut base = ControlBase::new(170.0, 148.0);
-        base.set_cursor(CursorShape::Pointer);
+        base.set_cursor(CursorShape::Pointer).set_can_focus(true);
         Self {
             base,
             title: String::new(),
@@ -100,6 +107,22 @@ impl Default for MediaCard {
 /// O lado da caixa de seleção e a folga dela até a borda.
 const CHECK: f32 = 20.0;
 const CHECK_PAD: f32 = 8.0;
+
+/// A imagem dos métodos `set_image_bytes` (o argumento `index`, em base64) e `set_image_file`
+/// (o caminho), de quem recebe uma imagem pelo nome (o `MediaCard`, o `ScreenLayout`, o
+/// `FrameView`). Vazio: nenhuma imagem.
+pub(crate) fn image_arg(method: &str, args: &[PropValue], index: usize) -> Result<Option<Image>, String> {
+    let text = args.get(index).and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+    if text.trim().is_empty() {
+        return Ok(None);
+    }
+    let bytes = if method.ends_with("_file") {
+        aylis_core::files::read(&text).map_err(|e| format!("{text}: {e}"))?
+    } else {
+        aylis_core::image::decode_base64(&text).ok_or_else(|| format!("{method}: os bytes vão em base64"))?
+    };
+    Ok((!bytes.is_empty()).then(|| Image::encoded(bytes)))
+}
 
 impl MediaCard {
     pub fn set_image(&mut self, image: Option<Image>) {
@@ -154,6 +177,9 @@ impl MediaCard {
         ctx.ui.follow(id, ctx.id);
         ctx.request_focus(id);
         self.editor = Some(id);
+        // Enquanto o campo está aberto, o clique no card não tira o foco dele: é o
+        // `pointer_down` que grava o nome e engole o clique (senão o item abriria).
+        self.base.set_can_focus(false);
         ctx.repaint();
     }
 
@@ -161,6 +187,7 @@ impl MediaCard {
         if let Some(id) = self.editor.take() {
             ctx.ui.free(id);
         }
+        self.base.set_can_focus(true);
         if let Some(name) = name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty() && *n != self.title) {
             self.title = name.clone();
             ctx.fire("on_rename", EventArgs::Text(name));
@@ -270,19 +297,42 @@ impl Component for MediaCard {
     }
 
     fn methods(&self) -> &'static [MethodInfo] {
-        const METHODS: &[MethodInfo] = &[MethodInfo::new("rename", &[], None)];
+        use aylis_core::PropKind;
+        const METHODS: &[MethodInfo] = &[
+            MethodInfo::new("rename", &[], None),
+            MethodInfo::new("set_image_bytes", &[PropKind::String], None).params(&["data"]),
+            MethodInfo::new("set_image_file", &[PropKind::String], None).params(&["path"]),
+            MethodInfo::new("clear_image", &[], None),
+        ];
         METHODS
     }
 
-    /// `rename()`: abre o campo de renomear (o F2 do app), mesmo sem `editable_title`.
-    fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, _args: &[PropValue]) -> Result<PropValue, String> {
+    /// `rename()`: abre o campo de renomear, mesmo sem `editable_title`. A miniatura: os bytes em
+    /// base64 (o protocolo só leva texto) ou o caminho.
+    fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[PropValue]) -> Result<PropValue, String> {
         match method {
-            "rename" => {
-                self.start_rename(ctx);
-                Ok(PropValue::Null)
-            }
-            _ => Err(format!("MediaCard não tem o método '{method}'")),
+            "rename" => self.start_rename(ctx),
+            "set_image_bytes" | "set_image_file" => self.image = image_arg(method, args, 0)?,
+            "clear_image" => self.image = None,
+            _ => return Err(format!("MediaCard não tem o método '{method}'")),
         }
+        ctx.repaint();
+        Ok(PropValue::Null)
+    }
+
+    /// Com o foco: Enter abre, Espaço marca e F2 renomeia (com `editable_title`).
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        if event.repeat || self.editor.is_some() {
+            return;
+        }
+        match event.key {
+            Key::Enter => ctx.fire("on_click", EventArgs::None),
+            Key::Space if !self.compact => ctx.fire("on_select", EventArgs::None),
+            Key::F(2) if self.editable_title => self.start_rename(ctx),
+            _ => return,
+        }
+        ctx.repaint();
+        ctx.set_handled();
     }
 
     fn message(&mut self, ctx: &mut EventCtx<'_>, message: &dyn Any) {
@@ -294,6 +344,7 @@ impl Component for MediaCard {
     fn notification(&mut self, freed: ComponentId) {
         if self.editor == Some(freed) {
             self.editor = None;
+            self.base.set_can_focus(true);
         }
     }
 

@@ -574,6 +574,9 @@ enum WsState {
     Closing,
     /// Esperando para reconectar.
     Waiting,
+    /// A configuração foi recusada (o endereço, o esquema, um cabeçalho): tentar de novo não
+    /// adianta, e só uma propriedade nova (ou o `connect`) tenta outra vez.
+    Refused,
 }
 
 /// Uma conexão WebSocket (componente não visual) com reconexão. `active` liga (fora do
@@ -791,7 +794,10 @@ fn ws_event(ui: &mut Ui, id: ComponentId, generation: u64, event: WebSocketEvent
             client.conn = None;
             let by_app = client.state == WsState::Closing || !client.active;
             let was_open = client.state == WsState::Open;
-            let reconnect = !by_app && client.auto_reconnect && !design;
+            // Recusado pela configuração (não pela rede): esperar não muda nada.
+            let request = client.connect_request();
+            let refused = request.check_url().and_then(|()| check_headers(&request.headers)).is_err() || cfg!(not(feature = "websocket"));
+            let reconnect = !by_app && client.auto_reconnect && !design && !refused;
             let mut retry_ms = 0;
             if reconnect {
                 if !was_open {
@@ -804,7 +810,7 @@ fn ws_event(ui: &mut Ui, id: ComponentId, generation: u64, event: WebSocketEvent
                     c.retry = Some(timer);
                 }
             } else if let Some(c) = ui.get_mut::<WebSocketClient>(id) {
-                c.state = WsState::Idle;
+                c.state = if refused && !by_app { WsState::Refused } else { WsState::Idle };
                 c.failures = 0;
             }
             let close = WebSocketClose { code: i64::from(code), reason, reconnecting: reconnect, retry_ms: retry_ms as i64 };

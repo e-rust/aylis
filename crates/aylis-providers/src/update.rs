@@ -115,7 +115,27 @@ pub fn safe_relative(path: &str) -> bool {
     !path.is_empty()
         && !path.starts_with(['/', '\\'])
         && !path.contains(':')
-        && path.split(['/', '\\']).all(|part| !part.is_empty() && part != ".." && part != ".")
+        && path.split(['/', '\\']).all(|part| !part.is_empty() && part != ".." && part != "." && !reserved_name(part))
+}
+
+/// Um nome que o Windows não deixa gravar: os aparelhos (`CON`, `NUL`, `COM1`..., com ou sem
+/// extensão) e o que termina em ponto ou espaço.
+fn reserved_name(part: &str) -> bool {
+    if part.ends_with(['.', ' ']) {
+        return true;
+    }
+    let stem = part.split('.').next().unwrap_or(part).trim_end().to_ascii_uppercase();
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem[3..].chars().all(|c| matches!(c, '1'..='9')))
+}
+
+/// Uma versão como a publicação grava: números separados por ponto (`1.2.0`), com a
+/// pré-release (`-beta.2`) e a compilação (`+5`) opcionais; sem espaço nem texto solto.
+pub fn valid_version(version: &str) -> bool {
+    let (rest, build) = version.split_once('+').map_or((version, None), |(a, b)| (a, Some(b)));
+    let (core, pre) = rest.split_once('-').map_or((rest, None), |(a, b)| (a, Some(b)));
+    let ident = |s: &str| !s.is_empty() && s.split('.').all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'));
+    !core.is_empty() && core.split('.').all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit())) && pre.is_none_or(ident) && build.is_none_or(ident)
 }
 
 /// O SHA-256 com 64 dígitos hexadecimais (em minúsculas), ou o erro do manifesto.
@@ -148,7 +168,7 @@ pub fn parse_manifest(text: &str, base: &str) -> Result<UpdateInfo, String> {
     let mut info: UpdateInfo = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| invalid(&e.to_string()))?;
     info.version = info.version.trim().to_string();
     info.sha256 = info.sha256.trim().to_ascii_lowercase();
-    if info.version.is_empty() || !info.version.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+    if !valid_version(&info.version) {
         return Err(invalid("version"));
     }
     if let Some(installer) = &mut info.installer {
@@ -215,7 +235,10 @@ pub fn is_newer(candidate: &str, current: &str) -> bool {
 fn compare(a: &str, b: &str) -> std::cmp::Ordering {
     use std::cmp::Ordering;
     let split = |v: &str| {
-        let v = v.trim().split('+').next().unwrap_or("").to_string();
+        // O `v` da frente (`v1.3.0`, como muita gente escreve a versão do app) não conta.
+        let v = v.trim();
+        let v = v.strip_prefix(['v', 'V']).filter(|r| r.starts_with(|c: char| c.is_ascii_digit())).unwrap_or(v);
+        let v = v.split('+').next().unwrap_or("").to_string();
         match v.split_once('-') {
             Some((core, pre)) => (core.to_string(), Some(pre.to_string())),
             None => (v, None),
@@ -830,6 +853,12 @@ impl Component for Updater {
                     remove_old(&exe);
                 }
                 let current = self.current();
+                // Sem a versão atual, toda versão parece mais nova: o app baixaria a mesma
+                // atualização a cada verificação (sistema D5).
+                if current.is_empty() {
+                    ctx.fire("on_error", EventArgs::Text(t("A versão atual do app não está definida (current_version ou a versão do projeto).")));
+                    return Ok(PropValue::Null);
+                }
                 check(&self.manifest_url, move |result| {
                     poster.post(move |ui| {
                         let newer = result.map(|info| is_newer(&info.version, &current).then_some(info));
@@ -853,7 +882,7 @@ impl Component for Updater {
             }
             "download" => {
                 let (Some(info), Ok(exe)) = (self.available.clone(), std::env::current_exe()) else {
-                    ctx.fire("on_error", EventArgs::Text(t("Nenhuma atualização foi baixada.")));
+                    ctx.fire("on_error", EventArgs::Text(t("Nenhuma atualização disponível: chame o check antes do download.")));
                     return Ok(PropValue::Null);
                 };
                 let version = info.version.clone();

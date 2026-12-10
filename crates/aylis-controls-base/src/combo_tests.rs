@@ -184,14 +184,16 @@ fn the_height_stays_while_filtering_and_nothing_found_shows() {
     assert!(t.changes().is_empty());
 }
 
+/// O Tab aceita a opção marcada (quem digitou e viu a marcada espera que ela fique) e o foco
+/// segue (decisão D4 do lote texto-entrada).
 #[test]
-fn tab_closes_without_choosing_and_leaves() {
+fn tab_picks_the_marked_one_and_leaves() {
     let mut t = searching(CITIES);
     t.type_text("r");
     t.key(Key::Tab);
     assert!(!t.combo().is_open());
     assert_eq!(t.ui.focused(t.form), Some(t.other), "o foco seguiu");
-    assert_eq!(t.combo().item_index, -1);
+    assert_eq!(t.combo().item_index, 6, "Recife, a marcada");
     assert_eq!(t.combo().search_text(), "");
 }
 

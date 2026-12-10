@@ -27,23 +27,27 @@ Motor de supervisório: o símbolo com o estado (ligado, desligado, em alarme) n
 | `running` | Ligado | lógico | Ligado: gira e fica verde; desligado, parado e cinza. |
 | `alarm` | Alarme | lógico | Em alarme: fica vermelho e o contorno pisca. |
 
+## Eventos
+
+| Evento | Quando | No Object Inspector | Pergunta |
+|---|---|---|---|
+| `on_click` | o clique (ou Espaço/Enter): o app decide ligar ou desligar | — |  |
+
 ## Em código
 
 No form, o `Motor1` com o evento ligado (no Object Inspector, na aba Eventos):
 
 ```json
-{ "class": "Motor", "name": "Motor1" }
+{ "class": "Motor", "name": "Motor1", "on_click": "motor1_click" }
 ```
 
 E o handler, um método do form (`self.Motor1` já é um `Motor`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+    pub fn motor1_click(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
         let atual = self.Motor1.running(ui);
         self.Motor1.set_running(ui, !atual);
     }
 }
 ```
-
-(Sem eventos próprios: o exemplo usa o `on_show` do form.)

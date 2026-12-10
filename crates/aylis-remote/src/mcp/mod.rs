@@ -107,8 +107,13 @@ const READ_DATA_OPS: &[&str] = &["first", "prior", "next", "last", "move_to", "l
 // McpServer
 
 /// Liga o app a agentes de IA pelo MCP. `active` liga (fora do designer); `port` 0 escolhe
-/// uma porta livre (o endereço fica em `url`); `token` vazio gera um aleatório ao ligar.
-/// Só aceita conexões deste computador, com o token.
+/// uma porta livre (o endereço fica em `url`). Só aceita conexões deste computador, com o
+/// token.
+///
+/// O token é segredo e não vai para o form gravado (nem para o repositório): é só de
+/// execução. Vem do código (`token`), da variável de ambiente que `token_env` nomeia ou,
+/// sem os dois, é gerado ao ligar (64 dígitos hexadecimais aleatórios; o `client_command`
+/// e o `token` mostram qual).
 ///
 /// `expose_ui` dá ao agente as ferramentas genéricas de tela; `read_only` deixa só as que
 /// leem; `forms` (nomes separados por vírgula) limita a quais forms ele chega. O próprio
@@ -126,8 +131,12 @@ pub struct McpServer {
     pub active: bool,
     /// A porta em `127.0.0.1`; 0: uma porta livre (o endereço fica em `url`).
     pub port: u32,
-    /// O segredo que o agente precisa mandar; vazio: um aleatório gerado ao ligar.
+    /// O segredo que o agente precisa mandar (só em execução, nunca no form gravado); vazio:
+    /// o da variável `token_env` ou, sem ela, um aleatório gerado ao ligar.
     pub token: String,
+    /// O nome da variável de ambiente que traz o token (vazio: nenhuma). Com a variável
+    /// ausente ou vazia, não liga (o `on_error`), em vez de um token que o agente não sabe.
+    pub token_env: String,
     /// O nome que o agente vê (vazio: o nome do componente).
     pub server_name: String,
     /// A versão que o agente vê (`serverInfo.version`); vazia: a do app (a da publicação).
@@ -160,6 +169,7 @@ impl Default for McpServer {
             active: false,
             port: 0,
             token: String::new(),
+            token_env: String::new(),
             server_name: String::new(),
             server_version: String::new(),
             instructions: String::new(),
@@ -248,6 +258,14 @@ impl McpServer {
     fn set_s(&mut self, _: String) {}
     fn set_b(&mut self, _: bool) {}
 
+    fn current_token(&self) -> String {
+        self.token.clone()
+    }
+
+    fn set_token(&mut self, token: String) {
+        self.token = token;
+    }
+
     /// Liga ou desliga conforme `active` (nunca no designer).
     fn sync(&mut self, ctx: &mut EventCtx<'_>) {
         if ctx.ui.design_mode() {
@@ -293,6 +311,13 @@ impl McpServer {
 
     fn start(&mut self, poster: Poster, id: ComponentId) -> Result<http::HttpServer, String> {
         let port = u16::try_from(self.port).map_err(|_| format!("MCP: porta inválida: {}", self.port))?;
+        let env = self.token_env.trim();
+        if self.token.is_empty() && !env.is_empty() {
+            self.token = std::env::var(env).unwrap_or_default();
+            if self.token.is_empty() {
+                return Err(format!("MCP: a variável de ambiente {env} (token_env) não está definida ou está vazia"));
+            }
+        }
         if self.token.is_empty() {
             self.token = random_token()?;
         }
@@ -317,7 +342,7 @@ impl Component for McpServer {
     properties! {
         active: bool => "Behavior",
         port: u32 => "Behavior",
-        token: String => "Behavior",
+        token_env: String => "Behavior",
         server_name: String => "Behavior",
         server_version: String => "Behavior",
         instructions: String => "Behavior",
@@ -326,7 +351,8 @@ impl Component for McpServer {
         forms: String => "Behavior",
         call_timeout: u32 as Duration => "Behavior";
         events: on_call, on_result: McpResult, on_error: String;
-        computed: url: String => url / set_s, running: bool => running / set_b, last_error: String => last_error / set_s
+        computed: url: String => url / set_s, running: bool => running / set_b, last_error: String => last_error / set_s,
+            token: String => current_token / set_token
     }
 
     fn methods(&self) -> &'static [MethodInfo] {
@@ -353,7 +379,7 @@ impl Component for McpServer {
     }
 
     fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
-        if matches!(name, "port" | "token" | "call_timeout" | "server_name") && self.running.is_some() {
+        if matches!(name, "port" | "token" | "token_env" | "call_timeout" | "server_name") && self.running.is_some() {
             // Religa com a configuração nova.
             self.stop();
             self.attempted = false;
@@ -519,6 +545,8 @@ impl McpTool {
 
     /// A ferramenta como o agente vê no `tools/list`.
     fn listed(&self, name: &str) -> Value {
+        // Com o `params` errado, a chamada é recusada com o erro (e o `on_error` do servidor
+        // avisa): o esquema listado fica vazio.
         let schema = self.schema().unwrap_or_else(|_| json!({ "type": "object" }));
         let mut annotations = json!({ "readOnlyHint": self.read_only, "idempotentHint": self.idempotent });
         if !self.read_only {
@@ -848,9 +876,60 @@ fn children_of<T: Component>(ui: &Ui, server: ComponentId, name: impl Fn(&T, Com
     ui.children(server).iter().filter_map(|&c| ui.get::<T>(c).and_then(|t| name(t, c)).map(|n| (c, n))).filter(|(_, n)| !n.is_empty()).collect()
 }
 
-/// As ferramentas filhas do servidor (as ligadas).
+/// As ferramentas filhas do servidor (as ligadas). Duas com o mesmo nome: vale a primeira, e
+/// o `on_error` do servidor avisa ([`tool_problems`]).
 fn app_tools(ui: &Ui, server: ComponentId) -> Vec<(ComponentId, String)> {
-    children_of::<McpTool>(ui, server, |t, c| t.enabled.then(|| t.name_in(ui, c)))
+    let mut seen = std::collections::HashSet::new();
+    children_of::<McpTool>(ui, server, |t, c| t.enabled.then(|| t.name_in(ui, c))).into_iter().filter(|(_, n)| seen.insert(n.clone())).collect()
+}
+
+/// O que está errado nas ferramentas do servidor: o `params` (ou o `output_schema`) que não
+/// se lê e o nome repetido. Vai para o `on_error` do servidor quando a lista muda.
+fn tool_problems(ui: &Ui, server: ComponentId) -> Vec<String> {
+    let mut problems = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for (id, name) in children_of::<McpTool>(ui, server, |t, c| t.enabled.then(|| t.name_in(ui, c))) {
+        let Some(tool) = ui.get::<McpTool>(id) else { continue };
+        if let Err(e) = tool.schema() {
+            problems.push(format!("ferramenta '{name}': {e}"));
+        }
+        if let Err(e) = tool.output() {
+            problems.push(format!("ferramenta '{name}': {e}"));
+        }
+        if !seen.insert(name.clone()) {
+            problems.push(format!("ferramenta '{name}' repetida: só a primeira vale"));
+        }
+    }
+    problems
+}
+
+/// Os argumentos seguem o esquema da ferramenta: os obrigatórios estão lá e cada um tem o tipo
+/// declarado (`integer`, `number`, `string`, `boolean`, `object`, `array`). Só o primeiro nível.
+fn check_arguments(schema: &Value, args: &Value) -> Result<(), String> {
+    let empty = Map::new();
+    let object = args.as_object().unwrap_or(&empty);
+    if let Some(required) = schema.get("required").and_then(Value::as_array) {
+        if let Some(missing) = required.iter().filter_map(Value::as_str).find(|k| object.get(*k).is_none_or(Value::is_null)) {
+            return Err(format!("falta o argumento obrigatório '{missing}'"));
+        }
+    }
+    let Some(properties) = schema.get("properties").and_then(Value::as_object) else { return Ok(()) };
+    for (name, value) in object {
+        let Some(kind) = properties.get(name).and_then(|p| p.get("type")).and_then(Value::as_str) else { continue };
+        let ok = match kind {
+            "integer" => value.is_i64() || value.is_u64() || value.as_f64().is_some_and(|f| f.fract() == 0.0),
+            "number" => value.is_number(),
+            "string" => value.is_string(),
+            "boolean" => value.is_boolean(),
+            "object" => value.is_object(),
+            "array" => value.is_array(),
+            _ => true,
+        };
+        if !ok && !value.is_null() {
+            return Err(format!("o argumento '{name}' tem de ser {kind}"));
+        }
+    }
+    Ok(())
 }
 
 fn app_resources(ui: &Ui, server: ComponentId) -> Vec<(ComponentId, String)> {
@@ -884,6 +963,12 @@ pub fn check_lists(ui: &mut Ui, server: ComponentId) {
     let mut all = resources(ui, server, false);
     all.extend(resources(ui, server, true));
     let now = [digest(&tools(ui, server)), digest(&all), digest(&prompts(ui, server))];
+    let tools_changed = ui.get::<McpServer>(server).and_then(|s| s.lists).is_none_or(|before| before[0] != now[0]);
+    if tools_changed {
+        for problem in tool_problems(ui, server) {
+            ui.fire(server, "on_error", &EventArgs::Text(problem));
+        }
+    }
     let Some(srv) = ui.get_mut::<McpServer>(server) else { return };
     let before = srv.lists.replace(now);
     let Some(before) = before else { return };
@@ -1173,6 +1258,16 @@ fn execute_tool(ui: &mut Ui, tool: ComponentId, args: &Value, reply: Reply) {
         let name = ui.name(tool).unwrap_or_default().to_string();
         return reply.finish(ui, text_result(format!("a ferramenta '{name}' não tem o on_execute ligado"), true));
     }
+    // O que o esquema publicado promete o servidor confere: o app não recebe chamada sem um
+    // argumento obrigatório nem com o tipo errado (auditoria sistema B7).
+    let checked = match ui.get::<McpTool>(tool).map(McpTool::schema) {
+        Some(Ok(schema)) => check_arguments(&schema, args),
+        Some(Err(e)) => Err(e),
+        None => Ok(()),
+    };
+    if let Err(e) = checked {
+        return reply.finish(ui, text_result(e, true));
+    }
     match ui.ask(tool, "on_execute", &EventArgs::Text(args.to_string())) {
         Asked::Answered(answer) => {
             ui.process_events();
@@ -1349,13 +1444,14 @@ fn ui_tool(ui: &mut Ui, server: ComponentId, name: &str, args: &Value) -> Result
         "ui_get" => {
             let id = reach(ui, server, args.get("target"))?;
             match args.get("prop").and_then(Value::as_str).filter(|p| !p.is_empty()) {
-                Some(prop) => crate::get(ui, id, prop),
+                // O agente olha de fora: a senha sai mascarada (`aylis_core::secret`).
+                Some(prop) => crate::execute_outside(ui, &json!({ "cmd": "get", "target": id.to_u64(), "prop": prop })),
                 None => Ok(crate::inspect::props(ui, id)),
             }
         }
         "ui_items" => {
             let id = reach(ui, server, args.get("target"))?;
-            crate::execute(ui, &json!({ "cmd": "items", "target": id.to_u64() }))
+            crate::execute_outside(ui, &json!({ "cmd": "items", "target": id.to_u64() }))
         }
         "ui_rows" => {
             let id = reach(ui, server, args.get("target"))?;
@@ -1370,7 +1466,7 @@ fn ui_tool(ui: &mut Ui, server: ComponentId, name: &str, args: &Value) -> Result
             let mut command = args.as_object().cloned().unwrap_or_default();
             command.insert("cmd".into(), "data".into());
             command.insert("target".into(), id.to_u64().into());
-            crate::execute(ui, &Value::Object(command))
+            crate::execute_outside(ui, &Value::Object(command))
         }
         _ if read_only => Err(format!("o servidor está só para leitura: '{name}' não vale")),
         "ui_set" => {
@@ -1380,7 +1476,7 @@ fn ui_tool(ui: &mut Ui, server: ComponentId, name: &str, args: &Value) -> Result
                 return Err("falta \"prop\"".into());
             }
             let value = args.get("value").cloned().unwrap_or(Value::Null);
-            crate::execute(ui, &json!({ "cmd": "set", "target": id.to_u64(), "props": { prop: value } }))
+            crate::execute_outside(ui, &json!({ "cmd": "set", "target": id.to_u64(), "props": { prop: value } }))
         }
         "ui_click" => {
             let id = reach(ui, server, args.get("target"))?;
@@ -1392,7 +1488,7 @@ fn ui_tool(ui: &mut Ui, server: ComponentId, name: &str, args: &Value) -> Result
                     command[key] = v.clone();
                 }
             }
-            crate::execute(ui, &command)
+            crate::execute_outside(ui, &command)
         }
         "ui_drag" => {
             // Os dois lados passam pelo alcance do servidor (os forms permitidos, nunca ele).
@@ -1403,7 +1499,7 @@ fn ui_tool(ui: &mut Ui, server: ComponentId, name: &str, args: &Value) -> Result
                     command[key] = v.clone();
                 }
             }
-            crate::execute(ui, &command)
+            crate::execute_outside(ui, &command)
         }
         "ui_click_item" => {
             let id = reach(ui, server, args.get("target"))?;
@@ -1413,12 +1509,12 @@ fn ui_tool(ui: &mut Ui, server: ComponentId, name: &str, args: &Value) -> Result
                     command[key] = v.clone();
                 }
             }
-            crate::execute(ui, &command)
+            crate::execute_outside(ui, &command)
         }
         "ui_type" => {
             let id = reach(ui, server, args.get("target"))?;
             ui.set_focus(id);
-            crate::execute(ui, &json!({ "cmd": "type", "target": id.to_u64(), "text": str_arg("text") }))
+            crate::execute_outside(ui, &json!({ "cmd": "type", "target": id.to_u64(), "text": str_arg("text") }))
         }
         "ui_key" => {
             let id = reach(ui, server, args.get("target"))?;
@@ -1429,11 +1525,11 @@ fn ui_tool(ui: &mut Ui, server: ComponentId, name: &str, args: &Value) -> Result
             if let Some(v) = args.get("modifiers") {
                 command["modifiers"] = v.clone();
             }
-            crate::execute(ui, &command)
+            crate::execute_outside(ui, &command)
         }
         "ui_invoke" => {
             let id = reach(ui, server, args.get("target"))?;
-            crate::execute(ui, &json!({ "cmd": "invoke", "target": id.to_u64(), "method": str_arg("method"), "args": args.get("args").cloned().unwrap_or_else(|| json!([])) }))
+            crate::execute_outside(ui, &json!({ "cmd": "invoke", "target": id.to_u64(), "method": str_arg("method"), "args": args.get("args").cloned().unwrap_or_else(|| json!([])) }))
         }
         _ => Err(format!("ferramenta desconhecida: {name}")),
     }

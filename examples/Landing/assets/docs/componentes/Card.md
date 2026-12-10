@@ -2,7 +2,7 @@
 
 ![Card](img/Card.png)
 
-O cartão (`QCard`): um painel com a cara de cartão do tema (fundo, cantos e sombra), que recebe outros componentes. As variantes `flat` (sem sombra) e `bordered` (com borda).
+O cartão (`QCard`): um painel com a cara de cartão do tema (fundo, borda fina, cantos e sombra), que recebe outros componentes. As variantes `flat` (sem sombra) e `bordered` (só a borda, sem sombra).
 
 **Paleta:** Quasar · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 

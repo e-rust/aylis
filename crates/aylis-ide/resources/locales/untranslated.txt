@@ -315,3 +315,9 @@ o relatório completo
 pediu pasta, não arquivo
 um erro não apaga o que havia
 vazio limpa
+Banner
+Breadcrumb
+Chip
+Joystick
+Snackbar
+Valve

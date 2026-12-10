@@ -1,8 +1,8 @@
 //! Contêineres: ScrollBox e Splitter.
 
 use aylis_core::{
-    Align, Brush, Canvas, Component, ComponentId, ControlBase, CursorShape, EventArgs, EventCtx, PaintCtx, PointF,
-    PointerButton, PointerEvent, RectF, Ui, WheelEvent, properties,
+    Align, Brush, Canvas, Component, ComponentId, ControlBase, CursorShape, EventArgs, EventCtx, Key, KeyEvent, PaintCtx,
+    PointF, PointerButton, PointerEvent, RectF, Ui, WheelEvent, properties,
 };
 
 use crate::leaf_control;
@@ -35,6 +35,11 @@ impl aylis_core::PropEnum for SmoothScroll {
 /// posição, `scroll_to(componente)` rola o mínimo para ele ficar inteiro à vista e
 /// `visible_components(lista, inteiros)` diz quais filhos da lista estão à vista (os caminhos,
 /// separados por `;`; em Rust, `ScrollBox::visible_children`).
+///
+/// Teclado: com o foco em qualquer controle de dentro, as teclas que ele não usa rolam a
+/// caixa (PgUp/PgDn uma página, Home/End até as pontas, as setas do eixo um passo da roda); o
+/// clique no trilho, fora do polegar, anda uma página para o lado do clique. Rola num eixo só
+/// (`horizontal`); para os dois, aninhe uma caixa horizontal dentro de uma vertical.
 ///
 /// Com `horizontal` rola para os lados: filhos
 /// com `align: left` lado a lado; a roda comum também rola para os lados.
@@ -476,9 +481,48 @@ impl Component for ScrollBox {
         if let Some(thumb) = self.thumb() {
             let on_bar = if self.horizontal { event.position.y >= thumb.y - 2.0 } else { event.position.x >= thumb.x - 2.0 };
             if on_bar {
-                self.dragging = Some(if self.horizontal { event.position.x - thumb.x } else { event.position.y - thumb.y });
+                let (at, start, len) =
+                    if self.horizontal { (event.position.x, thumb.x, thumb.width) } else { (event.position.y, thumb.y, thumb.height) };
+                if at < start || at > start + len {
+                    // No trilho, fora do polegar: uma página para o lado do clique.
+                    let (_, view) = self.axis();
+                    let target = if at < start { self.scroll() - view } else { self.scroll() + view };
+                    self.glide = None;
+                    self.set_scroll(ctx, target, true);
+                    self.exact = self.scroll();
+                } else {
+                    self.dragging = Some(at - start);
+                }
                 ctx.set_handled();
             }
+        }
+    }
+
+    /// As teclas que o controle com foco (dentro da caixa) não usou rolam: PgUp/PgDn, Home/End
+    /// e as setas do eixo.
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        let m = event.modifiers;
+        if m.alt || m.meta || m.shift {
+            return;
+        }
+        let (_, view) = self.axis();
+        let step = if self.wheel_step > 0.0 { self.wheel_step } else { ctx.ui.scroll_options().wheel_step };
+        let now = self.scroll();
+        let target = match event.key {
+            Key::PageDown if !m.ctrl => now + view,
+            Key::PageUp if !m.ctrl => now - view,
+            Key::Home => 0.0,
+            Key::End => self.max_scroll(),
+            Key::Down if !self.horizontal && !m.ctrl => now + step,
+            Key::Up if !self.horizontal && !m.ctrl => now - step,
+            Key::Right if self.horizontal && !m.ctrl => now + step,
+            Key::Left if self.horizontal && !m.ctrl => now - step,
+            _ => return,
+        };
+        self.glide = None;
+        if self.set_scroll(ctx, target, true) {
+            self.exact = self.scroll();
+            ctx.set_handled();
         }
     }
 
@@ -581,12 +625,18 @@ impl aylis_core::Timed for ScrollBox {
 // ---------------------------------------------------------------------------
 
 /// Divisória arrastável: redimensiona o controle encaixado antes
-/// dela com o mesmo alinhamento (`left`, `right`, `top` ou `bottom`).
+/// dela com o mesmo alinhamento (`left`, `right`, `top` ou `bottom`). O controle não passa de
+/// `min_size`, e o outro lado (o `client`, ou o resto do pai) também guarda `min_size`: a
+/// divisória nunca sai do form.
+///
+/// Teclado: não recebe foco por padrão (não entra no Tab de forms que já existem); com
+/// `can_focus` (e `tab_stop`) ligados, as setas do eixo andam 10 pontos (Ctrl: 1).
 pub struct Splitter {
     pub base: ControlBase,
     /// Tamanho mínimo do controle redimensionado.
     pub min_size: f32,
-    drag: Option<(ComponentId, f32, f32)>,
+    /// O arrasto: o controle, onde começou, o tamanho e o máximo dele.
+    drag: Option<(ComponentId, f32, f32, f32)>,
 }
 
 impl Default for Splitter {
@@ -620,6 +670,48 @@ impl Splitter {
         siblings[..me].iter().rev().copied().find(|&c| ui.control(c).is_some_and(|cb| cb.align() == self.base.align() && cb.visible()))
     }
 
+    /// O controle redimensionado, o tamanho dele e o máximo: o que sobra do outro lado acima de
+    /// `min_size` (no irmão `client`; sem ele, até a borda de dentro do pai).
+    fn limits(&self, ui: &Ui, id: ComponentId) -> Option<(ComponentId, f32, f32)> {
+        let target = self.target(ui, id)?;
+        let vertical = self.vertical_bar();
+        let along = |r: RectF| if vertical { r.width } else { r.height };
+        let size = along(ui.control(target)?.bounds());
+        let parent = ui.parent(id)?;
+        let client = ui.children(parent).iter().copied().find(|&c| ui.control(c).is_some_and(|cb| cb.align() == Align::Client && cb.visible()));
+        let room = match client {
+            Some(c) => along(ui.control(c)?.bounds()),
+            None => {
+                let (pb, pad, me) = (ui.control(parent)?.bounds(), ui.control(parent)?.padding(), self.base.bounds());
+                match self.base.align() {
+                    Align::Left | Align::MostLeft => pb.width - pad.right - me.right(),
+                    Align::Right | Align::MostRight => me.x - pad.left,
+                    Align::Top | Align::MostTop => pb.height - pad.bottom - me.bottom(),
+                    _ => me.y - pad.top,
+                }
+            }
+        };
+        let max = (size + room - self.min_size).max(self.min_size.min(size));
+        Some((target, size, max))
+    }
+
+    /// Põe o tamanho do controle (`target`) entre o mínimo e `max`.
+    fn resize(&self, ui: &mut Ui, target: ComponentId, size: f32, max: f32) -> bool {
+        let size = size.min(max).max(self.min_size);
+        let vertical = self.vertical_bar();
+        let Some(cb) = ui.control_mut(target) else { return false };
+        let old = if vertical { cb.width() } else { cb.height() };
+        if (old - size).abs() < 0.01 {
+            return false;
+        }
+        if vertical { cb.set_width(size) } else { cb.set_height(size) };
+        true
+    }
+
+    fn grows(&self) -> bool {
+        matches!(self.base.align(), Align::Left | Align::Top | Align::MostLeft | Align::MostTop)
+    }
+
     fn absolute(&self, ctx: &EventCtx<'_>, local: PointF) -> f32 {
         let origin = ctx.ui.to_form(ctx.id, self.base.bounds()).origin();
         if self.vertical_bar() { origin.x + local.x } else { origin.y + local.y }
@@ -637,21 +729,31 @@ impl Component for Splitter {
         if event.button != PointerButton::Primary {
             return;
         }
-        let Some(target) = self.target(ctx.ui, ctx.id) else { return };
-        let Some(cb) = ctx.ui.control(target) else { return };
-        let size = if self.vertical_bar() { cb.width() } else { cb.height() };
-        self.drag = Some((target, self.absolute(ctx, event.position), size));
+        let Some((target, size, max)) = self.limits(ctx.ui, ctx.id) else { return };
+        self.drag = Some((target, self.absolute(ctx, event.position), size, max));
     }
 
     fn pointer_move(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
-        let Some((target, start, size)) = self.drag else { return };
+        let Some((target, start, size, max)) = self.drag else { return };
         let delta = self.absolute(ctx, event.position) - start;
-        let grows = matches!(self.base.align(), Align::Left | Align::Top | Align::MostLeft | Align::MostTop);
-        let new_size = (if grows { size + delta } else { size - delta }).max(self.min_size);
-        let vertical = self.vertical_bar();
-        if let Some(cb) = ctx.ui.control_mut(target) {
-            if vertical { cb.set_width(new_size) } else { cb.set_height(new_size) };
+        let new_size = if self.grows() { size + delta } else { size - delta };
+        self.resize(ctx.ui, target, new_size, max);
+    }
+
+    /// Com `can_focus` ligado: as setas do eixo andam a divisória.
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        let forward = match (event.key, self.vertical_bar()) {
+            (Key::Right, true) | (Key::Down, false) => true,
+            (Key::Left, true) | (Key::Up, false) => false,
+            _ => return,
+        };
+        let Some((target, size, max)) = self.limits(ctx.ui, ctx.id) else { return };
+        let step = if event.modifiers.ctrl { 1.0 } else { 10.0 };
+        let delta = if forward == self.grows() { step } else { -step };
+        if self.resize(ctx.ui, target, size + delta, max) {
+            ctx.invalidate();
         }
+        ctx.set_handled();
     }
 
     fn pointer_up(&mut self, _ctx: &mut EventCtx<'_>, _event: &PointerEvent) {
@@ -671,6 +773,9 @@ impl Component for Splitter {
             RectF::new(r.x, r.center().y - 0.5, r.width, 1.0)
         };
         canvas.fill_rect(line, 0.0, &Brush::Solid(color));
+        if ctx.state.focused {
+            canvas.stroke_rect(r.inflate(-0.5), 0.0, &aylis_core::Stroke::new(ctx.theme.color("focus_ring"), 1.0));
+        }
     }
 }
 

@@ -110,6 +110,8 @@ pub struct Bluetooth {
     last_device: String,
     last_characteristic: String,
     last_value: Vec<u8>,
+    /// A plataforma não tem Bluetooth (`Services::bluetooth`): confere devagar.
+    no_service: bool,
 }
 
 impl Bluetooth {
@@ -259,13 +261,21 @@ impl Component for Bluetooth {
 impl aylis_core::Timed for Bluetooth {
     fn timer_interval(&self) -> Option<f64> {
         // Sem nada acontecendo, só confere de vez em quando se há Bluetooth (o `available`).
-        Some(if self.scanning || !self.connected.is_empty() { 0.05 } else { 0.25 })
+        // Sem Bluetooth, só de segundo em segundo (o serviço pode chegar depois do form).
+        Some(if self.no_service {
+            1.0
+        } else if self.scanning || !self.connected.is_empty() {
+            0.05
+        } else {
+            0.25
+        })
     }
 
     fn timer(&mut self, ctx: &mut EventCtx<'_>) {
         if ctx.ui.design_mode() {
             return;
         }
+        self.no_service = ctx.ui.services().bluetooth.is_none();
         let Some(s) = ctx.ui.services_mut().bluetooth.as_mut() else { return };
         self.available = s.available();
         for event in s.poll() {

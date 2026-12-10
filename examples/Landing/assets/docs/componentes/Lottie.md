@@ -24,23 +24,35 @@ Animação Lottie (o JSON do After Effects/Bodymovin). Desenha vetor: nítida em
 | `speed` | Velocidade | número | Velocidade (1 = normal, 2 = o dobro). |
 | `position` | Posição | número | O ponto da animação, em segundos: onde ela fica parada e de onde começa a tocar. |
 
+## Eventos
+
+| Evento | Quando | No Object Inspector | Pergunta |
+|---|---|---|---|
+| `on_end` | — | — |  |
+
 ## Em código
 
 No form, o `Lottie1` com o evento ligado (no Object Inspector, na aba Eventos):
 
 ```json
-{ "class": "Lottie", "name": "Lottie1" }
+{ "class": "Lottie", "name": "Lottie1", "on_end": "lottie1_end" }
 ```
 
 E o handler, um método do form (`self.Lottie1` já é um `Lottie`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+    pub fn lottie1_end(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
         let atual = self.Lottie1.source(ui);
         self.Lottie1.set_source(ui, format!("{atual}!"));
     }
 }
 ```
 
-(Sem eventos próprios: o exemplo usa o `on_show` do form.)
+## Mais sobre o Lottie
+
+### Tocar e parar
+
+Desligar o `playing` deixa a animação onde está: a `position` passa a ser esse ponto, e ligar
+de novo continua dali. Sem `repeat`, no fim o `playing` desliga, a `position` fica no último
+quadro e o `on_end` avisa (para encadear animações ou fechar uma tela de abertura).

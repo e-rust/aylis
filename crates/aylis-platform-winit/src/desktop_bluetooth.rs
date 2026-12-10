@@ -188,7 +188,11 @@ async fn handle(adapter: &Adapter, events: &Events, name_filter: &Mutex<String>,
             }
             if on {
                 let services = services.iter().filter_map(|s| Uuid::parse_str(s).ok()).collect();
-                adapter.start_scan(ScanFilter { services }).await.map_err(|e| e.to_string())?;
+                // O contrato do `BluetoothService`: a procura que falha termina com `ScanStopped`.
+                if let Err(e) = adapter.start_scan(ScanFilter { services }).await {
+                    push(events, BluetoothEvent::Error(e.to_string()));
+                    push(events, BluetoothEvent::ScanStopped);
+                }
             } else {
                 adapter.stop_scan().await.map_err(|e| e.to_string())?;
                 push(events, BluetoothEvent::ScanStopped);

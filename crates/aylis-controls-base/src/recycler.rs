@@ -57,6 +57,11 @@ pub trait RowSource {
     fn count(&self, ui: &Ui) -> usize;
     /// O valor do campo `field` no item `row`, como texto.
     fn value(&self, ui: &Ui, row: usize, field: &str) -> Option<String>;
+    /// O campo como aparece na tela (o formato, o lógico traduzido), para as propriedades de
+    /// texto; o padrão é o [`value`](Self::value). Os tipos (lógico, número, cor) leem o valor.
+    fn text(&self, ui: &Ui, row: usize, field: &str) -> Option<String> {
+        self.value(ui, row, field)
+    }
 }
 
 /// Linhas a mais além das visíveis (as que estão entrando na tela).
@@ -415,6 +420,9 @@ pub struct VirtualList {
     bar: f32,
     /// O mouse sobre o cursor da barra (o `hover` do estilo `ScrollBar`).
     bar_hover: bool,
+    /// O item apertado na própria lista (o modelo que não pega o mouse, como um `Label`): o
+    /// `on_item_click` sai se soltar nele.
+    pressed_item: Option<usize>,
     /// Algum modelo tem animação: só então a linha reciclada recomeça as animações.
     animated: bool,
     /// O item que cada linha mostrou por último com as animações dele (não muda no
@@ -484,6 +492,7 @@ impl Default for VirtualList {
             bar_drag: None,
             bar: BAR,
             bar_hover: false,
+            pressed_item: None,
             animated: false,
             bound: RefCell::default(),
             appeared_items: RefCell::default(),
@@ -511,7 +520,9 @@ impl VirtualList {
         ui.get::<VirtualList>(list)?.row_part(ui, index, part)
     }
 
-    fn row_index(&self, ui: &Ui, list: ComponentId, component: ComponentId) -> Option<usize> {
+    /// O item da linha onde está `component` (de dentro de um componente que envolve a lista,
+    /// como o `DataRepeater`, onde o [`index_of`](Self::index_of) não acha a lista no `Ui`).
+    pub fn row_index(&self, ui: &Ui, list: ComponentId, component: ComponentId) -> Option<usize> {
         let pool = self.pool.borrow();
         let mut current = Some(component);
         while let Some(id) = current {
@@ -668,8 +679,8 @@ impl VirtualList {
         }
     }
 
-    /// Rola o mínimo para o item `index` ficar à vista.
-    fn ensure_visible(&mut self, ctx: &mut EventCtx<'_>, index: usize) {
+    /// Rola o mínimo para o item `index` ficar à vista (o `DataRepeater` segue o registro atual).
+    pub fn ensure_visible(&mut self, ctx: &mut EventCtx<'_>, index: usize) {
         let count = self.count(ctx.ui);
         let line = index / self.lanes();
         let (start, size) = (self.line_start(line, count), self.line_size(line));
@@ -1527,10 +1538,14 @@ impl VirtualList {
         let Some(source) = &self.source else { return };
         for b in &bindings {
             let Some(target) = ctx.ui.find_in(row, b.component.trim()) else { continue };
-            let value = source.value(ctx.ui, index, b.field.trim()).unwrap_or_default();
             let property = Some(b.property.trim()).filter(|p| !p.is_empty()).or_else(|| ["text", "source", "value", "checked"].into_iter().find(|p| ctx.ui.prop_info(target, p).is_some()));
             let Some(property) = property else { continue };
-            let typed = match ctx.ui.prop_info(target, property).map(|i| i.kind) {
+            let kind = ctx.ui.prop_info(target, property).map(|i| i.kind);
+            use aylis_core::PropKind as K;
+            let typed_kind = matches!(kind, Some(K::Bool | K::Int | K::Float | K::Angle | K::Duration | K::Color));
+            let field = b.field.trim();
+            let value = if typed_kind { source.value(ctx.ui, index, field) } else { source.text(ctx.ui, index, field) }.unwrap_or_default();
+            let typed = match kind {
                 Some(aylis_core::PropKind::Bool) => PropValue::Bool(matches!(value.trim().to_ascii_lowercase().as_str(), "true" | "1" | "sim" | "yes")),
                 Some(aylis_core::PropKind::Int) => PropValue::Int(value.trim().parse::<f64>().unwrap_or(0.0) as i64),
                 Some(aylis_core::PropKind::Float | aylis_core::PropKind::Angle | aylis_core::PropKind::Duration) => PropValue::Float(value.trim().parse().unwrap_or(0.0)),
@@ -1575,17 +1590,17 @@ impl Component for VirtualList {
 
     properties! {
         overscroll: aylis_core::Overscroll => "Behavior",
-        item_count: i64 => "Behavior",
+        item_count: i64 [min(0.0), max(1e12)] => "Behavior",
         item_height: f32 => "Appearance",
         item_width: f32 => "Appearance",
         orientation: ListOrientation => "Layout",
-        columns: i64 => "Layout",
+        columns: i64 [min(1.0), max(1000.0)] => "Layout",
         sizes: String as NumberList => "Appearance",
         item_form: String as FormName => "Behavior",
         item_bindings: String as RecordList(&ITEM_BINDING) => "Behavior",
         swipe_actions: String => "Behavior",
         selection: SelectionMode => "Behavior",
-        item_index: i64 => "Data",
+        item_index: i64 [min(-1.0)] => "Data",
         selected: String as NumberList => "Data",
         scroll_bar: ScrollBarMode => "Appearance",
         kinds: String as List => "Behavior",
@@ -1602,11 +1617,17 @@ impl Component for VirtualList {
     }
 
     fn captures_key(&self, event: &KeyEvent) -> bool {
-        self.selection != SelectionMode::None && matches!(event.key, Key::Up | Key::Down | Key::PageUp | Key::PageDown | Key::Home | Key::End | Key::Enter)
+        // ←/→ só onde andam: na grade e na lista horizontal (na lista vertical simples, ficam
+        // para quem estiver em volta).
+        let sideways = self.horizontal() || self.lanes() > 1;
+        self.selection != SelectionMode::None
+            && (matches!(event.key, Key::Up | Key::Down | Key::PageUp | Key::PageDown | Key::Home | Key::End | Key::Enter) || (sideways && matches!(event.key, Key::Left | Key::Right)))
     }
 
     /// O teclado com `selection`: as setas, Page Up/Down, Home/End andam (com Shift, o
-    /// intervalo em `multiple`) e rolam até o item; Enter dispara o `on_item_activate`.
+    /// intervalo em `multiple`) e rolam até o item; Enter dispara o `on_item_activate`. Na
+    /// grade vertical, ↑/↓ andam uma linha e ←/→ um item; na horizontal, ←/→ andam uma coluna
+    /// e ↑/↓ um item.
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
         if self.selection == SelectionMode::None {
             return;
@@ -1619,14 +1640,20 @@ impl Component for VirtualList {
         let page = ((self.viewport() / self.uniform()).floor() as usize).max(1) * self.lanes();
         let lanes = self.lanes();
         let last = count - 1;
+        // A seta que anda uma linha (de `lanes` itens) e a que anda um item.
+        let (back, forward, prev, next) = if self.horizontal() { (Key::Left, Key::Right, Key::Up, Key::Down) } else { (Key::Up, Key::Down, Key::Left, Key::Right) };
+        let sideways = self.horizontal() || lanes > 1;
         let target = match (event.key, current) {
             (Key::Enter, Some(i)) => {
                 ctx.fire("on_item_activate", EventArgs::Value(PropValue::Int(i as i64)));
                 ctx.set_handled();
                 return;
             }
-            (Key::Up, Some(i)) => i.saturating_sub(lanes),
-            (Key::Down, Some(i)) => (i + lanes).min(last),
+            (k, Some(i)) if k == back => i.saturating_sub(lanes),
+            (k, Some(i)) if k == forward => (i + lanes).min(last),
+            (k, Some(i)) if sideways && k == prev => i.saturating_sub(1),
+            (k, Some(i)) if sideways && k == next => (i + 1).min(last),
+            (Key::Left | Key::Right, None) if sideways => 0,
             (Key::PageUp, Some(i)) => i.saturating_sub(page),
             (Key::PageDown, Some(i)) => (i + page).min(last),
             (Key::Home, _) => 0,
@@ -1891,6 +1918,11 @@ impl Component for VirtualList {
         if self.bar_drag.take().is_some() {
             return;
         }
+        if let Some(i) = self.pressed_item.take() {
+            if self.item_at(self.count(ctx.ui), event.position) == Some(i) {
+                ctx.fire("on_item_click", EventArgs::Value(PropValue::Int(i as i64)));
+            }
+        }
         let Some((index, x)) = self.swiped.get() else { return };
         let actions: Vec<String> = self.actions().iter().map(|a| a.to_string()).collect();
         let band = self.actions_band(index, self.count(ctx.ui), self.base.bounds().width);
@@ -1908,15 +1940,27 @@ impl Component for VirtualList {
         ctx.set_handled();
     }
 
-    /// A barra de rolagem: apertar no cursor arrasta; no trilho, leva até o ponto.
+    /// A barra de rolagem: apertar no cursor arrasta; no trilho, leva até o ponto. Fora dela,
+    /// numa linha cujo modelo não pega o mouse (um `Label`, o vazio de um `Layout`), o mesmo que
+    /// apertar a linha: escolhe e, no duplo clique, o `on_item_dbl_click`.
     fn pointer_down(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        self.pressed_item = None;
         let count = self.count(ctx.ui);
-        if !self.shows_bar(count) {
-            return;
-        }
         let b = self.base.bounds();
         let (track, thumb) = self.bar_rects(count, b.width, b.height);
-        if !track.contains(event.position) {
+        if !self.shows_bar(count) || !track.contains(event.position) {
+            if event.button != aylis_core::PointerButton::Primary {
+                return;
+            }
+            let Some(index) = self.item_at(count, event.position) else { return };
+            if self.selection != SelectionMode::None {
+                self.choose(ctx, index, event.modifiers.ctrl || event.modifiers.meta, event.modifiers.shift);
+            }
+            if event.click_count == 2 {
+                ctx.fire("on_item_dbl_click", EventArgs::Value(PropValue::Int(index as i64)));
+                ctx.fire("on_item_activate", EventArgs::Value(PropValue::Int(index as i64)));
+            }
+            self.pressed_item = Some(index);
             return;
         }
         let pos = if self.horizontal() { event.position.x } else { event.position.y };

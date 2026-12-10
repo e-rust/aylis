@@ -32,8 +32,9 @@ Etiqueta compacta (o `v-chip`): texto, ícone opcional, marcável (`checkable`) 
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_close` | o form fechou | — |  |
+| `on_close` | o × foi apertado e solto (ou Delete e Backspace com o foco): o app tira o chip | — |  |
 | `on_change` | o valor mudou (pelo usuário ou pelo código) | — |  |
+| `on_click` | o clique (soltar em cima, ou Espaço e Enter com o foco); com `checkable`, vem depois do `on_change` | — |  |
 
 ## Em código
 
@@ -53,3 +54,10 @@ impl FrmPrincipal {
     }
 }
 ```
+
+## Mais sobre o Chip
+
+### O teclado
+
+Com o foco, Espaço e Enter clicam (e, com `checkable`, alternam o `checked`); com `closable`,
+Delete e Backspace fazem o mesmo que o "×" (o `on_close`). Apertar o "×" não clica o chip.

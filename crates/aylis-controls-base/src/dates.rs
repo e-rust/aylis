@@ -8,7 +8,8 @@ use std::any::Any;
 
 use aylis_core::{
     Brush, Canvas, Color, Component, ComponentId, ControlBase, CursorShape, EventArgs, EventCtx, Key, KeyEvent,
-    PaintCtx, PointF, PointerButton, PointerEvent, RectF, Stroke, TextAlign, WheelEvent, properties,
+    PaintCtx, PointF, PointerButton, PointerEvent, PopupOptions, PopupPlacement, RectF, SizeF, Stroke, TextAlign, WheelEvent,
+    properties,
 };
 
 use crate::{Edit, leaf_control};
@@ -84,8 +85,10 @@ impl Day {
 
     /// Soma meses (o dia fica no último do mês se não existir: 31/01 + 1 = 28/02).
     pub fn add_months(&self, n: i32) -> Self {
-        let total = self.year * 12 + self.month as i32 - 1 + n;
-        let (year, month) = (total.div_euclid(12), total.rem_euclid(12) as u32 + 1);
+        // Em `i64`: o ano enorme vezes 12 estourava o `i32`.
+        let total = self.year as i64 * 12 + self.month as i64 - 1 + n as i64;
+        let year = total.div_euclid(12).clamp(i32::MIN as i64, i32::MAX as i64) as i32;
+        let month = total.rem_euclid(12) as u32 + 1;
         Self { year, month, day: self.day.min(days_in_month(year, month)) }
     }
 
@@ -98,22 +101,54 @@ impl Day {
             .replace("dd", &format!("{:02}", self.day))
     }
 
-    /// Lê no formato do idioma (aceita `/`, `-` ou `.`; ano com 2 dígitos vira 20xx).
+    /// Lê no formato do idioma (aceita `/`, `-` ou `.`). Também aceita:
+    /// - o ISO (`2026-10-24`) em qualquer idioma (colado de outro sistema, não é ambíguo);
+    /// - sem o ano (`24/10`): o ano atual;
+    /// - o ano com 1 ou 2 dígitos: o mais perto de hoje, até 50 anos para trás ou para a frente
+    ///   (em 2026, `99` é 1999 e `30` é 2030).
     pub fn parse(text: &str, pattern: &str) -> Option<Self> {
-        let nums: Vec<i64> = text.split(['/', '-', '.', ' ']).filter(|s| !s.is_empty()).map(|s| s.parse().ok()).collect::<Option<_>>()?;
-        if nums.len() != 3 {
-            return None;
-        }
+        let parts: Vec<&str> = text.split(['/', '-', '.', ' ']).filter(|s| !s.is_empty()).collect();
+        let nums: Vec<i64> = parts.iter().map(|s| s.parse().ok()).collect::<Option<_>>()?;
         let order: Vec<char> = pattern.to_lowercase().chars().filter(|c| matches!(c, 'y' | 'm' | 'd')).fold(Vec::new(), |mut v, c| {
             if v.last() != Some(&c) {
                 v.push(c);
             }
             v
         });
-        let get = |k: char| order.iter().position(|&c| c == k).map(|i| nums[i]);
+        // O ISO: o ano de 4 dígitos primeiro, separado por `-`.
+        let iso = nums.len() == 3 && parts[0].len() == 4 && text.trim().split('-').count() == 3;
+        let order: Vec<char> = if iso { vec!['y', 'm', 'd'] } else { order };
+        let (nums, order) = match nums.len() {
+            3 => (nums, order),
+            // Sem o ano: o dia e o mês na ordem do idioma, no ano atual.
+            2 => {
+                let year = i64::from(Self::today().year);
+                let mut full = Vec::new();
+                let mut it = nums.iter();
+                for c in &order {
+                    full.push(if *c == 'y' { year } else { *it.next()? });
+                }
+                (full, order)
+            }
+            _ => return None,
+        };
+        let get = |k: char| order.iter().position(|&c| c == k).and_then(|i| nums.get(i).copied());
         let mut y = get('y')?;
-        if y < 100 {
-            y += 2000;
+        let typed = order.iter().position(|&c| c == 'y').and_then(|i| parts.get(i)).map_or(4, |p| p.len());
+        if y < 100 && typed <= 2 {
+            // A janela de 100 anos em volta de hoje (os sistemas de mesa usam uma fixa, que envelhece).
+            let now = i64::from(Self::today().year);
+            y += now - now.rem_euclid(100);
+            if y > now + 50 {
+                y -= 100;
+            } else if y <= now - 50 {
+                y += 100;
+            }
+        }
+        // O ano de quatro dígitos, como os outros calendários (o ano 999999999 digitado
+        // estourava as contas de mês).
+        if !(1..=9999).contains(&y) {
+            return None;
         }
         Self::new(y as i32, get('m')? as u32, get('d')? as u32)
     }
@@ -135,8 +170,10 @@ pub fn days_in_month(year: i32, month: u32) -> u32 {
 const HEADER: f32 = 36.0;
 const NAMES: f32 = 24.0;
 
-/// Calendário de um mês: clique num dia escolhe; ‹ › trocam o mês;
-/// setas andam pelos dias, PageUp/PageDown pelos meses. `on_change` traz a data ISO.
+/// Calendário de um mês: clique num dia escolhe; ‹ › e a roda trocam o mês. Pelo teclado, as
+/// setas andam o destaque pelos dias, PageUp/PageDown pelos meses, Home/End vão ao começo e ao
+/// fim da semana e Ctrl+Home a hoje; só Enter ou Espaço escolhem (e disparam `on_change`). No
+/// modo mês, as setas andam pelos meses e PageUp/PageDown pelos anos. `on_change` traz a data ISO.
 pub struct Calendar {
     pub base: ControlBase,
     /// Data escolhida (ISO, `2026-10-24`); vazia = nenhuma.
@@ -153,6 +190,8 @@ pub struct Calendar {
     /// Mês mostrado (primeiro dia).
     shown: Day,
     hovered: Option<Day>,
+    /// O dia destacado pelo teclado (o Enter escolhe); `None`: o escolhido, ou o mês mostrado.
+    cursor: Option<Day>,
     /// Aberto por um DateEdit: avisa ele em vez de disparar `on_change`.
     owner: Option<ComponentId>,
 }
@@ -171,14 +210,61 @@ impl Default for Calendar {
             events: String::new(),
             shown: Day { day: 1, ..today },
             hovered: None,
+            cursor: None,
             owner: None,
         }
     }
 }
 
-/// Mensagem do calendário suspenso para o DateEdit.
+/// Mensagem do calendário suspenso para o campo: o dia escolhido (o clique, o Enter). As setas
+/// só andam o destaque no calendário; o campo muda na escolha.
 #[derive(Debug)]
 struct PickedDay(Day);
+
+/// O calendário ou o relógio aberto por um dos campos (DateEdit, TimeEdit, DateTimeEdit): o
+/// código comum dos três, pelo serviço de popup do núcleo ([`aylis_core::Ui::open_popup`]). A
+/// camada abre embaixo do campo (em cima, ou do lado com mais lugar, sem sair do form), fecha
+/// com o clique fora, com o Esc e com o campo liberado, escondido ou desligado, e recebe as
+/// teclas do campo antes dele (as setas andam pela grade).
+#[derive(Default)]
+pub(crate) struct Dropdown(Option<ComponentId>);
+
+impl Dropdown {
+    pub(crate) fn is_open(&self) -> bool {
+        self.0.is_some()
+    }
+
+    /// Abre `picker` (de tamanho `size`) embaixo do campo, cujo retângulo no pai é `field`.
+    pub(crate) fn open<C: Component>(&mut self, ctx: &mut EventCtx<'_>, field: RectF, picker: C, size: SizeF) {
+        if self.0.is_some() {
+            return;
+        }
+        let anchor = ctx.ui.to_form(ctx.id, field);
+        // Num form mais estreito ou mais baixo que ela, a camada encolhe (a grade e o mostrador
+        // se ajustam) em vez de cobrir o campo.
+        let placement = PopupPlacement::default().narrow(200.0).shrink(220.0);
+        let (id, _) = ctx.ui.open_popup(ctx.id, picker, anchor, size, &placement, PopupOptions::default().keys(true));
+        self.0 = Some(id);
+        ctx.repaint();
+    }
+
+    pub(crate) fn close(&mut self, ctx: &mut EventCtx<'_>) {
+        if let Some(p) = self.0.take() {
+            ctx.ui.close_popup(p);
+            ctx.repaint();
+        }
+    }
+
+    /// O núcleo liberou a camada (o clique fora, o Esc, o campo escondido).
+    pub(crate) fn freed(&mut self, freed: ComponentId) {
+        if self.0 == Some(freed) {
+            self.0 = None;
+        }
+    }
+}
+
+/// O tamanho do calendário aberto por um campo.
+const CALENDAR_POPUP: SizeF = SizeF { width: 280.0, height: 290.0 };
 
 impl Calendar {
     pub fn new(date: &str) -> Self {
@@ -187,15 +273,32 @@ impl Calendar {
         c
     }
 
+    /// O calendário suspenso de um campo (`owner`): avisa o campo em vez de disparar o
+    /// `on_change`, e não toma o foco (o teclado chega pelo serviço de popup).
+    fn popup_for(owner: ComponentId, date: &str) -> Self {
+        let mut calendar = Self::new(date);
+        calendar.owner = Some(owner);
+        calendar.base.set_can_focus(false);
+        calendar
+    }
+
     /// A data escolhida.
     pub fn selected(&self) -> Option<Day> {
         Day::parse_iso(&self.date)
     }
 
     fn sync(&mut self, _name: &str) {
+        // Valor inválido pelo código não fica gravado (o mesmo que o usuário não consegue digitar).
+        if !self.date.is_empty() && self.selected().is_none() {
+            self.date.clear();
+        }
+        if !self.end_date.is_empty() && Day::parse_iso(&self.end_date).is_none() {
+            self.end_date.clear();
+        }
         if let Some(d) = self.selected() {
             self.shown = Day { day: 1, ..d };
         }
+        self.cursor = None;
     }
 
     fn grid(&self) -> (RectF, f32, f32) {
@@ -232,7 +335,9 @@ impl Calendar {
         Day::new(self.shown.year, (row * 3 + col + 1).min(12), 1)
     }
 
+    /// Escolhe `day` (o clique, o Enter): dispara `on_change` só se a data mudou.
     fn choose(&mut self, ctx: &mut EventCtx<'_>, day: Day) {
+        self.cursor = Some(day);
         if self.range && self.owner.is_none() {
             let iso = day.iso();
             if self.date.is_empty() || !self.end_date.is_empty() {
@@ -247,13 +352,15 @@ impl Calendar {
             ctx.repaint();
             return;
         }
+        let changed = self.date != day.iso();
         self.date = day.iso();
         self.shown = Day { day: 1, ..day };
         match self.owner {
             Some(owner) => {
                 ctx.ui.send_message(owner, &PickedDay(day));
             }
-            None => ctx.fire("on_change", EventArgs::Text(self.date.clone())),
+            None if changed => ctx.fire("on_change", EventArgs::Text(self.date.clone())),
+            None => {}
         }
         ctx.repaint();
     }
@@ -337,25 +444,62 @@ impl Component for Calendar {
         if event.touch {
             return;
         }
-        self.shown = self.shown.add_months(if event.delta.y > 0.0 { -1 } else { 1 });
+        // No modo mês, a página é o ano (como os botões ‹ ›).
+        let step = if self.month_mode { 12 } else { 1 };
+        self.shown = self.shown.add_months(if event.delta.y > 0.0 { -step } else { step });
         ctx.repaint();
         ctx.set_handled();
     }
 
+    // As teclas andam o destaque (`cursor`), sem escolher: só Enter ou Espaço escolhem, como o
+    // clique. Assim o modo intervalo não fecha a faixa a cada seta, e o campo que abriu o
+    // calendário só muda na escolha.
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
-        let current = self.selected().unwrap_or(self.shown);
-        let next = match event.key {
-            Key::Left => current.add_days(-1),
-            Key::Right => current.add_days(1),
-            Key::Up => current.add_days(-7),
-            Key::Down => current.add_days(7),
-            Key::PageUp => current.add_months(-1),
-            Key::PageDown => current.add_months(1),
-            Key::Home => Day::today(),
-            Key::Enter | Key::Space if self.owner.is_some() => current,
-            _ => return,
+        let current = self.cursor.or_else(|| self.selected()).unwrap_or(self.shown);
+        let ctrl = event.modifiers.ctrl;
+        let next = if self.month_mode {
+            let current = Day { day: 1, ..current };
+            match event.key {
+                Key::Left => current.add_months(-1),
+                Key::Right => current.add_months(1),
+                Key::Up => current.add_months(-3),
+                Key::Down => current.add_months(3),
+                Key::PageUp => current.add_months(-12),
+                Key::PageDown => current.add_months(12),
+                Key::Home if ctrl => Day { day: 1, ..Day::today() },
+                Key::Home => Day { month: 1, ..current },
+                Key::End => Day { month: 12, ..current },
+                Key::Enter | Key::Space => {
+                    self.choose(ctx, current);
+                    ctx.set_handled();
+                    return;
+                }
+                _ => return,
+            }
+        } else {
+            // Quantos dias o destaque está do começo da semana do idioma.
+            let back = (current.weekday() as i64 - ctx.ui.locale().first_day_of_week as i64).rem_euclid(7);
+            match event.key {
+                Key::Left => current.add_days(-1),
+                Key::Right => current.add_days(1),
+                Key::Up => current.add_days(-7),
+                Key::Down => current.add_days(7),
+                Key::PageUp => current.add_months(-1),
+                Key::PageDown => current.add_months(1),
+                Key::Home if ctrl => Day::today(),
+                Key::Home => current.add_days(-back),
+                Key::End => current.add_days(6 - back),
+                Key::Enter | Key::Space => {
+                    self.choose(ctx, current);
+                    ctx.set_handled();
+                    return;
+                }
+                _ => return,
+            }
         };
-        self.choose(ctx, next);
+        self.cursor = Some(next);
+        self.shown = Day { day: 1, ..next };
+        ctx.repaint();
         ctx.set_handled();
     }
 
@@ -395,6 +539,9 @@ impl Component for Calendar {
                 if chosen == Some((self.shown.year, m + 1)) {
                     canvas.fill_rect(rect, rect.height / 2.0, &Brush::Solid(theme.color("primary")));
                     style.color = theme.color("on_primary");
+                }
+                if self.cursor.is_some_and(|c| c.year == self.shown.year && c.month == m + 1) {
+                    canvas.stroke_rect(rect.inflate(2.0), rect.height / 2.0 + 2.0, &Stroke::new(theme.color("focus_ring"), 2.0));
                 }
                 let name = locale.short_month_names[m as usize];
                 canvas.draw_text(&name, rect, &style);
@@ -441,6 +588,10 @@ impl Component for Calendar {
             }
             if day == today && Some(day) != selected {
                 canvas.stroke_rect(rect, 6.0, &Stroke::new(primary, 1.5));
+            }
+            // O destaque do teclado (o Enter escolhe este).
+            if Some(day) == self.cursor {
+                canvas.stroke_rect(rect.inflate(1.0), 7.0, &Stroke::new(theme.color("focus_ring"), 2.0));
             }
             if day.month != self.shown.month {
                 style.color = theme.color("text_muted").with_opacity(0.6);
@@ -504,15 +655,35 @@ impl aylis_core::AccessibleItems for Calendar {
 
 const BUTTON: f32 = 28.0;
 
+/// O texto que não é data (ou hora) fica no campo, marcado com `message` embaixo, para o
+/// usuário corrigir em vez de perder o que digitou; o valor não muda.
+fn mark_invalid(edit: &mut Edit, ctx: &mut EventCtx<'_>, message: &str) {
+    edit.error = aylis_core::messages::t(message);
+    ctx.repaint();
+}
+
+/// Tira a marca de [`mark_invalid`] (só a dela: um erro posto pelo app fica).
+fn clear_invalid(edit: &mut Edit, message: &str) {
+    if edit.error == aylis_core::messages::t(message) {
+        edit.error.clear();
+    }
+}
+
+const INVALID_DATE: &str = "Data inválida";
+const INVALID_TIME: &str = "Hora inválida";
+
 /// Campo de data com calendário suspenso. Digite no formato do
 /// idioma ou escolha no calendário (clique no ícone, Alt+↓ ou F4). `date` é ISO;
-/// `on_change` traz a data ISO (vazia ao apagar).
+/// `on_change` traz a data ISO (vazia ao apagar). Também aceita o ISO, a data sem o ano (o
+/// atual) e o ano com 2 dígitos (o mais perto de hoje); o texto que não é data fica no campo,
+/// marcado como erro, e a data não muda. No campo, ↑/↓ somam um dia ao valor; com o
+/// calendário aberto, as setas andam o destaque nele (↑ volta uma semana) e o Enter escolhe.
 pub struct DateEdit {
     pub edit: Edit,
     /// A data, em ISO (`2026-10-24`); a tela mostra no formato do idioma. Vazia = nenhuma.
     pub date: String,
     pattern: String,
-    popup: Option<ComponentId>,
+    popup: Dropdown,
 }
 
 impl Default for DateEdit {
@@ -522,7 +693,7 @@ impl Default for DateEdit {
         edit.filter = Some(|c| c.is_ascii_digit() || matches!(c, '/' | '-' | '.'));
         edit.silent = true;
         edit.right_inset = BUTTON - 6.0;
-        Self { edit, date: String::new(), pattern: "dd/mm/yyyy".into(), popup: None }
+        Self { edit, date: String::new(), pattern: "dd/mm/yyyy".into(), popup: Dropdown::default() }
     }
 }
 
@@ -543,6 +714,9 @@ impl DateEdit {
 
     fn after_set(&mut self, name: &str) {
         if name == "date" {
+            // Valor inválido pelo código não fica gravado (o mesmo que o usuário não consegue).
+            self.date = self.selected().map(|d| d.iso()).unwrap_or_default();
+            clear_invalid(&mut self.edit, INVALID_DATE);
             self.show();
         }
     }
@@ -551,6 +725,7 @@ impl DateEdit {
         let iso = day.map(|d| d.iso()).unwrap_or_default();
         let changed = iso != self.date;
         self.date = iso;
+        clear_invalid(&mut self.edit, INVALID_DATE);
         self.show();
         if changed {
             ctx.fire("on_change", EventArgs::Text(self.date.clone()));
@@ -563,45 +738,20 @@ impl DateEdit {
         if text.is_empty() {
             self.set(ctx, None);
         } else {
-            let parsed = Day::parse(&text, &self.pattern);
-            match parsed {
+            match Day::parse(&text, &self.pattern) {
                 Some(d) => self.set(ctx, Some(d)),
-                None => {
-                    self.show();
-                    ctx.repaint();
-                }
+                None => mark_invalid(&mut self.edit, ctx, INVALID_DATE),
             }
         }
     }
 
     fn open(&mut self, ctx: &mut EventCtx<'_>) {
-        if self.popup.is_some() {
-            return;
-        }
-        let root = ctx.ui.root_of(ctx.id);
-        let rect = ctx.ui.to_form(ctx.id, self.edit.base.bounds());
-        let (w, h) = (280.0, 290.0);
-        // O form ou, com ele em vários monitores, o pedaço em que o campo está.
-        let area = ctx.ui.popup_area(root, PointF::new(rect.x + rect.width / 2.0, rect.y + rect.height / 2.0));
-        let top = if rect.bottom() + h > area.bottom() && rect.y - h > area.y { rect.y - h - 2.0 } else { rect.bottom() + 2.0 };
-        let left = rect.x.min(area.right() - w - 4.0).max(area.x);
-        let mut calendar = Calendar::new(&self.date);
-        calendar.owner = Some(ctx.id);
-        calendar.base.set_can_focus(false);
-        let id = ctx.ui.add(calendar, root);
-        if let Some(cb) = ctx.ui.control_mut(id) {
-            cb.set_rect(left, top, w, h);
-        }
-        ctx.ui.follow(id, ctx.id);
-        self.popup = Some(id);
-        ctx.repaint();
+        let calendar = Calendar::popup_for(ctx.id, &self.date);
+        self.popup.open(ctx, self.edit.base.bounds(), calendar, CALENDAR_POPUP);
     }
 
     fn close(&mut self, ctx: &mut EventCtx<'_>) {
-        if let Some(p) = self.popup.take() {
-            ctx.ui.free(p);
-            ctx.repaint();
-        }
+        self.popup.close(ctx);
     }
 }
 
@@ -641,7 +791,7 @@ impl Component for DateEdit {
     fn pointer_down(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         let width = self.edit.base.bounds().width;
         if event.button == PointerButton::Primary && event.position.x >= width - BUTTON {
-            if self.popup.is_some() {
+            if self.popup.is_open() {
                 self.close(ctx);
             } else {
                 self.commit(ctx);
@@ -657,7 +807,7 @@ impl Component for DateEdit {
         match event.key {
             Key::F(4) => {}
             Key::Down if event.modifiers.alt => {}
-            Key::Escape if self.popup.is_some() => {
+            Key::Escape if self.popup.is_open() => {
                 self.close(ctx);
                 ctx.set_handled();
                 return;
@@ -677,7 +827,7 @@ impl Component for DateEdit {
             _ => return self.edit.key_down(ctx, event),
         }
         // F4 / Alt+↓: abre ou fecha o calendário.
-        if self.popup.is_some() {
+        if self.popup.is_open() {
             self.close(ctx);
         } else {
             self.commit(ctx);
@@ -700,16 +850,14 @@ impl Component for DateEdit {
     }
 
     fn notification(&mut self, freed: ComponentId) {
-        if self.popup == Some(freed) {
-            self.popup = None;
-        }
+        self.popup.freed(freed);
     }
 
     fn paint_after(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
         // Ícone de calendário.
         let r = ctx.rect;
         let icon = RectF::new(r.right() - BUTTON + 6.0, r.center().y - 7.0, 16.0, 14.0);
-        let color = if self.popup.is_some() { ctx.theme.color("primary") } else { ctx.theme.color("text_muted") };
+        let color = if self.popup.is_open() { ctx.theme.color("primary") } else { ctx.theme.color("text_muted") };
         let stroke = Stroke::new(color, 1.4);
         canvas.stroke_rect(icon, 2.5, &stroke);
         canvas.draw_line(PointF::new(icon.x, icon.y + 4.5), PointF::new(icon.right(), icon.y + 4.5), &stroke);
@@ -722,9 +870,11 @@ impl Component for DateEdit {
 // ---------------------------------------------------------------------------
 // TimeEdit
 
-/// Campo de hora: `time` é `14:30` (ou `14:30:15` com `seconds`).
-/// ↑/↓ e a roda (com o foco) somam `increment` minutos. `on_change` traz a hora. O botão
-/// do relógio (ou F4, Alt+↓) abre o [`TimePicker`](crate::TimePicker).
+/// Campo de hora: `time` é `14:30` (ou `14:30:15` com `seconds`); digitado sem `:`, `1430` e
+/// `143015` também valem. ↑/↓ e a roda (com o foco) somam `increment` minutos. `on_change` traz
+/// a hora; Enter com o campo vazio apaga, e o texto que não é hora fica no campo, marcado como
+/// erro. O botão do relógio (ou F4, Alt+↓) abre o [`TimePicker`](crate::TimePicker), que troca
+/// a hora e o minuto e mantém os segundos.
 pub struct TimeEdit {
     pub edit: Edit,
     /// A hora, `14:30` (ou `14:30:15` com `seconds`); vazia = nenhuma.
@@ -733,7 +883,7 @@ pub struct TimeEdit {
     pub seconds: bool,
     /// Minutos somados pelas setas.
     pub increment: u32,
-    popup: Option<ComponentId>,
+    popup: Dropdown,
 }
 
 impl Default for TimeEdit {
@@ -743,7 +893,7 @@ impl Default for TimeEdit {
         edit.filter = Some(|c| c.is_ascii_digit() || c == ':');
         edit.silent = true;
         edit.right_inset = BUTTON - 6.0;
-        let mut t = Self { edit, time: String::new(), seconds: false, increment: 1, popup: None };
+        let mut t = Self { edit, time: String::new(), seconds: false, increment: 1, popup: Dropdown::default() };
         t.show();
         t
     }
@@ -756,7 +906,7 @@ impl TimeEdit {
         t
     }
 
-    /// Segundos desde a meia-noite.
+    /// Segundos desde a meia-noite. Sem `:`, `1430` é 14:30 e `143015` é 14:30:15.
     pub fn parse(text: &str) -> Option<u32> {
         let parts: Vec<&str> = text.trim().split(':').collect();
         if parts.is_empty() || parts.len() > 3 || parts[0].is_empty() {
@@ -764,8 +914,13 @@ impl TimeEdit {
         }
         let nums: Vec<u32> = parts.iter().map(|p| if p.is_empty() { Some(0) } else { p.parse().ok() }).collect::<Option<_>>()?;
         let (h, m, s) = (nums[0], nums.get(1).copied().unwrap_or(0), nums.get(2).copied().unwrap_or(0));
-        // "1430" vira 14:30.
-        let (h, m) = if parts.len() == 1 && parts[0].len() >= 3 { (h / 100, h % 100) } else { (h, m) };
+        // "1430" vira 14:30; "143015", 14:30:15.
+        let (h, m, s) = match parts[0].len() {
+            _ if parts.len() > 1 => (h, m, s),
+            3 | 4 => (h / 100, h % 100, 0),
+            5 | 6 => (h / 10_000, h / 100 % 100, h % 100),
+            _ => (h, m, s),
+        };
         (h < 24 && m < 60 && s < 60).then_some(h * 3600 + m * 60 + s)
     }
 
@@ -779,9 +934,9 @@ impl TimeEdit {
     }
 
     fn after_set(&mut self, _name: &str) {
-        if let Some(s) = Self::parse(&self.time) {
-            self.time = self.format(s);
-        }
+        // Valor inválido pelo código não fica gravado (o mesmo que o usuário não consegue).
+        self.time = Self::parse(&self.time).map(|s| self.format(s)).unwrap_or_default();
+        clear_invalid(&mut self.edit, INVALID_TIME);
         self.show();
     }
 
@@ -789,6 +944,7 @@ impl TimeEdit {
         let text = secs.map(|s| self.format(s)).unwrap_or_default();
         let changed = text != self.time;
         self.time = text;
+        clear_invalid(&mut self.edit, INVALID_TIME);
         self.show();
         if changed {
             ctx.fire("on_change", EventArgs::Text(self.time.clone()));
@@ -797,33 +953,26 @@ impl TimeEdit {
     }
 
     fn open(&mut self, ctx: &mut EventCtx<'_>) {
-        if self.popup.is_some() {
-            return;
-        }
-        let root = ctx.ui.root_of(ctx.id);
-        let rect = ctx.ui.to_form(ctx.id, self.edit.base.bounds());
-        let (w, h) = (280.0, 340.0);
-        // O form ou, com ele em vários monitores, o pedaço em que o campo está.
-        let area = ctx.ui.popup_area(root, PointF::new(rect.x + rect.width / 2.0, rect.y + rect.height / 2.0));
-        let top = if rect.bottom() + h > area.bottom() && rect.y - h > area.y { rect.y - h - 2.0 } else { rect.bottom() + 2.0 };
-        let left = rect.x.min(area.right() - w - 4.0).max(area.x);
         let current = Self::parse(&self.time).map(|s| format!("{:02}:{:02}", s / 3600, s / 60 % 60)).unwrap_or_else(|| "12:00".into());
         let mut picker = crate::TimePicker::new(&current);
         picker.owner = Some(ctx.id);
         picker.base.set_can_focus(false);
-        let id = ctx.ui.add(picker, root);
-        if let Some(cb) = ctx.ui.control_mut(id) {
-            cb.set_rect(left, top, w, h);
-        }
-        ctx.ui.follow(id, ctx.id);
-        self.popup = Some(id);
-        ctx.repaint();
+        self.popup.open(ctx, self.edit.base.bounds(), picker, SizeF::new(280.0, 340.0));
     }
 
     fn close(&mut self, ctx: &mut EventCtx<'_>) {
-        if let Some(p) = self.popup.take() {
-            ctx.ui.free(p);
-            ctx.repaint();
+        self.popup.close(ctx);
+    }
+
+    /// Confirma o texto digitado: vazio apaga; o que não é hora fica no campo, marcado.
+    fn commit(&mut self, ctx: &mut EventCtx<'_>) {
+        let text = self.edit.text.trim().to_string();
+        if text.is_empty() {
+            return self.set(ctx, None);
+        }
+        match Self::parse(&text) {
+            Some(secs) => self.set(ctx, Some(secs)),
+            None => mark_invalid(&mut self.edit, ctx, INVALID_TIME),
         }
     }
 
@@ -864,7 +1013,7 @@ impl Component for TimeEdit {
     fn pointer_down(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         let width = self.edit.base.bounds().width;
         if event.button == PointerButton::Primary && event.position.x >= width - BUTTON {
-            if self.popup.is_some() { self.close(ctx) } else { self.open(ctx) }
+            if self.popup.is_open() { self.close(ctx) } else { self.open(ctx) }
             ctx.set_handled();
             return;
         }
@@ -873,7 +1022,9 @@ impl Component for TimeEdit {
 
     fn message(&mut self, ctx: &mut EventCtx<'_>, message: &dyn Any) {
         if let Some(crate::clock::PickedTime(secs, done)) = message.downcast_ref::<crate::clock::PickedTime>() {
-            self.set(ctx, Some(*secs));
+            // O relógio escolhe hora e minuto: os segundos que o campo já tinha ficam.
+            let kept = if self.seconds { Self::parse(&self.time).map_or(0, |s| s % 60) } else { 0 };
+            self.set(ctx, Some(*secs - *secs % 60 + kept));
             if *done {
                 self.close(ctx);
             }
@@ -881,31 +1032,29 @@ impl Component for TimeEdit {
     }
 
     fn notification(&mut self, freed: ComponentId) {
-        if self.popup == Some(freed) {
-            self.popup = None;
-        }
+        self.popup.freed(freed);
     }
 
     fn paint_after(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
         let r = ctx.rect;
-        let color = if self.popup.is_some() { ctx.theme.color("primary") } else { ctx.theme.color("text_muted") };
+        let color = if self.popup.is_open() { ctx.theme.color("primary") } else { ctx.theme.color("text_muted") };
         ctx.draw_icon(canvas, "clock", RectF::new(r.right() - BUTTON + 5.0, r.center().y - 8.0, 16.0, 16.0), color);
     }
 
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
         match event.key {
             Key::F(4) => {
-                if self.popup.is_some() { self.close(ctx) } else { self.open(ctx) }
+                if self.popup.is_open() { self.close(ctx) } else { self.open(ctx) }
             }
             Key::Down if event.modifiers.alt => self.open(ctx),
-            Key::Escape if self.popup.is_some() => self.close(ctx),
+            Key::Escape if self.popup.is_open() => self.close(ctx),
             Key::Up => self.step(ctx, self.increment.max(1) as i64),
             Key::Down => self.step(ctx, -(self.increment.max(1) as i64)),
             Key::PageUp => self.step(ctx, 60),
             Key::PageDown => self.step(ctx, -60),
             Key::Enter => {
-                let parsed = Self::parse(&self.edit.text);
-                self.set(ctx, parsed.or(Self::parse(&self.time)));
+                self.commit(ctx);
+                self.close(ctx);
                 return;
             }
             _ => return self.edit.key_down(ctx, event),
@@ -923,9 +1072,7 @@ impl Component for TimeEdit {
     }
 
     fn focus_exit(&mut self, ctx: &mut EventCtx<'_>) {
-        let text = self.edit.text.trim().to_string();
-        let parsed = if text.is_empty() { None } else { Self::parse(&text).or(Self::parse(&self.time)) };
-        self.set(ctx, parsed);
+        self.commit(ctx);
         self.close(ctx);
         self.edit.focus_exit(ctx);
     }
@@ -946,7 +1093,7 @@ pub struct DateTimeEdit {
     /// Minutos somados pelas setas na parte da hora.
     pub increment: u32,
     pattern: String,
-    popup: Option<ComponentId>,
+    popup: Dropdown,
 }
 
 impl Default for DateTimeEdit {
@@ -956,7 +1103,7 @@ impl Default for DateTimeEdit {
         edit.filter = Some(|c| c.is_ascii_digit() || matches!(c, '/' | '-' | '.' | ':' | ' '));
         edit.silent = true;
         edit.right_inset = BUTTON - 6.0;
-        Self { edit, date_time: String::new(), increment: 1, pattern: "dd/mm/yyyy".into(), popup: None }
+        Self { edit, date_time: String::new(), increment: 1, pattern: "dd/mm/yyyy".into(), popup: Dropdown::default() }
     }
 }
 
@@ -994,9 +1141,9 @@ impl DateTimeEdit {
 
     fn after_set(&mut self, name: &str) {
         if name == "date_time" {
-            if let Some(v) = Self::normalize(&self.date_time) {
-                self.date_time = v;
-            }
+            // Valor inválido pelo código não fica gravado (o mesmo que o usuário não consegue).
+            self.date_time = Self::normalize(&self.date_time).unwrap_or_default();
+            clear_invalid(&mut self.edit, INVALID_DATE);
             self.show();
         }
     }
@@ -1005,6 +1152,7 @@ impl DateTimeEdit {
         let iso = value.map(|(d, m)| Self::iso(d, m)).unwrap_or_default();
         let changed = iso != self.date_time;
         self.date_time = iso;
+        clear_invalid(&mut self.edit, INVALID_DATE);
         self.show();
         if changed {
             ctx.fire("on_change", EventArgs::Text(self.date_time.clone()));
@@ -1023,46 +1171,22 @@ impl DateTimeEdit {
         let minutes = if time.trim().is_empty() { self.selected().map_or(Some(0), |(_, m)| Some(m)) } else { TimeEdit::parse(time).map(|s| s / 60) };
         match (Day::parse(date, &self.pattern), minutes) {
             (Some(d), Some(m)) => self.set(ctx, Some((d, m))),
-            _ => {
-                self.show();
-                ctx.repaint();
-            }
+            _ => mark_invalid(&mut self.edit, ctx, INVALID_DATE),
         }
     }
 
     fn open(&mut self, ctx: &mut EventCtx<'_>) {
-        if self.popup.is_some() {
-            return;
-        }
-        let root = ctx.ui.root_of(ctx.id);
-        let rect = ctx.ui.to_form(ctx.id, self.edit.base.bounds());
-        let (w, h) = (280.0, 290.0);
-        // O form ou, com ele em vários monitores, o pedaço em que o campo está.
-        let area = ctx.ui.popup_area(root, PointF::new(rect.x + rect.width / 2.0, rect.y + rect.height / 2.0));
-        let top = if rect.bottom() + h > area.bottom() && rect.y - h > area.y { rect.y - h - 2.0 } else { rect.bottom() + 2.0 };
-        let left = rect.x.min(area.right() - w - 4.0).max(area.x);
         let day = self.selected().map(|(d, _)| d.iso()).unwrap_or_default();
-        let mut calendar = Calendar::new(&day);
-        calendar.owner = Some(ctx.id);
-        calendar.base.set_can_focus(false);
-        let id = ctx.ui.add(calendar, root);
-        if let Some(cb) = ctx.ui.control_mut(id) {
-            cb.set_rect(left, top, w, h);
-        }
-        ctx.ui.follow(id, ctx.id);
-        self.popup = Some(id);
-        ctx.repaint();
+        let calendar = Calendar::popup_for(ctx.id, &day);
+        self.popup.open(ctx, self.edit.base.bounds(), calendar, CALENDAR_POPUP);
     }
 
     fn close(&mut self, ctx: &mut EventCtx<'_>) {
-        if let Some(p) = self.popup.take() {
-            ctx.ui.free(p);
-            ctx.repaint();
-        }
+        self.popup.close(ctx);
     }
 
     fn toggle(&mut self, ctx: &mut EventCtx<'_>) {
-        if self.popup.is_some() {
+        if self.popup.is_open() {
             self.close(ctx);
         } else {
             self.commit(ctx);
@@ -1118,7 +1242,7 @@ impl Component for DateTimeEdit {
         match event.key {
             Key::F(4) => self.toggle(ctx),
             Key::Down if event.modifiers.alt => self.toggle(ctx),
-            Key::Escape if self.popup.is_some() => self.close(ctx),
+            Key::Escape if self.popup.is_open() => self.close(ctx),
             Key::Enter => {
                 self.commit(ctx);
                 self.close(ctx);
@@ -1160,16 +1284,14 @@ impl Component for DateTimeEdit {
     }
 
     fn notification(&mut self, freed: ComponentId) {
-        if self.popup == Some(freed) {
-            self.popup = None;
-        }
+        self.popup.freed(freed);
     }
 
     fn paint_after(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
         // O mesmo ícone de calendário do DateEdit.
         let r = ctx.rect;
         let icon = RectF::new(r.right() - BUTTON + 6.0, r.center().y - 7.0, 16.0, 14.0);
-        let color = if self.popup.is_some() { ctx.theme.color("primary") } else { ctx.theme.color("text_muted") };
+        let color = if self.popup.is_open() { ctx.theme.color("primary") } else { ctx.theme.color("text_muted") };
         let stroke = Stroke::new(color, 1.4);
         canvas.stroke_rect(icon, 2.5, &stroke);
         canvas.draw_line(PointF::new(icon.x, icon.y + 4.5), PointF::new(icon.right(), icon.y + 4.5), &stroke);

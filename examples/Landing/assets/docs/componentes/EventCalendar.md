@@ -2,7 +2,7 @@
 
 ![EventCalendar](img/EventCalendar.png)
 
-Calendário de eventos (o `v-calendar`): vista de mês, semana ou dia (`view`). `events` é a lista de registros `CALENDAR_EVENT` (veja `parse_events`). `date` é o dia de referência (vazio = hoje); as setas andam um mês, uma semana ou um dia. Eventos: `on_day` (a data), `on_event` (o `CalendarEventClick`: posição, dia e título) e `on_slot` (o dia e a hora do horário vazio clicado na semana ou no dia).
+Calendário de eventos (o `v-calendar`): vista de mês, semana ou dia (`view`). `events` é a lista de registros `CALENDAR_EVENT` (veja `parse_events`). `date` é o dia de referência (vazio = hoje); os botões ‹ › do título andam um mês, uma semana ou um dia. Eventos: `on_day` (a data), `on_event` (o `CalendarEventClick`: posição, dia e título) e `on_slot` (o dia e a hora do horário vazio clicado na semana ou no dia).
 
 **Paleta:** Additional · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 

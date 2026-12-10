@@ -42,7 +42,14 @@
 //! solta longe, ela vai para lá; solta noutra faixa, junta-se a ela (arrastar uma janela de
 //! fora para dentro). Sem páginas, a faixa só move os títulos e avisa (`on_tab_drop`,
 //! `on_tear_off`): o conteúdo é de quem usa. No `on_tear_off` com páginas, recusar
-//! (`ui.refuse`) impede a janela nova.
+//! (`ui.refuse`) impede a janela nova; no `on_close` com `auto_close`, recusar deixa a aba (o
+//! app pergunta "salvar?" e recusa se a pessoa cancelar).
+//!
+//! Teclado: com o foco na faixa ou numa página dela, Ctrl+Tab e Ctrl+Shift+Tab trocam de aba
+//! (dando a volta) e Ctrl+W ou Ctrl+F4 fecham a ativa (pelo `on_close`, com `closable`); com o
+//! foco na faixa (ligue `can_focus`, desligado por padrão para não entrar no Tab dos forms que
+//! já existem), ←/→ e Home/End trocam de aba. O Esc no meio do arrasto devolve a aba ao lugar
+//! (com o `on_reorder` de volta). O leitor de tela vê cada aba, com a ativa.
 
 use std::cell::{Cell, RefCell};
 
@@ -52,6 +59,8 @@ use aylis_core::{
     Align, Brush, Canvas, Color, Component, ComponentId, ControlBase, CursorShape, DragEnd, DragVisual, EventArgs, EventCtx, PaintCtx, Path, PointF,
     PointerButton, PointerEvent, PropValue, RectF, SizeF, Stroke, TextAlign, TextStyle, Trimming, Ui, WheelEvent, WindowCommand, WindowPlacement, properties,
 };
+use aylis_core::automation::{AccessItem, ItemAction, ItemRole};
+use aylis_core::{Key, KeyEvent};
 
 use crate::leaf_control;
 
@@ -213,6 +222,8 @@ pub struct TabStrip {
     hover_add: Cell<bool>,
     /// Arrastando uma aba: qual e onde o mouse desceu.
     drag: Option<(usize, f32)>,
+    /// Onde a aba arrastada estava antes do arrasto (o Esc a devolve).
+    drag_from: usize,
     dragging: bool,
     /// Arrastando dentro da faixa: o mouse agora e a distância dele ao canto da aba pega (a
     /// aba segue o mouse, como no Edge e no Chrome).
@@ -280,6 +291,7 @@ impl Default for TabStrip {
             hover_close: Cell::new(false),
             hover_add: Cell::new(false),
             drag: None,
+            drag_from: 0,
             dragging: false,
             drag_mouse: 0.0,
             grab_dx: 0.0,
@@ -339,6 +351,11 @@ impl TabStrip {
         self.tabs.push(Tab { title: title.into(), icon: icon.into(), ..Default::default() });
         self.offsets.clear();
         self.tabs.len() - 1
+    }
+
+    /// Quantas abas (a faixa do `tab_index`).
+    fn tab_count(&self) -> usize {
+        self.tabs.len()
     }
 
     /// Troca as abas todas e a escolhida (quem mantém a lista fora da faixa, como a IDE).
@@ -463,20 +480,96 @@ impl TabStrip {
             self.width_now = Some(self.width_now.unwrap_or(w));
             self.width_held = true;
         }
-        ctx.fire("on_close", EventArgs::Value((index as i64).into()));
-        if self.auto_close {
-            let was = self.tab_index;
-            let page = self.tabs.get(index).and_then(|t| t.page);
-            self.remove(index);
-            if let Some(page) = page {
-                ctx.ui.free(page);
-            }
-            show_pages(ctx.ui, &self.pages());
-            if self.tab_index != was || index as i64 == was {
-                ctx.fire("on_change", EventArgs::Value(self.tab_index.into()));
+        use aylis_core::question::{Answer, Asked};
+        if !self.auto_close {
+            // Só avisa (na fila, com a faixa de volta na árvore): o app decide e chama `remove`.
+            ctx.fire("on_close", EventArgs::Value((index as i64).into()));
+            ctx.repaint();
+            return;
+        }
+        // Uma pergunta: com `auto_close`, o `ui.refuse` no handler deixa a aba.
+        {
+            match ctx.ui.ask(ctx.id, "on_close", &EventArgs::Value((index as i64).into())) {
+                Asked::Answered(Answer::Refused(_)) => {}
+                Asked::Answered(_) => self.remove_closed(ctx, index),
+                // O backend em outro processo responde depois: a aba sai se ele aceitar (e
+                // ainda estiver lá).
+                Asked::Deferred(token) => {
+                    let (strip, title) = (ctx.id, self.tabs.get(index).map(|t| t.title.clone()));
+                    ctx.ui.on_answer(token, move |ui, answer| {
+                        if matches!(answer, Answer::Refused(_)) {
+                            return;
+                        }
+                        let same = ui.get::<TabStrip>(strip).is_some_and(|s| s.tabs.get(index).map(|t| &t.title) == title.as_ref());
+                        if same {
+                            let was = ui.get::<TabStrip>(strip).map_or(-1, |s| s.tab_index);
+                            Self::close_tab(ui, strip, index);
+                            let now = ui.get::<TabStrip>(strip).map_or(-1, |s| s.tab_index);
+                            if now != was || index as i64 == was {
+                                ui.fire(strip, "on_change", &EventArgs::Value(now.into()));
+                            }
+                            ui.invalidate();
+                        }
+                    });
+                }
             }
         }
         ctx.repaint();
+    }
+
+    /// Tira a aba fechada (com a página dela) e avisa se a ativa mudou.
+    fn remove_closed(&mut self, ctx: &mut EventCtx<'_>, index: usize) {
+        let was = self.tab_index;
+        let page = self.tabs.get(index).and_then(|t| t.page);
+        self.remove(index);
+        if let Some(page) = page {
+            ctx.ui.free(page);
+        }
+        show_pages(ctx.ui, &self.pages());
+        if self.tab_index != was || index as i64 == was {
+            ctx.fire("on_change", EventArgs::Value(self.tab_index.into()));
+        }
+    }
+
+    /// O Esc no meio do arrasto: a aba volta ao lugar de antes (e o `on_reorder` de volta).
+    fn cancel_reorder(&mut self, ctx: &mut EventCtx<'_>) -> bool {
+        let Some((now, _)) = self.drag.take() else { return false };
+        let was_dragging = std::mem::take(&mut self.dragging);
+        let from = self.drag_from;
+        if was_dragging && now != from && now < self.tabs.len() && from < self.tabs.len() {
+            self.slide_tab(ctx, now, from);
+            ctx.fire("on_reorder", tab_move(now, from));
+        }
+        ctx.repaint();
+        was_dragging
+    }
+
+    /// As teclas que valem com o foco na faixa ou numa página dela.
+    fn tab_keys(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) -> bool {
+        let m = event.modifiers;
+        let n = self.tabs.len();
+        if n == 0 || m.alt || m.meta {
+            return false;
+        }
+        let active = self.tab_index.clamp(0, n as i64 - 1) as usize;
+        match event.key {
+            Key::Tab if m.ctrl => {
+                let to = if m.shift { (active + n - 1) % n } else { (active + 1) % n };
+                self.select(ctx, to);
+            }
+            Key::Char('w' | 'W') | Key::F(4) if m.ctrl && !m.shift && self.closable => self.close(ctx, active),
+            _ => return false,
+        }
+        self.shown_active.set(None);
+        ctx.repaint();
+        true
+    }
+
+    /// O foco está na faixa ou dentro de uma página dela.
+    fn focus_is_ours(&self, ctx: &EventCtx<'_>) -> bool {
+        let root = ctx.ui.root_of(ctx.id);
+        let Some(f) = ctx.ui.focused(root) else { return false };
+        f == ctx.id || self.tabs.iter().filter_map(|t| t.page).any(|p| p == f || ctx.ui.is_ancestor(p, f))
     }
 
     /// Fecha as abas de [`tabs_to_close`], uma a uma pelo `on_close` (como o ×).
@@ -577,7 +670,7 @@ impl TabStrip {
             ui.clear_timeout(timer);
         }
         if let Some(popup) = self.preview_popup.take() {
-            ui.free(popup);
+            ui.close_popup(popup);
         }
     }
 
@@ -603,11 +696,12 @@ impl TabStrip {
             let popup = TabPreview::new(title, image);
             let size = popup.size();
             let mut popup = popup;
-            let x = (origin.x - form_rect.x + tab_rect.x).clamp(0.0, (form_rect.width - size.width).max(0.0));
-            let y = origin.y - form_rect.y + tab_rect.bottom() + 4.0;
-            popup.base.set_rect(x, y, size.width, size.height).set_hit_test(false);
-            let id = ui.add(popup, form);
-            let _ = ui.set_child_index(id, usize::MAX);
+            popup.base.set_hit_test(false);
+            // O serviço de popup: embaixo da aba (em cima, sem lugar), dentro do form, e some
+            // com a faixa liberada ou escondida.
+            let anchor = tab_rect.offset(origin.x - form_rect.x, origin.y - form_rect.y);
+            let placement = aylis_core::PopupPlacement::default().gap(4.0).margin(0.0);
+            let (id, _) = ui.open_popup(strip, popup, anchor, size, &placement, aylis_core::PopupOptions::default().escape(false));
             if let Some(s) = ui.get_mut::<TabStrip>(strip) {
                 s.preview_popup = Some(id);
             }
@@ -1061,7 +1155,7 @@ impl Component for TabStrip {
     leaf_control!("TabStrip");
 
     properties! {
-        tab_index: i64 => "Behavior",
+        tab_index: i64 [index(tab_count)] => "Behavior",
         closable: bool => "Behavior",
         show_add: bool => "Behavior",
         auto_close: bool => "Behavior",
@@ -1168,6 +1262,58 @@ impl Component for TabStrip {
     // Uma aba sem página vinda de outra faixa só entra se quem usa leva o conteúdo junto (tem
     // o `on_tab_drop`): faixas sem páginas que não esperam abas de fora não as recebem.
 
+    fn accessible_items(&self) -> Option<&dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
+    fn accessible_items_mut(&mut self) -> Option<&mut dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
+    /// Com o foco na faixa (`can_focus`): ←/→ e Home/End trocam de aba; o resto como o
+    /// [`shortcut`](Component::shortcut).
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        if event.key == Key::Escape && self.cancel_reorder(ctx) {
+            ctx.set_handled();
+            return;
+        }
+        let m = event.modifiers;
+        let n = self.tabs.len();
+        if n > 0 && !m.ctrl && !m.alt && !m.meta && !m.shift {
+            let active = self.tab_index.clamp(0, n as i64 - 1) as usize;
+            let to = match event.key {
+                Key::Left => Some(active.saturating_sub(1)),
+                Key::Right => Some((active + 1).min(n - 1)),
+                Key::Home => Some(0),
+                Key::End => Some(n - 1),
+                _ => None,
+            };
+            if let Some(to) = to {
+                self.select(ctx, to);
+                ctx.repaint();
+                ctx.set_handled();
+                return;
+            }
+        }
+        if self.tab_keys(ctx, event) {
+            ctx.set_handled();
+        }
+    }
+
+    /// Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+W e Ctrl+F4 com o foco numa página da faixa (a tecla que
+    /// ninguém usou), e o Esc no meio do arrasto (o foco costuma estar em outro lugar).
+    fn shortcut(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        let used = if event.key == Key::Escape && self.drag.is_some() { self.cancel_reorder(ctx) } else { self.focus_is_ours(ctx) && self.tab_keys(ctx, event) };
+        if used {
+            ctx.set_handled();
+        }
+    }
+
+    /// O sistema cancelou o arrasto: a aba volta ao lugar.
+    fn pointer_cancel(&mut self, ctx: &mut EventCtx<'_>) {
+        self.cancel_reorder(ctx);
+    }
+
     fn pointer_down(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         let p = event.position;
         self.hide_preview(ctx.ui);
@@ -1195,6 +1341,7 @@ impl Component for TabStrip {
                 }
                 self.select(ctx, i);
                 self.drag = Some((i, p.x));
+                self.drag_from = i;
                 self.dragging = false;
                 self.drag_mouse = p.x;
                 self.grab_dx = p.x - self.hits.borrow().tabs.get(i).map_or(p.x, |r| r.x);
@@ -1476,6 +1623,12 @@ impl Component for TabStrip {
             canvas.fill_ellipse(RectF::new(x - 4.0, top - 1.0, 8.0, 8.0), &Brush::Solid(primary));
         }
         canvas.restore();
+        // Com o foco na faixa, o anel na aba ativa.
+        if ctx.state.focused {
+            if let Some(a) = usize::try_from(self.tab_index).ok().and_then(|i| hits.tabs.get(i)) {
+                canvas.stroke_rect(a.inflate(-2.0), 6.0, &Stroke::new(theme.color("focus_ring"), 2.0));
+            }
+        }
         *self.hits.borrow_mut() = hits;
     }
 }
@@ -1513,6 +1666,33 @@ impl aylis_core::Timed for TabStrip {
             self.last_frame = None;
         }
         moving
+    }
+}
+
+/// As abas para o leitor de tela, com a ativa.
+impl aylis_core::AccessibleItems for TabStrip {
+    fn access_items(&self, _ui: &Ui, _id: ComponentId) -> Vec<AccessItem> {
+        let hits = self.hits.borrow();
+        self.tabs
+            .iter()
+            .enumerate()
+            .map(|(i, tab)| {
+                let item = AccessItem::new(ItemRole::Tab, tab.title.clone()).selected(i as i64 == self.tab_index);
+                match hits.tabs.get(i) {
+                    Some(r) => item.rect(*r),
+                    None => item,
+                }
+            })
+            .collect()
+    }
+
+    fn access_action(&mut self, ctx: &mut EventCtx<'_>, index: usize, _: ItemAction) -> bool {
+        if index >= self.tabs.len() {
+            return false;
+        }
+        self.select(ctx, index);
+        ctx.repaint();
+        true
     }
 }
 

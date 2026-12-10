@@ -18,7 +18,9 @@ pub(crate) struct PickedTime(pub u32, pub bool);
 
 const HEADER: f32 = 64.0;
 
-/// Seletor de hora com relógio. `time` é `14:30`; `on_change` a cada mudança.
+/// Seletor de hora com relógio. `time` é `14:30`; `on_change` a cada mudança. Pelo teclado,
+/// ↑/↓ andam o que está ativo (horas ou minutos), ←/→ trocam entre os dois, PageUp/PageDown
+/// andam uma hora, Home/End vão a 00 e 23 (ou 59) e Enter confirma.
 pub struct TimePicker {
     pub base: ControlBase,
     /// A hora escolhida, `HH:MM` (`14:30`), de 00:00 a 23:59.
@@ -40,7 +42,16 @@ impl Default for TimePicker {
 
 impl TimePicker {
     pub fn new(time: &str) -> Self {
-        Self { time: time.to_string(), ..Default::default() }
+        let mut picker = Self { time: time.to_string(), ..Default::default() };
+        picker.sync("time");
+        picker
+    }
+
+    /// A hora pelo código fica no formato `HH:MM`; a inválida vira `00:00` (o que o relógio
+    /// mostra), sem ficar gravada.
+    fn sync(&mut self, _name: &str) {
+        let (h, m) = self.hm();
+        self.time = format!("{h:02}:{m:02}");
     }
 
     /// Hora e minuto.
@@ -101,6 +112,14 @@ impl TimePicker {
 }
 
 impl Component for TimePicker {
+    fn accessible_items(&self) -> Option<&dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
+    fn accessible_items_mut(&mut self) -> Option<&mut dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
     // O `on_change` do valor mudado pelo código leva o mesmo que o do usuário.
     fn change_args(&self, _name: &str, _value: &aylis_core::PropValue) -> Option<EventArgs> {
         self.owner.is_none().then(|| EventArgs::Text(self.time.clone()))
@@ -111,7 +130,8 @@ impl Component for TimePicker {
     properties! {
         time: String as Time => "Data",
         minutes_mode: bool => "Behavior";
-        events: on_change: Option<aylis_core::Time>
+        events: on_change: Option<aylis_core::Time>;
+        on_set: sync
     }
 
     fn pointer_down(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
@@ -155,6 +175,17 @@ impl Component for TimePicker {
             (Key::Down, false) => ((h + 23) % 24, m),
             (Key::Up, true) => (h, (m + 1) % 60),
             (Key::Down, true) => (h, (m + 59) % 60),
+            // PageUp/PageDown andam uma hora em qualquer modo; Home/End vão ao começo e ao fim
+            // do que está ativo (00 e 23 nas horas, 00 e 59 nos minutos).
+            (Key::PageUp, _) => ((h + 1) % 24, m),
+            (Key::PageDown, _) => ((h + 23) % 24, m),
+            (Key::Home, false) => (0, m),
+            (Key::End, false) => (23, m),
+            (Key::Home, true) => (h, 0),
+            (Key::End, true) => (h, 59),
+            // O Tab do relógio aberto por um campo sai do campo (as teclas chegam pelo serviço
+            // de popup, e o Tab não é dele).
+            (Key::Tab, _) if self.owner.is_some() => return,
             (Key::Left | Key::Right | Key::Tab, _) => {
                 self.minutes_mode = !self.minutes_mode;
                 ctx.set_handled();
@@ -239,6 +270,31 @@ impl Component for TimePicker {
                 label(canvas, &format!("{inner:02}"), point(i as f32 * 30.0, radius * 0.5), inner == h, true);
             }
         }
+    }
+}
+
+
+// As horas e os minutos do cabeçalho para leitores de tela e automação (o ativo escolhido);
+// clicar passa para ele.
+impl aylis_core::AccessibleItems for TimePicker {
+    fn access_items(&self, _: &aylis_core::Ui, _: ComponentId) -> Vec<aylis_core::automation::AccessItem> {
+        use aylis_core::automation::{AccessItem, ItemRole};
+        use aylis_core::messages::tf;
+        let (h, m) = self.hm();
+        let cx = self.base.bounds().width / 2.0;
+        vec![
+            AccessItem::new(ItemRole::Button, tf("{0} horas", &[&format!("{h:02}")])).selected(!self.minutes_mode).rect(RectF::new(cx - 86.0, 10.0, 76.0, 48.0)),
+            AccessItem::new(ItemRole::Button, tf("{0} minutos", &[&format!("{m:02}")])).selected(self.minutes_mode).rect(RectF::new(cx + 10.0, 10.0, 76.0, 48.0)),
+        ]
+    }
+
+    fn access_action(&mut self, ctx: &mut EventCtx<'_>, index: usize, _: aylis_core::automation::ItemAction) -> bool {
+        if index > 1 {
+            return false;
+        }
+        self.minutes_mode = index == 1;
+        ctx.repaint();
+        true
     }
 }
 

@@ -2047,3 +2047,527 @@ O que precisa de Mac, celular ou outro hardware está em
      *Esperado:* `cargo test -p aylis-project` e `cargo test -p aylis-tools --test apps` passam; num
      projeto com um `Chart` e um `on_click`, "Gerar código" cria o handler com `value:
      aylis::controls::ChartClick` e compila.
+337. **As Opções da IDE maiores** (09/12). A tela passou de 1080 × 600 para 1120 × 740: a aba
+     Rust e Python cabe inteira, com o "Limpar agora" à vista sem rolar (a rolagem da aba, da
+     0.19.0, fica para telas menores e traduções longas; a IDE de 29/11 ainda tinha as abas em cima e
+     o botão cortado). *Esperado:* com a IDE recompilada, Ferramentas → Opções da IDE → Rust e
+     Python mostra o "Limpar agora" embaixo do texto do espaço livre, e o OK e o Cancelar no rodapé.
+338. **O `ColorEdit` e o `ColorPicker` usáveis** (09/12). Quatro defeitos relatados por quem não
+     conseguiu usar o seletor de cor:
+     - o seletor abria sempre embaixo do campo, fora da janela perto da borda: agora segue a regra
+       do `ComboBox` (`combo::popup_rect`, ao lado do `drop_place`): embaixo, em cima, ou do lado
+       com mais lugar deslizado para dentro; na horizontal, dentro da janela;
+     - não fechava ao clicar fora: o seletor aberto pelo campo é uma camada (`Popup`) que fecha com
+       o clique fora e some com o campo;
+     - nada pelo teclado: no `ColorEdit`, Enter, Espaço, F4 e Alt+↓ abrem, Esc fecha e volta à cor
+       de antes; o `ColorPicker` sozinho recebe o foco pelo Tab, com ←/→ na matiz, ↑/↓ no brilho,
+       PageUp/PageDown na saturação e Ctrl+←/→ na transparência (Shift: passos de 10);
+     - o `#hex` era só desenho: o campo agora é um `Edit` composto (como o do `ComboBox` com
+       `free_text`; o `Edit` ganhou o `left_inset` para a amostra) e aceita `#RRGGBB`, `#RGB` e, com
+       `alpha`, `#RRGGBBAA`, no Enter ou ao sair; o inválido volta ao valor de antes.
+     Testes: `color_edit_picker_stays_inside_the_window`, `color_edit_picker_closes_on_outside_click`,
+     `color_edit_and_picker_work_from_the_keyboard` e `color_edit_takes_a_typed_hex` (em
+     `aylis-controls/tests/vuetify.rs`) e a pintura por parte em `crates/aylis/tests/color_edit.rs`.
+     *Esperado:* num form de 400 × 300 com um `ColorEdit` perto do pé, o seletor abre inteiro dentro
+     da janela; clicar no fundo fecha; Tab até o campo, Enter abre, Esc fecha; digitar `#f00` e
+     Enter deixa vermelho; um `ColorPicker` sozinho anda pelas setas.
+339. **A senha nunca sai da tela e o token do `McpServer` fora do form (N3 da auditoria)**
+     (09/12). Os achados de segurança da auditoria de usabilidade, todos reproduzidos com as
+     sondas antes da correção:
+     - **no núcleo, `aylis_core::secret`:** um controle que se declara senha (`password` ligado,
+       de qualquer classe: hoje o `Edit` e o `OtpInput`) nunca expõe o valor para fora; quem leva
+       a tela para fora usa `secret::outside`, que troca o `text`/`sel_text` por `•`, um por letra.
+       O app (o backend do protocolo, a API C) continua lendo a senha;
+     - **acessibilidade (texto B2):** o papel é `PasswordInput` e o valor só `•`; o `OtpInput` não
+       põe mais o código no nome; na web, caixa de texto com os `•`;
+     - **o agente do `McpServer` (sistema B1):** o `ui_get` (uma propriedade ou todas) devolve `•`;
+       o mesmo no canal de desenvolvimento (o Inspetor e o `app_command` do MCP da IDE:
+       `aylis_remote::execute_outside`, com o `get`, o `props`, o `save` e o `batch`);
+     - **a gravação (sistema B6):** com o foco num campo de senha, toda tecla vira `*` (o Espaço e
+       o AltGr entravam como eram), e o `Analytics` não conta os atalhos digitados nele;
+     - **o `NotifyAction` (dispositivos B4):** um caminho com `{chave}` vindo dos dados do push só
+       vale como asset do projeto (sem absoluto, `C:` nem `..`); o arquivo do disco só quando o app
+       escreve o caminho na propriedade; e só uma imagem (PNG, JPEG, GIF, WebP, BMP) vai para a
+       notificação;
+     - **o token do `McpServer` (D4, D6 e B17):** `token` virou só de execução e não vai mais para o
+       form gravado; o novo `token_env` nomeia a variável de ambiente que traz o token (ausente ou
+       vazia: não liga, com o `on_error`); sem os dois, o servidor gera um token forte (64 dígitos
+       hexadecimais); `Authorization: bearer` (qualquer caixa) vale.
+     Testes: `the_password_of_every_class_never_leaves_the_screen` (`crates/aylis/tests/
+     password_never_leaves.rs`: toda classe com `password`, o protocolo de fora, o MCP por HTTP e a
+     gravação), `the_password_never_reaches_the_tree` (`aylis-platform-winit`, `access.rs`, toda
+     classe), `the_token_is_never_saved_and_comes_from_the_environment` e
+     `the_agent_never_reads_a_password` (`aylis-remote/tests/mcp.rs`) e
+     `notify_action_image_never_reads_a_file_chosen_by_the_data` (`aylis-controls/tests/push.rs`).
+     *Esperado:* com o Narrador (ou o Inspect da UI Automation) num `Edit` com `password`, o campo
+     é lido como senha e o valor são pontos; no Inspetor do app pela IDE, o `text` do campo de
+     senha aparece como `••••`; um form com `McpServer` salvo pela IDE não tem a chave `token`, e
+     com `token_env` = `MEU_TOKEN` definido no ambiente o `client_command` traz esse token. Quem
+     tinha `token` gravado no form: o valor ainda carrega, mas some no próximo salvar (passe para o
+     `token_env`).
+340. **Valores fora da faixa, NaN e infinitos (N7 da auditoria)** (09/12). Os pânicos da auditoria
+     de usabilidade, reproduzidos antes da correção com as sondas ou com um teste próprio:
+     - **faixa declarada no `properties!`:** `campo: tipo [min(a), max(b)]` corta o que passa,
+       `[reject]` recusa com erro, `[index(metodo_que_conta)]` lê de -1 (nenhum) até o último
+       item e `[between(min, max)]` lê entre dois campos. O `Ui::set_prop` (o
+       caminho do JSON, do protocolo e das animações) recusa NaN e ±∞ em todo número e corta pela
+       faixa fixa; as faixas que dependem de outra propriedade valem na leitura, e o valor pedido
+       fica guardado (decisão D4: `TrackBar`, `ProgressBar`, `RangeSlider`, `UpDown`, `Knob` dão o
+       mesmo resultado com `value` antes ou depois de `max`). Faixas declaradas no `ControlBase`
+       (posição, tamanho, `opacity`, `scale`, `font_size`...) e em ~90 propriedades das classes;
+     - **os pânicos:** `RangeSlider` com `min` > `max`, `SegmentedControl` sem itens, `ListBox`
+       com Shift+clique depois de a lista encolher, `UpDown` com `min` > `max`, o `Chart` em escala
+       log sem valor positivo (pedia 34 GB), `Polygon`/`Star` sem limite de pontas (agora até 1000
+       e 500), o `Slicer` clicado num item que o código tirou, a borda do `CropBox` perto da beira,
+       `/` e Enter num menu vazio, a data com ano enorme, o `Pie` com ângulo enorme (15 GB), a aba
+       com `tab_index` enorme, o `ChatBubble` estreito, a `TickerTape`, o `SelectorSwitch`, o
+       `RadioGroup`, a `BottomNavigation`, a `Pagination`, o `Stepper`, o `PageControl`;
+     - **SVG aninhado (D12):** até 100 níveis desenhados (a pilha de 1 MB das threads de teste em
+       debug estoura perto de 180, por isso não os 256 da decisão), e o texto com mais de 512
+       níveis de elementos é recusado antes de montar a árvore.
+     Testes: `crates/aylis/tests/prop_limits.rs` (a varredura
+     `every_property_takes_extreme_values_without_panic` grava 0, -1, NaN, ±∞, `i64::MAX` e
+     `f64::MAX` em cada número e um texto enorme em cada texto de todas as classes registradas,
+     pinta, faz o layout, aperta teclas e clica, e confere que nada entra em pânico e que o valor
+     lido fica na faixa; mais um teste por achado), `crates/aylis-core/tests/prop_limits.rs` e
+     `crates/aylis-vector/tests/svg_nesting.rs`. Fica de fora o `ComboBox.item_index` enorme
+     (`combo.rs` estava com outra frente; listado na varredura como conhecido).
+     *Esperado:* no Inspetor da IDE, `opacity` = 5 vira 1 e `width` = -10 vira 0; num `TrackBar`
+     com `max` = 10, `value` = 50 mostra o polegar no fim e, ao subir o `max` para 100, vai para
+     50; um `Polygon` com `sides` = 1000000 desenha 1000 lados na hora; um SVG com 5000 `<g>`
+     aninhados não derruba o app (mostra vazio).
+341. **Foco, teclado e desligado no núcleo (N2 da auditoria)** (09/12). Corrigido uma vez no
+     `aylis-core`, para todos os componentes:
+     - desligar ou esconder o controle com o foco (ele ou um pai) leva o foco ao próximo da ordem do
+       Tab, dando a volta; sem nenhum, o foco sai (`Ui::pass_focus_on`, chamado pelo `set_prop` de
+       `enabled` e `visible`). Desligado direto no `ControlBase`, a primeira tecla, o texto ou a
+       tecla solta que chegam acham o desligado, levam o foco adiante e são engolidos. Antes, o
+       `Edit` desligado continuava recebendo texto, e o Espaço e o Enter clicavam o "Salvar"
+       desligado (texto B1, botões B1, quasar B12, visuais B21);
+     - o `set_focus` e o Tab rolam as caixas em volta do campo (as de dentro e as de fora, nos dois
+       eixos) até ele aparecer. O app pede o mesmo pelo `Ui::scroll_into_view(id)` e pelo comando
+       `scroll_into_view` do protocolo (layouts B1, F1);
+     - o `pointer_cancel` avisa o dono da captura pelo gancho novo `Component::pointer_cancel`. O
+       CropBox, o SeekBar, o Waveform, o Knob e o SlideItem terminam o arraste sem a ação de soltar
+       (mídia B3, quasar B4 e B9);
+     - o controle desligado sem estilo `disabled` no tema sai atenuado pela opacidade do tema, o
+       token novo `disabled_opacity` (0,5; no Material 3, 0,38; no JSON do tema,
+       `"disabled_opacity"`). Quem já pinta o próprio desligado declara `paints_disabled` (o
+       `RecordButton`). Dentro de um pai desligado que já aparece atenuado, a opacidade de desligado
+       do filho não soma: antes, o botão de um painel desligado saía com 0,25; agora sai com 0,5 (o
+       teste `disabled_parent_disables_children_and_applies_theme_opacity` mudou de acordo). A
+       aparência só muda nos controles desligados (quasar B13, botões B8, B14, B16 e B19).
+     Testes: `aylis-controls/tests/focus_and_disabled.rs` (16; os 15 que não dependem da API nova
+     falham no `HEAD` com os números da auditoria) e `crates/aylis/tests/focus_every_class.rs`, que
+     passa por todas as classes registradas: o foco sai, as teclas não agem (pelo `set_prop` e
+     direto no `ControlBase`) e a pintura desligada difere da ligada. Os que tratam tecla sem
+     receber o foco (Popover e RecordButton) e os 25 interativos sem teclado nem foco estão em
+     `F:\aylis\auditoria\nucleo-foco-lista.md`, para as sessões por lote.
+     `giant_screen` (release, antes e depois alternados três vezes na mesma carga; a máquina estava
+     carregada, e até o antes passava dos limites da base): área e controles iguais; pintura
+     inteira 1723/1763/1911 ms antes e 1843/1735/1836 ms depois; rolar 29,5/30,9/31,7 ms antes e
+     31,0/29,7/32,5 ms depois; digitar, relógio, barras, mouse e deslizar dentro do ruído.
+     *Esperado:* num form com dois `Edit`, foco no primeiro e `enabled = false` por um botão: o
+     cursor passa ao segundo, e digitar não muda o primeiro. Um `ScrollBox` baixo com dez campos: o
+     Tab desce a caixa até o campo. Um `Chip` ou um `Rating` desligado aparece esmaecido. Arrastar o
+     `Knob` e dar Alt+Tab no meio: ao voltar, passar o mouse não gira.
+
+342. **Os componentes de sistema (lote sistema da auditoria)** (09/12). O `Timer` para com o form
+     fechado e volta ao abrir (`run_hidden` roda escondido; o form que nunca abriu, como o
+     DataModule, conta como sempre). O `MessageDialog` aceita `,` e `;` nos botões, tira os
+     repetidos, e o Tab anda da esquerda para a direita. O menu da bandeja anda pelas setas,
+     escolhe com Enter, fecha com Esc, aparece na acessibilidade e abre no monitor do clique. O
+     aviso sem serviço (toast) usa as cores do tema, quebra o texto e empilha. `LocalStorage`: o
+     prefixo `app` grava `app.chave` (as chaves já gravadas com um prefixo sem ponto deixam de ser
+     lidas) e recusa a chave com `;`. Lista em JSON quebrada (`headers` do `HttpClient` e toda
+     `RecordList`) é recusada. `Updater`: `v1.3.0` na versão atual, versão inválida no manifesto,
+     nomes reservados do Windows e o `check` sem a versão atual. `Permissions`: nome desconhecido
+     é erro e `supported()` diz se o sistema pede permissões. O `AppLink` parado não acorda o app.
+     `Clipboard.copy_files` aceita a lista em JSON e recusa caminho relativo. `OleObject`: o
+     booleano é 1 e `1.234,56` é lido. `McpServer`: argumentos conferidos antes do `on_execute`,
+     ferramenta com `params` errado ou nome repetido no `on_error`. O selo da `Taskbar` e do
+     `TrayIcon` vem do tema (`danger`) quando `badge_color` está vazio. O balão da bandeja usa a
+     mesma identidade de app do `Notification`. Teste: `crates/aylis/tests/system_components.rs`.
+     *Esperado:* num form secundário com um `Timer` mostrando a hora, fechar o form e reabrir: o
+     relógio para enquanto fechado. Um `MessageDialog` com `yes;no;cancel`: três botões, Tab de
+     Sim para Não. Clique direito no ícone da bandeja num segundo monitor à esquerda: o menu abre
+     ali; setas e Enter escolhem, Esc fecha, e o Narrador lê os itens. Dois `toast` seguidos: um
+     acima do outro, nas cores do tema escuro.
+
+343. **Os controles do Quasar e os industriais (lote quasar-industrial da auditoria)** (10/12).
+     A `PushButtons` aperta o botão do clique (antes nenhum), só ao soltar em cima dele e só com
+     o botão principal; as setas escolhem e Espaço/Enter aperta. A `SelectorSwitch` vai à
+     posição clicada (a manopla passa à próxima), anda pelas setas e só dispara `on_change` se
+     mudou. A `EmergencyStop` só trava (o duplo clique não destrava; destravar é pelo código). Os
+     industriais clicáveis recebem o foco, com anel e teclado. Os mostradores seguem o separador
+     decimal do idioma (`decimal_point` força o ponto) e mostram `--` sem número. A `SignalLight`
+     acende o azul e o branco; parados (velocidade 0, tanque cheio, torre apagada piscando), não
+     pedem quadros. O `Knob`: a roda sobe como no TrackBar, só com foco e sem o dedo que rola a
+     página; arrastando pelo topo, para no fim; o passo fracionário mostra as casas. O
+     `SlideItem` desliza com o dedo e o deslize não é clique. O `Uploader` obedece o `filter` e o
+     `enabled` ao soltar, rola a lista, não lê o disco a cada quadro, não envia o que o código
+     grava, recebe o foco (Enter escolhe, Ctrl+Enter envia) e tem os textos traduzidos. O
+     `OptionGroup` parte da opção escolhida nas setas, não dispara no rádio já escolhido e mede
+     a quebra no `inline`. O `ChatBubble` cresce com o texto (`auto_size`), e o `Parallax` é
+     repintado quando o `ScrollBox` em volta rola. Núcleo: `Ui::click_pointer` também vale dentro
+     do `Component::click`, e `Component::paints_by_position`. Papéis de acessibilidade pelo
+     nome (Slider, RadioGroup, Meter, Button). Testes: `crates/aylis-controls/tests/
+     quasar_controls.rs` e `industrial_controls.rs`.
+     *Esperado:* num form com uma `PushButtons`, apertar "Liga", arrastar para fora e soltar:
+     nada; Tab e seta para a direita, Espaço: "Desliga". Com o app em português, o `Manometer`
+     mostra "4,2 bar". Duplo clique na emergência: fica travada. Um `Uploader` dentro de um
+     `ScrollBox` com 30 arquivos: a roda rola a lista até o último e o X o tira. Num celular, a
+     linha de um `SlideItem` desliza com o dedo e dispara a ação, sem abrir o item.
+
+344. **Os controles de dados e o relatório (lote dados-relatorios da auditoria)** (10/12). A
+     `DataGrid` e o `DataNavigator` perguntam antes de excluir (`confirm_delete`, ligado por
+     padrão); o navegador não aperta o botão quando se solta noutro, nasce com os botões certos
+     mesmo criado depois dos dados, tem as legendas traduzidas, papéis de acessibilidade e, com
+     `can_focus` ligado, teclado (como o `TDBNavigator`, o clique não tira o foco do campo). Um
+     `DataSource` desligado ou sem dataset esvazia os controles ligados (aviso `SourceChanged`).
+     Na grade, o Tab no fim da linha passa à seguinte e arrastar a borda da coluna dispara
+     `on_column_resized`. O `DataRepeater` mostra os campos como a tela (`text_at`) e o clique ou
+     as setas mudam o registro atual (`move_cursor`); o `DBChart` não recarrega a cada movimento
+     do cursor. Datas: `mmmm`/`mmm`/`ddd`, texto entre aspas e o `edit_format` lido de volta. A
+     ordem por texto é a alfabética (Álvaro, Ana, bruno); o filtro inválido pela propriedade avisa
+     uma vez. O relatório: o rodapé de página soma só a página, as contas e o `[DATE]` seguem o
+     idioma, a visualização rola a página com zoom e a barra tem os textos traduzidos. A
+     exportação escreve o texto da tela (`display_text`), o timestamp no horário local e não
+     falha com data antiga, texto longo ou nome de aba com `/`; os erros do código de barras são
+     traduzidos. Testes: `crates/aylis-dbcontrols/tests/` (`grid.rs`, `dbcontrols.rs`,
+     `virtual_list.rs`, `chart.rs`, `report.rs`, `languages.rs`), `crates/aylis-data/tests/
+     data.rs` e `crates/aylis-providers/tests/providers.rs`.
+     *Esperado:* numa `DataGrid`, Ctrl+Delete pergunta "Excluir o registro atual?"; Cancelar não
+     apaga. No navegador, apertar Próximo, arrastar até Anterior e soltar: nada. Um campo de data
+     com `display_format` `dd 'de' mmmm 'de' yyyy` mostra "05 de março de 2024". Exportar para
+     XLSX uma tabela com uma data de 1850: a planilha abre, com a data como texto.
+
+345. **Um serviço de popup só, no núcleo (N1 da auditoria)** (10/12). As camadas que cada
+     controle montava à mão passam por `aylis_core::popup`: `Ui::open_popup` põe a camada ao
+     lado da âncora (o lado pedido; sem lugar, o oposto; sem lugar em nenhum, o de mais espaço,
+     encolhendo ou estreitando até um mínimo em vez de cobrir o dono), dentro da área do form;
+     o clique fora e o Esc fecham e devolvem o foco a quem o tinha; liberar, esconder ou
+     desabilitar o dono fecha; as teclas do dono podem ir antes para a camada; a camada que se
+     mostra sozinha (Popover, CommandPalette, as folhas) entra com `Ui::show_popup`. O trait
+     `Popup` continua (o `dismissed` diz se a camada se esconde ou é liberada). Migrados:
+     - **DateEdit, TimeEdit e DateTimeEdit** num código só (`Dropdown`): a camada cabe num form
+       baixo ou estreito (antes saía do form), o clique fora fecha, as setas mudam o dia com o
+       foco no campo (Enter/Espaço escolhem e fecham) e liberar o campo fecha;
+     - **ComboBox** (a lista vira para cima perto do pé e encolhe num form pequeno), **ColorEdit**,
+       **SplitButton** (o menu embaixo ou em cima, sem cobrir o botão; some com o botão; pelo
+       teclado, Espaço e Enter clicam a parte principal, como o `ui.click` e o leitor de tela,
+       e Alt+↓ e F4 abrem o menu; no Material 3, o anel de foco e o hover, este na cor do
+       texto do tema em vez de branco fixo),
+       **SpeedDial** (as ações viram uma camada: abrem para baixo perto do topo, o clique fora
+       fecha e a área vazia do controle não pega mais o clique), **CommandPalette** (o clique
+       fora e o Esc fecham, o foco volta), **Popover** (vira de lado perto da borda; o Esc e o
+       clique fora devolvem o foco à âncora; fecha quando o foco sai, menos no `popup_hover`),
+       a prévia das abas do **TabStrip**;
+     - **menus:** o painel mais alto que o form rola (roda, setas, barra fina; a linha fora da
+       vista não informa lugar na acessibilidade), o menu sem item à vista não abre (antes ficava uma camada vazia com o foco e as setas davam pânico);
+     - **NavigationDrawer, BottomSheet e SideSheet:** propriedade nova `light_dismiss` (o clique
+       fora fecha; nasce desligada para não mudar forms existentes); o Esc com o foco dentro
+       fecha;
+     - **dicas pintadas** (a do `Chart` e a bolha do `SeekBar`): o lugar pelo `place_popup`,
+       dentro do controle/do form perto das bordas.
+     - o `Headless::settle` roda o que foi para o `post` (como a janela antes de cada quadro):
+       o menu do SplitButton e o `popup` do Popover abrem nos testes.
+     Testes: `crates/aylis/tests/popups.rs` (todas as classes que abrem camada, perto de cada
+     canto: cabe no form, não cobre o dono, o clique fora, o Esc, o dono liberado, escondido e
+     desabilitado, a camada fechada não pega clique, a pintura por parte ao abrir; o menu mais
+     alto que o form; o foco de volta no Popover; as folhas com e sem `light_dismiss`; o
+     SplitButton pelo teclado em `split_button_works_by_keyboard`) e os
+     testes de unidade do `place_popup` em `aylis-core/src/popup.rs`.
+     Medido em release (`giant_screen`, contra `medicoes/giant_screen.json`, sem regravar a
+     base; a máquina carregada por outras sessões): pintura inteira 779 ms (base 696), quadros
+     digitar 1,50 / relógio 1,38 / 60 barras 3,33 / mouse 1,40 / deslizar 3,36 / rolar 11,95 ms
+     (base 1,31 / 4,57 / 3,09 / 1,19 / 2,99 / 19,55), dentro da folga; `partial_paint` 15/15
+     (339 quadros por parte em Skia e em Direct2D).
+     *Esperado:* num form de 480 × 360, um DateEdit no pé abre o calendário em cima do campo; um
+     TimeEdit num form baixo mostra o relógio menor, sem cobrir o campo; o ▾ de um TabStrip com
+     30 abas mostra a lista inteira dentro do form, rolando com a roda; clicar fora de um
+     Popover aberto fecha e o foco volta ao botão.
+
+346. **Os componentes de aparelho e os provedores (lote dispositivos-provedores da auditoria)**
+     (10/12). O `PushTrigger` com uma ação do app roda também onde a plataforma executa as regras
+     (Android), com o app aberto. A `Location` negada deixa `available` falso e dispara o
+     `on_change` (todos os sensores avisam quando o `available` muda; no Windows, a medida que
+     falha marca a negada). O `Phone` solta a vigia ao desligar `watch_state`, confere o nome do
+     método antes do serviço e recusa número vazio; o `Vibration`, o `LockScreen` e o `Phone`
+     avisam no `on_error` quando falta a plataforma. O `Gamepad` diz no `on_disconnect` qual saiu
+     e não consulta a 60 Hz sem controle; o BackgroundService, o LockScreen, o PushTrigger e o
+     NotifyAction param o timer quando não há o que fazer. O `Nfc` recusa gravar se um registro
+     não grava. O `Compass` fica em 0..360; o `Network.kind` virou o enum `NetworkKind`. O CSV:
+     número com o separador entre aspas, `\t` digitado é a tabulação, `escape_formulas` (ligado)
+     põe `'` antes de `=`, `+`, `-` e `@`, NaN e infinito saem vazios; na leitura, sem o BOM, a
+     coluna "PK", o separador contado fora das aspas e o Windows-1252. O `MediaInfo` relê com o
+     provedor novo; o `WebSocketClient` com endereço recusado não reconecta; o PDF recusa página
+     acima de 14.400 pt; o `OfficeConverter` aceita a extensão maiúscula. Testes:
+     `crates/aylis-controls/tests/device_services.rs`, `crates/aylis-providers/tests/csv.rs`,
+     `websocket.rs`, `pdf.rs`, `office.rs` e `crates/aylis-media/tests/media_info.rs`.
+     *Esperado:* exportar com `separator` `,` um preço 1,5 e abrir no Excel: duas colunas, o
+     preço inteiro; um nome `=1+1` aparece como texto. Um CSV salvo pelo Excel em português
+     (com "José") abre no DocViewer com o acento. Num Android, a localização negada nas
+     configurações deixa `available` falso.
+347. **As listas e as datas (lote listas-datas da auditoria)** (10/12). Os defeitos que
+     sobraram depois do serviço de popup e das faixas, as decisões e a acessibilidade:
+     - **Calendar** (a decisão do autor): as setas andam um destaque (o anel do foco), Enter ou
+       Espaço escolhem, Home/End vão ao começo e ao fim da semana, Ctrl+Home a hoje; o modo
+       intervalo não fecha a faixa a cada seta; no modo mês, as setas andam pelos meses e a roda
+       por ano; o `on_change` só quando a data muda. Aberto por um DateEdit, o campo muda no
+       Enter (ou no clique) e o calendário fecha.
+     - **DateEdit, DateTimeEdit, TimeEdit:** o ano com 2 dígitos é o mais perto de hoje, a data
+       sem o ano é do ano atual, o ISO vale em qualquer idioma; o texto que não é data ou hora
+       fica no campo marcado ("Data inválida"); o valor inválido pelo código vira vazio; o
+       TimeEdit lê `143015`, apaga com o Enter no campo vazio e não perde os segundos no
+       relógio. **TimePicker:** PageUp/PageDown e Home/End.
+     - **ListView:** a área vazia e a barra de rolagem não dão `on_item_click`; o `item_index`
+       pelo código rola até o item. **TreeView:** `on_expand`/`on_collapse` só quando muda, → num
+       nó aberto vai ao primeiro filho, o escondido continua do pai visível, um `on_click` por
+       clique, o duplo clique abre o nó só sem quem ouça o `on_dbl_click`, e as linhas visíveis
+       guardadas (100 mil nós sem custo por tecla). **VirtualList:** ←/→ na grade e na
+       horizontal; o clique com um modelo `Label` escolhe.
+     - **EventCalendar:** o evento de vários dias em cada dia; o texto do evento pelo contraste
+       (não mais branco fixo). **FileInput e FileDropZone:** Enter e Espaço abrem o diálogo (a
+       FileDropZone recebe o foco), o filtro `*.png` sem descrição filtra, os arquivos que não
+       cabem viram "+N arquivos". **CommandPalette:** a roda rola, a busca tem cursor (←/→,
+       Home/End, Delete, Ctrl+A, Ctrl+V), PgUp/PgDn e Ctrl+Home/End na lista. **WheelPicker:** o
+       `on_change` pelo código traz o texto. **ImageList:** o nome igual antes da posição.
+     - Apertar num lugar e soltar noutro não executa (listas, arquivos, Pagination,
+       EventCalendar, CommandPalette); papel e itens para o leitor de tela na Pagination,
+       WheelPicker, EventCalendar, CommandPalette, EmojiPicker, FileInput, FileDropZone,
+       TimePicker e ListHeader.
+     Testes: `crates/aylis-controls/tests/lists_and_dates.rs` (31); a bateria do `aylis-controls` (com o `partial_paint`), o `popups`, o `classes` e o `focus_every_class` passam. As faltas (min/max nas
+     datas, teclado no EventCalendar, no EmojiPicker e no ListHeader, a hora no popup do
+     DateTimeEdit) estão nos pendentes.
+     *Esperado:* num Calendar com o foco, → e ↓ andam o anel sem mudar a data, e o Enter
+     escolhe; num DateEdit, digitar `24/10` dá o dia 24 deste ano e `31/02/2026` fica no campo
+     em vermelho; num TreeView, → num nó aberto desce ao primeiro filho; a CommandPalette rola
+     com a roda e deixa mover o cursor na busca; o leitor de tela lê os botões da Pagination.
+348. **Os layouts e os menus (lote layouts-menus da auditoria)** (10/12). O que sobrou depois
+     do foco e dos popups no núcleo:
+     - **ScrollBox:** PgUp/PgDn, Home/End e as setas do eixo rolam quando o controle com o foco
+       não usa a tecla (na ponta, a tecla segue para o pai); o clique no trilho fora do
+       polegar anda uma página. Os dois eixos ao mesmo tempo: duas caixas aninhadas
+       (documentado). **Splitter:** o outro lado guarda o `min_size` (a divisória não sai do
+       form); com `can_focus` (desligado por padrão), as setas andam 10 e Ctrl+seta, 1.
+     - **TabControl:** liberar a aba atual mostra a vizinha e dispara o `on_change`; ←/→ param
+       nas pontas, Ctrl+Tab dá a volta, Home/End. **TabStrip:** com `can_focus`, ←/→,
+       Home/End, Ctrl+Tab, Ctrl+W/Ctrl+F4 (com `closable`); Ctrl+Tab também com o foco numa
+       página; o Esc durante o arrasto devolve a aba (com o `on_reorder` de volta); com
+       `auto_close`, o `on_close` pode recusar; as abas para o leitor de tela. **Expander:** o
+       filho que o app escondeu continua escondido ao abrir.
+     - **Navegação:** o NavigationDrawer recebe o foco (↑/↓, Home/End), rola com muitos itens,
+       avisa `on_open`/`on_close` (novos) no dedo, no Esc e no clique fora; BottomNavigation
+       com Home/End; NavigationRail e AppBar com o teclado (na AppBar, ←/→ entre os botões e
+       Enter/Espaço apertam); todos com o anel do foco e os itens para o leitor de tela. A
+       BottomSheet nunca passa da altura do form; a SideSheet guarda a largura posta no
+       `width` e tem o "Fechar" para o leitor. **Carousel:** ←/→ e Home/End, arrastar com o
+       mouse por cima do slide, o slide acrescentado ou liberado em execução, sem setas usa a
+       largura toda, e o `interval` espera com o mouse em cima ou o foco dentro.
+     - **Menus:** o `&` some do texto (sublinha a letra) na barra, no menu aberto e no leitor
+       de tela; Alt+letra abre o menu da barra e F10 abre o primeiro (menos quando um item usa
+       F10); no menu aberto, Home/End, a letra do `&` escolhe e a primeira letra marca. O
+       atalho de um item dentro de um submenu desligado ou escondido não dispara.
+     - **Frame:** trocar o `form` em execução, depois do conteúdo carregado, é recusado (com o
+       caminho: o `create_in` gerado); no designer muda à vontade.
+     Núcleo: o `LayoutHooks::tracks_children` (opcional) avisa o pai do filho acrescentado ou
+     liberado (`child_added`/`child_freed`). Testes: `crates/aylis-controls/tests/
+     containers_keyboard.rs` (7), `tabs_and_navigation.rs` (23) e `menu_keyboard.rs` (6). O Alt
+     sozinho, as faltas F1 a F11 e os nomes das ações da AppBar estão nos pendentes.
+     *Esperado:* num form com MainMenu "&Arquivo", o A aparece sublinhado e Alt+A abre o menu;
+     num ScrollBox comprido com o foco num botão, PgDn rola; num TabControl, liberar a última
+     aba (a atual) mostra a anterior; num Carousel com `interval`, o mouse em cima segura o
+     slide.
+349. **Os gráficos e o desenho (lote graficos-desenho da auditoria)** (10/12). Os defeitos
+     que sobraram depois do núcleo e o teclado dos controles do lote.
+     - **Chart:** recebe o foco (←/→ e Home/End no ponto destacado, Enter clica, +/- no zoom,
+       Esc desiste da faixa ou do arrasto); o clique na legenda não dispara o `on_click`; a
+       legenda quebra em linhas; a dica do heatmap e do sparkline usa o `value_format` dele;
+       o zoom vai até uns 10 pontos à vista; `series` que não dá nenhuma série avisa em debug.
+     - **MapView:** foco, setas e +/-; o duplo clique aproxima (Shift afasta) sem o
+       `on_map_click`; os blocos que falharam são pedidos de novo quando o mapa se move ou a
+       rede volta; fundo pelo tema.
+     - **BI:** o PivotTable lê `1.234,56` e `1.200` na mesma coluna, rola as colunas (Shift+roda,
+       primeira coluna parada), tem teclado e não clica soltando noutra célula; o Slicer ignora
+       maiúsculas, tem teclado e só avisa quando muda; o ChoroplethMap relê o `geojson` novo.
+     - **Trader:** `data` e `drawings` (novo) do CandleChart por nome, `push` e
+       `clear_drawings`; Watchlist.`update` (ativo novo entra no `symbols`), rola e tem
+       teclado; TimeAndSales.`add` e `clear`; os títulos traduzidos.
+     - **NodeGraph:** Delete num nó pergunta no `on_node_delete` (novo) e, aceito, apaga o nó e
+       os cabos. **PaintCanvas:** Ctrl+Z/Y/A/C/X/V; o clique que não muda pixel não entra no
+       desfazer. **Wire:** liga componentes de outros contêineres; cor pelo tema.
+     - **DocViewer:** `file` vazio fecha; PDF cortado dá `corrupt`; `page_count` não trava (o
+       `wait_page_count` espera); carregando mostra só o nome. **WebView** (`eval`, `back`,
+       `forward`, `reload`) e **Model3D** (`restart`, `clips`, `cameras`) com métodos por nome.
+       **Path** recusa um `data` que não é caminho SVG. Desligar uma animação `looping` para.
+     Testes: `crates/aylis-controls/tests/charts_and_drawing_behavior.rs` (23) e
+     `crates/aylis-docview/tests/viewer_close_and_errors.rs` (3). As faltas estão nos pendentes.
+     *Esperado:* num Chart de barras com o foco, → destaca a próxima barra e Enter dispara o
+     `on_click`; num PivotTable largo, Shift+roda traz as colunas da direita; no NodeGraph,
+     Delete num nó tira o nó e os cabos dele.
+350. **Os botões e as escolhas (lote botoes-escolhas da auditoria)** (10/12). Os defeitos e as
+     decisões do lote:
+     - **RadioButton:** marcar pelo código (ou dois marcados no form) desmarca os outros do
+       grupo, com o `on_change(false)` deles; o Tab para uma vez por grupo, entrando pelo
+       marcado (D1; o núcleo ganhou o `Component::tab_group_leader`).
+     - **RadioGroup:** com `columns`, a ordem é por coluna (A C / B D) e as setas andam pela
+       posição na tela (D2); Home/End; com `auto_size`, a altura cabe todas as opções.
+     - **Button** com `group_index`: marcar pelo código desmarca o outro do grupo.
+     - **ListBox:** o `item_index` mudado pelo código rola até o item.
+     - **Chip:** Espaço/Enter clicam, Delete/Backspace fecham (com `closable`); um clique do
+       mouse dá um `on_click` só (eram dois), e o × não clica.
+     - **ChipGroup e ButtonGroup:** o teclado (as setas escolhem; com `multiple`, andam e o
+       Espaço alterna), o anel no item do teclado, os itens repetidos viram um; o ChipGroup
+       com `auto_size` cresce até a última linha.
+     - **Rating:** sem `on_change` no limite, Home/End, a estrela pela cor do tema.
+     - **RangeSlider:** o Tab passa de uma ponta à outra (o anel na ativa), Home/End/PgUp/PgDn
+       (D5). **TrackBar e RangeSlider:** o passo 0,1 dá 0,3 exato.
+     - **ProgressCircle:** `min` e `max` (D6). **Icon:** com `hint`, recebe o mouse e a dica
+       aparece. **Panel** `interactive`: foco, anel e Espaço/Enter (D8). **Image:** o
+       `invoke` lê o PNG de 16 bits como o Rust.
+     - **Acessibilidade:** os papéis do SplitButton, Chip, Rating, RangeSlider (com `low – high`),
+       ProgressCircle, SegmentedControl, ButtonGroup, ChipGroup, Icon e do painel `interactive`.
+     Testes: `crates/aylis-controls/tests/button_choices.rs` (16), o
+     `choice_controls_have_roles_and_values` do `aylis-platform-winit` e o
+     `invoke_keeps_the_16_bits_like_the_rust_call` do `aylis-controls-base`. O SplitButton
+     (teclado e menu) ficou com a sessão dos popups; as faltas estão nos pendentes.
+     *Esperado:* num form com dois rádios e um campo depois, o Tab vai do marcado direto ao
+     campo; num ChipGroup com o foco, → escolhe o chip seguinte com o anel nele; num
+     RangeSlider, Tab e → mexem na ponta de cima.
+351. **Os avisos, os indicadores e a navegação (lote visuais-feedback da auditoria)** (10/12).
+     Os defeitos e as decisões do lote:
+     - **Snackbar:** o `show`/`enqueue` pelo Rust some no `timeout` e a fila anda (o núcleo
+       ganhou o `Timed::timer_take_restart`, e o `Ui::get_mut`/`invoke` ressincronizam o timer);
+       mostrar de novo recomeça o prazo; o `snackbar()` fica preso ao rodapé (âncora de baixo);
+       o texto longo quebra; com ação, entra no Tab (Enter/Espaço acionam, Esc fecha); a ação só
+       com apertar e soltar nela; `show(texto)` e `enqueue(texto, ação)` pelo nome; as cores
+       pelos tokens `inverse_surface`/`on_inverse_surface`/`primary_inverse`.
+     - **ToastStack:** o prazo corre sem pintura (com a pilha escondida também) e o vencido não
+       volta; os que não cabem esperam a vez com o prazo adiado; `ttl` 0 fica até o clique e o
+       negativo é recusado; renovar troca o tipo; o `on_dismiss` uma vez e só ao soltar no
+       cartão; o teclado (↑/↓, Enter/Delete/Esc) com a pilha no Tab só com avisos.
+     - **Banner:** o × com apertar e soltar, no Tab com `closable` (Enter/Espaço/Esc);
+       `auto_size` cresce com o texto. **EmptyState:** o botão sempre dentro (o ícone encolhe ou
+       sai, o texto é cortado), apertar e soltar nele, Enter/Espaço.
+     - **Badge:** some com o alvo escondido e cresce com o `font_size`. **AvatarGroup:** as
+       mesmas iniciais do Avatar. **Avatar:** o `image` gravado por nome carrega na hora
+       (`has_picture` certo antes da pintura).
+     - **Breadcrumb:** estreito, o começo vira "…" e a atual fica à vista; navega ao soltar na
+       mesma parte, a atual não navega; ←/→/Home/End/Enter. **Stepper:** as setas e Enter,
+       `linear` (desligado, vai a qualquer etapa). **PageControl:** as setas, Home/End; soltar
+       fora não troca.
+     - **Timeline:** o título termina antes da data; `items` que não é JSON é recusado.
+       **Gauge:** as casas pela faixa ou `decimals`.
+     - **DirectionPad:** escorregar troca a direção; as setas (duas dão a diagonal), Enter no
+       centro. **Joystick:** `x`/`y` só de leitura; as setas levam o botão à borda.
+     - **AngleDial:** Home, PgUp/PgDn de `snap` em `snap`; o botão direito não arrasta.
+     - **EasingEditor e TimingEditor:** a demonstração anda uma volta ao aparecer e a cada
+       mudança, e para; o botão direito não arrasta; sem `on_commit` sem mudança; `x1`/`x2` em
+       0..1 e tempos negativos viram 0; a alça do começo responde com duração curta; o
+       TimingEditor manda a animação no formato do CSS (`300ms ease-out 100ms`); o teclado
+       (Espaço troca o ponto; ←/→ e Ctrl no TimingEditor). **ShadowEditor:** as setas no
+       deslocamento. Os textos dos editores traduzidos (`messages::t`); o rótulo do `snap`
+       agora é "Passo do ajuste".
+     - **TitleBar:** o vermelho do × pelos tokens `window_close`/`on_window_close`.
+       **ActivityIndicator:** o anel usa a cor própria.
+     - **Acessibilidade:** os papéis das classes do lote no `access.rs` e as regiões ao vivo
+       (Snackbar e ToastStack educados, Banner assertivo).
+     Testes: `crates/aylis-controls/tests/notices_and_navigation.rs` (22),
+     `crates/aylis-controls/tests/value_editors_input.rs` (5) e o
+     `notices_and_visuals_have_roles_and_live_regions` do `aylis-platform-winit`. O SpeedDial
+     (teclado) ficou com a sessão dos popups; os dois dedos no Joystick (B24) e as faltas estão
+     nos pendentes.
+     *Esperado:* na galeria, um Snackbar mostrado pelo código some em 4 s; um Breadcrumb estreito
+     mostra "… › Dezembro"; o EasingEditor anima a bolinha uma vez e para (o gerenciador de
+     tarefas sem CPU parado); um Gauge de 0 a 1 mostra "0,46".
+
+352. **A digitação e os campos de texto (lote texto-entrada da auditoria)** (10/12). Os defeitos e
+     as decisões do lote:
+     - **O caractere que se vê:** Backspace, Delete e as setas do Edit, do Memo (e do
+       CodeEditor) e do RichEditor andam pelo grafema: o emoji de família, a bandeira, o tom de
+       pele e o acento combinado saem inteiros (`aylis_core::grapheme`, com o
+       `unicode-segmentation`, que já vinha na árvore). O `max_length` não corta um emoji ao
+       meio, e a documentação dele diz que vale só para o que se digita e cola (o `text` pelo
+       código fica como veio).
+     - **Edit:** colar duas linhas deixa um espaço entre elas; digitar no meio de uma máscara
+       mantém o cursor depois do caractere digitado; na senha, Ctrl+←/→/Backspace vão até a
+       ponta (sem revelar as palavras).
+     - **NumberBox:** o `read_only` barra as setas, o botão e a roda; `1.234` no pt-BR é mil
+       duzentos e trinta e quatro (`NumberBox::parse_in`, com o separador de milhar do
+       idioma); a roda de lado não mexe no número (nem no TrackBar, nem na lista do ComboBox);
+       o Esc só desfaz a digitação e, sem nada digitado, chega ao Cancelar.
+     - **UpDown:** segurar o botão repete (o núcleo sincroniza o timer depois de cada evento
+       entregue a um componente com `Timed`), e para com o ponteiro fora do botão; o passo
+       decimal não acumula erro (0,1 × 3 = 0,3).
+     - **OtpInput:** Ctrl+V cola só o que cabe ("123 456" vira 123456, com o `on_complete`); o
+       `text`, o `length` e o `digits` gravados pelo código passam pela mesma regra.
+     - **HotkeyEdit:** o nome da tecla física (Ctrl+Shift+1, não Ctrl+Shift+!); "Ctrl++"
+       pintado com as tampinhas certas; Esc e Enter sozinhos passam adiante; a propriedade nova
+       `allow_plain` (ligada: aceita a tecla sem modificador).
+     - **PopupEdit e HotkeyEdit:** os textos padrão traduzidos (`messages::t`), e o PopupEdit
+       com a fonte do tema (e não 14 fixo).
+     - **ChatView:** as mensagens pelo nome (`add_messages` com a lista de registros
+       `ChatMessageRecord`, `set_status`, `remove_message`, `clear`, `scroll_to_end`, `messages`,
+       `count`), para o form, o protocolo e as 7 linguagens; a mensagem nova só dispõe ela mesma;
+       a fonte pequena segue a do tema, o visto de lida vem do tema e a roda usa o passo do app.
+     - **ComboBox:** o Tab aceita a opção marcada na pesquisa; a lista alarga até a opção mais
+       comprida, sem sair do form.
+     - **AnimatedText:** `seek` e `duration` em milissegundos, como os efeitos (o parâmetro
+       agora se chama `ms`); com o movimento reduzido do sistema, o estado final direto.
+     - **Markdown:** gravar o `text` que continua o anterior (a resposta que chega aos
+       pedaços) mantém a rolagem.
+     - **Acessibilidade:** o UpDown como `SpinButton` (valor e limites), OtpInput, HotkeyEdit e
+       PopupEdit como campos de texto, o RichEditor multilinha, o ChatView como registro e o
+       Markdown como documento.
+     Testes: `crates/aylis-controls/tests/text_entry.rs` (31), o
+     `appending_text_keeps_the_scroll` do `aylis-markdown` e o `text_entry_controls_have_roles`
+     do `aylis-platform-winit`. As faltas do lote estão nos pendentes.
+     *Esperado:* num Edit, digitar 👨‍👩‍👧 e apertar Backspace uma vez apaga a família inteira; um
+     NumberBox no pt-BR com `1.234` digitado mostra 1234; segurar o + de um UpDown sobe sem parar
+     até soltar; Ctrl+V de "123 456" num OtpInput preenche as seis caixas.
+353. **A mídia (lote midia da auditoria)** (10/12). Os defeitos e as decisões do lote:
+     - **CropBox:** `sel_x`/`sel_y`/`sel_width`/`sel_height` pelo código são ajustados (perto da
+       borda, a seleção se afasta em vez de encolher); o clique parado não dá `on_change`; com o
+       foco, as setas movem pelo `snap` (×10 com Ctrl), Shift+setas mudam o tamanho e Esc no meio
+       do arraste volta ao que era.
+     - **SeekBar:** as teclas só dão `on_seek` quando a posição muda (← no começo, Home de novo);
+       ↑/↓ e PgUp/PgDn (um décimo da duração, pelo menos 30 s).
+     - **Waveform:** os picos na propriedade `peaks` (JSON, protocolo, 7 linguagens); sem picos,
+       a onda de exemplo só no designer; `on_change` no arraste e `on_seek` ao soltar (D3); o
+       arraste cancelado volta; foco, ←/→, Home/End.
+     - **RecordButton, MediaCard e ScreenLayout:** recebem foco. RecordButton: Enter. MediaCard:
+       Enter abre, Espaço seleciona, F2 renomeia; a miniatura por `set_image_bytes`,
+       `set_image_file` e `clear_image`. ScreenLayout: as telas na propriedade `screens`, a
+       miniatura por `set_image_bytes`/`set_image_file`, setas, Home/End e Espaço; é folha (com
+       `auto_size` não some). **FrameView:** `set_frame_bytes`, `clear_frame` e `set_shift`, que
+       repintam.
+     - **MediaPlayer:** o `stop` enquanto abre vale; o `seek` fica entre 0 e a duração; o
+       `autoplay` ligado depois do `file` toca.
+     - **VideoPlayer:** o `on_ready` já sabe a duração e o tamanho (e o arquivo inválido dá o
+       erro ao abrir, sem esperar o `play`); o erro aparece no player; escondido, o `on_end`
+       chega; `keyboard_controls` (desligado por padrão: Espaço, ←/→, Home/End) (D1).
+     - **Playlist:** sem player, recusa sem mexer no `index`; um arquivo ruim dá um `on_error` e
+       pula; `next` na última para; o `index` pelo código abre a faixa (e toca, se tocava); o
+       aleatório começa a volta pela faixa escolhida e sorteia de novo a cada volta (D2); toca
+       num `VideoPlayer` (D4).
+     - **MediaInfo e MediaSession** seguem o `VideoPlayer` (D4); o `file` vazio limpa as tags; a
+       sessão liberada, ou com o player liberado, sai dos controles do sistema.
+     - **AudioMixer:** o `record` com o mixer desligado liga e grava. **AudioSpectrum:** em
+       execução, sem sinal, zerado. **Sound:** o `play` pelo nome não devolve nada (D5).
+       **Microphone:** o `device` que não existe diz o nome dele; em silêncio, confere o nível
+       4 vezes por segundo em vez de 30 (D6).
+     - **Lottie:** desligar o `playing` para onde está; sem `repeat`, no fim o `playing` desliga,
+       a `position` fica no último quadro e sai o `on_end` (D7); sem duração, não pede quadros.
+     - **Mensagens** da mídia traduzidas (`messages::t`); a descrição do MediaPlayer diz só
+       "áudio"; **acessibilidade:** SeekBar e Waveform como `Slider` (posição e duração),
+       LevelMeter `Meter`, RecordButton e MediaCard `Button`, VideoPlayer e CameraView `Video`,
+       os desenhos `Image`.
+     Testes: `crates/aylis-media/tests/players.rs` (19),
+     `crates/aylis-controls/tests/media_controls_input.rs` (9),
+     `crates/aylis-vector/tests/lottie_playback.rs` (3) e o
+     `notices_and_visuals_have_roles_and_live_regions` do `aylis-platform-winit`. As faltas do
+     lote estão nos pendentes.
+     *Esperado:* numa Playlist com `shuffle` e `repeat` = `all`, oito faixas tocam sem repetir
+     antes de passar por todas; um VideoPlayer com um `.mp4` que é texto mostra o ⚠ com o erro
+     logo ao definir o `file`; com o foco num Waveform, → anda 5 s.

@@ -2,7 +2,7 @@
 
 ![Joystick](img/Joystick.png)
 
-Alavanca analógica na tela (jogos no celular, controle de câmera): arrastar o botão dá `x` e `y` de -1 a 1 (y positivo para baixo) com a `dead_zone` aplicada, em `on_change`; soltar dispara `on_release` e, com `spring`, o botão volta ao centro. Para o controle de jogo de verdade, o componente `Gamepad`.
+Alavanca analógica na tela (jogos no celular, controle de câmera): arrastar o botão dá `x` e `y` de -1 a 1 (y positivo para baixo) com a `dead_zone` aplicada, em `on_change`; soltar dispara `on_release` e, com `spring`, o botão volta ao centro. `x` e `y` são só de leitura (o botão é do usuário). Teclado: as setas levam o botão à borda (duas juntas, à diagonal) e soltar volta. Para o controle de jogo de verdade, o componente `Gamepad`.
 
 **Paleta:** Additional · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
@@ -19,8 +19,8 @@ Alavanca analógica na tela (jogos no celular, controle de câmera): arrastar o 
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_change` | o valor mudou (pelo usuário ou pelo código) | — |  |
-| `on_release` | — | — |  |
+| `on_change` | o botão mudou de lugar (o arraste ou as setas): o app lê `x` e `y` | — |  |
+| `on_release` | o botão foi solto (ou a última seta) | — |  |
 
 ## Em código
 

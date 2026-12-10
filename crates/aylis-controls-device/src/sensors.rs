@@ -15,19 +15,22 @@ use aylis_core::platform::Sensor;
 use aylis_core::prop::PropKind;
 use aylis_core::{Component, EventArgs, EventCtx, MethodInfo, PropValue, Ui, properties};
 
-/// Lê o sensor; guarda e devolve `true` se mudou.
+/// Lê o sensor; guarda e devolve `true` se mudou. A mudança de `available` também conta: é
+/// como o app fica sabendo que a permissão foi negada ou que o sensor sumiu.
 fn poll(ui: &mut Ui, sensor: Sensor, last: &mut Vec<f64>, available: &mut bool) -> bool {
     let Some(service) = ui.services_mut().sensors.as_mut() else {
+        let changed = *available;
         *available = false;
-        return false;
+        return changed;
     };
-    *available = service.available(sensor);
-    let Some(now) = service.read(sensor) else { return false };
+    let was = std::mem::replace(available, service.available(sensor));
+    let availability_changed = was != *available;
+    let Some(now) = service.read(sensor) else { return availability_changed };
     let changed = now.len() != last.len() || now.iter().zip(last.iter()).any(|(a, b)| (a - b).abs() > 1e-9);
     if changed {
         *last = now;
     }
-    changed
+    changed || availability_changed
 }
 
 fn set_active(ui: &mut Ui, sensor: Sensor, on: bool) {
@@ -221,20 +224,20 @@ impl Network {
         self.notified.unwrap_or(if self.connected() { aylis_core::NetworkState::Internet } else { aylis_core::NetworkState::None })
     }
     fn set_state(&mut self, _: aylis_core::NetworkState) {}
-    pub fn kind(&self) -> String {
+    pub fn kind(&self) -> aylis_core::NetworkKind {
+        use aylis_core::NetworkKind;
         match at(&self.values, 1) as i64 {
-            1 => "wifi",
-            2 => "cellular",
-            3 => "ethernet",
-            4 => "other",
-            _ => "none",
+            1 => NetworkKind::Wifi,
+            2 => NetworkKind::Cellular,
+            3 => NetworkKind::Ethernet,
+            4 => NetworkKind::Other,
+            _ => NetworkKind::None,
         }
-        .into()
     }
+    fn set_kind(&mut self, _: aylis_core::NetworkKind) {}
     pub fn available(&self) -> bool {
         self.available
     }
-    fn set_s(&mut self, _: String) {}
     fn set_b(&mut self, _: bool) {}
 }
 
@@ -246,7 +249,7 @@ impl Component for Network {
     properties! {
         interval: f32 => "Behavior";
         events: on_change: ();
-        computed: connected: bool => connected / set_b, kind: String => kind / set_s, state: aylis_core::NetworkState => state / set_state, available: bool => available / set_b
+        computed: connected: bool => connected / set_b, kind: aylis_core::NetworkKind => kind / set_kind, state: aylis_core::NetworkState => state / set_state, available: bool => available / set_b
     }
 
     sensor_common!(Sensor::Network, true);
@@ -353,8 +356,10 @@ impl Default for Compass {
 }
 
 impl Compass {
+    /// Sempre em 0..360 (a plataforma pode mandar 370 ou -10).
     pub fn heading(&self) -> f64 {
-        at(&self.values, 0)
+        let h = at(&self.values, 0).rem_euclid(360.0);
+        if h.is_finite() { h } else { 0.0 }
     }
     pub fn available(&self) -> bool {
         self.available
@@ -504,8 +509,16 @@ impl Component for Vibration {
     fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[PropValue]) -> Result<PropValue, String> {
         match method {
             "vibrate" => {
-                let ms = args.first().and_then(|v| v.to_i64().ok()).unwrap_or(200).clamp(1, 10_000) as u32;
-                Ok(PropValue::Bool(Vibration::vibrate(ctx.ui, ms)))
+                let ms = match args.first() {
+                    None | Some(PropValue::Null) => 200,
+                    Some(v) => v.to_i64().map_err(|_| aylis_core::messages::tf("vibrate: a duração tem de ser um número de milissegundos (veio {0})", &[&format!("{v:?}")]))?,
+                }
+                .clamp(1, 10_000) as u32;
+                let done = Vibration::vibrate(ctx.ui, ms);
+                if !done {
+                    ctx.fire("on_error", EventArgs::Text(aylis_core::messages::t("este aparelho não vibra")));
+                }
+                Ok(PropValue::Bool(done))
             }
             _ => Err(format!("Vibration não tem o método '{method}'")),
         }
@@ -609,8 +622,9 @@ impl Component for BackgroundService {
 }
 
 impl aylis_core::Timed for BackgroundService {
+    /// Só enquanto ligado (desligado, parado não gasta).
     fn timer_interval(&self) -> Option<f64> {
-        Some(0.25)
+        (self.active || self.started).then_some(0.25)
     }
 
     fn timer(&mut self, ctx: &mut EventCtx<'_>) {
@@ -695,6 +709,8 @@ pub struct Phone {
     state: String,
     number: String,
     watching: bool,
+    /// Sem o serviço do telefone: o `on_error` já disse, e o timer para.
+    unsupported: bool,
 }
 
 impl Phone {
@@ -747,7 +763,13 @@ impl Component for Phone {
     }
 
     fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[PropValue]) -> Result<PropValue, String> {
-        let text = args.first().and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+        if !self.methods().iter().any(|m| m.name == method) {
+            return Err(format!("Phone não tem o método '{method}'"));
+        }
+        let text = args.first().and_then(|v| v.to_str().ok()).unwrap_or_default().trim().to_string();
+        if matches!(method, "dial" | "call") && text.is_empty() {
+            return Err(aylis_core::messages::tf("{0}: informe o número", &[&method]));
+        }
         let s = Self::service(ctx.ui)?;
         let ok = |r: Result<(), String>| r.map(|_| PropValue::Bool(true));
         match method {
@@ -762,18 +784,34 @@ impl Component for Phone {
         }
     }
 
+    /// Desligou a vigia: a plataforma solta o ouvinte (e a permissão).
+    fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
+        if matches!(name, "watch_state" | "dialer_app") && !self.watch_state && !self.dialer_app && self.watching {
+            self.watching = false;
+            if let Ok(s) = Self::service(ctx.ui) {
+                s.watch(false);
+            }
+        }
+    }
 }
 
 impl aylis_core::Timed for Phone {
     fn timer_interval(&self) -> Option<f64> {
-        (self.watch_state || self.dialer_app).then_some(0.25)
+        ((self.watch_state || self.dialer_app) && !self.unsupported).then_some(0.25)
     }
 
     fn timer(&mut self, ctx: &mut EventCtx<'_>) {
         if ctx.ui.design_mode() {
             return;
         }
-        let Ok(s) = Self::service(ctx.ui) else { return };
+        let s = match Self::service(ctx.ui) {
+            Ok(s) => s,
+            Err(e) => {
+                self.unsupported = true;
+                ctx.fire("on_error", EventArgs::Text(e));
+                return;
+            }
+        };
         if !self.watching {
             self.watching = true;
             s.watch(true);
@@ -842,8 +880,9 @@ impl Component for LockScreen {
 }
 
 impl aylis_core::Timed for LockScreen {
+    /// Só até aplicar: mudar uma propriedade liga de novo.
     fn timer_interval(&self) -> Option<f64> {
-        Some(0.5)
+        (self.applied != Some((self.show_when_locked, self.turn_screen_on))).then_some(0.5)
     }
 
     fn timer(&mut self, ctx: &mut EventCtx<'_>) {
@@ -852,8 +891,12 @@ impl aylis_core::Timed for LockScreen {
             return;
         }
         self.applied = Some(want);
-        if let Some(s) = ctx.ui.services_mut().phone.as_mut() {
-            s.lock_screen(want.0, want.1);
+        match ctx.ui.services_mut().phone.as_mut() {
+            Some(s) => s.lock_screen(want.0, want.1),
+            None if want.0 || want.1 => {
+                ctx.fire("on_error", EventArgs::Text(aylis_core::messages::t("este aparelho não abre o app sobre a tela de bloqueio")));
+            }
+            None => {}
         }
     }
 }
@@ -883,11 +926,15 @@ pub struct Gamepad {
     state: Option<aylis_core::platform::GamepadState>,
     axes: [f32; 6],
     count: u32,
+    /// O nome do controle que acabou de sair: o `device_name` durante o `on_disconnect`.
+    departed: Option<String>,
+    /// A plataforma não tem controles (`Services::gamepads`): o timer para.
+    no_service: bool,
 }
 
 impl Default for Gamepad {
     fn default() -> Self {
-        Self { index: 0, active: true, dead_zone: 0.15, state: None, axes: [0.0; 6], count: 0 }
+        Self { index: 0, active: true, dead_zone: 0.15, state: None, axes: [0.0; 6], count: 0, departed: None, no_service: false }
     }
 }
 
@@ -905,9 +952,10 @@ impl Gamepad {
     pub fn connected(&self) -> bool {
         self.state.is_some()
     }
-    /// O nome do controle no sistema ("Xbox Wireless Controller"...).
+    /// O nome do controle no sistema ("Xbox Wireless Controller"...). No `on_disconnect`, o do
+    /// controle que saiu.
     pub fn device_name(&self) -> String {
-        self.state.as_ref().map(|s| s.name.clone()).unwrap_or_default()
+        self.state.as_ref().map(|s| s.name.clone()).or_else(|| self.departed.clone()).unwrap_or_default()
     }
     /// Quantos controles estão conectados.
     pub fn count(&self) -> u32 {
@@ -947,13 +995,21 @@ impl Gamepad {
 
     /// Lê o controle e dispara os eventos do que mudou.
     fn poll(&mut self, ctx: &mut EventCtx<'_>) {
-        let pads = ctx.ui.services_mut().gamepads.as_mut().map(|g| g.pads()).unwrap_or_default();
+        let Some(service) = ctx.ui.services_mut().gamepads.as_mut() else {
+            self.no_service = true;
+            return;
+        };
+        let pads = service.pads();
         self.count = pads.len() as u32;
+        self.departed = None;
         let now = pads.into_iter().nth(self.index as usize);
         let before = std::mem::replace(&mut self.state, now);
         match (&before, &self.state) {
             (None, Some(_)) => ctx.fire("on_connect", EventArgs::None),
-            (Some(_), None) => ctx.fire("on_disconnect", EventArgs::None),
+            (Some(gone), None) => {
+                self.departed = Some(gone.name.clone());
+                ctx.fire("on_disconnect", EventArgs::None);
+            }
             _ => {}
         }
         let (old, new) = (before.as_ref().map_or(0, |s| s.buttons), self.state.as_ref().map_or(0, |s| s.buttons));
@@ -1001,7 +1057,8 @@ impl Component for Gamepad {
             right_y: f64 => right_y / set_f, left_trigger: f64 => left_trigger / set_f, right_trigger: f64 => right_trigger / set_f
     }
 
-    // A cada quadro (60 por segundo) enquanto `active`.
+    // A cada quadro (60 por segundo) enquanto `active` e com um controle; sem controle,
+    // confere a cada meio segundo; sem a plataforma de controles, para.
 
     fn methods(&self) -> &'static [MethodInfo] {
         const METHODS: &[MethodInfo] = &[
@@ -1029,7 +1086,13 @@ impl Component for Gamepad {
 
 impl aylis_core::Timed for Gamepad {
     fn timer_interval(&self) -> Option<f64> {
-        self.active.then_some(1.0 / 60.0)
+        if !self.active || self.no_service {
+            None
+        } else if self.state.is_none() {
+            Some(0.5)
+        } else {
+            Some(1.0 / 60.0)
+        }
     }
 
     fn timer(&mut self, ctx: &mut EventCtx<'_>) {

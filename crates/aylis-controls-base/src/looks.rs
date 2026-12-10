@@ -236,6 +236,12 @@ pub fn slider_metrics(look: Look) -> (f32, f32) {
 
 /// O controle do TrackBar em `c` (centro).
 pub fn paint_thumb(canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, c: PointF, side: f32, vertical: bool) {
+    paint_thumb_focus(canvas, ctx, c, side, vertical, ctx.state.focused);
+}
+
+/// O controle em `c` com o foco dito por quem pinta: o RangeSlider tem duas pontas e só a
+/// ativa mostra o foco.
+pub fn paint_thumb_focus(canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, c: PointF, side: f32, vertical: bool, focused: bool) {
     let theme = ctx.theme;
     let primary = theme.color("primary");
     let knob = RectF::new(c.x - side / 2.0, c.y - side / 2.0, side, side);
@@ -243,8 +249,8 @@ pub fn paint_thumb(canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, c: PointF, side:
         Look::Aylis => {
             canvas.fill_ellipse(knob.offset(0.0, 1.0), &Brush::Solid(Color::BLACK.with_opacity(0.15)));
             canvas.fill_ellipse(knob, &Brush::Solid(theme.color("surface")));
-            let ring = if ctx.state.focused { theme.color("focus_ring") } else { primary };
-            canvas.stroke_ellipse(knob, &Stroke::new(ring, if ctx.state.focused { 2.5 } else { 2.0 }));
+            let ring = if focused { theme.color("focus_ring") } else { primary };
+            canvas.stroke_ellipse(knob, &Stroke::new(ring, if focused { 2.5 } else { 2.0 }));
         }
         Look::Material3 => {
             // O vão em volta da barra (cor do fundo) e a barra de 4 × 44.
@@ -256,7 +262,7 @@ pub fn paint_thumb(canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, c: PointF, side:
         }
         Look::Material2 => {
             canvas.fill_ellipse(knob, &Brush::Solid(primary));
-            if ctx.state.hover || ctx.state.focused {
+            if ctx.state.hover || focused {
                 canvas.fill_ellipse(knob.inflate(side * 0.6), &Brush::Solid(primary.with_opacity(0.12)));
             }
         }

@@ -476,7 +476,7 @@ impl App {
     #[cfg(target_os = "android")]
     pub(crate) fn keyboard_kind(&self, form: ComponentId) -> i32 {
         let Some(f) = self.ui.focused(form) else { return 0 };
-        if matches!(self.ui.get_prop(f, "password"), Ok(PropValue::Bool(true))) {
+        if aylis_core::secret::is_secret(&self.ui, f) {
             return 1;
         }
         let rules = match self.ui.get_prop(f, "rules") {

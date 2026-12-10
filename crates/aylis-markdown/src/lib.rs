@@ -74,7 +74,8 @@ pub const LINK_AT_POINT: aylis_core::RecordInfo = aylis_core::RecordInfo {
 /// Texto em Markdown (um rótulo com texto rico).
 ///
 /// - `text`: o Markdown; ou `source`, um arquivo do projeto (`assets/docs/ajuda.md`);
-/// - `on_link`: clique num link (o endereço em `EventArgs::Text`);
+/// - `on_link`: clique num link (o endereço em `EventArgs::Text`, como está no texto: um
+///   `javascript:` ou um `file:` chega igual, e é o app que decide se abre);
 /// - rola sozinho quando o texto passa da altura (roda do mouse).
 pub struct Markdown {
     pub base: ControlBase,
@@ -146,6 +147,9 @@ pub struct Markdown {
     /// `link_at_point` antes da primeira pintura): vale enquanto não há o da pintura.
     built: RefCell<Option<Layout>>,
     scroll: Cell<f32>,
+    /// O tamanho e o hash do último `text` gravado: o texto novo que continua o antigo (a
+    /// resposta que chega aos pedaços) mantém a rolagem.
+    text_mark: Cell<(usize, u64)>,
     content_height: Cell<f32>,
     /// Arrastando a barra: onde o polegar foi pego (distância do topo dele).
     bar_drag: Option<f32>,
@@ -253,6 +257,7 @@ impl Default for Markdown {
             declared_cursor: CursorShape::Default,
             applied_cursor: None,
             hscroll: Default::default(),
+            text_mark: Cell::new((0, 0)),
             hovered_link: None,
             slots: RefCell::default(),
             announced: 0,
@@ -346,6 +351,9 @@ impl Markdown {
     }
 
     fn sync(&mut self, name: &str) {
+        if name == "source" {
+            self.text_mark.set((0, 0));
+        }
         // O título pedido de novo (o mesmo do "Nesta página", depois de rolar) rola de novo; o
         // texto continua o mesmo, sem refazer o layout.
         if name == "anchor" {
@@ -372,6 +380,17 @@ impl Markdown {
         // lista devolve os dois junto com o texto, que já volta).
         if matches!(name, "code_open" | "code_raw") {
             return;
+        }
+        // O texto que continua o anterior (mais um pedaço da resposta): quem estava lendo fica
+        // onde estava.
+        if name == "text" {
+            let (len, hash) = self.text_mark.get();
+            let appended = len > 0 && self.text.len() >= len && self.text.is_char_boundary(len) && text_hash(&self.text[..len]) == hash;
+            self.text_mark.set((self.text.len(), text_hash(&self.text)));
+            if appended {
+                self.hovered_link = None;
+                return;
+            }
         }
         self.scroll.set(0.0);
         self.selection.set(None);
@@ -1649,4 +1668,12 @@ mod editor_look_tests {
         m.sync("editor_look");
         assert!(m.editor_code.is_none());
     }
+}
+
+/// O hash de um texto (para saber se o `text` novo continua o anterior).
+fn text_hash(text: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut h);
+    h.finish()
 }

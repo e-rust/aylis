@@ -11,7 +11,7 @@
       {
         "class": "Snackbar",
         "name": "sbDesfazer",
-        "timeout": 5,
+        "timeout": 5000,
         "on_action": "sb_desfazer_action"
       },
       {

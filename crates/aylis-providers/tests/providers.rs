@@ -210,3 +210,61 @@ fn the_map_server_comes_only_from_the_provider() {
     assert!(!urls.is_empty() && urls.iter().all(|u| u.contains(".tiles.exemplo.com/")), "com o provedor, o servidor dele: {urls:?}");
     assert!(texts.iter().any(|t| t == "© Exemplo") && !texts.iter().any(|t| t == "© OpenStreetMap"), "{texts:?}");
 }
+
+/// O texto de um arquivo do .xlsx.
+fn xlsx_part(bytes: Vec<u8>, name: &str) -> String {
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    let mut text = String::new();
+    zip.by_name(name).unwrap().read_to_string(&mut text).unwrap();
+    text
+}
+
+#[test]
+fn the_spreadsheet_keeps_what_excel_cannot_hold_instead_of_failing() {
+    let mut ui = Ui::new();
+    aylis_data::register(&mut ui);
+    aylis_providers::register(&mut ui);
+    let form = ui.add_root(Form::new("x", 800.0, 600.0));
+    let cds = ui.add(ClientDataSet::new(), form);
+    ui.add(Field::new("dia", FieldType::Date), cds);
+    ui.add(Field::new("obs", FieldType::Memo), cds);
+    let long = "x".repeat(40_000);
+    data_set(&mut ui, cds).load_rows(vec![vec![Value::Date(Date::new(1850, 1, 1).unwrap()), long.clone().into()]]).unwrap();
+    let ds = ui.add(DataSource::new(cds), form);
+    let xlsx = ui.add(XlsxProvider, form);
+    let export = ui.add(Export { data_source: Some(ds), provider: Some(xlsx), sheet_name: "Vendas/2024: março [final]?".into(), ..Default::default() }, form);
+    let bytes = Export::bytes(&ui, export).expect("uma data de 1850, um texto de 40 mil e um nome de aba com / derrubam a planilha");
+    let book = xlsx_part(bytes.clone(), "xl/workbook.xml");
+    assert!(book.contains("name=\"Vendas_2024_ março _final__\""), "{book}");
+    let shared = xlsx_part(bytes, "xl/sharedStrings.xml");
+    assert!(shared.contains("1850-01-01"), "a data antiga vai como texto");
+    assert!(shared.contains(&"x".repeat(32_767)) && !shared.contains(&"x".repeat(32_768)), "o texto longo é cortado no limite do Excel");
+}
+
+#[test]
+fn the_export_writes_what_the_screen_shows() {
+    let mut ui = Ui::new();
+    ui.services_mut().locale = Some(Box::new(aylis_core::platform::LocaleInfo::pt_br()));
+    aylis_data::register(&mut ui);
+    aylis_providers::register(&mut ui);
+    // O fuso fixo (Brasília) para o horário local do timestamp.
+    aylis_core::platform::set_local_offset_fn(|_| -3 * 3600);
+    let form = ui.add_root(Form::new("x", 800.0, 600.0));
+    let cds = ui.add(ClientDataSet::new(), form);
+    ui.add(Field::new("quando", FieldType::Timestamp), cds);
+    ui.add(Field::new("sexo", FieldType::String).on_get_text(|v, _| if v.as_str() == Some("M") { "Masculino".into() } else { v.to_string() }), cds);
+    ui.add(Field::new("ativo", FieldType::Boolean).display_values("Ativo;Inativo"), cds);
+    let cpf = ui.add(Field::new("cpf", FieldType::String), cds);
+    ui.set_prop(cpf, "edit_mask", "000.000.000-00;0").unwrap();
+    let ts = Timestamp::from_local(DateTime::new(Date::new(2024, 3, 5).unwrap(), Time::new(10, 30, 0).unwrap()));
+    data_set(&mut ui, cds).load_rows(vec![vec![Value::Timestamp(ts), "M".into(), true.into(), "12345678901".into()]]).unwrap();
+    let ds = ui.add(DataSource::new(cds), form);
+    let export = ui.add(Export { data_source: Some(ds), ..Default::default() }, form);
+    let csv = String::from_utf8(Export::bytes(&ui, export).unwrap()).unwrap();
+    let line = csv.lines().nth(1).unwrap().to_string();
+    assert_eq!(line, "2024-03-05 10:30:00;Masculino;Ativo;123.456.789-01", "o timestamp no horário local e os textos da tela");
+    // Para reimportar: os valores gravados.
+    ui.set_prop(export, "display_text", false).unwrap();
+    let csv = String::from_utf8(Export::bytes(&ui, export).unwrap()).unwrap();
+    assert_eq!(csv.lines().nth(1).unwrap(), "2024-03-05 10:30:00;M;1;12345678901");
+}

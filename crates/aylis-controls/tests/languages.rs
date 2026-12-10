@@ -11,10 +11,8 @@ fn buttons(ui: &Ui, root: ComponentId) -> Vec<String> {
         all.extend(ui.children(all[i]).iter().copied());
         i += 1;
     }
-    // Os botões ficam alinhados à direita: o último pedido é o primeiro filho.
-    let mut texts: Vec<String> = all.iter().filter_map(|&c| ui.get::<Button>(c)).map(|b| b.text.clone()).collect();
-    texts.reverse();
-    texts
+    // Os filhos seguem a ordem da tela (e a do Tab): o primeiro pedido é o primeiro filho.
+    all.iter().filter_map(|&c| ui.get::<Button>(c)).map(|b| b.text.clone()).collect()
 }
 
 #[test]

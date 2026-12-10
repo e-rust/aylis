@@ -16,6 +16,7 @@ use std::any::Any;
 use std::cell::RefCell;
 use std::sync::Arc;
 
+use aylis_core::messages::{t, tf};
 use aylis_core::pages::{Op, Page, PageSet, RecordingCanvas};
 use aylis_core::{
     Brush, Canvas, Color, Component, ComponentId, ControlBase, EventArgs, EventCtx, ImageSource, PaintCtx, PointF, PointerEvent, PropEnum, PropValue,
@@ -319,7 +320,7 @@ impl Component for ReportBand {
             t.color = ctx.theme.color("text_muted");
             t.h_align = TextAlign::Trailing;
             t.v_align = TextAlign::Leading;
-            let name = if self.group_field.is_empty() { self.kind.title().to_string() } else { format!("{}: {}", self.kind.title(), self.group_field) };
+            let name = if self.group_field.is_empty() { aylis_core::messages::t(self.kind.title()) } else { format!("{}: {}", aylis_core::messages::t(self.kind.title()), self.group_field) };
             canvas.draw_text(&name, RectF::new(r.x, r.y + 1.0, r.width - 4.0, 12.0), &t);
             canvas.draw_line(PointF::new(r.x, r.bottom() - 0.5), PointF::new(r.right(), r.bottom() - 0.5), &Stroke::new(ctx.theme.color("primary").with_opacity(0.5), 1.0).dashed(vec![3.0, 3.0]));
         }
@@ -389,9 +390,38 @@ fn now() -> (aylis_controls::Day, u32, u32) {
     (aylis_controls::Day::from_days(local.div_euclid(86_400)), (in_day / 3600) as u32, (in_day % 3600 / 60) as u32)
 }
 
-/// Um número curto (os totais sem campo para formatar).
-fn number(v: f64) -> String {
-    if v.fract().abs() < 1e-9 { format!("{v:.0}") } else { format!("{v:.2}").replace('.', ",") }
+/// Um número curto (os totais sem campo para formatar), no idioma do app.
+fn number(v: f64, locale: &aylis_core::platform::LocaleInfo) -> String {
+    if v.fract().abs() < 1e-9 {
+        return format!("{v:.0}");
+    }
+    aylis_data::Decimal::from_f64(v, 2).map_or_else(|| v.to_string(), |d| aylis_data::format::plain_number(d, locale))
+}
+
+/// O resultado de uma expressão (`[valor * qtd]`) como o idioma do app escreve: a vírgula
+/// decimal em pt-BR, a data no formato curto (o `to_string` do valor é o formato do backend).
+fn value_text(value: &Value, locale: &aylis_core::platform::LocaleInfo) -> String {
+    use aylis_data::format::{date_time_pattern, format_date_time_with, plain_number};
+    match value {
+        Value::Float(f) => match aylis_data::Decimal::from_f64(*f, 6) {
+            // Sem os zeros à direita que o arredondamento deixa.
+            Some(mut d) => {
+                while d.scale() > 0 && d.mantissa() % 10 == 0 {
+                    d = aylis_data::Decimal::new(d.mantissa() / 10, d.scale() - 1);
+                }
+                plain_number(d, locale)
+            }
+            None => f.to_string(),
+        },
+        Value::Decimal(d) => plain_number(*d, locale),
+        Value::Date(d) => format_date_time_with(Some(*d), None, &locale.short_date_format, locale),
+        Value::DateTime(dt) => format_date_time_with(Some(dt.date), Some(dt.time), &date_time_pattern(locale), locale),
+        Value::Timestamp(ts) => {
+            let dt = ts.to_local();
+            format_date_time_with(Some(dt.date), Some(dt.time), &date_time_pattern(locale), locale)
+        }
+        other => other.to_string(),
+    }
 }
 
 /// Avalia o que está entre colchetes.
@@ -403,7 +433,9 @@ fn evaluate(ui: &Ui, data_set: Option<ComponentId>, master_set: Option<Component
         "PAGES" => return PAGES_MARK.to_string(),
         "DATE" => {
             let (d, _, _) = now();
-            return format!("{:02}/{:02}/{}", d.day, d.month, d.year);
+            let Some(date) = aylis_data::Date::new(d.year, d.month as u8, d.day as u8) else { return String::new() };
+            let locale = ui.locale();
+            return aylis_data::format::format_date_time_with(Some(date), None, &locale.short_date_format, &locale);
         }
         "TIME" => {
             let (_, h, m) = now();
@@ -437,7 +469,7 @@ fn evaluate(ui: &Ui, data_set: Option<ComponentId>, master_set: Option<Component
         };
         let Some(result) = result else { return String::new() };
         // No formato do campo (moeda continua moeda).
-        return v.format(arg, &Value::Float(result)).unwrap_or_else(|_| number(result));
+        return v.format(arg, &Value::Float(result)).unwrap_or_else(|_| number(result, &ui.locale()));
     }
     // No sub-detalhe, o campo que o detalhe não tem vem do registro do mestre.
     let master = master_set.filter(|&m| m != ds).zip(scope.master).map(|(m, r)| (view(ui, m), r));
@@ -454,7 +486,7 @@ fn evaluate(ui: &Ui, data_set: Option<ComponentId>, master_set: Option<Component
     match aylis_data::expr::Expr::parse(expr) {
         Ok(e) => e
             .eval(&|name| v.value_at(row, name).ok().or_else(|| master.as_ref().and_then(|(mv, mrow)| mv.value_at(*mrow, name).ok())))
-            .map(|x| x.to_string())
+            .map(|x| value_text(&x, &ui.locale()))
             .unwrap_or_else(|e| format!("[{e}]")),
         Err(e) => format!("[{e}]"),
     }
@@ -555,7 +587,7 @@ fn build(ui: &mut Ui, report: ComponentId, sink: Option<&mut dyn FnMut(Page)>, t
         page: Page::default(),
         y: 0.0,
         page_index: 0,
-        page_first_row: 0,
+        page_rows: None,
         page_h,
         margin,
         data_set,
@@ -667,7 +699,9 @@ struct Builder<'s> {
     /// Onde a próxima banda entra, a partir do topo da área útil.
     y: f32,
     page_index: usize,
-    page_first_row: usize,
+    /// O primeiro e o último registro cujo detalhe saiu nesta página (os totais do rodapé
+    /// de página): o registro que não coube vai para a próxima e não conta aqui.
+    page_rows: Option<(usize, usize)>,
     page_h: f32,
     margin: f32,
     data_set: Option<ComponentId>,
@@ -685,7 +719,7 @@ impl Builder<'_> {
         if !first {
             self.page_index += 1;
         }
-        self.page_first_row = self.last_row;
+        self.page_rows = None;
         self.y = 0.0;
         if let Some(h) = self.header.clone() {
             let scope = Scope { row: Some(self.last_row), rows: self.last_row..self.last_row + 1, page: self.page_index, master: None };
@@ -695,7 +729,11 @@ impl Builder<'_> {
 
     fn finish_page(&mut self, ui: &mut Ui) {
         if let Some(f) = self.footer.clone() {
-            let scope = Scope { row: Some(self.last_row), rows: self.page_first_row..self.last_row + 1, page: self.page_index, master: None };
+            let (row, rows) = match self.page_rows {
+                Some((first, last)) => (last, first..last + 1),
+                None => (self.last_row, self.last_row..self.last_row),
+            };
+            let scope = Scope { row: Some(row), rows, page: self.page_index, master: None };
             self.y = self.usable();
             self.paint(ui, &f, scope);
         }
@@ -717,6 +755,9 @@ impl Builder<'_> {
             self.start_page(ui, false);
         }
         let scope = Scope { page: self.page_index, ..scope };
+        if let (BandKind::Detail, Some(row)) = (band.kind, scope.row) {
+            self.page_rows = Some(self.page_rows.map_or((row, row), |(first, _)| (first, row)));
+        }
         self.paint(ui, band, scope);
     }
 
@@ -766,7 +807,7 @@ fn begin_pdf(ui: &Ui, report: ComponentId, width: f32, height: f32) -> Result<Bo
     let provider = ui.get::<Report>(report).and_then(|r| r.provider);
     match provider.and_then(|p| ui.provided(p)) {
         Some(aylis_core::providers::Provided::Pdf(pdf)) => pdf.begin(width, height),
-        _ => ui.services().pdf.as_deref().ok_or_else(|| NO_PDF.to_string())?.begin(width, height),
+        _ => ui.services().pdf.as_deref().ok_or_else(|| t(NO_PDF))?.begin(width, height),
     }
 }
 
@@ -855,7 +896,7 @@ pub fn print(ui: &mut Ui, report: ComponentId, done: impl FnOnce(Result<bool, St
     }
     match ui.services_mut().printer.as_mut() {
         Some(p) => p.print(&title, pages, Box::new(done)),
-        None => done(Err("sem impressora nesta plataforma".into())),
+        None => done(Err(t("sem impressora nesta plataforma"))),
     }
 }
 
@@ -893,13 +934,36 @@ pub struct ReportPreview {
     pages: Option<Arc<PageSet>>,
     pending: std::cell::Cell<bool>,
     tools: RefCell<Vec<(RectF, Tool)>>,
+    /// Quanto da folha já rolou (com zoom, a página não cabe): para baixo e para o lado.
+    scroll: PointF,
+    /// O botão da barra apertado (age ao soltar nele).
+    pressed: Option<Tool>,
 }
 
 impl Default for ReportPreview {
     fn default() -> Self {
-        Self { base: ControlBase::new(420.0, 520.0), report: None, page: 0, zoom: 0.0, toolbar: true, pages: None, pending: std::cell::Cell::new(false), tools: RefCell::new(Vec::new()) }
+        let mut base = ControlBase::new(420.0, 520.0);
+        // Recebe o foco: PgUp/PgDn, Home/End, setas, + e − pelo teclado.
+        base.set_can_focus(true).set_tab_stop(true);
+        Self {
+            base,
+            report: None,
+            page: 0,
+            zoom: 0.0,
+            toolbar: true,
+            pages: None,
+            pending: std::cell::Cell::new(false),
+            tools: RefCell::new(Vec::new()),
+            scroll: PointF::new(0.0, 0.0),
+            pressed: None,
+        }
     }
 }
+
+/// A margem em volta da folha na visualização.
+const SHEET_MARGIN: f32 = 16.0;
+/// O passo das setas ao rolar a folha.
+const ARROW_STEP: f32 = 40.0;
 
 const BAR: f32 = 40.0;
 
@@ -937,24 +1001,73 @@ impl ReportPreview {
         self.pages.as_ref().map_or(0, |p| p.pages.len())
     }
 
+    /// A área onde a folha aparece (sem a barra).
+    fn view_size(&self) -> (f32, f32) {
+        let b = self.base.bounds();
+        (b.width, (b.height - if self.toolbar { BAR } else { 0.0 }).max(0.0))
+    }
+
+    /// Quanto a folha pode rolar (0: cabe) para o lado e para baixo.
+    fn max_scroll(&self) -> PointF {
+        let Some(p) = &self.pages else { return PointF::new(0.0, 0.0) };
+        let zoom = self.current_zoom();
+        let (w, h) = self.view_size();
+        PointF::new((p.width * zoom + SHEET_MARGIN * 2.0 - w).max(0.0), (p.height * zoom + SHEET_MARGIN * 2.0 - h).max(0.0))
+    }
+
+    fn clamp_scroll(&mut self) {
+        let max = self.max_scroll();
+        self.scroll = PointF::new(self.scroll.x.clamp(0.0, max.x), self.scroll.y.clamp(0.0, max.y));
+    }
+
+    /// Rola a folha; passando do fim (ou do começo), vai para a próxima página (ou a anterior).
+    fn scroll_by(&mut self, ctx: &mut EventCtx<'_>, dx: f32, dy: f32) {
+        let max = self.max_scroll();
+        let last = self.count().saturating_sub(1) as i64;
+        if dy > 0.0 && self.scroll.y >= max.y - 0.5 && self.page < last {
+            self.page += 1;
+            self.scroll.y = 0.0;
+        } else if dy < 0.0 && self.scroll.y <= 0.5 && self.page > 0 {
+            self.page -= 1;
+            self.scroll.y = max.y;
+        } else {
+            self.scroll.y += dy;
+        }
+        self.scroll.x += dx;
+        self.clamp_scroll();
+        ctx.repaint();
+    }
+
     fn use_tool(&mut self, ctx: &mut EventCtx<'_>, tool: Tool) {
         let last = self.count().saturating_sub(1) as i64;
+        if matches!(tool, Tool::First | Tool::Previous | Tool::Next | Tool::Last) {
+            self.scroll = PointF::new(self.scroll.x, 0.0);
+        }
         match tool {
             Tool::First => self.page = 0,
             Tool::Previous => self.page = (self.page - 1).max(0),
             Tool::Next => self.page = (self.page + 1).min(last),
             Tool::Last => self.page = last,
-            Tool::ZoomOut => self.zoom = (self.current_zoom() / 1.25).max(0.2),
-            Tool::ZoomIn => self.zoom = (self.current_zoom() * 1.25).min(5.0),
-            Tool::Fit => self.zoom = 0.0,
+            Tool::ZoomOut => {
+                self.zoom = (self.current_zoom() / 1.25).max(0.2);
+                self.clamp_scroll();
+            }
+            Tool::ZoomIn => {
+                self.zoom = (self.current_zoom() * 1.25).min(5.0);
+                self.clamp_scroll();
+            }
+            Tool::Fit => {
+                self.zoom = 0.0;
+                self.clamp_scroll();
+            }
             Tool::Pdf => {
                 let Some(report) = self.report else { return };
                 let poster = ctx.ui.poster();
                 let title = ctx.ui.get::<Report>(report).map(|r| r.title.clone()).unwrap_or_default();
                 let options = aylis_core::platform::FileDialogOptions {
-                    title: "Exportar para PDF".into(),
+                    title: t("Exportar para PDF"),
                     filters: vec![("PDF".into(), vec!["pdf".into()])],
-                    file_name: format!("{}.pdf", if title.is_empty() { "relatorio" } else { &title }),
+                    file_name: format!("{}.pdf", if title.is_empty() { t("relatorio") } else { title }),
                     save: true,
                     ..Default::default()
                 };
@@ -970,6 +1083,9 @@ impl ReportPreview {
                             });
                         }),
                     );
+                } else {
+                    // Sem como escolher o arquivo (sem o serviço de diálogos): avisa, não some calado.
+                    ctx.fire("on_export", EventArgs::Text(t("não há como escolher o arquivo nesta plataforma")));
                 }
             }
             Tool::Print => {
@@ -1020,8 +1136,8 @@ impl Component for ReportPreview {
 
     properties! {
         report: Option<ComponentId> => "Data",
-        page: i64 => "Behavior",
-        zoom: f32 => "Behavior",
+        page: i64 [min(0.0)] => "Behavior",
+        zoom: f32 [min(0.0), max(20.0)] => "Behavior",
         toolbar: bool => "Appearance";
         events: on_export: String, on_print: String
     }
@@ -1034,24 +1150,71 @@ impl Component for ReportPreview {
     }
 
     fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
-        if name == "report" {
-            self.schedule(ctx);
+        match name {
+            "report" => self.schedule(ctx),
+            // Uma página que não existe (pelo código) fica na última.
+            "page" => {
+                if self.pages.is_some() {
+                    self.page = self.page.clamp(0, self.count().saturating_sub(1) as i64);
+                }
+                self.scroll = PointF::new(0.0, 0.0);
+            }
+            "zoom" | "toolbar" => self.clamp_scroll(),
+            _ => {}
         }
         ctx.repaint();
     }
 
+    fn resized(&mut self, ctx: &mut EventCtx<'_>) {
+        self.clamp_scroll();
+        ctx.repaint();
+    }
+
+    /// O botão age ao soltar, e só se o ponteiro soltou nele mesmo.
     fn pointer_down(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         let tool = self.tools.borrow().iter().find(|(r, _)| r.contains(event.position)).map(|(_, t)| *t);
-        if let Some(t) = tool {
-            self.use_tool(ctx, t);
+        self.pressed = tool;
+        ctx.request_focus(ctx.id);
+    }
+
+    fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        let Some(pressed) = self.pressed.take() else { return };
+        let here = self.tools.borrow().iter().find(|(r, _)| r.contains(event.position)).map(|(_, t)| *t);
+        if here == Some(pressed) {
+            self.use_tool(ctx, pressed);
         }
     }
 
+    /// Ctrl+roda aproxima; a roda rola a folha e, no fim dela, passa de página.
     fn wheel(&mut self, ctx: &mut EventCtx<'_>, event: &WheelEvent) {
         if event.modifiers.ctrl {
             self.use_tool(ctx, if event.delta.y > 0.0 { Tool::ZoomIn } else { Tool::ZoomOut });
+        } else if event.modifiers.shift {
+            self.scroll_by(ctx, -event.delta.y - event.delta.x, 0.0);
         } else {
-            self.use_tool(ctx, if event.delta.y > 0.0 { Tool::Previous } else { Tool::Next });
+            self.scroll_by(ctx, -event.delta.x, -event.delta.y);
+        }
+        ctx.set_handled();
+    }
+
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &aylis_core::KeyEvent) {
+        use aylis_core::Key;
+        let (_, view_h) = self.view_size();
+        match event.key {
+            Key::PageDown => self.use_tool(ctx, Tool::Next),
+            Key::PageUp => self.use_tool(ctx, Tool::Previous),
+            Key::Home => self.use_tool(ctx, Tool::First),
+            Key::End => self.use_tool(ctx, Tool::Last),
+            Key::Down => self.scroll_by(ctx, 0.0, ARROW_STEP),
+            Key::Up => self.scroll_by(ctx, 0.0, -ARROW_STEP),
+            Key::Right => self.scroll_by(ctx, ARROW_STEP, 0.0),
+            Key::Left => self.scroll_by(ctx, -ARROW_STEP, 0.0),
+            Key::Space => self.scroll_by(ctx, 0.0, if event.modifiers.shift { -view_h } else { view_h } * 0.9),
+            Key::Char('+') | Key::Char('=') => self.use_tool(ctx, Tool::ZoomIn),
+            Key::Char('-') => self.use_tool(ctx, Tool::ZoomOut),
+            Key::Char('0') => self.use_tool(ctx, Tool::Fit),
+            Key::Char('p') | Key::Char('P') if event.modifiers.ctrl && self.count() > 0 => self.use_tool(ctx, Tool::Print),
+            _ => return,
         }
         ctx.set_handled();
     }
@@ -1071,7 +1234,9 @@ impl Component for ReportPreview {
             canvas.draw_line(PointF::new(r.x, bar.bottom() - 0.5), PointF::new(r.right(), bar.bottom() - 0.5), &Stroke::new(theme.color("border"), 1.0));
             let count = self.count();
             let at = self.page.max(0) as usize;
-            let label = if count == 0 { "sem páginas".to_string() } else { format!("{} de {count}", at + 1) };
+            let label = if count == 0 { aylis_core::messages::t("sem páginas") } else { tf("{0} de {1}", &[&(at + 1), &count]) };
+            let fit = aylis_core::messages::t("Ajustar");
+            let print = aylis_core::messages::t("Imprimir…");
             // (texto, largura, botão e se está habilitado); sem botão: texto solto; vazio: espaço.
             let items: Vec<(&str, f32, Option<Tool>, bool)> = vec![
                 ("«", 30.0, Some(Tool::First), at > 0),
@@ -1082,10 +1247,10 @@ impl Component for ReportPreview {
                 ("", 8.0, None, true),
                 ("−", 30.0, Some(Tool::ZoomOut), count > 0),
                 ("+", 30.0, Some(Tool::ZoomIn), count > 0),
-                ("Ajustar", 64.0, Some(Tool::Fit), count > 0),
+                (fit.as_str(), canvas.measure_text(&fit, &text).width + 20.0, Some(Tool::Fit), count > 0),
                 ("", 8.0, None, true),
                 ("PDF…", 56.0, Some(Tool::Pdf), count > 0),
-                ("Imprimir…", 82.0, Some(Tool::Print), count > 0),
+                (print.as_str(), canvas.measure_text(&print, &text).width + 20.0, Some(Tool::Print), count > 0),
             ];
             let mut x = r.x + 8.0;
             for (caption, width, tool, enabled) in items {
@@ -1111,15 +1276,17 @@ impl Component for ReportPreview {
             }
             let mut t = text.clone();
             t.color = theme.color("text_muted");
-            let message = if self.report.is_none() { "ReportPreview: escolha o relatório em report" } else { "montando…" };
-            canvas.draw_text(message, RectF::new(r.x, top, r.width, r.bottom() - top), &t);
+            let message = if self.report.is_none() { aylis_core::messages::t("ReportPreview: escolha o relatório em report") } else { aylis_core::messages::t("montando…") };
+            canvas.draw_text(&message, RectF::new(r.x, top, r.width, r.bottom() - top), &t);
             return;
         };
         let Some(page) = pages.pages.get(self.page.max(0) as usize) else { return };
         let zoom = self.current_zoom();
         let (w, h) = (pages.width * zoom, pages.height * zoom);
-        let x = r.x + ((r.width - w) / 2.0).max(16.0);
-        let y = top + 16.0;
+        // Com zoom, a folha não cabe: rola (o `scroll`, limitado ao que sobra).
+        let max = self.max_scroll();
+        let x = r.x + ((r.width - w) / 2.0).max(SHEET_MARGIN) - self.scroll.x.clamp(0.0, max.x);
+        let y = top + SHEET_MARGIN - self.scroll.y.clamp(0.0, max.y);
         let sheet = RectF::new(x, y, w, h);
         canvas.save();
         canvas.clip_rect(RectF::new(r.x, top, r.width, r.bottom() - top));

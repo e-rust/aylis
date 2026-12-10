@@ -14,6 +14,7 @@ Medidor (o `Gauge` do iOS e do watchOS): arco de 270° com o valor entre `min` e
 |---|---|---|---|
 | `label` | Rótulo | texto | O texto pequeno embaixo do número (`bpm`, `km/h`). |
 | `gradient` | Degradê | lógico | O arco em gradiente verde → amarelo → vermelho; desligado, na cor de destaque. |
+| `decimals` | Casas decimais | inteiro | As casas decimais do número no meio; -1 (o padrão): pela faixa (0 a 1 mostra duas, 0 a 100, nenhuma). |
 
 ### Dados
 

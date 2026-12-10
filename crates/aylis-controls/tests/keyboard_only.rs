@@ -67,14 +67,15 @@ fn a_form_works_with_the_keyboard_alone() {
     ui.on(button, "on_click", move |_, _, _| c.set(c.get() + 1));
     ui.layout();
 
-    // O Tab passa por todos, na ordem.
+    // O Tab passa por todos, na ordem; o grupo de rádios é uma parada só (pelo marcado ou, sem
+    // nenhum, pelo primeiro), como no Windows e nos navegadores.
     ui.set_focus(edit);
     let mut order = vec![ui.focused(form)];
-    for _ in 0..7 {
+    for _ in 0..6 {
         press(&mut ui, form, Key::Tab);
         order.push(ui.focused(form));
     }
-    let expected: Vec<_> = [edit, check, radio_a, radio_b, combo, list, track, button].into_iter().map(Some).collect();
+    let expected: Vec<_> = [edit, check, radio_a, combo, list, track, button].into_iter().map(Some).collect();
     assert_eq!(order, expected, "a ordem do Tab");
     // E o Shift+Tab volta.
     shift_tab(&mut ui, form);

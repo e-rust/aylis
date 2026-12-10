@@ -48,15 +48,15 @@ fn on_ellipse(r: RectF, deg: f32) -> PointF {
 
 /// As propriedades e o comportamento comuns: preenchimento, borda e o teste de clique.
 macro_rules! shape {
-    ($ty:ident, $name:literal, closed: $closed:expr, { $( $field:ident : $fty:ty $( as $kind:ident )? => $cat:literal ),* $(,)? }) => {
+    ($ty:ident, $name:literal, closed: $closed:expr, { $( $field:ident : $fty:ty $( as $kind:ident )? $( [ $( $lim:tt )* ] )? => $cat:literal ),* $(,)? }) => {
         impl Component for $ty {
             leaf_control!($name);
 
             properties! {
                 fill: Option<Color> => "Appearance",
                 stroke: Option<Color> => "Appearance",
-                stroke_width: f32 => "Appearance",
-                $( $field: $fty $( as $kind )? => $cat ),*
+                stroke_width: f32 [min(0.0), max(1000.0)] => "Appearance",
+                $( $field: $fty $( as $kind )? $( [ $( $lim )* ] )? => $cat ),*
             }
 
             fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
@@ -232,7 +232,9 @@ impl Polygon {
 
     fn path(&self, r: RectF) -> Path {
         let pts = self.custom(r).unwrap_or_else(|| {
-            let n = self.sides.max(3);
+            // Teto de lados: acima de mil, o polígono já é um círculo na tela (5 milhões
+            // levavam meio segundo e centenas de MB por pintura).
+            let n = self.sides.clamp(3, MAX_CORNERS);
             (0..n).map(|i| on_ellipse(r, 360.0 * i as f32 / n as f32)).collect()
         });
         let mut p = Path::new();
@@ -241,7 +243,10 @@ impl Polygon {
     }
 }
 
-shape!(Polygon, "Polygon", closed: |_: &Polygon| true, { sides: u32 => "Appearance", points: String as PointList => "Appearance" });
+/// O máximo de lados do [`Polygon`] e de pontas da [`Star`].
+const MAX_CORNERS: u32 = 1000;
+
+shape!(Polygon, "Polygon", closed: |_: &Polygon| true, { sides: u32 [min(3.0), max(1000.0)] => "Appearance", points: String as PointList => "Appearance" });
 
 /// Estrela de `points` pontas; `inner` é o raio de dentro em relação ao de fora (0 a 1).
 pub struct Star {
@@ -265,7 +270,7 @@ impl Default for Star {
 
 impl Star {
     fn path(&self, r: RectF) -> Path {
-        let n = self.points.max(2);
+        let n = self.points.clamp(2, MAX_CORNERS / 2);
         let c = r.center();
         let inner = RectF::new(
             c.x - r.width / 2.0 * self.inner.clamp(0.05, 1.0),
@@ -281,7 +286,7 @@ impl Star {
     }
 }
 
-shape!(Star, "Star", closed: |_: &Star| true, { points: u32 => "Appearance", inner: f32 => "Appearance" });
+shape!(Star, "Star", closed: |_: &Star| true, { points: u32 [min(2.0), max(500.0)] => "Appearance", inner: f32 [min(0.0), max(1.0)] => "Appearance" });
 
 // ---------------------------------------------------------------------------
 // Pie / Arc
@@ -324,7 +329,7 @@ impl Pie {
     }
 }
 
-shape!(Pie, "Pie", closed: |_: &Pie| true, { start_angle: f32 as Angle => "Appearance", end_angle: f32 as Angle => "Appearance" });
+shape!(Pie, "Pie", closed: |_: &Pie| true, { start_angle: f32 as Angle [min(-3600.0), max(3600.0)] => "Appearance", end_angle: f32 as Angle [min(-3600.0), max(3600.0)] => "Appearance" });
 
 /// Arco (só o traço) da elipse do controle, de `start_angle` a `end_angle`.
 pub struct Arc {
@@ -356,10 +361,35 @@ impl Arc {
     }
 }
 
-shape!(Arc, "Arc", closed: |_: &Arc| false, { start_angle: f32 as Angle => "Appearance", end_angle: f32 as Angle => "Appearance" });
+shape!(Arc, "Arc", closed: |_: &Arc| false, { start_angle: f32 as Angle [min(-3600.0), max(3600.0)] => "Appearance", end_angle: f32 as Angle [min(-3600.0), max(3600.0)] => "Appearance" });
 
 // ---------------------------------------------------------------------------
 // Path
+
+/// O texto de um caminho SVG (o atributo `d`), conferido ao gravar: o `set_prop` recusa o que
+/// não é um caminho (antes era aceito e não desenhava nada, sem aviso).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SvgPathData(pub String);
+
+impl aylis_core::prop::PropType for SvgPathData {
+    const KIND: aylis_core::PropKind = aylis_core::PropKind::String;
+    fn to_value(&self) -> aylis_core::PropValue {
+        aylis_core::PropValue::String(self.0.clone())
+    }
+    fn from_value(value: aylis_core::PropValue) -> aylis_core::Result<Self> {
+        let text = value.to_str()?.to_string();
+        if !text.trim().is_empty() && Path::from_svg(&text).is_none() {
+            return Err(aylis_core::Error::InvalidValue { property: String::new(), message: aylis_core::messages::t("use um caminho SVG (o atributo d: M10 10 L90 10 Z)") });
+        }
+        Ok(Self(text))
+    }
+}
+
+impl From<&str> for SvgPathData {
+    fn from(text: &str) -> Self {
+        Self(text.to_string())
+    }
+}
 
 /// Um caminho SVG qualquer (`data`, o atributo `d`), esticado para o controle
 /// (`keep_aspect`: sem distorcer, centralizado). Figuras abertas só levam o traço.
@@ -372,8 +402,8 @@ pub struct PathShape {
     /// A espessura do traço, em pontos; 0: sem traço.
     pub stroke_width: f32,
     /// O caminho no formato SVG (o atributo `d`: `M12 21 C... Z`), esticado para o controle;
-    /// com `Z` a figura é fechada e leva preenchimento.
-    pub data: String,
+    /// com `Z` a figura é fechada e leva preenchimento. O que não é caminho é recusado.
+    pub data: SvgPathData,
     /// Estica sem distorcer, centralizado; desligado, ocupa a largura e a altura do controle.
     pub keep_aspect: bool,
 }
@@ -394,7 +424,7 @@ impl Default for PathShape {
 
 impl PathShape {
     fn path(&self, r: RectF) -> Path {
-        let Some(source) = Path::from_svg(&self.data) else { return Path::new() };
+        let Some(source) = Path::from_svg(&self.data.0) else { return Path::new() };
         let b = source.bounds();
         if b.width <= 0.0 && b.height <= 0.0 {
             return source;
@@ -411,8 +441,8 @@ impl PathShape {
 
     /// Fechada se alguma figura do caminho fecha (`Z`).
     fn closed(&self) -> bool {
-        self.data.contains(['Z', 'z'])
+        self.data.0.contains(['Z', 'z'])
     }
 }
 
-shape!(PathShape, "Path", closed: |s: &PathShape| s.closed(), { data: String => "Appearance", keep_aspect: bool => "Appearance" });
+shape!(PathShape, "Path", closed: |s: &PathShape| s.closed(), { data: SvgPathData => "Appearance", keep_aspect: bool => "Appearance" });

@@ -2,7 +2,7 @@
 
 ![DataNavigator](img/DataNavigator.png)
 
-Navegador: primeiro, anterior, próximo, último, incluir, excluir, editar, gravar e cancelar. Os botões se habilitam conforme o estado do dataset. Erros (por exemplo um campo obrigatório no `post`) disparam `on_error`.
+Navegador: primeiro, anterior, próximo, último, incluir, excluir, editar, gravar e cancelar. Os botões se habilitam conforme o estado do dataset. Erros (por exemplo um campo obrigatório no `post`) disparam `on_error`. Como o `TDBNavigator`, nasce sem o foco: clicar num botão deixa o foco no campo que está sendo editado. Com `can_focus` e `tab_stop` ligados, o Tab chega nele, as setas escolhem o botão e Enter ou Espaço o aciona.
 
 **Paleta:** Data Controls · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
@@ -104,6 +104,12 @@ impl FrmDataNavigatorGuard {
 
 ## Propriedades
 
+### Comportamento
+
+| Propriedade | No Object Inspector | Tipo | O que faz |
+|---|---|---|---|
+| `confirm_delete` | Confirmar exclusão | lógico | O "Excluir" pergunta antes (ligado por padrão). O `press`(Self::press) chamado por código não pergunta. |
+
 ### Dados
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
@@ -130,7 +136,24 @@ E o handler, um método do form (`self.DataNavigator1` já é um `DataNavigator`
 ```rust
 impl FrmPrincipal {
     pub fn data_navigator1_before_action(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let _ = &self.DataNavigator1;
+        let atual = self.DataNavigator1.confirm_delete(ui);
+        self.DataNavigator1.set_confirm_delete(ui, !atual);
     }
 }
 ```
+
+## Mais sobre o DataNavigator
+
+### Excluir pergunta antes, e o teclado
+
+O botão Excluir pergunta antes ("Excluir o registro atual?"); com `confirm_delete` desligado, exclui direto. O `before_action` vem antes da pergunta.
+O `press` chamado por código não pergunta.
+
+Como o `TDBNavigator`, o navegador nasce sem o foco: clicar num botão deixa o foco no campo que
+está sendo editado (o Gravar grava o que foi digitado). Com `can_focus` e `tab_stop` ligados, o
+Tab chega nele, as setas (ou Home e End) escolhem o botão e Enter ou Espaço o aciona. Apertar num botão e soltar em outro não aciona nenhum. Para leitores de tela,
+cada botão aparece com o nome ("Primeiro", "Próximo", "Excluir"...) e desligado quando não se
+aplica ao registro atual.
+
+Com o `DataSource` desligado (`enabled = false`), todos os botões se desligam, e os controles
+ligados ficam sem dados até ele voltar.

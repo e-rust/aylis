@@ -33,7 +33,11 @@ pub type SnackAction = Box<dyn FnMut(&mut Ui)>;
 
 /// Aviso no rodapé com uma ação opcional (o `v-snackbar`): "Item apagado · DESFAZER".
 /// Aparece com `active` (ou [`Snackbar::show`]) e some sozinho depois de `timeout` ms
-/// (0 = fica). `on_action` no clique da ação; `on_close` quando cada mensagem some.
+/// (0 = fica); mostrar de novo (o `show`, o `active` ou o `text` com o aviso na tela) recomeça o
+/// prazo. `on_action` no clique da ação; `on_close` quando cada mensagem some.
+///
+/// Teclado: com a ação, o aviso entra no Tab (sem tomar o foco de quem digita); Enter ou Espaço
+/// acionam, Esc fecha. Pelo nome, nas outras linguagens: `show(texto)` e `enqueue(texto, ação)`.
 ///
 /// Fila (o `v-snackbar-queue`): [`Snackbar::enqueue`] com uma mensagem já na tela deixa
 /// a nova esperando; ela aparece quando a atual some. Para um aviso rápido sem colocar o
@@ -53,6 +57,10 @@ pub struct Snackbar {
     current: Option<SnackAction>,
     /// Criado por [`snackbar`]: sai do form quando a fila acaba.
     transient: bool,
+    /// Mostrado de novo: o prazo recomeça (o núcleo pergunta no `timer_take_restart`).
+    restart: bool,
+    /// A ação foi apertada: vale se soltar nela.
+    pressed: bool,
 }
 
 impl Default for Snackbar {
@@ -69,6 +77,8 @@ impl Default for Snackbar {
             queue: Default::default(),
             current: None,
             transient: false,
+            restart: false,
+            pressed: false,
         }
     }
 }
@@ -77,7 +87,40 @@ impl Snackbar {
     /// Mostra com outro texto (e reinicia o tempo).
     pub fn show(&mut self, text: impl Into<String>) {
         self.text = text.into();
+        self.shown();
+    }
+
+    /// Ligou (ou foi mostrado de novo): o prazo recomeça, e o Tab alcança a ação.
+    fn shown(&mut self) {
         self.active = true;
+        self.restart = true;
+        self.sync_focus();
+    }
+
+    /// No Tab só enquanto há uma ação na tela.
+    fn sync_focus(&mut self) {
+        let can = self.active && !self.action.is_empty();
+        self.base.set_can_focus(can);
+    }
+
+    /// O `active` e o `text` pelo código (o JSON, o protocolo): ligar ou trocar o texto com o
+    /// aviso na tela recomeça o prazo.
+    fn after_set(&mut self, name: &str) {
+        match name {
+            "active" if self.active => self.shown(),
+            "text" if self.active => self.restart = true,
+            "active" | "action" => self.sync_focus(),
+            _ => {}
+        }
+    }
+
+    /// Aciona a ação da mensagem de agora (o clique, Enter ou Espaço).
+    fn run_action(&mut self, ctx: &mut EventCtx<'_>) {
+        if let Some(mut run) = self.current.take() {
+            run(ctx.ui);
+        }
+        ctx.fire("on_action", EventArgs::None);
+        self.close(ctx);
     }
 
     /// Mostra agora ou, se já há uma mensagem na tela, põe na fila. `on_action` roda no
@@ -90,7 +133,7 @@ impl Snackbar {
             self.text = text;
             self.action = action;
             self.current = on_action;
-            self.active = true;
+            self.shown();
         }
     }
 
@@ -110,10 +153,22 @@ impl Snackbar {
                 self.text = text;
                 self.action = action;
                 self.current = on_action;
+                self.sync_focus();
             }
             None => {
                 self.active = false;
                 self.current = None;
+                self.sync_focus();
+                // Fechou com o foco nele: o foco volta ao form (o Tab segue de lá). Depois do
+                // evento, fora do componente.
+                let (id, root) = (ctx.id, ctx.ui.root_of(ctx.id));
+                if ctx.ui.focused(root) == Some(id) {
+                    ctx.ui.poster().post(move |ui| {
+                        if ui.focused(root) == Some(id) {
+                            ui.clear_focus(root);
+                        }
+                    });
+                }
                 if self.transient {
                     let id = ctx.id;
                     ctx.ui.poster().post(move |ui| {
@@ -142,7 +197,41 @@ impl Component for Snackbar {
         action: String => "Appearance",
         timeout: u32 as Duration => "Behavior",
         active: bool => "Behavior";
-        events: on_action: (), on_close: ()
+        events: on_action: (), on_close: ();
+        on_set: after_set
+    }
+
+    fn methods(&self) -> &'static [aylis_core::MethodInfo] {
+        use aylis_core::{MethodInfo, PropKind};
+        const METHODS: &[MethodInfo] = &[
+            MethodInfo::new("show", &[PropKind::String], None).params(&["text"]),
+            MethodInfo::new("enqueue", &[PropKind::String, PropKind::String], None).params(&["text", "action"]),
+        ];
+        METHODS
+    }
+
+    fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[aylis_core::PropValue]) -> Result<aylis_core::PropValue, String> {
+        let text = |i: usize| args.get(i).and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+        match method {
+            "show" => self.show(text(0)),
+            "enqueue" => self.enqueue(text(0), text(1), None),
+            _ => return Err(format!("Snackbar não tem o método '{method}'")),
+        }
+        // O núcleo sincroniza o timer depois do método (aqui o componente está fora do `Ui`).
+        ctx.repaint();
+        Ok(aylis_core::PropValue::Null)
+    }
+
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        if !self.active {
+            return;
+        }
+        match event.key {
+            Key::Enter | Key::Space if !self.action.is_empty() => self.run_action(ctx),
+            Key::Escape => self.close(ctx),
+            _ => return,
+        }
+        ctx.set_handled();
     }
 
     /// Inativo, não aparece e deixa o clique passar para o que está embaixo (antes, o retângulo
@@ -152,14 +241,19 @@ impl Component for Snackbar {
         self.active
     }
 
+    fn pointer_down(&mut self, _ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        self.pressed = self.active && !self.action.is_empty() && self.action_rect.get().contains(event.position);
+    }
+
+    // A ação vale se apertou e soltou nela.
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
-        if self.active && !self.action.is_empty() && self.action_rect.get().contains(event.position) {
-            if let Some(mut run) = self.current.take() {
-                run(ctx.ui);
-            }
-            ctx.fire("on_action", EventArgs::None);
-            self.close(ctx);
+        if std::mem::take(&mut self.pressed) && self.active && !self.action.is_empty() && self.action_rect.get().contains(event.position) {
+            self.run_action(ctx);
         }
+    }
+
+    fn pointer_cancel(&mut self, _ctx: &mut EventCtx<'_>) {
+        self.pressed = false;
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
@@ -167,21 +261,25 @@ impl Component for Snackbar {
             return;
         }
         let r = ctx.rect;
-        // Fundo escuro no tema claro e claro no escuro (o "inverse surface" do Material).
-        let (bg, fg) = if ctx.theme.dark { (Color::rgb(0xE6, 0xE1, 0xE5), Color::rgb(0x31, 0x30, 0x33)) } else { (Color::rgb(0x31, 0x30, 0x33), Color::rgb(0xF4, 0xEF, 0xF4)) };
+        // O "inverse surface" do Material: o fundo na cor do texto do tema e o texto na da
+        // superfície (escuro no tema claro, claro no escuro); o tema pode trocar pelos tokens.
+        let token = |name: &str, fallback: &str| ctx.theme.colors.get(name).copied().unwrap_or_else(|| ctx.theme.color(fallback));
+        let (bg, fg) = (token("inverse_surface", "text"), token("on_inverse_surface", "surface"));
         canvas.draw_shadow(r, 6.0, &aylis_core::Shadow::new(Color::rgba(0, 0, 0, 60), 12.0, 0.0, 4.0));
         canvas.fill_rect(r, 6.0, &Brush::Solid(bg));
+        if ctx.state.focused {
+            canvas.stroke_rect(r.inflate(2.0), 8.0, &Stroke::new(ctx.theme.color("primary"), 2.0));
+        }
         let mut t = ctx.text_style();
         t.color = fg;
+        // O texto longo quebra em até duas linhas e termina em "…" (antes cortava no meio).
+        t.wrap = true;
+        t.trimming = aylis_core::Trimming::Word;
         let mut right = r.right() - 16.0;
         if !self.action.is_empty() {
             let mut a = t.clone();
             // A cor de destaque "invertida": escura sobre o fundo claro do tema escuro.
-            a.color = if ctx.theme.dark {
-                ctx.theme.color("primary").lerp(Color::BLACK, 0.5)
-            } else {
-                ctx.theme.colors.get("primary_inverse").copied().unwrap_or(Color::rgb(0xD0, 0xBC, 0xFF))
-            };
+            a.color = ctx.theme.colors.get("primary_inverse").copied().unwrap_or_else(|| ctx.theme.color("primary").lerp(bg, 0.45).lerp(fg, 0.25));
             a.font.weight = FontWeight::SemiBold;
             let label = ctx.ui.tr(&self.action).to_uppercase();
             let w = canvas.measure_text(&label, &a).width + 16.0;
@@ -203,6 +301,10 @@ impl aylis_core::Timed for Snackbar {
     fn timer(&mut self, ctx: &mut EventCtx<'_>) {
         self.close(ctx);
     }
+
+    fn timer_take_restart(&mut self) -> bool {
+        std::mem::take(&mut self.restart)
+    }
 }
 
 /// Mostra um snackbar no rodapé do form da frente, sem colocar o componente no form: some
@@ -222,6 +324,8 @@ pub fn snackbar(ui: &mut Ui, text: &str, action: &str, on_action: impl FnMut(&mu
     let mut bar = Snackbar { transient: true, ..Default::default() };
     bar.enqueue(text, action, Some(Box::new(on_action)));
     bar.base.set_rect((w - width) / 2.0, h - 48.0 - 24.0, width, 48.0);
+    // Preso ao rodapé e centrado: acompanha o form redimensionado.
+    bar.base.set_anchors(aylis_core::Anchors::BOTTOM);
     Some(ui.add(bar, form))
 }
 
@@ -256,6 +360,9 @@ struct ToastEntry {
     kind: ToastKind,
     born: f64,
     expires: f64,
+    /// O prazo pedido, em segundos (`INFINITY`: fica até o clique). Corre desde o `show` (com a
+    /// pilha escondida também); o aviso que espera lugar na pilha tem o prazo adiado até entrar.
+    ttl: f64,
     /// Fechado (pelo clique ou pelo prazo): sai com a animação e depois some.
     leaving: Option<f64>,
 }
@@ -264,6 +371,10 @@ struct ToastEntry {
 /// "toast"): título, mensagem e a cor do tipo. Cada um some no prazo (ou no clique); um aviso
 /// com o mesmo título de um que está na tela só renova o prazo dele. Entra deslizando e
 /// esmaecendo.
+///
+/// O prazo 0 deixa o aviso até o clique (como o `timeout` 0 do `Snackbar`). Os que não cabem na
+/// altura da pilha esperam, sem perder o prazo, e entram quando abre lugar. Teclado: com avisos na
+/// tela, a pilha entra no Tab; ↑/↓ escolhem o aviso e Enter, Delete ou Esc fecham.
 ///
 /// Pode ir no form pelo designer, onde o app quiser (abaixo da barra própria, num canto): o
 /// [`notify`] usa a pilha que achar no form. Sem ela, o `notify` cria uma no canto de cima à
@@ -278,13 +389,17 @@ pub struct ToastStack {
     /// Onde cada cartão foi desenhado (o clique só vale neles; fora, passa para baixo).
     cards: RefCell<Vec<(u64, RectF)>>,
     next_id: Cell<u64>,
+    /// O aviso apertado: fecha se soltar nele.
+    pressed: Option<u64>,
+    /// O aviso escolhido pelo teclado (a posição entre os que estão na tela).
+    selected: usize,
 }
 
 impl Default for ToastStack {
     fn default() -> Self {
         let mut base = ControlBase::new(380.0, 600.0);
         base.set_cursor(CursorShape::Pointer);
-        Self { base, card_width: TOAST_WIDTH, entries: RefCell::new(Vec::new()), cards: RefCell::new(Vec::new()), next_id: Cell::new(1) }
+        Self { base, card_width: TOAST_WIDTH, entries: RefCell::new(Vec::new()), cards: RefCell::new(Vec::new()), next_id: Cell::new(1), pressed: None, selected: 0 }
     }
 }
 
@@ -295,19 +410,28 @@ const TOAST_WIDTH: f32 = 380.0;
 const TOAST_GAP: f32 = 8.0;
 
 impl ToastStack {
-    /// Mostra um aviso (ou renova o de mesmo título) por `ttl_ms`. Devolve o número dele.
+    /// Mostra um aviso (ou renova o de mesmo título, com a mensagem e o tipo novos) por
+    /// `ttl_ms` (0: até o clique). Devolve o número dele.
     pub fn show(&self, now: f64, title: &str, message: &str, kind: ToastKind, ttl_ms: u32) -> u64 {
-        let expires = now + ttl_ms as f64 / 1000.0;
+        let ttl = if ttl_ms == 0 { f64::INFINITY } else { ttl_ms as f64 / 1000.0 };
         let mut entries = self.entries.borrow_mut();
         if let Some(e) = entries.iter_mut().find(|e| e.leaving.is_none() && e.title == title) {
-            e.expires = expires;
+            e.ttl = ttl;
+            e.expires = now + ttl;
             e.message = message.to_string();
+            e.kind = kind;
             return e.id;
         }
         let id = self.next_id.get();
         self.next_id.set(id + 1);
-        entries.push(ToastEntry { id, title: title.into(), message: message.into(), kind, born: now, expires, leaving: None });
+        entries.push(ToastEntry { id, title: title.into(), message: message.into(), kind, born: now, expires: now + ttl, ttl, leaving: None });
         id
+    }
+
+    /// Quantos avisos estão na tela em `now` (sem os que estão saindo nem os vencidos, mesmo
+    /// com a pilha escondida, que não pinta).
+    pub fn count_at(&self, now: f64) -> usize {
+        self.entries.borrow().iter().filter(|e| e.leaving.is_none() && now < e.expires).count()
     }
 
     /// Fecha um aviso (com a animação de saída).
@@ -348,7 +472,7 @@ impl Component for ToastStack {
     leaf_control!("ToastStack");
 
     properties! {
-        card_width: f32 => "Appearance";
+        card_width: f32 [min(0.0), max(10000.0)] => "Appearance";
         events: on_dismiss: i64
     }
 
@@ -376,20 +500,26 @@ impl Component for ToastStack {
                     Some(name) => ToastKind::from_name(name).ok_or_else(|| format!("tipo de aviso '{name}' inválido (use {})", ToastKind::NAMES.join(", ")))?,
                     None => ToastKind::Info,
                 };
-                let ttl = int(3).unwrap_or(4000).clamp(0, u32::MAX as i64) as u32;
+                let ttl = int(3).unwrap_or(4000);
+                if ttl < 0 {
+                    return Err(format!("prazo do aviso negativo ({ttl} ms): use 0 para ficar até o clique"));
+                }
+                let ttl = ttl.min(u32::MAX as i64) as u32;
                 PropValue::Int(self.show(now, &text(0), &text(1), kind, ttl) as i64)
             }
             "dismiss" => {
                 self.dismiss(now, int(0).unwrap_or(0).max(0) as u64);
                 PropValue::Null
             }
-            "count" => PropValue::Int(self.count() as i64),
+            "count" => PropValue::Int(self.count_at(now) as i64),
             "clear" => {
                 self.clear(now);
                 PropValue::Null
             }
             _ => return Err(format!("ToastStack não tem o método '{method}'")),
         };
+        // No Tab só com avisos na tela.
+        self.base.set_can_focus(self.count_at(now) > 0);
         ctx.repaint();
         Ok(result)
     }
@@ -398,31 +528,60 @@ impl Component for ToastStack {
         self.cards.borrow().iter().any(|(_, r)| r.contains(local))
     }
 
-    fn pointer_down(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
-        let hit = self.cards.borrow().iter().find(|(_, r)| r.contains(event.position)).map(|(id, _)| *id);
-        if let Some(id) = hit {
-            self.dismiss(ctx.ui.time(), id);
-            ctx.fire("on_dismiss", EventArgs::Value((id as i64).into()));
-            ctx.repaint();
+    fn pointer_down(&mut self, _ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        self.pressed = self.card_at(event.position);
+    }
+
+    // Fecha o aviso apertado e solto nele (o que já está saindo não fecha de novo).
+    fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        if let Some(id) = self.pressed.take().filter(|id| self.card_at(event.position) == Some(*id)) {
+            self.close_by_user(ctx, id);
         }
+    }
+
+    fn pointer_cancel(&mut self, _ctx: &mut EventCtx<'_>) {
+        self.pressed = None;
+    }
+
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        let live: Vec<u64> = self.cards.borrow().iter().map(|(id, _)| *id).filter(|id| self.entries.borrow().iter().any(|e| e.id == *id && e.leaving.is_none())).collect();
+        if live.is_empty() {
+            return;
+        }
+        self.selected = self.selected.min(live.len() - 1);
+        match event.key {
+            Key::Up => self.selected = self.selected.saturating_sub(1),
+            Key::Down => self.selected = (self.selected + 1).min(live.len() - 1),
+            Key::Enter | Key::Delete | Key::Escape => {
+                let id = live[self.selected];
+                self.close_by_user(ctx, id);
+            }
+            _ => return,
+        }
+        ctx.repaint();
+        ctx.set_handled();
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
         let now = ctx.time;
         let r = ctx.rect;
-        // O prazo vencido vira saída; a saída acabada sai da lista.
+        // O prazo vencido vira saída (que começa no vencimento: a pilha escondida que reaparece
+        // não mostra o vencido); a saída acabada sai da lista.
         {
             let mut entries = self.entries.borrow_mut();
             for e in entries.iter_mut().filter(|e| e.leaving.is_none() && now >= e.expires) {
-                e.leaving = Some(now);
+                e.leaving = Some(e.expires);
             }
             entries.retain(|e| e.leaving.is_none_or(|t| now - t < TOAST_FADE));
         }
-        let entries = self.entries.borrow();
+        let mut entries = self.entries.borrow_mut();
         let mut cards = Vec::new();
         let mut y = r.y;
         let mut next_wake = f64::INFINITY;
-        for e in entries.iter() {
+        let live: Vec<u64> = self.cards.borrow().iter().map(|(id, _)| *id).filter(|id| entries.iter().any(|e| e.id == *id && e.leaving.is_none())).collect();
+        let selected = ctx.state.focused.then(|| live.get(self.selected.min(live.len().saturating_sub(1))).copied()).flatten();
+        let mut waiting = false;
+        for e in entries.iter_mut() {
             let (fill, border, text, text2) = Self::colors(ctx, e.kind);
             let mut title = ctx.text_style();
             title.font.weight = FontWeight::SemiBold;
@@ -442,6 +601,16 @@ impl Component for ToastStack {
             let bh = lines(bw) * body.font.size * 1.4;
             let h = 20.0 + th + bh + if th > 0.0 && bh > 0.0 { 2.0 } else { 0.0 };
             let w = text_w + 28.0;
+            // Não cabe na pilha: espera (com o prazo adiado e a entrada recomeçando) até abrir
+            // lugar; os de baixo também (antes, passavam da pilha).
+            if waiting || (y + h > r.bottom() && y > r.y) {
+                waiting = true;
+                if e.leaving.is_none() {
+                    e.born = now;
+                    e.expires = now + e.ttl;
+                }
+                continue;
+            }
             // Entrada: desce 12 px e aparece; saída: some.
             let k = match e.leaving {
                 Some(t) => 1.0 - ((now - t) / TOAST_FADE).clamp(0.0, 1.0),
@@ -457,6 +626,9 @@ impl Component for ToastStack {
             canvas.draw_shadow(card, 8.0, &aylis_core::Shadow { color: Color::rgb(0, 0, 0).with_opacity(0.35), blur: 24.0, offset: PointF::new(0.0, 8.0), spread: 0.0 });
             canvas.fill_rect(card, 8.0, &Brush::Solid(fill));
             canvas.stroke_rect(card.inflate(-0.5), 8.0, &Stroke::new(border, 1.0));
+            if selected == Some(e.id) {
+                canvas.stroke_rect(card.inflate(2.0), 10.0, &Stroke::new(ctx.theme.color("primary"), 2.0));
+            }
             let mut ty = card.y + 10.0;
             if th > 0.0 {
                 canvas.draw_text(&e.title, RectF::new(card.x + 14.0, ty, text_w, th), &title);
@@ -474,6 +646,23 @@ impl Component for ToastStack {
         if next_wake.is_finite() {
             ctx.request_frame_at(next_wake);
         }
+    }
+}
+
+impl ToastStack {
+    /// O aviso (na tela, sem os que estão saindo) no ponto `p` (local).
+    fn card_at(&self, p: PointF) -> Option<u64> {
+        let leaving: Vec<u64> = self.entries.borrow().iter().filter(|e| e.leaving.is_some()).map(|e| e.id).collect();
+        self.cards.borrow().iter().find(|(id, r)| r.contains(p) && !leaving.contains(id)).map(|(id, _)| *id)
+    }
+
+    /// O usuário fechou um aviso (o clique ou o teclado): sai e avisa o `on_dismiss`, uma vez.
+    fn close_by_user(&mut self, ctx: &mut EventCtx<'_>, id: u64) {
+        let now = ctx.ui.time();
+        self.dismiss(now, id);
+        self.base.set_can_focus(self.count_at(now) > 0);
+        ctx.fire("on_dismiss", EventArgs::Value((id as i64).into()));
+        ctx.repaint();
     }
 }
 
@@ -503,8 +692,9 @@ pub fn notify(ui: &mut Ui, title: &str, message: &str, kind: ToastKind, ttl_ms: 
         }
     };
     let now = ui.time();
-    if let Some(stack) = ui.get::<ToastStack>(id) {
+    if let Some(stack) = ui.get_mut::<ToastStack>(id) {
         stack.show(now, title, message, kind, ttl_ms);
+        stack.base.set_can_focus(true);
     }
     ui.request_repaint();
     Some(id)
@@ -660,8 +850,12 @@ impl Component for SkeletonLoader {
 /// (`show_value`), ou girando sem fim com `indeterminate`.
 pub struct ProgressCircle {
     pub base: ControlBase,
-    /// O progresso, de 0 a 100.
+    /// O progresso, entre `min` e `max` (de fábrica, de 0 a 100).
     pub value: f32,
+    /// O valor do anel vazio.
+    pub min: f32,
+    /// O valor do anel cheio.
+    pub max: f32,
     /// Gira sem fim, sem valor (quando não se sabe quanto falta).
     pub indeterminate: bool,
     /// A espessura do anel, em pontos.
@@ -674,14 +868,28 @@ impl Default for ProgressCircle {
     fn default() -> Self {
         let mut base = ControlBase::new(56.0, 56.0);
         base.set_hit_test(false);
-        Self { base, value: 65.0, indeterminate: false, thickness: 5.0, show_value: true }
+        Self { base, value: 65.0, min: 0.0, max: 100.0, indeterminate: false, thickness: 5.0, show_value: true }
+    }
+}
+
+impl ProgressCircle {
+    /// O valor lido e pintado: entre `min` e `max`. Grava-se o pedido e corta-se aqui, como no
+    /// TrackBar: `value` e depois `max` dá o mesmo que `max` e depois `value`.
+    pub fn current(&self) -> f32 {
+        aylis_core::clamp_f32(self.value, self.min.min(self.max), self.min.max(self.max))
+    }
+
+    /// Fração preenchida, de 0 a 1 (`min == max`: vazio).
+    pub fn fraction(&self) -> f32 {
+        let span = self.max - self.min;
+        if span.abs() > f32::EPSILON { ((self.current() - self.min) / span).clamp(0.0, 1.0) } else { 0.0 }
     }
 }
 
 impl Component for ProgressCircle {
     // O valor só muda a pintura: não refaz o layout da tela.
     fn paint_only_property(&self, name: &str) -> bool {
-        matches!(name, "value")
+        matches!(name, "value" | "min" | "max")
     }
 
     leaf_control!("ProgressCircle");
@@ -692,7 +900,9 @@ impl Component for ProgressCircle {
     }
 
     properties! {
-        value: f32 => "Data",
+        value: f32 [read(current)] => "Data",
+        min: f32 => "Data",
+        max: f32 => "Data",
         indeterminate: bool => "Appearance",
         thickness: f32 => "Appearance",
         show_value: bool => "Appearance",
@@ -710,7 +920,7 @@ impl Component for ProgressCircle {
             let t = ctx.time as f32;
             ((t * 300.0) % 360.0, 40.0 + 220.0 * (0.5 + 0.5 * (t * 2.2).sin()))
         } else {
-            (-90.0, 360.0 * (self.value / 100.0).clamp(0.0, 1.0))
+            (-90.0, 360.0 * self.fraction())
         };
         if sweep > 0.1 {
             let mut arc = Path::new();
@@ -723,7 +933,8 @@ impl Component for ProgressCircle {
             let mut t = ctx.text_style();
             t.h_align = TextAlign::Center;
             t.font.size = (side * 0.26).max(9.0);
-            canvas.draw_text(&format!("{:.0}", self.value.clamp(0.0, 100.0)), RectF::new(0.0, 0.0, ctx.rect.width, ctx.rect.height), &t);
+            // O número do meio é a porcentagem (com `min` 0 e `max` 100, o próprio valor).
+            canvas.draw_text(&format!("{:.0}", self.fraction() * 100.0), RectF::new(0.0, 0.0, ctx.rect.width, ctx.rect.height), &t);
         }
     }
 }
@@ -734,6 +945,10 @@ impl Component for ProgressCircle {
 
 /// Tela vazia (o `v-empty-state`): ícone grande, título, texto e um botão de ação
 /// (`on_action`). "Nenhum resultado", "Sem conexão", "Comece criando um item".
+///
+/// Pequeno, o ícone encolhe (ou sai) e o texto é cortado, mas o botão fica sempre dentro do
+/// controle. O botão dispara apertado e solto nele; pelo teclado, com botão, o controle entra no
+/// Tab e Enter ou Espaço acionam.
 pub struct EmptyState {
     pub base: ControlBase,
     /// O ícone grande do topo (nome do ícone); vazio: sem ícone.
@@ -745,6 +960,8 @@ pub struct EmptyState {
     /// O texto do botão de ação (`on_action`); vazio: sem botão.
     pub action: String,
     action_rect: Cell<RectF>,
+    /// O botão foi apertado: aciona se soltar nele.
+    pressed: bool,
 }
 
 impl Default for EmptyState {
@@ -758,7 +975,21 @@ impl Default for EmptyState {
             // põe o texto dele.
             action: String::new(),
             action_rect: Cell::new(RectF::default()),
+            pressed: false,
         }
+    }
+}
+
+impl EmptyState {
+    /// No Tab só com o botão.
+    fn after_set(&mut self, name: &str) {
+        if name == "action" {
+            self.base.set_can_focus(!self.action.is_empty());
+        }
+    }
+
+    fn on_button(&self, p: PointF) -> bool {
+        !self.action.is_empty() && self.action_rect.get().contains(p)
     }
 }
 
@@ -770,51 +1001,94 @@ impl Component for EmptyState {
         title: String => "Appearance",
         text: String => "Appearance",
         action: String => "Appearance";
-        events: on_action: ()
+        events: on_action: ();
+        on_set: after_set
+    }
+
+    fn pointer_down(&mut self, _ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        self.pressed = event.button == aylis_core::PointerButton::Primary && self.on_button(event.position);
     }
 
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
-        if !self.action.is_empty() && self.action_rect.get().contains(event.position) {
+        if std::mem::take(&mut self.pressed) && self.on_button(event.position) {
             ctx.fire("on_action", EventArgs::None);
+        }
+    }
+
+    fn pointer_cancel(&mut self, _ctx: &mut EventCtx<'_>) {
+        self.pressed = false;
+    }
+
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        if !self.action.is_empty() && matches!(event.key, Key::Enter | Key::Space) {
+            ctx.fire("on_action", EventArgs::None);
+            ctx.set_handled();
         }
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
         let r = ctx.rect;
         let muted = ctx.theme.color("text_muted");
-        let mut y = r.y + (r.height - 220.0).max(0.0) / 2.0;
-        if !self.icon.is_empty() {
-            let side = 64.0;
-            canvas.fill_ellipse(RectF::new(r.x + (r.width - side - 24.0) / 2.0, y, side + 24.0, side + 24.0), &Brush::Solid(ctx.theme.color("surface_2")));
-            ctx.draw_icon(canvas, &self.icon, RectF::new(r.x + (r.width - side) / 2.0 + 0.0, y + 12.0, side, side), muted);
-            y += side + 36.0;
-        }
         let mut t = ctx.text_style();
         t.h_align = TextAlign::Center;
         t.font.size += 4.0;
         t.font.weight = FontWeight::SemiBold;
         t.wrap = true;
-        // O título e o texto quebram na largura e descem o que vem embaixo (antes, caixas de
-        // altura fixa cortavam o texto longo); o mínimo é a altura de antes.
-        let title_h = canvas.measure_text_wrapped(&self.title, &t, r.width).height.ceil().max(26.0);
-        canvas.draw_text(&self.title, RectF::new(r.x, y, r.width, title_h), &t);
-        y += title_h + 4.0;
         let mut b = ctx.text_style();
         b.h_align = TextAlign::Center;
         b.color = muted;
         b.wrap = true;
+        b.trimming = aylis_core::Trimming::Word;
         let text_w = r.width - 32.0;
-        let text_h = canvas.measure_text_wrapped(&self.text, &b, text_w.max(1.0)).height.ceil().max(40.0);
-        canvas.draw_text(&self.text, RectF::new(r.x + 16.0, y, text_w, text_h), &b);
+        // O título e o texto quebram na largura e descem o que vem embaixo (antes, caixas de
+        // altura fixa cortavam o texto longo); o mínimo é a altura de antes.
+        let title_h = canvas.measure_text_wrapped(&self.title, &t, r.width).height.ceil().max(26.0);
+        let mut text_h = canvas.measure_text_wrapped(&self.text, &b, text_w.max(1.0)).height.ceil().max(40.0);
+        let button_h = if self.action.is_empty() { 0.0 } else { 36.0 };
+        let mut side = if self.icon.is_empty() { 0.0 } else { 64.0 };
+        let height = |side: f32, text_h: f32| if side > 0.0 { side + 36.0 } else { 0.0 } + title_h + 4.0 + text_h + 8.0 + button_h;
+        // Não cabe: o ícone encolhe (abaixo de 20 px, sai) e depois o texto é cortado; o botão
+        // fica sempre dentro (antes, num controle pequeno, ia para fora e não dava para clicar).
+        if height(side, text_h) > r.height && side > 0.0 {
+            side = (r.height - height(0.0, text_h) - 36.0).min(64.0);
+            if side < 20.0 {
+                side = 0.0;
+            }
+        }
+        if height(side, text_h) > r.height {
+            text_h = (text_h - (height(side, text_h) - r.height)).max(0.0);
+        }
+        let mut y = r.y + (r.height - 220.0).max(0.0) / 2.0;
+        if y + height(side, text_h) > r.bottom() {
+            y = r.y + (r.height - height(side, text_h)).max(0.0) / 2.0;
+        }
+        canvas.save();
+        canvas.clip_rect(r);
+        if side > 0.0 {
+            let ring = side * 24.0 / 64.0;
+            canvas.fill_ellipse(RectF::new(r.x + (r.width - side - ring) / 2.0, y, side + ring, side + ring), &Brush::Solid(ctx.theme.color("surface_2")));
+            ctx.draw_icon(canvas, &self.icon, RectF::new(r.x + (r.width - side) / 2.0, y + ring / 2.0, side, side), muted);
+            y += side + 36.0;
+        }
+        canvas.draw_text(&self.title, RectF::new(r.x, y, r.width, title_h), &t);
+        y += title_h + 4.0;
+        if text_h > 0.0 {
+            canvas.draw_text(&self.text, RectF::new(r.x + 16.0, y, text_w, text_h), &b);
+        }
         y += text_h + 8.0;
+        canvas.restore();
         if !self.action.is_empty() {
             let mut a = ctx.text_style();
             a.h_align = TextAlign::Center;
             a.color = ctx.theme.color("on_primary");
-            let w = canvas.measure_text(&self.action, &a).width + 32.0;
-            let ar = RectF::new(r.x + (r.width - w) / 2.0, y, w, 36.0);
+            a.trimming = aylis_core::Trimming::Character;
+            let w = (canvas.measure_text(&self.action, &a).width + 32.0).min(r.width - 8.0).max(0.0);
+            let ar = RectF::new(r.x + (r.width - w) / 2.0, y.min(r.bottom() - 36.0).max(r.y), w, 36.0);
             canvas.fill_rect(ar, 18.0, &Brush::Solid(accent(ctx)));
             canvas.draw_text(&self.action, ar, &a);
+            if ctx.state.focused {
+                canvas.stroke_rect(ar.inflate(3.0), 21.0, &Stroke::new(accent(ctx), 2.0));
+            }
             self.action_rect.set(ar);
         }
     }
@@ -825,27 +1099,36 @@ impl Component for EmptyState {
 // ===========================================================================
 
 /// Paginação (o `v-pagination`): `page` de 1 a `length`, com no máximo `total_visible`
-/// botões (o resto vira "…"). `on_change` com a página nova.
+/// botões (o resto vira "…"; abaixo de 5, valem 5: a primeira, a última, a atual e as duas
+/// reticências). `on_change` com a página nova. ←/→ andam uma página, Home/End vão à primeira e à
+/// última.
 pub struct Pagination {
     pub base: ControlBase,
     /// A página atual, de 1 a `length`.
     pub page: i64,
     /// Quantas páginas há.
     pub length: i64,
-    /// Quantos botões de página aparecem no máximo; o resto vira "…".
+    /// Quantos botões de página aparecem no máximo (no mínimo 5); o resto vira "…".
     pub total_visible: u32,
     buttons: RefCell<Vec<(RectF, i64)>>,
+    /// A página do botão apertado: vale se soltar nele.
+    pressed: Option<i64>,
 }
 
 impl Default for Pagination {
     fn default() -> Self {
         let mut base = ControlBase::new(360.0, 36.0);
         base.set_can_focus(true).set_cursor(CursorShape::Pointer);
-        Self { base, page: 1, length: 10, total_visible: 7, buttons: RefCell::new(Vec::new()) }
+        Self { base, page: 1, length: 10, total_visible: 7, buttons: RefCell::new(Vec::new()), pressed: None }
     }
 }
 
 impl Pagination {
+    /// A página lida e pintada: de 1 a `length` (o código pode ter gravado fora).
+    fn current_page(&self) -> i64 {
+        self.page.clamp(1, self.length.max(1))
+    }
+
     /// Os números mostrados (0 = "…").
     pub fn visible_pages(&self) -> Vec<i64> {
         let (n, p) = (self.length.max(1), self.page.clamp(1, self.length.max(1)));
@@ -884,26 +1167,39 @@ impl Pagination {
 }
 
 impl Component for Pagination {
+    fn accessible_items(&self) -> Option<&dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
+    fn accessible_items_mut(&mut self) -> Option<&mut dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
     leaf_control!("Pagination");
 
     properties! {
-        page: i64 => "Data",
-        length: i64 => "Data",
-        total_visible: u32 => "Appearance";
+        page: i64 [min(1.0), read(current_page)] => "Data",
+        length: i64 [min(0.0), max(1e9)] => "Data",
+        total_visible: u32 [min(1.0), max(100.0)] => "Appearance";
         events: on_change: i64
     }
 
+    fn pointer_down(&mut self, _ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        self.pressed = self.buttons.borrow().iter().find(|(r, _)| r.contains(event.position)).map(|(_, p)| *p);
+    }
+
+    // Vai para a página do botão apertado e solto nele.
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         let hit = self.buttons.borrow().iter().find(|(r, _)| r.contains(event.position)).map(|(_, p)| *p);
-        if let Some(p) = hit {
+        if let Some(p) = hit.filter(|p| self.pressed.take() == Some(*p)) {
             self.go(ctx, p);
         }
     }
 
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
         let to = match event.key {
-            Key::Left => self.page - 1,
-            Key::Right => self.page + 1,
+            Key::Left => self.current_page() - 1,
+            Key::Right => self.current_page() + 1,
             Key::Home => 1,
             Key::End => self.length,
             _ => return,
@@ -942,18 +1238,18 @@ impl Component for Pagination {
                 buttons.push((r, p));
             }
         };
-        let prev = (self.page > 1).then_some(self.page - 1);
+        let prev = (self.current_page() > 1).then_some(self.current_page() - 1);
         button(canvas, x, "", "chevron-left", prev, false);
         x += h + gap;
         for p in &pages {
             if *p == 0 {
                 button(canvas, x, "…", "", None, false);
             } else {
-                button(canvas, x, &p.to_string(), "", Some(*p), *p == self.page);
+                button(canvas, x, &p.to_string(), "", Some(*p), *p == self.current_page());
             }
             x += h + gap;
         }
-        let next = (self.page < self.length).then_some(self.page + 1);
+        let next = (self.current_page() < self.length).then_some(self.current_page() + 1);
         button(canvas, x, "", "chevron-right", next, false);
         *self.buttons.borrow_mut() = buttons;
     }
@@ -965,7 +1261,8 @@ impl Component for Pagination {
 
 /// Etapas de um processo (o `v-stepper`): `items` com os nomes, `step` a atual (0 é a
 /// primeira); as anteriores ficam com ✓. Horizontal ou `vertical`. Clicar numa etapa já
-/// feita volta para ela (`on_change`).
+/// feita volta para ela (`on_change`); com `linear` desligado, qualquer etapa pode ser escolhida.
+/// Teclado: as setas escolhem a etapa e Enter ou Espaço vão até ela.
 pub struct Stepper {
     pub base: ControlBase,
     /// Os nomes das etapas, separados por `;`.
@@ -974,24 +1271,62 @@ pub struct Stepper {
     pub step: i64,
     /// As etapas uma embaixo da outra; desligado, lado a lado.
     pub vertical: bool,
+    /// Só volta para as etapas feitas (o padrão); desligado, o clique vai a qualquer uma.
+    pub linear: bool,
     hits: RefCell<Vec<RectF>>,
+    /// A etapa escolhida pelo teclado.
+    focus: usize,
+    /// A etapa apertada: vai até ela se soltar nela.
+    pressed: Option<usize>,
 }
 
 impl Default for Stepper {
     fn default() -> Self {
         let mut base = ControlBase::new(480.0, 64.0);
-        base.set_cursor(CursorShape::Pointer);
-        Self { base, items: "Dados;Endereço;Pagamento;Confirmação".into(), step: 1, vertical: false, hits: RefCell::new(Vec::new()) }
+        base.set_cursor(CursorShape::Pointer).set_can_focus(true);
+        Self {
+            base,
+            items: "Dados;Endereço;Pagamento;Confirmação".into(),
+            step: 1,
+            vertical: false,
+            linear: true,
+            hits: RefCell::new(Vec::new()),
+            focus: 0,
+            pressed: None,
+        }
     }
 }
 
 impl Stepper {
+    /// O passo lido e pintado: de 0 a todos feitos (o código pode ter gravado fora).
+    fn current_step(&self) -> i64 {
+        self.step.clamp(0, split(&self.items).len() as i64)
+    }
+
     pub fn next(&mut self) {
-        self.step = (self.step + 1).min(split(&self.items).len() as i64);
+        self.step = (self.current_step() + 1).min(split(&self.items).len() as i64);
     }
 
     pub fn back(&mut self) {
-        self.step = (self.step - 1).max(0);
+        self.step = (self.current_step() - 1).max(0);
+    }
+
+    /// A etapa `i` pode ser escolhida pelo usuário (com `linear`, só as feitas).
+    fn can_go(&self, i: usize) -> bool {
+        (i as i64) != self.current_step() && (i < split(&self.items).len()) && (!self.linear || (i as i64) < self.current_step())
+    }
+
+    fn go(&mut self, ctx: &mut EventCtx<'_>, i: usize) {
+        if self.can_go(i) {
+            self.step = i as i64;
+            self.focus = i;
+            ctx.fire("on_change", EventArgs::Value((i as i64).into()));
+            ctx.repaint();
+        }
+    }
+
+    fn hit(&self, p: PointF) -> Option<usize> {
+        self.hits.borrow().iter().position(|r| r.contains(p))
     }
 }
 
@@ -1000,18 +1335,53 @@ impl Component for Stepper {
 
     properties! {
         items: String as List => "Data",
-        step: i64 => "Data",
-        vertical: bool => "Appearance";
+        step: i64 [min(0.0), read(current_step)] => "Data",
+        vertical: bool => "Appearance",
+        linear: bool => "Behavior";
         events: on_change: i64
     }
 
+    fn pointer_down(&mut self, _ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        self.pressed = if event.button == aylis_core::PointerButton::Primary { self.hit(event.position) } else { None };
+    }
+
+    // Vai à etapa apertada e solta nela.
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
-        let hit = self.hits.borrow().iter().position(|r| r.contains(event.position));
-        if let Some(i) = hit.map(|i| i as i64).filter(|i| *i < self.step) {
-            self.step = i;
-            ctx.fire("on_change", EventArgs::Value(i.into()));
-            ctx.repaint();
+        if let Some(i) = self.pressed.take().filter(|i| self.hit(event.position) == Some(*i)) {
+            self.go(ctx, i);
         }
+    }
+
+    fn pointer_cancel(&mut self, _ctx: &mut EventCtx<'_>) {
+        self.pressed = None;
+    }
+
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        let n = split(&self.items).len();
+        if n == 0 {
+            return;
+        }
+        self.focus = self.focus.min(n - 1);
+        let (back, forward) = if self.vertical { (Key::Up, Key::Down) } else { (Key::Left, Key::Right) };
+        match event.key {
+            k if k == back => self.focus = self.focus.saturating_sub(1),
+            k if k == forward => self.focus = (self.focus + 1).min(n - 1),
+            Key::Home => self.focus = 0,
+            Key::End => self.focus = n - 1,
+            Key::Enter | Key::Space => {
+                let i = self.focus;
+                self.go(ctx, i);
+            }
+            _ => return,
+        }
+        ctx.repaint();
+        ctx.set_handled();
+    }
+
+    // O foco chega na etapa atual.
+    fn focus_enter(&mut self, ctx: &mut EventCtx<'_>) {
+        self.focus = self.current_step().clamp(0, split(&self.items).len().saturating_sub(1) as i64) as usize;
+        ctx.repaint();
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
@@ -1028,8 +1398,11 @@ impl Component for Stepper {
         let mut t = ctx.text_style();
         let circle = |canvas: &mut dyn Canvas, c: PointF, i: usize| {
             let r = RectF::new(c.x - d / 2.0, c.y - d / 2.0, d, d);
-            let done = (i as i64) < self.step;
-            let current = i as i64 == self.step;
+            if ctx.state.focused && i == self.focus {
+                canvas.stroke_ellipse(r.inflate(3.0), &Stroke::new(color, 2.0));
+            }
+            let done = (i as i64) < self.current_step();
+            let current = i as i64 == self.current_step();
             let fill = if done || current { color } else { ctx.theme.color("surface_2") };
             canvas.fill_ellipse(r, &Brush::Solid(fill));
             let fg = if done || current { ctx.theme.color("on_primary") } else { muted };
@@ -1051,8 +1424,8 @@ impl Component for Stepper {
                     canvas.draw_line(PointF::new(c.x, c.y + d / 2.0 + 4.0), PointF::new(c.x, c.y + gap - d / 2.0 - 4.0), &Stroke::new(border, 1.0));
                 }
                 circle(canvas, c, i);
-                t.color = if i as i64 > self.step { muted } else { ctx.theme.color("text") };
-                t.font.weight = if i as i64 == self.step { FontWeight::SemiBold } else { FontWeight::Normal };
+                t.color = if i as i64 > self.current_step() { muted } else { ctx.theme.color("text") };
+                t.font.weight = if i as i64 == self.current_step() { FontWeight::SemiBold } else { FontWeight::Normal };
                 let tr = RectF::new(d + 12.0, c.y - d / 2.0, ctx.rect.width - d - 12.0, d);
                 canvas.draw_text(item, tr, &t);
                 hits.push(RectF::new(0.0, c.y - d / 2.0, ctx.rect.width, d));
@@ -1063,13 +1436,13 @@ impl Component for Stepper {
             for (i, item) in items.iter().enumerate() {
                 let c = PointF::new(w * (i as f32 + 0.5), cy);
                 if i + 1 < n {
-                    let line = if (i as i64) < self.step { color } else { border };
-                    canvas.draw_line(PointF::new(c.x + d / 2.0 + 6.0, cy), PointF::new(c.x + w - d / 2.0 - 6.0, cy), &Stroke::new(line, if (i as i64) < self.step { 2.0 } else { 1.0 }));
+                    let line = if (i as i64) < self.current_step() { color } else { border };
+                    canvas.draw_line(PointF::new(c.x + d / 2.0 + 6.0, cy), PointF::new(c.x + w - d / 2.0 - 6.0, cy), &Stroke::new(line, if (i as i64) < self.current_step() { 2.0 } else { 1.0 }));
                 }
                 circle(canvas, c, i);
                 t.h_align = TextAlign::Center;
-                t.color = if i as i64 > self.step { muted } else { ctx.theme.color("text") };
-                t.font.weight = if i as i64 == self.step { FontWeight::SemiBold } else { FontWeight::Normal };
+                t.color = if i as i64 > self.current_step() { muted } else { ctx.theme.color("text") };
+                t.font.weight = if i as i64 == self.current_step() { FontWeight::SemiBold } else { FontWeight::Normal };
                 canvas.draw_text(item, RectF::new(c.x - w / 2.0, cy + d / 2.0 + 4.0, w, 20.0), &t);
                 hits.push(RectF::new(c.x - w / 2.0, 0.0, w, ctx.rect.height));
             }
@@ -1134,10 +1507,42 @@ pub const TIMELINE_ITEM: aylis_core::RecordInfo = aylis_core::RecordInfo { name:
 impl Component for Timeline {
     leaf_control!("Timeline");
 
-    properties! {
-        items: String as RecordList(&TIMELINE_ITEM) => "Data",
-        item_height: f32 => "Appearance";
-        on_set: sync
+    // À mão (não pelo `properties!`): o `items` que não é uma lista em JSON é recusado (antes,
+    // a linha do tempo ficava vazia sem aviso). O núcleo só recusa o JSON que começa e não fecha.
+    fn props(&self) -> &'static [aylis_core::PropInfo] {
+        use aylis_core::{PropInfo, PropKind};
+        const PROPS: &[PropInfo] = &[
+            PropInfo::new("items", PropKind::RecordList(&TIMELINE_ITEM), "Data").rust_type("String"),
+            PropInfo::new("item_height", PropKind::Float, "Appearance").rust_type("f32"),
+        ];
+        PROPS
+    }
+
+    fn get_prop(&self, name: &str) -> Option<aylis_core::PropValue> {
+        use aylis_core::prop::PropType;
+        Some(match name {
+            "items" => self.items.to_value(),
+            "item_height" => self.item_height.to_value(),
+            _ => return None,
+        })
+    }
+
+    fn set_prop(&mut self, name: &str, value: aylis_core::PropValue) -> aylis_core::Result<()> {
+        use aylis_core::prop::PropType;
+        match name {
+            "items" => {
+                let text = String::from_value(value)?;
+                if !text.trim().is_empty() && serde_json::from_str::<Vec<TimelineRecord>>(&text).is_err() {
+                    let message = "a lista de eventos em JSON ([{\"title\": ...}]) é inválida".to_string();
+                    return Err(aylis_core::Error::InvalidValue { property: name.to_string(), message });
+                }
+                self.items = text;
+            }
+            "item_height" => self.item_height = f32::from_value(value)?,
+            _ => return Err(aylis_core::Error::UnknownProperty(name.into())),
+        }
+        self.sync(name);
+        Ok(())
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
@@ -1162,19 +1567,25 @@ impl Component for Timeline {
             }
             let mut t = ctx.text_style();
             t.font.weight = FontWeight::SemiBold;
+            t.trimming = aylis_core::Trimming::Character;
             let tx = x + 18.0;
-            let tw = ctx.rect.width - tx;
-            canvas.draw_text(title, RectF::new(tx, y - 2.0, tw, 20.0), &t);
+            let tw = (ctx.rect.width - tx).max(0.0);
+            // A data à direita; o título termina antes dela ("…"), sem encavalar.
+            let mut title_w = tw;
             if !when.is_empty() {
                 let mut m = ctx.text_style();
                 m.color = ctx.theme.color("text_muted");
                 m.font.size = (m.font.size * 0.85).round();
                 m.h_align = TextAlign::Trailing;
-                canvas.draw_text(when, RectF::new(tx, y - 2.0, tw, 20.0), &m);
+                let when_w = (canvas.measure_text(when, &m).width + 1.0).min(tw);
+                canvas.draw_text(when, RectF::new(tx + tw - when_w, y - 2.0, when_w, 20.0), &m);
+                title_w = (tw - when_w - 8.0).max(0.0);
             }
+            canvas.draw_text(title, RectF::new(tx, y - 2.0, title_w, 20.0), &t);
             if !text.is_empty() {
                 let mut b = ctx.text_style();
                 b.color = ctx.theme.color("text_muted");
+                b.trimming = aylis_core::Trimming::Character;
                 canvas.draw_text(text, RectF::new(tx, y + 18.0, tw, 20.0), &b);
             }
         }
@@ -1336,4 +1747,44 @@ pub fn action_sheet(
     let id = ui.add(sheet, form);
     ui.set_focus(id);
     Some(id)
+}
+
+
+// Os botões para leitores de tela e automação: a página anterior, cada número (o atual
+// escolhido) e a próxima; clicar vai para a página.
+impl aylis_core::AccessibleItems for Pagination {
+    fn access_items(&self, _: &Ui, _: aylis_core::ComponentId) -> Vec<aylis_core::automation::AccessItem> {
+        use aylis_core::automation::{AccessItem, ItemRole};
+        use aylis_core::messages::t;
+        // A mesma conta da pintura.
+        let b = self.base.bounds();
+        let pages = self.visible_pages();
+        let gap = 4.0;
+        let fit = (b.width + gap) / (pages.len() as f32 + 2.0) - gap;
+        let h = b.height.min(40.0).min(fit).max(16.0);
+        let total = (pages.len() as f32 + 2.0) * (h + gap) - gap;
+        let x0 = ((b.width - total) / 2.0).max(0.0);
+        let at = |i: usize| RectF::new(x0 + i as f32 * (h + gap), (b.height - h) / 2.0, h, h);
+        let current = self.current_page();
+        let mut out = vec![AccessItem::new(ItemRole::Button, t("Página anterior")).disabled(current <= 1).rect(at(0))];
+        for (i, p) in pages.iter().enumerate().filter(|(_, p)| **p != 0) {
+            out.push(AccessItem::new(ItemRole::Button, p.to_string()).selected(*p == current).rect(at(i + 1)));
+        }
+        out.push(AccessItem::new(ItemRole::Button, t("Próxima página")).disabled(current >= self.length).rect(at(pages.len() + 1)));
+        out
+    }
+
+    fn access_action(&mut self, ctx: &mut EventCtx<'_>, index: usize, _: aylis_core::automation::ItemAction) -> bool {
+        let current = self.current_page();
+        let mut targets = vec![current - 1];
+        targets.extend(self.visible_pages().into_iter().filter(|p| *p != 0));
+        targets.push(current + 1);
+        match targets.get(index) {
+            Some(&p) if (1..=self.length.max(1)).contains(&p) => {
+                self.go(ctx, p);
+                true
+            }
+            _ => false,
+        }
+    }
 }

@@ -409,3 +409,100 @@ fn write_pdf_memory(rows: usize) -> (usize, f64, f64) {
     let (live, peak) = meter::since(base);
     (pages, mb(live), mb(peak))
 }
+
+/// `n` itens de R$ 100 (moeda com `#,##0.00`), cada detalhe com `detail` de altura, rodapé de
+/// página com a contagem e a soma da página e sumário com a data.
+fn priced(n: usize, detail: f32, locale: aylis_core::platform::LocaleInfo) -> (Ui, ComponentId, ComponentId) {
+    let mut ui = Ui::new();
+    ui.services_mut().locale = Some(Box::new(locale));
+    aylis_controls::register(&mut ui);
+    aylis_data::register(&mut ui);
+    aylis_dbcontrols::register(&mut ui);
+    let form = ui.add_root(Form::new("r", 800.0, 600.0));
+    let cds = ui.add(ClientDataSet::new(), form);
+    ui.add(Field::new("item", FieldType::String), cds);
+    ui.add(Field::new("valor", FieldType::Currency).format("#,##0.00"), cds);
+    ui.add(Field::new("qtd", FieldType::Integer), cds);
+    let ds = ui.add(DataSource::new(cds), form);
+    let rows = (0..n).map(|i| vec![format!("Item {}", i + 1).into(), Decimal::new(1000, 1).into(), 1.into()]).collect();
+    data_set(&mut ui, cds).load_rows(rows).unwrap();
+    let rep = ui.add(Report::new(ds), form);
+    let band = |ui: &mut Ui, kind: BandKind, height: f32, text: &str| {
+        let b = ui.add(ReportBand::new(kind, height), rep);
+        let l = ui.add(Label::new(text), b);
+        ui.control_mut(l).unwrap().set_rect(0.0, 0.0, 400.0, height);
+    };
+    band(&mut ui, BandKind::Detail, detail, "[item] [valor] [valor * qtd] [qtd / 4]");
+    band(&mut ui, BandKind::PageFooter, 20.0, "Pág [COUNT()] [SUM(valor)]");
+    band(&mut ui, BandKind::Summary, 20.0, "Total [COUNT()] [SUM(valor)] [DATE]");
+    ui.layout();
+    (ui, form, rep)
+}
+
+#[test]
+fn the_page_footer_totals_only_the_records_of_its_page() {
+    // 100 por linha: 7 detalhes por página A4.
+    let (mut ui, _, rep) = priced(20, 100.0, aylis_core::platform::LocaleInfo::pt_br());
+    let pages = report::prepare(&mut ui, rep);
+    assert!(pages.pages.len() >= 3);
+    let mut total = 0;
+    for p in &pages.pages {
+        let texts = p.texts();
+        let details = texts.iter().filter(|t| t.starts_with("Item ")).count();
+        let footer = texts.iter().find(|t| t.starts_with("Pág ")).unwrap().to_string();
+        let counted: usize = footer.split(' ').nth(1).unwrap().parse().unwrap();
+        assert_eq!(counted, details, "o rodapé da página conta o primeiro registro da página seguinte: {footer}");
+        total += counted;
+    }
+    assert_eq!(total, 20);
+}
+
+#[test]
+fn expressions_dates_and_numbers_follow_the_language() {
+    let (mut ui, _, rep) = priced(3, 20.0, aylis_core::platform::LocaleInfo::pt_br());
+    let pages = report::prepare(&mut ui, rep);
+    let texts = pages.pages[0].texts();
+    // A conta sai com a vírgula do idioma, como o campo.
+    assert!(texts.iter().any(|t| t.starts_with("Item 1 100,00 100,00 0,25")), "{texts:?}");
+    let summary = texts.iter().find(|t| t.starts_with("Total")).unwrap();
+    let today = aylis_data::Date::today();
+    assert!(summary.ends_with(&format!("{:02}/{:02}/{}", today.day(), today.month(), today.year())), "[DATE] fora do formato do idioma: {summary}");
+
+    let (mut ui, _, rep) = priced(3, 20.0, aylis_core::platform::LocaleInfo::en_us());
+    let pages = report::prepare(&mut ui, rep);
+    let texts = pages.pages[0].texts();
+    assert!(texts.iter().any(|t| t.starts_with("Item 1 100.00 100.00 0.25")), "{texts:?}");
+    let summary = texts.iter().find(|t| t.starts_with("Total")).unwrap();
+    assert!(summary.contains("300.00") && !summary.contains("300,00"), "em inglês, o número com vírgula: {summary}");
+    assert!(summary.ends_with(&format!("{:02}/{:02}/{}", today.month(), today.day(), today.year())), "{summary}");
+}
+
+#[test]
+fn the_preview_scrolls_the_zoomed_page_and_keeps_page_in_range() {
+    let (mut ui, form, rep) = priced(40, 30.0, aylis_core::platform::LocaleInfo::pt_br());
+    let pv = ui.add(ReportPreview::new(rep), form);
+    ui.control_mut(pv).unwrap().set_rect(0.0, 0.0, 420.0, 520.0);
+    ui.layout();
+    ReportPreview::refresh(&mut ui, pv);
+    let pages = ui.get::<ReportPreview>(pv).unwrap().pages().unwrap().pages.len();
+    assert!(pages >= 2);
+    // `page` além do fim fica na última, e a barra não mostra "100 de 2".
+    ui.set_prop(pv, "page", 99i64).unwrap();
+    assert_eq!(ui.get::<ReportPreview>(pv).unwrap().page as usize, pages - 1);
+    ui.set_prop(pv, "page", 0i64).unwrap();
+    // Com zoom, a roda rola a própria página antes de trocar de página.
+    ui.set_prop(pv, "zoom", 2.0f32).unwrap();
+    let wheel = |ui: &mut Ui| ui.wheel(form, WheelEvent { position: PointF::new(200.0, 300.0), delta: PointF::new(0.0, -120.0), ..Default::default() });
+    wheel(&mut ui);
+    assert_eq!(ui.get::<ReportPreview>(pv).unwrap().page, 0, "com zoom, a roda pulou de página sem mostrar o pé dela");
+    for _ in 0..200 {
+        wheel(&mut ui);
+    }
+    assert!(ui.get::<ReportPreview>(pv).unwrap().page > 0, "rolando até o fim, passa à página seguinte");
+    // O teclado: PgDn e Home.
+    ui.set_focus(pv);
+    ui.key_down(form, KeyEvent { key: Key::Home, ..Default::default() });
+    assert_eq!(ui.get::<ReportPreview>(pv).unwrap().page, 0);
+    ui.key_down(form, KeyEvent { key: Key::PageDown, ..Default::default() });
+    assert_eq!(ui.get::<ReportPreview>(pv).unwrap().page, 1);
+}

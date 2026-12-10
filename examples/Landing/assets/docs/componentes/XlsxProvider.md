@@ -1,6 +1,6 @@
 # XlsxProvider
 
-Planilha do Excel (`.xlsx`), pela biblioteca `rust_xlsxwriter` (trocar de biblioteca é escrever outro provedor): os títulos em negrito e congelados, números, datas e os formatos dos campos (`#,##0.00`), e a largura das colunas pelo conteúdo.
+Planilha do Excel (`.xlsx`), pela biblioteca `rust_xlsxwriter` (trocar de biblioteca é escrever outro provedor): os títulos em negrito e congelados, números, datas e os formatos dos campos (`#,##0.00`), e a largura das colunas pelo conteúdo. O que a planilha não guarda não derruba o arquivo: a data fora de 1900–9999 vai como texto (`1850-01-01`) e o texto passa de 32.767 caracteres é cortado nesse limite (o do Excel).
 
 **Paleta:** Providers · **componente não visual**
 

@@ -68,6 +68,11 @@ impl Component for DBImage {
     }
 
     fn message(&mut self, ctx: &mut EventCtx<'_>, message: &dyn Any) {
+        if crate::source_changed(message, self.data_source) {
+            self.load(ctx.ui);
+            ctx.repaint();
+            return;
+        }
         let Some(m) = data_message(message) else { return };
         if !self.link().concerns(ctx.ui, m) || m.event == DataEvent::UpdateData {
             return;

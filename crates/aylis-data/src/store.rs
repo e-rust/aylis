@@ -321,7 +321,9 @@ impl ColumnStore {
     /// ordenar números.
     pub(crate) fn text_ranks(&self, col: usize) -> Option<Vec<u32>> {
         let Some(Column::Text { words, .. }) = self.columns.get(col) else { return None };
-        let lower: Vec<String> = words.iter().map(str::to_lowercase).collect();
+        // A ordem alfabética (a de `expr::text_order`): sem acento e sem maiúscula, depois a
+        // caixa. Textos que só diferem na caixa ficam com a mesma ordem.
+        let lower: Vec<(String, String)> = words.iter().map(|w| (aylis_core::text::fold(w), w.to_lowercase())).collect();
         let mut order: Vec<u32> = (0..words.len() as u32).collect();
         order.sort_by(|&a, &b| lower[a as usize].cmp(&lower[b as usize]));
         let mut ranks = vec![0; words.len()];

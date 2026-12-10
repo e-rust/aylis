@@ -19,6 +19,7 @@ Folha lateral (o "side sheet" do Material 3): um contêiner à direita com títu
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
 | `open` | Aberto | lógico | Aberta (visível); o botão de fechar desliga. |
+| `light_dismiss` | Fecha com clique fora | lógico | Aberta, fecha também com o clique fora dela (a folha modal); o Esc fecha sempre que o foco está nela. Desligado por padrão. |
 
 ### Posição e tamanho
 

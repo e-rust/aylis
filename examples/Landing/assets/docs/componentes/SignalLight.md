@@ -2,7 +2,7 @@
 
 ![SignalLight](img/SignalLight.png)
 
-Sinaleiro (torre de luz): vermelho, amarelo e verde empilhados; `state` acende um (ou `lights`: vários, `red;green`), `blink` pisca.
+Sinaleiro (torre de luz): vermelho, amarelo e verde empilhados; `state` acende um (ou `lights`: vários, `red;green`), `blink` pisca. O azul e o branco ganham o módulo deles, embaixo do verde, quando o `state` ou as `lights` os usam.
 
 **Paleta:** Industrial · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 

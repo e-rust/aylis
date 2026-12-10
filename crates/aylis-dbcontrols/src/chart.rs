@@ -4,7 +4,7 @@ use std::any::Any;
 
 use aylis_controls::{Chart, Series};
 use aylis_core::{Canvas, Component, ComponentId, EventCtx, PaintCtx, Ui, properties};
-use aylis_data::{DataEvent, DataSource, view};
+use aylis_data::{DataEvent, view};
 
 use crate::{data_message, link_of};
 
@@ -29,7 +29,12 @@ impl DBChart {
 
     /// Lê os registros do dataset para o gráfico.
     fn load(&mut self, ui: &Ui) {
-        let Some(ds) = self.data_source.and_then(|s| ui.get::<DataSource>(s)).and_then(|s| s.data_set) else { return };
+        // Sem dataset (ou com o `DataSource` desligado): o gráfico fica sem pontos.
+        let Some(ds) = link_of(self.data_source, "").data_set(ui) else {
+            let series = self.base.data().iter().map(|o| Series { values: Vec::new(), x: Vec::new(), radius: Vec::new(), ..o.clone() }).collect();
+            self.base.set_data(Vec::new(), series);
+            return;
+        };
         let v = view(ui, ds);
         let fields: Vec<String> = self.value_fields.split(';').map(|f| f.trim().to_string()).filter(|f| !f.is_empty()).collect();
         let mut labels = Vec::with_capacity(v.record_count());
@@ -41,7 +46,8 @@ impl DBChart {
             }
         }
         for i in 0..v.record_count() {
-            labels.push(if self.label_field.is_empty() { (i + 1).to_string() } else { v.value_at(i, &self.label_field).map(|x| x.to_string()).unwrap_or_default() });
+            // O rótulo como o campo exibe (`display_format`, `display_values`).
+            labels.push(if self.label_field.is_empty() { (i + 1).to_string() } else { v.text_at(i, &self.label_field).unwrap_or_default() });
             for (s, f) in series.iter_mut().zip(&fields) {
                 s.values.push(v.value_at(i, f).ok().and_then(|x| x.as_f64()).unwrap_or(0.0));
             }
@@ -85,8 +91,16 @@ impl Component for DBChart {
     }
 
     fn message(&mut self, ctx: &mut EventCtx<'_>, message: &dyn Any) {
+        if crate::source_changed(message, self.data_source) {
+            self.load(ctx.ui);
+            ctx.repaint();
+            return;
+        }
         if let Some(m) = data_message(message) {
-            if link_of(self.data_source, &self.label_field).concerns(ctx.ui, m) && m.event != DataEvent::UpdateData {
+            // Os pontos são todos os registros: mudam com os dados, não com o cursor nem com o
+            // estado (antes, cada `next` relia o dataset inteiro).
+            let moves = matches!(m.event, DataEvent::UpdateData | DataEvent::Scrolled | DataEvent::StateChanged);
+            if !moves && link_of(self.data_source, "").data_set(ctx.ui) == Some(m.data_set) {
                 self.load(ctx.ui);
                 ctx.repaint();
             }

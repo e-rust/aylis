@@ -426,9 +426,19 @@ impl DocViewer {
     }
 
     /// Quantas páginas (PDF) ou planilhas. Com o documento ainda sendo lido em outra thread
-    /// (`async_load`), espera a contagem real; se a leitura falha, 0 (e o erro vai no
-    /// `on_error`).
+    /// (`async_load`), 0 até a contagem chegar (sem travar a tela: o fim vem no `on_load`);
+    /// se a leitura falha, 0 (e o erro vai no `on_error`). Quem precisa esperar usa
+    /// [`wait_page_count`](Self::wait_page_count).
     pub fn page_count(&self) -> usize {
+        match &self.doc {
+            Doc::Loading => self.pending.as_ref().and_then(|p| p.get()).unwrap_or(0),
+            _ => self.wait_page_count(),
+        }
+    }
+
+    /// Como o [`page_count`](Self::page_count), mas com o documento ainda sendo lido espera a
+    /// contagem real (a thread da tela fica parada até a leitura terminar).
+    pub fn wait_page_count(&self) -> usize {
         match &self.doc {
             Doc::Pdf { sizes, .. } => sizes.len(),
             Doc::Sheets(book) => book.sheets.len(),
@@ -607,6 +617,7 @@ impl DocViewer {
             }
             PagedEvent::Opened(sizes) => {
                 if let Doc::Opening(_) = d.doc {
+                    // Sem páginas: o `show` mostra como arquivo estragado.
                     let Doc::Opening(doc) = std::mem::replace(&mut d.doc, Doc::Loading) else { return };
                     let file = d.loaded.clone();
                     DocViewer::show(ui, id, file, Doc::Pdf { sizes, doc });
@@ -627,15 +638,42 @@ impl DocViewer {
     /// Mostra o que foi lido e avisa (`on_load`, `on_error`); `Loading` e `Opening` só marcam o
     /// arquivo.
     fn show(ui: &mut Ui, id: ComponentId, file: String, doc: Doc) {
+        // Um PDF sem nenhuma página (o arquivo cortado no meio) é um arquivo estragado, não um
+        // documento vazio: antes abria com "1 / 0", sem `on_error`.
+        let doc = match doc {
+            Doc::Pdf { sizes, .. } if sizes.is_empty() => Doc::Error(DocErrorKind::Corrupt),
+            doc => doc,
+        };
         let loading = matches!(doc, Doc::Loading | Doc::Opening(_));
         let error = if let Doc::Error(kind) = &doc { Some(*kind) } else { None };
         if let Some(d) = ui.get_mut::<DocViewer>(id) {
+            d.reset(file, doc);
+        }
+        if let Some(kind) = error {
+            ui.fire(id, "on_error", &EventArgs::Text(kind.message()));
+        } else if !loading {
+            ui.fire(id, "on_load", &EventArgs::None);
+        }
+        ui.request_repaint();
+    }
+
+    /// Fecha o documento (o `file` vazio): o visualizador volta ao vazio, sem evento, e o que
+    /// ainda está sendo lido do anterior não vale mais.
+    fn close(&mut self) {
+        self.generation += 1;
+        self.reset(String::new(), Doc::None);
+    }
+
+    /// Troca o documento e volta a rolagem, a seleção e os guardados ao começo.
+    fn reset(&mut self, file: String, doc: Doc) {
+        {
+            let d = self;
+            d.error_kind = if let Doc::Error(kind) = &doc { *kind } else { DocErrorKind::default() };
             d.doc = doc;
             d.pending = None;
             d.loaded = file;
             d.scroll = PointF::ZERO;
             d.sheet = 0;
-            d.error_kind = error.unwrap_or_default();
             d.notified = (0, d.zoom);
             d.pages.borrow_mut().clear();
             d.asked.borrow_mut().clear();
@@ -646,12 +684,6 @@ impl DocViewer {
             d.pdf_text.borrow_mut().clear();
             d.char_x.borrow_mut().clear();
         }
-        if let Some(kind) = error {
-            ui.fire(id, "on_error", &EventArgs::Text(kind.message()));
-        } else if !loading {
-            ui.fire(id, "on_load", &EventArgs::None);
-        }
-        ui.request_repaint();
     }
 
     /// O topo da página `index` (PDF) no conteúdo, em pixels da tela.
@@ -1271,6 +1303,11 @@ impl Component for DocViewer {
                 self.zoom = self.zoom.clamp(0.25, 6.0);
                 ctx.repaint();
             }
+            // Sem arquivo: fecha o que estava aberto (antes continuava na tela).
+            "file" if self.file.is_empty() && (!self.loaded.is_empty() || !matches!(self.doc, Doc::None)) => {
+                self.close();
+                ctx.repaint();
+            }
             // Outro provedor: o arquivo é lido de novo (por ele, ou pelo padrão).
             "provider" | "paged_provider" | "sheet_provider" | "text_provider" => {
                 self.loaded.clear();
@@ -1366,9 +1403,19 @@ impl Component for DocViewer {
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
         let r = ctx.rect;
-        if self.loaded != self.file && !ctx.design && !self.file.is_empty() {
+        if self.loaded != self.file && !ctx.design {
             let id = ctx.id;
-            ctx.ui.poster().post(move |ui| DocViewer::load(ui, id));
+            if self.file.is_empty() {
+                // O `file` esvaziado direto no campo (sem o `set_prop`): fecha também.
+                ctx.ui.poster().post(move |ui| {
+                    if let Some(d) = ui.get_mut::<DocViewer>(id).filter(|d| d.file.is_empty()) {
+                        d.close();
+                    }
+                    ui.request_repaint();
+                });
+            } else {
+                ctx.ui.poster().post(move |ui| DocViewer::load(ui, id));
+            }
         }
         canvas.save();
         canvas.clip_rect(r);
@@ -1391,12 +1438,19 @@ impl Component for DocViewer {
                 t.color = ctx.theme.color("text_muted");
                 let text = match (&self.doc, self.file.is_empty()) {
                     (_, true) => "DocViewer (PDF, XLSX, ODS, CSV, DOCX, ODT)".to_string(),
-                    (Doc::Loading | Doc::Opening(_), _) => format!("{} {}…", aylis_core::messages::t("Carregando"), self.file),
-                    _ => format!("📄 {}", self.file),
+                    // Só o nome do arquivo: o caminho inteiro (a pasta do usuário) não vai para a
+                    // tela, como não vai no `on_error`.
+                    (Doc::Loading | Doc::Opening(_), _) => format!("{} {}…", aylis_core::messages::t("Carregando"), file_name(&self.file)),
+                    _ => format!("📄 {}", file_name(&self.file)),
                 };
                 canvas.draw_text(&text, r, &t);
             }
         }
         canvas.restore();
     }
+}
+
+/// O nome do arquivo sem a pasta (as duas barras: o caminho pode vir do Windows ou não).
+fn file_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
 }

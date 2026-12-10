@@ -1,6 +1,6 @@
 # LocalStorage
 
-Pares de chave e texto que ficam de uma execução para a outra. Com `prefix`, as chaves deste componente ficam separadas das de outro (`prefs.` e `cache.`, por exemplo): `read`, `write`, `keys` e `clear` só veem as dele.
+Pares de chave e texto que ficam de uma execução para a outra. Com `prefix`, as chaves deste componente ficam separadas das de outro (`prefs` e `cache`, por exemplo): `read`, `write`, `keys` e `clear` só veem as dele. O prefixo que termina em letra ou número ganha um `.` (`app` grava `app.x`), para `app` não ver as chaves de `app2`.
 
 **Paleta:** System · **componente não visual**
 
@@ -123,6 +123,10 @@ impl FrmPrincipal {
 | `contains(key)` | Se há algo guardado em `key`. |
 | `keys()` | As chaves deste componente (sem o `prefix`), em ordem alfabética. |
 | `clear()` | Apaga as chaves deste componente (todas as do app, com o `prefix` vazio). |
+
+O `prefix` que termina em letra ou número ganha um `.` na frente das chaves (`app` grava
+`app.idioma`): assim o `clear` do `app` não apaga as chaves do `app2`. A chave não pode ser vazia
+nem ter `;` (o separador da lista do `keys`).
 
 Os valores são texto: um número ou uma escolha vão como texto (`"2"`, `"en"`), e o que tem
 mais partes, em JSON.

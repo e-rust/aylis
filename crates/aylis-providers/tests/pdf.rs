@@ -39,3 +39,11 @@ fn the_text_is_drawn_with_the_font_embedded() {
         assert!(dark(w, &rgba, 70, 100) > 150, "o chinês pela fonte de reserva");
     }
 }
+
+/// Uma página acima do limite do PDF (14.400 pt por lado) é recusada com o motivo.
+#[test]
+fn a_page_beyond_the_pdf_limit_is_refused() {
+    assert!(aylis_providers::KrillaPdf.begin(595.0, 842.0).is_ok());
+    let e = aylis_providers::KrillaPdf.begin(1e9, 1e9).err().unwrap();
+    assert!(e.contains("14400"), "{e}");
+}

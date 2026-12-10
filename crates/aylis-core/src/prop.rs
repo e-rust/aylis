@@ -139,11 +139,188 @@ pub struct PropInfo {
     pub rust_type: &'static str,
     /// O que o evento leva (só nos eventos; veja [`crate::EventValue`]).
     pub event_arg: crate::EventArg,
+    /// A faixa de um número (veja [`PropLimits`]); [`PropLimits::NONE`] nas outras.
+    pub limits: PropLimits,
+}
+
+/// A faixa de uma propriedade numérica, declarada no [`properties!`] entre colchetes
+/// (`sides: i64 [min(3.0), max(1000.0)] => "Appearance"`).
+///
+/// - `min`/`max` são fixos: o [`Ui::set_prop`](crate::Ui::set_prop) corta o valor (ou recusa
+///   com erro, com `reject`), e o catálogo leva a faixa ao Object Inspector e aos clientes;
+/// - `index(contagem)` é um índice numa lista do componente: grava-se o pedido (o form pode
+///   trazer o `item_index` antes dos `items`) e a leitura sai cortada, de -1 (nenhum) ao último;
+/// - `between(min, max)` é um valor entre duas propriedades da classe (o `value` de um
+///   TrackBar; com `min` > `max`, as pontas trocadas): grava-se o pedido e a leitura sai
+///   cortada, para a ordem `value` e depois `max` dar o mesmo que `max` e depois `value`;
+/// - `read(metodo)`: a leitura é o que o método da classe devolve (o valor já cortado e
+///   arredondado ao passo, quando a conta é da classe).
+///
+/// NaN e infinito nunca entram numa propriedade de número com vírgula: o `set_prop` recusa.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PropLimits {
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    /// Fora de `min..=max`, recusa com erro em vez de cortar.
+    pub reject: bool,
+    /// Índice numa lista: lido de -1 ao último.
+    pub index: bool,
+    /// Entre as duas propriedades dadas: lido cortado.
+    pub between: Option<(&'static str, &'static str)>,
+}
+
+impl PropLimits {
+    pub const NONE: Self = Self { min: None, max: None, reject: false, index: false, between: None };
+
+    pub const fn min(mut self, min: f64) -> Self {
+        self.min = Some(min);
+        self
+    }
+
+    pub const fn max(mut self, max: f64) -> Self {
+        self.max = Some(max);
+        self
+    }
+
+    pub const fn reject(mut self) -> Self {
+        self.reject = true;
+        self
+    }
+
+    /// Um índice: nunca menor que -1 (a leitura corta pelo fim da lista).
+    pub const fn index(mut self) -> Self {
+        self.index = true;
+        if self.min.is_none() {
+            self.min = Some(-1.0);
+        }
+        self
+    }
+
+    pub const fn between(mut self, low: &'static str, high: &'static str) -> Self {
+        self.between = Some((low, high));
+        self
+    }
+
+    pub const fn is_none(&self) -> bool {
+        self.min.is_none() && self.max.is_none() && !self.index && self.between.is_none()
+    }
+
+    /// Confere um valor gravado: NaN e infinito recusados nos números com vírgula; fora de
+    /// `min..=max`, cortado (ou recusado com `reject`). O que não é número passa como veio.
+    pub fn check(&self, kind: PropKind, value: PropValue) -> Result<PropValue> {
+        let float = matches!(kind, PropKind::Float | PropKind::Angle | PropKind::Duration);
+        let v = match value {
+            PropValue::Float(v) if !v.is_finite() && (float || matches!(kind, PropKind::Int)) => {
+                return Err(Error::invalid(format!("o valor tem de ser um número finito (veio {v})")));
+            }
+            PropValue::Float(v) => v,
+            PropValue::Int(v) => v as f64,
+            other => return Ok(other),
+        };
+        if !float && !matches!(kind, PropKind::Int) {
+            return Ok(value);
+        }
+        let low = self.min.unwrap_or(f64::NEG_INFINITY);
+        let high = self.max.unwrap_or(f64::INFINITY).max(low);
+        if v >= low && v <= high {
+            return Ok(value);
+        }
+        if self.reject {
+            return Err(Error::invalid(format!("valor {v} fora da faixa {}", self.describe())));
+        }
+        let cut = v.clamp(low, high);
+        Ok(match value {
+            PropValue::Int(_) => PropValue::Int(cut as i64),
+            _ => PropValue::Float(cut),
+        })
+    }
+
+    /// A faixa em texto (`0..100`, `>= 3`), para as mensagens.
+    pub fn describe(&self) -> String {
+        match (self.min, self.max) {
+            (Some(a), Some(b)) => format!("{a}..{b}"),
+            (Some(a), None) => format!(">= {a}"),
+            (None, Some(b)) => format!("<= {b}"),
+            (None, None) => String::new(),
+        }
+    }
+}
+
+/// `v` entre `a` e `b` sem nunca entrar em pânico (o `f64::clamp` entra com `a > b` ou com uma
+/// ponta NaN): as pontas trocadas valem na ordem certa (`min` > `max` de um TrackBar), uma ponta
+/// NaN não limita e o `v` NaN vira a ponta de baixo.
+pub fn clamp_f64(v: f64, a: f64, b: f64) -> f64 {
+    let (low, high) = match (a.is_nan(), b.is_nan()) {
+        (true, true) => return if v.is_nan() { 0.0 } else { v },
+        (true, false) => (f64::NEG_INFINITY, b),
+        (false, true) => (a, f64::INFINITY),
+        _ if a <= b => (a, b),
+        _ => (b, a),
+    };
+    if v.is_nan() {
+        return if low.is_finite() { low } else if high.is_finite() { high } else { 0.0 };
+    }
+    v.max(low).min(high)
+}
+
+/// O [`clamp_f64`] em `f32`.
+pub fn clamp_f32(v: f32, a: f32, b: f32) -> f32 {
+    clamp_f64(v as f64, a as f64, b as f64) as f32
+}
+
+/// Corta um valor lido entre as faixas dadas pela classe (as de `index`, `between` e `read`,
+/// que dependem de outras propriedades); usada pelo `get_prop` que o [`properties!`] gera.
+#[doc(hidden)]
+pub fn limit_read(value: PropValue, ranges: &[Option<(f64, f64)>]) -> PropValue {
+    let mut value = value;
+    for (low, high) in ranges.iter().flatten().copied() {
+        value = match value {
+            PropValue::Int(v) => PropValue::Int(clamp_f64(v as f64, low, high) as i64),
+            PropValue::Float(v) => PropValue::Float(clamp_f64(v, low, high)),
+            other => other,
+        };
+    }
+    value
+}
+
+/// Um item da faixa no [`properties!`]: o que vai para o [`PropInfo`].
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __prop_limit_static {
+    ($l:expr, index ( $count:ident )) => { $l.index() };
+    ($l:expr, between ( $low:ident, $high:ident )) => { $l.between(stringify!($low), stringify!($high)) };
+    ($l:expr, read ( $method:ident )) => { $l };
+    ($l:expr, $name:ident $( ( $( $arg:expr ),* ) )?) => { $l.$name( $( $( $arg ),* )? ) };
+}
+
+/// Um item da faixa no [`properties!`]: a faixa que depende do componente (lida no `get_prop`).
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __prop_limit_range {
+    ($s:ident, index ( $count:ident )) => {
+        ::core::option::Option::Some((-1.0_f64, $s.$count() as f64 - 1.0))
+    };
+    ($s:ident, between ( $low:ident, $high:ident )) => {
+        ::core::option::Option::Some(($s.$low as f64, $s.$high as f64))
+    };
+    ($s:ident, read ( $method:ident )) => {{
+        let v = $s.$method() as f64;
+        ::core::option::Option::Some((v, v))
+    }};
+    ($s:ident, $name:ident $( ( $( $arg:tt )* ) )?) => {
+        ::core::option::Option::None
+    };
 }
 
 impl PropInfo {
     pub const fn new(name: &'static str, kind: PropKind, category: &'static str) -> Self {
-        Self { name, kind, category, read_only: false, runtime: false, rust_type: "", event_arg: crate::EventArg::Unknown }
+        Self { name, kind, category, read_only: false, runtime: false, rust_type: "", event_arg: crate::EventArg::Unknown, limits: PropLimits::NONE }
+    }
+
+    /// A faixa do valor (veja [`PropLimits`]).
+    pub const fn limits(mut self, limits: PropLimits) -> Self {
+        self.limits = limits;
+        self
     }
 
     /// O tipo Rust do enum (veja [`PropInfo::rust_type`]): o último nome do caminho
@@ -228,7 +405,8 @@ impl PropValue {
     }
 
     pub fn to_f32(&self) -> Result<f32> {
-        self.to_f64().map(|v| v as f32)
+        // Um `f64` finito além do `f32` vira o maior `f32`, não infinito (N7 da auditoria).
+        self.to_f64().map(|v| if v.is_finite() { v.clamp(-f32::MAX as f64, f32::MAX as f64) as f32 } else { v as f32 })
     }
 
     pub fn to_str(&self) -> Result<&str> {
@@ -599,6 +777,12 @@ impl<T: PropEnum> PropType for T {
 /// O nome da propriedade é o nome do campo. O tipo dela vem do tipo do campo; para trocar
 /// o editor na IDE, use `as`: `giro: f32 as Angle`, `tempo: f32 as Duration`.
 ///
+/// A faixa de um número vai entre colchetes, depois do tipo (veja [`PropLimits`]):
+/// `lados: u32 [min(3.0), max(1000.0)]`, `item_index: i64 [index(count)]` (o método que conta a
+/// lista), `value: f64 [between(min, max)]` (dois campos), `[read(metodo)]` (a leitura é o que o
+/// método devolve) e `reject` (recusa com erro em vez de cortar). Vale também nos `computed:`
+/// (só `min`, `max` e `reject`).
+///
 /// Seções opcionais, separadas por `;`:
 /// - `events:` eventos próprios da classe (os comuns, como `on_click`, já existem em
 ///   todo controle);
@@ -633,9 +817,9 @@ impl<T: PropEnum> PropType for T {
 #[macro_export]
 macro_rules! properties {
     (
-        $( $field:ident : $ty:ty $( as $kind:ident $( ( $karg:expr ) )? )? => $category:literal ),* $(,)?
+        $( $field:ident : $ty:ty $( as $kind:ident $( ( $karg:expr ) )? )? $( [ $( $lim:ident $( ( $( $larg:tt )* ) )? ),* $(,)? ] )? => $category:literal ),* $(,)?
         $( ; events: $( $event:ident $( : $ety:ty )? ),* $(,)? )?
-        $( ; computed: $( $cname:ident : $cty:ty $( as $ckind:ident $( ( $ckarg:expr ) )? )? => $cget:ident / $cset:ident ),* $(,)? )?
+        $( ; computed: $( $cname:ident : $cty:ty $( as $ckind:ident $( ( $ckarg:expr ) )? )? $( [ $( $clim:ident $( ( $( $clarg:tt )* ) )? ),* $(,)? ] )? => $cget:ident / $cset:ident ),* $(,)? )?
         $( ; on_set: $hook:ident )?
     ) => {
         fn props(&self) -> &'static [$crate::PropInfo] {
@@ -644,21 +828,36 @@ macro_rules! properties {
                     stringify!($field),
                     $crate::prop::kind_or(<$ty as $crate::prop::PropType>::KIND, &[$( $crate::PropKind::$kind $( ($karg) )? )?]),
                     $category,
-                ).rust_type(stringify!($ty)), )*
+                ).rust_type(stringify!($ty))
+                 .limits({
+                     #[allow(unused_mut)]
+                     let mut l = $crate::PropLimits::NONE;
+                     $( $( l = $crate::__prop_limit_static!(l, $lim $( ( $( $larg )* ) )?); )* )?
+                     l
+                 }), )*
                 $( $( $crate::PropInfo::new(stringify!($event), $crate::PropKind::Event, "Events")
                     $( .event_arg(<$ety as $crate::EventValue>::ARG).rust_type(stringify!($ety)) )?, )* )?
                 $( $( $crate::PropInfo::new(
                     stringify!($cname),
                     $crate::prop::kind_or(<$cty as $crate::prop::PropType>::KIND, &[$( $crate::PropKind::$ckind $( ($ckarg) )? )?]),
                     "Runtime",
-                ).runtime().rust_type(stringify!($cty)), )* )?
+                ).runtime().rust_type(stringify!($cty))
+                 .limits({
+                     #[allow(unused_mut)]
+                     let mut l = $crate::PropLimits::NONE;
+                     $( $( l = $crate::__prop_limit_static!(l, $clim $( ( $( $clarg )* ) )?); )* )?
+                     l
+                 }), )* )?
             ];
             PROPS
         }
 
         fn get_prop(&self, name: &str) -> ::core::option::Option<$crate::PropValue> {
             match name {
-                $( stringify!($field) => ::core::option::Option::Some($crate::prop::PropType::to_value(&self.$field)), )*
+                $( stringify!($field) => ::core::option::Option::Some($crate::prop::limit_read(
+                    $crate::prop::PropType::to_value(&self.$field),
+                    &[ $( $( $crate::__prop_limit_range!(self, $lim $( ( $( $larg )* ) )?) ),* )? ],
+                )), )*
                 $( $( stringify!($cname) => ::core::option::Option::Some($crate::prop::PropType::to_value(&self.$cget())), )* )?
                 _ => ::core::option::Option::None,
             }

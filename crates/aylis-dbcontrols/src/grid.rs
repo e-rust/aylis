@@ -427,6 +427,8 @@ pub struct DataGrid {
     pub row_height: f32,
     /// Só leitura: as células não editam (mesmo com o dataset editável).
     pub read_only: bool,
+    /// O Ctrl+Delete pergunta antes de excluir o registro (ligado por padrão).
+    pub confirm_delete: bool,
     /// O clique no título ordena pela coluna (de novo: decrescente; na terceira, volta à ordem
     /// do dataset); Ctrl+clique junta colunas à ordem.
     pub sortable: bool,
@@ -530,6 +532,7 @@ impl Default for DataGrid {
             columns: String::new(),
             row_height: 30.0,
             read_only: false,
+            confirm_delete: true,
             sortable: true,
             column_move: true,
             fixed_columns: 0,
@@ -1660,6 +1663,7 @@ impl Component for DataGrid {
         columns: String as RecordList(&GRID_COLUMN_RECORD) => "Data",
         row_height: f32 => "Appearance",
         read_only: bool => "Behavior",
+        confirm_delete: bool => "Behavior",
         sortable: bool => "Behavior",
         column_move: bool => "Behavior",
         fixed_columns: u32 => "Appearance",
@@ -1673,9 +1677,9 @@ impl Component for DataGrid {
         horizontal_wheel: HorizontalWheel => "Behavior",
         empty_text: String => "Appearance",
         frame: bool => "Appearance";
-        events: on_error: String, on_title_click: String, on_selection_change: String, on_column_moved: ColumnLayout;
+        events: on_error: String, on_title_click: String, on_selection_change: String, on_column_moved: ColumnLayout, on_column_resized: ColumnLayout;
         computed: scroll_left: f32 => scroll_left / set_scroll_left,
-            top_row: i64 => top_row_index / set_top_row_index;
+            top_row: i64 [min(0.0)] => top_row_index / set_top_row_index;
         on_set: on_set
     }
 
@@ -1760,6 +1764,18 @@ impl Component for DataGrid {
             return;
         }
         if message.downcast_ref::<Refill>().is_some() {
+            self.fill(ctx.ui, ctx.id);
+            ctx.repaint();
+            return;
+        }
+        // O `DataSource` ligado, desligado ou com outro dataset: começa de novo (desligado, sem
+        // linhas).
+        if crate::source_changed(message, self.data_source) {
+            self.cols.clear();
+            self.top_row = 0;
+            self.selected.clear();
+            self.anchor = None;
+            self.totals_dirty = true;
             self.fill(ctx.ui, ctx.id);
             ctx.repaint();
             return;
@@ -2008,6 +2024,13 @@ impl Component for DataGrid {
 
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, _event: &PointerEvent) {
         let drag = std::mem::take(&mut self.drag);
+        // A largura arrastada chega ao app no formato de `columns` (para guardar o layout).
+        if let Drag::Resize { column, start_width, .. } = drag {
+            if self.cols.get(column).is_some_and(|c| c.width != start_width) {
+                let layout = self.columns_with_widths();
+                ctx.fire("on_column_resized", EventArgs::Text(layout));
+            }
+        }
         if let Drag::Title { column, x, moved, add, .. } = drag {
             if moved {
                 let gap = self.drop_gap(column, x);
@@ -2057,8 +2080,20 @@ impl Component for DataGrid {
                 Key::Tab => {
                     if self.close_editor(ctx, true) {
                         let last = self.cols.len().saturating_sub(1);
-                        self.col = if event.modifiers.shift { self.col.saturating_sub(1) } else { (self.col + 1).min(last) };
-                        self.start_editor(ctx, None);
+                        let back = event.modifiers.shift;
+                        if (back && self.col == 0) || (!back && self.col >= last) {
+                            // Na ponta da linha, passa para a linha vizinha (gravando o registro),
+                            // como nas planilhas; na primeira ou na última linha, fica.
+                            let before = self.cache.current;
+                            self.with_data(ctx, |d| if back { d.prior() } else { d.next() });
+                            if self.cache.current != before {
+                                self.col = if back { last } else { 0 };
+                                self.start_editor(ctx, None);
+                            }
+                        } else {
+                            self.col = if back { self.col - 1 } else { self.col + 1 };
+                            self.start_editor(ctx, None);
+                        }
                     }
                 }
                 Key::Up | Key::Down => {
@@ -2161,7 +2196,27 @@ impl Component for DataGrid {
             }
             Key::Enter | Key::F(2) => self.start_editor(ctx, None),
             Key::Insert if !self.read_only => self.with_data(ctx, |d| d.insert()),
-            Key::Delete if ctrl && !self.read_only => self.with_data(ctx, |d| d.delete()),
+            Key::Delete if ctrl && !self.read_only => {
+                if self.confirm_delete {
+                    if self.cache.current.is_some() {
+                        let id = ctx.id;
+                        use aylis_core::messages::t;
+                        let (title, text, ok) = (t("Excluir registro"), t("Excluir o registro atual?"), t("Excluir"));
+                        aylis_controls::confirm(ctx.ui, &title, &text, &ok, true, move |ui, ok| {
+                            if ok {
+                                ui.with_component(id, |c, ctx| {
+                                    let any: &mut dyn Any = c;
+                                    if let Some(grid) = any.downcast_mut::<DataGrid>() {
+                                        grid.with_data(ctx, |d| d.delete());
+                                    }
+                                });
+                            }
+                        });
+                    }
+                } else {
+                    self.with_data(ctx, |d| d.delete());
+                }
+            }
             Key::Escape if self.cache.editing => self.with_data(ctx, |d| d.cancel()),
             _ => return,
         }

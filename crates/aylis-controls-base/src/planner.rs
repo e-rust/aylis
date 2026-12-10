@@ -20,6 +20,14 @@ fn event_color(ctx: &PaintCtx<'_>, name: &str) -> Color {
     ctx.theme.colors.get(if name.is_empty() { "primary" } else { name }).copied().unwrap_or_else(|| ctx.theme.color("primary"))
 }
 
+/// A cor do texto sobre um evento de cor `fill`: das cores do tema para texto (`on_primary`,
+/// `text`), a de mais contraste (um evento amarelo pede texto escuro; antes era sempre branco).
+fn text_on(ctx: &PaintCtx<'_>, fill: Color) -> Color {
+    let lum = |c: Color| 0.2126 * c.r as f32 + 0.7152 * c.g as f32 + 0.0722 * c.b as f32;
+    let (a, b) = (ctx.theme.color("on_primary"), ctx.theme.color("text"));
+    if (lum(a) - lum(fill)).abs() >= (lum(b) - lum(fill)).abs() { a } else { b }
+}
+
 // ===========================================================================
 // EventCalendar
 // ===========================================================================
@@ -70,27 +78,49 @@ struct CalendarEventRecord {
 
 /// Lê o JSON do `events`: `[{"start": "2026-10-25T14:00", "end": "2026-10-25T15:30", "title":
 /// "Reunião", "color": "success"}, {"start": "2026-10-25", "all_day": true, "title": "Feriado"}]`.
-/// Sem `end`, uma hora; o fim noutro dia vai até a meia-noite. Evento sem `start` válido fica
+/// Sem `end`, uma hora. O evento de vários dias aparece em cada um (até um ano): com horário, o
+/// primeiro dia vai do início à meia-noite, os do meio são o dia todo e o último vai da
+/// meia-noite ao fim; `all_day` até o dia do `end`, inclusive. Evento sem `start` válido fica
 /// de fora.
 pub fn parse_events(text: &str) -> Vec<CalendarEvent> {
-    parse_list::<CalendarEventRecord>(text)
-        .into_iter()
-        .enumerate()
-        .filter_map(|(index, e)| {
-            let start = aylis_core::DateTime::parse_iso(&e.start)?;
-            let date = start.date.to_string();
+    let minutes = |t: &aylis_core::DateTime| t.time.hour() as u32 * 60 + t.time.minute() as u32;
+    let mut out = Vec::new();
+    for (index, e) in parse_list::<CalendarEventRecord>(text).into_iter().enumerate() {
+        let Some(start) = aylis_core::DateTime::parse_iso(&e.start) else { continue };
+        let end = aylis_core::DateTime::parse_iso(&e.end).filter(|end| end.date > start.date);
+        let first = Day::parse_iso(&start.date.to_string());
+        let last = end.as_ref().and_then(|end| Day::parse_iso(&end.date.to_string()));
+        let (Some(first), Some(last)) = (first, last) else {
+            // Num dia só.
             let time = (!e.all_day).then(|| {
-                let from = start.time.hour() as u32 * 60 + start.time.minute() as u32;
+                let from = minutes(&start);
                 let to = match aylis_core::DateTime::parse_iso(&e.end) {
-                    Some(end) if end.date == start.date => end.time.hour() as u32 * 60 + end.time.minute() as u32,
-                    Some(end) if end.date > start.date => 24 * 60,
+                    Some(end) if end.date == start.date => minutes(&end),
                     _ => from + 60,
                 };
                 (from, to.max(from + 15))
             });
-            Some(CalendarEvent { index, date, time, title: e.title, color: e.color })
-        })
-        .collect()
+            out.push(CalendarEvent { index, date: start.date.to_string(), time, title: e.title, color: e.color });
+            continue;
+        };
+        let end_minutes = end.as_ref().map_or(0, minutes);
+        for k in 0..=366 {
+            let day = first.add_days(k);
+            if day > last {
+                break;
+            }
+            let time = match (e.all_day, k == 0, day == last) {
+                (true, _, _) => None,
+                (false, true, _) => Some((minutes(&start), 24 * 60)),
+                // O fim à meia-noite do último dia: nada dele.
+                (false, _, true) if end_minutes == 0 => break,
+                (false, _, true) => Some((0, end_minutes.max(15))),
+                (false, _, _) => None,
+            };
+            out.push(CalendarEvent { index, date: day.iso(), time, title: e.title.clone(), color: e.color.clone() });
+        }
+    }
+    out
 }
 
 /// O evento clicado no `EventCalendar` (o `on_event`): a posição dele no `events`, o dia e o
@@ -131,7 +161,7 @@ mod iso_date {
 
 /// Calendário de eventos (o `v-calendar`): vista de mês, semana ou dia (`view`). `events` é a
 /// lista de registros [`CALENDAR_EVENT`] (veja [`parse_events`]). `date` é o dia de referência
-/// (vazio = hoje); as setas andam um mês, uma semana ou um dia.
+/// (vazio = hoje); os botões ‹ › do título andam um mês, uma semana ou um dia.
 /// Eventos: `on_day` (a data), `on_event` (o [`CalendarEventClick`]: posição, dia e título) e
 /// `on_slot` (o dia e a hora do horário vazio clicado na semana ou no dia).
 pub struct EventCalendar {
@@ -152,6 +182,8 @@ pub struct EventCalendar {
     /// Os eventos lidos do `events` (refeitos só quando ele muda).
     parsed: Vec<CalendarEvent>,
     hits: RefCell<Vec<(RectF, String, &'static str)>>,
+    /// O que o mouse apertou (o botão ‹ ›, o evento, o dia, o horário): vale se soltar nele.
+    pressed: Option<(String, &'static str)>,
 }
 
 impl Default for EventCalendar {
@@ -168,6 +200,7 @@ impl Default for EventCalendar {
             end_hour: 20,
             parsed: Vec::new(),
             hits: RefCell::new(Vec::new()),
+            pressed: None,
         }
     }
 }
@@ -212,6 +245,13 @@ impl EventCalendar {
     fn sync(&mut self, name: &str) {
         if name == "events" {
             self.parsed = parse_events(&self.events);
+        }
+        // Valor inválido pelo código não fica gravado (vazio é hoje).
+        if name == "date" && !self.date.is_empty() && Day::parse_iso(&self.date).is_none() {
+            self.date.clear();
+        }
+        if name == "month" && !self.month.is_empty() && Day::parse_iso(&format!("{}-01", self.month)).is_none() {
+            self.month.clear();
         }
         // `month` trocado por fora: o dia de referência vai para lá.
         if name == "month" && !self.month.is_empty() && !self.date.starts_with(&self.month) {
@@ -276,10 +316,11 @@ impl EventCalendar {
             let show = if todays.len() > room { room.saturating_sub(1) } else { todays.len() };
             for (k, e) in todays.iter().take(show).enumerate() {
                 let er = RectF::new(cr.x + 3.0, cr.y + 27.0 + k as f32 * (chip_h + 2.0), cr.width - 6.0, chip_h);
-                canvas.fill_rect(er, 4.0, &Brush::Solid(event_color(ctx, &e.color)));
+                let fill = event_color(ctx, &e.color);
+                canvas.fill_rect(er, 4.0, &Brush::Solid(fill));
                 let mut et = ctx.text_style();
                 et.font.size = (et.font.size - 3.0).max(9.0);
-                et.color = Color::WHITE;
+                et.color = text_on(ctx, fill);
                 let label = match e.time {
                     Some((s, _)) => format!("{:02}:{:02} {}", s / 60, s % 60, e.title),
                     None => e.title.clone(),
@@ -346,9 +387,10 @@ impl EventCalendar {
             for (k, e) in whole.iter().take(2).enumerate() {
                 let w = (cw - 4.0) / whole.len().min(2) as f32;
                 let er = RectF::new(x + 2.0 + k as f32 * w, all_day.y + 3.0, w - 2.0, all_day.height - 6.0);
-                canvas.fill_rect(er, 4.0, &Brush::Solid(event_color(ctx, &e.color)));
+                let fill = event_color(ctx, &e.color);
+                canvas.fill_rect(er, 4.0, &Brush::Solid(fill));
                 let mut et = small.clone();
-                et.color = Color::WHITE;
+                et.color = text_on(ctx, fill);
                 canvas.draw_text(&e.title, RectF::new(er.x + 4.0, er.y, er.width - 6.0, er.height), &et);
                 hits.push((er, event_click(e), "on_event"));
             }
@@ -385,12 +427,12 @@ impl EventCalendar {
                 let color = event_color(ctx, &e.color);
                 canvas.fill_rect(er, 4.0, &Brush::Solid(color.with_opacity(0.9)));
                 let mut et = small.clone();
-                et.color = Color::WHITE;
+                et.color = text_on(ctx, color);
                 et.font.weight = FontWeight::SemiBold;
                 canvas.draw_text(&e.title, RectF::new(er.x + 4.0, er.y + 1.0, er.width - 6.0, 16.0), &et);
                 if er.height > 32.0 {
                     let mut tt = small.clone();
-                    tt.color = Color::WHITE.with_opacity(0.85);
+                    tt.color = text_on(ctx, color).with_opacity(0.85);
                     let label = format!("{:02}:{:02}–{:02}:{:02}", s / 60, s % 60, f / 60, f % 60);
                     canvas.draw_text(&label, RectF::new(er.x + 4.0, er.y + 16.0, er.width - 6.0, 16.0), &tt);
                 }
@@ -414,7 +456,7 @@ impl EventCalendar {
         }
         let mut whole_day = small.clone();
         whole_day.h_align = TextAlign::Trailing;
-        canvas.draw_text("dia", RectF::new(r.x, all_day.y, GUTTER - 6.0, all_day.height), &whole_day);
+        canvas.draw_text(&aylis_core::messages::t("dia"), RectF::new(r.x, all_day.y, GUTTER - 6.0, all_day.height), &whole_day);
     }
 }
 
@@ -437,6 +479,14 @@ pub const CALENDAR_EVENT: aylis_core::RecordInfo = aylis_core::RecordInfo {
 };
 
 impl Component for EventCalendar {
+    fn accessible_items(&self) -> Option<&dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
+    fn accessible_items_mut(&mut self) -> Option<&mut dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
     leaf_control!("EventCalendar");
 
     properties! {
@@ -450,25 +500,22 @@ impl Component for EventCalendar {
         on_set: sync
     }
 
+    fn pointer_down(&mut self, _ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        self.pressed = (event.button == PointerButton::Primary).then(|| self.hit_at(event.position)).flatten();
+    }
+
+    // Age no soltar, e só se soltou no mesmo lugar (o mesmo botão, evento, dia ou horário).
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
-        if event.button != PointerButton::Primary {
+        let Some(pressed) = self.pressed.take() else { return };
+        if event.button != PointerButton::Primary || self.hit_at(event.position).as_ref() != Some(&pressed) {
             return;
         }
-        let w = self.base.bounds().width;
-        if event.position.y < TITLE {
-            if event.position.x < 44.0 {
-                self.go(-1);
-            } else if event.position.x > w - 44.0 {
-                self.go(1);
-            }
-            ctx.repaint();
-            return;
+        match pressed {
+            (_, "back") => self.go(-1),
+            (_, "next") => self.go(1),
+            (value, kind) => ctx.fire(kind, EventArgs::Text(value)),
         }
-        // Os eventos vêm antes na lista: ficam por cima dos dias e horários.
-        let hit = self.hits.borrow().iter().find(|(r, _, _)| r.contains(event.position)).map(|(_, v, k)| (v.clone(), *k));
-        if let Some((value, kind)) = hit {
-            ctx.fire(kind, EventArgs::Text(value));
-        }
+        ctx.repaint();
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
@@ -511,6 +558,24 @@ impl Component for EventCalendar {
         // Os eventos primeiro (por cima de dias e horários no clique).
         hits.sort_by_key(|(_, _, kind)| if *kind == "on_event" { 0 } else { 1 });
         *self.hits.borrow_mut() = hits;
+    }
+}
+
+impl EventCalendar {
+    /// O que está no ponto: os botões do título, ou o evento, o dia ou o horário (os eventos
+    /// vêm antes na lista: ficam por cima dos dias e horários).
+    fn hit_at(&self, at: PointF) -> Option<(String, &'static str)> {
+        if at.y < TITLE {
+            let w = self.base.bounds().width;
+            return if at.x < 44.0 {
+                Some((String::new(), "back"))
+            } else if at.x > w - 44.0 {
+                Some((String::new(), "next"))
+            } else {
+                None
+            };
+        }
+        self.hits.borrow().iter().find(|(r, _, _)| r.contains(at)).map(|(_, v, k)| (v.clone(), *k))
     }
 }
 
@@ -577,6 +642,15 @@ pub struct CommandPalette {
     pending_query: Option<u64>,
     /// Aberta pelo [`CommandPalette::open`]: some ao escolher, no Esc e ao perder o foco.
     opened: bool,
+    /// O cursor na busca (em bytes, sempre num limite de caractere).
+    caret: usize,
+    /// A busca inteira escolhida (Ctrl+A): a próxima tecla troca ou apaga tudo.
+    all_selected: bool,
+    /// A pintura rola até a linha ativa (depois do teclado e da busca); a roda solta a lista,
+    /// senão a pintura voltava para a ativa e a roda não rolava.
+    follow_active: std::cell::Cell<bool>,
+    /// A linha do comando apertada pelo mouse: o `on_select` sai se soltar nela.
+    pressed: Option<usize>,
 }
 
 /// Um comando no JSON do `items` (o [`PALETTE_COMMAND`]).
@@ -644,6 +718,10 @@ impl Default for CommandPalette {
             first_row: std::cell::Cell::new(0),
             pending_query: None,
             opened: false,
+            caret: 0,
+            all_selected: false,
+            follow_active: std::cell::Cell::new(true),
+            pressed: None,
         };
         p.sync("items");
         p
@@ -693,11 +771,17 @@ impl CommandPalette {
     fn show_opened(&mut self, ctx: &mut EventCtx<'_>) {
         self.opened = true;
         self.query.clear();
+        self.caret = 0;
+        self.all_selected = false;
+        self.follow_active.set(true);
         self.active = 0;
         self.first_row.set(0);
         self.refresh();
         self.base.set_visible(true);
         let _ = ctx.ui.set_child_index(ctx.id, usize::MAX);
+        // Uma camada do serviço de popup: o clique fora e o Esc (com a busca vazia) fecham, e o
+        // foco volta para quem o tinha.
+        ctx.ui.show_popup(ctx.id, None, aylis_core::PopupOptions::default());
         ctx.request_focus(ctx.id);
         ctx.ui.invalidate();
         ctx.repaint();
@@ -705,6 +789,7 @@ impl CommandPalette {
 
     /// Some (a aberta pelo `open`).
     fn hide(&mut self, ctx: &mut EventCtx<'_>) {
+        ctx.ui.forget_popup(ctx.id);
         self.opened = false;
         self.base.set_visible(false);
         ctx.ui.invalidate();
@@ -713,7 +798,11 @@ impl CommandPalette {
     fn sync(&mut self, name: &str) {
         match name {
             "items" => self.commands = parse_list(&self.items),
-            "query" | "filter" | "recent" | "max_recent" => {}
+            "query" => {
+                self.caret = self.query.len();
+                self.all_selected = false;
+            }
+            "filter" | "recent" | "max_recent" => {}
             _ => return,
         }
         self.refresh();
@@ -773,6 +862,7 @@ impl CommandPalette {
     fn query_changed(&mut self, ctx: &mut EventCtx<'_>) {
         self.active = 0;
         self.first_row.set(0);
+        self.follow_active.set(true);
         self.refresh();
         if let Some(pending) = self.pending_query.take() {
             ctx.ui.clear_timeout(pending);
@@ -794,6 +884,31 @@ impl CommandPalette {
         self.pending_query = Some(timer);
     }
 
+    /// Troca o trecho escolhido (a busca inteira, com Ctrl+A) ou insere no cursor.
+    fn insert(&mut self, ctx: &mut EventCtx<'_>, text: &str) {
+        let text: String = text.chars().filter(|c| !c.is_control()).collect();
+        if self.all_selected {
+            self.all_selected = false;
+            self.query.clear();
+            self.caret = 0;
+        }
+        self.caret = self.caret.min(self.query.len());
+        self.query.insert_str(self.caret, &text);
+        self.caret += text.len();
+        self.query_changed(ctx);
+    }
+
+    /// O limite de caractere antes (ou depois) do cursor.
+    fn step(&self, forward: bool) -> usize {
+        let at = self.caret.min(self.query.len());
+        if forward { self.query[at..].chars().next().map_or(at, |c| at + c.len_utf8()) } else { self.query[..at].chars().next_back().map_or(at, |c| at - c.len_utf8()) }
+    }
+
+    /// Quantas linhas de comando cabem (o PageUp/PageDown da lista).
+    fn page(&self) -> usize {
+        ((self.base.bounds().height - 64.0) / ROW).floor().max(1.0) as usize
+    }
+
     fn run(&mut self, ctx: &mut EventCtx<'_>, i: usize) {
         let Some(command) = self.commands_shown().nth(i).cloned() else { return };
         let key = command.key().to_string();
@@ -811,6 +926,7 @@ impl CommandPalette {
         // Escolhido: a lista volta para a busca vazia com o recente em cima na próxima vez.
         if self.opened {
             self.query.clear();
+            self.caret = 0;
             self.hide(ctx);
         }
         self.refresh();
@@ -833,8 +949,32 @@ pub const PALETTE_COMMAND: aylis_core::RecordInfo = aylis_core::RecordInfo {
     ],
 };
 
+impl aylis_core::Popup for CommandPalette {
+    /// Aberta pelo `open`, o clique fora a esconde (ela continua no form).
+    fn dismissed(&mut self, ctx: &mut EventCtx<'_>) -> bool {
+        self.hide(ctx);
+        true
+    }
+}
+
 impl Component for CommandPalette {
+    fn accessible_items(&self) -> Option<&dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
+    fn accessible_items_mut(&mut self) -> Option<&mut dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
     leaf_control!("CommandPalette");
+
+    fn popup(&self) -> Option<&dyn aylis_core::Popup> {
+        Some(self)
+    }
+
+    fn popup_mut(&mut self) -> Option<&mut dyn aylis_core::Popup> {
+        Some(self)
+    }
 
     properties! {
         items: String as RecordList(&PALETTE_COMMAND) => "Data",
@@ -867,10 +1007,8 @@ impl Component for CommandPalette {
     }
 
     fn text_input(&mut self, ctx: &mut EventCtx<'_>, text: &str) {
-        let before = self.query.len();
-        self.query.extend(text.chars().filter(|c| !c.is_control()));
-        if self.query.len() != before {
-            self.query_changed(ctx);
+        if text.chars().any(|c| !c.is_control()) {
+            self.insert(ctx, text);
         }
         ctx.repaint();
     }
@@ -882,35 +1020,87 @@ impl Component for CommandPalette {
         }
     }
 
+    // A busca é um campo de texto (o cursor, ←/→, Home/End, Delete, Ctrl+A, Ctrl+V); a lista
+    // anda com ↑/↓, PageUp/PageDown e Ctrl+Home/Ctrl+End.
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
         let n = self.commands_shown().count();
+        let ctrl = event.modifiers.ctrl || event.modifiers.meta;
+        let list_key = matches!(event.key, Key::Up | Key::Down | Key::PageUp | Key::PageDown) || (ctrl && matches!(event.key, Key::Home | Key::End));
+        if list_key {
+            self.follow_active.set(true);
+        }
         match event.key {
+            Key::Backspace | Key::Delete if self.all_selected => {
+                self.all_selected = false;
+                self.query.clear();
+                self.caret = 0;
+                self.query_changed(ctx);
+            }
             Key::Backspace => {
-                if self.query.pop().is_some() {
+                let from = self.step(false);
+                if from < self.caret {
+                    self.query.replace_range(from..self.caret, "");
+                    self.caret = from;
                     self.query_changed(ctx);
                 }
             }
+            Key::Delete => {
+                let to = self.step(true);
+                if to > self.caret {
+                    self.query.replace_range(self.caret..to, "");
+                    self.query_changed(ctx);
+                }
+            }
+            Key::Char('a') | Key::Char('A') if ctrl => self.all_selected = !self.query.is_empty(),
+            Key::Char('v') | Key::Char('V') if ctrl => {
+                if let Some(text) = aylis_core::clipboard::text(ctx.ui) {
+                    self.insert(ctx, &text);
+                }
+            }
+            Key::Home if ctrl => self.active = 0,
+            Key::End if ctrl => self.active = n.saturating_sub(1),
+            Key::Left | Key::Right | Key::Home | Key::End => {
+                self.caret = match event.key {
+                    _ if self.all_selected && event.key == Key::Left => 0,
+                    _ if self.all_selected && event.key == Key::Right => self.query.len(),
+                    Key::Left => self.step(false),
+                    Key::Right => self.step(true),
+                    Key::Home => 0,
+                    _ => self.query.len(),
+                };
+                self.all_selected = false;
+            }
             Key::Down if n > 0 => self.active = (self.active + 1).min(n - 1),
             Key::Up => self.active = self.active.saturating_sub(1),
+            Key::PageDown if n > 0 => self.active = (self.active + self.page()).min(n - 1),
+            Key::PageUp => self.active = self.active.saturating_sub(self.page()),
             Key::Enter if n > 0 => {
                 let i = self.active;
                 self.run(ctx, i);
             }
             Key::Escape if !self.query.is_empty() => {
                 self.query.clear();
+                self.caret = 0;
+                self.all_selected = false;
                 self.query_changed(ctx);
             }
-            Key::Escape if self.opened => self.hide(ctx),
+            // Aberta pelo `open`: o Esc chega ao núcleo, que fecha e devolve o foco.
+            Key::Escape if self.opened && !ctx.ui.is_popup_open(ctx.id) => self.hide(ctx),
             _ => return,
         }
         ctx.set_handled();
         ctx.repaint();
     }
 
+    fn pointer_down(&mut self, _ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        self.pressed = self.rows.borrow().iter().find(|(r, _)| r.contains(event.position)).map(|(_, i)| *i);
+    }
+
+    // Escolhe o comando apertado e solto na mesma linha.
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         ctx.request_focus(ctx.id);
         let hit = self.rows.borrow().iter().find(|(r, _)| r.contains(event.position)).map(|(_, i)| *i);
-        if let Some(i) = hit {
+        if let Some(i) = hit.filter(|i| self.pressed.take() == Some(*i)) {
             self.active = i;
             self.run(ctx, i);
         }
@@ -920,6 +1110,8 @@ impl Component for CommandPalette {
         let rows = self.shown.len();
         let first = self.first_row.get();
         let next = if event.delta.y < 0.0 { (first + 1).min(rows.saturating_sub(1)) } else { first.saturating_sub(1) };
+        // A roda solta a lista da linha ativa (até a próxima tecla).
+        self.follow_active.set(false);
         if next != first {
             self.first_row.set(next);
             ctx.set_handled();
@@ -941,10 +1133,14 @@ impl Component for CommandPalette {
             t.color = theme.color("text_muted");
             canvas.draw_text(&ctx.ui.tr(&self.placeholder), text_r, &t);
         } else {
+            if self.all_selected {
+                let w = canvas.measure_text(&self.query, &t).width;
+                canvas.fill_rect(RectF::new(text_r.x, search.y + 7.0, w + 2.0, search.height - 14.0), 2.0, &Brush::Solid(theme.color("primary").with_opacity(0.3)));
+            }
             canvas.draw_text(&self.query, text_r, &t);
         }
-        if ctx.state.focused {
-            let w = canvas.measure_text(&self.query, &ctx.text_style()).width;
+        if ctx.state.focused && !self.all_selected {
+            let w = canvas.measure_text(&self.query[..self.caret.min(self.query.len())], &ctx.text_style()).width;
             let x = text_r.x + w + 1.0;
             canvas.draw_line(PointF::new(x, search.y + 9.0), PointF::new(x, search.bottom() - 9.0), &Stroke::new(theme.color("text"), 1.5));
         }
@@ -959,7 +1155,7 @@ impl Component for CommandPalette {
         // A linha escolhida sempre à vista: a lista rola até ela (para cima ou para baixo).
         let active_row = self.shown.iter().enumerate().filter(|(_, row)| matches!(row, PaletteRow::Command(_))).nth(self.active).map(|(i, _)| i);
         let mut first = self.first_row.get().min(self.shown.len().saturating_sub(1));
-        if let Some(a) = active_row {
+        if let Some(a) = active_row.filter(|_| self.follow_active.get()) {
             // O título do grupo vem junto quando a escolhida é a primeira dele.
             let a_top = if a > 0 && matches!(self.shown[a - 1], PaletteRow::Header(_)) { a - 1 } else { a };
             if a_top < first {
@@ -1025,5 +1221,77 @@ impl Component for CommandPalette {
         }
         canvas.restore();
         *self.rows.borrow_mut() = rows;
+    }
+}
+
+
+// Os botões do título, os eventos e os dias à vista para leitores de tela e automação; clicar
+// faz o mesmo que o clique (os horários vazios ficam de fora: são muitos).
+impl aylis_core::AccessibleItems for EventCalendar {
+    fn access_items(&self, _: &Ui, _: ComponentId) -> Vec<aylis_core::automation::AccessItem> {
+        use aylis_core::automation::{AccessItem, ItemRole};
+        use aylis_core::messages::t;
+        let w = self.base.bounds().width;
+        let mut out = vec![
+            AccessItem::new(ItemRole::Button, t("Anterior")).rect(RectF::new(0.0, 0.0, 44.0, TITLE)),
+            AccessItem::new(ItemRole::Button, t("Próximo")).rect(RectF::new(w - 44.0, 0.0, 44.0, TITLE)),
+        ];
+        for (r, value, kind) in self.hits.borrow().iter().filter(|(_, _, k)| *k != "on_slot") {
+            let item = if *kind == "on_event" {
+                let title = serde_json::from_str::<CalendarEventClick>(value).map(|c| c.title).unwrap_or_default();
+                AccessItem::new(ItemRole::Button, title)
+            } else {
+                AccessItem::new(ItemRole::Cell, value.clone())
+            };
+            out.push(item.rect(*r));
+        }
+        out
+    }
+
+    fn access_action(&mut self, ctx: &mut EventCtx<'_>, index: usize, _: aylis_core::automation::ItemAction) -> bool {
+        match index {
+            0 => self.go(-1),
+            1 => self.go(1),
+            i => {
+                let hit = self.hits.borrow().iter().filter(|(_, _, k)| *k != "on_slot").nth(i - 2).map(|(_, v, k)| (v.clone(), *k));
+                let Some((value, kind)) = hit else { return false };
+                ctx.fire(kind, EventArgs::Text(value));
+            }
+        }
+        ctx.repaint();
+        true
+    }
+}
+
+
+// Os comandos da lista para leitores de tela e automação (o ativo escolhido; a posição dos que
+// estão à vista); clicar executa.
+impl aylis_core::AccessibleItems for CommandPalette {
+    fn access_items(&self, _: &Ui, _: ComponentId) -> Vec<aylis_core::automation::AccessItem> {
+        use aylis_core::automation::{AccessItem, ItemRole};
+        let rows = self.rows.borrow();
+        self.commands_shown()
+            .enumerate()
+            .map(|(i, c)| {
+                let item = AccessItem::new(ItemRole::ListItem, c.name.clone()).selected(i == self.active);
+                match rows.iter().find(|(_, k)| *k == i) {
+                    Some((r, _)) => item.rect(*r),
+                    None => item,
+                }
+            })
+            .collect()
+    }
+
+    fn access_action(&mut self, ctx: &mut EventCtx<'_>, index: usize, action: aylis_core::automation::ItemAction) -> bool {
+        if index >= self.commands_shown().count() {
+            return false;
+        }
+        self.active = index;
+        self.follow_active.set(true);
+        if action == aylis_core::automation::ItemAction::Click {
+            self.run(ctx, index);
+        }
+        ctx.repaint();
+        true
     }
 }

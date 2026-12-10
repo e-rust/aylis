@@ -101,7 +101,15 @@ impl Ui {
     /// Os componentes de barra de tarefas, com o form (a janela) de cada um.
     pub fn taskbars(&self) -> Vec<(ComponentId, ComponentId, TaskbarSpec)> {
         self.components()
-            .filter_map(|id| self.component(id).and_then(|c| c.platform_hooks()).and_then(|h| h.taskbar()).map(|spec| (id, self.root_of(id), spec)))
+            .filter_map(|id| self.component(id).and_then(|c| c.platform_hooks()).and_then(|h| h.taskbar()).map(|spec| (id, self.root_of(id), self.themed_badge(id, spec))))
             .collect()
+    }
+
+    /// O selo sem cor escolhida (`badge_color` vazio) sai no `danger` do tema.
+    fn themed_badge(&self, id: ComponentId, mut spec: TaskbarSpec) -> TaskbarSpec {
+        if matches!(self.get_prop(id, "badge_color"), Ok(crate::PropValue::Null)) {
+            spec.badge_color = self.theme().color("danger");
+        }
+        spec
     }
 }

@@ -4,6 +4,7 @@
 //! Um formato novo é um provedor novo (outro componente com `BarcodeProvider`), sem mexer
 //! aqui nem no `Barcode`.
 
+use aylis_core::messages::{t, tf};
 use aylis_core::providers::{BarcodeImage, BarcodeOptions, BarcodeProvider, ErrorCorrection};
 
 /// Os formatos que o provedor padrão gera.
@@ -31,7 +32,7 @@ impl BarcodeProvider for BuiltinBarcodes {
             "code39" => code39(data),
             "itf" => itf(data),
             "qr" => qr(data, options.error_correction),
-            other => Err(format!("formato desconhecido: {other} (o provedor sabe {})", FORMATS.join(", "))),
+            other => Err(tf("formato desconhecido: {0} (o provedor sabe {1})", &[&other, &FORMATS.join(", ")])),
         }
     }
 }
@@ -72,10 +73,10 @@ const CODE_C: usize = 99;
 /// dígitos, e B (o ASCII imprimível) no resto.
 fn code128(data: &str) -> Result<BarcodeImage, String> {
     if data.is_empty() {
-        return Err("sem dado".into());
+        return Err(t("sem dado"));
     }
     if let Some(c) = data.chars().find(|c| !(' '..='~').contains(c)) {
-        return Err(format!("o Code 128 não tem o caractere '{c}'"));
+        return Err(tf("o Code 128 não tem o caractere '{0}'", &[&c]));
     }
     let bytes = data.as_bytes();
     let digits_from = |i: usize| bytes[i..].iter().take_while(|b| b.is_ascii_digit()).count();
@@ -130,18 +131,18 @@ const EAN_PARITY: [&str; 10] = ["LLLLLL", "LLGLGG", "LLGGLG", "LLGGGL", "LGLLGG"
 /// O peso 3 vai nos dígitos de posição ímpar contando da direita (antes do verificador).
 fn with_check(data: &str, len: usize, name: &str) -> Result<Vec<u8>, String> {
     if !data.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(format!("o {name} só tem dígitos"));
+        return Err(tf("o {0} só tem dígitos", &[&name]));
     }
     let mut digits: Vec<u8> = data.bytes().map(|b| b - b'0').collect();
     if digits.len() != len && digits.len() != len - 1 {
-        return Err(format!("o {name} tem {} dígitos (ou {} sem o verificador)", len, len - 1));
+        return Err(tf("o {0} tem {1} dígitos (ou {2} sem o verificador)", &[&name, &len, &(len - 1)]));
     }
     let body = &digits[..len - 1];
     let sum: u32 = body.iter().rev().enumerate().map(|(i, &d)| u32::from(d) * if i % 2 == 0 { 3 } else { 1 }).sum();
     let check = ((10 - sum % 10) % 10) as u8;
     if digits.len() == len {
         if digits[len - 1] != check {
-            return Err(format!("o dígito verificador do {name} deveria ser {check}"));
+            return Err(tf("o dígito verificador do {0} deveria ser {1}", &[&name, &check]));
         }
     } else {
         digits.push(check);
@@ -203,15 +204,15 @@ fn push_wide(modules: &mut Vec<bool>, pattern: &str, first_bar: bool) {
 fn code39(data: &str) -> Result<BarcodeImage, String> {
     let text = data.to_uppercase();
     if text.is_empty() {
-        return Err("sem dado".into());
+        return Err(t("sem dado"));
     }
     if text.contains('*') {
-        return Err("o * é o início e o fim do Code 39".into());
+        return Err(t("o * é o início e o fim do Code 39"));
     }
     let pattern = |c: char| CODE39.iter().find(|(k, _)| *k == c).map(|(_, p)| *p);
     let mut modules = Vec::new();
     for c in std::iter::once('*').chain(text.chars()).chain(std::iter::once('*')) {
-        let p = pattern(c).ok_or_else(|| format!("o Code 39 não tem o caractere '{c}'"))?;
+        let p = pattern(c).ok_or_else(|| tf("o Code 39 não tem o caractere '{0}'", &[&c]))?;
         if !modules.is_empty() {
             modules.push(false); // o espaço entre os caracteres
         }
@@ -226,7 +227,7 @@ const ITF: [&str; 10] = ["nnwwn", "wnnnw", "nwnnw", "wwnnn", "nnwnw", "wnwnn", "
 /// com um 0 na frente se forem ímpares. É o do boleto bancário (44 dígitos).
 fn itf(data: &str) -> Result<BarcodeImage, String> {
     if data.is_empty() || !data.bytes().all(|b| b.is_ascii_digit()) {
-        return Err("o ITF só tem dígitos".into());
+        return Err(t("o ITF só tem dígitos"));
     }
     let text = if data.len() % 2 == 1 { format!("0{data}") } else { data.to_string() };
     let d: Vec<usize> = text.bytes().map(|b| usize::from(b - b'0')).collect();
@@ -248,7 +249,7 @@ fn itf(data: &str) -> Result<BarcodeImage, String> {
 
 fn qr(data: &str, correction: ErrorCorrection) -> Result<BarcodeImage, String> {
     if data.is_empty() {
-        return Err("sem dado".into());
+        return Err(t("sem dado"));
     }
     let level = match correction {
         ErrorCorrection::Low => qrcode::EcLevel::L,
@@ -256,7 +257,10 @@ fn qr(data: &str, correction: ErrorCorrection) -> Result<BarcodeImage, String> {
         ErrorCorrection::Quartile => qrcode::EcLevel::Q,
         ErrorCorrection::High => qrcode::EcLevel::H,
     };
-    let code = qrcode::QrCode::with_error_correction_level(data.as_bytes(), level).map_err(|e| format!("QR Code: {e}"))?;
+    let code = qrcode::QrCode::with_error_correction_level(data.as_bytes(), level).map_err(|e| match e {
+        qrcode::types::QrError::DataTooLong => t("o texto é longo demais para o QR Code"),
+        e => tf("QR Code: {0}", &[&e]),
+    })?;
     let width = code.width();
     let modules = code.to_colors().into_iter().map(|c| c == qrcode::Color::Dark).collect();
     Ok(BarcodeImage::Matrix { width, modules })

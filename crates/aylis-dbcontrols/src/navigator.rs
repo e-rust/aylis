@@ -2,9 +2,11 @@
 
 use std::any::Any;
 
+use aylis_core::automation::{AccessItem, ItemAction, ItemRole};
+use aylis_core::messages::t;
 use aylis_core::{
-    Brush, Canvas, Color, Component, ComponentId, ControlBase, CursorShape, EventArgs, EventCtx, PaintCtx, PointF,
-    PointerEvent, RectF, Stroke, Ui, properties,
+    Brush, Canvas, Color, Component, ComponentId, ControlBase, CursorShape, EventArgs, EventCtx, Key, KeyEvent, PaintCtx,
+    PointF, PointerEvent, RectF, Stroke, Ui, properties,
 };
 use aylis_data::{DataEvent, DataMessage, DataSource, data_set, view};
 
@@ -49,6 +51,21 @@ impl NavButton {
             NavButton::Cancel => "cancel",
         }
     }
+
+    /// O texto do botão para o leitor de tela e a automação, na língua do app.
+    pub fn caption(self) -> String {
+        t(match self {
+            NavButton::First => "Primeiro",
+            NavButton::Prior => "Anterior",
+            NavButton::Next => "Próximo",
+            NavButton::Last => "Último",
+            NavButton::Insert => "Incluir",
+            NavButton::Delete => "Excluir",
+            NavButton::Edit => "Editar",
+            NavButton::Post => "Gravar",
+            NavButton::Cancel => "Cancelar",
+        })
+    }
 }
 
 /// Situação do dataset, guardada para a pintura (que não acessa o `Ui`).
@@ -67,20 +84,28 @@ struct NavState {
 /// Navegador: primeiro, anterior, próximo, último, incluir,
 /// excluir, editar, gravar e cancelar. Os botões se habilitam conforme o estado do
 /// dataset. Erros (por exemplo um campo obrigatório no `post`) disparam `on_error`.
+/// Como o `TDBNavigator`, nasce sem o foco: clicar num botão deixa o foco no campo que está
+/// sendo editado. Com `can_focus` e `tab_stop` ligados, o Tab chega nele, as setas escolhem o
+/// botão e Enter ou Espaço o aciona.
 pub struct DataNavigator {
     pub base: ControlBase,
     /// O `DataSource` do dataset que os botões movem e editam.
     pub data_source: Option<ComponentId>,
+    /// O "Excluir" pergunta antes (ligado por padrão). O [`press`](Self::press)
+    /// chamado por código não pergunta.
+    pub confirm_delete: bool,
     state: NavState,
     hovered: Option<usize>,
     pressed: Option<usize>,
+    /// O botão escolhido pelo teclado.
+    focused: usize,
 }
 
 impl Default for DataNavigator {
     fn default() -> Self {
         let mut base = ControlBase::new(NavButton::ALL.len() as f32 * 34.0, 32.0);
         base.set_cursor(CursorShape::Pointer);
-        Self { base, data_source: None, state: NavState::default(), hovered: None, pressed: None }
+        Self { base, data_source: None, confirm_delete: true, state: NavState::default(), hovered: None, pressed: None, focused: 0 }
     }
 }
 
@@ -95,7 +120,13 @@ impl DataNavigator {
     }
 
     fn refresh(&mut self, ui: &Ui) {
-        self.state = match self.data_set(ui) {
+        self.state = self.state_of(ui);
+    }
+
+    /// A situação do dataset agora (a pintura e a acessibilidade leem na hora: o navegador
+    /// criado depois da carga não espera um aviso do dataset para ligar os botões).
+    fn state_of(&self, ui: &Ui) -> NavState {
+        match self.data_set(ui) {
             Some(ds) => {
                 let v = view(ui, ds);
                 NavState {
@@ -109,11 +140,15 @@ impl DataNavigator {
                 }
             }
             None => NavState::default(),
-        };
+        }
     }
 
+    /// O botão está ligado (pela situação guardada no último aviso do dataset).
     pub fn is_enabled(&self, button: NavButton) -> bool {
-        let s = self.state;
+        self.enabled_in(self.state, button)
+    }
+
+    fn enabled_in(&self, s: NavState, button: NavButton) -> bool {
         if !s.active || !self.base.enabled() || s.waiting {
             return false;
         }
@@ -155,6 +190,45 @@ impl DataNavigator {
         }
         self.refresh(ui);
     }
+
+    /// O botão acionado pela pessoa (clique, teclado, automação): pergunta o `before_action`
+    /// e, no "Excluir" com `confirm_delete`, confirma antes de agir.
+    fn activate(&mut self, ui: &mut Ui, id: ComponentId, button: NavButton) {
+        // O `before_action` pergunta antes, e passa pelos
+        // `EventInterceptor`: recusado, o botão não age. Sem ninguém para perguntar, age já.
+        if ui.has_handler(id, "before_action") || ui.is_intercepted(id, "before_action") {
+            ui.poster().post(move |ui| ask_before_action(ui, id, button));
+        } else {
+            self.confirm_and_press(ui, id, button);
+        }
+    }
+
+    fn confirm_and_press(&mut self, ui: &mut Ui, id: ComponentId, button: NavButton) {
+        self.refresh(ui);
+        if !self.is_enabled(button) {
+            return;
+        }
+        if button == NavButton::Delete && self.confirm_delete {
+            aylis_controls::confirm(ui, &t("Excluir registro"), &t("Excluir o registro atual?"), &t("Excluir"), true, move |ui, ok| {
+                if ok {
+                    with_navigator(ui, id, |nav, ui, id| nav.press(ui, id, button));
+                }
+            });
+        } else {
+            self.press(ui, id, button);
+        }
+    }
+}
+
+/// Roda `f` com o navegador `id` (a resposta de uma pergunta chega depois, fora dele).
+fn with_navigator(ui: &mut Ui, id: ComponentId, f: impl FnOnce(&mut DataNavigator, &mut Ui, ComponentId)) {
+    ui.with_component(id, |c, ctx| {
+        let any: &mut dyn Any = c;
+        if let Some(nav) = any.downcast_mut::<DataNavigator>() {
+            f(nav, ctx.ui, ctx.id);
+            ctx.repaint();
+        }
+    });
 }
 
 impl Component for DataNavigator {
@@ -171,11 +245,60 @@ impl Component for DataNavigator {
     }
 
     properties! {
-        data_source: Option<ComponentId> => "Data";
+        data_source: Option<ComponentId> => "Data",
+        confirm_delete: bool => "Behavior";
         events: before_action, on_error: String
     }
 
+    fn accessible_items(&self) -> Option<&dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
+    fn accessible_items_mut(&mut self) -> Option<&mut dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
+    fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
+        // Ligado depois da carga (pela propriedade ou criado em execução): os botões
+        // seguem o dataset já aberto.
+        if matches!(name, "data_source" | "enabled") {
+            self.refresh(ctx.ui);
+            ctx.repaint();
+        }
+    }
+
+    fn resized(&mut self, ctx: &mut EventCtx<'_>) {
+        self.refresh(ctx.ui);
+    }
+
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        let last = NavButton::ALL.len() - 1;
+        let focused = match event.key {
+            Key::Left | Key::Up => self.focused.saturating_sub(1),
+            Key::Right | Key::Down => (self.focused + 1).min(last),
+            Key::Home => 0,
+            Key::End => last,
+            Key::Enter | Key::Space => {
+                let id = ctx.id;
+                self.refresh(ctx.ui);
+                self.activate(ctx.ui, id, NavButton::ALL[self.focused]);
+                ctx.repaint();
+                ctx.set_handled();
+                return;
+            }
+            _ => return,
+        };
+        self.focused = focused;
+        ctx.set_handled();
+        ctx.repaint();
+    }
+
     fn message(&mut self, ctx: &mut EventCtx<'_>, message: &dyn Any) {
+        if crate::source_changed(message, self.data_source) {
+            self.refresh(ctx.ui);
+            ctx.repaint();
+            return;
+        }
         let Some(m) = message.downcast_ref::<DataMessage>() else { return };
         if self.data_set(ctx.ui) == Some(m.data_set) && m.event != DataEvent::UpdateData {
             self.refresh(ctx.ui);
@@ -201,21 +324,24 @@ impl Component for DataNavigator {
         ctx.repaint();
     }
 
-    fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, _event: &PointerEvent) {
+    fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        // Apertou num botão e soltou em outro: nenhum age.
+        if self.pressed != self.index_at(event.position.x) {
+            self.pressed = None;
+        }
+        ctx.repaint();
+    }
+
+    fn pointer_cancel(&mut self, ctx: &mut EventCtx<'_>) {
+        self.pressed = None;
         ctx.repaint();
     }
 
     fn click(&mut self, ctx: &mut EventCtx<'_>) {
         if let Some(i) = self.pressed.take() {
             let id = ctx.id;
-            let button = NavButton::ALL[i];
-            // O `before_action` pergunta antes, e passa pelos
-            // `EventInterceptor`: recusado, o botão não age. Sem ninguém para perguntar, age já.
-            if ctx.ui.has_handler(id, "before_action") || ctx.ui.is_intercepted(id, "before_action") {
-                ctx.ui.poster().post(move |ui| ask_before_action(ui, id, button));
-            } else {
-                self.press(ctx.ui, id, button);
-            }
+            self.focused = i;
+            self.activate(ctx.ui, id, NavButton::ALL[i]);
             ctx.repaint();
         }
         ctx.fire("on_click", EventArgs::None);
@@ -227,9 +353,10 @@ impl Component for DataNavigator {
         canvas.fill_rect(r, 6.0, &Brush::Solid(theme.color("surface")));
         canvas.stroke_rect(r, 6.0, &Stroke::new(theme.color("border"), 1.0));
         let width = r.width / NavButton::ALL.len() as f32;
+        let state = self.state_of(ctx.ui);
         for (i, &button) in NavButton::ALL.iter().enumerate() {
             let cell = RectF::new(r.x + i as f32 * width, r.y, width, r.height);
-            let enabled = self.is_enabled(button);
+            let enabled = self.enabled_in(state, button);
             if enabled && self.hovered == Some(i) {
                 let overlay = if ctx.state.pressed && self.pressed == Some(i) { 0.16 } else { 0.08 };
                 canvas.fill_rect(cell.inflate(-3.0), 4.0, &Brush::Solid(theme.color("text").with_opacity(overlay)));
@@ -248,7 +375,43 @@ impl Component for DataNavigator {
                 theme.color("text_muted").with_opacity(0.45)
             };
             draw_icon(canvas, button, cell.center(), color);
+            if ctx.state.focused && self.focused == i {
+                canvas.stroke_rect(cell.inflate(-2.0), 4.0, &Stroke::new(theme.color("focus_ring"), 1.5));
+            }
         }
+    }
+}
+
+impl aylis_core::AccessibleItems for DataNavigator {
+    fn access_items(&self, ui: &Ui, _: ComponentId) -> Vec<AccessItem> {
+        let state = self.state_of(ui);
+        let width = self.base.bounds().width / NavButton::ALL.len() as f32;
+        let height = self.base.bounds().height;
+        NavButton::ALL
+            .iter()
+            .enumerate()
+            .map(|(i, &b)| {
+                AccessItem::new(ItemRole::Button, b.caption())
+                    .rect(RectF::new(i as f32 * width, 0.0, width, height))
+                    .disabled(!self.enabled_in(state, b))
+                    .selected(self.focused == i)
+            })
+            .collect()
+    }
+
+    fn access_action(&mut self, ctx: &mut EventCtx<'_>, index: usize, action: ItemAction) -> bool {
+        let Some(&button) = NavButton::ALL.get(index) else { return false };
+        self.focused = index;
+        if action == ItemAction::Click {
+            self.refresh(ctx.ui);
+            if !self.is_enabled(button) {
+                return false;
+            }
+            let id = ctx.id;
+            self.activate(ctx.ui, id, button);
+        }
+        ctx.repaint();
+        true
     }
 }
 
@@ -308,13 +471,7 @@ fn ask_before_action(ui: &mut Ui, id: ComponentId, button: NavButton) {
             }
             return;
         }
-        ui.with_component(id, |c, ctx| {
-            let any: &mut dyn Any = c;
-            if let Some(nav) = any.downcast_mut::<DataNavigator>() {
-                nav.press(ctx.ui, ctx.id, button);
-                ctx.repaint();
-            }
-        });
+        with_navigator(ui, id, |nav, ui, id| nav.confirm_and_press(ui, id, button));
     };
     match ui.ask(id, "before_action", &EventArgs::Text(button.name().into())) {
         aylis_core::Asked::Answered(answer) => run(ui, answer),

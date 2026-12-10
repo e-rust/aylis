@@ -23,8 +23,8 @@ use std::collections::{HashMap, HashSet};
 use std::f64::consts::PI;
 
 use aylis_core::{
-    BlendMode, Brush, Canvas, Color, Component, ComponentId, ControlBase, CursorShape, EventArgs, EventCtx, GestureEvent, Image, PaintCtx,
-    Path, PointF, PointerButton, PointerEvent, RectF, Stroke, TextAlign, Ui, WheelEvent, properties,
+    BlendMode, Brush, Canvas, Color, Component, ComponentId, ControlBase, CursorShape, EventArgs, EventCtx, GestureEvent, Image, KeyEvent,
+    PaintCtx, Path, PointF, PointerButton, PointerEvent, RectF, Stroke, TextAlign, Ui, WheelEvent, properties,
 };
 
 use aylis_core::providers::{MapTileProvider, Provided, TileServer};
@@ -315,6 +315,8 @@ impl Default for MapView {
         base.set_cursor(CursorShape::Pointer).set_clip_children(true);
         // O dedo arrasta o mapa (não rola a tela).
         base.set_pan_on_touch(false);
+        // O teclado: as setas andam e + e - aproximam e afastam.
+        base.set_can_focus(true);
         Self {
             base,
             // São Paulo.
@@ -429,6 +431,12 @@ impl MapView {
         Some(moved)
     }
 
+    /// Os blocos que falharam voltam a ser pedidos (a rede pode ter voltado): ao mexer no mapa e
+    /// quando outro bloco chega. Sem isso o mapa ficava vazio para sempre depois de uma queda.
+    fn retry_failed(&self) {
+        self.tiles.borrow_mut().failed.clear();
+    }
+
     /// Esquece os endereços dos blocos (outro provedor, outras camadas).
     fn reset_tiles(&mut self) {
         *self.tiles.borrow_mut() = Tiles::default();
@@ -502,7 +510,11 @@ impl MapView {
                         if let Some(m) = ui.get::<MapView>(id) {
                             let mut t = m.tiles.borrow_mut();
                             t.pending.remove(&key);
-                            if !ok {
+                            if ok {
+                                // Um bloco chegou: a rede está de pé, e os que falharam antes
+                                // podem vir agora (na próxima pintura).
+                                t.failed.clear();
+                            } else {
                                 t.failed.insert(key);
                             }
                         }
@@ -627,9 +639,9 @@ impl Component for MapView {
     leaf_control!("MapView");
 
     properties! {
-        latitude: f64 => "Data",
-        longitude: f64 => "Data",
-        zoom: f64 => "Data",
+        latitude: f64 [min(-85.0), max(85.0)] => "Data",
+        longitude: f64 [min(-180.0), max(180.0)] => "Data",
+        zoom: f64 [min(0.0), max(22.0)] => "Data",
         markers: String as RecordList(&MAP_MARKER) => "Data",
         lines: String as RecordList(&MAP_LINE) => "Data",
         layers: String as RecordList(&MAP_LAYER) => "Data",
@@ -671,12 +683,17 @@ impl Component for MapView {
             self.drag = Some(Drag::Marker(index, offset, false));
             return;
         }
-        self.drag = Some(Drag::Map(event.position, self.latitude, self.longitude));
-        if event.click_count == 2 {
-            self.zoom_at(2.0, event.position);
+        if event.click_count >= 2 {
+            // O duplo clique só aproxima (com Shift, afasta): o segundo clique não é outro
+            // `on_map_click` nem começa um arrasto.
+            self.drag = None;
+            self.zoom_at(if event.modifiers.shift { 0.5 } else { 2.0 }, event.position);
+            self.retry_failed();
             ctx.fire("on_move", EventArgs::None);
             ctx.repaint();
+            return;
         }
+        self.drag = Some(Drag::Map(event.position, self.latitude, self.longitude));
     }
 
     fn pointer_move(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
@@ -708,6 +725,7 @@ impl Component for MapView {
                     let point = MapPoint { latitude: round6(lat), longitude: round6(lon) };
                     ctx.fire("on_map_click", EventArgs::Text(serde_json::to_string(&point).unwrap_or_default()));
                 } else {
+                    self.retry_failed();
                     ctx.fire("on_move", EventArgs::None);
                 }
             }
@@ -729,6 +747,7 @@ impl Component for MapView {
             return;
         }
         self.zoom_at(if event.delta.y > 0.0 { 1.25 } else { 0.8 }, event.position);
+        self.retry_failed();
         ctx.fire("on_move", EventArgs::None);
         ctx.repaint();
         ctx.set_handled();
@@ -744,8 +763,33 @@ impl Component for MapView {
             self.zoom_at(event.delta_scale as f64, event.center);
         }
         if event.phase == aylis_core::GesturePhase::End {
+            self.retry_failed();
             ctx.fire("on_move", EventArgs::None);
         }
+        ctx.repaint();
+        ctx.set_handled();
+    }
+
+    /// O teclado: as setas andam (um quarto do mapa com Ctrl, 64 px sem), + e - aproximam e
+    /// afastam, cada passo com um `on_move`.
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        if !self.interactive {
+            return;
+        }
+        let b = self.base.bounds();
+        let step = |size: f32| if event.modifiers.ctrl { (size / 4.0).max(64.0) as f64 } else { 64.0 };
+        let center = PointF::new(b.width / 2.0, b.height / 2.0);
+        match event.key {
+            aylis_core::Key::Left => self.pan(step(b.width), 0.0),
+            aylis_core::Key::Right => self.pan(-step(b.width), 0.0),
+            aylis_core::Key::Up => self.pan(0.0, step(b.height)),
+            aylis_core::Key::Down => self.pan(0.0, -step(b.height)),
+            aylis_core::Key::Char('+' | '=') => self.zoom_at(2.0, center),
+            aylis_core::Key::Char('-' | '_') => self.zoom_at(0.5, center),
+            _ => return,
+        }
+        self.retry_failed();
+        ctx.fire("on_move", EventArgs::None);
         ctx.repaint();
         ctx.set_handled();
     }
@@ -755,7 +799,8 @@ impl Component for MapView {
         // Os blocos das bordas passam do controle: corta.
         canvas.save();
         canvas.clip_rect(r);
-        canvas.fill_rect(r, 0.0, &Brush::Solid(Color::rgb(0xE8, 0xE6, 0xE1)));
+        // O fundo enquanto os blocos não chegam (ou sem rede): o do tema.
+        canvas.fill_rect(r, 0.0, &Brush::Solid(ctx.theme.color("surface_2")));
         let z = self.zoom.floor().clamp(MIN_ZOOM, MAX_ZOOM) as u8;
         let mut missing = Vec::new();
         self.paint_tiles(canvas, r, 0, z, &mut missing);
@@ -801,10 +846,10 @@ impl Component for MapView {
                 let top = marker_rect(marker, p).y;
                 let w = canvas.measure_text(&marker.label, &label).width + 12.0;
                 let box_r = RectF::new(p.x - w / 2.0, top - 26.0, w, 22.0);
-                canvas.fill_rect(box_r, 6.0, &Brush::Solid(Color::WHITE.with_opacity(0.95)));
+                canvas.fill_rect(box_r, 6.0, &Brush::Solid(ctx.theme.color("surface").with_opacity(0.95)));
                 let mut lt = label.clone();
                 lt.h_align = TextAlign::Center;
-                lt.color = Color::rgb(0x20, 0x20, 0x20);
+                lt.color = ctx.theme.color("text");
                 canvas.draw_text(&marker.label, box_r, &lt);
             }
         }
@@ -820,6 +865,9 @@ impl Component for MapView {
             canvas.fill_rect(box_r, 0.0, &Brush::Solid(Color::WHITE.with_opacity(0.75)));
             at.h_align = TextAlign::Center;
             canvas.draw_text(&attribution, box_r, &at);
+        }
+        if ctx.state.focused {
+            canvas.stroke_rect(r.inflate(-1.0), 0.0, &Stroke::new(ctx.theme.color("focus_ring"), 2.0));
         }
         canvas.restore();
     }

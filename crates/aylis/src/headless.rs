@@ -221,8 +221,11 @@ impl Headless {
     /// assentar, como a janela faz antes de cada quadro.
     pub fn settle(&mut self) {
         for _ in 0..8 {
+            // O que foi para depois do evento (`ui.poster().post`: o menu do SplitButton, o
+            // `popup` do Popover) roda aqui, como na janela.
+            let posted = self.ui.process_posted();
             self.ui.process_events();
-            if !self.ui.needs_layout() {
+            if posted == 0 && !self.ui.needs_layout() {
                 break;
             }
             self.ui.layout();

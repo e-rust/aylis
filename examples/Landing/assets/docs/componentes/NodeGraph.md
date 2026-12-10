@@ -25,7 +25,7 @@ Editor de nós ligados por cabos: fluxos, roteamento de áudio, automações. Ar
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `snap` | Passo com Shift | lógico | Encaixa o nó na grade enquanto ele é arrastado e ao soltar. |
+| `snap` | Passo do ajuste | lógico | Encaixa o nó na grade enquanto ele é arrastado e ao soltar. |
 
 ### Dados
 
@@ -43,6 +43,7 @@ Editor de nós ligados por cabos: fluxos, roteamento de áudio, automações. Ar
 | `on_node_moved` | — | — |  |
 | `on_cable_click` | — | — |  |
 | `on_cable_delete` | — | — |  |
+| `on_node_delete` | — | — |  |
 | `on_connect` | — | — |  |
 | `on_pane_click` | — | — |  |
 
@@ -64,3 +65,11 @@ impl FrmPrincipal {
     }
 }
 ```
+
+## Mais sobre o NodeGraph
+
+### Apagar pelo teclado
+
+Delete (ou Backspace) apaga o que está selecionado. Num cabo, ele sai e o `on_cable_delete`
+avisa. Num nó, o `on_node_delete` pergunta antes, com o id do nó: se o handler recusar
+(`ui.refuse`), o nó fica; se aceitar (ou não houver handler), o nó sai com os cabos dele.

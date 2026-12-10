@@ -199,6 +199,9 @@ fn segmented_control_and_breadcrumb() {
     let picked = log(&mut ui, b, "on_change");
     paint(&mut ui, f);
     ui.pointer_down(f, at(4.0, 110.0));
+    // Navega ao soltar na mesma parte (auditoria visuais B14).
+    assert!(picked.borrow().is_empty());
+    ui.pointer_up(f, at(4.0, 110.0));
     assert_eq!(picked.borrow().as_slice(), ["Int(0)"]);
 }
 

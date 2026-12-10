@@ -19,8 +19,8 @@ pub struct Taskbar {
     pub badge: String,
     /// O que o leitor de tela diz do indicador (`3 mensagens novas`; vazio: o próprio `badge`).
     pub badge_description: String,
-    /// A cor do fundo do indicador.
-    pub badge_color: Color,
+    /// A cor do fundo do indicador (vazia: o `danger` do tema).
+    pub badge_color: Option<Color>,
     /// Botões da miniatura (até 7), em JSON: `[{"icon": "play.png", "hint": "Tocar"}]`. O
     /// `icon` é um arquivo (dos assets ou do disco) ou um ícone do catálogo
     /// (`material:play_arrow`), desenhado no tamanho do sistema; `hidden` esconde o botão e
@@ -39,7 +39,7 @@ impl Default for Taskbar {
             value: 0.0,
             badge: String::new(),
             badge_description: String::new(),
-            badge_color: Color::rgb(0xE5, 0x39, 0x35),
+            badge_color: None,
             buttons: String::new(),
             tasks: String::new(),
             icons: RefCell::default(),
@@ -108,10 +108,10 @@ impl Component for Taskbar {
 
     properties! {
         progress: TaskbarProgress => "Behavior",
-        value: f32 => "Behavior",
+        value: f32 [min(0.0), max(100.0)] => "Behavior",
         badge: String => "Appearance",
         badge_description: String => "Appearance",
-        badge_color: Color => "Appearance",
+        badge_color: Option<Color> => "Appearance",
         buttons: String as RecordList(&THUMB_BUTTON) => "Behavior",
         tasks: String as RecordList(&JUMP_TASK) => "Behavior";
         events: on_button: i64
@@ -148,7 +148,8 @@ impl aylis_core::PlatformHooks for Taskbar {
             value: self.value.clamp(0.0, 100.0),
             badge: self.badge.clone(),
             badge_description: self.badge_description.clone(),
-            badge_color: self.badge_color,
+            // Sem cor, o `Ui::taskbars`/`trays` põe o `danger` do tema.
+            badge_color: self.badge_color.unwrap_or(Color::TRANSPARENT),
             buttons: buttons
                 .into_iter()
                 .take(7)

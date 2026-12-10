@@ -93,7 +93,7 @@ impl FrmMemoCounter {
 | `overscroll` | Fim da rolagem | um de: `auto`, `glow`, `stretch`, `bounce`, `none` | O efeito de fim da rolagem no toque (`auto`: o do sistema; veja `aylis_core::overscroll`). |
 | `read_only` | Somente leitura | lógico | Só leitura: dá para selecionar e copiar, mas não editar. |
 | `sensitive` | Dado pessoal (LGPD: mascarado nas gravações) | lógico | Dado pessoal (LGPD): as gravações do `EventRecorder` mascaram o que é digitado aqui, a não ser com o `record_sensitive` dele ligado. Liga e desliga em tempo de execução. |
-| `max_length` | Tamanho máximo | inteiro | Limite de caracteres; 0 = sem limite. |
+| `max_length` | Tamanho máximo | inteiro | Limite de caracteres; 0 = sem limite. Vale para o que o usuário digita e cola (o emoji entra inteiro ou não entra); o `text` gravado pelo código fica como veio, sem cortar o dado (como o `maxlength` do HTML). |
 | `want_tabs` | Aceita Tab | lógico | O Tab entra no texto (senão, passa o foco para o próximo controle). |
 | `wheel_lines` | Linhas por rolagem | inteiro | Quantas linhas cada dente da roda do mouse rola (o touchpad acompanha o dedo). Com o Ctrl, cada dente rola uma página. |
 | `spellcheck` | Corretor ortográfico | lógico | Sublinha as palavras erradas; o clique direito numa delas mostra as correções. |

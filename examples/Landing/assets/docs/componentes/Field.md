@@ -93,8 +93,8 @@ impl FrmFieldValidate {
 |---|---|---|---|
 | `display_label` | Rótulo de exibição | texto | O título do campo nas grades e nos rótulos; vazio: o nome do campo. |
 | `display_width` | Largura de exibição | número | Largura sugerida para grids, em unidades lógicas. 0 = automática. |
-| `display_format` | Formato de exibição | texto | Como o valor aparece (`R$ #,##0.00`, `dd/mm/yyyy`); vazio: o padrão do tipo e do idioma. |
-| `edit_format` | Formato de edição | texto | Como um número aparece durante a edição; vazio: o `display_format`. |
+| `display_format` | Formato de exibição | texto | Como o valor aparece (`R$ #,##0.00`, `dd/mm/yyyy`); vazio: o padrão do tipo e do idioma. Nas datas, `mmmm`/`mmm` dão o nome do mês e `ddd` o dia da semana, no idioma, e o texto entre aspas sai como está (`dd 'de' mmmm 'de' yyyy`). |
+| `edit_format` | Formato de edição | texto | Como o valor aparece durante a edição (número ou data); vazio: o `display_format`. A data digitada é lida por ele, depois pelo `display_format` e pelo formato do idioma. |
 | `alignment` | Alinhamento do texto | um de: `leading`, `center`, `trailing`, `justify` | `None` = conforme o tipo (números à direita). |
 | `display_values` | Valores exibidos | texto | Textos para verdadeiro;falso (campos lógicos), como `DisplayValues`. |
 

@@ -120,15 +120,63 @@ impl TimerEntry {
     }
 }
 
+/// Os forms fechados pelo usuário (ou pelo [`Ui::close`]) e os timers parados por isso: o
+/// [`Timed::timer_stops_when_closed`](crate::Timed::timer_stops_when_closed) volta a contar
+/// quando o form abre de novo. Um form que nunca abriu (um DataModule, o form de um teste) não
+/// entra aqui: os timers dele contam como sempre.
+#[derive(Default)]
+struct ClosedFormTimers {
+    forms: std::collections::HashSet<ComponentId>,
+    paused: Vec<ComponentId>,
+}
+
+/// Os componentes com timer mexidos pelo [`Ui::get_mut`]: o [`Ui::run_timers`] seguinte
+/// sincroniza o agendamento deles.
+#[derive(Default)]
+struct TimerSyncPending(Vec<ComponentId>);
+
 impl Ui {
+    /// Lembra de sincronizar o timer de `id` (chamado pelo `get_mut`: o componente pode ter
+    /// mudado o que o timer usa sem passar pelo `set_prop`).
+    pub(crate) fn timer_touched(&mut self, id: ComponentId) {
+        if self.component(id).is_some_and(|c| c.timed().is_some()) {
+            let pending = &mut self.extension::<TimerSyncPending>().0;
+            if !pending.contains(&id) {
+                pending.push(id);
+            }
+        }
+    }
+
     /// Atualiza o agendamento do timer de `id` (depois de mudar `interval`/`enabled`
     /// direto nos campos do componente).
     pub fn sync_timer(&mut self, id: ComponentId) {
-        let wanted = self.component(id).and_then(|c| {
+        // Pedido de recomeçar (o aviso mostrado de novo): o prazo conta de agora.
+        // Pelo `entry_mut`, não pelo `component_mut`: este só lê o pedido, e o `component_mut`
+        // marcaria o form inteiro para layout e pintura (cada `set_prop` passa por aqui).
+        let restart = self.entry_mut(id).and_then(|e| e.component.as_deref_mut()).and_then(|c| c.timed_mut()).is_some_and(|t| t.timer_take_restart());
+        if restart {
+            if let Some(i) = self.timers.iter().position(|t| t.id == id) {
+                self.timers.remove(i).stop();
+            }
+        }
+        let mut stops_when_closed = false;
+        let mut wanted = self.component(id).and_then(|c| {
             let c = c.timed()?;
             let interval = c.timer_interval().filter(|i| *i > 0.0)?;
+            stops_when_closed = c.timer_stops_when_closed();
             Some((interval, c.timer_precision(), c.timer_background()))
         });
+        // Com o form fechado, o timer fica parado até ele abrir (sistema D1).
+        let closed = self.extension_ref::<ClosedFormTimers>().is_some_and(|c| !c.forms.is_empty());
+        if closed {
+            let paused = wanted.is_some() && stops_when_closed && self.extension_ref::<ClosedFormTimers>().is_some_and(|c| c.forms.contains(&self.root_of(id)));
+            let list = &mut self.extension::<ClosedFormTimers>().paused;
+            list.retain(|&p| p != id);
+            if paused {
+                list.push(id);
+                wanted = None;
+            }
+        }
         let position = self.timers.iter().position(|t| t.id == id);
         match (position, wanted) {
             (Some(i), Some((interval, precision, background))) => {
@@ -145,6 +193,31 @@ impl Ui {
                 self.timers.push(entry);
             }
             (None, None) => {}
+        }
+    }
+
+    /// O form fechou: os timers dele que param com o form fechado param até ele abrir.
+    pub(crate) fn timers_form_closed(&mut self, form: ComponentId) {
+        self.extension::<ClosedFormTimers>().forms.insert(form);
+        let ids: Vec<ComponentId> = self.timers.iter().map(|t| t.id).filter(|&id| self.root_of(id) == form).collect();
+        for id in ids {
+            self.sync_timer(id);
+        }
+    }
+
+    /// O form abriu: os timers parados com o fechamento voltam a contar do começo.
+    pub(crate) fn timers_form_opened(&mut self, form: ComponentId) {
+        let Some(closed) = self.extension_ref::<ClosedFormTimers>() else { return };
+        if !closed.forms.contains(&form) {
+            return;
+        }
+        let state = self.extension::<ClosedFormTimers>();
+        state.forms.remove(&form);
+        let paused = std::mem::take(&mut state.paused);
+        let (mine, others): (Vec<ComponentId>, Vec<ComponentId>) = paused.into_iter().filter(|&id| self.contains(id)).partition(|&id| self.root_of(id) == form);
+        self.extension::<ClosedFormTimers>().paused = others;
+        for id in mine {
+            self.sync_timer(id);
         }
     }
 
@@ -201,6 +274,16 @@ impl Ui {
     pub fn run_timers(&mut self) -> bool {
         if self.design_mode {
             return false;
+        }
+        // Os componentes com timer mexidos direto pelo `get_mut` (o `Snackbar::show` pelo
+        // Rust): o agendamento acompanha o que mudou.
+        if self.extension_ref::<TimerSyncPending>().is_some_and(|p| !p.0.is_empty()) {
+            let pending = std::mem::take(&mut self.extension::<TimerSyncPending>().0);
+            for id in pending {
+                if self.contains(id) {
+                    self.sync_timer(id);
+                }
+            }
         }
         let now = self.time;
         // Os `set_timeout` vencidos, na ordem do vencimento (os criados agora esperam a

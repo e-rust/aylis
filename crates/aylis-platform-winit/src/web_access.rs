@@ -35,7 +35,8 @@ fn aria(role: Role) -> Option<&'static str> {
     Some(match role {
         Role::Window => "region",
         Role::Button => "button",
-        Role::TextInput | Role::MultilineTextInput => "textbox",
+        // O ARIA não tem papel de senha: caixa de texto, com só os `•` no conteúdo.
+        Role::TextInput | Role::MultilineTextInput | Role::PasswordInput => "textbox",
         Role::CheckBox => "checkbox",
         Role::Switch => "switch",
         Role::RadioButton => "radio",
@@ -136,7 +137,7 @@ impl WebAccess {
         match role {
             // Texto estático: o próprio conteúdo.
             Role::Label => e.set_text_content(value.as_deref().or(label.as_deref())),
-            Role::TextInput | Role::MultilineTextInput => {
+            Role::TextInput | Role::MultilineTextInput | Role::PasswordInput => {
                 if let Some(l) = &label {
                     let _ = e.set_attribute("aria-label", l);
                 }
@@ -174,11 +175,11 @@ impl WebAccess {
             let _ = e.set_attribute("aria-disabled", "true");
         }
         // Ativar pelo leitor de tela (Enter/toque duplo) dispara "click" no elemento.
-        if matches!(role, Role::Button | Role::CheckBox | Role::Switch | Role::RadioButton | Role::ComboBox | Role::TextInput | Role::MultilineTextInput) {
+        if matches!(role, Role::Button | Role::CheckBox | Role::Switch | Role::RadioButton | Role::ComboBox | Role::TextInput | Role::MultilineTextInput | Role::PasswordInput) {
             e.set_tab_index(0);
             let poster = self.poster.clone();
             let target = ComponentId::from_u64(id.0);
-            let is_text = matches!(role, Role::TextInput | Role::MultilineTextInput);
+            let is_text = matches!(role, Role::TextInput | Role::MultilineTextInput | Role::PasswordInput);
             let click = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| {
                 poster.post(move |ui| {
                     if !ui.contains(target) {

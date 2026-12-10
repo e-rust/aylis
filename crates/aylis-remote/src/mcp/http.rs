@@ -188,9 +188,11 @@ pub fn local_origin(origin: Option<&str>) -> bool {
     })
 }
 
-/// O cabeçalho `Authorization` traz o token? Comparação em tempo constante.
+/// O cabeçalho `Authorization` traz o token? O esquema (`Bearer`) sem diferença de
+/// maiúsculas, como manda o HTTP (há clientes que mandam `bearer`); o token em tempo constante.
 pub fn authorized(header: Option<&str>, token: &str) -> bool {
-    let Some(given) = header.and_then(|h| h.strip_prefix("Bearer ")).map(str::trim) else { return false };
+    let bearer = header.map(str::trim_start).and_then(|h| h.split_once(' ')).filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"));
+    let Some(given) = bearer.map(|(_, t)| t.trim()) else { return false };
     let (a, b) = (given.as_bytes(), token.as_bytes());
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }

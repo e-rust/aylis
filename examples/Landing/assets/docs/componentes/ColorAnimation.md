@@ -19,7 +19,7 @@ Anima uma propriedade de cor.
 | `trigger` | Gatilho | um de: `none`, `hover`, `pressed`, `focused`, `checked`, `appear`, `hover_within` | O estado do pai que dispara a animação (`hover`, `pressed`, `focused`, `checked`, `appear`); `none`: só por código. |
 | `auto_reverse` | Volta sozinho | lógico | Chegando ao fim, volta ao valor inicial pelo mesmo caminho. |
 | `looping` | Repetindo | lógico | Repete sem parar até ser desligada. |
-| `enabled` | Habilitado | lógico | Desligada, o gatilho não a dispara. |
+| `enabled` | Habilitado | lógico | Desligada, o gatilho não a dispara, e a que está rodando (a `looping` também) para onde está. |
 
 ## Em código
 

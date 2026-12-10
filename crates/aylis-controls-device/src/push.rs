@@ -192,9 +192,10 @@ impl PushNotifications {
                 ctx.fire("on_token", EventArgs::Text(token));
             }
             PushEvent::Message(m) => {
-                // Os `PushTrigger` ligados aqui (onde a plataforma não executou as regras ela
-                // mesma, como o Android faz).
-                let replaced = ctx.ui.services().actions.is_none() && crate::actions::run_triggers(ctx.ui, ctx.id, &message_data(&m));
+                // Os `PushTrigger` ligados aqui. Onde a plataforma executa as regras ela mesma
+                // (o Android), só os de ação do app, que ela não sabe executar.
+                let platform_runs_rules = ctx.ui.services().actions.is_some();
+                let replaced = crate::actions::run_triggers(ctx.ui, ctx.id, &message_data(&m), platform_runs_rules);
                 if !replaced {
                     self.show(ctx.ui, &m);
                 }

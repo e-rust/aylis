@@ -1,13 +1,19 @@
 //! Menus: [`MainMenu`] (a barra), [`PopupMenu`] (menu de contexto) e [`MenuItem`].
 //!
 //! Os itens são componentes filhos: um `MenuItem` dentro de outro é um
-//! submenu; `text: "-"` é um separador. O atalho (`shortcut: "Ctrl+S"`) funciona no form
-//! inteiro, mesmo com o menu fechado. Cada item tem o seu `on_click`; o menu (`PopupMenu`,
+//! submenu; `text: "-"` é um separador. O atalho (`shortcut: "Ctrl+S"`) vale com o menu
+//! fechado: o do `MainMenu` no form inteiro; o de um `PopupMenu` só com o foco no controle que
+//! o tem no `popup_menu` (ou num filho dele), e nunca o de um menu aberto só pelo código
+//! (`PopupMenu::popup`): o atalho global vai no `MainMenu`. Um item desligado ou escondido
+//! desliga também os atalhos do submenu dele. Cada item tem o seu `on_click`; o menu (`PopupMenu`,
 //! `MainMenu`) também avisa em `on_item_click`, com o item clicado, para quem prefere um
 //! handler só para o menu inteiro.
 //!
 //! Enquanto um menu está aberto, uma camada transparente cobre o form: ela pinta os painéis,
-//! trata mouse e teclado (setas, Enter, Esc) e fecha tudo com um clique fora.
+//! trata mouse e teclado (setas, Home/End, Enter, Esc) e fecha tudo com um clique fora. A
+//! letra marcada com `&` no texto (`"&Arquivo"`, `"A&brir"`) aparece sublinhada: na barra,
+//! Alt+letra abre o menu; no menu aberto, a letra escolhe o item (sem `&`, a primeira letra
+//! do texto só marca o próximo que começa com ela). F10 abre o primeiro menu da barra.
 //!
 //! O item com submenu também é clicável: o clique nele dispara o `on_click` (e o
 //! `on_item_click` do menu) e o submenu continua aberto. O que o item mostra
@@ -102,7 +108,12 @@ impl Component for MenuItem {
     }
 
     fn shortcut(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
-        if self.enabled && self.visible && !self.header && parse_shortcut(&self.shortcut).is_some_and(|s| shortcut_matches(s, event)) {
+        if self.enabled
+            && self.visible
+            && !self.header
+            && parse_shortcut(&self.shortcut).is_some_and(|s| shortcut_matches(s, event))
+            && parents_on(ctx.ui, ctx.id)
+        {
             if self.auto_check {
                 self.checked = !self.checked;
             }
@@ -114,6 +125,36 @@ impl Component for MenuItem {
 }
 
 pub use aylis_core::keys::{parse_shortcut, shortcut_matches};
+
+/// Os itens acima de `id` (o submenu onde ele está) estão ligados e à vista.
+fn parents_on(ui: &Ui, id: ComponentId) -> bool {
+    let mut current = ui.parent(id);
+    while let Some(p) = current {
+        match ui.get::<MenuItem>(p) {
+            Some(it) if !it.enabled || !it.visible => return false,
+            Some(_) => current = ui.parent(p),
+            None => return true,
+        }
+    }
+    true
+}
+
+/// Algum item dentro de `menu` tem o atalho `event`.
+fn item_shortcut_matches(ui: &Ui, menu: ComponentId, event: &KeyEvent) -> bool {
+    let mut stack = ui.children(menu).to_vec();
+    while let Some(id) = stack.pop() {
+        if item(ui, id).is_some_and(|it| parse_shortcut(&it.shortcut).is_some_and(|s| shortcut_matches(s, event))) {
+            return true;
+        }
+        stack.extend(ui.children(id).iter().copied());
+    }
+    false
+}
+
+/// O texto do item sem o `&` (o leitor de tela, a medida).
+fn plain(text: &str) -> String {
+    aylis_core::strip_mnemonic(text).0
+}
 
 /// O menu (`PopupMenu` ou `MainMenu`) que contém o item.
 fn menu_of(ui: &Ui, item: ComponentId) -> Option<ComponentId> {
@@ -232,7 +273,9 @@ impl MainMenu {
         let origin = ctx.ui.to_form(ctx.id, self.base.bounds()).origin();
         let bar: Vec<(ComponentId, RectF)> = slots.iter().map(|(id, r)| (*id, r.offset(origin.x, origin.y))).collect();
         self.open = Some(bar[index].0);
-        open_overlay(ctx.ui, ctx.id, Anchor::Bar { items: bar, index });
+        if !open_overlay(ctx.ui, ctx.id, Anchor::Bar { items: bar, index }) {
+            self.open = None;
+        }
         ctx.repaint();
     }
 
@@ -270,7 +313,8 @@ impl Component for MainMenu {
         let mut x = 4.0;
         for id in visible_items(ctx.ui, ctx.id) {
             let Some(it) = item(ctx.ui, id) else { continue };
-            let w = canvas.measure_text(&it.text, &style).width + 20.0;
+            let (text, at) = crate::mnemonic::caption(&it.text);
+            let w = canvas.measure_text(&text, &style).width + 20.0;
             let slot = RectF::new(x, 3.0, w, r.height - 6.0);
             if self.open == Some(id) {
                 canvas.fill_rect(slot, 5.0, &Brush::Solid(ctx.theme.color("primary").with_opacity(0.18)));
@@ -279,7 +323,7 @@ impl Component for MainMenu {
             if !it.enabled {
                 s.color = ctx.theme.color("text_muted");
             }
-            canvas.draw_text(&it.text, slot, &s);
+            crate::mnemonic::draw_text(canvas, &text, at, slot, &s);
             slots.push((id, slot));
             x += w;
         }
@@ -298,6 +342,32 @@ impl Component for MainMenu {
             ctx.ui.click(id);
             notify_menu(ctx.ui, id);
         }
+        ctx.set_handled();
+    }
+
+    /// Alt+letra (o `&` do texto) abre o menu da barra; F10, o primeiro.
+    fn shortcut(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        let m = event.modifiers;
+        let items = visible_items(ctx.ui, ctx.id);
+        let index = match event.key {
+            Key::F(10) if !m.ctrl && !m.alt && !m.shift && !m.meta => items.iter().position(|&i| item(ctx.ui, i).is_some_and(|it| it.enabled)),
+            Key::Char(c) if m.alt && !m.ctrl && !m.meta => {
+                let c = c.to_lowercase().next();
+                items.iter().position(|&i| item(ctx.ui, i).is_some_and(|it| it.enabled && aylis_core::mnemonic(&it.text) == c))
+            }
+            _ => None,
+        };
+        let Some(index) = index else { return };
+        // Um item com esse atalho (`F10`, `Alt+A`) vence: ele vem depois da barra na busca.
+        if item_shortcut_matches(ctx.ui, ctx.id, event) {
+            return;
+        }
+        // A barra ainda não pintada (aberta logo ao mostrar o form): os lugares aproximados.
+        if self.slots.borrow().len() != items.len() {
+            let height = self.base.bounds().height;
+            *self.slots.borrow_mut() = items.iter().enumerate().map(|(i, &it)| (it, RectF::new(4.0 + i as f32 * 80.0, 3.0, 80.0, height - 6.0))).collect();
+        }
+        self.open_index(ctx, index);
         ctx.set_handled();
     }
 
@@ -327,7 +397,7 @@ impl aylis_core::AccessibleItems for MainMenu {
             .into_iter()
             .filter_map(|i| {
                 let it = item(ui, i)?;
-                let mut a = AccessItem::new(ItemRole::MenuItem, it.text.clone()).disabled(!it.enabled).has_popup(has_submenu(ui, i));
+                let mut a = AccessItem::new(ItemRole::MenuItem, plain(&it.text)).disabled(!it.enabled).has_popup(has_submenu(ui, i));
                 if let Some((_, r)) = slots.iter().find(|(s, _)| *s == i) {
                     a = a.rect(*r);
                 }
@@ -360,7 +430,21 @@ pub struct PopupMenu {}
 impl PopupMenu {
     /// Abre o menu em `at` (coordenadas do form onde o menu está).
     pub fn popup(ui: &mut Ui, menu: ComponentId, at: PointF) {
-        open_overlay(ui, menu, Anchor::Point(at));
+        let _ = open_overlay(ui, menu, Anchor::Point(at));
+    }
+
+    /// Abre o menu embaixo de `anchor` (um botão, nas coordenadas do form) ou, sem lugar
+    /// embaixo, em cima dele, sem cobri-lo: o menu da seta de um SplitButton. `owner` é o
+    /// controle que abriu: liberado, escondido ou desabilitado, o menu fecha (o serviço de
+    /// popup do núcleo; o clique fora e o Esc continuam com o menu).
+    pub fn popup_beside(ui: &mut Ui, menu: ComponentId, anchor: RectF, owner: ComponentId) {
+        if !open_overlay(ui, menu, Anchor::Rect(anchor)) {
+            return;
+        }
+        let root = ui.root_of(menu);
+        if let Some(&overlay) = ui.children(root).iter().rev().find(|&&c| ui.class_name(c) == Some("MenuOverlay")) {
+            ui.show_popup(overlay, Some(owner), aylis_core::PopupOptions::default().outside_press(false).escape(false));
+        }
     }
 }
 
@@ -397,7 +481,7 @@ impl Component for PopupMenu {
         if let Some(request) = message.downcast_ref::<PopupRequest>() {
             // on_popup antes de abrir: dá para habilitar/esconder itens conforme o alvo.
             ctx.ui.fire(ctx.id, "on_popup", &EventArgs::Value(aylis_core::PropValue::Component(Some(request.source))));
-            open_overlay(ctx.ui, ctx.id, Anchor::Point(request.at));
+            let _ = open_overlay(ctx.ui, ctx.id, Anchor::Point(request.at));
         }
     }
 }
@@ -410,13 +494,37 @@ struct MenuClosed(Option<ComponentId>);
 
 enum Anchor {
     Point(PointF),
+    /// Embaixo de um retângulo (em cima, sem lugar): o botão que abriu o menu.
+    Rect(RectF),
     Bar { items: Vec<(ComponentId, RectF)>, index: usize },
+}
+
+/// Onde um painel abre.
+#[derive(Clone, Copy)]
+enum Place {
+    /// No ponto (o menu de contexto).
+    At(PointF),
+    /// Embaixo do retângulo (em cima, sem lugar): o item da barra, o botão.
+    Below(RectF),
+    /// Ao lado da linha do submenu.
+    Beside(RectF),
 }
 
 struct Level {
     items: Vec<ComponentId>,
     rect: RectF,
     hovered: Option<usize>,
+    /// A altura de todas as linhas (com o recuo): maior que o painel, ele rola.
+    content: f32,
+    /// Quanto o painel rolou (0: a primeira linha no topo).
+    scroll: f32,
+}
+
+impl Level {
+    /// Quanto o painel pode rolar.
+    fn max_scroll(&self) -> f32 {
+        (self.content - self.rect.height).max(0.0)
+    }
 }
 
 struct MenuOverlay {
@@ -504,6 +612,10 @@ fn sync_contents(ui: &mut Ui, me: ComponentId, levels: &[Level], borrowed: &mut 
     let mut wanted: Vec<(ComponentId, RectF)> = Vec::new();
     for level in levels {
         for (i, row) in MenuOverlay::rows(ui, level) {
+            // A linha rolada para fora do painel não mostra o conteúdo.
+            if row.y < level.rect.y || row.bottom() > level.rect.bottom() {
+                continue;
+            }
             let id = level.items[i];
             let Some(c) = content_of(ui, id).filter(|&c| !is_inside(ui, me, c)) else { continue };
             let Some(it) = item(ui, id) else { continue };
@@ -554,7 +666,8 @@ fn sync_contents(ui: &mut Ui, me: ComponentId, levels: &[Level], borrowed: &mut 
     }
 }
 
-fn open_overlay(ui: &mut Ui, owner: ComponentId, anchor: Anchor) {
+/// Abre o menu de `owner`; `false` se não havia item à vista (nada abre).
+fn open_overlay(ui: &mut Ui, owner: ComponentId, anchor: Anchor) -> bool {
     let root = ui.root_of(owner);
     // Só um menu aberto por vez. Quem tinha o foco antes do menu que fecha agora o recebe
     // quando o novo fechar.
@@ -580,15 +693,21 @@ fn open_overlay(ui: &mut Ui, owner: ComponentId, anchor: Anchor) {
     };
     overlay.base.set_can_focus(true).set_tab_stop(false);
     let (parent, at) = match anchor {
-        Anchor::Point(p) => (owner, p),
+        Anchor::Point(p) => (owner, Place::At(p)),
+        Anchor::Rect(r) => (owner, Place::Below(r)),
         Anchor::Bar { items, index } => {
             let (item, r) = items[index];
             overlay.bar = items;
             overlay.bar_index = index;
-            (item, PointF::new(r.x, r.bottom() + 2.0))
+            (item, Place::Below(r))
         }
     };
-    overlay.push_level(ui, parent, at, None);
+    overlay.push_level(ui, parent, at);
+    // Sem itens à vista, o menu não abre (antes ficava uma camada invisível com o foco, e as
+    // setas davam pânico); o item da barra sem submenu só dispara.
+    if overlay.levels.is_empty() {
+        return false;
+    }
     let id = ui.add(overlay, root);
     if let Some(cb) = ui.control_mut(id) {
         cb.set_rect(0.0, 0.0, size.width, size.height);
@@ -605,6 +724,7 @@ fn open_overlay(ui: &mut Ui, owner: ComponentId, anchor: Anchor) {
         }
     }
     ui.set_focus(id);
+    true
 }
 
 impl MenuOverlay {
@@ -643,12 +763,12 @@ impl MenuOverlay {
         }
     }
 
-    /// Abre o painel com os itens de `parent` em `at` (ou ao lado de `beside`), sem sair
-    /// da tela: do form ou, com ele em vários monitores, do pedaço em que nasce
-    /// ([`Ui::popup_area`]).
-    fn push_level(&mut self, ui: &Ui, parent: ComponentId, at: PointF, beside: Option<RectF>) {
-        let anchor = beside.map_or(at, |r| PointF::new(r.x + r.width / 2.0, r.y + r.height / 2.0));
-        let screen = ui.popup_area(self.owner, anchor);
+    /// Abre o painel com os itens de `parent` no lugar `at`, pelo serviço de popup do núcleo
+    /// ([`aylis_core::place_popup`]): embaixo do ponto ou do botão (em cima, sem lugar), ou ao
+    /// lado da linha do submenu (do outro lado, sem lugar), sem sair da tela: do form ou, com
+    /// ele em vários monitores, do pedaço em que nasce ([`Ui::popup_area`]). Mais alto que a
+    /// tela, o painel fica da altura dela e rola.
+    fn push_level(&mut self, ui: &Ui, parent: ComponentId, at: Place) {
         let items = visible_items(ui, parent);
         if items.is_empty() {
             return;
@@ -658,13 +778,18 @@ impl MenuOverlay {
         let look = Self::look(ui.theme()).is_some();
         let mut width: f32 = if look { 150.0 } else { 180.0 };
         let mut height = PAD * 2.0;
-        for &id in &items {
+        let mut first_row = ROW;
+        for (n, &id) in items.iter().enumerate() {
             let Some(it) = item(ui, id) else { continue };
-            height += row_height(ui, id);
+            let h = row_height(ui, id);
+            if n == 0 {
+                first_row = h;
+            }
+            height += h;
             if it.is_separator() {
                 continue;
             }
-            let text = ui.measure_text(&it.text, &style).width;
+            let text = ui.measure_text(&plain(&it.text), &style).width;
             // A largura de antes do empréstimo: o conteúdo de um item sem texto é esticado até a
             // largura da linha, e medir essa largura faria o painel crescer a cada medida.
             let content = content_of(ui, id).and_then(|c| {
@@ -679,26 +804,22 @@ impl MenuOverlay {
             };
             width = width.max(if look { text_x * 2.0 + text + shortcut + PAD * 2.0 } else { text + shortcut + 64.0 });
         }
-        let mut x = at.x;
-        let mut y = at.y;
-        if let Some(row) = beside {
-            x = row.right() - 2.0;
-            y = row.y - PAD;
-            if x + width > screen.right() {
-                x = row.x - width + 2.0;
-            }
-        }
-        x = x.min(screen.right() - width).max(screen.x);
-        if y + height > screen.bottom() {
-            y = if beside.is_some() { screen.bottom() - height } else { at.y - height };
-        }
-        y = y.max(screen.y);
-        self.levels.push(Level { items, rect: RectF::new(x, y, width, height), hovered: None });
+        let content = height;
+        let (anchor, placement) = match at {
+            Place::At(p) => (RectF::new(p.x, p.y, 0.0, 0.0), aylis_core::PopupPlacement::default().gap(0.0)),
+            Place::Below(r) => (r, aylis_core::PopupPlacement::default().gap(2.0)),
+            // A linha do submenu: o painel encosta nela (2 de sobra) com a primeira linha na
+            // altura dela.
+            Place::Beside(r) => (RectF::new(r.x, r.y - PAD, r.width, r.height + PAD * 2.0), aylis_core::PopupPlacement::new(aylis_core::PopupSide::Right).gap(-2.0)),
+        };
+        let placement = placement.margin(0.0).shrink(PAD * 2.0 + first_row);
+        let placed = ui.place_popup(self.owner, anchor, aylis_core::SizeF::new(width, height), &placement);
+        self.levels.push(Level { items, rect: placed.rect, hovered: None, content, scroll: 0.0 });
     }
 
     /// Linhas de um painel: (índice, retângulo).
     fn rows(ui: &Ui, level: &Level) -> Vec<(usize, RectF)> {
-        let mut y = level.rect.y + PAD;
+        let mut y = level.rect.y + PAD - level.scroll;
         let mut out = Vec::new();
         for (i, &id) in level.items.iter().enumerate() {
             let h = row_height(ui, id);
@@ -711,6 +832,7 @@ impl MenuOverlay {
     /// Painel e linha sob o ponto.
     fn hit(&self, ui: &Ui, p: PointF) -> Option<(usize, Option<usize>)> {
         let li = self.levels.iter().rposition(|l| l.rect.contains(p))?;
+        // A linha rolada para fora do painel não pega o clique (o ponto já está no painel).
         let row = Self::rows(ui, &self.levels[li]).into_iter().find(|(_, r)| r.contains(p)).map(|(i, _)| i);
         Some((li, row))
     }
@@ -725,8 +847,9 @@ impl MenuOverlay {
         let Some(row) = row else { return };
         let id = self.levels[level].items[row];
         if Self::selectable(ui, id) && has_submenu(ui, id) {
-            let rect = Self::rows(ui, &self.levels[level]).into_iter().find(|(i, _)| *i == row).map(|(_, r)| r);
-            self.push_level(ui, id, PointF::ZERO, rect);
+            if let Some(rect) = Self::rows(ui, &self.levels[level]).into_iter().find(|(i, _)| *i == row).map(|(_, r)| r) {
+                self.push_level(ui, id, Place::Beside(rect));
+            }
         }
     }
 
@@ -771,7 +894,7 @@ impl MenuOverlay {
         self.bar_index = index;
         self.levels.clear();
         let (id, r) = self.bar[index];
-        self.push_level(ctx.ui, id, PointF::new(r.x, r.bottom() + 2.0), None);
+        self.push_level(ctx.ui, id, Place::Below(r));
         ctx.ui.send_message(self.owner, &MenuClosed(Some(id)));
         ctx.repaint();
     }
@@ -787,7 +910,59 @@ impl MenuOverlay {
                 break;
             }
         }
+        self.reveal(ctx.ui, level);
         ctx.repaint();
+    }
+
+    /// Uma letra com o menu aberto: Alt+letra troca o menu da barra; a letra do `&` de um item
+    /// do painel escolhe o item (no item com submenu, abre); sem `&`, marca o próximo item que
+    /// começa com ela.
+    fn letter(&mut self, ctx: &mut EventCtx<'_>, c: char, alt: bool) {
+        let c = c.to_lowercase().next().unwrap_or(c);
+        if let Some(index) = self.bar.iter().position(|(id, _)| item(ctx.ui, *id).is_some_and(|it| it.enabled && aylis_core::mnemonic(&it.text) == Some(c))) {
+            if alt || self.levels.is_empty() {
+                self.switch_bar(ctx, index);
+                return;
+            }
+        }
+        let Some(level) = self.levels.len().checked_sub(1) else { return };
+        let items = self.levels[level].items.clone();
+        let marked = items.iter().position(|&id| Self::selectable(ctx.ui, id) && item(ctx.ui, id).is_some_and(|it| aylis_core::mnemonic(&it.text) == Some(c)));
+        if let Some(row) = marked {
+            let id = items[row];
+            self.hover(ctx.ui, level, Some(row));
+            if has_submenu(ctx.ui, id) {
+                self.move_hover(ctx, 1);
+            }
+            self.activate(ctx, id);
+            return;
+        }
+        // Sem `&`: o próximo depois do marcado que começa com a letra.
+        let n = items.len();
+        let start = self.levels[level].hovered.map_or(0, |h| h + 1);
+        let next = (0..n).map(|k| (start + k) % n).find(|&i| {
+            Self::selectable(ctx.ui, items[i]) && item(ctx.ui, items[i]).and_then(|it| plain(&it.text).chars().next()).and_then(|f| f.to_lowercase().next()) == Some(c)
+        });
+        if let Some(row) = next {
+            self.levels.truncate(level + 1);
+            self.levels[level].hovered = Some(row);
+            self.reveal(ctx.ui, level);
+            ctx.repaint();
+        }
+    }
+
+    /// Rola o painel `level` até a linha marcada aparecer inteira.
+    fn reveal(&mut self, ui: &Ui, level: usize) {
+        let Some(l) = self.levels.get(level) else { return };
+        let Some(h) = l.hovered else { return };
+        let Some((_, row)) = Self::rows(ui, l).into_iter().find(|(i, _)| *i == h) else { return };
+        let (top, bottom) = (l.rect.y + PAD, l.rect.bottom() - PAD);
+        let delta = if row.y < top { row.y - top } else if row.bottom() > bottom { row.bottom() - bottom } else { 0.0 };
+        if delta != 0.0 {
+            let max = l.max_scroll();
+            let l = &mut self.levels[level];
+            l.scroll = (l.scroll + delta).clamp(0.0, max);
+        }
     }
 }
 
@@ -827,6 +1002,26 @@ impl Component for MenuOverlay {
 
     // Os itens dos painéis abertos (o menu e os submenus), sem as divisórias: clicar num
     // com submenu abre o submenu; nos outros, ativa como o clique.
+
+    // A roda rola o painel sob o mouse (o que passa da altura da tela).
+    fn wheel(&mut self, ctx: &mut EventCtx<'_>, event: &aylis_core::WheelEvent) {
+        let Some(li) = self.levels.iter().rposition(|l| l.rect.contains(event.position)) else { return };
+        let level = &mut self.levels[li];
+        let max = level.max_scroll();
+        if max <= 0.0 {
+            return;
+        }
+        let step = if event.delta.y > 0.0 { -ROW * 3.0 } else { ROW * 3.0 };
+        let next = (level.scroll + step).clamp(0.0, max);
+        if next != level.scroll {
+            level.scroll = next;
+            // Os submenus abertos ficariam longe da linha deles.
+            self.levels.truncate(li + 1);
+            self.sync(ctx);
+            ctx.repaint();
+        }
+        ctx.set_handled();
+    }
 
     fn pointer_move(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         if let Some((level, row)) = self.hit(ctx.ui, event.position) {
@@ -885,8 +1080,9 @@ impl Component for MenuOverlay {
             Key::Down => self.move_hover(ctx, 1),
             Key::Up => self.move_hover(ctx, -1),
             Key::Right => {
-                let level = self.levels.len() - 1;
-                let hovered = self.levels[level].hovered;
+                // Um menu sem itens visíveis não tem camada (o `len() - 1` passava de zero).
+                let Some(level) = self.levels.len().checked_sub(1) else { return self.close(ctx) };
+                let hovered = self.levels[level].hovered.filter(|&h| h < self.levels[level].items.len());
                 if hovered.is_some_and(|h| has_submenu(ctx.ui, self.levels[level].items[h])) {
                     self.hover(ctx.ui, level, hovered);
                     let deeper = self.levels.len() - 1;
@@ -907,8 +1103,8 @@ impl Component for MenuOverlay {
                 }
             }
             Key::Enter | Key::Space => {
-                let level = self.levels.len() - 1;
-                if let Some(h) = self.levels[level].hovered {
+                let Some(level) = self.levels.len().checked_sub(1) else { return self.close(ctx) };
+                if let Some(h) = self.levels[level].hovered.filter(|&h| h < self.levels[level].items.len()) {
                     let id = self.levels[level].items[h];
                     if has_submenu(ctx.ui, id) {
                         self.hover(ctx.ui, level, Some(h));
@@ -925,6 +1121,15 @@ impl Component for MenuOverlay {
                     self.close(ctx);
                 }
             }
+            Key::Home | Key::End => {
+                if let Some(level) = self.levels.len().checked_sub(1) {
+                    self.levels.truncate(level + 1);
+                    self.levels[level].hovered = None;
+                    self.move_hover(ctx, if event.key == Key::Home { 1 } else { -1 });
+                }
+            }
+            Key::F(10) if !event.modifiers.shift => self.close(ctx),
+            Key::Char(c) if !event.modifiers.ctrl && !event.modifiers.meta => self.letter(ctx, c, event.modifiers.alt),
             _ => {}
         }
         self.sync(ctx);
@@ -955,7 +1160,16 @@ impl Component for MenuOverlay {
             if edge_w > 0.0 {
                 canvas.stroke_rect(r, radius, &Stroke::new(edge, edge_w));
             }
+            // O painel que rola: as linhas recortadas nele e a barra à direita.
+            let scrolls = level.max_scroll() > 0.0;
+            if scrolls {
+                canvas.save();
+                canvas.clip_rect(RectF::new(r.x, r.y + PAD, r.width, r.height - PAD * 2.0));
+            }
             for (i, row) in Self::rows(ctx.ui, level) {
+                if scrolls && (row.bottom() <= r.y || row.y >= r.bottom()) {
+                    continue;
+                }
                 let id = level.items[i];
                 let Some(it) = item(ctx.ui, id) else { continue };
                 if it.is_separator() {
@@ -967,7 +1181,7 @@ impl Component for MenuOverlay {
                 if it.header {
                     s.color = theme.color("text_muted");
                     s.font.weight = aylis_core::FontWeight::SemiBold;
-                    canvas.draw_text(&it.text, RectF::new(row.x + 10.0, row.y, row.width - 20.0, row.height), &s);
+                    canvas.draw_text(&plain(&it.text), RectF::new(row.x + 10.0, row.y, row.width - 20.0, row.height), &s);
                     continue;
                 }
                 let hovered = level.hovered == Some(i) && it.enabled;
@@ -991,7 +1205,8 @@ impl Component for MenuOverlay {
                     let side = 16.0;
                     ctx.draw_icon(canvas, &it.icon, RectF::new(row.x + 8.0, row.y + (row.height - side) / 2.0, side, side), s.color);
                 }
-                canvas.draw_text(&it.text, RectF::new(row.x + text_x, row.y, row.width - text_x - 10.0, row.height), &s);
+                let (text, at) = crate::mnemonic::caption(&it.text);
+                crate::mnemonic::draw_text(canvas, &text, at, RectF::new(row.x + text_x, row.y, row.width - text_x - 10.0, row.height), &s);
                 let mut right = s.clone();
                 right.h_align = TextAlign::Trailing;
                 if has_submenu(ctx.ui, id) {
@@ -1000,6 +1215,14 @@ impl Component for MenuOverlay {
                     right.color = theme.color("text_muted");
                     canvas.draw_text(&it.shortcut, RectF::new(row.x, row.y, row.width - 12.0, row.height), &right);
                 }
+            }
+            if scrolls {
+                canvas.restore();
+                // A barra: onde a parte à vista está no menu inteiro.
+                let track = r.height - PAD * 2.0;
+                let thumb_h = (track * r.height / level.content).max(16.0).min(track);
+                let thumb_y = r.y + PAD + (track - thumb_h) * (level.scroll / level.max_scroll());
+                canvas.fill_rect(RectF::new(r.right() - 5.0, thumb_y, 3.0, thumb_h), 1.5, &Brush::Solid(theme.color("text_muted").with_opacity(0.45)));
             }
         }
     }
@@ -1013,12 +1236,14 @@ impl aylis_core::AccessibleItems for MenuOverlay {
             for (i, &id) in level.items.iter().enumerate() {
                 let Some(it) = item(ui, id).filter(|it| !it.is_separator()) else { continue };
                 let role = if it.auto_check || it.checked { ItemRole::MenuItemCheck } else { ItemRole::MenuItem };
-                let mut a = AccessItem::new(role, it.text.clone()).disabled(!it.enabled).has_popup(has_submenu(ui, id)).selected(level.hovered == Some(i));
+                let mut a = AccessItem::new(role, plain(&it.text)).disabled(!it.enabled).has_popup(has_submenu(ui, id)).selected(level.hovered == Some(i));
                 if role == ItemRole::MenuItemCheck {
                     a = a.checked(it.checked);
                 }
-                if let Some((_, r)) = rows.iter().find(|(r, _)| *r == i) {
-                    a = a.rect(*r);
+                // No painel que rola, a linha fora da vista não tem lugar na tela (a parte à
+                // vista, se cortada).
+                if let Some(r) = rows.iter().find(|(r, _)| *r == i).and_then(|(_, r)| r.intersect(level.rect)) {
+                    a = a.rect(r);
                 }
                 out.push(a);
             }
@@ -1056,5 +1281,15 @@ impl aylis_core::AccessibleItems for MenuOverlay {
 impl aylis_core::Popup for MenuOverlay {
     fn dies_with(&self) -> Option<ComponentId> {
         Some(self.owner)
+    }
+
+    // Fechado pelo núcleo (quem abriu sumiu): devolve o conteúdo emprestado dos itens e avisa o
+    // menu, como o `close`; o foco e o `free` ficam com o núcleo.
+    fn dismissed(&mut self, ctx: &mut EventCtx<'_>) -> bool {
+        for b in std::mem::take(&mut self.borrowed) {
+            give_back(ctx.ui, b);
+        }
+        ctx.ui.send_message(self.owner, &MenuClosed(None));
+        false
     }
 }

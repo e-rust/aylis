@@ -753,7 +753,11 @@ impl Ui {
         });
         let (target, reach) = {
             let theme: &Theme = recolored.as_deref().unwrap_or(mixed);
-            (theme.resolve(classes, cb.style(), state), theme.reach(classes, cb.style()).max(cb.shadow().map_or(0.0, |s| s.reach())))
+            let mut target = theme.resolve(classes, cb.style(), state);
+            if !enabled {
+                self.dim_disabled(id, component, cb, parent_enabled, classes, theme, state, &mut target);
+            }
+            (target, theme.reach(classes, cb.style()).max(cb.shadow().map_or(0.0, |s| s.reach())))
         };
         // No designer o relógio não anda: sem transição, o estado final (desabilitado...) direto.
         let (mut style, transitioning) = if self.design_mode {
@@ -794,6 +798,57 @@ impl Ui {
             style.text = text;
         }
         Look { enabled, state, inherited, mixed, recolored, colors, style, transitioning, paint_fill, font, reach }
+    }
+
+    /// O desligado aparece desligado: sem estilo de desligado no tema (e sem pintar o próprio,
+    /// [`crate::Component::paints_disabled`]), o controle sai com a opacidade
+    /// [`Theme::disabled_opacity`]. Dentro de um pai desligado que já aparece atenuado, a
+    /// opacidade de desligado dele não soma (o botão de um painel desligado não fica com 0,25).
+    #[allow(clippy::too_many_arguments)]
+    fn dim_disabled(
+        &self,
+        id: ComponentId,
+        component: &dyn crate::Component,
+        cb: &crate::ControlBase,
+        parent_enabled: bool,
+        classes: &[&'static str],
+        theme: &Theme,
+        state: ControlState,
+        target: &mut crate::theme::ResolvedStyle,
+    ) {
+        if !parent_enabled && self.dimmed_above(id, theme) {
+            let normal = ControlState { disabled: false, ..state };
+            target.opacity = theme.resolve(classes, cb.style(), normal).opacity;
+        } else if !component.paints_disabled() && !theme.styles_disabled(classes, cb.style()) {
+            target.opacity *= theme.disabled_opacity();
+        }
+    }
+
+    /// Algum ancestral desligado de `id` aparece atenuado: pelo estilo de desligado dele ou
+    /// pelo núcleo ([`Ui::dim_disabled`]). Só roda para os desligados (poucos).
+    fn dimmed_above(&self, id: ComponentId, theme: &Theme) -> bool {
+        let mut classes = Vec::new();
+        let mut up = self.parent(id);
+        while let Some(a) = up {
+            if let (Some(c), Some(acb)) = (self.component(a), self.cb(a)) {
+                if !acb.enabled() {
+                    classes.clear();
+                    c.class_chain(&mut classes);
+                    let dims = if theme.styles_disabled(&classes, acb.style()) {
+                        let state = acb.state();
+                        let off = theme.resolve(&classes, acb.style(), ControlState { disabled: true, ..state }).opacity;
+                        off < theme.resolve(&classes, acb.style(), ControlState { disabled: false, ..state }).opacity
+                    } else {
+                        !c.paints_disabled()
+                    };
+                    if dims {
+                        return true;
+                    }
+                }
+            }
+            up = self.parent(a);
+        }
+        false
     }
 
     /// O desenho próprio de `id` (sem os filhos) daria o mesmo que na última pintura: a

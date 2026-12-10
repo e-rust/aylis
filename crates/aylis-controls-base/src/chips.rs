@@ -87,13 +87,16 @@ pub struct Chip {
     /// Marcado, com `checkable`.
     pub checked: bool,
     close_rect: Cell<RectF>,
+    /// O clique do mouse foi no "×": o `click` que o núcleo manda depois do `pointer_up` não
+    /// marca nem dispara o `on_click`.
+    closing: Cell<bool>,
 }
 
 impl Default for Chip {
     fn default() -> Self {
         let mut base = ControlBase::new(96.0, 32.0);
         base.set_can_focus(true).set_cursor(CursorShape::Pointer);
-        Self { base, text: "Etiqueta".into(), icon: String::new(), closable: false, checkable: false, checked: false, close_rect: Cell::new(RectF::default()) }
+        Self { base, text: "Etiqueta".into(), icon: String::new(), closable: false, checkable: false, checked: false, close_rect: Cell::new(RectF::default()), closing: Cell::new(false) }
     }
 }
 
@@ -124,8 +127,21 @@ impl Component for Chip {
         if event.button != PointerButton::Primary {
             return;
         }
-        if self.closable && self.close_rect.get().inflate(4.0).contains(event.position) {
+        // O resto do clique vem pelo `click`, que o núcleo chama depois deste (uma vez só).
+        let closing = self.closable && self.close_rect.get().inflate(4.0).contains(event.position);
+        self.closing.set(closing);
+        if closing {
             ctx.fire("on_close", EventArgs::None);
+        }
+    }
+
+    fn pointer_down(&mut self, _ctx: &mut EventCtx<'_>, _event: &PointerEvent) {
+        self.closing.set(false);
+    }
+
+    // O clique do mouse, do teclado e da acessibilidade: marca (com `checkable`) e clica.
+    fn click(&mut self, ctx: &mut EventCtx<'_>) {
+        if self.closing.replace(false) {
             return;
         }
         if self.checkable {
@@ -134,6 +150,16 @@ impl Component for Chip {
             ctx.repaint();
         }
         ctx.fire("on_click", EventArgs::None);
+    }
+
+    // Espaço e Enter clicam; Delete e Backspace fecham o chip com `closable` (o "×").
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        match event.key {
+            Key::Space | Key::Enter if !event.repeat => self.click(ctx),
+            Key::Delete | Key::Backspace if self.closable => ctx.fire("on_close", EventArgs::None),
+            _ => return,
+        }
+        ctx.set_handled();
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
@@ -174,6 +200,8 @@ pub struct ChipGroup {
     /// Rolagem lateral (sem `wrap`) e a largura de tudo.
     offset: Cell<f32>,
     content: Cell<f32>,
+    /// O chip do teclado (as setas andam, Espaço e Enter escolhem).
+    cursor: Cell<usize>,
 }
 
 impl Default for ChipGroup {
@@ -190,6 +218,7 @@ impl Default for ChipGroup {
             rects: RefCell::new(Vec::new()),
             offset: Cell::new(0.0),
             content: Cell::new(0.0),
+            cursor: Cell::new(0),
         }
     }
 }
@@ -197,6 +226,62 @@ impl Default for ChipGroup {
 impl ChipGroup {
     pub fn is_selected(&self, item: &str) -> bool {
         split(&self.selected).contains(&item)
+    }
+
+    /// As opções sem as repetidas: o `selected` guarda textos, e dois chips com o mesmo texto
+    /// marcariam juntos.
+    pub fn options(&self) -> Vec<&str> {
+        let mut out: Vec<&str> = Vec::new();
+        for item in split(&self.items) {
+            if !out.contains(&item) {
+                out.push(item);
+            }
+        }
+        out
+    }
+
+    /// Onde fica cada chip, pelas larguras e pela largura do controle (com `wrap`, quebra a
+    /// linha); a pintura e o `auto_size` usam a mesma conta.
+    fn place(&self, widths: &[f32], width: f32, height: f32) -> Vec<RectF> {
+        let h = self.chip_height;
+        let (mut x, mut y) = (0.0f32, 0.0f32);
+        widths
+            .iter()
+            .map(|&w| {
+                if self.wrap && x > 0.0 && x + w > width {
+                    x = 0.0;
+                    y += h + 8.0;
+                }
+                let r = RectF::new(x, y + if self.wrap { 0.0 } else { (height - h) / 2.0 }, w, h);
+                x += w + 8.0;
+                r
+            })
+            .collect()
+    }
+
+    /// Sem `wrap`, rola até o chip `i` aparecer (fora das setas das pontas).
+    fn reveal(&self, i: usize) {
+        if self.wrap {
+            return;
+        }
+        let Some(r) = self.rects.borrow().get(i).copied() else { return };
+        let w = self.base.bounds().width;
+        let max = (self.content.get() - w).max(0.0);
+        let off = self.offset.get();
+        let next = if r.x < off + ARROW_ZONE {
+            r.x - ARROW_ZONE
+        } else if r.right() > off + w - ARROW_ZONE {
+            r.right() - w + ARROW_ZONE
+        } else {
+            off
+        };
+        self.offset.set(next.clamp(0.0, max));
+    }
+
+    /// O chip do teclado, dentro da faixa.
+    fn cursor_index(&self) -> Option<usize> {
+        let n = self.options().len();
+        (n > 0).then(|| self.cursor.get().min(n - 1))
     }
 
     fn toggle(&mut self, ctx: &mut EventCtx<'_>, item: &str) {
@@ -223,6 +308,10 @@ impl ChipGroup {
 }
 
 impl Component for ChipGroup {
+    fn layout_hooks(&self) -> Option<&dyn aylis_core::LayoutHooks> {
+        Some(self)
+    }
+
     fn accessible_items(&self) -> Option<&dyn aylis_core::AccessibleItems> {
         Some(self)
     }
@@ -281,38 +370,77 @@ impl Component for ChipGroup {
         let p = PointF::new(event.position.x + if self.wrap { 0.0 } else { self.offset.get() }, event.position.y);
         let hit = self.rects.borrow().iter().position(|r| r.contains(p));
         if let Some(i) = hit {
-            let item = split(&self.items).get(i).map(|s| s.to_string());
+            let item = self.options().get(i).map(|s| s.to_string());
             if let Some(item) = item {
+                self.cursor.set(i);
                 self.toggle(ctx, &item);
             }
         }
     }
 
+    // As setas andam pelos chips e Home/End vão às pontas: com um só escolhido, já escolhem
+    // (como os rádios); com `multiple`, só levam o anel, e Espaço/Enter alternam.
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        let n = self.options().len();
+        let Some(at) = self.cursor_index() else { return };
+        let next = match event.key {
+            Key::Left | Key::Up => at.saturating_sub(1),
+            Key::Right | Key::Down => (at + 1).min(n - 1),
+            Key::Home => 0,
+            Key::End => n - 1,
+            Key::Space | Key::Enter => {
+                if !event.repeat {
+                    let item = self.options()[at].to_string();
+                    self.toggle(ctx, &item);
+                }
+                ctx.set_handled();
+                return;
+            }
+            _ => return,
+        };
+        self.cursor.set(next);
+        self.reveal(next);
+        if !self.multiple {
+            let item = self.options()[next].to_string();
+            self.toggle(ctx, &item);
+        }
+        ctx.set_handled();
+        ctx.repaint();
+    }
+
+    fn focus_enter(&mut self, ctx: &mut EventCtx<'_>) {
+        // Entra pelo primeiro escolhido.
+        if let Some(i) = self.options().iter().position(|o| self.is_selected(o)) {
+            self.cursor.set(i);
+        }
+        ctx.repaint();
+    }
+
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
         let h = self.chip_height;
-        let (mut x, mut y) = (0.0f32, 0.0f32);
-        let mut rects = Vec::new();
         let offset = if self.wrap { 0.0 } else { self.offset.get() };
+        let options = self.options();
+        let widths: Vec<f32> = options.iter().map(|item| chip_width(canvas, ctx, item, self.is_selected(item), false, h)).collect();
+        let rects = self.place(&widths, ctx.rect.width, ctx.rect.height);
         canvas.save();
         canvas.clip_rect(ctx.rect);
         canvas.translate(-offset, 0.0);
-        for item in split(&self.items) {
-            let selected = self.is_selected(item);
-            let w = chip_width(canvas, ctx, item, selected, false, h);
-            if self.wrap && x > 0.0 && x + w > ctx.rect.width {
-                x = 0.0;
-                y += h + 8.0;
+        for (item, r) in options.iter().zip(&rects) {
+            paint_chip(canvas, ctx, *r, item, "", self.is_selected(item), false, true);
+        }
+        // O anel no chip do teclado.
+        if ctx.state.focused {
+            if let Some(r) = self.cursor_index().and_then(|i| rects.get(i)) {
+                let radius = if ctx.look() == aylis_core::Look::Material3 { 8.0 } else { r.height / 2.0 };
+                canvas.stroke_rect(r.inflate(1.0), radius, &Stroke::new(ctx.theme.color("focus_ring"), 2.0));
             }
-            let r = RectF::new(x, y + if self.wrap { 0.0 } else { (ctx.rect.height - h) / 2.0 }, w, h);
-            paint_chip(canvas, ctx, r, item, "", selected, false, true);
-            rects.push(r);
-            x += w + 8.0;
         }
         canvas.restore();
-        self.content.set((x - 8.0).max(0.0));
+        let right = rects.iter().map(|r| r.right()).fold(0.0f32, f32::max);
+        self.content.set(right);
         // Setas nas pontas quando há mais para os lados.
         if !self.wrap {
-            let max = (x - 8.0 - ctx.rect.width).max(0.0);
+            let max = (right - ctx.rect.width).max(0.0);
             let bg = ctx.theme.color("background");
             for (show, left, icon) in [(offset > 0.0, true, "chevron-left"), (offset < max - 0.5, false, "chevron-right")] {
                 if !show {
@@ -327,11 +455,29 @@ impl Component for ChipGroup {
     }
 }
 
+// `auto_size`: com `wrap`, a altura de todas as linhas de chips na largura do controle.
+impl aylis_core::LayoutHooks for ChipGroup {
+    fn auto_height(&self, ui: &aylis_core::Ui, id: aylis_core::ComponentId, width: f32) -> Option<f32> {
+        if !self.wrap {
+            return None;
+        }
+        let style = aylis_core::TextStyle { font: ui.font_of(id), ..Default::default() };
+        let side = (self.chip_height * 0.55).round();
+        let widths: Vec<f32> = self
+            .options()
+            .iter()
+            .map(|item| 28.0 + ui.measure_text(item, &style).width.ceil() + if self.is_selected(item) { side + 4.0 } else { 0.0 })
+            .collect();
+        let bottom = self.place(&widths, width, 0.0).iter().map(|r| r.bottom()).fold(self.chip_height, f32::max);
+        Some(bottom)
+    }
+}
+
 impl aylis_core::AccessibleItems for ChipGroup {
     fn access_items(&self, _: &aylis_core::Ui, _: aylis_core::ComponentId) -> Vec<aylis_core::automation::AccessItem> {
         use aylis_core::automation::{AccessItem, ItemRole};
         let rects = self.rects.borrow();
-        split(&self.items)
+        self.options()
             .into_iter()
             .enumerate()
             .map(|(i, t)| {
@@ -346,7 +492,7 @@ impl aylis_core::AccessibleItems for ChipGroup {
     }
 
     fn access_action(&mut self, ctx: &mut EventCtx<'_>, index: usize, _: aylis_core::automation::ItemAction) -> bool {
-        let Some(item) = split(&self.items).get(index).map(|s| s.to_string()) else { return false };
+        let Some(item) = self.options().get(index).map(|s| s.to_string()) else { return false };
         self.toggle(ctx, &item);
         true
     }
@@ -395,6 +541,21 @@ fn star(c: PointF, r: f32) -> Path {
 }
 
 impl Rating {
+    /// A nota lida e pintada: entre 0 e `max` (o código pode ter gravado fora).
+    fn current(&self) -> f32 {
+        aylis_core::clamp_f32(self.value, 0.0, self.max.max(1) as f32)
+    }
+
+    /// Grava a nota e dispara o `on_change` só quando ela muda (a seta no limite não dispara).
+    fn change(&mut self, ctx: &mut EventCtx<'_>, v: f32) {
+        if (v - self.current()).abs() < f32::EPSILON {
+            return;
+        }
+        self.value = v;
+        ctx.fire("on_change", EventArgs::Value((v as f64).into()));
+        ctx.repaint();
+    }
+
     fn value_at(&self, x: f32) -> f32 {
         let w = self.base.bounds().width / self.max.max(1) as f32;
         let raw = x / w;
@@ -417,8 +578,8 @@ impl Component for Rating {
     }
 
     properties! {
-        value: f32 => "Data",
-        max: u32 => "Data",
+        value: f32 [min(0.0), read(current)] => "Data",
+        max: u32 [min(1.0), max(100.0)] => "Data",
         half: bool => "Behavior",
         read_only: bool => "Behavior";
         events: on_change: f64
@@ -442,9 +603,8 @@ impl Component for Rating {
         }
         let v = self.value_at(event.position.x);
         // Clicar de novo na mesma nota zera.
-        self.value = if (v - self.value).abs() < 0.01 { 0.0 } else { v };
-        ctx.fire("on_change", EventArgs::Value((self.value as f64).into()));
-        ctx.repaint();
+        let next = if (v - self.current()).abs() < 0.01 { 0.0 } else { v };
+        self.change(ctx, next);
     }
 
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
@@ -453,23 +613,23 @@ impl Component for Rating {
         }
         let step = if self.half { 0.5 } else { 1.0 };
         let v = match event.key {
-            Key::Left | Key::Down => self.value - step,
-            Key::Right | Key::Up => self.value + step,
+            Key::Left | Key::Down => self.current() - step,
+            Key::Right | Key::Up => self.current() + step,
+            Key::Home => 0.0,
+            Key::End => self.max as f32,
             _ => return,
         };
-        self.value = v.clamp(0.0, self.max as f32);
-        ctx.fire("on_change", EventArgs::Value((self.value as f64).into()));
+        self.change(ctx, aylis_core::clamp_f32(v, 0.0, self.max.max(1) as f32));
         ctx.set_handled();
-        ctx.repaint();
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
         let n = self.max.max(1);
         let w = ctx.rect.width / n as f32;
         let r = (w.min(ctx.rect.height) / 2.0 - 2.0).max(2.0);
-        let shown = self.hover.get().unwrap_or(self.value);
-        // A estrela acesa: o destaque próprio, a cor `rating` do tema ou o dourado.
-        let on = ctx.colors.accent.or_else(|| ctx.theme.colors.get("rating").copied()).unwrap_or(Color::rgb(0xFF, 0xB4, 0x00));
+        let shown = self.hover.get().unwrap_or(self.current());
+        // A estrela acesa: o destaque próprio, a cor `rating` do tema ou a `warning` dele.
+        let on = ctx.colors.accent.or_else(|| ctx.theme.colors.get("rating").copied()).unwrap_or_else(|| ctx.theme.color("warning"));
         let off = ctx.theme.color("border");
         for i in 0..n {
             let c = PointF::new(w * (i as f32 + 0.5), ctx.rect.height / 2.0);
@@ -508,38 +668,64 @@ pub struct RangeSlider {
     /// O passo dos valores; 0 = contínuo.
     pub step: f64,
     dragging: Cell<Option<bool>>,
+    /// A ponta do teclado: falso é a de baixo (`low`), verdadeiro a de cima. O Tab passa de
+    /// uma à outra.
+    active_high: bool,
 }
 
 impl Default for RangeSlider {
     fn default() -> Self {
         let mut base = ControlBase::new(240.0, 32.0);
         base.set_can_focus(true).set_cursor(CursorShape::Pointer);
-        Self { base, low: 20.0, high: 80.0, min: 0.0, max: 100.0, step: 1.0, dragging: Cell::new(None) }
+        Self { base, low: 20.0, high: 80.0, min: 0.0, max: 100.0, step: 1.0, dragging: Cell::new(None), active_high: false }
     }
 }
 
 const RANGE_PAD: f32 = 12.0;
 
 impl RangeSlider {
+    /// O trilho: `min` e `max` na ordem certa (o código pode ter gravado `min` > `max`).
+    fn track(&self) -> (f64, f64) {
+        let lo = if self.min.is_finite() { self.min } else { 0.0 };
+        let hi = if self.max.is_finite() { self.max } else { lo };
+        (lo.min(hi), lo.max(hi))
+    }
+
+    /// O começo lido e pintado: no trilho e nunca depois do fim (grava-se o pedido; a ordem
+    /// das propriedades no form não muda o resultado).
+    pub fn low_value(&self) -> f64 {
+        let (lo, hi) = self.track();
+        aylis_core::clamp_f64(self.low, lo, aylis_core::clamp_f64(self.high, lo, hi))
+    }
+
+    /// O fim lido e pintado: no trilho e nunca antes do começo.
+    pub fn high_value(&self) -> f64 {
+        let (_, hi) = self.track();
+        aylis_core::clamp_f64(self.high, self.low_value(), hi)
+    }
+
     fn x_of(&self, v: f64) -> f32 {
+        let (lo, hi) = self.track();
         let w = self.base.bounds().width - 2.0 * RANGE_PAD;
-        let span = (self.max - self.min).max(1e-9);
-        RANGE_PAD + (((v - self.min) / span) as f32).clamp(0.0, 1.0) * w
+        let span = (hi - lo).max(1e-9);
+        RANGE_PAD + aylis_core::clamp_f32(((v - lo) / span) as f32, 0.0, 1.0) * w
     }
 
     fn value_of(&self, x: f32) -> f64 {
+        let (lo, hi) = self.track();
         let w = (self.base.bounds().width - 2.0 * RANGE_PAD).max(1.0);
-        let mut v = self.min + ((x - RANGE_PAD) / w).clamp(0.0, 1.0) as f64 * (self.max - self.min);
+        let mut v = lo + aylis_core::clamp_f32((x - RANGE_PAD) / w, 0.0, 1.0) as f64 * (hi - lo);
         if self.step > 0.0 {
-            v = self.min + ((v - self.min) / self.step).round() * self.step;
+            v = crate::number::snap_to_step(v, lo, self.step);
         }
-        v.clamp(self.min, self.max)
+        aylis_core::clamp_f64(v, lo, hi)
     }
 
     fn set(&mut self, ctx: &mut EventCtx<'_>, high: bool, v: f64) {
-        let (old_low, old_high) = (self.low, self.high);
-        if high { self.high = v.max(self.low) } else { self.low = v.min(self.high) }
-        if (self.low, self.high) != (old_low, old_high) {
+        let (low, high_now) = (self.low_value(), self.high_value());
+        (self.low, self.high) = (low, high_now);
+        if high { self.high = v.max(low) } else { self.low = v.min(high_now) }
+        if (self.low, self.high) != (low, high_now) {
             ctx.fire("on_change", EventArgs::None);
             ctx.repaint();
         }
@@ -555,11 +741,11 @@ impl Component for RangeSlider {
     leaf_control!("RangeSlider");
 
     properties! {
-        low: f64 => "Data",
-        high: f64 => "Data",
+        low: f64 [between(min, max), read(low_value)] => "Data",
+        high: f64 [between(min, max), read(high_value)] => "Data",
         min: f64 => "Data",
         max: f64 => "Data",
-        step: f64 => "Data";
+        step: f64 [min(0.0)] => "Data";
         events: on_change: ()
     }
 
@@ -568,8 +754,10 @@ impl Component for RangeSlider {
             return;
         }
         let x = event.position.x;
-        let high = (x - self.x_of(self.high)).abs() < (x - self.x_of(self.low)).abs() || (self.low == self.high && x > self.x_of(self.high));
+        let (low_v, high_v) = (self.low_value(), self.high_value());
+        let high = (x - self.x_of(high_v)).abs() < (x - self.x_of(low_v)).abs() || (low_v == high_v && x > self.x_of(high_v));
         self.dragging.set(Some(high));
+        self.active_high = high;
         self.set(ctx, high, self.value_of(x));
     }
 
@@ -583,17 +771,40 @@ impl Component for RangeSlider {
         self.dragging.set(None);
     }
 
+    // O Tab passa da ponta de baixo à de cima (Shift+Tab volta) antes de sair do controle; as
+    // setas mexem na ponta ativa (Shift+setas, na de cima), PgUp/PgDn de 10 em 10 passos e
+    // Home/End levam às pontas do trilho.
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
-        let step = if self.step > 0.0 { self.step } else { (self.max - self.min) / 100.0 };
-        let high = event.modifiers.shift;
-        let base = if high { self.high } else { self.low };
+        if event.key == Key::Tab && !event.modifiers.ctrl && !event.modifiers.alt {
+            if event.modifiers.shift == self.active_high {
+                self.active_high = !self.active_high;
+                ctx.set_handled();
+                ctx.repaint();
+            }
+            return;
+        }
+        let (lo, hi) = self.track();
+        let step = if self.step > 0.0 { self.step } else { (hi - lo) / 100.0 };
+        let high = self.active_high || event.modifiers.shift;
+        let base = if high { self.high_value() } else { self.low_value() };
         let v = match event.key {
             Key::Left | Key::Down => base - step,
             Key::Right | Key::Up => base + step,
+            Key::PageDown => base - step * 10.0,
+            Key::PageUp => base + step * 10.0,
+            Key::Home => lo,
+            Key::End => hi,
             _ => return,
         };
-        self.set(ctx, high, v.clamp(self.min, self.max));
+        let v = if self.step > 0.0 { crate::number::snap_to_step(v, lo, self.step) } else { v };
+        self.set(ctx, high, aylis_core::clamp_f64(v, lo, hi));
         ctx.set_handled();
+    }
+
+    fn focus_enter(&mut self, ctx: &mut EventCtx<'_>) {
+        // Entra sempre pela ponta de baixo.
+        self.active_high = false;
+        ctx.repaint();
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
@@ -601,10 +812,12 @@ impl Component for RangeSlider {
         let y = ctx.rect.height / 2.0;
         let rail = RectF::new(RANGE_PAD, y - thick / 2.0, ctx.rect.width - 2.0 * RANGE_PAD, thick);
         canvas.fill_rect(rail, thick / 2.0, &Brush::Solid(ctx.theme.color("track")));
-        let (a, b) = (self.x_of(self.low), self.x_of(self.high));
+        let (a, b) = (self.x_of(self.low_value()), self.x_of(self.high_value()));
         canvas.fill_rect(RectF::new(a, rail.y, b - a, thick), thick / 2.0, &Brush::Solid(accent(ctx)));
-        for x in [a, b] {
-            crate::looks::paint_thumb(canvas, ctx, PointF::new(x, y), side, false);
+        // O anel do foco só na ponta ativa.
+        for (high, x) in [(false, a), (true, b)] {
+            let focused = ctx.state.focused && high == self.active_high;
+            crate::looks::paint_thumb_focus(canvas, ctx, PointF::new(x, y), side, false, focused);
         }
     }
 }
@@ -636,6 +849,16 @@ impl Default for OtpInput {
 }
 
 impl OtpInput {
+    /// O que cabe no código: sem controle, só dígitos com `digits`, até `length` caracteres.
+    fn accept(&self, text: &str) -> String {
+        text.chars().filter(|c| !c.is_control() && !c.is_whitespace() && (!self.digits || c.is_ascii_digit())).take(self.length.max(1) as usize).collect()
+    }
+
+    /// O `text`, o `length` e o `digits` gravados pelo código também passam pela regra.
+    fn after_set(&mut self, _name: &str) {
+        self.text = self.accept(&self.text);
+    }
+
     fn changed(&mut self, ctx: &mut EventCtx<'_>) {
         ctx.fire("on_change", EventArgs::Text(self.text.clone()));
         if self.text.chars().count() == self.length as usize {
@@ -655,10 +878,11 @@ impl Component for OtpInput {
 
     properties! {
         text: String => "Data",
-        length: u32 => "Behavior",
+        length: u32 [min(1.0), max(64.0)] => "Behavior",
         digits: bool => "Behavior",
         password: bool => "Behavior";
-        events: on_change: String, on_complete: String
+        events: on_change: String, on_complete: String;
+        on_set: after_set
     }
 
     fn accepts_text(&self) -> bool {
@@ -666,27 +890,34 @@ impl Component for OtpInput {
     }
 
     fn text_input(&mut self, ctx: &mut EventCtx<'_>, text: &str) {
-        let mut changed = false;
-        for c in text.chars() {
-            if self.text.chars().count() >= self.length as usize {
-                break;
-            }
-            if (self.digits && !c.is_ascii_digit()) || c.is_control() {
-                continue;
-            }
-            self.text.push(c);
-            changed = true;
-        }
-        if changed {
+        let joined = self.accept(&format!("{}{}", self.text, text));
+        if joined != self.text {
+            self.text = joined;
             self.changed(ctx);
         }
     }
 
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
-        if event.key == Key::Backspace && self.text.pop().is_some() {
-            self.changed(ctx);
-            ctx.set_handled();
+        let ctrl = event.modifiers.ctrl || event.modifiers.meta;
+        match event.key {
+            Key::Backspace => {
+                if self.text.pop().is_some() {
+                    self.changed(ctx);
+                }
+            }
+            // Colar o código do SMS ou do e-mail ("123 456"): fica só o que cabe, no lugar do
+            // que havia.
+            Key::Char('v') if ctrl => {
+                let Some(pasted) = aylis_core::clipboard::text(ctx.ui) else { return };
+                let code = self.accept(&pasted);
+                if !code.is_empty() && code != self.text {
+                    self.text = code;
+                    self.changed(ctx);
+                }
+            }
+            _ => return,
         }
+        ctx.set_handled();
     }
 
     fn pointer_down(&mut self, ctx: &mut EventCtx<'_>, _event: &PointerEvent) {
@@ -736,13 +967,31 @@ pub struct SplitButton {
     pub text: String,
     /// Ícone pelo nome, antes do texto; vazio: sem ícone.
     pub icon: String,
+    /// O botão do mouse soltou na seta: o `click` que o núcleo manda em seguida não é da ação
+    /// principal.
+    arrow_release: bool,
+    /// O Espaço apertado com o foco aqui (clica ao soltar, como o Button).
+    space_down: bool,
 }
 
 impl Default for SplitButton {
     fn default() -> Self {
         let mut base = ControlBase::new(150.0, 36.0);
         base.set_can_focus(true).set_cursor(CursorShape::Pointer);
-        Self { base, text: "Salvar".into(), icon: String::new() }
+        Self { base, text: "Salvar".into(), icon: String::new(), arrow_release: false, space_down: false }
+    }
+}
+
+impl SplitButton {
+    /// Abre o menu da seta (pelo serviço de popup: embaixo do botão ou, sem lugar, em cima).
+    fn open_menu(&mut self, ctx: &mut EventCtx<'_>) {
+        ctx.fire("on_dropdown", EventArgs::None);
+        if let Some(menu) = self.base.popup_menu() {
+            let b = self.base.bounds();
+            let anchor = ctx.ui.to_form(ctx.id, RectF::new(b.x, b.y, b.width, b.height));
+            let owner = ctx.id;
+            ctx.ui.poster().post(move |ui| crate::PopupMenu::popup_beside(ui, menu, anchor, owner));
+        }
     }
 }
 
@@ -757,23 +1006,50 @@ impl Component for SplitButton {
         events: on_dropdown: ()
     }
 
-    fn click(&mut self, _ctx: &mut EventCtx<'_>) {}
+    /// A ação principal: o clique do mouse no texto, o Espaço e o Enter, o `ui.click` e o leitor
+    /// de tela (o clique na seta abre o menu no `pointer_up`).
+    fn click(&mut self, ctx: &mut EventCtx<'_>) {
+        if std::mem::take(&mut self.arrow_release) {
+            return;
+        }
+        ctx.fire("on_click", EventArgs::None);
+    }
 
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        self.arrow_release = false;
         if event.button != PointerButton::Primary {
             return;
         }
-        let b = self.base.bounds();
-        if event.position.x >= b.width - ARROW_W {
-            ctx.fire("on_dropdown", EventArgs::None);
-            if let Some(menu) = self.base.popup_menu() {
-                let at = ctx.ui.to_form(ctx.id, RectF::new(b.x, b.y, b.width, b.height));
-                let at = PointF::new(at.x, at.bottom() + 2.0);
-                ctx.ui.poster().post(move |ui| crate::PopupMenu::popup(ui, menu, at));
-            }
-        } else {
-            ctx.fire("on_click", EventArgs::None);
+        if event.position.x >= self.base.bounds().width - ARROW_W {
+            self.arrow_release = true;
+            self.open_menu(ctx);
         }
+    }
+
+    // Enter clica; o Espaço clica ao soltar; Alt+↓ e F4 abrem o menu.
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        self.arrow_release = false;
+        match event.key {
+            Key::Down if event.modifiers.alt => self.open_menu(ctx),
+            Key::F(4) if !event.modifiers.alt => self.open_menu(ctx),
+            Key::Enter if !event.repeat => self.click(ctx),
+            Key::Space if !event.repeat => self.space_down = true,
+            Key::Enter | Key::Space => {}
+            _ => return,
+        }
+        ctx.set_handled();
+    }
+
+    fn key_up(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        if event.key == Key::Space && std::mem::take(&mut self.space_down) {
+            self.arrow_release = false;
+            self.click(ctx);
+            ctx.set_handled();
+        }
+    }
+
+    fn focus_exit(&mut self, _ctx: &mut EventCtx<'_>) {
+        self.space_down = false;
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
@@ -787,16 +1063,23 @@ impl Component for SplitButton {
             let full = r.height / 2.0;
             let lead = RectF::new(r.x, r.y, r.width - ARROW_W - 2.0, r.height);
             let trail = RectF::new(r.right() - ARROW_W, r.y, ARROW_W, r.height);
-            let half = |canvas: &mut dyn Canvas, rect: RectF, clip: RectF, rad: f32| {
-                canvas.save();
-                canvas.clip_rect(clip);
-                canvas.fill_rect(rect, rad, &Brush::Solid(color));
-                canvas.restore();
+            // As duas peças numa cor (o fundo e, no hover, o clarear por cima).
+            let pieces = |canvas: &mut dyn Canvas, color: Color| {
+                let half = |canvas: &mut dyn Canvas, rect: RectF, clip: RectF, rad: f32| {
+                    canvas.save();
+                    canvas.clip_rect(clip);
+                    canvas.fill_rect(rect, rad, &Brush::Solid(color));
+                    canvas.restore();
+                };
+                half(canvas, lead, RectF::new(lead.x, lead.y, lead.width / 2.0 + 1.0, lead.height), full);
+                half(canvas, lead, RectF::new(lead.x + lead.width / 2.0, lead.y, lead.width / 2.0, lead.height), 4.0);
+                half(canvas, trail, RectF::new(trail.x, trail.y, trail.width / 2.0 + 1.0, trail.height), 4.0);
+                half(canvas, trail, RectF::new(trail.x + trail.width / 2.0, trail.y, trail.width / 2.0, trail.height), full);
             };
-            half(canvas, lead, RectF::new(lead.x, lead.y, lead.width / 2.0 + 1.0, lead.height), full);
-            half(canvas, lead, RectF::new(lead.x + lead.width / 2.0, lead.y, lead.width / 2.0, lead.height), 4.0);
-            half(canvas, trail, RectF::new(trail.x, trail.y, trail.width / 2.0 + 1.0, trail.height), 4.0);
-            half(canvas, trail, RectF::new(trail.x + trail.width / 2.0, trail.y, trail.width / 2.0, trail.height), full);
+            pieces(canvas, color);
+            if ctx.state.hover {
+                pieces(canvas, on.with_opacity(0.08));
+            }
             let mut t = ctx.text_style();
             t.color = on;
             t.h_align = TextAlign::Center;
@@ -808,11 +1091,16 @@ impl Component for SplitButton {
             }
             canvas.draw_text(&self.text, RectF::new(left, r.y, lead.right() - left, r.height), &t);
             ctx.draw_icon(canvas, "chevron-down", RectF::new(trail.x + (ARROW_W - 18.0) / 2.0 - 1.0, r.y + (r.height - 18.0) / 2.0, 18.0, 18.0), on);
+            // O anel de foco vale também aqui (antes este ramo saía sem ele e sem o hover).
+            if ctx.state.focused {
+                canvas.stroke_rect(r, full, &Stroke::new(ctx.theme.color("focus_ring"), 2.0));
+            }
             return;
         }
         canvas.fill_rect(r, radius, &Brush::Solid(color));
         if ctx.state.hover {
-            canvas.fill_rect(r, radius, &Brush::Solid(Color::WHITE.with_opacity(0.08)));
+            // O clarear na cor do texto do botão (do tema), não um branco fixo.
+            canvas.fill_rect(r, radius, &Brush::Solid(on.with_opacity(0.08)));
         }
         let split_x = r.right() - ARROW_W;
         canvas.draw_line(PointF::new(split_x, r.y + 6.0), PointF::new(split_x, r.bottom() - 6.0), &Stroke::new(on.with_opacity(0.4), 1.0));

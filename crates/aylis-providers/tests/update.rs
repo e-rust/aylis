@@ -109,6 +109,8 @@ fn the_updater_component_reports_through_on_error() {
     ui.register_class::<Updater>("System");
     let updater = ui.create("Updater", None).unwrap();
     ui.set_prop(updater, "manifest_url", "http://downloads.exemplo.com/update.json").unwrap();
+    // Sem a versão atual, o `check` nem procura (sistema D5).
+    ui.set_prop(updater, "current_version", "1.0.0").unwrap();
     let errors = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let seen = errors.clone();
     ui.on(updater, "on_error", move |_, _, args: &EventArgs| seen.borrow_mut().push(args.text().unwrap_or_default().to_string()));

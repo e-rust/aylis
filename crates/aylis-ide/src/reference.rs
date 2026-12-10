@@ -152,7 +152,39 @@ const EVENT_NOTES: &[(&str, &str)] = &[
     ),
 ];
 
-fn event_table(events: &[&PropInfo]) -> String {
+/// O "Quando" de um evento que numa classe é outra coisa (o `on_click` do ícone da bandeja não
+/// vem do Enter nem do Espaço). Vale antes do [`EVENT_NOTES`].
+const CLASS_EVENT_NOTES: &[(&str, &str, &str)] = &[
+    ("TrayIcon", "on_click", "o clique no ícone da bandeja"),
+    ("TrayIcon", "on_dbl_click", "o duplo clique no ícone da bandeja"),
+    ("TrayIcon", "on_menu", "um item do menu do ícone foi escolhido (com o texto do item), pelo mouse ou pelo teclado"),
+    ("TrayIcon", "on_context", "o clique direito no ícone: `Err` não abre o menu (a resposta adiada abre quando chegar)"),
+    // Eventos comuns que a classe usa de um jeito próprio: com a nota, entram na página dela.
+    ("PushButtons", "on_click", "um botão foi apertado (soltar em cima dele, ou Espaço/Enter), com o texto dele; o `item_index` fica com o índice"),
+    ("Valve", "on_click", "o clique (ou Espaço/Enter): o app decide abrir ou fechar"),
+    ("Motor", "on_click", "o clique (ou Espaço/Enter): o app decide ligar ou desligar"),
+    ("Pump", "on_click", "o clique (ou Espaço/Enter): o app decide ligar ou desligar"),
+    ("Fan", "on_click", "o clique (ou Espaço/Enter): o app decide ligar ou desligar"),
+    ("SlideItem", "on_click", "o toque ou clique sem deslizar"),
+    ("SlideItem", "on_left", "a linha foi deslizada para a esquerda até o fim (a ação da direita)"),
+    ("SlideItem", "on_right", "a linha foi deslizada para a direita até o fim (a ação da esquerda)"),
+    ("Banner", "on_close", "o × foi apertado e solto (ou Enter, Espaço ou Esc com o foco): a faixa já sumiu"),
+    ("Snackbar", "on_close", "cada mensagem sumiu (pelo prazo, pela ação ou pelo Esc)"),
+    ("Snackbar", "on_action", "a ação foi apertada e solta (ou Enter e Espaço com o foco); o aviso fecha em seguida"),
+    ("ToastStack", "on_dismiss", "o usuário fechou um aviso (o clique ou Enter, Delete e Esc), com o número dele"),
+    ("Joystick", "on_change", "o botão mudou de lugar (o arraste ou as setas): o app lê `x` e `y`"),
+    ("Joystick", "on_release", "o botão foi solto (ou a última seta)"),
+    ("TimingEditor", "on_change", "os tempos mudaram no arraste, no formato do CSS (`300ms ease-out 100ms`)"),
+    ("TimingEditor", "on_commit", "o usuário soltou o mouse depois de mudar (ou usou o teclado), no formato do CSS"),
+    ("EmptyState", "on_action", "o botão foi apertado e solto (ou Enter e Espaço com o foco)"),
+    ("Breadcrumb", "on_change", "uma parte anterior foi escolhida (soltar nela, ou Enter e Espaço), com o índice; a atual não navega"),
+    ("Chip", "on_close", "o × foi apertado e solto (ou Delete e Backspace com o foco): o app tira o chip"),
+    ("Chip", "on_click", "o clique (soltar em cima, ou Espaço e Enter com o foco); com `checkable`, vem depois do `on_change`"),
+    ("SplitButton", "on_dropdown", "a seta foi apertada e solta: o menu do `popup_menu` abre em seguida"),
+    ("RangeSlider", "on_change", "uma das pontas mudou (o arraste ou o teclado): o app lê `low` e `high`"),
+];
+
+fn event_table(class: &str, events: &[&PropInfo]) -> String {
     let mut s = String::from("| Evento | Quando | No Object Inspector | Pergunta |\n|---|---|---|---|\n");
     for e in events {
         let question = match question_fields(e.name) {
@@ -162,7 +194,12 @@ fn event_table(events: &[&PropInfo]) -> String {
         };
         let label = property_label(e.name);
         let label = if label == e.name { "—".to_string() } else { label };
-        let when = EVENT_NOTES.iter().find(|(n, _)| *n == e.name).map_or("—", |(_, w)| w);
+        let when = CLASS_EVENT_NOTES
+            .iter()
+            .find(|(c, n, _)| *c == class && *n == e.name)
+            .map(|(_, _, w)| *w)
+            .or_else(|| EVENT_NOTES.iter().find(|(n, _)| *n == e.name).map(|(_, w)| *w))
+            .unwrap_or("—");
         let _ = writeln!(s, "| `{}` | {when} | {label} | {question} |", e.name);
     }
     s
@@ -247,7 +284,13 @@ pub fn write(out: &Path, docs: &Path) -> std::io::Result<usize> {
         let shown: Vec<&PropInfo> = props.iter().filter(|p| !p.runtime).collect();
         let own_props: Vec<&PropInfo> =
             shown.iter().copied().filter(|p| p.kind != PropKind::Event && !(*is_visual && common.contains(&p.name))).collect();
-        let events: Vec<&PropInfo> = shown.iter().copied().filter(|p| p.kind == PropKind::Event && !(*is_visual && common.contains(&p.name))).collect();
+        // Um evento comum (o `on_click`) entra quando a classe tem nota própria para ele.
+        let own_note = |e: &str| CLASS_EVENT_NOTES.iter().any(|(c, n, _)| c == name && *n == e);
+        let events: Vec<&PropInfo> = shown
+            .iter()
+            .copied()
+            .filter(|p| p.kind == PropKind::Event && (!(*is_visual && common.contains(&p.name)) || own_note(p.name)))
+            .collect();
         let mut s = format!("# {name}\n\n");
         if pictured.contains(*name) {
             let _ = writeln!(s, "![{name}](img/{name}.png)\n");
@@ -282,7 +325,7 @@ pub fn write(out: &Path, docs: &Path) -> std::io::Result<usize> {
         }
         if !events.is_empty() {
             s.push_str("## Eventos\n\n");
-            s.push_str(&event_table(&events));
+            s.push_str(&event_table(name, &events));
             s.push('\n');
         }
         for (_, title, link) in SEE_ALSO.iter().filter(|(c, _, _)| c == name) {
@@ -303,7 +346,9 @@ pub fn write(out: &Path, docs: &Path) -> std::io::Result<usize> {
         );
         let _ = writeln!(s, "E o handler, um método do form (`self.{field}` já é um `{name}`):\n\n```rust\nimpl FrmPrincipal {{");
         let _ = writeln!(s, "    pub fn {handler}(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {{");
-        match own_props.iter().find(|p| matches!(p.kind, PropKind::String | PropKind::Bool | PropKind::Float | PropKind::Int)) {
+        // Um nome de arquivo (o `icons` do `TrayIcon`) não serve de exemplo de texto: com o `!`
+        // no fim, ele vira um arquivo que não existe.
+        match own_props.iter().find(|p| matches!(p.kind, PropKind::String | PropKind::Bool | PropKind::Float | PropKind::Int) && !p.name.contains("icon")) {
             Some(p) => {
                 // Lê e grava pelo componente tipado (o tipo do valor é o da propriedade).
                 let novo = match p.kind {
@@ -340,7 +385,7 @@ pub fn write(out: &Path, docs: &Path) -> std::io::Result<usize> {
     let mut s = String::from("# Propriedades e eventos comuns a todo controle\n\nTodo controle visual (o que tem `ControlBase`) tem estas, além das próprias.\n\n## Propriedades\n\n");
     s.push_str(&prop_table(&base_props, &prop_docs_of(&field_docs, &[], true)));
     s.push_str("## Eventos\n\n");
-    s.push_str(&event_table(&base_events));
+    s.push_str(&event_table("", &base_events));
     std::fs::write(components_dir.join("controles.md"), s)?;
     pages += 1;
 

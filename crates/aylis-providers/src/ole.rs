@@ -230,14 +230,7 @@ impl Component for OleObject {
                 let v = self.read(ctx.ui, &text(0)?)?;
                 Ok(PropValue::String(if method == "get_values" { to_json(&v).to_string() } else { to_text(&v) }))
             }
-            "get_number" => match self.read(ctx.ui, &text(0)?)? {
-                OleValue::Int(i) => Ok(PropValue::Float(i as f64)),
-                OleValue::Float(f) | OleValue::Date(f) => Ok(PropValue::Float(f)),
-                OleValue::Bool(b) => Ok(PropValue::Float(if b { -1.0 } else { 0.0 })),
-                OleValue::Null => Ok(PropValue::Float(0.0)),
-                OleValue::String(s) => s.trim().replace(',', ".").parse().map(PropValue::Float).map_err(|_| aylis_core::messages::tf("'{0}' não é um número", &[&s])),
-                _ => Err(aylis_core::messages::t("o valor não é um número")),
-            },
+            "get_number" => number(&self.read(ctx.ui, &text(0)?)?).map(PropValue::Float),
             "set_value" => {
                 let value = match args.get(1) {
                     Some(PropValue::Bool(b)) => OleValue::Bool(*b),
@@ -451,4 +444,31 @@ fn parse_literal(chars: &[char], i: &mut usize) -> Result<OleValue, String> {
         }
         None => Err(aylis_core::messages::t("falta o argumento")),
     }
+}
+
+/// O valor OLE como número (o `get_number`): o booleano é 1 ou 0 (o -1 do `VARIANT_TRUE` do
+/// COM não vaza para o app), e o texto aceita o ponto ou a vírgula decimal, com o separador de
+/// milhar (`1.234,56` e `1,234.56`).
+pub fn number(value: &OleValue) -> Result<f64, String> {
+    match value {
+        OleValue::Int(i) => Ok(*i as f64),
+        OleValue::Float(f) | OleValue::Date(f) => Ok(*f),
+        OleValue::Bool(b) => Ok(if *b { 1.0 } else { 0.0 }),
+        OleValue::Null => Ok(0.0),
+        OleValue::String(s) => parse_number(s).ok_or_else(|| aylis_core::messages::tf("'{0}' não é um número", &[s])),
+        _ => Err(aylis_core::messages::t("o valor não é um número")),
+    }
+}
+
+/// Um número escrito à brasileira ou à americana: o último separador (`.` ou `,`) é o decimal e
+/// o outro, o de milhar.
+fn parse_number(text: &str) -> Option<f64> {
+    let t = text.trim();
+    let normalized = match (t.rfind('.'), t.rfind(',')) {
+        (Some(dot), Some(comma)) if comma > dot => t.replace('.', "").replace(',', "."),
+        (Some(_), Some(_)) => t.replace(',', ""),
+        (None, Some(_)) => t.replace(',', "."),
+        _ => t.to_string(),
+    };
+    normalized.parse().ok()
 }

@@ -257,6 +257,7 @@ legend	Legenda	Legend	Leyenda	Légende	Legende	Легенда	图例	凡例	وس
 length	Comprimento	Length	Longitud	Longueur	Länge	Длина	长度	長さ	الطول	দৈর্ঘ্য	लंबाई	Panjang
 letter_spacing	Espaço entre letras	Letter spacing	Espaciado entre letras	Espacement des lettres	Zeichenabstand	Межбуквенный интервал	字间距	文字間隔	تباعد الأحرف	অক্ষরের ফাঁক	अक्षर अंतराल	Jarak huruf
 levels	Níveis	Levels	Niveles	Niveaux	Stufen	Уровни	档位	レベル数	المستويات	স্তরসমূহ	स्तर	Level
+light_dismiss	Fecha com clique fora	Close on outside click	Cerrar al hacer clic fuera	Fermer au clic extérieur	Schließen bei Klick außerhalb	Закрывать щелчком снаружи	点击外部时关闭	外側のクリックで閉じる	الإغلاق بالنقر خارجها	বাইরে ক্লিক করলে বন্ধ	बाहर क्लिक करने पर बंद	Tutup saat klik di luar
 lights	Luzes	Lights	Luces	Feux	Leuchten	Огни	灯	ランプ	الأضواء	আলো	लाइटें	Lampu
 limit	Limite	Limit	Límite	Limite	Grenze	Предел	上限值	上限	الحد	সীমা	सीमा	Batas
 line_gap	Espaço entre linhas	Line gap	Espacio entre líneas	Espacement des lignes	Zeilenabstand	Межстрочный промежуток	行间距	行間	التباعد بين الأسطر	লাইনের ফাঁক	पंक्ति अंतराल	Jarak baris
@@ -426,7 +427,7 @@ size	Tamanho	Size	Tamaño	Taille	Größe	Размер	大小	サイズ	الحج�
 sizes	Tamanhos	Sizes	Tamaños	Tailles	Größen	Размеры	尺寸列表	サイズ一覧	الأحجام	আকারসমূহ	आकार सूची	Ukuran-ukuran
 smooth	Rolagem suave	Smooth scrolling	Desplazamiento suave	Défilement fluide	Sanftes Scrollen	Плавная прокрутка	平滑滚动	スムーズスクロール	تمرير سلس	মসৃণ স্ক্রল	सहज स्क्रॉल	Gulir halus
 smoothing	Suavização	Smoothing	Suavizado	Lissage	Glättung	Сглаживание	平滑	スムージング	التنعيم	মসৃণকরণ	स्मूथिंग	Penghalusan
-snap	Passo com Shift	Snap	Paso con Mayús	Pas avec Maj	Schritt mit Umschalt	Шаг с Shift	Shift 步长	Shift での刻み	الخطوة مع Shift	Shift দিয়ে ধাপ	Shift के साथ चरण	Langkah dengan Shift
+snap	Passo do ajuste	Snap step	Paso de ajuste	Pas d'ajustement	Rasterschritt	Шаг привязки	吸附步长	スナップの刻み	خطوة الالتقاط	স্ন্যাপ ধাপ	स्नैप चरण	Langkah jepret
 solid_thumb	Botão cheio	Solid thumb	Control relleno	Curseur plein	Gefüllter Regler	Сплошной ползунок	实心滑块	塗りつぶしつまみ	مقبض مصمت	ভরাট বোতাম	भरा हुआ अंगूठा	Pegangan penuh
 sortable	Ordenável	Sortable	Ordenable	Triable	Sortierbar	Сортировка	可排序	並べ替え可能	قابل للفرز	সাজানো যায়	क्रमबद्ध करने योग्य	Dapat diurutkan
 source	Origem	Source	Origen	Source	Quelle	Источник	来源	ソース	المصدر	উৎস	स्रोत	Sumber
@@ -620,6 +621,7 @@ min_height	Altura mínima	Min height	Alto mínimo	Hauteur minimale	Minimale Höh
 max_height	Altura máxima	Max height	Alto máximo	Hauteur maximale	Maximale Höhe	Максимальная высота	最大高度	最大高さ	الارتفاع الأقصى	সর্বোচ্চ উচ্চতা	अधिकतम ऊँचाई	Tinggi maksimum
 port	Porta	Port	Puerto	Port	Port	Порт	端口	ポート	المنفذ	পোর্ট	पोर्ट	Port
 token	Token de acesso	Access token	Token de acceso	Jeton d'accès	Zugriffstoken	Токен доступа	访问令牌	アクセストークン	رمز الوصول	অ্যাক্সেস টোকেন	एक्सेस टोकन	Token akses
+token_env	Variável do token	Token variable	Variable del token	Variable du jeton	Token-Variable	Переменная токена	令牌变量	トークンの変数	متغير الرمز	টোকেনের ভেরিয়েবল	टोकन वेरिएबल	Variabel token
 server_name	Nome do servidor	Server name	Nombre del servidor	Nom du serveur	Servername	Имя сервера	服务器名称	サーバー名	اسم الخادم	সার্ভারের নাম	सर्वर का नाम	Nama server
 instructions	Instruções	Instructions	Instrucciones	Instructions	Anweisungen	Инструкции	说明	指示	التعليمات	নির্দেশনা	निर्देश	Instruksi
 expose_ui	Expor a tela	Expose the UI	Exponer la interfaz	Exposer l'interface	Oberfläche freigeben	Открыть интерфейс	开放界面	画面を公開	كشف الواجهة	ইন্টারফেস উন্মুক্ত	इंटरफ़ेस उजागर करें	Buka antarmuka
@@ -865,6 +867,7 @@ highlight_mode	Modo de destaque	Highlight mode	Modo de resaltado	Mode de surlign
 dark_filter	Filtro escuro	Dark filter	Filtro oscuro	Filtre sombre	Dunkelfilter	Тёмный фильтр	暗色滤镜	ダークフィルター	مرشح داكن	ডার্ক ফিল্টার	डार्क फ़िल्टर	Filter gelap
 layers	Camadas	Layers	Capas	Calques	Ebenen	Слои	图层	レイヤー	الطبقات	স্তর	परतें	Lapisan
 lines	Linhas	Lines	Líneas	Lignes	Linien	Линии	线条	線	الخطوط	রেখা	रेखाएँ	Garis
+linear	Linear	Linear	Lineal	Linéaire	Linear	Последовательно	线性	順番どおり	خطي	ক্রমানুসারে	क्रमिक	Linier
 code_header	Faixa do código	Code header	Cabecera del código	En-tête du code	Code-Kopfzeile	Заголовок кода	代码标题栏	コードのヘッダー	ترويسة الكود	কোডের হেডার	कोड हेडर	Header kode
 code_max_height	Altura máxima do código	Code max height	Alto máximo del código	Hauteur max. du code	Max. Codehöhe	Макс. высота кода	代码最大高度	コードの最大高さ	أقصى ارتفاع للكود	কোডের সর্বোচ্চ উচ্চতা	कोड की अधिकतम ऊँचाई	Tinggi maks. kode
 code_open	Blocos abertos	Open blocks	Bloques abiertos	Blocs ouverts	Geöffnete Blöcke	Открытые блоки	展开的代码块	開いたブロック	الكتل المفتوحة	খোলা ব্লক	खुले ब्लॉक	Blok terbuka
@@ -903,3 +906,13 @@ words	Palavras	Words	Palabras	Mots	Wörter	Слова	单词	単語	الكلما
 fallback	Depois deste	Fallback	Respaldo	Repli	Ausweichlösung	Резервный	后备	フォールバック	البديل	বিকল্প	विकल्प	Cadangan
 use_system	Usar o do sistema	Use the system's	Usar el del sistema	Utiliser celui du système	System verwenden	Использовать системный	使用系统的	システムのものを使う	استخدام الخاص بالنظام	সিস্টেমেরটি ব্যবহার করুন	सिस्टम वाला उपयोग करें	Gunakan milik sistem
 dictionary	Dicionário	Dictionary	Diccionario	Dictionnaire	Wörterbuch	Словарь	词典	辞書	القاموس	অভিধান	शब्दकोश	Kamus
+decimal_point	Ponto decimal	Decimal point	Punto decimal	Point décimal	Dezimalpunkt	Десятичная точка	小数点	小数点をピリオドに	النقطة العشرية	দশমিক বিন্দু	दशमलव बिंदु	Titik desimal
+run_hidden	Rodar escondido	Run hidden	Ejecutar oculto	Exécuter masqué	Versteckt ausführen	Работать скрыто	隐藏时运行	非表示でも実行	التشغيل وهو مخفي	লুকানো অবস্থায় চালু	छिपे रहते चलाएँ	Jalan saat tersembunyi
+confirm_delete	Confirmar exclusão	Confirm delete	Confirmar eliminación	Confirmer la suppression	Löschen bestätigen	Подтверждать удаление	确认删除	削除の確認	تأكيد الحذف	মোছার আগে নিশ্চিত করুন	हटाने की पुष्टि	Konfirmasi hapus
+move_cursor	Mover o cursor	Move cursor	Mover el cursor	Déplacer le curseur	Cursor bewegen	Перемещать курсор	移动游标	カーソルを移動	تحريك المؤشر	কার্সর সরান	कर्सर ले जाएँ	Pindahkan kursor
+display_text	Texto da tela	Display text	Texto mostrado	Texte affiché	Angezeigter Text	Отображаемый текст	显示文本	表示テキスト	النص المعروض	প্রদর্শিত লেখা	प्रदर्शित पाठ	Teks tampilan
+escape_formulas	Escapar fórmulas	Escape formulas	Escapar fórmulas	Échapper les formules	Formeln maskieren	Экранировать формулы	转义公式	数式をエスケープ	تهريب الصيغ	সূত্র এস্কেপ করুন	सूत्र एस्केप करें	Loloskan rumus
+drawings	Desenhos	Drawings	Dibujos	Dessins	Zeichnungen	Рисунки	绘图	描画	الرسومات	অঙ্কন	चित्र	Gambar
+allow_plain	Aceita tecla sem modificador	Allow plain keys	Aceptar teclas sin modificador	Accepter les touches seules	Einzeltasten erlauben	Разрешить клавиши без модификатора	允许无修饰键	修飾キーなしを許可	السماح بمفتاح دون معدِّل	মডিফায়ার ছাড়া কী অনুমোদন	बिना मॉडिफ़ायर कुंजी की अनुमति	Izinkan tombol tanpa pengubah
+keyboard_controls	Controles pelo teclado	Keyboard controls	Controles por teclado	Contrôles au clavier	Tastatursteuerung	Управление с клавиатуры	键盘控制	キーボード操作	التحكم بلوحة المفاتيح	কীবোর্ড নিয়ন্ত্রণ	कीबोर्ड नियंत्रण	Kontrol keyboard
+screens	Telas	Screens	Pantallas	Écrans	Bildschirme	Экраны	屏幕	画面	الشاشات	স্ক্রিনসমূহ	स्क्रीनें	Layar

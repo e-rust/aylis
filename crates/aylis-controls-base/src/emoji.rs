@@ -358,14 +358,22 @@ impl EmojiPicker {
 }
 
 impl Component for EmojiPicker {
+    fn accessible_items(&self) -> Option<&dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
+    fn accessible_items_mut(&mut self) -> Option<&mut dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
     leaf_control!("EmojiPicker");
 
     properties! {
         filter: String => "Data",
         recent: String => "Data",
-        max_recent: i64 => "Behavior",
+        max_recent: i64 [min(0.0), max(1000.0)] => "Behavior",
         hidden_groups: EmojiGroups => "Behavior",
-        max_results: i64 => "Behavior",
+        max_results: i64 [min(0.0), max(10000.0)] => "Behavior",
         hide_unsupported: bool => "Behavior",
         group_icons: String as List => "Appearance",
         empty_text: String => "Appearance";
@@ -582,5 +590,36 @@ impl Component for EmojiPicker {
         }
         canvas.restore();
         *self.cells.borrow_mut() = cells;
+    }
+}
+
+
+// As seções da barra e os emojis à vista (pelo nome) para leitores de tela e automação;
+// clicar num emoji o escolhe, numa seção rola até ela.
+impl aylis_core::AccessibleItems for EmojiPicker {
+    fn access_items(&self, _: &Ui, _: ComponentId) -> Vec<aylis_core::automation::AccessItem> {
+        use aylis_core::automation::{AccessItem, ItemRole};
+        let names = EmojiGroups::NAMES;
+        let mut out: Vec<AccessItem> = self.tabs.borrow().iter().map(|(r, s)| AccessItem::new(ItemRole::Tab, names.get(*s).copied().unwrap_or_default()).rect(*r)).collect();
+        for (r, e) in self.cells.borrow().iter() {
+            let name = emoji_list().iter().find(|i| i.emoji == *e).map_or(*e, |i| i.name);
+            out.push(AccessItem::new(ItemRole::Button, name).rect(*r));
+        }
+        out
+    }
+
+    fn access_action(&mut self, ctx: &mut EventCtx<'_>, index: usize, _: aylis_core::automation::ItemAction) -> bool {
+        let tabs = self.tabs.borrow().len();
+        if index < tabs {
+            let section = self.tabs.borrow()[index].1;
+            self.filter.clear();
+            let start = self.sections.borrow().0.get(section).copied().unwrap_or(0.0);
+            self.scroll = start.min(self.max_scroll());
+            ctx.repaint();
+            return true;
+        }
+        let Some(emoji) = self.cells.borrow().get(index - tabs).map(|(_, e)| *e) else { return false };
+        self.pick(ctx, emoji);
+        true
     }
 }

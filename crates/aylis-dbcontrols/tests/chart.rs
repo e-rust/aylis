@@ -46,3 +46,36 @@ fn the_chart_follows_the_records() {
     assert!(c.data()[1].hidden, "o que a legenda escondeu continua escondido");
     assert_eq!(ui.get_prop(chart, "kind").unwrap(), PropValue::Enum("bar".into()));
 }
+
+#[test]
+fn moving_the_cursor_does_not_reload_the_chart() {
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    aylis_data::register(&mut ui);
+    aylis_dbcontrols::register(&mut ui);
+    let form = ui.add_root(Form::new("dados", 600.0, 400.0));
+    let cds = ui.add(ClientDataSet::new(), form);
+    ui.add(Field::new("mes", FieldType::String), cds);
+    ui.add(Field::new("vendas", FieldType::Integer), cds);
+    let ds = ui.add(DataSource::new(cds), form);
+    let chart = ui.add(DBChart::new(ds, "mes", &["vendas"]), form);
+    let rows = (0..5).map(|i| vec![format!("M{i}").into(), (i as i64).into()]).collect();
+    data_set(&mut ui, cds).load_rows(rows).unwrap();
+    ui.process_posted();
+    assert_eq!(ui.get::<DBChart>(chart).unwrap().base.data_labels().len(), 5);
+    // Uma marca nos dados do gráfico: só some se ele reler o dataset.
+    ui.get_mut::<DBChart>(chart).unwrap().base.set_data(vec!["marca".into()], Vec::new());
+    for _ in 0..3 {
+        data_set(&mut ui, cds).next().unwrap();
+    }
+    ui.process_posted();
+    assert_eq!(ui.get::<DBChart>(chart).unwrap().base.data_labels(), ["marca"], "andar o cursor relê o dataset inteiro");
+    // Os dados mudam: relê.
+    data_set(&mut ui, cds).edit().unwrap();
+    data_set(&mut ui, cds).set_value("vendas", 40).unwrap();
+    data_set(&mut ui, cds).post().unwrap();
+    ui.process_posted();
+    let c = &ui.get::<DBChart>(chart).unwrap().base;
+    assert_eq!(c.data_labels().len(), 5);
+    assert_eq!(c.data()[0].values[3], 40.0);
+}

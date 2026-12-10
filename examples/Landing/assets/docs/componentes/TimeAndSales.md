@@ -2,7 +2,7 @@
 
 ![TimeAndSales](img/TimeAndSales.png)
 
-Times & trades: os negócios do mais novo para o mais velho, verde na compra e vermelho na venda, em negrito a partir de `big_size`. `TimeAndSales::add` acrescenta.
+Times & trades: os negócios do mais novo para o mais velho, verde na compra e vermelho na venda, em negrito a partir de `big_size`. O método `add` acrescenta e `clear` limpa (em qualquer linguagem; no Rust, também `TimeAndSales::add`).
 
 **Paleta:** Trader · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
@@ -41,3 +41,10 @@ impl FrmPrincipal {
 ```
 
 (Sem eventos próprios: o exemplo usa o `on_show` do form.)
+
+## Mais sobre o TimeAndSales
+
+### Os negócios pelo backend
+
+O método `add` (`time`, `price`, `size`, `buy`) acrescenta um negócio no topo, em qualquer
+linguagem, e `clear` limpa a lista. Os mais velhos saem depois de `max_rows`.

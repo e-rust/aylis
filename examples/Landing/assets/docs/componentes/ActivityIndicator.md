@@ -18,7 +18,7 @@ Indicador de atividade girando. Só anima com `active`. `kind` escolhe o desenho
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `active` | Ativo | lógico | Gira e aparece; desligado, não desenha nada. |
+| `active` | Ativo | lógico | Gira e aparece; desligado, não desenha nada (o `enabled` não para o giro: o indicador não recebe entrada, e "carregando" continua valendo com a tela desligada). |
 
 ## Em código
 

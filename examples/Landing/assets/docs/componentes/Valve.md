@@ -15,23 +15,27 @@ Válvula (gaveta): os dois triângulos e o atuador; verde aberta, cinza fechada,
 | `state` | Estado | um de: `open`, `closed`, `transit` | Aberta (verde), fechada (cinza) ou em trânsito (amarela). |
 | `alarm` | Alarme | lógico | Em alarme: a válvula fica vermelha e o contorno pisca. |
 
+## Eventos
+
+| Evento | Quando | No Object Inspector | Pergunta |
+|---|---|---|---|
+| `on_click` | o clique (ou Espaço/Enter): o app decide abrir ou fechar | — |  |
+
 ## Em código
 
 No form, o `Valve1` com o evento ligado (no Object Inspector, na aba Eventos):
 
 ```json
-{ "class": "Valve", "name": "Valve1" }
+{ "class": "Valve", "name": "Valve1", "on_click": "valve1_click" }
 ```
 
 E o handler, um método do form (`self.Valve1` já é um `Valve`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+    pub fn valve1_click(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
         let atual = self.Valve1.alarm(ui);
         self.Valve1.set_alarm(ui, !atual);
     }
 }
 ```
-
-(Sem eventos próprios: o exemplo usa o `on_show` do form.)

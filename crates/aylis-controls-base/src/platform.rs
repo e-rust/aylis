@@ -13,6 +13,9 @@ use aylis_core::{
     Look, PaintCtx, Path, PointF, PointerButton, PointerEvent, PropEnum, RectF, Shadow, Stroke, TextAlign, WheelEvent, properties,
 };
 
+use aylis_core::automation::{AccessItem, ItemAction, ItemRole};
+use aylis_core::{ComponentId, Ui};
+
 use crate::leaf_control;
 
 fn split(items: &str) -> Vec<&str> {
@@ -78,7 +81,8 @@ impl PropEnum for AppBarSize {
 /// Barra do topo (a "top app bar" do Material 3, a "navigation bar" do iOS): título,
 /// botão de navegação à esquerda (`nav_icon`: `arrow-left`, `menu`; no iOS com
 /// `back_text`) e ações à direita (`actions`: ícones separados por `;`). `on_nav` e
-/// `on_action` (índice da ação).
+/// `on_action` (índice da ação). Com o foco, ←/→ passam pelos botões e Enter ou Espaço
+/// aperta o marcado; o leitor de tela vê cada botão (as ações pelo nome do ícone).
 pub struct AppBar {
     pub base: ControlBase,
     /// O título da barra.
@@ -94,12 +98,14 @@ pub struct AppBar {
     /// Os ícones das ações à direita, separados por `;` (`search;menu`); o clique dispara `on_action` com o índice.
     pub actions: String,
     hits: RefCell<Vec<(RectF, i64)>>,
+    /// O botão marcado pelo teclado (-1: o de navegação; 0..: as ações).
+    current: Cell<i64>,
 }
 
 impl Default for AppBar {
     fn default() -> Self {
         let mut base = ControlBase::new(400.0, 64.0);
-        base.set_align(Align::Top).set_cursor(CursorShape::Pointer);
+        base.set_align(Align::Top).set_can_focus(true).set_cursor(CursorShape::Pointer);
         Self {
             base,
             title: "Título".into(),
@@ -109,11 +115,40 @@ impl Default for AppBar {
             back_text: String::new(),
             actions: "search;menu".into(),
             hits: RefCell::new(Vec::new()),
+            current: Cell::new(-1),
         }
     }
 }
 
 impl AppBar {
+    /// Os botões, na ordem do teclado: o de navegação (-1, se tem) e as ações.
+    fn buttons(&self) -> Vec<i64> {
+        let nav = (!self.nav_icon.is_empty()).then_some(-1);
+        nav.into_iter().chain(0..split(&self.actions).len() as i64).collect()
+    }
+
+    /// Aperta o botão `i` (-1: navegação).
+    fn press(ctx: &mut EventCtx<'_>, i: i64) {
+        if i < 0 {
+            ctx.fire("on_nav", EventArgs::None);
+        } else {
+            ctx.fire("on_action", EventArgs::Value(i.into()));
+        }
+    }
+
+    /// O nome do botão `i` para o leitor de tela.
+    fn button_name(&self, i: i64) -> String {
+        if i >= 0 {
+            return split(&self.actions).get(i as usize).map(|s| s.to_string()).unwrap_or_default();
+        }
+        if !self.back_text.is_empty() {
+            self.back_text.clone()
+        } else if self.nav_icon == "menu" {
+            aylis_core::messages::t("Menu")
+        } else {
+            aylis_core::messages::t("Voltar")
+        }
+    }
     /// A altura certa para o tamanho no look (Material 3: 64/64/112/152; iOS: 52 ou 96).
     pub fn height_for(size: AppBarSize, look: Look) -> f32 {
         let ios = look.is_ios();
@@ -130,6 +165,40 @@ impl AppBar {
 impl Component for AppBar {
     leaf_control!("AppBar");
 
+    fn accessible_items(&self) -> Option<&dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
+    fn accessible_items_mut(&mut self) -> Option<&mut dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        if event.modifiers.ctrl || event.modifiers.alt || event.modifiers.meta {
+            return;
+        }
+        let buttons = self.buttons();
+        if buttons.is_empty() {
+            return;
+        }
+        let at = buttons.iter().position(|&b| b == self.current.get()).unwrap_or(0);
+        let to = match event.key {
+            Key::Left => at.saturating_sub(1),
+            Key::Right => (at + 1).min(buttons.len() - 1),
+            Key::Home => 0,
+            Key::End => buttons.len() - 1,
+            Key::Enter | Key::Space => {
+                Self::press(ctx, buttons[at]);
+                ctx.set_handled();
+                return;
+            }
+            _ => return,
+        };
+        self.current.set(buttons[to]);
+        ctx.repaint();
+        ctx.set_handled();
+    }
+
     properties! {
         title: String => "Appearance",
         subtitle: String => "Appearance",
@@ -145,10 +214,8 @@ impl Component for AppBar {
             return;
         }
         let hit = self.hits.borrow().iter().find(|(r, _)| r.contains(event.position)).map(|(_, i)| *i);
-        match hit {
-            Some(-1) => ctx.fire("on_nav", EventArgs::None),
-            Some(i) => ctx.fire("on_action", EventArgs::Value(i.into())),
-            None => {}
+        if let Some(i) = hit {
+            Self::press(ctx, i);
         }
     }
 
@@ -223,6 +290,13 @@ impl Component for AppBar {
                 }
             }
         }
+        // O botão marcado pelo teclado.
+        if ctx.state.focused {
+            let current = self.current.get();
+            if let Some((b, _)) = hits.iter().find(|(_, i)| *i == current).or(hits.first()) {
+                canvas.stroke_rect(b.inflate(-2.0), (b.height / 2.0 - 2.0).max(0.0), &Stroke::new(theme.color("focus_ring"), 2.0));
+            }
+        }
         // Título.
         let mut t = ctx.text_style();
         t.color = fg;
@@ -268,13 +342,36 @@ impl Component for AppBar {
     }
 }
 
+/// Os botões para o leitor de tela: o de navegação e as ações.
+impl aylis_core::AccessibleItems for AppBar {
+    fn access_items(&self, _ui: &Ui, _id: ComponentId) -> Vec<AccessItem> {
+        let hits = self.hits.borrow();
+        self.buttons()
+            .into_iter()
+            .map(|b| {
+                let item = AccessItem::new(ItemRole::Button, self.button_name(b));
+                match hits.iter().find(|(_, i)| *i == b) {
+                    Some((r, _)) => item.rect(*r),
+                    None => item,
+                }
+            })
+            .collect()
+    }
+
+    fn access_action(&mut self, ctx: &mut EventCtx<'_>, index: usize, _: ItemAction) -> bool {
+        let Some(&b) = self.buttons().get(index) else { return false };
+        Self::press(ctx, b);
+        true
+    }
+}
+
 // ===========================================================================
 // NavigationRail
 // ===========================================================================
 
 /// Trilho de navegação (o "navigation rail" do Material 3, para telas largas): ícones
 /// com o nome embaixo, o escolhido com a pílula; um FAB opcional em cima (`fab_icon`,
-/// `on_fab`). `item_index`, `on_change`.
+/// `on_fab`). `item_index`, `on_change`. Com o foco, ↑/↓ e Home/End trocam de destino.
 pub struct NavigationRail {
     pub base: ControlBase,
     /// Os nomes dos destinos, separados por `;` (`Início;Buscar;Perfil`).
@@ -291,7 +388,7 @@ pub struct NavigationRail {
 impl Default for NavigationRail {
     fn default() -> Self {
         let mut base = ControlBase::new(88.0, 400.0);
-        base.set_align(Align::Left).set_cursor(CursorShape::Pointer);
+        base.set_align(Align::Left).set_can_focus(true).set_cursor(CursorShape::Pointer);
         Self {
             base,
             items: "Início;Buscar;Salvos;Perfil".into(),
@@ -306,10 +403,34 @@ impl Default for NavigationRail {
 impl Component for NavigationRail {
     leaf_control!("NavigationRail");
 
+    fn accessible_items(&self) -> Option<&dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
+    fn accessible_items_mut(&mut self) -> Option<&mut dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        if event.modifiers.ctrl || event.modifiers.alt || event.modifiers.meta {
+            return;
+        }
+        let n = split(&self.items).len() as i64;
+        let to = match event.key {
+            Key::Up => self.item_index - 1,
+            Key::Down => self.item_index + 1,
+            Key::Home => 0,
+            Key::End => n - 1,
+            _ => return,
+        };
+        self.select(ctx, to);
+        ctx.set_handled();
+    }
+
     properties! {
         items: String as List => "Data",
         icons: String as List => "Appearance",
-        item_index: i64 => "Data",
+        item_index: i64 [min(-1.0)] => "Data",
         fab_icon: String => "Appearance";
         events: on_change: i64, on_fab: ()
     }
@@ -318,11 +439,7 @@ impl Component for NavigationRail {
         let hit = self.hits.borrow().iter().find(|(r, _)| r.contains(event.position)).map(|(_, i)| *i);
         match hit {
             Some(-1) => ctx.fire("on_fab", EventArgs::None),
-            Some(i) if i != self.item_index => {
-                self.item_index = i;
-                ctx.fire("on_change", EventArgs::Value(i.into()));
-                ctx.repaint();
-            }
+            Some(i) => self.select(ctx, i),
             _ => {}
         }
     }
@@ -349,6 +466,9 @@ impl Component for NavigationRail {
             let p = RectF::new(cx - 28.0, y, 56.0, 32.0);
             if selected {
                 canvas.fill_rect(p, 16.0, &Brush::Solid(pill));
+                if ctx.state.focused {
+                    canvas.stroke_rect(p.inflate(2.0), 18.0, &Stroke::new(theme.color("focus_ring"), 2.0));
+                }
             }
             if let Some(icon) = icons.get(i).filter(|s| !s.is_empty()) {
                 ctx.draw_icon(canvas, icon, RectF::new(cx - 12.0, y + 4.0, 24.0, 24.0), if selected { on } else { theme.color("text_muted") });
@@ -366,6 +486,51 @@ impl Component for NavigationRail {
     }
 }
 
+impl NavigationRail {
+    /// Escolhe o destino `i` (limitado à lista) e avisa.
+    fn select(&mut self, ctx: &mut EventCtx<'_>, i: i64) {
+        let n = split(&self.items).len() as i64;
+        if n == 0 {
+            return;
+        }
+        let i = i.clamp(0, n - 1);
+        if i != self.item_index {
+            self.item_index = i;
+            ctx.fire("on_change", EventArgs::Value(i.into()));
+        }
+        ctx.repaint();
+    }
+}
+
+/// Os destinos para o leitor de tela (e o botão de ação, se tem).
+impl aylis_core::AccessibleItems for NavigationRail {
+    fn access_items(&self, _ui: &Ui, _id: ComponentId) -> Vec<AccessItem> {
+        let hits = self.hits.borrow();
+        let rect_of = |i: i64, item: AccessItem| match hits.iter().find(|(_, h)| *h == i) {
+            Some((r, _)) => item.rect(*r),
+            None => item,
+        };
+        let mut out: Vec<AccessItem> =
+            split(&self.items).iter().enumerate().map(|(i, name)| rect_of(i as i64, AccessItem::new(ItemRole::Tab, *name).selected(i as i64 == self.item_index))).collect();
+        if !self.fab_icon.is_empty() {
+            out.push(rect_of(-1, AccessItem::new(ItemRole::Button, self.fab_icon.clone())));
+        }
+        out
+    }
+
+    fn access_action(&mut self, ctx: &mut EventCtx<'_>, index: usize, _: ItemAction) -> bool {
+        let n = split(&self.items).len();
+        if index < n {
+            self.select(ctx, index as i64);
+        } else if !self.fab_icon.is_empty() && index == n {
+            ctx.fire("on_fab", EventArgs::None);
+        } else {
+            return false;
+        }
+        true
+    }
+}
+
 // ===========================================================================
 // SideSheet
 // ===========================================================================
@@ -380,6 +545,9 @@ pub struct SideSheet {
     pub open: bool,
     /// A largura da folha, em pontos.
     pub sheet_width: f32,
+    /// Aberta, fecha também com o clique fora dela (a folha modal); o Esc fecha sempre que o
+    /// foco está nela. Desligado por padrão.
+    pub light_dismiss: bool,
     close: Cell<RectF>,
 }
 
@@ -387,36 +555,93 @@ impl Default for SideSheet {
     fn default() -> Self {
         let mut base = ControlBase::new(320.0, 400.0);
         base.set_align(Align::Right).set_padding([24.0, 72.0, 24.0, 24.0]).set_cursor(CursorShape::Default);
-        Self { base, title: "Filtros".into(), open: true, sheet_width: 320.0, close: Cell::new(RectF::default()) }
+        Self { base, title: "Filtros".into(), open: true, sheet_width: 320.0, light_dismiss: false, close: Cell::new(RectF::default()) }
     }
 }
 
 impl SideSheet {
+    /// `sheet_width` e `width` andam juntos (a largura arrastada no designer fica); abrir e
+    /// fechar só mostra e esconde.
     fn sync(&mut self, name: &str) {
-        if matches!(name, "open" | "sheet_width") {
-            self.base.set_width(self.sheet_width);
-            self.base.set_visible(self.open);
+        match name {
+            "sheet_width" => {
+                self.base.set_width(self.sheet_width);
+            }
+            "open" => {
+                self.base.set_visible(self.open);
+            }
+            _ => {}
         }
+    }
+}
+
+impl SideSheet {
+    /// Fecha pelo usuário (o ×, o Esc, o clique fora) e avisa em `on_close`.
+    fn close_by_user(&mut self, ctx: &mut EventCtx<'_>) {
+        self.open = false;
+        self.base.set_visible(false);
+        ctx.ui.forget_popup(ctx.id);
+        ctx.fire("on_close", EventArgs::None);
+        ctx.invalidate();
+    }
+}
+
+impl aylis_core::Popup for SideSheet {
+    fn dismissed(&mut self, ctx: &mut EventCtx<'_>) -> bool {
+        self.close_by_user(ctx);
+        true
     }
 }
 
 impl Component for SideSheet {
     leaf_control!("SideSheet");
 
+    fn accessible_items(&self) -> Option<&dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
+    fn accessible_items_mut(&mut self) -> Option<&mut dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
     properties! {
         title: String => "Appearance",
         open: bool => "Behavior",
-        sheet_width: f32 => "Layout";
+        sheet_width: f32 => "Layout",
+        light_dismiss: bool => "Behavior";
         events: on_close: ();
         on_set: sync
     }
 
+    fn popup(&self) -> Option<&dyn aylis_core::Popup> {
+        Some(self)
+    }
+
+    fn popup_mut(&mut self) -> Option<&mut dyn aylis_core::Popup> {
+        Some(self)
+    }
+
+    fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
+        if matches!(name, "open" | "light_dismiss") {
+            crate::navigation::sync_light_dismiss(ctx, self.open, self.light_dismiss);
+        }
+        if name == "width" {
+            self.sheet_width = self.base.width();
+        }
+    }
+
+    // O Esc com o foco num controle de dentro fecha (o da folha com `light_dismiss` chega ao
+    // núcleo, que fecha e devolve o foco).
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &aylis_core::KeyEvent) {
+        if event.key == aylis_core::Key::Escape && self.open && !ctx.ui.is_popup_open(ctx.id) {
+            self.close_by_user(ctx);
+            ctx.set_handled();
+        }
+    }
+
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         if self.close.get().contains(event.position) {
-            self.open = false;
-            self.base.set_visible(false);
-            ctx.fire("on_close", EventArgs::None);
-            ctx.invalidate();
+            self.close_by_user(ctx);
         }
     }
 
@@ -439,6 +664,21 @@ impl Component for SideSheet {
     }
 }
 
+/// O botão de fechar para o leitor de tela.
+impl aylis_core::AccessibleItems for SideSheet {
+    fn access_items(&self, _ui: &Ui, _id: ComponentId) -> Vec<AccessItem> {
+        vec![AccessItem::new(ItemRole::Button, aylis_core::messages::t("Fechar")).rect(self.close.get())]
+    }
+
+    fn access_action(&mut self, ctx: &mut EventCtx<'_>, index: usize, _: ItemAction) -> bool {
+        if index != 0 {
+            return false;
+        }
+        self.close_by_user(ctx);
+        true
+    }
+}
+
 // ===========================================================================
 // PageControl
 // ===========================================================================
@@ -457,8 +697,29 @@ pub struct PageControl {
 impl Default for PageControl {
     fn default() -> Self {
         let mut base = ControlBase::new(140.0, 28.0);
-        base.set_cursor(CursorShape::Pointer);
+        base.set_cursor(CursorShape::Pointer).set_can_focus(true);
         Self { base, count: 5, index: 0 }
+    }
+}
+
+impl PageControl {
+    /// Vai à página `next` (limitada) e avisa, se mudou.
+    fn go(&mut self, ctx: &mut EventCtx<'_>, next: i64) {
+        let next = next.clamp(0, (self.page_count() as i64 - 1).max(0));
+        if next != self.current() {
+            self.index = next;
+            ctx.fire("on_change", EventArgs::Value(next.into()));
+            ctx.repaint();
+        }
+    }
+
+    fn page_count(&self) -> usize {
+        self.count.clamp(0, 1000) as usize
+    }
+
+    /// A página lida e pintada: de 0 à última (o código pode ter gravado fora).
+    fn current(&self) -> i64 {
+        self.index.clamp(0, (self.page_count() as i64 - 1).max(0))
     }
 }
 
@@ -471,25 +732,39 @@ impl Component for PageControl {
     }
 
     properties! {
-        count: i64 => "Data",
-        index: i64 => "Data";
+        count: i64 [min(0.0), max(1000.0)] => "Data",
+        index: i64 [index(page_count)] => "Data";
         events: on_change: i64
     }
 
+    // Metade da esquerda volta, a da direita avança; soltar fora do controle não muda.
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
-        let w = self.base.bounds().width;
-        let next = if event.position.x < w / 2.0 { self.index - 1 } else { self.index + 1 };
-        let next = next.clamp(0, (self.count - 1).max(0));
-        if next != self.index {
-            self.index = next;
-            ctx.fire("on_change", EventArgs::Value(next.into()));
-            ctx.repaint();
+        let b = self.base.bounds();
+        if event.button != PointerButton::Primary || !RectF::new(0.0, 0.0, b.width, b.height).contains(event.position) {
+            return;
         }
+        let current = self.current();
+        let next = if event.position.x < b.width / 2.0 { current - 1 } else { current + 1 };
+        self.go(ctx, next);
+    }
+
+    // ←/→ trocam de página, Home/End vão às pontas.
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        let current = self.current();
+        let next = match event.key {
+            Key::Left | Key::Up => current - 1,
+            Key::Right | Key::Down => current + 1,
+            Key::Home => 0,
+            Key::End => self.page_count() as i64 - 1,
+            _ => return,
+        };
+        self.go(ctx, next);
+        ctx.set_handled();
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
         let r = ctx.rect;
-        let n = self.count.max(0) as usize;
+        let n = self.page_count();
         if n == 0 {
             return;
         }
@@ -508,9 +783,13 @@ impl Component for PageControl {
         let off = on.with_opacity(0.3);
         let mut x = x0;
         for i in 0..n {
-            let cur = i as i64 == self.index;
+            let cur = i as i64 == self.current();
             let w = if cur { current_w } else { d };
-            canvas.fill_rect(RectF::new(x, cy - d / 2.0, w, d), d / 2.0, &Brush::Solid(if cur { on } else { off }));
+            let dot = RectF::new(x, cy - d / 2.0, w, d);
+            canvas.fill_rect(dot, d / 2.0, &Brush::Solid(if cur { on } else { off }));
+            if cur && ctx.state.focused {
+                canvas.stroke_rect(dot.inflate(3.0), d / 2.0 + 3.0, &Stroke::new(on, 1.5));
+            }
             x += w + gap;
         }
     }
@@ -533,25 +812,39 @@ pub struct UpDown {
     /// Quanto cada toque no − ou no + soma ou tira.
     pub step: f64,
     pressed: Cell<Option<bool>>,
+    /// Segurando, o ponteiro está sobre o botão apertado: fora dele, a repetição espera.
+    over: Cell<bool>,
 }
 
 impl Default for UpDown {
     fn default() -> Self {
         let mut base = ControlBase::new(94.0, 32.0);
         base.set_can_focus(true).set_cursor(CursorShape::Pointer);
-        Self { base, value: 1.0, min: 0.0, max: 10.0, step: 1.0, pressed: Cell::new(None) }
+        Self { base, value: 1.0, min: 0.0, max: 10.0, step: 1.0, pressed: Cell::new(None), over: Cell::new(false) }
     }
 }
 
 impl UpDown {
+    /// O valor lido e pintado: entre `min` e `max` (na ordem certa, mesmo com `min` > `max`).
+    fn current(&self) -> f64 {
+        aylis_core::clamp_f64(self.value, self.min, self.max)
+    }
+
     fn bump(&mut self, ctx: &mut EventCtx<'_>, up: bool) {
-        let v = (self.value + if up { self.step } else { -self.step }).clamp(self.min, self.max);
+        let v = aylis_core::clamp_f64(self.current() + if up { self.step } else { -self.step }, self.min, self.max);
+        let v = round_float_noise(v);
         if v != self.value {
             self.value = v;
             ctx.fire("on_change", EventArgs::Value(v.into()));
         }
         ctx.repaint();
     }
+}
+
+/// `v` sem o resto da conta em ponto flutuante (0,1 × 3 dá 0,3, não 0,30000000000000004):
+/// 10 casas bastam para qualquer passo que se digita e não mexem num valor fora da grade.
+fn round_float_noise(v: f64) -> f64 {
+    format!("{v:.10}").parse().unwrap_or(v)
 }
 
 impl Component for UpDown {
@@ -566,10 +859,10 @@ impl Component for UpDown {
     leaf_control!("UpDown");
 
     properties! {
-        value: f64 => "Data",
+        value: f64 [between(min, max)] => "Data",
         min: f64 => "Data",
         max: f64 => "Data",
-        step: f64 => "Data";
+        step: f64 [min(0.0)] => "Data";
         events: on_change: f64
     }
 
@@ -580,10 +873,24 @@ impl Component for UpDown {
         let up = event.position.x > self.base.bounds().width / 2.0;
         self.bump(ctx, up);
         self.pressed.set(Some(up));
+        self.over.set(true);
+    }
+
+    /// Segurando: sair do botão apertado pausa a repetição; voltar retoma.
+    fn pointer_move(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        let Some(up) = self.pressed.get() else { return };
+        let b = self.base.bounds();
+        let p = event.position;
+        let inside = p.x >= 0.0 && p.y >= 0.0 && p.x < b.width && p.y < b.height && (p.x > b.width / 2.0) == up;
+        if inside != self.over.get() {
+            self.over.set(inside);
+            ctx.repaint();
+        }
     }
 
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, _event: &PointerEvent) {
         self.pressed.set(None);
+        self.over.set(false);
         ctx.repaint();
     }
 
@@ -617,8 +924,8 @@ impl Component for UpDown {
         }
         canvas.draw_line(PointF::new(r.x + half, r.y + 7.0), PointF::new(r.x + half, r.bottom() - 7.0), &Stroke::new(theme.color("border"), 1.0));
         let fg = theme.color("text");
-        let can_down = self.value > self.min;
-        let can_up = self.value < self.max;
+        let can_down = self.current() > self.min.min(self.max);
+        let can_up = self.current() < self.max.max(self.min);
         ctx.draw_icon(canvas, "minus", RectF::new(r.x + half / 2.0 - 9.0, r.y + r.height / 2.0 - 9.0, 18.0, 18.0), if can_down { fg } else { fg.with_opacity(0.3) });
         ctx.draw_icon(canvas, "plus", RectF::new(r.x + half * 1.5 - 9.0, r.y + r.height / 2.0 - 9.0, 18.0, 18.0), if can_up { fg } else { fg.with_opacity(0.3) });
     }
@@ -626,7 +933,7 @@ impl Component for UpDown {
 
 impl aylis_core::Timed for UpDown {
     fn timer_interval(&self) -> Option<f64> {
-        self.pressed.get().map(|_| 0.12)
+        self.pressed.get().filter(|_| self.over.get()).map(|_| 0.12)
     }
 
     fn timer(&mut self, ctx: &mut EventCtx<'_>) {
@@ -692,19 +999,33 @@ impl WheelPicker {
     }
 
     fn sync(&mut self, name: &str) {
-        if name == "item_index" {
-            self.offset.set(self.item_index as f32);
+        if matches!(name, "item_index" | "items") {
+            let last = self.count().max(1) - 1;
+            self.offset.set(self.item_index.clamp(0, last as i64) as f32);
         }
     }
 }
 
 impl Component for WheelPicker {
+    fn accessible_items(&self) -> Option<&dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
+    fn accessible_items_mut(&mut self) -> Option<&mut dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
+    // O `on_change` do valor mudado pelo código leva o mesmo que o do usuário: o texto da opção.
+    fn change_args(&self, _name: &str, _value: &aylis_core::PropValue) -> Option<EventArgs> {
+        Some(EventArgs::Text(split(&self.items).get(self.item_index.max(0) as usize).map(|s| s.to_string()).unwrap_or_default()))
+    }
+
     leaf_control!("WheelPicker");
 
     properties! {
         items: String => "Data",
-        item_index: i64 => "Data",
-        row_height: f32 => "Appearance";
+        item_index: i64 [index(count)] => "Data",
+        row_height: f32 [min(1.0), max(1000.0)] => "Appearance";
         events: on_change: String;
         on_set: sync
     }
@@ -811,21 +1132,36 @@ pub struct ButtonGroup {
     /// Os botões colados, com os cantos de dentro pequenos; desligado, separados.
     pub connected: bool,
     rects: RefCell<Vec<RectF>>,
+    /// O botão do teclado (o anel do foco fica nele).
+    cursor: Cell<usize>,
 }
 
 impl Default for ButtonGroup {
     fn default() -> Self {
         let mut base = ControlBase::new(320.0, 40.0);
         base.set_can_focus(true).set_cursor(CursorShape::Pointer);
-        Self { base, items: "Dia;Semana;Mês".into(), icons: String::new(), selected: "Semana".into(), multiple: false, connected: true, rects: RefCell::new(Vec::new()) }
+        Self { base, items: "Dia;Semana;Mês".into(), icons: String::new(), selected: "Semana".into(), multiple: false, connected: true, rects: RefCell::new(Vec::new()), cursor: Cell::new(0) }
     }
 }
 
 impl ButtonGroup {
+    /// Os botões sem os repetidos (o `selected` guarda textos, e dois botões com o mesmo texto
+    /// marcariam juntos), com a posição de cada um nos `items` (para achar o ícone).
+    fn options(&self) -> Vec<(usize, &str)> {
+        let mut out: Vec<(usize, &str)> = Vec::new();
+        for (i, item) in split(&self.items).into_iter().enumerate() {
+            if !out.iter().any(|(_, o)| *o == item) {
+                out.push((i, item));
+            }
+        }
+        out
+    }
+
     /// Aperta o botão `i`: marca (ou alterna, com `multiple`) e avisa no `on_change`.
     fn press(&mut self, ctx: &mut EventCtx<'_>, i: usize) {
-        let items = split(&self.items);
+        let items: Vec<&str> = self.options().into_iter().map(|(_, t)| t).collect();
         let Some(item) = items.get(i) else { return };
+        self.cursor.set(i);
         let mut chosen: Vec<&str> = split(&self.selected);
         if self.multiple {
             if let Some(p) = chosen.iter().position(|c| c == item) {
@@ -878,13 +1214,54 @@ impl Component for ButtonGroup {
         }
     }
 
+    // As setas andam pelos botões e Home/End vão às pontas: com um só escolhido, já escolhem
+    // (como os rádios); com `multiple`, só levam o anel, e Espaço/Enter alternam.
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        let n = self.options().len();
+        if n == 0 {
+            return;
+        }
+        let at = self.cursor.get().min(n - 1);
+        let next = match event.key {
+            Key::Left | Key::Up => at.saturating_sub(1),
+            Key::Right | Key::Down => (at + 1).min(n - 1),
+            Key::Home => 0,
+            Key::End => n - 1,
+            Key::Space | Key::Enter => {
+                if !event.repeat {
+                    self.press(ctx, at);
+                }
+                ctx.set_handled();
+                return;
+            }
+            _ => return,
+        };
+        if self.multiple {
+            self.cursor.set(next);
+            ctx.repaint();
+        } else {
+            self.press(ctx, next);
+        }
+        ctx.set_handled();
+    }
+
+    fn focus_enter(&mut self, ctx: &mut EventCtx<'_>) {
+        // Entra pelo primeiro escolhido.
+        let chosen = split(&self.selected);
+        if let Some(i) = self.options().iter().position(|(_, o)| chosen.contains(o)) {
+            self.cursor.set(i);
+        }
+        ctx.repaint();
+    }
+
     // Os botões para leitores de tela e automação: marcados ou não; clicar faz o mesmo que o
     // toque.
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
         let r = ctx.rect;
         let theme = ctx.theme;
-        let items = split(&self.items);
+        let options = self.options();
+        let items: Vec<&str> = options.iter().map(|(_, t)| *t).collect();
         let icons = split(&self.icons);
         if items.is_empty() {
             return;
@@ -924,7 +1301,7 @@ impl Component for ButtonGroup {
             t.color = if on { sel_fg } else { fg };
             t.font.weight = FontWeight::Medium;
             let mut tr = b;
-            if let Some(icon) = icons.get(i).filter(|s| !s.is_empty()) {
+            if let Some(icon) = icons.get(options[i].0).filter(|s| !s.is_empty()) {
                 let tw = canvas.measure_text(item, &t).width;
                 let x = b.x + (b.width - tw - 26.0) / 2.0;
                 ctx.draw_icon(canvas, icon, RectF::new(x, b.y + (b.height - 18.0) / 2.0, 18.0, 18.0), t.color);
@@ -932,6 +1309,10 @@ impl Component for ButtonGroup {
                 t.h_align = TextAlign::Leading;
             }
             canvas.draw_text(item, tr, &t);
+            // O anel do foco no botão do teclado.
+            if ctx.state.focused && i == self.cursor.get().min(items.len() - 1) {
+                canvas.stroke_rect(b.inflate(1.0), left_r.min(right_r), &Stroke::new(theme.color("focus_ring"), 2.0));
+            }
             rects.push(b);
         }
         *self.rects.borrow_mut() = rects;
@@ -943,10 +1324,10 @@ impl aylis_core::AccessibleItems for ButtonGroup {
         use aylis_core::automation::{AccessItem, ItemRole};
         let rects = self.rects.borrow();
         let chosen = split(&self.selected);
-        split(&self.items)
+        self.options()
             .into_iter()
             .enumerate()
-            .map(|(i, t)| {
+            .map(|(i, (_, t))| {
                 let on = chosen.contains(&t);
                 let item = AccessItem::new(ItemRole::Button, t).checked(on).selected(on);
                 match rects.get(i) {
@@ -958,7 +1339,7 @@ impl aylis_core::AccessibleItems for ButtonGroup {
     }
 
     fn access_action(&mut self, ctx: &mut EventCtx<'_>, index: usize, _: aylis_core::automation::ItemAction) -> bool {
-        if index >= split(&self.items).len() {
+        if index >= self.options().len() {
             return false;
         }
         self.press(ctx, index);
@@ -985,13 +1366,33 @@ pub struct Gauge {
     pub label: String,
     /// O arco em gradiente verde → amarelo → vermelho; desligado, na cor de destaque.
     pub gradient: bool,
+    /// As casas decimais do número no meio; -1 (o padrão): pela faixa (0 a 1 mostra duas, 0 a
+    /// 100, nenhuma).
+    pub decimals: i64,
 }
 
 impl Default for Gauge {
     fn default() -> Self {
         let mut base = ControlBase::new(120.0, 120.0);
         base.set_hit_test(false);
-        Self { base, value: 72.0, min: 0.0, max: 100.0, label: "bpm".into(), gradient: true }
+        Self { base, value: 72.0, min: 0.0, max: 100.0, label: "bpm".into(), gradient: true, decimals: -1 }
+    }
+}
+
+impl Gauge {
+    /// O número do meio, no separador decimal do idioma: as casas de `decimals` ou as que a
+    /// faixa pede (antes, sempre sem casas: 0,456 de 0 a 1 mostrava "0"). Sem valor (NaN), "–".
+    pub fn value_text(&self, decimal_separator: char) -> String {
+        if !self.value.is_finite() {
+            return "–".into();
+        }
+        let places = if self.decimals >= 0 {
+            self.decimals.min(6) as usize
+        } else {
+            let range = (self.max - self.min).abs();
+            if range.is_finite() && range > 0.0 { (2.0 - range.log10().floor()).clamp(0.0, 4.0) as usize } else { 0 }
+        };
+        format!("{:.*}", places, self.value).replace('.', &decimal_separator.to_string())
     }
 }
 
@@ -1014,6 +1415,7 @@ impl Component for Gauge {
         max: f64 => "Data",
         label: String => "Appearance",
         gradient: bool => "Appearance",
+        decimals: i64 [min(-1.0), max(6.0)] => "Appearance",
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
@@ -1051,7 +1453,7 @@ impl Component for Gauge {
         t.h_align = TextAlign::Center;
         t.font.size = (side * 0.26).round();
         t.font.weight = FontWeight::Bold;
-        canvas.draw_text(&format!("{:.0}", self.value), RectF::new(r.x, c.y - side * 0.2, r.width, side * 0.32), &t);
+        canvas.draw_text(&self.value_text(ctx.ui.locale().decimal_separator), RectF::new(r.x, c.y - side * 0.2, r.width, side * 0.32), &t);
         let mut l = ctx.text_style();
         l.h_align = TextAlign::Center;
         l.color = ctx.theme.color("text_muted");
@@ -1232,6 +1634,40 @@ impl Component for LoadingIndicator {
         if self.active {
             ctx.request_frame();
         }
+    }
+}
+
+
+// As opções para leitores de tela e automação (a do meio escolhida); escolher gira a roda até
+// ela.
+impl aylis_core::AccessibleItems for WheelPicker {
+    fn access_items(&self, _: &aylis_core::Ui, _: aylis_core::ComponentId) -> Vec<aylis_core::automation::AccessItem> {
+        use aylis_core::automation::{AccessItem, ItemRole};
+        let b = self.base.bounds();
+        let h = self.row_height.max(1.0);
+        split(&self.items)
+            .iter()
+            .enumerate()
+            .map(|(i, item)| {
+                let mut a = AccessItem::new(ItemRole::ListItem, item.to_string()).selected(i as i64 == self.item_index);
+                // Onde a pintura põe a linha no cilindro (as de lado não aparecem).
+                let angle = (i as f32 - self.offset.get()) * h / (b.height * 0.55);
+                if angle.abs() <= 1.25 {
+                    let y = b.height / 2.0 + angle.sin() * b.height * 0.48;
+                    a = a.rect(RectF::new(0.0, y - h / 2.0, b.width, h));
+                }
+                a
+            })
+            .collect()
+    }
+
+    fn access_action(&mut self, ctx: &mut EventCtx<'_>, index: usize, _: aylis_core::automation::ItemAction) -> bool {
+        if index >= self.count() {
+            return false;
+        }
+        self.offset.set(index as f32);
+        self.settle(ctx);
+        true
     }
 }
 

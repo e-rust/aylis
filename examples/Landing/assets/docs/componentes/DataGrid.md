@@ -159,6 +159,7 @@ impl FrmDataGridOpen {
 |---|---|---|---|
 | `overscroll` | Fim da rolagem | um de: `auto`, `glow`, `stretch`, `bounce`, `none` | O efeito de fim da rolagem no toque (`auto`: o do sistema; veja `aylis_core::overscroll`). |
 | `read_only` | Somente leitura | lógico | Só leitura: as células não editam (mesmo com o dataset editável). |
+| `confirm_delete` | Confirmar exclusão | lógico | O Ctrl+Delete pergunta antes de excluir o registro (ligado por padrão). |
 | `sortable` | Ordenável | lógico | O clique no título ordena pela coluna (de novo: decrescente; na terceira, volta à ordem do dataset); Ctrl+clique junta colunas à ordem. |
 | `column_move` | Arrastar colunas | lógico | Arrastar o título muda a ordem das colunas (as fixas trocam só entre si). A nova ordem chega no `on_column_moved` (`ColumnLayout`), no formato de `columns` (com as larguras). |
 | `filter_row` | Linha de filtro | lógico | Uma linha embaixo do título para filtrar cada coluna (Enter aplica; vira o `filter` do dataset). |
@@ -182,6 +183,7 @@ impl FrmDataGridOpen {
 | `on_title_click` | — | — |  |
 | `on_selection_change` | — | — |  |
 | `on_column_moved` | — | — |  |
+| `on_column_resized` | — | — |  |
 
 ## Em código
 
@@ -217,3 +219,12 @@ o `row_height` (a altura de todas as linhas).
 ```
 
 Vale nas 8 linguagens: o app só põe o número (ou o nome) e os bytes nos campos.
+
+### Excluir, Tab e a largura das colunas
+
+Ctrl+Delete exclui o registro atual depois de perguntar ("Excluir o registro atual?"); com
+`confirm_delete` desligado, exclui direto (o `before_delete` do dataset vale nos dois casos).
+No editor de célula, Tab na última coluna grava e passa para a primeira coluna da linha
+seguinte (Shift+Tab na primeira volta à última da anterior), como numa planilha. Arrastar a
+borda de um título dispara o `on_column_resized` com as colunas e as larguras, no mesmo formato
+de `columns` (o do `on_column_moved`): o app guarda o layout que a pessoa escolheu.

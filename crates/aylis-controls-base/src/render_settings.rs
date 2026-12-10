@@ -152,10 +152,10 @@ impl Component for RenderSettings {
     properties! {
         tag: i64 => "Misc";
         computed: pixels_mb: i64 => pixels_mb / set_pixels_mb,
-            files: i64 => files / set_files,
-            layers_mb: i64 => layers_mb / set_layers_mb,
+            files: i64 [min(0.0), max(1e9)] => files / set_files,
+            layers_mb: i64 [min(0.0), max(1048576.0)] => layers_mb / set_layers_mb,
             auto_layers: bool => auto_layers / set_auto_layers,
-            frame_reuse_kb: i64 => frame_reuse_kb / set_frame_reuse_kb,
+            frame_reuse_kb: i64 [min(0.0), max(16777216.0)] => frame_reuse_kb / set_frame_reuse_kb,
             blend_compositor: BlendCompositor => blend_compositor / set_blend_compositor
     }
 

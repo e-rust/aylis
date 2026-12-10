@@ -20,7 +20,7 @@ O envio de arquivos (`QUploader`): o cabeçalho com o título, o "+" (escolher, 
 |---|---|---|---|
 | `filter` | Filtro | texto | Os tipos aceitos no "+", como no diálogo de abrir (`Imagens\|*.png;*.jpg`); vazio: todos. |
 | `multiple` | Vários | lógico | Deixa escolher vários arquivos de uma vez. |
-| `auto_upload` | Envia sozinho | lógico | Envia assim que os arquivos são escolhidos. |
+| `auto_upload` | Envia sozinho | lógico | Envia assim que os arquivos são escolhidos (no "+" ou soltos em cima); o `files` gravado pelo código não envia. |
 
 ### Dados
 

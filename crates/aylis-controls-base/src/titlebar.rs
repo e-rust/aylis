@@ -179,12 +179,15 @@ impl Component for TitleBar {
             let hover = self.hover.get() == Some(part);
             let pressed = self.pressed.get() == Some(part);
             let red = part == Part::Close && (hover || pressed);
+            // O vermelho do × é o da barra do sistema; o tema troca pelos tokens `window_close`,
+            // `window_close_pressed` e `on_window_close`.
+            let token = |name: &str, fallback: Color| ctx.theme.colors.get(name).copied().unwrap_or(fallback);
             if red {
-                canvas.fill_rect(b, 0.0, &Brush::Solid(if pressed { Color::rgb(0xF1, 0x70, 0x7A) } else { Color::rgb(0xC4, 0x2B, 0x1C) }));
+                canvas.fill_rect(b, 0.0, &Brush::Solid(if pressed { token("window_close_pressed", Color::rgb(0xF1, 0x70, 0x7A)) } else { token("window_close", Color::rgb(0xC4, 0x2B, 0x1C)) }));
             } else if hover || pressed {
                 canvas.fill_rect(b, 0.0, &Brush::Solid(text_color.with_opacity(if pressed { 0.14 } else { 0.08 })));
             }
-            let stroke = Stroke::new(if red { Color::WHITE } else { text_color }, 1.0);
+            let stroke = Stroke::new(if red { token("on_window_close", Color::WHITE) } else { text_color }, 1.0);
             let c = PointF::new(b.x + b.width / 2.0, b.y + b.height / 2.0);
             match part {
                 Part::Minimize => canvas.draw_line(PointF::new(c.x - 5.0, c.y), PointF::new(c.x + 5.0, c.y), &stroke),

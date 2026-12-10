@@ -18,7 +18,7 @@ use crate::ImageView;
 /// | `copy_html(html, text)`, `paste_html()` | o HTML, com o texto para quem não entende HTML |
 /// | `copy_data(format, data, text)`, `paste_data(format)` | um formato do app |
 /// | `copy_image(source)`, `paste_image(target)` | a imagem de um `Image` (ou a foto de outro controle) e a colada num `Image` |
-/// | `copy_files(paths)`, `paste_files()` | os arquivos (os caminhos separados por `;`): colar no Explorer, no Finder ou no gerenciador de arquivos copia os arquivos |
+/// | `copy_files(paths)`, `paste_files()` | os arquivos (os caminhos absolutos separados por `;`, ou a lista em JSON, `["C:/a;b.txt"]`, para um nome com `;`): colar no Explorer, no Finder ou no gerenciador de arquivos copia os arquivos |
 /// | `has_format(format)` | se há `text/plain`, `text/html`, `image` ou o formato do app para colar |
 /// | `clear()` | esvazia |
 ///
@@ -118,7 +118,7 @@ impl Component for Clipboard {
                 Ok(PropValue::Bool(true))
             }
             "copy_files" => {
-                let paths: Vec<std::string::String> = aylis_core::handles::split_list(&text(0)).into_iter().map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect();
+                let paths = file_list(&text(0))?;
                 if paths.is_empty() {
                     return Ok(PropValue::Bool(false));
                 }
@@ -134,4 +134,21 @@ impl Component for Clipboard {
             _ => Err(format!("Clipboard não tem o método '{method}'")),
         }
     }
+}
+
+/// Os caminhos do `copy_files`: a lista em JSON (`["C:/a;b.txt"]`, o jeito de mandar um nome
+/// com `;`) ou o texto separado por `;`. Caminho relativo é recusado: colado no gerenciador
+/// de arquivos, ele não acha o arquivo.
+fn file_list(text: &str) -> Result<Vec<std::string::String>, std::string::String> {
+    let trimmed = text.trim();
+    let paths: Vec<std::string::String> = if trimmed.starts_with('[') {
+        serde_json::from_str::<Vec<std::string::String>>(trimmed).map_err(|e| format!("copy_files: lista em JSON inválida: {e}"))?
+    } else {
+        aylis_core::handles::split_list(text)
+    };
+    let paths: Vec<std::string::String> = paths.into_iter().map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect();
+    if let Some(relative) = paths.iter().find(|p| !std::path::Path::new(p.as_str()).is_absolute() && !p.starts_with('/') && !p.starts_with('\\')) {
+        return Err(format!("copy_files: o caminho precisa ser absoluto: '{relative}'"));
+    }
+    Ok(paths)
 }

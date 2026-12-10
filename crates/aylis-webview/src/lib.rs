@@ -201,6 +201,30 @@ impl Component for WebView {
         on_set: sync
     }
 
+    fn methods(&self) -> &'static [aylis_core::MethodInfo] {
+        use aylis_core::{MethodInfo, PropKind};
+        const METHODS: &[MethodInfo] = &[
+            MethodInfo::new("eval", &[PropKind::String], None).params(&["script"]),
+            MethodInfo::new("back", &[], None),
+            MethodInfo::new("forward", &[], None),
+            MethodInfo::new("reload", &[], None),
+        ];
+        METHODS
+    }
+
+    /// `eval`, `back`, `forward` e `reload` em todas as linguagens (antes, só no Rust).
+    fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[aylis_core::PropValue]) -> Result<aylis_core::PropValue, String> {
+        match method {
+            "eval" => self.eval(args.first().and_then(|v| v.to_str().ok()).unwrap_or_default()),
+            "back" => self.back(),
+            "forward" => self.forward(),
+            "reload" => self.reload(),
+            _ => return Err(format!("WebView não tem o método '{method}'")),
+        }
+        ctx.repaint();
+        Ok(aylis_core::PropValue::Null)
+    }
+
     fn platform_hooks(&self) -> Option<&dyn aylis_core::PlatformHooks> {
         Some(self)
     }
@@ -251,7 +275,7 @@ impl Component for WebView {
         if !ctx.design {
             let style = TextStyle { h_align: TextAlign::Center, ..style };
             let note = RectF::new(r.x, r.y + r.height / 2.0 - 10.0, r.width, 20.0);
-            canvas.draw_text("Navegador embutido (aparece no app em execução)", note, &style);
+            canvas.draw_text(&aylis_core::messages::t("Navegador embutido (aparece no app em execução)"), note, &style);
         }
         let _ = PointF::ZERO;
     }

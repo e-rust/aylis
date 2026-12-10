@@ -2,7 +2,7 @@
 
 ![Waveform](img/Waveform.png)
 
-Onda de um áudio (mensagem de voz, gravação): barras com a intensidade de cada trecho, a parte já tocada em destaque. Clicar ou arrastar busca (`on_seek`, em segundos).
+Onda de um áudio (mensagem de voz, gravação): barras com a intensidade de cada trecho, a parte já tocada em destaque. Arrastar dispara `on_change` (a posição nova, a cada passo); soltar, ou clicar, `on_seek` (em segundos), como no `SeekBar`. Com o foco, ← e → andam 5 s (com Shift, 10), Home e End vão às pontas.
 
 **Paleta:** Media · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
@@ -21,11 +21,13 @@ Onda de um áudio (mensagem de voz, gravação): barras com a intensidade de cad
 |---|---|---|---|
 | `position` | Posição | número | A posição tocada, em segundos: a onda fica em destaque até ela. |
 | `duration` | Duração | número | A duração do áudio, em segundos (a largura inteira da onda); 0: nada tocado em destaque. |
+| `peaks` | Picos | lista de números (separados por `;`) | As intensidades de 0 a 1, uma por barra, separadas por `;` (`0.2;0.8;0.5`). Vazio: no designer, uma onda de exemplo; em execução, nada (até o app passar a verdadeira). |
 
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
+| `on_change` | o valor mudou (pelo usuário ou pelo código) | — |  |
 | `on_seek` | — | — |  |
 
 ## Em código
@@ -33,16 +35,31 @@ Onda de um áudio (mensagem de voz, gravação): barras com a intensidade de cad
 No form, o `Waveform1` com o evento ligado (no Object Inspector, na aba Eventos):
 
 ```json
-{ "class": "Waveform", "name": "Waveform1", "on_seek": "waveform1_seek" }
+{ "class": "Waveform", "name": "Waveform1", "on_change": "waveform1_change" }
 ```
 
 E o handler, um método do form (`self.Waveform1` já é um `Waveform`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn waveform1_seek(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+    pub fn waveform1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
         let atual = self.Waveform1.position(ui);
         self.Waveform1.set_position(ui, atual + 10.0);
     }
 }
 ```
+
+## Mais sobre o Waveform
+
+### Os picos
+
+`peaks` é a lista dos picos (0 a 1, separados por `;`), que vem do JSON, do protocolo ou do
+código (`set_peaks`, `set_samples` no Rust). Sem picos, o designer mostra uma onda de exemplo e
+o app em execução não desenha nada.
+
+### Arrastar e teclado
+
+`on_change` sai durante o arraste, a cada posição nova; `on_seek` sai uma vez, ao soltar (ou
+no clique), e só se a posição mudou. Um arraste cancelado volta à posição de antes.
+
+Com foco, ← e → andam 5 s (10 s com Shift), Home e End vão às pontas.

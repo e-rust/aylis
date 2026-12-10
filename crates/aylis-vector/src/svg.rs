@@ -179,6 +179,41 @@ fn numbers(s: &str) -> Vec<f32> {
     s.split(|c: char| c == ',' || c.is_whitespace()).filter(|t| !t.is_empty()).filter_map(|t| t.parse().ok()).collect()
 }
 
+/// Quantos níveis de grupos (`<g>`, `<svg>`, `<a>`...) o desenho segue; os de dentro somem.
+/// A decisão D12 da auditoria pedia ~256 (32 cortava desenhos reais), mas a leitura é
+/// recursiva e, compilada sem otimização, gasta ~5,5 KB de pilha por nível: 180 níveis já
+/// estouravam a pilha de 1 MB da thread principal do Windows. 100 deixa metade dela livre.
+const MAX_DEPTH: usize = 100;
+
+/// Quantos níveis de elementos o texto pode ter: acima disto é recusado antes do `roxmltree`,
+/// cuja leitura recursiva estourava a pilha (cerca de 2000 `<g>` aninhados derrubavam o
+/// processo).
+const MAX_NESTING: usize = 512;
+
+/// A profundidade dos elementos no texto, contada sem ler o XML (só as marcas `<x>`, `</x>` e
+/// `<x/>`; comentários, instruções e `CDATA` não contam). Uma conta aproximada basta: serve só
+/// de trava antes do leitor.
+fn nesting_depth(text: &str) -> usize {
+    let bytes = text.as_bytes();
+    let (mut depth, mut deepest, mut i) = (0usize, 0usize, 0usize);
+    while let Some(at) = bytes[i..].iter().position(|&b| b == b'<') {
+        let start = i + at;
+        let Some(len) = bytes[start..].iter().position(|&b| b == b'>') else { break };
+        let end = start + len;
+        match bytes.get(start + 1) {
+            Some(b'/') => depth = depth.saturating_sub(1),
+            Some(b'!' | b'?') => {}
+            _ if bytes[end - 1] == b'/' => {}
+            _ => {
+                depth += 1;
+                deepest = deepest.max(depth);
+            }
+        }
+        i = end + 1;
+    }
+    deepest
+}
+
 const NAMED: [(&str, u32); 40] = [
     ("black", 0x000000), ("white", 0xFFFFFF), ("red", 0xFF0000), ("green", 0x008000), ("blue", 0x0000FF),
     ("yellow", 0xFFFF00), ("cyan", 0x00FFFF), ("aqua", 0x00FFFF), ("magenta", 0xFF00FF), ("fuchsia", 0xFF00FF),
@@ -428,7 +463,7 @@ impl<'a> Reader<'a> {
     /// O `<pattern>` aplicado a uma forma de caixa `bbox` (nas coordenadas dela) e
     /// transformação `m`. Os atributos e os filhos podem vir de outro padrão (`href`).
     fn pattern(&mut self, node: Node<'a, 'a>, bbox: RectF, m: Affine, depth: usize) -> Option<Pattern> {
-        if depth > 32 {
+        if depth > MAX_DEPTH {
             return None;
         }
         let mut chain = vec![node];
@@ -557,7 +592,7 @@ impl<'a> Reader<'a> {
     }
 
     fn walk(&mut self, node: Node<'a, 'a>, m: Affine, style: &Inherited, opacity: f32, depth: usize) {
-        if depth > 32 || !node.is_element() {
+        if depth > MAX_DEPTH || !node.is_element() {
             return;
         }
         if prop(node, "display") == Some("none") || prop(node, "visibility") == Some("hidden") {
@@ -752,7 +787,7 @@ impl Look<'_> {
 /// Desenha os itens com `m` (das coordenadas deles para as do canvas). `visible`: a área
 /// recortada, nas coordenadas dos itens (o que cai fora nem é desenhado).
 fn draw_items(canvas: &mut dyn Canvas, items: &[Item], m: Affine, visible: Option<RectF>, look: &Look<'_>, depth: usize) {
-    if depth > 32 {
+    if depth > MAX_DEPTH {
         return;
     }
     for item in items {
@@ -887,6 +922,9 @@ fn draw_group(canvas: &mut dyn Canvas, g: &Group, m: Affine, visible: Option<Rec
 impl SvgImage {
     /// Lê o texto do SVG.
     pub fn parse(text: &str) -> Result<SvgImage, String> {
+        if nesting_depth(text) > MAX_NESTING {
+            return Err(format!("SVG aninhado demais (mais de {MAX_NESTING} níveis de elementos)"));
+        }
         let doc = Document::parse_with_options(text, roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() })
             .map_err(|e| format!("SVG inválido: {e}"))?;
         let root = doc.root_element();

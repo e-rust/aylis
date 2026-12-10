@@ -62,9 +62,23 @@ fn records_json(records: &[NdefRecord]) -> String {
     serde_json::to_string(&records.iter().map(NfcRecord::from_ndef).collect::<Vec<_>>()).unwrap_or_default()
 }
 
-/// Os registros NDEF de um JSON ([`NFC_RECORD`]); os que não gravam ficam de fora.
-fn records_from_json(text: &str) -> Vec<NdefRecord> {
-    parse_list::<NfcRecord>(text).iter().filter_map(NfcRecord::to_ndef).collect()
+/// Os registros NDEF de um JSON ([`NFC_RECORD`]). Um registro que não grava recusa tudo,
+/// dizendo qual (gravar só uma parte deixaria a tag diferente do que o app pediu).
+fn records_from_json(text: &str) -> Result<Vec<NdefRecord>, String> {
+    parse_list::<NfcRecord>(text)
+        .iter()
+        .enumerate()
+        .map(|(i, r)| {
+            r.to_ndef().ok_or_else(|| {
+                let why = match r.kind.trim() {
+                    "mime" => aylis_core::messages::t("falta o tipo em mime"),
+                    "other" => aylis_core::messages::t("o tipo other só vale na leitura"),
+                    kind => aylis_core::messages::tf("o tipo '{0}' não existe (text, uri ou mime)", &[&kind]),
+                };
+                aylis_core::messages::tf("o registro {0} não grava: {1}", &[&(i + 1), &why])
+            })
+        })
+        .collect()
 }
 
 /// Lê e grava tags NFC (NDEF): `active` lê enquanto o app está aberto; cada tag encostada
@@ -169,7 +183,7 @@ impl Component for Nfc {
             "enabled" => Ok(PropValue::Bool(ctx.ui.services().nfc.as_ref().is_some_and(|s| s.enabled()))),
             "write" => {
                 let text = args.first().and_then(|v| v.to_str().ok()).unwrap_or_default();
-                let records = records_from_json(text);
+                let records = records_from_json(text)?;
                 if records.is_empty() {
                     return Err(aylis_core::messages::t("nada para gravar"));
                 }

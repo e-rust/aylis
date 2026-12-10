@@ -10,14 +10,36 @@ use std::cell::{Cell, RefCell};
 
 use aylis_core::platform::FileDialogOptions;
 use aylis_core::{
-    Brush, Canvas, Component, ComponentId, ControlBase, CursorShape, EventArgs, EventCtx, PaintCtx, PointerButton, PointerEvent,
-    RectF, Stroke, TextAlign, Ui, properties,
+    Brush, Canvas, Component, ComponentId, ControlBase, CursorShape, EventArgs, EventCtx, Key, KeyEvent, PaintCtx, PointF, PointerButton,
+    PointerEvent, RectF, Stroke, TextAlign, Ui, properties,
 };
 
 use crate::leaf_control;
 
 fn split(items: &str) -> Vec<&str> {
     if items.is_empty() { Vec::new() } else { items.split(';').collect() }
+}
+
+/// O que o mouse apertou no FileInput ou na FileDropZone: o "×" de um caminho (ou o de limpar,
+/// com o caminho vazio) ou a área que abre o diálogo. Soltar noutro lugar não faz nada.
+#[derive(Clone, PartialEq)]
+enum Press {
+    Remove(String),
+    Open,
+}
+
+fn inside(base: &ControlBase, at: PointF) -> bool {
+    let b = base.bounds();
+    RectF::new(0.0, 0.0, b.width, b.height).contains(at)
+}
+
+/// Enter e Espaço abrem o diálogo (o mesmo que o clique).
+fn open_key(ctx: &mut EventCtx<'_>, event: &KeyEvent, filter: &str, multiple: bool, append: bool) {
+    if matches!(event.key, Key::Enter | Key::Space) {
+        let (id, filter) = (ctx.id, filter.to_string());
+        ctx.ui.poster().post(move |ui| choose(ui, id, &filter, multiple, append));
+        ctx.set_handled();
+    }
 }
 
 fn file_name(path: &str) -> &str {
@@ -43,6 +65,12 @@ fn add_files(current: &str, paths: Vec<String>, multiple: bool) -> (String, Stri
 
 /// Abre o diálogo do sistema e grava a escolha em `files` do controle `id`.
 pub(crate) fn choose(ui: &mut Ui, id: ComponentId, filter: &str, multiple: bool, append: bool) {
+    choose_then(ui, id, filter, multiple, append, |_, _| {});
+}
+
+/// Como [`choose`], e `then` roda depois de gravar os escolhidos (o envio do `Uploader` com
+/// `auto_upload`: só o que a pessoa escolheu envia, não o `files` gravado pelo código).
+pub(crate) fn choose_then(ui: &mut Ui, id: ComponentId, filter: &str, multiple: bool, append: bool, then: fn(&mut Ui, ComponentId)) {
     let options = FileDialogOptions { filters: crate::parse_filter(filter), multiple, owner: Some(ui.root_of(id)), ..Default::default() };
     let poster = ui.poster();
     let done = Box::new(move |paths: Vec<String>| {
@@ -60,6 +88,7 @@ pub(crate) fn choose(ui: &mut Ui, id: ComponentId, filter: &str, multiple: bool,
             }
             let _ = ui.set_prop_quiet(id, "files", all);
             ui.fire(id, "on_change", &EventArgs::Text(added));
+            then(ui, id);
         });
     });
     if let Some(service) = ui.services_mut().file_dialogs.as_mut() {
@@ -69,7 +98,7 @@ pub(crate) fn choose(ui: &mut Ui, id: ComponentId, filter: &str, multiple: bool,
 
 /// Separa os caminhos que passam no filtro (extensões; `*` é todos) dos recusados; sem
 /// filtro, todos passam.
-fn accepted(filter: &str, paths: &[String]) -> (Vec<String>, Vec<String>) {
+pub(crate) fn accepted(filter: &str, paths: &[String]) -> (Vec<String>, Vec<String>) {
     let exts: Vec<String> = crate::parse_filter(filter).into_iter().flat_map(|(_, e)| e).map(|e| e.to_lowercase()).collect();
     paths
         .iter()
@@ -113,17 +142,26 @@ pub struct FileInput {
     /// O texto apagado mostrado sem arquivo escolhido.
     pub placeholder: String,
     clear: Cell<RectF>,
+    pressed: Option<Press>,
 }
 
 impl Default for FileInput {
     fn default() -> Self {
         let mut base = ControlBase::new(260.0, 34.0);
         base.set_can_focus(true).set_cursor(CursorShape::Pointer);
-        Self { base, files: String::new(), filter: String::new(), multiple: false, placeholder: "Escolher arquivo…".into(), clear: Cell::new(RectF::default()) }
+        Self { base, files: String::new(), filter: String::new(), multiple: false, placeholder: "Escolher arquivo…".into(), clear: Cell::new(RectF::default()), pressed: None }
     }
 }
 
 impl Component for FileInput {
+    fn accessible_items(&self) -> Option<&dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
+    fn accessible_items_mut(&mut self) -> Option<&mut dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
     // O `on_change` do valor mudado pelo código leva o mesmo que o do usuário.
     fn change_args(&self, _name: &str, _value: &aylis_core::PropValue) -> Option<EventArgs> {
         Some(EventArgs::Text(self.files.clone()))
@@ -139,11 +177,17 @@ impl Component for FileInput {
         events: on_change: String, on_reject: Vec<String>
     }
 
+    fn pointer_down(&mut self, _ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        self.pressed = (event.button == PointerButton::Primary).then(|| self.press_at(event.position));
+    }
+
+    // Age no soltar, e só se soltou no mesmo lugar em que apertou.
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
-        if event.button != PointerButton::Primary {
+        let Some(pressed) = self.pressed.take() else { return };
+        if event.button != PointerButton::Primary || !inside(&self.base, event.position) || self.press_at(event.position) != pressed {
             return;
         }
-        if !self.files.is_empty() && self.clear.get().inflate(4.0).contains(event.position) {
+        if pressed != Press::Open {
             self.files.clear();
             ctx.fire("on_change", EventArgs::Text(String::new()));
             ctx.repaint();
@@ -151,6 +195,10 @@ impl Component for FileInput {
         }
         let (id, filter, multiple) = (ctx.id, self.filter.clone(), self.multiple);
         ctx.ui.poster().post(move |ui| choose(ui, id, &filter, multiple, false));
+    }
+
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        open_key(ctx, event, &self.filter, self.multiple, false);
     }
 
     fn platform_hooks(&self) -> Option<&dyn aylis_core::PlatformHooks> {
@@ -176,12 +224,18 @@ impl Component for FileInput {
             t.color = muted;
             canvas.draw_text(&ctx.ui.tr(&self.placeholder), text_r, &t);
         } else {
-            let label = if names.len() == 1 { names[0].to_string() } else { format!("{} (+{} arquivos)", names[0], names.len() - 1) };
+            let label = if names.len() == 1 { names[0].to_string() } else { aylis_core::messages::tf("{0} (+{1} arquivos)", &[&names[0], &(names.len() - 1)]) };
             canvas.draw_text(&label, text_r, &t);
             let c = RectF::new(r.right() - 26.0, r.y + (r.height - 16.0) / 2.0, 16.0, 16.0);
             ctx.draw_icon(canvas, "close", c, muted);
             self.clear.set(c);
         }
+    }
+}
+
+impl FileInput {
+    fn press_at(&self, at: PointF) -> Press {
+        if !self.files.is_empty() && self.clear.get().inflate(4.0).contains(at) { Press::Remove(String::new()) } else { Press::Open }
     }
 }
 
@@ -204,6 +258,7 @@ pub struct FileDropZone {
     removes: RefCell<Vec<(RectF, String)>>,
     /// Arquivos do sistema passando por cima (o destaque e o `on_file_enter`).
     hovering: bool,
+    pressed: Option<Press>,
 }
 
 impl FileDropZone {
@@ -223,12 +278,20 @@ impl FileDropZone {
         self.title = title.into();
         self
     }
+
+    fn press_at(&self, at: PointF) -> Press {
+        match self.removes.borrow().iter().find(|(r, _)| r.contains(at)) {
+            Some((_, path)) => Press::Remove(path.clone()),
+            None => Press::Open,
+        }
+    }
 }
 
 impl Default for FileDropZone {
     fn default() -> Self {
         let mut base = ControlBase::new(360.0, 200.0);
-        base.set_cursor(CursorShape::Pointer);
+        // Com o foco, Enter e Espaço abrem o diálogo (quem não usa o mouse também escolhe).
+        base.set_can_focus(true).set_cursor(CursorShape::Pointer);
         Self {
             base,
             files: String::new(),
@@ -237,11 +300,20 @@ impl Default for FileDropZone {
             title: "Arraste arquivos para cá ou clique para escolher".into(),
             removes: RefCell::new(Vec::new()),
             hovering: false,
+            pressed: None,
         }
     }
 }
 
 impl Component for FileDropZone {
+    fn accessible_items(&self) -> Option<&dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
+    fn accessible_items_mut(&mut self) -> Option<&mut dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
     // O `on_change` do valor mudado pelo código leva o mesmo que o do usuário.
     fn change_args(&self, _name: &str, _value: &aylis_core::PropValue) -> Option<EventArgs> {
         Some(EventArgs::Text(self.files.clone()))
@@ -257,12 +329,17 @@ impl Component for FileDropZone {
         events: on_change: String, on_reject: Vec<String>, on_file_enter: Vec<String>, on_file_leave: ()
     }
 
+    fn pointer_down(&mut self, _ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        self.pressed = (event.button == PointerButton::Primary).then(|| self.press_at(event.position));
+    }
+
+    // Age no soltar, e só se soltou no mesmo lugar em que apertou.
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
-        if event.button != PointerButton::Primary {
+        let Some(pressed) = self.pressed.take() else { return };
+        if event.button != PointerButton::Primary || !inside(&self.base, event.position) || self.press_at(event.position) != pressed {
             return;
         }
-        let remove = self.removes.borrow().iter().find(|(r, _)| r.contains(event.position)).map(|(_, p)| p.clone());
-        if let Some(path) = remove {
+        if let Press::Remove(path) = pressed {
             let rest: Vec<&str> = split(&self.files).into_iter().filter(|p| *p != path).collect();
             self.files = rest.join(";");
             ctx.fire("on_change", EventArgs::Text(String::new()));
@@ -271,6 +348,10 @@ impl Component for FileDropZone {
         }
         let (id, filter, multiple) = (ctx.id, self.filter.clone(), self.multiple);
         ctx.ui.poster().post(move |ui| choose(ui, id, &filter, multiple, multiple));
+    }
+
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        open_key(ctx, event, &self.filter, self.multiple, self.multiple);
     }
 
     fn platform_hooks(&self) -> Option<&dyn aylis_core::PlatformHooks> {
@@ -288,6 +369,9 @@ impl Component for FileDropZone {
         let hover = ctx.state.hover || self.hovering;
         canvas.fill_rect(r, 12.0, &Brush::Solid(if hover { color.with_opacity(0.06) } else { theme.color("surface") }));
         canvas.stroke_rect(r.inflate(-1.0), 12.0, &Stroke::new(if hover { color } else { theme.color("border") }, 1.5).dashed(vec![6.0, 4.0]));
+        if ctx.state.focused {
+            canvas.stroke_rect(r.inflate(-3.0), 10.0, &Stroke::new(theme.color("focus_ring"), 2.0));
+        }
         let files = split(&self.files);
         let top = if files.is_empty() { r.y + (r.height - 80.0) / 2.0 } else { r.y + 16.0 };
         ctx.draw_icon(canvas, "upload", RectF::new(r.x + (r.width - 32.0) / 2.0, top, 32.0, 32.0), color);
@@ -297,8 +381,20 @@ impl Component for FileDropZone {
         canvas.draw_text(&ctx.ui.tr(&self.title), RectF::new(r.x + 12.0, top + 38.0, r.width - 24.0, 22.0), &t);
         let mut removes = Vec::new();
         let mut y = top + 68.0;
-        for path in files {
-            if y + 26.0 > r.bottom() - 6.0 {
+        let total = files.len();
+        for (i, path) in files.into_iter().enumerate() {
+            // Os que não cabem: uma linha com quantos são, no lugar do último que caberia (antes
+            // sumiam sem aviso).
+            let fits_rest = y + 26.0 * 2.0 + 4.0 <= r.bottom() - 6.0 || i + 1 == total;
+            if y + 26.0 > r.bottom() - 6.0 || !fits_rest {
+                if y + 26.0 <= r.bottom() - 6.0 {
+                    let mut more = ctx.text_style();
+                    more.font.size = (more.font.size * 0.9).round();
+                    more.color = theme.color("text_muted");
+                    more.h_align = TextAlign::Center;
+                    let label = aylis_core::messages::tf("+{0} arquivos", &[&(total - i)]);
+                    canvas.draw_text(&label, RectF::new(r.x + 16.0, y, r.width - 32.0, 26.0), &more);
+                }
                 break;
             }
             let row = RectF::new(r.x + 16.0, y, r.width - 32.0, 26.0);
@@ -313,6 +409,57 @@ impl Component for FileDropZone {
             y += 30.0;
         }
         *self.removes.borrow_mut() = removes;
+    }
+}
+
+
+// O botão de limpar (com arquivo escolhido) para leitores de tela e automação; o controle em
+// si abre o diálogo pelo clique ou pelo Enter.
+impl aylis_core::AccessibleItems for FileInput {
+    fn access_items(&self, _: &Ui, _: ComponentId) -> Vec<aylis_core::automation::AccessItem> {
+        use aylis_core::automation::{AccessItem, ItemRole};
+        if self.files.is_empty() {
+            return Vec::new();
+        }
+        vec![AccessItem::new(ItemRole::Button, aylis_core::messages::t("Limpar")).rect(self.clear.get())]
+    }
+
+    fn access_action(&mut self, ctx: &mut EventCtx<'_>, index: usize, _: aylis_core::automation::ItemAction) -> bool {
+        if index != 0 || self.files.is_empty() {
+            return false;
+        }
+        self.files.clear();
+        ctx.fire("on_change", EventArgs::Text(String::new()));
+        ctx.repaint();
+        true
+    }
+}
+
+
+// Os arquivos à vista e o "×" de cada um para leitores de tela e automação; clicar no "×"
+// tira o arquivo.
+impl aylis_core::AccessibleItems for FileDropZone {
+    fn access_items(&self, _: &Ui, _: ComponentId) -> Vec<aylis_core::automation::AccessItem> {
+        use aylis_core::automation::{AccessItem, ItemRole};
+        let mut out = Vec::new();
+        for (r, path) in self.removes.borrow().iter() {
+            let row = RectF::new(16.0, r.y - 1.0, self.base.bounds().width - 32.0, 26.0);
+            out.push(AccessItem::new(ItemRole::ListItem, file_name(path)).rect(row));
+            out.push(AccessItem::new(ItemRole::Button, aylis_core::messages::tf("Remover {0}", &[&file_name(path)])).rect(*r));
+        }
+        out
+    }
+
+    fn access_action(&mut self, ctx: &mut EventCtx<'_>, index: usize, _: aylis_core::automation::ItemAction) -> bool {
+        let Some(path) = self.removes.borrow().get(index / 2).map(|(_, p)| p.clone()) else { return false };
+        if index % 2 == 0 {
+            return false;
+        }
+        let rest: Vec<&str> = split(&self.files).into_iter().filter(|p| *p != path).collect();
+        self.files = rest.join(";");
+        ctx.fire("on_change", EventArgs::Text(String::new()));
+        ctx.repaint();
+        true
     }
 }
 

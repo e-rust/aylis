@@ -19,7 +19,7 @@ Botão com ação principal e uma seta para mais opções (o `v-split-btn`): o c
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_dropdown` | — | — |  |
+| `on_dropdown` | a seta foi apertada e solta: o menu do `popup_menu` abre em seguida | — |  |
 
 ## Em código
 

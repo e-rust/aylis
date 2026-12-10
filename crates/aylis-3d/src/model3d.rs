@@ -312,7 +312,8 @@ impl Model3D {
                 *st = State { rest: Some(model.rest_pose()), model: Some(Rc::new(model)), loaded: self.source.clone(), ..Default::default() };
             }
             Some(Err(e)) => st.error = Some(e),
-            None => st.error = Some(format!("não achei '{}'", self.source)),
+            // Só o nome do arquivo: a pasta do usuário não vai para a tela.
+            None => st.error = Some(aylis_core::messages::tf("Não achei o modelo {0}", &[&self.source.rsplit(['/', '\\']).next().unwrap_or(&self.source)])),
         }
     }
 
@@ -418,6 +419,28 @@ impl Component for Model3D {
         events: on_clip_end: String
     }
 
+    fn methods(&self) -> &'static [aylis_core::MethodInfo] {
+        use aylis_core::{MethodInfo, PropKind};
+        const METHODS: &[MethodInfo] =
+            &[MethodInfo::new("restart", &[], None), MethodInfo::new("clips", &[], Some(PropKind::List)), MethodInfo::new("cameras", &[], Some(PropKind::List))];
+        METHODS
+    }
+
+    /// `restart` (o clipe do começo), `clips` e `cameras` (os nomes do arquivo) em todas as
+    /// linguagens (antes, só no Rust).
+    fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, _args: &[aylis_core::PropValue]) -> Result<aylis_core::PropValue, String> {
+        match method {
+            "restart" => {
+                self.restart();
+                ctx.repaint();
+                Ok(aylis_core::PropValue::Null)
+            }
+            "clips" => Ok(aylis_core::handles::list_value(&self.clips())),
+            "cameras" => Ok(aylis_core::handles::list_value(&self.cameras())),
+            _ => Err(format!("Model3D não tem o método '{method}'")),
+        }
+    }
+
     fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
         // Sem a órbita, o arrasto do dedo volta a rolar a tela por baixo.
         if name == "orbit" {
@@ -504,7 +527,7 @@ impl Component for Model3D {
         let Some(model) = st.model.clone() else {
             let (text, color) = match &st.error {
                 Some(e) => (e.clone(), ctx.theme.color("danger")),
-                None if ctx.design => ("Model3D\nescolha um .glb em source".to_string(), ctx.theme.color("text_muted")),
+                None if ctx.design => (format!("Model3D\n{}", aylis_core::messages::t("Escolha um arquivo .glb em source")), ctx.theme.color("text_muted")),
                 None => return,
             };
             if ctx.design {

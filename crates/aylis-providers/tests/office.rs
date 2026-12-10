@@ -32,6 +32,9 @@ fn the_converter_offers_the_office_formats_and_runs_soffice_without_a_shell() {
     assert!(convert(std::path::Path::new("soffice-que-nao-existe"), b"x", "exe", std::time::Duration::from_secs(1)).is_err());
     let missing = convert(std::path::Path::new("soffice-que-nao-existe"), b"x", "docx", std::time::Duration::from_secs(1));
     assert!(missing.unwrap_err().contains("LibreOffice"));
+    // A extensão maiúscula é a mesma: chega ao programa (e falha só por ele não existir).
+    let upper = convert(std::path::Path::new("soffice-que-nao-existe"), b"x", "DOCX", std::time::Duration::from_secs(1));
+    assert!(upper.unwrap_err().contains("LibreOffice"));
     assert!(OFFICE_EXTENSIONS.iter().all(|e| e.chars().all(|c| c.is_ascii_alphanumeric())));
 }
 

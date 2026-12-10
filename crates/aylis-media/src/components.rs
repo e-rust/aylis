@@ -54,6 +54,15 @@ fn in_background(name: &str, work: impl FnOnce() + Send + 'static) -> Result<(),
     }
 }
 
+/// O ponto de uma busca dentro do arquivo: de 0 à duração (quando conhecida); NaN vale 0.
+fn within(seconds: f64, duration: Option<f64>) -> f64 {
+    let s = if seconds.is_finite() { seconds.max(0.0) } else { 0.0 };
+    match duration.filter(|d| d.is_finite() && *d > 0.0) {
+        Some(d) => s.min(d),
+        None => s,
+    }
+}
+
 fn report(ui: &mut Ui, id: ComponentId, error: &str) {
     ui.fire(id, "on_error", &EventArgs::Text(error.to_string()));
 }
@@ -106,7 +115,8 @@ pub struct MediaPlayer {
     pub volume: f32,
     /// Volta ao começo ao terminar, sem parar.
     pub looping: bool,
-    /// Começa a tocar quando o aplicativo abre.
+    /// Começa a tocar quando o form dele é criado (o principal, ao abrir o app, ou um criado
+    /// depois, pelo código ou pelo protocolo).
     pub autoplay: bool,
     /// As saídas: vazio é a padrão; várias tocam o mesmo som sincronizado, cada uma com volume
     /// e atraso (a lista de [`crate::OUTPUT_SPEC_RECORD`]: `[{"name": "Alto-falantes"},
@@ -165,13 +175,13 @@ impl MediaPlayer {
     fn ensure(ui: &mut Ui, id: ComponentId) -> Result<bool, String> {
         let (file, ready, output, opening) = match ui.get::<MediaPlayer>(id) {
             Some(m) => (m.file.clone(), m.player.is_some() && m.loaded == m.file, m.output.clone(), m.opening.clone()),
-            None => return Err("não é um MediaPlayer".into()),
+            None => return Err(aylis_core::messages::t("não é um MediaPlayer")),
         };
         if ready {
             return Ok(true);
         }
         if file.is_empty() {
-            return Err("informe o arquivo (file)".into());
+            return Err(aylis_core::messages::t("informe o arquivo (file)"));
         }
         if opening.as_deref() == Some(file.as_str()) {
             return Ok(false);
@@ -218,7 +228,10 @@ impl MediaPlayer {
                 crate::playlist::Playlist::player_ready(ui, id);
                 crate::session::MediaSession::player_changed(ui, id);
             }
-            Err(e) => report(ui, id, &e),
+            Err(e) => {
+                report(ui, id, &e);
+                crate::playlist::Playlist::player_failed(ui, id, &e);
+            }
         }
     }
 
@@ -278,10 +291,10 @@ impl MediaPlayer {
     fn open_now(ui: &mut Ui, id: ComponentId) -> Result<(), String> {
         let (file, output) = match ui.get::<MediaPlayer>(id) {
             Some(m) => (m.file.clone(), m.output.clone()),
-            None => return Err("não é um MediaPlayer".into()),
+            None => return Err(aylis_core::messages::t("não é um MediaPlayer")),
         };
         if file.is_empty() {
-            return Err("informe o arquivo (file)".into());
+            return Err(aylis_core::messages::t("informe o arquivo (file)"));
         }
         let source = open_audio(ui, &file)?;
         let poster = ui.poster();
@@ -344,15 +357,21 @@ impl MediaPlayer {
         crate::session::MediaSession::player_changed(ui, id);
     }
 
-    /// Para e volta ao começo.
+    /// Para e volta ao começo. Abrindo o arquivo, ele abre e fica parado (o `play` de antes
+    /// não vale mais).
     pub fn stop(ui: &mut Ui, id: ComponentId) {
+        if let Some(m) = ui.get_mut::<MediaPlayer>(id) {
+            m.play_when_ready = false;
+        }
         if let Some(p) = Self::with(ui, id) {
             p.stop();
         }
         crate::session::MediaSession::player_changed(ui, id);
     }
 
+    /// Vai para `seconds`, dentro do arquivo (de 0 à duração, quando ela é conhecida).
     pub fn seek(ui: &mut Ui, id: ComponentId, seconds: f64) {
+        let seconds = within(seconds, Self::duration(ui, id));
         if let Some(p) = Self::with(ui, id) {
             p.seek(seconds);
         }
@@ -386,6 +405,18 @@ impl Component for MediaPlayer {
         rate: f32 => "Behavior";
         events: on_ready: (), on_end: (), on_error: String;
         on_set: sync
+    }
+
+    /// O `autoplay` ligado (o form carregado, de onde for): toca, fora do designer.
+    fn property_changed(&mut self, ctx: &mut aylis_core::EventCtx<'_>, name: &str) {
+        if name == "autoplay" && self.autoplay && !ctx.ui.design_mode() {
+            let id = ctx.id;
+            ctx.ui.poster().post(move |ui| {
+                if ui.get::<MediaPlayer>(id).is_some_and(|m| m.autoplay && !m.file.is_empty() && !m.play_when_ready) && !MediaPlayer::is_playing(ui, id) {
+                    let _ = MediaPlayer::play(ui, id);
+                }
+            });
+        }
     }
 }
 
@@ -449,7 +480,8 @@ pub struct VideoPlayer {
     /// Arquivo do aplicativo (`assets/video/abertura.mp4`) ou caminho no disco. Fora do designer,
     /// abre ao ser definido, sem esperar o `play`: o primeiro quadro aparece e o `on_ready` avisa.
     pub file: String,
-    /// Começa a tocar assim que o arquivo abre.
+    /// Começa a tocar assim que o arquivo abre, no form criado de onde for (o principal, ou um
+    /// criado depois pelo código ou pelo protocolo).
     pub autoplay: bool,
     /// Volta ao começo ao terminar, sem parar.
     pub looping: bool,
@@ -538,11 +570,20 @@ pub struct VideoPlayer {
     play_when_ready: bool,
     /// O `seek` chegou antes de abrir: vale quando ficar pronto.
     seek_when_ready: Option<f64>,
+    /// Com o foco, o teclado comanda o vídeo: Espaço toca e pausa, ← e → andam 5 s (com
+    /// Shift, 10), Home e End vão às pontas. Ligado, o player recebe o foco pelo Tab.
+    pub keyboard_controls: bool,
+    /// O erro ao abrir o `file` (o mesmo do `on_error`), mostrado no lugar do vídeo.
+    open_error: Option<String>,
     listeners: Listeners,
     /// O id deste componente (guardado na pintura, para os avisos da thread).
     id_hint: std::cell::Cell<Option<ComponentId>>,
     /// O tempo do último quadro avisado em `on_frame`.
     last_announced: std::cell::Cell<Option<f64>>,
+    /// A hora (da interface) da última pintura: o vigia do relógio sabe se ela parou.
+    last_painted: std::cell::Cell<f64>,
+    /// O vigia do relógio está agendado ([`VideoPlayer::watch_clock`]).
+    watching: std::cell::Cell<bool>,
     /// Navegador: o `<video>` que toca (no lugar do decodificador e do áudio).
     #[cfg(target_arch = "wasm32")]
     web: Option<crate::web::WebVideo>,
@@ -594,9 +635,13 @@ impl Default for VideoPlayer {
             opening: None,
             play_when_ready: false,
             seek_when_ready: None,
+            keyboard_controls: false,
+            open_error: None,
             listeners: Listeners::default(),
             id_hint: std::cell::Cell::new(None),
             last_announced: std::cell::Cell::new(None),
+            last_painted: std::cell::Cell::new(f64::NEG_INFINITY),
+            watching: std::cell::Cell::new(false),
             #[cfg(target_arch = "wasm32")]
             web: None,
         }
@@ -722,6 +767,7 @@ impl VideoPlayer {
                 }
                 self.decode_thread = None;
                 self.seek_when_ready = None;
+                self.open_error = None;
                 self.audio = None;
                 self.audio_only = false;
                 *self.clock.borrow_mut() = Clock::at_rate(self.rate);
@@ -742,7 +788,7 @@ impl VideoPlayer {
             return Ok(true);
         }
         if file.is_empty() {
-            return Err("informe o arquivo (file)".into());
+            return Err(aylis_core::messages::t("informe o arquivo (file)"));
         }
         if opening.as_deref() == Some(file.as_str()) {
             return Ok(false);
@@ -845,7 +891,7 @@ impl VideoPlayer {
                     clock.playing = false;
                     clock.ended = true;
                 }
-                ui.fire(id, "on_end", &EventArgs::None);
+                VideoPlayer::ended(ui, id);
             })
         });
         let audio = AudioPlayer::open_on(opener, Some(on_end), outputs)?;
@@ -876,21 +922,41 @@ impl VideoPlayer {
                 }
                 v.audio = o.audio;
                 v.audio_only = o.audio_only;
-                v.loaded = file;
+                v.loaded = file.clone();
                 v.poster = Some(poster);
                 *v.clock.borrow_mut() = Clock::at_rate(v.rate);
                 // A busca feita enquanto abria: o primeiro quadro já é o de lá.
                 if let Some(t) = seek {
                     Self::seek(ui, id, t);
                 }
+                crate::info::MediaInfo::player_opened(ui, id, &file);
                 ui.fire(id, "on_ready", &EventArgs::None);
                 if play {
                     let _ = Self::play(ui, id);
                 }
+                crate::playlist::Playlist::player_ready(ui, id);
+                crate::session::MediaSession::player_changed(ui, id);
                 ui.request_repaint();
             }
-            Err(e) => report(ui, id, &e),
+            Err(e) => Self::failed(ui, id, &e),
         }
+    }
+
+    /// O `file` não abriu: o `on_error` e o aviso no lugar do vídeo.
+    fn failed(ui: &mut Ui, id: ComponentId, error: &str) {
+        if let Some(v) = ui.get_mut::<VideoPlayer>(id) {
+            v.open_error = Some(error.to_string());
+        }
+        ui.damage(id);
+        report(ui, id, error);
+        crate::playlist::Playlist::player_failed(ui, id, error);
+    }
+
+    /// O vídeo chegou ao fim (sem `looping`): o `on_end`, a `Playlist` e os controles do sistema.
+    fn ended(ui: &mut Ui, id: ComponentId) {
+        ui.fire(id, "on_end", &EventArgs::None);
+        crate::playlist::Playlist::player_ended(ui, id);
+        crate::session::MediaSession::player_changed(ui, id);
     }
 
     /// O arquivo está aberto (depois do `on_ready`).
@@ -948,9 +1014,38 @@ impl VideoPlayer {
             }
         }
         ui.request_repaint();
+        Self::watch_clock(ui, id);
         crate::session::MediaSession::player_changed(ui, id);
         crate::spectrum::AudioSpectrum::source_started(ui, id);
         Ok(())
+    }
+
+    /// O vigia do relógio, a cada 250 ms enquanto toca: o relógio e o fim andam na pintura, e o
+    /// player escondido (`visible` desligado, outra aba, a janela minimizada) não é pintado. Sem
+    /// pintura há mais de 200 ms, o vigia anda o relógio e avisa o `on_end` no fim. Parado, ele
+    /// para também. Uma corrente só por player (o `play` repetido não agenda outra).
+    fn watch_clock(ui: &mut Ui, id: ComponentId) {
+        if ui.get::<VideoPlayer>(id).is_some_and(|v| !v.watching.get()) {
+            Self::watch_clock_tick(ui, id);
+        }
+    }
+
+    fn watch_clock_tick(ui: &mut Ui, id: ComponentId) {
+        let now = ui.time();
+        let Some(v) = ui.get::<VideoPlayer>(id) else { return };
+        let mut ended = false;
+        if !v.audio_only && v.clock.borrow().playing && now - v.last_painted.get() > 0.2 {
+            v.advance(now);
+            ended = v.clock.borrow().ended;
+        }
+        let again = !v.audio_only && v.clock.borrow().playing;
+        v.watching.set(again);
+        if ended {
+            Self::ended(ui, id);
+        }
+        if again {
+            ui.set_timeout(250, move |ui| Self::watch_clock_tick(ui, id));
+        }
     }
 
     pub fn pause(ui: &mut Ui, id: ComponentId) {
@@ -984,6 +1079,7 @@ impl VideoPlayer {
     /// Vai para `seconds`. Com o player parado, mostra o quadro de lá; antes de o arquivo abrir,
     /// vale quando ele abrir (o primeiro quadro já é o de lá).
     pub fn seek(ui: &mut Ui, id: ComponentId, seconds: f64) {
+        let seconds = within(seconds, Self::duration(ui, id));
         if !Self::is_ready(ui, id) {
             if let Some(v) = ui.get_mut::<VideoPlayer>(id) {
                 v.seek_when_ready = Some(seconds.max(0.0));
@@ -1237,16 +1333,57 @@ impl Component for VideoPlayer {
         color_gamma_blue: f32 => "Color",
         color_gain_red: f32 => "Color",
         color_gain_green: f32 => "Color",
-        color_gain_blue: f32 => "Color";
+        color_gain_blue: f32 => "Color",
+        keyboard_controls: bool => "Behavior";
         events: on_ready: (), on_end: (), on_error: String, on_frame: f64;
         on_set: sync
+    }
+
+    /// Com `keyboard_controls` e o foco: Espaço toca e pausa, ← e → andam, Home e End.
+    fn key_down(&mut self, ctx: &mut aylis_core::EventCtx<'_>, event: &aylis_core::KeyEvent) {
+        use aylis_core::Key;
+        if !self.keyboard_controls {
+            return;
+        }
+        let step = if event.modifiers.shift { 10.0 } else { 5.0 };
+        let id = ctx.id;
+        let action: Box<dyn FnOnce(&mut Ui) + Send> = match event.key {
+            Key::Space if !event.repeat => Box::new(move |ui| {
+                if Self::is_playing(ui, id) {
+                    Self::pause(ui, id);
+                } else {
+                    let _ = Self::play(ui, id);
+                }
+            }),
+            Key::Left => Box::new(move |ui| Self::seek(ui, id, Self::position(ui, id) - step)),
+            Key::Right => Box::new(move |ui| Self::seek(ui, id, Self::position(ui, id) + step)),
+            Key::Home => Box::new(move |ui| Self::seek(ui, id, 0.0)),
+            Key::End => Box::new(move |ui| Self::seek(ui, id, Self::duration(ui, id).unwrap_or(0.0))),
+            _ => return,
+        };
+        // O player sai da árvore durante o evento: a ação vem logo depois, na fila.
+        ctx.ui.poster().post(action);
+        ctx.set_handled();
     }
 
     /// Nova velocidade: o relógio continua de onde está; o som acompanha com o tom
     /// preservado (de 0,25x a 3x), e fora disso para e volta no lugar certo.
     fn property_changed(&mut self, ctx: &mut aylis_core::EventCtx<'_>, name: &str) {
+        if name == "autoplay" && self.autoplay && !ctx.ui.design_mode() {
+            let id = ctx.id;
+            ctx.ui.poster().post(move |ui| {
+                if ui.get::<VideoPlayer>(id).is_some_and(|v| v.autoplay && !v.file.is_empty() && !v.play_when_ready) && !VideoPlayer::is_playing(ui, id) {
+                    let _ = VideoPlayer::play(ui, id);
+                }
+            });
+            return;
+        }
         if name == "mirror" {
             ctx.repaint();
+            return;
+        }
+        if name == "keyboard_controls" {
+            self.base.set_can_focus(self.keyboard_controls);
             return;
         }
         // O arquivo novo abre já (em segundo plano), sem esperar o `play`: o primeiro quadro
@@ -1256,7 +1393,7 @@ impl Component for VideoPlayer {
                 let id = ctx.id;
                 ctx.ui.poster().post(move |ui| {
                     if let Err(e) = Self::ensure(ui, id) {
-                        report(ui, id, &e);
+                        Self::failed(ui, id, &e);
                     }
                 });
             }
@@ -1303,6 +1440,7 @@ impl Component for VideoPlayer {
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
         let r = ctx.rect;
         self.id_hint.set(Some(ctx.id));
+        self.last_painted.set(ctx.time);
         // O decodificador entrega no tamanho em que aparece (não o 4K inteiro num player
         // pequeno) e, se o canvas compõe texturas da placa, como textura (W15).
         if let Ok(mut f) = self.frames.lock() {
@@ -1321,9 +1459,7 @@ impl Component for VideoPlayer {
         if ended_now {
             if let Some(p) = &self.poster {
                 let id = ctx.id;
-                p.post(move |ui| {
-                    ui.fire(id, "on_end", &EventArgs::None);
-                });
+                p.post(move |ui| VideoPlayer::ended(ui, id));
             }
         }
         if let Some(at) = next {
@@ -1397,12 +1533,13 @@ impl Component for VideoPlayer {
                     }
                 }
             },
-            None if self.clock.borrow().error.is_some() => {
+            None if self.clock.borrow().error.is_some() || self.open_error.is_some() => {
                 let mut style = ctx.text_style();
                 style.color = ctx.colors.text.unwrap_or(Color::WHITE.with_opacity(0.85));
                 style.h_align = TextAlign::Center;
                 style.wrap = true;
-                let text = format!("⚠ {}", self.clock.borrow().error.clone().unwrap_or_default());
+                let error = self.clock.borrow().error.clone().or_else(|| self.open_error.clone()).unwrap_or_default();
+                let text = format!("⚠ {error}");
                 canvas.draw_text(&text, RectF::new(r.x + 12.0, r.y, r.width - 24.0, r.height), &style);
             }
             // Só áudio: a nota musical e o nome do arquivo no lugar da imagem.

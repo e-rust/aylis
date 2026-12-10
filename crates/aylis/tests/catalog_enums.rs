@@ -57,8 +57,10 @@ fn the_catalog_enums_are_in_the_prelude() {
     let _: Option<aylis::prelude::ListOrientation> = None;
     let _: Option<aylis::prelude::LoadMoreAt> = None;
     let _: Option<aylis::prelude::LowerPanel> = None;
+    let _: Option<aylis::prelude::MessageStatus> = None;
     let _: Option<aylis::prelude::ModalResult> = None;
     let _: Option<aylis::prelude::MotionPreference> = None;
+    let _: Option<aylis::prelude::NetworkKind> = None;
     let _: Option<aylis::prelude::NetworkState> = None;
     let _: Option<aylis::prelude::NotificationPriority> = None;
     let _: Option<aylis::prelude::OptionKind> = None;

@@ -29,10 +29,17 @@ E o handler, um método do form (`self.Icon1` já é um `Icon`):
 ```rust
 impl FrmPrincipal {
     pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Icon1.icon(ui);
-        self.Icon1.set_icon(ui, format!("{atual}!"));
+        let atual = self.Icon1.stroke_width(ui);
+        self.Icon1.set_stroke_width(ui, atual + 10.0);
     }
 }
 ```
 
 (Sem eventos próprios: o exemplo usa o `on_show` do form.)
+
+## Mais sobre o Icon
+
+### O mouse e a dica
+
+O ícone de enfeite deixa o mouse passar: dentro de um botão, o clique vai ao botão. Com uma
+dica (`hint`), como o "ⓘ" ao lado de um campo, ele passa a receber o mouse, e a dica aparece.

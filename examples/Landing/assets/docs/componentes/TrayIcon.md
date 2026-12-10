@@ -13,7 +13,7 @@
 | `icons` | Ícones | texto | Arquivos dos quadros (PNG, ICO), separados por `;`: um = parado; vários = animação. |
 | `interval` | Intervalo | duração (ms) | Tempo de cada quadro da animação (ms). |
 | `badge` | Selo | texto | Indicador: vazio, `•` ou um texto curto (`3`, `9+`). |
-| `badge_color` | Cor do selo | cor | A cor do fundo do indicador. |
+| `badge_color` | Cor do selo | cor | A cor do fundo do indicador (vazia: o `danger` do tema). |
 | `menu_theme` | Tema do menu | texto | `light`, `dark` ou uma cor (`#1E293B`). |
 
 ### Comportamento
@@ -31,10 +31,10 @@
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_click` | o clique (ou Enter e Espaço com o foco) | — |  |
-| `on_dbl_click` | o duplo clique | — |  |
-| `on_menu` | — | — |  |
-| `on_context` | — | — |  |
+| `on_click` | o clique no ícone da bandeja | — |  |
+| `on_dbl_click` | o duplo clique no ícone da bandeja | — |  |
+| `on_menu` | um item do menu do ícone foi escolhido (com o texto do item), pelo mouse ou pelo teclado | — |  |
+| `on_context` | o clique direito no ícone: `Err` não abre o menu (a resposta adiada abre quando chegar) | — |  |
 
 ## Em código
 
@@ -49,8 +49,8 @@ E o handler, um método do form (`self.TrayIcon1` já é um `TrayIcon`):
 ```rust
 impl FrmPrincipal {
     pub fn tray_icon1_click(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.TrayIcon1.icons(ui);
-        self.TrayIcon1.set_icons(ui, format!("{atual}!"));
+        let atual = self.TrayIcon1.hint(ui);
+        self.TrayIcon1.set_hint(ui, format!("{atual}!"));
     }
 }
 ```

@@ -422,7 +422,9 @@ pub fn open_at(ui: &mut Ui, state: &Shared, ids: &Ids, tab: &str) {
     if ui.find("frmOpcoesIde").is_some() {
         return;
     }
-    let form = ui.add_root(Form::new("Opções da IDE", 1080.0, 600.0));
+    // 740 de altura: a aba do Rust inteira sem rolar (pedido do autor em 09/12); a rolagem fica
+    // para as telas menores e as traduções mais longas.
+    let form = ui.add_root(Form::new("Opções da IDE", 1120.0, 740.0));
     let _ = ui.set_name(form, "frmOpcoesIde");
     let _ = ui.set_prop(form, "border_style", "single");
     ui.control_mut(form).unwrap().set_padding(16.0);

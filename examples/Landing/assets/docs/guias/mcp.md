@@ -58,9 +58,15 @@ claude mcp add --transport http loja http://127.0.0.1:7350/mcp --header "Authori
 
 - `port` 0 (o padrão) escolhe uma porta livre a cada execução. Para configurar o cliente uma
   vez só, fixe a porta.
-- `token` vazio gera um token aleatório ao ligar (fica na propriedade `token`). Para não
-  reconfigurar, grave um token seu, com 16 caracteres ou mais, fora do código (variável de
-  ambiente, arquivo do usuário).
+- O token é segredo e **não vai para o form gravado** (nem para o repositório): `token` é só de
+  execução. Sem token, o servidor gera um aleatório e forte ao ligar (64 dígitos hexadecimais;
+  fica na propriedade `token` e na linha do `client_command`). Para não reconfigurar o agente a
+  cada execução, ponha o seu (16 caracteres ou mais) numa variável de ambiente e o nome dela em
+  **`token_env`**; com `token_env` e a variável ausente ou vazia, o servidor não liga (o `on_error` diz
+  qual falta). O código também pode pôr o `token` antes de ligar.
+- O `Authorization: Bearer <token>` vale com o esquema em qualquer caixa (`bearer` também).
+- Campo de senha (`password`): o agente nunca lê o valor. O `ui_get` devolve `•` no lugar de
+  cada letra (o `text` e o `sel_text`), como a árvore de acessibilidade e a gravação.
 - `url`, `running` e `last_error` (só leitura) dizem onde ele está e se ligou. Uma falha (porta
   ocupada, por exemplo) também chega no `on_error`.
 

@@ -98,7 +98,7 @@ impl AudioSpectrum {
 
     /// Um player começou a tocar: os espectros ligados a ele voltam a animar.
     pub(crate) fn source_started(ui: &mut Ui, source: ComponentId) {
-        let ids: Vec<ComponentId> = ui.components().filter(|&c| ui.get::<AudioSpectrum>(c).is_some_and(|s| s.source == Some(source))).collect();
+        let ids: Vec<ComponentId> = crate::links::followers::<AudioSpectrum>(ui).into_iter().filter(|&c| ui.get::<AudioSpectrum>(c).is_some_and(|s| s.source == Some(source))).collect();
         for id in ids {
             if ui.get::<AudioSpectrum>(id).is_some_and(|s| s.live.borrow().tap.is_none()) {
                 Self::connect(ui, id);
@@ -199,7 +199,7 @@ impl Component for AudioSpectrum {
 
     properties! {
         source: Option<ComponentId> => "Behavior",
-        bands: i64 => "Appearance",
+        bands: i64 [min(1.0), max(1024.0)] => "Appearance",
         style: SpectrumStyle => "Appearance",
         peaks: bool => "Appearance",
         gap: f32 => "Appearance",
@@ -208,6 +208,7 @@ impl Component for AudioSpectrum {
     fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
         if name == "source" {
             let id = ctx.id;
+            crate::links::link(ctx.ui, id);
             ctx.ui.poster().post_to(id, move |ui| AudioSpectrum::connect(ui, id));
         }
         ctx.repaint();
@@ -241,9 +242,10 @@ impl Component for AudioSpectrum {
             }
         }
         // No designer (e na galeria), sem som: um desenho de exemplo, para ver as cores e o estilo.
+        // Em execução, sem sinal é zerado (sem `source` também: o exemplo parecia som de verdade).
         let target = if fresh {
             bands_of(&live.recent, bands, MIX_RATE)
-        } else if ctx.design || live.tap.is_none() && self.source.is_none() {
+        } else if ctx.design {
             (0..bands).map(|i| 0.25 + 0.6 * ((i as f32 * 0.55).sin() * 0.5 + 0.5) * (1.0 - i as f32 / bands as f32 * 0.5)).collect()
         } else {
             vec![0.0; bands]

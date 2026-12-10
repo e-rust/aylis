@@ -24,8 +24,9 @@ só o índice.
 
 ### Escolher, teclado e barra
 
-Com `selection` = `single` (ou `multiple`), o clique escolhe a linha, as setas, Page Up/Down e
-Home/End andam e o Enter dispara o `on_item_activate` (que o duplo clique também dispara: o
+Com `selection` = `single` (ou `multiple`), o clique escolhe a linha (também com um modelo que
+não pega o mouse, como um `Label`), as setas, Page Up/Down e Home/End andam (na grade, ←/→ andam
+um item e ↑/↓ uma linha; na horizontal, ←/→ andam) e o Enter dispara o `on_item_activate` (que o duplo clique também dispara: o
 "tocar esta música"). Os eventos chegam com o índice: `on_item_click`, `on_item_dbl_click`,
 `on_item_activate` e `on_change` (a escolha mudou). A linha escolhida fica no estado `checked`
 do tema: um `Panel` com `interactive` (ou com `selected_fill`) mostra a cor. `scroll_bar` =

@@ -54,7 +54,9 @@ pub struct Edit {
     /// Só o texto: sem o fundo do tema (um `fill` próprio ainda vale), sem a borda e sem o
     /// padding. Com o `auto_size`, o campo é só as letras e cresce para a direita.
     pub plain: bool,
-    /// Limite de caracteres; 0 = sem limite.
+    /// Limite de caracteres; 0 = sem limite. Vale para o que o usuário digita e cola (o
+    /// emoji entra inteiro ou não entra); o `text` gravado pelo código fica como veio, sem
+    /// cortar o dado (como o `maxlength` do HTML).
     pub max_length: usize,
     /// Os caracteres liberados (vencem um bloqueio do form ou de um painel), os bloqueados
     /// e se só os liberados valem (`allowed_chars = "0-9"` com `only_allowed`: só números).
@@ -192,6 +194,8 @@ pub struct Edit {
     pub(crate) silent: bool,
     /// Espaço reservado à direita (botões do NumberBox, do DateEdit).
     pub(crate) right_inset: f32,
+    /// Espaço reservado à esquerda (a amostra do `ColorEdit`).
+    pub(crate) left_inset: f32,
     /// Pinta com a moldura e os ícones de outra classe (o `ComboBox` que digita): sem a linha
     /// de baixo dos looks nem o estilo `Edit.empty`. `None`: a do `Edit`.
     pub(crate) frame_class: Option<&'static str>,
@@ -270,6 +274,7 @@ impl Default for Edit {
             filter: None,
             silent: false,
             right_inset: 0.0,
+            left_inset: 0.0,
             frame_class: None,
         }
     }
@@ -382,10 +387,14 @@ impl Edit {
         if self.read_only {
             return false;
         }
-        let clean: String = text.chars().filter(|c| !c.is_control() && self.filter.is_none_or(|f| f(*c))).collect();
+        // As quebras de linha do meio (colar um endereço de duas linhas) viram espaço: senão as
+        // palavras grudam. As das pontas somem.
+        let lines = text.trim_matches(['\r', '\n']).replace("\r\n", " ").replace(['\r', '\n'], " ");
+        let clean: String = lines.chars().filter(|c| !c.is_control() && self.filter.is_none_or(|f| f(*c))).collect();
         let deleted = self.delete_selection();
         let room = if self.max_length == 0 { usize::MAX } else { self.max_length.saturating_sub(self.len()) };
-        let piece: String = clean.chars().take(room).collect();
+        // O limite não corta um emoji ao meio (o tom de pele, a família).
+        let piece = aylis_core::grapheme::take_chars(&clean, room).to_string();
         if piece.is_empty() {
             return deleted;
         }
@@ -404,6 +413,10 @@ impl Edit {
     }
 
     fn prev_word(&self, from: usize) -> usize {
+        // Na senha não há palavra: andar por elas mostraria onde estão os espaços.
+        if self.password {
+            return 0;
+        }
         let chars: Vec<char> = self.text.chars().collect();
         let mut i = from.min(chars.len());
         while i > 0 && chars[i - 1].is_whitespace() {
@@ -416,6 +429,9 @@ impl Edit {
     }
 
     fn next_word(&self, from: usize) -> usize {
+        if self.password {
+            return self.len();
+        }
         let chars: Vec<char> = self.text.chars().collect();
         let mut i = from.min(chars.len());
         while i < chars.len() && !chars[i].is_whitespace() {
@@ -496,10 +512,13 @@ impl Edit {
         if !self.mask.is_empty() {
             let masked = apply_mask(&self.mask, &self.text);
             if masked != self.text {
+                // O cursor fica depois do mesmo tanto do que foi digitado (corrigir um dígito
+                // do meio do telefone não joga o cursor para o fim).
+                let typed = mask_data_before(&self.mask, &self.text, self.caret);
                 self.text = masked;
-                let end = self.len();
-                self.caret = end;
-                self.anchor = end;
+                let at = mask_caret(&self.mask, &self.text, typed);
+                self.caret = at;
+                self.anchor = at;
             }
         }
         self.remember(ctx.ui.time());
@@ -1129,7 +1148,7 @@ impl Component for Edit {
                 } else if ctrl {
                     self.prev_word(self.caret)
                 } else {
-                    self.caret.saturating_sub(1)
+                    aylis_core::grapheme::prev(&self.text, self.caret)
                 };
                 self.move_to(to, shift);
             }
@@ -1139,7 +1158,7 @@ impl Component for Edit {
                 } else if ctrl {
                     self.next_word(self.caret)
                 } else {
-                    (self.caret + 1).min(len)
+                    aylis_core::grapheme::next(&self.text, self.caret).min(len)
                 };
                 self.move_to(to, shift);
             }
@@ -1147,13 +1166,13 @@ impl Component for Edit {
             Key::End => self.move_to(len, shift),
             Key::Backspace if !self.read_only => {
                 changed = self.delete_selection() || {
-                    let from = if ctrl { self.prev_word(self.caret) } else { self.caret.saturating_sub(1) };
+                    let from = if ctrl { self.prev_word(self.caret) } else { aylis_core::grapheme::prev(&self.text, self.caret) };
                     self.delete_range(from, self.caret)
                 };
             }
             Key::Delete if !self.read_only => {
                 changed = self.delete_selection() || {
-                    let to = if ctrl { self.next_word(self.caret) } else { (self.caret + 1).min(len) };
+                    let to = if ctrl { self.next_word(self.caret) } else { aylis_core::grapheme::next(&self.text, self.caret).min(len) };
                     self.delete_range(self.caret, to)
                 };
             }
@@ -1410,6 +1429,8 @@ impl Component for Edit {
         let floating = frame.paint_label(canvas, ctx, s, boxr);
         let mut inner = frame.inner(ctx, s, boxr, floating);
         inner.width = (inner.width - self.right_inset).max(0.0);
+        inner.x += self.left_inset;
+        inner.width = (inner.width - self.left_inset).max(0.0);
         let muted = ctx.theme.color("text_muted");
         // O ícone e o "×" pelo estilo (`icon_size`, `icon_color`, `icon_gap`).
         let icon = crate::field::FieldIcon::of(ctx, self.frame_class.unwrap_or("Edit"), !self.error.is_empty());
@@ -1634,7 +1655,7 @@ impl aylis_core::LayoutHooks for Edit {
             }
         }
         let pad = if self.plain { aylis_core::Bounds::default() } else { ui.style_padding(id) };
-        Some((width + self.right_inset + caret_room(self.caret_width) + pad.horizontal()).ceil())
+        Some((width + self.right_inset + self.left_inset + caret_room(self.caret_width) + pad.horizontal()).ceil())
     }
 
     /// `auto_size`: uma linha e o padding (mais a ajuda, o erro e o contador embaixo).
@@ -1695,6 +1716,32 @@ pub fn apply_mask(mask: &str, text: &str) -> String {
         out.push(c);
     }
     out
+}
+
+/// Quantos caracteres digitados (os que não são separadores da máscara) há antes de `caret`.
+fn mask_data_before(mask: &str, text: &str, caret: usize) -> usize {
+    let free = mask.contains('*');
+    let literals: Vec<char> = mask.chars().filter(|m| !matches!(m, '#' | 'A' | 'X' | '*')).collect();
+    text.chars().take(caret).filter(|c| free || !literals.contains(c)).count()
+}
+
+/// Onde fica o cursor no texto mascarado: depois do `typed`-ésimo caractere digitado e dos
+/// separadores que vêm logo a seguir (o `(11) |` depois de apagar o 9).
+fn mask_caret(mask: &str, masked: &str, typed: usize) -> usize {
+    let slots: Vec<bool> = mask.chars().map(|m| matches!(m, '#' | 'A' | 'X' | '*')).collect();
+    let len = masked.chars().count();
+    let mut seen = 0;
+    let mut at = 0;
+    while at < len && seen < typed {
+        if slots.get(at).copied().unwrap_or(true) {
+            seen += 1;
+        }
+        at += 1;
+    }
+    while at < len && !slots.get(at).copied().unwrap_or(true) {
+        at += 1;
+    }
+    at
 }
 
 /// Confere as regras (`required;email;min:3;max:20;number;cpf`). `None` = válido.

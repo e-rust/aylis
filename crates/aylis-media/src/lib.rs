@@ -79,6 +79,7 @@ mod ringtone;
 pub mod avf;
 mod components;
 mod info;
+mod links;
 mod playlist;
 mod scope;
 mod spectrum;

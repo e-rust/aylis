@@ -293,6 +293,203 @@ fn color_edit_opens_picker_and_files_drop() {
     assert_eq!(ui.get::<FileDropZone>(zone).unwrap().files, "c:/foto.PNG;c:/b.jpg");
 }
 
+/// O seletor aberto pelo `ColorEdit` (um filho do form), se houver.
+fn open_picker(ui: &Ui, f: ComponentId) -> Option<ComponentId> {
+    ui.children(f).iter().copied().find(|&c| ui.class_name(c) == Some("ColorPicker"))
+}
+
+fn color_edit_in(form: (f32, f32), at: (f32, f32)) -> (Ui, ComponentId, ComponentId) {
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    let f = ui.add_root(Form::new("teste", form.0, form.1));
+    let edit = ui.add(ColorEdit::default(), f);
+    place(&mut ui, edit, at.0, at.1, 180.0, 34.0);
+    ui.layout();
+    (ui, f, edit)
+}
+
+/// O seletor abre dentro da janela: embaixo do campo, em cima sem lugar embaixo, e deslizado
+/// para dentro sem lugar inteiro em nenhum lado; na horizontal, sem passar da borda direita.
+#[test]
+fn color_edit_picker_stays_inside_the_window() {
+    // Campo no pé de um form de 400 × 300: nem embaixo nem em cima cabem os 280 px.
+    let (mut ui, f, _) = color_edit_in((400.0, 300.0), (10.0, 250.0));
+    click(&mut ui, f, 60.0, 260.0);
+    let picker = open_picker(&ui, f).expect("abriu");
+    ui.layout();
+    let r = ui.bounds(picker).unwrap();
+    assert!(r.y >= 0.0 && r.bottom() <= 300.0, "dentro na vertical: {r:?}");
+    assert!(r.x >= 0.0 && r.right() <= 400.0, "dentro na horizontal: {r:?}");
+
+    // Campo embaixo num form alto: abre em cima, encostado no campo.
+    let (mut ui, f, _) = color_edit_in((400.0, 600.0), (10.0, 500.0));
+    click(&mut ui, f, 60.0, 510.0);
+    let r = ui.bounds(open_picker(&ui, f).unwrap()).unwrap();
+    assert!(r.bottom() <= 500.0 && r.bottom() >= 490.0, "em cima do campo: {r:?}");
+
+    // Campo no topo, perto da borda direita: embaixo, sem passar da direita.
+    let (mut ui, f, _) = color_edit_in((400.0, 600.0), (300.0, 10.0));
+    click(&mut ui, f, 350.0, 20.0);
+    let r = ui.bounds(open_picker(&ui, f).unwrap()).unwrap();
+    assert!(r.y >= 44.0, "embaixo do campo: {r:?}");
+    assert!(r.right() <= 400.0 && r.x >= 0.0, "dentro na horizontal: {r:?}");
+}
+
+/// O clique fora (o fundo do form, um rótulo) fecha o seletor; o clique dentro, não.
+#[test]
+fn color_edit_picker_closes_on_outside_click() {
+    let (mut ui, f) = setup();
+    let edit = ui.add(ColorEdit::default(), f);
+    place(&mut ui, edit, 10.0, 10.0, 180.0, 34.0);
+    let label = ui.add(Label::default(), f);
+    place(&mut ui, label, 500.0, 10.0, 120.0, 24.0);
+    ui.layout();
+    for (x, y) in [(600.0, 500.0), (520.0, 20.0)] {
+        click(&mut ui, f, 50.0, 20.0);
+        let picker = open_picker(&ui, f).expect("abriu");
+        ui.layout();
+        let pr = ui.bounds(picker).unwrap();
+        // O quadro de saturação × brilho, dentro do seletor: continua aberto.
+        click(&mut ui, f, pr.x + 60.0, pr.y + 60.0);
+        assert!(open_picker(&ui, f).is_some(), "o clique dentro não fecha");
+        click(&mut ui, f, x, y);
+        assert!(open_picker(&ui, f).is_none(), "o clique fora em ({x}, {y}) fecha");
+        assert!(!ui.get::<ColorEdit>(edit).unwrap().is_open());
+    }
+}
+
+/// O teclado do `ColorEdit` (Enter, Espaço, F4 e Alt+↓ abrem; Esc fecha e volta à cor) e o do
+/// `ColorPicker` sozinho (recebe o foco pelo Tab; as setas mexem no valor).
+#[test]
+fn color_edit_and_picker_work_from_the_keyboard() {
+    let (mut ui, f) = setup();
+    let edit = ui.add(ColorEdit::default(), f);
+    place(&mut ui, edit, 10.0, 10.0, 180.0, 34.0);
+    let changed = log(&mut ui, edit, "on_change");
+    ui.layout();
+    assert!(ui.set_focus(edit));
+    let original = ui.get::<ColorEdit>(edit).unwrap().color;
+    for k in [Key::Enter, Key::Space, Key::F(4)] {
+        key(&mut ui, f, k);
+        assert!(open_picker(&ui, f).is_some(), "{k:?} abre");
+        key(&mut ui, f, Key::Escape);
+        assert!(open_picker(&ui, f).is_none(), "Esc fecha");
+    }
+    ui.key_down(f, KeyEvent { key: Key::Down, modifiers: Modifiers { alt: true, ..Default::default() }, ..Default::default() });
+    let picker = open_picker(&ui, f).expect("Alt+↓ abre");
+    ui.layout();
+    // Uma amostra muda a cor; o Esc fecha e volta à de antes.
+    let pr = ui.bounds(picker).unwrap();
+    click(&mut ui, f, pr.x + 14.0, pr.y + 10.0 + 150.0 + 12.0 + 12.0 + 10.0 + 36.0 + 12.0);
+    assert_eq!(ui.get::<ColorEdit>(edit).unwrap().color, Color::rgb(0xF4, 0x43, 0x36));
+    key(&mut ui, f, Key::Escape);
+    assert!(open_picker(&ui, f).is_none());
+    assert_eq!(ui.get::<ColorEdit>(edit).unwrap().color, original, "Esc volta à cor de quando abriu");
+    assert_eq!(changed.borrow().len(), 2, "mudou e voltou");
+
+    // O ColorPicker sozinho: o Tab chega nele e as setas mexem no valor.
+    let (mut ui, f) = setup();
+    let before = ui.add(Edit::default(), f);
+    place(&mut ui, before, 10.0, 10.0, 120.0, 28.0);
+    let picker = ui.add(ColorPicker::default(), f);
+    place(&mut ui, picker, 10.0, 60.0, 260.0, 300.0);
+    let changes = log(&mut ui, picker, "on_change");
+    ui.layout();
+    assert!(ui.set_focus(before));
+    key(&mut ui, f, Key::Tab);
+    assert_eq!(ui.focused(f), Some(picker), "o Tab chega no seletor");
+    let color = |ui: &Ui| ui.get::<ColorPicker>(picker).unwrap().color;
+    let start = color(&ui);
+    let (h0, s0, v0) = colors_hsv(start);
+    key(&mut ui, f, Key::Right);
+    let (h1, _, _) = colors_hsv(color(&ui));
+    assert!(h1 > h0, "→ anda na matiz: {h0} → {h1}");
+    key(&mut ui, f, Key::Down);
+    let (_, _, v1) = colors_hsv(color(&ui));
+    assert!(v1 < v0, "↓ escurece: {v0} → {v1}");
+    key(&mut ui, f, Key::PageDown);
+    let (_, s1, _) = colors_hsv(color(&ui));
+    assert!(s1 < s0, "PageDown tira saturação: {s0} → {s1}");
+    assert_eq!(ui.focused(f), Some(picker), "as setas não tiram o foco");
+    assert_eq!(changes.borrow().len(), 3);
+    assert_eq!(changes.borrow().last().unwrap(), &format!("{:?}", PropValue::from(color(&ui).to_hex())));
+}
+
+/// Matiz, saturação e brilho de uma cor (para as asserções do teclado).
+fn colors_hsv(c: Color) -> (f32, f32, f32) {
+    let (r, g, b) = (c.r as f32 / 255.0, c.g as f32 / 255.0, c.b as f32 / 255.0);
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    let d = max - min;
+    let h = if d == 0.0 {
+        0.0
+    } else if max == r {
+        60.0 * ((g - b) / d).rem_euclid(6.0)
+    } else if max == g {
+        60.0 * ((b - r) / d + 2.0)
+    } else {
+        60.0 * ((r - g) / d + 4.0)
+    };
+    (h, if max == 0.0 { 0.0 } else { d / max }, max)
+}
+
+/// O `#hex` do campo aceita digitar e colar `#RRGGBB`, `#RGB` e, com `alpha`, `#RRGGBBAA`; o
+/// inválido não muda a cor e volta ao valor de antes ao sair.
+#[test]
+fn color_edit_takes_a_typed_hex() {
+    let (mut ui, f) = setup();
+    let edit = ui.add(ColorEdit::default(), f);
+    place(&mut ui, edit, 10.0, 10.0, 180.0, 34.0);
+    let other = ui.add(Edit::default(), f);
+    place(&mut ui, other, 300.0, 10.0, 120.0, 28.0);
+    let changed = log(&mut ui, edit, "on_change");
+    ui.layout();
+    let get = |ui: &Ui| ui.get::<ColorEdit>(edit).unwrap().color;
+    let text = |ui: &Ui| ui.get::<ColorEdit>(edit).unwrap().text().to_string();
+    // O foco seleciona tudo: digitar troca o valor; o Enter aplica.
+    assert!(ui.set_focus(edit));
+    ui.text_input(f, "#4CAF50");
+    assert_eq!(text(&ui), "#4CAF50");
+    key(&mut ui, f, Key::Enter);
+    assert_eq!(get(&ui), Color::rgb(0x4C, 0xAF, 0x50));
+    assert!(open_picker(&ui, f).is_none(), "o Enter que aplica não abre o seletor");
+    assert_eq!(changed.borrow().as_slice(), [format!("{:?}", PropValue::from("#4CAF50".to_string()))]);
+
+    // #RGB, colado de uma vez (o texto inteiro chega junto), vale ao sair do campo.
+    assert!(ui.set_focus(edit));
+    ui.text_input(f, "#f00");
+    assert!(ui.set_focus(other));
+    assert_eq!(get(&ui), Color::rgb(255, 0, 0));
+    assert_eq!(text(&ui), "#FF0000", "o campo mostra a cor por extenso");
+
+    // Inválido: a cor fica e o texto volta.
+    assert!(ui.set_focus(edit));
+    ui.text_input(f, "#12zz");
+    assert!(ui.set_focus(other));
+    assert_eq!(get(&ui), Color::rgb(255, 0, 0));
+    assert_eq!(text(&ui), "#FF0000");
+    assert_eq!(changed.borrow().len(), 2, "o inválido não dispara");
+
+    // #RRGGBBAA só com `alpha`.
+    assert!(ui.set_focus(edit));
+    ui.text_input(f, "#2196F380");
+    key(&mut ui, f, Key::Enter);
+    assert_eq!(get(&ui), Color::rgb(255, 0, 0), "sem alpha, a transparência não vale");
+    let _ = ui.set_prop(edit, "alpha", true);
+    assert!(ui.set_focus(other));
+    assert!(ui.set_focus(edit));
+    ui.text_input(f, "#2196F380");
+    key(&mut ui, f, Key::Enter);
+    assert_eq!(get(&ui), Color::rgba(0x21, 0x96, 0xF3, 0x80));
+    // Com o seletor aberto, o Enter aplica o digitado e fecha.
+    key(&mut ui, f, Key::F(4));
+    let picker = open_picker(&ui, f).expect("abriu");
+    ui.text_input(f, "#00F");
+    key(&mut ui, f, Key::Enter);
+    assert_eq!(get(&ui), Color::rgb(0, 0, 255));
+    assert!(open_picker(&ui, f).is_none(), "o Enter com o seletor aberto fecha");
+    assert!(!ui.contains(picker));
+}
+
 #[test]
 fn drawer_carousel_calendar_and_scroll_events() {
     let (mut ui, f) = setup();
@@ -329,8 +526,11 @@ fn drawer_carousel_calendar_and_scroll_events() {
     let ranges = log(&mut ui, cal, "on_change");
     ui.layout();
     ui.set_focus(cal);
-    // Teclado: Esquerda escolhe o dia anterior (que vira o início do intervalo).
+    // Teclado: Esquerda anda o destaque para o dia anterior e o Enter o escolhe (vira o início
+    // do intervalo).
     key(&mut ui, f, Key::Left);
+    assert!(ranges.borrow().is_empty(), "a seta escolheu");
+    key(&mut ui, f, Key::Enter);
     assert_eq!(ranges.borrow().last().map(String::as_str), Some("2026-10-15;2026-10-16"));
 
     let scroll = ui.add(ScrollBox::default(), f);

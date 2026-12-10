@@ -142,6 +142,42 @@ thread_local! {
     /// Os `post`/`delete`/`apply` do backend que esperam um evento-pergunta: (id, dataset, operação).
     /// As marcas do profiler abertas pelo backend (`profile_begin`): o nome e o começo.
     static PROFILE_MARKS: std::cell::RefCell<Vec<(String, f64)>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// Roda um comando de quem olha o app de fora (veja [`execute_outside`]).
+    static OUTSIDE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// [`execute`] para quem olha o app de fora: a IDE pelo canal de desenvolvimento (o Inspetor,
+/// o `app_command` do MCP da IDE) e o agente do `McpServer`. Igual ao do backend, menos o
+/// valor dos campos de senha, que sai mascarado (`aylis_core::secret`): o backend é o app e
+/// lê a senha (o login precisa dela); quem olha de fora, não.
+pub fn execute_outside(ui: &mut Ui, command: &Value) -> Result<Value, String> {
+    let before = OUTSIDE.with(|o| o.replace(true));
+    let result = execute(ui, command);
+    OUTSIDE.with(|o| o.set(before));
+    result
+}
+
+/// O comando que roda agora é de quem olha de fora ([`execute_outside`])?
+fn outside() -> bool {
+    OUTSIDE.with(std::cell::Cell::get)
+}
+
+/// Tira o valor dos campos de senha de um form gravado (`password: true` no objeto).
+fn mask_saved(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            if map.get("password") == Some(&Value::Bool(true)) {
+                for prop in aylis_core::secret::VALUE_PROPS {
+                    if let Some(Value::String(text)) = map.get_mut(*prop) {
+                        *text = aylis_core::secret::mask(text);
+                    }
+                }
+            }
+            map.values_mut().for_each(mask_saved);
+        }
+        Value::Array(list) => list.iter_mut().for_each(mask_saved),
+        _ => {}
+    }
 }
 
 /// Registra todas as classes padrão (controles, dados e controles de dados).
@@ -509,6 +545,13 @@ pub fn execute(ui: &mut Ui, command: &Value) -> Result<Value, String> {
             let id = target(ui, obj)?;
             Ok(Value::Bool(ui.set_focus(id)))
         }
+        // Rola as caixas em volta do controle até ele aparecer, sem dar o foco (o `focus` já
+        // rola sozinho).
+        "scroll_into_view" => {
+            let id = target(ui, obj)?;
+            ui.scroll_into_view(id);
+            Ok(Value::Null)
+        }
         // O controle com foco no form (o nome; `null` sem foco).
         "focused" => {
             let form = target(ui, obj)?;
@@ -551,7 +594,11 @@ pub fn execute(ui: &mut Ui, command: &Value) -> Result<Value, String> {
         }
         "save" => {
             let id = target(ui, obj)?;
-            aylis_json::save_value(ui, id).map_err(|e| e.to_string())
+            let mut saved = aylis_json::save_value(ui, id).map_err(|e| e.to_string())?;
+            if outside() {
+                mask_saved(&mut saved);
+            }
+            Ok(saved)
         }
         "theme" => {
             let theme = match (obj.get("theme"), obj.get("name").and_then(Value::as_str)) {
@@ -1031,7 +1078,10 @@ fn json_arg(v: &Value) -> PropValue {
 }
 
 fn get(ui: &Ui, id: ComponentId, name: &str) -> Result<Value, String> {
-    let value = ui.get_prop(id, name).map_err(|e| e.to_string())?;
+    let mut value = ui.get_prop(id, name).map_err(|e| e.to_string())?;
+    if outside() {
+        value = aylis_core::secret::outside(ui, id, name, value);
+    }
     Ok(aylis_json::prop_to_json(ui, &value))
 }
 

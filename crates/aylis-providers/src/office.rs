@@ -103,6 +103,9 @@ pub fn soffice_args(input: &Path, out: &Path, profile: &Path) -> Vec<std::ffi::O
 /// Converte pelo `program` (o `soffice`): grava os bytes numa pasta temporária só desta
 /// conversão, espera até o prazo e devolve o PDF. A pasta sai no fim, com ou sem PDF.
 pub fn convert(program: &Path, bytes: &[u8], ext: &str, timeout: std::time::Duration) -> Result<Vec<u8>, String> {
+    // `DOCX` e `docx` são a mesma extensão.
+    let ext = ext.trim_start_matches('.').to_ascii_lowercase();
+    let ext = ext.as_str();
     if !OFFICE_EXTENSIONS.contains(&ext) {
         return Err(format!("extensão não convertida: {ext}"));
     }

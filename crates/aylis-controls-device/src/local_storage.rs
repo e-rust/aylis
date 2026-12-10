@@ -14,8 +14,11 @@ use aylis_core::prop::PropKind;
 use aylis_core::{Component, EventCtx, MethodInfo, PropValue, Ui, properties, storage};
 
 /// Pares de chave e texto que ficam de uma execução para a outra. Com `prefix`, as chaves
-/// deste componente ficam separadas das de outro (`prefs.` e `cache.`, por exemplo): `read`,
-/// `write`, `keys` e `clear` só veem as dele.
+/// deste componente ficam separadas das de outro (`prefs` e `cache`, por exemplo): `read`,
+/// `write`, `keys` e `clear` só veem as dele. O prefixo que termina em letra ou número ganha um
+/// `.` (`app` grava `app.x`), para `app` não ver as chaves de `app2`.
+///
+/// A chave não pode ser vazia nem ter `;` (o separador da lista do `keys`).
 #[derive(Default)]
 pub struct LocalStorage {
     /// Vai na frente de toda chave deste componente.
@@ -27,7 +30,19 @@ impl LocalStorage {
         if key.is_empty() {
             return Err(aylis_core::messages::t("A chave não pode ser vazia."));
         }
-        Ok(format!("{}{key}", self.prefix))
+        if key.contains(';') {
+            return Err(aylis_core::messages::t("A chave não pode ter ';'."));
+        }
+        Ok(format!("{}{key}", self.scope()))
+    }
+
+    /// O que vai na frente das chaves: o `prefix`, com um `.` quando ele termina em letra ou
+    /// número (o `app` não pega as chaves do `app2`).
+    fn scope(&self) -> String {
+        match self.prefix.chars().last() {
+            Some(c) if c.is_alphanumeric() => format!("{}.", self.prefix),
+            _ => self.prefix.clone(),
+        }
     }
 
     /// O valor de `key`, ou `default` se não houver.
@@ -49,12 +64,13 @@ impl LocalStorage {
 
     /// As chaves deste componente (sem o `prefix`), em ordem alfabética.
     pub fn keys(&self, ui: &Ui) -> Vec<String> {
-        storage::keys(ui, &self.prefix).into_iter().map(|k| k[self.prefix.len()..].to_string()).collect()
+        let scope = self.scope();
+        storage::keys(ui, &scope).into_iter().map(|k| k[scope.len()..].to_string()).collect()
     }
 
     /// Apaga as chaves deste componente (todas as do app, com o `prefix` vazio).
     pub fn clear(&self, ui: &mut Ui) -> Result<(), String> {
-        storage::clear(ui, &self.prefix)
+        storage::clear(ui, &self.scope())
     }
 }
 

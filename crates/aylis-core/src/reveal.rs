@@ -35,14 +35,43 @@ impl Ui {
         self.reveal_with(id, true);
     }
 
+    /// Rola o mínimo, nas caixas que rolam em volta de `id` (as de dentro primeiro, e as de
+    /// fora até a de dentro aparecer), para ele ficar inteiro à vista. Não rola o form nem dá
+    /// o foco. O `set_focus` chama sozinho: o Tab para um campo fora da vista rola até ele.
+    pub fn scroll_into_view(&mut self, id: ComponentId) {
+        self.reveal_in_boxes(id);
+    }
+
+    /// Só as caixas que rolam (o [`Ui::scroll_into_view`]); sem nenhuma em volta, nem refaz o
+    /// layout (o `set_focus` de todo dia não custa nada a mais).
+    pub(crate) fn reveal_in_boxes(&mut self, id: ComponentId) {
+        let root = self.root_of(id);
+        let mut boxes = Vec::new();
+        let mut current = self.parent(id);
+        while let Some(a) = current.filter(|&a| a != root) {
+            let axes = self.component(a).map_or((false, false), |c| c.scroll_axes());
+            if axes.0 || axes.1 {
+                boxes.push((a, axes));
+            }
+            current = self.parent(a);
+        }
+        if boxes.is_empty() {
+            return;
+        }
+        self.update_layout();
+        for (a, axes) in boxes {
+            self.reveal_in(a, id, root, false, axes);
+        }
+    }
+
     fn reveal_with(&mut self, id: ComponentId, at_top: bool) {
         self.update_layout();
         let root = self.root_of(id);
         let mut current = self.parent(id);
         while let Some(a) = current {
-            let scrolls = a == root || self.component(a).is_some_and(|c| c.scroll_axes().1);
-            if scrolls {
-                self.reveal_in(a, id, root, at_top);
+            let axes = if a == root { (false, true) } else { self.component(a).map_or((false, false), |c| c.scroll_axes()) };
+            if axes.1 {
+                self.reveal_in(a, id, root, at_top, (false, true));
             }
             if a == root {
                 break;
@@ -51,28 +80,48 @@ impl Ui {
         }
     }
 
-    fn reveal_in(&mut self, container: ComponentId, id: ComponentId, root: ComponentId, at_top: bool) {
+    /// Rola `container` nos eixos `axes` (horizontal, vertical) para `id` aparecer.
+    fn reveal_in(&mut self, container: ComponentId, id: ComponentId, root: ComponentId, at_top: bool, axes: (bool, bool)) {
         let (Some(r), Some(area)) = (self.absolute_rect(id), self.absolute_rect(container)) else { return };
         let Some(form) = self.cb(root) else { return };
         let (safe, form_height) = (form.safe_area, form.bounds().height);
         let Some(cb) = self.cb(container) else { return };
-        let top = area.y.max(safe.top) + MARGIN;
-        let bottom = area.bottom().min(form_height - safe.bottom) - MARGIN;
-        let max = if container == root { self.form_scroll_max(root) } else { (cb.content_size().height - cb.bounds().height).max(0.0) };
-        let delta = if at_top || r.height > bottom - top || r.y < top {
-            r.y - top // no alto (pedido, ou maior que a área: mostra o começo)
-        } else if r.bottom() > bottom {
-            r.bottom() - bottom
-        } else {
-            return;
-        };
         let offset = cb.scroll_offset();
-        let y = (offset.y + delta).clamp(0.0, max);
-        if (y - offset.y).abs() < 0.5 {
+        let mut to = offset;
+        if axes.1 {
+            let top = area.y.max(safe.top) + MARGIN;
+            let bottom = area.bottom().min(form_height - safe.bottom) - MARGIN;
+            let max = if container == root { self.form_scroll_max(root) } else { (cb.content_size().height - cb.bounds().height).max(0.0) };
+            let delta = if at_top || r.height > bottom - top || r.y < top {
+                r.y - top // no alto (pedido, ou maior que a área: mostra o começo)
+            } else if r.bottom() > bottom {
+                r.bottom() - bottom
+            } else {
+                0.0
+            };
+            if delta != 0.0 {
+                to.y = (offset.y + delta).clamp(0.0, max);
+            }
+        }
+        if axes.0 {
+            let (left, right) = (area.x + MARGIN, area.right() - MARGIN);
+            let max = (cb.content_size().width - cb.bounds().width).max(0.0);
+            let delta = if r.width > right - left || r.x < left {
+                r.x - left
+            } else if r.right() > right {
+                r.right() - right
+            } else {
+                0.0
+            };
+            if delta != 0.0 {
+                to.x = (offset.x + delta).clamp(0.0, max);
+            }
+        }
+        if (to.y - offset.y).abs() < 0.5 && (to.x - offset.x).abs() < 0.5 {
             return;
         }
         if let Some(cb) = self.cb_mut(container) {
-            cb.set_scroll_offset(PointF::new(offset.x, y));
+            cb.set_scroll_offset(to);
         }
         self.invalidate();
         self.update_layout();

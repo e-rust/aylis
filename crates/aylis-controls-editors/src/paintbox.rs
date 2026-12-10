@@ -27,7 +27,9 @@
 //! - **Seleção** (`select`): puxar um retângulo seleciona; arrastar por dentro ou as setas
 //!   movem (Shift+seta: 10 pixels), Delete apaga com a cor 2, Esc ou Enter soltam. Métodos
 //!   `select_all`, `copy`, `cut`, `paste`, `delete`, `deselect` e `has_selection`
-//!   (os atalhos Ctrl+A, Ctrl+C, Ctrl+X e Ctrl+V do app chamam esses).
+//!   (com o foco no controle, Ctrl+A, Ctrl+C, Ctrl+X e Ctrl+V fazem o mesmo).
+//! - **Desfazer:** Ctrl+Z desfaz e Ctrl+Y (ou Ctrl+Shift+Z) refaz, como `undo` e `redo`; um
+//!   clique que não muda nenhum pixel (fora da imagem) não entra no desfazer nem dá `on_change`.
 //!
 //! A imagem fica em pixels RGBA na memória; desenhar é feito aqui mesmo (não depende do
 //! renderizador), então o resultado é igual em todas as plataformas.
@@ -368,6 +370,9 @@ pub struct PaintCanvas {
     bitmap: Bitmap,
     undo: Vec<Bitmap>,
     redo: Vec<Bitmap>,
+    /// O refazer de antes do traço em andamento: o traço que não muda nenhum pixel (um clique
+    /// fora da imagem) sai do desfazer e devolve o refazer.
+    stroke_redo: Option<Vec<Bitmap>>,
     /// O traço em andamento: o botão e o último ponto (ou o início da forma).
     drag: Option<(PointerButton, (i32, i32), (i32, i32))>,
     /// Os dois últimos pontos do traço de mão livre (em pixels da imagem, com fração): o
@@ -428,6 +433,7 @@ impl Default for PaintCanvas {
             bitmap: Bitmap::new(640, 400, Color::rgb(255, 255, 255)),
             undo: Vec::new(),
             redo: Vec::new(),
+            stroke_redo: None,
             drag: None,
             stroke: Vec::new(),
             tiles: RefCell::new(Vec::new()),
@@ -992,7 +998,7 @@ impl Component for PaintCanvas {
         tool: PaintTool => "Behavior",
         color: Color => "Appearance",
         back_color: Color => "Appearance",
-        brush_size: i64 => "Behavior",
+        brush_size: i64 [min(1.0), max(1000.0)] => "Behavior",
         filled: bool => "Behavior",
         zoom: f32 => "Appearance";
         events: on_change: (), on_pick: ColorPick, on_cursor: PaintCursor;
@@ -1143,6 +1149,29 @@ impl Component for PaintCanvas {
             }
             return;
         }
+        // Os atalhos de sempre: desfazer, refazer, selecionar tudo, copiar, recortar e colar
+        // (pelos mesmos métodos do `invoke`).
+        if e.modifiers.ctrl && !e.modifiers.alt && self.drag.is_none() {
+            let method = match e.key {
+                Key::Char('z') if e.modifiers.shift => "redo",
+                Key::Char('z') => "undo",
+                Key::Char('y') => "redo",
+                Key::Char('a') => "select_all",
+                Key::Char('c') => "copy",
+                Key::Char('x') => "cut",
+                Key::Char('v') => "paste",
+                _ => return,
+            };
+            let changed = matches!(method, "undo" | "redo") && self.invoke(ctx, method, &[]).is_ok_and(|r| r == PropValue::Bool(true));
+            if changed {
+                ctx.fire("on_change", EventArgs::None);
+            } else if !matches!(method, "undo" | "redo") {
+                let _ = self.invoke(ctx, method, &[]);
+            }
+            ctx.set_handled();
+            ctx.repaint();
+            return;
+        }
         if self.selection.is_none() || e.modifiers.ctrl || e.modifiers.alt {
             return;
         }
@@ -1232,7 +1261,9 @@ impl Component for PaintCanvas {
                 ctx.request_focus(ctx.id);
             }
             _ => {
+                let redo = self.redo.clone();
                 self.checkpoint();
+                self.stroke_redo = Some(redo);
                 self.drag = Some((e.button, p, p));
                 if !self.tool.is_shape() {
                     self.freehand(e.button, p, p);
@@ -1344,6 +1375,17 @@ impl Component for PaintCanvas {
             self.shape(&mut bitmap, button, start, end);
             self.bitmap = bitmap;
             self.changed();
+        }
+        // O traço que não mudou nenhum pixel (fora da imagem, ou da cor que já estava) não é
+        // um passo do desfazer nem uma mudança.
+        let redo = self.stroke_redo.take();
+        if self.undo.last().is_some_and(|b| *b == self.bitmap) {
+            self.undo.pop();
+            if let Some(redo) = redo {
+                self.redo = redo;
+            }
+            ctx.repaint();
+            return;
         }
         ctx.fire("on_change", EventArgs::None);
         ctx.repaint();

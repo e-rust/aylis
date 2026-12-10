@@ -284,6 +284,21 @@ pub trait Component: Any {
         false
     }
 
+    /// A pintura já mostra o desligado (olha o `ctx.state.disabled`): o núcleo não o atenua.
+    /// Sem isto, o controle desligado sem estilo de desligado no tema sai com a opacidade
+    /// [`Theme::disabled_opacity`](crate::Theme::disabled_opacity), para nenhum parecer
+    /// clicável sem ser.
+    fn paints_disabled(&self) -> bool {
+        self.inner().is_some_and(|i| i.paints_disabled())
+    }
+
+    /// A pintura depende de onde o controle está na janela (o `Parallax`, que desloca a imagem
+    /// com a rolagem): a cópia dos pixels na rolagem do contêiner não serve para ele, e o
+    /// núcleo o repinta inteiro a cada passo ([`Ui::scroll_content`]).
+    fn paints_by_position(&self) -> bool {
+        self.inner().is_some_and(|i| i.paints_by_position())
+    }
+
     /// Um componente provedor (item 25): o que ele oferece aos componentes que o apontam pela
     /// propriedade `provider` (veja [`crate::providers`]). O padrão: nada.
     fn provided(&self) -> Option<crate::providers::Provided<'_>> {
@@ -320,6 +335,15 @@ pub trait Component: Any {
     fn pointer_move(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         if let Some(inner) = self.inner_mut() {
             inner.pointer_move(ctx, event);
+        }
+    }
+
+    /// O ponteiro que este controle capturou (apertou nele e ainda não soltou) foi cancelado:
+    /// a janela perdeu o foco, o sistema cancelou o toque. Não vem `pointer_up`: quem guarda
+    /// um arraste termina aqui, sem a ação de soltar (o valor volta ou fica onde está).
+    fn pointer_cancel(&mut self, ctx: &mut EventCtx<'_>) {
+        if let Some(inner) = self.inner_mut() {
+            inner.pointer_cancel(ctx);
         }
     }
 
@@ -509,6 +533,13 @@ pub trait Component: Any {
     /// marca mesmo quando o campo muda direto, sem o `set_prop` (C02 do Tabernáculo).
     fn checked_state(&self) -> Option<bool> {
         self.inner().and_then(|i| i.checked_state())
+    }
+
+    /// Num grupo que o Tab atravessa de uma vez (os rádios de um grupo), quem representa o
+    /// grupo na ordem do Tab: o Tab entra por ele e sai do grupo, e as setas andam dentro.
+    /// `None` (o padrão): o próprio controle é uma parada do Tab.
+    fn tab_group_leader(&self, ui: &crate::Ui, id: ComponentId) -> Option<ComponentId> {
+        self.inner().and_then(|i| i.tab_group_leader(ui, id))
     }
 
     /// Os argumentos do `on_change` quando a propriedade de valor `name` muda pelo código
@@ -731,6 +762,15 @@ pub trait LayoutHooks {
     fn holds_children(&self) -> bool {
         false
     }
+
+    /// Acompanha os filhos que mudam em execução: o núcleo chama o
+    /// [`property_changed`](Component::property_changed) dele com `"child_added"` (o
+    /// [`Ui::add`](crate::Ui::add)) e `"child_freed"` (o [`Ui::free`](crate::Ui::free)). Para
+    /// quem mostra um filho por vez (as páginas de um TabControl, os slides de um Carousel).
+    /// Padrão: não acompanha.
+    fn tracks_children(&self) -> bool {
+        false
+    }
 }
 
 /// O relógio e a animação quadro a quadro do próprio componente (o `Timer`, a animação que
@@ -755,8 +795,20 @@ pub trait Timed {
         false
     }
 
+    /// O timer para enquanto o form dele está fechado e volta quando o form abre (o `Timer`
+    /// sem `run_hidden`). Um form que nunca abriu (um DataModule) não para nada.
+    fn timer_stops_when_closed(&self) -> bool {
+        false
+    }
+
     /// Quanto o disparo que vem a seguir atrasou, em segundos (antes de [`timer`](Component::timer)).
     fn timer_late(&mut self, _late: f64) {}
+
+    /// O timer volta a contar do começo na próxima sincronização (o aviso mostrado de novo
+    /// recomeça o prazo): devolve `true` uma vez e esquece o pedido.
+    fn timer_take_restart(&mut self) -> bool {
+        false
+    }
 
     /// Um quadro vai ser pintado (pedido com [`Ui::request_frames`](crate::Ui::request_frames)):
     /// chamado antes da pintura, com o tempo do quadro em `ctx.ui.time()`, para um movimento
@@ -1315,13 +1367,19 @@ impl Default for ControlBase {
     }
 }
 
+/// A faixa de uma posição e de um deslocamento: dez milhões de pixels, bem acima de qualquer
+/// tela (o `f32` ainda guarda o pixel exato ali).
+const POSITION: crate::PropLimits = crate::PropLimits::NONE.min(-1e7).max(1e7);
+/// A faixa de um tamanho: de 0 a dez milhões de pixels.
+const SIZE: crate::PropLimits = crate::PropLimits::NONE.min(0.0).max(1e7);
+
 impl ControlBase {
     /// Propriedades publicadas comuns a todos os controles.
     pub const PROPS: &'static [PropInfo] = &[
-        PropInfo::new("left", PropKind::Float, "Layout"),
-        PropInfo::new("top", PropKind::Float, "Layout"),
-        PropInfo::new("width", PropKind::Float, "Layout"),
-        PropInfo::new("height", PropKind::Float, "Layout"),
+        PropInfo::new("left", PropKind::Float, "Layout").limits(POSITION),
+        PropInfo::new("top", PropKind::Float, "Layout").limits(POSITION),
+        PropInfo::new("width", PropKind::Float, "Layout").limits(SIZE),
+        PropInfo::new("height", PropKind::Float, "Layout").limits(SIZE),
         PropInfo::new("align", PropKind::Enum(<Align as crate::prop::PropEnum>::NAMES), "Layout").rust_type("Align"),
         PropInfo::new("anchors", PropKind::Set(&Anchors::NAMES), "Layout").rust_type("Anchors"),
         PropInfo::new("margins", PropKind::Bounds, "Layout"),
@@ -1346,26 +1404,26 @@ impl ControlBase {
         PropInfo::new("drop_types", PropKind::String, "Behavior"),
         PropInfo::new("tab_stop", PropKind::Bool, "Behavior"),
         PropInfo::new("cursor", PropKind::Enum(<CursorShape as crate::prop::PropEnum>::NAMES), "Behavior").rust_type("CursorShape"),
-        PropInfo::new("opacity", PropKind::Float, "Appearance"),
+        PropInfo::new("opacity", PropKind::Float, "Appearance").limits(crate::PropLimits::NONE.min(0.0).max(1.0)),
         PropInfo::new("blend_mode", PropKind::Enum(<crate::BlendMode as crate::prop::PropEnum>::NAMES), "Appearance").rust_type("BlendMode"),
         PropInfo::new("cache_layer", PropKind::Bool, "Appearance"),
         PropInfo::new("rotation", PropKind::Angle, "Layout"),
-        PropInfo::new("scale", PropKind::Float, "Layout"),
-        PropInfo::new("translate_x", PropKind::Float, "Appearance"),
-        PropInfo::new("translate_y", PropKind::Float, "Appearance"),
-        PropInfo::new("aspect_ratio", PropKind::Float, "Layout"),
-        PropInfo::new("max_width", PropKind::Float, "Layout"),
-        PropInfo::new("min_width", PropKind::Float, "Layout"),
-        PropInfo::new("min_height", PropKind::Float, "Layout"),
-        PropInfo::new("max_height", PropKind::Float, "Layout"),
+        PropInfo::new("scale", PropKind::Float, "Layout").limits(crate::PropLimits::NONE.min(0.05).max(20.0)),
+        PropInfo::new("translate_x", PropKind::Float, "Appearance").limits(POSITION),
+        PropInfo::new("translate_y", PropKind::Float, "Appearance").limits(POSITION),
+        PropInfo::new("aspect_ratio", PropKind::Float, "Layout").limits(crate::PropLimits::NONE.min(0.0).max(1000.0)),
+        PropInfo::new("max_width", PropKind::Float, "Layout").limits(SIZE),
+        PropInfo::new("min_width", PropKind::Float, "Layout").limits(SIZE),
+        PropInfo::new("min_height", PropKind::Float, "Layout").limits(SIZE),
+        PropInfo::new("max_height", PropKind::Float, "Layout").limits(SIZE),
         PropInfo::new("self_align", PropKind::Enum(<SelfAlign as crate::prop::PropEnum>::NAMES), "Layout").rust_type("SelfAlign"),
         PropInfo::new("auto_size", PropKind::Bool, "Layout"),
         PropInfo::new("auto_width", PropKind::Bool, "Layout"),
-        PropInfo::new("column_span", PropKind::Int, "Layout"),
-        PropInfo::new("grid_row", PropKind::Int, "Layout"),
-        PropInfo::new("grid_column", PropKind::Int, "Layout"),
-        PropInfo::new("row_span", PropKind::Int, "Layout"),
-        PropInfo::new("grow", PropKind::Float, "Layout"),
+        PropInfo::new("column_span", PropKind::Int, "Layout").limits(crate::PropLimits::NONE.min(1.0).max(64.0)),
+        PropInfo::new("grid_row", PropKind::Int, "Layout").limits(crate::PropLimits::NONE.min(-1.0).max(4096.0)),
+        PropInfo::new("grid_column", PropKind::Int, "Layout").limits(crate::PropLimits::NONE.min(-1.0).max(4096.0)),
+        PropInfo::new("row_span", PropKind::Int, "Layout").limits(crate::PropLimits::NONE.min(1.0).max(64.0)),
+        PropInfo::new("grow", PropKind::Float, "Layout").limits(crate::PropLimits::NONE.min(0.0).max(1e6)),
         PropInfo::new("shadow", PropKind::Shadow, "Appearance"),
         PropInfo::new("style", PropKind::StyleName, "Appearance"),
         PropInfo::new("theme", PropKind::ThemeName, "Appearance"),
@@ -1377,7 +1435,7 @@ impl ControlBase {
         PropInfo::new("warning_color", PropKind::Color, "Appearance"),
         PropInfo::new("danger_color", PropKind::Color, "Appearance"),
         PropInfo::new("font_family", PropKind::String, "Font"),
-        PropInfo::new("font_size", PropKind::Float, "Font"),
+        PropInfo::new("font_size", PropKind::Float, "Font").limits(crate::PropLimits::NONE.min(1.0).max(2000.0)),
         PropInfo::new("font_weight", PropKind::Enum(&FONT_WEIGHTS), "Font"),
         PropInfo::new("font_italic", PropKind::Bool, "Font"),
         PropInfo::new("font_underline", PropKind::Bool, "Font"),
@@ -1388,7 +1446,7 @@ impl ControlBase {
         PropInfo::new("accessible_name", PropKind::String, "Behavior"),
         PropInfo::new("popup_menu", PropKind::Component, "Behavior"),
         PropInfo::new("hover_card", PropKind::Component, "Behavior"),
-        PropInfo::new("hover_delay", PropKind::Duration, "Behavior"),
+        PropInfo::new("hover_delay", PropKind::Duration, "Behavior").limits(crate::PropLimits::NONE.min(0.0).max(600_000.0)),
         PropInfo::new("on_click", PropKind::Event, "Events").event_arg(crate::EventArg::None),
         PropInfo::new("on_dbl_click", PropKind::Event, "Events").event_arg(crate::EventArg::Pointer),
         PropInfo::new("on_long_press", PropKind::Event, "Events").event_arg(crate::EventArg::Pointer),
@@ -1708,6 +1766,13 @@ impl ControlBase {
     /// nele (ou num filho dele) deixa o foco onde está.
     pub fn focus_declined(&self) -> bool {
         self.focus_declined
+    }
+
+    /// O foco como o de `source` (a cópia de um componente, [`Ui::clone_component`]): copiar o
+    /// `can_focus` pela propriedade daria por recusado o que a fonte só não pegava.
+    pub(crate) fn copy_focus_from(&mut self, can_focus: bool, declined: bool) {
+        self.can_focus = can_focus;
+        self.focus_declined = declined;
     }
 
     /// Participa da navegação com Tab (como `TabStop`).

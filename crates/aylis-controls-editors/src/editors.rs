@@ -9,10 +9,23 @@
 
 use std::cell::Cell;
 
+use aylis_core::messages::{t as msg, tf};
 use aylis_core::{
     Brush, Canvas, Color, Component, ControlBase, CursorShape, Easing, EventArgs, EventCtx, FontWeight, Key, KeyEvent,
-    PaintCtx, Path, PointF, PointerEvent, PropValue, RectF, Shadow, Stroke, TextAlign, TextStyle, WheelEvent, properties,
+    PaintCtx, Path, PointF, PointerButton, PointerEvent, PropValue, RectF, Shadow, Stroke, TextAlign, TextStyle, WheelEvent,
+    properties,
 };
+
+/// Quanto dura a demonstração da animação (a bolinha do `EasingEditor`, a agulha do
+/// `TimingEditor`) depois de aparecer ou de mudar: uma volta, e para (parado não gasta).
+fn demo_running(start: &Cell<Option<f64>>, now: f64, cycle: f64) -> (f64, bool) {
+    let from = start.get().unwrap_or_else(|| {
+        start.set(Some(now));
+        now
+    });
+    let elapsed = (now - from).max(0.0);
+    (elapsed, elapsed < cycle)
+}
 
 use crate::leaf_control;
 
@@ -57,7 +70,8 @@ fn number(v: f32) -> String {
 
 /// Relógio de ângulo (o do DevTools): arraste o ponteiro; com Shift, ele anda de `snap`
 /// em `snap` graus. 0° aponta para cima e o ângulo cresce no sentido horário, como no
-/// `rotate()` e nos gradientes do CSS. Setas e roda do mouse andam 1° (com Shift, `snap`).
+/// `rotate()` e nos gradientes do CSS. Setas e roda do mouse andam 1° (com Shift, `snap`);
+/// Home volta a 0° e PgUp/PgDn andam de `snap` em `snap` (no múltiplo seguinte).
 pub struct AngleDial {
     pub base: ControlBase,
     /// O ângulo em graus: 0 aponta para cima e cresce no sentido horário.
@@ -94,6 +108,14 @@ impl AngleDial {
         if a < 0.0 { a + 360.0 } else { a }
     }
 
+    /// O ângulo pelo código vai para 0..360, como o do mouse (400 vira 40, -30 vira 330).
+    fn normalize(&mut self, name: &str) {
+        if name == "angle" {
+            let a = self.angle.rem_euclid(360.0);
+            self.angle = if (a - 360.0).abs() < 0.001 { 0.0 } else { a };
+        }
+    }
+
     fn set(&mut self, ctx: &mut EventCtx<'_>, angle: f32, commit: bool) {
         let angle = angle.rem_euclid(360.0);
         let angle = if (angle - 360.0).abs() < 0.001 { 0.0 } else { angle };
@@ -119,12 +141,16 @@ impl Component for AngleDial {
 
     properties! {
         angle: f32 as Angle => "Data",
-        snap: f32 => "Behavior",
+        snap: f32 [min(0.0), max(360.0)] => "Behavior",
         show_value: bool => "Appearance";
-        events: on_change: f64, on_commit: f64
+        events: on_change: f64, on_commit: f64;
+        on_set: normalize
     }
 
     fn pointer_down(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        if event.button != PointerButton::Primary {
+            return;
+        }
         self.dragging.set(true);
         self.drag_to(ctx, event);
     }
@@ -148,13 +174,20 @@ impl Component for AngleDial {
     }
 
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
-        let d = match event.key {
-            Key::Right | Key::Up => 1.0,
-            Key::Left | Key::Down => -1.0,
+        let snap = self.snap.max(1.0);
+        let angle = match event.key {
+            Key::Home => 0.0,
+            // De múltiplo em múltiplo do `snap` (91 → 105 → 120, como o arraste com Shift).
+            Key::PageUp => ((self.angle / snap).floor() + 1.0) * snap,
+            Key::PageDown => ((self.angle / snap).ceil() - 1.0) * snap,
+            Key::Right | Key::Up | Key::Left | Key::Down => {
+                let d = if matches!(event.key, Key::Right | Key::Up) { 1.0 } else { -1.0 };
+                let step = if event.modifiers.shift { snap } else { 1.0 };
+                self.angle + d * step
+            }
             _ => return,
         };
-        let step = if event.modifiers.shift { self.snap.max(1.0) } else { 1.0 };
-        self.set(ctx, self.angle + d * step, true);
+        self.set(ctx, angle, true);
         ctx.set_handled();
     }
 
@@ -215,7 +248,8 @@ enum ShadowPart {
 
 /// Editor de sombra (o do DevTools para `box-shadow`): o quadro arrasta o deslocamento
 /// (Shift trava num eixo), as faixas ajustam desfoque e espalhamento e a amostra mostra o
-/// resultado. A cor vem de `color` (a IDE abre o seletor de cores ao lado).
+/// resultado. A cor vem de `color` (a IDE abre o seletor de cores ao lado). Teclado: as setas
+/// movem o deslocamento (1 px; com Shift, 10).
 pub struct ShadowEditor {
     pub base: ControlBase,
     /// Deslocamento da sombra para a direita (negativo: para a esquerda), em pontos.
@@ -231,12 +265,14 @@ pub struct ShadowEditor {
     /// Deslocamento máximo do quadro (o desfoque vai até o dobro).
     pub range: f32,
     dragging: Cell<Option<(ShadowPart, PointF)>>,
+    /// A sombra quando o arrasto começou (o `on_commit` só se mudou).
+    before: Cell<Option<Shadow>>,
 }
 
 impl Default for ShadowEditor {
     fn default() -> Self {
         let mut base = ControlBase::new(340.0, 196.0);
-        base.set_cursor(CursorShape::Pointer);
+        base.set_cursor(CursorShape::Pointer).set_can_focus(true);
         Self {
             base,
             offset_x: 0.0,
@@ -246,6 +282,7 @@ impl Default for ShadowEditor {
             color: Color::BLACK.with_opacity(0.25),
             range: 24.0,
             dragging: Cell::new(None),
+            before: Cell::new(None),
         }
     }
 }
@@ -343,24 +380,22 @@ impl ShadowEditor {
 }
 
 impl Component for ShadowEditor {
-    // O `on_change` do valor mudado pelo código leva o mesmo que o do usuário.
-    fn change_args(&self, _name: &str, _value: &aylis_core::PropValue) -> Option<EventArgs> {
-        Some(EventArgs::Text(self.shadow().to_spec()))
-    }
-
     leaf_control!("ShadowEditor");
 
     properties! {
-        offset_x: f32 => "Data",
-        offset_y: f32 => "Data",
-        blur: f32 => "Data",
-        spread: f32 => "Data",
+        offset_x: f32 [min(-10000.0), max(10000.0)] => "Data",
+        offset_y: f32 [min(-10000.0), max(10000.0)] => "Data",
+        blur: f32 [min(0.0), max(10000.0)] => "Data",
+        spread: f32 [min(-10000.0), max(10000.0)] => "Data",
         color: Color => "Data",
-        range: f32 => "Behavior";
+        range: f32 [min(1.0), max(10000.0)] => "Behavior";
         events: on_change: Option<aylis_core::Shadow>, on_commit: Option<aylis_core::Shadow>
     }
 
     fn pointer_down(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        if event.button != PointerButton::Primary {
+            return;
+        }
         let a = self.areas();
         let p = event.position;
         let part = if a.pad.contains(p) {
@@ -373,6 +408,7 @@ impl Component for ShadowEditor {
             return;
         };
         self.dragging.set(Some((part, p)));
+        self.before.set(Some(self.shadow()));
         self.drag(ctx, part, p, event);
     }
 
@@ -383,9 +419,25 @@ impl Component for ShadowEditor {
     }
 
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, _event: &PointerEvent) {
-        if self.dragging.take().is_some() {
+        if self.dragging.take().is_some() && self.before.take() != Some(self.shadow()) {
             self.changed(ctx, true);
         }
+    }
+
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        let step = if event.modifiers.shift { 10.0 } else { 1.0 };
+        let range = self.range.max(1.0);
+        let (dx, dy) = match event.key {
+            Key::Left => (-step, 0.0),
+            Key::Right => (step, 0.0),
+            Key::Up => (0.0, -step),
+            Key::Down => (0.0, step),
+            _ => return,
+        };
+        self.offset_x = (self.offset_x + dx).clamp(-range, range);
+        self.offset_y = (self.offset_y + dy).clamp(-range, range);
+        self.changed(ctx, true);
+        ctx.set_handled();
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
@@ -396,7 +448,7 @@ impl Component for ShadowEditor {
         let primary = theme.color("primary");
         // O quadro do deslocamento: eixos, ponto de origem e o ponto arrastável.
         canvas.fill_rect(a.pad, 8.0, &Brush::Solid(token(ctx, "surface_2", "surface")));
-        canvas.stroke_rect(a.pad, 8.0, &Stroke::new(border, 1.0));
+        canvas.stroke_rect(a.pad, 8.0, &Stroke::new(if self.base.state().focused { primary } else { border }, if self.base.state().focused { 2.0 } else { 1.0 }));
         let c = a.pad.center();
         let half = a.pad.width / 2.0 - 8.0;
         canvas.draw_line(PointF::new(a.pad.x + 6.0, c.y), PointF::new(a.pad.right() - 6.0, c.y), &Stroke::new(border, 1.0));
@@ -426,8 +478,8 @@ impl Component for ShadowEditor {
         canvas.restore();
 
         let max_blur = range * 2.0;
-        self.slider(canvas, ctx, a.blur, ("Desfoque", self.blur), self.blur / max_blur, false);
-        self.slider(canvas, ctx, a.spread, ("Espalhamento", self.spread), (self.spread / range + 1.0) / 2.0, true);
+        self.slider(canvas, ctx, a.blur, (&msg("Desfoque"), self.blur), self.blur / max_blur, false);
+        self.slider(canvas, ctx, a.spread, (&msg("Espalhamento"), self.spread), (self.spread / range + 1.0) / 2.0, true);
     }
 }
 
@@ -436,8 +488,10 @@ impl Component for ShadowEditor {
 // ===========================================================================
 
 /// Editor da curva de suavização (o de `cubic-bezier` do DevTools): arraste os dois pontos
-/// de controle; o `y` pode passar de 0..1 (curvas que "passam do ponto"). Embaixo, uma
-/// bolinha mostra o movimento com a curva. `compact` desenha só a curva (para miniaturas).
+/// de controle; o `y` pode passar de 0..1 (curvas que "passam do ponto"); o `x` fica em 0..1.
+/// Embaixo, uma bolinha mostra o movimento com a curva: uma vez ao aparecer e a cada mudança, e
+/// para. `compact` desenha só a curva (para miniaturas). Teclado: Espaço troca o ponto e as
+/// setas o movem (0,01; com Shift, 0,1).
 pub struct EasingEditor {
     pub base: ControlBase,
     /// O tempo (de 0 a 1) do primeiro ponto de controle da curva.
@@ -453,14 +507,32 @@ pub struct EasingEditor {
     /// Só a curva, sem pontos de controle (miniatura).
     pub compact: bool,
     dragging: Cell<Option<u8>>,
+    /// A curva quando o arrasto começou (o `on_commit` só se mudou).
+    before: Cell<Option<[f32; 4]>>,
+    /// O ponto que o teclado move (0 ou 1).
+    key_handle: u8,
+    /// Quando a demonstração começou (`None`: na próxima pintura).
+    demo: Cell<Option<f64>>,
 }
 
 impl Default for EasingEditor {
     fn default() -> Self {
         let mut base = ControlBase::new(300.0, 360.0);
-        base.set_cursor(CursorShape::Pointer);
+        base.set_cursor(CursorShape::Pointer).set_can_focus(true);
         let [x1, y1, x2, y2] = Easing::OutQuad.to_bezier();
-        Self { base, x1, y1, x2, y2, preview: true, compact: false, dragging: Cell::new(None) }
+        Self {
+            base,
+            x1,
+            y1,
+            x2,
+            y2,
+            preview: true,
+            compact: false,
+            dragging: Cell::new(None),
+            before: Cell::new(None),
+            key_handle: 0,
+            demo: Cell::new(None),
+        }
     }
 }
 
@@ -505,7 +577,26 @@ impl EasingEditor {
 
     fn changed(&self, ctx: &mut EventCtx<'_>, commit: bool) {
         ctx.fire(if commit { "on_commit" } else { "on_change" }, EventArgs::Text(self.easing().to_spec()));
+        self.demo.set(None);
         ctx.repaint();
+    }
+
+    fn points(&self) -> [f32; 4] {
+        [self.x1, self.y1, self.x2, self.y2]
+    }
+
+    /// O valor pelo código: o `x` fica em 0..1 (fora disso a curva não é uma função do tempo) e o
+    /// que não é número vira 0; a demonstração recomeça.
+    fn after_set(&mut self, name: &str) {
+        let fix = |v: f32, lo: f32, hi: f32| if v.is_finite() { v.clamp(lo, hi) } else { 0.0 };
+        match name {
+            "x1" => self.x1 = fix(self.x1, 0.0, 1.0),
+            "x2" => self.x2 = fix(self.x2, 0.0, 1.0),
+            "y1" => self.y1 = fix(self.y1, -10.0, 10.0),
+            "y2" => self.y2 = fix(self.y2, -10.0, 10.0),
+            _ => {}
+        }
+        self.demo.set(None);
     }
 }
 
@@ -513,23 +604,26 @@ impl Component for EasingEditor {
     leaf_control!("EasingEditor");
 
     properties! {
-        x1: f32 => "Data",
+        x1: f32 [min(0.0), max(1.0)] => "Data",
         y1: f32 => "Data",
-        x2: f32 => "Data",
+        x2: f32 [min(0.0), max(1.0)] => "Data",
         y2: f32 => "Data",
         preview: bool => "Appearance",
         compact: bool => "Appearance";
-        events: on_change: aylis_core::Easing, on_commit: aylis_core::Easing
+        events: on_change: aylis_core::Easing, on_commit: aylis_core::Easing;
+        on_set: after_set
     }
 
     fn pointer_down(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
-        if self.compact {
+        if self.compact || event.button != PointerButton::Primary {
             return;
         }
+        self.before.set(Some(self.points()));
         let [h1, h2] = self.handles(self.unit());
         let (d1, d2) = (distance(event.position, h1), distance(event.position, h2));
         // O ponto mais perto (o clique em qualquer lugar do quadro puxa o mais próximo).
         let which = if d1 <= d2 { 0 } else { 1 };
+        self.key_handle = which;
         self.dragging.set(Some(which));
         self.pointer_move(ctx, event);
     }
@@ -549,9 +643,35 @@ impl Component for EasingEditor {
     }
 
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, _event: &PointerEvent) {
-        if self.dragging.take().is_some() {
+        if self.dragging.take().is_some() && self.before.take() != Some(self.points()) {
             self.changed(ctx, true);
         }
+    }
+
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        if self.compact {
+            return;
+        }
+        if event.key == Key::Space {
+            self.key_handle = 1 - self.key_handle.min(1);
+            ctx.repaint();
+            ctx.set_handled();
+            return;
+        }
+        let step = if event.modifiers.shift { 0.1 } else { 0.01 };
+        let (dx, dy) = match event.key {
+            Key::Left => (-step, 0.0),
+            Key::Right => (step, 0.0),
+            Key::Up => (0.0, step),
+            Key::Down => (0.0, -step),
+            _ => return,
+        };
+        let round = |v: f32| (v * 100.0).round() / 100.0;
+        let (x, y) = if self.key_handle == 0 { (&mut self.x1, &mut self.y1) } else { (&mut self.x2, &mut self.y2) };
+        *x = round((*x + dx).clamp(0.0, 1.0));
+        *y = round((*y + dy).clamp(-OVERSHOOT, 1.0 + OVERSHOOT));
+        self.changed(ctx, true);
+        ctx.set_handled();
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
@@ -594,20 +714,27 @@ impl Component for EasingEditor {
         let ring = token(ctx, "surface", "background");
         knob(canvas, h1, 6.5, primary, ring);
         knob(canvas, h2, 6.5, theme.colors.get("secondary").copied().unwrap_or(primary), ring);
+        if self.base.state().focused {
+            let h = if self.key_handle == 0 { h1 } else { h2 };
+            canvas.stroke_ellipse(RectF::new(h.x - 10.0, h.y - 10.0, 20.0, 20.0), &Stroke::new(primary.with_opacity(0.6), 2.0));
+        }
         let label = RectF::new(4.0, 2.0, ctx.rect.width - 8.0, 14.0);
         text(canvas, ctx, &self.easing().to_spec(), label, 11.0, muted, TextAlign::Center);
 
         if self.preview {
-            // A bolinha vai de um lado ao outro com a curva (1 s), para e recomeça.
+            // A bolinha vai de um lado ao outro com a curva (1 s), uma vez ao aparecer e a cada
+            // mudança, e para no fim (antes, repetia sem parar: um quadro por vsync na IDE).
             let track_y = ctx.rect.height - 18.0;
             let (x0, x1) = (u.x, u.right());
             canvas.draw_line(PointF::new(x0, track_y), PointF::new(x1, track_y), &Stroke::new(border, 2.0).round());
-            let cycle = 1.6;
-            let t = ((ctx.time % cycle) / 1.0).min(1.0) as f32;
+            let (elapsed, running) = demo_running(&self.demo, ctx.time, 1.0);
+            let t = elapsed.min(1.0) as f32;
             let v = self.easing().apply(t);
             let at = PointF::new(x0 + (x1 - x0) * v, track_y);
             knob(canvas, at, 6.0, primary, ring);
-            ctx.request_frame();
+            if running {
+                ctx.request_frame();
+            }
         }
     }
 }
@@ -630,7 +757,10 @@ enum TimingPart {
 /// a duração (a barra), a volta (`auto_reverse`) e as repetições (`looping`), com a curva
 /// do valor ao longo do tempo. Arraste o começo para mudar o atraso, o fim para mudar a
 /// duração ou a barra para mover tudo. Os tempos andam de `snap` em `snap` ms (Shift: 1 ms).
-/// Com `playing`, uma agulha percorre a linha do tempo.
+/// Com `playing`, uma agulha percorre a linha do tempo uma vez ao aparecer e a cada mudança.
+/// O `on_change`/`on_commit` leva a animação no formato do CSS (`300ms ease-out 100ms
+/// infinite alternate`: duração, curva, atraso, repetição, volta; veja [`TimingEditor::to_spec`]).
+/// Teclado: ←/→ mudam a duração e, com Ctrl, o atraso (de `snap` em `snap`; com Shift, 1 ms).
 pub struct TimingEditor {
     pub base: ControlBase,
     /// O atraso antes de a animação começar, em ms (o tracejado).
@@ -650,12 +780,14 @@ pub struct TimingEditor {
     /// Escala da régua travada durante o arrasto (para a barra não fugir do mouse).
     frozen: Cell<Option<f32>>,
     dragging: Cell<Option<(TimingPart, f32, f32, f32)>>,
+    /// Quando a agulha começou (`None`: na próxima pintura).
+    demo: Cell<Option<f64>>,
 }
 
 impl Default for TimingEditor {
     fn default() -> Self {
         let mut base = ControlBase::new(480.0, 170.0);
-        base.set_cursor(CursorShape::ResizeHorizontal);
+        base.set_cursor(CursorShape::ResizeHorizontal).set_can_focus(true);
         Self {
             base,
             delay: 0.0,
@@ -667,6 +799,7 @@ impl Default for TimingEditor {
             playing: true,
             frozen: Cell::new(None),
             dragging: Cell::new(None),
+            demo: Cell::new(None),
         }
     }
 }
@@ -739,23 +872,52 @@ impl TimingEditor {
         Some(self.easing.apply(p))
     }
 
+    /// O resumo na tela, no idioma das mensagens (`atraso 100 ms · duração 300 ms · repete`).
     fn summary(&self) -> String {
-        let mut s = format!("duração {}", ms(self.duration));
+        let mut s = tf("duração {0}", &[&ms(self.duration)]);
         if self.delay > 0.0 {
-            s = format!("atraso {} · {s}", ms(self.delay));
+            s = format!("{} · {s}", tf("atraso {0}", &[&ms(self.delay)]));
         }
         if self.auto_reverse {
-            s += " · ida e volta";
+            s = format!("{s} · {}", msg("ida e volta"));
         }
         if self.looping {
-            s += " · repete";
+            s = format!("{s} · {}", msg("repete"));
+        }
+        s
+    }
+
+    /// A animação no formato do `animation` do CSS, para o app ler (sem depender do idioma):
+    /// a duração, a curva, o atraso e, se houver, `infinite` e `alternate`
+    /// (`300ms cubic-bezier(0.5, 1, 0.89, 1) 100ms infinite alternate`).
+    pub fn to_spec(&self) -> String {
+        let mut s = format!("{}ms {} {}ms", self.duration.round(), self.easing.to_spec(), self.delay.round());
+        if self.looping {
+            s += " infinite";
+        }
+        if self.auto_reverse {
+            s += " alternate";
         }
         s
     }
 
     fn changed(&self, ctx: &mut EventCtx<'_>, commit: bool) {
-        ctx.fire(if commit { "on_commit" } else { "on_change" }, EventArgs::Text(self.summary()));
+        ctx.fire(if commit { "on_commit" } else { "on_change" }, EventArgs::Text(self.to_spec()));
+        self.demo.set(None);
         ctx.repaint();
+    }
+
+    /// O valor pelo código: os tempos negativos ou que não são número viram 0; a agulha
+    /// recomeça.
+    fn after_set(&mut self, name: &str) {
+        let fix = |v: f32| if v.is_finite() { v.max(0.0) } else { 0.0 };
+        match name {
+            "delay" => self.delay = fix(self.delay),
+            "duration" => self.duration = fix(self.duration),
+            "snap" => self.snap = fix(self.snap),
+            _ => {}
+        }
+        self.demo.set(None);
     }
 }
 
@@ -763,23 +925,28 @@ impl Component for TimingEditor {
     leaf_control!("TimingEditor");
 
     properties! {
-        delay: f32 as Duration => "Animation",
-        duration: f32 as Duration => "Animation",
+        delay: f32 as Duration [min(0.0), max(3600000.0)] => "Animation",
+        duration: f32 as Duration [min(0.0), max(3600000.0)] => "Animation",
         easing: Easing => "Animation",
         auto_reverse: bool => "Animation",
         looping: bool => "Animation",
-        snap: f32 => "Behavior",
+        snap: f32 [min(0.0), max(3600000.0)] => "Behavior",
         playing: bool => "Behavior";
-        events: on_change: String, on_commit: String
+        events: on_change: String, on_commit: String;
+        on_set: after_set
     }
 
     fn pointer_down(&mut self, _ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        if event.button != PointerButton::Primary {
+            return;
+        }
         let p = event.position;
         let (start, end) = (self.x_of(self.delay), self.x_of(self.delay + self.duration));
-        let part = if (p.x - end).abs() <= 7.0 {
-            TimingPart::End
-        } else if (p.x - start).abs() <= 7.0 {
-            TimingPart::Start
+        let (to_start, to_end) = ((p.x - start).abs(), (p.x - end).abs());
+        // As duas alças perto uma da outra (duração curta): vale a mais perto, e o lado de fora
+        // de cada uma é dela (antes, o fim tinha preferência e o começo ficava inalcançável).
+        let part = if to_start.min(to_end) <= 7.0 {
+            if to_start < to_end || (to_start == to_end && p.x < start) { TimingPart::Start } else { TimingPart::End }
         } else if p.x > start && p.x < end {
             TimingPart::Bar
         } else if p.x > end {
@@ -810,10 +977,31 @@ impl Component for TimingEditor {
     }
 
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, _event: &PointerEvent) {
-        if self.dragging.take().is_some() {
+        if let Some((_, _, delay0, duration0)) = self.dragging.take() {
             self.frozen.set(None);
-            self.changed(ctx, true);
+            // O clique sem mudar nada não confirma (antes, disparava o `on_commit` igual).
+            if (delay0, duration0) != (self.delay, self.duration) {
+                self.changed(ctx, true);
+            } else {
+                ctx.repaint();
+            }
         }
+    }
+
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        let d = match event.key {
+            Key::Left => -1.0,
+            Key::Right => 1.0,
+            _ => return,
+        };
+        let step = if event.modifiers.shift { 1.0 } else { self.snap.max(1.0) };
+        if event.modifiers.ctrl {
+            self.delay = (self.delay + d * step).max(0.0);
+        } else {
+            self.duration = (self.duration + d * step).max(step);
+        }
+        self.changed(ctx, true);
+        ctx.set_handled();
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
@@ -850,7 +1038,7 @@ impl Component for TimingEditor {
             let r = RectF::new(lane.x, lane.y + 6.0, x_start - lane.x, lane.height - 12.0);
             canvas.stroke_rect(r, 4.0, &Stroke::new(muted.with_opacity(0.7), 1.0).dashed(vec![3.0, 3.0]));
             if r.width > 70.0 {
-                text(canvas, ctx, &format!("atraso {}", ms(self.delay)), r, 11.0, muted, TextAlign::Center);
+                text(canvas, ctx, &tf("atraso {0}", &[&ms(self.delay)]), r, 11.0, muted, TextAlign::Center);
             }
         }
         let segment = |canvas: &mut dyn Canvas, from: f32, to: f32, opacity: f32| {
@@ -881,6 +1069,9 @@ impl Component for TimingEditor {
             canvas.fill_rect(r, 3.0, &Brush::Solid(token(ctx, "surface", "background")));
             canvas.stroke_rect(r, 3.0, &Stroke::new(primary, 1.5));
         }
+        if self.base.state().focused {
+            canvas.stroke_rect(lane.inflate(3.0), 8.0, &Stroke::new(primary.with_opacity(0.5), 2.0));
+        }
 
         // O valor ao longo do tempo (a curva aplicada).
         canvas.fill_rect(plot, 4.0, &Brush::Solid(token(ctx, "surface_2", "surface").with_opacity(0.5)));
@@ -898,18 +1089,21 @@ impl Component for TimingEditor {
         canvas.stroke_path(&path, &Stroke::new(primary, 2.0).round());
         canvas.restore();
 
-        // A agulha: percorre a régua toda e recomeça.
+        // A agulha: percorre a régua toda uma vez ao aparecer e a cada mudança, e some (antes,
+        // recomeçava sem parar).
         if self.playing && self.dragging.get().is_none() {
-            let cycle = (scale / 1000.0) as f64 + 0.5;
-            let now = ((ctx.time % cycle) * 1000.0) as f32;
-            if now <= scale {
+            let (elapsed, running) = demo_running(&self.demo, ctx.time, (scale / 1000.0) as f64);
+            let now = (elapsed * 1000.0) as f32;
+            if running && now <= scale {
                 let x = self.x_of(now);
                 canvas.draw_line(PointF::new(x, lane.y - 6.0), PointF::new(x, plot.bottom()), &Stroke::new(theme.color("danger"), 1.5));
                 if let Some(v) = self.value_at(now) {
                     knob(canvas, PointF::new(x, y_of(v)), 4.5, theme.color("danger"), token(ctx, "surface", "background"));
                 }
             }
-            ctx.request_frame();
+            if running {
+                ctx.request_frame();
+            }
         }
         let foot = RectF::new(lane.x, plot.bottom() + 6.0, lane.width, 16.0);
         text(canvas, ctx, &self.summary(), foot, 11.5, muted, TextAlign::Leading);

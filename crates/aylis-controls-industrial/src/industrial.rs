@@ -13,9 +13,11 @@
 
 use std::f32::consts::PI;
 
+use std::cell::Cell;
+
 use aylis_core::{
     Brush, Canvas, Color, Component, ComponentId, Connection, ControlBase, CursorShape, EventArgs, EventCtx, FontWeight,
-    GradientStop, PaintCtx, Path, PointF, PropEnum, RectF, Stroke, TextAlign, Ui, properties,
+    GradientStop, Key, KeyEvent, PaintCtx, Path, PointF, PropEnum, RectF, Stroke, TextAlign, Ui, properties,
 };
 
 use crate::leaf_control;
@@ -61,8 +63,10 @@ fn blink_wake(ctx: &PaintCtx<'_>) {
     ctx.request_frame_at(((ctx.time * 4.0).floor() + 1.0) / 4.0);
 }
 
+/// A fração da escala, de 0 a 1 (sem leitura, NaN: 0, o ponteiro no começo).
 fn fraction(value: f64, min: f64, max: f64) -> f32 {
-    ((value - min) / (max - min).max(1e-9)).clamp(0.0, 1.0) as f32
+    let f = (value - min) / (max - min).max(1e-9);
+    if f.is_nan() { 0.0 } else { f.clamp(0.0, 1.0) as f32 }
 }
 
 fn caption(canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, text: &str, rect: RectF, size: f32, bold: bool) {
@@ -78,13 +82,33 @@ fn caption(canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, text: &str, rect: RectF,
     canvas.draw_text(text, rect, &t);
 }
 
-fn number(value: f64, decimals: u32) -> String {
-    format!("{value:.*}", decimals as usize)
+/// O número do mostrador com `decimals` casas e o separador decimal do idioma do app (o
+/// ponto com `decimal_point`); sem leitura (NaN, ∞), "--".
+fn number(ctx: &PaintCtx<'_>, value: f64, decimals: u32, decimal_point: bool) -> String {
+    if !value.is_finite() {
+        return "--".into();
+    }
+    let text = format!("{value:.*}", decimals as usize);
+    let sep = ctx.ui.locale().decimal_separator;
+    if decimal_point || sep == '.' { text } else { text.replace('.', &sep.to_string()) }
+}
+
+/// O contorno do foco dos comandos (o teclado chegou aqui).
+fn focus_ring(canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
+    if ctx.state.focused {
+        canvas.stroke_rect(ctx.rect.inflate(-1.0), 6.0, &Stroke::new(ctx.theme.color("primary").with_opacity(0.7), 2.0));
+    }
+}
+
+/// Espaço ou Enter: o mesmo que o clique nos comandos com o foco.
+fn activates(event: &KeyEvent) -> bool {
+    matches!(event.key, Key::Space | Key::Enter) && !event.repeat
 }
 
 /// O giro das peças que rodam (rotações por segundo), parado quando não `running`.
 fn spin(ctx: &PaintCtx<'_>, running: bool, speed: f64) -> f32 {
-    if !running {
+    // Parado (ou com velocidade 0, que não muda o desenho): nenhum quadro.
+    if !running || speed == 0.0 || !speed.is_finite() {
         return 0.0;
     }
     ctx.request_frame();
@@ -124,11 +148,13 @@ pub struct Manometer {
     pub alarm: bool,
     /// Casas decimais do número.
     pub decimals: u32,
+    /// Escreve o número sempre com ponto; desligado, com o separador decimal do idioma do app.
+    pub decimal_point: bool,
 }
 
 impl Default for Manometer {
     fn default() -> Self {
-        Self { base: ControlBase::new(140.0, 140.0), value: 4.2, min: 0.0, max: 10.0, unit: "bar".into(), alarm_above: 8.0, alarm: false, decimals: 1 }
+        Self { base: ControlBase::new(140.0, 140.0), value: 4.2, min: 0.0, max: 10.0, unit: "bar".into(), alarm_above: 8.0, alarm: false, decimals: 1, decimal_point: false }
     }
 }
 
@@ -143,7 +169,8 @@ impl Component for Manometer {
         unit: String => "Appearance",
         alarm_above: f64 => "Data",
         alarm: bool => "Data",
-        decimals: u32 => "Appearance",
+        decimals: u32 [max(12.0)] => "Appearance",
+        decimal_point: bool => "Appearance",
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
@@ -173,7 +200,7 @@ impl Component for Manometer {
         let tip = PointF::new(c.x + a.cos() * rad * 0.78, c.y + a.sin() * rad * 0.78);
         canvas.draw_line(c, tip, &Stroke::new(ctx.theme.color("danger"), (side * 0.025).max(1.5)).round());
         canvas.fill_ellipse(RectF::new(c.x - rad * 0.08, c.y - rad * 0.08, rad * 0.16, rad * 0.16), &Brush::Solid(ink(ctx)));
-        caption(canvas, ctx, &format!("{} {}", number(self.value, self.decimals), self.unit), RectF::new(r.x, c.y + rad * 0.3, r.width, rad * 0.35), side * 0.11, true);
+        caption(canvas, ctx, &format!("{} {}", number(ctx, self.value, self.decimals, self.decimal_point), self.unit), RectF::new(r.x, c.y + rad * 0.3, r.width, rad * 0.35), side * 0.11, true);
         alarm_ring(canvas, ctx, self.alarm);
     }
 }
@@ -191,11 +218,13 @@ pub struct Thermometer {
     pub unit: String,
     /// Em alarme: a coluna fica na cor de perigo e o contorno vermelho pisca.
     pub alarm: bool,
+    /// Escreve o número sempre com ponto; desligado, com o separador decimal do idioma do app.
+    pub decimal_point: bool,
 }
 
 impl Default for Thermometer {
     fn default() -> Self {
-        Self { base: ControlBase::new(60.0, 180.0), value: 36.5, min: 0.0, max: 100.0, unit: "°C".into(), alarm: false }
+        Self { base: ControlBase::new(60.0, 180.0), value: 36.5, min: 0.0, max: 100.0, unit: "°C".into(), alarm: false, decimal_point: false }
     }
 }
 
@@ -209,6 +238,7 @@ impl Component for Thermometer {
         max: f64 => "Data",
         unit: String => "Appearance",
         alarm: bool => "Data",
+        decimal_point: bool => "Appearance",
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
@@ -234,7 +264,7 @@ impl Component for Thermometer {
             let y = bottom - (bottom - top - w / 2.0) * i as f32 / 5.0;
             canvas.draw_line(PointF::new(cx + w / 2.0 + 2.0, y), PointF::new(cx + w / 2.0 + 8.0, y), &Stroke::new(ink(ctx), 1.0));
         }
-        caption(canvas, ctx, &format!("{:.1}{}", self.value, self.unit), RectF::new(r.x, r.bottom() - text_h, r.width, text_h), 12.0, true);
+        caption(canvas, ctx, &format!("{}{}", number(ctx, self.value, 1, self.decimal_point), self.unit), RectF::new(r.x, r.bottom() - text_h, r.width, text_h), 12.0, true);
         alarm_ring(canvas, ctx, self.alarm);
     }
 }
@@ -257,11 +287,13 @@ pub struct TankLevel {
     pub running: bool,
     /// Em alarme: o contorno vermelho pisca.
     pub alarm: bool,
+    /// Escreve o número sempre com ponto; desligado, com o separador decimal do idioma do app.
+    pub decimal_point: bool,
 }
 
 impl Default for TankLevel {
     fn default() -> Self {
-        Self { base: ControlBase::new(120.0, 160.0), value: 65.0, min: 0.0, max: 100.0, unit: "%".into(), liquid: Color::rgb(40, 140, 230), running: true, alarm: false }
+        Self { base: ControlBase::new(120.0, 160.0), value: 65.0, min: 0.0, max: 100.0, unit: "%".into(), liquid: Color::rgb(40, 140, 230), running: true, alarm: false, decimal_point: false }
     }
 }
 
@@ -277,6 +309,7 @@ impl Component for TankLevel {
         liquid: Color => "Appearance",
         running: bool => "Data",
         alarm: bool => "Data",
+        decimal_point: bool => "Appearance",
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
@@ -288,8 +321,9 @@ impl Component for TankLevel {
         canvas.save();
         canvas.clip_round_rect(r, radius);
         let mut wave = Path::new();
-        let phase = if self.running { ctx.request_frame(); (ctx.time * 2.0) as f32 } else { 0.0 };
         let amp = if f > 0.0 && f < 1.0 { (r.height * 0.02).clamp(1.5, 4.0) } else { 0.0 };
+        // Cheio ou vazio, a onda não tem altura: nada anda, nenhum quadro.
+        let phase = if self.running && amp > 0.0 { ctx.request_frame(); (ctx.time * 2.0) as f32 } else { 0.0 };
         wave.move_to(r.x, r.bottom());
         let steps = 24;
         for i in 0..=steps {
@@ -307,7 +341,7 @@ impl Component for TankLevel {
             let y = r.bottom() - r.height * i as f32 / 4.0;
             canvas.draw_line(PointF::new(r.right() - 10.0, y), PointF::new(r.right(), y), &Stroke::new(ink(ctx).with_opacity(0.6), 1.0));
         }
-        caption(canvas, ctx, &format!("{:.0}{}", self.value, self.unit), RectF::new(r.x, r.y + r.height * 0.4, r.width, 22.0), (r.width * 0.16).min(18.0), true);
+        caption(canvas, ctx, &format!("{}{}", number(ctx, self.value, 0, self.decimal_point), self.unit), RectF::new(r.x, r.y + r.height * 0.4, r.width, 22.0), (r.width * 0.16).min(18.0), true);
         alarm_ring(canvas, ctx, self.alarm);
     }
 }
@@ -325,11 +359,13 @@ pub struct FlowMeter {
     pub running: bool,
     /// Em alarme: a turbina fica vermelha e o contorno pisca.
     pub alarm: bool,
+    /// Escreve o número sempre com ponto; desligado, com o separador decimal do idioma do app.
+    pub decimal_point: bool,
 }
 
 impl Default for FlowMeter {
     fn default() -> Self {
-        Self { base: ControlBase::new(120.0, 90.0), value: 12.5, max: 50.0, unit: "m³/h".into(), running: true, alarm: false }
+        Self { base: ControlBase::new(120.0, 90.0), value: 12.5, max: 50.0, unit: "m³/h".into(), running: true, alarm: false, decimal_point: false }
     }
 }
 
@@ -343,6 +379,7 @@ impl Component for FlowMeter {
         unit: String => "Appearance",
         running: bool => "Data",
         alarm: bool => "Data",
+        decimal_point: bool => "Appearance",
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
@@ -352,7 +389,7 @@ impl Component for FlowMeter {
         canvas.stroke_rect(body, 8.0, &Stroke::new(metal(ctx), 2.0));
         let c = PointF::new(body.x + body.width / 2.0, body.y + body.height / 2.0);
         let rad = body.height.min(body.width) * 0.35;
-        let speed = (self.value / self.max.max(1e-9)).clamp(0.0, 1.0) * 3.0;
+        let speed = if self.value.is_finite() { (self.value / self.max.max(1e-9)).clamp(0.0, 1.0) * 3.0 } else { 0.0 };
         let angle = spin(ctx, self.running && self.value > 0.0, speed);
         canvas.save();
         canvas.translate(c.x, c.y);
@@ -366,7 +403,7 @@ impl Component for FlowMeter {
             canvas.restore();
         }
         canvas.restore();
-        caption(canvas, ctx, &format!("{:.1} {}", self.value, self.unit), RectF::new(r.x, r.bottom() - 20.0, r.width, 20.0), 12.0, true);
+        caption(canvas, ctx, &format!("{} {}", number(ctx, self.value, 1, self.decimal_point), self.unit), RectF::new(r.x, r.bottom() - 20.0, r.width, 20.0), 12.0, true);
         alarm_ring(canvas, ctx, self.alarm);
     }
 }
@@ -507,7 +544,8 @@ impl SignalState {
 }
 
 /// Sinaleiro (torre de luz): vermelho, amarelo e verde empilhados; `state` acende um (ou
-/// `lights`: vários, `red;green`), `blink` pisca.
+/// `lights`: vários, `red;green`), `blink` pisca. O azul e o branco ganham o módulo deles,
+/// embaixo do verde, quando o `state` ou as `lights` os usam.
 pub struct SignalLight {
     pub base: ControlBase,
     /// A luz acesa (`off`: nenhuma); vale quando `lights` está vazio.
@@ -536,14 +574,16 @@ impl Component for SignalLight {
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
         let r = ctx.rect;
-        let stack = [SignalState::Red, SignalState::Yellow, SignalState::Green];
         let on: Vec<SignalState> = if self.lights.trim().is_empty() {
             vec![self.state]
         } else {
             self.lights.split(';').filter_map(|s| SignalState::from_name(s.trim())).collect()
         };
+        let mut stack = vec![SignalState::Red, SignalState::Yellow, SignalState::Green];
+        stack.extend([SignalState::Blue, SignalState::White].into_iter().filter(|s| on.contains(s)));
         let lit = !self.blink || (ctx.time * 2.0).fract() < 0.5;
-        if self.blink {
+        // Piscar sem luz acesa não muda nada: só acorda com alguma acesa.
+        if self.blink && on.iter().any(|s| *s != SignalState::Off) {
             blink_wake(ctx);
         }
         let pole = 10.0;
@@ -599,7 +639,7 @@ pub struct Valve {
 impl Default for Valve {
     fn default() -> Self {
         let mut base = ControlBase::new(80.0, 70.0);
-        base.set_cursor(CursorShape::Pointer);
+        base.set_can_focus(true).set_cursor(CursorShape::Pointer);
         Self { base, state: ValveState::Open, alarm: false }
     }
 }
@@ -636,10 +676,18 @@ impl Component for Valve {
         canvas.fill_rect(act, 3.0, &Brush::Solid(color));
         canvas.stroke_rect(act, 3.0, &Stroke::new(ink(ctx), 1.5));
         alarm_ring(canvas, ctx, self.alarm);
+        focus_ring(canvas, ctx);
     }
 
     fn click(&mut self, ctx: &mut EventCtx<'_>) {
         ctx.fire("on_click", EventArgs::None);
+    }
+
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        if activates(event) {
+            ctx.fire("on_click", EventArgs::None);
+            ctx.set_handled();
+        }
     }
 }
 
@@ -662,7 +710,7 @@ macro_rules! rotating {
         impl Default for $name {
             fn default() -> Self {
                 let mut base = ControlBase::new($w, $h);
-                base.set_cursor(CursorShape::Pointer);
+                base.set_can_focus(true).set_cursor(CursorShape::Pointer);
                 Self { base, running: true, alarm: false, speed: 1.0, label: String::new() }
             }
         }
@@ -690,10 +738,18 @@ macro_rules! rotating_component {
             fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
                 self.draw(canvas, ctx);
                 alarm_ring(canvas, ctx, self.alarm);
+                focus_ring(canvas, ctx);
             }
 
             fn click(&mut self, ctx: &mut EventCtx<'_>) {
                 ctx.fire("on_click", EventArgs::None);
+            }
+
+            fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+                if activates(event) {
+                    ctx.fire("on_click", EventArgs::None);
+                    ctx.set_handled();
+                }
             }
         }
     };
@@ -814,7 +870,7 @@ impl Component for Conveyor {
         let belt = RectF::new(r.x + 2.0, r.y + (r.height - h) / 2.0, r.width - 4.0, h);
         canvas.fill_rect(belt, h / 2.0, &Brush::Solid(Color::rgb(50, 52, 58)));
         let roll = h * 0.7;
-        let offset = if self.running {
+        let offset = if self.running && self.speed != 0.0 && self.speed.is_finite() {
             ctx.request_frame();
             ((ctx.time * self.speed) % 20.0) as f32
         } else {
@@ -853,11 +909,13 @@ pub struct Silo {
     pub material: Color,
     /// Em alarme: o contorno vermelho pisca.
     pub alarm: bool,
+    /// Escreve o número sempre com ponto; desligado, com o separador decimal do idioma do app.
+    pub decimal_point: bool,
 }
 
 impl Default for Silo {
     fn default() -> Self {
-        Self { base: ControlBase::new(100.0, 170.0), value: 55.0, material: Color::rgb(214, 170, 90), alarm: false }
+        Self { base: ControlBase::new(100.0, 170.0), value: 55.0, material: Color::rgb(214, 170, 90), alarm: false, decimal_point: false }
     }
 }
 
@@ -869,6 +927,7 @@ impl Component for Silo {
         value: f64 => "Data",
         material: Color => "Appearance",
         alarm: bool => "Data",
+        decimal_point: bool => "Appearance",
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
@@ -890,7 +949,7 @@ impl Component for Silo {
         canvas.fill_rect(RectF::new(r.x, level, r.width, r.bottom() - level), 0.0, &Brush::Solid(self.material));
         canvas.restore();
         canvas.stroke_path(&body, &Stroke::new(metal(ctx), 2.0));
-        caption(canvas, ctx, &format!("{:.0}%", self.value), RectF::new(r.x, r.y + r.height * 0.35, r.width, 20.0), 14.0, true);
+        caption(canvas, ctx, &format!("{}%", number(ctx, self.value, 0, self.decimal_point)), RectF::new(r.x, r.y + r.height * 0.35, r.width, 20.0), 14.0, true);
         alarm_ring(canvas, ctx, self.alarm);
     }
 }
@@ -899,18 +958,19 @@ impl Component for Silo {
 // Comandos
 // ===========================================================================
 
-/// Botão de emergência (cogumelo vermelho sobre fundo amarelo): o clique trava e destrava
-/// (`pressed`), com `on_change`.
+/// Botão de emergência (cogumelo vermelho sobre fundo amarelo): o clique (ou Espaço/Enter)
+/// trava (`pressed`), com `on_change`; destravar é do app, pelo código (`pressed = false`),
+/// depois de conferir a causa, como girar ou puxar o cogumelo de verdade.
 pub struct EmergencyStop {
     pub base: ControlBase,
-    /// Travado (apertado); o clique alterna e dispara `on_change`.
+    /// Travado (apertado): o clique trava e dispara `on_change`; destrava pelo código.
     pub pressed: bool,
 }
 
 impl Default for EmergencyStop {
     fn default() -> Self {
         let mut base = ControlBase::new(90.0, 90.0);
-        base.set_cursor(CursorShape::Pointer);
+        base.set_can_focus(true).set_cursor(CursorShape::Pointer);
         Self { base, pressed: false }
     }
 }
@@ -938,36 +998,88 @@ impl Component for EmergencyStop {
         if self.pressed {
             canvas.stroke_ellipse(hr.inflate(3.0), &Stroke::new(red, 2.0).dashed(vec![4.0, 3.0]));
         }
+        focus_ring(canvas, ctx);
     }
 
+    // Só trava: o segundo clique (o duplo clique nervoso) não solta a emergência.
     fn click(&mut self, ctx: &mut EventCtx<'_>) {
-        self.pressed = !self.pressed;
-        ctx.fire("on_change", EventArgs::Value(aylis_core::PropValue::Bool(self.pressed)));
-        ctx.repaint();
+        self.latch(ctx);
+    }
+
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        if activates(event) {
+            self.latch(ctx);
+            ctx.set_handled();
+        }
     }
 }
 
-/// Chave seletora (`Man;0;Auto`): a manopla aponta para a posição escolhida; o clique passa
-/// para a próxima (com `on_change`).
+impl EmergencyStop {
+    fn latch(&mut self, ctx: &mut EventCtx<'_>) {
+        if !self.pressed {
+            self.pressed = true;
+            ctx.fire("on_change", EventArgs::Value(aylis_core::PropValue::Bool(true)));
+            ctx.repaint();
+        }
+    }
+}
+
+/// Chave seletora (`Man;0;Auto`): a manopla aponta para a posição escolhida. Clicar numa
+/// posição vai para ela; clicar na manopla (ou Espaço/Enter) passa para a próxima; as setas
+/// andam para um lado e para o outro. Cada mudança dispara `on_change`.
 pub struct SelectorSwitch {
     pub base: ControlBase,
     /// As posições, separadas por `;` (`Man;0;Auto`), num arco da esquerda para a direita.
     pub positions: String,
-    /// A posição escolhida (0 = a primeira); o clique passa para a próxima.
+    /// A posição escolhida (0 = a primeira).
     pub item_index: i64,
 }
 
 impl Default for SelectorSwitch {
     fn default() -> Self {
         let mut base = ControlBase::new(110.0, 100.0);
-        base.set_cursor(CursorShape::Pointer);
+        base.set_can_focus(true).set_cursor(CursorShape::Pointer);
         Self { base, positions: "Man;0;Auto".into(), item_index: 1 }
     }
 }
 
 impl SelectorSwitch {
+    fn position_count(&self) -> usize {
+        self.list().len()
+    }
+
     fn list(&self) -> Vec<&str> {
         self.positions.split(';').map(str::trim).filter(|s| !s.is_empty()).collect()
+    }
+
+    /// O centro e o tamanho da manopla em `r`, e o ângulo de cada posição (num arco de 90° em
+    /// cima): a mesma conta da pintura e do clique.
+    fn geometry(r: RectF, n: usize) -> (PointF, f32, impl Fn(usize) -> f32) {
+        let side = (r.width.min(r.height) * 0.62).max(10.0);
+        let c = PointF::new(r.x + r.width / 2.0, r.y + r.height * 0.6);
+        (c, side, move |i: usize| -> f32 { if n <= 1 { -90.0 } else { -135.0 + 90.0 * i as f32 / (n - 1) as f32 } })
+    }
+
+    /// Vai para a posição `i` (dentro da lista), com `on_change` se mudou.
+    fn go(&mut self, ctx: &mut EventCtx<'_>, i: i64) {
+        let n = self.list().len() as i64;
+        if n == 0 {
+            return;
+        }
+        let i = i.clamp(0, n - 1);
+        if i != self.item_index {
+            self.item_index = i;
+            ctx.fire("on_change", EventArgs::Value(aylis_core::PropValue::Int(i)));
+            ctx.repaint();
+        }
+    }
+
+    /// A próxima posição, voltando à primeira depois da última.
+    fn advance(&mut self, ctx: &mut EventCtx<'_>) {
+        let n = self.list().len() as i64;
+        if n > 0 {
+            self.go(ctx, (self.item_index.clamp(0, n - 1) + 1).rem_euclid(n));
+        }
     }
 }
 
@@ -977,7 +1089,7 @@ impl Component for SelectorSwitch {
 
     properties! {
         positions: String as List => "Data",
-        item_index: i64 => "Data";
+        item_index: i64 [index(position_count)] => "Data";
         events: on_change: i64
     }
 
@@ -985,10 +1097,7 @@ impl Component for SelectorSwitch {
         let r = ctx.rect;
         let list = self.list();
         let n = list.len().max(1);
-        let side = (r.width.min(r.height) * 0.62).max(10.0);
-        let c = PointF::new(r.x + r.width / 2.0, r.y + r.height * 0.6);
-        // As posições num arco de 90° em cima.
-        let angle = |i: usize| -> f32 { if n == 1 { -90.0 } else { -135.0 + 90.0 * i as f32 / (n - 1) as f32 } };
+        let (c, side, angle) = Self::geometry(r, n);
         for (i, label) in list.iter().enumerate() {
             let a = angle(i).to_radians();
             let p = PointF::new(c.x + a.cos() * side * 0.78, c.y + a.sin() * side * 0.78);
@@ -996,19 +1105,42 @@ impl Component for SelectorSwitch {
         }
         let knob = RectF::new(c.x - side / 2.0, c.y - side / 2.0, side, side);
         canvas.fill_ellipse(knob, &Brush::Solid(Color::rgb(40, 40, 44)));
-        let a = angle(self.item_index.clamp(0, n as i64 - 1) as usize);
+        let a = angle(self.item_index.clamp(0, (n as i64 - 1).max(0)) as usize);
         canvas.save();
         canvas.translate(c.x, c.y);
         canvas.rotate(a + 90.0);
         canvas.fill_rect(RectF::new(-side * 0.1, -side * 0.48, side * 0.2, side * 0.96), side * 0.08, &Brush::Solid(Color::rgb(230, 230, 230)));
         canvas.restore();
+        focus_ring(canvas, ctx);
     }
 
+    /// Fora da manopla, vai para a posição mais perto do clique (pelo ângulo); na manopla (ou
+    /// pelo código, `ui.click`), passa para a próxima.
     fn click(&mut self, ctx: &mut EventCtx<'_>) {
-        let n = self.list().len().max(1) as i64;
-        self.item_index = (self.item_index + 1).rem_euclid(n);
-        ctx.fire("on_change", EventArgs::Value(aylis_core::PropValue::Int(self.item_index)));
-        ctx.repaint();
+        let n = self.list().len();
+        let at = ctx.ui.click_pointer().map(|p| p.position);
+        let r = RectF::from_size(self.base.bounds().size());
+        let (c, side, angle) = Self::geometry(r, n.max(1));
+        match at {
+            Some(p) if n > 1 && ((p.x - c.x).powi(2) + (p.y - c.y).powi(2)).sqrt() > side / 2.0 => {
+                let a = (p.y - c.y).atan2(p.x - c.x).to_degrees();
+                let nearest = (0..n).min_by(|&i, &j| (angle(i) - a).abs().total_cmp(&(angle(j) - a).abs())).unwrap_or(0);
+                self.go(ctx, nearest as i64);
+            }
+            _ => self.advance(ctx),
+        }
+    }
+
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        match event.key {
+            Key::Left | Key::Down => self.go(ctx, self.item_index - 1),
+            Key::Right | Key::Up => self.go(ctx, self.item_index + 1),
+            Key::Home => self.go(ctx, 0),
+            Key::End => self.go(ctx, i64::MAX),
+            _ if activates(event) => self.advance(ctx),
+            _ => return,
+        }
+        ctx.set_handled();
     }
 }
 
@@ -1026,8 +1158,9 @@ pub struct PushButton {
 }
 
 /// Botoeira: botões de painel lado a lado (`buttons`: `[{"text": "Liga", "color": "green"},
-/// {"text": "Desliga", "color": "red"}]`); o clique num deles dispara `on_click` com o texto
-/// dele (e o `item_index` fica com o índice).
+/// {"text": "Desliga", "color": "red"}]`); o clique num deles (apertar e soltar em cima dele,
+/// com o botão principal) dispara `on_click` com o texto dele, e o `item_index` fica com o
+/// índice. Pelo teclado, as setas escolhem o botão e Espaço/Enter aperta.
 pub struct PushButtons {
     pub base: ControlBase,
     /// Os botões, em JSON ([`PUSH_BUTTON`]): o texto e a cor de cada um (pelo nome de painel
@@ -1037,17 +1170,23 @@ pub struct PushButtons {
     pub item_index: i64,
     /// Os botões lidos, pelo texto de `buttons` (refeitos só quando ele muda).
     read: std::cell::RefCell<(String, Vec<PushButton>)>,
+    /// O botão apertado: só ele dispara ao soltar.
+    pressed: Cell<Option<usize>>,
+    /// O botão com o foco do teclado.
+    focus: Cell<usize>,
 }
 
 impl Default for PushButtons {
     fn default() -> Self {
         let mut base = ControlBase::new(170.0, 80.0);
-        base.set_cursor(CursorShape::Pointer);
+        base.set_can_focus(true).set_cursor(CursorShape::Pointer);
         Self {
             base,
             buttons: r#"[{"text":"Liga","color":"green"},{"text":"Desliga","color":"red"}]"#.into(),
             item_index: -1,
             read: std::cell::RefCell::default(),
+            pressed: Cell::new(None),
+            focus: Cell::new(0),
         }
     }
 }
@@ -1080,6 +1219,23 @@ impl PushButtons {
         let w = r.width / n.max(1) as f32;
         RectF::new(r.x + w * i as f32, r.y, w, r.height)
     }
+
+    /// O botão no ponto `p` (coordenadas do controle).
+    fn slot_at(&self, p: PointF) -> Option<usize> {
+        let r = RectF::from_size(self.base.bounds().size());
+        let n = self.list().len();
+        (0..n).find(|&i| self.slot(r, i, n).contains(p))
+    }
+
+    /// Aperta o botão `i`: acende e dispara `on_click` com o texto dele.
+    fn press(&mut self, ctx: &mut EventCtx<'_>, i: usize) {
+        let list = self.list();
+        let Some(b) = list.get(i) else { return };
+        self.item_index = i as i64;
+        self.focus.set(i);
+        ctx.fire("on_click", EventArgs::Text(b.text.clone()));
+        ctx.repaint();
+    }
 }
 
 impl Component for PushButtons {
@@ -1088,7 +1244,7 @@ impl Component for PushButtons {
 
     properties! {
         buttons: String as RecordList(&PUSH_BUTTON) => "Data",
-        item_index: i64 => "Data";
+        item_index: i64 [min(-1.0)] => "Data";
         events: on_click: String
     }
 
@@ -1112,17 +1268,50 @@ impl Component for PushButtons {
             // O texto do painel: branco, ou o `text_color` próprio.
             t.color = ctx.colors.text.unwrap_or(Color::WHITE);
             canvas.draw_text(label, RectF::new(s.x, s.bottom() - 16.0, s.width, 14.0), &t);
+            if ctx.state.focused && self.focus.get() == i {
+                canvas.stroke_ellipse(ring.inflate(3.0), &Stroke::new(ctx.theme.color("primary"), 2.0));
+            }
         }
     }
 
-    fn pointer_down(&mut self, ctx: &mut EventCtx<'_>, event: &aylis_core::PointerEvent) {
-        let r = ctx.ui.control(ctx.id).map_or(RectF::default(), |c| RectF::from_size(c.bounds().size()));
-        let list = self.list();
-        if let Some(i) = (0..list.len()).find(|&i| self.slot(r, i, list.len()).contains(event.position)) {
-            self.item_index = i as i64;
-            ctx.fire("on_click", EventArgs::Text(list[i].text.clone()));
-            ctx.repaint();
+    // O ponto do aperto, para conferir ao soltar. Durante o evento o componente está fora do
+    // `Ui`: o tamanho vem do próprio `base`.
+    fn pointer_down(&mut self, _ctx: &mut EventCtx<'_>, event: &aylis_core::PointerEvent) {
+        if event.button == aylis_core::PointerButton::Primary {
+            self.pressed.set(self.slot_at(event.position));
         }
+    }
+
+    fn pointer_cancel(&mut self, _ctx: &mut EventCtx<'_>) {
+        self.pressed.set(None);
+    }
+
+    /// O clique (o núcleo chama depois de soltar em cima, com o botão principal): dispara o
+    /// botão apertado, se soltou nele. Pelo código (`ui.click`), o do `item_index`.
+    fn click(&mut self, ctx: &mut EventCtx<'_>) {
+        let target = match ctx.ui.click_pointer() {
+            Some(p) => self.slot_at(p.position).filter(|&i| self.pressed.take() == Some(i)),
+            None => usize::try_from(self.item_index).ok(),
+        };
+        if let Some(i) = target {
+            self.press(ctx, i);
+        }
+    }
+
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        let n = self.list().len();
+        if n == 0 {
+            return;
+        }
+        let f = self.focus.get().min(n - 1);
+        match event.key {
+            Key::Left | Key::Up => self.focus.set(f.saturating_sub(1)),
+            Key::Right | Key::Down => self.focus.set((f + 1).min(n - 1)),
+            _ if activates(event) => self.press(ctx, f),
+            _ => return,
+        }
+        ctx.repaint();
+        ctx.set_handled();
     }
 }
 
@@ -1170,7 +1359,9 @@ fn connection_of(from: Option<ComponentId>, from_port: Port, to: Option<Componen
 fn local_route(ctx: &PaintCtx<'_>, c: Option<Connection>) -> Option<Vec<PointF>> {
     let c = c?;
     let ui: &Ui = ctx.ui;
-    let (a, b, me) = (ui.control(c.from)?.bounds(), ui.control(c.to)?.bounds(), ui.control(ctx.id)?.bounds());
+    // As pontas no sistema dos irmãos do conector (podem estar noutro contêiner).
+    let parent = ui.parent(ctx.id)?;
+    let (a, b, me) = (ui.rect_in(c.from, parent)?, ui.rect_in(c.to, parent)?, ui.control(ctx.id)?.bounds());
     Some(c.route(a, b).into_iter().map(|p| PointF::new(p.x - me.x + ctx.rect.x, p.y - me.y + ctx.rect.y)).collect())
 }
 
@@ -1293,17 +1484,17 @@ pub struct Wire {
     pub to: Option<ComponentId>,
     /// O lado do componente de destino onde o fio se prende.
     pub to_port: Port,
-    /// Energizado: o fio fica laranja, no lugar da `color`.
+    /// Energizado: o fio fica na cor de aviso do tema (`warning`), no lugar da `color`.
     pub energized: bool,
-    /// A cor do fio desenergizado.
-    pub color: Color,
+    /// A cor do fio desenergizado; vazio: a do texto do tema (visível no claro e no escuro).
+    pub color: Option<Color>,
 }
 
 impl Default for Wire {
     fn default() -> Self {
         let mut base = ControlBase::new(120.0, 30.0);
         base.set_hit_test(false);
-        Self { base, from: None, from_port: Port::Right, to: None, to_port: Port::Left, energized: false, color: Color::rgb(60, 60, 60) }
+        Self { base, from: None, from_port: Port::Right, to: None, to_port: Port::Left, energized: false, color: None }
     }
 }
 
@@ -1317,7 +1508,7 @@ impl Component for Wire {
         to: Option<ComponentId> => "Behavior",
         to_port: Port => "Behavior",
         energized: bool => "Data",
-        color: Color => "Appearance",
+        color: Option<Color> => "Appearance",
     }
 
     fn platform_hooks(&self) -> Option<&dyn aylis_core::PlatformHooks> {
@@ -1340,7 +1531,7 @@ impl Component for Wire {
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
         let r = ctx.rect;
         let points = local_route(ctx, aylis_core::PlatformHooks::connection(self)).unwrap_or_else(|| vec![PointF::new(r.x + 2.0, r.y + r.height / 2.0), PointF::new(r.right() - 2.0, r.y + r.height / 2.0)]);
-        let color = if self.energized { Color::rgb(230, 120, 20) } else { self.color };
+        let color = if self.energized { ctx.theme.color("warning") } else { self.color.unwrap_or_else(|| ctx.theme.color("text")) };
         let mut s = Stroke::new(color, 2.0);
         s.join = aylis_core::LineJoin::Round;
         canvas.stroke_path(&polyline(&points), &s);

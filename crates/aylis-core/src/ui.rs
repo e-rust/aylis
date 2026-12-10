@@ -724,7 +724,18 @@ impl Ui {
         if self.class_name(id) == Some(crate::intercept::INTERCEPTOR_CLASS) {
             self.interceptors.forget();
         }
+        if let Some(p) = parent {
+            self.children_changed(p, "child_added");
+        }
         Ok(id)
+    }
+
+    /// Avisa `parent` que um filho entrou ou saiu, se ele acompanha
+    /// ([`LayoutHooks::tracks_children`](crate::LayoutHooks::tracks_children)).
+    fn children_changed(&mut self, parent: ComponentId, what: &str) {
+        if self.component(parent).and_then(|c| c.layout_hooks()).is_some_and(|h| h.tracks_children()) {
+            self.with_component(parent, |c, ctx| c.property_changed(ctx, what));
+        }
     }
 
     /// Cria pelo nome de uma classe registrada.
@@ -822,6 +833,13 @@ impl Ui {
         let named = doomed.iter().any(|&d| self.name(d).is_some_and(|n| !n.is_empty()));
         // Os nomes que saem de cada escopo (lidos antes de soltar a subárvore).
         let leaving: Vec<(Option<ComponentId>, Vec<(ComponentId, String)>)> = if named { tops.iter().map(|&t| (self.name_scope_of(t), self.names_with(t))).collect() } else { Vec::new() };
+        // Os pais que ficam (avisados no fim, `children_changed`).
+        let mut parents: Vec<ComponentId> = Vec::new();
+        for &t in &tops {
+            if let Some(p) = self.parent(t).filter(|p| !gone(p) && !parents.contains(p)) {
+                parents.push(p);
+            }
+        }
         for &id in &tops {
             self.detach(id);
         }
@@ -883,11 +901,22 @@ impl Ui {
             }
         }
         // Quem só vive com um dos liberados (a lista aberta de um ComboBox) vai junto.
-        let dependents: Vec<ComponentId> = self
+        let mut dependents: Vec<ComponentId> = self
             .components()
             .filter(|&c| self.component(c).and_then(|c| c.popup()).and_then(|p| p.dies_with()).is_some_and(|o| gone(&o)))
             .collect();
+        // E as camadas do serviço de popup cujo dono saiu.
+        for p in self.popups_dying_with(&gone) {
+            if !dependents.contains(&p) {
+                dependents.push(p);
+            }
+        }
         self.free_many(&dependents);
+        for p in parents {
+            if self.contains(p) {
+                self.children_changed(p, "child_freed");
+            }
+        }
         if !freed_forms.is_empty() {
             if let Some(hook) = self.busy.freed_hook.clone() {
                 hook(self, &freed_forms);
@@ -1340,6 +1369,7 @@ impl Ui {
     }
 
     pub fn get_mut<T: Component>(&mut self, id: ComponentId) -> Option<&mut T> {
+        self.timer_touched(id);
         self.invalidate_form(id);
         self.request_repaint();
         self.forget_references();
@@ -1478,6 +1508,18 @@ impl Ui {
             parent = self.parent(p);
         }
         Some(rect)
+    }
+
+    /// O retângulo de `id` nas coordenadas dos filhos de `container` (o sistema em que os
+    /// irmãos dele se posicionam): o próprio `bounds` quando `id` é filho dele, senão pelas
+    /// posições no form. É o que liga um conector (cano, fio) a um componente que está noutro
+    /// contêiner.
+    pub fn rect_in(&self, id: ComponentId, container: ComponentId) -> Option<RectF> {
+        if self.parent(id) == Some(container) {
+            return self.cb(id).map(|cb| cb.bounds);
+        }
+        let (target, origin) = (self.absolute_rect(id)?, self.absolute_rect(container)?);
+        Some(target.offset(-origin.x, -origin.y))
     }
 
     // =====================================================================
@@ -2134,6 +2176,8 @@ impl Ui {
         if info.read_only {
             return Err(Error::ReadOnly(name.to_string()));
         }
+        // A faixa declarada: NaN e infinito recusados, o que passa de `min..max` cortado.
+        let value = info.limits.check(info.kind, value).map_err(|e| e.with_property(name))?;
         // O gatilho de uma animação mudou depois de criada: as listas são refeitas.
         if matches!(name, "trigger" | "enabled") && info.category == "Animation" {
             self.appear_waiting = None;
@@ -2159,6 +2203,13 @@ impl Ui {
                 let color = crate::palette::resolve_in(&HashMap::new(), &spec)
                     .ok_or_else(|| Error::invalid(format!("cor inválida '{spec}' (use #hex, #hex/NN ou um nome)")).with_property(name))?;
                 PropValue::Color(color)
+            }
+            // Uma lista de registros em JSON que não fecha (`[{"name": ...` sem o fim) é recusada:
+            // aceita, o componente lia uma lista vazia em silêncio (os cabeçalhos do
+            // `HttpClient` sumiam, auditoria sistema B11).
+            (PropKind::RecordList(_), PropValue::String(text)) if text.trim_start().starts_with('[') && serde_json::from_str::<serde_json::Value>(&text).is_err() => {
+                let problem = serde_json::from_str::<serde_json::Value>(&text).err().map(|e| e.to_string()).unwrap_or_default();
+                return Err(Error::invalid(format!("lista em JSON inválida: {problem}")).with_property(name));
             }
             (_, v) => v,
         };
@@ -2262,8 +2313,10 @@ impl Ui {
             self.forget_translation_source(id, name);
             self.sync_timer(id);
             let _ = self.with_component(id, |c, ctx| c.property_changed(ctx, name));
-            if name == "visible" {
-                self.drop_hidden_focus(id);
+            if name == "visible" || name == "enabled" {
+                self.drop_unusable_focus(id);
+                // A camada aberta por ele (ou por um de dentro) fecha.
+                self.close_popups_of_unusable(Some(id));
             }
             if let Some(old) = old_value {
                 self.fire_value_change(id, name, old);
@@ -2325,11 +2378,12 @@ impl Ui {
         }
     }
 
-    /// `id` sumiu: se o foco do teclado estava nele (ou dentro dele, como um campo de uma
-    /// tela que foi escondida), sai (com o `on_exit`), para a digitação não ir para um
-    /// controle que não está na tela.
-    fn drop_hidden_focus(&mut self, id: ComponentId) {
-        if self.cb(id).is_none_or(|cb| cb.visible()) {
+    /// `id` foi escondido ou desligado: se o foco do teclado estava nele (ou dentro dele, como
+    /// um campo de uma tela que foi escondida, ou de um painel desligado), vai para o próximo
+    /// focável, como nos sistemas de mesa e nos navegadores, para a digitação não ir para um controle que
+    /// não está na tela ou não aceita.
+    fn drop_unusable_focus(&mut self, id: ComponentId) {
+        if self.cb(id).is_none_or(|cb| cb.visible() && cb.enabled()) {
             return;
         }
         let root = self.root_of(id);
@@ -2337,7 +2391,7 @@ impl Ui {
         let mut current = Some(focused);
         while let Some(c) = current {
             if c == id {
-                self.clear_focus(root);
+                self.pass_focus_on(root, focused);
                 return;
             }
             current = self.parent(c);
@@ -2656,9 +2710,11 @@ impl Ui {
     /// com que botão, com que teclas modificadoras e se foi mouse, toque ou caneta. `None`
     /// quando o clique veio do teclado (Enter, Espaço, Alt+letra, o botão padrão do form), do
     /// código ([`Ui::click`]) ou fora do handler de um `on_click`. O argumento do `on_click`
-    /// continua o mesmo; o ponteiro se pergunta aqui.
+    /// continua o mesmo; o ponteiro se pergunta aqui. Dentro do `Component::click` de um
+    /// controle (o núcleo chama ao soltar em cima), é o ponteiro desse clique: o controle
+    /// distingue o clique do mouse do clique pelo código.
     pub fn click_pointer(&self) -> Option<crate::ClickPointer> {
-        self.click_pointer
+        self.click_pointer.or(self.click_source.map(|(_, pointer)| pointer))
     }
 
     /// Roda `f` com `pointer` como o ponteiro do clique (o evento adiado por um
@@ -2830,7 +2886,12 @@ impl Ui {
             return Ok(self.content_height(id, width).map_or(PropValue::Null, |h| PropValue::Float(f64::from(h))));
         }
         let args = self.component_args(id, method, args);
-        self.with_component(id, |c, ctx| c.invoke(ctx, method, &args)).unwrap_or_else(|| Err(Error::InvalidId.to_string()))
+        let result = self.with_component(id, |c, ctx| c.invoke(ctx, method, &args)).unwrap_or_else(|| Err(Error::InvalidId.to_string()));
+        // O método pode ter ligado, mudado ou recomeçado o timer (o `show` do Snackbar).
+        if self.contains(id) {
+            self.sync_timer(id);
+        }
+        result
     }
 
     /// Os argumentos que o método declara como componente ([`PropKind::Component`]) chegam
@@ -3010,6 +3071,14 @@ impl Ui {
             // O declarado: o tamanho que o layout deu à fonte é refeito na cópia, no lugar dela.
             if let Ok(value) = self.get_declared_prop(source, info.name) {
                 let _ = self.set_prop_quiet(id, info.name, value);
+            }
+        }
+        // O foco como o da fonte: o `can_focus` gravado acima marcaria como recusado pelo
+        // usuário o que a fonte só não pegava (a linha de uma lista feita de um painel com
+        // `interactive`, copiada dentro do evento da lista), e o clique nela não chegaria à lista.
+        if let Some((can_focus, declined)) = self.cb(source).map(|cb| (cb.can_focus(), cb.focus_declined())) {
+            if let Some(cb) = self.cb_mut(id) {
+                cb.copy_focus_from(can_focus, declined);
             }
         }
         for child in self.children(source).to_vec() {

@@ -166,6 +166,7 @@ impl FrmTimerProgress {
 | `precision` | Precisão | um de: `normal`, `high`, `exact` | Quanto o disparo pode atrasar: `normal` (o relógio do sistema, ~15,6 ms no Windows), `high` (~1 ms) ou `exact` (abaixo de 0,1 ms, gastando CPU no fim da espera). |
 | `background` | Fundo | lógico | Conta numa thread própria, sem depender do laço da tela estar livre; o `on_timer` continua chegando na tela. |
 | `one_shot` | Disparo único | lógico | Dispara uma vez e se desliga (`enabled` volta a `false`); ligar de novo conta outra vez. |
+| `run_hidden` | Rodar escondido | lógico | Continua disparando com o form fechado (um relógio de fundo, uma sincronização). Desligado (o padrão), o timer para quando o form fecha e volta a contar quando ele abre de novo. |
 
 ## Eventos
 

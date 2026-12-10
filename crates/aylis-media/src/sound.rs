@@ -158,7 +158,7 @@ impl Sound {
             None => return Err("não é um Sound".into()),
         };
         if file.is_empty() {
-            return Err("informe o arquivo (file)".into());
+            return Err(aylis_core::messages::t("informe o arquivo (file)"));
         }
         let bytes = match cached {
             Some(b) => b,
@@ -219,17 +219,17 @@ impl Component for Sound {
 
     properties! {
         file: String => "Behavior",
-        volume: f32 => "Behavior",
+        volume: f32 [min(0.0), max(2.0)] => "Behavior",
         output: String as RecordList(&crate::OUTPUT_SPEC_RECORD) => "Behavior",
-        polyphony: i64 => "Behavior",
-        rate: f32 => "Behavior";
+        polyphony: i64 [min(1.0), max(64.0), reject] => "Behavior",
+        rate: f32 [min(0.25), max(3.0)] => "Behavior";
         events: on_error: String;
         on_set: sync
     }
 
     fn methods(&self) -> &'static [MethodInfo] {
         const METHODS: &[MethodInfo] =
-            &[MethodInfo::new("play", &[], Some(PropKind::Bool)), MethodInfo::new("stop", &[], None), MethodInfo::new("is_playing", &[], Some(PropKind::Bool))];
+            &[MethodInfo::new("play", &[], None), MethodInfo::new("stop", &[], None), MethodInfo::new("is_playing", &[], Some(PropKind::Bool))];
         METHODS
     }
 
@@ -241,7 +241,8 @@ impl Component for Sound {
                 ctx.ui.poster().post(move |ui| {
                     let _ = Sound::play(ui, id);
                 });
-                Ok(PropValue::Bool(true))
+                // O `play` vai pela fila: o erro chega pelo `on_error`, não há o que devolver.
+                Ok(PropValue::Null)
             }
             "stop" => {
                 self.voices.clear();
@@ -372,18 +373,23 @@ impl AudioMixer {
 
     /// Começa a gravar a mistura (liga o mixer, se preciso).
     pub fn record(ui: &mut Ui, id: ComponentId) -> Result<(), String> {
-        if !ui.get::<AudioMixer>(id).is_some_and(|m| m.active) {
-            ui.set_prop(id, "active", true).map_err(|e| e.to_string())?;
+        // Desligado: liga já (o `set_prop` só religaria depois, pela fila, e a gravação não
+        // teria onde começar).
+        if ui.get::<AudioMixer>(id).is_some_and(|m| m.shared.is_none()) {
+            if let Some(m) = ui.get_mut::<AudioMixer>(id) {
+                m.active = true;
+            }
+            Self::restart(ui, id);
         }
-        let shared = ui.get::<AudioMixer>(id).and_then(|m| m.shared.clone()).ok_or("mixer desligado")?;
+        let shared = ui.get::<AudioMixer>(id).and_then(|m| m.shared.clone()).ok_or_else(|| aylis_core::messages::t("mixer desligado"))?;
         *shared.recording.lock().map_err(|e| e.to_string())? = Some(Vec::new());
         Ok(())
     }
 
     /// Para de gravar e salva o WAV (48 kHz, estéreo, 16 bits); devolve a duração (s).
     pub fn stop_recording(ui: &Ui, id: ComponentId, path: &Path) -> Result<f64, String> {
-        let shared = ui.get::<AudioMixer>(id).and_then(|m| m.shared.clone()).ok_or("mixer desligado")?;
-        let samples = shared.recording.lock().map_err(|e| e.to_string())?.take().ok_or("não estava gravando")?;
+        let shared = ui.get::<AudioMixer>(id).and_then(|m| m.shared.clone()).ok_or_else(|| aylis_core::messages::t("mixer desligado"))?;
+        let samples = shared.recording.lock().map_err(|e| e.to_string())?.take().ok_or_else(|| aylis_core::messages::t("não estava gravando"))?;
         write_wav(path, &samples, MIX_RATE, MIX_CHANNELS)?;
         Ok(samples.len() as f64 / (MIX_RATE as f64 * MIX_CHANNELS as f64))
     }
@@ -508,9 +514,18 @@ impl Component for AudioMixer {
         METHODS
     }
 
-    /// As outras linguagens (pelo protocolo). `record` precisa do mixer ligado (`active`).
-    fn invoke(&mut self, _: &mut EventCtx<'_>, method: &str, args: &[PropValue]) -> Result<PropValue, String> {
-        let shared = self.shared.clone().ok_or("mixer desligado")?;
+    /// As outras linguagens (pelo protocolo). `record` liga o mixer, se preciso.
+    fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[PropValue]) -> Result<PropValue, String> {
+        if method == "record" && self.shared.is_none() {
+            let id = ctx.id;
+            ctx.ui.poster().post_to(id, move |ui| {
+                if let Err(e) = AudioMixer::record(ui, id) {
+                    ui.fire(id, "on_error", &EventArgs::Text(e));
+                }
+            });
+            return Ok(PropValue::Bool(true));
+        }
+        let shared = self.shared.clone().ok_or_else(|| aylis_core::messages::t("mixer desligado"))?;
         match method {
             "record" => {
                 *shared.recording.lock().map_err(|e| e.to_string())? = Some(Vec::new());
@@ -518,7 +533,7 @@ impl Component for AudioMixer {
             }
             "stop_recording" => {
                 let path = args.first().and_then(|v| v.to_str().ok()).ok_or("informe o arquivo")?;
-                let samples = shared.recording.lock().map_err(|e| e.to_string())?.take().ok_or("não estava gravando")?;
+                let samples = shared.recording.lock().map_err(|e| e.to_string())?.take().ok_or_else(|| aylis_core::messages::t("não estava gravando"))?;
                 write_wav(Path::new(path), &samples, MIX_RATE, MIX_CHANNELS)?;
                 Ok(PropValue::Float(samples.len() as f64 / (MIX_RATE as f64 * MIX_CHANNELS as f64)))
             }

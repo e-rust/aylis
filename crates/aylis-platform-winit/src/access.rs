@@ -6,7 +6,7 @@
 //! `CellEditor` da grade é um campo de texto), o nome pelas propriedades de texto. Só é montada quando
 //! uma tecnologia assistiva pede (sem leitor de tela, nada é gasto).
 
-use accesskit::{Action, ActionData, ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler, Node, NodeId, Rect, Role, Toggled, TreeId, TreeInfo, TreeUpdate};
+use accesskit::{Action, ActionData, ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler, Live, Node, NodeId, Rect, Role, Toggled, TreeId, TreeInfo, TreeUpdate};
 use aylis_core::{ComponentId, Poster, PropValue, Ui};
 #[cfg(not(web))]
 use winit::event_loop::ActiveEventLoop;
@@ -229,14 +229,22 @@ fn perform(ui: &mut Ui, request: ActionRequest) {
 
 /// Papel pela classe (a primeira da cadeia que for conhecida).
 fn role(ui: &Ui, id: ComponentId) -> Role {
+    // Campo de senha (de qualquer classe): o papel diz ao sistema que o valor é segredo.
+    if aylis_core::secret::is_secret(ui, id) {
+        return Role::PasswordInput;
+    }
     let mut chain = Vec::new();
     if let Some(c) = ui.component(id) {
         c.class_chain(&mut chain);
     }
+    // O painel `interactive` é o "botão feito de painel": clica pelo teclado e pelo leitor.
+    if chain.first() == Some(&"Panel") && matches!(ui.get_prop(id, "interactive"), Ok(PropValue::Bool(true))) {
+        return Role::Button;
+    }
     for class in chain {
         let role = match class {
             "Form" => Role::Window,
-            "Button" => Role::Button,
+            "Button" | "SplitButton" | "Chip" => Role::Button,
             "Edit" | "NumberBox" | "DateEdit" | "TimeEdit" => Role::TextInput,
             "Memo" => Role::MultilineTextInput,
             "Label" => Role::Label,
@@ -247,10 +255,26 @@ fn role(ui: &Ui, id: ComponentId) -> Role {
             "ComboBox" => Role::ComboBox,
             "ListBox" => Role::ListBox,
             "ListView" => Role::List,
-            "MenuOverlay" => Role::Menu,
+            "MenuOverlay" | "TrayMenuList" => Role::Menu,
             "TreeView" => Role::Tree,
-            "TrackBar" => Role::Slider,
-            "ProgressBar" => Role::ProgressIndicator,
+            "TrackBar" | "Knob" | "Rating" | "RangeSlider" => Role::Slider,
+            "ProgressBar" | "ProgressCircle" => Role::ProgressIndicator,
+            "SegmentedControl" => Role::RadioGroup,
+            "ButtonGroup" | "ChipGroup" => Role::Group,
+            "Icon" => Role::Image,
+            // O grupo de opções (no modo rádio, uma escolha; nos outros, as caixas).
+            "OptionGroup" => Role::RadioGroup,
+            // Os industriais: os mostradores dizem o valor; os comandos são botões.
+            "Manometer" | "Thermometer" | "TankLevel" | "FlowMeter" | "Silo" => Role::Meter,
+            "EmergencyStop" | "Valve" | "Motor" | "Pump" | "Fan" | "PushButtons" | "SelectorSwitch" | "Uploader" => Role::Button,
+            // Os de texto e de entrada: o UpDown diz o valor e os limites; os campos de código,
+            // de atalho e de edição no lugar são campos de texto; a conversa é um registro que
+            // cresce; o Markdown é um documento.
+            "UpDown" => Role::SpinButton,
+            "OtpInput" | "HotkeyEdit" | "PopupEdit" => Role::TextInput,
+            "RichEditor" => Role::MultilineTextInput,
+            "ChatView" => Role::Log,
+            "Markdown" => Role::Document,
             "TabControl" => Role::TabList,
             "TabItem" => Role::TabPanel,
             "Image" => Role::Image,
@@ -260,6 +284,36 @@ fn role(ui: &Ui, id: ComponentId) -> Role {
             "GroupBox" | "Expander" | "Panel" | "Calendar" | "Chart" => Role::Group,
             "ScrollBox" => Role::ScrollView,
             "MainMenu" => Role::MenuBar,
+            "DateTimeEdit" => Role::TextInput,
+            "VirtualList" => Role::List,
+            "WheelPicker" | "CommandPalette" => Role::ListBox,
+            "ListHeader" => Role::Row,
+            "Pagination" => Role::Navigation,
+            "FileInput" => Role::Button,
+            // Os que se escolhem pelas partes desenhadas (os itens de `access_items`).
+            "TimePicker" | "EventCalendar" | "EmojiPicker" | "FileDropZone" => Role::Group,
+            // Os avisos e os visuais (auditoria visuais O11): os avisos são regiões ao vivo (o
+            // leitor anuncia o que aparece; veja `build`), os indicadores dizem o valor.
+            "Snackbar" | "ToastStack" => Role::Status,
+            "Banner" => Role::Alert,
+            "Badge" => Role::Label,
+            "Avatar" | "AvatarGroup" | "Svg" => Role::Image,
+            "ActivityIndicator" | "LoadingIndicator" | "SkeletonLoader" => Role::ProgressIndicator,
+            "Breadcrumb" | "Stepper" => Role::Navigation,
+            "Timeline" => Role::List,
+            "SpeedDial" => Role::Button,
+            "PageControl" | "AngleDial" => Role::Slider,
+            "TitleBar" => Role::TitleBar,
+            "Gauge" | "FpsMeter" | "ActivityRings" => Role::Meter,
+            "EmptyState" | "DirectionPad" | "Joystick" | "ShadowEditor" | "EasingEditor" | "TimingEditor" => Role::Group,
+            // A mídia (auditoria midia F3): as barras de tempo dizem a posição e a duração, o
+            // medidor o nível; o player e a câmera são vídeo; os desenhos, imagens.
+            "SeekBar" | "Waveform" => Role::Slider,
+            "LevelMeter" => Role::Meter,
+            "RecordButton" | "MediaCard" => Role::Button,
+            "ScreenLayout" | "CropBox" => Role::Group,
+            "VideoPlayer" | "CameraView" => Role::Video,
+            "FrameView" | "Lottie" | "AudioSpectrum" | "VideoScope" => Role::Image,
             _ => continue,
         };
         return role;
@@ -267,8 +321,9 @@ fn role(ui: &Ui, id: ComponentId) -> Role {
     Role::GenericContainer
 }
 
+/// O texto como pode sair da tela: o de um campo de senha vira `•` (veja `aylis_core::secret`).
 fn text_prop(ui: &Ui, id: ComponentId, name: &str) -> Option<String> {
-    match ui.get_prop(id, name) {
+    match aylis_core::secret::get_outside(ui, id, name) {
         Ok(PropValue::String(s)) if !s.is_empty() => Some(s),
         _ => None,
     }
@@ -296,23 +351,42 @@ fn build(ui: &Ui, id: ComponentId, scale: f64, out: &mut Vec<(NodeId, Node)>) {
         node.set_bounds(Rect { x0: x, y0: y, x1: x + r.width as f64 * scale, y1: y + r.height as f64 * scale });
     }
     // Nome: o texto que a pessoa vê (ou a dica do campo).
-    let label = ["caption", "text", "title", "placeholder"].iter().find_map(|p| text_prop(ui, id, p));
+    // O de um campo de senha não: só os `•` no valor.
+    let secret = role == Role::PasswordInput;
+    let label = ["caption", "text", "title", "placeholder", "display_name"].iter().filter(|p| !secret || **p != "text").find_map(|p| text_prop(ui, id, p));
     match role {
-        Role::TextInput | Role::MultilineTextInput => {
+        Role::TextInput | Role::MultilineTextInput | Role::PasswordInput => {
             // Vazio também: sem valor, a UI Automation não dá o `ValuePattern`, e o leitor de
             // tela não consegue escrever no campo.
-            node.set_value(text_prop(ui, id, "text").or_else(|| text_prop(ui, id, "date")).or_else(|| text_prop(ui, id, "time")).unwrap_or_default());
+            node.set_value(text_prop(ui, id, "text").or_else(|| text_prop(ui, id, "date")).or_else(|| text_prop(ui, id, "time")).or_else(|| text_prop(ui, id, "hotkey")).unwrap_or_default());
             if let Some(p) = text_prop(ui, id, "placeholder") {
                 node.set_label(p);
             }
             node.add_action(Action::SetValue);
         }
-        Role::Slider | Role::ProgressIndicator => {
-            if let Ok(PropValue::Float(v)) = ui.get_prop(id, "value") {
+        Role::Slider | Role::ProgressIndicator | Role::Meter | Role::SpinButton => {
+            // Os números podem ser inteiros (o `max` do Rating).
+            let number = |name: &str| match ui.get_prop(id, name) {
+                Ok(PropValue::Float(v)) => Some(v),
+                Ok(PropValue::Int(v)) => Some(v as f64),
+                _ => None,
+            };
+            // As barras de tempo (SeekBar, Waveform): a posição no lugar do valor, e a escala vai
+            // até a duração.
+            if let Some(v) = number("value").or_else(|| number("position")) {
                 node.set_numeric_value(v);
             }
-            if let (Ok(PropValue::Float(min)), Ok(PropValue::Float(max))) = (ui.get_prop(id, "min"), ui.get_prop(id, "max")) {
-                node.set_min_numeric_value(min);
+            if let (None, Some(duration)) = (number("max"), number("duration")) {
+                node.set_min_numeric_value(0.0);
+                node.set_max_numeric_value(duration);
+            }
+            // O intervalo (RangeSlider): as duas pontas no valor, em texto.
+            if let (Some(low), Some(high)) = (number("low"), number("high")) {
+                node.set_value(format!("{low} – {high}"));
+            }
+            // Sem `min` (o Rating), a escala começa no 0.
+            if let Some(max) = number("max") {
+                node.set_min_numeric_value(number("min").unwrap_or(0.0));
                 node.set_max_numeric_value(max);
             }
             if let Some(l) = label {
@@ -330,6 +404,13 @@ fn build(ui: &Ui, id: ComponentId, scale: f64, out: &mut Vec<(NodeId, Node)>) {
                 node.set_label(l);
             }
         }
+    }
+    // Os avisos (Snackbar, ToastStack, Banner) são regiões ao vivo: o leitor anuncia quando
+    // aparecem, sem tirar o foco do que a pessoa fazia.
+    match role {
+        Role::Status => node.set_live(Live::Polite),
+        Role::Alert => node.set_live(Live::Assertive),
+        _ => {}
     }
     // O nome dado para o leitor de tela vence o texto à vista (C29 do Tabernáculo).
     if let Some(name) = ui.control(id).map(|cb| cb.accessible_name()).filter(|n| !n.is_empty()) {
@@ -514,6 +595,47 @@ mod tests {
         assert!(node.supports_action(Action::SetValue));
     }
 
+    fn text_of(ui: &Ui, id: ComponentId) -> String {
+        ui.get_prop(id, "text").ok().and_then(|v| v.to_str().ok().map(str::to_string)).unwrap_or_default()
+    }
+
+    /// Campo de senha, de toda classe que se declara senha (o `Edit`, o `OtpInput`): o papel de
+    /// senha e só `•` no valor, nunca o texto (nem no nome, que o `OtpInput` tirava do `text`).
+    #[test]
+    fn the_password_never_reaches_the_tree() {
+        let mut ui = Ui::new();
+        aylis_controls::register(&mut ui);
+        let form = ui.add_root(Form::new("Login", 600.0, 400.0));
+        // Um de cada classe que se declara senha, com um segredo que ela aceite.
+        let classes: Vec<&'static str> = ui.registry().iter().map(|c| c.name).collect();
+        let mut secrets = Vec::new();
+        for class in classes {
+            let Ok(id) = ui.create(class, Some(form)) else { continue };
+            if ui.prop_info(id, "password").is_none() || ui.prop_info(id, "text").is_none() {
+                ui.free(id);
+                continue;
+            }
+            ui.set_prop(id, "password", true).unwrap();
+            let secret = ["Xk9segredo", "739146"].into_iter().find(|s| ui.set_prop(id, "text", *s).is_ok() && text_of(&ui, id) == *s).unwrap();
+            secrets.push((class, id, secret));
+        }
+        assert!(secrets.iter().any(|s| s.0 == "Edit") && secrets.iter().any(|s| s.0 == "OtpInput"));
+        let plain = ui.add(aylis_controls::Edit::new("visivel"), form);
+        ui.layout();
+        let update = tree(&ui, form, 1.0);
+        let node = |id| update.nodes.iter().find(|(n, _)| *n == node_id(id)).map(|(_, n)| n).unwrap();
+        let all = format!("{:?}", update.nodes);
+        for (class, id, secret) in secrets {
+            let n = node(id);
+            assert_eq!(n.role(), Role::PasswordInput, "{class}");
+            // O texto de agora (o `DateEdit` limpa a data inválida no layout).
+            assert_eq!(n.value(), Some("•".repeat(text_of(&ui, id).chars().count()).as_str()), "{class}");
+            assert!(!all.contains(secret), "{class}: a senha na árvore");
+        }
+        assert_eq!(node(plain).role(), Role::TextInput);
+        assert_eq!(node(plain).value(), Some("visivel"));
+    }
+
     /// Uma tela com `labels` rótulos (em painéis de 100) e um grid de `rows` registros.
     fn big_screen(labels: usize, rows: usize) -> (Ui, ComponentId, ComponentId) {
         use aylis_data::{ClientDataSet, DataSource, Field, FieldType, Value, data_set};
@@ -583,5 +705,138 @@ mod tests {
             rows.push(serde_json::json!({ "rotulos": labels, "registros_no_grid": records, "nos": nodes, "arvore_ms": ms }));
         }
         println!("AYLIS_ACCESS {}", serde_json::Value::Array(rows));
+    }
+
+    /// Os botões e as escolhas compactas dizem ao leitor de tela o que são e o valor (a auditoria
+    /// de 10/12, botões e escolhas): o SplitButton e o Chip são botões, o Rating e o RangeSlider
+    /// deslizantes com o valor, o ProgressCircle um progresso, o Icon uma imagem e o painel
+    /// `interactive` um botão.
+    #[test]
+    fn choice_controls_have_roles_and_values() {
+        let mut ui = Ui::new();
+        aylis_controls::register(&mut ui);
+        let form = ui.add_root(Form::new("Escolhas", 600.0, 400.0));
+        let make = |ui: &mut Ui, class: &str| ui.create(class, Some(form)).unwrap();
+        let split = make(&mut ui, "SplitButton");
+        let chip = make(&mut ui, "Chip");
+        let rating = make(&mut ui, "Rating");
+        let range = make(&mut ui, "RangeSlider");
+        let circle = make(&mut ui, "ProgressCircle");
+        let segmented = make(&mut ui, "SegmentedControl");
+        let group = make(&mut ui, "ButtonGroup");
+        let chips = make(&mut ui, "ChipGroup");
+        let icon = make(&mut ui, "Icon");
+        let panel = make(&mut ui, "Panel");
+        ui.set_prop(panel, "interactive", true).unwrap();
+        ui.layout();
+
+        let update = tree(&ui, form, 1.0);
+        let node = |id: ComponentId| update.nodes.iter().find(|(n, _)| *n == node_id(id)).map(|(_, node)| node).unwrap();
+        for (id, role) in [
+            (split, Role::Button),
+            (chip, Role::Button),
+            (rating, Role::Slider),
+            (range, Role::Slider),
+            (circle, Role::ProgressIndicator),
+            (segmented, Role::RadioGroup),
+            (group, Role::Group),
+            (chips, Role::Group),
+            (icon, Role::Image),
+            (panel, Role::Button),
+        ] {
+            assert_eq!(node(id).role(), role, "{:?}", ui.class_name(id));
+        }
+        assert_eq!((node(rating).numeric_value(), node(rating).max_numeric_value()), (Some(3.0), Some(5.0)));
+        assert_eq!(node(range).value(), Some("20 – 80"));
+        assert_eq!(node(circle).numeric_value(), Some(65.0));
+    }
+
+    /// Os de texto e de entrada têm papel (e não o contêiner genérico): o UpDown com o valor e
+    /// os limites, o HotkeyEdit com o atalho no valor, a conversa e o documento.
+    #[test]
+    fn text_entry_controls_have_roles() {
+        let mut ui = Ui::new();
+        aylis_controls::register(&mut ui);
+        let form = ui.add_root(Form::new("Texto", 600.0, 400.0));
+        let make = |ui: &mut Ui, class: &str| ui.create(class, Some(form)).unwrap();
+        let updown = make(&mut ui, "UpDown");
+        ui.set_prop(updown, "value", 3.0).unwrap();
+        let otp = make(&mut ui, "OtpInput");
+        let hotkey = make(&mut ui, "HotkeyEdit");
+        ui.set_prop(hotkey, "hotkey", "Ctrl+S").unwrap();
+        let popup_edit = make(&mut ui, "PopupEdit");
+        let rich = make(&mut ui, "RichEditor");
+        let chat = make(&mut ui, "ChatView");
+        ui.layout();
+
+        let update = tree(&ui, form, 1.0);
+        let node = |id: ComponentId| update.nodes.iter().find(|(n, _)| *n == node_id(id)).map(|(_, node)| node).unwrap();
+        for (id, role) in [
+            (updown, Role::SpinButton),
+            (otp, Role::TextInput),
+            (hotkey, Role::TextInput),
+            (popup_edit, Role::TextInput),
+            (rich, Role::MultilineTextInput),
+            (chat, Role::Log),
+        ] {
+            assert_eq!(node(id).role(), role, "{:?}", ui.class_name(id));
+        }
+        assert_eq!((node(updown).numeric_value(), node(updown).min_numeric_value(), node(updown).max_numeric_value()), (Some(3.0), Some(0.0), Some(10.0)));
+        assert_eq!(node(hotkey).value(), Some("Ctrl+S"));
+    }
+
+    /// Os avisos e os visuais do lote visuais-feedback têm papel (antes, todos eram o contêiner
+    /// genérico), e os avisos são regiões ao vivo: o leitor anuncia o que aparece.
+    #[test]
+    fn notices_and_visuals_have_roles_and_live_regions() {
+        let mut ui = Ui::new();
+        aylis_controls::register(&mut ui);
+        let form = ui.add_root(Form::new("Avisos", 800.0, 600.0));
+        let classes = [
+            ("Snackbar", Role::Status),
+            ("ToastStack", Role::Status),
+            ("Banner", Role::Alert),
+            ("Badge", Role::Label),
+            ("Avatar", Role::Image),
+            ("AvatarGroup", Role::Image),
+            ("ActivityIndicator", Role::ProgressIndicator),
+            ("Breadcrumb", Role::Navigation),
+            ("Stepper", Role::Navigation),
+            ("Timeline", Role::List),
+            ("SpeedDial", Role::Button),
+            ("PageControl", Role::Slider),
+            ("TitleBar", Role::TitleBar),
+            ("Gauge", Role::Meter),
+            ("AngleDial", Role::Slider),
+            ("EmptyState", Role::Group),
+            ("DirectionPad", Role::Group),
+            ("Joystick", Role::Group),
+            ("TimingEditor", Role::Group),
+            ("SeekBar", Role::Slider),
+            ("Waveform", Role::Slider),
+            ("LevelMeter", Role::Meter),
+            ("RecordButton", Role::Button),
+            ("MediaCard", Role::Button),
+            ("ScreenLayout", Role::Group),
+            ("CropBox", Role::Group),
+            ("FrameView", Role::Image),
+        ];
+        let ids: Vec<(ComponentId, Role)> = classes.iter().map(|(class, role)| (ui.create(class, Some(form)).unwrap(), *role)).collect();
+        ui.layout();
+        let update = tree(&ui, form, 1.0);
+        let node = |id: ComponentId| update.nodes.iter().find(|(n, _)| *n == node_id(id)).map(|(_, node)| node).unwrap();
+        for (id, role) in &ids {
+            assert_eq!(node(*id).role(), *role, "{:?}", ui.class_name(*id));
+        }
+        assert_eq!(node(ids[0].0).live(), Some(Live::Polite), "o Snackbar é região ao vivo");
+        assert_eq!(node(ids[2].0).live(), Some(Live::Assertive), "o Banner é alerta");
+        assert_eq!(node(ids[2].0).label(), Some("Aviso"), "o Banner tem o título como nome");
+        // A barra de tempo diz a posição e a duração (o leitor fala "75 de 240").
+        let seek = ids.iter().find(|(id, _)| ui.class_name(*id) == Some("SeekBar")).unwrap().0;
+        ui.set_prop(seek, "duration", 240.0).unwrap();
+        ui.set_prop(seek, "position", 75.0).unwrap();
+        let update = tree(&ui, form, 1.0);
+        let seek_node = update.nodes.iter().find(|(n, _)| *n == node_id(seek)).map(|(_, node)| node).unwrap();
+        assert_eq!((seek_node.numeric_value(), seek_node.min_numeric_value(), seek_node.max_numeric_value()), (Some(75.0), Some(0.0), Some(240.0)));
     }
 }

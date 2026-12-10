@@ -2,7 +2,7 @@
 
 ![Watchlist](img/Watchlist.png)
 
-Lista de ativos: ativo, último preço e variação; a célula pisca verde na alta e vermelha na baixa a cada `Watchlist::update`. Clique: `on_select` com o ativo.
+Lista de ativos: ativo, último preço e variação; a célula pisca verde na alta e vermelha na baixa a cada `update` (o método, em qualquer linguagem; o ativo novo entra no `symbols`). Clique, ou as setas com o foco: `on_select` com o ativo. A roda rola.
 
 **Paleta:** Trader · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
@@ -44,3 +44,15 @@ impl FrmPrincipal {
     }
 }
 ```
+
+## Mais sobre o Watchlist
+
+### Os preços pelo backend
+
+O método `update` (`symbol`, `last`, `change_pct`) muda o preço de um ativo, em qualquer
+linguagem. Um ativo que não estava na lista entra nela e no `symbols`.
+
+### Rolar e teclado
+
+A roda rola a lista. Com o foco, ↑, ↓, PgUp, PgDn, Home e End escolhem o ativo e disparam o
+`on_select`.
