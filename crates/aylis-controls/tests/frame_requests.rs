@@ -173,3 +173,42 @@ fn nine_hundred_mouse_moves_over_the_background_ask_no_frame() {
     let frame = ui.take_frame(form);
     assert!(frame.is_empty(), "o mouse no fundo marcou algo: {frame:?}");
 }
+
+/// Uma janela parada não pinta pelo que acontece nas outras (11/12: com a parede de vídeo e
+/// um cadastro abertos, o cadastro parado pintava inteiro a cada `set_timeout`, `get_mut` ou
+/// pintura que vazava na outra janela).
+#[test]
+fn what_happens_in_one_window_does_not_repaint_the_others() {
+    let (mut ui, a, b, moving) = two_windows();
+    // Agendar não muda o desenho de ninguém.
+    ui.set_timeout(1000, |_| {});
+    assert!(ui.forms_to_paint(&[a, b]).is_empty(), "o set_timeout pediu quadro: {:?}", ui.forms_to_paint(&[a, b]));
+    assert!(ui.take_frame(b).is_empty(), "o set_timeout repintou a janela parada");
+    // Mexer num controle por fora repinta só a janela dele.
+    ui.get_mut::<Label>(moving).unwrap().text = "mudou".into();
+    assert_eq!(ui.forms_to_paint(&[a, b]), vec![a], "o get_mut pediu a outra janela");
+    assert_eq!(ui.take_frame(a), FrameDamage::Whole);
+    assert!(ui.take_frame(b).is_empty(), "o get_mut repintou a janela parada");
+    let _ = ui.component_mut(moving);
+    assert_eq!(ui.forms_to_paint(&[a, b]), vec![a], "o component_mut pediu a outra janela");
+    let _ = ui.take_frame(a);
+    assert!(ui.take_frame(b).is_empty());
+    // O pedido de repintura de uma janela só.
+    ui.repaint_window(moving);
+    assert_eq!(ui.forms_to_paint(&[a, b]), vec![a]);
+    let _ = ui.take_frame(a);
+    assert!(ui.take_frame(b).is_empty());
+    // O `request_repaint`, sem dizer onde, continua valendo para todas.
+    ui.request_repaint();
+    assert_eq!(ui.forms_to_paint(&[a, b]), vec![a, b]);
+}
+
+/// O `set_timeout` não pede quadro, mas o laço acorda na hora dele (o `next_wake`).
+#[test]
+fn a_timeout_wakes_the_loop_without_a_frame() {
+    let (mut ui, a, b, _) = two_windows();
+    ui.set_timeout(250, |_| {});
+    let wake = ui.next_wake().expect("o laço acorda pelo timeout");
+    assert!((wake - 0.25).abs() < 1e-6, "acorda na hora do timeout: {wake}");
+    assert!(ui.forms_to_paint(&[a, b]).is_empty());
+}

@@ -259,8 +259,9 @@ impl Ui {
     pub fn set_timeout(&mut self, ms: u64, job: impl FnOnce(&mut Ui) + 'static) -> u64 {
         self.next_timeout += 1;
         let id = self.next_timeout;
+        // Sem pedir quadro: agendar não muda o desenho, e o laço acorda na hora pelo
+        // `next_wake` (antes, cada `set_timeout` repintava todas as janelas inteiras).
         self.timeouts.push(Timeout { id, due: self.time + ms as f64 / 1000.0, job: Box::new(job) });
-        self.request_repaint();
         id
     }
 
@@ -468,17 +469,18 @@ impl Ui {
     fn check_hints(&mut self) -> bool {
         let now = self.time;
         let delay = self.hint_delay();
-        let mut any = false;
-        for state in self.input.values_mut() {
+        let mut opened = Vec::new();
+        for (&root, state) in self.input.iter_mut() {
             if let Some(h) = state.hint.as_mut().filter(|h| !h.shown && now >= h.since + delay) {
                 h.shown = true;
-                any = true;
+                opened.push(root);
             }
         }
-        if any {
-            self.request_repaint();
+        // Só a janela da dica que abriu.
+        for &root in &opened {
+            self.repaint_form(root);
         }
-        any
+        !opened.is_empty()
     }
 
     /// Próximo horário de um timer ou de um toque longo.
@@ -527,7 +529,7 @@ impl Ui {
             if self.contains(target) && self.open_context_menu(target, position, true) {
                 self.mark_press_menu(root, target);
             }
-            self.request_repaint();
+            self.repaint_form(root);
         }
         any
     }

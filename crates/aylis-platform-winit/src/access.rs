@@ -197,7 +197,7 @@ fn perform(ui: &mut Ui, request: ActionRequest) {
         };
         if let Some(action) = action.filter(|_| ui.contains(owner)) {
             ui.access_action(owner, index, action);
-            ui.request_repaint();
+            ui.repaint_window(owner);
         }
         return;
     }
@@ -224,7 +224,10 @@ fn perform(ui: &mut Ui, request: ActionRequest) {
         },
         _ => {}
     }
-    ui.request_repaint();
+    // Só a janela do controle (antes, todas as abertas).
+    if ui.contains(id) {
+        ui.repaint_window(id);
+    }
 }
 
 /// Papel pela classe (a primeira da cadeia que for conhecida).

@@ -61,6 +61,16 @@ impl Ui {
         self.repaint_requested = true;
         let root = self.root_of(id);
         self.painted_epoch.remove(&root);
+        // Marcado: o form que não é janela (o designer da IDE, pintado dentro de outra) ainda
+        // pede o quadro de todas, como antes.
+        push_recent(&mut self.frame_ids.borrow_mut(), root);
+    }
+
+    /// Repinta inteira só a janela do form de `id` (o controle ou o próprio form), sem
+    /// saber o que mudou nele. As outras janelas abertas ficam como estão: o
+    /// [`Ui::request_repaint`] repinta todas. Para só um controle, [`Ui::damage`].
+    pub fn repaint_window(&mut self, id: ComponentId) {
+        self.repaint_form(id);
     }
 
     /// O desenho de dentro de `id` (o próprio, ou o de um descendente) mudou: a camada

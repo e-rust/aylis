@@ -938,7 +938,6 @@ pub fn set_dialog_icon(ui: &mut Ui, dialog: ComponentId, icon: &str, color: Opti
         i.icon = icon.to_string();
         i.color = color;
     }
-    ui.request_repaint();
 }
 
 /// O pedaço da caixa (o ícone, o campo) do tipo `T`.

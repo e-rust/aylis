@@ -2587,3 +2587,31 @@ O que precisa de Mac, celular ou outro hardware está em
      `tabs_and_navigation::tab_control_changed_by_code_takes_the_focus_out_of_the_hidden_page`.
      *Esperado:* numa `FileDropZone` com um `Edit` dentro, digitar "a b" no `Edit` não abre o
      diálogo; com o mouse no "×" de um `Edit.search`, o halo aparece.
+355. **Uma janela parada não repinta pelo que acontece nas outras (0.22.2)** (11/12). Antes, o
+     `set_timeout`, o `get_mut`, o `component_mut`, o desenho que vazava numa pintura parcial, a
+     dica que abria, o toque longo, o `on_paint`, uma ação do leitor de tela e o painel de
+     memória do app com `dev` (um `set_timeout` de 1 s) pediam o `request_repaint`, que repinta
+     **todas** as janelas abertas, inteiras. Agora cada um repinta só a janela dele, e o
+     `set_timeout` não pede quadro: o laço acorda na hora pelo `next_wake`. Novo:
+     `Ui::repaint_window(id)`. O `request_repaint` continua repintando todas (o tema, o zoom, os
+     ícones), e a documentação dele agora diz isso.
+     Testes: `frame_requests::what_happens_in_one_window_does_not_repaint_the_others` e
+     `a_timeout_wakes_the_loop_without_a_frame`.
+     *Esperado:* um app com duas janelas, uma com vídeo e outra parada com uma tabela grande: no
+     profiler da IDE, a parada não pinta enquanto ninguém mexe nela (antes, um quadro 100% por
+     segundo, pelo painel de memória).
+356. **A revisão dos componentes, um por um** (11/12; `examples/RevisaoComponentes`). Um app para
+     conferir os 266 componentes: a lista à esquerda (pela aba da paleta, com ○ pendente, ✓
+     funcionou, ✗ problema e – pulado, o filtro e a busca), o texto do componente (para que serve,
+     os recursos e o comportamento esperado, de `assets/catalogo.json`), o componente de verdade no
+     palco com o conteúdo de exemplo da galeria (`aylis::samples`) e, à direita, as abas
+     Propriedades (mudar qualquer uma pelo nome), Métodos (chamar com argumentos em JSON) e Eventos
+     (o que o componente disparou, pelo `EventInterceptor`, com as contagens). "Funcionou" (F2),
+     "Não funcionou" (F3, pede a observação e grava junto o tema, as propriedades mudadas, os
+     últimos eventos e o esperado), "Pular" (F4) e "Recriar" (F5). Cada marcação vai na hora para
+     `%USERPROFILE%\.aylis\revisao-componentes.json` (`AYLIS_REVIEW_FILE` troca), e o app reabre no
+     primeiro pendente. Teste: `revisao::a_revisao_mostra_cada_componente_e_grava_as_marcacoes`
+     (põe as 266 classes no palco, uma depois da outra, e confere a gravação e a reabertura).
+     Rodar: `cargo run -p revisao_componentes` (ou abrir `RevisaoComponentes.aylisproj` na IDE e F9).
+     *Esperado:* marcar dois componentes, fechar e abrir de novo: volta no terceiro, com "2 de 266
+     revisados"; o JSON tem os dois.

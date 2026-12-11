@@ -540,8 +540,12 @@ pub mod dev_memory;
 /// sem nada na tela mudar).
 #[cfg(feature = "dev")]
 fn refresh_memory_panel(ui: &mut Ui) {
-    if ui.memory_panel_visible() {
-        ui.invalidate();
+    // Só a janela do painel (o primeiro form aberto): o `invalidate` refazia o layout e
+    // repintava inteiras todas as janelas abertas, a cada segundo.
+    if ui.memory_panel_visible()
+        && let Some(&form) = ui.open_forms().first()
+    {
+        ui.repaint_window(form);
     }
     ui.set_timeout(1000, refresh_memory_panel);
 }

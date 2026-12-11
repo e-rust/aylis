@@ -3,7 +3,7 @@
   "summary": {
     "targets": 479,
     "failed": 1,
-    "tests": 2791
+    "tests": 2793
   },
   "targets": {
     "abas/arrastar": {
@@ -446,7 +446,7 @@
     },
     "aylis-controls/frame_requests": {
       "status": "ok",
-      "passed": 4,
+      "passed": 6,
       "failed": 0,
       "ignored": 0
     },
@@ -1711,10 +1711,13 @@
       "ignored": 0
     },
     "aylis-ide/form_roundtrip": {
-      "status": "ok",
-      "passed": 1,
-      "failed": 0,
-      "ignored": 0
+      "status": "falhou",
+      "passed": 0,
+      "failed": 1,
+      "ignored": 0,
+      "failures": [
+        "opening_and_saving_an_example_form_changes_nothing"
+      ]
     },
     "aylis-ide/frames": {
       "status": "ok",
@@ -1987,13 +1990,10 @@
       "ignored": 0
     },
     "aylis-media/audio_devices": {
-      "status": "falhou",
-      "passed": 1,
-      "failed": 1,
-      "ignored": 0,
-      "failures": [
-        "the_exclude_self_loopback_does_not_hear_this_app"
-      ]
+      "status": "ok",
+      "passed": 2,
+      "failed": 0,
+      "ignored": 0
     },
     "aylis-media/audio_outputs": {
       "status": "ok",

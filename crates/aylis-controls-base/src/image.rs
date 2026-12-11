@@ -93,7 +93,6 @@ impl ImageView {
         if let Some(v) = ui.get_mut::<ImageView>(id) {
             v.picture = picture_of(bytes);
         }
-        ui.request_repaint();
     }
 
     /// A cor dominante da imagem mostrada ([`aylis_core::image::dominant_color`]): o fundo que

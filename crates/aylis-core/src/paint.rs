@@ -508,7 +508,8 @@ impl Ui {
         // Um controle desenhou além de onde desenhava antes e fora da área: o que passou foi
         // recortado, e o próximo quadro repinta tudo.
         if area.is_some() && self.spilled.get() {
-            self.request_repaint();
+            // Só a janela onde vazou (antes, todas as abertas, inteiras).
+            self.repaint_form(root);
         }
     }
 

@@ -653,8 +653,9 @@ impl Ui {
         part
     }
 
-    /// Pede a repintura da janela inteira (sem saber o que mudou). Para só um controle,
-    /// [`Ui::damage`].
+    /// Pede a repintura de **todas** as janelas abertas, inteiras (sem saber o que mudou nem
+    /// onde): o tema, o zoom, os ícones. Para uma janela só, [`Ui::repaint_window`]; para só um
+    /// controle, [`Ui::damage`].
     #[track_caller]
     pub fn request_repaint(&mut self) {
         self.repaint_requested = true;
@@ -1357,7 +1358,7 @@ impl Ui {
     pub fn component_mut(&mut self, id: ComponentId) -> Option<&mut dyn Component> {
         // Mexer no componente por fora pode mudar o que ele mostra nos filhos: a janela toda.
         self.invalidate_form(id);
-        self.request_repaint();
+        self.repaint_form(id);
         self.forget_references();
         self.entry_mut(id)?.component.as_deref_mut()
     }
@@ -1371,7 +1372,7 @@ impl Ui {
     pub fn get_mut<T: Component>(&mut self, id: ComponentId) -> Option<&mut T> {
         self.timer_touched(id);
         self.invalidate_form(id);
-        self.request_repaint();
+        self.repaint_form(id);
         self.forget_references();
         find_layer_mut(self.entry_mut(id)?.component.as_deref_mut()?)
     }
@@ -2411,7 +2412,7 @@ impl Ui {
             (Trigger::Checked, before.checked, after.checked),
         ] {
             if was != is {
-                self.request_repaint();
+                self.repaint_form(id);
                 self.run_triggers(id, trigger, is);
             }
         }
@@ -2520,7 +2521,7 @@ impl Ui {
         if let Some(entry) = self.entry_mut(id) {
             entry.paint_hook = Some(Box::new(hook));
         }
-        self.request_repaint();
+        self.repaint_form(id);
     }
 
     pub fn clear_on_paint(&mut self, id: ComponentId) {
@@ -3222,7 +3223,7 @@ impl Ui {
     pub fn access_action(&mut self, id: ComponentId, index: usize, action: crate::automation::ItemAction) -> bool {
         let done = self.with_component(id, |c, ctx| c.accessible_items_mut().is_some_and(|a| a.access_action(ctx, index, action))).unwrap_or(false);
         if done {
-            self.request_repaint();
+            self.repaint_form(id);
         }
         done
     }

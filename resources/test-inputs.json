@@ -613,6 +613,11 @@
   "relatorios/relatorios": [
     "examples/Relatorios"
   ],
+  "revisao_componentes/bin:revisao_componentes": "pure",
+  "revisao_componentes/lib": "pure",
+  "revisao_componentes/revisao": [
+    "examples/RevisaoComponentes"
+  ],
   "teste_aparelho/bin:teste_aparelho": "pure",
   "teste_aparelho/lib": "pure"
 }

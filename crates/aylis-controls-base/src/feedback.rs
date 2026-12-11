@@ -696,7 +696,6 @@ pub fn notify(ui: &mut Ui, title: &str, message: &str, kind: ToastKind, ttl_ms: 
         stack.show(now, title, message, kind, ttl_ms);
         stack.base.set_can_focus(true);
     }
-    ui.request_repaint();
     Some(id)
 }
 
