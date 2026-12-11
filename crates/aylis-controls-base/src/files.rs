@@ -33,8 +33,13 @@ fn inside(base: &ControlBase, at: PointF) -> bool {
     RectF::new(0.0, 0.0, b.width, b.height).contains(at)
 }
 
-/// Enter e Espaço abrem o diálogo (o mesmo que o clique).
+/// Enter e Espaço abrem o diálogo (o mesmo que o clique), só com o foco no próprio controle: a
+/// tecla que um controle de dentro da FileDropZone não usou (o Espaço de um campo de texto, que
+/// chega como texto) sobe até ela e não a abre.
 fn open_key(ctx: &mut EventCtx<'_>, event: &KeyEvent, filter: &str, multiple: bool, append: bool) {
+    if event.form.and_then(|f| ctx.ui.focused(f)) != Some(ctx.id) {
+        return;
+    }
     if matches!(event.key, Key::Enter | Key::Space) {
         let (id, filter) = (ctx.id, filter.to_string());
         ctx.ui.poster().post(move |ui| choose(ui, id, &filter, multiple, append));

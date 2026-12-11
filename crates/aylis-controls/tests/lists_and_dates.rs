@@ -653,6 +653,27 @@ fn file_fields_open_the_dialog_from_the_keyboard() {
     assert_eq!(*calls.borrow(), 3);
 }
 
+/// Com o foco num controle de dentro da FileDropZone, o Enter e o Espaço que ele não usou sobem
+/// até ela e não abrem o diálogo.
+#[test]
+fn file_drop_zone_ignores_the_keys_of_a_control_inside_it() {
+    let (mut ui, f) = setup(800.0, 600.0);
+    let calls = Rc::new(RefCell::new(0));
+    ui.services_mut().file_dialogs = Some(Box::new(Count(calls.clone())));
+    let z = ui.add(FileDropZone::default(), f);
+    place(&mut ui, z, 20.0, 20.0, 360.0, 200.0);
+    let e = ui.add(Edit::default(), z);
+    place(&mut ui, e, 10.0, 10.0, 200.0, 30.0);
+    ui.layout();
+    assert!(ui.set_focus(e));
+    key(&mut ui, f, Key::Space);
+    key(&mut ui, f, Key::Enter);
+    assert_eq!(*calls.borrow(), 0, "a tecla do campo de dentro abriu o diálogo");
+    assert!(ui.set_focus(z));
+    key(&mut ui, f, Key::Space);
+    assert_eq!(*calls.borrow(), 1, "com o foco nela, o Espaço abre");
+}
+
 /// O filtro só com os padrões (`*.png`) filtra; os arquivos que não cabem viram "+N arquivos".
 #[test]
 fn file_drop_zone_filter_without_description_and_many_files() {

@@ -344,6 +344,9 @@ pub struct VirtualList {
     parsed_sizes: RefCell<(String, Vec<Option<f32>>)>,
     /// O que a lista mediu de cada item com `measure_items` (a altura, e em que largura).
     measured: RefCell<HashMap<usize, (f32, f32)>>,
+    /// Os itens à vista cujo tamanho mudou (`invalidate_sizes`): a medida antiga continua na
+    /// soma até a nova, para o item à vista não sair do lugar pela estimativa.
+    stale: RefCell<std::collections::HashSet<usize>>,
     /// A largura em que os itens são medidos agora (a do item, sem a barra).
     measure_width: std::cell::Cell<f32>,
     /// De qual peça do modelo veio cada peça de cada linha (feito no clone): o `part` pela
@@ -460,6 +463,7 @@ impl Default for VirtualList {
             tree: RefCell::default(),
             parsed_sizes: RefCell::default(),
             measured: RefCell::default(),
+            stale: RefCell::default(),
             measure_width: std::cell::Cell::new(0.0),
             part_maps: RefCell::default(),
             glide: None,
@@ -987,7 +991,7 @@ impl VirtualList {
         let mut changed = Vec::new();
         for (row, item) in rows {
             let known = self.measured.borrow().get(&item).copied();
-            if known.is_some_and(|(w, _)| (w - width).abs() < 0.5) {
+            if known.is_some_and(|(w, _)| (w - width).abs() < 0.5) && !self.stale.borrow().contains(&item) {
                 continue;
             }
             let m = ctx.ui.control(row).map(|cb| cb.margins()).unwrap_or_default();
@@ -996,6 +1000,7 @@ impl VirtualList {
             let Some(h) = ctx.ui.content_height(row, (column - m.horizontal()).max(0.0)) else { continue };
             let h = (h + m.vertical()).max(1.0);
             self.measured.borrow_mut().insert(item, (width, h));
+            self.stale.borrow_mut().remove(&item);
             // Medida de outra largura: a árvore já voltou às estimativas no `sync`,
             // então a linha entra mesmo com a altura igual à de antes.
             if known.is_none_or(|(w, old)| (w - width).abs() >= 0.5 || (old - h).abs() >= 0.01) {
@@ -1039,6 +1044,8 @@ impl VirtualList {
         *self.appeared_items.borrow_mut() = appeared;
         let measured: HashMap<usize, (f32, f32)> = self.measured.borrow().iter().map(|(&i, &m)| (shift(i), m)).collect();
         *self.measured.borrow_mut() = measured;
+        let stale: std::collections::HashSet<usize> = self.stale.borrow().iter().map(|&i| shift(i)).collect();
+        *self.stale.borrow_mut() = stale;
         if let Ok(i) = usize::try_from(self.item_index) {
             self.item_index = shift(i) as i64;
         }
@@ -1356,9 +1363,17 @@ impl VirtualList {
         let stick = self.anchor == ListAnchor::End && self.at_end(count);
         let anchor = self.view_anchor(count);
         {
+            // Os à vista guardam a medida antiga até a nova (no quadro): com a estimativa, o
+            // item cortado no alto perdia o lugar (a rolagem caía num item de depois).
+            let bound: std::collections::HashSet<usize> = self.pool.borrow().iter().filter_map(|&(_, i)| i).collect();
             let mut measured = self.measured.borrow_mut();
+            let mut stale = self.stale.borrow_mut();
             for i in from..end {
-                measured.remove(&i);
+                if bound.contains(&i) && measured.contains_key(&i) {
+                    stale.insert(i);
+                } else {
+                    measured.remove(&i);
+                }
             }
         }
         let lanes = self.lanes();
@@ -1484,7 +1499,7 @@ impl VirtualList {
         // As linhas que aparecem são medidas no quadro, depois do `on_bind` delas.
         if self.measures() {
             let width = self.measure_width.get();
-            let pending = self.pool.borrow().iter().any(|&(_, i)| i.is_some_and(|i| self.measured.borrow().get(&i).is_none_or(|(w, _)| (w - width).abs() >= 0.5)));
+            let pending = self.pool.borrow().iter().any(|&(_, i)| i.is_some_and(|i| self.stale.borrow().contains(&i) || self.measured.borrow().get(&i).is_none_or(|(w, _)| (w - width).abs() >= 0.5)));
             if pending {
                 ctx.ui.request_frames(ctx.id);
             }
@@ -1812,6 +1827,7 @@ impl Component for VirtualList {
             "anchor" | "load_more_at" => self.sync(ctx),
             "measure_items" => {
                 self.measured.borrow_mut().clear();
+                self.stale.borrow_mut().clear();
                 self.tree.borrow_mut().valid = false;
                 if !self.pool.borrow().is_empty() {
                     self.sync(ctx);
@@ -1835,6 +1851,7 @@ impl Component for VirtualList {
                     self.forget_items();
                     // Os itens já não são os mesmos: as medidas também não.
                     self.measured.borrow_mut().clear();
+                    self.stale.borrow_mut().clear();
                     self.tree.borrow_mut().valid = false;
                 }
                 // Antes da primeira medida (carregando o layout) as linhas esperam: os

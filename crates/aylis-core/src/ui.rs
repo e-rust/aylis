@@ -2381,8 +2381,9 @@ impl Ui {
     /// `id` foi escondido ou desligado: se o foco do teclado estava nele (ou dentro dele, como
     /// um campo de uma tela que foi escondida, ou de um painel desligado), vai para o próximo
     /// focável, como nos sistemas de mesa e nos navegadores, para a digitação não ir para um controle que
-    /// não está na tela ou não aceita.
-    fn drop_unusable_focus(&mut self, id: ComponentId) {
+    /// não está na tela ou não aceita. O `set_prop` chama sozinho; um controle que esconde
+    /// outro direto no `ControlBase` (a página de um TabControl) chama depois de esconder.
+    pub fn drop_unusable_focus(&mut self, id: ComponentId) {
         if self.cb(id).is_none_or(|cb| cb.visible() && cb.enabled()) {
             return;
         }

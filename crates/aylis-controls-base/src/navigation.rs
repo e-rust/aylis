@@ -783,11 +783,18 @@ impl Carousel {
     /// Só o slide `index` aparece (sem mexer no `index`: ao carregar, ele vem antes dos
     /// slides).
     fn apply_visibility(&self, ui: &mut Ui, id: ComponentId) {
+        let mut hidden = Vec::new();
         for (i, s) in Self::slides(ui, id).into_iter().enumerate() {
             if let Some(cb) = ui.control_mut(s) {
                 cb.set_visible(i as i64 == self.index);
             }
+            if i as i64 != self.index {
+                hidden.push(s);
+            }
         }
+        // O foco num campo do slide que saiu vai para o próximo, depois do handler (dentro
+        // dele, os slides ainda não contam na ordem do Tab).
+        ui.poster().post(move |ui| hidden.iter().for_each(|&s| ui.drop_unusable_focus(s)));
     }
 
     /// O espaço das setas segue o `show_arrows` (o padding que o app mudou fica).

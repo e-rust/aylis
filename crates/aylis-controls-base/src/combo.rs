@@ -1052,7 +1052,7 @@ impl Component for ComboBox {
         inner.width = (inner.width - ARROW_ROOM).max(0.0);
         if self.clear_button && chosen && !ctx.state.disabled {
             let icon = crate::field::FieldIcon::of(ctx, "ComboBox", false);
-            self.clear_rect.set(Some(icon.paint_clear(canvas, ctx, &mut inner)));
+            self.clear_rect.set(Some(icon.paint_clear(canvas, ctx, &mut inner, false)));
         } else {
             self.clear_rect.set(None);
         }

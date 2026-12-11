@@ -217,6 +217,27 @@ fn tab_control_freeing_the_current_last_tab_shows_the_neighbour() {
     assert_eq!(changes.borrow().len(), 1, "o app fica sabendo da aba nova");
 }
 
+/// Trocar a página pelo código com o foco num campo dela: o foco sai da página escondida (a
+/// tecla seguinte vai para um controle à vista, não se perde).
+#[test]
+fn tab_control_changed_by_code_takes_the_focus_out_of_the_hidden_page() {
+    let (mut ui, f) = setup();
+    let (tc, tabs) = tab_control(&mut ui, f, 2);
+    let e0 = ui.add(Edit::default(), tabs[0]);
+    ui.control_mut(e0).unwrap().set_rect(10.0, 10.0, 200.0, 30.0);
+    let e1 = ui.add(Edit::default(), tabs[1]);
+    ui.control_mut(e1).unwrap().set_rect(10.0, 10.0, 200.0, 30.0);
+    ui.layout();
+    assert!(ui.set_focus(e0));
+    TabControl::select(&mut ui, tc, 1);
+    ui.process_posted();
+    ui.layout();
+    let focused = ui.focused(f);
+    assert_ne!(focused, Some(e0), "o foco ficou na página escondida");
+    let shown = focused.is_some_and(|c| ui.control(c).is_some_and(|cb| cb.visible()) && ui.is_ancestor(tc, c));
+    assert!(shown, "o foco foi para um controle à vista: {focused:?}");
+}
+
 #[test]
 fn tab_control_arrows_stop_at_the_ends_and_ctrl_tab_wraps() {
     let (mut ui, f) = setup();

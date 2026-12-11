@@ -168,6 +168,10 @@ pub struct Edit {
     line_bottom: Cell<f32>,
     /// Onde ficou o "×" na última pintura (local).
     clear_rect: Cell<Option<RectF>>,
+    /// O mouse sobre o "×" de limpar (o halo dele).
+    clear_hover: bool,
+    /// O cursor do campo enquanto o "×" está com a mãozinha (volta ao sair dele).
+    cursor_before_clear: Option<CursorShape>,
     /// Desfazer e refazer do que o usuário digitou (Ctrl+Z, Ctrl+Y): (texto, cursor, âncora).
     /// `committed` é o estado depois da última alteração; digitar em sequência (menos de
     /// [`UNDO_PAUSE`] entre as teclas) vira um passo só.
@@ -259,6 +263,8 @@ impl Default for Edit {
             caret_handle: Cell::new(None),
             line_bottom: Cell::new(0.0),
             clear_rect: Cell::new(None),
+            clear_hover: false,
+            cursor_before_clear: None,
             undo: Vec::new(),
             redo: Vec::new(),
             committed: None,
@@ -281,6 +287,18 @@ impl Default for Edit {
 }
 
 impl Edit {
+    /// O mouse entrou no "×" de limpar (ou saiu dele): o halo e a mãozinha; ao sair, o cursor
+    /// de antes volta.
+    fn set_clear_hover(&mut self, on: bool) {
+        self.clear_hover = on;
+        if on {
+            self.cursor_before_clear.get_or_insert(self.base.cursor());
+            self.base.set_cursor(CursorShape::Pointer);
+        } else if let Some(cursor) = self.cursor_before_clear.take() {
+            self.base.set_cursor(cursor);
+        }
+    }
+
     pub fn new(text: impl Into<String>) -> Self {
         let text = text.into();
         let end = text.chars().count();
@@ -1263,6 +1281,12 @@ impl Component for Edit {
     }
 
     fn pointer_move(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        // A mesma folga de 4 px do clique no "×".
+        let hover = self.clear_rect.get().is_some_and(|r| r.inflate(4.0).contains(event.position));
+        if hover != self.clear_hover {
+            self.set_clear_hover(hover);
+            ctx.repaint();
+        }
         if let Some((start, _)) = self.handle_drag {
             let index = self.index_at(ctx, event.position.x);
             self.caret = crate::text_menu::drag_handle(self.anchor, index, start, self.len());
@@ -1279,6 +1303,13 @@ impl Component for Edit {
             let index = self.index_at(ctx, event.position.x);
             self.move_to(index, true);
             self.activity(ctx);
+        }
+    }
+
+    fn pointer_leave(&mut self, ctx: &mut EventCtx<'_>) {
+        if self.clear_hover {
+            self.set_clear_hover(false);
+            ctx.repaint();
         }
     }
 
@@ -1438,7 +1469,7 @@ impl Component for Edit {
             icon.paint_leading(canvas, ctx, &self.icon, &mut inner);
         }
         if self.clear_button && !self.text.is_empty() && !self.read_only {
-            self.clear_rect.set(Some(icon.paint_clear(canvas, ctx, &mut inner)));
+            self.clear_rect.set(Some(icon.paint_clear(canvas, ctx, &mut inner, self.clear_hover)));
         } else {
             self.clear_rect.set(None);
         }

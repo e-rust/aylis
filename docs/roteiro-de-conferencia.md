@@ -2571,3 +2571,19 @@ O que precisa de Mac, celular ou outro hardware está em
      *Esperado:* numa Playlist com `shuffle` e `repeat` = `all`, oito faixas tocam sem repetir
      antes de passar por todas; um VideoPlayer com um `.mp4` que é texto mostra o ⚠ com o erro
      logo ao definir o `file`; com o foco num Waveform, → anda 5 s.
+354. **O × de limpar, a lista que cresce no alto, a zona de arquivos e o foco das abas (0.22.1)**
+     (10/12).
+     - O "×" de limpar do `Edit` reage ao mouse: um halo redondo (`hover_overlay` do tema), o
+       "×" na cor do texto e a mãozinha.
+     - Na `VirtualList` com `measure_items`, a linha à vista que muda de altura guarda a medida
+       antiga até a nova: cortada no alto, ela não tira a lista do lugar.
+     - A `FileDropZone` e o `FileInput` só abrem o diálogo pelo Enter e pelo Espaço com o foco
+       neles: o Espaço digitado num campo de dentro da zona não abre mais o seletor de arquivos.
+     - Trocar a página do `TabControl` (e o slide do `Carousel`) pelo código com o foco num campo
+       dela leva o foco para um controle à vista (`Ui::drop_unusable_focus`, agora público).
+     Testes: `modern::edit_clear_button_reacts_to_the_mouse`,
+     `virtual_list_chat::a_row_cut_at_the_top_that_changes_size_keeps_the_list_in_place`,
+     `lists_and_dates::file_drop_zone_ignores_the_keys_of_a_control_inside_it` e
+     `tabs_and_navigation::tab_control_changed_by_code_takes_the_focus_out_of_the_hidden_page`.
+     *Esperado:* numa `FileDropZone` com um `Edit` dentro, digitar "a b" no `Edit` não abre o
+     diálogo; com o mouse no "×" de um `Edit.search`, o halo aparece.

@@ -180,6 +180,25 @@ fn search_edit_clear_button() {
     assert_eq!(ui.get::<Edit>(e).unwrap().text, "");
 }
 
+/// O "×" de limpar reage ao mouse: a mãozinha em cima dele, e o cursor de texto ao sair.
+#[test]
+fn edit_clear_button_reacts_to_the_mouse() {
+    let (mut ui, f) = setup();
+    let e = ui.create("Edit.search", Some(f)).unwrap();
+    place(&mut ui, e, 10.0, 10.0, 200.0, 32.0);
+    ui.set_prop(e, "text", "abc").unwrap();
+    paint(&mut ui, f);
+    let x = at(10.0 + 200.0 - 14.0 - 8.0, 26.0);
+    ui.pointer_move(f, x);
+    assert_eq!(ui.control(e).unwrap().cursor(), CursorShape::Pointer, "a mãozinha no ×");
+    paint(&mut ui, f);
+    ui.pointer_move(f, at(40.0, 26.0));
+    assert_eq!(ui.control(e).unwrap().cursor(), CursorShape::Text, "o cursor de texto fora dele");
+    ui.pointer_move(f, x);
+    ui.pointer_move(f, at(500.0, 500.0));
+    assert_eq!(ui.control(e).unwrap().cursor(), CursorShape::Text, "volta ao sair do campo");
+}
+
 #[test]
 fn segmented_control_and_breadcrumb() {
     let (mut ui, f) = setup();

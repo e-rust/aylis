@@ -167,11 +167,18 @@ impl FieldIcon {
     }
 
     /// O "×" de limpar à direita de `inner`, que perde o lugar dele; devolve onde ficou (o
-    /// clique).
-    pub fn paint_clear(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, inner: &mut RectF) -> RectF {
+    /// clique). Com `hover` (o mouse em cima), um halo redondo do `hover_overlay` atrás dele e o
+    /// "×" na cor do texto, como os outros botões reagem ao mouse.
+    pub fn paint_clear(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, inner: &mut RectF, hover: bool) -> RectF {
         let side = self.clear_side();
         let r = RectF::new(inner.right() - side, inner.y + (inner.height - side) / 2.0, side, side);
-        ctx.draw_icon(canvas, "close", r, self.color);
+        let color = if hover {
+            canvas.fill_ellipse(r.inflate(3.0), &Brush::Solid(ctx.theme.color("hover_overlay")));
+            ctx.colors.text.unwrap_or_else(|| ctx.theme.color("text"))
+        } else {
+            self.color
+        };
+        ctx.draw_icon(canvas, "close", r, color);
         inner.width = (inner.width - side - 4.0).max(0.0);
         r
     }

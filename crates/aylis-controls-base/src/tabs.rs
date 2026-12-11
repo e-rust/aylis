@@ -258,6 +258,10 @@ fn apply_visibility(ui: &mut Ui, tabs: &[ComponentId], index: i64) {
             cb.set_visible(i as i64 == index);
         }
     }
+    // O foco num campo da página que saiu vai para o próximo (a tecla seguinte não se perde).
+    // Depois do handler: dentro dele, as páginas do TabControl ainda não contam na ordem do Tab.
+    let hidden: Vec<ComponentId> = tabs.iter().enumerate().filter(|&(i, _)| i as i64 != index).map(|(_, &t)| t).collect();
+    ui.poster().post(move |ui| hidden.iter().for_each(|&t| ui.drop_unusable_focus(t)));
     ui.invalidate();
 }
 

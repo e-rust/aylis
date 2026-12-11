@@ -255,6 +255,45 @@ fn the_rows_that_appear_are_measured_by_their_content() {
     assert_eq!(row_y(&ui, list, first + 1), y, "medir de novo não mexe no que se lê");
 }
 
+/// Uma linha à vista, com o topo cortado no alto em mais que a estimativa, muda de altura (o
+/// "expandir" de uma bolha): ela continua no mesmo lugar até a medida nova, e a lista não pula
+/// para os itens de depois.
+#[test]
+fn a_row_cut_at_the_top_that_changes_size_keeps_the_list_in_place() {
+    let mut ui = Ui::new();
+    let long = "uma mensagem comprida que quebra em várias linhas ".repeat(30);
+    let texts = Rc::new(RefCell::new((0..50).map(|i| if i == 1 { long.clone() } else { format!("oi {i}") }).collect::<Vec<_>>()));
+    let t = texts.clone();
+    let (form, list) = chat_scene(&mut ui, texts.borrow().clone());
+    ui.on(list, "on_bind", move |ui, list, args| {
+        let EventArgs::Value(PropValue::Int(i)) = args else { return };
+        let label = VirtualList::part_named(ui, list, *i as usize, "lblTexto").unwrap();
+        let _ = ui.set_prop(label, "text", t.borrow()[*i as usize].clone());
+    });
+    let (s1, h1) = VirtualList::item_span(&ui, list, 1).unwrap();
+    assert!(h1 > 200.0, "a linha comprida: {h1}");
+    // O topo dela 150 px acima da área (mais que a estimativa de 40).
+    let dy = s1 + 150.0 - offset(&ui, list);
+    wheel(&mut ui, form, dy);
+    ui.tick();
+    ui.layout();
+    let y = row_y(&ui, list, 1);
+    assert!(y < -100.0, "cortada no alto: {y}");
+    // Ela cresce.
+    // Ela cresce: o app muda a linha à vista e avisa a lista.
+    texts.borrow_mut()[1] = long.repeat(2);
+    let label = VirtualList::part_named(&ui, list, 1, "lblTexto").unwrap();
+    ui.set_prop(label, "text", long.repeat(2)).unwrap();
+    VirtualList::invalidate_sizes(&mut ui, list, 1, 1);
+    ui.layout();
+    assert!(VirtualList::visible(&ui, list).contains(&1), "a linha que mudou saiu da vista: {:?}", VirtualList::visible(&ui, list));
+    assert_eq!(row_y(&ui, list, 1), y, "antes da medida nova, no mesmo lugar");
+    ui.tick();
+    ui.layout();
+    assert_eq!(row_y(&ui, list, 1), y, "depois da medida, o topo no mesmo lugar");
+    assert!(VirtualList::item_span(&ui, list, 1).unwrap().1 > h1, "mediu a altura nova");
+}
+
 #[test]
 fn auto_size_sums_the_rows_within_the_limits() {
     let mut ui = Ui::new();
