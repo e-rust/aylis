@@ -2856,3 +2856,20 @@ O que precisa de Mac, celular ou outro hardware está em
      O iOS (CallKit) está nos pendentes.
      *Esperado:* num celular, a chamada do app toca como uma ligação; o fone Bluetooth atende e
      desliga; uma ligação de celular põe a do app em espera.
+
+371. **Instalar a IDE no Linux e os pacotes de ferramentas do Android** (15/12; o pull request 2,
+     de LucioBr123).
+     - **`aylis-tool ide-package --allow-newer-glibc`:** a IDE compilada nesta máquina é empacotada
+       com um aviso, em vez do erro da glibc 2.35. Sem a opção, nada muda: o pacote para
+       distribuir continua recusado. Guia novo: `docs/instalar-linux.md`.
+     - **O `cargo-ndk` instalado e mesmo assim "ainda falta":** o programa ficava uma pasta abaixo
+       da que entra no `PATH` (nas quatro plataformas). O `installed.json` guarda como cada pacote
+       foi extraído, e o instalado com outra receita é refeito. Os instalados antes desta versão
+       são extraídos de novo uma vez, na próxima instalação deles.
+     - **O NDK no Linux:** os atalhos do zip viram atalhos, e não arquivos de texto (o `clang`
+       dava "Exec format error"). Conferido com o NDK r27c: 35 atalhos, nenhum quebrado, e o
+       `clang --version` responde.
+     - Testes: `toolpacks` (3 novos), `ide_package::the_newer_glibc_only_stops_the_package_that_is_to_be_distributed`.
+       Os do `aylis-tools` passam no Windows (251) e no Ubuntu 22.04 (229).
+     *Esperado:* "Configurar linguagens" com o Android termina em "pronta", sem faltar o
+     `cargo-ndk`.

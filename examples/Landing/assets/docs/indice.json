@@ -61,6 +61,10 @@
           "arquivo": "guias/gravar-alteracoes.md"
         },
         {
+          "titulo": "Instalar a IDE no Linux",
+          "arquivo": "guias/instalar-linux.md"
+        },
+        {
           "titulo": "Interceptar eventos num lugar só",
           "arquivo": "guias/interceptador.md"
         },

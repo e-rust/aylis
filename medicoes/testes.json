@@ -3,7 +3,7 @@
   "summary": {
     "targets": 490,
     "failed": 1,
-    "tests": 2871
+    "tests": 2875
   },
   "targets": {
     "abas/arrastar": {
@@ -2483,7 +2483,7 @@
     },
     "aylis-tools/lib": {
       "status": "ok",
-      "passed": 247,
+      "passed": 251,
       "failed": 0,
       "ignored": 2
     },

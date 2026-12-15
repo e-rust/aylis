@@ -17,6 +17,7 @@ iOS e no navegador.
 | [O app como servidor MCP](mcp.md) | deixar um agente de IA usar o app pelos componentes, sem depender da tela (`McpServer`, `McpTool`) |
 | [Carregamento e app enxuto](carregamento.md) | entender como o projeto vira executável e por que o app final só leva os componentes que usa |
 | [Publicar no Windows](publicar-windows.md) | pôr empresa e versão no `.exe`, assinar o executável e o instalador (certificado OV/EV ou Trusted Signing) e reduzir os alertas do SmartScreen e dos antivírus |
+| [Instalar no Linux](instalar-linux.md) | compilar a IDE e as ferramentas a partir do código, montar o pacote desta máquina (com o `--allow-newer-glibc`) e instalar |
 | [Quanto cada componente custa](medidas.md) | saber quanto cada componente acrescenta ao executável e à memória RAM |
 | [Temas de plataforma e aparência](temas.md) | usar o visual do Material, do iOS e do Windows; misturar temas; ver quem usa qual tema |
 | [Vídeo e pintura](video-e-pintura.md) | tudo o que se configura na pintura e no vídeo (projeto, propriedades e variáveis de ambiente) e como medir na sua máquina (`AYLIS_BENCH`, `aylis-tool bench-frames`) |
