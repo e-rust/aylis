@@ -23,6 +23,7 @@ pub mod agent;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod browser_tests;
 pub mod cputime;
+pub mod crash;
 pub mod dap;
 pub mod debug;
 pub mod docs_i18n;

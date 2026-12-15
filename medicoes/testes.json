@@ -3,7 +3,7 @@
   "summary": {
     "targets": 490,
     "failed": 1,
-    "tests": 2875
+    "tests": 2882
   },
   "targets": {
     "abas/arrastar": {
@@ -788,7 +788,7 @@
     },
     "aylis-controls/rich_editor": {
       "status": "ok",
-      "passed": 8,
+      "passed": 9,
       "failed": 0,
       "ignored": 0
     },
@@ -1058,7 +1058,7 @@
     },
     "aylis-controls/virtual_list_selection": {
       "status": "ok",
-      "passed": 5,
+      "passed": 6,
       "failed": 0,
       "ignored": 0
     },
@@ -1787,7 +1787,7 @@
     },
     "aylis-ide/ide": {
       "status": "ok",
-      "passed": 62,
+      "passed": 63,
       "failed": 0,
       "ignored": 0
     },
@@ -1799,7 +1799,7 @@
     },
     "aylis-ide/lib": {
       "status": "ok",
-      "passed": 57,
+      "passed": 58,
       "failed": 0,
       "ignored": 1
     },
@@ -2483,7 +2483,7 @@
     },
     "aylis-tools/lib": {
       "status": "ok",
-      "passed": 251,
+      "passed": 254,
       "failed": 0,
       "ignored": 2
     },

@@ -613,9 +613,9 @@ fn on_events(ui: &mut Ui, state: &Shared, events: Vec<Event>) {
             Event::Stopped { reason, text, .. } => on_stopped(ui, state, &reason, text.as_deref()),
             Event::Continued => running(ui, state),
             Event::Output { category, text } => {
-                let kind = if category == "stderr" { OutKind::Error } else { OutKind::Program };
                 let mut st = state.borrow_mut();
                 for line in text.lines().filter(|l| !l.trim().is_empty()) {
+                    let kind = if category == "stderr" { crate::jobs::stderr_kind(line, st.output.last()) } else { OutKind::Program };
                     st.push(OutputLine::new(line.to_string(), kind));
                 }
             }

@@ -265,3 +265,18 @@ fn paints_text_and_toolbar_and_click_places_the_caret() {
     ui.paint(f, &mut probe);
     assert!(!probe.texts.iter().any(|t| t == "B"));
 }
+
+/// O menu do tamanho abre embaixo do botão, onde o editor estiver no form: dentro do evento o
+/// editor está fora do `Ui`, e a posição saía contada do canto do form.
+#[test]
+fn the_size_menu_opens_below_the_button_wherever_the_editor_is() {
+    let (mut ui, f, e) = setup();
+    ui.control_mut(e).unwrap().set_rect(150.0, 250.0, 600.0, 300.0);
+    ui.layout();
+    ui.paint(f, &mut Probe::default());
+    let button = PointF::new(150.0 + 4.0 + 4.0 * 28.0 + 11.0 + 13.0, 250.0 + 3.0 + 15.0);
+    click(&mut ui, f, button.x, button.y);
+    let o = ui.children(f).iter().copied().find(|&c| ui.class_name(c) == Some("MenuOverlay")).expect("o menu abriu");
+    let first = ui.access_items(o)[0].rect.unwrap();
+    assert!((first.x - button.x).abs() < 30.0 && first.y > button.y && first.y < button.y + 40.0, "longe do botão {button:?}: {first:?}");
+}

@@ -2873,3 +2873,23 @@ O que precisa de Mac, celular ou outro hardware está em
        Os do `aylis-tools` passam no Windows (251) e no Ubuntu 22.04 (229).
      *Esperado:* "Configurar linguagens" com o Android termina em "pronta", sem faltar o
      `cargo-ndk`.
+
+372. **Três ajustes da IDE** (15/12; pedidos do autor).
+     - **O menu do botão direito nas Mensagens:** abre junto do mouse. Durante o evento o controle
+       está fora do `Ui` e o `absolute_rect` dele não o acha: a posição saía contada do canto do
+       form. O mesmo engano estava em dois controles do framework, corrigidos juntos: o menu do
+       tamanho no `RichEditor` e o `ListHeader` (a divisa e o título só respondiam no lugar certo
+       com o cabeçalho encostado na esquerda do form). Testes: `ide::the_messages_menu_opens_at_the_mouse`,
+       `rich_editor::the_size_menu_opens_below_the_button_wherever_the_editor_is`,
+       `virtual_list_selection::the_header_away_from_the_left_edge_answers_where_it_is_drawn`.
+     - **O "Abrir página" do aviso de nova versão:** leva ao `releases/latest`, a mais nova na hora
+       do clique, e não à tag da consulta do dia; quem está numa pré-release vai à lista das
+       releases. Teste: `updates::the_download_page_is_never_the_one_of_a_tag`.
+     - **Vermelho nas Mensagens só para erro de verdade:** do que o programa escreve no stderr,
+       só o pânico ou a exceção sem tratamento (Rust, Go, Python, Java, .NET, Node, C++ e Free
+       Pascal), com a mensagem dela, e o que começa com "error:" ou "erro:". Um `eprintln!` e o
+       log de uma biblioteca ficam na cor da saída do programa, também no depurador, e deixam de
+       entrar na lista de erros do MCP. A regra é do `aylis_tools::crash`. Testes: `crash` (2),
+       `jobs::only_real_errors_of_the_program_are_red`.
+     *Esperado:* o botão direito numa linha das Mensagens abre o "Copiar" ao lado do mouse; um
+     `eprintln!("conectado")` não sai em vermelho, e um `panic!("x")` sai, com o "x" junto.

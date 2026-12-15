@@ -160,7 +160,9 @@ impl Component for MessageList {
                 }
                 ctx.repaint();
                 if let Some(menu) = self.menu {
-                    let origin = ctx.ui.absolute_rect(ctx.id).map_or(PointF::ZERO, |r| r.origin());
+                    // Durante o evento a lista está fora do `Ui` e o `absolute_rect` dela não a
+                    // acha: o menu abria no topo da IDE, contado do canto do form.
+                    let origin = ctx.ui.to_form(ctx.id, self.base.bounds()).origin();
                     let at = PointF::new(origin.x + event.position.x, origin.y + event.position.y);
                     ctx.ui.poster().post(move |ui| PopupMenu::popup(ui, menu, at));
                 }

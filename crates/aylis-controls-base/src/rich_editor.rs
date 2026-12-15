@@ -1556,7 +1556,8 @@ impl RichEditor {
         }
         let (tools, _) = self.toolbar_layout(self.local_rect().width);
         let below = tools.iter().find(|(n, _)| *n == "size").map_or(PointF::new(PAD, ROW), |(_, r)| PointF::new(r.x, r.bottom() + 2.0));
-        let origin = ctx.ui.absolute_rect(me).map_or(PointF::ZERO, |r| r.origin());
+        // Dentro do evento o editor está fora do `Ui`: o `absolute_rect` dele não o acharia.
+        let origin = ctx.ui.to_form(me, self.base.bounds()).origin();
         crate::PopupMenu::popup(ctx.ui, menu, PointF::new(origin.x + below.x, origin.y + below.y));
     }
 

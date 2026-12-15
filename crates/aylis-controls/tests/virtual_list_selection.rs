@@ -156,3 +156,29 @@ fn the_header_follows_the_row_parts_resizes_and_sorts() {
     assert_eq!(*sorted.borrow(), vec!["lblTitulo".to_string(), "lblTitulo".to_string()]);
     assert_eq!(ui.get_prop(header, "sort_descending").unwrap(), PropValue::Bool(true));
 }
+
+/// O cabeçalho longe da esquerda do form: a divisa e o título respondem onde são vistos. Dentro
+/// do evento o cabeçalho está fora do `Ui`, e as colunas saíam contadas do canto do form.
+#[test]
+fn the_header_away_from_the_left_edge_answers_where_it_is_drawn() {
+    let (mut ui, form, list, _) = setup();
+    let header = ui.add(aylis_controls::ListHeader::default(), form);
+    ui.control_mut(header).unwrap().set_width(300.0).set_height(30.0).set_top(0.0).set_left(90.0);
+    ui.control_mut(list).unwrap().set_top(30.0).set_left(90.0);
+    ui.set_prop(header, "list", PropValue::Component(Some(list))).unwrap();
+    ui.set_prop(header, "columns", r#"[{"title": "Título", "part": "lblTitulo", "width": 150, "sortable": true, "resizable": true}]"#).unwrap();
+    let sorted = Rc::new(RefCell::new(0));
+    let seen = sorted.clone();
+    ui.on(header, "on_sort", move |_, _, _| *seen.borrow_mut() += 1);
+    ui.process_posted();
+    ui.layout();
+    ui.pointer_move(form, at(240.0, 15.0));
+    ui.pointer_down(form, at(240.0, 15.0));
+    ui.pointer_move(form, at(290.0, 15.0));
+    ui.pointer_up(form, at(290.0, 15.0));
+    ui.layout();
+    let width = ui.control(VirtualList::part_named(&ui, list, 0, "lblTitulo").unwrap()).unwrap().bounds().width;
+    assert_eq!(width, 200.0, "a divisa, vista em 240, arrastada 50");
+    click(&mut ui, form, 100.0, 15.0);
+    assert_eq!(*sorted.borrow(), 1, "o começo do título, visto em 90");
+}

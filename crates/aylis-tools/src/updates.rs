@@ -13,9 +13,14 @@ pub const REPOSITORY: &str = "e-rust/aylis";
 /// dia; com uma janela de 24 h deslizante, o horário escorregava para quando a IDE abriu).
 pub const CHECK_HOUR: i64 = 6;
 
-/// A página das releases (o "Abrir página" quando a resposta não traz a da versão).
-pub fn releases_url() -> String {
-    format!("https://github.com/{REPOSITORY}/releases")
+/// A página para baixar a versão mais nova, para quem está em `current`. Nunca a de uma tag: o
+/// aviso vem da consulta do dia e, se saiu outra versão depois, a pessoa instalava a antiga e
+/// tinha de atualizar de novo. O `releases/latest` do GitHub leva à final mais nova na hora do
+/// clique; quem está numa pré-release vai à lista (a mais nova em cima), porque o `latest` não as
+/// mostra.
+pub fn download_page(current: &str) -> String {
+    let on_prerelease = parse_version(current).is_some_and(|(_, pre)| !pre.is_empty());
+    format!("https://github.com/{REPOSITORY}/releases{}", if on_prerelease { "" } else { "/latest" })
 }
 
 /// Uma release publicada.
@@ -23,7 +28,6 @@ pub fn releases_url() -> String {
 pub struct Release {
     pub tag: String,
     pub prerelease: bool,
-    pub url: String,
 }
 
 /// A resposta do GitHub.
@@ -124,7 +128,7 @@ pub fn parse_releases(json: &serde_json::Value) -> Vec<Release> {
                 .filter(|r| !r["draft"].as_bool().unwrap_or(false))
                 .filter_map(|r| {
                     let tag = r["tag_name"].as_str()?.trim().to_string();
-                    (!tag.is_empty()).then(|| Release { tag, prerelease: r["prerelease"].as_bool().unwrap_or(false), url: r["html_url"].as_str().unwrap_or("").to_string() })
+                    (!tag.is_empty()).then(|| Release { tag, prerelease: r["prerelease"].as_bool().unwrap_or(false) })
                 })
                 .collect()
         })
@@ -165,7 +169,7 @@ mod tests {
     use super::*;
 
     fn release(tag: &str, prerelease: bool) -> Release {
-        Release { tag: tag.into(), prerelease, url: format!("https://x/{tag}") }
+        Release { tag: tag.into(), prerelease }
     }
 
     #[test]
@@ -179,6 +183,13 @@ mod tests {
         assert!(!is_newer("1.0.0-rc.1", "1.0.0"));
         assert!(is_newer("0.2.0-beta.10", "0.2.0-beta.9"), "beta.10 depois de beta.9");
         assert!(is_newer("0.2.0-rc.1", "0.2.0-beta.3"));
+    }
+
+    /// O clique no aviso leva à versão mais nova da hora, nunca à tag da consulta do dia.
+    #[test]
+    fn the_download_page_is_never_the_one_of_a_tag() {
+        assert_eq!(download_page("0.24.1"), "https://github.com/e-rust/aylis/releases/latest");
+        assert_eq!(download_page("0.25.0-beta.1"), "https://github.com/e-rust/aylis/releases", "o latest não mostra as pré-releases");
     }
 
     #[test]
@@ -214,6 +225,6 @@ mod tests {
             {"tag_name": "", "draft": false},
             {"tag_name": "v0.1.0", "draft": false, "prerelease": false, "html_url": "https://github.com/e-rust/aylis/releases/tag/v0.1.0"}
         ]);
-        assert_eq!(parse_releases(&json), vec![Release { tag: "v0.1.0".into(), prerelease: false, url: "https://github.com/e-rust/aylis/releases/tag/v0.1.0".into() }]);
+        assert_eq!(parse_releases(&json), vec![Release { tag: "v0.1.0".into(), prerelease: false }]);
     }
 }

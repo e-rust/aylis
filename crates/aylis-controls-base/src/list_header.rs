@@ -85,7 +85,9 @@ impl ListHeader {
     /// Onde fica cada coluna no cabeçalho: a posição do componente na primeira linha à vista; sem
     /// linha (ou sem o componente nela), logo depois da anterior com a largura dada.
     fn spans(&self, ui: &Ui, id: ComponentId) -> Vec<(f32, f32)> {
-        let me = ui.absolute_rect(id).unwrap_or_default();
+        // Pelo pai, e não pelo `absolute_rect`: nos eventos do mouse o cabeçalho está fora do
+        // `Ui`, e as colunas saíam contadas do canto do form.
+        let me = ui.to_form(id, self.base.bounds());
         let first = self.list.and_then(|l| VirtualList::visible(ui, l).first().copied());
         let mut x = 0.0f32;
         self.parsed()

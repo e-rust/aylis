@@ -30,8 +30,6 @@ struct Banner {
 struct Session {
     checking: bool,
     timer: Option<u64>,
-    /// A página da versão nova (o "Abrir página").
-    url: String,
     /// A versão que o ✕ dispensou nesta sessão (não volta até abrir a IDE de novo).
     dismissed: String,
     /// O item "Avisar de novas versões" do menu Ajuda.
@@ -72,9 +70,7 @@ pub fn build_banner(ui: &mut Ui, form: ComponentId) -> ComponentId {
     let text = label(ui, panel, "", Align::Client, 0.0);
     let _ = ui.set_prop(text, "style", "warning");
     ui.on_click(open, |ui, _| {
-        let url = SESSION.with(|s| s.borrow().url.clone());
-        let url = if url.starts_with("https://") { url } else { aylis_tools::updates::releases_url() };
-        if let Err(e) = aylis_tools::shell::open(&url) {
+        if let Err(e) = aylis_tools::shell::open(&aylis_tools::updates::download_page(current())) {
             aylis_controls::toast(ui, &format!("⚠ {e}"));
         }
         hide(ui);
@@ -160,7 +156,7 @@ pub fn finish(ui: &mut Ui, fetched: aylis_tools::updates::Fetched, manual: bool)
     }
     let update = aylis_tools::updates::pick_update(current(), &fetched.releases).cloned();
     match &update {
-        Some(release) => show(ui, &release.tag, &release.url, manual),
+        Some(release) => show(ui, &release.tag, manual),
         None if manual && fetched.status == 200 => {
             let text = ui.tr(&format!("O Aylis está atualizado (versão {}).", current()));
             aylis_controls::toast(ui, &text);
@@ -177,14 +173,9 @@ pub fn finish(ui: &mut Ui, fetched: aylis_tools::updates::Fetched, manual: bool)
 }
 
 /// Mostra a faixa da versão nova (a que o ✕ dispensou só volta pelo menu).
-fn show(ui: &mut Ui, tag: &str, url: &str, manual: bool) {
+fn show(ui: &mut Ui, tag: &str, manual: bool) {
     let Some(banner) = BANNER.with(Cell::get) else { return };
-    let skip = SESSION.with(|s| {
-        let mut s = s.borrow_mut();
-        s.url = url.to_string();
-        !manual && s.dismissed == tag
-    });
-    if skip {
+    if !manual && SESSION.with(|s| s.borrow().dismissed == tag) {
         return;
     }
     let version = tag.trim_start_matches(['v', 'V']);

@@ -1463,7 +1463,7 @@ fn a_newer_release_shows_the_update_banner() {
     use aylis_tools::updates::{Fetched, Release};
     let state = shared(Document::new());
     let mut ide = app::build(state.clone());
-    let release = |tag: &str| Release { tag: tag.into(), prerelease: false, url: format!("https://github.com/e-rust/aylis/releases/tag/{tag}") };
+    let release = |tag: &str| Release { tag: tag.into(), prerelease: false };
     let current = format!("v{}", aylis_ide::updates::current());
     aylis_ide::updates::finish(&mut ide.ui, Fetched { status: 200, releases: vec![release(&current)], error: String::new() }, false);
     assert!(!aylis_ide::updates::banner_visible(&ide.ui), "a mesma versão não avisa");
@@ -2258,4 +2258,35 @@ fn the_ide_tabs_close_the_others_the_right_and_the_left() {
     assert_eq!(names(&state), ["frmC", "frmD"]);
     close(&mut ide.ui, 1, "others");
     assert_eq!(names(&state), ["frmD"]);
+}
+
+/// O botão direito nas Mensagens abre o menu junto do mouse, não no topo da IDE (relatado pelo
+/// autor em 15/12): dentro do evento a lista está fora do `Ui`, e a posição saía contada do canto
+/// do form.
+#[test]
+fn the_messages_menu_opens_at_the_mouse() {
+    let state = shared(Document::new());
+    let mut ide = app::build(state.clone());
+    {
+        let mut st = state.borrow_mut();
+        for i in 0..40 {
+            st.push(aylis_ide::jobs::OutputLine::new(format!("linha {i}"), aylis_ide::jobs::OutKind::Info));
+        }
+        st.show_messages = true;
+    }
+    aylis_ide::panels::messages(&mut ide.ui, &state, &ide.ids);
+    ide.ui.update_layout();
+    let list = ide.ui.absolute_rect(ide.ids.messages).unwrap();
+    assert!(list.y > 200.0, "o painel fica embaixo: {list:?}");
+    let at = PointF::new(list.x + 60.0, list.y + 30.0);
+    let e = PointerEvent { position: at, button: aylis_core::PointerButton::Secondary, ..Default::default() };
+    ide.ui.pointer_move(ide.form, e);
+    ide.ui.pointer_down(ide.form, e);
+    ide.ui.pointer_up(ide.form, e);
+    ide.ui.process_posted();
+    ide.ui.process_events();
+    let o = ide.ui.children(ide.form).iter().copied().find(|&c| ide.ui.class_name(c) == Some("MenuOverlay")).expect("o menu abriu");
+    let first = ide.ui.access_items(o)[0].rect.unwrap();
+    // Sem lugar embaixo, o menu sobe: encosta no mouse por cima.
+    assert!((first.x - at.x).abs() < 30.0 && (first.y - at.y).abs() < 90.0, "longe do mouse {at:?}: {first:?}");
 }

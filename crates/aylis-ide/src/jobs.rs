@@ -366,7 +366,7 @@ pub fn drain(ui: &mut Ui, state: &Shared, ids: &Ids) -> bool {
                         st.push(OutputLine::new(format!("✔ Compilado em {}", elapsed_text(took)), OutKind::Success));
                     }
                     let base = st.project.as_ref().map(Project::dir).unwrap_or_default();
-                    let mut line = output_line(event, &base);
+                    let mut line = output_line(event, &base, st.output.last());
                     // Depois de compilar, o que chega é do programa.
                     line.program = slot == Slot::Main && job.built.is_some();
                     if slot == Slot::Environment {
@@ -542,18 +542,24 @@ pub fn drain(ui: &mut Ui, state: &Shared, ids: &Ids) -> bool {
     changed
 }
 
-/// A cor de uma linha do erro padrão do app. As notas do próprio Aylis (`aylis: ...`: o form
-/// recarregado, o clique cancelado pelo interceptador, o evento adiado) vão para o erro padrão
-/// mas não são erro: saíam em vermelho (relatado pelo autor em 08/11). Vermelho só para o que
-/// diz que falhou.
-fn aylis_note_kind(text: &str) -> OutKind {
-    let Some(note) = text.trim_start().strip_prefix("aylis: ") else { return OutKind::Error };
+/// A cor de uma linha do erro padrão do app (`previous`: a linha de cima). Vermelho só para erro
+/// de verdade (pedido do autor, 15/12): o pânico ou a exceção sem tratamento que derruba o
+/// programa, em cada linguagem, e o que começa com "error:". Um `eprintln!` ou o log de uma
+/// biblioteca também saem pelo erro padrão e ficam na cor da saída do programa. As notas do
+/// próprio Aylis (`aylis: ...`: o form recarregado, o clique cancelado pelo interceptador) são
+/// apagadas, e vermelhas só quando dizem que algo falhou.
+pub(crate) fn stderr_kind(text: &str, previous: Option<&OutputLine>) -> OutKind {
+    let text = text.trim_start();
+    let Some(note) = text.strip_prefix("aylis: ") else {
+        let above = previous.filter(|p| p.kind == OutKind::Error).map(|p| p.text.as_str());
+        return if aylis_tools::crash::is_crash_line(text, above) { OutKind::Error } else { OutKind::Program };
+    };
     let lower = note.to_lowercase();
     let failed = ["erro", "error", "pânico", "panic", "não consegui", "falhou", "falha", "desconhecid", "indisponível", "não está registrada", "não tem"].iter().any(|w| lower.contains(w));
     if failed { OutKind::Error } else { OutKind::Muted }
 }
 
-fn output_line(event: Event, base: &Path) -> OutputLine {
+fn output_line(event: Event, base: &Path, previous: Option<&OutputLine>) -> OutputLine {
     match event {
         Event::Step(text) => OutputLine::new(format!("▶ {text}"), OutKind::Step),
         // Não chega aqui: o contador vai para a barra de progresso (`drain`).
@@ -562,7 +568,7 @@ fn output_line(event: Event, base: &Path) -> OutputLine {
             let out_kind = match kind {
                 LineKind::Tool => OutKind::Muted,
                 LineKind::Program => OutKind::Program,
-                LineKind::ProgramError => aylis_note_kind(&text),
+                LineKind::ProgramError => stderr_kind(&text, previous),
             };
             let lower = text.to_lowercase();
             let out_kind = if out_kind == OutKind::Muted && (lower.starts_with("error") || lower.contains("erro:")) { OutKind::Error } else { out_kind };
@@ -1258,9 +1264,23 @@ mod tests {
     /// As notas do Aylis no erro padrão do app não saem em vermelho; os erros, sim.
     #[test]
     fn aylis_notes_are_not_errors() {
-        assert_eq!(aylis_note_kind("aylis: frmA recarregado (forms/a.json)"), OutKind::Muted);
-        assert_eq!(aylis_note_kind("aylis: frmA.btnOk.on_click cancelado por frmA.intercept"), OutKind::Muted);
-        assert_eq!(aylis_note_kind("aylis: erro ao tratar um erro: x"), OutKind::Error);
-        assert_eq!(aylis_note_kind("thread 'main' panicked at src/main.rs"), OutKind::Error);
+        assert_eq!(stderr_kind("aylis: frmA recarregado (forms/a.json)", None), OutKind::Muted);
+        assert_eq!(stderr_kind("aylis: frmA.btnOk.on_click cancelado por frmA.intercept", None), OutKind::Muted);
+        assert_eq!(stderr_kind("aylis: erro ao tratar um erro: x", None), OutKind::Error);
+        assert_eq!(stderr_kind("thread 'main' panicked at src/main.rs", None), OutKind::Error);
+    }
+
+    /// O que o programa só escreve no erro padrão fica na cor da saída; a queda dele, com a
+    /// mensagem da linha de baixo, sai em vermelho (as regras: `aylis_tools::crash`).
+    #[test]
+    fn only_real_errors_of_the_program_are_red() {
+        let base = Path::new(".");
+        let mut out: Vec<OutputLine> = Vec::new();
+        for text in ["porta=7000", "thread 'main' (1) panicked at src/main.rs:3:5:", "x=1", "y=2"] {
+            let line = output_line(Event::Line(text.into(), LineKind::ProgramError), base, out.last());
+            out.push(line);
+        }
+        let kinds: Vec<OutKind> = out.iter().map(|l| l.kind).collect();
+        assert_eq!(kinds, [OutKind::Program, OutKind::Error, OutKind::Error, OutKind::Program]);
     }
 }
