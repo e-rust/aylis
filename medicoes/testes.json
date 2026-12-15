@@ -1,9 +1,9 @@
 {
   "_": "aylis-tool test-all: o resultado de cada alvo de teste do workspace (sem os tempos: duas rodadas boas dão o mesmo arquivo).",
   "summary": {
-    "targets": 490,
+    "targets": 492,
     "failed": 1,
-    "tests": 2882
+    "tests": 2884
   },
   "targets": {
     "abas/arrastar": {
@@ -187,6 +187,12 @@
       "ignored": 0
     },
     "aylis-controls-industrial/lib": {
+      "status": "ok",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    "aylis-controls-system/lib": {
       "status": "ok",
       "passed": 0,
       "failed": 0,
@@ -2145,6 +2151,12 @@
       "failed": 0,
       "ignored": 0
     },
+    "aylis-platform-console/lib": {
+      "status": "ok",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
     "aylis-project/agents_coverage": {
       "status": "ok",
       "passed": 3,
@@ -2363,7 +2375,7 @@
     },
     "aylis-remote/dialogs_protocol": {
       "status": "ok",
-      "passed": 2,
+      "passed": 3,
       "failed": 0,
       "ignored": 0
     },
@@ -2501,7 +2513,7 @@
     },
     "aylis-tools/project_kinds": {
       "status": "ok",
-      "passed": 3,
+      "passed": 4,
       "failed": 0,
       "ignored": 0
     },

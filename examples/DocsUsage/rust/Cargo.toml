@@ -15,7 +15,7 @@ name = "docs_usage"
 path = "src/main.rs"
 
 [dependencies]
-aylis = { path = "../../../crates/aylis", default-features = false, features = ["data", "dbcontrols", "markdown"] }
+aylis = { path = "../../../crates/aylis", default-features = false, features = ["data", "dbcontrols", "markdown", "ui"] }
 
 [features]
 dev = ["aylis/dev"]

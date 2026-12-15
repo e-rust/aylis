@@ -74,6 +74,7 @@ const CONTROL_CRATES: &[&str] = &[
     "aylis-controls-industrial",
     "aylis-controls-device",
     "aylis-controls-editors",
+    "aylis-controls-system",
     "aylis-dbcontrols",
     "aylis-providers",
 ];

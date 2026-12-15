@@ -18,6 +18,7 @@ aylis-controls   aylis-data   aylis-dbcontrols   aylis-media     (componentes)
 |---|---|
 | `aylis-core` | o `Ui` (a árvore de componentes), o trait `Component`, o `ControlBase`, propriedades, alinhamento, eventos, foco, temas, animações, timers, forms, o trait `Canvas`, caminhos e ícones. **Não conhece o sistema operacional nem o Skia.** |
 | `aylis-controls` | junta as famílias de controles e registra as classes (`aylis_controls::register`): `aylis-controls-base` (Button, Edit, Memo, ComboBox, ListView, TabControl... e os únicos que usam outros controles), `-charts`, `-industrial`, `-device`, `-editors` |
+| `aylis-controls-system` | os componentes não visuais que não dependem de janela nem de desenho (`Timer`, `DataModule`, `ServiceEvents`...), os que o console e o serviço levam |
 | `aylis-providers` | os componentes ligados a bibliotecas de terceiros (código de barras, CSV/XLSX, PDF, mapas) |
 | `aylis-data` | `ClientDataSet`, `Field`, `DataSource`, filtros, índices, delta e reconciliação |
 | `aylis-dbcontrols` | `DataGrid`, `DataNavigator`, `DataRepeater`, `DBImage`, `DBChart`... |
@@ -26,6 +27,7 @@ aylis-controls   aylis-data   aylis-dbcontrols   aylis-media     (componentes)
 | `aylis-web` | o `Canvas` no navegador (canvas 2D) |
 | `aylis-d2d` | o `Canvas` no Windows sem Skia: Direct2D, DirectWrite e WIC (veja [Renderizadores](renderizadores.md)) |
 | `aylis-platform-winit` | janelas, teclado, mouse, toque, IME, acessibilidade, área de transferência |
+| `aylis-platform-console` | o sistema para os programas sem janela: o serviço do Windows, os sinais do Linux e do macOS e o Ctrl+C |
 | `aylis-json` | forms e temas em JSON, JSON Schema, hot reload |
 | `aylis-project` | o projeto (`.aylisproj`), geração de código, traduções |
 | `aylis-build` | o `build.rs` dos projetos: embute o projeto e gera o registro enxuto |

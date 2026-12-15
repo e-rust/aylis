@@ -1,3 +1,5 @@
+//! # aylis-platform-console
+//!
 //! O que o sistema faz com um programa sem janela (os projetos `console` e `service`):
 //!
 //! - o pedido de parar: Ctrl+C, Ctrl+Break e fechar o console no Windows; `SIGTERM`, `SIGINT`
@@ -5,7 +7,8 @@
 //! - no Windows, o serviço de verdade: o despachante do SCM (`StartServiceCtrlDispatcherW`), o
 //!   tratador dos pedidos (parar, pausar, continuar, desligar) e o estado informado ao sistema.
 //!
-//! O laço do programa fica no crate `aylis` (`aylis::service`); aqui só a ponte com o sistema.
+//! O laço do programa fica no crate `aylis` (`aylis::service`); aqui só a ponte com o sistema,
+//! sem nada de janela nem de desenho.
 
 /// Um pedido do sistema ao serviço.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

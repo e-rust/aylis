@@ -73,6 +73,7 @@ Além dos componentes, partes inteiras do Aylis são opcionais na fachada `aylis
 
 | Feature | Traz | Quando a IDE liga |
 |---|---|---|
+| `ui` | os controles e a camada de janelas | todo app e biblioteca; no console e no serviço, só se um DataModule usa um componente que precisa dela |
 | `data` | `aylis-data` (ClientDataSet, Field, DataSource) | algum form usa ClientDataSet, Field ou DataSource |
 | `dbcontrols` | `aylis-dbcontrols` (DataGrid, DataNavigator, DBChart...) | algum form usa um controle de dados |
 | `media` | `aylis-media` (MediaPlayer, VideoPlayer; decodificadores de áudio e vídeo) | algum form usa MediaPlayer ou VideoPlayer |
@@ -95,7 +96,7 @@ dados nem mídia nem compila esses crates (nem as dependências deles: symphonia
 
 ```toml
 [dependencies]
-aylis = { path = "...", default-features = false, features = ["data"] }
+aylis = { path = "...", default-features = false, features = ["data", "ui"] }
 
 [features]
 # Ligada pela IDE ao executar: o canal cifrado com a IDE (inspetor, hot reload,

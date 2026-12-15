@@ -234,6 +234,19 @@ impl Catalog {
         Catalog::from_map(map)
     }
 
+    /// O catálogo para o projeto: num console ou serviço em Rust sem a tela, o `Form` (que todo
+    /// projeto tem no acesso tipado) sai sem propriedades nem métodos, porque os tipos deles
+    /// (`FormPosition`, `BorderStyle`...) são dos controles, que não entram no programa.
+    fn for_project(project: &Project) -> Catalog {
+        let mut catalog = Catalog::load();
+        if project.language == Language::Rust && !crate::codegen::uses_window(project) {
+            if let Some(form) = catalog.map.get_mut("Form").and_then(Value::as_object_mut) {
+                form.clear();
+            }
+        }
+        catalog
+    }
+
     fn from_map(map: serde_json::Map<String, Value>) -> Catalog {
         // Os enums de todas as classes: o nome é o do tipo Rust (ou o da propriedade). Dois
         // enums com o mesmo nome e valores diferentes ficam com o nome da classe na frente.
@@ -1247,7 +1260,7 @@ fn generator(language: Language, m: &Model) -> Out {
 /// 45: `Markdown.visited_links` e `WebView.scripts` (12/12).
 /// 46: o `BackgroundService.kind` como `ServiceTypes`, o `PictureInPicture`, o `SystemCall` e
 /// a `NotifyAction` de conversa (14/12).
-const GENERATOR_VERSION: u32 = 46;
+const GENERATOR_VERSION: u32 = 47;
 
 /// Entre os pedaços de um arquivo (os laços do gerador), nos arquivos das linguagens que juntam.
 const SEP: &str = "\u{1e}\n";
@@ -1319,7 +1332,7 @@ fn piece_fresh(project: &Project, entry: &crate::FormEntry, files: &mut crate::F
 /// (outra versão do gerador ou do catálogo, ou nunca gerado). Quem gera o resto (as units, o
 /// registro, a verificação) olha só estes.
 pub fn stale_forms(project: &Project) -> Option<Vec<String>> {
-    let catalog = Catalog::load();
+    let catalog = Catalog::for_project(project);
     if !parts_valid(project, &catalog) {
         return None;
     }
@@ -1399,7 +1412,7 @@ pub fn generate(project: &Project) -> Result<Vec<PathBuf>, String> {
 /// mais o de que ele foi feito (as marcas em `generated/components/sources`); cada classe
 /// usada, o dela em `.../classes`. O arquivo de sempre só junta os pedaços.
 pub fn generate_in(project: &Project, only: Option<&str>) -> Result<Vec<PathBuf>, String> {
-    let catalog = Catalog::load();
+    let catalog = Catalog::for_project(project);
     let language = project.language;
     let dir = parts_dir(project);
     let (forms_dir, classes_dir) = (dir.join("forms"), dir.join("classes"));

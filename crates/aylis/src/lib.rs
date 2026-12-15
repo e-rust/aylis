@@ -60,8 +60,16 @@
 //! veja [`classes`]): o código dos outros componentes nem entra no executável. Crates
 //! inteiros (dados, controles de dados, mídia) saem desligando as features `data`,
 //! `dbcontrols`, `media` e `remote`.
+//!
+//! O console e o serviço ficam sem a feature `ui`: nem os controles, nem a camada de janelas, nem
+//! o renderizador entram (no Linux, o programa não pede as bibliotecas gráficas do sistema). A
+//! IDE liga a `ui` num deles só quando um DataModule usa um componente que precisa dela.
 
+#[cfg(feature = "ui")]
 pub use aylis_controls as controls;
+/// Sem a feature `ui` (console, serviço), só os componentes não visuais.
+#[cfg(not(feature = "ui"))]
+pub use aylis_controls_system as controls;
 pub use aylis_core as core;
 /// O texto no idioma do app de qualquer lugar e thread (o mesmo dicionário do `ui.tr`):
 /// `aylis::tr("Gravando")`, `aylis::tr_with("{0} de {1}", &[&a, &b])`.
@@ -70,7 +78,7 @@ pub use aylis_core::{tr, tr_plural, tr_plural_with, tr_with};
 /// Utilitários de texto para o app: [`text::fold`] (sem acento e sem maiúscula, para comparar
 /// numa busca), a mesma função do filtro do `ComboBox` e da `CommandPalette`.
 pub mod text {
-    pub use aylis_controls::fold;
+    pub use aylis_core::text::fold;
 }
 
 /// Carrega as traduções do projeto embutido (`locales/<idioma>.json`) para o [`tr`], sem o
@@ -114,15 +122,21 @@ pub use aylis_webview as webview;
 pub use aylis_3d as scene3d;
 #[cfg(feature = "mcp")]
 pub use aylis_remote::mcp;
+#[cfg(feature = "ui")]
 pub use aylis_platform_winit as platform;
 pub use aylis_project as project;
 
 /// O que o código de um form costuma usar: `use aylis::prelude::*;`.
 pub mod prelude {
+    #[cfg(not(feature = "ui"))]
+    pub use aylis_controls_system::{
+        ApplicationEvents, BusyAction, BusyWatcher, DataModule, EventInterceptor, ExceptionEvent, FrameTimer, InterceptScope, NotificationEvent, NotificationInputValue, ServiceEvents, Timer, register,
+    };
     // Os controles por uma lista explícita, e não `aylis_controls::*`: as structs que têm o
     // nome de um registro do acesso tipado (`TreeNode`, `MapMarker`, `PushButton`...) ficam de
     // fora, senão `use aylis::prelude::*` junto de `use generated::*` deixa o nome ambíguo. Elas seguem pelo caminho completo
     // (`aylis::controls::TreeNode`). O teste `prelude_names` do `aylis-tools` confere.
+    #[cfg(feature = "ui")]
     pub use aylis_controls::{
         action_sheet, ActionSheet, ActivityIndicator, ActivityRings, Aggregate, AjaxBar, Analytics, AngleDial,
         AnimatedText, AppBar, AppBarSize, ApplicationEvents, AppLink, apply_mask, Avatar, AvatarInitials,
@@ -239,200 +253,200 @@ pub mod classes {
     }
 
     classes! {
-        Form: aylis_controls::Form => "Standard",
-        Label: aylis_controls::Label => "Standard",
-        Button: aylis_controls::Button => "Standard",
-        Edit: aylis_controls::Edit => "Standard",
-        CheckBox: aylis_controls::CheckBox => "Standard",
-        RadioButton: aylis_controls::RadioButton => "Standard",
-        Switch: aylis_controls::Switch => "Standard",
-        ProgressBar: aylis_controls::ProgressBar => "Standard",
-        Panel: aylis_controls::Panel => "Standard",
-        Layout: aylis_controls::Layout => "Layouts",
-        Frame: aylis_controls::Frame => "Layouts",
-        Rectangle: aylis_controls::Rectangle => "Shapes",
-        Ellipse: aylis_controls::shapes::Ellipse => "Shapes",
-        Circle: aylis_controls::shapes::Circle => "Shapes",
-        Line: aylis_controls::shapes::Line => "Shapes",
-        Polygon: aylis_controls::shapes::Polygon => "Shapes",
-        Star: aylis_controls::shapes::Star => "Shapes",
-        Pie: aylis_controls::shapes::Pie => "Shapes",
-        Arc: aylis_controls::shapes::Arc => "Shapes",
-        Path: aylis_controls::shapes::PathShape => "Shapes",
-        DataModule: aylis_controls::DataModule => "Standard",
-        VirtualList: aylis_controls::VirtualList => "Additional",
-        ListHeader: aylis_controls::ListHeader => "Additional",
-        ImageList: aylis_controls::ImageList => "Additional",
-        KpiCard: aylis_controls::bi::KpiCard => "BI",
-        PivotTable: aylis_controls::bi::PivotTable => "BI",
-        Slicer: aylis_controls::bi::Slicer => "BI",
-        ChoroplethMap: aylis_controls::bi::ChoroplethMap => "BI",
-        CandleChart: aylis_controls::trader::CandleChart => "Trader",
-        OrderBook: aylis_controls::trader::OrderBook => "Trader",
-        DepthChart: aylis_controls::trader::DepthChart => "Trader",
-        TickerTape: aylis_controls::trader::TickerTape => "Trader",
-        Watchlist: aylis_controls::trader::Watchlist => "Trader",
-        TimeAndSales: aylis_controls::trader::TimeAndSales => "Trader",
-        ComboBox: aylis_controls::ComboBox => "Standard",
-        ScrollBox: aylis_controls::ScrollBox => "Layouts",
-        Splitter: aylis_controls::Splitter => "Layouts",
-        Image: aylis_controls::ImageView => "Standard",
-        MainMenu: aylis_controls::MainMenu => "Menus",
-        PopupMenu: aylis_controls::PopupMenu => "Menus",
-        MenuItem: aylis_controls::MenuItem => "Menus",
-        Memo: aylis_controls::Memo => "Standard",
-        BlockEditor: aylis_controls::BlockEditor => "Standard",
-        CodeEditor: aylis_controls::CodeEditor => "Standard",
-        TabStrip: aylis_controls::TabStrip => "Layouts",
-        NumberBox: aylis_controls::NumberBox => "Standard",
-        TrackBar: aylis_controls::TrackBar => "Standard",
-        ListBox: aylis_controls::ListBox => "Standard",
-        RadioGroup: aylis_controls::RadioGroup => "Standard",
-        GroupBox: aylis_controls::GroupBox => "Standard",
-        DateEdit: aylis_controls::DateEdit => "Additional",
-        TimeEdit: aylis_controls::TimeEdit => "Additional",
-        DateTimeEdit: aylis_controls::DateTimeEdit => "Additional",
-        Popover: aylis_controls::Popover => "Menus",
-        Calendar: aylis_controls::Calendar => "Additional",
-        ListView: aylis_controls::ListView => "Additional",
-        TreeView: aylis_controls::TreeView => "Additional",
-        Chart: aylis_controls::Chart => "Additional",
-        ChartSync: aylis_controls::ChartSync => "Additional",
-        TabControl: aylis_controls::TabControl => "Layouts",
-        TabItem: aylis_controls::TabItem => "Layouts",
-        Expander: aylis_controls::Expander => "Layouts",
-        StatusBar: aylis_controls::StatusBar => "Layouts",
-        ToolBar: aylis_controls::ToolBar => "Layouts",
-        Timer: aylis_controls::Timer => "System",
-        FrameTimer: aylis_controls::FrameTimer => "System",
-        DragImage: aylis_controls::DragImage => "System",
-        ApplicationEvents: aylis_controls::ApplicationEvents => "System",
-        ServiceEvents: aylis_controls::ServiceEvents => "System",
-        EventInterceptor: aylis_controls::EventInterceptor => "System",
-        RenderSettings: aylis_controls::RenderSettings => "System",
-        WindowSettings: aylis_controls::WindowSettings => "System",
-        BusyWatcher: aylis_controls::BusyWatcher => "System",
-        OpenDialog: aylis_controls::OpenDialog => "System",
-        SaveDialog: aylis_controls::SaveDialog => "System",
-        Clipboard: aylis_controls::Clipboard => "System",
-        Permissions: aylis_controls::Permissions => "System",
-        Biometrics: aylis_controls::Biometrics => "System",
-        LocalStorage: aylis_controls::LocalStorage => "System",
-        AppLink: aylis_controls::AppLink => "System",
-        UrlScheme: aylis_controls::UrlScheme => "System",
-        KeyboardCapture: aylis_controls::KeyboardCapture => "System",
-        SystemBars: aylis_controls::SystemBars => "Device",
-        Location: aylis_controls::Location => "Device",
-        Battery: aylis_controls::Battery => "Device",
-        Network: aylis_controls::Network => "Device",
-        MotionSensor: aylis_controls::MotionSensor => "Device",
-        Compass: aylis_controls::Compass => "Device",
-        ProximitySensor: aylis_controls::ProximitySensor => "Device",
-        LightSensor: aylis_controls::LightSensor => "Device",
-        Vibration: aylis_controls::Vibration => "Device",
-        Gamepad: aylis_controls::Gamepad => "Device",
-        Screen: aylis_controls::Screen => "Device",
-        BackgroundService: aylis_controls::BackgroundService => "Device",
-        Phone: aylis_controls::Phone => "Device",
-        LockScreen: aylis_controls::LockScreen => "Device",
-        Nfc: aylis_controls::Nfc => "Device",
-        Bluetooth: aylis_controls::Bluetooth => "Device",
-        PushNotifications: aylis_controls::PushNotifications => "Device",
-        PushTrigger: aylis_controls::PushTrigger => "Device",
-        NotifyAction: aylis_controls::NotifyAction => "Device",
-        PictureInPicture: aylis_controls::PictureInPicture => "Device",
-        SystemCall: aylis_controls::SystemCall => "Device",
-        AnimatedText: aylis_controls::AnimatedText => "Standard",
+        #[cfg(feature = "ui")] Form: aylis_controls::Form => "Standard",
+        #[cfg(feature = "ui")] Label: aylis_controls::Label => "Standard",
+        #[cfg(feature = "ui")] Button: aylis_controls::Button => "Standard",
+        #[cfg(feature = "ui")] Edit: aylis_controls::Edit => "Standard",
+        #[cfg(feature = "ui")] CheckBox: aylis_controls::CheckBox => "Standard",
+        #[cfg(feature = "ui")] RadioButton: aylis_controls::RadioButton => "Standard",
+        #[cfg(feature = "ui")] Switch: aylis_controls::Switch => "Standard",
+        #[cfg(feature = "ui")] ProgressBar: aylis_controls::ProgressBar => "Standard",
+        #[cfg(feature = "ui")] Panel: aylis_controls::Panel => "Standard",
+        #[cfg(feature = "ui")] Layout: aylis_controls::Layout => "Layouts",
+        #[cfg(feature = "ui")] Frame: aylis_controls::Frame => "Layouts",
+        #[cfg(feature = "ui")] Rectangle: aylis_controls::Rectangle => "Shapes",
+        #[cfg(feature = "ui")] Ellipse: aylis_controls::shapes::Ellipse => "Shapes",
+        #[cfg(feature = "ui")] Circle: aylis_controls::shapes::Circle => "Shapes",
+        #[cfg(feature = "ui")] Line: aylis_controls::shapes::Line => "Shapes",
+        #[cfg(feature = "ui")] Polygon: aylis_controls::shapes::Polygon => "Shapes",
+        #[cfg(feature = "ui")] Star: aylis_controls::shapes::Star => "Shapes",
+        #[cfg(feature = "ui")] Pie: aylis_controls::shapes::Pie => "Shapes",
+        #[cfg(feature = "ui")] Arc: aylis_controls::shapes::Arc => "Shapes",
+        #[cfg(feature = "ui")] Path: aylis_controls::shapes::PathShape => "Shapes",
+        DataModule: aylis_controls_system::DataModule => "Standard",
+        #[cfg(feature = "ui")] VirtualList: aylis_controls::VirtualList => "Additional",
+        #[cfg(feature = "ui")] ListHeader: aylis_controls::ListHeader => "Additional",
+        #[cfg(feature = "ui")] ImageList: aylis_controls::ImageList => "Additional",
+        #[cfg(feature = "ui")] KpiCard: aylis_controls::bi::KpiCard => "BI",
+        #[cfg(feature = "ui")] PivotTable: aylis_controls::bi::PivotTable => "BI",
+        #[cfg(feature = "ui")] Slicer: aylis_controls::bi::Slicer => "BI",
+        #[cfg(feature = "ui")] ChoroplethMap: aylis_controls::bi::ChoroplethMap => "BI",
+        #[cfg(feature = "ui")] CandleChart: aylis_controls::trader::CandleChart => "Trader",
+        #[cfg(feature = "ui")] OrderBook: aylis_controls::trader::OrderBook => "Trader",
+        #[cfg(feature = "ui")] DepthChart: aylis_controls::trader::DepthChart => "Trader",
+        #[cfg(feature = "ui")] TickerTape: aylis_controls::trader::TickerTape => "Trader",
+        #[cfg(feature = "ui")] Watchlist: aylis_controls::trader::Watchlist => "Trader",
+        #[cfg(feature = "ui")] TimeAndSales: aylis_controls::trader::TimeAndSales => "Trader",
+        #[cfg(feature = "ui")] ComboBox: aylis_controls::ComboBox => "Standard",
+        #[cfg(feature = "ui")] ScrollBox: aylis_controls::ScrollBox => "Layouts",
+        #[cfg(feature = "ui")] Splitter: aylis_controls::Splitter => "Layouts",
+        #[cfg(feature = "ui")] Image: aylis_controls::ImageView => "Standard",
+        #[cfg(feature = "ui")] MainMenu: aylis_controls::MainMenu => "Menus",
+        #[cfg(feature = "ui")] PopupMenu: aylis_controls::PopupMenu => "Menus",
+        #[cfg(feature = "ui")] MenuItem: aylis_controls::MenuItem => "Menus",
+        #[cfg(feature = "ui")] Memo: aylis_controls::Memo => "Standard",
+        #[cfg(feature = "ui")] BlockEditor: aylis_controls::BlockEditor => "Standard",
+        #[cfg(feature = "ui")] CodeEditor: aylis_controls::CodeEditor => "Standard",
+        #[cfg(feature = "ui")] TabStrip: aylis_controls::TabStrip => "Layouts",
+        #[cfg(feature = "ui")] NumberBox: aylis_controls::NumberBox => "Standard",
+        #[cfg(feature = "ui")] TrackBar: aylis_controls::TrackBar => "Standard",
+        #[cfg(feature = "ui")] ListBox: aylis_controls::ListBox => "Standard",
+        #[cfg(feature = "ui")] RadioGroup: aylis_controls::RadioGroup => "Standard",
+        #[cfg(feature = "ui")] GroupBox: aylis_controls::GroupBox => "Standard",
+        #[cfg(feature = "ui")] DateEdit: aylis_controls::DateEdit => "Additional",
+        #[cfg(feature = "ui")] TimeEdit: aylis_controls::TimeEdit => "Additional",
+        #[cfg(feature = "ui")] DateTimeEdit: aylis_controls::DateTimeEdit => "Additional",
+        #[cfg(feature = "ui")] Popover: aylis_controls::Popover => "Menus",
+        #[cfg(feature = "ui")] Calendar: aylis_controls::Calendar => "Additional",
+        #[cfg(feature = "ui")] ListView: aylis_controls::ListView => "Additional",
+        #[cfg(feature = "ui")] TreeView: aylis_controls::TreeView => "Additional",
+        #[cfg(feature = "ui")] Chart: aylis_controls::Chart => "Additional",
+        #[cfg(feature = "ui")] ChartSync: aylis_controls::ChartSync => "Additional",
+        #[cfg(feature = "ui")] TabControl: aylis_controls::TabControl => "Layouts",
+        #[cfg(feature = "ui")] TabItem: aylis_controls::TabItem => "Layouts",
+        #[cfg(feature = "ui")] Expander: aylis_controls::Expander => "Layouts",
+        #[cfg(feature = "ui")] StatusBar: aylis_controls::StatusBar => "Layouts",
+        #[cfg(feature = "ui")] ToolBar: aylis_controls::ToolBar => "Layouts",
+        Timer: aylis_controls_system::Timer => "System",
+        FrameTimer: aylis_controls_system::FrameTimer => "System",
+        #[cfg(feature = "ui")] DragImage: aylis_controls::DragImage => "System",
+        ApplicationEvents: aylis_controls_system::ApplicationEvents => "System",
+        ServiceEvents: aylis_controls_system::ServiceEvents => "System",
+        EventInterceptor: aylis_controls_system::EventInterceptor => "System",
+        #[cfg(feature = "ui")] RenderSettings: aylis_controls::RenderSettings => "System",
+        #[cfg(feature = "ui")] WindowSettings: aylis_controls::WindowSettings => "System",
+        BusyWatcher: aylis_controls_system::BusyWatcher => "System",
+        #[cfg(feature = "ui")] OpenDialog: aylis_controls::OpenDialog => "System",
+        #[cfg(feature = "ui")] SaveDialog: aylis_controls::SaveDialog => "System",
+        #[cfg(feature = "ui")] Clipboard: aylis_controls::Clipboard => "System",
+        #[cfg(feature = "ui")] Permissions: aylis_controls::Permissions => "System",
+        #[cfg(feature = "ui")] Biometrics: aylis_controls::Biometrics => "System",
+        #[cfg(feature = "ui")] LocalStorage: aylis_controls::LocalStorage => "System",
+        #[cfg(feature = "ui")] AppLink: aylis_controls::AppLink => "System",
+        #[cfg(feature = "ui")] UrlScheme: aylis_controls::UrlScheme => "System",
+        #[cfg(feature = "ui")] KeyboardCapture: aylis_controls::KeyboardCapture => "System",
+        #[cfg(feature = "ui")] SystemBars: aylis_controls::SystemBars => "Device",
+        #[cfg(feature = "ui")] Location: aylis_controls::Location => "Device",
+        #[cfg(feature = "ui")] Battery: aylis_controls::Battery => "Device",
+        #[cfg(feature = "ui")] Network: aylis_controls::Network => "Device",
+        #[cfg(feature = "ui")] MotionSensor: aylis_controls::MotionSensor => "Device",
+        #[cfg(feature = "ui")] Compass: aylis_controls::Compass => "Device",
+        #[cfg(feature = "ui")] ProximitySensor: aylis_controls::ProximitySensor => "Device",
+        #[cfg(feature = "ui")] LightSensor: aylis_controls::LightSensor => "Device",
+        #[cfg(feature = "ui")] Vibration: aylis_controls::Vibration => "Device",
+        #[cfg(feature = "ui")] Gamepad: aylis_controls::Gamepad => "Device",
+        #[cfg(feature = "ui")] Screen: aylis_controls::Screen => "Device",
+        #[cfg(feature = "ui")] BackgroundService: aylis_controls::BackgroundService => "Device",
+        #[cfg(feature = "ui")] Phone: aylis_controls::Phone => "Device",
+        #[cfg(feature = "ui")] LockScreen: aylis_controls::LockScreen => "Device",
+        #[cfg(feature = "ui")] Nfc: aylis_controls::Nfc => "Device",
+        #[cfg(feature = "ui")] Bluetooth: aylis_controls::Bluetooth => "Device",
+        #[cfg(feature = "ui")] PushNotifications: aylis_controls::PushNotifications => "Device",
+        #[cfg(feature = "ui")] PushTrigger: aylis_controls::PushTrigger => "Device",
+        #[cfg(feature = "ui")] NotifyAction: aylis_controls::NotifyAction => "Device",
+        #[cfg(feature = "ui")] PictureInPicture: aylis_controls::PictureInPicture => "Device",
+        #[cfg(feature = "ui")] SystemCall: aylis_controls::SystemCall => "Device",
+        #[cfg(feature = "ui")] AnimatedText: aylis_controls::AnimatedText => "Standard",
         FloatAnimation: aylis_core::FloatAnimation => "Animations",
         ColorAnimation: aylis_core::ColorAnimation => "Animations",
-        Icon: aylis_controls::IconView => "Standard",
-        Badge: aylis_controls::Badge => "Additional",
-        Banner: aylis_controls::Banner => "Additional",
-        Avatar: aylis_controls::Avatar => "Additional",
-        SegmentedControl: aylis_controls::SegmentedControl => "Standard",
-        ActivityIndicator: aylis_controls::ActivityIndicator => "Additional",
-        Breadcrumb: aylis_controls::Breadcrumb => "Additional",
-        PropertyInspector: aylis_controls::PropertyInspector => "Additional",
-        HotkeyEdit: aylis_controls::HotkeyEdit => "Additional",
-        DirectionPad: aylis_controls::DirectionPad => "Additional",
-        Joystick: aylis_controls::Joystick => "Additional",
-        LevelMeter: aylis_controls::LevelMeter => "Media",
-        RecordButton: aylis_controls::RecordButton => "Media",
-        ScreenLayout: aylis_controls::ScreenLayout => "Media",
-        MediaCard: aylis_controls::MediaCard => "Media",
-        FrameView: aylis_controls::FrameView => "Media",
-        CropBox: aylis_controls::CropBox => "Media",
-        SeekBar: aylis_controls::SeekBar => "Media",
-        PaintCanvas: aylis_controls::PaintCanvas => "Additional",
-        NodeGraph: aylis_controls::NodeGraph => "Additional",
-        ChatView: aylis_controls::ChatView => "Additional",
-        Waveform: aylis_controls::Waveform => "Media",
-        Card: aylis_controls::Card => "Quasar",
-        Knob: aylis_controls::Knob => "Quasar",
-        InnerLoading: aylis_controls::InnerLoading => "Quasar",
-        MarkupTable: aylis_controls::MarkupTable => "Quasar",
-        SlideItem: aylis_controls::SlideItem => "Quasar",
-        Parallax: aylis_controls::Parallax => "Quasar",
-        Uploader: aylis_controls::Uploader => "Quasar",
-        PopupEdit: aylis_controls::PopupEdit => "Quasar",
-        OptionGroup: aylis_controls::OptionGroup => "Quasar",
-        AjaxBar: aylis_controls::AjaxBar => "Quasar",
-        ChatBubble: aylis_controls::ChatBubble => "Quasar",
-        RichEditor: aylis_controls::RichEditor => "Quasar",
-        GridLayout: aylis_controls::GridLayout => "Layouts",
-        FlowLayout: aylis_controls::FlowLayout => "Layouts",
-        Divider: aylis_controls::Divider => "Layouts",
-        NavigationDrawer: aylis_controls::NavigationDrawer => "Layouts",
-        BottomNavigation: aylis_controls::BottomNavigation => "Layouts",
-        BottomSheet: aylis_controls::BottomSheet => "Layouts",
-        Carousel: aylis_controls::Carousel => "Layouts",
-        Chip: aylis_controls::Chip => "Standard",
-        ChipGroup: aylis_controls::ChipGroup => "Standard",
-        Rating: aylis_controls::Rating => "Standard",
-        RangeSlider: aylis_controls::RangeSlider => "Standard",
-        OtpInput: aylis_controls::OtpInput => "Additional",
-        SplitButton: aylis_controls::SplitButton => "Standard",
-        ColorPicker: aylis_controls::ColorPicker => "Additional",
-        ColorEdit: aylis_controls::ColorEdit => "Additional",
-        FileInput: aylis_controls::FileInput => "Additional",
-        FileDropZone: aylis_controls::FileDropZone => "Additional",
-        Snackbar: aylis_controls::Snackbar => "Additional",
-        SkeletonLoader: aylis_controls::SkeletonLoader => "Additional",
-        ProgressCircle: aylis_controls::ProgressCircle => "Standard",
-        EmptyState: aylis_controls::EmptyState => "Additional",
-        ToastStack: aylis_controls::ToastStack => "Additional",
-        Pagination: aylis_controls::Pagination => "Additional",
-        Stepper: aylis_controls::Stepper => "Additional",
-        Timeline: aylis_controls::Timeline => "Additional",
-        SpeedDial: aylis_controls::SpeedDial => "Additional",
-        AvatarGroup: aylis_controls::AvatarGroup => "Additional",
-        EventCalendar: aylis_controls::EventCalendar => "Additional",
-        CommandPalette: aylis_controls::CommandPalette => "Additional",
-        TimePicker: aylis_controls::TimePicker => "Additional",
-        AppBar: aylis_controls::AppBar => "Layouts",
-        NavigationRail: aylis_controls::NavigationRail => "Layouts",
-        SideSheet: aylis_controls::SideSheet => "Layouts",
-        PageControl: aylis_controls::PageControl => "Additional",
-        EmojiPicker: aylis_controls::EmojiPicker => "Additional",
-        MapView: aylis_controls::MapView => "Additional",
-        FpsMeter: aylis_controls::FpsMeter => "Additional",
-        TitleBar: aylis_controls::TitleBar => "Additional",
-        TrayIcon: aylis_controls::TrayIcon => "System",
-        Notification: aylis_controls::Notification => "System",
-        MessageDialog: aylis_controls::MessageDialog => "System",
-        EventRecorder: aylis_controls::EventRecorder => "System",
-        Analytics: aylis_controls::Analytics => "System",
-        Taskbar: aylis_controls::Taskbar => "System",
-        UpDown: aylis_controls::UpDown => "Standard",
-        WheelPicker: aylis_controls::WheelPicker => "Additional",
-        ButtonGroup: aylis_controls::ButtonGroup => "Standard",
-        Gauge: aylis_controls::Gauge => "Additional",
-        ActivityRings: aylis_controls::ActivityRings => "Additional",
-        LoadingIndicator: aylis_controls::LoadingIndicator => "Additional",
-        AngleDial: aylis_controls::AngleDial => "Additional",
-        ShadowEditor: aylis_controls::ShadowEditor => "Additional",
-        EasingEditor: aylis_controls::EasingEditor => "Additional",
-        TimingEditor: aylis_controls::TimingEditor => "Additional",
+        #[cfg(feature = "ui")] Icon: aylis_controls::IconView => "Standard",
+        #[cfg(feature = "ui")] Badge: aylis_controls::Badge => "Additional",
+        #[cfg(feature = "ui")] Banner: aylis_controls::Banner => "Additional",
+        #[cfg(feature = "ui")] Avatar: aylis_controls::Avatar => "Additional",
+        #[cfg(feature = "ui")] SegmentedControl: aylis_controls::SegmentedControl => "Standard",
+        #[cfg(feature = "ui")] ActivityIndicator: aylis_controls::ActivityIndicator => "Additional",
+        #[cfg(feature = "ui")] Breadcrumb: aylis_controls::Breadcrumb => "Additional",
+        #[cfg(feature = "ui")] PropertyInspector: aylis_controls::PropertyInspector => "Additional",
+        #[cfg(feature = "ui")] HotkeyEdit: aylis_controls::HotkeyEdit => "Additional",
+        #[cfg(feature = "ui")] DirectionPad: aylis_controls::DirectionPad => "Additional",
+        #[cfg(feature = "ui")] Joystick: aylis_controls::Joystick => "Additional",
+        #[cfg(feature = "ui")] LevelMeter: aylis_controls::LevelMeter => "Media",
+        #[cfg(feature = "ui")] RecordButton: aylis_controls::RecordButton => "Media",
+        #[cfg(feature = "ui")] ScreenLayout: aylis_controls::ScreenLayout => "Media",
+        #[cfg(feature = "ui")] MediaCard: aylis_controls::MediaCard => "Media",
+        #[cfg(feature = "ui")] FrameView: aylis_controls::FrameView => "Media",
+        #[cfg(feature = "ui")] CropBox: aylis_controls::CropBox => "Media",
+        #[cfg(feature = "ui")] SeekBar: aylis_controls::SeekBar => "Media",
+        #[cfg(feature = "ui")] PaintCanvas: aylis_controls::PaintCanvas => "Additional",
+        #[cfg(feature = "ui")] NodeGraph: aylis_controls::NodeGraph => "Additional",
+        #[cfg(feature = "ui")] ChatView: aylis_controls::ChatView => "Additional",
+        #[cfg(feature = "ui")] Waveform: aylis_controls::Waveform => "Media",
+        #[cfg(feature = "ui")] Card: aylis_controls::Card => "Quasar",
+        #[cfg(feature = "ui")] Knob: aylis_controls::Knob => "Quasar",
+        #[cfg(feature = "ui")] InnerLoading: aylis_controls::InnerLoading => "Quasar",
+        #[cfg(feature = "ui")] MarkupTable: aylis_controls::MarkupTable => "Quasar",
+        #[cfg(feature = "ui")] SlideItem: aylis_controls::SlideItem => "Quasar",
+        #[cfg(feature = "ui")] Parallax: aylis_controls::Parallax => "Quasar",
+        #[cfg(feature = "ui")] Uploader: aylis_controls::Uploader => "Quasar",
+        #[cfg(feature = "ui")] PopupEdit: aylis_controls::PopupEdit => "Quasar",
+        #[cfg(feature = "ui")] OptionGroup: aylis_controls::OptionGroup => "Quasar",
+        #[cfg(feature = "ui")] AjaxBar: aylis_controls::AjaxBar => "Quasar",
+        #[cfg(feature = "ui")] ChatBubble: aylis_controls::ChatBubble => "Quasar",
+        #[cfg(feature = "ui")] RichEditor: aylis_controls::RichEditor => "Quasar",
+        #[cfg(feature = "ui")] GridLayout: aylis_controls::GridLayout => "Layouts",
+        #[cfg(feature = "ui")] FlowLayout: aylis_controls::FlowLayout => "Layouts",
+        #[cfg(feature = "ui")] Divider: aylis_controls::Divider => "Layouts",
+        #[cfg(feature = "ui")] NavigationDrawer: aylis_controls::NavigationDrawer => "Layouts",
+        #[cfg(feature = "ui")] BottomNavigation: aylis_controls::BottomNavigation => "Layouts",
+        #[cfg(feature = "ui")] BottomSheet: aylis_controls::BottomSheet => "Layouts",
+        #[cfg(feature = "ui")] Carousel: aylis_controls::Carousel => "Layouts",
+        #[cfg(feature = "ui")] Chip: aylis_controls::Chip => "Standard",
+        #[cfg(feature = "ui")] ChipGroup: aylis_controls::ChipGroup => "Standard",
+        #[cfg(feature = "ui")] Rating: aylis_controls::Rating => "Standard",
+        #[cfg(feature = "ui")] RangeSlider: aylis_controls::RangeSlider => "Standard",
+        #[cfg(feature = "ui")] OtpInput: aylis_controls::OtpInput => "Additional",
+        #[cfg(feature = "ui")] SplitButton: aylis_controls::SplitButton => "Standard",
+        #[cfg(feature = "ui")] ColorPicker: aylis_controls::ColorPicker => "Additional",
+        #[cfg(feature = "ui")] ColorEdit: aylis_controls::ColorEdit => "Additional",
+        #[cfg(feature = "ui")] FileInput: aylis_controls::FileInput => "Additional",
+        #[cfg(feature = "ui")] FileDropZone: aylis_controls::FileDropZone => "Additional",
+        #[cfg(feature = "ui")] Snackbar: aylis_controls::Snackbar => "Additional",
+        #[cfg(feature = "ui")] SkeletonLoader: aylis_controls::SkeletonLoader => "Additional",
+        #[cfg(feature = "ui")] ProgressCircle: aylis_controls::ProgressCircle => "Standard",
+        #[cfg(feature = "ui")] EmptyState: aylis_controls::EmptyState => "Additional",
+        #[cfg(feature = "ui")] ToastStack: aylis_controls::ToastStack => "Additional",
+        #[cfg(feature = "ui")] Pagination: aylis_controls::Pagination => "Additional",
+        #[cfg(feature = "ui")] Stepper: aylis_controls::Stepper => "Additional",
+        #[cfg(feature = "ui")] Timeline: aylis_controls::Timeline => "Additional",
+        #[cfg(feature = "ui")] SpeedDial: aylis_controls::SpeedDial => "Additional",
+        #[cfg(feature = "ui")] AvatarGroup: aylis_controls::AvatarGroup => "Additional",
+        #[cfg(feature = "ui")] EventCalendar: aylis_controls::EventCalendar => "Additional",
+        #[cfg(feature = "ui")] CommandPalette: aylis_controls::CommandPalette => "Additional",
+        #[cfg(feature = "ui")] TimePicker: aylis_controls::TimePicker => "Additional",
+        #[cfg(feature = "ui")] AppBar: aylis_controls::AppBar => "Layouts",
+        #[cfg(feature = "ui")] NavigationRail: aylis_controls::NavigationRail => "Layouts",
+        #[cfg(feature = "ui")] SideSheet: aylis_controls::SideSheet => "Layouts",
+        #[cfg(feature = "ui")] PageControl: aylis_controls::PageControl => "Additional",
+        #[cfg(feature = "ui")] EmojiPicker: aylis_controls::EmojiPicker => "Additional",
+        #[cfg(feature = "ui")] MapView: aylis_controls::MapView => "Additional",
+        #[cfg(feature = "ui")] FpsMeter: aylis_controls::FpsMeter => "Additional",
+        #[cfg(feature = "ui")] TitleBar: aylis_controls::TitleBar => "Additional",
+        #[cfg(feature = "ui")] TrayIcon: aylis_controls::TrayIcon => "System",
+        #[cfg(feature = "ui")] Notification: aylis_controls::Notification => "System",
+        #[cfg(feature = "ui")] MessageDialog: aylis_controls::MessageDialog => "System",
+        #[cfg(feature = "ui")] EventRecorder: aylis_controls::EventRecorder => "System",
+        #[cfg(feature = "ui")] Analytics: aylis_controls::Analytics => "System",
+        #[cfg(feature = "ui")] Taskbar: aylis_controls::Taskbar => "System",
+        #[cfg(feature = "ui")] UpDown: aylis_controls::UpDown => "Standard",
+        #[cfg(feature = "ui")] WheelPicker: aylis_controls::WheelPicker => "Additional",
+        #[cfg(feature = "ui")] ButtonGroup: aylis_controls::ButtonGroup => "Standard",
+        #[cfg(feature = "ui")] Gauge: aylis_controls::Gauge => "Additional",
+        #[cfg(feature = "ui")] ActivityRings: aylis_controls::ActivityRings => "Additional",
+        #[cfg(feature = "ui")] LoadingIndicator: aylis_controls::LoadingIndicator => "Additional",
+        #[cfg(feature = "ui")] AngleDial: aylis_controls::AngleDial => "Additional",
+        #[cfg(feature = "ui")] ShadowEditor: aylis_controls::ShadowEditor => "Additional",
+        #[cfg(feature = "ui")] EasingEditor: aylis_controls::EasingEditor => "Additional",
+        #[cfg(feature = "ui")] TimingEditor: aylis_controls::TimingEditor => "Additional",
         #[cfg(feature = "data")] ClientDataSet: aylis_data::ClientDataSet => "Data",
         #[cfg(feature = "data")] Field: aylis_data::Field => "Data",
         #[cfg(feature = "data")] DataSource: aylis_data::DataSource => "Data",
@@ -481,23 +495,23 @@ pub mod classes {
         #[cfg(feature = "docview")] CalamineSheets: aylis_providers::CalamineSheets => "Providers",
         #[cfg(feature = "docview")] OfficeText: aylis_providers::OfficeText => "Providers",
         #[cfg(feature = "webview")] WebView: aylis_webview::WebView => "Additional",
-        Manometer: aylis_controls::Manometer => "Industrial",
-        Thermometer: aylis_controls::Thermometer => "Industrial",
-        TankLevel: aylis_controls::TankLevel => "Industrial",
-        FlowMeter: aylis_controls::FlowMeter => "Industrial",
-        SevenSegment: aylis_controls::SevenSegment => "Industrial",
-        SignalLight: aylis_controls::SignalLight => "Industrial",
-        Valve: aylis_controls::Valve => "Industrial",
-        Motor: aylis_controls::Motor => "Industrial",
-        Pump: aylis_controls::Pump => "Industrial",
-        Conveyor: aylis_controls::Conveyor => "Industrial",
-        Fan: aylis_controls::Fan => "Industrial",
-        Silo: aylis_controls::Silo => "Industrial",
-        EmergencyStop: aylis_controls::EmergencyStop => "Industrial",
-        SelectorSwitch: aylis_controls::SelectorSwitch => "Industrial",
-        PushButtons: aylis_controls::PushButtons => "Industrial",
-        Pipe: aylis_controls::Pipe => "Industrial",
-        Wire: aylis_controls::Wire => "Electrical",
+        #[cfg(feature = "ui")] Manometer: aylis_controls::Manometer => "Industrial",
+        #[cfg(feature = "ui")] Thermometer: aylis_controls::Thermometer => "Industrial",
+        #[cfg(feature = "ui")] TankLevel: aylis_controls::TankLevel => "Industrial",
+        #[cfg(feature = "ui")] FlowMeter: aylis_controls::FlowMeter => "Industrial",
+        #[cfg(feature = "ui")] SevenSegment: aylis_controls::SevenSegment => "Industrial",
+        #[cfg(feature = "ui")] SignalLight: aylis_controls::SignalLight => "Industrial",
+        #[cfg(feature = "ui")] Valve: aylis_controls::Valve => "Industrial",
+        #[cfg(feature = "ui")] Motor: aylis_controls::Motor => "Industrial",
+        #[cfg(feature = "ui")] Pump: aylis_controls::Pump => "Industrial",
+        #[cfg(feature = "ui")] Conveyor: aylis_controls::Conveyor => "Industrial",
+        #[cfg(feature = "ui")] Fan: aylis_controls::Fan => "Industrial",
+        #[cfg(feature = "ui")] Silo: aylis_controls::Silo => "Industrial",
+        #[cfg(feature = "ui")] EmergencyStop: aylis_controls::EmergencyStop => "Industrial",
+        #[cfg(feature = "ui")] SelectorSwitch: aylis_controls::SelectorSwitch => "Industrial",
+        #[cfg(feature = "ui")] PushButtons: aylis_controls::PushButtons => "Industrial",
+        #[cfg(feature = "ui")] Pipe: aylis_controls::Pipe => "Industrial",
+        #[cfg(feature = "ui")] Wire: aylis_controls::Wire => "Electrical",
         #[cfg(feature = "3d")] Model3D: aylis_3d::Model3D => "3D",
         #[cfg(feature = "mcp")] McpServer: aylis_remote::mcp::McpServer => "System",
         #[cfg(feature = "mcp")] McpTool: aylis_remote::mcp::McpTool => "System",
@@ -511,6 +525,7 @@ pub mod classes {
 
     /// Registra a classe `WakeAppAction` e, no desktop, o toque que ela pede (o `ringtone`),
     /// que vem do `aylis-media`.
+    #[cfg(feature = "ui")]
     pub fn WakeAppAction(ui: &mut Ui) {
         ui.register_class::<aylis_controls::WakeAppAction>("Device");
         #[cfg(feature = "media")]
@@ -518,6 +533,7 @@ pub mod classes {
     }
 
     /// O símbolo elétrico, com os subtipos da paleta.
+    #[cfg(feature = "ui")]
     pub fn ElectricalSymbol(ui: &mut Ui) {
         ui.register_class::<aylis_controls::ElectricalSymbol>("Electrical");
         for (name, caption) in aylis_controls::industrial::SYMBOLS {
@@ -529,9 +545,10 @@ pub mod classes {
 use aylis_core::{ComponentId, Ui};
 
 /// O componente com conteúdo de exemplo (a galeria, as imagens e as demonstrações da documentação).
+#[cfg(feature = "ui")]
 pub mod samples;
 /// O modo sem plataforma (testes e fotos sem janela).
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
 pub mod headless;
 /// Os projetos de console: o laço sem janela (`Application::run_console`).
 #[cfg(not(target_arch = "wasm32"))]
@@ -587,6 +604,7 @@ pub type Error = Box<dyn std::error::Error>;
 /// Solta a trava do `single_instance` do projeto antes de o app relançar a si mesmo (a
 /// atualização que troca o exe e abre o novo): a nova abertura passa a ser a primeira. O
 /// mesmo que `ui.release_single_instance()`, sem o `Ui` à mão.
+#[cfg(feature = "ui")]
 pub fn release_single_instance() {
     aylis_platform_winit::release_single_instance();
 }
@@ -595,11 +613,13 @@ pub fn release_single_instance() {
 /// usuário no Windows, o autostart no Linux, o agente de login no macOS; no celular e no
 /// navegador, o erro). A decisão é do app: o Aylis só grava. O mesmo que
 /// `ui.set_start_with_login(on)`.
+#[cfg(feature = "ui")]
 pub fn start_with_login(on: bool) -> Result<(), String> {
     aylis_platform_winit::set_start_with_login(on)
 }
 
 /// O app abre sozinho com o login (o registro aponta para este exe).
+#[cfg(feature = "ui")]
 pub fn starts_with_login() -> bool {
     aylis_platform_winit::start_with_login()
 }
@@ -667,8 +687,10 @@ pub struct Application {
     /// Os arquivos vêm da pasta do projeto (desenvolvimento), não do pacote embutido.
     from_disk: bool,
     /// A pasta do `placements.json` ([`Application::set_placements_dir`]).
+    #[cfg_attr(not(feature = "ui"), allow(dead_code))]
     placements_dir: Option<std::path::PathBuf>,
     /// Os DataModules criados no início, com o `on_create` esperando o [`run`](Self::run).
+    #[cfg_attr(not(feature = "ui"), allow(dead_code))]
     created: Vec<ComponentId>,
 }
 
@@ -759,6 +781,7 @@ impl Application {
             aylis_project::TextChoice::Core => aylis_core::TextMode::Core,
         });
         // O texto medido pelo renderizador do projeto já na montagem dos forms (T01).
+        #[cfg(feature = "ui")]
         aylis_platform_winit::install_text_service(&mut ui, project.render().current().map_or(aylis_platform_winit::Renderer::Auto, renderer_for));
         // O gancho do app (`open_with`, `bundled_with`): as classes e os serviços dele antes dos
         // forms do início.
@@ -789,6 +812,7 @@ impl Application {
     ///   de fora das capturas (`AYLIS_SNAPSHOT`).
     ///
     /// Chamado por [`run`](Self::run).
+    #[cfg(feature = "ui")]
     pub fn development(&mut self) {
         #[cfg(feature = "dev")]
         {
@@ -817,6 +841,7 @@ impl Application {
 
     /// Opções da janela tiradas do projeto: o ícone e o renderizador desta plataforma
     /// (no app com `dev`, o diagnóstico `AYLIS_RENDERER` ainda escolhe outro, para testes).
+    #[cfg(feature = "ui")]
     pub fn options(&self) -> aylis_platform_winit::Options {
         let icon = Some(self.project.publish.icon.as_str())
             .filter(|i| !i.is_empty())
@@ -843,6 +868,7 @@ impl Application {
     }
 
     /// Abre o form principal e roda até ele fechar (como `Application.Run`).
+    #[cfg(feature = "ui")]
     pub fn run(mut self) -> Result<(), Error> {
         // A ponte stdio do MCP (`app --mcp-stdio [servidor]`, com a opção `mcp_stdio` do projeto):
         // o Claude Desktop inicia o executável assim, e ele só repassa as mensagens ao servidor
@@ -910,6 +936,7 @@ impl Application {
 /// Os ids de app das notificações (o AppUserModelID do projeto e o de cada `Notification`): o
 /// app aberto pelo ativador registra o de cada um, sem saber qual notificação o abriu.
 #[cfg(windows)]
+#[cfg(feature = "ui")]
 fn toast_app_ids(ui: &Ui) -> Vec<String> {
     let mut ids: Vec<String> = aylis_core::providers::app_user_model_id().into_iter().collect();
     for id in ui.components().filter(|&c| ui.class_name(c) == Some("Notification")) {
@@ -926,6 +953,7 @@ fn toast_app_ids(ui: &Ui) -> Vec<String> {
 /// ícone do projeto (`~/.local/share/icons/hicolor`), apontando para este executável; `false`
 /// tira os dois. O mesmo `.desktop` do pacote (o nome, as categorias, o `StartupWMClass`).
 #[cfg(all(target_os = "linux", not(target_os = "android")))]
+#[cfg(feature = "ui")]
 fn linux_shortcut(project: &aylis_project::Project, ui: &Ui, install: bool) -> Result<(), String> {
     use std::path::PathBuf;
     let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("sem HOME: não sei onde fica o menu deste usuário")?;
@@ -969,6 +997,7 @@ fn linux_shortcut(project: &aylis_project::Project, ui: &Ui, install: bool) -> R
 /// Android: chame em `android_main` (o código gerado faz isso). Erros vão para o logcat
 /// (`adb logcat -s RustStdoutStderr`).
 #[cfg(target_os = "android")]
+#[cfg(feature = "ui")]
 pub fn run_android(android: aylis_platform_winit::android::AndroidApp, make: impl FnOnce() -> Result<Application, Error>) {
     // O logcat e a pasta temporária antes do código do app (que pode usar `temp_dir`).
     aylis_platform_winit::android::prepare(&android);
@@ -987,6 +1016,7 @@ pub fn run_android(android: aylis_platform_winit::android::AndroidApp, make: imp
 /// Navegador: chame na função exportada que a página chama (o código gerado faz isso).
 /// Erros vão para o console do navegador.
 #[cfg(target_arch = "wasm32")]
+#[cfg(feature = "ui")]
 pub fn run_web(make: impl FnOnce() -> Result<Application, Error>) {
     // No navegador, o wasm não continua depois de um pânico (não há como pegá-lo, como no
     // desktop): a página mostra o erro e o botão de recarregar, em vez de parar calada.
@@ -1000,12 +1030,14 @@ pub fn run_web(make: impl FnOnce() -> Result<Application, Error>) {
 }
 
 #[cfg(target_arch = "wasm32")]
+#[cfg(feature = "ui")]
 fn web_log(text: &str) {
     web_sys::console::error_1(&text.into());
 }
 
 /// A tela "o aplicativo encontrou um erro", por cima de tudo, com o botão de recarregar.
 #[cfg(target_arch = "wasm32")]
+#[cfg(feature = "ui")]
 fn web_crash_screen() {
     let Some(document) = web_sys::window().and_then(|w| w.document()) else { return };
     let (Some(body), Ok(panel)) = (document.body(), document.create_element("div")) else { return };
@@ -1025,6 +1057,7 @@ fn web_crash_screen() {
 
 /// O renderizador da plataforma para a escolha do projeto. Uma escolha que não foi
 /// compilada (feature desligada no `Cargo.toml`) vira o automático.
+#[cfg(feature = "ui")]
 fn renderer_for(choice: aylis_project::RenderChoice) -> aylis_platform_winit::Renderer {
     use aylis_platform_winit::Renderer;
     use aylis_project::RenderChoice;
@@ -1040,7 +1073,10 @@ fn renderer_for(choice: aylis_project::RenderChoice) -> aylis_platform_winit::Re
 /// subtipos, para os layouts e o protocolo criarem componentes pelo nome. O app publicado
 /// usa o registro enxuto gerado pelo `build.rs` (veja [`classes`]).
 pub fn register_all(ui: &mut Ui) {
+    #[cfg(feature = "ui")]
     aylis_controls::register(ui);
+    #[cfg(not(feature = "ui"))]
+    aylis_controls_system::register(ui);
     #[cfg(feature = "data")]
     aylis_data::register(ui);
     #[cfg(feature = "dbcontrols")]

@@ -121,7 +121,7 @@ fn only_the_classes_and_features_the_forms_use() {
     let project = create(&base, "Enxuto", Language::Rust).unwrap();
     let dir = base.join("Enxuto");
     let cargo = std::fs::read_to_string(dir.join("rust/Cargo.toml")).unwrap();
-    assert!(cargo.contains("default-features = false, features = []"), "sem dados nem mídia: {cargo}");
+    assert!(cargo.contains("default-features = false, features = [\"ui\"]"), "sem dados nem mídia: {cargo}");
     assert!(cargo.contains("dev = [\"aylis/dev\"]"));
     // Um form com 4 tipos de componente (um deles como subtipo) e um conjunto de dados.
     let form = r#"{ "class": "Form", "name": "frmPrincipal", "children": [
@@ -141,12 +141,12 @@ fn only_the_classes_and_features_the_forms_use() {
     // "Gerar código" atualiza as features.
     codegen::generate(&project).unwrap();
     let cargo = std::fs::read_to_string(dir.join("rust/Cargo.toml")).unwrap();
-    assert!(cargo.contains("default-features = false, features = [\"data\"]"), "{cargo}");
+    assert!(cargo.contains("default-features = false, features = [\"data\", \"ui\"]"), "{cargo}");
     // Uma classe citada pelo nome no código entra no registro e liga a feature dela.
     std::fs::write(dir.join("rust/src/extra.rs"), "fn col(ui: &mut Ui) { ui.create(\"Column\", None); }\n").unwrap();
     codegen::generate(&project).unwrap();
     let cargo = std::fs::read_to_string(dir.join("rust/Cargo.toml")).unwrap();
-    assert!(cargo.contains("features = [\"data\", \"dbcontrols\"]"), "{cargo}");
+    assert!(cargo.contains("features = [\"data\", \"dbcontrols\", \"ui\"]"), "{cargo}");
     std::fs::remove_file(dir.join("rust/src/extra.rs")).unwrap();
     // Projeto antigo (sem default-features = false) fica como está.
     assert_eq!(codegen::sync_aylis_features("aylis = { path = \"x\" }\n", &["data"]), None);

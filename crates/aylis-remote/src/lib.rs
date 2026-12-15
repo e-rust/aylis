@@ -180,7 +180,17 @@ fn mask_saved(value: &mut Value) {
     }
 }
 
+/// Registra todas as classes padrão (controles, dados e controles de dados). Sem a feature `ui`,
+/// só os componentes não visuais.
+#[cfg(not(feature = "ui"))]
+pub fn register_all(ui: &mut Ui) {
+    aylis_controls_system::register(ui);
+    aylis_data::register(ui);
+    mcp::register(ui);
+}
+
 /// Registra todas as classes padrão (controles, dados e controles de dados).
+#[cfg(feature = "ui")]
 pub fn register_all(ui: &mut Ui) {
     aylis_controls::register(ui);
     aylis_data::register(ui);
@@ -255,7 +265,17 @@ impl Handshake {
 /// O `hello` do backend: a versão confere, ou a tela recusa e mostra ao usuário o que fazer
 /// (a tela antiga: "há uma versão nova do aplicativo", com o link da loja que o backend
 /// mandou em `update_url`).
+/// O programa roda sem janela (console, serviço): os comandos que abrem uma respondem com erro,
+/// em vez de criar uma caixa que ninguém vê (e de o `wait` esperar para sempre).
+pub fn set_windowless(ui: &mut Ui) {
+    ui.extension::<Remote>().windowless = true;
+}
+
+/// Os comandos que precisam de janela.
+const WINDOW_COMMANDS: [&str; 4] = ["toast", "message_dlg", "prompt", "execute"];
+
 /// O `icon` e o `icon_color` do `message_dlg` e do `prompt` (sem nenhum dos dois, o do tipo).
+#[cfg(feature = "ui")]
 fn dialog_icon(ui: &mut Ui, dialog: ComponentId, obj: &serde_json::Map<String, Value>) {
     let icon = obj.get("icon").and_then(Value::as_str).unwrap_or_default();
     let color = obj.get("icon_color").and_then(Value::as_str).filter(|c| !c.trim().is_empty()).map(aylis_core::ColorRef::from);
@@ -773,6 +793,10 @@ pub fn execute(ui: &mut Ui, command: &Value) -> Result<Value, String> {
             aylis_project::i18n::set_language(ui, string(obj, "language")?);
             Ok(Value::Null)
         }
+        _ if WINDOW_COMMANDS.contains(&cmd) && (cfg!(not(feature = "ui")) || ui.extension::<Remote>().windowless) => {
+            Err(format!("{cmd}: este programa não tem janela (console ou serviço); escreva no terminal ou num log"))
+        }
+        #[cfg(feature = "ui")]
         "toast" => {
             aylis_controls::toast(ui, string(obj, "text")?);
             Ok(Value::Null)
@@ -790,6 +814,7 @@ pub fn execute(ui: &mut Ui, command: &Value) -> Result<Value, String> {
             }
             Ok(Value::Null)
         }
+        #[cfg(feature = "ui")]
         "message_dlg" => {
             use aylis_controls::DlgKind;
             let text = string(obj, "text")?.to_string();
@@ -826,6 +851,7 @@ pub fn execute(ui: &mut Ui, command: &Value) -> Result<Value, String> {
             Ok(json!(ui.path_of(form)))
         }
         // A pergunta com um campo (o `prompt`): o texto no OK, `null` no Cancelar.
+        #[cfg(feature = "ui")]
         "prompt" => {
             let title = obj.get("title").and_then(Value::as_str).unwrap_or_default().to_string();
             let label = obj.get("label").and_then(Value::as_str).unwrap_or_default().to_string();
@@ -854,6 +880,7 @@ pub fn execute(ui: &mut Ui, command: &Value) -> Result<Value, String> {
             dialog_icon(ui, form, obj);
             Ok(json!(ui.path_of(form)))
         }
+        #[cfg(feature = "ui")]
         "execute" => {
             let id = target(ui, obj)?;
             aylis_controls::OpenDialog::execute(ui, id);
@@ -904,7 +931,13 @@ pub fn execute(ui: &mut Ui, command: &Value) -> Result<Value, String> {
 /// As operações do comando `media` (e do `invoke` num player).
 const MEDIA_OPS: &[&str] = &["play", "pause", "stop", "seek", "position", "duration", "playing", "ready"];
 
+#[cfg(not(feature = "ui"))]
+fn media(_: &mut Ui, _: &Map<String, Value>) -> Result<Value, String> {
+    Err("este programa não tem os players de mídia (console ou serviço)".into())
+}
+
 /// Comandos dos players de mídia.
+#[cfg(feature = "ui")]
 fn media(ui: &mut Ui, obj: &Map<String, Value>) -> Result<Value, String> {
     use aylis_media::{MediaPlayer, VideoPlayer};
     let id = target(ui, obj)?;
@@ -1727,4 +1760,6 @@ struct Remote {
     busy: BusyTrack,
     /// Os comandos de dados que esperam um evento-pergunta.
     waiting: Vec<Waiting>,
+    /// Sem janela (console, serviço): veja [`set_windowless`].
+    windowless: bool,
 }

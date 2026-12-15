@@ -1,5 +1,25 @@
 # Quanto cada componente custa: disco e memória
 
+## O console e o serviço, sem a parte visual (15/12/2026)
+
+Projetos vazios, como a IDE os cria, em release. "Antes" é o 0.24.2, em que todo programa levava a
+camada de janelas e o renderizador.
+
+| | Antes | Depois |
+|---|---:|---:|
+| Console no Windows | 5,18 MB | 3,26 MB |
+| Serviço no Windows | 5,35 MB | 3,40 MB |
+| Serviço no Linux (x86_64) | 23,31 MB | 4,32 MB |
+| Crates compilados, Windows | 128 | 37 |
+| Crates compilados, Linux | 248 | 34 |
+| Primeira compilação, Windows | 2min16s | 32s |
+| Primeira compilação, Linux (WSL) | 2min05s | 25s |
+
+No Linux, o programa deixou de pedir `libfontconfig`, `libfreetype` e `libstdc++`: sobram a
+`libc`, a `libm` e a `libgcc_s`. No Windows, saíram o Direct2D e o DirectWrite.
+
+## Os componentes
+
 Medido em 25/10/2026, Windows 11 (x86_64, MSVC), release. As ferramentas que geraram estes números (o antigo `examples/medidas`) saíram do
 repositório em 27/10/2026; ficam no histórico do git para medir de novo.
 

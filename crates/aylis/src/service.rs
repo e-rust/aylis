@@ -32,7 +32,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use aylis_core::{ComponentId, EventArgs, Poster, Ui};
-use aylis_platform_winit::service::{ControlFn, ServiceControl};
+use aylis_platform_console::{ControlFn, ServiceControl};
 
 use crate::{Application, Error};
 
@@ -59,7 +59,7 @@ pub fn run_remote(app: fn() -> Result<Application, Error>, backend: &'static [&'
 /// linguagem ligado): `on_start`, o laço e o `on_stop` com Ctrl+C, o `SIGTERM` ou o `close`.
 pub fn foreground_ui(ui: &mut Ui) -> Result<(), Error> {
     let router = Router::default();
-    aylis_platform_winit::service::on_stop_request(router.control_fn());
+    aylis_platform_console::on_stop_request(router.control_fn());
     match serve_ui(ui, &router, Status::default()) {
         0 => Ok(()),
         code => Err(format!("o serviço terminou com o código {code}").into()),
@@ -111,7 +111,7 @@ fn fire_all(ui: &mut Ui, event: &str) {
 #[derive(Clone, Copy, Default)]
 struct Status {
     #[cfg(windows)]
-    scm: Option<aylis_platform_winit::service::ServiceStatus>,
+    scm: Option<aylis_platform_console::ServiceStatus>,
 }
 
 impl Status {
@@ -258,7 +258,7 @@ fn serve_ui(ui: &mut Ui, router: &Router, status: Status) -> u32 {
 fn run_foreground(app: impl Fn() -> Result<Application, Error>) -> Result<(), Error> {
     let router = Router::default();
     // Antes de criar o programa: no Unix, as threads dele herdam o bloqueio dos sinais.
-    aylis_platform_winit::service::on_stop_request(router.control_fn());
+    aylis_platform_console::on_stop_request(router.control_fn());
     match serve(app()?, &router, Status::default()) {
         0 => Ok(()),
         code => Err(format!("o serviço terminou com o código {code}").into()),
@@ -269,7 +269,7 @@ fn run_foreground(app: impl Fn() -> Result<Application, Error>) -> Result<(), Er
 /// roda o laço até o pedido de parar.
 #[cfg(windows)]
 fn run_windows(app: impl Fn() -> Result<Application, Error> + Send + 'static) -> Result<(), Error> {
-    aylis_platform_winit::service::run_windows_service(move |scm, set_control| {
+    aylis_platform_console::run_windows_service(move |scm, set_control| {
         let router = Router::default();
         set_control(router.control_fn());
         let status = Status { scm: Some(scm) };

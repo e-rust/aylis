@@ -1,0 +1,13 @@
+[package]
+name = "aylis-platform-console"
+description = "A ponte do Aylis com o sistema nos programas sem janela: serviço do Windows, sinais e Ctrl+C"
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+# O pedido de parar (os sinais `SIGTERM`/`SIGINT`).
+[target.'cfg(all(unix, not(any(target_os = "android", target_os = "ios"))))'.dependencies]
+libc = "0.2"

@@ -10,7 +10,7 @@ use aylis_tools::process::{Control, Event, LineKind};
 use aylis_tools::run::{Options, run};
 
 fn project(kind: ProjectKind, name: &str) -> Project {
-    let base = std::env::temp_dir().join(format!("aylis_project_kinds_{}_{}", kind.key(), std::process::id()));
+    let base = std::env::temp_dir().join(format!("aylis_project_kinds_{}_{name}_{}", kind.key(), std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).unwrap();
     let mut project = create_kind(&base, name, Language::Rust, kind).unwrap();
@@ -88,5 +88,47 @@ fn the_library_is_loaded_and_the_exported_function_is_called() {
     let (result, lines) = execute(&project);
     assert!(result.as_deref().is_ok_and(|r| r.contains("código 1")), "{result:?} {lines:?}");
     assert!(lines.iter().any(|l| l.contains("fails: recusado")), "{lines:?}");
+    let _ = std::fs::remove_dir_all(project.dir());
+}
+
+/// Os crates que o programa leva (o `cargo tree`), como a publicação o compila.
+fn crates_of(project: &Project) -> Vec<String> {
+    aylis_project::codegen::generate(project).unwrap();
+    let out = std::process::Command::new("cargo")
+        .args(["tree", "--edges", "normal", "--prefix", "none", "--format", "{p}"])
+        .current_dir(project.code_dir())
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let mut names: Vec<String> = String::from_utf8_lossy(&out.stdout).lines().filter_map(|l| l.split(' ').next()).map(str::to_string).collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// O console e o serviço não levam a tela (no Linux, o programa pediria as bibliotecas gráficas
+/// do sistema para abrir); um componente visual num DataModule a traz de volta.
+#[test]
+fn the_programs_without_a_window_do_not_carry_the_screen() {
+    const SCREEN: [&str; 6] = ["aylis-platform-winit", "aylis-controls", "aylis-controls-base", "aylis-skia", "aylis-d2d", "winit"];
+    for (kind, name) in [(ProjectKind::Console, "SemTela"), (ProjectKind::Service, "ServicoSemTela")] {
+        let project = project(kind, name);
+        let crates = crates_of(&project);
+        assert!(crates.iter().any(|c| c == "aylis-controls-system"), "{crates:?}");
+        for screen in SCREEN {
+            assert!(!crates.iter().any(|c| c == screen), "{kind:?} leva o {screen}: {crates:?}");
+        }
+        if kind == ProjectKind::Console {
+            let file = project.file(&project.forms[0].file);
+            let mut form: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+            form["root"]["children"] = serde_json::json!([{ "class": "Notification", "name": "aviso" }]);
+            std::fs::write(&file, form.to_string()).unwrap();
+            let crates = crates_of(&project);
+            assert!(crates.iter().any(|c| c == "aylis-platform-winit"), "a Notification precisa da tela: {crates:?}");
+        }
+        let _ = std::fs::remove_dir_all(project.dir());
+    }
+    let project = project(ProjectKind::Library, "ComTela");
+    assert!(crates_of(&project).iter().any(|c| c == "aylis-platform-winit"));
     let _ = std::fs::remove_dir_all(project.dir());
 }

@@ -92,6 +92,9 @@ impl ErrorCount {
 /// Sem janela, o erro que o app não trata (nem o `on_exception`) vai para o stderr, no lugar da
 /// caixa de mensagem.
 pub(crate) fn errors_to_stderr(ui: &mut Ui) -> ErrorCount {
+    // Os comandos do backend que abrem janela são recusados com o motivo.
+    #[cfg(feature = "remote")]
+    aylis_remote::set_windowless(ui);
     let count = ErrorCount::default();
     let c = count.clone();
     ui.set_exception_display(move |_, e| {

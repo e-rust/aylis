@@ -23,7 +23,7 @@ docview = ["aylis/docview"]
 "3d" = ["aylis/3d"]
 
 [dependencies]
-aylis = { path = "../aylis", default-features = false }
+aylis = { path = "../aylis", default-features = false, features = ["ui"] }
 
 # Fora do navegador (os testes): um renderizador qualquer, para o `aylis` compilar.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

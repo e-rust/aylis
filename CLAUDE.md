@@ -36,11 +36,13 @@ Onde está cada coisa:
 | `aylis-core` | Núcleo sem sistema operacional: `Ui`, `Component`, `ControlBase`, propriedades, layout, eventos, tema, `Canvas`, serviços (traits) |
 | `aylis-controls` | Os controles: junta os crates por família e registra as classes (`aylis_controls::register`) |
 | `aylis-controls-base`, `-charts`, `-industrial`, `-device`, `-editors` | As famílias de controles (compilam em paralelo; só a base tem controles que usam outros) |
+| `aylis-controls-system` | Os componentes não visuais sem janela nem desenho (`Timer`, `DataModule`, `ServiceEvents`...): o que o console e o serviço levam; a base os reexporta |
 | `aylis-data`, `aylis-dbcontrols` | ClientDataSet/Field/DataSource e os controles DB* |
 | `aylis-providers` | Os componentes ligados a bibliotecas de terceiros (código de barras, CSV/XLSX, PDF, mapas) |
 | `aylis-json` | Layout e tema em JSON (carregar, salvar no formato canônico, hot reload) |
 | `aylis-skia`, `aylis-d2d`, `aylis-web` | Renderizadores (Skia CPU/GPU, Direct2D, Canvas 2D do navegador) |
 | `aylis-platform-winit` | Janelas e serviços de cada sistema (Windows, Linux, macOS, Android, iOS, web) |
+| `aylis-platform-console` | O sistema para os programas sem janela: serviço do Windows, sinais e Ctrl+C |
 | `aylis-media`, `aylis-3d`, `aylis-docview`, `aylis-vector`, `aylis-markdown`, `aylis-webview` | Vídeo/áudio/câmera/microfone, 3D (wgpu), PDF/Office, Lottie/SVG, Markdown, WebView |
 | `aylis-remote`, `aylis-host`, `aylis-capi`, `aylis-devlink` | Protocolo JSON do backend em outro processo; o host (stdio, WebSocket, `--bridge`); a API C; o canal de desenvolvimento app ↔ IDE (Noise `NKpsk0`) |
 | `aylis-project`, `aylis-build`, `aylis-tools` | Projeto `.aylisproj` e gerador de código; empacotar no build; compilar, executar, publicar, verificar ambiente (`aylis-tool`) |
@@ -200,7 +202,9 @@ A base para decidir onde entra uma melhoria (aprovada em 15/11):
   assíncrona.
 - **Medir antes e depois** (`AYLIS_BENCH`, `aylis-tool bench`, os testes de desempenho abaixo,
   `medicoes/`), e os números entram no commit (e no item do roteiro). Otimização sem medição não entra.
-- **Tamanho:** o app liga só as features e as classes que os forms usam. Dependência nova e
+- **Tamanho:** o app liga só as features e as classes que os forms usam. O console e o serviço
+  ficam sem a feature `ui` do `aylis` (controles, janelas, renderizador): componente sem tela vai
+  para o `aylis-controls-system` com `""` em `aylis_build::CLASSES`, e o visual leva `"ui"`. Dependência nova e
   pesada fica atrás de feature e precisa de motivo (veja [docs/medidas.md](docs/medidas.md)).
 
 ### Segurança

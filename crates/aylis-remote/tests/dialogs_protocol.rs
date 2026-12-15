@@ -80,3 +80,19 @@ fn message_dlg_with_icon_and_show_modal_in_a_container() {
     let e = events.borrow_mut().pop().unwrap();
     assert_eq!((e["handler"].as_str(), e["args"].as_str()), (Some("pergunta_fechou"), Some("cancel")));
 }
+
+/// O console e o serviço: nada de caixa que ninguém vê, nem de `wait` que nunca volta.
+#[test]
+fn a_program_without_a_window_refuses_the_window_commands() {
+    let mut ui = ui();
+    set_windowless(&mut ui);
+    for command in [
+        json!({ "cmd": "toast", "text": "Salvo" }),
+        json!({ "cmd": "message_dlg", "text": "Apagar?", "wait": true }),
+        json!({ "cmd": "prompt", "title": "Nome" }),
+    ] {
+        let error = execute(&mut ui, &command).expect_err("sem janela");
+        assert!(error.contains("não tem janela"), "{command}: {error}");
+    }
+    run(&mut ui, json!({ "cmd": "create", "class": "Timer", "name": "relogio" }));
+}

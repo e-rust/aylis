@@ -2893,3 +2893,22 @@ O que precisa de Mac, celular ou outro hardware está em
        `jobs::only_real_errors_of_the_program_are_red`.
      *Esperado:* o botão direito numa linha das Mensagens abre o "Copiar" ao lado do mouse; um
      `eprintln!("conectado")` não sai em vermelho, e um `panic!("x")` sai, com o "x" junto.
+
+373. **O console e o serviço sem a parte visual** (15/12; pedido do autor). Um projeto de console
+     ou serviço não leva mais os controles, a camada de janelas nem o renderizador. Medido com
+     projetos vazios, em release: o console no Windows foi de 5,18 para 3,26 MB; o serviço no
+     Linux, de 23,31 para 4,32 MB; os crates compilados, de 128 para 37 (Windows) e de 248 para 34
+     (Linux); a primeira compilação, de 2min16s para 32s. No Linux, ele só pede a biblioteca C do
+     sistema (antes, sem `fontconfig` e `freetype` instalados, nem abria). Vale também para o
+     console e o serviço publicados nas outras linguagens.
+     - A feature `ui` do `aylis` liga a parte visual. A IDE a põe em todo app e biblioteca e, no
+       console e no serviço, só quando um DataModule usa um componente que precisa dela (a
+       `Notification`, por exemplo) ou quando o projeto a pede em `features`.
+     - O "Gerar código" acerta o `Cargo.toml` dos projetos de antes. Um `Cargo.toml` mantido à
+       mão, com `default-features = false` e só para o navegador, precisa ganhar `"ui"`.
+     - Pelo protocolo, os comandos que abrem janela são recusados com o motivo num programa sem
+       janela; antes, com `wait`, ele ficava esperando.
+     - Testes: `aylis-tools/project_kinds::the_programs_without_a_window_do_not_carry_the_screen`,
+       `dialogs_protocol::a_program_without_a_window_refuses_the_window_commands`.
+     *Esperado:* num projeto de console, o `Cargo.toml` mostra "Sem janela: nenhum." no bloco do
+     renderizador, e o programa roda como antes; num app, nada muda.

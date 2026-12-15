@@ -94,7 +94,14 @@ mod native {
                     }
                 }
                 poster.post(|ui| {
-                    aylis_controls::toast(ui, &aylis_core::messages::t("O servidor desconectou"));
+                    let text = aylis_core::messages::t("O servidor desconectou");
+                    #[cfg(feature = "ui")]
+                    if !crate::console::is_console() {
+                        aylis_controls::toast(ui, &text);
+                        return;
+                    }
+                    let _ = ui;
+                    eprintln!("{text}");
                 });
             })
             .map_err(|e| e.to_string())?;
@@ -241,11 +248,12 @@ mod local {
                             text.push_str(&detail);
                         }
                         // Sem janela (console, serviço): o motivo no stderr, e o programa termina.
-                        if crate::console::is_console() {
+                        if cfg!(not(feature = "ui")) || crate::console::is_console() {
                             eprintln!("{text}");
                             ui.request_close();
                             return;
                         }
+                        #[cfg(feature = "ui")]
                         aylis_controls::message_dlg(ui, &text, aylis_controls::DlgKind::Error, &[aylis_core::ModalResult::Ok], |ui, _| ui.request_close());
                     });
                 }

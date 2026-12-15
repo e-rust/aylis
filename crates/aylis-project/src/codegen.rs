@@ -784,9 +784,36 @@ fn features_for(project: &Project, mut classes: Vec<String>) -> Vec<&'static str
     // As que o código usa por conta própria (`features` no `.aylisproj`), entre as do `aylis`
     // que um app escolhe (os renderizadores e o `dev` a IDE põe sozinha).
     features.extend(project.features.iter().filter_map(|f| APP_FEATURES.iter().find(|k| k.eq_ignore_ascii_case(f.trim())).copied()));
+    // A tela (os controles, as janelas, o renderizador): sempre no app e na biblioteca; no console
+    // e no serviço, só se um componente precisa dela.
+    if project.kind.has_forms() || features.iter().any(|f| WINDOW_FEATURES.contains(f)) {
+        features.push("ui");
+    }
     features.sort_unstable();
     features.dedup();
     features
+}
+
+/// As features do `aylis` que trazem a tela junto (o `Cargo.toml` dele as liga à `ui`).
+const WINDOW_FEATURES: &[&str] = &["ui", "dbcontrols", "pdf", "markdown", "docview", "webview", "vector", "3d", "tray", "nfc", "bluetooth"];
+
+/// O projeto leva a tela: todo app e biblioteca; o console e o serviço, só com um componente que
+/// precisa dela (sem ela, nenhum renderizador entra no `Cargo.toml`).
+pub(crate) fn uses_window(project: &Project) -> bool {
+    project.kind.has_forms() || aylis_features(project).contains(&"ui")
+}
+
+/// A feature `dev` do projeto: no console e no serviço ela não liga nada do Aylis (o canal com a
+/// IDE é da janela; com ele, a tela inteira viria no Executar).
+fn dev_feature(project: &Project) -> &'static str {
+    if project.kind.is_console() { "dev = []" } else { "dev = [\"aylis/dev\"]" }
+}
+
+/// Põe a linha da feature `dev` em dia com o tipo do projeto (só a que a IDE escreve).
+fn sync_dev_feature(cargo: &str, project: &Project) -> Option<String> {
+    let want = dev_feature(project);
+    let text = cargo.split_inclusive('\n').map(|l| if matches!(l.trim_end(), "dev = []" | "dev = [\"aylis/dev\"]") { format!("{want}{}", &l[l.trim_end().len()..]) } else { l.to_string() }).collect::<String>();
+    (text != cargo).then_some(text)
 }
 
 /// O projeto tem fontes em `assets/fonts` (as que o app registra: TTF, OTF, TTC).
@@ -807,7 +834,7 @@ fn has_dictionaries(project: &Project) -> bool {
 
 /// As features do crate `aylis` que o `.aylisproj` pode pedir (`features`).
 pub const APP_FEATURES: &[&str] =
-    &["data", "dbcontrols", "providers", "media", "media-tags", "markdown", "tray", "nfc", "bluetooth", "docview", "hunspell", "webview", "vector", "3d", "remote", "mcp", "http", "websocket", "time-zones", "text-shaping"];
+    &["ui", "data", "dbcontrols", "providers", "media", "media-tags", "markdown", "tray", "nfc", "bluetooth", "docview", "hunspell", "webview", "vector", "3d", "remote", "mcp", "http", "websocket", "time-zones", "text-shaping"];
 
 /// A linha `features = [...]` da dependência do aylis.
 fn features_list(features: &[&str]) -> String {
@@ -828,7 +855,7 @@ fn cargo_toml(project: &Project) -> String {
          [features]\n\
          # Ligada pela IDE ao executar: o canal cifrado com a IDE (inspetor, hot reload,\n\
          # rastro). Fica fora do app publicado.\n\
-         dev = [\"aylis/dev\"]\n\n\
+         {dev}\n\n\
          # Embute forms, temas e assets no executável (e o ícone no .exe do Windows).\n\
          [build-dependencies]\naylis-build = {{ {build} }}\n\n{profile}{render}",
         version = project.version(),
@@ -836,6 +863,7 @@ fn cargo_toml(project: &Project) -> String {
         aylis = source.spec("aylis"),
         build = source.spec("aylis-build"),
         features = features_list(&aylis_features(project)),
+        dev = dev_feature(project),
         // Dentro do repositório do aylis o caminho é só `..` (`../../..`); de fora, termina no
         // nome da pasta (`../../../aylis`) ou é uma versão: o projeto de fora ganha o perfil.
         profile = if source.outside() { DEV_PROFILE } else { "" },
@@ -888,7 +916,11 @@ pub fn render_block(project: &Project, crate_dir: &Path) -> String {
     let mut out = format!(
         "{RENDER_BEGIN}: o renderizador de cada plataforma (Projeto → Opções; a IDE reescreve este bloco)\n"
     );
-    for platform in crate::Platform::ALL {
+    let window = uses_window(project);
+    if !window {
+        out.push_str("# Sem janela: nenhum.\n");
+    }
+    for platform in crate::Platform::ALL.into_iter().filter(|_| window) {
         let choice = render.get(platform);
         out.push_str(&format!(
             "# {}: {}\n[target.'{}'.dependencies]\naylis = {{ {}, default-features = false, features = {} }}\n\n",
@@ -1375,6 +1407,9 @@ fn sync_cargo_with(project: &Project, features: &[&str]) -> Result<bool, String>
     if let Some(t) = sync_render(&text, project) {
         text = t;
     }
+    if let Some(t) = sync_dev_feature(&text, project) {
+        text = t;
+    }
     let crates: Vec<String> = code_packages(project).iter().map(|m| crate::packages::code_dependency(m, &project.dir(), &project.code_dir())).collect();
     if let Some(t) = sync_package_crates(&text, &crates) {
         text = t;
@@ -1802,6 +1837,10 @@ pub fn remote_shell(project: &Project, backend_url: &str) -> Result<PathBuf, Str
     let mut features = aylis_features(project);
     if !features.contains(&"remote") {
         features.push("remote");
+    }
+    // O celular e o navegador sempre têm tela.
+    if !features.contains(&"ui") {
+        features.push("ui");
     }
     let cargo = format!(
         "# O app casca de {name} ({language}): os forms do projeto e a conexão com o servidor.\n\

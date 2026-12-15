@@ -491,6 +491,8 @@ Os controles do Aylis moram em crates por família, que compilam em paralelo:
 `aylis-controls-base` (forms, botões, edição, listas, menus, sistema...), `aylis-controls-charts`
 (gráficos, BI, trader, grafo, mapa), `aylis-controls-industrial`, `aylis-controls-device`
 (sensores, permissões) e `aylis-controls-editors` (editores visuais, pintura, texto animado).
+O não visual que não depende de janela nem de desenho (`Timer`, `DataModule`) vai para o
+`aylis-controls-system`, o único que o console e o serviço levam.
 O `aylis-controls` junta todos e registra as classes. Para um componente novo:
 
 1. crie a struct e o `impl Component` num módulo do crate da família

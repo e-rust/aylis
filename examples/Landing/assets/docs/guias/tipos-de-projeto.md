@@ -50,6 +50,13 @@ thread que ainda possa postar), como o Node.js, ou quando um handler chama `ui.r
 Ler e escrever no terminal é o `std::io` de sempre. Um erro de handler que o app não trata vai
 para o stderr (não há caixa de mensagem). No **Executar** da IDE, a saída aparece em Mensagens.
 
+O console e o serviço não levam a parte visual do Aylis: nem os controles, nem a camada de
+janelas, nem o renderizador. No Linux, o programa só precisa da biblioteca C do sistema, e roda
+num servidor sem nada gráfico instalado. Um componente visual ou que precisa da camada de janelas
+num DataModule (`Notification`, `TrayIcon`) a traz de volta sozinho no "Gerar código". Para usar
+no código algo da parte visual sem ter um componente desses, ponha `"ui"` na lista `features` do
+`.aylisproj`.
+
 ## Serviço
 
 O console com o ciclo de serviço do sistema: o serviço do Windows, uma unidade do systemd no
