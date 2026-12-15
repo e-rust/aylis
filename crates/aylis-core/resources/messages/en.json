@@ -346,5 +346,20 @@
   "Outros": "Other",
   "Pesquisa": "Lookup",
   "Teclado": "Keyboard",
-  "Texto": "Text"
+  "Texto": "Text",
+  "a gravação terminou sem nenhum quadro": "the recording ended without any frame",
+  "o sistema não tem codificador de {0}": "the system has no encoder for {0}",
+  "Você": "You",
+  "este aparelho não tem a janela pequena (Picture-in-Picture)": "this device has no small window (Picture-in-Picture)",
+  "Atender": "Answer",
+  "Chamada em curso": "Call in progress",
+  "Chamadas": "Calls",
+  "Desligar": "Hang up",
+  "Recusar": "Decline",
+  "a chamada precisa de um id (call_id)": "the call needs an id (call_id)",
+  "essa saída de som não está disponível agora": "that audio output is not available now",
+  "este aparelho não tem as chamadas integradas ao sistema": "this device has no system-integrated calls",
+  "não há essa chamada no sistema": "the system has no such call",
+  "o sistema não trocou a saída do som": "the system did not change the audio output",
+  "o sistema recusou a chamada (há outra em curso?)": "the system refused the call (is another one in progress?)"
 }

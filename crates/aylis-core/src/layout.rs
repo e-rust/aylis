@@ -595,6 +595,15 @@ impl Ui {
             .filter_map(|&c| {
                 let cb = self.cb(c).filter(|cb| cb.visible() && cb.align() == Align::None)?;
                 let mut item = crate::component::ArrangeItem::of(c, cb);
+                // O solto com `auto_size` é medido pelo conteúdo, como no layout: a altura do
+                // último layout ainda é a do conteúdo anterior quando a linha de uma lista é
+                // reciclada e medida logo depois do `on_bind` (o texto passava por baixo das
+                // linhas seguintes, ou sobrava espaço).
+                if cb.auto_size() {
+                    if let Some(h) = self.auto_height_of(c, cb.clamp_width(cb.width())) {
+                        item.size.height = cb.clamp_height(h);
+                    }
+                }
                 item.baseline = self.component(c).and_then(|comp| comp.layout_hooks()).and_then(|l| l.baseline(self, c, item.size.height));
                 Some(item)
             })

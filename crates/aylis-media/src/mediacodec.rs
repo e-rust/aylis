@@ -62,11 +62,11 @@ fn to_path(source: &MediaSource) -> Result<PathBuf, String> {
     }
 }
 
-fn key(name: &str) -> CString {
+pub(crate) fn key(name: &str) -> CString {
     CString::new(name).expect("sem zero")
 }
 
-fn get_i32(format: *mut sys::AMediaFormat, name: &str) -> Option<i32> {
+pub(crate) fn get_i32(format: *mut sys::AMediaFormat, name: &str) -> Option<i32> {
     let mut v = 0;
     // SAFETY: formato válido (o chamador garante) e chave terminada em zero.
     unsafe { sys::AMediaFormat_getInt32(format, key(name).as_ptr(), &mut v) }.then_some(v)

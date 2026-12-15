@@ -346,5 +346,20 @@
   "Outros": "其他",
   "Pesquisa": "查找",
   "Teclado": "键盘",
-  "Texto": "文本"
+  "Texto": "文本",
+  "a gravação terminou sem nenhum quadro": "录制结束时没有任何帧",
+  "o sistema não tem codificador de {0}": "系统没有 {0} 的编码器",
+  "Você": "你",
+  "este aparelho não tem a janela pequena (Picture-in-Picture)": "此设备没有小窗口（画中画）",
+  "Atender": "接听",
+  "Chamada em curso": "通话中",
+  "Chamadas": "通话",
+  "Desligar": "挂断",
+  "Recusar": "拒绝",
+  "a chamada precisa de um id (call_id)": "通话需要一个 id（call_id）",
+  "essa saída de som não está disponível agora": "该音频输出目前不可用",
+  "este aparelho não tem as chamadas integradas ao sistema": "此设备不支持与系统集成的通话",
+  "não há essa chamada no sistema": "系统中没有这个通话",
+  "o sistema não trocou a saída do som": "系统没有切换音频输出",
+  "o sistema recusou a chamada (há outra em curso?)": "系统拒绝了通话（是否有另一个通话正在进行？）"
 }

@@ -125,3 +125,35 @@ fn show_modal_in_refuses_a_form_that_is_open_or_inside_the_container() {
     assert!(ui.show_modal_in(main, page, |_, _| {}).is_err(), "o form aberto");
     assert!(ui.show_modal_in(page_edit, page, |_, _| {}).is_err(), "um controle de dentro");
 }
+
+/// O form do `show_modal_in` com `key_preview` recebe as teclas antes do controle com foco
+/// (o `on_key_down` e o `on_key_press`), como numa janela própria: antes só o form da janela
+/// era perguntado.
+#[test]
+fn the_inner_modal_form_with_key_preview_gets_the_keys_first() {
+    let Setup { mut ui, main, page, dialog, dialog_edit, .. } = setup();
+    ui.set_prop(dialog, "key_preview", true).unwrap();
+    let seen: Rc<RefCell<Vec<String>>> = Rc::default();
+    for (id, who) in [(dialog, "form"), (dialog_edit, "campo")] {
+        let s = seen.clone();
+        ui.on(id, "on_key_down", move |_, _, args| {
+            if let EventArgs::Key(k) = args {
+                s.borrow_mut().push(format!("{who} {:?}", k.key));
+            }
+        });
+        let s = seen.clone();
+        ui.on(id, "on_key_press", move |_, _, args| {
+            if let EventArgs::Text(t) = args {
+                s.borrow_mut().push(format!("{who} '{t}'"));
+            }
+        });
+    }
+    let (_log, on_close) = result_log();
+    ui.show_modal_in(dialog, page, on_close).unwrap();
+    ui.layout();
+    assert_eq!(ui.focused(main), Some(dialog_edit));
+    key(&mut ui, main, Key::F(2), false);
+    ui.text_input(main, "a");
+    ui.process_events();
+    assert_eq!(*seen.borrow(), ["form F(2)", "campo F(2)", "form 'a'", "campo 'a'"]);
+}

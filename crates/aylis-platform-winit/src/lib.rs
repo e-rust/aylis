@@ -144,6 +144,8 @@ mod android_radio;
 #[cfg(target_os = "android")]
 mod android_push;
 #[cfg(target_os = "android")]
+mod android_call;
+#[cfg(target_os = "android")]
 mod android_media;
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 mod apple_push;
@@ -1356,6 +1358,21 @@ impl App {
         if let Some(w) = self.windows.get_mut(index) {
             w.last_draw = now;
         }
+        // Android: o winit só manda o `Resized` com a activity em primeiro plano, e a troca de
+        // tamanho com ela pausada (entrar e sair da janela pequena do Picture-in-Picture, a tela
+        // dividida) se perdia; o form ficava com o tamanho de antes. O quadro confere.
+        #[cfg(target_os = "android")]
+        if let Some(w) = self.windows.get(index)
+            && !w.is_extra()
+        {
+            let size = surface_size(&w.window);
+            let logical = size.to_logical::<f64>(self.system_scale(index) * self.ui.form_zoom(w.form) as f64);
+            let stale = self.ui.control(w.form).is_some_and(|cb| (cb.width() as f64 - logical.width).abs() > 0.5 || (cb.height() as f64 - logical.height).abs() > 0.5);
+            if stale && size.width > 0 && size.height > 0 {
+                self.report_window_change(index, &WindowEvent::Resized(size));
+                self.window_resized(index);
+            }
+        }
         let Some(w) = self.windows.get(index) else { return Ok(()) };
         let size = surface_size(&w.window);
         let (Some(width), Some(height)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height)) else {
@@ -1997,6 +2014,9 @@ fn save_snapshot(_: &std::path::Path, _: &str, _: &[u8], _: (NonZeroU32, NonZero
 #[cfg(target_os = "android")]
 fn system_insets(window: &Window) -> Option<Bounds> {
     use winit::platform::android::WindowExtAndroid;
+    if android_device::in_picture_in_picture() {
+        return Some(Bounds::new(0.0, 0.0, 0.0, 0.0));
+    }
     let r = window.content_rect();
     if r.right <= r.left || r.bottom <= r.top {
         return None; // o sistema ainda não informou
@@ -2034,6 +2054,12 @@ fn system_insets(_window: &Window) -> Option<Bounds> {
 fn surface_size(window: &Window) -> winit::dpi::PhysicalSize<u32> {
     #[cfg(web)]
     return web::physical_size(window);
+    // Android com um `PictureInPicture`: o tamanho que a activity informa (a superfície nativa
+    // fica no tamanho que o desenho pediu).
+    #[cfg(target_os = "android")]
+    if let Some((width, height)) = android_device::window_size() {
+        return winit::dpi::PhysicalSize::new(width, height);
+    }
     #[cfg(not(web))]
     if cfg!(target_os = "ios") { window.outer_size() } else { window.inner_size() }
 }
@@ -2463,6 +2489,38 @@ impl ApplicationHandler for App {
                 None => event_loop.set_control_flow(ControlFlow::Wait),
             }
         }
+        #[cfg(target_os = "android")]
+        if android_device::in_picture_in_picture() {
+            self.paint_while_paused(event_loop);
+        }
+    }
+}
+
+impl App {
+    /// Android na janela pequena do Picture-in-Picture: a activity fica pausada, e o winit não
+    /// manda quadro nem acorda o laço pelos `post` (só pelos prazos). O quadro sai daqui, e o
+    /// laço acorda a cada 33 ms enquanto a janela pequena está aberta (o vídeo nela continua).
+    #[cfg(target_os = "android")]
+    fn paint_while_paused(&mut self, event_loop: &ActiveEventLoop) {
+        if self.ui.needs_repaint() && self.frame_due().is_none() {
+            let forms: Vec<ComponentId> = self.windows.iter().map(|w| w.form).collect();
+            let paint = self.ui.forms_to_paint(&forms);
+            for index in 0..self.windows.len() {
+                if !paint.contains(&self.windows[index].form) || self.is_extra(index) {
+                    continue;
+                }
+                if let Err(e) = self.redraw(index) {
+                    self.fail(event_loop, e);
+                    return;
+                }
+            }
+        }
+        let cap = Instant::now() + Duration::from_millis(33);
+        let at = match event_loop.control_flow() {
+            ControlFlow::WaitUntil(at) => at.min(cap),
+            _ => cap,
+        };
+        event_loop.set_control_flow(ControlFlow::WaitUntil(at));
     }
 }
 

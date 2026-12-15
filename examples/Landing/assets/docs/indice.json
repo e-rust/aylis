@@ -1241,6 +1241,10 @@
           "arquivo": "componentes/Phone.md"
         },
         {
+          "titulo": "PictureInPicture",
+          "arquivo": "componentes/PictureInPicture.md"
+        },
+        {
           "titulo": "ProximitySensor",
           "arquivo": "componentes/ProximitySensor.md"
         },
@@ -1259,6 +1263,10 @@
         {
           "titulo": "SystemBars",
           "arquivo": "componentes/SystemBars.md"
+        },
+        {
+          "titulo": "SystemCall",
+          "arquivo": "componentes/SystemCall.md"
         },
         {
           "titulo": "Vibration",

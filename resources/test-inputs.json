@@ -40,6 +40,7 @@
   "aylis-controls/anchors": "pure",
   "aylis-controls/animated_text": "pure",
   "aylis-controls/auto_size": "pure",
+  "aylis-controls/recycled_row_flow": "pure",
   "aylis-controls/automation": "pure",
   "aylis-controls/bi_trader": "pure",
   "aylis-controls/borders": "pure",

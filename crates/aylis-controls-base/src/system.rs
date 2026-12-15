@@ -611,6 +611,12 @@ pub fn parse_filter(filter: &str) -> Vec<(String, Vec<String>)> {
 /// `on_cancel`. Em toda plataforma: o diálogo do sistema no desktop, o seletor do navegador,
 /// o seletor de documentos do Android e do iOS. Leia e grave o caminho escolhido com
 /// [`aylis_core::files`] (no navegador o arquivo fica na memória; salvar baixa).
+///
+/// No Android, um `filter` só de imagens e vídeos (`Fotos|*.jpg;*.png;*.mp4`, sem `*.*` nem
+/// outro tipo) abre o seletor de fotos do sistema (a galeria, sem pedir a permissão de ler os
+/// arquivos; com `multiple`, vários até o limite do sistema), no Android 13+ e no 11 e 12
+/// atualizados; nos outros, o seletor de documentos. Com várias extensões da mesma família, a
+/// galeria filtra pela família (`image/*`, `video/*`), não pela extensão.
 #[derive(Default)]
 pub struct OpenDialog {
     /// O título do diálogo; vazio: o do sistema.

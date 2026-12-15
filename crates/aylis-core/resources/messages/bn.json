@@ -346,5 +346,20 @@
   "Outros": "অন্যান্য",
   "Pesquisa": "অনুসন্ধান",
   "Teclado": "কীবোর্ড",
-  "Texto": "টেক্সট"
+  "Texto": "টেক্সট",
+  "a gravação terminou sem nenhum quadro": "রেকর্ডিং কোনো ফ্রেম ছাড়াই শেষ হয়েছে",
+  "o sistema não tem codificador de {0}": "সিস্টেমে {0}-এর এনকোডার নেই",
+  "Você": "আপনি",
+  "este aparelho não tem a janela pequena (Picture-in-Picture)": "এই ডিভাইসে ছোট উইন্ডো (পিকচার-ইন-পিকচার) নেই",
+  "Atender": "উত্তর দিন",
+  "Chamada em curso": "কল চলছে",
+  "Chamadas": "কল",
+  "Desligar": "কল কাটুন",
+  "Recusar": "প্রত্যাখ্যান করুন",
+  "a chamada precisa de um id (call_id)": "কলের একটি id (call_id) দরকার",
+  "essa saída de som não está disponível agora": "এই অডিও আউটপুট এখন উপলব্ধ নয়",
+  "este aparelho não tem as chamadas integradas ao sistema": "এই ডিভাইসে সিস্টেমের সঙ্গে যুক্ত কল নেই",
+  "não há essa chamada no sistema": "সিস্টেমে এমন কোনো কল নেই",
+  "o sistema não trocou a saída do som": "সিস্টেম অডিও আউটপুট বদলায়নি",
+  "o sistema recusou a chamada (há outra em curso?)": "সিস্টেম কলটি প্রত্যাখ্যান করেছে (অন্য কোনো কল চলছে?)"
 }

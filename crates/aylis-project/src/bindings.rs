@@ -1245,7 +1245,9 @@ fn generator(language: Language, m: &Model) -> Out {
 /// 43: os tipos de projeto (`kind`): console, serviço e biblioteca, com o `Cargo.toml`, o
 /// `lib.rs` e o `main.rs` de cada um; o `ServiceEvents` no catálogo (11/12).
 /// 45: `Markdown.visited_links` e `WebView.scripts` (12/12).
-const GENERATOR_VERSION: u32 = 45;
+/// 46: o `BackgroundService.kind` como `ServiceTypes`, o `PictureInPicture`, o `SystemCall` e
+/// a `NotifyAction` de conversa (14/12).
+const GENERATOR_VERSION: u32 = 46;
 
 /// Entre os pedaços de um arquivo (os laços do gerador), nos arquivos das linguagens que juntam.
 const SEP: &str = "\u{1e}\n";

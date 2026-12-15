@@ -66,8 +66,8 @@ pub use aylis_controls_charts::{
 };
 pub use aylis_controls_device::{
     AppLink, BackgroundService, Battery, Biometrics, Bluetooth, KeyboardCapture, LocalStorage, Nfc, parse_hex, Compass, Gamepad, LightSensor, Location, LockScreen, MotionSensor, Network, Permissions, Phone, ProximitySensor,
-    PushNotifications, PushTrigger, WakeAppAction, NotifyAction, Ringtone,
-    Screen, SystemBars, SchemeRegister, UrlScheme, Vibration,
+    PictureInPicture, PushNotifications, PushTrigger, WakeAppAction, NotifyAction, Ringtone,
+    Screen, ServiceTypes, SystemBars, SystemCall, SchemeRegister, UrlScheme, Vibration,
 };
 pub use aylis_controls_editors::{AngleDial, AnimatedText, Bitmap, EasingEditor, PaintCanvas, PaintTool, ShadowEditor, TimingEditor};
 pub use aylis_controls_industrial::{
@@ -85,8 +85,9 @@ pub use aylis_controls_charts::{
 };
 pub use aylis_controls_device::{
     BLUETOOTH_DEVICE, BLUETOOTH_VALUE, BluetoothDevice, BluetoothValue, CALL_RECORD, CallRecord, GATT_CHARACTERISTIC, GattCharacteristic, NFC_RECORD,
-    NOTIFICATION_BUTTON, NfcRecord, NotificationButton, PAIRED_DEVICE, PERMISSION_ANSWER, PERMISSION_REASON, PERMISSION_RESULT, PairedDevice,
-    PermissionAnswer, PermissionReason, PermissionResult, SHARED_CONTENT, SharedContent,
+    NOTIFICATION_BUTTON, NOTIFICATION_MESSAGE, NOTIFICATION_REPLY, NfcRecord, NotificationButton, NotificationMessage, NotificationReply, PAIRED_DEVICE, PERMISSION_ANSWER, PERMISSION_REASON, PERMISSION_RESULT, PairedDevice,
+    PermissionAnswer, PermissionReason, PermissionResult, SHARED_CONTENT, SYSTEM_CALL_AUDIO, SYSTEM_CALL_DTMF, SYSTEM_CALL_END, SYSTEM_CALL_HOLD, SharedContent, SystemCallAudio,
+    SystemCallDtmf, SystemCallEnd, SystemCallHold,
 };
 pub use aylis_controls_editors::{COLOR_PICK, ColorPick, IMAGE_SIZE, ImageSize, PAINT_CURSOR, PaintCursor, TEXT_EFFECT};
 pub use aylis_controls_industrial::{PUSH_BUTTON, PushButton};
@@ -214,6 +215,8 @@ pub fn register(ui: &mut Ui) {
     ui.register_class::<PushTrigger>("Device");
     ui.register_class::<WakeAppAction>("Device");
     ui.register_class::<NotifyAction>("Device");
+    ui.register_class::<PictureInPicture>("Device");
+    ui.register_class::<SystemCall>("Device");
     ui.register_class::<AnimatedText>("Standard");
     ui.register_class::<SaveDialog>("System");
     ui.register_class::<Clipboard>("System");

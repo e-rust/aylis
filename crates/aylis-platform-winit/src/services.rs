@@ -275,6 +275,12 @@ pub(crate) fn install_services(ui: &mut Ui, renderer: &Painters, chosen: Rendere
         if services.phone.is_none() {
             services.phone = Some(Box::new(android_device::AndroidPhone));
         }
+        if services.picture_in_picture.is_none() {
+            services.picture_in_picture = Some(Box::new(android_device::AndroidPictureInPicture::new(poster.clone())));
+        }
+        if services.system_call.is_none() {
+            services.system_call = Some(Box::new(android_call::AndroidSystemCall));
+        }
         if services.nfc.is_none() {
             services.nfc = Some(Box::new(android_radio::AndroidNfc));
         }

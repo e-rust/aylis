@@ -24,7 +24,10 @@ use crate::video::{Frame, Frames};
 /// **Gravar:** [`CameraView::start_recording`] grava um MP4 (H.264 + AAC) no tamanho cheio da
 /// câmera, na thread dela, com o som do microfone (`record_audio`, `microphone`);
 /// [`CameraView::stop_recording`] fecha o arquivo e o `on_recorded` avisa com o caminho. No
-/// Windows (Media Foundation); nas outras plataformas, o `on_error` diz que não há.
+/// Windows (Media Foundation), no Android (MediaCodec e MediaMuxer: os quadros do sensor vão
+/// direto para o codificador, e o giro do celular ao começar fica gravado no MP4) e no navegador
+/// (o `MediaRecorder`, no formato que ele grava); nas outras plataformas, o `on_error` diz que
+/// não há.
 ///
 /// **Foto:** [`CameraView::photo`] salva na hora (PNG ou JPEG pela extensão);
 /// [`CameraView::take_photo`] codifica numa thread e avisa no `on_photo`.
@@ -266,12 +269,21 @@ struct Recorder {
     pcm: Vec<i16>,
     /// O tempo do último quadro escrito (um quadro repetido não entra de novo).
     last: f64,
+    /// Os quadros vão crus, como o sensor entrega ([`crate::VideoDecoder::keep_yuv`]).
+    yuv: bool,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 impl Recorder {
-    /// Abre o arquivo no tamanho `size` (o cheio da câmera) e o microfone, se pedido.
-    fn start(path: std::path::PathBuf, size: (u32, u32), audio: bool, microphone: &str) -> Result<Self, String> {
+    /// Abre o arquivo no tamanho `size` (o cheio da câmera) e o microfone, se pedido. `yuv`: a
+    /// câmera entrega os quadros crus (o tamanho e o giro do sensor, de `keep_yuv`).
+    fn start(path: std::path::PathBuf, size: (u32, u32), audio: bool, microphone: &str, yuv: Option<(u32, u32, i32)>) -> Result<Self, String> {
+        // Android: o microfone precisa da permissão (a câmera já tem a dela). Negada, grava sem som.
+        #[cfg(target_os = "android")]
+        let audio = audio && {
+            let name = "android.permission.RECORD_AUDIO";
+            crate::android_camera::has_permission(name) || crate::android_camera::ensure_permission(name)
+        };
         let input = if audio {
             match crate::capture::AudioInput::open(microphone) {
                 Ok(i) => Some(i),
@@ -284,17 +296,30 @@ impl Recorder {
         } else {
             None
         };
+        let size = yuv.map_or(size, |(w, h, _)| (w, h));
         let track = crate::mp4_writer::VideoTrack { width: size.0, height: size.1, fps: 30 };
         let sound = input.as_ref().map(|_| crate::mp4_writer::AudioTrack { rate: crate::output::MIX_RATE, channels: crate::output::MIX_CHANNELS });
-        let writer = crate::mp4_writer::Mp4Writer::create(&path, Some(track), sound)?;
+        let mut writer = crate::mp4_writer::Mp4Writer::create(&path, Some(track), sound)?;
+        if let Some((_, _, degrees)) = yuv {
+            writer.set_orientation(degrees);
+        }
         let tap = input.as_ref().map(|i| i.tap_with_limit(None));
-        Ok(Self { writer, path, _input: input, tap, began: std::time::Instant::now(), samples: Vec::new(), pcm: Vec::new(), last: -1.0 })
+        Ok(Self { writer, path, _input: input, tap, began: std::time::Instant::now(), samples: Vec::new(), pcm: Vec::new(), last: -1.0, yuv: yuv.is_some() })
     }
 
-    /// Escreve o quadro (se for do tamanho do vídeo ou maior) e o som que chegou.
-    fn write(&mut self, frame: &Frame) -> Result<(), String> {
+    /// Escreve o quadro (se for do tamanho do vídeo ou maior) e o som que chegou. Com os quadros
+    /// crus, o de agora vem da câmera (`decoder`), e o `frame` (o da tela) fica de fora.
+    fn write(&mut self, frame: &Frame, decoder: &dyn crate::VideoDecoder) -> Result<(), String> {
         let time = self.began.elapsed().as_secs_f64();
-        if let Some(image) = frame.to_image() {
+        if self.yuv {
+            if time > self.last {
+                let (writer, mut result) = (&mut self.writer, Ok(()));
+                if decoder.with_yuv(&mut |raw| result = writer.write_yuv(raw, time)) {
+                    self.last = time;
+                }
+                result?;
+            }
+        } else if let Some(image) = frame.to_image() {
             let (w, h) = self.writer.video_size().unwrap_or((0, 0));
             let pixels = match image.source() {
                 ImageSource::Bgra { width, height, pixels } if *width >= w && *height >= h => Some((*width, *height, pixels, true)),
@@ -475,15 +500,22 @@ impl CameraView {
                             }
                             let info = decoder.info();
                             let size = if info.width > 0 { (info.width, info.height) } else { frame.image.known_size().map_or((0, 0), |s| (s.width as u32, s.height as u32)) };
-                            decoder.set_output_size(size.0, size.1);
-                            shown = size;
-                            match Recorder::start(path, size, audio, &microphone) {
+                            // A câmera que entrega o quadro cru (Android): ele vai direto para o
+                            // codificador, e a tela continua com o tamanho dela. As outras
+                            // entregam o tamanho cheio, para o vídeo.
+                            let yuv = decoder.keep_yuv(true);
+                            if yuv.is_none() {
+                                decoder.set_output_size(size.0, size.1);
+                                shown = size;
+                            }
+                            match Recorder::start(path, size, audio, &microphone, yuv) {
                                 Ok(r) => {
                                     recording.store(true, Ordering::Relaxed);
                                     recorder = Some(r);
                                 }
                                 Err(e) => {
                                     shown = (0, 0);
+                                    decoder.keep_yuv(false);
                                     poster.post(move |ui| {
                                         ui.fire(id, "on_error", &EventArgs::Text(e));
                                     });
@@ -494,16 +526,18 @@ impl CameraView {
                             if let Some(r) = recorder.take() {
                                 close(r);
                             }
+                            decoder.keep_yuv(false);
                             // A tela volta a receber o tamanho dela.
                             shown = (0, 0);
                         }
                         None => {}
                     }
                     if let Some(r) = recorder.as_mut() {
-                        if let Err(e) = r.write(&frame) {
+                        if let Err(e) = r.write(&frame, decoder.as_ref()) {
                             if let Some(r) = recorder.take() {
                                 close(r);
                             }
+                            decoder.keep_yuv(false);
                             shown = (0, 0);
                             poster.post(move |ui| {
                                         ui.fire(id, "on_error", &EventArgs::Text(e));

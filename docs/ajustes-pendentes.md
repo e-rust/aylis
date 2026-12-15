@@ -40,6 +40,13 @@ detalhe de cada correção, está no git (`git show d033a451:docs/ajustes-penden
 - **`WakeAppAction` no iOS por cima da tela bloqueada** (06/11): a chamada pelo CallKit com o push
   de VoIP do PushKit; hoje, no iOS, só a notificação comum com o app aberto
   (`aylis-controls-device/src/actions.rs`).
+- **`SystemCall` no iOS pelo CallKit** (14/12): o `SystemCallService` do `aylis-core`
+  (`platform.rs`) já foi desenhado para os dois; falta o do iOS, com o `CXProvider` (a conta e o
+  `ring_timeout`), o `CXCallController` (a chamada feita, a espera, o encerrar), o
+  `reportNewIncomingCall` (também pelo push de VoIP do PushKit, com o app fechado), os
+  `CXAnswerCallAction`/`CXEndCallAction`/`CXSetHeldCallAction`/`CXPlayDTMFCallAction` como
+  eventos e a rota pelo `AVAudioSession`; e o `CLASS_PLATFORMS` com o iOS. Hoje só o Android
+  (o `ConnectionService` autogerenciado).
 - **Ao subir o `winit`**, conferir a janela sem barra: a marca do arrasto é limpa antes de cada
   pedido como contorno de um defeito do `winit` (07/12).
 - **Linux:** instalar o `.rpm` da IDE (`ide-package --target linux --rpm`) na VM do Fedora 45 (sai
@@ -52,11 +59,6 @@ detalhe de cada correção, está no git (`git show d033a451:docs/ajustes-penden
   está em testes-em-dispositivos).
 
 ## Componentes
-
-- **A altura da linha reciclada da `VirtualList` medida com o conteúdo anterior** (pedido de
-  12/12, item 135): não reproduzido (o teste
-  `virtual_list_chat::recycled_rows_keep_the_height_of_their_new_content` passa); falta o
-  modelo da linha de quem relatou (o que muda de tamanho no quadro seguinte ao `on_bind`).
 
 - **O resto do N7 da auditoria (faixas)** (09/12; o feito está no item 340 do roteiro): o
   `ComboBox.item_index` enorme (soma com estouro no `next_enabled`) e o `max_length`/índice do

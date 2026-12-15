@@ -770,3 +770,13 @@ Cinco pedidos para a IDE, decididos com o autor.
 | Uma pasta de compilação por projeto | "A1 não fazer conforme a recomendação, mas deve verificar se tem algum problema nessa nossa abordagem": a pasta única fica (a opção de outra pasta já existe nas Opções); a limpeza foi auditada e corrigida. |
 | O `request_repaint` é o caminho óbvio e repinta tudo | Aviso na verificação do projeto (o código de form em Rust) e a tabela `damage`/`repaint_window`/`request_repaint` no guia. |
 
+## 43. Os pedidos de 14/12 (teclado, a linha reciclada e o Android)
+
+| Pedido | Decisão |
+|---|---|
+| A linha reciclada medida com a altura do conteúdo anterior | Reproduzido (o conteúdo num filho solto de um `FlowLayout`). Corrigido no núcleo, e não no `measure_rows` da lista: o `content_height` mede o solto com `auto_size` pelo conteúdo, como o layout, e o erro valia para qualquer contêiner que organiza filhos. |
+| O Espaço num campo do conteúdo de um item de menu escolhia o item marcado | O menu não trata o Enter, o Espaço, as letras, o Home e o End que sobem de um controle do conteúdo; as setas e o Esc continuam dele. Vale para todo controle, sem exigir que cada um marque as teclas como tratadas. |
+| O `key_preview` não valia no form do `show_modal_in` | Os forms com `key_preview` em volta do foco recebem a tecla antes, de fora para dentro. |
+| Android: Java do app, serviço `specialUse` com vários tipos, push, seletor de fotos, notificação de conversa, PiP, gravação de vídeo | Do framework (o app não alcança o sistema), aprovados em 14/12 na ordem sugerida. O `res/` de um `.aar` fica de fora (pediria a fusão de recursos). O PiP acorda o laço a cada 33 ms só enquanto a janela pequena está aberta (a activity pausada não recebe os `post`). |
+| A chamada integrada ao sistema | "Sim" à recomendação: componente do framework (`SystemCall`), e não só o Java do app com a biblioteca dele, porque o app não alcança o sistema e o iOS (CallKit) pede o mesmo. Android primeiro; o iOS nos pendentes. |
+

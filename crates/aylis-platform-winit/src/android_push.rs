@@ -71,4 +71,8 @@ impl ActionService for AndroidActions {
     fn poll(&mut self) -> Vec<ActionEvent> {
         text("actionsPoll").lines().filter_map(parse_action_line).collect()
     }
+
+    fn remove_shortcut(&mut self, shortcut_id: &str) {
+        call("actionRemoveShortcut", &[shortcut_id], None);
+    }
 }

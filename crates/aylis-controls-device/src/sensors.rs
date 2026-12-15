@@ -525,15 +525,135 @@ impl Component for Vibration {
     }
 }
 
+/// Os tipos do serviço em primeiro plano do Android 14+ (o `kind` do [`BackgroundService`]),
+/// com os nomes do Android (`foregroundServiceType`): um ou vários juntos
+/// (`phoneCall|microphone|camera`). Cada um pede a sua permissão no manifesto, que a
+/// publicação declara.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ServiceTypes(u16);
+
+impl ServiceTypes {
+    pub const NONE: ServiceTypes = ServiceTypes(0);
+    /// Sincronizar dados (no Android 15, até 6 h por dia, e não sobe no boot).
+    pub const DATA_SYNC: ServiceTypes = ServiceTypes(1);
+    /// Uso especial, sem limite de tempo (uma conexão própria permanente): a Play Store pede o
+    /// motivo (`special_use_reason`).
+    pub const SPECIAL_USE: ServiceTypes = ServiceTypes(1 << 1);
+    pub const LOCATION: ServiceTypes = ServiceTypes(1 << 2);
+    pub const MEDIA_PLAYBACK: ServiceTypes = ServiceTypes(1 << 3);
+    pub const CONNECTED_DEVICE: ServiceTypes = ServiceTypes(1 << 4);
+    /// Uma chamada de voz ou vídeo do app.
+    pub const PHONE_CALL: ServiceTypes = ServiceTypes(1 << 5);
+    pub const MICROPHONE: ServiceTypes = ServiceTypes(1 << 6);
+    pub const CAMERA: ServiceTypes = ServiceTypes(1 << 7);
+    pub const HEALTH: ServiceTypes = ServiceTypes(1 << 8);
+    pub const REMOTE_MESSAGING: ServiceTypes = ServiceTypes(1 << 9);
+    /// Processar mídia (no Android 15, até 6 h por dia).
+    pub const MEDIA_PROCESSING: ServiceTypes = ServiceTypes(1 << 10);
+    /// Uma tarefa curta (uns minutos), que não pode ser interrompida.
+    pub const SHORT_SERVICE: ServiceTypes = ServiceTypes(1 << 11);
+
+    /// Os nomes do Android, na ordem dos bits.
+    pub const NAMES: [&'static str; 12] = [
+        "dataSync",
+        "specialUse",
+        "location",
+        "mediaPlayback",
+        "connectedDevice",
+        "phoneCall",
+        "microphone",
+        "camera",
+        "health",
+        "remoteMessaging",
+        "mediaProcessing",
+        "shortService",
+    ];
+
+    pub const fn contains(self, other: ServiceTypes) -> bool {
+        self.0 & other.0 == other.0
+    }
+
+    pub const fn union(self, other: ServiceTypes) -> ServiceTypes {
+        ServiceTypes(self.0 | other.0)
+    }
+
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    pub fn names(self) -> Vec<String> {
+        Self::NAMES.iter().enumerate().filter(|(i, _)| self.0 & (1 << i) != 0).map(|(_, n)| n.to_string()).collect()
+    }
+
+    /// Como o Android escreve (`phoneCall|microphone`); sem nenhum, o `dataSync`.
+    pub fn android(self) -> String {
+        if self.is_empty() { Self::NAMES[0].to_string() } else { self.names().join("|") }
+    }
+
+    /// A partir dos nomes (`"phoneCall"`, `"camera"`...). `None` se algum for inválido.
+    pub fn from_names<I, S>(names: I) -> Option<ServiceTypes>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        let mut bits = 0u16;
+        for name in names {
+            let i = Self::NAMES.iter().position(|n| n.eq_ignore_ascii_case(name.as_ref().trim()))?;
+            bits |= 1 << i;
+        }
+        Some(ServiceTypes(bits))
+    }
+
+    /// Um texto com os nomes separados por `|` (como no manifesto do Android) ou por vírgula.
+    pub fn parse(text: &str) -> Option<ServiceTypes> {
+        Self::from_names(text.split(['|', ',']).map(str::trim).filter(|p| !p.is_empty()))
+    }
+}
+
+impl std::ops::BitOr for ServiceTypes {
+    type Output = ServiceTypes;
+    fn bitor(self, other: ServiceTypes) -> ServiceTypes {
+        self.union(other)
+    }
+}
+
+impl From<ServiceTypes> for PropValue {
+    fn from(v: ServiceTypes) -> Self {
+        PropValue::Set(v.names())
+    }
+}
+
+/// Uma lista de nomes ou um texto separado por `|` (`"phoneCall|microphone|camera"`).
+impl aylis_core::prop::PropType for ServiceTypes {
+    const KIND: PropKind = PropKind::Set(&ServiceTypes::NAMES);
+    fn to_value(&self) -> PropValue {
+        (*self).into()
+    }
+    fn from_value(value: PropValue) -> aylis_core::Result<Self> {
+        let parsed = match &value {
+            PropValue::Null => Some(ServiceTypes::NONE),
+            PropValue::Set(names) => ServiceTypes::from_names(names),
+            PropValue::String(s) | PropValue::Enum(s) => ServiceTypes::parse(s),
+            _ => return Err(aylis_core::Error::TypeMismatch { property: String::new(), expected: "set", got: value.kind_name() }),
+        };
+        parsed.ok_or_else(|| aylis_core::Error::InvalidValue { property: String::new(), message: format!("tipos de serviço inválidos; use: {}", ServiceTypes::NAMES.join(", ")) })
+    }
+}
+
 /// O serviço em segundo plano: a lógica sem tela do projeto (`src/background.rs`, com
 /// `pub fn run(service: aylis::background::Service)`) roda numa thread que continua com a tela
 /// fechada; no Android, num serviço em primeiro plano com a notificação fixa (`title`,
-/// `text`) do tipo `kind` (o que o Android 14+ exige: `dataSync`, `location`,
-/// `mediaPlayback`, `connectedDevice`...). Com `keep_alive`, o sistema reinicia o serviço (e no
-/// boot) e o app pede para sair da otimização de bateria; alguns fabricantes têm listas
-/// próprias (veja `docs/segundo-plano.md`). `send` manda texto à lógica; o que ela manda chega
-/// em `on_message` (guardado enquanto a tela estava fechada). No iOS não há serviço assim: a
-/// lógica roda com o app aberto.
+/// `text`) dos tipos `kind` (o que o Android 14+ exige: `dataSync`, `specialUse`, `location`,
+/// `phoneCall|microphone|camera`...). Mudar `kind`, `title` ou `text` com o serviço ligado
+/// troca o serviço que está rodando (a chamada que passa de voz para vídeo). Com
+/// `keep_alive`, o sistema reinicia o serviço (e no boot) e o app pede para sair da
+/// otimização de bateria; alguns fabricantes têm listas próprias (veja
+/// `docs/segundo-plano.md`). `send` manda texto à lógica; o que ela manda chega em
+/// `on_message` (guardado enquanto a tela estava fechada). Se o sistema não deixa o serviço
+/// subir, chega `on_error`; se encerra pelo tempo do tipo (o `dataSync` do Android 15),
+/// `on_timeout`; nos dois casos o serviço para e `active` desliga. `execute(dados)` liga
+/// (a ação de um `PushTrigger`: no Android, o push liga o serviço também com o app fechado).
+/// No iOS não há serviço assim: a lógica roda com o app aberto.
 pub struct BackgroundService {
     /// Liga o serviço e a lógica do projeto; desligado, para os dois.
     pub active: bool,
@@ -541,9 +661,12 @@ pub struct BackgroundService {
     pub title: String,
     /// O texto da notificação fixa do serviço.
     pub text: String,
-    /// O tipo do serviço no Android 14+ (`dataSync`, `location`, `mediaPlayback`,
-    /// `connectedDevice`...).
-    pub kind: String,
+    /// Os tipos do serviço no Android 14+ (`dataSync`, `specialUse`, `location`,
+    /// `phoneCall|microphone|camera`...).
+    pub kind: ServiceTypes,
+    /// Com o tipo `specialUse`: o motivo que a Play Store pede (vai no manifesto, na
+    /// `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` do serviço).
+    pub special_use_reason: String,
     /// O sistema reinicia o serviço (e no boot) e o app pede para sair da otimização de bateria.
     pub keep_alive: bool,
     started: bool,
@@ -551,24 +674,62 @@ pub struct BackgroundService {
 
 impl Default for BackgroundService {
     fn default() -> Self {
-        Self { active: false, title: String::new(), text: String::new(), kind: "dataSync".into(), keep_alive: false, started: false }
+        Self { active: false, title: String::new(), text: String::new(), kind: ServiceTypes::DATA_SYNC, special_use_reason: String::new(), keep_alive: false, started: false }
     }
 }
 
 impl BackgroundService {
-    /// Liga: o serviço do sistema (onde houver) e a lógica do projeto.
-    fn begin(&mut self, ctx: &mut EventCtx<'_>) {
-        self.started = true;
-        let title = if self.title.is_empty() { aylis_core::messages::t("Rodando em segundo plano") } else { self.title.clone() };
-        let (text, kind, keep) = (self.text.clone(), self.kind.clone(), self.keep_alive);
+    fn title_text(&self) -> String {
+        if self.title.is_empty() { aylis_core::messages::t("Rodando em segundo plano") } else { self.title.clone() }
+    }
+
+    /// O serviço do sistema (onde houver) com o texto e os tipos de agora; com ele rodando,
+    /// troca os dele.
+    fn start_host(&mut self, ctx: &mut EventCtx<'_>) {
+        let (title, text, kind, keep) = (self.title_text(), self.text.clone(), self.kind.android(), self.keep_alive);
         if let Some(host) = ctx.ui.services_mut().background.as_mut() {
             if let Err(e) = host.start(&title, &text, &kind, keep) {
                 ctx.fire("on_error", EventArgs::Text(e));
             }
         }
+    }
+
+    /// Liga: o serviço do sistema (onde houver) e a lógica do projeto.
+    fn begin(&mut self, ctx: &mut EventCtx<'_>) {
+        self.started = true;
+        self.start_host(ctx);
         if !aylis_core::background::start(None) {
             ctx.fire("on_error", EventArgs::Text(aylis_core::messages::t("o projeto não tem a unidade background (src/background.rs)")));
         }
+    }
+
+    /// A plataforma ligou o serviço sozinha (a regra de um `PushTrigger`, que também começa a
+    /// lógica): o componente passa a valer ligado.
+    pub(crate) fn started_by_platform(&mut self) {
+        self.active = true;
+        self.started = true;
+    }
+
+    /// O sistema parou o serviço (a recusa ao subir, o fim do tempo): a lógica também para e
+    /// `active` desliga; o app decide se liga de novo (com outro tipo, por exemplo).
+    fn stopped_by_system(&mut self) {
+        self.active = false;
+        self.started = false;
+        aylis_core::background::stop();
+    }
+
+    /// A ação em JSON para a plataforma (a regra de um `PushTrigger` que liga o serviço com o
+    /// app fechado).
+    pub(crate) fn spec(&self, path: &str) -> String {
+        use aylis_core::platform::json_quote;
+        format!(
+            "{{\"type\":\"service\",\"component\":{},\"title\":{},\"text\":{},\"kind\":{},\"keep_alive\":{}}}",
+            json_quote(path),
+            json_quote(&self.title_text()),
+            json_quote(&self.text),
+            json_quote(&self.kind.android()),
+            self.keep_alive
+        )
     }
 }
 
@@ -589,34 +750,53 @@ impl Component for BackgroundService {
         active: bool => "Behavior",
         title: String => "Behavior",
         text: String => "Behavior",
-        kind: String => "Behavior",
+        kind: ServiceTypes => "Behavior",
+        special_use_reason: String => "Behavior",
         keep_alive: bool => "Behavior";
-        events: on_message: String, on_error: String
+        events: on_message: String, on_error: String, on_timeout: String
     }
 
     fn methods(&self) -> &'static [MethodInfo] {
-        const METHODS: &[MethodInfo] = &[MethodInfo::new("send", &[PropKind::String], None), MethodInfo::new("running", &[], Some(PropKind::Bool))];
+        const METHODS: &[MethodInfo] = &[
+            MethodInfo::new("send", &[PropKind::String], None),
+            MethodInfo::new("running", &[], Some(PropKind::Bool)),
+            MethodInfo::new("execute", &[PropKind::String], Some(PropKind::Bool)).params(&["payload"]),
+        ];
         METHODS
     }
 
-    fn invoke(&mut self, _ctx: &mut EventCtx<'_>, method: &str, args: &[PropValue]) -> Result<PropValue, String> {
+    fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[PropValue]) -> Result<PropValue, String> {
         match method {
             "send" => {
                 aylis_core::background::send_to_service(args.first().and_then(|v| v.to_str().ok()).unwrap_or_default());
                 Ok(PropValue::Null)
             }
             "running" => Ok(PropValue::Bool(aylis_core::background::running())),
+            // A ação de um `PushTrigger` (com o app aberto): liga o serviço, como `active`.
+            "execute" => {
+                self.active = true;
+                if !self.started && !ctx.ui.design_mode() {
+                    self.begin(ctx);
+                }
+                Ok(PropValue::Bool(true))
+            }
             _ => Err(format!("BackgroundService não tem o método '{method}'")),
         }
     }
 
     fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
-        if name == "active" && !self.active && self.started {
-            self.started = false;
-            aylis_core::background::stop();
-            if let Some(host) = ctx.ui.services_mut().background.as_mut() {
-                host.stop();
+        match name {
+            "active" if !self.active && self.started => {
+                self.started = false;
+                aylis_core::background::stop();
+                if let Some(host) = ctx.ui.services_mut().background.as_mut() {
+                    host.stop();
+                }
             }
+            // Rodando: o serviço troca os tipos e a notificação (a chamada que passa de voz
+            // para vídeo), sem parar a lógica.
+            "kind" | "title" | "text" | "keep_alive" if self.started => self.start_host(ctx),
+            _ => {}
         }
     }
 }
@@ -630,6 +810,18 @@ impl aylis_core::Timed for BackgroundService {
     fn timer(&mut self, ctx: &mut EventCtx<'_>) {
         if ctx.ui.design_mode() {
             return;
+        }
+        // O que o serviço avisou antes de ligar: o que aconteceu com a tela fechada (o tempo que
+        // acabou, a recusa no boot) chega, mas não desliga o que o app acabou de ligar.
+        let events = ctx.ui.services_mut().background.as_mut().map(|h| h.poll()).unwrap_or_default();
+        for event in events {
+            if self.started {
+                self.stopped_by_system();
+            }
+            match event {
+                aylis_core::platform::BackgroundEvent::Error(e) => ctx.fire("on_error", EventArgs::Text(e)),
+                aylis_core::platform::BackgroundEvent::Timeout(kind) => ctx.fire("on_timeout", EventArgs::Text(kind)),
+            }
         }
         if self.active && !self.started {
             self.begin(ctx);

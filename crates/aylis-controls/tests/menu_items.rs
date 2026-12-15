@@ -241,3 +241,47 @@ fn a_submenu_with_a_content_only_item_keeps_its_width() {
     }
     assert!(widths.iter().all(|&w| (w - widths[0]).abs() < 0.5), "o submenu não cresce: {widths:?}");
 }
+
+/// Com o foco num campo do `content`, o Espaço, as letras e o Enter que o campo não marca como
+/// tratados não escolhem o item marcado nem saltam pela letra: digitar um espaço no nome abria
+/// o item sob o mouse.
+#[test]
+fn typing_in_a_content_field_does_not_choose_the_marked_item() {
+    use aylis_controls::Edit;
+    use aylis_core::{Key, KeyEvent};
+    let key = |ui: &mut Ui, f: ComponentId, key: Key| {
+        ui.key_down(f, KeyEvent { key, ..Default::default() });
+        ui.key_up(f, KeyEvent { key, ..Default::default() });
+        ui.process_events();
+    };
+    let mut ui = Ui::new();
+    let f = form(&mut ui);
+    ui.show(f).unwrap();
+    let menu = ui.add(PopupMenu::default(), f);
+    let rename = ui.add(MenuItem::new(""), menu);
+    let delete = ui.add(MenuItem::new("Excluir"), menu);
+    let field = ui.add(Edit::new("nome"), f);
+    ui.control_mut(field).unwrap().set_rect(5.0, 300.0, 120.0, 30.0).set_visible(false);
+    ui.set_prop(rename, "content", PropValue::Component(Some(field))).unwrap();
+    let deleted = counter(&mut ui, delete);
+    ui.update_layout();
+    PopupMenu::popup(&mut ui, menu, PointF::new(20.0, 20.0));
+    ui.update_layout();
+    let o = overlay(&ui, f).expect("o menu abriu");
+    // Marca o "Excluir" (como o mouse em cima) e põe o foco no campo.
+    key(&mut ui, f, Key::Down);
+    key(&mut ui, f, Key::Down);
+    let marked: Vec<bool> = ui.access_items(o).iter().map(|i| i.selected).collect();
+    assert_eq!(marked, [false, true]);
+    ui.set_focus(field);
+    assert_eq!(ui.focused(f), Some(field));
+    for k in [Key::Space, Key::Char('e'), Key::Enter, Key::Home, Key::End] {
+        key(&mut ui, f, k);
+        assert_eq!(deleted.get(), 0, "{k:?} no campo escolheu o item marcado");
+        assert!(overlay(&ui, f).is_some(), "{k:?} no campo fechou o menu");
+        assert_eq!(ui.focused(f), Some(field), "{k:?} tirou o foco do campo");
+    }
+    // O Esc continua fechando.
+    key(&mut ui, f, Key::Escape);
+    assert!(overlay(&ui, f).is_none());
+}

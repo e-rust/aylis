@@ -346,5 +346,20 @@
   "Outros": "その他",
   "Pesquisa": "検索",
   "Teclado": "キーボード",
-  "Texto": "テキスト"
+  "Texto": "テキスト",
+  "a gravação terminou sem nenhum quadro": "録画はフレームが1つもないまま終了しました",
+  "o sistema não tem codificador de {0}": "システムに {0} のエンコーダーがありません",
+  "Você": "あなた",
+  "este aparelho não tem a janela pequena (Picture-in-Picture)": "この端末には小さいウィンドウ（ピクチャー・イン・ピクチャー）がありません",
+  "Atender": "応答",
+  "Chamada em curso": "通話中",
+  "Chamadas": "通話",
+  "Desligar": "切る",
+  "Recusar": "拒否",
+  "a chamada precisa de um id (call_id)": "通話には id（call_id）が必要です",
+  "essa saída de som não está disponível agora": "その音声出力は今は使えません",
+  "este aparelho não tem as chamadas integradas ao sistema": "この端末にはシステム統合の通話がありません",
+  "não há essa chamada no sistema": "その通話はシステムにありません",
+  "o sistema não trocou a saída do som": "システムは音声出力を切り替えませんでした",
+  "o sistema recusou a chamada (há outra em curso?)": "システムが通話を拒否しました（別の通話中？）"
 }

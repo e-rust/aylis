@@ -247,10 +247,30 @@ arquivo e a senha: a Play Store exige a mesma chave em todas as atualizações.
 
 **AAB (Play Store).** Marque "Android: AAB" (ou `aylis-tool publish ... --target android
 --aab`): os recursos vão em protobuf (`aapt2 --proto-format`), o módulo `base` é montado
-com o manifesto, o `classes.dex` e as bibliotecas de cada arquitetura, o `bundletool` do
+com o manifesto, os `classes*.dex` e as bibliotecas de cada arquitetura, o `bundletool` do
 Google gera o `.aab` e o `jarsigner` assina. O Verificar ambiente baixa o `bundletool`.
 Conferido aqui: o `bundletool validate` aceita, e o APK universal gerado do AAB instala e
 abre no emulador.
+
+**Android, código Java e bibliotecas do app.** O que o app precisa do lado Java (as classes
+de uma biblioteca que o Rust chama pelo JNI, como a `libwebrtc.jar`, ou uma biblioteca do
+AndroidX) vai em duas pastas do projeto:
+
+- `android/java`: os `.java` do app, nas pastas dos pacotes (`android/java/com/empresa/Ponte.java`),
+  no nível do Java 8 (o `javac` compila contra o `android.jar`);
+- `android/libs`: os `.jar`; os `.aar` (entram o `classes.jar`, os `.jar` de `libs/` e as
+  bibliotecas nativas `jni/<abi>/*.so`); e `.so` soltas em `android/libs/<abi>/`.
+
+A publicação compila os `.java` junto com a `AylisActivity` (as bibliotecas no classpath) e o
+`d8` converte tudo (com as bibliotecas) nos `classes*.dex` do APK e do AAB; as `.so` entram
+só nas arquiteturas do APK. Só em projeto confiado, como o resto da compilação, e sem
+processador de anotações (`-proc:none`).
+
+Limitações: os recursos (`res/`) e o manifesto de um `.aar` ficam de fora (a publicação avisa
+quando a biblioteca tem recursos). Uma biblioteca que usa os próprios recursos (a classe `R`)
+não funciona; as permissões e os componentes que ela declara no manifesto dela vão no
+`android/manifest-extra.xml` do projeto. As dependências de cada biblioteca (o Kotlin, outras
+do AndroidX) vão como `.jar`/`.aar` também: não há Gradle nem Maven para buscá-las.
 
 **Instaladores (Windows e Linux).** Marque "Instalador" no Publicar (ou `--installer`). O
 tipo fica em Projeto → Opções do projeto: no Windows, `.msi` (o padrão: WiX, por máquina, em

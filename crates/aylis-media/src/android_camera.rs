@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use ndk_sys as sys;
 
+use crate::camera::YuvFrame;
 use crate::video::{Frame, VideoDecoder, VideoInfo};
 
 #[link(name = "camera2ndk")]
@@ -226,8 +227,12 @@ struct AndroidCamera {
     /// dele. E o tamanho cheio da câmera, girado.
     want: (u32, u32),
     full_size: (u32, u32),
-    /// O último quadro cru, quando a tela mostra o reduzido (para a foto cheia).
-    raw: std::sync::Arc<std::sync::Mutex<Option<RawYuv>>>,
+    /// O último quadro cru, quando a tela mostra o reduzido (para a foto cheia) ou gravando.
+    raw: std::sync::Arc<std::sync::Mutex<Option<YuvFrame>>>,
+    /// Gravando: o quadro cru é guardado sempre ([`VideoDecoder::keep_yuv`]).
+    keep: bool,
+    /// O tamanho que o sensor entrega (o do `AImageReader`, sem girar).
+    sensor_size: (u32, u32),
     /// Os buffers dos quadros em pixels: voltam quando a tela solta o quadro.
     pool: aylis_core::PixelPool,
     // As callbacks que o NDK guarda pelo ponteiro: vivem tanto quanto a câmera (o `Drop`
@@ -270,6 +275,8 @@ pub fn open_camera(id: &str, request: &crate::camera::CameraRequest) -> Result<B
         want: (0, 0),
         full_size: (0, 0),
         raw: Default::default(),
+        keep: false,
+        sensor_size: (0, 0),
         pool: aylis_core::PixelPool::default(),
         device_cb: Box::new(sys::ACameraDevice_StateCallbacks { context: null_mut(), onDisconnected: Some(device_event), onError: Some(device_error) }),
         session_cb: Box::new(sys::ACameraCaptureSession_stateCallbacks {
@@ -308,6 +315,7 @@ pub fn open_camera(id: &str, request: &crate::camera::CameraRequest) -> Result<B
         log(&format!("câmera {id}: {}x{} ({:?})", size.0, size.1, request.quality));
         cam.info.width = size.0;
         cam.info.height = size.1;
+        cam.sensor_size = size;
         if sys::AImageReader_new(size.0 as i32, size.1 as i32, sys::AIMAGE_FORMATS::AIMAGE_FORMAT_YUV_420_888.0 as i32, 3, &mut cam.reader) != sys::media_status_t::AMEDIA_OK {
             return Err("câmera: AImageReader".into());
         }
@@ -329,6 +337,17 @@ pub fn open_camera(id: &str, request: &crate::camera::CameraRequest) -> Result<B
 }
 
 impl AndroidCamera {
+    /// Quanto girar o quadro do sensor para ficar de pé na tela (a rotação da tela é lida de
+    /// novo a cada meio segundo: muda quando o celular gira).
+    fn degrees(&mut self) -> i32 {
+        if self.display_read.is_none_or(|t| t.elapsed() > Duration::from_millis(500)) {
+            self.display = display_rotation();
+            self.display_read = Some(Instant::now());
+        }
+        // De pé na tela: o sensor está montado girado; a frontal gira no outro sentido.
+        if self.front { self.sensor + self.display } else { self.sensor - self.display }
+    }
+
     /// O quadro mais recente em RGBA, se já chegou algum.
     fn take(&mut self) -> Option<(u32, u32, Vec<u8>)> {
         // SAFETY: a imagem é lida e devolvida ao leitor aqui mesmo.
@@ -351,11 +370,7 @@ impl AndroidCamera {
             let ((py, ry, _), (pu, ru, su), (pv, rv, sv)) = (plane(0), plane(1), plane(2));
             let (w, h) = (w.max(0) as usize, h.max(0) as usize);
             // De pé na tela: o sensor está montado girado; a frontal gira no outro sentido.
-            if self.display_read.is_none_or(|t| t.elapsed() > Duration::from_millis(500)) {
-                self.display = display_rotation();
-                self.display_read = Some(Instant::now());
-            }
-            let degrees = if self.front { self.sensor + self.display } else { self.sensor - self.display };
+            let degrees = self.degrees();
             // O tamanho cheio, já girado (o `frame_size`), e o passo até o tamanho da tela.
             let (fw, fh) = if degrees.rem_euclid(180) == 90 { (h, w) } else { (w, h) };
             self.full_size = (fw as u32, fh as u32);
@@ -363,11 +378,12 @@ impl AndroidCamera {
                 (ww, wh) if ww > 0 && wh > 0 => (fw / ww as usize).min(fh / wh as usize).max(1),
                 _ => 1,
             };
-            // Reduzido: o quadro cru fica guardado para a foto em tamanho cheio.
-            if step > 1 {
+            // Reduzido: o quadro cru fica guardado para a foto em tamanho cheio; gravando, para o
+            // codificador.
+            if step > 1 || self.keep {
                 if let Ok(mut raw) = self.raw.lock() {
                     // Os mesmos buffers a cada quadro (18 MB num de 12 MP): só a cópia.
-                    let r = raw.get_or_insert_with(|| RawYuv { y: Vec::new(), u: Vec::new(), v: Vec::new(), rows: (0, 0, 0), pixels: (1, 1), width: 0, height: 0, degrees: 0 });
+                    let r = raw.get_or_insert_with(YuvFrame::default);
                     for (to, from) in [(&mut r.y, py), (&mut r.u, pu), (&mut r.v, pv)] {
                         to.clear();
                         to.extend_from_slice(from);
@@ -395,35 +411,12 @@ impl AndroidCamera {
     }
 }
 
-/// Uma cópia do último quadro da câmera em YUV, para a foto em tamanho cheio quando a tela
-/// mostra os quadros reduzidos.
-struct RawYuv {
-    y: Vec<u8>,
-    u: Vec<u8>,
-    v: Vec<u8>,
-    /// O passo da linha de Y, U e V e o do pixel de U e V.
-    rows: (usize, usize, usize),
-    pixels: (usize, usize),
-    width: usize,
-    height: usize,
-    degrees: i32,
-}
-
-impl RawYuv {
-    fn to_frame(&self) -> Frame {
-        use crate::camera::{Plane, yuv420_to_rgba};
-        let (w, h, px) = yuv420_to_rgba(
-            Plane { data: &self.y, row: self.rows.0, pixel: 1 },
-            Plane { data: &self.u, row: self.rows.1, pixel: self.pixels.0 },
-            Plane { data: &self.v, row: self.rows.2, pixel: self.pixels.1 },
-            self.width,
-            self.height,
-            self.degrees,
-            1,
-            None,
-        );
-        Frame::rgba(w as u32, h as u32, px, 0.0)
-    }
+/// O quadro cru em RGBA, de pé (a foto em tamanho cheio).
+fn yuv_to_frame(raw: &YuvFrame) -> Frame {
+    use crate::camera::yuv420_to_rgba;
+    let (y, u, v) = raw.planes();
+    let (w, h, px) = yuv420_to_rgba(y, u, v, raw.width, raw.height, raw.degrees, 1, None);
+    Frame::rgba(w as u32, h as u32, px, 0.0)
 }
 
 impl VideoDecoder for AndroidCamera {
@@ -459,7 +452,25 @@ impl VideoDecoder for AndroidCamera {
 
     fn full_frame(&self) -> Option<crate::video::FullFrame> {
         let raw = self.raw.clone();
-        Some(std::sync::Arc::new(move || raw.lock().ok()?.as_ref().map(RawYuv::to_frame)))
+        Some(std::sync::Arc::new(move || raw.lock().ok()?.as_ref().map(yuv_to_frame)))
+    }
+
+    fn keep_yuv(&mut self, on: bool) -> Option<(u32, u32, i32)> {
+        self.keep = on;
+        if !on {
+            return None;
+        }
+        // O giro de agora: o vídeo fica na posição em que o celular estava ao começar.
+        self.display_read = None;
+        let degrees = self.degrees();
+        Some((self.sensor_size.0, self.sensor_size.1, degrees))
+    }
+
+    fn with_yuv(&self, f: &mut dyn FnMut(&YuvFrame)) -> bool {
+        match self.raw.lock() {
+            Ok(raw) => raw.as_ref().map(f).is_some(),
+            Err(_) => false,
+        }
     }
 
     /// A lanterna: o modo do flash no pedido que se repete, mandado de novo à sessão.

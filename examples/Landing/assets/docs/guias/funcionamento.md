@@ -537,7 +537,9 @@ outras) e `CameraView::take_photo` faz o mesmo numa thread, avisando no `on_phot
 `CameraView::frame` dá o quadro para análise. `CameraView::start_recording(ui, id, caminho)`
 grava um MP4 (H.264 + AAC) no tamanho cheio da câmera, na thread dela, com o som do microfone
 (`record_audio`, `microphone`); `stop_recording` fecha o arquivo e o `on_recorded` avisa com o
-caminho. Grava no Windows (Media Foundation) e no navegador (`MediaRecorder`: WebM ou MP4, o
+caminho. Grava no Windows (Media Foundation), no Android (MediaCodec e MediaMuxer: os quadros
+da câmera vão direto para o codificador, e o MP4 guarda o giro do celular no começo da gravação)
+e no navegador (`MediaRecorder`: WebM ou MP4, o
 navegador escolhe; o arquivo vai pelo `aylis_core::files`, `download:/` ou `memory:/`); nas
 outras plataformas, o `on_error` avisa.
 

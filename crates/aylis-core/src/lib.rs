@@ -160,7 +160,7 @@ pub use date::{Date, DateTime, Time};
 pub use prop::RecordInfo;
 pub use event_value::{DateRange, EventArg, EventValue, FromSender};
 pub use gpu::{BlendCompositor, ColorOutput, FormBlendCompositor, FormPresent};
-pub use platform::{Biometry, CursorShape, DesktopService, NotificationPriority, Permission, PermissionState, SecondInstance, SingleInstance};
+pub use platform::{Biometry, CallAudioRoute, CallEndReason, CursorShape, DesktopService, NotificationPriority, Permission, PermissionState, SecondInstance, SingleInstance};
 pub use providers::ErrorCorrection;
 pub use post::Poster;
 pub use prop::{PropEnum, PropInfo, PropKind, PropLimits, PropValue, clamp_f32, clamp_f64};

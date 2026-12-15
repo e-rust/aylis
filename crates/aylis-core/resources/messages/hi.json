@@ -346,5 +346,20 @@
   "Outros": "अन्य",
   "Pesquisa": "खोज",
   "Teclado": "कीबोर्ड",
-  "Texto": "टेक्स्ट"
+  "Texto": "टेक्स्ट",
+  "a gravação terminou sem nenhum quadro": "रिकॉर्डिंग बिना किसी फ़्रेम के खत्म हो गई",
+  "o sistema não tem codificador de {0}": "सिस्टम में {0} का एनकोडर नहीं है",
+  "Você": "आप",
+  "este aparelho não tem a janela pequena (Picture-in-Picture)": "इस डिवाइस में छोटी विंडो (पिक्चर-इन-पिक्चर) नहीं है",
+  "Atender": "उत्तर दें",
+  "Chamada em curso": "कॉल जारी है",
+  "Chamadas": "कॉल",
+  "Desligar": "कॉल काटें",
+  "Recusar": "अस्वीकार करें",
+  "a chamada precisa de um id (call_id)": "कॉल के लिए id (call_id) चाहिए",
+  "essa saída de som não está disponível agora": "यह ऑडियो आउटपुट अभी उपलब्ध नहीं है",
+  "este aparelho não tem as chamadas integradas ao sistema": "इस डिवाइस में सिस्टम से जुड़ी कॉल नहीं हैं",
+  "não há essa chamada no sistema": "सिस्टम में ऐसी कोई कॉल नहीं है",
+  "o sistema não trocou a saída do som": "सिस्टम ने ऑडियो आउटपुट नहीं बदला",
+  "o sistema recusou a chamada (há outra em curso?)": "सिस्टम ने कॉल अस्वीकार कर दी (क्या कोई और कॉल चल रही है?)"
 }

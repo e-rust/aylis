@@ -182,6 +182,13 @@ const CLASS_EVENT_NOTES: &[(&str, &str, &str)] = &[
     ("Chip", "on_click", "o clique (soltar em cima, ou Espaço e Enter com o foco); com `checkable`, vem depois do `on_change`"),
     ("SplitButton", "on_dropdown", "a seta foi apertada e solta: o menu do `popup_menu` abre em seguida"),
     ("RangeSlider", "on_change", "uma das pontas mudou (o arraste ou o teclado): o app lê `low` e `high`"),
+    ("SystemCall", "on_answer", "a chamada recebida foi atendida fora do app (a notificação, o fone, o carro, o relógio), com o id; ela já está em curso"),
+    ("SystemCall", "on_reject", "a chamada recebida foi recusada fora do app, com o id"),
+    ("SystemCall", "on_end", "a chamada acabou fora do app (o fone, o carro, o relógio, o tempo do toque), com o id e o motivo (`reason`); o `end` do próprio app não avisa"),
+    ("SystemCall", "on_hold", "o sistema pôs a chamada em espera (`held`: uma ligação de celular atendida) ou a tirou dela"),
+    ("SystemCall", "on_dtmf", "um dígito do teclado da chamada no sistema (o carro, o fone), com o id"),
+    ("SystemCall", "on_audio_route", "a saída do som mudou, ou as que há (um fone Bluetooth conectou): a atual (`route`) e as disponíveis (`available`)"),
+    ("SystemCall", "on_error", "o sistema recusou a chamada (outra em curso, o limite) ou a troca da saída do som, com o motivo"),
 ];
 
 fn event_table(class: &str, events: &[&PropInfo]) -> String {

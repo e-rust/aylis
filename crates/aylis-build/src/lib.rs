@@ -124,6 +124,8 @@ pub const CLASSES: &[(&str, &str)] = &[
     // O `aylis-media` dá o toque (`ringtone`) no desktop.
     ("WakeAppAction", "media"),
     ("NotifyAction", ""),
+    ("PictureInPicture", ""),
+    ("SystemCall", ""),
     ("AnimatedText", ""),
     ("FloatAnimation", ""),
     ("ColorAnimation", ""),
@@ -348,6 +350,11 @@ pub const CLASS_PLATFORMS: &[(&str, &[Platform])] = {
         ("McpPrompt", &[Windows, MacOs, Linux]),
         // O ciclo de serviço do sistema (o serviço do Windows, o systemd, o launchd).
         ("ServiceEvents", &[Windows, MacOs, Linux]),
+        // A janela pequena por cima dos outros apps: o Picture-in-Picture do Android 8+.
+        ("PictureInPicture", &[Android]),
+        // A chamada do app no sistema: o ConnectionService autogerenciado do Android 8+ (o
+        // CallKit do iOS fica para depois).
+        ("SystemCall", &[Android]),
     ]
 };
 

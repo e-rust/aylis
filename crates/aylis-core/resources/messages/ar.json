@@ -346,5 +346,20 @@
   "Outros": "أخرى",
   "Pesquisa": "البحث",
   "Teclado": "لوحة المفاتيح",
-  "Texto": "النص"
+  "Texto": "النص",
+  "a gravação terminou sem nenhum quadro": "انتهى التسجيل دون أي إطار",
+  "o sistema não tem codificador de {0}": "لا يحتوي النظام على مُرمِّز لـ {0}",
+  "Você": "أنت",
+  "este aparelho não tem a janela pequena (Picture-in-Picture)": "لا يحتوي هذا الجهاز على النافذة الصغيرة (صورة داخل صورة)",
+  "Atender": "رد",
+  "Chamada em curso": "مكالمة جارية",
+  "Chamadas": "المكالمات",
+  "Desligar": "إنهاء المكالمة",
+  "Recusar": "رفض",
+  "a chamada precisa de um id (call_id)": "تحتاج المكالمة إلى معرّف (call_id)",
+  "essa saída de som não está disponível agora": "مخرج الصوت هذا غير متاح الآن",
+  "este aparelho não tem as chamadas integradas ao sistema": "لا يدعم هذا الجهاز المكالمات المدمجة في النظام",
+  "não há essa chamada no sistema": "لا توجد هذه المكالمة في النظام",
+  "o sistema não trocou a saída do som": "لم يغيّر النظام مخرج الصوت",
+  "o sistema recusou a chamada (há outra em curso?)": "رفض النظام المكالمة (هل توجد مكالمة أخرى جارية؟)"
 }

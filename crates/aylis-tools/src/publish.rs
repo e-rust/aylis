@@ -966,26 +966,16 @@ fn android(project: &Project, options: &Options, out: &Path, control: &Control, 
         link.arg("-R").arg(&compiled).arg("--auto-add-overlay");
     }
     run_tool(&mut link, control, sink, LineKind::Tool)?;
-    // A `AylisActivity` (teclado completo) vira o classes.dex.
-    android_activity_dex(&tools, &work, control, sink)?;
+    // A `AylisActivity` (teclado completo) e o código Java do app viram os classes*.dex.
+    let abi_names: Vec<&str> = abis.iter().map(|(a, _)| *a).collect();
+    let code = android_app_code(project, &work, &abi_names, sink)?;
+    android_activity_dex(&tools, &work, &code, control, sink)?;
     // As bibliotecas e o código Java entram no APK com o `jar` do JDK (sem o manifesto do
     // Java).
-    run_tool(
-        Command::new(tools.java.join(exe("jar")))
-            .arg("--update")
-            .arg("--file")
-            .arg(&unsigned)
-            .arg("--no-manifest")
-            .arg("-C")
-            .arg(&work)
-            .arg("lib")
-            .arg("-C")
-            .arg(work.join("dex"))
-            .arg("classes.dex"),
-        control,
-        sink,
-        LineKind::Tool,
-    )?;
+    let mut update = Command::new(tools.java.join(exe("jar")));
+    update.arg("--update").arg("--file").arg(&unsigned).arg("--no-manifest").arg("-C").arg(&work).arg("lib").arg("-C").arg(work.join("dex"));
+    update.args(dex_files(&work.join("dex")));
+    run_tool(&mut update, control, sink, LineKind::Tool)?;
 
     // A chave: a do desenvolvedor, ou a de depuração.
     let (keystore, alias, store_pass, key_pass) = match &options.signing {
@@ -1034,10 +1024,121 @@ fn android(project: &Project, options: &Options, out: &Path, control: &Control, 
 
 /// O código Java do aylis no Android: a `dev.aylis.AylisActivity`, a NativeActivity com o
 /// teclado virtual completo (sugestões, correção, emoji). Compilada com o `javac` do JDK e
-/// convertida com o `d8` das build tools em `work/dex/classes.dex`.
+/// convertida com o `d8` das build tools em `work/dex/classes*.dex`, junto com o código Java
+/// do app ([`AndroidAppCode`]).
 const AYLIS_ACTIVITY: &str = include_str!("../android/AylisActivity.java");
 
-fn android_activity_dex(tools: &AndroidTools, work: &Path, control: &Control, sink: Sink) -> Result<(), String> {
+/// A pasta do projeto com os `.java` do app (nas pastas dos pacotes: `com/empresa/X.java`).
+pub const ANDROID_JAVA_DIR: &str = "android/java";
+/// A pasta do projeto com as bibliotecas Java do app: `.jar`, `.aar` (o `classes.jar`, os
+/// `.jar` de `libs/` e as bibliotecas nativas `jni/<abi>/*.so`) e `<abi>/*.so` soltas.
+pub const ANDROID_LIBS_DIR: &str = "android/libs";
+
+/// O código Java do app que vai no APK junto com a `AylisActivity`: as fontes e as bibliotecas
+/// (os `.jar`, já tirados dos `.aar`).
+#[derive(Debug, Default)]
+struct AndroidAppCode {
+    sources: Vec<PathBuf>,
+    jars: Vec<PathBuf>,
+}
+
+/// Os arquivos com a extensão `ext` de `dir` e das subpastas, em ordem.
+fn files_with_ext(dir: &Path, ext: &str, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let mut list: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+    list.sort();
+    for p in list {
+        if p.is_dir() {
+            files_with_ext(&p, ext, out);
+        } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case(ext)) {
+            out.push(p);
+        }
+    }
+}
+
+/// Junta o código Java do app (`android/java` e `android/libs`): os `.jar` de cada `.aar` saem
+/// em `work/aar/<nome>/`, e as bibliotecas nativas (as do `.aar` e as de `android/libs/<abi>/`)
+/// vão para `work/lib/<abi>/`, só das arquiteturas do APK. Os recursos (`res/`) e o manifesto
+/// de um `.aar` ficam de fora. Compilar código do projeto só em projeto confiado, como o resto
+/// da compilação.
+fn android_app_code(project: &Project, work: &Path, abis: &[&str], sink: Sink) -> Result<AndroidAppCode, String> {
+    collect_app_code(&project.file(ANDROID_JAVA_DIR), &project.file(ANDROID_LIBS_DIR), || crate::trust::is_trusted(&project.dir()), work, abis, sink)
+}
+
+/// O [`android_app_code`] com as pastas e a confiança à parte (os testes).
+fn collect_app_code(java: &Path, libs: &Path, trusted: impl FnOnce() -> bool, work: &Path, abis: &[&str], sink: Sink) -> Result<AndroidAppCode, String> {
+    let mut code = AndroidAppCode::default();
+    files_with_ext(java, "java", &mut code.sources);
+    let libs = libs.to_path_buf();
+    let mut jars = Vec::new();
+    files_with_ext(&libs, "jar", &mut jars);
+    let mut aars = Vec::new();
+    files_with_ext(&libs, "aar", &mut aars);
+    let mut natives: Vec<(String, PathBuf)> = Vec::new();
+    for abi in abis {
+        let mut list = Vec::new();
+        files_with_ext(&libs.join(abi), "so", &mut list);
+        natives.extend(list.into_iter().map(|so| (abi.to_string(), so)));
+    }
+    if code.sources.is_empty() && jars.is_empty() && aars.is_empty() && natives.is_empty() {
+        return Ok(code);
+    }
+    if !trusted() {
+        return Err(format!(
+            "o projeto tem código Java ou bibliotecas para o Android ({ANDROID_JAVA_DIR}, {ANDROID_LIBS_DIR}), e só compila o código de projeto confiado (Projeto → Opções do projeto → Confiar neste projeto)"
+        ));
+    }
+    // As `.so` soltas não ficam nos `.jar` (as de `<abi>/` já saíram da lista).
+    code.jars = jars.into_iter().filter(|j| !abis.iter().any(|abi| j.starts_with(libs.join(abi)))).collect();
+    let copy_native = |abi: &str, name: &str, bytes: &[u8]| -> Result<(), String> {
+        let dest = work.join("lib").join(abi).join(name);
+        std::fs::create_dir_all(dest.parent().expect("tem pai")).map_err(|e| e.to_string())?;
+        std::fs::write(&dest, bytes).map_err(|e| format!("{}: {e}", dest.display()))
+    };
+    for (abi, so) in &natives {
+        let name = so.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        copy_native(abi, &name, &std::fs::read(so).map_err(|e| format!("{}: {e}", so.display()))?)?;
+    }
+    for (i, aar) in aars.iter().enumerate() {
+        let file = std::fs::File::open(aar).map_err(|e| format!("{}: {e}", aar.display()))?;
+        let mut zip = zip::ZipArchive::new(file).map_err(|e| format!("{}: {e}", aar.display()))?;
+        let stem = aar.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let dir = work.join("aar").join(format!("{i}"));
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let mut has_res = false;
+        for index in 0..zip.len() {
+            let mut entry = zip.by_index(index).map_err(|e| format!("{}: {e}", aar.display()))?;
+            // Só os nomes simples (sem `..` nem caminho absoluto): o `.aar` vem de fora.
+            let Some(name) = entry.enclosed_name().map(|n| n.to_string_lossy().replace('\\', "/")) else { continue };
+            let mut read = || -> Result<Vec<u8>, String> {
+                let mut bytes = Vec::new();
+                std::io::Read::read_to_end(&mut entry, &mut bytes).map_err(|e| format!("{}: {name}: {e}", aar.display()))?;
+                Ok(bytes)
+            };
+            if name == "classes.jar" || (name.starts_with("libs/") && name.ends_with(".jar")) {
+                let dest = dir.join(name.replace('/', "_"));
+                std::fs::write(&dest, read()?).map_err(|e| format!("{}: {e}", dest.display()))?;
+                code.jars.push(dest);
+            } else if let Some(rest) = name.strip_prefix("jni/") {
+                if let Some((abi, so)) = rest.split_once('/')
+                    && abis.contains(&abi)
+                    && so.ends_with(".so")
+                    && !so.contains('/')
+                {
+                    copy_native(abi, so, &read()?)?;
+                }
+            } else if name.starts_with("res/") && !name.ends_with('/') {
+                has_res = true;
+            }
+        }
+        if has_res {
+            sink(Event::Line(format!("{stem}.aar: os recursos (res/) da biblioteca não entram no APK; só as classes e as bibliotecas nativas"), LineKind::Tool));
+        }
+    }
+    Ok(code)
+}
+
+fn android_activity_dex(tools: &AndroidTools, work: &Path, code: &AndroidAppCode, control: &Control, sink: Sink) -> Result<(), String> {
     let src = work.join("java/dev/aylis/AylisActivity.java");
     let classes = work.join("classes");
     let dex = work.join("dex");
@@ -1045,17 +1146,21 @@ fn android_activity_dex(tools: &AndroidTools, work: &Path, control: &Control, si
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     std::fs::write(&src, AYLIS_ACTIVITY).map_err(|e| e.to_string())?;
-    run_tool(
-        Command::new(tools.java.join(exe("javac")))
-            .args(["-source", "8", "-target", "8", "-nowarn", "-encoding", "UTF-8", "-bootclasspath"])
-            .arg(&tools.platform_jar)
-            .arg("-d")
-            .arg(&classes)
-            .arg(&src),
-        control,
-        sink,
-        LineKind::Tool,
-    )?;
+    // As fontes num arquivo de argumentos (`@arquivo`): muitas passariam do limite da linha de
+    // comando. Barras normais e entre aspas (a barra invertida é escape ali).
+    let quoted = |p: &Path| format!("\"{}\"", p.to_string_lossy().replace('\\', "/"));
+    let mut list: Vec<String> = vec![quoted(&src)];
+    list.extend(code.sources.iter().map(|s| quoted(s)));
+    let argfile = work.join("javac-sources.txt");
+    std::fs::write(&argfile, list.join("\n") + "\n").map_err(|e| e.to_string())?;
+    let mut javac = Command::new(tools.java.join(exe("javac")));
+    // `-proc:none`: um `.jar` de fora não roda processador de anotações na compilação.
+    javac.args(["-source", "8", "-target", "8", "-nowarn", "-proc:none", "-encoding", "UTF-8", "-bootclasspath"]).arg(&tools.platform_jar);
+    if !code.jars.is_empty() {
+        let separator = if cfg!(windows) { ";" } else { ":" };
+        javac.arg("-classpath").arg(code.jars.iter().map(|j| j.to_string_lossy().to_string()).collect::<Vec<_>>().join(separator));
+    }
+    run_tool(javac.arg("-d").arg(&classes).arg(format!("@{}", argfile.display())), control, sink, LineKind::Tool)?;
     // As classes vão num .jar: uma por argumento passava do limite de linha do `cmd` que roda o
     // `d8.bat` (8191 caracteres) com dezenas de classes internas e uma pasta comprida.
     let jar = work.join("classes.jar");
@@ -1066,19 +1171,47 @@ fn android_activity_dex(tools: &AndroidTools, work: &Path, control: &Control, si
         sink,
         LineKind::Tool,
     )?;
+    // As bibliotecas do app entram com nomes curtos (`work/j/0.jar`...): o `d8.bat` passa pelo
+    // `cmd`, com o limite de linha de 8191 caracteres.
+    let mut inputs = vec![jar];
+    if !code.jars.is_empty() {
+        let short = work.join("j");
+        std::fs::create_dir_all(&short).map_err(|e| e.to_string())?;
+        for (i, j) in code.jars.iter().enumerate() {
+            let dest = short.join(format!("{i}.jar"));
+            std::fs::copy(j, &dest).map_err(|e| format!("{}: {e}", j.display()))?;
+            inputs.push(dest);
+        }
+    }
     let d8 = tools.build_tools.join(if cfg!(windows) { "d8.bat" } else { "d8" });
+    // Com muitas classes (as bibliotecas do app), o `d8` divide em `classes2.dex`...: o
+    // Android 5+ carrega todos.
     run_tool(
         Command::new(d8)
             .args(["--min-api", "26", "--lib"])
             .arg(&tools.platform_jar)
             .arg("--output")
             .arg(&dex)
-            .arg(&jar)
+            .args(&inputs)
             .env("JAVA_HOME", tools.java.parent().unwrap_or(&tools.java)),
         control,
         sink,
         LineKind::Tool,
     )
+}
+
+/// Os `classes*.dex` que o `d8` gravou em `dex` (o `classes.dex` primeiro), pelo nome.
+fn dex_files(dex: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dex)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|n| n.starts_with("classes") && n.ends_with(".dex"))
+        .collect();
+    // classes.dex, classes2.dex, ..., classes10.dex
+    names.sort_by_key(|n| n.trim_start_matches("classes").trim_end_matches(".dex").parse::<u32>().unwrap_or(0));
+    names
 }
 
 /// O que os componentes `Permissions` e `Biometrics` dos forms pedem ao sistema.
@@ -1093,23 +1226,67 @@ struct DeviceNeeds {
     mixer_inputs: bool,
 }
 
-/// Lê dos forms (e subpastas) os `Permissions` (`permissions`, `reasons`) e os `Biometrics`.
-/// O `BackgroundService` dos forms: o tipo do serviço (`kind`) e o `keep_alive`.
-fn background_service(forms: &Path) -> Option<(String, bool)> {
-    fn walk(value: &serde_json::Value) -> Option<(String, bool)> {
+/// O que os `BackgroundService` dos forms (e subpastas) pedem ao manifesto: os tipos de todos
+/// (`kind`, o texto com `|` ou a lista; o serviço só sobe em execução com tipos declarados
+/// aqui), o `keep_alive` de algum e o motivo do `specialUse` (`special_use_reason`).
+#[derive(Debug, Default, PartialEq)]
+struct BackgroundNeeds {
+    kinds: Vec<String>,
+    keep_alive: bool,
+    special_use_reason: String,
+}
+
+fn background_service(forms: &Path) -> Option<BackgroundNeeds> {
+    fn walk(value: &serde_json::Value, out: &mut Option<BackgroundNeeds>) {
         match value {
-            serde_json::Value::Object(map) if map.get("class").and_then(|c| c.as_str()) == Some("BackgroundService") => Some((
-                map.get("kind").and_then(|k| k.as_str()).filter(|k| !k.is_empty()).unwrap_or("dataSync").to_string(),
-                map.get("keep_alive").and_then(|k| k.as_bool()).unwrap_or(false),
-            )),
-            serde_json::Value::Object(map) => map.values().find_map(walk),
-            serde_json::Value::Array(items) => items.iter().find_map(walk),
-            _ => None,
+            serde_json::Value::Object(map) => {
+                if map.get("class").and_then(|c| c.as_str()) == Some("BackgroundService") {
+                    let needs = out.get_or_insert_with(BackgroundNeeds::default);
+                    let kinds: Vec<String> = match map.get("kind") {
+                        Some(serde_json::Value::String(t)) => t.split(['|', ',']).map(str::trim).filter(|k| !k.is_empty()).map(str::to_string).collect(),
+                        Some(serde_json::Value::Array(items)) => items.iter().filter_map(|i| i.as_str()).map(str::trim).filter(|k| !k.is_empty()).map(str::to_string).collect(),
+                        _ => Vec::new(),
+                    };
+                    // Sem tipo, o padrão do componente (o `dataSync`).
+                    let kinds = if kinds.is_empty() { vec!["dataSync".to_string()] } else { kinds };
+                    for kind in kinds {
+                        if !needs.kinds.contains(&kind) {
+                            needs.kinds.push(kind);
+                        }
+                    }
+                    needs.keep_alive |= map.get("keep_alive").and_then(|k| k.as_bool()).unwrap_or(false);
+                    let reason = map.get("special_use_reason").and_then(|r| r.as_str()).unwrap_or("").trim();
+                    if needs.special_use_reason.is_empty() && !reason.is_empty() {
+                        needs.special_use_reason = reason.to_string();
+                    }
+                }
+                map.values().for_each(|v| walk(v, out));
+            }
+            serde_json::Value::Array(items) => items.iter().for_each(|v| walk(v, out)),
+            _ => {}
         }
     }
-    std::fs::read_dir(forms).into_iter().flatten().flatten().find_map(|e| {
-        std::fs::read_to_string(e.path()).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(t.trim_start_matches('\u{feff}')).ok()).and_then(|v| walk(&v))
-    })
+    fn files(dir: &Path, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for e in entries.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                files(&p, out);
+            } else if p.extension().is_some_and(|x| x == "json") {
+                out.push(p);
+            }
+        }
+    }
+    let mut list = Vec::new();
+    files(forms, &mut list);
+    list.sort();
+    let mut out = None;
+    for f in list {
+        if let Ok(Ok(value)) = std::fs::read_to_string(&f).map(|t| serde_json::from_str::<serde_json::Value>(t.trim_start_matches('\u{feff}'))) {
+            walk(&value, &mut out);
+        }
+    }
+    out
 }
 
 /// Algum form usa o som dos outros apps do Android (`loopback:Android`).
@@ -1118,6 +1295,24 @@ fn uses_android_loopback(forms: &Path) -> bool {
 }
 
 /// Algum componente da classe `class` nos forms tem `prop` ligada.
+/// Algum componente `class` com a propriedade booleana `prop` ligada, contando o que não a
+/// grava (ligada por padrão): só um `false` explícito a desliga.
+fn component_flag_unless_false(forms: &Path, class: &str, prop: &str) -> bool {
+    fn walk(value: &serde_json::Value, class: &str, prop: &str) -> bool {
+        match value {
+            serde_json::Value::Object(map) => {
+                (map.get("class").and_then(|c| c.as_str()) == Some(class) && map.get(prop).and_then(|v| v.as_bool()) != Some(false))
+                    || map.values().any(|v| walk(v, class, prop))
+            }
+            serde_json::Value::Array(items) => items.iter().any(|v| walk(v, class, prop)),
+            _ => false,
+        }
+    }
+    std::fs::read_dir(forms).into_iter().flatten().flatten().any(|e| {
+        std::fs::read_to_string(e.path()).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(t.trim_start_matches('\u{feff}')).ok()).is_some_and(|v| walk(&v, class, prop))
+    })
+}
+
 fn component_flag(forms: &Path, class: &str, prop: &str) -> bool {
     fn walk(value: &serde_json::Value, class: &str, prop: &str) -> bool {
         match value {
@@ -1134,16 +1329,28 @@ fn component_flag(forms: &Path, class: &str, prop: &str) -> bool {
     })
 }
 
-/// A permissão do Android 14+ para o tipo do serviço em primeiro plano.
-fn foreground_permission(kind: &str) -> &'static str {
-    match kind {
-        "location" => "android.permission.FOREGROUND_SERVICE_LOCATION",
-        "mediaPlayback" => "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
-        "connectedDevice" => "android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE",
-        "microphone" => "android.permission.FOREGROUND_SERVICE_MICROPHONE",
-        "camera" => "android.permission.FOREGROUND_SERVICE_CAMERA",
-        _ => "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
-    }
+/// Os tipos do serviço em primeiro plano que o `BackgroundService` aceita (os nomes do
+/// Android, os mesmos do `ServiceTypes`) e a permissão do Android 14+ de cada um.
+const FOREGROUND_TYPES: [(&str, &str); 12] = [
+    ("dataSync", "android.permission.FOREGROUND_SERVICE_DATA_SYNC"),
+    ("specialUse", "android.permission.FOREGROUND_SERVICE_SPECIAL_USE"),
+    ("location", "android.permission.FOREGROUND_SERVICE_LOCATION"),
+    ("mediaPlayback", "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"),
+    ("connectedDevice", "android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"),
+    ("phoneCall", "android.permission.FOREGROUND_SERVICE_PHONE_CALL"),
+    ("microphone", "android.permission.FOREGROUND_SERVICE_MICROPHONE"),
+    ("camera", "android.permission.FOREGROUND_SERVICE_CAMERA"),
+    ("health", "android.permission.FOREGROUND_SERVICE_HEALTH"),
+    ("remoteMessaging", "android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING"),
+    ("mediaProcessing", "android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING"),
+    // O `shortService` não tem permissão própria (só a `FOREGROUND_SERVICE`).
+    ("shortService", ""),
+];
+
+/// A permissão do Android 14+ para o tipo do serviço em primeiro plano (`None`: o tipo não
+/// existe; vazio: o tipo não pede uma).
+fn foreground_permission(kind: &str) -> Option<&'static str> {
+    FOREGROUND_TYPES.iter().find(|(name, _)| *name == kind).map(|(_, permission)| *permission)
 }
 
 /// Algum form trata o evento `event` (a chave dele, com um handler, em qualquer componente).
@@ -1160,6 +1367,7 @@ fn forms_use_event(forms: &Path, event: &str) -> bool {
     })
 }
 
+/// Lê dos forms (e subpastas) os `Permissions` (`permissions`, `reasons`) e os `Biometrics`.
 fn device_needs(forms: &Path) -> DeviceNeeds {
     use aylis_core::platform::Permission;
     fn walk(value: &serde_json::Value, needs: &mut DeviceNeeds) {
@@ -1476,6 +1684,11 @@ pub fn android_required_permissions(project: &Project) -> Vec<(String, String)> 
         ("WakeAppAction", "android.permission.POST_NOTIFICATIONS"),
         ("WakeAppAction", "android.permission.USE_FULL_SCREEN_INTENT"),
         ("WakeAppAction", "android.permission.VIBRATE"),
+        // A chamada do app no sistema: a conta autogerenciada e a notificação que toca em tela cheia.
+        ("SystemCall", "android.permission.MANAGE_OWN_CALLS"),
+        ("SystemCall", "android.permission.POST_NOTIFICATIONS"),
+        ("SystemCall", "android.permission.USE_FULL_SCREEN_INTENT"),
+        ("SystemCall", "android.permission.VIBRATE"),
         // O Android 12+ pede as duas do Bluetooth; antes, a localização (procurar) e as antigas.
         ("Bluetooth", "android.permission.BLUETOOTH_SCAN"),
         ("Bluetooth", "android.permission.BLUETOOTH_CONNECT"),
@@ -1501,15 +1714,24 @@ pub fn android_required_permissions(project: &Project) -> Vec<(String, String)> 
         add("android.permission.FOREGROUND_SERVICE", "o som dos outros apps (loopback:Android)".into());
         add("android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION", "o som dos outros apps (loopback:Android)".into());
     }
+    // A gravação da câmera leva o som do microfone (`record_audio`, ligado por padrão e por
+    // isso fora do form gravado): só a `CameraView` com ele desligado não pede o microfone.
+    if component_flag_unless_false(&forms, "CameraView", "record_audio") {
+        add("android.permission.RECORD_AUDIO", "componente CameraView (o som da gravação)".into());
+    }
     if component_flag(&forms, "Notification", "full_screen") {
         add("android.permission.USE_FULL_SCREEN_INTENT", "componente Notification (tela cheia)".into());
     }
-    if let Some((kind, keep_alive)) = background_service(&forms) {
+    if let Some(background) = background_service(&forms) {
         let why = || "componente BackgroundService".to_string();
         add("android.permission.FOREGROUND_SERVICE", why());
-        add(foreground_permission(&kind), why());
+        for kind in &background.kinds {
+            if let Some(permission) = foreground_permission(kind).filter(|p| !p.is_empty()) {
+                add(permission, format!("componente BackgroundService ({kind})"));
+            }
+        }
         add("android.permission.POST_NOTIFICATIONS", why());
-        if keep_alive {
+        if background.keep_alive {
             add("android.permission.RECEIVE_BOOT_COMPLETED", why());
             add("android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", why());
         }
@@ -1663,6 +1885,9 @@ fn android_manifest(project: &Project, package: &str, icon: bool) -> Result<Stri
     let theme = if a.fullscreen { "@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" } else { "@android:style/Theme.DeviceDefault.NoActionBar" };
     let orientation = android_screen_orientation(project.orientation()).map_or(String::new(), |o| format!("\n            android:screenOrientation=\"{o}\""));
     let keep_on = if a.keep_screen_on { "\n            android:keepScreenOn=\"true\"" } else { "" };
+    // O PictureInPicture: a activity pode ir para a janela pequena (o configChanges já tem o
+    // tamanho e o layout da tela, e a activity não reinicia ao entrar nem ao sair).
+    let pip = if aylis_build::used_classes(&forms).iter().any(|c| c == "PictureInPicture") { "\n            android:supportsPictureInPicture=\"true\"" } else { "" };
     // O AppLink: compartilhar arquivos (o provedor deles) e, com o `on_shared` num form, o app
     // na lista de compartilhar dos outros.
     let app_link = aylis_build::used_classes(&forms).iter().any(|c| c == "AppLink");
@@ -1682,23 +1907,44 @@ fn android_manifest(project: &Project, package: &str, icon: bool) -> Result<Stri
         provider.push_str("        <service android:name=\"dev.aylis.AylisActivity$Calls\" android:permission=\"android.permission.BIND_INCALL_SERVICE\" android:exported=\"true\">\n            <meta-data android:name=\"android.telecom.IN_CALL_SERVICE_UI\" android:value=\"true\" />\n            <intent-filter>\n                <action android:name=\"android.telecom.InCallService\" />\n            </intent-filter>\n        </service>\n");
         dialer.push_str("            <intent-filter>\n                <action android:name=\"android.intent.action.DIAL\" />\n                <category android:name=\"android.intent.category.DEFAULT\" />\n            </intent-filter>\n            <intent-filter>\n                <action android:name=\"android.intent.action.DIAL\" />\n                <category android:name=\"android.intent.category.DEFAULT\" />\n                <data android:scheme=\"tel\" />\n            </intent-filter>\n");
     }
+    // O SystemCall: o ConnectionService autogerenciado (só o Telecom liga nele, pela permissão
+    // BIND_TELECOM_CONNECTION_SERVICE) e o receiver dos botões da notificação da chamada.
+    if aylis_build::used_classes(&forms).iter().any(|c| c == "SystemCall") {
+        provider.push_str("        <service android:name=\"dev.aylis.AylisActivity$CallService\" android:permission=\"android.permission.BIND_TELECOM_CONNECTION_SERVICE\" android:exported=\"true\">\n            <intent-filter>\n                <action android:name=\"android.telecom.ConnectionService\" />\n            </intent-filter>\n        </service>\n");
+        provider.push_str("        <receiver android:name=\"dev.aylis.AylisActivity$CallActions\" android:exported=\"false\" />\n");
+    }
     // O som dos outros apps (`loopback:Android` no Microphone ou no AudioMixer): o serviço da
     // captura, que o Android 10+ exige rodando enquanto ela dura.
     if uses_android_loopback(&forms) {
         provider.push_str("        <service android:name=\"dev.aylis.AylisActivity$Projection\" android:exported=\"false\" android:foregroundServiceType=\"mediaProjection\" />
 ");
     }
-    // O BackgroundService: o serviço em primeiro plano do tipo dele e, com keep_alive, o boot.
-    if let Some((kind, keep_alive)) = background_service(&forms) {
-        provider.push_str(&format!("        <service android:name=\"dev.aylis.AylisActivity$Background\" android:exported=\"false\" android:foregroundServiceType=\"{}\" />\n", xml_escape(&kind)));
-        if keep_alive {
+    // O BackgroundService: o serviço em primeiro plano com os tipos dele e, com keep_alive, o boot.
+    if let Some(background) = background_service(&forms) {
+        let unknown: Vec<&str> = background.kinds.iter().map(String::as_str).filter(|k| foreground_permission(k).is_none()).collect();
+        if !unknown.is_empty() {
+            let known: Vec<&str> = FOREGROUND_TYPES.iter().map(|(name, _)| *name).collect();
+            return Err(format!("BackgroundService: tipo de serviço desconhecido no kind: {} (os aceitos: {})", unknown.join(", "), known.join(", ")));
+        }
+        let types = xml_escape(&background.kinds.join("|"));
+        // O `specialUse`: o motivo que a Play Store pede, na propriedade do serviço.
+        if background.kinds.iter().any(|k| k == "specialUse") {
+            let reason = if background.special_use_reason.is_empty() { "background" } else { background.special_use_reason.as_str() };
+            provider.push_str(&format!(
+                "        <service android:name=\"dev.aylis.AylisActivity$Background\" android:exported=\"false\" android:foregroundServiceType=\"{types}\">\n            <property android:name=\"android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE\" android:value=\"{}\" />\n        </service>\n",
+                xml_escape(reason)
+            ));
+        } else {
+            provider.push_str(&format!("        <service android:name=\"dev.aylis.AylisActivity$Background\" android:exported=\"false\" android:foregroundServiceType=\"{types}\" />\n"));
+        }
+        if background.keep_alive {
             provider.push_str("        <receiver android:name=\"dev.aylis.AylisActivity$Boot\" android:exported=\"true\">\n            <intent-filter>\n                <action android:name=\"android.intent.action.BOOT_COMPLETED\" />\n            </intent-filter>\n        </receiver>\n");
         }
     }
     // O push do FCM: o receiver das mensagens (só o Play Services manda, pela permissão
     // SEND) e o Play Services visível ao app (Android 11+, para pedir o token a ele).
     if aylis_build::used_classes(&forms).iter().any(|c| c == "PushNotifications") {
-        provider.push_str("        <receiver android:name=\"dev.aylis.AylisActivity$Push\" android:exported=\"true\" android:permission=\"com.google.android.c2dm.permission.SEND\">\n            <intent-filter>\n                <action android:name=\"com.google.android.c2dm.intent.RECEIVE\" />\n            </intent-filter>\n        </receiver>\n");
+        provider.push_str("        <receiver android:name=\"dev.aylis.AylisActivity$Push\" android:exported=\"true\" android:permission=\"com.google.android.c2dm.permission.SEND\">\n            <intent-filter>\n                <action android:name=\"com.google.android.c2dm.intent.RECEIVE\" />\n                <action android:name=\"com.google.android.c2dm.intent.REGISTRATION\" />\n            </intent-filter>\n        </receiver>\n");
         permissions.push_str("    <queries>\n        <package android:name=\"com.google.android.gms\" />\n    </queries>\n");
     }
     // As ações do aparelho: o receiver dos botões que respondem sem abrir o app e do fim do
@@ -1748,7 +1994,7 @@ fn android_manifest(project: &Project, package: &str, icon: bool) -> Result<Stri
         android:theme="{theme}">
         <activity
             android:name="dev.aylis.AylisActivity"
-            android:exported="true"{orientation}{keep_on}{single}
+            android:exported="true"{orientation}{keep_on}{single}{pip}
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
             android:windowSoftInputMode="adjustResize|stateAlwaysHidden">
             <meta-data android:name="android.app.lib_name" android:value="{package}" />
@@ -1848,7 +2094,9 @@ fn android_bundle(
     std::fs::create_dir_all(module.join("manifest")).map_err(|e| e.to_string())?;
     std::fs::rename(module.join("AndroidManifest.xml"), module.join("manifest/AndroidManifest.xml")).map_err(|e| format!("manifesto: {e}"))?;
     std::fs::create_dir_all(module.join("dex")).map_err(|e| e.to_string())?;
-    std::fs::copy(work.join("dex/classes.dex"), module.join("dex/classes.dex")).map_err(|e| format!("classes.dex: {e}"))?;
+    for name in dex_files(&work.join("dex")) {
+        std::fs::copy(work.join("dex").join(&name), module.join("dex").join(&name)).map_err(|e| format!("{name}: {e}"))?;
+    }
     copy_dir(&work.join("lib"), &module.join("lib"))?;
     let base_zip = work.join("base.zip");
     run_tool(Command::new(&jar).arg("--create").arg("--no-manifest").arg("--file").arg(&base_zip).arg("-C").arg(&module).arg("."), control, sink, LineKind::Tool)?;
@@ -3077,6 +3325,236 @@ mod tests {
         assert!(plist.contains("NSLocationWhenInUseUsageDescription"), "sem texto: um genérico");
         assert!(plist.contains("<key>NSFaceIDUsageDescription</key><string>Entrar no app</string>"));
         assert!(plist.contains("UIFileSharingEnabled"));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// O `PictureInPicture` num form (numa subpasta também) marca a activity com o
+    /// `supportsPictureInPicture`; sem ele, a activity fica sem. O `configChanges` tem o tamanho
+    /// e o layout da tela (a activity não reinicia ao entrar nem ao sair da janela pequena).
+    #[test]
+    fn picture_in_picture_goes_to_the_manifest() {
+        let base = std::env::temp_dir().join(format!("aylis_pip_manifest_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let project = aylis_project::create(&base, "Video", Language::Rust).unwrap();
+        let dir = project.dir().join("forms");
+        let manifest = android_manifest(&project, "video", false).unwrap();
+        assert!(!manifest.contains("supportsPictureInPicture"), "{manifest}");
+        let changes = manifest.split("android:configChanges=\"").nth(1).and_then(|r| r.split('"').next()).unwrap_or_default().to_string();
+        for needed in ["screenSize", "smallestScreenSize", "screenLayout", "orientation"] {
+            assert!(changes.split('|').any(|c| c == needed), "falta {needed} no configChanges: {changes}");
+        }
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("sub/chamada.json"), r#"{ "root": { "class": "Form", "children": [ { "class": "PictureInPicture", "name": "pip", "auto_enter": true } ] } }"#).unwrap();
+        let manifest = android_manifest(&project, "video", false).unwrap();
+        let activity = manifest.split("<activity").nth(1).and_then(|r| r.split('>').next()).unwrap_or_default().to_string();
+        assert!(activity.contains("android:supportsPictureInPicture=\"true\""), "{manifest}");
+        roxmltree::Document::parse(&manifest).expect("XML válido");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// O `SystemCall` num form (numa subpasta também) declara o `ConnectionService` que só o
+    /// Telecom liga, o receiver dos botões da chamada e as permissões (a conta autogerenciada e a
+    /// notificação em tela cheia); sem ele, nada disso.
+    #[test]
+    fn system_call_goes_to_the_manifest() {
+        let base = std::env::temp_dir().join(format!("aylis_system_call_manifest_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let project = aylis_project::create(&base, "Conversa", Language::Rust).unwrap();
+        let dir = project.dir().join("forms");
+        let manifest = android_manifest(&project, "conversa", false).unwrap();
+        assert!(!manifest.contains("CallService") && !manifest.contains("MANAGE_OWN_CALLS"), "{manifest}");
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("sub/chamada.json"), r#"{ "root": { "class": "Form", "children": [ { "class": "SystemCall", "name": "call", "account_label": "Conversa" } ] } }"#).unwrap();
+        let manifest = android_manifest(&project, "conversa", false).unwrap();
+        let doc = roxmltree::Document::parse(&manifest).expect("XML válido");
+        let android = "http://schemas.android.com/apk/res/android";
+        let service = doc
+            .descendants()
+            .find(|n| n.has_tag_name("service") && n.attribute((android, "name")) == Some("dev.aylis.AylisActivity$CallService"))
+            .expect("o ConnectionService no manifesto");
+        assert_eq!(service.attribute((android, "permission")), Some("android.permission.BIND_TELECOM_CONNECTION_SERVICE"));
+        assert_eq!(service.attribute((android, "exported")), Some("true"));
+        assert!(service.descendants().any(|n| n.has_tag_name("action") && n.attribute((android, "name")) == Some("android.telecom.ConnectionService")));
+        let receiver = doc
+            .descendants()
+            .find(|n| n.has_tag_name("receiver") && n.attribute((android, "name")) == Some("dev.aylis.AylisActivity$CallActions"))
+            .expect("o receiver dos botões da chamada");
+        assert_eq!(receiver.attribute((android, "exported")), Some("false"));
+        let required = android_required_permissions(&project);
+        for permission in ["MANAGE_OWN_CALLS", "POST_NOTIFICATIONS", "USE_FULL_SCREEN_INTENT", "VIBRATE"] {
+            assert!(manifest.contains(&format!("android.permission.{permission}")), "falta {permission}: {manifest}");
+            assert!(required.iter().any(|(p, _)| *p == format!("android.permission.{permission}")), "{required:?}");
+        }
+        // O modo discador (o `Calls`) é outra coisa: o SystemCall não o declara.
+        assert!(!manifest.contains("AylisActivity$Calls\""), "{manifest}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// O `BackgroundService` no manifesto: os tipos de todos os forms juntos (`kind` com `|` ou
+    /// a lista), a permissão de cada tipo, o `specialUse` com o motivo na propriedade do
+    /// serviço, e o tipo desconhecido recusado. O push ganha o aviso da troca do token.
+    #[test]
+    fn the_camera_recording_asks_for_the_microphone_unless_turned_off() {
+        let base = std::env::temp_dir().join(format!("aylis_camera_mic_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let project = aylis_project::create(&base, "Camera", Language::Rust).unwrap();
+        let form = project.dir().join("forms").join("principal.json");
+        let mic = |project: &Project| android_required_permissions(project).iter().any(|(n, _)| n == "android.permission.RECORD_AUDIO");
+        // `record_audio` ligado por padrão, fora do form gravado.
+        std::fs::write(&form, r#"{ "root": { "class": "Form", "children": [ { "class": "CameraView", "name": "cam" } ] } }"#).unwrap();
+        assert!(mic(&project));
+        std::fs::write(&form, r#"{ "root": { "class": "Form", "children": [ { "class": "CameraView", "name": "cam", "record_audio": false } ] } }"#).unwrap();
+        assert!(!mic(&project));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn background_service_types_go_to_the_manifest() {
+        let base = std::env::temp_dir().join(format!("aylis_fgs_types_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let project = aylis_project::create(&base, "Chat", Language::Rust).unwrap();
+        let dir = project.dir().join("forms");
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(
+            dir.join("principal.json"),
+            r#"{ "root": { "class": "Form", "children": [
+                { "class": "BackgroundService", "name": "conexao", "kind": "specialUse", "special_use_reason": "Conexão própria do chat & chamadas", "keep_alive": true },
+                { "class": "PushNotifications", "name": "push" } ] } }"#,
+        )
+        .unwrap();
+        std::fs::write(dir.join("sub/chamada.json"), r#"{ "root": { "class": "Form", "children": [ { "class": "BackgroundService", "name": "chamada", "kind": ["phoneCall", "microphone", "camera"] } ] } }"#).unwrap();
+        let needs = background_service(&dir).unwrap();
+        assert_eq!(needs.kinds, ["specialUse", "phoneCall", "microphone", "camera"]);
+        assert!(needs.keep_alive);
+        let manifest = android_manifest(&project, "chat", false).unwrap();
+        assert!(manifest.contains("foregroundServiceType=\"specialUse|phoneCall|microphone|camera\""), "{manifest}");
+        for permission in ["FOREGROUND_SERVICE_SPECIAL_USE", "FOREGROUND_SERVICE_PHONE_CALL", "FOREGROUND_SERVICE_MICROPHONE", "FOREGROUND_SERVICE_CAMERA", "RECEIVE_BOOT_COMPLETED"] {
+            assert!(manifest.contains(&format!("android.permission.{permission}\"")), "falta {permission}: {manifest}");
+        }
+        assert!(!manifest.contains("FOREGROUND_SERVICE_DATA_SYNC"), "o specialUse não cai mais no dataSync: {manifest}");
+        assert!(
+            manifest.contains("<property android:name=\"android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE\" android:value=\"Conexão própria do chat &amp; chamadas\" />"),
+            "{manifest}"
+        );
+        // O token trocado pelo Play Services chega ao receiver do push.
+        assert!(manifest.contains("com.google.android.c2dm.intent.REGISTRATION"), "{manifest}");
+        // Um texto com `|`, sem tipo (o padrão) e o tipo que não existe.
+        std::fs::write(dir.join("sub/chamada.json"), r#"{ "root": { "class": "Form", "children": [ { "class": "BackgroundService", "name": "chamada", "kind": "phoneCall|microphone" }, { "class": "BackgroundService", "name": "sinc" } ] } }"#).unwrap();
+        assert_eq!(background_service(&dir).unwrap().kinds, ["specialUse", "phoneCall", "microphone", "dataSync"]);
+        std::fs::write(dir.join("sub/chamada.json"), r#"{ "root": { "class": "Form", "children": [ { "class": "BackgroundService", "name": "chamada", "kind": "phoneCall|telepatia" } ] } }"#).unwrap();
+        let e = android_manifest(&project, "chat", false).unwrap_err();
+        assert!(e.contains("telepatia") && e.contains("phoneCall"), "{e}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Um `.aar` de teste: o `classes.jar` (vazio), um `.jar` em `libs/`, as `.so` de duas
+    /// arquiteturas e um recurso.
+    fn fake_aar(path: &Path, classes_jar: &[u8]) {
+        use std::io::Write;
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        for (name, bytes) in [
+            ("AndroidManifest.xml", b"<manifest/>".as_slice()),
+            ("classes.jar", classes_jar),
+            ("libs/extra.jar", b"PK".as_slice()),
+            ("jni/arm64-v8a/libnativo.so", b"ELF-arm64".as_slice()),
+            ("jni/x86/libnativo.so", b"ELF-x86".as_slice()),
+            ("res/values/values.xml", b"<resources/>".as_slice()),
+            ("../fora.jar", b"PK".as_slice()),
+        ] {
+            zip.start_file(name, options).unwrap();
+            zip.write_all(bytes).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+
+    /// O código Java do app: as fontes de `android/java`, os `.jar` e os `.aar` de
+    /// `android/libs` (o `classes.jar`, os `.jar` de `libs/` e as `.so` só das arquiteturas do
+    /// APK; o recurso fica de fora com aviso, e o caminho com `..` é ignorado), as `.so` soltas
+    /// de `android/libs/<abi>`; e a recusa em projeto não confiado.
+    #[test]
+    fn android_app_code_collects_sources_jars_and_aar_contents() {
+        let base = std::env::temp_dir().join(format!("aylis_app_code_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (java, libs, work) = (base.join("android/java"), base.join("android/libs"), base.join("work"));
+        std::fs::create_dir_all(java.join("com/exemplo")).unwrap();
+        std::fs::create_dir_all(libs.join("x86_64")).unwrap();
+        std::fs::create_dir_all(&work).unwrap();
+        let lines = std::cell::RefCell::new(Vec::new());
+        let mut sink = |e: Event| {
+            if let Event::Line(l, _) = e {
+                lines.borrow_mut().push(l);
+            }
+        };
+        // Sem nada: nem pergunta a confiança.
+        let code = collect_app_code(&java, &libs, || panic!("sem código, sem perguntar"), &work, &["arm64-v8a"], &mut sink).unwrap();
+        assert!(code.sources.is_empty() && code.jars.is_empty());
+        std::fs::write(java.join("com/exemplo/Ponte.java"), "package com.exemplo; public class Ponte {}").unwrap();
+        std::fs::write(libs.join("webrtc.jar"), b"PK").unwrap();
+        std::fs::write(libs.join("x86_64/libsolta.so"), b"ELF").unwrap();
+        fake_aar(&libs.join("telecom.aar"), b"PK");
+        let e = collect_app_code(&java, &libs, || false, &work, &["arm64-v8a"], &mut sink).unwrap_err();
+        assert!(e.contains("confiado"), "{e}");
+        let code = collect_app_code(&java, &libs, || true, &work, &["arm64-v8a", "x86_64"], &mut sink).unwrap();
+        assert_eq!(code.sources, [java.join("com/exemplo/Ponte.java")]);
+        let names: Vec<String> = code.jars.iter().map(|j| j.file_name().unwrap().to_string_lossy().to_string()).collect();
+        assert_eq!(names, ["webrtc.jar", "classes.jar", "libs_extra.jar"]);
+        assert_eq!(std::fs::read(work.join("lib/arm64-v8a/libnativo.so")).unwrap(), b"ELF-arm64");
+        assert!(!work.join("lib/x86").exists(), "só as arquiteturas do APK");
+        assert_eq!(std::fs::read(work.join("lib/x86_64/libsolta.so")).unwrap(), b"ELF");
+        assert!(!base.join("fora.jar").exists() && !work.join("fora.jar").exists());
+        assert!(lines.borrow().iter().any(|l| l.contains("telecom.aar") && l.contains("res/")), "{:?}", lines.borrow());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// O `javac` e o `d8` de verdade: a fonte do app usa uma classe de um `.jar` e outra de um
+    /// `.aar`, e as três chegam ao `classes.dex` junto com a `AylisActivity` (o `FindClass` do
+    /// JNI acha). Sem o SDK do Android ou o JDK, pula.
+    #[test]
+    fn app_java_and_libraries_reach_the_dex() {
+        let Ok(tools) = android_tools() else {
+            eprintln!("sem o SDK do Android ou o JDK: pulado");
+            return;
+        };
+        let base = std::env::temp_dir().join(format!("aylis_app_dex_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (java, libs, work, lib_src) = (base.join("android/java"), base.join("android/libs"), base.join("work"), base.join("lib_src"));
+        for d in [java.join("com/exemplo"), libs.clone(), work.clone(), lib_src.join("org/webrtc"), lib_src.join("androidx/telecom")] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        // As duas bibliotecas, compiladas aqui: a do `.jar` e a do `.aar`.
+        std::fs::write(lib_src.join("org/webrtc/PeerConnectionFactory.java"), "package org.webrtc; public class PeerConnectionFactory { public static int init() { return 1; } }").unwrap();
+        std::fs::write(lib_src.join("androidx/telecom/CallsManager.java"), "package androidx.telecom; public class CallsManager { public static int calls() { return 2; } }").unwrap();
+        let control = Control::default();
+        let build_jar = |name: &str, source: &str, jar: &Path| {
+            let out = lib_src.join(format!("out_{name}"));
+            std::fs::create_dir_all(&out).unwrap();
+            run_tool(Command::new(tools.java.join(exe("javac"))).args(["-source", "8", "-target", "8", "-nowarn", "-d"]).arg(&out).arg(lib_src.join(source)), &control, &mut |_| {}, LineKind::Tool).unwrap();
+            run_tool(Command::new(tools.java.join(exe("jar"))).arg("--create").arg("--file").arg(jar).arg("-C").arg(&out).arg("."), &control, &mut |_| {}, LineKind::Tool).unwrap();
+        };
+        build_jar("webrtc", "org/webrtc/PeerConnectionFactory.java", &libs.join("libwebrtc.jar"));
+        let telecom = lib_src.join("telecom.jar");
+        build_jar("telecom", "androidx/telecom/CallsManager.java", &telecom);
+        fake_aar(&libs.join("core-telecom.aar"), &std::fs::read(&telecom).unwrap());
+        // O `libs/extra.jar` do `.aar` de teste não é um jar de verdade: fora, para o `d8`.
+        let code = collect_app_code(&java, &libs, || true, &work, &["x86_64"], &mut |_| {}).unwrap();
+        let code = AndroidAppCode { jars: code.jars.into_iter().filter(|j| !j.ends_with("libs_extra.jar")).collect(), ..code };
+        std::fs::write(
+            java.join("com/exemplo/Ponte.java"),
+            "package com.exemplo; public class Ponte { public static int start() { return org.webrtc.PeerConnectionFactory.init() + androidx.telecom.CallsManager.calls(); } }",
+        )
+        .unwrap();
+        let code = AndroidAppCode { sources: vec![java.join("com/exemplo/Ponte.java")], ..code };
+        android_activity_dex(&tools, &work, &code, &control, &mut |_| {}).unwrap();
+        let dex: Vec<u8> = dex_files(&work.join("dex")).iter().flat_map(|n| std::fs::read(work.join("dex").join(n)).unwrap()).collect();
+        let text = String::from_utf8_lossy(&dex);
+        for class in ["Ldev/aylis/AylisActivity;", "Lcom/exemplo/Ponte;", "Lorg/webrtc/PeerConnectionFactory;", "Landroidx/telecom/CallsManager;"] {
+            assert!(text.contains(class), "{class} não está no dex");
+        }
         let _ = std::fs::remove_dir_all(&base);
     }
 

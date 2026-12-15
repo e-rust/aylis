@@ -57,6 +57,13 @@ que o SDK faz, a instalação no Firebase Installations e o pedido do token ao P
 O app publicado ganha o receiver das mensagens e as permissões sozinho, quando um form tem o
 componente.
 
+**A troca do token.** O `on_token` chega a cada `register` (com `active`, a cada abertura do
+app) e também quando o Play Services troca o token sozinho (os dados do Play Services
+apagados, o aparelho restaurado de um backup): o receiver do push recebe o token novo (ou o
+aviso de que o anterior deixou de valer, e pede outro com a configuração do último
+`register`), mesmo com o app fechado, e guarda; o `on_token` chega quando o app abre. Mande o
+token ao servidor a cada `on_token`: é a garantia de que ele não fica com um antigo.
+
 ## Regras e ações: montar um fluxo (um app de chamadas, um alarme)
 
 Três peças a mais, cada uma com os seus eventos; quem liga uma à outra é o app.
@@ -74,6 +81,10 @@ método `execute(dados)`. `replace_default` (padrão: ligado) não deixa aparece
 comum da mensagem; `active` (padrão: ligado) desliga a regra. Eventos: `on_trigger` (os
 dados) e `on_error`. Método: `matches(dados)` diz se uma mensagem casaria com o `filter`.
 
+Com `action` = um `BackgroundService`, a regra liga o serviço em segundo plano (com os tipos e
+o texto dele) e a lógica sem tela do app: no Android, também com o app fechado. É como o push
+acorda uma conexão própria que o fabricante matou (veja [segundo-plano.md](segundo-plano.md)).
+
 **`WakeAppAction`**: `form` (o form que abre; vazio, o do componente), `title` e `text`
 (modelos: `{caller}` vira o valor da chave nos dados; `{{` e `}}` são as chaves), `buttons`
 (`[{"id": "answer", "text": "Atender"}, {"id": "reject", "text": "Recusar"}]`), `open_buttons`
@@ -89,6 +100,25 @@ cima do bloqueio (chame ao atender ou ao encerrar). `running` diz se está tocan
 Android, um endereço `https`), `channel`, `channel_name`, `priority`, `buttons` e
 `open_buttons` (padrão `*`). Eventos: `on_click` e `on_button`. Métodos: `execute(dados)` e
 `stop()`.
+
+A conversa (um app de mensagens), no `NotifyAction`:
+- **Responder na notificação:** um botão com `"reply": true` (e a dica em `"hint"`) abre um campo
+  de texto na própria notificação; o que o usuário escreve chega no `on_reply`
+  (`NotificationReply`: o `button`, o `text` e os `data` da notificação), sem abrir o app e
+  também com o app fechado (fica guardado até o app rodar, como o `on_button`). O botão de
+  resposta nunca abre o app. "Marcar como lida" é um botão comum fora do `open_buttons`.
+- **O estilo de conversa:** `messages` é a lista `[{"sender": "{caller}", "text": "{body}",
+  "time": 0}]` (`sender` vazio: o próprio usuário; `time` em milissegundos desde 1970, 0: agora;
+  `sender` e `text` são modelos). `user_name` é o nome do usuário (vazio: "Você") e
+  `conversation_title`, o título da conversa em grupo (vazio: a conversa com uma pessoa).
+  Respondida, a notificação volta com a resposta como mensagem do usuário, sem tocar de novo.
+- **A seção de conversas (Android 11+):** `shortcut_id` (um modelo: `chat-{chat_id}`) publica um
+  atalho de longa duração com a pessoa, ligado à notificação; o toque nele abre o app com o
+  `on_click` e os dados. `remove_shortcut(id)` tira o atalho quando a conversa acaba.
+
+Nas outras plataformas, as mensagens viram o texto da notificação (`quem: texto`, as últimas
+cinco), o título da conversa vira o título, o botão de resposta é um botão comum (`on_button`)
+e não há atalho.
 
 Um app de chamadas, por exemplo: `push1` (`PushNotifications`) → `regraChamada`
 (`PushTrigger`, `source = push1`, `filter = kind=call`, `action = tocar`) → `tocar`

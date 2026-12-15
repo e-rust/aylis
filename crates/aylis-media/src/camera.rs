@@ -213,6 +213,35 @@ pub(crate) struct Plane<'a> {
     pub pixel: usize,
 }
 
+/// Um quadro YUV 4:2:0 como o sensor entrega, sem girar: o Android guarda o último para a foto
+/// em tamanho cheio e para a gravação, que o codifica direto (o giro vai no MP4).
+#[derive(Clone, Debug, Default)]
+pub struct YuvFrame {
+    pub y: Vec<u8>,
+    pub u: Vec<u8>,
+    pub v: Vec<u8>,
+    /// O passo da linha de Y, U e V, em bytes.
+    pub rows: (usize, usize, usize),
+    /// O passo do pixel de U e de V (1: planos separados, I420; 2: intercalados, NV12 ou NV21).
+    pub pixels: (usize, usize),
+    pub width: usize,
+    pub height: usize,
+    /// Quanto girar (graus, no sentido do relógio) para ficar de pé na tela.
+    pub degrees: i32,
+}
+
+impl YuvFrame {
+    /// Os três planos, para a conversão ou para o codificador.
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    pub(crate) fn planes(&self) -> (Plane<'_>, Plane<'_>, Plane<'_>) {
+        (
+            Plane { data: &self.y, row: self.rows.0, pixel: 1 },
+            Plane { data: &self.u, row: self.rows.1, pixel: self.pixels.0 },
+            Plane { data: &self.v, row: self.rows.2, pixel: self.pixels.1 },
+        )
+    }
+}
+
 /// YUV 4:2:0 (o que as câmeras entregam) em RGBA, já girado `degrees` (0, 90, 180 ou 270)
 /// numa passada só. Contas inteiras (BT.601 de faixa completa em ponto fixo) e as linhas de
 /// saída repartidas entre os núcleos: um quadro de 12 MP sai em dezenas de milissegundos, não

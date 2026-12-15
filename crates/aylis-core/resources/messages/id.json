@@ -346,5 +346,20 @@
   "Outros": "Lainnya",
   "Pesquisa": "Pencarian",
   "Teclado": "Papan ketik",
-  "Texto": "Teks"
+  "Texto": "Teks",
+  "a gravação terminou sem nenhum quadro": "perekaman berakhir tanpa satu frame pun",
+  "o sistema não tem codificador de {0}": "sistem tidak punya encoder untuk {0}",
+  "Você": "Anda",
+  "este aparelho não tem a janela pequena (Picture-in-Picture)": "perangkat ini tidak memiliki jendela kecil (Picture-in-Picture)",
+  "Atender": "Jawab",
+  "Chamada em curso": "Panggilan berlangsung",
+  "Chamadas": "Panggilan",
+  "Desligar": "Tutup",
+  "Recusar": "Tolak",
+  "a chamada precisa de um id (call_id)": "panggilan memerlukan id (call_id)",
+  "essa saída de som não está disponível agora": "keluaran audio itu tidak tersedia sekarang",
+  "este aparelho não tem as chamadas integradas ao sistema": "perangkat ini tidak memiliki panggilan yang terintegrasi dengan sistem",
+  "não há essa chamada no sistema": "panggilan itu tidak ada di sistem",
+  "o sistema não trocou a saída do som": "sistem tidak mengganti keluaran audio",
+  "o sistema recusou a chamada (há outra em curso?)": "sistem menolak panggilan (apakah ada panggilan lain yang berlangsung?)"
 }

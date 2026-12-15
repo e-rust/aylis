@@ -346,5 +346,20 @@
   "Outros": "Otros",
   "Pesquisa": "Búsqueda",
   "Teclado": "Teclado",
-  "Texto": "Texto"
+  "Texto": "Texto",
+  "a gravação terminou sem nenhum quadro": "la grabación terminó sin ningún fotograma",
+  "o sistema não tem codificador de {0}": "el sistema no tiene codificador de {0}",
+  "Você": "Tú",
+  "este aparelho não tem a janela pequena (Picture-in-Picture)": "este dispositivo no tiene la ventana pequeña (Picture-in-Picture)",
+  "Atender": "Contestar",
+  "Chamada em curso": "Llamada en curso",
+  "Chamadas": "Llamadas",
+  "Desligar": "Colgar",
+  "Recusar": "Rechazar",
+  "a chamada precisa de um id (call_id)": "la llamada necesita un id (call_id)",
+  "essa saída de som não está disponível agora": "esa salida de audio no está disponible ahora",
+  "este aparelho não tem as chamadas integradas ao sistema": "este dispositivo no tiene las llamadas integradas al sistema",
+  "não há essa chamada no sistema": "esa llamada no existe en el sistema",
+  "o sistema não trocou a saída do som": "el sistema no cambió la salida de audio",
+  "o sistema recusou a chamada (há outra em curso?)": "el sistema rechazó la llamada (¿hay otra en curso?)"
 }

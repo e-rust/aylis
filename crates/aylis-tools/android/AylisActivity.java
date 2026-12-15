@@ -49,6 +49,9 @@ public class AylisActivity extends NativeActivity {
     static native void nativeLinkResult(long request, int ok, String text);
     /** Um comando dos controles de mídia do sistema: 0 tocar, 1 pausar, 2 alternar, 3 parar, 4 próxima, 5 anterior, 6 ir para (ms). */
     static native void nativeMediaCommand(int code, long positionMs);
+    /** A activity entrou (true) ou saiu (false) da janela pequena (Picture-in-Picture). */
+    static native void nativePictureInPicture(boolean active);
+    static native void nativeWindowSize(int width, int height);
 
     // ----- Corretor ortográfico (o TextAssist do Aylis): o TextServicesManager -----
     // O Aylis chama o spellQuery na thread do android_main, que não é a principal; a sessão do
@@ -325,6 +328,8 @@ public class AylisActivity extends NativeActivity {
         pushOpened(pendingIntent);
         // Aberto por uma ação (WakeAppAction, NotifyAction): por cima do bloqueio e o evento.
         actionOpened(pendingIntent);
+        // Aberto por uma chamada do SystemCall (a tela cheia, o atender): por cima do bloqueio.
+        callOpened(pendingIntent);
     }
 
     // ----- AppLink: abrir endereços e apps, compartilhar, pedir, receber -----
@@ -1373,6 +1378,131 @@ public class AylisActivity extends NativeActivity {
         });
     }
 
+    // ----- Picture-in-Picture (o PictureInPicture do Aylis) -----
+    // O app numa janela pequena por cima dos outros (Android 8+). A activity precisa do
+    // supportsPictureInPicture no manifesto (a publicação põe quando um form usa o componente).
+    // A entrada sozinha ao sair do app é do sistema no 12+ (setAutoEnterEnabled) e, antes, do
+    // onUserLeaveHint.
+
+    private volatile boolean pipEnabled, pipAuto;
+    private volatile int pipWidth, pipHeight;
+
+    /** O aparelho tem a janela pequena (nos de pouca memória, o sistema não oferece). */
+    public boolean pipSupported() {
+        return Build.VERSION.SDK_INT >= 26 && getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE);
+    }
+
+    private android.app.PictureInPictureParams pipParams() {
+        android.app.PictureInPictureParams.Builder p = new android.app.PictureInPictureParams.Builder();
+        if (pipWidth > 0 && pipHeight > 0) {
+            p.setAspectRatio(new android.util.Rational(pipWidth, pipHeight));
+        }
+        if (Build.VERSION.SDK_INT >= 31) {
+            p.setAutoEnterEnabled(pipEnabled && pipAuto);
+        }
+        return p.build();
+    }
+
+    /** Liga ou desliga, a proporção (0: a da janela; o Aylis já põe no limite aceito) e a entrada sozinha. */
+    public void pipConfigure(final boolean enabled, final int width, final int height, final boolean auto) {
+        pipEnabled = enabled;
+        pipAuto = auto;
+        pipWidth = width;
+        pipHeight = height;
+        if (!pipSupported()) {
+            return;
+        }
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    setPictureInPictureParams(pipParams());
+                } catch (Exception e) {
+                    // Sem o supportsPictureInPicture no manifesto: não liga.
+                }
+                watchWindowSize();
+            }
+        });
+    }
+
+    private boolean watchingSize;
+
+    /** O tamanho de verdade da janela, a cada troca: o da superfície nativa fica no que o
+     *  desenho pediu (setBuffersGeometry), e entrar e sair da janela pequena acontece com a
+     *  activity pausada, sem o aviso de tamanho do winit. */
+    private void watchWindowSize() {
+        if (watchingSize) {
+            return;
+        }
+        watchingSize = true;
+        final android.view.View decor = getWindow().getDecorView();
+        decor.addOnLayoutChangeListener(new android.view.View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(android.view.View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                if (r - l != or - ol || b - t != ob - ot) {
+                    reportWindowSize(r - l, b - t);
+                }
+            }
+        });
+        reportWindowSize(decor.getWidth(), decor.getHeight());
+    }
+
+    private static void reportWindowSize(int width, int height) {
+        if (width <= 0 || height <= 0) {
+            return;
+        }
+        try {
+            nativeWindowSize(width, height);
+        } catch (UnsatisfiedLinkError e) {
+            // O Aylis ainda não registrou os nativos.
+        }
+    }
+
+    /** Entra agora na janela pequena; false: o aparelho não tem. */
+    public boolean pipEnter() {
+        if (!pipSupported()) {
+            return false;
+        }
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    enterPictureInPictureMode(pipParams());
+                } catch (Exception e) {
+                    // Sem o supportsPictureInPicture no manifesto, ou o usuário desligou nas configurações.
+                }
+            }
+        });
+        return true;
+    }
+
+    public boolean pipActive() {
+        return Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode();
+    }
+
+    /** Antes do Android 12, a entrada sozinha ao sair do app (o botão de início, o gesto). */
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (pipEnabled && pipAuto && Build.VERSION.SDK_INT < 31 && pipSupported()) {
+            try {
+                enterPictureInPictureMode(pipParams());
+            } catch (Exception e) {
+                // Sem o supportsPictureInPicture no manifesto: o app vai para trás como sempre.
+            }
+        }
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean active, android.content.res.Configuration config) {
+        super.onPictureInPictureModeChanged(active, config);
+        try {
+            nativePictureInPicture(active);
+        } catch (UnsatisfiedLinkError e) {
+            // O Aylis ainda não registrou os nativos.
+        }
+    }
+
     public void dismissKeyguard() {
         runOnUiThread(new Runnable() {
             @Override
@@ -1422,15 +1552,674 @@ public class AylisActivity extends NativeActivity {
         }
     }
 
+    // ----- SystemCall: a chamada do app no Telecom (o ConnectionService autogerenciado) -----
+    // A conta (PhoneAccount) com CAPABILITY_SELF_MANAGED e cada chamada uma CallConnection com
+    // PROPERTY_SELF_MANAGED: o sistema põe a chamada em espera numa ligação de celular, e o fone
+    // Bluetooth, o carro e o relógio atendem e desligam. O que o sistema faz com ela fica
+    // guardado nas preferências, também com o app fechado, até o Aylis ler (callPoll): uma linha
+    // por evento, "tipo componente id detalhe extra" separados por tab. Não confundir com o
+    // Calls acima (o InCallService do modo discador).
+    static final String CALLS = "aylis.calls";
+    static final String CALL_TAG = "aylis.call";
+    static final String CALL_RING_CHANNEL = "aylis.calls.ring";
+    static final String CALL_ONGOING_CHANNEL = "aylis.calls.ongoing";
+    /** As chamadas vivas, pelo id que o app deu. */
+    static final java.util.Map<String, CallConnection> callConnections = new java.util.concurrent.ConcurrentHashMap<String, CallConnection>();
+    /** A activity foi posta por cima do bloqueio por uma chamada (sai ao acabar a última). */
+    static volatile boolean callOverLock;
+
+    static void callEvent(Context c, String kind, String owner, String id, String detail, String extra) {
+        synchronized (CALLS) {
+            android.content.SharedPreferences p = c.getSharedPreferences(CALLS, Context.MODE_PRIVATE);
+            String line = kind + "\t" + field(owner) + "\t" + field(id) + "\t" + field(detail) + "\t" + field(extra) + "\n";
+            p.edit().putString("pending", p.getString("pending", "") + line).commit();
+        }
+    }
+
+    public String callPoll() {
+        synchronized (CALLS) {
+            android.content.SharedPreferences p = getSharedPreferences(CALLS, MODE_PRIVATE);
+            String pending = p.getString("pending", "");
+            if (!pending.isEmpty()) {
+                p.edit().remove("pending").commit();
+            }
+            return pending;
+        }
+    }
+
+    /** O Telecom existe aqui: o FEATURE_TELECOM do Android 13+, o FEATURE_CONNECTION_SERVICE de antes (ou a telefonia). */
+    public boolean callSupported() {
+        android.content.pm.PackageManager pm = getPackageManager();
+        boolean telecom = pm.hasSystemFeature("android.software.telecom") || pm.hasSystemFeature("android.software.connectionservice")
+            || pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TELEPHONY);
+        return telecom && getSystemService(Context.TELECOM_SERVICE) != null;
+    }
+
+    static android.telecom.PhoneAccountHandle callAccount(Context c) {
+        return new android.telecom.PhoneAccountHandle(new android.content.ComponentName(c, CallService.class), "aylis");
+    }
+
+    /** Registra a conta e guarda os textos da notificação (para valer com o app fechado). Devolve o erro. */
+    public String callConfigure(String label, boolean video, String timeout, String channel, String answer, String decline, String ongoing, String hangUp) {
+        getSharedPreferences(CALLS, MODE_PRIVATE).edit()
+            .putString("channel", channel).putString("answer", answer).putString("decline", decline)
+            .putString("ongoing", ongoing).putString("hangup", hangUp).putString("timeout", timeout).commit();
+        if (Build.VERSION.SDK_INT >= 33) {
+            ensurePermission("android.permission.POST_NOTIFICATIONS");
+        }
+        return callRegister(this, label, video);
+    }
+
+    static String callRegister(Context c, String label, boolean video) {
+        try {
+            android.telecom.TelecomManager tm = (android.telecom.TelecomManager) c.getSystemService(Context.TELECOM_SERVICE);
+            int caps = android.telecom.PhoneAccount.CAPABILITY_SELF_MANAGED;
+            if (video) {
+                caps |= android.telecom.PhoneAccount.CAPABILITY_VIDEO_CALLING | android.telecom.PhoneAccount.CAPABILITY_SUPPORTS_VIDEO_CALLING;
+            }
+            String name = label == null || label.trim().isEmpty() ? "Aylis" : label.trim();
+            int icon = c.getApplicationInfo().icon != 0 ? c.getApplicationInfo().icon : android.R.drawable.sym_action_call;
+            android.telecom.PhoneAccount account = android.telecom.PhoneAccount.builder(callAccount(c), name)
+                .setCapabilities(caps)
+                .setShortDescription(name)
+                .setIcon(android.graphics.drawable.Icon.createWithResource(c, icon))
+                .addSupportedUriScheme(android.telecom.PhoneAccount.SCHEME_SIP)
+                .addSupportedUriScheme(android.telecom.PhoneAccount.SCHEME_TEL)
+                .build();
+            tm.registerPhoneAccount(account);
+            c.getSharedPreferences(CALLS, Context.MODE_PRIVATE).edit().putString("label", name).putBoolean("video", video).commit();
+            return "";
+        } catch (Exception e) {
+            return message(e);
+        }
+    }
+
+    /** O endereço no formato do Telecom: um número vira tel:, o resto sip:. */
+    static android.net.Uri callAddress(String address) {
+        String a = address == null ? "" : address.trim();
+        return android.net.Uri.fromParts(a.matches("[+0-9 ()-]+") ? android.telecom.PhoneAccount.SCHEME_TEL : android.telecom.PhoneAccount.SCHEME_SIP, a, null);
+    }
+
+    static android.os.Bundle callExtras(String owner, String id, String name, boolean video) {
+        android.os.Bundle b = new android.os.Bundle();
+        b.putString("aylis.call.owner", owner);
+        b.putString("aylis.call.id", id);
+        b.putString("aylis.call.name", name == null ? "" : name);
+        b.putBoolean("aylis.call.video", video);
+        return b;
+    }
+
+    public String callIncoming(String owner, String id, String name, String address, boolean video) {
+        return callIncomingFrom(this, owner, id, name, address, video);
+    }
+
+    /** A chamada recebida (o app aberto, ou a regra do push com ele fechado). Devolve o erro. */
+    static String callIncomingFrom(Context c, String owner, String id, String name, String address, boolean video) {
+        try {
+            android.telecom.TelecomManager tm = (android.telecom.TelecomManager) c.getSystemService(Context.TELECOM_SERVICE);
+            android.os.Bundle mine = callExtras(owner, id, name, video);
+            android.os.Bundle extras = new android.os.Bundle(mine);
+            extras.putParcelable(android.telecom.TelecomManager.EXTRA_INCOMING_CALL_ADDRESS, callAddress(address));
+            extras.putBundle(android.telecom.TelecomManager.EXTRA_INCOMING_CALL_EXTRAS, mine);
+            extras.putInt(android.telecom.TelecomManager.EXTRA_INCOMING_VIDEO_STATE,
+                video ? android.telecom.VideoProfile.STATE_BIDIRECTIONAL : android.telecom.VideoProfile.STATE_AUDIO_ONLY);
+            tm.addNewIncomingCall(callAccount(c), extras);
+            return "";
+        } catch (Exception e) {
+            return message(e);
+        }
+    }
+
+    public String callOutgoing(String owner, String id, String address, boolean video) {
+        try {
+            android.telecom.TelecomManager tm = (android.telecom.TelecomManager) getSystemService(Context.TELECOM_SERVICE);
+            android.os.Bundle mine = callExtras(owner, id, "", video);
+            android.os.Bundle extras = new android.os.Bundle();
+            extras.putParcelable(android.telecom.TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, callAccount(this));
+            extras.putBundle(android.telecom.TelecomManager.EXTRA_OUTGOING_CALL_EXTRAS, mine);
+            extras.putInt(android.telecom.TelecomManager.EXTRA_START_CALL_WITH_VIDEO_STATE,
+                video ? android.telecom.VideoProfile.STATE_BIDIRECTIONAL : android.telecom.VideoProfile.STATE_AUDIO_ONLY);
+            tm.placeCall(callAddress(address), extras);
+            return "";
+        } catch (Exception e) {
+            return message(e);
+        }
+    }
+
+    public String callSetActive(String id) {
+        CallConnection conn = callConnections.get(id);
+        if (conn == null) {
+            return "no_call";
+        }
+        conn.cancelRinging();
+        conn.setActive();
+        return "";
+    }
+
+    public String callSetHeld(String id, boolean held) {
+        CallConnection conn = callConnections.get(id);
+        if (conn == null) {
+            return "no_call";
+        }
+        if (held) {
+            conn.setOnHold();
+        } else {
+            conn.setActive();
+        }
+        return "";
+    }
+
+    /** Encerra pelo app (sem evento: quem pediu já sabe). */
+    public String callEnd(String id, String reason) {
+        CallConnection conn = callConnections.get(id);
+        if (conn == null) {
+            return "no_call";
+        }
+        conn.finish(callCause(reason), null);
+        return "";
+    }
+
+    static int callCause(String reason) {
+        switch (reason == null ? "" : reason) {
+            case "remote": return android.telecom.DisconnectCause.REMOTE;
+            case "local": return android.telecom.DisconnectCause.LOCAL;
+            case "rejected": return android.telecom.DisconnectCause.REJECTED;
+            case "missed": return android.telecom.DisconnectCause.MISSED;
+            case "busy": return android.telecom.DisconnectCause.BUSY;
+            case "answered_elsewhere": return android.telecom.DisconnectCause.ANSWERED_ELSEWHERE;
+            default: return android.telecom.DisconnectCause.ERROR;
+        }
+    }
+
+    /** Troca a saída do som (a mesma para todas as chamadas): pelo CallEndpoint no 14+, pelo setAudioRoute antes. */
+    public String callSetRoute(String route) {
+        CallConnection conn = null;
+        for (CallConnection c : callConnections.values()) {
+            if (conn == null || c.getState() == android.telecom.Connection.STATE_ACTIVE) {
+                conn = c;
+            }
+        }
+        if (conn == null) {
+            return "no_call";
+        }
+        return conn.route(route);
+    }
+
+    static String routeName(int audioStateRoute) {
+        switch (audioStateRoute) {
+            case android.telecom.CallAudioState.ROUTE_SPEAKER: return "speaker";
+            case android.telecom.CallAudioState.ROUTE_BLUETOOTH: return "bluetooth";
+            case android.telecom.CallAudioState.ROUTE_WIRED_HEADSET: return "wired_headset";
+            default: return "earpiece";
+        }
+    }
+
+    static int routeCode(String route) {
+        switch (route) {
+            case "speaker": return android.telecom.CallAudioState.ROUTE_SPEAKER;
+            case "bluetooth": return android.telecom.CallAudioState.ROUTE_BLUETOOTH;
+            case "wired_headset": return android.telecom.CallAudioState.ROUTE_WIRED_HEADSET;
+            default: return android.telecom.CallAudioState.ROUTE_EARPIECE;
+        }
+    }
+
+    /** O tipo de um CallEndpoint (Android 14+) no nome da rota; outro tipo (streaming): null. */
+    static String endpointName(int type) {
+        switch (type) {
+            case 1: return "earpiece";
+            case 2: return "bluetooth";
+            case 3: return "wired_headset";
+            case 4: return "speaker";
+            default: return null;
+        }
+    }
+
+    /** Cria a chamada que o Telecom pediu (a recebida ou a feita). */
+    static android.telecom.Connection newCallConnection(Context c, android.telecom.ConnectionRequest request, boolean incoming) {
+        android.os.Bundle e = request.getExtras();
+        android.os.Bundle nested = e == null ? null : e.getBundle(incoming ? android.telecom.TelecomManager.EXTRA_INCOMING_CALL_EXTRAS : android.telecom.TelecomManager.EXTRA_OUTGOING_CALL_EXTRAS);
+        android.os.Bundle mine = nested != null && nested.containsKey("aylis.call.id") ? nested : e == null ? new android.os.Bundle() : e;
+        String id = mine.getString("aylis.call.id", "");
+        if (id.isEmpty()) {
+            id = "call" + System.currentTimeMillis();
+        }
+        boolean video = mine.getBoolean("aylis.call.video", request.getVideoState() != android.telecom.VideoProfile.STATE_AUDIO_ONLY);
+        CallConnection conn = new CallConnection(c.getApplicationContext(), mine.getString("aylis.call.owner", ""), id, mine.getString("aylis.call.name", ""), incoming);
+        conn.setConnectionProperties(android.telecom.Connection.PROPERTY_SELF_MANAGED);
+        int caps = android.telecom.Connection.CAPABILITY_HOLD | android.telecom.Connection.CAPABILITY_SUPPORT_HOLD | android.telecom.Connection.CAPABILITY_MUTE;
+        if (video) {
+            caps |= android.telecom.Connection.CAPABILITY_SUPPORTS_VT_LOCAL_BIDIRECTIONAL | android.telecom.Connection.CAPABILITY_SUPPORTS_VT_REMOTE_BIDIRECTIONAL;
+        }
+        conn.setConnectionCapabilities(caps);
+        conn.setAudioModeIsVoip(true);
+        if (request.getAddress() != null) {
+            conn.setAddress(request.getAddress(), android.telecom.TelecomManager.PRESENTATION_ALLOWED);
+        }
+        if (!conn.name.isEmpty()) {
+            conn.setCallerDisplayName(conn.name, android.telecom.TelecomManager.PRESENTATION_ALLOWED);
+        }
+        conn.setVideoState(video ? android.telecom.VideoProfile.STATE_BIDIRECTIONAL : android.telecom.VideoProfile.STATE_AUDIO_ONLY);
+        CallConnection old = callConnections.put(id, conn);
+        if (old != null && old != conn) {
+            old.finish(android.telecom.DisconnectCause.OTHER, null);
+            callConnections.put(id, conn);
+        }
+        if (incoming) {
+            conn.setRinging();
+            // Sem resposta no tempo: a chamada vira perdida (também com o app fechado).
+            int timeout = 0;
+            try {
+                timeout = Integer.parseInt(c.getSharedPreferences(CALLS, Context.MODE_PRIVATE).getString("timeout", "45").trim());
+            } catch (Exception ex) {
+                timeout = 45;
+            }
+            if (timeout > 0) {
+                final CallConnection ringing = conn;
+                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (ringing.getState() == android.telecom.Connection.STATE_RINGING) {
+                            ringing.finish(android.telecom.DisconnectCause.MISSED, "missed");
+                        }
+                    }
+                }, timeout * 1000L);
+            }
+        } else {
+            conn.setDialing();
+        }
+        return conn;
+    }
+
+    /** O Telecom recusou a chamada (outra em curso, o limite de chamadas): o app fica sabendo. */
+    static void callFailed(Context c, android.telecom.ConnectionRequest request, boolean incoming) {
+        android.os.Bundle e = request.getExtras();
+        android.os.Bundle nested = e == null ? null : e.getBundle(incoming ? android.telecom.TelecomManager.EXTRA_INCOMING_CALL_EXTRAS : android.telecom.TelecomManager.EXTRA_OUTGOING_CALL_EXTRAS);
+        android.os.Bundle mine = nested != null && nested.containsKey("aylis.call.id") ? nested : e == null ? new android.os.Bundle() : e;
+        callEvent(c, "error", mine.getString("aylis.call.owner", ""), mine.getString("aylis.call.id", ""), "refused", "");
+    }
+
+    /** Uma intenção que abre o app pela chamada: "show" (por cima do bloqueio) ou "answer" (atende e abre). */
+    static android.app.PendingIntent callOpenIntent(Context c, String op, String id, int request) {
+        android.content.Intent open = new android.content.Intent(c, AylisActivity.class);
+        open.setFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP | android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        open.setAction("aylis.call." + op + "." + request);
+        open.putExtra("aylis.call.op", op);
+        open.putExtra("aylis.call.id", id);
+        return android.app.PendingIntent.getActivity(c, request, open, android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    /** Um botão que responde sem abrir o app (recusar, desligar): o receiver CallActions. */
+    static android.app.PendingIntent callActionIntent(Context c, String op, String id, int request) {
+        android.content.Intent i = new android.content.Intent(c, CallActions.class);
+        i.setAction("aylis.call." + op + "." + request);
+        i.putExtra("op", op);
+        i.putExtra("id", id);
+        return android.app.PendingIntent.getBroadcast(c, request, i, android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    static int callNotificationId(String id) {
+        return id.hashCode() & 0x7fffffff;
+    }
+
+    /** O app aberto pela chamada: por cima do bloqueio e, pelo botão de atender, a chamada atendida. */
+    private boolean callOpened(android.content.Intent intent) {
+        if (intent == null || intent.getStringExtra("aylis.call.op") == null) {
+            return false;
+        }
+        String op = intent.getStringExtra("aylis.call.op");
+        String id = intent.getStringExtra("aylis.call.id");
+        callOverLock = true;
+        if (Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(true);
+            setTurnScreenOn(true);
+        } else {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
+        }
+        CallConnection conn = id == null ? null : callConnections.get(id);
+        if (conn != null) {
+            ((android.app.NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE)).cancel(CALL_TAG, callNotificationId("ongoing:" + id));
+            if ("answer".equals(op)) {
+                conn.answered(false);
+            }
+        }
+        intent.removeExtra("aylis.call.op");
+        return true;
+    }
+
+    /** O Telecom chama o serviço para criar as chamadas da conta do app. */
+    public static class CallService extends android.telecom.ConnectionService {
+        @Override
+        public android.telecom.Connection onCreateIncomingConnection(android.telecom.PhoneAccountHandle account, android.telecom.ConnectionRequest request) {
+            return newCallConnection(this, request, true);
+        }
+
+        @Override
+        public android.telecom.Connection onCreateOutgoingConnection(android.telecom.PhoneAccountHandle account, android.telecom.ConnectionRequest request) {
+            return newCallConnection(this, request, false);
+        }
+
+        @Override
+        public void onCreateIncomingConnectionFailed(android.telecom.PhoneAccountHandle account, android.telecom.ConnectionRequest request) {
+            callFailed(this, request, true);
+        }
+
+        @Override
+        public void onCreateOutgoingConnectionFailed(android.telecom.PhoneAccountHandle account, android.telecom.ConnectionRequest request) {
+            callFailed(this, request, false);
+        }
+    }
+
+    /** Os botões da notificação da chamada que respondem sem abrir o app (recusar, desligar). */
+    public static class CallActions extends android.content.BroadcastReceiver {
+        @Override
+        public void onReceive(Context context, android.content.Intent intent) {
+            String id = intent.getStringExtra("id");
+            CallConnection conn = id == null ? null : callConnections.get(id);
+            if (conn == null) {
+                return;
+            }
+            if ("reject".equals(intent.getStringExtra("op"))) {
+                conn.onReject();
+            } else {
+                conn.onDisconnect();
+            }
+        }
+    }
+
+    /** Uma chamada do app no Telecom: o que o sistema pede (atender, recusar, espera, desligar, a rota) vira evento. */
+    static final class CallConnection extends android.telecom.Connection {
+        final Context context;
+        final String owner;
+        final String id;
+        final String name;
+        final boolean incoming;
+        /** As saídas de som que o Android 14+ informa (CallEndpoint). */
+        volatile java.util.List<android.telecom.CallEndpoint> endpoints = new java.util.ArrayList<android.telecom.CallEndpoint>();
+        volatile String currentRoute = "";
+        /** A última rota avisada (o Telecom repete a mesma várias vezes). */
+        String lastRoute = "";
+
+        CallConnection(Context context, String owner, String id, String name, boolean incoming) {
+            this.context = context;
+            this.owner = owner;
+            this.id = id;
+            this.name = name == null ? "" : name;
+            this.incoming = incoming;
+        }
+
+        android.app.NotificationManager notifications() {
+            return (android.app.NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        }
+
+        void cancelRinging() {
+            notifications().cancel(CALL_TAG, callNotificationId(id));
+        }
+
+        /** A notificação da chamada recebida: toca, em tela cheia por cima do bloqueio, com atender e recusar. */
+        @Override
+        public void onShowIncomingCallUi() {
+            try {
+                android.content.SharedPreferences p = context.getSharedPreferences(CALLS, Context.MODE_PRIVATE);
+                android.app.NotificationManager nm = notifications();
+                android.app.NotificationChannel ch = new android.app.NotificationChannel(CALL_RING_CHANNEL, p.getString("channel", "Chamadas"), android.app.NotificationManager.IMPORTANCE_HIGH);
+                android.media.AudioAttributes attrs = new android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build();
+                ch.setSound(android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE), attrs);
+                ch.enableVibration(true);
+                ch.setVibrationPattern(new long[] { 0, 1000, 1000 });
+                ch.setLockscreenVisibility(android.app.Notification.VISIBILITY_PUBLIC);
+                nm.createNotificationChannel(ch);
+                int request = (callNotificationId(id) % 100000) * 8;
+                android.app.PendingIntent show = callOpenIntent(context, "show", id, request);
+                android.app.PendingIntent answer = callOpenIntent(context, "answer", id, request + 1);
+                android.app.PendingIntent decline = callActionIntent(context, "reject", id, request + 2);
+                int icon = context.getApplicationInfo().icon != 0 ? context.getApplicationInfo().icon : android.R.drawable.sym_call_incoming;
+                String caller = !name.isEmpty() ? name : getAddress() != null ? getAddress().getSchemeSpecificPart() : p.getString("label", "");
+                android.app.Notification.Builder b = new android.app.Notification.Builder(context, CALL_RING_CHANNEL)
+                    .setSmallIcon(icon)
+                    .setContentTitle(caller)
+                    .setContentText(p.getString("label", ""))
+                    .setCategory(android.app.Notification.CATEGORY_CALL)
+                    .setOngoing(true)
+                    .setAutoCancel(false)
+                    .setContentIntent(show)
+                    .setFullScreenIntent(show, true)
+                    .setVisibility(android.app.Notification.VISIBILITY_PUBLIC);
+                if (Build.VERSION.SDK_INT >= 31) {
+                    android.app.Person person = new android.app.Person.Builder().setName(caller.isEmpty() ? " " : caller).setImportant(true).build();
+                    b.setStyle(android.app.Notification.CallStyle.forIncomingCall(person, decline, answer));
+                } else {
+                    b.addAction(new android.app.Notification.Action.Builder(
+                        android.graphics.drawable.Icon.createWithResource(context, android.R.drawable.ic_menu_close_clear_cancel), p.getString("decline", "Recusar"), decline).build());
+                    b.addAction(new android.app.Notification.Action.Builder(
+                        android.graphics.drawable.Icon.createWithResource(context, android.R.drawable.sym_action_call), p.getString("answer", "Atender"), answer).build());
+                }
+                android.app.Notification n = b.build();
+                n.flags |= android.app.Notification.FLAG_INSISTENT;
+                nm.notify(CALL_TAG, callNotificationId(id), n);
+            } catch (Exception e) {
+                callEvent(context, "error", owner, id, message(e), "");
+            }
+        }
+
+        /**
+         * Atendida (o botão da notificação, o fone, o carro, o relógio): a chamada fica em curso
+         * e o app abre. Pelo sistema, com o app sem tela, tenta abrir a activity e deixa uma
+         * notificação da chamada em curso que abre o app.
+         */
+        void answered(boolean bySystem) {
+            if (getState() != STATE_RINGING) {
+                return;
+            }
+            cancelRinging();
+            setActive();
+            callEvent(context, "answer", owner, id, "", "");
+            AylisActivity a = current;
+            if (bySystem && (a == null || !a.resumed)) {
+                try {
+                    android.content.Intent open = new android.content.Intent(context, AylisActivity.class);
+                    open.setFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                    open.putExtra("aylis.call.op", "show");
+                    open.putExtra("aylis.call.id", id);
+                    context.startActivity(open);
+                } catch (Exception e) {
+                    // O Android pode não deixar abrir de fundo: fica a notificação.
+                }
+                showOngoing();
+            }
+        }
+
+        /** A chamada em curso com o app sem tela: tocar abre o app; o botão desliga. */
+        void showOngoing() {
+            try {
+                android.content.SharedPreferences p = context.getSharedPreferences(CALLS, Context.MODE_PRIVATE);
+                android.app.NotificationManager nm = notifications();
+                nm.createNotificationChannel(new android.app.NotificationChannel(CALL_ONGOING_CHANNEL, p.getString("channel", "Chamadas"), android.app.NotificationManager.IMPORTANCE_DEFAULT));
+                int request = (callNotificationId(id) % 100000) * 8;
+                int icon = context.getApplicationInfo().icon != 0 ? context.getApplicationInfo().icon : android.R.drawable.sym_action_call;
+                android.app.Notification.Builder b = new android.app.Notification.Builder(context, CALL_ONGOING_CHANNEL)
+                    .setSmallIcon(icon)
+                    .setContentTitle(!name.isEmpty() ? name : p.getString("label", ""))
+                    .setContentText(p.getString("ongoing", "Chamada em curso"))
+                    .setCategory(android.app.Notification.CATEGORY_CALL)
+                    .setOngoing(true)
+                    .setUsesChronometer(true)
+                    .setContentIntent(callOpenIntent(context, "show", id, request + 3))
+                    .addAction(new android.app.Notification.Action.Builder(
+                        android.graphics.drawable.Icon.createWithResource(context, android.R.drawable.ic_menu_close_clear_cancel), p.getString("hangup", "Desligar"),
+                        callActionIntent(context, "hangup", id, request + 4)).build());
+                nm.notify(CALL_TAG, callNotificationId("ongoing:" + id), b.build());
+            } catch (Exception e) {
+                // Sem a notificação: a chamada segue.
+            }
+        }
+
+        /** Encerra no Telecom e tira as notificações; com `event`, avisa o app ("rejected", "local"...). */
+        void finish(int cause, String event) {
+            cancelRinging();
+            notifications().cancel(CALL_TAG, callNotificationId("ongoing:" + id));
+            setDisconnected(new android.telecom.DisconnectCause(cause));
+            destroy();
+            callConnections.remove(id, this);
+            if (event != null) {
+                callEvent(context, "rejected".equals(event) ? "reject" : "end", owner, id, event, "");
+            }
+            if (callConnections.isEmpty() && callOverLock) {
+                callOverLock = false;
+                final AylisActivity a = current;
+                if (a != null) {
+                    a.runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (Build.VERSION.SDK_INT >= 27) {
+                                a.setShowWhenLocked(false);
+                                a.setTurnScreenOn(false);
+                            } else {
+                                a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
+                            }
+                        }
+                    });
+                }
+            }
+        }
+
+        @Override
+        public void onAnswer(int videoState) {
+            answered(true);
+        }
+
+        @Override
+        public void onAnswer() {
+            answered(true);
+        }
+
+        @Override
+        public void onReject() {
+            finish(android.telecom.DisconnectCause.REJECTED, "rejected");
+        }
+
+        @Override
+        public void onDisconnect() {
+            finish(android.telecom.DisconnectCause.LOCAL, "local");
+        }
+
+        @Override
+        public void onAbort() {
+            finish(android.telecom.DisconnectCause.LOCAL, "local");
+        }
+
+        @Override
+        public void onHold() {
+            setOnHold();
+            callEvent(context, "hold", owner, id, "1", "");
+        }
+
+        @Override
+        public void onUnhold() {
+            setActive();
+            callEvent(context, "hold", owner, id, "0", "");
+        }
+
+        @Override
+        public void onPlayDtmfTone(char c) {
+            callEvent(context, "dtmf", owner, id, String.valueOf(c), "");
+        }
+
+        /** Antes do Android 14: a rota e as disponíveis pelo CallAudioState. */
+        @Override
+        @SuppressWarnings("deprecation")
+        public void onCallAudioStateChanged(android.telecom.CallAudioState state) {
+            if (Build.VERSION.SDK_INT >= 34 || state == null) {
+                return;
+            }
+            StringBuilder available = new StringBuilder();
+            int[] routes = { android.telecom.CallAudioState.ROUTE_EARPIECE, android.telecom.CallAudioState.ROUTE_SPEAKER,
+                android.telecom.CallAudioState.ROUTE_BLUETOOTH, android.telecom.CallAudioState.ROUTE_WIRED_HEADSET };
+            for (int r : routes) {
+                if ((state.getSupportedRouteMask() & r) != 0) {
+                    available.append(available.length() > 0 ? ";" : "").append(routeName(r));
+                }
+            }
+            currentRoute = routeName(state.getRoute());
+            routeEvent(available.toString());
+        }
+
+        /** Do Android 14 em diante: a saída atual (CallEndpoint). */
+        @Override
+        public void onCallEndpointChanged(android.telecom.CallEndpoint endpoint) {
+            String name = endpoint == null ? null : endpointName(endpoint.getEndpointType());
+            if (name != null) {
+                currentRoute = name;
+                routeEvent(endpointNames());
+            }
+        }
+
+        /** Do Android 14 em diante: as saídas que há (um fone Bluetooth que conectou). */
+        @Override
+        public void onAvailableCallEndpointsChanged(java.util.List<android.telecom.CallEndpoint> available) {
+            endpoints = available == null ? new java.util.ArrayList<android.telecom.CallEndpoint>() : new java.util.ArrayList<android.telecom.CallEndpoint>(available);
+            if (!currentRoute.isEmpty()) {
+                routeEvent(endpointNames());
+            }
+        }
+
+        /** Avisa a rota atual e as disponíveis, só quando mudam. */
+        synchronized void routeEvent(String available) {
+            String line = currentRoute + "\t" + available;
+            if (!line.equals(lastRoute)) {
+                lastRoute = line;
+                callEvent(context, "route", owner, id, currentRoute, available);
+            }
+        }
+
+        String endpointNames() {
+            StringBuilder out = new StringBuilder();
+            for (android.telecom.CallEndpoint e : endpoints) {
+                String n = endpointName(e.getEndpointType());
+                if (n != null && out.indexOf(n) < 0) {
+                    out.append(out.length() > 0 ? ";" : "").append(n);
+                }
+            }
+            return out.toString();
+        }
+
+        /** Troca a saída do som: o CallEndpoint do tipo pedido (14+) ou o setAudioRoute (antes). */
+        @SuppressWarnings("deprecation")
+        String route(String route) {
+            if (Build.VERSION.SDK_INT >= 34) {
+                for (android.telecom.CallEndpoint e : endpoints) {
+                    if (route.equals(endpointName(e.getEndpointType()))) {
+                        requestCallEndpointChange(e, context.getMainExecutor(), new android.os.OutcomeReceiver<Void, android.telecom.CallEndpointException>() {
+                            @Override
+                            public void onResult(Void result) {
+                            }
+
+                            @Override
+                            public void onError(android.telecom.CallEndpointException error) {
+                                callEvent(context, "error", owner, id, "route", "");
+                            }
+                        });
+                        return "";
+                    }
+                }
+                return "no_route";
+            }
+            setAudioRoute(routeCode(route));
+            return "";
+        }
+    }
+
     // ----- BackgroundService: o serviço em primeiro plano com a lógica sem tela do app -----
+    // O que acontece com o serviço (a recusa ao subir, o fim do tempo do tipo) fica guardado nas
+    // preferências, para valer também com a tela fechada, até o aylis ler (backgroundPoll): uma
+    // linha por evento, "error motivo" ou "timeout tipo" separados por tab.
     static final String BACKGROUND = "aylis.background";
 
-    /** Liga o serviço (a notificação fixa); com keepAlive, pede para sair da otimização de bateria. */
+    /** Liga o serviço (a notificação fixa) ou, rodando, troca o texto e os tipos dele; com keepAlive, pede para sair da otimização de bateria. */
     public void startBackground(String title, String text, String kind, boolean keepAlive) {
-        getSharedPreferences(BACKGROUND, MODE_PRIVATE).edit()
-            .putString("title", title).putString("text", text).putString("kind", kind)
-            .putBoolean("keep", keepAlive).putBoolean("on", true).apply();
-        startForegroundService(new android.content.Intent(this, Background.class));
+        startBackgroundFrom(this, title, text, kind, keepAlive);
         android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
         if (keepAlive && pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
             try {
@@ -1443,6 +2232,48 @@ public class AylisActivity extends NativeActivity {
         }
     }
 
+    /** Liga o serviço de qualquer contexto: a tela, ou a regra de um push com o app fechado. A recusa do sistema vira um evento. */
+    static void startBackgroundFrom(Context c, String title, String text, String kind, boolean keepAlive) {
+        // O que já se sabe que não sobe não chega a pedir o serviço: um serviço pedido que para
+        // sem o startForeground derruba o app.
+        String problem = Background.cannotStart(c, kind);
+        if (problem != null) {
+            c.getSharedPreferences(BACKGROUND, Context.MODE_PRIVATE).edit().putBoolean("on", false).commit();
+            c.stopService(new android.content.Intent(c, Background.class));
+            backgroundEvent(c, "error", problem);
+            return;
+        }
+        c.getSharedPreferences(BACKGROUND, Context.MODE_PRIVATE).edit()
+            .putString("title", title).putString("text", text).putString("kind", kind)
+            .putBoolean("keep", keepAlive).putBoolean("on", true).commit();
+        try {
+            c.startForegroundService(new android.content.Intent(c, Background.class));
+        } catch (Exception e) {
+            // Android 12+: o sistema não deixa ligar um serviço em primeiro plano daqui (o app em
+            // segundo plano, sem uma exceção como o push de prioridade alta).
+            c.getSharedPreferences(BACKGROUND, Context.MODE_PRIVATE).edit().putBoolean("on", false).commit();
+            backgroundEvent(c, "error", message(e));
+        }
+    }
+
+    static void backgroundEvent(Context c, String kind, String detail) {
+        synchronized (BACKGROUND) {
+            android.content.SharedPreferences p = c.getSharedPreferences(BACKGROUND, Context.MODE_PRIVATE);
+            p.edit().putString("pending", p.getString("pending", "") + kind + "\t" + field(detail) + "\n").commit();
+        }
+    }
+
+    public String backgroundPoll() {
+        synchronized (BACKGROUND) {
+            android.content.SharedPreferences p = getSharedPreferences(BACKGROUND, MODE_PRIVATE);
+            String pending = p.getString("pending", "");
+            if (!pending.isEmpty()) {
+                p.edit().remove("pending").commit();
+            }
+            return pending;
+        }
+    }
+
     public void stopBackground() {
         getSharedPreferences(BACKGROUND, MODE_PRIVATE).edit().putBoolean("on", false).apply();
         stopService(new android.content.Intent(this, Background.class));
@@ -1451,29 +2282,121 @@ public class AylisActivity extends NativeActivity {
     /**
      * O serviço em primeiro plano: mostra a notificação fixa e roda a lógica sem tela do app
      * (nativeStart, que a geração do aylis exporta do lib.rs). Sobe também sozinho, sem a tela
-     * (no boot ou quando o sistema o reinicia).
+     * (no boot, quando o sistema o reinicia ou pela regra de um push).
      */
     public static class Background extends android.app.Service {
         static native void nativeStart();
+
+        /** Já avisou o fim do tempo desta subida (o Android 15 pode chamar os dois onTimeout). */
+        private boolean timedOut;
 
         @Override
         public android.os.IBinder onBind(android.content.Intent intent) {
             return null;
         }
 
-        private int type(String kind) {
-            switch (kind == null ? "" : kind) {
-                case "location": return android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
-                case "mediaPlayback": return android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK;
-                case "connectedDevice": return android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE;
-                case "microphone": return android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
-                case "camera": return android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA;
-                default: return android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC;
+        /** Os nomes do Android (foregroundServiceType) e os valores de ServiceInfo.FOREGROUND_SERVICE_TYPE_* (em número: compila com qualquer android.jar). */
+        private static final String[] TYPE_NAMES = { "dataSync", "mediaPlayback", "phoneCall", "location", "connectedDevice", "camera", "microphone",
+            "health", "remoteMessaging", "shortService", "mediaProcessing", "specialUse" };
+        private static final int[] TYPE_FLAGS = { 1, 2, 4, 8, 16, 64, 128, 256, 512, 2048, 8192, 1073741824 };
+
+        /** Os tipos separados por | (phoneCall|microphone|camera); um nome desconhecido não conta. */
+        static int types(String kind) {
+            int t = 0;
+            for (String name : (kind == null ? "" : kind).split("\\|")) {
+                for (int i = 0; i < TYPE_NAMES.length; i++) {
+                    if (TYPE_NAMES[i].equals(name.trim())) {
+                        t |= TYPE_FLAGS[i];
+                    }
+                }
             }
+            return t;
+        }
+
+        static String typeNames(int flags) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < TYPE_NAMES.length; i++) {
+                if ((flags & TYPE_FLAGS[i]) != 0) {
+                    sb.append(sb.length() == 0 ? "" : "|").append(TYPE_NAMES[i]);
+                }
+            }
+            return sb.toString();
+        }
+
+        /** Os tipos que o manifesto declara para o serviço (0: não deu para saber). */
+        static int declared(Context c) {
+            try {
+                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    return c.getPackageManager().getServiceInfo(new android.content.ComponentName(c, Background.class), 0).getForegroundServiceType();
+                }
+            } catch (Exception e) {
+                // Sem a informação: vale o pedido.
+            }
+            return 0;
+        }
+
+        /** Os tipos pedidos (sem pedido, os do manifesto: o push ligou antes de a tela abrir alguma vez; sem os dois, o dataSync). */
+        static int requested(Context c, String kind) {
+            int declared = declared(c);
+            int type = kind == null || kind.isEmpty() ? declared : types(kind);
+            return type != 0 ? type : declared != 0 ? declared : 1;
+        }
+
+        private static boolean granted(Context c, String permission) {
+            return c.checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        }
+
+        /** O que impede de subir com os tipos pedidos (null: nada): um tipo fora do manifesto, ou a permissão do tipo que o usuário não deu (Android 14+). */
+        static String cannotStart(Context c, String kind) {
+            int declared = declared(c);
+            int type = requested(c, kind);
+            if (declared != 0 && (type & ~declared) != 0) {
+                return "os tipos " + typeNames(type & ~declared) + " não estão no manifesto: ponha no kind do BackgroundService no form (o manifesto leva os tipos de lá)";
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 34) {
+                if ((type & 64) != 0 && !granted(c, "android.permission.CAMERA")) {
+                    return "o tipo camera precisa da permissão da câmera já concedida (Permissions)";
+                }
+                if ((type & 128) != 0 && !granted(c, "android.permission.RECORD_AUDIO")) {
+                    return "o tipo microphone precisa da permissão do microfone já concedida (Permissions)";
+                }
+                if ((type & 8) != 0 && !granted(c, "android.permission.ACCESS_FINE_LOCATION") && !granted(c, "android.permission.ACCESS_COARSE_LOCATION")) {
+                    return "o tipo location precisa da permissão de localização já concedida (Permissions)";
+                }
+            }
+            return null;
+        }
+
+        /** Os tipos que não pedem permissão em tempo de execução: o serviço sobe com um deles só para poder parar. */
+        private static final int[] SAFE_TYPES = { 1073741824, 1, 2, 512, 8192, 2048 };
+
+        /**
+         * Não subiu: avisa o app (on_error) e para. Um serviço pedido pelo startForegroundService
+         * que para sem o startForeground derruba o app: antes, sobe com um tipo do manifesto que
+         * não pede permissão, se houver.
+         */
+        private void fail(android.content.SharedPreferences p, android.app.Notification n, String why) {
+            p.edit().putBoolean("on", false).commit();
+            backgroundEvent(this, "error", why);
+            int declared = declared(this);
+            for (int safe : SAFE_TYPES) {
+                if ((declared & safe) == 0) {
+                    continue;
+                }
+                try {
+                    startForeground(7201, n, safe);
+                    break;
+                } catch (Exception e) {
+                    // O próximo.
+                }
+            }
+            stopForeground(1);
+            stopSelf();
         }
 
         @Override
         public int onStartCommand(android.content.Intent intent, int flags, int startId) {
+            timedOut = false;
             android.content.SharedPreferences p = getSharedPreferences(BACKGROUND, MODE_PRIVATE);
             android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             nm.createNotificationChannel(new android.app.NotificationChannel(BACKGROUND, "Segundo plano", android.app.NotificationManager.IMPORTANCE_LOW));
@@ -1487,15 +2410,22 @@ public class AylisActivity extends NativeActivity {
                 .setOngoing(true)
                 .setContentIntent(tap)
                 .build();
+            String kind = p.getString("kind", "");
+            String problem = cannotStart(this, kind);
+            if (problem != null) {
+                fail(p, n, problem);
+                return START_NOT_STICKY;
+            }
             try {
                 if (android.os.Build.VERSION.SDK_INT >= 29) {
-                    startForeground(7201, n, type(p.getString("kind", "")));
+                    startForeground(7201, n, requested(this, kind));
                 } else {
                     startForeground(7201, n);
                 }
             } catch (Exception e) {
-                // O tipo pede uma permissão que o app não tem: segue sem o serviço.
-                stopSelf();
+                // O sistema não deixa subir daqui ou falta uma permissão do tipo: o app fica
+                // sabendo (on_error).
+                fail(p, n, message(e));
                 return START_NOT_STICKY;
             }
             try {
@@ -1508,15 +2438,42 @@ public class AylisActivity extends NativeActivity {
             }
             return p.getBoolean("keep", false) ? START_STICKY : START_NOT_STICKY;
         }
+
+        /** Android 14: o fim do tempo do shortService. */
+        public void onTimeout(int startId) {
+            timeout(2048);
+        }
+
+        /** Android 15: o fim do tempo do tipo (dataSync e mediaProcessing, 6 h por dia; shortService). */
+        public void onTimeout(int startId, int fgsType) {
+            timeout(fgsType);
+        }
+
+        /** O sistema pede para parar em segundos: para, não volta no boot, e o app fica sabendo (on_timeout). */
+        private void timeout(int type) {
+            if (timedOut) {
+                return;
+            }
+            timedOut = true;
+            getSharedPreferences(BACKGROUND, MODE_PRIVATE).edit().putBoolean("on", false).commit();
+            backgroundEvent(this, "timeout", typeNames(type));
+            stopForeground(1);
+            stopSelf();
+        }
     }
 
-    /** O boot: com keep_alive, o serviço volta sem a tela. */
+    /** O boot: com keep_alive, o serviço volta sem a tela (no Android 15, o dataSync, a câmera, o microfone e o phoneCall não sobem no boot: on_error). */
     public static class Boot extends android.content.BroadcastReceiver {
         @Override
         public void onReceive(Context context, android.content.Intent intent) {
             android.content.SharedPreferences p = context.getSharedPreferences(BACKGROUND, Context.MODE_PRIVATE);
             if (p.getBoolean("on", false) && p.getBoolean("keep", false)) {
-                context.startForegroundService(new android.content.Intent(context, Background.class));
+                try {
+                    context.startForegroundService(new android.content.Intent(context, Background.class));
+                } catch (Exception e) {
+                    p.edit().putBoolean("on", false).commit();
+                    backgroundEvent(context, "error", message(e));
+                }
             }
         }
     }
@@ -2102,11 +3059,56 @@ public class AylisActivity extends NativeActivity {
     private static final int PICK_SAVE = 7102;
     private long pickRequest;
 
-    /** Abre o seletor. mimeTypes vazio = qualquer arquivo. */
-    public void openDocument(final long request, final boolean multiple, final String[] mimeTypes) {
+    /**
+     * O seletor de fotos do sistema existe (o MediaStore.ACTION_PICK_IMAGES): no Android 13+ e,
+     * pela atualização do sistema, no 11 e no 12 com a extensão 2 do SDK.
+     */
+    static boolean hasPhotoPicker() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            return true;
+        }
+        return Build.VERSION.SDK_INT >= 30 && android.os.ext.SdkExtensions.getExtensionVersion(Build.VERSION_CODES.R) >= 2;
+    }
+
+    /**
+     * Abre o seletor de fotos (a galeria, sem a permissão de ler os arquivos) com photos = o tipo
+     * (image/png, image/*, video/*, ou * / * para imagens e vídeos). false: não há o seletor.
+     */
+    private boolean pickPhotos(long request, boolean multiple, String photos) {
+        if (photos == null || photos.isEmpty() || !hasPhotoPicker()) {
+            return false;
+        }
+        android.content.Intent intent = new android.content.Intent("android.provider.action.PICK_IMAGES");
+        if (!"*/*".equals(photos)) {
+            intent.setType(photos);
+        }
+        if (multiple) {
+            int max = android.provider.MediaStore.getPickImagesMaxLimit();
+            if (max > 1) {
+                intent.putExtra("android.provider.extra.PICK_IMAGES_MAX", max);
+            }
+        }
+        pickRequest = request;
+        try {
+            startActivityForResult(intent, PICK_OPEN);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * Abre o seletor. mimeTypes vazio = qualquer arquivo; photos (não vazio quando o filtro é só
+     * de imagens e vídeos) = o tipo para o seletor de fotos, que vale onde houver; sem ele, o de
+     * documentos. Os escolhidos voltam pelo mesmo onActivityResult.
+     */
+    public void openDocument(final long request, final boolean multiple, final String[] mimeTypes, final String photos) {
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
+                if (pickPhotos(request, multiple, photos)) {
+                    return;
+                }
                 android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
                 intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);
                 intent.setType("*/*");
@@ -2352,7 +3354,38 @@ public class AylisActivity extends NativeActivity {
         while ((e = pushEvents.poll()) != null) {
             sb.append(e).append('\n');
         }
+        // O token que o Play Services trocou sem a tela (talvez noutro processo, antes de o app
+        // abrir): fica gravado até a tela ler.
+        android.content.SharedPreferences p = getSharedPreferences(PUSH, MODE_PRIVATE);
+        if (p.getBoolean("token_changed", false)) {
+            p.edit().putBoolean("token_changed", false).commit();
+            sb.append("token\t").append(field(p.getString("token", ""))).append('\n');
+        }
         return sb.toString();
+    }
+
+    /** O token novo, que chegou sem o app pedir: gravado, e a tela fica sabendo (on_token) quando ler. */
+    static void pushTokenChanged(Context c, String token) {
+        android.content.SharedPreferences p = c.getSharedPreferences(PUSH, Context.MODE_PRIVATE);
+        if (token == null || token.isEmpty() || token.equals(p.getString("token", ""))) {
+            return;
+        }
+        p.edit().putString("token", token).putBoolean("token_changed", true).commit();
+    }
+
+    /** Pede o token de novo com a configuração do último register (o Play Services avisou que o anterior deixou de valer). */
+    static void pushRefresh(Context c) {
+        android.content.SharedPreferences p = c.getSharedPreferences(PUSH, Context.MODE_PRIVATE);
+        String sender = p.getString("sender", ""), project = p.getString("project", ""), appId = p.getString("config", ""), apiKey = p.getString("api_key", "");
+        if (sender.isEmpty() || project.isEmpty() || appId.isEmpty() || apiKey.isEmpty()) {
+            return;
+        }
+        try {
+            String[] installation = fisInstallation(c, project, appId, apiKey);
+            pushTokenChanged(c, gmsRpc(c, gmsRequest(c, sender, appId, installation[0], installation[1])).getString("registration_id"));
+        } catch (Exception e) {
+            // Sem rede: o register da próxima abertura pede de novo.
+        }
     }
 
     /** O toque na notificação push (a linha da mensagem vai no extra "aylis.push"). */
@@ -2375,18 +3408,22 @@ public class AylisActivity extends NativeActivity {
         if (Build.VERSION.SDK_INT >= 33) {
             ensurePermission("android.permission.POST_NOTIFICATIONS");
         }
+        // A configuração fica gravada para pedir o token de novo sem a tela (o Play Services
+        // avisa que o anterior deixou de valer).
+        getSharedPreferences(PUSH, MODE_PRIVATE).edit().putString("project", project).putString("api_key", apiKey).apply();
+        final Context c = this;
         new Thread(new Runnable() {
             @Override
             public void run() {
                 try {
-                    String[] installation = fisInstallation(project, appId, apiKey);
-                    android.os.Bundle reply = gmsRpc(gmsRequest(sender, appId, installation[0], installation[1]));
+                    String[] installation = fisInstallation(c, project, appId, apiKey);
+                    android.os.Bundle reply = gmsRpc(c, gmsRequest(c, sender, appId, installation[0], installation[1]));
                     String token = reply.getString("registration_id");
                     if (token == null) {
                         String error = reply.getString("error");
                         throw new java.io.IOException("FCM: " + (error == null ? "o Play Services não deu o token" : error));
                     }
-                    getSharedPreferences(PUSH, MODE_PRIVATE).edit().putString("token", token).apply();
+                    getSharedPreferences(PUSH, MODE_PRIVATE).edit().putString("token", token).putBoolean("token_changed", false).apply();
                     pushEvents.add("token\t" + field(token));
                 } catch (Exception e) {
                     pushEvents.add("error\t" + message(e));
@@ -2403,9 +3440,9 @@ public class AylisActivity extends NativeActivity {
                 try {
                     String fid = p.getString("fid", null);
                     if (fid != null) {
-                        android.os.Bundle data = gmsRequest(p.getString("sender", ""), p.getString("config", ""), fid, p.getString("auth", ""));
+                        android.os.Bundle data = gmsRequest(AylisActivity.this, p.getString("sender", ""), p.getString("config", ""), fid, p.getString("auth", ""));
                         data.putString("delete", "1");
-                        gmsRpc(data);
+                        gmsRpc(AylisActivity.this, data);
                     }
                 } catch (Exception e) {
                     // Sem rede: o token some no servidor quando o envio falhar.
@@ -2416,8 +3453,8 @@ public class AylisActivity extends NativeActivity {
     }
 
     /** O id da instalação e o token de autorização (cria a instalação na primeira vez). */
-    private String[] fisInstallation(String project, String appId, String apiKey) throws Exception {
-        android.content.SharedPreferences p = getSharedPreferences(PUSH, MODE_PRIVATE);
+    static String[] fisInstallation(Context c, String project, String appId, String apiKey) throws Exception {
+        android.content.SharedPreferences p = c.getSharedPreferences(PUSH, Context.MODE_PRIVATE);
         if (!appId.equals(p.getString("config", ""))) {
             p.edit().remove("fid").remove("refresh").remove("token").apply();
         }
@@ -2425,7 +3462,7 @@ public class AylisActivity extends NativeActivity {
         String refresh = p.getString("refresh", null);
         if (fid != null && refresh != null) {
             try {
-                org.json.JSONObject r = fisPost(FIS + project + "/installations/" + fid + "/authTokens:generate", apiKey, "FIS_v2 " + refresh,
+                org.json.JSONObject r = fisPost(c, FIS + project + "/installations/" + fid + "/authTokens:generate", apiKey, "FIS_v2 " + refresh,
                     "{\"installation\":{\"sdkVersion\":\"a:18.0.0\"}}");
                 String auth = r.getString("token");
                 p.edit().putString("auth", auth).apply();
@@ -2443,14 +3480,14 @@ public class AylisActivity extends NativeActivity {
         }
         org.json.JSONObject body = new org.json.JSONObject();
         body.put("fid", fid).put("appId", appId).put("authVersion", "FIS_v2").put("sdkVersion", "a:18.0.0");
-        org.json.JSONObject r = fisPost(FIS + project + "/installations", apiKey, null, body.toString());
+        org.json.JSONObject r = fisPost(c, FIS + project + "/installations", apiKey, null, body.toString());
         fid = r.optString("fid", fid);
         String auth = r.getJSONObject("authToken").getString("token");
         p.edit().putString("fid", fid).putString("refresh", r.getString("refreshToken")).putString("auth", auth).putString("config", appId).apply();
         return new String[] { fid, auth };
     }
 
-    private org.json.JSONObject fisPost(String url, String apiKey, String authorization, String body) throws Exception {
+    static org.json.JSONObject fisPost(Context ctx, String url, String apiKey, String authorization, String body) throws Exception {
         java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
         c.setRequestMethod("POST");
         c.setDoOutput(true);
@@ -2459,8 +3496,8 @@ public class AylisActivity extends NativeActivity {
         c.setRequestProperty("Content-Type", "application/json");
         c.setRequestProperty("Accept", "application/json");
         c.setRequestProperty("x-goog-api-key", apiKey);
-        c.setRequestProperty("X-Android-Package", getPackageName());
-        c.setRequestProperty("X-Android-Cert", signatureSha1());
+        c.setRequestProperty("X-Android-Package", ctx.getPackageName());
+        c.setRequestProperty("X-Android-Cert", signatureSha1(ctx));
         if (authorization != null) {
             c.setRequestProperty("Authorization", authorization);
         }
@@ -2491,14 +3528,14 @@ public class AylisActivity extends NativeActivity {
     }
 
     /** O SHA-1 do certificado que assinou o app (o Firebase confere com a chave da API). */
-    private String signatureSha1() {
+    static String signatureSha1(Context c) {
         try {
             byte[] cert;
             if (Build.VERSION.SDK_INT >= 28) {
-                android.content.pm.PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES);
+                android.content.pm.PackageInfo info = c.getPackageManager().getPackageInfo(c.getPackageName(), android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES);
                 cert = info.signingInfo.getApkContentsSigners()[0].toByteArray();
             } else {
-                android.content.pm.PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), android.content.pm.PackageManager.GET_SIGNATURES);
+                android.content.pm.PackageInfo info = c.getPackageManager().getPackageInfo(c.getPackageName(), android.content.pm.PackageManager.GET_SIGNATURES);
                 cert = info.signatures[0].toByteArray();
             }
             return hex(java.security.MessageDigest.getInstance("SHA1").digest(cert));
@@ -2508,15 +3545,15 @@ public class AylisActivity extends NativeActivity {
     }
 
     /** O pedido do token, com os campos que o SDK do Firebase manda. */
-    private android.os.Bundle gmsRequest(String sender, String appId, String fid, String auth) throws Exception {
-        getSharedPreferences(PUSH, MODE_PRIVATE).edit().putString("sender", sender).apply();
-        android.content.pm.PackageInfo self = getPackageManager().getPackageInfo(getPackageName(), 0);
+    static android.os.Bundle gmsRequest(Context c, String sender, String appId, String fid, String auth) throws Exception {
+        c.getSharedPreferences(PUSH, Context.MODE_PRIVATE).edit().putString("sender", sender).apply();
+        android.content.pm.PackageInfo self = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
         android.os.Bundle data = new android.os.Bundle();
         data.putString("scope", "*");
         data.putString("sender", sender);
         data.putString("subtype", sender);
         data.putString("gmp_app_id", appId);
-        data.putString("gmsv", String.valueOf(getPackageManager().getPackageInfo(GMS, 0).versionCode));
+        data.putString("gmsv", String.valueOf(c.getPackageManager().getPackageInfo(GMS, 0).versionCode));
         data.putString("osv", String.valueOf(Build.VERSION.SDK_INT));
         data.putString("app_ver", String.valueOf(self.versionCode));
         data.putString("app_ver_name", self.versionName == null ? "" : self.versionName);
@@ -2529,7 +3566,7 @@ public class AylisActivity extends NativeActivity {
     }
 
     /** Manda o pedido ao Play Services (o serviço Messenger do c2dm) e espera a resposta. */
-    private android.os.Bundle gmsRpc(final android.os.Bundle data) throws Exception {
+    static android.os.Bundle gmsRpc(final Context c, final android.os.Bundle data) throws Exception {
         final java.util.concurrent.ArrayBlockingQueue<android.os.Bundle> reply = new java.util.concurrent.ArrayBlockingQueue<android.os.Bundle>(1);
         final android.os.HandlerThread thread = new android.os.HandlerThread(PUSH);
         thread.start();
@@ -2558,7 +3595,7 @@ public class AylisActivity extends NativeActivity {
                     m.replyTo = messenger;
                     android.os.Bundle b = new android.os.Bundle();
                     b.putBoolean("oneWay", false);
-                    b.putString("pkg", getPackageName());
+                    b.putString("pkg", c.getPackageName());
                     b.putBundle("data", data);
                     m.setData(b);
                     new android.os.Messenger(binder).send(m);
@@ -2575,7 +3612,7 @@ public class AylisActivity extends NativeActivity {
         };
         android.content.Intent intent = new android.content.Intent("com.google.android.c2dm.intent.REGISTER").setPackage(GMS);
         try {
-            if (!bindService(intent, connection, Context.BIND_AUTO_CREATE)) {
+            if (!c.bindService(intent, connection, Context.BIND_AUTO_CREATE)) {
                 throw new java.io.IOException("o Google Play Services não está disponível");
             }
             android.os.Bundle r = reply.poll(30, java.util.concurrent.TimeUnit.SECONDS);
@@ -2585,7 +3622,7 @@ public class AylisActivity extends NativeActivity {
             return r;
         } finally {
             try {
-                unbindService(connection);
+                c.unbindService(connection);
             } catch (Exception e) {
                 // Não chegou a ligar.
             }
@@ -2597,10 +3634,39 @@ public class AylisActivity extends NativeActivity {
     public static class Push extends android.content.BroadcastReceiver {
         @Override
         public void onReceive(Context context, android.content.Intent intent) {
-            if (!"com.google.android.c2dm.intent.RECEIVE".equals(intent.getAction()) || intent.getExtras() == null) {
+            if (intent.getExtras() == null) {
                 return;
             }
             android.os.Bundle x = intent.getExtras();
+            // A troca do token que o Play Services faz sozinho: o token novo no REGISTRATION, ou
+            // o aviso de que o anterior deixou de valer (o CMD RST/RST_FULL/SYNC), quando o
+            // token é pedido de novo. Com o app fechado também: fica gravado até a tela ler.
+            String action = intent.getAction();
+            String cmd = x.getString("CMD");
+            boolean registration = "com.google.android.c2dm.intent.REGISTRATION".equals(action);
+            if (registration || "RST".equals(cmd) || "RST_FULL".equals(cmd) || "SYNC".equals(cmd)) {
+                final Context app = context.getApplicationContext();
+                final String token = registration ? x.getString("registration_id") : null;
+                final PendingResult pending = goAsync();
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            if (token != null) {
+                                pushTokenChanged(app, token);
+                            } else {
+                                pushRefresh(app);
+                            }
+                        } finally {
+                            pending.finish();
+                        }
+                    }
+                }).start();
+                return;
+            }
+            if (!"com.google.android.c2dm.intent.RECEIVE".equals(action)) {
+                return;
+            }
             String type = x.getString("message_type");
             if (type != null && !"gcm".equals(type)) {
                 return;
@@ -2700,11 +3766,35 @@ public class AylisActivity extends NativeActivity {
     }
 
     static void actionEvent(Context c, String kind, String component, String detail, String data) {
+        actionEvent(c, kind, component, detail, data, "");
+    }
+
+    /** Com o texto escrito na resposta (a quinta coluna, com \\, tab e quebras escapados). */
+    static void actionEvent(Context c, String kind, String component, String detail, String data, String text) {
         synchronized (ACTIONS) {
             android.content.SharedPreferences p = c.getSharedPreferences(ACTIONS, Context.MODE_PRIVATE);
-            String line = kind + "\t" + field(component) + "\t" + field(detail) + "\t" + oneLine(data) + "\n";
+            String line = kind + "\t" + field(component) + "\t" + field(detail) + "\t" + oneLine(data) + "\t" + escapeText(text) + "\n";
             p.edit().putString("pending", p.getString("pending", "") + line).commit();
         }
+    }
+
+    /** O texto numa coluna: \ vira \\, e o tab e as quebras viram \t, \n e \r. */
+    static String escapeText(String text) {
+        if (text == null) {
+            return "";
+        }
+        StringBuilder out = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            switch (ch) {
+                case '\\': out.append("\\\\"); break;
+                case '\t': out.append("\\t"); break;
+                case '\n': out.append("\\n"); break;
+                case '\r': out.append("\\r"); break;
+                default: out.append(ch);
+            }
+        }
+        return out.toString();
     }
 
     public String actionsPoll() {
@@ -2885,6 +3975,26 @@ public class AylisActivity extends NativeActivity {
     }
 
     static void runAction(Context c, org.json.JSONObject spec, String dataText) throws Exception {
+        // O BackgroundService: liga o serviço (e a lógica sem tela), com o app fechado também.
+        if ("service".equals(spec.optString("type"))) {
+            startBackgroundFrom(c, spec.optString("title"), spec.optString("text"), spec.optString("kind"), spec.optBoolean("keep_alive", false));
+            return;
+        }
+        // O SystemCall: a chamada recebida pelo sistema (tocando, por cima do bloqueio), com o
+        // app fechado também; os dados preenchem o id, o nome, o endereço e o vídeo.
+        if ("call".equals(spec.optString("type"))) {
+            org.json.JSONObject d = new org.json.JSONObject(dataText);
+            String error = callRegister(c, spec.optString("label"), spec.optBoolean("supports_video", true));
+            if (error.isEmpty()) {
+                String video = render(spec.optString("video"), d).trim().toLowerCase(java.util.Locale.ROOT);
+                error = callIncomingFrom(c, spec.optString("component"), render(spec.optString("call_id"), d).trim(), render(spec.optString("caller_name"), d),
+                    render(spec.optString("caller_address"), d), video.equals("true") || video.equals("1") || video.equals("yes") || video.equals("video"));
+            }
+            if (!error.isEmpty()) {
+                throw new Exception(error);
+            }
+            return;
+        }
         org.json.JSONObject data = new org.json.JSONObject(dataText);
         String component = spec.optString("component");
         boolean wake = "wake".equals(spec.optString("type"));
@@ -2940,13 +4050,23 @@ public class AylisActivity extends NativeActivity {
         java.util.List<String> ids = new java.util.ArrayList<String>();
         java.util.List<String> labels = new java.util.ArrayList<String>();
         java.util.List<android.app.PendingIntent> intents = new java.util.ArrayList<android.app.PendingIntent>();
+        // O campo de resposta de cada botão (null: um botão comum); só no NotifyAction.
+        java.util.List<android.app.RemoteInput> replies = new java.util.ArrayList<android.app.RemoteInput>();
         for (int i = 0; buttons != null && i < buttons.length() && i < 6; i++) {
             org.json.JSONArray button = buttons.getJSONArray(i);
             String bid = button.optString(0);
+            String label = render(button.optString(1, bid), data);
             ids.add(bid);
-            labels.add(render(button.optString(1, bid), data));
-            intents.add(opens(open, bid) ? openIntent(c, extra, component, bid, dataText, wake, screenOn, base + 1 + i)
-                : backgroundIntent(c, "button", component, bid, dataText, base + 1 + i));
+            labels.add(label);
+            if (!wake && button.optBoolean(2, false)) {
+                String hint = render(button.optString(3, ""), data);
+                replies.add(new android.app.RemoteInput.Builder(REPLY_KEY).setLabel(hint.isEmpty() ? label : hint).build());
+                intents.add(replyIntent(c, spec, component, bid, dataText, base + 1 + i));
+            } else {
+                replies.add(null);
+                intents.add(opens(open, bid) ? openIntent(c, extra, component, bid, dataText, wake, screenOn, base + 1 + i)
+                    : backgroundIntent(c, "button", component, bid, dataText, base + 1 + i));
+            }
         }
         boolean styled = false;
         if (wake) {
@@ -2979,18 +4099,43 @@ public class AylisActivity extends NativeActivity {
                     // Sem a imagem.
                 }
             }
-            if (image != null) {
+            org.json.JSONArray messages = spec.optJSONArray("messages");
+            if (messages != null && messages.length() > 0) {
+                // A conversa: o estilo de mensagens (a imagem fica só como ícone grande).
+                String person = conversationStyle(b, spec, messages, data);
+                if (image != null) {
+                    b.setLargeIcon(image);
+                }
+                String shortcut = render(spec.optString("shortcut_id"), data).trim();
+                if (!shortcut.isEmpty()) {
+                    String group = render(spec.optString("conversation_title"), data);
+                    String label = !group.isEmpty() ? group : !person.isEmpty() ? person : title;
+                    conversationShortcut(c, b, shortcut, label, group.isEmpty() ? person : "", component, dataText, icon);
+                }
+            } else if (image != null) {
                 b.setLargeIcon(image).setStyle(new android.app.Notification.BigPictureStyle().bigPicture(image));
             } else if (text.length() > 40) {
                 b.setStyle(new android.app.Notification.BigTextStyle().bigText(text));
+            }
+            if (spec.optBoolean("silent", false)) {
+                // A notificação atualizada pela resposta: sem tocar de novo.
+                b.setOnlyAlertOnce(true);
             }
         }
         for (int i = 0; i < ids.size(); i++) {
             String bid = ids.get(i);
             boolean inStyle = styled && ("answer".equals(bid) || "accept".equals(bid) || "reject".equals(bid) || "decline".equals(bid) || "hangup".equals(bid));
             if (!inStyle) {
-                b.addAction(new android.app.Notification.Action.Builder(
-                    android.graphics.drawable.Icon.createWithResource(c, android.R.drawable.ic_menu_send), labels.get(i), intents.get(i)).build());
+                android.app.Notification.Action.Builder ab = new android.app.Notification.Action.Builder(
+                    android.graphics.drawable.Icon.createWithResource(c, android.R.drawable.ic_menu_send), labels.get(i), intents.get(i));
+                android.app.RemoteInput reply = replies.get(i);
+                if (reply != null) {
+                    ab.addRemoteInput(reply).setAllowGeneratedReplies(true);
+                    if (Build.VERSION.SDK_INT >= 28) {
+                        ab.setSemanticAction(android.app.Notification.Action.SEMANTIC_ACTION_REPLY);
+                    }
+                }
+                b.addAction(ab.build());
             }
         }
         android.app.Notification n = b.build();
@@ -2999,6 +4144,167 @@ public class AylisActivity extends NativeActivity {
             n.flags |= android.app.Notification.FLAG_INSISTENT;
         }
         nm.notify(ACTIONS, id, n);
+    }
+
+    /** A chave do texto escrito no campo de resposta (o RemoteInput). */
+    static final String REPLY_KEY = "aylis.reply";
+
+    /**
+     * O botão de resposta: vai ao receiver Actions sem abrir o app (mutável: o sistema põe o
+     * texto escrito nele). Leva a ação (sem a imagem, que pesa) para a notificação mostrar a
+     * resposta.
+     */
+    private static android.app.PendingIntent replyIntent(Context c, org.json.JSONObject spec, String component, String button, String data, int request) {
+        android.content.Intent i = new android.content.Intent(c, Actions.class);
+        i.setAction("aylis.action.reply." + request);
+        i.putExtra("kind", "reply");
+        i.putExtra("component", component);
+        i.putExtra("button", button == null ? "" : button);
+        i.putExtra("data", data);
+        try {
+            org.json.JSONObject copy = new org.json.JSONObject(spec.toString());
+            copy.remove("image_png");
+            i.putExtra("spec", copy.toString());
+        } catch (Exception e) {
+            // Sem a ação: respondida, a notificação sai da lista.
+        }
+        int flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? android.app.PendingIntent.FLAG_MUTABLE : 0);
+        return android.app.PendingIntent.getBroadcast(c, request, i, flags);
+    }
+
+    /**
+     * O estilo de conversa: o usuário (user_name), as mensagens (quem mandou, vazio = o usuário;
+     * o texto; a hora, 0 = agora) e o título da conversa em grupo. Devolve quem mandou a última
+     * mensagem que não é do usuário (a pessoa do atalho), ou vazio.
+     */
+    private static String conversationStyle(android.app.Notification.Builder b, org.json.JSONObject spec, org.json.JSONArray messages, org.json.JSONObject data) {
+        String user = spec.optString("user_name", "");
+        if (user.isEmpty()) {
+            user = " ";
+        }
+        android.app.Notification.MessagingStyle style;
+        if (Build.VERSION.SDK_INT >= 28) {
+            style = new android.app.Notification.MessagingStyle(new android.app.Person.Builder().setName(user).setKey("aylis.user").build());
+        } else {
+            style = new android.app.Notification.MessagingStyle(user);
+        }
+        String person = "";
+        for (int i = 0; i < messages.length(); i++) {
+            org.json.JSONObject m = messages.optJSONObject(i);
+            if (m == null) {
+                continue;
+            }
+            String text = render(m.optString("text"), data);
+            if (text.trim().isEmpty()) {
+                continue;
+            }
+            String sender = render(m.optString("sender"), data).trim();
+            long time = m.optLong("time", 0);
+            if (time <= 0) {
+                time = System.currentTimeMillis();
+            }
+            if (Build.VERSION.SDK_INT >= 28) {
+                android.app.Person from = sender.isEmpty() ? null : new android.app.Person.Builder().setName(sender).setKey(sender).build();
+                style.addMessage(new android.app.Notification.MessagingStyle.Message(text, time, from));
+            } else {
+                style.addMessage(text, time, sender.isEmpty() ? null : sender);
+            }
+            if (!sender.isEmpty()) {
+                person = sender;
+            }
+        }
+        String group = render(spec.optString("conversation_title"), data);
+        if (!group.isEmpty()) {
+            style.setConversationTitle(group);
+            if (Build.VERSION.SDK_INT >= 28) {
+                style.setGroupConversation(true);
+            }
+        }
+        b.setStyle(style).setCategory(android.app.Notification.CATEGORY_MESSAGE);
+        return person;
+    }
+
+    /**
+     * O atalho da conversa (Android 10+): de longa duração, com a pessoa (na conversa com uma só)
+     * e ligado à notificação, que assim entra na seção de conversas (Android 11+). O toque nele
+     * abre o app com o on_click e os dados.
+     */
+    private static void conversationShortcut(Context c, android.app.Notification.Builder b, String shortcut, String label, String person,
+            String component, String dataText, int icon) {
+        if (Build.VERSION.SDK_INT < 29) {
+            return;
+        }
+        try {
+            android.content.Intent open = new android.content.Intent(c, AylisActivity.class);
+            open.setAction("dev.aylis.CONVERSATION");
+            open.setFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP | android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            open.putExtra("aylis.action.click", component);
+            open.putExtra("aylis.action.data", dataText);
+            java.util.Set<String> categories = new java.util.HashSet<String>();
+            categories.add(android.content.pm.ShortcutInfo.SHORTCUT_CATEGORY_CONVERSATION);
+            android.content.pm.ShortcutInfo.Builder sb = new android.content.pm.ShortcutInfo.Builder(c, shortcut)
+                .setShortLabel(label == null || label.trim().isEmpty() ? " " : label)
+                .setLongLived(true)
+                .setCategories(categories)
+                .setIntent(open)
+                .setIcon(android.graphics.drawable.Icon.createWithResource(c, icon));
+            if (person != null && !person.isEmpty()) {
+                sb.setPerson(new android.app.Person.Builder().setName(person).setKey(person).build());
+            }
+            android.content.pm.ShortcutManager sm = c.getSystemService(android.content.pm.ShortcutManager.class);
+            if (Build.VERSION.SDK_INT >= 30) {
+                sm.pushDynamicShortcut(sb.build());
+            } else {
+                sm.addDynamicShortcuts(java.util.Collections.singletonList(sb.build()));
+            }
+            b.setShortcutId(shortcut);
+        } catch (Exception e) {
+            // Sem o atalho (o limite do sistema, o lançador sem atalhos): a notificação comum.
+        }
+    }
+
+    /** Tira o atalho da conversa (o remove_shortcut do NotifyAction). */
+    public void actionRemoveShortcut(String shortcut) {
+        if (Build.VERSION.SDK_INT < 25 || shortcut == null || shortcut.isEmpty()) {
+            return;
+        }
+        try {
+            android.content.pm.ShortcutManager sm = getSystemService(android.content.pm.ShortcutManager.class);
+            java.util.List<String> ids = java.util.Collections.singletonList(shortcut);
+            if (Build.VERSION.SDK_INT >= 30) {
+                sm.removeLongLivedShortcuts(ids);
+            }
+            sm.removeDynamicShortcuts(ids);
+        } catch (Exception e) {
+            // Já não existia.
+        }
+    }
+
+    /**
+     * A resposta escrita na notificação: no estilo de conversa, a notificação volta com a
+     * resposta como mensagem do usuário (sem tocar de novo); sem ele, sai da lista.
+     */
+    static void showReplied(Context c, String specText, String data, String text, String component) {
+        try {
+            if (specText != null && !specText.isEmpty()) {
+                org.json.JSONObject spec = new org.json.JSONObject(specText);
+                org.json.JSONArray messages = spec.optJSONArray("messages");
+                if (messages != null && messages.length() > 0) {
+                    org.json.JSONObject mine = new org.json.JSONObject();
+                    mine.put("sender", "");
+                    // O texto não é modelo: as chaves ficam como foram escritas.
+                    mine.put("text", text.replace("{", "{{").replace("}", "}}"));
+                    mine.put("time", System.currentTimeMillis());
+                    messages.put(mine);
+                    spec.put("silent", true);
+                    runAction(c, spec, data == null || data.trim().isEmpty() ? "{}" : data);
+                    return;
+                }
+            }
+        } catch (Exception e) {
+            // Sem refazer: tira da lista.
+        }
+        ((android.app.NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE)).cancel(ACTIONS, actionId(component));
     }
 
     /** O app aberto por uma ação: por cima do bloqueio (WakeAppAction) e os eventos. */
@@ -3045,6 +4351,16 @@ public class AylisActivity extends NativeActivity {
             String kind = intent.getStringExtra("kind");
             String component = intent.getStringExtra("component");
             if (kind == null || component == null) {
+                return;
+            }
+            if ("reply".equals(kind)) {
+                // O texto escrito no campo de resposta (o RemoteInput).
+                android.os.Bundle results = android.app.RemoteInput.getResultsFromIntent(intent);
+                CharSequence typed = results == null ? null : results.getCharSequence(REPLY_KEY);
+                String text = typed == null ? "" : typed.toString();
+                String data = intent.getStringExtra("data");
+                actionEvent(context, kind, component, intent.getStringExtra("button"), data, text);
+                showReplied(context, intent.getStringExtra("spec"), data, text, component);
                 return;
             }
             if ("button".equals(kind)) {
@@ -3286,7 +4602,7 @@ public class AylisActivity extends NativeActivity {
     @Override
     protected void onNewIntent(android.content.Intent intent) {
         super.onNewIntent(intent);
-        if (pushOpened(intent) || actionOpened(intent)) {
+        if (pushOpened(intent) || actionOpened(intent) || callOpened(intent)) {
             return;
         }
         if (intent != null && intent.hasExtra("aylis.component")) {

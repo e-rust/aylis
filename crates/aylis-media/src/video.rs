@@ -294,6 +294,20 @@ pub trait VideoDecoder {
         let _ = on;
         false
     }
+    /// Câmera: passa a guardar (ou para de guardar) o quadro cru de cada vez, como o sensor
+    /// entrega ([`with_yuv`](Self::with_yuv)), para a gravação codificar sem converter nem
+    /// girar. Devolve o tamanho dele e o giro que o deixa de pé agora (graus); `None`: não
+    /// tem (a gravação usa os quadros em pixels). Padrão: `None`.
+    fn keep_yuv(&mut self, on: bool) -> Option<(u32, u32, i32)> {
+        let _ = on;
+        None
+    }
+    /// Câmera: chama `f` com o último quadro cru guardado (veja [`keep_yuv`](Self::keep_yuv));
+    /// `false` se não há. Padrão: `false`.
+    fn with_yuv(&self, f: &mut dyn FnMut(&crate::camera::YuvFrame)) -> bool {
+        let _ = f;
+        false
+    }
     /// Por que parou, se foi por erro (o player mostra e dispara `on_error`).
     fn error(&self) -> Option<String> {
         None

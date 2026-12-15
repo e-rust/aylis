@@ -216,7 +216,7 @@ fn gamepad_tells_which_pad_left() {
 fn idle_device_components_stop_their_timers() {
     let (mut ui, form) = ui();
     let pads = Arc::new(Mutex::new(Vec::new()));
-    let classes = ["Gamepad", "BackgroundService", "LockScreen", "PushTrigger", "NotifyAction"];
+    let classes = ["Gamepad", "BackgroundService", "LockScreen", "PushTrigger", "NotifyAction", "PictureInPicture", "SystemCall"];
     let ids: Vec<(&str, ComponentId)> = classes.iter().map(|c| (*c, ui.create(c, Some(form)).unwrap())).collect();
     let mut t = 0.0;
     run_for(&mut ui, &mut t, 2.0, 0.05);

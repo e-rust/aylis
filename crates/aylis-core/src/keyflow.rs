@@ -32,8 +32,9 @@ pub(crate) enum Held {
 enum Stage {
     /// Os `ApplicationEvents`, a partir deste índice.
     App(usize),
-    /// O form com `key_preview`.
-    Preview,
+    /// Os forms com `key_preview` (o da janela e os de dentro, como o do `show_modal_in`), a
+    /// partir deste índice.
+    Preview(usize),
     /// Subindo do controle `id` para os pais (o evento de `id` já respondido se `asked`).
     Level(ComponentId, bool),
 }
@@ -72,6 +73,32 @@ impl Ui {
     /// O form recebe as teclas antes do controle com foco (`key_preview`).
     fn key_preview(&self, root: ComponentId) -> bool {
         matches!(self.get_prop(root, "key_preview"), Ok(PropValue::Bool(true)))
+    }
+
+    /// Os forms com `key_preview` em volta do controle com foco `first`, de fora para dentro:
+    /// o da janela e os de dentro dela (o form do `show_modal_in`, que fica na mesma janela e
+    /// antes não recebia a tecla primeiro). O próprio controle com foco não entra.
+    fn previewing_forms(&self, root: ComponentId, first: ComponentId) -> Vec<ComponentId> {
+        let mut forms = Vec::new();
+        let mut current = first;
+        loop {
+            let form = self.form_of(current);
+            if form != first && self.key_preview(form) {
+                forms.push(form);
+            }
+            if form == root {
+                break;
+            }
+            match self.parent(form) {
+                Some(p) if self.contains(p) => current = p,
+                _ => break,
+            }
+        }
+        if first != root && self.key_preview(root) && !forms.contains(&root) {
+            forms.push(root);
+        }
+        forms.reverse();
+        forms
     }
 
     /// Uma tecla espera a resposta do backend neste form, ou o backend está ocupado: a
@@ -154,7 +181,7 @@ impl Ui {
                 Stage::App(i) => {
                     let apps = self.application_events();
                     let Some(&app) = apps.get(i) else {
-                        stage = Stage::Preview;
+                        stage = Stage::Preview(0);
                         continue;
                     };
                     match self.ask_key_down(root, app, event, Stage::App(i + 1)) {
@@ -162,19 +189,21 @@ impl Ui {
                         Some(false) => stage = Stage::App(i + 1),
                     }
                 }
-                Stage::Preview => {
+                Stage::Preview(i) => {
                     let first = self.focused(root).unwrap_or(root);
-                    if self.key_preview(root) && first != root {
-                        match self.ask_key_down(root, root, event, Stage::Level(first, false)) {
-                            Some(true) | None => return,
-                            Some(false) => {}
-                        }
+                    let Some(&form) = self.previewing_forms(root, first).get(i) else {
+                        stage = Stage::Level(first, false);
+                        continue;
+                    };
+                    match self.ask_key_down(root, form, event, Stage::Preview(i + 1)) {
+                        Some(true) | None => return,
+                        Some(false) => stage = Stage::Preview(i + 1),
                     }
-                    stage = Stage::Level(first, false);
                 }
                 Stage::Level(id, asked) => {
                     // Com `key_preview`, o form já recebeu a tecla.
-                    let skip = id == root && self.key_preview(root) && self.focused(root).is_some_and(|f| f != root);
+                    let first = self.focused(root).unwrap_or(root);
+                    let skip = self.previewing_forms(root, first).contains(&id);
                     if !asked && !skip {
                         match self.ask_key_down(root, id, event, Stage::Level(id, true)) {
                             Some(true) | None => return,
@@ -201,9 +230,7 @@ impl Ui {
     /// na hora ou quando a resposta adiada chegar.
     pub(crate) fn press_chars(&mut self, root: ComponentId, id: ComponentId, chars: Vec<char>) {
         let mut targets = self.application_events();
-        if self.key_preview(root) && root != id {
-            targets.push(root);
-        }
+        targets.extend(self.previewing_forms(root, id));
         targets.push(id);
         targets.retain(|&t| self.has_handler(t, "on_key_press"));
         if targets.is_empty() {

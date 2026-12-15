@@ -46,6 +46,8 @@ pub(crate) fn natives() -> Vec<NativeMethod> {
         NativeMethod { name: "nativeBiometricResult".into(), sig: "(JILjava/lang/String;)V".into(), fn_ptr: native_biometric_result as *mut _ },
         NativeMethod { name: "nativeIncoming".into(), sig: "(ILjava/lang/String;)V".into(), fn_ptr: native_incoming as *mut _ },
         NativeMethod { name: "nativeLinkResult".into(), sig: "(JILjava/lang/String;)V".into(), fn_ptr: native_link_result as *mut _ },
+        NativeMethod { name: "nativePictureInPicture".into(), sig: "(Z)V".into(), fn_ptr: native_picture_in_picture as *mut _ },
+        NativeMethod { name: "nativeWindowSize".into(), sig: "(II)V".into(), fn_ptr: native_window_size as *mut _ },
     ]
 }
 
@@ -85,6 +87,12 @@ fn mime(ext: &str) -> Option<&'static str> {
         "webp" => "image/webp",
         "bmp" => "image/bmp",
         "svg" => "image/svg+xml",
+        "heic" => "image/heic",
+        "heif" => "image/heif",
+        "avif" => "image/avif",
+        "mov" => "video/quicktime",
+        "3gp" => "video/3gpp",
+        "m4v" => "video/x-m4v",
         "pdf" => "application/pdf",
         "txt" | "log" => "text/plain",
         "csv" => "text/csv",
@@ -134,9 +142,18 @@ impl FileDialogService for AndroidFileDialogs {
             if options.filters.iter().flat_map(|(_, e)| e.iter()).any(|e| e == "*" || mime(e).is_none()) {
                 types.clear();
             }
+            // Só imagens e vídeos: o seletor de fotos do sistema, onde houver (o Java confere).
+            let photos = aylis_core::platform::photo_picker_type(&types).unwrap_or_default();
             with_env(|env, a| {
                 let array = string_array(env, types.iter().copied())?;
-                env.call_method(a, "openDocument", "(JZ[Ljava/lang/String;)V", &[JValue::Long(request), JValue::Bool(options.multiple.into()), (&array).into()]).map(|_| ())
+                let photos = env.new_string(&photos)?;
+                env.call_method(
+                    a,
+                    "openDocument",
+                    "(JZ[Ljava/lang/String;Ljava/lang/String;)V",
+                    &[JValue::Long(request), JValue::Bool(options.multiple.into()), (&array).into(), (&photos).into()],
+                )
+                .map(|_| ())
             })
         };
         if ok.is_none() {
@@ -410,6 +427,11 @@ impl aylis_core::platform::BackgroundHost for AndroidBackground {
     fn stop(&mut self) {
         with_env(|env, a| env.call_method(a, "stopBackground", "()V", &[]).map(|_| ()));
     }
+
+    /// O que o serviço guardou (a recusa ao subir, o fim do tempo), também com a tela fechada.
+    fn poll(&mut self) -> Vec<aylis_core::platform::BackgroundEvent> {
+        super::android_radio::text("backgroundPoll").lines().filter_map(aylis_core::platform::BackgroundEvent::parse_line).collect()
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -484,5 +506,107 @@ impl aylis_core::platform::PhoneService for AndroidPhone {
 
     fn dismiss_keyguard(&mut self) {
         call_void("dismissKeyguard");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// PictureInPicture
+
+/// Entrega a entrada e a saída da janela pequena à thread da interface (posto pelo serviço).
+static PIP_POSTER: std::sync::OnceLock<aylis_core::Poster> = std::sync::OnceLock::new();
+/// Os componentes `PictureInPicture` que configuraram (o número de cada um, `ComponentId::to_u64`).
+static PIP_OWNERS: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+/// A activity está na janela pequena: lá não há barras do sistema, e a área de conteúdo que o
+/// winit guarda é a da tela cheia (ele não a atualiza com a activity pausada).
+static PIP_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Se a activity está na janela pequena do Picture-in-Picture (a área segura fica sem faixas).
+pub(crate) fn in_picture_in_picture() -> bool {
+    PIP_ACTIVE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// O tamanho de verdade da janela, em pixels (largura nos 32 bits de cima; 0: não informado).
+/// A `AylisActivity` informa enquanto um `PictureInPicture` está configurado: o tamanho da
+/// superfície nativa fica no que o desenho pediu, e a troca com a activity pausada (entrar e
+/// sair da janela pequena) não chega pelo winit.
+static WINDOW_SIZE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// O tamanho da janela informado pela activity, se houver.
+pub(crate) fn window_size() -> Option<(u32, u32)> {
+    let v = WINDOW_SIZE.load(std::sync::atomic::Ordering::Relaxed);
+    (v != 0).then(|| ((v >> 32) as u32, v as u32))
+}
+
+extern "system" fn native_window_size(_env: JNIEnv, _class: JClass, width: jni::sys::jint, height: jni::sys::jint) {
+    if width <= 0 || height <= 0 {
+        return;
+    }
+    WINDOW_SIZE.store(((width as u64) << 32) | height as u64, std::sync::atomic::Ordering::Relaxed);
+    // Um quadro: nele o form pega o tamanho novo.
+    if let Some(poster) = PIP_POSTER.get() {
+        poster.post(|ui| ui.invalidate());
+    }
+}
+
+/// A activity entrou (`true`) ou saiu da janela pequena (`onPictureInPictureModeChanged`).
+extern "system" fn native_picture_in_picture(_env: JNIEnv, _class: JClass, active: jni::sys::jboolean) {
+    let active = active != 0;
+    PIP_ACTIVE.store(active, std::sync::atomic::Ordering::Relaxed);
+    let owners = PIP_OWNERS.lock().map(|o| o.clone()).unwrap_or_default();
+    let Some(poster) = PIP_POSTER.get() else { return };
+    poster.post(move |ui| {
+        for owner in owners {
+            let id = aylis_core::ComponentId::from_u64(owner);
+            if ui.contains(id) {
+                ui.send_message(id, &aylis_core::platform::PictureInPictureChanged { active });
+            }
+        }
+        // Um quadro na troca: nele o form pega o tamanho novo e a área segura sem as barras
+        // (o `Resized` não vem com a activity pausada).
+        ui.invalidate();
+        ui.process_events();
+    });
+}
+
+pub(crate) struct AndroidPictureInPicture;
+
+impl AndroidPictureInPicture {
+    pub(crate) fn new(poster: aylis_core::Poster) -> Self {
+        let _ = PIP_POSTER.set(poster);
+        Self
+    }
+}
+
+impl aylis_core::platform::PictureInPictureService for AndroidPictureInPicture {
+    fn supported(&self) -> bool {
+        call_flag("pipSupported")
+    }
+
+    fn configure(&mut self, owner: aylis_core::ComponentId, params: aylis_core::platform::PictureInPictureParams) {
+        if let Ok(mut owners) = PIP_OWNERS.lock() {
+            let owner = owner.to_u64();
+            owners.retain(|&o| o != owner);
+            if params.enabled {
+                owners.push(owner);
+            }
+        }
+        let (w, h) = params.clamped_aspect().unwrap_or((0, 0));
+        with_env(|env, a| {
+            env.call_method(
+                a,
+                "pipConfigure",
+                "(ZIIZ)V",
+                &[JValue::Bool(params.enabled.into()), JValue::Int(w as i32), JValue::Int(h as i32), JValue::Bool(params.auto_enter.into())],
+            )
+            .map(|_| ())
+        });
+    }
+
+    fn enter(&mut self) -> Result<(), String> {
+        if call_flag("pipEnter") { Ok(()) } else { Err(aylis_core::messages::t("este aparelho não tem a janela pequena (Picture-in-Picture)")) }
+    }
+
+    fn active(&self) -> bool {
+        call_flag("pipActive")
     }
 }

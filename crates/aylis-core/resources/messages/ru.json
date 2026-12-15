@@ -346,5 +346,20 @@
   "Outros": "Прочее",
   "Pesquisa": "Поиск",
   "Teclado": "Клавиатура",
-  "Texto": "Текст"
+  "Texto": "Текст",
+  "a gravação terminou sem nenhum quadro": "запись завершилась без единого кадра",
+  "o sistema não tem codificador de {0}": "в системе нет кодировщика для {0}",
+  "Você": "Вы",
+  "este aparelho não tem a janela pequena (Picture-in-Picture)": "на этом устройстве нет маленького окна (картинка в картинке)",
+  "Atender": "Ответить",
+  "Chamada em curso": "Идёт вызов",
+  "Chamadas": "Вызовы",
+  "Desligar": "Завершить",
+  "Recusar": "Отклонить",
+  "a chamada precisa de um id (call_id)": "вызову нужен id (call_id)",
+  "essa saída de som não está disponível agora": "этот аудиовыход сейчас недоступен",
+  "este aparelho não tem as chamadas integradas ao sistema": "на этом устройстве нет вызовов, встроенных в систему",
+  "não há essa chamada no sistema": "в системе нет такого вызова",
+  "o sistema não trocou a saída do som": "система не сменила аудиовыход",
+  "o sistema recusou a chamada (há outra em curso?)": "система отклонила вызов (идёт другой?)"
 }

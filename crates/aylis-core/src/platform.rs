@@ -1206,13 +1206,276 @@ pub trait PhoneService {
     fn dismiss_keyguard(&mut self);
 }
 
+/// O que o componente `PictureInPicture` pede à plataforma: ligado, a proporção da janela
+/// pequena (largura:altura; um dos dois em 0: a da janela) e a entrada sozinha ao sair do app.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PictureInPictureParams {
+    pub enabled: bool,
+    pub aspect_width: u32,
+    pub aspect_height: u32,
+    pub auto_enter: bool,
+}
+
+impl PictureInPictureParams {
+    /// A proporção dentro do que o Android aceita (de 1:2,39 a 2,39:1); `None`: a da janela.
+    pub fn clamped_aspect(&self) -> Option<(u32, u32)> {
+        let (w, h) = (self.aspect_width, self.aspect_height);
+        if w == 0 || h == 0 {
+            return None;
+        }
+        let ratio = f64::from(w) / f64::from(h);
+        Some(if ratio > 2.39 {
+            (239, 100)
+        } else if ratio < 1.0 / 2.39 {
+            (100, 239)
+        } else {
+            (w, h)
+        })
+    }
+}
+
+/// Picture-in-Picture: o app numa janela pequena por cima dos outros (o componente
+/// `PictureInPicture`; hoje, o Android 8+). A entrada e a saída chegam ao componente `owner`
+/// como [`PictureInPictureChanged`] (pela [`crate::Ui::send_message`]).
+pub trait PictureInPictureService {
+    /// O aparelho tem a janela pequena (o Android 8+ com o recurso; nos de pouca memória, não).
+    fn supported(&self) -> bool;
+    /// Liga, desliga ou muda a proporção e a entrada sozinha; `owner` recebe as mudanças.
+    fn configure(&mut self, owner: crate::ComponentId, params: PictureInPictureParams);
+    /// Entra agora na janela pequena (com os parâmetros do último `configure`).
+    fn enter(&mut self) -> Result<(), String>;
+    /// O app está na janela pequena agora.
+    fn active(&self) -> bool;
+}
+
+/// A mensagem ([`crate::Ui::send_message`]) que o componente `PictureInPicture` recebe quando o
+/// app entra (`active`) ou sai da janela pequena.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PictureInPictureChanged {
+    pub active: bool,
+}
+
+/// Por que uma chamada do app acabou (o `end` do `SystemCall` e o que o `on_end` leva). No
+/// Android vira a `DisconnectCause`; no iOS, o `CXCallEndedReason`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CallEndReason {
+    /// O outro lado desligou.
+    #[default]
+    Remote,
+    /// O usuário desligou (no app, no fone, no carro, no relógio).
+    Local,
+    /// O usuário recusou a chamada recebida.
+    Rejected,
+    /// Ninguém atendeu.
+    Missed,
+    /// A chamada caiu por um erro (a rede, o sistema).
+    Error,
+    /// O outro lado estava ocupado.
+    Busy,
+    /// Atendida em outro aparelho da mesma conta.
+    AnsweredElsewhere,
+}
+
+impl crate::PropEnum for CallEndReason {
+    const NAMES: &'static [&'static str] = &["remote", "local", "rejected", "missed", "error", "busy", "answered_elsewhere"];
+    fn from_index(index: usize) -> Option<Self> {
+        [Self::Remote, Self::Local, Self::Rejected, Self::Missed, Self::Error, Self::Busy, Self::AnsweredElsewhere].get(index).copied()
+    }
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// Por onde sai o som de uma chamada do app.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CallAudioRoute {
+    /// O alto-falante de ouvido.
+    #[default]
+    Earpiece,
+    /// O alto-falante (viva-voz).
+    Speaker,
+    /// Um fone, o carro ou o relógio pelo Bluetooth.
+    Bluetooth,
+    /// Um fone com fio.
+    WiredHeadset,
+}
+
+impl crate::PropEnum for CallAudioRoute {
+    const NAMES: &'static [&'static str] = &["earpiece", "speaker", "bluetooth", "wired_headset"];
+    fn from_index(index: usize) -> Option<Self> {
+        [Self::Earpiece, Self::Speaker, Self::Bluetooth, Self::WiredHeadset].get(index).copied()
+    }
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// A conta de chamadas do app no sistema (o `PhoneAccount` do Android; no iOS, a
+/// `CXProviderConfiguration`): o nome que o sistema mostra, se faz vídeo e quantos segundos a
+/// chamada recebida toca antes de virar perdida (0: até a resposta).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SystemCallAccount {
+    pub label: String,
+    pub supports_video: bool,
+    pub ring_timeout: u32,
+}
+
+/// Uma chamada do app avisada ao sistema: o id que o app dá (o mesmo dos eventos), quem é e
+/// se é de vídeo.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SystemCallInfo {
+    pub call_id: String,
+    /// O nome mostrado (a chamada recebida; vazio: o endereço).
+    pub caller_name: String,
+    /// O endereço do outro lado (um usuário, um número): o que o sistema guarda.
+    pub address: String,
+    pub video: bool,
+}
+
+/// O que o sistema avisa sobre uma chamada do app ([`SystemCallService::poll`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SystemCallEventKind {
+    /// Atendida (na notificação, no fone, no carro, no relógio).
+    Answer,
+    /// Recusada.
+    Reject,
+    /// Encerrada pelo sistema ou pelo usuário fora do app.
+    End(CallEndReason),
+    /// Posta em espera (`true`; uma ligação de celular atendida) ou tirada dela.
+    Hold(bool),
+    /// Um dígito do teclado da chamada (o carro, o fone).
+    Dtmf(char),
+    /// A rota do som mudou, ou as disponíveis: a atual e as que há.
+    AudioRoute { current: CallAudioRoute, available: Vec<CallAudioRoute> },
+    /// O sistema recusou a chamada (o motivo).
+    Error(String),
+}
+
+/// Um evento de chamada: o componente que avisou a chamada (o caminho dele, `frmChamada.call`),
+/// o id da chamada e o que houve.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SystemCallEvent {
+    pub owner: String,
+    pub call_id: String,
+    pub kind: SystemCallEventKind,
+}
+
+impl SystemCallEvent {
+    /// Uma linha `tipo	componente	id	detalhe	extra`, como o Java grava (também com o app
+    /// fechado): `answer`, `reject`, `end` (o motivo), `hold` (`1`/`0`), `dtmf` (o dígito),
+    /// `route` (a atual; as disponíveis no extra, separadas por `;`) e `error` (o motivo).
+    pub fn parse_line(line: &str) -> Option<SystemCallEvent> {
+        use crate::PropEnum;
+        let mut f = line.split('\t');
+        let kind = f.next().filter(|k| !k.is_empty())?;
+        let owner = f.next()?.to_string();
+        let call_id = f.next().unwrap_or_default().to_string();
+        let detail = f.next().unwrap_or_default().trim();
+        let extra = f.next().unwrap_or_default();
+        let kind = match kind {
+            "answer" => SystemCallEventKind::Answer,
+            "reject" => SystemCallEventKind::Reject,
+            "end" => SystemCallEventKind::End(CallEndReason::from_name(detail).unwrap_or(CallEndReason::Local)),
+            "hold" => SystemCallEventKind::Hold(detail == "1" || detail.eq_ignore_ascii_case("true")),
+            "dtmf" => SystemCallEventKind::Dtmf(detail.chars().next()?),
+            "route" => SystemCallEventKind::AudioRoute {
+                current: CallAudioRoute::from_name(detail)?,
+                available: extra.split(';').filter_map(|r| CallAudioRoute::from_name(r.trim())).collect(),
+            },
+            "error" => SystemCallEventKind::Error(detail.to_string()),
+            _ => return None,
+        };
+        Some(SystemCallEvent { owner, call_id, kind })
+    }
+}
+
+/// As chamadas do app integradas ao sistema (o componente `SystemCall`): no Android, um
+/// `ConnectionService` autogerenciado (`PhoneAccount.CAPABILITY_SELF_MANAGED`); no iOS, o
+/// CallKit (`CXProvider`). Com elas, uma ligação de celular põe a do app em espera, o fone
+/// Bluetooth, o carro e o relógio atendem e desligam, e o sistema mostra a chamada recebida com
+/// o app fechado ou a tela bloqueada.
+///
+/// `owner` é o caminho do componente que avisou a chamada: os eventos voltam a ele. Os eventos
+/// do sistema (também os de quando o app estava fechado) ficam guardados até o [`Self::poll`].
+pub trait SystemCallService {
+    /// O aparelho tem as chamadas integradas (o Android 8+ com o Telecom).
+    fn supported(&self) -> bool;
+    /// Registra (ou atualiza) a conta de chamadas do app.
+    fn configure(&mut self, account: &SystemCallAccount) -> Result<(), String>;
+    /// Uma chamada chegou: o sistema mostra e toca (o app fechado também, se a plataforma
+    /// executar a ação do push).
+    fn report_incoming(&mut self, owner: &str, call: &SystemCallInfo) -> Result<(), String>;
+    /// O app começou uma chamada: o sistema passa a contá-la (a espera, o fone, o carro).
+    fn start_outgoing(&mut self, owner: &str, call: &SystemCallInfo) -> Result<(), String>;
+    /// A chamada está em curso (a feita foi atendida do outro lado, ou saiu da espera).
+    fn set_active(&mut self, call_id: &str) -> Result<(), String>;
+    /// Põe a chamada em espera ou a tira dela.
+    fn set_held(&mut self, call_id: &str, held: bool) -> Result<(), String>;
+    /// Encerra a chamada no sistema.
+    fn end(&mut self, call_id: &str, reason: CallEndReason) -> Result<(), String>;
+    /// Troca a saída do som das chamadas.
+    fn set_audio_route(&mut self, route: CallAudioRoute) -> Result<(), String>;
+    /// O que aconteceu desde a última consulta.
+    fn poll(&mut self) -> Vec<SystemCallEvent>;
+}
+
+/// O tipo que vai para o seletor de fotos do sistema (o Android 13+: `ACTION_PICK_IMAGES`, que
+/// mostra a galeria sem pedir a permissão de ler os arquivos) quando o filtro do diálogo de abrir
+/// tem só imagens e vídeos: um tipo só (`image/png`), a família (`image/*`, `video/*`) ou `*/*`
+/// (imagens e vídeos juntos). `None`: o filtro tem outros tipos (o SVG também, que a galeria não
+/// mostra), ou nenhum (qualquer arquivo), e fica o seletor de documentos.
+pub fn photo_picker_type(mime_types: &[&str]) -> Option<String> {
+    let media = |m: &&str| (m.starts_with("image/") && *m != "image/svg+xml") || m.starts_with("video/");
+    if mime_types.is_empty() || !mime_types.iter().all(media) {
+        return None;
+    }
+    let mut unique: Vec<&str> = mime_types.to_vec();
+    unique.sort_unstable();
+    unique.dedup();
+    if let [only] = unique.as_slice() {
+        return Some((*only).to_string());
+    }
+    let images = unique.iter().all(|m| m.starts_with("image/"));
+    let videos = unique.iter().all(|m| m.starts_with("video/"));
+    Some(if images { "image/*" } else if videos { "video/*" } else { "*/*" }.to_string())
+}
+
 /// O serviço em primeiro plano do sistema (o Android: a notificação fixa que mantém o
-/// processo vivo com a tela fechada). `kind`: o tipo do Android 14+ (`dataSync`, `location`,
-/// `mediaPlayback`, `connectedDevice`...); `keep_alive`: o sistema reinicia o serviço (e no
-/// boot) e o app pede a isenção da otimização de bateria.
+/// processo vivo com a tela fechada). `kind`: os tipos do Android 14+ separados por `|`
+/// (`dataSync`, `specialUse`, `phoneCall|microphone|camera`...); `keep_alive`: o sistema
+/// reinicia o serviço (e no boot) e o app pede a isenção da otimização de bateria. Chamar
+/// `start` com o serviço rodando troca o texto e os tipos dele (o `startForeground` de novo).
 pub trait BackgroundHost {
     fn start(&mut self, title: &str, text: &str, kind: &str, keep_alive: bool) -> Result<(), String>;
     fn stop(&mut self);
+    /// O que aconteceu com o serviço desde a última consulta (também com a tela fechada): o
+    /// sistema recusou subir em primeiro plano, ou o tempo do tipo acabou.
+    fn poll(&mut self) -> Vec<BackgroundEvent> {
+        Vec::new()
+    }
+}
+
+/// O que o serviço em primeiro plano avisa ao app ([`BackgroundHost::poll`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BackgroundEvent {
+    /// O serviço não subiu (falta uma permissão do tipo, o sistema não deixa ligar dali): o
+    /// motivo. O serviço parou.
+    Error(String),
+    /// O sistema encerrou o serviço pelo tempo do tipo (o `dataSync` e o `mediaProcessing` do
+    /// Android 15): o tipo que acabou. O serviço parou.
+    Timeout(String),
+}
+
+impl BackgroundEvent {
+    /// Uma linha do Java (`error\tmotivo` ou `timeout\ttipo`).
+    pub fn parse_line(line: &str) -> Option<BackgroundEvent> {
+        let (kind, detail) = line.split_once('\t').unwrap_or((line, ""));
+        match kind.trim() {
+            "error" => Some(BackgroundEvent::Error(detail.to_string())),
+            "timeout" => Some(BackgroundEvent::Timeout(detail.to_string())),
+            _ => None,
+        }
+    }
 }
 
 /// O que chega de fora para o app: um link que abriu o app (`on_link`) ou algo que outro
@@ -1602,6 +1865,10 @@ pub struct Services {
     pub background: Option<Box<dyn BackgroundHost>>,
     /// Ligações e tela de bloqueio (`Phone`, `LockScreen`).
     pub phone: Option<Box<dyn PhoneService>>,
+    /// A janela pequena por cima dos outros apps (`PictureInPicture`).
+    pub picture_in_picture: Option<Box<dyn PictureInPictureService>>,
+    /// As chamadas do app integradas ao sistema (`SystemCall`).
+    pub system_call: Option<Box<dyn SystemCallService>>,
     /// Controles de jogo (`Gamepad`).
     pub gamepads: Option<Box<dyn GamepadService>>,
     pub printer: Option<Box<dyn PrintService>>,
@@ -2120,26 +2387,50 @@ pub fn json_quote(text: &str) -> String {
 /// O que volta de uma ação executada pela plataforma.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActionEvent {
-    /// `open` (o app abriu pela ação), `button` (um botão da notificação), `click` (o corpo
-    /// da notificação), `timeout` (passou o tempo sem resposta) ou `trigger` (uma regra do
-    /// push disparou).
+    /// `open` (o app abriu pela ação), `button` (um botão da notificação), `reply` (a resposta
+    /// escrita no campo de um botão), `click` (o corpo da notificação ou o atalho da conversa),
+    /// `timeout` (passou o tempo sem resposta) ou `trigger` (uma regra do push disparou).
     pub kind: String,
     /// O caminho do componente (`frmPrincipal.wake1`; o `PushTrigger` no `trigger`).
     pub component: String,
-    /// O id do botão (no `button`).
+    /// O id do botão (no `button` e no `reply`).
     pub detail: String,
     /// Os dados da mensagem (JSON).
     pub data: String,
+    /// O texto escrito no campo de resposta (no `reply`, o botão com `reply` do `NotifyAction`).
+    pub text: String,
 }
 
-/// Uma linha de evento de ação (`tipo	componente	detalhe	dados`), como o Java manda.
+/// Uma linha de evento de ação (`tipo	componente	detalhe	dados	texto`), como o Java manda.
+/// O texto (a resposta escrita na notificação) vem com `\\`, `\t`, `\n` e `\r` escapados.
 pub fn parse_action_line(line: &str) -> Option<ActionEvent> {
     let mut f = line.split('\t');
     let kind = f.next().filter(|k| !k.is_empty())?.to_string();
     let component = f.next()?.to_string();
     let detail = f.next().unwrap_or_default().to_string();
     let data = f.next().filter(|d| !d.trim().is_empty()).unwrap_or("{}").to_string();
-    Some(ActionEvent { kind, component, detail, data })
+    let text = unescape_action_text(f.next().unwrap_or_default());
+    Some(ActionEvent { kind, component, detail, data, text })
+}
+
+/// Desfaz o escape do texto de um evento de ação (`\\`, `\t`, `\n`, `\r`).
+fn unescape_action_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('t') => out.push('\t'),
+            Some('n') => out.push('\n'),
+            Some('r') => out.push('\r'),
+            Some(other) => out.push(other),
+            None => out.push('\\'),
+        }
+    }
+    out
 }
 
 /// As ações do aparelho executadas pela própria plataforma (o Android, com o app fechado e a
@@ -2154,6 +2445,10 @@ pub trait ActionService {
     fn set_push_rules(&mut self, rules: &str);
     /// O que aconteceu desde a última consulta (também o que aconteceu com o app fechado).
     fn poll(&mut self) -> Vec<ActionEvent>;
+    /// Tira o atalho de conversa `shortcut_id` (o `shortcut_id` do `NotifyAction`) do sistema.
+    fn remove_shortcut(&mut self, shortcut_id: &str) {
+        let _ = shortcut_id;
+    }
 }
 
 /// O som de um toque que repete até a resposta ([`RingtoneService`]).

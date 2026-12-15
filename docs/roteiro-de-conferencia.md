@@ -2782,3 +2782,77 @@ O que precisa de Mac, celular ou outro hardware está em
      `cleanup` (6 novos).
      *Esperado:* com a IDE aberta, a pasta para de crescer a cada versão; um `cargo test` com o
      disco quase cheio não falha mais com LNK1120.
+367. **Os pedidos de 14/12: três defeitos de teclado e de layout.**
+     - **A linha reciclada com a altura do conteúdo novo:** o `content_height` mede o filho
+       solto com `auto_size` de um contêiner que organiza os filhos (`FlowLayout`, `GridLayout`)
+       pelo conteúdo, como o layout, e não pela altura do último layout. A linha da `VirtualList`
+       com `measure_items`, medida logo depois do `on_bind`, guardava a altura do item anterior.
+       Testes: `recycled_row_flow` (2). `giant_screen`: pintura inteira 690 ms (base 696),
+       layout 3,6 ms.
+       *Esperado:* numa lista de chat com os botões de reação num `FlowLayout`, rolar para cima e
+       para baixo não deixa texto passando por baixo da linha seguinte nem espaço sobrando.
+     - **Digitar num campo do conteúdo de um item de menu:** o Espaço, as letras, o Enter, o Home
+       e o End que o campo não marca como tratados não escolhem mais o item marcado nem saltam
+       pela letra; as setas e o Esc continuam do menu. Teste:
+       `menu_items::typing_in_a_content_field_does_not_choose_the_marked_item`.
+       *Esperado:* um `Edit` no `content` de um `MenuItem`, o mouse sobre outro item, digitar
+       "a b": o texto entra no campo e o outro item não dispara.
+     - **O `key_preview` do form do `show_modal_in`:** os forms com `key_preview` em volta do
+       controle com foco recebem o `on_key_down` e o `on_key_press` antes dele, de fora para
+       dentro (o da janela e o do modal de dentro); antes só o da janela. Teste:
+       `modal_in::the_inner_modal_form_with_key_preview_gets_the_keys_first`.
+       *Esperado:* um atalho tratado no `on_key_down` do form aberto pelo `show_modal_in` (com
+       `key_preview`) funciona com o foco num campo dele.
+368. **Android: o código Java do app, o serviço em primeiro plano e o push** (14/12).
+     - **Java e bibliotecas do app no APK:** `android/java` (fontes) e `android/libs` (`.jar`;
+       do `.aar`, o `classes.jar`, os `libs/*.jar` e as `jni/<abi>/*.so`) entram no javac, no d8
+       e no APK, só em projeto confiado. O `res/` de um `.aar` fica de fora, com aviso no publish
+       (guia `docs/carregamento.md`). Testes: `publish::android_app_code_collects_sources_jars_and_aar_contents`,
+       `publish::app_java_and_libraries_reach_the_dex` (javac e d8 de verdade).
+     - **`BackgroundService`:** o `kind` virou o conjunto `ServiceTypes` (`phoneCall|microphone|camera`,
+       `specialUse`...), com a permissão de cada tipo e os tipos de todos os forms no manifesto;
+       o `specialUse` leva a `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` (`special_use_reason`). Trocar o
+       `kind` com o serviço ligado religa com os tipos novos. O `onTimeout` vira `on_timeout`; a
+       falha ao subir (permissão faltando, tipo fora do manifesto) vira `on_error`, e o app não
+       cai. Testes: `background_service` (5), `publish::background_service_types_go_to_the_manifest`.
+       Conferido no emulador (Android 16).
+     - **Push:** o token trocado pelo Play Services chega pelo `on_token`, também com o app
+       fechado (guardado até abrir); a regra do `PushTrigger` pode ligar o `BackgroundService`.
+     *Esperado:* num celular com Android 14+, o serviço `specialUse` com `keep_alive` sobe e
+     volta no boot; numa chamada com `phoneCall|microphone|camera`, o áudio continua com o app no
+     fundo (as conferências de aparelho estão em `testes-em-dispositivos.md`).
+369. **Android: seletor de fotos, notificação de conversa, Picture-in-Picture e gravação de
+     vídeo** (14/12). Conferidos no emulador (Android 16); o que pede aparelho está em
+     `testes-em-dispositivos.md`.
+     - **Seletor de fotos:** o `OpenDialog` com filtro só de imagens e/ou vídeos abre o
+       `ACTION_PICK_IMAGES` (vários com `multiple`); sem ele, o seletor de documentos.
+     - **`NotifyAction` de conversa:** o botão com `reply` abre um campo (RemoteInput) e o texto
+       chega ao `on_reply`, também com o app fechado; com `messages`, a notificação sai em
+       MessagingStyle, com `user_name`, `conversation_title` e o atalho de conversa
+       (`shortcut_id`, `remove_shortcut`). Nas outras plataformas, a notificação comum com as
+       últimas mensagens. Teste: `conversation_and_pip`.
+     - **`PictureInPicture`** (classe nova, só Android): `active`, `auto_enter`, a proporção,
+       `enter()` e o `on_change` na entrada e na saída; o form acompanha o tamanho da janela
+       pequena. Enquanto ela está aberta, o laço acorda a cada 33 ms (a activity pausada não
+       recebe os `post` do winit): a única exceção ao "parado não gasta", só nesse estado.
+     - **Gravação da `CameraView` no Android:** `start_recording` com o MediaCodec (H.264 e AAC)
+       e o MediaMuxer, com o giro no MP4; o manifesto pede o microfone para a `CameraView` com
+       `record_audio` (o padrão). Testes: `mp4_writer::tests` (2),
+       `recording::the_writer_takes_raw_yuv_frames`,
+       `publish::the_camera_recording_asks_for_the_microphone_unless_turned_off`.
+     *Esperado:* num celular, anexar foto abre a galeria do sistema; responder na notificação
+     chega ao app; ao sair do app com `auto_enter`, o form continua numa janela pequena; gravar
+     alguns segundos pela câmera gera um MP4 de pé, com som.
+370. **`SystemCall`: a chamada do app integrada ao sistema** (14/12; classe nova, só Android por
+     enquanto). Um `ConnectionService` autogerenciado: a conta de chamadas (`account_label`,
+     `supports_video`), `report_incoming`, `start_outgoing`, `set_active`, `set_held`, `end`
+     (`CallEndReason`) e `set_audio_route` (`CallAudioRoute`); os eventos `on_answer`,
+     `on_reject`, `on_end`, `on_hold`, `on_dtmf`, `on_audio_route` e `on_error`, também com o
+     app fechado (guardados até o form existir). O `service` liga o `BackgroundService` enquanto
+     há chamada; o `PushTrigger` com a regra `call` registra a chamada recebida sem o app aberto.
+     O publish declara o serviço e a `MANAGE_OWN_CALLS`. Testes: `system_call` (6),
+     `publish::system_call_goes_to_the_manifest`. Conferido no emulador: atender, recusar e
+     desligar pelo sistema; uma ligação de celular (`adb emu gsm call`) põe a do app em espera.
+     O iOS (CallKit) está nos pendentes.
+     *Esperado:* num celular, a chamada do app toca como uma ligação; o fone Bluetooth atende e
+     desliga; uma ligação de celular põe a do app em espera.

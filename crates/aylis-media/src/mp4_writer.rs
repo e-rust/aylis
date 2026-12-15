@@ -1,7 +1,9 @@
 //! [`Mp4Writer`]: grava um MP4 (H.264 + AAC) ou um M4A (só AAC) aos poucos, quadro a quadro e
 //! bloco a bloco, pelos codificadores do sistema (o `IMFSinkWriter` do Media Foundation no
-//! Windows, na placa de vídeo quando ela tem). Nas outras plataformas, `create` devolve erro.
+//! Windows, na placa de vídeo quando ela tem; o `MediaCodec` e o `MediaMuxer` do NDK no Android).
+//! Nas outras plataformas, `create` devolve erro.
 
+#[cfg(not(target_os = "android"))]
 use std::path::Path;
 
 /// A trilha de vídeo: o tamanho (par: o H.264 corta a última linha ou coluna ímpar) e os
@@ -21,14 +23,130 @@ pub struct AudioTrack {
 }
 
 /// O tamanho que o H.264 aceita: par, no mínimo 2.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "android")), allow(dead_code))]
 pub(crate) fn even_size(width: u32, height: u32) -> (u32, u32) {
     ((width & !1).max(2), (height & !1).max(2))
 }
 
+/// Os bits por segundo do H.264: ~0,15 bit por pixel por quadro, nítido sem pesar (1080p30 ≈
+/// 9 Mbps).
+#[cfg_attr(not(any(windows, target_os = "android")), allow(dead_code))]
+pub(crate) fn video_bitrate(width: u32, height: u32, fps: u32) -> u32 {
+    (f64::from(width) * f64::from(height) * f64::from(fps) * 0.15).clamp(500_000.0, 40_000_000.0) as u32
+}
+
+/// O `color-format` do MediaCodec, na ordem em que o codificador é configurado até aceitar um:
+/// `COLOR_FormatYUV420SemiPlanar` (21, NV12: o que quase todo codificador de hardware aceita),
+/// `COLOR_FormatYUV420Planar` (19, I420) e o flexível (0x7F420888, que o Codec2 recebe em I420
+/// num buffer de bytes).
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) const ENCODER_COLORS: [i32; 3] = [21, 19, 0x7F42_0888];
+
+/// Como o codificador quer o YUV 4:2:0 no buffer de entrada.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EncoderLayout {
+    /// O Y, depois U e V intercalados, com o passo de linha do Y.
+    Nv12,
+    /// O Y, depois o U inteiro e o V inteiro, com metade do passo de linha.
+    I420,
+}
+
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+impl EncoderLayout {
+    /// A arrumação de um `color-format` do MediaCodec (`None`: nenhuma que o Aylis escreva).
+    pub(crate) fn of_color(color: i32) -> Option<Self> {
+        match color {
+            21 | 39 | 0x7FA3_0C00 => Some(Self::Nv12),
+            19 | 20 | 0x7F42_0888 => Some(Self::I420),
+            _ => None,
+        }
+    }
+
+    /// Onde começam o U e o V e o passo de linha deles, com `stride` bytes por linha de Y e
+    /// `slice` linhas até o fim do plano Y.
+    fn chroma(self, stride: usize, slice: usize) -> (usize, usize, usize) {
+        let base = stride * slice;
+        match self {
+            Self::Nv12 => (base, base + 1, stride),
+            Self::I420 => (base, base + (stride / 2) * (slice / 2), stride / 2),
+        }
+    }
+
+    /// Os bytes de um quadro inteiro (o que vai para o codificador).
+    pub(crate) fn frame_len(self, stride: usize, slice: usize) -> usize {
+        stride * slice + 2 * (stride / 2) * (slice / 2)
+    }
+
+    /// Os bytes que [`fill_yuv420`] escreve num quadro de `height` linhas (o buffer precisa ter).
+    pub(crate) fn needed(self, stride: usize, slice: usize, width: usize, height: usize) -> usize {
+        let (u, v, row) = self.chroma(stride, slice);
+        let last = (height / 2).saturating_sub(1) * row;
+        match self {
+            Self::Nv12 => v + last + width.saturating_sub(1),
+            Self::I420 => u.max(v) + last + width / 2,
+        }
+        .max(stride * height)
+    }
+}
+
+/// Copia um quadro YUV 4:2:0 (os planos da câmera, com os passos dela) para o buffer de entrada
+/// do codificador, na arrumação dele (`stride` bytes por linha, `slice` linhas no plano Y). Só
+/// copia: sem girar (o giro vai no MP4) nem converter as cores. `width` e `height` pares. `false`
+/// se `out` não tem o tamanho de [`EncoderLayout::needed`].
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn fill_yuv420(out: &mut [u8], layout: EncoderLayout, stride: usize, slice: usize, width: usize, height: usize, y: crate::camera::Plane<'_>, u: crate::camera::Plane<'_>, v: crate::camera::Plane<'_>) -> bool {
+    if stride < width || slice < height || out.len() < layout.needed(stride, slice, width, height) {
+        return false;
+    }
+    for row in 0..height {
+        let to = &mut out[row * stride..row * stride + width];
+        match y.data.get(row * y.row..row * y.row + width) {
+            Some(from) => to.copy_from_slice(from),
+            None => to.fill(16),
+        }
+    }
+    let (u_at, v_at, chroma_row) = layout.chroma(stride, slice);
+    let step = if layout == EncoderLayout::Nv12 { 2 } else { 1 };
+    for row in 0..height / 2 {
+        for col in 0..width / 2 {
+            let cu = u.data.get(row * u.row + col * u.pixel).copied().unwrap_or(128);
+            let cv = v.data.get(row * v.row + col * v.pixel).copied().unwrap_or(128);
+            out[u_at + row * chroma_row + col * step] = cu;
+            out[v_at + row * chroma_row + col * step] = cv;
+        }
+    }
+    true
+}
+
+/// O giro gravado no MP4 (`AMediaMuxer_setOrientationHint`): o do quadro arredondado para 0, 90,
+/// 180 ou 270 (o único que o MP4 aceita).
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) fn orientation_hint(degrees: i32) -> i32 {
+    ((degrees.rem_euclid(360) + 45) / 90 * 90) % 360
+}
+
+/// O tempo do quadro em microssegundos, sempre depois do anterior (o MP4 recusa dois quadros no
+/// mesmo tempo ou voltando).
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) fn next_pts(last: Option<u64>, seconds: f64) -> u64 {
+    let pts = (seconds.max(0.0) * 1_000_000.0).round() as u64;
+    match last {
+        Some(last) if pts <= last => last + 1,
+        _ => pts,
+    }
+}
+
+/// O tempo do som em microssegundos, pelos quadros já escritos (o relógio do som é ele mesmo).
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) fn audio_pts(frames: u64, rate: u32) -> u64 {
+    frames * 1_000_000 / u64::from(rate.max(1))
+}
+
 /// RGBA (ou BGRA) em NV12 (o Y inteiro, depois U e V intercalados a cada 2x2), BT.601 de
 /// faixa limitada. `width` e `height` pares; `stride` em bytes.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "android")), allow(dead_code))]
 pub(crate) fn rgba_to_nv12(pixels: &[u8], stride: usize, width: usize, height: usize, bgra: bool, out: &mut Vec<u8>) {
     out.clear();
     out.resize(width * height * 3 / 2, 0);
@@ -109,8 +227,7 @@ mod windows_impl {
                         let out = MFCreateMediaType().map_err(err)?;
                         out.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video).map_err(err)?;
                         out.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_H264).map_err(err)?;
-                        // ~0,15 bit por pixel por quadro: nítido sem pesar (1080p30 ≈ 9 Mbps).
-                        let bitrate = (f64::from(width) * f64::from(height) * f64::from(v.fps) * 0.15).clamp(500_000.0, 40_000_000.0) as u32;
+                        let bitrate = video_bitrate(width, height, v.fps);
                         out.SetUINT32(&MF_MT_AVG_BITRATE, bitrate).map_err(err)?;
                         out.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32).map_err(err)?;
                         out.SetUINT64(&MF_MT_FRAME_SIZE, size).map_err(err)?;
@@ -197,6 +314,26 @@ mod windows_impl {
             result
         }
 
+        /// Escreve um quadro YUV 4:2:0 cru, do tamanho da trilha (a câmera do Android; aqui, para a
+        /// mesma API em todas as plataformas).
+        pub fn write_yuv(&mut self, frame: &crate::camera::YuvFrame, time: f64) -> Result<(), String> {
+            let Some((stream, track)) = self.video else { return Err("gravação: sem trilha de vídeo".into()) };
+            let (w, h) = (track.width as usize, track.height as usize);
+            let mut nv12 = std::mem::take(&mut self.nv12);
+            nv12.resize(EncoderLayout::Nv12.frame_len(w, h), 0);
+            let (y, u, v) = frame.planes();
+            let filled = fill_yuv420(&mut nv12, EncoderLayout::Nv12, w, h, w, h, y, u, v);
+            let result = if filled { self.write(stream, &nv12, time, 1.0 / f64::from(track.fps)) } else { Err("gravação: quadro menor que o vídeo".into()) };
+            self.nv12 = nv12;
+            result
+        }
+
+        /// O giro do vídeo: aqui os quadros já chegam de pé (veja o do Android). `false`.
+        pub fn set_orientation(&mut self, degrees: i32) -> bool {
+            let _ = degrees;
+            false
+        }
+
         /// Escreve um bloco de som (PCM de 16 bits intercalado, na taxa e nos canais da trilha),
         /// logo depois do anterior.
         pub fn write_audio(&mut self, samples: &[i16]) -> Result<(), String> {
@@ -230,11 +367,14 @@ mod windows_impl {
     }
 }
 
-/// Fora do Windows: o tipo existe e não abre (a gravação degrada com o erro).
-#[cfg(not(windows))]
+#[cfg(target_os = "android")]
+pub use crate::mp4_android::Mp4Writer;
+
+/// Fora do Windows e do Android: o tipo existe e não abre (a gravação degrada com o erro).
+#[cfg(not(any(windows, target_os = "android")))]
 pub struct Mp4Writer;
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "android")))]
 impl Mp4Writer {
     pub fn create(path: &Path, _: Option<VideoTrack>, _: Option<AudioTrack>) -> Result<Self, String> {
         Err(format!("{}: {}", path.display(), aylis_core::messages::t("gravar MP4 ainda não existe nesta plataforma")))
@@ -244,6 +384,12 @@ impl Mp4Writer {
     }
     pub fn write_video(&mut self, _: &[u8], _: u32, _: u32, _: bool, _: f64) -> Result<(), String> {
         Err("gravação: indisponível".into())
+    }
+    pub fn write_yuv(&mut self, _: &crate::camera::YuvFrame, _: f64) -> Result<(), String> {
+        Err("gravação: indisponível".into())
+    }
+    pub fn set_orientation(&mut self, _: i32) -> bool {
+        false
     }
     pub fn write_audio(&mut self, _: &[i16]) -> Result<(), String> {
         Err("gravação: indisponível".into())
@@ -270,5 +416,62 @@ mod tests {
         super::rgba_to_nv12(&black, 16, 4, 4, true, &mut out);
         assert!(out[..16].iter().all(|&y| y == 16));
         assert_eq!(super::even_size(641, 481), (640, 480));
+    }
+
+    /// Um quadro 4x4 com Y, U e V diferentes em cada ponto.
+    fn sample_frame(chroma_pixel: usize) -> crate::camera::YuvFrame {
+        let y: Vec<u8> = (0..16).collect();
+        // U = 100 + i e V = 200 + i para os 2x2 pontos de cor; intercalados (passo 2) como a
+        // câmera do Android entrega (NV21: o V num buffer, o U no seguinte).
+        let (u, v) = if chroma_pixel == 2 { (vec![100, 200, 101, 201, 102, 202, 103, 203], vec![200, 100, 201, 101, 202, 102, 203, 103]) } else { (vec![100, 101, 102, 103], vec![200, 201, 202, 203]) };
+        crate::camera::YuvFrame { y, u, v, rows: (4, 2 * chroma_pixel, 2 * chroma_pixel), pixels: (chroma_pixel, chroma_pixel), width: 4, height: 4, degrees: 90 }
+    }
+
+    /// A cópia para o codificador: as linhas no passo dele, U e V no lugar de cada arrumação,
+    /// venham os planos da câmera separados ou intercalados.
+    #[test]
+    fn the_camera_planes_go_to_the_encoder_layout() {
+        use super::{EncoderLayout, fill_yuv420};
+        for chroma_pixel in [1, 2] {
+            let frame = sample_frame(chroma_pixel);
+            let (y, u, v) = frame.planes();
+            // Passo 8 e 6 linhas no plano Y (o codificador alinha).
+            let (stride, slice) = (8, 6);
+            let mut nv12 = vec![0u8; EncoderLayout::Nv12.frame_len(stride, slice)];
+            assert!(fill_yuv420(&mut nv12, EncoderLayout::Nv12, stride, slice, 4, 4, y, u, v));
+            assert_eq!(&nv12[8..12], &[4, 5, 6, 7], "a 2ª linha de Y no passo 8");
+            assert_eq!(&nv12[48..52], &[100, 200, 101, 201], "U e V intercalados depois de 8x6");
+            assert_eq!(&nv12[56..60], &[102, 202, 103, 203]);
+            let mut i420 = vec![0u8; EncoderLayout::I420.frame_len(stride, slice)];
+            assert!(fill_yuv420(&mut i420, EncoderLayout::I420, stride, slice, 4, 4, y, u, v));
+            assert_eq!(&i420[48..50], &[100, 101], "o U com metade do passo");
+            assert_eq!(&i420[52..54], &[102, 103]);
+            // O V depois do U inteiro: 48 + 4 x 3.
+            assert_eq!(&i420[60..62], &[200, 201]);
+            assert_eq!(&i420[64..66], &[202, 203]);
+            // Buffer curto: recusa em vez de escrever pela metade.
+            assert!(!fill_yuv420(&mut vec![0u8; 40], EncoderLayout::Nv12, stride, slice, 4, 4, y, u, v));
+        }
+        assert_eq!(EncoderLayout::of_color(21), Some(EncoderLayout::Nv12));
+        assert_eq!(EncoderLayout::of_color(0x7F42_0888), Some(EncoderLayout::I420));
+        assert_eq!(EncoderLayout::of_color(0x7F00_0789), None, "a superfície não é buffer de bytes");
+        assert!(super::ENCODER_COLORS.iter().all(|&c| EncoderLayout::of_color(c).is_some()));
+    }
+
+    /// O giro do MP4 e os tempos: só 0, 90, 180 ou 270; os quadros sempre andando para a frente;
+    /// o som pelo que já foi escrito.
+    #[test]
+    fn orientation_and_timestamps() {
+        use super::{audio_pts, next_pts, orientation_hint};
+        assert_eq!([90, 270, -90, 360, 450, 0, 180, 100, 316].map(orientation_hint), [90, 270, 270, 0, 90, 0, 180, 90, 0]);
+        assert_eq!(next_pts(None, 0.0), 0);
+        assert_eq!(next_pts(Some(0), 0.0), 1, "o mesmo tempo anda um microssegundo");
+        assert_eq!(next_pts(Some(500_000), 0.4), 500_001, "um tempo voltando não volta");
+        assert_eq!(next_pts(Some(500_000), 0.5333334), 533_333);
+        assert_eq!(next_pts(None, -1.0), 0);
+        assert_eq!(audio_pts(48_000, 48_000), 1_000_000);
+        assert_eq!(audio_pts(1_024, 44_100), 23_219);
+        assert_eq!(super::video_bitrate(1920, 1080, 30), 9_331_200);
+        assert_eq!(super::video_bitrate(160, 96, 10), 500_000);
     }
 }

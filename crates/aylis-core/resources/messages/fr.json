@@ -346,5 +346,20 @@
   "Outros": "Autres",
   "Pesquisa": "Recherche",
   "Teclado": "Clavier",
-  "Texto": "Texte"
+  "Texto": "Texte",
+  "a gravação terminou sem nenhum quadro": "l'enregistrement s'est terminé sans aucune image",
+  "o sistema não tem codificador de {0}": "le système n'a pas d'encodeur pour {0}",
+  "Você": "Vous",
+  "este aparelho não tem a janela pequena (Picture-in-Picture)": "cet appareil n'a pas la petite fenêtre (Picture-in-Picture)",
+  "Atender": "Répondre",
+  "Chamada em curso": "Appel en cours",
+  "Chamadas": "Appels",
+  "Desligar": "Raccrocher",
+  "Recusar": "Refuser",
+  "a chamada precisa de um id (call_id)": "l'appel a besoin d'un id (call_id)",
+  "essa saída de som não está disponível agora": "cette sortie audio n'est pas disponible pour l'instant",
+  "este aparelho não tem as chamadas integradas ao sistema": "cet appareil n'a pas les appels intégrés au système",
+  "não há essa chamada no sistema": "cet appel n'existe pas dans le système",
+  "o sistema não trocou a saída do som": "le système n'a pas changé la sortie audio",
+  "o sistema recusou a chamada (há outra em curso?)": "le système a refusé l'appel (un autre est-il en cours ?)"
 }

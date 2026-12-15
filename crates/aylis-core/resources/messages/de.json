@@ -346,5 +346,20 @@
   "Outros": "Sonstiges",
   "Pesquisa": "Nachschlagen",
   "Teclado": "Tastatur",
-  "Texto": "Text"
+  "Texto": "Text",
+  "a gravação terminou sem nenhum quadro": "die Aufnahme endete ohne ein einziges Bild",
+  "o sistema não tem codificador de {0}": "das System hat keinen Encoder für {0}",
+  "Você": "Du",
+  "este aparelho não tem a janela pequena (Picture-in-Picture)": "dieses Gerät hat kein kleines Fenster (Bild-im-Bild)",
+  "Atender": "Annehmen",
+  "Chamada em curso": "Laufender Anruf",
+  "Chamadas": "Anrufe",
+  "Desligar": "Auflegen",
+  "Recusar": "Ablehnen",
+  "a chamada precisa de um id (call_id)": "der Anruf braucht eine ID (call_id)",
+  "essa saída de som não está disponível agora": "diese Audioausgabe ist gerade nicht verfügbar",
+  "este aparelho não tem as chamadas integradas ao sistema": "dieses Gerät hat keine ins System integrierten Anrufe",
+  "não há essa chamada no sistema": "diesen Anruf gibt es im System nicht",
+  "o sistema não trocou a saída do som": "das System hat die Audioausgabe nicht gewechselt",
+  "o sistema recusou a chamada (há outra em curso?)": "das System hat den Anruf abgelehnt (läuft schon ein anderer?)"
 }

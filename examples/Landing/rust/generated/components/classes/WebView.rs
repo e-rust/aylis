@@ -73,6 +73,12 @@ impl WebView {
     pub fn set_sandbox(self, ui: &mut Ui, value: impl Into<String>) {
         handles::write(ui, self.id, "sandbox", Into::<String>::into(value))
     }
+    pub fn scripts(self, ui: &Ui) -> bool {
+        handles::read(ui, self.id, "scripts").and_then(|v| v.to_bool().ok()).unwrap_or_default()
+    }
+    pub fn set_scripts(self, ui: &mut Ui, value: bool) {
+        handles::write(ui, self.id, "scripts", value)
+    }
     pub fn on_load(self, ui: &Ui) -> String {
         handles::text(ui, handles::read(ui, self.id, "on_load"))
     }

@@ -53,39 +53,127 @@ impl PropEnum for Ringtone {
 }
 
 /// O registro de um botão de notificação (o `buttons` do `WakeAppAction` e do `NotifyAction`).
-pub const NOTIFICATION_BUTTON: aylis_core::RecordInfo =
-    aylis_core::RecordInfo { name: "NotificationButton", fields: &[("id", PropKind::String), ("text", PropKind::String)] };
+pub const NOTIFICATION_BUTTON: aylis_core::RecordInfo = aylis_core::RecordInfo {
+    name: "NotificationButton",
+    fields: &[("id", PropKind::String), ("text", PropKind::String), ("reply", PropKind::Bool), ("hint", PropKind::String)],
+};
 
 /// Um botão da notificação: o id (o que chega no `on_button`) e o texto (um modelo:
-/// `{chave}` vira o valor nos dados).
+/// `{chave}` vira o valor nos dados). Com `reply` (no `NotifyAction`), o botão abre um campo de
+/// resposta na própria notificação, com a dica `hint` (vazia: o texto do botão); o que o usuário
+/// escreve chega no `on_reply`, sem abrir o app.
 #[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(default)]
 pub struct NotificationButton {
     pub id: String,
     pub text: String,
+    pub reply: bool,
+    pub hint: String,
 }
 
-/// Os botões em JSON (`[{"id": "answer", "text": "Atender"}]`): (id, texto). Sem id, o id é
-/// o texto; sem os dois, o botão fica de fora.
-fn parse_buttons(text: &str) -> Vec<(String, String)> {
+/// Um botão já lido: o id, o texto (modelo), se abre o campo de resposta e a dica dele.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Button {
+    id: String,
+    label: String,
+    reply: bool,
+    hint: String,
+}
+
+/// Os botões em JSON (`[{"id": "answer", "text": "Atender"}]`). Sem id, o id é o texto; sem os
+/// dois, o botão fica de fora.
+fn parse_button_list(text: &str) -> Vec<Button> {
     crate::records::parse_list::<NotificationButton>(text)
         .into_iter()
         .filter_map(|b| {
             let (id, label) = (b.id.trim().to_string(), b.text.trim().to_string());
-            match (id.is_empty(), label.is_empty()) {
-                (true, true) => None,
-                (true, false) => Some((label.clone(), label)),
-                (false, true) => Some((id.clone(), id)),
-                (false, false) => Some((id, label)),
-            }
+            let (id, label) = match (id.is_empty(), label.is_empty()) {
+                (true, true) => return None,
+                (true, false) => (label.clone(), label),
+                (false, true) => (id.clone(), id),
+                (false, false) => (id, label),
+            };
+            Some(Button { id, label, reply: b.reply, hint: b.hint.trim().to_string() })
         })
         .collect()
 }
 
-/// Os botões em JSON, com os textos ainda como modelos (a plataforma preenche).
-fn buttons_json(buttons: &[(String, String)]) -> String {
-    let items: Vec<String> = buttons.iter().map(|(id, label)| format!("[{},{}]", json_quote(id), json_quote(label))).collect();
+/// Os botões como (id, texto).
+fn parse_buttons(text: &str) -> Vec<(String, String)> {
+    parse_button_list(text).into_iter().map(|b| (b.id, b.label)).collect()
+}
+
+/// Os botões em JSON, com os textos ainda como modelos (a plataforma preenche): `[id, texto]`,
+/// e `[id, texto, true, dica]` no botão de resposta.
+fn buttons_json(buttons: &[Button]) -> String {
+    let items: Vec<String> = buttons
+        .iter()
+        .map(|b| {
+            if b.reply {
+                format!("[{},{},true,{}]", json_quote(&b.id), json_quote(&b.label), json_quote(&b.hint))
+            } else {
+                format!("[{},{}]", json_quote(&b.id), json_quote(&b.label))
+            }
+        })
+        .collect();
     format!("[{}]", items.join(","))
+}
+
+/// O registro de uma mensagem da conversa (o `messages` do `NotifyAction`).
+pub const NOTIFICATION_MESSAGE: aylis_core::RecordInfo = aylis_core::RecordInfo {
+    name: "NotificationMessage",
+    fields: &[("sender", PropKind::String), ("text", PropKind::String), ("time", PropKind::Int)],
+};
+
+/// Uma mensagem da conversa na notificação: quem mandou (`sender`; vazio: o próprio usuário, o
+/// `user_name`), o texto e a hora (milissegundos desde 1970, UTC; 0: agora). `sender` e `text`
+/// são modelos: `{chave}` vira o valor nos dados.
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(default)]
+pub struct NotificationMessage {
+    pub sender: String,
+    pub text: String,
+    pub time: i64,
+}
+
+/// A resposta escrita na notificação (o `on_reply` do `NotifyAction`): o botão, o texto e os
+/// dados da notificação respondida.
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(default)]
+pub struct NotificationReply {
+    pub button: String,
+    pub text: String,
+    pub data: String,
+}
+
+/// O registro do [`NotificationReply`].
+pub const NOTIFICATION_REPLY: aylis_core::RecordInfo = aylis_core::RecordInfo {
+    name: "NotificationReply",
+    fields: &[("button", PropKind::String), ("text", PropKind::String), ("data", PropKind::String)],
+};
+
+crate::records::record_event!(NotificationReply, NOTIFICATION_REPLY);
+
+/// As mensagens em JSON para a plataforma (os textos ainda como modelos).
+fn messages_json(messages: &[NotificationMessage]) -> String {
+    let items: Vec<String> =
+        messages.iter().map(|m| format!("{{\"sender\":{},\"text\":{},\"time\":{}}}", json_quote(&m.sender), json_quote(&m.text), m.time.max(0))).collect();
+    format!("[{}]", items.join(","))
+}
+
+/// As mensagens como texto comum, onde não há o estilo de conversa: as últimas (até 5), uma por
+/// linha, `quem: texto`.
+fn messages_text(messages: &[NotificationMessage], user_name: &str, data: &str) -> String {
+    let start = messages.len().saturating_sub(5);
+    messages[start..]
+        .iter()
+        .map(|m| {
+            let sender = render_template(&m.sender, data);
+            let sender = if sender.trim().is_empty() { user_name.to_string() } else { sender };
+            format!("{sender}: {}", render_template(&m.text, data))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Os ids que abrem o app (`*`: todos), em JSON.
@@ -99,7 +187,7 @@ fn notification_id(path: &str) -> u32 {
     path.bytes().fold(0x4952_4f4eu32, |h, b| h.rotate_left(5) ^ u32::from(b)) & 0x7fff_ffff
 }
 
-fn app_name(ui: &Ui) -> String {
+pub(crate) fn app_name(ui: &Ui) -> String {
     ui.main_form()
         .and_then(|f| match ui.get_prop(f, "caption") {
             Ok(PropValue::String(c)) if !c.is_empty() => Some(c),
@@ -186,6 +274,13 @@ fn deliver(ui: &mut Ui, id: ComponentId, event: ActionEvent) {
     }
     match event.kind.as_str() {
         "trigger" => {
+            // A regra ligou o `BackgroundService` pela plataforma: o componente fica ligado (e
+            // passa a receber o que o serviço avisa).
+            if let Some(action) = ui.get::<PushTrigger>(id).and_then(|t| t.action)
+                && let Some(service) = ui.get_mut::<crate::sensors::BackgroundService>(action)
+            {
+                service.started_by_platform();
+            }
             ui.fire(id, "on_trigger", &EventArgs::Text(data));
         }
         "open" if ui.get::<WakeAppAction>(id).is_some() => {
@@ -198,6 +293,10 @@ fn deliver(ui: &mut Ui, id: ComponentId, event: ActionEvent) {
         }
         "button" => {
             ui.fire(id, "on_button", &EventArgs::Text(event.detail));
+        }
+        "reply" => {
+            let reply = NotificationReply { button: event.detail, text: event.text, data };
+            ui.fire(id, "on_reply", &EventArgs::Text(serde_json::to_string(&reply).unwrap_or_default()));
         }
         "timeout" => {
             ui.fire(id, "on_timeout", &EventArgs::Text(data));
@@ -215,12 +314,14 @@ fn deliver(ui: &mut Ui, id: ComponentId, event: ActionEvent) {
 /// - `filter`: as condições sobre os dados, separadas por `;` (`kind=call`, `kind!=chat`,
 ///   `caller`: a chave existe); vazio aceita todas.
 /// - `action`: o componente executado (qualquer um com o método `execute(dados)`: o
-///   `WakeAppAction`, o `NotifyAction` ou um do app).
+///   `WakeAppAction`, o `NotifyAction`, o `BackgroundService` (liga o serviço e a lógica sem
+///   tela), o `SystemCall` (mostra a chamada recebida pelo sistema) ou um do app).
 /// - `replace_default`: a notificação comum da mensagem não aparece (a ação cuida).
 ///
 /// No Android a regra vale com o app fechado (fica gravada no aparelho e o próprio sistema
-/// executa a ação); nas outras plataformas, com o app aberto. Uma ação do app (que não seja o
-/// `WakeAppAction` nem o `NotifyAction`) roda só com o app aberto, em todas. O `on_trigger`
+/// executa a ação: com o `BackgroundService`, o serviço sobe e roda a lógica sem tela); nas
+/// outras plataformas, com o app aberto. Uma ação do app (que não seja o `WakeAppAction`, o
+/// `NotifyAction` nem o `BackgroundService`) roda só com o app aberto, em todas. O `on_trigger`
 /// traz os dados quando o app roda.
 pub struct PushTrigger {
     /// A regra vale; desligada, as mensagens passam sem disparar a ação.
@@ -231,7 +332,8 @@ pub struct PushTrigger {
     /// chave existe); vazio aceita todas.
     pub filter: String,
     /// O componente executado quando a mensagem casa (qualquer um com o método
-    /// `execute(dados)`: o `WakeAppAction`, o `NotifyAction` ou um do app).
+    /// `execute(dados)`: o `WakeAppAction`, o `NotifyAction`, o `BackgroundService`, o
+    /// `SystemCall` ou um do app).
     pub action: Option<ComponentId>,
     /// A notificação comum da mensagem não aparece: a ação cuida dela.
     pub replace_default: bool,
@@ -268,6 +370,10 @@ impl PushTrigger {
             w.spec(&ui.path_of(action), &app_name(ui))
         } else if let Some(n) = ui.get::<NotifyAction>(action) {
             n.spec(&ui.path_of(action), "")
+        } else if let Some(s) = ui.get::<crate::sensors::BackgroundService>(action) {
+            s.spec(&ui.path_of(action))
+        } else if let Some(c) = ui.get::<crate::system_call::SystemCall>(action) {
+            c.spec(ui, &ui.path_of(action))
         } else {
             return None;
         };
@@ -467,7 +573,8 @@ impl WakeAppAction {
             json_quote(app_name),
             json_quote(&self.title),
             json_quote(&self.text),
-            buttons_json(&parse_buttons(&self.buttons)),
+            // O campo de resposta é só do `NotifyAction`.
+            buttons_json(&parse_button_list(&self.buttons).into_iter().map(|b| Button { reply: false, ..b }).collect::<Vec<_>>()),
             open_json(&self.open_buttons),
             json_quote(self.ringtone.name()),
             self.vibrate,
@@ -624,6 +731,21 @@ impl aylis_core::Timed for WakeAppAction {
 /// (`buttons`, a lista de `{"id", "text"}` em JSON; os de `open_buttons` abrem o app, `*`: todos). Eventos:
 /// `on_click` (o toque no corpo, com os dados) e `on_button` (o id do botão). `stop()` tira a
 /// notificação.
+///
+/// Conversa (um app de mensagens): um botão com `reply` abre um campo de resposta na
+/// notificação, e o texto chega no `on_reply` ([`NotificationReply`]) sem abrir o app, também
+/// com o app fechado (fica guardado até o app rodar, como os outros eventos). Com `messages`, a
+/// notificação vem no estilo de conversa: quem é o usuário (`user_name`), as últimas mensagens
+/// com quem mandou e a hora, e o título da conversa em grupo (`conversation_title`). Com
+/// `shortcut_id`, a conversa ganha um atalho de longa duração com a pessoa, ligado à
+/// notificação, e aparece na seção de conversas do Android 11+ (prioridade, balões, o atalho na
+/// tela inicial); o toque no atalho abre o app com o `on_click` e os dados.
+///
+/// Android: o `RemoteInput`, o `MessagingStyle` (com a pessoa no Android 9+) e o atalho de
+/// conversa (Android 10+; a seção de conversas, 11+). Respondida, a notificação mostra a
+/// resposta como mensagem do usuário (no estilo de conversa) ou sai da lista. Nas outras
+/// plataformas, as mensagens viram o texto da notificação (`quem: texto`, uma por linha), o
+/// botão de resposta é um botão comum (`on_button`) e não há atalho.
 pub struct NotifyAction {
     /// O título da notificação; `{chave}` vira o valor da chave nos dados.
     pub title: String,
@@ -642,8 +764,21 @@ pub struct NotifyAction {
     /// Os botões da notificação, em JSON ([`NOTIFICATION_BUTTON`]): `[{"id": "ver", "text":
     /// "Ver pedido {order}"}]`; o toque chega em `on_button` com o id.
     pub buttons: String,
-    /// Os botões (pelo id, separados por `;`) que abrem o app; `*`: todos.
+    /// Os botões (pelo id, separados por `;`) que abrem o app; `*`: todos. O botão de resposta
+    /// (`reply`) nunca abre o app.
     pub open_buttons: String,
+    /// As mensagens da conversa, em JSON ([`NOTIFICATION_MESSAGE`]): `[{"sender": "{caller}",
+    /// "text": "{body}"}]`; com elas, a notificação vem no estilo de conversa. Vazio: a
+    /// notificação comum.
+    pub messages: String,
+    /// O nome do usuário do aparelho na conversa (quem manda as mensagens sem `sender` e as
+    /// respostas); vazio: "Você", no idioma do app.
+    pub user_name: String,
+    /// O título da conversa em grupo (um modelo); vazio: a conversa com uma pessoa.
+    pub conversation_title: String,
+    /// O id do atalho da conversa (um modelo: `chat-{chat_id}`); vazio: sem atalho. Com ele e
+    /// as `messages`, a notificação entra na seção de conversas do Android 11+.
+    pub shortcut_id: String,
     data: String,
     /// Sem o serviço de ações da plataforma: não há o que volte dela, e o timer para.
     idle: bool,
@@ -660,6 +795,10 @@ impl Default for NotifyAction {
             priority: NotificationPriority::Default,
             buttons: String::new(),
             open_buttons: "*".into(),
+            messages: String::new(),
+            user_name: String::new(),
+            conversation_title: String::new(),
+            shortcut_id: String::new(),
             data: "{}".into(),
             idle: false,
         }
@@ -677,6 +816,16 @@ impl NotifyAction {
     }
     fn set_s(&mut self, _: String) {}
 
+    /// O nome do usuário na conversa: o do app ou, vazio, "Você" traduzido.
+    fn user_label(&self) -> String {
+        if self.user_name.trim().is_empty() { aylis_core::messages::t("Você") } else { self.user_name.clone() }
+    }
+
+    /// As mensagens da conversa (as sem texto ficam de fora).
+    fn message_list(&self) -> Vec<NotificationMessage> {
+        crate::records::parse_list::<NotificationMessage>(&self.messages).into_iter().filter(|m| !m.text.trim().is_empty()).collect()
+    }
+
     /// A ação em JSON para a plataforma; `image_png`, a imagem já lida (base64), quando o
     /// app executa.
     pub(crate) fn spec(&self, path: &str, image_png: &str) -> String {
@@ -685,8 +834,8 @@ impl NotifyAction {
             NotificationPriority::Default => 3,
             NotificationPriority::High => 4,
         };
-        format!(
-            "{{\"type\":\"notify\",\"component\":{},\"title\":{},\"text\":{},\"image\":{},\"image_png\":{},\"channel\":{},\"channel_name\":{},\"priority\":{priority},\"buttons\":{},\"open\":{}}}",
+        let mut spec = format!(
+            "{{\"type\":\"notify\",\"component\":{},\"title\":{},\"text\":{},\"image\":{},\"image_png\":{},\"channel\":{},\"channel_name\":{},\"priority\":{priority},\"buttons\":{},\"open\":{}",
             json_quote(path),
             json_quote(&self.title),
             json_quote(&self.text),
@@ -694,9 +843,22 @@ impl NotifyAction {
             json_quote(image_png),
             json_quote(if self.channel.is_empty() { "geral" } else { &self.channel }),
             json_quote(&self.channel_label()),
-            buttons_json(&parse_buttons(&self.buttons)),
+            buttons_json(&parse_button_list(&self.buttons)),
             open_json(&self.open_buttons)
-        )
+        );
+        // A conversa: só com mensagens (sem elas, a ação de sempre e sem atalho).
+        let messages = self.message_list();
+        if !messages.is_empty() {
+            spec.push_str(&format!(
+                ",\"messages\":{},\"user_name\":{},\"conversation_title\":{},\"shortcut_id\":{}",
+                messages_json(&messages),
+                json_quote(&self.user_label()),
+                json_quote(&self.conversation_title),
+                json_quote(self.shortcut_id.trim())
+            ));
+        }
+        spec.push('}');
+        spec
     }
 
     /// A imagem do asset ou do arquivo (o endereço `https` fica para a plataforma baixar).
@@ -731,11 +893,19 @@ impl NotifyAction {
             return ctx.ui.services_mut().actions.as_mut().map_or(Ok(()), |s| s.execute(&spec, data));
         }
         let name = app_name(ctx.ui);
+        // Sem o estilo de conversa: as mensagens viram o texto, e o título da conversa, o título.
+        let messages = self.message_list();
+        let (title, body) = if messages.is_empty() {
+            (render_template(&self.title, data), render_template(&self.text, data))
+        } else {
+            let group = render_template(&self.conversation_title, data);
+            (if group.trim().is_empty() { render_template(&self.title, data) } else { group }, messages_text(&messages, &self.user_label(), data))
+        };
         let n = SystemNotification {
             app_id: app_id(&name),
             app_name: name,
-            title: render_template(&self.title, data),
-            body: render_template(&self.text, data),
+            title,
+            body,
             image_png: png,
             id: notification_id(&path),
             channel: self.channel.clone(),
@@ -773,13 +943,21 @@ impl Component for NotifyAction {
         channel_name: String => "Behavior",
         priority: NotificationPriority => "Behavior",
         buttons: String as RecordList(&NOTIFICATION_BUTTON) => "Behavior",
-        open_buttons: String as List => "Behavior";
-        events: on_click: String, on_button: String;
+        open_buttons: String as List => "Behavior",
+        messages: String as RecordList(&NOTIFICATION_MESSAGE) => "Behavior",
+        user_name: String => "Behavior",
+        conversation_title: String => "Behavior",
+        shortcut_id: String => "Behavior";
+        events: on_click: String, on_button: String, on_reply: NotificationReply;
         computed: data: String => data / set_s
     }
 
     fn methods(&self) -> &'static [MethodInfo] {
-        const METHODS: &[MethodInfo] = &[MethodInfo::new("execute", &[PropKind::String], Some(PropKind::Bool)), MethodInfo::new("stop", &[], None)];
+        const METHODS: &[MethodInfo] = &[
+            MethodInfo::new("execute", &[PropKind::String], Some(PropKind::Bool)),
+            MethodInfo::new("stop", &[], None),
+            MethodInfo::new("remove_shortcut", &[PropKind::String], None).params(&["shortcut_id"]),
+        ];
         METHODS
     }
 
@@ -796,6 +974,16 @@ impl Component for NotifyAction {
                     service.stop(&path);
                 } else if let Some(service) = ctx.ui.services_mut().notifications.as_mut() {
                     let _ = service.cancel(notification_id(&path));
+                }
+                Ok(PropValue::Null)
+            }
+            // A conversa acabou (apagada, saiu do grupo): o atalho sai da lista do sistema.
+            "remove_shortcut" => {
+                let shortcut = args.first().and_then(|v| v.to_str().ok()).unwrap_or_default().trim().to_string();
+                if !shortcut.is_empty()
+                    && let Some(service) = ctx.ui.services_mut().actions.as_mut()
+                {
+                    service.remove_shortcut(&shortcut);
                 }
                 Ok(PropValue::Null)
             }
@@ -866,5 +1054,19 @@ mod tests {
         );
         assert!(parse_buttons("answer:Atender").is_empty(), "o formato antigo não vale mais");
         assert_eq!(open_json("answer; *"), r#"["answer","*"]"#);
+    }
+
+    #[test]
+    fn reply_buttons_and_messages() {
+        let buttons = parse_button_list(r#"[{"id": "resp", "text": "Responder", "reply": true, "hint": " Mensagem "}, {"id": "lida", "text": "Marcar como lida"}]"#);
+        assert_eq!(buttons_json(&buttons), r#"[["resp","Responder",true,"Mensagem"],["lida","Marcar como lida"]]"#);
+        let messages = vec![
+            NotificationMessage { sender: "{caller}".into(), text: "Oi".into(), time: 1_700_000_000_000 },
+            NotificationMessage { sender: String::new(), text: "Tudo bem?".into(), time: -5 },
+        ];
+        assert_eq!(messages_json(&messages), r#"[{"sender":"{caller}","text":"Oi","time":1700000000000},{"sender":"","text":"Tudo bem?","time":0}]"#);
+        assert_eq!(messages_text(&messages, "Eu", r#"{"caller":"Ana"}"#), "Ana: Oi\nEu: Tudo bem?");
+        let many: Vec<NotificationMessage> = (0..8).map(|i| NotificationMessage { sender: "A".into(), text: i.to_string(), time: 0 }).collect();
+        assert_eq!(messages_text(&many, "Eu", "{}").lines().count(), 5, "só as últimas");
     }
 }

@@ -1070,9 +1070,17 @@ impl Component for MenuOverlay {
         // sobem até aqui. As setas andam pelo menu e levam o teclado de volta a ele (o Enter
         // seguinte escolhe o item marcado); o Enter e o Espaço ficam no botão, que os trata
         // antes; o Esc fecha e devolve o foco a quem o tinha antes do menu.
-        if matches!(event.key, Key::Up | Key::Down | Key::Left | Key::Right) {
-            let root = ctx.ui.root_of(ctx.id);
-            if ctx.ui.focused(root).is_some_and(|f| f != ctx.id) {
+        let root = ctx.ui.root_of(ctx.id);
+        let in_content = ctx.ui.focused(root).is_some_and(|f| f != ctx.id);
+        if in_content {
+            // O Enter, o Espaço, as letras, o Home e o End que sobem de um controle do conteúdo
+            // (um `Edit` que não marca o Espaço como tratado) são dele: o menu não escolhe o
+            // item marcado nem salta pela letra (digitar um espaço no nome abria o item sob o
+            // mouse).
+            if matches!(event.key, Key::Enter | Key::Space | Key::Home | Key::End | Key::Char(_)) {
+                return;
+            }
+            if matches!(event.key, Key::Up | Key::Down | Key::Left | Key::Right) {
                 ctx.request_focus(ctx.id);
             }
         }

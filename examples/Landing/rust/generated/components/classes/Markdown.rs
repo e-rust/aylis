@@ -139,6 +139,12 @@ impl Markdown {
     pub fn set_csv_separator(self, ui: &mut Ui, value: aylis::prelude::CsvSeparator) {
         handles::write(ui, self.id, "csv_separator", PropValue::enum_value(value))
     }
+    pub fn visited_links(self, ui: &Ui) -> Vec<String> {
+        handles::read_list(ui, self.id, "visited_links")
+    }
+    pub fn set_visited_links(self, ui: &mut Ui, value: &[impl AsRef<str>]) {
+        handles::write(ui, self.id, "visited_links", handles::list_value(value))
+    }
     pub fn on_link(self, ui: &Ui) -> String {
         handles::text(ui, handles::read(ui, self.id, "on_link"))
     }

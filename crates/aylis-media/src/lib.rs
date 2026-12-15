@@ -65,6 +65,8 @@ mod camera_view;
 pub mod capture;
 mod record;
 pub mod mp4_writer;
+#[cfg(target_os = "android")]
+mod mp4_android;
 mod stretch;
 #[cfg(feature = "opus")]
 mod opus;

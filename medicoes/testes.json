@@ -1,9 +1,9 @@
 {
   "_": "aylis-tool test-all: o resultado de cada alvo de teste do workspace (sem os tempos: duas rodadas boas dão o mesmo arquivo).",
   "summary": {
-    "targets": 486,
-    "failed": 3,
-    "tests": 2841
+    "targets": 490,
+    "failed": 1,
+    "tests": 2871
   },
   "targets": {
     "abas/arrastar": {
@@ -176,7 +176,7 @@
     },
     "aylis-controls-device/lib": {
       "status": "ok",
-      "passed": 2,
+      "passed": 3,
       "failed": 0,
       "ignored": 0
     },
@@ -243,6 +243,12 @@
     "aylis-controls/automation": {
       "status": "ok",
       "passed": 7,
+      "failed": 0,
+      "ignored": 0
+    },
+    "aylis-controls/background_service": {
+      "status": "ok",
+      "passed": 5,
       "failed": 0,
       "ignored": 0
     },
@@ -351,6 +357,12 @@
     "aylis-controls/controls": {
       "status": "ok",
       "passed": 41,
+      "failed": 0,
+      "ignored": 0
+    },
+    "aylis-controls/conversation_and_pip": {
+      "status": "ok",
+      "passed": 5,
       "failed": 0,
       "ignored": 0
     },
@@ -590,7 +602,7 @@
     },
     "aylis-controls/menu_items": {
       "status": "ok",
-      "passed": 6,
+      "passed": 7,
       "failed": 0,
       "ignored": 0
     },
@@ -602,7 +614,7 @@
     },
     "aylis-controls/modal_in": {
       "status": "ok",
-      "passed": 4,
+      "passed": 5,
       "failed": 0,
       "ignored": 0
     },
@@ -744,6 +756,12 @@
       "failed": 0,
       "ignored": 0
     },
+    "aylis-controls/recycled_row_flow": {
+      "status": "ok",
+      "passed": 2,
+      "failed": 0,
+      "ignored": 0
+    },
     "aylis-controls/render_rgba": {
       "status": "ok",
       "passed": 4,
@@ -837,6 +855,12 @@
     "aylis-controls/system_bars": {
       "status": "ok",
       "passed": 4,
+      "failed": 0,
+      "ignored": 0
+    },
+    "aylis-controls/system_call": {
+      "status": "ok",
+      "passed": 6,
       "failed": 0,
       "ignored": 0
     },
@@ -1705,13 +1729,10 @@
       "ignored": 0
     },
     "aylis-ide/docs_fresh": {
-      "status": "falhou",
-      "passed": 1,
-      "failed": 1,
-      "ignored": 0,
-      "failures": [
-        "the_landing_docs_are_what_the_generator_writes_now"
-      ]
+      "status": "ok",
+      "passed": 2,
+      "failed": 0,
+      "ignored": 0
     },
     "aylis-ide/document": {
       "status": "ok",
@@ -2005,13 +2026,10 @@
       "ignored": 0
     },
     "aylis-media/audio_devices": {
-      "status": "falhou",
-      "passed": 1,
-      "failed": 1,
-      "ignored": 0,
-      "failures": [
-        "the_exclude_self_loopback_does_not_hear_this_app"
-      ]
+      "status": "ok",
+      "passed": 2,
+      "failed": 0,
+      "ignored": 0
     },
     "aylis-media/audio_outputs": {
       "status": "ok",
@@ -2051,7 +2069,7 @@
     },
     "aylis-media/lib": {
       "status": "ok",
-      "passed": 33,
+      "passed": 35,
       "failed": 0,
       "ignored": 0
     },
@@ -2087,7 +2105,7 @@
     },
     "aylis-media/recording": {
       "status": "ok",
-      "passed": 3,
+      "passed": 4,
       "failed": 0,
       "ignored": 0
     },
@@ -2465,7 +2483,7 @@
     },
     "aylis-tools/lib": {
       "status": "ok",
-      "passed": 241,
+      "passed": 247,
       "failed": 0,
       "ignored": 2
     },

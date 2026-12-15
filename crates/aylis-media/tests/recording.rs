@@ -62,6 +62,45 @@ fn the_incremental_writer_makes_an_mp4_with_picture_and_sound() {
     let _ = std::fs::remove_file(path);
 }
 
+/// O quadro cru da câmera (YUV 4:2:0, como o Android entrega para a gravação) vai para o MP4 sem
+/// passar pelo RGBA: a mesma API em todas as plataformas que gravam.
+#[cfg(windows)]
+#[test]
+fn the_writer_takes_raw_yuv_frames() {
+    let path = temp("yuv.mp4");
+    let (w, h) = (160usize, 96usize);
+    let mut writer = Mp4Writer::create(&path, Some(VideoTrack { width: w as u32, height: h as u32, fps: 10 }), None).unwrap();
+    assert!(!writer.set_orientation(90), "aqui os quadros já chegam de pé");
+    // Vermelho em BT.601 de faixa limitada; U e V intercalados (passo 2), como a câmera entrega.
+    let frame = aylis_media::camera::YuvFrame {
+        y: vec![81; w * h],
+        u: [90u8, 240].repeat(w / 2 * h / 2),
+        v: [240u8, 90].repeat(w / 2 * h / 2),
+        rows: (w, w, w),
+        pixels: (2, 2),
+        width: w,
+        height: h,
+        degrees: 0,
+    };
+    for i in 0..10 {
+        writer.write_yuv(&frame, f64::from(i) / 10.0).unwrap();
+    }
+    writer.finish().unwrap();
+    let mut decoder = open_video(&MediaSource::File(path.clone())).unwrap();
+    let first = decoder.next_frame().expect("primeiro quadro");
+    assert_eq!((decoder.info().width, decoder.info().height), (160, 96));
+    let red = match first.image.source() {
+        aylis_core::ImageSource::Bgra { pixels, width, .. } => {
+            let i = ((48 * *width + 80) * 4) as usize;
+            pixels[i + 2] > 180 && pixels[i] < 80 && pixels[i + 1] < 80
+        }
+        _ => false,
+    };
+    assert!(red, "o quadro cru chegou vermelho");
+    drop(decoder);
+    let _ = std::fs::remove_file(path);
+}
+
 /// O microfone: pausa (o que entra pausado não fica), canais e os três formatos.
 #[test]
 fn the_microphone_pauses_and_records_in_each_format() {

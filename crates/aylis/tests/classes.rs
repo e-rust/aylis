@@ -268,6 +268,8 @@ fn each_class_function_registers_its_class() {
         ("PushTrigger", aylis::classes::PushTrigger),
         ("WakeAppAction", aylis::classes::WakeAppAction),
         ("NotifyAction", aylis::classes::NotifyAction),
+        ("PictureInPicture", aylis::classes::PictureInPicture),
+        ("SystemCall", aylis::classes::SystemCall),
         ("AnimatedText", aylis::classes::AnimatedText),
         ("Manometer", aylis::classes::Manometer),
         ("Thermometer", aylis::classes::Thermometer),
