@@ -33,6 +33,23 @@ fn zip_bytes(entries: &[(&str, &[u8])]) -> Vec<u8> {
     buf.into_inner()
 }
 
+/// Um zip com um atalho (`link` → `target`), como o do NDK do Android: a entrada é do tipo
+/// `S_IFLNK` e o conteúdo dela é o alvo.
+fn zip_with_symlink(entries: &[(&str, &[u8])], link: (&str, &str)) -> Vec<u8> {
+    let mut buf = std::io::Cursor::new(Vec::new());
+    let mut zip = zip::ZipWriter::new(&mut buf);
+    for (name, data) in entries {
+        zip.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(data).unwrap();
+    }
+    // `unix_permissions` só guarda os bits de permissão: o tipo vai nos atributos externos.
+    let options = zip::write::SimpleFileOptions::default().external_attributes(0o120777 << 16);
+    zip.start_file(link.0, options).unwrap();
+    zip.write_all(link.1.as_bytes()).unwrap();
+    zip.finish().unwrap();
+    buf.into_inner()
+}
+
 fn tar_gz_bytes(entries: &[(&str, &[u8])]) -> Vec<u8> {
     let gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
     let mut tar = tar::Builder::new(gz);
@@ -131,6 +148,78 @@ fn the_embedded_manifest_is_valid_and_complete() {
         assert!(p.available(), "{wanted} no Windows");
     }
     assert_eq!(m.with_dependencies(&["cargo-ndk"]).unwrap(), ["rust", "rust-android", "android-sdk", "android-ndk", "cargo-ndk"]);
+}
+
+/// O arquivo do `cargo-ndk` (e os do `wasm-bindgen`) vem com uma pasta de cima, e o `PATH` que
+/// o pacote exporta é a pasta dele: sem o `strip`, o programa fica um nível abaixo do que o
+/// `which` procura e o Android nunca fica pronto — o pacote "instalado" e mesmo assim "falta
+/// cargo-ndk" (visto na instalação do Debian 13, 13/12).
+#[test]
+fn the_programs_stay_where_the_package_exports_them() {
+    let m = Manifest::embedded();
+    for name in ["cargo-ndk", "wasm-bindgen"] {
+        for platform in &m.packages.iter().find(|p| p.name == name).unwrap().platforms {
+            for f in &platform.files {
+                assert_eq!(f.strip, 1, "{name} ({}): {} sem o strip da pasta de cima", platform.key, f.name);
+            }
+        }
+    }
+}
+
+/// O que o manifesto manda fazer com os arquivos conta para o pacote estar instalado: mudar o
+/// `strip` (o `cargo-ndk` ficou um nível abaixo do `PATH` que ele exporta, 13/12) refaz a
+/// pasta, mesmo na mesma versão, em vez de deixar a antiga como se estivesse certa.
+#[test]
+fn a_changed_recipe_remakes_what_was_installed_before() {
+    let dir = temp("recipe");
+    let zip = zip_bytes(&[("tool-1/bin/tool.exe", b"ok")]);
+    let recipe = |strip: u64| {
+        json!({
+            "tool": {
+                "title": "Ferramenta", "version": "1.0", "install": "extract",
+                "exports": { "path": ["bin"] },
+                "platforms": { "any": { "files": [{ "name": "tool-1.0.zip", "size": zip.len(), "sha256": sha(&zip), "strip": strip }] } }
+            }
+        })
+    };
+    std::fs::create_dir_all(dir.join("pkgs")).unwrap();
+    std::fs::write(dir.join("pkgs/tool-1.0.zip"), &zip).unwrap();
+    let sources = || Sources::local(vec![dir.join("pkgs")]);
+    // Sem o `strip`, o programa fica dentro da pasta de cima: o `PATH` exportado não o acha.
+    let i = installer(&dir, manifest(recipe(0)), sources());
+    i.install(&["tool"], &Control::default(), &mut quiet()).unwrap();
+    let home = dir.join("tools/tool/1.0");
+    assert!(home.join("tool-1/bin/tool.exe").is_file() && !home.join("bin/tool.exe").is_file());
+    // Com o `strip`, a versão é a mesma, mas a receita não: instala de novo, no lugar certo.
+    let i = installer(&dir, manifest(recipe(1)), sources());
+    let done = i.install(&["tool"], &Control::default(), &mut quiet()).unwrap();
+    assert_eq!(done.len(), 1, "a receita nova refaz o pacote");
+    assert_eq!(std::fs::read(home.join("bin/tool.exe")).unwrap(), b"ok");
+    assert!(!home.join("tool-1").exists(), "a pasta de cima já não fica");
+    // E a receita que instalou agora: nada a fazer.
+    assert!(i.install(&["tool"], &Control::default(), &mut quiet()).unwrap().is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// O atalho dentro do zip: o NDK do Android traz o `clang` como atalho para o `clang-18`.
+/// Extraído como arquivo, virava um texto de 8 bytes e a compilação para o Android parava com
+/// "Exec format error" (Linux, 13/12).
+#[test]
+#[cfg(unix)]
+fn a_symlink_inside_the_zip_stays_a_symlink() {
+    let dir = temp("zipsymlink");
+    let zip = zip_with_symlink(&[("ndk/bin/clang-18", b"binario")], ("ndk/bin/clang", "clang-18"));
+    std::fs::write(dir.join("ndk.zip"), &zip).unwrap();
+    extract(&dir.join("ndk.zip"), &dir.join("s"), 1, None, &Control::default()).unwrap();
+    let link = dir.join("s/bin/clang");
+    assert_eq!(std::fs::read_link(&link).unwrap(), Path::new("clang-18"));
+    assert_eq!(std::fs::read(&link).unwrap(), b"binario", "o atalho abre o arquivo de verdade");
+    // Um atalho para fora da pasta é recusado, como no tar.
+    let fora = zip_with_symlink(&[("ndk/bin/clang-18", b"x")], ("ndk/bin/clang", "../../fora"));
+    std::fs::write(dir.join("fora.zip"), &fora).unwrap();
+    let err = extract(&dir.join("fora.zip"), &dir.join("f"), 1, None, &Control::default()).unwrap_err();
+    assert!(err.contains("fora da pasta"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

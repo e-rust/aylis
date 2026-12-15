@@ -366,10 +366,12 @@ pub(crate) fn is_sha256(s: &str) -> bool {
     s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit())
 }
 
-/// Um caminho relativo que não sai da pasta (`a/b`, `.`, vazio).
+/// Um caminho relativo que não sai da pasta (`a/b`, `.`, vazio). A barra invertida é recusada
+/// em qualquer sistema: no Windows ela separa as pastas, e um manifesto vale para todas as
+/// plataformas.
 fn safe_relative(p: &str) -> Result<(), String> {
     let path = Path::new(p);
-    if path.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir)) && !p.contains(':') {
+    if path.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir)) && !p.contains(':') && !p.contains('\\') {
         Ok(())
     } else {
         Err(format!("caminho fora da pasta: {p:?}"))
@@ -410,6 +412,28 @@ pub struct Installed {
     /// A pasta (num `RustTarget`, a do toolchain onde ele entrou).
     pub dir: PathBuf,
     pub platform: String,
+    /// O que o manifesto mandava fazer com os arquivos quando ele foi instalado
+    /// ([`spec_of`]): com outra receita, a pasta é refeita.
+    pub spec: String,
+}
+
+/// O que o manifesto manda fazer com os arquivos (onde cada um cai). Fica guardado com o
+/// pacote instalado: um `strip` que muda (o `cargo-ndk`, que ficou um nível abaixo do `PATH`
+/// que o pacote exporta, 13/12) refaz a pasta em vez de deixar a antiga como se estivesse
+/// certa.
+///
+/// O número na frente é o formato da extração: quando ele muda (o atalho do zip, que virava um
+/// arquivo de texto e quebrava o `clang` do NDK), o que já estava instalado é extraído de novo
+/// uma vez, do cache, e sai consertado.
+const EXTRACT_FORMAT: u32 = 2;
+
+fn spec_of(p: &Package) -> String {
+    let files: Vec<String> = p
+        .files
+        .iter()
+        .map(|f| format!("{}|{}|{}|{}|{}|{}", f.name, f.into, f.strip, f.prefix.as_deref().unwrap_or_default(), f.save_as.as_deref().unwrap_or_default(), f.extract))
+        .collect();
+    format!("{EXTRACT_FORMAT};{}", files.join(";"))
 }
 
 fn read_registry(paths: &Paths) -> Vec<Installed> {
@@ -426,6 +450,7 @@ fn read_registry(paths: &Paths) -> Vec<Installed> {
                         version: e["version"].as_str()?.to_string(),
                         dir: PathBuf::from(e["dir"].as_str()?),
                         platform: e["platform"].as_str().unwrap_or_default().to_string(),
+                        spec: e["spec"].as_str().unwrap_or_default().to_string(),
                     })
                 })
                 .collect()
@@ -438,7 +463,7 @@ fn write_registry(paths: &Paths, list: &[Installed]) -> Result<(), String> {
     std::fs::create_dir_all(&paths.tools).map_err(|e| format!("{}: {e}", paths.tools.display()))?;
     let mut packages = Map::new();
     for i in list {
-        packages.insert(i.name.clone(), json!({ "version": i.version, "dir": i.dir.display().to_string(), "platform": i.platform }));
+        packages.insert(i.name.clone(), json!({ "version": i.version, "dir": i.dir.display().to_string(), "platform": i.platform, "spec": i.spec }));
     }
     let text = serde_json::to_string_pretty(&json!({ "aylis": 1, "packages": packages })).map_err(|e| e.to_string())? + "\n";
     let tmp = paths.tools.join(format!("installed.json.tmp-{}", std::process::id()));
@@ -574,9 +599,10 @@ impl Installer {
         Ok(done)
     }
 
-    /// Instalado na versão do manifesto, com a pasta (e os alvos do Rust) no lugar.
+    /// Instalado na versão do manifesto, com a pasta (e os alvos do Rust) no lugar e com o que
+    /// o manifesto manda fazer com os arquivos igual ao de quando ele foi instalado.
     fn current(&self, p: &Package) -> Option<Installed> {
-        let i = self.installed().into_iter().find(|i| i.name == p.name && i.version == p.version)?;
+        let i = self.installed().into_iter().find(|i| i.name == p.name && i.version == p.version && i.spec == spec_of(p))?;
         let ok = match &p.install {
             Install::RustTarget(targets) => targets.iter().all(|t| i.dir.join("lib/rustlib").join(t).is_dir()),
             _ => i.dir.is_dir(),
@@ -600,7 +626,7 @@ impl Installer {
         // Num alvo do Rust a pasta própria fica vazia (o que importa entrou no toolchain).
         let _ = std::fs::remove_dir(&base);
         let dir = result?;
-        let installed = Installed { name: p.name.clone(), version: p.version.clone(), dir, platform: platform() };
+        let installed = Installed { name: p.name.clone(), version: p.version.clone(), dir, platform: platform(), spec: spec_of(p) };
         let previous = {
             let _lock = RegistryLock::take(&self.paths)?;
             let mut list = self.installed();
@@ -949,6 +975,15 @@ pub(crate) fn extract(archive: &Path, to: &Path, strip: usize, prefix: Option<&s
                     std::fs::create_dir_all(&path).map_err(|e| format!("{}: {e}", path.display()))?;
                     continue;
                 }
+                // Um atalho (o `clang` → `clang-18` do zip do NDK do Android): o conteúdo da
+                // entrada é o alvo. Extraído como arquivo, virava um texto de 8 bytes e o
+                // ndk-build e o cargo falhavam com "Exec format error" (Linux, 13/12).
+                if entry.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000) {
+                    let mut target = String::new();
+                    entry.read_to_string(&mut target).map_err(|e| at(format!("{}: {e}", path.display())))?;
+                    write_symlink(&path, &raw, Path::new(target.trim()), to).map_err(at)?;
+                    continue;
+                }
                 write_entry(&mut entry, &path)?;
                 #[cfg(unix)]
                 if let Some(mode) = entry.unix_mode() {
@@ -984,20 +1019,30 @@ fn extract_tar<R: Read>(mut tar: tar::Archive<R>, to: &Path, strip: usize, prefi
             // Um atalho relativo que fica dentro da pasta (os do JDK e do Node no
             // Linux); no Windows, os pacotes não têm.
             let target = entry.link_name().map_err(|e| at(e.to_string()))?.map(|t| t.into_owned()).unwrap_or_default();
-            let inside = path.parent().map(|p| p.join(&target)).and_then(|p| normalize(&p)).is_some_and(|p| p.starts_with(to));
-            if !inside || target.is_absolute() {
-                return Err(at(format!("atalho para fora da pasta ({} → {})", raw.display(), target.display())));
-            }
-            #[cfg(unix)]
-            {
-                if let Some(parent) = path.parent() {
-                    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-                }
-                let _ = std::fs::remove_file(&path);
-                std::os::unix::fs::symlink(&target, &path).map_err(|e| format!("{}: {e}", path.display()))?;
-            }
+            write_symlink(&path, &raw, &target, to).map_err(at)?;
         }
     }
+    Ok(())
+}
+
+/// Um atalho do pacote (`clang` → `clang-18`, no zip do NDK): o alvo tem de ficar dentro da
+/// pasta extraída. No Windows não há como criá-lo sem privilégio, e os pacotes de lá trazem os
+/// arquivos de verdade.
+fn write_symlink(path: &Path, raw: &Path, target: &Path, to: &Path) -> Result<(), String> {
+    let inside = path.parent().map(|p| p.join(target)).and_then(|p| normalize(&p)).is_some_and(|p| p.starts_with(to));
+    if !inside || target.is_absolute() {
+        return Err(format!("atalho para fora da pasta ({} → {})", raw.display(), target.display()));
+    }
+    #[cfg(unix)]
+    {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        let _ = std::fs::remove_file(path);
+        std::os::unix::fs::symlink(target, path).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    #[cfg(not(unix))]
+    let _ = path;
     Ok(())
 }
 

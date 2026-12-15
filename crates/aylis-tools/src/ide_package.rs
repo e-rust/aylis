@@ -13,6 +13,8 @@
 //!
 //! O executável vem de fora (compilado no próprio sistema: no Linux, pelo WSL ou um Docker; no
 //! macOS, num Mac): `aylis-tool ide-package --target linux|macos --binary aylis-ide --out pasta`.
+//! Compilado nesta máquina, o executável pede a glibc dela: `--allow-newer-glibc` troca o erro
+//! do mínimo de 2.35 por um aviso (o pacote é para esta máquina, não para distribuir).
 
 use std::path::{Path, PathBuf};
 
@@ -200,10 +202,34 @@ fn copy_sdk(root: &Path, to: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// O veredito da glibc de um executável: `Ok(None)` quando cabe na mínima; `Ok(Some(aviso))`
+/// quando passa dela e o pacote é desta máquina (`allow_newer_glibc`); `Err` quando passa e o
+/// pacote é para distribuir (o caso da publicação, que tem de abrir nas distribuições antigas).
+fn glibc_verdict(problem: Option<String>, allow_newer_glibc: bool) -> Result<Option<String>, String> {
+    match (problem, allow_newer_glibc) {
+        (None, _) => Ok(None),
+        (Some(problem), true) => Ok(Some(problem)),
+        (Some(problem), false) => Err(format!("{problem}\nPara instalar nesta máquina, rode de novo com --allow-newer-glibc")),
+    }
+}
+
+/// A glibc que o executável pede: erro quando passa a mínima do Aylis (a de quem publica) e só
+/// aviso quando o pacote é desta máquina: a IDE compilada pelo próprio usuário no Debian 13, no
+/// Ubuntu 24.04 ou no Fedora 41+ é ligada na glibc deles e abre neles.
+fn check_glibc(name: &str, bytes: &[u8], allow_newer_glibc: bool) -> Result<(), String> {
+    let problem = crate::glibc::check_if_elf(name, bytes).err();
+    if let Some(problem) = glibc_verdict(problem, allow_newer_glibc)? {
+        eprintln!("aviso: {problem} (seguindo: o pacote é para esta máquina)");
+    }
+    Ok(())
+}
+
 /// Monta a IDE para `target` (`linux` ou `macos`) com o executável `binary` em `out`.
 /// `sdk`: o repositório do Aylis, para o Linux levar os outros executáveis (os que estão ao
-/// lado de `binary`) e a pasta `aylis/`. Devolve a pasta (Linux) ou o `.app` (macOS).
-pub fn package(target: &str, binary: &Path, logo_ico: &Path, out: &Path, version: &str, sdk: Option<&Path>) -> Result<PathBuf, String> {
+/// lado de `binary`) e a pasta `aylis/`. `allow_newer_glibc`: aceita um executável ligado numa
+/// glibc mais nova que a mínima (a IDE desta máquina). Devolve a pasta (Linux) ou o `.app`
+/// (macOS).
+pub fn package(target: &str, binary: &Path, logo_ico: &Path, out: &Path, version: &str, sdk: Option<&Path>, allow_newer_glibc: bool) -> Result<PathBuf, String> {
     let exe = std::fs::read(binary).map_err(|e| format!("{}: {e}", binary.display()))?;
     let logo = crate::icons::from_ico(&std::fs::read(logo_ico).map_err(|e| format!("{}: {e}", logo_ico.display()))?)?;
     let type_image = |ext: &str, size: u32| crate::icons::file_type_image(&logo, ext, size).expect("tipo do Aylis");
@@ -213,7 +239,7 @@ pub fn package(target: &str, binary: &Path, logo_ico: &Path, out: &Path, version
             let _ = std::fs::remove_dir_all(&root);
             // Nenhum executável pedindo glibc mais nova que a mínima: os da 0.9.1, ligados na
             // 2.43 do WSL, nem abriam no Mint 22 (22/11).
-            crate::glibc::check_if_elf("aylis-ide", &exe)?;
+            check_glibc("aylis-ide", &exe, allow_newer_glibc)?;
             write(&root.join("bin/aylis-ide"), &exe)?;
             if let Some(sdk) = sdk {
                 // Os outros executáveis compilados com ela (o `aylis-host` roda as outras
@@ -223,7 +249,7 @@ pub fn package(target: &str, binary: &Path, logo_ico: &Path, out: &Path, version
                     let other = dir.join(name);
                     if other.is_file() {
                         let bytes = std::fs::read(&other).map_err(|e| format!("{}: {e}", other.display()))?;
-                        crate::glibc::check_if_elf(name, &bytes)?;
+                        check_glibc(name, &bytes, allow_newer_glibc)?;
                         write(&root.join("bin").join(name), &bytes)?;
                     }
                 }
@@ -517,6 +543,21 @@ pub fn linux_rpm(pkg: &Path, out: &Path, version: &str) -> Result<PathBuf, Strin
 mod tests {
     use super::*;
 
+    /// A glibc acima da mínima: recusa para distribuir e só avisa quando o pacote é desta
+    /// máquina (`--allow-newer-glibc`) — a IDE compilada no Debian 13 pede a 2.39.
+    #[test]
+    fn the_newer_glibc_only_stops_the_package_that_is_to_be_distributed() {
+        let newer = Some("aylis-ide pede a glibc 2.39 (o mínimo do Aylis é a 2.35)".to_string());
+        let error = glibc_verdict(newer.clone(), false).unwrap_err();
+        assert!(error.contains("--allow-newer-glibc"), "o erro diz como instalar nesta máquina: {error}");
+        assert_eq!(glibc_verdict(newer.clone(), true), Ok(newer));
+        // Dentro da mínima (ou sem ELF): passa calado nas duas.
+        assert_eq!(glibc_verdict(None, false), Ok(None));
+        assert_eq!(glibc_verdict(None, true), Ok(None));
+        // Um executável que não é ELF não tem o que conferir.
+        assert!(check_glibc("texto", b"nao sou um ELF", false).is_ok());
+    }
+
     /// O `.spec` do `.rpm`: as dependências com os nomes do Fedora, a versão sem hífen, os
     /// arquivos nos mesmos lugares do `.deb` (21/11).
     #[test]
@@ -548,14 +589,14 @@ mod tests {
         let out = std::env::temp_dir().join(format!("aylis_ide_package_{}", std::process::id()));
         let fake = out.join("aylis-ide-bin");
         write(&fake, b"exe").unwrap();
-        let linux = package("linux", &fake, &logo, &out, "1.0.0", None).unwrap();
+        let linux = package("linux", &fake, &logo, &out, "1.0.0", None, false).unwrap();
         assert!(linux.join("share/icons/hicolor/256x256/mimetypes/application-x-aylis-aylisproj.png").is_file());
         assert!(linux.join("instalar.sh").is_file() && linux.join("bin/aylis-ide").is_file());
-        let app = package("macos", &fake, &logo, &out, "1.0.0", None).unwrap();
+        let app = package("macos", &fake, &logo, &out, "1.0.0", None, false).unwrap();
         let icns = std::fs::read(app.join("Contents/Resources/aylisrec.icns")).unwrap();
         assert_eq!(&icns[..4], b"icns");
         assert_eq!(u32::from_be_bytes(icns[4..8].try_into().unwrap()) as usize, icns.len());
-        assert!(package("windows", &fake, &logo, &out, "1.0.0", None).is_err());
+        assert!(package("windows", &fake, &logo, &out, "1.0.0", None, false).is_err());
         let _ = std::fs::remove_dir_all(&out);
     }
     /// O `.deb`: o envelope `ar` com os três membros na ordem, o `control` com a versão do
@@ -568,7 +609,7 @@ mod tests {
         let out = std::env::temp_dir().join(format!("aylis_ide_deb_{}", std::process::id()));
         let fake = out.join("aylis-ide");
         write(&fake, b"ELF").unwrap();
-        let pkg = package("linux", &fake, &logo, &out.join("pkg"), "0.9.0-beta.2", None).unwrap();
+        let pkg = package("linux", &fake, &logo, &out.join("pkg"), "0.9.0-beta.2", None, false).unwrap();
         let deb = linux_deb(&pkg, &out, "0.9.0-beta.2").unwrap();
         assert!(deb.ends_with("aylis-ide_0.9.0~beta.2_amd64.deb"), "{}", deb.display());
         let bytes = std::fs::read(&deb).unwrap();

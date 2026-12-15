@@ -571,16 +571,20 @@ fn main() -> ExitCode {
             Ok(())
         }),
         // A IDE empacotada para Linux ou macOS, com os tipos de arquivo do aylis:
-        // aylis-tool ide-package --target linux|macos --binary aylis-ide [--out dist] [--deb]
+        // aylis-tool ide-package --target linux|macos --binary aylis-ide [--out dist] [--deb] [--rpm]
+        // [--allow-newer-glibc]
         Some("ide-package") => (|| -> Result<(), String> {
             let target = value_of(&args, "--target").ok_or("informe --target linux ou macos")?;
             let binary = PathBuf::from(value_of(&args, "--binary").ok_or("informe --binary (a IDE compilada no sistema de destino)")?);
             let out = PathBuf::from(value_of(&args, "--out").unwrap_or_else(|| "dist".into()));
+            // Para instalar nesta máquina: a IDE compilada aqui pede a glibc daqui (o padrão
+            // continua o da publicação, que tem de abrir nas distribuições mais antigas).
+            let allow_newer_glibc = args.iter().any(|a| a == "--allow-newer-glibc");
             let logo = PathBuf::from(aylis_project::codegen::aylis_root()).join("crates/aylis-ide/resources/aylis-ide.ico");
             // Do repositório do Aylis: o pacote do Linux leva a pasta `aylis/` e os outros executáveis.
             let root = PathBuf::from(aylis_project::codegen::aylis_root());
             let sdk = root.join("crates").is_dir().then_some(root.as_path());
-            let made = aylis_tools::ide_package::package(&target, &binary, &logo, &out, env!("CARGO_PKG_VERSION"), sdk)?;
+            let made = aylis_tools::ide_package::package(&target, &binary, &logo, &out, env!("CARGO_PKG_VERSION"), sdk, allow_newer_glibc)?;
             println!("pronto: {}", made.display());
             // `--deb`: também o pacote do Debian e do Ubuntu, que instala as dependências pelo apt.
             if target == "linux" && args.iter().any(|a| a == "--deb") {
@@ -733,7 +737,7 @@ fn main() -> ExitCode {
             println!("pronto: {}", published.main.display());
             Ok(())
         }),
-        _ => Err("uso: aylis-tool check [<projeto.aylisproj> [--web]] | build <projeto.aylisproj> [--target t] [--release] [--no-generate] [--no-compile] [--json] | run <projeto.aylisproj> [--target t] [--device] [--serial s] [--coverage] | publish <projeto.aylisproj> [--target desktop|linux|windows-arm64|android|web|ios] [--out pasta] [--aab] [--installer] [--no-sign] [--abis a,b] [--device] | ci-ios <projeto.aylisproj> [--signed] | debug-android <projeto.aylisproj> [--serial s] [--lldb] | android-wifi [--serial s] | debug-agent [--listen endereço] [--dir pasta] | agent-run <projeto.aylisproj> --agent código | agent-dap --agent código --project <projeto.aylisproj> -- adaptador... | keystore <arquivo> [--alias a] [--name n] | clean [--days 7] | installer-ide [--out pasta] [--skip-build] | ide-package --target linux|macos --binary aylis-ide [--out pasta] [--deb] | new <pasta> <nome> [linguagem] [--kind tipo] | load-library <biblioteca> [função] | generate <projeto.aylisproj> | script <projeto.aylisproj> <roteiro.json> | translations | resources | emoji <pasta> | bench <saída.json> | test-docs | bench-frames [--cameras 1,4,9,16,36] [--frames 600] [--width 1920 --height 1080] [--json saída.json] | skia-android [--libclang pasta] [--ninja ninja.exe] [--work pasta] | fpc-package --installer fpc-3.2.2.win32.and.win64.exe --innoextract innoextract.exe | docs".into()),
+        _ => Err("uso: aylis-tool check [<projeto.aylisproj> [--web]] | build <projeto.aylisproj> [--target t] [--release] [--no-generate] [--no-compile] [--json] | run <projeto.aylisproj> [--target t] [--device] [--serial s] [--coverage] | publish <projeto.aylisproj> [--target desktop|linux|windows-arm64|android|web|ios] [--out pasta] [--aab] [--installer] [--no-sign] [--abis a,b] [--device] | ci-ios <projeto.aylisproj> [--signed] | debug-android <projeto.aylisproj> [--serial s] [--lldb] | android-wifi [--serial s] | debug-agent [--listen endereço] [--dir pasta] | agent-run <projeto.aylisproj> --agent código | agent-dap --agent código --project <projeto.aylisproj> -- adaptador... | keystore <arquivo> [--alias a] [--name n] | clean [--days 7] | installer-ide [--out pasta] [--skip-build] | ide-package --target linux|macos --binary aylis-ide [--out pasta] [--deb] [--rpm] [--allow-newer-glibc] | new <pasta> <nome> [linguagem] [--kind tipo] | load-library <biblioteca> [função] | generate <projeto.aylisproj> | script <projeto.aylisproj> <roteiro.json> | translations | resources | emoji <pasta> | bench <saída.json> | test-docs | bench-frames [--cameras 1,4,9,16,36] [--frames 600] [--width 1920 --height 1080] [--json saída.json] | skia-android [--libclang pasta] [--ninja ninja.exe] [--work pasta] | fpc-package --installer fpc-3.2.2.win32.and.win64.exe --innoextract innoextract.exe | docs".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

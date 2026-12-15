@@ -760,6 +760,9 @@ mod tests {
     /// em 25/11), na ordem que fecha a corrida com o Claude religando a ponte: o novo extraído
     /// como `.novo`, a hora guardada, a troca pelo nome e só então o encerramento do que abriu
     /// antes da hora.
+    ///
+    /// Só no Windows: o script é o do NSIS e os nomes têm o `.exe`.
+    #[cfg(windows)]
     #[test]
     fn the_old_processes_are_stopped_after_the_swap_without_a_reboot() {
         let script = generated_script();
@@ -779,6 +782,10 @@ mod tests {
     }
 
     /// Só os executáveis do Aylis na pasta exata da instalação (com os nomes da troca).
+    ///
+    /// Só no Windows: os caminhos são os de lá (`C:\...`, `\\?\...`) e a comparação ignora a
+    /// caixa, o que no Unix não vale (a pasta e o nome são outros arquivos).
+    #[cfg(windows)]
     #[test]
     fn only_the_installed_binaries_are_stopped() {
         let dir = Path::new(r"C:\Users\x\AppData\Local\Programs\aylis");
@@ -790,6 +797,11 @@ mod tests {
             assert!(!is_installed(&dir.join(name), dir), "{name}");
         }
         assert!(!is_installed(&dir.join("sub").join("aylis-ide.exe"), dir), "fora da pasta exata");
+    }
+
+    /// A hora do Windows (FILETIME, em 100 ns desde 1601) vira a do Unix (segundos desde 1970).
+    #[test]
+    fn the_filetime_becomes_unix_time() {
         // 01/01/2026 00:00 UTC.
         assert_eq!(filetime_to_unix(134_116_992_000_000_000), 1_767_225_600);
     }
