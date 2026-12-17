@@ -1,0 +1,190 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "DataModule",
+    "name": "dmAnexos",
+    "children": [
+      {
+        "class": "ApiModule",
+        "name": "modAnexos",
+        "title": "Anexos",
+        "path": "/anexos",
+        "description": "Os arquivos guardados",
+        "children": [
+          {
+            "class": "ApiRoute",
+            "name": "rotEnviar",
+            "method": "post",
+            "permission": "anexos.enviar",
+            "handler": "enviar",
+            "summary": "Guarda um arquivo (o corpo do pedido)",
+            "description": "Manda o arquivo como corpo do pedido, aos pedaços: ele não passa inteiro pela memória.",
+            "replies": [
+              {
+                "status": 201,
+                "description": "Guardado",
+                "example": "{\"id\": \"01J9Z6\", \"name\": \"nota.pdf\", \"size\": 48213, \"sha256\": \"9f86d081...\", \"owner\": \"admin\", \"sent_at\": 1797428710000}"
+              }
+            ],
+            "params": [
+              {
+                "name": "name",
+                "place": "query",
+                "required": true,
+                "min": "1",
+                "max": "255",
+                "description": "O nome do arquivo"
+              }
+            ],
+            "stream_body": true,
+            "max_body": 10737418240
+          },
+          {
+            "class": "ApiRoute",
+            "name": "rotListar",
+            "permission": "anexos.ler",
+            "handler": "listar",
+            "summary": "Os anexos, do mais novo ao mais antigo",
+            "description": "Uma página por vez. Para a seguinte, mande no `before` o `next` desta.",
+            "replies": [
+              {
+                "status": 200,
+                "description": "Uma página",
+                "example": "{\"items\": [{\"id\": \"01J9Z6\", \"name\": \"nota.pdf\", \"size\": 48213, \"sha256\": \"9f86d081...\", \"owner\": \"admin\", \"sent_at\": 1797428710000}], \"next\": \"01J9Y2\"}"
+              }
+            ],
+            "params": [
+              {
+                "name": "search",
+                "max": "255",
+                "description": "Um pedaço do nome"
+              },
+              {
+                "name": "before",
+                "description": "O `next` da página anterior"
+              },
+              {
+                "name": "limit",
+                "kind": "integer",
+                "default": "50",
+                "min": "1",
+                "max": "200"
+              }
+            ],
+            "cache_time": 30000,
+            "cache_by": "everyone",
+            "cache_names": "anexos"
+          },
+          {
+            "class": "ApiRoute",
+            "name": "rotConsultar",
+            "path": "/{id}",
+            "permission": "anexos.ler",
+            "handler": "consultar",
+            "summary": "Os dados de um anexo",
+            "replies": [
+              {
+                "status": 200,
+                "description": "Os dados do anexo",
+                "example": "{\"id\": \"01J9Z6\", \"name\": \"nota.pdf\", \"size\": 48213, \"sha256\": \"9f86d081...\", \"owner\": \"admin\", \"sent_at\": 1797428710000}"
+              },
+              {
+                "status": 404,
+                "description": "O anexo não existe"
+              }
+            ],
+            "params": [
+              {
+                "name": "id",
+                "description": "O código que o envio devolveu"
+              }
+            ]
+          },
+          {
+            "class": "ApiRoute",
+            "name": "rotBaixar",
+            "path": "/{id}/conteudo",
+            "permission": "anexos.ler",
+            "handler": "baixar",
+            "summary": "O arquivo; continua um download interrompido",
+            "description": "Aceita o cabeçalho Range, para continuar de onde parou.",
+            "replies": [
+              {
+                "status": 200,
+                "description": "O arquivo"
+              },
+              {
+                "status": 206,
+                "description": "Um pedaço dele"
+              },
+              {
+                "status": 404,
+                "description": "O anexo não existe"
+              }
+            ],
+            "params": [
+              {
+                "name": "id",
+                "description": "O código que o envio devolveu"
+              }
+            ]
+          },
+          {
+            "class": "ApiRoute",
+            "name": "rotExcluir",
+            "method": "delete",
+            "path": "/{id}",
+            "handler": "excluir",
+            "summary": "Apaga um anexo seu (ou qualquer um, com anexos.administrar)",
+            "replies": [
+              {
+                "status": 204,
+                "description": "Apagado"
+              },
+              {
+                "status": 403,
+                "description": "O anexo é de outra pessoa"
+              },
+              {
+                "status": 404,
+                "description": "O anexo não existe"
+              }
+            ],
+            "params": [
+              {
+                "name": "id",
+                "description": "O código que o envio devolveu"
+              }
+            ]
+          },
+          {
+            "class": "ApiRoute",
+            "name": "rotAvisos",
+            "kind": "events",
+            "path": "/avisos",
+            "permission": "anexos.ler",
+            "handler": "acompanhar",
+            "summary": "Avisa, na hora, os anexos enviados e apagados",
+            "description": "Os eventos são `enviado`, com os dados do anexo, e `apagado`, com o código dele."
+          },
+          {
+            "class": "ApiRoute",
+            "name": "rotConversar",
+            "kind": "websocket",
+            "path": "/{id}/conversa",
+            "permission": "anexos.ler",
+            "handler": "conversar",
+            "summary": "A conversa sobre um anexo, ao vivo",
+            "description": "Mande um texto: ele chega a todos que estão na conversa, com o nome de quem escreveu.",
+            "params": [
+              {
+                "name": "id",
+                "description": "O código que o envio devolveu"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

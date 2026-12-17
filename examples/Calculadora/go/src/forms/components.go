@@ -36,8 +36,12 @@ func asText(v any) string {
 	if t, ok := v.(string); ok {
 		return t
 	}
-	if v == nil {
+	switch v.(type) {
+	case nil:
 		return ""
+	case map[string]any, []any:
+		b, _ := json.Marshal(v)
+		return string(b)
 	}
 	return fmt.Sprint(v)
 }
@@ -2261,6 +2265,18 @@ func (c aylisButton) SetTranslateX(v float64) { c.Set("translate_x", v) }
 func (c aylisButton) TranslateY() float64 { return asNumber(c.Get("translate_y")) }
 func (c aylisButton) SetTranslateY(v float64) { c.Set("translate_y", v) }
 
+func (c aylisButton) ZoomX() float64 { return asNumber(c.Get("zoom_x")) }
+func (c aylisButton) SetZoomX(v float64) { c.Set("zoom_x", v) }
+
+func (c aylisButton) ZoomY() float64 { return asNumber(c.Get("zoom_y")) }
+func (c aylisButton) SetZoomY(v float64) { c.Set("zoom_y", v) }
+
+func (c aylisButton) ZoomOriginX() float64 { return asNumber(c.Get("zoom_origin_x")) }
+func (c aylisButton) SetZoomOriginX(v float64) { c.Set("zoom_origin_x", v) }
+
+func (c aylisButton) ZoomOriginY() float64 { return asNumber(c.Get("zoom_origin_y")) }
+func (c aylisButton) SetZoomOriginY(v float64) { c.Set("zoom_origin_y", v) }
+
 func (c aylisButton) AspectRatio() float64 { return asNumber(c.Get("aspect_ratio")) }
 func (c aylisButton) SetAspectRatio(v float64) { c.Set("aspect_ratio", v) }
 
@@ -2381,6 +2397,12 @@ func (c aylisButton) SetOnLongPress(v string) { c.Set("on_long_press", v) }
 func (c aylisButton) OnPointerDown() string { return asText(c.Get("on_pointer_down")) }
 func (c aylisButton) SetOnPointerDown(v string) { c.Set("on_pointer_down", v) }
 
+func (c aylisButton) OnPointerDownOutside() string { return asText(c.Get("on_pointer_down_outside")) }
+func (c aylisButton) SetOnPointerDownOutside(v string) { c.Set("on_pointer_down_outside", v) }
+
+func (c aylisButton) OnChildPointerDown() string { return asText(c.Get("on_child_pointer_down")) }
+func (c aylisButton) SetOnChildPointerDown(v string) { c.Set("on_child_pointer_down", v) }
+
 func (c aylisButton) OnPointerUp() string { return asText(c.Get("on_pointer_up")) }
 func (c aylisButton) SetOnPointerUp(v string) { c.Set("on_pointer_up", v) }
 
@@ -2392,6 +2414,12 @@ func (c aylisButton) SetOnPointerEnter(v string) { c.Set("on_pointer_enter", v) 
 
 func (c aylisButton) OnPointerLeave() string { return asText(c.Get("on_pointer_leave")) }
 func (c aylisButton) SetOnPointerLeave(v string) { c.Set("on_pointer_leave", v) }
+
+func (c aylisButton) OnPointerEnterWithin() string { return asText(c.Get("on_pointer_enter_within")) }
+func (c aylisButton) SetOnPointerEnterWithin(v string) { c.Set("on_pointer_enter_within", v) }
+
+func (c aylisButton) OnPointerLeaveWithin() string { return asText(c.Get("on_pointer_leave_within")) }
+func (c aylisButton) SetOnPointerLeaveWithin(v string) { c.Set("on_pointer_leave_within", v) }
 
 func (c aylisButton) OnWheel() string { return asText(c.Get("on_wheel")) }
 func (c aylisButton) SetOnWheel(v string) { c.Set("on_wheel", v) }
@@ -2579,6 +2607,9 @@ func (c aylisForm) SetForceForeground(v bool) { c.Set("force_foreground", v) }
 func (c aylisForm) CloseAction() CloseAction { return CloseAction(asText(c.Get("close_action"))) }
 func (c aylisForm) SetCloseAction(v CloseAction) { c.Set("close_action", string(v)) }
 
+func (c aylisForm) CloseToTray() bool { return asBool(c.Get("close_to_tray")) }
+func (c aylisForm) SetCloseToTray(v bool) { c.Set("close_to_tray", v) }
+
 func (c aylisForm) FrameRate() float64 { return asNumber(c.Get("frame_rate")) }
 func (c aylisForm) SetFrameRate(v float64) { c.Set("frame_rate", v) }
 
@@ -2759,6 +2790,18 @@ func (c aylisForm) SetTranslateX(v float64) { c.Set("translate_x", v) }
 func (c aylisForm) TranslateY() float64 { return asNumber(c.Get("translate_y")) }
 func (c aylisForm) SetTranslateY(v float64) { c.Set("translate_y", v) }
 
+func (c aylisForm) ZoomX() float64 { return asNumber(c.Get("zoom_x")) }
+func (c aylisForm) SetZoomX(v float64) { c.Set("zoom_x", v) }
+
+func (c aylisForm) ZoomY() float64 { return asNumber(c.Get("zoom_y")) }
+func (c aylisForm) SetZoomY(v float64) { c.Set("zoom_y", v) }
+
+func (c aylisForm) ZoomOriginX() float64 { return asNumber(c.Get("zoom_origin_x")) }
+func (c aylisForm) SetZoomOriginX(v float64) { c.Set("zoom_origin_x", v) }
+
+func (c aylisForm) ZoomOriginY() float64 { return asNumber(c.Get("zoom_origin_y")) }
+func (c aylisForm) SetZoomOriginY(v float64) { c.Set("zoom_origin_y", v) }
+
 func (c aylisForm) AspectRatio() float64 { return asNumber(c.Get("aspect_ratio")) }
 func (c aylisForm) SetAspectRatio(v float64) { c.Set("aspect_ratio", v) }
 
@@ -2879,6 +2922,12 @@ func (c aylisForm) SetOnLongPress(v string) { c.Set("on_long_press", v) }
 func (c aylisForm) OnPointerDown() string { return asText(c.Get("on_pointer_down")) }
 func (c aylisForm) SetOnPointerDown(v string) { c.Set("on_pointer_down", v) }
 
+func (c aylisForm) OnPointerDownOutside() string { return asText(c.Get("on_pointer_down_outside")) }
+func (c aylisForm) SetOnPointerDownOutside(v string) { c.Set("on_pointer_down_outside", v) }
+
+func (c aylisForm) OnChildPointerDown() string { return asText(c.Get("on_child_pointer_down")) }
+func (c aylisForm) SetOnChildPointerDown(v string) { c.Set("on_child_pointer_down", v) }
+
 func (c aylisForm) OnPointerUp() string { return asText(c.Get("on_pointer_up")) }
 func (c aylisForm) SetOnPointerUp(v string) { c.Set("on_pointer_up", v) }
 
@@ -2890,6 +2939,12 @@ func (c aylisForm) SetOnPointerEnter(v string) { c.Set("on_pointer_enter", v) }
 
 func (c aylisForm) OnPointerLeave() string { return asText(c.Get("on_pointer_leave")) }
 func (c aylisForm) SetOnPointerLeave(v string) { c.Set("on_pointer_leave", v) }
+
+func (c aylisForm) OnPointerEnterWithin() string { return asText(c.Get("on_pointer_enter_within")) }
+func (c aylisForm) SetOnPointerEnterWithin(v string) { c.Set("on_pointer_enter_within", v) }
+
+func (c aylisForm) OnPointerLeaveWithin() string { return asText(c.Get("on_pointer_leave_within")) }
+func (c aylisForm) SetOnPointerLeaveWithin(v string) { c.Set("on_pointer_leave_within", v) }
 
 func (c aylisForm) OnWheel() string { return asText(c.Get("on_wheel")) }
 func (c aylisForm) SetOnWheel(v string) { c.Set("on_wheel", v) }
@@ -3078,6 +3133,18 @@ func (c aylisGridLayout) SetTranslateX(v float64) { c.Set("translate_x", v) }
 func (c aylisGridLayout) TranslateY() float64 { return asNumber(c.Get("translate_y")) }
 func (c aylisGridLayout) SetTranslateY(v float64) { c.Set("translate_y", v) }
 
+func (c aylisGridLayout) ZoomX() float64 { return asNumber(c.Get("zoom_x")) }
+func (c aylisGridLayout) SetZoomX(v float64) { c.Set("zoom_x", v) }
+
+func (c aylisGridLayout) ZoomY() float64 { return asNumber(c.Get("zoom_y")) }
+func (c aylisGridLayout) SetZoomY(v float64) { c.Set("zoom_y", v) }
+
+func (c aylisGridLayout) ZoomOriginX() float64 { return asNumber(c.Get("zoom_origin_x")) }
+func (c aylisGridLayout) SetZoomOriginX(v float64) { c.Set("zoom_origin_x", v) }
+
+func (c aylisGridLayout) ZoomOriginY() float64 { return asNumber(c.Get("zoom_origin_y")) }
+func (c aylisGridLayout) SetZoomOriginY(v float64) { c.Set("zoom_origin_y", v) }
+
 func (c aylisGridLayout) AspectRatio() float64 { return asNumber(c.Get("aspect_ratio")) }
 func (c aylisGridLayout) SetAspectRatio(v float64) { c.Set("aspect_ratio", v) }
 
@@ -3198,6 +3265,12 @@ func (c aylisGridLayout) SetOnLongPress(v string) { c.Set("on_long_press", v) }
 func (c aylisGridLayout) OnPointerDown() string { return asText(c.Get("on_pointer_down")) }
 func (c aylisGridLayout) SetOnPointerDown(v string) { c.Set("on_pointer_down", v) }
 
+func (c aylisGridLayout) OnPointerDownOutside() string { return asText(c.Get("on_pointer_down_outside")) }
+func (c aylisGridLayout) SetOnPointerDownOutside(v string) { c.Set("on_pointer_down_outside", v) }
+
+func (c aylisGridLayout) OnChildPointerDown() string { return asText(c.Get("on_child_pointer_down")) }
+func (c aylisGridLayout) SetOnChildPointerDown(v string) { c.Set("on_child_pointer_down", v) }
+
 func (c aylisGridLayout) OnPointerUp() string { return asText(c.Get("on_pointer_up")) }
 func (c aylisGridLayout) SetOnPointerUp(v string) { c.Set("on_pointer_up", v) }
 
@@ -3209,6 +3282,12 @@ func (c aylisGridLayout) SetOnPointerEnter(v string) { c.Set("on_pointer_enter",
 
 func (c aylisGridLayout) OnPointerLeave() string { return asText(c.Get("on_pointer_leave")) }
 func (c aylisGridLayout) SetOnPointerLeave(v string) { c.Set("on_pointer_leave", v) }
+
+func (c aylisGridLayout) OnPointerEnterWithin() string { return asText(c.Get("on_pointer_enter_within")) }
+func (c aylisGridLayout) SetOnPointerEnterWithin(v string) { c.Set("on_pointer_enter_within", v) }
+
+func (c aylisGridLayout) OnPointerLeaveWithin() string { return asText(c.Get("on_pointer_leave_within")) }
+func (c aylisGridLayout) SetOnPointerLeaveWithin(v string) { c.Set("on_pointer_leave_within", v) }
 
 func (c aylisGridLayout) OnWheel() string { return asText(c.Get("on_wheel")) }
 func (c aylisGridLayout) SetOnWheel(v string) { c.Set("on_wheel", v) }
@@ -3314,6 +3393,9 @@ func (c aylisLabel) SetMaxLines(v int64) { c.Set("max_lines", v) }
 func (c aylisLabel) FocusControl() *aylis.Component { return c.GetRef("focus_control") }
 func (c aylisLabel) SetFocusControl(v aylis.Ref) { c.SetRef("focus_control", v) }
 
+func (c aylisLabel) ShowMnemonic() bool { return asBool(c.Get("show_mnemonic")) }
+func (c aylisLabel) SetShowMnemonic(v bool) { c.Set("show_mnemonic", v) }
+
 func (c aylisLabel) Left() float64 { return asNumber(c.Get("left")) }
 func (c aylisLabel) SetLeft(v float64) { c.Set("left", v) }
 
@@ -3418,6 +3500,18 @@ func (c aylisLabel) SetTranslateX(v float64) { c.Set("translate_x", v) }
 
 func (c aylisLabel) TranslateY() float64 { return asNumber(c.Get("translate_y")) }
 func (c aylisLabel) SetTranslateY(v float64) { c.Set("translate_y", v) }
+
+func (c aylisLabel) ZoomX() float64 { return asNumber(c.Get("zoom_x")) }
+func (c aylisLabel) SetZoomX(v float64) { c.Set("zoom_x", v) }
+
+func (c aylisLabel) ZoomY() float64 { return asNumber(c.Get("zoom_y")) }
+func (c aylisLabel) SetZoomY(v float64) { c.Set("zoom_y", v) }
+
+func (c aylisLabel) ZoomOriginX() float64 { return asNumber(c.Get("zoom_origin_x")) }
+func (c aylisLabel) SetZoomOriginX(v float64) { c.Set("zoom_origin_x", v) }
+
+func (c aylisLabel) ZoomOriginY() float64 { return asNumber(c.Get("zoom_origin_y")) }
+func (c aylisLabel) SetZoomOriginY(v float64) { c.Set("zoom_origin_y", v) }
 
 func (c aylisLabel) AspectRatio() float64 { return asNumber(c.Get("aspect_ratio")) }
 func (c aylisLabel) SetAspectRatio(v float64) { c.Set("aspect_ratio", v) }
@@ -3539,6 +3633,12 @@ func (c aylisLabel) SetOnLongPress(v string) { c.Set("on_long_press", v) }
 func (c aylisLabel) OnPointerDown() string { return asText(c.Get("on_pointer_down")) }
 func (c aylisLabel) SetOnPointerDown(v string) { c.Set("on_pointer_down", v) }
 
+func (c aylisLabel) OnPointerDownOutside() string { return asText(c.Get("on_pointer_down_outside")) }
+func (c aylisLabel) SetOnPointerDownOutside(v string) { c.Set("on_pointer_down_outside", v) }
+
+func (c aylisLabel) OnChildPointerDown() string { return asText(c.Get("on_child_pointer_down")) }
+func (c aylisLabel) SetOnChildPointerDown(v string) { c.Set("on_child_pointer_down", v) }
+
 func (c aylisLabel) OnPointerUp() string { return asText(c.Get("on_pointer_up")) }
 func (c aylisLabel) SetOnPointerUp(v string) { c.Set("on_pointer_up", v) }
 
@@ -3550,6 +3650,12 @@ func (c aylisLabel) SetOnPointerEnter(v string) { c.Set("on_pointer_enter", v) }
 
 func (c aylisLabel) OnPointerLeave() string { return asText(c.Get("on_pointer_leave")) }
 func (c aylisLabel) SetOnPointerLeave(v string) { c.Set("on_pointer_leave", v) }
+
+func (c aylisLabel) OnPointerEnterWithin() string { return asText(c.Get("on_pointer_enter_within")) }
+func (c aylisLabel) SetOnPointerEnterWithin(v string) { c.Set("on_pointer_enter_within", v) }
+
+func (c aylisLabel) OnPointerLeaveWithin() string { return asText(c.Get("on_pointer_leave_within")) }
+func (c aylisLabel) SetOnPointerLeaveWithin(v string) { c.Set("on_pointer_leave_within", v) }
 
 func (c aylisLabel) OnWheel() string { return asText(c.Get("on_wheel")) }
 func (c aylisLabel) SetOnWheel(v string) { c.Set("on_wheel", v) }
@@ -3726,6 +3832,18 @@ func (c aylisLayout) SetTranslateX(v float64) { c.Set("translate_x", v) }
 func (c aylisLayout) TranslateY() float64 { return asNumber(c.Get("translate_y")) }
 func (c aylisLayout) SetTranslateY(v float64) { c.Set("translate_y", v) }
 
+func (c aylisLayout) ZoomX() float64 { return asNumber(c.Get("zoom_x")) }
+func (c aylisLayout) SetZoomX(v float64) { c.Set("zoom_x", v) }
+
+func (c aylisLayout) ZoomY() float64 { return asNumber(c.Get("zoom_y")) }
+func (c aylisLayout) SetZoomY(v float64) { c.Set("zoom_y", v) }
+
+func (c aylisLayout) ZoomOriginX() float64 { return asNumber(c.Get("zoom_origin_x")) }
+func (c aylisLayout) SetZoomOriginX(v float64) { c.Set("zoom_origin_x", v) }
+
+func (c aylisLayout) ZoomOriginY() float64 { return asNumber(c.Get("zoom_origin_y")) }
+func (c aylisLayout) SetZoomOriginY(v float64) { c.Set("zoom_origin_y", v) }
+
 func (c aylisLayout) AspectRatio() float64 { return asNumber(c.Get("aspect_ratio")) }
 func (c aylisLayout) SetAspectRatio(v float64) { c.Set("aspect_ratio", v) }
 
@@ -3843,6 +3961,12 @@ func (c aylisLayout) SetOnLongPress(v string) { c.Set("on_long_press", v) }
 func (c aylisLayout) OnPointerDown() string { return asText(c.Get("on_pointer_down")) }
 func (c aylisLayout) SetOnPointerDown(v string) { c.Set("on_pointer_down", v) }
 
+func (c aylisLayout) OnPointerDownOutside() string { return asText(c.Get("on_pointer_down_outside")) }
+func (c aylisLayout) SetOnPointerDownOutside(v string) { c.Set("on_pointer_down_outside", v) }
+
+func (c aylisLayout) OnChildPointerDown() string { return asText(c.Get("on_child_pointer_down")) }
+func (c aylisLayout) SetOnChildPointerDown(v string) { c.Set("on_child_pointer_down", v) }
+
 func (c aylisLayout) OnPointerUp() string { return asText(c.Get("on_pointer_up")) }
 func (c aylisLayout) SetOnPointerUp(v string) { c.Set("on_pointer_up", v) }
 
@@ -3854,6 +3978,12 @@ func (c aylisLayout) SetOnPointerEnter(v string) { c.Set("on_pointer_enter", v) 
 
 func (c aylisLayout) OnPointerLeave() string { return asText(c.Get("on_pointer_leave")) }
 func (c aylisLayout) SetOnPointerLeave(v string) { c.Set("on_pointer_leave", v) }
+
+func (c aylisLayout) OnPointerEnterWithin() string { return asText(c.Get("on_pointer_enter_within")) }
+func (c aylisLayout) SetOnPointerEnterWithin(v string) { c.Set("on_pointer_enter_within", v) }
+
+func (c aylisLayout) OnPointerLeaveWithin() string { return asText(c.Get("on_pointer_leave_within")) }
+func (c aylisLayout) SetOnPointerLeaveWithin(v string) { c.Set("on_pointer_leave_within", v) }
 
 func (c aylisLayout) OnWheel() string { return asText(c.Get("on_wheel")) }
 func (c aylisLayout) SetOnWheel(v string) { c.Set("on_wheel", v) }
@@ -4028,6 +4158,18 @@ func (c aylisListView) SetTranslateX(v float64) { c.Set("translate_x", v) }
 func (c aylisListView) TranslateY() float64 { return asNumber(c.Get("translate_y")) }
 func (c aylisListView) SetTranslateY(v float64) { c.Set("translate_y", v) }
 
+func (c aylisListView) ZoomX() float64 { return asNumber(c.Get("zoom_x")) }
+func (c aylisListView) SetZoomX(v float64) { c.Set("zoom_x", v) }
+
+func (c aylisListView) ZoomY() float64 { return asNumber(c.Get("zoom_y")) }
+func (c aylisListView) SetZoomY(v float64) { c.Set("zoom_y", v) }
+
+func (c aylisListView) ZoomOriginX() float64 { return asNumber(c.Get("zoom_origin_x")) }
+func (c aylisListView) SetZoomOriginX(v float64) { c.Set("zoom_origin_x", v) }
+
+func (c aylisListView) ZoomOriginY() float64 { return asNumber(c.Get("zoom_origin_y")) }
+func (c aylisListView) SetZoomOriginY(v float64) { c.Set("zoom_origin_y", v) }
+
 func (c aylisListView) AspectRatio() float64 { return asNumber(c.Get("aspect_ratio")) }
 func (c aylisListView) SetAspectRatio(v float64) { c.Set("aspect_ratio", v) }
 
@@ -4148,6 +4290,12 @@ func (c aylisListView) SetOnLongPress(v string) { c.Set("on_long_press", v) }
 func (c aylisListView) OnPointerDown() string { return asText(c.Get("on_pointer_down")) }
 func (c aylisListView) SetOnPointerDown(v string) { c.Set("on_pointer_down", v) }
 
+func (c aylisListView) OnPointerDownOutside() string { return asText(c.Get("on_pointer_down_outside")) }
+func (c aylisListView) SetOnPointerDownOutside(v string) { c.Set("on_pointer_down_outside", v) }
+
+func (c aylisListView) OnChildPointerDown() string { return asText(c.Get("on_child_pointer_down")) }
+func (c aylisListView) SetOnChildPointerDown(v string) { c.Set("on_child_pointer_down", v) }
+
 func (c aylisListView) OnPointerUp() string { return asText(c.Get("on_pointer_up")) }
 func (c aylisListView) SetOnPointerUp(v string) { c.Set("on_pointer_up", v) }
 
@@ -4159,6 +4307,12 @@ func (c aylisListView) SetOnPointerEnter(v string) { c.Set("on_pointer_enter", v
 
 func (c aylisListView) OnPointerLeave() string { return asText(c.Get("on_pointer_leave")) }
 func (c aylisListView) SetOnPointerLeave(v string) { c.Set("on_pointer_leave", v) }
+
+func (c aylisListView) OnPointerEnterWithin() string { return asText(c.Get("on_pointer_enter_within")) }
+func (c aylisListView) SetOnPointerEnterWithin(v string) { c.Set("on_pointer_enter_within", v) }
+
+func (c aylisListView) OnPointerLeaveWithin() string { return asText(c.Get("on_pointer_leave_within")) }
+func (c aylisListView) SetOnPointerLeaveWithin(v string) { c.Set("on_pointer_leave_within", v) }
 
 func (c aylisListView) OnWheel() string { return asText(c.Get("on_wheel")) }
 func (c aylisListView) SetOnWheel(v string) { c.Set("on_wheel", v) }
@@ -4376,6 +4530,18 @@ func (c aylisPanel) SetTranslateX(v float64) { c.Set("translate_x", v) }
 func (c aylisPanel) TranslateY() float64 { return asNumber(c.Get("translate_y")) }
 func (c aylisPanel) SetTranslateY(v float64) { c.Set("translate_y", v) }
 
+func (c aylisPanel) ZoomX() float64 { return asNumber(c.Get("zoom_x")) }
+func (c aylisPanel) SetZoomX(v float64) { c.Set("zoom_x", v) }
+
+func (c aylisPanel) ZoomY() float64 { return asNumber(c.Get("zoom_y")) }
+func (c aylisPanel) SetZoomY(v float64) { c.Set("zoom_y", v) }
+
+func (c aylisPanel) ZoomOriginX() float64 { return asNumber(c.Get("zoom_origin_x")) }
+func (c aylisPanel) SetZoomOriginX(v float64) { c.Set("zoom_origin_x", v) }
+
+func (c aylisPanel) ZoomOriginY() float64 { return asNumber(c.Get("zoom_origin_y")) }
+func (c aylisPanel) SetZoomOriginY(v float64) { c.Set("zoom_origin_y", v) }
+
 func (c aylisPanel) AspectRatio() float64 { return asNumber(c.Get("aspect_ratio")) }
 func (c aylisPanel) SetAspectRatio(v float64) { c.Set("aspect_ratio", v) }
 
@@ -4493,6 +4659,12 @@ func (c aylisPanel) SetOnLongPress(v string) { c.Set("on_long_press", v) }
 func (c aylisPanel) OnPointerDown() string { return asText(c.Get("on_pointer_down")) }
 func (c aylisPanel) SetOnPointerDown(v string) { c.Set("on_pointer_down", v) }
 
+func (c aylisPanel) OnPointerDownOutside() string { return asText(c.Get("on_pointer_down_outside")) }
+func (c aylisPanel) SetOnPointerDownOutside(v string) { c.Set("on_pointer_down_outside", v) }
+
+func (c aylisPanel) OnChildPointerDown() string { return asText(c.Get("on_child_pointer_down")) }
+func (c aylisPanel) SetOnChildPointerDown(v string) { c.Set("on_child_pointer_down", v) }
+
 func (c aylisPanel) OnPointerUp() string { return asText(c.Get("on_pointer_up")) }
 func (c aylisPanel) SetOnPointerUp(v string) { c.Set("on_pointer_up", v) }
 
@@ -4504,6 +4676,12 @@ func (c aylisPanel) SetOnPointerEnter(v string) { c.Set("on_pointer_enter", v) }
 
 func (c aylisPanel) OnPointerLeave() string { return asText(c.Get("on_pointer_leave")) }
 func (c aylisPanel) SetOnPointerLeave(v string) { c.Set("on_pointer_leave", v) }
+
+func (c aylisPanel) OnPointerEnterWithin() string { return asText(c.Get("on_pointer_enter_within")) }
+func (c aylisPanel) SetOnPointerEnterWithin(v string) { c.Set("on_pointer_enter_within", v) }
+
+func (c aylisPanel) OnPointerLeaveWithin() string { return asText(c.Get("on_pointer_leave_within")) }
+func (c aylisPanel) SetOnPointerLeaveWithin(v string) { c.Set("on_pointer_leave_within", v) }
 
 func (c aylisPanel) OnWheel() string { return asText(c.Get("on_wheel")) }
 func (c aylisPanel) SetOnWheel(v string) { c.Set("on_wheel", v) }
@@ -4681,6 +4859,18 @@ func (c aylisTabControl) SetTranslateX(v float64) { c.Set("translate_x", v) }
 func (c aylisTabControl) TranslateY() float64 { return asNumber(c.Get("translate_y")) }
 func (c aylisTabControl) SetTranslateY(v float64) { c.Set("translate_y", v) }
 
+func (c aylisTabControl) ZoomX() float64 { return asNumber(c.Get("zoom_x")) }
+func (c aylisTabControl) SetZoomX(v float64) { c.Set("zoom_x", v) }
+
+func (c aylisTabControl) ZoomY() float64 { return asNumber(c.Get("zoom_y")) }
+func (c aylisTabControl) SetZoomY(v float64) { c.Set("zoom_y", v) }
+
+func (c aylisTabControl) ZoomOriginX() float64 { return asNumber(c.Get("zoom_origin_x")) }
+func (c aylisTabControl) SetZoomOriginX(v float64) { c.Set("zoom_origin_x", v) }
+
+func (c aylisTabControl) ZoomOriginY() float64 { return asNumber(c.Get("zoom_origin_y")) }
+func (c aylisTabControl) SetZoomOriginY(v float64) { c.Set("zoom_origin_y", v) }
+
 func (c aylisTabControl) AspectRatio() float64 { return asNumber(c.Get("aspect_ratio")) }
 func (c aylisTabControl) SetAspectRatio(v float64) { c.Set("aspect_ratio", v) }
 
@@ -4801,6 +4991,12 @@ func (c aylisTabControl) SetOnLongPress(v string) { c.Set("on_long_press", v) }
 func (c aylisTabControl) OnPointerDown() string { return asText(c.Get("on_pointer_down")) }
 func (c aylisTabControl) SetOnPointerDown(v string) { c.Set("on_pointer_down", v) }
 
+func (c aylisTabControl) OnPointerDownOutside() string { return asText(c.Get("on_pointer_down_outside")) }
+func (c aylisTabControl) SetOnPointerDownOutside(v string) { c.Set("on_pointer_down_outside", v) }
+
+func (c aylisTabControl) OnChildPointerDown() string { return asText(c.Get("on_child_pointer_down")) }
+func (c aylisTabControl) SetOnChildPointerDown(v string) { c.Set("on_child_pointer_down", v) }
+
 func (c aylisTabControl) OnPointerUp() string { return asText(c.Get("on_pointer_up")) }
 func (c aylisTabControl) SetOnPointerUp(v string) { c.Set("on_pointer_up", v) }
 
@@ -4812,6 +5008,12 @@ func (c aylisTabControl) SetOnPointerEnter(v string) { c.Set("on_pointer_enter",
 
 func (c aylisTabControl) OnPointerLeave() string { return asText(c.Get("on_pointer_leave")) }
 func (c aylisTabControl) SetOnPointerLeave(v string) { c.Set("on_pointer_leave", v) }
+
+func (c aylisTabControl) OnPointerEnterWithin() string { return asText(c.Get("on_pointer_enter_within")) }
+func (c aylisTabControl) SetOnPointerEnterWithin(v string) { c.Set("on_pointer_enter_within", v) }
+
+func (c aylisTabControl) OnPointerLeaveWithin() string { return asText(c.Get("on_pointer_leave_within")) }
+func (c aylisTabControl) SetOnPointerLeaveWithin(v string) { c.Set("on_pointer_leave_within", v) }
 
 func (c aylisTabControl) OnWheel() string { return asText(c.Get("on_wheel")) }
 func (c aylisTabControl) SetOnWheel(v string) { c.Set("on_wheel", v) }
@@ -4978,6 +5180,18 @@ func (c aylisTabItem) SetTranslateX(v float64) { c.Set("translate_x", v) }
 func (c aylisTabItem) TranslateY() float64 { return asNumber(c.Get("translate_y")) }
 func (c aylisTabItem) SetTranslateY(v float64) { c.Set("translate_y", v) }
 
+func (c aylisTabItem) ZoomX() float64 { return asNumber(c.Get("zoom_x")) }
+func (c aylisTabItem) SetZoomX(v float64) { c.Set("zoom_x", v) }
+
+func (c aylisTabItem) ZoomY() float64 { return asNumber(c.Get("zoom_y")) }
+func (c aylisTabItem) SetZoomY(v float64) { c.Set("zoom_y", v) }
+
+func (c aylisTabItem) ZoomOriginX() float64 { return asNumber(c.Get("zoom_origin_x")) }
+func (c aylisTabItem) SetZoomOriginX(v float64) { c.Set("zoom_origin_x", v) }
+
+func (c aylisTabItem) ZoomOriginY() float64 { return asNumber(c.Get("zoom_origin_y")) }
+func (c aylisTabItem) SetZoomOriginY(v float64) { c.Set("zoom_origin_y", v) }
+
 func (c aylisTabItem) AspectRatio() float64 { return asNumber(c.Get("aspect_ratio")) }
 func (c aylisTabItem) SetAspectRatio(v float64) { c.Set("aspect_ratio", v) }
 
@@ -5098,6 +5312,12 @@ func (c aylisTabItem) SetOnLongPress(v string) { c.Set("on_long_press", v) }
 func (c aylisTabItem) OnPointerDown() string { return asText(c.Get("on_pointer_down")) }
 func (c aylisTabItem) SetOnPointerDown(v string) { c.Set("on_pointer_down", v) }
 
+func (c aylisTabItem) OnPointerDownOutside() string { return asText(c.Get("on_pointer_down_outside")) }
+func (c aylisTabItem) SetOnPointerDownOutside(v string) { c.Set("on_pointer_down_outside", v) }
+
+func (c aylisTabItem) OnChildPointerDown() string { return asText(c.Get("on_child_pointer_down")) }
+func (c aylisTabItem) SetOnChildPointerDown(v string) { c.Set("on_child_pointer_down", v) }
+
 func (c aylisTabItem) OnPointerUp() string { return asText(c.Get("on_pointer_up")) }
 func (c aylisTabItem) SetOnPointerUp(v string) { c.Set("on_pointer_up", v) }
 
@@ -5109,6 +5329,12 @@ func (c aylisTabItem) SetOnPointerEnter(v string) { c.Set("on_pointer_enter", v)
 
 func (c aylisTabItem) OnPointerLeave() string { return asText(c.Get("on_pointer_leave")) }
 func (c aylisTabItem) SetOnPointerLeave(v string) { c.Set("on_pointer_leave", v) }
+
+func (c aylisTabItem) OnPointerEnterWithin() string { return asText(c.Get("on_pointer_enter_within")) }
+func (c aylisTabItem) SetOnPointerEnterWithin(v string) { c.Set("on_pointer_enter_within", v) }
+
+func (c aylisTabItem) OnPointerLeaveWithin() string { return asText(c.Get("on_pointer_leave_within")) }
+func (c aylisTabItem) SetOnPointerLeaveWithin(v string) { c.Set("on_pointer_leave_within", v) }
 
 func (c aylisTabItem) OnWheel() string { return asText(c.Get("on_wheel")) }
 func (c aylisTabItem) SetOnWheel(v string) { c.Set("on_wheel", v) }

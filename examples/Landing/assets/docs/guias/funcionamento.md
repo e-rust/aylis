@@ -31,6 +31,7 @@ aylis-controls   aylis-data   aylis-dbcontrols   aylis-media     (componentes)
 | `aylis-json` | forms e temas em JSON, JSON Schema, hot reload |
 | `aylis-project` | o projeto (`.aylisproj`), geração de código, traduções |
 | `aylis-build` | o `build.rs` dos projetos: embute o projeto e gera o registro enxuto |
+| `aylis-api` | as APIs do console e do serviço: as rotas como componentes e o servidor HTTP |
 | `aylis-remote`, `aylis-host`, `aylis-capi` | protocolo remoto (Python e outras linguagens), C ABI |
 | `aylis-ide` | a IDE (feita com o próprio Aylis) |
 | `aylis` | a fachada: junta tudo e tem o `Application` |

@@ -159,6 +159,8 @@ pub(crate) struct Visual {
     /// O deslocamento (`translate`) dele na última pintura: mudou, o lugar antigo dele e dos
     /// filhos entra na área, e o novo é o antigo andado da diferença ([`Ui::take_damage`]).
     pub(crate) shift: PointF,
+    /// O `zoom` dele na última pintura: mudou, o lugar antigo entra na área, como no `shift`.
+    pub(crate) zoom: Option<(PointF, PointF)>,
     /// Muda quando o desenho de dentro dele (o próprio ou o de um descendente) muda: a chave
     /// da camada guardada (`cache_layer`).
     pub(crate) version: u64,
@@ -257,6 +259,15 @@ impl Visual {
 /// A margem em volta do balão em [`Ui::render_drag_label`] (a sombra cabe nela), em unidades.
 pub const DRAG_LABEL_MARGIN: f32 = 8.0;
 
+/// O balão da dica, medido: onde fica, as linhas e os estilos.
+struct HintBox {
+    rect: RectF,
+    lines: Vec<String>,
+    line_height: f32,
+    style: ResolvedStyle,
+    text: TextStyle,
+}
+
 impl Ui {
     /// Pinta o form `root` e todos os descendentes visíveis. Recalcula o layout antes,
     /// se for preciso.
@@ -295,9 +306,9 @@ impl Ui {
         let service = self.services().offscreen.as_ref()?;
         let cb = self.cb(id)?;
         let (place, size) = {
-            let b = cb.bounds();
-            let t = cb.translate();
-            (PointF::new(b.x + t.x, b.y + t.y), (b.width.ceil().max(1.0) as u32, b.height.ceil().max(1.0) as u32))
+            // Como está na tela: no tamanho do `zoom` também.
+            let b = place_of(cb);
+            (b.origin(), (b.width.ceil().max(1.0) as u32, b.height.ceil().max(1.0) as u32))
         };
         let enabled = self.ancestors_enabled(id);
         let png = service.render_png(size.0, size.1, scale, crate::Color::TRANSPARENT, &mut |canvas| {
@@ -351,13 +362,21 @@ impl Ui {
             self.repaint_requested |= pending;
             out
         } else {
-            let place = {
+            let (place, zoom) = {
                 let cb = self.cb(id)?;
-                let (b, t) = (cb.bounds(), cb.translate());
-                PointF::new(b.x + t.x + rect.x - margin, b.y + t.y + rect.y - margin)
+                (place_of(cb).origin(), if cb.unzoomed() { None } else { Some(cb.zoom()) })
             };
+            if zoom.is_some_and(|z| z.x == 0.0 || z.y == 0.0) {
+                self.services_mut().offscreen = Some(service);
+                return None;
+            }
             let enabled = self.ancestors_enabled(id);
             service.render_rgba(mw, mh, scale, crate::Color::TRANSPARENT, &mut |canvas| {
+                canvas.translate(margin - rect.x, margin - rect.y);
+                // O `rect` está nas coordenadas do controle: o `zoom` dele se desfaz.
+                if let Some(z) = zoom {
+                    canvas.scale(1.0 / z.x, 1.0 / z.y);
+                }
                 canvas.translate(-place.x, -place.y);
                 let mut classes = Vec::new();
                 self.paint_node(id, canvas, enabled, &mut classes, &self.theme, &Default::default(), None);
@@ -560,7 +579,7 @@ impl Ui {
         }
         let Some(r) = self.absolute_rect(id) else { return false };
         // A sombra e o giro também podem passar um pouco: uma folga de 1 px não conta.
-        let outside = r.x < area.x - 1.0 || r.y < area.y - 1.0 || r.right() > area.right() + 1.0 || r.bottom() > area.bottom() + 1.0 || cb.rotation() != 0.0;
+        let outside = r.x < area.x - 1.0 || r.y < area.y - 1.0 || r.right() > area.right() + 1.0 || r.bottom() > area.bottom() + 1.0 || cb.rotation() != 0.0 || !cb.unzoomed();
         outside || (!cb.clip_children() && self.children(id).iter().any(|&c| self.sticks_out(c, area)))
     }
 
@@ -650,17 +669,17 @@ impl Ui {
         Some((w, h, rgba))
     }
 
-    /// O balão da dica aberta, por cima de tudo, perto do mouse (estilo `Hint` do tema).
-    fn paint_hint(&self, root: ComponentId, canvas: &mut dyn Canvas) {
-        let Some((text, at)) = self.visible_hint(root) else { return };
-        let Some(form) = self.control(root).map(|cb| cb.bounds()) else { return };
+    /// O balão da dica aberta no form: o retângulo, as linhas e os estilos, com a medida de texto
+    /// `measure`.
+    fn hint_layout(&self, root: ComponentId, measure: &mut dyn FnMut(&str, &TextStyle) -> f32) -> Option<HintBox> {
+        let (text, at) = self.visible_hint(root)?;
+        let form = self.control(root).map(|cb| cb.bounds())?;
         let style = self.theme.resolve(&["Hint"], "", ControlState::default());
         let mut ts = crate::canvas::TextStyle { font: style.font.clone(), color: style.text, ..Default::default() };
         ts.v_align = crate::canvas::TextAlign::Leading;
         let max = 280.0f32.min(form.width - 16.0).max(40.0);
-        let mut measure = |s: &str| canvas.measure_text(s, &ts).width;
-        let lines = crate::text::layout_lines(&text, max, 12, true, crate::text::Trimming::Word, &mut measure);
-        let width = lines.iter().map(|l| measure(l)).fold(0.0f32, f32::max);
+        let lines = crate::text::layout_lines(&text, max, 12, true, crate::text::Trimming::Word, &mut |s: &str| measure(s, &ts));
+        let width = lines.iter().map(|l| measure(l, &ts)).fold(0.0f32, f32::max);
         let lh = (ts.font.size * 1.4).round();
         let pad = style.padding;
         let w = width + pad.left + pad.right + 1.0;
@@ -673,7 +692,18 @@ impl Ui {
         if y + h > form.height - 4.0 {
             y = (at.y - h - 8.0).max(4.0);
         }
-        let rect = RectF::new(x, y, w, h);
+        Some(HintBox { rect: RectF::new(x, y, w, h), lines, line_height: lh, style, text: ts })
+    }
+
+    /// Onde está o balão da dica aberta no form (a vista nativa debaixo dele é recortada ali).
+    pub(crate) fn hint_rect(&self, root: ComponentId) -> Option<RectF> {
+        self.hint_layout(root, &mut |s, style| self.measure_text(s, style).width).map(|h| h.rect)
+    }
+
+    /// O balão da dica aberta, por cima de tudo, perto do mouse (estilo `Hint` do tema).
+    fn paint_hint(&self, root: ComponentId, canvas: &mut dyn Canvas) {
+        let Some(HintBox { rect, lines, line_height, style, text }) = self.hint_layout(root, &mut |s, style| canvas.measure_text(s, style).width) else { return };
+        let pad = style.padding;
         if let Some(shadow) = &style.shadow {
             canvas.draw_shadow(rect, style.radius, shadow);
         }
@@ -682,10 +712,10 @@ impl Ui {
         if style.border_width > 0.0 && !style.border_color.is_transparent() {
             canvas.stroke_rect(rect, style.radius, &style.border_stroke(style.border_color, style.border_width));
         }
-        let mut ly = y + pad.top;
+        let mut y = rect.y + pad.top;
         for line in &lines {
-            canvas.draw_text(line, RectF::new(x + pad.left, ly, width + 1.0, lh), &ts);
-            ly += lh;
+            canvas.draw_text(line, RectF::new(rect.x + pad.left, y, rect.width - pad.left - pad.right, line_height), &text);
+            y += line_height;
         }
     }
 
@@ -921,6 +951,16 @@ impl Ui {
         painted.is_ok() && !volatile && !requested.get() && std::hash::Hasher::finish(&hasher) == before
     }
 
+    /// O fundo do vidro: o que está atrás, desfocado; sem o desfoque ([`Ui::glass_blurs`]),
+    /// uma cor quase opaca, para o texto continuar legível sobre o conteúdo que passa.
+    fn paint_backdrop(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, radius: f32) {
+        if self.glass_blurs() {
+            canvas.backdrop_blur(ctx.rect, radius, ctx.style.material.blur());
+        } else {
+            canvas.fill_rect(ctx.rect, radius, &crate::Brush::Solid(ctx.theme.color("surface").with_opacity(0.85)));
+        }
+    }
+
     /// O desenho do próprio controle antes dos filhos: sombra, fundo próprio, vidro e o
     /// `paint` do componente (a pintura e o ensaio passam por aqui).
     fn paint_own(&self, canvas: &mut dyn Canvas, component: &dyn crate::Component, ctx: &PaintCtx<'_>, paint_fill: bool, shadow: Option<&crate::Shadow>) {
@@ -928,7 +968,7 @@ impl Ui {
         // A forma própria (o form redondo) no lugar do raio do estilo.
         let shape = component.clip_shape();
         let radius = shape.as_ref().map_or(style.radius, |s| s.radius(ctx.rect));
-        if let Some(shadow) = shadow.or(style.shadow.as_ref()) {
+        if let Some(shadow) = shadow.or(style.shadow.as_ref()).filter(|s| s.color.a > 0) {
             canvas.draw_shadow(ctx.rect, radius, shadow);
         }
         if let Some(fill) = ctx.colors.fill.filter(|_| paint_fill) {
@@ -939,7 +979,7 @@ impl Ui {
         }
         // Vidro: o que está atrás aparece desfocado (o controle pinta o fundo translúcido).
         if style.material != crate::theme::Material::None {
-            canvas.backdrop_blur(ctx.rect, radius, style.material.blur());
+            self.paint_backdrop(canvas, ctx, radius);
         }
         component.paint(canvas, ctx);
         if style.material == crate::theme::Material::Glass {
@@ -1012,7 +1052,7 @@ impl Ui {
         // A forma própria (o form redondo) no lugar do raio do estilo.
         let shape = component.clip_shape();
         let radius = shape.as_ref().map_or(style.radius, |s| s.radius(ctx.rect));
-        if let Some(shadow) = shadow.or(style.shadow.as_ref()) {
+        if let Some(shadow) = shadow.or(style.shadow.as_ref()).filter(|s| s.color.a > 0) {
             canvas.draw_shadow(ctx.rect, radius, shadow);
         }
         if let Some(fill) = ctx.colors.fill.filter(|_| paint_fill) {
@@ -1023,7 +1063,7 @@ impl Ui {
         }
         // Vidro: o que está atrás aparece desfocado (o controle pinta o fundo translúcido).
         if style.material != crate::theme::Material::None {
-            canvas.backdrop_blur(ctx.rect, radius, style.material.blur());
+            self.paint_backdrop(canvas, ctx, radius);
         }
         if flip {
             canvas.save();
@@ -1082,19 +1122,23 @@ impl Ui {
         // foco): nem ele nem os filhos são pintados. Numa caixa rolada com centenas de filhos,
         // só os que aparecem custam; e um animado fora da vista não pede quadros. Quem não
         // recorta os filhos segue: um filho dele pode passar da borda e aparecer na área.
-        let place = {
-            let b = cb.bounds();
-            let t = cb.translate();
-            RectF::new(b.x + t.x, b.y + t.y, b.width, b.height)
-        };
+        let zoom = cb.zoom();
+        let zoomed = !cb.unzoomed();
+        // No `zoom` zero, nada aparece (o lugar antigo já entrou na área a repintar).
+        if zoom.x == 0.0 || zoom.y == 0.0 {
+            let mut visual = entry.visual.borrow_mut();
+            (visual.ink, visual.zoom) = (None, crate::damage::zoom_of(cb));
+            return;
+        }
+        let place = place_of(cb);
         let contained = cb.clip_children() || entry.children.is_empty();
         // Fora da área: o próprio desenho dele não aparece (ainda assim pinta se o desenho dele,
         // da última vez, passou da borda até a área; a extensão está nas coordenadas do form, e
         // `visible`, nas do pai).
         let away = cb.rotation() == 0.0
-            && visible.is_some_and(|v| !v.iter().any(|r| place.inflate(CULL_MARGIN).intersects(*r)))
+            && visible.is_some_and(|v| !v.iter().any(|r| place.inflate(CULL_MARGIN * zoom.x.max(zoom.y).max(1.0)).intersects(*r)))
             && !entry.visual.borrow().ink.zip(self.absolute_rect(id)).zip(visible).is_some_and(|((ink, abs), v)| v.iter().any(|r| ink.offset(place.x - abs.x, place.y - abs.y).intersects(*r)));
-        if away && (contained || !self.descendants_reach(id, place, visible.unwrap_or(&[]))) {
+        if away && (contained || !zoomed && !self.descendants_reach(id, place, visible.unwrap_or(&[]))) {
             return;
         }
         self.paint_count.set(self.paint_count.get() + 1);
@@ -1164,7 +1208,7 @@ impl Ui {
         // contêiner (sem camada guardada enquanto isso); o brilho vai por cima do conteúdo.
         let pulled = self.overscroll_pull(id).and_then(|p| self.overscroll_of(id).map(|s| (p, s)));
         let shifts = pulled.is_some_and(|(_, s)| matches!(s, crate::Overscroll::Stretch | crate::Overscroll::Bounce));
-        let cached = !flip && !shifts && blend == crate::BlendMode::Normal && (cb.cache_layer() || automatic);
+        let cached = !flip && !shifts && blend == crate::BlendMode::Normal && !zoomed && (cb.cache_layer() || automatic);
         // Um contêiner que não recorta os filhos, fora da área: os filhos (que podem passar da
         // borda dele) seguem, e o desenho dele (o fundo e a sombra de um card, a borda) fica
         // de fora. Numa faixa que a rolagem descobre, os cards da página inteira eram
@@ -1188,6 +1232,12 @@ impl Ui {
             canvas.translate(bounds.width / 2.0, bounds.height / 2.0);
             canvas.rotate(rotation);
             canvas.translate(-bounds.width / 2.0, -bounds.height / 2.0);
+        }
+        if zoomed {
+            let o = cb.zoom_pivot(bounds.size());
+            canvas.translate(o.x, o.y);
+            canvas.scale(zoom.x, zoom.y);
+            canvas.translate(-o.x, -o.y);
         }
         if scale != 1.0 {
             canvas.scale(scale, scale);
@@ -1265,6 +1315,7 @@ impl Ui {
                 Some(v) => Some(
                     v.iter()
                         .map(|r| r.offset(-place.x, -place.y))
+                        .map(|r| if zoomed { RectF::new(r.x / zoom.x, r.y / zoom.y, r.width / zoom.x, r.height / zoom.y) } else { r })
                         // No espaço de dentro (`scale`).
                         .map(|r| if scale == 1.0 { r } else { RectF::new(r.x / scale, r.y / scale, r.width / scale, r.height / scale) })
                         .map(|local| if clip { intersection(local, ctx.rect) } else { local })
@@ -1332,6 +1383,7 @@ impl Ui {
         if skip_own {
             // O desenho dele na tela é o de antes: a extensão, o fundo liso e o resumo também.
             visual.shift = shift;
+            visual.zoom = crate::damage::zoom_of(cb);
             drop(visual);
             return;
         }
@@ -1350,10 +1402,11 @@ impl Ui {
         visual.ink = ink;
         visual.plain = plain.after(visual.plain);
         visual.shift = shift;
+        visual.zoom = crate::damage::zoom_of(cb);
         visual.drawing = (traced && !cache_hit && !volatile && !self.paint_failed(id)).then(|| std::hash::Hasher::finish(&hasher));
         // Cobre o próprio retângulo: opaco ele mesmo, ou um filho do tamanho dele que cobre. Só
         // inteiro (sem transparência nem giro): por baixo, nada aparece.
-        let whole = opacity >= 1.0 && rotation == 0.0 && !flip && !self.paint_failed(id) && component.clip_shape().is_none();
+        let whole = opacity >= 1.0 && rotation == 0.0 && !zoomed && !flip && !self.paint_failed(id) && component.clip_shape().is_none();
         drop(visual);
         let own = component.opaque(&style) || paint_fill && colors.fill.is_some_and(|f| f.a == 255) && style.radius <= 0.0;
         let by_child = || {
@@ -1470,9 +1523,8 @@ fn overscroll_glow(canvas: &mut dyn Canvas, rect: RectF, p: PointF, color: crate
 }
 
 fn place_of(cb: &crate::component::ControlBase) -> RectF {
-    let b = cb.bounds();
     let t = cb.translate();
-    RectF::new(b.x + t.x, b.y + t.y, b.width, b.height)
+    cb.zoom_rect(cb.bounds()).offset(t.x, t.y)
 }
 
 /// A luz do Liquid Glass sobre o controle: brilho na metade de cima, borda clara em cima e
@@ -1684,7 +1736,7 @@ impl Ui {
             if !cb.visible() || (cb.design_only && !self.design_mode) {
                 continue;
             }
-            if cb.rotation() != 0.0 || cb.scale() != 1.0 || cb.translate() != PointF::ZERO {
+            if cb.rotation() != 0.0 || cb.scale() != 1.0 || !cb.unzoomed() || cb.translate() != PointF::ZERO {
                 return true;
             }
             let r = cb.bounds().offset(origin.x, origin.y);

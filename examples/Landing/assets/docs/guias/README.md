@@ -31,6 +31,8 @@ iOS e no navegador.
 | [Testes em Mac e celular](testes-em-dispositivos.md) | saber o que já foi feito e ainda precisa ser conferido num Mac ou num celular de verdade |
 | [Seu primeiro projeto](tutorial-primeiro-projeto.md) | criar, desenhar e executar o primeiro app passo a passo |
 | [Tipos de projeto](tipos-de-projeto.md) | criar um programa de console, um serviço do sistema (Windows, systemd, launchd) ou uma biblioteca (DLL) em vez do app de janela |
+| [Criar uma API](api.md) | atender uma API HTTP num console ou serviço em Rust, com as rotas cadastradas numa tela (`ApiServer`, `ApiModule`, `ApiRoute`), com autenticação, limites, banco de dados e a página da documentação |
+| [Os testes do banco de dados](testes-do-banco.md) | subir os quatro bancos no Docker para os testes do `aylis-db` |
 | [Seu primeiro componente](tutorial-componente.md) | o tutorial de um componente novo |
 | [Depurar na IDE](depuracao.md) | pontos de parada, passo a passo, o Profiler e o editor de código |
 | [Threads e a interface](threads.md) | trabalhar fora da thread da tela e voltar por `post`/`post_to` |

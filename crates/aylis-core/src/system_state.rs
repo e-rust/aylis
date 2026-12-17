@@ -112,6 +112,29 @@ impl crate::prop::PropEnum for MotionPreference {
     }
 }
 
+/// O vidro dos temas (o iOS 26, o `material` do estilo): desfocado ou só translúcido (o
+/// `glass_effect` do `ApplicationEvents`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum GlassEffect {
+    /// O que o sistema diz (o padrão): sem desfoque com a transparência reduzida.
+    #[default]
+    System,
+    /// Sempre desfocado.
+    Blur,
+    /// Nunca desfocado: uma cor quase opaca, que não custa a cada quadro da rolagem.
+    Translucent,
+}
+
+impl crate::prop::PropEnum for GlassEffect {
+    const NAMES: &'static [&'static str] = &["system", "blur", "translucent"];
+    fn from_index(index: usize) -> Option<Self> {
+        [Self::System, Self::Blur, Self::Translucent].get(index).copied()
+    }
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
 /// A mensagem que os componentes `Network` recebem quando a rede muda (eles releem o tipo da
 /// conexão e avisam no `on_change`).
 pub struct NetworkChanged(pub NetworkState);
@@ -141,6 +164,8 @@ pub(crate) struct SystemState {
     network: Option<NetworkState>,
     suspended: bool,
     motion: MotionPreference,
+    glass: GlassEffect,
+    dialogs_in_window: bool,
     theme_mode: ThemeMode,
     /// O par claro/escuro do `ThemeMode::System` (sem ele, a família do tema de agora).
     variants: Option<(Arc<Theme>, Arc<Theme>)>,
@@ -255,6 +280,38 @@ impl Ui {
 
     pub fn motion_preference(&self) -> MotionPreference {
         self.system_state_ref().map(|s| s.motion).unwrap_or_default()
+    }
+
+    /// O app escolhe o vidro (`Blur`, `Translucent`) ou segue o sistema (`System`, o padrão).
+    pub fn set_glass_effect(&mut self, effect: GlassEffect) {
+        if std::mem::replace(&mut self.system_state().glass, effect) != effect {
+            self.invalidate();
+        }
+    }
+
+    pub fn glass_effect(&self) -> GlassEffect {
+        self.system_state_ref().map(|s| s.glass).unwrap_or_default()
+    }
+
+    /// As caixas de mensagem do Aylis (`MessageDialog`, `message_dlg`, `confirm`, `prompt`) abrem
+    /// como um cartão dentro da janela ativa, com o resto escurecido, e não numa janela própria (o
+    /// `dialogs_in_window` do `ApplicationEvents`; desligado por padrão).
+    pub fn set_dialogs_in_window(&mut self, on: bool) {
+        self.system_state().dialogs_in_window = on;
+    }
+
+    pub fn dialogs_in_window(&self) -> bool {
+        self.system_state_ref().is_some_and(|s| s.dialogs_in_window)
+    }
+
+    /// O vidro desfoca o que está atrás: o que o app escolheu ou, sem escolha, a transparência
+    /// do sistema ([`Ui::system_transparency`]).
+    pub fn glass_blurs(&self) -> bool {
+        match self.glass_effect() {
+            GlassEffect::System => self.system_transparency(),
+            GlassEffect::Blur => true,
+            GlassEffect::Translucent => false,
+        }
     }
 
     /// O "não perturbe" do sistema agora (o modo de foco, a apresentação, o jogo em tela
@@ -382,18 +439,24 @@ impl Ui {
     /// tema do projeto, entre os temas do Aylis).
     pub fn set_theme_variants(&mut self, light: Theme, dark: Theme) {
         self.system_state().variants = Some((Arc::new(light), Arc::new(dark)));
-        self.apply_theme_mode();
+        // O par novo vale já, também de um escuro para outro escuro.
+        self.apply_theme_variant(true);
     }
 
     /// Põe o tema que o modo pede (claro, escuro, o do sistema).
     fn apply_theme_mode(&mut self) {
+        self.apply_theme_variant(false);
+    }
+
+    /// `changed`: o par de temas mudou, e o tema é posto mesmo com o claro ou escuro de antes.
+    fn apply_theme_variant(&mut self, changed: bool) {
         let dark = match self.theme_mode() {
             ThemeMode::Project => return,
             ThemeMode::Light => false,
             ThemeMode::Dark => true,
             ThemeMode::System => self.system_appearance() == Appearance::Dark,
         };
-        if self.theme().dark == dark {
+        if !changed && self.theme().dark == dark {
             return;
         }
         let base = self.system_state_ref().and_then(|s| s.project_theme.clone()).unwrap_or_else(|| self.shared_theme());

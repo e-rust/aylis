@@ -169,6 +169,7 @@ pub const CLASSES: &[(&str, &str)] = &[
     ("Divider", "ui"),
     ("NavigationDrawer", "ui"),
     ("BottomNavigation", "ui"),
+    ("FormStack", "ui"),
     ("BottomSheet", "ui"),
     ("Carousel", "ui"),
     ("Chip", "ui"),
@@ -310,7 +311,20 @@ pub const CLASSES: &[(&str, &str)] = &[
     ("McpTool", "mcp"),
     ("McpResource", "mcp"),
     ("McpPrompt", "mcp"),
+    ("ApiServer", "api"),
+    ("ApiModule", "api"),
+    ("ApiRoute", "api"),
+    ("ApiOpenId", "api-openid"),
+    ("ApiFiles", "api"),
+    ("ApiTable", "api"),
+    ("ApiTask", "api"),
+    ("Database", "db"),
+    ("PostgresDriver", "db-postgres"),
+    ("MySqlDriver", "db-mysql"),
+    ("SqlServerDriver", "db-sqlserver"),
+    ("SqliteDriver", "db-sqlite"),
     ("HttpClient", "http"),
+    ("EventStreamClient", "http"),
     ("AylisHttpProvider", "http"),
     ("WebSocketClient", "websocket"),
     ("AylisWebSocketProvider", "websocket"),
@@ -349,6 +363,20 @@ pub const CLASS_PLATFORMS: &[(&str, &[Platform])] = {
         ("McpTool", &[Windows, MacOs, Linux]),
         ("McpResource", &[Windows, MacOs, Linux]),
         ("McpPrompt", &[Windows, MacOs, Linux]),
+        // Um servidor HTTP: o console e o serviço do desktop.
+        ("ApiServer", &[Windows, MacOs, Linux]),
+        ("ApiModule", &[Windows, MacOs, Linux]),
+        ("ApiRoute", &[Windows, MacOs, Linux]),
+        ("ApiOpenId", &[Windows, MacOs, Linux]),
+        ("ApiFiles", &[Windows, MacOs, Linux]),
+        ("ApiTable", &[Windows, MacOs, Linux]),
+        ("ApiTask", &[Windows, MacOs, Linux]),
+        // O banco é do lado do servidor: a tela fala com a API.
+        ("Database", &[Windows, MacOs, Linux]),
+        ("PostgresDriver", &[Windows, MacOs, Linux]),
+        ("MySqlDriver", &[Windows, MacOs, Linux]),
+        ("SqlServerDriver", &[Windows, MacOs, Linux]),
+        ("SqliteDriver", &[Windows, MacOs, Linux]),
         // O ciclo de serviço do sistema (o serviço do Windows, o systemd, o launchd).
         ("ServiceEvents", &[Windows, MacOs, Linux]),
         // A janela pequena por cima dos outros apps: o Picture-in-Picture do Android 8+.
@@ -514,6 +542,9 @@ pub fn project_at(dir: &Path) {
     let windows = std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows");
     let msvc = std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|env| env == "msvc");
     if windows && msvc {
+        if let Some(warning) = missing_static_crt(&project, &std::env::var("CARGO_CFG_TARGET_FEATURE").unwrap_or_default()) {
+            println!("cargo:warning={warning}");
+        }
         let mut res = Vec::new();
         if let Some(icon) = icon_of(&project) {
             let png = dir.join(&icon);
@@ -547,6 +578,21 @@ pub fn project_at(dir: &Path) {
             }
         }
     }
+}
+
+/// O projeto pede o runtime do Visual C++ dentro do `.exe` (`publish.windows.static_crt`), e o
+/// cargo compila sem ele (`features`: o `CARGO_CFG_TARGET_FEATURE`): o aviso. Acontece num clone
+/// sem o `.cargo/config.toml` do projeto, com o cargo chamado de outra pasta ou com um `RUSTFLAGS`
+/// na máquina, que vence o arquivo; o `.exe` sairia pedindo o `VCRUNTIME140.dll`.
+fn missing_static_crt(project: &Path, features: &str) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(std::fs::read_to_string(project).ok()?.trim_start_matches('\u{feff}')).ok()?;
+    let asked = value["publish"]["windows"]["static_crt"] == serde_json::Value::Bool(true);
+    (asked && !features.split(',').any(|f| f == "crt-static")).then(|| {
+        "o projeto pede o runtime do Visual C++ dentro do .exe (publish.windows.static_crt), mas esta compilação não tem o +crt-static: \
+         o executável vai precisar do VCRUNTIME140.dll. Rode o cargo na pasta do código, com o .cargo/config.toml do projeto (a IDE grava; ponha no git), \
+         ou use RUSTFLAGS=\"-C target-feature=+crt-static\""
+            .to_string()
+    })
 }
 
 /// As classes do aylis citadas no código Rust da pasta (e subpastas): todo texto entre

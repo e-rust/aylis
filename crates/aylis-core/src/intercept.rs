@@ -34,7 +34,18 @@ pub const INTERCEPTOR_CLASS: &str = "EventInterceptor";
 
 /// Os eventos contínuos, fora do "todos" (`events` vazio).
 pub const CONTINUOUS_EVENTS: &[&str] =
-    &["on_pointer_move", "on_mouse_move", "on_pointer_enter", "on_pointer_leave", "on_mouse_enter", "on_mouse_leave", "on_paint", "on_gesture"];
+    &[
+        "on_pointer_move",
+        "on_mouse_move",
+        "on_pointer_enter",
+        "on_pointer_leave",
+        "on_pointer_enter_within",
+        "on_pointer_leave_within",
+        "on_mouse_enter",
+        "on_mouse_leave",
+        "on_paint",
+        "on_gesture",
+    ];
 
 /// Os próprios eventos do interceptador nunca são interceptados.
 const OWN_EVENTS: &[&str] = &["on_intercept", "after_intercept"];

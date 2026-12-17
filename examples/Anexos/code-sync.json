@@ -1,0 +1,50 @@
+{
+  "revisions": {
+    "dmPrincipal.svc_events_start": 1,
+    "dmPrincipal.svc_events_stop": 1
+  },
+  "languages": {
+    "rust": {
+      "bindings": {
+        "dmPrincipal/svcEvents.on_start": "svc_events_start",
+        "dmPrincipal/svcEvents.on_stop": "svc_events_stop"
+      },
+      "handlers": {
+        "dmPrincipal.svc_events_start": {
+          "hash": "v2:d87c88015ec60458",
+          "seen": 1
+        },
+        "dmPrincipal.svc_events_stop": {
+          "hash": "v2:48165174c1ec938e",
+          "seen": 1
+        }
+      }
+    }
+  },
+  "components": [
+    "apiServer",
+    "dmAnexos",
+    "dmConta",
+    "dmPrincipal",
+    "dmStatus",
+    "dmUsuarios",
+    "modAnexos",
+    "modConta",
+    "modStatus",
+    "modUsuarios",
+    "rotAvisos",
+    "rotBaixar",
+    "rotConsultar",
+    "rotConversar",
+    "rotCriarUsuario",
+    "rotEntrar",
+    "rotEnviar",
+    "rotEu",
+    "rotExcluir",
+    "rotListar",
+    "rotListarUsuarios",
+    "rotTrocarSenha",
+    "siteApp",
+    "svcEvents"
+  ]
+}

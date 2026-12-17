@@ -22,6 +22,8 @@ um só e o código dos eventos fica numa pasta por linguagem. A linguagem ativa 
 | **ERP** | Só em Rust, para medir o aylis num sistema grande (item 21 dos ajustes): 1009 forms (RH, Financeiro, Contábil, Compras, Vendas e Fiscal; 252 entidades, cada uma com cadastro mestre-detalhe, lista, consulta e os itens de todas) sobre 504 tabelas num SQLite que o próprio exemplo cria e preenche. As telas usam o mesmo código comum (`rust/src/erp/`): carregar, incluir, gravar o mestre com os itens numa transação (o `Delta`), excluir, cancelar, buscar e abrir o cadastro a partir da lista. Fica fora do workspace (compila à parte: `cargo build --manifest-path examples/ERP/rust/Cargo.toml`); o teste `telas` abre as 1008 telas e grava um pedido com itens; as medições estão em `medicoes/erp_1000_forms.json`. |
 | **ProcessamentoAssincrono** | Só em Free Pascal. Trabalho pesado numa `TThread` própria com um form de progresso modal: a thread processa as notas e grava o andamento direto na tela (o `Send` tem trava), o Cancelar do modal roda enquanto ela trabalha (a thread dos handlers está livre) e, no fim, o `Aylis.Post` volta à thread dos handlers e fecha o modal. A thread fica em `pascal/src/forms/fechamento.pas`. |
 | **MarcaDagua** | Só em Rust. Uma grade de 1 a 1000 vídeos (`VideoPlayer`, em laço), cada um com a marca d'água própria ("CÂMERA 07"): o texto repetido em linhas inclinadas, em xadrez, que sai na cor invertida do que está por baixo, quadro a quadro. Quem inverte é o `blend_mode: difference` da camada da marca (texto branco em `difference` é o negativo do fundo); a célula do form é o modelo e as outras são cópias (`ui.clone_component`). Dá para abrir outro vídeo, pausar, trocar o texto e desligar a inversão para comparar, com o `FpsMeter` na barra. "Vídeo" desmarcado troca os vídeos por uma imagem fixa (sem decodificador) e "Mover" faz a marca deslizar, para medir só o custo da marca. Para medir: `marca_dagua --grid 256 --still --move [--blend normal] [--mark ""]` com `AYLIS_BENCH`. |
+| **Anexos** | Só em Rust, sem janela (um serviço). Um servidor de anexos com as rotas da API cadastradas no projeto (Projeto → Rotas da API…): entrar, trocar a senha, criar usuários e enviar, listar, baixar e excluir arquivos, cada rota com a sua permissão. Os arquivos passam aos pedaços nos dois sentidos (até 10 GB cada), um download interrompido continua, e um envio interrompido não deixa nada. Um aviso ao vivo (SSE) conta cada envio, e cada anexo tem a sua conversa (WebSocket). O índice é um arquivo de linhas no lugar do banco. Como usar, abaixo. |
+| **AnexosApp** | Só em Rust. O app que usa o servidor do exemplo **Anexos** (execute-o antes) pelo cliente gerado da API (Projeto → APIs usadas…): entrar, buscar, enviar, baixar, excluir e conversar sobre um anexo, com a lista atualizada na hora pelos avisos do servidor (SSE), sem um endereço nem um JSON de pedido no código. |
 | **pacotes/Medidor** | Um pacote de código (tipo B) de exemplo: o crate com o `PressureDial` (mostrador com alarme) e o `register`. É o modelo de quem cria (`aylis-tool pack-code`; veja `docs/funcionamento.md`). |
 
 ```text
@@ -61,6 +63,30 @@ aylis-tool run examples/Calculadora/Calculadora.aylisproj --language python
 
 Os projetos em Rust são membros do workspace: `cargo run -p calculadora`, `-p paint`,
 `-p player`, `-p ibge`, `-p relatorios`.
+
+## O servidor de anexos
+
+`cargo run -p anexos` (ou F9 na IDE) atende em `http://127.0.0.1:8080/api`. Na primeira vez, o
+programa cria o usuário `admin` com uma senha sorteada, no `first-access.txt` da pasta dos dados (o
+endereço dela sai no terminal). No PowerShell:
+
+```powershell
+$api = "http://127.0.0.1:8080/api"
+$senha = Read-Host "Senha"
+$token = (Invoke-RestMethod "$api/conta/entrar" -Method Post -ContentType application/json -Body (@{ user = "admin"; password = $senha } | ConvertTo-Json)).token
+$acesso = @{ Authorization = "Bearer $token" }
+$anexo = Invoke-RestMethod "$api/anexos?name=foto.jpg" -Method Post -Headers $acesso -InFile foto.jpg -ContentType application/octet-stream
+Invoke-RestMethod "$api/anexos" -Headers $acesso
+Invoke-WebRequest "$api/anexos/$($anexo.id)/conteudo" -Headers $acesso -OutFile copia.jpg
+```
+
+- `ANEXOS_DATA_DIR` diz a pasta dos dados (sem ela, a `anexos-dados` ao lado do executável), e
+  `ANEXOS_PORT`, a porta.
+- Antes de pôr em produção: preencha o `secret_env` do `ApiServer` (sem ele, os tokens caem a cada
+  reinício), ponha um proxy com HTTPS na frente e troque o índice em arquivo pelo seu banco. As
+  permissões vão no token: mudá-las só vale no próximo `entrar`.
+
+O teste `attachments` liga o executável numa pasta temporária e usa a API pela rede.
 
 ## O mesmo resultado em todas as linguagens
 

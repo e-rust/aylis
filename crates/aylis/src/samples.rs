@@ -155,7 +155,7 @@ pub const DEMO_MARGIN: f32 = 16.0;
 /// cabe dentro de outro), as peças que só existem dentro de outro componente (a aba, a barra
 /// divisória, a faixa do relatório) e as que dependem do que a página não tem (a câmera, um
 /// documento, um relatório ligado a dados, o modelo de item de uma lista, uma imagem do banco).
-pub const WITHOUT_DEMO: &[&str] = &["Form", "TabItem", "Splitter", "ReportBand", "Report", "ReportPreview", "CameraView", "DocViewer", "VirtualList", "DataRepeater", "DBImage"];
+pub const WITHOUT_DEMO: &[&str] = &["Form", "TabItem", "Splitter", "ReportBand", "Report", "ReportPreview", "CameraView", "DocViewer", "VirtualList", "DataRepeater", "DBImage", "FormStack"];
 
 /// A demonstração ao vivo de `class` dentro de `host` (um contêiner; os componentes de apoio,
 /// como o dataset de uma grade, ficam em `form`): o componente com o conteúdo de exemplo, com

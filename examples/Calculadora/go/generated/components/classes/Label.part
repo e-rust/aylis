@@ -56,6 +56,9 @@ func (c aylisLabel) SetMaxLines(v int64) { c.Set("max_lines", v) }
 func (c aylisLabel) FocusControl() *aylis.Component { return c.GetRef("focus_control") }
 func (c aylisLabel) SetFocusControl(v aylis.Ref) { c.SetRef("focus_control", v) }
 
+func (c aylisLabel) ShowMnemonic() bool { return asBool(c.Get("show_mnemonic")) }
+func (c aylisLabel) SetShowMnemonic(v bool) { c.Set("show_mnemonic", v) }
+
 func (c aylisLabel) Left() float64 { return asNumber(c.Get("left")) }
 func (c aylisLabel) SetLeft(v float64) { c.Set("left", v) }
 
@@ -160,6 +163,18 @@ func (c aylisLabel) SetTranslateX(v float64) { c.Set("translate_x", v) }
 
 func (c aylisLabel) TranslateY() float64 { return asNumber(c.Get("translate_y")) }
 func (c aylisLabel) SetTranslateY(v float64) { c.Set("translate_y", v) }
+
+func (c aylisLabel) ZoomX() float64 { return asNumber(c.Get("zoom_x")) }
+func (c aylisLabel) SetZoomX(v float64) { c.Set("zoom_x", v) }
+
+func (c aylisLabel) ZoomY() float64 { return asNumber(c.Get("zoom_y")) }
+func (c aylisLabel) SetZoomY(v float64) { c.Set("zoom_y", v) }
+
+func (c aylisLabel) ZoomOriginX() float64 { return asNumber(c.Get("zoom_origin_x")) }
+func (c aylisLabel) SetZoomOriginX(v float64) { c.Set("zoom_origin_x", v) }
+
+func (c aylisLabel) ZoomOriginY() float64 { return asNumber(c.Get("zoom_origin_y")) }
+func (c aylisLabel) SetZoomOriginY(v float64) { c.Set("zoom_origin_y", v) }
 
 func (c aylisLabel) AspectRatio() float64 { return asNumber(c.Get("aspect_ratio")) }
 func (c aylisLabel) SetAspectRatio(v float64) { c.Set("aspect_ratio", v) }
@@ -281,6 +296,12 @@ func (c aylisLabel) SetOnLongPress(v string) { c.Set("on_long_press", v) }
 func (c aylisLabel) OnPointerDown() string { return asText(c.Get("on_pointer_down")) }
 func (c aylisLabel) SetOnPointerDown(v string) { c.Set("on_pointer_down", v) }
 
+func (c aylisLabel) OnPointerDownOutside() string { return asText(c.Get("on_pointer_down_outside")) }
+func (c aylisLabel) SetOnPointerDownOutside(v string) { c.Set("on_pointer_down_outside", v) }
+
+func (c aylisLabel) OnChildPointerDown() string { return asText(c.Get("on_child_pointer_down")) }
+func (c aylisLabel) SetOnChildPointerDown(v string) { c.Set("on_child_pointer_down", v) }
+
 func (c aylisLabel) OnPointerUp() string { return asText(c.Get("on_pointer_up")) }
 func (c aylisLabel) SetOnPointerUp(v string) { c.Set("on_pointer_up", v) }
 
@@ -292,6 +313,12 @@ func (c aylisLabel) SetOnPointerEnter(v string) { c.Set("on_pointer_enter", v) }
 
 func (c aylisLabel) OnPointerLeave() string { return asText(c.Get("on_pointer_leave")) }
 func (c aylisLabel) SetOnPointerLeave(v string) { c.Set("on_pointer_leave", v) }
+
+func (c aylisLabel) OnPointerEnterWithin() string { return asText(c.Get("on_pointer_enter_within")) }
+func (c aylisLabel) SetOnPointerEnterWithin(v string) { c.Set("on_pointer_enter_within", v) }
+
+func (c aylisLabel) OnPointerLeaveWithin() string { return asText(c.Get("on_pointer_leave_within")) }
+func (c aylisLabel) SetOnPointerLeaveWithin(v string) { c.Set("on_pointer_leave_within", v) }
 
 func (c aylisLabel) OnWheel() string { return asText(c.Get("on_wheel")) }
 func (c aylisLabel) SetOnWheel(v string) { c.Set("on_wheel", v) }

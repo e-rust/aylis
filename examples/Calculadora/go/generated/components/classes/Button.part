@@ -155,6 +155,18 @@ func (c aylisButton) SetTranslateX(v float64) { c.Set("translate_x", v) }
 func (c aylisButton) TranslateY() float64 { return asNumber(c.Get("translate_y")) }
 func (c aylisButton) SetTranslateY(v float64) { c.Set("translate_y", v) }
 
+func (c aylisButton) ZoomX() float64 { return asNumber(c.Get("zoom_x")) }
+func (c aylisButton) SetZoomX(v float64) { c.Set("zoom_x", v) }
+
+func (c aylisButton) ZoomY() float64 { return asNumber(c.Get("zoom_y")) }
+func (c aylisButton) SetZoomY(v float64) { c.Set("zoom_y", v) }
+
+func (c aylisButton) ZoomOriginX() float64 { return asNumber(c.Get("zoom_origin_x")) }
+func (c aylisButton) SetZoomOriginX(v float64) { c.Set("zoom_origin_x", v) }
+
+func (c aylisButton) ZoomOriginY() float64 { return asNumber(c.Get("zoom_origin_y")) }
+func (c aylisButton) SetZoomOriginY(v float64) { c.Set("zoom_origin_y", v) }
+
 func (c aylisButton) AspectRatio() float64 { return asNumber(c.Get("aspect_ratio")) }
 func (c aylisButton) SetAspectRatio(v float64) { c.Set("aspect_ratio", v) }
 
@@ -275,6 +287,12 @@ func (c aylisButton) SetOnLongPress(v string) { c.Set("on_long_press", v) }
 func (c aylisButton) OnPointerDown() string { return asText(c.Get("on_pointer_down")) }
 func (c aylisButton) SetOnPointerDown(v string) { c.Set("on_pointer_down", v) }
 
+func (c aylisButton) OnPointerDownOutside() string { return asText(c.Get("on_pointer_down_outside")) }
+func (c aylisButton) SetOnPointerDownOutside(v string) { c.Set("on_pointer_down_outside", v) }
+
+func (c aylisButton) OnChildPointerDown() string { return asText(c.Get("on_child_pointer_down")) }
+func (c aylisButton) SetOnChildPointerDown(v string) { c.Set("on_child_pointer_down", v) }
+
 func (c aylisButton) OnPointerUp() string { return asText(c.Get("on_pointer_up")) }
 func (c aylisButton) SetOnPointerUp(v string) { c.Set("on_pointer_up", v) }
 
@@ -286,6 +304,12 @@ func (c aylisButton) SetOnPointerEnter(v string) { c.Set("on_pointer_enter", v) 
 
 func (c aylisButton) OnPointerLeave() string { return asText(c.Get("on_pointer_leave")) }
 func (c aylisButton) SetOnPointerLeave(v string) { c.Set("on_pointer_leave", v) }
+
+func (c aylisButton) OnPointerEnterWithin() string { return asText(c.Get("on_pointer_enter_within")) }
+func (c aylisButton) SetOnPointerEnterWithin(v string) { c.Set("on_pointer_enter_within", v) }
+
+func (c aylisButton) OnPointerLeaveWithin() string { return asText(c.Get("on_pointer_leave_within")) }
+func (c aylisButton) SetOnPointerLeaveWithin(v string) { c.Set("on_pointer_leave_within", v) }
 
 func (c aylisButton) OnWheel() string { return asText(c.Get("on_wheel")) }
 func (c aylisButton) SetOnWheel(v string) { c.Set("on_wheel", v) }

@@ -975,7 +975,7 @@ fn project_nodes(
     let mut skip: std::collections::HashSet<String> =
         project.forms.iter().map(|f| path_key(&aylis_project::codegen::entry_source(project, f))).collect();
     skip.extend(["src/aylis.ts", "src/aylis_client.py", "src/aylis.hpp", "src/aylis.pas"].iter().map(|f| path_key(&code.join(f))));
-    let generated: Vec<PathBuf> = aylis_project::hostlang::generated_files(project.language).iter().map(|f| code.join(f)).chain([code.join(aylis_project::bindings::file(project.language))]).collect();
+    let generated: Vec<PathBuf> = aylis_project::hostlang::generated_files(project.language).iter().chain(aylis_project::apihosts::generated_files(project.language)).map(|f| code.join(f)).chain([code.join(aylis_project::bindings::file(project.language))]).collect();
     let program: Vec<PathBuf> = aylis_project::hostlang::program_files(project.language).iter().map(|f| code.join(f)).collect();
     let same = |a: &Path, b: &Path| a.components().eq(b.components());
     let group = |key: &str, title: String| {

@@ -44,6 +44,46 @@ pub(crate) fn square(pixels: &[u8], width: u32, height: u32) -> (Vec<u8>, u32) {
     (out, out_side)
 }
 
+/// A imagem (PNG, JPEG...) como o ícone de uma janela.
+#[cfg(not(any(web, mobile)))]
+pub(crate) fn load(image: &[u8]) -> Option<winit::window::Icon> {
+    // O quadrado do meio, como o `.ico` (uma imagem larga não sai achatada).
+    let (pixels, side) = crate::decode_rgba(image).map(|(pixels, w, h)| square(&pixels, w, h))?;
+    winit::window::Icon::from_rgba(pixels, side, side).ok()
+}
+
+#[cfg(not(any(web, mobile)))]
+impl crate::App {
+    /// Troca o ícone das janelas abertas pelo que o app pediu (`Ui::set_window_icon`); as próximas
+    /// nascem com ele. Uma imagem que não abre deixa o de antes.
+    pub(crate) fn change_icon(&mut self) {
+        let Some(image) = self.ui.take_window_icon() else { return };
+        let icon = match &image {
+            Some(bytes) => match load(bytes) {
+                Some(icon) => Some(icon),
+                None => {
+                    aylis_core::stderr_line!("aylis: set_window_icon: a imagem não abriu");
+                    return;
+                }
+            },
+            None => self.options.icon.as_deref().and_then(load),
+        };
+        self.icon = icon;
+        #[cfg(windows)]
+        {
+            self.icon_changed = image.is_some();
+        }
+        for w in &self.windows {
+            w.window.set_window_icon(self.icon.clone());
+            #[cfg(windows)]
+            {
+                use winit::platform::windows::WindowExtWindows;
+                w.window.set_taskbar_icon(self.icon.clone().filter(|_| self.icon_changed));
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -49,6 +49,16 @@ pub trait StorageService {
     fn remove(&mut self, key: &str) -> Result<(), String>;
     /// As chaves guardadas, em ordem alfabética.
     fn keys(&self) -> Vec<String>;
+
+    /// A pasta dos arquivos do app (já criada); `None` onde não há disco (o navegador).
+    fn data_dir(&self) -> Option<std::path::PathBuf> {
+        None
+    }
+
+    /// A pasta do que o app pode refazer (já criada): o sistema pode apagá-la.
+    fn cache_dir(&self) -> Option<std::path::PathBuf> {
+        None
+    }
 }
 
 /// Área de transferência (como `IFMXClipboardService`). Os controles e os apps usam o
@@ -451,6 +461,11 @@ pub enum LifecycleEvent {
 /// de dentro do APK. O `aylis-project` instala um que lê da pasta do projeto.
 pub trait ResourceService {
     fn read(&self, path: &str) -> Option<Vec<u8>>;
+
+    /// Os arquivos que começam com `prefix` (`assets/site/`), em ordem.
+    fn list(&self, _prefix: &str) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// Cria forms pelo nome (como o `Application.CreateForm`). O `aylis-project` instala um que

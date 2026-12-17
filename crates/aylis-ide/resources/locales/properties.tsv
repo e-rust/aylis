@@ -945,3 +945,112 @@ incoming_caller_name	Nome de quem liga	Caller name	Nombre de quien llama	Nom de 
 incoming_caller_address	Endereço de quem liga	Caller address	Dirección de quien llama	Adresse de l'appelant	Adresse des Anrufers	Адрес звонящего	来电者地址	発信者のアドレス	عنوان المتصل	কলারের ঠিকানা	कॉलर का पता	Alamat penelepon
 incoming_video	Chamada recebida de vídeo	Incoming video call	Llamada entrante de vídeo	Appel entrant vidéo	Eingehender Videoanruf	Входящий видеозвонок	视频来电	ビデオ着信	مكالمة فيديو واردة	আগত ভিডিও কল	आने वाली वीडियो कॉल	Panggilan video masuk
 current_audio_route	Saída do som	Audio route	Salida de audio	Sortie audio	Audioausgabe	Аудиовыход	音频输出	音声出力	مخرج الصوت	অডিও আউটপুট	ऑडियो आउटपुट	Keluaran audio
+glass_effect	Efeito do vidro	Glass effect	Efecto del vidrio	Effet de verre	Glaseffekt	Эффект стекла	玻璃效果	ガラス効果	تأثير الزجاج	কাচের প্রভাব	काँच का प्रभाव	Efek kaca
+cancel_on_close	Cancelar ao fechar o form	Cancel on close	Cancelar al cerrar	Annuler à la fermeture	Beim Schließen abbrechen	Отменять при закрытии	关闭时取消	閉じるときに中止	الإلغاء عند الإغلاق	বন্ধ হলে বাতিল	बंद होने पर रद्द करें	Batalkan saat ditutup
+show_values	Mostrar os valores	Show values	Mostrar los valores	Afficher les valeurs	Werte anzeigen	Показывать значения	显示数值	値を表示	إظهار القيم	মান দেখান	मान दिखाएँ	Tampilkan nilai
+form_stack	Pilha de telas	Screen stack	Pila de pantallas	Pile d'écrans	Bildschirmstapel	Стек экранов	屏幕堆栈	画面スタック	مكدس الشاشات	স্ক্রিন স্ট্যাক	स्क्रीन स्टैक	Tumpukan layar
+tab_forms	Telas das abas	Tab screens	Pantallas de las pestañas	Écrans des onglets	Bildschirme der Tabs	Экраны вкладок	标签页屏幕	タブの画面	شاشات علامات التبويب	ট্যাবের স্ক্রিন	टैब की स्क्रीन	Layar tab
+@Security	Segurança	Security	Seguridad	Sécurité	Sicherheit	Безопасность	安全	セキュリティ	الأمان	নিরাপত্তা	सुरक्षा	Keamanan
+@Limits	Limites	Limits	Límites	Limites	Grenzen	Ограничения	限制	制限	الحدود	সীমা	सीमाएँ	Batas
+access	Acesso	Access	Acceso	Accès	Zugriff	Доступ	访问	アクセス	الوصول	অ্যাক্সেস	एक्सेस	Akses
+address	Endereço	Address	Dirección	Adresse	Adresse	Адрес	地址	アドレス	العنوان	ঠিকানা	पता	Alamat
+allow_network	Atender a rede	Allow network access	Atender la red	Autoriser le réseau	Netzwerk zulassen	Доступ из сети	允许网络访问	ネットワークを許可	السماح بالشبكة	নেটওয়ার্ক অনুমতি	नेटवर्क की अनुमति	Izinkan jaringan
+api_key_header	Cabeçalho da chave	API key header	Encabezado de la clave	En-tête de la clé	Header des Schlüssels	Заголовок ключа	密钥标头	キーのヘッダー	ترويسة المفتاح	কী হেডার	कुंजी हेडर	Header kunci
+auth	Autenticação	Authentication	Autenticación	Authentification	Authentifizierung	Аутентификация	认证	認証	المصادقة	প্রমাণীকরণ	प्रमाणीकरण	Autentikasi
+auth_handler	Função que autentica	Authentication function	Función que autentica	Fonction d'authentification	Authentifizierungsfunktion	Функция аутентификации	认证函数	認証関数	دالة المصادقة	প্রমাণীকরণ ফাংশন	प्रमाणीकरण फ़ंक्शन	Fungsi autentikasi
+base_path	Começo do caminho	Base path	Comienzo de la ruta	Début du chemin	Basispfad	Начало пути	基础路径	ベースパス	بداية المسار	পাথের শুরু	पथ की शुरुआत	Awalan jalur
+cors_origins	Sites permitidos (CORS)	Allowed sites (CORS)	Sitios permitidos (CORS)	Sites autorisés (CORS)	Erlaubte Websites (CORS)	Разрешённые сайты (CORS)	允许的网站 (CORS)	許可するサイト (CORS)	المواقع المسموح بها (CORS)	অনুমোদিত সাইট (CORS)	अनुमत साइटें (CORS)	Situs yang diizinkan (CORS)
+default	Valor padrão	Default value	Valor predeterminado	Valeur par défaut	Standardwert	Значение по умолчанию	默认值	既定値	القيمة الافتراضية	ডিফল্ট মান	डिफ़ॉल्ट मान	Nilai bawaan
+handler	Handler	Handler	Handler	Handler	Handler	Обработчик	处理函数	ハンドラー	المعالج	হ্যান্ডলার	हैंडलर	Handler
+last_error	Último erro	Last error	Último error	Dernière erreur	Letzter Fehler	Последняя ошибка	最近的错误	最後のエラー	آخر خطأ	সর্বশেষ ত্রুটি	अंतिम त्रुटि	Kesalahan terakhir
+log	Registrar os pedidos	Log requests	Registrar las peticiones	Journaliser les requêtes	Anfragen protokollieren	Журнал запросов	记录请求	リクエストを記録	تسجيل الطلبات	অনুরোধ লগ করুন	अनुरोध लॉग करें	Catat permintaan
+max_body	Maior corpo (bytes)	Maximum body (bytes)	Cuerpo máximo (bytes)	Corps maximal (octets)	Maximaler Body (Bytes)	Макс. размер тела (байт)	最大正文（字节）	本文の最大サイズ（バイト）	الحد الأقصى للنص (بايت)	সর্বোচ্চ বডি (বাইট)	अधिकतम मुख्य भाग (बाइट)	Isi maksimum (byte)
+max_connections	Máximo de conexões	Maximum connections	Máximo de conexiones	Connexions maximales	Maximale Verbindungen	Макс. соединений	最大连接数	最大接続数	الحد الأقصى للاتصالات	সর্বোচ্চ সংযোগ	अधिकतम कनेक्शन	Koneksi maksimum
+max_sockets	Máximo de conexões abertas	Maximum open connections	Máximo de conexiones abiertas	Connexions ouvertes maximales	Maximale offene Verbindungen	Макс. открытых соединений	最大打开连接数	開いている接続の最大数	الحد الأقصى للاتصالات المفتوحة	সর্বোচ্চ খোলা সংযোগ	अधिकतम खुले कनेक्शन	Koneksi terbuka maksimum
+sockets_per_user	Conexões abertas por usuário	Open connections per user	Conexiones abiertas por usuario	Connexions ouvertes par utilisateur	Offene Verbindungen pro Benutzer	Открытых соединений на пользователя	每个用户的打开连接数	ユーザーごとの接続数	الاتصالات المفتوحة لكل مستخدم	প্রতি ব্যবহারকারীর খোলা সংযোগ	प्रति उपयोगकर्ता खुले कनेक्शन	Koneksi terbuka per pengguna
+socket_ping	Conferir as conexões abertas a cada	Check open connections every	Comprobar las conexiones abiertas cada	Vérifier les connexions ouvertes toutes les	Offene Verbindungen prüfen alle	Проверять открытые соединения каждые	检查打开连接的间隔	接続の確認間隔	فحص الاتصالات المفتوحة كل	খোলা সংযোগ যাচাইয়ের ব্যবধান	खुले कनेक्शन जाँचने का अंतराल	Periksa koneksi terbuka setiap
+method	Método	Method	Método	Méthode	Methode	Метод	方法	メソッド	الطريقة	মেথড	मेथड	Metode
+path	Caminho	Path	Ruta	Chemin	Pfad	Путь	路径	パス	المسار	পাথ	पथ	Jalur
+permission	Permissão	Permission	Permiso	Autorisation	Berechtigung	Разрешение	权限	権限	الإذن	অনুমতি	अनुमति	Izin
+place	Lugar	Place	Lugar	Emplacement	Ort	Место	位置	場所	المكان	স্থান	स्थान	Tempat
+rate_limit	Pedidos por minuto	Requests per minute	Peticiones por minuto	Requêtes par minute	Anfragen pro Minute	Запросов в минуту	每分钟请求数	1 分あたりのリクエスト数	الطلبات في الدقيقة	প্রতি মিনিটে অনুরোধ	प्रति मिनट अनुरोध	Permintaan per menit
+secret_env	Variável do segredo	Secret variable	Variable del secreto	Variable du secret	Variable des Geheimnisses	Переменная с секретом	密钥环境变量	シークレットの環境変数	متغير السر	গোপন ভেরিয়েবল	गुप्त वेरिएबल	Variabel rahasia
+summary	Resumo	Summary	Resumen	Résumé	Zusammenfassung	Сводка	摘要	概要	الملخص	সারাংশ	सारांश	Ringkasan
+token_issuer	Emissor do token	Token issuer	Emisor del token	Émetteur du jeton	Token-Aussteller	Издатель токена	令牌颁发者	トークンの発行者	مُصدر الرمز	টোকেন ইস্যুকারী	टोकन जारीकर्ता	Penerbit token
+token_lifetime	Validade do token	Token lifetime	Validez del token	Durée du jeton	Token-Gültigkeit	Срок действия токена	令牌有效期	トークンの有効期間	صلاحية الرمز	টোকেনের মেয়াদ	टोकन की वैधता	Masa berlaku token
+workers	Handlers ao mesmo tempo	Concurrent handlers	Handlers simultáneos	Handlers simultanés	Gleichzeitige Handler	Одновременные обработчики	并发处理函数	同時ハンドラー数	المعالجات المتزامنة	একযোগে হ্যান্ডলার	एक साथ हैंडलर	Handler bersamaan
+stream_body	Receber aos pedaços	Receive in pieces	Recibir por partes	Recevoir par morceaux	Stückweise empfangen	Приём по частям	分块接收	分割して受信	الاستلام على أجزاء	খণ্ডে খণ্ডে গ্রহণ	टुकड़ों में प्राप्त करें	Terima per bagian
+@Documentation	Documentação	Documentation	Documentación	Documentation	Dokumentation	Документация	文档	ドキュメント	التوثيق	ডকুমেন্টেশন	दस्तावेज़	Dokumentasi
+session_lifetime	Validade da sessão	Session lifetime	Validez de la sesión	Durée de la session	Sitzungsdauer	Срок сеанса	会话有效期	セッションの有効期間	مدة الجلسة	সেশনের মেয়াদ	सत्र की अवधि	Masa berlaku sesi
+metrics	Contar métricas	Collect metrics	Contar métricas	Collecter les métriques	Metriken erfassen	Собирать метрики	收集指标	メトリクスを集計	جمع المقاييس	মেট্রিক্স গণনা	मेट्रिक्स गिनें	Kumpulkan metrik
+metrics_path	Caminho das métricas	Metrics path	Ruta de las métricas	Chemin des métriques	Pfad der Metriken	Путь метрик	指标路径	メトリクスのパス	مسار المقاييس	মেট্রিক্সের পাথ	मेट्रिक्स का पथ	Jalur metrik
+metrics_token_env	Variável do token das métricas	Metrics token variable	Variable del token de métricas	Variable du jeton des métriques	Variable des Metrik-Tokens	Переменная токена метрик	指标令牌变量	メトリクストークンの変数	متغير رمز المقاييس	মেট্রিক্স টোকেনের ভেরিয়েবল	मेट्रिक्स टोकन का वेरिएबल	Variabel token metrik
+metrics_days	Guardar métricas por (dias)	Keep metrics for (days)	Guardar métricas por (días)	Garder les métriques (jours)	Metriken aufbewahren (Tage)	Хранить метрики (дней)	指标保留天数	メトリクスの保存日数	حفظ المقاييس (أيام)	মেট্রিক্স রাখা (দিন)	मेट्रिक्स रखें (दिन)	Simpan metrik (hari)
+database	Banco de dados	Database	Base de datos	Base de données	Datenbank	База данных	数据库	データベース	قاعدة البيانات	ডেটাবেস	डेटाबेस	Basis data
+multi_instance	Várias cópias no ar	Multiple instances	Varias instancias	Plusieurs instances	Mehrere Instanzen	Несколько экземпляров	多实例运行	複数インスタンス	عدة نسخ عاملة	একাধিক ইনস্ট্যান্স	कई इंस्टेंस	Beberapa instans
+version	Versão	Version	Versión	Version	Version	Версия	版本	バージョン	الإصدار	সংস্করণ	संस्करण	Versi
+docs	Quem vê a documentação	Who sees the documentation	Quién ve la documentación	Qui voit la documentation	Wer die Dokumentation sieht	Кто видит документацию	文档可见范围	ドキュメントの公開範囲	من يرى التوثيق	কে ডকুমেন্টেশন দেখে	दस्तावेज़ कौन देखता है	Siapa yang melihat dokumentasi
+docs_path	Caminho da documentação	Documentation path	Ruta de la documentación	Chemin de la documentation	Pfad der Dokumentation	Путь документации	文档路径	ドキュメントのパス	مسار التوثيق	ডকুমেন্টেশনের পাথ	दस्तावेज़ का पथ	Jalur dokumentasi
+docs_url	Endereço da documentação	Documentation address	Dirección de la documentación	Adresse de la documentation	Adresse der Dokumentation	Адрес документации	文档地址	ドキュメントのアドレス	عنوان التوثيق	ডকুমেন্টেশনের ঠিকানা	दस्तावेज़ का पता	Alamat dokumentasi
+replies	Respostas	Responses	Respuestas	Réponses	Antworten	Ответы	响应	レスポンス	الاستجابات	প্রতিক্রিয়া	प्रतिक्रियाएँ	Respons
+deprecated	Em desuso	Deprecated	Obsoleta	Obsolète	Veraltet	Устарел	已弃用	非推奨	مهمل	অপ্রচলিত	पुराना	Usang
+max_concurrent	Pedidos ao mesmo tempo	Concurrent requests	Peticiones simultáneas	Requêtes simultanées	Gleichzeitige Anfragen	Одновременные запросы	并发请求	同時リクエスト	الطلبات المتزامنة	একসঙ্গে অনুরোধ	एक साथ अनुरोध	Permintaan bersamaan
+lock_by	Um por vez para	One at a time for	Uno a la vez para	Un à la fois pour	Einer zur Zeit für	По одному для	逐个处理的键	1件ずつの対象	واحد في كل مرة لـ	একবারে একটি, যার জন্য	एक बार में एक, इसके लिए	Satu per satu untuk
+lock_name	Trava dividida	Shared lock	Bloqueo compartido	Verrou partagé	Geteilte Sperre	Общая блокировка	共享锁	共有ロック	قفل مشترك	ভাগ করা লক	साझा लॉक	Kunci bersama
+when_busy	Ocupada	When busy	Ocupada	Occupée	Wenn belegt	Если занят	繁忙时	使用中のとき	عند الانشغال	ব্যস্ত থাকলে	व्यस्त होने पर	Saat sibuk
+rate_by	Por minuto, contar por	Per minute, count by	Por minuto, contar por	Par minute, compter par	Pro Minute, zählen nach	В минуту, считать по	每分钟计数依据	1分の集計単位	العدّ في الدقيقة حسب	প্রতি মিনিটে গণনা	प्रति मिनट, गिनती	Per menit, hitung menurut
+repeat_window	Tempo do repetido	Repeat window	Tiempo de repetición	Durée de répétition	Wiederholungszeitraum	Период повтора	重复判定时长	重複とみなす時間	مدة التكرار	পুনরাবৃত্তির সময়	दोहराव की अवधि	Jangka pengulangan
+issuer	Provedor (endereço)	Issuer (address)	Proveedor (dirección)	Fournisseur (adresse)	Anbieter (Adresse)	Провайдер (адрес)	提供方（地址）	発行者（アドレス）	المزوّد (العنوان)	প্রদানকারী (ঠিকানা)	प्रदाता (पता)	Penyedia (alamat)
+audience	Código do app no provedor	App ID at the provider	Código de la app en el proveedor	Identifiant de l'app chez le fournisseur	App-ID beim Anbieter	Код приложения у провайдера	在提供方的应用 ID	プロバイダーでのアプリ ID	معرّف التطبيق لدى المزوّد	প্রদানকারীর কাছে অ্যাপ ID	प्रदाता पर ऐप ID	ID aplikasi di penyedia
+permissions_claim	Campo das permissões	Permissions claim	Campo de los permisos	Champ des autorisations	Feld der Berechtigungen	Поле разрешений	权限字段	権限の項目	حقل الأذونات	অনুমতির ফিল্ড	अनुमतियों का फ़ील्ड	Bidang izin
+user_prefix	Prefixo do usuário	User prefix	Prefijo del usuario	Préfixe de l'utilisateur	Benutzerpräfix	Префикс пользователя	用户前缀	ユーザーの接頭辞	بادئة المستخدم	ব্যবহারকারীর উপসর্গ	उपयोगकर्ता उपसर्ग	Awalan pengguna
+user	Usuário	User	Usuario	Utilisateur	Benutzer	Пользователь	用户	ユーザー	المستخدم	ব্যবহারকারী	उपयोगकर्ता	Pengguna
+password_env	Variável da senha	Password variable	Variable de la contraseña	Variable du mot de passe	Variable des Passworts	Переменная пароля	密码变量	パスワードの変数	متغير كلمة المرور	পাসওয়ার্ডের ভেরিয়েবল	पासवर्ड का वेरिएबल	Variabel kata sandi
+url_env	Variável da conexão	Connection variable	Variable de la conexión	Variable de la connexion	Variable der Verbindung	Переменная подключения	连接变量	接続の変数	متغير الاتصال	সংযোগের ভেরিয়েবল	कनेक्शन का वेरिएबल	Variabel koneksi
+tls	Conexão cifrada (TLS)	Encrypted connection (TLS)	Conexión cifrada (TLS)	Connexion chiffrée (TLS)	Verschlüsselte Verbindung (TLS)	Шифрованное соединение (TLS)	加密连接 (TLS)	暗号化接続 (TLS)	اتصال مشفّر (TLS)	এনক্রিপ্টেড সংযোগ (TLS)	एन्क्रिप्टेड कनेक्शन (TLS)	Koneksi terenkripsi (TLS)
+ca_file	Certificado da autoridade	Authority certificate	Certificado de la autoridad	Certificat de l'autorité	Zertifikat der Stelle	Сертификат центра	颁发机构证书	認証局の証明書	شهادة المرجع	কর্তৃপক্ষের সার্টিফিকেট	प्राधिकरण प्रमाणपत्र	Sertifikat otoritas
+session_variables	Variáveis da sessão	Session variables	Variables de la sesión	Variables de session	Sitzungsvariablen	Переменные сеанса	会话变量	セッション変数	متغيرات الجلسة	সেশন ভেরিয়েবল	सत्र के वेरिएबल	Variabel sesi
+pool_size	Máximo de conexões no pool	Maximum pool connections	Máximo de conexiones del pool	Connexions maximales du pool	Maximale Pool-Verbindungen	Максимум соединений пула	连接池最大连接数	プールの最大接続数	أقصى اتصالات المجمّع	পুলের সর্বোচ্চ সংযোগ	पूल के अधिकतम कनेक्शन	Koneksi pool maksimum
+pool_min	Mínimo de conexões no pool	Minimum pool connections	Mínimo de conexiones del pool	Connexions minimales du pool	Minimale Pool-Verbindungen	Минимум соединений пула	连接池最小连接数	プールの最小接続数	أدنى اتصالات المجمّع	পুলের সর্বনিম্ন সংযোগ	पूल के न्यूनतम कनेक्शन	Koneksi pool minimum
+pool_wait	Espera por uma conexão	Wait for a connection	Espera por una conexión	Attente d'une connexion	Warten auf eine Verbindung	Ожидание соединения	等待连接时长	接続の待ち時間	انتظار اتصال	সংযোগের অপেক্ষা	कनेक्शन का इंतज़ार	Tunggu koneksi
+idle_timeout	Fechar a parada após	Close idle after	Cerrar la inactiva tras	Fermer l'inactive après	Ungenutzte schließen nach	Закрывать простаивающие через	空闲后关闭	未使用を閉じるまで	إغلاق الخامل بعد	নিষ্ক্রিয় বন্ধ করুন	निष्क्रिय को बंद करें	Tutup yang menganggur setelah
+max_lifetime	Vida de uma conexão	Connection lifetime	Vida de una conexión	Durée de vie d'une connexion	Lebensdauer einer Verbindung	Время жизни соединения	连接寿命	接続の寿命	عمر الاتصال	সংযোগের আয়ু	कनेक्शन की आयु	Umur koneksi
+statement_timeout	Prazo de um comando	Statement timeout	Plazo de un comando	Délai d'une commande	Zeitlimit eines Befehls	Предел времени команды	语句超时	文のタイムアウト	مهلة الأمر	কমান্ডের সময়সীমা	कमांड की समय सीमा	Batas waktu perintah
+log_statements	Registrar os comandos SQL	Log SQL statements	Registrar los comandos SQL	Journaliser les commandes SQL	SQL-Befehle protokollieren	Журнал команд SQL	记录 SQL 语句	SQL 文を記録	تسجيل أوامر SQL	SQL কমান্ড লগ করুন	SQL कमांड दर्ज करें	Catat perintah SQL
+slow_statement	Comando demorado a partir de	Slow statement from	Comando lento a partir de	Commande lente à partir de	Langsamer Befehl ab	Медленная команда от	慢语句阈值	遅い文とみなす時間	الأمر البطيء ابتداءً من	ধীর কমান্ড, যার থেকে	धीमी कमांड, इससे	Perintah lambat mulai
+cache_time	Guardar a resposta por	Keep the reply for	Guardar la respuesta por	Garder la réponse pendant	Antwort behalten für	Хранить ответ	响应保存时间	応答の保存時間	مدة حفظ الرد	উত্তর রাখার সময়	उत्तर रखने का समय	Simpan balasan selama
+cache_by	De quem é a guardada	Who the kept one is for	De quién es la guardada	À qui est la gardée	Für wen die gespeicherte gilt	Для кого сохранённый	保存的响应属于谁	保存した応答の対象	لمن الرد المحفوظ	সংরক্ষিতটি কার	सहेजा गया किसका है	Untuk siapa yang tersimpan
+cache_names	Nomes no cache	Cache names	Nombres en la caché	Noms dans le cache	Cache-Namen	Имена в кэше	缓存名称	キャッシュの名前	الأسماء في التخزين المؤقت	ক্যাশের নাম	कैश के नाम	Nama di cache
+cache_browser	Guardar no navegador por	Keep in the browser for	Guardar en el navegador por	Garder dans le navigateur pendant	Im Browser behalten für	Хранить в браузере	浏览器中保存时间	ブラウザーでの保存時間	مدة الحفظ في المتصفح	ব্রাউজারে রাখার সময়	ब्राउज़र में रखने का समय	Simpan di peramban selama
+index_page	Página inicial	Home page	Página de inicio	Page d'accueil	Startseite	Главная страница	主页	ホームページ	الصفحة الرئيسية	হোম পেজ	मुख्य पृष्ठ	Halaman awal
+single_page	Página única	Single page	Página única	Page unique	Einzelseite	Одна страница	单页	シングルページ	صفحة واحدة	একক পেজ	एकल पृष्ठ	Satu halaman
+cache_clear	Limpa no cache	Clears in the cache	Limpia en la caché	Vide dans le cache	Leert im Cache	Очищает в кэше	清除缓存中的	キャッシュから消去	يمسح من التخزين المؤقت	ক্যাশ থেকে মুছে	कैश से साफ़ करता है	Hapus di cache
+cache_size	Memória do cache (bytes)	Cache memory (bytes)	Memoria de la caché (bytes)	Mémoire du cache (octets)	Cache-Speicher (Bytes)	Память кэша (байты)	缓存内存（字节）	キャッシュのメモリ（バイト）	ذاكرة التخزين المؤقت (بايت)	ক্যাশের মেমরি (বাইট)	कैश की मेमोरी (बाइट)	Memori cache (byte)
+http_client	Cliente HTTP	HTTP client	Cliente HTTP	Client HTTP	HTTP-Client	HTTP-клиент	HTTP 客户端	HTTP クライアント	عميل HTTP	HTTP ক্লায়েন্ট	HTTP क्लाइंट	Klien HTTP
+last_event_id	Último evento recebido	Last event received	Último evento recibido	Dernier événement reçu	Letztes empfangenes Ereignis	Последнее полученное событие	最后收到的事件	最後に受信したイベント	آخر حدث مستلم	শেষ প্রাপ্ত ইভেন্ট	अंतिम प्राप्त इवेंट	Peristiwa terakhir diterima
+@Cache	Cache	Cache	Caché	Cache	Cache	Кэш	缓存	キャッシュ	التخزين المؤقت	ক্যাশ	कैश	Cache
+show_mnemonic	Letra do atalho (&)	Shortcut letter (&)	Letra de atajo (&)	Lettre de raccourci (&)	Tastenkürzel (&)	Буква сочетания (&)	快捷键字母 (&)	ショートカット文字 (&)	حرف الاختصار (&)	শর্টকাট অক্ষর (&)	शॉर्टकट अक्षर (&)	Huruf pintasan (&)
+close_to_tray	Fechar para a bandeja	Close to tray	Cerrar a la bandeja	Réduire dans la zone de notification	In den Infobereich schließen	Закрывать в область уведомлений	关闭到托盘	閉じるとトレイへ	الإغلاق إلى منطقة الإشعارات	বন্ধ করলে ট্রে-তে	बंद करने पर ट्रे में	Tutup ke baki sistem
+images_folder	Pasta das imagens	Images folder	Carpeta de imágenes	Dossier des images	Bilderordner	Папка изображений	图片文件夹	画像フォルダー	مجلد الصور	ছবির ফোল্ডার	चित्र फ़ोल्डर	Folder gambar
+devtools	Ferramentas de inspeção	Developer tools	Herramientas de desarrollo	Outils de développement	Entwicklertools	Инструменты разработчика	开发者工具	開発者ツール	أدوات المطور	ডেভেলপার টুল	डेवलपर टूल	Alat pengembang
+remote_debugging_port	Porta da depuração remota	Remote debugging port	Puerto de depuración remota	Port de débogage à distance	Port für Remote-Debugging	Порт удалённой отладки	远程调试端口	リモートデバッグのポート	منفذ التصحيح عن بُعد	রিমোট ডিবাগ পোর্ট	रिमोट डिबगिंग पोर्ट	Port debug jarak jauh
+dialogs_in_window	Mensagens dentro da janela	Messages inside the window	Mensajes dentro de la ventana	Messages dans la fenêtre	Meldungen im Fenster	Сообщения внутри окна	消息显示在窗口内	メッセージをウィンドウ内に表示	الرسائل داخل النافذة	উইন্ডোর ভেতরে বার্তা	विंडो के अंदर संदेश	Pesan di dalam jendela
+window_icon	Ícone das janelas	Window icon	Icono de las ventanas	Icône des fenêtres	Fenstersymbol	Значок окон	窗口图标	ウィンドウのアイコン	أيقونة النوافذ	উইন্ডোর আইকন	विंडो आइकन	Ikon jendela
+zoom_x	Zoom do desenho X	Drawing zoom X	Zoom del dibujo X	Zoom du dessin X	Zeichnungszoom X	Масштаб рисунка X	绘制缩放 X	描画のズーム X	تكبير الرسم X	অঙ্কনের জুম X	आरेखण ज़ूम X	Zoom gambar X
+zoom_y	Zoom do desenho Y	Drawing zoom Y	Zoom del dibujo Y	Zoom du dessin Y	Zeichnungszoom Y	Масштаб рисунка Y	绘制缩放 Y	描画のズーム Y	تكبير الرسم Y	অঙ্কনের জুম Y	आरेखण ज़ूम Y	Zoom gambar Y
+zoom_origin_x	Ponto fixo do zoom X	Zoom fixed point X	Punto fijo del zoom X	Point fixe du zoom X	Fixpunkt des Zooms X	Неподвижная точка масштаба X	缩放固定点 X	ズームの固定点 X	نقطة ثبات التكبير X	জুমের স্থির বিন্দু X	ज़ूम का स्थिर बिंदु X	Titik tetap zoom X
+zoom_origin_y	Ponto fixo do zoom Y	Zoom fixed point Y	Punto fijo del zoom Y	Point fixe du zoom Y	Fixpunkt des Zooms Y	Неподвижная точка масштаба Y	缩放固定点 Y	ズームの固定点 Y	نقطة ثبات التكبير Y	জুমের স্থির বিন্দু Y	ज़ूम का स्थिर बिंदु Y	Titik tetap zoom Y
+compress	Comprimir as respostas	Compress responses	Comprimir las respuestas	Compresser les réponses	Antworten komprimieren	Сжимать ответы	压缩响应	応答を圧縮	ضغط الاستجابات	উত্তর সংকুচিত করুন	उत्तर संपीड़ित करें	Kompres respons
+health_path	Caminho da saúde	Health path	Ruta de salud	Chemin de santé	Pfad der Statusprüfung	Путь проверки состояния	健康检查路径	ヘルスチェックのパス	مسار فحص الحالة	স্বাস্থ্য পরীক্ষার পাথ	स्वास्थ्य जाँच का पथ	Jalur pemeriksaan kesehatan
+tls_cert	Certificado HTTPS	HTTPS certificate	Certificado HTTPS	Certificat HTTPS	HTTPS-Zertifikat	Сертификат HTTPS	HTTPS 证书	HTTPS 証明書	شهادة HTTPS	HTTPS সার্টিফিকেট	HTTPS प्रमाणपत्र	Sertifikat HTTPS
+tls_key	Chave do certificado	Certificate key	Clave del certificado	Clé du certificat	Schlüssel des Zertifikats	Ключ сертификата	证书密钥	証明書のキー	مفتاح الشهادة	সার্টিফিকেটের কী	प्रमाणपत्र की कुंजी	Kunci sertifikat
+trusted_proxies	Proxies confiáveis	Trusted proxies	Proxies de confianza	Proxys de confiance	Vertrauenswürdige Proxys	Доверенные прокси	受信任的代理	信頼するプロキシ	الوكلاء الموثوقون	বিশ্বস্ত প্রক্সি	विश्वसनीय प्रॉक्सी	Proksi tepercaya
+filter_fields	Campos que filtram	Filter fields	Campos que filtran	Champs de filtre	Filterfelder	Поля фильтра	筛选字段	フィルターのフィールド	حقول التصفية	ফিল্টারের ঘর	फ़िल्टर फ़ील्ड	Bidang filter
+order_by	Ordem	Order by	Orden	Trier par	Sortieren nach	Порядок	排序	並べ替え	الترتيب حسب	ক্রম	क्रम	Urutkan menurut
+page_size	Registros por resposta	Records per response	Registros por respuesta	Enregistrements par réponse	Datensätze pro Antwort	Записей на ответ	每次响应的记录数	応答ごとのレコード数	السجلات لكل استجابة	প্রতি উত্তরে রেকর্ড	प्रति उत्तर रिकॉर्ड	Rekaman per respons
+read_only_fields	Campos só leitura	Read-only fields	Campos de solo lectura	Champs en lecture seule	Schreibgeschützte Felder	Поля только для чтения	只读字段	読み取り専用フィールド	حقول للقراءة فقط	শুধু-পড়ার ঘর	केवल-पढ़ने के फ़ील्ड	Bidang hanya baca
+table	Tabela	Table	Tabla	Table	Tabelle	Таблица	表	テーブル	الجدول	টেবিল	टेबल	Tabel
+write_permission	Permissão para gravar	Write permission	Permiso para guardar	Autorisation d'écriture	Schreibberechtigung	Разрешение на запись	写入权限	書き込みの権限	إذن الكتابة	লেখার অনুমতি	लिखने की अनुमति	Izin menulis
+at	Nos horários	At	En los horarios	Aux horaires	Zu den Uhrzeiten	В часы	时间点	時刻	في الأوقات	সময়ে	समय पर	Pada jam
+every	A cada	Every	Cada	Toutes les	Alle	Каждые	每隔	間隔	كل	প্রতি	हर	Setiap
+migrations	Pasta das migrações	Migrations folder	Carpeta de migraciones	Dossier des migrations	Migrationsordner	Папка миграций	迁移文件夹	マイグレーションのフォルダー	مجلد الترحيلات	মাইগ্রেশন ফোল্ডার	माइग्रेशन फ़ोल्डर	Folder migrasi

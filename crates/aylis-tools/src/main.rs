@@ -362,11 +362,11 @@ fn main() -> ExitCode {
             _ => Err("uso: aylis-tool jdb-dap <jdb> <pasta dos fontes>".into()),
         },
         // Um projeto novo, como Arquivo → Novo projeto da IDE: aylis-tool new <pasta> <nome>
-        // [linguagem] [--kind app|console|service|library]
+        // [linguagem] [--kind app|console|service|library] [--template api]
         Some("new") => {
             let kind = value_of(&args, "--kind");
             // Os posicionais sem a opção e o valor dela.
-            let positional: Vec<&String> = args.iter().enumerate().filter(|(i, a)| !a.starts_with("--") && (*i == 0 || args[i - 1] != "--kind")).map(|(_, a)| a).collect();
+            let positional: Vec<&String> = args.iter().enumerate().filter(|(i, a)| !a.starts_with("--") && (*i == 0 || !matches!(args[i - 1].as_str(), "--kind" | "--template"))).map(|(_, a)| a).collect();
             match (positional.get(1), positional.get(2)) {
                 (Some(location), Some(name)) => {
                     let language = positional.get(3).map_or(Some(Language::Rust), |l| Language::from_name(l).or_else(|| Language::ALL.into_iter().find(|x| format!("{x:?}").eq_ignore_ascii_case(l))));
@@ -374,8 +374,23 @@ fn main() -> ExitCode {
                         None => Some(aylis_project::ProjectKind::App),
                         Some(k) => aylis_project::ProjectKind::parse(k),
                     };
+                    // O único modelo daqui é a API (os outros são tamanhos de tela, do assistente).
+                    let api = match value_of(&args, "--template") {
+                        None => Ok(false),
+                        Some(t) if t.eq_ignore_ascii_case(aylis_project::new_project::API_TEMPLATE) => {
+                            aylis_project::new_project::check_api(kind.unwrap_or_default()).map(|()| true)
+                        }
+                        Some(t) => Err(format!("modelo desconhecido: {t} (use api)")),
+                    };
                     match (language, kind) {
-                        (Some(language), Some(kind)) => aylis_project::create_kind(std::path::Path::new(location.as_str()), name, language, kind)
+                        (Some(language), Some(kind)) => api
+                            .and_then(|api| {
+                                let mut p = aylis_project::create_kind(std::path::Path::new(location.as_str()), name, language, kind)?;
+                                if api {
+                                    aylis_project::new_project::add_api(&mut p)?;
+                                }
+                                Ok(p)
+                            })
                             .and_then(|p| aylis_project::codegen::generate(&p).map(|_| p))
                             // Criado nesta máquina: confiável, como o "Novo projeto" da IDE (sem
                             // isso, a IDE perguntava se confia no projeto que o usuário acabou de criar).
@@ -389,9 +404,21 @@ fn main() -> ExitCode {
                         )),
                     }
                 }
-                _ => Err("uso: aylis-tool new <pasta> <nome> [Rust|Python|TypeScript|C#|Java|Go|C++|Pascal] [--kind app|console|service|library]".into()),
+                _ => Err("uso: aylis-tool new <pasta> <nome> [Rust|Python|TypeScript|C#|Java|Go|C++|Pascal] [--kind app|console|service|library] [--template api]".into()),
             }
         }
+        // As rotas da API do projeto, por módulo, com os avisos; com `--call`, manda um pedido a uma
+        // delas (o Testar da tela Rotas da IDE): aylis-tool routes <projeto.aylisproj>
+        // [--call dmClientes.obter nome=valor...] [--credential <token>] [--auth jwt|api_key|basic|custom]
+        // [--openapi api.json | api.html] (a documentação)
+        Some("routes") => match args.get(1) {
+            Some(path) => Project::open(path).and_then(|mut p| aylis_tools::apiroutes::command(&mut p, &args[2..])),
+            None => Err("uso: aylis-tool routes <projeto.aylisproj> [--call <form>.<handler> nome=valor...] [--credential <token>] [--auth jwt|api_key|basic|custom] [--openapi <arquivo.json|.html>] [--client <arquivo.ts>] [--import <openapi.json>]".into()),
+        },
+        Some("api-client") => match args.get(1) {
+            Some(path) => Project::open(path).and_then(|mut p| aylis_tools::apiroutes::client_command(&mut p, &args[2..])),
+            None => Err("uso: aylis-tool api-client <projeto.aylisproj> [--add <Api.aylisproj|openapi.json> [--name <nome>]] [--remove <nome>] [--update]".into()),
+        },
         // Carrega uma biblioteca (o projeto `library`) e chama uma função exportada
         // `extern "C" fn() -> i32`: o Executar de uma biblioteca sem programa hospedeiro.
         // aylis-tool load-library <biblioteca> [função]

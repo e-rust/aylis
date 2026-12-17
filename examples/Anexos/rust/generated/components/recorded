@@ -1,0 +1,22 @@
+{
+  "rust/dmAnexos": {
+    "nanos": 1797456154394451400,
+    "len": 5270
+  },
+  "rust/dmConta": {
+    "nanos": 1797442239082856600,
+    "len": 1931
+  },
+  "rust/dmPrincipal": {
+    "nanos": 1797437466883072100,
+    "len": 1979
+  },
+  "rust/dmStatus": {
+    "nanos": 1797442239082856600,
+    "len": 795
+  },
+  "rust/dmUsuarios": {
+    "nanos": 1797442239082856600,
+    "len": 1774
+  }
+}

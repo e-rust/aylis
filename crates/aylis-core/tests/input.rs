@@ -125,6 +125,116 @@ fn hover_enter_leave_and_state() {
     ]);
 }
 
+/// O painel da linha com um botão dentro: passar do painel para o botão não é sair do painel.
+#[test]
+fn enter_and_leave_within_count_the_inner_controls() {
+    let mut ui = Ui::new();
+    let form = ui.add_root(boxy(200.0, 100.0));
+    let row = ui.add(boxy(100.0, 100.0), form);
+    let button = ui.add(btn(20.0, 20.0), row);
+    let log: Log = Rc::default();
+    for (id, name) in [(form, "form"), (row, "row"), (button, "button")] {
+        for event in ["on_pointer_enter_within", "on_pointer_leave_within"] {
+            let log = log.clone();
+            ui.on(id, event, move |_, _, _| log.borrow_mut().push(format!("{name}.{}", event.split('_').nth(2).unwrap())));
+        }
+    }
+    ui.layout();
+
+    ui.pointer_move(form, at(50.0, 50.0));
+    assert_eq!(take(&log), ["form.enter", "row.enter"], "de fora para dentro");
+    ui.pointer_move(form, at(10.0, 10.0));
+    assert_eq!(take(&log), ["button.enter"], "a linha não recebe a saída");
+    ui.pointer_move(form, at(50.0, 50.0));
+    assert_eq!(take(&log), ["button.leave"], "nem outra entrada");
+    ui.pointer_move(form, at(10.0, 10.0));
+    take(&log);
+    ui.pointer_move(form, at(150.0, 50.0));
+    assert_eq!(take(&log), ["button.leave", "row.leave"], "do botão direto para fora da linha");
+
+    // O botão liberado debaixo do mouse: a linha ainda recebe a saída, também pela janela.
+    ui.pointer_move(form, at(10.0, 10.0));
+    take(&log);
+    ui.free(button);
+    ui.pointer_leave(form);
+    assert_eq!(take(&log), ["row.leave", "form.leave"]);
+}
+
+/// O painel com um botão dentro, outro botão fora: o clique fora avisa o painel, o de dentro
+/// avisa os pais do clicado, e o clique segue para quem foi clicado.
+#[test]
+fn the_press_outside_and_the_press_in_a_child_are_told() {
+    let mut ui = Ui::new();
+    let form = ui.add_root(boxy(200.0, 100.0));
+    let panel = ui.add(boxy(100.0, 100.0), form);
+    let inner = ui.add(btn(20.0, 20.0), panel);
+    let other = ui.add(btn(20.0, 20.0), form);
+    ui.control_mut(other).unwrap().set_position(150.0, 0.0);
+    let log: Log = Rc::default();
+    for (id, name, event) in [
+        (form, "form", "on_child_pointer_down"),
+        (panel, "panel", "on_child_pointer_down"),
+        (panel, "panel", "on_pointer_down_outside"),
+        (inner, "inner", "on_pointer_down"),
+        (other, "other", "on_pointer_down"),
+    ] {
+        let log = log.clone();
+        ui.on(id, event, move |_, _, args| {
+            let EventArgs::Pointer(e) = args else { panic!("{args:?}") };
+            log.borrow_mut().push(format!("{name}.{event} {},{}", e.position.x, e.position.y));
+        });
+    }
+    ui.layout();
+    let press = |ui: &mut Ui, x: f32, y: f32| {
+        ui.pointer_down(form, at(x, y));
+        ui.pointer_up(form, at(x, y));
+    };
+
+    press(&mut ui, 10.0, 10.0);
+    assert_eq!(take(&log), ["inner.on_pointer_down 10,10", "panel.on_child_pointer_down 10,10", "form.on_child_pointer_down 10,10"]);
+    press(&mut ui, 50.0, 50.0);
+    assert_eq!(take(&log), ["form.on_child_pointer_down 50,50"], "no próprio painel não é fora");
+    press(&mut ui, 155.0, 5.0);
+    assert_eq!(take(&log), ["other.on_pointer_down 5,5", "form.on_child_pointer_down 155,5", "panel.on_pointer_down_outside 155,5"]);
+
+    // Escondido, o painel não é avisado; nem o que este mesmo clique mostra.
+    ui.control_mut(panel).unwrap().set_visible(false);
+    press(&mut ui, 120.0, 50.0);
+    ui.on(other, "on_pointer_down", move |ui, _, _| {
+        ui.control_mut(panel).unwrap().set_visible(true);
+    });
+    press(&mut ui, 155.0, 5.0);
+    assert_eq!(take(&log), ["form.on_child_pointer_down 155,5"]);
+
+    // Desligado, para de avisar; liberado, não fica para trás.
+    ui.clear_event(panel, "on_pointer_down_outside");
+    press(&mut ui, 120.0, 50.0);
+    ui.on(panel, "on_pointer_down_outside", move |ui, _, _| {
+        ui.free(panel);
+    });
+    press(&mut ui, 120.0, 50.0);
+    assert!(!ui.contains(panel));
+    press(&mut ui, 120.0, 50.0);
+    assert!(take(&log).is_empty());
+}
+
+/// Com a linha liberada pelo próprio handler, os outros avisos seguem sem erro.
+#[test]
+fn a_within_handler_can_free_the_row() {
+    let mut ui = Ui::new();
+    let form = ui.add_root(boxy(200.0, 100.0));
+    let row = ui.add(boxy(100.0, 100.0), form);
+    let button = ui.add(btn(20.0, 20.0), row);
+    ui.on(row, "on_pointer_enter_within", move |ui, _, _| {
+        ui.free(row);
+    });
+    ui.layout();
+    ui.pointer_move(form, at(10.0, 10.0));
+    assert!(!ui.contains(row) && !ui.contains(button));
+    ui.pointer_move(form, at(11.0, 10.0));
+    assert_eq!(ui.hovered(form), Some(form));
+}
+
 #[test]
 fn click_only_when_released_over_the_same_control() {
     let (mut ui, form, _a, _b, log) = setup();
@@ -404,4 +514,38 @@ fn a_double_click_goes_only_to_the_control_that_got_both_clicks() {
         ui.pointer_down(form, at(11.0, 10.0));
         assert!(take(&log).contains(&"c.on_dbl_click".to_string()), "{how}");
     }
+}
+
+/// O `zoom` só muda o desenho: o layout fica, e o clique acompanha o que se vê, em volta do
+/// `zoom_origin`, com os filhos e junto do giro e do deslocamento.
+#[test]
+fn the_click_follows_the_zoom() {
+    let mut ui = Ui::new();
+    let form = ui.add_root(btn(400.0, 300.0));
+    let card = ui.add(btn(1.0, 1.0), form);
+    ui.control_mut(card).unwrap().set_rect(100.0, 100.0, 100.0, 40.0);
+    let inner = ui.add(btn(1.0, 1.0), card);
+    ui.control_mut(inner).unwrap().set_rect(0.0, 0.0, 20.0, 40.0);
+    ui.layout();
+    let hit = |ui: &Ui, x: f32, y: f32| ui.hit_test(form, PointF::new(x, y));
+    assert_eq!(hit(&ui, 60.0, 120.0), Some(form));
+    ui.set_prop(card, "zoom_x", 2.0).unwrap();
+    ui.set_prop(card, "zoom_y", 2.0).unwrap();
+    ui.layout();
+    // Do centro (150, 120), o cartão vai de 50 a 250 e de 80 a 160; o de dentro, de 50 a 90.
+    assert_eq!(ui.bounds(card), Some(RectF::new(100.0, 100.0, 100.0, 40.0)));
+    assert_eq!(ui.absolute_rect(inner), Some(RectF::new(100.0, 100.0, 20.0, 40.0)));
+    assert_eq!((hit(&ui, 60.0, 85.0), hit(&ui, 100.0, 85.0), hit(&ui, 45.0, 120.0)), (Some(inner), Some(card), Some(form)));
+    assert_eq!(ui.local_point(inner, PointF::new(60.0, 100.0)), PointF::new(5.0, 10.0));
+    // Parado no canto: cresce para a direita e para baixo.
+    ui.set_prop(card, "zoom_origin_x", 0.0).unwrap();
+    ui.set_prop(card, "zoom_origin_y", 0.0).unwrap();
+    assert_eq!((hit(&ui, 95.0, 110.0), hit(&ui, 290.0, 170.0)), (Some(form), Some(card)));
+    ui.set_prop(card, "translate_x", 50.0).unwrap();
+    assert_eq!(ui.local_point(card, PointF::new(170.0, 120.0)), PointF::new(10.0, 10.0));
+    // No zero, não aparece nem recebe o clique; os valores ruins ficam na faixa.
+    ui.set_prop(card, "zoom_x", 0.0).unwrap();
+    assert_eq!(hit(&ui, 150.0, 110.0), Some(form));
+    let cb = ui.control_mut(card).unwrap();
+    assert_eq!(cb.set_zoom(f32::NAN, 99.0).zoom(), PointF::new(1.0, 20.0));
 }

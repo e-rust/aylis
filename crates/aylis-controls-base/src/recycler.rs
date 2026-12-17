@@ -347,6 +347,9 @@ pub struct VirtualList {
     /// Os itens à vista cujo tamanho mudou (`invalidate_sizes`): a medida antiga continua na
     /// soma até a nova, para o item à vista não sair do lugar pela estimativa.
     stale: RefCell<std::collections::HashSet<usize>>,
+    /// O primeiro item à vista quando todos já estavam medidos: ao medir os que aparecem acima
+    /// dele, é ele que fica parado.
+    seen: std::cell::Cell<Option<usize>>,
     /// A largura em que os itens são medidos agora (a do item, sem a barra).
     measure_width: std::cell::Cell<f32>,
     /// De qual peça do modelo veio cada peça de cada linha (feito no clone): o `part` pela
@@ -358,6 +361,11 @@ pub struct VirtualList {
     glide_item: Option<(usize, ScrollAlign, f32)>,
     /// A rolagem máxima na última arrumação e se ela estava no fim (o `anchor: end`).
     last_max: std::cell::Cell<f32>,
+    /// A rolagem em que as linhas estão postas (em pixels inteiros do aparelho).
+    drawn: std::cell::Cell<f32>,
+    /// A quantidade, o fim da rolagem e se havia linha deslizada no último `sync`: iguais, só
+    /// rolou.
+    drawn_for: std::cell::Cell<Option<(usize, f32, bool)>>,
     was_at_end: std::cell::Cell<bool>,
     /// Já abriu com itens (o `anchor: end` abre no fim uma vez).
     opened: bool,
@@ -464,11 +472,14 @@ impl Default for VirtualList {
             parsed_sizes: RefCell::default(),
             measured: RefCell::default(),
             stale: RefCell::default(),
+            seen: std::cell::Cell::new(None),
             measure_width: std::cell::Cell::new(0.0),
             part_maps: RefCell::default(),
             glide: None,
             glide_item: None,
             last_max: std::cell::Cell::new(0.0),
+            drawn: std::cell::Cell::new(0.0),
+            drawn_for: std::cell::Cell::new(None),
             was_at_end: std::cell::Cell::new(false),
             opened: false,
             anchor: ListAnchor::Start,
@@ -778,7 +789,6 @@ impl VirtualList {
         self.offset = ((pos - grab) / free * self.max_offset(count)).clamp(0.0, self.max_offset(count));
         self.sync(ctx);
         self.user_scrolled(ctx, before);
-        ctx.repaint();
     }
 
     /// Os itens à vista agora, em ordem.
@@ -1023,12 +1033,37 @@ impl VirtualList {
     }
 
     /// O item à vista e quanto dele passou, pela soma de antes da medida (sem refazer a soma
-    /// com os tamanhos novos).
+    /// com os tamanhos novos). É o primeiro que já estava à vista no quadro anterior: os que
+    /// apareceram acima dele, ao rolar para cima, ainda vão ser medidos e crescem para cima.
     fn view_anchor_before(&self, count: usize) -> Option<(usize, f32)> {
         if count == 0 {
             return None;
         }
-        Some(self.view_anchor(count))
+        let anchor = self.view_anchor(count);
+        if let Some(first) = self.seen.get().filter(|&first| first > anchor.0 && first < count) {
+            let start = self.line_start(first / self.lanes(), count);
+            if start < self.offset + self.viewport() {
+                return Some((first, self.offset - start));
+            }
+        }
+        Some(anchor)
+    }
+
+    /// Guarda o primeiro item à vista, se todos os que aparecem já foram medidos: o que a pessoa vê
+    /// com as medidas
+    /// prontas. Com algum por medir, fica o de antes.
+    fn note_seen(&self, count: usize) {
+        if !self.measures() || count == 0 {
+            return;
+        }
+        let first = self.line_at(self.offset, count) * self.lanes();
+        let last = (self.line_at((self.offset + self.viewport() - 0.5).max(self.offset), count) + 1) * self.lanes() - 1;
+        let (first, last) = (first.min(count - 1), last.min(count - 1));
+        let width = self.measure_width.get();
+        let measured = self.measured.borrow();
+        if (first..=last).all(|i| measured.get(&i).is_some_and(|(w, _)| (w - width).abs() < 0.5)) {
+            self.seen.set(Some(first));
+        }
     }
 
     /// Os itens a partir de `at` andam `n` para a frente (os guardados por item).
@@ -1055,6 +1090,7 @@ impl VirtualList {
         }
         self.shift_anchor = self.shift_anchor.map(shift);
         self.pending_scroll = self.pending_scroll.map(|(i, a, d)| (shift(i), a, d));
+        self.seen.set(self.seen.get().map(shift));
         self.swiped.set(self.swiped.get().map(|(i, x)| (shift(i), x)));
     }
 
@@ -1426,6 +1462,7 @@ impl VirtualList {
         self.last_max.set(max);
         self.was_at_end.set(self.offset >= max - 0.5);
         self.known_count.set(count);
+        self.note_seen(count);
         // As linhas à vista (e mais algumas), e os itens delas.
         let first = self.line_at(self.offset, count);
         let last = self.line_at((self.offset + self.viewport() - 0.01).max(self.offset), count) + SPARE;
@@ -1479,12 +1516,10 @@ impl VirtualList {
             self.row_kind.borrow_mut().insert(copy, kind);
             fresh.push((copy, item));
         }
-        for (id, _) in self.pool.borrow().iter() {
-            let shown = self.pool.borrow().iter().any(|(p, i)| p == id && i.is_some());
-            if let Some(cb) = ctx.ui.control_mut(*id) {
-                cb.set_visible(shown);
-            }
+        for &(id, item) in self.pool.borrow().iter() {
+            ctx.ui.set_row_visible(id, item.is_some());
         }
+        let changed: Vec<ComponentId> = fresh.iter().map(|&(id, _)| id).collect();
         let instant = self.restart_animations(ctx, &fresh);
         self.mark_rows_with(ctx, &instant);
         for (id, index) in fresh {
@@ -1516,7 +1551,23 @@ impl VirtualList {
         }
         // A linha deslizada segue o item quando as linhas são recicladas.
         self.apply_swipe(ctx);
-        ctx.ui.invalidate();
+        // Só rolou (a mesma quantidade e o mesmo total): as linhas andam com os pixels já
+        // pintados, e só as que entraram são arrumadas e pintadas. O resto refaz o layout do form.
+        let (before, place) = (self.drawn.get(), (count, max, self.swiped.get().is_some()));
+        self.drawn.set(self.snapped_offset(ctx));
+        let same = self.drawn_for.replace(Some(place)) == Some(place);
+        let moved = before - self.drawn.get();
+        let delta = if self.horizontal() { PointF::new(moved, 0.0) } else { PointF::new(0.0, moved) };
+        let b = self.base.bounds();
+        let bar = self.shows_bar(count).then(|| self.bar_rects(count, b.width, b.height).0);
+        if !(same && !place.2 && ctx.ui.scroll_arranged(ctx.id, &self.base, delta, &changed, bar, |area, items| aylis_core::LayoutHooks::arrange(self, area, items))) {
+            ctx.ui.invalidate_form(ctx.id);
+        }
+    }
+
+    /// A rolagem no pixel do aparelho mais perto, onde as linhas ficam ([`Ui::snap_scroll`]).
+    fn snapped_offset(&self, ctx: &EventCtx<'_>) -> f32 {
+        ctx.ui.snap_scroll(ctx.id, PointF::new(0.0, self.offset)).y
     }
 
     /// As linhas que foram para outro item recomeçam as animações (decidido em 22/11): a do item
@@ -2172,7 +2223,7 @@ impl aylis_core::LayoutHooks for VirtualList {
                 .map(|c| match pool.iter().find(|(id, _)| *id == c.id).and_then(|(_, i)| *i) {
                     Some(i) => {
                         let (line, lane) = (i / lanes, i % lanes);
-                        let main = self.line_start(line, count) - self.offset;
+                        let main = self.line_start(line, count) - self.drawn.get();
                         let size = self.line_size(line);
                         let kind = self.row_kind.borrow().get(&c.id).copied().unwrap_or(0);
                         let (start, lane_size) = self.column(kind, lane_size);

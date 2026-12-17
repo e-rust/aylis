@@ -374,6 +374,582 @@ export function registerFormClass(name: string, ctor: new (aylis: Aylis, id: num
   formClasses.set(name.toLowerCase(), { ctor, activate });
 }
 
+// ----- as rotas de uma API (ApiServer): o servidor roda na tela, e o código, aqui -----
+
+interface ApiErrorData {
+  status: number;
+  message: string;
+  fields: [string, string][];
+  detail: string;
+  retry_after: number | null;
+}
+
+/**
+ * A recusa de uma rota: o status e a mensagem vão para quem chamou. Qualquer outra exceção é um 500,
+ * e o texto dela fica só no log.
+ */
+export class ApiError extends AylisError {
+  status: number;
+  /** O que está errado em cada parâmetro: [nome, motivo]. */
+  fields: [string, string][];
+  /** Só para o log. */
+  detail: string;
+  /** Em quantos segundos vale tentar de novo. */
+  retryAfter: number | null;
+  private text: string;
+
+  constructor(status: number, message = "", fields: [string, string][] = [], detail = "", retryAfter: number | null = null) {
+    super(message || detail);
+    this.status = status;
+    this.text = message;
+    this.fields = fields;
+    this.detail = detail;
+    this.retryAfter = retryAfter;
+  }
+
+  static badRequest(message: string) {
+    return new ApiError(400, message);
+  }
+
+  /** Um parâmetro errado. */
+  static invalid(field: string, message: string) {
+    return new ApiError(400, message, [[field, message]]);
+  }
+
+  static unauthorized() {
+    return new ApiError(401, "Não autorizado");
+  }
+
+  static forbidden() {
+    return new ApiError(403, "Sem permissão");
+  }
+
+  static notFound(what = "Registro") {
+    return new ApiError(404, `${what} não encontrado`);
+  }
+
+  static conflict(message: string) {
+    return new ApiError(409, message);
+  }
+
+  static notImplemented() {
+    return new ApiError(501, "Rota ainda não implementada");
+  }
+
+  toJSON() {
+    return { status: this.status, message: this.text, fields: this.fields, detail: this.detail, retry_after: this.retryAfter };
+  }
+}
+
+const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
+const unbase64 = (text: string) => new Uint8Array(Buffer.from(text, "base64"));
+
+/** A resposta de uma rota. */
+export class ApiResponse {
+  private body: { [key: string]: unknown };
+  private headers: { [key: string]: string } = {};
+
+  private constructor(body: { [key: string]: unknown }) {
+    this.body = body;
+  }
+
+  /** 200 com o valor em JSON. */
+  static json(value: unknown) {
+    return new ApiResponse({ json: value ?? null });
+  }
+
+  /** O 201 de um cadastro novo. */
+  static created(value: unknown) {
+    return ApiResponse.json(value).withStatus(201);
+  }
+
+  static text(text: string) {
+    return new ApiResponse({ text });
+  }
+
+  static bytes(contentType: string, body: Uint8Array) {
+    return new ApiResponse({ base64: base64(body), content_type: contentType });
+  }
+
+  /** Um arquivo do disco: o servidor o manda aos poucos, e o download pode continuar de onde parou. */
+  static file(path: string, contentType = "") {
+    return new ApiResponse({ file: path, content_type: contentType });
+  }
+
+  static noContent() {
+    return new ApiResponse({});
+  }
+
+  withStatus(status: number) {
+    this.body.status = status;
+    return this;
+  }
+
+  withHeader(name: string, value: string) {
+    this.headers[name] = value;
+    return this;
+  }
+
+  /** O navegador grava com este nome, em vez de abrir. */
+  withDownload(name: string) {
+    this.body.download = name;
+    return this;
+  }
+
+  toJSON() {
+    return { ...this.body, headers: this.headers };
+  }
+}
+
+/** Quem chamou. */
+export class ApiUser {
+  id: string;
+  permissions: string[];
+  /** O que mais vai no token (a empresa, o nome). */
+  claims: { [key: string]: Json };
+
+  constructor(id: string | number, permissions: string[] = [], claims: { [key: string]: Json } = {}) {
+    this.id = String(id);
+    this.permissions = permissions;
+    this.claims = claims;
+  }
+
+  can(permission: string) {
+    return this.permissions.includes(permission);
+  }
+
+  /** @internal */
+  static read(value: any): ApiUser | null {
+    return value ? new ApiUser(value.id, value.permissions ?? [], value.claims ?? {}) : null;
+  }
+}
+
+/** O que o pedido trouxe para se identificar. */
+export interface ApiCredentials {
+  kind: "token" | "openid" | "api_key" | "basic" | "custom";
+  /** No `token` e no `openid`, quem ele diz ser (já conferido). */
+  user: ApiUser | null;
+  provider: string;
+  key: string;
+  /** No `basic`. */
+  name: string;
+  password: string;
+}
+
+/** Uma mensagem de uma rota que fica aberta. */
+export class ApiMessage {
+  data: string | Uint8Array;
+  event: string;
+  id: string;
+
+  constructor(data: string | Uint8Array, event = "", id: string | number = "") {
+    this.data = data;
+    this.event = event;
+    this.id = String(id);
+  }
+
+  static json(value: unknown, event = "", id: string | number = "") {
+    return new ApiMessage(JSON.stringify(value), event, id);
+  }
+
+  /** O JSON que chegou; um texto que não é JSON é um 400. */
+  read<T = any>(): T {
+    try {
+      return JSON.parse(typeof this.data === "string" ? this.data : Buffer.from(this.data).toString("utf8"));
+    } catch {
+      throw ApiError.badRequest("A mensagem não está no formato esperado");
+    }
+  }
+
+  toJSON() {
+    const body = typeof this.data === "string" ? { text: this.data } : { base64: base64(this.data) };
+    return { ...body, event: this.event, id: this.id };
+  }
+}
+
+function apiMessage(message: unknown): ApiMessage {
+  if (message instanceof ApiMessage) return message;
+  return typeof message === "string" || message instanceof Uint8Array ? new ApiMessage(message) : ApiMessage.json(message);
+}
+
+/** Quem está ligado num grupo, ou as conexões de um usuário. */
+export class ApiSockets {
+  private ctx: ApiContext;
+  private who: { [key: string]: Json };
+
+  constructor(ctx: ApiContext, who: { [key: string]: Json }) {
+    this.ctx = ctx;
+    this.who = who;
+  }
+
+  /** Manda a todos (um `ApiMessage`, um texto ou um valor, que vai em JSON). Devolve quantos. */
+  send(message: unknown): Promise<number> {
+    return this.ctx.ask("sockets", { ...this.who, message: apiMessage(message) });
+  }
+
+  count(): Promise<number> {
+    return this.ctx.ask("sockets", this.who);
+  }
+
+  async close(): Promise<void> {
+    await this.ctx.ask("sockets", { ...this.who, close: true });
+  }
+}
+
+/**
+ * A conexão de uma rota WebSocket ou de eventos. Vale dentro da função; para falar com ela depois,
+ * ponha-a num grupo (`join`) e use o `ctx.sockets`.
+ */
+export class ApiSocket {
+  private ctx: ApiContext;
+  readonly id: string;
+  /** Os grupos em que está. */
+  readonly groups: string[];
+
+  constructor(ctx: ApiContext, value: { id: string; groups: string[] }) {
+    this.ctx = ctx;
+    this.id = value.id;
+    this.groups = value.groups;
+  }
+
+  send(message: unknown) {
+    this.ctx.tell("send", { message: apiMessage(message) });
+  }
+
+  /** Entra num grupo. Confira antes se quem chama pode ver o assunto. */
+  join(group: string) {
+    this.ctx.tell("join", { group });
+  }
+
+  leave(group: string) {
+    this.ctx.tell("leave", { group });
+  }
+
+  close() {
+    this.ctx.tell("close", {});
+  }
+}
+
+/** Um arquivo enviado. O nome é o que quem enviou disse: nunca o use para montar um caminho. */
+export class ApiFile {
+  private ctx: ApiContext;
+  private from: { [key: string]: Json };
+  readonly name: string;
+  readonly contentType: string;
+  readonly size: number;
+
+  constructor(ctx: ApiContext, field: string, index: number, value: any) {
+    this.ctx = ctx;
+    this.from = { name: field, index };
+    this.name = value.name;
+    this.contentType = value.content_type;
+    this.size = value.size;
+  }
+
+  bytes(): Promise<Uint8Array> {
+    return this.ctx.pieces("file", this.from);
+  }
+
+  /** Grava no disco, sem passar pela memória deste programa. */
+  async save(path: string): Promise<void> {
+    await this.ctx.ask("save_file", { ...this.from, path });
+  }
+}
+
+/** O banco da API (o `Database` do projeto), com o pool e o usuário nas triggers. */
+export class ApiDb {
+  private ctx: ApiContext;
+  private name: string;
+
+  constructor(ctx: ApiContext, name: string) {
+    this.ctx = ctx;
+    this.name = name;
+  }
+
+  /** As linhas: `await db.query<Cliente>("select * from x where id = :id", { id: 3 })`. */
+  async query<T = { [column: string]: any }>(sql: string, params: { [name: string]: unknown } = {}): Promise<T[]> {
+    const found = await this.ctx.ask("query", { db: this.name, sql, params });
+    return found.rows.map((row: Json[]) => Object.fromEntries(found.columns.map((c: string, i: number) => [c, row[i]]))) as T[];
+  }
+
+  /** A primeira linha, ou `null`. */
+  async first<T = { [column: string]: any }>(sql: string, params: { [name: string]: unknown } = {}): Promise<T | null> {
+    return (await this.query<T>(sql, params))[0] ?? null;
+  }
+
+  /** A primeira coluna da primeira linha, ou `null`. */
+  async value<T = any>(sql: string, params: { [name: string]: unknown } = {}): Promise<T | null> {
+    const found = await this.ctx.ask("query", { db: this.name, sql, params });
+    return found.rows[0]?.[0] ?? null;
+  }
+
+  /** Roda um comando e devolve quantas linhas mudou. */
+  execute(sql: string, params: { [name: string]: unknown } = {}): Promise<number> {
+    return this.ctx.ask("execute", { db: this.name, sql, params });
+  }
+
+  /** Tudo ou nada: confirma quando `job` termina; uma exceção desfaz. */
+  async transaction<T>(job: (db: ApiDb) => Promise<T>): Promise<T> {
+    await this.ctx.ask("begin", { db: this.name });
+    let out: T;
+    try {
+      out = await job(this);
+    } catch (e) {
+      await this.ctx.ask("rollback");
+      throw e;
+    }
+    await this.ctx.ask("commit");
+    return out;
+  }
+}
+
+/** O pedido em volta dos parâmetros. Vale só dentro da função da rota. */
+export class ApiContext {
+  readonly method: string;
+  readonly path: string;
+  /** O método e o caminho como no cadastro. */
+  readonly route: string;
+  readonly query: string;
+  /** Os cabeçalhos, com o nome em minúsculas. */
+  readonly headers: { [name: string]: string };
+  readonly remote: string;
+  readonly requestId: string;
+  /** Quem chamou (`null` numa rota pública). */
+  readonly user: ApiUser | null;
+  private write: (message: { [key: string]: unknown }) => void;
+  private number: number;
+  /** As respostas chegam na ordem dos pedidos. */
+  private waiting: { resolve: (v: any) => void; reject: (e: Error) => void }[] = [];
+
+  constructor(write: (message: { [key: string]: unknown }) => void, number: number, value: any) {
+    this.write = write;
+    this.number = number;
+    this.method = value.method;
+    this.path = value.path;
+    this.route = value.route;
+    this.query = value.query;
+    this.headers = value.headers;
+    this.remote = value.remote;
+    this.requestId = value.request_id;
+    this.user = ApiUser.read(value.user);
+  }
+
+  header(name: string): string | null {
+    return this.headers[name.toLowerCase()] ?? null;
+  }
+
+  /** Um pedido ao servidor da API, pelo nome (docs/api.md tem a lista). */
+  ask(op: string, fields: { [key: string]: unknown } = {}): Promise<any> {
+    return new Promise((resolve, reject) => {
+      this.waiting.push({ resolve, reject });
+      this.write({ cmd: "api_ask", api: this.number, op, ...fields });
+    });
+  }
+
+  /** @internal */
+  tell(op: string, fields: { [key: string]: unknown }) {
+    this.write({ cmd: "api_tell", api: this.number, op, ...fields });
+  }
+
+  /** @internal */
+  answer(message: any) {
+    const next = this.waiting.shift();
+    const e: ApiErrorData | undefined = message.error;
+    if (e) next?.reject(new ApiError(e.status, e.message, e.fields, e.detail, e.retry_after));
+    else next?.resolve(message.result ?? null);
+  }
+
+  /** @internal */
+  async pieces(op: string, fields: { [key: string]: unknown }): Promise<Uint8Array> {
+    const parts: Uint8Array[] = [];
+    for (let offset = 0; ; ) {
+      const piece = await this.ask(op, { ...fields, offset });
+      parts.push(unbase64(piece.base64));
+      offset += parts[parts.length - 1].length;
+      if (!piece.more) return new Uint8Array(Buffer.concat(parts));
+    }
+  }
+
+  /** O corpo como veio. */
+  body(): Promise<Uint8Array> {
+    return this.pieces("body", {});
+  }
+
+  /** O próximo pedaço do corpo de uma rota com `stream_body` (vazio: acabou). */
+  async read(): Promise<Uint8Array> {
+    return unbase64((await this.ask("read")).base64);
+  }
+
+  /** Grava o corpo de uma rota com `stream_body` num arquivo e devolve o tamanho. */
+  saveBody(path: string): Promise<number> {
+    return this.ask("save_body", { path });
+  }
+
+  /** O banco da API, ou outro `Database` pelo nome. */
+  db(name = ""): ApiDb {
+    return new ApiDb(this, name);
+  }
+
+  /** Uma transação do banco da API: `await ctx.transaction(async (db) => { ... })`. */
+  transaction<T>(job: (db: ApiDb) => Promise<T>): Promise<T> {
+    return this.db().transaction(job);
+  }
+
+  /** O JWT do usuário, para a resposta do login. */
+  issueToken(user: ApiUser): Promise<string> {
+    return this.ask("issue_token", { user });
+  }
+
+  /** Abre uma sessão: os tokens de acesso e de renovação, prontos para devolver. */
+  openSession(user: ApiUser): Promise<{ [key: string]: Json }> {
+    return this.ask("open_session", { user });
+  }
+
+  /**
+   * Troca o token de renovação. `check` recebe quem entrou e devolve o usuário como está agora, ou
+   * recusa com um `ApiError` (e a sessão fecha).
+   */
+  async renewSession(token: string, check: (user: ApiUser) => ApiUser | Promise<ApiUser>): Promise<{ [key: string]: Json }> {
+    const found = ApiUser.read((await this.ask("renew_session", { token })).check)!;
+    let user: ApiUser;
+    try {
+      user = await check(found);
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+      return this.ask("checked", { error: e });
+    }
+    return this.ask("checked", { user });
+  }
+
+  async closeSession(): Promise<void> {
+    await this.ask("close_session");
+  }
+
+  /** Um pedido por vez com este nome, até o fim da função; ocupado, é um 409. */
+  async lock(name: string): Promise<void> {
+    await this.ask("lock", { name });
+  }
+
+  /** Limpa as respostas guardadas com este nome (o `cache_names` das rotas). */
+  async clearCache(name: string): Promise<void> {
+    await this.ask("clear_cache", { name });
+  }
+
+  /** Quem está ligado e entrou no grupo. */
+  sockets(group: string): ApiSockets {
+    return new ApiSockets(this, { group });
+  }
+
+  userSockets(user: string | number): ApiSockets {
+    return new ApiSockets(this, { user: String(user) });
+  }
+
+  /** O que se guarda no lugar da senha. */
+  hashPassword(password: string): Promise<string> {
+    return this.ask("hash_password", { password });
+  }
+
+  /** Confere a senha com o que foi guardado (`null`: não há usuário, e leva o mesmo tempo). */
+  verifyPassword(password: string, stored: string | null): Promise<boolean> {
+    return this.ask("verify_password", { password, hash: stored });
+  }
+}
+
+/** Um registro de um `ApiTable` prestes a ser gravado. */
+export class ApiChange {
+  readonly table: string;
+  readonly kind: "insert" | "update" | "delete";
+  readonly key: { [column: string]: Json };
+  /** O registro como está no banco (vazio numa inclusão). */
+  readonly old: { [column: string]: Json };
+  /** O que vai ser gravado: a função muda, tira e acrescenta à vontade. */
+  new: { [column: string]: Json };
+
+  constructor(value: any) {
+    this.table = value.table;
+    this.kind = value.kind;
+    this.key = value.key;
+    this.old = value.old;
+    this.new = value.new;
+  }
+
+  /** O valor da coluna depois de gravar. */
+  value(column: string): Json {
+    return this.new[column] ?? this.old[column] ?? null;
+  }
+}
+
+/** Os parâmetros de um pedido, já conferidos: o pedido tipado gerado lê daqui. */
+export class ApiValues {
+  private ctx: ApiContext;
+  readonly values: { [name: string]: Json };
+
+  constructor(ctx: ApiContext, values: { [name: string]: Json }) {
+    this.ctx = ctx;
+    this.values = values;
+  }
+
+  get(name: string): Json {
+    return this.values[name] ?? null;
+  }
+
+  files(name: string): ApiFile[] {
+    return ((this.values[name] as Json[]) ?? []).map((v, i) => new ApiFile(this.ctx, name, i, v));
+  }
+
+  file(name: string): ApiFile | null {
+    return this.files(name)[0] ?? null;
+  }
+}
+
+export type ApiRouteHandler = (values: ApiValues, ctx: ApiContext) => ApiResponse | Promise<ApiResponse>;
+export type ApiSocketHandler = (values: ApiValues, socket: ApiSocket, ctx: ApiContext) => void | Promise<void>;
+export type ApiMessageHandler = (values: ApiValues, message: ApiMessage, socket: ApiSocket, ctx: ApiContext) => void | Promise<void>;
+export type ApiAuthHandler = (credentials: ApiCredentials, ctx: ApiContext) => ApiUser | Promise<ApiUser>;
+export type ApiTaskHandler = (ctx: ApiContext) => void | Promise<void>;
+export type ApiTableHandler = (change: ApiChange, ctx: ApiContext) => void | Promise<void>;
+
+/** Os pedidos da API, sem a fila dos eventos. */
+class ApiCalls {
+  handlers = new Map<string, (ctx: ApiContext, message: any) => Promise<object>>();
+  private calls = new Map<number, ApiContext>();
+  private write: (message: any) => void;
+
+  constructor(write: (message: any) => void) {
+    this.write = write;
+  }
+
+  /** `true`: a mensagem era da API. */
+  receive(message: any): boolean {
+    if (message.event === "api") void this.run(message);
+    else if (message.event === "api_answer") this.calls.get(message.api)?.answer(message);
+    else return false;
+    return true;
+  }
+
+  /** A tela saiu: quem espera uma resposta desiste. */
+  close() {
+    for (const ctx of this.calls.values()) ctx.answer({ error: new ApiError(503, "", [], "o servidor fechou").toJSON() });
+  }
+
+  private async run(message: any) {
+    const api: number = message.api;
+    const ctx = new ApiContext(this.write, api, message.context);
+    this.calls.set(api, ctx);
+    let reply: object;
+    try {
+      const handler = this.handlers.get(message.handler);
+      if (!handler) throw new ApiError(501, "Rota ainda não implementada", [], `a função ${message.handler} não existe no código`);
+      reply = await handler(ctx, message);
+    } catch (e) {
+      const error = e instanceof ApiError ? e : new ApiError(500, "", [], `${message.handler}: ${(e as Error)?.stack ?? e}`);
+      reply = { error };
+    }
+    this.calls.delete(api);
+    this.write({ cmd: "api_reply", api, ...reply });
+  }
+}
+
 export class Aylis {
   private handlers = new Map<string, Handler>();
   /** As instâncias dos forms, pelo id do form na tela. */
@@ -396,6 +972,9 @@ export class Aylis {
    */
   private replies: ({ [key: string]: Json } | null)[] = [];
 
+  /** As rotas de uma API (o `onApi...`). */
+  private api: ApiCalls | null = null;
+
   /** `attach`: lê o stdin (falso nas sessões: quem lê é o servidor). */
   constructor(attach = true) {
     if (!attach) return;
@@ -403,6 +982,7 @@ export class Aylis {
     rl.on("line", (line) => this.receive(line));
     rl.on("close", () => {
       this.closed = true;
+      this.api?.close();
       for (const p of this.pending.values()) p.reject(new AylisError("a tela foi fechada"));
       this.pending.clear();
       this.wake?.();
@@ -416,6 +996,7 @@ export class Aylis {
 
   /** Uma mensagem que chegou (as respostas e os eventos). */
   deliver(message: any) {
+    if (this.api?.receive(message)) return;
     if (message.id !== undefined && this.pending.has(message.id)) {
       const p = this.pending.get(message.id)!;
       this.pending.delete(message.id);
@@ -464,6 +1045,70 @@ export class Aylis {
   reply(name: string, value: Json) {
     const current = this.replies[this.replies.length - 1];
     if (current) current[name] = value;
+  }
+
+  private onApi(name: string, handler: (ctx: ApiContext, message: any) => Promise<object>) {
+    this.api ??= new ApiCalls((message) => this.write(message));
+    this.api.handlers.set(name, handler);
+  }
+
+  /**
+   * Registra a função de uma rota da API pelo nome do cadastro (`dmClientes.obter`). Os pedidos são
+   * atendidos ao mesmo tempo, cada um no seu `await`. O código gerado chama.
+   */
+  onApiRoute(name: string, handler: ApiRouteHandler) {
+    this.onApi(name, async (ctx, m) => ((await handler(new ApiValues(ctx, m.request), ctx)) ?? ApiResponse.noContent()).toJSON());
+  }
+
+  /** Quem abre ou fecha uma rota WebSocket ou de eventos. */
+  onApiSocket(name: string, handler: ApiSocketHandler) {
+    this.onApi(name, async (ctx, m) => {
+      await handler(new ApiValues(ctx, m.request), new ApiSocket(ctx, m.socket), ctx);
+      return {};
+    });
+  }
+
+  /** Quem recebe as mensagens de uma rota WebSocket. */
+  onApiMessage(name: string, handler: ApiMessageHandler) {
+    this.onApi(name, async (ctx, m) => {
+      const message = new ApiMessage(m.message.text ?? unbase64(m.message.base64));
+      await handler(new ApiValues(ctx, m.request), message, new ApiSocket(ctx, m.socket), ctx);
+      return {};
+    });
+  }
+
+  /** Quem confere as credenciais (o `auth_handler`). */
+  onApiAuth(name: string, handler: ApiAuthHandler) {
+    this.onApi(name, async (ctx, { credentials: c }) => {
+      return { user: await handler({ kind: c.kind, user: ApiUser.read(c.user), provider: c.provider ?? "", key: c.key ?? "", name: c.name ?? "", password: c.password ?? "" }, ctx) };
+    });
+  }
+
+  /** Uma tarefa agendada (`ApiTask`). */
+  onApiTask(name: string, handler: ApiTaskHandler) {
+    this.onApi(name, async (ctx) => {
+      await handler(ctx);
+      return {};
+    });
+  }
+
+  /** Quem confere cada registro de um `ApiTable` antes de gravar. */
+  onApiTable(name: string, handler: ApiTableHandler) {
+    this.onApi(name, async (ctx, m) => {
+      const change = new ApiChange(m.change);
+      await handler(change, ctx);
+      return { new: change.new };
+    });
+  }
+
+  /** De um evento: manda a quem está ligado na API (nas rotas, use o `ctx.sockets`). */
+  apiSend(to: { group: string } | { user: string }, message: unknown) {
+    this.write({ cmd: "api_send", ...to, message: apiMessage(message).toJSON() } as { [key: string]: Json });
+  }
+
+  /** De um evento: limpa as respostas guardadas com este nome (nas rotas, o `ctx.clearCache`). */
+  apiClearCache(name: string) {
+    this.write({ cmd: "api_clear_cache", name });
   }
 
   /** Envia um comando sem esperar resposta (erros chegam como evento "error"). */

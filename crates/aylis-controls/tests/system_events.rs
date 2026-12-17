@@ -346,3 +346,29 @@ fn do_not_disturb_is_polled_only_while_someone_listens() {
     ui.advance(60.0);
     assert_eq!(*desktop.dnd_asked.lock().unwrap(), asked, "parado não gasta");
 }
+
+/// O par de temas novo vale já, também de um escuro para outro escuro (antes o tema só mudava
+/// quando o claro virava escuro, ou o contrário).
+#[test]
+fn new_theme_variants_apply_between_two_dark_themes() {
+    let named = |name: &str, dark: bool| {
+        let mut theme = aylis_core::themes::of_family("Aylis", dark).cloned().unwrap_or_default();
+        theme.name = name.to_string();
+        theme.dark = dark;
+        theme
+    };
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    ui.set_theme_mode(aylis_core::ThemeMode::Dark);
+    ui.set_theme_variants(named("claro 1", false), named("escuro 1", true));
+    assert_eq!(ui.theme().name, "escuro 1");
+    ui.set_theme_variants(named("claro 2", false), named("escuro 2", true));
+    assert_eq!(ui.theme().name, "escuro 2");
+    ui.set_theme_mode(aylis_core::ThemeMode::Light);
+    assert_eq!(ui.theme().name, "claro 2");
+    // No modo do projeto, o par espera a vez dele.
+    ui.set_theme_mode(aylis_core::ThemeMode::Project);
+    let project = ui.theme().name.clone();
+    ui.set_theme_variants(named("claro 3", false), named("escuro 3", true));
+    assert_eq!(ui.theme().name, project);
+}

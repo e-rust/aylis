@@ -921,6 +921,10 @@ namespace App.Forms.AylisUi
         public double Scale { get => Number(GetProp("scale")); set => SetProp("scale", value); }
         public double TranslateX { get => Number(GetProp("translate_x")); set => SetProp("translate_x", value); }
         public double TranslateY { get => Number(GetProp("translate_y")); set => SetProp("translate_y", value); }
+        public double ZoomX { get => Number(GetProp("zoom_x")); set => SetProp("zoom_x", value); }
+        public double ZoomY { get => Number(GetProp("zoom_y")); set => SetProp("zoom_y", value); }
+        public double ZoomOriginX { get => Number(GetProp("zoom_origin_x")); set => SetProp("zoom_origin_x", value); }
+        public double ZoomOriginY { get => Number(GetProp("zoom_origin_y")); set => SetProp("zoom_origin_y", value); }
         public double AspectRatio { get => Number(GetProp("aspect_ratio")); set => SetProp("aspect_ratio", value); }
         public double MaxWidth { get => Number(GetProp("max_width")); set => SetProp("max_width", value); }
         public double MinWidth { get => Number(GetProp("min_width")); set => SetProp("min_width", value); }
@@ -961,10 +965,14 @@ namespace App.Forms.AylisUi
         public string OnDblClick { get => Text(GetProp("on_dbl_click")); set => SetProp("on_dbl_click", value); }
         public string OnLongPress { get => Text(GetProp("on_long_press")); set => SetProp("on_long_press", value); }
         public string OnPointerDown { get => Text(GetProp("on_pointer_down")); set => SetProp("on_pointer_down", value); }
+        public string OnPointerDownOutside { get => Text(GetProp("on_pointer_down_outside")); set => SetProp("on_pointer_down_outside", value); }
+        public string OnChildPointerDown { get => Text(GetProp("on_child_pointer_down")); set => SetProp("on_child_pointer_down", value); }
         public string OnPointerUp { get => Text(GetProp("on_pointer_up")); set => SetProp("on_pointer_up", value); }
         public string OnPointerMove { get => Text(GetProp("on_pointer_move")); set => SetProp("on_pointer_move", value); }
         public string OnPointerEnter { get => Text(GetProp("on_pointer_enter")); set => SetProp("on_pointer_enter", value); }
         public string OnPointerLeave { get => Text(GetProp("on_pointer_leave")); set => SetProp("on_pointer_leave", value); }
+        public string OnPointerEnterWithin { get => Text(GetProp("on_pointer_enter_within")); set => SetProp("on_pointer_enter_within", value); }
+        public string OnPointerLeaveWithin { get => Text(GetProp("on_pointer_leave_within")); set => SetProp("on_pointer_leave_within", value); }
         public string OnWheel { get => Text(GetProp("on_wheel")); set => SetProp("on_wheel", value); }
         public string OnGesture { get => Text(GetProp("on_gesture")); set => SetProp("on_gesture", value); }
         public string OnSwipe { get => Text(GetProp("on_swipe")); set => SetProp("on_swipe", value); }
@@ -1032,6 +1040,7 @@ namespace App.Forms.AylisUi
         public bool ActivateOnShow { get => Bool(GetProp("activate_on_show")); set => SetProp("activate_on_show", value); }
         public bool ForceForeground { get => Bool(GetProp("force_foreground")); set => SetProp("force_foreground", value); }
         public CloseAction CloseAction { get => EnumNames.Of<CloseAction>(GetProp("close_action"), EnumNames.CloseAction); set => SetProp("close_action", EnumNames.CloseAction[(int)value]); }
+        public bool CloseToTray { get => Bool(GetProp("close_to_tray")); set => SetProp("close_to_tray", value); }
         public double FrameRate { get => Number(GetProp("frame_rate")); set => SetProp("frame_rate", value); }
         public double MaxPaintRate { get => Number(GetProp("max_paint_rate")); set => SetProp("max_paint_rate", value); }
         public FormOrientation Orientation { get => EnumNames.Of<FormOrientation>(GetProp("orientation"), EnumNames.FormOrientation); set => SetProp("orientation", EnumNames.FormOrientation[(int)value]); }
@@ -1092,6 +1101,10 @@ namespace App.Forms.AylisUi
         public double Scale { get => Number(GetProp("scale")); set => SetProp("scale", value); }
         public double TranslateX { get => Number(GetProp("translate_x")); set => SetProp("translate_x", value); }
         public double TranslateY { get => Number(GetProp("translate_y")); set => SetProp("translate_y", value); }
+        public double ZoomX { get => Number(GetProp("zoom_x")); set => SetProp("zoom_x", value); }
+        public double ZoomY { get => Number(GetProp("zoom_y")); set => SetProp("zoom_y", value); }
+        public double ZoomOriginX { get => Number(GetProp("zoom_origin_x")); set => SetProp("zoom_origin_x", value); }
+        public double ZoomOriginY { get => Number(GetProp("zoom_origin_y")); set => SetProp("zoom_origin_y", value); }
         public double AspectRatio { get => Number(GetProp("aspect_ratio")); set => SetProp("aspect_ratio", value); }
         public double MaxWidth { get => Number(GetProp("max_width")); set => SetProp("max_width", value); }
         public double MinWidth { get => Number(GetProp("min_width")); set => SetProp("min_width", value); }
@@ -1132,10 +1145,14 @@ namespace App.Forms.AylisUi
         public string OnDblClick { get => Text(GetProp("on_dbl_click")); set => SetProp("on_dbl_click", value); }
         public string OnLongPress { get => Text(GetProp("on_long_press")); set => SetProp("on_long_press", value); }
         public string OnPointerDown { get => Text(GetProp("on_pointer_down")); set => SetProp("on_pointer_down", value); }
+        public string OnPointerDownOutside { get => Text(GetProp("on_pointer_down_outside")); set => SetProp("on_pointer_down_outside", value); }
+        public string OnChildPointerDown { get => Text(GetProp("on_child_pointer_down")); set => SetProp("on_child_pointer_down", value); }
         public string OnPointerUp { get => Text(GetProp("on_pointer_up")); set => SetProp("on_pointer_up", value); }
         public string OnPointerMove { get => Text(GetProp("on_pointer_move")); set => SetProp("on_pointer_move", value); }
         public string OnPointerEnter { get => Text(GetProp("on_pointer_enter")); set => SetProp("on_pointer_enter", value); }
         public string OnPointerLeave { get => Text(GetProp("on_pointer_leave")); set => SetProp("on_pointer_leave", value); }
+        public string OnPointerEnterWithin { get => Text(GetProp("on_pointer_enter_within")); set => SetProp("on_pointer_enter_within", value); }
+        public string OnPointerLeaveWithin { get => Text(GetProp("on_pointer_leave_within")); set => SetProp("on_pointer_leave_within", value); }
         public string OnWheel { get => Text(GetProp("on_wheel")); set => SetProp("on_wheel", value); }
         public string OnGesture { get => Text(GetProp("on_gesture")); set => SetProp("on_gesture", value); }
         public string OnSwipe { get => Text(GetProp("on_swipe")); set => SetProp("on_swipe", value); }
@@ -1215,6 +1232,10 @@ namespace App.Forms.AylisUi
         public double Scale { get => Number(GetProp("scale")); set => SetProp("scale", value); }
         public double TranslateX { get => Number(GetProp("translate_x")); set => SetProp("translate_x", value); }
         public double TranslateY { get => Number(GetProp("translate_y")); set => SetProp("translate_y", value); }
+        public double ZoomX { get => Number(GetProp("zoom_x")); set => SetProp("zoom_x", value); }
+        public double ZoomY { get => Number(GetProp("zoom_y")); set => SetProp("zoom_y", value); }
+        public double ZoomOriginX { get => Number(GetProp("zoom_origin_x")); set => SetProp("zoom_origin_x", value); }
+        public double ZoomOriginY { get => Number(GetProp("zoom_origin_y")); set => SetProp("zoom_origin_y", value); }
         public double AspectRatio { get => Number(GetProp("aspect_ratio")); set => SetProp("aspect_ratio", value); }
         public double MaxWidth { get => Number(GetProp("max_width")); set => SetProp("max_width", value); }
         public double MinWidth { get => Number(GetProp("min_width")); set => SetProp("min_width", value); }
@@ -1255,10 +1276,14 @@ namespace App.Forms.AylisUi
         public string OnDblClick { get => Text(GetProp("on_dbl_click")); set => SetProp("on_dbl_click", value); }
         public string OnLongPress { get => Text(GetProp("on_long_press")); set => SetProp("on_long_press", value); }
         public string OnPointerDown { get => Text(GetProp("on_pointer_down")); set => SetProp("on_pointer_down", value); }
+        public string OnPointerDownOutside { get => Text(GetProp("on_pointer_down_outside")); set => SetProp("on_pointer_down_outside", value); }
+        public string OnChildPointerDown { get => Text(GetProp("on_child_pointer_down")); set => SetProp("on_child_pointer_down", value); }
         public string OnPointerUp { get => Text(GetProp("on_pointer_up")); set => SetProp("on_pointer_up", value); }
         public string OnPointerMove { get => Text(GetProp("on_pointer_move")); set => SetProp("on_pointer_move", value); }
         public string OnPointerEnter { get => Text(GetProp("on_pointer_enter")); set => SetProp("on_pointer_enter", value); }
         public string OnPointerLeave { get => Text(GetProp("on_pointer_leave")); set => SetProp("on_pointer_leave", value); }
+        public string OnPointerEnterWithin { get => Text(GetProp("on_pointer_enter_within")); set => SetProp("on_pointer_enter_within", value); }
+        public string OnPointerLeaveWithin { get => Text(GetProp("on_pointer_leave_within")); set => SetProp("on_pointer_leave_within", value); }
         public string OnWheel { get => Text(GetProp("on_wheel")); set => SetProp("on_wheel", value); }
         public string OnGesture { get => Text(GetProp("on_gesture")); set => SetProp("on_gesture", value); }
         public string OnSwipe { get => Text(GetProp("on_swipe")); set => SetProp("on_swipe", value); }
@@ -1299,6 +1324,7 @@ namespace App.Forms.AylisUi
         public Shadow? TextShadow { get => Shadow.FromJson(GetProp("text_shadow")); set => SetProp("text_shadow", (value?.ToJson() ?? "")); }
         public long MaxLines { get => (long)Number(GetProp("max_lines")); set => SetProp("max_lines", value); }
         public AylisComponent? FocusControl { get => GetRef("focus_control"); set => SetRef("focus_control", value); }
+        public bool ShowMnemonic { get => Bool(GetProp("show_mnemonic")); set => SetProp("show_mnemonic", value); }
         public double Left { get => Number(GetProp("left")); set => SetProp("left", value); }
         public double Top { get => Number(GetProp("top")); set => SetProp("top", value); }
         public double Width { get => Number(GetProp("width")); set => SetProp("width", value); }
@@ -1334,6 +1360,10 @@ namespace App.Forms.AylisUi
         public double Scale { get => Number(GetProp("scale")); set => SetProp("scale", value); }
         public double TranslateX { get => Number(GetProp("translate_x")); set => SetProp("translate_x", value); }
         public double TranslateY { get => Number(GetProp("translate_y")); set => SetProp("translate_y", value); }
+        public double ZoomX { get => Number(GetProp("zoom_x")); set => SetProp("zoom_x", value); }
+        public double ZoomY { get => Number(GetProp("zoom_y")); set => SetProp("zoom_y", value); }
+        public double ZoomOriginX { get => Number(GetProp("zoom_origin_x")); set => SetProp("zoom_origin_x", value); }
+        public double ZoomOriginY { get => Number(GetProp("zoom_origin_y")); set => SetProp("zoom_origin_y", value); }
         public double AspectRatio { get => Number(GetProp("aspect_ratio")); set => SetProp("aspect_ratio", value); }
         public double MaxWidth { get => Number(GetProp("max_width")); set => SetProp("max_width", value); }
         public double MinWidth { get => Number(GetProp("min_width")); set => SetProp("min_width", value); }
@@ -1374,10 +1404,14 @@ namespace App.Forms.AylisUi
         public string OnDblClick { get => Text(GetProp("on_dbl_click")); set => SetProp("on_dbl_click", value); }
         public string OnLongPress { get => Text(GetProp("on_long_press")); set => SetProp("on_long_press", value); }
         public string OnPointerDown { get => Text(GetProp("on_pointer_down")); set => SetProp("on_pointer_down", value); }
+        public string OnPointerDownOutside { get => Text(GetProp("on_pointer_down_outside")); set => SetProp("on_pointer_down_outside", value); }
+        public string OnChildPointerDown { get => Text(GetProp("on_child_pointer_down")); set => SetProp("on_child_pointer_down", value); }
         public string OnPointerUp { get => Text(GetProp("on_pointer_up")); set => SetProp("on_pointer_up", value); }
         public string OnPointerMove { get => Text(GetProp("on_pointer_move")); set => SetProp("on_pointer_move", value); }
         public string OnPointerEnter { get => Text(GetProp("on_pointer_enter")); set => SetProp("on_pointer_enter", value); }
         public string OnPointerLeave { get => Text(GetProp("on_pointer_leave")); set => SetProp("on_pointer_leave", value); }
+        public string OnPointerEnterWithin { get => Text(GetProp("on_pointer_enter_within")); set => SetProp("on_pointer_enter_within", value); }
+        public string OnPointerLeaveWithin { get => Text(GetProp("on_pointer_leave_within")); set => SetProp("on_pointer_leave_within", value); }
         public string OnWheel { get => Text(GetProp("on_wheel")); set => SetProp("on_wheel", value); }
         public string OnGesture { get => Text(GetProp("on_gesture")); set => SetProp("on_gesture", value); }
         public string OnSwipe { get => Text(GetProp("on_swipe")); set => SetProp("on_swipe", value); }
@@ -1443,6 +1477,10 @@ namespace App.Forms.AylisUi
         public double Scale { get => Number(GetProp("scale")); set => SetProp("scale", value); }
         public double TranslateX { get => Number(GetProp("translate_x")); set => SetProp("translate_x", value); }
         public double TranslateY { get => Number(GetProp("translate_y")); set => SetProp("translate_y", value); }
+        public double ZoomX { get => Number(GetProp("zoom_x")); set => SetProp("zoom_x", value); }
+        public double ZoomY { get => Number(GetProp("zoom_y")); set => SetProp("zoom_y", value); }
+        public double ZoomOriginX { get => Number(GetProp("zoom_origin_x")); set => SetProp("zoom_origin_x", value); }
+        public double ZoomOriginY { get => Number(GetProp("zoom_origin_y")); set => SetProp("zoom_origin_y", value); }
         public double AspectRatio { get => Number(GetProp("aspect_ratio")); set => SetProp("aspect_ratio", value); }
         public double MaxWidth { get => Number(GetProp("max_width")); set => SetProp("max_width", value); }
         public double MinWidth { get => Number(GetProp("min_width")); set => SetProp("min_width", value); }
@@ -1482,10 +1520,14 @@ namespace App.Forms.AylisUi
         public string OnDblClick { get => Text(GetProp("on_dbl_click")); set => SetProp("on_dbl_click", value); }
         public string OnLongPress { get => Text(GetProp("on_long_press")); set => SetProp("on_long_press", value); }
         public string OnPointerDown { get => Text(GetProp("on_pointer_down")); set => SetProp("on_pointer_down", value); }
+        public string OnPointerDownOutside { get => Text(GetProp("on_pointer_down_outside")); set => SetProp("on_pointer_down_outside", value); }
+        public string OnChildPointerDown { get => Text(GetProp("on_child_pointer_down")); set => SetProp("on_child_pointer_down", value); }
         public string OnPointerUp { get => Text(GetProp("on_pointer_up")); set => SetProp("on_pointer_up", value); }
         public string OnPointerMove { get => Text(GetProp("on_pointer_move")); set => SetProp("on_pointer_move", value); }
         public string OnPointerEnter { get => Text(GetProp("on_pointer_enter")); set => SetProp("on_pointer_enter", value); }
         public string OnPointerLeave { get => Text(GetProp("on_pointer_leave")); set => SetProp("on_pointer_leave", value); }
+        public string OnPointerEnterWithin { get => Text(GetProp("on_pointer_enter_within")); set => SetProp("on_pointer_enter_within", value); }
+        public string OnPointerLeaveWithin { get => Text(GetProp("on_pointer_leave_within")); set => SetProp("on_pointer_leave_within", value); }
         public string OnWheel { get => Text(GetProp("on_wheel")); set => SetProp("on_wheel", value); }
         public string OnGesture { get => Text(GetProp("on_gesture")); set => SetProp("on_gesture", value); }
         public string OnSwipe { get => Text(GetProp("on_swipe")); set => SetProp("on_swipe", value); }
@@ -1549,6 +1591,10 @@ namespace App.Forms.AylisUi
         public double Scale { get => Number(GetProp("scale")); set => SetProp("scale", value); }
         public double TranslateX { get => Number(GetProp("translate_x")); set => SetProp("translate_x", value); }
         public double TranslateY { get => Number(GetProp("translate_y")); set => SetProp("translate_y", value); }
+        public double ZoomX { get => Number(GetProp("zoom_x")); set => SetProp("zoom_x", value); }
+        public double ZoomY { get => Number(GetProp("zoom_y")); set => SetProp("zoom_y", value); }
+        public double ZoomOriginX { get => Number(GetProp("zoom_origin_x")); set => SetProp("zoom_origin_x", value); }
+        public double ZoomOriginY { get => Number(GetProp("zoom_origin_y")); set => SetProp("zoom_origin_y", value); }
         public double AspectRatio { get => Number(GetProp("aspect_ratio")); set => SetProp("aspect_ratio", value); }
         public double MaxWidth { get => Number(GetProp("max_width")); set => SetProp("max_width", value); }
         public double MinWidth { get => Number(GetProp("min_width")); set => SetProp("min_width", value); }
@@ -1589,10 +1635,14 @@ namespace App.Forms.AylisUi
         public string OnDblClick { get => Text(GetProp("on_dbl_click")); set => SetProp("on_dbl_click", value); }
         public string OnLongPress { get => Text(GetProp("on_long_press")); set => SetProp("on_long_press", value); }
         public string OnPointerDown { get => Text(GetProp("on_pointer_down")); set => SetProp("on_pointer_down", value); }
+        public string OnPointerDownOutside { get => Text(GetProp("on_pointer_down_outside")); set => SetProp("on_pointer_down_outside", value); }
+        public string OnChildPointerDown { get => Text(GetProp("on_child_pointer_down")); set => SetProp("on_child_pointer_down", value); }
         public string OnPointerUp { get => Text(GetProp("on_pointer_up")); set => SetProp("on_pointer_up", value); }
         public string OnPointerMove { get => Text(GetProp("on_pointer_move")); set => SetProp("on_pointer_move", value); }
         public string OnPointerEnter { get => Text(GetProp("on_pointer_enter")); set => SetProp("on_pointer_enter", value); }
         public string OnPointerLeave { get => Text(GetProp("on_pointer_leave")); set => SetProp("on_pointer_leave", value); }
+        public string OnPointerEnterWithin { get => Text(GetProp("on_pointer_enter_within")); set => SetProp("on_pointer_enter_within", value); }
+        public string OnPointerLeaveWithin { get => Text(GetProp("on_pointer_leave_within")); set => SetProp("on_pointer_leave_within", value); }
         public string OnWheel { get => Text(GetProp("on_wheel")); set => SetProp("on_wheel", value); }
         public string OnGesture { get => Text(GetProp("on_gesture")); set => SetProp("on_gesture", value); }
         public string OnSwipe { get => Text(GetProp("on_swipe")); set => SetProp("on_swipe", value); }
@@ -1670,6 +1720,10 @@ namespace App.Forms.AylisUi
         public double Scale { get => Number(GetProp("scale")); set => SetProp("scale", value); }
         public double TranslateX { get => Number(GetProp("translate_x")); set => SetProp("translate_x", value); }
         public double TranslateY { get => Number(GetProp("translate_y")); set => SetProp("translate_y", value); }
+        public double ZoomX { get => Number(GetProp("zoom_x")); set => SetProp("zoom_x", value); }
+        public double ZoomY { get => Number(GetProp("zoom_y")); set => SetProp("zoom_y", value); }
+        public double ZoomOriginX { get => Number(GetProp("zoom_origin_x")); set => SetProp("zoom_origin_x", value); }
+        public double ZoomOriginY { get => Number(GetProp("zoom_origin_y")); set => SetProp("zoom_origin_y", value); }
         public double AspectRatio { get => Number(GetProp("aspect_ratio")); set => SetProp("aspect_ratio", value); }
         public double MaxWidth { get => Number(GetProp("max_width")); set => SetProp("max_width", value); }
         public double MinWidth { get => Number(GetProp("min_width")); set => SetProp("min_width", value); }
@@ -1709,10 +1763,14 @@ namespace App.Forms.AylisUi
         public string OnDblClick { get => Text(GetProp("on_dbl_click")); set => SetProp("on_dbl_click", value); }
         public string OnLongPress { get => Text(GetProp("on_long_press")); set => SetProp("on_long_press", value); }
         public string OnPointerDown { get => Text(GetProp("on_pointer_down")); set => SetProp("on_pointer_down", value); }
+        public string OnPointerDownOutside { get => Text(GetProp("on_pointer_down_outside")); set => SetProp("on_pointer_down_outside", value); }
+        public string OnChildPointerDown { get => Text(GetProp("on_child_pointer_down")); set => SetProp("on_child_pointer_down", value); }
         public string OnPointerUp { get => Text(GetProp("on_pointer_up")); set => SetProp("on_pointer_up", value); }
         public string OnPointerMove { get => Text(GetProp("on_pointer_move")); set => SetProp("on_pointer_move", value); }
         public string OnPointerEnter { get => Text(GetProp("on_pointer_enter")); set => SetProp("on_pointer_enter", value); }
         public string OnPointerLeave { get => Text(GetProp("on_pointer_leave")); set => SetProp("on_pointer_leave", value); }
+        public string OnPointerEnterWithin { get => Text(GetProp("on_pointer_enter_within")); set => SetProp("on_pointer_enter_within", value); }
+        public string OnPointerLeaveWithin { get => Text(GetProp("on_pointer_leave_within")); set => SetProp("on_pointer_leave_within", value); }
         public string OnWheel { get => Text(GetProp("on_wheel")); set => SetProp("on_wheel", value); }
         public string OnGesture { get => Text(GetProp("on_gesture")); set => SetProp("on_gesture", value); }
         public string OnSwipe { get => Text(GetProp("on_swipe")); set => SetProp("on_swipe", value); }
@@ -1777,6 +1835,10 @@ namespace App.Forms.AylisUi
         public double Scale { get => Number(GetProp("scale")); set => SetProp("scale", value); }
         public double TranslateX { get => Number(GetProp("translate_x")); set => SetProp("translate_x", value); }
         public double TranslateY { get => Number(GetProp("translate_y")); set => SetProp("translate_y", value); }
+        public double ZoomX { get => Number(GetProp("zoom_x")); set => SetProp("zoom_x", value); }
+        public double ZoomY { get => Number(GetProp("zoom_y")); set => SetProp("zoom_y", value); }
+        public double ZoomOriginX { get => Number(GetProp("zoom_origin_x")); set => SetProp("zoom_origin_x", value); }
+        public double ZoomOriginY { get => Number(GetProp("zoom_origin_y")); set => SetProp("zoom_origin_y", value); }
         public double AspectRatio { get => Number(GetProp("aspect_ratio")); set => SetProp("aspect_ratio", value); }
         public double MaxWidth { get => Number(GetProp("max_width")); set => SetProp("max_width", value); }
         public double MinWidth { get => Number(GetProp("min_width")); set => SetProp("min_width", value); }
@@ -1817,10 +1879,14 @@ namespace App.Forms.AylisUi
         public string OnDblClick { get => Text(GetProp("on_dbl_click")); set => SetProp("on_dbl_click", value); }
         public string OnLongPress { get => Text(GetProp("on_long_press")); set => SetProp("on_long_press", value); }
         public string OnPointerDown { get => Text(GetProp("on_pointer_down")); set => SetProp("on_pointer_down", value); }
+        public string OnPointerDownOutside { get => Text(GetProp("on_pointer_down_outside")); set => SetProp("on_pointer_down_outside", value); }
+        public string OnChildPointerDown { get => Text(GetProp("on_child_pointer_down")); set => SetProp("on_child_pointer_down", value); }
         public string OnPointerUp { get => Text(GetProp("on_pointer_up")); set => SetProp("on_pointer_up", value); }
         public string OnPointerMove { get => Text(GetProp("on_pointer_move")); set => SetProp("on_pointer_move", value); }
         public string OnPointerEnter { get => Text(GetProp("on_pointer_enter")); set => SetProp("on_pointer_enter", value); }
         public string OnPointerLeave { get => Text(GetProp("on_pointer_leave")); set => SetProp("on_pointer_leave", value); }
+        public string OnPointerEnterWithin { get => Text(GetProp("on_pointer_enter_within")); set => SetProp("on_pointer_enter_within", value); }
+        public string OnPointerLeaveWithin { get => Text(GetProp("on_pointer_leave_within")); set => SetProp("on_pointer_leave_within", value); }
         public string OnWheel { get => Text(GetProp("on_wheel")); set => SetProp("on_wheel", value); }
         public string OnGesture { get => Text(GetProp("on_gesture")); set => SetProp("on_gesture", value); }
         public string OnSwipe { get => Text(GetProp("on_swipe")); set => SetProp("on_swipe", value); }
@@ -1881,6 +1947,10 @@ namespace App.Forms.AylisUi
         public double Scale { get => Number(GetProp("scale")); set => SetProp("scale", value); }
         public double TranslateX { get => Number(GetProp("translate_x")); set => SetProp("translate_x", value); }
         public double TranslateY { get => Number(GetProp("translate_y")); set => SetProp("translate_y", value); }
+        public double ZoomX { get => Number(GetProp("zoom_x")); set => SetProp("zoom_x", value); }
+        public double ZoomY { get => Number(GetProp("zoom_y")); set => SetProp("zoom_y", value); }
+        public double ZoomOriginX { get => Number(GetProp("zoom_origin_x")); set => SetProp("zoom_origin_x", value); }
+        public double ZoomOriginY { get => Number(GetProp("zoom_origin_y")); set => SetProp("zoom_origin_y", value); }
         public double AspectRatio { get => Number(GetProp("aspect_ratio")); set => SetProp("aspect_ratio", value); }
         public double MaxWidth { get => Number(GetProp("max_width")); set => SetProp("max_width", value); }
         public double MinWidth { get => Number(GetProp("min_width")); set => SetProp("min_width", value); }
@@ -1921,10 +1991,14 @@ namespace App.Forms.AylisUi
         public string OnDblClick { get => Text(GetProp("on_dbl_click")); set => SetProp("on_dbl_click", value); }
         public string OnLongPress { get => Text(GetProp("on_long_press")); set => SetProp("on_long_press", value); }
         public string OnPointerDown { get => Text(GetProp("on_pointer_down")); set => SetProp("on_pointer_down", value); }
+        public string OnPointerDownOutside { get => Text(GetProp("on_pointer_down_outside")); set => SetProp("on_pointer_down_outside", value); }
+        public string OnChildPointerDown { get => Text(GetProp("on_child_pointer_down")); set => SetProp("on_child_pointer_down", value); }
         public string OnPointerUp { get => Text(GetProp("on_pointer_up")); set => SetProp("on_pointer_up", value); }
         public string OnPointerMove { get => Text(GetProp("on_pointer_move")); set => SetProp("on_pointer_move", value); }
         public string OnPointerEnter { get => Text(GetProp("on_pointer_enter")); set => SetProp("on_pointer_enter", value); }
         public string OnPointerLeave { get => Text(GetProp("on_pointer_leave")); set => SetProp("on_pointer_leave", value); }
+        public string OnPointerEnterWithin { get => Text(GetProp("on_pointer_enter_within")); set => SetProp("on_pointer_enter_within", value); }
+        public string OnPointerLeaveWithin { get => Text(GetProp("on_pointer_leave_within")); set => SetProp("on_pointer_leave_within", value); }
         public string OnWheel { get => Text(GetProp("on_wheel")); set => SetProp("on_wheel", value); }
         public string OnGesture { get => Text(GetProp("on_gesture")); set => SetProp("on_gesture", value); }
         public string OnSwipe { get => Text(GetProp("on_swipe")); set => SetProp("on_swipe", value); }

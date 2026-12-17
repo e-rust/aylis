@@ -5,6 +5,7 @@
 //! - [`HttpClient`]: pedidos HTTP com método, cabeçalhos, corpo e JSON. O `request` (e o `get`,
 //!   o `post_json`) devolve o número do pedido, e a resposta chega no `on_response` (ou o erro
 //!   no `on_error`), na thread da tela. No Rust, [`HttpClient::fetch`] e [`http`] são `async`.
+//! - [`events::EventStreamClient`]: os eventos que o servidor manda (SSE), com a mesma reconexão.
 //! - [`WebSocketClient`]: uma conexão WebSocket com reconexão (espera crescente entre
 //!   `reconnect_delay` e `reconnect_max_delay`), as mensagens no `on_message`/`on_binary`.
 //!
@@ -21,6 +22,10 @@
 // Com uma feature só, parte do módulo fica sem uso.
 #![cfg_attr(not(all(feature = "http", feature = "websocket")), allow(dead_code, unused_imports))]
 
+#[cfg(feature = "http")]
+pub mod api_client;
+#[cfg(feature = "http")]
+pub mod events;
 #[cfg(all(feature = "http", not(target_arch = "wasm32")))]
 mod native_http;
 #[cfg(all(feature = "websocket", not(target_arch = "wasm32")))]
@@ -62,8 +67,10 @@ pub struct HttpResult {
     pub status: i64,
     /// Status 2xx.
     pub ok: bool,
-    /// O corpo como texto (UTF-8).
+    /// O corpo como texto (UTF-8); vazio no `download`.
     pub body: String,
+    /// O arquivo gravado (o `download`); vazio nos outros pedidos e na resposta de erro.
+    pub file: String,
     pub content_type: String,
     /// Os cabeçalhos da resposta (nomes em minúsculas).
     pub headers: Vec<HttpHeader>,
@@ -83,6 +90,7 @@ pub const HTTP_RESULT: RecordInfo = RecordInfo {
         ("status", PropKind::Int),
         ("ok", PropKind::Bool),
         ("body", PropKind::String),
+        ("file", PropKind::String),
         ("content_type", PropKind::String),
         ("headers", PropKind::RecordList(&HTTP_HEADER)),
         ("error", PropKind::String),
@@ -210,6 +218,23 @@ impl HttpProvider for AylisHttpProvider {
         }
         default_send(request, done);
     }
+
+    #[cfg(feature = "http")]
+    fn stream(&self, mut request: HttpRequest, idle_ms: u32, events: aylis_core::providers::HttpStreamEvents) -> Option<Box<dyn aylis_core::providers::HttpStream>> {
+        if !self.user_agent.trim().is_empty() && request.header_value("user-agent").is_none() {
+            request.set_header("User-Agent", self.user_agent.trim());
+        }
+        default_stream(request, idle_ms, events)
+    }
+}
+
+/// Lê uma resposta aos poucos, sem componente provedor.
+#[cfg(feature = "http")]
+fn default_stream(request: HttpRequest, idle_ms: u32, events: aylis_core::providers::HttpStreamEvents) -> Option<Box<dyn aylis_core::providers::HttpStream>> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return native_http::stream(request, idle_ms, events);
+    #[cfg(target_arch = "wasm32")]
+    return Some(web::stream(request, idle_ms, events));
 }
 
 /// Manda pelo provedor padrão (sem componente).
@@ -321,6 +346,14 @@ fn default_connect(request: WebSocketRequest, mut events: aylis_core::providers:
 /// `on_response` (qualquer status: um 404 também é resposta) e a falha de transporte no
 /// `on_error`, os dois com um [`HttpResult`], na thread da tela. No Rust, [`HttpClient::fetch`]
 /// devolve um `Future` (sem os eventos).
+///
+/// O `download(url, path)` grava a resposta num arquivo, aos poucos, sem guardá-la na memória:
+/// o [`HttpResult`] vem com o `file` e o `body` vazio (uma resposta de erro vem no `body`, e nada
+/// é gravado). O `max_response_size` também vale para ele. No navegador, o arquivo
+/// vai para os downloads, e do `path` vale só o nome.
+///
+/// Quem sai da tela com um pedido no meio: ligue o `cancel_on_close` para a resposta não chegar
+/// a um form fechado.
 pub struct HttpClient {
     /// O começo dos endereços relativos (`https://api.exemplo.com/v1`).
     pub base_url: String,
@@ -334,6 +367,9 @@ pub struct HttpClient {
     pub max_redirects: u32,
     /// Aceita `http://` sem TLS para fora deste computador.
     pub allow_http: bool,
+    /// Ao fechar o form, esquece os pedidos que esperam resposta (nem o `on_response` nem o
+    /// `on_error` chegam). Desligado, eles chegam com o form fechado. Não vale para o `fetch`.
+    pub cancel_on_close: bool,
     /// O provedor (vazio: o do Aylis).
     pub provider: Option<ComponentId>,
     next: i64,
@@ -342,7 +378,7 @@ pub struct HttpClient {
 
 impl Default for HttpClient {
     fn default() -> Self {
-        Self { base_url: String::new(), headers: String::new(), request_timeout: 30_000, max_response_size: 16 * 1024 * 1024, max_redirects: 5, allow_http: false, provider: None, next: 0, pending: Vec::new() }
+        Self { base_url: String::new(), headers: String::new(), request_timeout: 30_000, max_response_size: 16 * 1024 * 1024, max_redirects: 5, allow_http: false, cancel_on_close: false, provider: None, next: 0, pending: Vec::new() }
     }
 }
 
@@ -424,6 +460,21 @@ impl HttpClient {
 
 }
 
+#[cfg(all(feature = "http", not(target_arch = "wasm32")))]
+fn save_body(body: &[u8], path: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    native_http::save(&mut &body[..], path).map_err(|e| format!("HTTP: {}: {e}", path.display()))?;
+    Ok(path.to_path_buf())
+}
+
+#[cfg(all(feature = "http", target_arch = "wasm32"))]
+use web::save as save_body;
+
+#[cfg(not(feature = "http"))]
+fn save_body(body: &[u8], path: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    std::fs::write(path, body).map_err(|e| format!("HTTP: {}: {e}", path.display()))?;
+    Ok(path.to_path_buf())
+}
+
 /// Manda pelo provedor `provider` (um componente provedor) ou pelo do Aylis.
 fn send_with(ui: &Ui, provider: Option<ComponentId>, request: HttpRequest, done: aylis_core::providers::HttpDone) {
     match provider.and_then(|p| ui.provided(p)) {
@@ -431,6 +482,18 @@ fn send_with(ui: &Ui, provider: Option<ComponentId>, request: HttpRequest, done:
             if let Err(e) = request.check_url(&request.url).and_then(|()| check_headers(&request.headers)) {
                 return done(Err(e));
             }
+            // Um provedor que não conhece o `save_to` devolve o corpo: é gravado aqui.
+            let done: aylis_core::providers::HttpDone = match request.save_to.clone() {
+                Some(path) => Box::new(move |result| {
+                    done(result.and_then(|mut r| {
+                        if r.ok() && r.file.is_none() {
+                            r.file = Some(save_body(&std::mem::take(&mut r.body), &path)?);
+                        }
+                        Ok(r)
+                    }))
+                }),
+                None => done,
+            };
             p.send(request, done)
         }
         _ => default_send(request, done),
@@ -452,6 +515,7 @@ fn finish(ui: &mut Ui, id: ComponentId, number: i64, method: String, url: String
                 ok: r.ok(),
                 content_type: r.header("content-type").unwrap_or_default().to_string(),
                 body: r.text(),
+                file: r.file.as_deref().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default(),
                 headers: r.headers.iter().map(|(k, v)| HttpHeader { name: k.clone(), value: v.clone() }).collect(),
                 status: i64::from(r.status),
                 url: if r.url.is_empty() { url } else { r.url },
@@ -476,6 +540,7 @@ impl Component for HttpClient {
         max_response_size: u32 => "Behavior",
         max_redirects: u32 => "Behavior",
         allow_http: bool => "Behavior",
+        cancel_on_close: bool => "Behavior",
         provider: Option<ComponentId> => "Behavior";
         events: on_response: HttpResult, on_error: HttpResult;
         computed: busy: bool => busy / set_busy
@@ -491,6 +556,7 @@ impl Component for HttpClient {
             MethodInfo::new("request", &[S, S, S, S], Some(PropKind::Int)).params(&["method", "url", "body", "headers"]),
             MethodInfo::new("get", &[S], Some(PropKind::Int)).params(&["url"]),
             MethodInfo::new("post_json", &[S, S], Some(PropKind::Int)).params(&["url", "json"]),
+            MethodInfo::new("download", &[S, S], Some(PropKind::Int)).params(&["url", "path"]),
             MethodInfo::new("cancel", &[PropKind::Int], None).params(&["request"]),
             MethodInfo::new("cancel_all", &[], None),
             MethodInfo::new("set_http_user_agent", &[S], None).params(&["agent"]),
@@ -519,6 +585,13 @@ impl Component for HttpClient {
                 serde_json::from_str::<Value>(&json).map_err(|e| format!("post_json: JSON inválido: {e}"))?;
                 HttpRequest::post(text(0)).json_text(json)
             }
+            "download" => {
+                let path = text(1);
+                if path.trim().is_empty() {
+                    return Err("download: falta o arquivo onde gravar".into());
+                }
+                HttpRequest::get(text(0)).save_to(path)
+            }
             "cancel" => {
                 self.cancel(args.first().and_then(|v| v.to_i64().ok()).unwrap_or_default());
                 return Ok(PropValue::Null);
@@ -536,6 +609,12 @@ impl Component for HttpClient {
             _ => return Err(format!("HttpClient não tem o método '{method}'")),
         };
         Ok(PropValue::Int(self.start(ctx, request)))
+    }
+
+    fn message(&mut self, _ctx: &mut EventCtx<'_>, message: &dyn std::any::Any) {
+        if self.cancel_on_close && message.is::<aylis_core::forms::FormClosed>() {
+            self.cancel_all();
+        }
     }
 }
 
@@ -762,10 +841,14 @@ impl WebSocketClient {
 
     /// A espera antes da próxima tentativa (dobra a cada falha seguida).
     fn backoff_ms(&self) -> u64 {
-        let first = u64::from(self.reconnect_delay.max(100));
-        let max = u64::from(self.reconnect_max_delay).max(first);
-        first.saturating_mul(1u64 << self.failures.saturating_sub(1).min(16)).min(max)
+        // Aqui a primeira espera vale mesmo acima da maior.
+        backoff_ms(u64::from(self.reconnect_delay), u64::from(self.reconnect_max_delay.max(self.reconnect_delay)), self.failures)
     }
+}
+
+/// `first`, dobrando a cada falha seguida, até `max` (nunca menos de 100 ms).
+fn backoff_ms(first: u64, max: u64, failures: u32) -> u64 {
+    first.max(100).saturating_mul(1u64 << failures.saturating_sub(1).min(16)).min(max.max(100))
 }
 
 /// Um evento da conexão `generation`, na thread da tela.
@@ -925,6 +1008,7 @@ pub fn register(ui: &mut Ui) {
     #[cfg(feature = "http")]
     {
         ui.register_class::<HttpClient>("System");
+        ui.register_class::<events::EventStreamClient>("System");
         ui.register_class::<AylisHttpProvider>("Providers");
     }
     #[cfg(feature = "websocket")]

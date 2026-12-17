@@ -5,10 +5,11 @@
 //! que o `Edit` recebe.
 //!
 //! ```text
-//! cargo run -p aylis-platform-winit --features webview --example webview_focus -- [--free] [--close N]
+//! cargo run -p aylis-platform-winit --features webview --example webview_focus -- [--free | --click] [--close N]
 //! ```
 //!
-//! `--free` libera o WebView em vez de escondê-lo. Para conferir com o teclado simulado: clique
+//! `--free` libera o WebView em vez de escondê-lo; `--click` o deixa à vista e clica no `Edit` (as
+//! mensagens do clique vão só à janela do exemplo): o teclado também tem de voltar ao form. Para conferir com o teclado simulado: clique
 //! no `Edit` (o app vai para a frente), espere o `passo:` e digite.
 
 use aylis_core::*;
@@ -31,23 +32,55 @@ fn system_focus() -> &'static str {
     #[cfg(windows)]
     {
         use windows::Win32::UI::Input::KeyboardAndMouse::GetFocus;
-        use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, GetForegroundWindow};
+        use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor};
         // SAFETY: só leituras de janelas; todas aceitam a janela nula.
         unsafe {
-            let (focus, top) = (GetFocus(), GetForegroundWindow());
+            let focus = GetFocus();
             if focus.is_invalid() {
                 "nenhuma janela desta thread"
-            } else if focus == top {
+            } else if focus == GetAncestor(focus, GA_ROOT) {
                 "a janela do form"
-            } else if GetAncestor(focus, GA_ROOT) == top {
-                "uma janela filha (a vista)"
             } else {
-                "outra janela"
+                "uma janela filha (a vista)"
             }
         }
     }
     #[cfg(not(windows))]
     "(só no Windows)"
+}
+
+/// Põe o foco do sistema na vista, como um clique na página (sem o app em primeiro plano, a
+/// página não o toma sozinha).
+fn focus_the_view() {
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
+        use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GW_CHILD, GetAncestor, GetWindow};
+        // SAFETY: só janelas da thread da interface; a vista é a única filha do form.
+        unsafe {
+            if let Ok(view) = GetWindow(GetAncestor(GetFocus(), GA_ROOT), GW_CHILD) {
+                let _ = SetFocus(Some(view));
+            }
+        }
+    }
+}
+
+/// Um clique no `Edit` do form, pelas mensagens da janela (o mouse do computador não anda).
+fn click_the_edit() {
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::Input::KeyboardAndMouse::GetFocus;
+        use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, PostMessageW, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE};
+        let at = LPARAM(40 | (14 << 16));
+        // SAFETY: mensagens simples à janela do próprio exemplo, sem ponteiros.
+        unsafe {
+            let form = GetAncestor(GetFocus(), GA_ROOT);
+            let _ = PostMessageW(Some(form), WM_MOUSEMOVE, WPARAM(0), at);
+            let _ = PostMessageW(Some(form), WM_LBUTTONDOWN, WPARAM(1), at);
+            let _ = PostMessageW(Some(form), WM_LBUTTONUP, WPARAM(0), at);
+        }
+    }
 }
 
 fn say(text: String) {
@@ -58,6 +91,7 @@ fn say(text: String) {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
     let free = args.iter().any(|a| a == "--free");
+    let click = args.iter().any(|a| a == "--click");
     let mut ui = Ui::new();
     aylis_controls::register(&mut ui);
     aylis_webview::register(&mut ui);
@@ -76,9 +110,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.on(web, "on_message", move |ui, _, args| {
         let EventArgs::Text(text) = args else { return };
         say(format!("página: {text}"));
+        if click {
+            focus_the_view();
+        }
         ui.set_timeout(1000, move |_| say(format!("foco antes: {}", system_focus())));
         ui.set_timeout(1500, move |ui| {
-            if free {
+            if click {
+                click_the_edit();
+                say("passo: clique no Edit".into());
+            } else if free {
                 ui.free(web);
                 say("passo: liberado".into());
             } else {

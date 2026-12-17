@@ -142,6 +142,27 @@ impl Ui {
         self.active_form.filter(|&f| self.is_open(f))
     }
 
+    /// Troca o ícone de todas as janelas do app (a barra de título e a de tarefas), também das que
+    /// abrirem depois: uma imagem (PNG, JPEG...); `None` volta ao do app. Não muda o do executável
+    /// nem o do atalho. Só no Windows e no Linux com X11.
+    pub fn set_window_icon(&mut self, image: Option<Vec<u8>>) {
+        let icon = self.extension::<WindowIcon>();
+        if icon.image != image {
+            icon.image = image;
+            icon.changed = true;
+            self.request_repaint();
+        }
+    }
+
+    /// O ícone pedido desde a última vez (a plataforma chama a cada volta do laço): `Some(None)`
+    /// volta ao do app.
+    pub fn take_window_icon(&mut self) -> Option<Option<Vec<u8>>> {
+        self.extension_ref::<WindowIcon>().filter(|i| i.changed)?;
+        let icon = self.extension::<WindowIcon>();
+        icon.changed = false;
+        Some(icon.image.clone())
+    }
+
     /// Há pedidos à janela esperando a plataforma (ela os aplica fora da volta do laço também,
     /// sem esperar a fila vazia).
     pub fn has_window_commands(&self) -> bool {
@@ -376,4 +397,11 @@ impl Ui {
             alt_tab: flag("alt_tab", d.alt_tab),
         }
     }
+}
+
+/// Ver [`Ui::set_window_icon`].
+#[derive(Default)]
+struct WindowIcon {
+    image: Option<Vec<u8>>,
+    changed: bool,
 }

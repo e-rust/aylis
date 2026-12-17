@@ -512,6 +512,13 @@ impl Ui {
     pub(crate) fn auto_width_of(&self, id: ComponentId) -> Option<f32> {
         let cb = self.cb(id)?;
         let scale = cb.scale();
+        // Quem não é contêiner mede o próprio conteúdo (o texto do Label), como no `auto_size`;
+        // sem medida (o Label que quebra linha), fica com a largura declarada. A conta dos filhos
+        // dava 0.
+        let hooks = self.component(id).and_then(|c| c.layout_hooks());
+        if self.children(id).is_empty() && !hooks.is_some_and(|l| l.holds_children()) {
+            return hooks.and_then(|l| l.auto_width(self, id)).map(|w| cb.clamp_width((w * scale).ceil()));
+        }
         let padding = self.layout_padding(id);
         let gap = self.component(id).and_then(|c| c.layout_hooks()).map_or(0.0, |l| l.dock_gap()) * cb.spacing_scale();
         let (mut sides, mut side_count, mut widest) = (0.0f32, 0usize, 0.0f32);
@@ -587,6 +594,12 @@ impl Ui {
         }
         // Os vãos entre os encaixados (L05).
         total += gap * docked.saturating_sub(1) as f32;
+        // O do meio (o form de um frame, alinhado ao cliente) e os dos lados, quando medem o
+        // próprio conteúdo: a altura deles não depende da do pai, e o mais alto manda.
+        let middle = self.auto_middle_height(id, inner, gap);
+        if middle > 0.0 {
+            total += middle + if docked > 0 { gap } else { 0.0 };
+        }
         // Um contêiner que organiza os soltos (grade, fluxo): mais a altura do que ele monta
         // nesta largura (a grade com `row_height`, o fluxo pelos tamanhos dos filhos).
         let free: Vec<crate::component::ArrangeItem> = self
@@ -616,6 +629,32 @@ impl Ui {
             }
         }
         Some(total)
+    }
+
+    /// A altura que a faixa do meio de `id` pede: o mais alto dos filhos à esquerda, à direita e
+    /// no cliente que têm `auto_size` (os outros acompanham a altura do pai, e contá-los daria
+    /// uma volta). `inner`: a largura dentro do padding.
+    fn auto_middle_height(&self, id: ComponentId, inner: f32, gap: f32) -> f32 {
+        let is_side = |a: Align| matches!(a, Align::Left | Align::Right | Align::MostLeft | Align::MostRight);
+        let visible = || self.children(id).iter().filter_map(|&c| self.cb(c).filter(|cb| cb.visible()).map(|cb| (c, cb)));
+        if !visible().any(|(_, cb)| cb.auto_size() && (is_side(cb.align()) || cb.align() == Align::Client)) {
+            return 0.0;
+        }
+        let sides: f32 = visible().filter(|(_, cb)| is_side(cb.align())).map(|(c, cb)| self.measured_width_of(c) + cb.margins().horizontal() + gap).sum();
+        let mut tallest = 0.0f32;
+        for (child, cb) in visible().filter(|(_, cb)| cb.auto_size()) {
+            let m = cb.margins();
+            let width = match cb.align() {
+                Align::Client => (inner - sides - m.horizontal()).max(0.0),
+                a if is_side(a) => self.measured_width_of(child),
+                _ => continue,
+            };
+            // Sem medida própria, a altura é a do pai: não conta.
+            if let Some(h) = self.auto_height_of(child, width) {
+                tallest = tallest.max(cb.clamp_height(h) + m.vertical());
+            }
+        }
+        tallest
     }
 }
 
@@ -906,19 +945,104 @@ impl Ui {
         }
     }
 
-    /// Onde os descendentes de `id` desenharam na última pintura anda `(dx, dy)` com eles: a
-    /// cópia da rolagem leva os pixels junto, e a próxima pintura por parte não confunde o
-    /// lugar antigo com desenho que passou da área ([`crate::ink`]).
-    /// Devolve os que pintam pela posição na janela ([`crate::Component::paints_by_position`]), que a
-    /// cópia não serve.
-    fn shift_painted(&self, id: ComponentId, dx: f32, dy: f32) -> Vec<ComponentId> {
+    /// Mostra ou esconde uma linha da lista sem marcar o layout do form (o [`Ui::control_mut`]
+    /// marca): quem chama termina com [`Ui::scroll_arranged`] ou [`Ui::invalidate_form`].
+    pub fn set_row_visible(&mut self, row: ComponentId, visible: bool) {
+        if let Some(cb) = self.cb_mut(row) {
+            cb.set_visible(visible);
+        }
+    }
+
+    /// Como [`Ui::scroll_content`], para a lista que põe os próprios filhos e os troca de item (a
+    /// `VirtualList`): `arrange` diz o lugar de cada um na rolagem nova. Os que só andaram `delta`
+    /// vão com a cópia dos pixels; os de `fresh` (outro item) são arrumados por dentro e pintados.
+    /// `fixed` é a faixa que não rola (a barra), repintada. `false`: um filho mudou de tamanho ou
+    /// há um layout pendente em volta, e nada foi feito ([`Ui::invalidate_form`] resolve).
+    pub fn scroll_arranged(
+        &mut self,
+        id: ComponentId,
+        base: &ControlBase,
+        delta: PointF,
+        fresh: &[ComponentId],
+        fixed: Option<RectF>,
+        arrange: impl FnOnce(RectF, &[crate::component::ArrangeItem]) -> Option<Vec<RectF>>,
+    ) -> bool {
+        let root = self.root_of(id);
+        let mut above = Some(id);
+        let mut pending = self.layout_dirty || self.dirty_forms.contains(&root) || (self.rtl && delta.x != 0.0);
+        while let Some(a) = above {
+            pending |= self.dirty_parts.contains(&a);
+            above = self.parent(a);
+        }
+        if pending || !self.is_open(root) {
+            return false;
+        }
+        // Os filhos são só as linhas: um encaixado (um cabeçalho) não rola.
+        let mut items = Vec::new();
+        for &child in self.children(id) {
+            match self.cb(child) {
+                Some(cb) if cb.visible() && cb.align() == Align::None => items.push(crate::component::ArrangeItem::of(child, cb)),
+                Some(cb) if cb.visible() => return false,
+                _ => {}
+            }
+        }
+        let area = RectF::from_size(base.inner_size()).deflate(base.padding()).deflate(base.safe_area);
+        let Some(rects) = arrange(area, &items) else { return false };
+        let near = |a: RectF, b: RectF| [a.x - b.x, a.y - b.y, a.width - b.width, a.height - b.height].into_iter().all(|d| d.abs() < 0.02);
+        let moved: Vec<bool> = items.iter().zip(&rects).map(|(item, rect)| self.cb(item.id).is_some_and(|cb| near(cb.bounds.offset(delta.x, delta.y), *rect))).collect();
+        if items.iter().zip(&moved).any(|(item, moved)| !moved && !fresh.contains(&item.id)) {
+            return false;
+        }
         let mut by_position = Vec::new();
-        let mut stack: Vec<ComponentId> = self.children(id).to_vec();
+        for ((item, rect), moved) in items.iter().zip(rects).zip(moved) {
+            let Some(cb) = self.cb_mut(item.id) else { continue };
+            let resized = cb.bounds.size() != rect.size();
+            cb.bounds = rect;
+            // Os pixels dele andam com a cópia; o que foi para outro lugar deixou os dele fora da
+            // vista, e é pintado onde está.
+            by_position.extend(self.shift_painted_of(item.id, moved.then_some(delta)));
+            if fresh.contains(&item.id) {
+                // A de fora da vista (a pronta para entrar) é pintada quando entrar.
+                if rect.intersects(RectF::from_size(base.inner_size())) {
+                    self.damage(item.id);
+                }
+                self.dirty_parts.insert(item.id);
+            }
+            if resized {
+                self.with_component(item.id, |c, ctx| c.resized(ctx));
+                self.queue_event(item.id, "on_resize", EventArgs::None);
+            }
+        }
+        self.place_followers(root);
+        let b = base.bounds();
+        let mut region = RectF::new(0.0, 0.0, b.width, b.height);
+        if let Some(bar) = fixed {
+            if bar.width < bar.height {
+                region.width = bar.x.max(0.0);
+            } else {
+                region.height = bar.y.max(0.0);
+            }
+            self.damage_part(id, bar);
+        }
+        self.scroll_children_damage(id, region, delta);
+        for c in by_position {
+            self.damage(c);
+        }
+        true
+    }
+
+    /// Como [`Ui::shift_painted`], de `id` para baixo (ele incluído); sem `delta`, o desenho antigo
+    /// é esquecido.
+    fn shift_painted_of(&self, id: ComponentId, delta: Option<PointF>) -> Vec<ComponentId> {
+        let mut by_position = Vec::new();
+        let mut stack = vec![id];
         while let Some(c) = stack.pop() {
             if let Some(entry) = self.entry(c) {
                 let mut v = entry.visual.borrow_mut();
-                v.ink = v.ink.map(|r| r.offset(dx, dy));
-                v.plain = v.plain.offset(dx, dy);
+                v.ink = v.ink.zip(delta).map(|(r, d)| r.offset(d.x, d.y));
+                if let Some(d) = delta {
+                    v.plain = v.plain.offset(d.x, d.y);
+                }
             }
             if self.component(c).is_some_and(|k| k.paints_by_position()) {
                 by_position.push(c);
@@ -926,6 +1050,15 @@ impl Ui {
             stack.extend_from_slice(self.children(c));
         }
         by_position
+    }
+
+    /// Onde os descendentes de `id` desenharam na última pintura anda `(dx, dy)` com eles: a
+    /// cópia da rolagem leva os pixels junto, e a próxima pintura por parte não confunde o
+    /// lugar antigo com desenho que passou da área ([`crate::ink`]).
+    /// Devolve os que pintam pela posição na janela ([`crate::Component::paints_by_position`]), que a
+    /// cópia não serve.
+    fn shift_painted(&self, id: ComponentId, dx: f32, dy: f32) -> Vec<ComponentId> {
+        self.children(id).iter().flat_map(|&c| self.shift_painted_of(c, Some(PointF::new(dx, dy)))).collect()
     }
 }
 

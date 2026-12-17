@@ -1,0 +1,96 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "DataModule",
+    "name": "dmConta",
+    "children": [
+      {
+        "class": "ApiModule",
+        "name": "modConta",
+        "title": "Conta",
+        "path": "/conta",
+        "description": "Quem chama a API",
+        "children": [
+          {
+            "class": "ApiRoute",
+            "name": "rotEntrar",
+            "method": "post",
+            "path": "/entrar",
+            "access": "public",
+            "handler": "entrar",
+            "summary": "Devolve o token de acesso",
+            "description": "Use o `token` da resposta no Identificar-se desta página.",
+            "replies": [
+              {
+                "status": 200,
+                "description": "O token e o que ele pode",
+                "example": "{\"token\": \"eyJhbGciOi...\", \"permissions\": [\"anexos.ler\"]}"
+              },
+              {
+                "status": 401,
+                "description": "Usuário ou senha incorretos"
+              }
+            ],
+            "params": [
+              {
+                "name": "user",
+                "place": "body",
+                "required": true,
+                "max": "60"
+              },
+              {
+                "name": "password",
+                "place": "body",
+                "required": true,
+                "max": "200"
+              }
+            ]
+          },
+          {
+            "class": "ApiRoute",
+            "name": "rotEu",
+            "handler": "consultar",
+            "summary": "De quem é o token e o que ele pode",
+            "replies": [
+              {
+                "status": 200,
+                "example": "{\"user\": \"admin\", \"permissions\": [\"anexos.ler\"]}"
+              }
+            ]
+          },
+          {
+            "class": "ApiRoute",
+            "name": "rotTrocarSenha",
+            "method": "put",
+            "path": "/senha",
+            "handler": "trocar_senha",
+            "summary": "Troca a senha de quem chama",
+            "replies": [
+              {
+                "status": 204,
+                "description": "Trocada"
+              }
+            ],
+            "params": [
+              {
+                "name": "current",
+                "place": "body",
+                "required": true,
+                "max": "200",
+                "description": "A senha de agora"
+              },
+              {
+                "name": "password",
+                "place": "body",
+                "required": true,
+                "min": "12",
+                "max": "200",
+                "description": "A senha nova"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

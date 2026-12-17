@@ -45,6 +45,8 @@ Onde está cada coisa:
 | `aylis-platform-console` | O sistema para os programas sem janela: serviço do Windows, sinais e Ctrl+C |
 | `aylis-media`, `aylis-3d`, `aylis-docview`, `aylis-vector`, `aylis-markdown`, `aylis-webview` | Vídeo/áudio/câmera/microfone, 3D (wgpu), PDF/Office, Lottie/SVG, Markdown, WebView |
 | `aylis-remote`, `aylis-host`, `aylis-capi`, `aylis-devlink` | Protocolo JSON do backend em outro processo; o host (stdio, WebSocket, `--bridge`); a API C; o canal de desenvolvimento app ↔ IDE (Noise `NKpsk0`) |
+| `aylis-api` | As APIs do console e do serviço: as rotas como componentes (`ApiServer`, `ApiModule`, `ApiRoute`, `ApiOpenId`, o site do `ApiFiles`, as tarefas do `ApiTask` e as tabelas do `ApiTable`), a ponte para o código nas outras linguagens (`ApiBridge`), a conferência delas (usada pelo gerador e pela tela Rotas da IDE), a documentação (OpenAPI e a página) e, na feature `server`, o servidor (hyper) |
+| `aylis-db` | O banco do lado do servidor (`Database` e um provedor por banco, atrás de feature): pool, transações, usuário nas triggers e medidas. Os testes pedem os bancos no ar: [docs/testes-do-banco.md](docs/testes-do-banco.md) |
 | `aylis-project`, `aylis-build`, `aylis-tools` | Projeto `.aylisproj` e gerador de código; empacotar no build; compilar, executar, publicar, verificar ambiente (`aylis-tool`) |
 | `aylis-ide`, `aylis-ide-web`, `aylis-demos` | A IDE; a entrada da IDE lite no navegador; os componentes ao vivo da documentação (um wasm por categoria) |
 | `aylis-migrate` | Converte projetos de uma versão anterior do formato |

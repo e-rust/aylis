@@ -180,6 +180,8 @@ mod radio_lines;
 mod ios_keyboard;
 #[cfg(target_os = "ios")]
 mod ios_device;
+#[cfg(target_os = "ios")]
+mod ios_system;
 #[cfg(web)]
 mod web;
 #[cfg(web)]
@@ -217,6 +219,7 @@ mod win32;
 // Um form em vários monitores (uma janela por monitor).
 mod span;
 mod services;
+pub use storage::{app_cache_dir, app_data_dir};
 pub use services::{install_offscreen_service, install_text_service};
 use services::*;
 mod window_commands;
@@ -762,19 +765,16 @@ fn run_on(
     // Celular e navegador: os forms se empilham numa superfície (abrem e fecham com a
     // `transition` deles).
     ui.set_stacked_forms(SINGLE_SURFACE);
+    #[cfg(web)]
+    ui.set_floating_forms_from(Some(web_windows::MIN_WIDTH));
     // No Windows a imagem do arrasto vai numa janela própria (`drag_window`): o form não a pinta.
     ui.set_native_drag_image(cfg!(windows));
+    ui.set_tray_available(cfg!(native_tray));
     if !ui.is_open(form) {
         ui.show(form)?;
     }
     #[cfg(not(any(web, mobile)))]
-    let icon = options
-        .icon
-        .as_deref()
-        .and_then(decode_rgba)
-        // O quadrado do meio, como o `.ico` (uma imagem larga não sai achatada).
-        .map(|(pixels, w, h)| window_icon::square(&pixels, w, h))
-        .and_then(|(pixels, side)| winit::window::Icon::from_rgba(pixels, side, side).ok());
+    let icon = options.icon.as_deref().and_then(window_icon::load);
     #[cfg(not(any(web, mobile)))]
     let options_placements = options.placements_dir.clone();
     let app = App {
@@ -782,6 +782,8 @@ fn run_on(
         options,
         #[cfg(not(any(web, mobile)))]
         icon,
+        #[cfg(windows)]
+        icon_changed: false,
         #[cfg(not(web))]
         renderer,
         windows: Vec::new(),
@@ -900,9 +902,9 @@ fn pixel_area(area: aylis_core::RectF, scale: f32, form: Option<aylis_core::Rect
     (rect.width > 0.0 && rect.height > 0.0).then_some(rect)
 }
 
-fn paint_stack(ui: &mut Ui, under: Option<ComponentId>, form: ComponentId, canvas: &mut dyn aylis_core::Canvas, areas: Option<&[aylis_core::RectF]>) {
+fn paint_stack(ui: &mut Ui, under: &[ComponentId], form: ComponentId, canvas: &mut dyn aylis_core::Canvas, areas: Option<&[aylis_core::RectF]>) {
     let painting = Instant::now();
-    if let Some(u) = under {
+    for &u in under {
         ui.paint(u, canvas);
     }
     ui.paint_regions(form, canvas, areas.unwrap_or(&[]));
@@ -1102,6 +1104,10 @@ struct App {
     /// Ícone das janelas, já decodificado.
     #[cfg(not(any(web, mobile)))]
     icon: Option<winit::window::Icon>,
+    /// O app trocou o ícone (`Ui::set_window_icon`): vai também para a barra de tarefas, que sem
+    /// isto mostra o do executável.
+    #[cfg(windows)]
+    icon_changed: bool,
     #[cfg(not(web))]
     renderer: Painters,
     windows: Vec<FormWindow>,
@@ -1398,13 +1404,23 @@ impl App {
         let floating_mode = self.floating_mode();
         let w = &mut self.windows[index];
         let (ui, form) = (&mut self.ui, w.form);
-        // Uma tela entrando ou saindo (transição): a de baixo aparece por trás dela.
-        let under = if SINGLE_SURFACE && !floating_mode {
-            let open = ui.open_forms();
-            (open.len() >= 2 && open.last() == Some(&form) && ui.in_transition(form)).then(|| open[open.len() - 2])
-        } else {
-            None
-        };
+        // Uma tela entrando ou saindo (transição) ou que deixa ver a de baixo (a caixa de
+        // mensagem no celular): as de baixo aparecem por trás dela.
+        let under = if SINGLE_SURFACE && !floating_mode && ui.open_forms().last() == Some(&form) { ui.forms_under_the_top() } else { Vec::new() };
+        // A tela girou com a caixa aberta: as de baixo acompanham o tamanho.
+        if let Some((width, height)) = ui.control(form).map(|cb| (cb.width(), cb.height())) {
+            let safe = ui.safe_area(form);
+            for &u in &under {
+                if ui.control(u).is_some_and(|cb| (cb.width(), cb.height()) != (width, height)) {
+                    if let Some(cb) = ui.control_mut(u) {
+                        cb.set_size(width, height);
+                    }
+                    ui.set_safe_area(u, safe);
+                    ui.invalidate_form(u);
+                }
+            }
+        }
+        ui.update_layout();
         // Só o que mudou: as cópias da rolagem e as áreas (o renderizador guarda a imagem do
         // quadro anterior: o Skia na GPU e na CPU, o Direct2D, o canvas do navegador); com uma
         // transição, a captura ou a imagem nova, a janela inteira. O que é pintado por cima de
@@ -1416,7 +1432,7 @@ impl App {
         // desktop, onde cada form aberto tem a janela dele: no celular e no navegador a tela
         // mostra também os forms de cima (as janelas do `web_windows`, o form de baixo), e as
         // marcas deles chegam por esta pintura.
-        match empty_frame(damage.is_empty(), asked, SINGLE_SURFACE, capture, under.is_some(), on_x11(&w.window)) {
+        match empty_frame(damage.is_empty(), asked, SINGLE_SURFACE, capture, !under.is_empty(), on_x11(&w.window)) {
             EmptyFrame::Paint => {}
             EmptyFrame::Skip => {
                 ui.frame_skipped(form);
@@ -1450,7 +1466,7 @@ impl App {
         let damage = if damage.is_empty() { aylis_core::FrameDamage::Whole } else { damage };
         let damage = if simulated_device().is_some() || ui.memory_panel_visible() { damage.without_moves() } else { damage.snapped(scale) };
         let (moves, areas): (Vec<aylis_core::ScrollMove>, Vec<aylis_core::RectF>) = match damage {
-            aylis_core::FrameDamage::Parts { moves, areas } if !capture && under.is_none() => (moves, areas.into_iter().filter_map(|r| pixel_area(r, scale, bounds)).collect()),
+            aylis_core::FrameDamage::Parts { moves, areas } if !capture && under.is_empty() => (moves, areas.into_iter().filter_map(|r| pixel_area(r, scale, bounds)).collect()),
             _ => (Vec::new(), Vec::new()),
         };
         // Para quem decide sozinho se a imagem anterior ainda vale (o Skia na CPU, pela idade
@@ -1473,17 +1489,17 @@ impl App {
         let started = Instant::now();
         let frame: Option<Vec<u8>> = match &mut w.backend {
             #[cfg(native_cpu)]
-            Backend::Cpu(cpu) => cpu.draw(&self.renderer.skia, size, scale, background, parts, |c, area| paint_stack(ui, under, form, c, area), capture)?,
+            Backend::Cpu(cpu) => cpu.draw(&self.renderer.skia, size, scale, background, parts, |c, area| paint_stack(ui, &under, form, c, area), capture)?,
             #[cfg(native_gpu)]
-            Backend::Gpu(gpu) => gpu.draw(&self.renderer.skia, size, scale, background, gpu_parts, |c, area| paint_stack(ui, under, form, c, area), capture)?,
+            Backend::Gpu(gpu) => gpu.draw(&self.renderer.skia, size, scale, background, gpu_parts, |c, area| paint_stack(ui, &under, form, c, area), capture)?,
             #[cfg(native_metal)]
-            Backend::Metal(metal) => metal.draw(&self.renderer.skia, size, scale, background, parts, |c, area| paint_stack(ui, under, form, c, area), capture)?,
+            Backend::Metal(metal) => metal.draw(&self.renderer.skia, size, scale, background, parts, |c, area| paint_stack(ui, &under, form, c, area), capture)?,
             #[cfg(native_d2d)]
             Backend::D2d(d2d) => {
                 // O `frame_reuse_kb` do form desta janela (ou o do projeto), lido a cada quadro.
                 d2d.set_frame_reuse_kb(ui.form_frame_reuse_kb(form));
                 d2d.set_blend_compositor(ui.form_blend_compositor(form));
-                d2d.draw(&self.renderer.d2d, size, scale, background, parts, |c, area| paint_stack(ui, under, form, c, area), capture)?
+                d2d.draw(&self.renderer.d2d, size, scale, background, parts, |c, area| paint_stack(ui, &under, form, c, area), capture)?
             }
             #[cfg(web)]
             Backend::Web(web) => {
@@ -1494,7 +1510,7 @@ impl App {
                 // Por parte só sem janelas por cima (a área é a do form principal).
                 let parts = parts.filter(|_| !floating_mode || ui.open_forms().len() <= 1);
                 web.draw(size, scale, background, parts, |c, area| {
-                    paint_stack(ui, under, form, c, area);
+                    paint_stack(ui, &under, form, c, area);
                     if let Some(f) = floating.as_mut() {
                         f.paint(ui, canvas, c);
                     }
@@ -1707,6 +1723,8 @@ impl App {
             self.after_input();
         }
         self.settle_deactivations();
+        #[cfg(not(any(web, mobile)))]
+        self.change_icon();
         self.apply_window_commands();
         #[cfg(not(any(web, mobile)))]
         self.sync_hidden_windows();
@@ -2399,6 +2417,7 @@ impl ApplicationHandler for App {
 
     /// O horário agendado por algum controle (ex.: cursor piscando) chegou.
     fn new_events(&mut self, _event_loop: &ActiveEventLoop, cause: StartCause) {
+        self.ui.begin_turn(self.started.elapsed().as_secs_f64());
         if let Some(w) = self.wakes.as_mut() {
             w.count(match cause {
                 StartCause::ResumeTimeReached { .. } => "horário pedido",

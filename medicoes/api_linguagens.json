@@ -1,0 +1,14 @@
+{
+  "_": "Uma rota da API com parâmetros e resposta em JSON, no programa publicado (o servidor no executável e o código da linguagem noutro processo). Por: AYLIS_TEST_LANGUAGES=all cargo test -p aylis-host --test api_languages -- --ignored --nocapture published_api",
+  "data": "2026-12-16",
+  "clientes": 32,
+  "linguagens": {
+    "TypeScript": { "us_por_pedido": 166, "pedidos_por_segundo": 58574 },
+    "Java": { "us_por_pedido": 208, "pedidos_por_segundo": 42744 },
+    "Go": { "us_por_pedido": 182, "pedidos_por_segundo": 42684 },
+    "C++": { "us_por_pedido": 208, "pedidos_por_segundo": 23601 },
+    "C#": { "us_por_pedido": 295, "pedidos_por_segundo": 12170 },
+    "Python": { "us_por_pedido": 206, "pedidos_por_segundo": 11399 },
+    "Free Pascal": { "us_por_pedido": 370, "pedidos_por_segundo": 7907 }
+  }
+}

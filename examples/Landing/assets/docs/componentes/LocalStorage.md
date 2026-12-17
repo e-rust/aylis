@@ -123,6 +123,8 @@ impl FrmPrincipal {
 | `contains(key)` | Se há algo guardado em `key`. |
 | `keys()` | As chaves deste componente (sem o `prefix`), em ordem alfabética. |
 | `clear()` | Apaga as chaves deste componente (todas as do app, com o `prefix` vazio). |
+| `data_dir()` | A pasta de dados do app neste sistema, criada se preciso (no navegador, vazio). |
+| `cache_dir()` | A do que pode ser baixado de novo: o sistema pode apagar. |
 
 O `prefix` que termina em letra ou número ganha um `.` na frente das chaves (`app` grava
 `app.idioma`): assim o `clear` do `app` não apaga as chaves do `app2`. A chave não pode ser vazia

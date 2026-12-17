@@ -1,0 +1,1139 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Anexos",
+    "version": "1.0.0",
+    "description": "Guarda arquivos e os devolve a quem tem permissão. Entre pela rota `POST /api/conta/entrar`."
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:8080"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Status"
+    },
+    {
+      "name": "Conta",
+      "description": "Quem chama a API"
+    },
+    {
+      "name": "Usuários",
+      "description": "Quem pode entrar"
+    },
+    {
+      "name": "Anexos",
+      "description": "Os arquivos guardados"
+    }
+  ],
+  "paths": {
+    "/api/status": {
+      "get": {
+        "tags": [
+          "Status"
+        ],
+        "operationId": "dmStatus_rotConsultar",
+        "responses": {
+          "200": {
+            "description": "No ar",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "version"
+                  ]
+                },
+                "example": {
+                  "name": "Anexos",
+                  "version": "1.0.0"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Diz se a API está no ar",
+        "x-aylis-handler": "consultar"
+      }
+    },
+    "/api/conta/entrar": {
+      "post": {
+        "tags": [
+          "Conta"
+        ],
+        "operationId": "dmConta_rotEntrar",
+        "responses": {
+          "200": {
+            "description": "O token e o que ele pode",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "token": {
+                      "type": "string"
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "token",
+                    "permissions"
+                  ]
+                },
+                "example": {
+                  "token": "eyJhbGciOi...",
+                  "permissions": [
+                    "anexos.ler"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Usuário ou senha incorretos"
+          },
+          "400": {
+            "description": "Parâmetros inválidos",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Devolve o token de acesso",
+        "description": "Use o `token` da resposta no Identificar-se desta página.",
+        "x-aylis-handler": "entrar",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "user": {
+                    "type": "string",
+                    "maxLength": 60
+                  },
+                  "password": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "user",
+                  "password"
+                ]
+              },
+              "example": {
+                "user": "",
+                "password": ""
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/conta": {
+      "get": {
+        "tags": [
+          "Conta"
+        ],
+        "operationId": "dmConta_rotEu",
+        "responses": {
+          "200": {
+            "description": "Deu certo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "user": {
+                      "type": "string"
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "user",
+                    "permissions"
+                  ]
+                },
+                "example": {
+                  "user": "admin",
+                  "permissions": [
+                    "anexos.ler"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Autenticação necessária",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "De quem é o token e o que ele pode",
+        "x-aylis-handler": "consultar",
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      }
+    },
+    "/api/conta/senha": {
+      "put": {
+        "tags": [
+          "Conta"
+        ],
+        "operationId": "dmConta_rotTrocarSenha",
+        "responses": {
+          "204": {
+            "description": "Trocada"
+          },
+          "400": {
+            "description": "Parâmetros inválidos",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Autenticação necessária",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Troca a senha de quem chama",
+        "x-aylis-handler": "trocar_senha",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "current": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "description": "A senha de agora"
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 12,
+                    "maxLength": 200,
+                    "description": "A senha nova"
+                  }
+                },
+                "required": [
+                  "current",
+                  "password"
+                ]
+              },
+              "example": {
+                "current": "",
+                "password": "aaaaaaaaaaaa"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      }
+    },
+    "/api/usuarios": {
+      "get": {
+        "tags": [
+          "Usuários"
+        ],
+        "operationId": "dmUsuarios_rotListarUsuarios",
+        "responses": {
+          "200": {
+            "description": "Os usuários",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "user": {
+                        "type": "string"
+                      },
+                      "permissions": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "user",
+                      "permissions"
+                    ]
+                  }
+                },
+                "example": [
+                  {
+                    "user": "ana",
+                    "permissions": [
+                      "anexos.ler"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "401": {
+            "description": "Autenticação necessária",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sem permissão para esta operação",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Os usuários e as permissões deles",
+        "description": "Permissão: usuarios.gravar\nA resposta pode ter até 60 segundos",
+        "x-aylis-handler": "listar",
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Usuários"
+        ],
+        "operationId": "dmUsuarios_rotCriarUsuario",
+        "responses": {
+          "201": {
+            "description": "Criado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "user": {
+                      "type": "string"
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "user",
+                    "permissions"
+                  ]
+                },
+                "example": {
+                  "user": "ana",
+                  "permissions": [
+                    "anexos.ler"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Já existe um usuário com esse nome"
+          },
+          "400": {
+            "description": "Parâmetros inválidos",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Autenticação necessária",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sem permissão para esta operação",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Cria um usuário",
+        "description": "Permissão: usuarios.gravar",
+        "x-aylis-handler": "criar",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "user": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 60
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 12,
+                    "maxLength": 200
+                  },
+                  "permissions": {
+                    "type": "array",
+                    "items": {},
+                    "description": "De anexos.ler, anexos.enviar, anexos.administrar, usuarios.gravar"
+                  }
+                },
+                "required": [
+                  "user",
+                  "password"
+                ]
+              },
+              "example": {
+                "user": "aaa",
+                "password": "aaaaaaaaaaaa",
+                "permissions": []
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      }
+    },
+    "/api/anexos": {
+      "post": {
+        "tags": [
+          "Anexos"
+        ],
+        "operationId": "dmAnexos_rotEnviar",
+        "responses": {
+          "201": {
+            "description": "Guardado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "size": {
+                      "type": "integer"
+                    },
+                    "sha256": {
+                      "type": "string"
+                    },
+                    "owner": {
+                      "type": "string"
+                    },
+                    "sent_at": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "size",
+                    "sha256",
+                    "owner",
+                    "sent_at"
+                  ]
+                },
+                "example": {
+                  "id": "01J9Z6",
+                  "name": "nota.pdf",
+                  "size": 48213,
+                  "sha256": "9f86d081...",
+                  "owner": "admin",
+                  "sent_at": 1797428710000
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parâmetros inválidos",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Autenticação necessária",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sem permissão para esta operação",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Guarda um arquivo (o corpo do pedido)",
+        "description": "Manda o arquivo como corpo do pedido, aos pedaços: ele não passa inteiro pela memória.\n\nPermissão: anexos.enviar",
+        "x-aylis-handler": "enviar",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "description": "O nome do arquivo"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      },
+      "get": {
+        "tags": [
+          "Anexos"
+        ],
+        "operationId": "dmAnexos_rotListar",
+        "responses": {
+          "200": {
+            "description": "Uma página",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "size": {
+                            "type": "integer"
+                          },
+                          "sha256": {
+                            "type": "string"
+                          },
+                          "owner": {
+                            "type": "string"
+                          },
+                          "sent_at": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "size",
+                          "sha256",
+                          "owner",
+                          "sent_at"
+                        ]
+                      }
+                    },
+                    "next": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "next"
+                  ]
+                },
+                "example": {
+                  "items": [
+                    {
+                      "id": "01J9Z6",
+                      "name": "nota.pdf",
+                      "size": 48213,
+                      "sha256": "9f86d081...",
+                      "owner": "admin",
+                      "sent_at": 1797428710000
+                    }
+                  ],
+                  "next": "01J9Y2"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parâmetros inválidos",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Autenticação necessária",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sem permissão para esta operação",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Os anexos, do mais novo ao mais antigo",
+        "description": "Uma página por vez. Para a seguinte, mande no `before` o `next` desta.\n\nPermissão: anexos.ler\nA resposta pode ter até 30 segundos",
+        "x-aylis-handler": "listar",
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "description": "Um pedaço do nome"
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "O `next` da página anterior"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      }
+    },
+    "/api/anexos/{id}": {
+      "get": {
+        "tags": [
+          "Anexos"
+        ],
+        "operationId": "dmAnexos_rotConsultar",
+        "responses": {
+          "200": {
+            "description": "Os dados do anexo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "size": {
+                      "type": "integer"
+                    },
+                    "sha256": {
+                      "type": "string"
+                    },
+                    "owner": {
+                      "type": "string"
+                    },
+                    "sent_at": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "size",
+                    "sha256",
+                    "owner",
+                    "sent_at"
+                  ]
+                },
+                "example": {
+                  "id": "01J9Z6",
+                  "name": "nota.pdf",
+                  "size": 48213,
+                  "sha256": "9f86d081...",
+                  "owner": "admin",
+                  "sent_at": 1797428710000
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "O anexo não existe"
+          },
+          "400": {
+            "description": "Parâmetros inválidos",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Autenticação necessária",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sem permissão para esta operação",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Os dados de um anexo",
+        "description": "Permissão: anexos.ler",
+        "x-aylis-handler": "consultar",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "O código que o envio devolveu"
+          }
+        ],
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Anexos"
+        ],
+        "operationId": "dmAnexos_rotExcluir",
+        "responses": {
+          "204": {
+            "description": "Apagado"
+          },
+          "403": {
+            "description": "O anexo é de outra pessoa"
+          },
+          "404": {
+            "description": "O anexo não existe"
+          },
+          "400": {
+            "description": "Parâmetros inválidos",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Autenticação necessária",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Apaga um anexo seu (ou qualquer um, com anexos.administrar)",
+        "x-aylis-handler": "excluir",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "O código que o envio devolveu"
+          }
+        ],
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      }
+    },
+    "/api/anexos/{id}/conteudo": {
+      "get": {
+        "tags": [
+          "Anexos"
+        ],
+        "operationId": "dmAnexos_rotBaixar",
+        "responses": {
+          "200": {
+            "description": "O arquivo"
+          },
+          "206": {
+            "description": "Um pedaço dele"
+          },
+          "404": {
+            "description": "O anexo não existe"
+          },
+          "400": {
+            "description": "Parâmetros inválidos",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Autenticação necessária",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sem permissão para esta operação",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "O arquivo; continua um download interrompido",
+        "description": "Aceita o cabeçalho Range, para continuar de onde parou.\n\nPermissão: anexos.ler",
+        "x-aylis-handler": "baixar",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "O código que o envio devolveu"
+          }
+        ],
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      }
+    },
+    "/api/anexos/avisos": {
+      "get": {
+        "tags": [
+          "Anexos"
+        ],
+        "operationId": "dmAnexos_rotAvisos",
+        "responses": {
+          "200": {
+            "description": "Deu certo",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Autenticação necessária",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sem permissão para esta operação",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Pedidos demais: tente de novo em um minuto",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Avisa, na hora, os anexos enviados e apagados",
+        "description": "Os eventos são `enviado`, com os dados do anexo, e `apagado`, com o código dele.\n\nEventos (SSE): a conexão fica aberta, e o servidor manda cada aviso na hora\nPermissão: anexos.ler",
+        "x-aylis-handler": "acompanhar",
+        "x-aylis-kind": "events",
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      }
+    },
+    "/api/anexos/{id}/conversa": {
+      "get": {
+        "tags": [
+          "Anexos"
+        ],
+        "operationId": "dmAnexos_rotConversar",
+        "responses": {
+          "101": {
+            "description": "Conexão aberta"
+          },
+          "400": {
+            "description": "Parâmetros inválidos",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Autenticação necessária",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sem permissão para esta operação",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Pedidos demais: tente de novo em um minuto",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "A conversa sobre um anexo, ao vivo",
+        "description": "Mande um texto: ele chega a todos que estão na conversa, com o nome de quem escreveu.\n\nUm WebSocket (ws:// ou wss://): a conexão fica aberta, com mensagens nos dois sentidos\nPermissão: anexos.ler",
+        "x-aylis-handler": "conversar",
+        "x-aylis-kind": "websocket",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "O código que o envio devolveu"
+          }
+        ],
+        "security": [
+          {
+            "jwt": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Problem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "jwt": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    }
+  }
+}

@@ -744,7 +744,8 @@ pub trait LayoutHooks {
 
     /// A altura que o conteúdo pede na largura `width` (o texto de um Label quebrado nela),
     /// para o `auto_size`. `None` (o padrão): o controle não mede o conteúdo (um contêiner
-    /// com `auto_size` fica da altura dos filhos encaixados em cima e embaixo).
+    /// com `auto_size` fica da altura dos filhos encaixados em cima e embaixo, mais a do meio
+    /// que se mede: um filho `client` ou lateral com o próprio `auto_size`).
     fn auto_height(&self, _ui: &crate::Ui, _id: ComponentId, _width: f32) -> Option<f32> {
         None
     }
@@ -900,6 +901,13 @@ pub trait PlatformHooks {
         None
     }
 
+    /// Onde o controle desenha agora (coordenadas dele), quando não é no retângulo inteiro: os
+    /// cartões de uma pilha de avisos, nada num aviso fechado. A vista nativa debaixo dele só é
+    /// recortada aí. `None` (o padrão): o retângulo inteiro.
+    fn drawn_areas(&self, _size: crate::SizeF) -> Option<Vec<crate::RectF>> {
+        None
+    }
+
     /// Comandos pendentes para a vista nativa (a plataforma pega e executa).
     fn take_native_commands(&self) -> Vec<NativeCommand> {
         Vec::new()
@@ -992,8 +1000,10 @@ pub enum NativeView {
     ///
     /// O ambiente do navegador (só ao criar a vista; o relatório do Tabernáculo, W07):
     /// `background` é a cor antes da primeira pintura da página; `data_dir`, a pasta de dados
-    /// (vazia: a do sistema); `browser_args`, os argumentos do navegador do sistema (o WebView2).
-    Web { url: String, html: String, generation: u64, navigation: Vec<String>, sandbox: String, background: Option<crate::Color>, data_dir: String, browser_args: String, scripts: bool },
+    /// (vazia: a do sistema); `browser_args`, os argumentos do navegador do sistema (o WebView2);
+    /// `devtools`, as ferramentas de inspeção da página; `remote_debugging_port`, a porta da
+    /// depuração remota (0: fechada).
+    Web { url: String, html: String, generation: u64, navigation: Vec<String>, sandbox: String, background: Option<crate::Color>, data_dir: String, browser_args: String, scripts: bool, devtools: bool, remote_debugging_port: u16 },
 }
 
 /// Mensagem de uma página do navegador embutido para o app: o texto e a URL de quem mandou.
@@ -1076,10 +1086,13 @@ pub struct NativeViewSlot {
     /// A parte que aparece (os pais que recortam, como uma caixa rolada, cortam o resto),
     /// nas mesmas coordenadas de `rect`; `None`: inteira.
     pub clip: Option<crate::RectF>,
-    /// Os menus e listas abertos por cima dela (a lista de um ComboBox, um menu de contexto),
-    /// nas mesmas coordenadas de `rect`: a vista nativa fica acima do canvas e, sem o buraco,
-    /// cobriria o popup.
+    /// O que o Aylis desenha por cima dela (a lista de um ComboBox, um menu, a dica, os
+    /// controles que vêm depois dela na ordem), nas mesmas coordenadas de `rect`: a vista nativa
+    /// fica acima do canvas e, sem o buraco, cobriria tudo isso.
     pub holes: Vec<crate::RectF>,
+    /// Um dos buracos é de um popup aberto: no celular, onde a entrada não se recorta, o toque
+    /// vai ao Aylis enquanto ele está aberto (com um controle fixo por cima, fica na página).
+    pub popup_open: bool,
     pub visible: bool,
     pub view: NativeView,
     pub commands: Vec<NativeCommand>,
@@ -1284,6 +1297,12 @@ pub struct ControlBase {
     scale: f32,
     /// Deslocamento só do desenho (não muda o layout): animações e transições.
     translate: PointF,
+    /// Ampliação só do desenho, na largura e na altura (1 = normal), dele e dos filhos, em volta
+    /// do ponto do `zoom_origin_x` e do `zoom_origin_y`.
+    zoom: PointF,
+    /// O ponto do controle que fica parado com o `zoom_x` e o `zoom_y`, em parte do tamanho dele:
+    /// 0,5 é o meio (o padrão); 0, a esquerda ou o alto; 1, a direita ou o pé.
+    zoom_origin: PointF,
     /// O desenho dele e dos filhos guardado numa imagem, refeita só quando algo lá dentro
     /// muda: um painel pesado que desliza ou some aos poucos.
     cache_layer: bool,
@@ -1372,6 +1391,10 @@ impl Default for ControlBase {
 const POSITION: crate::PropLimits = crate::PropLimits::NONE.min(-1e7).max(1e7);
 /// A faixa de um tamanho: de 0 a dez milhões de pixels.
 const SIZE: crate::PropLimits = crate::PropLimits::NONE.min(0.0).max(1e7);
+/// A faixa do `zoom`: no 0, o controle não aparece.
+const ZOOM: crate::PropLimits = crate::PropLimits::NONE.min(0.0).max(20.0);
+/// O ponto parado do `zoom`, que pode ficar fora do controle.
+const ZOOM_ORIGIN: crate::PropLimits = crate::PropLimits::NONE.min(-10.0).max(10.0);
 
 impl ControlBase {
     /// Propriedades publicadas comuns a todos os controles.
@@ -1411,6 +1434,10 @@ impl ControlBase {
         PropInfo::new("scale", PropKind::Float, "Layout").limits(crate::PropLimits::NONE.min(0.05).max(20.0)),
         PropInfo::new("translate_x", PropKind::Float, "Appearance").limits(POSITION),
         PropInfo::new("translate_y", PropKind::Float, "Appearance").limits(POSITION),
+        PropInfo::new("zoom_x", PropKind::Float, "Appearance").limits(ZOOM),
+        PropInfo::new("zoom_y", PropKind::Float, "Appearance").limits(ZOOM),
+        PropInfo::new("zoom_origin_x", PropKind::Float, "Appearance").limits(ZOOM_ORIGIN),
+        PropInfo::new("zoom_origin_y", PropKind::Float, "Appearance").limits(ZOOM_ORIGIN),
         PropInfo::new("aspect_ratio", PropKind::Float, "Layout").limits(crate::PropLimits::NONE.min(0.0).max(1000.0)),
         PropInfo::new("max_width", PropKind::Float, "Layout").limits(SIZE),
         PropInfo::new("min_width", PropKind::Float, "Layout").limits(SIZE),
@@ -1451,10 +1478,15 @@ impl ControlBase {
         PropInfo::new("on_dbl_click", PropKind::Event, "Events").event_arg(crate::EventArg::Pointer),
         PropInfo::new("on_long_press", PropKind::Event, "Events").event_arg(crate::EventArg::Pointer),
         PropInfo::new("on_pointer_down", PropKind::Event, "Events").event_arg(crate::EventArg::Pointer),
+        PropInfo::new("on_pointer_down_outside", PropKind::Event, "Events").event_arg(crate::EventArg::Pointer),
+        PropInfo::new("on_child_pointer_down", PropKind::Event, "Events").event_arg(crate::EventArg::Pointer),
         PropInfo::new("on_pointer_up", PropKind::Event, "Events").event_arg(crate::EventArg::Pointer),
         PropInfo::new("on_pointer_move", PropKind::Event, "Events").event_arg(crate::EventArg::Pointer),
         PropInfo::new("on_pointer_enter", PropKind::Event, "Events").event_arg(crate::EventArg::None),
         PropInfo::new("on_pointer_leave", PropKind::Event, "Events").event_arg(crate::EventArg::None),
+        // O controle e os de dentro como um só (o botão que aparece na linha com o mouse).
+        PropInfo::new("on_pointer_enter_within", PropKind::Event, "Events").event_arg(crate::EventArg::None),
+        PropInfo::new("on_pointer_leave_within", PropKind::Event, "Events").event_arg(crate::EventArg::None),
         PropInfo::new("on_wheel", PropKind::Event, "Events").event_arg(crate::EventArg::Wheel),
         PropInfo::new("on_gesture", PropKind::Event, "Events").event_arg(crate::EventArg::Gesture),
         PropInfo::new("on_swipe", PropKind::Event, "Events").event_arg(crate::EventArg::Swipe),
@@ -1515,6 +1547,8 @@ impl ControlBase {
             rotation: 0.0,
             scale: 1.0,
             translate: PointF::ZERO,
+            zoom: PointF::new(1.0, 1.0),
+            zoom_origin: PointF::new(0.5, 0.5),
             cache_layer: false,
             aspect_ratio: 0.0,
             max_width: 0.0,
@@ -1749,7 +1783,8 @@ impl ControlBase {
         }
     }
 
-    /// Os tipos aceitos ao soltar (vazio: decide o `on_drag_over`).
+    /// Os tipos aceitos ao soltar (vazio: decide o `on_drag_over`, que também pode recusar um
+    /// dos tipos aceitos).
     pub fn drop_types(&self) -> &str {
         self.drag.as_ref().map_or("", |d| d.drop_types.as_str())
     }
@@ -1846,6 +1881,46 @@ impl ControlBase {
     /// A escala dele e de tudo dentro dele ([`set_scale`](Self::set_scale); 1 = normal).
     pub fn scale(&self) -> f32 {
         self.scale
+    }
+
+    /// Quanto o desenho dele e dos filhos é ampliado na largura (`x`) e na altura (`y`), sem mudar
+    /// o layout ([`set_zoom`](Self::set_zoom); 1 = normal).
+    pub fn zoom(&self) -> PointF {
+        self.zoom
+    }
+
+    /// O ponto do controle que fica parado com o `zoom`, em parte do tamanho (0,5 = o meio).
+    pub fn zoom_origin(&self) -> PointF {
+        self.zoom_origin
+    }
+
+    /// O ponto parado do `zoom` num controle deste tamanho, a partir do canto dele.
+    pub fn zoom_pivot(&self, size: SizeF) -> PointF {
+        PointF::new(size.width * self.zoom_origin.x, size.height * self.zoom_origin.y)
+    }
+
+    /// Sem `zoom`: o desenho no tamanho normal.
+    pub(crate) fn unzoomed(&self) -> bool {
+        self.zoom.x == 1.0 && self.zoom.y == 1.0
+    }
+
+    /// `rect` (no sistema do pai, sem o deslocamento e o giro) como o `zoom` o desenha.
+    pub fn zoom_rect(&self, rect: RectF) -> RectF {
+        if self.unzoomed() {
+            return rect;
+        }
+        let o = self.zoom_pivot(self.bounds.size()) + self.bounds.origin();
+        RectF::new(o.x + (rect.x - o.x) * self.zoom.x, o.y + (rect.y - o.y) * self.zoom.y, rect.width * self.zoom.x, rect.height * self.zoom.y)
+    }
+
+    /// Do ponto desenhado (a partir do canto do controle) ao ponto dele sem o `zoom`.
+    pub fn unzoom_point(&self, local: PointF) -> PointF {
+        if self.unzoomed() {
+            return local;
+        }
+        let o = self.zoom_pivot(self.bounds.size());
+        // No zero ele não aparece: um divisor mínimo só para a conta não virar infinito.
+        PointF::new(o.x + (local.x - o.x) / self.zoom.x.max(1e-3), o.y + (local.y - o.y) / self.zoom.y.max(1e-3))
     }
 
     /// O tamanho do espaço de dentro: o do retângulo dividido pela escala. É nele que o
@@ -1987,7 +2062,8 @@ impl ControlBase {
 
     /// A largura sai dos filhos, como a altura do `auto_size` de um contêiner: a soma dos
     /// encaixados à esquerda e à direita, mais o maior dos de cima e de baixo (ou dos soltos),
-    /// mais o padding. Vale com `align` `left`, `right` ou `none`. Desligada por padrão.
+    /// mais o padding. Num controle sem filhos que se mede (Label, Button), a do conteúdo, também
+    /// solto. Vale com `align` `left`, `right` ou `none`. Desligada por padrão.
     pub fn auto_width(&self) -> bool {
         self.auto_width
     }
@@ -2339,6 +2415,21 @@ impl ControlBase {
         self
     }
 
+    /// Amplia só o desenho, em volta do [`zoom_origin`](Self::zoom_origin) (1 = normal; de 0 a
+    /// 20): o layout, o tamanho e o texto de dentro não mudam, e o clique acompanha o desenho.
+    pub fn set_zoom(&mut self, x: f32, y: f32) -> &mut Self {
+        let valid = |v: f32| if v.is_finite() { v.clamp(0.0, 20.0) } else { 1.0 };
+        self.zoom = PointF::new(valid(x), valid(y));
+        self
+    }
+
+    /// O ponto parado do `zoom`: 0,5 é o meio; 0 e 1, as beiradas.
+    pub fn set_zoom_origin(&mut self, x: f32, y: f32) -> &mut Self {
+        let valid = |v: f32| if v.is_finite() { v.clamp(-10.0, 10.0) } else { 0.5 };
+        self.zoom_origin = PointF::new(valid(x), valid(y));
+        self
+    }
+
     pub fn set_rotation(&mut self, degrees: f32) -> &mut Self {
         self.rotation = if degrees.is_finite() { degrees % 360.0 } else { 0.0 };
         self
@@ -2409,6 +2500,10 @@ impl ControlBase {
             "scale" => self.scale.into(),
             "translate_x" => self.translate.x.into(),
             "translate_y" => self.translate.y.into(),
+            "zoom_x" => self.zoom.x.into(),
+            "zoom_y" => self.zoom.y.into(),
+            "zoom_origin_x" => self.zoom_origin.x.into(),
+            "zoom_origin_y" => self.zoom_origin.y.into(),
             "aspect_ratio" => self.aspect_ratio.into(),
             "max_width" => self.max_width.into(),
             "min_width" => self.min_width.into(),
@@ -2502,6 +2597,10 @@ impl ControlBase {
             "scale" => self.set_scale(value.to_f32()?),
             "translate_x" => self.set_translate(PointF::new(value.to_f32()?, self.translate.y)),
             "translate_y" => self.set_translate(PointF::new(self.translate.x, value.to_f32()?)),
+            "zoom_x" => self.set_zoom(value.to_f32()?, self.zoom.y),
+            "zoom_y" => self.set_zoom(self.zoom.x, value.to_f32()?),
+            "zoom_origin_x" => self.set_zoom_origin(value.to_f32()?, self.zoom_origin.y),
+            "zoom_origin_y" => self.set_zoom_origin(self.zoom_origin.x, value.to_f32()?),
             "aspect_ratio" => self.set_aspect_ratio(value.to_f32()?),
             "max_width" => self.set_max_width(value.to_f32()?),
             "min_width" => self.set_min_width(value.to_f32()?),
@@ -2827,7 +2926,7 @@ pub struct DragDecl {
     /// O texto que acompanha o mouse durante o arrasto; vazio: sem rótulo.
     pub label: String,
     /// Os tipos que este destino aceita, separados por `;` (`"cliente;produto"`); vazio: quem
-    /// decide é o `on_drag_over`.
+    /// decide é o `on_drag_over`. Com os dois, o `on_drag_over` só é perguntado dos tipos daqui.
     pub drop_types: String,
     /// O `DragImage` que acompanha o cursor no arrasto (a imagem e o tamanho).
     pub image: Option<ComponentId>,

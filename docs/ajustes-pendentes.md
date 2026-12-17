@@ -76,6 +76,18 @@ detalhe de cada correção, está no git (`git show d033a451:docs/ajustes-penden
   propriedades da classe WMI (o `Chart.on_click` e o `PaintCanvas.on_pick`/`on_cursor` já são
   registros).
 
+## API (as rotas como componentes)
+
+O desenho aprovado está na seção 45 do histórico. O que falta:
+
+- **O Firebird e o Oracle no `Database`** (16/12): o provedor de cada um só entra testado num banco de
+  verdade, como os outros quatro, e não há um deles nesta máquina (baixar as imagens pede o OK do
+  autor). Candidatos: o `rsfbclient` (Rust puro) e o `oracle-rs`; o `oracle` pede o cliente da Oracle
+  instalado.
+- **A tradução das páginas da documentação** (15/12): o guia `docs/api.md` e as páginas dos três
+  componentes estão só em português (nos outros idiomas, só os rótulos); `aylis-tool docs --missing`
+  conta os trechos, com os que já faltavam de outros guias.
+
 ## Ferramentas e publicação
 
 - **A biblioteca (DLL) em C++, Go e Free Pascal** (11/12): as três geram DLL nativa, mas os
@@ -119,8 +131,6 @@ detalhe de cada correção, está no git (`git show d033a451:docs/ajustes-penden
   salvar.
 - **sistema F2, MessageDialog e OpenDialog:** o `execute` pelo `invoke` (hoje só o comando
   especial do protocolo), para valer no JSON, na API C e nos 7 clientes.
-- **sistema F3, HttpClient:** o corpo binário da resposta (`body_base64` ou `save_to`); hoje só
-  texto, e imagem, PDF ou zip estragam.
 - **sistema F4, WebSocketClient:** guardar o `send` feito enquanto conecta
   (`queue_while_connecting`), em vez de recusar.
 - **sistema O3, Notification:** apagar no Windows as chaves do `HKCU` (`AppUserModelId` e o

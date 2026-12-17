@@ -38,7 +38,7 @@ fn token(ctx: &PaintCtx<'_>, name: &str, fallback: &str) -> Color {
 /// barra do iOS 26): fundo desfocado, translúcido, com brilho e borda de luz.
 pub fn paint_glass(canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, r: RectF, radius: f32, tint: Option<Color>) {
     canvas.draw_shadow(r, radius, &Shadow::new(Color::rgba(0, 0, 0, 30), 14.0, 0.0, 4.0));
-    let blurred = canvas.backdrop_blur(r, radius, 8.0);
+    let blurred = ctx.ui.glass_blurs() && canvas.backdrop_blur(r, radius, 8.0);
     let dark = ctx.theme.dark;
     let base = match tint {
         Some(c) => c.with_opacity(0.82),
@@ -229,9 +229,11 @@ impl Component for AppBar {
         let actions = split(&self.actions);
         let fg = theme.color("text");
         let tint = if ios { theme.color("primary") } else { fg };
-        // Fundo: a superfície (no iOS 26 o conteúdo passa por trás; a barra é transparente
-        // e só os botões são de vidro).
-        if !glass {
+        // Fundo: o do controle (`fill`) em todos os temas, ou a superfície (no iOS 26 o conteúdo
+        // passa por trás; a barra é transparente e só os botões são de vidro).
+        if let Some(fill) = ctx.colors.fill {
+            canvas.fill_rect(r, 0.0, &Brush::Solid(fill));
+        } else if !glass {
             canvas.fill_rect(r, 0.0, &Brush::Solid(if ios { token(ctx, "surface", "surface").with_opacity(0.94) } else { theme.color("background") }));
             if ios {
                 canvas.draw_line(PointF::new(r.x, r.bottom() - 0.5), PointF::new(r.right(), r.bottom() - 0.5), &Stroke::new(theme.color("border"), 0.5));
@@ -244,7 +246,7 @@ impl Component for AppBar {
         if !self.nav_icon.is_empty() {
             if glass {
                 let b = RectF::new(left + 4.0, cy - 22.0, 44.0, 44.0);
-                paint_glass(canvas, ctx, b, 22.0, None);
+                paint_glass(canvas, ctx, b, 22.0, ctx.colors.fill);
                 ctx.draw_icon(canvas, if self.nav_icon == "arrow-left" { "chevron-left" } else { &self.nav_icon }, b.inflate(-11.0), fg);
                 hits.push((b, -1));
                 left = b.right() + 8.0;
@@ -274,7 +276,7 @@ impl Component for AppBar {
             let total = w * actions.len() as f32;
             if glass {
                 let cap = RectF::new(right - total - 4.0, cy - 22.0, total, 44.0);
-                paint_glass(canvas, ctx, cap, 22.0, None);
+                paint_glass(canvas, ctx, cap, 22.0, ctx.colors.fill);
                 for (i, icon) in actions.iter().enumerate() {
                     let b = RectF::new(cap.x + i as f32 * w, cap.y, w, 44.0);
                     ctx.draw_icon(canvas, icon, b.inflate(-11.0), fg);

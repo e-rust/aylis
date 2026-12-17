@@ -7,6 +7,17 @@ fn the_catalog_enums_are_in_the_prelude() {
     let _: Option<aylis::prelude::Aggregate> = None;
     let _: Option<aylis::prelude::Align> = None;
     let _: Option<aylis::prelude::Anchors> = None;
+    let _: Option<aylis::prelude::ApiAccess> = None;
+    let _: Option<aylis::prelude::ApiAuthModes> = None;
+    let _: Option<aylis::prelude::ApiBusy> = None;
+    let _: Option<aylis::prelude::ApiCacheBy> = None;
+    let _: Option<aylis::prelude::ApiDocs> = None;
+    let _: Option<aylis::prelude::ApiFilesSource> = None;
+    let _: Option<aylis::prelude::ApiMethod> = None;
+    let _: Option<aylis::prelude::ApiRateBy> = None;
+    let _: Option<aylis::prelude::ApiRepeat> = None;
+    let _: Option<aylis::prelude::ApiRouteKind> = None;
+    let _: Option<aylis::prelude::ApiTableActions> = None;
     let _: Option<aylis::prelude::AppBarSize> = None;
     let _: Option<aylis::prelude::ApplyMode> = None;
     let _: Option<aylis::prelude::AvatarInitials> = None;
@@ -33,6 +44,8 @@ fn the_catalog_enums_are_in_the_prelude() {
     let _: Option<aylis::prelude::CsvSeparator> = None;
     let _: Option<aylis::prelude::CursorConfine> = None;
     let _: Option<aylis::prelude::CursorShape> = None;
+    let _: Option<aylis::prelude::DbLog> = None;
+    let _: Option<aylis::prelude::DbTls> = None;
     let _: Option<aylis::prelude::DialogKind> = None;
     let _: Option<aylis::prelude::DlgKind> = None;
     let _: Option<aylis::prelude::DocErrorKind> = None;
@@ -46,6 +59,7 @@ fn the_catalog_enums_are_in_the_prelude() {
     let _: Option<aylis::prelude::FormPosition> = None;
     let _: Option<aylis::prelude::FormPresent> = None;
     let _: Option<aylis::prelude::FullScreenMode> = None;
+    let _: Option<aylis::prelude::GlassEffect> = None;
     let _: Option<aylis::prelude::HighlightMode> = None;
     let _: Option<aylis::prelude::HorizontalWheel> = None;
     let _: Option<aylis::prelude::IconPosition> = None;

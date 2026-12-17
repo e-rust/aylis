@@ -148,7 +148,7 @@ pub fn use_private_config(dir: &Path) {
 static PRIVATE_CONFIG: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
 /// Um executável de teste (fica em `target/.../deps`).
-fn running_tests() -> bool {
+pub(crate) fn running_tests() -> bool {
     std::env::current_exe().ok().as_ref().and_then(|e| e.parent()).and_then(|d| d.file_name()).is_some_and(|n| n == "deps")
 }
 
@@ -2199,7 +2199,10 @@ pub fn open_code(ui: &mut Ui, state: &Shared, handler: Option<&str>) {
         return;
     }
     let Some(file) = target else { return };
-    let line = handler
+    // Fora do Rust, a função de uma rota da API fica num arquivo dela.
+    let api = handler.and_then(|h| aylis_project::apihosts::location(st.project.as_ref()?, &st.doc.form_name(), h));
+    let (file, api_line) = api.map_or((file, None), |(file, line)| (file, Some(line)));
+    let line = api_line.or_else(|| handler
         .and_then(|h| match &st.project {
             // Em qualquer linguagem do projeto (a definição muda de uma para outra).
             Some(project) => aylis_project::sync::handler_location(project, project.language, &st.doc.form_name(), h).map(|(_, line)| line),
@@ -2208,7 +2211,7 @@ pub fn open_code(ui: &mut Ui, state: &Shared, handler: Option<&str>) {
                 let at = text.find(&format!("fn {h}(")).or_else(|| text.find(&format!("def {h}(")))?;
                 Some(text[..at].matches('\n').count() + 1)
             }
-        })
+        }))
         // Sem handler, o F12 volta ao código onde ele estava (o cursor, a seleção e a rolagem;
         // ia ao topo do arquivo, conferência de 08/11); a primeira vez, no topo.
         .unwrap_or(if handler.is_none() && crate::codewindow::text_of(ui, &file).is_some() { 0 } else { 1 });

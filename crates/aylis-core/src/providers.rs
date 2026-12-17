@@ -11,10 +11,12 @@
 //! [`MediaTagsProvider`], [`HttpProvider`] e [`WebSocketProvider`] (os clientes de rede), e os
 //! dos documentos do `DocViewer` ([`PagedDocumentProvider`], [`SpreadsheetProvider`],
 //! [`TextDocumentProvider`] e [`DocumentConverterProvider`]; veja [`documents`]) e o do corretor
-//! ortográfico dos campos ([`SpellProvider`], ligado pelo `spell_provider`). O
-//! componente provedor devolve o seu em [`Component::provided`](crate::Component::provided).
+//! ortográfico dos campos ([`SpellProvider`], ligado pelo `spell_provider`) e o dos bancos de dados
+//! do `Database` ([`DatabaseProvider`]; veja [`database`]). O componente provedor devolve o seu em [`Component::provided`](crate::Component::provided).
 
+pub mod database;
 pub mod documents;
+pub use database::*;
 pub use documents::*;
 
 use crate::pages::{Page, PageSet};
@@ -36,6 +38,7 @@ pub enum Provided<'a> {
     Spreadsheet(&'a dyn SpreadsheetProvider),
     TextDocument(&'a dyn TextDocumentProvider),
     Spell(&'a dyn SpellProvider),
+    Database(&'a dyn DatabaseProvider),
 }
 
 // ---------------------------------------------------------------------------
@@ -318,6 +321,11 @@ pub struct HttpRequest {
     /// Aceita `http://` (sem TLS) para fora deste computador, também num redirecionamento.
     /// Desligado, só `https://`, e `http://` só para `localhost`/`127.0.0.1`/`::1`.
     pub allow_http: bool,
+    /// Grava o corpo da resposta neste arquivo, aos poucos, em vez de guardá-lo na memória (o
+    /// [`HttpResponse::file`]). Só uma resposta 2xx; a de erro vem no `body`. O arquivo só
+    /// aparece inteiro: até o fim, ele tem `.part` no nome. No navegador, ele vai
+    /// para os downloads, e do caminho vale só o nome.
+    pub save_to: Option<std::path::PathBuf>,
 }
 
 /// O tamanho padrão da maior resposta aceita (16 MB).
@@ -325,7 +333,7 @@ pub const HTTP_MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 
 impl Default for HttpRequest {
     fn default() -> Self {
-        Self { method: "GET".into(), url: String::new(), headers: Vec::new(), body: Vec::new(), timeout_ms: 30_000, max_response_bytes: HTTP_MAX_RESPONSE, max_redirects: 5, allow_http: false }
+        Self { method: "GET".into(), url: String::new(), headers: Vec::new(), body: Vec::new(), timeout_ms: 30_000, max_response_bytes: HTTP_MAX_RESPONSE, max_redirects: 5, allow_http: false, save_to: None }
     }
 }
 
@@ -370,6 +378,12 @@ impl HttpRequest {
     /// O valor de um cabeçalho do pedido.
     pub fn header_value(&self, name: &str) -> Option<&str> {
         self.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
+    }
+
+    /// Grava a resposta no arquivo `path` ([`save_to`](Self::save_to)).
+    pub fn save_to(mut self, path: impl Into<std::path::PathBuf>) -> Self {
+        self.save_to = Some(path.into());
+        self
     }
 
     /// `Authorization: Bearer <token>`.
@@ -552,6 +566,8 @@ pub struct HttpResponse {
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
     pub url: String,
+    /// Onde o corpo foi gravado, se o pedido tinha [`HttpRequest::save_to`] (o `body` fica vazio).
+    pub file: Option<std::path::PathBuf>,
 }
 
 impl HttpResponse {
@@ -579,7 +595,33 @@ pub type HttpDone = Box<dyn FnOnce(Result<HttpResponse, String>) + Send>;
 pub trait HttpProvider {
     /// Manda `request` sem travar a tela; `done` recebe a resposta, uma vez só.
     fn send(&self, request: HttpRequest, done: HttpDone);
+
+    /// Abre uma resposta que não acaba (os eventos do `EventStreamClient`) e entrega o corpo em
+    /// pedaços, à medida que chega. Aqui o `timeout_ms` é só o prazo até os cabeçalhos da
+    /// resposta, e `idle_ms` (0: sem limite), o maior silêncio depois deles. Soltar o que volta
+    /// encerra a conexão. Um provedor que não sabe fazer isso fica com este padrão, que recusa.
+    fn stream(&self, request: HttpRequest, idle_ms: u32, mut events: HttpStreamEvents) -> Option<Box<dyn HttpStream>> {
+        let _ = (request, idle_ms);
+        events(HttpStreamEvent::Closed { reason: "o provedor HTTP não lê respostas aos poucos".into() });
+        None
+    }
 }
+
+/// O que acontece numa resposta lida aos poucos ([`HttpProvider::stream`]).
+#[derive(Clone, Debug, PartialEq)]
+pub enum HttpStreamEvent {
+    /// Chegaram o status e os cabeçalhos (nomes em minúsculas).
+    Open { status: u16, headers: Vec<(String, String)> },
+    Data(Vec<u8>),
+    /// Acabou: vazio quando o servidor encerrou, ou a falha. É sempre o último.
+    Closed { reason: String },
+}
+
+/// Onde a resposta chega, de qualquer thread; `false` pede para encerrar.
+pub type HttpStreamEvents = Box<dyn FnMut(HttpStreamEvent) -> bool + Send>;
+
+/// Uma resposta aberta por [`HttpProvider::stream`]: soltar encerra a conexão.
+pub trait HttpStream {}
 
 /// Um pedido de conexão WebSocket.
 #[derive(Clone, Debug, PartialEq)]

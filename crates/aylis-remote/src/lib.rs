@@ -124,6 +124,8 @@
 //! tratam um evento-pergunta mesmo enquanto esperam a resposta de um comando (o `post` do
 //! próprio backend dispara o `before_post`).
 
+#[cfg(feature = "http")]
+mod api;
 pub mod inbox;
 pub mod inspect;
 pub mod mcp;
@@ -187,6 +189,10 @@ pub fn register_all(ui: &mut Ui) {
     aylis_controls_system::register(ui);
     aylis_data::register(ui);
     mcp::register(ui);
+    aylis_api::register(ui);
+    aylis_db::register(ui);
+    #[cfg(feature = "http")]
+    aylis_providers::net::register(ui);
 }
 
 /// Registra todas as classes padrão (controles, dados e controles de dados).
@@ -201,6 +207,8 @@ pub fn register_all(ui: &mut Ui) {
     aylis_markdown::register(ui);
     aylis_webview::register(ui);
     mcp::register(ui);
+    aylis_api::register(ui);
+    aylis_db::register(ui);
 }
 
 /// A versão do protocolo. Sobe só numa mudança incompatível; a tela e o backend precisam
@@ -663,6 +671,12 @@ pub fn execute(ui: &mut Ui, command: &Value) -> Result<Value, String> {
             Ok(Value::Null)
         }
         "data" => data_command(ui, obj),
+        #[cfg(feature = "http")]
+        "api_call" => api::call(ui, obj),
+        #[cfg(feature = "http")]
+        "api_part" => api::part(ui, obj),
+        #[cfg(feature = "http")]
+        "api_credential" => api::credential(ui, obj),
         "batch" => {
             let commands = obj.get("commands").and_then(Value::as_array).ok_or("falta \"commands\" (lista)")?;
             Ok(Value::Array(
@@ -1762,4 +1776,7 @@ struct Remote {
     waiting: Vec<Waiting>,
     /// Sem janela (console, serviço): veja [`set_windowless`].
     windowless: bool,
+    /// As respostas de API que o backend ainda está lendo aos pedaços.
+    #[cfg(feature = "http")]
+    replies: api::Replies,
 }

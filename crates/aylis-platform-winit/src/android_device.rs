@@ -47,6 +47,7 @@ pub(crate) fn natives() -> Vec<NativeMethod> {
         NativeMethod { name: "nativeIncoming".into(), sig: "(ILjava/lang/String;)V".into(), fn_ptr: native_incoming as *mut _ },
         NativeMethod { name: "nativeLinkResult".into(), sig: "(JILjava/lang/String;)V".into(), fn_ptr: native_link_result as *mut _ },
         NativeMethod { name: "nativePictureInPicture".into(), sig: "(Z)V".into(), fn_ptr: native_picture_in_picture as *mut _ },
+        NativeMethod { name: "nativeAppearance".into(), sig: "(Z)V".into(), fn_ptr: native_appearance as *mut _ },
         NativeMethod { name: "nativeWindowSize".into(), sig: "(II)V".into(), fn_ptr: native_window_size as *mut _ },
     ]
 }
@@ -546,6 +547,22 @@ extern "system" fn native_window_size(_env: JNIEnv, _class: JClass, width: jni::
     if let Some(poster) = PIP_POSTER.get() {
         poster.post(|ui| ui.invalidate());
     }
+}
+
+/// O claro ou o escuro do aparelho agora (o `uiMode`; o `None` do winit no Android deixava o
+/// app sempre claro). O do `AndroidApp::config` não muda com o app aberto, e o da activity muda.
+pub(crate) fn appearance() -> Option<aylis_core::platform::Appearance> {
+    let dark = with_env(|env, a| env.call_method(a, "darkMode", "()Z", &[])?.z())?;
+    Some(appearance_of(dark))
+}
+
+fn appearance_of(dark: bool) -> aylis_core::platform::Appearance {
+    if dark { aylis_core::platform::Appearance::Dark } else { aylis_core::platform::Appearance::Light }
+}
+
+/// O aparelho trocou entre o claro e o escuro com o app aberto (`onConfigurationChanged`).
+extern "system" fn native_appearance(_env: JNIEnv, _class: JClass, dark: jni::sys::jboolean) {
+    crate::system_events::appearance_changed(appearance_of(dark != 0));
 }
 
 /// A activity entrou (`true`) ou saiu da janela pequena (`onPictureInPictureModeChanged`).

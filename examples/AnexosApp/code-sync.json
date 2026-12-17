@@ -1,0 +1,107 @@
+{
+  "revisions": {
+    "frmPrincipal.btn_baixar_click": 1,
+    "frmPrincipal.btn_entrar_click": 1,
+    "frmPrincipal.btn_enviar_click": 1,
+    "frmPrincipal.btn_excluir_click": 1,
+    "frmPrincipal.dlg_baixar_select": 1,
+    "frmPrincipal.dlg_enviar_select": 1,
+    "frmPrincipal.edt_busca_change": 1,
+    "frmPrincipal.edt_mensagem_key_down": 1,
+    "frmPrincipal.evt_avisos_error": 1,
+    "frmPrincipal.evt_avisos_event": 1,
+    "frmPrincipal.lst_anexos_change": 1,
+    "frmPrincipal.ws_conversa_message": 1
+  },
+  "languages": {
+    "rust": {
+      "bindings": {
+        "frmPrincipal/btnBaixar.on_click": "btn_baixar_click",
+        "frmPrincipal/btnEntrar.on_click": "btn_entrar_click",
+        "frmPrincipal/btnEnviar.on_click": "btn_enviar_click",
+        "frmPrincipal/btnExcluir.on_click": "btn_excluir_click",
+        "frmPrincipal/dlgBaixar.on_select": "dlg_baixar_select",
+        "frmPrincipal/dlgEnviar.on_select": "dlg_enviar_select",
+        "frmPrincipal/edtBusca.on_change": "edt_busca_change",
+        "frmPrincipal/edtMensagem.on_key_down": "edt_mensagem_key_down",
+        "frmPrincipal/evtAvisos.on_error": "evt_avisos_error",
+        "frmPrincipal/evtAvisos.on_event": "evt_avisos_event",
+        "frmPrincipal/lstAnexos.on_change": "lst_anexos_change",
+        "frmPrincipal/wsConversa.on_message": "ws_conversa_message"
+      },
+      "handlers": {
+        "frmPrincipal.btn_baixar_click": {
+          "hash": "v2:b66085dc47f8d058",
+          "seen": 1
+        },
+        "frmPrincipal.btn_entrar_click": {
+          "hash": "v2:798e99c073148279",
+          "seen": 1
+        },
+        "frmPrincipal.btn_enviar_click": {
+          "hash": "v2:a8c49b55b9b0827a",
+          "seen": 1
+        },
+        "frmPrincipal.btn_excluir_click": {
+          "hash": "v2:92b6eec41274b98b",
+          "seen": 1
+        },
+        "frmPrincipal.dlg_baixar_select": {
+          "hash": "v2:a5955034463ce5f7",
+          "seen": 1
+        },
+        "frmPrincipal.dlg_enviar_select": {
+          "hash": "v2:5f3b82b9b80394a1",
+          "seen": 1
+        },
+        "frmPrincipal.edt_busca_change": {
+          "hash": "v2:c75a2814b153cac9",
+          "seen": 1
+        },
+        "frmPrincipal.edt_mensagem_key_down": {
+          "hash": "v2:9aeb84d745e53246",
+          "seen": 1
+        },
+        "frmPrincipal.evt_avisos_error": {
+          "hash": "v2:74556b3c7eacf09b",
+          "seen": 1
+        },
+        "frmPrincipal.evt_avisos_event": {
+          "hash": "v2:c75a2814b153cac9",
+          "seen": 1
+        },
+        "frmPrincipal.lst_anexos_change": {
+          "hash": "v2:809af0c492c3460a",
+          "seen": 1
+        },
+        "frmPrincipal.ws_conversa_message": {
+          "hash": "v2:f12cad2dabc60088",
+          "seen": 1
+        }
+      }
+    }
+  },
+  "components": [
+    "btnBaixar",
+    "btnEntrar",
+    "btnEnviar",
+    "btnExcluir",
+    "dlgBaixar",
+    "dlgEnviar",
+    "edtBusca",
+    "edtMensagem",
+    "edtSenha",
+    "edtUsuario",
+    "evtAvisos",
+    "frmPrincipal",
+    "httpApi",
+    "layBotoes",
+    "layConversa",
+    "layEntrar",
+    "lblConversa",
+    "lblSituacao",
+    "lstAnexos",
+    "lstConversa",
+    "wsConversa"
+  ]
+}

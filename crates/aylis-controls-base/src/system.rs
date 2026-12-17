@@ -10,7 +10,7 @@ use aylis_core::{
 
 use aylis_controls_system::NotificationEvent;
 
-use crate::{Button, Edit, Form, Label, Layout, ScrollBox, leaf_control};
+use crate::{Button, Edit, Form, Label, Layout, Panel, ScrollBox, leaf_control};
 
 // ---------------------------------------------------------------------------
 // OpenDialog / SaveDialog
@@ -520,7 +520,20 @@ fn message_box(
     };
     let form = ui.add_root(Form::new(title.clone(), 440.0, 200.0));
     let _ = ui.set_prop(form, "border_style", "single");
-    if let Some(cb) = ui.control_mut(form) {
+    // Onde cada form ocupa a tela toda (o celular, o navegador numa tela estreita), a caixa é um
+    // alerta no meio: o form cobre a tela com um véu, e o conteúdo vai num cartão.
+    let compact = ui.forms_fill_the_screen();
+    let screen = ui.open_forms().last().and_then(|&f| ui.control(f)).map_or(360.0, |cb| cb.width());
+    // No desktop, com o `dialogs_in_window`: o mesmo cartão, por cima da janela ativa.
+    let window = if compact { None } else { window_for_dialog(ui) };
+    let (compact, screen) = match window {
+        // Numa janela estreita, as medidas do celular.
+        Some((_, size)) if size.width < TEXT_MAX_WIDTH + ICON_SIZE + ICON_GAP + 2.0 * (BOX_PADDING + ALERT_MARGIN) => (true, size.width),
+        _ => (compact, screen),
+    };
+    let card_in_form = compact || window.is_some();
+    let host = if card_in_form { alert_card(ui, form, &title, window.is_some()) } else { form };
+    if let Some(cb) = ui.control_mut(host) {
         cb.set_padding(BOX_PADDING);
     }
     // O rodapé pelo estilo `MessageDialog.footer` do tema, quando houver: `gap` é o espaço
@@ -529,7 +542,7 @@ fn message_box(
     // tinha 50 px fixos (36 + 14), e o HTML do console, 44,7.
     let (footer_gap, footer_padding) = footer_metrics(ui.theme());
     let footer_height = FOOTER_HEIGHT + footer_padding.top + footer_padding.bottom;
-    let footer = ui.add(Layout::default(), form);
+    let footer = ui.add(Layout::default(), host);
     if let Some(cb) = ui.control_mut(footer) {
         cb.set_align(Align::Bottom).set_height(footer_height).set_margins([0.0, footer_gap, 0.0, 0.0]).set_padding(footer_padding);
     }
@@ -546,8 +559,28 @@ fn message_box(
     // dos filhos é a do Tab (com `align: right` direto no rodapé, a ordem dos filhos ficava ao
     // contrário da que se vê, e o Tab andava de trás para a frente).
     let row = ui.add(Layout::default(), footer);
+    // No alerta, um do lado do outro com a largura do cartão; se algum texto não cabe, um embaixo
+    // do outro.
+    let card = (screen - 2.0 * ALERT_MARGIN).clamp(200.0, ALERT_WIDTH);
+    let caption_of = |index: usize, result: ModalResult| {
+        captions.get(index).filter(|c| !c.trim().is_empty()).map_or_else(|| aylis_core::messages::t(button_text(result)).to_string(), |c| c.to_string())
+    };
+    let share = (card - 2.0 * BOX_PADDING - (buttons.len() - 1) as f32 * BUTTON_GAP) / buttons.len() as f32;
+    let column = compact && {
+        let style = aylis_core::TextStyle { font: ui.font_of(footer), ..Default::default() };
+        buttons.len() > 1 && buttons.iter().enumerate().any(|(i, b)| ui.measure_text_wrapped(&caption_of(i, *b), &style, f32::MAX).width + ALERT_BUTTON_PADDING > share)
+    };
+    let buttons_height = if column { buttons.len() as f32 * (FOOTER_HEIGHT + BUTTON_GAP) - BUTTON_GAP } else { FOOTER_HEIGHT };
+    let footer_height = footer_height - FOOTER_HEIGHT + buttons_height;
+    if let Some(cb) = ui.control_mut(footer) {
+        cb.set_height(footer_height);
+    }
     if let Some(cb) = ui.control_mut(row) {
-        cb.set_align(Align::Right).set_width(buttons.len() as f32 * (BUTTON_WIDTH + BUTTON_GAP));
+        if compact {
+            cb.set_align(Align::Client);
+        } else {
+            cb.set_align(Align::Right).set_width(buttons.len() as f32 * (BUTTON_WIDTH + BUTTON_GAP));
+        }
     }
     let mut button_captions = Vec::with_capacity(buttons.len());
     let mut ok_button = None;
@@ -555,14 +588,18 @@ fn message_box(
     for (index, result) in buttons.iter().enumerate() {
         // `i` conta do último para o primeiro: o primeiro da lista é o principal.
         let i = buttons.len() - 1 - index;
-        let caption = captions
-            .get(index)
-            .filter(|c| !c.trim().is_empty())
-            .map_or_else(|| aylis_core::messages::t(button_text(*result)).to_string(), |c| c.to_string());
+        let caption = caption_of(index, *result);
         button_captions.push(caption.clone());
         let b = ui.add(Button::new(caption), row);
         if let Some(cb) = ui.control_mut(b) {
-            cb.set_align(Align::Left).set_width(BUTTON_WIDTH).set_margins([BUTTON_GAP, 0.0, 0.0, 0.0]);
+            let gap = if index > 0 { BUTTON_GAP } else { 0.0 };
+            if column {
+                cb.set_align(Align::Top).set_height(FOOTER_HEIGHT).set_margins([0.0, gap, 0.0, 0.0]);
+            } else if compact {
+                cb.set_align(Align::Left).set_width(share).set_margins([gap, 0.0, 0.0, 0.0]);
+            } else {
+                cb.set_align(Align::Left).set_width(BUTTON_WIDTH).set_margins([BUTTON_GAP, 0.0, 0.0, 0.0]);
+            }
         }
         let _ = ui.set_prop(b, "modal_result", result.name());
         // O botão do Esc é o `cancel_button` do diálogo: sem ele, o Esc não fechava o `confirm`.
@@ -594,7 +631,7 @@ fn message_box(
     // O Ctrl+C copia a caixa inteira, no formato do Windows (o ícone atende o atalho).
     let rule = "---------------------------";
     let copy = format!("{rule}\n{title}\n{rule}\n{text}\n{rule}\n{}\n{rule}\n", button_captions.join("   "));
-    let icon = ui.add(DlgIcon { base: ControlBase::new(ICON_SIZE, ICON_SIZE), kind, copy, icon: extras.icon, color: extras.icon_color }, form);
+    let icon = ui.add(DlgIcon { base: ControlBase::new(ICON_SIZE, ICON_SIZE), kind, copy, icon: extras.icon, color: extras.icon_color }, host);
     // Sem o ícone, a peça continua (ela atende o Ctrl+C), sem largura e sem pintar.
     let icon_width = if extras.hide_icon { 0.0 } else { ICON_SIZE + ICON_GAP };
     if let Some(cb) = ui.control_mut(icon) {
@@ -607,11 +644,11 @@ fn message_box(
     }
     // A pergunta: o campo embaixo do rótulo, ao lado do ícone, com o foco.
     let input = extras.input.map(|(value, required)| {
-        let edit = ui.add(Edit::new(value), form);
+        let edit = ui.add(Edit::new(value), host);
         if let Some(cb) = ui.control_mut(edit) {
             cb.set_align(Align::Bottom).set_height(INPUT_HEIGHT).set_margins([0.0, INPUT_GAP, 0.0, 0.0]);
         }
-        let marker = ui.add(DlgInput { base: ControlBase::new(0.0, 0.0), edit, ok: ok_button, required }, form);
+        let marker = ui.add(DlgInput { base: ControlBase::new(0.0, 0.0), edit, ok: ok_button, required }, host);
         if let Some(cb) = ui.control_mut(marker) {
             cb.set_visible(false);
         }
@@ -622,15 +659,25 @@ fn message_box(
     });
     // A janela no tamanho do texto: a largura da linha mais comprida (até um máximo, depois
     // quebra) e a altura das linhas; passou da altura máxima, o texto rola.
-    let label = ui.add(Label::new(text), form);
+    let label = ui.add(Label::new(text), host);
     let _ = ui.set_prop(label, "wrap", true);
     let _ = ui.set_prop(label, "v_align", "leading");
     let style = aylis_core::TextStyle { font: ui.font_of(label), wrap: true, ..Default::default() };
-    let text_width = (ui.measure_text_wrapped(text, &style, TEXT_MAX_WIDTH).width.ceil() + 2.0).clamp(TEXT_MIN_WIDTH, TEXT_MAX_WIDTH);
+    let text_width = if compact {
+        (card - 2.0 * BOX_PADDING - icon_width).max(80.0)
+    } else {
+        (ui.measure_text_wrapped(text, &style, TEXT_MAX_WIDTH).width.ceil() + 2.0).clamp(TEXT_MIN_WIDTH, TEXT_MAX_WIDTH)
+    };
     let text_height = ui.measure_text_wrapped(text, &style, text_width).height.ceil() + 2.0;
     let mut client_width = text_width;
-    if text_height > TEXT_MAX_HEIGHT {
-        let scroller = ui.add(ScrollBox::default(), form);
+    let input_height = if input.is_some() { INPUT_HEIGHT + INPUT_GAP } else { 0.0 };
+    // Dentro da janela, o cartão cabe nela, e o resto do texto rola.
+    let max_text = window.map_or(TEXT_MAX_HEIGHT, |(_, size)| {
+        let around = 2.0 * (BOX_PADDING + ALERT_MARGIN) + ALERT_TITLE + input_height + footer_gap + footer_height;
+        (size.height - around).clamp(ICON_SIZE, TEXT_MAX_HEIGHT)
+    });
+    if text_height > max_text {
+        let scroller = ui.add(ScrollBox::default(), host);
         let bar = ui.control(scroller).map_or(0.0, |cb| cb.padding().right);
         if let Some(cb) = ui.control_mut(scroller) {
             cb.set_align(Align::Client);
@@ -645,20 +692,81 @@ fn message_box(
     }
     let buttons_width = buttons.len() as f32 * (BUTTON_WIDTH + BUTTON_GAP);
     let width = (BOX_PADDING * 2.0 + icon_width + client_width).max(BOX_PADDING * 2.0 + buttons_width);
-    let input_height = if input.is_some() { INPUT_HEIGHT + INPUT_GAP } else { 0.0 };
     let icon_height = if extras.hide_icon { 0.0 } else { ICON_SIZE };
-    let text_area = (text_height.min(TEXT_MAX_HEIGHT) + input_height).max(icon_height);
+    let text_area = (text_height.min(max_text) + input_height).max(icon_height);
     let height = BOX_PADDING * 2.0 + text_area + footer_gap + footer_height;
-    if let Some(cb) = ui.control_mut(form) {
-        cb.set_width(width.ceil()).set_height(height.ceil());
+    if let Some(cb) = ui.control_mut(host) {
+        if compact {
+            cb.set_width(card).set_height((height + ALERT_TITLE).ceil());
+        } else {
+            cb.set_width(width.ceil()).set_height((height + if card_in_form { ALERT_TITLE } else { 0.0 }).ceil());
+        }
     }
-    let _ = ui.show_modal(form, move |ui, result| {
+    let closed = move |ui: &mut Ui, result| {
         let result = if result == ModalResult::None { escape } else { result };
         let value = input.and_then(|edit| ui.get_prop(edit, "text").ok()).and_then(|v| v.to_str().ok().map(str::to_string));
         ui.free(form);
         on_close(ui, result, value);
-    });
+    };
+    if let Some((container, _)) = window {
+        // O foco escolhido acima (o botão do Esc na caixa perigosa, o campo da pergunta): o
+        // `show_modal_in` o põe no primeiro da ordem do Tab.
+        let focus = ui.focused(form);
+        let _ = ui.show_modal_in(form, container, closed);
+        // O form cobre a janela (o véu já a escurece) e o cartão fica no meio: no tamanho do
+        // cartão, o form cortaria a sombra dele.
+        if let Some(cb) = ui.control_mut(form) {
+            cb.set_align(Align::Client);
+        }
+        if let Some(focus) = focus {
+            ui.set_focus(focus);
+        }
+    } else {
+        let _ = ui.show_modal(form, closed);
+    }
     form
+}
+
+/// A janela que recebe a caixa de mensagem dentro dela (o `dialogs_in_window`) e o tamanho: a
+/// ativa ou a aberta por último. Escondida, minimizada ou pequena demais para o cartão, nenhuma: a
+/// pergunta ficaria fora da vista.
+fn window_for_dialog(ui: &Ui) -> Option<(ComponentId, aylis_core::SizeF)> {
+    if !ui.dialogs_in_window() {
+        return None;
+    }
+    let form = ui.active_form().or_else(|| ui.open_forms().last().copied())?;
+    let size = ui.control(form).map(|cb| aylis_core::SizeF::new(cb.width(), cb.height()))?;
+    (!ui.is_hidden(form) && !ui.is_minimized(form) && size.width >= 280.0 && size.height >= 220.0).then_some((form, size))
+}
+
+/// O form da caixa no celular: um véu na tela toda, com o form de baixo à vista, e o cartão no
+/// meio com o título (não há barra de janela que o mostre). Devolve o cartão. Dentro de uma
+/// janela (`in_window`), o véu é o do `show_modal_in`.
+fn alert_card(ui: &mut Ui, form: ComponentId, title: &str, in_window: bool) -> ComponentId {
+    // O tamanho da tela, para o primeiro quadro (a plataforma põe o dela depois).
+    if let Some((w, h)) = ui.open_forms().last().and_then(|&f| ui.control(f)).map(|cb| (cb.width(), cb.height())) {
+        if let Some(cb) = ui.control_mut(form) {
+            cb.set_size(w, h);
+        }
+    }
+    if in_window {
+        let _ = ui.set_prop(form, "fill", "#00000000");
+    } else {
+        ui.set_overlay_form(form, true);
+        let _ = ui.set_prop(form, "fill", "#00000066");
+    }
+    let card = ui.add(Panel::default(), form);
+    let _ = ui.set_prop(card, "style", "overlay");
+    if let Some(cb) = ui.control_mut(card) {
+        cb.set_align(Align::Center);
+    }
+    let heading = ui.add(Label::new(title), card);
+    let _ = ui.set_prop(heading, "bold", true);
+    let _ = ui.set_prop(heading, "v_align", "leading");
+    if let Some(cb) = ui.control_mut(heading) {
+        cb.set_align(Align::Top).set_height(ALERT_TITLE);
+    }
+    card
 }
 
 /// O espaço acima do rodapé da caixa de mensagem e o de dentro dele: o `gap` e o `padding`
@@ -705,6 +813,13 @@ const TEXT_MIN_WIDTH: f32 = 240.0;
 const TEXT_MAX_WIDTH: f32 = 520.0;
 /// Acima disto o texto rola (a caixa de pânico mostra a mensagem inteira).
 const TEXT_MAX_HEIGHT: f32 = 360.0;
+
+// As do alerta do celular: a maior largura do cartão, a folga até a borda da tela, a linha do
+// título e a sobra dos lados do texto de um botão.
+const ALERT_WIDTH: f32 = 400.0;
+const ALERT_MARGIN: f32 = 24.0;
+const ALERT_TITLE: f32 = 32.0;
+const ALERT_BUTTON_PADDING: f32 = 24.0;
 
 /// O ícone redondo da caixa de mensagem. Atende também o Ctrl+C da caixa (`copy`). `icon` e
 /// `color` são os escolhidos pelo app ([`set_dialog_icon`]); vazios, os do tipo.

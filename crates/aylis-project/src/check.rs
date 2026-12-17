@@ -162,6 +162,65 @@ fn handlers_in(project: &Project, layouts: &[(&crate::FormEntry, serde_json::Val
     out
 }
 
+/// Os handlers das rotas da API citados no form sem função no código.
+fn api_handlers_in(project: &Project, layouts: &[(&crate::FormEntry, serde_json::Value)]) -> Vec<Issue> {
+    let rust = project.language == crate::Language::Rust;
+    let mut out = Vec::new();
+    for (entry, layout) in layouts {
+        if rust {
+            out.extend(crate::apigen::orphans(project, entry, layout).into_iter().map(|(_, what)| Issue::error(&entry.name, "", what)));
+        } else if let Ok(text) = std::fs::read_to_string(crate::apihosts::source(project, entry)) {
+            out.extend(crate::apihosts::orphans(project, &entry.name, &text).into_iter().map(|what| Issue::error(&entry.name, "", what)));
+        }
+        let wanted = crate::apigen::handlers_in(layout);
+        if wanted.is_empty() {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(crate::apihosts::source(project, entry)) else { continue };
+        for (component, handler) in wanted {
+            if crate::sync::find_marker(project.language, &text, &crate::apihosts::marker(project.language, &handler)).is_none() {
+                out.push(Issue::error(&entry.name, &component, format!("o handler {handler} não existe no código")));
+            }
+        }
+    }
+    out
+}
+
+/// As APIs que o projeto usa: a documentação guardada de cada uma.
+fn api_clients_in(project: &Project) -> Vec<Issue> {
+    if project.api_clients.is_empty() {
+        return Vec::new();
+    }
+    let own = |message: String| Issue::error("", "", message);
+    project.api_clients.iter().filter_map(|c| crate::apiclient::load(project, c).err()).map(own).collect()
+}
+
+/// O cadastro das rotas da API do projeto todo (uma rota repetida pode estar noutro DataModule).
+/// O problema sai sem o form no campo `form`: as verificações guardadas são por form, e este é de
+/// vários.
+fn api_in(project: &Project) -> Vec<Issue> {
+    let modules = crate::apigen::modules(project);
+    let sites: Vec<_> = crate::apigen::layouts(project).iter().flat_map(|(_, layout)| aylis_api::model::sites_in(layout)).collect();
+    let tasks: Vec<_> = crate::apigen::layouts(project).iter().flat_map(|(_, layout)| aylis_api::model::tasks_in(layout)).collect();
+    if modules.iter().all(|m| m.routes.is_empty()) && sites.is_empty() && tasks.is_empty() {
+        return Vec::new();
+    }
+    let providers: Vec<_> = crate::apigen::layouts(project).iter().flat_map(|(_, layout)| aylis_api::model::providers_in(layout)).collect();
+    let missing = sites.iter().filter(|s| s.enabled && s.source == aylis_api::ApiFilesSource::Project).filter_map(|s| {
+        let folder = s.project_folder().ok()?;
+        (!project.dir().join(&folder).is_dir()).then(|| Issue::error("", "", format!("{}.{}: a pasta {folder} não existe no projeto", s.form, s.name)))
+    });
+    aylis_api::model::check(&modules)
+        .into_iter()
+        .chain(aylis_api::model::check_sites(&sites))
+        .chain(aylis_api::model::check_tasks(&tasks))
+        .chain(crate::apigen::layouts(project).iter().filter_map(|(_, layout)| aylis_api::model::server_in(layout)).flat_map(|s| aylis_api::model::check_server(&s)))
+        .chain(aylis_api::model::check_providers(&providers))
+        .map(|p| Issue { error: !p.pending, form: String::new(), component: String::new(), message: format!("{}.{}: {}", p.form, p.component, p.message) })
+        .chain(missing)
+        .collect()
+}
+
 /// Os handlers do arquivo do form (pela assinatura de handler) que nenhum evento liga e que nada
 /// no arquivo chama. O compilador não avisa (são públicos), e o vazio a geração já tira
 /// (`codegen::drop_unused_stubs`): fica o com código, que é o método morto (pergunta do autor em
@@ -200,6 +259,13 @@ fn assets_in(project: &Project, layouts: &[(&crate::FormEntry, serde_json::Value
     for (entry, layout) in layouts {
         for node in nodes(layout) {
             let Some(obj) = node.as_object() else { continue };
+            // Os scripts do banco vão dentro do programa, como todo `assets`.
+            if let (Some("Database"), Some(folder)) = (obj.get("class").and_then(|c| c.as_str()), obj.get("migrations").and_then(|m| m.as_str()))
+                && !folder.trim().is_empty()
+                && !folder.trim().starts_with("assets/")
+            {
+                out.push(Issue::error(&entry.name, name_of(node), format!("a pasta '{folder}' do migrations precisa ficar dentro dos assets (assets/migrations)")));
+            }
             for (key, value) in obj {
                 let Some(path) = value.as_str().filter(|p| p.starts_with("assets/")) else { continue };
                 if !project.dir().join(path).exists() {
@@ -570,6 +636,7 @@ pub fn project_changed(project: &Project, mut ui: Option<&mut aylis_core::Ui>, w
     // Na ordem do projeto (os DataModules antes, como ao abrir o app).
     loaded.sort_by_key(|(e, _)| project.forms.iter().position(|f| f.name == e.name));
     let mut found = handlers_in(project, &fresh);
+    found.extend(api_handlers_in(project, &fresh));
     found.extend(assets_in(project, &fresh));
     found.extend(data_fields_in(&loaded));
     if let Some(ui) = ui.as_deref_mut() {
@@ -590,6 +657,8 @@ pub fn project_changed(project: &Project, mut ui: Option<&mut aylis_core::Ui>, w
     }
     let code = code_files(project);
     issues.extend(code_paths_known(project, &known, &code));
+    issues.extend(api_in(project));
+    issues.extend(api_clients_in(project));
     issues.extend(platform_in(project, web, &|| code.clone()));
     save_checked(project, &version, &fresh, &issues, Some(old));
     issues
@@ -599,6 +668,9 @@ pub fn project_changed(project: &Project, mut ui: Option<&mut aylis_core::Ui>, w
 fn project_all(project: &Project, ui: Option<&mut aylis_core::Ui>, web: bool, layouts: &[(&crate::FormEntry, serde_json::Value)]) -> Vec<Issue> {
     let code = code_files(project);
     let mut out = handlers_in(project, layouts);
+    out.extend(api_handlers_in(project, layouts));
+    out.extend(api_in(project));
+    out.extend(api_clients_in(project));
     out.extend(assets_in(project, layouts));
     out.extend(data_fields_in(layouts));
     if let Some(ui) = ui {

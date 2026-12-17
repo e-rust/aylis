@@ -61,6 +61,13 @@ allow = [
     "NCSA",
 ]
 
+# webpki 0.22 (o TLS do driver do MySQL): o texto do LICENSE é o da ISC, mas o Cargo.toml não diz o
+# nome; os arquivos de teste do Chromium são BSD. O hash prende a exceção a este texto.
+[[licenses.clarify]]
+crate = "webpki"
+expression = "ISC AND BSD-3-Clause"
+license-files = [{ path = "LICENSE", hash = 0x001c7e6c }]
+
 [licenses.private]
 # Os crates do workspace (publish = false ou sem publicar) não precisam de licença aceita.
 ignore = true

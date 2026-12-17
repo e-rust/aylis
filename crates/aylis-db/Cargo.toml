@@ -1,0 +1,39 @@
+[package]
+name = "aylis-db"
+description = "A conexão do Aylis com o banco de dados, no servidor: pool, transações, medidas e os provedores"
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[features]
+# Um banco por feature: o programa leva só os provedores que os forms dele usam.
+postgres = ["dep:postgres", "dep:tokio-postgres-rustls", "dep:rustls", "dep:rustls-platform-verifier", "dep:bytes"]
+mysql = ["dep:mysql", "dep:rustls"]
+# Um arquivo, sem servidor. O SQLite vai compilado junto (em C).
+sqlite = ["dep:rusqlite"]
+sqlserver = ["dep:tiberius", "dep:tokio", "dep:tokio-util", "dep:futures-util", "dep:rustls"]
+
+[dependencies]
+aylis-core = { version = "0.26.0", path = "../aylis-core", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+postgres = { version = "0.19", optional = true }
+tokio-postgres-rustls = { version = "0.14", optional = true, default-features = false, features = ["ring"] }
+bytes = { version = "1", optional = true }
+mysql = { version = "28", optional = true, default-features = false, features = ["minimal-rust", "rustls-tls-ring"] }
+rusqlite = { version = "0.44", optional = true, default-features = false, features = ["bundled", "cache", "column_decltype", "functions", "hooks"] }
+tiberius = { version = "0.13", optional = true, default-features = false, features = ["tds80", "rustls", "sql-browser-tokio"] }
+tokio = { version = "1", optional = true, features = ["rt-multi-thread", "net", "time"] }
+tokio-util = { version = "0.7", optional = true, features = ["compat"] }
+futures-util = { version = "0.3", optional = true, default-features = false }
+rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12"] }
+rustls-platform-verifier = { version = "0.7", optional = true }
+
+[dev-dependencies]
+aylis-json = { path = "../aylis-json" }
+aylis-controls-system = { path = "../aylis-controls-system" }

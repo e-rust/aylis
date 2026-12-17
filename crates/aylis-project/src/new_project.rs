@@ -10,11 +10,14 @@ use crate::{Error, Language, Project, ProjectKind, RenderOptions};
 pub const TARGETS: [(&str, &str); 6] =
     [("windows", "Windows"), ("linux", "Linux"), ("macos", "macOS"), ("android", "Android"), ("ios", "iOS"), ("web", "Navegador (web)")];
 
+/// O modelo de um console ou serviço que nasce com uma API (o `template`).
+pub const API_TEMPLATE: &str = "API";
+
 /// O que o assistente escolheu além do nome, da pasta e da linguagem.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct NewProjectOptions {
     /// O tipo do projeto (app, console, serviço, biblioteca). O console e o serviço ignoram o
-    /// modelo, o tema e as permissões (não têm janela).
+    /// tema e as permissões (não têm janela), e o único modelo deles é o [`API_TEMPLATE`].
     pub kind: ProjectKind,
     /// Um dos [`crate::TEMPLATES`] (vazio = o primeiro, o Desktop).
     pub template: String,
@@ -63,7 +66,14 @@ pub fn create_with(location: &Path, name: &str, language: Language, options: &Ne
     if !options.identifier.is_empty() {
         check_identifier(&options.identifier)?;
     }
+    let api = options.kind.is_console() && options.template.eq_ignore_ascii_case(API_TEMPLATE);
+    if api {
+        check_api(options.kind)?;
+    }
     let mut project = crate::create_kind(location, name, language, options.kind)?;
+    if api {
+        add_api(&mut project)?;
+    }
     // O modelo é o tamanho do form e as plataformas: só para quem tem janela.
     if options.kind.has_forms() {
         let template = if options.template.is_empty() { crate::TEMPLATES[0].name } else { options.template.as_str() };
@@ -104,6 +114,44 @@ pub fn create_with(location: &Path, name: &str, language: Language, options: &Ne
     Ok(project)
 }
 
+/// O modelo API serve para o tipo e a linguagem?
+pub fn check_api(kind: crate::ProjectKind) -> Result<(), Error> {
+    if !kind.is_console() {
+        return Err("o modelo API é para projetos console ou serviço".into());
+    }
+    Ok(())
+}
+
+/// A API de partida: o `ApiServer` no DataModule principal e um módulo, no DataModule dele, com uma
+/// rota pública (assim liga sem configurar o segredo). O handler nasce vazio, como os outros.
+pub fn add_api(project: &mut Project) -> Result<(), Error> {
+    let server = serde_json::json!({ "class": "ApiServer", "name": "apiServer", "active": true, "base_path": "/api" });
+    add_children(project, &project.main_form.clone(), vec![server])?;
+    project.add_data_module("dmStatus")?;
+    let module = serde_json::json!({ "class": "ApiModule", "name": "modStatus", "title": "Status", "path": "/status", "children": [
+        { "class": "ApiRoute", "name": "rotConsultar", "access": "public", "handler": "consultar", "summary": "Diz se a API está no ar" }
+    ] });
+    add_children(project, "dmStatus", vec![module])?;
+    project.refresh_form("dmStatus");
+    project.save()?;
+    crate::codegen::generate(project)?;
+    Ok(())
+}
+
+/// Acrescenta componentes na raiz de um form gravado.
+pub(crate) fn add_children(project: &Project, form: &str, nodes: Vec<serde_json::Value>) -> Result<(), Error> {
+    let entry = project.form(form).ok_or_else(|| format!("o projeto não tem o form '{form}'"))?;
+    let path = project.file(&entry.file);
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("não consegui ler {}: {e}", path.display()))?;
+    let mut json: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("{}: {e}", path.display()))?;
+    let root = json.get_mut("root").and_then(|r| r.as_object_mut()).ok_or_else(|| format!("{}: sem o form", path.display()))?;
+    if let Some(children) = root.entry("children").or_insert_with(|| serde_json::json!([])).as_array_mut() {
+        children.extend(nodes);
+    }
+    let text = serde_json::to_string_pretty(&json).map_err(|e| e.to_string())?;
+    std::fs::write(&path, text + "\n").map_err(|e| format!("não consegui gravar {}: {e}", path.display()))
+}
+
 /// Põe no form principal um `Permissions` (`prmApp`) com a lista: a publicação declara as
 /// permissões dele, e o app pede com `frmX.prmApp.request_all()`.
 fn add_permissions(project: &Project, permissions: &[String]) -> Result<(), Error> {
@@ -111,17 +159,7 @@ fn add_permissions(project: &Project, permissions: &[String]) -> Result<(), Erro
     if list.is_empty() {
         return Ok(());
     }
-    let entry = project.form(&project.main_form).ok_or_else(|| format!("o projeto não tem o form '{}'", project.main_form))?;
-    let path = project.file(&entry.file);
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("não consegui ler {}: {e}", path.display()))?;
-    let mut json: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("{}: {e}", path.display()))?;
-    let root = json.get_mut("root").and_then(|r| r.as_object_mut()).ok_or_else(|| format!("{}: sem o form", path.display()))?;
-    let children = root.entry("children").or_insert_with(|| serde_json::Value::Array(Vec::new()));
-    if let Some(children) = children.as_array_mut() {
-        children.push(serde_json::json!({ "class": "Permissions", "name": "prmApp", "permissions": list.join(";") }));
-    }
-    let text = serde_json::to_string_pretty(&json).map_err(|e| e.to_string())?;
-    std::fs::write(&path, text + "\n").map_err(|e| format!("não consegui gravar {}: {e}", path.display()))
+    add_children(project, &project.main_form, vec![serde_json::json!({ "class": "Permissions", "name": "prmApp", "permissions": list.join(";") })])
 }
 
 #[cfg(test)]
@@ -182,6 +220,118 @@ mod tests {
             assert_eq!(form["root"]["children"].as_array().map_or(0, Vec::len), 0, "em branco");
         }
         assert!(crate::template("Landing page").is_none(), "o Landing page saiu dos modelos");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// O site dos assets: a pasta que falta é um erro antes de publicar, e não ao ligar o servidor.
+    #[test]
+    fn the_site_of_an_api_needs_its_folder() {
+        let dir = std::env::temp_dir().join(format!("aylis-api-site-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let options = NewProjectOptions { kind: ProjectKind::Service, template: API_TEMPLATE.into(), ..Default::default() };
+        let project = create_with(&dir, "Loja", Language::Rust, &options).unwrap();
+        let form = project.dir().join("forms/status.json");
+        let mut layout: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&form).unwrap()).unwrap();
+        layout["root"]["children"].as_array_mut().unwrap().push(serde_json::json!({ "class": "ApiFiles", "name": "siteApp", "source": "project", "folder": "assets/site" }));
+        std::fs::write(&form, layout.to_string()).unwrap();
+        let missing = || crate::check::project(&project, None, false).iter().any(|i| i.error && i.message.contains("dmStatus.siteApp") && i.message.contains("assets/site"));
+        assert!(missing());
+        std::fs::create_dir_all(project.dir().join("assets/site")).unwrap();
+        assert!(!missing());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// O modelo API nas outras linguagens: o esqueleto da rota num arquivo só dela, achado pela IDE, e o
+    /// código do usuário fica como está.
+    #[test]
+    fn the_api_template_in_the_other_languages() {
+        let dir = std::env::temp_dir().join(format!("aylis-api-linguas-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for language in Language::ALL.into_iter().filter(|l| *l != Language::Rust) {
+            let options = NewProjectOptions { kind: ProjectKind::Service, template: API_TEMPLATE.into(), ..Default::default() };
+            let project = create_with(&dir, &format!("Loja{language:?}"), language, &options).unwrap();
+            let errors = || crate::check::project(&project, None, false).into_iter().filter(|i| i.error).collect::<Vec<_>>();
+            assert_eq!(errors(), [], "{}", language.name());
+            let (file, line) = crate::apihosts::location(&project, "dmStatus", "consultar").unwrap_or_else(|| panic!("{}: sem o esqueleto", language.name()));
+            let text = std::fs::read_to_string(&file).unwrap();
+            assert!(text.lines().nth(line - 1).unwrap().contains("consultar"), "{}: {text}", language.name());
+            // Salvar só o form (o F12) também acrescenta a função de uma rota nova, sem mexer no resto.
+            let mine = format!("{text}\n\n");
+            std::fs::write(&file, &mine).unwrap();
+            let form = project.dir().join("forms/status.json");
+            let layout = std::fs::read_to_string(&form).unwrap();
+            std::fs::write(&form, layout.replace("\"consultar\"", "\"consultar\", \"rate_limit\": 5")).unwrap();
+            crate::codegen::generate_form(&project, "dmStatus").unwrap();
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), mine, "{}", language.name());
+            std::fs::write(&form, layout.replace("\"consultar\"", "\"situacao\"")).unwrap();
+            crate::codegen::generate_form(&project, "dmStatus").unwrap();
+            assert!(crate::apihosts::location(&project, "dmStatus", "situacao").is_some(), "{}: {}", language.name(), std::fs::read_to_string(&file).unwrap());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// O modelo API: o servidor, o módulo com a rota, o pedido tipado e o handler no fonte do
+    /// DataModule; gerar de novo não mexe no que o usuário escreveu.
+    #[test]
+    fn the_api_template() {
+        let dir = std::env::temp_dir().join(format!("aylis-api-novo-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let options = NewProjectOptions { kind: ProjectKind::Service, template: API_TEMPLATE.into(), ..Default::default() };
+        let project = create_with(&dir, "Loja", Language::Rust, &options).unwrap();
+        let read = |p: &str| std::fs::read_to_string(project.dir().join(p)).unwrap();
+        assert!(read("rust/Cargo.toml").contains("\"api\""), "{}", read("rust/Cargo.toml"));
+        assert!(!read("rust/Cargo.toml").contains("\"ui\""), "sem a parte visual");
+        let api = read("rust/generated/api.rs");
+        assert!(api.contains("pub struct ConsultarRequest") && api.contains("register_route(ui, \"dmStatus.consultar\""), "{api}");
+        let source = project.dir().join("rust/src/forms/status.rs");
+        let text = std::fs::read_to_string(&source).unwrap_or_else(|_| panic!("{:?}", std::fs::read_dir(source.parent().unwrap()).unwrap().flatten().map(|e| e.path()).collect::<Vec<_>>()));
+        assert!(text.contains("pub fn consultar(req: crate::generated::api::"), "{text}");
+        let mine = text.replace("Err(ApiError::not_implemented())", "Ok(ApiResponse::text(\"no ar\"))");
+        std::fs::write(&source, &mine).unwrap();
+        crate::codegen::generate(&project).unwrap();
+        assert_eq!(std::fs::read_to_string(&source).unwrap(), mine);
+        assert!(crate::check::project(&project, None, false).iter().all(|i| !i.error));
+        std::fs::write(&source, mine.replace("fn consultar", "fn outro")).unwrap();
+        assert!(crate::check::project(&project, None, false).iter().any(|i| i.error && i.message.contains("consultar")));
+        // A rota saiu do cadastro: o esqueleto intocado sai com ela; a função que o usuário
+        // escreveu fica, com o aviso.
+        let form = project.dir().join("forms/status.json");
+        let layout = std::fs::read_to_string(&form).unwrap();
+        std::fs::write(&form, layout.replace("\"consultar\"", "\"ler\"")).unwrap();
+        for (code, kept) in [(&text, false), (&mine, true)] {
+            std::fs::write(&source, code).unwrap();
+            crate::codegen::generate(&project).unwrap();
+            let after = std::fs::read_to_string(&source).unwrap();
+            assert!(after.contains("pub fn ler("), "{after}");
+            assert_eq!(after.contains("pub fn consultar("), kept, "{after}");
+            assert_eq!(crate::check::project(&project, None, false).iter().any(|i| i.message.contains("consultar")), kept);
+        }
+        // Trocar o tipo da rota refaz os esqueletos intocados; o que o usuário escreveu fica, com o aviso.
+        let kind = |kind: &str| std::fs::write(&form, layout.replace("\"class\": \"ApiRoute\",", &format!("\"class\": \"ApiRoute\", \"kind\": \"{kind}\","))).unwrap();
+        let generated = || {
+            crate::codegen::generate(&project).unwrap();
+            (std::fs::read_to_string(&source).unwrap(), read("rust/generated/api.rs"))
+        };
+        std::fs::write(&source, &text).unwrap();
+        kind("websocket");
+        let (code, api) = generated();
+        for has in ["pub fn consultar(req:", "pub fn consultar_message(req:", "message: ApiMessage, socket: &ApiSocket, ctx: &ApiContext) -> Result<(), ApiError>", "pub fn consultar_close(req:"] {
+            assert!(code.contains(has), "{has}: {code}");
+        }
+        assert!(api.contains("register_socket(") && code.matches("pub fn consultar").count() == 3, "{api}\n{code}");
+        assert!(crate::check::project(&project, None, false).iter().all(|i| !i.error));
+        assert_eq!(generated().0, code, "gerar de novo não muda nada");
+        assert_eq!(crate::apigen::functions(&project, "dmStatus"), ["consultar"], "só a primeira se escolhe na rota");
+        kind("events");
+        let (code, api) = generated();
+        assert!(api.contains("register_events(") && code.matches("pub fn consultar").count() == 1 && code.contains("socket: &ApiSocket"), "{api}\n{code}");
+        std::fs::write(&source, code.replace("Err(ApiError::not_implemented())", "Ok(())").replace("let _ = (req, socket, ctx);", "socket.join(\"todos\");")).unwrap();
+        kind("request");
+        assert!(generated().0.contains("socket.join"));
+        assert!(crate::check::project(&project, None, false).iter().any(|i| i.error && i.message.contains("não fica mais aberta")));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

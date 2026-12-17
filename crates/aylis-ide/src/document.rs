@@ -118,6 +118,15 @@ pub enum Guide {
     Horizontal { y: f32, from: f32, to: f32 },
 }
 
+/// Onde o ponto `p` de um controle com o retângulo `rect` é desenhado: o `zoom`, o giro e o
+/// deslocamento dele, na ordem da pintura.
+fn drawn_point(cb: &aylis_core::ControlBase, rect: RectF, p: PointF) -> PointF {
+    let o = cb.zoom_pivot(rect.size()) + rect.origin();
+    let p = PointF::new(o.x + (p.x - o.x) * cb.zoom().x, o.y + (p.y - o.y) * cb.zoom().y);
+    let p = if cb.rotation() != 0.0 { rotate_about(p, rect.center(), cb.rotation()) } else { p };
+    p + cb.translate()
+}
+
 /// Gira `p` em torno de `center` (graus, sentido horário na tela, como o `Canvas::rotate`).
 pub fn rotate_about(p: PointF, center: PointF, degrees: f32) -> PointF {
     let (sin, cos) = degrees.to_radians().sin_cos();
@@ -694,18 +703,27 @@ impl Document {
         total
     }
 
+    /// Zoom total do desenho do controle (o dele vezes o dos contêineres), nunca zero.
+    fn total_zoom(&self, id: ComponentId) -> PointF {
+        let mut total = PointF::new(1.0, 1.0);
+        let mut current = Some(id);
+        while let Some(n) = current.filter(|&n| n != self.root) {
+            let z = self.ui.control(n).map_or(PointF::new(1.0, 1.0), |cb| cb.zoom());
+            total = PointF::new(total.x * z.x.max(1e-3), total.y * z.y.max(1e-3));
+            current = self.ui.parent(n);
+        }
+        total
+    }
+
     /// Onde um ponto do retângulo do controle (sem giro, nas coordenadas de `rect_of`)
-    /// aparece no form: com o giro (em torno do centro) e o deslocamento (`translate`) do
+    /// aparece no form: com o `zoom`, o giro (em torno do centro) e o deslocamento (`translate`) do
     /// controle e dos contêineres dele, como a pintura faz.
     pub fn rotated_point(&self, id: ComponentId, p: PointF) -> PointF {
         let mut p = p;
         let mut current = Some(id);
         while let Some(n) = current.filter(|&n| n != self.root) {
             if let (Some(cb), Some(r)) = (self.ui.control(n), self.rect_of(n)) {
-                if cb.rotation() != 0.0 {
-                    p = rotate_about(p, r.center(), cb.rotation());
-                }
-                p = p + cb.translate();
+                p = drawn_point(cb, r, p);
             }
             current = self.ui.parent(n);
         }
@@ -716,8 +734,7 @@ impl Document {
     /// `rect`: o giro dele em torno do centro de `rect`, o `translate` e os contêineres.
     fn place_point(&self, id: ComponentId, rect: RectF, p: PointF) -> PointF {
         let Some(cb) = self.ui.control(id) else { return p };
-        let mut p = if cb.rotation() != 0.0 { rotate_about(p, rect.center(), cb.rotation()) } else { p };
-        p = p + cb.translate();
+        let p = drawn_point(cb, rect, p);
         match self.ui.parent(id) {
             Some(parent) if parent != self.root => self.rotated_point(parent, p),
             _ => p,
@@ -729,7 +746,8 @@ impl Document {
     /// giro é em torno do centro: sem compensar, esticar um lado arrastaria o outro).
     pub fn resize_rotated(&mut self, id: ComponentId, handle: Handle, start: RectF, delta: PointF) {
         let turn = self.total_rotation(id);
-        if turn == 0.0 {
+        let zoom = self.total_zoom(id);
+        if turn == 0.0 && zoom == PointF::new(1.0, 1.0) {
             self.resize_from(id, handle, start, delta);
             return;
         }
@@ -738,12 +756,15 @@ impl Document {
         let start_abs = RectF::new(start.x + parent_origin.x, start.y + parent_origin.y, start.width, start.height);
         let anchor = handle.opposite();
         let before = self.place_point(id, start_abs, anchor.point(start_abs));
-        self.resize_with(id, handle, start, rotate_about(delta, PointF::ZERO, -turn), false);
+        let drag = rotate_about(delta, PointF::ZERO, -turn);
+        self.resize_with(id, handle, start, PointF::new(drag.x / zoom.x, drag.y / zoom.y), false);
         let Some(now) = self.rect_of(id) else { return };
         let after = self.place_point(id, now, anchor.point(now));
         // O que andou na tela, no sistema do pai (sem o giro dos contêineres).
         let parent_turn = self.ui.parent(id).filter(|&p| p != self.root).map_or(0.0, |p| self.total_rotation(p));
+        let parent_zoom = self.ui.parent(id).filter(|&p| p != self.root).map_or(PointF::new(1.0, 1.0), |p| self.total_zoom(p));
         let fix = rotate_about(before - after, PointF::ZERO, -parent_turn);
+        let fix = PointF::new(fix.x / parent_zoom.x, fix.y / parent_zoom.y);
         if let Some(cb) = self.ui.control_mut(id) {
             let b = cb.bounds();
             cb.set_position(b.x + fix.x, b.y + fix.y);
@@ -774,6 +795,7 @@ impl Document {
                 let center = PointF::new(b.width / 2.0, b.height / 2.0);
                 local = rotate_about(local, center, -cb.rotation());
             }
+            local = cb.unzoom_point(local);
         }
         let inside = local.x >= 0.0 && local.y >= 0.0 && local.x < b.width && local.y < b.height;
         // Fora do form também vale: o que foi arrastado para fora aparece apagado e dá para
@@ -1349,6 +1371,14 @@ impl Document {
                 "Column" => return Err("selecione um DataGrid antes de adicionar uma Column".into()),
                 "FloatAnimation" | "ColorAnimation" if self.is_visual(selected) && selected != self.root => selected,
                 "FloatAnimation" | "ColorAnimation" => return Err("selecione o controle que a animação vai animar".into()),
+                "ApiRoute" if selected_class == "ApiModule" => selected,
+                // Com uma rota escolhida, a nova entra no mesmo módulo.
+                "ApiRoute" if selected_class == "ApiRoute" => self.ui.parent(selected).unwrap_or(self.root),
+                // Dentro de outra, é o detalhe dela (os itens de um pedido).
+                "ApiTable" if matches!(selected_class, "ApiModule" | "ApiTable") => selected,
+                "ApiTable" if selected_class == "ApiRoute" => self.ui.parent(selected).unwrap_or(self.root),
+                "ApiTable" => return Err("selecione um ApiModule ou outra ApiTable antes de adicionar uma ApiTable".into()),
+                "ApiRoute" => return Err("selecione um ApiModule antes de adicionar uma ApiRoute".into()),
                 "MenuItem" if matches!(selected_class, "MainMenu" | "PopupMenu" | "MenuItem") => selected,
                 "MenuItem" => return Err("selecione um MainMenu, PopupMenu ou MenuItem antes de adicionar um item".into()),
                 _ => self.root,

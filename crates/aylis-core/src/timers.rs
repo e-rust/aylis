@@ -534,7 +534,9 @@ impl Ui {
 
     /// Toque longo vencido: dispara `on_long_press` e, no toque, abre o menu de contexto.
     fn check_long_press(&mut self) -> bool {
-        let now = self.time;
+        // Conta até o começo da volta do laço: o que passou depois dele pode ser um travamento,
+        // com o "soltou" do dedo ainda na fila ([`Ui::begin_turn`]).
+        let now = self.turn_started.map_or(self.time, |start| start.min(self.time));
         let roots: Vec<ComponentId> = self.input.keys().copied().collect();
         let mut any = false;
         for root in roots {

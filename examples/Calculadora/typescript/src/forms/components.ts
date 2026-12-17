@@ -64,6 +64,11 @@ export class LocalDateTime {
     }
 }
 
+/** O texto de um evento: o que é JSON chega já lido. */
+export function textOf(value: unknown): string {
+    return typeof value === "string" ? value : value == null ? "" : JSON.stringify(value);
+}
+
 export function listOf(value: unknown): string[] {
     if (Array.isArray(value)) {
         return value.map((s) => String(s));
@@ -774,6 +779,30 @@ export class Button extends AylisComponent {
     set translateY(value: number) {
         this.setProp("translate_y", value);
     }
+    get zoomX(): Promise<number> {
+        return this.getProp("zoom_x") as Promise<any>;
+    }
+    set zoomX(value: number) {
+        this.setProp("zoom_x", value);
+    }
+    get zoomY(): Promise<number> {
+        return this.getProp("zoom_y") as Promise<any>;
+    }
+    set zoomY(value: number) {
+        this.setProp("zoom_y", value);
+    }
+    get zoomOriginX(): Promise<number> {
+        return this.getProp("zoom_origin_x") as Promise<any>;
+    }
+    set zoomOriginX(value: number) {
+        this.setProp("zoom_origin_x", value);
+    }
+    get zoomOriginY(): Promise<number> {
+        return this.getProp("zoom_origin_y") as Promise<any>;
+    }
+    set zoomOriginY(value: number) {
+        this.setProp("zoom_origin_y", value);
+    }
     get aspectRatio(): Promise<number> {
         return this.getProp("aspect_ratio") as Promise<any>;
     }
@@ -1014,6 +1043,18 @@ export class Button extends AylisComponent {
     set onPointerDown(value: string) {
         this.setProp("on_pointer_down", value);
     }
+    get onPointerDownOutside(): Promise<string> {
+        return this.getProp("on_pointer_down_outside") as Promise<any>;
+    }
+    set onPointerDownOutside(value: string) {
+        this.setProp("on_pointer_down_outside", value);
+    }
+    get onChildPointerDown(): Promise<string> {
+        return this.getProp("on_child_pointer_down") as Promise<any>;
+    }
+    set onChildPointerDown(value: string) {
+        this.setProp("on_child_pointer_down", value);
+    }
     get onPointerUp(): Promise<string> {
         return this.getProp("on_pointer_up") as Promise<any>;
     }
@@ -1037,6 +1078,18 @@ export class Button extends AylisComponent {
     }
     set onPointerLeave(value: string) {
         this.setProp("on_pointer_leave", value);
+    }
+    get onPointerEnterWithin(): Promise<string> {
+        return this.getProp("on_pointer_enter_within") as Promise<any>;
+    }
+    set onPointerEnterWithin(value: string) {
+        this.setProp("on_pointer_enter_within", value);
+    }
+    get onPointerLeaveWithin(): Promise<string> {
+        return this.getProp("on_pointer_leave_within") as Promise<any>;
+    }
+    set onPointerLeaveWithin(value: string) {
+        this.setProp("on_pointer_leave_within", value);
     }
     get onWheel(): Promise<string> {
         return this.getProp("on_wheel") as Promise<any>;
@@ -1411,6 +1464,12 @@ export class Form extends AylisForm {
     set closeAction(value: CloseAction) {
         this.setProp("close_action", value);
     }
+    get closeToTray(): Promise<boolean> {
+        return this.getProp("close_to_tray") as Promise<any>;
+    }
+    set closeToTray(value: boolean) {
+        this.setProp("close_to_tray", value);
+    }
     get frameRate(): Promise<number> {
         return this.getProp("frame_rate") as Promise<any>;
     }
@@ -1771,6 +1830,30 @@ export class Form extends AylisForm {
     set translateY(value: number) {
         this.setProp("translate_y", value);
     }
+    get zoomX(): Promise<number> {
+        return this.getProp("zoom_x") as Promise<any>;
+    }
+    set zoomX(value: number) {
+        this.setProp("zoom_x", value);
+    }
+    get zoomY(): Promise<number> {
+        return this.getProp("zoom_y") as Promise<any>;
+    }
+    set zoomY(value: number) {
+        this.setProp("zoom_y", value);
+    }
+    get zoomOriginX(): Promise<number> {
+        return this.getProp("zoom_origin_x") as Promise<any>;
+    }
+    set zoomOriginX(value: number) {
+        this.setProp("zoom_origin_x", value);
+    }
+    get zoomOriginY(): Promise<number> {
+        return this.getProp("zoom_origin_y") as Promise<any>;
+    }
+    set zoomOriginY(value: number) {
+        this.setProp("zoom_origin_y", value);
+    }
     get aspectRatio(): Promise<number> {
         return this.getProp("aspect_ratio") as Promise<any>;
     }
@@ -2011,6 +2094,18 @@ export class Form extends AylisForm {
     set onPointerDown(value: string) {
         this.setProp("on_pointer_down", value);
     }
+    get onPointerDownOutside(): Promise<string> {
+        return this.getProp("on_pointer_down_outside") as Promise<any>;
+    }
+    set onPointerDownOutside(value: string) {
+        this.setProp("on_pointer_down_outside", value);
+    }
+    get onChildPointerDown(): Promise<string> {
+        return this.getProp("on_child_pointer_down") as Promise<any>;
+    }
+    set onChildPointerDown(value: string) {
+        this.setProp("on_child_pointer_down", value);
+    }
     get onPointerUp(): Promise<string> {
         return this.getProp("on_pointer_up") as Promise<any>;
     }
@@ -2034,6 +2129,18 @@ export class Form extends AylisForm {
     }
     set onPointerLeave(value: string) {
         this.setProp("on_pointer_leave", value);
+    }
+    get onPointerEnterWithin(): Promise<string> {
+        return this.getProp("on_pointer_enter_within") as Promise<any>;
+    }
+    set onPointerEnterWithin(value: string) {
+        this.setProp("on_pointer_enter_within", value);
+    }
+    get onPointerLeaveWithin(): Promise<string> {
+        return this.getProp("on_pointer_leave_within") as Promise<any>;
+    }
+    set onPointerLeaveWithin(value: string) {
+        this.setProp("on_pointer_leave_within", value);
     }
     get onWheel(): Promise<string> {
         return this.getProp("on_wheel") as Promise<any>;
@@ -2426,6 +2533,30 @@ export class GridLayout extends AylisComponent {
     set translateY(value: number) {
         this.setProp("translate_y", value);
     }
+    get zoomX(): Promise<number> {
+        return this.getProp("zoom_x") as Promise<any>;
+    }
+    set zoomX(value: number) {
+        this.setProp("zoom_x", value);
+    }
+    get zoomY(): Promise<number> {
+        return this.getProp("zoom_y") as Promise<any>;
+    }
+    set zoomY(value: number) {
+        this.setProp("zoom_y", value);
+    }
+    get zoomOriginX(): Promise<number> {
+        return this.getProp("zoom_origin_x") as Promise<any>;
+    }
+    set zoomOriginX(value: number) {
+        this.setProp("zoom_origin_x", value);
+    }
+    get zoomOriginY(): Promise<number> {
+        return this.getProp("zoom_origin_y") as Promise<any>;
+    }
+    set zoomOriginY(value: number) {
+        this.setProp("zoom_origin_y", value);
+    }
     get aspectRatio(): Promise<number> {
         return this.getProp("aspect_ratio") as Promise<any>;
     }
@@ -2666,6 +2797,18 @@ export class GridLayout extends AylisComponent {
     set onPointerDown(value: string) {
         this.setProp("on_pointer_down", value);
     }
+    get onPointerDownOutside(): Promise<string> {
+        return this.getProp("on_pointer_down_outside") as Promise<any>;
+    }
+    set onPointerDownOutside(value: string) {
+        this.setProp("on_pointer_down_outside", value);
+    }
+    get onChildPointerDown(): Promise<string> {
+        return this.getProp("on_child_pointer_down") as Promise<any>;
+    }
+    set onChildPointerDown(value: string) {
+        this.setProp("on_child_pointer_down", value);
+    }
     get onPointerUp(): Promise<string> {
         return this.getProp("on_pointer_up") as Promise<any>;
     }
@@ -2689,6 +2832,18 @@ export class GridLayout extends AylisComponent {
     }
     set onPointerLeave(value: string) {
         this.setProp("on_pointer_leave", value);
+    }
+    get onPointerEnterWithin(): Promise<string> {
+        return this.getProp("on_pointer_enter_within") as Promise<any>;
+    }
+    set onPointerEnterWithin(value: string) {
+        this.setProp("on_pointer_enter_within", value);
+    }
+    get onPointerLeaveWithin(): Promise<string> {
+        return this.getProp("on_pointer_leave_within") as Promise<any>;
+    }
+    set onPointerLeaveWithin(value: string) {
+        this.setProp("on_pointer_leave_within", value);
     }
     get onWheel(): Promise<string> {
         return this.getProp("on_wheel") as Promise<any>;
@@ -2897,6 +3052,12 @@ export class Label extends AylisComponent {
     }
     set focusControl(value: AylisComponent | null) {
         this.setRef("focus_control", value);
+    }
+    get showMnemonic(): Promise<boolean> {
+        return this.getProp("show_mnemonic") as Promise<any>;
+    }
+    set showMnemonic(value: boolean) {
+        this.setProp("show_mnemonic", value);
     }
     get left(): Promise<number> {
         return this.getProp("left") as Promise<any>;
@@ -3107,6 +3268,30 @@ export class Label extends AylisComponent {
     }
     set translateY(value: number) {
         this.setProp("translate_y", value);
+    }
+    get zoomX(): Promise<number> {
+        return this.getProp("zoom_x") as Promise<any>;
+    }
+    set zoomX(value: number) {
+        this.setProp("zoom_x", value);
+    }
+    get zoomY(): Promise<number> {
+        return this.getProp("zoom_y") as Promise<any>;
+    }
+    set zoomY(value: number) {
+        this.setProp("zoom_y", value);
+    }
+    get zoomOriginX(): Promise<number> {
+        return this.getProp("zoom_origin_x") as Promise<any>;
+    }
+    set zoomOriginX(value: number) {
+        this.setProp("zoom_origin_x", value);
+    }
+    get zoomOriginY(): Promise<number> {
+        return this.getProp("zoom_origin_y") as Promise<any>;
+    }
+    set zoomOriginY(value: number) {
+        this.setProp("zoom_origin_y", value);
     }
     get aspectRatio(): Promise<number> {
         return this.getProp("aspect_ratio") as Promise<any>;
@@ -3348,6 +3533,18 @@ export class Label extends AylisComponent {
     set onPointerDown(value: string) {
         this.setProp("on_pointer_down", value);
     }
+    get onPointerDownOutside(): Promise<string> {
+        return this.getProp("on_pointer_down_outside") as Promise<any>;
+    }
+    set onPointerDownOutside(value: string) {
+        this.setProp("on_pointer_down_outside", value);
+    }
+    get onChildPointerDown(): Promise<string> {
+        return this.getProp("on_child_pointer_down") as Promise<any>;
+    }
+    set onChildPointerDown(value: string) {
+        this.setProp("on_child_pointer_down", value);
+    }
     get onPointerUp(): Promise<string> {
         return this.getProp("on_pointer_up") as Promise<any>;
     }
@@ -3371,6 +3568,18 @@ export class Label extends AylisComponent {
     }
     set onPointerLeave(value: string) {
         this.setProp("on_pointer_leave", value);
+    }
+    get onPointerEnterWithin(): Promise<string> {
+        return this.getProp("on_pointer_enter_within") as Promise<any>;
+    }
+    set onPointerEnterWithin(value: string) {
+        this.setProp("on_pointer_enter_within", value);
+    }
+    get onPointerLeaveWithin(): Promise<string> {
+        return this.getProp("on_pointer_leave_within") as Promise<any>;
+    }
+    set onPointerLeaveWithin(value: string) {
+        this.setProp("on_pointer_leave_within", value);
     }
     get onWheel(): Promise<string> {
         return this.getProp("on_wheel") as Promise<any>;
@@ -3724,6 +3933,30 @@ export class Layout extends AylisComponent {
     set translateY(value: number) {
         this.setProp("translate_y", value);
     }
+    get zoomX(): Promise<number> {
+        return this.getProp("zoom_x") as Promise<any>;
+    }
+    set zoomX(value: number) {
+        this.setProp("zoom_x", value);
+    }
+    get zoomY(): Promise<number> {
+        return this.getProp("zoom_y") as Promise<any>;
+    }
+    set zoomY(value: number) {
+        this.setProp("zoom_y", value);
+    }
+    get zoomOriginX(): Promise<number> {
+        return this.getProp("zoom_origin_x") as Promise<any>;
+    }
+    set zoomOriginX(value: number) {
+        this.setProp("zoom_origin_x", value);
+    }
+    get zoomOriginY(): Promise<number> {
+        return this.getProp("zoom_origin_y") as Promise<any>;
+    }
+    set zoomOriginY(value: number) {
+        this.setProp("zoom_origin_y", value);
+    }
     get aspectRatio(): Promise<number> {
         return this.getProp("aspect_ratio") as Promise<any>;
     }
@@ -3958,6 +4191,18 @@ export class Layout extends AylisComponent {
     set onPointerDown(value: string) {
         this.setProp("on_pointer_down", value);
     }
+    get onPointerDownOutside(): Promise<string> {
+        return this.getProp("on_pointer_down_outside") as Promise<any>;
+    }
+    set onPointerDownOutside(value: string) {
+        this.setProp("on_pointer_down_outside", value);
+    }
+    get onChildPointerDown(): Promise<string> {
+        return this.getProp("on_child_pointer_down") as Promise<any>;
+    }
+    set onChildPointerDown(value: string) {
+        this.setProp("on_child_pointer_down", value);
+    }
     get onPointerUp(): Promise<string> {
         return this.getProp("on_pointer_up") as Promise<any>;
     }
@@ -3981,6 +4226,18 @@ export class Layout extends AylisComponent {
     }
     set onPointerLeave(value: string) {
         this.setProp("on_pointer_leave", value);
+    }
+    get onPointerEnterWithin(): Promise<string> {
+        return this.getProp("on_pointer_enter_within") as Promise<any>;
+    }
+    set onPointerEnterWithin(value: string) {
+        this.setProp("on_pointer_enter_within", value);
+    }
+    get onPointerLeaveWithin(): Promise<string> {
+        return this.getProp("on_pointer_leave_within") as Promise<any>;
+    }
+    set onPointerLeaveWithin(value: string) {
+        this.setProp("on_pointer_leave_within", value);
     }
     get onWheel(): Promise<string> {
         return this.getProp("on_wheel") as Promise<any>;
@@ -4328,6 +4585,30 @@ export class ListView extends AylisComponent {
     set translateY(value: number) {
         this.setProp("translate_y", value);
     }
+    get zoomX(): Promise<number> {
+        return this.getProp("zoom_x") as Promise<any>;
+    }
+    set zoomX(value: number) {
+        this.setProp("zoom_x", value);
+    }
+    get zoomY(): Promise<number> {
+        return this.getProp("zoom_y") as Promise<any>;
+    }
+    set zoomY(value: number) {
+        this.setProp("zoom_y", value);
+    }
+    get zoomOriginX(): Promise<number> {
+        return this.getProp("zoom_origin_x") as Promise<any>;
+    }
+    set zoomOriginX(value: number) {
+        this.setProp("zoom_origin_x", value);
+    }
+    get zoomOriginY(): Promise<number> {
+        return this.getProp("zoom_origin_y") as Promise<any>;
+    }
+    set zoomOriginY(value: number) {
+        this.setProp("zoom_origin_y", value);
+    }
     get aspectRatio(): Promise<number> {
         return this.getProp("aspect_ratio") as Promise<any>;
     }
@@ -4568,6 +4849,18 @@ export class ListView extends AylisComponent {
     set onPointerDown(value: string) {
         this.setProp("on_pointer_down", value);
     }
+    get onPointerDownOutside(): Promise<string> {
+        return this.getProp("on_pointer_down_outside") as Promise<any>;
+    }
+    set onPointerDownOutside(value: string) {
+        this.setProp("on_pointer_down_outside", value);
+    }
+    get onChildPointerDown(): Promise<string> {
+        return this.getProp("on_child_pointer_down") as Promise<any>;
+    }
+    set onChildPointerDown(value: string) {
+        this.setProp("on_child_pointer_down", value);
+    }
     get onPointerUp(): Promise<string> {
         return this.getProp("on_pointer_up") as Promise<any>;
     }
@@ -4591,6 +4884,18 @@ export class ListView extends AylisComponent {
     }
     set onPointerLeave(value: string) {
         this.setProp("on_pointer_leave", value);
+    }
+    get onPointerEnterWithin(): Promise<string> {
+        return this.getProp("on_pointer_enter_within") as Promise<any>;
+    }
+    set onPointerEnterWithin(value: string) {
+        this.setProp("on_pointer_enter_within", value);
+    }
+    get onPointerLeaveWithin(): Promise<string> {
+        return this.getProp("on_pointer_leave_within") as Promise<any>;
+    }
+    set onPointerLeaveWithin(value: string) {
+        this.setProp("on_pointer_leave_within", value);
     }
     get onWheel(): Promise<string> {
         return this.getProp("on_wheel") as Promise<any>;
@@ -5025,6 +5330,30 @@ export class Panel extends AylisComponent {
     set translateY(value: number) {
         this.setProp("translate_y", value);
     }
+    get zoomX(): Promise<number> {
+        return this.getProp("zoom_x") as Promise<any>;
+    }
+    set zoomX(value: number) {
+        this.setProp("zoom_x", value);
+    }
+    get zoomY(): Promise<number> {
+        return this.getProp("zoom_y") as Promise<any>;
+    }
+    set zoomY(value: number) {
+        this.setProp("zoom_y", value);
+    }
+    get zoomOriginX(): Promise<number> {
+        return this.getProp("zoom_origin_x") as Promise<any>;
+    }
+    set zoomOriginX(value: number) {
+        this.setProp("zoom_origin_x", value);
+    }
+    get zoomOriginY(): Promise<number> {
+        return this.getProp("zoom_origin_y") as Promise<any>;
+    }
+    set zoomOriginY(value: number) {
+        this.setProp("zoom_origin_y", value);
+    }
     get aspectRatio(): Promise<number> {
         return this.getProp("aspect_ratio") as Promise<any>;
     }
@@ -5259,6 +5588,18 @@ export class Panel extends AylisComponent {
     set onPointerDown(value: string) {
         this.setProp("on_pointer_down", value);
     }
+    get onPointerDownOutside(): Promise<string> {
+        return this.getProp("on_pointer_down_outside") as Promise<any>;
+    }
+    set onPointerDownOutside(value: string) {
+        this.setProp("on_pointer_down_outside", value);
+    }
+    get onChildPointerDown(): Promise<string> {
+        return this.getProp("on_child_pointer_down") as Promise<any>;
+    }
+    set onChildPointerDown(value: string) {
+        this.setProp("on_child_pointer_down", value);
+    }
     get onPointerUp(): Promise<string> {
         return this.getProp("on_pointer_up") as Promise<any>;
     }
@@ -5282,6 +5623,18 @@ export class Panel extends AylisComponent {
     }
     set onPointerLeave(value: string) {
         this.setProp("on_pointer_leave", value);
+    }
+    get onPointerEnterWithin(): Promise<string> {
+        return this.getProp("on_pointer_enter_within") as Promise<any>;
+    }
+    set onPointerEnterWithin(value: string) {
+        this.setProp("on_pointer_enter_within", value);
+    }
+    get onPointerLeaveWithin(): Promise<string> {
+        return this.getProp("on_pointer_leave_within") as Promise<any>;
+    }
+    set onPointerLeaveWithin(value: string) {
+        this.setProp("on_pointer_leave_within", value);
     }
     get onWheel(): Promise<string> {
         return this.getProp("on_wheel") as Promise<any>;
@@ -5635,6 +5988,30 @@ export class TabControl extends AylisComponent {
     set translateY(value: number) {
         this.setProp("translate_y", value);
     }
+    get zoomX(): Promise<number> {
+        return this.getProp("zoom_x") as Promise<any>;
+    }
+    set zoomX(value: number) {
+        this.setProp("zoom_x", value);
+    }
+    get zoomY(): Promise<number> {
+        return this.getProp("zoom_y") as Promise<any>;
+    }
+    set zoomY(value: number) {
+        this.setProp("zoom_y", value);
+    }
+    get zoomOriginX(): Promise<number> {
+        return this.getProp("zoom_origin_x") as Promise<any>;
+    }
+    set zoomOriginX(value: number) {
+        this.setProp("zoom_origin_x", value);
+    }
+    get zoomOriginY(): Promise<number> {
+        return this.getProp("zoom_origin_y") as Promise<any>;
+    }
+    set zoomOriginY(value: number) {
+        this.setProp("zoom_origin_y", value);
+    }
     get aspectRatio(): Promise<number> {
         return this.getProp("aspect_ratio") as Promise<any>;
     }
@@ -5875,6 +6252,18 @@ export class TabControl extends AylisComponent {
     set onPointerDown(value: string) {
         this.setProp("on_pointer_down", value);
     }
+    get onPointerDownOutside(): Promise<string> {
+        return this.getProp("on_pointer_down_outside") as Promise<any>;
+    }
+    set onPointerDownOutside(value: string) {
+        this.setProp("on_pointer_down_outside", value);
+    }
+    get onChildPointerDown(): Promise<string> {
+        return this.getProp("on_child_pointer_down") as Promise<any>;
+    }
+    set onChildPointerDown(value: string) {
+        this.setProp("on_child_pointer_down", value);
+    }
     get onPointerUp(): Promise<string> {
         return this.getProp("on_pointer_up") as Promise<any>;
     }
@@ -5898,6 +6287,18 @@ export class TabControl extends AylisComponent {
     }
     set onPointerLeave(value: string) {
         this.setProp("on_pointer_leave", value);
+    }
+    get onPointerEnterWithin(): Promise<string> {
+        return this.getProp("on_pointer_enter_within") as Promise<any>;
+    }
+    set onPointerEnterWithin(value: string) {
+        this.setProp("on_pointer_enter_within", value);
+    }
+    get onPointerLeaveWithin(): Promise<string> {
+        return this.getProp("on_pointer_leave_within") as Promise<any>;
+    }
+    set onPointerLeaveWithin(value: string) {
+        this.setProp("on_pointer_leave_within", value);
     }
     get onWheel(): Promise<string> {
         return this.getProp("on_wheel") as Promise<any>;
@@ -6230,6 +6631,30 @@ export class TabItem extends AylisComponent {
     set translateY(value: number) {
         this.setProp("translate_y", value);
     }
+    get zoomX(): Promise<number> {
+        return this.getProp("zoom_x") as Promise<any>;
+    }
+    set zoomX(value: number) {
+        this.setProp("zoom_x", value);
+    }
+    get zoomY(): Promise<number> {
+        return this.getProp("zoom_y") as Promise<any>;
+    }
+    set zoomY(value: number) {
+        this.setProp("zoom_y", value);
+    }
+    get zoomOriginX(): Promise<number> {
+        return this.getProp("zoom_origin_x") as Promise<any>;
+    }
+    set zoomOriginX(value: number) {
+        this.setProp("zoom_origin_x", value);
+    }
+    get zoomOriginY(): Promise<number> {
+        return this.getProp("zoom_origin_y") as Promise<any>;
+    }
+    set zoomOriginY(value: number) {
+        this.setProp("zoom_origin_y", value);
+    }
     get aspectRatio(): Promise<number> {
         return this.getProp("aspect_ratio") as Promise<any>;
     }
@@ -6470,6 +6895,18 @@ export class TabItem extends AylisComponent {
     set onPointerDown(value: string) {
         this.setProp("on_pointer_down", value);
     }
+    get onPointerDownOutside(): Promise<string> {
+        return this.getProp("on_pointer_down_outside") as Promise<any>;
+    }
+    set onPointerDownOutside(value: string) {
+        this.setProp("on_pointer_down_outside", value);
+    }
+    get onChildPointerDown(): Promise<string> {
+        return this.getProp("on_child_pointer_down") as Promise<any>;
+    }
+    set onChildPointerDown(value: string) {
+        this.setProp("on_child_pointer_down", value);
+    }
     get onPointerUp(): Promise<string> {
         return this.getProp("on_pointer_up") as Promise<any>;
     }
@@ -6493,6 +6930,18 @@ export class TabItem extends AylisComponent {
     }
     set onPointerLeave(value: string) {
         this.setProp("on_pointer_leave", value);
+    }
+    get onPointerEnterWithin(): Promise<string> {
+        return this.getProp("on_pointer_enter_within") as Promise<any>;
+    }
+    set onPointerEnterWithin(value: string) {
+        this.setProp("on_pointer_enter_within", value);
+    }
+    get onPointerLeaveWithin(): Promise<string> {
+        return this.getProp("on_pointer_leave_within") as Promise<any>;
+    }
+    set onPointerLeaveWithin(value: string) {
+        this.setProp("on_pointer_leave_within", value);
     }
     get onWheel(): Promise<string> {
         return this.getProp("on_wheel") as Promise<any>;

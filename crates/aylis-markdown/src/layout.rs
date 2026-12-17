@@ -5,7 +5,7 @@ use aylis_controls_base::syntax::TokenKind;
 use aylis_core::text::Trimming;
 use aylis_core::{Color, FontSpec, FontWeight, PointF, RectF, SizeF, TextAlign, TextStyle, Theme};
 
-use crate::parse::{Block, Inline};
+use crate::parse::{Block, Emphasis, Inline};
 
 /// Cores e fontes (do tema).
 #[derive(Clone, Debug)]
@@ -1224,6 +1224,58 @@ impl Builder<'_> {
         ry
     }
 
+    /// O estilo de um trecho de texto, a aparência do tema (do link ou do trecho com estilo) e se
+    /// ele é um trecho com estilo.
+    fn text_style(&self, emphasis: &Emphasis, link: Option<&str>, ctx: Ctx) -> (TextStyle, Option<SpanLook>, bool) {
+        let mut font = if emphasis.code { self.pal.mono.clone() } else { self.pal.body.clone() };
+        font.size *= ctx.scale;
+        if emphasis.bold || ctx.bold {
+            font.weight = FontWeight::Bold;
+        }
+        // Itálico pelo texto (`*assim*`) ou pela fonte do controle.
+        font.italic |= emphasis.italic;
+        // O link pelo estilo `Markdown.link` e o trecho com estilo (`mention:42`) pelo
+        // do esquema dele; sem estilo no tema, o link como sempre.
+        let span = link.filter(|_| !self.in_preview).and_then(|l| self.pal.span_of(l)).map(|(_, look)| look.clone());
+        let look = match (&span, link) {
+            (Some(look), _) => Some(look.clone()),
+            (None, Some(l)) if self.pal.visited.iter().any(|v| v == l) => Some(self.pal.link_look.overlay(&self.pal.link_visited_look)),
+            (None, Some(_)) => Some(self.pal.link_look.clone()),
+            _ => None,
+        };
+        if let Some(look) = &look {
+            look.apply(&mut font);
+        }
+        let mut color = if link.is_some() { self.pal.link } else if emphasis.code { self.pal.code.text.unwrap_or(ctx.color) } else { ctx.color };
+        if let Some(c) = look.as_ref().and_then(|l| l.text) {
+            color = c;
+        }
+        let style = TextStyle { font, color, trimming: Trimming::None, ..Default::default() };
+        (style, look, span.is_some())
+    }
+
+    /// A largura do que vem colado depois de um trecho que acaba em `last`, até onde a linha pode
+    /// quebrar: a pontuação depois de um link ou de um negrito, o resto da palavra depois de um
+    /// escape. Para de somar ao passar de `limit`.
+    fn glued_width(&mut self, mut last: char, rest: &[Inline], ctx: Ctx, limit: f32) -> f32 {
+        let mut total = 0.0;
+        for inline in rest {
+            let Inline::Text { text, emphasis, link } = inline else { break };
+            let Some(first) = text.chars().next() else { continue };
+            if aylis_core::text::breaking_space(last) || aylis_core::text::breaking_space(first) || aylis_core::text::break_before(&[last, first], 1) {
+                break;
+            }
+            let Some(piece) = aylis_core::text::break_pieces(text).first().copied() else { continue };
+            let (style, ..) = self.text_style(emphasis, link.as_deref(), ctx);
+            total += (self.measure)(piece.trim_end(), &style);
+            if total > limit || piece.len() < text.len() {
+                break;
+            }
+            last = piece.chars().next_back().unwrap_or(last);
+        }
+        total
+    }
+
     /// Texto corrido com quebra por palavra. Devolve o fim (y).
     fn inlines(&mut self, inlines: &[Inline], x: f32, width: f32, y: f32, ctx: Ctx) -> f32 {
         let size = self.pal.body.size * ctx.scale;
@@ -1246,7 +1298,7 @@ impl Builder<'_> {
                 }
             }
         };
-        for inline in inlines {
+        for (index, inline) in inlines.iter().enumerate() {
             match inline {
                 Inline::Break => {
                     finish_line(&mut self.items, line_start, cx);
@@ -1287,32 +1339,9 @@ impl Builder<'_> {
                     used_line = false;
                 }
                 Inline::Text { text, emphasis, link } => {
-                    let mut font = if emphasis.code { self.pal.mono.clone() } else { self.pal.body.clone() };
-                    font.size *= ctx.scale;
-                    if emphasis.bold || ctx.bold {
-                        font.weight = FontWeight::Bold;
-                    }
-                    // Itálico pelo texto (`*assim*`) ou pela fonte do controle.
-                    font.italic |= emphasis.italic;
-                    // O link pelo estilo `Markdown.link` e o trecho com estilo (`mention:42`) pelo
-                    // do esquema dele; sem estilo no tema, o link como sempre.
-                    let span = link.as_deref().filter(|_| !self.in_preview).and_then(|l| self.pal.span_of(l)).map(|(_, look)| look.clone());
-                    let look = match (&span, link) {
-                        (Some(look), _) => Some(look.clone()),
-                        (None, Some(l)) if self.pal.visited.iter().any(|v| v == l) => Some(self.pal.link_look.overlay(&self.pal.link_visited_look)),
-                        (None, Some(_)) => Some(self.pal.link_look.clone()),
-                        _ => None,
-                    };
-                    if let Some(look) = &look {
-                        look.apply(&mut font);
-                    }
-                    let mut color = if link.is_some() { self.pal.link } else if emphasis.code { self.pal.code.text.unwrap_or(ctx.color) } else { ctx.color };
-                    if let Some(c) = look.as_ref().and_then(|l| l.text) {
-                        color = c;
-                    }
-                    let style = TextStyle { font, color, trimming: Trimming::None, ..Default::default() };
+                    let (style, look, spanned) = self.text_style(emphasis, link.as_deref(), ctx);
                     let background = look.as_ref().and_then(|l| l.fill).or_else(|| emphasis.code.then(|| self.pal.code_background()));
-                    let underline = link.is_some() && span.is_none();
+                    let underline = link.is_some() && !spanned;
                     // Uma palavra mais larga que a linha inteira (um caminho comprido numa coluna
                     // estreita) quebra por caractere, em vez de passar por cima do vizinho.
                     let mut tokens: Vec<std::borrow::Cow<'_, str>> = Vec::new();
@@ -1336,17 +1365,19 @@ impl Builder<'_> {
                             tokens.push(piece.into());
                         }
                     }
-                    for token in tokens.iter().map(|t| t.as_ref()) {
+                    // O que vem colado no fim deste trecho anda com a última palavra dele, se os dois
+                    // couberem numa linha.
+                    let glued = text.chars().next_back().map_or(0.0, |last| self.glued_width(last, &inlines[index + 1..], ctx, width));
+                    let count = tokens.len();
+                    for (n, token) in tokens.iter().map(|t| t.as_ref()).enumerate() {
                         if cx == x && token.trim().is_empty() {
                             // O espaço que ficou no começo da linha ainda separa as palavras ao copiar.
                             self.sep(Sep::Space);
                             continue;
                         }
                         let w = (self.measure)(token, &style);
-                        // A pontuação que fecha (o ")、" depois de um código) não começa linha:
-                        // fica pendurada no fim desta, como na tipografia japonesa.
-                        let hangs = token.trim_end().chars().all(aylis_core::text::no_line_start) && !token.trim().is_empty();
-                        let fits = cx + w.min(width) <= x + width + 0.5 || cx == x || hangs;
+                        let tail = if n + 1 == count && w + glued <= width + 0.5 { glued } else { 0.0 };
+                        let fits = cx + w.min(width) + tail <= x + width + 0.5 || cx == x;
                         if !fits {
                             // Quebra: o espaço do fim da linha não conta.
                             finish_line(&mut self.items, line_start, cx);
@@ -1537,6 +1568,44 @@ mod tests {
             let start = words.iter().min_by(|a, b| a.0.total_cmp(&b.0)).unwrap().1.chars().next().unwrap();
             assert!(!aylis_core::text::no_line_start(start), "linha começando com {start:?}: {l:?}");
         }
+    }
+
+    /// As linhas do texto, de cima para baixo, e o fim da mais larga.
+    fn text_lines(l: &Layout) -> (Vec<String>, f32) {
+        let mut lines: std::collections::BTreeMap<i32, String> = Default::default();
+        let mut right = 0.0f32;
+        for item in &l.items {
+            if let Item::Text { rect, text, .. } = item {
+                lines.entry(rect.y as i32).or_default().push_str(text);
+                right = right.max(rect.right());
+            }
+        }
+        (lines.into_values().map(|t| t.trim_end().to_string()).collect(), right)
+    }
+
+    /// A pontuação noutro trecho (depois de um escape, de um link, de um negrito, de um código)
+    /// leva a última palavra junto para a linha de baixo, e nada passa da largura.
+    #[test]
+    fn the_punctuation_after_another_run_takes_the_last_word_along() {
+        for (md, word) in [
+            ("uma linha cheia\\? e o resto", "cheia? e o resto"),
+            ("uma linha **cheia**? e o resto", "cheia? e o resto"),
+            ("uma linha [cheia](https://x.dev)?! e o", "cheia?! e o"),
+            ("uma linha `cheia`**,** e o resto", "cheia, e o resto"),
+        ] {
+            // Cabe exatamente até "cheia" (15 caracteres de 7).
+            let (lines, right) = text_lines(&build(md, 106.0));
+            assert!(right <= 106.5, "{md}: {right} {lines:?}");
+            assert_eq!(lines[0], "uma linha", "{md}: {lines:?}");
+            assert!(word.starts_with(&lines[1]), "{md}: {lines:?}");
+        }
+        // Uma palavra não quebra no meio só porque o trecho mudou (o escape, o negrito).
+        let (lines, _) = text_lines(&build("uma nome\\_longo", 70.0));
+        assert_eq!(lines, ["uma", "nome_longo"]);
+        // A palavra ocupa a linha toda: a pontuação fica inteira à vista na de baixo.
+        let (lines, right) = text_lines(&build("a cheiacheia\\?", 77.0));
+        assert!(right <= 77.5, "{right} {lines:?}");
+        assert_eq!(lines.concat(), "acheiacheia?");
     }
 
     #[test]

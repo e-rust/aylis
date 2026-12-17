@@ -8,6 +8,8 @@
 //! | Windows, Linux, macOS | `storage.json` na pasta de dados do app (a mesma do `remember_placement`) |
 //! | Android, iOS | `storage.json` na pasta interna do app |
 //!
+//! Para os arquivos do próprio app, `data_dir()` e `cache_dir()` dizem a pasta de cada um.
+//!
 //! Não é lugar de senha nem de token: nada é cifrado.
 
 use aylis_core::prop::PropKind;
@@ -17,6 +19,10 @@ use aylis_core::{Component, EventCtx, MethodInfo, PropValue, Ui, properties, sto
 /// deste componente ficam separadas das de outro (`prefs` e `cache`, por exemplo): `read`,
 /// `write`, `keys` e `clear` só veem as dele. O prefixo que termina em letra ou número ganha um
 /// `.` (`app` grava `app.x`), para `app` não ver as chaves de `app2`.
+///
+/// `data_dir()` é a pasta dos arquivos do app (a interna, no celular) e `cache_dir()`, a do que
+/// ele pode refazer, que o sistema apaga quando falta espaço. As duas voltam já criadas, e vazias
+/// (o texto) no navegador, que não tem disco.
 ///
 /// A chave não pode ser vazia nem ter `;` (o separador da lista do `keys`).
 #[derive(Default)]
@@ -91,6 +97,8 @@ impl Component for LocalStorage {
             MethodInfo::new("contains", &[PropKind::String], Some(PropKind::Bool)).params(&["key"]),
             MethodInfo::new("keys", &[], Some(PropKind::List)),
             MethodInfo::new("clear", &[], None),
+            MethodInfo::new("data_dir", &[], Some(PropKind::String)),
+            MethodInfo::new("cache_dir", &[], Some(PropKind::String)),
         ];
         METHODS
     }
@@ -104,6 +112,8 @@ impl Component for LocalStorage {
             "contains" => Ok(PropValue::Bool(self.contains(ctx.ui, &text(0)))),
             "keys" => Ok(PropValue::String(self.keys(ctx.ui).join(";"))),
             "clear" => self.clear(ctx.ui).map(|_| PropValue::Null),
+            "data_dir" => Ok(PropValue::String(storage::data_dir(ctx.ui).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default())),
+            "cache_dir" => Ok(PropValue::String(storage::cache_dir(ctx.ui).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default())),
             _ => Err(format!("LocalStorage não tem o método '{method}'")),
         }
     }

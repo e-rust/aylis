@@ -38,6 +38,15 @@ A IDE acha os textos a traduzir procurando `tr(`, `Tr(`, `tr_plural(`, `trPlural
 
 Os comandos estão documentados no `aylis-remote` (`crates/aylis-remote/src/lib.rs`).
 
+## As rotas de uma API
+
+Num console ou serviço com um `ApiServer`, o `aylis-host` atende os pedidos HTTP, e o cliente responde às
+rotas: `on_api_route("dmClientes.obter", funcao)` e os irmãos dele (`on_api_socket`, `on_api_message`,
+`on_api_auth`, `on_api_task`, `on_api_table`), que o código gerado chama. Cada pedido roda numa thread (em
+TypeScript, numa `Promise`), ao lado dos eventos, e a função recebe o `ctx` com o banco, os tokens e as
+travas. O guia é o [docs/api.md](../docs/api.md#o-código-nas-outras-linguagens), e o protocolo está no
+`crates/aylis-api/src/bridge.rs`.
+
 ## Segurança do backend
 
 Publicado para o celular ou o navegador, o app conecta na ponte (`aylis-host --bridge`), que

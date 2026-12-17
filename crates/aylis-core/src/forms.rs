@@ -38,6 +38,10 @@ use crate::event::EventArgs;
 use crate::prop::{PropEnum, PropValue};
 use crate::ui::Ui;
 
+/// A mensagem que os componentes não visuais de um form recebem quando ele fecha (sem ser
+/// liberado): o `HttpClient` larga os pedidos dele, se o app quis.
+pub struct FormClosed(pub ComponentId);
+
 /// Onde a janela de um form fica na tela, em pixels físicos: posição do canto, tamanho da
 /// área interna e se está maximizada ou em tela cheia.
 /// A plataforma atualiza quando a janela é movida ou muda de
@@ -187,10 +191,52 @@ impl Ui {
         let _ = self.set_name(form, &free);
     }
 
+    /// A plataforma mostra o `TrayIcon` de verdade (o Windows e o macOS, com a feature `tray`): só
+    /// então o `close_to_tray` esconde o form principal, que de outro modo ficaria sem volta.
+    pub fn set_tray_available(&mut self, available: bool) {
+        self.extension::<TrayAvailable>().0 = available;
+    }
+
     /// Os forms se empilham numa superfície só (o celular e o navegador; a plataforma
     /// liga): abrir e fechar um form usam a propriedade `transition` dele.
     pub fn set_stacked_forms(&mut self, stacked: bool) {
         self.stacked_forms = stacked;
+    }
+
+    /// A largura da tela a partir da qual os forms empilhados viram janelas por cima do
+    /// principal (o navegador numa tela larga); `None`, o celular: cada um ocupa a tela.
+    pub fn set_floating_forms_from(&mut self, width: Option<f32>) {
+        self.floating_from = width;
+    }
+
+    /// Um form aberto agora ocuparia a tela toda (o celular, o navegador numa tela estreita): a
+    /// caixa de mensagem vira um alerta no meio, por cima do form de baixo
+    /// ([`Ui::set_overlay_form`]).
+    pub fn forms_fill_the_screen(&self) -> bool {
+        let width = self.main_form.or_else(|| self.open_forms.first().map(|f| f.form)).and_then(|f| self.cb(f)).map_or(0.0, |cb| cb.bounds().width);
+        self.stacked_forms && self.floating_from.is_none_or(|from| width < from)
+    }
+
+    /// O form empilhado `form` deixa ver o de baixo (o fundo dele é translúcido): a plataforma
+    /// pinta os dois.
+    pub fn set_overlay_form(&mut self, form: ComponentId, overlay: bool) {
+        if overlay {
+            self.overlay_forms.insert(form);
+        } else {
+            self.overlay_forms.remove(&form);
+        }
+    }
+
+    pub fn is_overlay_form(&self, form: ComponentId) -> bool {
+        self.overlay_forms.contains(&form)
+    }
+
+    /// Os forms que aparecem por baixo do form do topo, do fundo para cima: o de baixo de cada um
+    /// que deixa ver ([`Ui::set_overlay_form`]) ou que está entrando ou saindo.
+    pub fn forms_under_the_top(&self) -> Vec<ComponentId> {
+        let mut under: Vec<ComponentId> = self.open_forms.windows(2).rev().take_while(|w| self.is_overlay_form(w[1].form) || self.in_transition(w[1].form)).map(|w| w[0].form).collect();
+        under.reverse();
+        under
     }
 
     /// A `transition` do form (se ele tiver a propriedade), quando os forms se empilham.
@@ -298,6 +344,7 @@ impl Ui {
         let Some(pos) = self.inner_modal(form) else { return };
         let entry = self.extension::<InnerModals>().0.remove(pos);
         self.report(&crate::activity::Activity::FormClosed { form });
+        self.tell_form_closed(form);
         if self.contains(form) {
             if let Some(cb) = self.control_mut(form) {
                 cb.set_visible(false);
@@ -492,10 +539,14 @@ impl Ui {
     /// chamar [`cancel_close`](Self::cancel_close) impede o fechamento (devolve `false`).
     /// Depois dispara `on_close` (com o `ModalResult` como valor) e, se o form era
     /// modal, chama a função passada ao [`show_modal`](Self::show_modal). Fechar o form
-    /// principal encerra o aplicativo. O form não é liberado (use [`free`](Self::free)).
+    /// principal encerra o aplicativo, a não ser que ele viva na bandeja (o `close_to_tray` do
+    /// `Form`). O form não é liberado (use [`free`](Self::free)).
     pub fn close(&mut self, form: ComponentId) -> bool {
         if self.inner_modal(form).is_some() {
             return self.close_inner_modal(form);
+        }
+        if self.is_hosted_form(form) {
+            return self.close_hosted_form(form);
         }
         if !self.is_open(form) {
             // Embutido ou nunca aberto: só esconde.
@@ -503,6 +554,15 @@ impl Ui {
                 cb.set_visible(false);
             }
             return true;
+        }
+        // O app que vive na bandeja: o principal só se esconde (`close_to_tray`).
+        if self.main_form == Some(form)
+            && matches!(self.get_prop(form, "close_to_tray"), Ok(PropValue::Bool(true)))
+            && self.extension_ref::<TrayAvailable>().is_some_and(|t| t.0)
+            && self.has_tray_icon()
+        {
+            self.window_command(form, crate::WindowCommand::Hide);
+            return false;
         }
         // Já perguntou e o backend ainda não respondeu: o segundo pedido é a saída de
         // emergência (o programa não responde).
@@ -550,6 +610,7 @@ impl Ui {
         }
         let entry = self.open_forms.remove(pos);
         self.report(&crate::activity::Activity::FormClosed { form });
+        self.tell_form_closed(form);
         self.timers_form_closed(form);
         self.frame_requests.borrow_mut().remove(&form);
         if let Some(cb) = self.control_mut(form) {
@@ -573,6 +634,21 @@ impl Ui {
         }
         self.invalidate();
         true
+    }
+
+    /// Avisa os componentes não visuais do form que ele fechou ([`FormClosed`]).
+    pub(crate) fn tell_form_closed(&mut self, form: ComponentId) {
+        let mut inside = Vec::new();
+        let mut stack = self.children(form).to_vec();
+        while let Some(id) = stack.pop() {
+            if self.control(id).is_none() {
+                inside.push(id);
+            }
+            stack.extend_from_slice(self.children(id));
+        }
+        for id in inside {
+            self.send_message(id, &FormClosed(form));
+        }
     }
 
     /// Libera o componente depois do evento em andamento (na próxima volta dos relógios): de
@@ -599,7 +675,7 @@ impl Ui {
 
     /// A resposta do `on_close_query`: recusado (com a mensagem na caixa de
     /// erro) ou `can_close` falso mantém o form aberto.
-    fn close_answer(&mut self, form: ComponentId, answer: &crate::question::Answer) -> bool {
+    pub(crate) fn close_answer(&mut self, form: ComponentId, answer: &crate::question::Answer) -> bool {
         match answer {
             crate::question::Answer::Refused(message) => {
                 if !message.is_empty() {
@@ -691,6 +767,10 @@ impl Ui {
     }
 
     /// Forms abertos, do fundo para o topo (o último é o ativo).
+    ///
+    /// O principal entra quando abre: o `run` do app e o `Application::headless` (os testes sem
+    /// janela) o abrem. Num `Application` só criado (`app()?`, sem nenhum dos dois), ele já é o
+    /// [`main_form`](Self::main_form), mas ainda está fechado e não recebeu o `on_show`.
     pub fn open_forms(&self) -> Vec<ComponentId> {
         self.open_forms.iter().map(|f| f.form).collect()
     }
@@ -717,7 +797,8 @@ impl Ui {
         }
     }
 
-    /// O form principal: o primeiro aberto (fechá-lo encerra o aplicativo).
+    /// O form principal: o primeiro aberto (fechá-lo encerra o aplicativo). O de um projeto é
+    /// conhecido antes de abrir (veja [`open_forms`](Self::open_forms)).
     pub fn main_form(&self) -> Option<ComponentId> {
         self.main_form
     }
@@ -767,6 +848,8 @@ impl Ui {
         }
         // Os pedaços de um form em vários monitores (o print aberto e liberado a cada vez).
         self.form_pieces.retain(|f, _| !freed.contains(f));
+        self.overlay_forms.retain(|f| !freed.contains(f));
+        self.forget_hosted(freed);
         if self.main_form.is_some_and(|m| freed.contains(&m)) {
             self.main_form = None;
         }
@@ -776,6 +859,10 @@ impl Ui {
 /// Os modais de contêiner abertos ([`Ui::show_modal_in`]), do mais velho ao mais novo.
 #[derive(Default)]
 pub(crate) struct InnerModals(Vec<InnerModal>);
+
+/// Ver [`Ui::set_tray_available`].
+#[derive(Default)]
+struct TrayAvailable(bool);
 
 pub(crate) struct InnerModal {
     form: ComponentId,

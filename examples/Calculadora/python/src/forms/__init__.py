@@ -3,7 +3,7 @@
 from . import components  # noqa: F401
 from . import calculadora
 from .components import *  # noqa: F401,F403
-from .components import _enum, _date, _time, _datetime, _list, _numbers, _colors, _date_range, _record  # noqa: F401
+from .components import _text, _enum, _date, _time, _datetime, _list, _numbers, _colors, _date_range, _record  # noqa: F401
 
 
 def register(aylis):

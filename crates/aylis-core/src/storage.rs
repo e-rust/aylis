@@ -50,6 +50,16 @@ fn service_mut(ui: &mut Ui) -> &mut dyn StorageService {
     }
 }
 
+/// A pasta dos arquivos do app ([`StorageService::data_dir`]).
+pub fn data_dir(ui: &Ui) -> Option<std::path::PathBuf> {
+    service(ui).data_dir()
+}
+
+/// A pasta do que o app pode refazer ([`StorageService::cache_dir`]).
+pub fn cache_dir(ui: &Ui) -> Option<std::path::PathBuf> {
+    service(ui).cache_dir()
+}
+
 /// O valor guardado em `key`, ou `None`.
 pub fn get(ui: &Ui, key: &str) -> Option<String> {
     service(ui).get(key)

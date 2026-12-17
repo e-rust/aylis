@@ -725,7 +725,7 @@ pub fn file(language: Language) -> &'static str {
 }
 
 /// `font_size` → `FontSize`.
-fn pascal(name: &str) -> String {
+pub(crate) fn pascal(name: &str) -> String {
     name.split('_').filter(|p| !p.is_empty()).map(|p| p[..1].to_uppercase() + &p[1..]).collect()
 }
 
@@ -1004,7 +1004,7 @@ const PASCAL_KEYWORDS: [&str; 46] = [
 ];
 const PASCAL_KEYWORDS_2: [&str; 10] = ["then", "to", "try", "unit", "until", "uses", "var", "while", "with", "xor"];
 
-fn rust_ident(name: &str) -> String {
+pub(crate) fn rust_ident(name: &str) -> String {
     match name {
         "self" | "Self" | "super" | "crate" => format!("{name}_"),
         n if RUST_KEYWORDS.contains(&n) => format!("r#{n}"),
@@ -1260,7 +1260,7 @@ fn generator(language: Language, m: &Model) -> Out {
 /// 45: `Markdown.visited_links` e `WebView.scripts` (12/12).
 /// 46: o `BackgroundService.kind` como `ServiceTypes`, o `PictureInPicture`, o `SystemCall` e
 /// a `NotifyAction` de conversa (14/12).
-const GENERATOR_VERSION: u32 = 47;
+const GENERATOR_VERSION: u32 = 51;
 
 /// Entre os pedaços de um arquivo (os laços do gerador), nos arquivos das linguagens que juntam.
 const SEP: &str = "\u{1e}\n";
@@ -2628,7 +2628,7 @@ fn java(m: &Model) -> Out {
     s.push_str(
         "/** Os forms ({@code import static forms.Components.frmX;}: a janela do form cujo evento está\n *  rodando, a primeira fora dos handlers) e as classes dos componentes. */\npublic final class Components {\n    private Components() {}\n\n",
     );
-    s.push_str("    static boolean asBool(Object v) {\n        return v instanceof Boolean b && b;\n    }\n\n    static double asNumber(Object v) {\n        return v instanceof Number n ? n.doubleValue() : 0;\n    }\n\n    static String asText(Object v) {\n        return v == null ? \"\" : v.toString();\n    }\n");
+    s.push_str("    static boolean asBool(Object v) {\n        return v instanceof Boolean b && b;\n    }\n\n    static double asNumber(Object v) {\n        return v instanceof Number n ? n.doubleValue() : 0;\n    }\n\n    static String asText(Object v) {\n        return v == null ? \"\" : v instanceof java.util.Map<?, ?> || v instanceof java.util.List<?> ? Aylis.Json.write(v) : v.toString();\n    }\n");
     s.push_str(JAVA_HELPERS);
     let mut s = Out::from(s);
     s.begin(Part::Types);
@@ -2828,7 +2828,7 @@ fn go(m: &Model) -> Out {
     let mut s = format!("// {}\n\npackage forms\n\nimport (\n\t\"encoding/json\"\n\t\"fmt\"\n\t\"strconv\"\n\t\"strings\"\n\t\"time\"\n\n\t\"aylis.dev/cliente/aylis\"\n)\n\n", HEADER.replace('\n', "\n// "));
     s.push_str("var _ = fmt.Sprint\n\n");
     s.push_str("func asBool(v any) bool {\n\tb, _ := v.(bool)\n\treturn b\n}\n\nfunc asNumber(v any) float64 {\n\tswitch n := v.(type) {\n\tcase float64:\n\t\treturn n\n\tcase int:\n\t\treturn float64(n)\n\tcase int64:\n\t\treturn float64(n)\n\t}\n\treturn 0\n}\n\n");
-    s.push_str("func asText(v any) string {\n\tif t, ok := v.(string); ok {\n\t\treturn t\n\t}\n\tif v == nil {\n\t\treturn \"\"\n\t}\n\treturn fmt.Sprint(v)\n}\n");
+    s.push_str("func asText(v any) string {\n\tif t, ok := v.(string); ok {\n\t\treturn t\n\t}\n\tswitch v.(type) {\n\tcase nil:\n\t\treturn \"\"\n\tcase map[string]any, []any:\n\t\tb, _ := json.Marshal(v)\n\t\treturn string(b)\n\t}\n\treturn fmt.Sprint(v)\n}\n");
     s.push_str("\nfunc askCmd(app *aylis.Aylis, cmd string, fields aylis.M) any {\n\tv, err := app.Call(cmd, fields)\n\tif err != nil {\n\t\taylis.Log(cmd+\":\", err)\n\t}\n\treturn v\n}\n");
     s.push_str(GO_HELPERS);
     let mut s = Out::from(s);
@@ -3212,7 +3212,7 @@ fn pascal_unit(m: &Model) -> Out {
     );
     s.begin(Part::Types);
     s.end();
-    s.push_str("\nimplementation\n\nfunction AsText(Data: TJSONData): string;\nbegin\n  if (Data = nil) or (Data.JSONType = jtNull) then\n    Result := ''\n  else\n    Result := Data.AsString;\nend;\n\n");
+    s.push_str("\nimplementation\n\nfunction AsText(Data: TJSONData): string;\nbegin\n  if (Data = nil) or (Data.JSONType = jtNull) then\n    Result := ''\n  else if Data.JSONType in [jtObject, jtArray] then\n    Result := Data.FormatJSON(AsCompressedJSON)\n  else\n    Result := Data.AsString;\nend;\n\n");
     s.push_str(PASCAL_HELPERS);
     s.begin(Part::Types);
     s.end();
@@ -3447,6 +3447,13 @@ def _datetime_text(d):
     return d.strftime("%Y-%m-%dT%H:%M" if d.second == 0 else "%Y-%m-%dT%H:%M:%S")
 
 
+def _text(value):
+    """O texto de um evento: o que é JSON chega já lido."""
+    if value is None or isinstance(value, str):
+        return value or ""
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
 def _list(value):
     if isinstance(value, list):
         return [str(s) for s in value]
@@ -3539,6 +3546,11 @@ export class LocalDateTime {
     toString(): string {
         return `${this.date}T${this.time}`;
     }
+}
+
+/** O texto de um evento: o que é JSON chega já lido. */
+export function textOf(value: unknown): string {
+    return typeof value === "string" ? value : value == null ? "" : JSON.stringify(value);
 }
 
 export function listOf(value: unknown): string[] {
@@ -4411,11 +4423,13 @@ fn event_arg_value(language: Language, e: &str, kind: &Kind) -> String {
         };
     }
     match language {
+        // Um texto que é JSON (a mensagem de um WebSocket) vem como objeto.
+        Language::Python if *kind == Kind::Text => format!("_text({e})"),
         Language::Python => python_from(e, kind),
         Language::TypeScript => match kind {
             Kind::Bool => format!("{e} as boolean"),
             Kind::Int | Kind::Float => format!("Number({e} ?? 0)"),
-            Kind::Text => format!("String({e} ?? \"\")"),
+            Kind::Text => format!("components.textOf({e})"),
             Kind::Color => format!("Color.fromJson({e})"),
             Kind::Date => format!("components.LocalDate.fromJson({e})"),
             Kind::Time => format!("components.LocalTime.fromJson({e})"),
@@ -4860,6 +4874,8 @@ fn csharp_records(records: &Records, order: &[String]) -> String {
 }
 
 fn java_records(records: &Records, order: &[String]) -> String {
+    // Um campo pode ter o nome de uma palavra do Java (o `default` do `ApiParam`).
+    let camel = |name: &str| crate::apiclient::hosts::free(camel(name), crate::apiclient::hosts::JAVA_WORDS);
     let mut s = String::new();
     for name in order {
         let fields = &records[name];

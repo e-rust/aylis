@@ -241,7 +241,11 @@ impl App {
                 let e = pointer_event(self.windows[index].pointer, button, PointerKind::Mouse);
                 self.pointer_down = *state == ElementState::Pressed;
                 match state {
-                    ElementState::Pressed => self.ui.pointer_down(form, e),
+                    ElementState::Pressed => {
+                        #[cfg(all(native_webview, target_os = "windows"))]
+                        self.native.reclaim_focus();
+                        self.ui.pointer_down(form, e);
+                    }
                     ElementState::Released => self.ui.pointer_up(form, e),
                 }
             }
@@ -271,7 +275,11 @@ impl App {
                 self.windows[index].pointer = p;
                 let e = PointerEvent { pointer_id: touch.id, ..pointer_event(p, Default::default(), PointerKind::Touch) };
                 match touch.phase {
-                    TouchPhase::Started => self.ui.pointer_down(form, e),
+                    TouchPhase::Started => {
+                        #[cfg(all(native_webview, target_os = "windows"))]
+                        self.native.reclaim_focus();
+                        self.ui.pointer_down(form, e);
+                    }
                     TouchPhase::Moved => self.ui.pointer_move(form, e),
                     TouchPhase::Ended => {
                         self.ui.pointer_up(form, e);

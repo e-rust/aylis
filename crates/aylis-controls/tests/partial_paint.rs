@@ -842,7 +842,7 @@ fn the_end_of_scroll_effect_paints_by_parts_and_goes_back() {
             let label = format!("{name}, {style:?}");
             // O dedo desce no topo: o conteúdo já está no começo, então abre o puxão.
             screen.ui.pointer_down(form, touch(100.0));
-            let mut frame = |screen: &mut Screen, previous: &mut Vec<u32>, step: &str| {
+            let frame = |screen: &mut Screen, previous: &mut Vec<u32>, step: &str| {
                 screen.ui.tick();
                 let Some((partial, _)) = screen.partial(previous) else {
                     // Soltar com o dedo andando começa a inércia, que pede a janela inteira.
@@ -932,5 +932,271 @@ fn drawing_and_dragging_a_selection_in_a_paint_canvas_repaint_only_what_changed(
     for i in 1..6 {
         screen.ui.pointer_move(form, at(200.0 + i as f32 * 15.0, 120.0 + i as f32 * 9.0));
         check(&mut screen, &mut previous, &format!("seleção {i}"), 400.0);
+    }
+}
+
+/// Uma lista reciclada (`VirtualList`) com `rows` linhas, o form e a lista.
+fn recycled_list(renderer: &aylis_skia::SkiaRenderer, rows: i64, props: &[(&str, PropValue)]) -> (Ui, ComponentId, ComponentId) {
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    ui.services_mut().text = Some(Box::new(renderer.text_service()));
+    let form = ui.create("Form", None).unwrap();
+    ui.set_prop(form, "width", W as f64).unwrap();
+    ui.set_prop(form, "height", H as f64).unwrap();
+    ui.show(form).unwrap();
+    let list = ui.create("VirtualList", Some(form)).unwrap();
+    for (prop, value) in [("align", PropValue::from("none")), ("left", 40.0.into()), ("top", 40.0.into()), ("width", 400.0.into()), ("height", 600.0.into()), ("item_height", 50.0.into())] {
+        ui.set_prop(list, prop, value).unwrap();
+    }
+    let row = ui.create("Panel", Some(list)).unwrap();
+    let _ = ui.set_prop(row, "margins", "8,4,8,4");
+    for (class, name, left) in [("Label", "lblNome", 10.0), ("Button", "btnAbrir", 220.0)] {
+        let part = ui.create(class, Some(row)).unwrap();
+        ui.set_name(part, name).unwrap();
+        for (prop, value) in [("left", left.into()), ("top", PropValue::from(6.0)), ("width", 120.0.into()), ("height", 28.0.into())] {
+            ui.set_prop(part, prop, value).unwrap();
+        }
+    }
+    ui.on(list, "on_bind", |ui, list, args| {
+        let EventArgs::Value(PropValue::Int(i)) = args else { return };
+        let Some(row) = aylis_controls::VirtualList::item(ui, list, *i as usize) else { return };
+        let label = ui.find_in(row, "lblNome").unwrap();
+        let _ = ui.set_prop(label, "text", format!("Linha {i}"));
+    });
+    for (prop, value) in props {
+        ui.set_prop(list, prop, value.clone()).unwrap();
+    }
+    ui.set_prop(list, "item_count", rows).unwrap();
+    ui.set_time(1000.0);
+    ui.layout();
+    ui.process_events();
+    (ui, form, list)
+}
+
+/// Rolar a lista reciclada (issue 5 do GitHub: cada passo refazia o layout e repintava a janela
+/// inteira) é como rolar o `ScrollBox`: os pixels já pintados são copiados, só as linhas que
+/// entram e a barra são pintadas, e a imagem sai igual à pintura inteira.
+#[test]
+fn scrolling_a_recycled_list_copies_the_pixels_already_painted() {
+    let renderer = aylis_skia::SkiaRenderer::new();
+    let cases: [(&str, Vec<(&str, PropValue)>); 6] = [
+        ("linhas iguais", vec![]),
+        ("tamanhos diferentes", vec![("sizes", (0..200).map(|i| if i % 3 == 0 { "70" } else { "44" }).collect::<Vec<_>>().join(";").into())]),
+        ("com a barra", vec![("scroll_bar", "auto".into())]),
+        ("grade", vec![("columns", 2i64.into())]),
+        ("sobre um degradê", vec![("fill", "#FFFFFF".into())]),
+        ("linha escolhida", vec![("selection", "single".into()), ("selected", "3".into())]),
+    ];
+    for (label, props) in cases {
+        let (mut ui, form, list) = recycled_list(&renderer, 200, &props);
+        if label == "sobre um degradê" {
+            let below = ui.create("Rectangle", Some(form)).unwrap();
+            for (prop, value) in [("left", PropValue::from(0.0)), ("top", 0.0.into()), ("width", 500.0.into()), ("height", 700.0.into()), ("fill", "#3366CC".into()), ("gradient_to", "#FFCC00".into())] {
+                let _ = ui.set_prop(below, prop, value);
+            }
+            let circle = ui.create("Circle", Some(form)).unwrap();
+            for (prop, value) in [("left", PropValue::from(100.0)), ("top", 200.0.into()), ("width", 200.0.into()), ("height", 200.0.into()), ("fill", "#CC3333".into())] {
+                ui.set_prop(circle, prop, value).unwrap();
+            }
+            ui.set_child_index(list, 99).unwrap();
+        }
+        // As linhas que a lista usa são criadas antes (cada uma nova refaz o layout uma vez).
+        for delta in [-95.0, -60.0, -70.0, -85.0, 1000.0] {
+            ui.wheel(form, WheelEvent { position: PointF::new(240.0, 340.0), delta: PointF::new(0.0, delta), ..Default::default() });
+            ui.process_events();
+            ui.layout();
+        }
+        let mut pixels = vec![0u32; (W * H) as usize];
+        let full = |ui: &mut Ui, pixels: &mut Vec<u32>| {
+            let _ = ui.take_frame(form);
+            renderer.render_area_to_pixels(pixels, W, H, 1.0, Color::WHITE, None, |c| ui.paint_region(form, c, None));
+        };
+        full(&mut ui, &mut pixels);
+        let mut copied = 0;
+        // Passos curtos, um salto maior que a lista, a volta e o fim.
+        for (step, delta) in [-37.0, -37.0, -120.0, -13.0, 52.0, -900.0, -37.0, 300.0, 41.0].into_iter().enumerate() {
+            ui.wheel(form, WheelEvent { position: PointF::new(240.0, 340.0), delta: PointF::new(0.0, delta), ..Default::default() });
+            ui.process_events();
+            let frame = ui.take_frame(form).snapped(1.0);
+            let FrameDamage::Parts { moves, areas } = frame else { panic!("{label}, passo {step}: rolar não pode repintar a janela inteira") };
+            copied += moves.len();
+            if delta.abs() < 60.0 && label != "sobre um degradê" {
+                let painted: f32 = areas.iter().map(|a| a.width * a.height).sum();
+                assert!(painted < 400.0 * 600.0 * 0.45, "{label}, passo {step}: pintou demais ao rolar: {areas:?}");
+            }
+            let mut partial = pixels.clone();
+            renderer.render_parts_to_pixels(&mut partial, W, H, 1.0, Color::WHITE, &moves, &areas, |c, a| ui.paint_regions(form, c, a));
+            full(&mut ui, &mut pixels);
+            let (count, first) = differences(&partial, &pixels);
+            assert_eq!(count, 0, "{label}, passo {step}: a cópia deixou resto, o primeiro em {first:?}");
+            // O layout inteiro não muda nada: as linhas já estão no lugar dele.
+            let places = |ui: &Ui| -> Vec<Option<RectF>> { aylis_controls::VirtualList::visible(ui, list).into_iter().map(|i| ui.absolute_rect(aylis_controls::VirtualList::item(ui, list, i).unwrap())).collect() };
+            let before = places(&ui);
+            ui.layout();
+            assert_eq!(places(&ui), before, "{label}, passo {step}");
+            full(&mut ui, &mut pixels);
+        }
+        if label == "sobre um degradê" {
+            assert_eq!(copied, 0, "{label}: o que está atrás da lista não anda com ela");
+            continue;
+        }
+        assert!(copied >= 8, "{label}: as rolagens não viraram cópia ({copied})");
+    }
+}
+
+/// O custo de cada passo da rolagem (`cargo test --release ... -- --ignored --nocapture`).
+#[test]
+#[ignore = "medida"]
+fn the_cost_of_each_scroll_step_of_a_recycled_list() {
+    let renderer = aylis_skia::SkiaRenderer::new();
+    let (mut ui, form, _) = recycled_list(&renderer, 100_000, &[]);
+    // O resto da tela, como num app.
+    for i in 0..200 {
+        let b = ui.create("Button", Some(form)).unwrap();
+        for (prop, value) in [("left", 460.0 + (i % 10) as f64 * 80.0), ("top", 20.0 + (i / 10) as f64 * 45.0), ("width", 76.0), ("height", 36.0)] {
+            ui.set_prop(b, prop, value).unwrap();
+        }
+    }
+    let mut pixels = vec![0u32; (W * H) as usize];
+    let _ = ui.take_frame(form);
+    renderer.render_area_to_pixels(&mut pixels, W, H, 1.0, Color::WHITE, None, |c| ui.paint_region(form, c, None));
+    let (mut logic, mut paint, steps) = (0.0, 0.0, 300);
+    for _ in 0..steps {
+        let start = std::time::Instant::now();
+        ui.wheel(form, WheelEvent { position: PointF::new(240.0, 340.0), delta: PointF::new(0.0, -17.0), ..Default::default() });
+        ui.process_events();
+        let frame = ui.take_frame(form).snapped(1.0);
+        logic += start.elapsed().as_secs_f64();
+        let start = std::time::Instant::now();
+        let _ = match frame {
+            FrameDamage::Parts { moves, areas } => renderer.render_parts_to_pixels(&mut pixels, W, H, 1.0, Color::WHITE, &moves, &areas, |c, a| ui.paint_regions(form, c, a)),
+            FrameDamage::Whole => renderer.render_area_to_pixels(&mut pixels, W, H, 1.0, Color::WHITE, None, |c| ui.paint_region(form, c, None)),
+        };
+        paint += start.elapsed().as_secs_f64();
+    }
+    println!("por passo: lista e layout {:.3} ms, pintura {:.3} ms", logic * 1000.0 / steps as f64, paint * 1000.0 / steps as f64);
+}
+
+/// O `zoom` (só do desenho) repintado por partes dá a mesma imagem da pintura inteira, a cada passo
+/// de uma ampliação, de uma redução e de um ponto parado num canto; um controle de dentro que muda
+/// com o pai ampliado também. A janela não é repintada inteira: só o cartão.
+#[test]
+fn a_zoomed_card_repaints_only_its_place() {
+    for painter in painters() {
+        let mut ui = Ui::new();
+        aylis_controls::register(&mut ui);
+        ui.services_mut().text = Some(painter.text_service());
+        let form = ui.add_root(aylis_controls::Form::new("Zoom", W as f32, H as f32));
+        let card = ui.add(aylis_controls::Card::default(), form);
+        ui.control_mut(card).unwrap().set_rect(400.0, 300.0, 300.0, 200.0);
+        let button = ui.add(aylis_controls::Button::new("Responder"), card);
+        ui.control_mut(button).unwrap().set_rect(40.0, 60.0, 140.0, 40.0);
+        // Um vizinho desenhado depois, que a ampliação alcança.
+        let next = ui.add(aylis_controls::Button::new("Vizinho"), form);
+        ui.control_mut(next).unwrap().set_rect(705.0, 320.0, 120.0, 40.0);
+        ui.show(form).unwrap();
+        ui.layout();
+        let mut screen = Screen { ui, form, painter };
+        let mut before = screen.full();
+        let _ = screen.ui.take_damage(form);
+        let steps: [((f64, f64), f64, f64); 9] = [
+            ((0.5, 0.5), 1.05, 1.05),
+            ((0.5, 0.5), 1.3, 1.3),
+            ((0.5, 0.5), 2.0, 1.5),
+            ((0.5, 0.5), 0.5, 0.8),
+            ((0.5, 0.5), 1.0, 1.0),
+            ((0.0, 1.0), 0.2, 0.2),
+            ((0.0, 1.0), 0.0, 0.0),
+            ((0.0, 1.0), 0.7, 0.7),
+            ((1.0, 0.0), 1.4, 1.1),
+        ];
+        let mut parts = 0;
+        for (i, (origin, x, y)) in steps.into_iter().enumerate() {
+            screen.ui.set_prop(card, "zoom_origin_x", origin.0).unwrap();
+            screen.ui.set_prop(card, "zoom_origin_y", origin.1).unwrap();
+            screen.ui.set_prop(card, "zoom_x", x).unwrap();
+            screen.ui.set_prop(card, "zoom_y", y).unwrap();
+            for inside in [false, true] {
+                if inside {
+                    screen.ui.set_prop(button, "fill", if i % 2 == 0 { "#FF00AA" } else { "#00AA55" }).unwrap();
+                }
+                // O que passou da área pede a janela inteira no quadro seguinte.
+                let partial = screen.partial(&before);
+                let partial = partial.filter(|_| screen.ui.take_frame(form) != FrameDamage::Whole);
+                let full = screen.full();
+                let _ = screen.ui.take_damage(form);
+                if let Some((image, area)) = partial {
+                    parts += 1;
+                    assert!(area.width * area.height < (W * H) as f32 * 0.5, "passo {i}: a área {area:?}");
+                    assert_eq!(differences(&image, &full).0, 0, "passo {i} ({origin:?} {x} × {y}, dentro {inside}), área {area:?}: {:?}", differences(&image, &full).1);
+                }
+                before = full;
+            }
+        }
+        assert!(parts >= 14, "{parts} de 18 por partes");
+    }
+}
+
+/// Arrastar a barra com mais de um movimento do mouse por quadro (o mouse manda mais avisos que o
+/// monitor, ainda mais com a máquina ocupada): a cópia anda a soma deles, e a barra de antes, que
+/// vai junto, tem de ser apagada onde caiu. Sobrava a ponta dela a cada quadro, uma fileira de
+/// marcas na calha (visto na página do Aylis no navegador).
+#[test]
+fn several_scroll_steps_in_a_frame_leave_no_trace_of_the_bar() {
+    let renderer = aylis_skia::SkiaRenderer::new();
+    for horizontal in [false, true] {
+        let mut ui = Ui::new();
+        aylis_controls::register(&mut ui);
+        ui.services_mut().text = Some(Box::new(renderer.text_service()));
+        let form = ui.add_root(aylis_controls::Form::new("Barra", W as f32, H as f32));
+        ui.show(form).unwrap();
+        let scroll = ui.create("ScrollBox", Some(form)).unwrap();
+        ui.set_prop(scroll, "horizontal", horizontal).unwrap();
+        ui.control_mut(scroll).unwrap().set_rect(40.0, 40.0, 600.0, 600.0);
+        for i in 0..40 {
+            let child = ui.add(aylis_controls::Button::new(format!("{i}")), scroll);
+            let at = i as f32 * 50.0;
+            ui.control_mut(child).unwrap().set_rect(if horizontal { at } else { 8.0 }, if horizontal { 8.0 } else { at }, 44.0, 40.0);
+        }
+        ui.set_time(1000.0);
+        ui.layout();
+        let mut pixels = vec![0u32; (W * H) as usize];
+        let full = |ui: &mut Ui, pixels: &mut Vec<u32>| {
+            let _ = ui.take_frame(form);
+            renderer.render_area_to_pixels(pixels, W, H, 1.0, Color::WHITE, None, |c| ui.paint_region(form, c, None));
+        };
+        let on_bar = |v: f32| PointerEvent { position: if horizontal { PointF::new(v, 635.0) } else { PointF::new(635.0, v) }, ..Default::default() };
+        ui.pointer_move(form, on_bar(60.0));
+        ui.pointer_down(form, on_bar(60.0));
+        // A barra longe da beirada: perto dela, o resto cairia fora da caixa.
+        let mut v = 320.0;
+        ui.pointer_move(form, on_bar(v));
+        full(&mut ui, &mut pixels);
+        let mut copied = 0;
+        // Os movimentos de cada quadro: para a frente, para trás e indo e voltando.
+        for (step, moves_in_frame) in [&[9.0, 9.0][..], &[6.0, 11.0, 7.0], &[20.0], &[-5.0, -8.0], &[-9.0, 14.0, 3.0], &[12.0, 12.0, 12.0, 12.0]].iter().enumerate() {
+            for d in *moves_in_frame {
+                v += d;
+                ui.pointer_move(form, on_bar(v));
+            }
+            let FrameDamage::Parts { moves, areas } = ui.take_frame(form).snapped(1.0) else { panic!("passo {step}: a janela inteira") };
+            copied += moves.len();
+            let painted: f32 = areas.iter().map(|a| a.width * a.height).sum();
+            assert!(painted < 600.0 * 600.0 * 0.5, "passo {step}: pintou demais: {areas:?}");
+            let mut partial = pixels.clone();
+            renderer.render_parts_to_pixels(&mut partial, W, H, 1.0, Color::WHITE, &moves, &areas, |c, a| ui.paint_regions(form, c, a));
+            full(&mut ui, &mut pixels);
+            let (count, first) = differences(&partial, &pixels);
+            assert_eq!(count, 0, "horizontal {horizontal}, passo {step}: o primeiro em {first:?}");
+            // Na faixa da barra, sem a folga dos tons: ela é clara sobre um fundo claro.
+            let traces = (0..partial.len())
+                .filter(|&i| {
+                    let across = if horizontal { i / W as usize } else { i % W as usize };
+                    (628..640).contains(&across) && tones(partial[i], pixels[i]) > 8
+                })
+                .count();
+            assert_eq!(traces, 0, "horizontal {horizontal}, passo {step}: sobrou um pedaço da barra");
+        }
+        assert!(copied >= 5, "as rolagens não viraram cópia ({copied})");
     }
 }

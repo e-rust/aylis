@@ -193,6 +193,10 @@ pub struct Shadow {
 }
 
 impl Shadow {
+    /// Nenhuma sombra: num controle, tira a do tema (o `"none"` da propriedade `shadow`; sem
+    /// valor, vale a do tema).
+    pub const NONE: Shadow = Shadow { color: Color::TRANSPARENT, blur: 0.0, offset: PointF::ZERO, spread: 0.0 };
+
     pub fn new(color: Color, blur: f32, dx: f32, dy: f32) -> Self {
         Self { color, blur, offset: PointF::new(dx, dy), spread: 0.0 }
     }
@@ -204,8 +208,11 @@ impl Shadow {
     }
 
     /// Lê `"dx dy desfoque [espalhamento] [#cor]"`, como o `box-shadow` do CSS (aceita `px`).
-    /// Sem cor, fica preto a 25%.
+    /// Sem cor, fica preto a 25%. `"none"` é [`Shadow::NONE`].
     pub fn parse(spec: &str) -> Option<Shadow> {
+        if spec.trim().eq_ignore_ascii_case("none") {
+            return Some(Self::NONE);
+        }
         let mut numbers = Vec::new();
         let mut color = None;
         for token in spec.split(|c: char| c.is_whitespace() || c == ',').filter(|t| !t.is_empty()) {
@@ -231,6 +238,9 @@ impl Shadow {
 
     /// O texto que [`Shadow::parse`] lê (o espalhamento só aparece quando não é zero).
     pub fn to_spec(&self) -> String {
+        if *self == Self::NONE {
+            return "none".into();
+        }
         let n = |v: f32| format!("{}", (v * 100.0).round() / 100.0);
         let mut s = format!("{} {} {}", n(self.offset.x), n(self.offset.y), n(self.blur));
         if self.spread != 0.0 {

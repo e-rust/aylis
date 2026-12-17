@@ -25,6 +25,10 @@
           "arquivo": "guias/3d.md"
         },
         {
+          "titulo": "Criar uma API",
+          "arquivo": "guias/api.md"
+        },
+        {
           "titulo": "Apps fora do alcance do Aylis: o que cada um pediria",
           "arquivo": "guias/apps-fora-do-alcance.md"
         },
@@ -97,7 +101,7 @@
           "arquivo": "guias/push.md"
         },
         {
-          "titulo": "Rede: HTTP e WebSocket",
+          "titulo": "Rede: HTTP, WebSocket e eventos",
           "arquivo": "guias/rede.md"
         },
         {
@@ -550,6 +554,10 @@
           "arquivo": "componentes/FlowLayout.md"
         },
         {
+          "titulo": "FormStack",
+          "arquivo": "componentes/FormStack.md"
+        },
+        {
           "titulo": "Frame",
           "arquivo": "componentes/Frame.md"
         },
@@ -607,6 +615,34 @@
           "arquivo": "componentes/Analytics.md"
         },
         {
+          "titulo": "ApiFiles",
+          "arquivo": "componentes/ApiFiles.md"
+        },
+        {
+          "titulo": "ApiModule",
+          "arquivo": "componentes/ApiModule.md"
+        },
+        {
+          "titulo": "ApiOpenId",
+          "arquivo": "componentes/ApiOpenId.md"
+        },
+        {
+          "titulo": "ApiRoute",
+          "arquivo": "componentes/ApiRoute.md"
+        },
+        {
+          "titulo": "ApiServer",
+          "arquivo": "componentes/ApiServer.md"
+        },
+        {
+          "titulo": "ApiTable",
+          "arquivo": "componentes/ApiTable.md"
+        },
+        {
+          "titulo": "ApiTask",
+          "arquivo": "componentes/ApiTask.md"
+        },
+        {
           "titulo": "AppLink",
           "arquivo": "componentes/AppLink.md"
         },
@@ -627,6 +663,10 @@
           "arquivo": "componentes/Clipboard.md"
         },
         {
+          "titulo": "Database",
+          "arquivo": "componentes/Database.md"
+        },
+        {
           "titulo": "DragImage",
           "arquivo": "componentes/DragImage.md"
         },
@@ -637,6 +677,10 @@
         {
           "titulo": "EventRecorder",
           "arquivo": "componentes/EventRecorder.md"
+        },
+        {
+          "titulo": "EventStreamClient",
+          "arquivo": "componentes/EventStreamClient.md"
         },
         {
           "titulo": "FrameTimer",
@@ -1159,8 +1203,24 @@
           "arquivo": "componentes/LoftyTagsProvider.md"
         },
         {
+          "titulo": "MySqlDriver",
+          "arquivo": "componentes/MySqlDriver.md"
+        },
+        {
           "titulo": "OfficeConverter",
           "arquivo": "componentes/OfficeConverter.md"
+        },
+        {
+          "titulo": "PostgresDriver",
+          "arquivo": "componentes/PostgresDriver.md"
+        },
+        {
+          "titulo": "SqlServerDriver",
+          "arquivo": "componentes/SqlServerDriver.md"
+        },
+        {
+          "titulo": "SqliteDriver",
+          "arquivo": "componentes/SqliteDriver.md"
         },
         {
           "titulo": "SystemSpellChecker",

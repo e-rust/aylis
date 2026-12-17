@@ -309,3 +309,55 @@ fn the_drop_outline_can_be_turned_off() {
     assert_eq!(ui.drag_view(form).map(|v| v.2), Some(Some(target)), "e continua sendo o destino");
     ui.pointer_up(form, at(250.0, 50.0));
 }
+
+/// Com o `drop_types` e o `on_drag_over`: o tipo errado nem pergunta, e o certo ainda pode ser
+/// recusado pelo handler (antes ele nunca era chamado).
+#[test]
+fn drop_types_filter_before_asking_on_drag_over() {
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    let form = ui.add_root(Form::new("t", 600.0, 300.0));
+    let source = panel(&mut ui, form, 10.0);
+    let target = panel(&mut ui, form, 200.0);
+    ui.control_mut(source).unwrap().set_draggable(true);
+    ui.set_prop(target, "drop_types", "conversa").unwrap();
+    ui.layout();
+    let asked = Rc::new(RefCell::new(Vec::new()));
+    let seen = asked.clone();
+    ui.on(target, "on_drag_over", move |ui, _, args| {
+        let EventArgs::Text(data) = args else { return };
+        seen.borrow_mut().push(data.clone());
+        if data == "conversa:daqui" {
+            ui.reject_drop();
+        }
+    });
+    let mut accepts = |data: &str| {
+        ui.set_prop(source, "drag_data", data).unwrap();
+        ui.pointer_down(form, at(50.0, 50.0));
+        ui.pointer_move(form, at(120.0, 50.0));
+        ui.pointer_move(form, at(250.0, 50.0));
+        let accepted = ui.drag_view(form).unwrap().2 == Some(target);
+        ui.pointer_up(form, at(250.0, 50.0));
+        accepted
+    };
+    assert!(accepts("conversa:outra"));
+    assert!(!accepts("conversa:daqui"), "o handler recusa um tipo aceito");
+    assert!(!accepts("pasta:1"));
+    assert_eq!(asked.borrow().as_slice(), ["conversa:outra", "conversa:daqui"], "o tipo errado nem pergunta");
+}
+
+/// O rótulo vazio é um pedido: nada de texto junto do mouse (só a imagem, se houver).
+#[test]
+fn an_empty_drag_label_shows_no_text() {
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    let form = ui.add_root(Form::new("t", 600.0, 300.0));
+    let source = panel(&mut ui, form, 10.0);
+    ui.control_mut(source).unwrap().set_draggable(true);
+    ui.on(source, "on_drag_start", |ui, _, _| ui.begin_drag("conversa:1796", ""));
+    ui.layout();
+    ui.pointer_down(form, at(50.0, 50.0));
+    ui.pointer_move(form, at(120.0, 50.0));
+    assert_eq!(ui.drag_data(form), Some("conversa:1796"));
+    assert_eq!(ui.drag_view(form).unwrap().0, "");
+}

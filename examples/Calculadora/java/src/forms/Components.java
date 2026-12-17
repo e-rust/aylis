@@ -19,7 +19,7 @@ public final class Components {
     }
 
     static String asText(Object v) {
-        return v == null ? "" : v.toString();
+        return v == null ? "" : v instanceof java.util.Map<?, ?> || v instanceof java.util.List<?> ? Aylis.Json.write(v) : v.toString();
     }
 
     static java.time.LocalDate asDate(Object v) {
@@ -2522,6 +2522,38 @@ public final class Components {
             setProp("translate_y", value);
         }
 
+        public double getZoomX() {
+            return asNumber(getProp("zoom_x"));
+        }
+
+        public void setZoomX(double value) {
+            setProp("zoom_x", value);
+        }
+
+        public double getZoomY() {
+            return asNumber(getProp("zoom_y"));
+        }
+
+        public void setZoomY(double value) {
+            setProp("zoom_y", value);
+        }
+
+        public double getZoomOriginX() {
+            return asNumber(getProp("zoom_origin_x"));
+        }
+
+        public void setZoomOriginX(double value) {
+            setProp("zoom_origin_x", value);
+        }
+
+        public double getZoomOriginY() {
+            return asNumber(getProp("zoom_origin_y"));
+        }
+
+        public void setZoomOriginY(double value) {
+            setProp("zoom_origin_y", value);
+        }
+
         public double getAspectRatio() {
             return asNumber(getProp("aspect_ratio"));
         }
@@ -2842,6 +2874,22 @@ public final class Components {
             setProp("on_pointer_down", value);
         }
 
+        public String getOnPointerDownOutside() {
+            return asText(getProp("on_pointer_down_outside"));
+        }
+
+        public void setOnPointerDownOutside(String value) {
+            setProp("on_pointer_down_outside", value);
+        }
+
+        public String getOnChildPointerDown() {
+            return asText(getProp("on_child_pointer_down"));
+        }
+
+        public void setOnChildPointerDown(String value) {
+            setProp("on_child_pointer_down", value);
+        }
+
         public String getOnPointerUp() {
             return asText(getProp("on_pointer_up"));
         }
@@ -2872,6 +2920,22 @@ public final class Components {
 
         public void setOnPointerLeave(String value) {
             setProp("on_pointer_leave", value);
+        }
+
+        public String getOnPointerEnterWithin() {
+            return asText(getProp("on_pointer_enter_within"));
+        }
+
+        public void setOnPointerEnterWithin(String value) {
+            setProp("on_pointer_enter_within", value);
+        }
+
+        public String getOnPointerLeaveWithin() {
+            return asText(getProp("on_pointer_leave_within"));
+        }
+
+        public void setOnPointerLeaveWithin(String value) {
+            setProp("on_pointer_leave_within", value);
         }
 
         public String getOnWheel() {
@@ -3369,6 +3433,14 @@ public final class Components {
             setProp("close_action", value.value);
         }
 
+        public boolean isCloseToTray() {
+            return asBool(getProp("close_to_tray"));
+        }
+
+        public void setCloseToTray(boolean value) {
+            setProp("close_to_tray", value);
+        }
+
         public double getFrameRate() {
             return asNumber(getProp("frame_rate"));
         }
@@ -3849,6 +3921,38 @@ public final class Components {
             setProp("translate_y", value);
         }
 
+        public double getZoomX() {
+            return asNumber(getProp("zoom_x"));
+        }
+
+        public void setZoomX(double value) {
+            setProp("zoom_x", value);
+        }
+
+        public double getZoomY() {
+            return asNumber(getProp("zoom_y"));
+        }
+
+        public void setZoomY(double value) {
+            setProp("zoom_y", value);
+        }
+
+        public double getZoomOriginX() {
+            return asNumber(getProp("zoom_origin_x"));
+        }
+
+        public void setZoomOriginX(double value) {
+            setProp("zoom_origin_x", value);
+        }
+
+        public double getZoomOriginY() {
+            return asNumber(getProp("zoom_origin_y"));
+        }
+
+        public void setZoomOriginY(double value) {
+            setProp("zoom_origin_y", value);
+        }
+
         public double getAspectRatio() {
             return asNumber(getProp("aspect_ratio"));
         }
@@ -4169,6 +4273,22 @@ public final class Components {
             setProp("on_pointer_down", value);
         }
 
+        public String getOnPointerDownOutside() {
+            return asText(getProp("on_pointer_down_outside"));
+        }
+
+        public void setOnPointerDownOutside(String value) {
+            setProp("on_pointer_down_outside", value);
+        }
+
+        public String getOnChildPointerDown() {
+            return asText(getProp("on_child_pointer_down"));
+        }
+
+        public void setOnChildPointerDown(String value) {
+            setProp("on_child_pointer_down", value);
+        }
+
         public String getOnPointerUp() {
             return asText(getProp("on_pointer_up"));
         }
@@ -4199,6 +4319,22 @@ public final class Components {
 
         public void setOnPointerLeave(String value) {
             setProp("on_pointer_leave", value);
+        }
+
+        public String getOnPointerEnterWithin() {
+            return asText(getProp("on_pointer_enter_within"));
+        }
+
+        public void setOnPointerEnterWithin(String value) {
+            setProp("on_pointer_enter_within", value);
+        }
+
+        public String getOnPointerLeaveWithin() {
+            return asText(getProp("on_pointer_leave_within"));
+        }
+
+        public void setOnPointerLeaveWithin(String value) {
+            setProp("on_pointer_leave_within", value);
         }
 
         public String getOnWheel() {
@@ -4724,6 +4860,38 @@ public final class Components {
             setProp("translate_y", value);
         }
 
+        public double getZoomX() {
+            return asNumber(getProp("zoom_x"));
+        }
+
+        public void setZoomX(double value) {
+            setProp("zoom_x", value);
+        }
+
+        public double getZoomY() {
+            return asNumber(getProp("zoom_y"));
+        }
+
+        public void setZoomY(double value) {
+            setProp("zoom_y", value);
+        }
+
+        public double getZoomOriginX() {
+            return asNumber(getProp("zoom_origin_x"));
+        }
+
+        public void setZoomOriginX(double value) {
+            setProp("zoom_origin_x", value);
+        }
+
+        public double getZoomOriginY() {
+            return asNumber(getProp("zoom_origin_y"));
+        }
+
+        public void setZoomOriginY(double value) {
+            setProp("zoom_origin_y", value);
+        }
+
         public double getAspectRatio() {
             return asNumber(getProp("aspect_ratio"));
         }
@@ -5044,6 +5212,22 @@ public final class Components {
             setProp("on_pointer_down", value);
         }
 
+        public String getOnPointerDownOutside() {
+            return asText(getProp("on_pointer_down_outside"));
+        }
+
+        public void setOnPointerDownOutside(String value) {
+            setProp("on_pointer_down_outside", value);
+        }
+
+        public String getOnChildPointerDown() {
+            return asText(getProp("on_child_pointer_down"));
+        }
+
+        public void setOnChildPointerDown(String value) {
+            setProp("on_child_pointer_down", value);
+        }
+
         public String getOnPointerUp() {
             return asText(getProp("on_pointer_up"));
         }
@@ -5074,6 +5258,22 @@ public final class Components {
 
         public void setOnPointerLeave(String value) {
             setProp("on_pointer_leave", value);
+        }
+
+        public String getOnPointerEnterWithin() {
+            return asText(getProp("on_pointer_enter_within"));
+        }
+
+        public void setOnPointerEnterWithin(String value) {
+            setProp("on_pointer_enter_within", value);
+        }
+
+        public String getOnPointerLeaveWithin() {
+            return asText(getProp("on_pointer_leave_within"));
+        }
+
+        public void setOnPointerLeaveWithin(String value) {
+            setProp("on_pointer_leave_within", value);
         }
 
         public String getOnWheel() {
@@ -5355,6 +5555,14 @@ public final class Components {
             setRef("focus_control", value);
         }
 
+        public boolean isShowMnemonic() {
+            return asBool(getProp("show_mnemonic"));
+        }
+
+        public void setShowMnemonic(boolean value) {
+            setProp("show_mnemonic", value);
+        }
+
         public double getLeft() {
             return asNumber(getProp("left"));
         }
@@ -5633,6 +5841,38 @@ public final class Components {
 
         public void setTranslateY(double value) {
             setProp("translate_y", value);
+        }
+
+        public double getZoomX() {
+            return asNumber(getProp("zoom_x"));
+        }
+
+        public void setZoomX(double value) {
+            setProp("zoom_x", value);
+        }
+
+        public double getZoomY() {
+            return asNumber(getProp("zoom_y"));
+        }
+
+        public void setZoomY(double value) {
+            setProp("zoom_y", value);
+        }
+
+        public double getZoomOriginX() {
+            return asNumber(getProp("zoom_origin_x"));
+        }
+
+        public void setZoomOriginX(double value) {
+            setProp("zoom_origin_x", value);
+        }
+
+        public double getZoomOriginY() {
+            return asNumber(getProp("zoom_origin_y"));
+        }
+
+        public void setZoomOriginY(double value) {
+            setProp("zoom_origin_y", value);
         }
 
         public double getAspectRatio() {
@@ -5955,6 +6195,22 @@ public final class Components {
             setProp("on_pointer_down", value);
         }
 
+        public String getOnPointerDownOutside() {
+            return asText(getProp("on_pointer_down_outside"));
+        }
+
+        public void setOnPointerDownOutside(String value) {
+            setProp("on_pointer_down_outside", value);
+        }
+
+        public String getOnChildPointerDown() {
+            return asText(getProp("on_child_pointer_down"));
+        }
+
+        public void setOnChildPointerDown(String value) {
+            setProp("on_child_pointer_down", value);
+        }
+
         public String getOnPointerUp() {
             return asText(getProp("on_pointer_up"));
         }
@@ -5985,6 +6241,22 @@ public final class Components {
 
         public void setOnPointerLeave(String value) {
             setProp("on_pointer_leave", value);
+        }
+
+        public String getOnPointerEnterWithin() {
+            return asText(getProp("on_pointer_enter_within"));
+        }
+
+        public void setOnPointerEnterWithin(String value) {
+            setProp("on_pointer_enter_within", value);
+        }
+
+        public String getOnPointerLeaveWithin() {
+            return asText(getProp("on_pointer_leave_within"));
+        }
+
+        public void setOnPointerLeaveWithin(String value) {
+            setProp("on_pointer_leave_within", value);
         }
 
         public String getOnWheel() {
@@ -6458,6 +6730,38 @@ public final class Components {
             setProp("translate_y", value);
         }
 
+        public double getZoomX() {
+            return asNumber(getProp("zoom_x"));
+        }
+
+        public void setZoomX(double value) {
+            setProp("zoom_x", value);
+        }
+
+        public double getZoomY() {
+            return asNumber(getProp("zoom_y"));
+        }
+
+        public void setZoomY(double value) {
+            setProp("zoom_y", value);
+        }
+
+        public double getZoomOriginX() {
+            return asNumber(getProp("zoom_origin_x"));
+        }
+
+        public void setZoomOriginX(double value) {
+            setProp("zoom_origin_x", value);
+        }
+
+        public double getZoomOriginY() {
+            return asNumber(getProp("zoom_origin_y"));
+        }
+
+        public void setZoomOriginY(double value) {
+            setProp("zoom_origin_y", value);
+        }
+
         public double getAspectRatio() {
             return asNumber(getProp("aspect_ratio"));
         }
@@ -6770,6 +7074,22 @@ public final class Components {
             setProp("on_pointer_down", value);
         }
 
+        public String getOnPointerDownOutside() {
+            return asText(getProp("on_pointer_down_outside"));
+        }
+
+        public void setOnPointerDownOutside(String value) {
+            setProp("on_pointer_down_outside", value);
+        }
+
+        public String getOnChildPointerDown() {
+            return asText(getProp("on_child_pointer_down"));
+        }
+
+        public void setOnChildPointerDown(String value) {
+            setProp("on_child_pointer_down", value);
+        }
+
         public String getOnPointerUp() {
             return asText(getProp("on_pointer_up"));
         }
@@ -6800,6 +7120,22 @@ public final class Components {
 
         public void setOnPointerLeave(String value) {
             setProp("on_pointer_leave", value);
+        }
+
+        public String getOnPointerEnterWithin() {
+            return asText(getProp("on_pointer_enter_within"));
+        }
+
+        public void setOnPointerEnterWithin(String value) {
+            setProp("on_pointer_enter_within", value);
+        }
+
+        public String getOnPointerLeaveWithin() {
+            return asText(getProp("on_pointer_leave_within"));
+        }
+
+        public void setOnPointerLeaveWithin(String value) {
+            setProp("on_pointer_leave_within", value);
         }
 
         public String getOnWheel() {
@@ -7265,6 +7601,38 @@ public final class Components {
             setProp("translate_y", value);
         }
 
+        public double getZoomX() {
+            return asNumber(getProp("zoom_x"));
+        }
+
+        public void setZoomX(double value) {
+            setProp("zoom_x", value);
+        }
+
+        public double getZoomY() {
+            return asNumber(getProp("zoom_y"));
+        }
+
+        public void setZoomY(double value) {
+            setProp("zoom_y", value);
+        }
+
+        public double getZoomOriginX() {
+            return asNumber(getProp("zoom_origin_x"));
+        }
+
+        public void setZoomOriginX(double value) {
+            setProp("zoom_origin_x", value);
+        }
+
+        public double getZoomOriginY() {
+            return asNumber(getProp("zoom_origin_y"));
+        }
+
+        public void setZoomOriginY(double value) {
+            setProp("zoom_origin_y", value);
+        }
+
         public double getAspectRatio() {
             return asNumber(getProp("aspect_ratio"));
         }
@@ -7585,6 +7953,22 @@ public final class Components {
             setProp("on_pointer_down", value);
         }
 
+        public String getOnPointerDownOutside() {
+            return asText(getProp("on_pointer_down_outside"));
+        }
+
+        public void setOnPointerDownOutside(String value) {
+            setProp("on_pointer_down_outside", value);
+        }
+
+        public String getOnChildPointerDown() {
+            return asText(getProp("on_child_pointer_down"));
+        }
+
+        public void setOnChildPointerDown(String value) {
+            setProp("on_child_pointer_down", value);
+        }
+
         public String getOnPointerUp() {
             return asText(getProp("on_pointer_up"));
         }
@@ -7615,6 +7999,22 @@ public final class Components {
 
         public void setOnPointerLeave(String value) {
             setProp("on_pointer_leave", value);
+        }
+
+        public String getOnPointerEnterWithin() {
+            return asText(getProp("on_pointer_enter_within"));
+        }
+
+        public void setOnPointerEnterWithin(String value) {
+            setProp("on_pointer_enter_within", value);
+        }
+
+        public String getOnPointerLeaveWithin() {
+            return asText(getProp("on_pointer_leave_within"));
+        }
+
+        public void setOnPointerLeaveWithin(String value) {
+            setProp("on_pointer_leave_within", value);
         }
 
         public String getOnWheel() {
@@ -8192,6 +8592,38 @@ public final class Components {
             setProp("translate_y", value);
         }
 
+        public double getZoomX() {
+            return asNumber(getProp("zoom_x"));
+        }
+
+        public void setZoomX(double value) {
+            setProp("zoom_x", value);
+        }
+
+        public double getZoomY() {
+            return asNumber(getProp("zoom_y"));
+        }
+
+        public void setZoomY(double value) {
+            setProp("zoom_y", value);
+        }
+
+        public double getZoomOriginX() {
+            return asNumber(getProp("zoom_origin_x"));
+        }
+
+        public void setZoomOriginX(double value) {
+            setProp("zoom_origin_x", value);
+        }
+
+        public double getZoomOriginY() {
+            return asNumber(getProp("zoom_origin_y"));
+        }
+
+        public void setZoomOriginY(double value) {
+            setProp("zoom_origin_y", value);
+        }
+
         public double getAspectRatio() {
             return asNumber(getProp("aspect_ratio"));
         }
@@ -8504,6 +8936,22 @@ public final class Components {
             setProp("on_pointer_down", value);
         }
 
+        public String getOnPointerDownOutside() {
+            return asText(getProp("on_pointer_down_outside"));
+        }
+
+        public void setOnPointerDownOutside(String value) {
+            setProp("on_pointer_down_outside", value);
+        }
+
+        public String getOnChildPointerDown() {
+            return asText(getProp("on_child_pointer_down"));
+        }
+
+        public void setOnChildPointerDown(String value) {
+            setProp("on_child_pointer_down", value);
+        }
+
         public String getOnPointerUp() {
             return asText(getProp("on_pointer_up"));
         }
@@ -8534,6 +8982,22 @@ public final class Components {
 
         public void setOnPointerLeave(String value) {
             setProp("on_pointer_leave", value);
+        }
+
+        public String getOnPointerEnterWithin() {
+            return asText(getProp("on_pointer_enter_within"));
+        }
+
+        public void setOnPointerEnterWithin(String value) {
+            setProp("on_pointer_enter_within", value);
+        }
+
+        public String getOnPointerLeaveWithin() {
+            return asText(getProp("on_pointer_leave_within"));
+        }
+
+        public void setOnPointerLeaveWithin(String value) {
+            setProp("on_pointer_leave_within", value);
         }
 
         public String getOnWheel() {
@@ -9007,6 +9471,38 @@ public final class Components {
             setProp("translate_y", value);
         }
 
+        public double getZoomX() {
+            return asNumber(getProp("zoom_x"));
+        }
+
+        public void setZoomX(double value) {
+            setProp("zoom_x", value);
+        }
+
+        public double getZoomY() {
+            return asNumber(getProp("zoom_y"));
+        }
+
+        public void setZoomY(double value) {
+            setProp("zoom_y", value);
+        }
+
+        public double getZoomOriginX() {
+            return asNumber(getProp("zoom_origin_x"));
+        }
+
+        public void setZoomOriginX(double value) {
+            setProp("zoom_origin_x", value);
+        }
+
+        public double getZoomOriginY() {
+            return asNumber(getProp("zoom_origin_y"));
+        }
+
+        public void setZoomOriginY(double value) {
+            setProp("zoom_origin_y", value);
+        }
+
         public double getAspectRatio() {
             return asNumber(getProp("aspect_ratio"));
         }
@@ -9327,6 +9823,22 @@ public final class Components {
             setProp("on_pointer_down", value);
         }
 
+        public String getOnPointerDownOutside() {
+            return asText(getProp("on_pointer_down_outside"));
+        }
+
+        public void setOnPointerDownOutside(String value) {
+            setProp("on_pointer_down_outside", value);
+        }
+
+        public String getOnChildPointerDown() {
+            return asText(getProp("on_child_pointer_down"));
+        }
+
+        public void setOnChildPointerDown(String value) {
+            setProp("on_child_pointer_down", value);
+        }
+
         public String getOnPointerUp() {
             return asText(getProp("on_pointer_up"));
         }
@@ -9357,6 +9869,22 @@ public final class Components {
 
         public void setOnPointerLeave(String value) {
             setProp("on_pointer_leave", value);
+        }
+
+        public String getOnPointerEnterWithin() {
+            return asText(getProp("on_pointer_enter_within"));
+        }
+
+        public void setOnPointerEnterWithin(String value) {
+            setProp("on_pointer_enter_within", value);
+        }
+
+        public String getOnPointerLeaveWithin() {
+            return asText(getProp("on_pointer_leave_within"));
+        }
+
+        public void setOnPointerLeaveWithin(String value) {
+            setProp("on_pointer_leave_within", value);
         }
 
         public String getOnWheel() {
@@ -9798,6 +10326,38 @@ public final class Components {
             setProp("translate_y", value);
         }
 
+        public double getZoomX() {
+            return asNumber(getProp("zoom_x"));
+        }
+
+        public void setZoomX(double value) {
+            setProp("zoom_x", value);
+        }
+
+        public double getZoomY() {
+            return asNumber(getProp("zoom_y"));
+        }
+
+        public void setZoomY(double value) {
+            setProp("zoom_y", value);
+        }
+
+        public double getZoomOriginX() {
+            return asNumber(getProp("zoom_origin_x"));
+        }
+
+        public void setZoomOriginX(double value) {
+            setProp("zoom_origin_x", value);
+        }
+
+        public double getZoomOriginY() {
+            return asNumber(getProp("zoom_origin_y"));
+        }
+
+        public void setZoomOriginY(double value) {
+            setProp("zoom_origin_y", value);
+        }
+
         public double getAspectRatio() {
             return asNumber(getProp("aspect_ratio"));
         }
@@ -10118,6 +10678,22 @@ public final class Components {
             setProp("on_pointer_down", value);
         }
 
+        public String getOnPointerDownOutside() {
+            return asText(getProp("on_pointer_down_outside"));
+        }
+
+        public void setOnPointerDownOutside(String value) {
+            setProp("on_pointer_down_outside", value);
+        }
+
+        public String getOnChildPointerDown() {
+            return asText(getProp("on_child_pointer_down"));
+        }
+
+        public void setOnChildPointerDown(String value) {
+            setProp("on_child_pointer_down", value);
+        }
+
         public String getOnPointerUp() {
             return asText(getProp("on_pointer_up"));
         }
@@ -10148,6 +10724,22 @@ public final class Components {
 
         public void setOnPointerLeave(String value) {
             setProp("on_pointer_leave", value);
+        }
+
+        public String getOnPointerEnterWithin() {
+            return asText(getProp("on_pointer_enter_within"));
+        }
+
+        public void setOnPointerEnterWithin(String value) {
+            setProp("on_pointer_enter_within", value);
+        }
+
+        public String getOnPointerLeaveWithin() {
+            return asText(getProp("on_pointer_leave_within"));
+        }
+
+        public void setOnPointerLeaveWithin(String value) {
+            setProp("on_pointer_leave_within", value);
         }
 
         public String getOnWheel() {

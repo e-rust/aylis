@@ -145,6 +145,9 @@ No `.aylisproj`:
 "theme_mix": { "Button": "iOS 26 Light", "Switch": "iOS 13 Light" }
 ```
 
+Com o nome da família (`"theme": "iOS 26"`), o app segue o claro ou o escuro do sistema, com a
+mesma mistura e a paleta do projeto nos dois. Numa família com uma versão só, use o nome do tema.
+
 ## Tema próprio a partir de um de plataforma
 
 Num tema em JSON, `look` escolhe a forma dos controles e `family`/`dark` agrupam o claro

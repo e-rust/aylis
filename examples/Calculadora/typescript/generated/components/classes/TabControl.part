@@ -253,6 +253,30 @@ export class TabControl extends AylisComponent {
     set translateY(value: number) {
         this.setProp("translate_y", value);
     }
+    get zoomX(): Promise<number> {
+        return this.getProp("zoom_x") as Promise<any>;
+    }
+    set zoomX(value: number) {
+        this.setProp("zoom_x", value);
+    }
+    get zoomY(): Promise<number> {
+        return this.getProp("zoom_y") as Promise<any>;
+    }
+    set zoomY(value: number) {
+        this.setProp("zoom_y", value);
+    }
+    get zoomOriginX(): Promise<number> {
+        return this.getProp("zoom_origin_x") as Promise<any>;
+    }
+    set zoomOriginX(value: number) {
+        this.setProp("zoom_origin_x", value);
+    }
+    get zoomOriginY(): Promise<number> {
+        return this.getProp("zoom_origin_y") as Promise<any>;
+    }
+    set zoomOriginY(value: number) {
+        this.setProp("zoom_origin_y", value);
+    }
     get aspectRatio(): Promise<number> {
         return this.getProp("aspect_ratio") as Promise<any>;
     }
@@ -493,6 +517,18 @@ export class TabControl extends AylisComponent {
     set onPointerDown(value: string) {
         this.setProp("on_pointer_down", value);
     }
+    get onPointerDownOutside(): Promise<string> {
+        return this.getProp("on_pointer_down_outside") as Promise<any>;
+    }
+    set onPointerDownOutside(value: string) {
+        this.setProp("on_pointer_down_outside", value);
+    }
+    get onChildPointerDown(): Promise<string> {
+        return this.getProp("on_child_pointer_down") as Promise<any>;
+    }
+    set onChildPointerDown(value: string) {
+        this.setProp("on_child_pointer_down", value);
+    }
     get onPointerUp(): Promise<string> {
         return this.getProp("on_pointer_up") as Promise<any>;
     }
@@ -516,6 +552,18 @@ export class TabControl extends AylisComponent {
     }
     set onPointerLeave(value: string) {
         this.setProp("on_pointer_leave", value);
+    }
+    get onPointerEnterWithin(): Promise<string> {
+        return this.getProp("on_pointer_enter_within") as Promise<any>;
+    }
+    set onPointerEnterWithin(value: string) {
+        this.setProp("on_pointer_enter_within", value);
+    }
+    get onPointerLeaveWithin(): Promise<string> {
+        return this.getProp("on_pointer_leave_within") as Promise<any>;
+    }
+    set onPointerLeaveWithin(value: string) {
+        this.setProp("on_pointer_leave_within", value);
     }
     get onWheel(): Promise<string> {
         return this.getProp("on_wheel") as Promise<any>;

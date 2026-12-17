@@ -1,0 +1,31 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "DataModule",
+    "name": "dmStatus",
+    "children": [
+      {
+        "class": "ApiModule",
+        "name": "modStatus",
+        "title": "Status",
+        "path": "/status",
+        "children": [
+          {
+            "class": "ApiRoute",
+            "name": "rotConsultar",
+            "access": "public",
+            "handler": "consultar",
+            "summary": "Diz se a API está no ar",
+            "replies": [
+              {
+                "status": 200,
+                "description": "No ar",
+                "example": "{\"name\": \"Anexos\", \"version\": \"1.0.0\"}"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

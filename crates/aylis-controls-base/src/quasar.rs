@@ -490,7 +490,21 @@ impl Default for InnerLoading {
     }
 }
 
+impl aylis_core::PlatformHooks for InnerLoading {
+    fn drawn_areas(&self, _size: aylis_core::SizeF) -> Option<Vec<RectF>> {
+        (!self.showing).then(Vec::new)
+    }
+}
+
 impl Component for InnerLoading {
+    fn platform_hooks(&self) -> Option<&dyn aylis_core::PlatformHooks> {
+        Some(self)
+    }
+
+    fn platform_hooks_mut(&mut self) -> Option<&mut dyn aylis_core::PlatformHooks> {
+        Some(self)
+    }
+
     leaf_control!("InnerLoading");
 
     fn transparent_background(&self) -> bool {

@@ -291,3 +291,70 @@ fn save_sankey_and_waffle_for_a_look() {
         std::fs::write(std::path::Path::new(&dir).join(format!("{kind}.png")), png).unwrap();
     }
 }
+
+/// Os textos pintados e o lugar deles.
+struct Texts(Vec<(String, RectF)>);
+
+impl Canvas for Texts {
+    fn save(&mut self) {}
+    fn restore(&mut self) {}
+    fn translate(&mut self, _: f32, _: f32) {}
+    fn scale(&mut self, _: f32, _: f32) {}
+    fn rotate(&mut self, _: f32) {}
+    fn clip_rect(&mut self, _: RectF) {}
+    fn save_layer(&mut self, _: f32) {}
+    fn fill_rect(&mut self, _: RectF, _: f32, _: &Brush) {}
+    fn stroke_rect(&mut self, _: RectF, _: f32, _: &Stroke) {}
+    fn fill_ellipse(&mut self, _: RectF, _: &Brush) {}
+    fn stroke_ellipse(&mut self, _: RectF, _: &Stroke) {}
+    fn draw_line(&mut self, _: PointF, _: PointF, _: &Stroke) {}
+    fn draw_text(&mut self, text: &str, r: RectF, _: &TextStyle) {
+        self.0.push((text.into(), r));
+    }
+    fn measure_text(&mut self, text: &str, style: &TextStyle) -> SizeF {
+        NullCanvas.measure_text(text, style)
+    }
+}
+
+/// Issue 19 do GitHub: com `show_values`, cada barra leva o valor dela, no formato do eixo: na
+/// ponta, ou dentro quando não há lugar depois dela; o que não cabe não aparece.
+#[test]
+fn the_bars_show_their_values() {
+    let (mut ui, f, c) = setup();
+    ui.set_prop(c, "animate", false).unwrap();
+    ui.set_prop(c, "labels", "A;B;C").unwrap();
+    ui.get_mut::<Chart>(c).unwrap().set_data(vec!["A".into(), "B".into(), "C".into()], vec![Series::new("Gastos", vec![1234.0, 7654.0, 777.0])]);
+    ui.set_prop(c, "value_format", "full").unwrap();
+    let texts = |ui: &mut Ui| {
+        ui.layout();
+        let mut t = Texts(Vec::new());
+        ui.paint(f, &mut t);
+        t.0
+    };
+    let find = |all: &[(String, RectF)], text: &str| all.iter().find(|(t, _)| t.replace(['.', ','], "") == text).map(|(_, r)| *r);
+    for kind in ["bar", "horizontal_bar", "stacked_bar"] {
+        ui.set_prop(c, "kind", kind).unwrap();
+        ui.set_prop(c, "show_values", false).unwrap();
+        let without = texts(&mut ui);
+        assert!(["1234", "7654", "777"].iter().all(|v| find(&without, v).is_none()), "{kind}: {without:?}");
+        ui.set_prop(c, "show_values", true).unwrap();
+        let with = texts(&mut ui);
+        let [a, b, small] = ["1234", "7654", "777"].map(|v| find(&with, v));
+        let (a, b) = (a.unwrap_or_else(|| panic!("{kind}: {with:?}")), b.unwrap_or_else(|| panic!("{kind}: {with:?}")));
+        let plot = ui.get::<Chart>(c).unwrap().plot_rect();
+        for r in [a, b] {
+            assert!(r.x >= plot.x - 1.0 && r.right() <= plot.right() + 12.0 && r.y >= plot.y - 5.0 && r.bottom() <= plot.bottom(), "{kind}: {r:?} em {plot:?}");
+        }
+        if kind == "horizontal_bar" {
+            assert!(b.x > a.x && b.y > a.y, "{kind}");
+        } else {
+            assert!(b.x > a.x && b.y < a.y, "{kind}");
+        }
+        assert!(small.is_some(), "{kind}");
+    }
+    // Barras finas demais para o texto: nenhum valor por cima do vizinho.
+    ui.set_prop(c, "kind", "bar").unwrap();
+    let n = 60;
+    ui.get_mut::<Chart>(c).unwrap().set_data((0..n).map(|i| format!("L{i}")).collect(), vec![Series::new("Gastos", vec![7777.0; n])]);
+    assert!(find(&texts(&mut ui), "7777").is_none());
+}

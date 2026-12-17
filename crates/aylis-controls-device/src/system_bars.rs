@@ -6,7 +6,8 @@ use aylis_core::{BarIcons, Color, Component, ComponentId, EventCtx, SystemBarsSt
 /// da de navegação (`navigation_bar_color`; vazia, a mesma da de status), a cor dos ícones
 /// (`icons`: `auto` pela claridade da barra, `light` ou `dark`) e se cada uma aparece
 /// (`status_bar_visible`, `navigation_bar_visible`: escondidas, a tela fica cheia, e a área
-/// segura muda). Sem cor, as barras ficam com o fundo do form principal, como sem o
+/// segura muda). As cores aceitam os nomes do tema e da paleta (mudam com o tema), e a faixa
+/// aparece em todos os forms da pilha. Sem cor, as barras ficam com o fundo do form principal, como sem o
 /// componente. O pedido vale para o app todo (com mais de um, o último que mudou).
 ///
 /// | Plataforma | O que faz |

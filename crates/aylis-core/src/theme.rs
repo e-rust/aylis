@@ -1161,7 +1161,8 @@ impl Theme {
         self.set_style("Popover", Style::new(StyleProps::new().fill("surface").text("text").border("border", 1.0).radius("md").shadow("lg").padding(12.0)));
         self.set_style("Card.flat", Style::new(StyleProps::new().shadow("none")));
         self.set_style("Card.bordered", Style::new(StyleProps::new().border("border", 1.0).shadow("none")));
-        self.set_style("Panel.flat", Style::new(StyleProps::new().fill("surface").border(Color::TRANSPARENT, 0.0).radius(0.0)));
+        // Sem a sombra do `Panel` dos temas que a têm (o Material, o Windows 11...).
+        self.set_style("Panel.flat", Style::new(StyleProps::new().fill("surface").border(Color::TRANSPARENT, 0.0).radius(0.0).shadow("none")));
         self.set_style("Panel.sidebar", Style::new(StyleProps::new().fill("surface_2").border("border", 1.0).radius(0.0)));
         self.set_style("Panel.overlay", Style::new(StyleProps::new().fill("surface").border("border", 1.0).radius("lg").shadow("lg")));
         self.set_style("Panel.filled", Style::new(StyleProps::new().fill("surface_2").border(Color::TRANSPARENT, 0.0).radius("lg").shadow("none")));

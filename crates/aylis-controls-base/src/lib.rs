@@ -41,6 +41,7 @@ pub mod syntax;
 pub mod textmate;
 pub mod textmate_theme;
 mod menus;
+pub mod form_stack;
 mod navigation;
 mod number;
 mod planner;
@@ -102,6 +103,7 @@ pub use tab_strip::{Tab, TabDrop, TabMove, TabStrip};
 pub use memo::{Bookmark, Diagnostic, LineMark, Memo, SUGGESTION, SUGGESTION_PICK, Suggestion, SuggestionPick, TEXT_RANGE, TextRange, block_end};
 pub use block_editor::{BLOCK_PART, BlockEditor, BlockPart};
 pub use text_buffer::TextBuffer;
+pub use form_stack::FormStack;
 pub use navigation::{AvatarGroup, BottomNavigation, BottomSheet, Carousel, NavigationDrawer, SpeedDial};
 pub use number::{NumberBox, TrackBar};
 pub use platform::{

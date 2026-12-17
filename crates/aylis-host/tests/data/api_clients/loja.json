@@ -1,0 +1,275 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Loja de \"fora\""
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:1"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "k": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Key"
+      },
+      "b": {
+        "type": "http",
+        "scheme": "basic"
+      }
+    },
+    "schemas": {
+      "Item": {
+        "type": "object",
+        "required": [
+          "nome",
+          "qtd"
+        ],
+        "properties": {
+          "nome": {
+            "type": "string"
+          },
+          "qtd": {
+            "type": "integer"
+          }
+        }
+      },
+      "Pedido": {
+        "type": "object",
+        "required": [
+          "id",
+          "class",
+          "itens",
+          "matriz"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "class": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "valorTotal": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "pago": {
+            "type": "boolean"
+          },
+          "itens": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Item"
+            }
+          },
+          "cliente": {
+            "$ref": "#/components/schemas/Item"
+          },
+          "notas": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "matriz": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            }
+          },
+          "extra": {}
+        }
+      }
+    }
+  },
+  "paths": {
+    "/pedidos": {
+      "post": {
+        "tags": [
+          "Pedidos"
+        ],
+        "operationId": "gravar",
+        "parameters": [
+          {
+            "name": "desde",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "ate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "X-Loja",
+            "in": "header",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Pedido"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Pedido"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pedidos/{id}": {
+      "put": {
+        "tags": [
+          "Pedidos"
+        ],
+        "operationId": "mudar",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "nome"
+                ],
+                "properties": {
+                  "nome": {
+                    "type": "string"
+                  },
+                  "end": {
+                    "type": "boolean"
+                  },
+                  "item": {
+                    "$ref": "#/components/schemas/Item"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "nome": {
+                      "type": "string"
+                    },
+                    "end": {
+                      "type": "boolean"
+                    },
+                    "item": {
+                      "$ref": "#/components/schemas/Item"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/arquivos": {
+      "post": {
+        "tags": [
+          "Pedidos"
+        ],
+        "operationId": "anexar",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "nome",
+                  "doc"
+                ],
+                "properties": {
+                  "nome": {
+                    "type": "string"
+                  },
+                  "doc": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "copias": {
+                    "type": "integer"
+                  },
+                  "outros": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "binary"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ok"
+          }
+        }
+      }
+    }
+  }
+}

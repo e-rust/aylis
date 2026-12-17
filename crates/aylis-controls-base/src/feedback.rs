@@ -181,7 +181,21 @@ impl Snackbar {
     }
 }
 
+impl aylis_core::PlatformHooks for Snackbar {
+    fn drawn_areas(&self, _size: aylis_core::SizeF) -> Option<Vec<RectF>> {
+        (!self.active).then(Vec::new)
+    }
+}
+
 impl Component for Snackbar {
+    fn platform_hooks(&self) -> Option<&dyn aylis_core::PlatformHooks> {
+        Some(self)
+    }
+
+    fn platform_hooks_mut(&mut self) -> Option<&mut dyn aylis_core::PlatformHooks> {
+        Some(self)
+    }
+
     fn timed(&self) -> Option<&dyn aylis_core::Timed> {
         Some(self)
     }
@@ -468,7 +482,21 @@ impl ToastStack {
     }
 }
 
+impl aylis_core::PlatformHooks for ToastStack {
+    fn drawn_areas(&self, _size: aylis_core::SizeF) -> Option<Vec<RectF>> {
+        Some(self.cards.borrow().iter().map(|(_, r)| *r).collect())
+    }
+}
+
 impl Component for ToastStack {
+    fn platform_hooks(&self) -> Option<&dyn aylis_core::PlatformHooks> {
+        Some(self)
+    }
+
+    fn platform_hooks_mut(&mut self) -> Option<&mut dyn aylis_core::PlatformHooks> {
+        Some(self)
+    }
+
     leaf_control!("ToastStack");
 
     properties! {

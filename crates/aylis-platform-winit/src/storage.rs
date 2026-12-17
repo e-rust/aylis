@@ -66,6 +66,66 @@ impl StorageService for FileStorage {
     fn keys(&self) -> Vec<String> {
         self.values.keys().cloned().collect()
     }
+
+    fn data_dir(&self) -> Option<std::path::PathBuf> {
+        app_data_dir()
+    }
+
+    fn cache_dir(&self) -> Option<std::path::PathBuf> {
+        app_cache_dir()
+    }
+}
+
+/// A pasta dos arquivos do app, já criada: o `%LOCALAPPDATA%` no Windows, o `~/.config` no
+/// Linux, o `Library/Application Support` no macOS e no iOS (com o nome do executável, fora do
+/// iOS) e a pasta interna no Android (o `internal_data_path`, conhecida desde o
+/// `android::prepare`). `None` no navegador, que não tem disco.
+pub fn app_data_dir() -> Option<std::path::PathBuf> {
+    #[cfg(web)]
+    return None;
+    #[cfg(not(web))]
+    created(data_dir()?)
+}
+
+/// A pasta do que o app pode refazer, já criada (o sistema pode apagá-la quando falta espaço):
+/// `cache` ao lado dos arquivos do app no Windows e no Android, o `~/.cache` no Linux e o
+/// `Library/Caches` no macOS e no iOS. `None` no navegador.
+pub fn app_cache_dir() -> Option<std::path::PathBuf> {
+    #[cfg(web)]
+    return None;
+    #[cfg(not(web))]
+    created(cache_dir()?)
+}
+
+#[cfg(not(web))]
+fn created(dir: std::path::PathBuf) -> Option<std::path::PathBuf> {
+    std::fs::create_dir_all(&dir).ok().map(|()| dir)
+}
+
+#[cfg(target_os = "android")]
+fn cache_dir() -> Option<std::path::PathBuf> {
+    data_dir()?.parent().map(|d| d.join("cache"))
+}
+
+#[cfg(target_os = "ios")]
+fn cache_dir() -> Option<std::path::PathBuf> {
+    std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join("Library/Caches"))
+}
+
+#[cfg(not(any(web, mobile)))]
+fn cache_dir() -> Option<std::path::PathBuf> {
+    use std::path::PathBuf;
+    let data = data_dir()?;
+    if cfg!(windows) {
+        return Some(data.join("cache"));
+    }
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let base = if cfg!(target_os = "macos") {
+        home.map(|h| h.join("Library/Caches"))
+    } else {
+        std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).or_else(|| home.map(|h| h.join(".cache")))
+    }?;
+    Some(base.join(data.file_name()?))
 }
 
 /// A pasta interna do Android (o `internal_data_path`), guardada ao preparar o processo.
@@ -154,5 +214,13 @@ mod tests {
         assert_eq!(again.get("idioma").as_deref(), Some("en"));
         assert_eq!(again.keys(), vec!["idioma".to_string()]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_app_folders_exist_and_are_not_the_same() {
+        let data = app_data_dir().expect("a pasta de dados");
+        let cache = app_cache_dir().expect("a pasta do que pode ser refeito");
+        assert!(data.is_dir() && cache.is_dir());
+        assert_ne!(data, cache);
     }
 }

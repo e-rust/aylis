@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Anexos</title>
+  <link rel="stylesheet" href="site.css">
+</head>
+<body>
+  <main>
+    <h1>Anexos</h1>
+    <form id="login">
+      <label>Usuário <input name="user" autocomplete="username" required></label>
+      <label>Senha <input name="password" type="password" autocomplete="current-password" required></label>
+      <button>Entrar</button>
+    </form>
+    <section id="files" hidden>
+      <div class="tools">
+        <input id="file" type="file" aria-label="Arquivo a enviar">
+        <button id="send">Enviar</button>
+        <button id="leave" class="quiet">Sair</button>
+      </div>
+      <ul id="list"></ul>
+    </section>
+    <p id="message" role="status"></p>
+  </main>
+  <script type="module" src="site.js"></script>
+</body>
+</html>

@@ -1,0 +1,77 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "DataModule",
+    "name": "dmUsuarios",
+    "children": [
+      {
+        "class": "ApiModule",
+        "name": "modUsuarios",
+        "title": "Usuários",
+        "path": "/usuarios",
+        "description": "Quem pode entrar",
+        "children": [
+          {
+            "class": "ApiRoute",
+            "name": "rotListarUsuarios",
+            "permission": "usuarios.gravar",
+            "handler": "listar",
+            "summary": "Os usuários e as permissões deles",
+            "replies": [
+              {
+                "status": 200,
+                "description": "Os usuários",
+                "example": "[{\"user\": \"ana\", \"permissions\": [\"anexos.ler\"]}]"
+              }
+            ],
+            "cache_time": 60000,
+            "cache_by": "everyone",
+            "cache_names": "usuarios"
+          },
+          {
+            "class": "ApiRoute",
+            "name": "rotCriarUsuario",
+            "method": "post",
+            "permission": "usuarios.gravar",
+            "handler": "criar",
+            "summary": "Cria um usuário",
+            "replies": [
+              {
+                "status": 201,
+                "description": "Criado",
+                "example": "{\"user\": \"ana\", \"permissions\": [\"anexos.ler\"]}"
+              },
+              {
+                "status": 409,
+                "description": "Já existe um usuário com esse nome"
+              }
+            ],
+            "params": [
+              {
+                "name": "user",
+                "place": "body",
+                "required": true,
+                "min": "3",
+                "max": "60"
+              },
+              {
+                "name": "password",
+                "place": "body",
+                "required": true,
+                "min": "12",
+                "max": "200"
+              },
+              {
+                "name": "permissions",
+                "place": "body",
+                "kind": "list",
+                "description": "De anexos.ler, anexos.enviar, anexos.administrar, usuarios.gravar"
+              }
+            ],
+            "cache_clear": "usuarios"
+          }
+        ]
+      }
+    ]
+  }
+}

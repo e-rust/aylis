@@ -247,9 +247,12 @@ pub(crate) fn install_services(ui: &mut Ui, renderer: &Painters, chosen: Rendere
     if services.notifications.is_none() && android_jni::has_webview() {
         services.notifications = Some(Box::new(android_jni::Notifications::new(poster.clone())));
     }
-    // Arquivos, permissões e biometria do iOS.
+    // Links, arquivos, permissões e biometria do iOS.
     #[cfg(target_os = "ios")]
     {
+        if services.links.is_none() {
+            services.links = Some(Box::new(ios_system::IosLinks));
+        }
         if services.file_dialogs.is_none() {
             services.file_dialogs = Some(Box::new(ios_device::IosFileDialogs));
         }

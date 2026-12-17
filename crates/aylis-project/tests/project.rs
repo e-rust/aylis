@@ -1023,3 +1023,29 @@ fn the_project_font_survives_a_theme_change() {
     let families: Vec<String> = ui.theme().fonts.values().map(|f| f.family.clone()).filter(|f| !f.to_lowercase().contains("mono")).collect();
     assert!(!families.is_empty() && families.iter().all(|f| f == "Fonte Do Projeto"), "{families:?}");
 }
+
+/// Issue 12 do GitHub: o `theme` com o nome da família abre o app, no claro ou no escuro do
+/// sistema, com a mistura e a paleta nos dois.
+#[test]
+fn the_theme_family_name_follows_the_system() {
+    let dir = std::env::temp_dir().join(format!("aylis-theme-family-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("forms")).unwrap();
+    std::fs::write(dir.join("forms/frmMain.json"), r#"{"aylis": 1, "root": {"class": "Form", "name": "frmMain"}}"#).unwrap();
+    std::fs::write(
+        dir.join("App.aylisproj"),
+        r#"{"aylis_project": 1, "name": "App", "main_form": "frmMain", "theme": "iOS 26", "theme_mix": {"Button": "Material 3 Light"}, "forms": [{"name": "frmMain", "file": "forms/frmMain.json"}]}"#,
+    )
+    .unwrap();
+    let project = Project::open(dir.join("App.aylisproj")).unwrap();
+    let mut ui = aylis_core::Ui::new();
+    aylis_controls::register(&mut ui);
+    aylis_project::install_with(&mut ui, &project, aylis_project::Files::Dir(dir.clone())).unwrap();
+    assert_eq!(ui.theme().name, "iOS 26 Light");
+    ui.system_event(aylis_core::SystemEvent::Appearance(aylis_core::platform::Appearance::Dark));
+    assert_eq!(ui.theme().name, "iOS 26 Dark");
+    assert_eq!(ui.theme().components.get("Button").map(String::as_str), Some("Material 3 Light"));
+    ui.system_event(aylis_core::SystemEvent::Appearance(aylis_core::platform::Appearance::Light));
+    assert_eq!(ui.theme().name, "iOS 26 Light");
+    let _ = std::fs::remove_dir_all(&dir);
+}

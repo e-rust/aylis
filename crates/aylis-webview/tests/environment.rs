@@ -24,6 +24,28 @@ fn the_environment_reaches_the_native_view_without_remote_debugging() {
     assert_eq!(browser_args, "--autoplay-policy=no-user-gesture-required");
 }
 
+/// As ferramentas de inspeção e a porta da depuração remota nascem desligadas, e só as
+/// propriedades delas ligam.
+#[test]
+fn the_devtools_and_the_debugging_port_are_off_until_asked() {
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    let form = ui.add_root(Form::new("f", 400.0, 300.0));
+    ui.show(form).unwrap();
+    let web = ui.add(WebView::new("https://aylis.dev"), form);
+    ui.control_mut(web).unwrap().set_align(Align::Client);
+    ui.layout();
+    let read = |ui: &Ui| {
+        let NativeView::Web { devtools, remote_debugging_port, .. } = ui.native_views(form).into_iter().find(|s| s.id == web).unwrap().view;
+        (devtools, remote_debugging_port)
+    };
+    ui.set_prop(web, "browser_args", "--remote-debugging-port=9222").unwrap();
+    assert_eq!(read(&ui), (false, 0));
+    ui.set_prop(web, "devtools", true).unwrap();
+    ui.set_prop(web, "remote_debugging_port", 9223).unwrap();
+    assert_eq!(read(&ui), (true, 9223));
+}
+
 /// `scripts` desligado: a vista nativa nasce sem JavaScript (a plataforma recebe `scripts:
 /// false`) e, no navegador, o `sandbox` do `<iframe>` perde o `allow-scripts` sem ficar vazio.
 #[test]

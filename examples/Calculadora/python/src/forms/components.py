@@ -53,6 +53,13 @@ def _datetime_text(d):
     return d.strftime("%Y-%m-%dT%H:%M" if d.second == 0 else "%Y-%m-%dT%H:%M:%S")
 
 
+def _text(value):
+    """O texto de um evento: o que é JSON chega já lido."""
+    if value is None or isinstance(value, str):
+        return value or ""
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
 def _list(value):
     if isinstance(value, list):
         return [str(s) for s in value]
@@ -1377,6 +1384,38 @@ class Button(AylisComponent):
         self._set("translate_y", value)
 
     @property
+    def zoom_x(self) -> float:
+        return self._get("zoom_x")
+
+    @zoom_x.setter
+    def zoom_x(self, value: float) -> None:
+        self._set("zoom_x", value)
+
+    @property
+    def zoom_y(self) -> float:
+        return self._get("zoom_y")
+
+    @zoom_y.setter
+    def zoom_y(self, value: float) -> None:
+        self._set("zoom_y", value)
+
+    @property
+    def zoom_origin_x(self) -> float:
+        return self._get("zoom_origin_x")
+
+    @zoom_origin_x.setter
+    def zoom_origin_x(self, value: float) -> None:
+        self._set("zoom_origin_x", value)
+
+    @property
+    def zoom_origin_y(self) -> float:
+        return self._get("zoom_origin_y")
+
+    @zoom_origin_y.setter
+    def zoom_origin_y(self, value: float) -> None:
+        self._set("zoom_origin_y", value)
+
+    @property
     def aspect_ratio(self) -> float:
         return self._get("aspect_ratio")
 
@@ -1697,6 +1736,22 @@ class Button(AylisComponent):
         self._set("on_pointer_down", value)
 
     @property
+    def on_pointer_down_outside(self) -> str:
+        return self._get("on_pointer_down_outside")
+
+    @on_pointer_down_outside.setter
+    def on_pointer_down_outside(self, value: str) -> None:
+        self._set("on_pointer_down_outside", value)
+
+    @property
+    def on_child_pointer_down(self) -> str:
+        return self._get("on_child_pointer_down")
+
+    @on_child_pointer_down.setter
+    def on_child_pointer_down(self, value: str) -> None:
+        self._set("on_child_pointer_down", value)
+
+    @property
     def on_pointer_up(self) -> str:
         return self._get("on_pointer_up")
 
@@ -1727,6 +1782,22 @@ class Button(AylisComponent):
     @on_pointer_leave.setter
     def on_pointer_leave(self, value: str) -> None:
         self._set("on_pointer_leave", value)
+
+    @property
+    def on_pointer_enter_within(self) -> str:
+        return self._get("on_pointer_enter_within")
+
+    @on_pointer_enter_within.setter
+    def on_pointer_enter_within(self, value: str) -> None:
+        self._set("on_pointer_enter_within", value)
+
+    @property
+    def on_pointer_leave_within(self) -> str:
+        return self._get("on_pointer_leave_within")
+
+    @on_pointer_leave_within.setter
+    def on_pointer_leave_within(self, value: str) -> None:
+        self._set("on_pointer_leave_within", value)
 
     @property
     def on_wheel(self) -> str:
@@ -2222,6 +2293,14 @@ class Form(AylisForm):
         self._set("close_action", value.value)
 
     @property
+    def close_to_tray(self) -> bool:
+        return self._get("close_to_tray")
+
+    @close_to_tray.setter
+    def close_to_tray(self, value: bool) -> None:
+        self._set("close_to_tray", value)
+
+    @property
     def frame_rate(self) -> float:
         return self._get("frame_rate")
 
@@ -2702,6 +2781,38 @@ class Form(AylisForm):
         self._set("translate_y", value)
 
     @property
+    def zoom_x(self) -> float:
+        return self._get("zoom_x")
+
+    @zoom_x.setter
+    def zoom_x(self, value: float) -> None:
+        self._set("zoom_x", value)
+
+    @property
+    def zoom_y(self) -> float:
+        return self._get("zoom_y")
+
+    @zoom_y.setter
+    def zoom_y(self, value: float) -> None:
+        self._set("zoom_y", value)
+
+    @property
+    def zoom_origin_x(self) -> float:
+        return self._get("zoom_origin_x")
+
+    @zoom_origin_x.setter
+    def zoom_origin_x(self, value: float) -> None:
+        self._set("zoom_origin_x", value)
+
+    @property
+    def zoom_origin_y(self) -> float:
+        return self._get("zoom_origin_y")
+
+    @zoom_origin_y.setter
+    def zoom_origin_y(self, value: float) -> None:
+        self._set("zoom_origin_y", value)
+
+    @property
     def aspect_ratio(self) -> float:
         return self._get("aspect_ratio")
 
@@ -3022,6 +3133,22 @@ class Form(AylisForm):
         self._set("on_pointer_down", value)
 
     @property
+    def on_pointer_down_outside(self) -> str:
+        return self._get("on_pointer_down_outside")
+
+    @on_pointer_down_outside.setter
+    def on_pointer_down_outside(self, value: str) -> None:
+        self._set("on_pointer_down_outside", value)
+
+    @property
+    def on_child_pointer_down(self) -> str:
+        return self._get("on_child_pointer_down")
+
+    @on_child_pointer_down.setter
+    def on_child_pointer_down(self, value: str) -> None:
+        self._set("on_child_pointer_down", value)
+
+    @property
     def on_pointer_up(self) -> str:
         return self._get("on_pointer_up")
 
@@ -3052,6 +3179,22 @@ class Form(AylisForm):
     @on_pointer_leave.setter
     def on_pointer_leave(self, value: str) -> None:
         self._set("on_pointer_leave", value)
+
+    @property
+    def on_pointer_enter_within(self) -> str:
+        return self._get("on_pointer_enter_within")
+
+    @on_pointer_enter_within.setter
+    def on_pointer_enter_within(self, value: str) -> None:
+        self._set("on_pointer_enter_within", value)
+
+    @property
+    def on_pointer_leave_within(self) -> str:
+        return self._get("on_pointer_leave_within")
+
+    @on_pointer_leave_within.setter
+    def on_pointer_leave_within(self, value: str) -> None:
+        self._set("on_pointer_leave_within", value)
 
     @property
     def on_wheel(self) -> str:
@@ -3555,6 +3698,38 @@ class GridLayout(AylisComponent):
         self._set("translate_y", value)
 
     @property
+    def zoom_x(self) -> float:
+        return self._get("zoom_x")
+
+    @zoom_x.setter
+    def zoom_x(self, value: float) -> None:
+        self._set("zoom_x", value)
+
+    @property
+    def zoom_y(self) -> float:
+        return self._get("zoom_y")
+
+    @zoom_y.setter
+    def zoom_y(self, value: float) -> None:
+        self._set("zoom_y", value)
+
+    @property
+    def zoom_origin_x(self) -> float:
+        return self._get("zoom_origin_x")
+
+    @zoom_origin_x.setter
+    def zoom_origin_x(self, value: float) -> None:
+        self._set("zoom_origin_x", value)
+
+    @property
+    def zoom_origin_y(self) -> float:
+        return self._get("zoom_origin_y")
+
+    @zoom_origin_y.setter
+    def zoom_origin_y(self, value: float) -> None:
+        self._set("zoom_origin_y", value)
+
+    @property
     def aspect_ratio(self) -> float:
         return self._get("aspect_ratio")
 
@@ -3875,6 +4050,22 @@ class GridLayout(AylisComponent):
         self._set("on_pointer_down", value)
 
     @property
+    def on_pointer_down_outside(self) -> str:
+        return self._get("on_pointer_down_outside")
+
+    @on_pointer_down_outside.setter
+    def on_pointer_down_outside(self, value: str) -> None:
+        self._set("on_pointer_down_outside", value)
+
+    @property
+    def on_child_pointer_down(self) -> str:
+        return self._get("on_child_pointer_down")
+
+    @on_child_pointer_down.setter
+    def on_child_pointer_down(self, value: str) -> None:
+        self._set("on_child_pointer_down", value)
+
+    @property
     def on_pointer_up(self) -> str:
         return self._get("on_pointer_up")
 
@@ -3905,6 +4096,22 @@ class GridLayout(AylisComponent):
     @on_pointer_leave.setter
     def on_pointer_leave(self, value: str) -> None:
         self._set("on_pointer_leave", value)
+
+    @property
+    def on_pointer_enter_within(self) -> str:
+        return self._get("on_pointer_enter_within")
+
+    @on_pointer_enter_within.setter
+    def on_pointer_enter_within(self, value: str) -> None:
+        self._set("on_pointer_enter_within", value)
+
+    @property
+    def on_pointer_leave_within(self) -> str:
+        return self._get("on_pointer_leave_within")
+
+    @on_pointer_leave_within.setter
+    def on_pointer_leave_within(self, value: str) -> None:
+        self._set("on_pointer_leave_within", value)
 
     @property
     def on_wheel(self) -> str:
@@ -4179,6 +4386,14 @@ class Label(AylisComponent):
     @focus_control.setter
     def focus_control(self, value: AylisComponent | None) -> None:
         self._set_ref("focus_control", value)
+
+    @property
+    def show_mnemonic(self) -> bool:
+        return self._get("show_mnemonic")
+
+    @show_mnemonic.setter
+    def show_mnemonic(self, value: bool) -> None:
+        self._set("show_mnemonic", value)
 
     @property
     def left(self) -> float:
@@ -4459,6 +4674,38 @@ class Label(AylisComponent):
     @translate_y.setter
     def translate_y(self, value: float) -> None:
         self._set("translate_y", value)
+
+    @property
+    def zoom_x(self) -> float:
+        return self._get("zoom_x")
+
+    @zoom_x.setter
+    def zoom_x(self, value: float) -> None:
+        self._set("zoom_x", value)
+
+    @property
+    def zoom_y(self) -> float:
+        return self._get("zoom_y")
+
+    @zoom_y.setter
+    def zoom_y(self, value: float) -> None:
+        self._set("zoom_y", value)
+
+    @property
+    def zoom_origin_x(self) -> float:
+        return self._get("zoom_origin_x")
+
+    @zoom_origin_x.setter
+    def zoom_origin_x(self, value: float) -> None:
+        self._set("zoom_origin_x", value)
+
+    @property
+    def zoom_origin_y(self) -> float:
+        return self._get("zoom_origin_y")
+
+    @zoom_origin_y.setter
+    def zoom_origin_y(self, value: float) -> None:
+        self._set("zoom_origin_y", value)
 
     @property
     def aspect_ratio(self) -> float:
@@ -4781,6 +5028,22 @@ class Label(AylisComponent):
         self._set("on_pointer_down", value)
 
     @property
+    def on_pointer_down_outside(self) -> str:
+        return self._get("on_pointer_down_outside")
+
+    @on_pointer_down_outside.setter
+    def on_pointer_down_outside(self, value: str) -> None:
+        self._set("on_pointer_down_outside", value)
+
+    @property
+    def on_child_pointer_down(self) -> str:
+        return self._get("on_child_pointer_down")
+
+    @on_child_pointer_down.setter
+    def on_child_pointer_down(self, value: str) -> None:
+        self._set("on_child_pointer_down", value)
+
+    @property
     def on_pointer_up(self) -> str:
         return self._get("on_pointer_up")
 
@@ -4811,6 +5074,22 @@ class Label(AylisComponent):
     @on_pointer_leave.setter
     def on_pointer_leave(self, value: str) -> None:
         self._set("on_pointer_leave", value)
+
+    @property
+    def on_pointer_enter_within(self) -> str:
+        return self._get("on_pointer_enter_within")
+
+    @on_pointer_enter_within.setter
+    def on_pointer_enter_within(self, value: str) -> None:
+        self._set("on_pointer_enter_within", value)
+
+    @property
+    def on_pointer_leave_within(self) -> str:
+        return self._get("on_pointer_leave_within")
+
+    @on_pointer_leave_within.setter
+    def on_pointer_leave_within(self, value: str) -> None:
+        self._set("on_pointer_leave_within", value)
 
     @property
     def on_wheel(self) -> str:
@@ -5277,6 +5556,38 @@ class Layout(AylisComponent):
         self._set("translate_y", value)
 
     @property
+    def zoom_x(self) -> float:
+        return self._get("zoom_x")
+
+    @zoom_x.setter
+    def zoom_x(self, value: float) -> None:
+        self._set("zoom_x", value)
+
+    @property
+    def zoom_y(self) -> float:
+        return self._get("zoom_y")
+
+    @zoom_y.setter
+    def zoom_y(self, value: float) -> None:
+        self._set("zoom_y", value)
+
+    @property
+    def zoom_origin_x(self) -> float:
+        return self._get("zoom_origin_x")
+
+    @zoom_origin_x.setter
+    def zoom_origin_x(self, value: float) -> None:
+        self._set("zoom_origin_x", value)
+
+    @property
+    def zoom_origin_y(self) -> float:
+        return self._get("zoom_origin_y")
+
+    @zoom_origin_y.setter
+    def zoom_origin_y(self, value: float) -> None:
+        self._set("zoom_origin_y", value)
+
+    @property
     def aspect_ratio(self) -> float:
         return self._get("aspect_ratio")
 
@@ -5589,6 +5900,22 @@ class Layout(AylisComponent):
         self._set("on_pointer_down", value)
 
     @property
+    def on_pointer_down_outside(self) -> str:
+        return self._get("on_pointer_down_outside")
+
+    @on_pointer_down_outside.setter
+    def on_pointer_down_outside(self, value: str) -> None:
+        self._set("on_pointer_down_outside", value)
+
+    @property
+    def on_child_pointer_down(self) -> str:
+        return self._get("on_child_pointer_down")
+
+    @on_child_pointer_down.setter
+    def on_child_pointer_down(self, value: str) -> None:
+        self._set("on_child_pointer_down", value)
+
+    @property
     def on_pointer_up(self) -> str:
         return self._get("on_pointer_up")
 
@@ -5619,6 +5946,22 @@ class Layout(AylisComponent):
     @on_pointer_leave.setter
     def on_pointer_leave(self, value: str) -> None:
         self._set("on_pointer_leave", value)
+
+    @property
+    def on_pointer_enter_within(self) -> str:
+        return self._get("on_pointer_enter_within")
+
+    @on_pointer_enter_within.setter
+    def on_pointer_enter_within(self, value: str) -> None:
+        self._set("on_pointer_enter_within", value)
+
+    @property
+    def on_pointer_leave_within(self) -> str:
+        return self._get("on_pointer_leave_within")
+
+    @on_pointer_leave_within.setter
+    def on_pointer_leave_within(self, value: str) -> None:
+        self._set("on_pointer_leave_within", value)
 
     @property
     def on_wheel(self) -> str:
@@ -6079,6 +6422,38 @@ class ListView(AylisComponent):
         self._set("translate_y", value)
 
     @property
+    def zoom_x(self) -> float:
+        return self._get("zoom_x")
+
+    @zoom_x.setter
+    def zoom_x(self, value: float) -> None:
+        self._set("zoom_x", value)
+
+    @property
+    def zoom_y(self) -> float:
+        return self._get("zoom_y")
+
+    @zoom_y.setter
+    def zoom_y(self, value: float) -> None:
+        self._set("zoom_y", value)
+
+    @property
+    def zoom_origin_x(self) -> float:
+        return self._get("zoom_origin_x")
+
+    @zoom_origin_x.setter
+    def zoom_origin_x(self, value: float) -> None:
+        self._set("zoom_origin_x", value)
+
+    @property
+    def zoom_origin_y(self) -> float:
+        return self._get("zoom_origin_y")
+
+    @zoom_origin_y.setter
+    def zoom_origin_y(self, value: float) -> None:
+        self._set("zoom_origin_y", value)
+
+    @property
     def aspect_ratio(self) -> float:
         return self._get("aspect_ratio")
 
@@ -6399,6 +6774,22 @@ class ListView(AylisComponent):
         self._set("on_pointer_down", value)
 
     @property
+    def on_pointer_down_outside(self) -> str:
+        return self._get("on_pointer_down_outside")
+
+    @on_pointer_down_outside.setter
+    def on_pointer_down_outside(self, value: str) -> None:
+        self._set("on_pointer_down_outside", value)
+
+    @property
+    def on_child_pointer_down(self) -> str:
+        return self._get("on_child_pointer_down")
+
+    @on_child_pointer_down.setter
+    def on_child_pointer_down(self, value: str) -> None:
+        self._set("on_child_pointer_down", value)
+
+    @property
     def on_pointer_up(self) -> str:
         return self._get("on_pointer_up")
 
@@ -6429,6 +6820,22 @@ class ListView(AylisComponent):
     @on_pointer_leave.setter
     def on_pointer_leave(self, value: str) -> None:
         self._set("on_pointer_leave", value)
+
+    @property
+    def on_pointer_enter_within(self) -> str:
+        return self._get("on_pointer_enter_within")
+
+    @on_pointer_enter_within.setter
+    def on_pointer_enter_within(self, value: str) -> None:
+        self._set("on_pointer_enter_within", value)
+
+    @property
+    def on_pointer_leave_within(self) -> str:
+        return self._get("on_pointer_leave_within")
+
+    @on_pointer_leave_within.setter
+    def on_pointer_leave_within(self, value: str) -> None:
+        self._set("on_pointer_leave_within", value)
 
     @property
     def on_wheel(self) -> str:
@@ -7004,6 +7411,38 @@ class Panel(AylisComponent):
         self._set("translate_y", value)
 
     @property
+    def zoom_x(self) -> float:
+        return self._get("zoom_x")
+
+    @zoom_x.setter
+    def zoom_x(self, value: float) -> None:
+        self._set("zoom_x", value)
+
+    @property
+    def zoom_y(self) -> float:
+        return self._get("zoom_y")
+
+    @zoom_y.setter
+    def zoom_y(self, value: float) -> None:
+        self._set("zoom_y", value)
+
+    @property
+    def zoom_origin_x(self) -> float:
+        return self._get("zoom_origin_x")
+
+    @zoom_origin_x.setter
+    def zoom_origin_x(self, value: float) -> None:
+        self._set("zoom_origin_x", value)
+
+    @property
+    def zoom_origin_y(self) -> float:
+        return self._get("zoom_origin_y")
+
+    @zoom_origin_y.setter
+    def zoom_origin_y(self, value: float) -> None:
+        self._set("zoom_origin_y", value)
+
+    @property
     def aspect_ratio(self) -> float:
         return self._get("aspect_ratio")
 
@@ -7316,6 +7755,22 @@ class Panel(AylisComponent):
         self._set("on_pointer_down", value)
 
     @property
+    def on_pointer_down_outside(self) -> str:
+        return self._get("on_pointer_down_outside")
+
+    @on_pointer_down_outside.setter
+    def on_pointer_down_outside(self, value: str) -> None:
+        self._set("on_pointer_down_outside", value)
+
+    @property
+    def on_child_pointer_down(self) -> str:
+        return self._get("on_child_pointer_down")
+
+    @on_child_pointer_down.setter
+    def on_child_pointer_down(self, value: str) -> None:
+        self._set("on_child_pointer_down", value)
+
+    @property
     def on_pointer_up(self) -> str:
         return self._get("on_pointer_up")
 
@@ -7346,6 +7801,22 @@ class Panel(AylisComponent):
     @on_pointer_leave.setter
     def on_pointer_leave(self, value: str) -> None:
         self._set("on_pointer_leave", value)
+
+    @property
+    def on_pointer_enter_within(self) -> str:
+        return self._get("on_pointer_enter_within")
+
+    @on_pointer_enter_within.setter
+    def on_pointer_enter_within(self, value: str) -> None:
+        self._set("on_pointer_enter_within", value)
+
+    @property
+    def on_pointer_leave_within(self) -> str:
+        return self._get("on_pointer_leave_within")
+
+    @on_pointer_leave_within.setter
+    def on_pointer_leave_within(self, value: str) -> None:
+        self._set("on_pointer_leave_within", value)
 
     @property
     def on_wheel(self) -> str:
@@ -7814,6 +8285,38 @@ class TabControl(AylisComponent):
         self._set("translate_y", value)
 
     @property
+    def zoom_x(self) -> float:
+        return self._get("zoom_x")
+
+    @zoom_x.setter
+    def zoom_x(self, value: float) -> None:
+        self._set("zoom_x", value)
+
+    @property
+    def zoom_y(self) -> float:
+        return self._get("zoom_y")
+
+    @zoom_y.setter
+    def zoom_y(self, value: float) -> None:
+        self._set("zoom_y", value)
+
+    @property
+    def zoom_origin_x(self) -> float:
+        return self._get("zoom_origin_x")
+
+    @zoom_origin_x.setter
+    def zoom_origin_x(self, value: float) -> None:
+        self._set("zoom_origin_x", value)
+
+    @property
+    def zoom_origin_y(self) -> float:
+        return self._get("zoom_origin_y")
+
+    @zoom_origin_y.setter
+    def zoom_origin_y(self, value: float) -> None:
+        self._set("zoom_origin_y", value)
+
+    @property
     def aspect_ratio(self) -> float:
         return self._get("aspect_ratio")
 
@@ -8134,6 +8637,22 @@ class TabControl(AylisComponent):
         self._set("on_pointer_down", value)
 
     @property
+    def on_pointer_down_outside(self) -> str:
+        return self._get("on_pointer_down_outside")
+
+    @on_pointer_down_outside.setter
+    def on_pointer_down_outside(self, value: str) -> None:
+        self._set("on_pointer_down_outside", value)
+
+    @property
+    def on_child_pointer_down(self) -> str:
+        return self._get("on_child_pointer_down")
+
+    @on_child_pointer_down.setter
+    def on_child_pointer_down(self, value: str) -> None:
+        self._set("on_child_pointer_down", value)
+
+    @property
     def on_pointer_up(self) -> str:
         return self._get("on_pointer_up")
 
@@ -8164,6 +8683,22 @@ class TabControl(AylisComponent):
     @on_pointer_leave.setter
     def on_pointer_leave(self, value: str) -> None:
         self._set("on_pointer_leave", value)
+
+    @property
+    def on_pointer_enter_within(self) -> str:
+        return self._get("on_pointer_enter_within")
+
+    @on_pointer_enter_within.setter
+    def on_pointer_enter_within(self, value: str) -> None:
+        self._set("on_pointer_enter_within", value)
+
+    @property
+    def on_pointer_leave_within(self) -> str:
+        return self._get("on_pointer_leave_within")
+
+    @on_pointer_leave_within.setter
+    def on_pointer_leave_within(self, value: str) -> None:
+        self._set("on_pointer_leave_within", value)
 
     @property
     def on_wheel(self) -> str:
@@ -8603,6 +9138,38 @@ class TabItem(AylisComponent):
         self._set("translate_y", value)
 
     @property
+    def zoom_x(self) -> float:
+        return self._get("zoom_x")
+
+    @zoom_x.setter
+    def zoom_x(self, value: float) -> None:
+        self._set("zoom_x", value)
+
+    @property
+    def zoom_y(self) -> float:
+        return self._get("zoom_y")
+
+    @zoom_y.setter
+    def zoom_y(self, value: float) -> None:
+        self._set("zoom_y", value)
+
+    @property
+    def zoom_origin_x(self) -> float:
+        return self._get("zoom_origin_x")
+
+    @zoom_origin_x.setter
+    def zoom_origin_x(self, value: float) -> None:
+        self._set("zoom_origin_x", value)
+
+    @property
+    def zoom_origin_y(self) -> float:
+        return self._get("zoom_origin_y")
+
+    @zoom_origin_y.setter
+    def zoom_origin_y(self, value: float) -> None:
+        self._set("zoom_origin_y", value)
+
+    @property
     def aspect_ratio(self) -> float:
         return self._get("aspect_ratio")
 
@@ -8923,6 +9490,22 @@ class TabItem(AylisComponent):
         self._set("on_pointer_down", value)
 
     @property
+    def on_pointer_down_outside(self) -> str:
+        return self._get("on_pointer_down_outside")
+
+    @on_pointer_down_outside.setter
+    def on_pointer_down_outside(self, value: str) -> None:
+        self._set("on_pointer_down_outside", value)
+
+    @property
+    def on_child_pointer_down(self) -> str:
+        return self._get("on_child_pointer_down")
+
+    @on_child_pointer_down.setter
+    def on_child_pointer_down(self, value: str) -> None:
+        self._set("on_child_pointer_down", value)
+
+    @property
     def on_pointer_up(self) -> str:
         return self._get("on_pointer_up")
 
@@ -8953,6 +9536,22 @@ class TabItem(AylisComponent):
     @on_pointer_leave.setter
     def on_pointer_leave(self, value: str) -> None:
         self._set("on_pointer_leave", value)
+
+    @property
+    def on_pointer_enter_within(self) -> str:
+        return self._get("on_pointer_enter_within")
+
+    @on_pointer_enter_within.setter
+    def on_pointer_enter_within(self, value: str) -> None:
+        self._set("on_pointer_enter_within", value)
+
+    @property
+    def on_pointer_leave_within(self) -> str:
+        return self._get("on_pointer_leave_within")
+
+    @on_pointer_leave_within.setter
+    def on_pointer_leave_within(self, value: str) -> None:
+        self._set("on_pointer_leave_within", value)
 
     @property
     def on_wheel(self) -> str:

@@ -378,7 +378,8 @@ pub fn generate(project: &Project) -> Result<Vec<PathBuf>, String> {
         }
         _ => None,
     };
-    let mut written = Vec::new();
+    // A documentação das APIs usadas vem antes: o código dos clientes sai dela.
+    let mut written = crate::apiclient::refresh(project)?;
     let mut cited = Vec::new();
     for language in languages {
         let p = project.with_language(language);
@@ -429,8 +430,23 @@ pub fn generate_form(project: &Project, form: &str) -> Result<Vec<PathBuf>, Stri
         }
         write(&index_path, &serde_json::to_string(&index).map_err(|e| e.to_string())?)?;
     }
+    // As rotas da API: o pedido tipado e o registro delas são de um arquivo só, do projeto todo.
+    let uses_api = code.classes.iter().any(|c| ["ApiModule", "ApiServer", "ApiTask"].contains(&c.as_str()));
+    // Fora do Rust, o registro da API é chamado pelo dos forms: a primeira vez é da geração inteira.
+    if uses_api && crate::apihosts::generated_files(project.language).iter().any(|f| !project.code_dir().join(f).exists()) {
+        return generate(project);
+    }
+    let api = uses_api && project.language == Language::Rust;
+    if api && !read(&project.code_dir().join("generated/mod.rs")).is_some_and(|t| t.contains("pub mod api;")) {
+        return generate(project);
+    }
     let (path, _) = write_unit(project, entry, &forms_dir, &code)?;
     let mut written = vec![path];
+    if api {
+        crate::apigen::generate(project, &code.classes, &mut written)?;
+    } else if uses_api {
+        crate::apihosts::generate(project, &mut written)?;
+    }
     written.extend(crate::bindings::generate_in(project, Some(&entry.name))?);
     crate::sync::record_in(project, Some(&only))?;
     Ok(written)
@@ -681,12 +697,18 @@ fn generate_language(project: &Project, changed: Option<&[String]>) -> Result<(V
     if !units {
         // O gerador delas recebe o arquivo do form (a subpasta dele se repete no código).
         let list: Vec<(String, String, Vec<String>)> = project.forms.iter().zip(list).map(|(entry, (_, form, handlers))| (entry.file.clone(), form, handlers)).collect();
-        written.extend(crate::hostlang::generate(&dir, &project.name, project.language, &list, changed)?);
+        written.extend(crate::hostlang::generate(&dir, &project.name, project.language, &list, changed, crate::apihosts::has_api(project))?);
+        crate::apihosts::generate(project, &mut written)?;
+        crate::apiclient::generate(project, &mut written)?;
     } else {
         written.extend(match project.language {
             Language::Rust => rust_project(project, &list, &classes)?,
             _ => python_project(project, &list)?,
         });
+        if project.language == Language::Python {
+            crate::apihosts::generate(project, &mut written)?;
+            crate::apiclient::generate(project, &mut written)?;
+        }
     }
     // O acesso tipado aos componentes (frmX.componente.Propriedade).
     written.extend(crate::bindings::generate(project)?);
@@ -768,6 +790,11 @@ fn features_for(project: &Project, mut classes: Vec<String>) -> Vec<&'static str
         .filter_map(|c| aylis_build::feature_of(c))
         .filter(|f| !f.is_empty())
         .collect();
+    // As APIs que o projeto usa vão pelo `HttpClient` (e o `WebSocketClient`).
+    features.extend(crate::apiclient::features(project));
+    if classes.iter().any(|c| c == "ApiServer") && uses_https(&project.dir().join("forms")) {
+        features.push("api-https");
+    }
     // O fuso do projeto pelo nome precisa da tabela de fusos.
     if !project.time_zone.is_empty() {
         features.push("time-zones");
@@ -826,6 +853,25 @@ fn has_fonts(project: &Project) -> bool {
     })
 }
 
+/// Um `ApiServer` dos forms tem o certificado do HTTPS.
+fn uses_https(forms: &Path) -> bool {
+    fn has(value: &serde_json::Value) -> bool {
+        match value {
+            serde_json::Value::Object(map) => map.iter().any(|(k, v)| k == "tls_cert" && v.as_str().is_some_and(|t| !t.trim().is_empty()) || has(v)),
+            serde_json::Value::Array(items) => items.iter().any(has),
+            _ => false,
+        }
+    }
+    let Ok(entries) = std::fs::read_dir(forms) else { return false };
+    entries.flatten().map(|e| e.path()).any(|p| {
+        if p.is_dir() {
+            return uses_https(&p);
+        }
+        // Só abre o JSON que cita a propriedade.
+        p.extension().is_some_and(|x| x == "json") && std::fs::read_to_string(&p).is_ok_and(|t| t.contains("tls_cert") && serde_json::from_str(t.trim_start_matches('\u{feff}')).is_ok_and(|v| has(&v)))
+    })
+}
+
 /// O projeto tem dicionários do Hunspell em `assets/dictionaries` (`.dic`).
 fn has_dictionaries(project: &Project) -> bool {
     std::fs::read_dir(project.dir().join("assets").join("dictionaries"))
@@ -834,7 +880,7 @@ fn has_dictionaries(project: &Project) -> bool {
 
 /// As features do crate `aylis` que o `.aylisproj` pode pedir (`features`).
 pub const APP_FEATURES: &[&str] =
-    &["ui", "data", "dbcontrols", "providers", "media", "media-tags", "markdown", "tray", "nfc", "bluetooth", "docview", "hunspell", "webview", "vector", "3d", "remote", "mcp", "http", "websocket", "time-zones", "text-shaping"];
+    &["ui", "data", "dbcontrols", "providers", "media", "media-tags", "markdown", "tray", "nfc", "bluetooth", "docview", "hunspell", "webview", "vector", "3d", "remote", "mcp", "api", "api-openid", "api-https", "db", "db-postgres", "db-mysql", "db-sqlserver", "db-sqlite", "http", "websocket", "time-zones", "text-shaping"];
 
 /// A linha `features = [...]` da dependência do aylis.
 fn features_list(features: &[&str]) -> String {
@@ -1786,7 +1832,9 @@ fn rust_project(project: &Project, forms: &[(String, String, Vec<String>)], clas
     }
     let path = dir.join("generated/mod.rs");
     std::fs::create_dir_all(dir.join("generated")).map_err(|e| e.to_string())?;
-    if write_changed(&path, &generated_mod(project, forms))? {
+    let api = crate::apigen::generate(project, classes, &mut written)?;
+    let clients = crate::apiclient::generate(project, &mut written)?;
+    if write_changed(&path, &generated_mod(project, forms, api, clients))? {
         written.push(path);
     }
     Ok(written)
@@ -1795,7 +1843,7 @@ fn rust_project(project: &Project, forms: &[(String, String, Vec<String>)], clas
 /// O `generated/mod.rs`: o acesso tipado e as structs dos forms (`components`), os arquivos
 /// dos forms do usuário (`src/forms/`, montados aqui para a pasta deles não precisar de um
 /// `mod.rs` que a IDE teria de mexer) e o registro das classes dos forms e dos handlers.
-fn generated_mod(project: &Project, forms: &[(String, String, Vec<String>)]) -> String {
+fn generated_mod(project: &Project, forms: &[(String, String, Vec<String>)], api: bool, clients: bool) -> String {
     let mut text = String::from(
         "//! O que a IDE do Aylis refaz a cada \"Gerar código\" (não edite): o acesso tipado aos\n\
          //! componentes, a struct de cada form e o registro. O código dos forms é seu, em\n\
@@ -1804,6 +1852,12 @@ fn generated_mod(project: &Project, forms: &[(String, String, Vec<String>)]) -> 
          pub mod components;\n\
          pub use components::*;\n",
     );
+    if api {
+        text.push_str("pub mod api;\n");
+    }
+    if clients {
+        text.push_str("pub mod clients;\n");
+    }
     for (module, form, _) in forms {
         // A subpasta do form se repete no código (`src/forms/painel/inicio.rs`).
         let path = project.form(form).map_or_else(|| module.clone(), |e| module_path(&e.file));
@@ -1820,6 +1874,9 @@ fn generated_mod(project: &Project, forms: &[(String, String, Vec<String>)]) -> 
             // O caminho inteiro: um `use` sairia sem uso num projeto sem handler (G07).
             text.push_str(&format!("    ui.register_handler(\"{form}.{h}\", aylis::prelude::instances::form_handler({ty}::{h}));\n"));
         }
+    }
+    if api {
+        text.push_str("    api::register(ui);\n");
     }
     text.push_str("}\n");
     text
@@ -2038,7 +2095,7 @@ fn python_project(project: &Project, forms: &[(String, String, Vec<String>)]) ->
         }
     }
     // Os conversores dos handlers tipados (o valor do evento já no tipo).
-    text.push_str("from .components import *  # noqa: F401,F403\nfrom .components import _enum, _date, _time, _datetime, _list, _numbers, _colors, _date_range, _record  # noqa: F401\n");
+    text.push_str("from .components import *  # noqa: F401,F403\nfrom .components import _text, _enum, _date, _time, _datetime, _list, _numbers, _colors, _date_range, _record  # noqa: F401\n");
     text.push_str("\n\ndef register(aylis):\n");
     for (m, form, handlers) in forms {
         let unit = project.form(form).map(|e| entry_source(project, e)).and_then(|p| read(&p)).unwrap_or_default();
@@ -2054,7 +2111,9 @@ fn python_project(project: &Project, forms: &[(String, String, Vec<String>)]) ->
             }
         }
     }
-    if forms.iter().all(|(_, _, h)| h.is_empty()) {
+    if crate::apihosts::has_api(project) {
+        text.push_str("    import api\n    api.register(aylis)\n");
+    } else if forms.iter().all(|(_, _, h)| h.is_empty()) {
         text.push_str("    pass\n");
     }
     let path = dir.join("src/forms/__init__.py");
@@ -2272,9 +2331,15 @@ pub fn update_rust_unit(existing: Option<String>, handlers: &[String], form: &st
         }
         stubs.push_str(&format!("\n    pub fn {h}(&mut self, ui: &mut Ui, sender: ComponentId, args: &EventArgs) {{\n{}    }}\n", indent(rust_stub_body(h))));
     }
-    // No fim do `impl` da struct do form; sem ele, um `impl` novo no fim do arquivo.
-    let present: Vec<&String> = handlers.iter().filter(|h| crate::sync::find_marker(Language::Rust, &text, &format!("fn {h}(")).is_some()).collect();
-    match impl_end(&text, &ty, &present) {
+    insert_in_impl(&mut text, &ty, handlers, stubs);
+    text
+}
+
+/// Põe as funções de `stubs` no fim do `impl` da struct do form; sem ele, num `impl` novo no fim
+/// do arquivo.
+pub(crate) fn insert_in_impl(text: &mut String, ty: &str, handlers: &[String], stubs: String) {
+    let present: Vec<&String> = handlers.iter().filter(|h| crate::sync::find_marker(Language::Rust, text, &format!("fn {h}(")).is_some()).collect();
+    match impl_end(text, ty, &present) {
         Some(at) => {
             let stubs = if text[..at].trim_end().ends_with('{') { stubs.trim_start_matches('\n').to_string() } else { stubs };
             let line_start = text[..at].rfind('\n').map_or(0, |n| n + 1);
@@ -2290,7 +2355,6 @@ pub fn update_rust_unit(existing: Option<String>, handlers: &[String], form: &st
         }
         None => text.push_str(&format!("\n#[allow(non_snake_case)]\nimpl {ty} {{{stubs}}}\n")),
     }
-    text
 }
 
 /// Põe `#[allow(non_snake_case)]` antes do `impl Tipo {`, se ele ainda não tem.

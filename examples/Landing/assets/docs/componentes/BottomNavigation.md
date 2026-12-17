@@ -14,6 +14,12 @@ Barra de navegação do rodapé (o `v-bottom-navigation`, a "navigation bar" do 
 |---|---|---|---|
 | `icons` | Ícones | lista de textos (separados por `;`) | Os ícones dos destinos, na mesma ordem, separados por `;`. |
 
+### Comportamento
+
+| Propriedade | No Object Inspector | Tipo | O que faz |
+|---|---|---|---|
+| `form_stack` | Pilha de telas | componente | O `FormStack` que mostra as telas: o destino escolhido é a aba dele, e tocar de novo no escolhido volta à primeira tela da aba. |
+
 ### Dados
 
 | Propriedade | No Object Inspector | Tipo | O que faz |

@@ -372,3 +372,66 @@ fn the_websocket_client_backs_off_and_refuses_insecure_urls() {
     pump_until(&mut ui, 5.0, |_| has(&log, "on_close") == 1);
     assert!(log.borrow().iter().any(|(e, t)| e == "on_error" && t.contains("sem TLS")), "{:?}", log.borrow());
 }
+
+/// Issue 6 do GitHub: o `download` grava num arquivo, sem o corpo na memória; a resposta de erro e
+/// a que passa do limite não deixam arquivo.
+#[test]
+fn the_download_goes_to_the_file() {
+    let port = http_server();
+    let (mut ui, id) = app(json!({ "class": "HttpClient", "name": "httpApi", "base_url": format!("http://127.0.0.1:{port}") }));
+    let log = record(&mut ui, id, &["on_response", "on_error"]);
+    let dir = std::env::temp_dir().join(format!("aylis-download-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let path = dir.join("dados/grande.json");
+    let download = |ui: &mut Ui, url: &str| {
+        let before = log.borrow().len();
+        ui.invoke(id, "download", &[s(url), s(&path.to_string_lossy())]).unwrap();
+        pump_until(ui, 10.0, |_| log.borrow().len() > before);
+        let (event, text) = log.borrow()[before].clone();
+        (event, http_result(&text))
+    };
+    let files = || std::fs::read_dir(dir.join("dados")).map(|d| d.count()).unwrap_or(0);
+
+    let (event, r) = download(&mut ui, "/status/404");
+    assert_eq!((event.as_str(), r.status, r.body.as_str(), r.file.as_str()), ("on_response", 404, "status", ""));
+    assert_eq!(files(), 0);
+
+    let (event, r) = download(&mut ui, "/big");
+    assert_eq!((event.as_str(), r.ok, r.body.as_str(), r.file.as_str()), ("on_response", true, "", &*path.to_string_lossy()));
+    assert_eq!(std::fs::read(&path).unwrap(), [b'x'; 5000]);
+    assert_eq!(files(), 1, "nenhum .part sobrou");
+
+    // Acima do limite: erro, e o arquivo de antes continua inteiro.
+    ui.set_prop(id, "max_response_size", 1000i64).unwrap();
+    let (event, r) = download(&mut ui, "/big");
+    assert_eq!(event, "on_error");
+    assert!(r.error.contains("limite"), "{}", r.error);
+    assert_eq!((std::fs::read(&path).unwrap().len(), files()), (5000, 1));
+    assert!(ui.invoke(id, "download", &[s("/big"), s("")]).is_err(), "sem o arquivo");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Issue 17 do GitHub: com o `cancel_on_close`, a resposta que chega depois de o form fechar é
+/// esquecida; sem ele, chega como antes.
+#[test]
+fn the_requests_are_dropped_when_the_form_closes() {
+    for cancel in [true, false] {
+        let port = http_server();
+        let (mut ui, id) = app(json!({ "class": "HttpClient", "name": "httpApi", "base_url": format!("http://127.0.0.1:{port}"), "cancel_on_close": cancel }));
+        let log = record(&mut ui, id, &["on_response", "on_error"]);
+        let form = ui.root_of(id);
+        // Outro form é o principal: o do pedido fecha sem encerrar o app.
+        let main = ui.create("Form", None).unwrap();
+        ui.show(main).unwrap();
+        ui.show(form).unwrap();
+        ui.invoke(id, "get", &[s("/echo")]).unwrap();
+        assert!(ui.close(form));
+        assert_eq!(ui.get::<HttpClient>(id).unwrap().busy(), !cancel);
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(5) && log.borrow().is_empty() && !(cancel && start.elapsed() > Duration::from_secs(1)) {
+            ui.process_posted();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(log.borrow().len(), usize::from(!cancel), "cancel_on_close = {cancel}");
+    }
+}

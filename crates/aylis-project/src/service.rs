@@ -13,7 +13,8 @@ pub fn systemd_unit(project: &Project, exe: &str) -> String {
         "# Gerado pelo Aylis: o serviço {name}.\n\
          [Unit]\nDescription={description}\nAfter=network.target\n\n\
          [Service]\nType=simple\nExecStart=\"{exe}\"\nWorkingDirectory={dir}\nRestart=on-failure\n\
-         # O on_stop do ServiceEvents roda com o SIGTERM do `systemctl stop`.\nKillSignal=SIGTERM\nTimeoutStopSec=30\n\n\
+         # O on_stop do ServiceEvents roda com o SIGTERM do `systemctl stop`.\nKillSignal=SIGTERM\nTimeoutStopSec=30\n\
+         # Cada conexão de rede é um arquivo aberto; o padrão do systemd (1024) é pouco para uma API.\nLimitNOFILE=65536\n\n\
          [Install]\nWantedBy={wanted}\n",
         name = project.service_name(),
         description = one_line(&description),

@@ -8,11 +8,13 @@
 //! do ambiente e publicação.
 
 pub mod actions;
+pub mod apiview;
 pub mod app;
 pub mod assetdialogs;
 pub mod code_sync;
 pub mod codegen;
 pub mod codewindow;
+pub mod clientview;
 pub mod closedtabs;
 pub mod coverage;
 pub mod androidview;

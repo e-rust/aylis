@@ -456,3 +456,21 @@ fn reveal_in_the_theme() {
     let back = aylis_json::load_theme(&aylis_json::save_theme(&theme)).unwrap();
     assert_eq!(back.resolve(&["Button"], "", ControlState::default()).reveal, button.reveal);
 }
+
+/// Issue 13: as propriedades de lista aceitam a lista do JSON.
+#[test]
+fn the_list_properties_accept_a_json_list() {
+    let mut ui = aylis_core::Ui::new();
+    aylis_controls::register(&mut ui);
+    let load = |ui: &mut aylis_core::Ui, items: serde_json::Value| {
+        aylis_json::load_value(ui, &serde_json::json!({"aylis": 1, "root": {"class": "Form", "name": "frmAbas", "children": [{"class": "BottomNavigation", "name": "navAbas", "items": items}]}}), None)
+    };
+    let form = load(&mut ui, serde_json::json!(["Início", "Parlamentares"])).unwrap();
+    let nav = ui.find("navAbas").unwrap();
+    assert_eq!(ui.get_prop(nav, "items").unwrap(), aylis_core::PropValue::String("Início;Parlamentares".into()));
+    ui.free(form);
+    for (bad, why) in [(serde_json::json!(["a;b"]), "';'"), (serde_json::json!([["a"]]), "textos"), (serde_json::json!([null]), "textos")] {
+        let e = load(&mut ui, bad).unwrap_err().to_string();
+        assert!(e.contains(why), "{e}");
+    }
+}

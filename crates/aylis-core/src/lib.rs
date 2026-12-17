@@ -42,6 +42,7 @@ pub mod event_value;
 pub mod exception;
 pub mod fonts;
 pub mod forms;
+pub mod hosted;
 /// A escala, o fim do redimensionamento e o mouse sobre a janela de um form.
 pub mod form_window;
 /// Os monitores (lista, área útil, taxa) e a posição guardada de cada form.
@@ -128,7 +129,7 @@ pub use component::{
     prop_infos_of, read_prop,
 };
 pub use error::{Error, Result};
-pub use system_state::{MotionPreference, NetworkKind, NetworkState, SystemEvent, ThemeMode};
+pub use system_state::{GlassEffect, MotionPreference, NetworkKind, NetworkState, SystemEvent, ThemeMode};
 pub use monitors::FormVisibility;
 pub use ui::DesignChanged;
 pub use input::{DragEnd, DragVisual, FORM_DRAG, FocusReason, HINT_DELAY, ScreenPointer};

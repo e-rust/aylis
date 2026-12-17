@@ -739,7 +739,8 @@ impl PropType for Option<crate::canvas::Shadow> {
             PropValue::Null => Ok(None),
             v => {
                 let text = v.to_str()?;
-                if text.trim().is_empty() || text.trim().eq_ignore_ascii_case("none") {
+                // Vazio: a sombra do tema. `none`: nenhuma, nem a do tema.
+                if text.trim().is_empty() {
                     return Ok(None);
                 }
                 crate::canvas::Shadow::parse(text)

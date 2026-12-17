@@ -262,6 +262,14 @@ pub(crate) fn pascal_unit_dirs(code_dir: &Path) -> Vec<String> {
         dirs.extend(subs.iter().map(|(_, r)| r.clone()));
         stack.extend(subs.into_iter().rev());
     }
+    // As rotas da API do projeto.
+    if code_dir.join("src/api").is_dir() {
+        dirs.push("src/api".to_string());
+    }
+    // Os clientes das APIs que o projeto usa.
+    if code_dir.join("src/clients").is_dir() {
+        dirs.push("src/clients".to_string());
+    }
     dirs
 }
 
@@ -326,6 +334,7 @@ pub fn build(project: &Project, tc: &Toolchain, out: &Path, release: bool, contr
             let program = out.join(exe("app"));
             let mut sources = vec![dir.join("src/main.cpp")];
             files(&dir.join("src/forms"), "cpp", &mut sources);
+            files(&dir.join("src/api"), "cpp", &mut sources);
             if tc.program.extension().is_some_and(|e| e.eq_ignore_ascii_case("bat")) {
                 // Visual C++: um .bat que prepara o ambiente e chama o cl.
                 let objs = out.join("obj");

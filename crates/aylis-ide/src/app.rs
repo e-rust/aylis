@@ -539,6 +539,9 @@ pub fn build(state: Shared) -> Ide {
         crate::code_sync::open(ui, s, false);
     }), &ids));
     // Os handlers que nenhum uso ou teste do app em execução disparou (4b).
+    // As rotas da API (ApiRoute) de todos os DataModules, por módulo (pedido do autor em 15/12).
+    needs_project.push(add_item(&mut ui, project_menu, "Rotas da API…", "", Some(crate::apiview::open), &ids));
+    needs_project.push(add_item(&mut ui, project_menu, "APIs usadas…", "", Some(crate::clientview::open), &ids));
     needs_project.push(add_item(&mut ui, project_menu, "Cobertura de handlers…", "", Some(crate::coverage::open), &ids));
     separator(&mut ui, project_menu);
     // O que se escolhe enquanto desenha a tela (ícones e animações para os componentes).

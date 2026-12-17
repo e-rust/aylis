@@ -89,7 +89,7 @@ fn client_config(extra_ca: Option<&Path>) -> Result<rustls::ClientConfig, String
             roots.add(cert).map_err(|e| format!("{}: {e}", path.display()))?;
         }
     }
-    Ok(rustls::ClientConfig::builder().with_root_certificates(roots).with_no_client_auth())
+    Ok(rustls::ClientConfig::builder_with_provider(ring()).with_safe_default_protocol_versions().map_err(|e| format!("TLS: {e}"))?.with_root_certificates(roots).with_no_client_auth())
 }
 
 fn read_certs(path: &Path) -> Result<Vec<CertificateDer<'static>>, String> {
@@ -114,7 +114,7 @@ pub fn server_config(tls: Option<Tls<'_>>) -> Result<Option<Arc<rustls::ServerCo
     Ok(match &tls {
         Some(t) => {
             let key = PrivateKeyDer::from_pem_file(t.key).map_err(|e| format!("{}: {e}", t.key.display()))?;
-            let config = rustls::ServerConfig::builder().with_no_client_auth().with_single_cert(read_certs(t.cert)?, key).map_err(|e| format!("TLS: {e}"))?;
+            let config = rustls::ServerConfig::builder_with_provider(ring()).with_safe_default_protocol_versions().map_err(|e| format!("TLS: {e}"))?.with_no_client_auth().with_single_cert(read_certs(t.cert)?, key).map_err(|e| format!("TLS: {e}"))?;
             Some(Arc::new(config))
         }
         None => None,
@@ -302,6 +302,12 @@ fn pump<S: std::io::Read + std::io::Write + Send + 'static>(mut socket: WebSocke
     Connection { incoming: Box::new(in_rx.into_iter().map(Ok)), outgoing: Box::new(WsOut(out_tx)), child: None }
 }
 
+/// O motor da criptografia, dito sempre: se outra biblioteca do programa traz um segundo, o `rustls`
+/// entra em pânico em vez de escolher.
+fn ring() -> std::sync::Arc<rustls::crypto::CryptoProvider> {
+    std::sync::Arc::new(rustls::crypto::ring::default_provider())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -329,7 +335,7 @@ mod tests {
 
         let mut roots = rustls::RootCertStore::empty();
         roots.add(cert.cert.der().clone()).unwrap();
-        let client = Arc::new(rustls::ClientConfig::builder().with_root_certificates(roots).with_no_client_auth());
+        let client = Arc::new(rustls::ClientConfig::builder_with_provider(ring()).with_safe_default_protocol_versions().unwrap().with_root_certificates(roots).with_no_client_auth());
         let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
         let (mut ws, _) = tungstenite::client_tls_with_config(format!("wss://localhost:{port}"), stream, None, Some(tungstenite::Connector::Rustls(client))).unwrap();
         let first = loop {

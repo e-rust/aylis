@@ -86,7 +86,7 @@ fn java() {
         return eprintln!("javac não encontrado: pulado");
     }
     let out = std::env::temp_dir().join(format!("aylis_java_{}", std::process::id()));
-    build(Command::new("javac").args(["-encoding", "UTF-8", "-d"]).arg(&out).args(["clients/java/dev/aylis/Aylis.java", "clients/java/dev/aylis/Session.java", "clients/java/dev/aylis/User.java", "clients/java/dev/aylis/Server.java", "clients/java/Demo.java"]));
+    build(Command::new("javac").args(["-encoding", "UTF-8", "-d"]).arg(&out).args(["-sourcepath", "clients/java", "clients/java/Demo.java"]));
     check("java", &selftest(&["java", "-cp", out.to_str().unwrap(), "Demo"], &[]));
     let _ = std::fs::remove_dir_all(out);
 }

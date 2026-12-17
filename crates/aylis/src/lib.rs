@@ -107,6 +107,9 @@ pub use aylis_providers as providers;
 /// nome, em qualquer linguagem.
 #[cfg(feature = "update")]
 pub use aylis_providers::update;
+/// O que o cliente gerado de uma API usa (Projeto → APIs usadas…).
+#[cfg(feature = "http")]
+pub use aylis_providers::net::api_client;
 pub use aylis_json as json;
 #[cfg(feature = "media")]
 pub use aylis_media as media;
@@ -122,6 +125,12 @@ pub use aylis_webview as webview;
 pub use aylis_3d as scene3d;
 #[cfg(feature = "mcp")]
 pub use aylis_remote::mcp;
+/// O banco de dados do lado do servidor (`Database`): o pool, as transações e as medidas.
+#[cfg(feature = "db")]
+pub use aylis_db as db;
+/// As APIs: as rotas como componentes (`ApiServer`, `ApiModule`, `ApiRoute`, `ApiOpenId`).
+#[cfg(feature = "api")]
+pub use aylis_api as api;
 #[cfg(feature = "ui")]
 pub use aylis_platform_winit as platform;
 pub use aylis_project as project;
@@ -212,10 +221,20 @@ pub mod prelude {
     pub use aylis_3d::Model3D;
     #[cfg(feature = "mcp")]
     pub use aylis_remote::mcp::{McpPrompt, McpResource, McpResult, McpServer, McpTool};
+    #[cfg(feature = "api")]
+    pub use aylis_api::{ApiAccess, ApiAuth, ApiAuthModes, ApiBusy, ApiCacheBy, ApiContext, ApiCredentials, ApiDocs, ApiError, ApiFiles, ApiFilesSource, ApiLog, ApiMethod, ApiModule, ApiOpenId, ApiRateBy, ApiRepeat, ApiResponse, ApiRoute, ApiRouteKind, ApiServer, ApiTable, ApiTableActions, ApiTask, ApiTokens, ApiUser};
+    #[cfg(all(feature = "api", not(target_arch = "wasm32")))]
+    pub use aylis_api::{ApiChange, ApiChangeKind, ApiFile, ApiMessage, ApiSocket, ApiSockets};
+    #[cfg(feature = "db")]
+    pub use aylis_db::{Database, Db, DbError, DbErrorKind, DbIsolation, DbLog, DbPool, DbRow, DbStatementLog, DbTls, MySqlDriver, PostgresDriver, SqlServerDriver, SqliteDriver};
     #[cfg(feature = "http")]
     pub use aylis_core::providers::{HttpRequest, HttpResponse};
     #[cfg(feature = "http")]
     pub use aylis_providers::net::{HttpClient, HttpResult};
+    #[cfg(feature = "http")]
+    pub use aylis_providers::net::events::{EventStreamClient, EventStreamClose, ServerEvent};
+    #[cfg(feature = "http")]
+    pub use aylis_providers::net::api_client::{ApiCall, ApiFault};
     #[cfg(feature = "websocket")]
     pub use aylis_providers::net::{WebSocketClient, WebSocketClose};
     #[cfg(feature = "update")]
@@ -398,6 +417,7 @@ pub mod classes {
         #[cfg(feature = "ui")] Divider: aylis_controls::Divider => "Layouts",
         #[cfg(feature = "ui")] NavigationDrawer: aylis_controls::NavigationDrawer => "Layouts",
         #[cfg(feature = "ui")] BottomNavigation: aylis_controls::BottomNavigation => "Layouts",
+        #[cfg(feature = "ui")] FormStack: aylis_controls::FormStack => "Layouts",
         #[cfg(feature = "ui")] BottomSheet: aylis_controls::BottomSheet => "Layouts",
         #[cfg(feature = "ui")] Carousel: aylis_controls::Carousel => "Layouts",
         #[cfg(feature = "ui")] Chip: aylis_controls::Chip => "Standard",
@@ -517,7 +537,20 @@ pub mod classes {
         #[cfg(feature = "mcp")] McpTool: aylis_remote::mcp::McpTool => "System",
         #[cfg(feature = "mcp")] McpResource: aylis_remote::mcp::McpResource => "System",
         #[cfg(feature = "mcp")] McpPrompt: aylis_remote::mcp::McpPrompt => "System",
+        #[cfg(feature = "api")] ApiServer: aylis_api::ApiServer => "System",
+        #[cfg(feature = "api")] ApiModule: aylis_api::ApiModule => "System",
+        #[cfg(feature = "api")] ApiRoute: aylis_api::ApiRoute => "System",
+        #[cfg(feature = "api")] ApiOpenId: aylis_api::ApiOpenId => "System",
+        #[cfg(feature = "api")] ApiFiles: aylis_api::ApiFiles => "System",
+        #[cfg(feature = "api")] ApiTable: aylis_api::ApiTable => "System",
+        #[cfg(feature = "api")] ApiTask: aylis_api::ApiTask => "System",
+        #[cfg(feature = "db")] Database: aylis_db::Database => "System",
+        #[cfg(feature = "db")] PostgresDriver: aylis_db::PostgresDriver => "Providers",
+        #[cfg(feature = "db")] MySqlDriver: aylis_db::MySqlDriver => "Providers",
+        #[cfg(feature = "db")] SqlServerDriver: aylis_db::SqlServerDriver => "Providers",
+        #[cfg(feature = "db")] SqliteDriver: aylis_db::SqliteDriver => "Providers",
         #[cfg(feature = "http")] HttpClient: aylis_providers::net::HttpClient => "System",
+        #[cfg(feature = "http")] EventStreamClient: aylis_providers::net::events::EventStreamClient => "System",
         #[cfg(feature = "http")] AylisHttpProvider: aylis_providers::net::AylisHttpProvider => "Providers",
         #[cfg(feature = "websocket")] WebSocketClient: aylis_providers::net::WebSocketClient => "System",
         #[cfg(feature = "websocket")] AylisWebSocketProvider: aylis_providers::net::AylisWebSocketProvider => "Providers",
@@ -1097,4 +1130,8 @@ pub fn register_all(ui: &mut Ui) {
     aylis_3d::register(ui);
     #[cfg(feature = "mcp")]
     aylis_remote::mcp::register(ui);
+    #[cfg(feature = "api")]
+    aylis_api::register(ui);
+    #[cfg(feature = "db")]
+    aylis_db::register(ui);
 }

@@ -377,7 +377,8 @@ impl Ui {
     }
 
     /// Os "Efeitos de transparência" do sistema estão ligados (no Windows, Personalização →
-    /// Cores): desligados, o vidro (`WindowSettings.blur`, o Acrylic) sai numa cor sólida, e o
+    /// Cores; no iPhone, o contrário do "Reduzir Transparência"): desligados, o vidro
+    /// (`WindowSettings.blur`, o Acrylic, o dos temas) sai sem desfoque, e o
     /// app pode trocar por um fundo opaco. Onde o sistema não informa, `true`. A mudança chega
     /// pelo `on_transparency_change` do `Screen`.
     pub fn system_transparency(&self) -> bool {
@@ -395,6 +396,8 @@ impl Ui {
                 state.transparency_version += 1;
             }
             state.transparency = Some(on);
+            // O vidro dos temas segue ([`Ui::glass_blurs`]).
+            self.invalidate();
         }
     }
 

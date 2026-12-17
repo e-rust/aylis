@@ -57,6 +57,11 @@ num DataModule (`Notification`, `TrayIcon`) a traz de volta sozinho no "Gerar c�
 no código algo da parte visual sem ter um componente desses, ponha `"ui"` na lista `features` do
 `.aylisproj`.
 
+### Uma API
+
+O modelo **API** do Novo projeto (`--template api`) faz o console ou o serviço nascer com um
+servidor HTTP e uma rota de exemplo. Só em Rust: veja [Criar uma API](api.md).
+
 ## Serviço
 
 O console com o ciclo de serviço do sistema: o serviço do Windows, uma unidade do systemd no

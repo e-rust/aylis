@@ -96,7 +96,7 @@ impl Ui {
     }
 
     /// Onde a barra de status não tem cor própria (o iOS, o Android), o núcleo pinta a faixa
-    /// dela (a área segura de cima do form principal) com a cor pedida.
+    /// dela (a área segura de cima de cada form da pilha) com a cor pedida.
     pub fn set_paints_status_strip(&mut self, paints: bool) {
         if self.paints_status_strip != paints {
             self.paints_status_strip = paints;
@@ -109,7 +109,7 @@ impl Ui {
     }
 
     /// Onde a barra de navegação não tem cor própria (o Android), a espessura dela em cada
-    /// borda do form principal (embaixo em pé; de um lado deitado, com os três botões): o núcleo
+    /// borda da tela (embaixo em pé; de um lado deitado, com os três botões): o núcleo
     /// pinta ali a cor pedida (sem cor de navegação, a de status). `None`: não pinta.
     pub fn set_navigation_strip(&mut self, edges: Option<crate::geometry::Bounds>) {
         if self.navigation_strip != edges {
@@ -126,7 +126,17 @@ impl Ui {
     /// de status em cima e a de navegação nas bordas dela. Cor sem alfa não pinta.
     pub(crate) fn bar_strips(&self, root: crate::component::ComponentId) -> Vec<(crate::geometry::RectF, Color)> {
         let mut out = Vec::new();
-        if (!self.paints_status_strip && self.navigation_strip.is_none()) || self.main_form() != Some(root) {
+        if !self.paints_status_strip && self.navigation_strip.is_none() {
+            return out;
+        }
+        // O principal e os forms empilhados por cima dele, cada um com a tela toda; o que não
+        // chega às barras (sem área segura, como um diálogo) não tem faixa.
+        // O que deixa ver o de baixo também não: a faixa é a do form de baixo.
+        if self.is_overlay_form(root) {
+            return out;
+        }
+        let main = self.main_form() == Some(root);
+        if !main && !(self.is_open(root) && self.cb(root).is_some_and(|cb| cb.safe_area != crate::geometry::Bounds::default())) {
             return out;
         }
         let (Some(style), Some(cb)) = (self.system_bars.as_ref(), self.cb(root)) else { return out };

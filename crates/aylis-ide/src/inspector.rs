@@ -14,7 +14,7 @@ use crate::propeditors::{self, Timing};
 use crate::state::Shared;
 use crate::widgets::{caption, clear, label, muted};
 
-const PROP_CATEGORIES: [&str; 12] = ["Identidade", "Layout", "Appearance", "Font", "Text", "Caret", "Keyboard", "Behavior", "Data", "Lookup", "Animation", "Misc"];
+const PROP_CATEGORIES: [&str; 16] = ["Identidade", "Layout", "Appearance", "Font", "Text", "Caret", "Keyboard", "Behavior", "Security", "Limits", "Cache", "Data", "Documentation", "Lookup", "Animation", "Misc"];
 
 /// Texto mostrado no editor para um valor JSON.
 fn display(value: &Value) -> String {
@@ -919,10 +919,10 @@ pub fn rebuild(ui: &mut Ui, state: &Shared, ids: &Ids) {
             _ => {
                 let shown = display(&value);
                 // Editores especiais por nome de propriedade.
-                if name == "image" || (name == "file" && matches!(class.as_str(), "MediaPlayer" | "VideoPlayer" | "Sound")) || (name == "source" && class == "Model3D") {
+                if matches!(name.as_str(), "image" | "window_icon") || (name == "file" && matches!(class.as_str(), "MediaPlayer" | "VideoPlayer" | "Sound")) || (name == "source" && class == "Model3D") {
                     let more = small_button(ui, l, "…");
                     let kind = match (name.as_str(), class.as_str()) {
-                        ("image", _) => AssetKind::Image,
+                        ("image" | "window_icon", _) => AssetKind::Image,
                         (_, "Model3D") => AssetKind::Model,
                         (_, "VideoPlayer") => AssetKind::Video,
                         _ => AssetKind::Audio,

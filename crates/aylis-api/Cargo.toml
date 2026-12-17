@@ -1,0 +1,70 @@
+[package]
+name = "aylis-api"
+description = "As APIs do Aylis: o servidor HTTP, os módulos e as rotas como componentes"
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[features]
+# O servidor de verdade (hyper e tokio). Sem ela, só os componentes e a conferência das rotas: o
+# que a IDE e o gerador de código usam.
+server = ["dep:hyper", "dep:hyper-util", "dep:http-body-util", "dep:tokio", "dep:matchit", "dep:socket2", "dep:ring", "dep:base64", "dep:aylis-db", "dep:tokio-tungstenite", "dep:futures-util", "dep:flate2"]
+# Os provedores de login externos (`ApiOpenId`): buscar as chaves deles por HTTPS.
+openid = ["server", "dep:ureq"]
+# O HTTPS direto na API (`tls_cert`), com o HTTP/2.
+https = ["server", "dep:tokio-rustls", "hyper/http2", "hyper-util/http2", "hyper-util/server-auto"]
+
+[dependencies]
+aylis-core = { version = "0.26.0", path = "../aylis-core" }
+# Sem os provedores: o programa liga os dos bancos que usa.
+aylis-db = { version = "0.26.0", path = "../aylis-db", optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+hyper = { version = "1", optional = true, features = ["server", "http1"] }
+hyper-util = { version = "0.1", optional = true, features = ["server", "http1", "tokio"] }
+http-body-util = { version = "0.1", optional = true }
+tokio = { version = "1", optional = true, features = ["rt-multi-thread", "net", "time", "sync", "macros"] }
+matchit = { version = "0.8", optional = true }
+# A fila de conexões do tamanho que o Windows aceita (o tokio, que já o traz, não deixa dizer).
+socket2 = { version = "0.6", optional = true }
+# O WebSocket sobre a conexão do hyper (sem o cliente nem o TLS dele).
+tokio-tungstenite = { version = "0.26", optional = true, default-features = false }
+futures-util = { version = "0.3", optional = true, default-features = false, features = ["std", "sink"] }
+# A assinatura do JWT (HMAC-SHA256); o mesmo `ring` do rustls.
+ring = { version = "0.17", optional = true }
+base64 = { version = "0.22", optional = true }
+# Os arquivos do site compactados (o `ApiFiles`).
+flate2 = { version = "1", optional = true }
+ureq = { version = "3", optional = true }
+tokio-rustls = { version = "0.26", optional = true, default-features = false, features = ["ring", "tls12"] }
+
+# As raízes do sistema, pelo verificador da plataforma (como no `HttpClient`).
+[target.'cfg(any(windows, target_os = "macos", target_os = "linux"))'.dependencies]
+ureq = { version = "3", optional = true, features = ["platform-verifier"] }
+
+[dev-dependencies]
+flate2 = "1"
+aylis-db = { path = "../aylis-db", features = ["postgres", "mysql", "sqlserver", "sqlite"] }
+aylis-json = { path = "../aylis-json" }
+aylis-controls-system = { path = "../aylis-controls-system" }
+# O outro lado do CRUD: o `ClientDataSet` do app (`tests/tables.rs`).
+aylis-data = { path = "../aylis-data" }
+# O provedor de login de mentira (`tests/auth.rs`).
+ring = "0.17"
+base64 = "0.22"
+# O cliente dos testes do WebSocket (`tests/live.rs`).
+tungstenite = { version = "0.26", default-features = false, features = ["handshake"] }
+http = "1"
+# O cliente dos testes do HTTPS e do HTTP/2 (`tests/https.rs`).
+hyper = { version = "1", features = ["client", "http1", "http2"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+# O cliente do teste de carga (`tests/load.rs`).
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "macros", "io-util"] }

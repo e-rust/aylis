@@ -674,6 +674,9 @@ pub struct Chart {
     pub legend_position: LegendPosition,
     /// Barras deitadas empilhadas (com o tipo `horizontal_bar`).
     pub stacked: bool,
+    /// Escreve o valor de cada barra (no formato do `value_format`): na ponta dela, ou dentro,
+    /// nas empilhadas e onde não há lugar depois da ponta. O que não cabe na barra não aparece.
+    pub show_values: bool,
     /// As cores, em ordem (`#2563EB;#16A34A`): das séries e, na pizza e na rosca, das fatias (sem
     /// elas, as fatias usam a paleta do gráfico, não a cor das séries).
     pub colors: String,
@@ -764,6 +767,7 @@ impl Default for Chart {
             clicked_series: -1,
             clicked_index: -1,
             value_format: ValueFormat::Short,
+            show_values: false,
             label_angle: 0.0,
             title_align: TitleAlign::Left,
             title_bold: true,
@@ -1232,6 +1236,7 @@ impl Component for Chart {
         area_opacity: f32 => "Appearance",
         legend_position: LegendPosition => "Appearance",
         stacked: bool => "Appearance",
+        show_values: bool => "Appearance",
         colors: String => "Appearance",
         center_text: String => "Appearance",
         slice_labels: String => "Appearance",

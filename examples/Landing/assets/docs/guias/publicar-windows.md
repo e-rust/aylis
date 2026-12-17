@@ -132,9 +132,12 @@ Os executáveis do Rust no Windows (e o Skia, em C++) carregam o runtime do Visu
 padrão, a publicação copia essas DLLs ao lado do `.exe`. Com `publish.windows.static_crt`
 ("Runtime do Visual C++ dentro do executável"), o runtime vai ligado dentro do `.exe`:
 
-- o Aylis grava no `.cargo/config.toml` **do projeto** (o arquivo que ele já mantém, desta
-  máquina e fora do git) `[target.'cfg(all(windows, target_env = "msvc"))'] rustflags =
+- o Aylis grava no `rust/.cargo/config.toml` **do projeto** `[target.'cfg(all(windows, target_env = "msvc"))'] rustflags =
   ["-C", "target-feature=+crt-static"]`, e o cargo de fora (terminal, editor) compila igual.
+  **Ponha esse arquivo no git:** com a opção ligada, ele não tem nada desta máquina, e é ele que faz
+  um clone, outra cópia de trabalho ou um servidor compilar do mesmo jeito. O cargo só o lê
+  chamado da pasta `rust`, e uma variável `RUSTFLAGS` na máquina vence o arquivo; nos dois casos, a
+  compilação avisa que o `.exe` vai precisar do `VCRUNTIME140.dll`.
   Nunca no `config.toml` global, que vale para todos os projetos. Onde o arquivo não é do Aylis
   (escrito pelo autor do projeto), as flags vão na linha de comando do cargo;
 - a publicação deixa de copiar as DLLs; o `dumpbin /dependents` do `.exe` não mostra mais o

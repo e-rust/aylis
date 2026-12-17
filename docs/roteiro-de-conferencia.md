@@ -2912,3 +2912,338 @@ O que precisa de Mac, celular ou outro hardware está em
        `dialogs_protocol::a_program_without_a_window_refuses_the_window_commands`.
      *Esperado:* num projeto de console, o `Cargo.toml` mostra "Sem janela: nenhum." no bloco do
      renderizador, e o programa roda como antes; num app, nada muda.
+
+374. **As 17 issues do GitHub** (15/12; as issues 3 a 19, de um app de celular). O número entre
+     parênteses é o da issue. Testes em `aylis-controls/tests/mobile_reports.rs` e nos citados.
+     - **Abas que ficam à vista** (14): classe nova, o `FormStack`, com uma pilha de telas por aba,
+       ligado à `BottomNavigation` pelo `form_stack`. `push`, `pop`, `pop_to_root`; a tecla Voltar
+       do Android fecha a tela de cima. Testes: `form_stack.rs` (5).
+     - **A caixa de mensagem no celular** (15): um alerta no meio, com a tela de baixo escurecida,
+       em vez da tela inteira. Os botões vão um embaixo do outro quando o texto não cabe lado a lado.
+     - **O valor em cada barra do `Chart`** (19): `show_values`, no formato do eixo. Teste:
+       `charts::the_bars_show_their_values`.
+     - **A rolagem da `VirtualList` e do `DataRepeater`** (5): os pixels já pintados são copiados e
+       só a linha que entra é pintada. Medido numa janela de 1280 × 960 com 200 botões ao lado da
+       lista, por passo: lista e layout de 0,38 para 0,05 ms; pintura de 1,43 para 0,74 ms. Teste:
+       `partial_paint::scrolling_a_recycled_list_copies_the_pixels_already_painted`.
+     - **Visual:** o `flat` do `Panel` sem a sombra do tema, e `shadow: "none"` (7); o vidro que
+       segue a transparência do sistema ou o `glass_effect` (8); o `fill` da `AppBar` no iOS 26 (9);
+       a faixa da barra de status em todos os forms (10), com cor da paleta (11).
+     - **Projeto e forms:** `"theme": "iOS 26"`, o nome da família, segue o claro ou o escuro do
+       sistema (12); as propriedades de lista aceitam a lista do JSON (13).
+     - **Rede e arquivos:** `download(url, path)` no `HttpClient`, sem o corpo na memória (6);
+       `cancel_on_close` (17); `aylis::platform::app_data_dir()` e `app_cache_dir()` (18). Testes:
+       `aylis-providers/net` (2).
+     - **iOS e Android:** o `open_url` no iPhone (3) e o `theme_mode: system` nos dois (4). O
+       Android foi conferido no emulador (Android 16); no iOS, **só os tipos foram conferidos**:
+       falta um aparelho (docs/testes-em-dispositivos.md).
+     - **A tecla Voltar no Android 16**, achada ao conferir: com o `targetSdk` 36 (o padrão), o
+       sistema não a mandava ao app, e o `on_back` nunca chegava. O manifesto gerado agora a pede.
+       Teste: `publish::the_android_manifest_targets_sdk_36_by_default`.
+     - **O toque rápido que virava toque longo**, achado ao conferir: se o app travava mais de
+       500 ms com o dedo na tela (o primeiro quadro, um handler demorado), o botão não clicava. O
+       toque longo agora só dispara depois de lida a entrada que esperava na fila. Conferido no
+       emulador, com um botão que trava 700 ms. Teste:
+       `more_controls::a_stalled_frame_does_not_turn_a_tap_into_a_long_press`.
+     - **Documentação:** quando o form principal entra no `open_forms` (16).
+     *Esperado:* numa `BottomNavigation` com duas abas, abrir um detalhe pelo `push` deixa a barra
+     embaixo, e trocar de aba e voltar encontra o detalhe aberto; no navegador com a janela
+     estreita, um `show_message` aparece num cartão no meio da tela.
+
+375. **Criar uma API** (15/12; pedido do autor). Um console ou serviço em Rust atende HTTP, com as
+     rotas como componentes. O guia: [docs/api.md](api.md); as decisões: seção 45 do histórico.
+     - **O modelo:** Novo projeto → Console ou Serviço → Modelo **API** (ou `aylis-tool new <pasta>
+       Loja --kind console --template api`).
+     - **A tela:** Projeto → **Rotas da API…** mostra todas as rotas, separadas por módulo, com o
+       acesso, o handler e os avisos. **+ Módulo**, **+ Rota**, **Editar…**, **Código** (cria a função e
+       abre nela) e **Testar…** (manda um pedido à API em execução).
+     - **O handler** recebe um tipo gerado com os parâmetros já conferidos e devolve
+       `Result<ApiResponse, ApiError>`. Os handlers rodam em paralelo, sem o `Ui`.
+     - **O acesso:** toda rota nasce autenticada (JWT, chave, usuário e senha ou função própria),
+       com permissões. Sem `allow_network`, só este computador alcança a API.
+     - **Esqueleto intocado** de uma rota excluída sai do código; a função escrita pelo usuário fica,
+       com aviso na verificação.
+     - **No terminal:** `aylis-tool routes <projeto>` lista, e `--call` chama uma rota.
+     - **Arquivos** nos dois sentidos, aos pedaços: `ApiResponse::file` (com `Range` e `ETag`) e, para
+       receber, o `stream_body` da rota com o `ctx.reader()`. O limite é por rota (`max_body`).
+     - **Sob carga** (i9-9900KS, 16 threads; servidor e clientes na mesma máquina, pelo `127.0.0.1`,
+       tudo em memória; a rede e o disco de produção não entram na conta):
+
+       | | Antes | Depois |
+       |---|---|---|
+       | 1.000 conexões, pedidos pequenos | 53 mil/s | 86 a 98 mil/s |
+       | 5.000 conexões no mesmo instante | 1.699 recusadas | nenhuma, 70 mil/s |
+       | 10.000 conexões no mesmo instante | 4.960 recusadas | nenhuma, 56 mil/s |
+       | 100 downloads juntos de 20 MB | +1.438 MB de memória | +21 a 28 MB, 4,6 a 6,3 GB/s |
+       | 100 downloads juntos de 512 MB | não cabia na memória | +16 a 19 MB, 3,2 a 4,8 GB/s |
+       | 3.000 uploads juntos de 10 MB | idem | +600 MB, 4,8 GB/s |
+
+       Com 3.000 downloads lentos abertos, 92 mil pedidos pequenos por segundo, sem erro. O cálculo em
+       16 threads rende 15 vezes o de uma. Em 30 s de carga mista, com 20 mil desistências no
+       meio, nenhum erro e a memória parada em 166 MB. Para repetir: `cargo test --release -p aylis-api
+       --features server --test load -- --ignored --nocapture --test-threads=1`.
+     - **Exemplo:** `examples/Anexos`, um servidor de anexos. Rode (F9 ou `cargo run -p anexos`) e siga
+       o "O servidor de anexos" do `examples/README.md`: entrar, enviar, listar e baixar. Teste:
+       `anexos/attachments` (4).
+     - Testes: `aylis-api/server` (14), `aylis-api/load` (6, mais 5 de medição), `aylis-ide/apiview`
+       (5), `visual` (a tela) e `new_project::the_api_template`.
+     *Esperado:* com o projeto do modelo em execução, **Testar…** na rota de status responde 501; ao
+     trocar o corpo do `consultar` por `Ok(ApiResponse::text("no ar"))` e executar de novo, responde
+     200. Uma rota nova sem marcar "pública" responde 401 sem o token.
+
+376. **Três defeitos: o `Markdown`, a `VirtualList` e o `Popover`** (16/12).
+     - **A pontuação cortada no fim da linha do `Markdown`:** depois de um link, de um negrito, de um
+       código ou de um escape (`\?`), ela passava da largura. Agora leva a última palavra junto para
+       a linha de baixo, e a palavra não quebra mais no meio quando só o trecho muda (`nome\_longo`).
+       Teste: `layout::the_punctuation_after_another_run_takes_the_last_word_along`.
+     - **O salto da `VirtualList` ao rolar para cima** (`measure_items`): as linhas que aparecem no
+       alto são medidas e crescem para cima; as que já estavam à vista andam só o que a roda andou.
+       Teste: `virtual_list_chat::the_rows_already_in_view_move_only_with_the_wheel`.
+     - **O `Popover` gravado com `"visible": true` pela IDE:** no designer, o `visible` de uma classe
+       que nasce escondida agora começa desligado. Salvar não o muda, e o `Popover` aparece
+       translúcido quando selecionado. Os forms já gravados com a linha precisam que ela saia.
+       Testes: `aylis-remote/hidden_by_default` (3).
+     *Esperado:* na IDE, pôr um `Popover` num form e salvar não grava a linha `visible`, e o app
+     abre com ele fechado.
+
+377. **API: autenticação, limites, várias instâncias, banco e documentação** (16/12; pedidos do autor).
+     O guia: [docs/api.md](api.md); as decisões: seção 45 do histórico.
+     - **A documentação:** com a API no ar, `http://127.0.0.1:8080/docs` mostra as rotas e as testa, como
+       o Swagger; o OpenAPI fica em `/docs/openapi.json`. Na IDE, em **Rotas da API…**, o botão
+       **Documentação…** edita o título e a descrição, abre a página (**Ver**) e a exporta. No
+       **Editar…** da rota ficam a descrição, as respostas e o "em desuso". No terminal:
+       `aylis-tool routes <projeto> --openapi api.json` (ou `.html`).
+     - **Autenticação:** vários modos juntos, sessões (`open_session`, `renew_session`,
+       `close_session`) e o `ApiOpenId` (Google, Microsoft, Keycloak).
+     - **Limites da rota:** uma por vez, uma por vez para o mesmo campo, pedidos por minuto e o
+       pedido repetido. Com o `multi_instance`, valem entre as cópias do programa, pelo banco.
+     - **Métricas:** por rota, no `ctx.metrics()`, no Prometheus e guardadas no banco
+       (`metrics_days`).
+     - **Banco:** o componente `Database` com o pool, as transações, o usuário visível nas triggers
+       (`session_variables`) e o registro dos comandos SQL. PostgreSQL, MySQL, MariaDB e SQL Server.
+     - **WebSocket e eventos (SSE):** o tipo da rota, no **Método** da tela Rotas. Grupos que qualquer
+       rota avisa, limites por usuário e no total, e os avisos entre as cópias do programa pelo banco
+       (uns 140 ms nos quatro). Em release, com os clientes no mesmo processo: 10.000 conexões abertas
+       em 2,5 s, com 228 MB, e um aviso a todas em 53 ms (100 mil mensagens em 0,53 s).
+     - Testes: `aylis-api` (`auth` 9, `limits` 11, `server` 15, `live` 8, `database` 9, `lib` 17),
+       `anexos/attachments` (5), `aylis-db`
+       (`databases` 27, nos quatro bancos: [docs/testes-do-banco.md](testes-do-banco.md)),
+       `aylis-ide/apiview` (7) e `visual`.
+     *Esperado:* rode o `examples/Anexos` e abra o endereço que aparece em "Documentação:". Entre pela
+     rota `POST /api/conta/entrar` (o usuário e a senha estão no `first-access.txt` da pasta de dados),
+     cole o token no **Identificar-se** e envie um arquivo pela página. Antes de enviar, abra a rota
+     `SSE /api/anexos/avisos` e clique em **Conectar**: o aviso do envio aparece na hora. Com o `id` do
+     arquivo, **Conectar** em `WS /api/anexos/{id}/conversa`, em duas abas: o que uma manda chega às duas.
+     **Não conferido:** o `ApiOpenId` com um provedor real. O teste usa um provedor próprio, local.
+378. **O cliente gerado da API** (16/12; pedido do autor). O guia: "Usar a API num app", em
+     [docs/api.md](api.md).
+     - **Projeto → APIs usadas…:** escolha o projeto da API (ou um OpenAPI em JSON), e o código do app
+       ganha um cliente com uma função tipada por rota. Ele é refeito a cada geração: rota que mudou
+       vira erro de compilação. No terminal, `aylis-tool api-client`.
+     - **Fora do Aylis:** o cliente `.ts` avulso, no **Exportar…** da documentação ou com
+       `aylis-tool routes <projeto> --client api.ts`.
+     - Exemplo novo: `examples/AnexosApp`, a tela do servidor `Anexos`.
+     - Testes: `anexos/client_app` (2: a tela do AnexosApp e o cliente `.ts` no Bun, contra o servidor
+       ligado), `aylis-project` (`apiclient` 2), `aylis-providers` (`api_client` 3), `aylis-ide/apiview`
+       e `visual`. O `.ts` também passou no `tsc --strict`.
+     *Esperado:* execute o `examples/Anexos` e depois o `examples/AnexosApp`. Entre com o `admin` e a senha
+     do `first-access.txt`, envie um arquivo, escolha-o na lista e escreva na conversa.
+
+379. **O WebView debaixo do que o Aylis desenha, o arrasto, as medidas pelo conteúdo e o tema**
+     (16/12). Dez defeitos.
+     - **WebView:** o que vem depois dele na ordem dos componentes (um cartão, o véu do
+       `show_modal_in`, um aviso) e a dica agora aparecem por cima da página. Um `Layout` que só
+       arruma não a recorta. No Windows, o clique num campo do form depois de um clique na página
+       devolve o teclado ao form.
+     - **Arrasto:** com `drop_types` e `on_drag_over` no mesmo destino, o tipo filtra e o handler ainda
+       pode recusar. O rótulo vazio do `begin_drag` não mostra mais o dado.
+     - **Medidas:** um contêiner com `auto_size` conta o filho alinhado ao cliente (o form de um frame)
+       ou aos lados que tenha o próprio `auto_size`. O `Label` solto mede a largura com `auto_width`, e
+       o `&` do atalho não conta.
+     - **Botão:** o texto cortado com "…" respeita o espaço interno.
+     - **Tema:** `set_theme_variants` troca também de um escuro para outro escuro.
+     - **Markdown:** com `source`, a imagem de caminho `C:/...` não vira mais relativa à página.
+     - Testes: `content_measures` (4), `drag_drop` (2), `system_events` (1), `aylis-webview/native_slot`
+       (2) e `aylis-markdown` (1).
+     *Esperado:* `cargo run -p aylis-platform-winit --features webview --example webview_focus -- --click
+     --close 9000` escreve "foco antes: uma janela filha (a vista)" e "foco depois: a janela do form".
+     **Limite:** no Android e no iPhone, com um controle fixo por cima da página, ele aparece, mas o toque
+     nele vai para a página.
+
+380. **O runtime do Visual C++ dentro do `.exe` também fora da IDE** (16/12). Com a opção ligada
+     (Projeto → Windows), o `rust/.cargo/config.toml` não leva mais nada desta máquina e não fica
+     escondido do git: um clone, outra cópia de trabalho ou um servidor compila o `.exe` com o runtime
+     dentro. Se a opção não chegar ao cargo (sem o arquivo, chamado de outra pasta, com um `RUSTFLAGS`
+     na máquina), a compilação avisa que o `.exe` vai precisar do `VCRUNTIME140.dll`.
+     - Testes: `aylis-tools/static_crt` (2 novos; um compila um clone com o cargo puro e lê os imports
+       do `.exe`).
+     *Esperado:* num projeto que já tinha a opção, compile uma vez pela IDE: o `git status` mostra o
+     `rust/.cargo/config.toml` novo. Com ele no git, o `cargo build --release` num clone dá um `.exe` que
+     abre num Windows sem o Visual C++.
+
+381. **O mouse sobre um componente e os de dentro dele** (16/12). Dois eventos novos em todos os
+     componentes: `on_pointer_enter_within` e `on_pointer_leave_within`. Passar do painel para o botão
+     de dentro não é sair do painel. O `on_pointer_enter` e o `on_pointer_leave` continuam valendo só
+     para o componente sob o mouse.
+     - Testes: `aylis-core/input` (2).
+     *Esperado:* num painel com um botão escondido dentro, mostre o botão no `on_pointer_enter_within`
+     e esconda no `on_pointer_leave_within`: ele fica à vista até o mouse sair do painel.
+
+     **O clique fora e o clique num de dentro:** mais dois eventos, o `on_pointer_down_outside` e o
+     `on_child_pointer_down`. A lista aberta de um `ComboBox` do painel conta como dentro dele, e o painel
+     escondido não é avisado.
+     - Testes: `aylis-core/input` (1) e `aylis-controls/pointer_outside` (1).
+     *Esperado:* num painel à vista, esconda-o no `on_pointer_down_outside`: um clique em outro lugar do
+     form o fecha, e o que foi clicado responde.
+     **Limite:** o botão que abre o painel também está fora dele, então um botão que alterna o abriria de
+     novo. O clique dentro de um WebView não passa pelo Aylis e não avisa.
+
+382. **O cliente da API nas outras linguagens e os eventos (SSE)** (16/12; pedido do autor). O guia:
+     "Usar a API num app", em [docs/api.md](api.md), e "EventStreamClient", em [docs/rede.md](rede.md).
+     - **Python, C#, Java, Go, C++ e Free Pascal** ganham o mesmo cliente gerado do Rust, em `src/clients`.
+     - **`EventStreamClient`:** componente novo que lê os avisos de um servidor, com reconexão. O
+       `examples/AnexosApp` o usa: o que outra pessoa envia aparece na lista na hora.
+     - **Corrigido no caminho:** um texto em JSON num evento (o `on_message` do `WebSocketClient`, por
+       exemplo) chegava como objeto em Python, TypeScript, Java, Go e Pascal. Agora chega como texto.
+     - Testes: `aylis-host/api_clients` (6, um por linguagem, contra o servidor `Anexos` ligado),
+       `anexos/client_app` (2), `aylis-providers/events` (5), `aylis-project` (`apiclient` 3) e
+       `aylis-remote/api_calls`.
+     *Esperado:* com o `examples/Anexos` no ar, abra dois `examples/AnexosApp`: o arquivo enviado num
+     aparece no outro.
+     **Limite:** os eventos no navegador só foram compilados.
+
+383. **O cache das respostas da API** (16/12; pedido do autor). O guia: "Cache das respostas", em
+     [docs/api.md](api.md).
+     - **Na rota** (Editar… → Cache): por quanto tempo guardar, de quem é a resposta, os nomes para limpar,
+       o tempo no navegador e o que a rota limpa quando grava.
+     - **No `ApiServer`:** a memória, no `cache_size` (64 MB).
+     - No `examples/Anexos`, a lista de anexos e a de usuários ficam guardadas.
+     - Medido em release, com 100 conexões: um handler que calcula atende 3.657 pedidos por segundo, e o
+       mesmo, guardado, 98.471.
+     - Testes: `aylis-api/cache` (7), `aylis-api/lib` (3), `aylis-ide/apiview` (1) e a medição
+       `aylis-api/load` (`kept_replies`).
+     *Esperado:* no `examples/Anexos`, peça a lista duas vezes: a segunda traz `cache-status: Aylis; hit`.
+     Envie um arquivo e peça de novo: ele já está na lista.
+
+384. **O zoom só do desenho** (16/12). Todo controle ganha `zoom_x`, `zoom_y` (1 = normal), e
+     `zoom_origin_x` e `zoom_origin_y`, o ponto que fica parado (0,5 é o meio; 0 e 1, as beiradas). Os vizinhos não se mexem, o
+     clique acompanha o que se vê, e dá para animar. No designer, as alças seguem o desenho.
+     - Testes: `aylis-core/input` (1), `aylis-controls/partial_paint` (1, no Skia e no Direct2D) e
+       `aylis-ide/ide` (1).
+     *Esperado:* num cartão, anime o `zoom_x` e o `zoom_y` para 1,05 no `on_pointer_enter_within` e de
+     volta a 1 no `on_pointer_leave_within`: ele cresce sem empurrar os outros.
+     **Limite:** um `WebView`, um vídeo em janela própria e as listas abertas não seguem o zoom.
+
+385. **A janela, a bandeja e as mensagens** (16/12). Tudo desligado por padrão.
+     - **`window_icon`** (no `ApplicationEvents`; `set_window_icon` no código): troca o ícone das janelas
+       com o app aberto, na barra de tarefas também. Sem efeito no macOS, no Wayland, no celular e no
+       navegador.
+     - **`close_to_tray`** (no `Form`): o X do form principal só esconde a janela, se houver um `TrayIcon`
+       à vista. Sem efeito no Linux, que não mostra o ícone.
+     - **`dialogs_in_window`** (no `ApplicationEvents`): as mensagens abrem como um cartão dentro da janela.
+     - Testes: `aylis-controls/app_choices` (2). Numa janela real do Windows, conferidos o ícone (o da
+       janela aberta, o de uma nova e a volta ao original) e o X com a bandeja.
+     *Esperado:* com o `close_to_tray` e um `TrayIcon`, o X esconde a janela, e um item do menu com
+     `request_close` encerra o app.
+
+386. **O `WebView`, o `Markdown` e o `Label`** (16/12).
+     - **`devtools`** e **`remote_debugging_port`** (no `WebView`), desligados por padrão: o F12 no app
+       publicado e a porta da depuração remota, que não tem senha (o risco está na documentação dela).
+     - **`images_folder`** (no `Markdown`), vazio por padrão: as imagens do disco, de qualquer lugar.
+     - **`show_mnemonic`** (no `Label`), ligado por padrão: desligado, o `&` aparece como está.
+     - Testes: `aylis-webview/environment` (1), `aylis-markdown/disk_images` (1) e
+       `aylis-controls/app_choices` (1). Numa janela real, a porta respondeu com a propriedade e ficou
+       fechada sem ela.
+     *Esperado:* num app compilado em release, ligue o `devtools`: o F12 abre a inspeção da página.
+
+387. **O download grande pela ponte e no navegador** (16/12; pedido do autor). O guia: "Nas outras
+     linguagens", em [docs/api.md](api.md).
+     - **Nas outras linguagens**, com a tela em outra máquina ou no navegador, uma resposta acima de uns
+       190 KB fechava a conexão. Agora ela vem em pedaços e chega inteira, sem mudar nada no app.
+     - **No navegador**, a função que grava (`baixar_to`, o `download` do `HttpClient`) faz o download
+       dele.
+     - **Corrigido no caminho:** no navegador, um app em Rust ligado a um backend ignorava as mensagens
+       compactadas da ponte.
+     - Testes: `aylis-host/api_clients` (textos e arquivos grandes nas 6 linguagens, e pela ponte),
+       `aylis-remote` (2) e `aylis-web/http_download`, num navegador de verdade.
+     *Esperado:* no navegador, o arquivo baixado de uma API aparece na pasta de downloads, com o nome
+     certo.
+
+388. **A API entrega também o site** (16/12; pedido do autor). O guia: "Entregar o frontend", em
+     [docs/api.md](api.md).
+     - **`ApiFiles`:** de uma pasta, dos `assets` do projeto (dentro do executável) ou só da memória, com
+       o `index.html` automático.
+     - **Rotas da API → + Site** cria um; numa pasta nova dos `assets`, com uma página de partida.
+     - O `examples/Anexos` ganhou um site pequeno, que entra, envia e baixa.
+     - Testes: `aylis-api/files` (7), `aylis-ide/apiview` (1) e `anexos/attachments` (1).
+     *Esperado:* com o `examples/Anexos` no ar, abra `http://127.0.0.1:8080` no navegador e entre com a
+     senha do `first-access.txt`: os anexos aparecem, e dá para enviar e baixar.
+
+389. **O CORS da API** (16/12; pedido do autor). O guia: "Chamar a API de outro site", em
+     [docs/api.md](api.md).
+     - **Rotas da API → CORS…**: os sites que podem chamar a API, um por linha. O endereço escrito errado é
+       recusado na hora, na verificação do projeto e ao ligar.
+     - **Cabeçalhos da resposta:** a página de outro site agora lê todos os que a rota manda.
+     - **Corrigido no caminho:** uma resposta guardada pelo navegador sem o CORS podia barrar a chamada
+       seguinte, que precisava dele.
+     - Testes: `aylis-api/server` (2) e `aylis-ide/apiview` (1).
+     *Esperado:* com o endereço do seu site na lista, uma página dele lê a resposta da API e os cabeçalhos.
+
+390. **A sujeira da barra de rolagem arrastada** (16/12; relatado pelo autor na página do Aylis). Com
+     mais de um movimento do mouse no mesmo quadro, a ponta da barra antiga ficava na tela, uma marca por
+     quadro. Com a máquina ocupada, acontecia mais. Valia para qualquer caixa que rola, em todas as
+     plataformas.
+     - Testes: `aylis-controls/partial_paint` (1, na vertical e na horizontal).
+     *Esperado:* na página do Aylis, depois da próxima publicação do site, arraste a barra depressa para
+     baixo e para cima: a calha fica limpa.
+
+391. **As rotas da API em todas as linguagens** (16/12; pedido do autor). O guia: "O código nas outras
+     linguagens", em [docs/api.md](api.md).
+     - Python, TypeScript, C#, Java, Go, C++ e Free Pascal atendem rotas, WebSocket, eventos, tarefas e
+       tabelas, com o banco, os tokens e as travas pelo `ctx`. A IDE cria o esqueleto de cada função.
+     - No programa publicado, cada pedido custa de 0,17 a 0,37 ms, e uma rota simples atende de 7,9 mil a
+       58 mil pedidos por segundo (`medicoes/api_linguagens.json`).
+     - **Corrigido no caminho:** um console ou serviço publicado numa dessas linguagens não compilava sem
+       um `HttpClient` no projeto.
+     - Testes: `aylis-host/api_languages` (o mesmo roteiro nas 7, e o programa publicado) e
+       `aylis-project` (o modelo API nas 7).
+     *Esperado:* em **Novo projeto**, escolha Serviço, o modelo API e uma linguagem que não seja Rust: a
+     rota de exemplo responde 501, e o botão **Código** abre a função dela.
+
+392. **Uma tabela pronta na API** (`ApiTable`; 16/12). O guia: "Uma tabela pronta na API".
+     - **Rotas da API → + Tabela**: a lista por partes, um registro e a gravação do delta do
+       `ClientDataSet`, com mestre e detalhe. O que outra pessoa mudou depois da carga é recusado.
+     - Testes: `aylis-api/tables` (5), no PostgreSQL, MySQL, MariaDB, SQL Server e SQLite.
+     *Esperado:* só as colunas do `fields` saem, e com o `scope` cada usuário só vê e grava os registros
+     dele.
+
+393. **As tabelas do banco criadas pela API** (`migrations` do `Database`; 16/12) e **o SQLite**
+     (`SqliteDriver`). O guia: "Criar e atualizar as tabelas".
+     - Testes: `aylis-db` (`databases` e `sqlite`).
+     *Esperado:* com `assets/migrations/0001_clientes.sql`, a tabela existe quando a API liga; mudar um
+     script que já rodou não deixa ligar, e o motivo aparece no log.
+
+394. **Tarefas agendadas, saúde, senhas e o número do pedido** (16/12).
+     - **`ApiTask`**: de tempos em tempos ou numa hora do dia; com várias cópias, roda numa só.
+     - **`health_path`**: 200, ou 503 com o banco fora do ar.
+     - **`hash_password`** e **`verify_password`**; o `examples/Anexos` agora os usa. As senhas gravadas
+       por ele antes não servem mais: apague o `users.json` dele.
+     - **`X-Request-Id`** em toda resposta, o mesmo número do log.
+     - Testes: `aylis-api` (`tasks`, `requests` e `lib`).
+     *Esperado:* com o `health_path` em `/health`, pare o banco: a resposta passa a 503.
+
+395. **HTTPS, HTTP/2, proxy e compactação** (16/12).
+     - **`tls_cert`** e **`tls_key`**: a API fala HTTPS e HTTP/2; um certificado trocado no disco vale sem
+       reiniciar.
+     - **`trusted_proxies`**: atrás de um proxy, o `rate_limit` e o log veem quem chamou.
+     - Com o `multi_instance`, o `rate_limit` do servidor vale somado entre as cópias.
+     - As respostas de texto a partir de 1 KB vão em gzip.
+     - Testes: `aylis-api` (`https`, `requests` e `limits`).
+     *Esperado:* com o certificado do seu domínio, `https://` abre sem aviso no navegador.
+
+396. **Formulário com arquivos e importar OpenAPI** (16/12).
+     - Um parâmetro do tipo `file` recebe o arquivo de um `<form>` de página.
+     - **Rotas da API → Importar OpenAPI…** (ou `aylis-tool routes --import`) cadastra as rotas de um
+       documento do Swagger.
+     - Testes: `aylis-api/requests` e `aylis-project` (`apiimport`).
+     *Esperado:* depois de importar, cada rota aparece na tela com os parâmetros, e o projeto compila.

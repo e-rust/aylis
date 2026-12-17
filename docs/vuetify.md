@@ -36,7 +36,7 @@ plataforma.
 | VSlideGroup | `ChipGroup.slide` (uma linha, setas), `ScrollBox.horizontal` |
 | VLazy, VNoSsr, VParallax | — |
 | VDefaultsProvider, VThemeProvider, VLocaleProvider | `theme` por controle, `Theme::mix`, locale do `Ui` |
-| VHover | `on_pointer_enter`/`on_pointer_leave`, `state.hover` |
+| VHover | `on_pointer_enter_within`/`on_pointer_leave_within` (contam os de dentro), `on_pointer_enter`/`on_pointer_leave` (só o próprio), `state.hover` |
 
 ## Botões e ações
 

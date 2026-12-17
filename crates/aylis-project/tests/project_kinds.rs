@@ -115,7 +115,7 @@ fn the_service_files_for_linux_and_macos() {
     let mut project = create_kind(&dir, "Coletor", Language::Rust, ProjectKind::Service).unwrap();
     project.service.description = "Coleta as leituras".into();
     let unit = aylis_project::service::systemd_unit(&project, "/opt/coletor/coletor");
-    assert!(unit.contains("ExecStart=\"/opt/coletor/coletor\"") && unit.contains("Description=Coleta as leituras") && unit.contains("WantedBy=multi-user.target"), "{unit}");
+    assert!(unit.contains("ExecStart=\"/opt/coletor/coletor\"") && unit.contains("Description=Coleta as leituras") && unit.contains("WantedBy=multi-user.target") && unit.contains("\nLimitNOFILE=65536\n"), "{unit}");
     project.service.start = aylis_project::ServiceStart::Manual;
     let plist = aylis_project::service::launchd_plist(&project, "/opt/coletor/coletor");
     assert!(plist.contains("<string>coletor</string>") && plist.contains("<key>RunAtLoad</key>\n    <false/>"), "{plist}");

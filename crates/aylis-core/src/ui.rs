@@ -23,7 +23,7 @@ use crate::theme::Theme;
 /// As propriedades do controle que só mudam a pintura (as cores também): mudá-las não refaz o
 /// layout ([`Ui::set_prop`]). Os componentes acrescentam as deles
 /// ([`Component::paint_only_property`]).
-const PAINT_ONLY: [&str; 9] = ["opacity", "rotation", "translate_x", "translate_y", "cursor", "hint", "shadow", "hit_test", "cache_layer"];
+const PAINT_ONLY: [&str; 13] = ["opacity", "rotation", "translate_x", "translate_y", "zoom_x", "zoom_y", "zoom_origin_x", "zoom_origin_y", "cursor", "hint", "shadow", "hit_test", "cache_layer"];
 
 /// Eventos entregues por chamada de [`Ui::process_events`]; o resto espera a próxima volta.
 pub const EVENTS_PER_ROUND: usize = 10_000;
@@ -216,6 +216,9 @@ pub struct Ui {
     pub(crate) appear_waiting: Option<Vec<ComponentId>>,
     /// Os controles com animação `hover_within` filha (`None`: refazer a lista).
     pub(crate) hover_within_hosts: Option<Vec<ComponentId>>,
+    /// Os controles que já ligaram o `on_pointer_down_outside`: o clique olha só estes, e não a
+    /// árvore inteira. Os liberados saem no clique seguinte.
+    pub(crate) outside_press_hosts: Vec<ComponentId>,
     /// Alguma transição de estilo ainda está em andamento (marcado durante a pintura).
     pub(crate) style_animating: Cell<bool>,
     /// Os temas com as cores próprias de controles (pelo tema de base e as cores): não
@@ -311,6 +314,11 @@ pub struct Ui {
     /// Os forms se empilham numa superfície só (celular, navegador): abrir e fechar usam a
     /// `transition` do form.
     pub(crate) stacked_forms: bool,
+    /// A largura a partir da qual a plataforma mostra os forms de cima como janelas (o navegador
+    /// numa tela larga); `None`: nunca.
+    pub(crate) floating_from: Option<f32>,
+    /// Os forms que deixam ver o de baixo ([`Ui::set_overlay_form`]).
+    pub(crate) overlay_forms: std::collections::HashSet<ComponentId>,
     pub(crate) activate: Option<ComponentId>,
     /// Forms modais com resultado definido durante um evento: fecham quando o evento
     /// termina (o handler ainda pode voltar o resultado para `None`).
@@ -343,6 +351,8 @@ pub struct Ui {
     pub(crate) translations: crate::i18n::Translations,
     services: Services,
     pub(crate) time: f64,
+    /// Quando a volta atual do laço da plataforma começou ([`Ui::begin_turn`]).
+    pub(crate) turn_started: Option<f64>,
     pub(crate) layout_dirty: bool,
     /// Os forms com o layout a refazer ([`Ui::invalidate_form`]); `layout_dirty` vale para todos.
     pub(crate) dirty_forms: std::collections::HashSet<ComponentId>,
@@ -469,6 +479,7 @@ impl Ui {
             animations: Vec::new(),
             appear_waiting: None,
             hover_within_hosts: None,
+            outside_press_hosts: Vec::new(),
             style_animating: Cell::new(false),
             recolored: RefCell::new(HashMap::new()),
             wake_at: Cell::new(None),
@@ -512,6 +523,8 @@ impl Ui {
             transitions: Vec::new(),
             closing_now: None,
             stacked_forms: false,
+            floating_from: None,
+            overlay_forms: Default::default(),
             activate: None,
             pending_closes: Vec::new(),
             call_depth: 0,
@@ -529,6 +542,7 @@ impl Ui {
             translations: Default::default(),
             services: Services::default(),
             time: 0.0,
+            turn_started: None,
             layout_dirty: false,
             dirty_forms: Default::default(),
             dirty_parts: Default::default(),
@@ -751,6 +765,15 @@ impl Ui {
             .ok_or_else(|| Error::UnknownClass(base.to_string()))?
             .create;
         let id = self.add_boxed(create(), parent)?;
+        // No designer, a classe que nasce escondida (o `Popover`) começa com a marca de escondida:
+        // sem isso, o `visible` lido era `true`, e salvar o form gravava a linha.
+        if self.design_mode && self.cb(id).is_some_and(|cb| !cb.visible()) {
+            let shown = self.design_revealed(id);
+            if let Some(cb) = self.cb_mut(id) {
+                cb.design_hidden = true;
+                cb.set_visible(shown);
+            }
+        }
         if let Some(variant) = variant {
             self.apply_variant(id, base, variant)?;
         }
@@ -1463,6 +1486,7 @@ impl Ui {
             .filter_map(|p| Some((p, self.absolute_rect(p)?)))
             .filter(|(_, r)| r.width > 0.0 && r.height > 0.0)
             .collect();
+        let hint = self.hint_rect(form);
         let mut stack = vec![(form, true)];
         while let Some((id, shown)) = stack.pop() {
             let shown = shown && self.control(id).is_none_or(|c| c.visible());
@@ -1486,14 +1510,59 @@ impl Ui {
                 let visible = shown && rect.width > 0.0 && rect.height > 0.0 && clip.is_none_or(|c| c.intersect(rect).is_some_and(|i| i.width > 0.0 && i.height > 0.0));
                 let commands = self.component(id).and_then(|c| c.platform_hooks()).map(|h| h.take_native_commands()).unwrap_or_default();
                 // A vista dentro do próprio popup (um Popover com um WebView) não se recorta.
-                let holes = popups.iter().filter(|(p, r)| r.intersects(rect) && !self.is_ancestor(*p, id)).map(|(_, r)| *r).collect();
-                out.push(crate::NativeViewSlot { id, rect, clip, holes, visible, view, commands });
+                let mut holes: Vec<RectF> = popups.iter().filter(|(p, r)| r.intersects(rect) && !self.is_ancestor(*p, id)).map(|(_, r)| *r).collect();
+                let popup_open = !holes.is_empty();
+                if visible {
+                    holes.extend(hint.filter(|r| r.intersects(rect)));
+                    self.drawn_above(id, rect, &popups, &mut holes);
+                }
+                out.push(crate::NativeViewSlot { id, rect, clip, holes, popup_open, visible, view, commands });
             }
             for c in self.children(id) {
                 stack.push((*c, shown));
             }
         }
         out
+    }
+
+    /// O que os controles que vêm depois de `id` na ordem (os irmãos dele e os de cada ancestral)
+    /// desenham sobre `rect`: no canvas eles ficariam por cima, e a vista nativa os cobriria (um
+    /// cartão de aviso, o véu de um modal, um painel que desliza).
+    fn drawn_above(&self, id: ComponentId, rect: RectF, popups: &[(ComponentId, RectF)], out: &mut Vec<RectF>) {
+        let mut current = id;
+        while let Some(parent) = self.parent(current) {
+            let siblings = self.children(parent);
+            let after = siblings.iter().position(|&c| c == current).map_or(siblings.len(), |i| i + 1);
+            // Os popups abertos já têm o buraco deles.
+            for &sibling in siblings[after..].iter().filter(|s| !popups.iter().any(|(p, _)| p == *s)) {
+                self.drawn_areas_over(sibling, rect, out);
+            }
+            current = parent;
+        }
+    }
+
+    /// Onde `id` e os de dentro dele desenham sobre `rect`. Um contêiner sem fundo (um Layout que
+    /// só arruma) não cobre nada: valem os filhos dele.
+    fn drawn_areas_over(&self, id: ComponentId, rect: RectF, out: &mut Vec<RectF>) {
+        let (Some(component), Some(cb)) = (self.component(id), self.cb(id)) else { return };
+        if !cb.visible() || cb.opacity() <= 0.0 {
+            return;
+        }
+        let Some(own) = self.absolute_rect(id) else { return };
+        let areas = component.platform_hooks().and_then(|h| h.drawn_areas(own.size()));
+        let container = component.layout_hooks().is_some_and(|l| l.holds_children());
+        if areas.is_none() && container && cb.colors().fill.unwrap_or_else(|| self.style_fill(id)).is_transparent() {
+            if cb.clip_children() && !own.intersects(rect) {
+                return;
+            }
+            for &child in self.children(id) {
+                self.drawn_areas_over(child, rect, out);
+            }
+            return;
+        }
+        let areas = areas.map_or_else(|| vec![own], |list| list.into_iter().map(|r| r.offset(own.x, own.y)).collect());
+        // Menos de um ponto é vizinho encostado (a conta em fração), não alguém por cima.
+        out.extend(areas.into_iter().filter(|r| r.intersect(rect).is_some_and(|i| i.width >= 1.0 && i.height >= 1.0)));
     }
 
     /// Posição e tamanho reais relativos ao form (com a escala dos ancestrais: um controle
@@ -2042,6 +2111,15 @@ impl Ui {
         self.time = seconds;
     }
 
+    /// Uma volta do laço da plataforma começa em `seconds`, antes de ler a entrada que espera na
+    /// fila. Com isso o toque longo só dispara numa volta que começou depois do prazo dele: se o
+    /// app travou com o dedo na tela (um quadro lento, um handler demorado), o "soltou" que já
+    /// estava na fila é lido antes, e o toque rápido continua sendo um clique. Quem não chama
+    /// (os testes, o laço sem janela) fica só com o prazo.
+    pub fn begin_turn(&mut self, seconds: f64) {
+        self.turn_started = Some(seconds);
+    }
+
     /// O relógio falso dos testes: anda `seconds` e roda os relógios que venceram (os `Timer`,
     /// o `set_timeout`), sem plataforma (o relatório do Tabernáculo, P08).
     pub fn advance(&mut self, seconds: f64) {
@@ -2298,7 +2376,7 @@ impl Ui {
         };
         if unchanged && result.is_ok() {
             // Nada a refazer.
-        } else if paint_only && matches!(name, "opacity" | "translate_x" | "translate_y") {
+        } else if paint_only && matches!(name, "opacity" | "translate_x" | "translate_y" | "zoom_x" | "zoom_y" | "zoom_origin_x" | "zoom_origin_y") {
             // Só o lugar ou a transparência: o desenho de dentro é o mesmo (a camada guardada
             // dele continua valendo, veja `cache_layer`).
             self.damage_placement(id);
@@ -2430,6 +2508,9 @@ impl Ui {
                 // Alguém passou a ouvir o "não perturbe": começa a conferir.
                 if event == "on_do_not_disturb_change" {
                     self.watch_do_not_disturb();
+                }
+                if event == "on_pointer_down_outside" && !self.outside_press_hosts.contains(&id) {
+                    self.outside_press_hosts.push(id);
                 }
             }
         }
@@ -3268,6 +3349,14 @@ impl Ui {
             style.fill = fill;
         }
         cb.opacity() >= 1.0 && component.opaque(&style) && component.clip_shape().is_none()
+    }
+
+    /// O fundo do estilo do tema para `id` no estado de agora (sem o `fill` próprio).
+    fn style_fill(&self, id: ComponentId) -> crate::Color {
+        let Some((component, cb)) = self.component(id).and_then(|c| c.control().map(|cb| (c, cb))) else { return crate::Color::TRANSPARENT };
+        let mut classes = Vec::new();
+        component.class_chain(&mut classes);
+        self.mixed_theme(self.theme_of(id), &classes).resolve(&classes, cb.style(), cb.state()).fill
     }
 
     pub fn style_padding(&self, id: ComponentId) -> crate::geometry::Bounds {

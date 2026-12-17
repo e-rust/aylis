@@ -359,6 +359,12 @@ pub struct Form {
     /// O que fechar faz com o form: esconde (pode abrir
     /// de novo) ou libera (some da memória, depois de fechar).
     pub close_action: CloseAction,
+    /// No form principal, com um `TrayIcon` à vista: fechar a janela (o X, o Alt+F4, o `close`) só
+    /// a esconde, sem perguntar ao `on_close_query`, e o app continua na bandeja. Para mostrar de
+    /// novo, o comando de janela `show`; para sair, encerre o app (`request_close`), normalmente
+    /// num item "Sair" do menu da bandeja: sem esse item, o usuário não tem como fechar o app.
+    /// Sem ícone à vista, ou onde não há bandeja (o Linux, o celular, o navegador), fechar encerra.
+    pub close_to_tray: bool,
     /// Quadros por segundo da janela (0 = a taxa do monitor dela). Um telão de 60 Hz ao lado
     /// de um monitor de 144 Hz não precisa acompanhar o mais rápido.
     pub frame_rate: f32,
@@ -558,6 +564,7 @@ impl Form {
             activate_on_show: true,
             force_foreground: false,
             close_action: CloseAction::Hide,
+            close_to_tray: false,
             frame_rate: 0.0,
             max_paint_rate: 0.0,
             orientation: aylis_core::FormOrientation::Project,
@@ -650,6 +657,7 @@ impl Component for Form {
         activate_on_show: bool => "Behavior",
         force_foreground: bool => "Behavior",
         close_action: CloseAction => "Behavior",
+        close_to_tray: bool => "Behavior",
         frame_rate: f32 => "Behavior",
         max_paint_rate: f32 => "Behavior",
         orientation: aylis_core::FormOrientation => "Layout",
@@ -1434,6 +1442,10 @@ pub struct Label {
     pub highlight_mode: HighlightMode,
     /// O campo que recebe o foco no Alt+letra do `&` do texto.
     pub focus_control: Option<ComponentId>,
+    /// O `&` do texto marca a letra do atalho (`&Nome`: o N sublinhado e o Alt+N; `&&` é um `&`).
+    /// Desligado, o `&` aparece como está e não há atalho: o texto que vem de fora (um nome de
+    /// arquivo, `R&D.pdf`).
+    pub show_mnemonic: bool,
     /// O texto traz marcas simples no meio, que viram estilo em vez de aparecer (os textos com
     /// HTML simples de um app web): `<b>` negrito, `<sb>` seminegrito, `<i>` itálico, `<u>`
     /// sublinhado, `<code>` fonte mono, `<small>` e `<big>` (85% e 120%), `<size=18>`,
@@ -1476,6 +1488,7 @@ impl Default for Label {
             bold: false,
             color: None,
             focus_control: None,
+            show_mnemonic: true,
             letter_spacing: 0.0,
             text_case: TextCase::None,
             markup: false,
@@ -1540,6 +1553,21 @@ impl Label {
         }
     }
 
+    /// O texto como aparece, para medir: sem as marcas do `markup` e sem o `&` do atalho (a
+    /// pintura com `highlight` o mostra).
+    fn measured_text(&self) -> String {
+        if self.markup {
+            return markup_plain(&self.text);
+        }
+        let text = self.text_case.apply(&self.text);
+        if self.highlight.trim().is_empty() { self.caption(&text).0 } else { text.to_string() }
+    }
+
+    /// O texto sem o `&` do atalho e a letra sublinhada; sem `show_mnemonic`, o texto como está.
+    fn caption(&self, text: &str) -> (String, Option<usize>) {
+        if self.show_mnemonic { crate::mnemonic::caption(text) } else { (text.to_string(), None) }
+    }
+
     /// A sombra das letras: cópias deslocadas na cor da sombra, mais fracas em volta para o
     /// desfoque (o mesmo nos três renderizadores, sem efeito próprio de nenhum).
     fn paint_text_shadow(canvas: &mut dyn Canvas, text: &str, area: RectF, style: &TextStyle, shadow: &aylis_core::Shadow) {
@@ -1592,6 +1620,7 @@ impl Component for Label {
         text_shadow: Option<aylis_core::Shadow> => "Appearance",
         max_lines: u32 => "Appearance",
         focus_control: Option<ComponentId> => "Behavior",
+        show_mnemonic: bool => "Behavior",
     }
 
     fn methods(&self) -> &'static [aylis_core::MethodInfo] {
@@ -1612,7 +1641,7 @@ impl Component for Label {
             font.weight = aylis_core::FontWeight::Bold;
         }
         let style = TextStyle { font, ..Default::default() };
-        let text = if self.markup { markup_plain(&self.text) } else { self.text_case.apply(&self.text).to_string() };
+        let text = self.measured_text();
         let pad = add_bounds(ui.style_padding(id), self.base.padding()).horizontal();
         let width = match method {
             "min_content_width" => text.split_whitespace().map(|w| ui.measure_text(w, &style).width).fold(0.0f32, f32::max),
@@ -1623,7 +1652,7 @@ impl Component for Label {
     }
 
     fn mnemonic_text(&self) -> Option<&str> {
-        Some(&self.text)
+        self.show_mnemonic.then_some(self.text.as_str())
     }
 
     fn notification(&mut self, freed: ComponentId) {
@@ -1660,7 +1689,7 @@ impl Component for Label {
             // O texto repetido em volta, na cor do contorno, antes do texto em si.
             let mut halo = style.clone();
             halo.color = color;
-            let (text, _) = crate::mnemonic::caption(&text_case.apply(&self.text));
+            let (text, _) = self.caption(&text_case.apply(&self.text));
             let w = self.outline_width;
             for ring in [w, w * 0.5] {
                 for k in 0..16 {
@@ -1671,11 +1700,11 @@ impl Component for Label {
         }
         let line_height = self.line_height_of(ctx.style.line_height);
         if let Some(shadow) = self.text_shadow.as_ref().filter(|_| !self.markup) {
-            let (text, _) = crate::mnemonic::caption(&text_case.apply(&self.text));
+            let (text, _) = self.caption(&text_case.apply(&self.text));
             Self::paint_text_shadow(canvas, &text, area, &style, shadow);
         }
         if (line_height > 0.0 || self.max_lines > 0) && self.wrap && !self.markup && letter_spacing == 0.0 {
-            let (text, _) = crate::mnemonic::caption(&text_case.apply(&self.text));
+            let (text, _) = self.caption(&text_case.apply(&self.text));
             let query = self.highlight.trim();
             let highlight = (!query.is_empty()).then(|| (query, highlight_color(ctx.theme), self.highlight_mode));
             Self::paint_lines(canvas, &text, area, &style, line_height, self.max_lines, highlight);
@@ -1687,7 +1716,7 @@ impl Component for Label {
         } else if letter_spacing != 0.0 && self.wrap {
             // Com quebra de linha: as palavras em linhas, cada linha com o espaçamento (antes o
             // espaçamento era ignorado com `wrap` ou `markup`; o relatório do Tabernáculo, C04).
-            let (text, _) = crate::mnemonic::caption(&self.text);
+            let (text, _) = self.caption(&self.text);
             let text = text_case.apply(&text);
             let runs = text.split('\n').enumerate().flat_map(|(i, line)| {
                 let br = (i > 0).then(|| MarkupSpan::plain("\n"));
@@ -1695,10 +1724,10 @@ impl Component for Label {
             });
             paint_runs(canvas, runs.collect(), area, &style, letter_spacing, ctx.theme);
         } else if letter_spacing != 0.0 {
-            let (text, _) = crate::mnemonic::caption(&self.text);
+            let (text, _) = self.caption(&self.text);
             draw_spaced(canvas, &text_case.apply(&text), area, &style, letter_spacing);
         } else if self.highlight.trim().is_empty() {
-            let (text, at) = crate::mnemonic::caption(&text_case.apply(&self.text));
+            let (text, at) = self.caption(&text_case.apply(&self.text));
             crate::mnemonic::draw_text(canvas, &text, at, area, &style);
         } else {
             paint_highlighted(canvas, ctx, &self.text, &self.highlight, self.highlight_mode, area, &style);
@@ -1719,7 +1748,7 @@ impl aylis_core::LayoutHooks for Label {
         if self.bold {
             font.weight = aylis_core::FontWeight::Bold;
         }
-        let text = if self.markup { markup_plain(&self.text) } else { self.text_case.apply(&self.text).to_string() };
+        let text = self.measured_text();
         if text.is_empty() {
             return Some(0.0);
         }
@@ -1747,15 +1776,16 @@ impl aylis_core::LayoutHooks for Label {
     /// `auto_size` sem quebra de linha: a largura do texto mais o padding (com `align` left ou
     /// right o rótulo encolhe ao texto; relatório do InsightDB, 11/11).
     fn auto_width(&self, ui: &aylis_core::Ui, id: ComponentId) -> Option<f32> {
-        // Solto (`align = none`), a largura desenhada vale (o texto centrado numa largura fixa).
-        if self.wrap || ui.control(id).is_some_and(|cb| cb.align() == aylis_core::Align::None) {
+        // Solto (`align = none`), a largura desenhada vale (o texto centrado numa largura fixa), a
+        // não ser que o form peça a do conteúdo (`auto_width`).
+        if self.wrap || ui.control(id).is_some_and(|cb| cb.align() == aylis_core::Align::None && !cb.auto_width()) {
             return None;
         }
         let mut font = ui.font_of(id);
         if self.bold {
             font.weight = aylis_core::FontWeight::Bold;
         }
-        let text = if self.markup { markup_plain(&self.text) } else { self.text_case.apply(&self.text).to_string() };
+        let text = self.measured_text();
         let pad = add_bounds(ui.style_padding(id), self.base.padding());
         let style = TextStyle { font, ..Default::default() };
         // O negrito do markup é um pouco mais largo que o texto puro: mede com folga.
@@ -2536,12 +2566,12 @@ impl Component for Button {
         let icon = self.current_icon();
         if icon.is_empty() {
             // Botão estreito: o espaço interno cede antes de cortar o texto (um "+" num botão
-            // de 28 px não vira "…").
+            // de 28 px não vira "…"). O que não cabe nem assim é cortado dentro do espaço interno,
+            // alinhado com o dos outros botões.
             let need = canvas.measure_text(label, &text).width;
-            if need > inner.width && inner.width < ctx.rect.width {
-                let room = need.min(ctx.rect.width - 2.0).max(inner.width);
-                inner.x = ctx.rect.x + (ctx.rect.width - room) / 2.0;
-                inner.width = room;
+            if need > inner.width && need <= ctx.rect.width - 2.0 {
+                inner.x = ctx.rect.x + (ctx.rect.width - need) / 2.0;
+                inner.width = need;
             }
             if spacing != 0.0 {
                 draw_spaced(canvas, label, inner, &text, spacing);

@@ -249,7 +249,7 @@ pub(crate) fn web_load(id: u64, url: &str, html: &str) {
 /// Posição e tamanho em pixels da janela, e as partes que aparecem (`x, y, largura, altura`
 /// em sequência, em pixels da janela; `None`: inteira; vazio: nada aparece).
 #[cfg_attr(not(android_webview), allow(dead_code))]
-pub(crate) fn web_bounds(id: u64, x: i32, y: i32, width: i32, height: i32, visible: bool, parts: Option<&[i32]>) {
+pub(crate) fn web_bounds(id: u64, x: i32, y: i32, width: i32, height: i32, visible: bool, parts: Option<&[i32]>, touchable: bool) {
     with_env(|env, a| {
         let parts = match parts {
             Some(p) => {
@@ -262,7 +262,7 @@ pub(crate) fn web_bounds(id: u64, x: i32, y: i32, width: i32, height: i32, visib
         env.call_method(
             a,
             "webBounds",
-            "(JIIIIZ[I)V",
+            "(JIIIIZ[IZ)V",
             &[
                 JValue::Long(id as i64),
                 JValue::Int(x),
@@ -271,6 +271,7 @@ pub(crate) fn web_bounds(id: u64, x: i32, y: i32, width: i32, height: i32, visib
                 JValue::Int(height),
                 JValue::Bool(visible.into()),
                 (&parts).into(),
+                JValue::Bool(touchable.into()),
             ],
         )
         .map(|_| ())

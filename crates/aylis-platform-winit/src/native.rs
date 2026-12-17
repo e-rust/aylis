@@ -26,6 +26,9 @@ struct Hosted {
     /// As partes que aparecem (`NativeViewSlot::visible_parts`, na janela); `None`: inteira.
     shape: Option<Vec<RectF>>,
     visible: bool,
+    /// iOS: um popup do Aylis aberto por cima (o toque vai a ele, e não à página).
+    #[cfg(target_os = "ios")]
+    popup_open: bool,
     /// O JavaScript ligado (`scripts`): só se escolhe ao criar a vista.
     scripts: bool,
     /// Para onde a página pode navegar (o handler do wry consulta na hora).
@@ -46,6 +49,8 @@ struct Hosted {
     /// A `AylisActivity` recorta o painel da vista nelas.
     shape: Option<Vec<RectF>>,
     visible: bool,
+    /// Um popup do Aylis aberto por cima (o toque vai a ele, e não à página).
+    popup_open: bool,
     /// O JavaScript ligado (`scripts`): só se escolhe ao criar a vista.
     scripts: bool,
 }
@@ -102,7 +107,7 @@ impl NativeViews {
                 slot.rect = to_window(slot.rect);
                 slot.visible &= *shown;
                 seen.insert(slot.id);
-                let NativeView::Web { url, html, generation, navigation, sandbox, background, data_dir, browser_args, scripts } = &slot.view;
+                let NativeView::Web { url, html, generation, navigation, sandbox, background, data_dir, browser_args, scripts, devtools, remote_debugging_port } = &slot.view;
                 // O JavaScript só se escolhe ao criar a vista: mudou, ela nasce de novo.
                 #[cfg(any(native_webview, android_webview))]
                 if self.hosted.get(&slot.id).is_some_and(|h| h.scripts != *scripts) {
@@ -117,6 +122,10 @@ impl NativeViews {
                             h.generation = *generation;
                             set_sandbox(h, sandbox);
                             load(h, url, html);
+                        }
+                        #[cfg(any(target_os = "ios", android_webview))]
+                        {
+                            h.popup_open = slot.popup_open;
                         }
                         if h.rect != slot.rect || h.shape != shape || cfg!(web_webview) {
                             h.rect = slot.rect;
@@ -137,10 +146,14 @@ impl NativeViews {
                     // mensagem de erro se repetia); tenta de novo quando a página muda.
                     None if !slot.visible || !settled || self.failed.get(&slot.id) == Some(generation) => {}
                     None => {
-                        let page = Page { url, html, navigation, sandbox, background: *background, data_dir, browser_args, scripts: *scripts };
+                        let page = Page { url, html, navigation, sandbox, background: *background, data_dir, browser_args, scripts: *scripts, devtools: *devtools, debugging_port: *remote_debugging_port };
                         if let Some(mut h) = create(window, slot.id, &page, slot.rect, slot.visible, first == Some(slot.id), &self.events) {
                             h.generation = *generation;
                             if shape.is_some() {
+                                #[cfg(any(target_os = "ios", android_webview))]
+                                {
+                                    h.popup_open = slot.popup_open;
+                                }
                                 h.shape = shape;
                                 place(&h);
                             }
@@ -191,6 +204,16 @@ impl NativeViews {
         }
     }
 
+    /// O clique caiu na janela do form, fora das vistas (o clique na página vai para a janela
+    /// dela e não passa por aqui): o teclado volta do navegador para o controle clicado. O Windows
+    /// não tira o foco de uma janela filha quando se clica na mãe.
+    #[cfg(all(native_webview, target_os = "windows"))]
+    pub(crate) fn reclaim_focus(&self) {
+        for h in self.hosted.values().filter(|h| holds_focus(h)) {
+            give_focus_back(h);
+        }
+    }
+
     /// Há vistas que precisam do laço acordado (o GTK no Linux avança junto com o aylis).
     pub(crate) fn needs_pump(&self) -> bool {
         cfg!(all(native_webview, target_os = "linux")) && !self.hosted.is_empty()
@@ -224,6 +247,12 @@ struct Page<'a> {
     /// O JavaScript ligado; no navegador, o `sandbox` já vem sem o `allow-scripts`.
     #[cfg_attr(not(any(native_webview, android_webview)), allow(dead_code))]
     scripts: bool,
+    /// As ferramentas de inspeção também no app publicado.
+    #[cfg_attr(not(native_webview), allow(dead_code))]
+    devtools: bool,
+    /// A porta da depuração remota, só do WebView2 (0: fechada).
+    #[cfg_attr(not(all(native_webview, target_os = "windows")), allow(dead_code))]
+    debugging_port: u16,
 }
 
 /// O runtime de versão fixa do WebView2 (`publish.windows.webview2 = fixed`): a pasta
@@ -268,10 +297,18 @@ fn create(window: &Rc<Window>, id: ComponentId, page: &Page<'_>, rect: RectF, vi
     if !page.scripts {
         builder = builder.with_javascript_disabled();
     }
+    // Sempre dito: o padrão do wry, com a feature `devtools`, é ligado.
+    builder = builder.with_devtools(page.devtools || cfg!(debug_assertions));
     #[cfg(target_os = "windows")]
-    if !page.browser_args.is_empty() {
+    if !page.browser_args.is_empty() || page.debugging_port != 0 {
         use wry::WebViewBuilderExtWindows;
-        builder = builder.with_additional_browser_args(page.browser_args);
+        // Os argumentos dados tomam o lugar dos que o wry põe sozinho: só com a porta, os dele
+        // continuam.
+        let mut args = if page.browser_args.is_empty() { "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection".to_string() } else { page.browser_args.to_string() };
+        if page.debugging_port != 0 {
+            args.push_str(&format!(" --remote-debugging-port={}", page.debugging_port));
+        }
+        builder = builder.with_additional_browser_args(args);
     }
     let mut builder = builder
         .with_bounds(bounds(rect))
@@ -311,6 +348,8 @@ fn create(window: &Rc<Window>, id: ComponentId, page: &Page<'_>, rect: RectF, vi
                 rect,
                 shape: None,
                 visible,
+                #[cfg(target_os = "ios")]
+                popup_open: false,
                 scripts: page.scripts,
                 navigation,
                 #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -356,6 +395,8 @@ fn place(h: &Hosted) {
 /// da camada. Sem parte que apareça, o contêiner some.
 #[cfg(all(native_webview, any(target_os = "macos", target_os = "ios")))]
 fn place(h: &Hosted) {
+    #[cfg(target_os = "ios")]
+    h.clip.touchable(!h.popup_open);
     h.clip.place(&h.view, &apple_clip(h.rect, h.shape.as_deref()));
 }
 
@@ -575,11 +616,15 @@ mod apple {
             #[cfg(target_os = "ios")]
             let layer = self.view.layer();
             set_mask(&layer, frame, mask.as_deref());
-            // iOS: com um popup do Aylis aberto por cima, o toque não vai à página e chega à
-            // vista do app (no buraco, o popup; fora, o Aylis fecha o popup), como no Android.
             // O macOS não tem como deixar passar só o clique no buraco (limitação documentada).
-            #[cfg(target_os = "ios")]
-            self.view.setUserInteractionEnabled(mask.is_none());
+        }
+
+        /// iOS: com um popup do Aylis aberto por cima, o toque não vai à página e chega à vista do
+        /// app (no buraco, o popup; fora, o Aylis fecha o popup), como no Android. Com um controle
+        /// fixo por cima, a página continua recebendo o toque.
+        #[cfg(target_os = "ios")]
+        pub(super) fn touchable(&self, on: bool) {
+            self.view.setUserInteractionEnabled(on);
         }
 
         pub(super) fn remove(&self) {
@@ -689,7 +734,7 @@ fn create(window: &Rc<Window>, id: ComponentId, page: &Page<'_>, rect: RectF, vi
         }
         return None;
     }
-    let h = Hosted { id: id.to_u64(), scale: window.scale_factor() as f32, generation: 0, rect, shape: None, visible, scripts: page.scripts };
+    let h = Hosted { id: id.to_u64(), scale: window.scale_factor() as f32, generation: 0, rect, shape: None, visible, popup_open: false, scripts: page.scripts };
     crate::android_jni::web_create(h.id, page.scripts);
     load(&h, url, html);
     place(&h);
@@ -717,7 +762,7 @@ fn place(h: &Hosted) {
     let s = h.scale;
     let px = |v: f32| (v * s).round() as i32;
     let parts = h.shape.as_deref().map(|parts| pixel_parts(parts, s));
-    crate::android_jni::web_bounds(h.id, px(h.rect.x), px(h.rect.y), px(h.rect.width), px(h.rect.height), h.visible, parts.as_deref());
+    crate::android_jni::web_bounds(h.id, px(h.rect.x), px(h.rect.y), px(h.rect.width), px(h.rect.height), h.visible, parts.as_deref(), !h.popup_open);
 }
 
 /// As partes em pixels da janela, `x, y, largura, altura` em sequência (o `int[]` da

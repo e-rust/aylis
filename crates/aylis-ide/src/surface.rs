@@ -784,8 +784,8 @@ impl Component for DesignSurface {
             }
             let main = doc.selection == Some(id);
             let color = if main { primary } else { primary.with_opacity(0.7) };
-            // O contorno acompanha o giro do controle (e dos contêineres).
-            if doc.total_rotation(id) == 0.0 && doc.rotated_point(id, r.origin()) == r.origin() {
+            // O contorno acompanha o giro e o zoom do controle (e dos contêineres).
+            if doc.total_rotation(id) == 0.0 && [Handle::TopLeft, Handle::BottomRight].iter().all(|h| doc.rotated_point(id, h.point(r)) == h.point(r)) {
                 canvas.stroke_rect(self.to_screen(r, zoom).inflate(1.0), 0.0, &Stroke::new(color, 1.5));
             } else {
                 let corners = [Handle::TopLeft, Handle::TopRight, Handle::BottomRight, Handle::BottomLeft].map(|h| self.handle_point(doc, id, r, h, zoom));

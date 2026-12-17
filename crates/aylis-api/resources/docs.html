@@ -1,0 +1,375 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<style>
+:root { color-scheme: light dark; --bg: #f6f7f9; --card: #fff; --line: #d9dde3; --text: #1c2430; --soft: #5b6675; --accent: #2563eb; --field: #fff; --code: #f1f3f6; --bad: #b42318;
+  --get: #2563eb; --post: #15803d; --put: #b45309; --patch: #0f766e; --delete: #b91c1c; --live: #7c3aed; }
+@media (prefers-color-scheme: dark) { :root { --bg: #14181e; --card: #1b2129; --line: #313a46; --text: #e6eaf0; --soft: #9aa6b5; --accent: #6ea0ff; --field: #12161b; --code: #12161b; --bad: #ff8a80;
+  --get: #3b76e8; --post: #208a4b; --put: #b8680f; --patch: #168a80; --delete: #cc3b3b; --live: #8b5cf6; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 1080px; margin: 0 auto; padding: 24px 16px 80px; }
+h1 { margin: 0; font-size: 26px; } h2 { margin: 0; font-size: 18px; } h3 { margin: 18px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--soft); }
+.text { white-space: pre-wrap; overflow-wrap: anywhere; } .soft { color: var(--soft); } .bad { color: var(--bad); }
+.top { display: flex; flex-wrap: wrap; gap: 10px; align-items: baseline; } .bar { display: flex; flex-wrap: wrap; gap: 10px; margin: 18px 0; } .bar input { flex: 1 1 240px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; margin: 10px 0; }
+.inside { padding: 4px 14px 16px; border-top: 1px solid var(--line); }
+.route { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 14px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.route:hover { background: var(--code); } .route code { font-weight: 600; overflow-wrap: anywhere; } .route .soft { flex: 1; }
+.off code { text-decoration: line-through; }
+.verb { flex: none; width: 68px; padding: 3px 0; border-radius: 5px; color: #fff; font-size: 12px; font-weight: 700; text-align: center; }
+.chip { flex: none; padding: 1px 8px; border: 1px solid var(--line); border-radius: 10px; font-size: 12px; color: var(--soft); }
+code, pre, textarea { font: 13px/1.5 ui-monospace, Consolas, Menlo, monospace; }
+pre { margin: 6px 0; padding: 10px 12px; background: var(--code); border: 1px solid var(--line); border-radius: 6px; overflow: auto; max-height: 420px; white-space: pre-wrap; overflow-wrap: anywhere; }
+input, textarea, select { padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: var(--text); font-family: inherit; font-size: 14px; min-width: 0; }
+textarea { width: 100%; min-height: 130px; resize: vertical; font-family: ui-monospace, Consolas, Menlo, monospace; font-size: 13px; }
+button.act { padding: 7px 16px; border: 1px solid var(--accent); border-radius: 6px; background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+button.plain { background: none; color: var(--accent); font-weight: 400; } button:disabled { opacity: .55; cursor: default; }
+@media (prefers-color-scheme: dark) { button.act:not(.plain) { color: #0d1420; } }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.field { display: grid; grid-template-columns: minmax(130px, 230px) 1fr; gap: 4px 14px; padding: 8px 0; border-bottom: 1px solid var(--line); align-items: center; }
+.field input, .field select { width: 100%; } .field .text { font-size: 14px; } .field .note { grid-column: 2; font-size: 13px; }
+.log { max-height: 420px; overflow: auto; margin: 6px 0; border: 1px solid var(--line); border-radius: 6px; background: var(--code); } .log:empty { display: none; }
+.log div { display: flex; gap: 10px; padding: 5px 12px; border-bottom: 1px solid var(--line); font: 13px/1.5 ui-monospace, Consolas, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; } .log div:last-child { border: 0; } .log .soft { flex: none; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 12px 0; }
+@media (max-width: 620px) { .field { grid-template-columns: 1fr; } .field .note { grid-column: 1; } .route { flex-wrap: wrap; } .route .soft { flex-basis: 100%; } }
+</style>
+</head>
+<body>
+<main id="main"></main>
+<script type="application/json" id="data">{{data}}</script>
+<script>
+"use strict";
+(() => {
+  const { live, spec, text } = JSON.parse(document.getElementById("data").textContent);
+  const VERBS = ["get", "post", "put", "patch", "delete"];
+  const main = document.getElementById("main");
+  // As credenciais ficam só aqui, na memória da página.
+  const secrets = {};
+
+  // Tudo entra como texto (textContent): nada do cadastro ou de uma resposta vira HTML.
+  function el(tag, props, ...children) {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) {
+      if (k === "class") e.className = v;
+      else if (k === "label") e.setAttribute("aria-label", v);
+      else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+      else if (v !== undefined) e[k] = v;
+    }
+    for (const c of children.flat()) if (c !== null && c !== undefined && c !== false) e.append(c);
+    return e;
+  }
+  // Um trecho entre crases é código.
+  const rich = (s) => String(s).split("`").map((part, i, all) => i % 2 && i < all.length - 1 ? el("code", {}, part) : i % 2 ? "`" + part : part);
+  const pretty = (v) => typeof v === "string" ? v : JSON.stringify(v, null, 2);
+  const copy = (get) => {
+    const b = el("button", { class: "act plain", type: "button", onclick: async () => {
+      try { await navigator.clipboard.writeText(get()); b.textContent = text.copied; setTimeout(() => b.textContent = text.copy, 1500); } catch { /* sem permissão: o texto está na tela */ }
+    } }, text.copy);
+    return b;
+  };
+
+  // O que um parâmetro aceita, numa linha.
+  function about(schema) {
+    const s = schema || {}, out = [s.format && s.format !== "int64" ? `${s.type} (${s.format})` : s.type || "json"];
+    const low = s.minimum ?? s.minLength ?? s.minItems, high = s.maximum ?? s.maxLength ?? s.maxItems;
+    if (low !== undefined || high !== undefined) out.push(`${low ?? ""}…${high ?? ""}`);
+    const values = s.enum || (s.items && s.items.enum);
+    if (values) out.push(values.join(" | "));
+    if (s.default !== undefined) out.push(`${text.default}: ${pretty(s.default)}`);
+    return out.join(" · ");
+  }
+
+  function authorize() {
+    const schemes = Object.entries((spec.components || {}).securitySchemes || {});
+    if (!live || !schemes.length) return null;
+    const box = el("div", { class: "card", hidden: true }, el("div", { class: "inside" },
+      el("p", { class: "soft" }, text.authorize_hint),
+      schemes.map(([name, s]) => {
+        const set = (key) => (e) => { secrets[name] = { ...secrets[name], [key]: e.target.value.trim() }; };
+        const input = (key, label, type) => el("input", { type, placeholder: label, label: `${name}: ${label}`, autocomplete: "off", oninput: set(key) });
+        const inputs = s.scheme === "basic" ? [input("user", text.user, "text"), input("password", text.password, "password")] : [input("value", s.type === "apiKey" ? s.name : text.token, "password")];
+        return el("div", { class: "field" }, el("strong", {}, name), el("div", { class: "row", style: "margin:0" }, inputs));
+      })));
+    const button = el("button", { class: "act plain", type: "button", ariaExpanded: "false", onclick: () => { box.hidden = !box.hidden; button.ariaExpanded = String(!box.hidden); } }, text.authorize);
+    return { button, box };
+  }
+
+  const KIND = "x-aylis-kind";
+  const label = (verb, op) => ({ websocket: "WS", events: "SSE" })[op[KIND]] || verb.toUpperCase();
+
+  // A primeira credencial preenchida que a rota aceita.
+  function credential(op) {
+    for (const need of op.security || []) {
+      const name = Object.keys(need)[0], s = spec.components.securitySchemes[name], v = secrets[name] || {};
+      if (s.scheme === "basic" && v.user) {
+        const bytes = new TextEncoder().encode(`${v.user}:${v.password || ""}`);
+        return ["Authorization", "Basic " + btoa(String.fromCharCode(...bytes))];
+      }
+      if (v.value) return s.type === "apiKey" ? [s.name, v.value] : ["Authorization", "Bearer " + v.value.replace(/^Bearer /, "")];
+    }
+    return null;
+  }
+
+  const quote = (s) => `'${String(s).replaceAll("'", `'\\''`)}'`;
+
+  function details(path, verb, op) {
+    const inputs = [];
+    const out = el("div", { class: "inside" });
+    if (op.description) out.append(el("p", { class: "text" }, rich(op.description)));
+    if (op.parameters) {
+      out.append(el("h3", {}, text.parameters));
+      for (const p of op.parameters) {
+        const list = p.schema.type === "array", values = p.schema.enum || (p.schema.type === "boolean" ? ["true", "false"] : null);
+        const input = !live ? null : values && !list
+          ? el("select", { label: p.name }, el("option", { value: "" }, ""), values.map((v) => el("option", { value: String(v) }, String(v))))
+          : el("input", { label: p.name, placeholder: list ? "a; b; c" : p.schema.default !== undefined ? String(p.schema.default) : "", autocomplete: "off" });
+        if (input) inputs.push([p, input]);
+        out.append(el("div", { class: "field" },
+          el("div", {}, el("code", {}, p.name), p.required && el("span", { class: "bad", title: text.required }, " *"), el("span", { class: "soft" }, ` ${p.in}`)),
+          input || el("span", { class: "soft" }, about(p.schema)),
+          (input || p.description) && el("div", { class: "note soft text" }, rich([input && about(p.schema), p.description].filter(Boolean).join("\n")))));
+      }
+    }
+    let body = null, file = null;
+    const fields = [];
+    const content = op.requestBody && op.requestBody.content;
+    if (content && content["application/json"]) {
+      const json = content["application/json"], need = json.schema.required || [];
+      out.append(el("h3", {}, `${text.body} (JSON)`));
+      for (const [name, s] of Object.entries(json.schema.properties || {})) {
+        out.append(el("div", { class: "field" }, el("div", {}, el("code", {}, name), need.includes(name) && el("span", { class: "bad", title: text.required }, " *")),
+          el("div", { class: "text soft" }, rich([about(s), s.description].filter(Boolean).join("\n")))));
+      }
+      out.append(live ? body = el("textarea", { value: pretty(json.example), label: text.body, spellcheck: false, style: "margin-top:10px" }) : el("pre", {}, pretty(json.example)));
+    } else if (content && content["multipart/form-data"]) {
+      const form = content["multipart/form-data"].schema, need = form.required || [];
+      out.append(el("h3", {}, `${text.body} (multipart/form-data)`));
+      for (const [name, s] of Object.entries(form.properties || {})) {
+        const list = s.type === "array", binary = (list ? s.items || {} : s).format === "binary";
+        const input = live ? el(s.type === "object" ? "textarea" : "input", { type: binary ? "file" : "text", multiple: binary && list, label: name, autocomplete: "off", placeholder: binary || s.default === undefined ? "" : String(s.default) }) : null;
+        if (input) fields.push([name, s, need.includes(name), input, binary]);
+        out.append(el("div", { class: "field" }, el("div", {}, el("code", {}, name), need.includes(name) && el("span", { class: "bad", title: text.required }, " *")),
+          input || el("div", { class: "soft" }, about(s)), (input || s.description) && el("div", { class: "note soft text" }, rich([input && about(s), s.description].filter(Boolean).join("\n")))));
+      }
+    } else if (content) {
+      out.append(el("h3", {}, `${text.body} (${text.file})`));
+      if (live) out.append(file = el("input", { type: "file", label: text.file }));
+    }
+    if (live) out.append((op[KIND] ? listener : tester)(path, verb, op, inputs, body, file, fields));
+    out.append(el("h3", {}, text.responses));
+    for (const [status, r] of Object.entries(op.responses)) {
+      const c = Object.values(r.content || {})[0];
+      out.append(el("div", { class: "field" }, el("strong", { class: status >= "4" ? "bad" : "" }, status), el("div", { class: "text" }, rich(r.description))),
+        c && c.example !== undefined && el("pre", {}, pretty(c.example)) || "");
+    }
+    return out;
+  }
+
+  // O endereço e os cabeçalhos do pedido, com o que foi preenchido.
+  function builder(path, verb, op, inputs, body, file, fields) {
+    return () => {
+      let url = path;
+      const query = [], headers = {};
+      for (const [p, input] of inputs) {
+        const value = input.value.trim();
+        if (p.in === "path") url = url.replace(`{${p.name}}`, encodeURIComponent(value));
+        if (!value) { if (p.required) { input.focus(); throw new Error(`${p.name}: ${text.required}`); } continue; }
+        if (p.in === "query") for (const v of p.schema.type === "array" ? value.split(";").map((v) => v.trim()) : [value]) query.push(`${encodeURIComponent(p.name)}=${encodeURIComponent(v)}`);
+        if (p.in === "header") headers[p.name] = value;
+      }
+      const who = credential(op);
+      if (who) headers[who[0]] = who[1];
+      const init = { method: verb.toUpperCase(), headers, credentials: "omit", cache: "no-store" };
+      if (body) { headers["Content-Type"] = "application/json"; init.body = body.value; }
+      if (file && file.files[0]) { headers["Content-Type"] = file.files[0].type || "application/octet-stream"; init.body = file.files[0]; }
+      if (fields && fields.length) {
+        // Sem o Content-Type: o navegador o escreve com a marca entre as partes.
+        init.body = new FormData();
+        for (const [name, , required, input, binary] of fields) {
+          const values = binary ? [...input.files] : input.value.trim() ? [input.value] : [];
+          if (required && !values.length) { input.focus(); throw new Error(`${name}: ${text.required}`); }
+          for (const v of values) init.body.append(name, v);
+        }
+      }
+      return [new URL(url + (query.length ? "?" + query.join("&") : ""), location.origin).href, init];
+    };
+  }
+
+  // Lê os eventos (SSE) de uma resposta. O EventSource do navegador não manda cabeçalhos: com
+  // credencial, é assim.
+  async function readEvents(response, each) {
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    for (let waiting = "";;) {
+      const { value, done } = await reader.read();
+      if (done) return;
+      const parts = (waiting + value).split("\n\n");
+      waiting = parts.pop();
+      for (const part of parts) {
+        const e = { event: "message", id: "", data: [] };
+        for (const line of part.split("\n")) {
+          const [, name, value] = /^(\w+): ?(.*)$/.exec(line) || [];
+          if (name === "data") e.data.push(value); else if (name === "event" || name === "id") e[name] = value;
+        }
+        if (e.data.length) each({ ...e, data: e.data.join("\n") });
+      }
+    }
+  }
+
+  // Como uma página ou um programa em JavaScript liga nesta rota, para copiar.
+  function sample(socket, url, init, protocols) {
+    const value = (v) => JSON.stringify(v);
+    if (socket) return `const socket = new WebSocket(${value(url)}${protocols.length ? `, ${value(protocols)}` : ""});\nsocket.onmessage = (e) => console.log(e.data);\nsocket.onopen = () => socket.send("…");`;
+    if (!Object.keys(init.headers).length) return `const events = new EventSource(${value(url)});\nevents.onmessage = (e) => console.log(e.data);\n// ${text.named_events}\nevents.addEventListener("…", (e) => console.log(e.data));`;
+    return `${String(readEvents).replace(/^  /gm, "")}\n\nconst response = await fetch(${value(url)}, ${JSON.stringify({ headers: init.headers }, null, 2)});\nawait readEvents(response, (e) => console.log(e.event, e.data));`;
+  }
+
+  // O teste de uma rota que fica aberta: ligar, mandar e ver o que chega.
+  function listener(path, verb, op, inputs) {
+    const socket = op[KIND] === "websocket", build = builder(path, verb, op, inputs);
+    const state = el("span", { class: "soft", ariaLive: "polite" }), log = el("div", { class: "log" }), code = el("div");
+    let stop = null;
+    const add = (way, what) => {
+      const bottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
+      log.append(el("div", {}, el("span", { class: "soft" }, `${new Date().toLocaleTimeString()} ${way}`), el("span", {}, what)));
+      if (log.childElementCount > 500) log.firstChild.remove();
+      if (bottom) log.scrollTop = log.scrollHeight;
+    };
+    const show = (message, bad) => { state.textContent = message; state.className = bad ? "bad" : "soft"; };
+    const set = (on) => { connect.textContent = on ? text.disconnect : text.connect; if (socket) say.disabled = !on; if (!on) stop = null; };
+    // No WebSocket, a página não escolhe os cabeçalhos: a credencial vai pelo protocolo.
+    const protocols = (init) => {
+      const [name, value] = credential(op) || [];
+      if (!name) return [];
+      delete init.headers[name];
+      if (name === "Authorization" && value.startsWith("Basic ")) throw new Error(text.no_basic);
+      return name === "Authorization" ? ["bearer", value.replace(/^Bearer /, "")] : ["api-key", encodeURIComponent(value)];
+    };
+    const ready = () => {
+      const [url, init] = build();
+      return socket ? [url.replace(/^http/, "ws"), init, protocols(init)] : [url, init, []];
+    };
+    const open = async () => {
+      const [url, init, proto] = ready();
+      show(text.connecting);
+      if (socket) {
+        const s = new WebSocket(url, proto);
+        s.binaryType = "arraybuffer";
+        let opened = false;
+        stop = () => s.close();
+        stop.send = (data) => s.send(data);
+        s.onopen = () => { opened = true; set(true); show(text.connected); };
+        s.onmessage = (e) => add("←", typeof e.data === "string" ? e.data : `${e.data.byteLength} bytes`);
+        s.onclose = (e) => { set(false); opened ? show(`${text.ended} (${e.code}${e.reason ? " " + e.reason : ""})`) : show(text.refused, true); };
+        return;
+      }
+      const abort = new AbortController();
+      stop = () => abort.abort();
+      try {
+        const r = await fetch(url, { ...init, signal: abort.signal });
+        if (!r.ok) { set(false); return show(`${r.status} ${await r.text()}`, true); }
+        set(true);
+        show(text.connected);
+        await readEvents(r, (e) => add("←", `${e.event}${e.id ? ` #${e.id}` : ""}: ${e.data}`));
+        show(text.ended);
+      } catch (e) { show(abort.signal.aborted ? text.ended : `${text.failed} (${e.message})`, !abort.signal.aborted); }
+      set(false);
+    };
+    const connect = el("button", { class: "act", type: "button", onclick: () => { if (stop) return stop(); open().catch((e) => { set(false); show(e.message, true); }); } }, text.connect);
+    const command = el("button", { class: "act plain", type: "button", onclick: () => {
+      try { const c = sample(socket, ...ready()); code.replaceChildren(el("div", { class: "row" }, el("strong", {}, "JavaScript"), copy(() => c)), el("pre", {}, c)); } catch (e) { show(e.message, true); }
+    } }, "JavaScript");
+    const message = socket && el("input", { label: text.message, placeholder: text.message, autocomplete: "off", style: "flex:1 1 240px", onkeydown: (e) => { if (e.key === "Enter" && !say.disabled) say.click(); } });
+    const say = socket && el("button", { class: "act", type: "button", disabled: true, onclick: () => { stop.send(message.value); add("→", message.value); message.value = ""; message.focus(); } }, text.say);
+    return el("div", {}, el("div", { class: "row" }, connect, command, state), code, socket && el("div", { class: "row" }, message, say),
+      el("div", { class: "row" }, el("h3", { style: "margin:0" }, text.messages), el("button", { class: "act plain", type: "button", onclick: () => log.replaceChildren() }, text.clear)), log);
+  }
+
+  function tester(path, verb, op, inputs, body, file, fields) {
+    const result = el("div", { ariaLive: "polite" }), build = builder(path, verb, op, inputs, body, file, fields);
+    const curl = () => {
+      const [url, init] = build();
+      const parts = [`curl -X ${init.method} ${quote(url)}`, ...Object.entries(init.headers).map(([k, v]) => `-H ${quote(`${k}: ${v}`)}`)];
+      if (init.body instanceof File) parts.push(`--data-binary ${quote("@" + init.body.name)}`);
+      else if (init.body instanceof FormData) for (const [k, v] of init.body) parts.push(v instanceof File ? `-F ${quote(`${k}=@${v.name}`)}` : `--form-string ${quote(`${k}=${v}`)}`);
+      else if (init.body) parts.push(`-d ${quote(init.body)}`);
+      return parts.join(" \\\n  ");
+    };
+    const fail = (e) => result.replaceChildren(el("p", { class: "bad" }, e.message));
+    const send = el("button", { class: "act", type: "button", onclick: async () => {
+      let call;
+      try { call = build(); } catch (e) { return fail(e); }
+      send.disabled = true;
+      result.replaceChildren(el("p", { class: "soft" }, text.sending));
+      const began = performance.now();
+      try {
+        const r = await fetch(...call), data = await r.blob(), ms = Math.round(performance.now() - began);
+        const type = r.headers.get("content-type") || "";
+        const readable = /json|text|xml/.test(type) && data.size < 1048576;
+        let shown = readable ? await data.text() : "";
+        if (/json/.test(type)) try { shown = pretty(JSON.parse(shown)); } catch { /* fica como veio */ }
+        const link = data.size && el("a", { href: URL.createObjectURL(data), download: "" }, `${text.download} (${data.size} bytes)`);
+        result.replaceChildren(
+          el("div", { class: "row" }, el("strong", { class: r.ok ? "" : "bad" }, `${r.status} ${r.statusText}`), el("span", { class: "soft" }, `${ms} ms`), readable && shown && copy(() => shown), !readable && link),
+          el("pre", { class: "soft" }, [...r.headers].map(([k, v]) => `${k}: ${v}`).join("\n")), shown ? el("pre", {}, shown) : "");
+      } catch (e) { fail(new Error(`${text.failed} (${e.message})`)); }
+      send.disabled = false;
+    } }, text.send);
+    const command = el("button", { class: "act plain", type: "button", onclick: () => {
+      try { const c = curl(); result.replaceChildren(el("div", { class: "row" }, el("strong", {}, "curl"), copy(() => c)), el("pre", {}, c)); } catch (e) { fail(e); }
+    } }, "curl");
+    return el("div", {}, el("div", { class: "row" }, send, command), result);
+  }
+
+  function route(path, verb, op) {
+    const id = op.operationId, box = el("div", { class: "card", id });
+    let inside = null;
+    const head = el("button", { class: "route" + (op.deprecated ? " off" : ""), type: "button", ariaExpanded: "false", onclick: () => open(!inside || inside.hidden) },
+      el("span", { class: "verb", style: `background:var(--${op[KIND] ? "live" : verb})` }, label(verb, op)), el("code", {}, path), el("span", { class: "soft" }, op.summary || ""),
+      op.deprecated && el("span", { class: "chip" }, text.deprecated), el("span", { class: "chip" }, op.security ? text.protected : text.public));
+    function open(on) {
+      // O corpo só é montado ao abrir: uma API com mil rotas abre na hora.
+      if (on && !inside) box.append(inside = details(path, verb, op));
+      if (inside) inside.hidden = !on;
+      head.ariaExpanded = String(on);
+      if (on) history.replaceState(null, "", "#" + id);
+    }
+    box.append(head);
+    return { box, open, id, words: `${label(verb, op)} ${path} ${op.summary || ""} ${op.tags.join(" ")}`.toLowerCase() };
+  }
+
+  const info = spec.info, who = authorize(), all = [];
+  main.append(el("div", { class: "top" }, el("h1", {}, info.title), el("span", { class: "chip" }, info.version), live && el("a", { href: location.pathname.replace(/\/$/, "") + "/openapi.json" }, "openapi.json")),
+    info.description ? el("p", { class: "text" }, rich(info.description)) : "");
+  const search = el("input", { type: "search", placeholder: text.search, label: text.search });
+  main.append(el("div", { class: "bar" }, search, who && who.button), who ? who.box : "");
+  const groups = spec.tags.map((tag) => {
+    const routes = [];
+    for (const [path, item] of Object.entries(spec.paths)) for (const verb of VERBS) if (item[verb] && item[verb].tags.includes(tag.name)) routes.push(route(path, verb, item[verb]));
+    all.push(...routes);
+    const box = el("section", { style: "margin-top:26px" }, el("h2", {}, tag.name), tag.description ? el("p", { class: "soft text", style: "margin:4px 0" }, rich(tag.description)) : "", routes.map((r) => r.box));
+    main.append(box);
+    return { box, routes };
+  });
+  const nothing = el("p", { class: "soft", hidden: all.length > 0 }, text.nothing);
+  main.append(nothing);
+  search.addEventListener("input", () => {
+    const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+    let found = 0;
+    for (const g of groups) {
+      let here = 0;
+      for (const r of g.routes) { const ok = words.every((w) => r.words.includes(w)); r.box.hidden = !ok; here += ok; }
+      g.box.hidden = !here;
+      found += here;
+    }
+    nothing.hidden = found > 0;
+  });
+  const wanted = all.find((r) => "#" + r.id === location.hash);
+  if (wanted) { wanted.open(true); wanted.box.scrollIntoView(); }
+})();
+</script>
+</body>
+</html>

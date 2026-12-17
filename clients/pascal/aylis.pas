@@ -20,12 +20,14 @@
     Aylis.Post(@Self.Terminou); }
 unit aylis;
 
-{$mode objfpc}{$H+}
+{$mode objfpc}{$H+}{$modeswitch advancedrecords}
 
 interface
 
 uses
-  Classes, SysUtils, SyncObjs, fpjson, jsonparser, Contnrs, FmtBCD;
+  // Fora do Windows, as threads são do cthreads, que tem de ser o primeiro.
+  {$ifdef unix}cthreads,{$endif}
+  Classes, SysUtils, SyncObjs, fpjson, jsonparser, Contnrs, FmtBCD, Variants, base64;
 
 const
   { A versão do protocolo do aylis que este cliente fala (o hello). }
@@ -158,12 +160,297 @@ type
     o evento inteiro). }
   TAylisTypedDispatch = function(Instance: TAylisForm; const Handler: string; Sender: TAylisComponent; Msg: TJSONObject): Boolean;
 
+  { ----- As rotas de uma API (ApiServer): o servidor roda na tela, e o código, aqui -----
+
+    Os objetos criados dentro de uma função da API (TApiResponse, TApiUser, TApiMessage) e os que
+    o Ctx devolve (as linhas do banco, os tokens) são liberados sozinhos quando ela termina: não
+    chame Free neles. Um deles dentro de outro JSON vai como cópia: TJSONObject.Create(['linhas',
+    Linhas.Clone]). }
+
+  { A recusa de uma rota: o status e a mensagem vão para quem chamou. Qualquer outra exceção é um
+    500, e o texto dela fica só no log. }
+  EApiError = class(EAylis)
+  public
+    Status: Integer;
+    { Só para o log. }
+    Detail: string;
+    { O que está errado em cada parâmetro: pares [nome, motivo]. }
+    Fields: TJSONArray;
+    { Em quantos segundos vale tentar de novo (-1: não diz). }
+    RetryAfter: Int64;
+    constructor Create(AStatus: Integer; const AMessage: string; const ADetail: string = '');
+    constructor BadRequest(const AMessage: string);
+    { Um parâmetro errado. }
+    constructor Invalid(const Field, AMessage: string);
+    constructor Unauthorized;
+    constructor Forbidden;
+    constructor NotFound(const What: string);
+    constructor Conflict(const AMessage: string);
+    constructor NotImplemented;
+    constructor FromJson(Value: TJSONObject);
+    destructor Destroy; override;
+    function ToJson: TJSONObject;
+  end;
+
+  { A resposta de uma rota. }
+  TApiResponse = class
+  private
+    FBody: TJSONObject;
+    FValue: TJSONData;
+    FHeaders: TJSONObject;
+    function ToJson: TJSONObject;
+  public
+    constructor Create;
+    { 200 com o valor em JSON. }
+    constructor Json(Value: TJSONData);
+    { O 201 de um cadastro novo. }
+    constructor Created(Value: TJSONData);
+    constructor Text(const AText: string);
+    constructor Bytes(const ContentType: string; const Body: RawByteString);
+    { Um arquivo do disco: o servidor o manda aos poucos, e o download pode continuar de onde
+      parou. }
+    constructor SendFile(const Path: string; const ContentType: string = '');
+    constructor NoContent;
+    destructor Destroy; override;
+    function WithStatus(Status: Integer): TApiResponse;
+    function WithHeader(const Name, Value: string): TApiResponse;
+    { O navegador grava com este nome, em vez de abrir. }
+    function WithDownload(const Name: string): TApiResponse;
+  end;
+
+  { Quem chamou. }
+  TApiUser = class
+  public
+    Id: string;
+    Permissions: TStringList;
+    { O que mais vai no token (a empresa, o nome). }
+    Claims: TJSONObject;
+    { AClaims passa a ser do usuário. }
+    constructor Create(const AId: string; const APermissions: array of string; AClaims: TJSONObject = nil);
+    constructor FromJson(Value: TJSONObject);
+    destructor Destroy; override;
+    function Can(const Permission: string): Boolean;
+    function ToJson: TJSONObject;
+  end;
+
+  { O que o pedido trouxe para se identificar. Kind: 'token' e 'openid' (com o User já
+    conferido), 'api_key' (a Key), 'basic' (Name e Password) ou 'custom'. }
+  TApiCredentials = class
+  public
+    Kind: string;
+    User: TApiUser;
+    Provider, Key, Name, Password: string;
+  end;
+
+  { Uma mensagem de uma rota que fica aberta: um texto ou, com Binary, bytes. }
+  TApiMessage = class
+  public
+    Data: RawByteString;
+    Binary: Boolean;
+    Event, Id: string;
+    constructor Create(const AText: string; const AEvent: string = ''; const AId: string = '');
+    { Value passa a ser da mensagem. }
+    constructor Json(Value: TJSONData; const AEvent: string = ''; const AId: string = '');
+    constructor Bytes(const AData: RawByteString);
+    { O JSON que chegou; um texto que não é um objeto JSON é um 400. }
+    function Read: TJSONObject;
+    function ToJson: TJSONObject;
+  end;
+
+  TApiContext = class;
+
+  { Quem está ligado num grupo, ou as conexões de um usuário. }
+  TApiSockets = class
+  private
+    FCtx: TApiContext;
+    FBy, FWho: string;
+    function Ask(Fields: TJSONObject): Integer;
+  public
+    { Manda a todos e diz a quantos. }
+    function Send(Msg: TApiMessage): Integer; overload;
+    function Send(const Text: string): Integer; overload;
+    function Count: Integer;
+    procedure Close;
+  end;
+
+  { A conexão de uma rota WebSocket ou de eventos. Vale dentro da função; para falar com ela
+    depois, ponha-a num grupo (Join) e use o Ctx.Sockets. }
+  TApiSocket = class
+  private
+    FCtx: TApiContext;
+  public
+    Id: string;
+    { Os grupos em que está. }
+    Groups: TStringList;
+    constructor Create(ACtx: TApiContext; Value: TJSONObject);
+    destructor Destroy; override;
+    procedure Send(Msg: TApiMessage); overload;
+    procedure Send(const Text: string); overload;
+    { Entra num grupo. Confira antes se quem chama pode ver o assunto. }
+    procedure Join(const Group: string);
+    procedure Leave(const Group: string);
+    procedure Close;
+  end;
+
+  { Um arquivo enviado. O nome é o que quem enviou disse: nunca o use para montar um caminho. }
+  TApiFile = class
+  private
+    FCtx: TApiContext;
+    FField: string;
+    FIndex: Integer;
+  public
+    Name, ContentType: string;
+    Size: Int64;
+    function Bytes: RawByteString;
+    { Grava no disco, sem passar pela memória deste programa. }
+    procedure Save(const Path: string);
+  end;
+  TApiFiles = array of TApiFile;
+
+  { O banco da API (o Database do projeto), com o pool e o usuário nas triggers. Os parâmetros
+    passam a ser do cliente: Ctx.Db.Query('select * from x where id = :id',
+    TJSONObject.Create(['id', 3])). }
+  TApiDb = class
+  private
+    FCtx: TApiContext;
+    FName: string;
+    function Ask(const Op, SQL: string; Params: TJSONObject): TJSONData;
+  public
+    { As linhas: uma lista de objetos com as colunas. }
+    function Query(const SQL: string; Params: TJSONObject = nil): TJSONArray;
+    { A primeira linha, ou nil. }
+    function First(const SQL: string; Params: TJSONObject = nil): TJSONObject;
+    { A primeira coluna da primeira linha, ou nil. }
+    function Value(const SQL: string; Params: TJSONObject = nil): TJSONData;
+    { Roda um comando e devolve quantas linhas mudou. }
+    function Execute(const SQL: string; Params: TJSONObject = nil): Int64;
+    { Tudo ou nada: sem o Commit (uma exceção no meio), o que foi gravado é desfeito no fim da
+      função. }
+    procedure StartTransaction;
+    procedure Commit;
+    procedure Rollback;
+  end;
+
+  { Confere o usuário de uma renovação: devolve como ele está agora, ou recusa com um EApiError. }
+  TApiCheck = function(User: TApiUser; Ctx: TApiContext): TApiUser;
+
+  { O pedido em volta dos parâmetros. Vale só dentro da função da rota. }
+  TApiContext = class
+  private
+    FCalls: TObject;
+    FNumber: Int64;
+    FOwned: TFPList;
+    FAnswers: TObjectQueue;
+    FLock, FAsking: TCriticalSection;
+    FSignal: TEventObject;
+    procedure Tell(const Cmd, Op: string; Fields: TJSONObject);
+    procedure Answer(Msg: TJSONObject);
+    function Pieces(const Op: string; Fields: TJSONObject): RawByteString;
+    function SocketsOf(const By, Who: string): TApiSockets;
+  public
+    Method, Path: string;
+    { O método e o caminho como no cadastro. }
+    Route: string;
+    Query, Remote, RequestId: string;
+    { Os cabeçalhos, com o nome em minúsculas. }
+    Headers: TJSONObject;
+    { Quem chamou (nil numa rota pública). }
+    User: TApiUser;
+    constructor Create(ACalls: TObject; ANumber: Int64; Value: TJSONObject);
+    destructor Destroy; override;
+    { Item passa a ser do Ctx, que o libera no fim da função. }
+    procedure Keep(Item: TObject);
+    { O cabeçalho ('': não veio). }
+    function Header(const Name: string): string;
+    { Um pedido ao servidor da API, pelo nome (docs/api.md tem a lista). Fields passa a ser do
+      cliente. }
+    function Ask(const Op: string; Fields: TJSONObject = nil): TJSONData;
+    { O corpo como veio. }
+    function Body: RawByteString;
+    { O próximo pedaço do corpo de uma rota com stream_body (vazio: acabou). }
+    function Read: RawByteString;
+    { Grava o corpo de uma rota com stream_body num arquivo e devolve o tamanho. }
+    function SaveBody(const FileName: string): Int64;
+    { O banco da API, ou outro Database pelo nome. }
+    function Db(const Name: string = ''): TApiDb;
+    { O JWT do usuário, para a resposta do login. }
+    function IssueToken(AUser: TApiUser): string;
+    { Abre uma sessão: os tokens de acesso e de renovação, prontos para devolver. }
+    function OpenSession(AUser: TApiUser): TJSONData;
+    { Troca o token de renovação (a recusa do Check fecha a sessão). }
+    function RenewSession(const Token: string; Check: TApiCheck): TJSONData;
+    procedure CloseSession;
+    { Um pedido por vez com este nome, até o fim da função; ocupado, é um 409. }
+    procedure Lock(const Name: string);
+    { Limpa as respostas guardadas com este nome (o cache_names das rotas). }
+    procedure ClearCache(const Name: string);
+    { Quem está ligado e entrou no grupo. }
+    function Sockets(const Group: string): TApiSockets;
+    function UserSockets(const UserId: string): TApiSockets;
+    { O que se guarda no lugar da senha. }
+    function HashPassword(const Password: string): string;
+    { Confere a senha com o que foi guardado ('': não há usuário, e leva o mesmo tempo). }
+    function VerifyPassword(const Password, Stored: string): Boolean;
+  end;
+
+  { Um registro de um ApiTable prestes a ser gravado. }
+  TApiChange = class
+  public
+    Table: string;
+    { 'insert', 'update' ou 'delete'. }
+    Kind: string;
+    Key: TJSONObject;
+    { O registro como está no banco (vazio numa inclusão). }
+    Before: TJSONObject;
+    { O que vai ser gravado: a função muda, tira e acrescenta à vontade. }
+    After: TJSONObject;
+    constructor Create(Value: TJSONObject);
+    destructor Destroy; override;
+    { O valor da coluna depois de gravar (nil: não há). }
+    function Value(const Column: string): TJSONData;
+  end;
+
+  { Os parâmetros de um pedido, já conferidos: o pedido tipado gerado lê daqui. }
+  TApiValues = class
+  private
+    FCtx: TApiContext;
+  public
+    Values: TJSONObject;
+    constructor Create(ACtx: TApiContext; AValues: TJSONObject);
+    function Has(const Name: string): Boolean;
+    function AsText(const Name: string): string;
+    function AsInteger(const Name: string): Int64;
+    function AsNumber(const Name: string): Double;
+    function AsBoolean(const Name: string): Boolean;
+    function AsDate(const Name: string): TDateTime;
+    { nil: não veio. }
+    function AsList(const Name: string): TJSONArray;
+    function AsObject(const Name: string): TJSONObject;
+    function AsFiles(const Name: string): TApiFiles;
+    function AsFile(const Name: string): TApiFile;
+    { Um opcional (Null: não veio). }
+    function Optional(const Name: string): Variant;
+    function OptionalDate(const Name: string): Variant;
+  end;
+
+  { As funções da API. Rodam em várias threads ao mesmo tempo. }
+  TApiRouteFunc = function(Values: TApiValues; Ctx: TApiContext): TApiResponse;
+  TApiSocketFunc = procedure(Values: TApiValues; Socket: TApiSocket; Ctx: TApiContext);
+  TApiMessageFunc = procedure(Values: TApiValues; Msg: TApiMessage; Socket: TApiSocket; Ctx: TApiContext);
+  TApiAuthFunc = function(Credentials: TApiCredentials; Ctx: TApiContext): TApiUser;
+  TApiTaskFunc = procedure(Ctx: TApiContext);
+  TApiTableFunc = procedure(Change: TApiChange; Ctx: TApiContext);
+
   TAylis = class
   private
+    { As rotas de uma API (o OnApi...). }
+    FApi: TObject;
     FHandlers: TStringList;
     { As instâncias dos forms (TAylisForm), pelo id do form na tela. }
     FForms: TList;
     FQueued: TObjectQueue;
+    { As respostas de um Call de fora que chegaram durante um de dentro. }
+    FAnswers: TObjectList;
     FLastResult: TJSONData;
     { A resposta do evento-pergunta que roda agora (nil fora de um), e quantos rodam um dentro
       do outro (um evento-pergunta roda mesmo durante um Call). }
@@ -181,6 +468,8 @@ type
     FOwner: TThreadID;
     { Já mandou o hello (a primeira mensagem, com a versão do protocolo). }
     FGreeted: Boolean;
+    procedure CloseApi;
+    procedure OnApi(const Name: string; Kind: Integer; Func: Pointer);
     procedure Greet;
     function MakeMessage(const Cmd: string; Fields: TJSONObject): TJSONObject;
     procedure RunPosted;
@@ -212,6 +501,10 @@ type
     procedure ProfileEnd;
     { Envia um comando e espera o resultado. Só da thread dos handlers. }
     function Call(const Cmd: string; Fields: TJSONObject = nil): TJSONData;
+    { Chama uma rota pelo HttpClient Http e espera a resposta, com os eventos rodando (o cliente
+      gerado de uma API usa: veja TApiBase). Uma recusa levanta EApiFault. O resultado é do
+      TAylis: use antes da próxima chamada. }
+    function ApiCall(Http: TAylisComponent; const Method, Path: string; Parts: TJSONObject): TJSONObject;
     { Roda Job na thread dos handlers, de qualquer thread: a
       tela devolve um eco que acorda o Loop, e Job roda na vez dele, entre os eventos. }
     procedure Post(Job: TAylisProc); overload;
@@ -225,6 +518,27 @@ type
     procedure Reply(const Name, Value: string); overload;
     { Handler pelo nome usado no layout ('frmClientes.nome': só daquele form). }
     procedure OnEvent(const Name: string; Handler: TAylisHandler);
+    { Registra a função de uma rota da API pelo nome do cadastro ('dmClientes.obter'). Roda em várias
+      threads ao mesmo tempo. O código gerado chama. }
+    procedure OnApiRoute(const Name: string; Func: TApiRouteFunc);
+    { Quem abre ou fecha uma rota WebSocket ou de eventos. }
+    procedure OnApiSocket(const Name: string; Func: TApiSocketFunc);
+    { Quem recebe as mensagens de uma rota WebSocket. }
+    procedure OnApiMessage(const Name: string; Func: TApiMessageFunc);
+    { Quem confere as credenciais (o auth_handler). }
+    procedure OnApiAuth(const Name: string; Func: TApiAuthFunc);
+    { Uma tarefa agendada (ApiTask). }
+    procedure OnApiTask(const Name: string; Func: TApiTaskFunc);
+    { Quem confere cada registro de um ApiTable antes de gravar. }
+    procedure OnApiTable(const Name: string; Func: TApiTableFunc);
+    { De um evento: manda a quem está ligado num grupo da API (nas rotas, o Ctx.Sockets). Value
+      passa a ser do cliente. }
+    procedure ApiSend(const Group: string; const Text: string); overload;
+    procedure ApiSend(const Group: string; Value: TJSONData; const Event: string = ''); overload;
+    { Como o ApiSend, a todas as conexões de um usuário. }
+    procedure ApiSendUser(const UserId: string; const Text: string);
+    { De um evento: limpa as respostas guardadas com este nome (nas rotas, o Ctx.ClearCache). }
+    procedure ApiClearCache(const Name: string);
     { Cria o form na tela e devolve a instância dele; Another: mais uma janela do mesmo form, mesmo que ele já exista. }
     function CreateForm(const Form: string; Another: Boolean = False): TAylisForm; overload;
     { O mesmo pela classe do form (`Aylis.CreateForm(TFrmProgresso)`): sem o nome em texto
@@ -354,6 +668,9 @@ type
     class procedure Serve(SessionClass: TAylisSessionClass);
   end;
 
+{ O JSON de um valor opcional de um pedido da API (o Null vira null; uma data, 2026-02-28). }
+function ApiJson(const Value: Variant): TJSONData;
+
 { Escreve no console do aylis-host (o stdout é do protocolo). }
 procedure AylisLog(const Text: string);
 
@@ -423,6 +740,111 @@ type
     property Changes[Index: Integer]: TJSONObject read GetChange; default;
     property Results: TJSONArray read FResults;
   end;
+
+type
+  { Um campo que a API recusou, com o motivo. }
+  TApiFieldFault = record
+    Field, Message: string;
+  end;
+
+  { Por que um pedido a uma API não deu certo. O Message já serve para o usuário. }
+  EApiFault = class(EAylis)
+  public
+    { O status da resposta; 0: a API não respondeu (a rede, o endereço, o prazo). }
+    Status: Integer;
+    Fields: array of TApiFieldFault;
+    { O corpo da resposta, como veio. }
+    Body: string;
+    constructor CreateFrom(Fault: TJSONObject);
+    { Falta entrar, ou o token venceu. }
+    function IsUnauthorized: Boolean;
+    { A API não respondeu. }
+    function IsOffline: Boolean;
+  end;
+
+  { A resposta de uma rota como veio: o status, os cabeçalhos (nome=valor, em minúsculas) e os
+    bytes. }
+  TApiReply = record
+    Status: Integer;
+    Headers: array of string;
+    Body: TBytes;
+    function Text: string;
+    function Header(const Name: string): string;
+  end;
+
+  { Um arquivo para o campo de um formulário de uma API: os bytes (ApiUploadBytes) ou um do disco
+    (ApiUploadFile). }
+  TApiUpload = record
+    { O nome que a API recebe. }
+    Name: string;
+    { O Content-Type; vazio: o da extensão do nome. }
+    ContentType: string;
+    Body: TBytes;
+    { Um arquivo do computador da tela, lido por ela. }
+    Path: string;
+  end;
+  TApiUploads = array of TApiUpload;
+
+  TApiStrings = array of string;
+  TApiInts = array of Int64;
+  TApiFloats = array of Double;
+  TApiBools = array of Boolean;
+
+  { A base do cliente gerado de uma API (src/clients). Os pedidos vão pelo HttpClient do form, com o
+    BaseUrl, os limites e a credencial dele. }
+  TApiBase = record
+    Http: TAylisComponent;
+    KeyHeader: string;
+    procedure Credential(const Header, Value: string);
+    procedure PasswordCredential(const User, Password: string);
+    { Manda o token em todos os pedidos deste HttpClient. }
+    procedure SignIn(const Token: string);
+    { Esquece a credencial. }
+    procedure SignOut;
+    { O resultado é de quem chama (libere). }
+    function CallJson(const Method, Path: string; Parts: TJSONObject): TJSONData;
+    procedure CallDone(const Method, Path: string; Parts: TJSONObject);
+    function CallRaw(const Method, Path: string; Parts: TJSONObject): TApiReply;
+    function CallSave(const Method, Path, FileName: string; Parts: TJSONObject): string;
+    procedure OpenSocket(Socket: TAylisComponent; const Path: string; Parts: TJSONObject);
+    procedure OpenEvents(Events: TAylisComponent; const Path: string; Parts: TJSONObject);
+  end;
+
+{ A leitura e a escrita dos valores de uma API: um campo que falta ou que veio null fica com o
+  valor vazio; num opcional (Variant), Null. Um Variant sem valor não vai no pedido. }
+function ApiFind(Data: TJSONData; const Name: string): TJSONData;
+function ApiText(Data: TJSONData): string;
+function ApiInt(Data: TJSONData): Int64;
+function ApiFloat(Data: TJSONData): Double;
+function ApiBool(Data: TJSONData): Boolean;
+function ApiAny(Data: TJSONData): string;
+function ApiValue(Data: TJSONData): Variant;
+function ApiStrings(Data: TJSONData): TApiStrings;
+function ApiInts(Data: TJSONData): TApiInts;
+function ApiFloats(Data: TJSONData): TApiFloats;
+function ApiBools(Data: TJSONData): TApiBools;
+function ApiJson(const Value: string): TJSONData; overload;
+function ApiJson(Value: Int64): TJSONData; overload;
+function ApiJson(Value: Double): TJSONData; overload;
+function ApiJson(Value: Boolean): TJSONData; overload;
+function ApiJson(const Value: TApiStrings): TJSONData; overload;
+function ApiJson(const Value: TApiInts): TJSONData; overload;
+function ApiJson(const Value: TApiFloats): TJSONData; overload;
+function ApiJson(const Value: TApiBools): TJSONData; overload;
+function ApiOptional(const Value: Variant): TJSONData;
+function ApiDate(Value: TDateTime): TJSONData;
+{ Um JSON livre, escrito num texto (vazio: null). }
+function ApiParse(const Text: string): TJSONData;
+function ApiBytes(const Body: TBytes): TJSONData;
+{ Um arquivo do computador da tela, lido por ela. É o que serve para um arquivo grande: os bytes não
+  passam pela ligação entre a tela e o código. }
+function ApiUploadFile(const FileName: string): TApiUpload;
+function ApiUploadBytes(const Name: string; const Body: TBytes): TApiUpload;
+{ Um arquivo sem nome nem caminho não vai no pedido. }
+function ApiUploadJson(const Value: TApiUpload): TJSONData;
+function ApiUploadsJson(const Value: TApiUploads): TJSONData;
+{ Acrescenta um valor; um null não entra. }
+procedure ApiPut(Into: TJSONObject; const Name: string; Value: TJSONData);
 
 const
   { O delta de exemplo dos selftests dos clientes (o mesmo em todas as linguagens). }
@@ -1913,6 +2335,7 @@ begin
   FHandlers.OwnsObjects := True;
   FHandlers.Sorted := True;
   FQueued := TObjectQueue.Create;
+  FAnswers := TObjectList.Create(True);
   FFreed := TList.Create;
   FWriteLock := TCriticalSection.Create;
   FPostLock := TCriticalSection.Create;
@@ -1924,9 +2347,11 @@ destructor TAylis.Destroy;
 var
   I: Integer;
 begin
+  CloseApi;
   while FQueued.Count > 0 do
     FQueued.Pop.Free;
   FQueued.Free;
+  FAnswers.Free;
   FFreed.Free;
   for I := 0 to FPosted.Count - 1 do
     TObject(FPosted[I]).Free;
@@ -2027,15 +2452,16 @@ begin
   until False;
 end;
 
-function TAylis.ReadMessage: TJSONObject;
+{ A próxima mensagem da entrada (nil: acabou). }
+function ReadLineOf(var F: Text): TJSONObject;
 var
   Line: string;
   Data: TJSONData;
 begin
   Result := nil;
-  while not EOF(Input) do
+  while not EOF(F) do
   begin
-    ReadLn(Input, Line);
+    ReadLn(F, Line);
     if Trim(Line) = '' then
       Continue;
     Data := GetJSON(Line);
@@ -2043,6 +2469,1212 @@ begin
       Exit(TJSONObject(Data));
     Data.Free;
   end;
+end;
+
+{ ----- As rotas de uma API (ApiServer) ----- }
+
+type
+  TApiKind = (akRoute, akSocket, akMessage, akAuth, akTask, akTable);
+
+  TApiHandler = class
+    Kind: TApiKind;
+    Func: Pointer;
+  end;
+
+  { Os pedidos da API: cada um numa thread, sem passar pela fila dos eventos. Não é liberado: uma
+    função ainda pode estar rodando quando o programa sai. }
+  TApiCalls = class
+  public
+    Owner: TAylis;
+    Lock, Writing: TCriticalSection;
+    Contexts: TFPList;
+    Handlers: TStringList;
+    Closed: Boolean;
+    { As outras mensagens da tela, para o Loop. }
+    Inbox: TObjectQueue;
+    Ended: Boolean;
+    Signal: TEventObject;
+    constructor Create(AOwner: TAylis);
+    procedure Write(Msg: TJSONObject);
+    { True: a mensagem era da API (e já não é de quem chamou). }
+    function Receive(Msg: TJSONObject): Boolean;
+    procedure Run(Ctx: TApiContext; Msg: TJSONObject);
+    procedure Close;
+    function Next: TJSONObject;
+  end;
+
+  { A thread que lê a entrada: entrega os pedidos e deixa o resto para o Loop, para um evento
+    demorado não segurar a API. }
+  TApiReader = class(TThread)
+  private
+    FCalls: TApiCalls;
+    FInput: ^Text;
+  protected
+    procedure Execute; override;
+  public
+    constructor Create(ACalls: TApiCalls; var AInput: Text);
+  end;
+
+  TApiThread = class(TThread)
+  private
+    FCalls: TApiCalls;
+    FCtx: TApiContext;
+    FMsg: TJSONObject;
+  protected
+    procedure Execute; override;
+  public
+    constructor Create(ACalls: TApiCalls; ACtx: TApiContext; AMsg: TJSONObject);
+  end;
+
+threadvar
+  { O pedido que esta thread atende. }
+  ApiCurrent: TApiContext;
+
+procedure ApiKeep(Item: TObject);
+begin
+  if ApiCurrent <> nil then
+    ApiCurrent.Keep(Item);
+end;
+
+function ApiObject(Value: TJSONObject; const Name: string): TJSONObject;
+begin
+  Result := nil;
+  if (Value <> nil) and (Value.Find(Name) is TJSONObject) then
+    Result := TJSONObject(Value.Find(Name));
+end;
+
+function ApiClone(Value: TJSONObject; const Name: string): TJSONObject;
+begin
+  Result := ApiObject(Value, Name);
+  if Result = nil then
+    Result := TJSONObject.Create
+  else
+    Result := TJSONObject(Result.Clone);
+end;
+
+function ApiString(Value: TJSONObject; const Name: string): string;
+var
+  Found: TJSONData;
+begin
+  Result := '';
+  if Value = nil then
+    Exit;
+  Found := Value.Find(Name);
+  if (Found <> nil) and not Found.IsNull then
+    Result := Found.AsString;
+end;
+
+function ApiJson(const Value: Variant): TJSONData;
+begin
+  case VarType(Value) and varTypeMask of
+    varEmpty, varNull: Result := TJSONNull.Create;
+    varBoolean: Result := TJSONBoolean.Create(Value);
+    varSmallint, varInteger, varShortInt, varByte, varWord, varLongWord, varInt64, varQWord: Result := TJSONInt64Number.Create(Value);
+    varSingle, varDouble, varCurrency: Result := TJSONFloatNumber.Create(Value);
+    varDate: Result := TJSONString.Create(FormatDateTime('yyyy-mm-dd', Value));
+  else
+    Result := TJSONString.Create(string(Value));
+  end;
+end;
+
+constructor EApiError.Create(AStatus: Integer; const AMessage: string; const ADetail: string);
+begin
+  inherited Create(AMessage);
+  Status := AStatus;
+  Detail := ADetail;
+  Fields := TJSONArray.Create;
+  RetryAfter := -1;
+end;
+
+constructor EApiError.BadRequest(const AMessage: string);
+begin
+  Create(400, AMessage);
+end;
+
+constructor EApiError.Invalid(const Field, AMessage: string);
+begin
+  Create(400, AMessage);
+  Fields.Add(TJSONArray.Create([Field, AMessage]));
+end;
+
+constructor EApiError.Unauthorized;
+begin
+  Create(401, 'Não autorizado');
+end;
+
+constructor EApiError.Forbidden;
+begin
+  Create(403, 'Sem permissão');
+end;
+
+constructor EApiError.NotFound(const What: string);
+begin
+  Create(404, What + ' não encontrado');
+end;
+
+constructor EApiError.Conflict(const AMessage: string);
+begin
+  Create(409, AMessage);
+end;
+
+constructor EApiError.NotImplemented;
+begin
+  Create(501, 'Rota ainda não implementada');
+end;
+
+constructor EApiError.FromJson(Value: TJSONObject);
+begin
+  Create(Value.Get('status', 500), ApiString(Value, 'message'), ApiString(Value, 'detail'));
+  if Value.Find('fields') is TJSONArray then
+  begin
+    Fields.Free;
+    Fields := TJSONArray(Value.Find('fields').Clone);
+  end;
+  if (Value.Find('retry_after') <> nil) and not Value.Find('retry_after').IsNull then
+    RetryAfter := Value.Find('retry_after').AsInt64;
+end;
+
+destructor EApiError.Destroy;
+begin
+  Fields.Free;
+  inherited Destroy;
+end;
+
+function EApiError.ToJson: TJSONObject;
+begin
+  Result := TJSONObject.Create(['status', Status, 'message', Message, 'fields', Fields.Clone, 'detail', Detail]);
+  if RetryAfter >= 0 then
+    Result.Add('retry_after', RetryAfter)
+  else
+    Result.Add('retry_after', TJSONNull.Create);
+end;
+
+constructor TApiResponse.Create;
+begin
+  inherited Create;
+  FBody := TJSONObject.Create;
+  FHeaders := TJSONObject.Create;
+  ApiKeep(Self);
+end;
+
+constructor TApiResponse.Json(Value: TJSONData);
+begin
+  Create;
+  if Value = nil then
+    Value := TJSONNull.Create;
+  FValue := Value;
+  // Pode já ser do Ctx (as linhas do banco, os tokens): guardar duas vezes não libera duas.
+  ApiKeep(Value);
+end;
+
+constructor TApiResponse.Created(Value: TJSONData);
+begin
+  Json(Value);
+  WithStatus(201);
+end;
+
+constructor TApiResponse.Text(const AText: string);
+begin
+  Create;
+  FBody.Add('text', AText);
+end;
+
+constructor TApiResponse.Bytes(const ContentType: string; const Body: RawByteString);
+begin
+  Create;
+  FBody.Add('base64', EncodeStringBase64(Body));
+  FBody.Add('content_type', ContentType);
+end;
+
+constructor TApiResponse.SendFile(const Path: string; const ContentType: string);
+begin
+  Create;
+  FBody.Add('file', Path);
+  FBody.Add('content_type', ContentType);
+end;
+
+constructor TApiResponse.NoContent;
+begin
+  Create;
+end;
+
+destructor TApiResponse.Destroy;
+begin
+  FBody.Free;
+  FHeaders.Free;
+  inherited Destroy;
+end;
+
+function TApiResponse.WithStatus(Status: Integer): TApiResponse;
+begin
+  FBody.Integers['status'] := Status;
+  Result := Self;
+end;
+
+function TApiResponse.WithHeader(const Name, Value: string): TApiResponse;
+begin
+  FHeaders.Strings[Name] := Value;
+  Result := Self;
+end;
+
+function TApiResponse.WithDownload(const Name: string): TApiResponse;
+begin
+  FBody.Strings['download'] := Name;
+  Result := Self;
+end;
+
+function TApiResponse.ToJson: TJSONObject;
+begin
+  Result := TJSONObject(FBody.Clone);
+  Result.Add('headers', FHeaders.Clone);
+  if FValue <> nil then
+    Result.Add('json', FValue.Clone);
+end;
+
+constructor TApiUser.Create(const AId: string; const APermissions: array of string; AClaims: TJSONObject);
+var
+  P: string;
+begin
+  inherited Create;
+  Id := AId;
+  Permissions := TStringList.Create;
+  for P in APermissions do
+    Permissions.Add(P);
+  Claims := AClaims;
+  if Claims = nil then
+    Claims := TJSONObject.Create;
+  ApiKeep(Self);
+end;
+
+constructor TApiUser.FromJson(Value: TJSONObject);
+var
+  I: Integer;
+  List: TJSONData;
+begin
+  Create(ApiString(Value, 'id'), [], ApiClone(Value, 'claims'));
+  List := Value.Find('permissions');
+  if List is TJSONArray then
+    for I := 0 to List.Count - 1 do
+      Permissions.Add(List.Items[I].AsString);
+end;
+
+destructor TApiUser.Destroy;
+begin
+  Permissions.Free;
+  Claims.Free;
+  inherited Destroy;
+end;
+
+function TApiUser.Can(const Permission: string): Boolean;
+begin
+  Result := Permissions.IndexOf(Permission) >= 0;
+end;
+
+function TApiUser.ToJson: TJSONObject;
+var
+  List: TJSONArray;
+  P: string;
+begin
+  List := TJSONArray.Create;
+  for P in Permissions do
+    List.Add(P);
+  Result := TJSONObject.Create(['id', Id, 'permissions', List, 'claims', Claims.Clone]);
+end;
+
+constructor TApiMessage.Create(const AText: string; const AEvent: string; const AId: string);
+begin
+  inherited Create;
+  Data := AText;
+  Event := AEvent;
+  Id := AId;
+  ApiKeep(Self);
+end;
+
+constructor TApiMessage.Json(Value: TJSONData; const AEvent: string; const AId: string);
+begin
+  Create(Value.AsJSON, AEvent, AId);
+  Value.Free;
+end;
+
+constructor TApiMessage.Bytes(const AData: RawByteString);
+begin
+  Create('');
+  Data := AData;
+  Binary := True;
+end;
+
+function TApiMessage.Read: TJSONObject;
+var
+  Value: TJSONData;
+begin
+  Value := nil;
+  try
+    Value := GetJSON(Data);
+  except
+    on E: Exception do
+      Value := nil;
+  end;
+  if Value is TJSONObject then
+  begin
+    ApiKeep(Value);
+    Exit(TJSONObject(Value));
+  end;
+  Value.Free;
+  raise EApiError.BadRequest('A mensagem não está no formato esperado');
+end;
+
+function TApiMessage.ToJson: TJSONObject;
+begin
+  Result := TJSONObject.Create(['event', Event, 'id', Id]);
+  if Binary then
+    Result.Add('base64', EncodeStringBase64(Data))
+  else
+    Result.Add('text', string(Data));
+end;
+
+function TApiSockets.Ask(Fields: TJSONObject): Integer;
+begin
+  Fields.Add(FBy, FWho);
+  Result := FCtx.Ask('sockets', Fields).AsInteger;
+end;
+
+function TApiSockets.Send(Msg: TApiMessage): Integer;
+begin
+  Result := Ask(TJSONObject.Create(['message', Msg.ToJson]));
+end;
+
+function TApiSockets.Send(const Text: string): Integer;
+begin
+  Result := Send(TApiMessage.Create(Text));
+end;
+
+function TApiSockets.Count: Integer;
+begin
+  Result := Ask(TJSONObject.Create);
+end;
+
+procedure TApiSockets.Close;
+begin
+  FCtx.Ask('sockets', TJSONObject.Create([FBy, FWho, 'close', True]));
+end;
+
+constructor TApiSocket.Create(ACtx: TApiContext; Value: TJSONObject);
+var
+  I: Integer;
+  List: TJSONData;
+begin
+  inherited Create;
+  FCtx := ACtx;
+  Id := ApiString(Value, 'id');
+  Groups := TStringList.Create;
+  List := Value.Find('groups');
+  if List is TJSONArray then
+    for I := 0 to List.Count - 1 do
+      Groups.Add(List.Items[I].AsString);
+  FCtx.Keep(Self);
+end;
+
+destructor TApiSocket.Destroy;
+begin
+  Groups.Free;
+  inherited Destroy;
+end;
+
+procedure TApiSocket.Send(Msg: TApiMessage);
+begin
+  FCtx.Tell('api_tell', 'send', TJSONObject.Create(['message', Msg.ToJson]));
+end;
+
+procedure TApiSocket.Send(const Text: string);
+begin
+  Send(TApiMessage.Create(Text));
+end;
+
+procedure TApiSocket.Join(const Group: string);
+begin
+  FCtx.Tell('api_tell', 'join', TJSONObject.Create(['group', Group]));
+end;
+
+procedure TApiSocket.Leave(const Group: string);
+begin
+  FCtx.Tell('api_tell', 'leave', TJSONObject.Create(['group', Group]));
+end;
+
+procedure TApiSocket.Close;
+begin
+  FCtx.Tell('api_tell', 'close', nil);
+end;
+
+function TApiFile.Bytes: RawByteString;
+begin
+  Result := FCtx.Pieces('file', TJSONObject.Create(['name', FField, 'index', FIndex]));
+end;
+
+procedure TApiFile.Save(const Path: string);
+begin
+  FCtx.Ask('save_file', TJSONObject.Create(['name', FField, 'index', FIndex, 'path', Path]));
+end;
+
+function TApiDb.Ask(const Op, SQL: string; Params: TJSONObject): TJSONData;
+begin
+  if Params = nil then
+    Params := TJSONObject.Create;
+  Result := FCtx.Ask(Op, TJSONObject.Create(['db', FName, 'sql', SQL, 'params', Params]));
+end;
+
+function TApiDb.Query(const SQL: string; Params: TJSONObject): TJSONArray;
+var
+  Found: TJSONObject;
+  Columns, Rows: TJSONArray;
+  One: TJSONObject;
+  I, J: Integer;
+begin
+  Found := TJSONObject(Ask('query', SQL, Params));
+  Columns := Found.Arrays['columns'];
+  Rows := Found.Arrays['rows'];
+  Result := TJSONArray.Create;
+  FCtx.Keep(Result);
+  for I := 0 to Rows.Count - 1 do
+  begin
+    One := TJSONObject.Create;
+    for J := 0 to Columns.Count - 1 do
+      One.Add(Columns.Strings[J], Rows.Arrays[I].Items[J].Clone);
+    Result.Add(One);
+  end;
+end;
+
+function TApiDb.First(const SQL: string; Params: TJSONObject): TJSONObject;
+var
+  Rows: TJSONArray;
+begin
+  Rows := Query(SQL, Params);
+  if Rows.Count = 0 then
+    Exit(nil);
+  Result := Rows.Objects[0];
+end;
+
+function TApiDb.Value(const SQL: string; Params: TJSONObject): TJSONData;
+var
+  Rows: TJSONArray;
+begin
+  Rows := TJSONObject(Ask('query', SQL, Params)).Arrays['rows'];
+  if Rows.Count = 0 then
+    Exit(nil);
+  Result := Rows.Arrays[0].Items[0];
+end;
+
+function TApiDb.Execute(const SQL: string; Params: TJSONObject): Int64;
+begin
+  Result := Ask('execute', SQL, Params).AsInt64;
+end;
+
+procedure TApiDb.StartTransaction;
+begin
+  FCtx.Ask('begin', TJSONObject.Create(['db', FName]));
+end;
+
+procedure TApiDb.Commit;
+begin
+  FCtx.Ask('commit');
+end;
+
+procedure TApiDb.Rollback;
+begin
+  FCtx.Ask('rollback');
+end;
+
+constructor TApiContext.Create(ACalls: TObject; ANumber: Int64; Value: TJSONObject);
+begin
+  inherited Create;
+  FCalls := ACalls;
+  FNumber := ANumber;
+  FOwned := TFPList.Create;
+  FAnswers := TObjectQueue.Create;
+  FLock := TCriticalSection.Create;
+  FAsking := TCriticalSection.Create;
+  FSignal := TEventObject.Create(nil, False, False, '');
+  Method := ApiString(Value, 'method');
+  Path := ApiString(Value, 'path');
+  Route := ApiString(Value, 'route');
+  Query := ApiString(Value, 'query');
+  Remote := ApiString(Value, 'remote');
+  RequestId := ApiString(Value, 'request_id');
+  Headers := ApiClone(Value, 'headers');
+  if ApiObject(Value, 'user') <> nil then
+  begin
+    User := TApiUser.FromJson(ApiObject(Value, 'user'));
+    Keep(User);
+  end;
+end;
+
+destructor TApiContext.Destroy;
+var
+  I: Integer;
+begin
+  for I := FOwned.Count - 1 downto 0 do
+    TObject(FOwned[I]).Free;
+  FOwned.Free;
+  while FAnswers.Count > 0 do
+    FAnswers.Pop.Free;
+  FAnswers.Free;
+  FSignal.Free;
+  FAsking.Free;
+  FLock.Free;
+  Headers.Free;
+  inherited Destroy;
+end;
+
+procedure TApiContext.Keep(Item: TObject);
+begin
+  if FOwned.IndexOf(Item) < 0 then
+    FOwned.Add(Item);
+end;
+
+function TApiContext.Header(const Name: string): string;
+begin
+  Result := ApiString(Headers, LowerCase(Name));
+end;
+
+procedure TApiContext.Tell(const Cmd, Op: string; Fields: TJSONObject);
+begin
+  if Fields = nil then
+    Fields := TJSONObject.Create;
+  Fields.Add('cmd', Cmd);
+  Fields.Add('api', FNumber);
+  Fields.Add('op', Op);
+  TApiCalls(FCalls).Write(Fields);
+end;
+
+procedure TApiContext.Answer(Msg: TJSONObject);
+begin
+  FLock.Enter;
+  FAnswers.Push(Msg);
+  FLock.Leave;
+  FSignal.SetEvent;
+end;
+
+function TApiContext.Ask(const Op: string; Fields: TJSONObject): TJSONData;
+var
+  Msg: TJSONObject;
+begin
+  FAsking.Enter;
+  try
+    Tell('api_ask', Op, Fields);
+    repeat
+      FLock.Enter;
+      Msg := TJSONObject(FAnswers.Pop);
+      FLock.Leave;
+      if Msg = nil then
+        FSignal.WaitFor(INFINITE);
+    until Msg <> nil;
+  finally
+    FAsking.Leave;
+  end;
+  try
+    if ApiObject(Msg, 'error') <> nil then
+      raise EApiError.FromJson(ApiObject(Msg, 'error'));
+    if Msg.Find('result') = nil then
+      Result := TJSONNull.Create
+    else
+      Result := Msg.Extract('result');
+  finally
+    Msg.Free;
+  end;
+  Keep(Result);
+end;
+
+function TApiContext.Pieces(const Op: string; Fields: TJSONObject): RawByteString;
+var
+  Piece: TJSONObject;
+  Part: RawByteString;
+  Offset: Int64;
+begin
+  Result := '';
+  Offset := 0;
+  try
+    repeat
+      Fields.Int64s['offset'] := Offset;
+      Piece := TJSONObject(Ask(Op, TJSONObject(Fields.Clone)));
+      Part := DecodeStringBase64(ApiString(Piece, 'base64'));
+      Result := Result + Part;
+      Inc(Offset, Length(Part));
+    until not Piece.Get('more', False);
+  finally
+    Fields.Free;
+  end;
+end;
+
+function TApiContext.Body: RawByteString;
+begin
+  Result := Pieces('body', TJSONObject.Create);
+end;
+
+function TApiContext.Read: RawByteString;
+begin
+  Result := DecodeStringBase64(ApiString(TJSONObject(Ask('read')), 'base64'));
+end;
+
+function TApiContext.SaveBody(const FileName: string): Int64;
+begin
+  Result := Ask('save_body', TJSONObject.Create(['path', FileName])).AsInt64;
+end;
+
+function TApiContext.Db(const Name: string): TApiDb;
+begin
+  Result := TApiDb.Create;
+  Result.FCtx := Self;
+  Result.FName := Name;
+  Keep(Result);
+end;
+
+function TApiContext.IssueToken(AUser: TApiUser): string;
+begin
+  Result := Ask('issue_token', TJSONObject.Create(['user', AUser.ToJson])).AsString;
+end;
+
+function TApiContext.OpenSession(AUser: TApiUser): TJSONData;
+begin
+  Result := Ask('open_session', TJSONObject.Create(['user', AUser.ToJson]));
+end;
+
+function TApiContext.RenewSession(const Token: string; Check: TApiCheck): TJSONData;
+var
+  Found: TApiUser;
+  Reply: TJSONObject;
+begin
+  Found := TApiUser.FromJson(ApiObject(TJSONObject(Ask('renew_session', TJSONObject.Create(['token', Token]))), 'check'));
+  try
+    Reply := TJSONObject.Create(['user', Check(Found, Self).ToJson]);
+  except
+    on E: EApiError do
+      Reply := TJSONObject.Create(['error', E.ToJson]);
+  end;
+  Result := Ask('checked', Reply);
+end;
+
+procedure TApiContext.CloseSession;
+begin
+  Ask('close_session');
+end;
+
+procedure TApiContext.Lock(const Name: string);
+begin
+  Ask('lock', TJSONObject.Create(['name', Name]));
+end;
+
+procedure TApiContext.ClearCache(const Name: string);
+begin
+  Ask('clear_cache', TJSONObject.Create(['name', Name]));
+end;
+
+function TApiContext.SocketsOf(const By, Who: string): TApiSockets;
+begin
+  Result := TApiSockets.Create;
+  Result.FCtx := Self;
+  Result.FBy := By;
+  Result.FWho := Who;
+  Keep(Result);
+end;
+
+function TApiContext.Sockets(const Group: string): TApiSockets;
+begin
+  Result := SocketsOf('group', Group);
+end;
+
+function TApiContext.UserSockets(const UserId: string): TApiSockets;
+begin
+  Result := SocketsOf('user', UserId);
+end;
+
+function TApiContext.HashPassword(const Password: string): string;
+begin
+  Result := Ask('hash_password', TJSONObject.Create(['password', Password])).AsString;
+end;
+
+function TApiContext.VerifyPassword(const Password, Stored: string): Boolean;
+var
+  Fields: TJSONObject;
+begin
+  Fields := TJSONObject.Create(['password', Password]);
+  if Stored = '' then
+    Fields.Add('hash', TJSONNull.Create)
+  else
+    Fields.Add('hash', Stored);
+  Result := Ask('verify_password', Fields).AsBoolean;
+end;
+
+constructor TApiChange.Create(Value: TJSONObject);
+begin
+  inherited Create;
+  Table := ApiString(Value, 'table');
+  Kind := ApiString(Value, 'kind');
+  Key := ApiClone(Value, 'key');
+  Before := ApiClone(Value, 'old');
+  After := ApiClone(Value, 'new');
+end;
+
+destructor TApiChange.Destroy;
+begin
+  Key.Free;
+  Before.Free;
+  After.Free;
+  inherited Destroy;
+end;
+
+function TApiChange.Value(const Column: string): TJSONData;
+begin
+  Result := After.Find(Column);
+  if Result = nil then
+    Result := Before.Find(Column);
+end;
+
+constructor TApiValues.Create(ACtx: TApiContext; AValues: TJSONObject);
+begin
+  inherited Create;
+  FCtx := ACtx;
+  Values := AValues;
+end;
+
+function TApiValues.Has(const Name: string): Boolean;
+begin
+  Result := (Values.Find(Name) <> nil) and not Values.Find(Name).IsNull;
+end;
+
+function TApiValues.AsText(const Name: string): string;
+begin
+  Result := ApiString(Values, Name);
+end;
+
+function TApiValues.AsInteger(const Name: string): Int64;
+begin
+  if Has(Name) then
+    Result := Values.Find(Name).AsInt64
+  else
+    Result := 0;
+end;
+
+function TApiValues.AsNumber(const Name: string): Double;
+begin
+  if Has(Name) then
+    Result := Values.Find(Name).AsFloat
+  else
+    Result := 0;
+end;
+
+function TApiValues.AsBoolean(const Name: string): Boolean;
+begin
+  Result := Has(Name) and Values.Find(Name).AsBoolean;
+end;
+
+function TApiValues.AsDate(const Name: string): TDateTime;
+var
+  S: string;
+begin
+  S := AsText(Name);
+  if S = '' then
+    Exit(0);
+  Result := EncodeDate(StrToInt(Copy(S, 1, 4)), StrToInt(Copy(S, 6, 2)), StrToInt(Copy(S, 9, 2)));
+end;
+
+function TApiValues.AsList(const Name: string): TJSONArray;
+begin
+  Result := nil;
+  if Values.Find(Name) is TJSONArray then
+    Result := TJSONArray(Values.Find(Name));
+end;
+
+function TApiValues.AsObject(const Name: string): TJSONObject;
+begin
+  Result := ApiObject(Values, Name);
+end;
+
+function TApiValues.AsFiles(const Name: string): TApiFiles;
+var
+  List: TJSONArray;
+  I: Integer;
+  F: TApiFile;
+begin
+  Result := nil;
+  List := AsList(Name);
+  if List = nil then
+    Exit;
+  SetLength(Result, List.Count);
+  for I := 0 to List.Count - 1 do
+  begin
+    F := TApiFile.Create;
+    F.FCtx := FCtx;
+    F.FField := Name;
+    F.FIndex := I;
+    F.Name := ApiString(List.Objects[I], 'name');
+    F.ContentType := ApiString(List.Objects[I], 'content_type');
+    F.Size := List.Objects[I].Get('size', Int64(0));
+    FCtx.Keep(F);
+    Result[I] := F;
+  end;
+end;
+
+function TApiValues.AsFile(const Name: string): TApiFile;
+var
+  Files: TApiFiles;
+begin
+  Files := AsFiles(Name);
+  if Length(Files) = 0 then
+    Result := nil
+  else
+    Result := Files[0];
+end;
+
+function TApiValues.Optional(const Name: string): Variant;
+begin
+  if Has(Name) then
+    Result := Values.Find(Name).Value
+  else
+    Result := Null;
+end;
+
+function TApiValues.OptionalDate(const Name: string): Variant;
+begin
+  if Has(Name) then
+    Result := AsDate(Name)
+  else
+    Result := Null;
+end;
+
+constructor TApiCalls.Create(AOwner: TAylis);
+begin
+  inherited Create;
+  Owner := AOwner;
+  Lock := TCriticalSection.Create;
+  Writing := TCriticalSection.Create;
+  Contexts := TFPList.Create;
+  Handlers := TStringList.Create;
+  Handlers.CaseSensitive := True;
+  Inbox := TObjectQueue.Create;
+  Signal := TEventObject.Create(nil, False, False, '');
+end;
+
+procedure TApiCalls.Write(Msg: TJSONObject);
+begin
+  Writing.Enter;
+  try
+    if Closed then
+      Msg.Free
+    else
+      Owner.WriteMessage(Msg);
+  finally
+    Writing.Leave;
+  end;
+end;
+
+function TApiCalls.Receive(Msg: TJSONObject): Boolean;
+var
+  Kind: string;
+  Number: Int64;
+  Ctx: TApiContext;
+  I: Integer;
+begin
+  Kind := Msg.Get('event', '');
+  Result := (Kind = 'api') or (Kind = 'api_answer');
+  if not Result then
+    Exit;
+  Number := Msg.Get('api', Int64(0));
+  if Kind = 'api' then
+  begin
+    Ctx := TApiContext.Create(Self, Number, ApiObject(Msg, 'context'));
+    Lock.Enter;
+    Contexts.Add(Ctx);
+    Lock.Leave;
+    TApiThread.Create(Self, Ctx, Msg);
+    Exit;
+  end;
+  Lock.Enter;
+  try
+    for I := 0 to Contexts.Count - 1 do
+      if TApiContext(Contexts[I]).FNumber = Number then
+      begin
+        TApiContext(Contexts[I]).Answer(Msg);
+        Exit;
+      end;
+  finally
+    Lock.Leave;
+  end;
+  Msg.Free;
+end;
+
+procedure TApiCalls.Run(Ctx: TApiContext; Msg: TJSONObject);
+var
+  Reply: TJSONObject;
+  Name: string;
+  Handler: TApiHandler;
+  Values: TApiValues;
+  Socket: TApiSocket;
+  Change: TApiChange;
+  Credentials: TApiCredentials;
+  Response: TApiResponse;
+  Received: TApiMessage;
+  Fields: TJSONObject;
+  User: TApiUser;
+  I: Integer;
+begin
+  Reply := nil;
+  Name := ApiString(Msg, 'handler');
+  try
+    Lock.Enter;
+    try
+      I := Handlers.IndexOf(Name);
+      if I < 0 then
+        Handler := nil
+      else
+        Handler := TApiHandler(Handlers.Objects[I]);
+    finally
+      Lock.Leave;
+    end;
+    if Handler = nil then
+      raise EApiError.Create(501, 'Rota ainda não implementada', 'a função ' + Name + ' não existe no código');
+    Values := TApiValues.Create(Ctx, ApiClone(Msg, 'request'));
+    Ctx.Keep(Values);
+    Ctx.Keep(Values.Values);
+    Socket := nil;
+    if Handler.Kind in [akSocket, akMessage] then
+      Socket := TApiSocket.Create(Ctx, ApiObject(Msg, 'socket'));
+    Reply := TJSONObject.Create;
+    case Handler.Kind of
+      akRoute:
+        begin
+          Response := TApiRouteFunc(Handler.Func)(Values, Ctx);
+          if Response = nil then
+            Response := TApiResponse.NoContent;
+          FreeAndNil(Reply);
+          Reply := Response.ToJson;
+        end;
+      akSocket: TApiSocketFunc(Handler.Func)(Values, Socket, Ctx);
+      akMessage:
+        begin
+          Fields := ApiObject(Msg, 'message');
+          if Fields.Find('text') <> nil then
+            Received := TApiMessage.Create(ApiString(Fields, 'text'))
+          else
+            Received := TApiMessage.Bytes(DecodeStringBase64(ApiString(Fields, 'base64')));
+          TApiMessageFunc(Handler.Func)(Values, Received, Socket, Ctx);
+        end;
+      akAuth:
+        begin
+          Fields := ApiObject(Msg, 'credentials');
+          Credentials := TApiCredentials.Create;
+          Ctx.Keep(Credentials);
+          Credentials.Kind := ApiString(Fields, 'kind');
+          if ApiObject(Fields, 'user') <> nil then
+            Credentials.User := TApiUser.FromJson(ApiObject(Fields, 'user'));
+          Credentials.Provider := ApiString(Fields, 'provider');
+          Credentials.Key := ApiString(Fields, 'key');
+          Credentials.Name := ApiString(Fields, 'name');
+          Credentials.Password := ApiString(Fields, 'password');
+          User := TApiAuthFunc(Handler.Func)(Credentials, Ctx);
+          if User = nil then
+            raise EApiError.Unauthorized;
+          Reply.Add('user', User.ToJson);
+        end;
+      akTask: TApiTaskFunc(Handler.Func)(Ctx);
+      akTable:
+        begin
+          Change := TApiChange.Create(ApiObject(Msg, 'change'));
+          Ctx.Keep(Change);
+          TApiTableFunc(Handler.Func)(Change, Ctx);
+          Reply.Add('new', Change.After.Clone);
+        end;
+    end;
+  except
+    on E: EApiError do
+    begin
+      Reply.Free;
+      Reply := TJSONObject.Create(['error', E.ToJson]);
+    end;
+    on E: Exception do
+    begin
+      Reply.Free;
+      Reply := TJSONObject.Create(['error', TJSONObject.Create(['status', 500, 'message', '', 'fields', TJSONArray.Create, 'detail', Name + ': ' + E.ClassName + ': ' + E.Message + LineEnding + BackTraceStrFunc(ExceptAddr)])]);
+    end;
+  end;
+  Lock.Enter;
+  Contexts.Remove(Ctx);
+  Lock.Leave;
+  Reply.Add('cmd', 'api_reply');
+  Reply.Add('api', Ctx.FNumber);
+  Write(Reply);
+end;
+
+procedure TApiCalls.Close;
+var
+  I: Integer;
+begin
+  Writing.Enter;
+  Closed := True;
+  Writing.Leave;
+  Lock.Enter;
+  // Quem espera uma resposta desiste.
+  for I := 0 to Contexts.Count - 1 do
+    TApiContext(Contexts[I]).Answer(TJSONObject.Create(['error', TJSONObject.Create(['status', 503, 'message', '', 'detail', 'o servidor fechou'])]));
+  Lock.Leave;
+end;
+
+function TApiCalls.Next: TJSONObject;
+var
+  Done: Boolean;
+begin
+  repeat
+    Lock.Enter;
+    Result := TJSONObject(Inbox.Pop);
+    Done := Ended;
+    Lock.Leave;
+    if (Result <> nil) or Done then
+      Exit;
+    Signal.WaitFor(INFINITE);
+  until False;
+end;
+
+constructor TApiReader.Create(ACalls: TApiCalls; var AInput: Text);
+begin
+  FCalls := ACalls;
+  // O Input é de cada thread no Free Pascal: este é o da thread principal, com o que ela já leu.
+  FInput := @AInput;
+  FreeOnTerminate := True;
+  inherited Create(False);
+end;
+
+procedure TApiReader.Execute;
+var
+  Msg: TJSONObject;
+begin
+  SetTextCodePage(StdErr, CP_UTF8);
+  repeat
+    try
+      Msg := ReadLineOf(FInput^);
+      if Msg = nil then
+        Break;
+      if FCalls.Receive(Msg) then
+        Continue;
+      FCalls.Lock.Enter;
+      FCalls.Inbox.Push(Msg);
+      FCalls.Lock.Leave;
+      FCalls.Signal.SetEvent;
+    except
+      on E: Exception do
+        AylisLog('erro lendo a tela: ' + E.Message);
+    end;
+  until False;
+  FCalls.Close;
+  FCalls.Lock.Enter;
+  FCalls.Ended := True;
+  FCalls.Lock.Leave;
+  FCalls.Signal.SetEvent;
+end;
+
+constructor TApiThread.Create(ACalls: TApiCalls; ACtx: TApiContext; AMsg: TJSONObject);
+begin
+  FCalls := ACalls;
+  FCtx := ACtx;
+  FMsg := AMsg;
+  FreeOnTerminate := True;
+  inherited Create(False);
+end;
+
+procedure TApiThread.Execute;
+begin
+  SetTextCodePage(StdErr, CP_UTF8);
+  ApiCurrent := FCtx;
+  try
+    FCalls.Run(FCtx, FMsg);
+  except
+    on E: Exception do
+      AylisLog('erro na API: ' + E.Message);
+  end;
+  ApiCurrent := nil;
+  FMsg.Free;
+  FCtx.Free;
+end;
+
+procedure TAylis.CloseApi;
+begin
+  if FApi <> nil then
+    TApiCalls(FApi).Close;
+end;
+
+procedure TAylis.OnApi(const Name: string; Kind: Integer; Func: Pointer);
+var
+  Calls: TApiCalls;
+  Handler: TApiHandler;
+begin
+  if FApi = nil then
+  begin
+    FApi := TApiCalls.Create(Self);
+    TApiReader.Create(TApiCalls(FApi), Input);
+  end;
+  Calls := TApiCalls(FApi);
+  Handler := TApiHandler.Create;
+  Handler.Kind := TApiKind(Kind);
+  Handler.Func := Func;
+  Calls.Lock.Enter;
+  Calls.Handlers.AddObject(Name, Handler);
+  Calls.Lock.Leave;
+end;
+
+procedure TAylis.OnApiRoute(const Name: string; Func: TApiRouteFunc);
+begin
+  OnApi(Name, Ord(akRoute), Pointer(Func));
+end;
+
+procedure TAylis.OnApiSocket(const Name: string; Func: TApiSocketFunc);
+begin
+  OnApi(Name, Ord(akSocket), Pointer(Func));
+end;
+
+procedure TAylis.OnApiMessage(const Name: string; Func: TApiMessageFunc);
+begin
+  OnApi(Name, Ord(akMessage), Pointer(Func));
+end;
+
+procedure TAylis.OnApiAuth(const Name: string; Func: TApiAuthFunc);
+begin
+  OnApi(Name, Ord(akAuth), Pointer(Func));
+end;
+
+procedure TAylis.OnApiTask(const Name: string; Func: TApiTaskFunc);
+begin
+  OnApi(Name, Ord(akTask), Pointer(Func));
+end;
+
+procedure TAylis.OnApiTable(const Name: string; Func: TApiTableFunc);
+begin
+  OnApi(Name, Ord(akTable), Pointer(Func));
+end;
+
+procedure TAylis.ApiSend(const Group: string; const Text: string);
+begin
+  Send('api_send', TJSONObject.Create(['group', Group, 'message', TJSONObject.Create(['text', Text])]));
+end;
+
+procedure TAylis.ApiSend(const Group: string; Value: TJSONData; const Event: string);
+begin
+  Send('api_send', TJSONObject.Create(['group', Group, 'message', TJSONObject.Create(['text', Value.AsJSON, 'event', Event])]));
+  Value.Free;
+end;
+
+procedure TAylis.ApiSendUser(const UserId: string; const Text: string);
+begin
+  Send('api_send', TJSONObject.Create(['user', UserId, 'message', TJSONObject.Create(['text', Text])]));
+end;
+
+procedure TAylis.ApiClearCache(const Name: string);
+begin
+  Send('api_clear_cache', TJSONObject.Create(['name', Name]));
+end;
+
+function TAylis.ReadMessage: TJSONObject;
+begin
+  if FApi <> nil then
+    Result := TApiCalls(FApi).Next
+  else
+    Result := ReadLineOf(Input);
 end;
 
 function TAylis.MakeMessage(const Cmd: string; Fields: TJSONObject): TJSONObject;
@@ -2091,6 +3723,7 @@ function TAylis.Call(const Cmd: string; Fields: TJSONObject): TJSONData;
 var
   Msg, Got: TJSONObject;
   Id: Integer;
+  I: Integer;
   IdData: TJSONData;
 begin
   // A resposta chega pela leitura da thread dos handlers: de outra thread, as duas leriam a
@@ -2109,7 +3742,15 @@ begin
   Msg.Add('id', Id);
   WriteMessage(Msg);
   repeat
-    Got := ReadMessage;
+    Got := nil;
+    for I := 0 to FAnswers.Count - 1 do
+      if TJSONObject(FAnswers[I]).Get('id', 0) = Id then
+      begin
+        Got := TJSONObject(FAnswers.Extract(FAnswers[I]));
+        Break;
+      end;
+    if Got = nil then
+      Got := ReadMessage;
     if Got = nil then
       raise EAylis.Create('a tela foi fechada');
     IdData := Got.Find('id');
@@ -2127,6 +3768,11 @@ begin
       finally
         Got.Free;
       end;
+    end;
+    if (IdData <> nil) and (IdData.JSONType = jtNumber) then
+    begin
+      FAnswers.Add(Got);
+      Continue;
     end;
     { Um evento-pergunta roda já, mesmo esperando: o Post do próprio backend dispara o
       before_post, e a tela espera a resposta dele antes de responder ao Post. Esperando um
@@ -2346,6 +3992,414 @@ begin
     if Msg.Find('seq') <> nil then
       Send('done', TJSONObject.Create(['seq', Msg.Find('seq').AsInt64]));
   end;
+end;
+
+function TAylis.ApiCall(Http: TAylisComponent; const Method, Path: string; Parts: TJSONObject): TJSONObject;
+const
+  { O maior corpo que o código recebe de uma API: a tela pode estar no navegador de qualquer um, e
+    não enche a memória do servidor. }
+  ApiReplyMax = 256 * 1024 * 1024;
+var
+  Got: TJSONData;
+  Body, Part: string;
+  More: Int64;
+begin
+  Parts.Add('target', Http.Id);
+  Parts.Add('method', Method);
+  Parts.Add('path', Path);
+  Got := WaitForData('api_call', Parts);
+  if not (Got is TJSONObject) then
+    raise EAylis.Create('api_call: resposta inesperada');
+  Result := TJSONObject(Got);
+  if Result.Find('fault') is TJSONObject then
+    raise EApiFault.CreateFrom(TJSONObject(Result.Find('fault')));
+  { Uma resposta grande vem em pedaços: a ponte não aceita uma mensagem enorme da tela. }
+  if Result.Find('more') = nil then
+    Exit;
+  Body := Result.Strings['body'];
+  More := Result.Int64s['more'];
+  while More >= 0 do
+  begin
+    Got := Call('api_part', TJSONObject.Create(['more', More]));
+    Part := TJSONObject(Got).Strings['body'];
+    Body := Body + Part;
+    More := TJSONObject(Got).Get('more', Int64(-1));
+    if (Part = '') or (Length(Body) > ApiReplyMax) then
+      raise EAylis.Create('a resposta da API é grande demais para o código: grave-a em disco (a função To)');
+  end;
+  Result.Strings['body'] := Body;
+end;
+
+constructor EApiFault.CreateFrom(Fault: TJSONObject);
+var
+  List: TJSONData;
+  I: Integer;
+begin
+  inherited Create(ApiText(Fault.Find('message')));
+  Status := ApiInt(Fault.Find('status'));
+  Body := ApiText(Fault.Find('body'));
+  List := Fault.Find('fields');
+  if List is TJSONArray then
+  begin
+    SetLength(Fields, List.Count);
+    for I := 0 to List.Count - 1 do
+    begin
+      Fields[I].Field := ApiText(ApiFind(List.Items[I], 'field'));
+      Fields[I].Message := ApiText(ApiFind(List.Items[I], 'message'));
+    end;
+  end;
+end;
+
+function EApiFault.IsUnauthorized: Boolean;
+begin
+  Result := Status = 401;
+end;
+
+function EApiFault.IsOffline: Boolean;
+begin
+  Result := Status = 0;
+end;
+
+function TApiReply.Text: string;
+begin
+  Result := '';
+  SetString(Result, PAnsiChar(Body), Length(Body));
+end;
+
+function TApiReply.Header(const Name: string): string;
+var
+  Line: string;
+begin
+  Result := '';
+  for Line in Headers do
+    if Pos(LowerCase(Name) + '=', Line) = 1 then
+      Exit(Copy(Line, Length(Name) + 2, MaxInt));
+end;
+
+procedure TApiBase.Credential(const Header, Value: string);
+var
+  Fields: TJSONObject;
+begin
+  Fields := TJSONObject.Create(['target', Http.Id, 'header', Header]);
+  if Value <> '' then
+    Fields.Add('value', Value);
+  Http.Aylis.Call('api_credential', Fields);
+end;
+
+procedure TApiBase.PasswordCredential(const User, Password: string);
+begin
+  Http.Aylis.Call('api_credential', TJSONObject.Create(['target', Http.Id, 'user', User, 'password', Password]));
+end;
+
+procedure TApiBase.SignIn(const Token: string);
+begin
+  Credential('Authorization', 'Bearer ' + Token);
+end;
+
+procedure TApiBase.SignOut;
+begin
+  Credential('Authorization', '');
+  if KeyHeader <> '' then
+    Credential(KeyHeader, '');
+end;
+
+function TApiBase.CallJson(const Method, Path: string; Parts: TJSONObject): TJSONData;
+begin
+  Result := GetJSON(ApiText(Http.Aylis.ApiCall(Http, Method, Path, Parts).Find('body')));
+end;
+
+procedure TApiBase.CallDone(const Method, Path: string; Parts: TJSONObject);
+begin
+  Http.Aylis.ApiCall(Http, Method, Path, Parts);
+end;
+
+function TApiBase.CallRaw(const Method, Path: string; Parts: TJSONObject): TApiReply;
+var
+  Got: TJSONObject;
+  Headers: TJSONData;
+  Bytes: string;
+  I: Integer;
+begin
+  Result := Default(TApiReply);
+  Parts.Add('bytes', True);
+  Got := Http.Aylis.ApiCall(Http, Method, Path, Parts);
+  Result.Status := ApiInt(Got.Find('status'));
+  Headers := Got.Find('headers');
+  if Headers is TJSONObject then
+  begin
+    SetLength(Result.Headers, Headers.Count);
+    for I := 0 to Headers.Count - 1 do
+      Result.Headers[I] := TJSONObject(Headers).Names[I] + '=' + ApiText(Headers.Items[I]);
+  end;
+  Bytes := DecodeStringBase64(ApiText(Got.Find('body')));
+  SetLength(Result.Body, Length(Bytes));
+  if Bytes <> '' then
+    Move(Bytes[1], Result.Body[0], Length(Bytes));
+end;
+
+function TApiBase.CallSave(const Method, Path, FileName: string; Parts: TJSONObject): string;
+begin
+  Parts.Add('save_to', FileName);
+  Result := ApiText(Http.Aylis.ApiCall(Http, Method, Path, Parts).Find('file'));
+end;
+
+procedure TApiBase.OpenSocket(Socket: TAylisComponent; const Path: string; Parts: TJSONObject);
+begin
+  Parts.Add('socket', Socket.Id);
+  Parts.Add('key_header', KeyHeader);
+  Http.Aylis.ApiCall(Http, 'GET', Path, Parts);
+end;
+
+procedure TApiBase.OpenEvents(Events: TAylisComponent; const Path: string; Parts: TJSONObject);
+begin
+  Parts.Add('events', Events.Id);
+  Http.Aylis.ApiCall(Http, 'GET', Path, Parts);
+end;
+
+function ApiFind(Data: TJSONData; const Name: string): TJSONData;
+begin
+  Result := nil;
+  if Data is TJSONObject then
+    Result := TJSONObject(Data).Find(Name);
+  if Result is TJSONNull then
+    Result := nil;
+end;
+
+function ApiText(Data: TJSONData): string;
+begin
+  if (Data = nil) or (Data is TJSONNull) then
+    Result := ''
+  else if Data.JSONType in [jtArray, jtObject] then
+    Result := Data.AsJSON
+  else
+    Result := Data.AsString;
+end;
+
+function ApiInt(Data: TJSONData): Int64;
+begin
+  if Data is TJSONNumber then
+    Result := Data.AsInt64
+  else
+    Result := 0;
+end;
+
+function ApiFloat(Data: TJSONData): Double;
+begin
+  if Data is TJSONNumber then
+    Result := Data.AsFloat
+  else
+    Result := 0;
+end;
+
+function ApiBool(Data: TJSONData): Boolean;
+begin
+  Result := (Data is TJSONBoolean) and Data.AsBoolean;
+end;
+
+function ApiAny(Data: TJSONData): string;
+begin
+  if Data = nil then
+    Result := ''
+  else
+    Result := Data.AsJSON;
+end;
+
+function ApiValue(Data: TJSONData): Variant;
+begin
+  if (Data = nil) or (Data.JSONType in [jtNull, jtArray, jtObject]) then
+    Result := Null
+  else
+    Result := Data.Value;
+end;
+
+function ApiStrings(Data: TJSONData): TApiStrings;
+var
+  I: Integer;
+begin
+  Result := nil;
+  if not (Data is TJSONArray) then
+    Exit;
+  SetLength(Result, Data.Count);
+  for I := 0 to Data.Count - 1 do
+    Result[I] := ApiText(Data.Items[I]);
+end;
+
+function ApiInts(Data: TJSONData): TApiInts;
+var
+  I: Integer;
+begin
+  Result := nil;
+  if not (Data is TJSONArray) then
+    Exit;
+  SetLength(Result, Data.Count);
+  for I := 0 to Data.Count - 1 do
+    Result[I] := ApiInt(Data.Items[I]);
+end;
+
+function ApiFloats(Data: TJSONData): TApiFloats;
+var
+  I: Integer;
+begin
+  Result := nil;
+  if not (Data is TJSONArray) then
+    Exit;
+  SetLength(Result, Data.Count);
+  for I := 0 to Data.Count - 1 do
+    Result[I] := ApiFloat(Data.Items[I]);
+end;
+
+function ApiBools(Data: TJSONData): TApiBools;
+var
+  I: Integer;
+begin
+  Result := nil;
+  if not (Data is TJSONArray) then
+    Exit;
+  SetLength(Result, Data.Count);
+  for I := 0 to Data.Count - 1 do
+    Result[I] := ApiBool(Data.Items[I]);
+end;
+
+function ApiJson(const Value: string): TJSONData;
+begin
+  Result := TJSONString.Create(Value);
+end;
+
+function ApiJson(Value: Int64): TJSONData;
+begin
+  Result := TJSONInt64Number.Create(Value);
+end;
+
+function ApiJson(Value: Double): TJSONData;
+begin
+  Result := TJSONFloatNumber.Create(Value);
+end;
+
+function ApiJson(Value: Boolean): TJSONData;
+begin
+  Result := TJSONBoolean.Create(Value);
+end;
+
+function ApiJson(const Value: TApiStrings): TJSONData;
+var
+  One: string;
+begin
+  Result := TJSONArray.Create;
+  for One in Value do
+    TJSONArray(Result).Add(One);
+end;
+
+function ApiJson(const Value: TApiInts): TJSONData;
+var
+  One: Int64;
+begin
+  Result := TJSONArray.Create;
+  for One in Value do
+    TJSONArray(Result).Add(One);
+end;
+
+function ApiJson(const Value: TApiFloats): TJSONData;
+var
+  One: Double;
+begin
+  Result := TJSONArray.Create;
+  for One in Value do
+    TJSONArray(Result).Add(One);
+end;
+
+function ApiJson(const Value: TApiBools): TJSONData;
+var
+  One: Boolean;
+begin
+  Result := TJSONArray.Create;
+  for One in Value do
+    TJSONArray(Result).Add(One);
+end;
+
+function ApiOptional(const Value: Variant): TJSONData;
+begin
+  if VarIsNull(Value) or VarIsEmpty(Value) then
+    Result := TJSONNull.Create
+  else if VarType(Value) = varDate then
+    Result := ApiDate(VarToDateTime(Value))
+  else if VarIsBool(Value) then
+    Result := TJSONBoolean.Create(Boolean(Value))
+  else if VarIsOrdinal(Value) then
+    Result := TJSONInt64Number.Create(Int64(Value))
+  else if VarIsFloat(Value) then
+    Result := TJSONFloatNumber.Create(Double(Value))
+  else
+    Result := TJSONString.Create(string(Value));
+end;
+
+function ApiDate(Value: TDateTime): TJSONData;
+begin
+  Result := TJSONString.Create(FormatDateTime('yyyy"-"mm"-"dd', Value));
+end;
+
+function ApiParse(const Text: string): TJSONData;
+begin
+  if Trim(Text) = '' then
+    Result := TJSONNull.Create
+  else
+    Result := GetJSON(Text);
+end;
+
+procedure ApiPut(Into: TJSONObject; const Name: string; Value: TJSONData);
+begin
+  if Value is TJSONNull then
+    Value.Free
+  else
+    Into.Add(Name, Value);
+end;
+
+function ApiBytes(const Body: TBytes): TJSONData;
+var
+  Bytes: string;
+begin
+  Bytes := '';
+  SetString(Bytes, PAnsiChar(Body), Length(Body));
+  Result := TJSONString.Create(EncodeStringBase64(Bytes));
+end;
+
+function ApiUploadFile(const FileName: string): TApiUpload;
+begin
+  Result := Default(TApiUpload);
+  Result.Path := FileName;
+end;
+
+function ApiUploadBytes(const Name: string; const Body: TBytes): TApiUpload;
+begin
+  Result := Default(TApiUpload);
+  Result.Name := Name;
+  Result.Body := Body;
+end;
+
+function ApiUploadJson(const Value: TApiUpload): TJSONData;
+var
+  Fields: TJSONObject;
+begin
+  if (Value.Path = '') and (Value.Name = '') then
+    Exit(TJSONNull.Create);
+  Fields := TJSONObject.Create;
+  Fields.Add('type', Value.ContentType);
+  if Value.Path <> '' then
+    Fields.Add('path', Value.Path)
+  else
+  begin
+    Fields.Add('name', Value.Name);
+    Fields.Add('body', ApiBytes(Value.Body));
+  end;
+  Result := Fields;
+end;
+
+function ApiUploadsJson(const Value: TApiUploads): TJSONData;
+var
+  One: TApiUpload;
+begin
+  Result := TJSONArray.Create;
+  for One in Value do
+    TJSONArray(Result).Add(ApiUploadJson(One));
 end;
 
 initialization

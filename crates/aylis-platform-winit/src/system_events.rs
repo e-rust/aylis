@@ -10,8 +10,9 @@
 //! | | Windows | Linux | macOS | web | Android/iOS |
 //! |---|---|---|---|---|---|
 //! | dormir/voltar | sim | não | não | não | (o ciclo do app) |
-//! | tema | sim | o portal (ao abrir) e o winit | o winit | sim | não |
-//! | movimento reduzido | sim | não | não | sim | não |
+//! | tema | sim | o portal (ao abrir) e o winit | o winit | sim | sim, por aviso |
+//! | movimento reduzido | sim | não | não | sim | só no iOS |
+//! | transparência reduzida | (na janela: `win32`) | não | não | não | só no iOS |
 //! | rede | sim, por aviso | não | não | não | não |
 //! | "não perturbe" | sim (ao ler) | não | não | não | não |
 //! | tempo sem uso | sim | não | não | não | não |
@@ -51,6 +52,11 @@ pub(crate) fn start(ui: &mut Ui) {
     if let Some(on) = reduced_motion() {
         ui.system_event(SystemEvent::ReducedMotion(on));
     }
+    #[cfg(target_os = "ios")]
+    {
+        ui.set_system_transparency(!crate::ios_system::reduced_transparency());
+        crate::ios_system::watch();
+    }
     if let Some(on) = do_not_disturb() {
         ui.system_event(SystemEvent::DoNotDisturb(on));
     }
@@ -69,6 +75,8 @@ pub(crate) fn deliver(ui: &mut Ui) {
         if let Some(on) = reduced_motion() {
             ui.system_event(SystemEvent::ReducedMotion(on));
         }
+        #[cfg(target_os = "ios")]
+        ui.set_system_transparency(!crate::ios_system::reduced_transparency());
         if let Some(on) = do_not_disturb() {
             ui.system_event(SystemEvent::DoNotDisturb(on));
         }
@@ -87,8 +95,16 @@ pub(crate) fn theme(theme: winit::window::Theme) {
     }));
 }
 
-/// O `WM_SETTINGCHANGE` (qualquer área: o tema, a animação, o modo de foco).
-#[cfg_attr(not(windows), allow(dead_code))]
+/// O sistema trocou entre o claro e o escuro com o app aberto (o Android e o iOS, de qualquer
+/// thread).
+#[cfg(mobile)]
+pub(crate) fn appearance_changed(appearance: Appearance) {
+    push(SystemEvent::Appearance(appearance));
+}
+
+/// O `WM_SETTINGCHANGE` (qualquer área: o tema, a animação, o modo de foco); no iOS, a
+/// acessibilidade e a volta ao app.
+#[cfg_attr(not(any(windows, target_os = "ios")), allow(dead_code))]
 pub(crate) fn settings_changed() {
     SETTINGS.store(true, std::sync::atomic::Ordering::Relaxed);
     wake();
@@ -238,14 +254,30 @@ pub(crate) fn reduced_motion() -> Option<bool> {
 }
 
 // ---------------------------------------------------------------------------
+// Celular: o Android pela `AylisActivity` (o `uiMode`), o iOS pelo UIKit.
+
+#[cfg(target_os = "android")]
+pub(crate) fn appearance() -> Option<Appearance> {
+    crate::android_device::appearance()
+}
+
+#[cfg(target_os = "ios")]
+pub(crate) use crate::ios_system::appearance;
+
+#[cfg(target_os = "ios")]
+pub(crate) fn reduced_motion() -> Option<bool> {
+    Some(crate::ios_system::reduced_motion())
+}
+
+// ---------------------------------------------------------------------------
 // O que cada sistema não informa.
 
-#[cfg(not(any(windows, web, all(target_os = "linux", not(target_os = "android")))))]
+#[cfg(target_os = "macos")]
 pub(crate) fn appearance() -> Option<Appearance> {
     None
 }
 
-#[cfg(not(any(windows, web)))]
+#[cfg(not(any(windows, web, target_os = "ios")))]
 pub(crate) fn reduced_motion() -> Option<bool> {
     None
 }

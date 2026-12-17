@@ -64,7 +64,9 @@ impl Floating {
     /// de título (uma página do site, como a documentação), como a janela maximizada no
     /// desktop.
     fn full(ui: &Ui, form: ComponentId) -> bool {
-        matches!(ui.get_prop(form, "window_state").ok().and_then(|v| v.to_str().ok().map(str::to_string)).as_deref(), Some("maximized" | "full_screen"))
+        // (A caixa de mensagem aberta com a tela estreita, que ficou larga: continua por cima de tudo.)
+        ui.is_overlay_form(form)
+            || matches!(ui.get_prop(form, "window_state").ok().and_then(|v| v.to_str().ok().map(str::to_string)).as_deref(), Some("maximized" | "full_screen"))
     }
 
     /// A altura da barra de título do form (nenhuma no maximizado).

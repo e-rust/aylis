@@ -193,6 +193,7 @@ fn minimal(project: &Project, control: &Control, sink: Sink) -> Result<(Command,
             // Os forms (sem o `main.cpp` do app, que tem o próprio `main`) e os testes.
             let mut all = vec![main];
             files(&dir.join("src/forms"), "cpp", &mut all);
+            files(&dir.join("src/api"), "cpp", &mut all);
             all.extend(sources);
             let includes = [clients.join("cpp"), dir.join("src")];
             if tc.program.extension().is_some_and(|e| e.eq_ignore_ascii_case("bat")) {

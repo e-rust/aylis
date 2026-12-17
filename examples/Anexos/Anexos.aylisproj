@@ -1,0 +1,60 @@
+{
+  "aylis_project": 1,
+  "name": "Anexos",
+  "language": "rust",
+  "kind": "service",
+  "main_form": "dmPrincipal",
+  "forms": [
+    {
+      "name": "dmPrincipal",
+      "file": "forms/principal.json",
+      "auto_create": true,
+      "data_module": true
+    },
+    {
+      "name": "dmStatus",
+      "file": "forms/status.json",
+      "auto_create": true,
+      "data_module": true
+    },
+    {
+      "name": "dmConta",
+      "file": "forms/conta.json",
+      "auto_create": true,
+      "data_module": true
+    },
+    {
+      "name": "dmUsuarios",
+      "file": "forms/usuarios.json",
+      "auto_create": true,
+      "data_module": true
+    },
+    {
+      "name": "dmAnexos",
+      "file": "forms/anexos.json",
+      "auto_create": true,
+      "data_module": true
+    }
+  ],
+  "locale": "pt-BR",
+  "render": {
+    "windows": "d2d",
+    "linux": "auto",
+    "macos": "auto",
+    "android": "auto",
+    "ios": "auto"
+  },
+  "text": {
+    "windows": "core",
+    "linux": "core",
+    "macos": "core",
+    "android": "core",
+    "ios": "core",
+    "web": "layout"
+  },
+  "service": {
+    "name": "AylisAnexos",
+    "display_name": "Anexos",
+    "description": "O servidor de anexos de exemplo do Aylis"
+  }
+}

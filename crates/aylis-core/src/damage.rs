@@ -35,7 +35,9 @@ impl Ui {
     /// quadro é inteiro.
     fn extent(&self, id: ComponentId, rect: RectF) -> Option<RectF> {
         let visual = self.entry(id)?.visual.borrow();
-        let r = rect.inflate(visual.reach.unwrap_or(0.0) + EDGE);
+        // Ampliado (`zoom`), a sombra e o anel também.
+        let zoom = self.control(id).map_or(1.0, |cb| cb.zoom().x.max(cb.zoom().y).max(1.0));
+        let r = rect.inflate(visual.reach.unwrap_or(0.0) * zoom + EDGE);
         Some(visual.ink.map_or(r, |ink| r.union(ink.inflate(EDGE))))
     }
 
@@ -92,34 +94,37 @@ impl Ui {
         if self.overlay_users.borrow().contains(&id) || !self.open_forms().contains(&root) || self.flips_content(id) {
             return None;
         }
-        // O deslocamento de cada um da cadeia está nas coordenadas do pai dele: vale a escala
-        // dos ancestrais desse pai (`scale`).
-        let mut chain: Vec<(crate::PointF, f32)> = Vec::new();
+        // De dentro para fora: o `zoom` de cada um da cadeia, em volta do ponto dele, e depois o
+        // deslocamento, que está nas coordenadas do pai dele (a escala dos ancestrais, `scale`).
+        let mut rect = self.absolute_rect(id)?;
         let mut current = Some(id);
         while let Some(c) = current {
             let cb = self.control(c)?;
             if cb.rotation() != 0.0 {
                 return None;
             }
-            chain.push((cb.translate(), cb.scale()));
-            current = self.parent(c);
+            let parent = self.parent(c);
+            if !cb.unzoomed() {
+                let place = self.absolute_rect(c)?;
+                let (o, z) = (cb.zoom_pivot(place.size()) + place.origin(), cb.zoom());
+                rect = RectF::new(o.x + (rect.x - o.x) * z.x, o.y + (rect.y - o.y) * z.y, rect.width * z.x, rect.height * z.y);
+            }
+            let t = cb.translate();
+            if t != crate::PointF::ZERO {
+                let k = parent.map_or(1.0, |p| self.inner_scale(p));
+                rect = rect.offset(t.x * k, t.y * k);
+            }
+            current = parent;
         }
-        let mut shift = crate::PointF::ZERO;
-        let mut factor = 1.0;
-        for i in (0..chain.len()).rev() {
-            let (t, s) = chain[i];
-            shift = crate::PointF::new(shift.x + t.x * factor, shift.y + t.y * factor);
-            factor *= s;
-        }
-        self.absolute_rect(id).map(|r| r.offset(shift.x, shift.y))
+        Some(rect)
     }
 
-    /// O controle ou algum ancestral tem `scale` (as coordenadas de dentro dele não são as do
+    /// O controle ou algum ancestral tem `scale` ou `zoom` (as coordenadas de dentro dele não são as do
     /// form em tamanho).
     fn scaled(&self, id: ComponentId) -> bool {
         let mut current = Some(id);
         while let Some(c) = current {
-            if self.control(c).is_some_and(|cb| cb.scale() != 1.0) {
+            if self.control(c).is_some_and(|cb| cb.scale() != 1.0 || !cb.unzoomed()) {
                 return true;
             }
             current = self.parent(c);
@@ -212,7 +217,9 @@ impl Ui {
         let mut backdrop = {
             let v = entry.visual.borrow();
             let style = v.shown.as_ref()?;
-            let see_through = children && style.fill.a == 0;
+            // O `fill` que o controle não chegou a pintar (a lista reciclada não pinta o dela) não
+            // serve de fundo: vale o que está atrás.
+            let see_through = children && !(style.fill.a == 255 && matches!(v.plain, crate::ink::Plain::Fill(..)));
             if v.shift != cb.translate() || (style.fill.a != 255 && !see_through) || style.material != crate::theme::Material::None || style.opacity < 1.0 || cb.opacity() < 1.0 {
                 return None;
             }
@@ -318,6 +325,13 @@ impl Ui {
                         let v = e.visual.borrow();
                         (v.shift, v.ink)
                     });
+                    // O `zoom` mudou: o lugar antigo inteiro (o novo é o `r`; o que passar dele, a
+                    // pintura percebe).
+                    if self.entry(id).is_some_and(|e| e.visual.borrow().zoom != self.control(id).and_then(zoom_of)) {
+                        for ink in [own, self.subtree_ink(id)].into_iter().flatten() {
+                            r = r.union(ink.inflate(EDGE));
+                        }
+                    }
                     if now != before {
                         let (dx, dy) = (now.x - before.x, now.y - before.y);
                         for ink in [own, self.subtree_ink(id)].into_iter().flatten() {
@@ -329,6 +343,9 @@ impl Ui {
                 None => whole = true,
             }
         }
+        // As partes marcadas de quem rolou mais de uma vez no quadro (a barra), veja abaixo.
+        let mut scrolled_parts: Vec<(ComponentId, RectF)> = Vec::new();
+        let several = |id: ComponentId| scrolls.iter().filter(|s| s.0 == id).count() > 1;
         for (id, rect) in parts {
             if !self.contains(id) {
                 continue;
@@ -341,7 +358,13 @@ impl Ui {
             match self.damage_rect(id) {
                 // A parte está nas coordenadas de dentro dele: com escala, o controle inteiro.
                 Some(abs) if self.scaled(id) => areas.push(self.extent(id, abs).unwrap_or(abs)),
-                Some(abs) => areas.push(rect.offset(abs.x, abs.y).inflate(EDGE)),
+                Some(abs) => {
+                    let part = rect.offset(abs.x, abs.y).inflate(EDGE);
+                    if several(id) {
+                        scrolled_parts.push((id, part));
+                    }
+                    areas.push(part);
+                }
                 None => whole = true,
             }
         }
@@ -388,6 +411,10 @@ impl Ui {
                         continue;
                     };
                     moves.push(ScrollMove { rect: dest.offset(-d.x, -d.y), delta: d });
+                    // O que fica por cima do que rola (a barra) vai junto na cópia, e cada passo
+                    // marcou a barra antiga andada só dele: com vários passos no quadro, ela cai
+                    // na soma deles, e a ponta que nenhum marcou ficava na tela.
+                    areas.extend(scrolled_parts.iter().filter(|(p, _)| *p == id).filter_map(|(_, part)| intersection(part.offset(d.x, d.y), r)));
                     if d.y > 0.0 {
                         areas.push(RectF::new(r.x, r.y, r.width, d.y));
                     } else if d.y < 0.0 {
@@ -543,6 +570,11 @@ impl Ui {
     pub fn take_damage(&mut self, root: ComponentId) -> Option<RectF> {
         self.take_frame(root).bounds()
     }
+}
+
+/// O `zoom` de um controle como foi pintado; `None`, o tamanho normal.
+pub(crate) fn zoom_of(cb: &crate::component::ControlBase) -> Option<(crate::PointF, crate::PointF)> {
+    (!cb.unzoomed()).then(|| (cb.zoom(), cb.zoom_origin()))
 }
 
 /// Pixels já pintados que andam (a rolagem): os de `rect` (nas coordenadas do form) vão para

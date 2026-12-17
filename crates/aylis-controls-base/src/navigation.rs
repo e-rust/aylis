@@ -378,13 +378,16 @@ pub struct BottomNavigation {
     pub icons: String,
     /// O destino escolhido (a partir de 0).
     pub item_index: i64,
+    /// O `FormStack` que mostra as telas: o destino escolhido é a aba dele, e
+    /// tocar de novo no escolhido volta à primeira tela da aba.
+    pub form_stack: Option<ComponentId>,
 }
 
 impl Default for BottomNavigation {
     fn default() -> Self {
         let mut base = ControlBase::new(360.0, 72.0);
         base.set_align(Align::Bottom).set_can_focus(true).set_cursor(CursorShape::Pointer);
-        Self { base, items: "Início;Buscar;Favoritos;Perfil".into(), icons: "home;search;heart;user".into(), item_index: 0 }
+        Self { base, items: "Início;Buscar;Favoritos;Perfil".into(), icons: "home;search;heart;user".into(), item_index: 0, form_stack: None }
     }
 }
 
@@ -403,8 +406,16 @@ impl BottomNavigation {
         let i = i.clamp(0, (n - 1).max(0));
         if i != self.item_index {
             self.item_index = i;
+            self.show_tab(ctx);
             ctx.fire("on_change", EventArgs::Value(i.into()));
             ctx.repaint();
+        }
+    }
+
+    /// O destino escolhido na pilha ligada.
+    fn show_tab(&self, ctx: &mut EventCtx<'_>) {
+        if let Some(stack) = self.form_stack.filter(|_| !ctx.ui.design_mode()) {
+            let _ = ctx.ui.set_prop(stack, "tab_index", self.current().max(0));
         }
     }
 }
@@ -415,15 +426,27 @@ impl Component for BottomNavigation {
     properties! {
         items: String as List => "Data",
         icons: String as List => "Appearance",
-        item_index: i64 [index(item_count)] => "Data";
+        item_index: i64 [index(item_count)] => "Data",
+        form_stack: Option<ComponentId> => "Behavior";
         events: on_change: i64
+    }
+
+    fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
+        if matches!(name, "item_index" | "form_stack") {
+            self.show_tab(ctx);
+        }
     }
 
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         let n = split(&self.items).len();
         if n > 0 && event.button == PointerButton::Primary {
             let w = self.base.bounds().width / n as f32;
-            self.select(ctx, (event.position.x / w) as i64);
+            let to = (event.position.x / w) as i64;
+            // De novo no escolhido: volta à primeira tela da aba.
+            if let Some(stack) = self.form_stack.filter(|_| to == self.item_index) {
+                let _ = ctx.ui.invoke(stack, "pop_to_root", &[]);
+            }
+            self.select(ctx, to);
         }
     }
 
@@ -1236,7 +1259,21 @@ impl SpeedDial {
     }
 }
 
+impl aylis_core::PlatformHooks for SpeedDial {
+    fn drawn_areas(&self, size: aylis_core::SizeF) -> Option<Vec<RectF>> {
+        Some(vec![fab_rect(size.width, size.height)])
+    }
+}
+
 impl Component for SpeedDial {
+    fn platform_hooks(&self) -> Option<&dyn aylis_core::PlatformHooks> {
+        Some(self)
+    }
+
+    fn platform_hooks_mut(&mut self) -> Option<&mut dyn aylis_core::PlatformHooks> {
+        Some(self)
+    }
+
     leaf_control!("SpeedDial");
 
     properties! {

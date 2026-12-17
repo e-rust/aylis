@@ -62,9 +62,22 @@ pub struct WebView {
     pub data_dir: String,
     /// Argumentos do navegador do sistema (o WebView2 no Windows), como
     /// `--autoplay-policy=no-user-gesture-required`. Valem ao criar a vista; o WebView2 recusa
-    /// argumentos diferentes na mesma pasta de dados. A depuração remota não é aceita (abriria
-    /// uma porta).
+    /// argumentos diferentes na mesma pasta de dados. A depuração remota não é aceita aqui: é o
+    /// `remote_debugging_port`.
     pub browser_args: String,
+    /// As ferramentas de inspeção da página (o F12 e o "Inspecionar" do botão direito) também no
+    /// app publicado; num app de depuração, elas já estão ligadas. **Cuidado:** com elas, quem usa
+    /// o app vê e altera a página e os dados dela, o login guardado inclusive. Vale ao criar a
+    /// vista. No Windows e no Linux; no macOS, só no app de depuração (a Apple não publica na loja
+    /// um app com elas).
+    pub devtools: bool,
+    /// A porta da depuração remota (o protocolo do DevTools, CDP), para outro programa deste
+    /// computador controlar a página: `http://127.0.0.1:<porta>/json`. 0 (o padrão): fechada.
+    /// **Cuidado:** a porta não tem senha. Enquanto ela está aberta, qualquer programa deste
+    /// computador lê os cookies e age com o login do usuário. Ligue só quando precisar, e com uma
+    /// `data_dir` própria: todos os `WebView` da mesma pasta de dados usam a mesma porta, e o
+    /// WebView2 não abre uma vista com outra opção nela. Vale ao criar a vista. Só no Windows.
+    pub remote_debugging_port: i64,
     /// A URL de quem mandou a última mensagem (vale dentro do `on_message`).
     message_url: String,
     /// Muda a cada `url`/`html` novo ou [`WebView::reload`] (a plataforma recarrega).
@@ -87,6 +100,8 @@ impl Default for WebView {
             background_color: None,
             data_dir: String::new(),
             browser_args: String::new(),
+            devtools: false,
+            remote_debugging_port: 0,
             message_url: String::new(),
             generation: 0,
             commands: RefCell::new(Vec::new()),
@@ -211,6 +226,8 @@ impl Component for WebView {
         background_color: Option<aylis_core::Color> => "Appearance",
         data_dir: String => "Behavior",
         browser_args: String => "Behavior",
+        devtools: bool => "Behavior",
+        remote_debugging_port: i64 [min(0.0), max(65535.0)] => "Behavior",
         sandbox: String => "Behavior",
         scripts: bool => "Behavior";
         events: on_load: String, on_navigate: String, on_blocked: String, on_message: String;
@@ -408,8 +425,11 @@ impl aylis_core::PlatformHooks for WebView {
             scripts: self.scripts,
             background: self.background_color,
             data_dir: self.data_dir.clone(),
-            // Sem porta aberta: a depuração remota fica de fora (as diretrizes de segurança).
+            // A porta só pelo `remote_debugging_port`, que diz o risco: nunca escondida no meio dos
+            // outros argumentos.
             browser_args: self.browser_args.split_whitespace().filter(|a| !a.contains("remote-debugging")).collect::<Vec<_>>().join(" "),
+            devtools: self.devtools,
+            remote_debugging_port: u16::try_from(self.remote_debugging_port).unwrap_or(0),
         })
     }
     fn take_native_commands(&self) -> Vec<NativeCommand> {

@@ -1978,6 +1978,9 @@ fn android_manifest(project: &Project, package: &str, icon: bool) -> Result<Stri
             "            <intent-filter{verify}>\n                <action android:name=\"android.intent.action.VIEW\" />\n                <category android:name=\"android.intent.category.DEFAULT\" />\n                <category android:name=\"android.intent.category.BROWSABLE\" />\n                <data {data} />\n            </intent-filter>\n"
         ));
     }
+    // Com o alvo na API 36, o Android 16 deixa de mandar a tecla Voltar ao app (o "voltar
+    // preditivo"), e o `on_back` nunca chegaria: o app pede a tecla de sempre.
+    let back = if target_sdk >= 36 { "\n        android:enableOnBackInvokedCallback=\"false\"" } else { "" };
     let base = format!(
         r#"<?xml version="1.0" encoding="utf-8"?>
 <!-- Gerado pelo aylis. A AylisActivity (uma NativeActivity com o teclado completo) carrega lib{package}.so e chama android_main. -->
@@ -1990,7 +1993,7 @@ fn android_manifest(project: &Project, package: &str, icon: bool) -> Result<Stri
 {permissions}
     <application
         android:label="{label}"{icon}
-        android:hasCode="true"
+        android:hasCode="true"{back}
         android:theme="{theme}">
         <activity
             android:name="dev.aylis.AylisActivity"
@@ -3173,10 +3176,12 @@ mod tests {
         assert_eq!(ANDROID_TARGET_SDK, 36);
         let manifest = android_manifest_preview(&project).unwrap();
         assert!(manifest.contains(r#"<uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />"#), "{manifest}");
+        assert!(manifest.contains(r#"android:enableOnBackInvokedCallback="false""#), "sem isso, o Voltar não chega ao app no Android 16: {manifest}");
         project.publish.android.target_sdk = 34;
         project.publish.android.min_sdk = 28;
         let manifest = android_manifest_preview(&project).unwrap();
         assert!(manifest.contains(r#"<uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />"#), "{manifest}");
+        assert!(!manifest.contains("enableOnBackInvokedCallback"), "{manifest}");
         let _ = std::fs::remove_dir_all(&base);
     }
 

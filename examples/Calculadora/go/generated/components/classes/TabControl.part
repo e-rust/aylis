@@ -128,6 +128,18 @@ func (c aylisTabControl) SetTranslateX(v float64) { c.Set("translate_x", v) }
 func (c aylisTabControl) TranslateY() float64 { return asNumber(c.Get("translate_y")) }
 func (c aylisTabControl) SetTranslateY(v float64) { c.Set("translate_y", v) }
 
+func (c aylisTabControl) ZoomX() float64 { return asNumber(c.Get("zoom_x")) }
+func (c aylisTabControl) SetZoomX(v float64) { c.Set("zoom_x", v) }
+
+func (c aylisTabControl) ZoomY() float64 { return asNumber(c.Get("zoom_y")) }
+func (c aylisTabControl) SetZoomY(v float64) { c.Set("zoom_y", v) }
+
+func (c aylisTabControl) ZoomOriginX() float64 { return asNumber(c.Get("zoom_origin_x")) }
+func (c aylisTabControl) SetZoomOriginX(v float64) { c.Set("zoom_origin_x", v) }
+
+func (c aylisTabControl) ZoomOriginY() float64 { return asNumber(c.Get("zoom_origin_y")) }
+func (c aylisTabControl) SetZoomOriginY(v float64) { c.Set("zoom_origin_y", v) }
+
 func (c aylisTabControl) AspectRatio() float64 { return asNumber(c.Get("aspect_ratio")) }
 func (c aylisTabControl) SetAspectRatio(v float64) { c.Set("aspect_ratio", v) }
 
@@ -248,6 +260,12 @@ func (c aylisTabControl) SetOnLongPress(v string) { c.Set("on_long_press", v) }
 func (c aylisTabControl) OnPointerDown() string { return asText(c.Get("on_pointer_down")) }
 func (c aylisTabControl) SetOnPointerDown(v string) { c.Set("on_pointer_down", v) }
 
+func (c aylisTabControl) OnPointerDownOutside() string { return asText(c.Get("on_pointer_down_outside")) }
+func (c aylisTabControl) SetOnPointerDownOutside(v string) { c.Set("on_pointer_down_outside", v) }
+
+func (c aylisTabControl) OnChildPointerDown() string { return asText(c.Get("on_child_pointer_down")) }
+func (c aylisTabControl) SetOnChildPointerDown(v string) { c.Set("on_child_pointer_down", v) }
+
 func (c aylisTabControl) OnPointerUp() string { return asText(c.Get("on_pointer_up")) }
 func (c aylisTabControl) SetOnPointerUp(v string) { c.Set("on_pointer_up", v) }
 
@@ -259,6 +277,12 @@ func (c aylisTabControl) SetOnPointerEnter(v string) { c.Set("on_pointer_enter",
 
 func (c aylisTabControl) OnPointerLeave() string { return asText(c.Get("on_pointer_leave")) }
 func (c aylisTabControl) SetOnPointerLeave(v string) { c.Set("on_pointer_leave", v) }
+
+func (c aylisTabControl) OnPointerEnterWithin() string { return asText(c.Get("on_pointer_enter_within")) }
+func (c aylisTabControl) SetOnPointerEnterWithin(v string) { c.Set("on_pointer_enter_within", v) }
+
+func (c aylisTabControl) OnPointerLeaveWithin() string { return asText(c.Get("on_pointer_leave_within")) }
+func (c aylisTabControl) SetOnPointerLeaveWithin(v string) { c.Set("on_pointer_leave_within", v) }
 
 func (c aylisTabControl) OnWheel() string { return asText(c.Get("on_wheel")) }
 func (c aylisTabControl) SetOnWheel(v string) { c.Set("on_wheel", v) }

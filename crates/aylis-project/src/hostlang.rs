@@ -24,7 +24,7 @@ const DECL_BEGIN: &str = "aylis-ide:declarations-begin";
 const DECL_END: &str = "aylis-ide:declarations-end";
 
 /// `frmClientes` → `FrmClientes` (nome de classe/tipo).
-fn class_name(form: &str) -> String {
+pub(crate) fn class_name(form: &str) -> String {
     let mut c = form.chars();
     match c.next() {
         Some(f) => f.to_uppercase().chain(c).filter(|c| c.is_alphanumeric() || *c == '_').collect(),
@@ -565,7 +565,7 @@ pub fn form_file(lang: Language, file: &str, form: &str) -> String {
 /// o registro de todos, o ponto de entrada, o cliente e o arquivo de projeto. A unit de um form
 /// só é aberta se ele está em `changed` (`None`: todos) ou se ainda não existe: os handlers só
 /// mudam quando o form muda.
-pub fn generate(dir: &Path, project_name: &str, lang: Language, forms: &[(String, String, Vec<String>)], changed: Option<&[String]>) -> Result<Vec<PathBuf>, String> {
+pub fn generate(dir: &Path, project_name: &str, lang: Language, forms: &[(String, String, Vec<String>)], changed: Option<&[String]>, api: bool) -> Result<Vec<PathBuf>, String> {
     let mut written = Vec::new();
     let places: Vec<Place> = forms.iter().map(|(file, _, _)| Place::of(file)).collect();
     // Os fontes de antes (no lugar de sempre, com o nome único) vão uma vez para a subpasta do
@@ -627,6 +627,9 @@ pub fn generate(dir: &Path, project_name: &str, lang: Language, forms: &[(String
             put("src/aylis.ts", &format!("// {BRIDGE_MARK} (a instalação, ou o repositório): este arquivo só aponta para ele.\n// {GENERATED}\n\nexport * from \"{from}\";\n"), true)?;
             // As classes dos forms se registram ao carregar o components.ts; aqui, os handlers.
             let mut t = format!("// {header}\n\nimport type {{ Aylis }} from \"../aylis.ts\";\nimport {{ AylisComponent, Color, Shadow, Easing }} from \"../aylis.ts\";\nimport * as components from \"./components.ts\";\nvoid AylisComponent, Color, Shadow, Easing, components;\n");
+            if api {
+                t.push_str("import { registerApi } from \"../api/index.ts\";\n");
+            }
             for p in &places {
                 t.push_str(&format!("import * as {} from \"./{}.ts\";\n", p.module, p.path));
             }
@@ -644,6 +647,9 @@ pub fn generate(dir: &Path, project_name: &str, lang: Language, forms: &[(String
             }
             if forms.iter().all(|(_, _, h)| h.is_empty()) {
                 t.push_str("    void aylis;\n");
+            }
+            if api {
+                t.push_str("    registerApi(aylis);\n");
             }
             t.push_str("}\n");
             put("src/forms/index.ts", &t, true)?;
@@ -674,6 +680,9 @@ pub fn generate(dir: &Path, project_name: &str, lang: Language, forms: &[(String
                         None => t.push_str(&format!("        aylis.On(\"{form}.{h}\", ev => {c}.{h}(aylis, ev));\n")),
                     }
                 }
+            }
+            if api {
+                t.push_str("        App.Api.AllRoutes.Register(aylis);\n");
             }
             t.push_str("    }\n}\n");
             put("src/Forms/AllForms.cs", &t, true)?;
@@ -718,6 +727,9 @@ pub fn generate(dir: &Path, project_name: &str, lang: Language, forms: &[(String
                     }
                 }
             }
+            if api {
+                t.push_str("        api.Routes.register(aylis);\n");
+            }
             t.push_str("    }\n}\n");
             put("src/forms/Forms.java", &t, true)?;
             put(
@@ -735,7 +747,10 @@ pub fn generate(dir: &Path, project_name: &str, lang: Language, forms: &[(String
             retarget_go_imports(dir);
             // Os handlers de todos os forms (os tipos dos forms se registram no init do
             // components.go).
-            let mut t = format!("// {header}\n\npackage forms\n\nimport \"aylis.dev/cliente/aylis\"\n\n// Register registra os handlers de todos os forms.\nfunc Register(app *aylis.Aylis) {{\n");
+            let mut t = format!("// {header}\n\npackage forms\n\nimport (\n{}\t\"aylis.dev/cliente/aylis\"\n)\n\n// Register registra os handlers de todos os forms.\nfunc Register(app *aylis.Aylis) {{\n", if api { "\t\"app/src/api\"\n" } else { "" });
+            if api {
+                t.push_str("\tapi.Register(app)\n");
+            }
             for (_, form, handlers) in forms {
                 let c = class_name(form);
                 for h in handlers {
@@ -769,7 +784,7 @@ pub fn generate(dir: &Path, project_name: &str, lang: Language, forms: &[(String
             put("src/aylis.hpp", &format!("// {BRIDGE_MARK} (a instalação, ou o repositório): este arquivo só aponta para ele.\n// {GENERATED}\n\n#pragma once\n\n#include \"{from}\"\n"), true)?;
             // As declarações dos handlers (as units do usuário só têm as funções), as classes dos
             // forms e o registro de todos.
-            let mut t = format!("// {header}\n\n#pragma once\n\n#include \"../aylis.hpp\"\n#include \"components.hpp\"\n\n");
+            let mut t = format!("// {header}\n\n#pragma once\n\n#include \"../aylis.hpp\"\n#include \"components.hpp\"\n{}\n", if api { "#include \"../api/routes.hpp\"\n" } else { "" });
             for (m, form, handlers) in forms {
                 t.push_str(&format!("namespace frm_{m} {{\n"));
                 for h in handlers {
@@ -795,6 +810,9 @@ pub fn generate(dir: &Path, project_name: &str, lang: Language, forms: &[(String
             if forms.iter().all(|(_, _, h)| h.is_empty()) {
                 t.push_str("    (void)app;\n");
             }
+            if api {
+                t.push_str("    register_api(app);\n");
+            }
             t.push_str("}\n");
             put("src/forms/forms.hpp", &t, true)?;
             put(
@@ -812,6 +830,9 @@ pub fn generate(dir: &Path, project_name: &str, lang: Language, forms: &[(String
             // aqui elas só entram no programa.
             let mut t = format!("{{ {header} }}\nunit aylisforms;\n\n{{$mode objfpc}}{{$H+}}\n\ninterface\n\nuses\n  aylis;\n\n{{ Os forms do projeto (cada unit registra a classe do form dela ao carregar). }}\nprocedure RegisterForms(Aylis: TAylis);\n\nimplementation\n\n");
             let mut used = vec!["fpjson", "ayliscomponents"];
+            if api {
+                used.push("apiroutes");
+            }
             used.extend(units.iter().copied());
             t.push_str(&format!("uses\n  {};\n\n", used.join(", ")));
             // Os handlers tipados de cada form: quem disparou e o valor do evento no tipo (os
@@ -833,7 +854,7 @@ pub fn generate(dir: &Path, project_name: &str, lang: Language, forms: &[(String
                 ));
                 registers.push_str(&format!("  RegisterTypedHandlers('{form}', @Dispatch{c});\n"));
             }
-            t.push_str(&format!("procedure RegisterForms(Aylis: TAylis);\nbegin\n{registers}end;\n\nend.\n"));
+            t.push_str(&format!("procedure RegisterForms(Aylis: TAylis);\nbegin\n{registers}{}end;\n\nend.\n", if api { "  RegisterApi(Aylis);\n" } else { "" }));
             put("src/forms/aylisforms.pas", &t, true)?;
             put(
                 "src/app.lpr",

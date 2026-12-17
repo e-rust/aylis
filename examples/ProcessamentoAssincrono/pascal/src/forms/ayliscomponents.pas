@@ -398,6 +398,14 @@ type
     procedure SetTranslateX(Value: Double);
     function GetTranslateY: Double;
     procedure SetTranslateY(Value: Double);
+    function GetZoomX: Double;
+    procedure SetZoomX(Value: Double);
+    function GetZoomY: Double;
+    procedure SetZoomY(Value: Double);
+    function GetZoomOriginX: Double;
+    procedure SetZoomOriginX(Value: Double);
+    function GetZoomOriginY: Double;
+    procedure SetZoomOriginY(Value: Double);
     function GetAspectRatio: Double;
     procedure SetAspectRatio(Value: Double);
     function GetMaxWidth: Double;
@@ -478,6 +486,10 @@ type
     procedure SetOnLongPress(Value: string);
     function GetOnPointerDown: string;
     procedure SetOnPointerDown(Value: string);
+    function GetOnPointerDownOutside: string;
+    procedure SetOnPointerDownOutside(Value: string);
+    function GetOnChildPointerDown: string;
+    procedure SetOnChildPointerDown(Value: string);
     function GetOnPointerUp: string;
     procedure SetOnPointerUp(Value: string);
     function GetOnPointerMove: string;
@@ -486,6 +498,10 @@ type
     procedure SetOnPointerEnter(Value: string);
     function GetOnPointerLeave: string;
     procedure SetOnPointerLeave(Value: string);
+    function GetOnPointerEnterWithin: string;
+    procedure SetOnPointerEnterWithin(Value: string);
+    function GetOnPointerLeaveWithin: string;
+    procedure SetOnPointerLeaveWithin(Value: string);
     function GetOnWheel: string;
     procedure SetOnWheel(Value: string);
     function GetOnGesture: string;
@@ -571,6 +587,10 @@ type
     property Scale: Double read GetScale write SetScale;
     property TranslateX: Double read GetTranslateX write SetTranslateX;
     property TranslateY: Double read GetTranslateY write SetTranslateY;
+    property ZoomX: Double read GetZoomX write SetZoomX;
+    property ZoomY: Double read GetZoomY write SetZoomY;
+    property ZoomOriginX: Double read GetZoomOriginX write SetZoomOriginX;
+    property ZoomOriginY: Double read GetZoomOriginY write SetZoomOriginY;
     property AspectRatio: Double read GetAspectRatio write SetAspectRatio;
     property MaxWidth: Double read GetMaxWidth write SetMaxWidth;
     property MinWidth: Double read GetMinWidth write SetMinWidth;
@@ -611,10 +631,14 @@ type
     property OnDblClick: string read GetOnDblClick write SetOnDblClick;
     property OnLongPress: string read GetOnLongPress write SetOnLongPress;
     property OnPointerDown: string read GetOnPointerDown write SetOnPointerDown;
+    property OnPointerDownOutside: string read GetOnPointerDownOutside write SetOnPointerDownOutside;
+    property OnChildPointerDown: string read GetOnChildPointerDown write SetOnChildPointerDown;
     property OnPointerUp: string read GetOnPointerUp write SetOnPointerUp;
     property OnPointerMove: string read GetOnPointerMove write SetOnPointerMove;
     property OnPointerEnter: string read GetOnPointerEnter write SetOnPointerEnter;
     property OnPointerLeave: string read GetOnPointerLeave write SetOnPointerLeave;
+    property OnPointerEnterWithin: string read GetOnPointerEnterWithin write SetOnPointerEnterWithin;
+    property OnPointerLeaveWithin: string read GetOnPointerLeaveWithin write SetOnPointerLeaveWithin;
     property OnWheel: string read GetOnWheel write SetOnWheel;
     property OnGesture: string read GetOnGesture write SetOnGesture;
     property OnSwipe: string read GetOnSwipe write SetOnSwipe;
@@ -725,6 +749,8 @@ type
     procedure SetForceForeground(Value: Boolean);
     function GetCloseAction: TCloseAction;
     procedure SetCloseAction(Value: TCloseAction);
+    function GetCloseToTray: Boolean;
+    procedure SetCloseToTray(Value: Boolean);
     function GetFrameRate: Double;
     procedure SetFrameRate(Value: Double);
     function GetMaxPaintRate: Double;
@@ -845,6 +871,14 @@ type
     procedure SetTranslateX(Value: Double);
     function GetTranslateY: Double;
     procedure SetTranslateY(Value: Double);
+    function GetZoomX: Double;
+    procedure SetZoomX(Value: Double);
+    function GetZoomY: Double;
+    procedure SetZoomY(Value: Double);
+    function GetZoomOriginX: Double;
+    procedure SetZoomOriginX(Value: Double);
+    function GetZoomOriginY: Double;
+    procedure SetZoomOriginY(Value: Double);
     function GetAspectRatio: Double;
     procedure SetAspectRatio(Value: Double);
     function GetMaxWidth: Double;
@@ -925,6 +959,10 @@ type
     procedure SetOnLongPress(Value: string);
     function GetOnPointerDown: string;
     procedure SetOnPointerDown(Value: string);
+    function GetOnPointerDownOutside: string;
+    procedure SetOnPointerDownOutside(Value: string);
+    function GetOnChildPointerDown: string;
+    procedure SetOnChildPointerDown(Value: string);
     function GetOnPointerUp: string;
     procedure SetOnPointerUp(Value: string);
     function GetOnPointerMove: string;
@@ -933,6 +971,10 @@ type
     procedure SetOnPointerEnter(Value: string);
     function GetOnPointerLeave: string;
     procedure SetOnPointerLeave(Value: string);
+    function GetOnPointerEnterWithin: string;
+    procedure SetOnPointerEnterWithin(Value: string);
+    function GetOnPointerLeaveWithin: string;
+    procedure SetOnPointerLeaveWithin(Value: string);
     function GetOnWheel: string;
     procedure SetOnWheel(Value: string);
     function GetOnGesture: string;
@@ -1026,6 +1068,7 @@ type
     property ActivateOnShow: Boolean read GetActivateOnShow write SetActivateOnShow;
     property ForceForeground: Boolean read GetForceForeground write SetForceForeground;
     property CloseAction: TCloseAction read GetCloseAction write SetCloseAction;
+    property CloseToTray: Boolean read GetCloseToTray write SetCloseToTray;
     property FrameRate: Double read GetFrameRate write SetFrameRate;
     property MaxPaintRate: Double read GetMaxPaintRate write SetMaxPaintRate;
     property Orientation: TFormOrientation read GetOrientation write SetOrientation;
@@ -1086,6 +1129,10 @@ type
     property Scale: Double read GetScale write SetScale;
     property TranslateX: Double read GetTranslateX write SetTranslateX;
     property TranslateY: Double read GetTranslateY write SetTranslateY;
+    property ZoomX: Double read GetZoomX write SetZoomX;
+    property ZoomY: Double read GetZoomY write SetZoomY;
+    property ZoomOriginX: Double read GetZoomOriginX write SetZoomOriginX;
+    property ZoomOriginY: Double read GetZoomOriginY write SetZoomOriginY;
     property AspectRatio: Double read GetAspectRatio write SetAspectRatio;
     property MaxWidth: Double read GetMaxWidth write SetMaxWidth;
     property MinWidth: Double read GetMinWidth write SetMinWidth;
@@ -1126,10 +1173,14 @@ type
     property OnDblClick: string read GetOnDblClick write SetOnDblClick;
     property OnLongPress: string read GetOnLongPress write SetOnLongPress;
     property OnPointerDown: string read GetOnPointerDown write SetOnPointerDown;
+    property OnPointerDownOutside: string read GetOnPointerDownOutside write SetOnPointerDownOutside;
+    property OnChildPointerDown: string read GetOnChildPointerDown write SetOnChildPointerDown;
     property OnPointerUp: string read GetOnPointerUp write SetOnPointerUp;
     property OnPointerMove: string read GetOnPointerMove write SetOnPointerMove;
     property OnPointerEnter: string read GetOnPointerEnter write SetOnPointerEnter;
     property OnPointerLeave: string read GetOnPointerLeave write SetOnPointerLeave;
+    property OnPointerEnterWithin: string read GetOnPointerEnterWithin write SetOnPointerEnterWithin;
+    property OnPointerLeaveWithin: string read GetOnPointerLeaveWithin write SetOnPointerLeaveWithin;
     property OnWheel: string read GetOnWheel write SetOnWheel;
     property OnGesture: string read GetOnGesture write SetOnGesture;
     property OnSwipe: string read GetOnSwipe write SetOnSwipe;
@@ -1185,6 +1236,8 @@ type
     procedure SetMaxLines(Value: Int64);
     function GetFocusControl: TAylisComponent;
     procedure SetFocusControl(Value: TAylisComponent);
+    function GetShowMnemonic: Boolean;
+    procedure SetShowMnemonic(Value: Boolean);
     function GetLeft: Double;
     procedure SetLeft(Value: Double);
     function GetTop: Double;
@@ -1255,6 +1308,14 @@ type
     procedure SetTranslateX(Value: Double);
     function GetTranslateY: Double;
     procedure SetTranslateY(Value: Double);
+    function GetZoomX: Double;
+    procedure SetZoomX(Value: Double);
+    function GetZoomY: Double;
+    procedure SetZoomY(Value: Double);
+    function GetZoomOriginX: Double;
+    procedure SetZoomOriginX(Value: Double);
+    function GetZoomOriginY: Double;
+    procedure SetZoomOriginY(Value: Double);
     function GetAspectRatio: Double;
     procedure SetAspectRatio(Value: Double);
     function GetMaxWidth: Double;
@@ -1335,6 +1396,10 @@ type
     procedure SetOnLongPress(Value: string);
     function GetOnPointerDown: string;
     procedure SetOnPointerDown(Value: string);
+    function GetOnPointerDownOutside: string;
+    procedure SetOnPointerDownOutside(Value: string);
+    function GetOnChildPointerDown: string;
+    procedure SetOnChildPointerDown(Value: string);
     function GetOnPointerUp: string;
     procedure SetOnPointerUp(Value: string);
     function GetOnPointerMove: string;
@@ -1343,6 +1408,10 @@ type
     procedure SetOnPointerEnter(Value: string);
     function GetOnPointerLeave: string;
     procedure SetOnPointerLeave(Value: string);
+    function GetOnPointerEnterWithin: string;
+    procedure SetOnPointerEnterWithin(Value: string);
+    function GetOnPointerLeaveWithin: string;
+    procedure SetOnPointerLeaveWithin(Value: string);
     function GetOnWheel: string;
     procedure SetOnWheel(Value: string);
     function GetOnGesture: string;
@@ -1396,6 +1465,7 @@ type
     property TextShadow: TAylisShadow read GetTextShadow write SetTextShadow;
     property MaxLines: Int64 read GetMaxLines write SetMaxLines;
     property FocusControl: TAylisComponent read GetFocusControl write SetFocusControl;
+    property ShowMnemonic: Boolean read GetShowMnemonic write SetShowMnemonic;
     property Left: Double read GetLeft write SetLeft;
     property Top: Double read GetTop write SetTop;
     property Width: Double read GetWidth write SetWidth;
@@ -1431,6 +1501,10 @@ type
     property Scale: Double read GetScale write SetScale;
     property TranslateX: Double read GetTranslateX write SetTranslateX;
     property TranslateY: Double read GetTranslateY write SetTranslateY;
+    property ZoomX: Double read GetZoomX write SetZoomX;
+    property ZoomY: Double read GetZoomY write SetZoomY;
+    property ZoomOriginX: Double read GetZoomOriginX write SetZoomOriginX;
+    property ZoomOriginY: Double read GetZoomOriginY write SetZoomOriginY;
     property AspectRatio: Double read GetAspectRatio write SetAspectRatio;
     property MaxWidth: Double read GetMaxWidth write SetMaxWidth;
     property MinWidth: Double read GetMinWidth write SetMinWidth;
@@ -1471,10 +1545,14 @@ type
     property OnDblClick: string read GetOnDblClick write SetOnDblClick;
     property OnLongPress: string read GetOnLongPress write SetOnLongPress;
     property OnPointerDown: string read GetOnPointerDown write SetOnPointerDown;
+    property OnPointerDownOutside: string read GetOnPointerDownOutside write SetOnPointerDownOutside;
+    property OnChildPointerDown: string read GetOnChildPointerDown write SetOnChildPointerDown;
     property OnPointerUp: string read GetOnPointerUp write SetOnPointerUp;
     property OnPointerMove: string read GetOnPointerMove write SetOnPointerMove;
     property OnPointerEnter: string read GetOnPointerEnter write SetOnPointerEnter;
     property OnPointerLeave: string read GetOnPointerLeave write SetOnPointerLeave;
+    property OnPointerEnterWithin: string read GetOnPointerEnterWithin write SetOnPointerEnterWithin;
+    property OnPointerLeaveWithin: string read GetOnPointerLeaveWithin write SetOnPointerLeaveWithin;
     property OnWheel: string read GetOnWheel write SetOnWheel;
     property OnGesture: string read GetOnGesture write SetOnGesture;
     property OnSwipe: string read GetOnSwipe write SetOnSwipe;
@@ -1573,6 +1651,14 @@ type
     procedure SetTranslateX(Value: Double);
     function GetTranslateY: Double;
     procedure SetTranslateY(Value: Double);
+    function GetZoomX: Double;
+    procedure SetZoomX(Value: Double);
+    function GetZoomY: Double;
+    procedure SetZoomY(Value: Double);
+    function GetZoomOriginX: Double;
+    procedure SetZoomOriginX(Value: Double);
+    function GetZoomOriginY: Double;
+    procedure SetZoomOriginY(Value: Double);
     function GetAspectRatio: Double;
     procedure SetAspectRatio(Value: Double);
     function GetMaxWidth: Double;
@@ -1653,6 +1739,10 @@ type
     procedure SetOnLongPress(Value: string);
     function GetOnPointerDown: string;
     procedure SetOnPointerDown(Value: string);
+    function GetOnPointerDownOutside: string;
+    procedure SetOnPointerDownOutside(Value: string);
+    function GetOnChildPointerDown: string;
+    procedure SetOnChildPointerDown(Value: string);
     function GetOnPointerUp: string;
     procedure SetOnPointerUp(Value: string);
     function GetOnPointerMove: string;
@@ -1661,6 +1751,10 @@ type
     procedure SetOnPointerEnter(Value: string);
     function GetOnPointerLeave: string;
     procedure SetOnPointerLeave(Value: string);
+    function GetOnPointerEnterWithin: string;
+    procedure SetOnPointerEnterWithin(Value: string);
+    function GetOnPointerLeaveWithin: string;
+    procedure SetOnPointerLeaveWithin(Value: string);
     function GetOnWheel: string;
     procedure SetOnWheel(Value: string);
     function GetOnGesture: string;
@@ -1733,6 +1827,10 @@ type
     property Scale: Double read GetScale write SetScale;
     property TranslateX: Double read GetTranslateX write SetTranslateX;
     property TranslateY: Double read GetTranslateY write SetTranslateY;
+    property ZoomX: Double read GetZoomX write SetZoomX;
+    property ZoomY: Double read GetZoomY write SetZoomY;
+    property ZoomOriginX: Double read GetZoomOriginX write SetZoomOriginX;
+    property ZoomOriginY: Double read GetZoomOriginY write SetZoomOriginY;
     property AspectRatio: Double read GetAspectRatio write SetAspectRatio;
     property MaxWidth: Double read GetMaxWidth write SetMaxWidth;
     property MinWidth: Double read GetMinWidth write SetMinWidth;
@@ -1773,10 +1871,14 @@ type
     property OnDblClick: string read GetOnDblClick write SetOnDblClick;
     property OnLongPress: string read GetOnLongPress write SetOnLongPress;
     property OnPointerDown: string read GetOnPointerDown write SetOnPointerDown;
+    property OnPointerDownOutside: string read GetOnPointerDownOutside write SetOnPointerDownOutside;
+    property OnChildPointerDown: string read GetOnChildPointerDown write SetOnChildPointerDown;
     property OnPointerUp: string read GetOnPointerUp write SetOnPointerUp;
     property OnPointerMove: string read GetOnPointerMove write SetOnPointerMove;
     property OnPointerEnter: string read GetOnPointerEnter write SetOnPointerEnter;
     property OnPointerLeave: string read GetOnPointerLeave write SetOnPointerLeave;
+    property OnPointerEnterWithin: string read GetOnPointerEnterWithin write SetOnPointerEnterWithin;
+    property OnPointerLeaveWithin: string read GetOnPointerLeaveWithin write SetOnPointerLeaveWithin;
     property OnWheel: string read GetOnWheel write SetOnWheel;
     property OnGesture: string read GetOnGesture write SetOnGesture;
     property OnSwipe: string read GetOnSwipe write SetOnSwipe;
@@ -2009,6 +2111,8 @@ function AsText(Data: TJSONData): string;
 begin
   if (Data = nil) or (Data.JSONType = jtNull) then
     Result := ''
+  else if Data.JSONType in [jtObject, jtArray] then
+    Result := Data.FormatJSON(AsCompressedJSON)
   else
     Result := Data.AsString;
 end;
@@ -4637,6 +4741,46 @@ begin
   SetProp('translate_y', TJSONFloatNumber.Create(Value));
 end;
 
+function TButton.GetZoomX: Double;
+begin
+  Result := GetProp('zoom_x').AsFloat;
+end;
+
+procedure TButton.SetZoomX(Value: Double);
+begin
+  SetProp('zoom_x', TJSONFloatNumber.Create(Value));
+end;
+
+function TButton.GetZoomY: Double;
+begin
+  Result := GetProp('zoom_y').AsFloat;
+end;
+
+procedure TButton.SetZoomY(Value: Double);
+begin
+  SetProp('zoom_y', TJSONFloatNumber.Create(Value));
+end;
+
+function TButton.GetZoomOriginX: Double;
+begin
+  Result := GetProp('zoom_origin_x').AsFloat;
+end;
+
+procedure TButton.SetZoomOriginX(Value: Double);
+begin
+  SetProp('zoom_origin_x', TJSONFloatNumber.Create(Value));
+end;
+
+function TButton.GetZoomOriginY: Double;
+begin
+  Result := GetProp('zoom_origin_y').AsFloat;
+end;
+
+procedure TButton.SetZoomOriginY(Value: Double);
+begin
+  SetProp('zoom_origin_y', TJSONFloatNumber.Create(Value));
+end;
+
 function TButton.GetAspectRatio: Double;
 begin
   Result := GetProp('aspect_ratio').AsFloat;
@@ -5037,6 +5181,26 @@ begin
   SetProp('on_pointer_down', TJSONString.Create(Value));
 end;
 
+function TButton.GetOnPointerDownOutside: string;
+begin
+  Result := AsText(GetProp('on_pointer_down_outside'));
+end;
+
+procedure TButton.SetOnPointerDownOutside(Value: string);
+begin
+  SetProp('on_pointer_down_outside', TJSONString.Create(Value));
+end;
+
+function TButton.GetOnChildPointerDown: string;
+begin
+  Result := AsText(GetProp('on_child_pointer_down'));
+end;
+
+procedure TButton.SetOnChildPointerDown(Value: string);
+begin
+  SetProp('on_child_pointer_down', TJSONString.Create(Value));
+end;
+
 function TButton.GetOnPointerUp: string;
 begin
   Result := AsText(GetProp('on_pointer_up'));
@@ -5075,6 +5239,26 @@ end;
 procedure TButton.SetOnPointerLeave(Value: string);
 begin
   SetProp('on_pointer_leave', TJSONString.Create(Value));
+end;
+
+function TButton.GetOnPointerEnterWithin: string;
+begin
+  Result := AsText(GetProp('on_pointer_enter_within'));
+end;
+
+procedure TButton.SetOnPointerEnterWithin(Value: string);
+begin
+  SetProp('on_pointer_enter_within', TJSONString.Create(Value));
+end;
+
+function TButton.GetOnPointerLeaveWithin: string;
+begin
+  Result := AsText(GetProp('on_pointer_leave_within'));
+end;
+
+procedure TButton.SetOnPointerLeaveWithin(Value: string);
+begin
+  SetProp('on_pointer_leave_within', TJSONString.Create(Value));
 end;
 
 function TButton.GetOnWheel: string;
@@ -5692,6 +5876,16 @@ begin
   SetProp('close_action', TJSONString.Create(CloseActionNames[Value]));
 end;
 
+function TForm.GetCloseToTray: Boolean;
+begin
+  Result := GetProp('close_to_tray').AsBoolean;
+end;
+
+procedure TForm.SetCloseToTray(Value: Boolean);
+begin
+  SetProp('close_to_tray', TJSONBoolean.Create(Value));
+end;
+
 function TForm.GetFrameRate: Double;
 begin
   Result := GetProp('frame_rate').AsFloat;
@@ -6292,6 +6486,46 @@ begin
   SetProp('translate_y', TJSONFloatNumber.Create(Value));
 end;
 
+function TForm.GetZoomX: Double;
+begin
+  Result := GetProp('zoom_x').AsFloat;
+end;
+
+procedure TForm.SetZoomX(Value: Double);
+begin
+  SetProp('zoom_x', TJSONFloatNumber.Create(Value));
+end;
+
+function TForm.GetZoomY: Double;
+begin
+  Result := GetProp('zoom_y').AsFloat;
+end;
+
+procedure TForm.SetZoomY(Value: Double);
+begin
+  SetProp('zoom_y', TJSONFloatNumber.Create(Value));
+end;
+
+function TForm.GetZoomOriginX: Double;
+begin
+  Result := GetProp('zoom_origin_x').AsFloat;
+end;
+
+procedure TForm.SetZoomOriginX(Value: Double);
+begin
+  SetProp('zoom_origin_x', TJSONFloatNumber.Create(Value));
+end;
+
+function TForm.GetZoomOriginY: Double;
+begin
+  Result := GetProp('zoom_origin_y').AsFloat;
+end;
+
+procedure TForm.SetZoomOriginY(Value: Double);
+begin
+  SetProp('zoom_origin_y', TJSONFloatNumber.Create(Value));
+end;
+
 function TForm.GetAspectRatio: Double;
 begin
   Result := GetProp('aspect_ratio').AsFloat;
@@ -6692,6 +6926,26 @@ begin
   SetProp('on_pointer_down', TJSONString.Create(Value));
 end;
 
+function TForm.GetOnPointerDownOutside: string;
+begin
+  Result := AsText(GetProp('on_pointer_down_outside'));
+end;
+
+procedure TForm.SetOnPointerDownOutside(Value: string);
+begin
+  SetProp('on_pointer_down_outside', TJSONString.Create(Value));
+end;
+
+function TForm.GetOnChildPointerDown: string;
+begin
+  Result := AsText(GetProp('on_child_pointer_down'));
+end;
+
+procedure TForm.SetOnChildPointerDown(Value: string);
+begin
+  SetProp('on_child_pointer_down', TJSONString.Create(Value));
+end;
+
 function TForm.GetOnPointerUp: string;
 begin
   Result := AsText(GetProp('on_pointer_up'));
@@ -6730,6 +6984,26 @@ end;
 procedure TForm.SetOnPointerLeave(Value: string);
 begin
   SetProp('on_pointer_leave', TJSONString.Create(Value));
+end;
+
+function TForm.GetOnPointerEnterWithin: string;
+begin
+  Result := AsText(GetProp('on_pointer_enter_within'));
+end;
+
+procedure TForm.SetOnPointerEnterWithin(Value: string);
+begin
+  SetProp('on_pointer_enter_within', TJSONString.Create(Value));
+end;
+
+function TForm.GetOnPointerLeaveWithin: string;
+begin
+  Result := AsText(GetProp('on_pointer_leave_within'));
+end;
+
+procedure TForm.SetOnPointerLeaveWithin(Value: string);
+begin
+  SetProp('on_pointer_leave_within', TJSONString.Create(Value));
 end;
 
 function TForm.GetOnWheel: string;
@@ -7147,6 +7421,16 @@ begin
   SetRef('focus_control', Value);
 end;
 
+function TLabel.GetShowMnemonic: Boolean;
+begin
+  Result := GetProp('show_mnemonic').AsBoolean;
+end;
+
+procedure TLabel.SetShowMnemonic(Value: Boolean);
+begin
+  SetProp('show_mnemonic', TJSONBoolean.Create(Value));
+end;
+
 function TLabel.GetLeft: Double;
 begin
   Result := GetProp('left').AsFloat;
@@ -7495,6 +7779,46 @@ end;
 procedure TLabel.SetTranslateY(Value: Double);
 begin
   SetProp('translate_y', TJSONFloatNumber.Create(Value));
+end;
+
+function TLabel.GetZoomX: Double;
+begin
+  Result := GetProp('zoom_x').AsFloat;
+end;
+
+procedure TLabel.SetZoomX(Value: Double);
+begin
+  SetProp('zoom_x', TJSONFloatNumber.Create(Value));
+end;
+
+function TLabel.GetZoomY: Double;
+begin
+  Result := GetProp('zoom_y').AsFloat;
+end;
+
+procedure TLabel.SetZoomY(Value: Double);
+begin
+  SetProp('zoom_y', TJSONFloatNumber.Create(Value));
+end;
+
+function TLabel.GetZoomOriginX: Double;
+begin
+  Result := GetProp('zoom_origin_x').AsFloat;
+end;
+
+procedure TLabel.SetZoomOriginX(Value: Double);
+begin
+  SetProp('zoom_origin_x', TJSONFloatNumber.Create(Value));
+end;
+
+function TLabel.GetZoomOriginY: Double;
+begin
+  Result := GetProp('zoom_origin_y').AsFloat;
+end;
+
+procedure TLabel.SetZoomOriginY(Value: Double);
+begin
+  SetProp('zoom_origin_y', TJSONFloatNumber.Create(Value));
 end;
 
 function TLabel.GetAspectRatio: Double;
@@ -7897,6 +8221,26 @@ begin
   SetProp('on_pointer_down', TJSONString.Create(Value));
 end;
 
+function TLabel.GetOnPointerDownOutside: string;
+begin
+  Result := AsText(GetProp('on_pointer_down_outside'));
+end;
+
+procedure TLabel.SetOnPointerDownOutside(Value: string);
+begin
+  SetProp('on_pointer_down_outside', TJSONString.Create(Value));
+end;
+
+function TLabel.GetOnChildPointerDown: string;
+begin
+  Result := AsText(GetProp('on_child_pointer_down'));
+end;
+
+procedure TLabel.SetOnChildPointerDown(Value: string);
+begin
+  SetProp('on_child_pointer_down', TJSONString.Create(Value));
+end;
+
 function TLabel.GetOnPointerUp: string;
 begin
   Result := AsText(GetProp('on_pointer_up'));
@@ -7935,6 +8279,26 @@ end;
 procedure TLabel.SetOnPointerLeave(Value: string);
 begin
   SetProp('on_pointer_leave', TJSONString.Create(Value));
+end;
+
+function TLabel.GetOnPointerEnterWithin: string;
+begin
+  Result := AsText(GetProp('on_pointer_enter_within'));
+end;
+
+procedure TLabel.SetOnPointerEnterWithin(Value: string);
+begin
+  SetProp('on_pointer_enter_within', TJSONString.Create(Value));
+end;
+
+function TLabel.GetOnPointerLeaveWithin: string;
+begin
+  Result := AsText(GetProp('on_pointer_leave_within'));
+end;
+
+procedure TLabel.SetOnPointerLeaveWithin(Value: string);
+begin
+  SetProp('on_pointer_leave_within', TJSONString.Create(Value));
 end;
 
 function TLabel.GetOnWheel: string;
@@ -8497,6 +8861,46 @@ begin
   SetProp('translate_y', TJSONFloatNumber.Create(Value));
 end;
 
+function TProgressBar.GetZoomX: Double;
+begin
+  Result := GetProp('zoom_x').AsFloat;
+end;
+
+procedure TProgressBar.SetZoomX(Value: Double);
+begin
+  SetProp('zoom_x', TJSONFloatNumber.Create(Value));
+end;
+
+function TProgressBar.GetZoomY: Double;
+begin
+  Result := GetProp('zoom_y').AsFloat;
+end;
+
+procedure TProgressBar.SetZoomY(Value: Double);
+begin
+  SetProp('zoom_y', TJSONFloatNumber.Create(Value));
+end;
+
+function TProgressBar.GetZoomOriginX: Double;
+begin
+  Result := GetProp('zoom_origin_x').AsFloat;
+end;
+
+procedure TProgressBar.SetZoomOriginX(Value: Double);
+begin
+  SetProp('zoom_origin_x', TJSONFloatNumber.Create(Value));
+end;
+
+function TProgressBar.GetZoomOriginY: Double;
+begin
+  Result := GetProp('zoom_origin_y').AsFloat;
+end;
+
+procedure TProgressBar.SetZoomOriginY(Value: Double);
+begin
+  SetProp('zoom_origin_y', TJSONFloatNumber.Create(Value));
+end;
+
 function TProgressBar.GetAspectRatio: Double;
 begin
   Result := GetProp('aspect_ratio').AsFloat;
@@ -8897,6 +9301,26 @@ begin
   SetProp('on_pointer_down', TJSONString.Create(Value));
 end;
 
+function TProgressBar.GetOnPointerDownOutside: string;
+begin
+  Result := AsText(GetProp('on_pointer_down_outside'));
+end;
+
+procedure TProgressBar.SetOnPointerDownOutside(Value: string);
+begin
+  SetProp('on_pointer_down_outside', TJSONString.Create(Value));
+end;
+
+function TProgressBar.GetOnChildPointerDown: string;
+begin
+  Result := AsText(GetProp('on_child_pointer_down'));
+end;
+
+procedure TProgressBar.SetOnChildPointerDown(Value: string);
+begin
+  SetProp('on_child_pointer_down', TJSONString.Create(Value));
+end;
+
 function TProgressBar.GetOnPointerUp: string;
 begin
   Result := AsText(GetProp('on_pointer_up'));
@@ -8935,6 +9359,26 @@ end;
 procedure TProgressBar.SetOnPointerLeave(Value: string);
 begin
   SetProp('on_pointer_leave', TJSONString.Create(Value));
+end;
+
+function TProgressBar.GetOnPointerEnterWithin: string;
+begin
+  Result := AsText(GetProp('on_pointer_enter_within'));
+end;
+
+procedure TProgressBar.SetOnPointerEnterWithin(Value: string);
+begin
+  SetProp('on_pointer_enter_within', TJSONString.Create(Value));
+end;
+
+function TProgressBar.GetOnPointerLeaveWithin: string;
+begin
+  Result := AsText(GetProp('on_pointer_leave_within'));
+end;
+
+procedure TProgressBar.SetOnPointerLeaveWithin(Value: string);
+begin
+  SetProp('on_pointer_leave_within', TJSONString.Create(Value));
 end;
 
 function TProgressBar.GetOnWheel: string;

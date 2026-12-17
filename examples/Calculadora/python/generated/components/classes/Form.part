@@ -364,6 +364,14 @@ class Form(AylisForm):
         self._set("close_action", value.value)
 
     @property
+    def close_to_tray(self) -> bool:
+        return self._get("close_to_tray")
+
+    @close_to_tray.setter
+    def close_to_tray(self, value: bool) -> None:
+        self._set("close_to_tray", value)
+
+    @property
     def frame_rate(self) -> float:
         return self._get("frame_rate")
 
@@ -844,6 +852,38 @@ class Form(AylisForm):
         self._set("translate_y", value)
 
     @property
+    def zoom_x(self) -> float:
+        return self._get("zoom_x")
+
+    @zoom_x.setter
+    def zoom_x(self, value: float) -> None:
+        self._set("zoom_x", value)
+
+    @property
+    def zoom_y(self) -> float:
+        return self._get("zoom_y")
+
+    @zoom_y.setter
+    def zoom_y(self, value: float) -> None:
+        self._set("zoom_y", value)
+
+    @property
+    def zoom_origin_x(self) -> float:
+        return self._get("zoom_origin_x")
+
+    @zoom_origin_x.setter
+    def zoom_origin_x(self, value: float) -> None:
+        self._set("zoom_origin_x", value)
+
+    @property
+    def zoom_origin_y(self) -> float:
+        return self._get("zoom_origin_y")
+
+    @zoom_origin_y.setter
+    def zoom_origin_y(self, value: float) -> None:
+        self._set("zoom_origin_y", value)
+
+    @property
     def aspect_ratio(self) -> float:
         return self._get("aspect_ratio")
 
@@ -1164,6 +1204,22 @@ class Form(AylisForm):
         self._set("on_pointer_down", value)
 
     @property
+    def on_pointer_down_outside(self) -> str:
+        return self._get("on_pointer_down_outside")
+
+    @on_pointer_down_outside.setter
+    def on_pointer_down_outside(self, value: str) -> None:
+        self._set("on_pointer_down_outside", value)
+
+    @property
+    def on_child_pointer_down(self) -> str:
+        return self._get("on_child_pointer_down")
+
+    @on_child_pointer_down.setter
+    def on_child_pointer_down(self, value: str) -> None:
+        self._set("on_child_pointer_down", value)
+
+    @property
     def on_pointer_up(self) -> str:
         return self._get("on_pointer_up")
 
@@ -1194,6 +1250,22 @@ class Form(AylisForm):
     @on_pointer_leave.setter
     def on_pointer_leave(self, value: str) -> None:
         self._set("on_pointer_leave", value)
+
+    @property
+    def on_pointer_enter_within(self) -> str:
+        return self._get("on_pointer_enter_within")
+
+    @on_pointer_enter_within.setter
+    def on_pointer_enter_within(self, value: str) -> None:
+        self._set("on_pointer_enter_within", value)
+
+    @property
+    def on_pointer_leave_within(self) -> str:
+        return self._get("on_pointer_leave_within")
+
+    @on_pointer_leave_within.setter
+    def on_pointer_leave_within(self, value: str) -> None:
+        self._set("on_pointer_leave_within", value)
 
     @property
     def on_wheel(self) -> str:

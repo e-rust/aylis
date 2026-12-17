@@ -1,0 +1,164 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmPrincipal",
+    "caption": "Anexos",
+    "width": 760,
+    "height": 560,
+    "padding": 16,
+    "children": [
+      {
+        "class": "HttpClient",
+        "name": "httpApi",
+        "base_url": "http://127.0.0.1:8080"
+      },
+      {
+        "class": "WebSocketClient",
+        "name": "wsConversa",
+        "on_message": "ws_conversa_message"
+      },
+      {
+        "class": "EventStreamClient",
+        "name": "evtAvisos",
+        "on_event": "evt_avisos_event",
+        "on_error": "evt_avisos_error"
+      },
+      {
+        "class": "OpenDialog",
+        "name": "dlgEnviar",
+        "title": "Enviar um arquivo",
+        "on_select": "dlg_enviar_select"
+      },
+      {
+        "class": "SaveDialog",
+        "name": "dlgBaixar",
+        "title": "Baixar o anexo",
+        "on_select": "dlg_baixar_select"
+      },
+      {
+        "class": "Layout",
+        "name": "layEntrar",
+        "height": 40,
+        "align": "top",
+        "children": [
+          {
+            "class": "Edit",
+            "name": "edtUsuario",
+            "text": "admin",
+            "placeholder": "Usuário",
+            "align": "left"
+          },
+          {
+            "class": "Edit",
+            "name": "edtSenha",
+            "placeholder": "Senha",
+            "password": true,
+            "width": 260,
+            "align": "left",
+            "margins": [8, 0, 0, 0]
+          },
+          {
+            "class": "Button",
+            "name": "btnEntrar",
+            "text": "Entrar",
+            "width": 110,
+            "align": "left",
+            "margins": [8, 0, 0, 0],
+            "on_click": "btn_entrar_click"
+          }
+        ]
+      },
+      {
+        "class": "Layout",
+        "name": "layBotoes",
+        "height": 40,
+        "align": "top",
+        "margins": [0, 12, 0, 0],
+        "enabled": false,
+        "children": [
+          {
+            "class": "Button",
+            "name": "btnEnviar",
+            "text": "Enviar…",
+            "width": 110,
+            "align": "left",
+            "on_click": "btn_enviar_click"
+          },
+          {
+            "class": "Button",
+            "name": "btnBaixar",
+            "text": "Baixar…",
+            "width": 110,
+            "align": "left",
+            "margins": [8, 0, 0, 0],
+            "on_click": "btn_baixar_click"
+          },
+          {
+            "class": "Button",
+            "name": "btnExcluir",
+            "text": "Excluir",
+            "width": 110,
+            "align": "left",
+            "margins": [8, 0, 0, 0],
+            "on_click": "btn_excluir_click"
+          },
+          {
+            "class": "Edit",
+            "name": "edtBusca",
+            "placeholder": "Procurar pelo nome",
+            "on_change": "edt_busca_change",
+            "width": 220,
+            "align": "right"
+          }
+        ]
+      },
+      {
+        "class": "Label",
+        "name": "lblSituacao",
+        "text": "Entre com o usuário do servidor de anexos",
+        "height": 28,
+        "align": "bottom",
+        "margins": [0, 8, 0, 0]
+      },
+      {
+        "class": "Layout",
+        "name": "layConversa",
+        "width": 280,
+        "align": "right",
+        "margins": [12, 12, 0, 0],
+        "children": [
+          {
+            "class": "Label",
+            "name": "lblConversa",
+            "text": "A conversa sobre o anexo",
+            "bold": true,
+            "height": 24,
+            "align": "top"
+          },
+          {
+            "class": "Edit",
+            "name": "edtMensagem",
+            "placeholder": "Escreva e aperte Enter",
+            "height": 36,
+            "align": "bottom",
+            "margins": [0, 8, 0, 0],
+            "on_key_down": "edt_mensagem_key_down"
+          },
+          {
+            "class": "ListBox",
+            "name": "lstConversa",
+            "align": "client"
+          }
+        ]
+      },
+      {
+        "class": "ListBox",
+        "name": "lstAnexos",
+        "on_change": "lst_anexos_change",
+        "align": "client",
+        "margins": [0, 12, 0, 0]
+      }
+    ]
+  }
+}

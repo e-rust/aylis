@@ -38,7 +38,9 @@ uma tela por vez e sem TLS: serve para desenvolvimento. Em produção, use a pon
 """
 
 import base64
+import concurrent.futures
 import contextlib
+import datetime
 import hashlib
 import decimal
 import itertools
@@ -48,6 +50,7 @@ import threading
 import socket
 import struct
 import sys
+import traceback
 
 
 def _dialog_icon(icon, icon_color):
@@ -446,6 +449,624 @@ class Point:
         return " ".join("%s,%s" % (_num(p.x), _num(p.y)) for p in points)
 
 
+# O maior corpo que o código recebe de uma API (em caracteres): a tela pode estar no navegador de
+# qualquer um, e não enche a memória do servidor.
+API_REPLY_MAX = 256 * 1024 * 1024
+
+
+class ApiFault(AylisError):
+    """Por que um pedido a uma API não deu certo. O texto (`str(fault)`) já serve para o usuário."""
+
+    def __init__(self, fault):
+        super().__init__(fault.get("message") or "")
+        #: O status da resposta; 0: a API não respondeu (a rede, o endereço, o prazo).
+        self.status = fault.get("status") or 0
+        self.message = fault.get("message") or ""
+        #: Os campos recusados: (campo, motivo).
+        self.fields = [(f.get("field") or "", f.get("message") or "") for f in fault.get("fields") or []]
+        #: O corpo da resposta, como veio.
+        self.body = fault.get("body") or ""
+
+    @property
+    def is_unauthorized(self):
+        """Falta entrar, ou o token venceu."""
+        return self.status == 401
+
+    @property
+    def is_offline(self):
+        """A API não respondeu."""
+        return self.status == 0
+
+
+class ApiUpload:
+    """Um arquivo para o campo de um formulário de uma API."""
+
+    def __init__(self, name, body, type=""):
+        #: O nome que a API recebe.
+        self.name = name
+        self.body = body
+        #: O Content-Type; vazio: o da extensão do nome.
+        self.type = type
+        self.path = ""
+
+    @classmethod
+    def from_file(cls, path):
+        """Um arquivo do computador da tela, lido por ela. É o que serve para um arquivo grande: os
+        bytes não passam pela ligação entre a tela e o código."""
+        out = cls("", b"")
+        out.path = str(path)
+        return out
+
+    def _write(self):
+        if self.path:
+            return {"path": self.path, "type": self.type}
+        return {"name": self.name, "type": self.type, "body": base64.b64encode(self.body).decode("ascii")}
+
+
+class ApiReply:
+    """A resposta de uma rota como veio: o status, os cabeçalhos (em minúsculas) e os bytes."""
+
+    def __init__(self, reply):
+        self.status = reply["status"]
+        self.headers = reply["headers"]
+        self.body = base64.b64decode(reply["body"])
+
+    @property
+    def text(self):
+        return self.body.decode("utf-8", "replace")
+
+
+class ApiBase:
+    """A base do cliente gerado de uma API (`clients/<nome>.py`). Os pedidos vão pelo HttpClient do
+    form, com o `base_url`, os limites e a credencial dele."""
+
+    def __init__(self, http, key_header=None):
+        self._http = http
+        self._key_header = key_header
+
+    def sign_in(self, token):
+        """Manda o token em todos os pedidos deste HttpClient."""
+        self._credential("Authorization", value="Bearer " + token)
+
+    def sign_out(self):
+        """Esquece a credencial."""
+        self._credential("Authorization")
+        if self._key_header:
+            self._credential(self._key_header)
+
+    def _credential(self, header, **value):
+        self._http.aylis.call("api_credential", target=self._http.id, header=header, **value)
+
+    def _json(self, method, path, **parts):
+        return json.loads(self._http.aylis.api_call(self._http, method, path, **parts)["body"])
+
+    def _done(self, method, path, **parts):
+        self._http.aylis.api_call(self._http, method, path, **parts)
+
+    def _raw(self, method, path, **parts):
+        return ApiReply(self._http.aylis.api_call(self._http, method, path, bytes=True, **parts))
+
+    def _save(self, method, path, file, **parts):
+        return self._http.aylis.api_call(self._http, method, path, save_to=str(file), **parts)["file"]
+
+    def _socket(self, socket, path, **parts):
+        self._http.aylis.api_call(self._http, "GET", path, socket=socket.id, key_header=self._key_header, **parts)
+
+    def _events(self, events, path, **parts):
+        self._http.aylis.api_call(self._http, "GET", path, events=events.id, **parts)
+
+    @staticmethod
+    def _bytes(body):
+        return base64.b64encode(body).decode("ascii")
+
+    @staticmethod
+    def _compact(values):
+        """Sem os campos que ficaram sem valor."""
+        return {name: value for name, value in values.items() if value is not None}
+
+    @staticmethod
+    def _date(value):
+        return None if value is None else value.isoformat()
+
+
+# ----- as rotas de uma API (ApiServer): o servidor roda na tela, e o código, aqui -----
+
+
+class ApiError(AylisError):
+    """A recusa de uma rota: o status e a mensagem vão para quem chamou. Qualquer outra exceção é um
+    500, e o texto dela fica só no log."""
+
+    def __init__(self, status, message="", fields=(), detail="", retry_after=None):
+        super().__init__(message or detail)
+        self.status = status
+        self.message = message
+        #: O que está errado em cada parâmetro: (nome, motivo).
+        self.fields = [tuple(f) for f in fields]
+        #: Só para o log.
+        self.detail = detail
+        #: Em quantos segundos vale tentar de novo.
+        self.retry_after = retry_after
+
+    @classmethod
+    def bad_request(cls, message):
+        return cls(400, message)
+
+    @classmethod
+    def invalid(cls, field, message):
+        """Um parâmetro errado."""
+        return cls(400, message, [(field, message)])
+
+    @classmethod
+    def unauthorized(cls):
+        return cls(401, "Não autorizado")
+
+    @classmethod
+    def forbidden(cls):
+        return cls(403, "Sem permissão")
+
+    @classmethod
+    def not_found(cls, what="Registro"):
+        return cls(404, what + " não encontrado")
+
+    @classmethod
+    def conflict(cls, message):
+        return cls(409, message)
+
+    @classmethod
+    def not_implemented(cls):
+        return cls(501, "Rota ainda não implementada")
+
+    def _write(self):
+        return {"status": self.status, "message": self.message, "fields": [list(f) for f in self.fields], "detail": self.detail, "retry_after": self.retry_after}
+
+
+def _api_json(value):
+    """O que o json não sabe escrever: datas, decimais, bytes e objetos."""
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    if isinstance(value, decimal.Decimal):
+        return int(value) if value == value.to_integral_value() else float(value)
+    if isinstance(value, (bytes, bytearray)):
+        return base64.b64encode(value).decode("ascii")
+    if isinstance(value, (set, tuple)):
+        return list(value)
+    if hasattr(value, "__dict__"):
+        return value.__dict__
+    raise TypeError("%s não vira JSON" % type(value).__name__)
+
+
+class ApiResponse:
+    """A resposta de uma rota. Devolver outro valor (um dict, uma lista, um objeto) é o mesmo que
+    ApiResponse.json(valor); None, uma resposta sem conteúdo."""
+
+    def __init__(self, **body):
+        self._body = body
+        self._headers = {}
+
+    @classmethod
+    def json(cls, value):
+        return cls(json=value)
+
+    @classmethod
+    def created(cls, value):
+        """O 201 de um cadastro novo."""
+        return cls(json=value).with_status(201)
+
+    @classmethod
+    def text(cls, text):
+        return cls(text=text)
+
+    @classmethod
+    def bytes(cls, content_type, body):
+        return cls(base64=base64.b64encode(body).decode("ascii"), content_type=content_type)
+
+    @classmethod
+    def file(cls, path, content_type=""):
+        """Um arquivo do disco: o servidor o manda aos poucos, e o download pode continuar de onde parou."""
+        return cls(file=str(path), content_type=content_type)
+
+    @classmethod
+    def no_content(cls):
+        return cls()
+
+    def with_status(self, status):
+        self._body["status"] = status
+        return self
+
+    def with_header(self, name, value):
+        self._headers[name] = str(value)
+        return self
+
+    def with_download(self, name):
+        """O navegador grava com este nome, em vez de abrir."""
+        self._body["download"] = name
+        return self
+
+
+class ApiUser:
+    """Quem chamou."""
+
+    def __init__(self, id, permissions=(), **claims):
+        self.id = str(id)
+        self.permissions = list(permissions)
+        #: O que mais vai no token (a empresa, o nome).
+        self.claims = claims
+
+    def can(self, permission):
+        return permission in self.permissions
+
+    @classmethod
+    def _read(cls, value):
+        if value is None:
+            return None
+        out = cls(value["id"], value.get("permissions") or ())
+        out.claims = value.get("claims") or {}
+        return out
+
+    def _write(self):
+        return {"id": self.id, "permissions": self.permissions, "claims": self.claims}
+
+
+class ApiCredentials:
+    """O que o pedido trouxe para se identificar. kind: token, openid, api_key, basic ou custom."""
+
+    def __init__(self, value):
+        self.kind = value["kind"]
+        #: No token e no openid, quem ele diz ser (já conferido).
+        self.user = ApiUser._read(value.get("user"))
+        self.provider = value.get("provider") or ""
+        self.key = value.get("key") or ""
+        #: No basic.
+        self.name = value.get("name") or ""
+        self.password = value.get("password") or ""
+
+
+class ApiMessage:
+    """Uma mensagem de uma rota que fica aberta."""
+
+    def __init__(self, data, event="", id=""):
+        #: str ou bytes.
+        self.data = data
+        self.event = event
+        self.id = str(id)
+
+    @classmethod
+    def of_json(cls, value, event="", id=""):
+        return cls(json.dumps(value, ensure_ascii=False, default=_api_json), event, id)
+
+    def json(self):
+        """O JSON que chegou; um texto que não é JSON é um 400."""
+        try:
+            return json.loads(self.data)
+        except ValueError:
+            raise ApiError.bad_request("A mensagem não está no formato esperado")
+
+    @staticmethod
+    def _of(message):
+        if not isinstance(message, ApiMessage):
+            message = ApiMessage(message) if isinstance(message, (str, bytes)) else ApiMessage.of_json(message)
+        body = {"text": message.data} if isinstance(message.data, str) else {"base64": base64.b64encode(message.data).decode("ascii")}
+        return {**body, "event": message.event, "id": message.id}
+
+
+class ApiSockets:
+    """Quem está ligado num grupo, ou as conexões de um usuário."""
+
+    def __init__(self, ctx, **who):
+        self._ctx = ctx
+        self._who = who
+
+    def send(self, message):
+        """Manda a todos (um ApiMessage, um texto ou um valor, que vai em JSON). Devolve quantos."""
+        return self._ctx.ask("sockets", message=ApiMessage._of(message), **self._who)
+
+    def count(self):
+        return self._ctx.ask("sockets", **self._who)
+
+    def close(self):
+        self._ctx.ask("sockets", close=True, **self._who)
+
+
+class ApiSocket:
+    """A conexão de uma rota WebSocket ou de eventos. Vale dentro da função; para falar com ela depois,
+    ponha-a num grupo (join) e use ctx.sockets."""
+
+    def __init__(self, ctx, value):
+        self._ctx = ctx
+        self.id = value["id"]
+        #: Os grupos em que está.
+        self.groups = value["groups"]
+
+    def send(self, message):
+        self._ctx._tell("send", message=ApiMessage._of(message))
+
+    def join(self, group):
+        """Entra num grupo. Confira antes se quem chama pode ver o assunto."""
+        self._ctx._tell("join", group=group)
+
+    def leave(self, group):
+        self._ctx._tell("leave", group=group)
+
+    def close(self):
+        self._ctx._tell("close")
+
+
+class ApiFile:
+    """Um arquivo enviado. O nome é o que quem enviou disse: nunca o use para montar um caminho."""
+
+    def __init__(self, ctx, field, index, value):
+        self._ctx, self._field, self._index = ctx, field, index
+        self.name = value["name"]
+        self.content_type = value["content_type"]
+        self.size = value["size"]
+
+    def bytes(self):
+        return self._ctx._pieces("file", name=self._field, index=self._index)
+
+    def save(self, path):
+        """Grava no disco, sem passar pela memória deste programa."""
+        self._ctx.ask("save_file", name=self._field, index=self._index, path=str(path))
+
+
+class ApiDb:
+    """O banco da API (o Database do projeto), com o pool e o usuário nas triggers."""
+
+    def __init__(self, ctx, name):
+        self._ctx = ctx
+        self._name = name
+
+    def query(self, sql, **params):
+        """As linhas, cada uma um dict: db.query("select * from x where id = :id", id=3)."""
+        found = self._ctx.ask("query", db=self._name, sql=sql, params=params)
+        return [dict(zip(found["columns"], row)) for row in found["rows"]]
+
+    def first(self, sql, **params):
+        """A primeira linha, ou None."""
+        rows = self.query(sql, **params)
+        return rows[0] if rows else None
+
+    def value(self, sql, **params):
+        """A primeira coluna da primeira linha, ou None."""
+        row = self.first(sql, **params)
+        return next(iter(row.values())) if row else None
+
+    def execute(self, sql, **params):
+        """Roda um comando e devolve quantas linhas mudou."""
+        return self._ctx.ask("execute", db=self._name, sql=sql, params=params)
+
+    @contextlib.contextmanager
+    def transaction(self):
+        """Tudo ou nada: with db.transaction(): ... confirma no fim; uma exceção desfaz."""
+        self._ctx.ask("begin", db=self._name)
+        try:
+            yield self
+        except BaseException:
+            self._ctx.ask("rollback")
+            raise
+        self._ctx.ask("commit")
+
+
+class ApiContext:
+    """O pedido em volta dos parâmetros. Vale só dentro da função da rota."""
+
+    def __init__(self, api, number, value):
+        self._api = api
+        self._number = number
+        self._answers = queue.Queue()
+        self.method = value["method"]
+        self.path = value["path"]
+        #: O método e o caminho como no cadastro.
+        self.route = value["route"]
+        self.query = value["query"]
+        #: Os cabeçalhos, com o nome em minúsculas.
+        self.headers = value["headers"]
+        self.remote = value["remote"]
+        self.request_id = value["request_id"]
+        #: Quem chamou (None numa rota pública).
+        self.user = ApiUser._read(value.get("user"))
+
+    def header(self, name):
+        return self.headers.get(name.lower())
+
+    def ask(self, op, **fields):
+        """Um pedido ao servidor da API, pelo nome (docs/api.md tem a lista)."""
+        self._api._write({"cmd": "api_ask", "api": self._number, "op": op, **fields})
+        answer = self._answers.get()
+        error = answer.get("error")
+        if error:
+            raise ApiError(error["status"], error["message"], error["fields"], error["detail"], error["retry_after"])
+        return answer.get("result")
+
+    def _tell(self, op, **fields):
+        self._api._write({"cmd": "api_tell", "api": self._number, "op": op, **fields})
+
+    def _pieces(self, op, **fields):
+        out = bytearray()
+        while True:
+            piece = self.ask(op, offset=len(out), **fields)
+            out += base64.b64decode(piece["base64"])
+            if not piece["more"]:
+                return bytes(out)
+
+    def body(self):
+        """O corpo como veio."""
+        return self._pieces("body")
+
+    def read(self):
+        """O próximo pedaço do corpo de uma rota com stream_body (vazio: acabou)."""
+        return base64.b64decode(self.ask("read")["base64"])
+
+    def save_body(self, path):
+        """Grava o corpo de uma rota com stream_body num arquivo e devolve o tamanho."""
+        return self.ask("save_body", path=str(path))
+
+    def db(self, name=""):
+        """O banco da API, ou outro Database pelo nome."""
+        return ApiDb(self, name)
+
+    def transaction(self):
+        """Uma transação do banco da API: with ctx.transaction() as db: ..."""
+        return self.db().transaction()
+
+    def issue_token(self, user):
+        """O JWT do usuário, para a resposta do login."""
+        return self.ask("issue_token", user=user._write())
+
+    def open_session(self, user):
+        """Abre uma sessão: os tokens de acesso e de renovação, prontos para devolver."""
+        return self.ask("open_session", user=user._write())
+
+    def renew_session(self, token, check):
+        """Troca o token de renovação. check(user) devolve o usuário como está agora, ou recusa com
+        um ApiError (e a sessão fecha)."""
+        found = ApiUser._read(self.ask("renew_session", token=token)["check"])
+        try:
+            user = check(found)
+        except ApiError as e:
+            return self.ask("checked", error=e._write())
+        return self.ask("checked", user=user._write())
+
+    def close_session(self):
+        self.ask("close_session")
+
+    def lock(self, name):
+        """Um pedido por vez com este nome, até o fim da função; ocupado, é um 409."""
+        self.ask("lock", name=name)
+
+    def clear_cache(self, name):
+        """Limpa as respostas guardadas com este nome (o cache_names das rotas)."""
+        self.ask("clear_cache", name=name)
+
+    def sockets(self, group):
+        """Quem está ligado e entrou no grupo."""
+        return ApiSockets(self, group=group)
+
+    def user_sockets(self, user):
+        return ApiSockets(self, user=str(user))
+
+    def hash_password(self, password):
+        """O que se guarda no lugar da senha."""
+        return self.ask("hash_password", password=password)
+
+    def verify_password(self, password, stored):
+        """Confere a senha com o que foi guardado (None: não há usuário, e leva o mesmo tempo)."""
+        return self.ask("verify_password", password=password, hash=stored)
+
+
+class ApiChange:
+    """Um registro de um ApiTable prestes a ser gravado."""
+
+    def __init__(self, value):
+        self.table = value["table"]
+        #: insert, update ou delete.
+        self.kind = value["kind"]
+        self.key = value["key"]
+        #: O registro como está no banco (vazio numa inclusão).
+        self.old = value["old"]
+        #: O que vai ser gravado: a função muda, tira e acrescenta à vontade.
+        self.new = value["new"]
+
+    def value(self, column):
+        """O valor da coluna depois de gravar."""
+        return self.new.get(column, self.old.get(column))
+
+
+class _Api:
+    """Os pedidos da API: cada um numa thread, sem a dos eventos."""
+
+    def __init__(self, write):
+        self._write = write
+        self.handlers = {}
+        self._calls = {}
+        self._pool = concurrent.futures.ThreadPoolExecutor(512, "api")
+
+    def receive(self, message):
+        """True: a mensagem era da API."""
+        event = message.get("event")
+        if event == "api":
+            ctx = ApiContext(self, message["api"], message["context"])
+            self._calls[message["api"]] = ctx
+            self._pool.submit(self._run, ctx, message)
+        elif event == "api_answer":
+            ctx = self._calls.get(message["api"])
+            if ctx is not None:
+                ctx._answers.put(message)
+        else:
+            return False
+        return True
+
+    def close(self):
+        """A tela saiu: quem espera uma resposta desiste."""
+        for ctx in list(self._calls.values()):
+            ctx._answers.put({"error": ApiError(503, "", detail="o servidor fechou")._write()})
+        self._pool.shutdown(wait=False)
+
+    def _run(self, ctx, message):
+        try:
+            function = self.handlers.get(message["handler"])
+            if function is None:
+                raise ApiError(501, "Rota ainda não implementada", detail="a função %s não existe no código" % message["handler"])
+            reply = self._call(function, ctx, message)
+        except ApiError as e:
+            reply = {"error": e._write()}
+        except Exception as e:
+            reply = {"error": ApiError(500, detail="%s: %s" % (message["handler"], "".join(traceback.format_exception(type(e), e, e.__traceback__))))._write()}
+        self._calls.pop(ctx._number, None)
+        try:
+            self._write({"cmd": "api_reply", "api": ctx._number, **reply})
+        except Exception as e:
+            self._write({"cmd": "api_reply", "api": ctx._number, "error": ApiError(500, detail=repr(e))._write()})
+
+    def _call(self, function, ctx, message):
+        kind = message["call"]
+        if kind == "auth":
+            return {"user": function(ApiCredentials(message["credentials"]), ctx)._write()}
+        if kind == "task":
+            function(ctx)
+            return {}
+        if kind == "table":
+            change = ApiChange(message["change"])
+            function(change, ctx)
+            return {"new": change.new}
+        values = ApiValues(ctx, message["request"])
+        if kind == "route":
+            out = function(values, ctx)
+            if out is None:
+                return {}
+            if not isinstance(out, ApiResponse):
+                out = ApiResponse.json(out)
+            return {**out._body, "headers": out._headers}
+        socket = ApiSocket(ctx, message["socket"])
+        if kind == "message":
+            content = message["message"]
+            data = content["text"] if "text" in content else base64.b64decode(content["base64"])
+            function(values, ApiMessage(data), socket, ctx)
+        else:
+            function(values, socket, ctx)
+        return {}
+
+
+class ApiValues:
+    """Os parâmetros de um pedido, já conferidos: o pedido tipado gerado lê daqui."""
+
+    def __init__(self, ctx, values):
+        self._ctx = ctx
+        self.values = values
+
+    def get(self, name):
+        return self.values.get(name)
+
+    def date(self, name):
+        value = self.values.get(name)
+        return None if value is None else datetime.date.fromisoformat(value)
+
+    def files(self, name):
+        return [ApiFile(self._ctx, name, i, v) for i, v in enumerate(self.values.get(name) or [])]
+
+    def file(self, name):
+        return next(iter(self.files(name)), None)
+
+
 class AylisComponent:
     """Um componente de um form, pelo id dele na tela (resolvido quando a instância do form é
     montada). As classes de cada componente (Button, Label...) vêm do components.py gerado."""
@@ -559,6 +1180,9 @@ class Aylis:
     # A versão do protocolo do aylis que este cliente fala (o hello, a primeira mensagem).
     PROTOCOL = 1
     _greeted = False
+    # As rotas de uma API (o on_api) e a fila da thread que lê a tela por elas.
+    _api = None
+    _arrived = None
 
     def __init__(self, listen=None):
         """Sem `listen`, conversa por stdin/stdout (o aylis-host inicia este processo). Com
@@ -575,6 +1199,8 @@ class Aylis:
         self._posted = queue.Queue()
         self._queued = []
         self._lines = []
+        # As respostas de um call de fora que chegaram durante um de dentro.
+        self._answers = {}
         # Esperando um diálogo (message_dlg, show_modal sem on_close): os eventos rodam já.
         self._waiting = 0
         # Handlers rodando: um evento que pergunta roda já, mesmo com um deles num call.
@@ -598,7 +1224,7 @@ class Aylis:
             self._write({"cmd": "hello", "protocol": self.PROTOCOL, "client": "python", "features": ["done"]})
 
     def _write(self, message):
-        text = json.dumps(message, ensure_ascii=False)
+        text = json.dumps(message, ensure_ascii=False, default=_api_json)
         with self._write_lock:
             if self._ws is not None:
                 self._ws.send(text)
@@ -651,7 +1277,7 @@ class Aylis:
         request_id = next(self._ids)
         self._write({"id": request_id, "cmd": cmd, **fields})
         while True:
-            message = self._read()
+            message = self._answers.pop(request_id, None) or self._read()
             if message is None:
                 raise AylisError("a tela foi fechada")
             if message.get("id") == request_id:
@@ -666,6 +1292,9 @@ class Aylis:
                 continue
             # Esperando um diálogo, os eventos (os do modal) rodam já; um evento que pergunta
             # também (o data post do próprio backend dispara o before_post).
+            if isinstance(message.get("id"), int):
+                self._answers[message["id"]] = message
+                continue
             event = message.get("event")
             if event and event not in ("closed", "ping") and (self._waiting > 0 or ("ask" in message and self._running < 8)):
                 self._handle(message)
@@ -690,6 +1319,24 @@ class Aylis:
             return self.call(cmd, wait=True, **fields)
         finally:
             self._waiting -= 1
+
+    def api_call(self, http, method, path, **parts):
+        """Chama uma rota pelo HttpClient `http` e espera a resposta, com os eventos rodando (o
+        cliente gerado de uma API usa: veja ApiBase). Uma recusa levanta ApiFault."""
+        reply = self._wait_call("api_call", target=http.id, method=method, path=path, **parts)
+        if "fault" in reply:
+            raise ApiFault(reply["fault"])
+        # Uma resposta grande vem em pedaços: a ponte não aceita uma mensagem enorme da tela.
+        body, size, more = [reply.get("body", "")], len(reply.get("body", "")), reply.get("more")
+        while more is not None:
+            part = self.call("api_part", more=more)
+            body.append(part["body"])
+            size += len(part["body"])
+            more = part.get("more")
+            if not part["body"] or size > API_REPLY_MAX:
+                raise AylisError("a resposta da API é grande demais para o código: grave-a em disco (a função _to)")
+        reply["body"] = "".join(body)
+        return reply
 
     def create_form(self, name):
         """Cria um form do projeto; se já existe, devolve o mesmo."""
@@ -816,7 +1463,42 @@ class Aylis:
             return function
         return register
 
+    def on_api(self, name, function):
+        """Registra a função de uma rota, uma tarefa ou uma conferência pelo nome do cadastro
+        ("dmClientes.obter"). Ela roda numa thread própria: não use os componentes nela (leve
+        o que for da tela com post). O código gerado chama."""
+        if self._api is None:
+            # Um evento demorado na thread principal não pode segurar os pedidos: outra lê.
+            self._api = _Api(self._write)
+            self._arrived = queue.Queue()
+            threading.Thread(target=self._read_all, name="aylis-read", daemon=True).start()
+        self._api.handlers[name] = function
+
+    def _read_all(self):
+        while True:
+            message = self._read_message()
+            if message is None:
+                self._api.close()
+            elif self._api.receive(message):
+                continue
+            self._arrived.put(message)
+            if message is None:
+                return
+
+    def api_send(self, message, group=None, user=None):
+        """De um evento: manda a quem está ligado na API, no grupo ou do usuário (nas rotas, use
+        ctx.sockets)."""
+        who = {"user": str(user)} if user is not None else {"group": group or ""}
+        self._write({"cmd": "api_send", "message": ApiMessage._of(message), **who})
+
+    def api_clear_cache(self, name):
+        """De um evento: limpa as respostas guardadas com este nome (nas rotas, ctx.clear_cache)."""
+        self._write({"cmd": "api_clear_cache", "name": name})
+
     def _read(self):
+        return self._arrived.get() if self._arrived is not None else self._read_message()
+
+    def _read_message(self):
         if self._ws is not None:
             while not self._lines:
                 text = self._ws.recv()
@@ -967,6 +1649,7 @@ class Session(Aylis):
         self._posted = queue.Queue()
         self._queued = []
         self._lines = []
+        self._answers = {}
         self._ws = None
         self._inbox = queue.Queue()
         self._forms = {}

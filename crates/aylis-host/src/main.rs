@@ -250,17 +250,24 @@ fn run(args: Args) -> Result<(), Error> {
         send(&events, &event)
     });
 
+    // As rotas da API: cada pedido vai direto da thread dele ao backend, sem a dos componentes.
+    let requests = out.clone();
+    let bridge = aylis::api::ApiBridge::attach(&mut ui, move |message| send(&requests, message));
+
     // A saída de emergência (o "não está respondendo" do segundo X): o backend travado sai
     // junto, sem os 3 s de espera.
     ui.on_terminate(|_| TERMINATED.store(true, std::sync::atomic::Ordering::Relaxed));
-    let form = startup(&mut ui, &mut lines, &out, main_form)?;
+    let form = startup(&mut ui, &mut lines, &out, main_form, &bridge)?;
     aylis_project::fire_created(&mut ui, &created);
+    // Só sem janela há API. A ponte segura a entrada do backend: guardada aqui, ele não veria o fim
+    // dela ao fechar, e seria morto depois dos 3 s de espera.
+    let mut bridge = console.is_some().then_some(bridge);
     let mut reader = None;
     let result = match (script, &args.png, console) {
         (Some((script, output)), _, _) => scripted(ui, form, lines, &out, script, output),
         (None, Some(path), _) => headless(ui, form, lines, &out, path),
         (None, None, Some(kind)) => {
-            let (result, thread) = no_window(ui, lines, out.clone(), kind);
+            let (result, thread) = no_window(ui, lines, out.clone(), kind, bridge.take().expect("a ponte do console"));
             reader = Some(thread);
             result
         }
@@ -282,13 +289,13 @@ fn run(args: Args) -> Result<(), Error> {
 /// [`aylis::service`]). As mensagens do backend entram pela fila do `post`; o console termina
 /// quando a tela e o backend param (o `ping`), o serviço no `on_stop`. Devolve também a thread que
 /// lê o backend, que segue até ele fechar a saída.
-fn no_window(mut ui: Ui, lines: transport::Incoming, out: Output, kind: aylis_project::ProjectKind) -> (Result<(), Error>, std::thread::JoinHandle<()>) {
+fn no_window(mut ui: Ui, lines: transport::Incoming, out: Output, kind: aylis_project::ProjectKind, bridge: aylis::api::ApiBridge) -> (Result<(), Error>, std::thread::JoinHandle<()>) {
     aylis_remote::set_reader_posters(&mut ui, 1);
     let poster = ui.poster();
     let thread = std::thread::spawn(move || {
         for line in lines {
             let Ok(line) = line else { break };
-            let Some(message) = parse(&line) else { continue };
+            let Some(message) = parse(&line).filter(|m| !bridge.receive(m)) else { continue };
             let out = out.clone();
             poster.post(move |ui| {
                 if let Some(reply) = handle_message(ui, &message) {
@@ -297,6 +304,7 @@ fn no_window(mut ui: Ui, lines: transport::Incoming, out: Output, kind: aylis_pr
                 ui.process_events();
             });
         }
+        bridge.close();
         // O backend terminou: o programa também.
         poster.post(|ui| ui.request_close());
     });
@@ -317,11 +325,12 @@ fn startup(
     lines: &mut transport::Incoming,
     out: &Output,
     main_form: Option<ComponentId>,
+    bridge: &aylis::api::ApiBridge,
 ) -> Result<ComponentId, Error> {
     // A primeira mensagem tem de ser o `hello` (a versão do protocolo); antes dele, nada roda.
     let mut handshake = aylis_remote::Handshake::default();
     for line in lines.by_ref() {
-        let Some(message) = parse(&line?) else { continue };
+        let Some(message) = parse(&line?).filter(|m| !bridge.receive(m)) else { continue };
         if let Some(refused) = handshake.check(&message) {
             send(out, &refused);
             continue;
@@ -381,14 +390,20 @@ fn headless(mut ui: Ui, form: ComponentId, lines: transport::Incoming, out: &Out
     let _ = ui.show(form);
     ui.process_events();
     ui.layout();
-    for line in lines {
-        let Some(message) = parse(&line?) else { continue };
-        if let Some(reply) = handle_message(&mut ui, &message) {
-            send(out, &reply);
+    // Entre uma mensagem e outra, o que as threads mandaram para a tela (a resposta da rede).
+    let (tx, received) = std::sync::mpsc::sync_channel(aylis_remote::inbox::INBOX_CAPACITY);
+    std::thread::spawn(move || lines.map(|line| tx.send(line)).take_while(Result::is_ok).for_each(drop));
+    while !ui.close_requested() {
+        match received.recv_timeout(std::time::Duration::from_millis(5)) {
+            Ok(line) => {
+                if let Some(reply) = parse(&line?).and_then(|message| handle_message(&mut ui, &message)) {
+                    send(out, &reply);
+                }
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
         }
-        if ui.close_requested() {
-            break;
-        }
+        ui.process_posted();
     }
     let (w, h) = ui.control(form).map_or((800.0, 600.0), |cb| (cb.width(), cb.height()));
     let background = ui.theme().color("background");

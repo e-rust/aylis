@@ -16,7 +16,7 @@ use crate::lang::property_label;
 use crate::nonvisual;
 
 /// Os guias de `docs/` que não vão para a página (histórico interno e roteiros de teste).
-const PRIVATE_GUIDES: &[&str] = &["historico-decisoes.md", "testes-em-dispositivos.md", "roteiro-de-conferencia.md", "proposta-llm-ci.md", "plano.md", "ajustes-pendentes.md", "gpu-por-monitor.md"];
+const PRIVATE_GUIDES: &[&str] = &["historico-decisoes.md", "testes-em-dispositivos.md", "roteiro-de-conferencia.md", "proposta-llm-ci.md", "plano.md", "ajustes-pendentes.md", "gpu-por-monitor.md", "testes-do-banco.md"];
 
 /// "Comece aqui": a visão geral e os tutoriais, nesta ordem (o resto de `docs/` vai para os
 /// guias).
@@ -131,6 +131,10 @@ const EVENT_NOTES: &[(&str, &str)] = &[
     ("on_show", "o form abriu"),
     ("on_close", "o form fechou"),
     ("on_close_query", "o form vai fechar: `Err` recusa (o X não fecha)"),
+    ("on_pointer_down_outside", "apertou fora do componente, dos de dentro e das listas abertas por eles; só com ele à vista. O clique segue para quem foi clicado. O botão que abre o painel também está fora dele"),
+    ("on_child_pointer_down", "apertou num componente de dentro, em qualquer nível; a posição é a deste componente"),
+    ("on_pointer_enter_within", "o mouse entrou no componente ou num dos de dentro; passar de um para o outro não conta de novo"),
+    ("on_pointer_leave_within", "o mouse saiu do componente e de todos os de dentro"),
     ("on_swipe", "o dedo deslizou rápido para um lado (`direction`: `left`, `right`, `up` ou `down`) sem ter rolado nada nesse eixo; sobe para os pais até um tratar"),
     ("on_swipe_action", "o toque numa ação da linha deslizada (`swipe_actions`): o item (`index`) e a ação (`action`)"),
     ("on_back", "a tecla Voltar do celular, no form do topo: responda `handled` (ou `Err`) quando o app tratar (voltar a tela de dentro); sem isso, o de sempre"),
@@ -182,6 +186,8 @@ const CLASS_EVENT_NOTES: &[(&str, &str, &str)] = &[
     ("Chip", "on_click", "o clique (soltar em cima, ou Espaço e Enter com o foco); com `checkable`, vem depois do `on_change`"),
     ("SplitButton", "on_dropdown", "a seta foi apertada e solta: o menu do `popup_menu` abre em seguida"),
     ("RangeSlider", "on_change", "uma das pontas mudou (o arraste ou o teclado): o app lê `low` e `high`"),
+    ("ApiServer", "on_request", "um pedido foi atendido: o método, o caminho, o status, o tempo e o usuário"),
+    ("ApiServer", "on_error", "o servidor não ligou (a porta em uso, o segredo que falta, duas rotas iguais), com o motivo"),
     ("SystemCall", "on_answer", "a chamada recebida foi atendida fora do app (a notificação, o fone, o carro, o relógio), com o id; ela já está em curso"),
     ("SystemCall", "on_reject", "a chamada recebida foi recusada fora do app, com o id"),
     ("SystemCall", "on_end", "a chamada acabou fora do app (o fone, o carro, o relógio, o tempo do toque), com o id e o motivo (`reason`); o `end` do próprio app não avisa"),
@@ -741,6 +747,10 @@ const PROP_FIELDS: &[(&str, &str, &str, &str)] = &[
     ("ControlBase", "hover_delay", "RareTexts", "hover_delay"),
     ("ControlBase", "translate_x", "ControlBase", "translate"),
     ("ControlBase", "translate_y", "ControlBase", "translate"),
+    ("ControlBase", "zoom_x", "ControlBase", "zoom"),
+    ("ControlBase", "zoom_y", "ControlBase", "zoom"),
+    ("ControlBase", "zoom_origin_x", "ControlBase", "zoom_origin"),
+    ("ControlBase", "zoom_origin_y", "ControlBase", "zoom_origin"),
     ("ControlBase", "translate", "ControlBase", "translatable"),
     ("Field", "type", "Field", "field_type"),
     ("ClientDataSet", "active", "ClientDataSet", "wants_open"),

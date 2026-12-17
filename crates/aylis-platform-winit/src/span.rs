@@ -434,6 +434,11 @@ impl App {
         #[cfg(not(any(web, mobile)))]
         {
             attributes = attributes.with_window_icon(self.icon.clone());
+            #[cfg(windows)]
+            if self.icon_changed {
+                use winit::platform::windows::WindowAttributesExtWindows;
+                attributes = attributes.with_taskbar_icon(self.icon.clone());
+            }
         }
         #[cfg(windows)]
         {

@@ -831,6 +831,14 @@ struct Button : aylis::Component {
     void set_translate_x(double v) const { set_prop_("translate_x", v); }
     double translate_y() const { return get_prop_("translate_y").number(); }
     void set_translate_y(double v) const { set_prop_("translate_y", v); }
+    double zoom_x() const { return get_prop_("zoom_x").number(); }
+    void set_zoom_x(double v) const { set_prop_("zoom_x", v); }
+    double zoom_y() const { return get_prop_("zoom_y").number(); }
+    void set_zoom_y(double v) const { set_prop_("zoom_y", v); }
+    double zoom_origin_x() const { return get_prop_("zoom_origin_x").number(); }
+    void set_zoom_origin_x(double v) const { set_prop_("zoom_origin_x", v); }
+    double zoom_origin_y() const { return get_prop_("zoom_origin_y").number(); }
+    void set_zoom_origin_y(double v) const { set_prop_("zoom_origin_y", v); }
     double aspect_ratio() const { return get_prop_("aspect_ratio").number(); }
     void set_aspect_ratio(double v) const { set_prop_("aspect_ratio", v); }
     double max_width() const { return get_prop_("max_width").number(); }
@@ -911,6 +919,10 @@ struct Button : aylis::Component {
     void set_on_long_press(const std::string& v) const { set_prop_("on_long_press", v); }
     std::string on_pointer_down() const { return get_prop_("on_pointer_down").str(); }
     void set_on_pointer_down(const std::string& v) const { set_prop_("on_pointer_down", v); }
+    std::string on_pointer_down_outside() const { return get_prop_("on_pointer_down_outside").str(); }
+    void set_on_pointer_down_outside(const std::string& v) const { set_prop_("on_pointer_down_outside", v); }
+    std::string on_child_pointer_down() const { return get_prop_("on_child_pointer_down").str(); }
+    void set_on_child_pointer_down(const std::string& v) const { set_prop_("on_child_pointer_down", v); }
     std::string on_pointer_up() const { return get_prop_("on_pointer_up").str(); }
     void set_on_pointer_up(const std::string& v) const { set_prop_("on_pointer_up", v); }
     std::string on_pointer_move() const { return get_prop_("on_pointer_move").str(); }
@@ -919,6 +931,10 @@ struct Button : aylis::Component {
     void set_on_pointer_enter(const std::string& v) const { set_prop_("on_pointer_enter", v); }
     std::string on_pointer_leave() const { return get_prop_("on_pointer_leave").str(); }
     void set_on_pointer_leave(const std::string& v) const { set_prop_("on_pointer_leave", v); }
+    std::string on_pointer_enter_within() const { return get_prop_("on_pointer_enter_within").str(); }
+    void set_on_pointer_enter_within(const std::string& v) const { set_prop_("on_pointer_enter_within", v); }
+    std::string on_pointer_leave_within() const { return get_prop_("on_pointer_leave_within").str(); }
+    void set_on_pointer_leave_within(const std::string& v) const { set_prop_("on_pointer_leave_within", v); }
     std::string on_wheel() const { return get_prop_("on_wheel").str(); }
     void set_on_wheel(const std::string& v) const { set_prop_("on_wheel", v); }
     std::string on_gesture() const { return get_prop_("on_gesture").str(); }
@@ -1048,6 +1064,8 @@ struct Form : aylis::FormBase {
     void set_force_foreground(bool v) const { set_prop_("force_foreground", v); }
     CloseAction close_action() const { return enum_of_<CloseAction>(get_prop_("close_action"), CloseAction_names); }
     void set_close_action(CloseAction v) const { set_prop_("close_action", aylis::Json(CloseAction_names[static_cast<int>(v)])); }
+    bool close_to_tray() const { return get_prop_("close_to_tray").boolean(); }
+    void set_close_to_tray(bool v) const { set_prop_("close_to_tray", v); }
     double frame_rate() const { return get_prop_("frame_rate").number(); }
     void set_frame_rate(double v) const { set_prop_("frame_rate", v); }
     double max_paint_rate() const { return get_prop_("max_paint_rate").number(); }
@@ -1168,6 +1186,14 @@ struct Form : aylis::FormBase {
     void set_translate_x(double v) const { set_prop_("translate_x", v); }
     double translate_y() const { return get_prop_("translate_y").number(); }
     void set_translate_y(double v) const { set_prop_("translate_y", v); }
+    double zoom_x() const { return get_prop_("zoom_x").number(); }
+    void set_zoom_x(double v) const { set_prop_("zoom_x", v); }
+    double zoom_y() const { return get_prop_("zoom_y").number(); }
+    void set_zoom_y(double v) const { set_prop_("zoom_y", v); }
+    double zoom_origin_x() const { return get_prop_("zoom_origin_x").number(); }
+    void set_zoom_origin_x(double v) const { set_prop_("zoom_origin_x", v); }
+    double zoom_origin_y() const { return get_prop_("zoom_origin_y").number(); }
+    void set_zoom_origin_y(double v) const { set_prop_("zoom_origin_y", v); }
     double aspect_ratio() const { return get_prop_("aspect_ratio").number(); }
     void set_aspect_ratio(double v) const { set_prop_("aspect_ratio", v); }
     double max_width() const { return get_prop_("max_width").number(); }
@@ -1248,6 +1274,10 @@ struct Form : aylis::FormBase {
     void set_on_long_press(const std::string& v) const { set_prop_("on_long_press", v); }
     std::string on_pointer_down() const { return get_prop_("on_pointer_down").str(); }
     void set_on_pointer_down(const std::string& v) const { set_prop_("on_pointer_down", v); }
+    std::string on_pointer_down_outside() const { return get_prop_("on_pointer_down_outside").str(); }
+    void set_on_pointer_down_outside(const std::string& v) const { set_prop_("on_pointer_down_outside", v); }
+    std::string on_child_pointer_down() const { return get_prop_("on_child_pointer_down").str(); }
+    void set_on_child_pointer_down(const std::string& v) const { set_prop_("on_child_pointer_down", v); }
     std::string on_pointer_up() const { return get_prop_("on_pointer_up").str(); }
     void set_on_pointer_up(const std::string& v) const { set_prop_("on_pointer_up", v); }
     std::string on_pointer_move() const { return get_prop_("on_pointer_move").str(); }
@@ -1256,6 +1286,10 @@ struct Form : aylis::FormBase {
     void set_on_pointer_enter(const std::string& v) const { set_prop_("on_pointer_enter", v); }
     std::string on_pointer_leave() const { return get_prop_("on_pointer_leave").str(); }
     void set_on_pointer_leave(const std::string& v) const { set_prop_("on_pointer_leave", v); }
+    std::string on_pointer_enter_within() const { return get_prop_("on_pointer_enter_within").str(); }
+    void set_on_pointer_enter_within(const std::string& v) const { set_prop_("on_pointer_enter_within", v); }
+    std::string on_pointer_leave_within() const { return get_prop_("on_pointer_leave_within").str(); }
+    void set_on_pointer_leave_within(const std::string& v) const { set_prop_("on_pointer_leave_within", v); }
     std::string on_wheel() const { return get_prop_("on_wheel").str(); }
     void set_on_wheel(const std::string& v) const { set_prop_("on_wheel", v); }
     std::string on_gesture() const { return get_prop_("on_gesture").str(); }
@@ -1393,6 +1427,14 @@ struct GridLayout : aylis::Component {
     void set_translate_x(double v) const { set_prop_("translate_x", v); }
     double translate_y() const { return get_prop_("translate_y").number(); }
     void set_translate_y(double v) const { set_prop_("translate_y", v); }
+    double zoom_x() const { return get_prop_("zoom_x").number(); }
+    void set_zoom_x(double v) const { set_prop_("zoom_x", v); }
+    double zoom_y() const { return get_prop_("zoom_y").number(); }
+    void set_zoom_y(double v) const { set_prop_("zoom_y", v); }
+    double zoom_origin_x() const { return get_prop_("zoom_origin_x").number(); }
+    void set_zoom_origin_x(double v) const { set_prop_("zoom_origin_x", v); }
+    double zoom_origin_y() const { return get_prop_("zoom_origin_y").number(); }
+    void set_zoom_origin_y(double v) const { set_prop_("zoom_origin_y", v); }
     double aspect_ratio() const { return get_prop_("aspect_ratio").number(); }
     void set_aspect_ratio(double v) const { set_prop_("aspect_ratio", v); }
     double max_width() const { return get_prop_("max_width").number(); }
@@ -1473,6 +1515,10 @@ struct GridLayout : aylis::Component {
     void set_on_long_press(const std::string& v) const { set_prop_("on_long_press", v); }
     std::string on_pointer_down() const { return get_prop_("on_pointer_down").str(); }
     void set_on_pointer_down(const std::string& v) const { set_prop_("on_pointer_down", v); }
+    std::string on_pointer_down_outside() const { return get_prop_("on_pointer_down_outside").str(); }
+    void set_on_pointer_down_outside(const std::string& v) const { set_prop_("on_pointer_down_outside", v); }
+    std::string on_child_pointer_down() const { return get_prop_("on_child_pointer_down").str(); }
+    void set_on_child_pointer_down(const std::string& v) const { set_prop_("on_child_pointer_down", v); }
     std::string on_pointer_up() const { return get_prop_("on_pointer_up").str(); }
     void set_on_pointer_up(const std::string& v) const { set_prop_("on_pointer_up", v); }
     std::string on_pointer_move() const { return get_prop_("on_pointer_move").str(); }
@@ -1481,6 +1527,10 @@ struct GridLayout : aylis::Component {
     void set_on_pointer_enter(const std::string& v) const { set_prop_("on_pointer_enter", v); }
     std::string on_pointer_leave() const { return get_prop_("on_pointer_leave").str(); }
     void set_on_pointer_leave(const std::string& v) const { set_prop_("on_pointer_leave", v); }
+    std::string on_pointer_enter_within() const { return get_prop_("on_pointer_enter_within").str(); }
+    void set_on_pointer_enter_within(const std::string& v) const { set_prop_("on_pointer_enter_within", v); }
+    std::string on_pointer_leave_within() const { return get_prop_("on_pointer_leave_within").str(); }
+    void set_on_pointer_leave_within(const std::string& v) const { set_prop_("on_pointer_leave_within", v); }
     std::string on_wheel() const { return get_prop_("on_wheel").str(); }
     void set_on_wheel(const std::string& v) const { set_prop_("on_wheel", v); }
     std::string on_gesture() const { return get_prop_("on_gesture").str(); }
@@ -1555,6 +1605,8 @@ struct Label : aylis::Component {
     void set_max_lines(long long v) const { set_prop_("max_lines", v); }
     std::optional<aylis::Component> focus_control() const { return get_ref_("focus_control"); }
     void set_focus_control(const std::optional<aylis::Component>& v) const { set_ref_("focus_control", v); }
+    bool show_mnemonic() const { return get_prop_("show_mnemonic").boolean(); }
+    void set_show_mnemonic(bool v) const { set_prop_("show_mnemonic", v); }
     double left() const { return get_prop_("left").number(); }
     void set_left(double v) const { set_prop_("left", v); }
     double top() const { return get_prop_("top").number(); }
@@ -1625,6 +1677,14 @@ struct Label : aylis::Component {
     void set_translate_x(double v) const { set_prop_("translate_x", v); }
     double translate_y() const { return get_prop_("translate_y").number(); }
     void set_translate_y(double v) const { set_prop_("translate_y", v); }
+    double zoom_x() const { return get_prop_("zoom_x").number(); }
+    void set_zoom_x(double v) const { set_prop_("zoom_x", v); }
+    double zoom_y() const { return get_prop_("zoom_y").number(); }
+    void set_zoom_y(double v) const { set_prop_("zoom_y", v); }
+    double zoom_origin_x() const { return get_prop_("zoom_origin_x").number(); }
+    void set_zoom_origin_x(double v) const { set_prop_("zoom_origin_x", v); }
+    double zoom_origin_y() const { return get_prop_("zoom_origin_y").number(); }
+    void set_zoom_origin_y(double v) const { set_prop_("zoom_origin_y", v); }
     double aspect_ratio() const { return get_prop_("aspect_ratio").number(); }
     void set_aspect_ratio(double v) const { set_prop_("aspect_ratio", v); }
     double max_width() const { return get_prop_("max_width").number(); }
@@ -1705,6 +1765,10 @@ struct Label : aylis::Component {
     void set_on_long_press(const std::string& v) const { set_prop_("on_long_press", v); }
     std::string on_pointer_down() const { return get_prop_("on_pointer_down").str(); }
     void set_on_pointer_down(const std::string& v) const { set_prop_("on_pointer_down", v); }
+    std::string on_pointer_down_outside() const { return get_prop_("on_pointer_down_outside").str(); }
+    void set_on_pointer_down_outside(const std::string& v) const { set_prop_("on_pointer_down_outside", v); }
+    std::string on_child_pointer_down() const { return get_prop_("on_child_pointer_down").str(); }
+    void set_on_child_pointer_down(const std::string& v) const { set_prop_("on_child_pointer_down", v); }
     std::string on_pointer_up() const { return get_prop_("on_pointer_up").str(); }
     void set_on_pointer_up(const std::string& v) const { set_prop_("on_pointer_up", v); }
     std::string on_pointer_move() const { return get_prop_("on_pointer_move").str(); }
@@ -1713,6 +1777,10 @@ struct Label : aylis::Component {
     void set_on_pointer_enter(const std::string& v) const { set_prop_("on_pointer_enter", v); }
     std::string on_pointer_leave() const { return get_prop_("on_pointer_leave").str(); }
     void set_on_pointer_leave(const std::string& v) const { set_prop_("on_pointer_leave", v); }
+    std::string on_pointer_enter_within() const { return get_prop_("on_pointer_enter_within").str(); }
+    void set_on_pointer_enter_within(const std::string& v) const { set_prop_("on_pointer_enter_within", v); }
+    std::string on_pointer_leave_within() const { return get_prop_("on_pointer_leave_within").str(); }
+    void set_on_pointer_leave_within(const std::string& v) const { set_prop_("on_pointer_leave_within", v); }
     std::string on_wheel() const { return get_prop_("on_wheel").str(); }
     void set_on_wheel(const std::string& v) const { set_prop_("on_wheel", v); }
     std::string on_gesture() const { return get_prop_("on_gesture").str(); }
@@ -1835,6 +1903,14 @@ struct Layout : aylis::Component {
     void set_translate_x(double v) const { set_prop_("translate_x", v); }
     double translate_y() const { return get_prop_("translate_y").number(); }
     void set_translate_y(double v) const { set_prop_("translate_y", v); }
+    double zoom_x() const { return get_prop_("zoom_x").number(); }
+    void set_zoom_x(double v) const { set_prop_("zoom_x", v); }
+    double zoom_y() const { return get_prop_("zoom_y").number(); }
+    void set_zoom_y(double v) const { set_prop_("zoom_y", v); }
+    double zoom_origin_x() const { return get_prop_("zoom_origin_x").number(); }
+    void set_zoom_origin_x(double v) const { set_prop_("zoom_origin_x", v); }
+    double zoom_origin_y() const { return get_prop_("zoom_origin_y").number(); }
+    void set_zoom_origin_y(double v) const { set_prop_("zoom_origin_y", v); }
     double aspect_ratio() const { return get_prop_("aspect_ratio").number(); }
     void set_aspect_ratio(double v) const { set_prop_("aspect_ratio", v); }
     double max_width() const { return get_prop_("max_width").number(); }
@@ -1913,6 +1989,10 @@ struct Layout : aylis::Component {
     void set_on_long_press(const std::string& v) const { set_prop_("on_long_press", v); }
     std::string on_pointer_down() const { return get_prop_("on_pointer_down").str(); }
     void set_on_pointer_down(const std::string& v) const { set_prop_("on_pointer_down", v); }
+    std::string on_pointer_down_outside() const { return get_prop_("on_pointer_down_outside").str(); }
+    void set_on_pointer_down_outside(const std::string& v) const { set_prop_("on_pointer_down_outside", v); }
+    std::string on_child_pointer_down() const { return get_prop_("on_child_pointer_down").str(); }
+    void set_on_child_pointer_down(const std::string& v) const { set_prop_("on_child_pointer_down", v); }
     std::string on_pointer_up() const { return get_prop_("on_pointer_up").str(); }
     void set_on_pointer_up(const std::string& v) const { set_prop_("on_pointer_up", v); }
     std::string on_pointer_move() const { return get_prop_("on_pointer_move").str(); }
@@ -1921,6 +2001,10 @@ struct Layout : aylis::Component {
     void set_on_pointer_enter(const std::string& v) const { set_prop_("on_pointer_enter", v); }
     std::string on_pointer_leave() const { return get_prop_("on_pointer_leave").str(); }
     void set_on_pointer_leave(const std::string& v) const { set_prop_("on_pointer_leave", v); }
+    std::string on_pointer_enter_within() const { return get_prop_("on_pointer_enter_within").str(); }
+    void set_on_pointer_enter_within(const std::string& v) const { set_prop_("on_pointer_enter_within", v); }
+    std::string on_pointer_leave_within() const { return get_prop_("on_pointer_leave_within").str(); }
+    void set_on_pointer_leave_within(const std::string& v) const { set_prop_("on_pointer_leave_within", v); }
     std::string on_wheel() const { return get_prop_("on_wheel").str(); }
     void set_on_wheel(const std::string& v) const { set_prop_("on_wheel", v); }
     std::string on_gesture() const { return get_prop_("on_gesture").str(); }
@@ -2041,6 +2125,14 @@ struct ListView : aylis::Component {
     void set_translate_x(double v) const { set_prop_("translate_x", v); }
     double translate_y() const { return get_prop_("translate_y").number(); }
     void set_translate_y(double v) const { set_prop_("translate_y", v); }
+    double zoom_x() const { return get_prop_("zoom_x").number(); }
+    void set_zoom_x(double v) const { set_prop_("zoom_x", v); }
+    double zoom_y() const { return get_prop_("zoom_y").number(); }
+    void set_zoom_y(double v) const { set_prop_("zoom_y", v); }
+    double zoom_origin_x() const { return get_prop_("zoom_origin_x").number(); }
+    void set_zoom_origin_x(double v) const { set_prop_("zoom_origin_x", v); }
+    double zoom_origin_y() const { return get_prop_("zoom_origin_y").number(); }
+    void set_zoom_origin_y(double v) const { set_prop_("zoom_origin_y", v); }
     double aspect_ratio() const { return get_prop_("aspect_ratio").number(); }
     void set_aspect_ratio(double v) const { set_prop_("aspect_ratio", v); }
     double max_width() const { return get_prop_("max_width").number(); }
@@ -2121,6 +2213,10 @@ struct ListView : aylis::Component {
     void set_on_long_press(const std::string& v) const { set_prop_("on_long_press", v); }
     std::string on_pointer_down() const { return get_prop_("on_pointer_down").str(); }
     void set_on_pointer_down(const std::string& v) const { set_prop_("on_pointer_down", v); }
+    std::string on_pointer_down_outside() const { return get_prop_("on_pointer_down_outside").str(); }
+    void set_on_pointer_down_outside(const std::string& v) const { set_prop_("on_pointer_down_outside", v); }
+    std::string on_child_pointer_down() const { return get_prop_("on_child_pointer_down").str(); }
+    void set_on_child_pointer_down(const std::string& v) const { set_prop_("on_child_pointer_down", v); }
     std::string on_pointer_up() const { return get_prop_("on_pointer_up").str(); }
     void set_on_pointer_up(const std::string& v) const { set_prop_("on_pointer_up", v); }
     std::string on_pointer_move() const { return get_prop_("on_pointer_move").str(); }
@@ -2129,6 +2225,10 @@ struct ListView : aylis::Component {
     void set_on_pointer_enter(const std::string& v) const { set_prop_("on_pointer_enter", v); }
     std::string on_pointer_leave() const { return get_prop_("on_pointer_leave").str(); }
     void set_on_pointer_leave(const std::string& v) const { set_prop_("on_pointer_leave", v); }
+    std::string on_pointer_enter_within() const { return get_prop_("on_pointer_enter_within").str(); }
+    void set_on_pointer_enter_within(const std::string& v) const { set_prop_("on_pointer_enter_within", v); }
+    std::string on_pointer_leave_within() const { return get_prop_("on_pointer_leave_within").str(); }
+    void set_on_pointer_leave_within(const std::string& v) const { set_prop_("on_pointer_leave_within", v); }
     std::string on_wheel() const { return get_prop_("on_wheel").str(); }
     void set_on_wheel(const std::string& v) const { set_prop_("on_wheel", v); }
     std::string on_gesture() const { return get_prop_("on_gesture").str(); }
@@ -2278,6 +2378,14 @@ struct Panel : aylis::Component {
     void set_translate_x(double v) const { set_prop_("translate_x", v); }
     double translate_y() const { return get_prop_("translate_y").number(); }
     void set_translate_y(double v) const { set_prop_("translate_y", v); }
+    double zoom_x() const { return get_prop_("zoom_x").number(); }
+    void set_zoom_x(double v) const { set_prop_("zoom_x", v); }
+    double zoom_y() const { return get_prop_("zoom_y").number(); }
+    void set_zoom_y(double v) const { set_prop_("zoom_y", v); }
+    double zoom_origin_x() const { return get_prop_("zoom_origin_x").number(); }
+    void set_zoom_origin_x(double v) const { set_prop_("zoom_origin_x", v); }
+    double zoom_origin_y() const { return get_prop_("zoom_origin_y").number(); }
+    void set_zoom_origin_y(double v) const { set_prop_("zoom_origin_y", v); }
     double aspect_ratio() const { return get_prop_("aspect_ratio").number(); }
     void set_aspect_ratio(double v) const { set_prop_("aspect_ratio", v); }
     double max_width() const { return get_prop_("max_width").number(); }
@@ -2356,6 +2464,10 @@ struct Panel : aylis::Component {
     void set_on_long_press(const std::string& v) const { set_prop_("on_long_press", v); }
     std::string on_pointer_down() const { return get_prop_("on_pointer_down").str(); }
     void set_on_pointer_down(const std::string& v) const { set_prop_("on_pointer_down", v); }
+    std::string on_pointer_down_outside() const { return get_prop_("on_pointer_down_outside").str(); }
+    void set_on_pointer_down_outside(const std::string& v) const { set_prop_("on_pointer_down_outside", v); }
+    std::string on_child_pointer_down() const { return get_prop_("on_child_pointer_down").str(); }
+    void set_on_child_pointer_down(const std::string& v) const { set_prop_("on_child_pointer_down", v); }
     std::string on_pointer_up() const { return get_prop_("on_pointer_up").str(); }
     void set_on_pointer_up(const std::string& v) const { set_prop_("on_pointer_up", v); }
     std::string on_pointer_move() const { return get_prop_("on_pointer_move").str(); }
@@ -2364,6 +2476,10 @@ struct Panel : aylis::Component {
     void set_on_pointer_enter(const std::string& v) const { set_prop_("on_pointer_enter", v); }
     std::string on_pointer_leave() const { return get_prop_("on_pointer_leave").str(); }
     void set_on_pointer_leave(const std::string& v) const { set_prop_("on_pointer_leave", v); }
+    std::string on_pointer_enter_within() const { return get_prop_("on_pointer_enter_within").str(); }
+    void set_on_pointer_enter_within(const std::string& v) const { set_prop_("on_pointer_enter_within", v); }
+    std::string on_pointer_leave_within() const { return get_prop_("on_pointer_leave_within").str(); }
+    void set_on_pointer_leave_within(const std::string& v) const { set_prop_("on_pointer_leave_within", v); }
     std::string on_wheel() const { return get_prop_("on_wheel").str(); }
     void set_on_wheel(const std::string& v) const { set_prop_("on_wheel", v); }
     std::string on_gesture() const { return get_prop_("on_gesture").str(); }
@@ -2486,6 +2602,14 @@ struct TabControl : aylis::Component {
     void set_translate_x(double v) const { set_prop_("translate_x", v); }
     double translate_y() const { return get_prop_("translate_y").number(); }
     void set_translate_y(double v) const { set_prop_("translate_y", v); }
+    double zoom_x() const { return get_prop_("zoom_x").number(); }
+    void set_zoom_x(double v) const { set_prop_("zoom_x", v); }
+    double zoom_y() const { return get_prop_("zoom_y").number(); }
+    void set_zoom_y(double v) const { set_prop_("zoom_y", v); }
+    double zoom_origin_x() const { return get_prop_("zoom_origin_x").number(); }
+    void set_zoom_origin_x(double v) const { set_prop_("zoom_origin_x", v); }
+    double zoom_origin_y() const { return get_prop_("zoom_origin_y").number(); }
+    void set_zoom_origin_y(double v) const { set_prop_("zoom_origin_y", v); }
     double aspect_ratio() const { return get_prop_("aspect_ratio").number(); }
     void set_aspect_ratio(double v) const { set_prop_("aspect_ratio", v); }
     double max_width() const { return get_prop_("max_width").number(); }
@@ -2566,6 +2690,10 @@ struct TabControl : aylis::Component {
     void set_on_long_press(const std::string& v) const { set_prop_("on_long_press", v); }
     std::string on_pointer_down() const { return get_prop_("on_pointer_down").str(); }
     void set_on_pointer_down(const std::string& v) const { set_prop_("on_pointer_down", v); }
+    std::string on_pointer_down_outside() const { return get_prop_("on_pointer_down_outside").str(); }
+    void set_on_pointer_down_outside(const std::string& v) const { set_prop_("on_pointer_down_outside", v); }
+    std::string on_child_pointer_down() const { return get_prop_("on_child_pointer_down").str(); }
+    void set_on_child_pointer_down(const std::string& v) const { set_prop_("on_child_pointer_down", v); }
     std::string on_pointer_up() const { return get_prop_("on_pointer_up").str(); }
     void set_on_pointer_up(const std::string& v) const { set_prop_("on_pointer_up", v); }
     std::string on_pointer_move() const { return get_prop_("on_pointer_move").str(); }
@@ -2574,6 +2702,10 @@ struct TabControl : aylis::Component {
     void set_on_pointer_enter(const std::string& v) const { set_prop_("on_pointer_enter", v); }
     std::string on_pointer_leave() const { return get_prop_("on_pointer_leave").str(); }
     void set_on_pointer_leave(const std::string& v) const { set_prop_("on_pointer_leave", v); }
+    std::string on_pointer_enter_within() const { return get_prop_("on_pointer_enter_within").str(); }
+    void set_on_pointer_enter_within(const std::string& v) const { set_prop_("on_pointer_enter_within", v); }
+    std::string on_pointer_leave_within() const { return get_prop_("on_pointer_leave_within").str(); }
+    void set_on_pointer_leave_within(const std::string& v) const { set_prop_("on_pointer_leave_within", v); }
     std::string on_wheel() const { return get_prop_("on_wheel").str(); }
     void set_on_wheel(const std::string& v) const { set_prop_("on_wheel", v); }
     std::string on_gesture() const { return get_prop_("on_gesture").str(); }
@@ -2689,6 +2821,14 @@ struct TabItem : aylis::Component {
     void set_translate_x(double v) const { set_prop_("translate_x", v); }
     double translate_y() const { return get_prop_("translate_y").number(); }
     void set_translate_y(double v) const { set_prop_("translate_y", v); }
+    double zoom_x() const { return get_prop_("zoom_x").number(); }
+    void set_zoom_x(double v) const { set_prop_("zoom_x", v); }
+    double zoom_y() const { return get_prop_("zoom_y").number(); }
+    void set_zoom_y(double v) const { set_prop_("zoom_y", v); }
+    double zoom_origin_x() const { return get_prop_("zoom_origin_x").number(); }
+    void set_zoom_origin_x(double v) const { set_prop_("zoom_origin_x", v); }
+    double zoom_origin_y() const { return get_prop_("zoom_origin_y").number(); }
+    void set_zoom_origin_y(double v) const { set_prop_("zoom_origin_y", v); }
     double aspect_ratio() const { return get_prop_("aspect_ratio").number(); }
     void set_aspect_ratio(double v) const { set_prop_("aspect_ratio", v); }
     double max_width() const { return get_prop_("max_width").number(); }
@@ -2769,6 +2909,10 @@ struct TabItem : aylis::Component {
     void set_on_long_press(const std::string& v) const { set_prop_("on_long_press", v); }
     std::string on_pointer_down() const { return get_prop_("on_pointer_down").str(); }
     void set_on_pointer_down(const std::string& v) const { set_prop_("on_pointer_down", v); }
+    std::string on_pointer_down_outside() const { return get_prop_("on_pointer_down_outside").str(); }
+    void set_on_pointer_down_outside(const std::string& v) const { set_prop_("on_pointer_down_outside", v); }
+    std::string on_child_pointer_down() const { return get_prop_("on_child_pointer_down").str(); }
+    void set_on_child_pointer_down(const std::string& v) const { set_prop_("on_child_pointer_down", v); }
     std::string on_pointer_up() const { return get_prop_("on_pointer_up").str(); }
     void set_on_pointer_up(const std::string& v) const { set_prop_("on_pointer_up", v); }
     std::string on_pointer_move() const { return get_prop_("on_pointer_move").str(); }
@@ -2777,6 +2921,10 @@ struct TabItem : aylis::Component {
     void set_on_pointer_enter(const std::string& v) const { set_prop_("on_pointer_enter", v); }
     std::string on_pointer_leave() const { return get_prop_("on_pointer_leave").str(); }
     void set_on_pointer_leave(const std::string& v) const { set_prop_("on_pointer_leave", v); }
+    std::string on_pointer_enter_within() const { return get_prop_("on_pointer_enter_within").str(); }
+    void set_on_pointer_enter_within(const std::string& v) const { set_prop_("on_pointer_enter_within", v); }
+    std::string on_pointer_leave_within() const { return get_prop_("on_pointer_leave_within").str(); }
+    void set_on_pointer_leave_within(const std::string& v) const { set_prop_("on_pointer_leave_within", v); }
     std::string on_wheel() const { return get_prop_("on_wheel").str(); }
     void set_on_wheel(const std::string& v) const { set_prop_("on_wheel", v); }
     std::string on_gesture() const { return get_prop_("on_gesture").str(); }

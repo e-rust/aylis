@@ -19,6 +19,7 @@
 #include <array>
 #include <cmath>
 #include <charconv>
+#include <cstdlib>
 #include <condition_variable>
 #include <deque>
 #include <functional>
@@ -65,8 +66,8 @@ public:
     Json() = default;
     Json(std::nullptr_t) {}
     Json(bool b) : kind_(Kind::Bool), bool_(b) {}
-    Json(int n) : kind_(Kind::Number), number_(n) {}
-    Json(long long n) : kind_(Kind::Number), number_(static_cast<double>(n)) {}
+    Json(int n) : Json(static_cast<long long>(n)) {}
+    Json(long long n) : kind_(Kind::Number), number_(static_cast<double>(n)), integer_(n), exact_(true) {}
     Json(double n) : kind_(Kind::Number), number_(n) {}
     Json(const char* s) : kind_(Kind::String), string_(s) {}
     Json(std::string s) : kind_(Kind::String), string_(std::move(s)) {}
@@ -89,6 +90,8 @@ public:
     Kind kind() const { return kind_; }
     bool is_null() const { return kind_ == Kind::Null; }
     double number() const { return number_; }
+    /// O número inteiro, exato também acima do que o `double` guarda.
+    long long integer() const { return exact_ ? integer_ : static_cast<long long>(number_); }
     bool boolean() const { return bool_; }
     /// O texto (ou a representação JSON, se não for texto).
     std::string str() const { return kind_ == Kind::String ? string_ : (is_null() ? std::string() : dump()); }
@@ -127,6 +130,8 @@ private:
     Kind kind_ = Kind::Null;
     bool bool_ = false;
     double number_ = 0;
+    long long integer_ = 0;
+    bool exact_ = false;
     std::string string_;
     std::vector<Json> array_;
     Object object_;
@@ -158,7 +163,8 @@ private:
             case Kind::Null: out << "null"; break;
             case Kind::Bool: out << (bool_ ? "true" : "false"); break;
             case Kind::Number:
-                if (number_ == static_cast<double>(static_cast<long long>(number_))) out << static_cast<long long>(number_);
+                if (exact_) out << integer_;
+                else if (number_ == static_cast<double>(static_cast<long long>(number_))) out << static_cast<long long>(number_);
                 else {
                     // O menor texto que volta ao mesmo double (o << padrão corta em 6 dígitos).
                     char buf[32];
@@ -295,7 +301,13 @@ private:
         }
         size_t start = i;
         while (i < s.size() && std::string("+-0123456789.eE").find(s[i]) != std::string::npos) ++i;
-        return Json(std::stod(s.substr(start, i - start)));
+        const std::string text = s.substr(start, i - start);
+        if (text.find_first_of(".eE") == std::string::npos) {
+            errno = 0;
+            long long n = std::strtoll(text.c_str(), nullptr, 10);
+            if (errno == 0) return Json(n);
+        }
+        return Json(std::stod(text));
     }
 };
 
@@ -359,12 +371,40 @@ public:
     using std::runtime_error::runtime_error;
 };
 
+/// Por que um pedido a uma API não deu certo. O `what()` já serve para o usuário.
+class ApiFault : public Error {
+public:
+    explicit ApiFault(const Json& fault) : Error(fault["message"].str()), status(static_cast<int>(fault["status"].integer())), body(fault["body"].str()) {
+        for (const Json& f : fault["fields"].items()) fields.emplace_back(f["field"].str(), f["message"].str());
+    }
+    /// O status da resposta; 0: a API não respondeu (a rede, o endereço, o prazo).
+    int status;
+    /// O corpo da resposta, como veio.
+    std::string body;
+    /// Os campos recusados: (campo, motivo).
+    std::vector<std::pair<std::string, std::string>> fields;
+
+    /// Falta entrar, ou o token venceu.
+    bool is_unauthorized() const { return status == 401; }
+    /// A API não respondeu.
+    bool is_offline() const { return status == 0; }
+};
+
 /// Escreve no console do aylis-host (o stdout é do protocolo).
 inline void log(const std::string& text) {
     std::cerr << "[backend] " << text << std::endl;
 }
 
 class Aylis;
+class ApiCalls;
+class ApiContext;
+class ApiValues;
+class ApiResponse;
+class ApiSocket;
+struct ApiMessage;
+struct ApiCredentials;
+struct ApiUser;
+struct ApiChange;
 
 /// Um componente de um form aberto: o id dele na tela (as classes geradas no components.hpp
 /// têm as propriedades). Um vazio (sem `app_`) é o que o find_x devolve para um nome que não há.
@@ -619,6 +659,7 @@ public:
         return form_instance(form, static_cast<long long>(created["id"].number()));
     }
 
+    ~Aylis();
     Aylis() {
 #ifdef _WIN32
         // Bytes como estão (UTF-8), sem a tradução de fim de linha.
@@ -661,6 +702,35 @@ public:
         return Mark(this);
     }
 
+    /// O maior corpo que o código recebe de uma API: a tela pode estar no navegador de qualquer um,
+    /// e não enche a memória do servidor.
+    static constexpr std::size_t api_reply_max = 256u * 1024 * 1024;
+
+    /// Chama uma rota pelo HttpClient `http` e espera a resposta, com os eventos rodando (o cliente
+    /// gerado de uma API usa: veja `ApiBase`). Uma recusa lança `ApiFault`.
+    Json api_call(const Component& http, const std::string& method, const std::string& path, Json parts) {
+        parts.set("target", Json(http.id()));
+        parts.set("method", method);
+        parts.set("path", path);
+        Json reply = wait_for_value("api_call", std::move(parts));
+        if (!reply["fault"].is_null()) throw ApiFault(reply["fault"]);
+        // Uma resposta grande vem em pedaços: a ponte não aceita uma mensagem enorme da tela.
+        Json more = reply["more"];
+        if (more.is_null()) return reply;
+        std::string body = reply["body"].str();
+        while (!more.is_null()) {
+            Json fields = Json::object();
+            fields.set("more", more);
+            const Json part = call("api_part", std::move(fields));
+            const std::string text = part["body"].str();
+            body += text;
+            more = part["more"];
+            if (text.empty() || body.size() > api_reply_max) throw Error("a resposta da API é grande demais para o código: grave-a em disco (a função _to)");
+        }
+        reply.set("body", body);
+        return reply;
+    }
+
     /// Envia um comando e espera o resultado (só na thread do loop).
     Json call(const std::string& cmd, Json fields = Json::object()) {
         // A resposta chega pela leitura da thread do loop: de outra thread, as duas leriam a
@@ -673,11 +743,21 @@ public:
         write(m);
         for (;;) {
             Json reply;
-            if (!read(reply)) throw Error("a tela foi fechada");
+            auto early = answers_.find(id);
+            if (early != answers_.end()) {
+                reply = std::move(early->second);
+                answers_.erase(early);
+            } else if (!read(reply)) {
+                throw Error("a tela foi fechada");
+            }
             const Json& got = reply["id"];
             if (got.kind() == Json::Kind::Number && static_cast<long long>(got.number()) == id) {
                 if (!reply["error"].is_null()) throw Error(reply["error"].str());
                 return reply["result"];
+            }
+            if (got.kind() == Json::Kind::Number) {
+                answers_[got.integer()] = reply;
+                continue;
             }
             // Esperando um diálogo, os eventos (os do modal) rodam já; um evento que pergunta
             // também (o post do próprio backend dispara o before_post).
@@ -868,6 +948,26 @@ public:
         if (m["seq"].kind() == Json::Kind::Number) send("done", {{"seq", Json(static_cast<long long>(m["seq"].number()))}});
     }
 
+    /// Registra a função de uma rota da API pelo nome do cadastro (`dmClientes.obter`). Roda em várias
+    /// threads ao mesmo tempo. O código gerado chama.
+    void on_api_route(const std::string& name, std::function<ApiResponse(const ApiValues&, ApiContext&)> handler);
+    /// Quem abre ou fecha uma rota WebSocket ou de eventos.
+    void on_api_socket(const std::string& name, std::function<void(const ApiValues&, ApiSocket&, ApiContext&)> handler);
+    /// Quem recebe as mensagens de uma rota WebSocket.
+    void on_api_message(const std::string& name, std::function<void(const ApiValues&, const ApiMessage&, ApiSocket&, ApiContext&)> handler);
+    /// Quem confere as credenciais (o `auth_handler`).
+    void on_api_auth(const std::string& name, std::function<ApiUser(const ApiCredentials&, ApiContext&)> handler);
+    /// Uma tarefa agendada (`ApiTask`).
+    void on_api_task(const std::string& name, std::function<void(ApiContext&)> handler);
+    /// Quem confere cada registro de um `ApiTable` antes de gravar.
+    void on_api_table(const std::string& name, std::function<void(ApiChange&, ApiContext&)> handler);
+    /// De um evento: manda a quem está ligado num grupo da API (nas rotas, o `ctx.sockets`).
+    void api_send(const std::string& group, const ApiMessage& message);
+    /// Como o `api_send`, a todas as conexões de um usuário.
+    void api_send_user(const std::string& user, const ApiMessage& message);
+    /// De um evento: limpa as respostas guardadas com este nome (nas rotas, o `ctx.clear_cache`).
+    void api_clear_cache(const std::string& name) { send("api_clear_cache", {{"name", name}}); }
+
     /// Como o `post`, ligado a um form: se ele foi liberado até lá (a janela fechou e saiu),
     /// `job` não roda.
     void post_to(const FormBase& owner, std::function<void()> job) {
@@ -897,12 +997,15 @@ public:
     }
 
 protected:
-    /// Numa sessão: as mensagens chegam por aqui (o servidor entrega) e saem por `sink_`.
+    /// Numa sessão: as mensagens chegam por aqui (o servidor entrega) e saem por `sink_`. Com as rotas
+    /// de uma API, elas também chegam por aqui.
     struct Inbox {
         std::mutex mutex;
         std::condition_variable wake;
         std::deque<Json> messages;
         std::deque<std::function<void()>> posted;
+        /// Com as rotas de uma API: a entrada acabou.
+        bool ended = false;
     };
     std::shared_ptr<Inbox> inbox_;
     std::function<void(Json)> sink_;
@@ -917,6 +1020,10 @@ protected:
     }
 
 private:
+    void on_api(const std::string& name, std::function<Json(ApiContext&, const Json&)> handler);
+    /// As rotas de uma API (o `on_api_...`).
+    std::shared_ptr<ApiCalls> api_;
+
     static std::map<std::string, std::pair<FormMaker, FormActivator>>& form_classes() {
         static std::map<std::string, std::pair<FormMaker, FormActivator>> classes;
         return classes;
@@ -976,6 +1083,8 @@ private:
         }
     }
     std::deque<Json> queued_;
+    /// As respostas de um call de fora que chegaram durante um de dentro.
+    std::map<long long, Json> answers_;
     std::mutex write_lock_;
     /// A versão do protocolo do aylis que este cliente fala (o hello) e se já foi mandado.
     static constexpr int kProtocol = 1;
@@ -1008,7 +1117,8 @@ private:
     bool read(Json& out) {
         if (inbox_) {
             std::unique_lock<std::mutex> lock(inbox_->mutex);
-            inbox_->wake.wait(lock, [&] { return !inbox_->messages.empty(); });
+            inbox_->wake.wait(lock, [&] { return !inbox_->messages.empty() || inbox_->ended; });
+            if (inbox_->messages.empty()) return false;
             out = std::move(inbox_->messages.front());
             inbox_->messages.pop_front();
             return true;
@@ -1309,5 +1419,790 @@ private:
     std::vector<Json> changes_;
     std::vector<Json> results_;
 };
+
+/// A resposta de uma rota como veio: o status, os cabeçalhos (em minúsculas) e os bytes.
+struct ApiReply {
+    int status = 0;
+    std::map<std::string, std::string> headers;
+    std::string body;
+};
+
+template <class T>
+struct is_api_list : std::false_type {};
+template <class T>
+struct is_api_list<std::vector<T>> : std::true_type {};
+template <class T>
+struct is_api_optional : std::false_type {};
+template <class T>
+struct is_api_optional<std::optional<T>> : std::true_type {};
+
+/// Lê um valor da resposta de uma API: um campo que veio `null` fica com o valor vazio.
+template <class T>
+T api_read(const Json& v) {
+    if constexpr (std::is_same_v<T, Json>) return v;
+    else if constexpr (std::is_same_v<T, std::string>) return v.str();
+    else if constexpr (std::is_same_v<T, long long>) return v.integer();
+    else if constexpr (std::is_same_v<T, double>) return v.number();
+    else if constexpr (std::is_same_v<T, bool>) return v.boolean();
+    else if constexpr (is_api_optional<T>::value) {
+        if (v.is_null()) return std::nullopt;
+        return api_read<typename T::value_type>(v);
+    } else if constexpr (is_api_list<T>::value) {
+        T out;
+        for (const Json& one : v.items()) out.push_back(api_read<typename T::value_type>(one));
+        return out;
+    } else return T::read_(v);
+}
+
+/// Escreve um valor do pedido (um opcional vazio vira `null`, que não vai).
+template <class T>
+Json api_write(const T& v) {
+    if constexpr (std::is_same_v<T, Json> || std::is_same_v<T, std::string> || std::is_same_v<T, long long> || std::is_same_v<T, double> || std::is_same_v<T, bool>) return Json(v);
+    else if constexpr (is_api_optional<T>::value) return v ? api_write(*v) : Json();
+    else if constexpr (is_api_list<T>::value) {
+        std::vector<Json> out;
+        for (const auto& one : v) out.push_back(api_write<typename T::value_type>(one));
+        return Json::array(std::move(out));
+    } else return v.write_();
+}
+
+/// Um corpo em bytes, em base64 (o protocolo é texto).
+inline std::string api_base64(const std::string& bytes) {
+    static const char* abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    out.reserve((bytes.size() + 2) / 3 * 4);
+    for (size_t i = 0; i < bytes.size(); i += 3) {
+        unsigned n = 0;
+        for (size_t k = 0; k < 3; ++k) n = n << 8 | (i + k < bytes.size() ? static_cast<unsigned char>(bytes[i + k]) : 0u);
+        for (size_t k = 0; k < 4; ++k) out += i + k <= bytes.size() ? abc[n >> (18 - 6 * k) & 63] : '=';
+    }
+    return out;
+}
+
+/// Um arquivo para o campo de um formulário de uma API: os bytes, ou um do disco (`from_file`).
+struct ApiUpload {
+    /// O nome que a API recebe.
+    std::string name;
+    std::string body;
+    /// O Content-Type; vazio: o da extensão do nome.
+    std::string type;
+    /// Um arquivo do computador da tela, lido por ela.
+    std::string path;
+
+    /// Manda um arquivo do computador da tela, lido por ela. É o que serve para um arquivo grande: os
+    /// bytes não passam pela ligação entre a tela e o código.
+    static ApiUpload from_file(std::string path) {
+        ApiUpload out;
+        out.path = std::move(path);
+        return out;
+    }
+    Json write_() const {
+        Json out = Json::object();
+        if (!type.empty()) out.set("type", type);
+        if (!path.empty()) out.set("path", path);
+        else {
+            out.set("name", name);
+            out.set("body", api_base64(body));
+        }
+        return out;
+    }
+};
+
+inline std::string api_from_base64(const std::string& text) {
+    std::string out;
+    unsigned bits = 0, count = 0;
+    for (char c : text) {
+        unsigned v;
+        if (c >= 'A' && c <= 'Z') v = c - 'A';
+        else if (c >= 'a' && c <= 'z') v = c - 'a' + 26;
+        else if (c >= '0' && c <= '9') v = c - '0' + 52;
+        else if (c == '+') v = 62;
+        else if (c == '/') v = 63;
+        else break;
+        bits = bits << 6 | v;
+        count += 6;
+        if (count >= 8) {
+            count -= 8;
+            out += static_cast<char>(bits >> count & 0xFF);
+        }
+    }
+    return out;
+}
+
+/// A base do cliente gerado de uma API (`src/clients`). Os pedidos vão pelo HttpClient do form, com o
+/// `base_url`, os limites e a credencial dele.
+class ApiBase {
+public:
+    explicit ApiBase(Component http, std::string key_header = "") : http_(std::move(http)), key_header_(std::move(key_header)) {}
+
+    /// Manda o token em todos os pedidos deste HttpClient.
+    void sign_in(const std::string& token) const { credential({{"header", "Authorization"}, {"value", "Bearer " + token}}); }
+    /// Esquece a credencial.
+    void sign_out() const {
+        credential({{"header", "Authorization"}});
+        if (!key_header_.empty()) credential({{"header", key_header_}});
+    }
+
+    // O resto é do código gerado.
+    void credential(Json fields) const {
+        fields.set("target", Json(http_.id()));
+        http_.app_->call("api_credential", std::move(fields));
+    }
+    template <class T>
+    T call_json(const std::string& method, const std::string& path, Json parts) const {
+        return api_read<T>(Json::parse(http_.app_->api_call(http_, method, path, std::move(parts))["body"].str()));
+    }
+    void call_done(const std::string& method, const std::string& path, Json parts) const { http_.app_->api_call(http_, method, path, std::move(parts)); }
+    ApiReply call_raw(const std::string& method, const std::string& path, Json parts) const {
+        parts.set("bytes", true);
+        const Json reply = http_.app_->api_call(http_, method, path, std::move(parts));
+        ApiReply out;
+        out.status = static_cast<int>(reply["status"].integer());
+        for (const auto& [name, value] : reply["headers"].members()) out.headers[name] = value.str();
+        out.body = api_from_base64(reply["body"].str());
+        return out;
+    }
+    std::string call_save(const std::string& method, const std::string& path, const std::string& file, Json parts) const {
+        parts.set("save_to", file);
+        return http_.app_->api_call(http_, method, path, std::move(parts))["file"].str();
+    }
+    void open_socket(const Component& socket, const std::string& path, Json parts) const {
+        parts.set("socket", Json(socket.id()));
+        parts.set("key_header", key_header_);
+        http_.app_->api_call(http_, "GET", path, std::move(parts));
+    }
+    void open_events(const Component& events, const std::string& path, Json parts) const {
+        parts.set("events", Json(events.id()));
+        http_.app_->api_call(http_, "GET", path, std::move(parts));
+    }
+
+private:
+    Component http_;
+    std::string key_header_;
+};
+
+// ---------------------------------------------------------------------------
+// As rotas de uma API (ApiServer): o servidor roda na tela, e o código, aqui.
+
+/// A recusa de uma rota: o status e a mensagem vão para quem chamou. Qualquer outra exceção é um 500,
+/// e o texto dela fica só no log.
+class ApiError : public Error {
+public:
+    ApiError(int status, const std::string& message, const std::string& detail = "") : Error(message.empty() ? detail : message), status(status), message(message), detail(detail) {}
+
+    int status;
+    std::string message;
+    /// O que está errado em cada parâmetro: o nome e o motivo.
+    std::vector<std::pair<std::string, std::string>> fields;
+    /// Só para o log.
+    std::string detail;
+    /// Em quantos segundos vale tentar de novo.
+    std::optional<long long> retry_after;
+
+    static ApiError bad_request(const std::string& message) { return ApiError(400, message); }
+    /// Um parâmetro errado.
+    static ApiError invalid(const std::string& field, const std::string& message) {
+        ApiError error(400, message);
+        error.fields.emplace_back(field, message);
+        return error;
+    }
+    static ApiError unauthorized() { return ApiError(401, "Não autorizado"); }
+    static ApiError forbidden() { return ApiError(403, "Sem permissão"); }
+    static ApiError not_found(const std::string& what = "Registro") { return ApiError(404, what + " não encontrado"); }
+    static ApiError conflict(const std::string& message) { return ApiError(409, message); }
+    static ApiError not_implemented() { return ApiError(501, "Rota ainda não implementada"); }
+
+    Json to_json() const {
+        std::vector<Json> pairs;
+        for (auto& [field, why] : fields) pairs.push_back(Json::array({Json(field), Json(why)}));
+        Json out = Json::object({{"status", Json(status)}, {"message", Json(message)}, {"fields", Json::array(pairs)}, {"detail", Json(detail)}});
+        out.set("retry_after", retry_after ? Json(*retry_after) : Json());
+        return out;
+    }
+    static ApiError from(const Json& value) {
+        ApiError error(static_cast<int>(value["status"].integer()), value["message"].str(), value["detail"].str());
+        for (const Json& pair : value["fields"].items())
+            if (pair.items().size() == 2) error.fields.emplace_back(pair.items()[0].str(), pair.items()[1].str());
+        if (!value["retry_after"].is_null()) error.retry_after = value["retry_after"].integer();
+        return error;
+    }
+};
+
+/// A resposta de uma rota.
+class ApiResponse {
+public:
+    /// 200 com o valor em JSON.
+    static ApiResponse json(Json value) { return ApiResponse(Json::object({{"json", std::move(value)}})); }
+    /// O 201 de um cadastro novo.
+    static ApiResponse created(Json value) { return json(std::move(value)).with_status(201); }
+    static ApiResponse text(const std::string& text) { return ApiResponse(Json::object({{"text", Json(text)}})); }
+    static ApiResponse bytes(const std::string& content_type, const std::string& body) {
+        return ApiResponse(Json::object({{"base64", Json(api_base64(body))}, {"content_type", Json(content_type)}}));
+    }
+    /// Um arquivo do disco: o servidor o manda aos poucos, e o download pode continuar de onde parou.
+    static ApiResponse file(const std::string& path, const std::string& content_type = "") {
+        return ApiResponse(Json::object({{"file", Json(path)}, {"content_type", Json(content_type)}}));
+    }
+    static ApiResponse no_content() { return ApiResponse(Json::object()); }
+
+    ApiResponse with_status(int status) const { return with("status", Json(status)); }
+    ApiResponse with_header(const std::string& name, const std::string& value) const {
+        ApiResponse out = *this;
+        out.headers_.set(name, value);
+        return out;
+    }
+    /// O navegador grava com este nome, em vez de abrir.
+    ApiResponse with_download(const std::string& name) const { return with("download", Json(name)); }
+
+    Json to_json() const {
+        Json out = body_;
+        out.set("headers", headers_);
+        return out;
+    }
+
+private:
+    explicit ApiResponse(Json body) : body_(std::move(body)) {}
+    ApiResponse with(const std::string& name, Json value) const {
+        ApiResponse out = *this;
+        out.body_.set(name, std::move(value));
+        return out;
+    }
+    Json body_;
+    Json headers_ = Json::object();
+};
+
+/// Quem chamou.
+struct ApiUser {
+    std::string id;
+    std::vector<std::string> permissions;
+    /// O que mais vai no token (a empresa, o nome).
+    Json claims;
+
+    explicit ApiUser(std::string id, std::vector<std::string> permissions = {}, Json claims = Json::object())
+        : id(std::move(id)), permissions(std::move(permissions)), claims(std::move(claims)) {}
+
+    bool can(const std::string& permission) const { return std::find(permissions.begin(), permissions.end(), permission) != permissions.end(); }
+
+    Json to_json() const {
+        return Json::object({{"id", Json(id)}, {"permissions", Json::array(std::vector<Json>(permissions.begin(), permissions.end()))}, {"claims", claims.is_null() ? Json::object() : claims}});
+    }
+    static std::optional<ApiUser> from(const Json& value) {
+        if (value.is_null()) return std::nullopt;
+        ApiUser user(value["id"].str());
+        for (const Json& p : value["permissions"].items()) user.permissions.push_back(p.str());
+        if (!value["claims"].is_null()) user.claims = value["claims"];
+        return user;
+    }
+};
+
+/// O que o pedido trouxe para se identificar. `kind`: `token` e `openid` (com o `user` já conferido),
+/// `api_key` (a `key`), `basic` (`name` e `password`) ou `custom`.
+struct ApiCredentials {
+    std::string kind;
+    std::optional<ApiUser> user;
+    std::string provider, key, name, password;
+};
+
+/// Uma mensagem de uma rota que fica aberta: um texto ou, com `binary`, bytes.
+struct ApiMessage {
+    std::string data;
+    bool binary = false;
+    std::string event, id;
+
+    ApiMessage(std::string text, std::string event = "", std::string id = "") : data(std::move(text)), event(std::move(event)), id(std::move(id)) {}
+    ApiMessage(const char* text) : data(text) {}
+    static ApiMessage bytes(std::string data) {
+        ApiMessage out(std::move(data));
+        out.binary = true;
+        return out;
+    }
+    static ApiMessage json(const Json& value, std::string event = "", std::string id = "") { return ApiMessage(value.dump(), std::move(event), std::move(id)); }
+
+    /// O JSON que chegou; o que não for um objeto ou uma lista é um 400.
+    Json read() const {
+        Json value;
+        try {
+            const size_t at = data.find_first_not_of(" \t\r\n");
+            if (at != std::string::npos && (data[at] == '{' || data[at] == '[')) value = Json::parse(data);
+        } catch (const std::exception&) {
+        }
+        if (value.is_null()) throw ApiError::bad_request("A mensagem não está no formato esperado");
+        return value;
+    }
+
+    Json to_json() const {
+        return Json::object({{binary ? "base64" : "text", Json(binary ? api_base64(data) : data)}, {"event", Json(event)}, {"id", Json(id)}});
+    }
+};
+
+class ApiContext;
+
+/// Quem está ligado num grupo, ou as conexões de um usuário.
+class ApiSockets {
+public:
+    ApiSockets(ApiContext& ctx, std::string by, std::string who) : ctx_(&ctx), by_(std::move(by)), who_(std::move(who)) {}
+    /// Manda a todos e diz a quantos.
+    int send(const ApiMessage& message) const { return static_cast<int>(ask({{"message", message.to_json()}}).integer()); }
+    int count() const { return static_cast<int>(ask(Json::object()).integer()); }
+    void close() const { ask({{"close", true}}); }
+
+private:
+    Json ask(Json fields) const;
+    ApiContext* ctx_;
+    std::string by_, who_;
+};
+
+/// A conexão de uma rota WebSocket ou de eventos. Vale dentro da função; para falar com ela depois,
+/// ponha-a num grupo (`join`) e use o `ctx.sockets`.
+class ApiSocket {
+public:
+    ApiSocket(ApiContext& ctx, const Json& value) : id(value["id"].str()), ctx_(&ctx) {
+        for (const Json& g : value["groups"].items()) groups.push_back(g.str());
+    }
+    std::string id;
+    /// Os grupos em que está.
+    std::vector<std::string> groups;
+
+    void send(const ApiMessage& message) const { tell("send", {{"message", message.to_json()}}); }
+    /// Entra num grupo. Confira antes se quem chama pode ver o assunto.
+    void join(const std::string& group) const { tell("join", {{"group", group}}); }
+    void leave(const std::string& group) const { tell("leave", {{"group", group}}); }
+    void close() const { tell("close", Json::object()); }
+
+private:
+    void tell(const std::string& op, Json fields) const;
+    ApiContext* ctx_;
+};
+
+/// Um arquivo enviado. O nome é o que quem enviou disse: nunca o use para montar um caminho.
+class ApiFile {
+public:
+    ApiFile(ApiContext& ctx, std::string field, long long index, const Json& value)
+        : name(value["name"].str()), content_type(value["content_type"].str()), size(value["size"].integer()), ctx_(&ctx), field_(std::move(field)), index_(index) {}
+    std::string name, content_type;
+    long long size;
+
+    std::string bytes() const;
+    /// Grava no disco, sem passar pela memória deste programa.
+    void save(const std::string& path) const;
+
+private:
+    ApiContext* ctx_;
+    std::string field_;
+    long long index_;
+};
+
+/// O banco da API (o `Database` do projeto), com o pool e o usuário nas triggers.
+class ApiDb {
+public:
+    ApiDb(ApiContext& ctx, std::string name) : ctx_(&ctx), name_(std::move(name)) {}
+
+    /// As linhas, cada uma um objeto com as colunas:
+    /// `db.query("select * from x where id = :id", {{"id", 3}})`.
+    std::vector<Json> query(const std::string& sql, Json params = Json::object()) const {
+        const Json found = ask("query", sql, std::move(params));
+        const std::vector<Json>& columns = found["columns"].items();
+        std::vector<Json> rows;
+        for (const Json& row : found["rows"].items()) {
+            Json::Object one;
+            for (size_t i = 0; i < columns.size(); ++i) one.emplace_back(columns[i].str(), row.items()[i]);
+            rows.push_back(Json::object(std::move(one)));
+        }
+        return rows;
+    }
+    /// A primeira linha (nula: nenhuma).
+    Json first(const std::string& sql, Json params = Json::object()) const {
+        std::vector<Json> rows = query(sql, std::move(params));
+        return rows.empty() ? Json() : rows[0];
+    }
+    /// A primeira coluna da primeira linha (nula: nenhuma).
+    Json value(const std::string& sql, Json params = Json::object()) const {
+        const Json found = ask("query", sql, std::move(params));
+        return found["rows"].items().empty() ? Json() : found["rows"].items()[0].items()[0];
+    }
+    /// Roda um comando e devolve quantas linhas mudou.
+    long long execute(const std::string& sql, Json params = Json::object()) const { return ask("execute", sql, std::move(params)).integer(); }
+
+    /// Tudo ou nada: confirma quando `job(db)` termina; uma exceção desfaz.
+    template <class F>
+    auto transaction(F job) const -> decltype(job(std::declval<const ApiDb&>())) {
+        tell_("begin");
+        Undo undo{this};
+        if constexpr (std::is_void_v<decltype(job(*this))>) {
+            job(*this);
+            undo.db = nullptr;
+            tell_("commit");
+        } else {
+            auto result = job(*this);
+            undo.db = nullptr;
+            tell_("commit");
+            return result;
+        }
+    }
+
+private:
+    struct Undo {
+        const ApiDb* db;
+        ~Undo() {
+            if (!db) return;
+            try {
+                db->tell_("rollback");
+            } catch (const std::exception& e) {
+                log(std::string("não consegui desfazer a transação: ") + e.what());
+            }
+        }
+    };
+    Json ask(const std::string& op, const std::string& sql, Json params) const;
+    void tell_(const std::string& op) const;
+    ApiContext* ctx_;
+    std::string name_;
+};
+
+/// O pedido em volta dos parâmetros. Vale só dentro da função da rota.
+class ApiContext {
+public:
+    ApiContext(std::function<void(const Json&)> write, long long number, const Json& value)
+        : method(value["method"].str()), path(value["path"].str()), route(value["route"].str()), query(value["query"].str()), remote(value["remote"].str()),
+          request_id(value["request_id"].str()), user(ApiUser::from(value["user"])), write_(std::move(write)), number_(number) {
+        for (auto& [k, v] : value["headers"].members()) headers[k] = v.str();
+    }
+    ApiContext(const ApiContext&) = delete;
+    ApiContext& operator=(const ApiContext&) = delete;
+
+    std::string method, path;
+    /// O método e o caminho como no cadastro.
+    std::string route;
+    std::string query, remote, request_id;
+    /// Os cabeçalhos, com o nome em minúsculas.
+    std::map<std::string, std::string> headers;
+    /// Quem chamou (vazio numa rota pública).
+    std::optional<ApiUser> user;
+
+    /// O cabeçalho (vazio: não veio).
+    std::string header(std::string name) const {
+        for (char& c : name)
+            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        auto it = headers.find(name);
+        return it == headers.end() ? "" : it->second;
+    }
+
+    /// Um pedido ao servidor da API, pelo nome (docs/api.md tem a lista).
+    Json ask(const std::string& op, Json fields = Json::object()) {
+        std::lock_guard<std::recursive_mutex> one(asking_);
+        send("api_ask", op, fields);
+        std::unique_lock<std::mutex> lock(mutex_);
+        wake_.wait(lock, [&] { return !answers_.empty(); });
+        Json answer = std::move(answers_.front());
+        answers_.pop_front();
+        if (!answer["error"].is_null()) throw ApiError::from(answer["error"]);
+        return answer["result"];
+    }
+    void tell(const std::string& op, const Json& fields) { send("api_tell", op, fields); }
+    void answer(Json message) {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            answers_.push_back(std::move(message));
+        }
+        wake_.notify_one();
+    }
+    std::string pieces(const std::string& op, Json fields) {
+        std::string body;
+        for (;;) {
+            fields.set("offset", Json(static_cast<long long>(body.size())));
+            const Json piece = ask(op, fields);
+            body += api_from_base64(piece["base64"].str());
+            if (!piece["more"].boolean()) return body;
+        }
+    }
+
+    /// O corpo como veio.
+    std::string body() { return pieces("body", Json::object()); }
+    /// O próximo pedaço do corpo de uma rota com `stream_body` (vazio: acabou).
+    std::string read() { return api_from_base64(ask("read")["base64"].str()); }
+    /// Grava o corpo de uma rota com `stream_body` num arquivo e devolve o tamanho.
+    long long save_body(const std::string& file) { return ask("save_body", {{"path", file}}).integer(); }
+
+    /// O banco da API, ou outro `Database` pelo nome.
+    ApiDb db(const std::string& name = "") { return ApiDb(*this, name); }
+    /// Uma transação do banco da API: `ctx.transaction([&](const aylis::ApiDb& db) { ... })`.
+    template <class F>
+    auto transaction(F job) {
+        return db().transaction(std::move(job));
+    }
+
+    /// O JWT do usuário, para a resposta do login.
+    std::string issue_token(const ApiUser& who) { return ask("issue_token", {{"user", who.to_json()}}).str(); }
+    /// Abre uma sessão: os tokens de acesso e de renovação, prontos para devolver.
+    Json open_session(const ApiUser& who) { return ask("open_session", {{"user", who.to_json()}}); }
+    /// Troca o token de renovação. `check` recebe quem entrou e devolve o usuário como está agora, ou
+    /// recusa com um `ApiError` (e a sessão fecha).
+    Json renew_session(const std::string& token, const std::function<ApiUser(const ApiUser&)>& check) {
+        const std::optional<ApiUser> found = ApiUser::from(ask("renew_session", {{"token", token}})["check"]);
+        Json answer = Json::object();
+        try {
+            answer.set("user", check(found.value()).to_json());
+        } catch (const ApiError& e) {
+            answer.set("error", e.to_json());
+        }
+        return ask("checked", answer);
+    }
+    void close_session() { ask("close_session"); }
+    /// Um pedido por vez com este nome, até o fim da função; ocupado, é um 409.
+    void lock(const std::string& name) { ask("lock", {{"name", name}}); }
+    /// Limpa as respostas guardadas com este nome (o `cache_names` das rotas).
+    void clear_cache(const std::string& name) { ask("clear_cache", {{"name", name}}); }
+    /// Quem está ligado e entrou no grupo.
+    ApiSockets sockets(const std::string& group) { return ApiSockets(*this, "group", group); }
+    ApiSockets user_sockets(const std::string& id) { return ApiSockets(*this, "user", id); }
+    /// O que se guarda no lugar da senha.
+    std::string hash_password(const std::string& password) { return ask("hash_password", {{"password", password}}).str(); }
+    /// Confere a senha com o que foi guardado (vazio: não há usuário, e leva o mesmo tempo).
+    bool verify_password(const std::string& password, const std::string& stored) {
+        return ask("verify_password", {{"password", password}, {"hash", stored.empty() ? Json() : Json(stored)}}).boolean();
+    }
+
+private:
+    void send(const std::string& cmd, const std::string& op, const Json& fields) {
+        Json m = Json::object({{"cmd", Json(cmd)}, {"api", Json(number_)}, {"op", Json(op)}});
+        for (auto& [k, v] : fields.members()) m.set(k, v);
+        write_(m);
+    }
+    std::function<void(const Json&)> write_;
+    long long number_;
+    std::recursive_mutex asking_;
+    std::mutex mutex_;
+    std::condition_variable wake_;
+    std::deque<Json> answers_;
+};
+
+inline Json ApiSockets::ask(Json fields) const {
+    fields.set(by_, who_);
+    return ctx_->ask("sockets", std::move(fields));
+}
+inline void ApiSocket::tell(const std::string& op, Json fields) const { ctx_->tell(op, fields); }
+inline std::string ApiFile::bytes() const { return ctx_->pieces("file", {{"name", field_}, {"index", Json(index_)}}); }
+inline void ApiFile::save(const std::string& path) const { ctx_->ask("save_file", {{"name", field_}, {"index", Json(index_)}, {"path", path}}); }
+inline Json ApiDb::ask(const std::string& op, const std::string& sql, Json params) const { return ctx_->ask(op, {{"db", name_}, {"sql", sql}, {"params", std::move(params)}}); }
+inline void ApiDb::tell_(const std::string& op) const { ctx_->ask(op, {{"db", name_}}); }
+
+/// Um registro de um `ApiTable` prestes a ser gravado.
+struct ApiChange {
+    std::string table;
+    /// `insert`, `update` ou `delete`.
+    std::string kind;
+    Json key;
+    /// O registro como está no banco (vazio numa inclusão).
+    Json before;
+    /// O que vai ser gravado: a função muda (`after.set`) e acrescenta à vontade.
+    Json after;
+
+    explicit ApiChange(const Json& value) : table(value["table"].str()), kind(value["kind"].str()), key(value["key"]), before(value["old"]), after(value["new"]) {
+        if (after.is_null()) after = Json::object();
+    }
+    /// O valor da coluna depois de gravar.
+    const Json& value(const std::string& column) const {
+        for (auto& [k, v] : after.members())
+            if (k == column) return v;
+        return before[column];
+    }
+};
+
+/// Os parâmetros de um pedido, já conferidos: o pedido tipado gerado lê daqui.
+class ApiValues {
+public:
+    ApiValues(ApiContext& ctx, const Json& values) : values(values), ctx_(&ctx) {}
+    const Json& values;
+
+    bool has(const std::string& name) const { return !values[name].is_null(); }
+    std::string text(const std::string& name) const { return values[name].str(); }
+    long long integer(const std::string& name) const { return values[name].integer(); }
+    double number(const std::string& name) const { return values[name].number(); }
+    bool boolean(const std::string& name) const { return values[name].boolean(); }
+    /// Um dia, como `2026-02-28`.
+    std::string date(const std::string& name) const { return values[name].str().substr(0, 10); }
+    Json list(const std::string& name) const { return values[name]; }
+    Json object(const std::string& name) const { return values[name]; }
+    std::vector<ApiFile> files(const std::string& name) const {
+        std::vector<ApiFile> out;
+        for (const Json& f : values[name].items()) out.emplace_back(*ctx_, name, static_cast<long long>(out.size()), f);
+        return out;
+    }
+    ApiFile file(const std::string& name) const { return files(name).at(0); }
+
+    template <class T>
+    std::optional<T> optional(const std::string& name, T (ApiValues::*read)(const std::string&) const) const {
+        if (!has(name)) return std::nullopt;
+        return (this->*read)(name);
+    }
+
+private:
+    ApiContext* ctx_;
+};
+
+/// Os pedidos da API: cada um numa thread, sem passar pela fila dos eventos.
+class ApiCalls : public std::enable_shared_from_this<ApiCalls> {
+public:
+    using Handler = std::function<Json(ApiContext&, const Json&)>;
+    explicit ApiCalls(std::function<void(const Json&)> write) : write_(std::move(write)) {}
+
+    void on(const std::string& name, Handler handler) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        handlers_[name] = std::move(handler);
+    }
+
+    /// `true`: a mensagem era da API.
+    bool receive(const Json& message) {
+        const std::string kind = message["event"].str();
+        if (kind != "api" && kind != "api_answer") return false;
+        const long long api = message["api"].integer();
+        if (kind == "api_answer") {
+            std::shared_ptr<ApiContext> waiting;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                auto it = calls_.find(api);
+                if (it != calls_.end()) waiting = it->second;
+            }
+            if (waiting) waiting->answer(message);
+            return true;
+        }
+        auto self = shared_from_this();
+        auto ctx = std::make_shared<ApiContext>([self](const Json& m) { self->write(m); }, api, message["context"]);
+        Handler handler;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            calls_[api] = ctx;
+            auto it = handlers_.find(message["handler"].str());
+            if (it != handlers_.end()) handler = it->second;
+        }
+        std::thread([self, ctx, handler = std::move(handler), message, api] { self->run(*ctx, handler, message, api); }).detach();
+        return true;
+    }
+
+    /// A tela saiu: quem espera uma resposta desiste, e nada mais é escrito.
+    void close() {
+        {
+            std::lock_guard<std::mutex> lock(writing_);
+            closed_ = true;
+        }
+        std::lock_guard<std::mutex> lock(mutex_);
+        for (auto& [_, ctx] : calls_) ctx->answer(Json::object({{"error", ApiError(503, "", "o servidor fechou").to_json()}}));
+    }
+
+private:
+    void write(const Json& m) {
+        std::lock_guard<std::mutex> lock(writing_);
+        if (!closed_) write_(m);
+    }
+
+    void run(ApiContext& ctx, const Handler& handler, const Json& message, long long api) {
+        Json reply;
+        const std::string name = message["handler"].str();
+        auto failed = [&](const std::string& what) { return Json::object({{"error", ApiError(500, "", name + ": " + what).to_json()}}); };
+        try {
+            if (!handler) throw ApiError(501, "Rota ainda não implementada", "a função " + name + " não existe no código");
+            reply = handler(ctx, message);
+        } catch (const ApiError& e) {
+            reply = Json::object({{"error", e.to_json()}});
+        } catch (const std::exception& e) {
+            reply = failed(e.what());
+        } catch (...) {
+            reply = failed("uma exceção que não é std::exception");
+        }
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            calls_.erase(api);
+        }
+        reply.set("cmd", "api_reply");
+        reply.set("api", Json(api));
+        write(reply);
+    }
+
+    std::function<void(const Json&)> write_;
+    std::mutex mutex_, writing_;
+    bool closed_ = false;
+    std::map<std::string, Handler> handlers_;
+    std::map<long long, std::shared_ptr<ApiContext>> calls_;
+};
+
+inline Aylis::~Aylis() {
+    if (api_) api_->close();
+}
+
+inline void Aylis::on_api(const std::string& name, std::function<Json(ApiContext&, const Json&)> handler) {
+    if (!api_) {
+        api_ = std::make_shared<ApiCalls>([this](const Json& m) { write(m); });
+        inbox_ = std::make_shared<Inbox>();
+        // Uma thread lê a entrada, entrega os pedidos e deixa o resto na caixa do loop: um evento
+        // demorado não segura a API.
+        std::thread([api = api_, inbox = inbox_] {
+            std::string line;
+            while (read_line(line)) {
+                if (!line.empty() && line.back() == '\r') line.pop_back();
+                if (line.empty()) continue;
+                Json message = Json::parse(line);
+                if (api->receive(message)) continue;
+                {
+                    std::lock_guard<std::mutex> lock(inbox->mutex);
+                    inbox->messages.push_back(std::move(message));
+                }
+                inbox->wake.notify_one();
+            }
+            api->close();
+            {
+                std::lock_guard<std::mutex> lock(inbox->mutex);
+                inbox->ended = true;
+            }
+            inbox->wake.notify_one();
+        }).detach();
+    }
+    api_->on(name, std::move(handler));
+}
+
+inline void Aylis::on_api_route(const std::string& name, std::function<ApiResponse(const ApiValues&, ApiContext&)> handler) {
+    on_api(name, [handler = std::move(handler)](ApiContext& ctx, const Json& m) { return handler(ApiValues(ctx, m["request"]), ctx).to_json(); });
+}
+
+inline void Aylis::on_api_socket(const std::string& name, std::function<void(const ApiValues&, ApiSocket&, ApiContext&)> handler) {
+    on_api(name, [handler = std::move(handler)](ApiContext& ctx, const Json& m) {
+        ApiSocket socket(ctx, m["socket"]);
+        handler(ApiValues(ctx, m["request"]), socket, ctx);
+        return Json::object();
+    });
+}
+
+inline void Aylis::on_api_message(const std::string& name, std::function<void(const ApiValues&, const ApiMessage&, ApiSocket&, ApiContext&)> handler) {
+    on_api(name, [handler = std::move(handler)](ApiContext& ctx, const Json& m) {
+        const Json& body = m["message"];
+        ApiSocket socket(ctx, m["socket"]);
+        handler(ApiValues(ctx, m["request"]), body["text"].is_null() ? ApiMessage::bytes(api_from_base64(body["base64"].str())) : ApiMessage(body["text"].str()), socket, ctx);
+        return Json::object();
+    });
+}
+
+inline void Aylis::on_api_auth(const std::string& name, std::function<ApiUser(const ApiCredentials&, ApiContext&)> handler) {
+    on_api(name, [handler = std::move(handler)](ApiContext& ctx, const Json& m) {
+        const Json& c = m["credentials"];
+        const ApiCredentials credentials{c["kind"].str(), ApiUser::from(c["user"]), c["provider"].str(), c["key"].str(), c["name"].str(), c["password"].str()};
+        return Json::object({{"user", handler(credentials, ctx).to_json()}});
+    });
+}
+
+inline void Aylis::on_api_task(const std::string& name, std::function<void(ApiContext&)> handler) {
+    on_api(name, [handler = std::move(handler)](ApiContext& ctx, const Json&) {
+        handler(ctx);
+        return Json::object();
+    });
+}
+
+inline void Aylis::on_api_table(const std::string& name, std::function<void(ApiChange&, ApiContext&)> handler) {
+    on_api(name, [handler = std::move(handler)](ApiContext& ctx, const Json& m) {
+        ApiChange change(m["change"]);
+        handler(change, ctx);
+        return Json::object({{"new", change.after}});
+    });
+}
+
+inline void Aylis::api_send(const std::string& group, const ApiMessage& message) { send("api_send", {{"group", group}, {"message", message.to_json()}}); }
+inline void Aylis::api_send_user(const std::string& user, const ApiMessage& message) { send("api_send", {{"user", user}, {"message", message.to_json()}}); }
 
 }  // namespace aylis

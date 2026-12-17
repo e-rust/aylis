@@ -204,6 +204,11 @@ mod local {
         let stdin: Stdin = Arc::new(Mutex::new(child.stdin.take()));
         let events = stdin.clone();
         aylis_remote::forward_events(ui, move |_, event| write_line(&events, &event.to_string()));
+        #[cfg(feature = "api")]
+        let bridge = {
+            let requests = stdin.clone();
+            aylis_api::ApiBridge::attach(ui, move |message| write_line(&requests, &message.to_string()))
+        };
         // A thread que lê o backend segura um `Poster`: o laço sem janela não a conta (quem diz
         // se o backend ainda trabalha é o `pong` dele).
         aylis_remote::set_reader_posters(ui, 1);
@@ -225,6 +230,11 @@ mod local {
                         continue;
                     };
                     talked = true;
+                    // As rotas da API: a resposta vai direto à thread do pedido.
+                    #[cfg(feature = "api")]
+                    if bridge.receive(&message) {
+                        continue;
+                    }
                     let replies = replies.clone();
                     poster.post(move |ui| {
                         if let Some(reply) = super::handle(ui, &message) {
@@ -233,6 +243,8 @@ mod local {
                         ui.process_events();
                     });
                 }
+                #[cfg(feature = "api")]
+                bridge.close();
                 // O backend terminou: o app fecha junto. Sem ter dito nada (terminou ao abrir:
                 // faltou o runtime, o atalho da Microsoft Store no lugar do Python), antes diz
                 // por quê; antes o app só sumia (testado num Windows limpo em 20/11).
@@ -379,10 +391,14 @@ mod web {
     /// Liga a tela ao backend em `url` (`ws://` ou `wss://`).
     pub fn connect_backend(ui: &mut Ui, url: &str) -> Result<(), String> {
         let ws = WebSocket::new(url).map_err(|e| format!("backend {url}: {e:?}"))?;
+        ws.set_binary_type(web_sys::BinaryType::Arraybuffer);
         aylis_remote::forward_events(ui, |_, event| send(event.to_string()));
         let poster = ui.poster();
         let on_message = Closure::<dyn FnMut(MessageEvent)>::new(move |event: MessageEvent| {
-            let Some(text) = event.data().as_string() else { return };
+            // A ponte manda as mensagens grandes compactadas (quadro binário).
+            let data = event.data();
+            let text = data.as_string().or_else(|| data.dyn_ref::<js_sys::ArrayBuffer>().and_then(|b| aylis_remote::decompress(&js_sys::Uint8Array::new(b).to_vec())));
+            let Some(text) = text else { return };
             for line in text.lines().filter(|l| !l.trim().is_empty()) {
                 let Ok(message) = serde_json::from_str::<Value>(line) else { continue };
                 poster.post(move |ui| {

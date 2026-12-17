@@ -213,6 +213,121 @@ public class AylisComponent(Aylis aylis, long id, string name)
     public void SetFocus() => Aylis.Send("focus", new() { ["target"] = Id });
 }
 
+/// <summary>Por que um pedido a uma API não deu certo. A <c>Message</c> já serve para o usuário.</summary>
+public sealed class ApiFault : Exception
+{
+    /// <summary>O status da resposta; 0: a API não respondeu (a rede, o endereço, o prazo).</summary>
+    public int Status { get; }
+    /// <summary>Os campos recusados, com o motivo de cada um.</summary>
+    public IReadOnlyList<(string Field, string Message)> Fields { get; }
+    /// <summary>O corpo da resposta, como veio.</summary>
+    public string Body { get; }
+    /// <summary>Falta entrar, ou o token venceu.</summary>
+    public bool IsUnauthorized => Status == 401;
+    /// <summary>A API não respondeu.</summary>
+    public bool IsOffline => Status == 0;
+
+    internal ApiFault(JsonObject fault) : base(fault["message"]?.ToString() ?? "")
+    {
+        Status = fault["status"]?.GetValue<int>() ?? 0;
+        Fields = (fault["fields"] as JsonArray ?? new()).Select(f => (f?["field"]?.ToString() ?? "", f?["message"]?.ToString() ?? "")).ToList();
+        Body = fault["body"]?.ToString() ?? "";
+    }
+}
+
+/// <summary>Um arquivo para o campo de um formulário de uma API: os bytes, ou um do disco
+/// (<see cref="FromFile"/>).</summary>
+public sealed class ApiUpload(string name, byte[] body, string type = "")
+{
+    private string path = "";
+
+    /// <summary>O nome que a API recebe.</summary>
+    public string Name { get; } = name;
+    public byte[] Body { get; } = body;
+    /// <summary>O Content-Type; vazio: o da extensão do nome.</summary>
+    public string Type { get; } = type;
+
+    /// <summary>Um arquivo do computador da tela, lido por ela. É o que serve para um arquivo grande: os
+    /// bytes não passam pela ligação entre a tela e o código.</summary>
+    public static ApiUpload FromFile(string path) => new("", []) { path = path };
+
+    internal JsonNode Write() => path.Length > 0
+        ? new JsonObject { ["path"] = path }
+        : new JsonObject { ["name"] = Name, ["type"] = Type, ["body"] = Convert.ToBase64String(Body) };
+}
+
+/// <summary>A resposta de uma rota como veio: o status, os cabeçalhos (em minúsculas) e os bytes.</summary>
+public sealed record ApiReply(int Status, IReadOnlyDictionary<string, string> Headers, byte[] Body)
+{
+    public string Text => Encoding.UTF8.GetString(Body);
+}
+
+/// <summary>A base do cliente gerado de uma API (<c>src/Clients</c>). Os pedidos vão pelo HttpClient
+/// do form, com o <c>BaseUrl</c>, os limites e a credencial dele.</summary>
+public abstract class ApiBase(AylisComponent http, string? keyHeader = null)
+{
+    /// <summary>Manda o token em todos os pedidos deste HttpClient.</summary>
+    public void SignIn(string token) => Credential("Authorization", $"Bearer {token}");
+
+    /// <summary>Esquece a credencial.</summary>
+    public void SignOut()
+    {
+        Credential("Authorization", null);
+        if (keyHeader != null) Credential(keyHeader, null);
+    }
+
+    protected void Credential(string header, string? value) =>
+        http.Aylis.Call("api_credential", new() { ["target"] = http.Id, ["header"] = header, ["value"] = value });
+
+    protected void PasswordCredential(string user, string password) =>
+        http.Aylis.Call("api_credential", new() { ["target"] = http.Id, ["user"] = user, ["password"] = password });
+
+    internal JsonNode? CallJson(string method, string path, JsonObject parts) =>
+        JsonNode.Parse(http.Aylis.ApiCall(http, method, path, parts)["body"]!.ToString());
+
+    internal void CallDone(string method, string path, JsonObject parts) => http.Aylis.ApiCall(http, method, path, parts);
+
+    internal ApiReply CallRaw(string method, string path, JsonObject parts)
+    {
+        parts["bytes"] = true;
+        var reply = http.Aylis.ApiCall(http, method, path, parts);
+        return new ApiReply(reply["status"]!.GetValue<int>(), reply["headers"]!.AsObject().ToDictionary(h => h.Key, h => h.Value?.ToString() ?? ""), Convert.FromBase64String(reply["body"]!.ToString()));
+    }
+
+    internal string CallSave(string method, string path, string file, JsonObject parts)
+    {
+        parts["save_to"] = file;
+        return http.Aylis.ApiCall(http, method, path, parts)["file"]!.ToString();
+    }
+
+    internal void OpenSocket(AylisComponent socket, string path, JsonObject parts)
+    {
+        parts["socket"] = socket.Id;
+        parts["key_header"] = keyHeader;
+        http.Aylis.ApiCall(http, "GET", path, parts);
+    }
+
+    internal void OpenEvents(AylisComponent events, string path, JsonObject parts)
+    {
+        parts["events"] = events.Id;
+        http.Aylis.ApiCall(http, "GET", path, parts);
+    }
+
+    // A leitura e a escrita dos valores: um campo que veio null fica com o valor vazio.
+    internal static string ReadText(JsonNode? v) => v?.ToString() ?? "";
+    internal static long ReadInt(JsonNode? v) => v is null ? 0 : v.AsValue().TryGetValue<long>(out var n) ? n : (long)v.GetValue<double>();
+    internal static double ReadFloat(JsonNode? v) => v?.GetValue<double>() ?? 0;
+    internal static bool ReadBool(JsonNode? v) => v?.GetValue<bool>() ?? false;
+    internal static List<T> ReadList<T>(JsonNode? v, Func<JsonNode?, T> read) => (v as JsonArray)?.Select(read).ToList() ?? new();
+    internal static JsonArray? WriteList<T>(IEnumerable<T>? list, Func<T, JsonNode?> write) => list is null ? null : new(list.Select(write).ToArray());
+    internal static JsonObject Compact(JsonObject o)
+    {
+        foreach (var name in o.Where(f => f.Value is null).Select(f => f.Key).ToList()) o.Remove(name);
+        return o;
+    }
+    internal static JsonNode? WriteDate(DateOnly? v) => v?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+}
+
 /// <summary>A base dos forms: cada form aberto na tela tem a sua
 /// instância (duas janelas do mesmo form, duas instâncias), com os componentes resolvidos ao
 /// abrir. A classe gerada de cada form monta os componentes em <c>Bind</c>.</summary>
@@ -363,7 +478,87 @@ public class Aylis
         lock (writeLock) output!.WriteLine(text);
     }
 
-    private JsonObject? Read()
+    /// <summary>As rotas de uma API (o <c>OnApi...</c>): uma thread lê a entrada, entrega os pedidos e
+    /// deixa aqui o resto, para um evento demorado não segurar a API.</summary>
+    private ApiCalls? api;
+    private System.Collections.Concurrent.BlockingCollection<JsonObject?>? events;
+
+    private void OnApi(string name, Func<ApiContext, JsonObject, JsonObject> handler)
+    {
+        if (api == null)
+        {
+            api = new ApiCalls(Write);
+            events = new();
+            new Thread(() =>
+            {
+                for (;;)
+                {
+                    var message = ReadInput();
+                    if (message != null && api.Receive(message)) continue;
+                    events.Add(message);
+                    if (message != null) continue;
+                    api.Close();
+                    return;
+                }
+            }) { IsBackground = true }.Start();
+        }
+        api.Handlers[name] = handler;
+    }
+
+    /// <summary>Registra a função de uma rota da API pelo nome do cadastro (<c>dmClientes.obter</c>). Roda
+    /// em várias threads ao mesmo tempo. O código gerado chama.</summary>
+    public void OnApiRoute(string name, Func<ApiValues, ApiContext, ApiResponse> handler)
+        => OnApi(name, (ctx, m) => handler(new ApiValues(ctx, (JsonObject)m["request"]!), ctx).Body);
+
+    /// <summary>Quem abre ou fecha uma rota WebSocket ou de eventos.</summary>
+    public void OnApiSocket(string name, Action<ApiValues, ApiSocket, ApiContext> handler)
+        => OnApi(name, (ctx, m) => { handler(new ApiValues(ctx, (JsonObject)m["request"]!), new ApiSocket(ctx, m["socket"]!), ctx); return new(); });
+
+    /// <summary>Quem recebe as mensagens de uma rota WebSocket.</summary>
+    public void OnApiMessage(string name, Action<ApiValues, ApiMessage, ApiSocket, ApiContext> handler)
+        => OnApi(name, (ctx, m) =>
+        {
+            var body = m["message"]!;
+            var message = body["text"] is { } text ? new ApiMessage(text.ToString()) : new ApiMessage(Convert.FromBase64String(body["base64"]!.ToString()));
+            handler(new ApiValues(ctx, (JsonObject)m["request"]!), message, new ApiSocket(ctx, m["socket"]!), ctx);
+            return new();
+        });
+
+    /// <summary>Quem confere as credenciais (o <c>auth_handler</c>).</summary>
+    public void OnApiAuth(string name, Func<ApiCredentials, ApiContext, ApiUser> handler)
+        => OnApi(name, (ctx, m) =>
+        {
+            var c = m["credentials"]!;
+            string Text(string field) => c[field]?.ToString() ?? "";
+            return new() { ["user"] = handler(new ApiCredentials(Text("kind"), ApiUser.From(c["user"]), Text("provider"), Text("key"), Text("name"), Text("password")), ctx).ToNode() };
+        });
+
+    /// <summary>Uma tarefa agendada (<c>ApiTask</c>).</summary>
+    public void OnApiTask(string name, Action<ApiContext> handler) => OnApi(name, (ctx, _) => { handler(ctx); return new(); });
+
+    /// <summary>Quem confere cada registro de um <c>ApiTable</c> antes de gravar.</summary>
+    public void OnApiTable(string name, Action<ApiChange, ApiContext> handler)
+        => OnApi(name, (ctx, m) =>
+        {
+            var change = new ApiChange(m["change"]!);
+            handler(change, ctx);
+            return new() { ["new"] = change.New };
+        });
+
+    /// <summary>De um evento: manda a quem está ligado num grupo da API (nas rotas, o
+    /// <c>ctx.Sockets</c>).</summary>
+    public void ApiSend(string group, object? message) => Send("api_send", new() { ["group"] = group, ["message"] = ApiMessage.From(message) });
+
+    /// <summary>Como o <c>ApiSend</c>, a todas as conexões de um usuário.</summary>
+    public void ApiSendUser(string user, object? message) => Send("api_send", new() { ["user"] = user, ["message"] = ApiMessage.From(message) });
+
+    /// <summary>De um evento: limpa as respostas guardadas com este nome (nas rotas, o
+    /// <c>ctx.ClearCache</c>).</summary>
+    public void ApiClearCache(string name) => Send("api_clear_cache", new() { ["name"] = name });
+
+    private JsonObject? Read() => events != null ? events.Take() : ReadInput();
+
+    private JsonObject? ReadInput()
     {
         if (inbox != null) return inbox.Take();
         for (string? line; (line = input!.ReadLine()) != null;)
@@ -409,6 +604,38 @@ public class Aylis
         public void Dispose() => aylis.Send("profile_end");
     }
 
+    /// <summary>As respostas de um Call de fora que chegaram durante um de dentro.</summary>
+    private readonly Dictionary<int, JsonObject> answers = new();
+
+    /// <summary>O maior corpo que o código recebe de uma API: a tela pode estar no navegador de
+    /// qualquer um, e não enche a memória do servidor.</summary>
+    private const int ApiReplyMax = 256 * 1024 * 1024;
+
+    /// <summary>Chama uma rota pelo HttpClient <paramref name="http"/> e espera a resposta, com os
+    /// eventos rodando (o cliente gerado de uma API usa: veja <see cref="ApiBase"/>). Uma recusa
+    /// lança <see cref="ApiFault"/>.</summary>
+    public JsonObject ApiCall(AylisComponent http, string method, string path, JsonObject parts)
+    {
+        parts["target"] = http.Id;
+        parts["method"] = method;
+        parts["path"] = path;
+        var reply = WaitForNode("api_call", parts) as JsonObject ?? new JsonObject();
+        if (reply["fault"] is JsonObject fault) throw new ApiFault(fault);
+        // Uma resposta grande vem em pedaços: a ponte não aceita uma mensagem enorme da tela.
+        if (reply["more"] is not { } first) return reply;
+        var body = new System.Text.StringBuilder(reply["body"]!.ToString());
+        for (JsonNode? more = first; more is not null;)
+        {
+            var part = Call("api_part", new JsonObject { ["more"] = more.GetValue<long>() })!;
+            var text = part["body"]!.ToString();
+            body.Append(text);
+            more = part["more"];
+            if (text.Length == 0 || body.Length > ApiReplyMax) throw new AylisException("a resposta da API é grande demais para o código: grave-a em disco (a função To)");
+        }
+        reply["body"] = body.ToString();
+        return reply;
+    }
+
     /// <summary>Envia um comando e espera o resultado (só na thread do Loop).</summary>
     public JsonNode? Call(string cmd, JsonObject? fields = null)
     {
@@ -423,11 +650,16 @@ public class Aylis
         Write(message);
         for (;;)
         {
-            var reply = Read() ?? throw new AylisException("a tela foi fechada");
+            var reply = (answers.Remove(id, out var early) ? early : Read()) ?? throw new AylisException("a tela foi fechada");
             if (reply["id"] is JsonValue v && v.TryGetValue<int>(out var got) && got == id)
             {
                 if (reply["error"] is JsonNode error) throw new AylisException(error.ToString());
                 return reply["result"];
+            }
+            if (reply["id"] is JsonValue other && other.TryGetValue<int>(out var outer))
+            {
+                answers[outer] = reply;
+                continue;
             }
             // Esperando um diálogo, os eventos (os do modal) rodam já; um evento que pergunta também
             // (o Post do próprio backend dispara o before_post).
@@ -883,5 +1115,533 @@ public sealed class Delta
         delta.Accept(delta.Inserted("cdsPedidos")[0], new JsonObject { ["id"] = 501 });
         var item = delta.Inserted("cdsItens")[0]["new"]!["pedido_id"];
         return $"delta {delta.Inserted().Count} {delta.Updated().Count} {delta.Deleted().Count} {item} {delta.Results.Count}";
+    }
+}
+
+// ----- as rotas de uma API (ApiServer): o servidor roda na tela, e o código, aqui -----
+
+/// <summary>A recusa de uma rota: o status e a mensagem vão para quem chamou. Qualquer outra
+/// exceção é um 500, e o texto dela fica só no log.</summary>
+public sealed class ApiError : Exception
+{
+    private readonly string text;
+
+    public ApiError(int status, string message = "", string detail = "") : base(message.Length > 0 ? message : detail)
+    {
+        Status = status;
+        text = message;
+        Detail = detail;
+    }
+
+    public int Status { get; }
+
+    /// <summary>O que está errado em cada parâmetro.</summary>
+    public List<(string Field, string Message)> Fields { get; } = new();
+
+    /// <summary>Só para o log.</summary>
+    public string Detail { get; }
+
+    /// <summary>Em quantos segundos vale tentar de novo.</summary>
+    public long? RetryAfter { get; init; }
+
+    public static ApiError BadRequest(string message) => new(400, message);
+
+    /// <summary>Um parâmetro errado.</summary>
+    public static ApiError Invalid(string field, string message)
+    {
+        var error = new ApiError(400, message);
+        error.Fields.Add((field, message));
+        return error;
+    }
+
+    public static ApiError Unauthorized() => new(401, "Não autorizado");
+    public static ApiError Forbidden() => new(403, "Sem permissão");
+    public static ApiError NotFound(string what = "Registro") => new(404, what + " não encontrado");
+    public static ApiError Conflict(string message) => new(409, message);
+    public static ApiError NotImplemented() => new(501, "Rota ainda não implementada");
+
+    internal JsonObject ToNode()
+    {
+        var fields = new JsonArray();
+        foreach (var (field, message) in Fields) fields.Add(new JsonArray(field, message));
+        return new() { ["status"] = Status, ["message"] = text, ["fields"] = fields, ["detail"] = Detail, ["retry_after"] = RetryAfter };
+    }
+
+    internal static ApiError From(JsonNode node)
+    {
+        var error = new ApiError((int?)node["status"] ?? 500, node["message"]?.ToString() ?? "", node["detail"]?.ToString() ?? "") { RetryAfter = (long?)node["retry_after"] };
+        foreach (var f in node["fields"] as JsonArray ?? new()) error.Fields.Add((f![0]!.ToString(), f[1]!.ToString()));
+        return error;
+    }
+}
+
+/// <summary>A resposta de uma rota.</summary>
+public sealed class ApiResponse
+{
+    internal readonly JsonObject Body;
+    private readonly JsonObject headers = new();
+
+    private ApiResponse(JsonObject body)
+    {
+        Body = body;
+        body["headers"] = headers;
+    }
+
+    /// <summary>200 com o valor em JSON (um objeto anônimo, uma classe, um <c>JsonNode</c>...).</summary>
+    public static ApiResponse Json(object? value) => new(new() { ["json"] = ApiContext.Node(value) });
+
+    /// <summary>O 201 de um cadastro novo.</summary>
+    public static ApiResponse Created(object? value) => Json(value).WithStatus(201);
+
+    public static ApiResponse Text(string text) => new(new() { ["text"] = text });
+
+    public static ApiResponse Bytes(string contentType, byte[] body) => new(new() { ["base64"] = Convert.ToBase64String(body), ["content_type"] = contentType });
+
+    /// <summary>Um arquivo do disco: o servidor o manda aos poucos, e o download pode continuar de onde
+    /// parou.</summary>
+    public static ApiResponse File(string path, string contentType = "") => new(new() { ["file"] = path, ["content_type"] = contentType });
+
+    public static ApiResponse NoContent() => new(new());
+
+    public ApiResponse WithStatus(int status)
+    {
+        Body["status"] = status;
+        return this;
+    }
+
+    public ApiResponse WithHeader(string name, string value)
+    {
+        headers[name] = value;
+        return this;
+    }
+
+    /// <summary>O navegador grava com este nome, em vez de abrir.</summary>
+    public ApiResponse WithDownload(string name)
+    {
+        Body["download"] = name;
+        return this;
+    }
+}
+
+/// <summary>Quem chamou.</summary>
+public sealed class ApiUser
+{
+    public ApiUser(object id, params string[] permissions)
+    {
+        Id = Convert.ToString(id, System.Globalization.CultureInfo.InvariantCulture) ?? "";
+        Permissions = permissions.ToList();
+    }
+
+    public string Id { get; }
+    public List<string> Permissions { get; }
+
+    /// <summary>O que mais vai no token (a empresa, o nome).</summary>
+    public JsonObject Claims { get; init; } = new();
+
+    public bool Can(string permission) => Permissions.Contains(permission);
+
+    internal JsonObject ToNode() => new() { ["id"] = Id, ["permissions"] = ApiContext.Node(Permissions), ["claims"] = Claims.DeepClone() };
+
+    internal static ApiUser? From(JsonNode? node) => node is null ? null
+        : new ApiUser(node["id"]!.ToString(), (node["permissions"] as JsonArray ?? new()).Select(p => p!.ToString()).ToArray()) { Claims = node["claims"]?.DeepClone() as JsonObject ?? new() };
+}
+
+/// <summary>O que o pedido trouxe para se identificar. <c>Kind</c>: <c>token</c> e <c>openid</c> (com o
+/// <c>User</c> já conferido), <c>api_key</c> (a <c>Key</c>), <c>basic</c> (<c>Name</c> e
+/// <c>Password</c>) ou <c>custom</c>.</summary>
+public sealed record ApiCredentials(string Kind, ApiUser? User, string Provider, string Key, string Name, string Password);
+
+/// <summary>Uma mensagem de uma rota que fica aberta.</summary>
+public sealed class ApiMessage
+{
+    public ApiMessage(string text, string eventName = "", string id = "") => (Text, Event, Id) = (text, eventName, id);
+    public ApiMessage(byte[] data) => Data = data;
+
+    /// <summary>O texto (<c>null</c>: a mensagem é binária).</summary>
+    public string? Text { get; }
+    public byte[]? Data { get; }
+    public string Event { get; } = "";
+    public string Id { get; } = "";
+
+    public static ApiMessage Json(object? value, string eventName = "", string id = "") => new(ApiContext.Node(value)?.ToJsonString() ?? "null", eventName, id);
+
+    /// <summary>O JSON que chegou; um texto que não é JSON é um 400.</summary>
+    public JsonNode? Read()
+    {
+        try { return JsonNode.Parse(Text ?? Encoding.UTF8.GetString(Data!)); }
+        catch (JsonException) { throw ApiError.BadRequest("A mensagem não está no formato esperado"); }
+    }
+
+    /// <summary>Um <c>ApiMessage</c>, um texto, bytes ou um valor, que vai em JSON.</summary>
+    internal static JsonObject From(object? value)
+    {
+        var message = value switch { ApiMessage m => m, string s => new ApiMessage(s), byte[] b => new ApiMessage(b), _ => Json(value) };
+        var node = message.Data is { } data ? new JsonObject { ["base64"] = Convert.ToBase64String(data) } : new JsonObject { ["text"] = message.Text };
+        node["event"] = message.Event;
+        node["id"] = message.Id;
+        return node;
+    }
+}
+
+/// <summary>Quem está ligado num grupo, ou as conexões de um usuário.</summary>
+public sealed class ApiSockets
+{
+    private readonly ApiContext ctx;
+    private readonly string by, who;
+
+    internal ApiSockets(ApiContext ctx, string by, string who) => (this.ctx, this.by, this.who) = (ctx, by, who);
+
+    /// <summary>Manda a todos (um <c>ApiMessage</c>, um texto, bytes ou um valor, que vai em JSON).
+    /// Devolve quantos.</summary>
+    public int Send(object? message) => (int)ctx.Ask("sockets", new() { [by] = who, ["message"] = ApiMessage.From(message) })!;
+
+    public int Count() => (int)ctx.Ask("sockets", new() { [by] = who })!;
+
+    public void Close() => ctx.Ask("sockets", new() { [by] = who, ["close"] = true });
+}
+
+/// <summary>A conexão de uma rota WebSocket ou de eventos. Vale dentro da função; para falar com ela
+/// depois, ponha-a num grupo (<c>Join</c>) e use o <c>ctx.Sockets</c>.</summary>
+public sealed class ApiSocket
+{
+    private readonly ApiContext ctx;
+
+    internal ApiSocket(ApiContext ctx, JsonNode value)
+    {
+        this.ctx = ctx;
+        Id = value["id"]!.ToString();
+        Groups = (value["groups"] as JsonArray ?? new()).Select(g => g!.ToString()).ToList();
+    }
+
+    public string Id { get; }
+
+    /// <summary>Os grupos em que está.</summary>
+    public IReadOnlyList<string> Groups { get; }
+
+    public void Send(object? message) => ctx.Tell("send", new() { ["message"] = ApiMessage.From(message) });
+
+    /// <summary>Entra num grupo. Confira antes se quem chama pode ver o assunto.</summary>
+    public void Join(string group) => ctx.Tell("join", new() { ["group"] = group });
+
+    public void Leave(string group) => ctx.Tell("leave", new() { ["group"] = group });
+
+    public void Close() => ctx.Tell("close", new());
+}
+
+/// <summary>Um arquivo enviado. O nome é o que quem enviou disse: nunca o use para montar um
+/// caminho.</summary>
+public sealed class ApiFile
+{
+    private readonly ApiContext ctx;
+    private readonly string field;
+    private readonly int index;
+
+    internal ApiFile(ApiContext ctx, string field, int index, JsonNode value)
+    {
+        (this.ctx, this.field, this.index) = (ctx, field, index);
+        Name = value["name"]?.ToString() ?? "";
+        ContentType = value["content_type"]?.ToString() ?? "";
+        Size = (long?)value["size"] ?? 0;
+    }
+
+    public string Name { get; }
+    public string ContentType { get; }
+    public long Size { get; }
+
+    public byte[] Bytes() => ctx.Pieces("file", new() { ["name"] = field, ["index"] = index });
+
+    /// <summary>Grava no disco, sem passar pela memória deste programa.</summary>
+    public void Save(string path) => ctx.Ask("save_file", new() { ["name"] = field, ["index"] = index, ["path"] = path });
+}
+
+/// <summary>O banco da API (o <c>Database</c> do projeto), com o pool e o usuário nas triggers.</summary>
+public sealed class ApiDb
+{
+    private static readonly JsonSerializerOptions Loose = new() { PropertyNameCaseInsensitive = true };
+    private readonly ApiContext ctx;
+    private readonly string name;
+
+    internal ApiDb(ApiContext ctx, string name) => (this.ctx, this.name) = (ctx, name);
+
+    private JsonObject Fields(string sql, object? values) => new() { ["db"] = name, ["sql"] = sql, ["params"] = ApiContext.Node(values) ?? new JsonObject() };
+
+    /// <summary>As linhas: <c>db.Query("select * from x where id = :id", new { id = 3 })</c>.</summary>
+    public List<JsonObject> Query(string sql, object? values = null)
+    {
+        var found = ctx.Ask("query", Fields(sql, values))!;
+        var columns = (found["columns"] as JsonArray)!.Select(c => c!.ToString()).ToList();
+        var rows = new List<JsonObject>();
+        foreach (var row in (found["rows"] as JsonArray)!)
+        {
+            var one = new JsonObject();
+            for (var i = 0; i < columns.Count; i++) one[columns[i]] = row![i]?.DeepClone();
+            rows.Add(one);
+        }
+        return rows;
+    }
+
+    /// <summary>As linhas numa classe com os nomes das colunas (sem diferença de maiúsculas).</summary>
+    public List<T> Query<T>(string sql, object? values = null) => Query(sql, values).Select(r => r.Deserialize<T>(Loose)!).ToList();
+
+    /// <summary>A primeira linha, ou <c>null</c>.</summary>
+    public JsonObject? First(string sql, object? values = null) => Query(sql, values).FirstOrDefault();
+
+    public T? First<T>(string sql, object? values = null) where T : class => First(sql, values)?.Deserialize<T>(Loose);
+
+    /// <summary>A primeira coluna da primeira linha, ou <c>null</c>: <c>(long?)db.Value("select count(*) from x")</c>.</summary>
+    public JsonNode? Value(string sql, object? values = null)
+        => ctx.Ask("query", Fields(sql, values))!["rows"] is JsonArray { Count: > 0 } rows ? rows[0]![0] : null;
+
+    /// <summary>Roda um comando e devolve quantas linhas mudou.</summary>
+    public long Execute(string sql, object? values = null) => (long)ctx.Ask("execute", Fields(sql, values))!;
+
+    /// <summary>Tudo ou nada: confirma quando <paramref name="job"/> termina; uma exceção desfaz.</summary>
+    public T Transaction<T>(Func<ApiDb, T> job)
+    {
+        ctx.Ask("begin", new() { ["db"] = name });
+        T result;
+        try { result = job(this); }
+        catch
+        {
+            ctx.Ask("rollback");
+            throw;
+        }
+        ctx.Ask("commit");
+        return result;
+    }
+
+    public void Transaction(Action<ApiDb> job) => Transaction(db => { job(db); return 0; });
+}
+
+/// <summary>O pedido em volta dos parâmetros. Vale só dentro da função da rota.</summary>
+public sealed class ApiContext
+{
+    private readonly Action<JsonObject> write;
+    private readonly long number;
+    private readonly System.Collections.Concurrent.BlockingCollection<JsonObject> answers = new();
+
+    internal ApiContext(Action<JsonObject> write, long number, JsonNode value)
+    {
+        this.write = write;
+        this.number = number;
+        Method = value["method"]!.ToString();
+        Path = value["path"]!.ToString();
+        Route = value["route"]!.ToString();
+        Query = value["query"]!.ToString();
+        Remote = value["remote"]!.ToString();
+        RequestId = value["request_id"]!.ToString();
+        Headers = (value["headers"] as JsonObject ?? new()).ToDictionary(h => h.Key, h => h.Value?.ToString() ?? "");
+        User = ApiUser.From(value["user"]);
+    }
+
+    public string Method { get; }
+    public string Path { get; }
+
+    /// <summary>O método e o caminho como no cadastro.</summary>
+    public string Route { get; }
+    public string Query { get; }
+
+    /// <summary>Os cabeçalhos, com o nome em minúsculas.</summary>
+    public IReadOnlyDictionary<string, string> Headers { get; }
+    public string Remote { get; }
+    public string RequestId { get; }
+
+    /// <summary>Quem chamou (<c>null</c> numa rota pública).</summary>
+    public ApiUser? User { get; }
+
+    public string? Header(string name) => Headers.GetValueOrDefault(name.ToLowerInvariant());
+
+    /// <summary>O valor como JSON, sem tirar o nó de quem já o tem.</summary>
+    internal static JsonNode? Node(object? value) => value is JsonNode node ? node.DeepClone() : JsonSerializer.SerializeToNode(value);
+
+    /// <summary>Um pedido ao servidor da API, pelo nome (docs/api.md tem a lista).</summary>
+    public JsonNode? Ask(string op, JsonObject? fields = null)
+    {
+        JsonObject answer;
+        lock (answers)
+        {
+            Write("api_ask", op, fields ?? new());
+            answer = answers.Take();
+        }
+        if (answer["error"] is { } error) throw ApiError.From(error);
+        return answer["result"];
+    }
+
+    internal void Tell(string op, JsonObject fields) => Write("api_tell", op, fields);
+
+    private void Write(string cmd, string op, JsonObject fields)
+    {
+        fields["cmd"] = cmd;
+        fields["api"] = number;
+        fields["op"] = op;
+        write(fields);
+    }
+
+    internal void Answer(JsonObject message) => answers.Add(message);
+
+    internal byte[] Pieces(string op, JsonObject fields)
+    {
+        using var body = new MemoryStream();
+        for (;;)
+        {
+            fields["offset"] = body.Length;
+            var piece = Ask(op, (JsonObject)fields.DeepClone())!;
+            body.Write(Convert.FromBase64String(piece["base64"]!.ToString()));
+            if (!(bool)piece["more"]!) return body.ToArray();
+        }
+    }
+
+    /// <summary>O corpo como veio.</summary>
+    public byte[] Body() => Pieces("body", new());
+
+    /// <summary>O próximo pedaço do corpo de uma rota com <c>stream_body</c> (vazio: acabou).</summary>
+    public byte[] Read() => Convert.FromBase64String(Ask("read")!["base64"]!.ToString());
+
+    /// <summary>Grava o corpo de uma rota com <c>stream_body</c> num arquivo e devolve o tamanho.</summary>
+    public long SaveBody(string path) => (long)Ask("save_body", new() { ["path"] = path })!;
+
+    /// <summary>O banco da API, ou outro <c>Database</c> pelo nome.</summary>
+    public ApiDb Db(string name = "") => new(this, name);
+
+    /// <summary>Uma transação do banco da API: <c>ctx.Transaction(db => { ... })</c>.</summary>
+    public T Transaction<T>(Func<ApiDb, T> job) => Db().Transaction(job);
+
+    public void Transaction(Action<ApiDb> job) => Db().Transaction(job);
+
+    /// <summary>O JWT do usuário, para a resposta do login.</summary>
+    public string IssueToken(ApiUser user) => Ask("issue_token", new() { ["user"] = user.ToNode() })!.ToString();
+
+    /// <summary>Abre uma sessão: os tokens de acesso e de renovação, prontos para devolver.</summary>
+    public JsonNode OpenSession(ApiUser user) => Ask("open_session", new() { ["user"] = user.ToNode() })!;
+
+    /// <summary>Troca o token de renovação. <paramref name="check"/> recebe quem entrou e devolve o
+    /// usuário como está agora, ou recusa com um <see cref="ApiError"/> (e a sessão fecha).</summary>
+    public JsonNode RenewSession(string token, Func<ApiUser, ApiUser> check)
+    {
+        var found = ApiUser.From(Ask("renew_session", new() { ["token"] = token })!["check"])!;
+        JsonObject answer;
+        try { answer = new() { ["user"] = check(found).ToNode() }; }
+        catch (ApiError e) { answer = new() { ["error"] = e.ToNode() }; }
+        return Ask("checked", answer)!;
+    }
+
+    public void CloseSession() => Ask("close_session");
+
+    /// <summary>Um pedido por vez com este nome, até o fim da função; ocupado, é um 409.</summary>
+    public void Lock(string name) => Ask("lock", new() { ["name"] = name });
+
+    /// <summary>Limpa as respostas guardadas com este nome (o <c>cache_names</c> das rotas).</summary>
+    public void ClearCache(string name) => Ask("clear_cache", new() { ["name"] = name });
+
+    /// <summary>Quem está ligado e entrou no grupo.</summary>
+    public ApiSockets Sockets(string group) => new(this, "group", group);
+
+    public ApiSockets UserSockets(string user) => new(this, "user", user);
+
+    /// <summary>O que se guarda no lugar da senha.</summary>
+    public string HashPassword(string password) => Ask("hash_password", new() { ["password"] = password })!.ToString();
+
+    /// <summary>Confere a senha com o que foi guardado (<c>null</c>: não há usuário, e leva o mesmo
+    /// tempo).</summary>
+    public bool VerifyPassword(string password, string? stored) => (bool)Ask("verify_password", new() { ["password"] = password, ["hash"] = stored })!;
+}
+
+/// <summary>Um registro de um <c>ApiTable</c> prestes a ser gravado.</summary>
+public sealed class ApiChange
+{
+    internal ApiChange(JsonNode value)
+    {
+        Table = value["table"]!.ToString();
+        Kind = value["kind"]!.ToString();
+        Key = value["key"]?.DeepClone() as JsonObject ?? new();
+        Old = value["old"]?.DeepClone() as JsonObject ?? new();
+        New = value["new"]?.DeepClone() as JsonObject ?? new();
+    }
+
+    public string Table { get; }
+
+    /// <summary><c>insert</c>, <c>update</c> ou <c>delete</c>.</summary>
+    public string Kind { get; }
+    public JsonObject Key { get; }
+
+    /// <summary>O registro como está no banco (vazio numa inclusão).</summary>
+    public JsonObject Old { get; }
+
+    /// <summary>O que vai ser gravado: a função muda, tira e acrescenta à vontade.</summary>
+    public JsonObject New { get; }
+
+    /// <summary>O valor da coluna depois de gravar.</summary>
+    public JsonNode? Value(string column) => New.ContainsKey(column) ? New[column] : Old[column];
+}
+
+/// <summary>Os parâmetros de um pedido, já conferidos: o pedido tipado gerado lê daqui.</summary>
+public sealed class ApiValues
+{
+    private readonly ApiContext ctx;
+
+    internal ApiValues(ApiContext ctx, JsonObject values) => (this.ctx, Values) = (ctx, values);
+
+    public JsonObject Values { get; }
+
+    public bool Has(string name) => Values[name] is not null;
+    public string Text(string name) => Values[name]?.ToString() ?? "";
+    public long Integer(string name) => Values[name]?.GetValue<long>() ?? 0;
+    public double Number(string name) => Values[name]?.GetValue<double>() ?? 0;
+    public bool Boolean(string name) => Values[name]?.GetValue<bool>() ?? false;
+    public DateOnly Date(string name) => Has(name) ? DateOnly.ParseExact(Text(name)[..10], "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : default;
+    public JsonArray List(string name) => Values[name]?.DeepClone() as JsonArray ?? new();
+    public JsonObject Object(string name) => Values[name]?.DeepClone() as JsonObject ?? new();
+    public List<ApiFile> Files(string name) => (Values[name] as JsonArray ?? new()).Select((v, i) => new ApiFile(ctx, name, i, v!)).ToList();
+    public ApiFile File(string name) => Files(name)[0];
+}
+
+/// <summary>Os pedidos da API: cada um numa thread, sem passar pela fila dos eventos.</summary>
+internal sealed class ApiCalls
+{
+    private readonly Action<JsonObject> write;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<long, ApiContext> calls = new();
+    public readonly System.Collections.Concurrent.ConcurrentDictionary<string, Func<ApiContext, JsonObject, JsonObject>> Handlers = new();
+
+    public ApiCalls(Action<JsonObject> write) => this.write = write;
+
+    /// <summary><c>true</c>: a mensagem era da API.</summary>
+    public bool Receive(JsonObject message)
+    {
+        var kind = message["event"]?.ToString();
+        if (kind != "api" && kind != "api_answer") return false;
+        var api = (long)message["api"]!;
+        if (kind == "api_answer")
+        {
+            if (calls.TryGetValue(api, out var waiting)) waiting.Answer(message);
+            return true;
+        }
+        var ctx = new ApiContext(write, api, message["context"]!);
+        calls[api] = ctx;
+        // Uma thread própria: o pool do .NET cresce devagar demais para funções que esperam.
+        new Thread(() => Run(ctx, api, message)) { IsBackground = true }.Start();
+        return true;
+    }
+
+    private void Run(ApiContext ctx, long api, JsonObject message)
+    {
+        JsonObject reply;
+        var name = message["handler"]!.ToString();
+        try
+        {
+            if (!Handlers.TryGetValue(name, out var handler)) throw new ApiError(501, "Rota ainda não implementada", $"a função {name} não existe no código");
+            reply = handler(ctx, message);
+        }
+        catch (ApiError e) { reply = new() { ["error"] = e.ToNode() }; }
+        catch (Exception e) { reply = new() { ["error"] = new ApiError(500, "", $"{name}: {e}").ToNode() }; }
+        calls.TryRemove(api, out _);
+        reply["cmd"] = "api_reply";
+        reply["api"] = api;
+        write(reply);
+    }
+
+    /// <summary>A tela saiu: quem espera uma resposta desiste.</summary>
+    public void Close()
+    {
+        foreach (var ctx in calls.Values) ctx.Answer(new() { ["error"] = new ApiError(503, "", "o servidor fechou").ToNode() });
     }
 }

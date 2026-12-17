@@ -52,6 +52,8 @@ public class AylisActivity extends NativeActivity {
     /** A activity entrou (true) ou saiu (false) da janela pequena (Picture-in-Picture). */
     static native void nativePictureInPicture(boolean active);
     static native void nativeWindowSize(int width, int height);
+    /** O aparelho trocou entre o claro e o escuro (true) com o app aberto. */
+    static native void nativeAppearance(boolean dark);
 
     // ----- Corretor ortográfico (o TextAssist do Aylis): o TextServicesManager -----
     // O Aylis chama o spellQuery na thread do android_main, que não é a principal; a sessão do
@@ -1503,6 +1505,25 @@ public class AylisActivity extends NativeActivity {
         }
     }
 
+    /** O modo escuro do aparelho, pela configuração da activity (a do processo não muda com o app aberto). */
+    public boolean darkMode() {
+        return isDark(getResources().getConfiguration());
+    }
+
+    private static boolean isDark(android.content.res.Configuration config) {
+        return (config.uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration config) {
+        super.onConfigurationChanged(config);
+        try {
+            nativeAppearance(isDark(config));
+        } catch (UnsatisfiedLinkError e) {
+            // O Aylis ainda não registrou os nativos: ele lê o darkMode ao abrir.
+        }
+    }
+
     public void dismissKeyguard() {
         runOnUiThread(new Runnable() {
             @Override
@@ -2851,10 +2872,11 @@ public class AylisActivity extends NativeActivity {
      * pintados na superfície da Activity, debaixo do painel. O painel encolhe ao retângulo
      * que contém as partes (o que passa dele não pinta nem recebe toques), e a vista fica no
      * lugar dela dentro dele. Com buracos (um popup no meio), o painel recorta a pintura
-     * nas partes e deixa de receber toques enquanto o buraco existe: o toque vai ao Aylis,
-     * para o popup (o Android não recorta a entrada de uma janela por região).
+     * nas partes. Com um popup aberto (touchable desligado), deixa de receber toques: eles vão
+     * ao Aylis, para o popup (o Android não recorta a entrada de uma janela por região). Com um
+     * controle fixo por cima, o toque continua na página, também em cima dele.
      */
-    public void webBounds(final long id, final int x, final int y, final int width, final int height, final boolean visible, final int[] parts) {
+    public void webBounds(final long id, final int x, final int y, final int width, final int height, final boolean visible, final int[] parts, final boolean touchable) {
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
@@ -2900,7 +2922,7 @@ public class AylisActivity extends NativeActivity {
                 lp.topMargin = y - by;
                 w.setLayoutParams(lp);
                 f.setClip(clip, w);
-                getWindowManager().updateViewLayout(f, panel(bx, by, bw, bh, clip == null));
+                getWindowManager().updateViewLayout(f, panel(bx, by, bw, bh, touchable));
                 f.setVisibility(shown ? View.VISIBLE : View.GONE);
             }
         });

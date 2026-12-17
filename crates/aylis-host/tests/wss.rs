@@ -65,7 +65,7 @@ fn the_host_connects_to_a_wss_backend() {
     let port = listener.local_addr().unwrap().port();
     let png = cert.dir.join("tela.png");
     // O backend: servidor wss com o certificado gerado.
-    let config = Arc::new(rustls::ServerConfig::builder().with_no_client_auth().with_single_cert(vec![cert.der.clone()], cert.key.clone_key()).unwrap());
+    let config = Arc::new(rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider())).with_safe_default_protocol_versions().unwrap().with_no_client_auth().with_single_cert(vec![cert.der.clone()], cert.key.clone_key()).unwrap());
     let backend = std::thread::spawn(move || {
         let (stream, _) = listener.accept().unwrap();
         let tls = rustls::StreamOwned::new(rustls::ServerConnection::new(config).unwrap(), stream);
@@ -75,7 +75,7 @@ fn the_host_connects_to_a_wss_backend() {
     // Sem a autoridade, o host recusa o certificado (de um servidor TLS de verdade).
     let untrusted = TcpListener::bind("127.0.0.1:0").unwrap();
     let untrusted_port = untrusted.local_addr().unwrap().port();
-    let untrusted_config = Arc::new(rustls::ServerConfig::builder().with_no_client_auth().with_single_cert(vec![cert.der.clone()], cert.key.clone_key()).unwrap());
+    let untrusted_config = Arc::new(rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider())).with_safe_default_protocol_versions().unwrap().with_no_client_auth().with_single_cert(vec![cert.der.clone()], cert.key.clone_key()).unwrap());
     std::thread::spawn(move || {
         if let Ok((stream, _)) = untrusted.accept() {
             let tls = rustls::StreamOwned::new(rustls::ServerConnection::new(untrusted_config).unwrap(), stream);

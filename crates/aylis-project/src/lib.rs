@@ -16,6 +16,10 @@
 //! eventos ([`codegen`]). Abrir a janela fica com o crate `aylis` (`aylis::Application`).
 
 pub mod agents;
+pub mod apiclient;
+pub mod apigen;
+pub mod apihosts;
+pub mod apiimport;
 pub mod assets;
 pub mod bindings;
 pub mod check;
@@ -520,12 +524,27 @@ pub struct Project {
     /// ([`aylis_core::providers::set_system_roots`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub system_roots: bool,
+    /// As APIs que o projeto usa: cada uma vira um cliente tipado no código gerado
+    /// ([`apiclient`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub api_clients: Vec<ApiClient>,
     /// Onde o `.aylisproj` está (não vai para o arquivo).
     #[serde(skip)]
     pub path: PathBuf,
 }
 
 pub type Error = String;
+
+/// Uma API que o projeto usa (o `api_clients` do `.aylisproj`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApiClient {
+    /// O nome no código (`loja` → `clients::Loja`).
+    pub name: String,
+    /// De onde vem a documentação: o `.aylisproj` da API ou um OpenAPI em JSON, a partir da pasta do
+    /// projeto. Vazio, ou sem o arquivo neste computador: vale a guardada em `apis/<nome>.json`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source: String,
+}
 
 /// Os limites de segurança (o `limits` do `.aylisproj`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1860,6 +1879,7 @@ pub fn create_at_kind(dir: &Path, name: &str, language: Language, kind: ProjectK
         single_instance_second: String::new(),
         allow_screen_capture: false,
         system_roots: false,
+        api_clients: Vec::new(),
         path: dir.join(format!("{name}.{EXTENSION}")),
     };
     if kind.has_forms() {
@@ -2114,6 +2134,10 @@ impl Files {
 impl ResourceService for Files {
     fn read(&self, path: &str) -> Option<Vec<u8>> {
         Files::read(self, path)
+    }
+
+    fn list(&self, prefix: &str) -> Vec<String> {
+        Files::list(self, prefix)
     }
 }
 
@@ -2443,14 +2467,32 @@ pub fn install(ui: &mut Ui, project: &Project) -> Result<ComponentId, Error> {
     install_with(ui, project, Files::Dir(project.dir()))
 }
 
-/// Como [`install`], com os arquivos vindos de `files` (a pasta ou o pacote embutido).
 /// O tema do projeto: o do aylis, um de plataforma (pelo nome) ou um arquivo, já com a
 /// mistura por classe (`theme_mix`).
+///
+/// O nome de uma família (`"iOS 26"`) dá a versão clara dela; no app, [`install_with`] segue o
+/// claro ou o escuro do sistema.
 pub fn resolve_theme(project: &Project, files: &Files) -> Result<Theme, Error> {
+    resolve_theme_mode(project, files, false)
+}
+
+/// As versões clara e escura, quando o `theme` do projeto é o nome de uma família que tem as duas.
+fn family_variants(project: &Project, files: &Files) -> Result<Option<(Theme, Theme)>, Error> {
+    let name = project.theme.as_str();
+    let has = |dark| aylis_core::themes::of_family(name, dark).is_some_and(|t| t.dark == dark);
+    if aylis_core::themes::builtin(name).is_some() || !has(false) || !has(true) {
+        return Ok(None);
+    }
+    Ok(Some((resolve_theme_mode(project, files, false)?, resolve_theme_mode(project, files, true)?)))
+}
+
+/// O [`resolve_theme`], com a versão `dark` quando o projeto dá só a família.
+fn resolve_theme_mode(project: &Project, files: &Files, dark: bool) -> Result<Theme, Error> {
     let mut theme = match project.theme.as_str() {
         "" | "light" => Theme::light(),
         "dark" => Theme::dark(),
         name if aylis_core::themes::builtin(name).is_some() => aylis_core::themes::builtin(name).cloned().unwrap_or_default(),
+        family if aylis_core::themes::of_family(family, dark).is_some() => aylis_core::themes::of_family(family, dark).cloned().unwrap_or_default(),
         file => {
             let json = files.read_text(file).map_err(|e| format!("tema: {e}"))?;
             load_project_theme(files, file, &json)?
@@ -2572,6 +2614,11 @@ pub fn install_with(ui: &mut Ui, project: &Project, files: Files) -> Result<Comp
     // A orientação do app no celular (cada form pode ter a sua).
     ui.set_app_orientation(project.orientation());
     ui.set_theme(theme);
+    // Só o nome da família: o claro ou o escuro é o do sistema, e troca com ele.
+    if let Some((light, dark)) = family_variants(project, &files)? {
+        ui.set_theme_variants(light, dark);
+        ui.set_theme_mode(aylis_core::ThemeMode::System);
+    }
     // A fonte do projeto vale também nos temas postos depois (`ui.set_theme` de um embutido).
     ui.set_project_font(&project.font);
     ui.set_allow_screen_capture(project.allow_screen_capture);

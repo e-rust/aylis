@@ -1,0 +1,30 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "DataModule",
+    "name": "dmPrincipal",
+    "children": [
+      {
+        "class": "ServiceEvents",
+        "name": "svcEvents",
+        "on_start": "svc_events_start",
+        "on_stop": "svc_events_stop"
+      },
+      {
+        "class": "ApiServer",
+        "name": "apiServer",
+        "active": true,
+        "base_path": "/api",
+        "title": "Anexos",
+        "version": "1.0.0",
+        "description": "Guarda arquivos e os devolve a quem tem permissão. Entre pela rota `POST /api/conta/entrar`."
+      },
+      {
+        "class": "ApiFiles",
+        "name": "siteApp",
+        "source": "project",
+        "folder": "assets/site"
+      }
+    ]
+  }
+}

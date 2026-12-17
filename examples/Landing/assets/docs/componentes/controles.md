@@ -14,6 +14,10 @@ Todo controle visual (o que tem `ControlBase`) tem estas, além das próprias.
 | `cache_layer` | Guardar desenho em camada | lógico | O desenho dele e dos filhos guardado numa imagem, refeita só quando algo lá dentro muda: um painel pesado que desliza ou some aos poucos. |
 | `translate_x` | Deslocar X | número | Deslocamento só do desenho (não muda o layout): animações e transições. |
 | `translate_y` | Deslocar Y | número | Deslocamento só do desenho (não muda o layout): animações e transições. |
+| `zoom_x` | Zoom do desenho X | número | Ampliação só do desenho, na largura e na altura (1 = normal), dele e dos filhos, em volta do ponto do `zoom_origin_x` e do `zoom_origin_y`. |
+| `zoom_y` | Zoom do desenho Y | número | Ampliação só do desenho, na largura e na altura (1 = normal), dele e dos filhos, em volta do ponto do `zoom_origin_x` e do `zoom_origin_y`. |
+| `zoom_origin_x` | Ponto fixo do zoom X | número | O ponto do controle que fica parado com o `zoom_x` e o `zoom_y`, em parte do tamanho dele: 0,5 é o meio (o padrão); 0, a esquerda ou o alto; 1, a direita ou o pé. |
+| `zoom_origin_y` | Ponto fixo do zoom Y | número | O ponto do controle que fica parado com o `zoom_x` e o `zoom_y`, em parte do tamanho dele: 0,5 é o meio (o padrão); 0, a esquerda ou o alto; 1, a direita ou o pé. |
 | `shadow` | Sombra | sombra | Sombra do controle; quando há, vale no lugar da sombra do estilo. |
 | `style` | Estilo | variante do tema (`primary`, `outline`...) | A variante do tema (`primary`, `outline`, `flat`, `card`...): o estilo `Classe.variante`. |
 | `theme` | Tema | nome de um tema | Tema próprio (pelo nome), que vale também para os filhos. Vazio = o do pai. |
@@ -45,7 +49,7 @@ Todo controle visual (o que tem `ControlBase`) tem estas, além das próprias.
 | `drag_data` | Dados do arrasto | texto | O que vai num arrasto que começa nele, sem handler (`"cliente:123"`: o tipo é o que vem antes do primeiro `:`); vazio: o arrasto declarado não leva nada. |
 | `drag_label` | Rótulo do arrasto | texto | O texto que acompanha o mouse durante o arrasto; vazio: sem rótulo. |
 | `drag_image` | Imagem do arrasto | componente | O `DragImage` que acompanha o cursor no arrasto (a imagem e o tamanho). |
-| `drop_types` | Tipos aceitos ao soltar | texto | Os tipos que este destino aceita, separados por `;` (`"cliente;produto"`); vazio: quem decide é o `on_drag_over`. |
+| `drop_types` | Tipos aceitos ao soltar | texto | Os tipos que este destino aceita, separados por `;` (`"cliente;produto"`); vazio: quem decide é o `on_drag_over`. Com os dois, o `on_drag_over` só é perguntado dos tipos daqui. |
 | `tab_stop` | Para no Tab | lógico | Entra na ordem do Tab. |
 | `cursor` | Cursor do mouse | um de: `default`, `pointer`, `text`, `wait`, `crosshair`, `move`, `not_allowed`, `resize_horizontal`, `resize_vertical`, `resize_ne_sw`, `resize_nw_se`, `grab`, `grabbing`, `none` | O cursor do mouse em cima dele. |
 | `hint` | Dica | texto | Dica mostrada com o mouse parado em cima. |
@@ -108,10 +112,14 @@ Todo controle visual (o que tem `ControlBase`) tem estas, além das próprias.
 | `on_dbl_click` | o duplo clique | — |  |
 | `on_long_press` | — | — |  |
 | `on_pointer_down` | — | — |  |
+| `on_pointer_down_outside` | apertou fora do componente, dos de dentro e das listas abertas por eles; só com ele à vista. O clique segue para quem foi clicado. O botão que abre o painel também está fora dele | — |  |
+| `on_child_pointer_down` | apertou num componente de dentro, em qualquer nível; a posição é a deste componente | — |  |
 | `on_pointer_up` | — | — |  |
 | `on_pointer_move` | — | — |  |
 | `on_pointer_enter` | — | — |  |
 | `on_pointer_leave` | — | — |  |
+| `on_pointer_enter_within` | o mouse entrou no componente ou num dos de dentro; passar de um para o outro não conta de novo | — |  |
+| `on_pointer_leave_within` | o mouse saiu do componente e de todos os de dentro | — |  |
 | `on_wheel` | — | — |  |
 | `on_gesture` | — | — |  |
 | `on_swipe` | o dedo deslizou rápido para um lado (`direction`: `left`, `right`, `up` ou `down`) sem ter rolado nada nesse eixo; sobe para os pais até um tratar | — |  |

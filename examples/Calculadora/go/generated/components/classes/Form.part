@@ -137,6 +137,9 @@ func (c aylisForm) SetForceForeground(v bool) { c.Set("force_foreground", v) }
 func (c aylisForm) CloseAction() CloseAction { return CloseAction(asText(c.Get("close_action"))) }
 func (c aylisForm) SetCloseAction(v CloseAction) { c.Set("close_action", string(v)) }
 
+func (c aylisForm) CloseToTray() bool { return asBool(c.Get("close_to_tray")) }
+func (c aylisForm) SetCloseToTray(v bool) { c.Set("close_to_tray", v) }
+
 func (c aylisForm) FrameRate() float64 { return asNumber(c.Get("frame_rate")) }
 func (c aylisForm) SetFrameRate(v float64) { c.Set("frame_rate", v) }
 
@@ -317,6 +320,18 @@ func (c aylisForm) SetTranslateX(v float64) { c.Set("translate_x", v) }
 func (c aylisForm) TranslateY() float64 { return asNumber(c.Get("translate_y")) }
 func (c aylisForm) SetTranslateY(v float64) { c.Set("translate_y", v) }
 
+func (c aylisForm) ZoomX() float64 { return asNumber(c.Get("zoom_x")) }
+func (c aylisForm) SetZoomX(v float64) { c.Set("zoom_x", v) }
+
+func (c aylisForm) ZoomY() float64 { return asNumber(c.Get("zoom_y")) }
+func (c aylisForm) SetZoomY(v float64) { c.Set("zoom_y", v) }
+
+func (c aylisForm) ZoomOriginX() float64 { return asNumber(c.Get("zoom_origin_x")) }
+func (c aylisForm) SetZoomOriginX(v float64) { c.Set("zoom_origin_x", v) }
+
+func (c aylisForm) ZoomOriginY() float64 { return asNumber(c.Get("zoom_origin_y")) }
+func (c aylisForm) SetZoomOriginY(v float64) { c.Set("zoom_origin_y", v) }
+
 func (c aylisForm) AspectRatio() float64 { return asNumber(c.Get("aspect_ratio")) }
 func (c aylisForm) SetAspectRatio(v float64) { c.Set("aspect_ratio", v) }
 
@@ -437,6 +452,12 @@ func (c aylisForm) SetOnLongPress(v string) { c.Set("on_long_press", v) }
 func (c aylisForm) OnPointerDown() string { return asText(c.Get("on_pointer_down")) }
 func (c aylisForm) SetOnPointerDown(v string) { c.Set("on_pointer_down", v) }
 
+func (c aylisForm) OnPointerDownOutside() string { return asText(c.Get("on_pointer_down_outside")) }
+func (c aylisForm) SetOnPointerDownOutside(v string) { c.Set("on_pointer_down_outside", v) }
+
+func (c aylisForm) OnChildPointerDown() string { return asText(c.Get("on_child_pointer_down")) }
+func (c aylisForm) SetOnChildPointerDown(v string) { c.Set("on_child_pointer_down", v) }
+
 func (c aylisForm) OnPointerUp() string { return asText(c.Get("on_pointer_up")) }
 func (c aylisForm) SetOnPointerUp(v string) { c.Set("on_pointer_up", v) }
 
@@ -448,6 +469,12 @@ func (c aylisForm) SetOnPointerEnter(v string) { c.Set("on_pointer_enter", v) }
 
 func (c aylisForm) OnPointerLeave() string { return asText(c.Get("on_pointer_leave")) }
 func (c aylisForm) SetOnPointerLeave(v string) { c.Set("on_pointer_leave", v) }
+
+func (c aylisForm) OnPointerEnterWithin() string { return asText(c.Get("on_pointer_enter_within")) }
+func (c aylisForm) SetOnPointerEnterWithin(v string) { c.Set("on_pointer_enter_within", v) }
+
+func (c aylisForm) OnPointerLeaveWithin() string { return asText(c.Get("on_pointer_leave_within")) }
+func (c aylisForm) SetOnPointerLeaveWithin(v string) { c.Set("on_pointer_leave_within", v) }
 
 func (c aylisForm) OnWheel() string { return asText(c.Get("on_wheel")) }
 func (c aylisForm) SetOnWheel(v string) { c.Set("on_wheel", v) }

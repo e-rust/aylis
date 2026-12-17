@@ -124,6 +124,7 @@ impl FrmDBChartSales {
 | `area_opacity` | Opacidade da área | número | Opacidade do preenchimento das áreas (0 a 1). |
 | `legend_position` | Posição da legenda | um de: `top_right`, `top_left`, `top`, `bottom` | Onde fica a legenda: `top_right`, `top_left`, `top` ou `bottom`. |
 | `stacked` | Empilhado | lógico | Barras deitadas empilhadas (com o tipo `horizontal_bar`). |
+| `show_values` | Mostrar os valores | lógico | Escreve o valor de cada barra (no formato do `value_format`): na ponta dela, ou dentro, nas empilhadas e onde não há lugar depois da ponta. O que não cabe na barra não aparece. |
 | `colors` | Cores | texto | As cores, em ordem (`#2563EB;#16A34A`): das séries e, na pizza e na rosca, das fatias (sem elas, as fatias usam a paleta do gráfico, não a cor das séries). |
 | `center_text` | Texto do centro | texto | O texto no meio da rosca: vazio = o total; `-` = nada; ou um texto (`{total}` vira o total). |
 | `slice_labels` | Rótulos das fatias | texto | Os rótulos das fatias: `percent` (dentro), `outside` (nome e percentual fora, com uma linha) ou `none`. |

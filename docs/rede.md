@@ -1,14 +1,15 @@
-# Rede: HTTP e WebSocket
+# Rede: HTTP, WebSocket e eventos
 
-Dois componentes não visuais da paleta **System** falam com servidores pela rede, com a
+Três componentes não visuais da paleta **System** falam com servidores pela rede, com a
 resposta sempre na thread da tela (nada de `post` à mão):
 
 | Componente | O que faz |
 |---|---|
 | `HttpClient` | Pedidos HTTP com método, cabeçalhos, corpo e JSON; a resposta no `on_response` |
 | `WebSocketClient` | Uma conexão WebSocket com reconexão sozinha; as mensagens no `on_message` |
+| `EventStreamClient` | Os avisos que um servidor manda aos poucos (SSE); cada um no `on_event` |
 
-Os dois valem no JSON do form, no protocolo e nas outras linguagens (propriedades, métodos e
+Os três valem no JSON do form, no protocolo e nas outras linguagens (propriedades, métodos e
 eventos por nome), e funcionam em todas as plataformas: no desktop e no celular pelo `ureq` e
 pelo `tungstenite` (com rustls, sem OpenSSL); no navegador, pelo `fetch` e pelo `WebSocket` do
 próprio navegador. O Socket.IO não faz parte: um servidor Socket.IO fala WebSocket por baixo,
@@ -74,7 +75,7 @@ No Rust, também há o jeito `async`, que não dispara os eventos (dentro de um
 
 ```rust
 let pedido = HttpRequest::post("auth/login").json_text(corpo.to_string());
-let futuro = HttpClient::fetch(ui, self.httpApi.id(), pedido);
+let futuro = HttpClient::fetch(ui, self.httpApi.id, pedido);
 ui.spawn_local(form, futuro, |ui, resposta| { /* Result<HttpResponse, String> */ });
 // Sem componente, pelo provedor do Aylis: aylis::providers::net::http(HttpRequest::get(url))
 ```
@@ -110,6 +111,39 @@ pub fn ws_alertas_message(&mut self, ui: &mut Ui, _: WebSocketClient, texto: Str
     Ok(())
 }
 ```
+
+## EventStreamClient
+
+Lê os eventos de um servidor (SSE, `text/event-stream`): a conexão fica aberta, e cada aviso chega na
+hora. É só do servidor para o app; para falar nos dois sentidos, use o `WebSocketClient`.
+
+```json
+{ "class": "HttpClient", "name": "httpApi", "base_url": "https://api.exemplo.com" },
+{ "class": "EventStreamClient", "name": "evtAvisos", "http_client": "httpApi", "url": "/avisos",
+  "active": true, "on_event": "evt_avisos_event" }
+```
+
+| Propriedade | O que é |
+|---|---|
+| `url` | O endereço dos eventos; com o `http_client`, pode ser só o caminho |
+| `http_client` | O `HttpClient` de onde vêm o começo do endereço e a credencial |
+| `headers` | Outros cabeçalhos, só desta conexão |
+| `active` | Conecta (fora do designer); desligado, fecha |
+| `auto_reconnect` | Caiu sem o app pedir: tenta de novo (ligado), com a espera do `reconnect_delay` ao `reconnect_max_delay` |
+| `idle_timeout` | Sem chegar nada por este tempo, a conexão é dada como perdida |
+| `last_event_id` | O `id` do último evento. Ao reconectar, ele vai ao servidor, que continua dali |
+| `connected` | Só leitura: está aberta |
+
+```rust
+pub fn evt_avisos_event(&mut self, ui: &mut Ui, _: EventStreamClient, e: ServerEvent) -> Result<(), String> {
+    if e.event == "enviado" {
+        self.lstAnexos.add(ui, e.data);
+    }
+    Ok(())
+}
+```
+
+Com uma API feita no Aylis, o [cliente gerado](api.md#usar-a-api-num-app) já liga o componente na rota.
 
 ## O User-Agent
 
@@ -154,5 +188,5 @@ roda timer enquanto não chega nada; a reconexão é um `set_timeout` só.
 ## Onde funciona
 
 Em todas as plataformas. No celular, o app precisa da permissão de internet (o Android já pede
-no pacote gerado). Os dois ficam atrás das features `http` e `websocket` do crate `aylis`, que
+no pacote gerado). Eles ficam atrás das features `http` (também a do `EventStreamClient`) e `websocket` do crate `aylis`, que
 a IDE liga quando um form usa a classe.

@@ -286,6 +286,11 @@ impl Component for DataModule {
 /// - `reduced_motion` (`system`, o padrão: o que a acessibilidade do sistema pede; `reduced`;
 ///   `full`): as transições e o `Lottie` do Aylis respeitam; `system_reduced_motion()` lê o do
 ///   sistema;
+/// - `glass_effect` (`system`, o padrão: sem desfoque com a transparência reduzida no sistema;
+///   `blur`; `translucent`): o vidro dos temas (o iOS 26); sem o desfoque, a rolagem por baixo
+///   dele custa menos;
+/// - `dialogs_in_window`: as caixas de mensagem como um cartão dentro da janela;
+/// - `window_icon`: o ícone das janelas, trocado com o app aberto;
 /// - `on_do_not_disturb_change` e `do_not_disturb()` (o "não perturbe", o modo de foco);
 /// - `on_network_change` e `network_state()` (`none`, `local` ou `internet`);
 /// - `on_zoom_change` (o zoom do app mudou: as teclas, a roda, o `set_zoom`) e
@@ -300,6 +305,18 @@ pub struct ApplicationEvents {
     pub theme_mode: aylis_core::ThemeMode,
     /// O movimento das animações do Aylis: o do sistema (o padrão), reduzido ou completo.
     pub reduced_motion: aylis_core::MotionPreference,
+    /// O vidro dos temas: como o sistema pede (o padrão), sempre desfocado ou só translúcido.
+    pub glass_effect: aylis_core::GlassEffect,
+    /// As caixas de mensagem (o `MessageDialog`, o `message_dlg`, o `confirm`, o `prompt`) abrem
+    /// como um cartão no meio da janela ativa, com o resto dela escurecido, em vez de uma janela à
+    /// parte. Só essa janela espera a resposta; o clique no fundo não fecha, e o Esc vale como
+    /// Cancelar ou Não. Sem janela à vista, ou numa pequena demais, continua a janela à parte.
+    pub dialogs_in_window: bool,
+    /// O ícone das janelas do app (a barra de título e a de tarefas), de um arquivo do projeto:
+    /// trocado com o app aberto, vale para todas e para as que abrirem; vazio, o do projeto. Não
+    /// muda o do executável nem o do atalho. Só no Windows e no Linux com X11; no macOS, no
+    /// Wayland, no celular e no navegador, sem efeito.
+    pub window_icon: String,
 }
 
 impl Component for ApplicationEvents {
@@ -311,7 +328,10 @@ impl Component for ApplicationEvents {
         tag: i64 => "Misc",
         idle_threshold: f64 => "Behavior",
         theme_mode: aylis_core::ThemeMode => "Appearance",
-        reduced_motion: aylis_core::MotionPreference => "Appearance";
+        reduced_motion: aylis_core::MotionPreference => "Appearance",
+        glass_effect: aylis_core::GlassEffect => "Appearance",
+        dialogs_in_window: bool => "Appearance",
+        window_icon: String => "Appearance";
         events: on_key_down: aylis_core::KeyEvent, on_key_press, on_exception: ExceptionEvent, on_terminate: (), on_second_instance: Vec<String>, on_notification: NotificationEvent,
             on_suspend: (), on_resume: (), on_idle: bool, on_appearance_change: String, on_do_not_disturb_change: bool,
             on_network_change: aylis_core::NetworkState, on_zoom_change: f64
@@ -325,6 +345,13 @@ impl Component for ApplicationEvents {
             "idle_threshold" => ctx.ui.set_idle_threshold(self.idle_threshold),
             "theme_mode" => ctx.ui.set_theme_mode(self.theme_mode),
             "reduced_motion" => ctx.ui.set_motion_preference(self.reduced_motion),
+            "glass_effect" => ctx.ui.set_glass_effect(self.glass_effect),
+            "dialogs_in_window" => ctx.ui.set_dialogs_in_window(self.dialogs_in_window),
+            "window_icon" => {
+                let file = self.window_icon.trim();
+                let bytes = ctx.ui.services().resources.as_ref().filter(|_| !file.is_empty()).and_then(|r| r.read(file));
+                ctx.ui.set_window_icon(bytes);
+            }
             _ => {}
         }
     }

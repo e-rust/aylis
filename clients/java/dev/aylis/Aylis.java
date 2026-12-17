@@ -493,15 +493,119 @@ public class Aylis {
         out.flush();
     }
 
-    @SuppressWarnings("unchecked")
-    private Map<String, Object> read() {
-        if (inbox != null) {
-            try {
-                return inbox.take();
-            } catch (InterruptedException e) {
-                return null;
-            }
+    /** As rotas de uma API (o {@code onApi...}): uma thread lê a entrada, entrega os pedidos e deixa
+     *  aqui o resto, para um evento demorado não segurar a API. */
+    private ApiCalls api;
+    private java.util.concurrent.LinkedBlockingQueue<Map<String, Object>> events;
+
+    private void onApi(String name, ApiCalls.Handler handler) {
+        if (api == null) {
+            ApiCalls calls = new ApiCalls(this::write);
+            java.util.concurrent.LinkedBlockingQueue<Map<String, Object>> queue = new java.util.concurrent.LinkedBlockingQueue<>();
+            api = calls;
+            events = queue;
+            Thread reader = new Thread(() -> {
+                for (Map<String, Object> m; (m = readInput()) != null; ) {
+                    if (!calls.receive(m)) queue.add(m);
+                }
+                calls.close();
+                // A entrada acabou: o loop termina, como no evento da tela que fecha.
+                queue.add(obj("event", "__end"));
+            }, "aylis-input");
+            reader.setDaemon(true);
+            reader.start();
         }
+        api.handlers.put(name, handler);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static ApiValues apiValues(ApiContext ctx, Map<String, Object> m) {
+        return new ApiValues(ctx, (Map<String, Object>) m.get("request"));
+    }
+
+    /** Registra a função de uma rota da API pelo nome do cadastro ({@code dmClientes.obter}). Roda em
+     *  várias threads ao mesmo tempo. O código gerado chama. */
+    public void onApiRoute(String name, ApiCalls.Route handler) {
+        onApi(name, (ctx, m) -> handler.run(apiValues(ctx, m), ctx).body);
+    }
+
+    /** Quem abre ou fecha uma rota WebSocket ou de eventos. */
+    public void onApiSocket(String name, ApiCalls.Socket handler) {
+        onApi(name, (ctx, m) -> {
+            handler.run(apiValues(ctx, m), new ApiSocket(ctx, m.get("socket")), ctx);
+            return obj();
+        });
+    }
+
+    /** Quem recebe as mensagens de uma rota WebSocket. */
+    public void onApiMessage(String name, ApiCalls.Message handler) {
+        onApi(name, (ctx, m) -> {
+            Map<?, ?> body = (Map<?, ?>) m.get("message");
+            ApiMessage message = body.get("text") != null ? new ApiMessage(body.get("text").toString())
+                    : new ApiMessage(java.util.Base64.getDecoder().decode(body.get("base64").toString()));
+            handler.run(apiValues(ctx, m), message, new ApiSocket(ctx, m.get("socket")), ctx);
+            return obj();
+        });
+    }
+
+    /** Quem confere as credenciais (o {@code auth_handler}). */
+    public void onApiAuth(String name, ApiCalls.Auth handler) {
+        onApi(name, (ctx, m) -> {
+            Map<?, ?> c = (Map<?, ?>) m.get("credentials");
+            ApiCredentials credentials = new ApiCredentials(ApiValues.string(c.get("kind")), ApiUser.from(c.get("user")), ApiValues.string(c.get("provider")),
+                    ApiValues.string(c.get("key")), ApiValues.string(c.get("name")), ApiValues.string(c.get("password")));
+            return obj("user", handler.run(credentials, ctx).toJson());
+        });
+    }
+
+    /** Uma tarefa agendada ({@code ApiTask}). */
+    public void onApiTask(String name, ApiCalls.Task handler) {
+        onApi(name, (ctx, m) -> {
+            handler.run(ctx);
+            return obj();
+        });
+    }
+
+    /** Quem confere cada registro de um {@code ApiTable} antes de gravar. */
+    public void onApiTable(String name, ApiCalls.Table handler) {
+        onApi(name, (ctx, m) -> {
+            ApiChange change = new ApiChange((Map<?, ?>) m.get("change"));
+            handler.run(change, ctx);
+            return obj("new", ApiValues.plain(change.after));
+        });
+    }
+
+    /** De um evento: manda a quem está ligado num grupo da API (nas rotas, o {@code ctx.sockets}). */
+    public void apiSend(String group, Object message) {
+        send("api_send", obj("group", group, "message", ApiMessage.from(message)));
+    }
+
+    /** Como o {@code apiSend}, a todas as conexões de um usuário. */
+    public void apiSendUser(String user, Object message) {
+        send("api_send", obj("user", user, "message", ApiMessage.from(message)));
+    }
+
+    /** De um evento: limpa as respostas guardadas com este nome (nas rotas, o
+     *  {@code ctx.clearCache}). */
+    public void apiClearCache(String name) {
+        send("api_clear_cache", obj("name", name));
+    }
+
+    private Map<String, Object> read() {
+        java.util.concurrent.LinkedBlockingQueue<Map<String, Object>> from = events != null ? events : inbox;
+        if (from == null) return readInput();
+        try {
+            Map<String, Object> m = from.take();
+            if (!"__end".equals(m.get("event"))) return m;
+            from.add(m);
+        } catch (InterruptedException e) {
+            // O programa está saindo.
+        }
+        return null;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> readInput() {
         try {
             for (String line; (line = in.readLine()) != null; ) {
                 if (line.isBlank()) continue;
@@ -553,6 +657,37 @@ public class Aylis {
         return () -> send("profile_end");
     }
 
+    /** As respostas de um call de fora que chegaram durante um de dentro. */
+    private final Map<Long, Map<String, Object>> answers = new LinkedHashMap<>();
+
+    /** O maior corpo que o código recebe de uma API: a tela pode estar no navegador de qualquer um, e
+     *  não enche a memória do servidor. */
+    private static final int API_REPLY_MAX = 256 * 1024 * 1024;
+
+    /** Chama uma rota pelo HttpClient {@code http} e espera a resposta, com os eventos rodando (o
+     *  cliente gerado de uma API usa: veja {@link ApiBase}). Uma recusa lança {@link ApiFault}. */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> apiCall(AylisComponent http, String method, String path, Map<String, Object> parts) {
+        parts.put("target", http.id);
+        parts.put("method", method);
+        parts.put("path", path);
+        Map<String, Object> reply = (Map<String, Object>) waitForValue("api_call", parts);
+        if (reply.get("fault") instanceof Map<?, ?> fault) throw new ApiFault((Map<String, Object>) fault);
+        // Uma resposta grande vem em pedaços: a ponte não aceita uma mensagem enorme da tela.
+        Object more = reply.get("more");
+        if (more == null) return reply;
+        StringBuilder body = new StringBuilder(reply.get("body").toString());
+        while (more != null) {
+            Map<String, Object> part = (Map<String, Object>) call("api_part", obj("more", more));
+            String text = part.get("body").toString();
+            body.append(text);
+            more = part.get("more");
+            if (text.isEmpty() || body.length() > API_REPLY_MAX) throw new IllegalStateException("a resposta da API é grande demais para o código: grave-a em disco (a função To)");
+        }
+        reply.put("body", body.toString());
+        return reply;
+    }
+
     /** Envia um comando e espera o resultado (só na thread do loop). */
     public Object call(String cmd, Map<String, Object> fields) {
         // A resposta chega pela leitura da thread do loop: de outra thread, as duas leriam a mesma
@@ -564,12 +699,17 @@ public class Aylis {
         m.put("id", id);
         write(m);
         for (;;) {
-            Map<String, Object> reply = read();
+            Map<String, Object> reply = answers.remove(id);
+            if (reply == null) reply = read();
             if (reply == null) throw new AylisException("a tela foi fechada");
             Object got = reply.get("id");
             if (got instanceof Number n && n.longValue() == id) {
                 if (reply.containsKey("error")) throw new AylisException(String.valueOf(reply.get("error")));
                 return reply.get("result");
+            }
+            if (got instanceof Number outer) {
+                answers.put(outer.longValue(), reply);
+                continue;
             }
             // Esperando um diálogo, os eventos (os do modal) rodam já; um evento que pergunta também
             // (o post do próprio backend dispara o before_post).

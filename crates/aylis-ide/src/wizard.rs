@@ -10,13 +10,30 @@ use std::rc::Rc;
 use aylis_controls::{Button, CheckBox, ComboBox, Label, Layout, ScrollBox};
 use aylis_core::platform::Permission;
 use aylis_core::{Align, ComponentId, PropValue, Ui};
-use aylis_project::new_project::{NewProjectOptions, TARGETS, check_identifier, suggested_identifier};
+use aylis_project::new_project::{API_TEMPLATE, NewProjectOptions, TARGETS, check_identifier, suggested_identifier};
 use aylis_project::{Language, ProjectKind, RenderOptions};
 
 use crate::app::Ids;
 use crate::dialogs::{combo, combo_text, edit, field, new_dialog, render_section, render_value, run, text_of};
 use crate::state::Shared;
 use crate::widgets::{caption, label, muted};
+
+/// O modelo de um console ou serviço sem nada.
+const BLANK: &str = "Em branco";
+const BLANK_NOTE: &str = "Só o DataModule principal, sem mais nada.";
+const API_NOTE: &str = "Uma API HTTP pronta para ligar: o servidor, um módulo e uma rota de exemplo. As rotas ficam em Projeto → Rotas da API (só Rust).";
+
+/// Os modelos do tipo. A lista na tela vem traduzida: a escolha se lê pelo índice.
+fn templates_of(kind: ProjectKind) -> Vec<&'static str> {
+    if kind.is_console() { vec![BLANK, API_TEMPLATE] } else { aylis_project::TEMPLATES.iter().map(|t| t.name).collect() }
+}
+
+/// O modelo escolhido (o nome dele, sem tradução).
+fn chosen_template(ui: &Ui, kind: ComponentId, template: ComponentId) -> &'static str {
+    let index = |id| ui.get::<ComboBox>(id).map_or(0, |c| c.item_index.max(0) as usize);
+    let kind = ProjectKind::ALL.get(index(kind)).copied().unwrap_or_default();
+    templates_of(kind).get(index(template)).copied().unwrap_or_default()
+}
 
 /// Os passos, na ordem.
 const STEPS: [&str; 5] = ["Projeto e linguagem", "Modelo", "Plataformas", "Configurações", "Resumo"];
@@ -188,10 +205,7 @@ pub fn new_project(
         let (platform_checks, permission_checks, render) = (platform_checks.clone(), permission_checks.clone(), render.clone());
         move |ui: &Ui| NewProjectOptions {
             kind: ProjectKind::ALL.get(ui.get::<ComboBox>(kind).map_or(0, |c| c.item_index.max(0) as usize)).copied().unwrap_or_default(),
-            template: {
-                let index = ui.get::<ComboBox>(template).map_or(0, |c| c.item_index.max(0) as usize);
-                aylis_project::TEMPLATES.get(index).map_or(String::new(), |t| t.name.to_string())
-            },
+            template: chosen_template(ui, kind, template).to_string(),
             platforms: platform_checks.iter().filter(|(_, c)| checked(ui, *c)).map(|(k, _)| k.to_string()).collect(),
             theme: THEMES.get(ui.get::<ComboBox>(theme).map_or(0, |c| c.item_index.max(0) as usize)).map_or("", |(_, v)| v).to_string(),
             render: render_value(ui, &render),
@@ -227,6 +241,7 @@ pub fn new_project(
                     }
                     Ok(())
                 }
+                1 if options(ui).template == API_TEMPLATE => aylis_project::new_project::check_api(options(ui).kind),
                 2 if options(ui).platforms.is_empty() => Err("marque ao menos uma plataforma".into()),
                 3 => {
                     let o = options(ui);
@@ -307,8 +322,12 @@ pub fn new_project(
     {
         let platform_checks = platform_checks.clone();
         ui.on(template, "on_change", move |ui, _, _| {
-            let index = ui.get::<ComboBox>(template).map_or(0, |c| c.item_index.max(0) as usize);
-            let Some(t) = aylis_project::TEMPLATES.get(index) else { return };
+            let name = chosen_template(ui, kind, template);
+            let Some(t) = aylis_project::TEMPLATES.iter().find(|t| t.name == name) else {
+                let text = ui.tr(if name == API_TEMPLATE { API_NOTE } else { BLANK_NOTE });
+                let _ = ui.set_prop(template_note, "text", text);
+                return;
+            };
             for (key, c) in platform_checks.iter() {
                 let _ = ui.set_prop(*c, "checked", t.platforms.contains(key));
             }
@@ -335,6 +354,13 @@ pub fn new_project(
         let k = ProjectKind::ALL.get(index).copied().unwrap_or_default();
         let text = ui.tr(k.description());
         let _ = ui.set_prop(kind_note, "text", text);
+        // Sem janela, os modelos de tela não servem: em branco ou a API.
+        let names = templates_of(k);
+        let note = if k.is_console() { BLANK_NOTE } else { aylis_project::TEMPLATES[0].description };
+        let _ = ui.set_prop(template, "items", names.join(";"));
+        let _ = ui.set_prop(template, "item_index", 0);
+        let text = ui.tr(note);
+        let _ = ui.set_prop(template_note, "text", text);
     });
     {
         let (state, ids) = (state.clone(), *ids);

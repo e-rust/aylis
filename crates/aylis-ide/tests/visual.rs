@@ -147,3 +147,84 @@ fn the_recording_viewer_looks_like_the_reference() {
     let viewer = aylis_ide::recordings::show(&mut ide.ui, &file).expect("gravação de exemplo");
     check("gravacao", render(&mut ide.ui, viewer));
 }
+
+/// A tela Rotas da API, com dois módulos, um aviso e uma rota desligada.
+#[test]
+fn the_api_routes_look_like_the_reference() {
+    use aylis_project::new_project::{API_TEMPLATE, NewProjectOptions, create_with};
+    let dir = std::env::temp_dir().join(format!("aylis_visual_rotas_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let options = NewProjectOptions { kind: aylis_project::ProjectKind::Console, template: API_TEMPLATE.into(), ..Default::default() };
+    let mut project = create_with(&dir, "Loja", aylis_project::Language::Rust, &options).unwrap();
+    let entry = project.add_data_module("dmClientes").unwrap();
+    let route = |name: &str, method: &str, path: &str, handler: &str, permission: &str| {
+        serde_json::json!({ "class": "ApiRoute", "name": name, "method": method, "path": path, "handler": handler, "permission": permission })
+    };
+    let mut live = route("rotAvisos", "get", "/avisos", "acompanhar", "clientes.ler");
+    live["kind"] = "events".into();
+    let mut off = route("rotFoto", "patch", "/{id}/foto", "alterar_foto", "clientes.gravar");
+    off["enabled"] = false.into();
+    let layout = serde_json::json!({ "aylis": 1, "root": { "class": "DataModule", "name": "dmClientes", "children": [
+        { "class": "ApiModule", "name": "modClientes", "title": "Clientes", "path": "/clientes", "children": [
+            route("rotListar", "get", "", "listar", "clientes.ler"),
+            route("rotObter", "get", "/{id}", "obter", "clientes.ler"),
+            route("rotCriar", "post", "", "criar", "clientes.gravar"),
+            route("rotAlterar", "put", "/{id}", "", "clientes.gravar"),
+            off,
+            route("rotExcluir", "delete", "/{id}", "excluir", ""),
+            live] },
+        { "class": "ApiFiles", "name": "siteApp", "source": "project", "folder": "assets/site" }] } });
+    std::fs::write(project.file(&entry.file), layout.to_string()).unwrap();
+    project.save().unwrap();
+    let state = shared(Document::new());
+    let mut ide = app::build(state.clone());
+    actions::open_project(&mut ide.ui, &state, &ide.ids, &project.path);
+    aylis_ide::apiview::open(&mut ide.ui, &state, &ide.ids);
+    let form = *ide.ui.open_forms().last().unwrap();
+    let image = render(&mut ide.ui, form);
+    // O diálogo de cada botão, por cima da tela.
+    let mut dialog = |caption: &str| {
+        let ui = &mut ide.ui;
+        let mut ids = vec![form];
+        let mut i = 0;
+        while i < ids.len() {
+            ids.extend(ui.children(ids[i]).iter().copied());
+            i += 1;
+        }
+        let button = ids.into_iter().find(|&id| ui.get::<aylis_controls::Button>(id).is_some_and(|b| b.text == caption)).unwrap();
+        ui.click(button);
+        let dialog = *ui.open_forms().last().unwrap();
+        let image = render(ui, dialog);
+        ui.set_modal_result(dialog, aylis_core::ModalResult::Cancel);
+        image
+    };
+    let (docs, new_route, new_site, cors) = (dialog("Documentação…"), dialog("+ Rota"), dialog("+ Site"), dialog("CORS…"));
+    let _ = std::fs::remove_dir_all(&dir);
+    check("rotas-api", image);
+    check("rotas-api-documentacao", docs);
+    check("rotas-api-rota", new_route);
+    check("rotas-api-site", new_site);
+    check("rotas-api-cors", cors);
+}
+
+/// Projeto → APIs usadas…: as rotas de uma API e o exemplo de uso.
+#[test]
+fn the_used_apis_look_like_the_reference() {
+    use aylis_project::new_project::{API_TEMPLATE, NewProjectOptions, create_with};
+    let dir = std::env::temp_dir().join(format!("aylis_visual_apis_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let options = NewProjectOptions { kind: aylis_project::ProjectKind::Console, template: API_TEMPLATE.into(), ..Default::default() };
+    let api = create_with(&dir.join("api"), "Loja", aylis_project::Language::Rust, &options).unwrap();
+    let project = create_with(&dir.join("app"), "Balcao", aylis_project::Language::Rust, &NewProjectOptions::default()).unwrap();
+    let state = shared(Document::new());
+    let mut ide = app::build(state.clone());
+    actions::open_project(&mut ide.ui, &state, &ide.ids, &project.path);
+    aylis_ide::clientview::add(&state, &api.path).unwrap();
+    aylis_ide::clientview::open(&mut ide.ui, &state, &ide.ids);
+    let form = *ide.ui.open_forms().last().unwrap();
+    let image = render(&mut ide.ui, form);
+    let _ = std::fs::remove_dir_all(&dir);
+    check("apis-usadas", image);
+}

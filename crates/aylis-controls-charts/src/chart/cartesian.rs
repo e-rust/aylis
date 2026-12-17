@@ -878,6 +878,7 @@ pub(super) fn paint(chart: &Chart, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, 
     let groups = if stacked(kind) { 1 } else { bar_series.len().max(1) };
     let group_w = slot * 0.72;
     let bar_w = group_w / groups as f32;
+    let mut values: Vec<BarValue> = Vec::new();
     for (si, draw, pts) in &series_pts {
         if *draw != Draw::Bar {
             continue;
@@ -893,7 +894,15 @@ pub(super) fn paint(chart: &Chart, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, 
             // Empilhada: sem raio, como a barra deitada, senão o fundo aparece entre os pedaços.
             let radius = if stacked(kind) { 0.0 } else { 3.0_f32.min(bar_w / 3.0) };
             canvas.fill_rect(rect, radius, &Brush::Solid(if lit { color.lerp(Color::WHITE, 0.15) } else { color }));
+            if chart.show_values && x + bar_w > plot.x && x < plot.right() {
+                let room = if groups == 1 { slot } else { bar_w };
+                values.push(BarValue { text: short(p.y - p.base), bar: rect, color, room, up: y1 <= y0, inside: stacked(kind) });
+            }
         }
+    }
+    // Os valores por cima de todas as barras.
+    for v in &values {
+        v.paint_upright(canvas, ctx, plot);
     }
 
     // Linhas e os pontos delas.
@@ -1038,6 +1047,7 @@ fn paint_horizontal(chart: &Chart, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, 
     let hovered = chart.hovered.get().filter(Hit::is_column).map(|h| h.index);
     let group = row * 0.72;
     let bar_h = group / visible.len() as f32;
+    let mut values: Vec<BarValue> = Vec::new();
     let mut hits = chart.hits.borrow_mut();
     for i in 0..n {
         let y = plot.y + row * i as f32;
@@ -1063,9 +1073,86 @@ fn paint_horizontal(chart: &Chart, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, 
             let (x0, x1) = (x_px(from), x_px(to));
             let rect = RectF::from_points(PointF::new(x0, top + 1.0), PointF::new(x1, top + height - 1.0));
             canvas.fill_rect(rect, if chart.stacked { 0.0 } else { 3.0_f32.min(height / 3.0) }, &Brush::Solid(chart.color(ctx, si)));
+            if chart.show_values {
+                values.push(BarValue { text: short(*v), bar: rect, color: chart.color(ctx, si), room: height, up: x1 >= x0, inside: chart.stacked });
+            }
             tip.x = tip.x.max(x1.max(x0));
         }
         hits.push(Hit { shape: Shape::Column(RectF::new(plot.x, y, plot.width, row)), series: 0, index: i, at: tip });
+    }
+    for v in &values {
+        v.paint_lying(canvas, ctx, plot);
+    }
+}
+
+/// O valor escrito numa barra (`show_values`).
+struct BarValue {
+    text: String,
+    bar: RectF,
+    color: Color,
+    /// O espaço para o texto no sentido da largura da barra.
+    room: f32,
+    /// A barra cresce para cima (ou, deitada, para a direita).
+    up: bool,
+    /// Sempre dentro da barra (as empilhadas: depois da ponta vem a de cima).
+    inside: bool,
+}
+
+impl BarValue {
+    const GAP: f32 = 3.0;
+
+    /// O estilo do texto: fora, o do gráfico; dentro, claro ou escuro pela cor da barra.
+    fn style(&self, ctx: &PaintCtx<'_>, inside: bool) -> aylis_core::TextStyle {
+        let mut style = small_text(ctx);
+        style.color = if !inside {
+            ctx.text_style().color
+        } else if 0.299 * self.color.r as f32 + 0.587 * self.color.g as f32 + 0.114 * self.color.b as f32 > 150.0 {
+            Color::BLACK
+        } else {
+            Color::WHITE
+        };
+        style.h_align = TextAlign::Center;
+        style
+    }
+
+    /// Na barra em pé.
+    fn paint_upright(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, plot: RectF) {
+        let size = canvas.measure_text(&self.text, &self.style(ctx, false));
+        let need = size.height + Self::GAP;
+        let outside = !self.inside && if self.up { self.bar.y - need >= plot.y - 4.0 } else { self.bar.bottom() + need <= plot.bottom() };
+        let width = if outside { self.room } else { self.bar.width };
+        if size.width > width || (!outside && self.bar.height < need) {
+            return;
+        }
+        let y = match (outside, self.up) {
+            (true, true) => self.bar.y - need,
+            (true, false) => self.bar.bottom() + Self::GAP,
+            _ if self.inside => self.bar.center().y - size.height / 2.0,
+            (false, true) => self.bar.y + Self::GAP,
+            (false, false) => self.bar.bottom() - need,
+        };
+        let half = size.width / 2.0 + 2.0;
+        canvas.draw_text(&self.text, RectF::new(self.bar.center().x - half, y, half * 2.0, size.height), &self.style(ctx, !outside));
+    }
+
+    /// Na barra deitada.
+    fn paint_lying(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, plot: RectF) {
+        let size = canvas.measure_text(&self.text, &self.style(ctx, false));
+        let need = size.width + 2.0 * Self::GAP;
+        // (À direita do desenho sobram 12 pontos antes da borda.)
+        let outside = !self.inside && if self.up { self.bar.right() + need <= plot.right() + 10.0 } else { self.bar.x - need >= plot.x };
+        // O texto pode passar um pouco da altura da linha: só o vão dele.
+        if size.height * 0.8 > self.room || (!outside && self.bar.width < need) {
+            return;
+        }
+        let x = match (outside, self.up) {
+            (true, true) => self.bar.right(),
+            (true, false) => self.bar.x - need,
+            _ if self.inside => self.bar.center().x - need / 2.0,
+            (false, true) => self.bar.right() - need,
+            (false, false) => self.bar.x,
+        };
+        canvas.draw_text(&self.text, RectF::new(x, self.bar.center().y - size.height / 2.0, need, size.height), &self.style(ctx, !outside));
     }
 }
 

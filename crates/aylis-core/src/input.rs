@@ -117,6 +117,10 @@ pub(crate) struct InputState {
     /// Onde caíram os últimos arquivos soltos no form ([`Ui::files_drop_position`]).
     drop_at: Option<PointF>,
     hovered: Option<ComponentId>,
+    /// O controle sob o mouse e os pais dele, de dentro para fora: quem já recebeu o
+    /// `on_pointer_enter_within` e ainda não o `on_pointer_leave_within`. Guardado, e não
+    /// calculado na saída: o controle sob o mouse pode já ter sido liberado.
+    hover_path: Vec<ComponentId>,
     captured: Option<ComponentId>,
     focused: Option<ComponentId>,
     /// O foco veio de um clique ou toque (não do teclado): o anel de foco só aparece nos
@@ -292,6 +296,7 @@ impl InputState {
             }
         };
         gone(&mut self.hovered);
+        self.hover_path.retain(|c| !freed.contains(c));
         gone(&mut self.captured);
         gone(&mut self.focused);
         if let Some(t) = &mut self.touch {
@@ -542,7 +547,11 @@ impl Ui {
         // No espaço de dentro (desfeitos o lugar, o deslocamento, o giro e a escala): o mouse
         // acerta onde o controle está desenhado (o `translate` de uma animação, da linha
         // deslizada da lista, da página em transição), como a pintura.
-        let local = unscale(cb, unrotate(cb, pos_in_parent - b.origin() - cb.translate()));
+        // No `zoom` zero, nada aparece e nada se acerta.
+        if cb.zoom().x == 0.0 || cb.zoom().y == 0.0 {
+            return None;
+        }
+        let local = unscale(cb, cb.unzoom_point(unrotate(cb, pos_in_parent - b.origin() - cb.translate())));
         let b = RectF::from_size(cb.inner_size());
         let inside = local.x >= 0.0 && local.y >= 0.0 && local.x < b.width && local.y < b.height;
         if cb.clip_children() && !inside {
@@ -675,7 +684,7 @@ impl Ui {
             parent = self.parent(p);
         }
         let local = chain.iter().rev().fold(pos, |pt, &c| match self.cb(c) {
-            Some(cb) => unscale(cb, unrotate(cb, pt - cb.bounds().origin() - cb.translate())),
+            Some(cb) => unscale(cb, cb.unzoom_point(unrotate(cb, pt - cb.bounds().origin() - cb.translate()))),
             None => pt,
         });
         // Interface espelhada: o controle se desenha virado, então o mouse também vira.
@@ -756,9 +765,13 @@ impl Ui {
 
     fn set_hover(&mut self, root: ComponentId, new: Option<ComponentId>) {
         let old = self.input_state(root).hovered;
-        if old == new {
+        // Sem ninguém sob o mouse e com caminho: o controle que estava lá foi liberado, e os pais
+        // dele ainda esperam o aviso de saída.
+        if old == new && (new.is_some() || self.input_state(root).hover_path.is_empty()) {
             return;
         }
+        let path: Vec<ComponentId> = std::iter::successors(new, |&c| self.parent(c)).collect();
+        let old_path = std::mem::replace(&mut self.input_state(root).hover_path, path.clone());
         self.input_state(root).hovered = new;
         // Quem pinta conforme o mouse dentro dele (`hover_within`): repinta quando o mouse
         // entra ou sai de um dos de dentro (só os que mudaram, não os em comum).
@@ -805,7 +818,20 @@ impl Ui {
             self.fire(old, "on_pointer_leave", &EventArgs::None);
             self.deliver(old, |c, ctx| c.pointer_leave(ctx));
         }
-        if let Some(new) = new {
+        // Quem conta os de dentro: a saída de dentro para fora e a entrada de fora para dentro,
+        // como o `mouseleave` e o `mouseenter` do navegador. O handler pode mudar o que está sob o
+        // mouse (um form que abre): vale o caminho da hora.
+        for &c in old_path.iter().filter(|c| !path.contains(c)) {
+            if self.contains(c) && !self.input_state(root).hover_path.contains(&c) {
+                self.fire(c, "on_pointer_leave_within", &EventArgs::None);
+            }
+        }
+        for &c in path.iter().rev().filter(|c| !old_path.contains(c)) {
+            if self.input_state(root).hover_path.contains(&c) {
+                self.fire(c, "on_pointer_enter_within", &EventArgs::None);
+            }
+        }
+        if let Some(new) = new.filter(|&n| self.contains(n)) {
             self.set_state_flag(new, Trigger::Hover, true);
             self.fire(new, "on_pointer_enter", &EventArgs::None);
             self.deliver(new, |c, ctx| c.pointer_enter(ctx));
@@ -950,7 +976,12 @@ impl Ui {
             state.touch = Some(Touch { id: event.pointer_id, target: hit, start: p, last: p, time: now, panning: false, velocity: PointF::ZERO, scrolled: PointF::ZERO });
         }
         self.set_hover(root, hit);
-        let Some(target) = hit else { return };
+        // Quem está à vista antes dos handlers: o painel que este mesmo clique abrir não conta.
+        let outside = self.pressed_outside(root, hit);
+        let Some(target) = hit else {
+            self.fire_pressed_outside(outside, event);
+            return;
+        };
 
         let now = self.time;
         let state = self.input_state(root);
@@ -982,6 +1013,8 @@ impl Ui {
         }
 
         let e = PointerEvent { position: self.local_point(target, event.position), click_count, ..event };
+        // Os pais, guardados antes: o handler pode liberar o clicado (o item que fecha a lista).
+        let ancestors: Vec<ComponentId> = std::iter::successors(self.parent(target), |&c| self.parent(c)).collect();
         self.fire(target, "on_pointer_down", &EventArgs::Pointer(e));
         // O controle que redeclara o `on_dbl_click` com outro argumento (a `TreeView`, com o
         // caminho do nó) dispara ele mesmo: o daqui seria a segunda chamada.
@@ -992,10 +1025,58 @@ impl Ui {
         if event.button == PointerButton::Primary {
             self.tell_ancestors(target, |c, ctx| c.child_pressed(ctx, target, &e));
         }
+        for a in ancestors {
+            // Só onde há handler: o `EventInterceptor` de todos os eventos já recebe o
+            // `on_pointer_down` do clicado, e receberia o mesmo clique mais uma vez por pai.
+            if self.has_handler(a, "on_child_pointer_down") {
+                let e = PointerEvent { position: self.local_point(a, event.position), click_count, ..event };
+                self.fire(a, "on_child_pointer_down", &EventArgs::Pointer(e));
+            }
+        }
+        self.fire_pressed_outside(outside, PointerEvent { click_count, ..event });
         // O botão do meio que o controle não usou (a aba fecha com ele): a rolagem automática.
         if event.button == PointerButton::Middle && event.kind == PointerKind::Mouse && !used {
             self.middle_scroll_start(root, target, event.position);
         }
+    }
+
+    /// Os controles à vista do form com o `on_pointer_down_outside` ligado que não têm `hit` nem
+    /// dentro deles nem numa camada aberta por eles (a lista de um ComboBox do painel fica no
+    /// form, e o clique nela é no painel).
+    fn pressed_outside(&mut self, root: ComponentId, hit: Option<ComponentId>) -> Vec<ComponentId> {
+        if self.outside_press_hosts.is_empty() {
+            return Vec::new();
+        }
+        let mut hosts = std::mem::take(&mut self.outside_press_hosts);
+        hosts.retain(|&c| self.contains(c));
+        let service = self.service_popups(root);
+        let mut path: Vec<ComponentId> = Vec::new();
+        let mut current = hit;
+        while let Some(c) = current.filter(|c| !path.contains(c)) {
+            path.push(c);
+            let owner = service.iter().find(|p| p.0 == c).and_then(|p| p.1);
+            let owner = owner.or_else(|| self.component(c).and_then(|c| c.popup()).and_then(|p| p.dies_with()));
+            current = owner.filter(|&o| self.contains(o)).or_else(|| self.parent(c));
+        }
+        let out = hosts.iter().copied().filter(|c| !path.contains(c) && self.root_of(*c) == root && self.shown(*c) && self.has_handler(*c, "on_pointer_down_outside")).collect();
+        self.outside_press_hosts = hosts;
+        out
+    }
+
+    /// Dispara o `on_pointer_down_outside` de quem [`pressed_outside`](Self::pressed_outside)
+    /// achou e continua à vista (um handler pode já ter fechado o painel).
+    fn fire_pressed_outside(&mut self, outside: Vec<ComponentId>, event: PointerEvent) {
+        for c in outside {
+            if self.contains(c) && self.shown(c) {
+                let e = PointerEvent { position: self.local_point(c, event.position), ..event };
+                self.fire(c, "on_pointer_down_outside", &EventArgs::Pointer(e));
+            }
+        }
+    }
+
+    /// O controle e todos os pais dele estão visíveis.
+    fn shown(&self, id: ComponentId) -> bool {
+        std::iter::successors(Some(id), |&c| self.parent(c)).all(|c| self.cb(c).is_none_or(|cb| cb.visible()))
     }
 
     /// O núcleo dispara o `on_dbl_click` de `id`: o evento é o comum (com o ponteiro), e não
@@ -1455,7 +1536,6 @@ impl Ui {
             self.set_state_flag(c, Trigger::Pressed, false);
         }
         self.hide_hint(root);
-        let label = if label.is_empty() { data.clone() } else { label };
         // A imagem: a que o handler pediu ou a do `drag_image` do controle.
         let visual = self.drag_visual_request.take().or_else(|| {
             let image = self.cb(source).and_then(|cb| cb.drag_image())?;
@@ -1473,7 +1553,9 @@ impl Ui {
         let label = answer.value("label").and_then(|v| v.to_str().ok()).map(str::to_string);
         match (answer.is_refused(), data.or_else(|| declared.as_ref().map(|d| d.0.clone()))) {
             (false, Some(data)) => {
-                drag.label = label.filter(|l| !l.is_empty()).or_else(|| declared.map(|d| d.1).filter(|l| !l.is_empty())).unwrap_or_else(|| data.clone());
+                // O rótulo vazio é um pedido (só a imagem acompanha o mouse); sem dizer nada, vale
+                // o declarado e, sem ele, o dado.
+                drag.label = label.or_else(|| declared.map(|d| d.1)).unwrap_or_else(|| data.clone());
                 drag.data = data;
                 // O destino de agora pergunta de novo, com os dados de verdade.
                 let (target, position, dropped, target_position) = (drag.target.take(), drag.position, drag.dropped, drag.target_position);
@@ -1489,8 +1571,8 @@ impl Ui {
         }
     }
 
-    /// O destino sob o mouse mudou (ou não): `drop_types` decide sem perguntar; senão, o
-    /// `on_drag_over` (pergunta: recusar, `reject_drop` ou `accept` falso não aceitam; um
+    /// O destino sob o mouse mudou (ou não): o `drop_types` filtra sem perguntar, e o
+    /// `on_drag_over`, se houver, decide o que passou por ele (pergunta: recusar, `reject_drop` ou `accept` falso não aceitam; um
     /// destino remoto fica neutro até a resposta).
     /// `target_position`: o mouse no form do destino (outra janela, às vezes).
     fn drag_retarget(&mut self, root: ComponentId, target: Option<ComponentId>, position: PointF, target_position: PointF) {
@@ -1532,9 +1614,12 @@ impl Ui {
             over = None;
             if let Some(t) = target {
                 let types = self.cb(t).map(|cb| cb.drop_types().to_string()).unwrap_or_default();
-                if !types.is_empty() {
-                    let kind = drag.data.split(':').next().unwrap_or_default().trim();
-                    accepted = types.split([';', ',']).map(str::trim).any(|k| k.eq_ignore_ascii_case(kind));
+                let kind = drag.data.split(':').next().unwrap_or_default().trim();
+                let kind_fits = types.is_empty() || types.split([';', ',']).map(str::trim).any(|k| k.eq_ignore_ascii_case(kind));
+                // O tipo errado nem pergunta; o certo, sem handler, basta. Com os dois, o
+                // `on_drag_over` ainda pode recusar (antes ele nunca era chamado).
+                if !kind_fits || (!types.is_empty() && !self.has_handler(t, "on_drag_over")) {
+                    accepted = kind_fits;
                 } else {
                     self.drop_rejected = false;
                     match self.ask(t, "on_drag_over", &EventArgs::Text(drag.data.clone())) {
@@ -2704,14 +2789,15 @@ impl Ui {
     }
 }
 
-/// Desfaz o giro do controle (em volta do centro) num ponto já relativo a ele: a pintura
-/// gira com `rotation`, e o clique tem de cair no mesmo lugar.
-/// Do retângulo do controle (já sem o lugar e o giro) para o espaço de dentro dele (`scale`).
+/// Do retângulo do controle (já sem o lugar, o giro e o `zoom`) para o espaço de dentro dele
+/// (`scale`).
 fn unscale(cb: &crate::component::ControlBase, local: PointF) -> PointF {
     let s = cb.scale();
     if s == 1.0 { local } else { PointF::new(local.x / s, local.y / s) }
 }
 
+/// Desfaz o giro do controle (em volta do centro) num ponto já relativo a ele: a pintura
+/// gira com `rotation`, e o clique tem de cair no mesmo lugar.
 fn unrotate(cb: &crate::component::ControlBase, local: PointF) -> PointF {
     let degrees = cb.rotation();
     if degrees == 0.0 {

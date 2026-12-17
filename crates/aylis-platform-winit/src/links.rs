@@ -1,6 +1,6 @@
 //! O `LinkService` do desktop e do navegador (o componente `AppLink`): abrir endereços no
 //! programa padrão e outros programas. O Android tem o dele, pela `AylisActivity`
-//! (`android_device`).
+//! (`android_device`), e o iOS, pelo `UIApplication` (`ios_system`).
 
 use aylis_core::platform::LinkService;
 

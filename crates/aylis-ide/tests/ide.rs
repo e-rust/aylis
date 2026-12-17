@@ -2290,3 +2290,27 @@ fn the_messages_menu_opens_at_the_mouse() {
     // Sem lugar embaixo, o menu sobe: encosta no mouse por cima.
     assert!((first.x - at.x).abs() < 30.0 && (first.y - at.y).abs() < 90.0, "longe do mouse {at:?}: {first:?}");
 }
+
+/// O `zoom` no designer: o clique e as alças ficam onde o controle é desenhado, e esticar um lado
+/// deixa o oposto parado, com a alça junto do mouse.
+#[test]
+fn zoomed_components_select_and_resize_where_they_appear() {
+    use aylis_ide::document::Handle;
+    let mut doc = Document::new();
+    let b = doc.add("Button", Some(PointF::new(200.0, 180.0))).unwrap();
+    doc.ui.control_mut(b).unwrap().set_rect(200.0, 180.0, 120.0, 40.0);
+    doc.set_prop(b, "zoom_x", &json!(2)).unwrap();
+    doc.set_prop(b, "zoom_y", &json!(2)).unwrap();
+    doc.ui.layout();
+    let close = |a: PointF, b: PointF| (a.x - b.x).abs() < 0.05 && (a.y - b.y).abs() < 0.05;
+    // Do centro (260, 200), vai de 140 a 380 e de 160 a 240.
+    assert!(close(doc.rotated_point(b, PointF::new(200.0, 180.0)), PointF::new(140.0, 160.0)));
+    assert_eq!(doc.component_at(PointF::new(150.0, 165.0)), Some(b));
+    assert_ne!(doc.component_at(PointF::new(130.0, 165.0)), Some(b));
+    let start = doc.rect_of(b).unwrap();
+    doc.resize_rotated(b, Handle::Right, start, PointF::new(32.0, 0.0));
+    let now = doc.rect_of(b).unwrap();
+    assert_eq!(now.width, 136.0, "32 na tela são 16 no controle");
+    assert!(close(doc.rotated_point(b, Handle::Left.point(now)), PointF::new(140.0, 200.0)));
+    assert!(close(doc.rotated_point(b, Handle::Right.point(now)), PointF::new(412.0, 200.0)));
+}

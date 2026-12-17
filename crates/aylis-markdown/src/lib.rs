@@ -84,6 +84,14 @@ pub struct Markdown {
     /// Um arquivo do projeto com o Markdown (`assets/docs/ajuda.md`); vence o `text`. Vazio:
     /// mostra o `text`.
     pub source: String,
+    /// A pasta do disco das imagens do texto que não são do projeto (os anexos de uma conversa);
+    /// vazia (o padrão), o disco não é lido. Com ela, `![foto](foto.png)` abre a desta pasta, e
+    /// um caminho completo (`C:/fotos/a.png`, `file:///...`) abre de qualquer lugar.
+    ///
+    /// **Cuidado** com o texto que vem de fora: ele escolhe o caminho. Um endereço de rede
+    /// (`//servidor/foto.png`) faz o Windows se conectar ao servidor com a conta do usuário, e
+    /// qualquer imagem que o usuário possa ler aparece. Sem efeito no navegador e no designer.
+    pub images_folder: String,
     /// Tamanho da fonte do corpo (0 = o do tema).
     pub font_size: f32,
     /// Os blocos de código como no editor de código ([`EditorCode`]: as cores e o realce dele,
@@ -165,6 +173,9 @@ pub struct Markdown {
     /// As imagens do texto, pelo caminho: a mesma para o layout e o desenho, quadro a quadro
     /// (no navegador, cada `Image` nova recomeçava a decodificação e nunca ficava pronta).
     images: RefCell<std::collections::HashMap<String, Image>>,
+    /// As imagens do disco (`images_folder`) já pedidas: a que não existe não é lida de novo a
+    /// cada quadro.
+    asked: RefCell<std::collections::HashSet<String>>,
     /// O texto selecionado: de onde começou (a âncora) até onde está (o cursor). Some quando o
     /// layout muda (outro texto ou outra largura).
     selection: Cell<Option<(TextPos, TextPos)>>,
@@ -217,6 +228,7 @@ impl Default for Markdown {
             base,
             text: "# Título\n\nTexto com **negrito**, *itálico* e `código`.\n\n- um\n- dois\n".into(),
             source: String::new(),
+            images_folder: String::new(),
             font_size: 0.0,
             editor_code: None,
             editor_look: false,
@@ -248,6 +260,7 @@ impl Default for Markdown {
             lang: String::new(),
             image_waits: Cell::new(0),
             images: RefCell::default(),
+            asked: RefCell::default(),
             selection: Cell::new(None),
             selecting: false,
             dragged: false,
@@ -362,6 +375,15 @@ impl Markdown {
     fn sync(&mut self, name: &str) {
         if name == "source" {
             self.text_mark.set((0, 0));
+        }
+        if name == "images_folder" {
+            self.images.borrow_mut().clear();
+            self.image_sizes.borrow_mut().clear();
+        }
+        // Outro texto: a imagem que não existia pode ter chegado.
+        if matches!(name, "text" | "source" | "images_folder") {
+            let images = self.images.borrow();
+            self.asked.borrow_mut().retain(|p| images.contains_key(p));
         }
         // O título pedido de novo (o mesmo do "Nesta página", depois de rolar) rola de novo; o
         // texto continua o mesmo, sem refazer o layout.
@@ -631,9 +653,36 @@ impl Markdown {
         if let Some(image) = self.images.borrow().get(&path) {
             return Some(image.clone());
         }
-        let image = ctx.resource_image(&path)?;
-        self.images.borrow_mut().insert(path, image.clone());
-        Some(image)
+        if let Some(image) = ctx.resource_image(&path) {
+            self.images.borrow_mut().insert(path, image.clone());
+            return Some(image);
+        }
+        self.ask_disk(ctx, url, path);
+        None
+    }
+
+    /// Pede ao disco a imagem que não é do projeto (`images_folder`), noutra thread: um endereço
+    /// de rede que não responde prenderia a tela. Quando chega, o texto é montado de novo.
+    fn ask_disk(&self, ctx: &PaintCtx<'_>, url: &str, path: String) {
+        // No designer, não: abrir um projeto de fora não pode ler o disco nem a rede por ele.
+        if cfg!(target_arch = "wasm32") || ctx.design || !self.asked.borrow_mut().insert(path.clone()) {
+            return;
+        }
+        let Some(file) = disk_path(&self.images_folder, url) else { return };
+        let (poster, id, folder) = (ctx.ui.poster(), ctx.id, self.images_folder.clone());
+        std::thread::spawn(move || {
+            let Ok(bytes) = std::fs::read(&file) else { return };
+            let image = Image::shared_file(&file.to_string_lossy(), bytes);
+            poster.post_to(id, move |ui| {
+                // A pasta mudou enquanto lia: a resposta é de outro caminho.
+                if let Some(m) = ui.get_mut::<Markdown>(id).filter(|m| m.images_folder == folder) {
+                    m.images.borrow_mut().insert(path, image);
+                    m.cache.replace(None);
+                    m.built.replace(None);
+                }
+                ui.invalidate();
+            });
+        });
     }
 
     /// A aba de código no ponto (coordenadas do controle): a linguagem dela.
@@ -724,6 +773,7 @@ impl Component for Markdown {
     properties! {
         text: String => "Data",
         source: String => "Data",
+        images_folder: String => "Data",
         anchor: String => "Data",
         highlight: String => "Data",
         highlight_mode: HighlightMode => "Behavior",
@@ -844,7 +894,11 @@ impl Component for Markdown {
                 match size {
                     // Para o `auto_size`, que mede sem o canvas.
                     Some(s) => {
-                        self.image_sizes.borrow_mut().insert(resolve(&self.source, url), s);
+                        // A altura do `auto_size` foi medida sem esta imagem: mede de novo.
+                        if self.image_sizes.borrow_mut().insert(resolve(&self.source, url), s).is_none() && self.base.auto_size() {
+                            let id = ctx.id;
+                            ctx.ui.poster().post_to(id, move |ui| ui.invalidate());
+                        }
                     }
                     None => loading.set(true),
                 }
@@ -1625,9 +1679,10 @@ fn draw_item(canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, item: &Item, visible: 
 }
 
 /// O caminho de uma imagem do texto: relativo à página (`source`), como num site; um endereço
-/// completo, ou sem página, fica como está.
+/// completo (também o de um disco, `C:/fotos/a.png`), ou sem página, fica como está.
 fn resolve(base: &str, url: &str) -> String {
-    if base.is_empty() || url.contains("://") || url.starts_with('/') {
+    let drive = matches!(url.as_bytes(), [letter, b':', b'/' | b'\\', ..] if letter.is_ascii_alphabetic());
+    if base.is_empty() || drive || url.contains("://") || url.starts_with('/') {
         return url.to_string();
     }
     let mut parts: Vec<&str> = base.rsplit_once('/').map_or(Vec::new(), |(dir, _)| dir.split('/').collect());
@@ -1643,6 +1698,43 @@ fn resolve(base: &str, url: &str) -> String {
     parts.join("/")
 }
 
+/// O arquivo do disco de uma imagem do texto: um caminho completo (ou `file://`) como está, e o
+/// relativo dentro de `folder`. Sem pasta, ou num endereço da web, nenhum. O `%20` dos links vira
+/// espaço.
+fn disk_path(folder: &str, url: &str) -> Option<std::path::PathBuf> {
+    let folder = folder.trim();
+    if folder.is_empty() {
+        return None;
+    }
+    let path = match url.strip_prefix("file://") {
+        // `file:///C:/a.png` no Windows; `file:///home/a.png` e `file://servidor/a.png` inteiros.
+        Some(rest) => match rest.strip_prefix('/') {
+            Some(p) if p.as_bytes().get(1) == Some(&b':') => p.to_string(),
+            Some(_) => rest.to_string(),
+            None => format!("//{rest}"),
+        },
+        None if url.contains("://") || url.starts_with("data:") => return None,
+        None => url.to_string(),
+    };
+    let mut bytes = Vec::with_capacity(path.len());
+    let mut rest = path.as_bytes();
+    while let [first, tail @ ..] = rest {
+        let hex = |b: u8| (b as char).to_digit(16).map(|d| d as u8);
+        match (first, tail) {
+            (b'%', [a, b, after @ ..]) if hex(*a).is_some() && hex(*b).is_some() => {
+                bytes.push(hex(*a)? * 16 + hex(*b)?);
+                rest = after;
+            }
+            _ => {
+                bytes.push(*first);
+                rest = tail;
+            }
+        }
+    }
+    // O `join` com um caminho completo fica só com ele.
+    Some(std::path::Path::new(folder).join(String::from_utf8(bytes).unwrap_or(path)))
+}
+
 /// Registra `Markdown` (paleta "Additional").
 pub fn register(ui: &mut Ui) {
     ui.register_class::<Markdown>("Additional");
@@ -1650,7 +1742,31 @@ pub fn register(ui: &mut Ui) {
 
 #[cfg(test)]
 mod tests {
-    use super::{HighlightMode, find_all, fold, needles, occurrences};
+    use super::{HighlightMode, disk_path, find_all, fold, needles, occurrences, resolve};
+
+    /// O caminho com a letra do disco é completo: com `source`, virava relativo à página.
+    #[test]
+    fn an_image_path_with_a_drive_is_not_relative() {
+        assert_eq!(resolve("docs/guia.md", "img/a.png"), "docs/img/a.png");
+        assert_eq!(resolve("docs/guia.md", "C:/fotos/a.png"), "C:/fotos/a.png");
+        assert_eq!(resolve("docs/guia.md", "c:\\fotos\\a.png"), "c:\\fotos\\a.png");
+        assert_eq!(resolve("docs/guia.md", "https://aylis.dev/a.png"), "https://aylis.dev/a.png");
+    }
+
+    #[test]
+    fn the_disk_path_of_an_image() {
+        let path = |folder: &str, url: &str| disk_path(folder, url).map(|p| p.to_string_lossy().replace('\\', "/"));
+        assert_eq!(path("", "C:/fotos/a.png"), None, "sem pasta, o disco não é lido");
+        assert_eq!(path("X:/anexos", "a%20b.png").as_deref(), Some("X:/anexos/a b.png"));
+        assert_eq!(path("X:/anexos", "https://aylis.dev/a.png"), None);
+        assert_eq!(path("X:/anexos", "100%.png").as_deref(), Some("X:/anexos/100%.png"));
+        if cfg!(windows) {
+            assert_eq!(path("X:/anexos", "C:/fotos/a.png").as_deref(), Some("C:/fotos/a.png"));
+            assert_eq!(path("X:/anexos", "file:///C:/fotos/a.png").as_deref(), Some("C:/fotos/a.png"));
+        } else {
+            assert_eq!(path("/anexos", "file:///fotos/a.png").as_deref(), Some("/fotos/a.png"));
+        }
+    }
 
     #[test]
     fn occurrences_ignore_case_and_count_characters() {

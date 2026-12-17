@@ -85,6 +85,7 @@ impl FrmMarkdownPreview {
 |---|---|---|---|
 | `text` | Texto | texto | O texto em Markdown; vale quando `source` está vazio. |
 | `source` | Origem | texto | Um arquivo do projeto com o Markdown (`assets/docs/ajuda.md`); vence o `text`. Vazio: mostra o `text`. |
+| `images_folder` | Pasta das imagens | texto | A pasta do disco das imagens do texto que não são do projeto (os anexos de uma conversa); vazia (o padrão), o disco não é lido. Com ela, `![foto](foto.png)` abre a desta pasta, e um caminho completo (`C:/fotos/a.png`, `file:///...`) abre de qualquer lugar. |
 | `anchor` | Âncora | texto | O título para onde rolar: o identificador (`gravar-no-banco`, com ou sem `#`) ou o texto dele (o "Nesta página" de uma documentação, um link `pagina.md#secao`). |
 | `highlight` | Destacar | texto | O texto a destacar na página (sem diferença de maiúsculas), como o achado de uma busca: cada ocorrência ganha um fundo, e a página rola até a primeira. |
 | `code_open` | Blocos abertos | lista de números (separados por `;`) | Os números dos blocos de código abertos (na ordem do texto, a partir de 0), separados por `;`: o app guarda (pelo `on_code_toggle`) e devolve no `on_bind` de uma lista. |

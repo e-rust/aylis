@@ -244,6 +244,7 @@ pub fn register(ui: &mut Ui) {
     ui.register_class::<Divider>("Layouts");
     ui.register_class::<NavigationDrawer>("Layouts");
     ui.register_class::<BottomNavigation>("Layouts");
+    ui.register_class::<FormStack>("Layouts");
     ui.register_class::<BottomSheet>("Layouts");
     ui.register_class::<Carousel>("Layouts");
     ui.register_class::<Chip>("Standard");

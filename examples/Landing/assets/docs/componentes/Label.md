@@ -100,6 +100,7 @@ impl FrmNumberBoxTotal {
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
 | `focus_control` | Controle do foco | componente | O campo que recebe o foco no Alt+letra do `&` do texto. |
+| `show_mnemonic` | Letra do atalho (&) | lógico | O `&` do texto marca a letra do atalho (`&Nome`: o N sublinhado e o Alt+N; `&&` é um `&`). Desligado, o `&` aparece como está e não há atalho: o texto que vem de fora (um nome de arquivo, `R&D.pdf`). |
 
 ## Em código
 

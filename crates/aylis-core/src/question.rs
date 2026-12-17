@@ -230,6 +230,19 @@ impl Ui {
             default(self);
             return;
         };
+        // Uma pilha de telas no form (`FormStack`): primeiro a tela que está à vista; sem
+        // resposta, ela fecha, ou, na primeira da pilha, a pergunta segue para o form.
+        match self.top_hosted_form(form) {
+            Some((screen, false)) => self.ask_back(screen, move |ui| {
+                ui.close(screen);
+            }),
+            Some((screen, true)) => self.ask_back(screen, move |ui| ui.ask_back(form, default)),
+            None => self.ask_back(form, default),
+        }
+    }
+
+    /// O `on_back` de `form`; sem o `handled`, o `default`.
+    fn ask_back(&mut self, form: ComponentId, default: impl FnOnce(&mut Ui) + 'static) {
         let handled = |answer: &Answer| answer.is_refused() || answer.flag("handled", false);
         match self.ask(form, "on_back", &EventArgs::None) {
             Asked::Answered(answer) => {

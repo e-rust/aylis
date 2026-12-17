@@ -474,6 +474,49 @@ fn long_press_fires_and_suppresses_the_click() {
     assert_eq!(*log.borrow(), ["on_long_press", "on_click", "on_click"]);
 }
 
+/// O app travou com o dedo na tela (o primeiro quadro, lento): o "soltou" já estava na fila, e o
+/// toque rápido é um clique. Com o dedo ainda na tela, o toque longo sai na volta seguinte.
+#[test]
+fn a_stalled_frame_does_not_turn_a_tap_into_a_long_press() {
+    let (mut ui, f) = setup();
+    let b = ui.add(Button::new("toque"), f);
+    place(&mut ui, b, 0.0, 0.0, 100.0, 40.0);
+    paint(&mut ui, f);
+    let log = Rc::new(RefCell::new(Vec::new()));
+    for event in ["on_click", "on_long_press"] {
+        let l = log.clone();
+        ui.on(b, event, move |_, _, _| l.borrow_mut().push(event));
+    }
+    let touch = PointerEvent { kind: PointerKind::Touch, ..at(10.0, 10.0) };
+    let turn = |ui: &mut Ui, start: f64| {
+        ui.begin_turn(start);
+        ui.set_time(start);
+    };
+    // Travou 617 ms entre o dedo descer e os relógios da mesma volta.
+    turn(&mut ui, 1.0);
+    ui.pointer_down(f, touch);
+    ui.set_time(1.617);
+    ui.run_timers();
+    assert!(log.borrow().is_empty(), "a fila ainda não foi lida: {:?}", log.borrow());
+    assert!(ui.next_wake().is_some_and(|at| at <= 1.617), "acorda logo para decidir");
+    turn(&mut ui, 1.62);
+    ui.pointer_up(f, touch);
+    ui.run_timers();
+    assert_eq!(*log.borrow(), ["on_click"]);
+
+    // O mesmo travamento com o dedo ainda na tela: a volta seguinte dispara, sem clique depois.
+    log.borrow_mut().clear();
+    turn(&mut ui, 5.0);
+    ui.pointer_down(f, touch);
+    ui.set_time(5.7);
+    ui.run_timers();
+    turn(&mut ui, 5.71);
+    ui.run_timers();
+    assert_eq!(*log.borrow(), ["on_long_press"]);
+    ui.pointer_up(f, touch);
+    assert_eq!(*log.borrow(), ["on_long_press"]);
+}
+
 #[test]
 fn message_dlg_returns_the_button() {
     let (mut ui, f) = setup();

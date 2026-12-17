@@ -2,7 +2,9 @@
 
 package forms
 
-import "aylis.dev/cliente/aylis"
+import (
+	"aylis.dev/cliente/aylis"
+)
 
 // Register registra os handlers de todos os forms.
 func Register(app *aylis.Aylis) {

@@ -40,6 +40,7 @@ tungstenite = { version = "0.26", optional = true }
 aylis-core = { path = "../aylis-core", features = ["text-shaping"] }
 aylis-controls = { path = "../aylis-controls" }
 aylis-json = { path = "../aylis-json" }
+aylis-api = { path = "../aylis-api" }
 aylis-data = { path = "../aylis-data" }
 aylis-project = { path = "../aylis-project" }
 aylis-build = { path = "../aylis-build" }

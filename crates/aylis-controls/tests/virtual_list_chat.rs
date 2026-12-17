@@ -644,3 +644,44 @@ fn a_template_added_after_the_first_rows_becomes_a_template() {
     assert!(VirtualList::part_named(&ui, list, 0, "lblTexto").is_some(), "o item 0 continua com o primeiro");
     assert!(!ui.control(other).unwrap().visible(), "o modelo novo fica escondido, como os outros");
 }
+
+/// Rolando para cima, as linhas que aparecem são medidas e crescem para cima: as que já estavam
+/// à vista andam só o que a roda andou, também quando a linha do alto já tinha medida e a
+/// seguinte não (as duas entram juntas).
+#[test]
+fn the_rows_already_in_view_move_only_with_the_wheel() {
+    for step in [40.0, 120.0, 250.0] {
+        let mut ui = Ui::new();
+        let long = "uma mensagem comprida que quebra em várias linhas ".repeat(12);
+        let texts: Vec<String> = (0..40).map(|i| if i % 3 == 0 { format!("oi {i}") } else { long.clone() }).collect();
+        let (form, list) = chat_scene(&mut ui, texts);
+        ui.set_prop(list, "item_height", 32.0).unwrap();
+        ui.set_prop(list, "anchor", "end").unwrap();
+        for _ in 0..4 {
+            ui.layout();
+            ui.tick();
+        }
+        // As medidas antigas de algumas linhas do alto ficam: vai ao começo pelo código e volta.
+        for target in [12, 39] {
+            VirtualList::scroll_to_item(&mut ui, list, target, ScrollAlign::Start, 0.0, false);
+            for _ in 0..4 {
+                ui.layout();
+                ui.tick();
+            }
+        }
+        let mut moved = 0;
+        while offset(&ui, list) > step {
+            let before: Vec<(usize, f32)> = VirtualList::visible(&ui, list).into_iter().map(|i| (i, row_y(&ui, list, i))).collect();
+            wheel(&mut ui, form, -step);
+            ui.tick();
+            ui.layout();
+            let now = VirtualList::visible(&ui, list);
+            for (i, y) in before.into_iter().filter(|(i, _)| now.contains(i)) {
+                let d = row_y(&ui, list, i) - y;
+                assert!((d - step).abs() < 1.5, "roda de {step}: a linha {i} andou {d}");
+                moved += 1;
+            }
+        }
+        assert!(moved > 20, "conferiu poucas linhas: {moved}");
+    }
+}

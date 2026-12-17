@@ -4,10 +4,11 @@
 //! sem descer de `https` para `http`, e sem levar `Authorization`/`Cookie` para outro host.
 
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use aylis_core::providers::{HttpDone, HttpRequest, HttpResponse};
+use aylis_core::providers::{HttpDone, HttpRequest, HttpResponse, HttpStream, HttpStreamEvent, HttpStreamEvents};
 
 const WORKERS: usize = 4;
 
@@ -50,6 +51,10 @@ fn worker(rx: &Mutex<Receiver<Job>>) {
 /// O agente, com as raízes do sistema ([`aylis_core::providers::set_system_roots`]) ou as do
 /// Mozilla embutidas.
 fn agent(system_roots: bool) -> ureq::Agent {
+    config(system_roots).build().into()
+}
+
+fn config(system_roots: bool) -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
     let tls = ureq::tls::TlsConfig::builder().root_certs(root_certs(system_roots)).build();
     ureq::Agent::config_builder()
         .user_agent(USER_AGENT)
@@ -58,8 +63,76 @@ fn agent(system_roots: bool) -> ureq::Agent {
         .http_status_as_error(false)
         // Os redirecionamentos são seguidos em `run`, conferidos um a um.
         .max_redirects(0)
-        .build()
-        .into()
+}
+
+/// Uma resposta lida aos poucos, numa thread só dela. O agente também é só dela: encerrá-lo
+/// interrompe a leitura parada, sem esperar o próximo byte do servidor.
+struct NativeStream {
+    agent: Option<ureq::Agent>,
+    closed: Arc<AtomicBool>,
+}
+
+impl HttpStream for NativeStream {}
+
+impl Drop for NativeStream {
+    fn drop(&mut self) {
+        self.closed.store(true, Ordering::Release);
+        if let Some(agent) = self.agent.take() {
+            agent.shutdown();
+        }
+    }
+}
+
+pub(super) fn stream(mut request: HttpRequest, idle_ms: u32, mut events: HttpStreamEvents) -> Option<Box<dyn HttpStream>> {
+    if request.header_value("user-agent").is_none() {
+        request.set_header("User-Agent", &aylis_core::providers::http_user_agent());
+    }
+    let time = |ms: u32| (ms > 0).then(|| Duration::from_millis(u64::from(ms)));
+    let open = time(request.timeout_ms);
+    let agent: ureq::Agent = config(aylis_core::providers::system_roots()).timeout_resolve(open).timeout_connect(open).timeout_recv_response(open).timeout_per_read(time(idle_ms)).build().into();
+    let closed = Arc::new(AtomicBool::new(false));
+    let (reader, flag) = (agent.clone(), closed.clone());
+    let spawned = std::thread::Builder::new().name("aylis-http-events".into()).spawn(move || {
+        let reason = read_stream(&reader, request, idle_ms, &flag, &mut events).err().unwrap_or_default();
+        if !flag.load(Ordering::Acquire) {
+            events(HttpStreamEvent::Closed { reason });
+        }
+    });
+    if let Err(e) = spawned {
+        aylis_core::stderr_line!("HTTP: sem thread: {e}");
+        return None;
+    }
+    Some(Box::new(NativeStream { agent: Some(agent), closed }))
+}
+
+fn read_stream(agent: &ureq::Agent, mut request: HttpRequest, idle_ms: u32, closed: &AtomicBool, events: &mut HttpStreamEvents) -> Result<(), String> {
+    use std::io::Read;
+    let (response, _) = follow(agent, &mut request, None)?;
+    if closed.load(Ordering::Acquire) || !events(HttpStreamEvent::Open { status: response.status().as_u16(), headers: headers_of(&response) }) {
+        return Ok(());
+    }
+    let mut body = response.into_body().into_reader();
+    let mut buffer = vec![0; 16 * 1024];
+    loop {
+        match body.read(&mut buffer) {
+            Ok(0) => return Ok(()),
+            Ok(n) => {
+                if closed.load(Ordering::Acquire) || !events(HttpStreamEvent::Data(buffer[..n].to_vec())) {
+                    return Ok(());
+                }
+            }
+            Err(e) => {
+                return Err(match e.get_ref().and_then(|e| e.downcast_ref::<ureq::Error>()) {
+                    Some(ureq::Error::Timeout(_)) => format!("HTTP: o servidor ficou {idle_ms} ms sem mandar nada"),
+                    _ => format!("HTTP: {e}"),
+                });
+            }
+        }
+    }
+}
+
+fn headers_of(response: &ureq::http::Response<ureq::Body>) -> Vec<(String, String)> {
+    response.headers().iter().map(|(k, v)| (k.as_str().to_ascii_lowercase(), String::from_utf8_lossy(v.as_bytes()).into_owned())).collect()
 }
 
 /// O verificador do sistema no Windows, no macOS e no Linux; no Android (lá ele exige o JNI) e
@@ -94,6 +167,27 @@ pub(super) fn send(mut request: HttpRequest, done: HttpDone) {
 pub(crate) fn run(agent: &ureq::Agent, mut request: HttpRequest) -> Result<HttpResponse, String> {
     let deadline = (request.timeout_ms > 0).then(|| Instant::now() + Duration::from_millis(u64::from(request.timeout_ms)));
     let limit = request.response_limit();
+    let (response, url) = follow(agent, &mut request, deadline)?;
+    let (status, headers) = (response.status().as_u16(), headers_of(&response));
+    if let Some(path) = request.save_to.as_deref().filter(|_| (200..300).contains(&status)) {
+        let mut body = response.into_body().into_with_config().limit(limit).reader();
+        save(&mut body, path).map_err(|e| match e.get_ref().and_then(|e| e.downcast_ref::<ureq::Error>()) {
+            Some(ureq::Error::BodyExceedsLimit(_)) => format!("HTTP: resposta maior que o limite ({limit} bytes)"),
+            Some(other) => describe(other, &request),
+            None => format!("HTTP: {}: {e}", path.display()),
+        })?;
+        return Ok(HttpResponse { status, headers, body: Vec::new(), url, file: Some(path.to_path_buf()) });
+    }
+    let body = response.into_body().into_with_config().limit(limit).read_to_vec().map_err(|e| match e {
+        ureq::Error::BodyExceedsLimit(_) => format!("HTTP: resposta maior que o limite ({limit} bytes)"),
+        other => describe(&other, &request),
+    })?;
+    Ok(HttpResponse { status, headers, body, url, file: None })
+}
+
+/// Manda e segue os redirecionamentos, conferindo cada endereço: a resposta (o corpo ainda por
+/// ler) e o endereço final.
+fn follow(agent: &ureq::Agent, request: &mut HttpRequest, deadline: Option<Instant>) -> Result<(ureq::http::Response<ureq::Body>, String), String> {
     let mut url = request.url.trim().to_string();
     let mut redirects = 0;
     loop {
@@ -119,7 +213,7 @@ pub(crate) fn run(agent: &ureq::Agent, mut request: HttpRequest) -> Result<HttpR
             let r = builder.body(request.body.clone()).map_err(|e| format!("HTTP: pedido inválido: {e}"))?;
             agent.run(agent.configure_request(r).timeout_global(remaining).build())
         }
-        .map_err(|e| describe(&e, &request))?;
+        .map_err(|e| describe(&e, request))?;
         let status = response.status().as_u16();
         let location = response.headers().get("location").and_then(|v| v.to_str().ok()).map(str::to_string);
         if (300..400).contains(&status) && status != 304 && redirects < request.max_redirects {
@@ -143,13 +237,28 @@ pub(crate) fn run(agent: &ureq::Agent, mut request: HttpRequest) -> Result<HttpR
                 continue;
             }
         }
-        let headers = response.headers().iter().map(|(k, v)| (k.as_str().to_ascii_lowercase(), String::from_utf8_lossy(v.as_bytes()).into_owned())).collect();
-        let body = response.into_body().into_with_config().limit(limit).read_to_vec().map_err(|e| match e {
-            ureq::Error::BodyExceedsLimit(_) => format!("HTTP: resposta maior que o limite ({limit} bytes)"),
-            other => describe(&other, &request),
-        })?;
-        return Ok(HttpResponse { status, headers, body, url });
+        return Ok((response, url));
     }
+}
+
+/// Grava `body` em `path`, aos poucos: primeiro num `.part` ao lado, e o nome certo só no fim
+/// (uma queda no meio não deixa um arquivo pela metade nem estraga o que havia).
+pub(super) fn save(body: &mut dyn std::io::Read, path: &std::path::Path) -> std::io::Result<()> {
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir)?;
+    }
+    // Um nome por pedido: dois para o mesmo arquivo não escrevem um no outro.
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".{}-{}.part", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let part = path.with_file_name(name);
+    let written = std::fs::File::create(&part).and_then(|mut f| {
+        std::io::copy(body, &mut f)?;
+        f.sync_all()
+    });
+    written.and_then(|()| std::fs::rename(&part, path)).inspect_err(|_| {
+        let _ = std::fs::remove_file(&part);
+    })
 }
 
 fn describe(e: &ureq::Error, request: &HttpRequest) -> String {

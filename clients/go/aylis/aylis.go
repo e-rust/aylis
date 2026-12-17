@@ -519,7 +519,9 @@ type Aylis struct {
 	// As instâncias dos forms, pelo id do form na tela.
 	forms  map[int64]FormInstance
 	queued []map[string]json.RawMessage
-	// Numa sessão (Serve): as mensagens chegam por aqui e saem pelo servidor.
+	// As respostas de um Call de fora que chegaram durante um de dentro.
+	answers map[int]map[string]json.RawMessage
+	// Numa sessão (Serve) e com as rotas de uma API: as mensagens chegam por aqui.
 	inbox   chan item
 	session *Session
 	posted  []func()
@@ -536,6 +538,8 @@ type Aylis struct {
 	postMu sync.Mutex
 	// Os forms liberados na tela (o aviso __freed).
 	freed map[int64]bool
+	// As rotas de uma API (o OnApi...).
+	api *apiCalls
 }
 
 // Uma mensagem da tela ou um Post para rodar no Loop.
@@ -592,6 +596,11 @@ func (i *Aylis) read() (map[string]json.RawMessage, error) {
 		}
 		return it.msg, nil
 	}
+	return i.readInput()
+}
+
+// readInput lê a próxima mensagem do stdin.
+func (i *Aylis) readInput() (map[string]json.RawMessage, error) {
 	for i.in.Scan() {
 		line := i.in.Bytes()
 		if len(line) == 0 {
@@ -641,12 +650,26 @@ func (i *Aylis) Call(cmd string, fields M) (any, error) {
 	}
 	i.write(message)
 	for {
-		reply, err := i.read()
-		if err != nil {
-			return nil, err
+		reply, early := i.answers[id]
+		if early {
+			delete(i.answers, id)
+		} else {
+			var err error
+			if reply, err = i.read(); err != nil {
+				return nil, err
+			}
 		}
 		var got int
-		if raw, ok := reply["id"]; ok && json.Unmarshal(raw, &got) == nil && got == id {
+		raw, hasID := reply["id"]
+		hasID = hasID && json.Unmarshal(raw, &got) == nil
+		if hasID && got != id {
+			if i.answers == nil {
+				i.answers = map[int]map[string]json.RawMessage{}
+			}
+			i.answers[got] = reply
+			continue
+		}
+		if hasID {
 			if raw, ok := reply["error"]; ok {
 				var text string
 				json.Unmarshal(raw, &text)
@@ -830,6 +853,16 @@ func (i *Aylis) waitFor(cmd string, fields M) string {
 
 // waitForValue espera a resposta adiada (false se o pedido falhou; a falha vai para o log).
 func (i *Aylis) waitForValue(cmd string, fields M) (any, bool) {
+	result, err := i.waitCall(cmd, fields)
+	if err != nil {
+		Log(cmd+":", err)
+		return nil, false
+	}
+	return result, true
+}
+
+// waitCall é o Call de uma resposta que demora: enquanto espera, os eventos rodam.
+func (i *Aylis) waitCall(cmd string, fields M) (any, error) {
 	fields["wait"] = true
 	i.waiting++
 	defer func() { i.waiting-- }()
@@ -852,12 +885,7 @@ func (i *Aylis) waitForValue(cmd string, fields M) (any, bool) {
 			i.queued = append(i.queued, m)
 		}
 	}
-	result, err := i.Call(cmd, fields)
-	if err != nil {
-		Log(cmd+":", err)
-		return nil, false
-	}
-	return result, true
+	return i.Call(cmd, fields)
 }
 
 // On registra o handler pelo nome usado no layout ("frmClientes.nome": só daquele form).

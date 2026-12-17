@@ -214,12 +214,12 @@ fn sessions_in_java() {
         return eprintln!("javac não encontrado: pulado");
     }
     let out = std::env::temp_dir().join(format!("aylis_java_sessions_{}", std::process::id()));
-    let client = root().join("clients/java/dev/aylis");
     let built = build_backend(
         Command::new("javac")
             .args(["-encoding", "UTF-8", "-d"])
             .arg(&out)
-            .args(["Aylis.java", "Session.java", "User.java", "Server.java"].map(|f| client.join(f)))
+            .arg("-sourcepath")
+            .arg(root().join("clients/java"))
             .arg(root().join("crates/aylis-host/tests/data/SessionsBackend.java")),
     );
     if built {

@@ -45,6 +45,10 @@ pub(crate) fn to_prop(value: &Value, kind: PropKind, theme: &Theme) -> Result<Pr
             Value::Array(_) | Value::Object(_) => PropValue::String(canonical(value, r).to_string()),
             _ => return Err(wrong("lista de objetos")),
         },
+        // As listas guardadas como texto com `;` também aceitam a lista do JSON.
+        PropKind::List | PropKind::NumberList | PropKind::ColorList if value.is_array() => {
+            PropValue::String(joined_list(value.as_array().map(Vec::as_slice).unwrap_or_default(), kind)?)
+        }
         PropKind::String | PropKind::Date | PropKind::Time | PropKind::DateTime | PropKind::List | PropKind::NumberList | PropKind::ColorList | PropKind::PointList | PropKind::StyleName | PropKind::ThemeName | PropKind::FormName => {
             PropValue::String(value.as_str().ok_or_else(|| wrong("texto"))?.to_string())
         }
@@ -83,6 +87,24 @@ pub(crate) fn to_prop(value: &Value, kind: PropKind, theme: &Theme) -> Result<Pr
             None => PropValue::String(value.as_str().ok_or_else(|| wrong("nome ou id do componente"))?.to_string()),
         },
     })
+}
+
+/// A lista do JSON (`["Início", "Busca"]`) como o texto com `;` que a propriedade guarda. Um item
+/// com `;` viraria dois: é recusado.
+fn joined_list(items: &[Value], kind: PropKind) -> Result<String, String> {
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        let text = match item {
+            Value::String(s) if kind != PropKind::NumberList => s.clone(),
+            Value::Number(n) if kind != PropKind::ColorList => n.to_string(),
+            other => return Err(format!("esperado uma lista de {}, com {} dentro", if kind == PropKind::NumberList { "números" } else { "textos" }, describe(other))),
+        };
+        if text.contains(';') {
+            return Err(format!("o item '{text}' da lista tem ';', que separa os itens"));
+        }
+        out.push(text);
+    }
+    Ok(out.join(";"))
 }
 
 /// O registro (ou a lista dele) na forma de sempre: os campos na ordem do [`RecordInfo`] e cada

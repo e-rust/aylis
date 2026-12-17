@@ -12,6 +12,9 @@ Os eventos da aplicação inteira, num componente não visual de qualquer form: 
 |---|---|---|---|
 | `theme_mode` | Modo do tema | um de: `project`, `light`, `dark`, `system` | O tema: o do projeto (o padrão), claro, escuro ou o do sistema. |
 | `reduced_motion` | Menos animação | um de: `system`, `reduced`, `full` | O movimento das animações do Aylis: o do sistema (o padrão), reduzido ou completo. |
+| `glass_effect` | Efeito do vidro | um de: `system`, `blur`, `translucent` | O vidro dos temas: como o sistema pede (o padrão), sempre desfocado ou só translúcido. |
+| `dialogs_in_window` | Mensagens dentro da janela | lógico | As caixas de mensagem (o `MessageDialog`, o `message_dlg`, o `confirm`, o `prompt`) abrem como um cartão no meio da janela ativa, com o resto dela escurecido, em vez de uma janela à parte. Só essa janela espera a resposta; o clique no fundo não fecha, e o Esc vale como Cancelar ou Não. Sem janela à vista, ou numa pequena demais, continua a janela à parte. |
+| `window_icon` | Ícone das janelas | texto | O ícone das janelas do app (a barra de título e a de tarefas), de um arquivo do projeto: trocado com o app aberto, vale para todas e para as que abrirem; vazio, o do projeto. Não muda o do executável nem o do atalho. Só no Windows e no Linux com X11; no macOS, no Wayland, no celular e no navegador, sem efeito. |
 
 ### Comportamento
 
