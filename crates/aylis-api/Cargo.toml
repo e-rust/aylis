@@ -2,13 +2,15 @@
 name = "aylis-api"
 description = "As APIs do Aylis: o servidor HTTP, os módulos e as rotas como componentes"
 readme = "README.md"
-version.workspace = true
+# 0.27.1: a 0.27.0 saiu no crates.io sem as páginas prontas. Volta ao `version.workspace` na
+# próxima versão do Aylis.
+version = "0.27.1"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 # Os projetos das páginas prontas: no pacote vão só elas, já publicadas (`resources/pages`).
-exclude = ["pages"]
+exclude = ["/pages"]
 
 [features]
 # O servidor de verdade (hyper e tokio). Sem ela, só os componentes e a conferência das rotas: o

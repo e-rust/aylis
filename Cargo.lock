@@ -706,7 +706,7 @@ dependencies = [
 
 [[package]]
 name = "aylis-api"
-version = "0.27.0"
+version = "0.27.1"
 dependencies = [
  "aylis-controls-system",
  "aylis-core",
