@@ -115,6 +115,18 @@ impl WebView {
     pub fn set_on_message(self, ui: &mut Ui, value: impl Into<String>) {
         handles::write(ui, self.id, "on_message", Into::<String>::into(value))
     }
+    pub fn on_devtools_result(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "on_devtools_result"))
+    }
+    pub fn set_on_devtools_result(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "on_devtools_result", Into::<String>::into(value))
+    }
+    pub fn on_devtools_event(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "on_devtools_event"))
+    }
+    pub fn set_on_devtools_event(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "on_devtools_event", Into::<String>::into(value))
+    }
     pub fn message_url(self, ui: &Ui) -> String {
         handles::text(ui, handles::read(ui, self.id, "message_url"))
     }
@@ -744,6 +756,13 @@ impl WebView {
     }
     pub fn reload(self, ui: &mut Ui) -> Result<(), String> {
         handles::try_call(ui, self.id, "reload", &[]).map(|_| ())
+    }
+    pub fn devtools_call(self, ui: &mut Ui, method: &str, params: &str) -> Result<i64, String> {
+        let v = handles::try_call(ui, self.id, "devtools_call", &[PropValue::String(method.to_string()), PropValue::String(params.to_string())])?;
+        Ok(v.to_i64().unwrap_or_default())
+    }
+    pub fn devtools_subscribe(self, ui: &mut Ui, event: &str) -> Result<(), String> {
+        handles::try_call(ui, self.id, "devtools_subscribe", &[PropValue::String(event.to_string())]).map(|_| ())
     }
     pub fn content_height(self, ui: &mut Ui, width: f64) -> Result<f64, String> {
         let v = handles::try_call(ui, self.id, "content_height", &[width.into()])?;
