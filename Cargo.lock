@@ -6309,15 +6309,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "revisao_componentes"
-version = "1.0.0"
-dependencies = [
- "aylis",
- "aylis-build",
- "serde_json",
-]
-
-[[package]]
 name = "rfd"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
