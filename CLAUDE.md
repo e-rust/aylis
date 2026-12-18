@@ -345,6 +345,8 @@ verificação de ambiente guardada (`environment.json`) ficam em `%USERPROFILE%\
   dele é encerrado com os processos que abriu e sai como `travou`, com os testes que ainda
   rodavam. Comando longo fora do `test-all` vai sempre com `timeout` (nunca esperar sem prazo).
 - `docs` regrava as ~275 páginas da documentação da Landing (componentes e guias).
+- `api-pages` refaz as páginas prontas da API (`crates/aylis-api/pages` → `resources/pages`): rode ao
+  mudar uma delas; com um projeto e `docs` ou `stats`, cria e publica a personalizada dele.
 - `resources` baixa ícones, fontes e animações; `emoji` refaz o seletor de emoji; `bench`
   mede os exemplos; `test-docs` refaz os documentos de teste do `aylis-docview`.
 - `installer-ide` gera `dist/aylis-ide-<versão>-setup.exe` (NSIS). A pasta do Aylis é achada em

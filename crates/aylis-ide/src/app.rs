@@ -920,9 +920,9 @@ pub fn build(state: Shared) -> Ide {
             lsp: Box::new(move |ui, event| crate::intel::handle(ui, &s9, event)),
             // O código embutido no centro (ou de volta ao designer).
             view: Box::new(move |ui, code| {
-                // Um Markdown: o Design é ele formatado (o F12 no texto).
+                // Um Markdown ou um TOML: o Design é ele formatado (o F12 no texto).
                 if !code {
-                    if let Some(file) = crate::mdview::active_markdown(ui) {
+                    if let Some(file) = crate::mdview::active_formattable(ui) {
                         crate::mdview::set_formatted(&file, true);
                         if let Some(ids) = view_ids.get().copied() {
                             refresh(ui, &s10, &ids);
@@ -1017,8 +1017,8 @@ pub fn build(state: Shared) -> Ide {
     for (button, code) in [(ids.view_design, false), (ids.view_code, true)] {
         let (state, ids) = (state.clone(), *ids);
         ui.on_click(button, move |ui, _| {
-            // Um Markdown à vista: o Design é ele formatado, e o Código, o texto.
-            let markdown = if state.borrow().code_view { crate::mdview::active_markdown(ui) } else { None };
+            // Um Markdown ou um TOML à vista: o Design é ele formatado, e o Código, o texto.
+            let markdown = if state.borrow().code_view { crate::mdview::active_formattable(ui) } else { None };
             if let Some(file) = markdown {
                 crate::mdview::set_formatted(&file, !code);
                 refresh(ui, &state, &ids);

@@ -398,13 +398,16 @@ impl Ui {
     }
 
     /// O foco foi para `focused`: as camadas que fecham quando o foco sai delas
-    /// ([`PopupOptions::focus_out`]) e não o contêm fecham.
+    /// ([`PopupOptions::focus_out`]) e não o contêm fecham. O foco no dono (o botão que abriu o
+    /// popover, clicado para fechá-lo) não fecha, como o clique nele: senão o popover fechava no
+    /// apertar e o `on_click` do botão o abria de novo.
     pub(crate) fn close_popups_left_by_focus(&mut self, root: ComponentId, focused: ComponentId) {
         let Some(list) = self.extension_ref::<OpenPopups>() else { return };
         let doomed: Vec<ComponentId> = list
             .0
             .iter()
             .filter(|p| p.options.focus_out && p.popup != focused && !self.is_ancestor(p.popup, focused))
+            .filter(|p| !p.owner.is_some_and(|o| o == focused || self.is_ancestor(o, focused)))
             .filter(|p| self.contains(p.popup) && self.root_of(p.popup) == root)
             .map(|p| p.popup)
             .collect();

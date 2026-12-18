@@ -89,7 +89,7 @@ pub fn document(server: &ServerInfo, modules: &[Module], providers: &[model::Pro
 /// Grava a documentação: `.html` é a página, e qualquer outro, o OpenAPI em JSON.
 pub fn save_document(document: &serde_json::Value, file: &std::path::Path) -> Result<(), String> {
     let html = file.extension().is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"));
-    let text = if html { aylis_api::openapi::page(document, false) } else { serde_json::to_string_pretty(document).map_err(|e| e.to_string())? + "\n" };
+    let text = if html { aylis_api::openapi::page(document) } else { serde_json::to_string_pretty(document).map_err(|e| e.to_string())? + "\n" };
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }

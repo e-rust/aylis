@@ -62,14 +62,15 @@ impl ApiMetric {
 /// Os contadores de uma rota.
 #[derive(Default)]
 pub(crate) struct Counters {
+    pub name: Arc<str>,
     requests: AtomicU64,
     refused: AtomicU64,
     failed: AtomicU64,
     pub cached: AtomicU64,
     total_us: AtomicU64,
     max_us: AtomicU64,
-    /// O maior desde a última guarda.
-    minute_max_us: AtomicU64,
+    /// O maior desde a última guarda de cada [`Reader`].
+    recent_max_us: [AtomicU64; 2],
     pub bytes_in: AtomicU64,
     pub bytes_out: AtomicU64,
     pub connections: AtomicU64,
@@ -93,7 +94,9 @@ impl Attending {
         }
         c.total_us.fetch_add(us, Relaxed);
         c.max_us.fetch_max(us, Relaxed);
-        c.minute_max_us.fetch_max(us, Relaxed);
+        for max in &c.recent_max_us {
+            max.fetch_max(us, Relaxed);
+        }
         let i = TIME_BUCKETS.iter().position(|t| us <= t * 1000).unwrap_or(TIME_BUCKETS.len());
         c.times[i].fetch_add(1, Relaxed);
     }
@@ -102,6 +105,36 @@ impl Attending {
 impl Drop for Attending {
     fn drop(&mut self) {
         self.0.running.fetch_sub(1, Relaxed);
+    }
+}
+
+/// Onde somar os bytes de um pedido: na rota e, com o histórico, na chamada.
+#[derive(Clone, Default)]
+pub(crate) struct Counted {
+    pub counters: Option<Arc<Counters>>,
+    #[cfg(feature = "stats")]
+    pub trace: Option<Arc<crate::history::Trace>>,
+}
+
+impl Counted {
+    pub fn received(&self, bytes: u64) {
+        if let Some(c) = &self.counters {
+            c.bytes_in.fetch_add(bytes, Relaxed);
+        }
+        #[cfg(feature = "stats")]
+        if let Some(t) = &self.trace {
+            t.bytes_in.fetch_add(bytes, Relaxed);
+        }
+    }
+
+    pub fn sent(&self, bytes: u64) {
+        if let Some(c) = &self.counters {
+            c.bytes_out.fetch_add(bytes, Relaxed);
+        }
+        #[cfg(feature = "stats")]
+        if let Some(t) = &self.trace {
+            t.bytes_out.fetch_add(bytes, Relaxed);
+        }
     }
 }
 
@@ -131,17 +164,59 @@ impl Counters {
     }
 }
 
-/// Os contadores de um servidor, por rota. Reler as rotas não zera nada.
-#[derive(Default)]
-pub(crate) struct Metrics {
-    routes: RwLock<BTreeMap<String, Arc<Counters>>>,
-    /// Como estavam na última guarda.
-    last: std::sync::Mutex<HashMap<String, ApiMetric>>,
+/// Quem guarda o que mudou desde a última vez, cada um no seu ritmo.
+#[derive(Clone, Copy)]
+pub(crate) enum Reader {
+    /// O banco do app (`metrics_days`).
+    Database,
+    /// O arquivo das estatísticas.
+    #[cfg_attr(not(feature = "stats"), allow(dead_code))]
+    File,
 }
 
+/// Os contadores de um servidor, por rota. Reler as rotas não zera nada.
+pub(crate) struct Metrics {
+    /// Desde quando conta, em milissegundos desde 1970.
+    since: i64,
+    routes: RwLock<BTreeMap<String, Arc<Counters>>>,
+    /// Como estavam na última guarda.
+    last: [std::sync::Mutex<HashMap<String, ApiMetric>>; 2],
+}
+
+impl Default for Metrics {
+    fn default() -> Self {
+        Self { since: now_ms(), routes: Default::default(), last: Default::default() }
+    }
+}
+
+pub(crate) fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+}
+
+/// Os comandos que a página das estatísticas mostra: os que mais tomaram tempo.
+const STATEMENTS: usize = 200;
+
 impl Metrics {
+    /// O que a página das estatísticas mostra de agora.
+    pub fn stats<'a>(&self, pools: impl Iterator<Item = &'a DbPool>) -> serde_json::Value {
+        let pools: Vec<&DbPool> = pools.collect();
+        let mut statements: Vec<DbStatement> = pools.iter().flat_map(|p| p.statements()).collect();
+        statements.sort_by(|a, b| b.total_ms.total_cmp(&a.total_ms));
+        statements.truncate(STATEMENTS);
+        let running: u64 = self.routes.read().unwrap_or_else(|e| e.into_inner()).values().map(|c| c.running.load(Relaxed)).sum();
+        serde_json::json!({
+            "since": self.since,
+            "now": now_ms(),
+            "running": running,
+            "time_buckets": TIME_BUCKETS,
+            "routes": self.all(),
+            "pools": pools.iter().map(|p| p.stats()).collect::<Vec<_>>(),
+            "statements": statements,
+        })
+    }
+
     pub fn route(&self, name: &str) -> Arc<Counters> {
-        self.routes.write().unwrap_or_else(|e| e.into_inner()).entry(name.to_string()).or_default().clone()
+        self.routes.write().unwrap_or_else(|e| e.into_inner()).entry(name.to_string()).or_insert_with(|| Arc::new(Counters { name: name.into(), ..Default::default() })).clone()
     }
 
     /// Tudo desde que o servidor ligou.
@@ -149,13 +224,13 @@ impl Metrics {
         self.routes.read().unwrap_or_else(|e| e.into_inner()).iter().map(|(name, c)| c.read(name, c.max_us.load(Relaxed))).collect()
     }
 
-    /// O que mudou desde a última vez (o que vai para o banco a cada minuto).
-    pub fn since_last(&self) -> Vec<ApiMetric> {
-        let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
+    /// O que mudou desde a última vez deste leitor.
+    pub fn since_last(&self, reader: Reader) -> Vec<ApiMetric> {
+        let mut last = self.last[reader as usize].lock().unwrap_or_else(|e| e.into_inner());
         let routes = self.routes.read().unwrap_or_else(|e| e.into_inner());
         let mut out = Vec::new();
         for (name, c) in routes.iter() {
-            let max = c.minute_max_us.swap(0, Relaxed);
+            let max = c.recent_max_us[reader as usize].swap(0, Relaxed);
             let now = c.read(name, max);
             let before = last.insert(name.clone(), now.clone()).unwrap_or_default();
             if now.requests == before.requests && now.bytes_in == before.bytes_in && now.bytes_out == before.bytes_out && now.messages_in == before.messages_in && now.messages_out == before.messages_out && now.connections == 0 {
@@ -294,11 +369,11 @@ mod tests {
         let c = m.route("GET /a");
         c.start().done(200, 4_000);
         c.start().done(404, 30_000);
-        assert_eq!(m.since_last().len(), 1);
-        assert!(m.since_last().is_empty(), "nada novo");
+        assert_eq!(m.since_last(Reader::Database).len(), 1);
+        assert!(m.since_last(Reader::Database).is_empty(), "nada novo");
         c.start().done(500, 20_000_000);
         let running = c.start();
-        let minute = &m.since_last()[0];
+        let minute = &m.since_last(Reader::Database)[0];
         assert_eq!((minute.requests, minute.failed, minute.refused, minute.max_ms), (1, 1, 0, 20_000.0));
         assert_eq!(minute.times.iter().sum::<u64>(), 1);
         let all = &m.all()[0];

@@ -36,6 +36,10 @@ struct Hosted {
     /// macOS e iOS: o contêiner que recorta a vista (veja `apple_clip`).
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     clip: apple::Clip,
+    /// Windows: para onde vão as respostas e os eventos do protocolo do DevTools, e os eventos
+    /// já ligados (`devtools_subscribe` duas vezes não entrega em dobro).
+    #[cfg(target_os = "windows")]
+    devtools: (ComponentId, Events, RefCell<std::collections::HashSet<String>>),
 }
 
 #[cfg(android_webview)]
@@ -354,6 +358,8 @@ fn create(window: &Rc<Window>, id: ComponentId, page: &Page<'_>, rect: RectF, vi
                 navigation,
                 #[cfg(any(target_os = "macos", target_os = "ios"))]
                 clip,
+                #[cfg(target_os = "windows")]
+                devtools: (id, events.clone(), RefCell::new(Default::default())),
             };
             // No iOS o wry não posiciona a vista (ela nasce do tamanho da do app): o contêiner põe.
             #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -700,7 +706,86 @@ fn command(h: &Hosted, c: &NativeCommand) {
         NativeCommand::Back => h.view.go_back(),
         NativeCommand::Forward => h.view.evaluate_script("history.forward()"),
         NativeCommand::Reload => h.view.reload(),
+        #[cfg(target_os = "windows")]
+        NativeCommand::DevToolsCall { id, method, params } => {
+            devtools_call(h, *id, method, params);
+            Ok(())
+        }
+        #[cfg(target_os = "windows")]
+        NativeCommand::DevToolsSubscribe(event) => {
+            devtools_subscribe(h, event);
+            Ok(())
+        }
+        // O componente responde com erro fora do Windows.
+        #[cfg(not(target_os = "windows"))]
+        NativeCommand::DevToolsCall { .. } | NativeCommand::DevToolsSubscribe(_) => Ok(()),
     };
+}
+
+/// Chama o método do protocolo do DevTools pela vista (`CallDevToolsProtocolMethod`): a resposta
+/// vai para o `on_devtools_result` como `{"id": N, "result": ...}` ou `{"id": N, "error": "..."}`.
+#[cfg(all(native_webview, target_os = "windows"))]
+fn devtools_call(h: &Hosted, id: u64, method: &str, params: &str) {
+    use webview2_com::CallDevToolsProtocolMethodCompletedHandler;
+    use windows::core::HSTRING;
+    use wry::WebViewExtWindows;
+    let (owner, events) = (h.devtools.0, h.devtools.1.clone());
+    let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |result, json| {
+        let text = match result {
+            Ok(()) => format!("{{\"id\":{id},\"result\":{}}}", if json.trim().is_empty() { "null" } else { json.as_str() }),
+            Err(e) => format!("{{\"id\":{id},\"error\":{}}}", aylis_core::platform::json_quote(&devtools_error(&e, &json))),
+        };
+        events.borrow_mut().push((owner, "on_devtools_result", text, String::new()));
+        Ok(())
+    }));
+    // SAFETY: `webview()` é a vista viva; os textos e o handler (COM) valem durante a chamada, e
+    // o WebView2 guarda a própria referência ao handler até responder.
+    let called = unsafe { h.view.webview().CallDevToolsProtocolMethod(&HSTRING::from(method), &HSTRING::from(params), &handler) };
+    if let Err(e) = called {
+        let text = format!("{{\"id\":{id},\"error\":{}}}", aylis_core::platform::json_quote(&e.message()));
+        h.devtools.1.borrow_mut().push((h.devtools.0, "on_devtools_result", text, String::new()));
+    }
+}
+
+/// O texto do erro de uma chamada: o JSON que o protocolo devolveu (o `message` dele) ou o do
+/// sistema.
+#[cfg(all(native_webview, target_os = "windows"))]
+fn devtools_error(e: &windows::core::Error, json: &str) -> String {
+    serde_json::from_str::<serde_json::Value>(json)
+        .ok()
+        .and_then(|v| v.get("message").and_then(|m| m.as_str()).map(str::to_string))
+        .unwrap_or_else(|| e.message())
+}
+
+/// Liga um evento do protocolo do DevTools (`GetDevToolsProtocolEventReceiver`): cada um vai para
+/// o `on_devtools_event` como `{"method": "...", "params": {...}}`.
+#[cfg(all(native_webview, target_os = "windows"))]
+fn devtools_subscribe(h: &Hosted, event: &str) {
+    use webview2_com::DevToolsProtocolEventReceivedEventHandler;
+    use windows::core::{HSTRING, PWSTR};
+    use wry::WebViewExtWindows;
+    if !h.devtools.2.borrow_mut().insert(event.to_string()) {
+        return;
+    }
+    let (owner, events) = (h.devtools.0, h.devtools.1.clone());
+    let name = event.to_string();
+    let handler = DevToolsProtocolEventReceivedEventHandler::create(Box::new(move |_view, args| {
+        let Some(args) = args else { return Ok(()) };
+        let mut json = PWSTR::null();
+        // SAFETY: `args` é o argumento vivo do evento; o texto devolvido é nosso e o
+        // `take_pwstr` o libera.
+        let params = unsafe { args.ParameterObjectAsJson(&mut json) }.map(|()| webview2_com::take_pwstr(json)).unwrap_or_default();
+        let params = if params.trim().is_empty() { "null".to_string() } else { params };
+        events.borrow_mut().push((owner, "on_devtools_event", format!("{{\"method\":{},\"params\":{params}}}", aylis_core::platform::json_quote(&name)), String::new()));
+        Ok(())
+    }));
+    let mut token = 0i64;
+    // SAFETY: `webview()` é a vista viva; o receptor guarda o handler enquanto a vista existe.
+    let added = unsafe { h.view.webview().GetDevToolsProtocolEventReceiver(&HSTRING::from(event)).and_then(|r| r.add_DevToolsProtocolEventReceived(&handler, &mut token)) };
+    if let Err(e) = added {
+        h.devtools.2.borrow_mut().remove(event);
+        aylis_core::stderr_line!("aylis: WebView: devtools_subscribe({event}): {}", e.message());
+    }
 }
 
 #[cfg(native_webview)]
@@ -792,6 +877,8 @@ fn command(h: &Hosted, c: &NativeCommand) {
         NativeCommand::Back => crate::android_jni::web_command(h.id, 1, ""),
         NativeCommand::Forward => crate::android_jni::web_command(h.id, 2, ""),
         NativeCommand::Reload => crate::android_jni::web_command(h.id, 3, ""),
+        // O componente responde com erro fora do Windows.
+        NativeCommand::DevToolsCall { .. } | NativeCommand::DevToolsSubscribe(_) => {}
     }
 }
 
@@ -939,6 +1026,8 @@ fn command(h: &Hosted, c: &NativeCommand) {
         NativeCommand::Reload => {
             let _ = w.location().reload();
         }
+        // O componente responde com erro fora do Windows.
+        NativeCommand::DevToolsCall { .. } | NativeCommand::DevToolsSubscribe(_) => {}
     }
 }
 

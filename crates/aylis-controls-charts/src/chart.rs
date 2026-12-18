@@ -1136,7 +1136,12 @@ fn parse_json(text: &str) -> Option<(Vec<String>, Vec<Series>)> {
 
 /// Divisão "bonita" do eixo: (mínimo, máximo, passo).
 pub(crate) fn nice_scale(min: f64, max: f64) -> (f64, f64, f64) {
-    let (min, max) = if (max - min).abs() < f64::EPSILON { (min - 1.0, max + 1.0) } else { (min, max) };
+    // Tudo no mesmo valor: uma faixa em volta dele; no zero, sem descer aos negativos, que ninguém tem.
+    let (min, max) = match (max - min).abs() < f64::EPSILON {
+        true if min == 0.0 => (0.0, 1.0),
+        true => (min - 1.0, max + 1.0),
+        false => (min, max),
+    };
     let raw = (max - min) / 5.0;
     let mag = 10f64.powf(raw.log10().floor());
     let step = [1.0, 2.0, 2.5, 5.0, 10.0].iter().map(|m| m * mag).find(|s| *s >= raw).unwrap_or(raw);

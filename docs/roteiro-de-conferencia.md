@@ -3247,3 +3247,135 @@ O que precisa de Mac, celular ou outro hardware está em
        documento do Swagger.
      - Testes: `aylis-api/requests` e `aylis-project` (`apiimport`).
      *Esperado:* depois de importar, cada rota aparece na tela com os parâmetros, e o projeto compila.
+
+397. **Negrito, itálico, sublinhado e tachado no realce de código** (17/12). O tema dá o estilo de cada tipo de trecho do
+     `Memo` e do `CodeEditor`: `"Memo.syntax.keyword": { "text": "#C586C0", "font_weight": "bold" }`
+     (docs/funcionamento.md, "Negrito, itálico, sublinhado e tachado no realce").
+     - `underline` e `strikeout` valem também em qualquer estilo do tema (o `Label`, o `Button`).
+     - Medido em debug, com 300 linhas de SQL e 60 passos de roda: 135 ms sem negrito, 137 ms com ele. Com
+       o negrito simulado pelo `set_highlights`, eram 417 ms.
+     - Testes: `aylis-controls/text_field_features` (1) e `aylis-json/theme_icon_and_scroll_bar` (1).
+     *Esperado:* com o estilo no tema, as palavras-chave saem em negrito, o cursor anda no lugar certo e a
+     rolagem fica como era sem o negrito.
+
+398. **A distância entre as linhas e o vão da seleção** (17/12; pedido do autor). No `Memo` e no
+     `CodeEditor`: `line_height` (em vezes a fonte; 0, a de sempre) e `selection_gap` (o espaço sem
+     seleção entre duas linhas selecionadas, em pontos; o padrão, 2, é o de antes).
+     - Testes: `aylis-controls/text_field_features` (1).
+     *Esperado:* com `selection_gap` em 0, selecionar duas linhas dá um bloco só, sem fresta; com
+     `line_height` em 2, as linhas se afastam, e o clique e o cursor continuam na linha certa.
+
+399. **As cores de fundo e a mistura de fontes no editor** (17/12; pedido do autor). No `Memo` e no
+     `CodeEditor`; nada muda sem usar.
+     - `selection_color` (com opacidade) e `current_line_color`, na frente do tema e do `color_theme`.
+     - `set_line_colors`: a cor de fundo de linhas escolhidas, que acompanha as edições.
+     - Uma fonte por tipo de trecho: `"Memo.syntax.comment": { "font": "comentario" }`, no tamanho do
+       controle.
+     - Testes: `aylis-controls/text_field_features` (2).
+     *Esperado:* num `CodeEditor` com o Dracula, `selection_color` em `#3B82F660` deixa a seleção azul
+     translúcida; com a linha 3 colorida, um Enter na linha 1 leva a cor para a linha 4.
+
+400. **Trechos com estilo próprio, a posição do texto e a pintura por baixo dele** (17/12; pedido do
+     autor). No `Memo` e no `CodeEditor`; o guia está em docs/funcionamento.md.
+     - `set_text_styles`: cor, fundo, negrito, itálico, sublinhado e tachado por trecho, que acompanha as
+       edições. Com 1.800 trechos, 60 passos de roda levam 150 ms em debug, contra 135 ms sem nenhum.
+     - `char_rect`, `text_rects` e `index_at_point`: onde cada caractere está, em pixels do controle.
+     - `paint_under_text` (Rust): a pintura do app entre o fundo e as letras.
+     - **Corrigido no caminho:** um controle com `on_paint` que rola o próprio texto copiava a pintura do
+       app junto com a rolagem; agora ele é repintado.
+     - Testes: `aylis-controls/text_field_features` (3).
+     *Esperado:* um retângulo pintado no `char_rect` de uma letra cai em cima dela, também depois de rolar.
+
+401. **GIF na pintura do app e o editor sobre uma imagem** (17/12; pedido do autor). O guia está em
+     docs/funcionamento.md.
+     - `AnimatedImage` (Rust): um GIF ou WebP animado desenhado no `paint_under_text` ou no `on_paint`;
+       o `clone` toca do começo e o `once()` toca uma vez e some.
+     - **Corrigido:** no `CodeEditor` com `color_theme`, o `fill` do controle não valia, e o editor não
+       ficava transparente.
+     - Testes: `aylis-controls-base` (1) e `aylis-controls/text_field_features` (1).
+     *Esperado:* um `CodeEditor` com o Dracula e `fill` em `#00000000` mostra a imagem de trás; tirando
+     o `fill`, o fundo do Dracula volta.
+
+402. **O tamanho da fonte do código e o da interface da IDE** (17/12; pedido do autor). Em Ferramentas →
+     Opções da IDE → Geral, guardados para a próxima abertura.
+     - A fonte do código, de 8 a 40, vale em todos os editores; o `Ctrl+=` e o `Ctrl+-` mudam a mesma
+       opção (antes, o tamanho se perdia ao fechar a IDE).
+     - A interface inteira, de 80% a 200%, muda na hora.
+     - **Corrigido no framework:** com o zoom do app, os diálogos abriam fora do centro e podiam ficar
+       maiores que a tela; agora abrem centralizados e com menos zoom quando não cabem.
+     - Testes: `aylis-ide/options` (1) e `aylis-platform-winit` (1).
+     *Esperado:* com a interface em 150% e OK, tudo aumenta sem reiniciar; as Opções abrem de novo
+     inteiras na tela, e voltar a 100% desfaz.
+
+403. **As páginas da API como projetos do Aylis, e as estatísticas** (17/12; pedido do autor). O guia: "A
+     página das estatísticas" e "Uma página com a sua cara", em docs/api.md.
+     - A documentação (`/docs`) e as estatísticas (`/stats`) são os projetos web `ApiDocs` e `ApiStats`, em
+       `crates/aylis-api/pages`, nas 12 línguas, no tema claro e no escuro e no celular.
+     - Estatísticas: pedidos, recusas e falhas de 10 em 10 segundos nas últimas 24 horas, ou agrupados de
+       1 minuto a 1 hora, até 30 dias; o consumo de rede; o tempo médio. O "R$" dos cartões saiu.
+     - Dois cliques numa rota: as últimas chamadas, com o IP, o usuário e o tempo.
+     - Guardadas num SQLite da própria API (`stats_file`, `stats_days`, `stats_calls`).
+     - Na IDE: **Estatísticas…** na tela Rotas, e a linha **Página** (a pronta ou a personalizada) nas duas.
+       Sem a IDE: `aylis-tool api-pages <projeto> docs|stats`.
+     - Medido em release, com 200 conexões: de 91 a 94 mil pedidos por segundo sem métricas e de 89 a 90
+       mil com tudo guardado. A leitura de 24 horas de 10 em 10 segundos leva 89 ms em debug; a de 30 dias por
+       minuto, 479 ms.
+     - **Corrigido no caminho:** numa grade só de leitura com `on_dbl_click`, o duplo clique abria o texto da
+       célula por trás, e o seguinte não chegava ao app; um gráfico só com zeros descia até -1; num trecho
+       de menos de 3 horas, o eixo do tempo ganhou marcas por minuto.
+     - Testes: `aylis-api` (a unidade do histórico e o `server`), `aylis-tools` (`apipages`), `aylis-ide`
+       (`apiview` e a imagem `rotas-api-estatisticas`), `aylis-dbcontrols/grid_extras`.
+     *Esperado:* com o `examples/Anexos` no ar, `http://127.0.0.1:8080/stats` mostra os gráficos; dois
+     cliques em `GET /api/anexos` listam as chamadas, e as feitas com login trazem o usuário; fechar e
+     abrir o programa não zera os números.
+404. **O `.toml` no Design** (17/12; pedido do autor). Na IDE, abra um `.toml` (o `rust/Cargo.toml`
+     do NoOBS) e clique em Design, ou F12. *Esperado:* no lugar do editor, uma seção por tabela,
+     na ordem do arquivo (`package`, `dependencies`, `target.cfg(windows).dependencies`, cada
+     `[[bin]]` com o número), cada uma com Chave e Valor; os comentários antes da chave e no fim
+     da linha aparecem na coluna Nota, e a tabela em linha (`{ version = "0.25", features = [...] }`)
+     aparece como `version = "0.25", features = ["jpeg", "png"]`. Código (ou F12) volta ao texto;
+     digite algo sem salvar e volte ao Design: já aparece. Apague um `]` de um cabeçalho: o Design
+     mostra o aviso de erro com a linha. É a mesma visão do Markdown (`mdview`), com o texto que
+     o `tomlview` monta. Testes: `aylis-ide` (`tomlview` e
+     `a_toml_file_shows_its_tables_in_design_and_as_text_in_code`).
+
+405. **O `Popover` aberto por um botão: liga/desliga, o `on_open` e a entrada e saída animadas**
+     (17/12; pedido de suporte). O guia está na página do `Popover`, em "Mais sobre o Popover".
+     - O botão que abriu o popover (`popup(botão)`) também fecha: o clique e o foco nele não contam
+       como fora. **Corrigido no núcleo:** o popover aberto com o foco fechava quando o foco ia
+       para o botão, e o `on_click` o abria de novo.
+     - `on_open`: chega com o popover no lugar do `placement`, antes de aparecer; o `left`/`top`
+       mudados ali valem, e ele acompanha o botão com essa distância (mesmo mudados depois, de outro
+       processo).
+     - O gatilho `open` do `FloatAnimation`/`ColorAnimation`: anima ao abrir; ao fechar, volta ao
+       `start_value`, e o popover só some (e o `on_close` só chega) no fim. Abrir no meio da saída
+       volta dali. `is_open` (também pelo `invoke`) responde `false` durante a saída.
+     - Testes: `aylis-controls/popover_open` (3).
+     *Esperado:* num form com um botão e um `Popover` com dois `FloatAnimation` (`opacity` 0→1 e
+     `translate_y` 8→0, 150 ms, `trigger: open`) e o `on_click` do botão alternando `popup`/`close`:
+     o popover surge subindo; o mesmo botão o fecha esmaecendo; o clique fora e o Esc também.
+
+406. **Arquivos em memória como recurso: `put_resource` e `remove_resource`** (17/12; pedido de
+     suporte). O guia: "Imagens só na memória, pelo caminho", na página do `Image`.
+     - `ui.put_resource("anexos/1.png", bytes)` guarda os bytes; todo controle que lê o caminho como
+       arquivo do projeto (o `Image`, a imagem do `Markdown`, o `AnimatedImage`) vê estes primeiro.
+       `remove_resource` tira. O Aylis não tira sozinho.
+     - No protocolo (`put_resource` com `base64`, `remove_resource`), nos 7 clientes
+       (`putResource`/`PutResource`) e, pelo protocolo, na API C.
+     - Testes: `aylis-controls/popover_open` (1).
+     *Esperado:* com o app de exemplo de outra linguagem, `put_resource("x.png", bytes)` e um
+     `Markdown` com `![](x.png)` mostram a imagem sem arquivo no disco.
+
+407. **O protocolo do DevTools no `WebView`, sem porta** (17/12; pedido de suporte). Só no Windows. O guia:
+     "O protocolo do DevTools sem porta", na página do `WebView`.
+     - `devtools_call(método, parâmetros)` devolve o número da chamada; a resposta vem no
+       `on_devtools_result` (`{"id", "result"}` ou `{"id", "error"}`). `devtools_subscribe(evento)` liga
+       um evento, que vem no `on_devtools_event` (`{"method", "params"}`).
+     - Pelo `CallDevToolsProtocolMethod` e o `GetDevToolsProtocolEventReceiver` do WebView2: nenhuma
+       porta aberta. Fora do Windows, a resposta é um erro.
+     - Testes: `aylis-webview` (1) e o exemplo `webview_devtools`, conferido numa janela: o `6 * 7`
+       voltou `42`, o `console.log` e o `fetch` da página chegaram como eventos, e o método
+       inexistente voltou com erro.
+     *Esperado:* `cargo run -p aylis-platform-winit --features webview --example webview_devtools`
+     escreve as respostas e os eventos no console.
+

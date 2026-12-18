@@ -2,7 +2,42 @@
 
 use super::*;
 
+/// A moldura da janela (a barra de título e as bordas), em pontos, descontada da área útil.
+const FRAME: (f64, f64) = (16.0, 40.0);
+
+/// Até quanto o zoom de um diálogo de `size` pontos vai para caber em `work` (a área útil, em
+/// pontos); nunca menos que o tamanho de projeto.
+fn zoom_that_fits(size: (f64, f64), work: (f64, f64)) -> f64 {
+    let fits = |size: f64, work: f64| if size > 0.0 { work / size } else { f64::MAX };
+    fits(size.0, work.0 - FRAME.0).min(fits(size.1, work.1 - FRAME.1)).max(1.0)
+}
+
 impl App {
+    /// A área útil, em pontos, do monitor em que a janela de `form` vai abrir: o da janela dona ou
+    /// o principal.
+    fn opening_area(&self, event_loop: &ActiveEventLoop, form: ComponentId) -> Option<(f64, f64)> {
+        let owner = self.ui.form_owner(form).and_then(|o| self.window_of(o)).and_then(|w| w.window.current_monitor());
+        let monitor = owner.or_else(|| event_loop.primary_monitor())?;
+        let (_, size) = self.work_rect(&monitor);
+        let scale = monitor.scale_factor();
+        Some((f64::from(size.width) / scale, f64::from(size.height) / scale))
+    }
+
+    /// O diálogo (modal ou de tamanho fixo) que o zoom do app deixaria maior que a tela abre com
+    /// menos zoom: cortado, os botões ficavam fora dela.
+    fn fit_dialog_zoom(&mut self, event_loop: &ActiveEventLoop, form: ComponentId) {
+        self.ui.set_form_zoom_limit(form, None);
+        if SINGLE_SURFACE || self.ui.form_zoom(form) <= 1.0 || self.ui.physical_pixels(form) {
+            return;
+        }
+        if !self.ui.is_modal(form) && self.enum_prop(form, "border_style") != "single" {
+            return;
+        }
+        let Some(work) = self.opening_area(event_loop, form) else { return };
+        let Some(size) = self.ui.control(form).map(|cb| (f64::from(cb.width()), f64::from(cb.height()))) else { return };
+        self.ui.set_form_zoom_limit(form, Some(zoom_that_fits(size, work) as f32));
+    }
+
     /// Atributos da janela de um form: título, tamanho, borda e posição.
     pub(crate) fn attributes(&self, event_loop: &ActiveEventLoop, form: ComponentId) -> WindowAttributes {
         let (width, height) = self.ui.control(form).map_or((640.0, 480.0), |cb| (cb.width(), cb.height()));
@@ -10,7 +45,14 @@ impl App {
         let zoom = self.ui.form_zoom(form) as f64;
         // Em pixels físicos (`physical_pixels`), o tamanho do form já é em pixels.
         let physical = self.ui.physical_pixels(form);
-        let size: winit::dpi::Size = if physical { PhysicalSize::new(width as f64, height as f64).into() } else { LogicalSize::new(width as f64 * zoom, height as f64 * zoom).into() };
+        // O zoom não passa a janela da tela (a que já era maior sem ele fica como foi desenhada).
+        let room = if zoom > 1.0 && !SINGLE_SURFACE { self.opening_area(event_loop, form) } else { None };
+        let grown = |size: f32, room: Option<f64>, frame: f64| {
+            let size = f64::from(size);
+            room.map_or(size * zoom, |r| (size * zoom).min((r - frame).max(size)))
+        };
+        let window = (grown(width, room.map(|r| r.0), FRAME.0), grown(height, room.map(|r| r.1), FRAME.1));
+        let size: winit::dpi::Size = if physical { PhysicalSize::new(width as f64, height as f64).into() } else { LogicalSize::new(window.0, window.1).into() };
         let mut attributes = Window::default_attributes()
             .with_title(self.title(form))
             .with_inner_size(size)
@@ -116,6 +158,8 @@ impl App {
             "normal" if full_saved => attributes = attributes.with_fullscreen(Some(winit::window::Fullscreen::Borderless(None))),
             _ => {}
         }
+        // O tamanho em que a janela aparece (com o zoom), para o centro e os cantos.
+        let shown = if physical { (f64::from(width), f64::from(height)) } else { window };
         let position = match self.enum_prop(form, "position").as_str() {
             _ if saved.is_some() => saved.map(|p| PhysicalPosition::new(p.x, p.y)),
             // `left`/`top` a partir do canto do monitor pedido (sem ele, da área de trabalho).
@@ -130,7 +174,7 @@ impl App {
                 monitor.map(|m| {
                     let (origin, size) = self.work_rect(&m);
                     let scale = if physical { 1.0 } else { m.scale_factor() };
-                    let (w, h) = ((width as f64 * scale) as i32, (height as f64 * scale) as i32);
+                    let (w, h) = ((shown.0 * scale) as i32, (shown.1 * scale) as i32);
                     let x = if corner.ends_with("left") { origin.x } else { origin.x + size.width as i32 - w };
                     let y = if corner.starts_with("top") { origin.y } else { origin.y + size.height as i32 - h };
                     PhysicalPosition::new(x, y)
@@ -144,8 +188,8 @@ impl App {
                 let monitor = main.as_ref().and_then(|m| m.current_monitor()).or_else(|| event_loop.primary_monitor());
                 monitor.map(|monitor| {
                     let work = self.work_rect(&monitor);
-                    let scale = if physical { 1.0 } else { monitor.scale_factor() * zoom };
-                    let size = ((width as f64 * scale) as i32, (height as f64 * scale) as i32);
+                    let scale = if physical { 1.0 } else { monitor.scale_factor() };
+                    let size = ((shown.0 * scale) as i32, (shown.1 * scale) as i32);
                     let over = match main.as_ref() {
                         #[cfg(windows)]
                         Some(m) if m.is_minimized() == Some(true) => win32::normal_rect(m).unwrap_or(work),
@@ -174,8 +218,8 @@ impl App {
                 };
                 let scale = if physical { 1.0 } else { chosen.clone().or_else(|| event_loop.primary_monitor()).map_or(1.0, |m| m.scale_factor()) };
                 area.map(|(origin, size)| {
-                    let w = (width as f64 * scale) as i32;
-                    let h = (height as f64 * scale) as i32;
+                    let w = (shown.0 * scale) as i32;
+                    let h = (shown.1 * scale) as i32;
                     PhysicalPosition::new(origin.x + (size.width as i32 - w) / 2, origin.y + (size.height as i32 - h) / 2)
                 })
             }
@@ -229,6 +273,7 @@ impl App {
     pub(crate) fn open_window(&mut self, event_loop: &ActiveEventLoop, form: ComponentId) -> Result<(), Error> {
         #[cfg(not(any(web, mobile)))]
         self.restore_remembered(form);
+        self.fit_dialog_zoom(event_loop, form);
         let mut attributes = self.attributes(event_loop, form);
         // O form que já nasce em vários monitores (`span_monitors`): a janela principal nasce
         // no pedaço dela, sem moldura e escondida; as outras abrem logo depois dela, e todas
@@ -691,6 +736,16 @@ fn centered_inside(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_zoomed_dialog_fits_the_screen() {
+        // 1920 x 1040 a 100%: as Opções da IDE (1120 x 740) não chegam a 150%.
+        let zoom = zoom_that_fits((1120.0, 740.0), (1920.0, 1040.0));
+        assert!((1.3..1.36).contains(&zoom), "{zoom}");
+        assert!(zoom_that_fits((400.0, 200.0), (1920.0, 1040.0)) > 4.0);
+        // Maior que a tela já sem zoom: o tamanho de projeto.
+        assert_eq!(zoom_that_fits((1120.0, 740.0), (1000.0, 600.0)), 1.0);
+    }
 
     #[test]
     fn main_form_center_stays_inside_the_work_area() {

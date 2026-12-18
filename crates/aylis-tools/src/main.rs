@@ -415,6 +415,9 @@ fn main() -> ExitCode {
             Some(path) => Project::open(path).and_then(|mut p| aylis_tools::apiroutes::command(&mut p, &args[2..])),
             None => Err("uso: aylis-tool routes <projeto.aylisproj> [--call <form>.<handler> nome=valor...] [--credential <token>] [--auth jwt|api_key|basic|custom] [--openapi <arquivo.json|.html>] [--client <arquivo.ts>] [--import <openapi.json>]".into()),
         },
+        // As páginas que uma API mostra: refaz as prontas (docs e stats) ou cria e publica a
+        // personalizada de um projeto: aylis-tool api-pages [<projeto.aylisproj>] [docs|stats]
+        Some("api-pages") => aylis_tools::apipages::command(&args[1..]),
         Some("api-client") => match args.get(1) {
             Some(path) => Project::open(path).and_then(|mut p| aylis_tools::apiroutes::client_command(&mut p, &args[2..])),
             None => Err("uso: aylis-tool api-client <projeto.aylisproj> [--add <Api.aylisproj|openapi.json> [--name <nome>]] [--remove <nome>] [--update]".into()),

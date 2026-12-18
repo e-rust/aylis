@@ -148,7 +148,7 @@ pub mod prelude {
     #[cfg(feature = "ui")]
     pub use aylis_controls::{
         action_sheet, ActionSheet, ActivityIndicator, ActivityRings, Aggregate, AjaxBar, Analytics, AngleDial,
-        AnimatedText, AppBar, AppBarSize, ApplicationEvents, AppLink, apply_mask, Avatar, AvatarInitials,
+        AnimatedText, AppBar, AppBarSize, AnimatedImage, ApplicationEvents, AppLink, apply_mask, Avatar, AvatarInitials,
         AvatarGroup, BackgroundService, Badge, BadgeAnchor, Banner, Battery, bi, Biometrics, Bitmap,
         BLOCK_PART, block_end, BlockEditor, Bluetooth, BLUETOOTH_DEVICE, BLUETOOTH_VALUE, BluetoothValue, Bookmark, BorderStyle,
         BottomNavigation, BottomSheet, Breadcrumb, BusyAction, BusyWatcher, Button, ButtonGroup, Calendar,
@@ -164,7 +164,7 @@ pub mod prelude {
         Gauge, GraphSelection, GridLayout, GroupBox, HEADER_COLUMN, hotkey_text,
         HotkeyEdit, IconPosition, IconView, image_list, IMAGE_LIST_ITEM, IMAGE_SIZE, ImageList, ImageView,
         industrial, InnerLoading, InterceptScope, Joystick, KeepAwake, KeyboardCapture, Kinder, Knob, Label, Layout,
-        LegendPosition, LevelMeter, LightSensor, LineDirection, list_header, LIST_VIEW_ITEM, ListBox, LocalStorage,
+        LegendPosition, LevelMeter, LightSensor, LINE_COLOR, LineDirection, list_header, LIST_VIEW_ITEM, ListBox, LocalStorage,
         ListHeader, ListItem, ListAnchor, HighlightMode, ListOrientation, LoadMoreAt, ListView, LoadingIndicator, Location, LockScreen, looks,
         LowerPanel, MainMenu, Manometer, MAP_MARKER, MAP_POINT, MapView, markup_plain, markup_runs,
         markup_spans, MarkupSpan, MarkupTable, MediaCard, Memo, MenuItem, message_dlg, MessageDialog,
@@ -186,7 +186,7 @@ pub mod prelude {
         SplitButton, Splitter, StatusBar, Stepper, SUGGESTION, SUGGESTION_PICK, SuggestionPick, SwipeAction, Switch, Symbol, SyncEvent,
         SyncKind, syntax, SystemBars, SYSTEM_CALL_AUDIO, SYSTEM_CALL_DTMF, SYSTEM_CALL_END, SYSTEM_CALL_HOLD, SystemCall, SystemCallAudio, SystemCallDtmf,
         SystemCallEnd, SystemCallHold, Tab, TabControl, TabDrop, TabItem, TableSeparator, TabMove, TabPosition,
-        TabStrip, TankLevel, Taskbar, TEXT_EFFECT, TEXT_RANGE, textmate, textmate_theme, Thermometer, TimeEdit, Timeline,
+        TabStrip, TankLevel, Taskbar, TEXT_EFFECT, TEXT_RANGE, TEXT_RECT, TEXT_STYLE_RANGE, textmate, textmate_theme, Thermometer, TimeEdit, Timeline,
         TimePicker, Timer, TimingEditor, TitleAlign, TitleBar, toast, ToastKind, ToastStack, ToolBar, TOPMOST_LOST, TopmostLost,
         TrackBar, trader, TrayIcon, TREE_NODE, TreeLeafLayout, TreeNodeRects, TreeView, unproject, UpDown,
         Uploader, UrlScheme, SchemeRegister, validate_form, ValueFormat, Valve, ValveState, Vibration, VirtualList,

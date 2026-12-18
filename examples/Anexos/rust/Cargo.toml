@@ -15,7 +15,7 @@ path = "src/main.rs"
 
 # O aylis é o deste repositório.
 [dependencies]
-aylis = { path = "../../../crates/aylis", default-features = false, features = ["api"] }
+aylis = { path = "../../../crates/aylis", default-features = false, features = ["api", "api-docs", "api-stats", "api-stats-page"] }
 # O sorteio dos códigos e o SHA-256 dos arquivos (o aylis já o traz).
 ring = "0.17"
 serde = { version = "1", features = ["derive"] }

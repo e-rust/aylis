@@ -26,12 +26,15 @@ use crate::cache::{self, Fill, Found, Rule};
 use crate::components::{ApiServer, AuthFn, RouteFn, fire_log};
 use crate::context::{Databases, Source, States};
 use crate::limits::{ApiSaved, ApiSharedStore, Hold, Limits, Want, busy_route, busy_with_the_same, code, hex};
-use crate::files::{Site, Wanted, can_pack};
+use crate::files::{Root, Site, Wanted, can_pack};
 use crate::form::{ApiFile, ApiForm};
 use crate::live::{self, Bus, Conversation, EventBody, Hub, Live, Opened, Runner};
-use crate::metrics::{Attending, Counters, Metrics};
+#[cfg(feature = "stats")]
+use crate::history::History;
+use crate::metrics::{Attending, Counted, Counters, Metrics};
 use crate::openapi;
-use crate::model::{self, ApiAccess, ApiAuth, ApiBusy, ApiDocs, ApiMethod, ApiRateBy, ApiRepeat, ApiRouteKind, Invalid, LockPart, Module, Param, ParamPlace, ParamType, Route, ServerInfo};
+use crate::model::{self, ApiAccess, ApiAuth, ApiBusy, ApiDocs, ApiMethod, ApiPage, ApiRateBy, ApiRepeat, ApiRouteKind, Invalid, LockPart, Module, Param, ParamPlace, ParamType, Route, ServerInfo};
+use crate::pages::Page;
 use crate::sessions::{ApiSessionStore, TokenMaker};
 use crate::tasks::TaskRun;
 use crate::store::{Keeper, KeeperJob, instance_name};
@@ -89,7 +92,9 @@ pub(crate) struct Config {
     workers: usize,
     rate_limit: u32,
     cache_size: usize,
+    title: String,
     metrics_path: String,
+    /// O das métricas e o das estatísticas.
     metrics_token: Option<String>,
     log: bool,
     proxies: Vec<model::Network>,
@@ -143,7 +148,7 @@ impl Config {
         }
         let metrics_path = if s.metrics && !s.metrics_path.trim().is_empty() { model::join_path(&[&s.metrics_path]) } else { String::new() };
         let metrics_env = s.metrics_token_env.trim();
-        let metrics_token = if metrics_env.is_empty() || metrics_path.is_empty() {
+        let metrics_token = if metrics_env.is_empty() || metrics_path.is_empty() && s.stats_path.trim().is_empty() {
             None
         } else {
             Some(secret_from_env(metrics_env).filter(|t| t.len() >= 16).ok_or_else(|| format!("a variável de ambiente {metrics_env} (metrics_token_env) não existe ou tem menos de 16 caracteres"))?)
@@ -174,6 +179,7 @@ impl Config {
             workers: if s.workers == 0 { (cores * 4).max(16) } else { s.workers as usize }.min(4096),
             rate_limit: s.rate_limit,
             cache_size: s.cache_size as usize,
+            title: s.title.trim().to_string(),
             metrics_path,
             metrics_token,
             log: s.log,
@@ -236,6 +242,7 @@ pub(crate) struct Table {
     /// Tem rotas que guardam as respostas.
     cached: bool,
     docs: Option<Docs>,
+    stats: Option<Page>,
     /// Os arquivos, do caminho mais longo ao mais curto.
     sites: Vec<Arc<Site>>,
     /// O `base_path`, sem a barra do fim.
@@ -244,40 +251,33 @@ pub(crate) struct Table {
     providers: Vec<Arc<crate::openid::OpenId>>,
 }
 
+/// Os arquivos das páginas que a API mostra.
+#[derive(Default)]
+pub(crate) struct Pages {
+    pub docs: Option<Root>,
+    pub stats: Option<Root>,
+}
+
 /// A documentação pronta para servir.
 struct Docs {
-    path: String,
+    page: Page,
     /// Só para este computador.
     local: bool,
     json: Bytes,
-    html: Bytes,
-    /// O que o navegador pode fazer na página.
-    policy: String,
 }
 
 impl Docs {
-    fn new(path: String, server: &ServerInfo, modules: &[Module], providers: &[model::Provider]) -> Docs {
-        let document = openapi::document(server, modules, providers, "");
-        let html = openapi::page(&document, true);
-        let hash = base64::engine::general_purpose::STANDARD.encode(ring::digest::digest(&ring::digest::SHA256, openapi::script(&html).as_bytes()));
-        // Só o código da própria página roda, e ela só fala com esta API.
-        let policy = format!("default-src 'none'; script-src 'sha256-{hash}'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
-        Docs { path, local: server.docs == ApiDocs::Local, json: document.to_string().into(), html: html.into(), policy }
-    }
-
     /// A página ou o documento, se o pedido é de um deles.
-    fn answer(&self, path: &str, headers: &HeaderMap, remote: IpAddr) -> Option<ApiResponse> {
-        let rest = path.strip_prefix(&self.path)?;
+    fn answer(&self, uri: &hyper::Uri, headers: &HeaderMap, remote: IpAddr, gzip: bool) -> Option<ApiResponse> {
+        let rest = self.page.rest(uri.path())?;
         // Para quem não pode ver, ela não existe.
         if self.local && !from_this_computer(headers, remote) {
             return None;
         }
-        let r = match rest {
-            "" | "/" => ApiResponse::bytes("text/html; charset=utf-8", self.html.to_vec()).with_header("content-security-policy", self.policy.clone()),
-            "/openapi.json" => ApiResponse::bytes("application/json", self.json.to_vec()),
-            _ => return None,
-        };
-        Some(r.with_header("cache-control", "no-cache").with_header("referrer-policy", "no-referrer"))
+        if rest == "/openapi.json" {
+            return Some(ApiResponse::bytes("application/json", self.json.to_vec()).with_header("cache-control", "no-cache"));
+        }
+        self.page.answer(uri.path(), uri.query(), gzip)
     }
 }
 
@@ -304,7 +304,7 @@ fn cache_rule(server: &ServerInfo, r: &Route, params: &[Param], names: Vec<Strin
 }
 
 impl Table {
-    pub fn build(server: &ServerInfo, modules: &[Module], providers: &[model::Provider], code_of: &crate::components::Registry, metrics: Option<&Metrics>) -> Result<Table, String> {
+    pub fn build(server: &ServerInfo, modules: &[Module], providers: &[model::Provider], pages: Pages, code_of: &crate::components::Registry, metrics: Option<&Metrics>) -> Result<Table, String> {
         let base = server.base_path.as_str();
         // Sem handler, a rota ainda entra (501), para a API poder ser escrita aos poucos.
         let problems: Vec<String> = model::check(modules).into_iter().chain(model::check_providers(providers)).filter(|p| !p.pending).map(|p| format!("{}.{}: {}", p.form, p.component, p.message)).collect();
@@ -366,7 +366,13 @@ impl Table {
             }
         }
         // Uma rota do app no mesmo caminho vale mais que a página.
-        let docs = openapi::page_path(server).filter(|p| !by_path.contains_key(p)).map(|p| Docs::new(p, server, modules, providers));
+        let free = |page| server.page_path(page).filter(|p| !by_path.contains_key(p));
+        let docs = free(ApiPage::Docs).zip(pages.docs).map(|(path, root)| Docs {
+            page: Page::new(&path, root),
+            local: server.docs == ApiDocs::Local,
+            json: openapi::document(server, modules, providers, "").to_string().into(),
+        });
+        let stats = free(ApiPage::Stats).zip(pages.stats).map(|(path, root)| Page::new(&path, root));
         let mut paths = matchit::Router::new();
         for (path, entries) in by_path {
             paths.insert(path.clone(), entries).map_err(|e| format!("{path}: o caminho conflita com outro ({e}): use o mesmo nome de parâmetro nos dois"))?;
@@ -377,6 +383,7 @@ impl Table {
             live,
             cached,
             docs,
+            stats,
             sites: Vec::new(),
             base: model::join_path(&[base]).trim_end_matches('/').to_string(),
             #[cfg(feature = "openid")]
@@ -429,6 +436,9 @@ struct Shared {
     sessions: Arc<dyn ApiSessionStore>,
     limits: Arc<Limits>,
     metrics: Option<Arc<Metrics>>,
+    /// O arquivo das estatísticas.
+    #[cfg(feature = "stats")]
+    history: Option<Arc<History>>,
     databases: Arc<Databases>,
     hub: Arc<Hub>,
     /// As vagas das rotas que ficam abertas.
@@ -446,6 +456,9 @@ pub(crate) struct Parts {
     pub databases: Arc<Databases>,
     /// A guarda das métricas e a limpeza do lugar comum.
     pub keeper: Option<KeeperJob>,
+    /// O arquivo das estatísticas (com o `stats_path` e o `stats_days`).
+    #[cfg(feature = "stats")]
+    pub history: Option<Arc<History>>,
     pub hub: Arc<Hub>,
     /// Por onde os avisos chegam às outras cópias (com o `multi_instance`).
     pub others: Option<Arc<dyn ApiSharedStore>>,
@@ -468,6 +481,8 @@ pub(crate) struct Running {
     task_places: Arc<Semaphore>,
     /// Termina depois do servidor: as métricas dos últimos pedidos também são guardadas.
     _keeper: Option<Keeper>,
+    #[cfg(feature = "stats")]
+    _writing: Option<crate::history::Writing>,
 }
 
 impl Running {
@@ -479,6 +494,11 @@ impl Running {
     /// A página da documentação está no ar.
     pub fn has_docs(&self) -> bool {
         self.shared.table.read().is_ok_and(|t| t.docs.is_some())
+    }
+
+    /// A página das estatísticas está no ar.
+    pub fn has_stats(&self) -> bool {
+        self.shared.table.read().is_ok_and(|t| t.stats.is_some())
     }
 
     pub fn replace(&mut self, table: Table) -> Result<(), String> {
@@ -573,6 +593,8 @@ pub(crate) fn start(config: Config, table: Table, parts: Parts, poster: Poster, 
         notify,
         sessions: parts.sessions,
         limits: parts.limits,
+        #[cfg(feature = "stats")]
+        history: parts.history,
         metrics: parts.metrics,
         databases: parts.databases,
         hub: parts.hub,
@@ -580,6 +602,8 @@ pub(crate) fn start(config: Config, table: Table, parts: Parts, poster: Poster, 
     });
     let handle = runtime.handle().clone();
     let keeper = parts.keeper.map(|k| Keeper::start(KeeperJob { instance: instance_name(address.port()), ..k })).transpose().map_err(|e| e.to_string())?;
+    #[cfg(feature = "stats")]
+    let writing = shared.history.clone().map(crate::history::Writing::start).transpose().map_err(|e| e.to_string())?;
     let (stop, stopped) = oneshot::channel();
     let (finished, done) = mpsc::channel();
     let server = shared.clone();
@@ -594,7 +618,10 @@ pub(crate) fn start(config: Config, table: Table, parts: Parts, poster: Poster, 
         .map_err(|e| e.to_string())?;
     shared.hub.cache.reset(shared.config.cache_size);
     let live = shared.table.read().is_ok_and(|t| t.live || t.cached);
-    let mut running = Running { address, shared, stop: Some(stop), done, others: parts.others, bus: None, runtime: handle, tasks: Vec::new(), task_places: Arc::new(Semaphore::new(crate::tasks::TOGETHER)), _keeper: keeper };
+    let mut running = Running { address, shared, stop: Some(stop), done, others: parts.others, bus: None, runtime: handle, tasks: Vec::new(), task_places: Arc::new(Semaphore::new(crate::tasks::TOGETHER)), _keeper: keeper,
+        #[cfg(feature = "stats")]
+        _writing: writing,
+    };
     running.start_bus(live)?;
     running.schedule(parts.tasks);
     Ok(running)
@@ -860,7 +887,11 @@ async fn answer(shared: Arc<Shared>, request: Request<Incoming>, remote: IpAddr,
         let r = health(&shared, !rest.is_empty(), from_this_computer(request.headers(), caller.peer)).await;
         return to_http(r, origin, &asked, path);
     }
-    let mut seen = Seen::default();
+    let mut seen = Seen {
+        #[cfg(feature = "stats")]
+        trace: shared.history.as_ref().and_then(crate::history::Trace::start),
+        ..Default::default()
+    };
     let result = route(&shared, request, &caller, &mut seen, &place).await;
     let (response, error) = match result {
         Ok(r) => (r, String::new()),
@@ -878,7 +909,7 @@ async fn answer(shared: Arc<Shared>, request: Request<Incoming>, remote: IpAddr,
         path,
         status: i64::from(response.status),
         elapsed_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
-        user: seen.user,
+        user: std::mem::take(&mut seen.user),
         remote: caller.ip.to_string(),
         error,
         id: caller.id.to_string(),
@@ -900,18 +931,31 @@ async fn answer(shared: Arc<Shared>, request: Request<Incoming>, remote: IpAddr,
         out.headers_mut().insert(REQUEST_ID, id);
     }
     log.status = i64::from(out.status().as_u16());
-    if let Some(metrics) = &shared.metrics {
+    #[cfg(feature = "stats")]
+    let mut route_name: Option<Arc<str>> = None;
+    if let Some(metrics) = shared.metrics.as_ref().filter(|_| !seen.stats) {
         // O que não é de rota nenhuma soma num lugar só: quem varre a API não cria mil nomes.
-        let counters = seen.counters.unwrap_or_else(|| metrics.route("-"));
+        let counters = seen.counters.take().unwrap_or_else(|| metrics.route("-"));
+        let counted = seen.counted(Some(counters.clone()));
         match out.body_mut() {
-            Either::Left(memory) => drop(counters.bytes_out.fetch_add(hyper::body::Body::size_hint(memory).exact().unwrap_or(0), Ordering::Relaxed)),
-            Either::Right(Either::Left(file)) => file.counted = Some(counters.clone()),
+            Either::Left(memory) => counted.sent(hyper::body::Body::size_hint(memory).exact().unwrap_or(0)),
+            Either::Right(Either::Left(file)) => file.counted = counted,
             // Cada mensagem já conta.
             Either::Right(Either::Right(_)) => {}
         }
-        seen.attending.unwrap_or_else(|| counters.start()).done(out.status().as_u16(), u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX));
+        #[cfg(feature = "stats")]
+        {
+            route_name = Some(counters.name.clone());
+        }
+        seen.attending.take().unwrap_or_else(|| counters.start()).done(out.status().as_u16(), u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX));
     }
-    record(&shared, log);
+    #[cfg(feature = "stats")]
+    if let (Some(trace), Some(name)) = (seen.trace.take(), route_name) {
+        trace.answered(name, &log.method, &log.path, caller.ip, &log.user, out.status().as_u16());
+    }
+    if !seen.stats || log.status >= 400 {
+        record(&shared, log);
+    }
     out
 }
 
@@ -948,6 +992,21 @@ struct Seen {
     user: String,
     counters: Option<Arc<Counters>>,
     attending: Option<Attending>,
+    #[cfg(feature = "stats")]
+    trace: Option<Arc<crate::history::Trace>>,
+    /// É da página das estatísticas, que se relê sozinha: não muda os números que mostra.
+    stats: bool,
+}
+
+impl Seen {
+    /// Onde somar os bytes deste pedido.
+    fn counted(&self, counters: Option<Arc<Counters>>) -> Counted {
+        Counted {
+            counters,
+            #[cfg(feature = "stats")]
+            trace: self.trace.clone(),
+        }
+    }
 }
 
 /// O pedido conferido, pronto para o código do app.
@@ -1069,8 +1128,15 @@ async fn prepare(shared: &Arc<Shared>, request: Request<Incoming>, caller: &Call
         return metrics_page(shared, &head.headers, caller.peer).map(Ready::Answer);
     }
     if head.method == Method::GET
-        && let Some(r) = table.docs.as_ref().and_then(|d| d.answer(&path, &head.headers, caller.peer))
+        && let Some(r) = table.docs.as_ref().and_then(|d| d.answer(&head.uri, &head.headers, caller.peer, gzip))
     {
+        return Ok(Ready::Answer(if gzip { cache::pack(r) } else { r }));
+    }
+    if head.method == Method::GET
+        && let Some(page) = table.stats.as_ref().filter(|p| p.has(&path))
+        && let Some(r) = stats_page(shared, page, &head, caller.peer, gzip).await?
+    {
+        seen.stats = true;
         return Ok(Ready::Answer(if gzip { cache::pack(r) } else { r }));
     }
     if let Some(site) = site {
@@ -1182,7 +1248,7 @@ async fn prepare(shared: &Arc<Shared>, request: Request<Incoming>, caller: &Call
         let permit = shared.sockets.clone().try_acquire_owned().map_err(|_| ApiError { retry_after: Some(5), ..ApiError::unavailable("o max_sockets foi atingido") })?;
         // Uma conexão não vale mais que o token que a abriu; a de uma sessão vale enquanto ela durar.
         let expires = if ctx.user.is_some() && ctx.session.is_none() { ctx.header("authorization").and_then(|a| a.split_once(' ')).and_then(|(_, token)| crate::token::expiry(token.trim())) } else { None };
-        let opened = Opened::new(&ctx, expires, config.sockets_per_user, permit, entry.counters.clone())?;
+        let opened = Opened::new(&ctx, expires, config.sockets_per_user, permit, seen.counted(entry.counters.clone()))?;
         let upgrade = match accepted {
             Some(headers) => Some((head.extensions.remove::<hyper::upgrade::OnUpgrade>().ok_or_else(|| ApiError::internal("a conexão não aceita virar um WebSocket"))?, headers)),
             None => None,
@@ -1191,7 +1257,7 @@ async fn prepare(shared: &Arc<Shared>, request: Request<Incoming>, caller: &Call
     }
     let mut form = None;
     if entry.stream_body {
-        let reader = IncomingReader { body, handle: tokio::runtime::Handle::current(), chunk: Bytes::new(), limit, received: 0, idle: config.timeout, counted: entry.counters.clone() };
+        let reader = IncomingReader { body, handle: tokio::runtime::Handle::current(), chunk: Bytes::new(), limit, received: 0, idle: config.timeout, counted: seen.counted(entry.counters.clone()) };
         ctx.incoming = Some(Arc::new(Mutex::new(Some(Box::new(reader)))));
     } else {
         let bytes = match Limited::new(body, usize::try_from(limit).unwrap_or(usize::MAX)).collect().await {
@@ -1199,9 +1265,7 @@ async fn prepare(shared: &Arc<Shared>, request: Request<Incoming>, caller: &Call
             Err(e) if e.is::<http_body_util::LengthLimitError>() => return Err(too_big()),
             Err(_) => return Err(ApiError::bad_request(t("Não consegui ler o corpo do pedido"))),
         };
-        if let Some(c) = &entry.counters {
-            c.bytes_in.fetch_add(bytes.len() as u64, Ordering::Relaxed);
-        }
+        seen.counted(entry.counters.clone()).received(bytes.len() as u64);
         if entry.params.iter().any(|p| p.kind.is_file()) {
             // Um corpo grande leva tempo para separar: fora das threads da rede. Os arquivos ficam só
             // nos campos, e não também no `ctx.body()`.
@@ -1327,14 +1391,61 @@ fn lock_key(entry: &Entry, request: &ApiRequest, ctx: &ApiContext) -> Option<Str
     Some(code(&parts.iter().map(|p| p.as_bytes()).collect::<Vec<_>>()))
 }
 
-/// As métricas para o Prometheus: com o token ou, sem um configurado, só para este computador.
-fn metrics_page(shared: &Shared, headers: &HeaderMap, peer: IpAddr) -> Result<ApiResponse, ApiError> {
-    let allowed = match &shared.config.metrics_token {
+/// Quem pode ver as métricas: quem tem o token ou, sem um configurado, só este computador.
+fn sees_metrics(shared: &Shared, headers: &HeaderMap, peer: IpAddr) -> bool {
+    match &shared.config.metrics_token {
         // As duas marcas, e não os textos: o tempo da comparação não conta nada do token.
         Some(token) => headers.get("authorization").and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")).is_some_and(|t| code(&[t.trim().as_bytes()]) == code(&[token.as_bytes()])),
         None => from_this_computer(headers, peer),
+    }
+}
+
+/// Um arquivo da página das estatísticas (`None`: não existe) ou os números dela.
+async fn stats_page(shared: &Arc<Shared>, page: &Page, head: &hyper::http::request::Parts, peer: IpAddr, gzip: bool) -> Result<Option<ApiResponse>, ApiError> {
+    let path = head.uri.path();
+    let number = match page.rest(path) {
+        Some(rest @ ("/data.json" | "/history.json" | "/calls.json")) => rest,
+        _ => {
+            // A página não tem número nenhum: com um token, ela mesma o pede. Sem ele, para quem está
+            // fora ela não existe.
+            let open = shared.config.metrics_token.is_some() || from_this_computer(&head.headers, peer);
+            return Ok(if open { page.answer(path, head.uri.query(), gzip) } else { None });
+        }
     };
-    if !allowed {
+    if !sees_metrics(shared, &head.headers, peer) {
+        return Err(ApiError::unauthorized());
+    }
+    let json = |value: &Value| Ok(Some(ApiResponse::json(value).with_header("cache-control", "no-store")));
+    if number == "/data.json" {
+        let mut data = shared.metrics.as_ref().map(|m| m.stats(shared.databases.pools())).unwrap_or_default();
+        data["title"] = shared.config.title.as_str().into();
+        // Por quantos dias os números ficam guardados (0: só os de agora) e se há a lista das chamadas.
+        (data["days"], data["calls"]) = (0.into(), false.into());
+        #[cfg(feature = "stats")]
+        if let Some(h) = &shared.history {
+            (data["days"], data["calls"]) = (h.days.into(), (h.keep > 0).into());
+        }
+        return json(&data);
+    }
+    #[cfg(feature = "stats")]
+    if let Some(history) = shared.history.clone() {
+        let query = |name: &str| head.uri.query().unwrap_or_default().split('&').filter_map(|p| p.split_once('=')).find(|(n, _)| *n == name).map(|(_, v)| decode(v, true).unwrap_or_default());
+        let failed = |e: aylis_db::DbError| ApiError::internal(format!("as estatísticas: {e}"));
+        if number == "/history.json" {
+            let (minutes, step) = (query("minutes").unwrap_or("60".into()), query("step").unwrap_or("60".into()));
+            let period = history.period(&minutes, &step).ok_or_else(|| ApiError::invalid("minutes", t("valor inválido")))?;
+            return json(&run(&shared.workers, move || history.read(period, crate::metrics::now_ms() / 1000).map_err(failed)).await?);
+        }
+        let route = query("route").unwrap_or_default();
+        let before = query("before").map(|b| b.parse::<i64>()).transpose().map_err(|_| ApiError::invalid("before", t("precisa ser um número inteiro")))?;
+        return json(&run(&shared.workers, move || history.calls(&route, before).map_err(failed)).await?);
+    }
+    Err(ApiError::not_found(""))
+}
+
+/// As métricas para o Prometheus.
+fn metrics_page(shared: &Shared, headers: &HeaderMap, peer: IpAddr) -> Result<ApiResponse, ApiError> {
+    if !sees_metrics(shared, headers, peer) {
         return Err(ApiError::unauthorized());
     }
     let mut text = shared.metrics.as_ref().map(|m| m.prometheus()).unwrap_or_default();

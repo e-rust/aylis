@@ -179,6 +179,8 @@ pub struct Ui {
     scroll_options: crate::ScrollOptions,
     /// O zoom do app inteiro (1 = normal); cada form ainda multiplica pelo `zoom` dele.
     zoom: f32,
+    /// Até quanto o zoom de um form vai ([`Ui::set_form_zoom_limit`]).
+    form_zoom_limits: HashMap<ComponentId, f32>,
     /// O zoom mudou: a plataforma refaz o tamanho dos forms e repinta.
     zoom_changed: bool,
     /// Ctrl + `+`/`-`/`0` e Ctrl + roda mudam o zoom do app.
@@ -463,6 +465,7 @@ impl Ui {
             project_font: String::new(),
             scroll_options: crate::ScrollOptions::default(),
             zoom: 1.0,
+            form_zoom_limits: HashMap::new(),
             zoom_changed: false,
             zoom_keys: false,
             zoom_limits: (0.25, 5.0),
@@ -2011,7 +2014,18 @@ impl Ui {
             Ok(PropValue::Int(z)) if z > 0 => z as f32,
             _ => 1.0,
         };
-        (self.zoom * own).clamp(0.25, 5.0)
+        let zoom = (self.zoom * own).clamp(0.25, 5.0);
+        self.form_zoom_limits.get(&form).map_or(zoom, |limit| zoom.min(*limit))
+    }
+
+    /// Até quanto o zoom do form `form` vai (`None`: sem limite). A plataforma põe ao abrir um
+    /// diálogo que, com o zoom do app, ficaria maior que a tela: ele abre menos ampliado, com os
+    /// botões à vista.
+    pub fn set_form_zoom_limit(&mut self, form: ComponentId, limit: Option<f32>) {
+        match limit {
+            Some(limit) => self.form_zoom_limits.insert(form, limit.clamp(0.25, 5.0)),
+            None => self.form_zoom_limits.remove(&form),
+        };
     }
 
     /// O limite próprio do form `form` para reaproveitar os bitmaps dos quadros de vídeo (a

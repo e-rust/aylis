@@ -1,0 +1,57 @@
+[package]
+name = "api_stats"
+version = "1.0.0"
+edition = "2024"
+publish = false
+
+# lib: o aplicativo (forms, handlers, entradas do Android e da web).
+# bin: o executável do desktop (e do iOS).
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "api_stats"
+path = "src/main.rs"
+
+# De onde vem o aylis: a chave `sdk` do projeto (o crates.io, ou uma pasta). As features
+# (dados, mídia...) são as que os forms usam; a IDE atualiza a lista a cada "Gerar código".
+[dependencies]
+aylis = { path = "../../../../../crates/aylis", default-features = false, features = ["data", "dbcontrols", "http", "ui"] }
+
+[features]
+# Ligada pela IDE ao executar: o canal cifrado com a IDE (inspetor, hot reload,
+# rastro). Fica fora do app publicado.
+dev = ["aylis/dev"]
+
+# O endereço da página no navegador (`src/browser.rs`).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-sys = { version = "0.3", features = ["Document", "Location", "Window"] }
+
+# Embute forms, temas e assets no executável (e o ícone no .exe do Windows).
+[build-dependencies]
+aylis-build = { path = "../../../../../crates/aylis-build" }
+
+# aylis:render: o renderizador de cada plataforma (Projeto → Opções; a IDE reescreve este bloco)
+# Windows: Direct2D
+[target.'cfg(windows)'.dependencies]
+aylis = { path = "../../../../../crates/aylis", default-features = false, features = ["d2d"] }
+
+# Linux: Automático (Skia GPU, senão CPU)
+[target.'cfg(target_os = "linux")'.dependencies]
+aylis = { path = "../../../../../crates/aylis", default-features = false, features = ["skia-gpu", "skia-cpu"] }
+
+# macOS: Automático (Skia GPU, senão CPU)
+[target.'cfg(target_os = "macos")'.dependencies]
+aylis = { path = "../../../../../crates/aylis", default-features = false, features = ["skia-gpu", "skia-cpu"] }
+
+# Android: Automático (Skia GPU, senão CPU)
+[target.'cfg(target_os = "android")'.dependencies]
+aylis = { path = "../../../../../crates/aylis", default-features = false, features = ["skia-gpu", "skia-cpu"] }
+
+# iOS: Automático (Skia GPU, senão CPU)
+[target.'cfg(target_os = "ios")'.dependencies]
+aylis = { path = "../../../../../crates/aylis", default-features = false, features = ["skia-metal", "skia-cpu"] }
+
+# aylis:render-end
+# Fora do workspace da pasta acima: o projeto compila sozinho.
+[workspace]

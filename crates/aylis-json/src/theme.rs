@@ -538,6 +538,8 @@ fn style_props(obj: &Map<String, Value>, allow_states: bool) -> Result<StyleProp
             "line_height" => p.line_height = Some(v.as_f64().ok_or("\"line_height\" deve ser número (1.5 = uma vez e meia a fonte)")? as f32),
             "font_size" => p.font_size = Some(v.as_f64().ok_or("\"font_size\" deve ser número")? as f32),
             "italic" => p.italic = Some(v.as_bool().ok_or("\"italic\" deve ser true/false")?),
+            "underline" => p.underline = Some(v.as_bool().ok_or("\"underline\" deve ser true/false")?),
+            "strikeout" => p.strikeout = Some(v.as_bool().ok_or("\"strikeout\" deve ser true/false")?),
             "font_weight" => {
                 p.font_weight = Some(weight(v.as_str().ok_or("\"font_weight\" deve ser texto")?)?);
             }
@@ -545,7 +547,7 @@ fn style_props(obj: &Map<String, Value>, allow_states: bool) -> Result<StyleProp
             other => {
                 return Err(format!(
                     "chave desconhecida '{other}' (use fill, text, border, border_color, border_width, border_sides, \
-                     border_style, radius, padding, font, font_weight, font_size, italic, line_height, opacity, transition, shadow, \
+                     border_style, radius, padding, font, font_weight, font_size, italic, underline, strikeout, line_height, opacity, transition, shadow, \
                      material, text_case, letter_spacing, gap, icon_size, icon_color, icon_gap, width, item_height, separator_height, thumb, scroll_bar{})",
                     if allow_states { " e os estados hover, pressed, focused, checked, disabled" } else { "" }
                 ));
@@ -698,6 +700,12 @@ fn props_value(p: &StyleProps) -> Map<String, Value> {
     }
     if let Some(i) = p.italic {
         map.insert("italic".into(), Value::Bool(i));
+    }
+    if let Some(on) = p.underline {
+        map.insert("underline".into(), Value::Bool(on));
+    }
+    if let Some(on) = p.strikeout {
+        map.insert("strikeout".into(), Value::Bool(on));
     }
     map
 }

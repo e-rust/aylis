@@ -834,7 +834,7 @@ impl Ui {
     /// enquanto o alvo está fora da parte visível. Chame depois de pôr a posição dele.
     pub fn follow(&mut self, id: ComponentId, target: ComponentId) {
         if let Some(cb) = self.cb_mut(id) {
-            cb.follow = Some(crate::component::Follow { target, at: None, hidden: false });
+            cb.follow = Some(crate::component::Follow { target, origin: None, hidden: false });
         }
         // Só o layout do form dele (antes, o de todos, e todas as janelas pediam quadro).
         self.invalidate_form(id);
@@ -872,8 +872,9 @@ impl Ui {
             let Some(follow) = self.cb(child).and_then(|cb| cb.follow) else { continue };
             let target = follow.target;
             let Some(t) = self.absolute_rect(target) else { continue };
-            // A distância é a da posição pedida ao abrir (o alvo ainda onde estava).
-            let at = follow.at.unwrap_or_else(|| self.cb(child).map_or(PointF::ZERO, |cb| PointF::new(cb.left() - t.x, cb.top() - t.y)));
+            // A distância é a da posição pedida até onde o alvo estava ao abrir.
+            let origin = follow.origin.unwrap_or(PointF::new(t.x, t.y));
+            let at = self.cb(child).map_or(PointF::ZERO, |cb| PointF::new(cb.left() - origin.x, cb.top() - origin.y));
             let shown = self.shown_rect(target).is_some();
             if let Some(cb) = self.cb_mut(child) {
                 let size = cb.bounds.size();
@@ -888,7 +889,7 @@ impl Ui {
                     cb.set_visible(true);
                     hidden = false;
                 }
-                cb.follow = Some(crate::component::Follow { target, at: Some(at), hidden });
+                cb.follow = Some(crate::component::Follow { target, origin: Some(origin), hidden });
             }
         }
         // O dono escondido ou desligado por um caminho que não passa pelo `set_prop` (uma aba

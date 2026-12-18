@@ -18,12 +18,14 @@ pub enum ApiParamKind {
     Date,
     List,
     Object,
+    File,
+    Files,
 }
 
 impl aylis::prelude::PropEnum for ApiParamKind {
-    const NAMES: &'static [&'static str] = &["text", "integer", "number", "boolean", "date", "list", "object"];
+    const NAMES: &'static [&'static str] = &["text", "integer", "number", "boolean", "date", "list", "object", "file", "files"];
     fn from_index(index: usize) -> Option<Self> {
-        [Self::Text, Self::Integer, Self::Number, Self::Boolean, Self::Date, Self::List, Self::Object].get(index).copied()
+        [Self::Text, Self::Integer, Self::Number, Self::Boolean, Self::Date, Self::List, Self::Object, Self::File, Self::Files].get(index).copied()
     }
     fn index(self) -> usize {
         self as usize

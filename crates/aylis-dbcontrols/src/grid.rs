@@ -1963,7 +1963,9 @@ impl Component for DataGrid {
             }
             return;
         }
-        if event.click_count == 2 {
+        // Somente leitura, o duplo clique que o app usa (abrir o registro) é só dele: o editor ficaria
+        // aberto por trás, e receberia o próximo clique. Para copiar o texto da célula, o F2.
+        if event.click_count == 2 && !(self.read_only && ctx.ui.has_handler(ctx.id, "on_dbl_click")) {
             self.start_editor(ctx, None);
         }
     }

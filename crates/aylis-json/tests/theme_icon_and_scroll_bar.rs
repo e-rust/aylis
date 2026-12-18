@@ -65,3 +65,14 @@ fn the_menu_sizes_are_read_and_saved_back() {
     assert_eq!(Theme::light().menu_metrics(), aylis_core::MenuMetrics::default(), "sem os tokens: os de cada menu");
     assert!(aylis_json::load_theme(r#"{ "styles": { "PopupMenu": { "item_height": "alto" } } }"#).is_err(), "a altura é número");
 }
+
+/// O sublinhado e o tachado num estilo do tema: lidos, resolvidos com os estados e gravados.
+#[test]
+fn underline_and_strikeout_come_from_the_theme() {
+    let theme = aylis_json::load_theme(r##"{ "styles": { "Label": { "underline": true, "hover": { "underline": false, "strikeout": true } } } }"##).unwrap();
+    let font = |hovered| theme.resolve(&["Label"], "", ControlState { hover: hovered, ..Default::default() }).font;
+    assert!(font(false).underline && !font(false).strikeout);
+    assert!(!font(true).underline && font(true).strikeout);
+    let again = aylis_json::load_theme(&aylis_json::save_theme(&theme)).unwrap();
+    assert_eq!(again.styles.get("Label"), theme.styles.get("Label"));
+}

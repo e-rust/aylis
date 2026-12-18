@@ -6,7 +6,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use aylis_api::model::{self, Module, Problem, Provider, Route, ServerInfo, Site};
+use aylis_api::model::{self, ApiPage, Module, Problem, Provider, Route, ServerInfo, Site};
 use aylis_api::{API_PARAM_RECORD, API_REPLY_RECORD, ApiAccess, ApiBusy, ApiCacheBy, ApiDocs, ApiFilesSource, ApiMethod, ApiParam, ApiRateBy, ApiRepeat, ApiRouteKind, ParamPlace};
 use aylis_controls::{Button, CheckBox, ComboBox, Edit, Label, Layout, Memo, ScrollBox};
 use aylis_core::{Align, ComponentId, ModalResult, PropEnum, Ui};
@@ -19,6 +19,9 @@ use crate::state::Shared;
 #[path = "apitables.rs"]
 mod more;
 pub use more::{import, save_table, save_task};
+#[path = "apistats.rs"]
+mod stats;
+pub use stats::save_stats;
 
 use crate::widgets::{bar, clear, framed_list, label, muted, row, section, set_row_selected, tool};
 
@@ -283,6 +286,7 @@ pub fn save_docs(state: &Shared, server: &ServerInfo) -> Result<(), String> {
             ("description", json!(server.description)),
             ("docs", json!(server.docs.name())),
             ("docs_path", json!(server.docs_path)),
+            ("docs_page", json!(server.docs_page)),
         ];
         set_all(doc, id, &values)?;
         doc.select(Some(id));
@@ -358,11 +362,10 @@ pub(crate) fn only_close(ui: &mut Ui, d: &Dialog) {
 }
 
 pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
-    let language = state.borrow().project.as_ref().map(|p| p.language);
-    let Some(language) = language else {
+    if state.borrow().project.is_none() {
         state.borrow_mut().status = "Abra um projeto primeiro".into();
         return;
-    };
+    }
     let d = new_dialog(ui, "Rotas da API", 1070.0, 680.0);
     only_close(ui, &d);
     let head = label(ui, d.body, "", Align::Top, 24.0);
@@ -376,6 +379,7 @@ pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
     let new_site = tool(ui, tools, "+ Site", 76.0, "");
     let import_it = tool(ui, tools, "Importar OpenAPI…", 150.0, "flat");
     let docs = tool(ui, tools, "Documentação…", 130.0, "flat");
+    let stats = tool(ui, tools, "Estatísticas…", 110.0, "flat");
     let cors = tool(ui, tools, "CORS…", 70.0, "flat");
     let tools = bar(ui, d.body, Align::Top, 34.0);
     ui.control_mut(tools).unwrap().set_margins([0.0, 4.0, 0.0, 0.0]);
@@ -642,6 +646,23 @@ pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
             };
             match server {
                 Some(server) => cors_dialog(ui, &state, server, Rc::new({
+                    let reload = reload.clone();
+                    move |ui: &mut Ui| reload(ui, selected.clone())
+                })),
+                None => fail(ui, "o projeto não tem um ApiServer: ponha um no DataModule principal"),
+            }
+        });
+    }
+    {
+        let (view, state, reload) = (view.clone(), state.clone(), reload.clone());
+        ui.on_click(stats, move |ui, _| {
+            fail(ui, "");
+            let (server, selected) = {
+                let v = view.borrow();
+                (v.routes.server.clone(), v.selected.clone())
+            };
+            match server {
+                Some(server) => stats::stats_dialog(ui, &state, server, Rc::new({
                     let reload = reload.clone();
                     move |ui: &mut Ui| reload(ui, selected.clone())
                 })),
@@ -1346,7 +1367,7 @@ fn route_docs_dialog(ui: &mut Ui, route: Route, done: Done) {
 /// A apresentação da API, quem vê a página no ar, e ver ou exportar a documentação.
 fn docs_dialog(ui: &mut Ui, state: &Shared, server: ServerInfo, saved: Redraw) {
     const WHO: [&str; 3] = ["Só este computador", "Quem alcança a API", "Ninguém"];
-    let d = new_dialog(ui, "Documentação da API", 640.0, 480.0);
+    let d = new_dialog(ui, "Documentação da API", 640.0, 522.0);
     let error = d.error;
     let line = field(ui, d.body, "Título");
     let title = edit(ui, line, &server.title);
@@ -1360,6 +1381,7 @@ fn docs_dialog(ui: &mut Ui, state: &Shared, server: ServerInfo, saved: Redraw) {
     let line = field(ui, d.body, "Caminho");
     let path = edit(ui, line, &server.docs_path);
     let _ = ui.set_prop(path, "placeholder", "/docs");
+    let page = stats::page_line(ui, d.body, state, &server, ApiPage::Docs, d.error);
     let hint = label(ui, d.body, "", Align::Top, 24.0);
     muted(ui, hint);
     let show: Redraw = {
@@ -1385,6 +1407,7 @@ fn docs_dialog(ui: &mut Ui, state: &Shared, server: ServerInfo, saved: Redraw) {
         description: memo_text(ui, description),
         docs: ApiDocs::from_index(index_of(ui, who)).unwrap_or_default(),
         docs_path: text_of(ui, path),
+        docs_page: stats::page_chosen(ui, page, &server, ApiPage::Docs),
         ..server.clone()
     });
     let tools = bar(ui, d.body, Align::Top, 34.0);

@@ -948,7 +948,7 @@ fn create(ui: &mut Ui, host: Option<ComponentId>) -> ComponentId {
             bottom_list,
             problems,
             server,
-            font_size: 0.0,
+            font_size: crate::actions::code_font_size(),
             minimap: true,
             color_theme: crate::actions::config_text("code_theme"),
             breadcrumb,
@@ -1782,15 +1782,28 @@ fn toggle_minimap(ui: &mut Ui) {
     set_status(ui, if on { "Minimapa ligado" } else { "Minimapa desligado" });
 }
 
-/// Ctrl+= e Ctrl+-: o tamanho da fonte de todos os editores (0: o padrão).
+/// Ctrl+= e Ctrl+-: um passo no tamanho da fonte de todos os editores (0: o padrão).
 fn zoom(ui: &mut Ui, step: f32) {
-    let Some((size, memos)) = with_editor(ui, |ed| {
-        let base = if ed.font_size > 0.0 { ed.font_size } else { 14.0 };
-        ed.font_size = if step == 0.0 { 0.0 } else { (base + step).clamp(8.0, 40.0) };
-        (ed.font_size, ed.tabs.iter().map(|t| t.memo).collect::<Vec<_>>())
-    }) else {
-        return;
-    };
+    let now = crate::actions::code_font_size();
+    let base = if now > 0.0 { now } else { 14.0 };
+    let sizes = crate::actions::CODE_FONT_SIZES;
+    let size = if step == 0.0 { 0.0 } else { (base + step).clamp(*sizes.start() as f32, *sizes.end() as f32) };
+    set_font_size(ui, size);
+}
+
+/// O tamanho da fonte do código (0: o padrão) em todos os editores de todas as janelas, guardado
+/// para a próxima vez.
+pub fn set_font_size(ui: &mut Ui, size: f32) {
+    crate::actions::update_config(crate::actions::CODE_FONT_OPTION, if size > 0.0 { serde_json::Value::from(f64::from(size)) } else { serde_json::Value::Null });
+    let memos: Vec<ComponentId> = EDITORS.with(|e| {
+        e.borrow_mut()
+            .iter_mut()
+            .flat_map(|ed| {
+                ed.font_size = size;
+                ed.tabs.iter().map(|t| t.memo).collect::<Vec<_>>()
+            })
+            .collect()
+    });
     for memo in memos {
         let value = if size > 0.0 { aylis_core::PropValue::Float(f64::from(size)) } else { aylis_core::PropValue::Null };
         let _ = ui.set_prop(memo, "font_size", value);

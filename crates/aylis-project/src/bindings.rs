@@ -1260,7 +1260,8 @@ fn generator(language: Language, m: &Model) -> Out {
 /// 45: `Markdown.visited_links` e `WebView.scripts` (12/12).
 /// 46: o `BackgroundService.kind` como `ServiceTypes`, o `PictureInPicture`, o `SystemCall` e
 /// a `NotifyAction` de conversa (14/12).
-const GENERATOR_VERSION: u32 = 51;
+/// 52: as páginas prontas da API (`api-docs`, `api-stats`) só quando o `ApiServer` as mostra (17/12).
+const GENERATOR_VERSION: u32 = 52;
 
 /// Entre os pedaços de um arquivo (os laços do gerador), nos arquivos das linguagens que juntam.
 const SEP: &str = "\u{1e}\n";

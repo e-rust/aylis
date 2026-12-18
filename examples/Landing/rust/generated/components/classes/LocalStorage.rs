@@ -46,4 +46,12 @@ impl LocalStorage {
     pub fn clear(self, ui: &mut Ui) -> Result<(), String> {
         handles::try_call(ui, self.id, "clear", &[]).map(|_| ())
     }
+    pub fn data_dir(self, ui: &mut Ui) -> Result<String, String> {
+        let v = handles::try_call(ui, self.id, "data_dir", &[])?;
+        Ok(handles::text(ui, Some(v)))
+    }
+    pub fn cache_dir(self, ui: &mut Ui) -> Result<String, String> {
+        let v = handles::try_call(ui, self.id, "cache_dir", &[])?;
+        Ok(handles::text(ui, Some(v)))
+    }
 }

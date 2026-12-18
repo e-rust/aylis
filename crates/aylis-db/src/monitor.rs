@@ -2,7 +2,7 @@
 //! quem o rodou (a rota da API). Os valores nunca entram: só o texto, com eles trocados por `?`.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -83,21 +83,43 @@ pub(crate) struct Monitor {
     all: Mutex<Counted>,
     /// O mesmo desde a última guarda.
     recent: Mutex<Counted>,
+    /// Quem mais acompanha, cada um com a sua conta.
+    watches: RwLock<Vec<Weak<Mutex<Counted>>>>,
     hook: RwLock<Option<Hook>>,
+}
+
+/// Os comandos que rodaram desde a última leitura, para quem guarda os números por conta própria
+/// ([`DbPool::watch`](crate::DbPool::watch)). Soltar para de contar.
+pub struct DbWatch(Arc<Mutex<Counted>>);
+
+impl DbWatch {
+    /// Os que rodaram desde a última vez.
+    pub fn take(&self) -> Vec<DbStatement> {
+        sorted(std::mem::take(&mut *self.0.lock().unwrap_or_else(|e| e.into_inner())).into_values().collect())
+    }
 }
 
 impl Monitor {
     pub fn new(database: &str, log: DbLog, slow: Duration) -> Self {
-        Self { database: database.to_string(), log, slow, all: Mutex::default(), recent: Mutex::default(), hook: RwLock::default() }
+        Self { database: database.to_string(), log, slow, all: Mutex::default(), recent: Mutex::default(), watches: RwLock::default(), hook: RwLock::default() }
     }
 
     pub fn set_hook(&self, hook: Hook) {
         *self.hook.write().unwrap_or_else(|e| e.into_inner()) = Some(hook);
     }
 
+    pub fn watch(&self) -> DbWatch {
+        let counted = Arc::default();
+        let mut watches = self.watches.write().unwrap_or_else(|e| e.into_inner());
+        watches.retain(|w| w.strong_count() > 0);
+        watches.push(Arc::downgrade(&counted));
+        DbWatch(counted)
+    }
+
     pub fn record(&self, source: &str, sql: &str, rows: u64, elapsed: Duration, error: Option<&str>) {
         let ms = elapsed.as_secs_f64() * 1000.0;
-        for counted in [&self.all, &self.recent] {
+        let watches: Vec<_> = self.watches.read().unwrap_or_else(|e| e.into_inner()).iter().filter_map(Weak::upgrade).collect();
+        for counted in [&self.all, &self.recent].into_iter().chain(watches.iter().map(|w| &**w)) {
             let mut map = counted.lock().unwrap_or_else(|e| e.into_inner());
             let mut key = (source.to_string(), sql.to_string());
             if map.len() >= STATEMENTS && !map.contains_key(&key) {
@@ -159,6 +181,8 @@ mod tests {
     #[test]
     fn the_numbers_of_each_one() {
         let m = Monitor::new("db", DbLog::Slow, Duration::from_millis(100));
+        let watch = m.watch();
+        drop(m.watch());
         let seen = Arc::new(Mutex::new(Vec::new()));
         let s = seen.clone();
         m.set_hook(Arc::new(move |l| s.lock().unwrap().push(l.clone())));
@@ -169,6 +193,7 @@ mod tests {
         assert_eq!((all.len(), all[0].source.as_str(), all[0].count, all[0].rows, all[0].max_ms), (2, "GET /a", 2, 5, 200.0));
         assert_eq!((all[1].errors, all[0].average_ms()), (1, 105.0));
         assert_eq!((m.since_last().len(), m.since_last().len(), m.statements().len()), (2, 0, 2));
+        assert_eq!((watch.take().len(), watch.take().len()), (2, 0), "cada um com a sua conta");
         let seen = seen.lock().unwrap();
         assert_eq!((seen.len(), seen[0].elapsed_ms, seen[1].error.as_str()), (2, 200, "falhou"), "o lento e o que falhou");
     }

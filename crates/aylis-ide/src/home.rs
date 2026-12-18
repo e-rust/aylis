@@ -134,7 +134,7 @@ pub fn sync(ui: &mut Ui, state: &Shared, ids: &Ids) {
     // "Design | Código" só onde há o editor de código (a lite do navegador não tem).
     let code_tab = crate::lite::can(crate::lite::Capability::Code);
     // As abas ficam em cima do designer e do código (forms e código juntos).
-    // Um Markdown com a visão formatada: ela no lugar do editor (o "Design" dele).
+    // Um Markdown ou um TOML com a visão formatada: ela no lugar do editor (o "Design" dele).
     let formatted = crate::mdview::sync(ui, code);
     let views = [(ids.surface, !show && !code), (ids.tabs, !show), (ids.code_host, code && !formatted), (ids.view_bar, !show && code_tab)];
     for (id, on) in views {
@@ -150,7 +150,7 @@ pub fn sync(ui: &mut Ui, state: &Shared, ids: &Ids) {
         }
     }
     // Um fonte sem form (um módulo do app): o Design não tem para onde ir, como o F12 (I05).
-    let design = !code || crate::mdview::active_markdown(ui).is_some() || crate::actions::active_code_has_form(ui, state);
+    let design = !code || crate::mdview::active_formattable(ui).is_some() || crate::actions::active_code_has_form(ui, state);
     if ui.control(ids.view_design).is_some_and(|c| c.enabled() != design) {
         ui.control_mut(ids.view_design).unwrap().set_enabled(design);
     }

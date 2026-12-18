@@ -7,6 +7,8 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
+# Os projetos das páginas prontas: no pacote vão só elas, já publicadas (`resources/pages`).
+exclude = ["pages"]
 
 [features]
 # O servidor de verdade (hyper e tokio). Sem ela, só os componentes e a conferência das rotas: o
@@ -14,13 +16,18 @@ rust-version.workspace = true
 server = ["dep:hyper", "dep:hyper-util", "dep:http-body-util", "dep:tokio", "dep:matchit", "dep:socket2", "dep:ring", "dep:base64", "dep:aylis-db", "dep:tokio-tungstenite", "dep:futures-util", "dep:flate2"]
 # Os provedores de login externos (`ApiOpenId`): buscar as chaves deles por HTTPS.
 openid = ["server", "dep:ureq"]
+# A página pronta da documentação, dentro do programa.
+docs = ["server"]
+# As estatísticas: o arquivo SQLite delas (`stats`) e a página pronta (`stats-page`).
+stats = ["server", "aylis-db/sqlite"]
+stats-page = ["stats"]
 # O HTTPS direto na API (`tls_cert`), com o HTTP/2.
 https = ["server", "dep:tokio-rustls", "hyper/http2", "hyper-util/http2", "hyper-util/server-auto"]
 
 [dependencies]
-aylis-core = { version = "0.26.0", path = "../aylis-core" }
+aylis-core = { version = "0.27.0", path = "../aylis-core" }
 # Sem os provedores: o programa liga os dos bancos que usa.
-aylis-db = { version = "0.26.0", path = "../aylis-db", optional = true }
+aylis-db = { version = "0.27.0", path = "../aylis-db", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

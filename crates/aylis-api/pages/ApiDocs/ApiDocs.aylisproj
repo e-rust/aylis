@@ -1,0 +1,38 @@
+{
+  "aylis_project": 1,
+  "name": "ApiDocs",
+  "language": "rust",
+  "main_form": "frmDocs",
+  "forms": [
+    {
+      "name": "frmDocs",
+      "file": "forms/docs.json",
+      "auto_create": true
+    },
+    {
+      "name": "fraField",
+      "file": "forms/field.json",
+      "auto_create": false
+    },
+    {
+      "name": "fraReply",
+      "file": "forms/reply.json",
+      "auto_create": false
+    }
+  ],
+  "locale": "pt-BR",
+  "render": {
+    "windows": "d2d",
+    "linux": "auto",
+    "macos": "auto",
+    "android": "auto",
+    "ios": "auto"
+  },
+  "locale_auto": true,
+  "features": [
+    "http"
+  ],
+  "publish": {
+    "app_name": "API"
+  }
+}

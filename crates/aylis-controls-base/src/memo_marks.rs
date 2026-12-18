@@ -6,7 +6,7 @@
 
 use aylis_core::{Brush, Canvas, EventArgs, EventCtx, Key, KeyEvent, RectF, TextAlign, TextStyle};
 
-use crate::{LineMark, Memo};
+use crate::{LineColor, LineMark, Memo};
 
 /// Um marcador: a linha (a partir de 0) e o número, se tiver.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -138,6 +138,15 @@ impl Memo {
         }
         let delta = new_end as isize - old_end as isize;
         let last = lines.saturating_sub(1);
+        // As cores de fundo: a linha editada fica com a dela, e a apagada perde.
+        if !self.line_colors.is_empty() {
+            let old = std::mem::take(&mut self.line_colors);
+            self.line_colors = old
+                .into_iter()
+                .filter(|&(l, _)| l >= old_end || l < new_end)
+                .map(|(l, color)| if l >= old_end { ((l as isize + delta).max(0) as usize, color) } else { (l, color) })
+                .collect();
+        }
         for m in &mut self.bookmarks {
             if m.line >= old_end {
                 m.line = (m.line as isize + delta).max(0) as usize;
@@ -203,14 +212,29 @@ impl Memo {
         }
     }
 
-    /// Há marcas que andam com as linhas (os marcadores, a cobertura ou as notas).
+    /// Há marcas que andam com as linhas (os marcadores, as cores, a cobertura ou as notas).
     pub(super) fn has_marks(&self) -> bool {
-        !self.bookmarks.is_empty() || self.has_line_marks()
+        !self.bookmarks.is_empty() || !self.line_colors.is_empty() || self.has_line_marks()
     }
 
     /// Há cobertura ou notas (que a linha editada perde, mesmo sem mudar o número de linhas).
     pub(super) fn has_line_marks(&self) -> bool {
         !self.line_marks.is_empty() || !self.line_notes.is_empty()
+    }
+
+    /// A cor de fundo das linhas (as que não estão na lista ficam sem cor; vazia tira todas).
+    /// Andam com as linhas como os marcadores: editar a linha não tira a cor, apagar tira.
+    pub fn set_line_colors(&mut self, colors: impl IntoIterator<Item = LineColor>) {
+        self.shift_bookmarks();
+        self.line_colors = colors.into_iter().filter(|c| c.line > 0 && !c.color.trim().is_empty()).map(|c| (c.line as usize - 1, c.color)).collect();
+        if self.marks_key.get() != self.text_key() {
+            self.sync_marks();
+        }
+    }
+
+    /// As cores de fundo das linhas, em ordem.
+    pub fn line_colors(&self) -> Vec<LineColor> {
+        self.line_colors.iter().map(|(&l, color)| LineColor { line: l as i64 + 1, color: color.clone() }).collect()
     }
 
     /// As marcas da calha (a cobertura), por linha a partir de 1, em ordem.
@@ -238,7 +262,7 @@ impl Memo {
     /// Antes de trocar a cobertura ou as notas: os marcadores se acertam com o texto de agora
     /// (as marcas novas já valem para ele).
     pub(super) fn before_line_marks(&mut self) {
-        if !self.bookmarks.is_empty() {
+        if !self.bookmarks.is_empty() || !self.line_colors.is_empty() {
             self.shift_bookmarks();
         }
     }

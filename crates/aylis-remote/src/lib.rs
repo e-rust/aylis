@@ -40,6 +40,8 @@
 //! | `highlight` | `target` | destaca o controle na tela por um instante |
 //! | `tr` | `text` | o texto traduzido para o idioma atual |
 //! | `set_language` | `language` (`en-US`) | troca o idioma: formatos, traduções e textos abertos |
+//! | `put_resource` | `path`, `base64` | guarda um arquivo na memória (`Ui::put_resource`): a imagem colada que o `Image` e o `Markdown` mostram pelo caminho |
+//! | `remove_resource` | `path` | tira da memória; devolve se estava lá |
 //! | `toast` | `text` | aviso rápido que some sozinho |
 //! | `message_dlg` | `text`, `kind` (`information`, `warning`, `error`, `confirmation`), `buttons` (`["yes", "no"]`), `icon`?, `icon_color`?, `handler`, `wait`? | caixa de mensagem; o handler recebe `on_modal_result`; com `wait: true`, a resposta é o botão (`"yes"`), quando a caixa fecha. `icon` (nome de ícone) e `icon_color` (token do tema ou `#cor`) trocam o ícone do tipo |
 //! | `prompt` | `title`, `label`, `value`?, `required`?, `icon`?, `icon_color`?, `handler`, `wait`? | a pergunta com um campo de texto (OK e Cancelar); o handler recebe `on_prompt_result` com o texto (ou `null` no Cancelar); com `wait: true`, a resposta é o texto ou `null`. `required` não deixa confirmar vazio |
@@ -807,6 +809,12 @@ pub fn execute(ui: &mut Ui, command: &Value) -> Result<Value, String> {
             aylis_project::i18n::set_language(ui, string(obj, "language")?);
             Ok(Value::Null)
         }
+        "put_resource" => {
+            let bytes = aylis_core::image::decode_base64(string(obj, "base64")?).ok_or("put_resource: \"base64\" não é base64")?;
+            ui.put_resource(string(obj, "path")?, bytes);
+            Ok(Value::Null)
+        }
+        "remove_resource" => Ok(Value::Bool(ui.remove_resource(string(obj, "path")?))),
         _ if WINDOW_COMMANDS.contains(&cmd) && (cfg!(not(feature = "ui")) || ui.extension::<Remote>().windowless) => {
             Err(format!("{cmd}: este programa não tem janela (console ou serviço); escreva no terminal ou num log"))
         }

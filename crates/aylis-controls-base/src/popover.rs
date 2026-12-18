@@ -31,6 +31,12 @@ impl PropEnum for PopoverPlacement {
 /// com os filhos, fica escondido até `popup(anchor)`, que o abre ao lado de `anchor`, por cima
 /// de tudo e sem sair do form. Fecha com o clique fora, o Escape ou `close()`, e avisa em
 /// `on_close`. A aparência é o estilo `Popover` do tema.
+///
+/// O `on_open` vem depois de ele achar o lugar e antes de aparecer: o handler pode mudar o
+/// `left`/`top` (e o tamanho), e ele acompanha a âncora com essa distância. As animações
+/// filhas com `trigger: open` rodam ao abrir e voltam ao fechar, e ele só some quando elas
+/// terminam. O clique na âncora não conta como fora: o botão que abre também fecha (no
+/// `on_click` dele, `close()` se `is_open`).
 pub struct Popover {
     pub base: Rectangle,
     /// De que lado do componente abre: `bottom` (em cima, se não couber), `top`, `right` ou
@@ -41,13 +47,15 @@ pub struct Popover {
     anchor: Option<ComponentId>,
     /// Aberto pelo `popup_hover` (sem o foco).
     hover: bool,
+    /// Fechando: as animações `open` voltando; o timer que o esconde quando elas terminam.
+    close_timer: Option<u64>,
 }
 
 impl Default for Popover {
     fn default() -> Self {
         let mut base = Rectangle::new(260.0, 160.0);
         base.base.set_visible(false).set_can_focus(true).set_tab_stop(false);
-        Self { base, placement: PopoverPlacement::Bottom, gap: 6.0, anchor: None, hover: false }
+        Self { base, placement: PopoverPlacement::Bottom, gap: 6.0, anchor: None, hover: false, close_timer: None }
     }
 }
 
@@ -87,8 +95,10 @@ impl Popover {
             p.anchor = None;
             p.hover = false;
         }
+        Self::opened(ui, id);
         ui.show_popup(id, None, aylis_core::PopupOptions::default().focus_out(true));
         ui.set_focus(id);
+        ui.play_open_animations(id, true);
         ui.invalidate();
         Ok(())
     }
@@ -136,6 +146,7 @@ impl Popover {
             p.anchor = Some(anchor);
             p.hover = !focus;
         }
+        Self::opened(ui, id);
         ui.follow(id, anchor);
         // Fecha com o clique fora, o Esc e a âncora escondida ou liberada; aberto com o foco,
         // também quando o foco sai dele (o Tab do último campo; a decisão D5 de 12/2026). O de
@@ -144,15 +155,47 @@ impl Popover {
         if focus {
             ui.set_focus(id);
         }
+        ui.play_open_animations(id, true);
         ui.invalidate();
         Ok(())
     }
 
-    /// Fecha (esconde) e avisa em `on_close`; o foco que estava nele volta para quem o tinha.
-    pub fn close(ui: &mut Ui, id: ComponentId) {
-        if ui.is_popup_open(id) {
-            ui.close_popup(id);
+    /// Já no lugar e visível: a saída que estava em andamento para (abriu de novo no meio
+    /// dela) e o `on_open` decide o lugar final.
+    fn opened(ui: &mut Ui, id: ComponentId) {
+        if let Some(timer) = ui.get_mut::<Popover>(id).and_then(|p| p.close_timer.take()) {
+            ui.clear_timeout(timer);
+        }
+        ui.fire(id, "on_open", &EventArgs::None);
+    }
+
+    /// Tem animação filha com `trigger: open`.
+    fn animates_open(ui: &Ui, id: ComponentId) -> bool {
+        ui.children(id).iter().any(|&c| ui.get::<aylis_core::PropertyAnimation>(c).is_some_and(|a| a.enabled && a.trigger == aylis_core::Trigger::Open))
+    }
+
+    /// Começa a fechar: as animações `open` voltam e ele some quando terminam (sem nenhuma, na
+    /// hora).
+    fn begin_close(ui: &mut Ui, id: ComponentId) {
+        let Some(p) = ui.get::<Popover>(id) else { return };
+        if p.close_timer.is_some() || !ui.control(id).is_some_and(|cb| cb.visible()) {
             return;
+        }
+        let ms = ui.play_open_animations(id, false);
+        if ms <= 0.0 {
+            Self::finish_close(ui, id);
+            return;
+        }
+        let timer = ui.set_timeout(ms.ceil() as u64, move |ui| Self::finish_close(ui, id));
+        if let Some(p) = ui.get_mut::<Popover>(id) {
+            p.close_timer = Some(timer);
+        }
+    }
+
+    /// Some e avisa em `on_close`.
+    fn finish_close(ui: &mut Ui, id: ComponentId) {
+        if let Some(p) = ui.get_mut::<Popover>(id) {
+            p.close_timer = None;
         }
         let open = ui.control(id).is_some_and(|cb| cb.visible());
         if let Some(cb) = ui.control_mut(id) {
@@ -166,10 +209,25 @@ impl Popover {
         ui.invalidate();
     }
 
+    /// Fecha (esconde) e avisa em `on_close`; o foco que estava nele volta para quem o tinha.
+    pub fn close(ui: &mut Ui, id: ComponentId) {
+        if ui.is_popup_open(id) {
+            ui.close_popup(id);
+            return;
+        }
+        Self::begin_close(ui, id);
+    }
+
     /// Esconde por dentro (o componente em uso: o clique fora, o Escape, o `close()`).
     fn hide(&mut self, ctx: &mut EventCtx<'_>) {
         ctx.ui.forget_popup(ctx.id);
         self.base.base.unfollow();
+        if self.base.base.visible() && self.close_timer.is_none() && Self::animates_open(ctx.ui, ctx.id) {
+            // A saída animada mexe nas propriedades dele, que está fora do `Ui` agora.
+            let id = ctx.id;
+            ctx.ui.poster().post(move |ui| Self::begin_close(ui, id));
+            return;
+        }
         if self.base.base.visible() {
             self.base.base.set_visible(false);
             ctx.ui.queue_event(ctx.id, "on_close", EventArgs::None);
@@ -177,9 +235,9 @@ impl Popover {
         }
     }
 
-    /// Está aberto.
+    /// Está aberto (fechando, com a saída animada ainda na tela, não está).
     pub fn is_open(ui: &Ui, id: ComponentId) -> bool {
-        ui.control(id).is_some_and(|cb| cb.visible())
+        ui.control(id).is_some_and(|cb| cb.visible()) && ui.get::<Popover>(id).is_some_and(|p| p.close_timer.is_none())
     }
 }
 
@@ -203,7 +261,7 @@ impl Component for Popover {
     properties! {
         placement: PopoverPlacement => "Behavior",
         gap: f32 => "Behavior";
-        events: on_close: ()
+        events: on_open: (), on_close: ()
     }
 
     fn inner(&self) -> Option<&dyn Component> {
@@ -221,12 +279,14 @@ impl Component for Popover {
             MethodInfo::new("popup_hover", &[PropKind::Component], None).params(&["anchor"]),
             MethodInfo::new("popup_at", &[PropKind::Float, PropKind::Float], None).params(&["x", "y"]),
             MethodInfo::new("close", &[], None),
+            MethodInfo::new("is_open", &[], Some(PropKind::Bool)),
         ];
         METHODS
     }
 
     /// `popup(anchor)` abre ao lado do componente; `popup_hover(anchor)` também, sem tomar o
-    /// foco; `popup_at(x, y)` abre no ponto do form; `close()` fecha.
+    /// foco; `popup_at(x, y)` abre no ponto do form; `close()` fecha; `is_open()` diz se está
+    /// aberto (o botão que abre e fecha).
     fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[PropValue]) -> Result<PropValue, String> {
         let id = ctx.id;
         match method {
@@ -261,6 +321,7 @@ impl Component for Popover {
                 }
                 Ok(PropValue::Null)
             }
+            "is_open" => Ok(PropValue::Bool(self.base.base.visible() && self.close_timer.is_none())),
             _ => Err(format!("método desconhecido: {method}")),
         }
     }

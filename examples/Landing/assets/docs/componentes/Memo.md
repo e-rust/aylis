@@ -85,6 +85,9 @@ impl FrmMemoCounter {
 | `border` | Borda | lógico | A borda da caixa (desligada: só o texto, sem o contorno nem o traço do foco; dentro de um painel ou numa tabela). Ligada por padrão. |
 | `plain` | Só o texto | lógico | Só o texto: sem o fundo do tema (um `fill` próprio ainda vale), sem a borda, sem o padding e sem as barras de rolagem. Com o `auto_size`, a anotação sobre uma imagem. |
 | `scroll_gutter` | Reservar a faixa das barras | lógico | A faixa das barras de rolagem: `true` (o padrão) reserva o lugar delas quando aparecem, e o texto nunca fica embaixo de uma barra; `false`, as barras passam por cima da área do texto (no fim da rolagem, a última linha ainda sobe acima da horizontal). |
+| `selection_gap` | Espaço entre as linhas da seleção | número | O espaço sem seleção entre uma linha selecionada e a seguinte, em pontos; 0: a seleção fica contínua. |
+| `selection_color` | Cor da seleção | cor | O fundo do texto selecionado, com a transparência que quiser (`#3B82F660`); vazio: a `selection` do tema (ou a do `color_theme`). |
+| `current_line_color` | Cor da linha do cursor | cor | O fundo da linha do cursor, com o foco no controle (transparente: nenhum); vazio: um tom leve no código (ou o do `color_theme`), e nada no texto comum. |
 
 ### Comportamento
 
@@ -146,6 +149,7 @@ impl FrmMemoCounter {
 | `syntax_tokens` | Tokens do realce | lista de `SyntaxToken` | Tokens somados à linguagem do realce, sem gramática: o nome, as palavras (ou um prefixo, como `@`) e a cor de cada um (a lista de `syntax::SyntaxToken`, em JSON). |
 | `line_numbers` | Números das linhas | lógico | Mostra o número de cada linha à esquerda. |
 | `highlight_words` | Palavras destacadas | lista de textos (separados por `;`) | As palavras destacadas onde aparecem inteiras (sem diferença de maiúsculas), separadas por `;`, no estilo `Memo.highlight` do tema, como o `set_highlights`. |
+| `line_height` | Altura da linha | número | A altura de cada linha, em vezes o tamanho da fonte (o `line-height` do CSS); 0: a do controle (1.45). |
 
 ## Eventos
 

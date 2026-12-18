@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use aylis_db::{Db, DbError, DbErrorKind, DbPool, DbStatement};
 
 use crate::limits::{code, hex};
-use crate::metrics::{ApiMetric, Metrics};
+use crate::metrics::{ApiMetric, Metrics, Reader};
 use crate::{ApiError, ApiRepeated, ApiSaved, ApiSession, ApiSessionStore, ApiSharedStore};
 
 /// As conexões do pool próprio.
@@ -642,7 +642,7 @@ impl KeeperJob {
 
     fn turn(&self, waiting: &mut Vec<Minute>, clean: bool) -> Result<(), ApiError> {
         if self.metrics_days > 0 {
-            let minute = Minute { at: Instant::now(), routes: self.metrics.since_last(), statements: self.pools.iter().flat_map(DbPool::statements_since_last).collect() };
+            let minute = Minute { at: Instant::now(), routes: self.metrics.since_last(Reader::Database), statements: self.pools.iter().flat_map(DbPool::statements_since_last).collect() };
             if !minute.routes.is_empty() || !minute.statements.is_empty() {
                 waiting.push(minute);
             }

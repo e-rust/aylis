@@ -18,6 +18,12 @@
 //! `window.ipc.postMessage("...")` no desktop ou `parent.postMessage("...", "*")` no
 //! navegador). Para mandar para a página: [`WebView::eval`].
 //!
+//! O protocolo do DevTools (CDP) pela própria vista, sem abrir porta (só no Windows, o
+//! WebView2): [`WebView::devtools_call`] chama um método (`Runtime.evaluate`,
+//! `Network.getResponseBody`) e a resposta chega no `on_devtools_result`;
+//! `devtools_subscribe` liga um evento (`Network.requestWillBeSent`, `Runtime.consoleAPICalled`),
+//! que chega no `on_devtools_event`. Nas outras plataformas, a resposta é um erro.
+//!
 //! Segurança: só chegam ao `on_message` as mensagens das origens de `allowed_origins` (vazia:
 //! a origem do `url`); a URL de quem mandou fica em `message_url` durante o evento (e vai no
 //! `info` do evento para os backends de outras linguagens). No Linux e no Android a URL é a
@@ -26,7 +32,7 @@
 use std::cell::RefCell;
 
 use aylis_core::{
-    Brush, Canvas, Component, ControlBase, EventArgs, EventCtx, NativeCommand, NativeView, PaintCtx, PointF, RectF, Stroke, TextAlign,
+    Brush, Canvas, Component, ComponentId, ControlBase, EventArgs, EventCtx, NativeCommand, NativeView, PaintCtx, PointF, RectF, Stroke, TextAlign,
     TextStyle, Ui, WebMessage, properties, url_origin,
 };
 
@@ -80,6 +86,8 @@ pub struct WebView {
     pub remote_debugging_port: i64,
     /// A URL de quem mandou a última mensagem (vale dentro do `on_message`).
     message_url: String,
+    /// O número da última chamada do [`devtools_call`](Self::devtools_call).
+    devtools_calls: u64,
     /// Muda a cada `url`/`html` novo ou [`WebView::reload`] (a plataforma recarrega).
     generation: u64,
     commands: RefCell<Vec<NativeCommand>>,
@@ -103,6 +111,7 @@ impl Default for WebView {
             devtools: false,
             remote_debugging_port: 0,
             message_url: String::new(),
+            devtools_calls: 0,
             generation: 0,
             commands: RefCell::new(Vec::new()),
         }
@@ -146,6 +155,40 @@ impl WebView {
 
     pub fn reload(&mut self) {
         self.generation += 1;
+    }
+
+    /// Chama o método `method` do protocolo do DevTools (CDP) com os parâmetros em JSON
+    /// (`params`; vazio: `{}`) pela própria vista, sem porta, e devolve o número da chamada. A
+    /// resposta chega no `on_devtools_result`, um JSON com esse número: `{"id": 1, "result":
+    /// {...}}` ou `{"id": 1, "error": "..."}`. Só no Windows (WebView2); nas outras plataformas, a
+    /// resposta é um erro. Os eventos de um domínio (`Network`, `Runtime`) só vêm depois do
+    /// `enable` dele (`Network.enable`).
+    pub fn devtools_call(ui: &mut Ui, id: ComponentId, method: &str, params: &str) -> Option<u64> {
+        let view = ui.get_mut::<WebView>(id)?;
+        let call = view.queue_devtools_call(method, params);
+        if !cfg!(windows) {
+            ui.queue_event(id, "on_devtools_result", EventArgs::Text(devtools_unsupported(call)));
+        }
+        ui.request_repaint();
+        Some(call)
+    }
+
+    /// Passa a receber o evento `event` do protocolo do DevTools (`Network.requestWillBeSent`)
+    /// no `on_devtools_event`, um JSON `{"method": "...", "params": {...}}`. Só no Windows.
+    pub fn devtools_subscribe(&self, event: impl Into<String>) {
+        if cfg!(windows) {
+            self.commands.borrow_mut().push(NativeCommand::DevToolsSubscribe(event.into()));
+        }
+    }
+
+    fn queue_devtools_call(&mut self, method: &str, params: &str) -> u64 {
+        self.devtools_calls += 1;
+        let call = self.devtools_calls;
+        if cfg!(windows) {
+            let params = if params.trim().is_empty() { "{}".to_string() } else { params.to_string() };
+            self.commands.borrow_mut().push(NativeCommand::DevToolsCall { id: call, method: method.to_string(), params });
+        }
+        call
     }
 
     /// O `sandbox` do `<iframe>` no navegador: sem `scripts`, sem o `allow-scripts` (e nunca
@@ -204,6 +247,12 @@ impl WebView {
 
 pub use aylis_core::navigation_allowed;
 
+/// A resposta do `devtools_call` onde não há o protocolo (fora do Windows). É para o
+/// programador (o `error` do CDP), não para o usuário: sem tradução.
+fn devtools_unsupported(call: u64) -> String {
+    format!("{{\"id\":{call},\"error\":{}}}", aylis_core::platform::json_quote("o protocolo do DevTools só existe no WebView do Windows"))
+}
+
 impl Component for WebView {
     fn class_name(&self) -> &'static str {
         "WebView"
@@ -230,7 +279,7 @@ impl Component for WebView {
         remote_debugging_port: i64 [min(0.0), max(65535.0)] => "Behavior",
         sandbox: String => "Behavior",
         scripts: bool => "Behavior";
-        events: on_load: String, on_navigate: String, on_blocked: String, on_message: String;
+        events: on_load: String, on_navigate: String, on_blocked: String, on_message: String, on_devtools_result: String, on_devtools_event: String;
         computed: message_url: String => message_url / set_message_url;
         on_set: sync
     }
@@ -242,13 +291,29 @@ impl Component for WebView {
             MethodInfo::new("back", &[], None),
             MethodInfo::new("forward", &[], None),
             MethodInfo::new("reload", &[], None),
+            MethodInfo::new("devtools_call", &[PropKind::String, PropKind::String], Some(PropKind::Int)).params(&["method", "params"]),
+            MethodInfo::new("devtools_subscribe", &[PropKind::String], None).params(&["event"]),
         ];
         METHODS
     }
 
-    /// `eval`, `back`, `forward` e `reload` em todas as linguagens (antes, só no Rust).
+    /// `eval`, `back`, `forward`, `reload`, `devtools_call` e `devtools_subscribe` em todas as
+    /// linguagens.
     fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[aylis_core::PropValue]) -> Result<aylis_core::PropValue, String> {
+        let text = |i: usize| args.get(i).and_then(|v| v.to_str().ok()).unwrap_or_default();
         match method {
+            "devtools_call" => {
+                if text(0).trim().is_empty() {
+                    return Err("devtools_call(method, params): falta o método".into());
+                }
+                let call = self.queue_devtools_call(text(0), text(1));
+                if !cfg!(windows) {
+                    ctx.ui.queue_event(ctx.id, "on_devtools_result", EventArgs::Text(devtools_unsupported(call)));
+                }
+                ctx.repaint();
+                return Ok(aylis_core::PropValue::Int(call as i64));
+            }
+            "devtools_subscribe" => self.devtools_subscribe(text(0)),
             "eval" => self.eval(args.first().and_then(|v| v.to_str().ok()).unwrap_or_default()),
             "back" => self.back(),
             "forward" => self.forward(),
@@ -399,6 +464,43 @@ mod tests {
         send(&mut ui, "logado", "https://login.exemplo.com/fim");
         assert_eq!(got.borrow().len(), 2);
         assert_eq!(got.borrow()[1].1, "https://login.exemplo.com/fim");
+    }
+
+    /// `devtools_call` devolve o número da chamada e, no Windows, vai à vista como comando (a
+    /// resposta vem no `on_devtools_result`); fora dele, a resposta é um erro, na hora.
+    #[test]
+    fn devtools_calls_go_to_the_native_view() {
+        let mut ui = Ui::new();
+        aylis_controls::register(&mut ui);
+        register(&mut ui);
+        let form = ui.add_root(Form::new("f", 400.0, 300.0));
+        let w = ui.add(WebView::new("https://aylis.dev"), form);
+        ui.layout();
+        let replies = std::rc::Rc::new(RefCell::new(Vec::new()));
+        let r = replies.clone();
+        ui.on(w, "on_devtools_result", move |_, _, args| r.borrow_mut().push(args.text().unwrap_or_default().to_string()));
+        let first = ui.invoke(w, "devtools_call", &[aylis_core::PropValue::from("Runtime.evaluate"), aylis_core::PropValue::from("{\"expression\":\"1+1\"}")]).unwrap();
+        let second = WebView::devtools_call(&mut ui, w, "Network.enable", "").unwrap();
+        assert_eq!((first, second), (aylis_core::PropValue::Int(1), 2));
+        ui.get::<WebView>(w).unwrap().devtools_subscribe("Network.requestWillBeSent");
+        assert!(ui.invoke(w, "devtools_call", &[aylis_core::PropValue::from("")]).is_err(), "sem método");
+        ui.process_events();
+        let commands = ui.native_views(form)[0].commands.clone();
+        if cfg!(windows) {
+            assert_eq!(
+                commands,
+                vec![
+                    NativeCommand::DevToolsCall { id: 1, method: "Runtime.evaluate".into(), params: "{\"expression\":\"1+1\"}".into() },
+                    NativeCommand::DevToolsCall { id: 2, method: "Network.enable".into(), params: "{}".into() },
+                    NativeCommand::DevToolsSubscribe("Network.requestWillBeSent".into()),
+                ]
+            );
+            assert!(replies.borrow().is_empty(), "a resposta vem da vista");
+        } else {
+            assert!(commands.is_empty());
+            assert_eq!(replies.borrow().len(), 2);
+            assert!(replies.borrow()[0].starts_with("{\"id\":1,\"error\":"), "{}", replies.borrow()[0]);
+        }
     }
 
     #[test]

@@ -806,6 +806,14 @@ public:
     /// Troca o idioma com o app aberto (formatos e textos da tela).
     void set_language(const std::string& language) { send("set_language", {{"language", language}}); }
 
+    /// Guarda um arquivo na memória da tela com o caminho `path` (`anexos/1.png`): o `image` de
+    /// um `Image` ou a imagem de um `Markdown` com esse caminho mostram estes bytes. Tire com
+    /// `remove_resource` quando não precisar mais (o Aylis não limpa sozinho).
+    void put_resource(const std::string& path, const std::string& bytes);
+
+    /// Tira da memória um arquivo de `put_resource`.
+    void remove_resource(const std::string& path) { send("remove_resource", {{"path", path}}); }
+
     /// Caixa de mensagem que espera: devolve o botão (`"yes"`,
     /// `"no"`, `"ok"`...). Enquanto espera, os eventos continuam rodando. `icon` (nome de ícone) e
     /// `icon_color` (token do tema, como `"danger"`, ou `"#rrggbb"`) trocam o ícone do tipo.
@@ -1477,6 +1485,10 @@ inline std::string api_base64(const std::string& bytes) {
         for (size_t k = 0; k < 4; ++k) out += i + k <= bytes.size() ? abc[n >> (18 - 6 * k) & 63] : '=';
     }
     return out;
+}
+
+inline void Aylis::put_resource(const std::string& path, const std::string& bytes) {
+    send("put_resource", {{"path", path}, {"base64", api_base64(bytes)}});
 }
 
 /// Um arquivo para o campo de um formulário de uma API: os bytes, ou um do disco (`from_file`).

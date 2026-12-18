@@ -823,6 +823,8 @@ As 17 issues abertas (3 a 19), relatadas na 0.23.0.
 | As rotas nas outras 7 linguagens | O servidor continua em Rust, dentro do programa, e o código da linguagem responde por um protocolo próprio (a `ApiBridge`), com vários pedidos ao mesmo tempo. Recusado um servidor HTTP por linguagem: seriam 7 cópias da autenticação, dos limites e do cache, cada uma com os seus defeitos. O banco, os tokens e as travas são pedidos ao servidor pelo `ctx`, sem driver na linguagem. As funções ficam num arquivo à parte dos eventos, porque rodam em várias threads e não podem mexer nos componentes. |
 | O CRUD pronto | Um componente (`ApiTable`), e não código gerado: a tabela que mudou não pede gerar de novo. Fala a língua do `ClientDataSet` (o delta do `apply_updates`), confere se outra pessoa mudou o registro e grava tudo ou nada. A regra de negócio é uma função que roda na mesma transação. |
 | As migrações | Scripts SQL numerados nos `assets`, escritos pelo app: o Aylis não deduz mudança de tabela. Um script que já rodou e mudou é erro, e não aviso. |
+| "A página de documentação e de estatísticas devem ser projetos web criados no Aylis, que permitam alterar para páginas personalizadas" | Dois projetos web em `crates/aylis-api/pages`, que vão prontos dentro do programa; a personalizada é uma cópia do projeto dentro do projeto da API, publicada nos `assets`. Recusado um editor de aparência: a página inteira é do usuário, com as ferramentas que ele já usa. A pronta sai do programa quando há uma personalizada, para não pesar à toa. A página exportada (o `.html` avulso) continua num arquivo só e só para ler. |
+| "Os dados de estatísticas devem ficar salvos em SQLite na API, com período de retenção configurável", o gráfico de 10 em 10 segundos e as chamadas de cada rota | Um arquivo do próprio servidor (`stats_file`), sem pedir um `Database`. Os 10 segundos ficam 2 dias e os minutos, até o `stats_days`: guardar 30 dias de 10 em 10 segundos seria muito arquivo para um detalhe que ninguém vê num mês. Das chamadas, só as últimas de cada rota, com o IP e o usuário, sem o conteúdo nem os valores da pesquisa. A gravação é de 10 em 10 segundos, numa thread à parte, e um arquivo com defeito não derruba a API. Entre várias cópias, cada uma tem o seu. |
 | HTTPS na própria API | Com o certificado em arquivo, para quem não tem um proxy. Emitir o certificado fica com quem já faz isso (o certbot, o win-acme); a API só percebe a troca. |
 
 ## 46. Os contornos de um app de conversas (16/12)
@@ -838,3 +840,21 @@ As 17 issues abertas (3 a 19), relatadas na 0.23.0.
 | Imagens do disco no `Markdown` | O `images_folder`, vazio por padrão (o disco não é lido). A recomendação era limitar à pasta; o autor preferiu que um caminho completo abra de qualquer lugar, da rede também, e a documentação da propriedade diz o risco. No designer, o disco não é lido, para abrir um projeto de fora não ler nada. |
 | Fechar a janela e ficar na bandeja | O `close_to_tray` do `Form`, desligado por padrão, e só com um ícone à vista: de outro modo, o app ficaria aberto sem como voltar. Recusado fazer o `close_action` do form principal valer, porque ele já nasce `hide` em todo form e mudaria todo app. |
 | Um texto de fora com `&` no `Label` | O `show_mnemonic`, ligado por padrão; desligado, o `&` é um caractere como os outros. |
+
+## 47. O `.toml` no Design (17/12)
+
+| Pedido | Decisão |
+|---|---|
+| "criar um visualizador no design para os arquivos .toml" | A mesma visão do Markdown no Design (`mdview`), com o TOML convertido em Markdown (`tomlview`): uma seção por tabela, na ordem do arquivo, com chave, valor e os comentários como nota. Só para ler; editar continua no Código. Recusado um componente novo de árvore: a visão do Markdown já cuida de mostrar, rolar, seguir o texto do editor e voltar com o F12. A leitura é o `toml_edit`, que o `aylis-project` já usa, porque guarda os comentários e a ordem. |
+
+## 48. Os contornos de um app de conversas, segunda leva (17/12)
+
+| Pedido | Decisão |
+|---|---|
+| O botão que abre e fecha um painel flutuante conta como "fora" dele | Usar o `Popover` aberto com `popup(botão)`, que já sabe quem o abriu: o clique e, agora, o foco no botão não contam como fora. Recusados uma propriedade nova em todo controle (`outside_press_ignore`/`outside_press_owner`: o autor achou artificial, e uma lista de componentes pediria um tipo novo em todas as linguagens), o controle clicado dentro do evento e uma consulta `press_within`: a ligação nasce de quem abriu. O `Panel` com `on_pointer_down_outside` continua como é. |
+| Pôr o popover onde for preciso | O evento `on_open`, com ele já no lugar padrão e antes de aparecer; a distância que o handler escolhe é a que ele segue. Recusada uma propriedade `align`: o evento cobre todos os casos. Fora do form, a responsabilidade é do app. |
+| Abrir e fechar com animação | O gatilho `open` nas animações que já existem: entra ao abrir, volta ao fechar, e o popover só some no fim. Como a transição do CSS, sem código. |
+| A página do `WebView` comandada pelo DevTools sem a porta aberta | `devtools_call` e `devtools_subscribe`, pelo canal do WebView2 da própria vista. Só no Windows: os outros navegadores não têm esse canal, e lá a resposta é um erro. Sem propriedade para ligar: quem chama é o próprio app, que já pode rodar script na página. |
+| Imagens que só existem na memória | `put_resource` e `remove_resource` no `Ui`, por cima do serviço de recursos, valendo para todo controle e pelo protocolo. Quem guarda tira: o Aylis não limpa sozinho. |
+| Forms antigos com o `Popover` gravado `"visible": true` | Nada: a 0.26.0 já não grava, a 0.x não converte formatos, e um popover aberto ao iniciar pode ser de propósito. |
+

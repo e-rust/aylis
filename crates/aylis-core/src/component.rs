@@ -1076,6 +1076,12 @@ pub enum NativeCommand {
     Back,
     Forward,
     Reload,
+    /// Chama um método do protocolo do DevTools (CDP) pela própria vista, sem porta: a resposta
+    /// volta no `on_devtools_result` com o `id`. Só o WebView2 (Windows).
+    DevToolsCall { id: u64, method: String, params: String },
+    /// Passa a receber um evento do protocolo do DevTools (`Network.requestWillBeSent`) no
+    /// `on_devtools_event`. Só o WebView2 (Windows).
+    DevToolsSubscribe(String),
 }
 
 /// Uma vista nativa a mostrar: o controle, onde (relativo ao form) e o que é.
@@ -1199,8 +1205,10 @@ pub(crate) struct AnchorRef {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Follow {
     pub(crate) target: ComponentId,
-    /// A distância do canto do alvo, medida no primeiro layout.
-    pub(crate) at: Option<PointF>,
+    /// Onde o alvo estava no primeiro layout: a distância até ele é a da posição pedida
+    /// (`left`/`top`) até esse ponto, e mudar a posição pedida depois de aberto (o `on_open`
+    /// do `Popover`, mesmo vindo de outro processo) muda a distância.
+    pub(crate) origin: Option<PointF>,
     /// Escondido pelo próprio seguimento (o alvo saiu da parte visível): só esse volta a
     /// aparecer sozinho; o que o dono fechou continua fechado.
     pub(crate) hidden: bool,

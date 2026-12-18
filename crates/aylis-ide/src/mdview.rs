@@ -2,7 +2,8 @@
 //! fica (o componente `Markdown`), e o "Código", o texto original. A visão escolhida fica por
 //! arquivo, e a formatada lê o texto do editor, não o do disco (o que ainda não foi salvo já
 //! aparece). As imagens relativas saem da pasta do arquivo; um link para outro `.md` abre ele
-//! na IDE, formatado, e um endereço abre no navegador.
+//! na IDE, formatado, e um endereço abre no navegador. Um `.toml` usa a mesma visão, com o texto
+//! que o [`crate::tomlview`] monta (as tabelas dele).
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
@@ -28,6 +29,11 @@ type Base = Arc<Mutex<PathBuf>>;
 /// É um arquivo Markdown (pela extensão).
 pub fn is_markdown(file: &Path) -> bool {
     file.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown"))
+}
+
+/// Tem visão formatada: um Markdown ou um TOML ([`crate::tomlview`]).
+pub fn has_formatted_view(file: &Path) -> bool {
+    is_markdown(file) || crate::tomlview::is_toml(file)
 }
 
 /// Cria a visão formatada no centro (escondida) e liga os links. `refresh` refaz a IDE (o
@@ -64,14 +70,14 @@ pub fn view() -> Option<ComponentId> {
     VIEW.with(Cell::get)
 }
 
-/// O arquivo do editor embutido à vista, se é Markdown.
-pub fn active_markdown(ui: &Ui) -> Option<PathBuf> {
-    crate::codewindow::embedded_active(ui).filter(|f| is_markdown(f))
+/// O arquivo do editor embutido à vista, se tem visão formatada (Markdown ou TOML).
+pub fn active_formattable(ui: &Ui) -> Option<PathBuf> {
+    crate::codewindow::embedded_active(ui).filter(|f| has_formatted_view(f))
 }
 
-/// O arquivo Markdown à vista com a visão formatada escolhida.
+/// O arquivo Markdown ou TOML à vista com a visão formatada escolhida.
 pub fn formatted_active(ui: &Ui) -> Option<PathBuf> {
-    active_markdown(ui).filter(|f| FORMATTED.with(|s| s.borrow().contains(f)))
+    active_formattable(ui).filter(|f| FORMATTED.with(|s| s.borrow().contains(f)))
 }
 
 /// Escolhe a visão do arquivo: formatada (`true`) ou o texto.
@@ -96,7 +102,10 @@ pub fn sync(ui: &mut Ui, code_view: bool) -> bool {
         ui.control_mut(view).unwrap().set_visible(show);
     }
     let Some(file) = file else { return false };
-    let text = crate::codewindow::text_of(ui, &file).unwrap_or_default();
+    let mut text = crate::codewindow::text_of(ui, &file).unwrap_or_default();
+    if crate::tomlview::is_toml(&file) {
+        text = crate::tomlview::to_markdown(&text, &|s| ui.tr(s));
+    }
     let other_file = SHOWN.with(|s| s.borrow().as_ref() != Some(&file));
     if other_file {
         SHOWN.with(|s| *s.borrow_mut() = Some(file.clone()));

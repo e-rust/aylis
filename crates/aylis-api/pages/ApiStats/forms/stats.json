@@ -1,0 +1,1024 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmStats",
+    "caption": "Estatísticas",
+    "width": 1280,
+    "height": 860,
+    "on_show": "form_show",
+    "key_preview": true,
+    "on_key_down": "form_key_down",
+    "views": [
+      {
+        "name": "phone",
+        "max_width": 760,
+        "changes": {
+          "lblSince": {
+            "visible": false
+          },
+          "sbPage": {
+            "padding": [
+              12,
+              8
+            ]
+          },
+          "grdCharts": {
+            "min_column_width": 280
+          },
+          "lblGroup": {
+            "visible": false
+          },
+          "segGroup": {
+            "align": "client"
+          }
+        }
+      }
+    ],
+    "children": [
+      {
+        "class": "HttpClient",
+        "name": "httpApi",
+        "base_url": "http://127.0.0.1:8080/stats/",
+        "request_timeout": 20000
+      },
+      {
+        "class": "Timer",
+        "name": "tmrRefresh",
+        "interval": 5000,
+        "enabled": false,
+        "on_timer": "tmr_refresh_timer"
+      },
+      {
+        "class": "ClientDataSet",
+        "name": "cdsRoutes",
+        "key_fields": "route",
+        "read_only": true,
+        "children": [
+          {
+            "class": "Field",
+            "name": "cdsRoutesRoute",
+            "field_name": "route",
+            "display_label": "Rota",
+            "display_width": 320
+          },
+          {
+            "class": "Field",
+            "name": "cdsRoutesRequests",
+            "field_name": "requests",
+            "type": "integer",
+            "display_label": "Pedidos",
+            "display_width": 100,
+            "display_format": "#,##0"
+          },
+          {
+            "class": "Field",
+            "name": "cdsRoutesRefused",
+            "field_name": "refused",
+            "type": "integer",
+            "display_label": "Recusados",
+            "display_width": 100,
+            "display_format": "#,##0"
+          },
+          {
+            "class": "Field",
+            "name": "cdsRoutesFailed",
+            "field_name": "failed",
+            "type": "integer",
+            "display_label": "Falhas",
+            "display_width": 100,
+            "display_format": "#,##0"
+          },
+          {
+            "class": "Field",
+            "name": "cdsRoutesCached",
+            "field_name": "cached",
+            "type": "integer",
+            "display_label": "Do cache",
+            "display_width": 100,
+            "display_format": "#,##0"
+          },
+          {
+            "class": "Field",
+            "name": "cdsRoutesAverage",
+            "field_name": "average",
+            "type": "float",
+            "display_label": "Médio (ms)",
+            "display_width": 100,
+            "display_format": "#,##0.0"
+          },
+          {
+            "class": "Field",
+            "name": "cdsRoutesP95",
+            "field_name": "p95",
+            "type": "float",
+            "display_label": "95% em até (ms)",
+            "display_width": 130,
+            "display_format": "#,##0.0"
+          },
+          {
+            "class": "Field",
+            "name": "cdsRoutesMax",
+            "field_name": "max",
+            "type": "float",
+            "display_label": "Maior (ms)",
+            "display_width": 100,
+            "display_format": "#,##0.0"
+          },
+          {
+            "class": "Field",
+            "name": "cdsRoutesReceived",
+            "field_name": "received",
+            "type": "float",
+            "display_label": "Recebido (KB)",
+            "display_width": 120,
+            "display_format": "#,##0.0"
+          },
+          {
+            "class": "Field",
+            "name": "cdsRoutesSent",
+            "field_name": "sent",
+            "type": "float",
+            "display_label": "Enviado (KB)",
+            "display_width": 120,
+            "display_format": "#,##0.0"
+          },
+          {
+            "class": "Field",
+            "name": "cdsRoutesConnections",
+            "field_name": "connections",
+            "type": "integer",
+            "display_label": "Abertas",
+            "display_width": 100,
+            "display_format": "#,##0"
+          },
+          {
+            "class": "Field",
+            "name": "cdsRoutesMessages",
+            "field_name": "messages",
+            "type": "integer",
+            "display_label": "Mensagens",
+            "display_width": 100,
+            "display_format": "#,##0"
+          },
+          {
+            "class": "Field",
+            "name": "cdsRoutesCode",
+            "field_name": "code",
+            "visible": false
+          }
+        ]
+      },
+      {
+        "class": "ClientDataSet",
+        "name": "cdsCalls",
+        "key_fields": "id",
+        "read_only": true,
+        "children": [
+          {
+            "class": "Field",
+            "name": "cdsCallsId",
+            "field_name": "id",
+            "type": "integer",
+            "visible": false
+          },
+          {
+            "class": "Field",
+            "name": "cdsCallsMoment",
+            "field_name": "moment",
+            "type": "datetime",
+            "display_label": "Quando",
+            "display_width": 170
+          },
+          {
+            "class": "Field",
+            "name": "cdsCallsIp",
+            "field_name": "ip",
+            "display_label": "IP",
+            "display_width": 150
+          },
+          {
+            "class": "Field",
+            "name": "cdsCallsUser",
+            "field_name": "user",
+            "display_label": "Usuário",
+            "display_width": 180
+          },
+          {
+            "class": "Field",
+            "name": "cdsCallsStatus",
+            "field_name": "status",
+            "type": "integer",
+            "display_label": "Status",
+            "display_width": 80
+          },
+          {
+            "class": "Field",
+            "name": "cdsCallsMs",
+            "field_name": "ms",
+            "type": "float",
+            "display_label": "Tempo (ms)",
+            "display_width": 110,
+            "display_format": "#,##0.0"
+          },
+          {
+            "class": "Field",
+            "name": "cdsCallsReceived",
+            "field_name": "received",
+            "type": "float",
+            "display_label": "Recebido (KB)",
+            "display_width": 120,
+            "display_format": "#,##0.0"
+          },
+          {
+            "class": "Field",
+            "name": "cdsCallsSent",
+            "field_name": "sent",
+            "type": "float",
+            "display_label": "Enviado (KB)",
+            "display_width": 120,
+            "display_format": "#,##0.0"
+          },
+          {
+            "class": "Field",
+            "name": "cdsCallsPath",
+            "field_name": "path",
+            "display_label": "Endereço",
+            "display_width": 360
+          }
+        ]
+      },
+      {
+        "class": "ClientDataSet",
+        "name": "cdsPools",
+        "key_fields": "database",
+        "read_only": true,
+        "children": [
+          {
+            "class": "Field",
+            "name": "cdsPoolsDatabase",
+            "field_name": "database",
+            "display_label": "Banco",
+            "display_width": 180
+          },
+          {
+            "class": "Field",
+            "name": "cdsPoolsOpen",
+            "field_name": "open",
+            "type": "integer",
+            "display_label": "Abertas",
+            "display_width": 100,
+            "display_format": "#,##0"
+          },
+          {
+            "class": "Field",
+            "name": "cdsPoolsIdle",
+            "field_name": "idle",
+            "type": "integer",
+            "display_label": "Livres",
+            "display_width": 100,
+            "display_format": "#,##0"
+          },
+          {
+            "class": "Field",
+            "name": "cdsPoolsSize",
+            "field_name": "size",
+            "type": "integer",
+            "display_label": "Limite",
+            "display_width": 100,
+            "display_format": "#,##0"
+          },
+          {
+            "class": "Field",
+            "name": "cdsPoolsWaiting",
+            "field_name": "waiting",
+            "type": "integer",
+            "display_label": "Na fila",
+            "display_width": 100,
+            "display_format": "#,##0"
+          },
+          {
+            "class": "Field",
+            "name": "cdsPoolsWaited",
+            "field_name": "waited",
+            "type": "integer",
+            "display_label": "Esperas",
+            "display_width": 100,
+            "display_format": "#,##0"
+          },
+          {
+            "class": "Field",
+            "name": "cdsPoolsWaitMs",
+            "field_name": "wait_ms",
+            "type": "float",
+            "display_label": "Espera média (ms)",
+            "display_width": 140,
+            "display_format": "#,##0.0"
+          },
+          {
+            "class": "Field",
+            "name": "cdsPoolsTimeouts",
+            "field_name": "timeouts",
+            "type": "integer",
+            "display_label": "Desistências",
+            "display_width": 110,
+            "display_format": "#,##0"
+          },
+          {
+            "class": "Field",
+            "name": "cdsPoolsFailed",
+            "field_name": "failed",
+            "type": "integer",
+            "display_label": "Sem conexão",
+            "display_width": 110,
+            "display_format": "#,##0"
+          },
+          {
+            "class": "Field",
+            "name": "cdsPoolsCommits",
+            "field_name": "commits",
+            "type": "integer",
+            "display_label": "Confirmadas",
+            "display_width": 110,
+            "display_format": "#,##0"
+          },
+          {
+            "class": "Field",
+            "name": "cdsPoolsRollbacks",
+            "field_name": "rollbacks",
+            "type": "integer",
+            "display_label": "Desfeitas",
+            "display_width": 100,
+            "display_format": "#,##0"
+          }
+        ]
+      },
+      {
+        "class": "ClientDataSet",
+        "name": "cdsStatements",
+        "key_fields": "key",
+        "read_only": true,
+        "children": [
+          {
+            "class": "Field",
+            "name": "cdsStatementsKey",
+            "field_name": "key",
+            "visible": false
+          },
+          {
+            "class": "Field",
+            "name": "cdsStatementsSql",
+            "field_name": "sql",
+            "display_label": "Comando",
+            "display_width": 460
+          },
+          {
+            "class": "Field",
+            "name": "cdsStatementsSource",
+            "field_name": "source",
+            "display_label": "Rota",
+            "display_width": 220
+          },
+          {
+            "class": "Field",
+            "name": "cdsStatementsDatabase",
+            "field_name": "database",
+            "display_label": "Banco",
+            "display_width": 120
+          },
+          {
+            "class": "Field",
+            "name": "cdsStatementsCount",
+            "field_name": "count",
+            "type": "integer",
+            "display_label": "Vezes",
+            "display_width": 100,
+            "display_format": "#,##0"
+          },
+          {
+            "class": "Field",
+            "name": "cdsStatementsErrors",
+            "field_name": "errors",
+            "type": "integer",
+            "display_label": "Erros",
+            "display_width": 80,
+            "display_format": "#,##0"
+          },
+          {
+            "class": "Field",
+            "name": "cdsStatementsRows",
+            "field_name": "rows",
+            "type": "integer",
+            "display_label": "Linhas",
+            "display_width": 100,
+            "display_format": "#,##0"
+          },
+          {
+            "class": "Field",
+            "name": "cdsStatementsTotal",
+            "field_name": "total",
+            "type": "float",
+            "display_label": "Total (ms)",
+            "display_width": 100,
+            "display_format": "#,##0.0"
+          },
+          {
+            "class": "Field",
+            "name": "cdsStatementsAverage",
+            "field_name": "average",
+            "type": "float",
+            "display_label": "Médio (ms)",
+            "display_width": 100,
+            "display_format": "#,##0.0"
+          },
+          {
+            "class": "Field",
+            "name": "cdsStatementsMax",
+            "field_name": "max",
+            "type": "float",
+            "display_label": "Maior (ms)",
+            "display_width": 100,
+            "display_format": "#,##0.0"
+          }
+        ]
+      },
+      {
+        "class": "DataSource",
+        "name": "dsRoutes",
+        "data_set": "cdsRoutes"
+      },
+      {
+        "class": "DataSource",
+        "name": "dsCalls",
+        "data_set": "cdsCalls"
+      },
+      {
+        "class": "ChartSync",
+        "name": "synCharts"
+      },
+      {
+        "class": "DataSource",
+        "name": "dsPools",
+        "data_set": "cdsPools"
+      },
+      {
+        "class": "DataSource",
+        "name": "dsStatements",
+        "data_set": "cdsStatements"
+      },
+      {
+        "class": "Panel",
+        "name": "pnlTop",
+        "height": 60,
+        "align": "top",
+        "padding": [
+          16,
+          10
+        ],
+        "children": [
+          {
+            "class": "Label",
+            "name": "lblSince",
+            "width": 330,
+            "align": "right",
+            "h_align": "trailing",
+            "style": "muted",
+            "translate": false
+          },
+          {
+            "class": "Label",
+            "name": "lblTitle",
+            "font_size": 20,
+            "bold": true,
+            "align": "client",
+            "trimming": "character",
+            "translate": false
+          }
+        ]
+      },
+      {
+        "class": "Panel",
+        "name": "pnlToken",
+        "height": 124,
+        "align": "top",
+        "padding": [
+          16,
+          12
+        ],
+        "visible": false,
+        "children": [
+          {
+            "class": "Label",
+            "name": "lblToken",
+            "text": "Estas estatísticas pedem um token. Ele vale até fechar esta página: nada fica guardado no navegador",
+            "height": 40,
+            "align": "top",
+            "wrap": true
+          },
+          {
+            "class": "Layout",
+            "name": "layToken",
+            "height": 38,
+            "align": "top",
+            "margins": [
+              0,
+              6,
+              0,
+              0
+            ],
+            "children": [
+              {
+                "class": "Button",
+                "name": "btnToken",
+                "text": "Entrar",
+                "width": 110,
+                "align": "right",
+                "margins": [
+                  8,
+                  0,
+                  0,
+                  0
+                ],
+                "style": "accent",
+                "on_click": "btn_token_click"
+              },
+              {
+                "class": "Edit",
+                "name": "edtToken",
+                "placeholder": "Token",
+                "password": true,
+                "align": "client",
+                "on_key_down": "edt_token_key_down"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "class": "Label",
+        "name": "lblError",
+        "height": 32,
+        "align": "top",
+        "margins": [
+          16,
+          8,
+          16,
+          0
+        ],
+        "visible": false,
+        "style": "error",
+        "translate": false
+      },
+      {
+        "class": "Panel",
+        "name": "pnlCalls",
+        "align": "client",
+        "padding": [
+          24,
+          12
+        ],
+        "visible": false,
+        "children": [
+          {
+            "class": "Layout",
+            "name": "layCalls",
+            "height": 40,
+            "align": "top",
+            "children": [
+              {
+                "class": "Button",
+                "name": "btnBack",
+                "text": "Voltar",
+                "width": 110,
+                "align": "left",
+                "margins": [
+                  0,
+                  2,
+                  12,
+                  2
+                ],
+                "on_click": "btn_back_click"
+              },
+              {
+                "class": "Button",
+                "name": "btnReload",
+                "text": "Atualizar",
+                "width": 110,
+                "align": "right",
+                "margins": [
+                  12,
+                  2,
+                  0,
+                  2
+                ],
+                "on_click": "btn_reload_click"
+              },
+              {
+                "class": "Label",
+                "name": "lblCalls",
+                "bold": true,
+                "font_size": 16,
+                "align": "client",
+                "trimming": "character",
+                "translate": false
+              }
+            ]
+          },
+          {
+            "class": "Label",
+            "name": "lblCallsNote",
+            "height": 28,
+            "align": "top",
+            "style": "muted",
+            "trimming": "character",
+            "translate": false
+          },
+          {
+            "class": "Button",
+            "name": "btnMore",
+            "text": "Mais antigas",
+            "height": 36,
+            "align": "bottom",
+            "margins": [
+              0,
+              8,
+              0,
+              0
+            ],
+            "visible": false,
+            "on_click": "btn_more_click"
+          },
+          {
+            "class": "DataGrid",
+            "name": "grdCalls",
+            "data_source": "dsCalls",
+            "align": "client",
+            "height": 240,
+            "read_only": true,
+            "sortable": true,
+            "indicator": false,
+            "row_height": 30,
+            "empty_text": "Nenhuma chamada guardada"
+          }
+        ]
+      },
+      {
+        "class": "ScrollBox",
+        "name": "sbPage",
+        "align": "client",
+        "padding": [
+          24,
+          12
+        ],
+        "visible": false,
+        "children": [
+          {
+            "class": "SegmentedControl",
+            "name": "segPeriod",
+            "items": "1 hora;24 horas;7 dias;30 dias",
+            "item_index": 1,
+            "height": 36,
+            "align": "top",
+            "margins": [
+              0,
+              4,
+              0,
+              12
+            ],
+            "visible": false,
+            "on_change": "seg_period_change",
+            "translate": false
+          },
+          {
+            "class": "GridLayout",
+            "name": "grdCards",
+            "min_column_width": 124,
+            "gap": 10,
+            "row_height": 64,
+            "align": "top",
+            "height": 64,
+            "auto_size": true,
+            "children": [
+              {
+                "class": "KpiCard",
+                "name": "kpiRequests",
+                "title": "Pedidos",
+                "height": 64,
+                "value": 0,
+                "previous": 0,
+                "prefix": "",
+                "subtitle": "",
+                "trend": ""
+              },
+              {
+                "class": "KpiCard",
+                "name": "kpiFailed",
+                "title": "Falhas",
+                "height": 64,
+                "value": 0,
+                "previous": 0,
+                "prefix": "",
+                "subtitle": "",
+                "suffix": " %",
+                "decimals": 2,
+                "higher_is_better": false,
+                "trend": ""
+              },
+              {
+                "class": "KpiCard",
+                "name": "kpiAverage",
+                "title": "Tempo médio",
+                "height": 64,
+                "value": 0,
+                "previous": 0,
+                "prefix": "",
+                "subtitle": "",
+                "suffix": " ms",
+                "decimals": 1,
+                "higher_is_better": false,
+                "trend": ""
+              },
+              {
+                "class": "KpiCard",
+                "name": "kpiSlow",
+                "title": "95% em até",
+                "height": 64,
+                "value": 0,
+                "previous": 0,
+                "prefix": "",
+                "subtitle": "",
+                "suffix": " ms",
+                "decimals": 0,
+                "higher_is_better": false,
+                "trend": ""
+              },
+              {
+                "class": "KpiCard",
+                "name": "kpiRunning",
+                "title": "Em andamento",
+                "height": 64,
+                "value": 0,
+                "previous": 0,
+                "prefix": "",
+                "subtitle": "",
+                "trend": ""
+              },
+              {
+                "class": "KpiCard",
+                "name": "kpiSent",
+                "title": "Enviado",
+                "height": 64,
+                "value": 0,
+                "previous": 0,
+                "prefix": "",
+                "subtitle": "",
+                "suffix": " MB",
+                "decimals": 1,
+                "trend": ""
+              },
+              {
+                "class": "KpiCard",
+                "name": "kpiReceived",
+                "title": "Recebido",
+                "height": 64,
+                "value": 0,
+                "previous": 0,
+                "prefix": "",
+                "subtitle": "",
+                "suffix": " MB",
+                "decimals": 1,
+                "trend": ""
+              }
+            ]
+          },
+          {
+            "class": "Layout",
+            "name": "layGroup",
+            "height": 36,
+            "align": "top",
+            "margins": [
+              0,
+              16,
+              0,
+              0
+            ],
+            "visible": false,
+            "children": [
+              {
+                "class": "SegmentedControl",
+                "name": "segGroup",
+                "items": "10 s;1 min;5 min;15 min;30 min;1 h",
+                "item_index": 0,
+                "width": 420,
+                "align": "right",
+                "on_change": "seg_group_change",
+                "translate": false
+              },
+              {
+                "class": "Label",
+                "name": "lblGroup",
+                "text": "Agrupar a cada",
+                "align": "client",
+                "h_align": "trailing",
+                "style": "muted",
+                "margins": [
+                  0,
+                  0,
+                  10,
+                  0
+                ],
+                "trimming": "character"
+              }
+            ]
+          },
+          {
+            "class": "Chart",
+            "name": "chtRequests",
+            "title": "Pedidos",
+            "kind": "area",
+            "height": 260,
+            "animate": false,
+            "legend_position": "top",
+            "align": "top",
+            "margins": [
+              0,
+              8,
+              0,
+              0
+            ],
+            "time_axis": true,
+            "select_range": true,
+            "sync": "synCharts",
+            "area_opacity": 0.35
+          },
+          {
+            "class": "GridLayout",
+            "name": "grdCharts",
+            "min_column_width": 420,
+            "gap": 12,
+            "row_height": 260,
+            "align": "top",
+            "height": 260,
+            "auto_size": true,
+            "margins": [
+              0,
+              12,
+              0,
+              0
+            ],
+            "children": [
+              {
+                "class": "Chart",
+                "name": "chtNetwork",
+                "title": "Rede",
+                "kind": "line",
+                "height": 260,
+                "animate": false,
+                "legend_position": "top",
+                "time_axis": true,
+                "select_range": true,
+                "sync": "synCharts",
+                "area_opacity": 0.35
+              },
+              {
+                "class": "Chart",
+                "name": "chtTimes",
+                "title": "Tempo médio (ms)",
+                "kind": "line",
+                "height": 260,
+                "animate": false,
+                "legend_position": "top",
+                "legend": false,
+                "time_axis": true,
+                "select_range": true,
+                "sync": "synCharts",
+                "area_opacity": 0.35
+              }
+            ]
+          },
+          {
+            "class": "Layout",
+            "name": "layRoutes",
+            "height": 40,
+            "align": "top",
+            "margins": [
+              0,
+              16,
+              0,
+              4
+            ],
+            "children": [
+              {
+                "class": "Button",
+                "name": "btnCalls",
+                "text": "Ver as chamadas",
+                "width": 170,
+                "align": "right",
+                "margins": [
+                  8,
+                  2,
+                  0,
+                  2
+                ],
+                "visible": false,
+                "on_click": "btn_calls_click"
+              },
+              {
+                "class": "Label",
+                "name": "lblRoutes",
+                "text": "Rotas",
+                "bold": true,
+                "font_size": 16,
+                "align": "client"
+              }
+            ]
+          },
+          {
+            "class": "DataGrid",
+            "name": "grdRoutes",
+            "data_source": "dsRoutes",
+            "align": "top",
+            "height": 240,
+            "read_only": true,
+            "sortable": true,
+            "indicator": false,
+            "row_height": 30,
+            "empty_text": "Nenhum pedido ainda",
+            "on_dbl_click": "grd_routes_dbl_click",
+            "on_key_down": "grd_routes_key_down"
+          },
+          {
+            "class": "Layout",
+            "name": "layDatabase",
+            "align": "top",
+            "auto_size": true,
+            "height": 500,
+            "visible": false,
+            "margins": [
+              0,
+              0,
+              0,
+              24
+            ],
+            "children": [
+              {
+                "class": "Label",
+                "name": "lblPools",
+                "text": "Banco de dados",
+                "bold": true,
+                "font_size": 16,
+                "height": 30,
+                "align": "top",
+                "margins": [
+                  0,
+                  20,
+                  0,
+                  6
+                ]
+              },
+              {
+                "class": "DataGrid",
+                "name": "grdPools",
+                "data_source": "dsPools",
+                "align": "top",
+                "height": 240,
+                "read_only": true,
+                "sortable": false,
+                "indicator": false,
+                "row_height": 30,
+                "empty_text": ""
+              },
+              {
+                "class": "Label",
+                "name": "lblStatements",
+                "text": "Comandos SQL",
+                "bold": true,
+                "font_size": 16,
+                "height": 30,
+                "align": "top",
+                "margins": [
+                  0,
+                  20,
+                  0,
+                  6
+                ]
+              },
+              {
+                "class": "DataGrid",
+                "name": "grdStatements",
+                "data_source": "dsStatements",
+                "align": "top",
+                "height": 240,
+                "read_only": true,
+                "sortable": true,
+                "indicator": false,
+                "row_height": 30,
+                "empty_text": "Nenhum comando ainda"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

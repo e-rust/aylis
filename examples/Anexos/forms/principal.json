@@ -15,9 +15,11 @@
         "name": "apiServer",
         "active": true,
         "base_path": "/api",
+        "metrics": true,
         "title": "Anexos",
         "version": "1.0.0",
-        "description": "Guarda arquivos e os devolve a quem tem permissão. Entre pela rota `POST /api/conta/entrar`."
+        "description": "Guarda arquivos e os devolve a quem tem permissão. Entre pela rota `POST /api/conta/entrar`.",
+        "stats_path": "/stats"
       },
       {
         "class": "ApiFiles",

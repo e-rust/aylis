@@ -740,7 +740,7 @@ impl Ui {
             Trigger::Pressed => &mut state.pressed,
             Trigger::Focused => &mut state.focused,
             Trigger::Checked => &mut state.checked,
-            Trigger::None | Trigger::Appear | Trigger::HoverWithin => return,
+            Trigger::None | Trigger::Appear | Trigger::HoverWithin | Trigger::Open => return,
         };
         if *flag != value {
             *flag = value;

@@ -10,7 +10,7 @@
 
 use aylis_core::{Brush, Canvas, EventArgs, EventCtx, Key, KeyEvent, PaintCtx, PointF, RectF, Stroke, TextAlign, TextStyle, Trimming};
 
-use super::{Memo, expand_tabs};
+use super::{Memo, TEXT_RECT, TEXT_STYLE_RANGE, expand_tabs};
 
 /// Uma sugestão da lista (o autocompletar, e as do gatilho no `Memo` comum).
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -69,6 +69,19 @@ pub struct TextRange {
 pub const TEXT_RANGE: aylis_core::RecordInfo =
     aylis_core::RecordInfo { name: "TextRange", fields: &[("start", aylis_core::PropKind::Int), ("end", aylis_core::PropKind::Int)] };
 
+/// A cor de fundo de uma linha do texto, a partir de 1 (`set_line_colors`, `line_colors`): um
+/// token do tema ou `#RRGGBB`, com a transparência que quiser (`#RRGGBBAA`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct LineColor {
+    pub line: i64,
+    pub color: String,
+}
+
+/// O registro do [`LineColor`] no acesso tipado.
+pub const LINE_COLOR: aylis_core::RecordInfo =
+    aylis_core::RecordInfo { name: "LineColor", fields: &[("line", aylis_core::PropKind::Int), ("color", aylis_core::PropKind::Color)] };
+
 /// Os métodos do `Memo` pelo nome (o `invoke`, as outras linguagens).
 pub(super) const METHODS: &[aylis_core::MethodInfo] = {
     use aylis_core::{MethodInfo, PropKind};
@@ -81,6 +94,14 @@ pub(super) const METHODS: &[aylis_core::MethodInfo] = {
         MethodInfo::new("hide_suggestions", &[], None),
         MethodInfo::new("set_highlights", &[PropKind::RecordList(&TEXT_RANGE)], None).params(&["ranges"]),
         MethodInfo::new("highlights", &[], Some(PropKind::RecordList(&TEXT_RANGE))),
+        MethodInfo::new("set_line_colors", &[PropKind::RecordList(&LINE_COLOR)], None).params(&["lines"]),
+        MethodInfo::new("line_colors", &[], Some(PropKind::RecordList(&LINE_COLOR))),
+        // Os trechos com estilo próprio e onde o texto está na tela (veja `memo_spans.rs`).
+        MethodInfo::new("set_text_styles", &[PropKind::RecordList(&TEXT_STYLE_RANGE)], None).params(&["styles"]),
+        MethodInfo::new("text_styles", &[], Some(PropKind::RecordList(&TEXT_STYLE_RANGE))),
+        MethodInfo::new("char_rect", &[PropKind::Int], Some(PropKind::Bounds)).params(&["index"]),
+        MethodInfo::new("text_rects", &[PropKind::Int, PropKind::Int], Some(PropKind::RecordList(&TEXT_RECT))).params(&["start", "end"]),
+        MethodInfo::new("index_at_point", &[PropKind::Float, PropKind::Float], Some(PropKind::Int)).params(&["x", "y"]),
         // O desfazer pelo nome (antes só pela API Rust: `clear_undo`, 24/11).
         MethodInfo::new("undo", &[], Some(PropKind::Bool)),
         MethodInfo::new("redo", &[], Some(PropKind::Bool)),
@@ -810,6 +831,30 @@ impl Memo {
                 let ranges: Vec<TextRange> = self.highlights.iter().map(|&(a, b)| TextRange { start: a as i64, end: b as i64 }).collect();
                 return Ok(PropValue::String(crate::records::to_json(&ranges)));
             }
+            "set_line_colors" => {
+                self.set_line_colors(crate::records::parse_list::<LineColor>(&text(0)));
+                ctx.repaint();
+            }
+            "line_colors" => return Ok(PropValue::String(crate::records::to_json(&self.line_colors()))),
+            "set_text_styles" => {
+                self.set_text_styles(crate::records::parse_list::<super::TextStyleRange>(&text(0)));
+                ctx.repaint();
+            }
+            "text_styles" => return Ok(PropValue::String(crate::records::to_json(&self.text_styles))),
+            // Em `Bounds` (left, top, right, bottom), como o `item_rect` da árvore; `Null`: fora da vista.
+            "char_rect" => {
+                let index = args.first().ok_or("char_rect(index): falta a posição")?.to_i64().map_err(|e| e.to_string())?;
+                let rect = usize::try_from(index).ok().and_then(|i| self.char_rect(ctx.ui, i));
+                return Ok(rect.map_or(PropValue::Null, |r| PropValue::Bounds(aylis_core::Bounds::new(r.x, r.y, r.right(), r.bottom()))));
+            }
+            "text_rects" => {
+                let at = |i: usize| -> Result<usize, String> { Ok(args.get(i).ok_or("text_rects(start, end): falta o trecho")?.to_i64().map_err(|e| e.to_string())?.max(0) as usize) };
+                return Ok(PropValue::String(crate::records::to_json(&self.text_rects(ctx.ui, at(0)?, at(1)?))));
+            }
+            "index_at_point" => {
+                let at = |i: usize| -> Result<f32, String> { Ok(args.get(i).ok_or("index_at_point(x, y): falta o ponto")?.to_f64().map_err(|e| e.to_string())? as f32) };
+                return Ok(PropValue::Int(self.index_at_point(ctx.ui, aylis_core::PointF::new(at(0)?, at(1)?)) as i64));
+            }
             // Desfazer e refazer pelo código valem também no somente leitura (como o
             // `insert_text`: quem chama é o app). O texto mudou: o `on_change` como no Ctrl+Z.
             "undo" | "redo" => {
@@ -1020,7 +1065,7 @@ impl Memo {
     /// rolagem e as linhas da última pintura: quem mostra a dica por fora (a IDE, numa caixa
     /// própria) a põe perto da palavra. `None` antes da primeira pintura.
     pub fn index_rect(&self, ui: &aylis_core::Ui, index: usize) -> Option<RectF> {
-        let lh = self.line_height.get();
+        let lh = self.line_px.get();
         if lh <= 0.0 {
             return None;
         }

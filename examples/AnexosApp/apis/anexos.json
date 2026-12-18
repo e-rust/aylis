@@ -345,7 +345,7 @@
           }
         },
         "summary": "Os usuários e as permissões deles",
-        "description": "Permissão: usuarios.gravar\nA resposta pode ter até 60 segundos",
+        "description": "Permissão: usuarios.gravar  \nA resposta pode ter até 60 segundos",
         "x-aylis-handler": "listar",
         "security": [
           {
@@ -691,7 +691,7 @@
           }
         },
         "summary": "Os anexos, do mais novo ao mais antigo",
-        "description": "Uma página por vez. Para a seguinte, mande no `before` o `next` desta.\n\nPermissão: anexos.ler\nA resposta pode ter até 30 segundos",
+        "description": "Uma página por vez. Para a seguinte, mande no `before` o `next` desta.\n\nPermissão: anexos.ler  \nA resposta pode ter até 30 segundos",
         "x-aylis-handler": "listar",
         "parameters": [
           {
@@ -1013,7 +1013,7 @@
           }
         },
         "summary": "Avisa, na hora, os anexos enviados e apagados",
-        "description": "Os eventos são `enviado`, com os dados do anexo, e `apagado`, com o código dele.\n\nEventos (SSE): a conexão fica aberta, e o servidor manda cada aviso na hora\nPermissão: anexos.ler",
+        "description": "Os eventos são `enviado`, com os dados do anexo, e `apagado`, com o código dele.\n\nEventos (SSE): a conexão fica aberta, e o servidor manda cada aviso na hora  \nPermissão: anexos.ler",
         "x-aylis-handler": "acompanhar",
         "x-aylis-kind": "events",
         "security": [
@@ -1075,7 +1075,7 @@
           }
         },
         "summary": "A conversa sobre um anexo, ao vivo",
-        "description": "Mande um texto: ele chega a todos que estão na conversa, com o nome de quem escreveu.\n\nUm WebSocket (ws:// ou wss://): a conexão fica aberta, com mensagens nos dois sentidos\nPermissão: anexos.ler",
+        "description": "Mande um texto: ele chega a todos que estão na conversa, com o nome de quem escreveu.\n\nUm WebSocket (ws:// ou wss://): a conexão fica aberta, com mensagens nos dois sentidos  \nPermissão: anexos.ler",
         "x-aylis-handler": "conversar",
         "x-aylis-kind": "websocket",
         "parameters": [

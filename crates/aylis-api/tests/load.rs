@@ -1,7 +1,9 @@
 //! A API sob carga: milhares de conexões ao mesmo tempo, handlers em paralelo e arquivos grandes.
 //!
 //! **Nada é gravado no disco**: o servidor e os clientes rodam neste processo, pelo `127.0.0.1`, e
-//! os arquivos são gerados e conferidos na memória, aos pedaços. O resultado só sai na tela.
+//! os arquivos são gerados e conferidos na memória, aos pedaços. O resultado só sai na tela. A
+//! exceção é o `what_the_statistics_cost`, que mede justamente a gravação dos números (um SQLite de
+//! poucos MB na pasta temporária, apagado no fim); nenhum arquivo transferido passa por ele.
 //!
 //! Os testes leves rodam sempre (conferem que está certo, não a velocidade). Os de medição:
 //!
@@ -106,6 +108,10 @@ impl Seek for Fake {
 // O servidor
 
 fn server(props: Value) -> (Ui, u16) {
+    server_with(props, None)
+}
+
+fn server_with(props: Value, resources: Option<Box<dyn aylis_core::platform::ResourceService>>) -> (Ui, u16) {
     let mut all = json!({ "class": "ApiServer", "name": "apiServer", "port": 0, "log": false });
     for (k, v) in props.as_object().unwrap() {
         all[k] = v.clone();
@@ -132,6 +138,9 @@ fn server(props: Value) -> (Ui, u16) {
             { "class": "ApiRoute", "name": "rot_ignora", "method": "post", "path": "/ignora", "handler": "ignora", "access": "public", "stream_body": true, "max_body": 1_i64 << 40 }
         ] } ] } });
     let mut ui = Ui::new();
+    if resources.is_some() {
+        ui.services_mut().resources = resources;
+    }
     ui.register_class::<aylis_controls_system::DataModule>("Standard");
     aylis_api::register(&mut ui);
     register_route(&mut ui, "dmCarga.eco", |r, _: &ApiContext| Ok(ApiResponse::json(&json!({ "n": r.required::<i64>("n")? }))));
@@ -859,4 +868,33 @@ fn a_client_that_stops_reading_loses_the_connection() {
         let reply = tokio::time::timeout(Duration::from_secs(10), c.get("/eco/1")).await.expect("a vaga não voltou").unwrap();
         assert_eq!(reply.0, 200);
     });
+}
+
+/// O que guardar as estatísticas custa a cada pedido. Aqui há um arquivo: o SQLite delas, apagado no
+/// fim.
+#[test]
+#[ignore = "medição: em release, uma por vez"]
+#[cfg(feature = "stats")]
+fn what_the_statistics_cost() {
+    struct Page;
+    impl aylis_core::platform::ResourceService for Page {
+        fn read(&self, path: &str) -> Option<Vec<u8>> {
+            (path == "assets/stats/index.html").then(|| b"x".to_vec())
+        }
+
+        fn list(&self, _: &str) -> Vec<String> {
+            vec!["assets/stats/index.html".into()]
+        }
+    }
+    let dir = std::env::temp_dir().join(format!("aylis-load-stats-{}", std::process::id()));
+    let stats = json!({ "metrics": true, "stats_path": "/stats", "stats_page": "assets/stats", "stats_file": dir.join("stats.db") });
+    for round in 0..3 {
+        for (name, props) in [("sem métricas", json!({})), ("com as métricas", json!({ "metrics": true })), ("com as estatísticas guardadas", stats.clone())] {
+            let (_ui, port) = server_with(props, Some(Box::new(Page)));
+            let s = hammer(&format!("{name}, rodada {round}"), port, 200, 2000, echo_path, echo_is_mine);
+            assert_eq!(s.errors, 0);
+        }
+    }
+    println!("o arquivo: {} KB", std::fs::read_dir(&dir).unwrap().flatten().filter_map(|f| f.metadata().ok()).map(|m| m.len()).sum::<u64>() / 1024);
+    let _ = std::fs::remove_dir_all(&dir);
 }

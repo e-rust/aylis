@@ -447,3 +447,23 @@ fn ctrl_title_click_adds_columns_to_the_order() {
     title_click(&mut s, 200.0, true);
     assert_eq!(index(&s), "");
 }
+
+/// O app que abre o registro no duplo clique numa grade só de leitura: o seletor de texto da célula
+/// ficava aberto por trás, e o duplo clique seguinte caía nele em vez de na grade.
+#[test]
+fn the_double_click_of_the_app_comes_every_time() {
+    let mut s = setup(3);
+    s.ui.get_mut::<DataGrid>(s.grid).unwrap().read_only = true;
+    let editors = |s: &Setup| s.ui.components().filter(|id| s.ui.get::<CellEditor>(*id).is_some()).count();
+    double_press(&mut s, 150.0, 45.0);
+    assert_eq!(editors(&s), 1, "sem o evento, o texto da célula fica selecionável");
+    s.ui.key_down(s.form, key(Key::Escape));
+    let count = Rc::new(RefCell::new(0));
+    let seen = count.clone();
+    s.ui.on(s.grid, "on_dbl_click", move |_, _, _| *seen.borrow_mut() += 1);
+    for round in 1..=3 {
+        s.ui.set_time(s.ui.time() + 5.0);
+        double_press(&mut s, 150.0, 45.0);
+        assert_eq!((*count.borrow(), editors(&s)), (round, 0));
+    }
+}

@@ -21,6 +21,11 @@ O servidor HTTP da API (console e serviço). Com `active`, atende as rotas de to
 | `metrics_path` | Caminho das métricas | texto | O caminho em que as métricas saem no formato do Prometheus (`/metrics`), fora do `base_path`; vazio: não saem. Sem o `metrics_token_env`, só este computador as lê. |
 | `metrics_days` | Guardar métricas por (dias) | inteiro | Guarda as métricas de cada minuto no banco por estes dias (as tabelas `aylis_api_metrics` e `aylis_api_statements`); 0: não guarda. Precisa do `metrics` e do `database`. |
 | `multi_instance` | Várias cópias no ar | lógico | Várias cópias do programa atendem a mesma API (o Docker com réplicas): as travas, os limites das rotas, os pedidos repetidos e as sessões passam a valer entre todas, pelo banco. |
+| `stats_path` | Caminho das estatísticas | texto | O caminho da página das estatísticas (`/stats`), fora do `base_path`: os pedidos, os tempos, os erros e os comandos do banco. Precisa do `metrics`. Sem o `metrics_token_env`, só este computador a vê; com ele, a página pede o token. Vazio: não há página. |
+| `stats_page` | Pasta da página das estatísticas | texto | A página das estatísticas feita por você, como no `docs_page` (`assets/stats`). Vazio: a pronta. |
+| `stats_file` | Arquivo das estatísticas | texto | O arquivo SQLite em que as estatísticas ficam guardadas, ao lado do executável. Vazio: `data/<programa>-stats.db`. No Docker, ponha-o num volume. |
+| `stats_days` | Dias de estatísticas | inteiro | Por quantos dias as estatísticas ficam guardadas (os números, e as chamadas com o IP e o usuário); 0: nada é gravado, e a página mostra só o que houve desde que a API ligou. |
+| `stats_calls` | Chamadas guardadas por rota | inteiro | Quantas chamadas de cada rota ficam guardadas, as últimas, com o IP, o usuário e o tempo; 0: nenhuma. |
 | `log` | Registrar os pedidos | lógico | Escreve uma linha por pedido na saída do programa (método, caminho, status, tempo). Num pico que o terminal não acompanha, as linhas a mais são contadas e não escritas. |
 
 ### Cache
@@ -44,6 +49,7 @@ O servidor HTTP da API (console e serviço). Com `active`, atende as rotas de to
 | `description` | Descrição | texto | O texto do alto da documentação: o que a API faz e como começar. |
 | `docs` | Quem vê a documentação | um de: `local`, `public`, `off` | Quem vê a página da documentação, com todas as rotas e o teste delas. Nasce só para este computador. |
 | `docs_path` | Caminho da documentação | texto | O caminho da página, fora do `base_path`; o OpenAPI (Swagger) fica em `openapi.json` dentro dele. Vazio: não há página. |
+| `docs_page` | Pasta da página da documentação | texto | A página da documentação feita por você: a pasta dos `assets` com o projeto web publicado (`assets/docs`). Vazio: a pronta. |
 
 ### Limites
 

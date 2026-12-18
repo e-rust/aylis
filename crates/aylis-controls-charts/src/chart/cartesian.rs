@@ -1316,8 +1316,10 @@ fn time_ticks(lo: f64, hi: f64, max: usize) -> Vec<(f64, String)> {
     let span = (hi - lo).max(1e-9);
     let max = max.max(2) as f64;
     let date = |t: f64| civil_from_days(t.floor() as i64);
-    // Horas e dias: passos fixos.
-    for step in [1.0 / 24.0, 2.0 / 24.0, 3.0 / 24.0, 6.0 / 24.0, 12.0 / 24.0, 1.0, 2.0, 7.0, 14.0] {
+    // Minutos (só num trecho curto, em que as horas dariam uma ou duas marcas), horas e dias.
+    let minutes = [1.0, 2.0, 5.0, 10.0, 15.0, 30.0].map(|m| m / 1440.0);
+    let minutes = if span < 3.0 / 24.0 { &minutes[..] } else { &[] };
+    for step in minutes.iter().copied().chain([1.0 / 24.0, 2.0 / 24.0, 3.0 / 24.0, 6.0 / 24.0, 12.0 / 24.0, 1.0, 2.0, 7.0, 14.0]) {
         if span / step <= max {
             let mut out = Vec::new();
             let mut t = (lo / step).ceil() * step;

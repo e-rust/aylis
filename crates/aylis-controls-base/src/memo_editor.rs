@@ -811,7 +811,7 @@ impl Memo {
     /// O ponto do minimapa vira a rolagem: a linha dele fica no meio da vista.
     pub(super) fn minimap_scroll(&mut self, p: PointF) -> bool {
         let Some((area, scale)) = self.minimap_rect.get() else { return false };
-        let lh = self.line_height.get().max(1.0);
+        let lh = self.line_px.get().max(1.0);
         let row = ((p.y - area.y) / scale).max(0.0);
         let view_h = self.text_height.get();
         let mut s = self.scroll.get();

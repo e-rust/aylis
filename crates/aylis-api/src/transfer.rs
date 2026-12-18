@@ -5,8 +5,7 @@
 
 use std::io::{self, Read, Seek, SeekFrom};
 use std::pin::Pin;
-use std::sync::atomic::Ordering;
-use std::sync::{Arc, mpsc};
+use std::sync::mpsc;
 use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
@@ -21,7 +20,7 @@ use tokio::time::Sleep;
 
 use crate::ApiError;
 use crate::context::Source;
-use crate::metrics::Counters;
+use crate::metrics::Counted;
 
 /// O pedaço lido por vez. Maior quase não acelera; menor gasta mais com a troca de thread.
 const CHUNK: usize = 64 * 1024;
@@ -48,12 +47,12 @@ pub(crate) struct Outgoing {
     left: Option<u64>,
     path: String,
     /// Onde somar o que foi mandado.
-    pub counted: Option<Arc<Counters>>,
+    pub counted: Counted,
 }
 
 impl Outgoing {
     pub fn new(source: Source, start: u64, length: Option<u64>, path: String) -> Self {
-        Self { state: State::Start(source, start), left: length, path, counted: None }
+        Self { state: State::Start(source, start), left: length, path, counted: Counted::default() }
     }
 
     fn fail(&mut self, e: io::Error) -> Poll<Option<Result<Frame<Bytes>, io::Error>>> {
@@ -127,9 +126,7 @@ impl Body for Outgoing {
                         *left -= chunk.len() as u64;
                     }
                     this.state = State::Idle(source);
-                    if let Some(c) = &this.counted {
-                        c.bytes_out.fetch_add(chunk.len() as u64, Ordering::Relaxed);
-                    }
+                    this.counted.sent(chunk.len() as u64);
                     return Poll::Ready(Some(Ok(Frame::data(chunk))));
                 }
             }
@@ -191,7 +188,7 @@ pub(crate) struct IncomingReader {
     /// Quanto esperar sem chegar nada.
     pub idle: Duration,
     /// Onde somar o que chegou.
-    pub counted: Option<Arc<Counters>>,
+    pub counted: Counted,
 }
 
 impl Read for IncomingReader {
@@ -208,9 +205,7 @@ impl Read for IncomingReader {
                     if self.received > self.limit {
                         return Err(io::Error::other(ApiError::new(413, tf("O corpo do pedido passa de {0} bytes", &[&self.limit]))));
                     }
-                    if let Some(c) = &self.counted {
-                        c.bytes_in.fetch_add(data.len() as u64, Ordering::Relaxed);
-                    }
+                    self.counted.received(data.len() as u64);
                     self.chunk = data;
                 }
             }

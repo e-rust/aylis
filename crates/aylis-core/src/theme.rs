@@ -111,6 +111,9 @@ pub struct StyleProps {
     pub font_weight: Option<crate::canvas::FontWeight>,
     pub font_size: Option<f32>,
     pub italic: Option<bool>,
+    /// O sublinhado e o tachado do texto.
+    pub underline: Option<bool>,
+    pub strikeout: Option<bool>,
     /// O espaço entre as partes de um controle feito de várias (os botões do `ButtonGroup`, a
     /// marcação do `SegmentedControl` até a borda), em pixels: 0 cola (o relatório do
     /// Tabernáculo, C38). Sem ele, o de cada controle.
@@ -318,6 +321,12 @@ impl StyleProps {
         if mask.italic.is_some() {
             out.italic = None;
         }
+        if mask.underline.is_some() {
+            out.underline = None;
+        }
+        if mask.strikeout.is_some() {
+            out.strikeout = None;
+        }
         if mask.gap.is_some() {
             out.gap = None;
         }
@@ -415,6 +424,12 @@ impl StyleProps {
         }
         if other.italic.is_some() {
             self.italic = other.italic;
+        }
+        if other.underline.is_some() {
+            self.underline = other.underline;
+        }
+        if other.strikeout.is_some() {
+            self.strikeout = other.strikeout;
         }
         if other.icon_size.is_some() {
             self.icon_size = other.icon_size;
@@ -1429,6 +1444,12 @@ impl Theme {
                 }
                 if let Some(italic) = acc.italic {
                     font.italic = italic;
+                }
+                if let Some(underline) = acc.underline {
+                    font.underline = underline;
+                }
+                if let Some(strikeout) = acc.strikeout {
+                    font.strikeout = strikeout;
                 }
                 font
             },

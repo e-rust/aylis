@@ -209,13 +209,16 @@ pub enum Trigger {
     /// linha inteira de uma lista com o mouse no título. O `hover` é só o controle debaixo do
     /// mouse (decidido em 22/11: um gatilho novo, para não mudar os forms que já usam o `hover`).
     HoverWithin,
+    /// O controle abriu (o `Popover`): ao abrir, do valor inicial ao final; ao fechar, de volta,
+    /// e o controle só some quando ela termina (a transição de entrada e saída do CSS).
+    Open,
 }
 
 impl PropEnum for Trigger {
-    const NAMES: &'static [&'static str] = &["none", "hover", "pressed", "focused", "checked", "appear", "hover_within"];
+    const NAMES: &'static [&'static str] = &["none", "hover", "pressed", "focused", "checked", "appear", "hover_within", "open"];
 
     fn from_index(index: usize) -> Option<Self> {
-        [Trigger::None, Trigger::Hover, Trigger::Pressed, Trigger::Focused, Trigger::Checked, Trigger::Appear, Trigger::HoverWithin]
+        [Trigger::None, Trigger::Hover, Trigger::Pressed, Trigger::Focused, Trigger::Checked, Trigger::Appear, Trigger::HoverWithin, Trigger::Open]
             .get(index)
             .copied()
     }
@@ -493,6 +496,49 @@ impl Ui {
         }
     }
 
+    /// As animações `open` filhas de `control` rodam: abrindo (`open`), do valor inicial ao
+    /// final; fechando, de volta ao valor de antes. Uma que ainda está rodando (o fechar no meio
+    /// da entrada, ou o abrir no meio da saída) continua do valor em que está, sem pulo. Devolve
+    /// quantos milissegundos faltam para a última terminar (0: nenhuma, ou no designer).
+    pub fn play_open_animations(&mut self, control: ComponentId, open: bool) -> f32 {
+        if self.design_mode {
+            return 0.0;
+        }
+        let animations: Vec<ComponentId> = self
+            .children(control)
+            .iter()
+            .copied()
+            .filter(|&c| self.get::<PropertyAnimation>(c).is_some_and(|a| a.enabled && a.trigger == Trigger::Open))
+            .collect();
+        let mut longest: f32 = 0.0;
+        for animation in animations {
+            let Some(mut a) = self.get::<PropertyAnimation>(animation).cloned() else { continue };
+            if !open {
+                // A saída vai ao valor inicial (o `opacity` de 1 volta a 0, e não ao valor do
+                // form), do ponto em que está.
+                let Some(target) = self.parent(animation) else { continue };
+                let Ok(current) = self.get_prop(target, &a.property) else { continue };
+                let to = if a.start_value == PropValue::Null { a.original.clone().unwrap_or_else(|| current.clone()) } else { a.start_value.clone() };
+                let options = AnimationOptions { duration_ms: a.duration, delay_ms: 0.0, easing: a.easing, auto_reverse: false, looping: false };
+                if self.animate_from_to(target, &a.property, current, to, options, Some(animation)).is_ok() {
+                    longest = longest.max(a.duration);
+                }
+                continue;
+            }
+            if self.animations.iter().any(|r| r.owner == Some(animation)) {
+                // Abriu no meio da saída: volta do ponto em que ela estava.
+                a.start_value = PropValue::Null;
+            }
+            if self.play_with(animation, &mut a, true).is_ok() {
+                longest = longest.max(a.delay + a.duration);
+            }
+            if let Some(anim) = self.get_mut::<PropertyAnimation>(animation) {
+                anim.original = a.original;
+            }
+        }
+        longest
+    }
+
     /// Para a [`PropertyAnimation`] `animation` (o valor fica onde está).
     pub fn stop_animation(&mut self, animation: ComponentId) {
         self.animations.retain(|r| r.owner != Some(animation));
@@ -623,7 +669,7 @@ impl Ui {
                 Trigger::Focused => state.focused,
                 Trigger::Checked => state.checked,
                 Trigger::HoverWithin => self.hover_within(target).0,
-                Trigger::None | Trigger::Appear => false,
+                Trigger::None | Trigger::Appear | Trigger::Open => false,
             };
             if enabled && active {
                 self.settle_animation(animation, true);
@@ -752,7 +798,8 @@ pub struct PropertyAnimation {
     /// A curva de velocidade da animação (`linear`, `out_quad`...): como o valor anda no tempo.
     pub easing: Easing,
     /// O estado do pai que dispara a animação (`hover`, `pressed`, `focused`, `checked`,
-    /// `appear`); `none`: só por código.
+    /// `appear`, `hover_within`; `open`: a entrada e a saída do `Popover`); `none`: só por
+    /// código.
     pub trigger: Trigger,
     /// Chegando ao fim, volta ao valor inicial pelo mesmo caminho.
     pub auto_reverse: bool,

@@ -67,3 +67,55 @@ fn the_options_screen_has_a_tab_per_language_and_mcp() {
         }
     }
 }
+
+/// A fonte do código e o tamanho da interface, nas Opções → Geral: o OK aplica na hora (no editor
+/// já aberto e no zoom do app), guarda para a próxima IDE, e o "Padrão" e o 100% desfazem.
+#[test]
+fn the_code_font_and_the_interface_scale_are_applied_and_remembered() {
+    let file = std::env::temp_dir().join(format!("aylis-fonte-{}.rs", std::process::id()));
+    std::fs::write(&file, "fn main() {}\n").unwrap();
+    let state = shared(Document::new());
+    let mut ide = app::build(state.clone());
+    let ui = &mut ide.ui;
+    let code = aylis_ide::codewindow::open(ui, &file, 1).unwrap();
+    let font = |ui: &aylis_core::Ui, memo| ui.get_prop(memo, "font_size").ok().and_then(|v| v.to_f64().ok());
+    let standard = font(ui, code.memo);
+    let choose = |ui: &mut aylis_core::Ui, font: i64, scale: i64, button: &str| {
+        options::open(ui, &state, &ide.ids);
+        let form = ui.find("frmOpcoesIde").expect("a tela abriu");
+        for (name, index) in [("cbxFonteCodigo", font), ("cbxTamanhoInterface", scale)] {
+            let combo = ui.find(name).unwrap_or_else(|| panic!("{name}"));
+            ui.set_prop(combo, "item_index", index).unwrap();
+        }
+        let mut all = vec![form];
+        let mut i = 0;
+        while i < all.len() {
+            all.extend(ui.children(all[i]).iter().copied());
+            i += 1;
+        }
+        let button = all.into_iter().find(|&c| ui.get::<aylis_controls::Button>(c).is_some_and(|b| b.text == button)).unwrap();
+        ui.click(button);
+        assert!(ui.find("frmOpcoesIde").is_none(), "fechou");
+    };
+    // 18 é o 11º da lista (Padrão, 8, 9...); 125% é o quinto.
+    choose(ui, 11, 4, "Cancelar");
+    assert_eq!((font(ui, code.memo), ui.zoom()), (standard, 1.0), "cancelar não muda nada");
+    choose(ui, 11, 4, "OK");
+    assert_eq!((font(ui, code.memo), ui.zoom()), (Some(18.0), 1.25));
+
+    // Outra IDE: abre com os dois, e a tela mostra o escolhido.
+    let mut again = app::build(shared(Document::new()));
+    aylis_ide::actions::restore_layout(&mut again.ui, &again.ids);
+    assert_eq!(again.ui.zoom(), 1.25);
+    let reopened = aylis_ide::codewindow::open(&mut again.ui, &file, 1).unwrap();
+    assert_eq!(font(&again.ui, reopened.memo), Some(18.0));
+    options::open(&mut again.ui, &again.state, &again.ids);
+    let shown = |name: &str| again.ui.find(name).and_then(|c| again.ui.get::<aylis_controls::ComboBox>(c)).map(|c| c.text().to_string());
+    assert_eq!((shown("cbxFonteCodigo").as_deref(), shown("cbxTamanhoInterface").as_deref()), (Some("18"), Some("125%")));
+    drop(again);
+
+    choose(ui, 0, 2, "OK");
+    assert_eq!((font(ui, code.memo), ui.zoom()), (standard, 1.0));
+    assert_eq!((aylis_ide::actions::code_font_size(), aylis_ide::actions::interface_scale()), (0.0, 100));
+    let _ = std::fs::remove_file(&file);
+}

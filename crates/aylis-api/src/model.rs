@@ -747,6 +747,15 @@ pub struct ServerInfo {
     pub description: String,
     pub docs: ApiDocs,
     pub docs_path: String,
+    pub docs_page: String,
+    pub metrics: bool,
+    pub metrics_token_env: String,
+    pub metrics_days: u32,
+    pub stats_path: String,
+    pub stats_page: String,
+    pub stats_file: String,
+    pub stats_days: u32,
+    pub stats_calls: u32,
     /// Os sites que podem chamar a API pelo navegador, separados por `;`.
     pub cors_origins: String,
     /// Os proxies que dizem o endereço de quem chama, separados por `;`.
@@ -820,7 +829,12 @@ pub fn cors_list(text: &str) -> Result<Vec<String>, String> {
 /// Confere o que é do servidor.
 pub fn check_server(server: &ServerInfo) -> Vec<Problem> {
     let problem = |message| Problem { form: server.form.clone(), component: server.name.clone(), message, pending: false };
-    cors_list(&server.cors_origins).err().into_iter().chain(proxy_list(&server.trusted_proxies).err()).map(problem).collect()
+    let pages = ApiPage::ALL.into_iter().filter(|p| !server.page_folder(*p).is_empty() && asset_folder(server.page_folder(*p)).is_none());
+    let pages = pages.map(|p| format!("{}: a página fica numa pasta dos assets do projeto (assets/{}), e não em '{}'", p.property(), p.folder(), server.page_folder(p)));
+    let stats = server.page_path(ApiPage::Stats);
+    let off = (stats.is_some() && !server.metrics).then(|| "o stats_path mostra as métricas: ligue também o metrics".to_string());
+    let same = (stats.is_some() && stats == server.page_path(ApiPage::Docs)).then(|| "o docs_path e o stats_path não podem ser o mesmo".to_string());
+    cors_list(&server.cors_origins).err().into_iter().chain(proxy_list(&server.trusted_proxies).err()).chain(pages).chain(off).chain(same).map(problem).collect()
 }
 
 impl ServerInfo {
@@ -868,6 +882,15 @@ pub fn server_in(layout: &Value) -> Option<ServerInfo> {
         description: text(node, "description"),
         docs: choice(node, "docs"),
         docs_path: if node["docs_path"].is_null() { DEFAULT_DOCS_PATH.into() } else { text(node, "docs_path") },
+        docs_page: text(node, "docs_page"),
+        metrics: node["metrics"].as_bool().unwrap_or(false),
+        metrics_token_env: text(node, "metrics_token_env"),
+        metrics_days: node["metrics_days"].as_u64().and_then(|n| u32::try_from(n).ok()).unwrap_or(0),
+        stats_path: text(node, "stats_path"),
+        stats_page: text(node, "stats_page"),
+        stats_file: text(node, "stats_file"),
+        stats_days: node["stats_days"].as_u64().and_then(|n| u32::try_from(n).ok()).unwrap_or(DEFAULT_STATS_DAYS),
+        stats_calls: node["stats_calls"].as_u64().and_then(|n| u32::try_from(n).ok()).unwrap_or(DEFAULT_STATS_CALLS),
         cors_origins: text(node, "cors_origins"),
         trusted_proxies: text(node, "trusted_proxies"),
     })
@@ -875,6 +898,9 @@ pub fn server_in(layout: &Value) -> Option<ServerInfo> {
 
 /// A porta de um `ApiServer` novo.
 pub const DEFAULT_PORT: u16 = 8080;
+/// Por quantos dias um `ApiServer` novo guarda as estatísticas, e quantas chamadas de cada rota.
+pub const DEFAULT_STATS_DAYS: u32 = 30;
+pub const DEFAULT_STATS_CALLS: u32 = 10_000;
 /// O caminho da documentação de um `ApiServer` novo.
 pub const DEFAULT_DOCS_PATH: &str = "/docs";
 /// O cabeçalho da chave de um `ApiServer` novo.
@@ -1207,13 +1233,69 @@ impl Site {
 
     /// A pasta dentro do projeto, com `/` e sem a barra do fim (`assets/site`).
     pub fn project_folder(&self) -> Result<String, String> {
-        let folder = self.folder.trim().replace('\\', "/");
-        let parts: Vec<&str> = folder.trim_start_matches("./").split('/').filter(|p| !p.is_empty()).collect();
-        // Só os `assets` vão no executável, e uma pasta deles: os outros são do programa.
-        if parts.len() < 2 || parts[0] != "assets" || parts.iter().any(|p| p.starts_with('.') || p.contains(':')) {
-            return Err(format!("com source = project, a pasta fica dentro dos assets do projeto (assets/site), e não em '{}'", self.folder));
+        asset_folder(&self.folder).ok_or_else(|| format!("com source = project, a pasta fica dentro dos assets do projeto (assets/site), e não em '{}'", self.folder))
+    }
+}
+
+/// Uma pasta dos `assets` do projeto, com `/` e sem a barra do fim. `None`: fora deles, que são os que
+/// vão no executável, ou os `assets` inteiros, que têm também os arquivos do programa.
+pub fn asset_folder(folder: &str) -> Option<String> {
+    let folder = folder.trim().replace('\\', "/");
+    let parts: Vec<&str> = folder.trim_start_matches("./").split('/').filter(|p| !p.is_empty()).collect();
+    (parts.len() >= 2 && parts[0] == "assets" && !parts.iter().any(|p| p.starts_with('.') || p.contains(':'))).then(|| parts.join("/"))
+}
+
+/// Uma das páginas que a própria API mostra.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ApiPage {
+    Docs,
+    Stats,
+}
+
+impl ApiPage {
+    pub const ALL: [ApiPage; 2] = [ApiPage::Docs, ApiPage::Stats];
+
+    /// A propriedade do `ApiServer` com a pasta da página personalizada.
+    pub fn property(self) -> &'static str {
+        match self {
+            ApiPage::Docs => "docs_page",
+            ApiPage::Stats => "stats_page",
         }
-        Ok(parts.join("/"))
+    }
+
+    /// O projeto da página pronta, em `crates/aylis-api/pages`.
+    pub fn project(self) -> &'static str {
+        match self {
+            ApiPage::Docs => "ApiDocs",
+            ApiPage::Stats => "ApiStats",
+        }
+    }
+
+    /// A pasta da pronta em `resources/pages`, e a sugerida para a personalizada nos `assets`.
+    pub fn folder(self) -> &'static str {
+        match self {
+            ApiPage::Docs => "docs",
+            ApiPage::Stats => "stats",
+        }
+    }
+}
+
+impl ServerInfo {
+    /// O caminho de uma página; `None`: o servidor não a mostra.
+    pub fn page_path(&self, page: ApiPage) -> Option<String> {
+        let (on, path) = match page {
+            ApiPage::Docs => (self.docs != ApiDocs::Off, &self.docs_path),
+            ApiPage::Stats => (true, &self.stats_path),
+        };
+        (on && !path.trim().is_empty()).then(|| join_path(&[path])).map(|p| p.trim_end_matches('/').to_string())
+    }
+
+    /// A pasta da personalizada (vazia: a pronta).
+    pub fn page_folder(&self, page: ApiPage) -> &str {
+        match page {
+            ApiPage::Docs => self.docs_page.trim(),
+            ApiPage::Stats => self.stats_page.trim(),
+        }
     }
 }
 

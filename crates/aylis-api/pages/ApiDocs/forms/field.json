@@ -1,0 +1,85 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "fraField",
+    "caption": "Campo",
+    "width": 720,
+    "height": 64,
+    "padding": [
+      0,
+      4
+    ],
+    "children": [
+      {
+        "class": "Layout",
+        "name": "layName",
+        "width": 220,
+        "align": "left",
+        "children": [
+          {
+            "class": "Label",
+            "name": "lblName",
+            "height": 24,
+            "align": "top",
+            "bold": true,
+            "trimming": "character",
+            "translate": false
+          },
+          {
+            "class": "Label",
+            "name": "lblKind",
+            "height": 20,
+            "align": "top",
+            "style": "caption",
+            "trimming": "character",
+            "translate": false
+          }
+        ]
+      },
+      {
+        "class": "Layout",
+        "name": "layValue",
+        "align": "client",
+        "children": [
+          {
+            "class": "Label",
+            "name": "lblNote",
+            "height": 20,
+            "align": "bottom",
+            "style": "caption",
+            "trimming": "character",
+            "translate": false
+          },
+          {
+            "class": "ComboBox",
+            "name": "cbxValue",
+            "align": "client",
+            "visible": false,
+            "translate": false
+          },
+          {
+            "class": "Button",
+            "name": "btnFile",
+            "text": "Escolher…",
+            "width": 130,
+            "align": "right",
+            "margins": [
+              8,
+              0,
+              0,
+              0
+            ],
+            "visible": false
+          },
+          {
+            "class": "Edit",
+            "name": "edtValue",
+            "align": "client",
+            "translate": false
+          }
+        ]
+      }
+    ]
+  }
+}

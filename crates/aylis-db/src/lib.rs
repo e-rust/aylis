@@ -33,6 +33,8 @@ pub use aylis_core::providers::{DbError, DbErrorKind, DbIsolation, DbSettings, D
 pub use component::{DB_STATEMENT_LOG, Database, MySqlDriver, PostgresDriver, SqlServerDriver, SqliteDriver, databases, migrate, pool, register, secret_from_env};
 pub use connection::{Db, DbParams};
 pub use migrate::DbMigration;
-pub use monitor::{DbLog, DbStatement, DbStatementLog};
+pub use monitor::{DbLog, DbStatement, DbStatementLog, DbWatch};
 pub use pool::{DbPool, DbPoolSettings, DbPoolStats};
+#[cfg(all(feature = "sqlite", not(target_arch = "wasm32")))]
+pub use sqlite::sqlite_file;
 pub use value::{DbRow, FromDb, ToDb, to_json as value_to_json};

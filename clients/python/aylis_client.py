@@ -1389,6 +1389,16 @@ class Aylis:
         """Troca o idioma com o app aberto (formatos e textos da tela)."""
         self.send("set_language", language=language)
 
+    def put_resource(self, path, data):
+        """Guarda um arquivo (bytes) na memória da tela com o caminho `path` (`anexos/1.png`): o
+        `image` de um `Image` ou a imagem de um `Markdown` com esse caminho mostram estes bytes.
+        Tire com `remove_resource` quando não precisar mais (o Aylis não limpa sozinho)."""
+        self.send("put_resource", path=path, base64=base64.b64encode(data).decode("ascii"))
+
+    def remove_resource(self, path):
+        """Tira da memória um arquivo de `put_resource`."""
+        self.send("remove_resource", path=path)
+
     def toast(self, text):
         """Aviso rápido no rodapé da tela, que some sozinho."""
         self.send("toast", text=text)

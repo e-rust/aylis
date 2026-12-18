@@ -31,7 +31,10 @@ A API é a mesma em todas, com os nomes de cada linguagem:
 - `tr_plural(n, "{0} arquivo", "{0} arquivos", valores...)` (`trPlural`/`TrPlural`): a forma
   certa do plural no idioma do aplicativo; `{0}` é a quantidade, e os valores vão para `{1}`,
   `{2}`...;
-- `set_language(idioma)` (`setLanguage`/`SetLanguage`): troca o idioma com o app aberto.
+- `set_language(idioma)` (`setLanguage`/`SetLanguage`): troca o idioma com o app aberto;
+- `put_resource(caminho, bytes)` (`putResource`/`PutResource`) e `remove_resource(caminho)`:
+  guardam e tiram um arquivo da memória da tela (a imagem colada que um `Image` ou um
+  `Markdown` mostram pelo caminho).
 
 A IDE acha os textos a traduzir procurando `tr(`, `Tr(`, `tr_plural(`, `trPlural(` e
 `TrPlural(` seguidos de um texto entre aspas: use esses nomes, com o texto escrito ali.

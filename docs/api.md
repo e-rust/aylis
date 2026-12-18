@@ -49,6 +49,7 @@ download de arquivos grandes, um site que usa a API e o teste pela rede.
 - **Código** grava, gera a função que faltar e abre o fonte nela.
 - **Testar…** manda um pedido à API em execução e mostra a resposta. Uma rota que fica aberta abre na
   página da documentação, que a testa.
+- **Estatísticas…** diz [o que a API guarda e mostra dos próprios números](#a-página-das-estatísticas).
 - **CORS…** diz [quais sites podem chamar a API](#chamar-a-api-de-outro-site-cors).
 - **Documentação…** mostra e exporta a [página da documentação](#a-documentação-da-api).
 - Uma rota com ⚠ tem algo a acertar, como um caminho repetido ou a falta do handler. O motivo
@@ -568,6 +569,35 @@ as conexões abertas e as mensagens das que ficam abertas.
   `aylis_api_metrics` e `aylis_api_statements` (os comandos SQL, por rota). Com o banco fora do ar, até
   uma hora de medidas espera na memória.
 
+### A página das estatísticas
+
+Na tela Rotas, **Estatísticas…** → **Mostrar a página das estatísticas**. Com a API no ar, ela abre em
+`http://127.0.0.1:8080/stats` e mostra, por período:
+
+- **Os pedidos, as recusas e as falhas.** De 10 em 10 segundos nas últimas 24 horas, ou agrupados por 1,
+  5, 15 ou 30 minutos ou por hora, até os 30 dias. Arraste sobre o gráfico para aproximar.
+- **A rede** (enviado e recebido, contando o conteúdo, sem os cabeçalhos) e **o tempo médio**.
+- **As rotas.** Dois cliques numa delas mostram as últimas chamadas: quando, o IP, o usuário que se
+  identificou, o status, o tempo e o tamanho.
+
+Os números ficam num arquivo SQLite, sem precisar de um `Database`:
+
+| Propriedade do `ApiServer` | Para |
+|---|---|
+| `stats_path` | o endereço da página (vazio: desligada) |
+| `stats_days` | por quantos dias guardar (30); 0: só os números de agora, sem arquivo |
+| `stats_calls` | quantas chamadas guardar de cada rota (10.000); 0: nenhuma |
+| `stats_file` | o arquivo; vazio: `data/<programa>-stats.db`, ao lado do programa |
+| `metrics_token_env` | a variável com o token que a página pede; sem ela, só este computador abre |
+
+- **Dados pessoais.** O IP e o usuário de cada chamada ficam nesse arquivo. Diminua o `stats_days` ou
+  ponha `stats_calls` em 0 se a sua empresa não pode guardá-los. O conteúdo, o endereço com os valores
+  da pesquisa e o token nunca são gravados.
+- **No Docker**, aponte o `stats_file` para um volume; senão, os números somem com o contêiner. Com várias
+  cópias, cada uma tem o seu arquivo e mostra só o que atendeu: para juntar todas, use o `metrics_days`.
+- **O custo** de guardar ficou entre 1% e 4% dos pedidos por segundo na nossa medição (cerca de 90 mil
+  por segundo). O que ainda não foi gravado quando o programa cai são até 10 segundos.
+
 ## O banco de dados
 
 Ponha um `Database` no DataModule, com o provedor do seu banco (`PostgresDriver`, `MySqlDriver`, que
@@ -710,6 +740,23 @@ Quase tudo sai do cadastro das rotas. O que falta, você escreve na tela **Rotas
 A página nasce visível só neste computador (`docs: local`), mesmo com um proxy na frente. Com `public`,
 quem alcança a API vê todas as rotas, inclusive as protegidas, mas continua precisando se identificar
 para usá-las. `off` desliga.
+
+### Uma página com a sua cara
+
+A página da documentação e a das estatísticas são projetos web do Aylis, e vão prontas dentro do
+programa. Para mudar uma delas, em **Documentação…** ou **Estatísticas…** escolha **Página →
+Personalizada**:
+
+1. **Abrir o projeto** copia o projeto da página para `pages/ApiDocs` (ou `pages/ApiStats`), dentro do
+   seu, e o abre noutra janela da IDE. Mude o que quiser: ele é seu.
+2. **Publicar** compila a página para `assets/docs` (ou `assets/stats`).
+3. Compile a API: ela leva a sua página no lugar da pronta.
+
+Sem a IDE, `aylis-tool api-pages Loja.aylisproj docs` (ou `stats`) faz os três passos, menos compilar a
+API. Para voltar à pronta, escolha **A pronta do Aylis** (o `docs_page` ou o `stats_page` vazio). A
+página também pode ser um site qualquer, com um `index.html` na pasta: os dados vêm do
+`openapi.json`, ao lado da documentação, e do `data.json`, do `history.json` e do `calls.json`, ao lado
+das estatísticas.
 
 ## Usar a API num app
 

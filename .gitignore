@@ -25,3 +25,6 @@ examples/**/cpp/compile_commands.json
 
 # Configuração local das sessões do Claude (caminhos desta máquina)
 .claude/launch.json
+
+# As páginas prontas da API: as versões das dependências são as do repositório
+crates/aylis-api/pages/*/rust/Cargo.lock

@@ -367,6 +367,24 @@ pub struct ApiServer {
     /// O caminho da página, fora do `base_path`; o OpenAPI (Swagger) fica em `openapi.json` dentro
     /// dele. Vazio: não há página.
     pub docs_path: String,
+    /// A página da documentação feita por você: a pasta dos `assets` com o projeto web publicado
+    /// (`assets/docs`). Vazio: a pronta.
+    pub docs_page: String,
+    /// O caminho da página das estatísticas (`/stats`), fora do `base_path`: os pedidos, os tempos, os
+    /// erros e os comandos do banco. Precisa do `metrics`. Sem o `metrics_token_env`, só este
+    /// computador a vê; com ele, a página pede o token. Vazio: não há página.
+    pub stats_path: String,
+    /// A página das estatísticas feita por você, como no `docs_page` (`assets/stats`). Vazio: a pronta.
+    pub stats_page: String,
+    /// O arquivo SQLite em que as estatísticas ficam guardadas, ao lado do executável. Vazio:
+    /// `data/<programa>-stats.db`. No Docker, ponha-o num volume.
+    pub stats_file: String,
+    /// Por quantos dias as estatísticas ficam guardadas (os números, e as chamadas com o IP e o
+    /// usuário); 0: nada é gravado, e a página mostra só o que houve desde que a API ligou.
+    pub stats_days: u32,
+    /// Quantas chamadas de cada rota ficam guardadas, as últimas, com o IP, o usuário e o tempo; 0:
+    /// nenhuma.
+    pub stats_calls: u32,
     /// Escreve uma linha por pedido na saída do programa (método, caminho, status, tempo). Num
     /// pico que o terminal não acompanha, as linhas a mais são contadas e não escritas.
     pub log: bool,
@@ -425,6 +443,12 @@ impl Default for ApiServer {
             description: String::new(),
             docs: ApiDocs::Local,
             docs_path: model::DEFAULT_DOCS_PATH.into(),
+            docs_page: String::new(),
+            stats_path: String::new(),
+            stats_page: String::new(),
+            stats_file: String::new(),
+            stats_days: crate::model::DEFAULT_STATS_DAYS,
+            stats_calls: crate::model::DEFAULT_STATS_CALLS,
             log: true,
             running: None,
             attempted: false,
@@ -468,6 +492,20 @@ impl ApiServer {
         String::new()
     }
 
+    /// O endereço da página das estatísticas (vazio: parada ou sem a página).
+    #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
+    pub fn stats_url(&self) -> String {
+        match (&self.running, self.info("").page_path(model::ApiPage::Stats)) {
+            (Some(r), Some(path)) if r.has_stats() => format!("{}://{}{path}", self.scheme(), r.address()),
+            _ => String::new(),
+        }
+    }
+
+    #[cfg(not(all(feature = "server", not(target_arch = "wasm32"))))]
+    pub fn stats_url(&self) -> String {
+        String::new()
+    }
+
     /// O servidor como o modelo o vê.
     #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
     fn info(&self, name: &str) -> model::ServerInfo {
@@ -484,6 +522,15 @@ impl ApiServer {
             description: self.description.clone(),
             docs: self.docs,
             docs_path: self.docs_path.clone(),
+            docs_page: self.docs_page.clone(),
+            metrics: self.metrics,
+            metrics_token_env: self.metrics_token_env.clone(),
+            metrics_days: self.metrics_days,
+            stats_path: self.stats_path.clone(),
+            stats_page: self.stats_page.clone(),
+            stats_file: self.stats_file.clone(),
+            stats_days: self.stats_days,
+            stats_calls: self.stats_calls,
             cors_origins: self.cors_origins.clone(),
             trusted_proxies: self.trusted_proxies.clone(),
         }
@@ -520,6 +567,10 @@ impl ApiServer {
                     let docs = self.docs_url();
                     if !docs.is_empty() {
                         println!("Documentação: {docs}");
+                    }
+                    let stats = self.stats_url();
+                    if !stats.is_empty() {
+                        println!("Estatísticas: {stats}");
                     }
                 }
             }
@@ -575,6 +626,19 @@ impl ApiServer {
         let tasks = tasks(ctx.ui)?;
         let databases = Arc::new(self.databases(ctx.ui)?);
         let registry = ctx.ui.extension::<Registry>();
+        #[cfg(not(feature = "stats"))]
+        if !self.stats_path.trim().is_empty() {
+            return Err("as estatísticas não estão neste programa (falta a feature api-stats: gere o código de novo)".into());
+        }
+        #[cfg(feature = "stats")]
+        let history = if self.stats_path.trim().is_empty() || self.stats_days == 0 {
+            None
+        } else {
+            let pools: Vec<_> = databases.pools().cloned().collect();
+            let opened = crate::history::place(&self.stats_file).and_then(|file| crate::history::History::open(&file, self.stats_days, self.stats_calls, registry.metrics.clone(), &pools));
+            // Uma pasta sem permissão de gravação não derruba a API: a página fica com os números de agora.
+            opened.map(Arc::new).map_err(|e| aylis_core::stderr_line!("API: {e}")).ok()
+        };
         let (mut sessions, mut shared) = (registry.sessions.clone(), registry.shared.clone());
         // O app pode ter dado os dois lugares (um Redis): então o banco não faz falta.
         let in_database = self.multi_instance && (shared.is_none() || sessions.is_none());
@@ -597,6 +661,8 @@ impl ApiServer {
             metrics: self.metrics.then(|| registry.metrics.clone()),
             databases,
             keeper,
+            #[cfg(feature = "stats")]
+            history,
             hub: registry.hub.clone(),
             others: shared,
             tasks,
@@ -631,10 +697,14 @@ impl ApiServer {
     fn table(&self, ctx: &mut EventCtx<'_>) -> Result<crate::server::Table, String> {
         let info = self.info(ctx.ui.name(ctx.id).unwrap_or_default());
         let (modules, providers) = (modules(ctx.ui), providers(ctx.ui));
-        let sites = sites(ctx.ui)?;
+        let problems: Vec<String> = model::check_server(&info).into_iter().map(|p| p.message).collect();
+        if !problems.is_empty() {
+            return Err(problems.join("\n"));
+        }
+        let (pages, sites) = (pages(ctx.ui, &info)?, sites(ctx.ui)?);
         let registry = ctx.ui.extension::<Registry>();
         let metrics = self.metrics.then_some(&*registry.metrics);
-        let table = crate::server::Table::build(&info, &modules, &providers, registry, metrics)?;
+        let table = crate::server::Table::build(&info, &modules, &providers, pages, registry, metrics)?;
         Ok(table.with_sites(sites, metrics))
     }
 
@@ -723,6 +793,40 @@ fn tasks(ui: &mut Ui) -> Result<Vec<crate::tasks::TaskRun>, String> {
     Ok(out)
 }
 
+/// Os arquivos de uma pasta dos `assets` do projeto, na memória.
+#[cfg(all(feature = "server", not(target_arch = "wasm32")))]
+fn project_files(ui: &Ui, folder: &str) -> Result<crate::files::Root, String> {
+    let resources = ui.services().resources.as_ref().ok_or("este programa não tem os arquivos do projeto")?;
+    let prefix = format!("{folder}/");
+    let files: Vec<(String, Vec<u8>)> = resources.list(&prefix).into_iter().filter_map(|name| Some((name.strip_prefix(&prefix)?.to_string(), resources.read(&name)?))).collect();
+    if files.is_empty() { Err(format!("nenhum arquivo em {folder}")) } else { Ok(crate::files::Root::memory(files)) }
+}
+
+/// Os arquivos das páginas ligadas: a personalizada ou a pronta.
+#[cfg(all(feature = "server", not(target_arch = "wasm32")))]
+fn pages(ui: &Ui, info: &model::ServerInfo) -> Result<crate::server::Pages, String> {
+    use model::ApiPage;
+    let root = |page: ApiPage| {
+        if info.page_path(page).is_none() {
+            return Ok(None);
+        }
+        if let Some(folder) = model::asset_folder(info.page_folder(page)) {
+            return project_files(ui, &folder).map(Some).map_err(|e| format!("{}: {e} (publique o projeto da página nela)", page.property()));
+        }
+        match page {
+            // A documentação nasce ligada: sem a página, a API liga assim mesmo, com o `openapi.json`.
+            ApiPage::Docs => crate::pages::docs().or_else(|e| {
+                aylis_core::stderr_line!("API: documentação: {e}");
+                Ok::<_, &str>(crate::files::Root::memory([]))
+            }),
+            ApiPage::Stats => crate::pages::stats(),
+        }
+        .map(Some)
+        .map_err(|e| format!("{}: {e}", page.property()))
+    };
+    Ok(crate::server::Pages { docs: root(ApiPage::Docs)?, stats: root(ApiPage::Stats)? })
+}
+
 /// Os sites dos DataModules abertos, com os arquivos do projeto já na memória.
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
 fn sites(ui: &Ui) -> Result<Vec<crate::files::Site>, String> {
@@ -740,20 +844,13 @@ fn sites(ui: &Ui) -> Result<Vec<crate::files::Site>, String> {
     if !problems.is_empty() {
         return Err(problems.join("\n"));
     }
-    let project = |s: &model::Site| {
-        let folder = s.project_folder()?;
-        let resources = ui.services().resources.as_ref().ok_or("este programa não tem os arquivos do projeto")?;
-        let prefix = format!("{folder}/");
-        let files: Vec<(String, Vec<u8>)> = resources.list(&prefix).into_iter().filter_map(|name| Some((name.strip_prefix(&prefix)?.to_string(), resources.read(&name)?))).collect();
-        if files.is_empty() { Err(format!("nenhum arquivo em {folder}")) } else { Ok(Root::memory(files)) }
-    };
     all.into_iter()
         .filter(|(s, _)| s.enabled)
         .map(|(s, store)| {
             let root = match s.source {
                 model::ApiFilesSource::Folder => Root::folder(s.folder.trim()),
                 model::ApiFilesSource::Memory => Ok(Root::memory([])),
-                model::ApiFilesSource::Project => project(&s),
+                model::ApiFilesSource::Project => s.project_folder().and_then(|folder| project_files(ui, &folder)),
             }
             .map_err(|e| format!("{}.{}: {e}", s.form, s.name))?;
             let (path, max_age) = (s.full_path().trim_end_matches('/').to_string(), s.cache_browser.div_ceil(1000));
@@ -814,9 +911,15 @@ impl Component for ApiServer {
         description: String => "Documentation",
         docs: ApiDocs => "Documentation",
         docs_path: String => "Documentation",
+        docs_page: String => "Documentation",
+        stats_path: String => "Behavior",
+        stats_page: String => "Behavior",
+        stats_file: String => "Behavior",
+        stats_days: u32 => "Behavior",
+        stats_calls: u32 => "Behavior",
         log: bool => "Behavior";
         events: on_request: ApiLog, on_error: String;
-        computed: url: String => url / ignore_text, docs_url: String => docs_url / ignore_text, running: bool => running / ignore_bool, last_error: String => last_error / ignore_text
+        computed: url: String => url / ignore_text, docs_url: String => docs_url / ignore_text, stats_url: String => stats_url / ignore_text, running: bool => running / ignore_bool, last_error: String => last_error / ignore_text
     }
 
     fn default_event(&self) -> Option<&'static str> {
@@ -836,7 +939,7 @@ impl Component for ApiServer {
     }
 
     fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
-        if !matches!(name, "url" | "docs_url" | "running" | "last_error") {
+        if !matches!(name, "url" | "docs_url" | "stats_url" | "running" | "last_error") {
             // Religa com a configuração nova.
             self.running = None;
             self.attempted = false;

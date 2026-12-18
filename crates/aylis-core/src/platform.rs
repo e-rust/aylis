@@ -466,6 +466,82 @@ pub trait ResourceService {
     fn list(&self, _prefix: &str) -> Vec<String> {
         Vec::new()
     }
+
+    /// O registro de arquivos em memória ([`Ui::put_resource`](crate::Ui::put_resource)), se
+    /// for ele.
+    fn memory_mut(&mut self) -> Option<&mut MemoryResources> {
+        None
+    }
+}
+
+/// Os arquivos que o app guarda na memória ([`Ui::put_resource`](crate::Ui::put_resource)):
+/// uma imagem colada, baixada ou gerada, que nunca vira arquivo. Fica por cima do serviço de
+/// recursos que já estava, e toda leitura de recurso (o `Image`, o `Markdown`, o
+/// `AnimatedImage`, as fontes, o áudio) vê estes primeiro.
+pub struct MemoryResources {
+    files: std::collections::HashMap<String, std::sync::Arc<Vec<u8>>>,
+    inner: Option<Box<dyn ResourceService>>,
+}
+
+impl MemoryResources {
+    /// Quantos arquivos e quantos bytes estão guardados.
+    pub fn usage(&self) -> (usize, usize) {
+        (self.files.len(), self.files.values().map(|b| b.len()).sum())
+    }
+}
+
+impl ResourceService for MemoryResources {
+    fn read(&self, path: &str) -> Option<Vec<u8>> {
+        match self.files.get(path) {
+            Some(bytes) => Some(bytes.as_ref().clone()),
+            None => self.inner.as_ref()?.read(path),
+        }
+    }
+
+    fn list(&self, prefix: &str) -> Vec<String> {
+        let mut out = self.inner.as_ref().map(|r| r.list(prefix)).unwrap_or_default();
+        out.extend(self.files.keys().filter(|k| k.starts_with(prefix)).cloned());
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    fn memory_mut(&mut self) -> Option<&mut MemoryResources> {
+        Some(self)
+    }
+}
+
+impl crate::Ui {
+    /// Guarda `bytes` na memória com o caminho `path` (`anexos/1.png`): daí em diante, todo
+    /// controle que lê esse caminho como recurso (o `image` do `Image`, a imagem do `Markdown`,
+    /// o `AnimatedImage`) recebe estes bytes, antes dos arquivos do projeto. Guarde antes de
+    /// pôr o caminho no controle; para trocar uma imagem que já está na tela, use outro caminho
+    /// (o controle guarda a que já leu). A memória é do app: tire com
+    /// [`remove_resource`](Self::remove_resource) o que não precisa mais (a conversa fechou),
+    /// o Aylis não limpa sozinho. Guarde depois de instalar o serviço de recursos (trocar o
+    /// serviço depois esquece os guardados).
+    pub fn put_resource(&mut self, path: &str, bytes: Vec<u8>) {
+        let services = self.services_mut();
+        if !services.resources.as_mut().is_some_and(|r| r.memory_mut().is_some()) {
+            let inner = services.resources.take();
+            services.resources = Some(Box::new(MemoryResources { files: Default::default(), inner }));
+        }
+        if let Some(memory) = services.resources.as_mut().and_then(|r| r.memory_mut()) {
+            memory.files.insert(path.to_string(), std::sync::Arc::new(bytes));
+        }
+        // O caminho que faltava na pintura anterior aparece na próxima.
+        self.invalidate();
+    }
+
+    /// Tira da memória o arquivo de [`put_resource`](Self::put_resource). Devolve se ele
+    /// estava lá.
+    pub fn remove_resource(&mut self, path: &str) -> bool {
+        let removed = self.services_mut().resources.as_mut().and_then(|r| r.memory_mut()).is_some_and(|m| m.files.remove(path).is_some());
+        if removed {
+            self.invalidate();
+        }
+        removed
+    }
 }
 
 /// Cria forms pelo nome (como o `Application.CreateForm`). O `aylis-project` instala um que

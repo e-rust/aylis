@@ -183,6 +183,32 @@ pub fn set_backdrop(state: &Shared, backdrop: crate::surface::Backdrop) {
     update_config(BACKDROP_OPTION, Value::from(backdrop.name()));
 }
 
+/// O tamanho da fonte do código em todos os editores (sem a chave: o padrão).
+pub const CODE_FONT_OPTION: &str = "code_font_size";
+/// Os limites do tamanho da fonte do código.
+pub const CODE_FONT_SIZES: std::ops::RangeInclusive<i64> = 8..=40;
+
+/// O tamanho guardado da fonte do código; 0: o padrão.
+pub fn code_font_size() -> f32 {
+    config_value(CODE_FONT_OPTION).as_f64().filter(|s| *s > 0.0).map_or(0.0, |s| s.clamp(*CODE_FONT_SIZES.start() as f64, *CODE_FONT_SIZES.end() as f64) as f32)
+}
+
+/// O tamanho da interface da IDE inteira, em % (sem a chave: 100).
+pub const INTERFACE_SCALE_OPTION: &str = "interface_scale";
+/// Os tamanhos oferecidos nas Opções.
+pub const INTERFACE_SCALES: [i64; 9] = [80, 90, 100, 110, 125, 140, 150, 175, 200];
+
+/// O tamanho guardado da interface (100: o normal).
+pub fn interface_scale() -> i64 {
+    config_value(INTERFACE_SCALE_OPTION).as_i64().map_or(100, |s| s.clamp(INTERFACE_SCALES[0], INTERFACE_SCALES[INTERFACE_SCALES.len() - 1]))
+}
+
+/// Muda o tamanho da IDE inteira (na hora, em todas as janelas) e guarda a escolha.
+pub fn set_interface_scale(ui: &mut Ui, percent: i64) {
+    update_config(INTERFACE_SCALE_OPTION, if percent == 100 { Value::Null } else { Value::from(percent) });
+    ui.set_zoom(percent as f32 / 100.0);
+}
+
 /// Lê os arquivos recentes guardados.
 pub fn load_config(state: &Shared) {
     let Some(path) = config_path() else { return };
@@ -390,8 +416,9 @@ pub fn apply_layout(ui: &mut Ui, ids: &Ids, layout: &Value) {
     ui.invalidate();
 }
 
-/// Lê a janela e os painéis guardados e aplica (antes de abrir a janela).
+/// Lê a janela, os painéis e o tamanho da interface guardados e aplica (antes de abrir a janela).
 pub fn restore_layout(ui: &mut Ui, ids: &Ids) {
+    ui.set_zoom(interface_scale() as f32 / 100.0);
     let Some(path) = config_path() else { return };
     let Some(config) = std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { return };
     if let Some(layout) = config.get("layout") {

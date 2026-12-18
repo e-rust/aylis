@@ -466,6 +466,21 @@ pub fn open_at(ui: &mut Ui, state: &Shared, ids: &Ids, tab: &str) {
     let backdrop = crate::dialogs::combo(ui, line, &["Xadrez", "Branco", "Preto"], "");
     let chosen = crate::surface::Backdrop::ALL.iter().position(|b| *b == state.borrow().backdrop).unwrap_or(0);
     let _ = ui.set_prop(backdrop, "item_index", chosen as i64);
+    // O tamanho do código (o mesmo do Ctrl+= e do Ctrl+-) e o da IDE inteira.
+    let sizes: Vec<String> = crate::actions::CODE_FONT_SIZES.map(|s| s.to_string()).collect();
+    let mut names = vec!["Padrão"];
+    names.extend(sizes.iter().map(String::as_str));
+    let line = crate::dialogs::field(ui, general, "Tamanho da fonte do código");
+    let _ = ui.set_prop(ui.children(line)[0], "width", 300.0);
+    let code_font = crate::dialogs::combo(ui, line, &names, "");
+    let _ = ui.set_name(code_font, "cbxFonteCodigo");
+    let size = crate::actions::code_font_size().round() as i64;
+    let _ = ui.set_prop(code_font, "item_index", if size > 0 { size - crate::actions::CODE_FONT_SIZES.start() + 1 } else { 0 });
+    let line = crate::dialogs::field(ui, general, "Tamanho da interface da IDE");
+    let _ = ui.set_prop(ui.children(line)[0], "width", 300.0);
+    let scales: Vec<String> = crate::actions::INTERFACE_SCALES.iter().map(|s| format!("{s}%")).collect();
+    let scale = crate::dialogs::combo(ui, line, &scales.iter().map(String::as_str).collect::<Vec<_>>(), &format!("{}%", crate::actions::interface_scale()));
+    let _ = ui.set_name(scale, "cbxTamanhoInterface");
     let trusted_title = caption(ui, general, "Projetos confiáveis (compilam e executam sem perguntar)");
     ui.control_mut(trusted_title).unwrap().set_margins([0.0, 14.0, 0.0, 2.0]);
     let trusted = ui.add(Memo::new(aylis_tools::trust::list().join("\n")), general);
@@ -600,6 +615,19 @@ pub fn open_at(ui: &mut Ui, state: &Shared, ids: &Ids, tab: &str) {
             let index = ui.get::<aylis_controls::ComboBox>(backdrop).map_or(0, |c| c.item_index.max(0) as usize);
             if let Some(&b) = crate::surface::Backdrop::ALL.get(index).filter(|b| **b != state2.borrow().backdrop) {
                 crate::actions::set_backdrop(&state2, b);
+            }
+            let index_of = |ui: &Ui, id| ui.get::<aylis_controls::ComboBox>(id).map_or(-1, |c| c.item_index);
+            // Só o que mudou: um tamanho fora da lista (mexido na configuração) não se perde.
+            let chosen = match index_of(ui, code_font) {
+                i if i > 0 => i - 1 + crate::actions::CODE_FONT_SIZES.start(),
+                _ => 0,
+            };
+            if chosen != crate::actions::code_font_size().round() as i64 {
+                crate::codewindow::set_font_size(ui, chosen as f32);
+            }
+            let percent = usize::try_from(index_of(ui, scale)).ok().and_then(|i| crate::actions::INTERFACE_SCALES.get(i).copied());
+            if let Some(percent) = percent.filter(|p| *p != crate::actions::interface_scale()) {
+                crate::actions::set_interface_scale(ui, percent);
             }
             if !errors.is_empty() {
                 state2.borrow_mut().status = format!("⚠ {}", errors.join("; "));

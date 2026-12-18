@@ -160,6 +160,18 @@ pub struct Memo {
     /// As palavras destacadas onde aparecem inteiras (sem diferença de maiúsculas), separadas
     /// por `;`, no estilo `Memo.highlight` do tema, como o `set_highlights`.
     pub highlight_words: String,
+    /// A altura de cada linha, em vezes o tamanho da fonte (o `line-height` do CSS); 0: a do
+    /// controle (1.45).
+    pub line_height: f32,
+    /// O espaço sem seleção entre uma linha selecionada e a seguinte, em pontos; 0: a seleção
+    /// fica contínua.
+    pub selection_gap: f32,
+    /// O fundo do texto selecionado, com a transparência que quiser (`#3B82F660`); vazio: a
+    /// `selection` do tema (ou a do `color_theme`).
+    pub selection_color: Option<aylis_core::Color>,
+    /// O fundo da linha do cursor, com o foco no controle (transparente: nenhum); vazio: um tom
+    /// leve no código (ou o do `color_theme`), e nada no texto comum.
+    pub current_line_color: Option<aylis_core::Color>,
     /// Cor do cursor; vazio: a cor do texto.
     pub caret_color: Option<aylis_core::Color>,
     /// A largura do cursor, em pontos.
@@ -214,6 +226,14 @@ pub struct Memo {
     exec_note: String,
     /// As marcas da calha por linha (a partir de 1): a cobertura ([`Memo::set_line_marks`]).
     line_marks: std::collections::HashMap<usize, LineMark>,
+    /// Os trechos com estilo próprio ([`Memo::set_text_styles`]).
+    text_styles: Vec<TextStyleRange>,
+    /// O que o app pinta embaixo do texto ([`Memo::paint_under_text`]).
+    under_text: Option<Box<spans::UnderText>>,
+    /// A área do texto na última pintura (sem a calha e sem as barras), no controle.
+    text_area: Cell<RectF>,
+    /// A cor de fundo das linhas (a partir de 0; [`Memo::set_line_colors`]).
+    line_colors: std::collections::BTreeMap<usize, String>,
     /// Os textos apagados no fim das linhas (a partir de 1): quantas vezes o handler rodou e
     /// quanto levou ([`Memo::set_line_notes`]).
     line_notes: Vec<(usize, String)>,
@@ -255,7 +275,7 @@ pub struct Memo {
     /// Medidas da última pintura (para o mouse e as setas): origem do texto, altura e
     /// largura da área de texto.
     origin: Cell<PointF>,
-    line_height: Cell<f32>,
+    line_px: Cell<f32>,
     text_width: Cell<f32>,
     visible_lines: Cell<usize>,
     /// A altura da área de texto: a roda e o minimapa calculam o fim da rolagem com ela, a
@@ -415,6 +435,10 @@ impl Default for Memo {
             suggest_triggers: String::new(),
             highlight_words: String::new(),
             caret_color: None,
+            line_height: 0.0,
+            selection_gap: 2.0,
+            selection_color: None,
+            current_line_color: None,
             caret_width: 1.5,
             caret_style: crate::CaretStyle::Line,
             caret_blink: 1000,
@@ -445,6 +469,10 @@ impl Default for Memo {
             exec_line: None,
             exec_note: String::new(),
             line_marks: std::collections::HashMap::new(),
+            line_colors: std::collections::BTreeMap::new(),
+            text_styles: Vec::new(),
+            under_text: None,
+            text_area: Cell::new(RectF::default()),
             line_notes: Vec::new(),
             line_marks_moved: false,
             gutter_width: Cell::new(0.0),
@@ -473,7 +501,7 @@ impl Default for Memo {
             minimap_hover: false,
             cursor: crate::basic::DeclaredCursor::new(CursorShape::Text),
             origin: Cell::new(PointF::ZERO),
-            line_height: Cell::new(20.0),
+            line_px: Cell::new(20.0),
             text_width: Cell::new(200.0),
             visible_lines: Cell::new(5),
             text_height: Cell::new(0.0),
@@ -705,6 +733,22 @@ fn x_of_char(blocks: &[Block], line: &str, index: usize, measure: &mut dyn FnMut
     x + measure(&line[start..end])
 }
 
+/// Desenha `text` no lugar que ele ocupa no estilo normal (`at`). Mais largo no outro peso, é
+/// encolhido nele: o cursor, a seleção e o clique continuam medidos no estilo normal. Na fonte
+/// monoespaçada a largura é a mesma, e nada é encolhido.
+fn draw_in_room(canvas: &mut dyn Canvas, text: &str, at: RectF, style: &TextStyle) {
+    let width = canvas.measure_text(text, style).width;
+    if width > at.width + 0.5 && at.width > 0.0 {
+        canvas.save();
+        canvas.translate(at.x, at.y);
+        canvas.scale(at.width / width, 1.0);
+        canvas.draw_text(text, RectF::new(0.0, 0.0, width + 8.0, at.height), style);
+        canvas.restore();
+    } else {
+        canvas.draw_text(text, RectF::new(at.x, at.y, at.width.max(width) + 8.0, at.height), style);
+    }
+}
+
 /// Tabulação vira 4 espaços na tela.
 fn expand_tabs(s: &str) -> std::borrow::Cow<'_, str> {
     if s.contains('\t') { s.replace('\t', "    ").into() } else { s.into() }
@@ -775,7 +819,8 @@ impl Memo {
             ctx.repaint();
             return;
         };
-        if now.x != before.x {
+        // De lado, ou com algo do app embaixo do texto (que pode não andar com ele).
+        if now.x != before.x || self.under_text.is_some() {
             ctx.repaint();
             return;
         }
@@ -904,6 +949,7 @@ impl Memo {
             self.clear_history();
             self.hide_suggestions();
             self.diagnostics.clear();
+            self.text_styles.clear();
             self.folds.borrow_mut().clear();
             self.extra.clear();
         }
@@ -1173,8 +1219,21 @@ impl Memo {
     }
 
     /// A altura de uma linha na fonte `size` (a mesma conta da pintura e do `auto_size`).
-    fn line_height_for(size: f32) -> f32 {
-        (size * 1.45).round().max(10.0)
+    fn line_height_for(&self, size: f32) -> f32 {
+        if self.line_height > 0.0 { (size * self.line_height).round().max(4.0) } else { (size * 1.45).round().max(10.0) }
+    }
+
+    /// Onde a seleção de uma linha é pintada: a linha (do `y`, com `lh` de altura) menos o
+    /// `selection_gap`, e o raio dos cantos. Sem o espaço, as bordas vão ao pixel da tela (duas
+    /// beiradas suavizadas deixariam um fio entre as linhas) e os cantos ficam retos.
+    fn selection_band(&self, canvas: &dyn Canvas, y: f32, lh: f32, radius: f32) -> (f32, f32, f32) {
+        let gap = self.selection_gap.clamp(0.0, lh - 1.0);
+        if gap > 0.0 {
+            return (y + gap / 2.0, lh - gap, radius.min(2.0));
+        }
+        let scale = canvas.device_scale().max(f32::EPSILON);
+        let pixel = |v: f32| (v * scale).round() / scale;
+        (pixel(y), pixel(y + lh) - pixel(y), 0.0)
     }
 
     /// O padding da caixa: o do estilo, ou nenhum com o `plain`.
@@ -1461,12 +1520,13 @@ impl Memo {
         let new_nl = new.bytes().filter(|&c| c == b'\n').count();
         // As linhas de antes do trecho (os marcadores comparam com as de depois).
         // A cobertura e as notas também com o mesmo número de linhas: a linha editada perde a marca.
-        let marks = self.marks_key.get() == old_key && ((!self.bookmarks.is_empty() && new_nl != lb - la) || self.has_line_marks());
+        let marks = self.marks_key.get() == old_key && (((!self.bookmarks.is_empty() || !self.line_colors.is_empty()) && new_nl != lb - la) || self.has_line_marks());
         let old_local = marks.then(|| self.text.slice(table.at(la).1, line_end(lb)).into_owned());
         drop(table);
         let removed = self.text.slice(a, b).into_owned();
         let removed_chars = end - start;
         self.text.replace(a, b, new);
+        self.move_text_styles(start, end, new.chars().count());
         self.text_changed();
         let new_key = self.text_key();
         let dc = new.chars().count() as isize - removed_chars as isize;
@@ -1693,7 +1753,7 @@ impl Memo {
     pub(crate) fn index_at_point(&self, ui: &aylis_core::Ui, p: PointF) -> usize {
         let origin = self.origin.get();
         let scroll = self.scroll.get();
-        let lh = self.line_height.get().max(1.0);
+        let lh = self.line_px.get().max(1.0);
         let style = self.text_style.borrow().clone();
         let rows = self.rows(self.text_width.get(), &mut |s: &str| ui.measure_text(s, &style).width);
         let r = (((p.y - origin.y + scroll.y) / lh).max(0.0) as usize).min(rows.len().saturating_sub(1));
@@ -2135,7 +2195,7 @@ impl Memo {
         // No toque, embaixo da linha da ponta de baixo da seleção (com as alças); no mouse, no
         // clique.
         let at = if touch {
-            let lh = self.line_height.get();
+            let lh = self.line_px.get();
             let origin = self.origin.get();
             let scroll = self.scroll.get();
             let rows = self.rows_ui(ctx);
@@ -2259,7 +2319,7 @@ impl aylis_core::TextCaret for Memo {
         };
         let leading = matches!(self.h_align, TextAlign::Leading | TextAlign::Justify);
         let row_width = if leading { 0.0 } else { measure(&self.slice(row.start, row.end)) };
-        let (origin, scroll, lh) = (self.origin.get(), self.scroll.get(), self.line_height.get().max(1.0));
+        let (origin, scroll, lh) = (self.origin.get(), self.scroll.get(), self.line_px.get().max(1.0));
         Some(RectF::new(origin.x - scroll.x + in_row + self.shift(row_width), origin.y + r as f32 * lh - scroll.y, 1.0, lh))
     }
 }
@@ -2450,7 +2510,7 @@ impl Component for Memo {
         // das setas, dobra ou desdobra o bloco.
         let gutter = self.gutter_width.get();
         if gutter > 0.0 && event.position.x < self.origin.get().x {
-            let lh = self.line_height.get().max(1.0);
+            let lh = self.line_px.get().max(1.0);
             let r = ((event.position.y - self.origin.get().y + self.scroll.get().y) / lh).floor().max(0.0) as usize;
             if let Some(row) = self.rows_ui(ctx).get(r) {
                 let fold_column = self.folding && self.code_editing && event.position.x >= self.origin.get().x - editor::FOLD_WIDTH;
@@ -2511,7 +2571,7 @@ impl Component for Memo {
     fn pointer_move(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         if let Some((start, _)) = self.handle_drag {
             // O dedo fica na bolinha, embaixo da linha: a ponta é a da linha de cima dele.
-            let lh = self.line_height.get();
+            let lh = self.line_px.get();
             let index = self.index_at(ctx, PointF::new(event.position.x, event.position.y - lh));
             self.caret = crate::text_menu::drag_handle(self.anchor, index, start, self.len());
             self.activity(ctx);
@@ -2519,7 +2579,7 @@ impl Component for Memo {
         }
         if self.caret_drag.is_some() {
             // Como nas alças da seleção: o dedo fica na gota, embaixo da linha.
-            let lh = self.line_height.get();
+            let lh = self.line_px.get();
             let index = self.index_at(ctx, PointF::new(event.position.x, event.position.y - lh));
             self.goal_x = None;
             self.move_to(index, false);
@@ -2611,7 +2671,7 @@ impl Component for Memo {
         if sideways {
             let Some((_, _, hmax)) = self.hbar.get() else { return };
             let d = if event.delta.x.abs() > event.delta.y.abs() { event.delta.x } else { event.delta.y };
-            let d = if event.touch { d } else { d.signum() * self.line_height.get() * self.wheel_lines.max(1) as f32 };
+            let d = if event.touch { d } else { d.signum() * self.line_px.get() * self.wheel_lines.max(1) as f32 };
             let mut s = self.scroll.get();
             let next = (s.x - d).clamp(0.0, hmax);
             if (next - s.x).abs() < 0.5 {
@@ -2623,7 +2683,7 @@ impl Component for Memo {
             ctx.set_handled();
             return;
         }
-        let lh = self.line_height.get();
+        let lh = self.line_px.get();
         let rows = self.rows_ui(ctx).len();
         let total = rows as f32 * lh;
         let max = self.scroll_max(total, self.text_height.get(), lh);
@@ -2759,6 +2819,10 @@ impl MemoProps for Memo {
         text_menu: bool => "Behavior",
         suggest_triggers: String => "Behavior",
         highlight_words: String as List => "Text",
+        line_height: f32 => "Text",
+        selection_gap: f32 => "Appearance",
+        selection_color: Option<aylis_core::Color> => "Appearance",
+        current_line_color: Option<aylis_core::Color> => "Appearance",
         caret_color: Option<aylis_core::Color> => "Caret",
         caret_width: f32 => "Caret",
         caret_style: crate::CaretStyle => "Caret",
@@ -2978,7 +3042,7 @@ impl aylis_core::LayoutHooks for Memo {
         } else {
             self.lines_of(self.text_key()).len()
         };
-        Some(rows.max(1) as f32 * Self::line_height_for(style.font.size) + pad.vertical())
+        Some(rows.max(1) as f32 * self.line_height_for(style.font.size) + pad.vertical())
     }
 }
 
@@ -3035,9 +3099,10 @@ impl Memo {
         } else {
             ctx.style
         };
-        // O tema de cores do código, quando escolhido, manda no fundo e nas cores do texto.
+        // O tema de cores do código, quando escolhido, manda nas cores do texto e no fundo, menos
+        // com um `fill` do próprio controle (o editor sem fundo sobre uma imagem).
         let ct = if self.code_editing { syntax::code_theme(&self.color_theme) } else { None };
-        let fill = ct.map_or(s.fill, |t| t.background());
+        let fill = ct.map_or(s.fill, |t| ctx.colors.fill.unwrap_or_else(|| t.background()));
         canvas.fill_rect(ctx.rect, s.radius, &Brush::Solid(fill));
         if self.border && s.border_width > 0.0 && !s.border_color.is_transparent() {
             canvas.stroke_rect(ctx.rect, s.radius, &Stroke::new(s.border_color, s.border_width));
@@ -3050,7 +3115,9 @@ impl Memo {
         // Sem fundo (o `plain`, um `fill` transparente), o que está atrás aparece: a seleção
         // fica translúcida e o cursor ganha o contorno (veja `crate::edit::see_through`).
         let see_through = crate::edit::see_through(fill);
-        let selection = crate::edit::selection_color(ct.map_or_else(|| ctx.theme.color("selection"), |t| t.selection()), see_through);
+        let selection = self
+            .selection_color
+            .unwrap_or_else(|| crate::edit::selection_color(ct.map_or_else(|| ctx.theme.color("selection"), |t| t.selection()), see_through));
         let code = !self.syntax.is_empty();
         if code {
             if let Some(mono) = ctx.theme.fonts.get("mono") {
@@ -3080,8 +3147,8 @@ impl Memo {
             self.minimap_rect.set(None);
         }
         *self.text_style.borrow_mut() = style.clone();
-        let lh = Self::line_height_for(style.font.size);
-        self.line_height.set(lh);
+        let lh = self.line_height_for(style.font.size);
+        self.line_px.set(lh);
         let visible = ((inner.height / lh).floor() as usize).max(1);
         self.origin.set(PointF::new(inner.x, inner.y));
         let focused = ctx.state.focused;
@@ -3111,6 +3178,7 @@ impl Memo {
             }
         }
         self.text_width.set(inner.width.max(1.0));
+        self.text_area.set(inner);
         let width_of = |canvas: &mut dyn Canvas, a: usize, b: usize| canvas.measure_text(&expand_tabs(&self.slice(a, b)), &style).width;
 
         // Rola para manter o cursor visível.
@@ -3289,18 +3357,38 @@ impl Memo {
             ctx.request_frame();
         }
         let dark = ctx.theme.dark;
-        // As cores dos tokens do controle (`syntax_tokens`), resolvidas no tema uma vez.
-        let token_colors: Vec<aylis_core::Color> = self.tokens.iter().map(|t| ctx.theme.resolve_color(t.color.trim()).unwrap_or(style.color)).collect();
+        // Os estilos dos tipos de trecho no tema e os dos tokens do controle (`syntax_tokens`), com
+        // a cor já resolvida: uma vez por pintura.
+        let kind_looks = if code { syntax::TokenLook::kinds(ctx.theme) } else { Default::default() };
+        let token_looks: Vec<syntax::TokenLook> = self
+            .tokens
+            .iter()
+            .map(|t| {
+                let look = if t.name.trim().is_empty() { Default::default() } else { syntax::TokenLook::of(ctx.theme, t.name.trim()) };
+                let color = ctx.theme.resolve_color(t.color.trim()).or(look.color).unwrap_or(style.color);
+                syntax::TokenLook { color: Some(color), ..look }
+            })
+            .collect();
         let tokens_ci = syntax::case_insensitive(&self.syntax);
         // As ocorrências da palavra do cursor e o par do colchete (só o que está à vista).
         let view = (rows.get(first).map_or(0, |r| r.start), rows.get((first + shown).min(rows.len().saturating_sub(1))).map_or(0, |r| r.end));
         let occurrences = if focused { self.occurrences(view.0, view.1) } else { Vec::new() };
         let brackets = if focused && self.code_editing { self.matching_bracket_cached() } else { None };
+        // Os trechos com estilo próprio que estão à vista.
+        let styled = if self.text_styles.is_empty() { Vec::new() } else { self.styled_ranges(ctx.theme, view.0, view.1) };
         // Os destaques (do app, do localizar e das `highlight_words`) e o estilo deles.
         let mark_look = code::HighlightLook::of(ctx.theme);
         let (marked, words) = self.all_highlights();
         // A linha visual de uma linha do texto (com blocos dobrados elas não batem).
         let row_of_line = |line: usize| Some(rows.partition_point(|r| r.line < line)).filter(|&i| rows.get(i).is_some_and(|r| r.line == line));
+        // A cor de fundo das linhas à vista (as quebradas, em todas as linhas visuais dela).
+        if !self.line_colors.is_empty() {
+            for (i, row) in (first..).zip(rows.iter_from(first)).take(shown) {
+                if let Some(color) = self.line_colors.get(&row.line).and_then(|c| ctx.theme.resolve_color(c.trim())) {
+                    canvas.fill_rect(RectF::new(inner.x, inner.y + i as f32 * lh - scroll.y, inner.width, lh), 0.0, &Brush::Solid(color));
+                }
+            }
+        }
         if let Some(r) = self.exec_line.and_then(|line| row_of_line(line.saturating_sub(1))) {
             // Onde o programa parou (amarelo, como nos depuradores).
             let y = inner.y + r as f32 * lh - scroll.y;
@@ -3340,10 +3428,16 @@ impl Memo {
             note.h_align = TextAlign::Leading;
             canvas.draw_text(text, RectF::new(x, y, (inner.right() - x).max(400.0), lh), &note);
         }
-        if code && focused {
-            // A linha do cursor, de leve.
+        // A linha do cursor: a cor do controle ou, no código, de leve.
+        let line_color = self.current_line_color.or_else(|| code.then(|| ct.map_or(style.color.with_opacity(0.05), |t| t.line_highlight())));
+        if let Some(color) = line_color.filter(|c| focused && !c.is_transparent()) {
             let y = inner.y + caret_y - scroll.y;
-            canvas.fill_rect(RectF::new(inner.x, y, inner.width, lh), 0.0, &Brush::Solid(ct.map_or(style.color.with_opacity(0.05), |t| t.line_highlight())));
+            canvas.fill_rect(RectF::new(inner.x, y, inner.width, lh), 0.0, &Brush::Solid(color));
+        }
+        if let Some(under) = &self.under_text {
+            canvas.save();
+            under(canvas, ctx, self);
+            canvas.restore();
         }
         // A parte do texto pintada (para o corretor ler primeiro o que está à vista).
         let mut seen: Option<(usize, usize)> = None;
@@ -3376,6 +3470,16 @@ impl Memo {
                     None => width_of(canvas, row.start, index),
                 }
             };
+            // O fundo dos trechos com estilo próprio (embaixo da seleção).
+            let row_styled = styled.iter().any(|r| r.end > row.start && r.start < row.end);
+            if row_styled {
+                for r in styled.iter().filter(|r| r.end > row.start && r.start < row.end) {
+                    if let Some(fill) = r.look.fill.filter(|c| !c.is_transparent()) {
+                        let (from, to) = (row_x(canvas, r.start), row_x(canvas, r.end));
+                        canvas.fill_rect(RectF::new(x + from, y + 1.0, (to - from).max(0.0), lh - 2.0), 2.0, &Brush::Solid(fill));
+                    }
+                }
+            }
             let mut selected_rect = None;
             // Com o menu de texto aberto (ele tem o foco), a seleção continua à vista.
             if (focused || self.menu_open || self.keep_selection) && self.has_selection() && sel_b > row.start && sel_a <= row.end {
@@ -3385,8 +3489,9 @@ impl Memo {
                 if sel_b > row.end {
                     to += 6.0; // a seleção continua na linha de baixo
                 }
-                let rect = RectF::new(x + from, y + 1.0, (to - from).max(0.0), lh - 2.0);
-                canvas.fill_rect(rect, s.radius.min(2.0), &Brush::Solid(selection));
+                let (top, height, radius) = self.selection_band(canvas, y, lh, s.radius);
+                let rect = RectF::new(x + from, top, (to - from).max(0.0), height);
+                canvas.fill_rect(rect, radius, &Brush::Solid(selection));
                 selected_rect = Some(rect);
             }
             // As seleções dos outros cursores.
@@ -3399,7 +3504,8 @@ impl Memo {
                         if b > row.end {
                             to += 6.0;
                         }
-                        canvas.fill_rect(RectF::new(x + from, y + 1.0, (to - from).max(0.0), lh - 2.0), 2.0, &Brush::Solid(selection));
+                        let (top, height, radius) = self.selection_band(canvas, y, lh, 2.0);
+                        canvas.fill_rect(RectF::new(x + from, top, (to - from).max(0.0), height), radius, &Brush::Solid(selection));
                     }
                 }
             }
@@ -3452,8 +3558,15 @@ impl Memo {
                 }
                 canvas.clip_path(&outside, true);
             }
+            // Os trechos desenhados, quando a seleção os redesenha noutra cor e algum tem outra
+            // fonte (a linha inteira no peso normal deixaria o negrito aparecendo por baixo).
+            let keep_pieces = selected_rect.is_some() && (row_styled || kind_looks.iter().chain(&token_looks).any(syntax::TokenLook::changes_font));
+            let mut drawn: Vec<(String, RectF, TextStyle)> = Vec::new();
             // Linha sem trechos: o realce ainda não chegou nela (vai na cor do texto).
-            if let Some(line_spans) = spans.as_ref().and_then(|s| s.get(row.line)).filter(|s| !s.is_empty()) {
+            // Sem realce, a linha com estilo próprio é um trecho comum só (na enorme, a parte à vista).
+            let whole_line = [Span { start: window.0 - row.start, end: window.1 - row.start, kind: syntax::TokenKind::Plain, scope: 0 }];
+            let line_spans = spans.as_ref().and_then(|s| s.get(row.line)).filter(|s| !s.is_empty());
+            if let Some(line_spans) = line_spans.map(|s| s.as_slice()).or(row_styled.then_some(&whole_line[..])) {
                 // Cada trecho na sua cor. A posição soma as larguras já medidas (o pedaço entre
                 // um trecho e o próximo, e o próprio trecho), em vez de medir o começo da linha
                 // de novo a cada trecho.
@@ -3468,19 +3581,28 @@ impl Memo {
                 }
                 // Os tokens do controle repartem os trechos (só os da linha pintada); sem
                 // tokens, os trechos como vieram (sem lista nova por linha).
-                let refined = (!self.tokens.is_empty()).then(|| syntax::apply_tokens(line_spans, &raw, &self.tokens, &token_colors, tokens_ci));
-                let (mut with_tokens, mut plain);
-                let pieces: &mut dyn Iterator<Item = (Span, Option<aylis_core::Color>)> = match &refined {
+                let refined = (!self.tokens.is_empty()).then(|| syntax::apply_tokens(line_spans, &raw, &self.tokens, tokens_ci));
+                // Os do app repartem de novo, só nas linhas em que há algum.
+                let own = row_styled.then(|| {
+                    let pieces = refined.clone().unwrap_or_else(|| line_spans.iter().map(|s| (*s, None)).collect());
+                    spans::split_pieces(&pieces, row.start, &styled)
+                });
+                let (mut with_own, mut with_tokens, mut plain);
+                let pieces: &mut dyn Iterator<Item = (Span, Option<usize>, Option<usize>)> = match &refined {
+                    _ if own.is_some() => {
+                        with_own = own.iter().flatten().copied();
+                        &mut with_own
+                    }
                     Some(list) => {
-                        with_tokens = list.iter().copied();
+                        with_tokens = list.iter().map(|&(s, t)| (s, t, None));
                         &mut with_tokens
                     }
                     None => {
-                        plain = line_spans.iter().map(|s| (*s, None));
+                        plain = line_spans.iter().map(|s| (*s, None, None));
                         &mut plain
                     }
                 };
-                for (span, token_color) in pieces {
+                for (span, token, own) in pieces {
                     let span = &span;
                     let (a, b) = (span.start.min(raw.len()).max(done), span.end.min(raw.len()));
                     if a >= b {
@@ -3501,8 +3623,29 @@ impl Memo {
                     }
                     if !long || x + px + pw >= inner.x {
                         let mut ts = text_style.clone();
-                        ts.color = token_color.or_else(|| self.kind_color(span.kind)).unwrap_or_else(|| syntax::span_color(ct, span, dark, style.color));
-                        canvas.draw_text(&piece, RectF::new(x + px, y, pw + 8.0, lh), &ts);
+                        let of_token = token.and_then(|t| token_looks.get(t));
+                        let of_kind = span.kind.look_index().map(|i| &kind_looks[i]);
+                        let of_app = own.and_then(|i| styled.get(i)).map(|r| &r.look);
+                        // A cor: a do trecho do app, a do token, a do controle, a do tema do app (o `color_theme`
+                        // escolhido no controle manda nela) e a do realce.
+                        ts.color = of_app
+                            .and_then(|l| l.color)
+                            .or_else(|| of_token.and_then(|l| l.color))
+                            .or_else(|| self.kind_color(span.kind))
+                            .or(of_kind.and_then(|l| l.color).filter(|_| ct.is_none()))
+                            .unwrap_or_else(|| syntax::span_color(ct, span, dark, style.color));
+                        for look in [of_kind, of_token, of_app].into_iter().flatten() {
+                            look.apply(&mut ts.font);
+                        }
+                        let at = RectF::new(x + px, y, pw, lh);
+                        if ts.font.weight != text_style.font.weight || ts.font.italic != text_style.font.italic || ts.font.family != text_style.font.family {
+                            draw_in_room(canvas, &piece, at, &ts);
+                        } else {
+                            canvas.draw_text(&piece, RectF::new(at.x, y, pw + 8.0, lh), &ts);
+                        }
+                        if keep_pieces {
+                            drawn.push((piece, at, ts));
+                        }
                     }
                     px += pw;
                 }
@@ -3550,32 +3693,29 @@ impl Memo {
                 }
                 for &(x1, x2, a, b) in &restyled {
                     let piece = expand_tabs(&self.slice(a, b)).into_owned();
-                    let width = canvas.measure_text(&piece, &ts).width;
-                    // Mais largo no outro peso: encolhido na largura do texto normal (o cursor e
-                    // a seleção continuam medidos nele).
                     let room = (x2 - x1).max(1.0);
                     canvas.save();
                     canvas.clip_rect(RectF::new(x1, y, room + 1.0, lh));
-                    if width > room + 0.5 {
-                        canvas.translate(x1, y);
-                        canvas.scale(room / width, 1.0);
-                        canvas.draw_text(&piece, RectF::new(0.0, 0.0, width + 8.0, lh), &ts);
-                    } else {
-                        canvas.draw_text(&piece, RectF::new(x1, y, width + 8.0, lh), &ts);
-                    }
+                    draw_in_room(canvas, &piece, RectF::new(x1, y, room, lh), &ts);
                     canvas.restore();
                 }
             }
             // Tema com a cor do texto selecionado (o branco sobre o azul do Win32): o trecho
             // selecionado da linha de novo, nessa cor. Sem fundo, a seleção é translúcida e o
             // texto fica na cor dele (o branco sumiria numa imagem clara).
-            if let (Some(rect), Some(&color)) = (selected_rect.filter(|_| ct.is_none() && !see_through), ctx.theme.colors.get("selection_text")) {
+            if let (Some(rect), Some(&color)) = (selected_rect.filter(|_| ct.is_none() && !see_through && !self.selection_color.is_some_and(crate::edit::see_through)), ctx.theme.colors.get("selection_text")) {
                 canvas.save();
                 canvas.clip_rect(rect);
                 let mut ts = text_style.clone();
                 ts.color = color;
                 // Na linha enorme, só a parte à vista.
                 match blocks.as_deref() {
+                    _ if !drawn.is_empty() => {
+                        for (piece, at, mut ts) in drawn {
+                            ts.color = color;
+                            draw_in_room(canvas, &piece, at, &ts);
+                        }
+                    }
                     Some(b) => {
                         let (from, _, at, to, _) = visible_part(b, x, inner.x, inner.right());
                         let part = expand_tabs(&row_text[from..to]);
@@ -3825,7 +3965,10 @@ pub(crate) mod marks;
 pub use marks::Bookmark;
 /// A última linha do bloco que a linha abre (pelo recuo), como no dobrar do `CodeEditor`.
 pub use editor::fold_end as block_end;
-pub use code::{Diagnostic, SUGGESTION, SUGGESTION_PICK, Suggestion, SuggestionPick, TEXT_RANGE, TextRange};
+#[path = "memo_spans.rs"]
+mod spans;
+pub use spans::{TEXT_RECT, TEXT_STYLE_RANGE, TextRect, TextStyleRange};
+pub use code::{Diagnostic, LINE_COLOR, LineColor, SUGGESTION, SUGGESTION_PICK, Suggestion, SuggestionPick, TEXT_RANGE, TextRange};
 
 impl Memo {
     /// O filtro de caracteres do próprio campo (para o colar, quando ele está ocupado).

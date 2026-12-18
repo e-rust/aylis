@@ -199,10 +199,11 @@ fn the_api_routes_look_like_the_reference() {
         ui.set_modal_result(dialog, aylis_core::ModalResult::Cancel);
         image
     };
-    let (docs, new_route, new_site, cors) = (dialog("Documentação…"), dialog("+ Rota"), dialog("+ Site"), dialog("CORS…"));
+    let (docs, stats, new_route, new_site, cors) = (dialog("Documentação…"), dialog("Estatísticas…"), dialog("+ Rota"), dialog("+ Site"), dialog("CORS…"));
     let _ = std::fs::remove_dir_all(&dir);
     check("rotas-api", image);
     check("rotas-api-documentacao", docs);
+    check("rotas-api-estatisticas", stats);
     check("rotas-api-rota", new_route);
     check("rotas-api-site", new_site);
     check("rotas-api-cors", cors);

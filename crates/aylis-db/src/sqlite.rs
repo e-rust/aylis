@@ -18,6 +18,13 @@ const BUSY: Duration = Duration::from_secs(30);
 
 pub(crate) struct Sqlite;
 
+/// Um arquivo do próprio programa (as estatísticas, um cache), sem um `Database`. `name`: como ele
+/// aparece nas mensagens.
+pub fn sqlite_file(path: &Path, name: &str, size: u32) -> crate::DbPool {
+    let target = DbSettings { database: path.to_string_lossy().into_owned(), ..Default::default() };
+    crate::DbPool::new(Arc::new(Sqlite), target, crate::DbPoolSettings { name: name.to_string(), size, log: crate::DbLog::Off, ..Default::default() })
+}
+
 impl DbDriver for Sqlite {
     fn dialect(&self) -> DbDialect {
         DbDialect { name: "sqlite", placeholder: DbPlaceholder::Question, null_in_text: false, backslash_escapes: false, error_ends_transaction: false }

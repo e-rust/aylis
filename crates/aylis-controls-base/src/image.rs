@@ -6,6 +6,10 @@ use aylis_core::{Canvas, Color, Component, ComponentId, ControlBase, EventCtx, G
 
 use crate::leaf_control;
 
+#[path = "animated_image.rs"]
+mod animated;
+pub use animated::AnimatedImage;
+
 /// Mostra uma imagem do aplicativo (`image: "assets/images/logo.png"`, lida pelo serviço
 /// de recursos do projeto) ou uma [`Image`] definida por código ([`set_picture`]). Um arquivo
 /// do disco ou bytes na memória (a capa de uma música) vêm pelo código:
@@ -568,6 +572,25 @@ impl Animation {
         Some(animation)
     }
 
+    /// Outra animação da mesma imagem, do começo, com os quadros que outra já leu.
+    fn of_frames(image: &Image, frames: Vec<(Image, f64)>) -> Option<Self> {
+        let (_, plays) = FrameReader::open(image)?;
+        Some(Self {
+            source: image.clone(),
+            reader: None,
+            frames_bytes: 0,
+            complete: true,
+            streaming: false,
+            current: frames.first()?.clone(),
+            frames,
+            index: 0,
+            started: None,
+            ahead: None,
+            plays_left: plays,
+            stopped: false,
+        })
+    }
+
     /// Guarda o quadro lido na primeira volta, enquanto couber.
     fn keep(&mut self, frame: (Image, f64)) {
         if self.streaming || self.complete {
@@ -862,5 +885,55 @@ mod animated_view_tests {
             let _ = shown(&mut ui, form);
         }
         assert!(ui.next_paint_wake().is_none(), "escondido não gasta");
+    }
+
+    /// O mesmo GIF desenhado pelo app em dois lugares (o mesmo quadro nos dois), um clone com o
+    /// relógio dele e o `once`, que some no fim e deixa de pedir quadro.
+    #[test]
+    fn the_app_draws_an_animated_image_in_its_own_paint() {
+        use std::{cell::RefCell, rc::Rc};
+        use super::AnimatedImage;
+        let mut ui = Ui::new();
+        let form = ui.add_root(crate::Form::new("f", 100.0, 100.0));
+        let view = ui.add(ImageView::default(), form);
+        ui.control_mut(view).unwrap().set_rect(0.0, 0.0, 50.0, 50.0);
+        let fire = AnimatedImage::from_bytes(blink());
+        assert_eq!(fire.size(), Some(SizeF::new(2.0, 2.0)));
+        let once = Rc::new(RefCell::new(None::<AnimatedImage>));
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let (o, s, f) = (once.clone(), seen.clone(), fire.clone());
+        ui.on_paint(view, move |canvas, ctx, _| {
+            let one = |a: &AnimatedImage| a.frame(ctx).as_ref().and_then(red);
+            s.borrow_mut().push((one(&f), one(&f), o.borrow().as_ref().map(one)));
+            f.draw(canvas, ctx, ctx.rect, 1.0);
+        });
+        let at = |ui: &mut Ui, t: f64| {
+            ui.set_time(t);
+            assert!(shown(ui, form).is_some());
+            seen.borrow_mut().pop().unwrap()
+        };
+        assert_eq!(at(&mut ui, 1.0), (Some(255), Some(255), None));
+        assert!((ui.next_paint_wake().unwrap() - 1.1).abs() < 1e-6, "pede a hora do próximo");
+        assert_eq!(at(&mut ui, 1.12), (Some(0), Some(0), None));
+        // Começa do vermelho com o outro já no preto; e toca uma volta só.
+        *once.borrow_mut() = Some(fire.clone().once());
+        assert_eq!(at(&mut ui, 1.13), (Some(0), Some(0), Some(Some(255))));
+        assert_eq!(at(&mut ui, 1.24).2, Some(Some(0)));
+        assert!(!once.borrow().as_ref().unwrap().finished());
+        assert_eq!(at(&mut ui, 1.35).2, Some(None), "acabou: não desenha");
+        assert!(once.borrow().as_ref().unwrap().finished());
+        // De novo, agora com os quadros já lidos pelo outro.
+        once.borrow().as_ref().unwrap().restart();
+        assert_eq!(at(&mut ui, 1.36).2, Some(Some(255)));
+        assert_eq!(at(&mut ui, 1.47).2, Some(Some(0)));
+        assert_eq!(at(&mut ui, 1.58).2, Some(None));
+        // A parada desenha sempre, sem pedir quadro.
+        let still = AnimatedImage::new(Image::rgba(1, 1, vec![9, 9, 9, 255]));
+        ui.on_paint(view, move |canvas, ctx, _| still.draw(canvas, ctx, ctx.rect, 1.0));
+        let due = ui.next_paint_wake().unwrap_or(2.0).max(2.0);
+        ui.take_due_frames(due);
+        ui.set_time(due);
+        assert_eq!(shown(&mut ui, form).as_ref().and_then(red), Some(9));
+        assert!(ui.next_paint_wake().is_none());
     }
 }

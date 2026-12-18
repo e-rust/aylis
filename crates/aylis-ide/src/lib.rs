@@ -58,6 +58,7 @@ pub mod linemarks;
 pub mod lite;
 pub mod live;
 pub mod mdview;
+pub mod tomlview;
 pub mod profiler;
 pub mod mcp;
 pub mod mcp_insight;

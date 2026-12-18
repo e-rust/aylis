@@ -1,0 +1,191 @@
+{
+  "revisions": {
+    "frmStats.btn_back_click": 1,
+    "frmStats.btn_calls_click": 1,
+    "frmStats.btn_more_click": 1,
+    "frmStats.btn_reload_click": 1,
+    "frmStats.btn_token_click": 1,
+    "frmStats.edt_token_key_down": 1,
+    "frmStats.form_key_down": 1,
+    "frmStats.form_show": 1,
+    "frmStats.grd_routes_dbl_click": 1,
+    "frmStats.grd_routes_key_down": 2,
+    "frmStats.seg_group_change": 1,
+    "frmStats.seg_period_change": 2,
+    "frmStats.tmr_refresh_timer": 1
+  },
+  "languages": {
+    "rust": {
+      "bindings": {
+        "frmStats/btnBack.on_click": "btn_back_click",
+        "frmStats/btnCalls.on_click": "btn_calls_click",
+        "frmStats/btnMore.on_click": "btn_more_click",
+        "frmStats/btnReload.on_click": "btn_reload_click",
+        "frmStats/btnToken.on_click": "btn_token_click",
+        "frmStats/edtToken.on_key_down": "edt_token_key_down",
+        "frmStats/frmStats.on_key_down": "form_key_down",
+        "frmStats/frmStats.on_show": "form_show",
+        "frmStats/grdRoutes.on_dbl_click": "grd_routes_dbl_click",
+        "frmStats/grdRoutes.on_key_down": "grd_routes_key_down",
+        "frmStats/segGroup.on_change": "seg_group_change",
+        "frmStats/segPeriod.on_change": "seg_period_change",
+        "frmStats/tmrRefresh.on_timer": "tmr_refresh_timer"
+      },
+      "handlers": {
+        "frmStats.btn_back_click": {
+          "hash": "v2:5a2b8ed3236ba0f0",
+          "seen": 1
+        },
+        "frmStats.btn_calls_click": {
+          "hash": "v2:b64f695da421baa1",
+          "seen": 1
+        },
+        "frmStats.btn_more_click": {
+          "hash": "v2:71a30ace89fb5770",
+          "seen": 1
+        },
+        "frmStats.btn_reload_click": {
+          "hash": "v2:64c38f3d1874f8e5",
+          "seen": 1
+        },
+        "frmStats.btn_token_click": {
+          "hash": "v2:1ef262ca010fb21a",
+          "seen": 1
+        },
+        "frmStats.edt_token_key_down": {
+          "hash": "v2:97afefdd94eb3f53",
+          "seen": 1
+        },
+        "frmStats.form_key_down": {
+          "hash": "v2:ab80d20559075589",
+          "seen": 1
+        },
+        "frmStats.form_show": {
+          "hash": "v2:c877cf9000bd74a7",
+          "seen": 1
+        },
+        "frmStats.grd_routes_dbl_click": {
+          "hash": "v2:cf81a7a15e598f1c",
+          "seen": 1
+        },
+        "frmStats.grd_routes_key_down": {
+          "hash": "v2:06021d4520c1abc4",
+          "seen": 2
+        },
+        "frmStats.seg_group_change": {
+          "hash": "v2:58d2c0aa5efb7a28",
+          "seen": 1
+        },
+        "frmStats.seg_period_change": {
+          "hash": "v2:f5d913fad757466e",
+          "seen": 2
+        },
+        "frmStats.tmr_refresh_timer": {
+          "hash": "v2:c90cfddeb11c9781",
+          "seen": 1
+        }
+      }
+    }
+  },
+  "components": [
+    "btnBack",
+    "btnCalls",
+    "btnMore",
+    "btnReload",
+    "btnToken",
+    "cdsCalls",
+    "cdsCallsId",
+    "cdsCallsIp",
+    "cdsCallsMoment",
+    "cdsCallsMs",
+    "cdsCallsPath",
+    "cdsCallsReceived",
+    "cdsCallsSent",
+    "cdsCallsStatus",
+    "cdsCallsUser",
+    "cdsPools",
+    "cdsPoolsCommits",
+    "cdsPoolsDatabase",
+    "cdsPoolsFailed",
+    "cdsPoolsIdle",
+    "cdsPoolsOpen",
+    "cdsPoolsRollbacks",
+    "cdsPoolsSize",
+    "cdsPoolsTimeouts",
+    "cdsPoolsWaitMs",
+    "cdsPoolsWaited",
+    "cdsPoolsWaiting",
+    "cdsRoutes",
+    "cdsRoutesAverage",
+    "cdsRoutesCached",
+    "cdsRoutesCode",
+    "cdsRoutesConnections",
+    "cdsRoutesFailed",
+    "cdsRoutesMax",
+    "cdsRoutesMessages",
+    "cdsRoutesP95",
+    "cdsRoutesReceived",
+    "cdsRoutesRefused",
+    "cdsRoutesRequests",
+    "cdsRoutesRoute",
+    "cdsRoutesSent",
+    "cdsStatements",
+    "cdsStatementsAverage",
+    "cdsStatementsCount",
+    "cdsStatementsDatabase",
+    "cdsStatementsErrors",
+    "cdsStatementsKey",
+    "cdsStatementsMax",
+    "cdsStatementsRows",
+    "cdsStatementsSource",
+    "cdsStatementsSql",
+    "cdsStatementsTotal",
+    "chtNetwork",
+    "chtRequests",
+    "chtTimes",
+    "dsCalls",
+    "dsPools",
+    "dsRoutes",
+    "dsStatements",
+    "edtToken",
+    "frmPrincipal",
+    "frmStats",
+    "grdCalls",
+    "grdCards",
+    "grdCharts",
+    "grdPools",
+    "grdRoutes",
+    "grdStatements",
+    "httpApi",
+    "kpiAverage",
+    "kpiFailed",
+    "kpiReceived",
+    "kpiRequests",
+    "kpiRunning",
+    "kpiSent",
+    "kpiSlow",
+    "layCalls",
+    "layDatabase",
+    "layGroup",
+    "layRoutes",
+    "layToken",
+    "lblCalls",
+    "lblCallsNote",
+    "lblError",
+    "lblGroup",
+    "lblPools",
+    "lblRoutes",
+    "lblSince",
+    "lblStatements",
+    "lblTitle",
+    "lblToken",
+    "pnlCalls",
+    "pnlToken",
+    "pnlTop",
+    "sbPage",
+    "segGroup",
+    "segPeriod",
+    "synCharts",
+    "tmrRefresh"
+  ]
+}

@@ -722,6 +722,14 @@ public class Aylis
     /// <summary>Troca o idioma com o app aberto (formatos e textos da tela).</summary>
     public void SetLanguage(string language) => Send("set_language", new() { ["language"] = language });
 
+    /// <summary>Guarda um arquivo na memória da tela com o caminho <c>path</c> (<c>anexos/1.png</c>):
+    /// o <c>image</c> de um <c>Image</c> ou a imagem de um <c>Markdown</c> com esse caminho mostram
+    /// estes bytes. Tire com <c>RemoveResource</c> quando não precisar mais (o Aylis não limpa sozinho).</summary>
+    public void PutResource(string path, byte[] bytes) => Send("put_resource", new() { ["path"] = path, ["base64"] = Convert.ToBase64String(bytes) });
+
+    /// <summary>Tira da memória um arquivo de <c>PutResource</c>.</summary>
+    public void RemoveResource(string path) => Send("remove_resource", new() { ["path"] = path });
+
     /// <summary>Caixa de mensagem que espera: devolve o botão
     /// (<c>"yes"</c>, <c>"no"</c>, <c>"ok"</c>...). Enquanto espera, os eventos continuam rodando.</summary>
     public string MessageDlg(string text, string kind = "information", params string[] buttons)

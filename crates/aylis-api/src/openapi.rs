@@ -157,7 +157,8 @@ fn file_rules(p: &Param) -> String {
     if let Some(max) = p.max.filter(|_| p.kind == ParamType::File) {
         out.push(tf("Até {0} bytes", &[&max]));
     }
-    out.join("\n")
+    // Os dois espaços: a quebra de linha do Markdown.
+    out.join("  \n")
 }
 
 /// O que o cadastro diz da rota e não tem lugar no OpenAPI.
@@ -184,7 +185,8 @@ fn notes(r: &Route) -> String {
     if r.cache_time > 0 {
         out.push(tf("A resposta pode ter até {0} segundos", &[&(f64::from(r.cache_time.saturating_add(r.cache_browser)) / 1000.0)]));
     }
-    out.join("\n")
+    // Os dois espaços: a quebra de linha do Markdown.
+    out.join("  \n")
 }
 
 /// As respostas descritas na rota e as que o próprio servidor dá.
@@ -375,60 +377,29 @@ fn merge(a: Value, b: Value) -> Value {
     out
 }
 
-/// A página da documentação, num arquivo só. Com `live`, ela também manda pedidos à API que a serviu;
-/// sem, é só para ler (o arquivo que a IDE grava).
-pub fn page(document: &Value, live: bool) -> String {
+/// A documentação num arquivo só, para ler, mandar a alguém ou imprimir. A que testa as rotas é a página
+/// que a API serve ([`ServerInfo::docs_path`]).
+pub fn page(document: &Value) -> String {
     let texts: Map<String, Value> = [
         ("search", t("Procurar uma rota")),
-        ("authorize", t("Identificar-se")),
-        ("authorize_hint", t("Vale até fechar esta página: nada fica guardado no navegador")),
-        ("token", t("Token")),
-        ("user", t("Usuário")),
-        ("password", t("Senha")),
         ("parameters", t("Parâmetros")),
         ("body", t("Corpo")),
         ("responses", t("Respostas")),
         ("required", t("obrigatório")),
-        ("send", t("Testar")),
-        ("sending", t("Enviando…")),
-        ("failed", t("A API não respondeu")),
-        ("copy", t("Copiar")),
-        ("copied", t("Copiado")),
-        ("download", t("Baixar a resposta")),
         ("deprecated", t("Em desuso")),
         ("protected", t("Pede autenticação")),
         ("public", t("Pública")),
         ("nothing", t("Nenhuma rota encontrada")),
         ("default", t("padrão")),
         ("file", t("Arquivo")),
-        ("connect", t("Conectar")),
-        ("disconnect", t("Desconectar")),
-        ("connecting", t("Conectando…")),
-        ("connected", t("Conectado")),
-        ("ended", t("A conexão acabou")),
-        ("refused", t("A conexão foi recusada: confira a credencial e os parâmetros")),
-        ("no_basic", t("O navegador não manda usuário e senha num WebSocket: use um token")),
-        ("message", t("Mensagem")),
-        ("say", t("Mandar")),
-        ("clear", t("Limpar")),
-        ("messages", t("Mensagens")),
-        ("named_events", t("Um evento com nome chega pelo nome dele")),
     ]
     .into_iter()
     .map(|(k, v)| (k.to_string(), v.into()))
     .collect();
-    let data = json!({ "live": live, "spec": document, "text": texts });
+    let data = json!({ "spec": document, "text": texts });
     let title = document["info"]["title"].as_str().unwrap_or_default();
     // O `<` escapado: nenhum texto do cadastro fecha o `<script>` e vira código.
     PAGE.replacen("{{title}}", &escape(title), 1).replacen("{{data}}", &data.to_string().replace('<', "\\u003c"), 1)
-}
-
-/// O código da página: a resposta diz ao navegador para só rodar este.
-#[cfg_attr(not(all(feature = "server", not(target_arch = "wasm32"))), allow(dead_code))]
-pub(crate) fn script(page: &str) -> &str {
-    let start = page.rfind("<script>").map_or(0, |i| i + "<script>".len());
-    let end = page.rfind("</script>").unwrap_or(page.len());
-    page.get(start..end).unwrap_or_default()
 }
 
 fn escape(text: &str) -> String {
@@ -437,7 +408,7 @@ fn escape(text: &str) -> String {
 
 /// O caminho da página (`/docs`); `None`: o servidor não a mostra.
 pub fn page_path(server: &ServerInfo) -> Option<String> {
-    (server.docs != model::ApiDocs::Off && !server.docs_path.trim().is_empty()).then(|| model::join_path(&[&server.docs_path]))
+    server.page_path(model::ApiPage::Docs)
 }
 
 #[cfg(test)]
@@ -522,11 +493,11 @@ mod tests {
     #[test]
     fn a_text_of_the_register_never_becomes_code() {
         let doc = document(&ServerInfo { title: "<img src=x>\"".into(), ..Default::default() }, &modules(), &[], "");
-        let html = page(&doc, true);
+        let html = page(&doc);
         assert!(html.contains("&lt;img src=x&gt;&quot;") && !html.contains("<img"));
         assert!(!html.contains("alert(1)</script>"), "o texto não fecha o script");
         assert_eq!(html.matches("<script").count(), 2, "os dados e o código");
-        assert!(!html.contains("{{") && script(&html).contains("createElement"));
+        assert!(!html.contains("{{") && html.contains("createElement"));
         // Tudo entra como texto, nunca como HTML; e nada vem de fora.
         for bad in ["innerHTML", "insertAdjacentHTML", "document.write", "eval(", "localStorage"] {
             assert!(!PAGE.contains(bad), "{bad}");

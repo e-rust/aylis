@@ -253,6 +253,11 @@ impl DbPool {
         self.0.monitor.since_last()
     }
 
+    /// Acompanha os comandos daqui para a frente, sem mexer no [`Self::statements_since_last`].
+    pub fn watch(&self) -> crate::DbWatch {
+        self.0.monitor.watch()
+    }
+
     /// Chama `hook` a cada comando que vai para o log, na thread de quem o rodou.
     pub fn on_statement(&self, hook: impl Fn(&DbStatementLog) + Send + Sync + 'static) {
         self.0.monitor.set_hook(Arc::new(hook));

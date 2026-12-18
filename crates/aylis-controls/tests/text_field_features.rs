@@ -13,6 +13,7 @@ use aylis_core::*;
 #[derive(Default)]
 struct Record {
     texts: Vec<(String, RectF, Color, FontWeight)>,
+    fonts: Vec<(String, FontSpec)>,
     fills: Vec<(RectF, Color)>,
     lines: Vec<(PointF, PointF)>,
     at: PointF,
@@ -45,6 +46,7 @@ impl Canvas for Record {
         self.lines.push((PointF::new(a.x + self.at.x, a.y + self.at.y), PointF::new(b.x + self.at.x, b.y + self.at.y)));
     }
     fn draw_text(&mut self, text: &str, rect: RectF, style: &TextStyle) {
+        self.fonts.push((text.to_string(), style.font.clone()));
         self.texts.push((text.to_string(), rect.offset(self.at.x, self.at.y), style.color, style.font.weight));
     }
     fn measure_text(&mut self, text: &str, style: &TextStyle) -> SizeF {
@@ -177,6 +179,267 @@ fn highlights_use_the_theme_style_and_highlight_words_mark_whole_words() {
     assert!(canvas.fills.iter().any(|(_, c)| *c == fill), "o fundo do estilo");
     assert!(!canvas.fills.iter().any(|(_, c)| *c == yellow), "sem o amarelo");
     assert!(canvas.texts.iter().any(|(t, _, c, w)| t == "gato" && *c == text && *w == FontWeight::Bold), "o trecho na cor e no peso do estilo: {:?}", canvas.texts);
+}
+
+/// O estilo de cada tipo de trecho no tema (`Memo.syntax.keyword`...): a cor e o peso, com a
+/// palavra desenhada uma vez só, no mesmo lugar e com as mesmas medidas (o pedido de 17/12: o
+/// negrito simulado com o `set_highlights` desenhava a linha duas vezes a cada quadro).
+#[test]
+fn the_theme_gives_weight_to_the_kinds_of_code_drawing_each_piece_once() {
+    let (mut ui, form) = setup();
+    let memo = memo_in(&mut ui, form, "select @x, nolock from t -- fim");
+    ui.set_prop(memo, "syntax", "sql").unwrap();
+    ui.set_prop(memo, "syntax_tokens", r##"[{"name": "dica", "words": ["nolock"]}, {"name": "variavel", "prefix": "@", "color": "#AA00AA"}]"##).unwrap();
+    let plain = paint(&mut ui, form);
+    let pink = Color::rgb(0xC5, 0x86, 0xC0);
+    let green = Color::rgb(1, 120, 2);
+    ui.theme_mut().styles.insert("Memo.syntax.keyword".into(), Style::new(StyleProps { text: Some(ColorRef::Value(pink)), font_weight: Some(FontWeight::Bold), ..Default::default() }));
+    ui.theme_mut().styles.insert("Memo.syntax.dica".into(), Style::new(StyleProps { text: Some(ColorRef::Value(green)), font_weight: Some(FontWeight::Bold), ..Default::default() }));
+    ui.theme_mut().styles.insert("Memo.syntax.comment".into(), Style::new(StyleProps { italic: Some(true), underline: Some(true), strikeout: Some(true), ..Default::default() }));
+    let styled = paint(&mut ui, form);
+    let of = |r: &Record, text: &str| r.texts.iter().find(|(t, ..)| t == text).map(|(_, _, c, w)| (*c, *w)).unwrap_or_else(|| panic!("sem {text}: {:?}", r.texts));
+    assert_eq!(of(&styled, "select"), (pink, FontWeight::Bold));
+    assert_eq!(of(&styled, "from"), (pink, FontWeight::Bold));
+    assert_eq!(of(&styled, "nolock"), (green, FontWeight::Bold), "o token com o estilo do nome dele");
+    assert_eq!(of(&styled, "@x"), of(&plain, "@x"), "o token sem estilo fica como estava");
+    let places = |r: &Record| r.texts.iter().map(|(t, at, ..)| (t.clone(), at.x, at.y)).collect::<Vec<_>>();
+    assert_eq!(places(&styled), places(&plain), "os mesmos trechos, uma vez cada, no mesmo lugar");
+    // O itálico, o sublinhado e o tachado também chegam ao desenho.
+    let fonts = &styled.fonts;
+    assert!(fonts.iter().any(|(t, f)| t == "-- fim" && f.italic && f.underline && f.strikeout), "{fonts:?}");
+    assert!(fonts.iter().any(|(t, f)| t == "select" && !f.italic && !f.underline && !f.strikeout), "{fonts:?}");
+    // A cor do controle passa na frente; o peso do tema continua.
+    ui.set_prop(memo, "keyword_color", Color::rgb(9, 8, 7)).unwrap();
+    assert_eq!(of(&paint(&mut ui, form), "select"), (Color::rgb(9, 8, 7), FontWeight::Bold));
+    // Selecionado num tema com a cor do texto selecionado: o trecho volta a ser desenhado com o
+    // peso dele, sem o negrito de baixo aparecer em volta de letras normais.
+    ui.theme_mut().colors.insert("selection_text".into(), Color::rgb(250, 251, 252));
+    ui.set_focus(memo);
+    ui.invoke(memo, "select_all", &[]).unwrap();
+    let selected = paint(&mut ui, form);
+    let again: Vec<_> = selected.texts.iter().filter(|(_, _, c, _)| *c == Color::rgb(250, 251, 252)).map(|(t, _, _, w)| (t.as_str(), *w)).collect();
+    assert!(again.contains(&("select", FontWeight::Bold)), "{again:?}");
+    assert!(!again.iter().any(|(t, _)| t.contains("select @x")), "a linha inteira no peso normal: {again:?}");
+}
+
+/// A distância entre as linhas (`line_height`) e o vão da seleção (`selection_gap`): o padrão é o
+/// de sempre, e com 0 a seleção de uma linha encosta na da seguinte.
+#[test]
+fn the_memo_sets_the_line_height_and_the_gap_between_selected_lines() {
+    let (mut ui, form) = setup();
+    let memo = memo_in(&mut ui, form, "um\ndois\ntres");
+    ui.set_focus(memo);
+    ui.invoke(memo, "select_all", &[]).unwrap();
+    let selection = ui.theme().color("selection");
+    let bands = |ui: &mut Ui| -> Vec<RectF> { paint(ui, form).fills.iter().filter(|(_, c)| *c == selection).map(|(r, _)| *r).collect() };
+    let step = |b: &[RectF]| b[1].y - b[0].y;
+    let usual = bands(&mut ui);
+    assert_eq!(usual.len(), 3);
+    assert_eq!(usual[1].y - usual[0].bottom(), 2.0, "o vão de sempre");
+    ui.set_prop(memo, "selection_gap", 0.0).unwrap();
+    let joined = bands(&mut ui);
+    assert_eq!((joined[1].y, joined[2].y), (joined[0].bottom(), joined[1].bottom()), "contínua");
+    assert_eq!(step(&joined), step(&usual), "a distância entre as linhas não muda");
+    ui.set_prop(memo, "line_height", 2.0).unwrap();
+    let size = ui.font_of(memo).size;
+    let wide = bands(&mut ui);
+    assert_eq!(step(&wide), (size * 2.0).round());
+    assert_eq!(wide[1].y, wide[0].bottom(), "contínua também com as linhas afastadas");
+    ui.set_prop(memo, "selection_gap", 6.0).unwrap();
+    let apart = bands(&mut ui);
+    assert_eq!(apart[1].y - apart[0].bottom(), 6.0);
+    // O clique acha a linha pela altura nova.
+    let y = apart[2].y + 3.0;
+    ui.pointer_down(form, PointerEvent { position: PointF::new(apart[2].x + 1.0, y), ..Default::default() });
+    ui.pointer_up(form, PointerEvent { position: PointF::new(apart[2].x + 1.0, y), ..Default::default() });
+    assert_eq!(ui.get_prop(memo, "caret_line").unwrap(), PropValue::Int(3));
+}
+
+/// O fundo das linhas e da seleção no próprio controle: a cor da linha do cursor, a da seleção
+/// (com a transparência dela) e as cores por linha, que andam com o texto.
+#[test]
+fn the_memo_sets_the_selection_current_line_and_line_colors() {
+    let (mut ui, form) = setup();
+    let memo = ui.create("CodeEditor", Some(form)).unwrap();
+    ui.control_mut(memo).unwrap().set_rect(0.0, 0.0, 400.0, 300.0);
+    ui.set_prop(memo, "syntax", "sql").unwrap();
+    ui.set_prop(memo, "color_theme", "Dracula").unwrap();
+    ui.set_prop(memo, "text", "um\ndois\ntres\nquatro").unwrap();
+    ui.set_focus(memo);
+    let (selection, current, red) = (Color::rgb(10, 20, 200).with_opacity(0.3), Color::rgb(1, 2, 3), Color::rgb(200, 0, 0).with_opacity(0.5));
+    let rows = |ui: &mut Ui, color: Color| paint(ui, form).fills.iter().filter(|(_, c)| *c == color).map(|(r, _)| *r).collect::<Vec<_>>();
+    ui.set_prop(memo, "current_line_color", current).unwrap();
+    assert_eq!(rows(&mut ui, current).len(), 1, "a linha do cursor, também com o color_theme");
+    let line = rows(&mut ui, current)[0];
+    ui.set_prop(memo, "selection_color", selection).unwrap();
+    ui.invoke(memo, "select_all", &[]).unwrap();
+    assert_eq!(rows(&mut ui, selection).len(), 4, "a transparência como veio");
+    // As cores por linha: a 2 e a 4.
+    let hex = "#C8000080";
+    let red = Color::from_hex(hex).unwrap_or(red);
+    ui.invoke(memo, "set_line_colors", &[PropValue::from(format!(r#"[{{"line":2,"color":"{hex}"}},{{"line":4,"color":"{hex}"}}]"#))]).unwrap();
+    let top = line.y - 3.0 * line.height;
+    let lines_of = |ui: &mut Ui| rows(ui, red).iter().map(|r| ((r.y - top) / r.height).round() as i32 + 1).collect::<Vec<_>>();
+    assert_eq!(lines_of(&mut ui), [2, 4]);
+    let edit = |ui: &mut Ui, start: i64, end: i64, text: &str| {
+        ui.invoke(memo, "select", &[start.into(), end.into()]).unwrap();
+        ui.invoke(memo, "insert_text", &[text.into()]).unwrap();
+    };
+    // Editar a linha mantém a cor; uma linha nova acima empurra; apagar a linha tira.
+    edit(&mut ui, 3, 3, "x");
+    assert_eq!(lines_of(&mut ui), [2, 4], "editada");
+    edit(&mut ui, 0, 0, "zero\n");
+    assert_eq!(lines_of(&mut ui), [3, 5], "uma linha a mais acima");
+    let text = ui.get_prop(memo, "text").unwrap();
+    assert_eq!(text, PropValue::from("zero\num\nxdois\ntres\nquatro"));
+    edit(&mut ui, 8, 14, "");
+    assert_eq!(lines_of(&mut ui), [4], "a linha 3 foi apagada com a cor dela");
+    assert_eq!(ui.invoke(memo, "line_colors", &[]).unwrap(), PropValue::String(format!(r#"[{{"line":4,"color":"{hex}"}}]"#)));
+    ui.invoke(memo, "set_line_colors", &[PropValue::from("[]")]).unwrap();
+    assert!(lines_of(&mut ui).is_empty());
+}
+
+/// Outra família num tipo de trecho: a `font` do estilo `Memo.syntax.comment`, no tamanho do
+/// controle.
+#[test]
+fn a_kind_of_code_can_use_another_font_family() {
+    let (mut ui, form) = setup();
+    let memo = memo_in(&mut ui, form, "select 1 -- fim");
+    ui.set_prop(memo, "syntax", "sql").unwrap();
+    ui.theme_mut().fonts.insert("comentario".into(), FontSpec { family: "Georgia".into(), size: 40.0, ..Default::default() });
+    ui.theme_mut().styles.insert("Memo.syntax.comment".into(), Style::new(StyleProps { font: Some("comentario".into()), ..Default::default() }));
+    let fonts = paint(&mut ui, form).fonts;
+    let of = |text: &str| fonts.iter().find(|(t, _)| t == text).map(|(_, f)| f.clone()).unwrap();
+    assert_eq!(of("-- fim").family, "Georgia");
+    assert_ne!(of("select").family, "Georgia");
+    assert_eq!(of("-- fim").size, of("select").size, "a altura das linhas é uma só");
+}
+
+/// Trechos com estilo próprio (`set_text_styles`): na frente do realce, cada pedaço desenhado uma
+/// vez, com e sem linguagem, e andando com o texto.
+#[test]
+fn text_styles_restyle_exact_ranges_and_follow_the_edits() {
+    let (mut ui, form) = setup();
+    let memo = memo_in(&mut ui, form, "select nome from t");
+    let styles = r##"[{"start":7,"end":11,"color":"#C80032","bold":true,"fill":"#0A0B0C40"},{"start":9,"end":14,"underline":true,"style":"parametro"}]"##;
+    ui.theme_mut().styles.insert("Memo.syntax.parametro".into(), Style::new(StyleProps { text: Some(ColorRef::Value(Color::rgb(1, 99, 2))), italic: Some(true), ..Default::default() }));
+    let pieces = |ui: &mut Ui| {
+        let r = paint(ui, form);
+        let at = r.texts.iter().map(|(t, b, c, w)| (t.clone(), *c, *w, b.x)).collect::<Vec<_>>();
+        (at, r.fonts, r.fills)
+    };
+    for syntax in ["", "sql"] {
+        ui.set_prop(memo, "syntax", syntax).unwrap();
+        ui.invoke(memo, "set_text_styles", &[styles.into()]).unwrap();
+        let (texts, fonts, fills) = pieces(&mut ui);
+        assert_eq!(texts.iter().map(|t| t.0.as_str()).collect::<String>().replace(' ', ""), "selectnomefromt", "{syntax}: cada pedaço uma vez só: {texts:?}");
+        let no = texts.iter().find(|t| t.0 == "no").unwrap();
+        assert_eq!((no.1, no.2), (Color::rgb(0xC8, 0, 0x32), FontWeight::Bold));
+        // Onde os dois se cruzam, vale o último da lista; o estilo do tema entra pelo nome.
+        let me = texts.iter().find(|t| t.0.starts_with("me")).unwrap();
+        assert_eq!((me.1, me.2), (Color::rgb(1, 99, 2), FontWeight::Normal));
+        let font = &fonts.iter().find(|(t, _)| t.starts_with("me")).unwrap().1;
+        assert!(font.italic && font.underline);
+        assert!(fills.iter().any(|(_, c)| *c == Color::from_hex("#0A0B0C40").unwrap()), "o fundo");
+    }
+    // As posições depois das edições: antes empurra, dentro estica, por cima tira.
+    let spans = |ui: &mut Ui| ui.get::<Memo>(memo).unwrap().text_styles().iter().map(|r| (r.start, r.end)).collect::<Vec<_>>();
+    let edit = |ui: &mut Ui, start: i64, end: i64, text: &str| {
+        ui.invoke(memo, "select", &[start.into(), end.into()]).unwrap();
+        ui.invoke(memo, "insert_text", &[text.into()]).unwrap();
+    };
+    ui.invoke(memo, "set_text_styles", &[r#"[{"start":7,"end":11,"bold":true}]"#.into()]).unwrap();
+    edit(&mut ui, 0, 0, "ab");
+    assert_eq!(spans(&mut ui), [(9, 13)]);
+    edit(&mut ui, 10, 11, "xyz");
+    assert_eq!(spans(&mut ui), [(9, 15)], "dentro");
+    edit(&mut ui, 15, 15, "!");
+    edit(&mut ui, 9, 9, "!");
+    assert_eq!(spans(&mut ui), [(10, 16)], "colado nas beiradas fica fora");
+    edit(&mut ui, 8, 12, "");
+    assert_eq!(spans(&mut ui), [(8, 12)], "o começo apagado");
+    edit(&mut ui, 7, 13, "");
+    assert!(spans(&mut ui).is_empty(), "apagado inteiro");
+    ui.invoke(memo, "set_text_styles", &[r#"[{"start":0,"end":2,"bold":true}]"#.into()]).unwrap();
+    ui.set_prop(memo, "text", "outro texto").unwrap();
+    assert!(spans(&mut ui).is_empty(), "outro texto não herda as posições");
+}
+
+/// Onde o texto está na tela, em pixels do controle: bate com o que foi desenhado, com a rolagem,
+/// e o que não está à vista não tem posição.
+#[test]
+fn the_memo_tells_where_each_character_is() {
+    let (mut ui, form) = setup();
+    let text: String = (0..60).map(|i| format!("linha {i} select\n")).collect();
+    let memo = memo_in(&mut ui, form, &text);
+    ui.set_prop(memo, "syntax", "sql").unwrap();
+    let drawn = paint(&mut ui, form);
+    let origin = ui.absolute_rect(memo).unwrap().origin();
+    let word = drawn.texts.iter().find(|(t, ..)| t == "select").map(|(_, r, ..)| *r).expect("a palavra desenhada");
+    let rects = |ui: &mut Ui, a: i64, b: i64| -> Vec<TextRect> { serde_json::from_str(ui.invoke(memo, "text_rects", &[a.into(), b.into()]).unwrap().to_str().unwrap()).unwrap() };
+    let found = rects(&mut ui, 8, 14);
+    assert_eq!(found.len(), 1);
+    assert!((found[0].left + origin.x - word.x).abs() < 0.01 && (found[0].top + origin.y - word.y).abs() < 0.01, "{found:?} {word:?}");
+    // O primeiro caractere, por `Bounds`, e de volta pelo ponto.
+    let PropValue::Bounds(b) = ui.invoke(memo, "char_rect", &[8.into()]).unwrap() else { panic!() };
+    assert_eq!((b.left, b.top), (found[0].left, found[0].top));
+    assert_eq!(ui.invoke(memo, "index_at_point", &[f64::from(b.left + 1.0).into(), f64::from(b.top + 2.0).into()]).unwrap(), PropValue::Int(8));
+    // Um trecho de várias linhas: um retângulo por linha, só das que aparecem.
+    assert_eq!(rects(&mut ui, 0, 20).len(), 2);
+    let all = rects(&mut ui, 0, text.chars().count() as i64);
+    assert!(all.len() > 3 && all.len() < 40, "{}", all.len());
+    assert_eq!(ui.invoke(memo, "char_rect", &[(text.chars().count() as i64 - 3).into()]).unwrap(), PropValue::Null, "fora da vista");
+    assert_eq!(ui.invoke(memo, "char_rect", &[99_999.into()]).unwrap(), PropValue::Null);
+}
+
+/// A pintura do app embaixo do texto: depois do fundo e antes das letras e da seleção, com a
+/// posição delas; e, por cima, o `on_paint`, que também acha o texto.
+#[test]
+fn the_app_paints_under_and_over_the_text() {
+    let (mut ui, form) = setup();
+    let memo = memo_in(&mut ui, form, "um fogo aqui");
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let (under, over) = (seen.clone(), seen.clone());
+    ui.get_mut::<Memo>(memo).unwrap().paint_under_text(move |canvas, ctx, memo| {
+        let r = memo.char_rect(ctx.ui, 3).unwrap();
+        under.borrow_mut().push(("under", r));
+        canvas.fill_rect(r, 0.0, &Brush::Solid(Color::rgb(255, 120, 0)));
+    });
+    ui.on_paint(memo, move |canvas, ctx, base| {
+        base(canvas, ctx);
+        let r = ctx.ui.get::<Memo>(ctx.id).unwrap().char_rect(ctx.ui, 3).unwrap();
+        over.borrow_mut().push(("over", r));
+    });
+    let r = paint(&mut ui, form);
+    assert_eq!(seen.borrow().iter().map(|(n, _)| *n).collect::<Vec<_>>(), ["under", "over"]);
+    assert_eq!(seen.borrow()[0].1, seen.borrow()[1].1, "a mesma posição nos dois");
+    assert!(r.fills.iter().any(|(_, c)| *c == Color::rgb(255, 120, 0)));
+    ui.get_mut::<Memo>(memo).unwrap().clear_paint_under_text();
+    assert!(!paint(&mut ui, form).fills.iter().any(|(_, c)| *c == Color::rgb(255, 120, 0)));
+}
+
+/// O editor sobre uma imagem de fundo: o `fill` do controle vale também com o `color_theme`, que
+/// sem ele continua com o fundo do tema de cores.
+#[test]
+fn the_controls_fill_wins_over_the_color_theme() {
+    let (mut ui, form) = setup();
+    let editor = ui.create("CodeEditor", Some(form)).unwrap();
+    ui.control_mut(editor).unwrap().set_rect(10.0, 10.0, 400.0, 200.0);
+    ui.set_prop(editor, "text", "select 1").unwrap();
+    ui.layout();
+    for (k, v) in [("syntax", "sql"), ("color_theme", "Dracula")] {
+        ui.set_prop(editor, k, v).unwrap();
+    }
+    let whole = ui.absolute_rect(editor).unwrap().size();
+    let back = |ui: &mut Ui| paint(ui, form).fills.iter().rev().find(|(r, _)| r.size() == whole).map(|(_, c)| *c);
+    let dracula = back(&mut ui).expect("o fundo");
+    assert_eq!(dracula.a, 255);
+    ui.set_prop(editor, "fill", "#28283680").unwrap();
+    assert_eq!(back(&mut ui), Color::from_hex("#28283680"));
+    ui.set_prop(editor, "fill", "#00000000").unwrap();
+    assert!(back(&mut ui).is_none_or(|c| c.is_transparent()));
+    ui.set_prop(editor, "fill", "").unwrap();
+    assert_eq!(back(&mut ui), Some(dracula));
 }
 
 // ---------------------------------------------------------------- 3. suggestions_open

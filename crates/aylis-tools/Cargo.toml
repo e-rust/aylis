@@ -14,6 +14,7 @@ path = "src/main.rs"
 
 [dependencies]
 aylis-project = { path = "../aylis-project" }
+aylis-json = { path = "../aylis-json" }
 aylis-api = { path = "../aylis-api" }
 # As permissões do componente Permissions (para o manifesto e o Info.plist).
 aylis-core = { path = "../aylis-core" }

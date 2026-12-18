@@ -1,0 +1,604 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "frmDocs",
+    "caption": "API",
+    "width": 1200,
+    "height": 800,
+    "on_show": "form_show",
+    "views": [
+      {
+        "name": "phone",
+        "max_width": 760,
+        "changes": {
+          "btnMenu": {
+            "visible": true
+          },
+          "pnlSide": {
+            "visible": false,
+            "align": "client"
+          },
+          "btnOpenApi": {
+            "visible": false
+          },
+          "sbRoute": {
+            "padding": [
+              12,
+              12
+            ]
+          }
+        }
+      }
+    ],
+    "children": [
+      {
+        "class": "HttpClient",
+        "name": "httpApi",
+        "base_url": "http://127.0.0.1:8080/docs/",
+        "request_timeout": 120000,
+        "max_response_size": 67108864
+      },
+      {
+        "class": "WebSocketClient",
+        "name": "wsTest",
+        "auto_reconnect": false,
+        "on_open": "live_open",
+        "on_message": "ws_test_message",
+        "on_binary": "ws_test_binary",
+        "on_close": "ws_test_close",
+        "on_error": "live_error"
+      },
+      {
+        "class": "EventStreamClient",
+        "name": "evtTest",
+        "auto_reconnect": false,
+        "on_open": "live_open",
+        "on_event": "evt_test_event",
+        "on_close": "evt_test_close",
+        "on_error": "live_error"
+      },
+      {
+        "class": "OpenDialog",
+        "name": "dlgFile",
+        "title": "Arquivo",
+        "on_select": "dlg_file_select"
+      },
+      {
+        "class": "Panel",
+        "name": "pnlTop",
+        "height": 60,
+        "align": "top",
+        "padding": [
+          16,
+          10
+        ],
+        "children": [
+          {
+            "class": "Button",
+            "name": "btnMenu",
+            "icon": "material:menu",
+            "width": 40,
+            "align": "left",
+            "margins": [
+              0,
+              0,
+              8,
+              0
+            ],
+            "visible": false,
+            "style": "flat",
+            "hint": "Rotas",
+            "on_click": "btn_menu_click"
+          },
+          {
+            "class": "Button",
+            "name": "btnSignIn",
+            "text": "Identificar-se",
+            "icon": "material:key",
+            "width": 160,
+            "align": "right",
+            "style": "outline",
+            "on_click": "btn_sign_in_click"
+          },
+          {
+            "class": "Button",
+            "name": "btnOpenApi",
+            "text": "openapi.json",
+            "width": 120,
+            "align": "right",
+            "margins": [
+              0,
+              0,
+              8,
+              0
+            ],
+            "style": "flat",
+            "translate": false,
+            "on_click": "btn_open_api_click"
+          },
+          {
+            "class": "Label",
+            "name": "lblTitle",
+            "font_size": 20,
+            "bold": true,
+            "align": "client",
+            "trimming": "character",
+            "translate": false
+          }
+        ]
+      },
+      {
+        "class": "Panel",
+        "name": "pnlSignIn",
+        "align": "top",
+        "height": 96,
+        "auto_size": true,
+        "padding": [
+          16,
+          10
+        ],
+        "visible": false,
+        "children": [
+          {
+            "class": "Label",
+            "name": "lblSignIn",
+            "text": "Vale até fechar esta página: nada fica guardado no navegador",
+            "height": 24,
+            "align": "top",
+            "style": "muted"
+          },
+          {
+            "class": "FlowLayout",
+            "name": "layCredentials",
+            "align": "top",
+            "height": 36,
+            "auto_size": true,
+            "gap": 12,
+            "line_gap": 8
+          }
+        ]
+      },
+      {
+        "class": "Panel",
+        "name": "pnlSide",
+        "width": 380,
+        "align": "left",
+        "padding": [
+          12,
+          12,
+          8,
+          12
+        ],
+        "children": [
+          {
+            "class": "Edit",
+            "name": "edtSearch",
+            "placeholder": "Procurar uma rota",
+            "height": 36,
+            "align": "top",
+            "margins": [
+              0,
+              0,
+              4,
+              8
+            ],
+            "style": "search",
+            "on_change": "edt_search_change"
+          },
+          {
+            "class": "Label",
+            "name": "lblNothing",
+            "text": "Nenhuma rota encontrada",
+            "height": 30,
+            "align": "top",
+            "visible": false,
+            "style": "muted"
+          },
+          {
+            "class": "TreeView",
+            "name": "tvRoutes",
+            "align": "client",
+            "item_height": 32,
+            "leaf_layout": "compact",
+            "translate": false,
+            "on_change": "tv_routes_change"
+          }
+        ]
+      },
+      {
+        "class": "ScrollBox",
+        "name": "sbRoute",
+        "align": "client",
+        "padding": [
+          28,
+          20
+        ],
+        "children": [
+          {
+            "class": "Markdown",
+            "name": "mdAbout",
+            "align": "top",
+            "auto_size": true,
+            "height": 40,
+            "margins": [
+              -8,
+              0,
+              0,
+              0
+            ],
+            "translate": false
+          },
+          {
+            "class": "Layout",
+            "name": "layRoute",
+            "align": "top",
+            "auto_size": true,
+            "height": 900,
+            "visible": false,
+            "children": [
+              {
+                "class": "Layout",
+                "name": "layHead",
+                "height": 36,
+                "align": "top",
+                "children": [
+                  {
+                    "class": "Chip",
+                    "name": "chpMethod",
+                    "align": "left",
+                    "width": 76,
+                    "margins": [
+                      0,
+                      3,
+                      10,
+                      3
+                    ],
+                    "translate": false
+                  },
+                  {
+                    "class": "Chip",
+                    "name": "chpDeprecated",
+                    "text": "Em desuso",
+                    "align": "right",
+                    "width": 110,
+                    "margins": [
+                      8,
+                      3,
+                      0,
+                      3
+                    ],
+                    "style": "warning"
+                  },
+                  {
+                    "class": "Chip",
+                    "name": "chpAccess",
+                    "align": "right",
+                    "width": 170,
+                    "margins": [
+                      8,
+                      3,
+                      0,
+                      3
+                    ],
+                    "style": "outline"
+                  },
+                  {
+                    "class": "Label",
+                    "name": "lblPath",
+                    "align": "client",
+                    "font_size": 18,
+                    "bold": true,
+                    "trimming": "character",
+                    "translate": false
+                  }
+                ]
+              },
+              {
+                "class": "Label",
+                "name": "lblSummary",
+                "height": 26,
+                "align": "top",
+                "margins": [
+                  0,
+                  6,
+                  0,
+                  0
+                ],
+                "style": "muted",
+                "translate": false
+              },
+              {
+                "class": "Markdown",
+                "name": "mdDescription",
+                "align": "top",
+                "auto_size": true,
+                "height": 40,
+                "margins": [
+                  -8,
+                  2,
+                  0,
+                  0
+                ],
+                "translate": false
+              },
+              {
+                "class": "Label",
+                "name": "lblParameters",
+                "text": "Parâmetros",
+                "bold": true,
+                "height": 24,
+                "align": "top",
+                "margins": [
+                  0,
+                  18,
+                  0,
+                  4
+                ]
+              },
+              {
+                "class": "Layout",
+                "name": "layParameters",
+                "align": "top",
+                "auto_size": true,
+                "height": 40
+              },
+              {
+                "class": "Label",
+                "name": "lblBody",
+                "text": "Corpo",
+                "bold": true,
+                "height": 24,
+                "align": "top",
+                "margins": [
+                  0,
+                  18,
+                  0,
+                  4
+                ]
+              },
+              {
+                "class": "Layout",
+                "name": "layFields",
+                "align": "top",
+                "auto_size": true,
+                "height": 40
+              },
+              {
+                "class": "Memo",
+                "name": "memBody",
+                "align": "top",
+                "height": 180,
+                "syntax": "json",
+                "font_family": "monospace",
+                "translate": false
+              },
+              {
+                "class": "Layout",
+                "name": "layActions",
+                "height": 38,
+                "align": "top",
+                "margins": [
+                  0,
+                  16,
+                  0,
+                  0
+                ],
+                "children": [
+                  {
+                    "class": "Button",
+                    "name": "btnSend",
+                    "text": "Testar",
+                    "icon": "material:send",
+                    "width": 120,
+                    "align": "left",
+                    "style": "accent",
+                    "on_click": "btn_send_click"
+                  },
+                  {
+                    "class": "Button",
+                    "name": "btnConnect",
+                    "text": "Conectar",
+                    "icon": "material:power",
+                    "width": 150,
+                    "align": "left",
+                    "style": "accent",
+                    "on_click": "btn_connect_click"
+                  },
+                  {
+                    "class": "Button",
+                    "name": "btnCode",
+                    "text": "curl",
+                    "width": 110,
+                    "align": "left",
+                    "margins": [
+                      8,
+                      0,
+                      0,
+                      0
+                    ],
+                    "style": "flat",
+                    "translate": false,
+                    "on_click": "btn_code_click"
+                  },
+                  {
+                    "class": "Label",
+                    "name": "lblState",
+                    "align": "client",
+                    "margins": [
+                      12,
+                      0,
+                      0,
+                      0
+                    ],
+                    "trimming": "character",
+                    "style": "muted",
+                    "translate": false
+                  }
+                ]
+              },
+              {
+                "class": "Layout",
+                "name": "layLive",
+                "align": "top",
+                "height": 300,
+                "margins": [
+                  0,
+                  12,
+                  0,
+                  0
+                ],
+                "children": [
+                  {
+                    "class": "Layout",
+                    "name": "laySay",
+                    "height": 38,
+                    "align": "top",
+                    "margins": [
+                      0,
+                      0,
+                      0,
+                      8
+                    ],
+                    "children": [
+                      {
+                        "class": "Button",
+                        "name": "btnSay",
+                        "text": "Mandar",
+                        "width": 110,
+                        "align": "right",
+                        "margins": [
+                          8,
+                          0,
+                          0,
+                          0
+                        ],
+                        "enabled": false,
+                        "on_click": "btn_say_click"
+                      },
+                      {
+                        "class": "Edit",
+                        "name": "edtMessage",
+                        "placeholder": "Mensagem",
+                        "align": "client",
+                        "translate": false,
+                        "on_key_down": "edt_message_key_down"
+                      }
+                    ]
+                  },
+                  {
+                    "class": "Memo",
+                    "name": "memMessages",
+                    "align": "client",
+                    "read_only": true,
+                    "font_family": "monospace",
+                    "translate": false
+                  }
+                ]
+              },
+              {
+                "class": "Layout",
+                "name": "layResult",
+                "align": "top",
+                "height": 420,
+                "margins": [
+                  0,
+                  12,
+                  0,
+                  0
+                ],
+                "visible": false,
+                "children": [
+                  {
+                    "class": "Layout",
+                    "name": "layResultHead",
+                    "height": 36,
+                    "align": "top",
+                    "children": [
+                      {
+                        "class": "Button",
+                        "name": "btnDownload",
+                        "text": "Baixar a resposta",
+                        "width": 190,
+                        "align": "right",
+                        "style": "flat",
+                        "on_click": "btn_download_click"
+                      },
+                      {
+                        "class": "Button",
+                        "name": "btnCopy",
+                        "text": "Copiar",
+                        "width": 110,
+                        "align": "right",
+                        "style": "flat",
+                        "on_click": "btn_copy_click"
+                      },
+                      {
+                        "class": "Label",
+                        "name": "lblStatus",
+                        "align": "client",
+                        "bold": true,
+                        "translate": false
+                      }
+                    ]
+                  },
+                  {
+                    "class": "Memo",
+                    "name": "memHeaders",
+                    "height": 110,
+                    "align": "top",
+                    "read_only": true,
+                    "font_family": "monospace",
+                    "margins": [
+                      0,
+                      4,
+                      0,
+                      8
+                    ],
+                    "translate": false
+                  },
+                  {
+                    "class": "Memo",
+                    "name": "memResult",
+                    "align": "client",
+                    "read_only": true,
+                    "syntax": "json",
+                    "font_family": "monospace",
+                    "translate": false
+                  }
+                ]
+              },
+              {
+                "class": "Label",
+                "name": "lblReplies",
+                "text": "Respostas",
+                "bold": true,
+                "height": 24,
+                "align": "top",
+                "margins": [
+                  0,
+                  18,
+                  0,
+                  4
+                ]
+              },
+              {
+                "class": "Layout",
+                "name": "layReplies",
+                "align": "top",
+                "auto_size": true,
+                "height": 40,
+                "margins": [
+                  0,
+                  0,
+                  0,
+                  24
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

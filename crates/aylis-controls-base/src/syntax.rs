@@ -11,6 +11,67 @@
 
 use aylis_core::Color;
 
+/// O estilo de um tipo de trecho no tema do app: `Memo.syntax.keyword`, `.type`, `.string`,
+/// `.number`, `.comment` e `.function` (e `Memo.syntax.<nome>` de um [`SyntaxToken`]), com a cor
+/// (`text`), o peso (`font_weight`), o `italic`, o `underline`, o `strikeout` e a família da `font`. O trecho é desenhado uma vez só, já no estilo.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct TokenLook {
+    pub color: Option<Color>,
+    pub weight: Option<aylis_core::FontWeight>,
+    pub italic: Option<bool>,
+    pub underline: Option<bool>,
+    pub strikeout: Option<bool>,
+    /// A família da fonte nomeada no estilo (o tamanho é sempre o do controle: as linhas têm uma
+    /// altura só).
+    pub family: Option<String>,
+    /// O fundo (só nos trechos do `set_text_styles`; o realce da linguagem não tem fundo).
+    pub fill: Option<Color>,
+}
+
+impl TokenLook {
+    /// A fonte `font` com o que o estilo muda nela.
+    pub(crate) fn apply(&self, font: &mut aylis_core::FontSpec) {
+        if let Some(family) = &self.family {
+            font.family.clone_from(family);
+        }
+        font.weight = self.weight.unwrap_or(font.weight);
+        font.italic = self.italic.unwrap_or(font.italic);
+        font.underline = self.underline.unwrap_or(font.underline);
+        font.strikeout = self.strikeout.unwrap_or(font.strikeout);
+    }
+
+    /// Muda a fonte do trecho (e não só a cor).
+    pub(crate) fn changes_font(&self) -> bool {
+        self.weight.is_some() || self.italic.is_some() || self.underline.is_some() || self.strikeout.is_some() || self.family.is_some()
+    }
+
+    pub(crate) fn of(theme: &aylis_core::Theme, name: &str) -> Self {
+        let Some(style) = theme.styles.get(format!("Memo.syntax.{name}").as_str()).map(|s| &s.base) else { return Self::default() };
+        let family = style.font.as_deref().and_then(|name| theme.fonts.get(name)).map(|f| f.family.clone());
+        Self { family, fill: style.fill.as_ref().map(|c| theme.color_of(c)), color: style.text.as_ref().map(|c| theme.color_of(c)), weight: style.font_weight, italic: style.italic, underline: style.underline, strikeout: style.strikeout }
+    }
+
+    /// Os dos seis tipos de trecho, na ordem de [`TokenKind::look_index`].
+    pub(crate) fn kinds(theme: &aylis_core::Theme) -> [Self; 6] {
+        ["keyword", "type", "string", "number", "comment", "function"].map(|name| Self::of(theme, name))
+    }
+}
+
+impl TokenKind {
+    /// Onde está o estilo do tipo em [`TokenLook::kinds`] (o `Plain` não tem).
+    pub(crate) fn look_index(self) -> Option<usize> {
+        Some(match self {
+            TokenKind::Plain => return None,
+            TokenKind::Keyword => 0,
+            TokenKind::Type => 1,
+            TokenKind::String => 2,
+            TokenKind::Number => 3,
+            TokenKind::Comment => 4,
+            TokenKind::Function => 5,
+        })
+    }
+}
+
 /// O que é um trecho do código.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TokenKind {
@@ -1025,7 +1086,8 @@ fn is_ident(c: char) -> bool {
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct SyntaxToken {
-    /// O nome do token (para quem lê o form; não muda o desenho).
+    /// O nome do token: o estilo `Memo.syntax.<nome>` do tema, se existe, dá o peso e o itálico
+    /// dele (e a cor, com a `color` vazia).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub name: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -1048,9 +1110,9 @@ pub const SYNTAX_TOKEN: aylis_core::RecordInfo = aylis_core::RecordInfo {
 
 /// Os trechos de uma linha (`line`, os caracteres dela) com os tokens do controle: os trechos
 /// de código (não os textos, os comentários e os números) são repartidos onde um token casa, e
-/// cada pedaço leva a cor do token (`None`: a do tipo do trecho). `colors` é a cor já resolvida
-/// de cada token, na ordem de `tokens`. O custo é o da linha pintada.
-pub fn apply_tokens(spans: &[Span], line: &[char], tokens: &[SyntaxToken], colors: &[Color], case_insensitive: bool) -> Vec<(Span, Option<Color>)> {
+/// cada pedaço leva o índice do token em `tokens` (`None`: vale o tipo do trecho). O custo é o
+/// da linha pintada.
+pub fn apply_tokens(spans: &[Span], line: &[char], tokens: &[SyntaxToken], case_insensitive: bool) -> Vec<(Span, Option<usize>)> {
     if tokens.is_empty() {
         return spans.iter().map(|s| (*s, None)).collect();
     }
@@ -1094,7 +1156,7 @@ pub fn apply_tokens(spans: &[Span], line: &[char], tokens: &[SyntaxToken], color
                     if i > done {
                         out.push((Span { start: done, end: i, ..*span }, None));
                     }
-                    out.push((Span { start: i, end, ..*span }, colors.get(t).copied()));
+                    out.push((Span { start: i, end, ..*span }, Some(t)));
                     i = end;
                     done = end;
                 }

@@ -1163,6 +1163,20 @@ export class Aylis {
   }
 
   /**
+   * Guarda um arquivo na memória da tela com o caminho `path` (`anexos/1.png`): o `image` de um
+   * `Image` ou a imagem de um `Markdown` com esse caminho mostram estes bytes. Tire com
+   * `removeResource` quando não precisar mais (o Aylis não limpa sozinho).
+   */
+  putResource(path: string, bytes: Uint8Array) {
+    this.send("put_resource", { path, base64: base64(bytes) });
+  }
+
+  /** Tira da memória um arquivo de `putResource`. */
+  removeResource(path: string) {
+    this.send("remove_resource", { path });
+  }
+
+  /**
    * O valor de um campo decimal (Currency, BCD) como o texto exato (`"1234.50"`): o JavaScript
    * não tem decimal, e o `number` perderia centavos; use uma biblioteca de decimal com ele.
    * `null` se o campo é nulo.

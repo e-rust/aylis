@@ -558,6 +558,12 @@ type
     function TrPlural(Count: Double; const One, Other: string; const Values: array of const): string; overload;
     { Troca o idioma com o app aberto (formatos e textos da tela). }
     procedure SetLanguage(const Language: string);
+    { Guarda um arquivo na memória da tela com o caminho Path (anexos/1.png): o image de um Image
+      ou a imagem de um Markdown com esse caminho mostram estes bytes. Tire com RemoveResource
+      quando não precisar mais (o Aylis não limpa sozinho). }
+    procedure PutResource(const Path: string; const Data: RawByteString);
+    { Tira da memória um arquivo de PutResource. }
+    procedure RemoveResource(const Path: string);
     { Caixa de mensagem que espera: devolve o botão ('yes', 'no',
       'ok'...). Kind: information, warning, error, confirmation. Enquanto espera, os eventos
       continuam rodando (os Post também). }
@@ -2217,6 +2223,16 @@ end;
 procedure TAylis.SetLanguage(const Language: string);
 begin
   Send('set_language', TJSONObject.Create(['language', Language]));
+end;
+
+procedure TAylis.PutResource(const Path: string; const Data: RawByteString);
+begin
+  Send('put_resource', TJSONObject.Create(['path', Path, 'base64', EncodeStringBase64(Data)]));
+end;
+
+procedure TAylis.RemoveResource(const Path: string);
+begin
+  Send('remove_resource', TJSONObject.Create(['path', Path]));
 end;
 
 function TAylis.WaitFor(const Cmd: string; Fields: TJSONObject): string;

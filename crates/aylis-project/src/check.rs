@@ -210,14 +210,23 @@ fn api_in(project: &Project) -> Vec<Issue> {
         let folder = s.project_folder().ok()?;
         (!project.dir().join(&folder).is_dir()).then(|| Issue::error("", "", format!("{}.{}: a pasta {folder} não existe no projeto", s.form, s.name)))
     });
+    // A página personalizada que o servidor mostra já foi publicada na pasta dela.
+    let servers: Vec<_> = crate::apigen::layouts(project).iter().filter_map(|(_, layout)| aylis_api::model::server_in(layout)).collect();
+    let unpublished = servers.iter().flat_map(|s| aylis_api::model::ApiPage::ALL.map(|page| (s, page))).filter_map(|(s, page)| {
+        s.page_path(page)?;
+        let folder = aylis_api::model::asset_folder(s.page_folder(page))?;
+        let message = || format!("{}.{}: a página de {folder} não foi publicada (aylis-tool api-pages <projeto> {})", s.form, s.name, page.folder());
+        (!project.dir().join(&folder).join("index.html").is_file()).then(|| Issue::error("", "", message()))
+    });
     aylis_api::model::check(&modules)
         .into_iter()
         .chain(aylis_api::model::check_sites(&sites))
         .chain(aylis_api::model::check_tasks(&tasks))
-        .chain(crate::apigen::layouts(project).iter().filter_map(|(_, layout)| aylis_api::model::server_in(layout)).flat_map(|s| aylis_api::model::check_server(&s)))
+        .chain(servers.iter().flat_map(aylis_api::model::check_server))
         .chain(aylis_api::model::check_providers(&providers))
         .map(|p| Issue { error: !p.pending, form: String::new(), component: String::new(), message: format!("{}.{}: {}", p.form, p.component, p.message) })
         .chain(missing)
+        .chain(unpublished)
         .collect()
 }
 

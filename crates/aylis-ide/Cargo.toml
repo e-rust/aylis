@@ -52,6 +52,9 @@ aylis-remote = { path = "../aylis-remote" }
 aylis-vector = { path = "../aylis-vector" }
 # A dica do código (o hover do servidor de linguagem) em Markdown, com o código como no editor.
 aylis-markdown = { path = "../aylis-markdown" }
+# A visão do `.toml` (tomlview.rs): lê com os comentários e na ordem do arquivo. Já vem pelo
+# aylis-project.
+toml_edit = "0.25"
 # No desktop ("gl", pela feature `desktop`) a IDE desenha com o Skia no OpenGL e o Model3D
 # do designer entra na textura dele, sem cópia pela CPU.
 aylis-3d = { path = "../aylis-3d", features = ["diagnostics", "release-diagnostics"] }

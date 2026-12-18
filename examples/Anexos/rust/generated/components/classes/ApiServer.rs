@@ -97,6 +97,24 @@ impl ApiServer {
     pub fn set_cors_origins(self, ui: &mut Ui, value: &[impl AsRef<str>]) {
         handles::write(ui, self.id, "cors_origins", handles::list_value(value))
     }
+    pub fn tls_cert(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "tls_cert"))
+    }
+    pub fn set_tls_cert(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "tls_cert", Into::<String>::into(value))
+    }
+    pub fn tls_key(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "tls_key"))
+    }
+    pub fn set_tls_key(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "tls_key", Into::<String>::into(value))
+    }
+    pub fn trusted_proxies(self, ui: &Ui) -> Vec<String> {
+        handles::read_list(ui, self.id, "trusted_proxies")
+    }
+    pub fn set_trusted_proxies(self, ui: &mut Ui, value: &[impl AsRef<str>]) {
+        handles::write(ui, self.id, "trusted_proxies", handles::list_value(value))
+    }
     pub fn max_body(self, ui: &Ui) -> i64 {
         handles::read(ui, self.id, "max_body").and_then(|v| v.to_i64().ok()).unwrap_or_default()
     }
@@ -150,6 +168,18 @@ impl ApiServer {
     }
     pub fn set_cache_size(self, ui: &mut Ui, value: i64) {
         handles::write(ui, self.id, "cache_size", value)
+    }
+    pub fn compress(self, ui: &Ui) -> bool {
+        handles::read(ui, self.id, "compress").and_then(|v| v.to_bool().ok()).unwrap_or_default()
+    }
+    pub fn set_compress(self, ui: &mut Ui, value: bool) {
+        handles::write(ui, self.id, "compress", value)
+    }
+    pub fn health_path(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "health_path"))
+    }
+    pub fn set_health_path(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "health_path", Into::<String>::into(value))
     }
     pub fn metrics(self, ui: &Ui) -> bool {
         handles::read(ui, self.id, "metrics").and_then(|v| v.to_bool().ok()).unwrap_or_default()
@@ -217,6 +247,42 @@ impl ApiServer {
     pub fn set_docs_path(self, ui: &mut Ui, value: impl Into<String>) {
         handles::write(ui, self.id, "docs_path", Into::<String>::into(value))
     }
+    pub fn docs_page(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "docs_page"))
+    }
+    pub fn set_docs_page(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "docs_page", Into::<String>::into(value))
+    }
+    pub fn stats_path(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "stats_path"))
+    }
+    pub fn set_stats_path(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "stats_path", Into::<String>::into(value))
+    }
+    pub fn stats_page(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "stats_page"))
+    }
+    pub fn set_stats_page(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "stats_page", Into::<String>::into(value))
+    }
+    pub fn stats_file(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "stats_file"))
+    }
+    pub fn set_stats_file(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "stats_file", Into::<String>::into(value))
+    }
+    pub fn stats_days(self, ui: &Ui) -> i64 {
+        handles::read(ui, self.id, "stats_days").and_then(|v| v.to_i64().ok()).unwrap_or_default()
+    }
+    pub fn set_stats_days(self, ui: &mut Ui, value: i64) {
+        handles::write(ui, self.id, "stats_days", value)
+    }
+    pub fn stats_calls(self, ui: &Ui) -> i64 {
+        handles::read(ui, self.id, "stats_calls").and_then(|v| v.to_i64().ok()).unwrap_or_default()
+    }
+    pub fn set_stats_calls(self, ui: &mut Ui, value: i64) {
+        handles::write(ui, self.id, "stats_calls", value)
+    }
     pub fn log(self, ui: &Ui) -> bool {
         handles::read(ui, self.id, "log").and_then(|v| v.to_bool().ok()).unwrap_or_default()
     }
@@ -246,6 +312,12 @@ impl ApiServer {
     }
     pub fn set_docs_url(self, ui: &mut Ui, value: impl Into<String>) {
         handles::write(ui, self.id, "docs_url", Into::<String>::into(value))
+    }
+    pub fn stats_url(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "stats_url"))
+    }
+    pub fn set_stats_url(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "stats_url", Into::<String>::into(value))
     }
     pub fn running(self, ui: &Ui) -> bool {
         handles::read(ui, self.id, "running").and_then(|v| v.to_bool().ok()).unwrap_or_default()

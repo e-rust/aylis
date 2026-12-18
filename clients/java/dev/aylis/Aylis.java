@@ -758,6 +758,19 @@ public class Aylis {
         send("set_language", obj("language", language));
     }
 
+    /** Guarda um arquivo na memória da tela com o caminho {@code path} ({@code anexos/1.png}): o
+     *  {@code image} de um {@code Image} ou a imagem de um {@code Markdown} com esse caminho mostram
+     *  estes bytes. Tire com {@code removeResource} quando não precisar mais (o Aylis não limpa
+     *  sozinho). */
+    public void putResource(String path, byte[] bytes) {
+        send("put_resource", obj("path", path, "base64", java.util.Base64.getEncoder().encodeToString(bytes)));
+    }
+
+    /** Tira da memória um arquivo de {@code putResource}. */
+    public void removeResource(String path) {
+        send("remove_resource", obj("path", path));
+    }
+
     /** Caixa de mensagem que espera: devolve o botão ({@code "yes"},
      *  {@code "no"}, {@code "ok"}...). Enquanto espera, os eventos continuam rodando. */
     public String messageDlg(String text, String kind, String... buttons) {

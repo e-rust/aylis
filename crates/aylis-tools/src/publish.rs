@@ -2689,7 +2689,7 @@ fn web_preload(js: &str, wasm: &str) -> String {
 }
 
 /// Liga o service worker (só em https ou no localhost; fora deles, o navegador ignora).
-const REGISTER_SERVICE_WORKER: &str = r#"if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});"#;
+pub(crate) const REGISTER_SERVICE_WORKER: &str = r#"if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});"#;
 
 // ---------------------------------------------------------------------------
 // iOS

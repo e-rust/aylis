@@ -21,7 +21,8 @@ const PACKED_SIZE: usize = 32 * 1024 * 1024;
 
 /// Um arquivo na memória.
 pub(crate) struct Loaded {
-    bytes: Bytes,
+    /// Vazio até alguém pedir, num que veio já compactado.
+    bytes: OnceLock<Bytes>,
     /// Sem as aspas.
     etag: String,
     /// Compactado no primeiro pedido; `None`: não compensa.
@@ -30,9 +31,26 @@ pub(crate) struct Loaded {
 
 impl Loaded {
     fn new(bytes: Vec<u8>) -> Arc<Loaded> {
-        let hash = ring::digest::digest(&ring::digest::SHA256, &bytes);
-        let etag = hash.as_ref()[..12].iter().map(|b| format!("{b:02x}")).collect();
-        Arc::new(Loaded { bytes: bytes.into(), etag, packed: OnceLock::new() })
+        Arc::new(Loaded { etag: Self::etag(&bytes), bytes: OnceLock::from(Bytes::from(bytes)), packed: OnceLock::new() })
+    }
+
+    /// De um conteúdo em gzip dentro do programa: vai assim para o navegador, sem abrir na memória.
+    fn packed(bytes: &'static [u8]) -> Arc<Loaded> {
+        Arc::new(Loaded { etag: Self::etag(bytes), bytes: OnceLock::new(), packed: OnceLock::from(Some(Bytes::from_static(bytes))) })
+    }
+
+    fn etag(bytes: &[u8]) -> String {
+        ring::digest::digest(&ring::digest::SHA256, bytes).as_ref()[..12].iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    fn bytes(&self) -> &Bytes {
+        self.bytes.get_or_init(|| {
+            let mut out = Vec::new();
+            if let Some(Some(packed)) = self.packed.get() {
+                let _ = flate2::read::GzDecoder::new(&packed[..]).read_to_end(&mut out);
+            }
+            out.into()
+        })
     }
 }
 
@@ -95,6 +113,11 @@ impl Root {
     pub fn memory(files: impl IntoIterator<Item = (String, Vec<u8>)>) -> Root {
         Root::Memory(files.into_iter().map(|(name, bytes)| (name, Loaded::new(bytes))).collect())
     }
+
+    /// Os arquivos em gzip que vão dentro do programa.
+    pub fn packed<const N: usize>(files: [(&str, &'static [u8]); N]) -> Root {
+        Root::Memory(files.into_iter().map(|(name, bytes)| (name.to_string(), Loaded::packed(bytes))).collect())
+    }
 }
 
 /// O pedido, no que interessa a um arquivo.
@@ -125,6 +148,12 @@ impl Site {
     /// `path` está neste site.
     pub fn has(&self, path: &str) -> bool {
         path.strip_prefix(self.path.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    }
+
+    /// O texto de um arquivo na memória.
+    pub fn text(&self, key: &str) -> Option<String> {
+        let Root::Memory(files) = &self.root else { return None };
+        files.get(key).map(|f| String::from_utf8_lossy(f.bytes()).into_owned())
     }
 
     pub fn answer(&self, wanted: &Wanted) -> Result<ApiResponse, ApiError> {
@@ -177,9 +206,9 @@ impl Site {
 type Content = (Source, String, bool);
 
 fn from_memory(f: &Loaded, pack: bool, ranged: bool) -> Content {
-    let packed = if pack { f.packed.get_or_init(|| gzip(&f.bytes)).clone() } else { None };
+    let packed = if pack { f.packed.get_or_init(|| gzip(f.bytes())).clone() } else { None };
     let zipped = packed.is_some();
-    let source = if ranged { Source::Seek(Box::new(Cursor::new(f.bytes.clone())), f.bytes.len() as u64) } else { Source::Shared(packed.unwrap_or_else(|| f.bytes.clone())) };
+    let source = if ranged { Source::Seek(Box::new(Cursor::new(f.bytes().clone())), f.bytes().len() as u64) } else { Source::Shared(packed.unwrap_or_else(|| f.bytes().clone())) };
     (source, f.etag.clone(), zipped)
 }
 

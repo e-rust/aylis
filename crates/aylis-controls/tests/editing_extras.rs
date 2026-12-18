@@ -322,8 +322,8 @@ fn syntax_tokens_add_words_and_prefixes_to_the_language() {
     ];
     let colors = [Color::rgb(255, 0, 0), Color::rgb(0, 255, 0)];
     let chars: Vec<char> = text.chars().collect();
-    let out = apply_tokens(spans, &chars, &tokens, &colors, true);
-    let colored: Vec<(String, Color)> = out.iter().filter_map(|(s, c)| c.map(|c| (chars[s.start..s.end].iter().collect(), c))).collect();
+    let out = apply_tokens(spans, &chars, &tokens, true);
+    let colored: Vec<(String, Color)> = out.iter().filter_map(|(s, c)| c.map(|c| (chars[s.start..s.end].iter().collect(), colors[c]))).collect();
     assert_eq!(colored, vec![("@total".to_string(), colors[0]), ("nolock".to_string(), colors[1])], "dentro do texto ('a @b') não vale");
     // Os pedaços cobrem a linha inteira, sem buraco, e o tipo de cada um continua.
     let covered: usize = out.iter().map(|(s, _)| s.end - s.start).sum();

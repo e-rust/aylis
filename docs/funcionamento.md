@@ -398,6 +398,75 @@ não aparecem no Object Inspector):
 **A aparência do cursor:** `caret_color` (vazio: a cor do texto), `caret_width`,
 `caret_style` (`line`, `block`, `underline`) e `caret_blink` (o ciclo em ms; 0 não pisca).
 
+**O espaço entre as linhas** (no `Memo` e no `CodeEditor`):
+- `line_height`: a altura da linha, em vezes a fonte (`1.2` junta, `2` separa; 0, a de sempre).
+- `selection_gap`: o espaço sem seleção entre duas linhas selecionadas, em pontos (o padrão é 2).
+  Com 0, a seleção fica contínua, sem mudar a distância entre as linhas.
+
+**As cores de fundo** (no `Memo` e no `CodeEditor`; passam na frente do tema e do `color_theme`):
+- `selection_color`: a da seleção, com a opacidade que quiser (`#3B82F660`).
+- `current_line_color`: a da linha do cursor (transparente: nenhuma).
+- O método `set_line_colors`: a das linhas escolhidas, `[{ "line": 3, "color": "#FF000030" }]`, com a
+  linha a partir de 1 e a cor do tema ou `#RRGGBBAA`. A cor acompanha a linha quando o texto muda
+  acima dela, fica quando a linha é editada e sai quando é apagada. Uma lista vazia tira todas.
+
+**Trechos com estilo próprio** (`set_text_styles`, no `Memo` e no `CodeEditor`, com ou sem `syntax`):
+
+```json
+[{ "start": 0, "end": 6, "color": "#FF79C6", "bold": true },
+ { "start": 20, "end": 28, "fill": "#FFD54F40", "underline": true },
+ { "start": 40, "end": 52, "style": "parametro" }]
+```
+
+- **As posições** são em caracteres. `style` é o estilo `Memo.syntax.<nome>` do tema; `color`, `fill`,
+  `bold`, `italic`, `underline` e `strikeout` passam na frente dele, e tudo, na frente do realce.
+- **Acompanham o texto:** editar antes do trecho o empurra, editar dentro o estica e apagar tira.
+  Gravar a propriedade `text` tira todos.
+- **Sobrepostos:** vale o último da lista. `text_styles` devolve os de agora.
+
+**Onde o texto está, em pixels** (para pintar um efeito numa letra ou numa palavra), nas coordenadas
+do controle:
+- `char_rect(index)`: o retângulo de um caractere (`left`, `top`, `right`, `bottom`), ou nulo fora da
+  vista. O último digitado é o `sel_start - 1`, no `on_change`.
+- `text_rects(start, end)`: o de um trecho, um por linha, só das que aparecem.
+- `index_at_point(x, y)`: o caractere mais perto de um ponto.
+
+As posições valem para a rolagem daquele momento: peça de novo a cada quadro do efeito.
+
+**Pintar por cima e por baixo do texto**, em Rust. O `ui.on_paint(id, ...)` pinta por cima, depois do
+`base`; o `paint_under_text` do `Memo` pinta entre o fundo e as letras:
+
+```rust
+ui.get_mut::<Memo>(id).unwrap().paint_under_text(|canvas, ctx, memo| {
+    for r in memo.text_rects(ctx.ui, 10, 14) {
+        canvas.fill_rect(r.rect(), 4.0, &Brush::Solid(Color::rgb(255, 120, 0)));
+    }
+    ctx.request_frame(); // só enquanto o efeito estiver andando
+});
+```
+
+**Um GIF no efeito:** o `AnimatedImage` (GIF ou WebP animado) se desenha nessas duas pinturas, com o
+tempo do arquivo, e pede sozinho o quadro seguinte:
+
+```rust
+let fire = AnimatedImage::from_asset(ui, "assets/images/fogo.gif").ok_or("sem o fogo.gif")?;
+ui.get_mut::<Memo>(id).unwrap().paint_under_text(move |canvas, ctx, memo| {
+    for r in memo.text_rects(ctx.ui, 10, 14) {
+        fire.draw(canvas, ctx, r.rect(), 1.0);
+    }
+});
+```
+
+O `clone` toca do começo, com o relógio dele (um por tecla digitada), e reaproveita os quadros já
+lidos. Com o `once()`, toca uma vez e some; o `finished()` diz quando tirá-lo da lista.
+
+**Sobre uma imagem de fundo:** ponha um `Image` atrás e o `fill` do `Memo` ou do `CodeEditor` em
+`#00000000` (ou meio transparente, `#28283680`, para o texto ler melhor). Vale também com o
+`color_theme`, que continua dando as cores do texto.
+
+Nas outras linguagens, ponha um componente de desenho (ou um `Image` com `animate`) por cima do editor; para pintar por baixo, ponha-o
+atrás e deixe o `fill` do editor transparente.
+
 Uma propriedade calculada entra no `properties!` na seção
 `computed: nome: Tipo => getter / setter` e fica marcada como `runtime`.
 
@@ -851,6 +920,10 @@ nativas (`WebView`) acompanham.
 - **O app inteiro:** `ui.set_zoom(1.25)`, ou no `.aylisproj`:
   `"zoom": { "value": 1.25, "keys": true }`. Com `keys` (ou `ui.set_zoom_keys(true)`), o
   usuário muda com Ctrl + `+`/`-`/`0` e Ctrl + roda, de 10 em 10%.
+- **Ao abrir uma janela:** com zoom, ela não passa do tamanho da tela. Um diálogo (modal ou de tamanho
+  fixo) que não coubesse abre com menos zoom, com os botões à vista.
+- **Na IDE:** Ferramentas → Opções da IDE → Geral tem o tamanho da fonte do código (também `Ctrl+=` e
+  `Ctrl+-` no editor) e o da interface inteira, de 80% a 200%. Os dois ficam guardados.
 - **Um form:** a propriedade `zoom` do `Form` (1 = normal) multiplica a do app; um form
   com zoom 2 num app com 1,25 aparece com 2,5. Ao abrir, a janela já nasce do tamanho do
   form vezes o zoom.
@@ -1156,6 +1229,26 @@ estilo `Panel` com `"border_style": "dashed"`.
 lista de `{ "name", "words": [...] }` ou `{ "name", "prefix": "@" }` com a `color` (o `@` das
 variáveis do T-SQL, os `NOLOCK` de um dialeto). Valem fora dos textos e dos comentários; no
 minimapa, as cores do tema.
+
+**Negrito, itálico, sublinhado e tachado no realce.** O tema do app dá o estilo de cada tipo de trecho, com `text` (a
+cor), `font_weight`, `italic`, `underline`, `strikeout` e `font`:
+
+```json
+"Memo.syntax.keyword": { "text": "#C586C0", "font_weight": "bold" },
+"Memo.syntax.comment": { "italic": true }
+```
+
+- **Os nomes:** `keyword`, `type`, `string`, `number`, `comment` e `function`. Um token do
+  `syntax_tokens` usa `Memo.syntax.<name>`; sem esse estilo, o peso é o do tipo do trecho.
+- **A cor:** as propriedades do controle (`keyword_color`...) e o `color_theme` escolhido no
+  `CodeEditor` passam na frente da cor do tema. O resto do estilo vale sempre.
+- **O custo é o do realce sem negrito:** cada trecho é desenhado uma vez. Para palavras-chave, use
+  estes estilos, e deixe o `set_highlights` para marcar o que muda (a busca, um erro).
+- **Outra fonte:** `"Memo.syntax.comment": { "font": "comentario" }` usa a família da fonte
+  `comentario` do tema, no tamanho do controle. Fica melhor entre fontes monoespaçadas de largura
+  parecida: a mais larga é encolhida, e a mais estreita deixa um espaço depois da palavra.
+- **O cursor não sai do lugar:** numa fonte em que o negrito é mais largo, a palavra é encolhida
+  na largura normal. Na monoespaçada, a largura é a mesma.
 
 **Títulos espaçados.** O `Label` tem `letter_spacing` (pixels a mais entre as letras) e
 `text_case` (`upper`, `lower`): os títulos de seção em caixa-alta espaçada, sem mudar o

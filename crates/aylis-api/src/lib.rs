@@ -34,6 +34,8 @@ mod crud;
 mod files;
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
 mod form;
+#[cfg(all(feature = "stats", not(target_arch = "wasm32")))]
+mod history;
 #[cfg(all(feature = "https", not(target_arch = "wasm32")))]
 mod https;
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
@@ -42,6 +44,8 @@ mod limits;
 mod live;
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
 mod metrics;
+#[cfg(all(feature = "server", not(target_arch = "wasm32")))]
+mod pages;
 pub mod model;
 #[cfg(all(feature = "openid", not(target_arch = "wasm32")))]
 mod openid;

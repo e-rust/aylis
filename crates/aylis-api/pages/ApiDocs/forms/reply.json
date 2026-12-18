@@ -1,0 +1,54 @@
+{
+  "aylis": 1,
+  "root": {
+    "class": "Form",
+    "name": "fraReply",
+    "caption": "Resposta",
+    "width": 720,
+    "height": 200,
+    "padding": [
+      0,
+      4
+    ],
+    "children": [
+      {
+        "class": "Layout",
+        "name": "layLine",
+        "height": 26,
+        "align": "top",
+        "children": [
+          {
+            "class": "Label",
+            "name": "lblStatus",
+            "width": 56,
+            "align": "left",
+            "bold": true,
+            "translate": false
+          },
+          {
+            "class": "Label",
+            "name": "lblText",
+            "align": "client",
+            "trimming": "character",
+            "translate": false
+          }
+        ]
+      },
+      {
+        "class": "Memo",
+        "name": "memExample",
+        "align": "client",
+        "read_only": true,
+        "syntax": "json",
+        "font_family": "monospace",
+        "margins": [
+          56,
+          4,
+          0,
+          4
+        ],
+        "translate": false
+      }
+    ]
+  }
+}

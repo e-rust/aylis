@@ -795,6 +795,17 @@ fn features_for(project: &Project, mut classes: Vec<String>) -> Vec<&'static str
     if classes.iter().any(|c| c == "ApiServer") && uses_https(&project.dir().join("forms")) {
         features.push("api-https");
     }
+    // As páginas prontas da API (uma personalizada vem dos assets, e a pronta não vai junto).
+    if classes.iter().any(|c| c == "ApiServer") {
+        use aylis_api::model::{self, ApiPage};
+        let layouts = crate::apigen::layouts(project);
+        let servers: Vec<_> = layouts.iter().filter_map(|(_, layout)| model::server_in(layout)).collect();
+        let ready = |page: ApiPage| servers.iter().any(|s| s.page_path(page).is_some() && s.page_folder(page).trim().is_empty());
+        if servers.iter().any(|s| s.page_path(ApiPage::Stats).is_some()) {
+            features.push("api-stats");
+        }
+        features.extend([(ApiPage::Docs, "api-docs"), (ApiPage::Stats, "api-stats-page")].into_iter().filter(|(page, _)| ready(*page)).map(|(_, feature)| feature));
+    }
     // O fuso do projeto pelo nome precisa da tabela de fusos.
     if !project.time_zone.is_empty() {
         features.push("time-zones");
@@ -880,7 +891,7 @@ fn has_dictionaries(project: &Project) -> bool {
 
 /// As features do crate `aylis` que o `.aylisproj` pode pedir (`features`).
 pub const APP_FEATURES: &[&str] =
-    &["ui", "data", "dbcontrols", "providers", "media", "media-tags", "markdown", "tray", "nfc", "bluetooth", "docview", "hunspell", "webview", "vector", "3d", "remote", "mcp", "api", "api-openid", "api-https", "db", "db-postgres", "db-mysql", "db-sqlserver", "db-sqlite", "http", "websocket", "time-zones", "text-shaping"];
+    &["ui", "data", "dbcontrols", "providers", "media", "media-tags", "markdown", "tray", "nfc", "bluetooth", "docview", "hunspell", "webview", "vector", "3d", "remote", "mcp", "api", "api-openid", "api-https", "api-docs", "api-stats", "api-stats-page", "db", "db-postgres", "db-mysql", "db-sqlserver", "db-sqlite", "http", "websocket", "time-zones", "text-shaping"];
 
 /// A linha `features = [...]` da dependência do aylis.
 fn features_list(features: &[&str]) -> String {

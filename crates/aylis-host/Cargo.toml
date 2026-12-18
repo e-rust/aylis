@@ -16,7 +16,7 @@ aylis-platform-winit = { path = "../aylis-platform-winit" }
 aylis-skia = { path = "../aylis-skia" }
 # O canal de desenvolvimento (`--dev`), o mesmo atendimento do app em Rust, e o servidor das APIs
 # (`ApiServer`) com os bancos: o código das rotas, em qualquer linguagem, responde pela ponte.
-aylis = { path = "../aylis", default-features = false, features = ["dev", "api", "api-openid", "api-https", "db-postgres", "db-mysql", "db-sqlserver", "db-sqlite"] }
+aylis = { path = "../aylis", default-features = false, features = ["dev", "api", "api-openid", "api-https", "api-docs", "api-stats-page", "db-postgres", "db-mysql", "db-sqlserver", "db-sqlite"] }
 aylis-devlink = { path = "../aylis-devlink" }
 serde_json = { version = "1", features = ["preserve_order"] }
 # wss:// com rustls (Rust puro, sem OpenSSL) e as raízes de certificado do sistema.

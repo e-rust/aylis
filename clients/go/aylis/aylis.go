@@ -769,6 +769,19 @@ func (i *Aylis) SetLanguage(language string) {
 	i.Send("set_language", M{"language": language})
 }
 
+// PutResource guarda um arquivo na memória da tela com o caminho path (anexos/1.png): o image de
+// um Image ou a imagem de um Markdown com esse caminho mostram estes bytes. Tire com
+// RemoveResource quando não precisar mais (o Aylis não limpa sozinho).
+func (i *Aylis) PutResource(path string, data []byte) {
+	// O encoding/json grava []byte em base64.
+	i.Send("put_resource", M{"path": path, "base64": data})
+}
+
+// RemoveResource tira da memória um arquivo de PutResource.
+func (i *Aylis) RemoveResource(path string) {
+	i.Send("remove_resource", M{"path": path})
+}
+
 // callText é o Call de um comando que devolve texto.
 func (i *Aylis) callText(cmd string, fields M) (string, error) {
 	value, err := i.Call(cmd, fields)

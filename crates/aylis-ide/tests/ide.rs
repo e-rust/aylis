@@ -2169,6 +2169,46 @@ fn a_markdown_file_shows_formatted_in_design_and_as_text_in_code() {
     let _ = std::fs::remove_dir_all(base);
 }
 
+/// Um `.toml` aberto: o Design mostra as tabelas dele (seção, chave, valor e os comentários
+/// como nota), e o Código volta ao texto. Pedido do autor em 17/12.
+#[test]
+fn a_toml_file_shows_its_tables_in_design_and_as_text_in_code() {
+    let base = temp("toml_design");
+    let mut project = aylis_project::create(&base, "Notas", aylis_project::Language::Rust).unwrap();
+    project.save().unwrap();
+    aylis_project::codegen::generate(&project).unwrap();
+    let file = base.join("config.toml");
+    std::fs::write(&file, "[package]\nname = \"noobs\"\n\n[dependencies]\n# Miniaturas numa worker\nimage = { version = \"0.25\", features = [\"jpeg\", \"png\"] }\n").unwrap();
+    let state = shared(Document::new());
+    let mut ide = app::build(state.clone());
+    actions::open_recent(&mut ide.ui, &state, &ide.ids, &project.path);
+    aylis_ide::codewindow::open(&mut ide.ui, &file, 1).unwrap();
+    state.borrow_mut().code_view = true;
+    app::refresh(&mut ide.ui, &state, &ide.ids);
+    let visible = |ide: &app::Ide, id: ComponentId| ide.ui.control(id).is_some_and(|c| c.visible());
+    assert!(visible(&ide, ide.ids.code_host) && !visible(&ide, ide.ids.md_view), "abre como texto");
+    assert!(ide.ui.control(ide.ids.view_design).is_some_and(|c| c.enabled()), "o Design vale para o TOML");
+
+    ide.ui.click(ide.ids.view_design);
+    assert!(visible(&ide, ide.ids.md_view) && !visible(&ide, ide.ids.code_host), "o Design mostra as tabelas");
+    let shown = text_of(&ide.ui, ide.ids.md_view);
+    assert!(shown.starts_with("## package"), "{shown}");
+    assert!(shown.contains("| **image** |") && shown.contains("Miniaturas numa worker"), "{shown}");
+    if let Some(dir) = std::env::var_os("AYLIS_IDE_SHOTS") {
+        let renderer = aylis_skia::SkiaRenderer::new();
+        ide.ui.services_mut().text = Some(Box::new(renderer.text_service()));
+        ide.ui.layout();
+        let (w, h) = ide.ui.control(ide.form).map_or((1600.0, 1000.0), |c| (c.width(), c.height()));
+        let background = ide.ui.theme().color("background");
+        let png = renderer.render_png(w as u32, h as u32, 1.0, background, |c| ide.ui.paint(ide.form, c)).unwrap();
+        std::fs::write(PathBuf::from(dir).join("toml_design.png"), png).unwrap();
+    }
+
+    ide.ui.click(ide.ids.view_code);
+    assert!(visible(&ide, ide.ids.code_host) && !visible(&ide, ide.ids.md_view), "o Código volta ao texto");
+    let _ = std::fs::remove_dir_all(base);
+}
+
 /// O fonte na árvore do projeto: o clique só escolhe; Enter ou duplo clique abrem no editor.
 /// Pedido do autor em 02/12: percorrer os fontes abria uma janela de código a cada clique.
 #[test]

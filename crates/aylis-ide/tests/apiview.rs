@@ -587,3 +587,52 @@ fn another_project_uses_the_api() {
     assert!(!app.code_dir().join("generated/clients/loja.rs").exists());
     let _ = std::fs::remove_dir_all(&api_dir);
 }
+
+/// As estatísticas e a página personalizada: gravadas no `ApiServer`, e o projeto da página dentro do
+/// projeto da API.
+#[test]
+fn the_statistics_and_the_custom_pages() {
+    let (dir, project) = project("rotas_estatisticas");
+    let (mut ide, state) = ide(&project);
+    let ids = ide.ids;
+    let ui = &mut ide.ui;
+    apiview::open(ui, &state, &ids);
+    let b = button(ui, "Estatísticas…");
+    ui.click(b);
+    let editing = dialog(ui);
+    let on = all(ui, editing).into_iter().find(|&id| ui.get::<aylis_controls::CheckBox>(id).is_some()).unwrap();
+    ui.set_prop(on, "checked", true).unwrap();
+    ui.fire(on, "on_change", &aylis_core::EventArgs::None);
+    assert!(texts(ui).iter().any(|t| t.ends_with("/stats")), "{:?}", texts(ui));
+    // Um número que não é, e o mesmo caminho da documentação.
+    for (caption, wrong, right) in [("Guardar por (dias)", "muitos", "7"), ("Caminho", "/docs", "/numeros"), ("Caminho", "/n/{x}", "/numeros")] {
+        fill(ui, caption, wrong);
+        accept(ui);
+        assert_eq!(dialog(ui), editing, "{caption}: {wrong}");
+        fill(ui, caption, right);
+    }
+    fill(ui, "Chamadas por rota", "");
+    // A personalizada: só ela se abre e se publica.
+    let open = button(ui, "Abrir o projeto");
+    assert!(!ui.control(open).unwrap().enabled());
+    fill(ui, "Página", "Personalizada");
+    assert!(ui.control(open).unwrap().enabled());
+    ui.click(open);
+    let custom = Project::open(&project.dir().join("pages/ApiStats/ApiStats.aylisproj")).unwrap();
+    assert!(custom.form("frmStats").is_some() && custom.dir().join("rust/src/forms/stats.rs").is_file());
+    accept(ui);
+    let server = Routes::load(&state).server.unwrap();
+    assert!(server.metrics);
+    assert_eq!((server.stats_path.as_str(), server.stats_page.as_str(), server.stats_days, server.stats_calls), ("/numeros", "assets/stats", 7, 10_000));
+
+    // Desligar a página guarda o resto; a pronta volta a valer.
+    let b = button(ui, "Estatísticas…");
+    ui.click(b);
+    fill(ui, "Página", "A pronta do Aylis");
+    let on = all(ui, dialog(ui)).into_iter().find(|&id| ui.get::<aylis_controls::CheckBox>(id).is_some()).unwrap();
+    ui.set_prop(on, "checked", false).unwrap();
+    accept(ui);
+    let server = Routes::load(&state).server.unwrap();
+    assert_eq!((server.metrics, server.stats_path.as_str(), server.stats_page.as_str(), server.stats_days), (true, "", "", 7));
+    let _ = std::fs::remove_dir_all(&dir);
+}

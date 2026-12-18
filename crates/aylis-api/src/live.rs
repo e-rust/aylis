@@ -34,7 +34,7 @@ use tokio_tungstenite::tungstenite::{Error as WsError, Message, Utf8Bytes};
 
 use crate::cache::Cache;
 use crate::limits::ApiSharedStore;
-use crate::metrics::Counters;
+use crate::metrics::Counted;
 use crate::{ApiContext, ApiError, ApiRequest};
 
 /// O que as mensagens à espera de uma conexão podem somar (uma sozinha pode passar); acima disso, ela
@@ -635,31 +635,31 @@ pub(crate) struct Opened {
     pub socket: ApiSocket,
     waiting: mpsc::UnboundedReceiver<Out>,
     hub: Arc<Hub>,
-    counters: Option<Arc<Counters>>,
+    counted: Counted,
     _permit: OwnedSemaphorePermit,
 }
 
 impl Opened {
-    pub fn new(ctx: &ApiContext, expires: Option<u64>, limit: u32, permit: OwnedSemaphorePermit, counters: Option<Arc<Counters>>) -> Result<Self, ApiError> {
+    pub fn new(ctx: &ApiContext, expires: Option<u64>, limit: u32, permit: OwnedSemaphorePermit, counted: Counted) -> Result<Self, ApiError> {
         let (socket, waiting) = ctx.hub.open(ctx, expires, limit).ok_or_else(|| ApiError::new(429, t("Conexões abertas demais deste usuário")))?;
-        if let Some(c) = &counters {
+        if let Some(c) = &counted.counters {
             c.connections.fetch_add(1, Relaxed);
         }
-        Ok(Self { socket, waiting, hub: ctx.hub.clone(), counters, _permit: permit })
+        Ok(Self { socket, waiting, hub: ctx.hub.clone(), counted, _permit: permit })
     }
 
     fn sent(&self, bytes: usize) {
-        if let Some(c) = &self.counters {
+        if let Some(c) = &self.counted.counters {
             c.messages_out.fetch_add(1, Relaxed);
-            c.bytes_out.fetch_add(bytes as u64, Relaxed);
         }
+        self.counted.sent(bytes as u64);
     }
 }
 
 impl Drop for Opened {
     fn drop(&mut self) {
         self.hub.remove(&self.socket);
-        if let Some(c) = &self.counters {
+        if let Some(c) = &self.counted.counters {
             c.connections.fetch_sub(1, Relaxed);
         }
     }
@@ -868,10 +868,10 @@ impl Conversation {
                         Some(Err(WsError::Protocol(_))) => break End::Say(CloseCode::Protocol, "protocol error"),
                         Some(Err(_)) | None => break End::Gone,
                     };
-                    if let Some(c) = &self.opened.counters {
+                    if let Some(c) = &self.opened.counted.counters {
                         c.messages_in.fetch_add(1, Relaxed);
-                        c.bytes_in.fetch_add(message.as_bytes().len() as u64, Relaxed);
                     }
+                    self.opened.counted.received(message.as_bytes().len() as u64);
                     let app = self.app.clone();
                     working = Some((self.runner)(Box::new(move || app.live.message.as_ref().map_or(Ok(()), |f| f(&app.request, message, &app.socket, &app.ctx)))));
                 }

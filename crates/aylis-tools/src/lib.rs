@@ -25,6 +25,7 @@ pub mod browser_tests;
 pub mod cputime;
 pub mod crash;
 pub mod dap;
+pub mod apipages;
 pub mod apiroutes;
 pub mod debug;
 pub mod docs_i18n;

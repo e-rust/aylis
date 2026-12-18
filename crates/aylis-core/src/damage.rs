@@ -213,6 +213,10 @@ impl Ui {
         let abs = self.damage_rect(id)?;
         let entry = self.entry(id)?;
         let cb = self.control(id)?;
+        // O `on_paint` do app pode desenhar por cima do texto algo que não anda com ele.
+        if !children && entry.paint_hook.is_some() {
+            return None;
+        }
         // Transparente: procura o fundo liso atrás (abaixo, subindo pelos ancestrais).
         let mut backdrop = {
             let v = entry.visual.borrow();
