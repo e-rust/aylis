@@ -21,7 +21,7 @@ Um prompt pronto (filho de um `McpServer`): o cliente oferece ao usuário (no Cl
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_get` | — | — |  |
+| `on_get` | — | — | sim: `result` |
 
 ## Em código
 

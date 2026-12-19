@@ -107,6 +107,17 @@ impl Ui {
         parts
     }
 
+    /// O `resized` dos postos pela primeira vez sem mudar de tamanho; o `on_resize` só para quem
+    /// ouve (na abertura de uma tela grande seriam milhares de eventos na fila para ninguém).
+    fn first_layout_resized(&mut self) {
+        for id in std::mem::take(&mut self.first_laid_out) {
+            self.with_component(id, |c, ctx| c.resized(ctx));
+            if self.listens(id, "on_resize") {
+                self.queue_event(id, "on_resize", EventArgs::None);
+            }
+        }
+    }
+
     /// Refaz o layout só dentro de cada contêiner de `parts` (o lugar e o tamanho deles ficam
     /// como estão), e dispara os `on_resize` de quem mudou de tamanho.
     fn layout_parts(&mut self, parts: &[ComponentId]) {
@@ -125,6 +136,7 @@ impl Ui {
         for &id in &resized {
             self.with_component(id, |c, ctx| c.resized(ctx));
         }
+        self.first_layout_resized();
         for id in resized {
             self.queue_event(id, "on_resize", EventArgs::None);
         }
@@ -183,8 +195,11 @@ impl Ui {
                 // O mínimo vale também no form: numa janela (ou tela) menor, o que passar fica
                 // cortado. O máximo do form é só o da janela (a plataforma limita).
                 cb.bounds = RectF::new(0.0, 0.0, cb.width().max(cb.min_width()), cb.height().max(cb.min_height()));
+                let first = !std::mem::replace(&mut cb.laid_out_once, true);
                 if cb.bounds.size() != old {
                     resized.push(root);
+                } else if first {
+                    self.first_laid_out.push(root);
                 }
             }
             self.realign(root, &mut resized);
@@ -193,6 +208,7 @@ impl Ui {
         for &id in &resized {
             self.with_component(id, |c, ctx| c.resized(ctx));
         }
+        self.first_layout_resized();
         for id in resized {
             self.queue_event(id, "on_resize", EventArgs::None);
         }
@@ -468,7 +484,12 @@ impl Ui {
             if let (Some(old), Some(cb)) = (old, self.cb(child)) {
                 if cb.bounds.size() != old {
                     resized.push(child);
+                } else if !cb.laid_out_once {
+                    self.first_laid_out.push(child);
                 }
+            }
+            if let Some(cb) = self.cb_mut(child) {
+                cb.laid_out_once = true;
             }
             self.realign(child, resized);
         }
@@ -829,12 +850,51 @@ fn axis(pos: f32, len: f32, delta: f32, near: bool, far: bool) -> (f32, f32) {
 }
 
 impl Ui {
+    /// Faz um layout de `id` e de tudo dentro dele no tamanho do desenho (o `width` e o `height`
+    /// pedidos), só para as âncoras tomarem esse tamanho como referência, como no designer. Quem
+    /// carrega um form ou frame de um JSON chama: posto numa célula de outro tamanho antes do
+    /// primeiro layout, o que é preso à direita ou embaixo ficava no lugar do desenho (o
+    /// escondido também). O lugar de verdade sai no layout seguinte.
+    pub fn settle_design_layout(&mut self, id: ComponentId) {
+        let Some(before) = self.cb(id).map(|cb| cb.bounds) else { return };
+        if let Some(cb) = self.cb_mut(id) {
+            let (w, h) = (cb.width(), cb.height());
+            if !(w > 0.0 && h > 0.0) {
+                return;
+            }
+            cb.bounds = RectF::new(before.x, before.y, w, h);
+        }
+        let mut resized = Vec::new();
+        let mark = self.first_laid_out.len();
+        self.realign(id, &mut resized);
+        // O assentamento não conta como o primeiro layout: quem passou por ele recebe o
+        // `resized` no layout de verdade (o `NumberBox` lê a região ali).
+        let settled: Vec<ComponentId> = self.first_laid_out.drain(mark..).chain(resized).collect();
+        for c in settled {
+            if let Some(cb) = self.cb_mut(c) {
+                cb.laid_out_once = false;
+            }
+        }
+        if let Some(cb) = self.cb_mut(id) {
+            cb.bounds = before;
+        }
+        self.invalidate_form(id);
+    }
+
     /// Prende um controle flutuante do form (a lista de um combo, o calendário de um campo de
     /// data) ao controle que o abriu: a rolagem de um contêiner o leva junto, e ele some
     /// enquanto o alvo está fora da parte visível. Chame depois de pôr a posição dele.
     pub fn follow(&mut self, id: ComponentId, target: ComponentId) {
+        self.follow_from(id, target, false, false);
+    }
+
+    /// Como [`follow`](Self::follow), prendendo a borda do lado em que o controle abriu: com
+    /// `right`, a borda direita (o aberto à esquerda do alvo); com `bottom`, a de baixo (o aberto
+    /// acima). Mudando de tamanho aberto (a lista que filtra enquanto se digita), ele cresce para
+    /// longe do alvo, sem cobri-lo; a posição que o app pede (o `on_open`) conta dessa borda.
+    pub fn follow_from(&mut self, id: ComponentId, target: ComponentId, right: bool, bottom: bool) {
         if let Some(cb) = self.cb_mut(id) {
-            cb.follow = Some(crate::component::Follow { target, origin: None, hidden: false });
+            cb.follow = Some(crate::component::Follow { target, origin: None, hidden: false, edges: (right, bottom), placed: None });
         }
         // Só o layout do form dele (antes, o de todos, e todas as janelas pediam quadro).
         self.invalidate_form(id);
@@ -874,11 +934,22 @@ impl Ui {
             let Some(t) = self.absolute_rect(target) else { continue };
             // A distância é a da posição pedida até onde o alvo estava ao abrir.
             let origin = follow.origin.unwrap_or(PointF::new(t.x, t.y));
-            let at = self.cb(child).map_or(PointF::ZERO, |cb| PointF::new(cb.left() - origin.x, cb.top() - origin.y));
+            let (right, bottom) = follow.edges;
+            let Some((requested, size)) = self.cb(child).map(|cb| (PointF::new(cb.left(), cb.top()), cb.bounds.size())) else { continue };
+            // A distância da borda presa até a origem: refeita quando a posição pedida muda (ao
+            // abrir, no `on_open`), mantida quando só o tamanho muda.
+            let at = match follow.placed {
+                Some((last, at)) if last == requested => at,
+                _ => PointF::new(
+                    requested.x + if right { size.width } else { 0.0 } - origin.x,
+                    requested.y + if bottom { size.height } else { 0.0 } - origin.y,
+                ),
+            };
             let shown = self.shown_rect(target).is_some();
             if let Some(cb) = self.cb_mut(child) {
-                let size = cb.bounds.size();
-                cb.bounds = RectF::new(t.x + at.x, t.y + at.y, size.width, size.height);
+                let x = t.x + at.x - if right { size.width } else { 0.0 };
+                let y = t.y + at.y - if bottom { size.height } else { 0.0 };
+                cb.bounds = RectF::new(x, y, size.width, size.height);
                 // Esconde enquanto o alvo está fora da vista e mostra de novo só o que ele
                 // mesmo escondeu: fechado pelo dono (`set_visible(false)`) continua fechado.
                 let mut hidden = follow.hidden;
@@ -889,7 +960,7 @@ impl Ui {
                     cb.set_visible(true);
                     hidden = false;
                 }
-                cb.follow = Some(crate::component::Follow { target, origin: Some(origin), hidden });
+                cb.follow = Some(crate::component::Follow { target, origin: Some(origin), hidden, edges: (right, bottom), placed: Some((requested, at)) });
             }
         }
         // O dono escondido ou desligado por um caminho que não passa pelo `set_prop` (uma aba
@@ -1012,8 +1083,14 @@ impl Ui {
             if resized {
                 self.with_component(item.id, |c, ctx| c.resized(ctx));
                 self.queue_event(item.id, "on_resize", EventArgs::None);
+            } else if self.cb(item.id).is_some_and(|cb| !cb.laid_out_once) {
+                self.first_laid_out.push(item.id);
+            }
+            if let Some(cb) = self.cb_mut(item.id) {
+                cb.laid_out_once = true;
             }
         }
+        self.first_layout_resized();
         self.place_followers(root);
         let b = base.bounds();
         let mut region = RectF::new(0.0, 0.0, b.width, b.height);

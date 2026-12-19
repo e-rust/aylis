@@ -19,7 +19,7 @@ fn has_resources() -> bool {
     let dir = aylis_project::codegen::resources_dir();
     let ok = dir.join("fonts/catalog.json").exists() && dir.join("icons/material.txt").exists();
     if !ok {
-        eprintln!("sem resources/ (rode aylis-tool resources): teste pulado");
+        eprintln!("[aylis-skip] sem resources/ (rode aylis-tool resources): teste pulado");
     }
     ok
 }

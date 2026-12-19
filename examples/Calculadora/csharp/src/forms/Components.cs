@@ -237,6 +237,13 @@ namespace App.Forms
     }
 
     /// <summary>Os valores de um enum do acesso tipado.</summary>
+    public enum ImageQuality
+    {
+        Auto,
+        Fast,
+    }
+
+    /// <summary>Os valores de um enum do acesso tipado.</summary>
     public enum KeepAwake
     {
         Off,
@@ -659,6 +666,7 @@ namespace App.Forms
         public static readonly string[] GridLayoutStyle = [""];
         public static readonly string[] HighlightMode = ["phrase", "words"];
         public static readonly string[] IconPosition = ["left", "right", "top"];
+        public static readonly string[] ImageQuality = ["auto", "fast"];
         public static readonly string[] KeepAwake = ["off", "system", "display"];
         public static readonly string[] KeyCode = ["Unidentified", "KeyA", "KeyB", "KeyC", "KeyD", "KeyE", "KeyF", "KeyG", "KeyH", "KeyI", "KeyJ", "KeyK", "KeyL", "KeyM", "KeyN", "KeyO", "KeyP", "KeyQ", "KeyR", "KeyS", "KeyT", "KeyU", "KeyV", "KeyW", "KeyX", "KeyY", "KeyZ", "Digit0", "Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "Digit8", "Digit9", "Numpad0", "Numpad1", "Numpad2", "Numpad3", "Numpad4", "Numpad5", "Numpad6", "Numpad7", "Numpad8", "Numpad9", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "F13", "F14", "F15", "F16", "F17", "F18", "F19", "F20", "F21", "F22", "F23", "F24", "F25", "F26", "F27", "F28", "F29", "F30", "F31", "F32", "F33", "F34", "F35", "Lang1", "Lang2", "Lang3", "Lang4", "Lang5", "Backquote", "Backslash", "BracketLeft", "BracketRight", "Comma", "Equal", "IntlBackslash", "IntlRo", "IntlYen", "Minus", "Period", "Quote", "Semicolon", "Slash", "AltLeft", "AltRight", "Backspace", "CapsLock", "ContextMenu", "ControlLeft", "ControlRight", "Enter", "MetaLeft", "MetaRight", "ShiftLeft", "ShiftRight", "Space", "Tab", "Convert", "KanaMode", "NonConvert", "Delete", "End", "Help", "Home", "Insert", "PageDown", "PageUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ArrowUp", "NumLock", "NumpadAdd", "NumpadComma", "NumpadDecimal", "NumpadDivide", "NumpadEnter", "NumpadEqual", "NumpadMultiply", "NumpadSubtract", "Escape", "Fn", "PrintScreen", "ScrollLock", "Pause", "AudioVolumeDown", "AudioVolumeMute", "AudioVolumeUp", "MediaPlayPause", "MediaSelect", "MediaStop", "MediaTrackNext", "MediaTrackPrevious", "BrowserBack", "BrowserFavorites", "BrowserForward", "BrowserHome", "BrowserRefresh", "BrowserSearch", "BrowserStop", "LaunchApp1", "LaunchApp2", "LaunchMail", "Power", "Sleep", "WakeUp", "NumpadBackspace", "NumpadClear", "NumpadClearEntry", "NumpadHash", "NumpadMemoryAdd", "NumpadMemoryClear", "NumpadMemoryRecall", "NumpadMemoryStore", "NumpadMemorySubtract", "NumpadParenLeft", "NumpadParenRight", "NumpadStar", "FnLock", "Hiragana", "Katakana", "Again", "Copy", "Cut", "Find", "Open", "Paste", "Props", "Select", "Undo", "Resume", "Suspend"];
         public static readonly string[] LabelStyle = ["", "caption", "error", "heading", "kbd", "link", "mono", "muted", "title"];
@@ -1007,6 +1015,7 @@ namespace App.Forms.AylisUi
         public WindowState WindowState { get => EnumNames.Of<WindowState>(GetProp("window_state"), EnumNames.WindowState); set => SetProp("window_state", EnumNames.WindowState[(int)value]); }
         public Transition Transition { get => EnumNames.Of<Transition>(GetProp("transition"), EnumNames.Transition); set => SetProp("transition", EnumNames.Transition[(int)value]); }
         public LayerCaching LayerCache { get => EnumNames.Of<LayerCaching>(GetProp("layer_cache"), EnumNames.LayerCaching); set => SetProp("layer_cache", EnumNames.LayerCaching[(int)value]); }
+        public ImageQuality ImageQuality { get => EnumNames.Of<ImageQuality>(GetProp("image_quality"), EnumNames.ImageQuality); set => SetProp("image_quality", EnumNames.ImageQuality[(int)value]); }
         public long FrameReuseKb { get => (long)Number(GetProp("frame_reuse_kb")); set => SetProp("frame_reuse_kb", value); }
         public bool Topmost { get => Bool(GetProp("topmost")); set => SetProp("topmost", value); }
         public bool Bottommost { get => Bool(GetProp("bottommost")); set => SetProp("bottommost", value); }

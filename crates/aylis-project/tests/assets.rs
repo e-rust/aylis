@@ -23,7 +23,7 @@ fn ui() -> Ui {
 fn has_resources() -> bool {
     let ok = codegen::resources_dir().join("fonts/catalog.json").exists() && codegen::resources_dir().join("icons/material.txt").exists();
     if !ok {
-        eprintln!("sem resources/ (rode aylis-tool resources): teste pulado");
+        eprintln!("[aylis-skip] sem resources/ (rode aylis-tool resources): teste pulado");
     }
     ok
 }

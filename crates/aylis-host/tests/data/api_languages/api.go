@@ -28,6 +28,21 @@ func (DmPrincipal) ecoar(req DmPrincipalEcoarRequest, ctx *aylis.ApiContext) (*a
 	return aylis.ApiJSON(aylis.M{"nomeCompleto": req.NomeCompleto, "ligado": req.Ligado, "lista": req.Lista, "dados": req.Dados}), nil
 }
 
+func (DmPrincipal) pedir(req DmPrincipalPedirRequest, ctx *aylis.ApiContext) (*aylis.ApiResponse, error) {
+	pedido := req.Pedido
+	total, primeiro := int64(-1), ""
+	if pedido.Itens != nil {
+		total = 0
+		for _, item := range pedido.Itens {
+			total += item.Qtd
+		}
+		if len(pedido.Itens) > 0 {
+			primeiro = pedido.Itens[0].Produto
+		}
+	}
+	return aylis.ApiJSON(aylis.M{"numero": pedido.Numero, "cliente": pedido.Cliente.NomeCompleto, "vip": pedido.Cliente.Vip, "total": total, "primeiro": primeiro, "left": req.AreaLeft}), nil
+}
+
 func (DmPrincipal) recusar(req DmPrincipalRecusarRequest, ctx *aylis.ApiContext) (*aylis.ApiResponse, error) {
 	return nil, aylis.ApiConflict("O mês já fechou")
 }

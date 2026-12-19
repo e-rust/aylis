@@ -69,6 +69,9 @@ fn the_password_of_every_class_never_leaves_the_screen() {
         ui.set_name(id, &format!("sec{class}")).unwrap();
         ui.control_mut(id).unwrap().set_rect(10.0, 10.0 + 40.0 * secrets.len() as f32, 200.0, 32.0);
         ui.set_prop(id, "password", true).unwrap();
+        // Posto na tela antes de digitar, como no app: o primeiro layout dá ao campo de data o
+        // formato da região (e ele refaz o texto a partir da data).
+        ui.layout();
         let secret = put_secret(&mut ui, id);
         secrets.push((class, id, secret));
     }

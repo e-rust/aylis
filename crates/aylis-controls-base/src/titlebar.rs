@@ -27,6 +27,10 @@ pub struct TitleBar {
     pub base: ControlBase,
     /// Vazio: o `caption` do form.
     pub caption: String,
+    /// O ícone à esquerda do título: um ícone pelo nome (`material:home`), uma imagem do app
+    /// pelo caminho (`images/logo.png`) ou `app`, o ícone do projeto (o da janela). Vazio: sem
+    /// ícone (o padrão).
+    pub icon: String,
     /// Mostra o botão minimizar.
     pub show_minimize: bool,
     /// Mostra o botão maximizar/restaurar.
@@ -44,6 +48,7 @@ impl Default for TitleBar {
         let mut bar = Self {
             base,
             caption: String::new(),
+            icon: String::new(),
             show_minimize: true,
             show_maximize: true,
             show_close: true,
@@ -94,6 +99,7 @@ impl Component for TitleBar {
 
     properties! {
         caption: String => "Appearance",
+        icon: String => "Appearance",
         show_minimize: bool => "Appearance",
         show_maximize: bool => "Appearance",
         show_close: bool => "Appearance"
@@ -172,7 +178,29 @@ impl Component for TitleBar {
         t.color = text_color;
         // Os filhos (botões próprios) ficam à esquerda; o título depois deles.
         let left = r.x + self.base.padding().left + 12.0;
-        let after_children = ctx.ui.children(ctx.id).iter().filter_map(|&c| ctx.ui.laid_out_bounds(c)).map(|b| b.right() + 12.0).fold(left, f32::max);
+        let mut after_children = ctx.ui.children(ctx.id).iter().filter_map(|&c| ctx.ui.laid_out_bounds(c)).map(|b| b.right() + 12.0).fold(left, f32::max);
+        // O ícone, quadrado, da altura do texto com folga, antes do título.
+        let icon = self.icon.trim();
+        if !icon.is_empty() {
+            let side = (r.height - 16.0).clamp(12.0, 20.0);
+            let at = RectF::new(after_children, r.y + (r.height - side) / 2.0, side, side);
+            let image = if icon == "app" {
+                ctx.ui.app_icon()
+            } else if ctx.ui.icon(icon).is_none() {
+                ctx.resource_image(icon)
+            } else {
+                None
+            };
+            match image {
+                Some(image) => {
+                    let size = canvas.image_size(&image).unwrap_or(aylis_core::SizeF::new(side, side));
+                    canvas.draw_image(&image, RectF::new(0.0, 0.0, size.width, size.height), at, 1.0);
+                }
+                None if icon != "app" => ctx.draw_icon(canvas, icon, at, text_color),
+                None => {}
+            }
+            after_children = at.right() + 8.0;
+        }
         canvas.draw_text(&ctx.ui.tr(&caption), RectF::new(after_children, r.y, (first - after_children - 8.0).max(0.0), r.height), &t);
         let maximized = ctx.ui.is_maximized(root);
         for (part, b) in buttons {

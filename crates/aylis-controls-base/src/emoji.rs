@@ -177,7 +177,8 @@ pub struct EmojiPicker {
     pub empty_text: String,
     scroll: f32,
     /// Da fonte de cada emoji de [`emoji_list`]: desenha (`true`) ou não, com a geração das
-    /// fontes registradas em que foi consultado. Consultado na primeira pintura, não a cada uma.
+    /// fontes registradas em que foi consultado. Consultado aos poucos a partir da primeira
+    /// pintura (veja `check_fonts`); o que falta consultar aparece.
     supported: RefCell<Option<(u64, Vec<bool>)>>,
     hover: Cell<Option<usize>>,
     /// Da última pintura: (retângulo, emoji) das células e (retângulo, seção) da barra.
@@ -189,6 +190,11 @@ pub struct EmojiPicker {
     /// seletor ganha o foco fora do designer. Antes a busca era desenhada à mão e só escrevia
     /// no fim (item 110 de um app).
     search: Cell<Option<ComponentId>>,
+    /// As chaves dos emojis já desenhados uma vez (no Direct2D, guardados como imagem por
+    /// [`Canvas::begin_cached`]): o emoji colorido custa perto de 0,7 ms no primeiro desenho no
+    /// Direct2D e ~1,5 ms no Skia, e a grade com ~40 à vista passava de 30 ms por quadro. Os
+    /// novos entram aos poucos (veja `draw_emoji`).
+    drawn: RefCell<std::collections::HashSet<u64>>,
 }
 
 impl Default for EmojiPicker {
@@ -212,6 +218,7 @@ impl Default for EmojiPicker {
             tabs: RefCell::default(),
             sections: RefCell::default(),
             search: Cell::new(None),
+            drawn: RefCell::default(),
         }
     }
 }
@@ -277,18 +284,30 @@ impl EmojiPicker {
 
     /// Consulta, uma vez (e de novo só quando o app registra fontes), quais emojis a fonte do
     /// sistema desenha ([`aylis_core::TextService::has_glyphs`]); sem o serviço ou sem resposta,
-    /// mostra.
-    fn check_fonts(&self, ui: &Ui, style: &TextStyle) {
+    /// mostra. A consulta dos ~1.900 passa de um quadro na primeira vez (~150 ms no Skia), então
+    /// vai aos poucos, no limite do quadro: devolve `true` se ainda falta consultar.
+    fn check_fonts(&self, ui: &Ui, style: &TextStyle, start: web_time::Instant) -> bool {
         if !self.hide_unsupported {
-            return;
+            return false;
         }
         let generation = aylis_core::fonts::generation();
-        if self.supported.borrow().as_ref().is_some_and(|(g, _)| *g == generation) {
-            return;
+        let list = emoji_list();
+        let mut supported = self.supported.borrow_mut();
+        if supported.as_ref().is_some_and(|(g, m)| *g == generation && m.len() == list.len()) {
+            return false;
         }
-        let Some(service) = ui.services().text.as_deref() else { return };
-        let mask = emoji_list().iter().map(|e| service.has_glyphs(e.emoji, style).unwrap_or(true)).collect();
-        *self.supported.borrow_mut() = Some((generation, mask));
+        let Some(service) = ui.services().text.as_deref() else { return false };
+        if supported.as_ref().is_none_or(|(g, _)| *g != generation) {
+            *supported = Some((generation, Vec::with_capacity(list.len())));
+        }
+        let Some((_, mask)) = supported.as_mut() else { return false };
+        for e in &list[mask.len()..] {
+            mask.push(service.has_glyphs(e.emoji, style).unwrap_or(true));
+            if start.elapsed().as_secs_f64() * 1000.0 > frame_budget_ms(ui) {
+                break;
+            }
+        }
+        mask.len() < list.len()
     }
 
     /// O ícone da seção `index` na barra: o do `group_icons` ou o emoji de sempre.
@@ -505,7 +524,10 @@ impl Component for EmojiPicker {
         let mut et = ctx.text_style();
         et.h_align = TextAlign::Center;
         et.font.size = 28.0;
-        self.check_fonts(ctx.ui, &et);
+        // O limite do quadro (veja `draw_emoji`), dividido entre a consulta das fontes e os
+        // emojis ainda não desenhados.
+        let frame_start = web_time::Instant::now();
+        let checking = self.check_fonts(ctx.ui, &et, frame_start);
         let listed = self.section_list();
         let ids: Vec<usize> = listed.iter().map(|(id, _, _)| *id).collect();
         let sections: Vec<(String, Vec<&'static str>)> = listed.into_iter().map(|(_, title, items)| (title, items)).collect();
@@ -519,6 +541,8 @@ impl Component for EmojiPicker {
             }
         }
         *self.sections.borrow_mut() = (starts.clone(), y);
+
+        let mut budget = Budget { start: frame_start, limit_ms: frame_budget_ms(ctx.ui), pending: false };
 
         // Barra das categorias (sem busca).
         let mut tabs = Vec::new();
@@ -542,7 +566,7 @@ impl Component for EmojiPicker {
                     let side = 20.0f32.min(cell.height).min(cell.width);
                     ctx.draw_icon(canvas, icon, RectF::new(cell.x + (cell.width - side) / 2.0, cell.y + (cell.height - side) / 2.0, side, side), color);
                 } else {
-                    canvas.draw_text(icon, cell, &it);
+                    self.draw_emoji(canvas, icon, cell, &it, &mut budget);
                 }
                 tabs.push((cell, i));
             }
@@ -577,7 +601,7 @@ impl Component for EmojiPicker {
                 if hover == Some(cells.len()) {
                     canvas.fill_rect(cell.inflate(-2.0), 8.0, &Brush::Solid(theme.color("text").with_opacity(0.08)));
                 }
-                canvas.draw_text(emoji, cell, &et);
+                self.draw_emoji(canvas, emoji, cell, &et, &mut budget);
                 cells.push((cell, *emoji));
             }
         }
@@ -590,6 +614,57 @@ impl Component for EmojiPicker {
         }
         canvas.restore();
         *self.cells.borrow_mut() = cells;
+        if budget.pending || checking {
+            ctx.request_frame();
+        }
+    }
+}
+
+/// Quanto tempo um quadro gasta desenhando emojis ainda não guardados: passou disso, os outros
+/// ficam para os quadros seguintes (a grade aparece aos poucos, sem travar a rolagem).
+const EMOJI_FRAME_BUDGET_MS: f64 = 8.0;
+
+/// O limite do quadro: o [`EMOJI_FRAME_BUDGET_MS`] só na pintura para janelas
+/// ([`Ui::live_paint`]); na captura de um quadro só (o PNG, a documentação), sem limite, para a
+/// grade sair inteira.
+fn frame_budget_ms(ui: &Ui) -> f64 {
+    if ui.live_paint() { EMOJI_FRAME_BUDGET_MS } else { f64::INFINITY }
+}
+
+struct Budget {
+    start: web_time::Instant,
+    limit_ms: f64,
+    /// Ficou emoji sem desenhar: pede mais um quadro.
+    pending: bool,
+}
+
+impl EmojiPicker {
+    /// Desenha um emoji guardando o desenho como imagem pela chave (o texto, o tamanho, a cor e
+    /// o tamanho da célula), onde o renderizador não guarda os glifos. O ainda não guardado só
+    /// sai enquanto houver tempo no quadro.
+    fn draw_emoji(&self, canvas: &mut dyn Canvas, emoji: &str, cell: RectF, style: &TextStyle, budget: &mut Budget) {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (emoji, style.font.size.to_bits(), style.font.family.as_str(), [style.color.r, style.color.g, style.color.b, style.color.a], cell.width.to_bits(), cell.height.to_bits()).hash(&mut h);
+        let key = h.finish();
+        let known = self.drawn.borrow().contains(&key);
+        if !known && budget.start.elapsed().as_secs_f64() * 1000.0 > budget.limit_ms {
+            budget.pending = true;
+            return;
+        }
+        // O Skia guarda os glifos: guardar a imagem só encareceria o primeiro desenho. Mas o
+        // primeiro desenho de cada emoji (~1,5 ms) também entra no limite do quadro.
+        if canvas.caches_glyphs() {
+            canvas.draw_text(emoji, cell, style);
+            self.drawn.borrow_mut().insert(key);
+            return;
+        }
+        if canvas.begin_cached(key, cell) {
+            return;
+        }
+        canvas.draw_text(emoji, cell, style);
+        canvas.end_cached();
+        self.drawn.borrow_mut().insert(key);
     }
 }
 

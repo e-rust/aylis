@@ -72,6 +72,29 @@ fn the_main_form_is_never_owned() {
     assert_eq!(ui.form_owner(palette), None);
 }
 
+/// Trocar o dono de um form já aberto chega à plataforma (que troca a dona da janela no
+/// sistema), uma vez por form; repetir o mesmo dono não pede nada. Relatado por um app: o dono
+/// trocado depois do `show` não mudava a janela.
+#[test]
+fn changing_the_owner_of_an_open_form_reaches_the_platform() {
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    let main = ui.create("Form", None).unwrap();
+    let tool = ui.create("Form", None).unwrap();
+    ui.set_main_form(main);
+    ui.show(main).unwrap();
+    ui.show(tool).unwrap();
+    let _ = ui.take_owner_changes();
+    assert_eq!(ui.form_owner(tool), Some(main));
+    ui.set_form_owner(tool, None);
+    ui.set_form_owner(tool, Some(main));
+    ui.set_form_owner(tool, None);
+    assert_eq!(ui.take_owner_changes(), vec![tool], "uma vez, com o dono de agora no Ui");
+    assert_eq!(ui.form_owner(tool), None);
+    ui.set_form_owner(tool, None);
+    assert!(ui.take_owner_changes().is_empty(), "o mesmo dono não pede nada");
+}
+
 /// O form entra numa faixa de abas pelo `host` (vira uma aba com o título dele, sem a janela,
 /// sem fechar) e sai dela (volta a ter janela, com o tamanho de antes), com os avisos.
 #[test]

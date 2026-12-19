@@ -21,7 +21,7 @@ pub fn palette(ui: &mut Ui, state: &Shared, ids: &Ids) {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         let mut open: Vec<&String> = st.palette_open.iter().collect();
         open.sort();
-        (&st.palette_tab, &st.pending, &st.palette_filter, open, st.doc.is_data_module(), st.doc.ui.registry().iter().count()).hash(&mut h);
+        (&st.palette_tab, &st.pending, &st.palette_filter, open, st.doc.is_data_module(), st.doc.ui.registry().iter().count(), st.kind()).hash(&mut h);
         // Os pacotes do projeto.
         if let Some(project) = st.project.as_ref() {
             aylis_project::packages::used(&aylis_project::Files::Dir(project.dir())).iter().map(|m| (&m.name, &m.version)).for_each(|p| p.hash(&mut h));
@@ -35,6 +35,16 @@ pub fn palette(ui: &mut Ui, state: &Shared, ids: &Ids) {
     }
     state.borrow_mut().palette_key = key;
     clear(ui, ids.palette);
+    // Sem janela (o console, o serviço, a API) não há o que desenhar: só os não visuais, sem as
+    // abas de plataforma (pedido do autor em 18/12).
+    let windowless = state.borrow().kind().is_console();
+    if ui.control(ids.palette_tabs).is_some_and(|c| c.visible() == windowless) {
+        ui.control_mut(ids.palette_tabs).unwrap().set_visible(!windowless);
+    }
+    if windowless {
+        non_visual_section(ui, state, ids);
+        return;
+    }
     let tab = state.borrow().palette_tab.clone();
     palette_tabs(ui, state, ids, &tab);
     if let Some((_, families)) = PLATFORM_TABS.iter().find(|(name, _)| *name == tab) {
@@ -237,10 +247,17 @@ fn non_visual_section(ui: &mut Ui, state: &Shared, ids: &Ids) {
         (st.pending.clone(), st.palette_filter.to_lowercase())
     };
     // Não visuais: um ícone próprio para cada um, a descrição na dica.
-    let non_visual: Vec<(String, String)> = crate::nonvisual::classes(state)
+    let kind = state.borrow().kind();
+    let mut non_visual: Vec<(String, String)> = crate::nonvisual::classes(state)
         .into_iter()
+        // Só o que cabe no tipo do projeto: o app não tem a API nem o banco, o console não tem tela.
+        .filter(|(n, _)| kind.offers_class(n))
         .filter(|(n, _)| filter.is_empty() || n.to_lowercase().contains(&filter) || crate::nonvisual::description(n).to_lowercase().contains(&filter))
         .collect();
+    // No console e no serviço, a API e o banco à frente (o projeto de API usa mais eles).
+    if kind.serves_api() {
+        non_visual.sort_by_key(|(n, _)| !aylis_project::is_server_class(n));
+    }
     if !non_visual.is_empty() {
         caption(ui, ids.palette, "NÃO VISUAIS");
         let color = ui.theme().color("primary");
@@ -1075,6 +1092,8 @@ fn same_item(a: &str, b: &str) -> bool {
 enum TabKind {
     Form(usize),
     Code(std::path::PathBuf),
+    /// A aba fixa "Rotas da API" do projeto de API, sempre a primeira.
+    Routes,
 }
 
 impl TabKind {
@@ -1084,6 +1103,7 @@ impl TabKind {
         match self {
             TabKind::Form(_) => format!("form:{name}"),
             TabKind::Code(file) => format!("code:{}", file.display()),
+            TabKind::Routes => "routes".to_string(),
         }
     }
 }
@@ -1106,6 +1126,8 @@ pub fn tabs(ui: &mut Ui, state: &Shared, ids: &Ids) {
     let code_tabs = crate::codewindow::embedded_tabs(ui);
     let code_active = crate::codewindow::embedded_active(ui);
     let mut tabs: Vec<(String, bool, bool, TabKind, String)> = Vec::new();
+    let api = crate::apiview::is_api_project(state);
+    let routes_view = api && state.borrow().routes_view;
     {
         let st = state.borrow();
         let code_view = st.code_view && !code_tabs.is_empty();
@@ -1115,7 +1137,7 @@ pub fn tabs(ui: &mut Ui, state: &Shared, ids: &Ids) {
             let Some(d) = st.tab(i) else { continue };
             let file = actions::code_file_of(&st, d).map(|f| crate::debugger::norm(&f));
             let code_modified = file.as_ref().is_some_and(|f| code_tabs.iter().any(|(t, m)| t == f && *m));
-            let active = if code_view { file.is_some() && file == code_active } else { i == st.active };
+            let active = !routes_view && if code_view { file.is_some() && file == code_active } else { i == st.active };
             let hint = file.as_ref().map(|f| f.display().to_string()).unwrap_or_default();
             tabs.push((d.form_name(), d.modified || code_modified, active, TabKind::Form(i), hint));
             form_files.extend(file);
@@ -1125,7 +1147,7 @@ pub fn tabs(ui: &mut Ui, state: &Shared, ids: &Ids) {
                 continue;
             }
             let name = file.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-            let active = code_view && code_active.as_ref() == Some(file);
+            let active = !routes_view && code_view && code_active.as_ref() == Some(file);
             tabs.push((name, *modified, active, TabKind::Code(file.clone()), file.display().to_string()));
         }
     }
@@ -1137,8 +1159,20 @@ pub fn tabs(ui: &mut Ui, state: &Shared, ids: &Ids) {
         let position: std::collections::HashMap<&str, usize> = order.iter().enumerate().map(|(i, k)| (k.as_str(), i)).collect();
         tabs.sort_by_cached_key(|(name, _, _, kind, _)| position.get(kind.key(name).as_str()).copied().unwrap_or(usize::MAX));
     });
+    // O projeto de API: a tela das rotas numa aba fixa, a primeira (pedido do autor em 18/12).
+    if api {
+        let hint = ui.tr("As rotas, os módulos, a documentação e as estatísticas da API");
+        tabs.insert(0, (ui.tr("Rotas da API"), false, routes_view, TabKind::Routes, hint));
+    }
     let index = tabs.iter().position(|t| t.2).unwrap_or_else(|| ui.get::<TabStrip>(strip).map_or(0, |s| s.tab_index.max(0) as usize));
-    let list = tabs.iter().map(|(name, modified, _, _, hint)| Tab { title: name.clone(), hint: hint.clone(), modified: *modified, ..Default::default() }).collect();
+    let list = tabs
+        .iter()
+        .map(|(name, modified, _, kind, hint)| {
+            let pinned = matches!(kind, TabKind::Routes);
+            let icon = if pinned { "plug" } else { "" };
+            Tab { title: name.clone(), hint: hint.clone(), modified: *modified, pinned, icon: icon.to_string(), ..Default::default() }
+        })
+        .collect();
     KINDS.with(|k| *k.borrow_mut() = tabs.iter().map(|t| t.3.clone()).collect());
     let keys: Vec<String> = tabs.iter().map(|(name, _, _, kind, _)| kind.key(name)).collect();
     ORDER.with(|order| {
@@ -1182,7 +1216,9 @@ fn strip_of(ui: &mut Ui, state: &Shared, ids: &Ids) -> ComponentId {
     let (state2, ids2) = (state.clone(), *ids);
     ui.on(strip, "on_change", move |ui, _, args| {
         let Some(kind) = kind_at(args) else { return };
+        state2.borrow_mut().routes_view = matches!(kind, TabKind::Routes);
         match &kind {
+            TabKind::Routes => crate::apiview::show_tab(ui, &state2, &ids2),
             TabKind::Form(i) => {
                 let code_view = state2.borrow().code_view && crate::codewindow::embedded_has_tabs(ui);
                 state2.borrow_mut().switch_to(*i);
@@ -1227,6 +1263,8 @@ fn strip_of(ui: &mut Ui, state: &Shared, ids: &Ids) -> ComponentId {
                 }
             }
             TabKind::Code(file) => crate::codewindow::close_embedded(ui, file),
+            // Fixa: não fecha.
+            TabKind::Routes => {}
         }
         refresh(ui, &state3, &ids3);
     });

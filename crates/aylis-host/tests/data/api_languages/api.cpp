@@ -24,6 +24,18 @@ aylis::ApiResponse ecoar(const api::DmPrincipalEcoarRequest& req, aylis::ApiCont
     return aylis::ApiResponse::json({{"nomeCompleto", req.nome_completo}, {"ligado", maybe(req.ligado)}, {"lista", req.lista}, {"dados", req.dados}});
 }
 
+aylis::ApiResponse pedir(const api::DmPrincipalPedirRequest& req, aylis::ApiContext&) {
+    const api::DmPrincipalPedirRequestPedido& pedido = req.pedido;
+    long long total = -1;
+    std::string primeiro;
+    if (pedido.itens) {
+        total = 0;
+        for (const api::DmPrincipalPedirRequestPedidoItens& item : *pedido.itens) total += item.qtd;
+        if (!pedido.itens->empty()) primeiro = pedido.itens->front().produto;
+    }
+    return aylis::ApiResponse::json({{"numero", pedido.numero}, {"cliente", pedido.cliente.nome_completo}, {"vip", maybe(pedido.cliente.vip)}, {"total", total}, {"primeiro", primeiro}, {"left", req.area_left}});
+}
+
 aylis::ApiResponse recusar(const api::DmPrincipalRecusarRequest&, aylis::ApiContext&) { throw aylis::ApiError::conflict("O mês já fechou"); }
 
 aylis::ApiResponse quebrar(const api::DmPrincipalQuebrarRequest&, aylis::ApiContext&) { throw std::runtime_error("segredo interno"); }

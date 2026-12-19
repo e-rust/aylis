@@ -76,14 +76,14 @@ fn typescript_on_node_and_bun() {
         ran += 1;
     }
     if ran == 0 {
-        eprintln!("nem Bun nem Node 22.6+: pulado");
+        eprintln!("[aylis-skip] nem Bun nem Node 22.6+: pulado");
     }
 }
 
 #[test]
 fn java() {
     if tool("javac", "javac").is_none() {
-        return eprintln!("javac não encontrado: pulado");
+        return eprintln!("[aylis-skip] javac não encontrado: pulado");
     }
     let out = std::env::temp_dir().join(format!("aylis_java_{}", std::process::id()));
     build(Command::new("javac").args(["-encoding", "UTF-8", "-d"]).arg(&out).args(["-sourcepath", "clients/java", "clients/java/Demo.java"]));
@@ -93,7 +93,7 @@ fn java() {
 
 #[test]
 fn go() {
-    let Some(go) = toolchain(aylis_project::Language::Go).map(|t| t.program) else { return eprintln!("go não encontrado: pulado") };
+    let Some(go) = toolchain(aylis_project::Language::Go).map(|t| t.program) else { return eprintln!("[aylis-skip] go não encontrado: pulado") };
     let exe = std::env::temp_dir().join(format!("aylis_go_demo_{}{}", std::process::id(), std::env::consts::EXE_SUFFIX));
     build(Command::new(&go).current_dir(root().join("clients/go")).args(["build", "-o"]).arg(&exe).arg("./demo"));
     check("go", &selftest(&[exe.to_str().unwrap()], &[]));
@@ -102,7 +102,7 @@ fn go() {
 
 #[test]
 fn csharp() {
-    let Some(dotnet) = toolchain(aylis_project::Language::CSharp).map(|t| t.program) else { return eprintln!("dotnet não encontrado: pulado") };
+    let Some(dotnet) = toolchain(aylis_project::Language::CSharp).map(|t| t.program) else { return eprintln!("[aylis-skip] dotnet não encontrado: pulado") };
     let out = std::env::temp_dir().join(format!("aylis_cs_{}", std::process::id()));
     build(Command::new(&dotnet).args(["build", "clients/csharp", "-c", "Release", "-v", "q", "-o"]).arg(&out).env("DOTNET_CLI_TELEMETRY_OPTOUT", "1").env("DOTNET_NOLOGO", "1"));
     let dll = out.join("AylisDemo.dll");
@@ -130,7 +130,7 @@ fn cpp() {
     } else if tool("gxx", "g++").is_some() {
         build(Command::new("g++").args(["-std=c++17", "-O2", "clients/cpp/demo.cpp", "-o"]).arg(&exe));
     } else {
-        return eprintln!("nem Visual C++ (vcvars nas Opções da IDE) nem g++: pulado");
+        return eprintln!("[aylis-skip] nem Visual C++ (vcvars nas Opções da IDE) nem g++: pulado");
     }
     check("cpp", &selftest(&[exe.to_str().unwrap()], &[]));
     let _ = std::fs::remove_file(exe);
@@ -138,7 +138,7 @@ fn cpp() {
 
 #[test]
 fn free_pascal() {
-    let Some(pascal) = toolchain(aylis_project::Language::Pascal) else { return eprintln!("fpc não encontrado: pulado") };
+    let Some(pascal) = toolchain(aylis_project::Language::Pascal) else { return eprintln!("[aylis-skip] fpc não encontrado: pulado") };
     let fpc = pascal.program.clone();
     let out = std::env::temp_dir().join(format!("aylis_fpc_{}", std::process::id()));
     std::fs::create_dir_all(&out).unwrap();

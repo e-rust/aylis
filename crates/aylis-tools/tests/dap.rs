@@ -43,7 +43,7 @@ fn main() {
 #[test]
 fn rust_stops_at_a_breakpoint_and_shows_the_variables() {
     let Some(adapter) = codelldb() else {
-        eprintln!("CodeLLDB não encontrado: teste pulado");
+        eprintln!("[aylis-skip] CodeLLDB não encontrado: teste pulado");
         return;
     };
     let dir = temp("rust");
@@ -97,7 +97,7 @@ print(nome, x)
 fn python_stops_at_a_breakpoint_and_shows_the_variables() {
     let has = Command::new("python").args(["-c", "import debugpy"]).status().is_ok_and(|s| s.success());
     if !has {
-        eprintln!("debugpy não encontrado: teste pulado");
+        eprintln!("[aylis-skip] debugpy não encontrado: teste pulado");
         return;
     }
     let dir = temp("python");
@@ -141,7 +141,7 @@ print(total)
 fn python_conditional_and_hit_count_breakpoints() {
     let has = Command::new("python").args(["-c", "import debugpy"]).status().is_ok_and(|s| s.success());
     if !has {
-        eprintln!("debugpy não encontrado: teste pulado");
+        eprintln!("[aylis-skip] debugpy não encontrado: teste pulado");
         return;
     }
     let dir = temp("python_cond");
@@ -178,7 +178,7 @@ fn python_conditional_and_hit_count_breakpoints() {
 #[test]
 fn rust_conditional_breakpoint_skips_when_false() {
     let Some(adapter) = codelldb() else {
-        eprintln!("CodeLLDB não encontrado: teste pulado");
+        eprintln!("[aylis-skip] CodeLLDB não encontrado: teste pulado");
         return;
     };
     let dir = temp("rust_cond");
@@ -228,7 +228,7 @@ fn main() {
 fn rust_steps_through_the_worker_with_heavy_locals() {
     use aylis_tools::dap::{Go, Job, Reply};
     let Some(adapter) = codelldb() else {
-        eprintln!("CodeLLDB não encontrado: teste pulado");
+        eprintln!("[aylis-skip] CodeLLDB não encontrado: teste pulado");
         return;
     };
     let dir = temp("rust_worker");
@@ -318,7 +318,7 @@ fn main() {
 fn rust_step_reports_cpu_time_and_memory_at_the_end_of_the_line() {
     use aylis_tools::dap::{Go, Job, Reply};
     let Some(adapter) = codelldb() else {
-        eprintln!("CodeLLDB não encontrado: teste pulado");
+        eprintln!("[aylis-skip] CodeLLDB não encontrado: teste pulado");
         return;
     };
     let dir = temp("rust_timing");

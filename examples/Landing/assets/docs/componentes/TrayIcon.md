@@ -14,6 +14,9 @@
 | `interval` | Intervalo | duração (ms) | Tempo de cada quadro da animação (ms). |
 | `badge` | Selo | texto | Indicador: vazio, `•` ou um texto curto (`3`, `9+`). |
 | `badge_color` | Cor do selo | cor | A cor do fundo do indicador (vazia: o `danger` do tema). |
+| `badge_position` | Posição do selo | um de: `top_right`, `top_left`, `bottom_right`, `bottom_left` | O canto do selo (`top_right`, o de sempre). |
+| `badge_size` | Tamanho do selo | número | O diâmetro do selo em fração do lado do ícone (0,6 = 60%, o de sempre; de 0,2 a 1). Em fração, e não em pixels, para valer igual em qualquer escala da tela (o ícone tem de 16 a 32 pixels conforme a escala e o sistema). |
+| `balloon_style` | Estilo do balão | um de: `toast`, `classic` | Como o `show_balloon` mostra o balão: `toast` (o aviso do sistema) ou `classic` (o balão antigo colado ao ícone, só no Windows). |
 | `menu_theme` | Tema do menu | texto | `light`, `dark` ou uma cor (`#1E293B`). |
 
 ### Comportamento

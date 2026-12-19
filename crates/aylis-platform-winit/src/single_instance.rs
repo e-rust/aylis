@@ -6,8 +6,10 @@
 //!   usuário (`user`: o nome leva o usuário) ou da máquina (`machine`); no Linux e no macOS, um
 //!   arquivo travado (`flock`) na pasta do usuário ou em `/tmp`.
 //! - **O canal dos argumentos:** só do mesmo usuário. No Windows, um pipe local
-//!   (`\\.\pipe\aylis-single-...`) que recusa outra máquina e, pela segurança padrão do pipe, só
-//!   aceita escrita do mesmo usuário (e do sistema e dos administradores); no Linux e no macOS,
+//!   (`\\.\pipe\aylis-single-...`) que recusa outra máquina e só aceita o mesmo usuário (e o
+//!   sistema), em qualquer nível de integridade: o mutex e o pipe nascem com uma DACL própria (o
+//!   SID do usuário) e o rótulo médio, e a cópia comum entrega os argumentos à cópia aberta como
+//!   administrador (conferência manual, com o UAC); no Linux e no macOS,
 //!   um socket na pasta do usuário (`XDG_RUNTIME_DIR`, ou `/tmp/aylis-<usuário>` com permissão
 //!   só dele). Os argumentos vêm de outro processo: o app valida o que usa.
 //! - **No celular e no navegador** não há (o sistema já abre uma só).
@@ -53,6 +55,11 @@ static RELEASED: AtomicBool = AtomicBool::new(false);
 /// A thread do canal já fechou depois da soltura.
 static STOPPED: AtomicBool = AtomicBool::new(false);
 
+/// A trava deste processo (o nome, o modo, se é o nome do projeto, o canal e o que a segunda
+/// abertura faz), para travar de novo se o reabrir como administrador for recusado
+/// ([`reclaim_single_instance`]).
+static CLAIM: Mutex<Option<(String, SingleInstance, bool, u64, SecondInstance)>> = Mutex::new(None);
+
 /// O maior nome de trava aceito (o do mutex do Windows vai até 260).
 const MAX_NAME: usize = 200;
 
@@ -91,7 +98,11 @@ pub fn claim_single_instance_with(mode: SingleInstance, app_id: &str, name: &str
         (clean, hash(format!("{name}|{user}").to_lowercase().as_bytes()))
     };
     RELEASED.store(false, Ordering::SeqCst);
+    STOPPED.store(false, Ordering::SeqCst);
     if platform::lock(&lock_name, mode, !name.is_empty()) {
+        if let Ok(mut claim) = CLAIM.lock() {
+            *claim = Some((lock_name, mode, !name.is_empty(), channel, second));
+        }
         if second == SecondInstance::Forward {
             platform::serve(channel);
             if let Ok(mut served) = SERVED.lock() {
@@ -142,6 +153,30 @@ pub fn release_single_instance() {
     let served = SERVED.lock().ok().and_then(|mut s| s.take());
     if let Some(channel) = served {
         platform::stop_serving(channel);
+    }
+}
+
+/// Trava de novo depois de uma soltura que não levou a outra abertura (o reabrir como
+/// administrador recusado no UAC): a trava e o canal voltam como estavam. Sem trava antes, ou
+/// com outra abertura já com ela (que abriu no meio), não faz nada.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn reclaim_single_instance() {
+    let Some((lock_name, mode, exact, channel, second)) = CLAIM.lock().ok().and_then(|c| c.clone()) else { return };
+    if !RELEASED.load(Ordering::SeqCst) {
+        return;
+    }
+    RELEASED.store(false, Ordering::SeqCst);
+    STOPPED.store(false, Ordering::SeqCst);
+    if !platform::lock(&lock_name, mode, exact) {
+        // Outra abertura ficou com a trava enquanto estava solta: ela é a primeira agora.
+        RELEASED.store(true, Ordering::SeqCst);
+        return;
+    }
+    if second == SecondInstance::Forward {
+        platform::serve(channel);
+        if let Ok(mut served) = SERVED.lock() {
+            *served = Some(channel);
+        }
     }
 }
 
@@ -223,7 +258,14 @@ fn read_message(mut stream: impl Read) -> String {
 
 #[cfg(windows)]
 mod platform {
-    use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_PIPE_CONNECTED, GetLastError, HANDLE};
+    use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_PIPE_CONNECTED, GetLastError, HANDLE, WIN32_ERROR};
+    use windows::Win32::Security::{
+        ACCESS_ALLOWED_ACE, ACE_FLAGS, ACL, ACL_REVISION, AddAccessAllowedAce, AddMandatoryAce, CreateWellKnownSid, GetLengthSid, GetTokenInformation, InitializeAcl,
+        InitializeSecurityDescriptor, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES, SECURITY_DESCRIPTOR, SECURITY_MAX_SID_SIZE, SetSecurityDescriptorDacl,
+        SetSecurityDescriptorSacl, TOKEN_QUERY, TOKEN_USER, TokenUser, WELL_KNOWN_SID_TYPE, WinLocalSystemSid, WinMediumLabelSid,
+    };
+    use windows::Win32::System::SystemServices::{SECURITY_DESCRIPTOR_REVISION, SYSTEM_MANDATORY_LABEL_NO_WRITE_UP};
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
     use windows::Win32::Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_INBOUND};
     use windows::Win32::System::Pipes::{ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT};
     use windows::Win32::System::Threading::CreateMutexW;
@@ -235,6 +277,124 @@ mod platform {
         format!(r"\\.\pipe\aylis-single-{channel:016x}")
     }
 
+    /// A segurança da trava e do canal: só o mesmo usuário (o SID do token) e o sistema, em
+    /// qualquer nível de integridade. Sem ela, a segurança padrão do token de quem cria vale, e
+    /// a cópia elevada (o "Executar como administrador") criava a trava e o pipe com os
+    /// administradores de dono e o rótulo alto: a cópia comum do mesmo usuário não abria o pipe
+    /// (acesso negado) e saía sem entregar os argumentos. O rótulo médio "sem escrita para cima"
+    /// deixa a cópia comum (média) escrever, e mantém de fora os processos de integridade baixa
+    /// (as caixas de areia). Os outros usuários continuam sem acesso (a trava `machine` deles
+    /// segue valendo: acesso negado conta como "já aberta").
+    pub(super) struct OwnerOnly {
+        descriptor: Box<SECURITY_DESCRIPTOR>,
+        // As listas e os SIDs para onde o descritor aponta (vivem com ele).
+        _dacl: Vec<u64>,
+        _sacl: Vec<u64>,
+        /// O SID com acesso (os testes conferem).
+        #[cfg_attr(not(test), allow(dead_code))]
+        pub(super) user: Vec<u8>,
+        _system: Vec<u8>,
+        _label: Vec<u8>,
+    }
+
+    impl OwnerOnly {
+        /// O descritor para o usuário deste processo (`None`: o token não respondeu; vale a
+        /// segurança padrão).
+        pub(super) fn new() -> Option<Self> {
+            Self::for_user(current_user()?)
+        }
+
+        /// O descritor que dá acesso a `user` (um SID em bytes) e ao sistema.
+        pub(super) fn for_user(mut user: Vec<u8>) -> Option<Self> {
+            let mut system = well_known(WinLocalSystemSid)?;
+            let mut label = well_known(WinMediumLabelSid)?;
+            let ace = std::mem::size_of::<ACCESS_ALLOWED_ACE>() - std::mem::size_of::<u32>();
+            let dacl_size = std::mem::size_of::<ACL>() + 2 * ace + user.len() + system.len();
+            let sacl_size = std::mem::size_of::<ACL>() + ace + label.len();
+            // Em `u64`: a lista pede o alinhamento de 4 bytes.
+            let mut dacl = vec![0u64; dacl_size.div_ceil(8)];
+            let mut sacl = vec![0u64; sacl_size.div_ceil(8)];
+            let mut descriptor = Box::new(SECURITY_DESCRIPTOR::default());
+            // SAFETY: as listas têm o tamanho calculado para as entradas (o cabeçalho e os SIDs);
+            // os SIDs, as listas e o descritor ficam no `OwnerOnly`, que vive enquanto o
+            // descritor é usado (e o `Box`/`Vec` não mudam de lugar ao mover a struct).
+            unsafe {
+                let dacl_ptr = dacl.as_mut_ptr().cast::<ACL>();
+                let sacl_ptr = sacl.as_mut_ptr().cast::<ACL>();
+                InitializeAcl(dacl_ptr, (dacl.len() * 8) as u32, ACL_REVISION).ok()?;
+                AddAccessAllowedAce(dacl_ptr, ACL_REVISION, GENERIC_ALL, PSID(user.as_mut_ptr().cast())).ok()?;
+                AddAccessAllowedAce(dacl_ptr, ACL_REVISION, GENERIC_ALL, PSID(system.as_mut_ptr().cast())).ok()?;
+                InitializeAcl(sacl_ptr, (sacl.len() * 8) as u32, ACL_REVISION).ok()?;
+                AddMandatoryAce(sacl_ptr, ACL_REVISION, ACE_FLAGS(0), SYSTEM_MANDATORY_LABEL_NO_WRITE_UP, PSID(label.as_mut_ptr().cast())).ok()?;
+                let sd = PSECURITY_DESCRIPTOR((&mut *descriptor as *mut SECURITY_DESCRIPTOR).cast());
+                InitializeSecurityDescriptor(sd, SECURITY_DESCRIPTOR_REVISION).ok()?;
+                SetSecurityDescriptorDacl(sd, true, Some(dacl_ptr), false).ok()?;
+                SetSecurityDescriptorSacl(sd, true, Some(sacl_ptr), false).ok()?;
+            }
+            Some(OwnerOnly { descriptor, _dacl: dacl, _sacl: sacl, user, _system: system, _label: label })
+        }
+
+        /// Os atributos para o `CreateMutexW` e o `CreateNamedPipeW` (valem enquanto `self`).
+        pub(super) fn attributes(&self) -> SECURITY_ATTRIBUTES {
+            SECURITY_ATTRIBUTES {
+                nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+                lpSecurityDescriptor: (&*self.descriptor as *const SECURITY_DESCRIPTOR).cast_mut().cast(),
+                bInheritHandle: false.into(),
+            }
+        }
+
+        /// O descritor, para conferir (os testes).
+        #[cfg(test)]
+        pub(super) fn descriptor(&self) -> PSECURITY_DESCRIPTOR {
+            PSECURITY_DESCRIPTOR((&*self.descriptor as *const SECURITY_DESCRIPTOR).cast_mut().cast())
+        }
+    }
+
+    /// O `GENERIC_ALL` (todo acesso ao objeto).
+    const GENERIC_ALL: u32 = 0x1000_0000;
+
+    /// O SID do usuário deste processo, em bytes (o `TokenUser` do token).
+    pub(super) fn current_user() -> Option<Vec<u8>> {
+        let mut token = HANDLE::default();
+        // SAFETY: abre o token deste processo só para ler, lê o `TOKEN_USER` num buffer do
+        // tamanho medido, copia o SID e fecha o token.
+        unsafe {
+            OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).ok()?;
+            let mut size = 0u32;
+            let _ = GetTokenInformation(token, TokenUser, None, 0, &mut size);
+            let mut buffer = vec![0u64; (size as usize).div_ceil(8)];
+            let read = GetTokenInformation(token, TokenUser, Some(buffer.as_mut_ptr().cast()), (buffer.len() * 8) as u32, &mut size);
+            let _ = windows::Win32::Foundation::CloseHandle(token);
+            read.ok()?;
+            let info = &*(buffer.as_ptr().cast::<TOKEN_USER>());
+            let sid = info.User.Sid;
+            let len = GetLengthSid(sid) as usize;
+            Some(std::slice::from_raw_parts(sid.0.cast::<u8>(), len).to_vec())
+        }
+    }
+
+    /// Um SID conhecido (o sistema, o rótulo médio), em bytes.
+    pub(super) fn well_known(kind: WELL_KNOWN_SID_TYPE) -> Option<Vec<u8>> {
+        let mut buffer = vec![0u8; SECURITY_MAX_SID_SIZE as usize];
+        let mut size = buffer.len() as u32;
+        // SAFETY: o buffer tem o tamanho máximo de um SID, informado em `size`.
+        unsafe { CreateWellKnownSid(kind, None, Some(PSID(buffer.as_mut_ptr().cast())), &mut size).ok()? };
+        buffer.truncate(size as usize);
+        Some(buffer)
+    }
+
+    /// Quem é a primeira pelo que o `CreateMutexW` respondeu: criou agora (sem
+    /// `ERROR_ALREADY_EXISTS`), esta. Já existia, ou não deu para abrir (acesso negado: a cópia
+    /// do mesmo usuário em outro nível de integridade com a segurança antiga, a de outro usuário
+    /// com `machine`, outro programa com o mesmo nome), a outra está aberta.
+    pub(super) fn mutex_claimed(result: Result<(), WIN32_ERROR>, last_error: WIN32_ERROR) -> bool {
+        match result {
+            Ok(()) => last_error != ERROR_ALREADY_EXISTS,
+            Err(e) if e == ERROR_ACCESS_DENIED => false,
+            Err(_) => false,
+        }
+    }
+
     /// O handle do mutex deste processo (aberto até o fim, ou até a soltura).
     static MUTEX: std::sync::Mutex<Option<usize>> = std::sync::Mutex::new(None);
 
@@ -243,22 +403,22 @@ mod platform {
     /// `exact`: o nome do projeto, como está (com ou sem o `Global\`).
     pub(super) fn lock(name: &str, _mode: SingleInstance, exact: bool) -> bool {
         let full = if exact { name.to_string() } else { format!(r"Global\{name}") };
-        // SAFETY: cria (ou abre) o mutex; o handle fica aberto de propósito até o fim do processo
-        // (ou até o `unlock`), e o da segunda abertura também, que logo sai.
+        let security = OwnerOnly::new();
+        let attributes = security.as_ref().map(OwnerOnly::attributes);
+        // SAFETY: cria (ou abre) o mutex com os atributos acima, que vivem até o fim da chamada; o
+        // handle fica aberto de propósito até o fim do processo (ou até o `unlock`), e o da
+        // segunda abertura também, que logo sai.
         unsafe {
-            let created = CreateMutexW(None, false, &HSTRING::from(full));
-            let exists = GetLastError() == ERROR_ALREADY_EXISTS;
-            match created {
-                Ok(handle) if !exists => {
-                    if let Ok(mut m) = MUTEX.lock() {
-                        *m = Some(handle.0 as usize);
-                    }
-                    true
+            let created = CreateMutexW(attributes.as_ref().map(|a| a as *const SECURITY_ATTRIBUTES), false, &HSTRING::from(full));
+            let last = GetLastError();
+            let result = created.as_ref().map(|_| ()).map_err(|e| WIN32_ERROR::from_error(e).unwrap_or(last));
+            let claimed = mutex_claimed(result, last);
+            if let (true, Ok(handle)) = (claimed, created) {
+                if let Ok(mut m) = MUTEX.lock() {
+                    *m = Some(handle.0 as usize);
                 }
-                Ok(_) => false,
-                // Sem acesso ao mutex: é de outro usuário (que o criou com a segurança dele).
-                Err(_) => false,
             }
+            claimed
         }
     }
 
@@ -286,10 +446,23 @@ mod platform {
 
     fn create(name: &HSTRING, first: bool) -> Option<HANDLE> {
         let open = if first { PIPE_ACCESS_INBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE } else { PIPE_ACCESS_INBOUND };
-        // SAFETY: cria o pipe com um nome válido; quem recebe o handle fecha. A segurança padrão
-        // do pipe dá a escrita só ao dono (este usuário), ao sistema e aos administradores.
+        // Só o mesmo usuário (em qualquer nível de integridade) e o sistema escrevem
+        // ([`OwnerOnly`]); sem o descritor, a segurança padrão.
+        let security = OwnerOnly::new();
+        let attributes = security.as_ref().map(OwnerOnly::attributes);
+        // SAFETY: cria o pipe com um nome válido; quem recebe o handle fecha. Os atributos e o
+        // descritor vivem até o fim da chamada.
         let handle = unsafe {
-            CreateNamedPipeW(name, open, PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, PIPE_UNLIMITED_INSTANCES, 0, MAX_MESSAGE as u32, 0, None)
+            CreateNamedPipeW(
+                name,
+                open,
+                PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+                PIPE_UNLIMITED_INSTANCES,
+                0,
+                MAX_MESSAGE as u32,
+                0,
+                attributes.as_ref().map(|a| a as *const SECURITY_ATTRIBUTES),
+            )
         };
         (!handle.is_invalid()).then_some(handle)
     }
@@ -474,6 +647,87 @@ mod tests {
         assert_eq!(encode_message(&["x".to_string()], Some("  ")), "x");
         assert_eq!(encode_message(&["x".to_string()], Some("a\0b")), "x");
         assert_eq!(decode_message("x"), (vec!["x".to_string()], None));
+    }
+
+    /// A trava e o canal com a segurança própria: o SID do usuário deste processo e o do sistema
+    /// na DACL, com acesso total; outro SID (o "Todos", o de outro usuário) fora; e o rótulo
+    /// médio "sem escrita para cima" no SACL (a cópia comum escreve no pipe da cópia elevada).
+    /// A conferência com uma cópia elevada de verdade é manual (pede o UAC).
+    #[cfg(windows)]
+    #[test]
+    fn the_lock_security_lets_only_the_same_user_in_at_any_integrity_level() {
+        use windows::Win32::Security::{ACCESS_ALLOWED_ACE, ACL, EqualSid, GetAce, GetSecurityDescriptorDacl, GetSecurityDescriptorSacl, PSID, WinLocalSystemSid, WinMediumLabelSid, WinWorldSid};
+        use windows::Win32::System::SystemServices::{ACCESS_ALLOWED_ACE_TYPE, SYSTEM_MANDATORY_LABEL_ACE_TYPE, SYSTEM_MANDATORY_LABEL_NO_WRITE_UP};
+        let security = platform::OwnerOnly::new().expect("o descritor do usuário");
+        let mut user = platform::current_user().unwrap();
+        assert_eq!(security.user, user);
+        let system = platform::well_known(WinLocalSystemSid).unwrap();
+        let everyone = platform::well_known(WinWorldSid).unwrap();
+        let medium = platform::well_known(WinMediumLabelSid).unwrap();
+        // As entradas de uma lista: (tipo, máscara, SID em bytes).
+        let entries = |list: *mut ACL| -> Vec<(u32, u32, Vec<u8>)> {
+            // SAFETY: a lista é a do descritor vivo; cada entrada tem o SID logo depois da máscara.
+            unsafe {
+                (0..u32::from((*list).AceCount))
+                    .map(|i| {
+                        let mut ace = std::ptr::null_mut();
+                        GetAce(list, i, &mut ace).unwrap();
+                        let ace = &*(ace as *const ACCESS_ALLOWED_ACE);
+                        let sid = PSID((&ace.SidStart as *const u32).cast_mut().cast());
+                        let len = windows::Win32::Security::GetLengthSid(sid) as usize;
+                        (u32::from(ace.Header.AceType), ace.Mask, std::slice::from_raw_parts(sid.0.cast::<u8>(), len).to_vec())
+                    })
+                    .collect()
+            }
+        };
+        let (mut present, mut defaulted) = (windows::core::BOOL(0), windows::core::BOOL(0));
+        let mut dacl: *mut ACL = std::ptr::null_mut();
+        let mut sacl: *mut ACL = std::ptr::null_mut();
+        // SAFETY: lê as listas do descritor vivo (`security`).
+        unsafe {
+            GetSecurityDescriptorDacl(security.descriptor(), &mut present, &mut dacl, &mut defaulted).unwrap();
+            assert!(present.as_bool() && !dacl.is_null(), "com DACL própria (sem ela, todos teriam acesso)");
+            GetSecurityDescriptorSacl(security.descriptor(), &mut present, &mut sacl, &mut defaulted).unwrap();
+            assert!(present.as_bool() && !sacl.is_null());
+        }
+        let allowed = entries(dacl);
+        assert!(allowed.iter().all(|(kind, mask, _)| *kind == ACCESS_ALLOWED_ACE_TYPE && *mask == 0x1000_0000), "{allowed:?}");
+        let sids: Vec<&Vec<u8>> = allowed.iter().map(|(_, _, sid)| sid).collect();
+        assert!(sids.contains(&&user), "o usuário deste processo");
+        assert!(sids.contains(&&system), "o sistema");
+        assert!(!sids.contains(&&everyone), "o \"Todos\" fora");
+        assert_eq!(sids.len(), 2, "ninguém mais");
+        // Um SID de outro usuário (o mesmo domínio, outro número no fim) não está; o `EqualSid`
+        // do sistema concorda com a comparação dos bytes.
+        let mut other = user.clone();
+        *other.last_mut().unwrap() ^= 0x5A;
+        assert!(!sids.contains(&&other));
+        // SAFETY: os dois SIDs são válidos, em bytes que vivem até o fim da chamada.
+        unsafe {
+            assert!(EqualSid(PSID(user.as_mut_ptr().cast()), PSID(user.clone().as_mut_ptr().cast())).is_ok());
+            assert!(EqualSid(PSID(user.as_mut_ptr().cast()), PSID(other.clone().as_mut_ptr().cast())).is_err());
+        }
+        let labels = entries(sacl);
+        assert_eq!(labels.len(), 1, "{labels:?}");
+        assert_eq!(labels[0].0, SYSTEM_MANDATORY_LABEL_ACE_TYPE);
+        assert_eq!(labels[0].1, SYSTEM_MANDATORY_LABEL_NO_WRITE_UP);
+        assert_eq!(labels[0].2, medium, "o rótulo médio");
+        // O descritor de outro usuário dá acesso a ele, não a este.
+        let theirs = platform::OwnerOnly::for_user(other.clone()).unwrap();
+        assert_eq!(theirs.user, other);
+        assert_ne!(theirs.user, user);
+    }
+
+    /// Acesso negado ao abrir o mutex conta como "já aberta" (a segunda abertura avisa e sai),
+    /// como o nome que já existia; só o criado agora é a primeira.
+    #[cfg(windows)]
+    #[test]
+    fn access_denied_on_the_mutex_means_it_is_already_open() {
+        use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_INVALID_NAME, ERROR_SUCCESS};
+        assert!(platform::mutex_claimed(Ok(()), ERROR_SUCCESS), "criado agora");
+        assert!(!platform::mutex_claimed(Ok(()), ERROR_ALREADY_EXISTS), "já existia");
+        assert!(!platform::mutex_claimed(Err(ERROR_ACCESS_DENIED), ERROR_ACCESS_DENIED), "acesso negado: a outra está aberta");
+        assert!(!platform::mutex_claimed(Err(ERROR_INVALID_NAME), ERROR_INVALID_NAME));
     }
 
     /// O identificador do app nos dois processos do teste abaixo (único por rodada).

@@ -79,7 +79,7 @@ fn param(text: &str) -> Value {
 
 fn route(method: &str, path: &str, handler: &str, params: &[&str], more: Value) -> Value {
     let params: Vec<Value> = params.iter().map(|p| param(p)).collect();
-    let mut out = json!({ "class": "ApiRoute", "name": format!("rot_{handler}"), "method": method, "path": path, "handler": handler, "params": params, "access": "public" });
+    let mut out = json!({ "class": "ApiRoute", "name": format!("rot_{handler}"), "methods": [method], "path": path, "handler": handler, "params": params, "access": "public" });
     more.as_object().into_iter().flatten().for_each(|(k, v)| out[k] = v.clone());
     out
 }
@@ -87,9 +87,17 @@ fn route(method: &str, path: &str, handler: &str, params: &[&str], more: Value) 
 /// O cadastro: o mesmo para todas as linguagens.
 fn layout(port: u16) -> Vec<Value> {
     let none = Value::Null;
+    let pedido = json!({ "place": "body", "name": "pedido", "kind": "object", "required": true, "fields": [
+        { "name": "numero", "kind": "integer", "required": true },
+        { "name": "cliente", "kind": "object", "required": true, "fields": [{ "name": "nome-completo", "required": true }, { "name": "vip", "kind": "boolean" }] },
+        { "name": "itens", "kind": "list", "fields": [{ "name": "produto", "required": true }, { "name": "qtd", "kind": "integer", "default": "1" }] },
+    ] });
     let routes = vec![
         route("get", "/soma/{a}", "somar", &["path a integer", "query b number", "query dia date!", "query volta date"], none.clone()),
         route("post", "/eco", "ecoar", &["body nomeCompleto text!", "body ligado boolean", "body lista list!", "body dados object!"], none.clone()),
+        // Um objeto com campos (um objeto dentro e uma lista de objetos com um padrão) e um campo com
+        // ponto no nome: o pedido tipado tem um tipo por objeto.
+        route("post", "/pedido", "pedir", &[], json!({ "params": [pedido, { "place": "body", "name": "area.left", "kind": "number", "required": true }] })),
         route("get", "/recusa", "recusar", &[], none.clone()),
         route("get", "/quebra", "quebrar", &[], none.clone()),
         route("get", "/relatorio", "relatorio", &[], none.clone()),
@@ -171,6 +179,15 @@ fn check_requests(port: u16) {
     let r = post(port, "/eco", sent.clone());
     sent["ligado"] = Value::Null;
     assert_eq!(r.json(), sent, "{}", r.text());
+
+    // Os campos de um objeto, cada um no tipo gerado dele, com o padrão completado pelo servidor.
+    let itens = json!([{ "produto": "caneta", "qtd": 3 }, { "produto": "lápis" }]);
+    let r = post(port, "/pedido", json!({ "pedido": { "numero": 7, "cliente": { "nome-completo": "Ana ç", "vip": true }, "itens": itens }, "area.left": 1.5 }));
+    assert_eq!((r.status, r.json()), (200, json!({ "numero": 7, "cliente": "Ana ç", "vip": true, "total": 4, "primeiro": "caneta", "left": 1.5 })), "{}", r.text());
+    let r = post(port, "/pedido", json!({ "pedido": { "numero": 8, "cliente": { "nome-completo": "Bia" } }, "area.left": 2.5 }));
+    assert_eq!((r.status, r.json()), (200, json!({ "numero": 8, "cliente": "Bia", "vip": null, "total": -1, "primeiro": "", "left": 2.5 })), "{}", r.text());
+    let r = post(port, "/pedido", json!({ "pedido": { "numero": 9, "cliente": {} }, "area.left": 1 }));
+    assert_eq!(r.status, 400, "o campo obrigatório de dentro: {}", r.text());
 
     // As recusas e o erro: o texto de uma exceção não vai para quem chama.
     let r = get(port, "/recusa");
@@ -355,13 +372,13 @@ fn try_language(lang: Language, published: bool) {
         _ => match hostlang::find(lang) {
             Ok(tools) => Some(tools),
             Err(_) => {
-                eprintln!("{}: sem compilador, pulado", lang.name());
+                eprintln!("[aylis-skip] {}: sem compilador, pulado", lang.name());
                 return;
             }
         },
     };
     if tools.is_none() && Command::new("python").arg("--version").output().is_err() {
-        eprintln!("python não encontrado: pulado");
+        eprintln!("[aylis-skip] python não encontrado: pulado");
         return;
     }
     let base = std::env::temp_dir().join(format!("aylis_apilang_{}{}_{}", lang.name().replace(['#', '+', ' '], "x"), if published { "_pub" } else { "" }, std::process::id()));

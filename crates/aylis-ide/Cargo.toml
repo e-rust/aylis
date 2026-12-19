@@ -12,6 +12,8 @@ publish = false
 name = "aylis-ide"
 path = "src/main.rs"
 required-features = ["desktop"]
+# Sem testes no executável: o cargo test não liga outra cópia vazia da IDE.
+test = false
 
 [features]
 # A IDE de desktop (o padrão). Sem ela, a IDE lite do navegador: paleta, designer,

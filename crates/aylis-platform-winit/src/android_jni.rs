@@ -18,8 +18,8 @@ use winit::platform::android::activity::AndroidApp;
 /// Uma mudança pedida pelo teclado do sistema.
 pub(crate) enum Edit {
     Text { before: usize, after: usize, text: String },
-    /// Código de tecla do Android (`KeyEvent.KEYCODE_*`).
-    Key(i32),
+    /// Código de tecla do Android (`KeyEvent.KEYCODE_*`) e os modificadores (`getMetaState()`).
+    Key(i32, i32),
 }
 
 struct State {
@@ -66,7 +66,7 @@ fn register(env: &mut JNIEnv, activity: &JObject) -> jni::errors::Result<()> {
         &class,
         &[
             NativeMethod { name: "nativeEdit".into(), sig: "(IILjava/lang/String;)V".into(), fn_ptr: native_edit as *mut _ },
-            NativeMethod { name: "nativeKey".into(), sig: "(I)V".into(), fn_ptr: native_key as *mut _ },
+            NativeMethod { name: "nativeKey".into(), sig: "(II)V".into(), fn_ptr: native_key as *mut _ },
             NativeMethod { name: "nativeWebEvent".into(), sig: "(JILjava/lang/String;)V".into(), fn_ptr: native_web_event as *mut _ },
             NativeMethod {
                 name: "nativeNotification".into(),
@@ -105,8 +105,8 @@ extern "system" fn native_edit(mut env: JNIEnv, _class: JClass, before: jint, af
     push(Edit::Text { before: before.max(0) as usize, after: after.max(0) as usize, text });
 }
 
-extern "system" fn native_key(_env: JNIEnv, _class: JClass, code: jint) {
-    push(Edit::Key(code));
+extern "system" fn native_key(_env: JNIEnv, _class: JClass, code: jint, meta: jint) {
+    push(Edit::Key(code, meta));
 }
 
 extern "system" fn native_web_event(mut env: JNIEnv, _class: JClass, id: jni::sys::jlong, kind: jint, text: JString) {

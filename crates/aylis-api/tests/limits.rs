@@ -49,8 +49,8 @@ fn load(server: Value, route: Value, other: Value) -> (Ui, Arc<Work>) {
     };
     let server = merge(json!({ "class": "ApiServer", "name": "apiServer", "port": 0, "base_path": "/api", "log": false, "auth": ["api_key"], "auth_handler": "conferir" }), server);
     let body = json!([{ "name": "nota", "place": "body" }]);
-    let one = merge(json!({ "class": "ApiRoute", "name": "rotFaturar", "method": "post", "path": "/pedidos/{pedido}", "handler": "faturar", "params": body }), route);
-    let two = merge(json!({ "class": "ApiRoute", "name": "rotCancelar", "method": "post", "path": "/cancelar/{numero}", "handler": "cancelar" }), other);
+    let one = merge(json!({ "class": "ApiRoute", "name": "rotFaturar", "methods": "post", "path": "/pedidos/{pedido}", "handler": "faturar", "params": body }), route);
+    let two = merge(json!({ "class": "ApiRoute", "name": "rotCancelar", "methods": "post", "path": "/cancelar/{numero}", "handler": "cancelar" }), other);
     let read = json!({ "class": "ApiRoute", "name": "rotNumeros", "path": "/numeros", "handler": "numeros" });
     let layout = json!({ "aylis": 1, "root": { "class": "DataModule", "name": "dm", "children": [server, { "class": "ApiModule", "name": "mod", "children": [one, two, read] }] } });
     let mut ui = new_ui();
@@ -241,7 +241,7 @@ fn the_wrong_registers() {
         (json!({ "lock_by": "@empresa" }), "@empresa"),
         (json!({ "lock_by": "@user", "access": "public" }), "pública"),
         (json!({ "lock_name": "pedido" }), "lock_by"),
-        (json!({ "repeat": "key", "method": "get", "params": [] }), "GET"),
+        (json!({ "repeat": "key", "methods": "get", "params": [] }), "GET"),
         (json!({ "repeat": "content", "stream_body": true, "params": [] }), "repeat = key"),
     ] {
         let found = start(&mut load(json!({}), change, json!({})).0).unwrap_err();

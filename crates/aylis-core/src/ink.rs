@@ -292,6 +292,15 @@ impl Canvas for InkCanvas<'_> {
     fn end_mask(&mut self) {
         self.inner.end_mask();
     }
+    fn caches_glyphs(&self) -> bool {
+        self.inner.caches_glyphs()
+    }
+    fn set_image_quality(&mut self, quality: crate::ImageQuality) {
+        self.inner.set_image_quality(quality);
+    }
+    fn image_quality(&self) -> crate::ImageQuality {
+        self.inner.image_quality()
+    }
     fn begin_cached(&mut self, key: u64, rect: RectF) -> bool {
         // Guardado, o desenho nem passa por aqui: a área é a do cache.
         self.mark(rect);

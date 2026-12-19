@@ -657,6 +657,30 @@ func (v *ApiValues) File(name string) *ApiFile {
 	return nil
 }
 
+// Fields são os campos de um objeto, para o tipo gerado dele (nil: não veio).
+func (v *ApiValues) Fields(name string) *ApiValues {
+	var raw map[string]json.RawMessage
+	v.read(name, &raw)
+	if raw == nil {
+		return nil
+	}
+	return &ApiValues{v.ctx, raw}
+}
+
+// FieldsList são os campos de cada objeto de uma lista (nil: não veio).
+func (v *ApiValues) FieldsList(name string) []*ApiValues {
+	var list []map[string]json.RawMessage
+	v.read(name, &list)
+	if list == nil {
+		return nil
+	}
+	out := make([]*ApiValues, 0, len(list))
+	for _, raw := range list {
+		out = append(out, &ApiValues{v.ctx, raw})
+	}
+	return out
+}
+
 // ApiOptional é o valor de um parâmetro opcional (nil: não veio).
 func ApiOptional[T any](values *ApiValues, name string, read func(string) T) *T {
 	if !values.Has(name) {

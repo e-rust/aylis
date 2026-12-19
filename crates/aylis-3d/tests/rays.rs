@@ -44,11 +44,11 @@ fn luma(engine: &mut Engine, gpu: &mut aylis_3d::GpuModel, view: &mut aylis_3d::
 #[test]
 fn rays_cast_shadows_without_the_shadow_map_and_accumulate() {
     let Ok(mut engine) = Engine::new(None) else {
-        eprintln!("sem GPU: teste pulado");
+        eprintln!("[aylis-skip] sem GPU: teste pulado");
         return;
     };
     if !engine.ray_tracing() {
-        eprintln!("{}: sem traçado de raios (ray query ou o compilador DXC): teste pulado", engine.info.name);
+        eprintln!("[aylis-skip] {}: sem traçado de raios (ray query ou o compilador DXC): teste pulado", engine.info.name);
         return;
     }
     let model = Model::from_glb(&sample::tube_glb()).unwrap();

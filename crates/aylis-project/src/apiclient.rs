@@ -1152,6 +1152,19 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Uma rota do Aylis com os campos de um objeto: o cliente gerado do OpenAPI dela tem um tipo por
+    /// objeto, com os de dentro também.
+    #[test]
+    fn the_fields_of_an_object_become_types_in_the_client() {
+        let dir = std::env::temp_dir().join(format!("aylis_api_client_fields_{}", std::process::id()));
+        let api = crate::apihosts::tests::with_fields(&dir, Language::Rust);
+        let client = Client::read("status", &document_of(&api).unwrap());
+        let code = rust(&client);
+        has(&code, &["pub cliente: ConsultarPedidoCliente,", "pub itens: Option<Vec<ConsultarPedidoItens>>,", "pub nome_completo: String,", "pub qtd: Option<i64>,", "pub pedido: ConsultarPedido,"]);
+        has(&typescript(&client), &["cliente: StatusConsultarPedidoCliente;", "itens?: StatusConsultarPedidoItens[] | null;"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// O cliente das outras linguagens fica junto do código do usuário: gera, some com a API e nunca
     /// toca num arquivo dele.
     #[test]

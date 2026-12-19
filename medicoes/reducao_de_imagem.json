@@ -1,0 +1,42 @@
+{
+  "descricao": "A imagem reduzida a menos da metade (18/12): 400 miniaturas de 256 para 40 px, a mesma cena antes (a amostragem linear, a de antes da mudança; o quadro de vídeo continua assim, Image::as_frame) e depois (o cúbico de alta qualidade no Direct2D, os mipmaps no Skia). Release, mediana, na máquina do autor (19/12). Testes: aylis-d2d e aylis-skia downscale::cost_of_the_strong_reduction e aylis-platform-winit skia_downscale_cost (--ignored).",
+  "medido_em": "2026-12-19",
+  "miniaturas": 400,
+  "de_px": 256,
+  "para_px": 40,
+  "tempos_ms": [
+    {
+      "renderizador": "Direct2D",
+      "onde": "placa",
+      "antes": 115.83,
+      "depois": 122.81
+    },
+    {
+      "renderizador": "Direct2D",
+      "onde": "CPU",
+      "antes": 71.46,
+      "depois": 163.12
+    },
+    {
+      "renderizador": "Direct2D",
+      "onde": "WARP (sem placa: VM, Área de Trabalho Remota)",
+      "antes": 76.34,
+      "depois": 146.25,
+      "medido_em": "2026-12-19",
+      "como": "o mesmo cost_of_the_strong_reduction com o dispositivo do Direct2D no WARP (chave temporária no teste, retirada); na mesma rodada, a placa deu 107,06 → 118,42"
+    },
+    {
+      "renderizador": "Skia",
+      "onde": "CPU",
+      "antes": 13.9,
+      "depois": 34.54
+    },
+    {
+      "renderizador": "Skia",
+      "onde": "placa",
+      "antes": 38.51,
+      "depois": 56.34
+    }
+  ],
+  "nota": "O custo cresce só quando a imagem é reduzida a menos da metade; uma tela cheia de miniaturas pintada de uma vez. As imagens guardadas (a pintura por parte) não pagam de novo. Sem placa (WARP) e na CPU o custo quase dobra: o app escolhe pela propriedade image_quality (fast volta ao linear; histórico 50)."
+}

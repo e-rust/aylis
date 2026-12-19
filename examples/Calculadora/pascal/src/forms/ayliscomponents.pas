@@ -135,6 +135,12 @@ type
 
   { Os valores de um enum do acesso tipado. }
   {$push}{$scopedenums on}
+  TImageQuality = (Auto, Fast);
+  {$pop}
+  TImageQualitySet = set of TImageQuality;
+
+  { Os valores de um enum do acesso tipado. }
+  {$push}{$scopedenums on}
   TKeepAwake = (Off, System, Display);
   {$pop}
   TKeepAwakeSet = set of TKeepAwake;
@@ -727,6 +733,8 @@ type
     procedure SetTransition(Value: TTransition);
     function GetLayerCache: TLayerCaching;
     procedure SetLayerCache(Value: TLayerCaching);
+    function GetImageQuality: TImageQuality;
+    procedure SetImageQuality(Value: TImageQuality);
     function GetFrameReuseKb: Int64;
     procedure SetFrameReuseKb(Value: Int64);
     function GetTopmost: Boolean;
@@ -1079,6 +1087,7 @@ type
     property WindowState: TWindowState read GetWindowState write SetWindowState;
     property Transition: TTransition read GetTransition write SetTransition;
     property LayerCache: TLayerCaching read GetLayerCache write SetLayerCache;
+    property ImageQuality: TImageQuality read GetImageQuality write SetImageQuality;
     property FrameReuseKb: Int64 read GetFrameReuseKb write SetFrameReuseKb;
     property Topmost: Boolean read GetTopmost write SetTopmost;
     property Bottommost: Boolean read GetBottommost write SetBottommost;
@@ -3796,6 +3805,9 @@ function HighlightModeSetToJSON(const S: THighlightModeSet): TJSONData;
 function IconPositionOf(Data: TJSONData): TIconPosition;
 function IconPositionSetOf(Data: TJSONData): TIconPositionSet;
 function IconPositionSetToJSON(const S: TIconPositionSet): TJSONData;
+function ImageQualityOf(Data: TJSONData): TImageQuality;
+function ImageQualitySetOf(Data: TJSONData): TImageQualitySet;
+function ImageQualitySetToJSON(const S: TImageQualitySet): TJSONData;
 function KeepAwakeOf(Data: TJSONData): TKeepAwake;
 function KeepAwakeSetOf(Data: TJSONData): TKeepAwakeSet;
 function KeepAwakeSetToJSON(const S: TKeepAwakeSet): TJSONData;
@@ -4835,6 +4847,44 @@ begin
   for V := Low(TIconPosition) to High(TIconPosition) do
     if V in S then
       TJSONArray(Result).Add(IconPositionNames[V]);
+end;
+
+const
+  ImageQualityNames: array[TImageQuality] of string = ('auto', 'fast');
+
+function ImageQualityOf(Data: TJSONData): TImageQuality;
+var
+  V: TImageQuality;
+begin
+  Result := Low(TImageQuality);
+  if (Data <> nil) and (Data.JSONType = jtString) then
+    for V := Low(TImageQuality) to High(TImageQuality) do
+      if ImageQualityNames[V] = Data.AsString then
+        Exit(V);
+end;
+
+function ImageQualitySetOf(Data: TJSONData): TImageQualitySet;
+var
+  I: Integer;
+  V: TImageQuality;
+begin
+  Result := [];
+  if (Data = nil) or (Data.JSONType <> jtArray) then
+    Exit;
+  for I := 0 to TJSONArray(Data).Count - 1 do
+    for V := Low(TImageQuality) to High(TImageQuality) do
+      if ImageQualityNames[V] = TJSONArray(Data).Strings[I] then
+        Include(Result, V);
+end;
+
+function ImageQualitySetToJSON(const S: TImageQualitySet): TJSONData;
+var
+  V: TImageQuality;
+begin
+  Result := TJSONArray.Create;
+  for V := Low(TImageQuality) to High(TImageQuality) do
+    if V in S then
+      TJSONArray(Result).Add(ImageQualityNames[V]);
 end;
 
 const
@@ -7680,6 +7730,16 @@ end;
 procedure TForm.SetLayerCache(Value: TLayerCaching);
 begin
   SetProp('layer_cache', TJSONString.Create(LayerCachingNames[Value]));
+end;
+
+function TForm.GetImageQuality: TImageQuality;
+begin
+  Result := ImageQualityOf(GetProp('image_quality'));
+end;
+
+procedure TForm.SetImageQuality(Value: TImageQuality);
+begin
+  SetProp('image_quality', TJSONString.Create(ImageQualityNames[Value]));
 end;
 
 function TForm.GetFrameReuseKb: Int64;

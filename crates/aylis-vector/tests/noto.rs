@@ -61,7 +61,7 @@ fn all() -> Vec<(String, Animation)> {
 fn every_noto_animation_parses_and_draws_every_frame() {
     let list = all();
     if list.is_empty() {
-        eprintln!("sem resources/lottie (rode aylis-tool resources --lottie): teste pulado");
+        eprintln!("[aylis-skip] sem resources/lottie (rode aylis-tool resources --lottie): teste pulado");
         return;
     }
     assert_eq!(list.len(), 55);
@@ -85,6 +85,7 @@ fn every_noto_animation_parses_and_draws_every_frame() {
 }
 
 #[test]
+#[ignore = "só grava as imagens para conferir a olho: AYLIS_SHOTS=pasta e --ignored"]
 fn contact_sheet() {
     let Ok(dir) = std::env::var("AYLIS_SHOTS") else { return };
     let list = all();
@@ -109,6 +110,7 @@ fn contact_sheet() {
 /// `AYLIS_LOTTIE=fogo,morri AYLIS_AT=0.25,0.5`: as animações lado a lado, grandes (para
 /// comparar com o lottie-web).
 #[test]
+#[ignore = "só grava as imagens para conferir a olho: AYLIS_SHOTS=pasta e --ignored"]
 fn chosen_frames() {
     let (Ok(dir), Ok(names)) = (std::env::var("AYLIS_SHOTS"), std::env::var("AYLIS_LOTTIE")) else { return };
     let ats: Vec<f32> = std::env::var("AYLIS_AT").unwrap_or("0.5".into()).split(',').filter_map(|a| a.parse().ok()).collect();
@@ -134,6 +136,7 @@ fn chosen_frames() {
 /// O mesmo quadro no Direct2D (o padrão no Windows), com as máscaras fora da tela.
 #[cfg(windows)]
 #[test]
+#[ignore = "só grava as imagens para conferir a olho: AYLIS_SHOTS=pasta e --ignored"]
 fn contact_sheet_direct2d() {
     let Ok(dir) = std::env::var("AYLIS_SHOTS") else { return };
     let list = all();

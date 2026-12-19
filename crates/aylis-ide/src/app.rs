@@ -7,6 +7,7 @@ use aylis_core::platform::LocaleInfo;
 use aylis_core::{Align, ComponentId, EventArgs, PointF, Theme, Ui};
 
 use crate::actions;
+use aylis_project::ProjectKind;
 use crate::document::AlignOp;
 use crate::inspector;
 use crate::panels;
@@ -47,6 +48,8 @@ pub struct Ids {
     pub view_code: ComponentId,
     /// O Markdown à vista formatado (o "Design" de um `.md`; [`crate::mdview`]).
     pub md_view: ComponentId,
+    /// A aba fixa "Rotas da API" no centro, no lugar do designer (o projeto de API).
+    pub routes_host: ComponentId,
     /// O relógio da barra de status (só liga durante um trabalho).
     pub clock: ComponentId,
     pub doc_title: ComponentId,
@@ -296,6 +299,9 @@ pub fn build(state: Shared) -> Ide {
             }
         })
     };
+    // A tela das rotas, na aba fixa do projeto de API (montada na primeira vez que aparece).
+    let routes_host = ui.add(Layout::default(), center);
+    ui.control_mut(routes_host).unwrap().set_align(Align::Client).set_padding(16.0).set_visible(false);
 
     // Menu de contexto do designer (os itens chamam os mesmos comandos do menu Editar).
     let design_menu = ui.add(PopupMenu::default(), form);
@@ -323,6 +329,7 @@ pub fn build(state: Shared) -> Ide {
         view_design,
         view_code,
         md_view,
+        routes_host,
         clock: form,
         doc_title,
         tabs,
@@ -506,11 +513,12 @@ pub fn build(state: Shared) -> Ide {
     }
 
     let project_menu = ui.add(MenuItem::new("Projeto"), menu);
-    add_item(&mut ui, project_menu, "Novo form…", "Ctrl+N", Some(actions::new_form), &ids);
+    let mi_new_form = add_item(&mut ui, project_menu, "Novo form…", "Ctrl+N", Some(actions::new_form), &ids);
     // Os que só fazem sentido com um projeto aberto (o refresh desabilita sem projeto).
     let mut needs_project = vec![b_publish];
     needs_project.push(add_item(&mut ui, project_menu, "Novo DataModule…", "", Some(actions::new_data_module), &ids));
-    needs_project.push(add_item(&mut ui, project_menu, "Nova variante do form…", "", Some(actions::new_variant), &ids));
+    let mi_variant = add_item(&mut ui, project_menu, "Nova variante do form…", "", Some(actions::new_variant), &ids);
+    needs_project.push(mi_variant);
     needs_project.push(add_item(&mut ui, project_menu, "Adicionar form existente…", "", Some(|_, s, i| actions::add_existing_form(s, i)), &ids));
     needs_project.push(add_item(&mut ui, project_menu, "Remover form do projeto…", "", Some(|ui, s, i| {
         let form = s.borrow().doc.form_name();
@@ -540,13 +548,28 @@ pub fn build(state: Shared) -> Ide {
     }), &ids));
     // Os handlers que nenhum uso ou teste do app em execução disparou (4b).
     // As rotas da API (ApiRoute) de todos os DataModules, por módulo (pedido do autor em 15/12).
-    needs_project.push(add_item(&mut ui, project_menu, "Rotas da API…", "", Some(crate::apiview::open), &ids));
+    let mi_routes = add_item(&mut ui, project_menu, "Rotas da API…", "", Some(crate::apiview::open_screen), &ids);
+    needs_project.push(mi_routes);
     needs_project.push(add_item(&mut ui, project_menu, "APIs usadas…", "", Some(crate::clientview::open), &ids));
     needs_project.push(add_item(&mut ui, project_menu, "Cobertura de handlers…", "", Some(crate::coverage::open), &ids));
     separator(&mut ui, project_menu);
     // O que se escolhe enquanto desenha a tela (ícones e animações para os componentes).
-    needs_project.push(add_item(&mut ui, project_menu, "Ícones…", "Ctrl+Alt+I", Some(actions::project_icons), &ids));
-    add_item(&mut ui, project_menu, "Animações…", "", Some(actions::project_animations), &ids);
+    let mi_icons = add_item(&mut ui, project_menu, "Ícones…", "Ctrl+Alt+I", Some(actions::project_icons), &ids);
+    needs_project.push(mi_icons);
+    let mi_animations = add_item(&mut ui, project_menu, "Animações…", "", Some(actions::project_animations), &ids);
+    // O que só vale num tipo de projeto (pedido do autor em 18/12): a API no console e no
+    // serviço; o que desenha tela (o tema e a vista do form, as variantes, os ícones e as
+    // animações) no app e na biblioteca.
+    by_kind(vec![
+        (mi_routes, ProjectKind::serves_api),
+        (mi_new_form, ProjectKind::has_forms),
+        (b_form, ProjectKind::has_forms),
+        (mi_variant, ProjectKind::has_forms),
+        (mi_icons, ProjectKind::has_forms),
+        (mi_animations, ProjectKind::has_forms),
+        (theme_combo, ProjectKind::has_forms),
+        (view_combo, ProjectKind::has_forms),
+    ]);
     separator(&mut ui, project_menu);
     // O que é do projeto e muda pouco (geral, aparência, fontes, ícone do app, Android,
     // traduções, DataModules usados, confiança) fica junto, como as "Project Options".
@@ -1090,6 +1113,33 @@ pub fn defer_refresh(on: bool) -> bool {
     DEFERRED_REFRESH.with(|d| d.replace(on.then_some(false))).unwrap_or(false)
 }
 
+thread_local! {
+    /// Os itens que só valem num tipo de projeto, com a condição, e se estão escondidos por ela.
+    static BY_KIND: std::cell::RefCell<Vec<(ComponentId, fn(ProjectKind) -> bool, bool)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn by_kind(items: Vec<(ComponentId, fn(ProjectKind) -> bool)>) {
+    BY_KIND.with(|b| *b.borrow_mut() = items.into_iter().map(|(id, when)| (id, when, false)).collect());
+}
+
+/// Esconde o que não vale no tipo do projeto aberto e devolve o que voltou a valer (sem mexer no
+/// que a tela inicial escondeu: só volta o que foi escondido aqui).
+fn sync_kind(ui: &mut Ui, state: &Shared) {
+    let kind = state.borrow().kind();
+    BY_KIND.with(|b| {
+        for (id, when, hidden) in b.borrow_mut().iter_mut() {
+            let wanted = when(kind);
+            if !wanted && !*hidden {
+                let _ = ui.set_prop(*id, "visible", false);
+                *hidden = true;
+            } else if wanted && *hidden {
+                let _ = ui.set_prop(*id, "visible", true);
+                *hidden = false;
+            }
+        }
+    });
+}
+
 /// Refaz os painéis e atualiza textos e menus.
 pub fn refresh(ui: &mut Ui, state: &Shared, ids: &Ids) {
     if DEFERRED_REFRESH.with(|d| d.get().is_some()) {
@@ -1172,6 +1222,8 @@ pub fn refresh(ui: &mut Ui, state: &Shared, ids: &Ids) {
         let _ = ui.set_prop(ids.clock, "enabled", running);
     }
     crate::home::sync(ui, state, ids);
+    // Depois da tela inicial, que devolve o que escondeu ao abrir um projeto.
+    sync_kind(ui, state);
     let (title, status, events, locked, dark, caption, recent) = {
         let st = state.borrow();
         let where_ = match &st.project {

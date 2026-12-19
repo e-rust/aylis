@@ -134,6 +134,8 @@ mod input;
 mod cursor_images;
 mod system_events;
 mod keyboard_capture;
+/// Os atalhos globais (o `GlobalHotkey`).
+mod global_hotkey;
 mod storage;
 #[cfg(target_os = "android")]
 mod android_jni;
@@ -156,6 +158,12 @@ mod linux_push;
 /// Linux: manter acordado e compartilhar pelos portais (D-Bus).
 #[cfg(all(target_os = "linux", not(target_os = "android")))]
 mod linux_session;
+/// macOS: as janelas dos outros programas, o cursor, a sessão, os aparelhos e os monitores.
+#[cfg(target_os = "macos")]
+mod mac_system;
+/// Linux: o tratador de erros do X11, um só e encadeado ao do winit.
+#[cfg(all(target_os = "linux", not(target_os = "android")))]
+mod x_errors;
 #[cfg(windows)]
 mod windows_media;
 #[cfg(all(target_os = "linux", not(target_os = "android")))]
@@ -199,6 +207,12 @@ mod native;
 #[cfg(native_tray)]
 mod tray;
 mod desktop;
+/// O administrador: saber se é e reabrir pedindo (o UAC).
+#[cfg(not(any(web, mobile)))]
+mod elevation;
+/// O fim da sessão do Windows (o `on_session_ending` e o `on_session_end`).
+#[cfg(windows)]
+mod session_end;
 #[cfg(not(any(web, mobile)))]
 mod single_instance;
 #[cfg(not(any(web, mobile)))]
@@ -219,8 +233,21 @@ mod win32;
 // Um form em vários monitores (uma janela por monitor).
 mod span;
 mod services;
+mod regional;
+#[cfg(any(target_os = "android", test))]
+mod android_keys;
+pub use regional::system_formats;
 pub use storage::{app_cache_dir, app_data_dir};
-pub use services::{install_offscreen_service, install_text_service};
+
+/// O tema claro ou escuro do sistema agora, sem o `Ui`: para quem decide antes de criar a tela
+/// (a cor da tela de abertura, o tema do primeiro form) ou numa thread de trabalho. Com o app
+/// rodando, prefira o `ui.system_appearance()`, que acompanha as mudanças. Lê o sistema a cada
+/// chamada: o registro no Windows, o portal no Linux, o navegador na web. No macOS ainda não
+/// informa e devolve o claro.
+pub fn system_appearance() -> aylis_core::platform::Appearance {
+    system_events::appearance().unwrap_or_default()
+}
+pub use services::{install_offscreen_service, install_text_service, render_offscreen_rgba};
 use services::*;
 mod window_commands;
 mod window_input;
@@ -232,6 +259,8 @@ mod system_bars;
 mod drag_window;
 #[cfg(windows)]
 mod hand_cursors;
+#[cfg(windows)]
+mod win_system_windows;
 #[cfg(target_os = "windows")]
 mod textassist_win;
 #[cfg(target_os = "windows")]
@@ -728,6 +757,8 @@ fn run_on(
     let renderer = Painters::new()?;
     #[cfg(not(web))]
     install_services(&mut ui, &renderer, options.renderer);
+    // Daqui em diante a pintura vai para janelas: o desenho caro pode sair aos poucos.
+    ui.set_live_paint(true);
     // A área de trabalho (o mouse fora das janelas, a janela sob um ponto, a transparência, a
     // captura de um monitor) e os "Efeitos de transparência" de agora.
     #[cfg(not(any(web, mobile)))]
@@ -832,7 +863,7 @@ fn run_on(
         display_hz: std::cell::Cell::new(None),
         #[cfg(web)]
         floating: Default::default(),
-        monitors_checked: None,
+        monitor_check: Default::default(),
         #[cfg(not(any(web, mobile)))]
         placements: match &options_placements {
             Some(dir) => placements::Placements::at(Some(dir.join("placements.json"))),
@@ -1177,8 +1208,8 @@ struct App {
     /// Navegador: os forms por cima do principal como janelas dentro do canvas.
     #[cfg(web)]
     floating: web_windows::Floating,
-    /// Quando os monitores foram conferidos (a cada 2 s).
-    monitors_checked: Option<Instant>,
+    /// A trava de 2 s da conferência dos monitores e o despertar que ela deixa.
+    monitor_check: window_monitors::MonitorCheck,
     /// As posições guardadas dos forms com `remember_placement`.
     #[cfg(not(any(web, mobile)))]
     placements: placements::Placements,
@@ -1227,11 +1258,11 @@ impl App {
     }
 
     /// Quando o laço tem de acordar pelos timers (o `exact` um pouco antes, e termina esperando
-    /// ativo no `about_to_wait`).
+    /// ativo no `about_to_wait`) ou para a conferência dos monitores barrada pela trava.
     fn next_wake(&self) -> Option<Instant> {
         let wake = self.ui.next_wake().map(|at| self.started + Duration::from_secs_f64(at.max(0.0)));
         let exact = self.ui.exact_timer_due().map(|at| self.started + Duration::from_secs_f64(at.max(0.0)));
-        wake.into_iter().chain(exact.map(|at| at.checked_sub(aylis_core::timing::SPIN).unwrap_or(at))).min()
+        wake.into_iter().chain(exact.map(|at| at.checked_sub(aylis_core::timing::SPIN).unwrap_or(at))).chain(self.monitor_wake()).min()
     }
 
     fn window_of(&self, form: ComponentId) -> Option<&FormWindow> {
@@ -2279,6 +2310,19 @@ impl ApplicationHandler for App {
     /// à frente do mouse e do teclado, e com dezenas de vídeos ao vivo sempre havia um acorde
     /// novo na fila antes de a volta acabar (o soltar do mouse chegava segundos depois).
     fn user_event(&mut self, event_loop: &ActiveEventLoop, _event: ()) {
+        // O Windows pergunta pelo fim da sessão e espera a resposta (veja `session_end.rs`).
+        #[cfg(windows)]
+        if let Some(request) = session_end::take_request() {
+            let result = match request {
+                session_end::Request::Ending => self.ui.session_ending(),
+                session_end::Request::End => {
+                    self.ui.session_end();
+                    self.placements.flush();
+                    Ok(())
+                }
+            };
+            session_end::answer(result);
+        }
         if let Some(w) = self.wakes.as_mut() {
             w.count("waker (bomba)");
         }

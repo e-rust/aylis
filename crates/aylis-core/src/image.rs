@@ -63,6 +63,64 @@ pub fn decode_base64(text: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// Pixels RGBA (`width × height`, sem pré-multiplicar) num arquivo PNG, sem compressão (os
+/// blocos guardados do deflate): o núcleo não leva um compressor, e o uso é com imagens pequenas
+/// (o cursor do sistema, `Ui::system_cursor_image`). `None` se `rgba` não tem o tamanho.
+pub fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
+    let row = width as usize * 4;
+    if width == 0 || height == 0 || rgba.len() != row * height as usize {
+        return None;
+    }
+    fn crc32(parts: &[&[u8]]) -> u32 {
+        let mut crc = !0u32;
+        for byte in parts.iter().flat_map(|p| p.iter()) {
+            crc ^= u32::from(*byte);
+            for _ in 0..8 {
+                crc = if crc & 1 != 0 { 0xEDB8_8320 ^ (crc >> 1) } else { crc >> 1 };
+            }
+        }
+        !crc
+    }
+    fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        out.extend_from_slice(kind);
+        out.extend_from_slice(data);
+        out.extend_from_slice(&crc32(&[kind, data]).to_be_bytes());
+    }
+    // As linhas com o filtro 0 (nenhum) na frente de cada uma.
+    let mut raw = Vec::with_capacity((row + 1) * height as usize);
+    for line in rgba.chunks_exact(row) {
+        raw.push(0);
+        raw.extend_from_slice(line);
+    }
+    // O zlib com blocos guardados (até 65.535 bytes cada) e o Adler-32 no fim.
+    let mut zlib = vec![0x78, 0x01];
+    let blocks: Vec<&[u8]> = raw.chunks(65_535).collect();
+    for (i, block) in blocks.iter().enumerate() {
+        zlib.push(u8::from(i + 1 == blocks.len()));
+        let len = block.len() as u16;
+        zlib.extend_from_slice(&len.to_le_bytes());
+        zlib.extend_from_slice(&(!len).to_le_bytes());
+        zlib.extend_from_slice(block);
+    }
+    let (mut a, mut b) = (1u32, 0u32);
+    for byte in &raw {
+        a = (a + u32::from(*byte)) % 65_521;
+        b = (b + a) % 65_521;
+    }
+    zlib.extend_from_slice(&((b << 16) | a).to_be_bytes());
+    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut header = Vec::with_capacity(13);
+    header.extend_from_slice(&width.to_be_bytes());
+    header.extend_from_slice(&height.to_be_bytes());
+    // 8 bits por canal, RGBA (6), deflate, filtro padrão, sem entrelaçar.
+    header.extend_from_slice(&[8, 6, 0, 0, 0]);
+    chunk(&mut out, b"IHDR", &header);
+    chunk(&mut out, b"IDAT", &zlib);
+    chunk(&mut out, b"IEND", &[]);
+    Some(out)
+}
+
 /// A cor dominante de pixels RGBA (`width × height`, sem pré-multiplicar): a mais comum, numa
 /// amostra de até ~4 mil pixels agrupados em caixas de cor, sem os quase transparentes, os quase
 /// pretos e os quase brancos (o fundo de uma capa, o degradê que segue a foto). Só com esses, a
@@ -148,6 +206,8 @@ struct ImageData {
     source: ImageSource,
     /// Para onde os pixels voltam quando a imagem morre ([`Image::bgra_in`]).
     pool: Option<PixelPool>,
+    /// Um quadro de um fluxo (vídeo, câmera), trocado a cada entrega ([`Image::as_frame`]).
+    frame: bool,
 }
 
 impl Drop for ImageData {
@@ -306,12 +366,30 @@ impl Image {
     }
 
     fn with_pool(source: ImageSource, pool: Option<PixelPool>) -> Self {
-        Self(Arc::new(ImageData { id: NEXT_ID.fetch_add(1, Ordering::Relaxed), source, pool }))
+        Self(Arc::new(ImageData { id: NEXT_ID.fetch_add(1, Ordering::Relaxed), source, pool, frame: false }))
     }
 
     /// Identificador único (cada imagem criada tem um novo): a chave do cache do canvas.
     pub fn id(&self) -> u64 {
         self.0.id
+    }
+
+    /// Marca a imagem como um quadro de um fluxo (vídeo, câmera, captura), que a próxima
+    /// entrega substitui. O renderizador desenha o quadro reduzido pelo filtro linear: a
+    /// redução de alta qualidade (os mipmaps do Skia, o cúbico do Direct2D) se paga numa imagem
+    /// que volta a ser desenhada, não numa que dura um quadro (81 câmeras numa grade caíam de 17
+    /// para 10 quadros por segundo). Vale na imagem recém-criada; numa já compartilhada, nada
+    /// muda. As imagens tiradas de um [`PixelPool`] já contam como quadro.
+    pub fn as_frame(mut self) -> Self {
+        if let Some(data) = Arc::get_mut(&mut self.0) {
+            data.frame = true;
+        }
+        self
+    }
+
+    /// Um quadro de um fluxo (veja [`Image::as_frame`]).
+    pub fn is_frame(&self) -> bool {
+        self.0.frame || self.0.pool.is_some()
     }
 
     /// Uma referência que não segura a imagem: o cache do canvas guarda isto ao lado do que

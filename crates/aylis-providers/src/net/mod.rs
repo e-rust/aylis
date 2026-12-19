@@ -28,13 +28,16 @@ pub mod api_client;
 pub mod events;
 #[cfg(all(feature = "http", not(target_arch = "wasm32")))]
 mod native_http;
+#[cfg(all(feature = "http", not(target_arch = "wasm32")))]
+mod proxy;
 #[cfg(all(feature = "websocket", not(target_arch = "wasm32")))]
 mod native_ws;
 #[cfg(all(any(feature = "http", feature = "websocket"), target_arch = "wasm32"))]
 mod web;
 
 use aylis_core::prop::PropKind;
-use aylis_core::providers::{HttpProvider, HttpRequest, HttpResponse, Provided, WebSocketConnection, WebSocketEvent, WebSocketProvider, WebSocketRequest};
+pub use aylis_core::providers::HttpProxy;
+use aylis_core::providers::{HttpOnProgress, HttpProvider, HttpRequest, HttpResponse, Provided, WebSocketConnection, WebSocketEvent, WebSocketProvider, WebSocketRequest};
 use aylis_core::tasks::CallbackFuture;
 use aylis_core::{Component, ComponentId, EventArgs, EventCtx, EventValue, MethodInfo, PropValue, RecordInfo, Ui, properties};
 use serde::{Deserialize, Serialize};
@@ -109,6 +112,29 @@ impl HttpResult {
     /// O corpo lido como JSON (`Value::Null` se não for).
     pub fn json(&self) -> Value {
         serde_json::from_str(&self.body).unwrap_or(Value::Null)
+    }
+}
+
+/// O progresso da resposta de um pedido do [`HttpClient`] (o `on_progress`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HttpProgress {
+    /// O número que o `request` devolveu.
+    pub request: i64,
+    /// Os bytes do corpo que já chegaram.
+    pub received: i64,
+    /// O tamanho do corpo (0: o servidor não mandou, ou mandou comprimido). No último aviso,
+    /// igual ao `received`.
+    pub total: i64,
+}
+
+/// O registro do [`HttpProgress`] no acesso tipado.
+pub const HTTP_PROGRESS: RecordInfo = RecordInfo { name: "HttpProgress", fields: &[("request", PropKind::Int), ("received", PropKind::Int), ("total", PropKind::Int)] };
+
+impl EventValue for HttpProgress {
+    const ARG: aylis_core::EventArg = aylis_core::EventArg::Value(PropKind::Record(&HTTP_PROGRESS));
+    fn from_args(args: &EventArgs) -> Option<Self> {
+        from_event(args)
     }
 }
 
@@ -259,6 +285,19 @@ pub fn send(request: HttpRequest, done: aylis_core::providers::HttpDone) {
     default_send(request, done);
 }
 
+/// Um pedido pelo provedor padrão do Aylis (o `ureq`), na thread de quem chama, que fica parada
+/// até a resposta: para uma thread de trabalho, sem o `Ui`. Valem as opções do pedido (o prazo, o
+/// tamanho máximo, os redirecionamentos, o proxy, o `save_to` e o `on_progress`); para as de um
+/// [`HttpClient`], monte o pedido com o [`HttpClient::prepare`] na tela e leve o pronto para a
+/// thread. **Nunca na thread da tela**: ela congela até a resposta (até o `timeout_ms`); lá, use o
+/// `request` do componente, o [`HttpClient::fetch`] ou o [`http`]. Só o Rust, e fora do navegador
+/// (lá não existe: a página não pode parar).
+#[cfg(all(feature = "http", not(target_arch = "wasm32")))]
+pub fn http_blocking(request: HttpRequest) -> Result<HttpResponse, String> {
+    request.check_url(&request.url).and_then(|()| check_headers(&request.headers))?;
+    native_http::blocking(request)
+}
+
 /// Um pedido pelo provedor padrão, sem componente: `let r = aylis_providers::net::http(req).await?`
 /// (dentro de um `ui.spawn_local`). A resposta volta para a tela pelo `Future`.
 pub fn http(request: HttpRequest) -> CallbackFuture<Result<HttpResponse, String>> {
@@ -354,6 +393,19 @@ fn default_connect(request: WebSocketRequest, mut events: aylis_core::providers:
 ///
 /// Quem sai da tela com um pedido no meio: ligue o `cancel_on_close` para a resposta não chegar
 /// a um form fechado.
+///
+/// O `proxy` diz por onde os pedidos saem ([`HttpProxy`]): `system` (o padrão: no Windows, o
+/// proxy das opções de internet, com as exceções; no Linux e no macOS, o `HTTPS_PROXY`/
+/// `HTTP_PROXY`/`NO_PROXY`; o arquivo PAC fica de fora), `none` (direto) ou `custom` (o do
+/// `proxy_url`). No navegador não muda nada: quem decide é ele.
+///
+/// O `on_progress` mostra a resposta chegando (uma barra de progresso no `download`): um
+/// [`HttpProgress`] com os bytes recebidos e o total (0 quando o servidor não manda o tamanho),
+/// juntado (no máximo ~10 por segundo por pedido) e sempre um no fim, com recebidos = total,
+/// antes do `on_response`. No navegador, o pedido comum avisa enquanto chega; o `download` (que o
+/// navegador grava) avisa só no fim. Um provedor ligado (`provider`) que não sabe avisar não avisa.
+///
+/// Fora da tela (numa thread de trabalho, sem o `Ui`), no Rust: [`http_blocking`].
 pub struct HttpClient {
     /// O começo dos endereços relativos (`https://api.exemplo.com/v1`).
     pub base_url: String,
@@ -370,6 +422,11 @@ pub struct HttpClient {
     /// Ao fechar o form, esquece os pedidos que esperam resposta (nem o `on_response` nem o
     /// `on_error` chegam). Desligado, eles chegam com o form fechado. Não vale para o `fetch`.
     pub cancel_on_close: bool,
+    /// Por onde os pedidos saem (o proxy do sistema, direto ou o do `proxy_url`).
+    pub proxy: HttpProxy,
+    /// O endereço do proxy do `proxy: custom` (`http://10.0.0.1:3128`; com `usuário:senha@` se ele
+    /// pedir).
+    pub proxy_url: String,
     /// O provedor (vazio: o do Aylis).
     pub provider: Option<ComponentId>,
     next: i64,
@@ -378,7 +435,7 @@ pub struct HttpClient {
 
 impl Default for HttpClient {
     fn default() -> Self {
-        Self { base_url: String::new(), headers: String::new(), request_timeout: 30_000, max_response_size: 16 * 1024 * 1024, max_redirects: 5, allow_http: false, cancel_on_close: false, provider: None, next: 0, pending: Vec::new() }
+        Self { base_url: String::new(), headers: String::new(), request_timeout: 30_000, max_response_size: 16 * 1024 * 1024, max_redirects: 5, allow_http: false, cancel_on_close: false, proxy: HttpProxy::System, proxy_url: String::new(), provider: None, next: 0, pending: Vec::new() }
     }
 }
 
@@ -406,6 +463,8 @@ impl HttpClient {
         request.max_response_bytes = u64::from(self.max_response_size);
         request.max_redirects = self.max_redirects;
         request.allow_http = self.allow_http;
+        request.proxy = self.proxy;
+        request.proxy_url = self.proxy_url.trim().to_string();
         request
     }
 
@@ -433,11 +492,12 @@ impl HttpClient {
         client.next += 1;
         let number = client.next;
         client.pending.push(number);
-        let request = client.prepare(request);
+        let mut request = client.prepare(request);
         let provider = client.provider;
         let (method, url) = (request.method.clone(), request.url.clone());
         let poster = ui.poster();
         let started = ui.time();
+        attach_progress(ui, id, number, &mut request);
         send_with(
             ui,
             provider,
@@ -500,6 +560,27 @@ fn send_with(ui: &Ui, provider: Option<ComponentId>, request: HttpRequest, done:
     }
 }
 
+/// Liga o `on_progress` do pedido `number`, se alguém ouve o evento.
+fn attach_progress(ui: &Ui, id: ComponentId, number: i64, request: &mut HttpRequest) {
+    if !ui.listens(id, "on_progress") {
+        return;
+    }
+    let poster = ui.poster();
+    request.on_progress = Some(HttpOnProgress::new(move |received, total| {
+        poster.post_to(id, move |ui| progress(ui, id, number, received, total));
+    }));
+}
+
+/// Um aviso de progresso chegou (na thread da tela): o evento, se o pedido ainda espera.
+fn progress(ui: &mut Ui, id: ComponentId, number: i64, received: u64, total: u64) {
+    if !ui.get::<HttpClient>(id).is_some_and(|c| c.pending.contains(&number)) {
+        return;
+    }
+    let to_i64 = |v: u64| i64::try_from(v).unwrap_or(i64::MAX);
+    let event = HttpProgress { request: number, received: to_i64(received), total: to_i64(total) };
+    ui.fire(id, "on_progress", &EventArgs::Text(to_json(&event)));
+}
+
 /// A resposta chegou (na thread da tela): o evento, se o pedido não foi cancelado.
 fn finish(ui: &mut Ui, id: ComponentId, number: i64, method: String, url: String, started: f64, result: Result<HttpResponse, String>) {
     let Some(client) = ui.get_mut::<HttpClient>(id) else { return };
@@ -541,8 +622,10 @@ impl Component for HttpClient {
         max_redirects: u32 => "Behavior",
         allow_http: bool => "Behavior",
         cancel_on_close: bool => "Behavior",
+        proxy: HttpProxy => "Behavior",
+        proxy_url: String => "Behavior",
         provider: Option<ComponentId> => "Behavior";
-        events: on_response: HttpResult, on_error: HttpResult;
+        events: on_response: HttpResult, on_error: HttpResult, on_progress: HttpProgress;
         computed: busy: bool => busy / set_busy
     }
 
@@ -624,9 +707,10 @@ impl HttpClient {
         self.next += 1;
         let number = self.next;
         self.pending.push(number);
-        let request = self.prepare(request);
+        let mut request = self.prepare(request);
         let (method, url) = (request.method.clone(), request.url.clone());
         let (id, poster, started) = (ctx.id, ctx.ui.poster(), ctx.ui.time());
+        attach_progress(ctx.ui, id, number, &mut request);
         send_with(
             ctx.ui,
             self.provider,

@@ -14,7 +14,7 @@
           {
             "class": "ApiRoute",
             "name": "rotEntrar",
-            "method": "post",
+            "methods": ["post"],
             "path": "/entrar",
             "access": "public",
             "handler": "entrar",
@@ -61,7 +61,7 @@
           {
             "class": "ApiRoute",
             "name": "rotTrocarSenha",
-            "method": "put",
+            "methods": ["put"],
             "path": "/senha",
             "handler": "trocar_senha",
             "summary": "Troca a senha de quem chama",

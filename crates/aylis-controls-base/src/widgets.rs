@@ -567,6 +567,9 @@ pub struct Avatar {
     pub presence: Presence,
     /// Quantas iniciais sem foto: `two` (a do primeiro e a do último nome) ou `one`.
     pub initials: AvatarInitials,
+    /// `fast`: a foto reduzida sai pelo filtro linear, mais barato e serrilhado na redução
+    /// forte; `auto` (o padrão) segue o `image_quality` do form.
+    pub image_quality: aylis_core::ImageQuality,
     picture: Option<Image>,
     loaded: RefCell<Option<(String, Option<Image>)>>,
 }
@@ -581,6 +584,7 @@ impl Default for Avatar {
             image: String::new(),
             presence: Presence::None,
             initials: AvatarInitials::Two,
+            image_quality: aylis_core::ImageQuality::Auto,
             picture: None,
             loaded: RefCell::new(None),
         }
@@ -665,6 +669,7 @@ impl Component for Avatar {
             PropInfo::new("image", PropKind::String, "Appearance").rust_type("String"),
             PropInfo::new("presence", PropKind::Enum(Presence::NAMES), "Appearance").rust_type("Presence"),
             PropInfo::new("initials", PropKind::Enum(AvatarInitials::NAMES), "Appearance").rust_type("AvatarInitials"),
+            PropInfo::new("image_quality", PropKind::Enum(<aylis_core::ImageQuality as aylis_core::prop::PropEnum>::NAMES), "Appearance").rust_type("ImageQuality"),
             PropInfo::new("has_picture", PropKind::Bool, "Runtime").read_only().runtime().rust_type("bool"),
         ];
         PROPS
@@ -676,6 +681,7 @@ impl Component for Avatar {
             "image" => self.image.clone().into(),
             "presence" => PropValue::enum_value(self.presence),
             "initials" => PropValue::enum_value(self.initials),
+            "image_quality" => PropValue::enum_value(self.image_quality),
             "has_picture" => self.has_picture().into(),
             _ => return None,
         })
@@ -688,6 +694,7 @@ impl Component for Avatar {
             "image" => self.image = String::from_value(value)?,
             "presence" => self.presence = Presence::from_value(value)?,
             "initials" => self.initials = AvatarInitials::from_value(value)?,
+            "image_quality" => self.image_quality = aylis_core::ImageQuality::from_value(value)?,
             "has_picture" => return Err(aylis_core::Error::ReadOnly(name.into())),
             _ => return Err(aylis_core::Error::UnknownProperty(name.into())),
         }
@@ -714,7 +721,7 @@ impl Component for Avatar {
                     // Cobre o quadrado cortando o excesso (como `cover`).
                     let s = size.width.min(size.height);
                     let src = RectF::new((size.width - s) / 2.0, (size.height - s) / 2.0, s, s);
-                    canvas.draw_image(&image, src, r, 1.0);
+                    aylis_core::canvas::draw_image_with(canvas, self.image_quality, &image, src, r, 1.0);
                 }
                 canvas.restore();
             }
@@ -1760,6 +1767,7 @@ pub fn hotkey_text(event: &KeyEvent) -> Option<String> {
         Key::Backspace => "Backspace".into(),
         Key::Delete => "Delete".into(),
         Key::ContextMenu => "Menu".into(),
+        Key::PrintScreen => "PrtSc".into(),
         Key::Shift | Key::Control | Key::Alt | Key::Meta | Key::Unknown => return None,
     };
     let m = event.modifiers;

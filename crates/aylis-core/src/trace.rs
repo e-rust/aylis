@@ -204,6 +204,18 @@ impl Canvas for TraceCanvas<'_> {
             c.end_mask();
         }
     }
+    fn caches_glyphs(&self) -> bool {
+        self.inner.as_ref().is_some_and(|c| c.caches_glyphs())
+    }
+    fn set_image_quality(&mut self, quality: crate::ImageQuality) {
+        self.note(26, quality);
+        if let Some(c) = self.inner.as_mut() {
+            c.set_image_quality(quality);
+        }
+    }
+    fn image_quality(&self) -> crate::ImageQuality {
+        self.inner.as_ref().map_or(crate::ImageQuality::Auto, |c| c.image_quality())
+    }
     fn begin_cached(&mut self, key: u64, rect: RectF) -> bool {
         self.note(21, (key, rect));
         let hit = self.inner.as_mut().is_some_and(|c| c.begin_cached(key, rect));

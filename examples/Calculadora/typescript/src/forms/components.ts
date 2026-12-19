@@ -153,6 +153,9 @@ export type HighlightMode = "phrase" | "words";
 export type IconPosition = "left" | "right" | "top";
 
 /** Os valores de um enum do acesso tipado. */
+export type ImageQuality = "auto" | "fast";
+
+/** Os valores de um enum do acesso tipado. */
 export type KeepAwake = "off" | "system" | "display";
 
 /** Os valores de um enum do acesso tipado. */
@@ -1265,6 +1268,12 @@ export class Form extends AylisForm {
     }
     set layerCache(value: LayerCaching) {
         this.setProp("layer_cache", value);
+    }
+    get imageQuality(): Promise<ImageQuality> {
+        return this.getProp("image_quality") as Promise<any>;
+    }
+    set imageQuality(value: ImageQuality) {
+        this.setProp("image_quality", value);
     }
     get frameReuseKb(): Promise<number> {
         return this.getProp("frame_reuse_kb") as Promise<any>;

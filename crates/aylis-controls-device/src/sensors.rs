@@ -1354,17 +1354,33 @@ impl aylis_core::Timed for Gamepad {
 /// cursor sobre o controle ou o form vira a imagem: os pixels RGBA em base64, em pixels de tela,
 /// e o ponto de clique) e `clear_cursor_image(component)` (volta o `cursor` dele). Em Rust,
 /// `ui.lock_keys()`, `ui.set_cursor_image(..)` e `ui.clear_cursor_image(..)`.
+/// `modifier_keys()` dá o Ctrl, o Shift, o Alt e o Windows/Command (`meta`) apertados agora no
+/// sistema, também com outro programa em primeiro plano (Windows, X11 e macOS; no Wayland, no
+/// celular e na web, os da última tecla ou do último movimento do mouse que o app recebeu).
+/// `system_cursor_image(shape, size)` dá a imagem do cursor do sistema de uma forma (o PNG em
+/// base64, o tamanho e o ponto de clique; só o Windows, nos outros a largura 0).
+///
+/// Os outros programas: `foreground_fullscreen()` (o programa em primeiro plano está em tela
+/// cheia, um jogo ou uma apresentação: o app de sobreposição não aparece por cima; só o
+/// Windows, nos outros `false`), `system_windows()` (as janelas de topo deles à vista: id,
+/// título, executável, retângulo, monitor e minimizada) e `capture_system_window(id, max_width)`
+/// (a imagem de uma, para a miniatura, no mesmo `on_capture` do `capture_monitor`, com
+/// `"window"` no lugar de `"monitor"`). Os dois últimos só com o `allow_screen_capture` do
+/// projeto (desligado, o erro) e só no Windows; no Linux, no macOS (a conferir), no celular e na
+/// web, a lista vazia e o erro na captura.
+///
+/// As escalas: `system_scale()` é a do sistema (no Windows, a do login, o DPI do sistema / 96;
+/// nos outros, a do monitor principal), para o que não está numa janela (um tamanho guardado
+/// para qualquer monitor, a imagem do cursor); a `scale` de `monitor(i)` é a daquele monitor (o
+/// que vai aparecer nele: uma captura, uma janela que vai abrir lá); e a da janela do form é a
+/// que ela usa para desenhar agora (segue o monitor em que ela está).
 ///
 /// A sessão do usuário: `session_locked()` (bloqueada: Win+L, a proteção de tela com senha) e
 /// `session_connected()` (`false` com a sessão remota desconectada ou deixada de lado pela troca
 /// de usuário), e o `on_session_change` quando um dos dois muda. Só o Windows informa; nos
 /// outros sistemas, desbloqueada, conectada e sem o evento.
 #[derive(Default)]
-pub struct Screen {
-    version: Option<u64>,
-    transparency: Option<u64>,
-    session: Option<u64>,
-}
+pub struct Screen {}
 
 // Sem propriedades, só os métodos: o `get_prop` gerado não tem casos.
 #[allow(unreachable_code)]
@@ -1395,6 +1411,14 @@ impl Component for Screen {
             MethodInfo::new("session_connected", &[], Some(PropKind::Bool)),
             MethodInfo::new("capture_monitor", &[PropKind::Int, PropKind::Int], None).params(&["index", "max_width"]),
             MethodInfo::new("lock_keys", &[], Some(PropKind::Record(&aylis_core::system_keys::LOCK_KEYS_RECORD))),
+            MethodInfo::new("modifier_keys", &[], Some(PropKind::Record(&aylis_core::system_windows::MODIFIER_KEYS_RECORD))),
+            MethodInfo::new("foreground_fullscreen", &[], Some(PropKind::Bool)),
+            MethodInfo::new("system_windows", &[], Some(PropKind::RecordList(&aylis_core::system_windows::SYSTEM_WINDOW_RECORD))),
+            MethodInfo::new("capture_system_window", &[PropKind::Int, PropKind::Int], None).params(&["id", "max_width"]),
+            MethodInfo::new("system_cursor_image", &[PropKind::Enum(<aylis_core::CursorShape as aylis_core::PropEnum>::NAMES), PropKind::Int], Some(PropKind::Record(&aylis_core::system_windows::SYSTEM_CURSOR_IMAGE_RECORD)))
+                .params(&["shape", "size"])
+                .types(&["CursorShape", ""], ""),
+            MethodInfo::new("system_scale", &[], Some(PropKind::Float)),
             MethodInfo::new("set_cursor_image", &[PropKind::Component, PropKind::String, PropKind::Int, PropKind::Int, PropKind::Int, PropKind::Int], None)
                 .params(&["component", "rgba", "width", "height", "hot_x", "hot_y"]),
             MethodInfo::new("clear_cursor_image", &[PropKind::Component], None).params(&["component"]),
@@ -1441,6 +1465,35 @@ impl Component for Screen {
                 PropValue::Null
             }
             "lock_keys" => PropValue::String(ctx.ui.lock_keys().to_json()),
+            "modifier_keys" => PropValue::String(aylis_core::system_windows::modifier_keys_json(&ctx.ui.modifier_keys())),
+            "foreground_fullscreen" => PropValue::Bool(ctx.ui.foreground_fullscreen()),
+            // Só com o `allow_screen_capture` (desligado, o erro).
+            "system_windows" => {
+                let windows = ctx.ui.system_windows()?;
+                PropValue::String(format!("[{}]", windows.iter().map(|w| w.to_json(ctx.ui.system_window_monitor(w))).collect::<Vec<_>>().join(",")))
+            }
+            // A resposta no `on_capture`, como a do `capture_monitor`: `{"window", "width",
+            // "height", "rgba"}` ou `{"window", "error"}`.
+            "capture_system_window" => {
+                let window = args.first().and_then(|v| v.to_i64().ok()).filter(|i| *i > 0).ok_or("capture_system_window pede o id da janela (de system_windows)")? as u64;
+                let max_width = args.get(1).and_then(|v| v.to_i64().ok()).unwrap_or(0).clamp(0, u32::MAX as i64) as u32;
+                let id = ctx.id;
+                ctx.ui.capture_system_window(window, max_width, move |ui, result| {
+                    let json = match result.and_then(|image| capture_json(&image)) {
+                        Ok(json) => format!("{{\"window\":{window},{json}}}"),
+                        Err(e) => format!("{{\"window\":{window},\"error\":{}}}", aylis_core::platform::json_quote(&e)),
+                    };
+                    ui.fire(id, "on_capture", &EventArgs::Text(json));
+                });
+                PropValue::Null
+            }
+            "system_cursor_image" => {
+                let name = args.first().and_then(|v| v.to_str().ok()).unwrap_or("default");
+                let shape = <aylis_core::CursorShape as aylis_core::PropEnum>::from_name(name).ok_or_else(|| format!("cursor '{name}' não existe ({})", <aylis_core::CursorShape as aylis_core::PropEnum>::NAMES.join(", ")))?;
+                let size = args.get(1).and_then(|v| v.to_i64().ok()).unwrap_or(0).clamp(0, 256) as u32;
+                PropValue::String(ctx.ui.system_cursor_image(shape, size).to_json())
+            }
+            "system_scale" => PropValue::Float(ctx.ui.system_scale()),
             // O cursor de imagem: o componente (o caminho, o nome ou o id), os pixels RGBA em
             // base64, o tamanho e o ponto de clique.
             "set_cursor_image" => {
@@ -1486,30 +1539,27 @@ impl Component for Screen {
     }
 }
 
+// Sem timer: a plataforma informa as mudanças (no Windows, as mensagens do sistema; os monitores
+// também pela conferência dela, de 2 em 2 s, onde o sistema não avisa) e o `Ui` chama o
+// `system_changed`. Antes era um timer de 1 s, que acordava o app parado.
 impl aylis_core::Timed for Screen {
-    fn timer_interval(&self) -> Option<f64> {
-        Some(1.0)
+    fn watches_system(&self) -> bool {
+        true
     }
 
-    fn timer(&mut self, ctx: &mut EventCtx<'_>) {
-        let now = ctx.ui.monitors_version();
-        if self.version.is_some_and(|v| v != now) {
+    fn system_changed(&mut self, ctx: &mut EventCtx<'_>, changes: aylis_core::SystemChanges) {
+        if changes.monitors {
             ctx.fire("on_change", EventArgs::None);
         }
-        self.version = Some(now);
-        let now = ctx.ui.system_transparency_version();
-        if self.transparency.is_some_and(|v| v != now) {
+        if changes.transparency {
             let on = ctx.ui.system_transparency();
             ctx.fire("on_transparency_change", EventArgs::Value(PropValue::Bool(on)));
         }
-        self.transparency = Some(now);
         // A sessão bloqueou, desbloqueou, conectou ou desconectou: o app lê o estado novo no
         // `session_locked()` e no `session_connected()`.
-        let now = ctx.ui.system_session_version();
-        if self.session.is_some_and(|v| v != now) {
+        if changes.session {
             ctx.fire("on_session_change", EventArgs::None);
         }
-        self.session = Some(now);
     }
 }
 

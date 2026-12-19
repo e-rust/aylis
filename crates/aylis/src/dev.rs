@@ -406,6 +406,13 @@ thread_local! {
     static PENDING: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
+/// Uma linha do `stderr_line!` (um aviso do Aylis) na saída da IDE: no navegador não há stderr
+/// que a IDE leia, como no desktop. Vai como as linhas do rastro.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn send_line(line: &str) {
+    push(json!({ "trace": line }).to_string());
+}
+
 /// Uma mensagem que vai à IDE sem pedido; antes de o canal abrir, espera.
 #[cfg(target_arch = "wasm32")]
 fn push(text: String) {

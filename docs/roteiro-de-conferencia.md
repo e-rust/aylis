@@ -3379,3 +3379,200 @@ O que precisa de Mac, celular ou outro hardware está em
      *Esperado:* `cargo run -p aylis-platform-winit --features webview --example webview_devtools`
      escreve as respostas e os eventos no console.
 
+408. **A IDE conforme o tipo do projeto, e as rotas numa aba fixa** (18/12; pedido do autor). O guia:
+     "A tela Rotas da API", em docs/api.md.
+     - No console e no serviço, a paleta só tem os não visuais, sem as abas de plataforma, com a API
+       e o banco à frente; somem o "+ Form", o Novo form, as variantes, os ícones, as animações e o
+       tema e a vista do form (o Ctrl+N cria um DataModule).
+     - No app e na biblioteca, nada da API: nem o Projeto → Rotas da API…, nem as classes da API e do
+       banco na paleta.
+     - O projeto de API (console ou serviço com um `ApiServer`) abre na aba fixa **Rotas da API**, a
+       primeira, sem o ×; o menu leva a ela. Os cinco botões "+" viraram um só, **+ Novo**, com o menu
+       (Rota, Módulo, Tabela, Tarefa e Site), e a tela cabe em duas linhas de botões.
+     - No framework: a aba fixa do `TabStrip` (`pinned` em cada aba), que nenhum fechar fecha.
+     - Testes: `aylis-ide` (`apiview`: `the_api_project_lives_in_the_pinned_routes_tab`,
+       `an_app_project_shows_nothing_of_the_api`; as imagens `rotas-api` e `rotas-api-aba`),
+       `aylis-project` (`project_kinds`) e `aylis-controls` (`tab_strip_list_menu`).
+     *Esperado:* abra o `examples/Anexos`: a IDE abre nas rotas, e a paleta só tem os não visuais;
+     clique no `dmPrincipal` e volte; a aba das rotas não fecha (nem pelo botão do meio). Abra um app
+     (a Calculadora): sem a aba, sem o item no menu e sem `ApiServer` na paleta.
+
+409. **O "→" do handler nos cadastros da API** (18/12; pedido do autor). O guia: "A tela Rotas da
+     API", em docs/api.md.
+     - No cadastro da rota, da tabela e da tarefa, o **→** ao lado do handler, como no inspetor de
+       objetos: confere e grava o cadastro, gera a função que faltar e abre o fonte nela, saindo das
+       rotas. Sem handler, é recusado ("informe o handler") e o cadastro fica aberto; o OK seguinte
+       só grava.
+     - O "Código" da tela e o "→" usam o mesmo caminho.
+     - Teste: `aylis-ide` (`apiview`: `the_arrow_beside_the_handler_opens_its_source`).
+     *Esperado:* no `examples/Anexos`, Rotas da API → Editar… numa rota → **→**: o editor abre no
+     DataModule, na função dela; numa rota nova, a função nasce e o editor abre nela.
+
+410. **O desenho: a imagem reduzida, o `EmojiPicker`, o contorno do texto, o ícone da `TitleBar` e o `AvatarGroup`** (18/12; pedido de suporte).
+     - A imagem reduzida a menos da metade sai em alta qualidade no Direct2D (cúbico) e no Skia (mipmaps); o navegador já fazia.
+     - O quadro de vídeo (`Image::as_frame`, que o `Frame` do `aylis-media` põe; e as imagens de um `PixelPool`) fica no linear: montar os mipmaps de cada quadro levava a grade de 81 câmeras do `busy_windows` de 17,3 para 10 pinturas por segundo (e o timer de 50 ms de 76 para 250 ms). Com a exceção, 15,7 a 17,7 e 78 a 96 ms.
+     - O `EmojiPicker` guarda cada emoji desenhado e desenha os novos aos poucos (até 8 ms por quadro).
+     - Medições, a mesma cena antes (o linear, pelas imagens marcadas como quadro) e depois, no Direct2D e no Skia (na CPU e na placa), e o `EmojiPicker` antes e depois do guardado: `medicoes/reducao_de_imagem.json` e `medicoes/emoji_picker.json` (release, 19/12: 400 miniaturas de 256 → 40 px, antes → depois: Direct2D na placa 115,8 → 122,8 ms, na CPU 71,5 → 163,1 ms; Skia na CPU 13,9 → 34,5 ms, na placa 38,5 → 56,3 ms. O `EmojiPicker`, depois de carregada a fonte de emoji: primeiro quadro no Direct2D 348 → 13 ms, com tudo guardado 38 → 0,38 ms; no Skia ~1 ms nos dois. A primeira pintura de emojis do processo: Direct2D 31 ms, Skia ~1,4 s).
+     - O 1,4 s do Skia (19/12) era a consulta das fontes dos ~1.900 emojis (`has_glyphs` montava um parágrafo por emoji: 1,16 s num processo novo), não o desenho. Agora o Skia procura cada caractere na fonte pedida e nas de reserva (135 ms; a mesma resposta do parágrafo no catálogo inteiro, no Windows e no macOS; a LastResort do macOS, que tem um quadrado para qualquer caractere, não conta), e a consulta e os emojis ainda não desenhados dividem o limite de 8 ms por quadro, nos dois renderizadores. A primeira abertura do seletor no processo: Skia 1353 → 14,6 ms, Direct2D 31 → 15 ms; a grade inteira aparece em ~20 quadros. Testes: `aylis-controls` (`emoji_picker_features`: `the_fast_glyph_check_of_skia_agrees_with_the_paragraph`; `emoji_picker_cost`, `--ignored`). O `the_renderers_answer_whether_the_font_has_the_glyphs`, que falhava no macOS pela LastResort, passa lá.
+     *Esperado (Skia: Linux, macOS, Android ou o Skia no Windows):* a primeira abertura do `EmojiPicker` não trava; os emojis aparecem em menos de meio segundo, aos poucos.
+     - `PaintCanvas`: `text_outline` (px; 0, sem) e `text_outline_color`. O contorno sai pela distância até a letra (a transformada de distância sobre os pixels do texto desenhado fora da tela), numa camada só: a cor com transparência fica igual em toda a borda, a espessura é a pedida em qualquer tamanho de letra, e o emoji ganha contorno na cor pedida. A prévia da caixa de texto aberta fica guardada como imagem e só é refeita quando muda o texto, a fonte, a cor ou o contorno (a piscada do cursor e o zoom não refazem).
+     - `TitleBar`: `icon` à esquerda do título (`app`: o do projeto); `Ui::set_app_icon`/`app_icon`.
+     - `AvatarGroup`: `items` (nome, iniciais, cor e dica por pessoa); o `names` continua.
+     - Testes: `aylis-d2d` e `aylis-skia` (`downscale`, com `a_video_frame_is_reduced_by_the_linear_filter` e `cost_of_the_strong_reduction`, ignorado, mede), `aylis-platform-winit` (`skia_downscale_cost`, na placa), `aylis-media` (`busy_windows`), `aylis-controls` (`emoji_picker_cost`, ignorado, mede nos dois renderizadores; `paint`: `the_text_outline_surrounds_the_letters`, `a_translucent_outline_has_the_same_alpha_everywhere`, `the_outline_has_the_requested_thickness`, `an_emoji_gets_the_outline_color_around_it`, `the_open_text_box_keeps_its_outlined_preview` e `measure_the_thick_outline`, ignorado; `titlebar`: `the_icon_is_drawn_left_of_the_caption`; `notices_and_navigation`: `avatar_group_items_bring_initials_colors_and_hints`).
+     *Esperado:* na galeria, uma foto grande num `Image` pequeno sai lisa; o seletor de emoji abre sem travar; um texto com contorno preto a 50% no `PaintCanvas` sai com a borda igual, sem manchas; a `TitleBar` com `icon: app` mostra o ícone do projeto.
+
+411. **Os controles: o `TabControl`, a `VirtualList`, o `Popover`, as datas e as âncoras** (18/12; pedido de suporte).
+     - `TabControl`: as setas, o Home e o End só com o foco nas abas; sem `show_tabs`, nem elas nem o Ctrl+Tab.
+     - `VirtualList` (e os outros com rolagem própria, pelo `OwnScroll`): o foco numa linha a traz à vista pela barra da lista.
+     - `Popover`: acompanha pela borda do lado em que abriu (`follow_from`).
+     - `DateEdit` e `DateTimeEdit`: `show_button` (ligado por padrão; desligado, nem o F4).
+     - O controle que nasce escondido com âncoras, num frame posto em célula de outro tamanho: o layout de desenho é assentado ao carregar (`Ui::settle_design_layout`).
+     - O `get_mut` sem repintura não se reproduziu; o teste ficou, também com o caso do relato (um frame do JSON com um `TreeView` de camada guardada, no Direct2D e no Skia).
+     - Testes: `aylis-controls` (`tab_pages`: `tab_keys_need_the_focus_on_the_tabs_and_the_tab_bar`; `virtual_list`: `revealing_a_row_scrolls_the_list_itself`; `popover_open`: `the_popover_keeps_the_edge_of_the_side_it_opened` e `the_edge_moved_in_on_open_stays_when_the_popover_grows`; `lists_and_dates`: `date_fields_without_the_button_do_not_open_the_calendar`; `get_mut_layers`, com `a_tree_in_a_json_frame_changed_by_get_mut_repaints_on_skia` e `..._on_direct2d`), `aylis-json` (`hidden_anchors`).
+     *Esperado:* num `Edit` dentro de uma aba, as setas andam no texto; Tab até uma linha fora da vista da `VirtualList` e ela rola; um `Popover` aberto para cima sobre um campo que cresce fica colado nele.
+
+412. **As janelas: o mínimo de tamanho e a dona trocada** (18/12; pedido de suporte). O mínimo, só no Windows.
+     - O mínimo do form vale em todo pedido de tamanho, também o de outro programa; a minimizada fica parada; a posição guardada não grava nem abre abaixo do mínimo.
+     - O `set_form_owner` com as duas janelas abertas troca a dona no sistema: no Windows, a dona da janela; no Linux com X11, o `WM_TRANSIENT_FOR` (na criação e na troca; sem dono, sai). No Wayland e no macOS o sistema não fica sabendo (limitação documentada no `set_form_owner`).
+     - A maximizada que aparecia sem pintura não se reproduziu na versão atual; o teste `first_frame_maximized` captura o primeiro quadro visível e pega se voltar.
+     - Testes: `aylis-controls` (`window_settings`: `changing_the_owner_of_an_open_form_reaches_the_platform`); `aylis-platform-winit` (`window_minimum_size`, com um `SetWindowPos` de 200×60 vindo de outro processo; `first_frame_maximized`; os dois com janela de verdade, fora do `test-all`; `desktop`: `the_owner_becomes_the_transient_for_hint`, `--ignored`, na VM Mint).
+     *Esperado:* um form com mínimo, encolhido por um utilitário de janelas, não passa do mínimo.
+
+413. **O `Screen`: sem timer, e o que ele diz do sistema** (18/12; pedido de suporte).
+     - `on_change`, `on_transparency_change` e `on_session_change` vêm dos avisos do sistema, sem timer (`Timed::watches_system`, `SystemChanges`).
+     - A troca de monitor: o `WM_DISPLAYCHANGE` (Windows) e o `NSApplicationDidChangeScreenParametersNotification` (macOS) conferem na hora; a conferência barrada pela trava de 2 s marca um despertar único no fim dela (antes se perdia até o próximo evento qualquer).
+     - O `on_session_change` no Linux, pelo logind (a sessão gráfica do processo: `LockedHint` e `Active`, seguidos pelo `PropertiesChanged`), e no macOS (o `com.apple.screenIsLocked` e a sessão ativa do `NSWorkspace`).
+     - Os erros do X11: um tratador do Aylis só, encadeado ao do winit, que separa pela conexão (antes o atalho global e a lista de janelas trocavam o tratador do processo por um instante, em threads diferentes).
+     - `modifier_keys`, `foreground_fullscreen` (Windows), `system_scale`, `system_cursor_image`; `system_windows` e `capture_system_window` só com o `allow_screen_capture` (Windows, Linux com X11 e macOS; no Wayland a lista vem vazia; no macOS só as janelas na tela, e o título e a imagem pedem a permissão de gravação da tela). No Linux, o `system_cursor_image` sai do tema do Xcursor, levado ao tamanho pedido; no macOS, do `NSCursor` (a espera e as diagonais sem imagem); o teste `the_windows_and_the_cursor_of_the_session` (`--ignored`) confere as três coisas numa sessão X11 (a VM Mint).
+     - O buraco do `window_shape = path` agora vaza (a regra par-ímpar).
+     - `aylis::platform::system_appearance()` sem `Ui` (só Rust).
+     - Testes: `aylis-controls` (`desktop`: `the_screen_answers_about_the_system_and_the_other_programs`; `window_shape`), `aylis-platform-winit` (`caption_tests`, o cursor, `system_events`; `window_monitors`: a trava e o despertar; `x_errors`; `linux_session`: `the_lock_of_the_session_on_screen_arrives`, `--ignored`, nas VMs de Linux; `mac_system`: `the_windows_the_cursor_and_the_session_of_the_mac`, `--ignored`, na VM do macOS).
+     *Esperado:* com um `Screen` no form e nada mudando, o processo fica parado; troque o monitor principal e o `on_change` chega uma vez.
+
+414. **A bandeja e o atalho global** (18/12; pedido de suporte).
+     - `TrayIcon`: o clique com o app como administrador (o fork libera a mensagem no UIPI; conferir à mão); sem `icons`, o ícone do app; o selo liso com `badge_position` e `badge_size`; `balloon_style` (`toast` ou `classic`, este só no Windows).
+     - O componente `GlobalHotkey` (`shortcut`, `enabled`, `swallow` desligado, `on_press`, `on_error`): Windows, Linux (X11 e o portal do Wayland) e macOS (o `RegisterEventHotKey` do Carbon). Registra uma vez só, depois das propriedades da vez (no Wayland cada registro é uma pergunta ao usuário; no Windows, o `on_error` falso antes do `swallow`). No Wayland, a resposta do portal é assinada antes do pedido, e a recusa que chega depois vai ao `on_error`. O atalho aceita a Print Screen (`PrintScreen`, `PrtSc`; a tecla nova `Key::PrintScreen`).
+     - Testes: `aylis-controls` (`tray`, `global_hotkey`, com `several_properties_register_once` e `a_late_refusal_fires_on_error`), `aylis-platform-winit` (`global_hotkey`).
+     *Esperado:* um `GlobalHotkey` com Ctrl+Alt+F9 dispara com outro programa em foco; um com `PrintScreen` e `swallow` dispara e a Ferramenta de Captura do Windows não abre; o selo da bandeja sai liso.
+
+415. **O `ApplicationEvents`: fim da sessão, aparelhos, administrador, instância única, iniciar com o sistema e espaço em disco** (18/12; pedido de suporte).
+     - `on_session_ending` (recusar segura o desligamento, com a mensagem na tela do Windows) e `on_session_end`; Linux pelo logind (o desligamento e o reinício; sair da conta não avisa); macOS pelo `NSWorkspaceWillPowerOffNotification`.
+     - `on_devices_change`, com as rajadas juntadas. No Linux, pelo uevent do kernel (o soquete netlink, sem a `libudev`); no macOS, pelo IOKit (USB) e pelo Core Audio (a lista de som, os fones Bluetooth também). O teste `a_device_that_comes_in_reaches_the_app` (`--ignored`, com o `sudo udevadm trigger`) confere numa VM de Linux.
+     - O `AudioOutput` deixou a checagem de 2 s onde o sistema avisa: depois de cada aviso confere a lista em 0,5 s, 2 s e 5 s (a saída de som aparece depois do aparelho, e o Bluetooth passa de 1 s); aviso novo recomeça; depois da última, nada.
+     - `is_elevated` e `relaunch_elevated`; as aspas dos argumentos do `Updater` corrigidas.
+     - A instância única aceita a cópia do mesmo usuário como administrador (a permissão do mutex e do pipe); conferido na VM Windows com a cópia elevada e com um segundo usuário (a conferir).
+     - `start_with_login` lê o liga/desliga do Gerenciador de Tarefas; o instalador grava com o mesmo nome do app.
+     - `disk_space(caminho)`: o usável, o livre e o total (`DiskSpace`).
+     - Testes: `aylis-controls` (`desktop`: `application_events_session_devices_and_elevation_without_platform`), `aylis-controls-system` (`disk_space`), `aylis-platform-winit` (`system_events`), `aylis-media` (`sound`: `an_output_that_shows_up_late_is_seen_by_the_two_second_check`, `without_a_change_the_three_checks_run_and_nothing_is_left_scheduled`), `aylis-tools` (`win_installer`).
+     *Esperado (à mão):* recuse o desligamento no `on_session_ending` e veja a mensagem na tela do Windows; `relaunch_elevated` abre o UAC; com a cópia elevada aberta, abrir o app de novo leva à primeira.
+
+416. **Arquivos, região e área de transferência** (18/12; pedido de suporte).
+     - `AppLink.move_to_trash(caminhos)`, atrás da feature `trash`, que o gerador liga sozinho quando o código cita o método (em qualquer linguagem; também pedida à mão em `features`). `GENERATOR_VERSION` 54.
+     - O app das outras linguagens (o `aylis-host`) prepara o `Ui` como o app em Rust (`aylis::prepare_ui`: os formatos da região, o fuso, o PDF, os leitores do `DocViewer`, o modo do texto) e liga as features das classes de desktop (o `FolderWatcher` e a lixeira inclusive); o teste `class_features` acusa a classe que ficar de fora. O `aylis-host.exe` em release foi de 71,1 MB (0.27.0) para 80,9 MB (+14%, aprovado pelo autor: o host roda o app de qualquer projeto).
+     - No desktop, os formatos da região do sistema com os nomes da língua do app (`aylis_core::platform::app_locale`); no macOS, do `NSLocale` (os separadores, a moeda, a data curta e o primeiro dia da semana).
+     - A gravação na área de transferência numa thread do Aylis, em fila; a leitura espera a fila.
+     - O `FolderWatcher` (`path`, `recursive`, `enabled`, `active`, `on_change` juntado), atrás da feature `folder-watcher`.
+     - `render_offscreen_rgba` desenha fora da tela de qualquer thread (só Rust).
+     - O controle posto na tela pela primeira vez recebe o `resized` mesmo sem mudar de tamanho (e o `on_resize`, se alguém o ouve): o `NumberBox`, o `DateEdit` e o `DateTimeEdit` de tamanho fixo, vindos do form, só liam a região quando mudavam de tamanho e mostravam "1234.50" numa região com vírgula. Medido no `giant_screen` (17.822 controles, release, duas rodadas de cada): montar 51–54 ms e layout 3,9–4,5 ms com e sem a mudança (o `on_resize` só para quem ouve).
+     - Os eventos sem o tipo do que levam ganharam o tipo (o handler gerado recebe o valor, não o evento inteiro): `WmiQuery.on_event` (texto), `on_item_click` do `MainMenu` e do `PopupMenu` e o `on_popup` (o componente), `PopupMenu.on_close` (nada), `McpResource.on_read` e `McpPrompt.on_get` (perguntas que respondem `result`); o `after_intercept` continua com o evento inteiro, como o `on_intercept`. O teste `every_event_is_in_the_catalog` acusa o próximo.
+     - Testes: `aylis-controls` (`more_controls`: `fixed_size_fields_read_the_region_on_the_first_layout`; `device`: `app_link_moves_files_to_the_trash`; `clipboard`), `aylis-core` (`plural`: `the_system_region_formats_keep_the_names_of_the_language`), `aylis-controls-system` (`folder_watcher`), `aylis-platform-winit` (`offscreen_tests`, `regional`; no macOS, `the_mac_region_is_read`, `--ignored`), `aylis-project` (`method_features`), `aylis-host` (`class_features`; `system_setup`: a região e o `FolderWatcher` pelo host), `aylis-remote` (`catalog`: `every_event_is_in_the_catalog`).
+     *Esperado:* com o Windows em inglês e a região Brasil, um `NumberBox` de tamanho fixo e um `DateEdit` usam vírgula e a data da região já ao abrir; um arquivo copiado para a pasta observada chega num `on_change` só.
+
+417. **A rede e o OCR** (18/12; pedido de suporte).
+     - `HttpClient`: `proxy` (`system`, o padrão; `none`; `custom` com `proxy_url`), `on_progress` e `aylis_providers::net::http_blocking` (só Rust). O `Updater`, o `EventStreamClient` e o `ApiClient` também passam a usar o proxy do sistema.
+     - O `TextRecognizer` (`provider`, `language`, `recognize`, `languages`, `on_recognized` com as linhas e a posição, `on_error`) com o OCR do sistema: no Windows, o `Windows.Media.Ocr`; no macOS, o Vision (`VNRecognizeTextRequest`). A feature `ocr` liga o motor, e o componente existe sempre.
+     - Testes: `aylis-providers` (`net`, `ocr`).
+     *Esperado:* atrás de um proxy configurado no Windows, um `HttpClient` baixa; o `TextRecognizer` lê o texto de uma captura de tela.
+
+418. **Os ícones tipados e o aviso do ícone que falta** (18/12; pedido de suporte e do autor).
+     - `aylis::icons::{material, material_rounded, material_sharp, fluent}::NOME` no crate `aylis-icons`; o acesso tipado do Rust usa o `IconRef`; nas outras linguagens, as constantes dos ícones que o código cita. `GENERATOR_VERSION` 53.
+     - O ícone de pacote não embutido avisa em execução (uma vez por nome), também no app publicado (no stderr: o terminal, o journal, o logcat; a sugestão do nome atual só no app de depurar); o `check` confere os ícones dos forms, da lista `icons` e do código; nome antigo do Material sugere o atual (`crates/aylis-icons/material-renamed.tsv`).
+     - A constante conta como uso também na lista do `use` (`use aylis::icons::material::{ADD, DELETE};`); o `use ...::material::*` e o apelido do módulo (`material as m`), que escondem as constantes, geram aviso no `check` (o ícone não iria para o app, sem erro de compilação). O tamanho do executável não muda (`medicoes/icones_tipados.json`).
+     - O ícone do projeto em SVG vira um PNG de 256 px para a janela e a bandeja.
+     - Medições: `medicoes/icones_tipados.json`.
+     - Testes: `aylis-icons`, `aylis-project` (`typed_icons`, com `the_constants_imported_in_a_list_are_found` e `the_check_warns_about_the_icon_imports_it_cannot_follow`; `check`), `aylis-core` (`missing_icon_tests`), `aylis-tools` (`icons`).
+     *Esperado:* `self.btnSalvar.set_icon(material::SAVE)` compila e aparece; um nome antigo no form gera o aviso com o nome atual.
+
+419. **O teclado físico no Android** (18/12; pedido de suporte).
+     - Na conexão do teclado do sistema, o caractere sai com o Shift, o Caps Lock e o AltGr (`getUnicodeChar(meta)`); a tecla vai com os modificadores, e com Ctrl ou Meta é atalho.
+     - No caminho direto para a janela, os modificadores, que o winit não informa no Android, vêm das próprias teclas: Shift+setas seleciona, Ctrl+A seleciona tudo.
+     - Testes: `aylis-platform-winit` (`android_keys`, `modifier_tests`); conferido no emulador.
+     *Esperado (aparelho):* com um teclado físico, Shift+letra num campo de senha sai maiúscula; Shift+→ seleciona; Ctrl+A seleciona tudo.
+
+420. **O vídeo de uma janela secundária depois de fechar outra** (18/12; pedido de suporte).
+     - A marca que o fechamento deixa no form fechado nunca saía da fila: cada quadro da principal saía inteiro, e a pintura dela apagava o pedido de quadro da janela do vídeo. Agora a marca de um form fechado e escondido sai da fila, e a pintura de uma janela mantém o pedido quando outra janela aberta tem marca esperando.
+     - Medido com o projeto do relato remontado (19/12), três instâncias por vez: na 0.27.0, com o painel caiu em 1 de 135 rodadas (30 → 2,6 pinturas/s) e com o `VideoPlayer` em 10 de 45 (23 → 1 a 1,4/s); com a correção, nenhuma queda em 93 rodadas com o painel e em 45 com o `VideoPlayer`.
+     - Teste: `aylis-controls` (`frame_requests`: `closing_a_window_does_not_hold_the_frames_of_the_others`, que falha sem a correção).
+     *Esperado:* uma janela com vídeo e outra comum abertas; feche a comum: o vídeo continua no mesmo ritmo.
+
+421. **A API vinda de outro servidor: caminho, %2F, nomes, campos, regras e métodos** (18/12; pedido de
+     suporte, decidido item a item com o autor). O guia: "O handler", "Os parâmetros" e "Uma API que já
+     existe", em docs/api.md.
+     - Um handler chamado `api` não colide mais com os tipos do Aylis: o módulo gerado os usa pelo
+       caminho completo.
+     - MCP: o `generate_code` devolve os erros e os avisos da conferência; o `run` com o app aberto para,
+       compila e abre de novo (falhou, os erros, sem abrir); o `set_layout`, o `patch_layout`, o
+       `set_property` e o `set_properties` recusam na hora um parâmetro de rota inválido.
+     - `case_insensitive_paths` (no `ApiServer`; no `ApiModule`, `inherit`/`yes`/`no`), só na parte fixa
+       do caminho; a conferência acusa duas rotas que só diferem nas maiúsculas.
+     - `decode_slashes` no `ApiServer`: o `%2F` conta como barra na parte fixa; o guia avisa do proxy.
+     - `case_insensitive_params` (servidor e módulo) e `case_insensitive` no parâmetro (query e formulário).
+     - Ponto e colchetes no nome do parâmetro (`area.left`, `itens[0]`): no código, `area_left`; dois
+       nomes que dão o mesmo campo são acusados.
+     - `fields` no parâmetro `object`/`list`: os campos conferidos (obrigatório, limites, padrão), com
+       outros dentro; um tipo por objeto nas 8 linguagens (os runtimes ganharam `fields`/`fields_list`)
+       e no cliente; o erro diz o campo (`pedido.itens[1].qtd`).
+     - `rules` na rota (`one_of`, `any_of`, `exclusive`, `all_or_none`, grupos com `+`), na linha
+       **Regras** do cadastro; 400 com a regra; na documentação da rota.
+     - `methods` (conjunto; `any` são todos) no lugar do `method`, com a linha **Também atende** no
+       cadastro e `ctx.method()`; uma operação por método no OpenAPI.
+     - `ctx.block_on(futuro)`: uma biblioteca `async` esperada na thread do pedido, com o runtime do
+       servidor; o guia explica o handler síncrono, como no Indy, e o tamanho do `workers` e do pool.
+     - Testes: `aylis-api` (`legacy`, 9 testes, e `server`); `aylis-ide` (`apiview`:
+       `a_handler_named_api_does_not_collide_with_the_aylis_types`, `a_route_with_more_than_one_method`;
+       `mcp_api`); `aylis-tools` (`project_kinds`: `the_api_handler_reads_the_typed_fields_of_an_object`,
+       que compila o gerado); `aylis-project` (`apihosts`: `the_objects_of_a_request_get_their_own_types`;
+       `apiclient`: `the_fields_of_an_object_become_types_in_the_client`); `aylis-host`
+       (`api_languages`, a rota `/pedido` nas 7 linguagens).
+     *Esperado:* no `examples/Anexos`, uma rota com **Também atende** POST responde aos dois; um
+     parâmetro `object` com campos recusa o pedido sem um obrigatório, dizendo qual; uma regra
+     `one_of` em `cpf;cnpj` recusa os dois juntos; com o `case_insensitive_paths` ligado, o caminho em
+     maiúsculas acha a rota.
+
+422. **Testes mais rápidos: os projetos de teste em pasta fixa, um `aylis-host` só e menos executáveis vazios** (19/12; propostas 1, 2 e 6 do `docs/levantamento-dos-testes.md`).
+     - `aylis-tools/project_kinds` e `prelude_names` criavam o projeto numa pasta nova a cada rodada (com o número do processo) e a apagavam no fim: no índice da pasta de compilação o projeto ficava "apagado", e a limpeza do `test-all` tirava o Aylis compilado com o perfil dos projetos de fora, que voltava a compilar em toda rodada. Agora a pasta é fixa (`<target>/tmp/aylis-tools/<nome>`, `tests/common/mod.rs`), esvaziada no começo e nunca apagada, com uma trava de arquivo para duas rodadas ao mesmo tempo e o `Cargo.lock` do repositório (as mesmas versões em toda rodada).
+     - Medido (19/12): na bateria de 19/12, `project_kinds` 279 s e `prelude_names` 51 s; com a pasta fixa, a primeira rodada (tudo do zero) 219 s e 85 s, e as seguintes **13 s e 5 s**. O índice tem os quatro projetos como vivos, então a limpeza não os tira.
+     - `aylis-tools/apps`: todos os testes usam o mesmo `aylis-host` (antes, o do Free Pascal compilava o seu ao mesmo tempo que o dos de cobertura). Com o host compilado, o alvo leva 14 s, antes e depois; os 311 s da bateria de 19/12 eram o host compilado do zero depois da limpeza de 38 GB que rodou no começo dela. O `cargo build -p aylis-host` e o `cargo test --workspace --no-run` não se desfazem (14 s e 8 s um depois do outro).
+     - `test = false` nas bibliotecas sem teste (`aylis-controls`, `-industrial`, `-system`, `aylis-dbcontrols`, `aylis-capi`, `aylis-platform-console`, `aylis-demos`, `aylis-web`, `aylis-ide-web`) e no executável da IDE: 10 executáveis de teste vazios a menos, os da IDE e do `aylis-controls` grandes. Os arquivos só com testes `#[ignore]` (`emoji_picker_cost`, `text_grid`) declarados como `ignored` no `test-inputs.json`.
+     - Não feito: os 31 alvos vazios dos exemplos. O gerador escreve o `Cargo.toml` deles igual ao de qualquer projeto, e um `test = false` ali tiraria os testes do código do usuário; e o `cargo test` é hoje o que confere que os exemplos compilam. Fica para a proposta 5.
+     *Esperado:* rodar duas vezes `cargo test -p aylis-tools --test project_kinds`: a segunda leva poucos segundos; `aylis-tool test-all` não lista mais os `lib` desses crates.
+
+423. **O `test-all` mostra os testes que pularam, e três testes deixam de mexer no estado global sem trava** (19/12; achados 5 e 6 do `docs/levantamento-dos-testes.md`).
+     - Um teste sem a ferramenta da máquina (o compilador da linguagem, a GPU, o git, o LibreOffice) voltava com um aviso e o libtest o contava como passou: no relatório, não se via o que não foi testado. Agora o aviso leva a marca `[aylis-skip]` (75 testes), o `test-all` roda os executáveis com `--show-output`, lê a marca na saída de cada teste e mostra os pulados na linha do alvo ("5 testes, 1 pulados"), no fim da rodada (o teste e o motivo) e no `medicoes/testes.json` (`skipped`). Pular não é falhar, e o cache guarda os pulados.
+     - Os testes que só gravam imagens para conferir a olho (`AYLIS_CHARTS`, `AYLIS_SHOTS`, `AYLIS_TEXT_MODES`), que passavam sem fazer nada sem a variável, viraram `#[ignore]` com o motivo: `charts`, `text_modes` e os três do `aylis-vector/noto`. No `aylis-3d/gpu`, os três que voltavam calados sem GPU agora avisam.
+     - Conferido (19/12): `aylis-tool test-all -p aylis-tools -p aylis-3d -p aylis-vector` lista `aylis-tools/apps the_coverage_in_csharp_...: ... dotnet-coverage ...`, o único pulado nesta máquina desses pacotes. Teste: `aylis-tools` (`test_all`: `the_skipped_tests_are_read_from_the_output_of_the_ones_that_passed`).
+     - O estado do processo com trava de leitura e escrita: `aylis-controls/transitions` (o `auto_layers`), `aylis-controls/text_entry` (o idioma: o teste em inglês passa sozinho e volta ao português mesmo se falhar) e `aylis-3d/gpu` (a placa escolhida, de volta à automática no fim). Antes, um teste podia rodar com o valor que o outro trocou.
+     *Esperado:* na próxima bateria inteira, o fim da rodada lista os pulados desta máquina (o levantamento suspeita de linguagens do `aylis-host`); `cargo test -p aylis-controls --test text_entry` várias vezes seguidas sempre passa.
+
+424. **A fila serial do `test-all` mais curta: os alvos declarados, a marca `exclusive` e dois testes sem relógio** (19/12; proposta 3 do `docs/levantamento-dos-testes.md`).
+     - Os 134 alvos sem declaração no `resources/test-inputs.json` declarados, conferidos um por um (o que leem, se usam hardware, se medem tempo): a maioria `"pure"`; o `backdrop` com a pasta do exemplo; os de mídia, OCR e espaço em disco `always`.
+     - A marca nova `"exclusive": "motivo"` (sozinha, com `always` ou com `paths`): o alvo roda sozinho, no fim, sem deixar de ir para o cache. Os `always` sem ela passam a rodar em paralelo, por pacote. Ficam sozinhos a câmera, o microfone, o áudio, a GPU, os bancos, os que medem tempo e os que compilam projetos nas linguagens (a memória).
+     - Sem `always` à toa: `aylis-tools/environment` (`pure`: os testes usam uma plataforma que não roda processo), `aylis-ide/scroll_gpu` (`ignored`: volta na hora sem `AYLIS_SCROLL_PROFILE`) e `aylis-dbcontrols/grid` (sem o limite de 200 ms, que a contagem de textos e o `grid_requests` já provam).
+     - Os testes de tempo que prendiam bibliotecas inteiras: o do `textmate` conta as linhas que uma tecla refaz (`LineCache::tokenized`, exatamente 1) em vez de medir 50 ms; o do `park_until` foi para `aylis-core/tests/timing.rs` (`exclusive`). As bibliotecas do `aylis-core` (61 testes) e do `aylis-controls-base` (82) ficam puras.
+     - Medido (19/12, `aylis-tool test-all --all --jobs 3`, sem cache e sem código mudado desde a rodada anterior): **679 s** de execução, contra 795 s na rodada de hoje antes da mudança e 1.290 s na de 19/12 de manhã; a soma dos alvos, 983 s. Logo depois de mexer no núcleo, a mesma bateria leva 1.151 s: o `aylis-host` dos `apps`, os projetos do `project_kinds` e os doctests recompilam.
+     - Não feito: separar do `aylis-tools/lib` (259 testes, `always` e `exclusive`) os que leem o repositório ou abrem ferramentas (pede mover testes de dentro do código; fica para a proposta 5) e os testes de banco do `aylis-api/lib` (da sessão da API).
+     *Esperado:* `aylis-tool test-all` duas vezes seguidas: a segunda traz quase tudo do cache e não lista mais alvos "sem declaração".
+
+425. **Os testes de pixel mais baratos, com a mesma cobertura** (19/12; proposta 4 do `docs/levantamento-dos-testes.md`).
+     - Medido antes, teste a teste: no `partial_paint`, o Direct2D levava 52 s dos 55 s, e 22,7 s deles eram a conversão RGBA → pixel no código do teste (mais as conversões dentro do `render_area_rgba`); a comparação, 0,8 s. O `D2dRenderer` ganhou o `render_area_to_pixels`, o mesmo do `SkiaRenderer` (pixels `0x00RRGGBB`, o anterior por baixo e a área), com as conversões no crate do renderizador; o `render_area_rgba` passou a usar o mesmo desenho (`draw_on_wic`).
+     - `partial_paint`, `span_monitors` e o `web_canvas` do navegador comparam a imagem inteira de uma vez antes da comparação por tom (quase sempre as duas são iguais).
+     - Medido (19/12, em debug, como o `test-all`): `partial_paint` 55 s → **11,3 s** (o Direct2D 52 → 8,8 s); `span_monitors` 86 s → **18,6 s**; `aylis-web/browser:web_canvas` 31 s → **18,8 s**. Nada da cobertura mudou: as mesmas classes, passos, escalas e renderizadores (por isso o `span_monitors` não passou a comparar só os controles na divisa, como o levantamento propunha).
+     - Bateria com cache depois da mudança: 534 alvos, 3.320 testes, nenhuma falha, 460 s (365 rodaram).
+     *Esperado:* `cargo test -p aylis-controls --test partial_paint` e `--test span_monitors` passam em poucos segundos cada; um controle que deixa resto na pintura por parte continua acusado (a comparação por tom é a mesma).
+
+426. **`image_quality`: a redução rápida das imagens, à escolha do app** (19/12; histórico 50).
+     - `ImageQuality` (`auto`, o padrão, e `fast`) no núcleo e no `Canvas` (`set_image_quality`/`image_quality`; os canvases que embrulham outro repassam). O núcleo põe a do form no começo da pintura; o `Image` e o `Avatar` (e o `DBImage`, que herda) com `fast` trocam só no próprio desenho (`aylis_core::canvas::draw_image_with`). O Direct2D e o Skia, com `fast`, reduzem pelo linear; no navegador, sem efeito.
+     - Medido antes da decisão (release, 400 miniaturas de 256 → 40, melhor de 8): na placa, 107,1 → 118,4 ms com o `auto`; no WARP, 76,3 → 146,3 ms; na CPU, 71,5 → 163,1 ms. Com `fast`, o custo é o do linear.
+     - Teste `aylis-controls/image_quality`: o xadrez de 1 px reduzido sai liso com `auto` e manchado com `fast` no form ou no controle, no Skia e no Direct2D; e a troca do controle não vaza para o desenho seguinte.
+     - Achado ao regravar a documentação: a imagem do `EmojiPicker` saía vazia (o limite de 8 ms por quadro do item 162 deixava a grade para os quadros seguintes, e a captura tira um só). O limite vale só com `Ui::live_paint`, ligado pela plataforma; teste `a_single_capture_paints_the_whole_grid` (`aylis-controls/emoji`). A imagem voltou igual à do último commit.
+     *Esperado:* no Object Inspector, o `Form`, o `Image` e o `Avatar` mostram "Qualidade das imagens" com `auto` e `fast`; com `fast`, uma foto grande num `Image` pequeno sai serrilhada como antes da 0.27; o `EmojiPicker` aberto na janela continua aparecendo aos poucos, e a página dele na documentação mostra a grade.

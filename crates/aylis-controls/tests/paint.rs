@@ -277,3 +277,243 @@ fn a_stroke_redraws_only_the_tiles_it_touches() {
     let right = after.0.iter().map(|(_, r)| r.x + r.width).fold(0.0f32, f32::max);
     assert_eq!(right, 1024.0);
 }
+
+/// O texto com contorno (`text_outline`, `text_outline_color`): em volta das letras pretas
+/// aparece a cor do contorno, e sem contorno (o padrão), não.
+#[test]
+fn the_text_outline_surrounds_the_letters() {
+    struct Skia;
+    impl aylis_core::platform::OffscreenService for Skia {
+        fn render_png(&self, _: u32, _: u32, _: f32, _: Color, _: &mut dyn FnMut(&mut dyn Canvas)) -> Option<Vec<u8>> {
+            None
+        }
+        fn render_rgba(&self, width: u32, height: u32, scale: f32, background: Color, paint: &mut dyn FnMut(&mut dyn Canvas)) -> Option<Vec<u8>> {
+            aylis_skia::SkiaRenderer::new().render_rgba(width, height, scale, background, |c| paint(c))
+        }
+    }
+    let count = |outline: f32| {
+        let (mut ui, _, pc) = scene();
+        ui.services_mut().text = Some(Box::new(aylis_skia::SkiaRenderer::new().text_service()));
+        ui.services_mut().offscreen = Some(Box::new(Skia));
+        // Fundo azul, texto preto, contorno vermelho.
+        ui.set_prop(pc, "back_color", "#0000FF").unwrap();
+        ui.invoke(pc, "new", &[PropValue::Int(200), PropValue::Int(100)]).unwrap();
+        ui.set_prop(pc, "color", "#000000").unwrap();
+        ui.set_prop(pc, "text_outline", PropValue::Float(3.0 * (outline > 0.0) as i32 as f64)).unwrap();
+        ui.set_prop(pc, "text_outline_color", "#FF0000").unwrap();
+        assert_eq!(ui.invoke(pc, "draw_text", &[PropValue::Int(20), PropValue::Int(20), PropValue::from("WWW")]).unwrap(), PropValue::Bool(true));
+        let b = ui.get::<PaintCanvas>(pc).unwrap().bitmap();
+        let (mut black, mut red) = (0, 0);
+        for y in 0..100 {
+            for x in 0..200 {
+                let c = b.get(x, y).unwrap();
+                if c.r < 60 && c.g < 60 && c.b < 60 {
+                    black += 1;
+                }
+                if c.r > 200 && c.g < 60 && c.b < 60 {
+                    red += 1;
+                }
+            }
+        }
+        (black, red)
+    };
+    let (black, red) = count(0.0);
+    assert!(black > 20 && red == 0, "sem contorno: {black} pretos, {red} vermelhos");
+    let (black, red) = count(3.0);
+    assert!(black > 20 && red > black / 2, "com contorno: {black} pretos, {red} vermelhos");
+}
+
+/// O desenho fora da tela pelo Skia (o mesmo caminho dos prints).
+struct SkiaOffscreen;
+
+impl aylis_core::platform::OffscreenService for SkiaOffscreen {
+    fn render_png(&self, _: u32, _: u32, _: f32, _: Color, _: &mut dyn FnMut(&mut dyn Canvas)) -> Option<Vec<u8>> {
+        None
+    }
+    fn render_rgba(&self, width: u32, height: u32, scale: f32, background: Color, paint: &mut dyn FnMut(&mut dyn Canvas)) -> Option<Vec<u8>> {
+        aylis_skia::SkiaRenderer::new().render_rgba(width, height, scale, background, |c| paint(c))
+    }
+}
+
+/// Uma imagem branca de `width` x `height`, com o texto do Skia, o desenho fora da tela e a
+/// fonte de `font_size` (a fonte do controle passa a valer para o texto na pintura).
+fn text_scene(width: i64, height: i64, font_size: f64) -> (Ui, ComponentId, ComponentId) {
+    let (mut ui, form, pc) = scene();
+    ui.services_mut().text = Some(Box::new(aylis_skia::SkiaRenderer::new().text_service()));
+    ui.services_mut().offscreen = Some(Box::new(SkiaOffscreen));
+    ui.set_prop(pc, "font_size", font_size).unwrap();
+    ui.invoke(pc, "new", &[PropValue::Int(width), PropValue::Int(height)]).unwrap();
+    ui.layout();
+    ui.paint(form, &mut Images::default());
+    (ui, form, pc)
+}
+
+/// A imagem com `text` escrito em (40, 40), na cor `color` e com o contorno pedido.
+fn written(font_size: f64, text: &str, color: Color, outline: f64, outline_color: Color) -> aylis_controls::Bitmap {
+    let (mut ui, _, pc) = text_scene(400, 200, font_size);
+    ui.set_prop(pc, "color", color).unwrap();
+    ui.set_prop(pc, "text_outline", PropValue::Float(outline)).unwrap();
+    ui.set_prop(pc, "text_outline_color", outline_color).unwrap();
+    let args = [PropValue::Int(40), PropValue::Int(40), PropValue::from(text)];
+    assert_eq!(ui.invoke(pc, "draw_text", &args).unwrap(), PropValue::Bool(true));
+    ui.get::<PaintCanvas>(pc).unwrap().bitmap().clone()
+}
+
+/// A distância de cada pixel (linha a linha) até o pixel de `letter` mais próximo, olhando
+/// até `radius` pixels (além disso, infinito).
+fn nearest(b: &aylis_controls::Bitmap, letter: impl Fn(Color) -> bool, radius: i32) -> Vec<f32> {
+    let (w, h) = (b.width as i32, b.height as i32);
+    let mut d = vec![f32::INFINITY; (w * h) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            if !letter(b.get(x, y).unwrap()) {
+                continue;
+            }
+            for yy in (y - radius).max(0)..=(y + radius).min(h - 1) {
+                for xx in (x - radius).max(0)..=(x + radius).min(w - 1) {
+                    let dist = (((xx - x) * (xx - x) + (yy - y) * (yy - y)) as f32).sqrt();
+                    let i = (yy * w + xx) as usize;
+                    d[i] = d[i].min(dist);
+                }
+            }
+        }
+    }
+    d
+}
+
+/// O contorno semitransparente sai numa camada só: longe da borda de fora e fora das letras,
+/// todos os pixels têm o mesmo alfa (o carimbo somava as cópias em manchas mais escuras).
+#[test]
+fn a_translucent_outline_has_the_same_alpha_everywhere() {
+    let (red, white, half_black) = (Color::rgb(255, 0, 0), Color::rgb(255, 255, 255), Color::rgba(0, 0, 0, 128));
+    let plain = written(48.0, "Aylis", red, 0.0, half_black);
+    let outlined = written(48.0, "Aylis", red, 6.0, half_black);
+    let d = nearest(&plain, |c| c != white, 8);
+    let mut full = 0;
+    for y in 0..plain.height as i32 {
+        for x in 0..plain.width as i32 {
+            let dist = d[(y * plain.width as i32 + x) as usize];
+            // Fora das letras (nem a beirada suave) e a até 4 pixels delas: o contorno cheio.
+            if !(1.0..=4.0).contains(&dist) {
+                continue;
+            }
+            full += 1;
+            let c = outlined.get(x, y).unwrap();
+            // Preto com alfa 128 sobre o branco: 255 × (1 − 128/255) = 127.
+            for v in [c.r, c.g, c.b] {
+                assert!((v as i32 - 127).abs() <= 2, "({x},{y}) a {dist} da letra: {c:?}");
+            }
+        }
+    }
+    assert!(full > 200, "pixels do contorno cheio: {full}");
+}
+
+/// A espessura é a pedida, na letra grande e na pequena: a borda de fora do contorno fica a
+/// ~6 pixels da letra (nem mais grossa, nem mais fina).
+#[test]
+fn the_outline_has_the_requested_thickness() {
+    let (red, white, black) = (Color::rgb(255, 0, 0), Color::rgb(255, 255, 255), Color::rgb(0, 0, 0));
+    for size in [48.0, 12.0] {
+        let plain = written(size, "Aylis", red, 0.0, black);
+        let outlined = written(size, "Aylis", red, 6.0, black);
+        // A letra: o pixel coberto da metade para cima (o vermelho sobre o branco).
+        let d = nearest(&plain, |c| c.g < 128, 12);
+        let mut farthest = 0.0f32;
+        for y in 0..plain.height as i32 {
+            for x in 0..plain.width as i32 {
+                if plain.get(x, y).unwrap() != white {
+                    continue;
+                }
+                let dist = d[(y * plain.width as i32 + x) as usize];
+                let dark = outlined.get(x, y).unwrap().r < 128;
+                if dark {
+                    farthest = farthest.max(dist);
+                }
+                if dist <= 5.0 {
+                    assert!(dark, "fonte {size}: ({x},{y}) a {dist} da letra ficou sem contorno");
+                }
+            }
+        }
+        assert!((5.0..=7.0).contains(&farthest), "fonte {size}: a borda do contorno a {farthest} pixels da letra");
+    }
+}
+
+/// O emoji colorido ganha o contorno na cor pedida, em volta da silhueta dele.
+#[test]
+fn an_emoji_gets_the_outline_color_around_it() {
+    let (black, white, blue) = (Color::rgb(0, 0, 0), Color::rgb(255, 255, 255), Color::rgb(0, 0, 255));
+    let plain = written(48.0, "😀", black, 0.0, blue);
+    let colorful = |c: Color| c.r.max(c.g).max(c.b) - c.r.min(c.g).min(c.b) > 80;
+    let (w, h) = (plain.width as i32, plain.height as i32);
+    let pixels = || (0..h).flat_map(move |y| (0..w).map(move |x| (x, y)));
+    if !pixels().any(|(x, y)| colorful(plain.get(x, y).unwrap())) {
+        eprintln!("[aylis-skip] sem fonte de emoji colorido neste ambiente: o teste do contorno do emoji foi pulado");
+        return;
+    }
+    let drawn: Vec<(i32, i32)> = pixels().filter(|&(x, y)| plain.get(x, y).unwrap() != white).collect();
+    let (x0, x1) = (drawn.iter().map(|p| p.0).min().unwrap(), drawn.iter().map(|p| p.0).max().unwrap());
+    let (y0, y1) = (drawn.iter().map(|p| p.1).min().unwrap(), drawn.iter().map(|p| p.1).max().unwrap());
+    let outlined = written(48.0, "😀", black, 4.0, blue);
+    let blues: Vec<(i32, i32)> = pixels()
+        .filter(|&(x, y)| {
+            let c = outlined.get(x, y).unwrap();
+            c.b > 200 && c.r < 60 && c.g < 60
+        })
+        .collect();
+    assert!(blues.len() > 50, "pixels na cor do contorno: {}", blues.len());
+    // Em volta: dos quatro lados da figura.
+    assert!(blues.iter().any(|p| p.0 < x0), "à esquerda");
+    assert!(blues.iter().any(|p| p.0 > x1), "à direita");
+    assert!(blues.iter().any(|p| p.1 < y0), "em cima");
+    assert!(blues.iter().any(|p| p.1 > y1), "embaixo");
+}
+
+/// A caixa do texto aberta, repintada sem mudança (a piscada do cursor), desenha a prévia
+/// guardada: o contorno é calculado uma vez por texto, e o confirmar usa a mesma imagem.
+#[test]
+fn the_open_text_box_keeps_its_outlined_preview() {
+    let (mut ui, form, pc) = text_scene(400, 200, 24.0);
+    ui.set_prop(pc, "tool", "text").unwrap();
+    ui.set_prop(pc, "text_outline", PropValue::Float(3.0)).unwrap();
+    let ev = || PointerEvent { position: PointF::new(20.0, 20.0), button: PointerButton::Primary, ..Default::default() };
+    ui.pointer_down(form, ev());
+    ui.pointer_up(form, ev());
+    ui.text_input(form, "Abc");
+    let renders = |ui: &Ui| ui.get::<PaintCanvas>(pc).unwrap().outline_renders();
+    for _ in 0..5 {
+        let mut canvas = Images::default();
+        ui.paint(form, &mut canvas);
+        assert!(!canvas.0.is_empty());
+    }
+    assert_eq!(renders(&ui), 1, "cinco repinturas, um contorno");
+    ui.text_input(form, "d");
+    for _ in 0..3 {
+        ui.paint(form, &mut Images::default());
+    }
+    assert_eq!(renders(&ui), 2, "o texto mudou: um contorno novo, uma vez");
+    let before = ui.invoke(pc, "checksum", &[]).unwrap();
+    ui.key_down(form, KeyEvent { key: Key::Enter, ..Default::default() });
+    assert_ne!(ui.invoke(pc, "checksum", &[]).unwrap(), before, "o texto virou pixel");
+    assert_eq!(renders(&ui), 2, "o confirmar usou a prévia guardada");
+}
+
+/// A medição: o contorno de 32 pixels num texto de 3 linhas de 48 pixels. Rode em release:
+/// `cargo test --release -p aylis-controls --test paint -- --ignored --nocapture measure_the_thick_outline`.
+#[test]
+#[ignore]
+fn measure_the_thick_outline() {
+    let (mut ui, _, pc) = text_scene(1600, 600, 48.0);
+    ui.set_prop(pc, "text_outline", PropValue::Float(32.0)).unwrap();
+    ui.set_prop(pc, "text_outline_color", Color::rgba(0, 0, 0, 160)).unwrap();
+    let text = "O contorno pela distância\nsegunda linha do texto\nterceira linha, 48 pixels";
+    let mut best = f64::INFINITY;
+    for run in 1..=5 {
+        let start = std::time::Instant::now();
+        let args = [PropValue::Int(40), PropValue::Int(40), PropValue::from(text)];
+        assert_eq!(ui.invoke(pc, "draw_text", &args).unwrap(), PropValue::Bool(true));
+        let ms = start.elapsed().as_secs_f64() * 1000.0;
+        best = best.min(ms);
+        println!("rodada {run}: {ms:.1} ms");
+    }
+    println!("contorno de 32 px, 3 linhas de 48 px: {best:.1} ms (a melhor de 5)");
+}

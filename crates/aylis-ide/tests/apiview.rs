@@ -46,7 +46,11 @@ fn dialog(ui: &Ui) -> ComponentId {
     *ui.open_forms().last().unwrap()
 }
 
+/// O botão com esse texto; "+ Rota", "+ Módulo"... são os itens do menu do "+ Novo".
 fn button(ui: &Ui, text: &str) -> ComponentId {
+    if let Some(item) = text.strip_prefix("+ ") {
+        return all(ui, dialog(ui)).into_iter().find(|&id| ui.get::<aylis_controls::MenuItem>(id).is_some_and(|m| m.text == item)).unwrap_or_else(|| panic!("sem o item {item}"));
+    }
     all(ui, dialog(ui)).into_iter().find(|&id| ui.get::<Button>(id).is_some_and(|b| b.text == text)).unwrap_or_else(|| panic!("sem o botão {text}"))
 }
 
@@ -134,6 +138,79 @@ fn the_screen_groups_creates_and_changes_the_routes() {
     assert!(source.contains("pub fn obter(req: crate::generated::api::"), "{source}");
     let status = state.borrow().status.clone();
     assert!(status.starts_with("Código:") && !status.ends_with(".rs"), "na linha da função: {status}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// O "→" ao lado do handler, como no inspetor: grava a rota e abre o fonte na função; recusado
+/// (sem handler), fica no cadastro e o OK seguinte não sai para o código.
+#[test]
+fn the_arrow_beside_the_handler_opens_its_source() {
+    let (dir, project) = project("seta_handler");
+    let (mut ide, state) = ide(&project);
+    let ids = ide.ids;
+    let ui = &mut ide.ui;
+    apiview::open(ui, &state, &ids);
+    let routes_window = dialog(ui);
+    let b = button(ui, "+ Módulo");
+    ui.click(b);
+    fill(ui, "Título", "Clientes");
+    fill(ui, "Caminho", "/clientes");
+    accept(ui);
+
+    // Sem handler, o "→" é recusado e o diálogo fica.
+    let b = button(ui, "+ Rota");
+    ui.click(b);
+    let editing = dialog(ui);
+    fill(ui, "Handler", "");
+    let arrow = button(ui, "→");
+    ui.click(arrow);
+    assert_eq!(dialog(ui), editing);
+    assert!(texts(ui).iter().any(|t| t.contains("informe o handler")), "{:?}", texts(ui));
+    // O OK seguinte só grava: a tela das rotas continua aberta.
+    fill(ui, "Handler", "listar");
+    accept(ui);
+    assert_eq!(dialog(ui), routes_window);
+    assert!(Routes::load(&state).modules.iter().any(|m| m.routes.iter().any(|r| r.handler == "listar")));
+
+    // Na rota nova, o "→" grava, gera o esqueleto e abre na função, saindo das rotas.
+    let b = button(ui, "+ Rota");
+    ui.click(b);
+    fill(ui, "Caminho", "/{id}");
+    let arrow = button(ui, "→");
+    ui.click(arrow);
+    assert!(!ui.open_forms().contains(&routes_window), "a tela das rotas fecha");
+    let module = Routes::load(&state).modules.into_iter().find(|m| m.form == "dmClientes").unwrap();
+    assert!(module.routes.iter().any(|r| r.handler == "obter" && r.path == "/{id}"), "{:?}", module.routes);
+    let source = std::fs::read_to_string(project.dir().join("rust/src/forms/clientes.rs")).unwrap();
+    assert!(source.contains("pub fn obter(req: crate::generated::api::"), "{source}");
+    let status = state.borrow().status.clone();
+    assert!(status.starts_with("Código:") && !status.ends_with(".rs"), "na linha da função: {status}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Um handler chamado `api` tem o pedido `ApiRequest`, o mesmo nome do tipo do Aylis: o módulo
+/// gerado não importa os tipos do Aylis, para os dois não colidirem (relatado por um app).
+#[test]
+fn a_handler_named_api_does_not_collide_with_the_aylis_types() {
+    let (dir, project) = project("handler_api");
+    let (mut ide, state) = ide(&project);
+    let ids = ide.ids;
+    let ui = &mut ide.ui;
+    apiview::open(ui, &state, &ids);
+    let b = button(ui, "+ Módulo");
+    ui.click(b);
+    fill(ui, "Título", "Rotas");
+    fill(ui, "Caminho", "/rotas");
+    accept(ui);
+    let b = button(ui, "+ Rota");
+    ui.click(b);
+    fill(ui, "Handler", "api");
+    accept(ui);
+    actions::generate_code(ui, &state).unwrap();
+    let generated = std::fs::read_to_string(project.dir().join("rust/generated/api.rs")).unwrap();
+    assert!(generated.contains("pub struct ApiRequest {"), "{generated}");
+    assert!(!generated.contains("use aylis::api::"), "nada importado que colida: {generated}");
+    assert!(generated.contains("from_request(request: &aylis::api::ApiRequest) -> Result<Self, aylis::api::ApiError>"), "{generated}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -634,5 +711,123 @@ fn the_statistics_and_the_custom_pages() {
     accept(ui);
     let server = Routes::load(&state).server.unwrap();
     assert_eq!((server.metrics, server.stats_path.as_str(), server.stats_page.as_str(), server.stats_days), (true, "", "", 7));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Os textos dos `Label` dentro de `id`, na ordem da árvore.
+fn labels(ui: &Ui, id: ComponentId) -> Vec<String> {
+    all(ui, id).into_iter().filter_map(|c| ui.get::<Label>(c).map(|l| l.text.clone())).collect()
+}
+
+/// A faixa das abas do centro.
+fn strip(ui: &Ui, ids: &app::Ids) -> ComponentId {
+    all(ui, ids.tabs).into_iter().find(|&c| ui.get::<aylis_controls::TabStrip>(c).is_some()).unwrap()
+}
+
+/// O item do menu principal da IDE com esse texto está à vista.
+fn menu_shown(ui: &Ui, form: ComponentId, text: &str) -> bool {
+    let item = all(ui, form).into_iter().find(|&c| ui.get::<aylis_controls::MenuItem>(c).is_some_and(|m| m.text == text)).unwrap_or_else(|| panic!("sem o item {text}"));
+    ui.get_prop(item, "visible").unwrap() == aylis_core::PropValue::Bool(true)
+}
+
+/// O projeto de API abre na aba fixa das rotas, a primeira, que não fecha; a paleta só tem os
+/// não visuais, com a API e o banco à frente, e o que desenha tela some dos menus.
+#[test]
+fn the_api_project_lives_in_the_pinned_routes_tab() {
+    let (dir, project) = project("aba_fixa");
+    let (mut ide, state) = ide(&project);
+    let (ids, form) = (ide.ids, ide.form);
+    let ui = &mut ide.ui;
+    app::refresh(ui, &state, &ids);
+    assert!(state.borrow().routes_view, "abre nas rotas");
+    assert!(ui.control(ids.routes_host).unwrap().visible() && !ui.control(ids.surface).unwrap().visible());
+    let strip = strip(ui, &ids);
+    let first = ui.get::<aylis_controls::TabStrip>(strip).unwrap().tabs()[0].clone();
+    assert!(first.pinned && first.title == "Rotas da API", "{first:?}");
+    assert!(labels(ui, ids.routes_host).iter().any(|t| t == "/api/status"));
+    // Um botão só para criar: o "+ Novo" abre o menu com o que cria.
+    let buttons: Vec<String> = all(ui, ids.routes_host).into_iter().filter_map(|c| ui.get::<Button>(c).map(|b| b.text.clone())).collect();
+    assert!(!buttons.iter().any(|b| b.starts_with("+ ") && b != "+ Novo ▾"), "{buttons:?}");
+    let new = all(ui, ids.routes_host).into_iter().find(|&c| ui.get::<Button>(c).is_some_and(|b| b.text == "+ Novo ▾")).unwrap();
+    ui.layout();
+    ui.click(new);
+    assert!(ui.children(form).iter().any(|&c| ui.class_name(c) == Some("MenuOverlay")), "o menu abriu");
+    let items: Vec<String> = all(ui, ids.routes_host).into_iter().filter_map(|c| ui.get::<aylis_controls::MenuItem>(c).map(|m| m.text.clone())).collect();
+    assert_eq!(items, ["Rota", "Módulo", "Tabela", "Tarefa", "Site"]);
+
+    let palette = labels(ui, ids.palette);
+    let at = |name: &str| palette.iter().position(|t| t == name);
+    assert!(at("ApiServer").is_some() && at("Database").is_some(), "{palette:?}");
+    assert!(at("Button").is_none() && at("Label").is_none() && at("TrayIcon").is_none(), "nada de tela: {palette:?}");
+    assert!(at("ApiServer") < at("Timer"), "a API à frente: {palette:?}");
+    assert!(!ui.control(ids.palette_tabs).unwrap().visible(), "sem as abas de plataforma");
+    assert!(menu_shown(ui, form, "Rotas da API…"));
+    assert!(!menu_shown(ui, form, "Novo form…") && !menu_shown(ui, form, "Ícones…"));
+
+    // O DataModule na outra aba, e de volta às rotas.
+    ui.fire(strip, "on_change", &aylis_core::EventArgs::Value(1_i64.into()));
+    assert!(!state.borrow().routes_view);
+    assert!(ui.control(ids.surface).unwrap().visible() && !ui.control(ids.routes_host).unwrap().visible());
+    ui.fire(strip, "on_change", &aylis_core::EventArgs::Value(0_i64.into()));
+    assert!(state.borrow().routes_view && ui.control(ids.routes_host).unwrap().visible());
+    // A fixa não fecha.
+    ui.invoke(strip, "close_tabs", &[aylis_core::PropValue::Int(0), aylis_core::PropValue::String("this".into())]).unwrap();
+    app::refresh(ui, &state, &ids);
+    assert_eq!(ui.get::<aylis_controls::TabStrip>(strip).unwrap().tabs()[0].title, "Rotas da API");
+    // Projeto → Rotas da API… vai para a aba, sem janela.
+    let forms = ui.open_forms().len();
+    ui.fire(strip, "on_change", &aylis_core::EventArgs::Value(1_i64.into()));
+    apiview::open_screen(ui, &state, &ids);
+    assert!(state.borrow().routes_view);
+    assert_eq!(ui.open_forms().len(), forms);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// O app (com janela) não vê nada da API: sem a aba das rotas, sem o item do menu e sem as
+/// classes da API e do banco na paleta.
+#[test]
+fn an_app_project_shows_nothing_of_the_api() {
+    let dir = std::env::temp_dir().join(format!("aylis_ide_app_sem_api_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let project = create_with(&dir, "Tela", Language::Rust, &NewProjectOptions::default()).unwrap();
+    let (mut ide, state) = ide(&project);
+    let (ids, form) = (ide.ids, ide.form);
+    let ui = &mut ide.ui;
+    app::refresh(ui, &state, &ids);
+    assert!(!state.borrow().routes_view && !apiview::is_api_project(&state));
+    let strip = strip(ui, &ids);
+    assert!(ui.get::<aylis_controls::TabStrip>(strip).unwrap().tabs().iter().all(|t| !t.pinned && t.title != "Rotas da API"));
+    assert!(!menu_shown(ui, form, "Rotas da API…") && menu_shown(ui, form, "Novo form…"));
+    let palette = labels(ui, ids.palette);
+    assert!(palette.iter().any(|t| t == "Timer"), "{palette:?}");
+    for server in ["ApiServer", "ApiRoute", "Database", "PostgresDriver"] {
+        assert!(!palette.iter().any(|t| t == server), "{server} na paleta do app");
+    }
+    assert!(ui.control(ids.palette_tabs).unwrap().visible());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Uma rota que atende mais de um método, pela linha "Também atende" (relatado por um app).
+#[test]
+fn a_route_with_more_than_one_method() {
+    let (dir, project) = project("rotas_metodos");
+    let (mut ide, state) = ide(&project);
+    let ids = ide.ids;
+    let ui = &mut ide.ui;
+    apiview::open(ui, &state, &ids);
+    let b = button(ui, "+ Rota");
+    ui.click(b);
+    fill(ui, "Caminho", "/salvar");
+    fill(ui, "Handler", "salvar");
+    let post = all(ui, dialog(ui)).into_iter().find(|&id| ui.get::<aylis_controls::CheckBox>(id).is_some_and(|c| c.text == "POST")).expect("a caixa do POST");
+    ui.click(post);
+    accept(ui);
+    let routes = Routes::load(&state);
+    let saved: Vec<_> = routes.modules[0].routes.iter().filter(|r| r.path == "/salvar").collect();
+    assert_eq!(saved.len(), 2, "uma por método: {saved:?}");
+    assert_eq!(saved[0].methods, aylis_api::ApiMethods::GET | aylis_api::ApiMethods::POST);
+    // Na lista, uma linha só, com os dois.
+    assert!(texts(ui).iter().any(|t| t == "GET POST"), "{:?}", texts(ui));
     let _ = std::fs::remove_dir_all(&dir);
 }

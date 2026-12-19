@@ -75,7 +75,7 @@ fn the_download_must_match_the_hash_and_the_exe_is_swapped() {
 fn a_signed_app_only_takes_a_file_signed_by_the_same_publisher() {
     let git = std::path::Path::new(r"C:\Program Files\Git\cmd\git.exe");
     let Signature::Valid(publisher) = signature(git) else {
-        eprintln!("sem um .exe com assinatura embutida nesta máquina: pulado");
+        eprintln!("[aylis-skip] sem um .exe com assinatura embutida nesta máquina: pulado");
         return;
     };
     assert!(!publisher.is_empty());

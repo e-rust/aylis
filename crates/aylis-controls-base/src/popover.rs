@@ -147,7 +147,9 @@ impl Popover {
             p.hover = !focus;
         }
         Self::opened(ui, id);
-        ui.follow(id, anchor);
+        // A borda do lado em que abriu fica presa: aberto acima, a de baixo (a lista que cresce
+        // sobe, sem cobrir a âncora); à esquerda, a da direita.
+        ui.follow_from(id, anchor, place.side == aylis_core::PopupSide::Left, place.side == aylis_core::PopupSide::Above);
         // Fecha com o clique fora, o Esc e a âncora escondida ou liberada; aberto com o foco,
         // também quando o foco sai dele (o Tab do último campo; a decisão D5 de 12/2026). O de
         // hover não tem o foco e não fecha por ele.

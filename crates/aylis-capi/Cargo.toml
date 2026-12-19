@@ -9,6 +9,8 @@ rust-version.workspace = true
 publish = false
 
 [lib]
+# Sem testes na biblioteca: o cargo test não liga um executável vazio (os testes ficam em tests/).
+test = false
 name = "aylis"
 crate-type = ["cdylib", "rlib"]
 

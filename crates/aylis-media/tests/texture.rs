@@ -33,7 +33,7 @@ fn adapter() -> Option<GpuDevice> {
     match mf::video_adapter() {
         Some(adapter_luid) => Some(GpuDevice::Direct3D11 { adapter_luid }),
         None => {
-            eprintln!("sem placa com decodificação: teste pulado");
+            eprintln!("[aylis-skip] sem placa com decodificação: teste pulado");
             None
         }
     }

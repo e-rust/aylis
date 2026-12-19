@@ -79,11 +79,14 @@ fn schemes(server: &ServerInfo, providers: &[Provider]) -> Map<String, Value> {
 }
 
 fn operation(m: &Module, r: &Route, params: &[Param]) -> Value {
-    let mut out = json!({ "tags": [m.label()], "operationId": format!("{}_{}", m.form, if r.table.is_some() { &r.handler } else { &r.name }), "responses": responses(r, params) });
+    // Uma rota com vários métodos: a operação do primeiro tem o nome dela; as outras, o método junto
+    // (os geradores de cliente usam o nome, e ele não se repete).
+    let extra = if r.methods.methods().len() > 1 && r.method != r.methods.first() { format!("_{}", r.method.name()) } else { String::new() };
+    let mut out = json!({ "tags": [m.label()], "operationId": format!("{}_{}{extra}", m.form, if r.table.is_some() { &r.handler } else { &r.name }), "responses": responses(r, params) });
     if !r.summary.trim().is_empty() {
         out["summary"] = r.summary.trim().into();
     }
-    let notes = notes(r);
+    let notes = notes(r, params);
     let text = [r.description.trim(), notes.as_str()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n\n");
     if !text.is_empty() {
         out["description"] = text.into();
@@ -93,7 +96,7 @@ fn operation(m: &Module, r: &Route, params: &[Param]) -> Value {
     }
     // O nome da função no cliente gerado.
     if model::is_identifier(&r.handler) {
-        out["x-aylis-handler"] = r.handler.clone().into();
+        out["x-aylis-handler"] = format!("{}{extra}", r.handler).into();
     }
     // O OpenAPI não descreve uma conexão que fica aberta: a página sabe por aqui.
     if r.kind.is_live() {
@@ -162,7 +165,18 @@ fn file_rules(p: &Param) -> String {
 }
 
 /// O que o cadastro diz da rota e não tem lugar no OpenAPI.
-fn notes(r: &Route) -> String {
+/// O texto de uma regra entre os parâmetros, na língua de quem lê (a documentação e o 400).
+pub(crate) fn rule_text(r: &model::Rule) -> String {
+    let names = r.names();
+    match r.kind {
+        model::ApiRuleKind::OneOf => tf("exatamente um de: {0}", &[&names]),
+        model::ApiRuleKind::AnyOf => tf("ao menos um de: {0}", &[&names]),
+        model::ApiRuleKind::Exclusive => tf("no máximo um de: {0}", &[&names]),
+        model::ApiRuleKind::AllOrNone => tf("todos ou nenhum de: {0}", &[&names]),
+    }
+}
+
+fn notes(r: &Route, params: &[Param]) -> String {
     let mut out = Vec::new();
     match r.kind {
         ApiRouteKind::Request => {}
@@ -184,6 +198,11 @@ fn notes(r: &Route) -> String {
     }
     if r.cache_time > 0 {
         out.push(tf("A resposta pode ter até {0} segundos", &[&(f64::from(r.cache_time.saturating_add(r.cache_browser)) / 1000.0)]));
+    }
+    // As regras entre os parâmetros (o OpenAPI 3.0 não as descreve nos parâmetros).
+    for rule in r.checked_rules(params).unwrap_or_default() {
+        let text = if rule.message.trim().is_empty() { rule_text(&rule) } else { format!("{} ({})", rule_text(&rule), rule.message.trim()) };
+        out.push(tf("Regra: {0}", &[&text]));
     }
     // Os dois espaços: a quebra de linha do Markdown.
     out.join("  \n")
@@ -298,6 +317,29 @@ fn schema(p: &Param) -> Value {
     if let Some(v) = &p.default {
         out["default"] = v.clone();
     }
+    // Os campos do objeto (ou de cada objeto da lista), com os mesmos limites.
+    if !p.fields.is_empty() {
+        let mut object = json!({ "type": "object", "properties": p.fields.iter().map(|f| {
+            let mut s = schema(f);
+            if !f.description.is_empty() {
+                s["description"] = f.description.clone().into();
+            }
+            (f.name.clone(), s)
+        }).collect::<Map<_, _>>() });
+        let required: Vec<&str> = p.fields.iter().filter(|f| f.required).map(|f| f.name.as_str()).collect();
+        if !required.is_empty() {
+            object["required"] = json!(required);
+        }
+        if p.kind == ParamType::List {
+            out["items"] = object;
+        } else {
+            out["type"] = "object".into();
+            out["properties"] = object["properties"].take();
+            if !required.is_empty() {
+                out["required"] = json!(required);
+            }
+        }
+    }
     out
 }
 
@@ -314,9 +356,14 @@ fn example(p: &Param) -> Value {
         ParamType::Boolean => json!(false),
         ParamType::Date => json!(p.min.or(p.max).and_then(|d| Date::from_days(d as i64)).map_or_else(|| "2026-01-31".to_string(), |d| d.to_string())),
         ParamType::Text => first.map_or_else(|| json!("a".repeat(min.clamp(0.0, 200.0) as usize)), |v| json!(v)),
-        ParamType::List | ParamType::Files => json!([]),
+        ParamType::List | ParamType::Files if p.fields.is_empty() => json!([]),
         ParamType::File => json!(""),
-        ParamType::Object => json!({}),
+        ParamType::Object if p.fields.is_empty() => json!({}),
+        // Um objeto com os obrigatórios, para o exemplo já passar na conferência.
+        _ => {
+            let object: Map<String, Value> = p.fields.iter().filter(|f| f.required || f.default.is_some()).map(|f| (f.name.clone(), example(f))).collect();
+            if p.kind == ParamType::List { json!([object]) } else { Value::Object(object) }
+        }
     }
 }
 
@@ -441,7 +488,7 @@ mod tests {
         };
         let read = Route { name: "rotObter".into(), path: "/{id}".into(), handler: "obter".into(), access: ApiAccess::Public, deprecated: true, params: vec![limits(param("id", "", "integer"), "1", "")], enabled: true, ..Default::default() };
         let off = Route { name: "rotOff".into(), path: "/off".into(), enabled: false, ..Default::default() };
-        vec![Module { form: "dm".into(), name: "mod".into(), title: "Clientes".into(), path: "/clientes".into(), description: "O cadastro".into(), enabled: true, routes: vec![create, read, off] }]
+        vec![Module { form: "dm".into(), name: "mod".into(), title: "Clientes".into(), path: "/clientes".into(), description: "O cadastro".into(), enabled: true, routes: vec![create, read, off], ..Default::default() }]
     }
 
     #[test]

@@ -97,3 +97,52 @@ fn map_projection_round_trips_and_parses_markers() {
     m.markers = "-23.56,-46.65,MASP".into();
     assert!(m.marker_list().is_empty());
 }
+
+/// Fora da janela (a captura de um quadro só: o PNG, a imagem da documentação), a grade sai
+/// inteira na primeira pintura; na janela (`live_paint`), os emojis novos dividem o limite de
+/// 8 ms por quadro e o controle pede mais quadros. A imagem da documentação saía vazia.
+#[test]
+fn a_single_capture_paints_the_whole_grid() {
+    struct Count(usize);
+    impl Canvas for Count {
+        fn save(&mut self) {}
+        fn restore(&mut self) {}
+        fn translate(&mut self, _: f32, _: f32) {}
+        fn scale(&mut self, _: f32, _: f32) {}
+        fn rotate(&mut self, _: f32) {}
+        fn clip_rect(&mut self, _: RectF) {}
+        fn save_layer(&mut self, _: f32) {}
+        fn fill_rect(&mut self, _: RectF, _: f32, _: &Brush) {}
+        fn stroke_rect(&mut self, _: RectF, _: f32, _: &Stroke) {}
+        fn fill_ellipse(&mut self, _: RectF, _: &Brush) {}
+        fn stroke_ellipse(&mut self, _: RectF, _: &Stroke) {}
+        fn draw_line(&mut self, _: PointF, _: PointF, _: &Stroke) {}
+        fn draw_text(&mut self, _: &str, _: RectF, _: &TextStyle) {
+            // Um desenho caro: com o limite, só uns poucos cabem no quadro.
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            self.0 += 1;
+        }
+        fn measure_text(&mut self, _: &str, _: &TextStyle) -> SizeF {
+            SizeF::new(10.0, 10.0)
+        }
+    }
+    let drawn = |live: bool| {
+        let mut ui = Ui::new();
+        ui.set_live_paint(live);
+        aylis_controls::register(&mut ui);
+        let form = ui.create("Form", None).unwrap();
+        ui.set_prop(form, "width", 360.0).unwrap();
+        ui.set_prop(form, "height", 420.0).unwrap();
+        ui.show(form).unwrap();
+        let picker = ui.create("EmojiPicker", Some(form)).unwrap();
+        ui.set_prop(picker, "align", "client").unwrap();
+        ui.layout();
+        let mut canvas = Count(0);
+        ui.paint(form, &mut canvas);
+        (canvas.0, ui.needs_repaint())
+    };
+    let (capture, _) = drawn(false);
+    let (live, more) = drawn(true);
+    assert!(capture > live * 2, "a captura desenhou {capture} textos, a janela {live}");
+    assert!(more, "na janela, o resto pede mais quadros");
+}

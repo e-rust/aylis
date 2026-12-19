@@ -9,6 +9,7 @@ uses
 
 function somar(Req: TDmPrincipalSomarRequest; Ctx: TApiContext): TApiResponse;
 function ecoar(Req: TDmPrincipalEcoarRequest; Ctx: TApiContext): TApiResponse;
+function pedir(Req: TDmPrincipalPedirRequest; Ctx: TApiContext): TApiResponse;
 function recusar(Req: TDmPrincipalRecusarRequest; Ctx: TApiContext): TApiResponse;
 function quebrar(Req: TDmPrincipalQuebrarRequest; Ctx: TApiContext): TApiResponse;
 function relatorio(Req: TDmPrincipalRelatorioRequest; Ctx: TApiContext): TApiResponse;
@@ -44,6 +45,27 @@ end;
 function ecoar(Req: TDmPrincipalEcoarRequest; Ctx: TApiContext): TApiResponse;
 begin
   Result := TApiResponse.Json(TJSONObject.Create(['nomeCompleto', Req.NomeCompleto, 'ligado', ApiJson(Req.Ligado), 'lista', Req.Lista.Clone, 'dados', Req.Dados.Clone]));
+end;
+
+function pedir(Req: TDmPrincipalPedirRequest; Ctx: TApiContext): TApiResponse;
+var
+  Pedido: TDmPrincipalPedirRequestPedido;
+  Total: Int64;
+  Primeiro: string;
+  I: Integer;
+begin
+  Pedido := Req.Pedido;
+  { A lista que não veio fica vazia (o teste manda uma com itens ou nenhuma). }
+  Total := -1;
+  Primeiro := '';
+  if Length(Pedido.Itens) > 0 then
+  begin
+    Total := 0;
+    for I := 0 to High(Pedido.Itens) do
+      Total := Total + Pedido.Itens[I].Qtd;
+    Primeiro := Pedido.Itens[0].Produto;
+  end;
+  Result := TApiResponse.Json(TJSONObject.Create(['numero', Pedido.Numero, 'cliente', Pedido.Cliente.NomeCompleto, 'vip', ApiJson(Pedido.Cliente.Vip), 'total', Total, 'primeiro', Primeiro, 'left', Req.AreaLeft]));
 end;
 
 function recusar(Req: TDmPrincipalRecusarRequest; Ctx: TApiContext): TApiResponse;

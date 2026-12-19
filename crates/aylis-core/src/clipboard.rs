@@ -259,3 +259,180 @@ pub fn has(ui: &mut Ui, format: &str) -> bool {
         _ => service.has(format),
     }
 }
+
+/// A área de transferência numa thread própria, com uma fila só: a gravação
+/// ([`set_content`](ClipboardService::set_content)) volta na hora, e as gravações saem na ordem
+/// em que foram pedidas. Uma leitura espera a fila esvaziar (lê o que acabou de ser gravado). O
+/// erro de gravação vai ao log (o stderr).
+///
+/// Por quê: no Windows, a gravação abre a área de transferência, e com outro programa segurando
+/// ela (um gerenciador de área de transferência, uma sessão remota) a abertura tenta de novo e
+/// esperava na thread da tela, que travava. O desktop usa sempre; o navegador e o celular, não.
+///
+/// O [`sequence`](ClipboardService::sequence) nunca espera a fila: com gravações na fila, é a
+/// marca da última pedida; depois, a mesma marca enquanto ninguém copiar por cima (o número do
+/// sistema ou, sem ele, o texto, conferidos logo depois de cada gravação). Assim a cópia do
+/// processo ([`set`]) vale desde a hora da gravação.
+pub struct QueuedClipboard {
+    sender: Option<std::sync::mpsc::Sender<Request>>,
+    /// Gravações pedidas e ainda não feitas.
+    pending: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    /// O número da última gravação pedida.
+    last_write: u64,
+    /// Avisa quando a thread termina (o `Drop` espera um pouco a fila sair).
+    done: Option<std::sync::mpsc::Receiver<()>>,
+}
+
+/// O bit das marcas das gravações do próprio processo (as do sistema ficam sem ele).
+const OWN_WRITE: u64 = 1 << 63;
+
+/// Quanto o `Drop` espera as gravações da fila ao fechar o app.
+const DRAIN_ON_DROP: std::time::Duration = std::time::Duration::from_secs(1);
+
+type Read = Box<dyn FnOnce(&mut dyn ClipboardService) + Send>;
+
+enum Request {
+    Write(Box<ClipboardContent>, u64),
+    Read(Read),
+    Sequence(std::sync::mpsc::Sender<u64>),
+}
+
+/// A marca do que está agora na área de transferência: o número do sistema ou, sem ele, um
+/// resumo do texto.
+fn current_mark(service: &mut dyn ClipboardService) -> u64 {
+    use std::hash::{Hash, Hasher};
+    match service.sequence() {
+        Some(n) => n & !OWN_WRITE,
+        None => {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            service.get_text().hash(&mut h);
+            h.finish() & !OWN_WRITE
+        }
+    }
+}
+
+impl QueuedClipboard {
+    /// Leva `service` para a thread da fila.
+    pub fn new(service: impl ClipboardService + Send + 'static) -> Option<Self> {
+        Self::spawn(move || Some(Box::new(service) as Box<dyn ClipboardService>))
+    }
+
+    /// Cria o serviço dentro da thread da fila (o que não pode mudar de thread nasce nela);
+    /// `None` se ele não nascer ou a thread não abrir.
+    pub fn spawn(create: impl FnOnce() -> Option<Box<dyn ClipboardService>> + Send + 'static) -> Option<Self> {
+        use std::sync::atomic::Ordering;
+        let (sender, requests) = std::sync::mpsc::channel::<Request>();
+        let (ready_tx, ready) = std::sync::mpsc::channel::<bool>();
+        let (done_tx, done) = std::sync::mpsc::channel::<()>();
+        let pending = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let counter = pending.clone();
+        std::thread::Builder::new()
+            .name("aylis-clipboard".into())
+            .spawn(move || {
+                let Some(mut service) = create() else {
+                    let _ = ready_tx.send(false);
+                    return;
+                };
+                let _ = ready_tx.send(true);
+                // A última gravação feita e a marca do sistema logo depois dela.
+                let mut written: Option<(u64, u64)> = None;
+                for request in requests {
+                    match request {
+                        Request::Write(content, id) => {
+                            if let Err(e) = service.try_set_content(&content) {
+                                crate::stderr_line!("aylis: área de transferência: a gravação falhou: {e}");
+                            }
+                            written = Some((id, current_mark(service.as_mut())));
+                            counter.fetch_sub(1, Ordering::SeqCst);
+                        }
+                        Request::Read(read) => read(service.as_mut()),
+                        Request::Sequence(answer) => {
+                            let now = current_mark(service.as_mut());
+                            let mark = match written {
+                                Some((id, after)) if after == now => OWN_WRITE | id,
+                                _ => now,
+                            };
+                            let _ = answer.send(mark);
+                        }
+                    }
+                }
+                let _ = done_tx.send(());
+            })
+            .ok()?;
+        ready.recv().ok().filter(|&ok| ok)?;
+        Some(Self { sender: Some(sender), pending, last_write: 0, done: Some(done) })
+    }
+
+    /// Quantas gravações ainda estão na fila.
+    pub fn pending(&self) -> u64 {
+        self.pending.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Roda `read` na thread, depois das gravações da fila, e espera a resposta.
+    fn ask<T: Send + 'static>(&self, read: impl FnOnce(&mut dyn ClipboardService) -> T + Send + 'static) -> Option<T> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let request = Request::Read(Box::new(move |service| {
+            let _ = tx.send(read(service));
+        }));
+        self.sender.as_ref()?.send(request).ok()?;
+        rx.recv().ok()
+    }
+}
+
+impl ClipboardService for QueuedClipboard {
+    fn get_text(&mut self) -> Option<String> {
+        self.ask(|s| s.get_text()).flatten()
+    }
+
+    fn set_text(&mut self, text: &str) {
+        self.set_content(&ClipboardContent::text(text));
+    }
+
+    fn set_content(&mut self, content: &ClipboardContent) {
+        let Some(sender) = self.sender.as_ref() else { return };
+        self.last_write += 1;
+        self.pending.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if sender.send(Request::Write(Box::new(content.clone()), self.last_write)).is_err() {
+            self.pending.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+            crate::stderr_line!("aylis: área de transferência: a thread da fila parou");
+        }
+    }
+
+    fn get_html(&mut self) -> Option<String> {
+        self.ask(|s| s.get_html()).flatten()
+    }
+
+    fn get_image(&mut self) -> Option<Image> {
+        self.ask(|s| s.get_image()).flatten()
+    }
+
+    fn get_data(&mut self, format: &str) -> Option<Vec<u8>> {
+        let format = format.to_string();
+        self.ask(move |s| s.get_data(&format)).flatten()
+    }
+
+    fn has(&mut self, format: &str) -> bool {
+        let format = format.to_string();
+        self.ask(move |s| s.has(&format)).unwrap_or(false)
+    }
+
+    fn sequence(&mut self) -> Option<u64> {
+        if self.pending() > 0 {
+            return Some(OWN_WRITE | self.last_write);
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.sender.as_ref()?.send(Request::Sequence(tx)).ok()?;
+        rx.recv().ok()
+    }
+}
+
+impl Drop for QueuedClipboard {
+    /// Fecha a fila e espera um pouco as gravações que faltam: copiar e fechar o app logo em
+    /// seguida não perde a cópia (o que o sistema guarda fica depois de o app sair).
+    fn drop(&mut self) {
+        self.sender = None;
+        if let Some(done) = self.done.take() {
+            let _ = done.recv_timeout(DRAIN_ON_DROP);
+        }
+    }
+}

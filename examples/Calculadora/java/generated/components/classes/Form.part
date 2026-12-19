@@ -101,6 +101,14 @@
             setProp("layer_cache", value.value);
         }
 
+        public ImageQuality getImageQuality() {
+            return ImageQuality.of(getProp("image_quality"));
+        }
+
+        public void setImageQuality(ImageQuality value) {
+            setProp("image_quality", value.value);
+        }
+
         public long getFrameReuseKb() {
             return (long) asNumber(getProp("frame_reuse_kb"));
         }

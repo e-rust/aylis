@@ -272,6 +272,40 @@ pub fn windows(icon: &Icon, path: &Path) -> Result<(), String> {
     write(path, &ico(icon, &[16, 24, 32, 48, 64, 128, 256]))
 }
 
+/// O ícone da janela e da bandeja de um ícone em SVG: o PNG de 256 × 256 que o `build.rs` embute
+/// ([`aylis_build::APP_ICON_PNG`]; o sistema só aceita pixels). Um ícone PNG ou JPEG vai como
+/// está e não precisa dele.
+pub fn window_png(icon: &Icon, dir: &Path) -> Result<(), String> {
+    write(&dir.join(aylis_build::APP_ICON_PNG), &png(&icon.render(256)))
+}
+
+/// Põe em dia o que a compilação embute do ícone do projeto (`publish.icon`): o `.ico` do
+/// Windows e, num SVG, o PNG da janela e da bandeja ([`window_png`]). Refaz só quando o ícone é
+/// mais novo que eles (o Executar chama sempre). Devolve os avisos do ícone.
+pub fn project_icons(project: &aylis_project::Project) -> Result<Vec<String>, String> {
+    let name = project.publish.icon.trim();
+    if name.is_empty() {
+        return Ok(Vec::new());
+    }
+    let source = project.file(name);
+    let modified = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let Some(changed) = modified(&source) else { return Err(format!("o ícone do projeto ({name}) não existe")) };
+    let dir = project.dir();
+    let mut outputs = vec![dir.join(aylis_build::APP_ICON)];
+    if aylis_build::is_svg(name) {
+        outputs.push(dir.join(aylis_build::APP_ICON_PNG));
+    }
+    if outputs.iter().all(|o| modified(o).is_some_and(|m| m >= changed)) {
+        return Ok(Vec::new());
+    }
+    let icon = Icon::open(&source)?;
+    windows(&icon, &outputs[0])?;
+    if aylis_build::is_svg(name) {
+        window_png(&icon, &dir)?;
+    }
+    Ok(icon.warnings())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -306,6 +340,35 @@ mod tests {
         let s = Icon::from_bytes(svg, true).unwrap();
         assert!(s.warnings().is_empty(), "SVG não tem limite");
         assert_eq!(*s.render(64).get_pixel(32, 32), Rgba([0, 0, 255, 255]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// O ícone do projeto em SVG: a compilação ganha o PNG de 256 × 256 (com desenho, não vazio)
+    /// que a janela e a bandeja mostram, e o `.ico`; de novo, sem o SVG mudar, nada é refeito.
+    #[test]
+    fn an_svg_project_icon_becomes_the_window_png() {
+        let dir = std::env::temp_dir().join(format!("aylis-svg-icon-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut project = aylis_project::create(&dir, "Icone", aylis_project::Language::Rust).unwrap();
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#2563EB"/></svg>"##;
+        std::fs::create_dir_all(project.dir().join("assets/images")).unwrap();
+        std::fs::write(project.dir().join("assets/images/icone.svg"), svg).unwrap();
+        project.publish.icon = "assets/images/icone.svg".into();
+        project.save().unwrap();
+        assert!(project_icons(&project).unwrap().is_empty(), "SVG não avisa tamanho");
+        let png_path = project.dir().join(aylis_build::APP_ICON_PNG);
+        let img = image::open(&png_path).unwrap().to_rgba8();
+        assert_eq!((img.width(), img.height()), (256, 256));
+        assert_eq!(*img.get_pixel(128, 128), Rgba([0x25, 0x63, 0xEB, 255]), "o meio do círculo");
+        assert_eq!(img.get_pixel(1, 1)[3], 0, "o canto fica transparente");
+        assert!(project.dir().join(aylis_build::APP_ICON).is_file(), "o .ico também");
+        assert_eq!(aylis_build::window_icon_file(&project.publish.icon), aylis_build::APP_ICON_PNG);
+        assert_eq!(aylis_build::window_icon_file("assets/images/logo.png"), "assets/images/logo.png");
+        // Em dia: nada é regravado.
+        let before = std::fs::metadata(&png_path).unwrap().modified().unwrap();
+        project_icons(&project).unwrap();
+        assert_eq!(std::fs::metadata(&png_path).unwrap().modified().unwrap(), before);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

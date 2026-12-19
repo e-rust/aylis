@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 #[test]
 fn a_screen_connects_to_the_bridge_and_gets_its_own_backend() {
     if Command::new("bun").arg("--version").output().is_err() {
-        eprintln!("bun não encontrado: pulado");
+        eprintln!("[aylis-skip] bun não encontrado: pulado");
         return;
     }
     let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
@@ -154,7 +154,7 @@ fn sessions_scenario(lang: &str, backend: &[&str]) {
 #[test]
 fn sessions_in_python() {
     if Command::new("python").arg("--version").output().is_err() {
-        return eprintln!("python não encontrado: pulado");
+        return eprintln!("[aylis-skip] python não encontrado: pulado");
     }
     sessions_scenario("python", &["python", "crates/aylis-host/tests/data/sessions_backend.py"]);
 }
@@ -163,7 +163,7 @@ fn sessions_in_python() {
 fn sessions_in_typescript() {
     let node = Command::new("node").arg("--version").output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().trim_start_matches('v').to_string());
     if !node.is_some_and(|v| v.split('.').next().and_then(|m| m.parse::<u32>().ok()).is_some_and(|m| m >= 23)) {
-        return eprintln!("Node 23+ não encontrado: pulado");
+        return eprintln!("[aylis-skip] Node 23+ não encontrado: pulado");
     }
     sessions_scenario("typescript", &["node", "--experimental-strip-types", "--no-warnings", "crates/aylis-host/tests/data/sessions_backend.ts"]);
 }
@@ -185,7 +185,7 @@ fn root() -> std::path::PathBuf {
 
 #[test]
 fn sessions_in_go() {
-    let Ok(go) = aylis_tools::hostlang::find(aylis_project::Language::Go).map(|t| t.program) else { return eprintln!("go não encontrado: pulado") };
+    let Ok(go) = aylis_tools::hostlang::find(aylis_project::Language::Go).map(|t| t.program) else { return eprintln!("[aylis-skip] go não encontrado: pulado") };
     let exe = std::env::temp_dir().join(format!("aylis_go_sessions_{}{}", std::process::id(), std::env::consts::EXE_SUFFIX));
     if build_backend(Command::new(&go).current_dir(root().join("clients/go")).args(["build", "-o"]).arg(&exe).arg("./sessions_test_backend")) {
         sessions_scenario("go", &[exe.to_str().unwrap()]);
@@ -195,7 +195,7 @@ fn sessions_in_go() {
 
 #[test]
 fn sessions_in_csharp() {
-    let Ok(dotnet) = aylis_tools::hostlang::find(aylis_project::Language::CSharp).map(|t| t.program) else { return eprintln!("dotnet não encontrado: pulado") };
+    let Ok(dotnet) = aylis_tools::hostlang::find(aylis_project::Language::CSharp).map(|t| t.program) else { return eprintln!("[aylis-skip] dotnet não encontrado: pulado") };
     let out = std::env::temp_dir().join(format!("aylis_cs_sessions_{}", std::process::id()));
     let project = root().join("crates/aylis-host/tests/data/sessions_csharp");
     let built = build_backend(
@@ -211,7 +211,7 @@ fn sessions_in_csharp() {
 #[test]
 fn sessions_in_java() {
     if Command::new("javac").arg("-version").output().is_err() {
-        return eprintln!("javac não encontrado: pulado");
+        return eprintln!("[aylis-skip] javac não encontrado: pulado");
     }
     let out = std::env::temp_dir().join(format!("aylis_java_sessions_{}", std::process::id()));
     let built = build_backend(
@@ -230,7 +230,7 @@ fn sessions_in_java() {
 
 #[test]
 fn sessions_in_cpp() {
-    let Ok(cpp) = aylis_tools::hostlang::find(aylis_project::Language::Cpp) else { return eprintln!("C++ não encontrado: pulado") };
+    let Ok(cpp) = aylis_tools::hostlang::find(aylis_project::Language::Cpp) else { return eprintln!("[aylis-skip] C++ não encontrado: pulado") };
     let exe = std::env::temp_dir().join(format!("aylis_cpp_sessions_{}{}", std::process::id(), std::env::consts::EXE_SUFFIX));
     let source = root().join("crates/aylis-host/tests/data/sessions_backend.cpp");
     let built = if cpp.program.extension().is_some_and(|e| e == "bat") {
@@ -268,7 +268,7 @@ impl Drop for Bridge {
 
 #[test]
 fn sessions_in_free_pascal() {
-    let Ok(pascal) = aylis_tools::hostlang::find(aylis_project::Language::Pascal) else { return eprintln!("fpc não encontrado: pulado") };
+    let Ok(pascal) = aylis_tools::hostlang::find(aylis_project::Language::Pascal) else { return eprintln!("[aylis-skip] fpc não encontrado: pulado") };
     let out = std::env::temp_dir().join(format!("aylis_fpc_sessions_{}", std::process::id()));
     std::fs::create_dir_all(&out).unwrap();
     let mut cmd = Command::new(&pascal.program);

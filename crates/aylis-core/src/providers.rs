@@ -12,7 +12,8 @@
 //! dos documentos do `DocViewer` ([`PagedDocumentProvider`], [`SpreadsheetProvider`],
 //! [`TextDocumentProvider`] e [`DocumentConverterProvider`]; veja [`documents`]) e o do corretor
 //! ortográfico dos campos ([`SpellProvider`], ligado pelo `spell_provider`) e o dos bancos de dados
-//! do `Database` ([`DatabaseProvider`]; veja [`database`]). O componente provedor devolve o seu em [`Component::provided`](crate::Component::provided).
+//! do `Database` ([`DatabaseProvider`]; veja [`database`]) e o do reconhecimento de texto em imagem
+//! do `TextRecognizer` ([`OcrProvider`]). O componente provedor devolve o seu em [`Component::provided`](crate::Component::provided).
 
 pub mod database;
 pub mod documents;
@@ -39,6 +40,7 @@ pub enum Provided<'a> {
     TextDocument(&'a dyn TextDocumentProvider),
     Spell(&'a dyn SpellProvider),
     Database(&'a dyn DatabaseProvider),
+    Ocr(&'a dyn OcrProvider),
 }
 
 // ---------------------------------------------------------------------------
@@ -301,6 +303,41 @@ pub trait MediaTagsProvider {
 }
 
 // ---------------------------------------------------------------------------
+// Reconhecimento de texto em imagem (OCR)
+
+/// Uma linha de texto achada na imagem, com o retângulo dela em pixels da imagem (a origem no
+/// canto de cima à esquerda).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OcrLine {
+    pub text: String,
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+/// O que o OCR achou: o texto inteiro (as linhas separadas por `\n`) e as linhas.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OcrResult {
+    pub text: String,
+    pub lines: Vec<OcrLine>,
+}
+
+/// Quem reconhece: recebe a imagem e a língua (código BCP-47 como `pt-BR`; vazio, a do
+/// sistema) e devolve o texto. Roda fora da thread da tela (o reconhecimento leva de dezenas de
+/// milissegundos a segundos): o componente leva para uma thread e volta à tela por `post`.
+pub type OcrRecognizer = std::sync::Arc<dyn Fn(&crate::Image, &str) -> Result<OcrResult, String> + Send + Sync>;
+
+/// O provedor do reconhecimento de texto em imagem (o `TextRecognizer`): devolve o
+/// reconhecedor, que vai para outra thread, como o [`MediaTagsProvider`].
+pub trait OcrProvider {
+    /// As línguas que sabe reconhecer (códigos BCP-47, como `pt-BR` e `en-US`).
+    fn languages(&self) -> Vec<String>;
+    /// O reconhecedor (que roda em qualquer thread).
+    fn recognizer(&self) -> OcrRecognizer;
+}
+
+// ---------------------------------------------------------------------------
 // Rede: HTTP e WebSocket
 
 /// Um pedido HTTP: o método, o endereço, os cabeçalhos e o corpo, com os limites que o
@@ -326,6 +363,69 @@ pub struct HttpRequest {
     /// aparece inteiro: até o fim, ele tem `.part` no nome. No navegador, ele vai
     /// para os downloads, e do caminho vale só o nome.
     pub save_to: Option<std::path::PathBuf>,
+    /// Por onde o pedido sai: o proxy do sistema (o padrão), direto ou o de
+    /// [`proxy_url`](Self::proxy_url). No navegador não muda nada (quem decide é ele).
+    pub proxy: HttpProxy,
+    /// O proxy do [`HttpProxy::Custom`] (`http://10.0.0.1:3128`, com `usuário:senha@` se
+    /// precisar); nos outros modos, não vale.
+    pub proxy_url: String,
+    /// Quem recebe o progresso da resposta (recebidos e total; total 0 quando o servidor não
+    /// manda o tamanho). O provedor chama juntando (no máximo ~10 vezes por segundo) e sempre
+    /// uma vez no fim, com recebidos = total. Roda na thread do provedor.
+    pub on_progress: Option<HttpOnProgress>,
+}
+
+/// Por onde os pedidos HTTP saem (a propriedade `proxy` do `HttpClient`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HttpProxy {
+    /// O proxy do sistema: no Windows, o configurado nas opções de internet (`ProxyEnable`,
+    /// `ProxyServer` e as exceções do `ProxyOverride`, com o `<local>`); no Linux, no macOS e no
+    /// celular, as variáveis `HTTPS_PROXY`/`HTTP_PROXY`/`ALL_PROXY`/`NO_PROXY`. O arquivo de
+    /// configuração automática (PAC) fica de fora. Este computador (`localhost`, `127.0.0.1`,
+    /// `::1`) vai sempre direto.
+    #[default]
+    System,
+    /// Direto, sem proxy.
+    None,
+    /// O proxy do `proxy_url`, para todo endereço.
+    Custom,
+}
+
+impl crate::prop::PropEnum for HttpProxy {
+    const NAMES: &'static [&'static str] = &["system", "none", "custom"];
+    fn from_index(index: usize) -> Option<Self> {
+        [Self::System, Self::None, Self::Custom].get(index).copied()
+    }
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// O progresso de uma resposta ([`HttpRequest::on_progress`]): recebidos e total, em bytes.
+#[derive(Clone)]
+pub struct HttpOnProgress(pub std::sync::Arc<dyn Fn(u64, u64) + Send + Sync>);
+
+impl HttpOnProgress {
+    pub fn new(f: impl Fn(u64, u64) + Send + Sync + 'static) -> Self {
+        Self(std::sync::Arc::new(f))
+    }
+
+    pub fn call(&self, received: u64, total: u64) {
+        (self.0)(received, total);
+    }
+}
+
+impl std::fmt::Debug for HttpOnProgress {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("HttpOnProgress")
+    }
+}
+
+/// Dois são iguais quando são o mesmo receptor.
+impl PartialEq for HttpOnProgress {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
 }
 
 /// O tamanho padrão da maior resposta aceita (16 MB).
@@ -333,7 +433,20 @@ pub const HTTP_MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 
 impl Default for HttpRequest {
     fn default() -> Self {
-        Self { method: "GET".into(), url: String::new(), headers: Vec::new(), body: Vec::new(), timeout_ms: 30_000, max_response_bytes: HTTP_MAX_RESPONSE, max_redirects: 5, allow_http: false, save_to: None }
+        Self {
+            method: "GET".into(),
+            url: String::new(),
+            headers: Vec::new(),
+            body: Vec::new(),
+            timeout_ms: 30_000,
+            max_response_bytes: HTTP_MAX_RESPONSE,
+            max_redirects: 5,
+            allow_http: false,
+            save_to: None,
+            proxy: HttpProxy::System,
+            proxy_url: String::new(),
+            on_progress: None,
+        }
     }
 }
 
@@ -418,6 +531,19 @@ impl HttpRequest {
 
     pub fn allow_http(mut self, allow: bool) -> Self {
         self.allow_http = allow;
+        self
+    }
+
+    /// Por onde o pedido sai ([`proxy`](Self::proxy)); `url` só vale com [`HttpProxy::Custom`].
+    pub fn proxy(mut self, proxy: HttpProxy, url: impl Into<String>) -> Self {
+        self.proxy = proxy;
+        self.proxy_url = url.into();
+        self
+    }
+
+    /// Recebe o progresso da resposta ([`on_progress`](Self::on_progress)).
+    pub fn progress(mut self, f: impl Fn(u64, u64) + Send + Sync + 'static) -> Self {
+        self.on_progress = Some(HttpOnProgress::new(f));
         self
     }
 
@@ -591,7 +717,9 @@ impl HttpResponse {
 pub type HttpDone = Box<dyn FnOnce(Result<HttpResponse, String>) + Send>;
 
 /// Quem faz os pedidos HTTP (o `ureq` no desktop e no celular, o `fetch` no navegador). Erro
-/// é só falha de transporte (endereço, TLS, prazo, limite); um 404 é resposta.
+/// é só falha de transporte (endereço, TLS, prazo, limite); um 404 é resposta. O provedor
+/// respeita o [`HttpRequest::proxy`] e chama o [`HttpRequest::on_progress`] quando sabe; um
+/// que não sabe ignora os dois.
 pub trait HttpProvider {
     /// Manda `request` sem travar a tela; `done` recebe a resposta, uma vez só.
     fn send(&self, request: HttpRequest, done: HttpDone);

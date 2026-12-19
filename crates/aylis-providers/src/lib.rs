@@ -25,6 +25,8 @@
 //! - `net` (features `http` e `websocket`): o `HttpClient` e o `WebSocketClient`, com os
 //!   provedores `AylisHttpProvider` e `AylisWebSocketProvider` (o ureq e o tungstenite, ou o
 //!   `fetch` e o `WebSocket` do navegador).
+//! - `ocr`: o reconhecimento de texto em imagem, o `TextRecognizer`, com o
+//!   provedor `WindowsOcr` (o `Windows.Media.Ocr`; fora do Windows, recusa).
 //!
 //! Os provedores ficam na aba "Providers" da paleta.
 
@@ -34,6 +36,7 @@ pub mod docs;
 mod export;
 #[cfg(any(feature = "http", feature = "websocket"))]
 pub mod net;
+pub mod ocr;
 pub mod ole;
 pub mod office;
 pub mod spell;
@@ -55,6 +58,7 @@ pub use docs::HayroPdf;
 pub use docs::OfficeText;
 pub use docs::install_documents;
 pub use export::{CsvProvider, Export, XlsxProvider};
+pub use ocr::{RecognitionError, RecognizedLine, RecognizedText, TextRecognizer, WindowsOcr};
 pub use ole::OleObject;
 pub use office::OfficeConverter;
 pub use spell::{SystemSpellChecker, WordListSpellChecker};
@@ -152,4 +156,8 @@ pub fn register(ui: &mut Ui) {
     ui.register_class::<Updater>("System");
     #[cfg(any(feature = "http", feature = "websocket"))]
     net::register(ui);
+    // Sempre registrados: sem a feature `ocr` (ou fora do Windows), o `WindowsOcr` recusa com o
+    // motivo, e o form carrega igual.
+    ui.register_class::<TextRecognizer>("System");
+    ui.register_class::<WindowsOcr>("Providers");
 }

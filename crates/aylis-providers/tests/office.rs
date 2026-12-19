@@ -42,7 +42,7 @@ fn the_converter_offers_the_office_formats_and_runs_soffice_without_a_shell() {
 #[test]
 fn an_installed_libreoffice_turns_a_docx_into_a_pdf() {
     let Some(program) = soffice() else {
-        eprintln!("sem o LibreOffice nesta máquina: pulado");
+        eprintln!("[aylis-skip] sem o LibreOffice nesta máquina: pulado");
         return;
     };
     let docx = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../aylis-docview/tests/data/sample.docx")).unwrap();

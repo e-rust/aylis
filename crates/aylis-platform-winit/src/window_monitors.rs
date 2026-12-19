@@ -12,9 +12,12 @@ impl App {
     }
 
     /// Os monitores mudaram? Pergunta ao sistema no máximo a cada 2 s (os modos de vídeo, só
-    /// quando a lista muda) e diz a cada form em que monitor está a janela dele.
+    /// quando a lista muda) e diz a cada form em que monitor está a janela dele. O aviso do
+    /// sistema ([`monitors_changed_by_system`]) confere na hora, passando pela trava; a
+    /// conferência barrada pela trava fica para o fim dela ([`MonitorCheck`]).
     pub(crate) fn refresh_monitors(&mut self, event_loop: &ActiveEventLoop, force: bool) {
-        if !force && self.monitors_checked.is_some_and(|t| t.elapsed() < Duration::from_secs(2)) {
+        let force = take_system_change() || force;
+        if !self.monitor_check.begin(Instant::now(), force) {
             // No Wayland o monitor da janela só se sabe pelo `wl_surface.enter`, que o compositor
             // manda depois do primeiro quadro: ao criar a janela, o `current_monitor` ainda é
             // `None`. Enquanto alguma não tem monitor, confere a cada volta (barato: o winit
@@ -24,7 +27,6 @@ impl App {
             }
             return;
         }
-        self.monitors_checked = Some(Instant::now());
         let light = monitors::list(event_loop, false);
         let known: Vec<aylis_core::monitors::Monitor> = self.ui.monitors().iter().map(|m| aylis_core::monitors::Monitor { modes: Vec::new(), ..m.clone() }).collect();
         if light != known {
@@ -32,6 +34,11 @@ impl App {
             self.monitors_changed();
         }
         self.sync_form_monitors();
+    }
+
+    /// Quando o laço tem de acordar para conferir os monitores (`None`: nada pendente).
+    pub(crate) fn monitor_wake(&self) -> Option<Instant> {
+        self.monitor_check.wake()
     }
 
     /// Em que monitor está a janela de cada form.
@@ -227,7 +234,12 @@ impl App {
                 (p.x, p.y) = (at.x, at.y);
             }
             let size = w.window.inner_size();
-            if size.width > 0 && size.height > 0 {
+            // Abaixo do mínimo do form (um pedido de fora que passou), o tamanho guardado fica o de
+            // antes: a janela nunca reabre menor que o mínimo.
+            let [min_w, min_h, _, _] = self.size_limits(form);
+            let scale = if self.ui.physical_pixels(form) { 1.0 } else { w.window.scale_factor() };
+            let small = (size.width as f64) + 0.5 < min_w * scale || (size.height as f64) + 0.5 < min_h * scale;
+            if size.width > 0 && size.height > 0 && !small {
                 (p.width, p.height) = (size.width, size.height);
             }
         }
@@ -271,5 +283,108 @@ impl App {
             cb.set_size(logical.width as f32, logical.height as f32);
         }
         self.update_safe_area(index);
+    }
+}
+
+/// O sistema avisou que os monitores mudaram: a próxima volta do laço confere, passando pela
+/// trava de 2 s. Quem chama acorda o laço (o `WM_DISPLAYCHANGE` do Windows já acorda; o
+/// `NSApplicationDidChangeScreenParametersNotification` do macOS, pelo `mac_system`, acorda
+/// pela fila dos avisos). Atômico: o aviso pode vir de outra thread. No Linux, o winit já
+/// acorda o laço com a mudança das saídas.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+pub(crate) fn monitors_changed_by_system() {
+    SYSTEM_CHANGED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// O aviso de [`monitors_changed_by_system`], consumido.
+fn take_system_change() -> bool {
+    SYSTEM_CHANGED.swap(false, std::sync::atomic::Ordering::Relaxed)
+}
+
+static SYSTEM_CHANGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// A trava de 2 s da conferência dos monitores e o despertar que ela deixa. Antes, a conferência
+/// barrada pela trava se perdia: com o app parado, a troca de monitor só aparecia no próximo
+/// evento qualquer. Agora a barrada marca um despertar único no fim da trava; feita a
+/// conferência, sem outra barrada, nada fica agendado.
+#[derive(Default)]
+pub(crate) struct MonitorCheck {
+    /// Quando conferiu pela última vez.
+    last: Option<Instant>,
+    /// O fim da trava, quando uma conferência foi barrada por ela.
+    wake: Option<Instant>,
+}
+
+impl MonitorCheck {
+    /// O intervalo mínimo entre duas conferências (a lista de monitores custa ao sistema).
+    pub(crate) const GAP: Duration = Duration::from_secs(2);
+
+    /// Pode conferir agora (`force`: o sistema avisou)? Barrada pela trava, marca o despertar no
+    /// fim dela.
+    pub(crate) fn begin(&mut self, now: Instant, force: bool) -> bool {
+        match self.last {
+            Some(last) if !force && now < last + Self::GAP => {
+                self.wake = Some(last + Self::GAP);
+                false
+            }
+            _ => {
+                self.last = Some(now);
+                self.wake = None;
+                true
+            }
+        }
+    }
+
+    /// Quando o laço tem de acordar para conferir (`None`: nada pendente).
+    pub(crate) fn wake(&self) -> Option<Instant> {
+        self.wake
+    }
+
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_check_barred_by_the_lock_schedules_one_wake_at_its_end() {
+        let mut check = MonitorCheck::default();
+        let start = Instant::now();
+        assert!(check.begin(start, false), "a primeira conferência passa");
+        assert_eq!(check.wake(), None, "sem barrada, nada agendado");
+        let soon = start + Duration::from_millis(300);
+        assert!(!check.begin(soon, false), "dentro da trava, barrada");
+        assert_eq!(check.wake(), Some(start + MonitorCheck::GAP), "o despertar no fim da trava");
+        // Outra barrada antes do fim não empurra o despertar.
+        assert!(!check.begin(start + Duration::from_millis(900), false));
+        assert_eq!(check.wake(), Some(start + MonitorCheck::GAP));
+    }
+
+    #[test]
+    fn the_wake_delivers_the_check_and_leaves_nothing_scheduled() {
+        let mut check = MonitorCheck::default();
+        let start = Instant::now();
+        check.begin(start, false);
+        check.begin(start + Duration::from_millis(500), false);
+        let due = check.wake().expect("despertar agendado");
+        assert!(check.begin(due, false), "no despertar, a conferência passa");
+        assert_eq!(check.wake(), None, "depois dela, nada fica agendado (não vira periódico)");
+    }
+
+    #[test]
+    fn the_system_notice_checks_inside_the_lock_and_clears_the_wake() {
+        let mut check = MonitorCheck::default();
+        let start = Instant::now();
+        check.begin(start, false);
+        check.begin(start + Duration::from_millis(200), false);
+        assert!(check.begin(start + Duration::from_millis(400), true), "o aviso do sistema passa pela trava");
+        assert_eq!(check.wake(), None);
+    }
+
+    #[test]
+    fn the_system_notice_flag_is_consumed_once() {
+        monitors_changed_by_system();
+        assert!(take_system_change());
+        assert!(!take_system_change());
     }
 }

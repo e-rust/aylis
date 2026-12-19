@@ -65,6 +65,7 @@ mod text_menu;
 mod taskbar;
 mod titlebar;
 mod tray;
+mod global_hotkey;
 mod frame_view;
 mod crop_box;
 mod media_card;
@@ -113,7 +114,8 @@ pub use platform::{
 pub use emoji::{EMOJI_MAX_RESULTS, EmojiGroups, EmojiInfo, EmojiPicker, emoji_groups, emoji_list};
 pub use titlebar::TitleBar;
 pub use taskbar::Taskbar;
-pub use tray::TrayIcon;
+pub use tray::{BadgePosition, BalloonStyle, TrayIcon};
+pub use global_hotkey::GlobalHotkey;
 pub use planner::{CalendarEvent, CalendarEventClick, CalendarView, CommandPalette, EventCalendar, PALETTE_SELECTION, PaletteSelection, parse_events};
 pub use render_settings::RenderSettings;
 pub use window_settings::{WindowSettings, WindowSettingsScope};
@@ -121,7 +123,10 @@ pub use image_list::{IMAGE_LIST_ITEM, ImageList, ImageListItem, Picture};
 pub use list_header::{HEADER_COLUMN, HeaderColumn, ListHeader};
 pub use recycler::{Kinder, ListAnchor, ListOrientation, LoadMoreAt, RowSource, ScrollAlign, ScrollBarMode, SelectionMode, Sizer, SwipeAction, VirtualList};
 pub use recorder::{Analytics, EventRecorder, Recording, RECORDING_EXTENSION};
-pub use aylis_controls_system::{ApplicationEvents, BusyAction, BusyWatcher, DataModule, EventInterceptor, ExceptionEvent, FrameTimer, InterceptScope, NotificationEvent, NotificationInputValue, ServiceEvents, Timer};
+pub use aylis_controls_system::{
+    ApplicationEvents, BusyAction, BusyWatcher, DataModule, EventInterceptor, DiskSpace, disk_space, ExceptionEvent, FolderChange, FolderChangeEvent, FolderChangeKind, FolderWatcher, FrameTimer, InterceptScope, NotificationEvent,
+    NotificationInputValue, ServiceEvents, Timer,
+};
 pub use system::{DialogKind, DlgKind, MessageDialog, Notification, OpenDialog, SaveDialog, confirm, confirm_with, confirm_with_icon, message_dlg, parse_filter, prompt, set_dialog_icon, set_prompt_required, show_message, toast};
 pub use tabs::{Expander, GroupBox, StatusBar, TabControl, TabItem, TabPosition, ToolBar};
 pub use feedback::{ToastKind, ToastStack, notify};

@@ -424,6 +424,34 @@ fn avatar_group_initials_match_avatar() {
     }
 }
 
+/// Os `items` do grupo: as iniciais e a cor de cada pessoa, valendo no lugar do `names`, e a
+/// dica do avatar sob o mouse (o "+N" lista quem ficou de fora).
+#[test]
+fn avatar_group_items_bring_initials_colors_and_hints() {
+    let (mut ui, f) = setup();
+    let g = ui.add(AvatarGroup::default(), f);
+    place(&mut ui, g, 0.0, 0.0, 200.0, 40.0);
+    let items = r##"[{"name":"Ana Lima","initials":"AL","color":"#FF0000","hint":"Ana (dona)"},{"name":"Bruno Reis"},{"name":"Carla"},{"name":"Davi"},{"name":"Eva"}]"##;
+    ui.set_prop(g, "items", items).unwrap();
+    ui.set_prop(g, "max", 3i64).unwrap();
+    let p = paint(&mut ui, f);
+    assert!(p.text("AL").is_some() && p.text("BR").is_some(), "textos {:?}", p.texts);
+    assert!(p.text("+3").is_some(), "o último vira +3: {:?}", p.texts);
+    // As dicas: o primeiro (o centro a 18 px) e o "+N" (o terceiro, a 2 × 25,2 + 18).
+    let hint_at = |ui: &mut Ui, x: f32| {
+        ui.pointer_move(f, PointerEvent { position: PointF::new(x, 20.0), ..Default::default() });
+        ui.control(g).unwrap().hint().to_string()
+    };
+    assert_eq!(hint_at(&mut ui, 8.0), "Ana (dona)");
+    assert_eq!(hint_at(&mut ui, 30.0), "Bruno Reis", "a sobreposição: o da frente");
+    assert_eq!(hint_at(&mut ui, 2.0 * 25.2 + 18.0), "Carla, Davi, Eva");
+    // Sem itens, o `names` volta, e o grupo não pede o mouse.
+    ui.set_prop(g, "names", "Xu Yi").unwrap();
+    assert!(paint(&mut ui, f).text("XY").is_none(), "com itens, o `names` não vale");
+    ui.set_prop(g, "items", "").unwrap();
+    assert!(paint(&mut ui, f).text("XY").is_some());
+}
+
 #[test]
 fn avatar_has_picture_answers_before_paint() {
     let (mut ui, f) = setup();

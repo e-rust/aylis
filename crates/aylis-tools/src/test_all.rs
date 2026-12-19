@@ -11,10 +11,15 @@
 //!   de pastas e arquivos do repositório; `{"always": "motivo"}`: o que o hash não pega, como as
 //!   ferramentas das linguagens, o hardware ou compilar projetos). Alvo sem declaração roda
 //!   sempre, e o resumo diz quais são.
+//! - `"exclusive": "motivo"` no objeto (sozinho ou com `always`/`paths`): o alvo roda sozinho,
+//!   no fim (câmera, áudio, GPU, banco, medição de tempo, compilar projetos de outras linguagens).
+//!   Sozinho não quer dizer sem cache: `{"exclusive": "mede tempo"}` é puro e só roda quando
+//!   muda.
 //! - Chave igual à de uma rodada que passou: o resultado vem do cache
 //!   (`<target>/.aylis-tests.json`) e o alvo não roda. `--all` roda tudo.
 //! - O que roda vai em paralelo por pacote (os alvos de um pacote, um depois do outro: eles
-//!   dividem pastas e portas); os `always`, no fim, um por vez. Uma falha roda de novo uma vez:
+//!   dividem pastas e portas), os `always` inclusive; os `exclusive` e os sem declaração, no fim,
+//!   um por vez. Uma falha roda de novo uma vez:
 //!   se passar, sai como instável.
 //! - O relatório (`medicoes/testes.json`) só tem o que não varia de uma rodada boa para outra
 //!   (o resultado, as contagens e os testes que falharam, em ordem): duas rodadas boas dão o
@@ -111,7 +116,14 @@ pub struct Outcome {
     pub crashed: bool,
     /// Passou do prazo e foi encerrado (os testes que ainda rodavam estão em `failures`).
     pub timed_out: bool,
+    /// Os testes que passaram sem testar (`teste: motivo`): os que escreveram uma linha com
+    /// [`SKIP_MARK`], como os que não acham a ferramenta da linguagem na máquina.
+    pub skipped: Vec<String>,
 }
+
+/// A marca de um teste que pulou: `eprintln!("[aylis-skip] sem o Go: pulado")`. O libtest conta
+/// o teste como passou; o `test-all` lê a marca na saída (o `--show-output`) e lista o pulado.
+pub const SKIP_MARK: &str = "[aylis-skip]";
 
 impl Outcome {
     pub fn ok(&self) -> bool {
@@ -141,6 +153,9 @@ impl Outcome {
         if self.crashed {
             v["crashed"] = json!(true);
         }
+        if !self.skipped.is_empty() {
+            v["skipped"] = json!(self.skipped);
+        }
         v
     }
 
@@ -154,16 +169,25 @@ impl Outcome {
             flaky: v["status"] == "instável",
             crashed: v["crashed"] == true,
             timed_out: v["timed_out"] == true,
+            skipped: v["skipped"].as_array().map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_string)).collect()).unwrap_or_default(),
         })
     }
 }
 
-/// Lê a saída do libtest: as linhas `test result:` (somadas) e as `test <nome> ... FAILED`.
+/// Lê a saída do libtest: as linhas `test result:` (somadas), as `test <nome> ... FAILED` e, na
+/// saída de cada teste (`---- <nome> stdout ----`, com o `--show-output`), as com [`SKIP_MARK`].
 pub fn parse_output(text: &str) -> Option<Outcome> {
-    let mut out = Outcome { passed: 0, failed: 0, ignored: 0, failures: Vec::new(), flaky: false, crashed: false, timed_out: false };
+    let mut out = Outcome { passed: 0, failed: 0, ignored: 0, failures: Vec::new(), flaky: false, crashed: false, timed_out: false, skipped: Vec::new() };
     let mut seen = false;
+    let mut current = "";
     for line in text.lines() {
         let line = line.trim();
+        if let Some(name) = line.strip_prefix("---- ").and_then(|l| l.strip_suffix(" stdout ----")) {
+            current = name;
+        } else if let Some(at) = line.find(SKIP_MARK) {
+            let why = line[at + SKIP_MARK.len()..].trim();
+            out.skipped.push(if current.is_empty() { why.to_string() } else { format!("{current}: {why}") });
+        }
         if let Some(rest) = line.strip_prefix("test result: ") {
             seen = true;
             let count = |word: &str| {
@@ -181,11 +205,13 @@ pub fn parse_output(text: &str) -> Option<Outcome> {
     }
     out.failures.sort();
     out.failures.dedup();
+    out.skipped.sort();
+    out.skipped.dedup();
     seen.then_some(out)
 }
 
 /// A declaração de `resources/test-inputs.json` (`{"<pacote>/<alvo>": "pure" | [...] |
-/// {"always": "motivo"}}`).
+/// {"always": "motivo"} | {"exclusive": "motivo", "paths": [...]}}`): o que o alvo lê.
 pub fn parse_inputs(text: &str) -> Result<BTreeMap<String, Inputs>, String> {
     let v: Value = serde_json::from_str(text).map_err(|e| format!("test-inputs.json: {e}"))?;
     let map = v.as_object().ok_or("test-inputs.json: esperava um objeto")?;
@@ -198,12 +224,23 @@ pub fn parse_inputs(text: &str) -> Result<BTreeMap<String, Inputs>, String> {
             // Todos os testes do alvo com `#[ignore]`: roda rápido e não lê nada.
             Value::String(s) if s == "pure" || s == "ignored" => Inputs::Pure,
             Value::Array(a) => Inputs::Paths(a.iter().filter_map(|p| p.as_str().map(str::to_string)).collect()),
-            Value::Object(o) => Inputs::Always(o.get("always").and_then(Value::as_str).unwrap_or("").to_string()),
+            Value::Object(o) => match (o.get("always"), o.get("paths")) {
+                (Some(why), _) => Inputs::Always(why.as_str().unwrap_or("").to_string()),
+                (None, Some(Value::Array(a))) => Inputs::Paths(a.iter().filter_map(|p| p.as_str().map(str::to_string)).collect()),
+                (None, _) if o.contains_key("exclusive") => Inputs::Pure,
+                _ => return Err(format!("test-inputs.json: {k}: esperava always, exclusive ou paths")),
+            },
             other => return Err(format!("test-inputs.json: {k}: valor inesperado {other}")),
         };
         out.insert(k.clone(), inputs);
     }
     Ok(out)
+}
+
+/// Os alvos que rodam sozinhos (`"exclusive"` no objeto da declaração).
+pub fn parse_exclusive(text: &str) -> std::collections::BTreeSet<String> {
+    let v: Value = serde_json::from_str(text).unwrap_or_default();
+    v.as_object().into_iter().flatten().filter(|(_, v)| v.get("exclusive").is_some()).map(|(k, _)| k.clone()).collect()
 }
 
 /// A marca de um arquivo (o tamanho e a data), para a chave.
@@ -409,7 +446,7 @@ fn build_browser(_root: &Path, _opts: &Options) -> BrowserBuild {
 fn run_browser(exe: &TestExe, limit: Duration) -> (Outcome, Duration) {
     use crate::browser_tests::Finished;
     let started = Instant::now();
-    let crashed = |why: String| Outcome { passed: 0, failed: 0, ignored: 0, failures: vec![why], flaky: false, crashed: true, timed_out: false };
+    let crashed = |why: String| Outcome { passed: 0, failed: 0, ignored: 0, failures: vec![why], flaky: false, crashed: true, timed_out: false, skipped: Vec::new() };
     let Some((runner, browser)) = &exe.browser else { return (crashed("(sem o navegador)".into()), started.elapsed()) };
     let outcome = match crate::browser_tests::run(runner, browser, &exe.exe, &[], limit) {
         Ok(Finished::Done(text)) => parse_output(&text).unwrap_or_else(|| crashed("(a página não deu a linha de resultado)".into())),
@@ -426,7 +463,7 @@ fn run_browser(exe: &TestExe, limit: Duration) -> (Outcome, Duration) {
 
 #[cfg(target_arch = "wasm32")]
 fn run_browser(_exe: &TestExe, _limit: Duration) -> (Outcome, Duration) {
-    (Outcome { passed: 0, failed: 0, ignored: 0, failures: vec!["(o navegador não roda daqui)".into()], flaky: false, crashed: true, timed_out: false }, Duration::ZERO)
+    (Outcome { passed: 0, failed: 0, ignored: 0, failures: vec!["(o navegador não roda daqui)".into()], flaky: false, crashed: true, timed_out: false, skipped: Vec::new() }, Duration::ZERO)
 }
 
 /// Roda um executável de teste como o `cargo test` roda (na pasta do pacote, com as variáveis
@@ -447,24 +484,43 @@ fn run_exe(exe: &TestExe, limit: Duration) -> (Outcome, Duration) {
         c
     } else {
         let mut c = Command::new(&exe.exe);
+        // A saída dos que passaram também: é nela que vem a marca dos pulados.
+        c.arg("--show-output");
         c.current_dir(&exe.manifest_dir).env("CARGO_MANIFEST_DIR", &exe.manifest_dir).env("CARGO_PKG_NAME", &exe.package);
         c
     };
-    let crashed = |why: String| Outcome { passed: 0, failed: 0, ignored: 0, failures: vec![why], flaky: false, crashed: true, timed_out: false };
+    let crashed = |why: String| Outcome { passed: 0, failed: 0, ignored: 0, failures: vec![why], flaky: false, crashed: true, timed_out: false, skipped: Vec::new() };
     let spawned = crate::process::quiet(&mut cmd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
     let Ok(mut child) = spawned else {
         return (crashed("(não iniciou)".into()), started.elapsed());
     };
     // A saída é lida em threads, para o processo não parar com o pipe cheio enquanto o prazo
-    // é conferido aqui.
+    // é conferido aqui. O lido vai sendo guardado: um processo que o teste abriu e deixou vivo
+    // (o servidor do `adb`, aberto por quem lista os aparelhos) herda o pipe e o mantém aberto
+    // depois do fim do teste, e esperar o fim da leitura parava a bateria inteira.
     let read = |pipe: Option<Box<dyn std::io::Read + Send>>| {
+        let buf = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (done, finished) = std::sync::mpsc::channel::<()>();
+        let shared = buf.clone();
         std::thread::spawn(move || {
-            let mut buf = Vec::new();
             if let Some(mut p) = pipe {
-                let _ = p.read_to_end(&mut buf);
+                let mut chunk = [0u8; 8192];
+                while let Ok(n) = p.read(&mut chunk) {
+                    if n == 0 {
+                        break;
+                    }
+                    shared.lock().unwrap_or_else(|e| e.into_inner()).extend_from_slice(&chunk[..n]);
+                }
             }
-            buf
-        })
+            let _ = done.send(());
+        });
+        (buf, finished)
+    };
+    // Depois do fim do processo, a leitura acaba logo; quem herdou o pipe não segura a bateria
+    // além disto (a thread fica lendo até ele fechar).
+    let collect = |(buf, finished): (std::sync::Arc<std::sync::Mutex<Vec<u8>>>, std::sync::mpsc::Receiver<()>), until: Instant| {
+        let _ = finished.recv_timeout(until.saturating_duration_since(Instant::now()));
+        std::mem::take(&mut *buf.lock().unwrap_or_else(|e| e.into_inner()))
     };
     let out_thread = read(child.stdout.take().map(|p| Box::new(p) as Box<dyn std::io::Read + Send>));
     let err_thread = read(child.stderr.take().map(|p| Box::new(p) as Box<dyn std::io::Read + Send>));
@@ -480,8 +536,9 @@ fn run_exe(exe: &TestExe, limit: Duration) -> (Outcome, Duration) {
         }
     };
     let elapsed = started.elapsed();
-    let stdout = out_thread.join().unwrap_or_default();
-    let stderr = err_thread.join().unwrap_or_default();
+    let until = Instant::now() + PIPE_GRACE;
+    let stdout = collect(out_thread, until);
+    let stderr = collect(err_thread, until);
     let text = format!("{}
 {}", String::from_utf8_lossy(&stdout), String::from_utf8_lossy(&stderr));
     let Some(status) = status else {
@@ -495,12 +552,15 @@ fn run_exe(exe: &TestExe, limit: Duration) -> (Outcome, Duration) {
     };
     // Sem a linha de resultado: um alvo sem o harness do libtest (`harness = false`) diz pelo
     // código de saída; com erro, caiu.
-    let mut outcome = parse_output(&text).unwrap_or(Outcome { passed: 0, failed: 0, ignored: 0, failures: Vec::new(), flaky: false, crashed: !status.success(), timed_out: false });
+    let mut outcome = parse_output(&text).unwrap_or(Outcome { passed: 0, failed: 0, ignored: 0, failures: Vec::new(), flaky: false, crashed: !status.success(), timed_out: false, skipped: Vec::new() });
     if !status.success() && outcome.failed == 0 {
         outcome.crashed = true;
     }
     (outcome, elapsed)
 }
+
+/// Quanto esperar a saída de um alvo depois do fim do processo dele.
+const PIPE_GRACE: Duration = Duration::from_secs(10);
 
 /// Os testes que o libtest avisou que passaram de 60 s e ainda não terminaram: os suspeitos de
 /// um alvo que travou.
@@ -570,7 +630,7 @@ pub fn report(results: &BTreeMap<String, Outcome>) -> String {
     let failed = results.values().filter(|o| !o.ok()).count();
     let v = json!({
         "_": "aylis-tool test-all: o resultado de cada alvo de teste do workspace (sem os tempos: duas rodadas boas dão o mesmo arquivo).",
-        "summary": { "targets": results.len(), "failed": failed, "tests": results.values().map(|o| o.passed + o.failed).sum::<u32>() },
+        "summary": { "targets": results.len(), "failed": failed, "tests": results.values().map(|o| o.passed + o.failed).sum::<u32>(), "skipped": results.values().map(|o| o.skipped.len()).sum::<usize>() },
         "targets": targets,
     });
     let mut text = serde_json::to_string_pretty(&v).unwrap_or_default();
@@ -580,10 +640,8 @@ pub fn report(results: &BTreeMap<String, Outcome>) -> String {
 
 /// Roda a bateria. Devolve `Err` com o resumo das falhas, se houver.
 pub fn run(root: &Path, opts: &Options) -> Result<(), String> {
-    let declared = match std::fs::read_to_string(root.join("resources/test-inputs.json")) {
-        Ok(text) => parse_inputs(&text)?,
-        Err(_) => BTreeMap::new(),
-    };
+    let declaration = std::fs::read_to_string(root.join("resources/test-inputs.json")).unwrap_or_default();
+    let (declared, exclusive) = if declaration.is_empty() { (BTreeMap::new(), Default::default()) } else { (parse_inputs(&declaration)?, parse_exclusive(&declaration)) };
     // A bateria compila muito: antes, a limpeza (por falta de espaço, mesmo com outro cargo
     // rodando; `crate::cleanup`).
     let shared = crate::shared_target_dir();
@@ -604,7 +662,7 @@ pub fn run(root: &Path, opts: &Options) -> Result<(), String> {
             browser_skipped = Some(why);
         }
         BrowserBuild::Failed(why) => {
-            results.insert(BROWSER_BUILD_ID.into(), Outcome { passed: 0, failed: 0, ignored: 0, failures: vec![why], flaky: false, crashed: true, timed_out: false });
+            results.insert(BROWSER_BUILD_ID.into(), Outcome { passed: 0, failed: 0, ignored: 0, failures: vec![why], flaky: false, crashed: true, timed_out: false, skipped: Vec::new() });
         }
     }
     let cache_path = crate::shared_target_dir().join(".aylis-tests.json");
@@ -635,9 +693,9 @@ pub fn run(root: &Path, opts: &Options) -> Result<(), String> {
                 continue;
             }
         }
-        // Os que rodam o cargo (a documentação), os do navegador e os `always`: no fim, um por
-        // vez.
-        if exe.doc || exe.browser.is_some() || matches!(inputs, None | Some(Inputs::Always(_))) {
+        // Os que rodam o cargo (a documentação), os do navegador, os `exclusive` e os sem
+        // declaração: no fim, um por vez.
+        if exe.doc || exe.browser.is_some() || inputs.is_none() || exclusive.contains(&exe.id) {
             serial.push((exe, k));
         } else {
             parallel.entry(exe.package.clone()).or_default().push((exe, k));
@@ -652,7 +710,8 @@ pub fn run(root: &Path, opts: &Options) -> Result<(), String> {
     let limit = if opts.timeout.is_zero() { DEFAULT_TIMEOUT } else { opts.timeout };
     let report_one = |exe: &TestExe, o: &Outcome, t: Duration| {
         let mark = if o.timed_out { "TRAVOU" } else if !o.ok() { "FALHOU" } else if o.flaky { "instável" } else { "ok" };
-        println!("  {mark:>8} {:>6.1} s  {} ({} testes)", t.as_secs_f64(), exe.id, o.passed + o.failed);
+        let skipped = if o.skipped.is_empty() { String::new() } else { format!(", {} pulados", o.skipped.len()) };
+        println!("  {mark:>8} {:>6.1} s  {} ({} testes{skipped})", t.as_secs_f64(), exe.id, o.passed + o.failed);
         if o.timed_out {
             println!("           passou do prazo de {} s e foi encerrado: {}", limit.as_secs(), o.failures.join(", "));
         }
@@ -708,6 +767,13 @@ pub fn run(root: &Path, opts: &Options) -> Result<(), String> {
     if !flaky.is_empty() {
         println!("  instáveis (falharam e passaram na segunda vez): {}", flaky.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "));
     }
+    let skipped: Vec<String> = results.iter().flat_map(|(k, o)| o.skipped.iter().map(move |s| format!("{k} {s}"))).collect();
+    if !skipped.is_empty() {
+        println!("  {} pulados (passaram sem testar):", skipped.len());
+        for s in &skipped {
+            println!("    {s}");
+        }
+    }
     if !undeclared.is_empty() {
         println!("  sem declaração em resources/test-inputs.json (rodam sempre): {}", undeclared.join(", "));
     }
@@ -743,9 +809,19 @@ test c::terminou ... ok
 
     #[test]
     fn a_hung_target_is_not_cached_as_ok_nor_retried() {
-        let o = Outcome { passed: 3, failed: 0, ignored: 0, failures: vec!["x (travou)".into()], flaky: false, crashed: true, timed_out: true };
+        let o = Outcome { passed: 3, failed: 0, ignored: 0, failures: vec!["x (travou)".into()], flaky: false, crashed: true, timed_out: true, skipped: Vec::new() };
         assert!(!o.ok());
         assert_eq!(Outcome::from_json(&o.to_json()), Some(o));
+    }
+
+    #[test]
+    fn the_skipped_tests_are_read_from_the_output_of_the_ones_that_passed() {
+        let text = "running 3 tests\ntest a ... ok\ntest b ... ok\ntest c ... ok\n\nsuccesses:\n\n---- a stdout ----\nmedido em 3 ms\n\n---- b stdout ----\n[aylis-skip] go não encontrado: pulado\n[aylis-skip] fpc não encontrado: pulado\n\n\nsuccesses:\n    a\n    b\n    c\n\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n";
+        let o = parse_output(text).unwrap();
+        assert_eq!((o.passed, o.failed), (3, 0));
+        assert_eq!(o.skipped, ["b: fpc não encontrado: pulado", "b: go não encontrado: pulado"]);
+        assert!(o.ok(), "pular não é falhar");
+        assert_eq!(Outcome::from_json(&o.to_json()), Some(o), "o cache guarda os pulados");
     }
 
     #[test]
@@ -764,6 +840,12 @@ test c::terminou ... ok
         assert_eq!(d["a/lib"], Inputs::Pure);
         assert_eq!(d["b/visual"], Inputs::Paths(vec!["crates/b/tests/visual".into()]));
         assert_eq!(d["c/apps"], Inputs::Always("compila projetos".into()));
+        // Sozinho, mas com o cache: o puro, o com pastas e o `always`.
+        let text = r#"{"a/timing": {"exclusive": "mede tempo"}, "b/media": {"exclusive": "câmera", "paths": ["data"]}, "c/langs": {"always": "compiladores", "exclusive": "memória"}, "d/lib": "pure"}"#;
+        let d = parse_inputs(text).unwrap();
+        assert_eq!((&d["a/timing"], &d["b/media"], &d["c/langs"]), (&Inputs::Pure, &Inputs::Paths(vec!["data".into()]), &Inputs::Always("compiladores".into())));
+        assert_eq!(parse_exclusive(text).into_iter().collect::<Vec<_>>(), ["a/timing", "b/media", "c/langs"]);
+        assert!(parse_inputs(r#"{"x/y": {"o que": "?"}}"#).is_err(), "objeto sem always, exclusive nem paths");
         assert!(!d.contains_key("_"));
     }
 
@@ -791,8 +873,8 @@ test c::terminou ... ok
     #[test]
     fn the_report_has_no_times_and_is_ordered() {
         let mut r = BTreeMap::new();
-        r.insert("b/lib".to_string(), Outcome { passed: 2, failed: 0, ignored: 0, failures: Vec::new(), flaky: false, crashed: false, timed_out: false });
-        r.insert("a/lib".to_string(), Outcome { passed: 1, failed: 1, ignored: 0, failures: vec!["x".into()], flaky: false, crashed: false, timed_out: false });
+        r.insert("b/lib".to_string(), Outcome { passed: 2, failed: 0, ignored: 0, failures: Vec::new(), flaky: false, crashed: false, timed_out: false, skipped: Vec::new() });
+        r.insert("a/lib".to_string(), Outcome { passed: 1, failed: 1, ignored: 0, failures: vec!["x".into()], flaky: false, crashed: false, timed_out: false, skipped: Vec::new() });
         let text = report(&r);
         assert!(text.find("a/lib").unwrap() < text.find("b/lib").unwrap());
         assert!(!text.contains("seconds") && !text.contains("cache"));
@@ -804,5 +886,23 @@ test c::terminou ... ok
         assert_eq!(target_id(&[json!("lib")], "aylis_core"), "lib");
         assert_eq!(target_id(&[json!("bin")], "aylis-tool"), "bin:aylis-tool");
         assert_eq!(target_id(&[json!("test")], "visual"), "visual");
+    }
+
+    /// Um alvo que deixa um processo vivo com a saída dele (como o servidor do `adb`) não
+    /// segura a bateria: o resultado sai logo depois do fim do alvo, com o que ele escreveu.
+    #[cfg(windows)]
+    #[test]
+    fn a_process_left_holding_the_output_does_not_hold_the_battery() {
+        let dir = std::env::temp_dir().join(format!("aylis-test-all-pipe-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("alvo.bat");
+        std::fs::write(&exe, "@echo test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\r\n@start /b \"\" ping -n 40 127.0.0.1\r\n").unwrap();
+        let target = TestExe { id: "x/alvo".into(), package: "x".into(), exe, manifest_dir: dir.clone(), doc: false, browser: None };
+        let started = Instant::now();
+        let (outcome, _) = run_exe(&target, Duration::from_secs(60));
+        let took = started.elapsed();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(outcome.passed, 1, "{outcome:?}");
+        assert!(took < Duration::from_secs(20), "esperou o processo que ficou: {took:?}");
     }
 }

@@ -12,11 +12,15 @@
 //! | [`ServiceEvents`] | o ciclo de um serviço do sistema |
 //! | [`EventInterceptor`] | vê (e recusa) os eventos antes dos handlers |
 //! | [`BusyWatcher`] | o que fazer enquanto o backend está ocupado |
+//! | [`FolderWatcher`] | avisa quando os arquivos de uma pasta mudam (feature `folder-watcher`) |
 //!
 //! O `aylis-controls-base` junta estes aos controles; um componente novo entra aqui quando não
 //! cria outro controle nem abre janela.
 
 use aylis_core::{Component, ComponentId, EventArgs, EventCtx, PropEnum, TimerPrecision, Ui, properties};
+
+mod folder_watcher;
+pub use folder_watcher::{FOLDER_CHANGE, FOLDER_CHANGE_EVENT, FolderChange, FolderChangeEvent, FolderChangeKind, FolderWatcher};
 
 /// Registra as classes deste crate, para poderem ser criadas por nome.
 pub fn register(ui: &mut Ui) {
@@ -27,6 +31,7 @@ pub fn register(ui: &mut Ui) {
     ui.register_class::<ServiceEvents>("System");
     ui.register_class::<EventInterceptor>("System");
     ui.register_class::<BusyWatcher>("System");
+    ui.register_class::<FolderWatcher>("System");
 }
 
 // ---------------------------------------------------------------------------
@@ -294,7 +299,24 @@ impl Component for DataModule {
 /// - `on_do_not_disturb_change` e `do_not_disturb()` (o "não perturbe", o modo de foco);
 /// - `on_network_change` e `network_state()` (`none`, `local` ou `internet`);
 /// - `on_zoom_change` (o zoom do app mudou: as teclas, a roda, o `set_zoom`) e
-///   `set_zoom_limits(min, max)`.
+///   `set_zoom_limits(min, max)`;
+/// - `on_devices_change`: um aparelho entrou ou saiu (USB, áudio, câmera), com a rajada de
+///   avisos juntada num evento só (~500 ms). No Windows, pelo `WM_DEVICECHANGE`; no Linux, pelo
+///   uevent do kernel (som, câmera, entrada, USB, discos, rede, Bluetooth); no macOS, no celular
+///   e no navegador, não dispara (quem precisa confere a lista);
+/// - `on_session_ending` e `on_session_end`: o sistema vai desligar, reiniciar ou sair da conta.
+///   Os dois rodam na hora, dentro do aviso do sistema. O `on_session_ending` pergunta: recusar (o
+///   erro do handler) segura o desligamento, e a mensagem do erro aparece na tela do Windows que
+///   lista os apps que o seguram (o usuário ainda pode forçar); o backend que responde depois não
+///   segura. O `on_session_end` é a última chance de gravar (o Windows dá uns 5 s). No Windows,
+///   os dois; no Linux, só o `on_session_end` (o `PrepareForShutdown` do logind, com o app
+///   segurando o desligamento até o handler acabar); no macOS, a conferir; no celular e no
+///   navegador, não disparam. O serviço e o console recebem o `on_stop` do `ServiceEvents`.
+///
+/// O administrador: `is_elevated()` (o processo roda como administrador; no Windows, o UAC; no
+/// Linux, o root) e `relaunch_elevated(arguments)` (reabre o app como administrador, com o UAC,
+/// e encerra este; a instância única é solta antes. Recusado o UAC, ou fora do Windows, o erro, e
+/// o app continua aberto).
 #[derive(Default)]
 pub struct ApplicationEvents {
     /// Um número livre para o código (não muda nada).
@@ -334,7 +356,7 @@ impl Component for ApplicationEvents {
         window_icon: String => "Appearance";
         events: on_key_down: aylis_core::KeyEvent, on_key_press, on_exception: ExceptionEvent, on_terminate: (), on_second_instance: Vec<String>, on_notification: NotificationEvent,
             on_suspend: (), on_resume: (), on_idle: bool, on_appearance_change: String, on_do_not_disturb_change: bool,
-            on_network_change: aylis_core::NetworkState, on_zoom_change: f64
+            on_network_change: aylis_core::NetworkState, on_zoom_change: f64, on_devices_change: (), on_session_ending: (), on_session_end: ()
     }
 
     fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
@@ -369,6 +391,9 @@ impl Component for ApplicationEvents {
             MethodInfo::new("do_not_disturb", &[], Some(PropKind::Bool)),
             MethodInfo::new("network_state", &[], Some(PropKind::Enum(<aylis_core::NetworkState as aylis_core::PropEnum>::NAMES))).types(&[], "NetworkState"),
             MethodInfo::new("set_zoom_limits", &[PropKind::Float, PropKind::Float], None).params(&["min", "max"]),
+            MethodInfo::new("is_elevated", &[], Some(PropKind::Bool)),
+            MethodInfo::new("relaunch_elevated", &[PropKind::List], None).params(&["arguments"]),
+            MethodInfo::new("disk_space", &[PropKind::String], Some(PropKind::Record(&DISK_SPACE_RECORD))).params(&["path"]),
         ];
         METHODS
     }
@@ -400,6 +425,16 @@ impl Component for ApplicationEvents {
                 let num = |i: usize| args.get(i).and_then(|v| v.to_f64().ok()).ok_or("set_zoom_limits pede o mínimo e o máximo");
                 ctx.ui.set_zoom_limits(num(0)? as f32, num(1)? as f32);
                 PropValue::Null
+            }
+            "is_elevated" => PropValue::Bool(ctx.ui.is_elevated()),
+            "relaunch_elevated" => {
+                ctx.ui.relaunch_elevated(&args.first().map(list_arg).unwrap_or_default())?;
+                PropValue::Null
+            }
+            "disk_space" => {
+                let path = args.first().map(|v| v.to_str().unwrap_or_default()).unwrap_or_default();
+                let space = disk_space(std::path::Path::new(&path))?;
+                PropValue::String(space.to_json())
             }
             _ => return Err(format!("ApplicationEvents não tem o método '{method}'")),
         })
@@ -466,6 +501,49 @@ pub struct ExceptionEvent {
 }
 
 /// O registro do [`ExceptionEvent`] no acesso tipado.
+/// O espaço do disco de um caminho (o `ApplicationEvents.disk_space`), em bytes: `available`, o
+/// que o app pode usar (sem a reserva do sistema e as cotas); `free`, o livre de verdade;
+/// `total`, o tamanho do disco.
+pub const DISK_SPACE_RECORD: aylis_core::RecordInfo = aylis_core::RecordInfo {
+    name: "DiskSpace",
+    fields: &[("available", aylis_core::PropKind::Float), ("free", aylis_core::PropKind::Float), ("total", aylis_core::PropKind::Float)],
+};
+
+/// O espaço do disco de um caminho, em bytes (veja [`DISK_SPACE_RECORD`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DiskSpace {
+    pub available: u64,
+    pub free: u64,
+    pub total: u64,
+}
+
+impl DiskSpace {
+    /// Em JSON, como o `invoke` devolve.
+    pub fn to_json(&self) -> String {
+        format!("{{\"available\":{},\"free\":{},\"total\":{}}}", self.available, self.free, self.total)
+    }
+}
+
+/// O espaço do disco em que fica `path` (uma pasta ou um arquivo que exista; senão, o erro). No
+/// navegador, o erro: não há disco.
+pub fn disk_space(path: &std::path::Path) -> Result<DiskSpace, String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        // O Windows responde pelo disco da letra mesmo sem o caminho; o Linux recusa. Igual nos
+        // dois: o caminho tem de existir.
+        if !path.exists() {
+            return Err(aylis_core::messages::t("não existe: {path}").replace("{path}", &path.display().to_string()));
+        }
+        let stats = fs4::statvfs(path).map_err(|e| aylis_core::messages::t("o espaço do disco de {path}: {error}").replace("{path}", &path.display().to_string()).replace("{error}", &e.to_string()))?;
+        Ok(DiskSpace { available: stats.available_space(), free: stats.free_space(), total: stats.total_space() })
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = path;
+        Err(aylis_core::messages::t("o navegador não tem disco"))
+    }
+}
+
 pub const EXCEPTION_EVENT: aylis_core::RecordInfo = aylis_core::RecordInfo {
     name: "ExceptionEvent",
     fields: &[("message", aylis_core::PropKind::String), ("path", aylis_core::PropKind::String), ("event", aylis_core::PropKind::String)],
@@ -678,3 +756,4 @@ impl aylis_core::EventValue for NotificationEvent {
         from_event(args)
     }
 }
+

@@ -12,6 +12,7 @@ Campo de dia e hora juntos: `date_time` é `2026-11-12T14:30` (ISO, sem fuso), e
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
+| `show_button` | Mostrar o botão | lógico | Mostra o botão do calendário (o padrão). Desligado, o campo é só de digitar: nem o clique na ponta nem F4 e Alt+↓ abrem o calendário. |
 | `placeholder` | Texto de exemplo | texto | Texto apagado mostrado enquanto o campo está vazio. |
 | `border` | Borda | lógico | A borda da caixa (desligada: só o texto, sem o contorno nem o traço do foco; dentro de um painel ou numa tabela). Ligada por padrão. |
 | `plain` | Só o texto | lógico | Só o texto: sem o fundo do tema (um `fill` próprio ainda vale), sem a borda e sem o padding. Com o `auto_size`, o campo é só as letras e cresce para a direita. |

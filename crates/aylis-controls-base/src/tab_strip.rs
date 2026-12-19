@@ -83,6 +83,8 @@ struct TabStripItem {
     hint: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     modified: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pinned: bool,
 }
 
 /// O registro das abas do `TabStrip.tabs`.
@@ -90,7 +92,7 @@ struct TabStripItem {
 /// no mesmo acesso tipado não compilavam (decidido pelo autor em 23/11).
 pub const TAB_STRIP_ITEM: aylis_core::RecordInfo = aylis_core::RecordInfo {
     name: "TabStripItem",
-    fields: &[("title", aylis_core::PropKind::String), ("icon", aylis_core::PropKind::String), ("hint", aylis_core::PropKind::String), ("modified", aylis_core::PropKind::Bool)],
+    fields: &[("title", aylis_core::PropKind::String), ("icon", aylis_core::PropKind::String), ("hint", aylis_core::PropKind::String), ("modified", aylis_core::PropKind::Bool), ("pinned", aylis_core::PropKind::Bool)],
 };
 
 /// Uma aba.
@@ -103,6 +105,9 @@ pub struct Tab {
     pub hint: String,
     /// Alteração não salva: um ponto no lugar do × (que volta com o mouse em cima).
     pub modified: bool,
+    /// Fixa: sem o × e fora de todo fechar (o ×, o botão do meio, o Ctrl+W e o menu da aba), como
+    /// a tela principal de um assunto que fica sempre à mão.
+    pub pinned: bool,
     /// O conteúdo da aba ([`TabStrip::add_page`]): só o da escolhida aparece, e ele vai
     /// junto quando a aba muda de faixa ou de janela.
     pub page: Option<ComponentId>,
@@ -452,14 +457,14 @@ impl TabStrip {
     /// As abas em JSON (`[{"title": "Início", "icon": "home"}]`): o título, o ícone, a dica e
     /// se tem alteração não salva.
     pub fn tabs_text(&self) -> String {
-        let items: Vec<TabStripItem> = self.tabs.iter().map(|t| TabStripItem { title: t.title.clone(), icon: t.icon.clone(), hint: t.hint.clone(), modified: t.modified }).collect();
+        let items: Vec<TabStripItem> = self.tabs.iter().map(|t| TabStripItem { title: t.title.clone(), icon: t.icon.clone(), hint: t.hint.clone(), modified: t.modified, pinned: t.pinned }).collect();
         crate::records::to_json(&items)
     }
 
     pub fn set_tabs_text(&mut self, text: String) {
         self.offsets.clear();
         let items: Vec<TabStripItem> = crate::records::parse_list(&text);
-        self.tabs = items.into_iter().map(|i| Tab { title: i.title, icon: i.icon, hint: i.hint, modified: i.modified, ..Default::default() }).collect();
+        self.tabs = items.into_iter().map(|i| Tab { title: i.title, icon: i.icon, hint: i.hint, modified: i.modified, pinned: i.pinned, ..Default::default() }).collect();
         self.tab_index = self.tab_index.clamp(0, self.tabs.len().saturating_sub(1) as i64);
     }
 
@@ -473,6 +478,9 @@ impl TabStrip {
     }
 
     fn close(&mut self, ctx: &mut EventCtx<'_>, index: usize) {
+        if self.tabs.get(index).is_some_and(|t| t.pinned) {
+            return;
+        }
         // Fechou com o mouse: as abas ficam da largura de agora enquanto ele estiver na faixa
         // (o × da próxima vem para debaixo dele, para fechar várias seguidas).
         let (_, w) = self.slots.get();
@@ -626,7 +634,7 @@ impl TabStrip {
         let strip = ctx.id;
         let n = self.tabs.len();
         let items: [(&str, &str, bool); 4] = [
-            ("Fechar", "this", true),
+            ("Fechar", "this", !self.tabs.get(index).is_some_and(|t| t.pinned)),
             ("Fechar as outras", "others", n > 1),
             ("Fechar as da direita", "right", index + 1 < n),
             ("Fechar as da esquerda", "left", index > 0),
@@ -1335,7 +1343,7 @@ impl Component for TabStrip {
         match event.button {
             PointerButton::Middle if self.closable => self.close(ctx, i),
             PointerButton::Primary => {
-                if self.closable && self.hits.borrow().closes.get(i).is_some_and(|r| r.contains(p)) {
+                if self.closable && !self.tabs[i].pinned && self.hits.borrow().closes.get(i).is_some_and(|r| r.contains(p)) {
                     self.close(ctx, i);
                     return;
                 }
@@ -1561,7 +1569,7 @@ impl Component for TabStrip {
                 ctx.draw_icon(canvas, &tab.icon, RectF::new(cx, top + (bottom - top - 16.0) / 2.0, 16.0, 16.0), tab_text);
                 cx += 22.0;
             }
-            let show_close = self.closable && (is_active || hover == Some(i) || tab.modified) && w > MIN_TAB + 12.0;
+            let show_close = self.closable && !tab.pinned && (is_active || hover == Some(i) || tab.modified) && w > MIN_TAB + 12.0;
             let close = RectF::new(x + w - 30.0, top + (bottom - top - 22.0) / 2.0, 22.0, 22.0);
             let text_right = if show_close { close.x - 4.0 } else { x + w - 10.0 };
             let mut ts = style.clone();

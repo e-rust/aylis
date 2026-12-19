@@ -31,7 +31,7 @@
           {
             "class": "ApiRoute",
             "name": "rotCriarUsuario",
-            "method": "post",
+            "methods": ["post"],
             "permission": "usuarios.gravar",
             "handler": "criar",
             "summary": "Cria um usuário",

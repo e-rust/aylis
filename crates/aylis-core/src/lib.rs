@@ -78,6 +78,7 @@ pub mod overscroll;
 pub mod orientation;
 pub mod system_bars;
 pub mod system_keys;
+pub mod system_windows;
 pub mod system_state;
 /// Um form em vários monitores (uma janela por monitor).
 pub mod span;
@@ -101,6 +102,7 @@ pub mod secret;
 mod references;
 mod names;
 mod reveal;
+pub use reveal::RevealScroll;
 pub mod text;
 pub mod textcore;
 pub mod textassist;
@@ -120,17 +122,17 @@ pub use align::{Align, Anchors, SelfAlign};
 pub use i18n::{tr, tr_plural, tr_plural_with, tr_with};
 pub use anim::{AnimationOptions, ColorAnimation, Easing, FloatAnimation, PropertyAnimation, Trigger};
 pub use canvas::{
-    BlendMode, Brush, Canvas, FontSpec, FontWeight, GpuDevice, GpuSurface, GradientStop, SurfaceColor, LineCap, LineJoin, Shadow, Stroke, TextAlign,
+    BlendMode, Brush, Canvas, FontSpec, FontWeight, GpuDevice, GpuSurface, GradientStop, ImageQuality, SurfaceColor, LineCap, LineJoin, Shadow, Stroke, TextAlign,
     TextAntialias, TextService, TextStyle, decorate_line,
 };
 pub use color::Color;
 pub use component::{
-    ArrangeItem, ChildPointer, ClipShape, ColorOverride, Component, ComponentId, Connection, ControlBase, ControlState, DesignHooks, DragDrop, LayoutHooks, Popup, TextCaret, Timed, AccessibleItems, FONT_WEIGHTS, FontOverride, MethodInfo, NativeCommand, NativeView, NativeViewSlot, PlatformHooks, WebMessage, navigation_allowed, url_origin,
+    ArrangeItem, ChildPointer, ClipShape, ColorOverride, Component, ComponentId, Connection, ControlBase, ControlState, DesignHooks, DragDrop, LayoutHooks, OwnScroll, Popup, TextCaret, Timed, AccessibleItems, FONT_WEIGHTS, FontOverride, MethodInfo, NativeCommand, NativeView, NativeViewSlot, PlatformHooks, WebMessage, navigation_allowed, url_origin,
     prop_infos_of, read_prop,
 };
 pub use error::{Error, Result};
 pub use system_state::{GlassEffect, MotionPreference, NetworkKind, NetworkState, SystemEvent, ThemeMode};
-pub use monitors::FormVisibility;
+pub use monitors::{FormVisibility, SystemChanges};
 pub use ui::DesignChanged;
 pub use input::{DragEnd, DragVisual, FORM_DRAG, FocusReason, HINT_DELAY, ScreenPointer};
 pub use event::{
@@ -178,13 +180,40 @@ pub use ui::{EVENTS_PER_ROUND, LOOP_WARNING, MAX_EVENT_NESTING, MAX_TREE_DEPTH, 
 
 /// Uma linha no stderr, como o `eprintln!`, mas sem entrar em pânico se ele estiver fechado:
 /// um app aberto pela IDE escreve num pipe, e com a IDE fechada (ou a execução parada) o
-/// `eprintln!` derrubava o app ("failed printing to stderr").
+/// `eprintln!` derrubava o app ("failed printing to stderr"). No navegador, onde o stderr não
+/// vai a lugar nenhum, a linha vai para quem a plataforma pôs em [`set_line_sink`] (o console
+/// do navegador e a saída da IDE).
 #[macro_export]
 macro_rules! stderr_line {
     ($($arg:tt)*) => {{
-        use ::std::io::Write as _;
-        let _ = ::std::writeln!(::std::io::stderr(), $($arg)*);
+        $crate::write_stderr_line(::std::format_args!($($arg)*));
     }};
+}
+
+/// O destino das linhas do [`stderr_line!`] no navegador (o stderr do wasm não vai a lugar
+/// nenhum): a plataforma põe o console e o canal da IDE.
+#[cfg(target_arch = "wasm32")]
+static LINE_SINK: std::sync::OnceLock<fn(&str)> = std::sync::OnceLock::new();
+
+/// Põe o destino das linhas do [`stderr_line!`] no navegador (só a primeira vale); fora dele
+/// as linhas vão para o stderr, que a IDE, o logcat e o console do Xcode já mostram.
+pub fn set_line_sink(sink: fn(&str)) {
+    #[cfg(target_arch = "wasm32")]
+    let _ = LINE_SINK.set(sink);
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = sink;
+}
+
+/// A linha do [`stderr_line!`].
+#[doc(hidden)]
+pub fn write_stderr_line(args: std::fmt::Arguments<'_>) {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(sink) = LINE_SINK.get() {
+        sink(&args.to_string());
+        return;
+    }
+    use std::io::Write as _;
+    let _ = writeln!(std::io::stderr(), "{args}");
 }
 
 /// Implementa `class_name`, `control` e `control_mut` para um controle "folha" (que guarda o

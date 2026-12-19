@@ -92,30 +92,36 @@ mod win {
         raw::is_format_avail(format)
     }
 
-    pub fn set(content: &aylis_core::clipboard::ClipboardContent) {
-        let Some(_open) = open() else { return };
-        if raw::empty().is_err() {
-            return;
-        }
+    /// Grava tudo; o erro diz o primeiro formato que falhou (os outros ainda são gravados).
+    pub fn set(content: &aylis_core::clipboard::ClipboardContent) -> Result<(), String> {
+        let _open = Clipboard::new_attempts(10).map_err(|e| format!("não abriu (outro programa está com ela): {e}"))?;
+        raw::empty().map_err(|e| format!("não esvaziou: {e}"))?;
+        let mut failed: Option<String> = None;
+        let mut check = |what: &str, r: Result<(), clipboard_win::ErrorCode>| {
+            if let Err(e) = r {
+                failed.get_or_insert_with(|| format!("{what}: {e}"));
+            }
+        };
         if let Some(text) = &content.text {
-            let _ = raw::set_string_with(text, NoClear);
+            check("texto", raw::set_string_with(text, NoClear));
         }
         if let (Some(html), Some(format)) = (&content.html, html_format()) {
-            let _ = raw::set_html_with(format, html, NoClear);
+            check("HTML", raw::set_html_with(format, html, NoClear));
         }
         if let Some((w, h, px)) = content.image.as_ref().and_then(super::pixels) {
-            let _ = raw::set_without_clear(formats::CF_DIB, &super::to_dib(w, h, &px));
+            check("imagem", raw::set_without_clear(formats::CF_DIB, &super::to_dib(w, h, &px)));
         }
         for (name, bytes) in &content.data {
             // Os arquivos: o `CF_HDROP` que o Explorer cola (e o texto da lista, para quem lê).
             if name == aylis_core::clipboard::FILES {
                 let paths = aylis_core::clipboard::paths_from_uri_list(&String::from_utf8_lossy(bytes));
-                let _ = raw::set_file_list_with(&paths, NoClear);
+                check("arquivos", raw::set_file_list_with(&paths, NoClear));
             }
             if let Some(format) = format(name) {
-                let _ = raw::set_without_clear(format, bytes);
+                check(name, raw::set_without_clear(format, bytes));
             }
         }
+        failed.map_or(Ok(()), Err)
     }
 
     /// Os arquivos copiados (o `CF_HDROP`, do Explorer ou de outro app).
@@ -149,17 +155,22 @@ impl aylis_core::platform::ClipboardService for SystemClipboard {
     }
 
     fn set_content(&mut self, content: &ClipboardContent) {
+        let _ = self.try_set_content(content);
+    }
+
+    fn try_set_content(&mut self, content: &ClipboardContent) -> Result<(), String> {
         #[cfg(windows)]
-        win::set(content);
+        return win::set(content);
         #[cfg(not(windows))]
         {
             let text = content.text.clone().unwrap_or_default();
             let image = content.image.as_ref().filter(|_| content.text.is_none() && content.html.is_none()).and_then(pixels);
-            let _ = match (&content.html, image) {
+            let r = match (&content.html, image) {
                 (Some(html), _) => self.board.set_html(html.clone(), Some(text)),
                 (None, Some((w, h, px))) => self.board.set_image(arboard::ImageData { width: w as usize, height: h as usize, bytes: px.into() }),
                 _ => self.board.set_text(text),
             };
+            r.map_err(|e| e.to_string())
         }
     }
 
@@ -324,6 +335,28 @@ mod tests {
         assert_eq!(aylis_core::clipboard::rgba(&read_image).map(|(w, h, px)| (w, h, px.into_owned())), aylis_core::clipboard::rgba(&image).map(|(w, h, px)| (w, h, px.into_owned())));
         assert_eq!(read.3.as_deref(), Some(&b"{\"a\":1}"[..]));
         assert!(read.4);
+    }
+
+    /// A fila do desktop com a área de transferência de verdade: várias gravações seguidas e a
+    /// leitura no fim devolve a última (devolve o texto que estava). Mexe na do usuário:
+    /// `cargo test -p aylis-platform-winit --lib clipboard -- --ignored`.
+    #[test]
+    #[ignore]
+    #[cfg(windows)]
+    fn the_queued_windows_clipboard_reads_the_last_write() {
+        use aylis_core::platform::ClipboardService;
+        let mut queued = aylis_core::clipboard::QueuedClipboard::spawn(|| {
+            SystemClipboard::new().map(|c| Box::new(c) as Box<dyn ClipboardService>)
+        })
+        .unwrap();
+        let before = queued.get_text();
+        for i in 0..20 {
+            queued.set_content(&ClipboardContent::text(format!("aylis {i}")));
+        }
+        let read = queued.get_text();
+        queued.set_text(before.as_deref().unwrap_or(""));
+        drop(queued);
+        assert_eq!(read.as_deref(), Some("aylis 19"));
     }
 
     #[test]

@@ -134,12 +134,20 @@ pub use aylis_api as api;
 #[cfg(feature = "ui")]
 pub use aylis_platform_winit as platform;
 pub use aylis_project as project;
+/// Os ícones de pacote como constantes (`aylis::icons::material::ADD`,
+/// `aylis::icons::fluent::PAUSE_FILL`): o compilador recusa o nome que não existe, e citar a
+/// constante no código faz o app levar o ícone.
+pub use aylis_icons as icons;
+/// O valor das propriedades de ícone no acesso tipado (a constante, `IconRef::pack`,
+/// `IconRef::image` ou o texto de sempre).
+pub use aylis_icons::IconRef;
 
 /// O que o código de um form costuma usar: `use aylis::prelude::*;`.
 pub mod prelude {
     #[cfg(not(feature = "ui"))]
     pub use aylis_controls_system::{
-        ApplicationEvents, BusyAction, BusyWatcher, DataModule, EventInterceptor, ExceptionEvent, FrameTimer, InterceptScope, NotificationEvent, NotificationInputValue, ServiceEvents, Timer, register,
+        ApplicationEvents, BusyAction, BusyWatcher, DataModule, EventInterceptor, ExceptionEvent, FolderChange, FolderChangeEvent, FolderChangeKind, FolderWatcher, FrameTimer, InterceptScope, NotificationEvent,
+        NotificationInputValue, ServiceEvents, Timer, register,
     };
     // Os controles por uma lista explícita, e não `aylis_controls::*`: as structs que têm o
     // nome de um registro do acesso tipado (`TreeNode`, `MapMarker`, `PushButton`...) ficam de
@@ -151,7 +159,7 @@ pub mod prelude {
         AnimatedText, AppBar, AppBarSize, AnimatedImage, ApplicationEvents, AppLink, apply_mask, Avatar, AvatarInitials,
         AvatarGroup, BackgroundService, Badge, BadgeAnchor, Banner, Battery, bi, Biometrics, Bitmap,
         BLOCK_PART, block_end, BlockEditor, Bluetooth, BLUETOOTH_DEVICE, BLUETOOTH_VALUE, BluetoothValue, Bookmark, BorderStyle,
-        BottomNavigation, BottomSheet, Breadcrumb, BusyAction, BusyWatcher, Button, ButtonGroup, Calendar,
+        BottomNavigation, BottomSheet, Breadcrumb, BusyAction, BusyWatcher, Button, ButtonGroup, Calendar, FolderChange, FolderChangeEvent, FolderChangeKind, FolderWatcher,
         CalendarEventClick, CalendarView, CALL_RECORD, Card, CaretStyle, Carousel, Chart, CHART_SERIES,
         ChartKind, ChartSync, ChatBubble, ChatMessage, ChatView, check_rules, CheckBox, Chip, ChipGroup,
         Clipboard, CloseAction, CodeEditor, ColorEdit, COLOR_PICK, ColorPick, ColorPicker, ComboArrow, ComboBox, ComboSearch, CommandPalette,
@@ -188,7 +196,7 @@ pub mod prelude {
         SystemCallEnd, SystemCallHold, Tab, TabControl, TabDrop, TabItem, TableSeparator, TabMove, TabPosition,
         TabStrip, TankLevel, Taskbar, TEXT_EFFECT, TEXT_RANGE, TEXT_RECT, TEXT_STYLE_RANGE, textmate, textmate_theme, Thermometer, TimeEdit, Timeline,
         TimePicker, Timer, TimingEditor, TitleAlign, TitleBar, toast, ToastKind, ToastStack, ToolBar, TOPMOST_LOST, TopmostLost,
-        TrackBar, trader, TrayIcon, TREE_NODE, TreeLeafLayout, TreeNodeRects, TreeView, unproject, UpDown,
+        TrackBar, trader, TrayIcon, BadgePosition, BalloonStyle, GlobalHotkey, TREE_NODE, TreeLeafLayout, TreeNodeRects, TreeView, unproject, UpDown,
         Uploader, UrlScheme, SchemeRegister, validate_form, ValueFormat, Valve, ValveState, Vibration, VirtualList,
         WakeAppAction, Waveform, WheelPicker, window_state_commands, WindowCorners, WindowSettings,
         WindowSettingsScope, WindowShape, WindowState, Wire,
@@ -222,7 +230,7 @@ pub mod prelude {
     #[cfg(feature = "mcp")]
     pub use aylis_remote::mcp::{McpPrompt, McpResource, McpResult, McpServer, McpTool};
     #[cfg(feature = "api")]
-    pub use aylis_api::{ApiAccess, ApiAuth, ApiAuthModes, ApiBusy, ApiCacheBy, ApiContext, ApiCredentials, ApiDocs, ApiError, ApiFiles, ApiFilesSource, ApiLog, ApiMethod, ApiModule, ApiOpenId, ApiRateBy, ApiRepeat, ApiResponse, ApiRoute, ApiRouteKind, ApiServer, ApiTable, ApiTableActions, ApiTask, ApiTokens, ApiUser};
+    pub use aylis_api::{ApiAccess, ApiAuth, ApiAuthModes, ApiBusy, ApiCacheBy, ApiContext, ApiCredentials, ApiDocs, ApiError, ApiFiles, ApiFilesSource, ApiInherit, ApiLog, ApiMethod, ApiMethods, ApiModule, ApiOpenId, ApiRateBy, ApiRepeat, ApiResponse, ApiRoute, ApiRouteKind, ApiServer, ApiTable, ApiTableActions, ApiTask, ApiTokens, ApiUser};
     #[cfg(all(feature = "api", not(target_arch = "wasm32")))]
     pub use aylis_api::{ApiChange, ApiChangeKind, ApiFile, ApiMessage, ApiSocket, ApiSockets};
     #[cfg(feature = "db")]
@@ -230,7 +238,9 @@ pub mod prelude {
     #[cfg(feature = "http")]
     pub use aylis_core::providers::{HttpRequest, HttpResponse};
     #[cfg(feature = "http")]
-    pub use aylis_providers::net::{HttpClient, HttpResult};
+    pub use aylis_providers::net::{HttpClient, HttpProgress, HttpProxy, HttpResult};
+    #[cfg(feature = "providers")]
+    pub use aylis_providers::{RecognitionError, RecognizedLine, RecognizedText, TextRecognizer, WindowsOcr};
     #[cfg(feature = "http")]
     pub use aylis_providers::net::events::{EventStreamClient, EventStreamClose, ServerEvent};
     #[cfg(feature = "http")]
@@ -249,6 +259,10 @@ pub mod prelude {
     pub use aylis_providers::HunspellSpellChecker;
 
     pub use crate::Application;
+    // As constantes dos ícones no lugar do `aylis_core::icons` do `*` (o leitor dos pacotes
+    // segue em `aylis::core::icons`): `icons::material::ADD` com o prelude.
+    pub use aylis_icons::IconRef;
+    pub use aylis_icons as icons;
 }
 
 /// Uma função por classe que pode aparecer num form, que registra só ela
@@ -345,6 +359,7 @@ pub mod classes {
         #[cfg(feature = "ui")] RenderSettings: aylis_controls::RenderSettings => "System",
         #[cfg(feature = "ui")] WindowSettings: aylis_controls::WindowSettings => "System",
         BusyWatcher: aylis_controls_system::BusyWatcher => "System",
+        FolderWatcher: aylis_controls_system::FolderWatcher => "System",
         #[cfg(feature = "ui")] OpenDialog: aylis_controls::OpenDialog => "System",
         #[cfg(feature = "ui")] SaveDialog: aylis_controls::SaveDialog => "System",
         #[cfg(feature = "ui")] Clipboard: aylis_controls::Clipboard => "System",
@@ -452,6 +467,7 @@ pub mod classes {
         #[cfg(feature = "ui")] FpsMeter: aylis_controls::FpsMeter => "Additional",
         #[cfg(feature = "ui")] TitleBar: aylis_controls::TitleBar => "Additional",
         #[cfg(feature = "ui")] TrayIcon: aylis_controls::TrayIcon => "System",
+        #[cfg(feature = "ui")] GlobalHotkey: aylis_controls::GlobalHotkey => "System",
         #[cfg(feature = "ui")] Notification: aylis_controls::Notification => "System",
         #[cfg(feature = "ui")] MessageDialog: aylis_controls::MessageDialog => "System",
         #[cfg(feature = "ui")] EventRecorder: aylis_controls::EventRecorder => "System",
@@ -488,6 +504,8 @@ pub mod classes {
         #[cfg(feature = "providers")] TileServerProvider: aylis_providers::TileServerProvider => "Providers",
         #[cfg(feature = "providers")] OleObject: aylis_providers::OleObject => "System",
         #[cfg(feature = "providers")] WmiQuery: aylis_providers::WmiQuery => "System",
+        #[cfg(feature = "providers")] TextRecognizer: aylis_providers::TextRecognizer => "System",
+        #[cfg(feature = "providers")] WindowsOcr: aylis_providers::WindowsOcr => "Providers",
         #[cfg(feature = "providers")] OfficeConverter: aylis_providers::OfficeConverter => "Providers",
         #[cfg(feature = "providers")] SystemSpellChecker: aylis_providers::SystemSpellChecker => "Providers",
         #[cfg(feature = "providers")] WordListSpellChecker: aylis_providers::WordListSpellChecker => "Providers",
@@ -674,6 +692,51 @@ fn set_app_version(version: &str) {
     aylis_remote::mcp::stdio::set_app_version(version);
 }
 
+/// Prepara o `Ui` de um projeto, depois de registrar as classes e antes do
+/// `aylis_project::install`: o mesmo no app em Rust ([`Application`]) e no `aylis-host`, que roda
+/// os apps das outras linguagens (sem isto, eles ficavam sem os formatos da região, por exemplo).
+///
+/// - o aviso do ícone pedido pelo nome antigo (só no build de depurar);
+/// - a versão do app ([`app_version`]: o `Updater`, os provedores, o `McpServer`);
+/// - o PDF padrão (com a feature `pdf`) e os leitores do `DocViewer` (com a `docview`), quando
+///   o registro não pôs outros;
+/// - o fuso do projeto (`time_zone`; com a feature `time-zones`);
+/// - os formatos da região do sistema no desktop (com a `ui`): os separadores, a data e a moeda
+///   que o usuário escolheu, com os nomes do idioma do app;
+/// - quem mede e desenha o texto (o `text` do projeto).
+///
+/// Fica fora o que depende de quem executa: o registro das classes (o app publicado em Rust
+/// registra só as dos forms), a ponte stdio do MCP (o `--mcp-stdio` é do `run` do app em Rust) e o
+/// serviço de texto do renderizador (o app usa o do projeto; o host, o da linha de comando).
+pub fn prepare_ui(ui: &mut Ui, project: &aylis_project::Project) {
+    // O aviso do ícone que o app não leva com o nome atual de um nome antigo (só no app de
+    // depurar, onde o aviso existe: a tabela fica fora do publicado).
+    #[cfg(debug_assertions)]
+    aylis_core::paint::set_icon_renamed(aylis_icons::renamed);
+    set_app_version(project.version());
+    // O PDF do relatório sem provedor ligado e da impressão fora do Windows (o núcleo não
+    // escreve PDF): o registro enxuto pode não ter chamado o `aylis_providers::register`.
+    #[cfg(feature = "pdf")]
+    if ui.services().pdf.is_none() {
+        ui.services_mut().pdf = Some(Box::new(aylis_providers::KrillaPdf));
+    }
+    // Os leitores padrão do DocViewer sem provedor ligado (PDF, planilhas, textos).
+    #[cfg(feature = "docview")]
+    aylis_providers::install_documents(ui);
+    time_zone::install(&project.time_zone);
+    // Os formatos (os separadores, a data, a moeda) da região do sistema no desktop, com os
+    // nomes do idioma do app; o app que quer os do idioma em qualquer máquina chama
+    // `aylis_core::platform::set_system_formats(None)` no `open_with`.
+    #[cfg(feature = "ui")]
+    aylis_core::platform::set_system_formats(Some(aylis_platform_winit::system_formats));
+    // Quem mede e desenha o texto nesta plataforma (o `text` do projeto, item 10).
+    ui.set_text_mode(match project.text().current() {
+        aylis_project::TextChoice::Native => aylis_core::TextMode::Native,
+        aylis_project::TextChoice::Layout => aylis_core::TextMode::Layout,
+        aylis_project::TextChoice::Core => aylis_core::TextMode::Core,
+    });
+}
+
 /// O projeto embutido pelo `build.rs` (`aylis_build::project()`), mais a pasta dele e o
 /// registro só das classes que os forms usam, para [`Application::bundled`]. Use dentro
 /// do crate do projeto.
@@ -793,26 +856,12 @@ impl Application {
     fn start_with(project: aylis_project::Project, files: aylis_project::Files, register: fn(&mut Ui), before_forms: impl FnOnce(&mut Ui)) -> Result<Self, Error> {
         let mut ui = Ui::new();
         register(&mut ui);
-        set_app_version(project.version());
-        // A ponte stdio do MCP (`--mcp-stdio`) só com a opção do projeto.
+        // O que vale igual no `aylis-host` (as outras linguagens).
+        prepare_ui(&mut ui, &project);
+        // A ponte stdio do MCP (`--mcp-stdio`) só com a opção do projeto. Só aqui: quem atende o
+        // `--mcp-stdio` é o `run` deste app (o `aylis-host` não tem a opção).
         #[cfg(feature = "mcp")]
         aylis_remote::mcp::stdio::set_enabled(project.publish.mcp_stdio);
-        // O PDF do relatório sem provedor ligado e da impressão fora do Windows (o núcleo não
-        // escreve PDF): o registro enxuto pode não ter chamado o `aylis_providers::register`.
-        #[cfg(feature = "pdf")]
-        if ui.services().pdf.is_none() {
-            ui.services_mut().pdf = Some(Box::new(aylis_providers::KrillaPdf));
-        }
-        // Os leitores padrão do DocViewer sem provedor ligado (PDF, planilhas, textos).
-        #[cfg(feature = "docview")]
-        aylis_providers::install_documents(&mut ui);
-        time_zone::install(&project.time_zone);
-        // Quem mede e desenha o texto nesta plataforma (o `text` do projeto, item 10).
-        ui.set_text_mode(match project.text().current() {
-            aylis_project::TextChoice::Native => aylis_core::TextMode::Native,
-            aylis_project::TextChoice::Layout => aylis_core::TextMode::Layout,
-            aylis_project::TextChoice::Core => aylis_core::TextMode::Core,
-        });
         // O texto medido pelo renderizador do projeto já na montagem dos forms (T01).
         #[cfg(feature = "ui")]
         aylis_platform_winit::install_text_service(&mut ui, project.render().current().map_or(aylis_platform_winit::Renderer::Auto, renderer_for));
@@ -876,9 +925,10 @@ impl Application {
     /// (no app com `dev`, o diagnóstico `AYLIS_RENDERER` ainda escolhe outro, para testes).
     #[cfg(feature = "ui")]
     pub fn options(&self) -> aylis_platform_winit::Options {
+        // O ícone em SVG vai pelo PNG de 256 px desenhado dele (o sistema só aceita pixels).
         let icon = Some(self.project.publish.icon.as_str())
             .filter(|i| !i.is_empty())
-            .and_then(|i| self.ui.services().resources.as_ref().and_then(|r| r.read(i)));
+            .and_then(|i| self.ui.services().resources.as_ref().and_then(|r| r.read(aylis_build::window_icon_file(i))));
         let renderer = if cfg!(feature = "dev") && aylis_platform_winit::setting("AYLIS_RENDERER").is_some() {
             aylis_platform_winit::Renderer::Auto
         } else {
@@ -962,6 +1012,9 @@ impl Application {
         }
         self.development();
         let options = self.options();
+        // O ícone do projeto para quem o mostra na tela (a `TitleBar` com `icon = app`, a
+        // `TrayIcon` sem `icons`): o mesmo da janela.
+        self.ui.set_app_icon(options.icon.clone());
         aylis_platform_winit::run_with(self.ui, self.main_form, options)
     }
 }
@@ -1057,9 +1110,21 @@ pub fn run_web(make: impl FnOnce() -> Result<Application, Error>) {
         web_log(&info.to_string());
         web_crash_screen();
     }));
+    // Os avisos do Aylis (`stderr_line!`: o ícone que o app não leva...) no console e, rodando
+    // pela IDE, na saída dela, como no desktop.
+    aylis_core::set_line_sink(web_line);
     if let Err(e) = make().and_then(Application::run) {
         web_log(&format!("aylis: {e}"));
     }
+}
+
+/// Uma linha do `stderr_line!` no navegador: o console (como aviso) e a saída da IDE.
+#[cfg(target_arch = "wasm32")]
+#[cfg(feature = "ui")]
+fn web_line(text: &str) {
+    web_sys::console::warn_1(&text.into());
+    #[cfg(feature = "dev")]
+    dev::send_line(text);
 }
 
 #[cfg(target_arch = "wasm32")]

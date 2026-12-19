@@ -435,3 +435,161 @@ fn the_requests_are_dropped_when_the_form_closes() {
         assert_eq!(log.borrow().len(), usize::from(!cancel), "cancel_on_close = {cancel}");
     }
 }
+
+// ---------------------------------------------------------------------------
+// O proxy, o progresso e o pedido bloqueante
+
+/// Um proxy HTTP mínimo em 127.0.0.1: aceita o `CONNECT`, guarda a linha dele e responde ele
+/// mesmo ao pedido que vem pelo túnel (com `pelo proxy`), sem ir a lugar nenhum.
+fn fake_proxy() -> (u16, Arc<std::sync::Mutex<Vec<String>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = seen.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let log = log.clone();
+            std::thread::spawn(move || {
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut first = String::new();
+                reader.read_line(&mut first).unwrap();
+                loop {
+                    let mut h = String::new();
+                    if reader.read_line(&mut h).unwrap_or(0) == 0 || h.trim().is_empty() {
+                        break;
+                    }
+                }
+                log.lock().unwrap().push(first.trim().to_string());
+                let _ = stream.write_all(b"HTTP/1.1 200 Connection established\r\n\r\n");
+                // O pedido de dentro do túnel.
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                loop {
+                    let mut h = String::new();
+                    if reader.read_line(&mut h).unwrap_or(0) == 0 || h.trim().is_empty() {
+                        break;
+                    }
+                }
+                log.lock().unwrap().push(line.trim().to_string());
+                reply(&mut stream, "200 OK", "", b"pelo proxy");
+            });
+        }
+    });
+    (port, seen)
+}
+
+/// Um servidor que manda 300 000 bytes em 6 partes, uma a cada 150 ms: `/sized` com o
+/// `Content-Length`, `/unsized` sem ele (o fim é o fechamento da conexão).
+fn slow_body_server() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            std::thread::spawn(move || {
+                let Some(req) = read_req(&mut stream) else { return };
+                let head = if req.path == "/sized" { "HTTP/1.1 200 OK\r\nContent-Length: 300000\r\nConnection: close\r\n\r\n" } else { "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n" };
+                let _ = stream.write_all(head.as_bytes());
+                for _ in 0..6 {
+                    let _ = stream.write_all(&[b'p'; 50_000]);
+                    let _ = stream.flush();
+                    std::thread::sleep(Duration::from_millis(150));
+                }
+            });
+        }
+    });
+    port
+}
+
+#[test]
+fn the_proxy_is_the_system_one_by_default_and_custom_goes_through_the_address() {
+    use aylis_providers::net::HttpProxy;
+    let port = http_server();
+    let (proxy_port, seen) = fake_proxy();
+    let (mut ui, id) = app(json!({ "class": "HttpClient", "name": "httpApi", "base_url": format!("http://127.0.0.1:{port}") }));
+    assert_eq!(ui.get::<HttpClient>(id).unwrap().proxy, HttpProxy::System);
+    assert_eq!(ui.get_prop(id, "proxy").unwrap(), PropValue::Enum("system".into()));
+    let log = record(&mut ui, id, &["on_response", "on_error"]);
+
+    // `none`: direto ao servidor, mesmo com um `proxy_url` posto.
+    ui.set_prop(id, "proxy", PropValue::Enum("none".into())).unwrap();
+    ui.set_prop(id, "proxy_url", s(&format!("http://127.0.0.1:{proxy_port}"))).unwrap();
+    let (event, r) = request(&mut ui, id, vec![s("GET"), s("/echo"), s(""), s("")], &log);
+    assert_eq!((event.as_str(), r.status), ("on_response", 200));
+    assert_eq!(r.json()["method"], "GET");
+    assert!(seen.lock().unwrap().is_empty(), "o `none` não passou pelo proxy");
+
+    // `custom`: pelo proxy, para um endereço onde não há ninguém (só o proxy responde).
+    ui.set_prop(id, "proxy", PropValue::Enum("custom".into())).unwrap();
+    let (event, r) = request(&mut ui, id, vec![s("GET"), s("http://127.0.0.1:1/x"), s(""), s("")], &log);
+    assert_eq!((event.as_str(), r.status, r.body.as_str()), ("on_response", 200, "pelo proxy"), "{}", r.error);
+    let lines = seen.lock().unwrap().clone();
+    assert_eq!(lines.first().map(String::as_str), Some("CONNECT 127.0.0.1:1 HTTP/1.1"), "{lines:?}");
+    assert!(lines.get(1).is_some_and(|l| l.starts_with("GET /x ")), "{lines:?}");
+
+    // `custom` sem o endereço: erro, sem sair.
+    ui.set_prop(id, "proxy_url", s("")).unwrap();
+    let (event, r) = request(&mut ui, id, vec![s("GET"), s("/echo"), s(""), s("")], &log);
+    assert_eq!(event, "on_error");
+    assert!(r.error.contains("proxy_url"), "{}", r.error);
+}
+
+#[test]
+fn the_progress_is_joined_and_the_last_one_has_the_total() {
+    use aylis_providers::net::HttpProgress;
+    let port = slow_body_server();
+    let (mut ui, id) = app(json!({ "class": "HttpClient", "name": "httpApi", "base_url": format!("http://127.0.0.1:{port}") }));
+    let log = record(&mut ui, id, &["on_progress", "on_response", "on_error"]);
+    let dir = std::env::temp_dir().join(format!("aylis-http-progress-{}", std::process::id()));
+    for (path, sized, download) in [("/sized", true, false), ("/unsized", false, false), ("/sized", true, true)] {
+        log.borrow_mut().clear();
+        let number = if download {
+            ui.invoke(id, "download", &[s(path), s(&dir.join("corpo.bin").to_string_lossy())]).unwrap()
+        } else {
+            ui.invoke(id, "get", &[s(path)]).unwrap()
+        };
+        pump_until(&mut ui, 15.0, |_| log.borrow().iter().any(|(e, _)| e != "on_progress"));
+        let log = log.borrow();
+        let (last_event, last_text) = log.last().unwrap();
+        assert_eq!(last_event, "on_response", "{last_text}");
+        assert!(http_result(last_text).ok);
+        let progress: Vec<HttpProgress> = log.iter().filter(|(e, _)| e == "on_progress").map(|(_, t)| HttpProgress::from_args(&aylis_core::EventArgs::Text(t.clone())).unwrap()).collect();
+        assert!(progress.len() >= 2, "{path}: {progress:?}");
+        // ~900 ms de resposta: no máximo ~10 por segundo, mais o do fim.
+        assert!(progress.len() <= 12, "{path}: {} avisos", progress.len());
+        assert!(progress.iter().all(|p| PropValue::Int(p.request) == number));
+        assert!(progress.windows(2).all(|w| w[0].received <= w[1].received));
+        let end = progress.last().unwrap();
+        assert_eq!((end.received, end.total), (300_000, 300_000), "{path}");
+        let middle = &progress[..progress.len() - 1];
+        assert!(middle.iter().all(|p| p.total == if sized { 300_000 } else { 0 }), "{path}: {middle:?}");
+        assert!(middle.iter().any(|p| p.received < 300_000), "{path}: chegou aos poucos: {middle:?}");
+    }
+    assert_eq!(std::fs::read(dir.join("corpo.bin")).unwrap().len(), 300_000);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn http_blocking_works_in_a_worker_thread() {
+    use aylis_providers::net::http_blocking;
+    let port = http_server();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    let worker = std::thread::spawn(move || {
+        let request = HttpRequest::post(format!("http://127.0.0.1:{port}/echo")).json_text(r#"{"a":1}"#).progress(move |received, total| {
+            assert!(received <= total || total == 0);
+            counted.fetch_add(1, Ordering::Relaxed);
+        });
+        http_blocking(request)
+    });
+    let r = worker.join().unwrap().unwrap();
+    assert_eq!(r.status, 200);
+    let echo: Value = serde_json::from_slice(&r.body).unwrap();
+    assert_eq!((echo["method"].as_str(), echo["body"].as_str()), (Some("POST"), Some(r#"{"a":1}"#)));
+    assert!(calls.load(Ordering::Relaxed) >= 1, "o aviso do fim");
+    // As mesmas regras do componente: o limite, o esquema.
+    let big = std::thread::spawn(move || http_blocking(HttpRequest::get(format!("http://127.0.0.1:{port}/big")).max_response_bytes(1000))).join().unwrap();
+    assert!(big.unwrap_err().contains("limite"));
+    assert!(http_blocking(HttpRequest::get("http://example.com/")).unwrap_err().contains("sem TLS"));
+}

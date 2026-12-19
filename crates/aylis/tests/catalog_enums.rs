@@ -13,7 +13,8 @@ fn the_catalog_enums_are_in_the_prelude() {
     let _: Option<aylis::prelude::ApiCacheBy> = None;
     let _: Option<aylis::prelude::ApiDocs> = None;
     let _: Option<aylis::prelude::ApiFilesSource> = None;
-    let _: Option<aylis::prelude::ApiMethod> = None;
+    let _: Option<aylis::prelude::ApiInherit> = None;
+    let _: Option<aylis::prelude::ApiMethods> = None;
     let _: Option<aylis::prelude::ApiRateBy> = None;
     let _: Option<aylis::prelude::ApiRepeat> = None;
     let _: Option<aylis::prelude::ApiRouteKind> = None;
@@ -22,6 +23,8 @@ fn the_catalog_enums_are_in_the_prelude() {
     let _: Option<aylis::prelude::ApplyMode> = None;
     let _: Option<aylis::prelude::AvatarInitials> = None;
     let _: Option<aylis::prelude::BadgeAnchor> = None;
+    let _: Option<aylis::prelude::BadgePosition> = None;
+    let _: Option<aylis::prelude::BalloonStyle> = None;
     let _: Option<aylis::prelude::BandKind> = None;
     let _: Option<aylis::prelude::BarIcons> = None;
     let _: Option<aylis::prelude::Biometry> = None;
@@ -62,8 +65,10 @@ fn the_catalog_enums_are_in_the_prelude() {
     let _: Option<aylis::prelude::GlassEffect> = None;
     let _: Option<aylis::prelude::HighlightMode> = None;
     let _: Option<aylis::prelude::HorizontalWheel> = None;
+    let _: Option<aylis::prelude::HttpProxy> = None;
     let _: Option<aylis::prelude::IconPosition> = None;
     let _: Option<aylis::prelude::ImageFit> = None;
+    let _: Option<aylis::prelude::ImageQuality> = None;
     let _: Option<aylis::prelude::InterceptScope> = None;
     let _: Option<aylis::prelude::KeepAwake> = None;
     let _: Option<aylis::prelude::LayerCaching> = None;

@@ -174,13 +174,17 @@ pub fn publish(project: &Project, options: &Options, control: &Control, sink: Si
     let resolved = project.with_published_version()?;
     let project = &resolved;
     let out = options.out_dir.clone().unwrap_or_else(|| project.dir().join("dist").join(options.target.id()));
-    // O `.ico` do Windows com todos os tamanhos (o build põe no .exe) sai antes de compilar.
+    // O `.ico` do Windows com todos os tamanhos (o build põe no .exe) e, de um SVG, o PNG da
+    // janela e da bandeja saem antes de compilar.
     if !project.publish.icon.is_empty() {
         let icon = crate::icons::Icon::open(&project.file(&project.publish.icon))?;
         for w in icon.warnings() {
             sink(Event::Line(format!("ícone: {w}"), LineKind::Tool));
         }
         crate::icons::windows(&icon, &project.dir().join(aylis_build::APP_ICON))?;
+        if aylis_build::is_svg(&project.publish.icon) {
+            crate::icons::window_png(&icon, &project.dir())?;
+        }
     }
     // Outras linguagens no celular e no navegador: o app casca liga a tela ao servidor.
     let mut shell_options;
@@ -3522,7 +3526,7 @@ mod tests {
     #[test]
     fn app_java_and_libraries_reach_the_dex() {
         let Ok(tools) = android_tools() else {
-            eprintln!("sem o SDK do Android ou o JDK: pulado");
+            eprintln!("[aylis-skip] sem o SDK do Android ou o JDK: pulado");
             return;
         };
         let base = std::env::temp_dir().join(format!("aylis_app_dex_{}", std::process::id()));
@@ -3569,7 +3573,7 @@ mod tests {
     #[test]
     fn the_msi_with_the_fixed_webview2_builds_with_wix() {
         let Some(wix) = wix() else {
-            eprintln!("sem o WiX: pulado");
+            eprintln!("[aylis-skip] sem o WiX: pulado");
             return;
         };
         let base = std::env::temp_dir().join(format!("aylis_wix_build_{}", std::process::id()));

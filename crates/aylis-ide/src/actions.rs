@@ -668,6 +668,12 @@ pub fn open_project(ui: &mut Ui, state: &Shared, ids: &Ids, path: &Path) {
     drop(st);
     save_config(state);
     install_edit_guard(state);
+    // O projeto de API abre na aba fixa das rotas (pedido do autor em 18/12).
+    let api = crate::apiview::is_api_project(state);
+    state.borrow_mut().routes_view = api;
+    if api {
+        crate::apiview::show_tab(ui, state, ids);
+    }
     // Um projeto de fora pergunta antes de rodar qualquer coisa dele.
     crate::trust::check(ui, state, ids, &dir);
 }
@@ -702,6 +708,7 @@ pub fn leave_project(ui: &mut Ui, state: &Shared) -> bool {
     let mut st = state.borrow_mut();
     st.output.clear();
     st.code_view = false;
+    st.routes_view = false;
     true
 }
 
@@ -989,6 +996,10 @@ pub fn edit_uses(ui: &mut Ui, state: &Shared, ids: &Ids) {
 }
 
 pub fn new_form(ui: &mut Ui, state: &Shared, ids: &Ids) {
+    // Sem janela (o console, o serviço, a API) não há form: o Ctrl+N cria um DataModule.
+    if state.borrow().kind().is_console() {
+        return new_data_module(ui, state, ids);
+    }
     if state.borrow().project.is_none() {
         // Saindo da tela inicial: o form vazio dela já serve.
         if crate::home::visible(state) {

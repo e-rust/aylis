@@ -86,7 +86,7 @@ impl Drop for Dir {
 fn load(server: Value, sites: &[Value]) -> Ui {
     let mut api = json!({ "class": "ApiServer", "name": "apiServer", "port": 0, "base_path": "/api", "log": false });
     server.as_object().unwrap().iter().for_each(|(k, v)| api[k] = v.clone());
-    let route = |name: &str, method: &str, path: &str| json!({ "class": "ApiRoute", "name": name, "method": method, "path": path, "handler": "ping", "access": "public" });
+    let route = |name: &str, method: &str, path: &str| json!({ "class": "ApiRoute", "name": name, "methods": method, "path": path, "handler": "ping", "access": "public" });
     let mut children = vec![api, json!({ "class": "ApiModule", "name": "mod", "children": [route("rotPing", "get", "/ping"), route("rotSo", "post", "/so")] })];
     for (i, site) in sites.iter().enumerate() {
         let mut node = json!({ "class": "ApiFiles", "name": format!("site{i}") });

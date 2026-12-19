@@ -399,8 +399,14 @@ impl Component for TabControl {
 
     // As abas para leitores de tela e automação: o título, onde está e qual está à vista.
 
-    /// Ctrl+Tab e Ctrl+Shift+Tab dão a volta nas pontas; as setas e Home/End param nelas.
+    /// Ctrl+Tab e Ctrl+Shift+Tab dão a volta nas pontas (com o foco em qualquer controle das
+    /// páginas); as setas e Home/End param nelas e só valem com o foco nas próprias abas: a tecla
+    /// que um controle de dentro não usou (a seta numa lista sem item) não troca a página. Sem
+    /// `show_tabs` (as abas viram páginas trocadas pelo código), nenhuma tecla troca.
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        if !self.show_tabs {
+            return;
+        }
         if event.key == Key::Tab && event.modifiers.ctrl {
             let delta = if event.modifiers.shift { -1 } else { 1 };
             self.change(ctx, self.tab_index.saturating_add(delta), delta);
@@ -408,6 +414,10 @@ impl Component for TabControl {
             return;
         }
         if event.modifiers.ctrl || event.modifiers.alt {
+            return;
+        }
+        let root = ctx.ui.root_of(ctx.id);
+        if ctx.ui.focused(root) != Some(ctx.id) {
             return;
         }
         let vertical = self.tab_position.is_vertical();

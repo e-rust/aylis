@@ -56,6 +56,8 @@ pub mod msg {
     pub const WM_DISPLAYCHANGE: u32 = 0x007E;
     pub const WM_SETTINGCHANGE: u32 = 0x001A;
     pub const WM_QUERYENDSESSION: u32 = 0x0011;
+    pub const WM_ENDSESSION: u32 = 0x0016;
+    pub const WM_DEVICECHANGE: u32 = 0x0219;
     /// No `WM_SYSCOMMAND`, o comando está em `wparam & 0xFFF0`.
     pub const SC_MINIMIZE: usize = 0xF020;
     pub const SC_MAXIMIZE: usize = 0xF030;
@@ -284,6 +286,31 @@ pub(crate) fn keep_loop_awake(hwnd: HWND, on: bool) {
     }
 }
 
+/// Acorda o laço do winit e atende o acorde agora, de dentro da mensagem da janela: o
+/// `user_event` do app roda antes de esta função voltar (se o winit não estiver no meio de outro
+/// evento do app; aí ele guarda o acorde para depois). Para o que o Windows pergunta e espera a
+/// resposta na hora (o fim da sessão, `session_end.rs`).
+pub(crate) fn dispatch_wake_now() {
+    use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, RegisterWindowMessageW};
+    let Some(proxy) = LOOP_WAKE.lock().ok().and_then(|w| w.clone()) else { return };
+    if proxy.send_event(()).is_err() {
+        return;
+    }
+    // O acorde do winit é a mensagem registrada com este nome (a mesma em todo o processo).
+    // SAFETY: registra (ou acha) o número da mensagem, tira o acorde postado na fila desta thread
+    // e o despacha para a janela de eventos do winit, que é desta thread.
+    unsafe {
+        let id = RegisterWindowMessageW(windows::core::w!("Winit::WakeupMsg"));
+        if id == 0 {
+            return;
+        }
+        let mut m = MSG::default();
+        if PeekMessageW(&mut m, None, id, id, PM_REMOVE).as_bool() {
+            DispatchMessageW(&m);
+        }
+    }
+}
+
 /// Quem acorda o laço quando um gancho da janela anota algo para o `about_to_wait`, e o laço
 /// em si (para o timer do arraste).
 pub(crate) fn set_wake(poster: aylis_core::Poster, proxy: winit::event_loop::EventLoopProxy<()>) {
@@ -491,6 +518,21 @@ unsafe extern "system" fn subclass(hwnd: HWND, message: u32, wparam: WPARAM, lpa
         crate::system_events::power(wparam.0);
     } else if message == msg::WM_SETTINGCHANGE {
         crate::system_events::settings_changed();
+    } else if message == msg::WM_DEVICECHANGE {
+        // Um aparelho entrou ou saiu (o núcleo junta a rajada).
+        crate::system_events::device_change(wparam.0);
+    } else if message == msg::WM_QUERYENDSESSION {
+        // O fim da sessão, na hora (o Windows espera a resposta): recusado, para aqui.
+        if !crate::session_end::query(hwnd) {
+            return LRESULT(0);
+        }
+    } else if message == msg::WM_ENDSESSION {
+        crate::session_end::end(wparam.0 != 0);
+    }
+    if message == msg::WM_DISPLAYCHANGE {
+        // Um monitor entrou, saiu ou mudou de resolução: a próxima volta do laço confere a lista
+        // na hora, sem esperar a trava de 2 s (o `wake` logo abaixo acorda o laço).
+        crate::window_monitors::monitors_changed_by_system();
     }
     if message == msg::WM_DISPLAYCHANGE || message == msg::WM_SETTINGCHANGE || message == color_changed() {
         HDR_CHECKS.with(|h| {
@@ -550,6 +592,9 @@ unsafe extern "system" fn subclass(hwnd: HWND, message: u32, wparam: WPARAM, lpa
         }
         wake();
     }
+    if message == windows::Win32::UI::WindowsAndMessaging::WM_WINDOWPOSCHANGING {
+        keep_minimum_size(hwnd, lparam.0);
+    }
     let hooks: Vec<Hook> = HOOKS.with(|h| h.borrow().get(&form_id).map(|l| l.iter().map(|(_, hook)| hook.clone()).collect()).unwrap_or_default());
     let mut m = WindowMessage { form: form_id, message, wparam: wparam.0, lparam: lparam.0 };
     for hook in hooks {
@@ -573,6 +618,42 @@ unsafe extern "system" fn subclass(hwnd: HWND, message: u32, wparam: WPARAM, lpa
         IN_BUTTON_UP.set(before);
     }
     result
+}
+
+/// O mínimo do form (`min_width`/`min_height`) em todo pedido de tamanho, e a janela minimizada
+/// parada até voltar. O winit responde ao `WM_WINDOWPOSCHANGING` sem o `DefWindowProc`, que é quem
+/// aplica o `WM_GETMINMAXINFO`: o mínimo valia só ao arrastar a borda, e um `SetWindowPos` de outro
+/// programa (quem arruma as janelas) deixava o form com 200 × 60. A minimizada que algo movia
+/// aparecia na tela com 160 × 28. O pedido de mudar o estado (`SWP_STATECHANGED`: minimizar,
+/// restaurar, maximizar) passa como veio.
+fn keep_minimum_size(hwnd: HWND, lparam: isize) {
+    use windows::Win32::UI::WindowsAndMessaging::{IsIconic, MINMAXINFO, SET_WINDOW_POS_FLAGS, SWP_NOMOVE, SWP_NOSIZE, SendMessageW, WINDOWPOS};
+    // Não está nos nomes do crate `windows` (é de `winuser.h`, sem documentação).
+    const SWP_STATECHANGED: SET_WINDOW_POS_FLAGS = SET_WINDOW_POS_FLAGS(0x8000);
+    if lparam == 0 {
+        return;
+    }
+    // SAFETY: no `WM_WINDOWPOSCHANGING`, o `lparam` é o `WINDOWPOS` do pedido, que o sistema deixa
+    // mudar até a volta; `hwnd` é a janela da mensagem.
+    unsafe {
+        let pos = &mut *(lparam as *mut WINDOWPOS);
+        if pos.flags.contains(SWP_STATECHANGED) {
+            return;
+        }
+        if IsIconic(hwnd).as_bool() {
+            pos.flags |= SWP_NOMOVE | SWP_NOSIZE;
+            return;
+        }
+        if pos.flags.contains(SWP_NOSIZE) {
+            return;
+        }
+        // O mínimo em pixels da janela inteira, como o winit responde (o `min_inner_size` com a
+        // moldura e a escala do monitor).
+        let mut info = MINMAXINFO::default();
+        SendMessageW(hwnd, msg::WM_GETMINMAXINFO, None, Some(LPARAM(&mut info as *mut MINMAXINFO as isize)));
+        pos.cx = pos.cx.max(info.ptMinTrackSize.x);
+        pos.cy = pos.cy.max(info.ptMinTrackSize.y);
+    }
 }
 
 /// Uma janela do Windows pelo HWND, para dar de dona a um diálogo do sistema (o `rfd`).
@@ -686,6 +767,8 @@ pub(crate) fn attach(window: &winit::window::Window, form: ComponentId) {
         }
         // O bloqueio e a conexão da sessão (`Ui::session_locked`), em toda janela de form.
         watch_session(hwnd);
+        // Os aparelhos que entram e saem (o `on_devices_change`).
+        crate::system_events::watch_devices(hwnd.0 as isize);
     }
 }
 
@@ -1698,6 +1781,31 @@ mod caption_tests {
             let _ = SetWindowRgn(hwnd, Some(HRGN::default()), false);
             assert!(!has_window_region(hwnd), "e a tirada some");
             let _ = DestroyWindow(hwnd);
+        }
+    }
+
+    /// O `window_shape = path` com um buraco (um anel: o retângulo de fora e o de dentro, os
+    /// dois no mesmo sentido): a região da janela fica vazada no buraco (os cliques passam para
+    /// o que está atrás), como o desenho do form, pela regra par-ímpar.
+    #[test]
+    fn a_path_window_shape_with_a_hole_lets_the_hole_through() {
+        use windows::Win32::Graphics::Gdi::{DeleteObject, PtInRegion};
+        let mut ui = aylis_core::Ui::new();
+        aylis_controls::register(&mut ui);
+        let form = ui.create("Form", None).unwrap();
+        ui.set_prop(form, "window_shape", "path").unwrap();
+        ui.set_prop(form, "shape_path", "M 0 0 L 100 0 L 100 100 L 0 100 Z M 30 30 L 70 30 L 70 70 L 30 70 Z").unwrap();
+        let shape = ui.component(form).unwrap().clip_shape().expect("a forma");
+        // A janela de 200 × 200 pixels com a escala 2 (o form de 100 × 100).
+        let outline = shape_outline(&shape, (200.0, 200.0), 2.0);
+        // SAFETY: a região criada é apagada no fim.
+        unsafe {
+            let region = polygon_region(&outline);
+            let inside = |x: i32, y: i32| PtInRegion(region, x, y).as_bool();
+            assert!(inside(20, 20) && inside(180, 100), "o anel fica");
+            assert!(!inside(100, 100) && !inside(80, 120), "o buraco ficou cheio: a região não está vazada");
+            assert!(!inside(205, 100), "fora do anel");
+            let _ = DeleteObject(region.into());
         }
     }
 }

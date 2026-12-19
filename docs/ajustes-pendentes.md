@@ -47,6 +47,11 @@ detalhe de cada correção, está no git (`git show d033a451:docs/ajustes-penden
   `CXAnswerCallAction`/`CXEndCallAction`/`CXSetHeldCallAction`/`CXPlayDTMFCallAction` como
   eventos e a rota pelo `AVAudioSession`; e o `CLASS_PLATFORMS` com o iOS. Hoje só o Android
   (o `ConnectionService` autogerenciado).
+- **O texto em composição no Android depois de mexer no cursor pelo teclado físico** (18/12): a
+  `Connection` da `AylisActivity` guarda uma cópia do texto para o teclado do sistema, e ela não
+  acompanha a seleção que o Aylis muda (Shift+setas, Ctrl+A, toque). A edição seguinte do teclado
+  de tela (a sugestão que troca a palavra) pode ser calculada sobre a posição antiga. Falta mandar
+  a seleção ao Java (`updateSelection` do `InputMethodManager`) a cada mudança no campo com foco.
 - **Ao subir o `winit`**, conferir a janela sem barra: a marca do arrasto é limpa antes de cada
   pedido como contorno de um defeito do `winit` (07/12).
 - **Linux:** instalar o `.rpm` da IDE (`ide-package --target linux --rpm`) na VM do Fedora 45 (sai
@@ -76,6 +81,12 @@ detalhe de cada correção, está no git (`git show d033a451:docs/ajustes-penden
   propriedades da classe WMI (o `Chart.on_click` e o `PaintCanvas.on_pick`/`on_cursor` já são
   registros).
 
+## Leva própria: o quadro de vídeo da placa direto na tela no Linux (DMA-BUF)
+
+Decidido em 18/12 para uma leva só dele. O WSL não serve para testar (a placa chega pelo
+Direct3D, sem `/dev/dri`); o teste é num Linux iniciado de pendrive nesta máquina, com a AMD no
+driver dela, e um exemplo que mede a CPU com e sem a volta do quadro pela memória.
+
 ## API (as rotas como componentes)
 
 O desenho aprovado está na seção 45 do histórico. O que falta:
@@ -87,8 +98,15 @@ O desenho aprovado está na seção 45 do histórico. O que falta:
 - **A tradução das páginas da documentação** (15/12): o guia `docs/api.md` e as páginas dos três
   componentes estão só em português (nos outros idiomas, só os rótulos); `aylis-tool docs --missing`
   conta os trechos, com os que já faltavam de outros guias.
-
 ## Ferramentas e publicação
+
+- **O `.aylis/sdk` trocado de Aylis com a mesma pasta de compilação** (18/12): o `run` aponta a
+  junção para o Aylis da ferramenta, e a pasta de compilação é a mesma para todos. Trocar para
+  fontes com data mais antiga que a compilação anterior (de uma instalação nova para o repositório,
+  ou para uma versão mais velha) faz o cargo dar os crates por compilados, e a compilação falha com
+  métodos que "não existem". Contorno: tocar os fontes. Conserto possível: a junção com o caminho
+  da versão (`.aylis/sdk-<versão>`), ou anotar o alvo da junção e limpar os crates do Aylis quando
+  ele muda.
 
 - **A biblioteca (DLL) em C++, Go e Free Pascal** (11/12): as três geram DLL nativa, mas os
   forms do Aylis dentro dela pedem um cliente pela API C (`aylis-capi`, no mesmo processo), e os

@@ -34,7 +34,7 @@ fn the_published_version_comes_from_the_project_or_from_the_git_tag() {
     assert_eq!(project.published_version().unwrap(), "1.2.0");
 
     if std::process::Command::new("git").arg("--version").output().is_err() {
-        eprintln!("sem o git: o resto pulado");
+        eprintln!("[aylis-skip] sem o git: o resto pulado");
         return;
     }
     project.publish.version_from_git_tag = true;

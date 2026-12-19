@@ -127,6 +127,11 @@ impl App {
 
     /// O resto da entrada, para o form `form`.
     pub(crate) fn handle_input_for(&mut self, index: usize, event: &WindowEvent, form: ComponentId, scale: f64) -> bool {
+        // O winit do Android não manda `ModifiersChanged`: o teclado físico diz pelas teclas.
+        #[cfg(target_os = "android")]
+        if let WindowEvent::KeyboardInput { event, .. } = event {
+            input::track_modifier(&mut self.modifiers, &event.logical_key, input::is_pressed(event));
+        }
         let modifiers = self.modifiers;
         let pointer_event = |position: PointF, button, kind| PointerEvent { position, button, kind, modifiers, ..Default::default() };
         match event {
@@ -458,21 +463,12 @@ impl App {
                         self.ui.text_input(form, &text);
                     }
                 }
-                android_jni::Edit::Key(code) => {
-                    let key = match code {
-                        66 => Key::Enter,
-                        67 => Key::Backspace,
-                        112 => Key::Delete,
-                        61 => Key::Tab,
-                        19 => Key::Up,
-                        20 => Key::Down,
-                        21 => Key::Left,
-                        22 => Key::Right,
-                        122 => Key::Home,
-                        123 => Key::End,
-                        _ => continue,
-                    };
-                    press(&mut self.ui, key);
+                // Com os modificadores: Shift+setas seleciona, Ctrl+A/C/V são os atalhos (o teclado
+                // físico nos campos sem sugestões, que o teclado do sistema não monta).
+                android_jni::Edit::Key(code, meta) => {
+                    let Some(e) = crate::android_keys::key_event(code, meta) else { continue };
+                    self.ui.key_down(form, e);
+                    self.ui.key_up(form, e);
                 }
             }
         }

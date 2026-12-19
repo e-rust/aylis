@@ -11,6 +11,14 @@ public static class DmPrincipalApi
     public static ApiResponse ecoar(DmPrincipalEcoarRequest req, ApiContext ctx)
         => ApiResponse.Json(new { nomeCompleto = req.NomeCompleto, ligado = req.Ligado, lista = req.Lista, dados = req.Dados });
 
+    public static ApiResponse pedir(DmPrincipalPedirRequest req, ApiContext ctx)
+    {
+        DmPrincipalPedirRequestPedido pedido = req.Pedido;
+        List<DmPrincipalPedirRequestPedidoItens>? itens = pedido.Itens;
+        long total = itens is null ? -1 : itens.Sum(i => i.Qtd);
+        return ApiResponse.Json(new { numero = pedido.Numero, cliente = pedido.Cliente.NomeCompleto, vip = pedido.Cliente.Vip, total, primeiro = itens is { Count: > 0 } ? itens[0].Produto : "", left = req.AreaLeft });
+    }
+
     public static ApiResponse recusar(DmPrincipalRecusarRequest req, ApiContext ctx) => throw ApiError.Conflict("O mês já fechou");
 
     public static ApiResponse quebrar(DmPrincipalQuebrarRequest req, ApiContext ctx) => throw new InvalidOperationException("segredo interno");

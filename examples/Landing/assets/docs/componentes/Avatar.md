@@ -16,6 +16,7 @@ Foto ou iniciais de uma pessoa, redondo (ou quadrado arredondado com a variante 
 | `image` | Imagem | texto | Foto do aplicativo (`assets/...`); vazio = iniciais. |
 | `presence` | Presença | um de: `none`, `online`, `away`, `busy`, `offline` | A bolinha de presença no canto: online, ausente, ocupado ou offline; `none`: sem bolinha. |
 | `initials` | Iniciais | um de: `two`, `one` | Quantas iniciais sem foto: `two` (a do primeiro e a do último nome) ou `one`. |
+| `image_quality` | Qualidade das imagens | um de: `auto`, `fast` | `fast`: a foto reduzida sai pelo filtro linear, mais barato e serrilhado na redução forte; `auto` (o padrão) segue o `image_quality` do form. |
 
 ## Em código
 

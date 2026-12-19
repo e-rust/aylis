@@ -683,8 +683,16 @@
           "arquivo": "componentes/EventStreamClient.md"
         },
         {
+          "titulo": "FolderWatcher",
+          "arquivo": "componentes/FolderWatcher.md"
+        },
+        {
           "titulo": "FrameTimer",
           "arquivo": "componentes/FrameTimer.md"
+        },
+        {
+          "titulo": "GlobalHotkey",
+          "arquivo": "componentes/GlobalHotkey.md"
         },
         {
           "titulo": "HttpClient",
@@ -749,6 +757,10 @@
         {
           "titulo": "Taskbar",
           "arquivo": "componentes/Taskbar.md"
+        },
+        {
+          "titulo": "TextRecognizer",
+          "arquivo": "componentes/TextRecognizer.md"
         },
         {
           "titulo": "Timer",
@@ -1229,6 +1241,10 @@
         {
           "titulo": "TileServerProvider",
           "arquivo": "componentes/TileServerProvider.md"
+        },
+        {
+          "titulo": "WindowsOcr",
+          "arquivo": "componentes/WindowsOcr.md"
         },
         {
           "titulo": "WordListSpellChecker",

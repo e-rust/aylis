@@ -80,7 +80,7 @@ pub fn open(bank: Bank, set: impl FnOnce(&mut Database)) -> DbPool {
 pub fn banks() -> Vec<Bank> {
     let all: Vec<Bank> = [Postgres, MySql, MariaDb, SqlServer].into_iter().filter(|b| std::env::var(b.env()).is_ok()).collect();
     if all.is_empty() {
-        eprintln!("pulado: nenhum banco nas variáveis AYLIS_TEST_*");
+        eprintln!("[aylis-skip] pulado: nenhum banco nas variáveis AYLIS_TEST_*");
     }
     all
 }

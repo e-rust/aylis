@@ -10,6 +10,12 @@ def ecoar(req: DmPrincipalEcoarRequest, ctx: ApiContext):
     return {"nomeCompleto": req.nome_completo, "ligado": req.ligado, "lista": req.lista, "dados": req.dados}
 
 
+def pedir(req: DmPrincipalPedirRequest, ctx: ApiContext):
+    pedido, itens = req.pedido, req.pedido.itens
+    total = -1 if itens is None else sum(i.qtd for i in itens)
+    return {"numero": pedido.numero, "cliente": pedido.cliente.nome_completo, "vip": pedido.cliente.vip, "total": total, "primeiro": itens[0].produto if itens else "", "left": req.area_left}
+
+
 def recusar(req: DmPrincipalRecusarRequest, ctx: ApiContext):
     raise ApiError.conflict("O mês já fechou")
 

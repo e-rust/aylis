@@ -72,6 +72,13 @@ pub trait ClipboardService {
         self.set_text(content.text.as_deref().unwrap_or(""));
     }
 
+    /// Como o [`set_content`](Self::set_content), dizendo o que falhou: a fila do desktop
+    /// ([`QueuedClipboard`](crate::clipboard::QueuedClipboard)) leva o erro ao log.
+    fn try_set_content(&mut self, content: &crate::clipboard::ClipboardContent) -> Result<(), String> {
+        self.set_content(content);
+        Ok(())
+    }
+
     fn get_html(&mut self) -> Option<String> {
         None
     }
@@ -432,6 +439,76 @@ impl LocaleInfo {
     /// O valor com a moeda no lugar do idioma (`R$ 1.234,56`, `1.234,56 €`).
     pub fn with_currency(&self, amount: &str) -> String {
         if self.currency_after { format!("{amount}\u{00A0}{}", self.currency_symbol) } else { format!("{} {amount}", self.currency_symbol) }
+    }
+}
+
+/// Quem lê os formatos da região do sistema (a plataforma do desktop registra; veja
+/// [`app_locale`]).
+static SYSTEM_FORMATS: std::sync::RwLock<Option<fn() -> Option<LocaleInfo>>> = std::sync::RwLock::new(None);
+
+/// A plataforma registra quem lê os formatos da região do sistema. `None` desliga: os formatos
+/// voltam a vir só do idioma do app (o app que quer os mesmos formatos em qualquer máquina).
+pub fn set_system_formats(reader: Option<fn() -> Option<LocaleInfo>>) {
+    if let Ok(mut r) = SYSTEM_FORMATS.write() {
+        *r = reader;
+    }
+}
+
+/// Os formatos da região do sistema agora (os separadores, a data, a moeda, o primeiro dia da
+/// semana), se a plataforma informa: no Windows, as "Configurações regionais"; no Linux, o
+/// `LC_NUMERIC`, o `LC_TIME` e o `LC_MONETARY`. Os nomes dos meses e dos dias são os do inglês
+/// (quem usa troca pelos do idioma do app: [`app_locale`]).
+pub fn system_formats() -> Option<LocaleInfo> {
+    let reader = SYSTEM_FORMATS.read().ok().and_then(|r| *r)?;
+    reader()
+}
+
+/// Os formatos do app no idioma `language`: os da região do sistema, quando a plataforma informa
+/// (no desktop: quem escolheu vírgula decimal ou a data `dd.mm.yyyy` nas configurações do
+/// sistema vê assim, mesmo com o app em outro idioma), com os nomes dos meses e dos dias do
+/// idioma; senão, os do idioma ([`LocaleInfo::for_language`]), como no celular e no navegador.
+pub fn app_locale(language: &str) -> LocaleInfo {
+    let names = LocaleInfo::for_language(language);
+    match system_formats() {
+        Some(region) => region.with_names_of(&names),
+        None => names,
+    }
+}
+
+impl LocaleInfo {
+    /// Estes formatos com os nomes dos meses e dos dias de `other`.
+    pub fn with_names_of(self, other: &LocaleInfo) -> Self {
+        Self { month_names: other.month_names, short_month_names: other.short_month_names, short_day_names: other.short_day_names, ..self }
+    }
+
+    /// O formato de data curto do Aylis (`dd`, `mm` e `yyyy`, com um separador) a partir do de um
+    /// sistema (`d/M/yyyy`, `dd.MM.yy`, `yyyy-MM-dd`, `M/d/yyyy`): a ordem e o separador ficam, o
+    /// dia e o mês com dois dígitos e o ano com quatro. `None` se não tem os três.
+    pub fn date_pattern_from_system(pattern: &str) -> Option<String> {
+        let mut order = Vec::new();
+        let mut separator = None;
+        let mut quoted = false;
+        for c in pattern.chars() {
+            match c {
+                '\'' => quoted = !quoted,
+                _ if quoted => {}
+                'd' | 'D' | 'M' | 'm' | 'y' | 'Y' => {
+                    let part = match c.to_ascii_lowercase() {
+                        'd' => "dd",
+                        'm' => "mm",
+                        _ => "yyyy",
+                    };
+                    if order.last() != Some(&part) && !order.contains(&part) {
+                        order.push(part);
+                    }
+                }
+                // O dia da semana (`ddd`, `dddd`) ou a era (`g`) não entram no formato curto.
+                'g' => {}
+                _ if separator.is_none() && !order.is_empty() && !c.is_whitespace() => separator = Some(c),
+                _ => {}
+            }
+        }
+        (order.len() == 3).then(|| order.join(&separator.unwrap_or('/').to_string()))
     }
 }
 
@@ -1065,6 +1142,12 @@ pub trait LinkService {
         let _ = (text, files);
         Err("compartilhar não existe aqui".into())
     }
+    /// Manda os arquivos e pastas para a Lixeira (o usuário pode restaurar). Para no primeiro
+    /// que falha, com o caminho dele no erro; os anteriores já foram.
+    fn move_to_trash(&mut self, paths: &[String]) -> Result<(), String> {
+        let _ = paths;
+        Err("a Lixeira não existe aqui".into())
+    }
     /// Pede `action` a outro app (uma `Intent` do Android com `data`): `done` recebe o que ele
     /// devolveu, de qualquer thread.
     fn request(&mut self, action: &str, data: &str, done: Box<dyn FnOnce(Result<String, String>) + Send>) {
@@ -1670,8 +1753,8 @@ pub trait DesktopService {
     fn capture_monitor(&mut self, _area: (i32, i32, u32, u32), _max_width: u32, done: Box<dyn FnOnce(Result<crate::Image, String>) + Send>) {
         done(Err(crate::messages::t("A captura da tela não existe neste sistema.")));
     }
-    /// A sessão do usuário agora: bloqueada e conectada (`None`: o sistema não informa; só o
-    /// Windows informa).
+    /// A sessão do usuário agora: bloqueada e conectada (`None`: o sistema não informa). O
+    /// Windows informa pelo WTS; o Linux, pelo logind (conectada é a sessão na tela).
     fn session_state(&self) -> Option<(bool, bool)> {
         None
     }
@@ -1690,6 +1773,20 @@ pub trait DesktopService {
     }
     /// Solta a trava da instância única (veja [`Ui::release_single_instance`](crate::Ui::release_single_instance)).
     fn release_single_instance(&mut self) {}
+    /// O processo roda como administrador (veja [`Ui::is_elevated`](crate::Ui::is_elevated)).
+    fn is_elevated(&self) -> bool {
+        false
+    }
+    /// Abre `program` com `args` pedindo o administrador (o UAC no Windows): `Ok` quando o
+    /// usuário aceitou e o programa abriu.
+    fn run_elevated(&mut self, _program: &str, _args: &[String]) -> Result<(), String> {
+        Err(crate::messages::t("Abrir como administrador não existe nesta plataforma."))
+    }
+    /// Reabre este app como administrador com `args` (veja
+    /// [`Ui::relaunch_elevated`](crate::Ui::relaunch_elevated)); quem chama encerra este.
+    fn relaunch_elevated(&mut self, _args: &[String]) -> Result<(), String> {
+        Err(crate::messages::t("Abrir como administrador não existe nesta plataforma."))
+    }
     /// O Caps Lock, o Num Lock e o Scroll Lock agora, fora de um evento de tecla (veja
     /// [`Ui::lock_keys`](crate::Ui::lock_keys)); `None`: o sistema não informa.
     fn lock_keys(&self) -> Option<crate::LockKeys> {
@@ -1709,6 +1806,40 @@ pub trait DesktopService {
     /// continua rodando enquanto isso (os vídeos e os timers).
     fn drag_files(&mut self, _form: crate::ComponentId, _paths: &[String]) -> Result<bool, String> {
         Err(crate::messages::t("Arrastar arquivos para fora não existe neste sistema."))
+    }
+    /// As teclas modificadoras apertadas agora no sistema (só `ctrl`, `shift`, `alt` e `meta`),
+    /// também com outro programa em primeiro plano (veja
+    /// [`Ui::modifier_keys`](crate::Ui::modifier_keys)); `None`: o sistema não informa, e vale a
+    /// última entrada que o app recebeu.
+    fn modifier_keys(&self) -> Option<crate::Modifiers> {
+        None
+    }
+    /// O programa em primeiro plano (outro) está em tela cheia (veja
+    /// [`Ui::foreground_fullscreen`](crate::Ui::foreground_fullscreen)); `None`: o sistema não
+    /// informa.
+    fn foreground_fullscreen(&self) -> Option<bool> {
+        None
+    }
+    /// As janelas de topo dos outros programas à vista, de cima para baixo (veja
+    /// [`Ui::system_windows`](crate::Ui::system_windows); quem confere o `allow_screen_capture` é
+    /// o `Ui`); `None`: o sistema não informa.
+    fn system_windows(&self) -> Option<Vec<crate::system_windows::SystemWindow>> {
+        None
+    }
+    /// A imagem da janela `id` (de [`system_windows`](Self::system_windows)), reduzida para no
+    /// máximo `max_width` de largura (0: inteira). `done` pode ser chamado em outra thread.
+    fn capture_system_window(&mut self, _id: u64, _max_width: u32, done: Box<dyn FnOnce(Result<crate::Image, String>) + Send>) {
+        done(Err(crate::messages::t("A captura da tela não existe neste sistema.")));
+    }
+    /// A imagem do cursor do sistema da forma `shape`, com `size` pixels de lado (0: o tamanho
+    /// do sistema); `None`: o sistema não dá.
+    fn system_cursor_image(&self, _shape: CursorShape, _size: u32) -> Option<crate::system_windows::SystemCursorImage> {
+        None
+    }
+    /// A escala do sistema (1,5 = 150%; veja [`Ui::system_scale`](crate::Ui::system_scale));
+    /// `None`: vale a do monitor principal.
+    fn system_scale(&self) -> Option<f64> {
+        None
     }
 }
 
@@ -1862,6 +1993,43 @@ pub fn first_instance_args() -> Option<Vec<String>> {
     FIRST_INSTANCE_ARGS.lock().ok().and_then(|a| a.clone())
 }
 
+/// Os argumentos numa linha de comando do Windows, separados por espaço, com as aspas e as barras
+/// das regras do `CommandLineToArgvW`: o programa recebe cada um inteiro, como foi dado (com
+/// espaço, aspas, barras no fim, vazio). Só texto (sem shell); quem usa: o início com o sistema,
+/// o reabrir como administrador e o instalador da atualização.
+pub fn windows_arguments(args: &[String]) -> String {
+    let mut out = String::new();
+    for arg in args {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        if !arg.is_empty() && !arg.chars().any(|c| matches!(c, ' ' | '\t' | '\n' | '\u{b}' | '"')) {
+            out.push_str(arg);
+            continue;
+        }
+        out.push('"');
+        let mut slashes = 0;
+        for c in arg.chars() {
+            match c {
+                '\\' => slashes += 1,
+                '"' => {
+                    out.push_str(&"\\".repeat(slashes * 2 + 1));
+                    out.push('"');
+                    slashes = 0;
+                }
+                c => {
+                    out.push_str(&"\\".repeat(slashes));
+                    slashes = 0;
+                    out.push(c);
+                }
+            }
+        }
+        out.push_str(&"\\".repeat(slashes * 2));
+        out.push('"');
+    }
+    out
+}
+
 /// Os argumentos da última outra abertura do app ([`Ui::second_instance_args`](crate::Ui::second_instance_args)).
 #[derive(Default)]
 struct SecondInstanceArgs(Vec<String>);
@@ -1994,6 +2162,9 @@ pub struct Services {
     pub ole: Option<Box<dyn OleService>>,
     /// O WMI do Windows (o `WmiQuery`): consultas e eventos do sistema.
     pub wmi: Option<Box<dyn WmiService>>,
+    /// Os atalhos globais, que valem com o app fora de foco (o `GlobalHotkey`): ponha com
+    /// [`Ui::install_global_hotkeys`](crate::Ui::install_global_hotkeys).
+    pub global_hotkeys: Option<Box<dyn crate::keys::GlobalHotkeyService>>,
 }
 
 /// Uma tag NFC encostada.

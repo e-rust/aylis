@@ -121,7 +121,7 @@ impl Language {
 /// O tipo do projeto (o `kind` do `.aylisproj`, aprovado pelo autor em 11/12): o app de janela
 /// de sempre, um programa de console, um serviço do sistema ou uma biblioteca (DLL). Escolhido
 /// no "Novo projeto", junto com a linguagem; por enquanto, os três novos só em Rust.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ProjectKind {
     /// O app com janela (forms).
@@ -193,6 +193,40 @@ impl ProjectKind {
     pub fn is_console(self) -> bool {
         matches!(self, ProjectKind::Console | ProjectKind::Service)
     }
+
+    /// A classe cabe neste tipo de projeto (a paleta da IDE só oferece as que cabem): sem janela,
+    /// nada que precise de tela; com janela, nada do lado do servidor (a API e o banco, que o
+    /// frontend não tem). Uma classe que o Aylis não conhece (de um pacote) cabe em todos.
+    pub fn offers_class(self, class: &str) -> bool {
+        // As features do `aylis` que ligam a `ui` (veja o Cargo.toml dele).
+        const NEED_WINDOW: [&str; 11] = ["ui", "dbcontrols", "pdf", "markdown", "tray", "nfc", "bluetooth", "docview", "webview", "vector", "3d"];
+        let Some(feature) = aylis_build::feature_of(aylis_core::split_variant(class).0) else { return true };
+        if self.is_console() {
+            !NEED_WINDOW.contains(&feature)
+        } else {
+            !is_server_feature(feature)
+        }
+    }
+
+    /// O projeto pode ser uma API (o `ApiServer` só roda no console e no serviço).
+    pub fn serves_api(self) -> bool {
+        self.is_console()
+    }
+}
+
+/// A feature do `aylis` é do lado do servidor: a API (`ApiServer` e companhia) e o banco
+/// (`Database` e os drivers), que só o console e o serviço levam.
+fn is_server_feature(feature: &str) -> bool {
+    feature == "api" || feature.starts_with("api-") || feature == "db" || feature.starts_with("db-")
+}
+
+/// A classe é do lado do servidor (a API e o banco): no projeto de API, a paleta mostra
+/// estas primeiro.
+pub fn is_server_class(class: &str) -> bool {
+    aylis_build::feature_of(aylis_core::split_variant(class).0).is_some_and(is_server_feature)
+}
+
+impl ProjectKind {
 
     /// Por que este tipo não existe na linguagem (`None`: existe). Console e serviço valem nas
     /// 8 (nas outras 7, o backend da linguagem recebe os eventos sem janela, pelo `aylis-host`

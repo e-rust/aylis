@@ -108,6 +108,11 @@ pub fn run(project: &Project, options: &Options, control: &Control, sink: Sink) 
     if project.language != Language::Python {
         aylis_project::codegen::generate(project)?;
     }
+    // O ícone do projeto em dia para o `build.rs` (o `.ico` e o PNG de um SVG); sem nada novo,
+    // só confere as datas.
+    if let Err(e) = crate::icons::project_icons(project) {
+        sink(Event::Line(format!("ícone: {e}"), LineKind::Tool));
+    }
     if options.coverage {
         return crate::line_coverage::run(project, options, control, sink);
     }

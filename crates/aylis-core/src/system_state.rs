@@ -4,8 +4,12 @@
 //! A plataforma lê o estado ao abrir e manda cada mudança por [`Ui::system_event`], quando o
 //! sistema avisa (sem intervalo: parado não gasta). O núcleo guarda e dispara os eventos do
 //! `ApplicationEvents` (`on_suspend`, `on_resume`, `on_appearance_change`, `on_network_change`,
-//! `on_do_not_disturb_change`). O que o sistema não informa fica no padrão (claro, sem
-//! movimento reduzido, sem "não perturbe", a rede com internet).
+//! `on_do_not_disturb_change`, `on_devices_change`). O que o sistema não informa fica no padrão
+//! (claro, sem movimento reduzido, sem "não perturbe", a rede com internet).
+//!
+//! O fim da sessão é síncrono (o sistema espera a resposta dentro da mensagem dele): a
+//! plataforma chama [`Ui::session_ending`] (o `on_session_ending`, que pode recusar) e
+//! [`Ui::session_end`] (o `on_session_end`, a última chance de gravar) direto, sem fila.
 //!
 //! O tema pode seguir o sistema ([`ThemeMode::System`]): ao mudar a aparência, o `Ui` troca o
 //! tema pela versão clara ou escura da mesma família (ou pelo par dado em
@@ -154,7 +158,18 @@ pub enum SystemEvent {
     DoNotDisturb(bool),
     /// A rede (ao abrir e quando muda).
     Network(NetworkState),
+    /// Um aparelho entrou ou saiu (USB, áudio, câmera). As rajadas se juntam num
+    /// `on_devices_change` só (veja [`DEVICES_SETTLE_MS`]).
+    Devices,
 }
+
+/// A mensagem que todos os componentes recebem quando os aparelhos mudam (depois de juntar a
+/// rajada): quem guarda uma lista de aparelhos (as saídas de áudio, as câmeras) relê.
+pub struct DevicesChanged;
+
+/// Quanto o aviso dos aparelhos espera outros antes de disparar: ligar um fone USB gera uma
+/// rajada de avisos do sistema (o aparelho, o áudio, o microfone), e o app recebe um evento só.
+pub const DEVICES_SETTLE_MS: u64 = 500;
 
 #[derive(Default)]
 pub(crate) struct SystemState {
@@ -178,6 +193,10 @@ pub(crate) struct SystemState {
     idle_scheduled: bool,
     /// Uma conferência do "não perturbe" agendada (para não agendar duas).
     dnd_scheduled: bool,
+    /// Um `on_devices_change` agendado (a rajada sendo juntada).
+    devices_scheduled: bool,
+    /// A plataforma avisa os aparelhos que entram e saem.
+    devices_notified: bool,
 }
 
 /// De quanto em quanto tempo o "não perturbe" é conferido enquanto alguém ouve o
@@ -244,8 +263,98 @@ impl Ui {
                     }
                 }
             }
+            SystemEvent::Devices => self.schedule_devices_change(),
         }
         self.process_events();
+    }
+
+    /// Junta a rajada de avisos dos aparelhos: o primeiro agenda, os outros até o prazo entram
+    /// no mesmo `on_devices_change`.
+    fn schedule_devices_change(&mut self) {
+        if std::mem::replace(&mut self.system_state().devices_scheduled, true) {
+            return;
+        }
+        self.set_timeout(DEVICES_SETTLE_MS, |ui| {
+            ui.system_state().devices_scheduled = false;
+            for app in ui.application_events() {
+                ui.fire(app, "on_devices_change", &EventArgs::None);
+            }
+            // Raro (um aparelho ligado): todos os componentes, para quem guarda uma lista.
+            let all: Vec<_> = ui.components().collect();
+            for c in all {
+                ui.send_message(c, &DevicesChanged);
+            }
+            ui.process_events();
+        });
+    }
+
+    /// A plataforma diz que avisa os aparelhos que entram e saem ([`SystemEvent::Devices`]):
+    /// quem conferia a lista de tempos em tempos para de conferir.
+    pub fn set_devices_notified(&mut self, on: bool) {
+        self.system_state().devices_notified = on;
+    }
+
+    /// A plataforma avisa os aparelhos que entram e saem (sem ela, quem quer saber confere de
+    /// tempos em tempos).
+    pub fn devices_notified(&self) -> bool {
+        self.system_state_ref().is_some_and(|s| s.devices_notified)
+    }
+
+    /// O sistema vai encerrar a sessão (desligar, reiniciar, sair da conta) e pergunta se pode: o
+    /// `on_session_ending` de cada `ApplicationEvents`, na hora (o sistema espera a resposta). A
+    /// recusa (o erro do handler) volta como erro, com a mensagem que o sistema mostra na tela
+    /// dos apps que seguram o desligamento; o usuário ainda pode forçar. O handler do backend que
+    /// responde depois não segura (o sistema não espera): vale como aceito.
+    pub fn session_ending(&mut self) -> Result<(), String> {
+        let mut refused: Option<String> = None;
+        for app in self.application_events() {
+            if let crate::question::Asked::Answered(crate::question::Answer::Refused(message)) = self.ask(app, "on_session_ending", &EventArgs::None) {
+                refused.get_or_insert(message);
+            }
+        }
+        self.process_events();
+        match refused {
+            Some(message) if message.trim().is_empty() => Err(crate::messages::t("O app pediu para não encerrar a sessão.")),
+            Some(message) => Err(message),
+            None => Ok(()),
+        }
+    }
+
+    /// A sessão vai acabar de fato: o `on_session_end` de cada `ApplicationEvents`, na hora (a
+    /// última chance de gravar; o Windows dá uns 5 s e encerra o processo).
+    pub fn session_end(&mut self) {
+        for app in self.application_events() {
+            self.fire(app, "on_session_end", &EventArgs::None);
+        }
+        self.process_events();
+    }
+
+    /// O processo roda como administrador (no Windows, o token elevado pelo UAC; no Linux, o
+    /// root). `false` onde não se sabe (o celular, o navegador).
+    pub fn is_elevated(&self) -> bool {
+        self.services().desktop.as_ref().is_some_and(|d| d.is_elevated())
+    }
+
+    /// Reabre o app como administrador (no Windows, o UAC), com `args` (cada um inteiro, sem
+    /// shell), e encerra este. A instância única (`single_instance`) é solta antes, para a cópia
+    /// nova ser a primeira, e volta se o usuário recusar. Recusado o UAC (ou fora do Windows), o
+    /// erro, e este continua aberto.
+    pub fn relaunch_elevated(&mut self, args: &[String]) -> Result<(), String> {
+        match self.services_mut().desktop.as_mut() {
+            Some(d) => d.relaunch_elevated(args)?,
+            None => return Err(crate::messages::t("Abrir como administrador não existe nesta plataforma.")),
+        }
+        self.terminate();
+        Ok(())
+    }
+
+    /// Abre `program` com `args` como administrador (o UAC no Windows), sem encerrar este app (o
+    /// instalador da atualização para todos). Recusado, o erro.
+    pub fn run_elevated(&mut self, program: &str, args: &[String]) -> Result<(), String> {
+        match self.services_mut().desktop.as_mut() {
+            Some(d) => d.run_elevated(program, args),
+            None => Err(crate::messages::t("Abrir como administrador não existe nesta plataforma.")),
+        }
     }
 
     /// O tema claro ou escuro do sistema (`Light` onde ele não informa).

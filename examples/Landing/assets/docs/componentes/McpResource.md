@@ -22,7 +22,7 @@ Um recurso que o agente lê (filho de um `McpServer`): um conteúdo do app pelo 
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_read` | — | — |  |
+| `on_read` | — | — | sim: `result` |
 
 ## Em código
 

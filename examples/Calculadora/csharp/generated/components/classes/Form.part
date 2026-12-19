@@ -14,6 +14,7 @@
         public WindowState WindowState { get => EnumNames.Of<WindowState>(GetProp("window_state"), EnumNames.WindowState); set => SetProp("window_state", EnumNames.WindowState[(int)value]); }
         public Transition Transition { get => EnumNames.Of<Transition>(GetProp("transition"), EnumNames.Transition); set => SetProp("transition", EnumNames.Transition[(int)value]); }
         public LayerCaching LayerCache { get => EnumNames.Of<LayerCaching>(GetProp("layer_cache"), EnumNames.LayerCaching); set => SetProp("layer_cache", EnumNames.LayerCaching[(int)value]); }
+        public ImageQuality ImageQuality { get => EnumNames.Of<ImageQuality>(GetProp("image_quality"), EnumNames.ImageQuality); set => SetProp("image_quality", EnumNames.ImageQuality[(int)value]); }
         public long FrameReuseKb { get => (long)Number(GetProp("frame_reuse_kb")); set => SetProp("frame_reuse_kb", value); }
         public bool Topmost { get => Bool(GetProp("topmost")); set => SetProp("topmost", value); }
         public bool Bottommost { get => Bool(GetProp("bottommost")); set => SetProp("bottommost", value); }

@@ -1375,11 +1375,76 @@ impl D2dRenderer {
         over: Option<(&[u8], RectF)>,
         paint: impl FnOnce(&mut D2dCanvas<'_>),
     ) -> Option<Vec<u8>> {
+        let previous = over.filter(|(p, _)| p.len() == (width * height * 4) as usize).map(|(p, _)| p.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], 255]).collect::<Vec<u8>>());
+        let bitmap = self.draw_on_wic(width, height, scale, background, previous.as_deref(), over.map(|(_, area)| area), paint)?;
+        let stride = width * 4;
+        let mut bgra = vec![0u8; (stride * height) as usize];
+        // SAFETY: o bitmap é do WIC desta chamada e o buffer tem o tamanho do retângulo inteiro.
+        unsafe { bitmap.CopyPixels(std::ptr::null(), stride, &mut bgra).ok()? };
+        Some(unpremultiply_bgra_to_rgba(&bgra))
+    }
+
+    /// Como o `SkiaRenderer::render_area_to_pixels`: pinta em `pixels` (`0x00RRGGBB`, o quadro
+    /// anterior) só a área `area` (unidades lógicas; `None` é tudo), sem passar por RGBA. As
+    /// conversões ficam aqui, no crate otimizado: nos testes que pintam centenas de quadros,
+    /// converter cada pixel no código do teste custava mais que a pintura.
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_area_to_pixels(
+        &self,
+        pixels: &mut [u32],
+        width: u32,
+        height: u32,
+        scale: f32,
+        background: Color,
+        area: Option<RectF>,
+        paint: impl FnOnce(&mut D2dCanvas<'_>),
+    ) -> bool {
+        if width == 0 || height == 0 || pixels.len() != (width as usize) * (height as usize) {
+            return false;
+        }
+        // BGRA em little-endian lido como u32 é 0xAARRGGBB: o anterior, opaco.
+        for p in pixels.iter_mut() {
+            *p |= 0xFF00_0000;
+        }
+        // SAFETY: u8 não tem requisito de alinhamento e o slice cobre exatamente a mesma
+        // memória dos u32, emprestada só durante este bloco.
+        let bytes = unsafe { std::slice::from_raw_parts_mut(pixels.as_mut_ptr().cast::<u8>(), pixels.len() * 4) };
+        let Some(bitmap) = self.draw_on_wic(width, height, scale, background, area.map(|_| &*bytes), area, paint) else { return false };
+        // SAFETY: o bitmap é do WIC desta chamada e `bytes` tem o tamanho do retângulo inteiro.
+        if unsafe { bitmap.CopyPixels(std::ptr::null(), width * 4, bytes) }.is_err() {
+            return false;
+        }
+        for p in pixels.iter_mut() {
+            let a = *p >> 24;
+            *p = if a == 255 {
+                *p & 0x00FF_FFFF
+            } else {
+                let u = |c: u32| (c * 255 + a / 2).checked_div(a).map_or(0, |v| v.min(255));
+                u((*p >> 16) & 0xFF) << 16 | u((*p >> 8) & 0xFF) << 8 | u(*p & 0xFF)
+            };
+        }
+        true
+    }
+
+    /// Pinta num bitmap do WIC (na CPU): por cima de `previous` (BGRA opaco, do tamanho
+    /// inteiro) só em `area`, ou tudo.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_on_wic(
+        &self,
+        width: u32,
+        height: u32,
+        scale: f32,
+        background: Color,
+        previous: Option<&[u8]>,
+        area: Option<RectF>,
+        paint: impl FnOnce(&mut D2dCanvas<'_>),
+    ) -> Option<IWICBitmap> {
+        // SAFETY: as chamadas do WIC e do Direct2D usam a fábrica deste renderizador, e o
+        // `previous` vale durante a cópia que o `CreateBitmapFromMemory` faz.
         unsafe {
-            let bitmap = match over {
-                Some((previous, _)) if previous.len() == (width * height * 4) as usize => {
-                    let bgra: Vec<u8> = previous.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], 255]).collect();
-                    self.wic.CreateBitmapFromMemory(width, height, &GUID_WICPixelFormat32bppPBGRA, width * 4, &bgra).ok()?
+            let bitmap = match previous {
+                Some(bgra) if area.is_some() && bgra.len() == (width * height * 4) as usize => {
+                    self.wic.CreateBitmapFromMemory(width, height, &GUID_WICPixelFormat32bppPBGRA, width * 4, bgra).ok()?
                 }
                 _ => self.wic.CreateBitmap(width.max(1), height.max(1), &GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad).ok()?,
             };
@@ -1393,12 +1458,9 @@ impl D2dRenderer {
             };
             let target = self.factory.CreateWicBitmapRenderTarget(&bitmap, &props).ok()?;
             let mut cache = DeviceCache::default();
-            self.draw_on(&target, &mut cache, None, scale, background, over.map(|(_, area)| area), paint);
+            self.draw_on(&target, &mut cache, None, scale, background, area, paint);
             target.EndDraw(None, None).ok()?;
-            let stride = width * 4;
-            let mut bgra = vec![0u8; (stride * height) as usize];
-            bitmap.CopyPixels(std::ptr::null(), stride, &mut bgra).ok()?;
-            Some(unpremultiply_bgra_to_rgba(&bgra))
+            Some(bitmap)
         }
     }
 
@@ -1562,6 +1624,7 @@ impl D2dRenderer {
                 cache,
                 gpu,
                 draws: 0,
+                image_quality: aylis_core::ImageQuality::Auto,
             };
             paint(&mut canvas);
             canvas.unwind();
@@ -2570,6 +2633,8 @@ pub struct D2dCanvas<'a> {
     gpu: Option<&'a mut GpuLink>,
     /// Quantos desenhos já foram feitos (para saber se uma camada aberta ainda está vazia).
     draws: usize,
+    /// Como as imagens reduzidas saem ([`Canvas::set_image_quality`]).
+    image_quality: aylis_core::ImageQuality,
 }
 
 impl D2dCanvas<'_> {
@@ -3814,9 +3879,33 @@ impl Canvas for D2dCanvas<'_> {
     fn draw_image(&mut self, image: &Image, src: RectF, dest: RectF, opacity: f32) {
         self.draws += 1;
         let Some((bitmap, _, _)) = self.bitmap(image) else { return };
+        // Reduzida a menos da metade (em pixels da tela), o linear lê só 2 × 2 pixels do original
+        // por pixel e a imagem serrilha (o xadrez de 1 px num avatar de 24 dava tons de 71 a
+        // 184): ali vai o cúbico de alta qualidade, que faz a média da área. No tamanho real e
+        // na ampliação, o linear de sempre; o quadro de um fluxo (vídeo, câmera) também, como no
+        // Skia, que não monta os mipmaps de cada um (veja `Image::as_frame`), e tudo com
+        // `image_quality = fast` (o cúbico refaz a média a cada pintura: sem placa, no WARP ou na
+        // CPU, quase o dobro do linear).
+        let m = self.transform;
+        let (sx, sy) = ((m.M11 * m.M11 + m.M12 * m.M12).sqrt(), (m.M21 * m.M21 + m.M22 * m.M22).sqrt());
+        let reduced = src.width > 0.0 && src.height > 0.0 && (dest.width * sx / src.width < 0.5 || dest.height * sy / src.height < 0.5);
+        let fast = self.image_quality == aylis_core::ImageQuality::Fast;
+        let dc: Option<ID2D1DeviceContext> = if reduced && !image.is_frame() && !fast { self.target.cast().ok() } else { None };
+        // SAFETY: chamadas COM com o bitmap e o alvo vivos durante a pintura.
         unsafe {
-            self.target.DrawBitmap(&bitmap, Some(&rect(dest)), opacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, Some(&rect(src)));
+            match dc {
+                Some(dc) => dc.DrawBitmap(&bitmap, Some(&rect(dest)), opacity, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, Some(&rect(src)), None),
+                None => self.target.DrawBitmap(&bitmap, Some(&rect(dest)), opacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, Some(&rect(src))),
+            }
         }
+    }
+
+    fn set_image_quality(&mut self, quality: aylis_core::ImageQuality) {
+        self.image_quality = quality;
+    }
+
+    fn image_quality(&self) -> aylis_core::ImageQuality {
+        self.image_quality
     }
 
     fn image_size(&mut self, image: &Image) -> Option<SizeF> {

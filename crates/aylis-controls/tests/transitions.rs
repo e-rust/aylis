@@ -4,12 +4,17 @@
 use aylis_controls::*;
 use aylis_core::*;
 
+/// O `auto_layers` é do processo: o teste que o desliga passa sozinho, e os outros (que contam
+/// as camadas da transição com ele ligado) esperam.
+static AUTO_LAYERS: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
 fn translate_x(ui: &Ui, id: ComponentId) -> f32 {
     ui.control(id).unwrap().translate().x
 }
 
 #[test]
 fn tabs_slide_in_the_order_of_the_tabs() {
+    let _layers = AUTO_LAYERS.read().unwrap_or_else(|e| e.into_inner());
     let mut ui = Ui::new();
     let form = ui.add_root(Form::new("t", 400.0, 300.0));
     let tabs = ui.add(TabControl::default(), form);
@@ -48,6 +53,7 @@ fn tabs_slide_in_the_order_of_the_tabs() {
 
 #[test]
 fn stacked_forms_slide_in_and_out() {
+    let _layers = AUTO_LAYERS.read().unwrap_or_else(|e| e.into_inner());
     let mut ui = Ui::new();
     ui.set_stacked_forms(true);
     let main = ui.add_root(Form::new("principal", 400.0, 600.0));
@@ -79,6 +85,7 @@ fn stacked_forms_slide_in_and_out() {
 
 #[test]
 fn without_stacking_forms_open_and_close_at_once() {
+    let _layers = AUTO_LAYERS.read().unwrap_or_else(|e| e.into_inner());
     let mut ui = Ui::new();
     let main = ui.add_root(Form::new("principal", 400.0, 600.0));
     let second = ui.add_root(Form::new("segunda", 400.0, 600.0));
@@ -173,6 +180,7 @@ fn tab_form() -> (Ui, ComponentId, ComponentId) {
 /// renderizador (antes, ficavam no cache até ele se limpar sozinho).
 #[test]
 fn the_transition_layers_leave_the_renderer_when_it_ends() {
+    let _layers = AUTO_LAYERS.read().unwrap_or_else(|e| e.into_inner());
     let (mut ui, form, tabs) = tab_form();
     let mut layers = Layers::default();
     ui.paint_region(form, &mut LayerCanvas(&mut layers), None);
@@ -188,6 +196,7 @@ fn the_transition_layers_leave_the_renderer_when_it_ends() {
 /// projeto desligado.
 #[test]
 fn the_form_and_the_project_turn_the_automatic_layers_off() {
+    let _layers = AUTO_LAYERS.write().unwrap_or_else(|e| e.into_inner());
     let (mut ui, form, tabs) = tab_form();
     let mut layers = Layers::default();
     let _ = ui.set_prop(form, "layer_cache", PropValue::Enum("off".into()));

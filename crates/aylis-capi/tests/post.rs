@@ -73,7 +73,7 @@ fn main() {
     let status = unsafe { aylis_run(app, form.as_ptr()) };
     let poster_thread = poster.join().unwrap();
     if status == -4 {
-        eprintln!("aylis_post: sem tela para abrir a janela; teste pulado");
+        eprintln!("[aylis-skip] aylis_post: sem tela para abrir a janela; teste pulado");
         return;
     }
     assert_eq!(status, 0, "aylis_run");

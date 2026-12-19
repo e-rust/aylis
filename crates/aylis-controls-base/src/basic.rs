@@ -244,6 +244,12 @@ pub struct Form {
     /// `project`: o padrão do projeto (`image_cache.auto_layers`); `on`/`off` trocam só neste
     /// form. O `cache_layer` pedido num controle vale sempre.
     pub layer_cache: LayerCaching,
+    /// Como as imagens reduzidas saem neste form, em todos os controles e no `draw_image` dos
+    /// handlers de pintura: `auto` (o padrão) faz a média da área quando a imagem fica com
+    /// menos da metade do tamanho (lisa, sem serrilhado); `fast` usa sempre o filtro linear,
+    /// mais barato e serrilhado na redução forte (a tela cheia de miniaturas numa máquina sem
+    /// placa de vídeo, numa VM ou na Área de Trabalho Remota). No navegador, sem efeito.
+    pub image_quality: aylis_core::ImageQuality,
     /// Até quantos KB um quadro de câmera ou de vídeo reaproveita o bitmap do quadro anterior
     /// na placa nesta janela, em vez de criar outro. `-1` (o padrão): o do projeto
     /// (`image_cache.frame_reuse_kb`, que o `RenderSettings` troca em execução); `0`: sempre
@@ -531,6 +537,7 @@ impl Form {
             window_state: WindowState::Normal,
             transition: Transition::None,
             layer_cache: LayerCaching::Project,
+            image_quality: aylis_core::ImageQuality::Auto,
             frame_reuse_kb: -1,
             topmost: false,
             bottommost: false,
@@ -603,7 +610,15 @@ impl Component for Form {
             WindowShape::Path => {
                 let mut cache = self.shape_cache.borrow_mut();
                 if cache.as_ref().is_none_or(|(text, _)| *text != self.shape_path) {
-                    let path = aylis_core::Path::from_svg(&self.shape_path).filter(|p| !p.is_empty()).map(std::sync::Arc::new);
+                    // Pela regra par-ímpar: o contorno dentro de outro é um buraco, em qualquer
+                    // sentido (o anel; o `nonzero` do SVG enchia o buraco desenhado no mesmo
+                    // sentido). A região da janela, o desfoque e o desenho seguem o mesmo.
+                    let path = aylis_core::Path::from_svg(&self.shape_path)
+                        .filter(|p| !p.is_empty())
+                        .map(|mut p| {
+                            p.even_odd = true;
+                            std::sync::Arc::new(p)
+                        });
                     *cache = Some((self.shape_path.clone(), path));
                 }
                 cache.as_ref().and_then(|(_, p)| p.clone()).map(ClipShape::Path)
@@ -624,6 +639,7 @@ impl Component for Form {
         window_state: WindowState => "Layout",
         transition: Transition => "Behavior",
         layer_cache: LayerCaching => "Behavior",
+        image_quality: aylis_core::ImageQuality => "Appearance",
         frame_reuse_kb: i64 [min(0.0), max(16777216.0)] => "Behavior",
         topmost: bool => "Behavior",
         bottommost: bool => "Behavior",

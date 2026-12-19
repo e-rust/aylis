@@ -107,7 +107,7 @@ fn plan(document: &Value, base: &str, existing: &[Module], mut taken: Vec<String
             let mut node = read_route(&types, found, &at, &mut done.notes);
             node["name"] = unique(format!("rot{}", pascal(&handler)), &mut names).into();
             node["handler"] = handler.into();
-            node["method"] = found.method.into();
+            node["methods"] = serde_json::json!([found.method]);
             node["path"] = found.path[common.len()..].into();
             if public {
                 node["access"] = "public".into();
@@ -308,6 +308,7 @@ fn read_param(types: &Types<'_>, name: &str, place: &str, schema: &Value, requir
         max: plain(&schema[limits[1]]),
         values,
         description: about.to_string(),
+        ..Default::default()
     }
 }
 
@@ -383,7 +384,7 @@ mod tests {
         std::fs::write(&file, document.to_string()).unwrap();
         let done = import(&mut project, &file).unwrap();
         assert_eq!((done.forms.as_slice(), done.routes), (["dmAnimaisDeEstimacao".to_string()].as_slice(), 3), "{done:?}");
-        for part in ["OPTIONS", "filter[nome]", "{id}.json", "/v1"] {
+        for part in ["OPTIONS", "{id}.json", "/v1"] {
             assert!(done.notes.iter().any(|n| n.contains(part)), "{part}: {:?}", done.notes);
         }
         let project = Project::open(&project.path).unwrap();
@@ -391,7 +392,9 @@ mod tests {
         let m = modules.iter().find(|m| m.form == "dmAnimaisDeEstimacao").unwrap();
         assert_eq!((m.path.as_str(), m.title.as_str(), m.description.as_str()), ("/pets", "Animais de estimação", "Os bichos"));
         let [list, create, photo] = m.routes.as_slice() else { panic!("{:?}", m.routes) };
-        assert_eq!((list.handler.as_str(), list.access, list.params.len(), list.params[0].default.as_str()), ("list_pets", aylis_api::ApiAccess::Public, 2, "20"));
+        assert_eq!((list.handler.as_str(), list.access, list.params.len(), list.params[0].default.as_str()), ("list_pets", aylis_api::ApiAccess::Public, 3, "20"));
+        // O nome com colchetes entra como veio (o campo no código é filter_nome).
+        assert_eq!((list.params[2].name.as_str(), aylis_api::model::field_of(&list.params[2].name)), ("filter[nome]", "filter_nome".to_string()));
         assert!(list.replies.len() == 1 && list.replies[0].example.contains("\"especie\":\"gato\""), "{:?}", list.replies);
         assert_eq!((create.access, create.permission.as_str(), create.params.len(), create.params[1].required), (aylis_api::ApiAccess::Authenticated, "pets.ler;pets.gravar", 4, true));
         assert_eq!((photo.path.as_str(), photo.stream_body), ("/{petId}/foto", true));

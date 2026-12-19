@@ -1,16 +1,24 @@
 //! A área de trabalho fora das janelas do app ([`aylis_core::DesktopService`]): o mouse na tela,
 //! o form sob um ponto, os "Efeitos de transparência", a imagem de um monitor, o Caps Lock e
-//! o Num Lock, a sessão do usuário (bloqueada, conectada; só o Windows), o início com o sistema
-//! (`login.rs`) e a soltura da instância única.
+//! o Num Lock, a sessão do usuário (bloqueada, conectada: Windows, Linux pelo logind e macOS),
+//! o início com o sistema (`login.rs`) e a soltura da instância única.
 //!
 //! - **Windows:** tudo (`GetCursorPos`, a ordem real das janelas, o registro do tema, o GDI).
-//! - **macOS:** o mouse e o Caps Lock pelo `NSEvent`; a captura ainda não (pede a permissão de
-//!   gravação da tela: `docs/testes-em-dispositivos.md`).
+//! - **macOS:** o mouse e o Caps Lock pelo `NSEvent`; as janelas dos outros programas, a imagem
+//!   de uma, o cursor do sistema e a sessão pelo `mac_system.rs` (o título e a imagem pedem a
+//!   permissão de gravação da tela); a imagem do monitor ainda não.
 //! - **Linux:** o X11 pela `libX11` carregada na hora (o mouse, o form sob um ponto, o
 //!   Caps/Num Lock e a imagem do monitor); numa sessão Wayland o sistema não diz onde está o
 //!   mouse (o XWayland só sabe dele sobre as janelas X) nem deixa capturar sem o portal: `None`
 //!   e erro.
 //! - **Celular e navegador:** o padrão (`None`; o Caps Lock da web vem da tecla, `web.rs`).
+//!
+//! As teclas modificadoras agora: Windows, X11 e macOS (no Wayland, a última entrada, pelo
+//! núcleo). As janelas dos outros programas e a imagem de uma: o Windows
+//! (`win_system_windows.rs`), o X11 (as listas do gerenciador de janelas, o `_NET_CLIENT_LIST`;
+//! no Wayland, nenhuma) e o macOS (só as que estão na tela). A imagem de um cursor do sistema:
+//! o Windows, o Linux (o tema do Xcursor, também no Wayland) e o macOS (o `NSCursor`). O
+//! programa em primeiro plano em tela cheia e a escala do login: só o Windows.
 
 #[cfg(not(any(web, mobile)))]
 use aylis_core::{ComponentId, DesktopService, Image};
@@ -91,6 +99,10 @@ impl DesktopService for Desktop {
     fn session_state(&self) -> Option<(bool, bool)> {
         #[cfg(windows)]
         return crate::win32::session_state();
+        #[cfg(all(target_os = "linux", not(target_os = "android")))]
+        return crate::linux_session::session_state();
+        #[cfg(target_os = "macos")]
+        return crate::mac_system::session_state();
         #[allow(unreachable_code)]
         None
     }
@@ -108,6 +120,90 @@ impl DesktopService for Desktop {
 
     fn release_single_instance(&mut self) {
         crate::single_instance::release_single_instance();
+    }
+
+    fn is_elevated(&self) -> bool {
+        crate::elevation::is_elevated()
+    }
+
+    fn run_elevated(&mut self, program: &str, args: &[String]) -> Result<(), String> {
+        crate::elevation::run_elevated(std::path::Path::new(program), args)
+    }
+
+    fn relaunch_elevated(&mut self, args: &[String]) -> Result<(), String> {
+        crate::elevation::relaunch_elevated(args)
+    }
+
+    fn modifier_keys(&self) -> Option<aylis_core::Modifiers> {
+        #[cfg(windows)]
+        return Some(crate::win_system_windows::modifier_keys());
+        #[cfg(target_os = "macos")]
+        return Some(mac::modifier_keys());
+        #[cfg(all(target_os = "linux", not(target_os = "android")))]
+        return x11::modifier_keys();
+        #[allow(unreachable_code)]
+        None
+    }
+
+    fn foreground_fullscreen(&self) -> Option<bool> {
+        #[cfg(windows)]
+        return Some(crate::win_system_windows::foreground_fullscreen());
+        #[allow(unreachable_code)]
+        None
+    }
+
+    fn system_windows(&self) -> Option<Vec<aylis_core::system_windows::SystemWindow>> {
+        #[cfg(windows)]
+        return Some(crate::win_system_windows::system_windows());
+        #[cfg(all(target_os = "linux", not(target_os = "android")))]
+        return x11::system_windows();
+        #[cfg(target_os = "macos")]
+        return Some(crate::mac_system::system_windows());
+        #[allow(unreachable_code)]
+        None
+    }
+
+    fn capture_system_window(&mut self, id: u64, max_width: u32, done: Box<dyn FnOnce(Result<Image, String>) + Send>) {
+        // Numa thread, como a do monitor: o `PrintWindow` espera a janela do outro programa.
+        let spawned = std::thread::Builder::new().name("aylis-capture".into()).spawn(move || {
+            #[cfg(windows)]
+            let result = crate::win_system_windows::capture_window(id, max_width);
+            #[cfg(all(target_os = "linux", not(target_os = "android")))]
+            let result = x11::capture_window(id, max_width);
+            #[cfg(target_os = "macos")]
+            let result = crate::mac_system::capture_window(id, max_width);
+            #[cfg(not(any(windows, target_os = "macos", all(target_os = "linux", not(target_os = "android")))))]
+            let result: Result<Image, String> = {
+                let _ = (id, max_width);
+                Err(aylis_core::messages::t("A captura da tela não existe neste sistema."))
+            };
+            done(result);
+        });
+        if let Err(e) = spawned {
+            aylis_core::stderr_line!("aylis: a captura da janela não começou ({e})");
+        }
+    }
+
+    fn system_cursor_image(&self, shape: aylis_core::CursorShape, size: u32) -> Option<aylis_core::system_windows::SystemCursorImage> {
+        #[cfg(windows)]
+        return crate::win_system_windows::cursor_image(shape, size);
+        #[cfg(all(target_os = "linux", not(target_os = "android")))]
+        return cursor_theme::image(shape, size);
+        #[cfg(target_os = "macos")]
+        return crate::mac_system::cursor_image(shape, size);
+        #[allow(unreachable_code)]
+        {
+            let _ = (shape, size);
+            None
+        }
+    }
+
+    fn system_scale(&self) -> Option<f64> {
+        #[cfg(windows)]
+        return crate::win_system_windows::system_scale();
+        // Os outros: a do monitor principal (o padrão do `Ui::system_scale`).
+        #[allow(unreachable_code)]
+        None
     }
 }
 
@@ -170,9 +266,26 @@ pub(crate) fn set_x11_opacity(window: &winit::window::Window, opacity: f32) {
     x11::set_opacity(id, opacity);
 }
 
+/// A dona da janela no X11 (o `WM_TRANSIENT_FOR`): o gerenciador de janelas a põe por cima da
+/// dona e, na maioria, a esconde junto quando a dona minimiza (o mesmo efeito da dona no
+/// Windows; quanto a dona manda depende do gerenciador). Sem dona, a propriedade sai. No
+/// Wayland, nada: o winit não dá o `xdg_toplevel.set_parent` (limitação documentada no
+/// `set_form_owner`).
+#[cfg(all(target_os = "linux", not(target_os = "android")))]
+pub(crate) fn set_x11_owner(window: &winit::window::Window, owner: Option<&winit::window::Window>) {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let id = |w: &winit::window::Window| match w.window_handle().map(|h| h.as_raw()) {
+        Ok(RawWindowHandle::Xlib(h)) => Some(h.window as u64),
+        Ok(RawWindowHandle::Xcb(h)) => Some(u64::from(h.window.get())),
+        _ => None,
+    };
+    let Some(window) = id(window) else { return };
+    x11::set_transient_for(window, owner.and_then(id));
+}
+
 /// A redução de uma área `width × height` para no máximo `max_width` de largura (0: inteira),
 /// mantendo a proporção.
-#[cfg_attr(not(any(windows, all(target_os = "linux", not(target_os = "android")))), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "macos", all(target_os = "linux", not(target_os = "android")))), allow(dead_code))]
 pub(crate) fn scaled(width: u32, height: u32, max_width: u32) -> (u32, u32) {
     if max_width == 0 || width <= max_width || width == 0 {
         return (width.max(1), height.max(1));
@@ -218,6 +331,15 @@ mod mac {
         let flags: usize = unsafe { msg_send![event, modifierFlags] };
         flags & (1 << 16) != 0
     }
+
+    /// O Shift, o Control, o Option e o Command apertados agora (os bits 17 a 20 do
+    /// `modifierFlags`, que vale também com outro programa em primeiro plano).
+    pub(super) fn modifier_keys() -> aylis_core::Modifiers {
+        let Some(event) = AnyClass::get("NSEvent") else { return aylis_core::Modifiers::default() };
+        // SAFETY: método de classe do AppKit, sem argumentos, que devolve um inteiro.
+        let flags: usize = unsafe { msg_send![event, modifierFlags] };
+        aylis_core::Modifiers { shift: flags & (1 << 17) != 0, ctrl: flags & (1 << 18) != 0, alt: flags & (1 << 19) != 0, meta: flags & (1 << 20) != 0, ..Default::default() }
+    }
 }
 
 #[cfg(all(target_os = "linux", not(target_os = "android")))]
@@ -249,13 +371,20 @@ mod x11 {
             unsafe {
                 (lib.XInitThreads)();
                 let display = (lib.XOpenDisplay)(std::ptr::null());
-                (!display.is_null()).then_some(X { lib, display: display as usize })
+                if display.is_null() {
+                    return None;
+                }
+                // Uma janela de outro programa pode sumir no meio da leitura (o `BadWindow`), e o
+                // tratador padrão do Xlib encerraria o processo: os erros desta conexão ficam
+                // anotados pelo tratador do Aylis.
+                crate::x_errors::own(&lib, display);
+                Some(X { lib, display: display as usize })
             }
         })
         .as_ref()
     }
 
-    fn with<T>(f: impl FnOnce(&Xlib, *mut Display) -> T) -> Option<T> {
+    pub(super) fn with<T>(f: impl FnOnce(&Xlib, *mut Display) -> T) -> Option<T> {
         let x = x()?;
         let display = x.display as *mut Display;
         // SAFETY: a conexão vive até o fim do processo; o lock a protege entre as threads.
@@ -409,6 +538,27 @@ mod x11 {
         });
     }
 
+    /// O `WM_TRANSIENT_FOR` da janela: a dona, ou nenhuma (a propriedade sai).
+    pub(super) fn set_transient_for(window: u64, owner: Option<u64>) {
+        with(|lib, display| {
+            // SAFETY: a conexão é válida; as janelas são ids do servidor (uma que deixou de
+            // existir só gera um erro, anotado pelo tratador do Aylis).
+            unsafe {
+                let window = window as x11_dl::xlib::Window;
+                match owner {
+                    Some(owner) => {
+                        (lib.XSetTransientForHint)(display, window, owner as x11_dl::xlib::Window);
+                    }
+                    None => {
+                        (lib.XDeleteProperty)(display, window, x11_dl::xlib::XA_WM_TRANSIENT_FOR);
+                    }
+                }
+                (lib.XSync)(display, x11_dl::xlib::False);
+                let _ = crate::x_errors::take(display);
+            }
+        });
+    }
+
     /// Guarda a janela X do form (a do winit; a anterior do mesmo form sai).
     pub(super) fn track(form: aylis_core::ComponentId, window: u64) {
         WINDOWS.with(|w| {
@@ -475,14 +625,50 @@ mod x11 {
         .flatten()
     }
 
+    /// O Shift, o Control, o Alt (`Mod1Mask`) e o Super (`Mod4Mask`) apertados agora, pela
+    /// máscara do `XQueryPointer`. No Wayland, `None` (o XWayland só sabe das teclas com o foco
+    /// numa janela X): vale a última entrada que o app recebeu.
+    pub(super) fn modifier_keys() -> Option<aylis_core::Modifiers> {
+        if wayland_session() {
+            return None;
+        }
+        with(|lib, display| {
+            let (mut root, mut child) = (0, 0);
+            let (mut rx, mut ry, mut wx, mut wy, mut mask) = (0, 0, 0, 0, 0u32);
+            // SAFETY: a conexão é válida e os ponteiros são das variáveis acima.
+            let ok = unsafe {
+                let window = (lib.XDefaultRootWindow)(display);
+                (lib.XQueryPointer)(display, window, &mut root, &mut child, &mut rx, &mut ry, &mut wx, &mut wy, &mut mask)
+            };
+            (ok != 0).then_some(aylis_core::Modifiers {
+                shift: mask & x11_dl::xlib::ShiftMask != 0,
+                ctrl: mask & x11_dl::xlib::ControlMask != 0,
+                alt: mask & x11_dl::xlib::Mod1Mask != 0,
+                meta: mask & x11_dl::xlib::Mod4Mask != 0,
+                ..Default::default()
+            })
+        })
+        .flatten()
+    }
+
     /// A área da tela pelo `XGetImage` da janela raiz, reduzida pelo ponto mais perto.
     pub(super) fn capture(area: (i32, i32, u32, u32), max_width: u32) -> Result<aylis_core::Image, String> {
         let failed = || aylis_core::messages::t("A captura da tela não existe neste sistema.");
-        with(|lib, display| {
+        // SAFETY: a raiz da conexão aberta.
+        with(|lib, display| unsafe { grab(lib, display, (lib.XDefaultRootWindow)(display), area, max_width) }).unwrap_or_else(|| Err(failed()))
+    }
+
+    /// A área `area` da janela `window` pelo `XGetImage`, reduzida pelo ponto mais perto (só o
+    /// formato comum de 32 bits por pixel).
+    ///
+    /// # Safety
+    /// `display` é a conexão aberta de [`with`], e `window` uma janela à vista nela.
+    unsafe fn grab(lib: &Xlib, display: *mut Display, window: x11_dl::xlib::Window, area: (i32, i32, u32, u32), max_width: u32) -> Result<aylis_core::Image, String> {
+        let failed = || aylis_core::messages::t("A captura da tela não existe neste sistema.");
+        {
             let (x, y, width, height) = area;
             // SAFETY: a imagem é lida pelos campos dela e liberada com o `XDestroyImage`.
             unsafe {
-                let window = (lib.XDefaultRootWindow)(display);
                 let image = (lib.XGetImage)(display, window, x, y, width, height, !0, x11_dl::xlib::ZPixmap);
                 if image.is_null() {
                     return Err(failed());
@@ -509,7 +695,462 @@ mod x11 {
                 (lib.XDestroyImage)(image);
                 if bits == 32 { Ok(aylis_core::Image::rgba(w, h, out)) } else { Err(failed()) }
             }
+        }
+    }
+
+    // --- As janelas dos outros programas (o `Screen.system_windows`) -----------------------
+
+    /// Roda `f` e espera as respostas do servidor (o `XSync`), descartando os erros da leitura:
+    /// uma janela de outro programa que some no meio dá `BadWindow` e propriedade vazia, e o
+    /// tratador do Aylis (`x_errors`) já os anota em vez de encerrar o processo.
+    ///
+    /// # Safety
+    /// `display` é a conexão aberta de [`with`].
+    unsafe fn quiet<T>(lib: &Xlib, display: *mut Display, f: impl FnOnce() -> T) -> T {
+        // SAFETY: a conexão aberta.
+        unsafe {
+            let out = f();
+            (lib.XSync)(display, x11_dl::xlib::False);
+            let _ = crate::x_errors::take(display);
+            out
+        }
+    }
+
+    /// O átomo de um nome.
+    ///
+    /// # Safety
+    /// `display` é a conexão aberta de [`with`].
+    unsafe fn atom(lib: &Xlib, display: *mut Display, name: &std::ffi::CStr) -> x11_dl::xlib::Atom {
+        // SAFETY: o nome é um texto C válido.
+        unsafe { (lib.XInternAtom)(display, name.as_ptr(), x11_dl::xlib::False) }
+    }
+
+    /// Uma propriedade da janela, crua: o formato (8, 16 ou 32) e os itens. No formato 32, cada
+    /// item é um `long` do C (8 bytes no Linux de 64 bits).
+    ///
+    /// # Safety
+    /// `display` é a conexão aberta de [`with`].
+    unsafe fn property(lib: &Xlib, display: *mut Display, window: x11_dl::xlib::Window, name: x11_dl::xlib::Atom) -> Option<(i32, Vec<u8>, usize)> {
+        let (mut kind, mut format, mut count, mut after) = (0, 0, 0, 0);
+        let mut data: *mut u8 = std::ptr::null_mut();
+        // SAFETY: os ponteiros são das variáveis acima; o que o servidor devolve é copiado e
+        // liberado com o `XFree`.
+        unsafe {
+            let ok = (lib.XGetWindowProperty)(display, window, name, 0, 1 << 16, x11_dl::xlib::False, 0, &mut kind, &mut format, &mut count, &mut after, &mut data);
+            if ok != 0 || data.is_null() {
+                return None;
+            }
+            let size = match format {
+                8 => 1,
+                16 => std::mem::size_of::<std::os::raw::c_short>(),
+                32 => std::mem::size_of::<std::os::raw::c_ulong>(),
+                _ => 0,
+            };
+            let bytes = std::slice::from_raw_parts(data, count as usize * size).to_vec();
+            (lib.XFree)(data.cast());
+            Some((format, bytes, count as usize))
+        }
+    }
+
+    /// Uma propriedade de números (formato 32), como `u64`.
+    ///
+    /// # Safety
+    /// `display` é a conexão aberta de [`with`].
+    unsafe fn numbers(lib: &Xlib, display: *mut Display, window: x11_dl::xlib::Window, name: x11_dl::xlib::Atom) -> Vec<u64> {
+        // SAFETY: a mesma conexão.
+        match unsafe { property(lib, display, window, name) } {
+            Some((32, bytes, _)) => bytes.chunks_exact(std::mem::size_of::<std::os::raw::c_ulong>()).map(|c| {
+                let mut v = [0u8; 8];
+                v[..c.len()].copy_from_slice(c);
+                u64::from_ne_bytes(v)
+            }).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// O título: o `_NET_WM_NAME` (UTF-8) ou o `WM_NAME` (Latin-1).
+    ///
+    /// # Safety
+    /// `display` é a conexão aberta de [`with`].
+    unsafe fn title(lib: &Xlib, display: *mut Display, window: x11_dl::xlib::Window) -> String {
+        // SAFETY: a mesma conexão.
+        unsafe {
+            if let Some((8, bytes, _)) = property(lib, display, window, atom(lib, display, c"_NET_WM_NAME")) {
+                if !bytes.is_empty() {
+                    return String::from_utf8_lossy(&bytes).trim_end_matches('\0').to_string();
+                }
+            }
+            match property(lib, display, window, x11_dl::xlib::XA_WM_NAME) {
+                Some((8, bytes, _)) => bytes.iter().take_while(|b| **b != 0).map(|b| char::from(*b)).collect(),
+                _ => String::new(),
+            }
+        }
+    }
+
+    /// O nome do executável de um processo (`/proc/<pid>/exe`, ou o `comm` quando o sistema não
+    /// deixa ler o link).
+    fn process_name(pid: u32) -> String {
+        if pid == 0 {
+            return String::new();
+        }
+        if let Ok(exe) = std::fs::read_link(format!("/proc/{pid}/exe")) {
+            if let Some(name) = exe.file_name() {
+                return name.to_string_lossy().trim_end_matches(" (deleted)").to_string();
+            }
+        }
+        std::fs::read_to_string(format!("/proc/{pid}/comm")).map(|c| c.trim().to_string()).unwrap_or_default()
+    }
+
+    /// As janelas de topo dos outros programas, de cima para baixo: as que o gerenciador de
+    /// janelas lista (o `_NET_CLIENT_LIST_STACKING`, a barra de tarefas), do tipo normal, sem o
+    /// `_NET_WM_STATE_SKIP_TASKBAR`, da área de trabalho virtual de agora, com título, fora as
+    /// deste processo. A área é a da moldura (o `_NET_FRAME_EXTENTS`), sem a sombra das janelas
+    /// do GTK (o `_GTK_FRAME_EXTENTS`). Na sessão Wayland, nenhuma: o sistema não mostra as
+    /// janelas dos outros (as do XWayland seriam só uma parte).
+    pub(super) fn system_windows() -> Option<Vec<aylis_core::system_windows::SystemWindow>> {
+        if wayland_session() {
+            return Some(Vec::new());
+        }
+        // SAFETY: a conexão aberta; as janelas são só ids do servidor, e uma que some no meio dá
+        // erro (ignorado) e propriedade vazia.
+        with(|lib, display| unsafe { quiet(lib, display, || list_windows(lib, display)) })
+    }
+
+    /// # Safety
+    /// `display` é a conexão aberta de [`with`], com os erros ignorados ([`quiet`]).
+    unsafe fn list_windows(lib: &Xlib, display: *mut Display) -> Vec<aylis_core::system_windows::SystemWindow> {
+        use x11_dl::xlib::XWindowAttributes;
+        let me = std::process::id();
+        let mut out = Vec::new();
+        // SAFETY: a conexão aberta (quem chama garante).
+        unsafe {
+            let root = (lib.XDefaultRootWindow)(display);
+            let a = |name: &std::ffi::CStr| atom(lib, display, name);
+            let mut clients = numbers(lib, display, root, a(c"_NET_CLIENT_LIST_STACKING"));
+            if clients.is_empty() {
+                clients = numbers(lib, display, root, a(c"_NET_CLIENT_LIST"));
+            }
+            let current = numbers(lib, display, root, a(c"_NET_CURRENT_DESKTOP")).first().copied();
+            let (normal, skip, hidden) = (a(c"_NET_WM_WINDOW_TYPE_NORMAL"), a(c"_NET_WM_STATE_SKIP_TASKBAR"), a(c"_NET_WM_STATE_HIDDEN"));
+            // Do topo para baixo (a lista do gerenciador vem de baixo para cima).
+            for &id in clients.iter().rev() {
+                let window = id as x11_dl::xlib::Window;
+                let types = numbers(lib, display, window, a(c"_NET_WM_WINDOW_TYPE"));
+                if !types.is_empty() && !types.contains(&normal) {
+                    continue;
+                }
+                if types.is_empty() {
+                    // Sem tipo, a janela de outra (um diálogo) não entra, como no Windows.
+                    let mut owner = 0;
+                    if (lib.XGetTransientForHint)(display, window, &mut owner) != 0 && owner != 0 {
+                        continue;
+                    }
+                }
+                let state = numbers(lib, display, window, a(c"_NET_WM_STATE"));
+                if state.contains(&skip) {
+                    continue;
+                }
+                // A de outra área de trabalho virtual fica fora (no Windows, a escondida pelo DWM);
+                // 0xFFFFFFFF: a que aparece em todas.
+                if let (Some(desk), Some(now)) = (numbers(lib, display, window, a(c"_NET_WM_DESKTOP")).first().copied(), current) {
+                    if desk != 0xFFFF_FFFF && desk != now {
+                        continue;
+                    }
+                }
+                let pid = numbers(lib, display, window, a(c"_NET_WM_PID")).first().copied().unwrap_or(0) as u32;
+                if pid == me {
+                    continue;
+                }
+                let title = title(lib, display, window);
+                if title.is_empty() {
+                    continue;
+                }
+                let mut attrs: XWindowAttributes = std::mem::zeroed();
+                if (lib.XGetWindowAttributes)(display, window, &mut attrs) == 0 {
+                    continue;
+                }
+                let (mut x, mut y, mut child) = (0, 0, 0);
+                (lib.XTranslateCoordinates)(display, window, root, 0, 0, &mut x, &mut y, &mut child);
+                let (mut width, mut height) = (attrs.width, attrs.height);
+                // A moldura do gerenciador em volta; a sombra do GTK (que fica dentro da janela)
+                // sai. Os dois são (esquerda, direita, cima, baixo).
+                let frame = numbers(lib, display, window, a(c"_NET_FRAME_EXTENTS"));
+                let shadow = numbers(lib, display, window, a(c"_GTK_FRAME_EXTENTS"));
+                let side = |v: &[u64], i: usize| v.get(i).copied().unwrap_or(0) as i32;
+                if frame.len() == 4 {
+                    x -= side(&frame, 0);
+                    y -= side(&frame, 2);
+                    width += side(&frame, 0) + side(&frame, 1);
+                    height += side(&frame, 2) + side(&frame, 3);
+                }
+                if shadow.len() == 4 {
+                    x += side(&shadow, 0);
+                    y += side(&shadow, 2);
+                    width -= side(&shadow, 0) + side(&shadow, 1);
+                    height -= side(&shadow, 2) + side(&shadow, 3);
+                }
+                out.push(aylis_core::system_windows::SystemWindow {
+                    id,
+                    title,
+                    process: process_name(pid),
+                    process_id: pid,
+                    x,
+                    y,
+                    width: width.max(0) as u32,
+                    height: height.max(0) as u32,
+                    minimized: state.contains(&hidden),
+                });
+            }
+        }
+        out
+    }
+
+    /// A imagem da janela `id` pelo `XGetImage` (a área dela, sem a moldura do gerenciador e sem
+    /// a sombra do GTK), reduzida para no máximo `max_width` de largura. Sem compositor, a
+    /// parte coberta por outra janela vem com o que está por cima; minimizada, erro.
+    pub(super) fn capture_window(id: u64, max_width: u32) -> Result<aylis_core::Image, String> {
+        let failed = || aylis_core::messages::t("A captura da tela não deu certo.");
+        if id == 0 || wayland_session() {
+            return Err(failed());
+        }
+        with(|lib, display| {
+            // SAFETY: a conexão aberta; a janela que não existe ou não está à vista dá erro
+            // (ignorado) antes do `XGetImage`.
+            unsafe {
+                quiet(lib, display, || {
+                    let window = id as x11_dl::xlib::Window;
+                    let mut attrs: x11_dl::xlib::XWindowAttributes = std::mem::zeroed();
+                    if (lib.XGetWindowAttributes)(display, window, &mut attrs) == 0 || attrs.map_state != x11_dl::xlib::IsViewable {
+                        return Err(failed());
+                    }
+                    let shadow = numbers(lib, display, window, atom(lib, display, c"_GTK_FRAME_EXTENTS"));
+                    let side = |i: usize| shadow.get(i).copied().unwrap_or(0) as i32;
+                    let (x, y) = (side(0), side(2));
+                    let width = (attrs.width - side(0) - side(1)).max(1) as u32;
+                    let height = (attrs.height - side(2) - side(3)).max(1) as u32;
+                    grab(lib, display, window, (x, y, width, height), max_width).map_err(|_| failed())
+                })
+            }
         })
         .unwrap_or_else(|| Err(failed()))
+    }
+
+    /// O tema e o tamanho de cursor do X (o `Xcursor.theme` e o `Xcursor.size` dos recursos),
+    /// quando há conexão.
+    pub(super) fn cursor_theme(xcursor: &x11_dl::xcursor::Xcursor) -> Option<(Option<String>, i32)> {
+        with(|_, display| {
+            // SAFETY: a conexão aberta; o texto do tema é do Xcursor (não é liberado aqui).
+            unsafe {
+                let theme = (xcursor.XcursorGetTheme)(display);
+                let theme = (!theme.is_null()).then(|| std::ffi::CStr::from_ptr(theme).to_string_lossy().into_owned());
+                (theme, (xcursor.XcursorGetDefaultSize)(display))
+            }
+        })
+    }
+}
+
+/// A imagem de um cursor do sistema no Linux: a do tema do Xcursor (o mesmo que o winit usa), no
+/// tamanho pedido. O tema: o `XCURSOR_THEME`, o dos recursos do X ou o `default`; o tamanho
+/// natural: o `XCURSOR_SIZE`, o do X ou 24. Vale também no Wayland (os arquivos do tema são os
+/// mesmos). Sem a `libXcursor`, ou sem a forma no tema, nada.
+#[cfg(all(target_os = "linux", not(target_os = "android")))]
+mod cursor_theme {
+    use std::ffi::CString;
+    use std::sync::OnceLock;
+
+    use aylis_core::CursorShape;
+    use aylis_core::system_windows::SystemCursorImage;
+    use x11_dl::xcursor::Xcursor;
+
+    /// Os nomes de cada forma no tema: o do CSS (os temas atuais) e os antigos do X.
+    fn names(shape: CursorShape) -> &'static [&'static str] {
+        match shape {
+            CursorShape::Default => &["default", "left_ptr"],
+            CursorShape::Pointer => &["pointer", "hand2", "hand1"],
+            CursorShape::Text => &["text", "xterm"],
+            CursorShape::Wait => &["wait", "watch"],
+            CursorShape::Crosshair => &["crosshair", "cross"],
+            CursorShape::Move => &["move", "fleur", "all-scroll"],
+            CursorShape::NotAllowed => &["not-allowed", "crossed_circle", "forbidden"],
+            CursorShape::ResizeHorizontal => &["ew-resize", "sb_h_double_arrow", "h_double_arrow"],
+            CursorShape::ResizeVertical => &["ns-resize", "sb_v_double_arrow", "v_double_arrow"],
+            CursorShape::ResizeNeSw => &["nesw-resize", "fd_double_arrow", "bottom_left_corner"],
+            CursorShape::ResizeNwSe => &["nwse-resize", "bd_double_arrow", "bottom_right_corner"],
+            CursorShape::Grab => &["grab", "openhand"],
+            CursorShape::Grabbing => &["grabbing", "closedhand"],
+            CursorShape::None => &[],
+        }
+    }
+
+    fn library() -> Option<&'static Xcursor> {
+        static LIB: OnceLock<Option<Xcursor>> = OnceLock::new();
+        LIB.get_or_init(|| Xcursor::open().ok()).as_ref()
+    }
+
+    pub(super) fn image(shape: CursorShape, size: u32) -> Option<SystemCursorImage> {
+        let names = names(shape);
+        if names.is_empty() {
+            return None;
+        }
+        let lib = library()?;
+        let (x_theme, x_size) = super::x11::cursor_theme(lib).unwrap_or((None, 0));
+        let theme = std::env::var("XCURSOR_THEME").ok().filter(|t| !t.is_empty()).or(x_theme).unwrap_or_else(|| "default".into());
+        let natural = std::env::var("XCURSOR_SIZE").ok().and_then(|s| s.parse::<i32>().ok()).filter(|s| *s > 0).unwrap_or(if x_size > 0 { x_size } else { 24 });
+        let side = if size == 0 { natural as u32 } else { size.clamp(1, 256) };
+        let theme = CString::new(theme).ok()?;
+        for name in names {
+            let Ok(cname) = CString::new(*name) else { continue };
+            // SAFETY: os textos são C válidos; a imagem devolvida é lida pelos campos dela (os
+            // pixels: `width × height` de 32 bits) e liberada com o `XcursorImageDestroy`.
+            unsafe {
+                let image = (lib.XcursorLibraryLoadImage)(cname.as_ptr(), theme.as_ptr(), side as i32);
+                if image.is_null() {
+                    continue;
+                }
+                let im = &*image;
+                let (w, h) = (im.width, im.height);
+                let argb = if im.pixels.is_null() || w == 0 || h == 0 { Vec::new() } else { std::slice::from_raw_parts(im.pixels, (w * h) as usize).to_vec() };
+                let (hx, hy) = (im.xhot, im.yhot);
+                (lib.XcursorImageDestroy)(image);
+                if argb.is_empty() {
+                    continue;
+                }
+                return Some(resized(&argb, w, h, hx, hy, side));
+            }
+        }
+        None
+    }
+
+    /// Os pixels do Xcursor (ARGB pré-multiplicado, um `u32` por pixel) em RGBA sem
+    /// pré-multiplicar, levados a `side × side` (o tema tem só alguns tamanhos, como 24, 32 e 48)
+    /// pela média dos vizinhos, como o Windows faz com o cursor no tamanho pedido.
+    pub(super) fn resized(argb: &[u32], w: u32, h: u32, hot_x: u32, hot_y: u32, side: u32) -> SystemCursorImage {
+        let (tw, th) = if w == side && h == side { (w, h) } else { (side, ((u64::from(h) * u64::from(side)) / u64::from(w.max(1))).max(1) as u32) };
+        let channel = |p: u32, shift: u32| ((p >> shift) & 0xFF) as f32;
+        let mut rgba = Vec::with_capacity((tw * th * 4) as usize);
+        for ty in 0..th {
+            for tx in 0..tw {
+                // O pedaço do original que cai neste pixel, com o peso de cada um (o filtro de
+                // caixa: o certo para reduzir, e na ampliação vira o vizinho mais perto).
+                let (x0, x1) = (tx as f32 * w as f32 / tw as f32, (tx + 1) as f32 * w as f32 / tw as f32);
+                let (y0, y1) = (ty as f32 * h as f32 / th as f32, (ty + 1) as f32 * h as f32 / th as f32);
+                let mut acc = [0f32; 4];
+                let mut total = 0f32;
+                let mut sy = y0.floor() as u32;
+                while (sy as f32) < y1 && sy < h {
+                    let wy = (y1.min(sy as f32 + 1.0) - y0.max(sy as f32)).max(0.0);
+                    let mut sx = x0.floor() as u32;
+                    while (sx as f32) < x1 && sx < w {
+                        let wx = (x1.min(sx as f32 + 1.0) - x0.max(sx as f32)).max(0.0);
+                        let p = argb[(sy * w + sx) as usize];
+                        let weight = wx * wy;
+                        acc[0] += channel(p, 16) * weight;
+                        acc[1] += channel(p, 8) * weight;
+                        acc[2] += channel(p, 0) * weight;
+                        acc[3] += channel(p, 24) * weight;
+                        total += weight;
+                        sx += 1;
+                    }
+                    sy += 1;
+                }
+                let total = total.max(f32::EPSILON);
+                let a = acc[3] / total;
+                // Sem a pré-multiplicação: a cor dividida pelo alfa.
+                let un = |c: f32| if a <= 0.0 { 0 } else { ((c / total) * 255.0 / a).round().clamp(0.0, 255.0) as u8 };
+                rgba.extend_from_slice(&[un(acc[0]), un(acc[1]), un(acc[2]), a.round().clamp(0.0, 255.0) as u8]);
+            }
+        }
+        let scale = |v: u32, from: u32, to: u32| ((u64::from(v) * u64::from(to)) / u64::from(from.max(1))).min(u64::from(to.saturating_sub(1))) as u32;
+        SystemCursorImage { width: tw, height: th, hot_x: scale(hot_x, w, tw), hot_y: scale(hot_y, h, th), rgba }
+    }
+}
+
+/// O Linux: o cursor do tema sempre; as janelas, a captura e o cursor de verdade só numa sessão
+/// X11 com outros programas abertos (a VM Mint, `--ignored`).
+#[cfg(all(test, target_os = "linux"))]
+mod linux_tests {
+    use aylis_core::{CursorShape, DesktopService};
+
+    /// A dona no X11: o `WM_TRANSIENT_FOR` posto e tirado numa janela de verdade (duas janelas
+    /// simples na conexão do Aylis, sem o winit), e uma janela que não existe não derruba o
+    /// processo (o erro fica com o tratador do Aylis).
+    #[test]
+    #[ignore = "precisa de um servidor X (a VM Mint)"]
+    fn the_owner_becomes_the_transient_for_hint() {
+        let ids = super::x11::with(|lib, display| {
+            // SAFETY: a conexão aberta; as duas janelas são criadas e destruídas aqui.
+            unsafe {
+                let root = (lib.XDefaultRootWindow)(display);
+                let a = (lib.XCreateSimpleWindow)(display, root, 0, 0, 100, 100, 0, 0, 0);
+                let b = (lib.XCreateSimpleWindow)(display, root, 0, 0, 100, 100, 0, 0, 0);
+                (lib.XSync)(display, x11_dl::xlib::False);
+                (a, b)
+            }
+        })
+        .expect("o servidor X");
+        let hint = || {
+            super::x11::with(|lib, display| {
+                let mut owner = 0;
+                // SAFETY: a conexão aberta e a janela criada acima.
+                let ok = unsafe { (lib.XGetTransientForHint)(display, ids.1, &mut owner) };
+                (ok != 0).then_some(owner)
+            })
+            .flatten()
+        };
+        super::x11::set_transient_for(ids.1 as u64, Some(ids.0 as u64));
+        assert_eq!(hint(), Some(ids.0), "a dona posta");
+        super::x11::set_transient_for(ids.1 as u64, None);
+        assert_eq!(hint(), None, "sem dona, a propriedade sai");
+        // Uma janela que não existe: o erro é do servidor, e o processo segue.
+        super::x11::set_transient_for(0x7fff_fff0, Some(ids.0 as u64));
+        super::x11::with(|lib, display| {
+            // SAFETY: as janelas criadas acima.
+            unsafe {
+                (lib.XDestroyWindow)(display, ids.0);
+                (lib.XDestroyWindow)(display, ids.1);
+                (lib.XSync)(display, x11_dl::xlib::False);
+            }
+        });
+    }
+
+    #[test]
+    fn the_theme_cursor_is_resized_and_unpremultiplied() {
+        // 2 × 2 de branco com metade do alfa (pré-multiplicado: 0x80 em tudo), a ponta em (1, 1).
+        let half = 0x8080_8080u32;
+        let same = super::cursor_theme::resized(&[half; 4], 2, 2, 1, 1, 2);
+        assert_eq!((same.width, same.height, same.hot_x, same.hot_y), (2, 2, 1, 1));
+        assert_eq!(&same.rgba[..4], &[255, 255, 255, 128], "sem a pré-multiplicação");
+        // Metade opaca e metade transparente, reduzida a 1 pixel: a média, e a ponta no pixel.
+        let red = 0xFFFF_0000u32;
+        let one = super::cursor_theme::resized(&[red, 0, red, 0], 2, 2, 1, 1, 1);
+        assert_eq!((one.width, one.height, one.hot_x, one.hot_y), (1, 1, 0, 0));
+        assert_eq!(one.rgba, vec![255, 0, 0, 128]);
+    }
+
+    #[test]
+    #[ignore = "precisa de uma sessão X11 com outros programas abertos (a VM Mint)"]
+    fn the_windows_and_the_cursor_of_the_session() {
+        let desktop = super::Desktop;
+        let windows = desktop.system_windows().expect("o X11 responde");
+        for w in &windows {
+            eprintln!("{} {:?} {} ({}) {}x{}+{}+{} min={}", w.id, w.title, w.process, w.process_id, w.width, w.height, w.x, w.y, w.minimized);
+        }
+        assert!(!windows.is_empty(), "abra outro programa na sessão");
+        assert!(windows.iter().all(|w| w.process_id != std::process::id() && !w.title.is_empty()));
+        let shown = windows.iter().find(|w| !w.minimized).expect("uma janela à vista");
+        let image = super::x11::capture_window(shown.id, 320).expect("a captura");
+        let aylis_core::ImageSource::Rgba { width: w, height: h, .. } = image.source() else { panic!("a captura sai em RGBA") };
+        let (w, h) = (*w, *h);
+        eprintln!("captura de {:?}: {w}x{h}", shown.title);
+        assert!(w > 0 && w <= 320 && h > 0);
+        assert!(super::x11::capture_window(1, 320).is_err(), "janela que não existe: erro, sem derrubar o processo");
+        for shape in [CursorShape::Default, CursorShape::Pointer, CursorShape::Text, CursorShape::Wait, CursorShape::ResizeNwSe, CursorShape::Grab] {
+            let cursor = desktop.system_cursor_image(shape, 32).unwrap_or_else(|| panic!("{shape:?} no tema"));
+            eprintln!("{shape:?}: {}x{} ponta ({}, {})", cursor.width, cursor.height, cursor.hot_x, cursor.hot_y);
+            assert_eq!(cursor.width, 32);
+            assert!(cursor.hot_x < 32 && cursor.hot_y < cursor.height);
+            assert!(cursor.rgba.chunks_exact(4).any(|p| p[3] == 255), "{shape:?} tem pixel opaco");
+        }
+        assert!(desktop.system_cursor_image(CursorShape::None, 32).is_none());
     }
 }

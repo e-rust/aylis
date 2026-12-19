@@ -11,7 +11,12 @@
 //!   pedido do caminho da tela (a chamada espera a resposta da sessão);
 //! - **compartilhar** (o `share` do `AppLink`): o Linux não tem uma folha de compartilhar como a
 //!   do Windows; os portais mais perto são o `OpenURI` com a escolha do app (`ask`), para um
-//!   endereço ou um arquivo, e o `Email` (o programa de e-mail com o texto e os anexos).
+//!   endereço ou um arquivo, e o `Email` (o programa de e-mail com o texto e os anexos);
+//! - **o estado da sessão** (o `on_session_change` do `Screen`): o logind no barramento do
+//!   sistema, a sessão gráfica deste processo (`GetSessionByPID`, ou a da tela do usuário),
+//!   bloqueada pelo `LockedHint` e
+//!   conectada pelo `Active`, seguida pelo `PropertiesChanged` ([`watch_session`]);
+//! - **o desligamento** (o `on_session_end`): o `PrepareForShutdown` do logind.
 
 use std::collections::HashMap;
 use std::sync::mpsc::{Sender, channel};
@@ -304,9 +309,180 @@ fn percent_encode(text: &str) -> String {
     out
 }
 
+// ---------------------------------------------------------------------------
+// O fim da sessão.
+
+/// Quanto o desligamento espera o `on_session_end` (o logind dá até o `InhibitDelayMaxSec`,
+/// 5 s por padrão).
+const SHUTDOWN_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// O desligamento pelo logind: o app segura o desligamento com um pedido `delay` (o descritor do
+/// `Inhibit("shutdown", ..., "delay")`) e, quando o `PrepareForShutdown(true)` chega, roda o
+/// `on_session_end` na thread da tela ([`aylis_core::Ui::session_end`]) e solta o pedido (ou
+/// depois do prazo). Cancelado (o `PrepareForShutdown(false)`), pede de novo. Numa thread
+/// própria, parada esperando o sinal (sem intervalo). Sem o logind (um contêiner, sem o
+/// barramento do sistema), não dispara. O `on_session_ending` não existe aqui: o logind não
+/// pergunta (só o pedido `block`, fixo, seguraria; a decisão dinâmica não cabe).
+pub(crate) fn watch_shutdown(poster: aylis_core::Poster) {
+    static STARTED: OnceLock<()> = OnceLock::new();
+    if STARTED.set(()).is_err() {
+        return;
+    }
+    let _ = std::thread::Builder::new().name("aylis-shutdown".into()).spawn(move || {
+        let Ok(system) = Connection::system() else { return };
+        let Ok(proxy) = zbus::blocking::Proxy::new(&system, LOGIN1, LOGIN1_PATH, LOGIN1_MANAGER) else { return };
+        let Ok(signals) = proxy.receive_signal("PrepareForShutdown") else { return };
+        let mut delay = shutdown_delay(&system);
+        for message in signals {
+            let Ok(starting) = message.body().deserialize::<bool>() else { continue };
+            if !starting {
+                // Cancelado: o pedido para o próximo.
+                if delay.is_none() {
+                    delay = shutdown_delay(&system);
+                }
+                continue;
+            }
+            let (done, wait) = channel::<()>();
+            poster.post(move |ui| {
+                ui.session_end();
+                let _ = done.send(());
+            });
+            let _ = wait.recv_timeout(SHUTDOWN_WAIT);
+            drop(delay.take());
+        }
+    });
+}
+
+// ---------------------------------------------------------------------------
+// O estado da sessão (o `on_session_change` do `Screen`).
+
+const LOGIN1_SESSION: &str = "org.freedesktop.login1.Session";
+
+/// O último estado lido da sessão: bloqueada e conectada (`None`: sem o logind, ou o processo
+/// fora de uma sessão dele).
+static SESSION_STATE: Mutex<Option<(bool, bool)>> = Mutex::new(None);
+
+/// A sessão do usuário agora, como a última leitura do logind a viu (o
+/// [`watch_session`] mantém em dia).
+pub(crate) fn session_state() -> Option<(bool, bool)> {
+    *SESSION_STATE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// O estado de uma sessão do logind: bloqueada pelo `LockedHint` (o que a tela de bloqueio do
+/// GNOME, do KDE e do `loginctl lock-session` põem) e conectada pelo `Active` (a sessão é a que
+/// está na tela: trocar de usuário a desliga, como a sessão remota que sai no Windows).
+fn read_session(system: &Connection, path: &str) -> Option<(bool, bool)> {
+    let proxy = zbus::blocking::Proxy::new(system, LOGIN1, path.to_string(), LOGIN1_SESSION).ok()?;
+    let locked = proxy.get_property::<bool>("LockedHint").ok()?;
+    let active = proxy.get_property::<bool>("Active").ok()?;
+    Some((locked, active))
+}
+
+/// A sessão do logind deste processo: a do pid, se é gráfica; senão (um app aberto pelo SSH com
+/// o `DISPLAY`, ou por um serviço do usuário), a sessão na tela do usuário (o `Display` dele).
+fn session_path(system: &Connection) -> Option<String> {
+    let manager = |method: &str| {
+        system
+            .call_method(Some(LOGIN1), LOGIN1_PATH, Some(LOGIN1_MANAGER), method, &(std::process::id(),))
+            .ok()
+            .and_then(|reply| reply.body().deserialize::<OwnedObjectPath>().ok())
+            .map(|p| p.to_string())
+    };
+    let graphical = |path: &str| {
+        zbus::blocking::Proxy::new(system, LOGIN1, path.to_string(), LOGIN1_SESSION)
+            .ok()
+            .and_then(|p| p.get_property::<String>("Type").ok())
+            .is_some_and(|t| matches!(t.as_str(), "x11" | "wayland" | "mir"))
+    };
+    let by_pid = manager("GetSessionByPID");
+    if let Some(path) = by_pid.as_deref().filter(|p| graphical(p)) {
+        return Some(path.to_string());
+    }
+    let display = manager("GetUserByPID").and_then(|user| {
+        let proxy = zbus::blocking::Proxy::new(system, LOGIN1, user, "org.freedesktop.login1.User").ok()?;
+        let (_, path) = proxy.get_property::<(String, OwnedObjectPath)>("Display").ok()?;
+        // Sem sessão na tela, o logind dá o caminho `/`.
+        (path.as_str() != "/").then(|| path.to_string())
+    });
+    display.or(by_pid)
+}
+
+/// Lê o estado da sessão e segue o `PropertiesChanged` dela numa thread: cada mudança vai ao
+/// `Ui` (o `on_session_change` do `Screen`). Sem o logind, nada (o estado fica `None`, como
+/// antes).
+pub(crate) fn watch_session(poster: aylis_core::Poster) {
+    static STARTED: OnceLock<()> = OnceLock::new();
+    if STARTED.set(()).is_err() {
+        return;
+    }
+    let _ = std::thread::Builder::new().name("aylis-session".into()).spawn(move || {
+        let Ok(system) = Connection::system() else { return };
+        let Some(path) = session_path(&system) else { return };
+        let Ok(properties) = zbus::blocking::Proxy::new(&system, LOGIN1, path.clone(), "org.freedesktop.DBus.Properties") else { return };
+        // Assinado antes de ler: uma mudança entre a leitura e a assinatura não se perde.
+        let Ok(signals) = properties.receive_signal("PropertiesChanged") else { return };
+        let publish = |state: (bool, bool)| {
+            let mut last = SESSION_STATE.lock().unwrap_or_else(|e| e.into_inner());
+            if *last != Some(state) {
+                *last = Some(state);
+                poster.post(move |ui| ui.set_system_session(state.0, state.1));
+            }
+        };
+        if let Some(state) = read_session(&system, &path) {
+            publish(state);
+        }
+        for _ in signals {
+            // O sinal traz só o que mudou (e às vezes só o nome): o estado é relido inteiro.
+            if let Some(state) = read_session(&system, &path) {
+                publish(state);
+            }
+        }
+    });
+}
+
+/// O pedido `delay` do desligamento (o descritor; fechar solta).
+fn shutdown_delay(system: &Connection) -> Option<OwnedFd> {
+    let who = inhibit_who();
+    let why = aylis_core::messages::t("O app grava o que falta antes de desligar.");
+    let reply = system.call_method(Some(LOGIN1), LOGIN1_PATH, Some(LOGIN1_MANAGER), "Inhibit", &("shutdown", who.as_str(), why.as_str(), "delay")).ok()?;
+    reply.body().deserialize::<OwnedFd>().ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// O bloqueio da sessão na tela chega pelo logind: `loginctl lock-session` faz o bloqueador
+    /// pôr o `LockedHint`, e o `PropertiesChanged` avisa. Precisa de uma sessão gráfica aberta
+    /// (as VMs de Linux; pelo SSH a sessão do processo não é a da tela, e a da tela é achada pelo
+    /// usuário).
+    #[test]
+    #[ignore = "precisa de uma sessão gráfica com bloqueador (as VMs de Linux)"]
+    fn the_lock_of_the_session_on_screen_arrives() {
+        let system = Connection::system().expect("o barramento do sistema");
+        let path = session_path(&system).expect("a sessão gráfica do usuário");
+        let (locked, active) = read_session(&system, &path).expect("o estado da sessão");
+        assert!(active && !locked, "a sessão na tela, desbloqueada, no começo");
+        let properties = zbus::blocking::Proxy::new(&system, LOGIN1, path.clone(), "org.freedesktop.DBus.Properties").unwrap();
+        let signals = properties.receive_signal("PropertiesChanged").unwrap();
+        let id = path.rsplit('/').next().unwrap().to_string();
+        let lock = std::process::Command::new("loginctl").args(["lock-session", &id]).status().expect("o loginctl");
+        assert!(lock.success());
+        // O aviso chega numa thread (o iterador espera): até 10 s pelo bloqueio.
+        let (tx, rx) = channel();
+        let (thread_system, thread_path) = (system.clone(), path.clone());
+        std::thread::spawn(move || {
+            for _ in signals {
+                if read_session(&thread_system, &thread_path).is_some_and(|s| s.0) {
+                    let _ = tx.send(());
+                    return;
+                }
+            }
+        });
+        let arrived = rx.recv_timeout(std::time::Duration::from_secs(10)).is_ok();
+        let _ = std::process::Command::new("loginctl").args(["unlock-session", &id]).status();
+        assert!(arrived, "o LockedHint não chegou em 10 s");
+    }
 
     #[test]
     fn the_share_goes_by_the_closest_portal() {

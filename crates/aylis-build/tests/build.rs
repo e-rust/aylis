@@ -244,7 +244,7 @@ fn git(dir: &std::path::Path, args: &[&str]) -> bool {
 #[test]
 fn the_version_comes_from_the_latest_git_tag() {
     if std::process::Command::new("git").arg("--version").output().is_err() {
-        eprintln!("sem o git: pulado");
+        eprintln!("[aylis-skip] sem o git: pulado");
         return;
     }
     let dir = std::env::temp_dir().join(format!("aylis_build_git_tag_{}", std::process::id()));
@@ -291,7 +291,7 @@ fn the_version_comes_from_the_latest_git_tag() {
 #[test]
 fn the_version_comes_from_the_tag_series_and_marks_development_builds() {
     if std::process::Command::new("git").arg("--version").output().is_err() {
-        eprintln!("sem o git: pulado");
+        eprintln!("[aylis-skip] sem o git: pulado");
         return;
     }
     let dir = std::env::temp_dir().join(format!("aylis_build_tag_series_{}", std::process::id()));

@@ -23,10 +23,10 @@ fn load(server: Value, others: Value) -> Ui {
     let mut children = vec![
         props,
         json!({ "class": "ApiModule", "name": "modConta", "children": [
-            { "class": "ApiRoute", "name": "rotEntrar", "method": "post", "path": "/entrar", "access": "public", "handler": "entrar" },
-            { "class": "ApiRoute", "name": "rotRenovar", "method": "post", "path": "/renovar", "access": "public", "handler": "renovar", "params": [{ "name": "token", "place": "body", "required": true }] },
-            { "class": "ApiRoute", "name": "rotSair", "method": "post", "path": "/sair", "handler": "sair" },
-            { "class": "ApiRoute", "name": "rotSairTudo", "method": "post", "path": "/sair-de-tudo", "handler": "sair_de_tudo" },
+            { "class": "ApiRoute", "name": "rotEntrar", "methods": "post", "path": "/entrar", "access": "public", "handler": "entrar" },
+            { "class": "ApiRoute", "name": "rotRenovar", "methods": "post", "path": "/renovar", "access": "public", "handler": "renovar", "params": [{ "name": "token", "place": "body", "required": true }] },
+            { "class": "ApiRoute", "name": "rotSair", "methods": "post", "path": "/sair", "handler": "sair" },
+            { "class": "ApiRoute", "name": "rotSairTudo", "methods": "post", "path": "/sair-de-tudo", "handler": "sair_de_tudo" },
             { "class": "ApiRoute", "name": "rotEu", "path": "/eu", "handler": "eu" },
             { "class": "ApiRoute", "name": "rotGravar", "path": "/gravar", "handler": "eu", "permission": "gravar" } ] }),
     ];

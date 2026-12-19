@@ -108,6 +108,30 @@ choices! {
 }
 
 choices! {
+    /// Uma opção que o módulo ou o parâmetro pode tomar do de cima (o servidor, o módulo) ou
+    /// decidir por si.
+    ApiInherit {
+        /// Como o de cima diz.
+        Inherit = "inherit",
+        /// Ligada aqui, diga o de cima o que disser.
+        Yes = "yes",
+        /// Desligada aqui.
+        No = "no",
+    }
+}
+
+impl ApiInherit {
+    /// O valor que vale, dado o de cima.
+    pub fn resolve(self, above: bool) -> bool {
+        match self {
+            ApiInherit::Inherit => above,
+            ApiInherit::Yes => true,
+            ApiInherit::No => false,
+        }
+    }
+}
+
+choices! {
     /// O que uma rota ocupada faz com o pedido que chega.
     ApiBusy {
         /// Recusa na hora (429 ou 409), e quem chama tenta de novo.
@@ -241,6 +265,89 @@ pub struct ApiReply {
     pub example: String,
 }
 
+choices! {
+    /// Como os parâmetros de uma regra se combinam (o `rules` da [`ApiRoute`](crate::ApiRoute)).
+    ApiRuleKind {
+        /// Exatamente um deles.
+        OneOf = "one_of",
+        /// Ao menos um deles.
+        AnyOf = "any_of",
+        /// No máximo um deles (nenhum também vale).
+        Exclusive = "exclusive",
+        /// Todos ou nenhum.
+        AllOrNone = "all_or_none",
+    }
+}
+
+/// Uma regra entre os parâmetros de uma rota, como está gravada no form: o servidor a confere
+/// antes do handler e recusa com 400, dizendo a regra.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ApiRule {
+    /// Um [`ApiRuleKind`].
+    pub kind: String,
+    /// Os parâmetros, separados por `;`; um grupo vai junto, com `+` (`cpf;cnpj` ou
+    /// `codigo;nome+nascimento`): o grupo conta como um, e vem inteiro.
+    pub params: String,
+    /// O que dizer a quem chamou; vazio: o texto da regra.
+    pub message: String,
+}
+
+/// Uma regra conferida.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Rule {
+    pub kind: ApiRuleKind,
+    /// Os grupos, cada um com os nomes dele (um nome sozinho é um grupo de um).
+    pub groups: Vec<Vec<String>>,
+    pub message: String,
+}
+
+impl Rule {
+    /// O texto da regra (`exatamente um de: cpf, cnpj`), para a mensagem e a documentação.
+    pub fn text(&self) -> String {
+        let what = match self.kind {
+            ApiRuleKind::OneOf => "exatamente um de",
+            ApiRuleKind::AnyOf => "ao menos um de",
+            ApiRuleKind::Exclusive => "no máximo um de",
+            ApiRuleKind::AllOrNone => "todos ou nenhum de",
+        };
+        format!("{what}: {}", self.names())
+    }
+
+    /// Os grupos como a mensagem os mostra (`cpf, cnpj` ou `codigo, nome + nascimento`).
+    pub fn names(&self) -> String {
+        self.groups.iter().map(|g| g.join(" + ")).collect::<Vec<_>>().join(", ")
+    }
+
+    /// O que está errado no pedido, pelos nomes que vieram nele (os padrões não contam).
+    pub fn broken(&self, sent: &dyn Fn(&str) -> bool) -> Option<Broken> {
+        // Um grupo que veio pela metade é o primeiro erro: os nomes dele vão juntos.
+        for g in self.groups.iter().filter(|g| g.len() > 1) {
+            let count = g.iter().filter(|n| sent(n)).count();
+            if count > 0 && count < g.len() {
+                return Some(Broken::Together(g.join(", ")));
+            }
+        }
+        let present = self.groups.iter().filter(|g| g.iter().any(|n| sent(n))).count();
+        let ok = match self.kind {
+            ApiRuleKind::OneOf => present == 1,
+            ApiRuleKind::AnyOf => present >= 1,
+            ApiRuleKind::Exclusive => present <= 1,
+            ApiRuleKind::AllOrNone => present == 0 || present == self.groups.len(),
+        };
+        (!ok).then_some(Broken::Rule)
+    }
+}
+
+/// O que uma regra recusou.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Broken {
+    /// Um grupo veio pela metade: os nomes dele vão juntos.
+    Together(String),
+    /// A regra em si (a mensagem dela, ou o texto do tipo).
+    Rule,
+}
+
 /// Um parâmetro de uma rota, como está gravado no form.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -261,6 +368,13 @@ pub struct ApiParam {
     /// Os valores aceitos, separados por `;`.
     pub values: String,
     pub description: String,
+    /// Um [`ApiInherit`] (vazio: `inherit`): o nome na query e no formulário sem diferenciar
+    /// maiúsculas (`?TOP=` vale pelo `top`). O de cima é o `case_insensitive_params` do módulo.
+    pub case_insensitive: String,
+    /// Os campos de um objeto (ou de cada objeto de uma lista) do corpo, conferidos como os
+    /// parâmetros e, no código, um tipo próprio. Podem ter campos também.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<ApiParam>,
 }
 
 /// Um parâmetro conferido.
@@ -275,6 +389,12 @@ pub struct Param {
     pub max: Option<f64>,
     pub values: Vec<String>,
     pub description: String,
+    /// Como o parâmetro diz; o servidor resolve com o módulo e o servidor (`case_insensitive`).
+    pub case: ApiInherit,
+    /// O nome vale sem diferenciar maiúsculas (já resolvido pelo servidor).
+    pub case_insensitive: bool,
+    /// Os campos do objeto, ou de cada objeto da lista (vazio: o objeto como vier).
+    pub fields: Vec<Param>,
 }
 
 /// O que um valor recusado tem de errado.
@@ -284,13 +404,26 @@ pub enum Invalid {
     Min(String),
     Max(String),
     Choice(String),
+    /// Um obrigatório que não veio (um campo de um objeto).
+    Missing,
+    /// Um campo de um objeto (`.cliente.nome`, `[2].qtd`), com o tipo dele e o que tem de errado.
+    Field { at: String, kind: ParamType, inner: Box<Invalid> },
+}
+
+impl Invalid {
+    fn inside(self, at: String, kind: ParamType) -> Invalid {
+        match self {
+            Invalid::Field { at: rest, kind, inner } => Invalid::Field { at: at + &rest, kind, inner },
+            other => Invalid::Field { at, kind, inner: Box::new(other) },
+        }
+    }
 }
 
 impl Param {
     fn parse(p: &ApiParam, path: &[String]) -> Result<Param, String> {
         let name = p.name.trim().to_string();
-        if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
-            return Err(format!("parâmetro com nome inválido: '{}' (letras, dígitos, _ e -)", p.name));
+        if !valid_param_name(&name) {
+            return Err(format!("parâmetro com nome inválido: '{}' (letras, dígitos, _, - e, na query e no corpo, . e [ ] como em area.left e itens[0])", p.name));
         }
         let in_path = path.contains(&name);
         let kind = match p.kind.trim() {
@@ -306,6 +439,14 @@ impl Param {
         if (place == ParamPlace::Path) != in_path {
             return Err(if in_path { format!("{name}: está no caminho, e o lugar diz '{}'", place.name()) } else { format!("{name}: o caminho não tem {{{name}}}") });
         }
+        // O ponto e os colchetes são dos nomes de formulário (`area.left`, `itens[0]`).
+        if name.contains(['.', '[', ']']) && matches!(place, ParamPlace::Path | ParamPlace::Header) {
+            return Err(format!("{name}: o ponto e os colchetes só valem no nome de um parâmetro da query ou do corpo"));
+        }
+        let case = match p.case_insensitive.trim() {
+            "" => ApiInherit::Inherit,
+            text => ApiInherit::from_name(text).ok_or_else(|| format!("{name}: case_insensitive desconhecido '{text}' (inherit, yes ou no)"))?,
+        };
         if (kind == ParamType::Object || kind.is_file()) && place != ParamPlace::Body || kind == ParamType::List && matches!(place, ParamPlace::Path | ParamPlace::Header) {
             return Err(format!("{name}: o tipo '{}' não vale em '{}'", kind.name(), place.name()));
         }
@@ -321,7 +462,9 @@ impl Param {
         if min.zip(max).is_some_and(|(a, b)| a > b) {
             return Err(format!("{name}: o mínimo passa do máximo"));
         }
+        let fields = Self::parse_fields(&name, kind, place, &p.fields)?;
         let mut param = Param {
+            fields,
             place,
             kind,
             required: p.required || place == ParamPlace::Path,
@@ -330,6 +473,8 @@ impl Param {
             max,
             values: p.values.split(';').map(str::trim).filter(|v| !v.is_empty()).map(|v| if kind.is_file() { v.trim_start_matches('.').to_lowercase() } else { v.to_string() }).collect(),
             description: p.description.trim().to_string(),
+            case,
+            case_insensitive: false,
             name,
         };
         if !p.default.is_empty() && place != ParamPlace::Path {
@@ -341,6 +486,89 @@ impl Param {
             param.default = Some(value.ok_or_else(|| format!("{}: o valor padrão '{}' não vale para o parâmetro", param.name, p.default))?);
         }
         Ok(param)
+    }
+
+    /// Os campos de um objeto: só no corpo, num `object` ou numa `list` (de objetos).
+    fn parse_fields(name: &str, kind: ParamType, place: ParamPlace, list: &[ApiParam]) -> Result<Vec<Param>, String> {
+        if list.is_empty() {
+            return Ok(Vec::new());
+        }
+        if !matches!(kind, ParamType::Object | ParamType::List) || place != ParamPlace::Body {
+            return Err(format!("{name}: os campos (fields) são de um object ou de uma list de objetos, no corpo"));
+        }
+        let mut out: Vec<Param> = Vec::new();
+        let mut seen: HashMap<String, String> = HashMap::new();
+        for f in list {
+            let at = format!("{name}.{}", f.name.trim());
+            if f.name.contains(['.', '[', ']']) {
+                return Err(format!("{at}: o nome de um campo é só letras, dígitos, _ e -"));
+            }
+            if !matches!(f.place.trim(), "" | "body") {
+                return Err(format!("{at}: um campo fica onde o objeto está (sem place)"));
+            }
+            let child = Param::parse(&ApiParam { place: "body".into(), ..f.clone() }, &[]).map_err(|e| format!("{name}.{e}"))?;
+            if !child.field().starts_with(|c: char| c.is_ascii_lowercase()) {
+                return Err(format!("{at}: o nome do campo precisa começar por letra"));
+            }
+            if child.kind.is_file() {
+                return Err(format!("{at}: um arquivo não fica dentro de um objeto"));
+            }
+            if let Some(other) = seen.insert(child.field(), child.name.clone()) {
+                return Err(if other.eq_ignore_ascii_case(&child.name) { format!("{name}: campo repetido: {}", child.name) } else { format!("{name}: {other} e {} viram o mesmo campo no código", child.name) });
+            }
+            out.push(child);
+        }
+        Ok(out)
+    }
+
+    /// Conferido e completo: o valor com os padrões dos campos que não vieram.
+    pub fn accept(&self, mut value: Value) -> Result<Value, Invalid> {
+        self.check(&value)?;
+        self.complete(&mut value);
+        Ok(value)
+    }
+
+    fn complete(&self, value: &mut Value) {
+        if self.fields.is_empty() {
+            return;
+        }
+        let one = |object: &mut Value| {
+            let Some(map) = object.as_object_mut() else { return };
+            for f in &self.fields {
+                match map.get_mut(&f.name) {
+                    Some(v) if !v.is_null() => f.complete(v),
+                    _ => {
+                        if let Some(d) = &f.default {
+                            map.insert(f.name.clone(), d.clone());
+                        }
+                    }
+                }
+            }
+        };
+        match value {
+            Value::Array(items) => items.iter_mut().for_each(one),
+            object => one(object),
+        }
+    }
+
+    /// Os campos de um objeto: os obrigatórios, o tipo e os limites de cada um.
+    fn check_fields(&self, value: &Value) -> Result<(), Invalid> {
+        let one = |object: &Value, at: String| -> Result<(), Invalid> {
+            let Some(map) = object.as_object() else { return Err(Invalid::Type(ParamType::Object).inside(at, ParamType::Object)) };
+            for f in &self.fields {
+                let here = format!("{at}.{}", f.name);
+                match map.get(&f.name) {
+                    None | Some(Value::Null) if f.required => return Err(Invalid::Missing.inside(here, f.kind)),
+                    None | Some(Value::Null) => {}
+                    Some(v) => f.check(v).map_err(|e| e.inside(here, f.kind))?,
+                }
+            }
+            Ok(())
+        };
+        match value {
+            Value::Array(items) => items.iter().enumerate().try_for_each(|(i, item)| one(item, format!("[{i}]"))),
+            object => one(object, String::new()),
+        }
     }
 
     /// O handler sempre recebe um valor (senão, `Option`).
@@ -372,7 +600,10 @@ impl Param {
             (ParamType::Text, Value::String(s)) => s.chars().count() as f64,
             (ParamType::Integer, v) if v.is_i64() => v.as_i64().unwrap_or_default() as f64,
             (ParamType::Number, Value::Number(n)) => n.as_f64().unwrap_or_default(),
-            (ParamType::Boolean, Value::Bool(_)) | (ParamType::Object, Value::Object(_)) => return Ok(()),
+            (ParamType::Boolean, Value::Bool(_)) => return Ok(()),
+            (ParamType::Object, Value::Object(_)) if self.fields.is_empty() => return Ok(()),
+            // Os campos são conferidos logo abaixo; um objeto não tem tamanho.
+            (ParamType::Object, Value::Object(_)) => return self.check_fields(value),
             // Só o formato inteiro (`2026-12-15`): o `parse_iso` sozinho aceita `2026-1-5`.
             (ParamType::Date, Value::String(s)) if s.len() == 10 => Date::parse_iso(s).ok_or(Invalid::Type(self.kind))?.to_days() as f64,
             (ParamType::List | ParamType::Files, Value::Array(a)) => a.len() as f64,
@@ -387,6 +618,9 @@ impl Param {
         if let Some(max) = self.max.filter(|m| size > *m) {
             return Err(Invalid::Max(shown(max)));
         }
+        if !self.fields.is_empty() {
+            self.check_fields(value)?;
+        }
         if !self.values.is_empty() {
             let allowed = |v: &Value| {
                 let text = v["extension"].as_str().or(v.as_str()).map_or_else(|| v.to_string(), str::to_string);
@@ -400,18 +634,55 @@ impl Param {
         Ok(())
     }
 
-    /// O nome do campo no código gerado (`X-Empresa` → `x_empresa`).
+    /// O nome do campo no código gerado (`X-Empresa` → `x_empresa`, `area.left` → `area_left`,
+    /// `itens[0]` → `itens_0`).
     pub fn field(&self) -> String {
-        let mut out = String::new();
-        let chars: Vec<char> = self.name.chars().collect();
-        for (i, c) in chars.iter().enumerate() {
-            if c.is_ascii_uppercase() && i > 0 && (chars[i - 1].is_ascii_lowercase() || chars[i - 1].is_ascii_digit()) {
-                out.push('_');
-            }
-            out.push(if *c == '-' { '_' } else { c.to_ascii_lowercase() });
-        }
-        out
+        field_of(&self.name)
     }
+
+    /// O nome que veio no pedido é o deste parâmetro.
+    pub fn named(&self, name: &str) -> bool {
+        if self.case_insensitive { name.eq_ignore_ascii_case(&self.name) } else { name == self.name }
+    }
+}
+
+/// O nome de um parâmetro: letras, dígitos, `_` e `-`, e também `.` e `[ ]` (os nomes de
+/// formulário), sem começar nem acabar num separador.
+fn valid_param_name(name: &str) -> bool {
+    let ok = |c: char| c.is_ascii_alphanumeric() || "_-.[]".contains(c);
+    let starts = name.chars().next().is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
+    // Colchetes em pares, sem um dentro do outro.
+    let mut open = false;
+    for c in name.chars() {
+        match c {
+            '[' if open => return false,
+            '[' => open = true,
+            ']' if !open => return false,
+            ']' => open = false,
+            _ => {}
+        }
+    }
+    starts && !open && name.chars().all(ok) && !name.ends_with(['.', '-']) && !name.contains("..")
+}
+
+/// O campo do código gerado para um nome de parâmetro.
+pub fn field_of(name: &str) -> String {
+    let mut out = String::new();
+    let chars: Vec<char> = name.chars().collect();
+    for (i, c) in chars.iter().enumerate() {
+        if c.is_ascii_uppercase() && i > 0 && (chars[i - 1].is_ascii_lowercase() || chars[i - 1].is_ascii_digit()) {
+            out.push('_');
+        }
+        match c {
+            '-' | '.' | '[' | ']' => {
+                if !out.is_empty() && !out.ends_with('_') {
+                    out.push('_');
+                }
+            }
+            c => out.push(c.to_ascii_lowercase()),
+        }
+    }
+    out.trim_end_matches('_').to_string()
 }
 
 /// Uma rota como está nos componentes.
@@ -420,7 +691,11 @@ pub struct Route {
     /// O nome do componente.
     pub name: String,
     pub kind: ApiRouteKind,
+    /// O método desta rota. Um componente com vários (`methods`) vira uma rota por método, com o
+    /// mesmo nome e o mesmo handler.
     pub method: ApiMethod,
+    /// Todos os métodos do componente (para mostrar e para conferir).
+    pub methods: crate::ApiMethods,
     /// O caminho dentro do módulo (`/{id}`; vazio: o do módulo).
     pub path: String,
     pub access: ApiAccess,
@@ -430,6 +705,8 @@ pub struct Route {
     pub handler: String,
     pub summary: String,
     pub params: Vec<ApiParam>,
+    /// As regras entre os parâmetros (um de dois, todos ou nenhum...).
+    pub rules: Vec<ApiRule>,
     /// O corpo chega aos pedaços ao handler (um arquivo), sem passar inteiro pela memória.
     pub stream_body: bool,
     /// O maior corpo desta rota, em bytes; 0: o do servidor.
@@ -466,6 +743,31 @@ pub struct Route {
 }
 
 impl Route {
+    /// Como a rota aparece nas listas: o método (`GET`), os métodos dela (`GET POST`, `ANY` para
+    /// todos) ou o tipo da que fica aberta (`WS`, `SSE`).
+    pub fn verbs(&self) -> String {
+        match self.methods.methods().len() {
+            _ if self.kind.is_live() || self.table.is_some() => self.kind.label(self.method).to_string(),
+            0 | 1 => self.kind.label(self.method).to_string(),
+            5 => "ANY".into(),
+            _ => self.methods.methods().into_iter().map(ApiMethod::verb).collect::<Vec<_>>().join(" "),
+        }
+    }
+
+    /// É a primeira das rotas de um mesmo componente (as outras são os outros métodos dele).
+    pub fn is_first_method(&self) -> bool {
+        self.table.is_some() || self.method == self.methods.first() || self.methods.is_empty()
+    }
+
+    /// Uma rota por método do `methods` (sem nenhum, ela mesma, que a conferência acusa).
+    pub fn each_method(self) -> Vec<Route> {
+        let list = self.methods.methods();
+        if list.len() <= 1 {
+            return vec![Route { method: list.first().copied().unwrap_or(self.method), ..self }];
+        }
+        list.into_iter().map(|method| Route { method, ..self.clone() }).collect()
+    }
+
     /// O que forma a chave do `lock_by`, conferido com os parâmetros da rota.
     pub fn lock_parts(&self, params: &[Param]) -> Result<Vec<LockPart>, String> {
         let mut out = Vec::new();
@@ -524,6 +826,30 @@ impl Route {
     }
 
     /// Os parâmetros conferidos; os do caminho que ninguém descreveu entram como texto.
+    /// As regras conferidas: cada nome é um parâmetro da rota, sem repetir, e há o que combinar.
+    pub fn checked_rules(&self, params: &[Param]) -> Result<Vec<Rule>, String> {
+        let mut out = Vec::new();
+        for r in &self.rules {
+            let kind = ApiRuleKind::from_name(r.kind.trim()).ok_or_else(|| format!("regra com tipo desconhecido '{}' (one_of, any_of, exclusive ou all_or_none)", r.kind))?;
+            let groups: Vec<Vec<String>> = r.params.split(';').map(str::trim).filter(|g| !g.is_empty()).map(|g| g.split('+').map(|n| n.trim().to_string()).collect()).collect();
+            let mut seen = HashSet::new();
+            for name in groups.iter().flatten() {
+                let Some(p) = params.iter().find(|p| p.name == *name) else { return Err(format!("regra {}: a rota não tem o parâmetro '{name}'", kind.name())) };
+                if p.place == ParamPlace::Path {
+                    return Err(format!("regra {}: {name} está no caminho e sempre vem", kind.name()));
+                }
+                if !seen.insert(name.clone()) {
+                    return Err(format!("regra {}: {name} aparece duas vezes", kind.name()));
+                }
+            }
+            if groups.len() < 2 {
+                return Err(format!("regra {}: diga ao menos dois parâmetros (ou grupos com +), separados por ;", kind.name()));
+            }
+            out.push(Rule { kind, groups, message: r.message.clone() });
+        }
+        Ok(out)
+    }
+
     pub fn checked_params(&self, full_path: &str) -> Result<Vec<Param>, String> {
         let in_path = path_params(full_path)?;
         let mut out: Vec<Param> = Vec::new();
@@ -535,14 +861,16 @@ impl Route {
                 out.push(Param::parse(&ApiParam { name: name.clone(), ..Default::default() }, &in_path)?);
             }
         }
-        let mut fields = HashSet::new();
+        let mut fields: HashMap<String, &str> = HashMap::new();
         for p in &out {
             let field = p.field();
             if !field.starts_with(|c: char| c.is_ascii_lowercase()) {
                 return Err(format!("{}: o nome do parâmetro precisa começar por letra", p.name));
             }
-            if !fields.insert(field) {
-                return Err(format!("parâmetro repetido: {}", p.name));
+            match fields.insert(field.clone(), &p.name) {
+                Some(other) if other.eq_ignore_ascii_case(&p.name) => return Err(format!("parâmetro repetido: {}", p.name)),
+                Some(other) => return Err(format!("{other} e {} viram o mesmo campo no código ({field}): mude um dos nomes", p.name)),
+                None => {}
             }
             if p.place == ParamPlace::Body && !self.method.has_body() {
                 return Err(format!("{}: {} não leva corpo", p.name, self.method.verb()));
@@ -562,6 +890,10 @@ pub struct Module {
     pub path: String,
     pub description: String,
     pub enabled: bool,
+    /// O caminho sem diferenciar maiúsculas (o de cima é o `case_insensitive_paths` do servidor).
+    pub case_insensitive_paths: ApiInherit,
+    /// Os nomes dos parâmetros sem diferenciar maiúsculas (o de cima é o do servidor).
+    pub case_insensitive_params: ApiInherit,
     pub routes: Vec<Route>,
 }
 
@@ -620,8 +952,17 @@ pub struct Problem {
 /// Confere os módulos: caminhos, parâmetros, handlers e rotas repetidas. As desligadas também
 /// são conferidas, menos na repetição.
 pub fn check(modules: &[Module]) -> Vec<Problem> {
+    let mut out = check_each(modules);
+    // A rota com vários métodos aparece uma vez por método: o mesmo problema, uma vez só.
+    let mut seen = HashSet::new();
+    out.retain(|p| seen.insert((p.form.clone(), p.component.clone(), p.message.clone())));
+    out
+}
+
+fn check_each(modules: &[Module]) -> Vec<Problem> {
     let mut out = Vec::new();
     let mut seen: HashMap<(ApiMethod, String), String> = HashMap::new();
+    let mut folded: HashMap<(ApiMethod, String), (String, bool, String)> = HashMap::new();
     let mut handlers: BTreeMap<(String, String), (ApiRouteKind, Vec<Param>)> = BTreeMap::new();
     // O que se pode limpar: uma rota desligada conta, para ligar e desligar não virar erro noutra.
     let cached: HashSet<String> = modules.iter().flat_map(|m| &m.routes).filter(|r| r.cache_time > 0).flat_map(|r| r.cache_names.split(';').map(|n| without_values(n.trim()))).collect();
@@ -633,6 +974,9 @@ pub fn check(modules: &[Module]) -> Vec<Problem> {
                 out.push(Problem { form: m.form.clone(), component: r.name.clone(), message, pending: true });
             }
             let mut problem = |message: String| out.push(Problem { form: m.form.clone(), component: r.name.clone(), message, pending: false });
+            if r.methods.is_empty() && r.table.is_none() {
+                problem("diga ao menos um método no methods (get, post, put, patch, delete ou any)".into());
+            }
             let full = m.full_path("", r);
             let params = match r.checked_params(&full) {
                 Ok(p) => p,
@@ -641,6 +985,9 @@ pub fn check(modules: &[Module]) -> Vec<Problem> {
                     continue;
                 }
             };
+            if let Err(e) = r.checked_rules(&params) {
+                problem(e);
+            }
             if !r.handler.trim().is_empty() && !is_identifier(&r.handler) {
                 problem(format!("nome de handler inválido: '{}'", r.handler));
             } else if !r.handler.trim().is_empty() && r.table.is_none() {
@@ -723,6 +1070,19 @@ pub fn check(modules: &[Module]) -> Vec<Problem> {
             // `/clientes/{id}` e `/clientes/{codigo}` são a mesma rota.
             let pattern = full.split('/').map(|p| if p.starts_with('{') { "{}" } else { p }).collect::<Vec<_>>().join("/");
             let place = format!("{}.{}", m.form, r.name);
+            // Sem diferenciar maiúsculas, `/Clientes` e `/clientes` também (só quando um dos dois
+            // compara assim: com os dois exatos, são duas rotas).
+            let lower = pattern.to_ascii_lowercase();
+            let folds = m.case_insensitive_paths == ApiInherit::Yes;
+            match folded.get(&(r.method, lower.clone())) {
+                Some((other, other_folds, other_pattern)) if (folds || *other_folds) && *other_pattern != pattern => {
+                    problem(format!("rota repetida sem diferenciar maiúsculas: {} {full} e {other} (pelo case_insensitive_paths)", r.method.verb()));
+                }
+                Some(_) => {}
+                None => {
+                    folded.insert((r.method, lower), (place.clone(), folds, pattern.clone()));
+                }
+            }
             if let Some(other) = seen.insert((r.method, pattern), place) {
                 problem(format!("rota repetida: {} {full} também está em {other}", r.method.verb()));
             }
@@ -760,6 +1120,12 @@ pub struct ServerInfo {
     pub cors_origins: String,
     /// Os proxies que dizem o endereço de quem chama, separados por `;`.
     pub trusted_proxies: String,
+    /// O caminho das rotas sem diferenciar maiúsculas (o módulo pode mudar).
+    pub case_insensitive_paths: bool,
+    /// Os nomes dos parâmetros da query e do formulário sem diferenciar maiúsculas.
+    pub case_insensitive_params: bool,
+    /// O `%2F` do caminho vale como barra para achar a rota.
+    pub decode_slashes: bool,
 }
 
 /// Uma rede: o endereço e quantos bits dele contam.
@@ -893,6 +1259,9 @@ pub fn server_in(layout: &Value) -> Option<ServerInfo> {
         stats_calls: node["stats_calls"].as_u64().and_then(|n| u32::try_from(n).ok()).unwrap_or(DEFAULT_STATS_CALLS),
         cors_origins: text(node, "cors_origins"),
         trusted_proxies: text(node, "trusted_proxies"),
+        case_insensitive_paths: node["case_insensitive_paths"].as_bool().unwrap_or(false),
+        case_insensitive_params: node["case_insensitive_params"].as_bool().unwrap_or(false),
+        decode_slashes: node["decode_slashes"].as_bool().unwrap_or(false),
     })
 }
 
@@ -1365,9 +1734,11 @@ pub fn modules_in(layout: &Value) -> Vec<Module> {
                 path: text(node, "path"),
                 description: text(node, "description"),
                 enabled: node["enabled"].as_bool().unwrap_or(true),
+                case_insensitive_paths: choice(node, "case_insensitive_paths"),
+                case_insensitive_params: choice(node, "case_insensitive_params"),
                 routes: children(node)
                     .flat_map(|c| match c["class"].as_str() {
-                        Some("ApiRoute") => vec![route_in(c)],
+                        Some("ApiRoute") => route_in(c).each_method(),
                         Some("ApiTable") => std::sync::Arc::new(crate::crud::table_in(c)).routes(),
                         _ => Vec::new(),
                     })
@@ -1380,6 +1751,38 @@ pub fn modules_in(layout: &Value) -> Vec<Module> {
     let root = layout.get("root").unwrap_or(layout);
     let mut out = Vec::new();
     walk(root, root["name"].as_str().unwrap_or_default(), &mut out);
+    out
+}
+
+/// Os módulos com o que eles tomam do servidor já decidido (`inherit` vira `yes` ou `no`).
+pub fn with_server(server: Option<&ServerInfo>, mut modules: Vec<Module>) -> Vec<Module> {
+    let (paths, params) = server.map_or((false, false), |s| (s.case_insensitive_paths, s.case_insensitive_params));
+    let fixed = |on: bool| if on { ApiInherit::Yes } else { ApiInherit::No };
+    for m in &mut modules {
+        m.case_insensitive_paths = fixed(m.case_insensitive_paths.resolve(paths));
+        m.case_insensitive_params = fixed(m.case_insensitive_params.resolve(params));
+    }
+    modules
+}
+
+/// O caminho de uma rota para comparar sem maiúsculas: a parte fixa em minúsculas, os
+/// `{parâmetros}` como estão.
+pub fn folded_path(path: &str) -> String {
+    path.split('/').map(|p| if p.starts_with('{') { p.to_string() } else { p.to_ascii_lowercase() }).collect::<Vec<_>>().join("/")
+}
+
+/// Os erros dos parâmetros das rotas de um form (`rotX: parâmetro com nome inválido...`): o que
+/// impede a rota de entrar no código gerado. O MCP recusa, na hora de mudar o form, o que traz um
+/// erro novo (antes ele só aparecia ao executar; relatado por um app, 18/12).
+pub fn param_problems(layout: &Value) -> Vec<String> {
+    let mut out = Vec::new();
+    for m in modules_in(layout) {
+        for r in m.routes.iter().filter(|r| r.table.is_none()) {
+            if let Err(e) = r.checked_params(&m.full_path("", r)) {
+                out.push(format!("{}.{}: {e}", m.form, r.name));
+            }
+        }
+    }
     out
 }
 
@@ -1416,10 +1819,16 @@ pub(crate) fn number(node: &Value, key: &str) -> u32 {
 }
 
 fn route_in(node: &Value) -> Route {
+    let methods = match &node["methods"] {
+        Value::Null => crate::ApiMethods::GET,
+        Value::Array(list) => crate::ApiMethods::from_names(list.iter().filter_map(Value::as_str)).unwrap_or(crate::ApiMethods::NONE),
+        other => crate::ApiMethods::parse(other.as_str().unwrap_or_default()).unwrap_or(crate::ApiMethods::NONE),
+    };
     Route {
         name: text(node, "name"),
         kind: choice(node, "kind"),
-        method: choice(node, "method"),
+        method: methods.first(),
+        methods,
         path: text(node, "path"),
         access: choice(node, "access"),
         permission: text(node, "permission"),
@@ -1428,6 +1837,10 @@ fn route_in(node: &Value) -> Route {
         // A lista vai no form como JSON ou como o texto dele.
         params: match &node["params"] {
             Value::String(s) => params_from_text(s),
+            other => serde_json::from_value(other.clone()).unwrap_or_default(),
+        },
+        rules: match &node["rules"] {
+            Value::String(s) => rules_from_text(s),
             other => serde_json::from_value(other.clone()).unwrap_or_default(),
         },
         stream_body: node["stream_body"].as_bool().unwrap_or(false),
@@ -1458,6 +1871,11 @@ fn route_in(node: &Value) -> Route {
 
 /// As respostas do texto de uma propriedade `replies`.
 pub fn replies_from_text(text: &str) -> Vec<ApiReply> {
+    serde_json::from_str(text).unwrap_or_default()
+}
+
+/// As regras do texto de uma propriedade `rules`.
+pub fn rules_from_text(text: &str) -> Vec<ApiRule> {
     serde_json::from_str(text).unwrap_or_default()
 }
 

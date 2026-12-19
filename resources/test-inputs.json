@@ -6,11 +6,13 @@
   "abas/bin:abas": "pure",
   "abas/lib": "pure",
   "anexos/attachments": {
-    "always": "liga o executável do exemplo e o chama pela rede"
+    "always": "liga o executável do exemplo e o chama pela rede",
+    "exclusive": "liga o executável e usa portas"
   },
   "anexos/bin:anexos": "pure",
   "anexos/client_app": {
-    "always": "liga o executável do exemplo e o chama pela rede"
+    "always": "liga o executável do exemplo e o chama pela rede",
+    "exclusive": "liga o executável e usa portas"
   },
   "anexos/lib": "pure",
   "anexos_app/bin:anexos_app": "pure",
@@ -18,28 +20,34 @@
   "aylis-3d/clip": "pure",
   "aylis-3d/fbx": "pure",
   "aylis-3d/gpu": {
-    "always": "GPU (wgpu)"
+    "always": "GPU (wgpu)",
+    "exclusive": "GPU"
   },
   "aylis-3d/lib": "pure",
   "aylis-3d/model": "pure",
   "aylis-3d/pbr": {
-    "always": "GPU (wgpu)"
+    "always": "GPU (wgpu)",
+    "exclusive": "GPU"
   },
   "aylis-3d/rays": {
-    "always": "GPU com traçado de raios (wgpu, DXC)"
+    "always": "GPU com traçado de raios (wgpu, DXC)",
+    "exclusive": "GPU"
   },
   "aylis-3d/touch": "pure",
   "aylis-accesskit-android/lib": "pure",
   "aylis-api/auth": "pure",
   "aylis-api/cache": "pure",
   "aylis-api/database": {
-    "always": "bancos de verdade pelas variáveis AYLIS_TEST_* (sem elas, pula)"
+    "always": "bancos de verdade pelas variáveis AYLIS_TEST_* (sem elas, pula)",
+    "exclusive": "bancos de teste compartilhados"
   },
   "aylis-api/files": "pure",
-  "aylis-api/lib": {
-    "always": "bancos de verdade pelas variáveis AYLIS_TEST_* (sem elas, pula)"
-  },
   "aylis-api/https": "pure",
+  "aylis-api/legacy": "pure",
+  "aylis-api/lib": {
+    "always": "bancos de verdade pelas variáveis AYLIS_TEST_* (sem elas, pula)",
+    "exclusive": "bancos de teste compartilhados"
+  },
   "aylis-api/limits": "pure",
   "aylis-api/live": "pure",
   "aylis-api/load": [
@@ -48,33 +56,53 @@
   "aylis-api/requests": "pure",
   "aylis-api/server": "pure",
   "aylis-api/tables": {
-    "always": "bancos de verdade pelas variáveis AYLIS_TEST_* (sem elas, só o SQLite)"
+    "always": "bancos de verdade pelas variáveis AYLIS_TEST_* (sem elas, só o SQLite)",
+    "exclusive": "bancos de teste compartilhados"
   },
   "aylis-api/tasks": "pure",
   "aylis-build/build": "pure",
   "aylis-build/icon_pack_headers": "pure",
   "aylis-build/lib": "pure",
   "aylis-capi/capi": "pure",
-  "aylis-capi/lib": "pure",
   "aylis-capi/post": {
-    "always": "janela de verdade e laço de eventos (harness = false)"
+    "always": "janela de verdade e laço de eventos (harness = false)",
+    "exclusive": "janela de verdade"
   },
-  "aylis-controls-base/lib": {
-    "always": "textmate.rs: uma tecla < 50 ms"
-  },
+  "aylis-controls-base/lib": "pure",
+  "aylis-controls-base/popover_follow": "pure",
+  "aylis-controls-base/reported_defects": "pure",
+  "aylis-controls-base/taskbar_icons": "pure",
+  "aylis-controls-charts/chart_paint": "pure",
+  "aylis-controls-charts/chart_sync": "pure",
   "aylis-controls-charts/huge_series": "pure",
   "aylis-controls-charts/lib": "pure",
+  "aylis-controls-charts/node_graph_grid": "pure",
+  "aylis-controls-charts/node_graph_registry": "pure",
   "aylis-controls-device/lib": "pure",
   "aylis-controls-editors/lib": "pure",
-  "aylis-controls-industrial/lib": "pure",
+  "aylis-controls-system/disk_space": {
+    "always": "o espaço livre de verdade do disco"
+  },
+  "aylis-controls-system/folder_watcher": {
+    "exclusive": "espera os avisos de pasta do sistema com prazo"
+  },
   "aylis-controls/analytics_performance": "pure",
   "aylis-controls/anchors": "pure",
   "aylis-controls/animated_text": "pure",
+  "aylis-controls/app_choices": "pure",
+  "aylis-controls/approved_features": "pure",
+  "aylis-controls/auto_select_return": "pure",
+  "aylis-controls/auto_select_touch": "pure",
   "aylis-controls/auto_size": "pure",
+  "aylis-controls/auto_width": "pure",
   "aylis-controls/automation": "pure",
+  "aylis-controls/background_service": "pure",
+  "aylis-controls/band_sizes": "pure",
+  "aylis-controls/base_controls_fixes": "pure",
   "aylis-controls/bi_trader": "pure",
   "aylis-controls/borders": "pure",
   "aylis-controls/button_choices": "pure",
+  "aylis-controls/caret_handle": "pure",
   "aylis-controls/catalogs": "pure",
   "aylis-controls/change_by_code": "pure",
   "aylis-controls/charts": "pure",
@@ -83,51 +111,86 @@
   "aylis-controls/code_editor": "pure",
   "aylis-controls/code_editor_extras": "pure",
   "aylis-controls/combo_drop_down": "pure",
+  "aylis-controls/command_palette": "pure",
+  "aylis-controls/containers_keyboard": "pure",
+  "aylis-controls/content_measures": "pure",
+  "aylis-controls/context_menu_key": "pure",
   "aylis-controls/controls": "pure",
+  "aylis-controls/conversation_and_pip": "pure",
   "aylis-controls/crop_box": "pure",
+  "aylis-controls/desktop": "pure",
   "aylis-controls/device": "pure",
+  "aylis-controls/device_services": "pure",
+  "aylis-controls/dialogs_and_notices": "pure",
   "aylis-controls/drag_drop": "pure",
+  "aylis-controls/editing_extras": "pure",
   "aylis-controls/editors": "pure",
   "aylis-controls/emoji": "pure",
+  "aylis-controls/emoji_picker_cost": "ignored",
+  "aylis-controls/emoji_picker_features": "pure",
+  "aylis-controls/focus_and_disabled": "pure",
+  "aylis-controls/focus_on_press": "pure",
   "aylis-controls/font_names": "pure",
   "aylis-controls/form_files_drop": "pure",
+  "aylis-controls/form_stack": "pure",
   "aylis-controls/form_window": "pure",
+  "aylis-controls/frame_requests": "pure",
+  "aylis-controls/get_mut_layers": "pure",
   "aylis-controls/giant_screen": [
     "medicoes/giant_screen.json"
   ],
+  "aylis-controls/global_hotkey": "pure",
   "aylis-controls/icon_stroke_width": "pure",
+  "aylis-controls/image_quality": "pure",
   "aylis-controls/image_sources": "pure",
   "aylis-controls/industrial": "pure",
+  "aylis-controls/industrial_controls": "pure",
   "aylis-controls/interceptor": "pure",
   "aylis-controls/keyboard": "pure",
+  "aylis-controls/keyboard_capture": "pure",
+  "aylis-controls/keyboard_only": "pure",
   "aylis-controls/label_lines": "pure",
   "aylis-controls/languages": "pure",
   "aylis-controls/large_ui": "pure",
-  "aylis-controls/lib": "pure",
   "aylis-controls/list_animations": "pure",
+  "aylis-controls/lists_and_dates": "pure",
   "aylis-controls/map_view": "pure",
   "aylis-controls/media_card_rename": "pure",
   "aylis-controls/media_controls_input": "pure",
+  "aylis-controls/memo_assist": "pure",
+  "aylis-controls/memo_hbar": "pure",
+  "aylis-controls/memo_long_line": "pure",
+  "aylis-controls/memo_methods": "pure",
   "aylis-controls/memo_scroll": "pure",
   "aylis-controls/menu_items": "pure",
+  "aylis-controls/menu_keyboard": "pure",
+  "aylis-controls/mobile_reports": "pure",
+  "aylis-controls/modal_in": "pure",
   "aylis-controls/modern": "pure",
   "aylis-controls/more_controls": "pure",
+  "aylis-controls/notices_and_navigation": "pure",
   "aylis-controls/orientation": "pure",
+  "aylis-controls/origin_scope": "pure",
   "aylis-controls/outside_the_form": "pure",
   "aylis-controls/overscroll_axes": "pure",
   "aylis-controls/paint": "pure",
+  "aylis-controls/paint_rate": "pure",
   "aylis-controls/palette": "pure",
   "aylis-controls/panel_click": "pure",
   "aylis-controls/panel_hover": "pure",
   "aylis-controls/partial_paint": [
     "resources/fonts/inter/Inter[opsz,wght].ttf"
   ],
+  "aylis-controls/path_lists": "pure",
   "aylis-controls/pending": "pure",
   "aylis-controls/plain_text": [
     "crates/aylis-controls/tests/visual"
   ],
+  "aylis-controls/pointer_outside": "pure",
+  "aylis-controls/popover_open": "pure",
   "aylis-controls/property_inspector": "pure",
   "aylis-controls/push": "pure",
+  "aylis-controls/quasar_controls": "pure",
   "aylis-controls/questions": "pure",
   "aylis-controls/radio": "pure",
   "aylis-controls/recording": "pure",
@@ -141,15 +204,22 @@
   "aylis-controls/rtl": "pure",
   "aylis-controls/scale": "pure",
   "aylis-controls/scroll_box": "pure",
+  "aylis-controls/scroll_fractional_scale": "pure",
   "aylis-controls/scroll_wheel": "pure",
   "aylis-controls/seekbar_labels": "pure",
   "aylis-controls/shapes": "pure",
   "aylis-controls/span_monitors": "pure",
+  "aylis-controls/style_padding": "pure",
   "aylis-controls/swipe": "pure",
   "aylis-controls/system_bars": "pure",
+  "aylis-controls/system_call": "pure",
+  "aylis-controls/system_events": "pure",
+  "aylis-controls/system_integration": "pure",
   "aylis-controls/tab_pages": "pure",
   "aylis-controls/tab_strip": "pure",
   "aylis-controls/tab_strip_drag": "pure",
+  "aylis-controls/tab_strip_list_menu": "pure",
+  "aylis-controls/tab_strip_options": "pure",
   "aylis-controls/tabernaculo": "pure",
   "aylis-controls/tabernaculo_controles": "pure",
   "aylis-controls/tabernaculo_followup": "pure",
@@ -158,8 +228,13 @@
   "aylis-controls/tabernaculo_rendering": [
     "crates/aylis-ide/resources/aylis-ide.ico"
   ],
+  "aylis-controls/tabs_and_navigation": "pure",
   "aylis-controls/text": "pure",
+  "aylis-controls/text_entry": "pure",
+  "aylis-controls/text_field_features": "pure",
+  "aylis-controls/text_grid": "ignored",
   "aylis-controls/text_menu": "pure",
+  "aylis-controls/text_menu_position": "pure",
   "aylis-controls/text_metrics": [
     "resources/fonts/inter/Inter[opsz,wght].ttf"
   ],
@@ -172,8 +247,12 @@
   "aylis-controls/tree_icons": "pure",
   "aylis-controls/typed_access": "pure",
   "aylis-controls/url_scheme": "pure",
+  "aylis-controls/value_editors_input": "pure",
   "aylis-controls/view_change": "pure",
   "aylis-controls/virtual_list": "pure",
+  "aylis-controls/virtual_list_chat": {
+    "exclusive": "compara tempos de pintura"
+  },
   "aylis-controls/virtual_list_selection": "pure",
   "aylis-controls/vuetify": "pure",
   "aylis-controls/window_settings": "pure",
@@ -185,6 +264,7 @@
   "aylis-core/contrast": "pure",
   "aylis-core/damage": "pure",
   "aylis-core/date_features": "pure",
+  "aylis-core/desktop": "pure",
   "aylis-core/exceptions": "pure",
   "aylis-core/forms": "pure",
   "aylis-core/fps": "pure",
@@ -198,57 +278,72 @@
   "aylis-core/instances": "pure",
   "aylis-core/keyboard": "pure",
   "aylis-core/layout": "pure",
-  "aylis-core/lib": {
-    "always": "timing.rs mede atraso de park_until (< 1 ms)"
-  },
+  "aylis-core/lib": "pure",
   "aylis-core/paint": "pure",
   "aylis-core/pinch": "pure",
+  "aylis-core/plural": "pure",
+  "aylis-core/prop_limits": "pure",
   "aylis-core/props": "pure",
+  "aylis-core/reported_defects": "pure",
   "aylis-core/second_window": "pure",
   "aylis-core/span": "pure",
   "aylis-core/tasks": "pure",
+  "aylis-core/theme_palette_defects": "pure",
   "aylis-core/theme_tokens": "pure",
   "aylis-core/timeout": "pure",
+  "aylis-core/timing": {
+    "exclusive": "mede o atraso do park_until (< 1 ms)"
+  },
   "aylis-core/tree": "pure",
   "aylis-core/typed_handlers": "pure",
   "aylis-core/values": "pure",
+  "aylis-core/variant_state_colors": "pure",
+  "aylis-d2d/blend_compositor": {
+    "exclusive": "GPU (Direct3D)"
+  },
+  "aylis-d2d/color_glyphs": "pure",
+  "aylis-d2d/compare_skia": "pure",
+  "aylis-d2d/deep_color": "pure",
+  "aylis-d2d/downscale": "pure",
+  "aylis-d2d/emoji_presentation": "pure",
   "aylis-d2d/frame_reuse": "pure",
   "aylis-d2d/images": "pure",
   "aylis-d2d/lib": "pure",
   "aylis-d2d/present": "pure",
+  "aylis-d2d/text_and_layers": "pure",
+  "aylis-d2d/text_antialias": "pure",
   "aylis-data/advanced": "pure",
   "aylis-data/batch": "pure",
   "aylis-data/data": "pure",
   "aylis-data/dates": "pure",
   "aylis-data/decimal": "pure",
+  "aylis-data/inferred_fields": "pure",
   "aylis-data/languages": "pure",
   "aylis-data/lib": "pure",
   "aylis-data/master_detail_delta": "pure",
   "aylis-data/pending": "pure",
   "aylis-data/questions": "pure",
   "aylis-db/databases": {
-    "always": "bancos de verdade pelas variáveis AYLIS_TEST_* (sem elas, pula)"
+    "always": "bancos de verdade pelas variáveis AYLIS_TEST_* (sem elas, pula)",
+    "exclusive": "bancos de teste compartilhados"
   },
   "aylis-db/lib": "pure",
   "aylis-db/sqlite": "pure",
   "aylis-dbcontrols/bindings": "pure",
   "aylis-dbcontrols/chart": "pure",
   "aylis-dbcontrols/dbcontrols": "pure",
-  "aylis-dbcontrols/grid": {
-    "always": "pintura com 100 mil registros < 200 ms"
-  },
+  "aylis-dbcontrols/grid": "pure",
   "aylis-dbcontrols/grid_extras": "pure",
   "aylis-dbcontrols/grid_pictures": "pure",
+  "aylis-dbcontrols/grid_requests": "pure",
   "aylis-dbcontrols/grid_wheel": "pure",
   "aylis-dbcontrols/huge_grid": "ignored",
   "aylis-dbcontrols/languages": "pure",
-  "aylis-dbcontrols/lib": "pure",
   "aylis-dbcontrols/more": "pure",
   "aylis-dbcontrols/report": "pure",
   "aylis-dbcontrols/server_query": "pure",
   "aylis-dbcontrols/virtual_list": "pure",
   "aylis-demos/demos": "pure",
-  "aylis-demos/lib": "pure",
   "aylis-demos/visible": "pure",
   "aylis-devlink/lib": "pure",
   "aylis-docview/lib": "pure",
@@ -269,31 +364,47 @@
     "crates/aylis-docview/tests/data"
   ],
   "aylis-host/api_clients": {
-    "always": "compila e roda o cliente gerado nas linguagens contra o servidor do examples/Anexos"
+    "always": "compila e roda o cliente gerado nas linguagens contra o servidor do examples/Anexos",
+    "exclusive": "compila nas linguagens (memória)"
   },
   "aylis-host/api_languages": {
-    "always": "cria, compila e serve uma API em cada linguagem (ferramentas das linguagens)"
+    "always": "cria, compila e serve uma API em cada linguagem (ferramentas das linguagens)",
+    "exclusive": "compila nas linguagens (memória)"
   },
   "aylis-host/bin:aylis-host": "pure",
   "aylis-host/bridge": {
-    "always": "bun e o cliente TypeScript (clients/typescript)"
+    "always": "bun e o cliente TypeScript (clients/typescript)",
+    "exclusive": "compila nas linguagens (memória)"
   },
+  "aylis-host/class_features": [
+    "crates/aylis-host/Cargo.toml",
+    "crates/aylis/Cargo.toml"
+  ],
   "aylis-host/debug_languages": "ignored",
   "aylis-host/kind_projects": {
-    "always": "cria e roda consoles e serviços em Python, TypeScript, C#, Java, Go, C++ e Pascal (ferramentas das linguagens)"
+    "always": "cria e roda consoles e serviços em Python, TypeScript, C#, Java, Go, C++ e Pascal (ferramentas das linguagens)",
+    "exclusive": "compila nas linguagens (memória)"
   },
   "aylis-host/language_projects": {
-    "always": "cria e roda projetos em TypeScript, C#, Java, Go, C++ e Pascal (ferramentas das linguagens)"
+    "always": "cria e roda projetos em TypeScript, C#, Java, Go, C++ e Pascal (ferramentas das linguagens)",
+    "exclusive": "compila nas linguagens (memória)"
   },
   "aylis-host/languages": {
-    "always": "compila e roda os clientes nas linguagens (node, javac, go, dotnet, g++, fpc, python...)"
+    "always": "compila e roda os clientes nas linguagens (node, javac, go, dotnet, g++, fpc, python...)",
+    "exclusive": "compila nas linguagens (memória)"
   },
   "aylis-host/python_backend": {
     "always": "python"
   },
+  "aylis-host/system_setup": {
+    "always": "a região do sistema e os avisos de pasta do sistema (o notify)"
+  },
   "aylis-host/websocket": "pure",
   "aylis-host/wss": "pure",
-  "aylis-ide-web/lib": "pure",
+  "aylis-icons/lib": [
+    "resources/icons",
+    "crates/aylis-icons/names"
+  ],
   "aylis-ide/agent_editing": [
     "resources/components.json",
     "resources/icons",
@@ -310,7 +421,9 @@
     "resources/lottie",
     "resources/fonts"
   ],
-  "aylis-ide/bin:aylis-ide": "pure",
+  "aylis-ide/backdrop": [
+    "examples/Calculadora"
+  ],
   "aylis-ide/bindings": "pure",
   "aylis-ide/code_menu": "pure",
   "aylis-ide/code_navigation": "pure",
@@ -351,6 +464,10 @@
     "resources/icons",
     "resources/lottie"
   ],
+  "aylis-ide/headless_port": {
+    "always": "abre a IDE de verdade e lê o mcp.json do usuário",
+    "exclusive": "abre a IDE e uma porta"
+  },
   "aylis-ide/hidden": "pure",
   "aylis-ide/ide": [
     "resources/components.json",
@@ -366,11 +483,13 @@
     "resources/icons",
     "resources/lottie"
   ],
+  "aylis-ide/linemarks": "pure",
   "aylis-ide/mcp": [
     "resources/components.json",
     "resources/icons",
     "resources/lottie"
   ],
+  "aylis-ide/mcp_api": "pure",
   "aylis-ide/mcp_choices": [
     "resources/components.json",
     "resources/icons",
@@ -405,9 +524,7 @@
   ],
   "aylis-ide/report": "pure",
   "aylis-ide/save_before_build": "pure",
-  "aylis-ide/scroll_gpu": {
-    "always": "GPU e janela (harness = false), mede tempos; lê examples/ProcessamentoAssincrono"
-  },
+  "aylis-ide/scroll_gpu": "ignored",
   "aylis-ide/scroll_profile": "ignored",
   "aylis-ide/tabernaculo": [
     "resources/components.json",
@@ -434,40 +551,86 @@
     "examples/IBGE",
     "examples/Player"
   ],
+  "aylis-json/hidden_anchors": "pure",
   "aylis-json/json": [
     "crates/aylis-platform-winit/examples/forms/registration.json"
   ],
   "aylis-json/lib": "pure",
+  "aylis-json/node_graph": "pure",
   "aylis-json/reload": "pure",
   "aylis-json/tab_order": "pure",
+  "aylis-json/theme_icon_and_scroll_bar": "pure",
+  "aylis-json/theme_names": "pure",
+  "aylis-json/theme_project_base": "pure",
   "aylis-json/views": "pure",
+  "aylis-markdown/code_blocks_and_spans": "pure",
+  "aylis-markdown/code_blocks_bench": "pure",
+  "aylis-markdown/disk_images": {
+    "exclusive": "espera o carregamento em segundo plano com prazo"
+  },
   "aylis-markdown/lib": "pure",
   "aylis-markdown/markdown": "pure",
+  "aylis-markdown/sizing_focus_cursor": "pure",
+  "aylis-markdown/streaming_text": "pure",
+  "aylis-media/audio_devices": {
+    "always": "aparelhos de áudio reais",
+    "exclusive": "áudio da máquina"
+  },
   "aylis-media/audio_outputs": {
-    "always": "saídas de áudio reais, loopback e mixer; mede tempo"
+    "always": "saídas de áudio reais, loopback e mixer; mede tempo",
+    "exclusive": "áudio da máquina e tempos"
+  },
+  "aylis-media/busy_windows": {
+    "always": "janelas de verdade e o decodificador do sistema",
+    "exclusive": "mede o ritmo das janelas"
   },
   "aylis-media/camera": {
-    "always": "câmera real"
+    "always": "câmera real",
+    "exclusive": "câmera"
+  },
+  "aylis-media/decoder_pool": {
+    "always": "decodificador de vídeo do sistema (Media Foundation)"
+  },
+  "aylis-media/grade": {
+    "always": "GPU e decodificador do sistema; lê crates/aylis-media/tests/data/sample.mp4",
+    "exclusive": "GPU"
   },
   "aylis-media/http": "pure",
   "aylis-media/lib": "pure",
   "aylis-media/media": {
-    "always": "Media Foundation e reprodução de áudio no VideoPlayer"
+    "always": "Media Foundation e reprodução de áudio no VideoPlayer",
+    "exclusive": "áudio da máquina"
+  },
+  "aylis-media/media_info": {
+    "always": "decodificador de vídeo do sistema (Media Foundation)"
   },
   "aylis-media/microphone": {
-    "always": "microfone real"
+    "always": "microfone real",
+    "exclusive": "microfone"
   },
   "aylis-media/players": {
-    "always": "saída de áudio real, Media Foundation e microfone; lê crates/aylis-media/tests/data/sample.mp4"
+    "always": "saída de áudio real, Media Foundation e microfone; lê crates/aylis-media/tests/data/sample.mp4",
+    "exclusive": "áudio e microfone"
+  },
+  "aylis-media/rate": {
+    "always": "reprodução com o decodificador do sistema",
+    "exclusive": "mede o ritmo da reprodução"
+  },
+  "aylis-media/recording": {
+    "always": "microfone e câmera reais",
+    "exclusive": "câmera e microfone"
   },
   "aylis-media/repaint": "pure",
   "aylis-media/session": "pure",
   "aylis-media/system": {
-    "always": "decodificador de vídeo do sistema (Media Foundation/GStreamer); lê crates/aylis-media/tests/data/sample.mp4"
+    "always": "decodificador de vídeo do sistema (Media Foundation/GStreamer); lê crates/aylis-media/tests/data/sample.mp4",
+    "exclusive": "decodificador do sistema"
   },
   "aylis-media/texture": {
-    "always": "GPU (Media Foundation + Direct3D) e limite de 5 s; lê crates/aylis-media/tests/data/sample.mp4"
+    "always": "GPU (Media Foundation + Direct3D) e limite de 5 s; lê crates/aylis-media/tests/data/sample.mp4",
+    "exclusive": "GPU"
   },
+  "aylis-media/video_mirror": "pure",
   "aylis-migrate/bin:aylis-migrate": [
     "examples/ProcessamentoAssincrono"
   ],
@@ -482,6 +645,7 @@
     "resources/lottie",
     "resources/fonts"
   ],
+  "aylis-project/blend_compositor": "pure",
   "aylis-project/check": [
     "resources/components.json",
     "resources/icons",
@@ -507,6 +671,11 @@
     "resources/lottie"
   ],
   "aylis-project/lib": [
+    "resources/components.json",
+    "resources/icons",
+    "resources/lottie"
+  ],
+  "aylis-project/method_features": [
     "resources/components.json",
     "resources/icons",
     "resources/lottie"
@@ -538,6 +707,7 @@
   ],
   "aylis-project/publish_options": "pure",
   "aylis-project/published_version": "pure",
+  "aylis-project/rename_project": "pure",
   "aylis-project/stroke_svg_import": [
     "resources/components.json",
     "resources/icons",
@@ -546,19 +716,35 @@
   "aylis-project/sync_hand_edits": {
     "always": "rustfmt"
   },
+  "aylis-project/system_roots": "pure",
+  "aylis-project/theme_inheritance": "pure",
+  "aylis-project/typed_icons": [
+    "resources/components.json",
+    "resources/icons",
+    "resources/lottie",
+    "crates/aylis-icons/names"
+  ],
   "aylis-project/version": "pure",
+  "aylis-providers/csv": "pure",
   "aylis-providers/documents": [
     "crates/aylis-docview/tests/data"
   ],
   "aylis-providers/events": "pure",
   "aylis-providers/lib": "pure",
+  "aylis-providers/net": "pure",
+  "aylis-providers/ocr": {
+    "always": "o OCR do sistema e as línguas instaladas"
+  },
+  "aylis-providers/ocr_macos": "pure",
   "aylis-providers/office": [
     "crates/aylis-docview/tests/data"
   ],
   "aylis-providers/ole": "pure",
   "aylis-providers/pdf": "pure",
   "aylis-providers/providers": "pure",
+  "aylis-providers/spell": "pure",
   "aylis-providers/update": "pure",
+  "aylis-providers/websocket": "pure",
   "aylis-providers/wmi": "pure",
   "aylis-remote/api_calls": "pure",
   "aylis-remote/catalog": [
@@ -566,41 +752,56 @@
     "crates/aylis/tests/catalog_enums.rs"
   ],
   "aylis-remote/change_events": "pure",
+  "aylis-remote/dialogs_protocol": "pure",
   "aylis-remote/flood": "pure",
+  "aylis-remote/hidden_by_default": "pure",
   "aylis-remote/lib": "pure",
   "aylis-remote/mcp": "pure",
   "aylis-remote/protocol": "pure",
   "aylis-remote/protocol_cost": "ignored",
+  "aylis-remote/remote_profile": "pure",
   "aylis-remote/script_profile": "pure",
   "aylis-remote/webview_info": "pure",
+  "aylis-skia/downscale": "pure",
   "aylis-skia/frame_reuse": "pure",
   "aylis-skia/images": "pure",
   "aylis-skia/lib": "pure",
+  "aylis-skia/text_and_layers": "pure",
+  "aylis-skia/text_antialias": "pure",
+  "aylis-skia/text_widths": "pure",
   "aylis-tools/apps": {
-    "always": "cargo build -p aylis-host; lê examples/ e examples/scripts"
+    "always": "cargo build -p aylis-host; lê examples/ e examples/scripts",
+    "exclusive": "compila nas linguagens (memória)"
   },
   "aylis-tools/bin:aylis-tool": "pure",
   "aylis-tools/build_index": {
-    "always": "compila um projeto com o cargo de verdade"
+    "always": "compila um projeto com o cargo de verdade",
+    "exclusive": "compila (memória)"
   },
   "aylis-tools/dap": {
     "always": "rustc, CodeLLDB, python e debugpy"
   },
-  "aylis-tools/environment": {
-    "always": "verificação de ambiente real (cargo, rustup, SDKs)"
-  },
+  "aylis-tools/environment": "pure",
   "aylis-tools/lib": {
-    "always": "PowerShell, node, rpm, registro do Windows, PATH, tempo de CPU; lint/translations/installer leem o repositório inteiro"
+    "always": "PowerShell, node, rpm, registro do Windows, PATH, tempo de CPU; lint/translations/installer leem o repositório inteiro",
+    "exclusive": "mede tempo de CPU"
   },
   "aylis-tools/lsp_servers": "ignored",
   "aylis-tools/prelude_names": {
-    "always": "compila um projeto com todas as classes (cargo check)"
+    "always": "compila um projeto com todas as classes (cargo check)",
+    "exclusive": "compila (memória)"
   },
   "aylis-tools/project_kinds": {
-    "always": "compila e executa um console, um serviço e uma biblioteca com o cargo de verdade"
+    "always": "compila e executa um console, um serviço e uma biblioteca com o cargo de verdade",
+    "exclusive": "compila (memória)"
+  },
+  "aylis-tools/static_crt": {
+    "always": "compila um projeto pequeno com o cargo de verdade",
+    "exclusive": "compila"
   },
   "aylis-tools/tools": {
-    "always": "PowerShell/sleep e verificação dos depuradores do sistema"
+    "always": "PowerShell/sleep e verificação dos depuradores do sistema",
+    "exclusive": "mede tempo"
   },
   "aylis-tools/wsl": "ignored",
   "aylis-vector/lib": "pure",
@@ -609,17 +810,23 @@
     "resources/lottie/noto"
   ],
   "aylis-vector/svg": "pure",
+  "aylis-vector/svg_effects": "pure",
+  "aylis-vector/svg_nesting": "pure",
   "aylis-web/browser:http_download": "pure",
-  "aylis-web/http_download": "pure",
   "aylis-web/browser:web_canvas": "pure",
-  "aylis-web/lib": "pure",
+  "aylis-web/http_download": "pure",
+  "aylis-web/web_canvas": "pure",
   "aylis-webview/environment": "pure",
   "aylis-webview/lib": "pure",
   "aylis-webview/native_slot": "pure",
+  "aylis/application_hook": "pure",
   "aylis/blend": "pure",
   "aylis/catalog_enums": "pure",
   "aylis/classes": "pure",
+  "aylis/color_edit": "pure",
   "aylis/colors_and_fonts": "pure",
+  "aylis/combo_search": "pure",
+  "aylis/focus_every_class": "pure",
   "aylis/headless": "pure",
   "aylis/lib": "pure",
   "aylis/manual": "pure",
@@ -627,10 +834,15 @@
     "always": "percorre o repositório inteiro (rápido de rodar)"
   },
   "aylis/password_never_leaves": "pure",
+  "aylis/popups": "pure",
+  "aylis/prop_limits": {
+    "exclusive": "mede tempo (< 500 ms)"
+  },
   "aylis/readmes": {
     "always": "lê o Cargo.toml e o README de cada crate (rápido de rodar)"
   },
   "aylis/samples": "pure",
+  "aylis/system_components": "pure",
   "calculadora/bin:calculadora": "pure",
   "calculadora/lib": "pure",
   "calculadora/motor": "pure",
@@ -660,6 +872,9 @@
   "landing/pagina": [
     "examples/Landing"
   ],
+  "marca_dagua/bin:marca_dagua": "pure",
+  "marca_dagua/lib": "pure",
+  "marca_dagua/marca": "pure",
   "medidor-aylis/lib": "pure",
   "ola_nome/bin:ola_nome": "pure",
   "ola_nome/lib": "pure",
@@ -671,7 +886,8 @@
   "player/bin:player": "pure",
   "player/lib": "pure",
   "player/seek_bar": {
-    "always": "toca um WAV no VideoPlayer (saída de áudio)"
+    "always": "toca um WAV no VideoPlayer (saída de áudio)",
+    "exclusive": "áudio da máquina"
   },
   "relatorios/bin:relatorios": "pure",
   "relatorios/lib": "pure",

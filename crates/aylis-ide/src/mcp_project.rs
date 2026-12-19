@@ -384,15 +384,26 @@ fn check(state: &Shared, args: &Value) -> Result<Value, String> {
         "" => state.borrow().run_target == aylis_tools::Target::Web,
         t => t.eq_ignore_ascii_case("web"),
     };
+    let list = issues_of(&project, web);
+    let errors = list.iter().filter(|i| i["level"] == "error").count();
+    Ok(json!({ "project": project.name, "errors": errors, "warnings": list.len() - errors, "issues": list }))
+}
+
+/// A conferência do projeto para o alvo escolhido, como o `check` a devolve (o `generate_code`
+/// junta à resposta).
+pub fn check_issues(state: &Shared) -> Result<Vec<Value>, String> {
+    let project = project_of(state)?;
+    let web = state.borrow().run_target == aylis_tools::Target::Web;
+    Ok(issues_of(&project, web))
+}
+
+fn issues_of(project: &aylis_project::Project, web: bool) -> Vec<Value> {
     let mut ui = crate::document::new_document_ui(false);
     ui.set_design_mode(false);
-    let issues = aylis_project::check::project(&project, Some(&mut ui), web);
-    let errors = issues.iter().filter(|i| i.error).count();
-    let list: Vec<Value> = issues
+    aylis_project::check::project(project, Some(&mut ui), web)
         .iter()
         .map(|i| json!({ "level": if i.error { "error" } else { "warning" }, "form": i.form, "component": i.component, "message": i.message }))
-        .collect();
-    Ok(json!({ "project": project.name, "errors": errors, "warnings": issues.len() - errors, "issues": list }))
+        .collect()
 }
 
 // ---------------------------------------------------------------------------

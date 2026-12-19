@@ -764,6 +764,32 @@ func enumNamesIconPosition(vs []IconPosition) []string {
 	return out
 }
 
+// ImageQuality são os valores de um enum do acesso tipado.
+type ImageQuality string
+
+const (
+	ImageQualityAuto ImageQuality = "auto"
+	ImageQualityFast ImageQuality = "fast"
+)
+
+func enumListImageQuality(v any) []ImageQuality {
+	var out []ImageQuality
+	if l, ok := v.([]any); ok {
+		for _, x := range l {
+			out = append(out, ImageQuality(asText(x)))
+		}
+	}
+	return out
+}
+
+func enumNamesImageQuality(vs []ImageQuality) []string {
+	out := make([]string, len(vs))
+	for i, v := range vs {
+		out[i] = string(v)
+	}
+	return out
+}
+
 // KeepAwake são os valores de um enum do acesso tipado.
 type KeepAwake string
 
@@ -2507,6 +2533,9 @@ func (c aylisForm) SetTransition(v Transition) { c.Set("transition", string(v)) 
 
 func (c aylisForm) LayerCache() LayerCaching { return LayerCaching(asText(c.Get("layer_cache"))) }
 func (c aylisForm) SetLayerCache(v LayerCaching) { c.Set("layer_cache", string(v)) }
+
+func (c aylisForm) ImageQuality() ImageQuality { return ImageQuality(asText(c.Get("image_quality"))) }
+func (c aylisForm) SetImageQuality(v ImageQuality) { c.Set("image_quality", string(v)) }
 
 func (c aylisForm) FrameReuseKb() int64 { return int64(asNumber(c.Get("frame_reuse_kb"))) }
 func (c aylisForm) SetFrameReuseKb(v int64) { c.Set("frame_reuse_kb", v) }

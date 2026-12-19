@@ -14,8 +14,8 @@ static EVENTS: Mutex<Vec<(u64, TrayEventKind, f64, f64)>> = Mutex::new(Vec::new(
 struct Hosted {
     icon: TrayIcon,
     /// O que está na tela: (quadro, indicador, cor, primeiros bytes do quadro, tamanho em
-    /// pixels) e a dica.
-    shown: (usize, String, aylis_core::Color, usize, u32),
+    /// pixels, canto e tamanho do selo em milésimos) e a dica.
+    shown: (usize, String, aylis_core::Color, usize, u32, aylis_core::tray::BadgePosition, u32),
     tooltip: String,
     visible: bool,
     /// O GUID e o `uID` com que o ícone foi registrado: mudou, o ícone é refeito (o Windows
@@ -26,6 +26,9 @@ struct Hosted {
 #[derive(Default)]
 pub(crate) struct Trays {
     hosted: HashMap<ComponentId, Hosted>,
+    /// O `serial` do último balão clássico mostrado de cada componente: o ícone refeito (outro
+    /// GUID) não mostra de novo o balão antigo.
+    balloons: HashMap<ComponentId, u32>,
     handler: bool,
 }
 
@@ -61,7 +64,7 @@ fn make_icon(spec: &TraySpec, frame: usize, scale: f32) -> Option<tray_icon::Ico
     let (px, w, h) = spec.icons.get(frame).and_then(decode).unwrap_or_else(default_icon);
     // O quadrado do meio, como o ícone da janela e o `.ico`.
     let (mut px, side) = crate::window_icon::square(&px, w, h);
-    crate::badge::draw(&mut px, side, side, &spec.badge, spec.badge_color, 0.6);
+    aylis_core::tray::draw_badge(&mut px, side, side, &spec.badge, spec.badge_color, spec.badge_size, spec.badge_position);
     tray_icon::Icon::from_rgba(px, side, side).ok()
 }
 
@@ -107,7 +110,16 @@ impl Trays {
                 let at = ((now / interval).floor() + 1.0) * interval;
                 next = Some(next.map_or(at, |n: f64| n.min(at)));
             }
-            let key = (frame, spec.badge.clone(), spec.badge_color, spec.icons.get(frame).map_or(0, |b| b.len()), tray_pixels(scale));
+            let key = (
+                frame,
+                spec.badge.clone(),
+                spec.badge_color,
+                spec.icons.get(frame).map_or(0, |b| b.len()),
+                tray_pixels(scale),
+                spec.badge_position,
+                (spec.badge_size * 1000.0) as u32,
+            );
+            let balloon = spec.balloon.as_ref().map_or(0, |b| b.serial);
             if self.hosted.get(id).is_some_and(|h| h.identity != (spec.guid, spec.uid)) {
                 // Sai antes de registrar o novo: o mesmo GUID não pode estar em dois ícones.
                 self.hosted.remove(id);
@@ -126,6 +138,7 @@ impl Trays {
                         let _ = h.icon.set_visible(spec.visible);
                         h.visible = spec.visible;
                     }
+
                 }
                 None => {
                     let mut builder = TrayIconBuilder::new().with_id(id.to_u64().to_string());
@@ -146,14 +159,25 @@ impl Trays {
                     match builder.build() {
                         Ok(icon) => {
                             let _ = icon.set_visible(spec.visible);
-                            self.hosted.insert(*id, Hosted { icon, shown: key, tooltip: spec.tooltip.clone(), visible: spec.visible, identity: (spec.guid, spec.uid) });
+                            self.hosted.insert(
+                                *id,
+                                Hosted { icon, shown: key, tooltip: spec.tooltip.clone(), visible: spec.visible, identity: (spec.guid, spec.uid) },
+                            );
                         }
                         Err(e) => aylis_core::stderr_line!("aylis: TrayIcon: {e}"),
                     }
                 }
             }
+            // O balão pedido (também antes de o ícone existir) aparece uma vez.
+            if let (Some(b), Some(h)) = (&spec.balloon, self.hosted.get(id)) {
+                if self.balloons.get(id) != Some(&balloon) {
+                    self.balloons.insert(*id, balloon);
+                    show_balloon(&h.icon, &b.title, &b.text);
+                }
+            }
         }
         self.hosted.retain(|id, _| specs.iter().any(|(s, _)| s == id));
+        self.balloons.retain(|id, _| self.hosted.contains_key(id));
         let events = EVENTS.lock().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default();
         for (id, kind, x, y) in events {
             let id = ComponentId::from_u64(id);
@@ -161,4 +185,15 @@ impl Trays {
         }
         next
     }
+}
+
+/// O balão clássico (`NIF_INFO`) colado ao ícone. Só no Windows: nas outras, o `TrayIcon` nem
+/// pede (cai no aviso do sistema).
+fn show_balloon(icon: &TrayIcon, title: &str, text: &str) {
+    #[cfg(windows)]
+    if let Err(e) = icon.show_balloon(title, text) {
+        aylis_core::stderr_line!("aylis: TrayIcon: balão: {e}");
+    }
+    #[cfg(not(windows))]
+    let _ = (icon, title, text);
 }

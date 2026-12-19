@@ -123,6 +123,36 @@ impl LinkService for FakeLinks {
     fn request(&mut self, action: &str, data: &str, done: Box<dyn FnOnce(Result<String, String>) + Send>) {
         done(Ok(format!("{action}:{data}")));
     }
+
+    fn move_to_trash(&mut self, paths: &[String]) -> Result<(), String> {
+        for path in paths {
+            if path.contains("preso") {
+                return Err(format!("não foi para a Lixeira: {path}"));
+            }
+            self.0.lock().unwrap().push(format!("trash {path}"));
+        }
+        Ok(())
+    }
+}
+
+/// A Lixeira pelo nome: os caminhos pela lista (`;`) ou em JSON (o caminho que tem `;`), na hora;
+/// o erro diz qual falhou e para nele.
+#[test]
+fn app_link_moves_files_to_the_trash() {
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    let form = ui.add_root(Form::new("t", 100.0, 100.0));
+    let link = ui.create("AppLink", Some(form)).unwrap();
+    assert!(ui.invoke(link, "move_to_trash", &[PropValue::from("a.txt")]).unwrap_err().contains("Lixeira"), "sem serviço");
+    let calls = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    ui.services_mut().links = Some(Box::new(FakeLinks(calls.clone())));
+    ui.invoke(link, "move_to_trash", &[PropValue::from("a.txt;pasta/b.txt")]).unwrap();
+    ui.invoke(link, "move_to_trash", &[PropValue::from(r#"["c;d.txt"]"#)]).unwrap();
+    let error = ui.invoke(link, "move_to_trash", &[PropValue::from("e.txt;preso.txt;f.txt")]).unwrap_err();
+    assert!(error.contains("preso.txt"), "{error}");
+    assert_eq!(*calls.lock().unwrap(), ["trash a.txt", "trash pasta/b.txt", "trash c;d.txt", "trash e.txt"]);
+    // Lista vazia: nada a fazer.
+    ui.invoke(link, "move_to_trash", &[PropValue::from("")]).unwrap();
 }
 
 #[test]
@@ -357,13 +387,11 @@ fn screen_answers_the_monitors_through_invoke() {
     let main = Monitor { name: "XB273K V5".into(), device: "DISPLAY1".into(), primary: true, width: 3840, height: 2160, scale: 1.5, refresh_hz: 160.0, ..Default::default() };
     let side = Monitor { name: "PHL 288P6L".into(), device: "DISPLAY2".into(), x: -3840, width: 3840, height: 2160, scale: 1.5, refresh_hz: 60.0, ..Default::default() };
     ui.set_monitors(vec![main.clone()]);
-    ui.set_time(1.5);
-    ui.run_timers();
+    ui.process_posted();
     assert!(changes.borrow().is_empty(), "a primeira leitura não é mudança");
     ui.set_monitors(vec![main, side]);
     ui.set_form_monitor(form, Some(1));
-    ui.set_time(3.0);
-    ui.run_timers();
+    ui.process_posted();
     assert_eq!(changes.borrow().len(), 1, "um monitor ligado");
     assert_eq!(ui.invoke(screen, "count", &[]).unwrap(), PropValue::Int(2));
     assert_eq!(ui.invoke(screen, "primary", &[]).unwrap(), PropValue::Int(0));

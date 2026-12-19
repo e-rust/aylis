@@ -30,7 +30,7 @@ fn measures(ui: &Ui) -> Vec<(SizeF, SizeF)> {
 #[test]
 fn layout_and_core_measure_with_the_engine_whatever_the_renderer() {
     if !register_font() {
-        return eprintln!("sem resources/fonts (rode aylis-tool resources): teste pulado");
+        return eprintln!("[aylis-skip] sem resources/fonts (rode aylis-tool resources): teste pulado");
     }
     let mut ui = Ui::new();
     ui.services_mut().text = Some(Box::new(aylis_skia::SkiaRenderer::new().text_service()));
@@ -73,7 +73,7 @@ fn screen(mode: TextMode) -> (Ui, ComponentId) {
 #[test]
 fn core_draws_the_same_letters_on_skia_and_direct2d() {
     if !register_font() {
-        return eprintln!("sem resources/fonts: teste pulado");
+        return eprintln!("[aylis-skip] sem resources/fonts: teste pulado");
     }
     let (w, h) = (640u32, 360u32);
     let rgb = |rgba: &[u8]| -> Vec<[u8; 3]> { rgba.chunks_exact(4).map(|p| [p[0], p[1], p[2]]).collect() };
@@ -111,6 +111,7 @@ fn layout_and_core_paint_without_a_platform_text_service() {
 
 /// Grava as imagens dos três modos para conferir a olho (`AYLIS_TEXT_MODES=pasta`).
 #[test]
+#[ignore = "só grava as imagens para conferir a olho: AYLIS_TEXT_MODES=pasta e --ignored"]
 fn save_the_modes_for_a_look() {
     let Some(dir) = std::env::var_os("AYLIS_TEXT_MODES") else { return };
     if !register_font() {

@@ -54,8 +54,8 @@ fn copy(bank: Bank, server: Value, database: Value, route: Value, work: &Work) -
         database,
     );
     let body = json!([{ "name": "nome", "place": "body" }]);
-    let order = merge(json!({ "class": "ApiRoute", "name": "rotPedido", "method": "post", "path": "/pedidos/{pedido}", "handler": "pedido" }), route);
-    let easy = |name: &str, method: &str, access: &str| json!({ "class": "ApiRoute", "name": format!("rot_{name}"), "method": method, "path": format!("/{name}"), "handler": name, "access": access, "params": if method == "post" { body.clone() } else { json!([]) } });
+    let order = merge(json!({ "class": "ApiRoute", "name": "rotPedido", "methods": "post", "path": "/pedidos/{pedido}", "handler": "pedido" }), route);
+    let easy = |name: &str, method: &str, access: &str| json!({ "class": "ApiRoute", "name": format!("rot_{name}"), "methods": method, "path": format!("/{name}"), "handler": name, "access": access, "params": if method == "post" { body.clone() } else { json!([]) } });
     let routes = json!([order, easy("gravar", "post", "authenticated"), easy("trocar", "post", "authenticated"), easy("quem", "get", "public"), easy("lento", "get", "public"), easy("entrar", "post", "public"), easy("renovar", "post", "public"), easy("sair", "post", "authenticated"), easy("comandos", "get", "public"), easy("errado", "get", "public"), easy("avisar", "post", "public"),
         { "class": "ApiRoute", "name": "rotAvisos", "kind": "events", "path": "/avisos", "handler": "avisos" }]);
     let layout = json!({ "aylis": 1, "root": { "class": "DataModule", "name": "dm", "children": [

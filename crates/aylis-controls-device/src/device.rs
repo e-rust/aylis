@@ -403,6 +403,19 @@ impl AppLink {
         }
     }
 
+    /// Manda os arquivos e pastas para a Lixeira do sistema (o usuário pode restaurar). Para no
+    /// primeiro que falha, com o caminho no erro (os anteriores já foram). Windows, macOS e Linux
+    /// com a feature `trash` do `aylis`; no celular e no navegador, o erro.
+    pub fn move_to_trash(ui: &mut Ui, paths: &[String]) -> Result<(), String> {
+        if paths.is_empty() {
+            return Ok(());
+        }
+        match ui.services_mut().links.as_mut() {
+            Some(service) => service.move_to_trash(paths),
+            None => Err(aylis_core::messages::t("a Lixeira não existe aqui")),
+        }
+    }
+
     /// Compartilha `text` e os arquivos `files` pela folha do sistema.
     pub fn share(ui: &mut Ui, text: &str, files: &[String]) -> Result<(), String> {
         match ui.services_mut().links.as_mut() {
@@ -457,11 +470,18 @@ impl Component for AppLink {
             MethodInfo::new("open_app", &[PropKind::String], Some(PropKind::Bool)).params(&["uri"]),
             MethodInfo::new("share", &[PropKind::String, PropKind::String], Some(PropKind::Bool)).params(&["text", "files"]),
             MethodInfo::new("request", &[PropKind::String, PropKind::String], Some(PropKind::Bool)).params(&["action", "data"]),
+            MethodInfo::new("move_to_trash", &[PropKind::List], None).params(&["paths"]),
         ];
         METHODS
     }
 
     fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[PropValue]) -> Result<PropValue, String> {
+        // A Lixeira responde na hora: o erro diz qual caminho falhou.
+        if method == "move_to_trash" {
+            let paths = path_list(args.first());
+            AppLink::move_to_trash(ctx.ui, &paths)?;
+            return Ok(PropValue::Null);
+        }
         let text = |i: usize| args.get(i).and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
         // Os serviços são do Ui: o pedido sai logo depois deste evento, pela fila; um erro
         // chega no `on_error`.
@@ -506,5 +526,15 @@ impl aylis_core::Timed for AppLink {
         aylis_core::platform::on_incoming(move || poster.post(move |ui| deliver_incoming(ui, id)));
         // O que chegou antes (o link que abriu o app), depois deste evento.
         ctx.ui.poster().post(move |ui| deliver_incoming(ui, id));
+    }
+}
+
+/// Os caminhos de um argumento: a lista com `;` entre eles (o `PropKind::List`) ou um JSON
+/// `["a", "b"]` (o caminho que tem `;`).
+fn path_list(value: Option<&PropValue>) -> Vec<String> {
+    match value {
+        Some(PropValue::String(text)) if text.trim_start().starts_with('[') => serde_json::from_str::<Vec<String>>(text).unwrap_or_default(),
+        Some(PropValue::String(text)) => text.split(';').map(str::trim).filter(|p| !p.is_empty()).map(str::to_string).collect(),
+        _ => Vec::new(),
     }
 }

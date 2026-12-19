@@ -17,6 +17,8 @@ Um cliente HTTP (componente não visual). `base_url` é o começo dos endereços
 | `max_redirects` | Máximo de redirecionamentos | inteiro | Quantos redirecionamentos seguir (0: nenhum). |
 | `allow_http` | Aceitar HTTP sem TLS | lógico | Aceita `http://` sem TLS para fora deste computador. |
 | `cancel_on_close` | Cancelar ao fechar o form | lógico | Ao fechar o form, esquece os pedidos que esperam resposta (nem o `on_response` nem o `on_error` chegam). Desligado, eles chegam com o form fechado. Não vale para o `fetch`. |
+| `proxy` | Proxy | um de: `system`, `none`, `custom` | Por onde os pedidos saem (o proxy do sistema, direto ou o do `proxy_url`). |
+| `proxy_url` | Endereço do proxy | texto | O endereço do proxy do `proxy: custom` (`http://10.0.0.1:3128`; com `usuário:senha@` se ele pedir). |
 | `provider` | Provedor | componente | O provedor (vazio: o do Aylis). |
 
 ## Eventos
@@ -25,6 +27,7 @@ Um cliente HTTP (componente não visual). `base_url` é o começo dos endereços
 |---|---|---|---|
 | `on_response` | — | — |  |
 | `on_error` | — | — |  |
+| `on_progress` | — | — |  |
 
 ## Em código
 

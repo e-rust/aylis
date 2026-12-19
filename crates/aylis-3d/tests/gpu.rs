@@ -3,6 +3,10 @@
 use glam::{Mat4, Vec3};
 use aylis_3d::{Engine, Frame, Model, Output, sample};
 
+/// A placa escolhida é do processo: o teste que a troca passa sozinho, e os que abrem um motor
+/// esperam (senão abririam a placa que ele escolheu no meio).
+static CHOICE: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
 fn frame(model: &Model, w: u32, h: u32, background: [f32; 4]) -> Frame {
     let (lo, hi) = model.bounds;
     let center = (lo + hi) / 2.0;
@@ -40,8 +44,9 @@ fn pixels(engine: &mut Engine, model: &Model, clip_time: Option<f32>, background
 
 #[test]
 fn draws_the_model_with_transparent_background() {
+    let _choice = CHOICE.read().unwrap_or_else(|e| e.into_inner());
     let Ok(mut engine) = Engine::new(None) else {
-        eprintln!("sem GPU: teste pulado");
+        eprintln!("[aylis-skip] sem GPU: teste pulado");
         return;
     };
     let model = Model::from_glb(&sample::tube_glb()).unwrap();
@@ -64,8 +69,9 @@ fn draws_the_model_with_transparent_background() {
 /// do tubo acende (e fica transparente sem o brilho, ou com um material que não emite).
 #[test]
 fn glow_spreads_emitted_light_around_the_model() {
+    let _choice = CHOICE.read().unwrap_or_else(|e| e.into_inner());
     let Ok(mut engine) = Engine::new(None) else {
-        eprintln!("sem GPU: teste pulado");
+        eprintln!("[aylis-skip] sem GPU: teste pulado");
         return;
     };
     let mut model = Model::from_glb(&sample::tube_glb()).unwrap();
@@ -117,7 +123,8 @@ fn glow_spreads_emitted_light_around_the_model() {
 
 #[test]
 fn animation_changes_the_image() {
-    let Ok(mut engine) = Engine::new(None) else { return };
+    let _choice = CHOICE.read().unwrap_or_else(|e| e.into_inner());
+    let Ok(mut engine) = Engine::new(None) else { return eprintln!("[aylis-skip] sem GPU: teste pulado") };
     let model = Model::from_glb(&sample::tube_glb()).unwrap();
     let (_, _, a) = pixels(&mut engine, &model, Some(0.0), [1.0, 1.0, 1.0, 1.0]);
     let (_, _, b) = pixels(&mut engine, &model, Some(0.5), [1.0, 1.0, 1.0, 1.0]);
@@ -128,8 +135,9 @@ fn animation_changes_the_image() {
 #[cfg(windows)]
 #[test]
 fn shares_the_frame_without_copy_on_direct3d12() {
+    let _choice = CHOICE.read().unwrap_or_else(|e| e.into_inner());
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends: wgpu::Backends::DX12, ..wgpu::InstanceDescriptor::new_without_display_handle() });
-    let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else { return };
+    let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else { return eprintln!("[aylis-skip] sem GPU: teste pulado") };
     let mut engine = Engine::with_adapter(adapter).unwrap();
     assert!(engine.can_share(), "Direct3D 12: textura e cercas compartilhadas");
     let model = Model::from_glb(&sample::tube_glb()).unwrap();
@@ -161,8 +169,9 @@ fn shares_the_frame_without_copy_on_direct3d12() {
 #[cfg(windows)]
 #[test]
 fn never_waits_on_the_gpu_while_a_texture_is_free() {
+    let _choice = CHOICE.read().unwrap_or_else(|e| e.into_inner());
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends: wgpu::Backends::DX12, ..wgpu::InstanceDescriptor::new_without_display_handle() });
-    let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else { return };
+    let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else { return eprintln!("[aylis-skip] sem GPU: teste pulado") };
     let mut engine = Engine::with_adapter(adapter).unwrap();
     let model = Model::from_glb(&sample::tube_glb()).unwrap();
     let mut gpu = engine.upload(&model);
@@ -188,6 +197,15 @@ fn never_waits_on_the_gpu_while_a_texture_is_free() {
 
 #[test]
 fn the_engine_opens_the_gpu_chosen_by_name() {
+    let _choice = CHOICE.write().unwrap_or_else(|e| e.into_inner());
+    // A escolha automática de volta no fim, mesmo se o teste falhar.
+    struct Auto;
+    impl Drop for Auto {
+        fn drop(&mut self) {
+            aylis_core::gpu::set_choice(aylis_core::gpu::GpuChoice::Auto);
+        }
+    }
+    let _auto = Auto;
     let adapters = aylis_3d::adapters();
     eprintln!("placas: {adapters:?}");
     for name in &adapters {
@@ -197,5 +215,4 @@ fn the_engine_opens_the_gpu_chosen_by_name() {
             Err(e) => eprintln!("{name}: {e}"),
         }
     }
-    aylis_core::gpu::set_choice(aylis_core::gpu::GpuChoice::Auto);
 }

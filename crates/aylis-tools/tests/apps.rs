@@ -56,9 +56,7 @@ fn every_app_has_all_languages_and_nothing_to_port() {
 #[ignore]
 fn the_same_script_gives_the_same_state_in_every_language() {
     // O aylis-host do teste tem de ser o desta versão do código.
-    let status = build_host();
-    assert!(status.success(), "não compilou o aylis-host");
-    let host = target_dir().join("debug").join(aylis_tools::env::exe("aylis-host"));
+    let host = host();
     let output = std::env::temp_dir().join(format!("aylis_apps_{}", std::process::id()));
     std::fs::create_dir_all(&output).unwrap();
     let mut failures = Vec::new();
@@ -68,7 +66,7 @@ fn the_same_script_gives_the_same_state_in_every_language() {
         for language in Language::ALL {
             let project = project(app).with_language(language);
             if language != Language::Rust && language != Language::Python && aylis_tools::hostlang::find(language).is_err() {
-                eprintln!("{app} em {}: sem as ferramentas da linguagem, pulado", language.name());
+                eprintln!("[aylis-skip] {app} em {}: sem as ferramentas da linguagem, pulado", language.name());
                 continue;
             }
             let file = output.join(format!("{app}-{}.json", language.folder()));
@@ -96,11 +94,9 @@ fn the_same_script_gives_the_same_state_in_every_language() {
 #[test]
 fn processamento_assincrono_runs_the_work_in_a_thread() {
     if aylis_tools::hostlang::find(Language::Pascal).is_err() {
-        return eprintln!("ProcessamentoAssincrono: sem o Free Pascal, pulado");
+        return eprintln!("[aylis-skip] ProcessamentoAssincrono: sem o Free Pascal, pulado");
     }
-    let status = build_host();
-    assert!(status.success(), "não compilou o aylis-host");
-    let host = target_dir().join("debug").join(aylis_tools::env::exe("aylis-host"));
+    let host = host();
     let output = std::env::temp_dir().join(format!("aylis_processamento_{}", std::process::id()));
     std::fs::create_dir_all(&output).unwrap();
     let project = project("ProcessamentoAssincrono");
@@ -135,9 +131,7 @@ fn remove_saved() -> std::io::Result<()> {
 #[test]
 #[ignore]
 fn the_profile_measures_the_handlers_in_every_language() {
-    let status = build_host();
-    assert!(status.success(), "não compilou o aylis-host");
-    let host = target_dir().join("debug").join(aylis_tools::env::exe("aylis-host"));
+    let host = host();
     let output = std::env::temp_dir().join(format!("aylis_apps_profile_{}", std::process::id()));
     std::fs::create_dir_all(&output).unwrap();
     // O roteiro da Calculadora com o rastro, sem mexer no arquivo do exemplo.
@@ -151,7 +145,7 @@ fn the_profile_measures_the_handlers_in_every_language() {
     for language in Language::ALL {
         let project = project("Calculadora").with_language(language);
         if language != Language::Rust && language != Language::Python && aylis_tools::hostlang::find(language).is_err() {
-            eprintln!("Calculadora em {}: sem as ferramentas da linguagem, pulado", language.name());
+            eprintln!("[aylis-skip] Calculadora em {}: sem as ferramentas da linguagem, pulado", language.name());
             continue;
         }
         let file = output.join(format!("calculadora-{}.json", language.folder()));
@@ -184,7 +178,7 @@ fn the_profile_measures_the_handlers_in_every_language() {
 fn the_coverage_marks_the_lines_that_ran() {
     use aylis_tools::line_coverage;
     let _one_at_a_time = COVERAGE.lock().unwrap_or_else(|e| e.into_inner());
-    let host = coverage_host();
+    let host = host();
     let output = std::env::temp_dir().join(format!("aylis_apps_coverage_{}", std::process::id()));
     std::fs::create_dir_all(&output).unwrap();
     let script = root().join("examples/scripts/calculadora.json");
@@ -198,7 +192,7 @@ fn the_coverage_marks_the_lines_that_ran() {
         match aylis_tools::run::script_with(&project, &script, &file, Some(host.clone()), true, &Control::new(), &mut |_| {}) {
             // Sem a ferramenta da linguagem nesta máquina: a mensagem diz o que falta.
             Err(e) if e.contains("precisa") || e.contains("não encontrado") || e.contains("não traz") => {
-                eprintln!("Calculadora em {}: pulado ({e})", language.name());
+                eprintln!("[aylis-skip] Calculadora em {}: pulado ({e})", language.name());
                 continue;
             }
             Err(e) => {
@@ -224,8 +218,10 @@ fn the_coverage_marks_the_lines_that_ran() {
 /// `coverage` e o `line-coverage.json`), e os testes de um arquivo rodam em paralelo.
 static COVERAGE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// O `aylis-host` desta versão do código, compilado uma vez para os testes de cobertura.
-fn coverage_host() -> PathBuf {
+/// O `aylis-host` desta versão do código, compilado uma vez para todos os testes do arquivo
+/// (antes, o do Free Pascal compilava o seu ao mesmo tempo que o dos testes de cobertura, e um
+/// cargo esperava o outro).
+fn host() -> PathBuf {
     static BUILT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     assert!(*BUILT.get_or_init(|| build_host().success()), "não compilou o aylis-host");
     target_dir().join("debug").join(aylis_tools::env::exe("aylis-host"))
@@ -248,7 +244,7 @@ fn handler_line(file: &Path, definition: &str, body: &str) -> u32 {
 fn coverage_of_the_clicked_handler(language: Language, source: &str, definition: &str, body: &str) -> Option<String> {
     use aylis_tools::line_coverage;
     let _one_at_a_time = COVERAGE.lock().unwrap_or_else(|e| e.into_inner());
-    let host = coverage_host();
+    let host = host();
     let project = project("Calculadora").with_language(language);
     let output = std::env::temp_dir().join(format!("aylis_coverage_{}_{}", language.folder(), std::process::id()));
     std::fs::create_dir_all(&output).unwrap();
@@ -257,7 +253,7 @@ fn coverage_of_the_clicked_handler(language: Language, source: &str, definition:
     let state = match aylis_tools::run::script_with(&project, &script, &output.join("estado.json"), Some(host), true, &Control::new(), &mut |_| {}) {
         // Sem a ferramenta de cobertura da linguagem: a mensagem diz o que falta.
         Err(e) if e.contains("precisa") || e.contains("não encontrado") || e.contains("não traz") => {
-            eprintln!("Calculadora em {name} com cobertura: pulado ({e})");
+            eprintln!("[aylis-skip] Calculadora em {name} com cobertura: pulado ({e})");
             let _ = std::fs::remove_dir_all(&output);
             return None;
         }
@@ -282,7 +278,7 @@ fn coverage_of_the_clicked_handler(language: Language, source: &str, definition:
 #[test]
 fn the_coverage_in_python_marks_the_clicked_handler() {
     if aylis_tools::env::python().is_none() {
-        return eprintln!("Calculadora em Python com cobertura: sem o Python, pulado");
+        return eprintln!("[aylis-skip] Calculadora em Python com cobertura: sem o Python, pulado");
     }
     coverage_of_the_clicked_handler(Language::Python, "src/forms/calculadora.py", "def tecla_click", "apertar(aylis");
 }
@@ -291,7 +287,7 @@ fn the_coverage_in_python_marks_the_clicked_handler() {
 fn the_coverage_in_typescript_marks_the_clicked_handler() {
     // O Node: só ele grava a cobertura de um programa (o Bun não).
     if aylis_tools::hostlang::node().is_err() {
-        return eprintln!("Calculadora em TypeScript com cobertura: sem o Node, pulado");
+        return eprintln!("[aylis-skip] Calculadora em TypeScript com cobertura: sem o Node, pulado");
     }
     coverage_of_the_clicked_handler(Language::TypeScript, "src/forms/calculadora.ts", "function tecla_click", "apertar(aylis");
 }
@@ -302,7 +298,7 @@ fn the_coverage_in_typescript_marks_the_clicked_handler() {
 #[test]
 fn the_coverage_in_csharp_marks_the_clicked_handler_and_the_app_answers_over_stdio() {
     if aylis_tools::hostlang::find(Language::CSharp).is_err() {
-        return eprintln!("Calculadora em C# com cobertura: sem o .NET, pulado");
+        return eprintln!("[aylis-skip] Calculadora em C# com cobertura: sem o .NET, pulado");
     }
     let Some(with_coverage) = coverage_of_the_clicked_handler(Language::CSharp, "src/forms/FrmCalculadora.cs", "void tecla_click", "Apertar(aylis") else { return };
     let _one_at_a_time = COVERAGE.lock().unwrap_or_else(|e| e.into_inner());
@@ -310,7 +306,7 @@ fn the_coverage_in_csharp_marks_the_clicked_handler_and_the_app_answers_over_std
     let output = std::env::temp_dir().join(format!("aylis_coverage_csharp_plain_{}", std::process::id()));
     std::fs::create_dir_all(&output).unwrap();
     let script = root().join("examples/scripts/calculadora.json");
-    let plain = aylis_tools::run::script(&project, &script, &output.join("estado.json"), Some(coverage_host()), &Control::new(), &mut |_| {});
+    let plain = aylis_tools::run::script(&project, &script, &output.join("estado.json"), Some(host()), &Control::new(), &mut |_| {});
     let _ = std::fs::remove_dir_all(&output);
     let plain = plain.unwrap_or_else(|e| panic!("C# sem cobertura: {e}"));
     assert!(!with_coverage.trim().is_empty(), "o roteiro com cobertura não gravou o estado");

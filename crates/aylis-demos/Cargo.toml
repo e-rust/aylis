@@ -8,6 +8,8 @@ rust-version.workspace = true
 publish = false
 
 [lib]
+# Sem testes na biblioteca: o cargo test não liga um executável vazio (os testes ficam em tests/).
+test = false
 crate-type = ["cdylib", "rlib"]
 
 # Uma família (categoria da paleta) por wasm: `AYLIS_DEMO_FAMILY` diz qual (veja o `build.rs`), e

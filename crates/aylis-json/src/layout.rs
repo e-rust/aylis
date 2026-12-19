@@ -47,6 +47,11 @@ fn load_document(ui: &mut Ui, document: &Value, parent: Option<ComponentId>) -> 
 
     let mut loader = Loader { ui, created: None, deferred: Vec::new(), bindings: Vec::new(), views: Vec::new(), errors: None };
     let result = loader.node(root, parent, &mut Vec::new()).and_then(|id| loader.fixup().map(|_| id));
+    // As âncoras contam do tamanho do desenho, e não do tamanho do primeiro layout (o frame posto
+    // numa célula de outro tamanho deixava o que é preso à direita no lugar do desenho).
+    if let Ok(id) = result {
+        loader.ui.settle_design_layout(id);
+    }
     if result.is_err() {
         if let Some(created) = loader.created {
             loader.ui.free(created);

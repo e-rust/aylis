@@ -160,5 +160,9 @@ pub fn set_app_icon(p: &mut aylis_project::Project, file: &std::path::Path, back
     p.publish.icon_background = background.to_string();
     p.save().map_err(|e| e.to_string())?;
     icons::windows(&icon, &p.dir().join(aylis_build::APP_ICON))?;
+    // De um SVG, o PNG da janela e da bandeja (o sistema só aceita pixels).
+    if aylis_build::is_svg(&p.publish.icon) {
+        icons::window_png(&icon, &p.dir())?;
+    }
     Ok(icon.warnings())
 }

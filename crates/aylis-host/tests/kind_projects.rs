@@ -69,7 +69,7 @@ fn prepare(lang: Language, kind: ProjectKind, base: &Path, handlers: &[(&str, St
     // O Python roda o fonte (o `python -u src/main.py` do Executar); as outras compilam.
     let tc = if lang == Language::Python {
         let Some((python, _)) = aylis_tools::env::python() else {
-            eprintln!("Python: sem o Python, pulado");
+            eprintln!("[aylis-skip] Python: sem o Python, pulado");
             return None;
         };
         Err(python)
@@ -77,7 +77,7 @@ fn prepare(lang: Language, kind: ProjectKind, base: &Path, handlers: &[(&str, St
         match hostlang::find(lang) {
             Ok(tc) => Ok(tc),
             Err(_) => {
-                eprintln!("{}: sem compilador, pulado", lang.name());
+                eprintln!("[aylis-skip] {}: sem compilador, pulado", lang.name());
                 return None;
             }
         }

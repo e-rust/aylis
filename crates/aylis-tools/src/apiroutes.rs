@@ -229,9 +229,9 @@ pub fn list(modules: &[Module], sites: &[model::Site], tasks: &[model::Task], se
     }
     for m in modules {
         out.push_str(&format!("\n{} ({}){}\n", m.label(), m.form, if m.enabled { "" } else { " [desligado]" }));
-        for r in &m.routes {
+        for r in m.routes.iter().filter(|r| r.is_first_method()) {
             let handler = if r.handler.is_empty() { "(sem handler)".to_string() } else { format!("{}.{}", m.form, r.handler) };
-            out.push_str(&format!("  {:<7}{:<40} {:<24} {handler}{}\n", r.kind.label(r.method), m.full_path(base, r), access_text(r), if r.enabled { "" } else { " [desligada]" }));
+            out.push_str(&format!("  {:<7}{:<40} {:<24} {handler}{}\n", r.verbs(), m.full_path(base, r), access_text(r), if r.enabled { "" } else { " [desligada]" }));
         }
     }
     if !sites.is_empty() {
@@ -248,7 +248,7 @@ pub fn list(modules: &[Module], sites: &[model::Site], tasks: &[model::Task], se
         let handler = if t.handler.is_empty() { "(sem handler)".to_string() } else { format!("{}.{}", t.form, t.handler) };
         out.push_str(&format!("  {:<7}{:<40} {:<24} {handler}{}\n", "TAREFA", t.name, task_time(t), if t.enabled { "" } else { " [desligada]" }));
     }
-    for p in model::check(modules).into_iter().chain(model::check_sites(sites)).chain(model::check_tasks(tasks)).chain(server.into_iter().flat_map(model::check_server)) {
+    for p in model::check(&model::with_server(server, modules.to_vec())).into_iter().chain(model::check_sites(sites)).chain(model::check_tasks(tasks)).chain(server.into_iter().flat_map(model::check_server)) {
         out.push_str(&format!("\n⚠ {}.{}: {}", p.form, p.component, p.message));
     }
     out.trim_end().to_string() + "\n"

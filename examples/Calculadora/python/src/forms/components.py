@@ -321,6 +321,13 @@ class IconPosition(str, Enum):
     TOP = "top"
 
 
+class ImageQuality(str, Enum):
+    """Os valores de um enum do acesso tipado."""
+
+    AUTO = "auto"
+    FAST = "fast"
+
+
 class KeepAwake(str, Enum):
     """Os valores de um enum do acesso tipado."""
 
@@ -2027,6 +2034,14 @@ class Form(AylisForm):
     @layer_cache.setter
     def layer_cache(self, value: LayerCaching) -> None:
         self._set("layer_cache", value.value)
+
+    @property
+    def image_quality(self) -> ImageQuality:
+        return _enum(ImageQuality, self._get("image_quality"))
+
+    @image_quality.setter
+    def image_quality(self, value: ImageQuality) -> None:
+        self._set("image_quality", value.value)
 
     @property
     def frame_reuse_kb(self) -> int:

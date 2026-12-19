@@ -299,7 +299,8 @@ impl Component for MainMenu {
     leaf_control!("MainMenu");
 
     fn props(&self) -> &'static [aylis_core::PropInfo] {
-        const PROPS: &[aylis_core::PropInfo] = &[aylis_core::PropInfo::new("on_item_click", aylis_core::PropKind::Event, "Events")];
+        // O item clicado (o `MenuItem`).
+        const PROPS: &[aylis_core::PropInfo] = &[aylis_core::PropInfo::new("on_item_click", aylis_core::PropKind::Event, "Events").event_arg(<Option<aylis_core::ComponentId> as aylis_core::EventValue>::ARG)];
         PROPS
     }
 
@@ -455,9 +456,9 @@ impl Component for PopupMenu {
 
     fn props(&self) -> &'static [aylis_core::PropInfo] {
         const PROPS: &[aylis_core::PropInfo] = &[
-            aylis_core::PropInfo::new("on_popup", aylis_core::PropKind::Event, "Events"),
-            aylis_core::PropInfo::new("on_item_click", aylis_core::PropKind::Event, "Events"),
-            aylis_core::PropInfo::new("on_close", aylis_core::PropKind::Event, "Events"),
+            aylis_core::PropInfo::new("on_popup", aylis_core::PropKind::Event, "Events").event_arg(<Option<aylis_core::ComponentId> as aylis_core::EventValue>::ARG),
+            aylis_core::PropInfo::new("on_item_click", aylis_core::PropKind::Event, "Events").event_arg(<Option<aylis_core::ComponentId> as aylis_core::EventValue>::ARG),
+            aylis_core::PropInfo::new("on_close", aylis_core::PropKind::Event, "Events").event_arg(aylis_core::EventArg::None),
         ];
         PROPS
     }

@@ -46,12 +46,12 @@ pub struct Frame {
 impl Frame {
     /// Quadro com pixels RGBA.
     pub fn rgba(width: u32, height: u32, pixels: Vec<u8>, time: f64) -> Self {
-        Self { time, image: Image::rgba(width, height, pixels), gpu: None }
+        Self { time, image: Image::rgba(width, height, pixels).as_frame(), gpu: None }
     }
 
     /// Quadro com pixels BGRA (o formato que os decodificadores costumam entregar).
     pub fn bgra(width: u32, height: u32, pixels: Vec<u8>, time: f64) -> Self {
-        Self { time, image: Image::bgra(width, height, pixels), gpu: None }
+        Self { time, image: Image::bgra(width, height, pixels).as_frame(), gpu: None }
     }
 
     /// Como [`Frame::bgra`], com os pixels tirados do `pool` ([`aylis_core::PixelPool::take`]):

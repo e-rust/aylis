@@ -1066,6 +1066,16 @@ class ApiValues:
     def file(self, name):
         return next(iter(self.files(name)), None)
 
+    def fields(self, name):
+        """Os campos de um objeto, para o tipo gerado dele (None: não veio)."""
+        value = self.values.get(name)
+        return None if value is None else ApiValues(self._ctx, value)
+
+    def fields_list(self, name):
+        """Os campos de cada objeto de uma lista (None: não veio)."""
+        value = self.values.get(name)
+        return None if value is None else [ApiValues(self._ctx, v) for v in value]
+
 
 class AylisComponent:
     """Um componente de um form, pelo id dele na tela (resolvido quando a instância do form é

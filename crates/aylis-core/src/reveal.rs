@@ -11,6 +11,12 @@ use crate::ui::Ui;
 /// Folga entre o controle mostrado e a borda da área visível.
 const MARGIN: f32 = 8.0;
 
+/// A rolagem pedida pelo "trazer à vista" a um contêiner com rolagem própria
+/// ([`OwnScroll`](crate::component::OwnScroll)): quanto somar ao deslocamento (x, y), já
+/// limitado ao máximo dele.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RevealScroll(pub PointF);
+
 impl Ui {
     /// Quanto o form `root` pode rolar: o que o conteúdo passa da parte da janela que não
     /// está coberta (pelo teclado, pela barra de início...).
@@ -86,12 +92,20 @@ impl Ui {
         let Some(form) = self.cb(root) else { return };
         let (safe, form_height) = (form.safe_area, form.bounds().height);
         let Some(cb) = self.cb(container) else { return };
-        let offset = cb.scroll_offset();
+        // A rolagem própria do contêiner (a `VirtualList`), ou a do `ControlBase`.
+        let own = self.component(container).and_then(|c| c.own_scroll()).map(|o| (o.scroll_position(), o.scroll_max(self)));
+        let offset = own.map_or(cb.scroll_offset(), |(at, _)| at);
         let mut to = offset;
         if axes.1 {
             let top = area.y.max(safe.top) + MARGIN;
             let bottom = area.bottom().min(form_height - safe.bottom) - MARGIN;
-            let max = if container == root { self.form_scroll_max(root) } else { (cb.content_size().height - cb.bounds().height).max(0.0) };
+            let max = if let Some((_, max)) = own {
+                max.y
+            } else if container == root {
+                self.form_scroll_max(root)
+            } else {
+                (cb.content_size().height - cb.bounds().height).max(0.0)
+            };
             let delta = if at_top || r.height > bottom - top || r.y < top {
                 r.y - top // no alto (pedido, ou maior que a área: mostra o começo)
             } else if r.bottom() > bottom {
@@ -105,7 +119,7 @@ impl Ui {
         }
         if axes.0 {
             let (left, right) = (area.x + MARGIN, area.right() - MARGIN);
-            let max = (cb.content_size().width - cb.bounds().width).max(0.0);
+            let max = own.map_or((cb.content_size().width - cb.bounds().width).max(0.0), |(_, max)| max.x);
             let delta = if r.width > right - left || r.x < left {
                 r.x - left
             } else if r.right() > right {
@@ -120,7 +134,9 @@ impl Ui {
         if (to.y - offset.y).abs() < 0.5 && (to.x - offset.x).abs() < 0.5 {
             return;
         }
-        if let Some(cb) = self.cb_mut(container) {
+        if own.is_some() {
+            self.send_message(container, &RevealScroll(PointF::new(to.x - offset.x, to.y - offset.y)));
+        } else if let Some(cb) = self.cb_mut(container) {
             cb.set_scroll_offset(to);
         }
         self.invalidate();

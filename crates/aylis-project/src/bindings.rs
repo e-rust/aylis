@@ -29,6 +29,10 @@ pub(crate) enum Kind {
     Color,
     /// As margens (`margins`, `padding`): o tipo `Bounds` de cada cliente.
     Bounds,
+    /// Um ícone (`icon`, `left_icon`...: o texto `pacote:nome` ou o caminho de uma imagem): o
+    /// `IconRef` no Rust, que aceita as constantes `aylis::icons::material::ADD`; o texto nas
+    /// outras linguagens, com as constantes citadas no código em `icons` (veja [`icon_constants`]).
+    Icon,
     /// Um enum: o nome do tipo (em [`Model::enums`]).
     Enum(String),
     /// Um conjunto: o nome do tipo do elemento (um enum, em [`Model::enums`]).
@@ -414,6 +418,9 @@ impl Catalog {
             "shadow" => Kind::Shadow,
             "easing" => Kind::Easing,
             "points" => Kind::PointList,
+            // O ícone de uma propriedade (`icon`, `left_icon`; a mesma regra do seletor de ícones
+            // do Inspetor), não o de um registro ou de um argumento.
+            "string" if !class.starts_with('$') && is_icon_slot(slot) => Kind::Icon,
             t if t.starts_with("record(") => Kind::Record(t["record(".len()..].trim_end_matches(')').to_string()),
             t if t.starts_with("records(") => Kind::RecordList(t["records(".len()..].trim_end_matches(')').to_string()),
             "style" | "theme" | "form" => self.enum_of.get(&(class.to_string(), slot.to_string())).map_or(Kind::Text, |n| Kind::Enum(n.clone())),
@@ -724,6 +731,12 @@ pub fn file(language: Language) -> &'static str {
     }
 }
 
+/// Uma propriedade de ícone (`icon`, `left_icon`, `window_icon`): a regra do seletor de ícones do
+/// Inspetor. Os argumentos de método (`set.a1`) e os resultados (`x()`) ficam de fora.
+fn is_icon_slot(slot: &str) -> bool {
+    (slot == "icon" || slot.ends_with("_icon")) && slot.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
 /// `font_size` → `FontSize`.
 pub(crate) fn pascal(name: &str) -> String {
     name.split('_').filter(|p| !p.is_empty()).map(|p| p[..1].to_uppercase() + &p[1..]).collect()
@@ -801,6 +814,7 @@ fn rust_ty(kind: &Kind, enums: &BTreeMap<String, EnumDef>) -> String {
         Kind::Int => "i64".into(),
         Kind::Float => "f64".into(),
         Kind::Text => "String".into(),
+        Kind::Icon => "aylis::prelude::IconRef".into(),
         Kind::Color => "aylis::prelude::Color".into(),
         Kind::Bounds => "aylis::prelude::Bounds".into(),
         Kind::Component => "Option<ComponentId>".into(),
@@ -850,6 +864,7 @@ fn rust_arg(kind: &Kind, enums: &BTreeMap<String, EnumDef>) -> String {
 fn rust_value(a: &str, kind: &Kind, enums: &BTreeMap<String, EnumDef>) -> String {
     match kind {
         Kind::Text => format!("PropValue::String({a}.to_string())"),
+        Kind::Icon => format!("PropValue::String({a}.into_string())"),
         Kind::Component => format!("PropValue::Component(Some({a}.id()))"),
         Kind::Color => format!("PropValue::Color({a})"),
         Kind::Bounds => format!("PropValue::Bounds({a})"),
@@ -879,6 +894,7 @@ fn rust_from(v: &str, kind: &Kind, enums: &BTreeMap<String, EnumDef>) -> String 
         Kind::Int => format!("{v}.to_i64().unwrap_or_default()"),
         Kind::Float => format!("{v}.to_f64().unwrap_or_default()"),
         Kind::Text => format!("handles::text(ui, Some({v}))"),
+        Kind::Icon => format!("aylis::prelude::IconRef::from(handles::text(ui, Some({v})))"),
         Kind::Color => format!("{v}.to_color().unwrap_or_default()"),
         Kind::Bounds => format!("{v}.to_bounds().unwrap_or_default()"),
         Kind::Component => format!("{v}.to_component().ok().flatten()"),
@@ -1261,7 +1277,12 @@ fn generator(language: Language, m: &Model) -> Out {
 /// 46: o `BackgroundService.kind` como `ServiceTypes`, o `PictureInPicture`, o `SystemCall` e
 /// a `NotifyAction` de conversa (14/12).
 /// 52: as páginas prontas da API (`api-docs`, `api-stats`) só quando o `ApiServer` as mostra (17/12).
-const GENERATOR_VERSION: u32 = 52;
+/// 53: as propriedades de ícone (`icon`, `left_icon`...) com o `IconRef` no Rust (aceita as
+/// constantes `aylis::icons::material::ADD`) e, nas outras linguagens, as constantes `icons` dos
+/// ícones que o código cita (18/12).
+/// 54: a feature `trash` no `Cargo.toml` quando o código de qualquer linguagem chama o
+/// `move_to_trash` do `AppLink` (19/12).
+const GENERATOR_VERSION: u32 = 54;
 
 /// Entre os pedaços de um arquivo (os laços do gerador), nos arquivos das linguagens que juntam.
 const SEP: &str = "\u{1e}\n";
@@ -1496,7 +1517,10 @@ pub fn generate_in(project: &Project, only: Option<&str>) -> Result<Vec<PathBuf>
     // O arquivo de sempre: o que é fixo do gerador e, em cada laço, os pedaços na ordem (as
     // classes pelo nome, os forms na ordem do projeto). Os forms que saíram do projeto saem.
     // Com os temas: os enums com nomes do projeto mudam com eles.
-    let list: String = project.forms.iter().map(|e| format!("{}\n", e.name)).chain(std::iter::once(names_stamp(project))).collect();
+    // As constantes dos ícones que o código cita (fora do Rust, que tem todas em `aylis::icons`):
+    // mudam com o código, e o arquivo é refeito quando mudam.
+    let icons = if language == Language::Rust { String::new() } else { icon_constants(language, &cited_icons(project)) };
+    let list: String = project.forms.iter().map(|e| format!("{}\n", e.name)).chain(std::iter::once(names_stamp(project))).chain(std::iter::once(icons.clone())).collect();
     if changed || std::fs::read_to_string(dir.join("index")).ok().as_deref() != Some(list.as_str()) {
         let modules: Vec<String> = project.forms.iter().map(|e| crate::codegen::module_name(&e.file)).collect();
         for e in std::fs::read_dir(&forms_dir).into_iter().flatten().flatten() {
@@ -1566,6 +1590,7 @@ pub fn generate_in(project: &Project, only: Option<&str>) -> Result<Vec<PathBuf>
                 Seg::Items(Part::Types, _) => text.push_str(types_pieces.next().unwrap_or_default()),
             }
         }
+        let text = with_icon_constants(language, text, &icons);
         if write_if_changed(&main, &text)? {
             written.push(main.clone());
         }
@@ -1581,6 +1606,138 @@ pub fn generate_in(project: &Project, only: Option<&str>) -> Result<Vec<PathBuf>
         }
     }
     Ok(written)
+}
+
+/// Os ícones de pacote que o código do usuário cita (o texto `"material:add"`, a constante
+/// `icons.material.ADD` e a lista `icons` do projeto), só os que o pacote da IDE tem: o pacote →
+/// os nomes. As citações vêm da leitura guardada pela marca de cada arquivo (a mesma do
+/// "Gerar código" para embutir os ícones).
+fn cited_icons(project: &Project) -> BTreeMap<String, BTreeSet<String>> {
+    let mut cited = crate::codegen::code_citations(project, &crate::codegen::icon_packs());
+    for (pack, names) in cited.iter_mut() {
+        match crate::check::ide_icon_names(pack) {
+            Some(all) => names.retain(|n| all.contains(n)),
+            None => names.clear(),
+        }
+    }
+    cited.retain(|_, names| !names.is_empty());
+    cited
+}
+
+/// As constantes dos ícones citados, no acesso tipado de uma linguagem que não é o Rust (o Rust
+/// tem todas em `aylis::icons`): `icons.material.ADD` (no C++, `icons::material::ADD`; no
+/// Pascal, `icons_material_ADD`). Vazio sem ícone citado.
+pub(crate) fn icon_constants(language: Language, cited: &BTreeMap<String, BTreeSet<String>>) -> String {
+    if cited.is_empty() {
+        return String::new();
+    }
+    let packs: Vec<(String, Vec<(String, String)>)> = cited
+        .iter()
+        .map(|(pack, names)| (pack.clone(), names.iter().map(|n| (aylis_build::icon_constant(n), format!("{pack}:{n}"))).collect()))
+        .collect();
+    let module = |pack: &str| pack.replace('-', "_");
+    let mut s = String::new();
+    match language {
+        Language::Rust => {}
+        Language::Python => {
+            s.push_str("\n\nclass icons:\n    \"\"\"Os ícones de pacote que o código cita (icons.material.ADD): citar a constante faz o app levar o ícone.\"\"\"\n");
+            for (pack, list) in &packs {
+                s.push_str(&format!("\n    class {}:\n", module(pack)));
+                for (c, v) in list {
+                    s.push_str(&format!("        {c} = \"{v}\"\n"));
+                }
+            }
+        }
+        Language::TypeScript => {
+            s.push_str("\n/** Os ícones de pacote que o código cita (`icons.material.ADD`): citar a constante faz o app levar o ícone. */\nexport const icons = {\n");
+            for (pack, list) in &packs {
+                s.push_str(&format!("    {}: {{\n", module(pack)));
+                for (c, v) in list {
+                    s.push_str(&format!("        {c}: \"{v}\",\n"));
+                }
+                s.push_str("    },\n");
+            }
+            s.push_str("} as const;\n");
+        }
+        Language::CSharp | Language::Java => {
+            let java = language == Language::Java;
+            let (doc, cls, cnst) = if java {
+                ("    /** Os ícones de pacote que o código cita ({@code Components.icons.material.ADD}): citar a constante faz o app levar o ícone. */\n", "public static final class", "public static final String")
+            } else {
+                ("    /// <summary>Os ícones de pacote que o código cita (<c>icons.material.ADD</c>): citar a constante faz o app levar o ícone.</summary>\n", "public static class", "public const string")
+            };
+            s.push_str(&format!("\n{doc}    {cls} icons\n    {{\n"));
+            for (pack, list) in &packs {
+                s.push_str(&format!("        {cls} {}\n        {{\n", module(pack)));
+                for (c, v) in list {
+                    s.push_str(&format!("            {cnst} {c} = \"{v}\";\n"));
+                }
+                s.push_str("        }\n");
+            }
+            s.push_str("    }\n");
+        }
+        Language::Go => {
+            s.push('\n');
+            for (pack, list) in &packs {
+                s.push_str(&format!("type iconPack_{} struct {{\n", module(pack)));
+                for (c, _) in list {
+                    s.push_str(&format!("\t{c} string\n"));
+                }
+                s.push_str("}\n\n");
+            }
+            s.push_str("// icons são os ícones de pacote que o código cita (icons.material.ADD): citar a constante faz o app levar o ícone.\nvar icons = struct {\n");
+            for (pack, _) in &packs {
+                s.push_str(&format!("\t{m} iconPack_{m}\n", m = module(pack)));
+            }
+            s.push_str("}{\n");
+            for (pack, list) in &packs {
+                let fields: Vec<String> = list.iter().map(|(c, v)| format!("{c}: \"{v}\"")).collect();
+                s.push_str(&format!("\t{m}: iconPack_{m}{{{}}},\n", fields.join(", "), m = module(pack)));
+            }
+            s.push_str("}\n");
+        }
+        Language::Cpp => {
+            s.push_str("\n// Os ícones de pacote que o código cita (icons::material::ADD): citar a constante faz o app levar o ícone.\nnamespace icons {\n");
+            for (pack, list) in &packs {
+                s.push_str(&format!("namespace {} {{\n", module(pack)));
+                for (c, v) in list {
+                    s.push_str(&format!("inline constexpr const char* {c} = \"{v}\";\n"));
+                }
+                s.push_str("}\n");
+            }
+            s.push_str("}  // namespace icons\n\n");
+        }
+        Language::Pascal => {
+            s.push_str("\n{ Os ícones de pacote que o código cita (icons_material_ADD): citar a constante faz o app levar o ícone. }\nconst\n");
+            for (pack, list) in &packs {
+                for (c, v) in list {
+                    s.push_str(&format!("  icons_{}_{c} = '{v}';\n", module(pack)));
+                }
+            }
+            s.push('\n');
+        }
+    }
+    s
+}
+
+/// O arquivo do acesso tipado com as constantes dos ícones ([`icon_constants`]) no lugar que a
+/// linguagem pede: no fim (Python, TypeScript, Go), antes da última chave (dentro do namespace
+/// do C# e da classe `Components` do Java), dentro do namespace do C++ e antes do
+/// `implementation` do Pascal.
+fn with_icon_constants(language: Language, text: String, icons: &str) -> String {
+    if icons.is_empty() {
+        return text;
+    }
+    let at = match language {
+        Language::CSharp | Language::Java => text.rfind('}'),
+        Language::Cpp => text.rfind("}  // namespace aylis_components"),
+        Language::Pascal => text.find("\nimplementation").map(|i| i + 1),
+        _ => None,
+    };
+    match at {
+        Some(i) => format!("{}{icons}{}", &text[..i], &text[i..]),
+        None => format!("{}{icons}", text.trim_end_matches('\n').to_string() + "\n"),
+    }
 }
 
 const HEADER: &str = "Os componentes dos forms com as propriedades tipadas (frmX.componente.Propriedade).\nGerado pela IDE do Aylis a cada \"Gerar código\": não edite.";
@@ -1746,6 +1903,7 @@ fn rust(m: &Model) -> Out {
                 Kind::Int => "handles::read(ui, self.id, PROP).and_then(|v| v.to_i64().ok()).unwrap_or_default()".to_string(),
                 Kind::Float => "handles::read(ui, self.id, PROP).and_then(|v| v.to_f64().ok()).unwrap_or_default()".to_string(),
                 Kind::Text => "handles::text(ui, handles::read(ui, self.id, PROP))".to_string(),
+                Kind::Icon => "aylis::prelude::IconRef::from(handles::text(ui, handles::read(ui, self.id, PROP)))".to_string(),
                 Kind::Color => "handles::read(ui, self.id, PROP).and_then(|v| v.to_color().ok()).unwrap_or_default()".to_string(),
                 Kind::Bounds => "handles::read(ui, self.id, PROP).and_then(|v| v.to_bounds().ok()).unwrap_or_default()".to_string(),
                 Kind::Component => "handles::read_ref(ui, self.id, PROP)".to_string(),
@@ -1769,6 +1927,7 @@ fn rust(m: &Model) -> Out {
             if !p.read_only {
                 let (arg, val) = match &p.kind {
                     Kind::Text => ("value: impl Into<String>".to_string(), "Into::<String>::into(value)".to_string()),
+                    Kind::Icon => ("value: impl Into<aylis::prelude::IconRef>".to_string(), "PropValue::String(Into::<aylis::prelude::IconRef>::into(value).into_string())".to_string()),
                     Kind::Color => ("value: impl Into<handles::ColorRef>".to_string(), "Into::<handles::ColorRef>::into(value)".to_string()),
                     Kind::Component => ("value: impl Into<handles::Ref>".to_string(), "Into::<handles::Ref>::into(value)".to_string()),
                     Kind::Enum(_) => (format!("value: {ty}"), "PropValue::enum_value(value)".to_string()),
@@ -1988,7 +2147,7 @@ fn python_ty(kind: &Kind) -> String {
         Kind::Bool => "bool".into(),
         Kind::Int => "int".into(),
         Kind::Float => "float".into(),
-        Kind::Text => "str".into(),
+        Kind::Text | Kind::Icon => "str".into(),
         Kind::Color => "Color".into(),
         Kind::Bounds => "Bounds".into(),
         Kind::Component => "AylisComponent | None".into(),
@@ -2163,7 +2322,7 @@ fn ts_ty(kind: &Kind) -> String {
     match kind {
         Kind::Bool => "boolean".into(),
         Kind::Int | Kind::Float => "number".into(),
-        Kind::Text => "string".into(),
+        Kind::Text | Kind::Icon => "string".into(),
         Kind::Color => "Color".into(),
         Kind::Bounds => "Bounds".into(),
         Kind::Component => "AylisComponent | null".into(),
@@ -2324,7 +2483,7 @@ fn cs_ty(kind: &Kind) -> String {
         Kind::Bool => "bool".into(),
         Kind::Int => "long".into(),
         Kind::Float => "double".into(),
-        Kind::Text => "string".into(),
+        Kind::Text | Kind::Icon => "string".into(),
         Kind::Color => "Color".into(),
         Kind::Bounds => "Bounds".into(),
         Kind::Component => "AylisComponent?".into(),
@@ -2350,7 +2509,7 @@ fn cs_from(v: &str, kind: &Kind) -> String {
         Kind::Bool => format!("Bool({v})"),
         Kind::Int => format!("(long)Number({v})"),
         Kind::Float => format!("Number({v})"),
-        Kind::Text => format!("Text({v})"),
+        Kind::Text | Kind::Icon => format!("Text({v})"),
         Kind::Color => format!("Color.FromJson({v})"),
         Kind::Bounds => format!("Bounds.FromJson({v})"),
         Kind::Component => format!("ComponentOf({v})"),
@@ -2542,7 +2701,7 @@ fn java_ty(kind: &Kind) -> String {
         Kind::Bool => "boolean".into(),
         Kind::Int => "long".into(),
         Kind::Float => "double".into(),
-        Kind::Text => "String".into(),
+        Kind::Text | Kind::Icon => "String".into(),
         Kind::Color => "Aylis.Color".into(),
         Kind::Bounds => "Aylis.Bounds".into(),
         Kind::Component => "Aylis.AylisComponent".into(),
@@ -2568,7 +2727,7 @@ fn java_from(v: &str, kind: &Kind) -> String {
         Kind::Bool => format!("asBool({v})"),
         Kind::Int => format!("(long) asNumber({v})"),
         Kind::Float => format!("asNumber({v})"),
-        Kind::Text => format!("asText({v})"),
+        Kind::Text | Kind::Icon => format!("asText({v})"),
         Kind::Color => format!("Aylis.Color.fromJson({v})"),
         Kind::Bounds => format!("Aylis.Bounds.fromJson({v})"),
         Kind::Component => format!("componentOf({v})"),
@@ -2743,7 +2902,7 @@ fn go_ty(kind: &Kind, setter: bool) -> String {
         Kind::Bool => "bool".into(),
         Kind::Int => "int64".into(),
         Kind::Float => "float64".into(),
-        Kind::Text => "string".into(),
+        Kind::Text | Kind::Icon => "string".into(),
         Kind::Color => "aylis.Color".into(),
         Kind::Bounds => "aylis.Bounds".into(),
         Kind::Component if setter => "aylis.Ref".into(),
@@ -2768,7 +2927,7 @@ fn go_from(v: &str, kind: &Kind) -> String {
         Kind::Bool => format!("asBool({v})"),
         Kind::Int => format!("int64(asNumber({v}))"),
         Kind::Float => format!("asNumber({v})"),
-        Kind::Text => format!("asText({v})"),
+        Kind::Text | Kind::Icon => format!("asText({v})"),
         Kind::Color => format!("aylis.ColorFromJSON({v})"),
         Kind::Bounds => format!("aylis.BoundsFromJSON({v})"),
         Kind::Component => format!("c.ComponentOf({v})"),
@@ -2928,7 +3087,7 @@ fn cpp_ty(kind: &Kind) -> String {
         Kind::Bool => "bool".into(),
         Kind::Int => "long long".into(),
         Kind::Float => "double".into(),
-        Kind::Text => "std::string".into(),
+        Kind::Text | Kind::Icon => "std::string".into(),
         Kind::Color => "aylis::Color".into(),
         Kind::Bounds => "aylis::Bounds".into(),
         Kind::Component => "std::optional<aylis::Component>".into(),
@@ -2963,7 +3122,7 @@ fn cpp_from(v: &str, kind: &Kind) -> String {
         Kind::Bool => format!("{v}.boolean()"),
         Kind::Int => format!("static_cast<long long>({v}.number())"),
         Kind::Float => format!("{v}.number()"),
-        Kind::Text => format!("{v}.str()"),
+        Kind::Text | Kind::Icon => format!("{v}.str()"),
         Kind::Color => format!("aylis::Color::from_json({v})"),
         Kind::Bounds => format!("aylis::Bounds::from_json({v})"),
         Kind::Component => format!("component_of_({v})"),
@@ -3303,7 +3462,7 @@ fn pascal_type(kind: &Kind) -> String {
         Kind::Bool => "Boolean".into(),
         Kind::Int => "Int64".into(),
         Kind::Float => "Double".into(),
-        Kind::Text => "string".into(),
+        Kind::Text | Kind::Icon => "string".into(),
         Kind::Color => "TAylisColor".into(),
         Kind::Bounds => "TAylisBounds".into(),
         Kind::Component => "TAylisComponent".into(),
@@ -3327,7 +3486,7 @@ fn pascal_from(v: &str, kind: &Kind) -> String {
         Kind::Bool => format!("{v}.AsBoolean"),
         Kind::Int => format!("{v}.AsInt64"),
         Kind::Float => format!("{v}.AsFloat"),
-        Kind::Text => format!("AsText({v})"),
+        Kind::Text | Kind::Icon => format!("AsText({v})"),
         Kind::Color => format!("AylisColorFromJSON({v})"),
         Kind::Bounds => format!("AylisBoundsFromJSON({v})"),
         Kind::Component => format!("ComponentOf({v})"),
@@ -3353,7 +3512,7 @@ fn pascal_json(a: &str, kind: &Kind) -> String {
         Kind::Bool => format!("TJSONBoolean.Create({a})"),
         Kind::Int => format!("TJSONInt64Number.Create({a})"),
         Kind::Float => format!("TJSONFloatNumber.Create({a})"),
-        Kind::Text => format!("TJSONString.Create({a})"),
+        Kind::Text | Kind::Icon => format!("TJSONString.Create({a})"),
         Kind::Color => format!("AylisColorToJSON({a})"),
         Kind::Bounds => format!("AylisBoundsToJSON({a})"),
         Kind::Component => format!("TJSONInt64Number.Create({a}.Id)"),
@@ -3376,7 +3535,7 @@ fn pascal_json(a: &str, kind: &Kind) -> String {
 /// O argumento `a` do tipo `kind` num `TJSONArray.Create([...])`, em Pascal.
 fn pascal_value(a: &str, kind: &Kind) -> String {
     match kind {
-        Kind::Bool | Kind::Int | Kind::Float | Kind::Text => a.to_string(),
+        Kind::Bool | Kind::Int | Kind::Float | Kind::Text | Kind::Icon => a.to_string(),
         Kind::Component => format!("{a}.Id"),
         Kind::Enum(n) => format!("{n}Names[{a}]"),
         k => pascal_json(a, k),
@@ -4425,12 +4584,12 @@ fn event_arg_value(language: Language, e: &str, kind: &Kind) -> String {
     }
     match language {
         // Um texto que é JSON (a mensagem de um WebSocket) vem como objeto.
-        Language::Python if *kind == Kind::Text => format!("_text({e})"),
+        Language::Python if matches!(kind, Kind::Text | Kind::Icon) => format!("_text({e})"),
         Language::Python => python_from(e, kind),
         Language::TypeScript => match kind {
             Kind::Bool => format!("{e} as boolean"),
             Kind::Int | Kind::Float => format!("Number({e} ?? 0)"),
-            Kind::Text => format!("components.textOf({e})"),
+            Kind::Text | Kind::Icon => format!("components.textOf({e})"),
             Kind::Color => format!("Color.fromJson({e})"),
             Kind::Date => format!("components.LocalDate.fromJson({e})"),
             Kind::Time => format!("components.LocalTime.fromJson({e})"),
@@ -4447,7 +4606,7 @@ fn event_arg_value(language: Language, e: &str, kind: &Kind) -> String {
             Kind::Bool => format!("Components.Bool({e})"),
             Kind::Int => format!("(long)Components.Number({e})"),
             Kind::Float => format!("Components.Number({e})"),
-            Kind::Text => format!("Components.Text({e})"),
+            Kind::Text | Kind::Icon => format!("Components.Text({e})"),
             Kind::Date => format!("Components.DateOf({e})"),
             Kind::Time => format!("Components.TimeOf({e})"),
             Kind::DateTime => format!("Components.DateTimeOf({e})"),

@@ -148,10 +148,27 @@ impl Ui {
     pub fn set_window_icon(&mut self, image: Option<Vec<u8>>) {
         let icon = self.extension::<WindowIcon>();
         if icon.image != image {
+            icon.shown = image.clone().map(crate::Image::encoded);
             icon.image = image;
             icon.changed = true;
             self.request_repaint();
         }
+    }
+
+    /// O ícone do app (o do projeto, em PNG ou JPEG), que o app dá ao abrir: a `TitleBar` com
+    /// `icon = app` e a `TrayIcon` sem `icons` o mostram. Não muda o das janelas (veja
+    /// [`set_window_icon`](Self::set_window_icon)).
+    pub fn set_app_icon(&mut self, image: Option<Vec<u8>>) {
+        let icon = self.extension::<WindowIcon>();
+        icon.app = image.map(crate::Image::encoded);
+        self.request_repaint();
+    }
+
+    /// O ícone que as janelas mostram agora: o trocado pelo [`set_window_icon`](Self::set_window_icon)
+    /// ou o do app ([`set_app_icon`](Self::set_app_icon)). `None` sem nenhum.
+    pub fn app_icon(&self) -> Option<crate::Image> {
+        let icon = self.extension_ref::<WindowIcon>()?;
+        icon.shown.clone().or_else(|| icon.app.clone())
     }
 
     /// O ícone pedido desde a última vez (a plataforma chama a cada volta do laço): `Some(None)`
@@ -404,4 +421,8 @@ impl Ui {
 struct WindowIcon {
     image: Option<Vec<u8>>,
     changed: bool,
+    /// O do projeto ([`Ui::set_app_icon`]).
+    app: Option<crate::Image>,
+    /// A imagem do `image` (a mesma enquanto ele não muda: o renderizador guarda pela imagem).
+    shown: Option<crate::Image>,
 }

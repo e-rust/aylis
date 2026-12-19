@@ -790,6 +790,9 @@ fn features_for(project: &Project, mut classes: Vec<String>) -> Vec<&'static str
         .filter_map(|c| aylis_build::feature_of(c))
         .filter(|f| !f.is_empty())
         .collect();
+    // Os métodos que o código chama e que dependem de uma feature (o `move_to_trash` do
+    // `AppLink` e a `trash`), em qualquer linguagem do projeto.
+    features.extend(code_method_features(project));
     // As APIs que o projeto usa vão pelo `HttpClient` (e o `WebSocketClient`).
     features.extend(crate::apiclient::features(project));
     if classes.iter().any(|c| c == "ApiServer") && uses_https(&project.dir().join("forms")) {
@@ -832,8 +835,57 @@ fn features_for(project: &Project, mut classes: Vec<String>) -> Vec<&'static str
     features
 }
 
+/// Os métodos de componente que só funcionam com uma feature do `aylis` (sem ela, respondem que
+/// não está ligada), com a feature. O nome em minúsculas, como cada linguagem o escreve no
+/// acesso tipado: `move_to_trash` no Rust, no Python e no C++ (e no `invoke` pelo nome),
+/// `MoveToTrash` no C#, no Go e no Pascal, `moveToTrash` no TypeScript e no Java.
+const METHOD_FEATURES: &[(&[&str], &str)] = &[(&["move_to_trash", "movetotrash"], "trash")];
+
+/// As features dos [`METHOD_FEATURES`] citados no código do usuário de todas as linguagens do
+/// projeto (e no `src/` da raiz, do layout antigo; os mesmos arquivos do [`code_citations`]):
+/// o backend em outra linguagem também chama o método. Pode sobrar (um comentário com o nome),
+/// o que só custa tamanho. Cada arquivo é relido só quando muda (a marca dele): a geração roda a
+/// cada "Gerar código".
+fn code_method_features(project: &Project) -> Vec<&'static str> {
+    type Cache = std::collections::HashMap<PathBuf, (crate::FileStamp, Vec<&'static str>)>;
+    static CACHE: std::sync::Mutex<Option<Cache>> = std::sync::Mutex::new(None);
+    const CODE_EXT: [&str; 13] = [".rs", ".py", ".ts", ".cs", ".java", ".go", ".cpp", ".cc", ".h", ".hpp", ".pas", ".pp", ".lpr"];
+    let dir = project.dir();
+    let files = crate::Files::Dir(dir.clone());
+    let code: Vec<String> = project.code_languages().into_iter().flat_map(|l| files.list(&format!("{}/src/", l.folder()))).collect();
+    let mut out = Vec::new();
+    for name in files.list("src/").into_iter().chain(code) {
+        if !CODE_EXT.iter().any(|e| name.ends_with(e)) || is_generated(project, &name) {
+            continue;
+        }
+        let path = dir.join(&name);
+        let Some(stamp) = crate::FileStamp::read(&path) else { continue };
+        let cached = CACHE.lock().ok().and_then(|c| c.as_ref().and_then(|c| c.get(&path).cloned()));
+        let found = match cached {
+            Some((at, found)) if at == stamp => found,
+            _ => {
+                let Ok(text) = std::fs::read_to_string(&path) else { continue };
+                let found = method_features_in(&text);
+                if let Ok(mut cache) = CACHE.lock() {
+                    cache.get_or_insert_with(Default::default).insert(path, (stamp, found.clone()));
+                }
+                found
+            }
+        };
+        out.extend(found);
+    }
+    out
+}
+
+/// As features dos [`METHOD_FEATURES`] que o texto cita (sem diferença de maiúsculas: o Pascal
+/// não faz).
+fn method_features_in(text: &str) -> Vec<&'static str> {
+    let lower = text.to_ascii_lowercase();
+    METHOD_FEATURES.iter().filter(|(names, _)| names.iter().any(|n| lower.contains(n))).map(|(_, feature)| *feature).collect()
+}
+
 /// As features do `aylis` que trazem a tela junto (o `Cargo.toml` dele as liga à `ui`).
-const WINDOW_FEATURES: &[&str] = &["ui", "dbcontrols", "pdf", "markdown", "docview", "webview", "vector", "3d", "tray", "nfc", "bluetooth"];
+const WINDOW_FEATURES: &[&str] = &["ui", "dbcontrols", "pdf", "markdown", "docview", "webview", "vector", "3d", "tray", "nfc", "bluetooth", "trash"];
 
 /// O projeto leva a tela: todo app e biblioteca; o console e o serviço, só com um componente que
 /// precisa dela (sem ela, nenhum renderizador entra no `Cargo.toml`).
@@ -891,7 +943,7 @@ fn has_dictionaries(project: &Project) -> bool {
 
 /// As features do crate `aylis` que o `.aylisproj` pode pedir (`features`).
 pub const APP_FEATURES: &[&str] =
-    &["ui", "data", "dbcontrols", "providers", "media", "media-tags", "markdown", "tray", "nfc", "bluetooth", "docview", "hunspell", "webview", "vector", "3d", "remote", "mcp", "api", "api-openid", "api-https", "api-docs", "api-stats", "api-stats-page", "db", "db-postgres", "db-mysql", "db-sqlserver", "db-sqlite", "http", "websocket", "time-zones", "text-shaping"];
+    &["ui", "data", "dbcontrols", "providers", "media", "media-tags", "markdown", "tray", "trash", "nfc", "bluetooth", "docview", "hunspell", "webview", "vector", "3d", "remote", "mcp", "api", "api-openid", "api-https", "api-docs", "api-stats", "api-stats-page", "db", "db-postgres", "db-mysql", "db-sqlserver", "db-sqlite", "http", "websocket", "time-zones", "text-shaping"];
 
 /// A linha `features = [...]` da dependência do aylis.
 fn features_list(features: &[&str]) -> String {
@@ -1047,7 +1099,7 @@ pub fn used_icons(project: &Project) -> std::collections::BTreeMap<String, std::
 }
 
 /// Os pacotes de ícones da IDE (`resources/icons`).
-fn icon_packs() -> Vec<String> {
+pub(crate) fn icon_packs() -> Vec<String> {
     std::fs::read_dir(resources_dir().join("icons"))
         .map(|d| d.flatten().filter_map(|e| e.file_name().to_string_lossy().strip_suffix(".txt").map(str::to_string)).collect())
         .unwrap_or_default()
@@ -1180,7 +1232,7 @@ fn form_citations(project: &Project, packs: &[String]) -> std::collections::BTre
 
 /// As citações no código do usuário de todas as linguagens do projeto (e o `src/` da raiz, do
 /// layout antigo): um ícone citado em qualquer uma vai para o app.
-fn code_citations(project: &Project, packs: &[String]) -> std::collections::BTreeMap<String, std::collections::BTreeSet<String>> {
+pub(crate) fn code_citations(project: &Project, packs: &[String]) -> std::collections::BTreeMap<String, std::collections::BTreeSet<String>> {
     let mut used = Default::default();
     let dir = project.dir();
     let files = crate::Files::Dir(dir.clone());
@@ -1284,7 +1336,7 @@ pub fn icons_cited_in(text: &str) -> std::collections::BTreeMap<String, std::col
     used
 }
 
-fn scan_citations(text: &str, packs: &[String], used: &mut std::collections::BTreeMap<String, std::collections::BTreeSet<String>>) {
+pub(crate) fn scan_citations(text: &str, packs: &[String], used: &mut std::collections::BTreeMap<String, std::collections::BTreeSet<String>>) {
     for pack in packs {
         let needle = format!("{pack}:");
         let mut rest = text;
@@ -1298,6 +1350,18 @@ fn scan_citations(text: &str, packs: &[String], used: &mut std::collections::BTr
                 used.entry(pack.clone()).or_default().insert(name);
             }
             rest = &after[len.min(after.len())..];
+        }
+    }
+    // As constantes do acesso tipado (`icons::material::ADD`): o nome pelo pacote da IDE (só os
+    // de ícones; um pacote de animações não tem o arquivo e não acha nada).
+    let constants = aylis_build::cited_icon_constants(text, packs);
+    if constants.is_empty() {
+        return;
+    }
+    let dir = resources_dir().join("icons");
+    for (pack, constant) in constants {
+        if let Some(name) = aylis_build::icon_by_constant(&dir, &pack, &constant) {
+            used.entry(pack).or_default().insert(name);
         }
     }
 }

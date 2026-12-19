@@ -30,6 +30,26 @@ impl LinkService for DesktopLinks {
         crate::linux_session::share(text, files)
     }
 
+    // Os caminhos vão um por vez, para o erro dizer qual falhou (o `trash` manda a lista
+    // inteira de uma vez e não diz).
+    fn move_to_trash(&mut self, paths: &[String]) -> Result<(), String> {
+        #[cfg(feature = "trash")]
+        {
+            for path in paths {
+                if !std::path::Path::new(path).exists() {
+                    return Err(aylis_core::messages::t("não existe: {path}").replace("{path}", path));
+                }
+                trash::delete(path).map_err(|e| aylis_core::messages::t("não foi para a Lixeira: {path} ({error})").replace("{path}", path).replace("{error}", &e.to_string()))?;
+            }
+            Ok(())
+        }
+        #[cfg(not(feature = "trash"))]
+        {
+            let _ = paths;
+            Err(aylis_core::messages::t("a Lixeira precisa da feature `trash` do aylis"))
+        }
+    }
+
     #[cfg(windows)]
     fn can_register_schemes(&self) -> bool {
         true
@@ -173,3 +193,27 @@ impl LinkService for WebLinks {
 
 #[cfg(web)]
 use wasm_bindgen::JsCast;
+
+#[cfg(all(test, feature = "trash", not(any(web, mobile))))]
+mod tests {
+    use super::*;
+
+    /// A Lixeira de verdade: o arquivo sai da pasta, e o que não existe dá o erro com o caminho.
+    /// Ignorado por padrão (deixa um arquivo na Lixeira do usuário): `cargo test -p
+    /// aylis-platform-winit --features trash --lib links -- --ignored`.
+    #[test]
+    #[ignore]
+    fn files_go_to_the_trash() {
+        let dir = std::env::temp_dir().join(format!("aylis-trash-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("apagar.txt");
+        std::fs::write(&file, "teste").unwrap();
+        let missing = dir.join("nao-existe.txt");
+        let mut links = DesktopLinks;
+        links.move_to_trash(&[file.display().to_string()]).unwrap();
+        assert!(!file.exists());
+        let error = links.move_to_trash(&[missing.display().to_string()]).unwrap_err();
+        assert!(error.contains("nao-existe.txt"), "{error}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

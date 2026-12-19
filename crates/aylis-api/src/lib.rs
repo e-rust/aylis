@@ -42,6 +42,7 @@ mod https;
 mod limits;
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
 mod live;
+mod methods;
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
 mod metrics;
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
@@ -67,11 +68,12 @@ mod token;
 mod transfer;
 
 pub use auth::ApiAuthModes;
+pub use methods::ApiMethods;
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
 pub use bridge::ApiBridge;
 pub use crud::ApiTableActions;
-pub use components::{API_LOG, API_PARAM_RECORD, API_REPLY_RECORD, ApiFiles, ApiLog, ApiModule, ApiOpenId, ApiRoute, ApiServer, ApiTable, ApiTask, register, register_auth, register_route, set_session_store, set_state};
-pub use context::{ApiContext, ApiCredentials, ApiError, ApiRequest, ApiResponse, ApiUser, FromParam};
+pub use components::{API_LOG, API_PARAM_RECORD, API_REPLY_RECORD, API_RULE_RECORD, ApiFiles, ApiLog, ApiModule, ApiOpenId, ApiRoute, ApiServer, ApiTable, ApiTask, register, register_auth, register_route, set_session_store, set_state};
+pub use context::{ApiContext, ApiCredentials, ApiError, ApiRequest, ApiResponse, ApiUser, FromParam, field_optional, field_required};
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
 pub use components::{clear_cache, files, register_events, register_socket, register_table, register_task, set_shared_store, sockets, user_sockets};
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
@@ -90,5 +92,5 @@ pub use context::ApiLock;
 pub use limits::{ApiRepeated, ApiSaved, ApiSharedStore};
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
 pub use metrics::{ApiMetric, TIME_BUCKETS};
-pub use model::{ApiAccess, ApiAuth, ApiBusy, ApiCacheBy, ApiDocs, ApiFilesSource, ApiMethod, ApiParam, ApiRateBy, ApiRepeat, ApiReply, ApiRouteKind, ParamPlace, ParamType};
+pub use model::{ApiAccess, ApiAuth, ApiBusy, ApiCacheBy, ApiDocs, ApiFilesSource, ApiInherit, ApiMethod, ApiParam, ApiRateBy, ApiRepeat, ApiReply, ApiRouteKind, ApiRule, ApiRuleKind, ParamPlace, ParamType};
 pub use sessions::{ApiSession, ApiSessionStore, ApiTokens};

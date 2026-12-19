@@ -38,6 +38,9 @@ func (c aylisForm) SetTransition(v Transition) { c.Set("transition", string(v)) 
 func (c aylisForm) LayerCache() LayerCaching { return LayerCaching(asText(c.Get("layer_cache"))) }
 func (c aylisForm) SetLayerCache(v LayerCaching) { c.Set("layer_cache", string(v)) }
 
+func (c aylisForm) ImageQuality() ImageQuality { return ImageQuality(asText(c.Get("image_quality"))) }
+func (c aylisForm) SetImageQuality(v ImageQuality) { c.Set("image_quality", string(v)) }
+
 func (c aylisForm) FrameReuseKb() int64 { return int64(asNumber(c.Get("frame_reuse_kb"))) }
 func (c aylisForm) SetFrameReuseKb(v int64) { c.Set("frame_reuse_kb", v) }
 

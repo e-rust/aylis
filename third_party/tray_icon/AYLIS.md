@@ -16,6 +16,17 @@ em 09/12/2026, com as duas mudanças reaplicadas; a 0.28.0 ainda não tem nenhum
   e um app que substitui outro no mesmo caminho não consegue herdar o lugar do ícone dele.
   Nas outras plataformas, ignorado.
 
+Acrescentados em 18/12/2026, também só no Windows:
+
+- O clique com o app elevado (`src/platform_impl/windows/mod.rs`): a janela oculta do ícone
+  libera pelo UIPI (`ChangeWindowMessageFilterEx`) a mensagem de callback do ícone
+  (`WM_USER_TRAYICON`), além da `TaskbarCreated` que o original já libera. O Explorer roda sem
+  elevação, e com o app como administrador os cliques no ícone nunca chegavam. A conferência é
+  manual: rodar um app com `TrayIcon` como administrador e clicar no ícone.
+- `TrayIcon::show_balloon(title, text)`: o balão clássico (`NIF_INFO`) colado ao ícone (o
+  `balloon_style = classic` do `TrayIcon` do Aylis). O Windows 10 e o 11 podem mostrá-lo como
+  notificação, conforme a configuração do sistema.
+
 O patch e o texto para oferecer ao projeto original (as duas mudanças) estão em `UPSTREAM.md`.
 Voltar para a versão do crates.io quando as duas estiverem numa versão publicada.
 

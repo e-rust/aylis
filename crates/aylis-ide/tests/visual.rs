@@ -159,7 +159,7 @@ fn the_api_routes_look_like_the_reference() {
     let mut project = create_with(&dir, "Loja", aylis_project::Language::Rust, &options).unwrap();
     let entry = project.add_data_module("dmClientes").unwrap();
     let route = |name: &str, method: &str, path: &str, handler: &str, permission: &str| {
-        serde_json::json!({ "class": "ApiRoute", "name": name, "method": method, "path": path, "handler": handler, "permission": permission })
+        serde_json::json!({ "class": "ApiRoute", "name": name, "methods": [method], "path": path, "handler": handler, "permission": permission })
     };
     let mut live = route("rotAvisos", "get", "/avisos", "acompanhar", "clientes.ler");
     live["kind"] = "events".into();
@@ -180,6 +180,10 @@ fn the_api_routes_look_like_the_reference() {
     let state = shared(Document::new());
     let mut ide = app::build(state.clone());
     actions::open_project(&mut ide.ui, &state, &ide.ids, &project.path);
+    // A IDE com o projeto de API: a aba fixa das rotas e a paleta só com os não visuais.
+    app::refresh(&mut ide.ui, &state, &ide.ids);
+    let main = ide.form;
+    let tab = render(&mut ide.ui, main);
     aylis_ide::apiview::open(&mut ide.ui, &state, &ide.ids);
     let form = *ide.ui.open_forms().last().unwrap();
     let image = render(&mut ide.ui, form);
@@ -192,7 +196,15 @@ fn the_api_routes_look_like_the_reference() {
             ids.extend(ui.children(ids[i]).iter().copied());
             i += 1;
         }
-        let button = ids.into_iter().find(|&id| ui.get::<aylis_controls::Button>(id).is_some_and(|b| b.text == caption)).unwrap();
+        // "+ Rota" e "+ Site" são itens do menu do "+ Novo".
+        let item = caption.strip_prefix("+ ");
+        let button = ids
+            .into_iter()
+            .find(|&id| match item {
+                Some(item) => ui.get::<aylis_controls::MenuItem>(id).is_some_and(|m| m.text == item),
+                None => ui.get::<aylis_controls::Button>(id).is_some_and(|b| b.text == caption),
+            })
+            .unwrap();
         ui.click(button);
         let dialog = *ui.open_forms().last().unwrap();
         let image = render(ui, dialog);
@@ -202,6 +214,7 @@ fn the_api_routes_look_like_the_reference() {
     let (docs, stats, new_route, new_site, cors) = (dialog("Documentação…"), dialog("Estatísticas…"), dialog("+ Rota"), dialog("+ Site"), dialog("CORS…"));
     let _ = std::fs::remove_dir_all(&dir);
     check("rotas-api", image);
+    check("rotas-api-aba", tab);
     check("rotas-api-documentacao", docs);
     check("rotas-api-estatisticas", stats);
     check("rotas-api-rota", new_route);

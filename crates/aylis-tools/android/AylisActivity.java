@@ -7,6 +7,7 @@ import android.text.Editable;
 import android.text.InputType;
 import android.text.Selection;
 import android.view.KeyEvent;
+import android.view.KeyCharacterMap;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -35,7 +36,8 @@ import android.view.inputmethod.InputMethodManager;
 public class AylisActivity extends NativeActivity {
     // Registrados pelo aylis (RegisterNatives) quando o android_main começa.
     static native void nativeEdit(int before, int after, String text);
-    static native void nativeKey(int keyCode);
+    /** A tecla e os modificadores (`getMetaState()`): o Shift das setas e o Ctrl dos atalhos. */
+    static native void nativeKey(int keyCode, int metaState);
     /** Eventos do WebView: kind 0 = carregou, 1 = vai navegar, 2 = mensagem da página. */
     static native void nativeWebEvent(long id, int kind, String text);
     static native void nativeNotification(long component, String action, int id, String tag, String path);
@@ -4934,11 +4936,18 @@ public class AylisActivity extends NativeActivity {
         public boolean sendKeyEvent(KeyEvent event) {
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
                 int code = event.getKeyCode();
-                int ch = event.getUnicodeChar();
+                int meta = event.getMetaState();
+                // O caractere com os modificadores (o Shift, o Caps Lock, o AltGr): sem o
+                // `metaState`, Shift+a chegava `a` e Shift+2 chegava `2` (o teclado físico nos
+                // campos de senha e sem sugestões, em que o teclado do sistema repassa a tecla crua).
+                int ch = event.getUnicodeChar(meta);
+                // Com Ctrl ou a tecla Meta é atalho (Ctrl+A, Ctrl+C, Ctrl+V), não texto.
+                boolean shortcut = (meta & (KeyEvent.META_CTRL_ON | KeyEvent.META_META_ON)) != 0;
                 if (code == KeyEvent.KEYCODE_DEL || code == KeyEvent.KEYCODE_FORWARD_DEL || code == KeyEvent.KEYCODE_ENTER
                         || code == KeyEvent.KEYCODE_TAB || (code >= KeyEvent.KEYCODE_DPAD_UP && code <= KeyEvent.KEYCODE_DPAD_RIGHT)
-                        || code == KeyEvent.KEYCODE_MOVE_HOME || code == KeyEvent.KEYCODE_MOVE_END || ch == 0) {
-                    nativeKey(code);
+                        || code == KeyEvent.KEYCODE_MOVE_HOME || code == KeyEvent.KEYCODE_MOVE_END || ch == 0 || shortcut
+                        || (ch & KeyCharacterMap.COMBINING_ACCENT) != 0) {
+                    nativeKey(code, meta);
                 } else {
                     nativeEdit(0, 0, new String(Character.toChars(ch)));
                 }
@@ -4948,7 +4957,7 @@ public class AylisActivity extends NativeActivity {
 
         @Override
         public boolean performEditorAction(int action) {
-            nativeKey(KeyEvent.KEYCODE_ENTER);
+            nativeKey(KeyEvent.KEYCODE_ENTER, 0);
             return true;
         }
     }

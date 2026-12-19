@@ -40,14 +40,16 @@ fn text_file(path: &Path) -> bool {
     })
 }
 
-/// A palavra solta (`Delphi`, `FMX`, `VCL`, em qualquer caixa), não no meio de outra.
+/// A palavra solta (`Delphi`, `FMX`, `VCL`, em qualquer caixa), não no meio de outra nem de um
+/// nome de código (o `no_delphi` deste teste, citado na documentação dos testes).
 fn mentions(line: &str) -> bool {
     let lower = line.to_lowercase();
     ["delphi", "fmx", "vcl"].iter().any(|word| {
         lower.match_indices(word).any(|(i, _)| {
             let before = lower[..i].chars().next_back();
             let after = lower[i + word.len()..].chars().next();
-            !before.is_some_and(|c| c.is_alphanumeric()) && !after.is_some_and(|c| c.is_alphanumeric())
+            let word_char = |c: char| c.is_alphanumeric() || c == '_';
+            !before.is_some_and(word_char) && !after.is_some_and(word_char)
         })
     })
 }

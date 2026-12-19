@@ -31,7 +31,7 @@ fn load(server: Value, route: Value) -> (Ui, Journal) {
         "class": "ApiModule", "name": "modChat", "children": [chat,
             { "class": "ApiRoute", "name": "rotAvisos", "kind": "events", "path": "/avisos", "handler": "avisos" },
             { "class": "ApiRoute", "name": "rotPublica", "kind": "websocket", "path": "/publica/{sala}", "handler": "conversar", "access": "public", "params": [{ "name": "sala", "place": "path", "kind": "integer" }, { "name": "nome" }] },
-            { "class": "ApiRoute", "name": "rotAvisar", "method": "post", "path": "/avisar", "handler": "avisar", "access": "public", "params": [{ "name": "sala", "place": "body" }, { "name": "usuario", "place": "body" }, { "name": "fechar", "place": "body", "kind": "boolean" }] } ] }] } });
+            { "class": "ApiRoute", "name": "rotAvisar", "methods": "post", "path": "/avisar", "handler": "avisar", "access": "public", "params": [{ "name": "sala", "place": "body" }, { "name": "usuario", "place": "body" }, { "name": "fechar", "place": "body", "kind": "boolean" }] } ] }] } });
     let mut ui = new_ui();
     let journal = Journal::default();
     register_auth(&mut ui, "dmApi.entrar", |c, _: &ApiContext| match c {
@@ -390,7 +390,7 @@ fn the_session_ends_the_connection() {
 #[test]
 fn the_wrong_registers() {
     for (route, expected) in [
-        (json!({ "method": "post" }), "sempre GET"),
+        (json!({ "methods": "post" }), "sempre GET"),
         (json!({ "max_concurrent": 1 }), "não usa"),
         (json!({ "stream_body": true }), "stream_body"),
         (json!({ "handler": "avisos" }), "tipos diferentes"),

@@ -151,6 +151,15 @@ fn a_path_shape_is_stretched_to_the_form() {
         let soft = (0..W).flat_map(|x| (0..H).map(move |y| (x, y))).filter(|&(x, y)| (1..255).contains(&alpha(&rgba, x, y))).count();
         assert!(soft > 100, "{painter}: a borda não é suave ({soft})");
     }
+    // Um anel (os dois retângulos no mesmo sentido): o buraco fica transparente, pela regra
+    // par-ímpar, como a região da janela no Windows.
+    for painter in painters() {
+        let (mut ui, form) = shaped_form("path", Color::rgb(200, 0, 0));
+        ui.set_prop(form, "shape_path", "M 0 0 L 100 0 L 100 100 L 0 100 Z M 30 30 L 70 30 L 70 70 L 30 70 Z").unwrap();
+        let rgba = render(painter, &mut ui, form);
+        assert_eq!(alpha(&rgba, W / 2, H / 2), 0, "{painter}: o buraco ficou pintado");
+        assert_eq!(alpha(&rgba, 10, H / 2), 255, "{painter}: o anel");
+    }
     let (mut ui, form) = shaped_form("path", Color::WHITE);
     ui.set_prop(form, "shape_path", "isto não é um caminho").unwrap();
     assert_eq!(ui.component(form).unwrap().clip_shape(), None, "inválido: o retângulo");

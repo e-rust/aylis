@@ -112,11 +112,9 @@ fn only_visible_rows_are_prepared_and_painted() {
     let mut s = setup(100_000);
     assert_eq!(grid(&s).cached_rows(), 11, "10 linhas inteiras + 1 parcial");
     let mut counter = Counter::default();
-    let started = std::time::Instant::now();
+    // O custo pela contagem, sem relógio (o `grid_requests` confere que ele não cresce com as linhas).
     s.ui.paint(s.form, &mut counter);
-    let elapsed = started.elapsed();
     assert!(counter.texts <= 3 + 11 * 3 + 2, "textos pintados: {}", counter.texts);
-    assert!(elapsed.as_millis() < 200, "pintura com 100 mil registros levou {elapsed:?}");
 
     // ir ao último registro custa o mesmo
     s.ui.key_down(s.form, ctrl(Key::End));

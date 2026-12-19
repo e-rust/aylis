@@ -448,6 +448,11 @@ fn painting_only_the_damaged_area_gives_the_same_image_in_the_browser() {
             let _ = ui.take_damage(form);
             if let Some((partial, area)) = partial {
                 compared += 1;
+                // Quase sempre iguais: a comparação inteira antes da por tom, pixel a pixel.
+                if partial == full {
+                    previous = full;
+                    continue;
+                }
                 let count = partial.chunks(4).zip(full.chunks(4)).filter(|(p, q)| (0..3).any(|i| p[i].abs_diff(q[i]) > TOLERANCE)).count();
                 if count > 0 {
                     failures.push(format!("{class} ({step}): {count} pixels diferentes na área {area:?}, até {} tons", worst_tones(&partial, &full)));

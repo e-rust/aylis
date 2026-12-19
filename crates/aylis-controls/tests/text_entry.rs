@@ -41,7 +41,40 @@ fn setup() -> (Ui, ComponentId) {
     setup_size(800.0, 600.0)
 }
 
+/// O idioma é do processo: o teste em inglês passa sozinho, e os outros (que leem os textos em
+/// português) esperam. Cada teste roda na sua thread, que guarda a leitura até o fim dele.
+static LANGUAGE: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+thread_local! {
+    static READING: RefCell<Option<std::sync::RwLockReadGuard<'static, ()>>> = const { RefCell::new(None) };
+    static WRITING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// O idioma de volta ao português no fim do teste em inglês, mesmo se ele falhar.
+struct English(#[allow(dead_code)] std::sync::RwLockWriteGuard<'static, ()>);
+
+impl English {
+    fn set() -> Self {
+        let guard = LANGUAGE.write().unwrap_or_else(|e| e.into_inner());
+        WRITING.set(true);
+        aylis_core::messages::set_language("en");
+        English(guard)
+    }
+}
+
+impl Drop for English {
+    fn drop(&mut self) {
+        aylis_core::messages::set_language("pt");
+        WRITING.set(false);
+    }
+}
+
 fn setup_size(w: f32, h: f32) -> (Ui, ComponentId) {
+    if !WRITING.get() {
+        READING.with(|r| {
+            r.borrow_mut().get_or_insert_with(|| LANGUAGE.read().unwrap_or_else(|e| e.into_inner()));
+        });
+    }
     let mut ui = Ui::new();
     aylis_controls::register(&mut ui);
     let f = ui.add_root(Form::new("teste", w, h));
@@ -468,7 +501,7 @@ fn otp_length_shrink_and_on_complete() {
 
 #[test]
 fn hotkey_and_popup_edit_placeholders_in_english() {
-    aylis_core::messages::set_language("en");
+    let english = English::set();
     let (mut ui, f) = setup();
     let h = ui.create("HotkeyEdit", Some(f)).unwrap();
     place(&mut ui, h, 10.0, 60.0, 200.0, 32.0);
@@ -476,7 +509,7 @@ fn hotkey_and_popup_edit_placeholders_in_english() {
     place(&mut ui, p, 10.0, 10.0, 200.0, 32.0);
     let _ = ui.set_prop(p, "text", "");
     let texts = paint(&mut ui, f).texts;
-    aylis_core::messages::set_language("pt");
+    drop(english);
     println!("em inglês: {texts:?}");
     assert!(!texts.iter().any(|t| t == "Vazio" || t == "Pressione as teclas"), "{texts:?}");
 }

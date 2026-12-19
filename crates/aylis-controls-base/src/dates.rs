@@ -682,6 +682,9 @@ pub struct DateEdit {
     pub edit: Edit,
     /// A data, em ISO (`2026-10-24`); a tela mostra no formato do idioma. Vazia = nenhuma.
     pub date: String,
+    /// Mostra o botão do calendário (o padrão). Desligado, o campo é só de digitar: nem o
+    /// clique na ponta nem F4 e Alt+↓ abrem o calendário.
+    pub show_button: bool,
     pattern: String,
     popup: Dropdown,
 }
@@ -693,7 +696,7 @@ impl Default for DateEdit {
         edit.filter = Some(|c| c.is_ascii_digit() || matches!(c, '/' | '-' | '.'));
         edit.silent = true;
         edit.right_inset = BUTTON - 6.0;
-        Self { edit, date: String::new(), pattern: "dd/mm/yyyy".into(), popup: Dropdown::default() }
+        Self { edit, date: String::new(), show_button: true, pattern: "dd/mm/yyyy".into(), popup: Dropdown::default() }
     }
 }
 
@@ -713,6 +716,9 @@ impl DateEdit {
     }
 
     fn after_set(&mut self, name: &str) {
+        if name == "show_button" {
+            self.edit.right_inset = if self.show_button { BUTTON - 6.0 } else { 0.0 };
+        }
         if name == "date" {
             // Valor inválido pelo código não fica gravado (o mesmo que o usuário não consegue).
             self.date = self.selected().map(|d| d.iso()).unwrap_or_default();
@@ -775,7 +781,8 @@ impl Component for DateEdit {
     }
 
     properties! {
-        date: String as Date => "Data";
+        date: String as Date => "Data",
+        show_button: bool => "Appearance";
         events: on_change: Option<aylis_core::Date>;
         on_set: after_set
     }
@@ -790,7 +797,7 @@ impl Component for DateEdit {
 
     fn pointer_down(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         let width = self.edit.base.bounds().width;
-        if event.button == PointerButton::Primary && event.position.x >= width - BUTTON {
+        if self.show_button && event.button == PointerButton::Primary && event.position.x >= width - BUTTON {
             if self.popup.is_open() {
                 self.close(ctx);
             } else {
@@ -805,8 +812,10 @@ impl Component for DateEdit {
 
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
         match event.key {
-            Key::F(4) => {}
-            Key::Down if event.modifiers.alt => {}
+            Key::F(4) if self.show_button => {}
+            Key::Down if event.modifiers.alt && self.show_button => {}
+            Key::F(4) => return self.edit.key_down(ctx, event),
+            Key::Down if event.modifiers.alt => return self.edit.key_down(ctx, event),
             Key::Escape if self.popup.is_open() => {
                 self.close(ctx);
                 ctx.set_handled();
@@ -854,6 +863,9 @@ impl Component for DateEdit {
     }
 
     fn paint_after(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
+        if !self.show_button {
+            return;
+        }
         // Ícone de calendário.
         let r = ctx.rect;
         let icon = RectF::new(r.right() - BUTTON + 6.0, r.center().y - 7.0, 16.0, 14.0);
@@ -1092,6 +1104,9 @@ pub struct DateTimeEdit {
     pub date_time: String,
     /// Minutos somados pelas setas na parte da hora.
     pub increment: u32,
+    /// Mostra o botão do calendário (o padrão). Desligado, o campo é só de digitar: nem o
+    /// clique na ponta nem F4 e Alt+↓ abrem o calendário.
+    pub show_button: bool,
     pattern: String,
     popup: Dropdown,
 }
@@ -1103,7 +1118,7 @@ impl Default for DateTimeEdit {
         edit.filter = Some(|c| c.is_ascii_digit() || matches!(c, '/' | '-' | '.' | ':' | ' '));
         edit.silent = true;
         edit.right_inset = BUTTON - 6.0;
-        Self { edit, date_time: String::new(), increment: 1, pattern: "dd/mm/yyyy".into(), popup: Dropdown::default() }
+        Self { edit, date_time: String::new(), increment: 1, show_button: true, pattern: "dd/mm/yyyy".into(), popup: Dropdown::default() }
     }
 }
 
@@ -1140,6 +1155,9 @@ impl DateTimeEdit {
     }
 
     fn after_set(&mut self, name: &str) {
+        if name == "show_button" {
+            self.edit.right_inset = if self.show_button { BUTTON - 6.0 } else { 0.0 };
+        }
         if name == "date_time" {
             // Valor inválido pelo código não fica gravado (o mesmo que o usuário não consegue).
             self.date_time = Self::normalize(&self.date_time).unwrap_or_default();
@@ -1215,7 +1233,8 @@ impl Component for DateTimeEdit {
 
     properties! {
         date_time: String as DateTime => "Data",
-        increment: u32 => "Behavior";
+        increment: u32 => "Behavior",
+        show_button: bool => "Appearance";
         events: on_change: Option<aylis_core::DateTime>;
         on_set: after_set
     }
@@ -1230,7 +1249,7 @@ impl Component for DateTimeEdit {
 
     fn pointer_down(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         let width = self.edit.base.bounds().width;
-        if event.button == PointerButton::Primary && event.position.x >= width - BUTTON {
+        if self.show_button && event.button == PointerButton::Primary && event.position.x >= width - BUTTON {
             self.toggle(ctx);
             ctx.set_handled();
             return;
@@ -1240,8 +1259,10 @@ impl Component for DateTimeEdit {
 
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
         match event.key {
-            Key::F(4) => self.toggle(ctx),
-            Key::Down if event.modifiers.alt => self.toggle(ctx),
+            Key::F(4) if self.show_button => self.toggle(ctx),
+            Key::Down if event.modifiers.alt && self.show_button => self.toggle(ctx),
+            Key::F(4) => return self.edit.key_down(ctx, event),
+            Key::Down if event.modifiers.alt => return self.edit.key_down(ctx, event),
             Key::Escape if self.popup.is_open() => self.close(ctx),
             Key::Enter => {
                 self.commit(ctx);
@@ -1288,6 +1309,9 @@ impl Component for DateTimeEdit {
     }
 
     fn paint_after(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
+        if !self.show_button {
+            return;
+        }
         // O mesmo ícone de calendário do DateEdit.
         let r = ctx.rect;
         let icon = RectF::new(r.right() - BUTTON + 6.0, r.center().y - 7.0, 16.0, 14.0);

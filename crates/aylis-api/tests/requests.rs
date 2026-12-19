@@ -99,8 +99,8 @@ fn app(server: Value) -> Ui {
         route("grande", json!({ "params": [{ "name": "vezes", "kind": "integer", "default": "1000" }] })),
         route("guardada", json!({ "handler": "grande", "cache_time": 60_000, "params": [{ "name": "vezes", "kind": "integer", "default": "1000" }] })),
         route("foto", json!({})),
-        route("receber", json!({ "method": "post", "stream_body": true, "max_body": 50_000_000 })),
-        route("enviar", json!({ "method": "post", "repeat": "key", "params": [
+        route("receber", json!({ "methods": "post", "stream_body": true, "max_body": 50_000_000 })),
+        route("enviar", json!({ "methods": "post", "repeat": "key", "params": [
             { "name": "nome", "place": "body", "required": true, "min": "2" },
             { "name": "copias", "place": "body", "kind": "integer", "default": "1" },
             { "name": "tags", "place": "body", "kind": "list" },

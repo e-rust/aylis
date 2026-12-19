@@ -234,6 +234,9 @@ impl Table {
                 ..route(TableJob::Apply, "gravar", format!("Grava as alterações de {name}"))
             });
         }
+        for r in &mut out {
+            r.methods = r.method.into();
+        }
         out
     }
 

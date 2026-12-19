@@ -138,6 +138,18 @@ fn write_pack(root: &Path, file: &str, title: &str, license_name: &str, license_
     }
     std::fs::write(&path, &text).map_err(|e| format!("{}: {e}", path.display()))?;
     println!("  icons/{file}: {} ícones, {} KB", icons.len(), text.len() / 1024);
+    // Os nomes também no crate das constantes (`aylis::icons::material::ADD`), que vai para o
+    // crates.io sem a pasta resources (o teste `names_match_the_packs` confere).
+    let names = root.join("../crates/aylis-icons/names").join(file);
+    if names.parent().is_some_and(Path::is_dir) {
+        let pack = file.trim_end_matches(".txt");
+        let mut list = format!("# Os nomes do pacote {pack} (resources/icons/{file}), um por linha: as constantes de aylis::icons. Refeito pelo aylis-tool resources; o teste names_match_the_packs confere.\n");
+        for name in icons.keys() {
+            list.push_str(name);
+            list.push('\n');
+        }
+        std::fs::write(&names, list).map_err(|e| format!("{}: {e}", names.display()))?;
+    }
     Ok(())
 }
 

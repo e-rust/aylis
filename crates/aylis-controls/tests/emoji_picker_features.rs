@@ -221,3 +221,23 @@ fn the_search_is_an_edit_that_drives_the_filter() {
     assert_eq!(ui.get::<EmojiPicker>(picker).unwrap().filter, "");
     assert_eq!(ui.children(picker), [edit], "um campo só, reaproveitado");
 }
+
+/// O caminho rápido do Skia (cada caractere procurado na fonte, sem montar parágrafo) responde
+/// igual ao parágrafo para todo o catálogo, e a consulta inteira cabe num quadro: era ~1,4 s na
+/// primeira abertura do seletor.
+#[test]
+fn the_fast_glyph_check_of_skia_agrees_with_the_paragraph() {
+    use aylis_core::TextService;
+    let style = TextStyle { font: FontSpec { size: 28.0, ..Default::default() }, ..Default::default() };
+    let skia = aylis_skia::SkiaRenderer::new().text_service();
+    let t = std::time::Instant::now();
+    let fast: Vec<bool> = aylis_controls::emoji_list().iter().map(|e| skia.has_glyphs(e.emoji, &style).unwrap()).collect();
+    let took = t.elapsed();
+    let differ: Vec<String> = aylis_controls::emoji_list().iter().zip(&fast).filter(|(e, f)| skia.has_glyphs_by_paragraph(e.emoji, &style) != **f).map(|(e, f)| format!("{} rápido={f}", e.emoji)).collect();
+    let t = std::time::Instant::now();
+    let by_paragraph: Vec<bool> = aylis_controls::emoji_list().iter().map(|e| skia.has_glyphs_by_paragraph(e.emoji, &style)).collect();
+    println!("{} emojis: {took:?} (pelo parágrafo, {:?}); {} com fonte", fast.len(), t.elapsed(), fast.iter().filter(|f| **f).count());
+    assert_eq!(by_paragraph.len(), fast.len());
+    assert!(differ.is_empty(), "respostas diferentes do parágrafo: {differ:?}");
+}
+

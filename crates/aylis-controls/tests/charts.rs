@@ -273,6 +273,7 @@ fn sankey_draws_one_band_per_flow_and_nodes_by_the_largest_side() {
 
 /// Grava o Sankey e o waffle para conferir a olho (`AYLIS_CHARTS=pasta`).
 #[test]
+#[ignore = "só grava as imagens para conferir a olho: AYLIS_CHARTS=pasta e --ignored"]
 fn save_sankey_and_waffle_for_a_look() {
     let Some(dir) = std::env::var_os("AYLIS_CHARTS") else { return };
     for (kind, labels, series) in [

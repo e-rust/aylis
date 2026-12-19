@@ -271,6 +271,18 @@ fn call_tool(name: &str, args: Value, poster: &Poster) -> Value {
     // "Executando…", e a compilação que falhava depois não era avisada; relatório do
     // RTSPlayer, 10/11).
     if matches!(name, "run" | "run_without_debug" | "debug") {
+        // Com o app aberto, o Executar só dizia "já está em execução", e a resposta saía
+        // `compiled: true, running: true` pelo app velho, sem compilar a mudança (relatado por
+        // um app, 18/12): para o que está rodando e só então compila e abre de novo.
+        match peek(poster, |state| state.borrow().job.is_some() || state.borrow().debugger.active()) {
+            Ok(true) => {
+                if let Err(e) = stop_and_wait(poster) {
+                    return text_result(format!("o app aberto não parou para executar de novo: {e}"), true);
+                }
+            }
+            Ok(false) => {}
+            Err(e) => return text_result(e, true),
+        }
         let tool = name.to_string();
         let wait = args_wait(&args);
         let first = on_ui(poster, move |ui, state, ids| {
@@ -287,18 +299,10 @@ fn call_tool(name: &str, args: Value, poster: &Poster) -> Value {
     // "parando" na hora, e um `run` logo depois era derrubado pela parada do anterior (o
     // relatório do player de música, 21/11).
     if name == "stop" {
-        if let Err(e) = on_ui(poster, |ui, state, ids| run_tool(ui, state, ids, "stop", &Value::Null)).and_then(|r| r) {
-            return text_result(e, true);
-        }
-        let deadline = std::time::Instant::now() + Duration::from_secs(15);
-        loop {
-            match peek(poster, |state| state.borrow().job.is_none() && !state.borrow().debugger.active()) {
-                Ok(true) => return text_result("parado", false),
-                Ok(false) if std::time::Instant::now() < deadline => std::thread::sleep(Duration::from_millis(200)),
-                Ok(false) => return text_result("ainda parando depois de 15 s (status diz quando terminar)", true),
-                Err(e) => return text_result(e, true),
-            }
-        }
+        return match stop_and_wait(poster) {
+            Ok(()) => text_result("parado", false),
+            Err(e) => text_result(e, true),
+        };
     }
     // Passado o prazo, "em andamento" com o número da tarefa, e a chamada continua: o
     // `task_status` traz o fim (M12 do Tabernáculo: respondia "a IDE não respondeu", e quem
@@ -309,6 +313,19 @@ fn call_tool(name: &str, args: Value, poster: &Poster) -> Value {
         let _ = tx.send(tool_value(run_tool(ui, state, ids, &tool, &args)));
     });
     crate::mcp_tasks::wait_or_defer(rx, name, crate::mcp_tasks::DEADLINE)
+}
+
+/// Manda parar o app (ou a compilação, ou a depuração) e espera terminar, até 15 s.
+fn stop_and_wait(poster: &Poster) -> Result<(), String> {
+    on_ui(poster, |ui, state, ids| run_tool(ui, state, ids, "stop", &Value::Null)).and_then(|r| r)?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        match peek(poster, |state| state.borrow().job.is_none() && !state.borrow().debugger.active())? {
+            true => return Ok(()),
+            false if std::time::Instant::now() < deadline => std::thread::sleep(Duration::from_millis(200)),
+            false => return Err("ainda parando depois de 15 s (status diz quando terminar)".into()),
+        }
+    }
 }
 
 /// Uma consulta na thread da interface sem refazer a IDE (o `on_ui` refaz a cada chamada).
@@ -756,6 +773,7 @@ fn context_place(ui: &Ui, ids: &Ids, popup: aylis_core::ComponentId) -> String {
         (ids.messages_panel, "Mensagens"),
         (ids.tabs, "Abas dos forms"),
         (ids.code_host, "Código"),
+        (ids.routes_host, "Rotas da API"),
         (ids.surface, "Designer"),
         (ids.home, "Tela inicial"),
     ];
@@ -1093,6 +1111,9 @@ fn apply_layout(state: &Shared, layout: &str, dry_run: bool) -> Result<Value, St
         let list: Vec<String> = errors.iter().map(ToString::to_string).collect();
         return Err(format!("{} erro(s) no layout (nada foi trocado):\n- {}", list.len(), list.join("\n- ")));
     }
+    if let Ok(after) = serde_json::from_str::<Value>(layout) {
+        new_param_problems(state, &after)?;
+    }
     if dry_run {
         return Ok(Value::String("o layout carrega sem erros (dry_run: nada foi trocado)".into()));
     }
@@ -1100,6 +1121,44 @@ fn apply_layout(state: &Shared, layout: &str, dry_run: bool) -> Result<Value, St
     crate::assetdialogs::register_icons_in(&mut st.doc.ui, layout);
     st.doc.replace_json(layout)?;
     Ok(Value::String("layout trocado".into()))
+}
+
+/// Recusa a mudança que deixa uma rota da API com um parâmetro inválido (o nome, o tipo, o lugar):
+/// a rota sairia do código gerado, e o erro só aparecia ao executar (relatado por um app, 18/12).
+/// Só o erro novo: um form que já tinha um continua aceitando as outras mudanças.
+fn new_param_problems(state: &Shared, after: &Value) -> Result<(), String> {
+    let before: Value = serde_json::from_str(&state.borrow().doc.to_json()?).map_err(|e| e.to_string())?;
+    let old = aylis_api::model::param_problems(&before);
+    let new: Vec<String> = aylis_api::model::param_problems(after).into_iter().filter(|p| !old.contains(p)).collect();
+    if new.is_empty() {
+        return Ok(());
+    }
+    Err(format!("{} erro(s) nas rotas da API (nada foi trocado):\n- {}", new.len(), new.join("\n- ")))
+}
+
+/// O mesmo para mudar propriedades: as das rotas (onde ficam os parâmetros), conferidas no JSON do
+/// form com elas.
+fn refuse_route_params(state: &Shared, targets: &[aylis_core::ComponentId], props: &[(String, Value)]) -> Result<(), String> {
+    let names: Vec<String> = {
+        let st = state.borrow();
+        targets.iter().filter(|&&id| st.doc.ui.class_name(id).is_some_and(|c| c == "ApiRoute")).filter_map(|&id| st.doc.ui.name(id).map(str::to_string)).collect()
+    };
+    if names.is_empty() {
+        return Ok(());
+    }
+    let mut after: Value = serde_json::from_str(&state.borrow().doc.to_json()?).map_err(|e| e.to_string())?;
+    fn set(node: &mut Value, names: &[String], props: &[(String, Value)]) {
+        if node["name"].as_str().is_some_and(|n| names.iter().any(|w| w == n)) {
+            for (key, value) in props {
+                node[key.as_str()] = value.clone();
+            }
+        }
+        if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
+            children.iter_mut().for_each(|c| set(c, names, props));
+        }
+    }
+    set(&mut after["root"], &names, props);
+    new_param_problems(state, &after)
 }
 
 /// Troca o nó com o nome `name` (na árvore do JSON do layout) por `node`.
@@ -1371,6 +1430,7 @@ fn run_tool_on(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value)
                 let status = state.borrow().status.clone();
                 return Ok(Value::String(if started && !status.is_empty() { format!("name alterado; {status}") } else { "name alterado".into() }));
             }
+            refuse_route_params(state, &[id], &[(property.to_string(), value.clone())])?;
             let mut st = state.borrow_mut();
             if let Some(text) = value.as_str() {
                 crate::assetdialogs::register_icons_in(&mut st.doc.ui, &format!("\"{text}\""));
@@ -1409,6 +1469,8 @@ fn run_tool_on(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value)
             let names: Vec<String> = args.get("components").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
             let props = args.get("properties").and_then(Value::as_object).ok_or("informe `properties`: { \"propriedade\": valor, ... }")?;
             let targets: Vec<aylis_core::ComponentId> = if names.is_empty() { vec![component(state, "")?] } else { names.iter().map(|n| component(state, n)).collect::<Result<_, _>>()? };
+            let all: Vec<(String, Value)> = props.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+            refuse_route_params(state, &targets, &all)?;
             let mut done = Vec::new();
             for (property, value) in props {
                 if property == "name" {
@@ -1511,6 +1573,9 @@ fn run_tool_on(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value)
                 let mut out = Vec::new();
                 for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
                     let path = entry.path();
+                    if path.extension().is_none_or(|e| e != "txt") {
+                        continue;
+                    }
                     let Some(pack) = path.file_stem().and_then(|s| s.to_str()).map(str::to_string) else { continue };
                     let Ok(text) = std::fs::read_to_string(&path) else { continue };
                     out.extend(text.lines().filter(|l| !l.starts_with('#')).filter_map(|l| l.split_once('\t')).map(|(name, _)| format!("{pack}:{name}")));
@@ -1520,7 +1585,19 @@ fn run_tool_on(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value)
             let words: Vec<String> = arg(args, "query").to_lowercase().split_whitespace().map(str::to_string).collect();
             let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(40) as usize;
             let found: Vec<&String> = names.iter().filter(|n| words.iter().all(|w| n.to_lowercase().contains(w))).take(limit).collect();
-            Ok(json!({ "icons": found, "note": "use no `icon` do componente como está (pacote:nome)" }))
+            let mut result = json!({ "icons": found, "note": "use no `icon` do componente como está (pacote:nome); no código Rust, a constante (aylis::icons::material::ADD)" });
+            // Os nomes antigos do Material Icons (`expand_more`) que a busca acha: o nome atual
+            // (o app usa os atuais, sem apelidos).
+            let renamed: serde_json::Map<String, Value> = aylis::icons::renamed_names()
+                .filter(|(old, _)| !words.is_empty() && words.iter().all(|w| old.contains(w.trim_start_matches("material:"))))
+                .take(limit)
+                .map(|(old, new)| (format!("material:{old}"), if new.is_empty() { Value::Null } else { Value::from(format!("material:{new}")) }))
+                .collect();
+            if !renamed.is_empty() {
+                result["renamed"] = Value::Object(renamed);
+                result["renamed_note"] = Value::from("nomes antigos do Material Icons que o pacote não tem, com o nome atual (null: sem equivalente); vale igual para material-rounded e material-sharp");
+            }
+            Ok(result)
         }
         "class_info" => {
             let class = arg(args, "class");
@@ -1565,7 +1642,18 @@ fn run_tool_on(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value)
             let files: Vec<String> = files.iter().map(|f| f.display().to_string()).collect();
             // A classe com nome errado (G02 do Tabernáculo): o agente fica sabendo e corrige.
             let suspicious = state.borrow().project.as_ref().map(aylis_project::bindings::suspicious_classes).unwrap_or_default();
-            Ok(if suspicious.is_empty() { json!(files) } else { json!({"files": files, "warnings": suspicious}) })
+            // A conferência do projeto, a mesma do `check` e do Executar: o erro de uma rota (um
+            // parâmetro com nome inválido) aparecia só ao executar (relatado por um app, 18/12).
+            let issues = crate::mcp_project::check_issues(state)?;
+            if suspicious.is_empty() && issues.is_empty() {
+                return Ok(json!(files));
+            }
+            let errors = issues.iter().filter(|i| i["level"] == "error").count();
+            let mut out = json!({"files": files, "errors": errors, "issues": issues});
+            if !suspicious.is_empty() {
+                out["warnings"] = json!(suspicious);
+            }
+            Ok(out)
         }
         "open_project" => {
             let path = std::path::PathBuf::from(arg(args, "path"));
@@ -1917,6 +2005,11 @@ fn run_tool_on(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value)
             let p = st.project.as_ref().ok_or("abra um projeto antes (open_project)")?;
             let mut v = serde_json::to_value(p).map_err(|e| e.to_string())?;
             v["path"] = Value::from(p.path.display().to_string());
+            // A lista dos ícones montados em execução aparece vazia também (o `.aylisproj` não grava
+            // a vazia): o agente vê a chave que o `set_project_setting` muda.
+            if v.get("icons").is_none() {
+                v["icons"] = json!([]);
+            }
             // As opções da IDE (não do projeto) que o `set_project_setting` muda com `ide.`.
             v["ide"] = ide_options(&st);
             Ok(v)

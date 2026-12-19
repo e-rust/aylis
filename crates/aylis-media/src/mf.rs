@@ -270,7 +270,7 @@ impl GpuFrameSource for TextureFrame {
                 // que passa do branco cortado nele.
                 pixels = scrgb_to_bgra(&pixels);
             }
-            Some(Image::bgra(w, h, pixels))
+            Some(Image::bgra(w, h, pixels).as_frame())
         }
     }
 }

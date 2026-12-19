@@ -1,7 +1,7 @@
 //! O servidor: o hyper numa thread própria, com a conferência de cada pedido antes do código do
 //! app e os handlers no conjunto de threads do tokio.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -205,6 +205,8 @@ struct Entry {
     access: ApiAccess,
     permissions: Vec<String>,
     params: Vec<Param>,
+    /// As regras entre os parâmetros, conferidas depois deles.
+    rules: Vec<model::Rule>,
     stream_body: bool,
     /// O da rota; `None`: o do servidor.
     max_body: Option<u64>,
@@ -236,6 +238,11 @@ struct Entry {
 #[derive(Default)]
 pub(crate) struct Table {
     paths: matchit::Router<Vec<Arc<Entry>>>,
+    /// As rotas dos módulos que não diferenciam maiúsculas, pelo caminho em minúsculas
+    /// ([`model::folded_path`]).
+    folded: Option<matchit::Router<Vec<Arc<Entry>>>>,
+    /// O `%2F` vale como barra para achar a rota (`decode_slashes`).
+    decode_slashes: bool,
     protected: bool,
     /// Tem rotas que ficam abertas.
     live: bool,
@@ -306,6 +313,8 @@ fn cache_rule(server: &ServerInfo, r: &Route, params: &[Param], names: Vec<Strin
 impl Table {
     pub fn build(server: &ServerInfo, modules: &[Module], providers: &[model::Provider], pages: Pages, code_of: &crate::components::Registry, metrics: Option<&Metrics>) -> Result<Table, String> {
         let base = server.base_path.as_str();
+        // O que o módulo toma do servidor, decidido (a conferência compara os caminhos com isso).
+        let modules = &model::with_server(Some(server), modules.to_vec());
         // Sem handler, a rota ainda entra (501), para a API poder ser escrita aos poucos.
         let problems: Vec<String> = model::check(modules).into_iter().chain(model::check_providers(providers)).filter(|p| !p.pending).map(|p| format!("{}.{}: {}", p.form, p.component, p.message)).collect();
         if !problems.is_empty() {
@@ -316,6 +325,7 @@ impl Table {
             return Err(format!("{}.{}: o ApiOpenId não está neste programa (falta a feature api-openid: gere o código de novo)", p.form, p.name));
         }
         let mut by_path: HashMap<String, Vec<Arc<Entry>>> = HashMap::new();
+        let mut by_folded: HashMap<String, Vec<Arc<Entry>>> = HashMap::new();
         let mut protected = false;
         let mut live = false;
         let mut cached = false;
@@ -324,7 +334,11 @@ impl Table {
         for m in modules.iter().filter(|m| m.enabled) {
             for r in m.routes.iter().filter(|r| r.enabled) {
                 let path = m.full_path(base, r);
-                let params = r.checked_params(&path).map_err(|e| format!("{}.{}: {e}", m.form, r.name))?;
+                let mut params = r.checked_params(&path).map_err(|e| format!("{}.{}: {e}", m.form, r.name))?;
+                let names_fold = m.case_insensitive_params == model::ApiInherit::Yes;
+                for p in &mut params {
+                    p.case_insensitive = p.case.resolve(names_fold) && matches!(p.place, ParamPlace::Query | ParamPlace::Body);
+                }
                 protected |= r.access == ApiAccess::Authenticated;
                 live |= r.kind.is_live();
                 cached |= r.cache_time > 0;
@@ -338,7 +352,9 @@ impl Table {
                     None => code_of.route(&key),
                 };
                 let name = format!("{} {path}", r.method.verb());
+                let rules = r.checked_rules(&params).map_err(|e| format!("{}.{}: {e}", m.form, r.name))?;
                 let entry = Entry {
+                    rules,
                     method: r.method,
                     access: r.access,
                     permissions: r.permissions(),
@@ -362,7 +378,11 @@ impl Table {
                     name: name.as_str().into(),
                     params,
                 };
-                by_path.entry(path).or_default().push(Arc::new(entry));
+                let entry = Arc::new(entry);
+                if m.case_insensitive_paths == model::ApiInherit::Yes {
+                    by_folded.entry(model::folded_path(&path)).or_default().push(entry.clone());
+                }
+                by_path.entry(path).or_default().push(entry);
             }
         }
         // Uma rota do app no mesmo caminho vale mais que a página.
@@ -377,8 +397,19 @@ impl Table {
         for (path, entries) in by_path {
             paths.insert(path.clone(), entries).map_err(|e| format!("{path}: o caminho conflita com outro ({e}): use o mesmo nome de parâmetro nos dois"))?;
         }
+        let folded = if by_folded.is_empty() {
+            None
+        } else {
+            let mut router = matchit::Router::new();
+            for (path, entries) in by_folded {
+                router.insert(path.clone(), entries).map_err(|e| format!("{path}: sem diferenciar maiúsculas, o caminho conflita com outro ({e})"))?;
+            }
+            Some(router)
+        };
         Ok(Table {
             paths,
+            folded,
+            decode_slashes: server.decode_slashes,
             protected,
             live,
             cached,
@@ -402,6 +433,37 @@ impl Table {
     fn site(&self, path: &str) -> Option<&Arc<Site>> {
         let in_api = !self.base.is_empty() && path.strip_prefix(&self.base).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
         self.sites.iter().find(|s| s.has(path)).filter(|s| !in_api || s.path.len() > self.base.len())
+    }
+
+    /// A rota de `path` e os valores dos `{parâmetros}`: pelo caminho exato e, nos módulos que
+    /// não diferenciam maiúsculas, pelo caminho em minúsculas (com os valores tirados do caminho
+    /// como veio). Com o `decode_slashes`, o mesmo com o `%2F` virando barra, se ainda não achou.
+    fn find(&self, path: &str) -> Option<(Vec<Arc<Entry>>, Vec<(String, String)>)> {
+        let found = self.find_in(path);
+        if found.is_some() || !self.decode_slashes {
+            return found;
+        }
+        let decoded = path.replace("%2F", "/").replace("%2f", "/");
+        if decoded == path { None } else { self.find_in(&decoded) }
+    }
+
+    fn find_in(&self, path: &str) -> Option<(Vec<Arc<Entry>>, Vec<(String, String)>)> {
+        if let Ok(m) = self.paths.at(path) {
+            return Some((m.value.clone(), m.params.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()));
+        }
+        // `to_ascii_lowercase` não muda as posições: o valor de cada parâmetro sai do original.
+        let lower = path.to_ascii_lowercase();
+        let m = self.folded.as_ref()?.at(&lower).ok()?;
+        let start = lower.as_ptr() as usize;
+        let params = m
+            .params
+            .iter()
+            .map(|(k, v)| {
+                let at = v.as_ptr() as usize - start;
+                (k.to_string(), path[at..at + v.len()].to_string())
+            })
+            .collect();
+        Some((m.value.clone(), params))
     }
 
     pub fn has_protected(&self) -> bool {
@@ -1116,7 +1178,7 @@ async fn prepare(shared: &Arc<Shared>, request: Request<Incoming>, caller: &Call
     // Uma página pede dezenas de arquivos: eles não contam no limite, que é das rotas.
     let site = {
         let path = request.uri().path();
-        table.site(path).filter(|_| path != config.metrics_path && table.paths.at(path).is_err()).cloned()
+        table.site(path).filter(|_| path != config.metrics_path && table.find(path).is_none()).cloned()
     };
     if config.rate_limit > 0 && site.is_none() {
         shared.limits.rate_address(caller.ip, config.rate_limit).await?;
@@ -1144,9 +1206,9 @@ async fn prepare(shared: &Arc<Shared>, request: Request<Incoming>, caller: &Call
         seen.attending = site.counters.as_ref().map(Counters::start);
         return site_file(shared, site, &head).await.map(Ready::Answer);
     }
-    let found = table.paths.at(&path).map_err(|_| ApiError::not_found(""))?;
+    let (entries, found_params) = table.find(&path).ok_or_else(|| ApiError::not_found(""))?;
     let allow = || {
-        let mut verbs: Vec<&str> = found.value.iter().map(|e| e.method.verb()).collect();
+        let mut verbs: Vec<&str> = entries.iter().map(|e| e.method.verb()).collect();
         verbs.push("OPTIONS");
         verbs.join(", ")
     };
@@ -1155,8 +1217,8 @@ async fn prepare(shared: &Arc<Shared>, request: Request<Incoming>, caller: &Call
         let mut r = ApiResponse::no_content().with_header("allow", allow());
         if head.headers.contains_key("access-control-request-method") && allowed_origin(&config.cors, &head.headers).is_some() {
             let key = if config.auth.has(ApiAuth::ApiKey) { format!(", {}", config.api_key_header) } else { String::new() };
-            let mut params: Vec<&str> = found.value.iter().flat_map(|e| &e.params).filter(|p| p.place == ParamPlace::Header).map(|p| p.name.as_str()).collect();
-            if found.value.iter().any(|e| matches!(e.repeat, ApiRepeat::Key | ApiRepeat::KeyRequired)) {
+            let mut params: Vec<&str> = entries.iter().flat_map(|e| &e.params).filter(|p| p.place == ParamPlace::Header).map(|p| p.name.as_str()).collect();
+            if entries.iter().any(|e| matches!(e.repeat, ApiRepeat::Key | ApiRepeat::KeyRequired)) {
                 params.push(REPEAT_HEADER);
             }
             let extra = if params.is_empty() { String::new() } else { format!(", {}", params.join(", ")) };
@@ -1169,7 +1231,7 @@ async fn prepare(shared: &Arc<Shared>, request: Request<Incoming>, caller: &Call
     }
     // O HEAD é o GET sem o corpo.
     let verb = if head.method == Method::HEAD { "GET" } else { head.method.as_str() };
-    let Some(entry) = found.value.iter().find(|e| e.method.verb() == verb).cloned() else {
+    let Some(entry) = entries.iter().find(|e| e.method.verb() == verb).cloned() else {
         return Ok(Ready::Answer(ApiError::new(405, t("Método não aceito nesta rota")).response().with_header("allow", allow())));
     };
     if entry.kind.is_live() && head.method == Method::HEAD {
@@ -1178,8 +1240,8 @@ async fn prepare(shared: &Arc<Shared>, request: Request<Incoming>, caller: &Call
     seen.counters = entry.counters.clone();
     seen.attending = entry.counters.as_ref().map(Counters::start);
     let mut raw_path: HashMap<String, String> = HashMap::new();
-    for (name, value) in found.params.iter() {
-        raw_path.insert(name.to_string(), decode(value, false).ok_or_else(|| ApiError::invalid(name, t("valor inválido")))?);
+    for (name, value) in &found_params {
+        raw_path.insert(name.clone(), decode(value, false).ok_or_else(|| ApiError::invalid(name, t("valor inválido")))?);
     }
     let mut headers: Vec<(String, String)> = head.headers.iter().map(|(k, v)| (k.to_string(), String::from_utf8_lossy(v.as_bytes()).into_owned())).collect();
     let mut accepted = None;
@@ -1243,7 +1305,7 @@ async fn prepare(shared: &Arc<Shared>, request: Request<Incoming>, caller: &Call
         return Err(too_big());
     }
     if entry.kind.is_live() {
-        let request = read_params(&entry.params, &raw_path, &ctx, None)?;
+        let request = read_params(&entry.params, &entry.rules, &raw_path, &ctx, None)?;
         let live = entry.live.clone().ok_or_else(|| ApiError { detail: "a rota não tem handler no código".into(), ..ApiError::not_implemented() })?;
         let permit = shared.sockets.clone().try_acquire_owned().map_err(|_| ApiError { retry_after: Some(5), ..ApiError::unavailable("o max_sockets foi atingido") })?;
         // Uma conexão não vale mais que o token que a abriu; a de uma sessão vale enquanto ela durar.
@@ -1275,7 +1337,7 @@ async fn prepare(shared: &Arc<Shared>, request: Request<Incoming>, caller: &Call
             ctx.body = Arc::new(bytes);
         }
     }
-    let request = read_params(&entry.params, &raw_path, &ctx, form)?;
+    let request = read_params(&entry.params, &entry.rules, &raw_path, &ctx, form)?;
 
     let handler = entry.handler.clone().ok_or_else(|| ApiError { detail: "a rota não tem handler no código".into(), ..ApiError::not_implemented() })?;
     let mut fill = None;
@@ -1538,7 +1600,7 @@ async fn credentials(shared: &Arc<Shared>, table: &Table, ctx: &ApiContext) -> R
 // Os parâmetros
 
 /// Lê e confere todos os parâmetros; o erro traz todos os que estão errados.
-fn read_params(params: &[Param], path: &HashMap<String, String>, ctx: &ApiContext, form: Option<Form>) -> Result<ApiRequest, ApiError> {
+fn read_params(params: &[Param], rules: &[model::Rule], path: &HashMap<String, String>, ctx: &ApiContext, form: Option<Form>) -> Result<ApiRequest, ApiError> {
     let query = if params.iter().any(|p| p.place == ParamPlace::Query) { parse_query(&ctx.query).ok_or_else(|| ApiError::bad_request(t("A query do endereço é inválida")))? } else { Vec::new() };
     let body = if params.iter().any(|p| p.place == ParamPlace::Body) && form.is_none() { read_body(ctx)? } else { Map::new() };
     let mut files: HashMap<String, Vec<ApiFile>> = HashMap::new();
@@ -1546,23 +1608,29 @@ fn read_params(params: &[Param], path: &HashMap<String, String>, ctx: &ApiContex
     let mut form = form.unwrap_or_default();
     let mut values = Map::new();
     let mut wrong: Vec<(String, String)> = Vec::new();
+    // Os que vieram no pedido (um padrão não conta para as regras).
+    let mut sent: HashSet<&str> = HashSet::new();
     for p in params {
         let found: Option<Result<Value, Invalid>> = match p.place {
             ParamPlace::Path => path.get(&p.name).map(|v| p.from_text(v)),
             ParamPlace::Header => ctx.header(&p.name).map(|v| p.from_text(v)),
             ParamPlace::Query if p.kind == ParamType::List => {
-                let items: Vec<Value> = query.iter().filter(|(n, _)| *n == p.name).map(|(_, v)| Value::String(v.clone())).collect();
+                let items: Vec<Value> = query.iter().filter(|(n, _)| p.named(n)).map(|(_, v)| Value::String(v.clone())).collect();
                 (!items.is_empty()).then(|| Value::Array(items)).map(|v| p.check(&v).map(|()| v))
             }
-            ParamPlace::Query => query.iter().find(|(n, _)| *n == p.name).map(|(_, v)| p.from_text(v)),
+            ParamPlace::Query => query.iter().find(|(n, _)| p.named(n)).map(|(_, v)| p.from_text(v)),
             ParamPlace::Body if in_form => form.take(p, &mut files),
-            ParamPlace::Body => body.get(&p.name).filter(|v| !v.is_null()).map(|v| p.check(v).map(|()| v.clone())),
+            ParamPlace::Body => body.get(&p.name).filter(|v| !v.is_null()).map(|v| p.accept(v.clone())),
         };
+        if found.is_some() {
+            sent.insert(&p.name);
+        }
         match found {
             Some(Ok(v)) => {
                 values.insert(p.name.clone(), v);
             }
-            Some(Err(e)) => wrong.push((p.name.clone(), explain(p, &e))),
+            Some(Err(Invalid::Field { at, kind, inner })) => wrong.push((format!("{}{at}", p.name), explain(kind, &inner))),
+            Some(Err(e)) => wrong.push((p.name.clone(), explain(p.kind, &e))),
             None => match &p.default {
                 Some(v) => {
                     values.insert(p.name.clone(), v.clone());
@@ -1570,6 +1638,18 @@ fn read_params(params: &[Param], path: &HashMap<String, String>, ctx: &ApiContex
                 None if p.required => wrong.push((p.name.clone(), t("obrigatório"))),
                 None => {}
             },
+        }
+    }
+    if wrong.is_empty() {
+        for r in rules {
+            let Some(broken) = r.broken(&|n| sent.contains(n)) else { continue };
+            let message = match broken {
+                model::Broken::Together(group) => tf("{0} vão juntos", &[&group]),
+                model::Broken::Rule if !r.message.trim().is_empty() => r.message.trim().to_string(),
+                model::Broken::Rule => crate::openapi::rule_text(r),
+            };
+            let field: Vec<String> = r.groups.iter().map(|g| g.join("+")).collect();
+            wrong.push((field.join(";"), message));
         }
     }
     if wrong.is_empty() { Ok(ApiRequest { values, files }) } else { Err(ApiError { fields: wrong, ..ApiError::new(400, t("Parâmetros inválidos")) }) }
@@ -1585,9 +1665,10 @@ struct Form {
 impl Form {
     /// O valor de um campo; os arquivos dele vão para `files`.
     fn take(&mut self, p: &Param, files: &mut HashMap<String, Vec<ApiFile>>) -> Option<Result<Value, Invalid>> {
-        let checked = |v: Value| p.check(&v).map(|()| v);
+        let checked = |v: Value| p.accept(v);
         if p.kind.is_file() {
-            let list = self.files.remove(&p.name)?;
+            let key = self.files.keys().find(|n| p.named(n)).cloned()?;
+            let list = self.files.remove(&key)?;
             let about = |f: &ApiFile| serde_json::json!({ "name": f.name, "size": f.bytes.len(), "extension": f.extension() });
             let value = match list.as_slice() {
                 _ if p.kind == ParamType::Files => Value::Array(list.iter().map(about).collect()),
@@ -1598,7 +1679,7 @@ impl Form {
                 files.insert(p.name.clone(), list);
             }));
         }
-        let all: Vec<&str> = self.texts.iter().filter(|(n, _)| *n == p.name).map(|(_, v)| v.as_str()).collect();
+        let all: Vec<&str> = self.texts.iter().filter(|(n, _)| p.named(n)).map(|(_, v)| v.as_str()).collect();
         let first = *all.first()?;
         match p.kind {
             ParamType::Text => Some(p.from_text(first)),
@@ -1647,8 +1728,8 @@ fn read_body(ctx: &ApiContext) -> Result<Map<String, Value>, ApiError> {
 }
 
 /// O que dizer de um valor recusado.
-fn explain(p: &Param, e: &Invalid) -> String {
-    let sized = matches!(p.kind, ParamType::Text | ParamType::List) || p.kind.is_file();
+fn explain(kind: ParamType, e: &Invalid) -> String {
+    let sized = matches!(kind, ParamType::Text | ParamType::List) || kind.is_file();
     match e {
         Invalid::Type(ParamType::Text) => t("precisa ser um texto"),
         Invalid::Type(ParamType::Integer) => t("precisa ser um número inteiro"),
@@ -1664,6 +1745,8 @@ fn explain(p: &Param, e: &Invalid) -> String {
         Invalid::Min(v) => tf("mínimo: {0}", &[v]),
         Invalid::Max(v) => tf("máximo: {0}", &[v]),
         Invalid::Choice(v) => tf("valores aceitos: {0}", &[v]),
+        Invalid::Missing => t("obrigatório"),
+        Invalid::Field { kind, inner, .. } => explain(*kind, inner),
     }
 }
 

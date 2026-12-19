@@ -188,6 +188,7 @@ pub fn register(ui: &mut Ui) {
     ui.register_class::<RenderSettings>("System");
     ui.register_class::<WindowSettings>("System");
     ui.register_class::<BusyWatcher>("System");
+    ui.register_class::<FolderWatcher>("System");
     ui.register_class::<OpenDialog>("System");
     ui.register_class::<Permissions>("System");
     ui.register_class::<Biometrics>("System");
@@ -279,6 +280,7 @@ pub fn register(ui: &mut Ui) {
     ui.register_class::<FpsMeter>("Additional");
     ui.register_class::<TitleBar>("Additional");
     ui.register_class::<TrayIcon>("System");
+    ui.register_class::<GlobalHotkey>("System");
     ui.register_class::<Notification>("System");
     ui.register_class::<MessageDialog>("System");
     ui.register_class::<EventRecorder>("System");

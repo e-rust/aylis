@@ -162,7 +162,7 @@ fn beside(ui: &mut Ui, line: ComponentId, text: &str) -> ComponentId {
 }
 
 /// O cadastro de uma tabela (nova sem `place.route`).
-pub(super) fn table_dialog(ui: &mut Ui, state: &Shared, routes: &Routes, place: &Place, reload: Reload) {
+pub(super) fn table_dialog(ui: &mut Ui, state: &Shared, routes: &Routes, place: &Place, reload: Reload, go_to: GoTo) {
     let found = routes.table(place).map(|(t, m)| (t.clone(), m.map(|m| m.name.clone()).unwrap_or_default()));
     let editing = found.is_some();
     let (table, current) = found.unwrap_or_else(|| (Table { key_fields: "id".into(), fields: "*".into(), page_size: 100, access: ApiAccess::Authenticated, enabled: true, ..Default::default() }, String::new()));
@@ -236,6 +236,8 @@ pub(super) fn table_dialog(ui: &mut Ui, state: &Shared, routes: &Routes, place: 
     let link = edit(ui, line, &table.master_fields);
     let _ = ui.set_prop(link, "placeholder", "num detalhe: pedido_id=id");
     let line = field(ui, d.body, "Antes de gravar");
+    let go_button = handler_button(ui, line);
+    let go = go_on_ok(ui, go_button, d.form);
     let handler = edit(ui, line, &table.handler);
     let _ = ui.set_prop(handler, "placeholder", "a função do fonte que confere ou completa cada registro (opcional)");
     let enabled = check_box(ui, d.body, "Ligada", table.enabled);
@@ -281,22 +283,38 @@ pub(super) fn table_dialog(ui: &mut Ui, state: &Shared, routes: &Routes, place: 
         };
         Ok((place, master, table))
     });
-    let (check, all) = (read.clone(), routes.clone());
+    let (check, all, go2) = (read.clone(), routes.clone(), go.clone());
     let (state, existing) = (state.clone(), place.route.clone().filter(|_| editing));
     run(
         ui,
         d,
-        move |ui| check(ui).and_then(|(place, master, table)| validate_table(&all, &place, &master, table)),
-        move |ui| match read(ui).and_then(|(place, master, table)| save_table(&state, &Place { route: existing, ..place }, &master, &table)) {
-            Ok(saved) => reload(ui, Some(saved)),
-            Err(e) => state.borrow_mut().status = format!("⚠ {e}"),
+        move |ui| {
+            let result = check(ui).and_then(|(place, master, table)| {
+                if go2.get() && table.handler.trim().is_empty() {
+                    return Err(ui.tr("informe o handler"));
+                }
+                validate_table(&all, &place, &master, table)
+            });
+            checked_go(&go2, result)
+        },
+        move |ui| {
+            let found = read(ui);
+            match found.clone().and_then(|(place, master, table)| save_table(&state, &Place { route: existing, ..place }, &master, &table)) {
+                Ok(saved) => {
+                    reload(ui, Some(saved));
+                    if let (true, Ok((place, _, table))) = (go.get(), found) {
+                        go_to(ui, &place.form, &table.handler);
+                    }
+                }
+                Err(e) => state.borrow_mut().status = format!("⚠ {e}"),
+            }
         },
     );
     ui.set_focus(name);
 }
 
 /// O cadastro de uma tarefa (nova sem `task.name`).
-pub(super) fn task_dialog(ui: &mut Ui, state: &Shared, task: Task, reload: Reload) {
+pub(super) fn task_dialog(ui: &mut Ui, state: &Shared, task: Task, reload: Reload, go_to: GoTo) {
     let editing = !task.name.is_empty();
     let d = new_dialog(ui, if editing { "Editar tarefa" } else { "Nova tarefa" }, 640.0, 380.0);
     let existing: Vec<String> = state.borrow().project.as_ref().map(|p| p.forms.iter().filter(|f| f.data_module).map(|f| f.name.clone()).collect()).unwrap_or_default();
@@ -311,6 +329,8 @@ pub(super) fn task_dialog(ui: &mut Ui, state: &Shared, task: Task, reload: Reloa
     let at = edit(ui, line, &task.at);
     let _ = ui.set_prop(at, "placeholder", "todo dia, separados por ; (ex.: 03:00;15:30)");
     let line = field(ui, d.body, "Handler");
+    let go_button = handler_button(ui, line);
+    let go = go_on_ok(ui, go_button, d.form);
     let handler = edit(ui, line, &task.handler);
     let _ = ui.set_prop(handler, "placeholder", "a função do fonte do DataModule; a que não existe é criada");
     let enabled = check_box(ui, d.body, "Ligada", task.enabled);
@@ -334,14 +354,22 @@ pub(super) fn task_dialog(ui: &mut Ui, state: &Shared, task: Task, reload: Reloa
             None => Ok(new),
         }
     });
-    let (check, state) = (read.clone(), state.clone());
+    let (check, state, go2) = (read.clone(), state.clone(), go.clone());
     run(
         ui,
         d,
-        move |ui| check(ui).map(|_| ()),
-        move |ui| match read(ui).and_then(|task| save_task(&state, &task)) {
-            Ok(place) => reload(ui, Some(place)),
-            Err(e) => state.borrow_mut().status = format!("⚠ {e}"),
+        move |ui| checked_go(&go2, check(ui).map(|_| ())),
+        move |ui| {
+            let found = read(ui);
+            match found.clone().and_then(|task| save_task(&state, &task)) {
+                Ok(place) => {
+                    reload(ui, Some(place));
+                    if let (true, Ok(task)) = (go.get(), found) {
+                        go_to(ui, &task.form, &task.handler);
+                    }
+                }
+                Err(e) => state.borrow_mut().status = format!("⚠ {e}"),
+            }
         },
     );
     ui.set_focus(handler);

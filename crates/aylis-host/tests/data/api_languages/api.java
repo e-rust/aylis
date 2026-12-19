@@ -16,6 +16,14 @@ public final class DmPrincipalApi {
         return ApiResponse.json(Aylis.obj("nomeCompleto", req.nome_completo, "ligado", req.ligado, "lista", req.lista, "dados", req.dados));
     }
 
+    public static ApiResponse pedir(Requests.DmPrincipalPedirRequest req, ApiContext ctx) {
+        Requests.DmPrincipalPedirRequestPedido pedido = req.pedido;
+        java.util.List<Requests.DmPrincipalPedirRequestPedidoItens> itens = pedido.itens;
+        long total = itens == null ? -1 : itens.stream().mapToLong(i -> i.qtd).sum();
+        String primeiro = itens == null || itens.isEmpty() ? "" : itens.get(0).produto;
+        return ApiResponse.json(Aylis.obj("numero", pedido.numero, "cliente", pedido.cliente.nome_completo, "vip", pedido.cliente.vip, "total", total, "primeiro", primeiro, "left", req.area_left));
+    }
+
     public static ApiResponse recusar(Requests.DmPrincipalRecusarRequest req, ApiContext ctx) {
         throw ApiError.conflict("O mês já fechou");
     }

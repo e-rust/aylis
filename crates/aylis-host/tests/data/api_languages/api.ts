@@ -10,6 +10,13 @@ export async function ecoar(req: requests.DmPrincipalEcoarRequest): Promise<ApiR
     return ApiResponse.json({ nomeCompleto: req.nome_completo, ligado: req.ligado, lista: req.lista, dados: req.dados });
 }
 
+export async function pedir(req: requests.DmPrincipalPedirRequest): Promise<ApiResponse> {
+    const { pedido } = req;
+    const itens: requests.DmPrincipalPedirRequestPedidoItens[] | null = pedido.itens;
+    const total = itens === null ? -1 : itens.reduce((soma, i) => soma + i.qtd, 0);
+    return ApiResponse.json({ numero: pedido.numero, cliente: pedido.cliente.nome_completo, vip: pedido.cliente.vip, total, primeiro: itens?.[0]?.produto ?? "", left: req.area_left });
+}
+
 export async function recusar(): Promise<ApiResponse> {
     throw ApiError.conflict("O mês já fechou");
 }

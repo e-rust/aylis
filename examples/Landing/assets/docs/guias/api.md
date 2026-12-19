@@ -37,16 +37,26 @@ download de arquivos grandes, um site que usa a API e o teste pela rede.
 
 ## A tela Rotas da API
 
-**Projeto → Rotas da API…** mostra as rotas do projeto inteiro, separadas por módulo.
+**Projeto → Rotas da API…** mostra as rotas do projeto inteiro, separadas por módulo. No projeto de
+API (um console ou um serviço com um `ApiServer`), ela fica numa aba fixa, a primeira do centro, e o
+projeto abre nela; a paleta mostra só os componentes não visuais, com os da API e do banco à frente.
+Num app com janela, nada da API aparece: nem o item do menu, nem as classes da API e do banco.
 
-- **+ Módulo** cria o `ApiModule`. O DataModule indicado guarda os handlers; o que não existe é
+**+ Novo** abre o menu do que criar:
+
+- **Módulo** cria o `ApiModule`. O DataModule indicado guarda os handlers; o que não existe é
   criado na hora.
-- **+ Rota** cria a rota no módulo escolhido. O nome do handler é sugerido pelo método e pelo
+- **Rota** cria a rota no módulo escolhido. O nome do handler é sugerido pelo método e pelo
   caminho (`GET /{id}` vira `obter`), e os parâmetros do caminho entram sozinhos.
-- **+ Tabela** cria o `ApiTable`, que [põe uma tabela na API](#uma-tabela-pronta-na-api) sem código.
-- **+ Tarefa** cria o `ApiTask`, uma [tarefa agendada](#tarefas-agendadas).
-- **+ Site** cria o `ApiFiles`, que [entrega o frontend](#entregar-o-frontend).
+- **Tabela** cria o `ApiTable`, que [põe uma tabela na API](#uma-tabela-pronta-na-api) sem código.
+- **Tarefa** cria o `ApiTask`, uma [tarefa agendada](#tarefas-agendadas).
+- **Site** cria o `ApiFiles`, que [entrega o frontend](#entregar-o-frontend).
+
+Os outros botões:
+
 - **Código** grava, gera a função que faltar e abre o fonte nela.
+- No cadastro da rota, da tabela ou da tarefa, o **→** ao lado do handler faz o mesmo, como no
+  inspetor de objetos: grava o cadastro e abre o fonte na função.
 - **Testar…** manda um pedido à API em execução e mostra a resposta. Uma rota que fica aberta abre na
   página da documentação, que a testa.
 - **Estatísticas…** diz [o que a API guarda e mostra dos próprios números](#a-página-das-estatísticas).
@@ -107,6 +117,65 @@ aylis::api::set_state(ui, Banco::conectar()?);
 Para o banco de dados, use o componente [`Database`](#o-banco-de-dados).
 
 Para mexer num componente, `ctx.post(|ui| ...)` roda na thread deles.
+
+**O handler é síncrono, como num servidor Indy.** Cada pedido roda numa thread do servidor (o
+`workers` é o tamanho desse grupo de threads, como o `MaxConnections` do pool do Indy), do começo
+ao fim. O banco e o arquivo são chamados direto, e a thread espera a resposta: não há thread nova
+nem `async` para escrever. Para uma biblioteca que só tem a versão `async` (um SDK, um cliente
+HTTP), `ctx.block_on(futuro)` espera nela mesma, com o runtime do próprio servidor:
+
+```rust
+pub fn cotacao(req: CotacaoRequest, ctx: &ApiContext) -> Result<ApiResponse, ApiError> {
+    let valor = ctx.block_on(sdk::cotacao(&req.moeda)).map_err(ApiError::internal)?;
+    Ok(ApiResponse::json(&valor))
+}
+```
+
+Enquanto espera, a thread fica ocupada. Ponha no `workers` mais do que os pedidos lentos que podem
+chegar juntos (com 64 threads e consultas de 50 ms, o teto é de 1.280 pedidos por segundo), e o pool
+do banco do mesmo tamanho, para nenhuma thread ficar esperando conexão.
+
+### Os parâmetros
+
+Cada parâmetro diz o lugar (caminho, query, cabeçalho ou corpo), o tipo, se é obrigatório, o padrão,
+os limites e os valores aceitos, e o servidor confere tudo antes do handler.
+
+- **Um objeto com campos.** Um `object` (ou uma `list` de objetos) do corpo pode ter `fields`: os
+  campos dele, conferidos como os parâmetros, com os obrigatórios, os limites e os padrões, e outros
+  campos dentro. No handler, cada objeto tem um tipo próprio (`req.pedido.cliente.nome`,
+  `req.pedido.itens[0].qtd`), nas 8 linguagens e no cliente gerado. O erro diz o campo
+  (`pedido.itens[1].qtd: mínimo: 1`). No editor dos parâmetros, o `fields` abre o mesmo editor.
+- **Nomes de formulário.** Na query e no corpo, o nome pode ter ponto e colchetes, como o de um
+  formulário antigo (`area.left`, `itens[0]`, `filtro[nome]`). No pedido e na documentação ele vai
+  como está; no código, o ponto e os colchetes viram `_` (`req.area_left`). Dois nomes que dariam o
+  mesmo campo são acusados.
+- **Regras entre os parâmetros** (`rules` da rota, na linha **Regras** do cadastro): `one_of`
+  (exatamente um), `any_of` (ao menos um), `exclusive` (no máximo um) e `all_or_none` (todos ou
+  nenhum). Os nomes vão separados por `;`, e um grupo que vem junto, com `+`: `cpf;cnpj;nome+nascimento`
+  pede o CPF, o CNPJ ou o nome com o nascimento. Um valor padrão não conta como enviado. O servidor
+  recusa com 400, com a regra ou a `message` dela, e a documentação a mostra na rota.
+
+**Vários métodos numa rota.** O `methods` é um conjunto: quase sempre um, e mais de um para uma rota
+que responde igual a GET e a POST, com o mesmo handler (no cadastro, a linha **Também atende**;
+`any` são todos). `ctx.method()` diz qual veio. A conferência acusa o mesmo método no mesmo caminho
+em dois componentes, e a documentação e o cliente gerado têm uma operação por método.
+
+### Uma API que já existe
+
+Para trocar o servidor de uma API em uso sem mudar os clientes, o que um servidor antigo aceitava
+pode ser ligado (tudo nasce desligado):
+
+- `case_insensitive_paths` no `ApiServer`, e no `ApiModule` para valer só nele (`inherit`, `yes` ou
+  `no`): o caminho sem diferenciar maiúsculas (`/TSMECM/T07U` é o `/tsmecm/t07u`). Só a parte fixa
+  do caminho: o valor de um `{id}` chega como veio. A conferência acusa duas rotas que só diferem
+  nas maiúsculas, e a documentação mostra o caminho como foi cadastrado.
+- `case_insensitive_params` no `ApiServer` e no `ApiModule`, e o `case_insensitive` de cada
+  parâmetro: o nome na query e no formulário sem diferenciar maiúsculas (`?TOP=10` vale pelo `top`).
+- `decode_slashes` no `ApiServer`: o `%2F` da parte fixa do caminho conta como barra
+  (`/pasta%2Farquivos` acha `/pasta/arquivos`); no valor de um `{id}`, continua sendo parte do valor.
+  **Cuidado:** com um proxy na frente que libera ou bloqueia por caminho, `/admin%2Fusuarios` passa
+  por ele como outro caminho e chega aqui como `/admin/usuarios`. Ligue só se o proxy não decide
+  nada pelo caminho, ou se ele também decodifica o `%2F`.
 
 ### Responder
 
@@ -296,7 +365,7 @@ Para testar sem servidor, o `ApiSocket::for_test()` guarda o que foi mandado a e
 
 O `ApiFiles` entrega os arquivos de um site pela própria API, como um nginx: quem abre
 `http://servidor:8080/` recebe o `index.html`, e a página chama `/api/...` no mesmo endereço, sem
-`cors_origins`. Crie um em **Rotas da API → + Site**. Pode haver vários, cada um no seu `path` (`/` e
+`cors_origins`. Crie um em **Rotas da API → + Novo → Site**. Pode haver vários, cada um no seu `path` (`/` e
 `/admin`, por exemplo).
 
 | `source` | De onde vêm os arquivos | Para |
@@ -862,9 +931,9 @@ O `examples/AnexosApp` é um app completo feito assim.
   pedido gasta.
 - As respostas de texto a partir de 1 KB vão compactadas para quem aceita (`compress`).
 - Uma conexão que fica parada pelo `request_timeout`, sem receber ou sem mandar nada, é fechada.
-- Cada handler ocupa uma das `workers` threads enquanto roda. Se os seus esperam um banco, aumente
-  esse número: com 64 e consultas de 50 ms, o teto é de 1.280 pedidos por segundo. Enviar arquivos
-  não ocupa nenhuma delas, e receber usa até 1.024 threads próprias.
+- Cada handler ocupa uma das `workers` threads enquanto roda ([como no Indy](#o-handler)). Se os
+  seus esperam um banco, aumente esse número: com 64 e consultas de 50 ms, o teto é de 1.280 pedidos
+  por segundo. Enviar arquivos não ocupa nenhuma delas, e receber usa até 1.024 threads próprias.
 - No Linux, cada conexão é um arquivo aberto. O serviço gerado já pede 65.536; num programa de
   console, confira o `ulimit -n`.
 - Ao parar o serviço, os pedidos em andamento têm 10 segundos para terminar.

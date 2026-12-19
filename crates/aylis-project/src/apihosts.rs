@@ -62,7 +62,7 @@ fn units(project: &Project) -> Vec<Unit> {
         let modules = model::modules_in(&layout);
         for (path, r, params) in crate::apigen::routes_of(&modules) {
             let request = format!("{class}{}", crate::apigen::request_type(&r.handler));
-            let label = format!("{} {path}", r.kind.label(r.method));
+            let label = format!("{} {path}", r.verbs());
             let summary = if r.summary.trim().is_empty() { String::new() } else { format!(": {}", one_line(&r.summary)) };
             for (name, shape) in shapes(r) {
                 let about = match (shape, r.kind) {
@@ -492,6 +492,65 @@ fn field(language: Language, p: &Param) -> String {
     }
 }
 
+/// O tipo gerado de um objeto com campos (ou de cada objeto de uma lista): o de quem o tem e o
+/// nome do campo, como no Rust (`DmPedidosSalvarRequest` + `cliente` →
+/// `DmPedidosSalvarRequestCliente`). Sem campos, o objeto fica genérico.
+fn own(owner: &str, p: &Param) -> Option<String> {
+    (!p.fields.is_empty()).then(|| format!("{owner}{}", crate::bindings::pascal(&p.field())))
+}
+
+/// O tipo do campo (o que sempre vem), com o tipo gerado de um objeto com campos.
+fn field_ty(language: Language, p: &Param, owner: &str) -> String {
+    let Some(ty) = own(owner, p) else { return field_type(language, p.kind).to_string() };
+    let ty = if language == Language::Pascal { format!("T{ty}") } else { ty };
+    if p.kind != ParamType::List {
+        return ty;
+    }
+    match language {
+        Language::Python => format!("list[{ty}]"),
+        Language::TypeScript => format!("{ty}[]"),
+        Language::CSharp | Language::Java => format!("List<{ty}>"),
+        Language::Go => format!("[]{ty}"),
+        Language::Cpp => format!("std::vector<{ty}>"),
+        _ => format!("array of {ty}"),
+    }
+}
+
+/// Uma classe do pedido tipado: a de uma rota ou a de um objeto com campos dentro dela.
+struct Class<'a> {
+    name: String,
+    label: String,
+    params: &'a [Param],
+}
+
+/// As classes de um pedido: a de cada objeto antes de quem o usa (os de dentro primeiro), e a dele
+/// por último.
+fn classes(r: &Request) -> Vec<Class<'_>> {
+    fn objects<'a>(owner: &str, params: &'a [Param], out: &mut Vec<Class<'a>>) {
+        for p in params {
+            if let Some(name) = own(owner, p) {
+                objects(&name, &p.fields, out);
+                let label = format!("O {} de {owner}, com os campos já conferidos", p.name);
+                out.push(Class { name, label, params: &p.fields });
+            }
+        }
+    }
+    let mut out = Vec::new();
+    objects(&r.name, &r.params, &mut out);
+    out.push(Class { name: r.name.clone(), label: r.label.clone(), params: &r.params });
+    out
+}
+
+/// Algum pedido tem um objeto com campos (os geradores só escrevem as funções de apoio aí).
+fn has_objects(units: &[Unit]) -> bool {
+    requests(units).flat_map(|r| &r.params).any(|p| !p.fields.is_empty())
+}
+
+/// Algum parâmetro, ou campo de um objeto, é do tipo `kind`.
+fn has_kind(params: &[Param], kind: ParamType) -> bool {
+    params.iter().any(|p| p.kind == kind || has_kind(&p.fields, kind))
+}
+
 fn all(units: &[Unit]) -> impl Iterator<Item = (&Unit, &Function)> {
     units.iter().flat_map(|u| u.functions.iter().map(move |f| (u, f)))
 }
@@ -518,21 +577,26 @@ fn registrar(shape: Shape) -> &'static str {
 fn python_requests(units: &[Unit]) -> String {
     let lang = Language::Python;
     let mut t = format!("\"\"\"O pedido de cada rota, já conferido. {}\"\"\"\n\nimport datetime  # noqa: F401\nfrom typing import Optional  # noqa: F401\n\nfrom aylis_client import ApiFile, ApiValues  # noqa: F401\n", MARK.replace('"', "'"));
-    for r in requests(units) {
-        t.push_str(&format!("\n\nclass {}:\n    \"\"\"{}\"\"\"\n\n    def __init__(self, values: ApiValues):\n", r.name, r.label));
-        for p in &r.params {
+    if has_objects(units) {
+        t.push_str("\n\ndef _object_of(cls, values):\n    return None if values is None else cls(values)\n\n\ndef _objects_of(cls, values):\n    return None if values is None else [cls(v) for v in values]\n");
+    }
+    for c in requests(units).flat_map(classes) {
+        t.push_str(&format!("\n\nclass {}:\n    \"\"\"{}\"\"\"\n\n    def __init__(self, values: ApiValues):\n", c.name, c.label));
+        for p in c.params {
             if !p.description.is_empty() {
                 t.push_str(&format!("        #: {}\n", one_line(&p.description)));
             }
-            let ty = field_type(lang, p.kind);
-            let ty = if p.always() || p.kind == ParamType::Files { ty.to_string() } else { format!("Optional[{ty}]") };
-            let read = match p.kind {
-                ParamType::Date | ParamType::File | ParamType::Files => reader(p.kind),
-                _ => "get",
+            let ty = field_ty(lang, p, &c.name);
+            let ty = if p.always() || p.kind == ParamType::Files { ty } else { format!("Optional[{ty}]") };
+            let read = match (own(&c.name, p), p.kind) {
+                (Some(class), ParamType::List) => format!("_objects_of({class}, values.fields_list(\"{}\"))", p.name),
+                (Some(class), _) => format!("_object_of({class}, values.fields(\"{}\"))", p.name),
+                (None, ParamType::Date | ParamType::File | ParamType::Files) => format!("values.{}(\"{}\")", reader(p.kind), p.name),
+                _ => format!("values.get(\"{}\")", p.name),
             };
-            t.push_str(&format!("        self.{}: {ty} = values.{read}(\"{}\")\n", field(lang, p), p.name));
+            t.push_str(&format!("        self.{}: {ty} = {read}\n", field(lang, p)));
         }
-        if r.params.is_empty() {
+        if c.params.is_empty() {
             t.push_str("        del values\n");
         }
     }
@@ -564,26 +628,35 @@ fn python_routes(units: &[Unit]) -> String {
 fn ts_requests(units: &[Unit]) -> String {
     let lang = Language::TypeScript;
     let mut t = format!("// O pedido de cada rota, já conferido. {MARK}\n\nimport type {{ ApiFile, ApiValues, Json }} from \"../aylis.ts\";\n");
-    for r in requests(units) {
+    if has_objects(units) {
+        t.push_str(concat!(
+            "\nfunction objectOf<T>(make: new (values: ApiValues) => T, values: ApiValues | null): T | null {\n    return values ? new make(values) : null;\n}\n",
+            "\nfunction objectsOf<T>(make: new (values: ApiValues) => T, list: ApiValues[] | null): T[] | null {\n    return list ? list.map((v) => new make(v)) : null;\n}\n"
+        ));
+    }
+    for c in requests(units).flat_map(classes) {
         let (mut fields, mut reads) = (String::new(), String::new());
-        for p in &r.params {
+        for p in c.params {
             if !p.description.is_empty() {
                 fields.push_str(&format!("    /** {} */\n", closed(&one_line(&p.description))));
             }
-            let ty = field_type(lang, p.kind);
-            let ty = if p.always() || p.kind == ParamType::Files { ty.to_string() } else { format!("{ty} | null") };
+            let ty = field_ty(lang, p, &c.name);
+            let ty = if p.always() || p.kind == ParamType::Files { ty } else { format!("{ty} | null") };
             fields.push_str(&format!("    readonly {}: {ty};\n", field(lang, p)));
-            let read = match p.kind {
-                ParamType::File if p.always() => format!("values.file(\"{}\")!", p.name),
-                ParamType::File | ParamType::Files => format!("values.{}(\"{}\")", reader(p.kind), p.name),
+            let sure = if p.always() { "!" } else { "" };
+            let read = match (own(&c.name, p), p.kind) {
+                (Some(class), ParamType::List) => format!("objectsOf({class}, values.fieldsList(\"{}\")){sure}", p.name),
+                (Some(class), _) => format!("objectOf({class}, values.fields(\"{}\")){sure}", p.name),
+                (None, ParamType::File) if p.always() => format!("values.file(\"{}\")!", p.name),
+                (None, ParamType::File | ParamType::Files) => format!("values.{}(\"{}\")", reader(p.kind), p.name),
                 _ => format!("values.get(\"{}\") as {ty}", p.name),
             };
             reads.push_str(&format!("        this.{} = {read};\n", field(lang, p)));
         }
-        if r.params.is_empty() {
+        if c.params.is_empty() {
             reads.push_str("        void values;\n");
         }
-        t.push_str(&format!("\n/** {} */\nexport class {} {{\n{fields}\n    constructor(values: ApiValues) {{\n{reads}    }}\n}}\n", closed(&r.label), r.name));
+        t.push_str(&format!("\n/** {} */\nexport class {} {{\n{fields}\n    constructor(values: ApiValues) {{\n{reads}    }}\n}}\n", closed(&c.label), c.name));
     }
     t.push_str("\nexport type { ApiFile, Json };\n");
     t
@@ -615,18 +688,23 @@ fn ts_routes(units: &[Unit]) -> String {
 fn cs_requests(units: &[Unit]) -> String {
     let lang = Language::CSharp;
     let mut t = format!("// O pedido de cada rota, já conferido. {MARK}\n\nusing System.Text.Json.Nodes;\nusing AylisClient;\n\nnamespace App.Api;\n");
-    for r in requests(units) {
+    for c in requests(units).flat_map(classes) {
         let (mut fields, mut reads) = (String::new(), String::new());
-        for p in &r.params {
+        for p in c.params {
             if !p.description.is_empty() {
                 fields.push_str(&format!("    /// <summary>{}</summary>\n", xml(&one_line(&p.description))));
             }
-            let (ty, name, read) = (field_type(lang, p.kind), field(lang, p), format!("values.{}(\"{}\")", upper(reader(p.kind)), p.name));
+            let (ty, name) = (field_ty(lang, p, &c.name), field(lang, p));
+            let read = match (own(&c.name, p), p.kind) {
+                (Some(class), ParamType::List) => format!("values.FieldsList(\"{}\").Select(v => new {class}(v)).ToList()", p.name),
+                (Some(class), _) => format!("new {class}(values.Fields(\"{}\"))", p.name),
+                _ => format!("values.{}(\"{}\")", upper(reader(p.kind)), p.name),
+            };
             let always = p.always() || p.kind == ParamType::Files;
             fields.push_str(&format!("    public {ty}{} {name} {{ get; }}\n", if always { "" } else { "?" }));
             reads.push_str(&format!("        {name} = {};\n", if always { read } else { format!("values.Has(\"{}\") ? {read} : null", p.name) }));
         }
-        t.push_str(&format!("\n/// <summary>{}</summary>\npublic sealed class {1}\n{{\n{fields}\n    public {1}(ApiValues values)\n    {{\n{reads}    }}\n}}\n", xml(&r.label), r.name));
+        t.push_str(&format!("\n/// <summary>{}</summary>\npublic sealed class {1}\n{{\n{fields}\n    public {1}(ApiValues values)\n    {{\n{reads}    }}\n}}\n", xml(&c.label), c.name));
     }
     t
 }
@@ -653,19 +731,31 @@ fn cs_routes(units: &[Unit]) -> String {
 fn java_requests(units: &[Unit]) -> String {
     let lang = Language::Java;
     let mut t = format!(
-        "// O pedido de cada rota, já conferido. {MARK}\n\npackage api;\n\nimport dev.aylis.ApiFile;\nimport dev.aylis.ApiValues;\nimport java.time.LocalDate;\nimport java.util.List;\nimport java.util.Map;\n\npublic final class Requests {{\n    private Requests() {{\n    }}\n"
+        "// O pedido de cada rota, já conferido. {MARK}\n\npackage api;\n\nimport dev.aylis.ApiFile;\nimport dev.aylis.ApiValues;\nimport java.time.LocalDate;\nimport java.util.List;\nimport java.util.Map;\n{}\npublic final class Requests {{\n    private Requests() {{\n    }}\n",
+        if has_objects(units) { "import java.util.function.Function;\n" } else { "" }
     );
-    for r in requests(units) {
+    if has_objects(units) {
+        t.push_str(concat!(
+            "\n    private static <T> T objectOf(Function<ApiValues, T> make, ApiValues values) {\n        return values == null ? null : make.apply(values);\n    }\n",
+            "\n    private static <T> List<T> objectsOf(Function<ApiValues, T> make, List<ApiValues> list) {\n        return list == null ? null : list.stream().map(make).toList();\n    }\n"
+        ));
+    }
+    for c in requests(units).flat_map(classes) {
         let (mut fields, mut reads) = (String::new(), String::new());
-        for p in &r.params {
+        for p in c.params {
             let optional = if p.always() || p.kind == ParamType::Files { "" } else { " (null: não veio)" };
             if !p.description.is_empty() || !optional.is_empty() {
                 fields.push_str(&format!("        /** {}{optional} */\n", closed(&one_line(&p.description))));
             }
-            fields.push_str(&format!("        public final {} {};\n", field_type(lang, p.kind), field(lang, p)));
-            reads.push_str(&format!("            {} = values.{}(\"{}\");\n", field(lang, p), if p.kind == ParamType::Boolean { "bool" } else { reader(p.kind) }, p.name));
+            fields.push_str(&format!("        public final {} {};\n", field_ty(lang, p, &c.name), field(lang, p)));
+            let read = match (own(&c.name, p), p.kind) {
+                (Some(class), ParamType::List) => format!("objectsOf({class}::new, values.fieldsList(\"{}\"))", p.name),
+                (Some(class), _) => format!("objectOf({class}::new, values.fields(\"{}\"))", p.name),
+                _ => format!("values.{}(\"{}\")", if p.kind == ParamType::Boolean { "bool" } else { reader(p.kind) }, p.name),
+            };
+            reads.push_str(&format!("            {} = {read};\n", field(lang, p)));
         }
-        t.push_str(&format!("\n    /** {} */\n    public static final class {1} {{\n{fields}\n        public {1}(ApiValues values) {{\n{reads}        }}\n    }}\n", closed(&r.label), r.name));
+        t.push_str(&format!("\n    /** {} */\n    public static final class {1} {{\n{fields}\n        public {1}(ApiValues values) {{\n{reads}        }}\n    }}\n", closed(&c.label), c.name));
     }
     t.push_str("}\n");
     t
@@ -692,21 +782,37 @@ fn java_routes(units: &[Unit]) -> String {
 
 fn go_requests(units: &[Unit]) -> String {
     let lang = Language::Go;
-    let dates = requests(units).flat_map(|r| &r.params).any(|p| p.kind == ParamType::Date);
+    let dates = requests(units).any(|r| has_kind(&r.params, ParamType::Date));
     let mut t = format!("// O pedido de cada rota, já conferido. {MARK}\n\npackage api\n\nimport (\n\t\"aylis.dev/cliente/aylis\"\n{})\n\nvar _ = aylis.Log\n", if dates { "\t\"time\"\n" } else { "" });
-    for r in requests(units) {
+    if has_objects(units) {
+        t.push_str(concat!(
+            "\n// requestObject é um objeto do pedido no tipo gerado dele (nil: não veio).\nfunc requestObject[T any](values *aylis.ApiValues, build func(*aylis.ApiValues) T) *T {\n\tif values == nil {\n\t\treturn nil\n\t}\n\tout := build(values)\n\treturn &out\n}\n",
+            "\n// requestObjects são os objetos de uma lista do pedido no tipo gerado deles (nil: não veio).\nfunc requestObjects[T any](list []*aylis.ApiValues, build func(*aylis.ApiValues) T) []T {\n\tif list == nil {\n\t\treturn nil\n\t}\n\tout := make([]T, 0, len(list))\n\tfor _, v := range list {\n\t\tout = append(out, build(v))\n\t}\n\treturn out\n}\n"
+        ));
+    }
+    for c in requests(units).flat_map(classes) {
         let (mut fields, mut reads) = (String::new(), String::new());
-        for p in &r.params {
-            let (ty, name, read) = (field_type(lang, p.kind), field(lang, p), upper(reader(p.kind)));
+        for p in c.params {
+            let (ty, name, read) = (field_ty(lang, p, &c.name), field(lang, p), upper(reader(p.kind)));
             if !p.description.is_empty() {
                 fields.push_str(&format!("\t// {}\n", one_line(&p.description)));
             }
-            // As listas, os mapas e os arquivos já podem ficar sem valor (nil).
-            let pointer = !p.always() && !matches!(p.kind, ParamType::List | ParamType::Object | ParamType::File | ParamType::Files);
+            let class = own(&c.name, p);
+            // As listas, os mapas e os arquivos já podem ficar sem valor (nil); um objeto com o tipo
+            // gerado, não.
+            let generic = matches!(p.kind, ParamType::List | ParamType::Object | ParamType::File | ParamType::Files);
+            let pointer = !p.always() && (!generic || (class.is_some() && p.kind == ParamType::Object));
             fields.push_str(&format!("\t{name} {}{ty}\n", if pointer { "*" } else { "" }));
-            reads.push_str(&if pointer { format!("\t\t{name}: aylis.ApiOptional(values, \"{}\", values.{read}),\n", p.name) } else { format!("\t\t{name}: values.{read}(\"{}\"),\n", p.name) });
+            let value = match (class, p.kind) {
+                (Some(class), ParamType::List) => format!("requestObjects(values.FieldsList(\"{}\"), new{class})", p.name),
+                (Some(class), _) if pointer => format!("requestObject(values.Fields(\"{}\"), new{class})", p.name),
+                (Some(class), _) => format!("new{class}(values.Fields(\"{}\"))", p.name),
+                (None, _) if pointer => format!("aylis.ApiOptional(values, \"{}\", values.{read})", p.name),
+                (None, _) => format!("values.{read}(\"{}\")", p.name),
+            };
+            reads.push_str(&format!("\t\t{name}: {value},\n"));
         }
-        t.push_str(&format!("\n// {0}: {1}\ntype {0} struct {{\n{fields}}}\n\nfunc new{0}(values *aylis.ApiValues) {0} {{\n\treturn {0}{{\n{reads}\t}}\n}}\n", r.name, r.label));
+        t.push_str(&format!("\n// {0}: {1}\ntype {0} struct {{\n{fields}}}\n\nfunc new{0}(values *aylis.ApiValues) {0} {{\n\treturn {0}{{\n{reads}\t}}\n}}\n", c.name, c.label));
     }
     t
 }
@@ -758,19 +864,32 @@ fn cpp_used(shape: Shape) -> String {
 fn cpp_requests(units: &[Unit]) -> String {
     let lang = Language::Cpp;
     let mut t = format!("// O pedido de cada rota, já conferido. {MARK}\n\n#pragma once\n\n#include <optional>\n#include <string>\n#include <vector>\n\n#include \"../aylis.hpp\"\n\nnamespace api {{\n");
-    for r in requests(units) {
+    if has_objects(units) {
+        t.push_str("\n// Os objetos de uma lista do pedido, cada um no tipo gerado dele.\ntemplate <class T>\nstd::vector<T> objects_of(const std::vector<aylis::ApiValues>& list) {\n    std::vector<T> out;\n    out.reserve(list.size());\n    for (const aylis::ApiValues& v : list) out.emplace_back(v);\n    return out;\n}\n");
+    }
+    for c in requests(units).flat_map(classes) {
         let (mut fields, mut reads) = (String::new(), Vec::new());
-        for p in &r.params {
-            let (ty, name) = (field_type(lang, p.kind), field(lang, p));
+        for p in c.params {
+            let (ty, name) = (field_ty(lang, p, &c.name), field(lang, p));
             if !p.description.is_empty() {
                 fields.push_str(&format!("    // {}\n", one_line(&p.description)));
             }
             let optional = !p.always() && p.kind != ParamType::Files;
             fields.push_str(&if optional { format!("    std::optional<{ty}> {name};\n") } else { format!("    {ty} {name};\n") });
-            reads.push(if optional { format!("{name}(values.optional(\"{}\", &aylis::ApiValues::{}))", p.name, reader(p.kind)) } else { format!("{name}(values.{}(\"{}\"))", reader(p.kind), p.name) });
+            let value = match (own(&c.name, p), p.kind) {
+                (Some(class), ParamType::List) => Some(format!("objects_of<{class}>(values.fields_list(\"{}\"))", p.name)),
+                (Some(class), _) => Some(format!("{class}(values.fields(\"{}\"))", p.name)),
+                _ => None,
+            };
+            reads.push(match (value, optional) {
+                (Some(value), true) => format!("{name}(values.has(\"{}\") ? std::optional<{ty}>({value}) : std::nullopt)", p.name),
+                (Some(value), false) => format!("{name}({value})"),
+                (None, true) => format!("{name}(values.optional(\"{}\", &aylis::ApiValues::{}))", p.name, reader(p.kind)),
+                (None, false) => format!("{name}(values.{}(\"{}\"))", reader(p.kind), p.name),
+            });
         }
         let reads = if reads.is_empty() { " { (void)values; }".to_string() } else { format!("\n        : {} {{}}", reads.join(",\n          ")) };
-        t.push_str(&format!("\n// {}\nstruct {1} {{\n{fields}\n    explicit {1}(const aylis::ApiValues& values){reads}\n}};\n", r.label, r.name));
+        t.push_str(&format!("\n// {}\nstruct {1} {{\n{fields}\n    explicit {1}(const aylis::ApiValues& values){reads}\n}};\n", c.label, c.name));
     }
     t.push_str("\n}  // namespace api\n");
     t
@@ -806,25 +925,46 @@ fn cpp_routes(units: &[Unit]) -> String {
 fn pas_requests(units: &[Unit]) -> String {
     let lang = Language::Pascal;
     let (mut types, mut bodies) = (String::new(), String::new());
-    for r in requests(units) {
-        let (mut fields, mut reads) = (String::new(), String::new());
-        for p in &r.params {
-            let (ty, name) = (field_type(lang, p.kind), field(lang, p));
+    for c in requests(units).flat_map(classes) {
+        let (mut fields, mut reads, mut frees) = (String::new(), String::new(), String::new());
+        let mut lists = false;
+        for p in c.params {
+            let (ty, name) = (field_ty(lang, p, &c.name), field(lang, p));
             // Um opcional simples é um Variant (Null: não veio); os outros, nil.
             let variant = !p.always() && !matches!(p.kind, ParamType::List | ParamType::Object | ParamType::File | ParamType::Files);
             if !p.description.is_empty() {
                 fields.push_str(&format!("    {{ {} }}\n", one_line(&p.description).replace(['{', '}'], "|")));
             }
-            fields.push_str(&format!("    {name}: {};\n", if variant { "Variant" } else { ty }));
-            let read = match (variant, p.kind) {
-                (true, ParamType::Date) => "OptionalDate".to_string(),
-                (true, _) => "Optional".to_string(),
-                _ => format!("As{}", upper(reader(p.kind))),
-            };
-            reads.push_str(&format!("  {name} := Values.{read}('{}');\n", p.name));
+            fields.push_str(&format!("    {name}: {};\n", if variant { "Variant" } else { ty.as_str() }));
+            // Os objetos com o tipo gerado são da classe: saem com ela (nil e vazia: não veio).
+            match (own(&c.name, p), p.kind) {
+                (Some(class), ParamType::List) => {
+                    lists = true;
+                    reads.push_str(&format!("  ApiList := Values.AsFieldsList('{}');\n  SetLength(Self.{name}, Length(ApiList));\n  for ApiEach := 0 to High(ApiList) do\n    Self.{name}[ApiEach] := T{class}.Create(ApiList[ApiEach]);\n", p.name));
+                    frees.push_str(&format!("  for ApiEach := 0 to High({name}) do\n    {name}[ApiEach].Free;\n"));
+                }
+                (Some(class), _) => {
+                    reads.push_str(&format!("  if Values.Has('{0}') then\n    Self.{name} := T{class}.Create(Values.AsFields('{0}'));\n", p.name));
+                    frees.push_str(&format!("  {name}.Free;\n"));
+                }
+                (None, kind) => {
+                    let read = match (variant, kind) {
+                        (true, ParamType::Date) => "OptionalDate".to_string(),
+                        (true, _) => "Optional".to_string(),
+                        _ => format!("As{}", upper(reader(kind))),
+                    };
+                    reads.push_str(&format!("  {name} := Values.{read}('{}');\n", p.name));
+                }
+            }
         }
-        types.push_str(&format!("\n  {{ {} }}\n  T{} = class\n{fields}    constructor Create(Values: TApiValues);\n  end;\n", r.label.replace(['{', '}'], "|"), r.name));
-        bodies.push_str(&format!("constructor T{}.Create(Values: TApiValues);\nbegin\n{reads}end;\n\n", r.name));
+        let destructor = if frees.is_empty() { "" } else { "    destructor Destroy; override;\n" };
+        types.push_str(&format!("\n  {{ {} }}\n  T{} = class\n{fields}    constructor Create(Values: TApiValues);\n{destructor}  end;\n", c.label.replace(['{', '}'], "|"), c.name));
+        let locals = if lists { "var\n  ApiList: TApiValuesList;\n  ApiEach: Integer;\n" } else { "" };
+        bodies.push_str(&format!("constructor T{}.Create(Values: TApiValues);\n{locals}begin\n{reads}end;\n\n", c.name));
+        if !frees.is_empty() {
+            let each = if lists { "var\n  ApiEach: Integer;\n" } else { "" };
+            bodies.push_str(&format!("destructor T{}.Destroy;\n{each}begin\n{frees}  inherited Destroy;\nend;\n\n", c.name));
+        }
     }
     let types = if types.is_empty() { String::new() } else { format!("\ntype{types}") };
     format!("{{ O pedido de cada rota, já conferido. {MARK} }}\nunit apirequests;\n\n{{$mode objfpc}}{{$H+}}\n\ninterface\n\nuses\n  Variants, fpjson, aylis;\n{types}\nimplementation\n\n{bodies}end.\n")
@@ -849,4 +989,58 @@ fn pas_routes(units: &[Unit]) -> String {
     }
     let uses: Vec<String> = units.iter().map(|u| format!("api_{}", u.module)).collect();
     format!("{{ O registro das funções da API. {MARK} }}\nunit apiroutes;\n\n{{$mode objfpc}}{{$H+}}\n\ninterface\n\nuses\n  aylis;\n\nprocedure RegisterApi(Aylis: TAylis);\n\nimplementation\n\nuses\n  apirequests, {};\n\n{bodies}procedure RegisterApi(Aylis: TAylis);\nbegin\n{registers}end;\n\nend.\n", uses.join(", "))
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// Um projeto com a rota `consultar` do `add_api` (`DmStatusConsultarRequest`), com um objeto
+    /// de campos aninhados no corpo (um objeto dentro e uma lista de objetos com um padrão) e um
+    /// campo com ponto no nome.
+    pub(crate) fn with_fields(dir: &Path, language: Language) -> Project {
+        let _ = std::fs::remove_dir_all(dir);
+        let mut project = crate::new_project::create_with(dir, "App", language, &Default::default()).unwrap();
+        crate::new_project::add_api(&mut project).unwrap();
+        let file = project.file(&project.form("dmStatus").unwrap().file);
+        let mut form: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        let pedido = json!({ "name": "pedido", "place": "body", "kind": "object", "required": true, "fields": [
+            { "name": "numero", "kind": "integer", "required": true },
+            { "name": "cliente", "kind": "object", "required": true, "fields": [{ "name": "nome-completo", "required": true }, { "name": "vip", "kind": "boolean" }] },
+            { "name": "itens", "kind": "list", "fields": [{ "name": "produto", "required": true }, { "name": "qtd", "kind": "integer", "default": "1" }] }] });
+        let route = &mut form["root"]["children"][0]["children"][0];
+        route["methods"] = json!(["post"]);
+        route["params"] = json!([pedido, { "name": "area.left", "place": "body", "kind": "number", "required": true }]);
+        std::fs::write(&file, form.to_string()).unwrap();
+        crate::codegen::generate(&project).unwrap();
+        project
+    }
+
+    /// Cada objeto com campos vira um tipo, antes de quem o usa, com os campos tipados como os do
+    /// pedido; a lista de objetos, a lista dele.
+    #[test]
+    fn the_objects_of_a_request_get_their_own_types() {
+        let base = std::env::temp_dir().join(format!("aylis_api_objects_{}", std::process::id()));
+        let (req, cliente, itens) = ("DmStatusConsultarRequest", "DmStatusConsultarRequestPedidoCliente", "DmStatusConsultarRequestPedidoItens");
+        for (language, define, parts) in [
+            (Language::Python, "class {}:", vec!["self.cliente: DmStatusConsultarRequestPedidoCliente = _object_of(DmStatusConsultarRequestPedidoCliente, values.fields(\"cliente\"))", "self.itens: Optional[list[DmStatusConsultarRequestPedidoItens]] = _objects_of(", "self.vip: Optional[bool]", "self.area_left: float = values.get(\"area.left\")"]),
+            (Language::TypeScript, "export class {} {", vec!["readonly itens: DmStatusConsultarRequestPedidoItens[] | null;", "this.pedido = objectOf(DmStatusConsultarRequestPedido, values.fields(\"pedido\"))!;", "readonly area_left: number;"]),
+            (Language::CSharp, "public sealed class {}\n", vec!["public List<DmStatusConsultarRequestPedidoItens>? Itens { get; }", "public DmStatusConsultarRequestPedido Pedido { get; }", "public long Qtd { get; }", "public double AreaLeft { get; }"]),
+            (Language::Java, "public static final class {} {", vec!["public final List<DmStatusConsultarRequestPedidoItens> itens;", "objectOf(DmStatusConsultarRequestPedidoCliente::new, values.fields(\"cliente\"))", "import java.util.function.Function;"]),
+            (Language::Go, "type {} struct", vec!["Itens []DmStatusConsultarRequestPedidoItens", "Cliente DmStatusConsultarRequestPedidoCliente\n", "Vip *bool", "AreaLeft float64"]),
+            (Language::Cpp, "struct {} {", vec!["std::optional<std::vector<DmStatusConsultarRequestPedidoItens>> itens;", "DmStatusConsultarRequestPedidoCliente cliente;", "area_left(values.number(\"area.left\"))"]),
+            (Language::Pascal, "T{} = class", vec!["Itens: array of TDmStatusConsultarRequestPedidoItens;", "Cliente: TDmStatusConsultarRequestPedidoCliente;", "destructor TDmStatusConsultarRequestPedido.Destroy;", "AreaLeft: Double;"]),
+        ] {
+            let project = with_fields(&base.join(format!("{language:?}")), language);
+            let file = project.code_dir().join(generated_files(language)[0]);
+            let text = std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{language:?}: {}: {e}", file.display()));
+            for part in parts {
+                assert!(text.contains(part), "{language:?}: sem {part:?} em:\n{text}");
+            }
+            let at = |class: &str| text.find(&define.replace("{}", class)).unwrap_or_else(|| panic!("{language:?}: sem o tipo {class}:\n{text}"));
+            assert!(at(cliente) < at(req) && at(itens) < at(req), "{language:?}: os objetos vêm antes do pedido:\n{text}");
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

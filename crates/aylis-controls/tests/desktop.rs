@@ -6,6 +6,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use aylis_core::*;
+use aylis_core::system_windows::SystemWindow;
 
 fn ui() -> Ui {
     let mut ui = Ui::new();
@@ -131,16 +132,16 @@ fn the_screen_answers_outside_the_windows() {
     assert_eq!(ui.invoke(screen, "cursor_position", &[]).unwrap(), PropValue::String("null".into()));
     assert_eq!(ui.invoke(screen, "form_at", &[0.into(), 0.into()]).unwrap(), PropValue::Component(None));
     assert_eq!(ui.invoke(screen, "system_transparency", &[]).unwrap(), PropValue::Bool(true));
-    // A mudança da transparência sai no `on_transparency_change` (o timer do `Screen`).
+    // A mudança da transparência sai no `on_transparency_change`, pelo aviso da plataforma (sem
+    // timer: o app parado não acorda).
     let got: Rc<RefCell<Vec<String>>> = Rc::default();
     let sink = got.clone();
     ui.on(screen, "on_transparency_change", move |_, _, args| sink.borrow_mut().push(format!("{args:?}")));
+    assert_eq!(ui.next_wake(), None, "o Screen sem timer");
     ui.set_system_transparency(true);
-    ui.advance(1.1);
-    ui.run_timers();
+    ui.process_posted();
     ui.set_system_transparency(false);
-    ui.advance(1.1);
-    ui.run_timers();
+    ui.process_posted();
     assert_eq!(*got.borrow(), vec![format!("{:?}", EventArgs::Value(PropValue::Bool(false)))]);
     // A captura sem o `allow_screen_capture`: o erro no `on_capture`.
     let sink = got.clone();
@@ -150,6 +151,79 @@ fn the_screen_answers_outside_the_windows() {
     ui.run_timers();
     let last = got.borrow().last().cloned().unwrap_or_default();
     assert!(last.contains("monitor") && last.contains("allow_screen_capture"), "{last}");
+}
+
+/// Os métodos do `Screen` sobre o sistema e os outros programas, sem plataforma: as teclas da
+/// última entrada, sem tela cheia, a escala do monitor principal, o cursor sem imagem; as
+/// janelas e a captura de uma só com o `allow_screen_capture` (desligado, o erro; ligado, sem
+/// serviço, a lista vazia e o erro no `on_capture`).
+#[test]
+fn the_screen_answers_about_the_system_and_the_other_programs() {
+    let mut ui = ui();
+    let form = ui.create("Form", None).unwrap();
+    let screen = ui.create("Screen", Some(form)).unwrap();
+    ui.show(form).unwrap();
+    let json = |v: PropValue| -> serde_json::Value { serde_json::from_str(v.to_str().unwrap()).unwrap() };
+    // As teclas: nenhuma; depois de uma tecla com o Ctrl e o Shift, as dela.
+    let keys = json(ui.invoke(screen, "modifier_keys", &[]).unwrap());
+    assert_eq!(keys, serde_json::json!({"ctrl": false, "shift": false, "alt": false, "meta": false}));
+    let modifiers = Modifiers { ctrl: true, shift: true, ..Default::default() };
+    ui.key_down(form, KeyEvent { key: Key::Char('a'), modifiers, ..Default::default() });
+    assert_eq!(json(ui.invoke(screen, "modifier_keys", &[]).unwrap()), serde_json::json!({"ctrl": true, "shift": true, "alt": false, "meta": false}));
+    assert!(ui.modifier_keys().ctrl && !ui.modifier_keys().alt);
+    assert_eq!(ui.invoke(screen, "foreground_fullscreen", &[]).unwrap(), PropValue::Bool(false));
+    // A escala: 1 sem monitor; a do principal com eles.
+    assert_eq!(ui.invoke(screen, "system_scale", &[]).unwrap(), PropValue::Float(1.0));
+    ui.set_monitors(vec![
+        aylis_core::monitors::Monitor { width: 100, height: 100, scale: 2.0, ..Default::default() },
+        aylis_core::monitors::Monitor { x: 100, width: 100, height: 100, scale: 1.5, primary: true, ..Default::default() },
+    ]);
+    assert_eq!(ui.invoke(screen, "system_scale", &[]).unwrap(), PropValue::Float(1.5));
+    // O cursor: sem o sistema, largura 0 e PNG vazio; a forma que não existe, o erro.
+    let cursor = json(ui.invoke(screen, "system_cursor_image", &["default".into(), 32.into()]).unwrap());
+    assert_eq!(cursor, serde_json::json!({"png": "", "width": 0, "height": 0, "hot_x": 0, "hot_y": 0}));
+    assert!(ui.invoke(screen, "system_cursor_image", &["seta".into(), 32.into()]).is_err());
+    // As janelas: desligado, o erro, no `Screen` e no `Ui`.
+    let err = ui.invoke(screen, "system_windows", &[]).unwrap_err();
+    assert!(err.contains("allow_screen_capture"), "{err}");
+    assert!(ui.system_windows().is_err());
+    let got: Rc<RefCell<Vec<String>>> = Rc::default();
+    let sink = got.clone();
+    ui.on(screen, "on_capture", move |_, _, args| sink.borrow_mut().push(format!("{args:?}")));
+    ui.invoke(screen, "capture_system_window", &[123.into(), 50.into()]).unwrap();
+    ui.run_timers();
+    let last = got.borrow().last().cloned().unwrap_or_default();
+    assert!(last.contains("window") && last.contains("123") && last.contains("allow_screen_capture"), "{last}");
+    assert!(ui.invoke(screen, "capture_system_window", &[0.into(), 50.into()]).is_err(), "sem o id");
+    // Ligado, sem serviço: a lista vazia e o erro da captura (não a opção).
+    ui.set_allow_screen_capture(true);
+    assert_eq!(ui.invoke(screen, "system_windows", &[]).unwrap(), PropValue::String("[]".into()));
+    ui.invoke(screen, "capture_system_window", &[123.into(), 50.into()]).unwrap();
+    ui.process_posted();
+    ui.run_timers();
+    let last = got.borrow().last().cloned().unwrap_or_default();
+    assert!(last.contains("error") && !last.contains("allow_screen_capture"), "{last}");
+    // O registro de uma janela: o monitor pelo centro dela.
+    let window = SystemWindow { id: 7, title: "Bloco \"de\" notas".into(), process: "notepad.exe".into(), process_id: 9, x: 120, y: 10, width: 40, height: 40, minimized: false };
+    let record: serde_json::Value = serde_json::from_str(&window.to_json(ui.system_window_monitor(&window))).unwrap();
+    assert_eq!(record["monitor"], 1);
+    assert_eq!(record["title"], "Bloco \"de\" notas");
+    // Os métodos estão no catálogo, com os registros tipados.
+    let methods = ui.component(screen).unwrap().methods();
+    for name in ["modifier_keys", "foreground_fullscreen", "system_windows", "capture_system_window", "system_cursor_image", "system_scale"] {
+        assert!(methods.iter().any(|m| m.name == name), "{name}");
+    }
+}
+
+/// O PNG sem compressão do núcleo: a assinatura, o cabeçalho e o tamanho dos blocos guardados.
+#[test]
+fn the_core_encodes_a_small_png() {
+    let png = aylis_core::image::encode_png(2, 1, &[255, 0, 0, 255, 0, 0, 255, 128]).unwrap();
+    assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+    assert_eq!(&png[12..16], b"IHDR");
+    assert_eq!(u32::from_be_bytes(png[16..20].try_into().unwrap()), 2);
+    assert!(png.ends_with(&[0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82]), "o IEND com o CRC certo");
+    assert!(aylis_core::image::encode_png(2, 2, &[0; 4]).is_none(), "o tamanho errado");
 }
 
 /// A sessão pelo nome (as outras linguagens): o estado no `session_locked` e no
@@ -167,16 +241,35 @@ fn the_screen_tells_the_session_state_and_its_changes() {
     let sink = got.clone();
     ui.on(screen, "on_session_change", move |ui, _, _| sink.borrow_mut().push((ui.session_locked(), ui.session_connected())));
     ui.set_system_session(false, true);
-    ui.advance(1.1);
-    ui.run_timers();
+    ui.process_posted();
     ui.set_system_session(true, true);
-    ui.advance(1.1);
-    ui.run_timers();
+    ui.process_posted();
+    // Duas mudanças antes da volta do laço: um aviso só, com o estado de agora.
     ui.set_system_session(true, false);
-    ui.advance(1.1);
-    ui.run_timers();
-    assert_eq!(*got.borrow(), vec![(true, true), (true, false)]);
-    assert_eq!(ui.invoke(screen, "session_locked", &[]).unwrap(), PropValue::Bool(true));
+    ui.set_system_session(false, false);
+    ui.process_posted();
+    assert_eq!(*got.borrow(), vec![(true, true), (false, false)]);
+    assert_eq!(ui.invoke(screen, "session_locked", &[]).unwrap(), PropValue::Bool(false));
+    // A troca dos monitores: o `on_change`, uma vez; um `Screen` criado depois não recebe o que
+    // mudou antes dele.
+    let changes: Rc<RefCell<usize>> = Rc::default();
+    let sink = changes.clone();
+    ui.on(screen, "on_change", move |_, _, _| *sink.borrow_mut() += 1);
+    // A primeira lista (a da abertura) não é mudança.
+    ui.set_monitors(vec![aylis_core::monitors::Monitor { width: 640, height: 480, ..Default::default() }]);
+    ui.process_posted();
+    assert_eq!(*changes.borrow(), 0);
+    ui.set_monitors(vec![aylis_core::monitors::Monitor { width: 800, height: 600, ..Default::default() }]);
+    let late = ui.create("Screen", Some(form)).unwrap();
+    let late_changes: Rc<RefCell<usize>> = Rc::default();
+    let sink = late_changes.clone();
+    ui.on(late, "on_change", move |_, _, _| *sink.borrow_mut() += 1);
+    ui.process_posted();
+    assert_eq!((*changes.borrow(), *late_changes.borrow()), (1, 0));
+    ui.free(screen);
+    ui.set_monitors(vec![aylis_core::monitors::Monitor { width: 1024, height: 768, ..Default::default() }]);
+    ui.process_posted();
+    assert_eq!((*changes.borrow(), *late_changes.borrow()), (1, 1), "o liberado sai da lista");
 }
 
 /// Os métodos do app inteiro no `ApplicationEvents`: sem a plataforma do desktop, iniciar com o
@@ -255,4 +348,65 @@ fn the_tray_menu_waits_for_a_deferred_answer_and_opens_by_code() {
     ui.invoke(tray, "open_menu", &[100.into(), 100.into()]).unwrap();
     ui.process_posted();
     assert!(menu_open(&ui, before));
+}
+
+/// O fim da sessão, os aparelhos e o administrador no `ApplicationEvents`, sem plataforma: os
+/// eventos estão no registro (o `on_session_ending` é pergunta), sem serviço o processo não é
+/// administrador e reabrir dá erro (o app continua aberto), a recusa do `on_session_ending` volta
+/// com a mensagem (vazia, a padrão) e a rajada de avisos de aparelho vira um `on_devices_change`.
+#[test]
+fn application_events_session_devices_and_elevation_without_platform() {
+    let mut ui = ui();
+    let form = ui.create("Form", None).unwrap();
+    let app = ui.create("ApplicationEvents", Some(form)).unwrap();
+    ui.show(form).unwrap();
+    let props = ui.component(app).unwrap().props();
+    for event in ["on_devices_change", "on_session_ending", "on_session_end"] {
+        assert!(props.iter().any(|p| p.name == event && p.kind == PropKind::Event), "{event}");
+    }
+    assert!(question::question_fields("on_session_ending").is_some(), "o on_session_ending pergunta");
+    let methods = ui.component(app).unwrap().methods();
+    for name in ["is_elevated", "relaunch_elevated"] {
+        assert!(methods.iter().any(|m| m.name == name), "{name}");
+    }
+    // Sem serviço: não é administrador, e reabrir dá erro sem encerrar.
+    assert_eq!(ui.invoke(app, "is_elevated", &[]).unwrap(), PropValue::Bool(false));
+    assert!(!ui.is_elevated());
+    assert!(ui.invoke(app, "relaunch_elevated", &[PropValue::String(r#"["--admin", "a b"]"#.into())]).is_err());
+    assert!(ui.relaunch_elevated(&[]).is_err());
+    assert!(ui.run_elevated("app.exe", &[]).is_err());
+    assert!(!ui.close_requested(), "recusado, o app continua");
+    // O fim da sessão: sem handler, segue.
+    assert_eq!(ui.session_ending(), Ok(()));
+    let log: Rc<RefCell<Vec<String>>> = Rc::default();
+    let l = log.clone();
+    ui.on(app, "on_session_end", move |_, _, _| l.borrow_mut().push("end".into()));
+    ui.session_end();
+    assert_eq!(*log.borrow(), ["end"]);
+    // A recusa volta com a mensagem do handler (a frase da tela do Windows).
+    ui.on(app, "on_session_ending", |ui, _, _| ui.refuse("Gravando o pedido 42"));
+    assert_eq!(ui.session_ending(), Err("Gravando o pedido 42".to_string()));
+    ui.on(app, "on_session_ending", |ui, _, _| ui.refuse(""));
+    assert!(ui.session_ending().is_err_and(|m| !m.trim().is_empty()), "recusa calada: a frase padrão");
+    // A rajada de avisos de aparelho (ligar um fone USB) vira um evento só, depois do prazo.
+    let devices: Rc<RefCell<usize>> = Rc::default();
+    let d = devices.clone();
+    ui.on(app, "on_devices_change", move |_, _, _| *d.borrow_mut() += 1);
+    ui.set_time(10.0);
+    for _ in 0..5 {
+        ui.system_event(SystemEvent::Devices);
+    }
+    ui.run_timers();
+    assert_eq!(*devices.borrow(), 0, "ainda juntando");
+    ui.set_time(10.0 + system_state::DEVICES_SETTLE_MS as f64 / 1000.0 + 0.01);
+    ui.run_timers();
+    assert_eq!(*devices.borrow(), 1, "a rajada vira um evento");
+    ui.system_event(SystemEvent::Devices);
+    ui.set_time(20.0);
+    ui.run_timers();
+    assert_eq!(*devices.borrow(), 2, "o aviso seguinte é outro evento");
+    // Quem confere a lista sabe se o sistema avisa.
+    assert!(!ui.devices_notified());
+    ui.set_devices_notified(true);
+    assert!(ui.devices_notified());
 }

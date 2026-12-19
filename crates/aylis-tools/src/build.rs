@@ -78,6 +78,12 @@ fn steps(project: &Project, options: &Options, ui: Option<&mut aylis_core::Ui>, 
         // acrescenta os do form salvo).
         aylis_project::codegen::sync_icons(project).and_then(|_| aylis_project::codegen::sync_animations(project))?;
     }
+    // O ícone do projeto: o `.ico` e, de um SVG, o PNG da janela e da bandeja (o `build.rs`
+    // embute). Um ícone que não abre não para a compilação: o app só fica sem ele.
+    match crate::icons::project_icons(project) {
+        Ok(warnings) => warnings.into_iter().for_each(|w| sink(BuildEvent::Event(Event::Line(format!("ícone: {w}"), LineKind::Tool)))),
+        Err(e) => sink(BuildEvent::Event(Event::Line(format!("ícone: {e}"), LineKind::Tool))),
+    }
     if control.is_cancelled() {
         return Err(CANCELLED.into());
     }

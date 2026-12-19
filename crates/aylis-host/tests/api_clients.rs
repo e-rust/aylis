@@ -130,13 +130,13 @@ fn try_language(lang: Language, source: &str, bridge: bool) {
         _ => match hostlang::find(lang) {
             Ok(tools) => Some(tools),
             Err(_) => {
-                eprintln!("{}: sem compilador, pulado", lang.name());
+                eprintln!("[aylis-skip] {}: sem compilador, pulado", lang.name());
                 return;
             }
         },
     };
     if tools.is_none() && Command::new("python").arg("--version").output().is_err() {
-        eprintln!("python não encontrado: pulado");
+        eprintln!("[aylis-skip] python não encontrado: pulado");
         return;
     }
     let base = std::env::temp_dir().join(format!("aylis_api{}_{}_{}", if bridge { "_bridge" } else { "" }, lang.name().replace(['#', '+', ' '], "x"), std::process::id()));

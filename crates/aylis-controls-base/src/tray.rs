@@ -4,17 +4,50 @@
 //! `on_context` (com o ponto da tela): o erro do handler não abre o menu, e o handler que
 //! adia a resposta (o backend em outra linguagem, uma pergunta ao servidor) abre quando
 //! aceitar. O `open_menu` abre por código.
+//!
+//! Sem `icons`, o ícone é o do app ([`Ui::app_icon`]: o da janela posto pelo app ou o do
+//! projeto). O selo (`badge`) sai suavizado, no canto do `badge_position`, com o diâmetro do
+//! `badge_size` (fração do lado do ícone). O `show_balloon` usa o aviso do sistema (`toast`) ou,
+//! com `balloon_style = classic`, o balão antigo colado ao ícone (só no Windows).
+//!
+//! No Windows, a janela oculta do ícone libera a mensagem do clique e a `TaskbarCreated` pelo
+//! UIPI (`ChangeWindowMessageFilterEx`, na cópia em `third_party/tray_icon`): com o app rodando
+//! como administrador, o Explorer (sem elevação) não conseguia entregar os cliques. A conferência
+//! é manual (rodar um app com `TrayIcon` elevado e clicar no ícone).
 
 use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
+pub use aylis_core::tray::BadgePosition;
 use aylis_core::{
     Brush, Canvas, Color, Component, ComponentId, ControlBase, CursorShape, EventArgs, EventCtx, PaintCtx, PointF, PointerButton,
-    PointerEvent, RectF, TextAlign, TrayEvent, TrayEventKind, TraySpec, Ui, WindowPlacement, properties,
+    PointerEvent, PropEnum, RectF, TextAlign, TrayEvent, TrayEventKind, TraySpec, Ui, WindowPlacement, properties,
 };
 
 use crate::leaf_control;
+
+/// Como o `show_balloon` do `TrayIcon` mostra o balão.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BalloonStyle {
+    /// O aviso do sistema (a notificação do Windows, do macOS, do Linux), como sempre.
+    #[default]
+    Toast,
+    /// O balão antigo do ícone (o `NIF_INFO` do `Shell_NotifyIcon`), colado a ele. Só no
+    /// Windows (o 10 e o 11 podem mostrá-lo como notificação, conforme a configuração do
+    /// sistema); nas outras plataformas, cai no `toast`.
+    Classic,
+}
+
+impl PropEnum for BalloonStyle {
+    const NAMES: &'static [&'static str] = &["toast", "classic"];
+    fn from_index(index: usize) -> Option<Self> {
+        [Self::Toast, Self::Classic].get(index).copied()
+    }
+    fn index(self) -> usize {
+        self as usize
+    }
+}
 
 /// Ícone na bandeja. Não visual (fica no form, como o `Timer`).
 pub struct TrayIcon {
@@ -28,6 +61,15 @@ pub struct TrayIcon {
     pub badge: String,
     /// A cor do fundo do indicador (vazia: o `danger` do tema).
     pub badge_color: Option<Color>,
+    /// O canto do selo (`top_right`, o de sempre).
+    pub badge_position: BadgePosition,
+    /// O diâmetro do selo em fração do lado do ícone (0,6 = 60%, o de sempre; de 0,2 a 1). Em
+    /// fração, e não em pixels, para valer igual em qualquer escala da tela (o ícone tem de 16 a
+    /// 32 pixels conforme a escala e o sistema).
+    pub badge_size: f32,
+    /// Como o `show_balloon` mostra o balão: `toast` (o aviso do sistema) ou `classic` (o
+    /// balão antigo colado ao ícone, só no Windows).
+    pub balloon_style: BalloonStyle,
     /// O ícone aparece na bandeja; desligado, sai dela.
     pub visible: bool,
     /// O menu do clique direito, em JSON (o registro [`TRAY_MENU_ITEM`]):
@@ -52,6 +94,8 @@ pub struct TrayIcon {
     pub tray_uid: u32,
     loaded: RefCell<(String, Vec<Arc<Vec<u8>>>)>,
     menu: Cell<Option<ComponentId>>,
+    /// O último balão clássico pedido (a plataforma mostra quando o `serial` muda).
+    balloon: Option<aylis_core::tray::TrayBalloon>,
 }
 
 impl Default for TrayIcon {
@@ -62,6 +106,9 @@ impl Default for TrayIcon {
             hint: String::new(),
             badge: String::new(),
             badge_color: None,
+            badge_position: BadgePosition::TopRight,
+            badge_size: aylis_core::tray::TRAY_BADGE_SIZE,
+            balloon_style: BalloonStyle::Toast,
             visible: true,
             menu_items: String::new(),
             menu_theme: "light".into(),
@@ -70,6 +117,7 @@ impl Default for TrayIcon {
             tray_uid: 0,
             loaded: RefCell::default(),
             menu: Cell::new(None),
+            balloon: None,
         }
     }
 }
@@ -265,6 +313,9 @@ impl Component for TrayIcon {
         hint: String => "Behavior",
         badge: String => "Appearance",
         badge_color: Option<Color> => "Appearance",
+        badge_position: BadgePosition => "Appearance",
+        badge_size: f32 [min(0.2), max(1.0)] => "Appearance",
+        balloon_style: BalloonStyle => "Appearance",
         visible: bool => "Behavior",
         menu_items: String as RecordList(&TRAY_MENU_ITEM) => "Behavior",
         menu_theme: String => "Appearance",
@@ -399,6 +450,15 @@ impl TrayIcon {
     /// O balão do ícone: título e texto pelo serviço de notificações (sem ele, um aviso na
     /// tela, como a `Notification`).
     pub fn show_balloon(ui: &mut Ui, id: ComponentId, title: &str, text: &str) -> Result<(), String> {
+        // O balão clássico: a plataforma mostra no próximo sincronismo do ícone (só no Windows).
+        if cfg!(windows) {
+            if let Some(tray) = ui.get_mut::<TrayIcon>(id).filter(|t| t.balloon_style == BalloonStyle::Classic) {
+                let serial = tray.balloon.as_ref().map_or(1, |b| b.serial.wrapping_add(1).max(1));
+                tray.balloon = Some(aylis_core::tray::TrayBalloon { serial, title: title.to_string(), text: text.to_string() });
+                ui.request_repaint();
+                return Ok(());
+            }
+        }
         let app_name = ui
             .main_form()
             .and_then(|f| match ui.get_prop(f, "caption") {
@@ -678,6 +738,9 @@ impl aylis_core::PlatformHooks for TrayIcon {
             badge: self.badge.clone(),
             // Sem cor, o `Ui::taskbars`/`trays` põe o `danger` do tema.
             badge_color: self.badge_color.unwrap_or(Color::TRANSPARENT),
+            badge_position: self.badge_position,
+            badge_size: self.badge_size.clamp(0.2, 1.0),
+            balloon: self.balloon.clone(),
             visible: self.visible,
             guid: aylis_core::parse_guid(&self.guid),
             uid: self.tray_uid,

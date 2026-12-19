@@ -170,6 +170,11 @@ fn texts(locale: &str) -> Texts {
 /// O que os dois instaladores precisam do projeto.
 struct Plan<'a> {
     app: String,
+    /// O nome do valor do app na chave `Run` (o iniciar com o Windows): o id do projeto, o mesmo
+    /// que o app grava com o `set_start_with_login` (o `set_app_identity` com o
+    /// `linux_package_id`). Antes era o nome do app ([`Plan::app`]): o instalador apaga esse se
+    /// for diferente.
+    run_name: String,
     publisher: String,
     /// Os direitos (`publish.copyright`; vazio: `© <fabricante>`), como no `.exe`.
     copyright: String,
@@ -227,6 +232,7 @@ impl<'a> Plan<'a> {
             data_dirs: project.publish.windows.data_dir.iter().map(|d| d.trim().to_string()).filter(|d| !d.is_empty()).collect(),
             schemes: super::windows_url_schemes(project).into_iter().map(|(s, d)| (s, if d.is_empty() { app.clone() } else { d })).collect(),
             service: Some(project.service_name()).filter(|_| project.kind == aylis_project::ProjectKind::Service),
+            run_name: run_value_name(&project.linux_package_id()),
             app,
             publisher,
         }
@@ -389,6 +395,14 @@ pub(super) fn nsis(project: &Project, exe: &Path, extra: &[PathBuf], out: &Path,
     }
     sink(Event::Line(format!("{} ({})", target.display(), super::size(&target)), LineKind::Tool));
     Ok(target)
+}
+
+/// O nome do valor no `Run` a partir do id do projeto, como o app o limpa
+/// (`aylis_platform_winit::set_app_identity`): só letras, números, `.`, `-` e `_`, sem `-` nem `.`
+/// nas pontas.
+fn run_value_name(id: &str) -> String {
+    let id: String = id.trim().chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') { c } else { '-' }).collect();
+    id.trim_matches(|c| c == '-' || c == '.').to_string()
 }
 
 fn nsis_script(p: &Plan, target: &Path) -> String {
@@ -586,12 +600,19 @@ fn nsis_script(p: &Plan, target: &Path) -> String {
     if let Some(on) = autostart {
         let args = if p.w.autostart_args.is_empty() { String::new() } else { format!(" {}", p.w.autostart_args) };
         line(&format!("Section {}{} SecAutostart", if on { "" } else { "/o " }, nsis_str(t.autostart)));
-        line(&format!("  WriteRegStr HKCU \"{run_key}\" {} '\"{exe_target}\"{args}'", nsis_str(app)));
+        line(&format!("  WriteRegStr HKCU \"{run_key}\" {} '\"{exe_target}\"{args}'", nsis_str(&p.run_name)));
+        if p.run_name != *app {
+            // O nome de antes (o do app): sai, senão o app abriria duas vezes.
+            line(&format!("  DeleteRegValue HKCU \"{run_key}\" {}", nsis_str(app)));
+        }
         line("SectionEnd");
         // Desmarcado: tira a entrada de uma instalação anterior.
         line("Section \"-AylisAutostartOff\"");
         line("  ${IfNot} ${SectionIsSelected} ${SecAutostart}");
-        line(&format!("    DeleteRegValue HKCU \"{run_key}\" {}", nsis_str(app)));
+        line(&format!("    DeleteRegValue HKCU \"{run_key}\" {}", nsis_str(&p.run_name)));
+        if p.run_name != *app {
+            line(&format!("    DeleteRegValue HKCU \"{run_key}\" {}", nsis_str(app)));
+        }
         line("  ${EndIf}");
         line("SectionEnd");
     }
@@ -625,7 +646,13 @@ fn nsis_script(p: &Plan, target: &Path) -> String {
         line(&format!("  ReadRegStr $0 HKCU {} \"InstallDir\"", nsis_str(&format!("Software\\{app}"))));
         line("  ${If} $0 != \"\"");
         if autostart.is_some() {
-            line(&format!("    ReadRegStr $1 HKCU \"{run_key}\" {}", nsis_str(app)));
+            line(&format!("    ReadRegStr $1 HKCU \"{run_key}\" {}", nsis_str(&p.run_name)));
+            if p.run_name != *app {
+                // Instalado por uma versão de antes, com o nome do app.
+                line("    ${If} $1 == \"\"");
+                line(&format!("      ReadRegStr $1 HKCU \"{run_key}\" {}", nsis_str(app)));
+                line("    ${EndIf}");
+            }
             line("    ${If} $1 == \"\"");
             line("      !insertmacro UnselectSection ${SecAutostart}");
             line("    ${Else}");
@@ -694,7 +721,10 @@ fn nsis_script(p: &Plan, target: &Path) -> String {
     line(&format!("  Delete {}", nsis_str(&format!("$SMPROGRAMS\\{app}\\{app}.lnk"))));
     line(&format!("  RMDir {}", nsis_str(&format!("$SMPROGRAMS\\{app}"))));
     line(&format!("  Delete {}", nsis_str(&format!("$DESKTOP\\{app}.lnk"))));
-    line(&format!("  DeleteRegValue HKCU \"{run_key}\" {}", nsis_str(app)));
+    line(&format!("  DeleteRegValue HKCU \"{run_key}\" {}", nsis_str(&p.run_name)));
+    if p.run_name != *app {
+        line(&format!("  DeleteRegValue HKCU \"{run_key}\" {}", nsis_str(app)));
+    }
     line(&format!("  DeleteRegKey {root} {}", nsis_str(&uninst)));
     line(&format!("  DeleteRegKey {root} {}", nsis_str(&format!("Software\\{app}"))));
     for (scheme, _) in &p.schemes {
@@ -928,9 +958,14 @@ fn inno_script(p: &Plan, out: &Path, guid: &str) -> String {
     if autostart.is_some() {
         let args = if p.w.autostart_args.is_empty() { String::new() } else { format!(" {}", p.w.autostart_args) };
         let run = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-        line(&format!("Root: HKCU; Subkey: \"{run}\"; ValueType: string; ValueName: \"{app}\"; ValueData: \"\"\"{exe_rel}\"\"{args}\"; Tasks: autostart; Flags: uninsdeletevalue"));
+        let name = &p.run_name;
+        if name != app {
+            // O nome de antes (o do app): sai, senão o app abriria duas vezes.
+            line(&format!("Root: HKCU; Subkey: \"{run}\"; ValueType: none; ValueName: \"{app}\"; Flags: deletevalue"));
+        }
+        line(&format!("Root: HKCU; Subkey: \"{run}\"; ValueType: string; ValueName: \"{name}\"; ValueData: \"\"\"{exe_rel}\"\"{args}\"; Tasks: autostart; Flags: uninsdeletevalue"));
         // Desmarcado: tira a entrada de uma instalação anterior.
-        line(&format!("Root: HKCU; Subkey: \"{run}\"; ValueType: none; ValueName: \"{app}\"; Tasks: not autostart; Flags: deletevalue"));
+        line(&format!("Root: HKCU; Subkey: \"{run}\"; ValueType: none; ValueName: \"{name}\"; Tasks: not autostart; Flags: deletevalue"));
     }
     line("");
     line("[Run]");
@@ -998,6 +1033,16 @@ mod tests {
         assert_eq!(version4("0.52.7-beta"), "0.52.7.0");
         assert_eq!(version4("1.2"), "1.2.0.0");
         assert_eq!(version4("2.0.1.9"), "2.0.1.9");
+    }
+
+    /// O nome do valor no `Run` é o id do projeto limpo como o app limpa (o `set_app_identity`):
+    /// o instalador e o `set_start_with_login` mexem no mesmo valor.
+    #[test]
+    fn the_run_value_is_the_project_id_as_the_app_writes_it() {
+        assert_eq!(run_value_name("loja-pdv"), "loja-pdv");
+        assert_eq!(run_value_name("dev.aylis.app"), "dev.aylis.app");
+        assert_eq!(run_value_name("c++-tool"), "c---tool");
+        assert_eq!(run_value_name("-x+"), "x");
     }
 
     /// Os prefixos dos `UrlScheme` ligados vão para os dois instaladores, que tiram na
@@ -1359,7 +1404,7 @@ mod tests {
     #[test]
     fn the_inno_script_compiles_with_iscc() {
         let Some(iscc) = iscc() else {
-            eprintln!("sem o Inno Setup: pulado");
+            eprintln!("[aylis-skip] sem o Inno Setup: pulado");
             return;
         };
         let base = std::env::temp_dir().join(format!("aylis_iscc_{}", std::process::id()));

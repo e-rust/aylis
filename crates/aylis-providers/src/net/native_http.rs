@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use aylis_core::providers::{HttpDone, HttpRequest, HttpResponse, HttpStream, HttpStreamEvent, HttpStreamEvents};
+use aylis_core::providers::{HttpDone, HttpOnProgress, HttpRequest, HttpResponse, HttpStream, HttpStreamEvent, HttpStreamEvents};
 
 const WORKERS: usize = 4;
 
@@ -63,6 +63,8 @@ fn config(system_roots: bool) -> ureq::config::ConfigBuilder<ureq::typestate::Ag
         .http_status_as_error(false)
         // Os redirecionamentos são seguidos em `run`, conferidos um a um.
         .max_redirects(0)
+        // O proxy é decidido por pedido (`follow`), não pelas variáveis de ambiente do `ureq`.
+        .proxy(None)
 }
 
 /// Uma resposta lida aos poucos, numa thread só dela. O agente também é só dela: encerrá-lo
@@ -146,6 +148,18 @@ fn root_certs(system_roots: bool) -> ureq::tls::RootCerts {
     ureq::tls::RootCerts::WebPki
 }
 
+/// O pedido na thread de quem chama (o `http_blocking`), com um agente compartilhado (as
+/// conexões abertas voltam para ele e servem ao próximo pedido).
+pub(super) fn blocking(mut request: HttpRequest) -> Result<HttpResponse, String> {
+    static AGENTS: [OnceLock<ureq::Agent>; 2] = [OnceLock::new(), OnceLock::new()];
+    if request.header_value("user-agent").is_none() {
+        request.set_header("User-Agent", &aylis_core::providers::http_user_agent());
+    }
+    let system_roots = aylis_core::providers::system_roots();
+    let agent = AGENTS[usize::from(system_roots)].get_or_init(|| agent(system_roots));
+    run(agent, request)
+}
+
 /// Põe o pedido na fila das threads de trabalho.
 pub(super) fn send(mut request: HttpRequest, done: HttpDone) {
     // Sem `User-Agent` no pedido nem no provedor: o do app (o nome e a versão do projeto).
@@ -169,20 +183,87 @@ pub(crate) fn run(agent: &ureq::Agent, mut request: HttpRequest) -> Result<HttpR
     let limit = request.response_limit();
     let (response, url) = follow(agent, &mut request, deadline)?;
     let (status, headers) = (response.status().as_u16(), headers_of(&response));
+    let mut progress = request.on_progress.clone().map(|sink| Progress::new(sink, &headers));
     if let Some(path) = request.save_to.as_deref().filter(|_| (200..300).contains(&status)) {
-        let mut body = response.into_body().into_with_config().limit(limit).reader();
+        let reader = response.into_body().into_with_config().limit(limit).reader();
+        let mut body = Counted { inner: reader, progress: progress.as_mut() };
         save(&mut body, path).map_err(|e| match e.get_ref().and_then(|e| e.downcast_ref::<ureq::Error>()) {
             Some(ureq::Error::BodyExceedsLimit(_)) => format!("HTTP: resposta maior que o limite ({limit} bytes)"),
             Some(other) => describe(other, &request),
             None => format!("HTTP: {}: {e}", path.display()),
         })?;
+        drop(body);
+        if let Some(p) = &progress {
+            p.finish();
+        }
         return Ok(HttpResponse { status, headers, body: Vec::new(), url, file: Some(path.to_path_buf()) });
+    }
+    if let Some(mut progress) = progress {
+        use std::io::Read;
+        let reader = response.into_body().into_with_config().limit(limit).reader();
+        let mut body = Vec::new();
+        Counted { inner: reader, progress: Some(&mut progress) }.read_to_end(&mut body).map_err(|e| match e.get_ref().and_then(|e| e.downcast_ref::<ureq::Error>()) {
+            Some(ureq::Error::BodyExceedsLimit(_)) => format!("HTTP: resposta maior que o limite ({limit} bytes)"),
+            Some(other) => describe(other, &request),
+            None => format!("HTTP: {e}"),
+        })?;
+        progress.finish();
+        return Ok(HttpResponse { status, headers, body, url, file: None });
     }
     let body = response.into_body().into_with_config().limit(limit).read_to_vec().map_err(|e| match e {
         ureq::Error::BodyExceedsLimit(_) => format!("HTTP: resposta maior que o limite ({limit} bytes)"),
         other => describe(&other, &request),
     })?;
     Ok(HttpResponse { status, headers, body, url, file: None })
+}
+
+/// O progresso de uma resposta: juntado (no máximo um aviso a cada 100 ms) e um no fim.
+struct Progress {
+    sink: HttpOnProgress,
+    received: u64,
+    /// O `content-length` (0: sem ele, ou com o corpo comprimido, que chega maior que ele).
+    total: u64,
+    last: Option<Instant>,
+}
+
+impl Progress {
+    const EVERY: Duration = Duration::from_millis(100);
+
+    fn new(sink: HttpOnProgress, headers: &[(String, String)]) -> Self {
+        let header = |name: &str| headers.iter().find(|(k, _)| k == name).map(|(_, v)| v.trim());
+        let compressed = header("content-encoding").is_some_and(|e| !e.is_empty() && !e.eq_ignore_ascii_case("identity"));
+        let total = if compressed { 0 } else { header("content-length").and_then(|v| v.parse().ok()).unwrap_or(0) };
+        Self { sink, received: 0, total, last: None }
+    }
+
+    fn add(&mut self, n: usize) {
+        self.received += n as u64;
+        if self.last.is_none_or(|t| t.elapsed() >= Self::EVERY) {
+            self.last = Some(Instant::now());
+            self.sink.call(self.received, self.total);
+        }
+    }
+
+    /// O aviso do fim: recebidos = total (sem o tamanho, o total vira o que chegou).
+    fn finish(&self) {
+        self.sink.call(self.received, self.received);
+    }
+}
+
+/// Um leitor que conta o que passa por ele.
+struct Counted<'a, R> {
+    inner: R,
+    progress: Option<&'a mut Progress>,
+}
+
+impl<R: std::io::Read> std::io::Read for Counted<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        if let Some(p) = self.progress.as_deref_mut().filter(|_| n > 0) {
+            p.add(n);
+        }
+        Ok(n)
+    }
 }
 
 /// Manda e segue os redirecionamentos, conferindo cada endereço: a resposta (o corpo ainda por
@@ -192,6 +273,7 @@ fn follow(agent: &ureq::Agent, request: &mut HttpRequest, deadline: Option<Insta
     let mut redirects = 0;
     loop {
         request.check_url(&url)?;
+        let proxy = super::proxy::proxy_for(request, &url)?;
         let remaining = match deadline {
             Some(d) => {
                 let left = d.saturating_duration_since(Instant::now());
@@ -208,10 +290,10 @@ fn follow(agent: &ureq::Agent, request: &mut HttpRequest, deadline: Option<Insta
         }
         let response = if request.body.is_empty() {
             let r = builder.body(()).map_err(|e| format!("HTTP: pedido inválido: {e}"))?;
-            agent.run(agent.configure_request(r).timeout_global(remaining).build())
+            agent.run(agent.configure_request(r).timeout_global(remaining).proxy(proxy.clone()).build())
         } else {
             let r = builder.body(request.body.clone()).map_err(|e| format!("HTTP: pedido inválido: {e}"))?;
-            agent.run(agent.configure_request(r).timeout_global(remaining).build())
+            agent.run(agent.configure_request(r).timeout_global(remaining).proxy(proxy.clone()).build())
         }
         .map_err(|e| describe(&e, request))?;
         let status = response.status().as_u16();

@@ -212,3 +212,68 @@ fn a_timeout_wakes_the_loop_without_a_frame() {
     assert!((wake - 0.25).abs() < 1e-6, "acorda na hora do timeout: {wake}");
     assert!(ui.forms_to_paint(&[a, b]).is_empty());
 }
+
+/// Canvas que não desenha: só para a pintura correr.
+struct Blank;
+
+impl Canvas for Blank {
+    fn save(&mut self) {}
+    fn restore(&mut self) {}
+    fn translate(&mut self, _: f32, _: f32) {}
+    fn scale(&mut self, _: f32, _: f32) {}
+    fn rotate(&mut self, _: f32) {}
+    fn clip_rect(&mut self, _: RectF) {}
+    fn save_layer(&mut self, _: f32) {}
+    fn fill_rect(&mut self, _: RectF, _: f32, _: &Brush) {}
+    fn stroke_rect(&mut self, _: RectF, _: f32, _: &Stroke) {}
+    fn fill_ellipse(&mut self, _: RectF, _: &Brush) {}
+    fn stroke_ellipse(&mut self, _: RectF, _: &Stroke) {}
+    fn draw_line(&mut self, _: PointF, _: PointF, _: &Stroke) {}
+    fn draw_text(&mut self, _: &str, _: RectF, _: &TextStyle) {}
+    fn measure_text(&mut self, text: &str, style: &TextStyle) -> SizeF {
+        SizeF::new(text.chars().count() as f32 * style.font.size * 0.5, style.font.size * 1.2)
+    }
+}
+
+/// Relatado por um app: depois de fechar uma janela secundária, o vídeo de outra janela
+/// secundária caía para 1 a 2 quadros por segundo e não voltava. A marca que o fechamento deixa
+/// no form fechado ficava na fila para sempre (como a de um form sem janela), cada quadro da
+/// principal saía inteiro, e a pintura dela apagava o pedido de quadro da janela do vídeo.
+#[test]
+fn closing_a_window_does_not_hold_the_frames_of_the_others() {
+    let mut ui = Ui::new();
+    let main = ui.add_root(Form::new("Principal", 800.0, 600.0));
+    let video = ui.add_root(Form::new("Video", 400.0, 300.0));
+    let picture = ui.add(Label::new("quadro"), video);
+    ui.control_mut(picture).unwrap().set_rect(10.0, 10.0, 200.0, 100.0);
+    let other = ui.add_root(Form::new("Outra", 300.0, 200.0));
+    let text = ui.add(Label::new("outra"), other);
+    ui.control_mut(text).unwrap().set_rect(10.0, 10.0, 100.0, 24.0);
+    for f in [main, video, other] {
+        ui.show(f).unwrap();
+    }
+    ui.update_layout();
+    for f in [main, video, other] {
+        let _ = ui.take_frame(f);
+    }
+    // A outra fecha com uma marca dentro dela (o texto mudou no último instante).
+    ui.set_prop(text, "text", PropValue::String("mudou".into())).unwrap();
+    assert!(ui.close(other));
+    // O fechamento repinta as janelas abertas uma vez (como a plataforma: o que mudou, e a pintura).
+    for f in [main, video] {
+        let _ = ui.take_frame(f);
+        ui.paint(f, &mut Blank);
+    }
+    for n in 0..5 {
+        // Um quadro novo de vídeo, e a principal acordada antes (o acorde dos quadros no Windows).
+        ui.damage(picture);
+        assert_eq!(ui.forms_to_paint(&[main, video]), vec![video], "quadro {n}: só a janela do vídeo tem o que pintar");
+        assert!(ui.take_frame(main).is_empty(), "quadro {n}: a principal não repinta inteira pela marca da janela fechada");
+        ui.paint(main, &mut Blank);
+        assert!(ui.needs_repaint(), "quadro {n}: o pedido do quadro do vídeo continua depois da pintura da principal");
+        assert_eq!(ui.forms_to_paint(&[main, video]), vec![video], "quadro {n}: a marca do vídeo continua esperando");
+        assert!(!ui.take_frame(video).is_empty(), "quadro {n}: o vídeo tem a área do quadro");
+        ui.paint(video, &mut Blank);
+        assert!(!ui.needs_repaint(), "quadro {n}: pintado o vídeo, nada mais");
+    }
+}

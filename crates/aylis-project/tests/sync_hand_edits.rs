@@ -227,7 +227,7 @@ fn rust_alone_renamed_by_hand_and_a_commented_new_handler() {
 #[test]
 fn real_rustfmt_is_not_new_logic() {
     let Ok(out) = std::process::Command::new("rustfmt").arg("--version").output() else {
-        eprintln!("sem rustfmt: pulado");
+        eprintln!("[aylis-skip] sem rustfmt: pulado");
         return;
     };
     if !out.status.success() {

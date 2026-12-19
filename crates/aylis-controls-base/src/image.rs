@@ -44,6 +44,9 @@ pub struct ImageView {
     pub zoomable: bool,
     /// Toca o GIF e o WebP animados (desligado: o primeiro quadro).
     pub animate: bool,
+    /// `fast`: a imagem reduzida sai pelo filtro linear, mais barato e serrilhado na redução
+    /// forte; `auto` (o padrão) segue o `image_quality` do form.
+    pub image_quality: aylis_core::ImageQuality,
     /// A animação da imagem de agora (`None`: parada ou não animada).
     animation: RefCell<Option<Animation>>,
     /// A imagem que já se sabe não ser animada (o id), para não conferir de novo a cada quadro.
@@ -176,6 +179,7 @@ impl Component for ImageView {
         radius: f32 => "Appearance",
         zoomable: bool => "Behavior",
         animate: bool => "Appearance",
+        image_quality: aylis_core::ImageQuality => "Appearance",
     }
 
     fn methods(&self) -> &'static [MethodInfo] {
@@ -295,7 +299,7 @@ impl Component for ImageView {
         } else {
             canvas.clip_rect(r);
         }
-        canvas.draw_image(&image, src, dest, 1.0);
+        aylis_core::canvas::draw_image_with(canvas, self.image_quality, &image, src, dest, 1.0);
         canvas.restore();
     }
 }

@@ -387,12 +387,12 @@ mod tests {
     #[ignore]
     fn a_wasm_test_runs_in_the_installed_browser() {
         let Some(wasm) = std::env::var_os("AYLIS_BROWSER_TEST_WASM").map(PathBuf::from) else {
-            return eprintln!("sem AYLIS_BROWSER_TEST_WASM, pulado");
+            return eprintln!("[aylis-skip] sem AYLIS_BROWSER_TEST_WASM, pulado");
         };
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let (runner, browser) = match ready(&root) {
             Ok(found) => found,
-            Err(why) => return eprintln!("pulado: {why}"),
+            Err(why) => return eprintln!("[aylis-skip] pulado: {why}"),
         };
         let finished = run(&runner, &browser, &wasm, &[], Duration::from_secs(600)).unwrap();
         let Finished::Done(text) = finished else { panic!("{finished:?}") };

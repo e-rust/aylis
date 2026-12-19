@@ -158,6 +158,9 @@ pub struct Ui {
     /// Os eventos agendados; o `on_click` que saiu de um mouse ou toque leva o ponteiro (o
     /// controle onde o botão foi solto e o ponteiro nele), que vale quando o handler roda.
     pending: Vec<(ComponentId, String, EventArgs, Option<(ComponentId, crate::ClickPointer)>)>,
+    /// Os controles postos pela primeira vez no último layout sem mudar de tamanho: recebem o
+    /// `resized` (e o `on_resize`, se alguém ouve) como os que mudaram.
+    pub(crate) first_laid_out: Vec<ComponentId>,
     /// O ponteiro que está virando clique (do `pointer_up` do controle até o `click` dele): o
     /// `on_click` agendado nesse meio o leva (veja [`Ui::click_pointer`]).
     pub(crate) click_source: Option<(ComponentId, crate::ClickPointer)>,
@@ -328,6 +331,8 @@ pub struct Ui {
     /// Quantos métodos de componente estão executando (um dentro do outro).
     pub(crate) call_depth: u32,
     pub(crate) design_mode: bool,
+    /// A pintura vai para janelas, que recebem os quadros seguintes ([`Ui::live_paint`]).
+    live_paint: bool,
     /// O atraso da dica escolhido pelo app; `None`: o do tema.
     hint_delay: Option<f64>,
     /// Pintando uma foto (o `snapshot`): sem o mouse em cima, o aperto e o foco (o cursor de
@@ -456,6 +461,7 @@ impl Ui {
             binding_refresh: None,
             views: HashMap::new(),
             pending: Vec::new(),
+            first_laid_out: Vec::new(),
             click_source: None,
             click_pointer: None,
             repeat: None,
@@ -532,6 +538,7 @@ impl Ui {
             pending_closes: Vec::new(),
             call_depth: 0,
             design_mode: false,
+            live_paint: false,
             hint_delay: None,
             still_picture: false,
             design_reveal: Vec::new(),
@@ -1887,26 +1894,10 @@ impl Ui {
         self.icons.keys().any(|k| k.starts_with(&start))
     }
 
-    /// O ícone pelo nome (`material:home`). Em debug, um ícone de pacote que o app não leva
-    /// (citado só no código, fora do subconjunto empacotado) avisa no stderr uma vez, em vez de
-    /// sair um quadrado vazio calado.
+    /// O ícone pelo nome (`material:home`). O ícone de pacote que o app não leva avisa na
+    /// pintura (`warn_missing_icon`, uma vez por nome, também no app publicado).
     pub fn icon(&self, name: &str) -> Option<&crate::icons::Icon> {
-        fn missing_icon_warning(name: &str) {
-            static WARNED: std::sync::Mutex<std::collections::BTreeSet<String>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
-            let Some((pack, icon)) = name.split_once(':') else { return };
-            let word = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-            if !word(pack) || !word(icon) {
-                return;
-            }
-            if WARNED.lock().is_ok_and(|mut w| w.insert(name.to_string())) {
-                crate::stderr_line!("aylis: o ícone '{name}' não está no app (o pacote assets/icons/{pack}.txt não o tem; gere o código ou recompile para o build.rs incluí-lo)");
-            }
-        }
-        let icon = self.icons.get(name).or_else(|| crate::icons::builtin(name));
-        if cfg!(debug_assertions) && icon.is_none() {
-            missing_icon_warning(name);
-        }
-        icon
+        self.icons.get(name).or_else(|| crate::icons::builtin(name))
     }
 
     pub fn services(&self) -> &Services {
@@ -3103,6 +3094,20 @@ impl Ui {
 
     pub fn design_mode(&self) -> bool {
         self.design_mode
+    }
+
+    /// A pintura vai para janelas, que recebem os quadros seguintes: um controle pode deixar
+    /// parte de um desenho caro para depois e pedir mais quadros (o `EmojiPicker` abre com os
+    /// emojis aparecendo aos poucos, sem travar a tela). Fora disso (a captura de um quadro só:
+    /// o PNG, a documentação, o `--png` da IDE, os testes), tudo sai na primeira pintura. A
+    /// plataforma liga ao abrir o laço das janelas.
+    pub fn live_paint(&self) -> bool {
+        self.live_paint
+    }
+
+    /// Veja [`Ui::live_paint`].
+    pub fn set_live_paint(&mut self, on: bool) {
+        self.live_paint = on;
     }
 
     /// O designer mudou o documento (um componente novo, excluído, movido, uma propriedade

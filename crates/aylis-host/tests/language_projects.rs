@@ -46,7 +46,7 @@ fn old_layout(lang: Language, text: &str) -> (&'static str, String) {
 
 fn try_project(lang: Language, subfolder: bool) {
     let Ok(tc) = hostlang::find(lang) else {
-        eprintln!("{}: sem compilador, pulado", lang.name());
+        eprintln!("[aylis-skip] {}: sem compilador, pulado", lang.name());
         return;
     };
     let base = std::env::temp_dir().join(format!("aylis_proj_{}{}_{}", lang.name().replace(['#', '+', ' '], "x"), if subfolder { "_sub" } else { "" }, std::process::id()));

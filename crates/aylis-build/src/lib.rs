@@ -21,7 +21,8 @@
 //!    só essas classes (`aylis::classes::Button(ui)`...). O `include_project!()` liga essa
 //!    função ao app publicado. Como só os tipos usados são citados, o linker descarta o
 //!    código dos outros componentes: um app com 4 tipos de componente leva só esses 4.
-//! 4. **Os ícones citados só no código** (`"material:info"` num `set_icon`): o app leva só o
+//! 4. **Os ícones citados só no código** (`"material:info"` ou `icons::material::INFO` num
+//!    `set_icon`): o app leva só o
 //!    subconjunto de cada pacote (`assets/icons/<pacote>.txt`, que o "Gerar código" da IDE
 //!    refaz); compilado sem a IDE (`cargo build`), o pacote embutido ganha aqui os ícones que
 //!    o código cita e o subconjunto ainda não tem ([`code_icons`]), sem mexer no projeto.
@@ -95,6 +96,7 @@ pub const CLASSES: &[(&str, &str)] = &[
     ("RenderSettings", "ui"),
     ("WindowSettings", "ui"),
     ("BusyWatcher", ""),
+    ("FolderWatcher", "folder-watcher"),
     ("OpenDialog", "ui"),
     ("SaveDialog", "ui"),
     ("Clipboard", "ui"),
@@ -279,6 +281,8 @@ pub const CLASSES: &[(&str, &str)] = &[
     ("TileServerProvider", "providers"),
     ("OleObject", "providers"),
     ("WmiQuery", "providers"),
+    ("TextRecognizer", "ocr"),
+    ("WindowsOcr", "ocr"),
     ("OfficeConverter", "providers"),
     ("SystemSpellChecker", "providers"),
     ("WordListSpellChecker", "providers"),
@@ -305,6 +309,7 @@ pub const CLASSES: &[(&str, &str)] = &[
     ("CalamineSheets", "docview"),
     ("OfficeText", "docview"),
     ("TrayIcon", "tray"),
+    ("GlobalHotkey", "ui"),
     ("WebView", "webview"),
     ("Model3D", "3d"),
     ("McpServer", "mcp"),
@@ -337,6 +342,8 @@ pub const CLASS_PLATFORMS: &[(&str, &[Platform])] = {
     use Platform::*;
     &[
         ("TrayIcon", &[Windows, MacOs, Linux]),
+        // RegisterHotKey no Windows, XGrabKey no X11 e o portal no Wayland; o macOS ainda não.
+        ("GlobalHotkey", &[Windows, MacOs, Linux]),
         ("WindowSettings", &[Windows, MacOs, Linux]),
         ("Taskbar", &[Windows]),
         ("TitleBar", &[Windows, MacOs, Linux]),
@@ -351,6 +358,11 @@ pub const CLASS_PLATFORMS: &[(&str, &[Platform])] = {
         ("OleObject", &[Windows]),
         // O WMI é do Windows.
         ("WmiQuery", &[Windows]),
+        // O OCR do Windows (`Windows.Media.Ocr`); nas outras, o erro sem provedor.
+        ("TextRecognizer", &[Windows, MacOs]),
+        ("WindowsOcr", &[Windows]),
+        // Os avisos do sistema de arquivos (o notify): só no desktop.
+        ("FolderWatcher", &[Windows, MacOs, Linux]),
         // O LibreOffice instalado (um processo): só no desktop.
         ("OfficeConverter", &[Windows, MacOs, Linux]),
         // A troca do `.exe`: só o Windows (os outros se atualizam pelo pacote ou pela loja).
@@ -498,6 +510,18 @@ pub fn project_at(dir: &Path) {
     let src = std::env::var("CARGO_MANIFEST_DIR").ok().map(|m| Path::new(&m).join("src")).filter(|s| s.exists());
     // Os ícones que só o código cita, se o subconjunto do projeto ainda não os tem.
     let mut icons = src.as_deref().map(|src| code_icon_packs(&dir, src)).unwrap_or_default();
+    // O ícone do projeto em SVG: a janela e a bandeja recebem o PNG de 256 px que a IDE e o
+    // `aylis-tool` desenham dele (o sistema só aceita pixels).
+    if let Some(icon) = icon_of(&project).filter(|i| is_svg(i)) {
+        let png = dir.join(APP_ICON_PNG);
+        println!("cargo:rerun-if-changed={}", png.display());
+        match std::fs::read(&png) {
+            Ok(bytes) => {
+                icons.insert(APP_ICON_PNG.to_string(), bytes);
+            }
+            Err(_) => println!("cargo:warning=o ícone {icon} é SVG e falta o {APP_ICON_PNG} desenhado dele (o Executar da IDE e o aylis-tool build geram): a janela fica sem ícone"),
+        }
+    }
     // A versão da última tag do git, quando o projeto pede (`publish.version_from_git_tag`): vai
     // no `.aylisproj` embutido (o app lê em execução) e nos dados de versão do `.exe`.
     let tagged = tagged_project(&project);
@@ -709,8 +733,109 @@ pub fn code_icons(src: &Path, packs: &[String]) -> std::collections::BTreeMap<St
                 }
             }
         }
+        // As constantes (`aylis::icons::material::ADD`): o nome pelo pacote completo.
+        for (pack, constant) in cited_icon_constants(&text, packs) {
+            let Some(name) = icon_packs_dir().and_then(|d| icon_by_constant(&d, &pack, &constant)) else { continue };
+            used.entry(pack).or_default().insert(name);
+        }
     }
     used
+}
+
+/// O nome da constante de um ícone (`aylis::icons`): `play_arrow` → `PLAY_ARROW`, `pause-fill`
+/// → `PAUSE_FILL`, `10k` → `_10K`. A mesma regra do `aylis_icons::constant_name` (o
+/// `build.rs` dele não depende deste crate); o teste `icon_constants_follow_one_rule` confere.
+pub fn icon_constant(name: &str) -> String {
+    let upper: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' }).collect();
+    if upper.starts_with(|c: char| c.is_ascii_digit()) { format!("_{upper}") } else { upper }
+}
+
+/// As constantes de ícone citadas num texto, para os pacotes dados: o pacote e a constante. O
+/// módulo do pacote (`material_rounded`) seguido de `::` ou `.` e da constante em maiúsculas
+/// (`material::ADD`, `icons.material_rounded.PLAY_ARROW` do acesso tipado das outras
+/// linguagens), o nome inteiro com `_` do Pascal (`icons_material_ADD`), ou a lista do `use`
+/// do Rust (`material::{ADD, DELETE as APAGAR}`). O `*` e o apelido do módulo
+/// (`material as m`) não dizem a constante: o check avisa ([`opaque_icon_imports`]).
+pub fn cited_icon_constants(text: &str, packs: &[String]) -> Vec<(String, String)> {
+    let ident = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let is_constant = |c: &str| c.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_') && c.chars().any(|c| c.is_ascii_uppercase());
+    let mut out = Vec::new();
+    for pack in packs {
+        let module = pack.replace('-', "_");
+        for (i, _) in text.match_indices(module.as_str()) {
+            let before = &text[..i];
+            let pascal = before.ends_with("icons_");
+            if !pascal && before.chars().last().is_some_and(ident) {
+                continue;
+            }
+            let rest = &text[i + module.len()..];
+            let Some(rest) = rest.strip_prefix("::").or_else(|| rest.strip_prefix('.')).or_else(|| if pascal { rest.strip_prefix('_') } else { None }) else { continue };
+            // A lista do `use`: cada item até a vírgula, sem o `as` e sem os comentários de linha.
+            if let Some(list) = rest.strip_prefix('{') {
+                let Some(end) = list.find('}') else { continue };
+                let items = list[..end].lines().map(|l| l.split("//").next().unwrap_or("")).collect::<Vec<_>>().join(" ");
+                for item in items.split(',') {
+                    let constant: String = item.trim().chars().take_while(|c| ident(*c)).collect();
+                    if is_constant(&constant) {
+                        out.push((pack.clone(), constant));
+                    }
+                }
+                continue;
+            }
+            let constant: String = rest.chars().take_while(|c| ident(*c)).collect();
+            if is_constant(&constant) {
+                out.push((pack.clone(), constant));
+            }
+        }
+    }
+    out
+}
+
+/// Os `use` do Rust que trazem um módulo de ícones sem dizer as constantes: o `*`
+/// (`material::*`) e o apelido (`fluent as fl`). O build não sabe que ícones o código usa por
+/// eles, e o ícone sumiria do app sem erro de compilação: o check avisa com o trecho.
+pub fn opaque_icon_imports(text: &str, packs: &[String]) -> Vec<String> {
+    let ident = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let code = line.split("//").next().unwrap_or("").trim();
+        if !code.starts_with("use ") && !code.starts_with("pub use ") {
+            continue;
+        }
+        for pack in packs {
+            let module = pack.replace('-', "_");
+            for (i, _) in code.match_indices(module.as_str()) {
+                if code[..i].chars().last().is_some_and(ident) {
+                    continue;
+                }
+                let rest = &code[i + module.len()..];
+                if rest.starts_with("::*") {
+                    out.push(format!("{module}::*"));
+                } else if let Some(alias) = rest.strip_prefix(" as ") {
+                    let alias: String = alias.chars().take_while(|c| ident(*c)).collect();
+                    if !alias.is_empty() && alias != module {
+                        out.push(format!("{module} as {alias}"));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// O nome do ícone de uma constante, pelos nomes do pacote completo em `dir` (`resources/icons`;
+/// lidos uma vez por pacote): `("material", "PLAY_ARROW")` → `play_arrow`. `None`: o pacote não
+/// tem.
+pub fn icon_by_constant(dir: &Path, pack: &str, constant: &str) -> Option<String> {
+    type Names = std::collections::HashMap<PathBuf, std::collections::HashMap<String, String>>;
+    static CACHE: std::sync::Mutex<Option<Names>> = std::sync::Mutex::new(None);
+    let mut cache = CACHE.lock().ok()?;
+    let path = dir.join(format!("{pack}.txt"));
+    let names = cache.get_or_insert_with(Default::default).entry(path.clone()).or_insert_with(|| {
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        pack_icon_names(&text).into_iter().map(|n| (icon_constant(n), n.to_string())).collect()
+    });
+    names.get(constant).cloned()
 }
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -998,6 +1123,22 @@ fn project_manifest(dir: &Path) -> Option<PathBuf> {
 
 /// O `.ico` do Windows que a IDE gera do ícone do projeto (todos os tamanhos).
 pub const APP_ICON: &str = ".aylis/app-icon.ico";
+
+/// O PNG de 256 × 256 desenhado do ícone do projeto em SVG (pela IDE e pelo `aylis-tool`, que
+/// têm o desenho de SVG): o ícone da janela e da bandeja, que o sistema só aceita em pixels. O
+/// `build.rs` embute com esse nome.
+pub const APP_ICON_PNG: &str = ".aylis/app-icon.png";
+
+/// O ícone do projeto é SVG (pelo nome do arquivo).
+pub fn is_svg(icon: &str) -> bool {
+    icon.trim().to_ascii_lowercase().ends_with(".svg")
+}
+
+/// O arquivo que a janela e a bandeja mostram para o `publish.icon`: o PNG desenhado do SVG
+/// ([`APP_ICON_PNG`]) ou a própria imagem (PNG, JPEG).
+pub fn window_icon_file(icon: &str) -> &str {
+    if is_svg(icon) { APP_ICON_PNG } else { icon }
+}
 
 /// O `.aylisproj` com a `publish.version` trocada pela última tag do git, quando o projeto
 /// pede (`publish.version_from_git_tag`). `None`: a versão é a escrita no projeto. Sem git ou

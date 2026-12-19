@@ -176,22 +176,24 @@ impl ColorGrade {
     /// como está.
     pub fn apply_image(&self, image: &aylis_core::Image) -> aylis_core::Image {
         use aylis_core::{Image, ImageSource};
+        // O quadro corrigido continua quadro (veja `Image::as_frame`).
+        let frame = |i: Image| if image.is_frame() { i.as_frame() } else { i };
         match image.source() {
             ImageSource::Bgra { width, height, pixels } => {
                 let mut px = pixels.clone();
                 self.apply_pixels(&mut px, false);
-                Image::bgra(*width, *height, px)
+                frame(Image::bgra(*width, *height, px))
             }
             ImageSource::Rgba { width, height, pixels } => {
                 let mut px = pixels.clone();
                 self.apply_pixels(&mut px, true);
-                Image::rgba(*width, *height, px)
+                frame(Image::rgba(*width, *height, px))
             }
             // Um quadro de vídeo nunca vem em 16 bits; se vier, a correção vai sobre os 8.
             ImageSource::Rgba16 { width, height, pixels } => {
                 let mut px = aylis_core::rgba16_to_rgba8(pixels);
                 self.apply_pixels(&mut px, true);
-                Image::rgba(*width, *height, px)
+                frame(Image::rgba(*width, *height, px))
             }
             ImageSource::Encoded(_) => image.clone(),
         }

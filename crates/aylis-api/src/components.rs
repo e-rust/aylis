@@ -13,7 +13,7 @@ use crate::context::States;
 use crate::model::Module;
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
 use crate::limits::ApiSharedStore;
-use crate::model::{self, ApiAccess, ApiBusy, ApiCacheBy, ApiDocs, ApiFilesSource, ApiMethod, ApiRateBy, ApiRepeat, ApiRouteKind, ParamPlace, ParamType, Route};
+use crate::model::{self, ApiAccess, ApiBusy, ApiCacheBy, ApiDocs, ApiFilesSource, ApiInherit, ApiRateBy, ApiRepeat, ApiRouteKind, ParamPlace, ParamType, Route};
 use crate::sessions::ApiSessionStore;
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
 use crate::live::{ApiMessage, ApiSocket, ApiSockets};
@@ -191,7 +191,7 @@ pub fn register(ui: &mut Ui) {
 }
 
 /// O registro do [`ApiParam`](crate::ApiParam) no acesso tipado e no editor da IDE.
-pub const API_PARAM_RECORD: RecordInfo = RecordInfo {
+pub static API_PARAM_RECORD: RecordInfo = RecordInfo {
     name: "ApiParam",
     fields: &[
         ("name", PropKind::String),
@@ -203,7 +203,16 @@ pub const API_PARAM_RECORD: RecordInfo = RecordInfo {
         ("max", PropKind::String),
         ("values", PropKind::String),
         ("description", PropKind::String),
+        ("case_insensitive", PropKind::Enum(ApiInherit::NAMES)),
+        // Os campos de um objeto do corpo: outros parâmetros, que podem ter campos também.
+        ("fields", PropKind::RecordList(&API_PARAM_RECORD)),
     ],
+};
+
+/// O registro do [`ApiRule`](crate::model::ApiRule) no acesso tipado e no editor da IDE.
+pub static API_RULE_RECORD: RecordInfo = RecordInfo {
+    name: "ApiRule",
+    fields: &[("kind", PropKind::Enum(model::ApiRuleKind::NAMES)), ("params", PropKind::String), ("message", PropKind::String)],
 };
 
 /// O registro do [`ApiReply`](crate::ApiReply) no acesso tipado e no editor da IDE.
@@ -308,6 +317,17 @@ pub struct ApiServer {
     /// (`10.0.0.2;172.16.0.0/12`). Só deles se aceita o endereço de quem chamou (o `X-Forwarded-For`)
     /// e o número do pedido. Vazio: o `rate_limit` e o registro veem o endereço do proxy.
     pub trusted_proxies: String,
+    /// Acha a rota sem diferenciar maiúsculas na parte fixa do caminho (`/tsmecm/t07u` acha
+    /// `/TSMECM/T07U`); o valor de um `{parâmetro}` chega como veio. Cada módulo pode mudar.
+    pub case_insensitive_paths: bool,
+    /// O nome dos parâmetros da query e do formulário sem diferenciar maiúsculas (`?TOP=` vale pelo
+    /// `top`). Cada módulo e cada parâmetro podem mudar.
+    pub case_insensitive_params: bool,
+    /// O `%2F` (a barra codificada) vale como barra para achar a rota: `/pasta%2Farquivos` acha
+    /// `/pasta/arquivos`. Nasce desligado: um proxy ou uma regra por caminho na frente da API pode
+    /// ver outro endereço que ela, e dar passagem ao que não devia. O valor de um `{parâmetro}`
+    /// continua podendo trazer o `%2F`.
+    pub decode_slashes: bool,
     /// O maior corpo aceito, em bytes.
     pub max_body: u32,
     /// Quanto um pedido pode demorar, com a leitura do corpo e a espera na fila. No envio e no
@@ -421,6 +441,9 @@ impl Default for ApiServer {
             tls_cert: String::new(),
             tls_key: String::new(),
             trusted_proxies: String::new(),
+            case_insensitive_paths: false,
+            case_insensitive_params: false,
+            decode_slashes: false,
             max_body: 1024 * 1024,
             request_timeout: 30_000,
             max_connections: 10_000,
@@ -533,6 +556,9 @@ impl ApiServer {
             stats_calls: self.stats_calls,
             cors_origins: self.cors_origins.clone(),
             trusted_proxies: self.trusted_proxies.clone(),
+            case_insensitive_paths: self.case_insensitive_paths,
+            case_insensitive_params: self.case_insensitive_params,
+            decode_slashes: self.decode_slashes,
         }
     }
 
@@ -738,7 +764,7 @@ fn modules(ui: &Ui) -> Vec<Module> {
                 .children(id)
                 .iter()
                 .flat_map(|&r| match (ui.get::<ApiRoute>(r), ui.get::<ApiTable>(r)) {
-                    (Some(route), _) => vec![route.route(ui.name(r).unwrap_or_default())],
+                    (Some(route), _) => route.routes(ui.name(r).unwrap_or_default()),
                     (_, Some(_)) => Arc::new(table(ui, r)).routes(),
                     _ => Vec::new(),
                 })
@@ -750,6 +776,8 @@ fn modules(ui: &Ui) -> Vec<Module> {
                 path: m.path.clone(),
                 description: m.description.clone(),
                 enabled: m.enabled,
+                case_insensitive_paths: m.case_insensitive_paths,
+                case_insensitive_params: m.case_insensitive_params,
                 routes,
             })
         })
@@ -889,6 +917,9 @@ impl Component for ApiServer {
         tls_cert: String => "Security",
         tls_key: String => "Security",
         trusted_proxies: String as List => "Security",
+        case_insensitive_paths: bool => "Behavior",
+        case_insensitive_params: bool => "Behavior",
+        decode_slashes: bool => "Security",
         max_body: u32 => "Limits",
         request_timeout: u32 as Duration => "Limits",
         max_connections: u32 => "Limits",
@@ -976,11 +1007,16 @@ pub struct ApiModule {
     pub description: String,
     /// Desligado, nenhuma rota dele responde (404).
     pub enabled: bool,
+    /// O caminho das rotas dele sem diferenciar maiúsculas: como o servidor diz, ou ligado ou
+    /// desligado só neste módulo.
+    pub case_insensitive_paths: ApiInherit,
+    /// O nome dos parâmetros sem diferenciar maiúsculas: como o servidor diz, ou só neste módulo.
+    pub case_insensitive_params: ApiInherit,
 }
 
 impl Default for ApiModule {
     fn default() -> Self {
-        Self { title: String::new(), path: String::new(), description: String::new(), enabled: true }
+        Self { title: String::new(), path: String::new(), description: String::new(), enabled: true, case_insensitive_paths: ApiInherit::Inherit, case_insensitive_params: ApiInherit::Inherit }
     }
 }
 
@@ -993,7 +1029,9 @@ impl Component for ApiModule {
         title: String => "Behavior",
         path: String => "Behavior",
         description: String => "Documentation",
-        enabled: bool => "Behavior"
+        enabled: bool => "Behavior",
+        case_insensitive_paths: ApiInherit => "Behavior",
+        case_insensitive_params: ApiInherit => "Behavior"
     }
 }
 
@@ -1003,8 +1041,10 @@ pub struct ApiRoute {
     /// Um pedido com resposta, ou uma conexão que fica aberta: `websocket` (mensagens nos dois
     /// sentidos) ou `events` (só do servidor para quem chama).
     pub kind: ApiRouteKind,
-    /// O método HTTP que a rota atende.
-    pub method: ApiMethod,
+    /// Os métodos HTTP que a rota atende: quase sempre um; vários (ou `any`, todos) para uma rota
+    /// antiga que responde igual a GET e a POST, com o mesmo handler (o `ctx.method()` diz qual
+    /// veio). Uma rota que fica aberta é só GET.
+    pub methods: crate::ApiMethods,
     /// O caminho depois do módulo (`/{id}`); vazio: o do módulo.
     pub path: String,
     /// Nasce protegida; `public` deixa qualquer um chamar.
@@ -1024,6 +1064,10 @@ pub struct ApiRoute {
     pub deprecated: bool,
     /// Os parâmetros do caminho, da query, dos cabeçalhos e do corpo (JSON).
     pub params: String,
+    /// As regras entre os parâmetros (JSON): `one_of` (exatamente um), `any_of` (ao menos um),
+    /// `exclusive` (no máximo um) e `all_or_none`, com grupos `a+b` que vão juntos. O servidor
+    /// recusa com 400, dizendo a regra; a documentação a mostra na rota.
+    pub rules: String,
     /// O corpo chega aos pedaços ao handler (`ctx.reader()`), sem passar inteiro pela memória: para
     /// receber arquivos. O `request_timeout` vira o tempo sem chegar nada, e não o do envio todo.
     pub stream_body: bool,
@@ -1074,7 +1118,7 @@ impl Default for ApiRoute {
     fn default() -> Self {
         Self {
             kind: ApiRouteKind::Request,
-            method: ApiMethod::Get,
+            methods: crate::ApiMethods::GET,
             path: String::new(),
             access: ApiAccess::Authenticated,
             permission: String::new(),
@@ -1084,6 +1128,7 @@ impl Default for ApiRoute {
             replies: String::new(),
             deprecated: false,
             params: String::new(),
+            rules: String::new(),
             stream_body: false,
             max_body: 0,
             max_concurrent: 0,
@@ -1105,18 +1150,25 @@ impl Default for ApiRoute {
 }
 
 impl ApiRoute {
-    /// A rota como o modelo a confere.
+    /// A rota como o modelo a confere: uma por método.
+    pub fn routes(&self, name: &str) -> Vec<Route> {
+        self.route(name).each_method()
+    }
+
+    /// A rota como o modelo a confere, com o primeiro método.
     pub fn route(&self, name: &str) -> Route {
         Route {
             name: name.to_string(),
             kind: self.kind,
-            method: self.method,
+            method: self.methods.first(),
+            methods: self.methods,
             path: self.path.clone(),
             access: self.access,
             permission: self.permission.clone(),
             handler: self.handler.clone(),
             summary: self.summary.clone(),
             params: model::params_from_text(&self.params),
+            rules: model::rules_from_text(&self.rules),
             stream_body: self.stream_body,
             max_body: self.max_body,
             max_concurrent: self.max_concurrent,
@@ -1148,7 +1200,7 @@ impl Component for ApiRoute {
 
     properties! {
         kind: ApiRouteKind => "Behavior",
-        method: ApiMethod => "Behavior",
+        methods: crate::ApiMethods => "Behavior",
         path: String => "Behavior",
         access: ApiAccess => "Security",
         permission: String as List => "Security",
@@ -1158,6 +1210,7 @@ impl Component for ApiRoute {
         replies: String as RecordList(&API_REPLY_RECORD) => "Documentation",
         deprecated: bool => "Documentation",
         params: String as RecordList(&API_PARAM_RECORD) => "Behavior",
+        rules: String as RecordList(&API_RULE_RECORD) => "Behavior",
         stream_body: bool => "Behavior",
         max_body: i64 [min(0.0)] => "Limits",
         max_concurrent: u32 => "Limits",

@@ -14,7 +14,7 @@
           {
             "class": "ApiRoute",
             "name": "rotEnviar",
-            "method": "post",
+            "methods": ["post"],
             "permission": "anexos.enviar",
             "handler": "enviar",
             "summary": "Guarda um arquivo (o corpo do pedido)",
@@ -132,7 +132,7 @@
           {
             "class": "ApiRoute",
             "name": "rotExcluir",
-            "method": "delete",
+            "methods": ["delete"],
             "path": "/{id}",
             "handler": "excluir",
             "summary": "Apaga um anexo seu (ou qualquer um, com anexos.administrar)",

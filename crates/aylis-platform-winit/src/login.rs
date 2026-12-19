@@ -3,7 +3,10 @@
 //! dele); só o usuário atual, sem administrador.
 //!
 //! - **Windows:** o valor do app na chave `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`,
-//!   com o caminho deste exe entre aspas.
+//!   com o caminho deste exe entre aspas. O nome do valor é o id do projeto, o mesmo que o
+//!   instalador grava. Desligado pelo Gerenciador de Tarefas (o
+//!   `Explorer\StartupApproved\Run`, com o primeiro byte ímpar), conta como desligado; ligar pelo
+//!   app religa ali também.
 //! - **Linux:** o `<app>.desktop` em `~/.config/autostart` (ou `$XDG_CONFIG_HOME/autostart`), o
 //!   autostart do freedesktop que o GNOME, o KDE, o Cinnamon e o Xfce leem.
 //! - **macOS:** o agente de login `~/Library/LaunchAgents/<app>.plist` (`RunAtLoad`), que o
@@ -87,34 +90,10 @@ pub fn set_start_with_login_args(on: bool, args: &[String]) -> Result<(), String
 /// `CommandLineToArgvW` (o que o programa recebe é o argumento como foi dado).
 #[cfg_attr(not(windows), allow(dead_code))]
 fn windows_command(exe: &str, args: &[String]) -> String {
-    let mut out = format!("\"{exe}\"");
-    for arg in args {
-        out.push(' ');
-        if !arg.is_empty() && !arg.chars().any(|c| matches!(c, ' ' | '\t' | '\n' | '\u{b}' | '"')) {
-            out.push_str(arg);
-            continue;
-        }
-        out.push('"');
-        let mut slashes = 0;
-        for c in arg.chars() {
-            match c {
-                '\\' => slashes += 1,
-                '"' => {
-                    out.push_str(&"\\".repeat(slashes * 2 + 1));
-                    out.push('"');
-                    slashes = 0;
-                }
-                c => {
-                    out.push_str(&"\\".repeat(slashes));
-                    slashes = 0;
-                    out.push(c);
-                }
-            }
-        }
-        out.push_str(&"\\".repeat(slashes * 2));
-        out.push('"');
+    if args.is_empty() {
+        return format!("\"{exe}\"");
     }
-    out
+    format!("\"{exe}\" {}", aylis_core::platform::windows_arguments(args))
 }
 
 /// O `Exec` do `.desktop`: cada parte entre aspas, com `"`, `` ` ``, `$` e `\` escapados (a
@@ -158,6 +137,69 @@ mod platform {
     use windows::core::{HSTRING, PCWSTR};
 
     const RUN: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+    /// Onde o Gerenciador de Tarefas (a aba Aplicativos de inicialização) e as Configurações
+    /// guardam o ligado/desligado de cada valor do `Run`, sem mexer nele.
+    pub(super) const APPROVED: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
+
+    /// O valor do `StartupApproved`: o primeiro byte par (0x02, 0x06) é ligado; ímpar (0x03,
+    /// 0x07: o Gerenciador de Tarefas desligou, com a hora nos 8 bytes seguintes), desligado.
+    /// Sem o valor, ligado (o Windows só grava quando alguém mexe).
+    pub(super) fn approved_flag(bytes: Option<&[u8]>) -> bool {
+        bytes.and_then(|b| b.first()).is_none_or(|first| first & 1 == 0)
+    }
+
+    /// Os bytes do valor `id` na chave `key` (do usuário), se há.
+    fn binary(key: &str, id: &str) -> Option<Vec<u8>> {
+        use windows::Win32::System::Registry::RRF_RT_REG_BINARY;
+        let (path, name) = (HSTRING::from(key), HSTRING::from(id));
+        let mut size = 0u32;
+        // SAFETY: a primeira chamada só mede; a segunda escreve em `buffer`, do tamanho medido.
+        unsafe {
+            RegGetValueW(HKEY_CURRENT_USER, &path, &name, RRF_RT_REG_BINARY, None, None, Some(&mut size)).ok().ok()?;
+            let mut buffer = vec![0u8; size as usize];
+            RegGetValueW(HKEY_CURRENT_USER, &path, &name, RRF_RT_REG_BINARY, None, Some(buffer.as_mut_ptr().cast()), Some(&mut size)).ok().ok()?;
+            buffer.truncate(size as usize);
+            Some(buffer)
+        }
+    }
+
+    /// O início de `id` não foi desligado pelo Gerenciador de Tarefas (na chave `key`).
+    pub(super) fn approved_in(key: &str, id: &str) -> bool {
+        approved_flag(binary(key, id).as_deref())
+    }
+
+    /// Religa o início de `id` desligado pelo Gerenciador de Tarefas (grava 0x02 e zeros, como o
+    /// próprio Windows ao religar). Sem o valor, não grava nada (já vale como ligado).
+    pub(super) fn approve_in(key: &str, id: &str) -> Result<(), String> {
+        use windows::Win32::System::Registry::REG_BINARY;
+        if approved_in(key, id) {
+            return Ok(());
+        }
+        let mut handle = HKEY::default();
+        let on = [2u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        // SAFETY: abre (ou cria) a chave do usuário, grava os 12 bytes de `on` e a fecha.
+        unsafe {
+            RegCreateKeyExW(HKEY_CURRENT_USER, &HSTRING::from(key), None, PCWSTR::null(), REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, None, &mut handle, None)
+                .ok()
+                .map_err(|e| e.message())?;
+            let result = RegSetValueExW(handle, &HSTRING::from(id), None, REG_BINARY, Some(&on)).ok().map_err(|e| e.message());
+            let _ = RegCloseKey(handle);
+            result
+        }
+    }
+
+    /// Apaga o valor `id` da chave `key` do usuário (sem a chave ou o valor, nada).
+    pub(super) fn delete_value(key: &str, id: &str) {
+        let mut handle = HKEY::default();
+        // SAFETY: abre a chave do usuário (se existe), apaga o valor e a fecha.
+        unsafe {
+            use windows::Win32::System::Registry::RegOpenKeyExW;
+            if RegOpenKeyExW(HKEY_CURRENT_USER, &HSTRING::from(key), None, KEY_SET_VALUE, &mut handle).is_ok() {
+                let _ = RegDeleteValueW(handle, &HSTRING::from(id));
+                let _ = RegCloseKey(handle);
+            }
+        }
+    }
 
     /// O comando gravado: o caminho do exe entre aspas (com espaço no caminho, sem aspas o
     /// Windows tentaria abrir só o começo) e os argumentos.
@@ -173,8 +215,10 @@ mod platform {
             let bytes = std::slice::from_raw_parts(wide.as_ptr().cast::<u8>(), wide.len() * 2);
             let result = RegSetValueExW(key, &HSTRING::from(id), None, REG_SZ, Some(bytes)).ok().map_err(|e| e.message());
             let _ = RegCloseKey(key);
-            result
+            result?;
         }
+        // Desligado no Gerenciador de Tarefas: ligar pelo app religa ali também.
+        approve_in(APPROVED, id)
     }
 
     pub(super) fn unregister(id: &str) -> Result<(), String> {
@@ -186,6 +230,7 @@ mod platform {
                 .map_err(|e| e.message())?;
             let deleted = RegDeleteValueW(key, &HSTRING::from(id));
             let _ = RegCloseKey(key);
+            delete_value(APPROVED, id);
             if deleted == ERROR_FILE_NOT_FOUND { Ok(()) } else { deleted.ok().map_err(|e| e.message()) }
         }
     }
@@ -205,8 +250,9 @@ mod platform {
     }
 
     /// O exe da linha gravada (entre aspas, ou até o primeiro espaço): os argumentos não contam.
+    /// Desligado no Gerenciador de Tarefas (o `StartupApproved`), não abre: conta como desligado.
     pub(super) fn registered(id: &str, exe: &str) -> bool {
-        value(id).is_some_and(|v| {
+        approved_in(APPROVED, id) && value(id).is_some_and(|v| {
             let v = v.trim();
             let program = match v.strip_prefix('"') {
                 Some(rest) => rest.split('"').next().unwrap_or_default(),
@@ -350,6 +396,48 @@ mod tests {
         assert!(start_with_login());
         set_start_with_login(false).unwrap();
         assert!(!start_with_login());
+    }
+
+    /// O ligado/desligado do Gerenciador de Tarefas (o `StartupApproved`), numa chave de teste
+    /// própria (nunca a do usuário), apagada no fim: 0x02/0x06 ligado, 0x03/0x07 desligado, sem o
+    /// valor ligado; religar grava 0x02 e zeros.
+    #[cfg(windows)]
+    #[test]
+    fn the_task_manager_switch_is_read_and_turned_back_on() {
+        use windows::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_BINARY, REG_OPTION_NON_VOLATILE, RegCloseKey, RegCreateKeyExW, RegDeleteKeyW, RegSetValueExW};
+        use windows::core::{HSTRING, PCWSTR};
+        let key = format!("Software\\aylis-test\\StartupApproved-{}", std::process::id());
+        let id = "dev.aylis.approved-test";
+        let write = |bytes: &[u8]| {
+            let mut handle = HKEY::default();
+            // SAFETY: cria a chave de teste do usuário, grava os bytes e a fecha.
+            unsafe {
+                RegCreateKeyExW(HKEY_CURRENT_USER, &HSTRING::from(key.as_str()), None, PCWSTR::null(), REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, None, &mut handle, None).ok().unwrap();
+                RegSetValueExW(handle, &HSTRING::from(id), None, REG_BINARY, Some(bytes)).ok().unwrap();
+                let _ = RegCloseKey(handle);
+            }
+        };
+        let off_by_task_manager = [3u8, 0, 0, 0, 0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x01];
+        assert!(platform::approved_in(&key, id), "sem o valor: ligado");
+        write(&off_by_task_manager);
+        assert!(!platform::approved_in(&key, id), "0x03: desligado");
+        write(&[7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert!(!platform::approved_in(&key, id), "0x07: desligado");
+        write(&[6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert!(platform::approved_in(&key, id), "0x06: ligado");
+        write(&off_by_task_manager);
+        platform::approve_in(&key, id).unwrap();
+        assert!(platform::approved_in(&key, id), "religado");
+        platform::delete_value(&key, id);
+        assert!(platform::approved_in(&key, id), "apagado: ligado");
+        // SAFETY: apaga só a chave de teste criada aqui (e a de cima, se ficou vazia).
+        unsafe {
+            let _ = RegDeleteKeyW(HKEY_CURRENT_USER, &HSTRING::from(key.as_str()));
+            let _ = RegDeleteKeyW(HKEY_CURRENT_USER, &HSTRING::from("Software\\aylis-test"));
+        }
+        assert!(platform::approved_flag(None));
+        assert!(platform::approved_flag(Some(&[2])));
+        assert!(!platform::approved_flag(Some(&[3])));
     }
 
     #[test]

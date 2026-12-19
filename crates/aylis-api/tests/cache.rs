@@ -27,7 +27,7 @@ fn load(server: Value, route: Value) -> (Ui, Calls) {
     let params = json!([{ "name": "id" }, { "name": "X-Idioma", "place": "header" }]);
     let read = merge(json!({ "class": "ApiRoute", "name": "rotLer", "path": "/clientes/{id}", "handler": "ler", "permission": "ler", "params": params }), &cache);
     let free = merge(json!({ "class": "ApiRoute", "name": "rotLivre", "path": "/livre/{id}", "handler": "ler", "access": "public", "params": params }), &cache);
-    let write = |name: &str, path: &str, clear: &str| json!({ "class": "ApiRoute", "name": name, "method": "post", "path": path, "handler": "gravar", "cache_clear": clear });
+    let write = |name: &str, path: &str, clear: &str| json!({ "class": "ApiRoute", "name": name, "methods": "post", "path": path, "handler": "gravar", "cache_clear": clear });
     let layout = json!({ "aylis": 1, "root": { "class": "DataModule", "name": "dm", "children": [server, { "class": "ApiModule", "name": "mod", "children": [
         read, free,
         write("rotGravar", "/clientes/{id}", "cliente {id}"),
@@ -276,7 +276,7 @@ fn clearing_reaches_the_other_copies() {
 #[test]
 fn the_wrong_registers() {
     for (route, what) in [
-        (json!({ "method": "post" }), "o cache_time é para as rotas GET"),
+        (json!({ "methods": "post" }), "o cache_time é para as rotas GET"),
         (json!({ "cache_time": 0 }), "diga no cache_time por quanto tempo"),
         (json!({ "cache_names": "cliente {codigo}" }), "a rota não tem o parâmetro 'codigo'"),
         (json!({ "cache_names": "cliente {id" }), "falta fechar a chave"),

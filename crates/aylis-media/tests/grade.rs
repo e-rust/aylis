@@ -37,7 +37,7 @@ fn swap_lut(n: usize) -> Lut3d {
 #[test]
 fn the_gpu_and_the_cpu_grade_alike() {
     let Some(adapter_luid) = mf::video_adapter() else {
-        eprintln!("sem placa com decodificação: teste pulado");
+        eprintln!("[aylis-skip] sem placa com decodificação: teste pulado");
         return;
     };
     let gpu = GpuDevice::Direct3D11 { adapter_luid };

@@ -64,7 +64,9 @@ impl PaintCtx<'_> {
     pub fn draw_icon_width(&self, canvas: &mut dyn crate::Canvas, name: &str, rect: RectF, color: crate::Color, stroke_width: f32) {
         match self.ui.icon(name) {
             Some(icon) => icon.draw_with_width(canvas, rect, color, stroke_width),
-            None => warn_missing_icon(self.ui, name, self.design),
+            None => {
+                warn_missing_icon(self.ui, name, self.design);
+            }
         }
     }
 
@@ -486,6 +488,14 @@ impl Ui {
             _ => crate::LayerCaching::Project,
         };
         self.auto_layers.set(caching.enabled());
+        // Como as imagens reduzidas saem neste form: a propriedade `image_quality` dele (um form
+        // sem ela, como o do designer, fica com `auto`). Vale para todos os controles e para o
+        // `draw_image` dos handlers de pintura; o `Image` e o `Avatar` ainda podem pedir `fast`.
+        let quality = match self.get_prop(root, "image_quality") {
+            Ok(crate::PropValue::Enum(name)) => <crate::ImageQuality as crate::prop::PropEnum>::from_name(&name).unwrap_or_default(),
+            _ => crate::ImageQuality::Auto,
+        };
+        canvas.set_image_quality(quality);
         // Só o que cabe no form aparece (o resto, numa caixa rolada, nem é pintado).
         let visible: Option<Vec<RectF>> = self.control(root).map(|cb| match area {
             Some(_) => areas.iter().map(|a| intersection(cb.bounds(), *a)).filter(|r| r.width > 0.0 && r.height > 0.0).collect(),
@@ -523,7 +533,10 @@ impl Ui {
         self.frame_requests.borrow_mut().insert(root, (self.style_animating.get(), self.wake_at.get()));
         // No profiler, ao lado do bloco da pintura: quantos controles ela desenhou.
         crate::profile::sample("controles pintados", self.paint_count.get() as f64);
-        self.repaint_requested = false;
+        // As marcas de outro form aberto que voltaram para a fila mantêm o pedido: a janela delas
+        // ainda não pintou (antes o pedido se apagava aqui, e o vídeo da outra janela esperava
+        // um timer acordar o laço).
+        self.repaint_requested = self.marks_for_other_open_forms(root);
         // Um controle desenhou além de onde desenhava antes e fora da área: o que passou foi
         // recortado, e o próximo quadro repinta tudo.
         if area.is_some() && self.spilled.get() {
@@ -1674,6 +1687,12 @@ impl Canvas for Mirror<'_> {
     fn image_size(&mut self, image: &crate::Image) -> Option<crate::SizeF> {
         self.inner.image_size(image)
     }
+    fn set_image_quality(&mut self, quality: crate::ImageQuality) {
+        self.inner.set_image_quality(quality);
+    }
+    fn image_quality(&self) -> crate::ImageQuality {
+        self.inner.image_quality()
+    }
     fn clip_round_rect(&mut self, rect: crate::RectF, radius: f32) {
         self.inner.clip_round_rect(Self::rect(rect), radius);
     }
@@ -1764,24 +1783,62 @@ fn intersection(a: RectF, b: RectF) -> RectF {
     RectF::new(x, y, (a.right().min(b.right()) - x).max(0.0), (a.bottom().min(b.bottom()) - y).max(0.0))
 }
 
-/// Um ícone de pacote (`fluent:pause-fill`) pedido e que o app não tem: o aviso, uma vez por
-/// nome, no app compilado para depurar (o que a IDE roda). O app leva só os ícones citados nos
-/// forms, no código e na lista `icons` do projeto; um nome montado em execução ficava em branco
-/// sem aviso (o relatório do player de música, 21/11).
-fn warn_missing_icon(ui: &crate::Ui, name: &str, design: bool) {
-    if design || !cfg!(debug_assertions) {
-        return;
+/// Um ícone de pacote (`fluent:pause-fill`) pedido e que o app não tem: o aviso no stderr, uma
+/// vez por nome, também no app publicado (lá o ícone em branco não tinha explicação nenhuma). O
+/// app leva só os ícones citados nos forms, no código e na lista `icons` do projeto; um nome
+/// montado em execução ficava em branco sem aviso (o relatório do player de música, 21/11). A
+/// sugestão do nome atual (um nome antigo do Material Icons) só sai quando a tabela foi posta
+/// ([`set_icon_renamed`]: o app compilado para depurar). Devolve se avisou agora.
+fn warn_missing_icon(ui: &crate::Ui, name: &str, design: bool) -> bool {
+    if design {
+        return false;
     }
     // Só com o pacote no app e sem este nome (o caso do ícone trocado pelo código): sem o
     // pacote nenhum (uma ferramenta que desenha sem o projeto), não é o app.
-    let Some((pack, _)) = name.split_once(':') else { return };
+    let Some((pack, _)) = name.split_once(':') else { return false };
     thread_local! {
         static WARNED: std::cell::RefCell<std::collections::HashSet<String>> = Default::default();
     }
     if WARNED.with(|w| w.borrow().contains(name)) || !ui.has_icon_pack(pack) {
-        return;
+        return false;
     }
-    if WARNED.with(|w| w.borrow_mut().insert(name.to_string())) {
-        crate::stderr_line!("aylis: aviso: o ícone {name} não está no app (cite o nome no form ou no código, ou ponha na lista `icons` do projeto)");
+    if !WARNED.with(|w| w.borrow_mut().insert(name.to_string())) {
+        return false;
+    }
+    match ICON_RENAMED.get().and_then(|renamed| renamed(name)) {
+        Some(Some(new)) => crate::stderr_line!("aylis: aviso: o ícone {name} não existe (é um nome antigo do Material Icons); o nome atual é {new}"),
+        Some(None) => crate::stderr_line!("aylis: aviso: o ícone {name} não existe (é um nome antigo do Material Icons, sem equivalente no pacote)"),
+        None => crate::stderr_line!("aylis: aviso: o ícone {name} não está no app (cite o nome no form ou no código, ou ponha na lista `icons` do projeto)"),
+    }
+    true
+}
+
+/// O nome atual de um ícone com nome antigo (`material:expand_more` →
+/// `Some(Some("material:keyboard_arrow_down"))`; `Some(None)`: antigo sem equivalente), para o
+/// aviso do [`warn_missing_icon`]. O núcleo não leva a tabela: o `aylis` põe a dele
+/// (`aylis_icons::renamed`) no app compilado para depurar.
+static ICON_RENAMED: std::sync::OnceLock<fn(&str) -> Option<Option<String>>> = std::sync::OnceLock::new();
+
+/// Põe quem sugere o nome atual de um ícone de nome antigo no aviso do ícone que o app não tem
+/// (só a primeira vale).
+pub fn set_icon_renamed(renamed: fn(&str) -> Option<Option<String>>) {
+    let _ = ICON_RENAMED.set(renamed);
+}
+
+#[cfg(test)]
+mod missing_icon_tests {
+    use super::warn_missing_icon;
+
+    /// Sem a tabela dos nomes antigos (como no app publicado), o ícone de um pacote que o app
+    /// leva e que falta avisa uma vez por nome; no designer e sem pacote, não avisa.
+    #[test]
+    fn a_missing_icon_warns_once_without_the_renamed_table() {
+        let mut ui = crate::Ui::new();
+        ui.register_icon_svg("fluent:present", "M2 2L22 22", "M2 2L22 2L22 22Z", 24.0).unwrap();
+        assert!(warn_missing_icon(&ui, "fluent:absent-in-this-test", false), "o primeiro pedido avisa");
+        assert!(!warn_missing_icon(&ui, "fluent:absent-in-this-test", false), "o segundo não repete");
+        assert!(!warn_missing_icon(&ui, "fluent:absent-in-the-designer", true), "o designer não avisa");
+        assert!(!warn_missing_icon(&ui, "lucide:absent-pack", false), "sem o pacote no app, não é o app");
+        assert!(!warn_missing_icon(&ui, "without-pack", false), "sem pacote no nome");
     }
 }

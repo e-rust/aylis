@@ -6,7 +6,7 @@ use std::process::Command;
 #[test]
 fn python_backend_with_sqlite_round_trip() {
     if Command::new("python").arg("--version").output().is_err() {
-        eprintln!("python não encontrado: teste pulado");
+        eprintln!("[aylis-skip] python não encontrado: teste pulado");
         return;
     }
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
@@ -32,7 +32,7 @@ fn python_backend_with_sqlite_round_trip() {
 #[test]
 fn a_python_backend_sends_from_other_threads_and_posts_to_the_main_one() {
     if Command::new("python").arg("--version").output().is_err() {
-        eprintln!("python não encontrado: teste pulado");
+        eprintln!("[aylis-skip] python não encontrado: teste pulado");
         return;
     }
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/threads_backend.py");
@@ -56,7 +56,7 @@ fn a_python_backend_sends_from_other_threads_and_posts_to_the_main_one() {
 #[test]
 fn the_on_create_of_a_startup_data_module_reaches_the_backend() {
     if Command::new("python").arg("--version").output().is_err() {
-        eprintln!("python não encontrado: teste pulado");
+        eprintln!("[aylis-skip] python não encontrado: teste pulado");
         return;
     }
     let base = std::env::temp_dir().join(format!("aylis_host_datamodule_{}", std::process::id()));

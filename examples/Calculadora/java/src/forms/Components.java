@@ -750,6 +750,35 @@ public final class Components {
     }
 
     /** Os valores de um enum do acesso tipado. */
+    public enum ImageQuality {
+        AUTO("auto"),
+        FAST("fast");
+
+        public final String value;
+
+        ImageQuality(String value) {
+            this.value = value;
+        }
+
+        public static ImageQuality of(Object v) {
+            for (ImageQuality e : values()) if (e.value.equals(v)) return e;
+            return values()[0];
+        }
+
+        public static java.util.List<ImageQuality> listOf(Object v) {
+            java.util.List<ImageQuality> out = new java.util.ArrayList<>();
+            if (v instanceof java.util.List<?> l) for (Object x : l) for (ImageQuality e : values()) if (e.value.equals(x)) out.add(e);
+            return out;
+        }
+
+        public static java.util.List<String> names(java.util.Collection<ImageQuality> values) {
+            java.util.List<String> out = new java.util.ArrayList<>();
+            for (ImageQuality e : values) out.add(e.value);
+            return out;
+        }
+    }
+
+    /** Os valores de um enum do acesso tipado. */
     public enum KeepAwake {
         OFF("off"),
         SYSTEM("system"),
@@ -3167,6 +3196,14 @@ public final class Components {
 
         public void setLayerCache(LayerCaching value) {
             setProp("layer_cache", value.value);
+        }
+
+        public ImageQuality getImageQuality() {
+            return ImageQuality.of(getProp("image_quality"));
+        }
+
+        public void setImageQuality(ImageQuality value) {
+            setProp("image_quality", value.value);
         }
 
         public long getFrameReuseKb() {

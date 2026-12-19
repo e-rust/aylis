@@ -420,6 +420,19 @@ impl ApiContext {
         self.user.as_ref().ok_or_else(ApiError::unauthorized)
     }
 
+    /// Espera uma biblioteca `async` (um cliente HTTP, um SDK) dentro do handler, que é síncrono
+    /// como num servidor Indy: a thread do pedido espera a resposta, sem thread nova e sem criar
+    /// outro runtime a cada pedido. Usa o runtime do próprio servidor; fora dele (um teste, uma
+    /// tarefa sem servidor), um só para esta espera. Não chame de dentro de outro `async`.
+    #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
+    pub fn block_on<F: std::future::Future>(&self, fut: F) -> F::Output {
+        match tokio::runtime::Handle::try_current() {
+            Ok(handle) => handle.block_on(fut),
+            Err(_) => tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime para o block_on").block_on(fut),
+        }
+    }
+
+    /// O método do pedido (`GET`, `POST`...): numa rota com vários `methods`, diz qual veio.
     pub fn method(&self) -> &str {
         &self.method
     }
@@ -668,6 +681,24 @@ pub trait FromParam: Sized {
     fn from_request(_request: &ApiRequest, _name: &str, value: &Value) -> Option<Self> {
         Self::from_param(value)
     }
+
+    /// Uma lista deles (`Vec<T>`); o arquivo a lê do pedido.
+    fn list_from_request(_request: &ApiRequest, _name: &str, value: &Value) -> Option<Vec<Self>> {
+        value.as_array()?.iter().map(Self::from_param).collect()
+    }
+}
+
+/// Um campo obrigatório de um objeto (o tipo gerado de um parâmetro com `fields`).
+pub fn field_required<T: FromParam>(object: &Map<String, Value>, name: &str) -> Option<T> {
+    T::from_param(object.get(name)?)
+}
+
+/// Um campo que pode faltar: `Some(None)` quando não veio, `None` quando veio errado.
+pub fn field_optional<T: FromParam>(object: &Map<String, Value>, name: &str) -> Option<Option<T>> {
+    match object.get(name) {
+        None | Some(Value::Null) => Some(None),
+        Some(v) => T::from_param(v).map(Some),
+    }
 }
 
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
@@ -679,16 +710,25 @@ impl FromParam for crate::ApiFile {
     fn from_request(request: &ApiRequest, name: &str, _: &Value) -> Option<Self> {
         request.files.get(name)?.first().cloned()
     }
+
+    fn list_from_request(request: &ApiRequest, name: &str, _: &Value) -> Option<Vec<Self>> {
+        Some(request.files.get(name).cloned().unwrap_or_default())
+    }
 }
 
-#[cfg(all(feature = "server", not(target_arch = "wasm32")))]
-impl FromParam for Vec<crate::ApiFile> {
-    fn from_param(_: &Value) -> Option<Self> {
-        None
+impl<T: FromParam> FromParam for Vec<T> {
+    fn from_param(value: &Value) -> Option<Self> {
+        value.as_array()?.iter().map(T::from_param).collect()
     }
 
-    fn from_request(request: &ApiRequest, name: &str, _: &Value) -> Option<Self> {
-        Some(request.files.get(name).cloned().unwrap_or_default())
+    fn from_request(request: &ApiRequest, name: &str, value: &Value) -> Option<Self> {
+        T::list_from_request(request, name, value)
+    }
+}
+
+impl FromParam for Value {
+    fn from_param(value: &Value) -> Option<Self> {
+        Some(value.clone())
     }
 }
 
@@ -722,11 +762,6 @@ impl FromParam for Date {
     }
 }
 
-impl FromParam for Vec<Value> {
-    fn from_param(value: &Value) -> Option<Self> {
-        value.as_array().cloned()
-    }
-}
 
 impl FromParam for Map<String, Value> {
     fn from_param(value: &Value) -> Option<Self> {

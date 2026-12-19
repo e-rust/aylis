@@ -45,6 +45,9 @@ Os eventos da aplicação inteira, num componente não visual de qualquer form: 
 | `on_do_not_disturb_change` | — | — |  |
 | `on_network_change` | — | — |  |
 | `on_zoom_change` | — | — |  |
+| `on_devices_change` | — | — |  |
+| `on_session_ending` | — | — | sim (recusar com a exceção) |
+| `on_session_end` | — | — |  |
 
 **Veja também:** [Interceptar eventos num lugar só](../guias/interceptador.md)
 

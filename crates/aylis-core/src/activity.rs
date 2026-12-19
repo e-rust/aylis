@@ -87,6 +87,8 @@ impl Ui {
 
     /// Avisa os observadores. O app também usa para erros e métricas próprias.
     pub fn report(&mut self, activity: &Activity<'_>) {
+        // As teclas modificadoras da última entrada (o `Ui::modifier_keys` onde o sistema não diz).
+        self.note_modifiers(activity);
         if !self.has_observers() {
             return;
         }

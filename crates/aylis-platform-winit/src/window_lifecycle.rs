@@ -265,7 +265,20 @@ impl App {
             return;
         }
         let name = self.ui.name(form).unwrap_or_default().to_string();
-        if let Some(p) = self.placements.get(&name).and_then(|s| aylis_core::monitors::restore_placement(s, self.ui.monitors())) {
+        if let Some(mut p) = self.placements.get(&name).and_then(|s| aylis_core::monitors::restore_placement(s, self.ui.monitors())) {
+            // Nunca abaixo do mínimo do form (um tamanho guardado por uma versão antiga, quando o
+            // mínimo não valia para os pedidos de fora), na escala do monitor da posição.
+            let [min_w, min_h, _, _] = self.size_limits(form);
+            let scale = if self.ui.physical_pixels(form) {
+                1.0
+            } else {
+                let monitors = self.ui.monitors();
+                monitors.iter().find(|m| p.x >= m.x && p.y >= m.y && p.x < m.x + m.width as i32 && p.y < m.y + m.height as i32).or(monitors.first()).map_or(1.0, |m| m.scale)
+            };
+            if p.width > 0 && p.height > 0 {
+                p.width = p.width.max((min_w * scale).ceil() as u32);
+                p.height = p.height.max((min_h * scale).ceil() as u32);
+            }
             self.ui.set_window_placement(form, p);
         }
     }
@@ -355,6 +368,12 @@ impl App {
         #[cfg(all(target_os = "linux", not(target_os = "android")))]
         if self.form_opacity(form) < 1.0 {
             crate::window_reports::set_window_opacity(&window, self.form_opacity(form));
+        }
+        // No X11, a janela de um form aberto por outro é "transitória" dele (fica por cima dele e,
+        // na maioria dos gerenciadores, minimiza junto), como a dona no Windows.
+        #[cfg(all(target_os = "linux", not(target_os = "android")))]
+        if let Some(owner) = self.ui.form_owner(form).and_then(|o| self.window_of(o)).map(|o| o.window.clone()) {
+            crate::desktop::set_x11_owner(&window, Some(&*owner));
         }
         #[cfg(windows)]
         if let Some(fullscreen) = fullscreen_later.filter(|_| !self.spans_full_screen(form)) {
@@ -521,6 +540,21 @@ impl App {
                 win32::watch_topmost(form, false);
                 let name = self.ui.name(form).unwrap_or_default().to_string();
                 self.ui.report(&aylis_core::activity::Activity::Custom { name: "janela_fechada", value: &name });
+            }
+            // A troca de dono de um form já aberto (`set_form_owner`): a dona da janela no sistema.
+            for form in self.ui.take_owner_changes() {
+                #[cfg(windows)]
+                if let Some(w) = self.window_of(form).filter(|w| !w.is_extra()) {
+                    let owner = self.ui.form_owner(form).and_then(|o| self.window_of(o)).map(|o| o.window.clone());
+                    win32::set_owner(&w.window, owner.as_deref());
+                }
+                #[cfg(all(target_os = "linux", not(target_os = "android")))]
+                if let Some(w) = self.window_of(form).filter(|w| !w.is_extra()) {
+                    let owner = self.ui.form_owner(form).and_then(|o| self.window_of(o)).map(|o| o.window.clone());
+                    crate::desktop::set_x11_owner(&w.window, owner.as_deref());
+                }
+                #[cfg(not(any(windows, all(target_os = "linux", not(target_os = "android")))))]
+                let _ = form;
             }
             // Os modais por último: a janela do dono já existe quando eles abrem.
             let mut open = open;

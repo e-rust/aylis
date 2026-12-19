@@ -11,10 +11,11 @@ Uma rota da API: filha de um `ApiModule`. O servidor confere o acesso, a permiss
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
 | `kind` | Tipo | um de: `request`, `websocket`, `events` | Um pedido com resposta, ou uma conexão que fica aberta: `websocket` (mensagens nos dois sentidos) ou `events` (só do servidor para quem chama). |
-| `method` | Método | um de: `get`, `post`, `put`, `patch`, `delete` | O método HTTP que a rota atende. |
+| `methods` | Métodos | vários de: `get`, `post`, `put`, `patch`, `delete` | Os métodos HTTP que a rota atende: quase sempre um; vários (ou `any`, todos) para uma rota antiga que responde igual a GET e a POST, com o mesmo handler (o `ctx.method()` diz qual veio). Uma rota que fica aberta é só GET. |
 | `path` | Caminho | texto | O caminho depois do módulo (`/{id}`); vazio: o do módulo. |
 | `handler` | Handler | texto | A função no fonte do DataModule (`fn(XRequest, &ApiContext) -> Result<ApiResponse, ApiError>`). |
 | `params` | Parâmetros | lista de `ApiParam` | Os parâmetros do caminho, da query, dos cabeçalhos e do corpo (JSON). |
+| `rules` | Regras de validação | lista de `ApiRule` | As regras entre os parâmetros (JSON): `one_of` (exatamente um), `any_of` (ao menos um), `exclusive` (no máximo um) e `all_or_none`, com grupos `a+b` que vão juntos. O servidor recusa com 400, dizendo a regra; a documentação a mostra na rota. |
 | `stream_body` | Receber aos pedaços | lógico | O corpo chega aos pedaços ao handler (`ctx.reader()`), sem passar inteiro pela memória: para receber arquivos. O `request_timeout` vira o tempo sem chegar nada, e não o do envio todo. |
 | `enabled` | Habilitado | lógico | Desligada, responde 404. |
 

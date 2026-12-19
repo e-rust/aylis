@@ -224,6 +224,9 @@ pub enum Key {
     /// A tecla Menu (a de aplicativo, ao lado do Ctrl direito): abre o menu de contexto do
     /// controle com o foco, como o Shift+F10.
     ContextMenu,
+    /// A tecla Print Screen. Nos sistemas que a guardam para a captura da tela, a janela quase
+    /// nunca a recebe; o atalho global (`GlobalHotkey`) a pega, e com `swallow` o sistema não.
+    PrintScreen,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

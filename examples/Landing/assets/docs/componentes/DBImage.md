@@ -16,6 +16,7 @@ Imagem de um campo: campo `blob` com os bytes da imagem (PNG, JPEG...) ou campo 
 | `fit` | Ajuste | um de: `contain`, `cover`, `stretch`, `center`, `original` | Como a imagem ocupa o controle: `contain` (inteira, mantendo a proporção), `cover` (cobre, cortando as bordas), `stretch` (estica), `center` ou `original` (tamanho real). |
 | `radius` | Raio dos cantos | número | Arredonda os cantos (recorta a imagem). |
 | `animate` | Animar | lógico | Toca o GIF e o WebP animados (desligado: o primeiro quadro). |
+| `image_quality` | Qualidade das imagens | um de: `auto`, `fast` | `fast`: a imagem reduzida sai pelo filtro linear, mais barato e serrilhado na redução forte; `auto` (o padrão) segue o `image_quality` do form. |
 
 ### Comportamento
 

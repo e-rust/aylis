@@ -1,7 +1,8 @@
 //! A rede do Aylis no navegador: o `fetch` e o `WebSocket` do próprio navegador. O que ele não
 //! deixa o app controlar fica documentado: os cabeçalhos da abertura do WebSocket, quantos
-//! redirecionamentos seguir (o navegador segue até 20, ou nenhum com `max_redirects: 0`) e o
-//! CORS e o conteúdo misto, que são do navegador.
+//! redirecionamentos seguir (o navegador segue até 20, ou nenhum com `max_redirects: 0`), o
+//! proxy (o `proxy` do pedido não muda nada: vale o do navegador) e o CORS e o conteúdo misto,
+//! que são do navegador.
 
 // Com uma feature só, a outra metade fica sem uso.
 #![cfg_attr(not(all(feature = "http", feature = "websocket")), allow(dead_code, unused_imports))]
@@ -72,7 +73,20 @@ async fn run(request: HttpRequest) -> Result<HttpResponse, String> {
             return Err(format!("HTTP: resposta maior que o limite ({limit} bytes)"));
         }
         let name = download(&blob, path)?;
+        // O navegador grava sozinho: o progresso só no fim.
+        if let Some(sink) = &request.on_progress {
+            let size = blob.size() as u64;
+            sink.call(size, size);
+        }
         return Ok(HttpResponse { status: response.status(), headers: out_headers, body: Vec::new(), url: response.url(), file: Some(name) });
+    }
+    if let Some(sink) = &request.on_progress {
+        let body = read_with_progress(&response, &out_headers, limit, sink, &abort).await.map_err(|e| match e {
+            _ if timed_out.get() => timeout_error(),
+            Some(e) => format!("HTTP: {}", describe(&e)),
+            None => format!("HTTP: resposta maior que o limite ({limit} bytes)"),
+        })?;
+        return Ok(HttpResponse { status: response.status(), headers: out_headers, body, url: response.url(), file: None });
     }
     let buffer = match wasm_bindgen_futures::JsFuture::from(response.array_buffer().map_err(|e| describe(&e))?).await {
         Ok(b) => b,
@@ -84,6 +98,40 @@ async fn run(request: HttpRequest) -> Result<HttpResponse, String> {
         return Err(format!("HTTP: resposta maior que o limite ({limit} bytes)"));
     }
     Ok(HttpResponse { status: response.status(), headers: out_headers, body: bytes.to_vec(), url: response.url(), file: None })
+}
+
+/// Lê o corpo aos poucos (o leitor do `ReadableStream`), avisando o progresso no máximo a cada
+/// 100 ms e uma vez no fim. O erro `None` é o limite do tamanho.
+#[cfg(feature = "http")]
+async fn read_with_progress(response: &web_sys::Response, headers: &[(String, String)], limit: u64, sink: &aylis_core::providers::HttpOnProgress, abort: &web_sys::AbortController) -> Result<Vec<u8>, Option<JsValue>> {
+    let header = |name: &str| headers.iter().find(|(k, _)| k == name).map(|(_, v)| v.trim());
+    // Comprimido, o `content-length` é o tamanho na rede, menor que o que o leitor entrega.
+    let compressed = header("content-encoding").is_some_and(|e| !e.is_empty() && !e.eq_ignore_ascii_case("identity"));
+    let total = if compressed { 0 } else { header("content-length").and_then(|v| v.parse().ok()).unwrap_or(0) };
+    let mut bytes = Vec::new();
+    if let Some(body) = response.body() {
+        let reader: web_sys::ReadableStreamDefaultReader = body.get_reader().dyn_into().map_err(|e| Some(JsValue::from(e)))?;
+        let mut last: Option<f64> = None;
+        loop {
+            let chunk = wasm_bindgen_futures::JsFuture::from(reader.read()).await.map_err(Some)?;
+            if js_sys::Reflect::get(&chunk, &"done".into()).map_err(Some)?.is_truthy() {
+                break;
+            }
+            let part = js_sys::Uint8Array::new(&js_sys::Reflect::get(&chunk, &"value".into()).map_err(Some)?);
+            bytes.extend_from_slice(&part.to_vec());
+            if bytes.len() as u64 > limit {
+                abort.abort();
+                return Err(None);
+            }
+            let now = js_sys::Date::now();
+            if last.is_none_or(|t| now - t >= 100.0) {
+                last = Some(now);
+                sink.call(bytes.len() as u64, total);
+            }
+        }
+    }
+    sink.call(bytes.len() as u64, bytes.len() as u64);
+    Ok(bytes)
 }
 
 /// Entrega `blob` como um download do navegador. Uma página não escolhe a pasta: vale só o nome do

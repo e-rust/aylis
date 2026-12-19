@@ -6,7 +6,7 @@ use std::cell::{Cell, RefCell};
 
 use aylis_core::{
     Align, Brush, Canvas, Color, Component, ComponentId, ControlBase, CursorShape, EventArgs, EventCtx, FontWeight, Key, KeyEvent,
-    PaintCtx, PointF, PointerButton, PointerEvent, RectF, Shadow, Stroke, TextAlign, Ui, WheelEvent, properties,
+    PaintCtx, PointF, PropKind, PointerButton, PointerEvent, RectF, Shadow, Stroke, TextAlign, Ui, WheelEvent, properties,
 };
 
 use aylis_core::automation::{AccessItem, ItemAction, ItemRole};
@@ -1389,17 +1389,75 @@ pub struct AvatarGroup {
     pub base: ControlBase,
     /// Os nomes das pessoas, separados por `;`: cada avatar mostra as iniciais.
     pub names: String,
+    /// As pessoas com mais detalhe, a lista de registros [`AVATAR_ITEM`]: o nome, as iniciais
+    /// (vazio: as do nome), a cor (vazio: a do nome) e a dica sobre o avatar (vazio: o nome).
+    /// Com algum item, vale no lugar do `names`.
+    pub items: String,
     /// Quantos avatares aparecem; os que passarem viram o "+N" no último.
     pub max: u32,
     /// O diâmetro de cada avatar, em pontos.
     pub size: f32,
+    /// Os itens lidos do `items` (refeitos só quando ele muda).
+    list: Vec<AvatarRecord>,
+    /// O avatar sob o mouse (a dica é a dele).
+    hover: Option<usize>,
 }
+
+/// Uma pessoa do `AvatarGroup` no JSON do `items`.
+#[derive(serde::Deserialize, serde::Serialize, Default, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct AvatarRecord {
+    pub name: String,
+    /// Vazio: as do nome.
+    pub initials: String,
+    /// Hex ou nome do tema; vazio: a cor do nome (a mesma do `Avatar`).
+    pub color: String,
+    /// Vazio: o nome.
+    pub hint: String,
+}
+
+/// Uma pessoa do `AvatarGroup.items`.
+pub const AVATAR_ITEM: aylis_core::RecordInfo = aylis_core::RecordInfo {
+    name: "AvatarItem",
+    fields: &[("name", PropKind::String), ("initials", PropKind::String), ("color", PropKind::Color), ("hint", PropKind::String)],
+};
 
 impl Default for AvatarGroup {
     fn default() -> Self {
         let mut base = ControlBase::new(160.0, 40.0);
         base.set_hit_test(false);
-        Self { base, names: "Ana Lima;Bruno Reis;Carla Dias;Davi Souza;Eva Rocha".into(), max: 4, size: 36.0 }
+        Self { base, names: "Ana Lima;Bruno Reis;Carla Dias;Davi Souza;Eva Rocha".into(), items: String::new(), max: 4, size: 36.0, list: Vec::new(), hover: None }
+    }
+}
+
+impl AvatarGroup {
+    /// As pessoas mostradas: os `items` ou, sem eles, os `names`.
+    fn people(&self) -> Vec<AvatarRecord> {
+        if !self.list.is_empty() {
+            return self.list.clone();
+        }
+        split(&self.names).into_iter().map(|n| AvatarRecord { name: n.to_string(), ..Default::default() }).collect()
+    }
+
+    /// O avatar no ponto (coordenadas do controle): o da frente ganha na sobreposição.
+    fn avatar_at(&self, p: PointF, height: f32) -> Option<usize> {
+        let n = self.people().len();
+        let max = (self.max.max(1) as usize).min(n);
+        let d = self.size;
+        let (step, y) = (d * 0.7, (height - d) / 2.0);
+        (0..max).rev().find(|&i| {
+            let c = PointF::new(i as f32 * step + d / 2.0, y + d / 2.0);
+            let (dx, dy) = (p.x - c.x, p.y - c.y);
+            dx * dx + dy * dy <= d * d / 4.0
+        })
+    }
+
+    fn sync(&mut self, name: &str) {
+        if name == "items" {
+            self.list = crate::records::parse_list(&self.items);
+            // Com itens, a dica de cada avatar pede o mouse.
+            self.base.set_hit_test(!self.list.is_empty());
+        }
     }
 }
 
@@ -1413,12 +1471,38 @@ impl Component for AvatarGroup {
 
     properties! {
         names: String as List => "Data",
+        items: String as RecordList(&AVATAR_ITEM) => "Data",
         max: u32 => "Appearance",
-        size: f32 => "Appearance",
+        size: f32 => "Appearance";
+        on_set: sync
+    }
+
+    fn pointer_move(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        let over = self.avatar_at(event.position, self.base.bounds().height);
+        if over != self.hover {
+            self.hover = over;
+            let people = self.people();
+            let max = (self.max.max(1) as usize).min(people.len());
+            let extra = people.len() - max;
+            let hint = match over {
+                // O "+N": quem ficou de fora.
+                Some(i) if extra > 0 && i == max - 1 => people[i..].iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", "),
+                Some(i) => people.get(i).map(|p| if p.hint.is_empty() { p.name.clone() } else { p.hint.clone() }).unwrap_or_default(),
+                None => String::new(),
+            };
+            self.base.set_hint(hint);
+            ctx.repaint();
+        }
+    }
+
+    fn pointer_leave(&mut self, _ctx: &mut EventCtx<'_>) {
+        self.hover = None;
+        self.base.set_hint(String::new());
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
-        let names = split(&self.names);
+        let people = self.people();
+        let names: Vec<&str> = people.iter().map(|p| p.name.as_str()).collect();
         let max = (self.max.max(1) as usize).min(names.len());
         let extra = names.len() - max;
         let d = self.size;
@@ -1435,10 +1519,13 @@ impl Component for AvatarGroup {
         for (i, name) in names.iter().take(count).enumerate() {
             let r = RectF::new(i as f32 * step, y, d, d);
             canvas.fill_ellipse(r.inflate(2.0), &Brush::Solid(ring));
+            let person = &people[i];
             let (fill, text) = if extra > 0 && i == max - 1 {
                 (ctx.theme.color("surface_2"), format!("+{}", extra + 1))
             } else {
-                (crate::widgets::name_color(name), initials(name))
+                let fill = Some(person.color.trim()).filter(|c| !c.is_empty()).and_then(|c| ctx.theme.resolve_color(c)).unwrap_or_else(|| crate::widgets::name_color(name));
+                let text = if person.initials.trim().is_empty() { initials(name) } else { person.initials.trim().to_string() };
+                (fill, text)
             };
             canvas.fill_ellipse(r, &Brush::Solid(fill));
             let mut tt = t.clone();

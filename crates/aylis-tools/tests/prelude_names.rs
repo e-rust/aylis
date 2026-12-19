@@ -11,12 +11,13 @@
 use aylis_project::{Language, create};
 use aylis_tools::process::{Control, Event, cargo};
 
+mod common;
+
 #[test]
 fn the_typed_records_and_enums_do_not_clash_with_the_prelude() {
-    let base = std::env::temp_dir().join(format!("aylis_prelude_names_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&base);
-    std::fs::create_dir_all(&base).unwrap();
-    let mut project = create(&base, "Nomes", Language::Rust).unwrap();
+    // Numa pasta fixa (`common::fixed_dir`): o que o projeto compilou fica para a próxima rodada.
+    let base = common::fixed_dir("prelude_names");
+    let mut project = create(&base.path, "Nomes", Language::Rust).unwrap();
     // O Aylis deste repositório (o padrão é o do crates.io, que não tem a mudança em teste).
     project.sdk = aylis_project::codegen::aylis_root().to_string();
     project.save().unwrap();
@@ -31,6 +32,7 @@ fn the_typed_records_and_enums_do_not_clash_with_the_prelude() {
     let json = serde_json::json!({ "aylis": 1, "root": { "class": "Form", "name": form.name, "children": children } });
     std::fs::write(project.file(&form.file), serde_json::to_string_pretty(&json).unwrap()).unwrap();
     aylis_project::codegen::generate(&project).unwrap();
+    common::workspace_lock(&project.code_dir());
 
     // Os registros e os enums do acesso tipado: os `pub struct`/`pub enum` do topo do arquivo
     // gerado (os forms e as classes ficam nos arquivos incluídos).
@@ -63,5 +65,4 @@ fn the_typed_records_and_enums_do_not_clash_with_the_prelude() {
     });
     let errors: Vec<&String> = lines.iter().filter(|l| l.contains("rror") || l.contains("ambiguous")).collect();
     assert!(result.is_ok(), "{result:?}\n{}", errors.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("\n"));
-    let _ = std::fs::remove_dir_all(&base);
 }

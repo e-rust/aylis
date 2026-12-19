@@ -61,6 +61,10 @@ pub struct WindowPlacement {
     pub full_screen: bool,
 }
 
+/// Os forms que trocaram de dono e esperam a plataforma (veja [`Ui::take_owner_changes`]).
+#[derive(Default)]
+struct OwnerChanges(Vec<ComponentId>);
+
 impl Ui {
     /// Onde está a janela do form (ou onde vai abrir), se a plataforma ou o app disseram.
     pub fn window_placement(&self, form: ComponentId) -> Option<WindowPlacement> {
@@ -789,12 +793,30 @@ impl Ui {
     }
 
     /// Troca o dono do form aberto (`None`: janela independente, que não fica presa por cima
-    /// de outra nem minimiza junto, como as janelas do navegador). Vale para a janela criada
-    /// depois disto: chame logo após o `show`.
+    /// de outra nem minimiza junto, como as janelas do navegador). Com a janela já aberta, a
+    /// plataforma troca a dona dela no sistema na volta seguinte do laço: no Windows, a dona da
+    /// janela; no Linux com X11, o `WM_TRANSIENT_FOR` (por cima da dona; minimizar junto depende
+    /// do gerenciador de janelas). No Wayland e no macOS o sistema não fica sabendo (o winit não
+    /// dá a dona no Wayland, e a janela filha do macOS se move junto com a dona, outro
+    /// comportamento): ali o dono só vale para o Aylis (o centro do diálogo, os modais).
     pub fn set_form_owner(&mut self, form: ComponentId, owner: Option<ComponentId>) {
+        let mut changed = false;
         if let Some(f) = self.open_forms.iter_mut().find(|f| f.form == form) {
+            changed = f.owner != owner;
             f.owner = owner;
         }
+        if changed {
+            let pending = &mut self.extension::<OwnerChanges>().0;
+            if !pending.contains(&form) {
+                pending.push(form);
+            }
+        }
+    }
+
+    /// Os forms abertos que trocaram de dono desde a última chamada (para a plataforma trocar a
+    /// dona da janela no sistema).
+    pub fn take_owner_changes(&mut self) -> Vec<ComponentId> {
+        std::mem::take(&mut self.extension::<OwnerChanges>().0)
     }
 
     /// O form principal: o primeiro aberto (fechá-lo encerra o aplicativo). O de um projeto é

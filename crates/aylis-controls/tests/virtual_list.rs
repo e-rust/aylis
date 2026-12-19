@@ -205,3 +205,25 @@ fn an_aligned_list_uses_the_real_height_and_ignores_the_template_align() {
     assert_eq!(tops, [(0.0, 50.0), (50.0, 120.0), (170.0, 80.0)], "as posições da lista, não as do align");
     assert_eq!(ui.control(template).unwrap().align(), aylis_core::Align::Top, "o modelo fica como foi desenhado");
 }
+
+/// O "trazer à vista" (o foco que anda pelo Tab, `Ui::reveal`) numa linha meio fora da lista:
+/// a lista rola pelo próprio deslocamento (o `scroll_offset` dela, que a barra acompanha), e não
+/// pelo do `ControlBase` (antes, as linhas saíam deslocadas e a barra não sabia).
+#[test]
+fn revealing_a_row_scrolls_the_list_itself() {
+    let mut ui = Ui::new();
+    let (_form, list) = scene(&mut ui, 100);
+    // A linha 5 vai de 250 a 300: com a folga de 8, pede rolar.
+    let row = VirtualList::item(&ui, list, 5).expect("linha 5");
+    ui.reveal(row);
+    ui.layout();
+    let offset = match ui.get_prop(list, "scroll_offset") {
+        Ok(PropValue::Float(v)) => v,
+        other => panic!("{other:?}"),
+    };
+    assert!(offset > 0.0, "a lista rolou pelo próprio deslocamento: {offset}");
+    assert_eq!(ui.control(list).unwrap().scroll_offset(), PointF::new(0.0, 0.0), "o deslocamento do ControlBase fica parado");
+    // A linha 5 inteira na área (0 a 300), dentro da folga.
+    let shown = VirtualList::item(&ui, list, 5).and_then(|r| ui.bounds(r)).unwrap();
+    assert!(shown.y >= 0.0 && shown.bottom() <= 300.0, "a linha 5 à vista: {shown:?}");
+}

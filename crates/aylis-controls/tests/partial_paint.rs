@@ -37,10 +37,10 @@ impl Painter for aylis_d2d::D2dRenderer {
     }
 
     fn paint(&self, ui: &mut Ui, form: ComponentId, over: Option<(&[u32], RectF)>) -> Vec<u32> {
-        let previous: Option<Vec<u8>> = over.map(|(p, _)| p.iter().flat_map(|&x| [(x >> 16) as u8, (x >> 8) as u8, x as u8, 255]).collect());
+        let mut pixels = over.map_or_else(|| vec![0u32; (W * H) as usize], |(p, _)| p.to_vec());
         let area = over.map(|(_, a)| a);
-        let rgba = self.render_area_rgba(W, H, 1.0, Color::WHITE, previous.as_deref().zip(area), |c| ui.paint_region(form, c, area)).expect("Direct2D");
-        rgba.chunks_exact(4).map(|p| (p[0] as u32) << 16 | (p[1] as u32) << 8 | p[2] as u32).collect()
+        assert!(self.render_area_to_pixels(&mut pixels, W, H, 1.0, Color::WHITE, area, |c| ui.paint_region(form, c, area)), "Direct2D");
+        pixels
     }
 }
 
@@ -79,6 +79,10 @@ const TOLERANCE: u32 = 96;
 /// Os pixels que mudaram mais que [`TOLERANCE`] entre as duas imagens (quantos e o primeiro,
 /// para a mensagem).
 fn differences(a: &[u32], b: &[u32]) -> (usize, Option<(u32, u32)>) {
+    // Quase sempre iguais: a comparação inteira (um `memcmp`) antes da por tom, pixel a pixel.
+    if a == b {
+        return (0, None);
+    }
     let mut first = None;
     let count = a
         .iter()

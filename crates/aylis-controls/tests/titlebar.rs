@@ -119,3 +119,76 @@ fn the_maximize_button_is_told_to_the_window() {
     ui.free(bar);
     assert_eq!(ui.maximize_button(form), None);
 }
+
+/// O `icon` da barra: vazio, nada antes do título; `app`, o ícone do projeto (`set_app_icon`)
+/// e, trocado o da janela (`set_window_icon`), o novo; um nome de ícone, o ícone; e o título anda
+/// para a direita do ícone.
+#[test]
+fn the_icon_is_drawn_left_of_the_caption() {
+    #[derive(Default)]
+    struct Record {
+        images: usize,
+        paths: usize,
+        caption_x: f32,
+    }
+    impl Canvas for Record {
+        fn save(&mut self) {}
+        fn restore(&mut self) {}
+        fn translate(&mut self, _: f32, _: f32) {}
+        fn scale(&mut self, _: f32, _: f32) {}
+        fn rotate(&mut self, _: f32) {}
+        fn clip_rect(&mut self, _: RectF) {}
+        fn save_layer(&mut self, _: f32) {}
+        fn fill_rect(&mut self, _: RectF, _: f32, _: &Brush) {}
+        fn stroke_rect(&mut self, _: RectF, _: f32, _: &Stroke) {}
+        fn fill_ellipse(&mut self, _: RectF, _: &Brush) {}
+        fn stroke_ellipse(&mut self, _: RectF, _: &Stroke) {}
+        fn draw_line(&mut self, _: PointF, _: PointF, _: &Stroke) {}
+        fn fill_path(&mut self, _: &Path, _: &Brush) {
+            self.paths += 1;
+        }
+        fn stroke_path(&mut self, _: &Path, _: &Stroke) {
+            self.paths += 1;
+        }
+        fn draw_image(&mut self, _: &Image, _: RectF, _: RectF, _: f32) {
+            self.images += 1;
+        }
+        fn draw_text(&mut self, text: &str, r: RectF, _: &TextStyle) {
+            if text == "Meu app" {
+                self.caption_x = r.x;
+            }
+        }
+        fn measure_text(&mut self, _: &str, _: &TextStyle) -> SizeF {
+            SizeF::new(10.0, 10.0)
+        }
+    }
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    let form = ui.add_root(Form::new("Meu app", 600.0, 400.0));
+    let bar = ui.add(TitleBar::default(), form);
+    ui.update_layout();
+    let paint = |ui: &mut Ui| {
+        let mut c = Record::default();
+        ui.invalidate_form(form);
+        ui.paint(form, &mut c);
+        c
+    };
+    let plain = paint(&mut ui);
+    assert_eq!(plain.images, 0);
+
+    // Os bytes nem são lidos aqui (o renderizador decodifica): basta a imagem chegar ao desenho.
+    let png = b"\x89PNG imagem".to_vec();
+    ui.set_app_icon(Some(png.clone()));
+    ui.set_prop(bar, "icon", "app").unwrap();
+    let app = paint(&mut ui);
+    assert_eq!(app.images, 1);
+    assert!(app.caption_x > plain.caption_x + 12.0, "o título depois do ícone: {} × {}", app.caption_x, plain.caption_x);
+    ui.set_window_icon(Some(png));
+    assert!(ui.app_icon().is_some());
+    assert_eq!(paint(&mut ui).images, 1);
+
+    ui.set_prop(bar, "icon", "home").unwrap();
+    let named = paint(&mut ui);
+    assert_eq!(named.images, 0);
+    assert!(named.paths > 0, "o ícone pelo nome");
+}

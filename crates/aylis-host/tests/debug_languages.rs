@@ -71,7 +71,7 @@ fn wait_port(port: u16) {
 
 fn try_language(lang: Language) {
     if hostlang::find(lang).is_err() {
-        eprintln!("{}: sem compilador, pulado", lang.name());
+        eprintln!("[aylis-skip] {}: sem compilador, pulado", lang.name());
         return;
     }
     let base = std::env::temp_dir().join(format!("aylis_dbg_{}", lang.name().replace(['#', '+', ' '], "x")));
@@ -124,7 +124,7 @@ fn try_language(lang: Language) {
     let mut bps = BTreeMap::new();
     bps.insert(source.clone(), vec![Breakpoint::at(line)]);
     let Some(session) = attach(lang, pid, &project, &bps) else {
-        eprintln!("{}: sem o depurador, pulado", lang.name());
+        eprintln!("[aylis-skip] {}: sem o depurador, pulado", lang.name());
         control.cancel();
         let _ = runner.join();
         return;

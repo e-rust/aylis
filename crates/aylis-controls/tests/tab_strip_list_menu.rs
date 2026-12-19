@@ -174,3 +174,22 @@ fn the_list_button_shows_every_tab_and_goes_to_the_chosen_one() {
     // Sem show_list, a faixa não tem o ▾ (o clique ali não abre nada novo).
     assert!(ui.invoke(strip, "select_tab", &[PropValue::Int(9)]).is_err());
 }
+
+/// A aba fixa (`pinned`) fica de fora de todo fechar: o `close_tabs` e o Ctrl+W passam por ela,
+/// e ela vai e volta pelo texto das abas (`tabs`).
+#[test]
+fn a_pinned_tab_is_never_closed() {
+    let mut ui = setup();
+    let (_, strip) = window(&mut ui, false, true);
+    let text = ui.get_prop(strip, "tabs").unwrap();
+    let PropValue::String(text) = text else { panic!("as abas em texto") };
+    let pinned = text.replacen(r#""title":"A""#, r#""title":"A","pinned":true"#, 1);
+    assert_ne!(pinned, text);
+    ui.set_prop(strip, "tabs", pinned.clone()).unwrap();
+    assert!(ui.get::<TabStrip>(strip).unwrap().tabs()[0].pinned);
+    assert_eq!(ui.get_prop(strip, "tabs").unwrap(), PropValue::String(pinned));
+    ui.invoke(strip, "close_tabs", &[PropValue::Int(2), PropValue::String("others".into())]).unwrap();
+    assert_eq!(titles(&ui, strip), ["A", "C"]);
+    ui.invoke(strip, "close_tabs", &[PropValue::Int(0), PropValue::String("this".into())]).unwrap();
+    assert_eq!(titles(&ui, strip), ["A", "C"]);
+}

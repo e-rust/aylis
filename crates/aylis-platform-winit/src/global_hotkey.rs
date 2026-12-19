@@ -1,0 +1,954 @@
+//! Os atalhos globais (o `GlobalHotkey`): valem com o app fora de foco.
+//!
+//! - **Windows:** uma thread de mensagens do Aylis, criada no primeiro registro. O
+//!   `RegisterHotKey` vai para a fila dela (sem janela) e o `WM_HOTKEY` chama o aviso, que
+//!   volta à tela pelo `Poster`. Com `swallow`, no lugar do `RegisterHotKey`, o gancho
+//!   `WH_KEYBOARD_LL` (instalado só enquanto houver um atalho assim) engole só aquela
+//!   combinação, a descida e a subida da tecla: ela não chega a nenhum outro programa. Com Alt ou
+//!   Win na combinação, uma tecla neutra (a `0xE8`, sem uso) vai junto, para o soltar do Alt não
+//!   abrir o menu da janela em foco nem o do Win abrir o Iniciar.
+//! - **Linux (X11):** o `XGrabKey` na janela raiz, numa conexão própria (com as variações do Caps
+//!   Lock e do Num Lock); uma thread lê os `KeyPress`. O atalho que outro programa já prendeu dá
+//!   erro (o `BadAccess`, anotado pelo tratador de erros do Aylis, o `x_errors`).
+//! - **Linux (Wayland):** o portal `org.freedesktop.portal.GlobalShortcuts` (D-Bus), numa
+//!   thread por atalho: o sistema pergunta ao usuário e a tecla é a que ele confirmar (o atalho do
+//!   app vira só a sugestão). A resposta de cada pedido é assinada antes de pedir (o portal pode
+//!   responder antes de a chamada voltar), e o que falhar depois do pedido vai ao `on_error`. A
+//!   conferir numa máquina com Wayland (o GNOME 48 e o KDE 6 têm o portal).
+//! - **macOS:** o `RegisterEventHotKey` do Carbon (o mesmo dos apps de atalho do Mac, sem pedir a
+//!   permissão de acessibilidade), com um tratador do `kEventHotKeyPressed` na fila do app. O
+//!   Ctrl é o Control e o Win é o Command. O atalho que outro programa já registrou dá erro.
+//! - **Celular e navegador:** sem suporte (erro).
+
+use aylis_core::keys::{GlobalHotkeyService, NoGlobalHotkeys};
+use aylis_core::{Modifiers, Ui};
+
+/// Põe o serviço da plataforma (e registra os atalhos dos forms carregados antes).
+pub(crate) fn install(ui: &mut Ui) {
+    if ui.services().global_hotkeys.is_some() {
+        return;
+    }
+    ui.install_global_hotkeys(service());
+}
+
+#[allow(unreachable_code)]
+fn service() -> Box<dyn GlobalHotkeyService> {
+    #[cfg(windows)]
+    return Box::new(win::WinHotkeys);
+    #[cfg(all(target_os = "linux", not(target_os = "android")))]
+    return Box::new(linux::LinuxHotkeys);
+    #[cfg(target_os = "macos")]
+    return Box::new(mac::MacHotkeys);
+    Box::new(NoGlobalHotkeys("atalho global sem suporte nesta plataforma"))
+}
+
+/// O texto do erro de "já usado".
+#[cfg_attr(not(any(windows, target_os = "macos", all(target_os = "linux", not(target_os = "android")))), allow(dead_code))]
+fn already_used() -> String {
+    aylis_core::messages::t("o atalho já é usado por outro programa")
+}
+
+#[cfg_attr(not(any(windows, target_os = "macos", all(target_os = "linux", not(target_os = "android")))), allow(dead_code))]
+fn unsupported_key() -> String {
+    aylis_core::messages::t("tecla sem suporte em atalho global")
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn same_modifiers(a: Modifiers, b: Modifiers) -> bool {
+    a.ctrl == b.ctrl && a.alt == b.alt && a.shift == b.shift && a.meta == b.meta
+}
+
+#[cfg(windows)]
+mod win {
+    use std::any::Any;
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicI32, Ordering};
+    use std::sync::mpsc::{Sender, channel};
+    use std::sync::{Arc, Mutex, OnceLock};
+
+    use aylis_core::keys::GlobalHotkeyService;
+    use aylis_core::{Key, Modifiers};
+    use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::UI::Input::KeyboardAndMouse::*;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CallNextHookEx, GetMessageW, HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, LLKHF_INJECTED, LLKHF_UP, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW,
+        SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_APP, WM_HOTKEY,
+    };
+
+    /// O aviso de que há pedidos na fila da thread.
+    const WM_WAKE: u32 = WM_APP + 0x4A;
+    /// A tecla neutra que vai junto quando o Alt ou o Win está na combinação engolida.
+    const MASK_KEY: u16 = 0xE8;
+
+    type Pressed = Arc<dyn Fn() + Send + Sync>;
+
+    enum Command {
+        Register { id: i32, modifiers: Modifiers, vk: u16, swallow: bool, pressed: Pressed, answer: Sender<Result<(), String>> },
+        Unregister(i32),
+    }
+
+    /// A thread dos atalhos: o id dela (para o `PostThreadMessageW`) e a fila de pedidos.
+    struct Worker {
+        thread: u32,
+        commands: Arc<Mutex<Vec<Command>>>,
+    }
+
+    static WORKER: OnceLock<Option<Worker>> = OnceLock::new();
+    static NEXT_ID: AtomicI32 = AtomicI32::new(1);
+
+    struct Entry {
+        modifiers: Modifiers,
+        vk: u16,
+        swallow: bool,
+        pressed: Pressed,
+        /// A tecla engolida está descida (a repetição não avisa de novo; a subida é engolida).
+        down: bool,
+    }
+
+    thread_local! {
+        /// Os atalhos (só a thread dos atalhos mexe; o gancho roda nela).
+        static ENTRIES: RefCell<HashMap<i32, Entry>> = RefCell::new(HashMap::new());
+        static HOOK: RefCell<Option<HHOOK>> = const { RefCell::new(None) };
+    }
+
+    fn worker() -> Option<&'static Worker> {
+        WORKER
+            .get_or_init(|| {
+                let commands: Arc<Mutex<Vec<Command>>> = Arc::default();
+                let queue = commands.clone();
+                let (ready, thread) = channel();
+                std::thread::Builder::new()
+                    .name("aylis-hotkeys".into())
+                    .spawn(move || {
+                        let mut msg = MSG::default();
+                        // SAFETY: cria a fila de mensagens desta thread antes de avisar o id dela.
+                        unsafe {
+                            let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
+                            let _ = ready.send(GetCurrentThreadId());
+                        }
+                        // SAFETY: o laço de mensagens desta thread (o `WM_HOTKEY` e o gancho chegam aqui).
+                        while unsafe { GetMessageW(&mut msg, None, 0, 0) }.as_bool() {
+                            match msg.message {
+                                WM_HOTKEY => {
+                                    let pressed = ENTRIES.with(|e| e.borrow().get(&(msg.wParam.0 as i32)).map(|e| e.pressed.clone()));
+                                    if let Some(pressed) = pressed {
+                                        pressed();
+                                    }
+                                }
+                                WM_WAKE => {
+                                    let commands = std::mem::take(&mut *queue.lock().unwrap_or_else(|e| e.into_inner()));
+                                    commands.into_iter().for_each(run);
+                                }
+                                _ => {}
+                            }
+                        }
+                    })
+                    .ok()?;
+                let thread = thread.recv().ok()?;
+                Some(Worker { thread, commands })
+            })
+            .as_ref()
+    }
+
+    fn send(command: Command) -> bool {
+        let Some(w) = worker() else { return false };
+        w.commands.lock().unwrap_or_else(|e| e.into_inner()).push(command);
+        // SAFETY: só põe um aviso na fila da thread dos atalhos.
+        unsafe { PostThreadMessageW(w.thread, WM_WAKE, WPARAM(0), LPARAM(0)) }.is_ok()
+    }
+
+    /// Roda um pedido na thread dos atalhos.
+    fn run(command: Command) {
+        match command {
+            Command::Register { id, modifiers, vk, swallow, pressed, answer } => {
+                let result = if swallow {
+                    let taken = ENTRIES.with(|e| e.borrow().values().any(|x| x.swallow && x.vk == vk && super::same_modifiers(x.modifiers, modifiers)));
+                    if taken {
+                        Err(super::already_used())
+                    } else {
+                        set_hook(true);
+                        Ok(())
+                    }
+                } else {
+                    let mut flags = MOD_NOREPEAT;
+                    if modifiers.ctrl {
+                        flags |= MOD_CONTROL;
+                    }
+                    if modifiers.alt {
+                        flags |= MOD_ALT;
+                    }
+                    if modifiers.shift {
+                        flags |= MOD_SHIFT;
+                    }
+                    if modifiers.meta {
+                        flags |= MOD_WIN;
+                    }
+                    // SAFETY: registra na fila desta thread (sem janela); o id é só nosso.
+                    unsafe { RegisterHotKey(None, id, flags, vk as u32) }.map_err(|e| {
+                        // ERROR_HOTKEY_ALREADY_REGISTERED (1409).
+                        if e.code().0 as u32 & 0xFFFF == 1409 { super::already_used() } else { e.message() }
+                    })
+                };
+                if result.is_ok() {
+                    ENTRIES.with(|e| e.borrow_mut().insert(id, Entry { modifiers, vk, swallow, pressed, down: false }));
+                }
+                let _ = answer.send(result);
+            }
+            Command::Unregister(id) => {
+                let entry = ENTRIES.with(|e| e.borrow_mut().remove(&id));
+                if let Some(entry) = entry {
+                    if !entry.swallow {
+                        // SAFETY: o atalho que esta thread registrou.
+                        let _ = unsafe { UnregisterHotKey(None, id) };
+                    }
+                }
+                let any_swallow = ENTRIES.with(|e| e.borrow().values().any(|x| x.swallow));
+                set_hook(any_swallow);
+            }
+        }
+    }
+
+    /// Instala ou tira o gancho de teclado (só enquanto houver atalho com `swallow`).
+    fn set_hook(on: bool) {
+        HOOK.with(|h| {
+            let mut h = h.borrow_mut();
+            match (on, *h) {
+                (true, None) => {
+                    // SAFETY: o gancho de baixo nível é global (thread 0) e roda nesta thread, que
+                    // tem o laço de mensagens; o módulo é o do executável.
+                    *h = unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), GetModuleHandleW(None).ok().map(Into::into), 0) }.ok();
+                }
+                (false, Some(hook)) => {
+                    // SAFETY: o gancho que esta thread instalou.
+                    let _ = unsafe { UnhookWindowsHookEx(hook) };
+                    *h = None;
+                }
+                _ => {}
+            }
+        });
+    }
+
+    /// Os modificadores apertados agora.
+    fn modifiers_now() -> Modifiers {
+        // SAFETY: só lê o estado das teclas.
+        let down = |vk: VIRTUAL_KEY| unsafe { GetAsyncKeyState(vk.0 as i32) } < 0;
+        Modifiers { ctrl: down(VK_CONTROL), alt: down(VK_MENU), shift: down(VK_SHIFT), meta: down(VK_LWIN) || down(VK_RWIN), ..Default::default() }
+    }
+
+    /// A tecla neutra (descida e subida), para o Alt e o Win soltos depois não abrirem menus.
+    fn send_mask_key() {
+        let key = |flags: KEYBD_EVENT_FLAGS| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(MASK_KEY), wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
+        };
+        let inputs = [key(KEYBD_EVENT_FLAGS(0)), key(KEYEVENTF_KEYUP)];
+        // SAFETY: entradas de teclado montadas aqui, com o tamanho certo.
+        unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
+    }
+
+    unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        if code == HC_ACTION as i32 {
+            // SAFETY: no `HC_ACTION` o `lParam` do gancho de baixo nível é um `KBDLLHOOKSTRUCT`.
+            let k = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
+            let injected = k.flags.0 & LLKHF_INJECTED.0 != 0;
+            let up = k.flags.0 & LLKHF_UP.0 != 0;
+            if !injected {
+                let vk = k.vkCode as u16;
+                // O aviso sai fora do empréstimo da tabela (ele só põe na fila da tela).
+                let mut fire: Option<(Pressed, bool)> = None;
+                let swallowed = ENTRIES.with(|e| {
+                    let mut e = e.borrow_mut();
+                    let mods = if up { Modifiers::default() } else { modifiers_now() };
+                    for entry in e.values_mut().filter(|x| x.swallow && x.vk == vk) {
+                        if up {
+                            if entry.down {
+                                entry.down = false;
+                                return true;
+                            }
+                        } else if super::same_modifiers(entry.modifiers, mods) {
+                            if !entry.down {
+                                entry.down = true;
+                                fire = Some((entry.pressed.clone(), entry.modifiers.alt || entry.modifiers.meta));
+                            }
+                            return true;
+                        }
+                    }
+                    false
+                });
+                if let Some((pressed, mask)) = fire {
+                    if mask {
+                        send_mask_key();
+                    }
+                    pressed();
+                }
+                if swallowed {
+                    return LRESULT(1);
+                }
+            }
+        }
+        // SAFETY: repassa ao próximo gancho com os mesmos argumentos.
+        unsafe { CallNextHookEx(None, code, wparam, lparam) }
+    }
+
+    /// O código virtual da tecla (`None`: sem equivalente).
+    pub(super) fn virtual_key(key: Key) -> Option<u16> {
+        Some(match key {
+            Key::F(n @ 1..=24) => VK_F1.0 + n as u16 - 1,
+            Key::Char(c) if c.is_ascii_alphanumeric() => c.to_ascii_uppercase() as u16,
+            Key::Char(c) => {
+                let mut buf = [0u16; 2];
+                let units = c.encode_utf16(&mut buf);
+                if units.len() != 1 {
+                    return None;
+                }
+                // SAFETY: só consulta o layout do teclado de agora.
+                let scan = unsafe { VkKeyScanW(units[0]) };
+                if scan == -1 {
+                    return None;
+                }
+                (scan as u16) & 0xFF
+            }
+            Key::Enter => VK_RETURN.0,
+            Key::Tab => VK_TAB.0,
+            Key::Escape => VK_ESCAPE.0,
+            Key::Backspace => VK_BACK.0,
+            Key::Delete => VK_DELETE.0,
+            Key::Insert => VK_INSERT.0,
+            Key::Home => VK_HOME.0,
+            Key::End => VK_END.0,
+            Key::PageUp => VK_PRIOR.0,
+            Key::PageDown => VK_NEXT.0,
+            Key::Left => VK_LEFT.0,
+            Key::Right => VK_RIGHT.0,
+            Key::Up => VK_UP.0,
+            Key::Down => VK_DOWN.0,
+            Key::Space => VK_SPACE.0,
+            Key::ContextMenu => VK_APPS.0,
+            Key::PrintScreen => VK_SNAPSHOT.0,
+            _ => return None,
+        })
+    }
+
+    /// O registro: soltá-lo desregistra (na thread dos atalhos).
+    struct Registration(i32);
+
+    impl Drop for Registration {
+        fn drop(&mut self) {
+            send(Command::Unregister(self.0));
+        }
+    }
+
+    pub(super) struct WinHotkeys;
+
+    impl GlobalHotkeyService for WinHotkeys {
+        fn register(&mut self, modifiers: Modifiers, key: Key, swallow: bool, pressed: Box<dyn Fn() + Send + Sync>, _failed: Box<dyn Fn(String) + Send + Sync>) -> Result<Box<dyn Any>, String> {
+            // O Windows responde na hora: nada recusa depois.
+            let vk = virtual_key(key).ok_or_else(super::unsupported_key)?;
+            let id = NEXT_ID.fetch_add(1, Ordering::Relaxed) & 0xBFFF;
+            let (answer, result) = channel();
+            if !send(Command::Register { id, modifiers, vk, swallow, pressed: Arc::from(pressed), answer }) {
+                return Err(aylis_core::messages::t("atalho global sem suporte nesta plataforma"));
+            }
+            result.recv().map_err(|e| e.to_string())??;
+            Ok(Box::new(Registration(id)))
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        /// O Windows registra o atalho improvável e recusa o mesmo uma segunda vez (o próprio
+        /// processo já tem); soltar o primeiro libera.
+        #[test]
+        fn the_same_hotkey_twice_is_refused_by_windows() {
+            let mods = Modifiers { ctrl: true, alt: true, shift: true, ..Default::default() };
+            let first = WinHotkeys.register(mods, Key::F(24), false, Box::new(|| {}), Box::new(|_| {})).expect("o primeiro registro");
+            let second = WinHotkeys.register(mods, Key::F(24), false, Box::new(|| {}), Box::new(|_| {}));
+            assert_eq!(second.err(), Some(super::super::already_used()));
+            drop(first);
+            // O desregistro vai pela fila da thread: o próximo registro vem depois dele.
+            let third = WinHotkeys.register(mods, Key::F(24), false, Box::new(|| {}), Box::new(|_| {}));
+            assert!(third.is_ok(), "{:?}", third.err());
+        }
+
+        /// Com `swallow`, o gancho guarda a combinação; a mesma duas vezes é recusada pelo Aylis.
+        #[test]
+        fn the_same_swallowed_hotkey_twice_is_refused() {
+            let mods = Modifiers { ctrl: true, alt: true, shift: true, ..Default::default() };
+            let first = WinHotkeys.register(mods, Key::F(23), true, Box::new(|| {}), Box::new(|_| {})).expect("o primeiro registro");
+            assert!(WinHotkeys.register(mods, Key::F(23), true, Box::new(|| {}), Box::new(|_| {})).is_err());
+            drop(first);
+        }
+
+        #[test]
+        fn keys_map_to_virtual_keys() {
+            assert_eq!(virtual_key(Key::F(9)), Some(VK_F9.0));
+            assert_eq!(virtual_key(Key::Char('k')), Some(b'K' as u16));
+            assert_eq!(virtual_key(Key::Char('5')), Some(b'5' as u16));
+            assert_eq!(virtual_key(Key::Space), Some(VK_SPACE.0));
+            assert_eq!(virtual_key(Key::PrintScreen), Some(VK_SNAPSHOT.0));
+            assert_eq!(virtual_key(Key::F(25)), None);
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod mac {
+    use std::any::Any;
+    use std::ffi::c_void;
+    use std::sync::{Arc, Mutex, Once};
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    use aylis_core::keys::GlobalHotkeyService;
+    use aylis_core::{Key, Modifiers};
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct EventHotKeyId {
+        signature: u32,
+        id: u32,
+    }
+
+    #[repr(C)]
+    struct EventTypeSpec {
+        class: u32,
+        kind: u32,
+    }
+
+    type Handler = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void) -> i32;
+
+    #[link(name = "Carbon", kind = "framework")]
+    unsafe extern "C" {
+        fn GetApplicationEventTarget() -> *mut c_void;
+        fn InstallEventHandler(target: *mut c_void, handler: Handler, count: u32, types: *const EventTypeSpec, data: *mut c_void, out: *mut *mut c_void) -> i32;
+        fn RegisterEventHotKey(code: u32, modifiers: u32, id: EventHotKeyId, target: *mut c_void, options: u32, out: *mut *mut c_void) -> i32;
+        fn UnregisterEventHotKey(hotkey: *mut c_void) -> i32;
+        fn GetEventParameter(event: *mut c_void, name: u32, kind: u32, actual_kind: *mut u32, size: usize, actual_size: *mut usize, data: *mut c_void) -> i32;
+    }
+
+    /// A assinatura dos atalhos do Aylis ('AYLS').
+    const SIGNATURE: u32 = u32::from_be_bytes(*b"AYLS");
+    const CLASS_KEYBOARD: u32 = u32::from_be_bytes(*b"keyb");
+    const HOTKEY_PRESSED: u32 = 5;
+    const PARAM_DIRECT: u32 = u32::from_be_bytes(*b"----");
+    const TYPE_HOTKEY_ID: u32 = u32::from_be_bytes(*b"hkid");
+    /// `eventHotKeyExistsErr`: outro programa (ou este) já registrou.
+    const HOTKEY_EXISTS: i32 = -9878;
+    /// `eventNotHandledErr`: o evento segue para o próximo tratador.
+    const NOT_HANDLED: i32 = -9874;
+
+    type Pressed = Arc<dyn Fn() + Send + Sync>;
+
+    /// Os atalhos registrados: o número e o aviso.
+    static REGISTERED: Mutex<Vec<(u32, Pressed)>> = Mutex::new(Vec::new());
+    static NEXT: AtomicU32 = AtomicU32::new(1);
+
+    /// O código de tecla do Mac (os `kVK_*` do teclado ANSI; a posição, não a letra).
+    fn key_code(key: Key) -> Option<u32> {
+        Some(match key {
+            Key::Char(c) => match c.to_ascii_lowercase() {
+                'a' => 0x00, 's' => 0x01, 'd' => 0x02, 'f' => 0x03, 'h' => 0x04, 'g' => 0x05, 'z' => 0x06, 'x' => 0x07,
+                'c' => 0x08, 'v' => 0x09, 'b' => 0x0B, 'q' => 0x0C, 'w' => 0x0D, 'e' => 0x0E, 'r' => 0x0F, 'y' => 0x10,
+                't' => 0x11, '1' => 0x12, '2' => 0x13, '3' => 0x14, '4' => 0x15, '6' => 0x16, '5' => 0x17, '9' => 0x19,
+                '7' => 0x1A, '8' => 0x1C, '0' => 0x1D, 'o' => 0x1F, 'u' => 0x20, 'i' => 0x22, 'p' => 0x23, 'l' => 0x25,
+                'j' => 0x26, 'k' => 0x28, 'n' => 0x2D, 'm' => 0x2E,
+                _ => return None,
+            },
+            Key::F(n) => match n {
+                1 => 0x7A, 2 => 0x78, 3 => 0x63, 4 => 0x76, 5 => 0x60, 6 => 0x61, 7 => 0x62, 8 => 0x64, 9 => 0x65, 10 => 0x6D,
+                11 => 0x67, 12 => 0x6F, 13 => 0x69, 14 => 0x6B, 15 => 0x71, 16 => 0x6A, 17 => 0x40, 18 => 0x4F, 19 => 0x50, 20 => 0x5A,
+                _ => return None,
+            },
+            Key::Enter => 0x24,
+            Key::Tab => 0x30,
+            Key::Space => 0x31,
+            Key::Backspace => 0x33,
+            Key::Escape => 0x35,
+            Key::Delete => 0x75,
+            Key::Insert => 0x72,
+            Key::Home => 0x73,
+            Key::End => 0x77,
+            Key::PageUp => 0x74,
+            Key::PageDown => 0x79,
+            Key::Left => 0x7B,
+            Key::Right => 0x7C,
+            Key::Down => 0x7D,
+            Key::Up => 0x7E,
+            _ => return None,
+        })
+    }
+
+    /// Os modificadores do Carbon (`cmdKey`, `shiftKey`, `optionKey`, `controlKey`).
+    fn carbon_modifiers(m: Modifiers) -> u32 {
+        let mut out = 0;
+        if m.meta {
+            out |= 0x0100;
+        }
+        if m.shift {
+            out |= 0x0200;
+        }
+        if m.alt {
+            out |= 0x0800;
+        }
+        if m.ctrl {
+            out |= 0x1000;
+        }
+        out
+    }
+
+    unsafe extern "C" fn pressed(_next: *mut c_void, event: *mut c_void, _data: *mut c_void) -> i32 {
+        let mut id = EventHotKeyId { signature: 0, id: 0 };
+        // SAFETY: o evento é o do Carbon, e o parâmetro é um `EventHotKeyID` do tamanho dado.
+        let status = unsafe {
+            GetEventParameter(event, PARAM_DIRECT, TYPE_HOTKEY_ID, std::ptr::null_mut(), std::mem::size_of::<EventHotKeyId>(), std::ptr::null_mut(), (&mut id as *mut EventHotKeyId).cast())
+        };
+        if status != 0 || id.signature != SIGNATURE {
+            return NOT_HANDLED;
+        }
+        let found: Option<Pressed> = REGISTERED.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|r| r.0 == id.id).map(|r| r.1.clone());
+        match found {
+            Some(pressed) => {
+                pressed();
+                0
+            }
+            None => NOT_HANDLED,
+        }
+    }
+
+    /// Põe o tratador dos atalhos na fila do app (uma vez).
+    fn install() -> bool {
+        static INSTALLED: Once = Once::new();
+        static OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        INSTALLED.call_once(|| {
+            let spec = EventTypeSpec { class: CLASS_KEYBOARD, kind: HOTKEY_PRESSED };
+            // SAFETY: o alvo do app, um tipo de evento e o tratador que vive o processo inteiro.
+            let status = unsafe { InstallEventHandler(GetApplicationEventTarget(), pressed, 1, &spec, std::ptr::null_mut(), std::ptr::null_mut()) };
+            OK.store(status == 0, Ordering::SeqCst);
+        });
+        OK.load(Ordering::SeqCst)
+    }
+
+    /// O registro: soltá-lo desregistra.
+    struct Registration {
+        hotkey: *mut c_void,
+        id: u32,
+    }
+
+    impl Drop for Registration {
+        fn drop(&mut self) {
+            REGISTERED.lock().unwrap_or_else(|e| e.into_inner()).retain(|r| r.0 != self.id);
+            // SAFETY: o atalho que este registro pôs (na thread da interface, como o registro).
+            unsafe { UnregisterEventHotKey(self.hotkey) };
+        }
+    }
+
+    pub(super) struct MacHotkeys;
+
+    impl GlobalHotkeyService for MacHotkeys {
+        fn register(&mut self, modifiers: Modifiers, key: Key, _swallow: bool, pressed: Box<dyn Fn() + Send + Sync>, _failed: Box<dyn Fn(String) + Send + Sync>) -> Result<Box<dyn Any>, String> {
+            // O Carbon responde na hora: nada recusa depois.
+            let code = key_code(key).ok_or_else(super::unsupported_key)?;
+            if !install() {
+                return Err(aylis_core::messages::t("atalho global sem suporte nesta plataforma"));
+            }
+            let id = NEXT.fetch_add(1, Ordering::Relaxed);
+            let mut hotkey = std::ptr::null_mut();
+            // SAFETY: o alvo do app (na thread da interface, a principal) e a variável de saída.
+            let status = unsafe { RegisterEventHotKey(code, carbon_modifiers(modifiers), EventHotKeyId { signature: SIGNATURE, id }, GetApplicationEventTarget(), 0, &mut hotkey) };
+            match status {
+                0 => {
+                    REGISTERED.lock().unwrap_or_else(|e| e.into_inner()).push((id, Arc::from(pressed)));
+                    Ok(Box::new(Registration { hotkey, id }))
+                }
+                HOTKEY_EXISTS => Err(super::already_used()),
+                other => Err(aylis_core::messages::tf("o macOS recusou o atalho global ({0})", &[&other.to_string()])),
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn keys_map_to_mac_key_codes_and_modifiers() {
+            assert_eq!(key_code(Key::Char('K')), Some(0x28));
+            assert_eq!(key_code(Key::F(9)), Some(0x65));
+            assert_eq!(key_code(Key::F(24)), None);
+            let m = Modifiers { ctrl: true, meta: true, ..Default::default() };
+            assert_eq!(carbon_modifiers(m), 0x1100);
+        }
+    }
+}
+
+#[cfg(all(target_os = "linux", not(target_os = "android")))]
+mod linux {
+    use std::any::Any;
+
+    use aylis_core::keys::GlobalHotkeyService;
+    use aylis_core::{Key, Modifiers};
+
+    pub(super) struct LinuxHotkeys;
+
+    impl GlobalHotkeyService for LinuxHotkeys {
+        fn register(&mut self, modifiers: Modifiers, key: Key, _swallow: bool, pressed: Box<dyn Fn() + Send + Sync>, failed: Box<dyn Fn(String) + Send + Sync>) -> Result<Box<dyn Any>, String> {
+            // A sessão Wayland: o XGrabKey no XWayland só valeria com uma janela X em foco.
+            let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|d| !d.is_empty())
+                || std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t.eq_ignore_ascii_case("wayland"));
+            if wayland {
+                return super::portal::register(modifiers, key, pressed, failed);
+            }
+            // O X11 responde na hora (o `XSync`): nada recusa depois.
+            let _ = failed;
+            super::x11::register(modifiers, key, pressed)
+        }
+    }
+}
+
+#[cfg(all(target_os = "linux", not(target_os = "android")))]
+mod x11 {
+    use std::any::Any;
+    use std::sync::{Arc, Mutex, OnceLock};
+
+    use aylis_core::{Key, Modifiers};
+    use x11_dl::xlib::{self, Display, Xlib};
+
+    /// Os modificadores que não contam (Caps Lock, Num Lock): o grab vai com cada combinação.
+    const IGNORED: [u32; 4] = [0, xlib::LockMask, xlib::Mod2Mask, xlib::LockMask | xlib::Mod2Mask];
+
+    type Pressed = Arc<dyn Fn() + Send + Sync>;
+
+    struct Conn {
+        lib: Xlib,
+        display: *mut Display,
+        root: xlib::Window,
+        /// (keycode, máscara, aviso, número do registro).
+        grabs: Arc<Mutex<Vec<(u32, u32, Pressed, u64)>>>,
+        next: std::sync::atomic::AtomicU64,
+    }
+
+    // SAFETY: a conexão é aberta depois do `XInitThreads` (o Xlib trava por dentro), e só é usada
+    // pelo pedido (na tela) e pela thread que lê os eventos.
+    unsafe impl Send for Conn {}
+    // SAFETY: idem.
+    unsafe impl Sync for Conn {}
+
+    static CONN: OnceLock<Option<Conn>> = OnceLock::new();
+
+    fn conn() -> Option<&'static Conn> {
+        let conn = CONN.get_or_init(|| {
+            let lib = Xlib::open().ok()?;
+            // SAFETY: as chamadas do Xlib com a biblioteca carregada; a conexão é nossa.
+            let (display, root) = unsafe {
+                (lib.XInitThreads)();
+                let display = (lib.XOpenDisplay)(std::ptr::null());
+                if display.is_null() {
+                    return None;
+                }
+                // Os erros desta conexão (o `BadAccess` da tecla já presa) ficam anotados.
+                crate::x_errors::own(&lib, display);
+                (display, (lib.XDefaultRootWindow)(display))
+            };
+            let grabs: Arc<Mutex<Vec<(u32, u32, Pressed, u64)>>> = Arc::default();
+            let conn = Conn { lib, display, root, grabs, next: Default::default() };
+            Some(conn)
+        });
+        let conn = conn.as_ref()?;
+        start_reader(conn);
+        Some(conn)
+    }
+
+    /// A thread que lê os `KeyPress` da conexão (uma só).
+    fn start_reader(c: &'static Conn) {
+        static STARTED: std::sync::Once = std::sync::Once::new();
+        STARTED.call_once(|| {
+            let _ = std::thread::Builder::new().name("aylis-hotkeys".into()).spawn(move || loop {
+                // SAFETY: o evento é lido pela conexão nossa (o Xlib trava por dentro).
+                let event = unsafe {
+                    let mut event: xlib::XEvent = std::mem::zeroed();
+                    (c.lib.XNextEvent)(c.display, &mut event);
+                    event
+                };
+                if event.get_type() != xlib::KeyPress {
+                    continue;
+                }
+                let key = xlib::XKeyEvent::from(event);
+                let state = key.state & !(xlib::LockMask | xlib::Mod2Mask);
+                let pressed: Vec<Pressed> =
+                    c.grabs.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|g| g.0 == key.keycode && g.1 == state).map(|g| g.2.clone()).collect();
+                pressed.iter().for_each(|p| p());
+            });
+        });
+    }
+
+    fn keysym(key: Key) -> Option<u64> {
+        Some(match key {
+            Key::F(n @ 1..=24) => 0xFFBE + n as u64 - 1,
+            Key::Char(c) if (c as u32) < 0x100 && !c.is_control() => c as u64,
+            Key::Enter => 0xFF0D,
+            Key::Tab => 0xFF09,
+            Key::Escape => 0xFF1B,
+            Key::Backspace => 0xFF08,
+            Key::Delete => 0xFFFF,
+            Key::Insert => 0xFF63,
+            Key::Home => 0xFF50,
+            Key::End => 0xFF57,
+            Key::PageUp => 0xFF55,
+            Key::PageDown => 0xFF56,
+            Key::Left => 0xFF51,
+            Key::Up => 0xFF52,
+            Key::Right => 0xFF53,
+            Key::Down => 0xFF54,
+            Key::Space => 0x20,
+            Key::ContextMenu => 0xFF67,
+            Key::PrintScreen => 0xFF61,
+            _ => return None,
+        })
+    }
+
+    struct Registration(u64);
+
+    impl Drop for Registration {
+        fn drop(&mut self) {
+            let Some(c) = conn() else { return };
+            let mut grabs = c.grabs.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(i) = grabs.iter().position(|g| g.3 == self.0) else { return };
+            let (code, mask, _, _) = grabs.remove(i);
+            // Outro registro com a mesma tecla segura o grab.
+            if grabs.iter().any(|g| g.0 == code && g.1 == mask) {
+                return;
+            }
+            // SAFETY: solta o grab que este registro pôs, na nossa conexão.
+            unsafe {
+                for extra in IGNORED {
+                    (c.lib.XUngrabKey)(c.display, code as i32, mask | extra, c.root);
+                }
+                (c.lib.XFlush)(c.display);
+            }
+        }
+    }
+
+    pub(super) fn register(modifiers: Modifiers, key: Key, pressed: Box<dyn Fn() + Send + Sync>) -> Result<Box<dyn Any>, String> {
+        let c = conn().ok_or_else(|| aylis_core::messages::t("atalho global sem suporte nesta plataforma"))?;
+        let sym = keysym(key).ok_or_else(super::unsupported_key)?;
+        let mut mask = 0;
+        if modifiers.shift {
+            mask |= xlib::ShiftMask;
+        }
+        if modifiers.ctrl {
+            mask |= xlib::ControlMask;
+        }
+        if modifiers.alt {
+            mask |= xlib::Mod1Mask;
+        }
+        if modifiers.meta {
+            mask |= xlib::Mod4Mask;
+        }
+        // SAFETY: as chamadas do Xlib na nossa conexão; os erros dela caem no tratador do Aylis
+        // (`x_errors`), que os anota em vez de encerrar o processo.
+        let code = unsafe {
+            let code = (c.lib.XKeysymToKeycode)(c.display, sym) as u32;
+            if code == 0 {
+                return Err(super::unsupported_key());
+            }
+            // Um erro antigo da conexão não conta para este pedido.
+            (c.lib.XSync)(c.display, xlib::False);
+            let _ = crate::x_errors::take(c.display);
+            for extra in IGNORED {
+                (c.lib.XGrabKey)(c.display, code as i32, mask | extra, c.root, xlib::False, xlib::GrabModeAsync, xlib::GrabModeAsync);
+            }
+            (c.lib.XSync)(c.display, xlib::False);
+            if crate::x_errors::take(c.display) == Some(xlib::BadAccess) {
+                for extra in IGNORED {
+                    (c.lib.XUngrabKey)(c.display, code as i32, mask | extra, c.root);
+                }
+                (c.lib.XFlush)(c.display);
+                return Err(super::already_used());
+            }
+            code
+        };
+        let id = c.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        c.grabs.lock().unwrap_or_else(|e| e.into_inner()).push((code, mask, Arc::from(pressed), id));
+        Ok(Box::new(Registration(id)))
+    }
+}
+
+#[cfg(all(target_os = "linux", not(target_os = "android")))]
+mod portal {
+    use std::any::Any;
+    use std::collections::HashMap;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use aylis_core::{Key, Modifiers};
+    use zbus::blocking::{Connection, Proxy};
+    use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
+
+    const DESTINATION: &str = "org.freedesktop.portal.Desktop";
+    const PATH: &str = "/org/freedesktop/portal/desktop";
+    const INTERFACE: &str = "org.freedesktop.portal.GlobalShortcuts";
+
+    /// O atalho no formato do portal (o `preferred_trigger`, como `CTRL+SHIFT+F9`).
+    fn trigger(modifiers: Modifiers, key: Key) -> String {
+        let mut parts = Vec::new();
+        if modifiers.ctrl {
+            parts.push("CTRL".to_string());
+        }
+        if modifiers.alt {
+            parts.push("ALT".to_string());
+        }
+        if modifiers.shift {
+            parts.push("SHIFT".to_string());
+        }
+        if modifiers.meta {
+            parts.push("LOGO".to_string());
+        }
+        parts.push(match key {
+            Key::F(n) => format!("F{n}"),
+            Key::Char(c) => c.to_ascii_lowercase().to_string(),
+            Key::Space => "space".into(),
+            Key::Enter => "Return".into(),
+            Key::Escape => "Escape".into(),
+            Key::Tab => "Tab".into(),
+            Key::PrintScreen => "Print".into(),
+            other => format!("{other:?}"),
+        });
+        parts.join("+")
+    }
+
+    /// O caminho que o portal dá ao pedido com o `handle_token` `token`:
+    /// `/org/freedesktop/portal/desktop/request/<remetente>/<token>`, com o nome único da conexão
+    /// sem o `:` e com `_` no lugar dos pontos (a regra da especificação do portal).
+    fn request_path(sender: &str, token: &str) -> String {
+        format!("{PATH}/request/{}/{token}", sender.trim_start_matches(':').replace('.', "_"))
+    }
+
+    /// Assina o `Response` do pedido que ainda vai ser feito com o `handle_token` `token`: o
+    /// portal pode responder antes de a chamada voltar, e a resposta assinada depois se perdia
+    /// (o atalho ficava sem sessão, sem aviso).
+    fn subscribe(conn: &Connection, token: &str) -> Result<zbus::blocking::SignalIterator<'static>, String> {
+        let sender = conn.unique_name().ok_or("a conexão do D-Bus sem nome")?.to_string();
+        let proxy = Proxy::new(conn, DESTINATION, request_path(&sender, token), "org.freedesktop.portal.Request").map_err(|e| e.to_string())?;
+        proxy.receive_signal("Response").map_err(|e| e.to_string())
+    }
+
+    /// Espera o `Response` assinado e devolve os resultados (código 0) ou o erro. O caminho que a
+    /// chamada devolveu tem de ser o previsto (um portal antigo usa outro: ali a assinatura não
+    /// serve, e a resposta é esperada no caminho devolvido).
+    fn response(conn: &Connection, mut signals: zbus::blocking::SignalIterator<'static>, predicted: &str, request: &OwnedObjectPath) -> Result<HashMap<String, OwnedValue>, String> {
+        if request.as_str() != predicted {
+            let proxy = Proxy::new(conn, DESTINATION, request.as_str(), "org.freedesktop.portal.Request").map_err(|e| e.to_string())?;
+            signals = proxy.receive_signal("Response").map_err(|e| e.to_string())?;
+        }
+        let message = signals.next().ok_or("o portal não respondeu")?;
+        let (code, results): (u32, HashMap<String, OwnedValue>) = message.body().deserialize().map_err(|e| e.to_string())?;
+        if code != 0 {
+            return Err(format!("o pedido foi recusado ({code})"));
+        }
+        Ok(results)
+    }
+
+    fn token() -> String {
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+        format!("aylis{}_{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+
+    /// Cria a sessão, pede o atalho e lê as ativações até o registro sair.
+    fn run(conn: Connection, trigger: String, pressed: Box<dyn Fn() + Send + Sync>, stop: Arc<AtomicBool>, session_out: Arc<std::sync::Mutex<Option<String>>>) -> Result<(), String> {
+        let portal = Proxy::new(&conn, DESTINATION, PATH, INTERFACE).map_err(|e| e.to_string())?;
+        // O `Activated` assinado antes de pedir (não perde a primeira).
+        let mut activations = portal.receive_signal("Activated").map_err(|e| e.to_string())?;
+        let sender = conn.unique_name().ok_or("a conexão do D-Bus sem nome")?.to_string();
+        let (request_token, session_token) = (token(), token());
+        let signals = subscribe(&conn, &request_token)?;
+        let options: HashMap<&str, Value> = HashMap::from([("handle_token", Value::from(request_token.as_str())), ("session_handle_token", Value::from(session_token.as_str()))]);
+        let request: OwnedObjectPath = portal.call("CreateSession", &(options,)).map_err(|e| e.to_string())?;
+        let results = response(&conn, signals, &request_path(&sender, &request_token), &request)?;
+        // O `session_handle` vem como texto (`s`) ou, em alguns portais, como caminho (`o`).
+        let session: String = match results.get("session_handle").map(|v| &**v) {
+            Some(Value::Str(s)) => s.to_string(),
+            Some(Value::ObjectPath(p)) => p.to_string(),
+            _ => return Err("o portal não deu a sessão".into()),
+        };
+        *session_out.lock().unwrap_or_else(|e| e.into_inner()) = Some(session.clone());
+        let session_path = zbus::zvariant::ObjectPath::try_from(session.as_str()).map_err(|e| e.to_string())?;
+        let shortcut: HashMap<&str, Value> = HashMap::from([("description", Value::from("Aylis")), ("preferred_trigger", Value::from(trigger.as_str()))]);
+        let shortcuts = vec![("aylis", shortcut)];
+        let bind_token = token();
+        let signals = subscribe(&conn, &bind_token)?;
+        let bind_options: HashMap<&str, Value> = HashMap::from([("handle_token", Value::from(bind_token.as_str()))]);
+        let request: OwnedObjectPath = portal.call("BindShortcuts", &(&session_path, shortcuts, "", bind_options)).map_err(|e| e.to_string())?;
+        response(&conn, signals, &request_path(&sender, &bind_token), &request)?;
+        for message in &mut activations {
+            if stop.load(Ordering::SeqCst) {
+                break;
+            }
+            let Ok((from, id, _, _)) = message.body().deserialize::<(OwnedObjectPath, String, u64, HashMap<String, OwnedValue>)>() else { continue };
+            if from.as_str() == session && id == "aylis" {
+                pressed();
+            }
+        }
+        Ok(())
+    }
+
+    /// O registro: soltá-lo fecha a sessão do portal.
+    struct Registration {
+        conn: Connection,
+        stop: Arc<AtomicBool>,
+        session: Arc<std::sync::Mutex<Option<String>>>,
+    }
+
+    impl Drop for Registration {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::SeqCst);
+            let session = self.session.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            if let Some(session) = session {
+                if let Ok(proxy) = Proxy::new(&self.conn, DESTINATION, session.as_str(), "org.freedesktop.portal.Session") {
+                    let _: zbus::Result<()> = proxy.call("Close", &());
+                }
+            }
+        }
+    }
+
+    pub(super) fn register(modifiers: Modifiers, key: Key, pressed: Box<dyn Fn() + Send + Sync>, failed: Box<dyn Fn(String) + Send + Sync>) -> Result<Box<dyn Any>, String> {
+        let unsupported = || aylis_core::messages::t("atalho global sem suporte no Wayland");
+        let conn = Connection::session().map_err(|_| unsupported())?;
+        // O portal existe (a versão da interface responde)?
+        let version = Proxy::new(&conn, DESTINATION, PATH, INTERFACE).ok().and_then(|p| p.get_property::<u32>("version").ok());
+        if version.is_none() {
+            return Err(unsupported());
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        let session: Arc<std::sync::Mutex<Option<String>>> = Arc::default();
+        let (thread_conn, thread_stop, thread_session) = (conn.clone(), stop.clone(), session.clone());
+        let trigger = trigger(modifiers, key);
+        std::thread::Builder::new()
+            .name("aylis-hotkey-portal".into())
+            .spawn(move || {
+                // A recusa depois do pedido (o usuário negou, o portal falhou) vai ao `on_error`;
+                // com o registro já solto, não há a quem avisar.
+                if let Err(e) = run(thread_conn, trigger, pressed, thread_stop.clone(), thread_session) {
+                    if !thread_stop.load(Ordering::SeqCst) {
+                        failed(aylis_core::messages::tf("o sistema recusou o atalho global: {0}", &[&e]));
+                    }
+                }
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(Box::new(Registration { conn, stop, session }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Sem serviço de plataforma, o erro vem traduzível e não vazio.
+    #[test]
+    fn the_unsupported_service_refuses() {
+        use aylis_core::keys::GlobalHotkeyService;
+        let mut s = super::NoGlobalHotkeys("atalho global sem suporte nesta plataforma");
+        assert!(s.register(Default::default(), aylis_core::Key::F(1), false, Box::new(|| {}), Box::new(|_| {})).is_err());
+    }
+}

@@ -1,0 +1,18 @@
+{
+  "descricao": "O custo das constantes dos ícones de pacote (aylis::icons::material::ADD...): 28.579 constantes nos 4 pacotes (material, material-rounded, material-sharp, fluent), no crate aylis-icons (sem dependências). Um app pequeno (um main.rs que usa 3 ícones) com e sem o crate, compilado numa pasta target vazia de cada vez, com CARGO_BUILD_JOBS=2; 'so_app' é a recompilação depois de mexer só no main.rs. Medido em 18/12/2026 na máquina do autor (Windows, com outras sessões compilando ao lado: os tempos variam ~10%); tempos em ms, tamanhos em bytes.",
+  "sem_constantes": {
+    "debug": { "limpo_ms": 438, "so_app_ms": 342, "exe_bytes": 146432 },
+    "release": { "limpo_ms": 401, "so_app_ms": 317, "exe_bytes": 132096 }
+  },
+  "com_constantes": {
+    "debug": { "limpo_ms": 4286, "so_app_ms": 322, "exe_bytes": 145408, "rlib_bytes": 7981366 },
+    "release": { "limpo_ms": 3445, "so_app_ms": 334, "exe_bytes": 132096, "rlib_bytes": 7729248 }
+  },
+  "variantes_do_tipo_da_constante": {
+    "descricao": "rustc sozinho no arquivo das constantes (sem o build.rs), a mesma máquina e a mesma hora",
+    "newtype_de_str_ms": 2335,
+    "iconref_com_cow_por_const_fn_ms": 3682,
+    "iconref_com_cow_literal_ms": 4961
+  },
+  "decisao": "Todas as constantes, num crate à parte: ~3,5 a 4 s uma vez por perfil e alvo (o crate não depende de nada, compila em paralelo e não recompila quando o núcleo muda), nada na recompilação do app e nada no executável (o que não é citado não entra). As constantes são do tipo PackIcon (só o texto), que vira IconRef onde a propriedade pede: com o IconRef (o Cow) direto, o dobro do tempo. As outras linguagens ganham no acesso tipado gerado só as constantes que o código do projeto cita (carregar 28,6 mil constantes a cada início do Python ou do TypeScript não compensa)."
+}

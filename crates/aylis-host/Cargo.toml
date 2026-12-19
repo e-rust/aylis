@@ -16,7 +16,15 @@ aylis-platform-winit = { path = "../aylis-platform-winit" }
 aylis-skia = { path = "../aylis-skia" }
 # O canal de desenvolvimento (`--dev`), o mesmo atendimento do app em Rust, e o servidor das APIs
 # (`ApiServer`) com os bancos: o código das rotas, em qualquer linguagem, responde pela ponte.
-aylis = { path = "../aylis", default-features = false, features = ["dev", "api", "api-openid", "api-https", "api-docs", "api-stats-page", "db-postgres", "db-mysql", "db-sqlserver", "db-sqlite"] }
+# E as features de cada classe que o backend pode usar (o host roda o app de qualquer projeto, e
+# o registro é o `aylis::register_all`): o teste `class_features` confere que nenhuma de
+# `aylis_build::CLASSES` que vale no desktop ficou de fora. A `trash` é do `AppLink.move_to_trash`;
+# a `time-zones`, do `time_zone` do projeto.
+aylis = { path = "../aylis", default-features = false, features = [
+    "dev", "data", "dbcontrols", "providers", "pdf", "media", "media-tags", "markdown", "vector", "docview", "hunspell",
+    "http", "websocket", "update", "mcp", "folder-watcher", "ocr", "trash", "time-zones",
+    "api", "api-openid", "api-https", "api-docs", "api-stats-page", "db-postgres", "db-mysql", "db-sqlserver", "db-sqlite",
+] }
 aylis-devlink = { path = "../aylis-devlink" }
 serde_json = { version = "1", features = ["preserve_order"] }
 # wss:// com rustls (Rust puro, sem OpenSSL) e as raízes de certificado do sistema.
@@ -29,12 +37,21 @@ rustls-pki-types = { version = "1", features = ["std"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
 
+# As classes que no Linux pediriam bibliotecas do sistema para compilar e para abrir o host (o
+# GTK e o appindicator da bandeja, o pcsclite do NFC, o D-Bus do Bluetooth, o WebKitGTK do
+# WebView): o host vai no pacote da IDE para Linux, que não pede nenhuma. No Windows e no macOS
+# vêm do próprio sistema. Somam-se às de cima.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+aylis = { path = "../aylis", default-features = false, features = ["tray", "nfc", "bluetooth", "webview"] }
+
 [dev-dependencies]
 tungstenite = { version = "0.26", features = ["rustls-tls-native-roots"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rcgen = "0.14"
 serde_json = "1"
 aylis-tools = { path = "../aylis-tools" }
+# As classes e as plataformas delas (o teste `class_features`).
+aylis-build = { path = "../aylis-build" }
 aylis = { path = "../aylis", default-features = false, features = ["remote", "skia", "text-shaping"] }
 # O servidor de verdade do teste do cliente gerado em cada linguagem.
 anexos = { path = "../../examples/Anexos/rust" }

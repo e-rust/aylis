@@ -16,6 +16,17 @@
 //! | rede | sim, por aviso | não | não | não | não |
 //! | "não perturbe" | sim (ao ler) | não | não | não | não |
 //! | tempo sem uso | sim | não | não | não | não |
+//! | aparelhos (`on_devices_change`) | sim, por aviso | sim, por aviso (o uevent) | sim, por aviso (IOKit e Core Audio) | não | não |
+//! | fim da sessão | sim (`session_end.rs`) | só o fim (logind) | sim (`NSWorkspaceWillPowerOffNotification`) | não | não |
+//! | estado da sessão (bloqueio, conexão) | sim (WTS) | sim, por aviso (logind) | sim, por aviso (`mac_system.rs`) | não | não |
+//!
+//! Os aparelhos no Windows: o `WM_DEVICECHANGE` que chega às janelas (o `DBT_DEVNODES_CHANGED`
+//! que todo programa recebe, e o `DBT_DEVICEARRIVAL`/`DBT_DEVICEREMOVECOMPLETE` de todas as
+//! classes de interface, pedidas no `RegisterDeviceNotificationW`: o áudio, a câmera, o USB). No
+//! Linux, o uevent do kernel (o soquete `NETLINK_KOBJECT_UEVENT`, o mesmo que o udev ouve, sem
+//! depender da `libudev`): a entrada e a saída das classes que o app sente ([`uevent_counts`]).
+//! As rajadas (uma placa de som avisa cada parte) se juntam num só `on_devices_change` no
+//! núcleo.
 
 use std::sync::Mutex;
 
@@ -64,6 +75,32 @@ pub(crate) fn start(ui: &mut Ui) {
         ui.system_event(SystemEvent::Network(n));
     }
     watch_network();
+    // Os aparelhos que entram e saem chegam por aviso (a janela pede no `win32::attach`; no
+    // Linux, o uevent do kernel).
+    #[cfg(windows)]
+    ui.set_devices_notified(true);
+    #[cfg(all(target_os = "linux", not(target_os = "android")))]
+    if watch_devices_linux() {
+        ui.set_devices_notified(true);
+    }
+    // macOS: a sessão, o desligamento, os monitores e os aparelhos (o IOKit e o Core Audio).
+    #[cfg(target_os = "macos")]
+    if crate::mac_system::watch(
+        ui.poster(),
+        || push(SystemEvent::Devices),
+        || {
+            crate::window_monitors::monitors_changed_by_system();
+            wake();
+        },
+    ) {
+        ui.set_devices_notified(true);
+    }
+    // O desligamento pelo logind: o `on_session_end` antes de a máquina desligar.
+    #[cfg(all(target_os = "linux", not(target_os = "android")))]
+    crate::linux_session::watch_shutdown(ui.poster());
+    // O bloqueio e a troca de usuário pelo logind: o `on_session_change` do `Screen`.
+    #[cfg(all(target_os = "linux", not(target_os = "android")))]
+    crate::linux_session::watch_session(ui.poster());
 }
 
 /// Entrega ao `Ui` o que chegou desde a última volta do laço.
@@ -122,6 +159,113 @@ pub(crate) fn power(wparam: usize) {
         PBT_APMRESUMESUSPEND | PBT_APMRESUMEAUTOMATIC => push(SystemEvent::Resume),
         _ => {}
     }
+}
+
+/// O `WM_DEVICECHANGE`: um aparelho entrou ou saiu ([`device_changed`] decide).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn device_change(wparam: usize) {
+    if device_changed(wparam) {
+        push(SystemEvent::Devices);
+    }
+}
+
+/// Os avisos do `WM_DEVICECHANGE` que contam: a árvore de aparelhos mudou
+/// (`DBT_DEVNODES_CHANGED`), um chegou (`DBT_DEVICEARRIVAL`) ou saiu de vez
+/// (`DBT_DEVICEREMOVECOMPLETE`). As perguntas (`DBT_QUERYREMOVE`) e o resto, não.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn device_changed(wparam: usize) -> bool {
+    const DBT_DEVNODES_CHANGED: usize = 0x0007;
+    const DBT_DEVICEARRIVAL: usize = 0x8000;
+    const DBT_DEVICEREMOVECOMPLETE: usize = 0x8004;
+    matches!(wparam, DBT_DEVNODES_CHANGED | DBT_DEVICEARRIVAL | DBT_DEVICEREMOVECOMPLETE)
+}
+
+/// As classes de aparelho cujo uevent conta: o som, a câmera, a entrada (teclado, mouse, controle),
+/// o USB, os discos, a rede e o Bluetooth.
+const UEVENT_SUBSYSTEMS: [&str; 8] = ["sound", "video4linux", "input", "hidraw", "usb", "block", "net", "bluetooth"];
+
+/// Um uevent do kernel (`add@/devices/...` e depois `CHAVE=valor`, separados por zero) que conta:
+/// um aparelho entrou (`add`) ou saiu (`remove`) numa das [`UEVENT_SUBSYSTEMS`]. O resto (o
+/// `change` da bateria a cada minuto, o `bind` dos drivers) não.
+#[cfg_attr(not(all(target_os = "linux", not(target_os = "android"))), allow(dead_code))]
+pub(crate) fn uevent_counts(message: &[u8]) -> bool {
+    let mut action = None;
+    let mut subsystem = None;
+    for field in message.split(|b| *b == 0) {
+        if let Some(v) = field.strip_prefix(b"ACTION=") {
+            action = Some(v);
+        } else if let Some(v) = field.strip_prefix(b"SUBSYSTEM=") {
+            subsystem = Some(v);
+        }
+    }
+    matches!(action, Some(b"add" | b"remove")) && subsystem.is_some_and(|s| UEVENT_SUBSYSTEMS.iter().any(|k| k.as_bytes() == s))
+}
+
+/// Ouve os uevents do kernel numa thread (o soquete `NETLINK_KOBJECT_UEVENT`, grupo 1: o que o
+/// kernel manda, que qualquer processo pode ouvir). Falso se o soquete não abriu (um contêiner
+/// sem netlink): o app fica sem o aviso, como antes.
+#[cfg(all(target_os = "linux", not(target_os = "android")))]
+fn watch_devices_linux() -> bool {
+    // SAFETY: o soquete é criado e ligado com a estrutura zerada e preenchida aqui; em caso de
+    // erro, fechado.
+    let fd = unsafe {
+        let fd = libc::socket(libc::AF_NETLINK, libc::SOCK_DGRAM | libc::SOCK_CLOEXEC, libc::NETLINK_KOBJECT_UEVENT);
+        if fd < 0 {
+            return false;
+        }
+        let mut addr: libc::sockaddr_nl = std::mem::zeroed();
+        addr.nl_family = libc::AF_NETLINK as libc::sa_family_t;
+        addr.nl_groups = 1;
+        if libc::bind(fd, (&raw const addr).cast(), std::mem::size_of::<libc::sockaddr_nl>() as libc::socklen_t) < 0 {
+            libc::close(fd);
+            return false;
+        }
+        fd
+    };
+    let spawned = std::thread::Builder::new().name("aylis-devices".into()).spawn(move || {
+        let mut buffer = vec![0u8; 16 * 1024];
+        loop {
+            // SAFETY: lê no vetor vivo, até o tamanho dele.
+            let n = unsafe { libc::recv(fd, buffer.as_mut_ptr().cast(), buffer.len(), 0) };
+            if n < 0 {
+                match std::io::Error::last_os_error().raw_os_error() {
+                    Some(libc::EINTR) => continue,
+                    // A fila encheu (uma rajada grande): alguma coisa mudou.
+                    Some(libc::ENOBUFS) => {
+                        push(SystemEvent::Devices);
+                        continue;
+                    }
+                    _ => break,
+                }
+            }
+            if uevent_counts(&buffer[..n as usize]) {
+                push(SystemEvent::Devices);
+            }
+        }
+    });
+    if spawned.is_err() {
+        // SAFETY: o soquete aberto acima, que nenhuma thread usa.
+        unsafe { libc::close(fd) };
+        return false;
+    }
+    true
+}
+
+/// Pede à janela `hwnd` os avisos de chegada e saída de todas as classes de interface (o áudio,
+/// a câmera, o USB): sem o pedido, só o `DBT_DEVNODES_CHANGED` chega. O pedido sai com a janela.
+#[cfg(windows)]
+pub(crate) fn watch_devices(hwnd: isize) {
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DBT_DEVTYP_DEVICEINTERFACE, DEV_BROADCAST_DEVICEINTERFACE_W, DEVICE_NOTIFY_ALL_INTERFACE_CLASSES, DEVICE_NOTIFY_WINDOW_HANDLE, RegisterDeviceNotificationW,
+    };
+    let filter = DEV_BROADCAST_DEVICEINTERFACE_W {
+        dbcc_size: std::mem::size_of::<DEV_BROADCAST_DEVICEINTERFACE_W>() as u32,
+        dbcc_devicetype: DBT_DEVTYP_DEVICEINTERFACE.0,
+        ..Default::default()
+    };
+    // SAFETY: a janela é do app; o filtro vive até o fim da chamada (o sistema copia).
+    let _ = unsafe { RegisterDeviceNotificationW(HANDLE(hwnd as *mut _), (&filter as *const DEV_BROADCAST_DEVICEINTERFACE_W).cast(), DEVICE_NOTIFY_WINDOW_HANDLE | DEVICE_NOTIFY_ALL_INTERFACE_CLASSES) };
 }
 
 // ---------------------------------------------------------------------------
@@ -309,10 +453,22 @@ mod tests {
     #[test]
     fn windows_reports_the_system_state() {
         assert!(appearance().is_some(), "o tema dos apps");
+        assert_eq!(Some(crate::system_appearance()), appearance(), "a pública lê o mesmo");
         assert!(reduced_motion().is_some(), "as animações do Windows");
         assert!(do_not_disturb().is_some(), "o estado das notificações");
         assert!(idle_seconds().is_some_and(|s| s >= 0.0), "o tempo sem uso");
         assert!(network().is_some(), "a rede");
+    }
+
+    /// Os avisos de aparelho que contam viram o evento do núcleo (a rajada se junta lá); as
+    /// perguntas do sistema, não.
+    #[test]
+    fn the_device_messages_become_one_kind_of_event() {
+        assert!(device_changed(0x0007), "DBT_DEVNODES_CHANGED");
+        assert!(device_changed(0x8000), "DBT_DEVICEARRIVAL");
+        assert!(device_changed(0x8004), "DBT_DEVICEREMOVECOMPLETE");
+        assert!(!device_changed(0x8001), "DBT_DEVICEQUERYREMOVE");
+        assert!(!device_changed(0x0018), "DBT_CONFIGCHANGED");
     }
 
     /// Dormir e voltar viram os eventos do núcleo.
@@ -324,5 +480,46 @@ mod tests {
         power(0x000A);
         assert_eq!(*QUEUE.lock().unwrap(), [SystemEvent::Suspend, SystemEvent::Resume]);
         QUEUE.lock().unwrap().clear();
+    }
+}
+
+/// O uevent vale no Windows e no Linux (a regra não depende do sistema).
+#[cfg(test)]
+mod uevent_tests {
+    use super::uevent_counts;
+
+    #[test]
+    fn the_device_uevents_that_count() {
+        // Como o kernel manda: `ação@caminho` e os campos, separados por zero.
+        let uevent = |action: &str, subsystem: &str| format!("{action}@/devices/x\0ACTION={action}\0DEVPATH=/devices/x\0SUBSYSTEM={subsystem}\0SEQNUM=1\0").into_bytes();
+        assert!(uevent_counts(&uevent("add", "sound")), "placa de som entrou");
+        assert!(uevent_counts(&uevent("remove", "video4linux")), "câmera saiu");
+        assert!(uevent_counts(&uevent("add", "usb")), "USB");
+        assert!(!uevent_counts(&uevent("change", "power_supply")), "a bateria a cada minuto");
+        assert!(!uevent_counts(&uevent("bind", "usb")), "o driver ligado");
+        assert!(!uevent_counts(&uevent("add", "power_supply")), "classe que não conta");
+        assert!(!uevent_counts(b"libudev\0garbage"), "mensagem de outro formato");
+    }
+}
+
+/// O uevent de verdade: o `udevadm trigger` (com sudo sem senha, a VM) faz o kernel reenviar o
+/// `add` dos aparelhos de som, e o aviso chega.
+#[cfg(all(test, target_os = "linux"))]
+mod linux_device_tests {
+    #[test]
+    #[ignore = "precisa de netlink e de sudo sem senha (as VMs de Linux)"]
+    fn a_device_that_comes_in_reaches_the_app() {
+        assert!(super::watch_devices_linux(), "o soquete do uevent abriu");
+        super::QUEUE.lock().unwrap().clear();
+        let status = std::process::Command::new("sudo").args(["-n", "udevadm", "trigger", "--subsystem-match=sound", "--action=add"]).status().expect("o udevadm");
+        assert!(status.success(), "o udevadm trigger");
+        let start = std::time::Instant::now();
+        while start.elapsed() < std::time::Duration::from_secs(5) {
+            if super::QUEUE.lock().unwrap().contains(&aylis_core::SystemEvent::Devices) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        panic!("o aviso do aparelho não chegou em 5 s");
     }
 }

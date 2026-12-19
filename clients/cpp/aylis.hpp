@@ -2040,6 +2040,14 @@ public:
         return out;
     }
     ApiFile file(const std::string& name) const { return files(name).at(0); }
+    /// Os campos de um objeto, para o tipo gerado dele (vazio: não veio).
+    ApiValues fields(const std::string& name) const { return ApiValues(*ctx_, values[name]); }
+    /// Os campos de cada objeto de uma lista (vazia: não veio).
+    std::vector<ApiValues> fields_list(const std::string& name) const {
+        std::vector<ApiValues> out;
+        for (const Json& item : values[name].items()) out.emplace_back(*ctx_, item);
+        return out;
+    }
 
     template <class T>
     std::optional<T> optional(const std::string& name, T (ApiValues::*read)(const std::string&) const) const {

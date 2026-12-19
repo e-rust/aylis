@@ -121,3 +121,32 @@ fn the_service_files_for_linux_and_macos() {
     assert!(plist.contains("<string>coletor</string>") && plist.contains("<key>RunAtLoad</key>\n    <false/>"), "{plist}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// O que a paleta da IDE oferece em cada tipo: o console e o serviço sem nada de tela (e com a
+/// API e o banco); o app e a biblioteca sem a API e o banco, que o frontend não tem.
+#[test]
+fn each_kind_offers_its_own_classes() {
+    use aylis_project::ProjectKind::{App, Console, Library, Service};
+    for kind in [Console, Service] {
+        for class in ["ApiServer", "ApiRoute", "ApiOpenId", "Database", "PostgresDriver", "Timer", "ClientDataSet", "HttpClient"] {
+            assert!(kind.offers_class(class), "{class} no {kind:?}");
+        }
+        for class in ["Button", "Form", "DataGrid", "Report", "TrayIcon", "WebView", "Markdown", "Button.icon"] {
+            assert!(!kind.offers_class(class), "{class} no {kind:?}");
+        }
+        assert!(kind.serves_api());
+    }
+    for kind in [App, Library] {
+        for class in ["Button", "DataGrid", "Timer", "HttpClient", "McpServer"] {
+            assert!(kind.offers_class(class), "{class} no {kind:?}");
+        }
+        for class in ["ApiServer", "ApiTable", "ApiOpenId", "Database", "SqliteDriver"] {
+            assert!(!kind.offers_class(class), "{class} no {kind:?}");
+        }
+        assert!(!kind.serves_api());
+    }
+    // A classe de um pacote (que o Aylis não conhece) cabe em todos.
+    assert!(Console.offers_class("pkg:Meu") && App.offers_class("pkg:Meu"));
+    assert!(aylis_project::is_server_class("ApiServer") && aylis_project::is_server_class("SqliteDriver"));
+    assert!(!aylis_project::is_server_class("DataGrid") && !aylis_project::is_server_class("Timer"));
+}

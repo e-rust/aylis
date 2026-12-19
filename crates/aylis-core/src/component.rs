@@ -600,6 +600,12 @@ pub trait Component: Any {
         self.inner_mut().and_then(|i| i.popup_mut())
     }
 
+    /// A rolagem feita pelo próprio componente (veja [`OwnScroll`]). O padrão: o do componente
+    /// de dentro.
+    fn own_scroll(&self) -> Option<&dyn OwnScroll> {
+        self.inner().and_then(|i| i.own_scroll())
+    }
+
     /// Os itens de acessibilidade do próprio componente (veja [`AccessibleItems`]). O padrão: o do
     /// componente de dentro.
     fn accessible_items(&self) -> Option<&dyn AccessibleItems> {
@@ -720,6 +726,20 @@ pub trait Popup {
 /// O layout feito pelo próprio componente: onde ficam os filhos (`arrange`), a linha de base
 /// do texto, o espaço entre os filhos alinhados e o tamanho pelo conteúdo. O componente que
 /// usa devolve `Some(self)` em [`Component::layout_hooks`]; o padrão repassa ao de dentro.
+/// O contêiner que rola por conta própria (a `VirtualList`, que reaproveita as linhas e guarda o
+/// deslocamento dela), e não pelo `scroll_offset` do `ControlBase`: o "trazer à vista"
+/// ([`Ui::reveal`](crate::Ui::reveal), o foco que anda pelo Tab) pergunta a ele quanto está rolado
+/// e manda a rolagem pela mensagem [`RevealScroll`](crate::RevealScroll), que ele trata
+/// rolando como a roda (a barra acompanha). Antes, o núcleo mexia no deslocamento do
+/// `ControlBase`, e a lista saía deslocada sem a barra saber.
+pub trait OwnScroll {
+    /// Quanto está rolado (x, y), em pontos.
+    fn scroll_position(&self) -> crate::PointF;
+
+    /// O máximo de cada eixo (x, y), em pontos.
+    fn scroll_max(&self, ui: &crate::Ui) -> crate::PointF;
+}
+
 pub trait LayoutHooks {
     /// Organiza os filhos com `align = None` (grade, fluxo...): recebe a área livre (já
     /// sem o padding e sem o que os filhos encaixados ocuparam) e o tamanho pedido e as
@@ -823,6 +843,17 @@ pub trait Timed {
     fn timer(&mut self, ctx: &mut EventCtx<'_>) {
         ctx.fire("on_timer", EventArgs::None);
     }
+
+    /// Quer o aviso de quando o sistema muda (os monitores, os "Efeitos de transparência", a
+    /// sessão): o [`system_changed`](Self::system_changed) chega quando a plataforma informa,
+    /// sem timer (o `Screen`).
+    fn watches_system(&self) -> bool {
+        false
+    }
+
+    /// O sistema mudou desde o último aviso a este componente (ou desde que ele passou a ouvir):
+    /// veja [`watches_system`](Self::watches_system).
+    fn system_changed(&mut self, _ctx: &mut EventCtx<'_>, _changes: crate::SystemChanges) {}
 }
 
 /// O arrasto e a soltura feitos pelo próprio componente, em vez dos eventos: o que vai num
@@ -1212,6 +1243,13 @@ pub(crate) struct Follow {
     /// Escondido pelo próprio seguimento (o alvo saiu da parte visível): só esse volta a
     /// aparecer sozinho; o que o dono fechou continua fechado.
     pub(crate) hidden: bool,
+    /// A borda que fica presa (direita, de baixo): o aberto acima do alvo cresce para cima, com
+    /// a borda de baixo no lugar; o aberto à esquerda cresce para a esquerda.
+    pub(crate) edges: (bool, bool),
+    /// A posição pedida (`left`, `top`) no último layout e a distância da borda presa até a
+    /// origem do alvo: o tamanho que muda mantém a distância; a posição pedida que muda (o
+    /// `on_open`) a refaz.
+    pub(crate) placed: Option<(PointF, PointF)>,
 }
 
 /// Dados comuns de todo controle visual.
@@ -1382,6 +1420,9 @@ pub struct ControlBase {
     /// A rolagem com que o último layout pôs os filhos: a posição de um filho no conteúdo é a
     /// dele mais esta, mesmo antes do próximo layout.
     pub(crate) laid_out_scroll: PointF,
+    /// Já passou por um layout: na primeira vez o `resized` é chamado mesmo sem mudar de tamanho
+    /// (quem lê a região ou o tema ali, como o `NumberBox`, lê também o controle de tamanho fixo).
+    pub(crate) laid_out_once: bool,
     /// Faixas da tela cobertas pelo sistema (só no form; ver [`Ui::set_safe_area`](crate::Ui::set_safe_area)).
     pub(crate) safe_area: Bounds,
     /// Tamanho ocupado pelos filhos, calculado no layout (sem a rolagem).
@@ -1590,6 +1631,7 @@ impl ControlBase {
             font: FontOverride::default(),
             scroll_offset: PointF::ZERO,
             laid_out_scroll: PointF::ZERO,
+            laid_out_once: false,
             content_size: SizeF::ZERO,
             safe_area: Bounds::default(),
         }

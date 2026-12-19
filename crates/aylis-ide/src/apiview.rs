@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use aylis_api::model::{self, ApiPage, Module, Problem, Provider, Route, ServerInfo, Site};
 use aylis_api::{API_PARAM_RECORD, API_REPLY_RECORD, ApiAccess, ApiBusy, ApiCacheBy, ApiDocs, ApiFilesSource, ApiMethod, ApiParam, ApiRateBy, ApiRepeat, ApiRouteKind, ParamPlace};
-use aylis_controls::{Button, CheckBox, ComboBox, Edit, Label, Layout, Memo, ScrollBox};
+use aylis_controls::{Button, CheckBox, ComboBox, Edit, Label, Layout, Memo, MenuItem, PopupMenu, ScrollBox};
 use aylis_core::{Align, ComponentId, ModalResult, PropEnum, Ui};
 use serde_json::{Value, json};
 
@@ -75,7 +75,7 @@ impl Routes {
                 out.server = model::server_in(layout);
             }
         }
-        out.problems = model::check(&out.modules);
+        out.problems = model::check(&model::with_server(out.server.as_ref(), out.modules.clone()));
         out.problems.extend(model::check_providers(&out.providers));
         out.problems.extend(model::check_sites(&out.sites));
         out.problems.extend(model::check_tasks(&out.tasks));
@@ -174,7 +174,7 @@ pub fn save_route(state: &Shared, place: &Place, route: &Route) -> Result<Place,
         let list = |items: Value| if items.as_array().is_some_and(Vec::is_empty) { Value::from("") } else { items };
         let values = [
             ("kind", json!(route.kind.name())),
-            ("method", json!(route.method.name())),
+            ("methods", json!(if route.kind.is_live() { vec!["get".to_string()] } else { route.methods.names() })),
             ("path", json!(route.path)),
             ("access", json!(route.access.name())),
             ("permission", json!(route.permission)),
@@ -184,6 +184,7 @@ pub fn save_route(state: &Shared, place: &Place, route: &Route) -> Result<Place,
             ("replies", list(short_json(&json!(route.replies)))),
             ("deprecated", json!(route.deprecated)),
             ("params", list(short_json(&json!(route.params)))),
+            ("rules", list(short_json(&json!(route.rules)))),
             ("stream_body", json!(route.stream_body)),
             ("max_body", json!(route.max_body)),
             ("max_concurrent", json!(route.max_concurrent)),
@@ -348,6 +349,37 @@ struct View {
 
 type Redraw = Rc<dyn Fn(&mut Ui)>;
 type Reload = Rc<dyn Fn(&mut Ui, Option<Place>)>;
+/// Abre o fonte de um DataModule (`form`) na função `handler` e sai da tela das rotas.
+type GoTo = Rc<dyn Fn(&mut Ui, &str, &str)>;
+
+/// O "→" ao lado do handler, como no inspetor de objetos: grava o cadastro (com OK) e abre o
+/// fonte na função dele. O botão vai antes da caixa do handler, que ocupa o resto da linha.
+fn handler_button(ui: &mut Ui, line: ComponentId) -> ComponentId {
+    let b = ui.add(Button::new("→"), line);
+    ui.control_mut(b).unwrap().set_align(Align::Right).set_width(32.0).set_margins([4.0, 0.0, 0.0, 0.0]).set_padding(0.0).set_style("flat");
+    let _ = ui.set_prop(b, "hint", "Gravar e abrir o fonte nesta função");
+    b
+}
+
+/// Liga o "→" de um cadastro: marca a ida ao fonte e fecha com OK. A marca volta a falso se o
+/// OK for recusado (o erro aparece no rodapé e o diálogo fica aberto).
+fn go_on_ok(ui: &mut Ui, button: ComponentId, form: ComponentId) -> Rc<std::cell::Cell<bool>> {
+    let go = Rc::new(std::cell::Cell::new(false));
+    let flag = go.clone();
+    ui.on_click(button, move |ui, _| {
+        flag.set(true);
+        ui.set_modal_result(form, ModalResult::Ok);
+    });
+    go
+}
+
+/// O conferir de um cadastro com o "→": um erro desfaz a ida ao fonte.
+fn checked_go(go: &Rc<std::cell::Cell<bool>>, result: Result<(), String>) -> Result<(), String> {
+    if result.is_err() {
+        go.set(false);
+    }
+    result
+}
 
 /// Um diálogo só com o Fechar (sem OK e Cancelar).
 pub(crate) fn only_close(ui: &mut Ui, d: &Dialog) {
@@ -361,6 +393,19 @@ pub(crate) fn only_close(ui: &mut Ui, d: &Dialog) {
     let _ = ui.set_prop(close, "modal_result", "cancel");
 }
 
+/// Projeto → Rotas da API…: no projeto de API, a aba fixa; nos outros (um console ainda sem o
+/// `ApiServer`), a janela.
+pub fn open_screen(ui: &mut Ui, state: &Shared, ids: &Ids) {
+    if is_api_project(state) {
+        state.borrow_mut().routes_view = true;
+        show_tab(ui, state, ids);
+        refresh(ui, state, ids);
+    } else {
+        open(ui, state, ids);
+    }
+}
+
+/// A tela das rotas numa janela.
 pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
     if state.borrow().project.is_none() {
         state.borrow_mut().status = "Abra um projeto primeiro".into();
@@ -368,15 +413,108 @@ pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
     }
     let d = new_dialog(ui, "Rotas da API", 1070.0, 680.0);
     only_close(ui, &d);
+    let form = d.form;
+    let screen = mount(ui, state, ids, &d, Rc::new(move |ui: &mut Ui| ui.set_modal_result(form, ModalResult::Cancel)));
+    crate::dialogs::close_on_escape(ui, form);
+    let _ = ui.show_modal(form, move |ui, _| {
+        // A ação de editar aponta para a lista, e a lista para ela: quebra o ciclo.
+        screen.edit_action.borrow_mut().take();
+        ui.free(form);
+    });
+}
+
+/// O que fica da tela montada: para reler as rotas e para soltar o ciclo da ação de editar.
+struct Screen {
+    view: Rc<RefCell<View>>,
+    reload: Reload,
+    edit_action: Rc<RefCell<Option<Redraw>>>,
+}
+
+thread_local! {
+    /// A tela da aba fixa (o lugar dela e o que ela deixou), montada na primeira vez que aparece.
+    static TAB: RefCell<Option<(ComponentId, std::path::PathBuf, Screen)>> = const { RefCell::new(None) };
+    /// O projeto aberto tem um `ApiServer` gravado (pela pasta dele): a leitura dos forms só se
+    /// repete quando o projeto muda ou a tela das rotas relê.
+    static SERVER_ON_DISK: RefCell<Option<(std::path::PathBuf, bool)>> = const { RefCell::new(None) };
+}
+
+/// O projeto aberto é uma API: um console ou um serviço com um `ApiServer` (gravado ou num
+/// DataModule aberto). Ele ganha a aba fixa "Rotas da API"; os outros não veem nada da API.
+pub fn is_api_project(state: &Shared) -> bool {
+    let st = state.borrow();
+    let Some(project) = st.project.as_ref().filter(|p| p.kind.serves_api()) else { return false };
+    let open = (0..st.tab_count()).filter_map(|i| st.tab(i)).any(|d| d.ui.components().any(|c| d.ui.class_name(c) == Some("ApiServer")));
+    if open {
+        return true;
+    }
+    let dir = project.dir().to_path_buf();
+    if let Some(known) = SERVER_ON_DISK.with(|s| s.borrow().as_ref().filter(|(d, _)| *d == dir).map(|(_, v)| *v)) {
+        return known;
+    }
+    let found = aylis_tools::apiroutes::server(project).is_some();
+    SERVER_ON_DISK.with(|s| *s.borrow_mut() = Some((dir, found)));
+    found
+}
+
+/// Mostra a aba fixa: monta a tela na primeira vez (ou num projeto novo) e relê as rotas, que
+/// podem ter mudado no designer, no desfazer ou pelo MCP.
+pub fn show_tab(ui: &mut Ui, state: &Shared, ids: &Ids) {
+    let Some(dir) = state.borrow().project.as_ref().map(|p| p.dir().to_path_buf()) else { return };
+    let host = ids.routes_host;
+    let current = TAB.with(|t| t.borrow().as_ref().filter(|(h, d, _)| *h == host && *d == dir && !ui.children(host).is_empty()).map(|(_, _, s)| (s.reload.clone(), s.view.borrow().selected.clone())));
+    if let Some((reload, selected)) = current {
+        reload(ui, selected);
+        return;
+    }
+    if let Some((_, _, old)) = TAB.with(|t| t.borrow_mut().take()) {
+        old.edit_action.borrow_mut().take();
+    }
+    clear(ui, host);
+    let page = ui.add(Layout::default(), host);
+    ui.control_mut(page).unwrap().set_align(Align::Client);
+    let mut screen = None;
+    crate::dialogs::embed(page, || {
+        let d = new_dialog(ui, "Rotas da API", 1070.0, 680.0);
+        // "Código" leva ao editor: o centro sai da aba das rotas.
+        let leave: Redraw = {
+            let state = state.clone();
+            Rc::new(move |_: &mut Ui| state.borrow_mut().routes_view = false)
+        };
+        screen = Some(mount(ui, state, ids, &d, leave));
+    });
+    if let Some(screen) = screen {
+        TAB.with(|t| *t.borrow_mut() = Some((host, dir, screen)));
+    }
+}
+
+/// Monta a tela das rotas no diálogo `d` (a janela ou a aba fixa). `leave` sai dela (o
+/// "Código", que abre o editor).
+fn mount(ui: &mut Ui, state: &Shared, ids: &Ids, d: &Dialog, leave: Redraw) -> Screen {
     let head = label(ui, d.body, "", Align::Top, 24.0);
     muted(ui, head);
+    // Duas linhas (criar e a configuração da API; mudar o escolhido e o filtro), para caber também
+    // na aba fixa, mais estreita que a janela.
     let tools = bar(ui, d.body, Align::Top, 34.0);
     ui.control_mut(tools).unwrap().set_margins([0.0, 4.0, 0.0, 0.0]);
-    let new_route = tool(ui, tools, "+ Rota", 80.0, "");
-    let new_module = tool(ui, tools, "+ Módulo", 96.0, "");
-    let new_table = tool(ui, tools, "+ Tabela", 90.0, "");
-    let new_task = tool(ui, tools, "+ Tarefa", 90.0, "");
-    let new_site = tool(ui, tools, "+ Site", 76.0, "");
+    // Um botão só para criar, com o que cria no menu dele (pedido do autor em 18/12).
+    let new = tool(ui, tools, "+ Novo ▾", 104.0, "");
+    let _ = ui.set_prop(new, "hint", "Criar uma rota, um módulo, uma tabela, uma tarefa ou um site");
+    let menu = ui.add(PopupMenu::default(), d.body);
+    let item = |ui: &mut Ui, text: &str, hint: &str| {
+        let i = ui.add(MenuItem::new(text), menu);
+        let _ = ui.set_prop(i, "hint", hint);
+        i
+    };
+    let new_route = item(ui, "Rota", "Uma rota no módulo escolhido");
+    let new_module = item(ui, "Módulo", "Agrupa as rotas de um assunto, com o mesmo começo de caminho");
+    let new_table = item(ui, "Tabela", "Uma tabela do banco na API, sem código");
+    let new_task = item(ui, "Tarefa", "Uma tarefa agendada");
+    let new_site = item(ui, "Site", "Os arquivos que a API entrega (o frontend)");
+    ui.on_click(new, move |ui, sender| {
+        if let Some(r) = ui.absolute_rect(sender) {
+            PopupMenu::popup_beside(ui, menu, r, sender);
+        }
+    });
     let import_it = tool(ui, tools, "Importar OpenAPI…", 150.0, "flat");
     let docs = tool(ui, tools, "Documentação…", 130.0, "flat");
     let stats = tool(ui, tools, "Estatísticas…", 110.0, "flat");
@@ -400,7 +538,6 @@ pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
 
     let view = Rc::new(RefCell::new(View::default()));
     let error = d.error;
-    let form = d.form;
     let fail = move |ui: &mut Ui, e: &str| {
         let text = if e.is_empty() { String::new() } else { format!("⚠ {}", ui.tr(e)) };
         let _ = ui.set_prop(error, "text", text);
@@ -453,6 +590,7 @@ pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
     let reload: Reload = {
         let (view, state, ids, draw) = (view.clone(), state.clone(), *ids, draw.clone());
         Rc::new(move |ui: &mut Ui, place: Option<Place>| {
+            SERVER_ON_DISK.with(|s| s.borrow_mut().take());
             {
                 let mut v = view.borrow_mut();
                 v.routes = Routes::load(&state);
@@ -464,12 +602,22 @@ pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
     };
     view.borrow_mut().routes = Routes::load(state);
     draw(ui);
+    // O "Código" e o "→" dos cadastros: grava o form, gera o esqueleto que faltar e abre na função.
+    let go_to: GoTo = {
+        let (state, ids) = (state.clone(), *ids);
+        Rc::new(move |ui: &mut Ui, data_module: &str, handler: &str| {
+            crate::actions::open_project_form(&state, data_module);
+            crate::actions::open_code(ui, &state, Some(handler));
+            leave(ui);
+            refresh(ui, &state, &ids);
+        })
+    };
     {
         let draw = draw.clone();
         ui.on(filter, "on_change", move |ui, _, _| draw(ui));
     }
     {
-        let (view, state, reload) = (view.clone(), state.clone(), reload.clone());
+        let (view, state, reload, go_to) = (view.clone(), state.clone(), reload.clone(), go_to.clone());
         ui.on_click(new_route, move |ui, _| {
             fail(ui, "");
             let (routes, place) = {
@@ -478,7 +626,7 @@ pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
                 (v.routes.clone(), v.selected.clone().filter(|p| v.routes.module(p).is_some()).or_else(|| v.routes.modules.first().map(Place::of)))
             };
             match place {
-                Some(place) => route_dialog(ui, &state, routes, &Place { route: None, ..place }, reload.clone()),
+                Some(place) => route_dialog(ui, &state, routes, &Place { route: None, ..place }, reload.clone(), go_to.clone()),
                 None => fail(ui, "crie um módulo antes: ele agrupa as rotas e dá o começo do caminho"),
             }
         });
@@ -491,7 +639,7 @@ pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
         });
     }
     {
-        let (view, state, reload) = (view.clone(), state.clone(), reload.clone());
+        let (view, state, reload, go_to) = (view.clone(), state.clone(), reload.clone(), go_to.clone());
         ui.on_click(new_table, move |ui, _| {
             fail(ui, "");
             let (routes, place) = {
@@ -499,18 +647,18 @@ pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
                 (v.routes.clone(), v.selected.clone().filter(|p| v.routes.module(p).is_some()).or_else(|| v.routes.modules.first().map(Place::of)))
             };
             match place {
-                Some(place) => more::table_dialog(ui, &state, &routes, &Place { route: None, ..place }, reload.clone()),
+                Some(place) => more::table_dialog(ui, &state, &routes, &Place { route: None, ..place }, reload.clone(), go_to.clone()),
                 None => fail(ui, "crie um módulo antes: ele agrupa as rotas e dá o começo do caminho"),
             }
         });
     }
     {
-        let (view, state, reload) = (view.clone(), state.clone(), reload.clone());
+        let (view, state, reload, go_to) = (view.clone(), state.clone(), reload.clone(), go_to.clone());
         ui.on_click(new_task, move |ui, _| {
             fail(ui, "");
             let server = view.borrow().routes.server.clone();
             match server {
-                Some(server) => more::task_dialog(ui, &state, model::Task { form: server.form, enabled: true, ..Default::default() }, reload.clone()),
+                Some(server) => more::task_dialog(ui, &state, model::Task { form: server.form, enabled: true, ..Default::default() }, reload.clone(), go_to.clone()),
                 None => fail(ui, "o projeto não tem um ApiServer: ponha um no DataModule principal"),
             }
         });
@@ -545,7 +693,7 @@ pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
         });
     }
     {
-        let (view, state, reload) = (view.clone(), state.clone(), reload.clone());
+        let (view, state, reload, go_to) = (view.clone(), state.clone(), reload.clone(), go_to.clone());
         let action: Redraw = Rc::new(move |ui: &mut Ui| {
             fail(ui, "");
             let (routes, place) = {
@@ -553,15 +701,15 @@ pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
                 (v.routes.clone(), v.selected.clone())
             };
             match place {
-                Some(p) if routes.table(&p).is_some() => more::table_dialog(ui, &state, &routes, &p, reload.clone()),
-                Some(p) if p.route.is_some() => route_dialog(ui, &state, routes, &p, reload.clone()),
+                Some(p) if routes.table(&p).is_some() => more::table_dialog(ui, &state, &routes, &p, reload.clone(), go_to.clone()),
+                Some(p) if p.route.is_some() => route_dialog(ui, &state, routes, &p, reload.clone(), go_to.clone()),
                 Some(p) if routes.site(&p).is_some() => {
                     let site = routes.site(&p).cloned().unwrap_or_default();
                     site_dialog(ui, &state, &routes, site, reload.clone());
                 }
                 Some(p) if routes.task(&p).is_some() => {
                     let task = routes.task(&p).cloned().unwrap_or_default();
-                    more::task_dialog(ui, &state, task, reload.clone());
+                    more::task_dialog(ui, &state, task, reload.clone(), go_to.clone());
                 }
                 Some(p) => module_dialog(ui, &state, routes.module(&p).cloned(), reload.clone()),
                 None => fail(ui, "escolha uma rota ou um módulo"),
@@ -596,7 +744,7 @@ pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
         });
     }
     {
-        let (view, state, ids) = (view.clone(), state.clone(), *ids);
+        let (view, go_to) = (view.clone(), go_to.clone());
         ui.on_click(code, move |ui, _| {
             fail(ui, "");
             let found = {
@@ -608,13 +756,7 @@ pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
             };
             match found {
                 Some((_, handler)) if handler.trim().is_empty() => fail(ui, "sem handler: diga a função no cadastro"),
-                Some((data_module, handler)) => {
-                    crate::actions::open_project_form(&state, &data_module);
-                    // Grava o form, gera o esqueleto que faltar e abre na função.
-                    crate::actions::open_code(ui, &state, Some(&handler));
-                    ui.set_modal_result(form, ModalResult::Cancel);
-                    refresh(ui, &state, &ids);
-                }
+                Some((data_module, handler)) => go_to(ui, &data_module, &handler),
                 None => fail(ui, "escolha uma rota"),
             }
         });
@@ -694,12 +836,7 @@ pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
         });
     }
     crate::lang::translate(ui);
-    crate::dialogs::close_on_escape(ui, form);
-    let _ = ui.show_modal(form, move |ui, _| {
-        // A ação de editar aponta para a lista, e a lista para ela: quebra o ciclo.
-        edit_action.borrow_mut().take();
-        ui.free(form);
-    });
+    Screen { view, reload, edit_action }
 }
 
 /// Onde a API atende e quantas rotas ela tem.
@@ -749,17 +886,18 @@ fn draw_list(ui: &mut Ui, list: ComponentId, view: &View, filter: &str) -> Vec<(
     let mut rows = Vec::new();
     let routes = &view.routes;
     if routes.modules.is_empty() && routes.sites.is_empty() && routes.tasks.is_empty() {
-        let l = label(ui, list, "Nenhuma rota ainda. Comece por um módulo (+ Módulo): ele agrupa as rotas de um assunto, com o mesmo começo de caminho.", Align::Top, 48.0);
+        let l = label(ui, list, "Nenhuma rota ainda. Comece por um módulo (+ Novo → Módulo): ele agrupa as rotas de um assunto, com o mesmo começo de caminho.", Align::Top, 48.0);
         let _ = ui.set_prop(l, "wrap", true);
         muted(ui, l);
         return rows;
     }
     for m in &routes.modules {
         let matches = |r: &&Route| {
-            let text = format!("{} {} {} {} {}", m.label(), r.kind.label(r.method), m.full_path(routes.base(), r), r.handler, r.summary).to_lowercase();
+            let text = format!("{} {} {} {} {}", m.label(), r.verbs(), m.full_path(routes.base(), r), r.handler, r.summary).to_lowercase();
             filter.split_whitespace().all(|w| text.contains(w))
         };
-        let shown: Vec<&Route> = m.routes.iter().filter(|r| r.table.is_none()).filter(matches).collect();
+        // Uma linha por componente: a rota com vários métodos aparece uma vez, com todos eles.
+        let shown: Vec<&Route> = m.routes.iter().filter(|r| r.table.is_none() && r.is_first_method()).filter(matches).collect();
         let tables: Vec<_> = model::tables_of(&m.routes).into_iter().filter(|t| m.routes.iter().filter(|r| r.table.as_ref().is_some_and(|o| std::sync::Arc::ptr_eq(&o.table, t))).any(|r| matches(&r))).collect();
         if shown.is_empty() && tables.is_empty() && !filter.is_empty() {
             continue;
@@ -783,7 +921,8 @@ fn draw_list(ui: &mut Ui, list: ComponentId, view: &View, filter: &str) -> Vec<(
             let handler = if r.handler.is_empty() { ui.tr("sem handler") } else { r.handler.clone() };
             let h = label(ui, line, &format!("{}{handler}", if problem { "⚠ " } else { "" }), Align::Right, 210.0);
             let a = label(ui, line, &access(ui, r), Align::Right, 210.0);
-            let method = label(ui, line, r.kind.label(r.method), Align::Left, 74.0);
+            let verbs = r.verbs();
+            let method = label(ui, line, &verbs, Align::Left, if verbs.len() > 6 { 120.0 } else { 74.0 });
             ui.control_mut(method).unwrap().set_margins([18.0, 0.0, 0.0, 0.0]);
             let _ = ui.set_prop(method, "bold", true);
             muted(ui, a);
@@ -911,6 +1050,14 @@ fn access(ui: &Ui, route: &Route) -> String {
 /// Os métodos, na ordem do [`ApiMethod`], e depois os tipos que ficam abertos (sempre GET).
 const METHODS: [&str; 7] = ["GET", "POST", "PUT", "PATCH", "DELETE", "WebSocket (conexão aberta, nos dois sentidos)", "Eventos (conexão aberta, só do servidor)"];
 
+/// Os métodos da rota: o do combo e os marcados em "Também atende" (a que fica aberta, só GET).
+fn methods_of(ui: &Ui, also: &[ComponentId], kind: ApiRouteKind, first: ApiMethod) -> aylis_api::ApiMethods {
+    if kind.is_live() {
+        return aylis_api::ApiMethods::GET;
+    }
+    also.iter().enumerate().filter(|(_, c)| checked(ui, **c)).filter_map(|(i, _)| ApiMethod::from_index(i)).fold(first.into(), |all, m| all | m.into())
+}
+
 /// O tipo e o método escolhidos no combo dos [`METHODS`].
 fn kind_and_method(ui: &Ui, combo: ComponentId) -> (ApiRouteKind, ApiMethod) {
     match index_of(ui, combo) {
@@ -964,13 +1111,13 @@ fn with_path_params(params: &[ApiParam], full_path: &str) -> Vec<ApiParam> {
 }
 
 /// O cadastro de uma rota (nova sem `place.route`).
-fn route_dialog(ui: &mut Ui, state: &Shared, routes: Routes, place: &Place, reload: Reload) {
+fn route_dialog(ui: &mut Ui, state: &Shared, routes: Routes, place: &Place, reload: Reload, go_to: GoTo) {
     if routes.module(place).is_none() {
         return;
     }
     let editing = place.route.is_some();
     let route = routes.route(place).map_or_else(|| Route { enabled: true, ..Default::default() }, |(_, r)| r.clone());
-    let d = new_dialog(ui, if editing { "Editar rota" } else { "Nova rota" }, 660.0, 728.0);
+    let d = new_dialog(ui, if editing { "Editar rota" } else { "Nova rota" }, 660.0, 800.0);
     // A rota nova escolhe o módulo; a que existe fica onde está (o handler é do fonte dele).
     let home = Place { route: None, ..place.clone() };
     let places: Vec<Place> = if editing { vec![home.clone()] } else { routes.modules.iter().map(Place::of).collect() };
@@ -988,6 +1135,20 @@ fn route_dialog(ui: &mut Ui, state: &Shared, routes: Routes, place: &Place, relo
         ApiRouteKind::Events => 6,
     };
     let _ = ui.set_prop(method, "item_index", chosen as i64);
+    // Uma rota antiga que responde igual a outros métodos, com o mesmo handler.
+    let line = field(ui, d.body, "Também atende");
+    let also: Vec<ComponentId> = ApiMethod::NAMES
+        .iter()
+        .enumerate()
+        .map(|(i, _)| {
+            let verb = ApiMethod::from_index(i).unwrap_or_default();
+            let c = ui.add(CheckBox::new(verb.verb()), line);
+            ui.control_mut(c).unwrap().set_align(Align::Left).set_width(84.0);
+            let _ = ui.set_prop(c, "checked", route.methods.has(verb));
+            c
+        })
+        .collect();
+    let also = Rc::new(also);
     let line = field(ui, d.body, "Caminho");
     let path = edit(ui, line, &route.path);
     let _ = ui.set_prop(path, "placeholder", "dentro do módulo: vazio, /{id}, /{id}/pedidos");
@@ -1001,6 +1162,8 @@ fn route_dialog(ui: &mut Ui, state: &Shared, routes: Routes, place: &Place, relo
     let permission = edit(ui, line, &route.permission);
     let _ = ui.set_prop(permission, "placeholder", "vazio: basta estar autenticado (ex.: clientes.ler)");
     let line = field(ui, d.body, "Handler");
+    let go_button = handler_button(ui, line);
+    let go = go_on_ok(ui, go_button, d.form);
     let handler = free_combo(ui, line, &[], &route.handler, "a função do fonte do DataModule; a que não existe é criada");
     let line = field(ui, d.body, "Parâmetros");
     let params_button = ui.add(Button::new(""), line);
@@ -1009,6 +1172,7 @@ fn route_dialog(ui: &mut Ui, state: &Shared, routes: Routes, place: &Place, relo
     muted(ui, params_text);
     // O que tem um diálogo próprio fica aqui até a rota ser gravada.
     let limits = Rc::new(RefCell::new(route.clone()));
+    more_line(ui, d.body, "Regras", &limits, rules_summary, rules_dialog);
     more_line(ui, d.body, "Limites", &limits, limits_summary, limits_dialog);
     more_line(ui, d.body, "Cache", &limits, cache_summary, cache_dialog);
     let line = field(ui, d.body, "Resumo");
@@ -1027,12 +1191,20 @@ fn route_dialog(ui: &mut Ui, state: &Shared, routes: Routes, place: &Place, relo
     // O handler sugerido acompanha o método e o caminho até a pessoa escrever outro.
     let suggested = RefCell::new(String::new());
     let update: Redraw = {
-        let (params, routes, places) = (params.clone(), routes.clone(), places.clone());
+        let (params, routes, places, also) = (params.clone(), routes.clone(), places.clone(), also.clone());
         Rc::new(move |ui: &mut Ui| {
             let Some(m) = places.get(index_of(ui, module_box)).and_then(|p| routes.module(p)) else { return };
             let (kind, verb) = kind_and_method(ui, method);
-            let now = Route { kind, method: verb, path: text_of(ui, path), ..Default::default() };
-            let _ = ui.set_prop(full, "text", format!("{} {}", kind.label(verb), m.full_path(routes.base(), &now)));
+            let now = Route { kind, method: verb, methods: methods_of(ui, &also, kind, verb), path: text_of(ui, path), ..Default::default() };
+            let _ = ui.set_prop(full, "text", format!("{} {}", now.verbs(), m.full_path(routes.base(), &now)));
+            // O método do combo está sempre ligado; uma rota que fica aberta é só GET.
+            for (i, c) in also.iter().enumerate() {
+                let own = ApiMethod::from_index(i) == Some(verb);
+                if own {
+                    let _ = ui.set_prop(*c, "checked", true);
+                }
+                ui.control_mut(*c).unwrap().set_enabled(!own && !kind.is_live());
+            }
             // Uma rota que fica aberta não recebe corpo: só mensagens.
             ui.control_mut(stream_body).unwrap().set_enabled(!kind.is_live());
             // Rota pública não confere permissão.
@@ -1062,7 +1234,7 @@ fn route_dialog(ui: &mut Ui, state: &Shared, routes: Routes, place: &Place, relo
         })
     };
     update(ui);
-    for id in [module_box, method, path, access] {
+    for id in [module_box, method, path, access].into_iter().chain(also.iter().copied()) {
         let update = update.clone();
         ui.on(id, "on_change", move |ui, _, _| update(ui));
     }
@@ -1081,6 +1253,7 @@ fn route_dialog(ui: &mut Ui, state: &Shared, routes: Routes, place: &Place, relo
     }
     let read = {
         let name = place.route.clone().unwrap_or_default();
+        let also2 = also.clone();
         Rc::new(move |ui: &Ui| {
             let access = ApiAccess::from_index(index_of(ui, access)).unwrap_or_default();
             let (kind, method) = kind_and_method(ui, method);
@@ -1088,6 +1261,7 @@ fn route_dialog(ui: &mut Ui, state: &Shared, routes: Routes, place: &Place, relo
                 name: name.clone(),
                 kind,
                 method,
+                methods: methods_of(ui, &also2, kind, method),
                 path: text_of(ui, path),
                 access,
                 permission: if access == ApiAccess::Public { String::new() } else { text_of(ui, permission) },
@@ -1103,22 +1277,35 @@ fn route_dialog(ui: &mut Ui, state: &Shared, routes: Routes, place: &Place, relo
     };
     let state = state.clone();
     let existing = place.route.clone();
-    let (read2, places2) = (read.clone(), places.clone());
+    let (read2, places2, go2) = (read.clone(), places.clone(), go.clone());
     run(
         ui,
         d,
         move |ui| {
-            let place = places2.get(index_of(ui, module_box)).ok_or("escolha o módulo")?;
-            let limit = text_of(ui, max_body);
-            if !limit.trim().is_empty() && !limit.trim().parse::<i64>().is_ok_and(|n| n > 0) {
-                return Err("o maior corpo é um número de bytes (ou vazio)".into());
-            }
-            validate(&routes.modules, place, read2(ui))
+            let result = (|| {
+                let place = places2.get(index_of(ui, module_box)).ok_or("escolha o módulo")?;
+                let limit = text_of(ui, max_body);
+                if !limit.trim().is_empty() && !limit.trim().parse::<i64>().is_ok_and(|n| n > 0) {
+                    return Err("o maior corpo é um número de bytes (ou vazio)".into());
+                }
+                let route = read2(ui);
+                if go2.get() && route.handler.trim().is_empty() {
+                    return Err(ui.tr("informe o handler"));
+                }
+                validate(&routes.modules, place, route)
+            })();
+            checked_go(&go2, result)
         },
         move |ui| {
             let Some(target) = places.get(index_of(ui, module_box)) else { return };
-            match save_route(&state, &Place { route: existing, ..target.clone() }, &read(ui)) {
-                Ok(saved) => reload(ui, Some(saved)),
+            let route = read(ui);
+            match save_route(&state, &Place { route: existing, ..target.clone() }, &route) {
+                Ok(saved) => {
+                    reload(ui, Some(saved));
+                    if go.get() {
+                        go_to(ui, &target.form, &route.handler);
+                    }
+                }
                 Err(e) => state.borrow_mut().status = format!("⚠ {e}"),
             }
         },
@@ -1150,6 +1337,22 @@ fn more_line(ui: &mut Ui, body: ComponentId, caption: &str, route: &Rc<RefCell<R
                 route.replace(changed);
             }),
         );
+    });
+}
+
+/// As regras entre os parâmetros numa linha (`um de: cpf, cnpj`).
+fn rules_summary(ui: &Ui, r: &Route) -> String {
+    if r.rules.is_empty() {
+        return ui.tr("nenhuma");
+    }
+    r.rules.iter().map(|rule| format!("{}: {}", rule.kind, rule.params.replace(';', ", "))).collect::<Vec<_>>().join("   ·   ")
+}
+
+/// As regras no editor de registros: o tipo, os parâmetros (`a;b+c`) e a mensagem.
+fn rules_dialog(ui: &mut Ui, route: Route, done: Done) {
+    let list = short_json(&json!(route.rules));
+    crate::records_editor::records_editor(ui, "Regras entre os parâmetros", &aylis_api::API_RULE_RECORD, &list.to_string(), false, move |ui, value| {
+        done(ui, Route { rules: model::rules_from_text(&value.to_string()), ..route });
     });
 }
 

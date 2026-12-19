@@ -770,6 +770,12 @@ impl TrayIcon {
         self.tray.borrow().rect()
     }
 
+    /// Shows the classic balloon (`NIF_INFO`) next to the icon. **Windows only** (Aylis).
+    #[cfg(windows)]
+    pub fn show_balloon(&self, title: &str, text: &str) -> Result<()> {
+        self.tray.borrow_mut().show_balloon(title, text)
+    }
+
     /// Get the tray icon's underlying [window handle](windows_sys::Win32::Foundation::HWND) **Windows only**.
     ///
     /// This window handle is valid as long as the tray icon.

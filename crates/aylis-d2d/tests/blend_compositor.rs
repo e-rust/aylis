@@ -74,7 +74,7 @@ fn both_compositors_agree_with_skia_on_every_mode() {
             set_blend_compositor(compositor);
             let (before, fixed_before) = (aylis_d2d::shader_blends(), aylis_d2d::fixed_blends());
             let Some(px) = d2d.render_rgba_on_gpu(w, h, 1.0, Color::WHITE, |c| paint(c, mark, opacity)) else {
-                eprintln!("sem placa de vídeo: pulado");
+                eprintln!("[aylis-skip] sem placa de vídeo: pulado");
                 return;
             };
             let shaded = aylis_d2d::shader_blends() - before;
@@ -179,7 +179,7 @@ fn the_exclusion_without_copy_matches_the_effect_and_skia() {
                 let name = format!("{} sobre {background:?} a {opacity}", compositor.name());
                 let (fixed, stats) = (aylis_d2d::fixed_blends(), aylis_d2d::blend_stats());
                 let Some(gpu) = d2d.render_rgba_on_gpu(w, h, 1.0, background, |c| scene(c, BlendMode::Exclusion, opacity)) else {
-                    eprintln!("sem placa de vídeo: pulado");
+                    eprintln!("[aylis-skip] sem placa de vídeo: pulado");
                     set_blend_compositor(BlendCompositor::Direct2d);
                     return;
                 };

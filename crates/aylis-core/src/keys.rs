@@ -25,6 +25,7 @@ pub fn parse_shortcut(text: &str) -> Option<(Modifiers, Key)> {
                     "del" | "delete" => Key::Delete,
                     "ins" | "insert" => Key::Insert,
                     "menu" | "contextmenu" | "apps" => Key::ContextMenu,
+                    "prtsc" | "prtscn" | "print" | "printscreen" => Key::PrintScreen,
                     "enter" | "return" => Key::Enter,
                     "esc" | "escape" => Key::Escape,
                     "tab" => Key::Tab,
@@ -87,6 +88,7 @@ pub fn shortcut_text(text: &str) -> String {
         Key::Delete => "Del".into(),
         Key::Insert => "Ins".into(),
         Key::ContextMenu => "Menu".into(),
+        Key::PrintScreen => "PrtSc".into(),
         Key::Home => "Home".into(),
         Key::End => "End".into(),
         Key::PageUp => "PgUp".into(),
@@ -295,6 +297,12 @@ mod tests {
         let (m, k) = parse_shortcut("Shift+Enter").unwrap();
         assert!(m.shift && !m.ctrl && k == Key::Enter);
         assert_eq!(parse_shortcut("Ctrl++").map(|(_, k)| k), Some(Key::Char('+')));
+        // A Print Screen (o atalho global da captura), e o nome volta ao mesmo atalho.
+        for text in ["PrintScreen", "PrtSc", "Print"] {
+            assert_eq!(parse_shortcut(text), Some((Modifiers::default(), Key::PrintScreen)), "{text}");
+        }
+        let shown = shortcut_text("Shift+PrintScreen");
+        assert_eq!(parse_shortcut(&shown), parse_shortcut("Shift+PrintScreen"), "{shown}");
         assert_eq!(parse_shortcut_list("Enter; Down").len(), 2);
         let event = KeyEvent { key: Key::Char('S'), modifiers: Modifiers { ctrl: true, ..Default::default() }, ..Default::default() };
         assert!(shortcut_matches(parse_shortcut("Ctrl+S").unwrap(), &event));
@@ -329,5 +337,67 @@ mod tests {
         assert_eq!(mnemonic("A && B"), None);
         assert_eq!(strip_mnemonic("Sal&var"), ("Salvar".to_string(), Some(3)));
         assert_eq!(strip_mnemonic("A && &B"), ("A & B".to_string(), Some(4)));
+    }
+}
+
+/// Os atalhos globais do sistema (o `GlobalHotkey`): valem com o app fora de foco. Cada
+/// plataforma implementa; a que não tem o recurso devolve o erro de "sem suporte".
+pub trait GlobalHotkeyService {
+    /// Registra o atalho `modifiers` + `key`. `pressed` é chamado (em outra thread) a cada vez
+    /// que ele é apertado; quem chama leva o aviso à tela pelo [`Poster`](crate::Poster). Com
+    /// `swallow`, a tecla não chega a nenhum outro programa (só no Windows; nas outras é
+    /// ignorado). O registro dura enquanto o valor devolvido existir: soltá-lo desregistra. O
+    /// erro é a mensagem para o usuário (o atalho já é de outro programa, sem suporte).
+    /// `failed` é chamado (em outra thread) quando o sistema recusa depois de aceito o pedido
+    /// (o portal do Wayland responde mais tarde, quando o usuário decide): o registro deixou de
+    /// valer, e a mensagem vai ao `on_error`.
+    fn register(
+        &mut self,
+        modifiers: Modifiers,
+        key: Key,
+        swallow: bool,
+        pressed: Box<dyn Fn() + Send + Sync>,
+        failed: Box<dyn Fn(String) + Send + Sync>,
+    ) -> Result<Box<dyn std::any::Any>, String>;
+}
+
+/// A plataforma sem atalhos globais (o celular, o navegador): todo registro é recusado.
+pub struct NoGlobalHotkeys(pub &'static str);
+
+impl GlobalHotkeyService for NoGlobalHotkeys {
+    fn register(&mut self, _: Modifiers, _: Key, _: bool, _: Box<dyn Fn() + Send + Sync>, _: Box<dyn Fn(String) + Send + Sync>) -> Result<Box<dyn std::any::Any>, String> {
+        Err(crate::messages::t(self.0))
+    }
+}
+
+/// A mensagem que um componente de atalho global recebe quando o serviço chega
+/// ([`Ui::install_global_hotkeys`]): ele tenta registrar de novo.
+#[derive(Clone, Copy, Debug)]
+pub struct GlobalHotkeyRetry;
+
+/// Os componentes que pediram registro antes de a plataforma pôr o serviço (o form carregado
+/// antes do `run`).
+#[derive(Default)]
+struct WaitingHotkeys(Vec<crate::ComponentId>);
+
+impl crate::Ui {
+    /// Põe o serviço dos atalhos globais e registra os que esperavam por ele.
+    pub fn install_global_hotkeys(&mut self, service: Box<dyn GlobalHotkeyService>) {
+        self.services_mut().global_hotkeys = Some(service);
+        let waiting = std::mem::take(&mut self.extension::<WaitingHotkeys>().0);
+        for id in waiting {
+            if self.contains(id) {
+                self.send_message(id, &GlobalHotkeyRetry);
+            }
+        }
+    }
+
+    /// O componente `id` quer registrar um atalho e ainda não há serviço: tenta de novo quando
+    /// ele chegar.
+    pub fn wait_for_global_hotkeys(&mut self, id: crate::ComponentId) {
+        let waiting = &mut self.extension::<WaitingHotkeys>().0;
+        if !waiting.contains(&id) {
+            waiting.push(id);
+        }
     }
 }

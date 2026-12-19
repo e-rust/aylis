@@ -280,6 +280,28 @@ impl Ui {
         intersection(region, form)
     }
 
+    /// A marca num form fechado (fora dos abertos e escondido): ninguém vai pintá-la, e quando ele
+    /// abrir de novo a janela nova sai inteira. Sai da fila. Antes voltava a cada quadro como a
+    /// marca de um form sem janela (o do designer da IDE, que fica visível), e a janela pintada
+    /// saía inteira para sempre (relatado por um app: depois de fechar uma janela secundária, a
+    /// principal pintava inteira a cada quadro e o vídeo da outra parava).
+    fn mark_of_closed_window(&self, id: ComponentId) -> bool {
+        let root = self.root_of(id);
+        !self.is_open(root) && !self.control(root).is_some_and(|c| c.visible())
+    }
+
+    /// Há marcas esperando a pintura de outro form aberto que não `root` (voltaram para a fila
+    /// na pintura dele): o pedido de quadro continua, para a janela delas pintar.
+    pub(crate) fn marks_for_other_open_forms(&self, root: ComponentId) -> bool {
+        let waiting = |id: ComponentId| self.contains(id) && {
+            let r = self.root_of(id);
+            r != root && self.is_open(r)
+        };
+        self.frame_ids.borrow().iter().chain(self.placed_ids.borrow().iter()).any(|&id| waiting(id))
+            || self.part_ids.borrow().iter().any(|&(id, _)| waiting(id))
+            || self.scroll_moves.borrow().iter().any(|&(id, ..)| waiting(id))
+    }
+
     /// O que repintar no form `root` no próximo quadro (nas coordenadas dele). Zera a conta
     /// (a plataforma chama uma vez por quadro). Com [`FrameDamage::Whole`], ou quando a imagem
     /// anterior não está guardada, a janela inteira. Sem nada marcado neste form, nada
@@ -312,6 +334,9 @@ impl Ui {
                 continue;
             }
             if self.root_of(id) != root {
+                if self.mark_of_closed_window(id) {
+                    continue;
+                }
                 if inside { others.push(id) } else { others_placed.push(id) }
                 continue;
             }
@@ -355,6 +380,9 @@ impl Ui {
                 continue;
             }
             if self.root_of(id) != root {
+                if self.mark_of_closed_window(id) {
+                    continue;
+                }
                 other_parts.push((id, rect));
                 continue;
             }
@@ -379,6 +407,9 @@ impl Ui {
                 continue;
             }
             if self.root_of(id) != root {
+                if self.mark_of_closed_window(id) {
+                    continue;
+                }
                 other_scrolls.push((id, rect, delta, children));
                 continue;
             }
@@ -533,8 +564,9 @@ impl Ui {
         let parts = self.part_ids.borrow();
         let scrolls = self.scroll_moves.borrow();
         let all = ids.iter().chain(placed.iter()).copied().chain(parts.iter().map(|(id, _)| *id)).chain(scrolls.iter().map(|(id, ..)| *id));
+        // A marca num form fechado não pede quadro a ninguém (sai da fila no próximo quadro).
         for id in all {
-            if self.contains(id) {
+            if self.contains(id) && !self.mark_of_closed_window(id) {
                 marked.insert(self.root_of(id));
             }
         }

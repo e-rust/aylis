@@ -1,0 +1,45 @@
+{
+  "descricao": "O EmojiPicker ao abrir (18/12): a mesma grade de 360 × 420 antes (sem o cache dos emojis desenhados) e depois, num aquecimento antes (a primeira pintura de emojis do processo carrega a fonte: fica fora das duas contas e aparece à parte). Release, na máquina do autor (19/12), duas rodadas (a menor). Teste: aylis-controls emoji_picker_cost (--ignored).",
+  "medido_em": "2026-12-19",
+  "primeira_pintura_de_emojis_do_processo_ms": {
+    "Direct2D": 31.1,
+    "Skia": 1353.5
+  },
+  "primeira_pintura_de_emojis_do_processo_depois_ms": {
+    "Direct2D": 15.0,
+    "Skia": 14.6,
+    "como": "19/12: o 1,35 s do Skia era a consulta das fontes dos ~1.900 emojis (has_glyphs montava um parágrafo por emoji: 1,16 s num processo novo), não o desenho. Agora o Skia procura cada caractere na fonte (135 ms, a mesma resposta do parágrafo em todo o catálogo, no Windows e no macOS) e a consulta e os emojis novos dividem o limite de 8 ms por quadro: a grade completa aparece em ~20 quadros."
+  },
+  "tempos_ms": [
+    {
+      "renderizador": "Direct2D",
+      "caso": "antes",
+      "primeiro_quadro": 348.1,
+      "segundo_quadro": 38.5,
+      "guardados_todos": 37.96
+    },
+    {
+      "renderizador": "Direct2D",
+      "caso": "depois",
+      "primeiro_quadro": 13.0,
+      "segundo_quadro": 9.3,
+      "guardados_todos": 0.38
+    },
+    {
+      "renderizador": "Skia",
+      "caso": "como no app (sem o cache de imagem)",
+      "primeiro_quadro": 0.9,
+      "segundo_quadro": 0.7,
+      "guardados_todos": 0.62
+    },
+    {
+      "renderizador": "Skia",
+      "caso": "com o cache de imagem",
+      "primeiro_quadro": 1.5,
+      "segundo_quadro": 0.7,
+      "guardados_todos": 0.57
+    }
+  ],
+  "logica_sem_desenho_ms": 0.03,
+  "nota": "Antes da correção de 19/12, a primeira pintura de emojis do processo no Skia levava ~1,4 s; veja primeira_pintura_de_emojis_do_processo_depois_ms."
+}

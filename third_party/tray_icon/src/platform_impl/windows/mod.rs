@@ -14,7 +14,7 @@ use windows_sys::{
         Foundation::{FALSE, HWND, LPARAM, LRESULT, POINT, RECT, S_OK, TRUE, WPARAM},
         UI::{
             Shell::{
-                Shell_NotifyIconGetRect, Shell_NotifyIconW, NIF_GUID, NIF_ICON, NIF_MESSAGE,
+                Shell_NotifyIconGetRect, Shell_NotifyIconW, NIF_GUID, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIIF_INFO,
                 NIF_STATE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIS_HIDDEN, NOTIFYICONDATAW,
                 NOTIFYICONIDENTIFIER,
             },
@@ -166,6 +166,9 @@ impl TrayIcon {
 
             // Allow "TaskbarCreated" through UIPI so elevated apps can re-register on explorer restart.
             ChangeWindowMessageFilterEx(hwnd, *S_U_TASKBAR_RESTART, MSGFLT_ALLOW, ptr::null_mut());
+            // Aylis: the icon's callback message comes from explorer.exe (medium integrity);
+            // without this, UIPI drops it for an elevated app and clicks never arrive.
+            ChangeWindowMessageFilterEx(hwnd, WM_USER_TRAYICON, MSGFLT_ALLOW, ptr::null_mut());
 
             let hicon = icon.as_ref().map(|i| i.as_raw_handle());
 
@@ -273,6 +276,34 @@ impl TrayIcon {
             );
         }
 
+        Ok(())
+    }
+
+    /// Aylis: the classic balloon (`NIF_INFO`) next to the icon. Windows 10 and 11 may show it
+    /// as a notification, depending on the system settings.
+    pub fn show_balloon(&mut self, title: &str, text: &str) -> crate::Result<()> {
+        unsafe {
+            let mut nid = NOTIFYICONDATAW {
+                uFlags: NIF_INFO,
+                hWnd: self.hwnd,
+                uID: self.internal_id,
+                cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+                dwInfoFlags: NIIF_INFO,
+                ..std::mem::zeroed()
+            };
+            let title = util::encode_wide(title);
+            for i in 0..title.len().min(nid.szInfoTitle.len() - 1) {
+                nid.szInfoTitle[i] = title[i];
+            }
+            let text = util::encode_wide(text);
+            for i in 0..text.len().min(nid.szInfo.len() - 1) {
+                nid.szInfo[i] = text[i];
+            }
+            apply_guid(&mut nid, self.guid);
+            if Shell_NotifyIconW(NIM_MODIFY, &nid) == 0 {
+                return Err(crate::Error::OsError(std::io::Error::last_os_error()));
+            }
+        }
         Ok(())
     }
 

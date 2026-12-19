@@ -62,6 +62,8 @@ pub struct State {
     pub home: bool,
     /// O centro mostra o código embutido (senão, o designer).
     pub code_view: bool,
+    /// O centro mostra a aba fixa "Rotas da API" (só no projeto de API; [`crate::apiview`]).
+    pub routes_view: bool,
     /// Idioma escolhido para a IDE (`""`: o do sistema).
     pub language: String,
     /// Diálogos do sistema em andamento (ver [`crate::actions::spawn`]).
@@ -198,6 +200,7 @@ impl Default for State {
             recent: Vec::new(),
             home: true,
             code_view: false,
+            routes_view: false,
             language: String::new(),
             tasks: Vec::new(),
             waker: None,
@@ -266,6 +269,11 @@ pub fn shared(doc: Document) -> Shared {
 }
 
 impl State {
+    /// O tipo do projeto aberto (sem projeto, o app): a paleta e os menus seguem ele.
+    pub fn kind(&self) -> aylis_project::ProjectKind {
+        self.project.as_ref().map(|p| p.kind).unwrap_or_default()
+    }
+
     pub fn tab_count(&self) -> usize {
         self.tabs.len()
     }

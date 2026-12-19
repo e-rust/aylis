@@ -79,7 +79,7 @@ fn engine() -> Option<Engine> {
     match Engine::new(None) {
         Ok(e) => Some(e),
         Err(_) => {
-            eprintln!("sem GPU: teste pulado");
+            eprintln!("[aylis-skip] sem GPU: teste pulado");
             None
         }
     }

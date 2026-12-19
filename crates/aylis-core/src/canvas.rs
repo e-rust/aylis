@@ -135,6 +135,47 @@ impl crate::prop::PropEnum for BlendMode {
 }
 
 /// Ponta das linhas.
+/// Como as imagens reduzidas saem (a propriedade `image_quality` do `Form`, do `Image` e do
+/// `Avatar`). `auto`: reduzida a menos da metade, a média da área (o cúbico de alta qualidade
+/// no Direct2D, os mipmaps no Skia), lisa e sem serrilhado, e no resto o linear. `fast`: sempre o
+/// linear, que lê só 2 × 2 pixels do original por pixel e serrilha na redução forte, mas custa
+/// menos (sem placa de vídeo, numa VM ou na Área de Trabalho Remota, a metade). No navegador,
+/// quem escolhe é o navegador, e a propriedade não muda nada.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ImageQuality {
+    #[default]
+    Auto,
+    Fast,
+}
+
+impl ImageQuality {
+    pub const ALL: [ImageQuality; 2] = [ImageQuality::Auto, ImageQuality::Fast];
+}
+
+/// O [`Canvas::draw_image`] com a `quality` do controle: `fast` vale só neste desenho, e
+/// `auto` deixa a do form (o `fast` do form ou do controle manda).
+pub fn draw_image_with(canvas: &mut dyn Canvas, quality: ImageQuality, image: &Image, src: RectF, dest: RectF, opacity: f32) {
+    if quality == ImageQuality::Auto {
+        return canvas.draw_image(image, src, dest, opacity);
+    }
+    let before = canvas.image_quality();
+    canvas.set_image_quality(quality);
+    canvas.draw_image(image, src, dest, opacity);
+    canvas.set_image_quality(before);
+}
+
+impl crate::prop::PropEnum for ImageQuality {
+    const NAMES: &'static [&'static str] = &["auto", "fast"];
+
+    fn from_index(index: usize) -> Option<Self> {
+        ImageQuality::ALL.get(index).copied()
+    }
+
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LineCap {
     #[default]
@@ -778,6 +819,19 @@ pub trait Canvas {
         image.known_size()
     }
 
+    /// Como o [`draw_image`](Self::draw_image) reduz as imagens daqui em diante
+    /// ([`ImageQuality`]): o núcleo põe a do form no começo da pintura, e o `Image` e o
+    /// `Avatar` com `fast` trocam só enquanto desenham. O padrão não guarda nada (canvases de
+    /// teste).
+    fn set_image_quality(&mut self, quality: ImageQuality) {
+        let _ = quality;
+    }
+
+    /// Veja [`set_image_quality`](Self::set_image_quality).
+    fn image_quality(&self) -> ImageQuality {
+        ImageQuality::Auto
+    }
+
     /// Recorta para um retângulo de cantos arredondados (o padrão recorta sem arredondar).
     fn clip_round_rect(&mut self, rect: RectF, radius: f32) {
         let _ = radius;
@@ -841,6 +895,14 @@ pub trait Canvas {
 
     /// Veja [`begin_cached`](Canvas::begin_cached).
     fn end_cached(&mut self) {}
+
+    /// O renderizador guarda os glifos já desenhados (o Skia): desenhar de novo um texto,
+    /// mesmo um emoji colorido, custa quase o mesmo que compor uma imagem guardada. Sem isso (o
+    /// Direct2D desenha o emoji colorido de novo a cada vez, perto de 0,7 ms), vale guardar o
+    /// texto caro e repetido com [`begin_cached`](Canvas::begin_cached), como o `EmojiPicker`.
+    fn caches_glyphs(&self) -> bool {
+        false
+    }
 
     /// Solta as imagens guardadas com a `key` de [`begin_cached`](Canvas::begin_cached): o
     /// núcleo chama quando a camada de um controle deixa de valer (a transição acabou, o

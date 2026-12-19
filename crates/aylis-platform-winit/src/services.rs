@@ -67,6 +67,32 @@ pub fn install_offscreen_service(ui: &mut Ui, renderer: Renderer) {
     }
 }
 
+/// Desenha fora da tela, em qualquer thread e sem o `Ui`: os pixels RGBA (sem pré-multiplicar)
+/// de `width` × `height` pixels, com `scale` pixels por unidade no canvas. Para uma miniatura,
+/// uma marca d'água ou um quadro gerado numa thread de trabalho, sem passar pela thread da tela.
+/// Cada chamada cria o próprio renderizador (o Direct2D no Windows com a feature `d2d`, o Skia
+/// nas outras), e várias threads podem desenhar ao mesmo tempo. `None`: sem renderizador fora
+/// da tela nesta plataforma (o navegador, que precisa do documento).
+#[cfg(not(web))]
+pub fn render_offscreen_rgba(width: u32, height: u32, scale: f32, background: aylis_core::Color, mut paint: impl FnMut(&mut dyn aylis_core::Canvas)) -> Option<Vec<u8>> {
+    use aylis_core::platform::OffscreenService;
+    let chosen = service_renderer(Renderer::Auto);
+    let _ = chosen;
+    #[cfg(native_d2d)]
+    if chosen == Renderer::D2d {
+        return D2dOffscreen.render_rgba(width, height, scale, background, &mut paint);
+    }
+    #[cfg(native_skia)]
+    return SkiaOffscreen.render_rgba(width, height, scale, background, &mut paint);
+    #[allow(unreachable_code)]
+    None
+}
+
+#[cfg(web)]
+pub fn render_offscreen_rgba(_width: u32, _height: u32, _scale: f32, _background: aylis_core::Color, _paint: impl FnMut(&mut dyn aylis_core::Canvas)) -> Option<Vec<u8>> {
+    None
+}
+
 /// No navegador o desenho fora da tela nasce com o `run` (`aylis_web::WebOffscreen`, precisa do
 /// documento).
 #[cfg(web)]
@@ -160,9 +186,17 @@ pub(crate) fn install_services(ui: &mut Ui, renderer: &Painters, chosen: Rendere
     if services.storage.is_none() {
         services.storage = Some(Box::new(crate::storage::FileStorage::load()));
     }
+    // Os atalhos globais (o `GlobalHotkey`); registra os dos forms carregados antes do `run`.
+    global_hotkey::install(ui);
+    let services = ui.services_mut();
     #[cfg(native_clipboard)]
     if services.clipboard.is_none() {
-        if let Some(clipboard) = clipboard::SystemClipboard::new() {
+        // Numa thread própria, com uma fila: a gravação não trava a tela quando outro programa
+        // segura a área de transferência (`aylis_core::clipboard::QueuedClipboard`).
+        let queued = aylis_core::clipboard::QueuedClipboard::spawn(|| {
+            clipboard::SystemClipboard::new().map(|c| Box::new(c) as Box<dyn aylis_core::platform::ClipboardService>)
+        });
+        if let Some(clipboard) = queued {
             services.clipboard = Some(Box::new(clipboard));
         }
     }
@@ -386,6 +420,8 @@ pub(crate) fn install_web_services(ui: &mut Ui) {
     let poster = ui.poster();
     let paste = poster.clone();
     aylis_web::on_image_loaded(move || poster.post(|ui| ui.request_repaint()));
+    // Os atalhos globais não existem no navegador: o `GlobalHotkey` dá `on_error`.
+    global_hotkey::install(ui);
     let services = ui.services_mut();
     // O `LocalStorage` pelo `localStorage` da página.
     if services.storage.is_none() {
@@ -494,5 +530,29 @@ impl aylis_core::platform::FileDialogService for SystemFileDialogs {
             }
             done(paths);
         });
+    }
+}
+
+#[cfg(all(test, not(web)))]
+mod offscreen_tests {
+    /// Quatro threads desenhando ao mesmo tempo saem iguais ao desenho da thread principal
+    /// (o retângulo e o texto).
+    #[test]
+    fn drawing_offscreen_from_several_threads_at_once() {
+        let paint = |canvas: &mut dyn aylis_core::Canvas| {
+            canvas.fill_rect(aylis_core::RectF::new(10.0, 10.0, 60.0, 30.0), 0.0, &aylis_core::Brush::Solid(aylis_core::Color::rgb(200, 30, 30)));
+            let mut style = aylis_core::TextStyle { color: aylis_core::Color::BLACK, ..Default::default() };
+            style.font.size = 18.0;
+            canvas.draw_text("Aylis", aylis_core::RectF::new(12.0, 44.0, 100.0, 30.0), &style);
+        };
+        let main = super::render_offscreen_rgba(120, 80, 1.0, aylis_core::Color::WHITE, paint).expect("o desenho fora da tela");
+        let threads: Vec<_> = (0..4).map(|_| std::thread::spawn(move || super::render_offscreen_rgba(120, 80, 1.0, aylis_core::Color::WHITE, paint))).collect();
+        for t in threads {
+            let pixels = t.join().unwrap().expect("o desenho numa thread");
+            assert_eq!(pixels, main);
+        }
+        // O retângulo vermelho está lá.
+        let at = (20 * 120 + 20) * 4;
+        assert_eq!(&main[at..at + 3], &[200, 30, 30]);
     }
 }

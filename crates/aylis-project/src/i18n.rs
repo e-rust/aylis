@@ -188,9 +188,11 @@ pub fn set_language(ui: &mut Ui, language: &str) {
     ui.retranslate();
 }
 
-/// Formatos de um idioma (`pt-BR`, `de`, `fr-CA`...): [`LocaleInfo::for_language`].
+/// Formatos do app no idioma (`pt-BR`, `de`, `fr-CA`...): os da região do sistema, quando a
+/// plataforma informa (o desktop), com os nomes do idioma; senão, os do idioma
+/// ([`aylis_core::platform::app_locale`]).
 pub fn locale_info(language: &str) -> LocaleInfo {
-    LocaleInfo::for_language(language)
+    aylis_core::platform::app_locale(language)
 }
 
 /// Os textos para traduzir: as propriedades de texto dos forms e os `tr("...")` e

@@ -63,7 +63,7 @@ fn app(files: &Files, server: Value) -> Ui {
         api[k] = v.clone();
     }
     let form = json!({ "class": "DataModule", "name": "dmApi", "children": [api, { "class": "ApiModule", "name": "mod", "children": [
-        { "class": "ApiRoute", "name": "rotEco", "method": "post", "path": "/eco", "handler": "eco", "access": "public", "max_body": 5_000_000 },
+        { "class": "ApiRoute", "name": "rotEco", "methods": "post", "path": "/eco", "handler": "eco", "access": "public", "max_body": 5_000_000 },
         { "class": "ApiRoute", "name": "rotLento", "path": "/lento", "handler": "lento", "access": "public" } ] }] });
     aylis_json::load(&mut ui, &json!({ "aylis": 1, "root": form }).to_string(), None).unwrap();
     ui

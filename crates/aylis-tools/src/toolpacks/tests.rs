@@ -293,7 +293,7 @@ fn a_cab_is_extracted_with_its_folders() {
     std::fs::write(dir.join("runtime.ddf"), ddf).unwrap();
     let made = std::process::Command::new("makecab").arg("/F").arg(dir.join("runtime.ddf")).current_dir(&dir).output();
     if !made.is_ok_and(|o| o.status.success()) || !dir.join("runtime.cab").is_file() {
-        eprintln!("sem o makecab: pulado");
+        eprintln!("[aylis-skip] sem o makecab: pulado");
         return;
     }
     extract(&dir.join("runtime.cab"), &dir.join("WebView2"), 1, None, &Control::default()).unwrap();

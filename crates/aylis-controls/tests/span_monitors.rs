@@ -59,9 +59,9 @@ impl Painter for aylis_d2d::D2dRenderer {
     }
 
     fn render(&self, w: u32, h: u32, scale: f32, over: Option<(&[u32], RectF)>, paint: &mut dyn FnMut(&mut dyn Canvas)) -> Vec<u32> {
-        let previous: Option<Vec<u8>> = over.map(|(p, _)| p.iter().flat_map(|&x| [(x >> 16) as u8, (x >> 8) as u8, x as u8, 255]).collect());
-        let rgba = self.render_area_rgba(w, h, scale, Color::WHITE, previous.as_deref().zip(over.map(|(_, a)| a)), |c| paint(c)).expect("Direct2D");
-        rgba.chunks_exact(4).map(|p| (p[0] as u32) << 16 | (p[1] as u32) << 8 | p[2] as u32).collect()
+        let mut pixels = over.map_or_else(|| vec![0u32; (w * h) as usize], |(p, _)| p.to_vec());
+        assert!(self.render_area_to_pixels(&mut pixels, w, h, scale, Color::WHITE, over.map(|(_, a)| a), |c| paint(c)), "Direct2D");
+        pixels
     }
 }
 
@@ -76,6 +76,10 @@ fn crop(full: &[u32], piece: &Piece) -> Vec<u32> {
 
 /// Quantos pixels mudam mais que `tolerance`, e o primeiro.
 fn differences(a: &[u32], b: &[u32], width: u32, tolerance: u32) -> (usize, Option<(u32, u32)>) {
+    // Quase sempre iguais: a comparação inteira (um `memcmp`) antes da por tom, pixel a pixel.
+    if a == b {
+        return (0, None);
+    }
     let tones = |a: u32, b: u32| (0..3).map(|s| ((a >> (s * 8)) & 0xFF).abs_diff((b >> (s * 8)) & 0xFF)).max().unwrap_or(0);
     let mut first = None;
     let count = a.iter().zip(b).enumerate().filter(|(_, (x, y))| tones(**x, **y) > tolerance).inspect(|(i, _)| {

@@ -1601,6 +1601,10 @@ public sealed class ApiValues
     public JsonObject Object(string name) => Values[name]?.DeepClone() as JsonObject ?? new();
     public List<ApiFile> Files(string name) => (Values[name] as JsonArray ?? new()).Select((v, i) => new ApiFile(ctx, name, i, v!)).ToList();
     public ApiFile File(string name) => Files(name)[0];
+    /// <summary>Os campos de um objeto, para o tipo gerado dele (vazio: não veio).</summary>
+    public ApiValues Fields(string name) => new(ctx, Values[name] as JsonObject ?? new());
+    /// <summary>Os campos de cada objeto de uma lista (vazia: não veio).</summary>
+    public List<ApiValues> FieldsList(string name) => (Values[name] as JsonArray ?? new()).Select(v => new ApiValues(ctx, v as JsonObject ?? new())).ToList();
 }
 
 /// <summary>Os pedidos da API: cada um numa thread, sem passar pela fila dos eventos.</summary>

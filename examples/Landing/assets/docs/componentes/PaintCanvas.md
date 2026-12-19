@@ -15,6 +15,8 @@ Uma imagem para desenhar com o mouse (o Paint).
 | `color` | Cor | cor | Cor 1 (botão esquerdo). |
 | `back_color` | Cor de fundo | cor | Cor 2 (botão direito, borracha e preenchimento das formas). |
 | `zoom` | Zoom | número | O aumento da imagem na tela (1 = tamanho real; de 0,1 a 16). |
+| `text_outline` | Contorno do texto | número | O contorno do texto (a ferramenta `text` e o `draw_text`), em pixels da imagem: 0, sem contorno (o padrão). O texto claro sobre um print, legível em qualquer fundo. Sai pela distância de cada pixel até a letra, numa camada só: a espessura é exata e a cor semitransparente fica uniforme. |
+| `text_outline_color` | Cor do contorno do texto | cor | A cor do contorno do texto (o alfa dela vale para o contorno inteiro, por igual). |
 
 ### Comportamento
 

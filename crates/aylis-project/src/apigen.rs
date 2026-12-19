@@ -106,8 +106,50 @@ fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn rust_type(p: &Param) -> String {
+/// O tipo de um objeto com campos: o do pedido e o nome do campo (`SalvarCliente`,
+/// `SalvarClienteEndereco`).
+fn object_type(owner: &str, p: &Param) -> String {
+    format!("{owner}{}", pascal(&p.field()))
+}
+
+
+/// O tipo do campo; com campos, o tipo gerado para ele (`owner` é o tipo de quem o tem).
+fn rust_type_in(p: &Param, owner: &str) -> String {
+    let own = (!p.fields.is_empty()).then(|| object_type(owner, p));
     let ty = match p.kind {
+        ParamType::List if own.is_some() => format!("Vec<{}>", own.clone().unwrap_or_default()),
+        ParamType::Object if own.is_some() => own.clone().unwrap_or_default(),
+        _ => rust_base_type(p).to_string(),
+    };
+    if p.always() { ty } else { format!("Option<{ty}>") }
+}
+
+/// Os tipos dos objetos com campos, um por objeto, com os de dentro também.
+fn object_structs(owner: &str, params: &[Param], out: &mut String) {
+    for p in params.iter().filter(|p| !p.fields.is_empty()) {
+        let ty = object_type(owner, p);
+        let mut fields = String::new();
+        let mut reads = String::new();
+        for f in &p.fields {
+            let field = rust_ident(&f.field());
+            if !f.description.is_empty() {
+                fields.push_str(&format!("        /// {}\n", one_line(&f.description)));
+            }
+            fields.push_str(&format!("        pub {field}: {},\n", rust_type_in(f, &ty)));
+            reads.push_str(&format!("                {field}: aylis::api::field_{}(object, \"{}\")?,\n", if f.always() { "required" } else { "optional" }, f.name));
+        }
+        out.push_str(&format!(
+            "\n    /// O `{}` do pedido, com os campos já conferidos.\n    #[derive(Clone, Debug)]\n    pub struct {ty} {{\n{fields}    }}\n\n    \
+             impl aylis::api::FromParam for {ty} {{\n        fn from_param(value: &aylis::json::serde_json::Value) -> Option<Self> {{\n            \
+             let object = value.as_object()?;\n            Some(Self {{\n{reads}            }})\n        }}\n    }}\n",
+            p.name
+        ));
+        object_structs(&ty, &p.fields, out);
+    }
+}
+
+fn rust_base_type(p: &Param) -> &'static str {
+    match p.kind {
         ParamType::Text => "String",
         ParamType::Integer => "i64",
         ParamType::Number => "f64",
@@ -117,8 +159,7 @@ fn rust_type(p: &Param) -> String {
         ParamType::Object => "aylis::json::serde_json::Map<String, aylis::json::serde_json::Value>",
         ParamType::File => "aylis::api::ApiFile",
         ParamType::Files => "Vec<aylis::api::ApiFile>",
-    };
-    if p.always() { ty.to_string() } else { format!("Option<{ty}>") }
+    }
 }
 
 /// Os handlers de um form, uma vez cada, com a rota e os parâmetros. Uma rota com erro no cadastro
@@ -138,6 +179,8 @@ pub(crate) fn routes_of(modules: &[Module]) -> Vec<(String, &Route, Vec<Param>)>
     out
 }
 
+/// Os tipos do Aylis vão pelo caminho completo: o pedido de um handler `api` é `ApiRequest`, e um
+/// `use aylis::api::ApiRequest` no módulo colidia com ele (relatado por um app, 18/12).
 fn request_struct(path: &str, route: &Route, params: &[Param]) -> String {
     let ty = request_type(&route.handler);
     let mut fields = String::new();
@@ -147,14 +190,16 @@ fn request_struct(path: &str, route: &Route, params: &[Param]) -> String {
         if !p.description.is_empty() {
             fields.push_str(&format!("        /// {}\n", one_line(&p.description)));
         }
-        fields.push_str(&format!("        pub {field}: {},\n", rust_type(p)));
+        fields.push_str(&format!("        pub {field}: {},\n", rust_type_in(p, &ty)));
         reads.push_str(&format!("                {field}: request.{}(\"{}\")?,\n", if p.always() { "required" } else { "optional" }, p.name));
     }
     let unused = if params.is_empty() { "            let _ = request;\n" } else { "" };
-    format!(
+    let mut objects = String::new();
+    object_structs(&ty, params, &mut objects);
+    objects + &format!(
         "\n    /// O pedido de `{} {path}`.\n    #[derive(Clone, Debug)]\n    pub struct {ty} {{\n{fields}    }}\n\n    impl {ty} {{\n        \
-         pub fn from_request(request: &ApiRequest) -> Result<Self, ApiError> {{\n{unused}            Ok(Self {{\n{reads}            }})\n        }}\n    }}\n",
-        route.kind.label(route.method)
+         pub fn from_request(request: &aylis::api::ApiRequest) -> Result<Self, aylis::api::ApiError> {{\n{unused}            Ok(Self {{\n{reads}            }})\n        }}\n    }}\n",
+        route.verbs()
     )
 }
 
@@ -178,7 +223,7 @@ pub(crate) fn generate(project: &Project, classes: &[String], written: &mut Vec<
         let (form, module, ty) = (&entry.name, codegen::module_name(&entry.file), form_struct(&entry.name));
         if !routes.is_empty() {
             let body: String = routes.iter().map(|(p, r, params)| request_struct(p, r, params)).collect();
-            types.push_str(&format!("\n/// Os pedidos das rotas do {form}.\npub mod {module} {{\n    use aylis::api::{{ApiError, ApiRequest}};\n{body}}}\n"));
+            types.push_str(&format!("\n/// Os pedidos das rotas do {form}.\npub mod {module} {{\n{body}}}\n"));
         }
         for (_, r, _) in &routes {
             let h = &r.handler;
@@ -368,7 +413,7 @@ fn write_stubs(project: &Project, entry: &crate::FormEntry, module: &str, ty: &s
     for (path, r, _) in routes {
         let request = format!("req: crate::generated::api::{module}::{}", request_type(&r.handler));
         let summary = if r.summary.trim().is_empty() { String::new() } else { format!(": {}", one_line(&r.summary)) };
-        let label = r.kind.label(r.method);
+        let label = r.verbs();
         for (n, (h, shape)) in shapes(r).into_iter().enumerate().filter(|(_, (h, _))| missing(&text, h)) {
             let about = match (r.kind, n) {
                 (ApiRouteKind::Request, _) => format!("`{label} {path}`{summary}"),

@@ -900,6 +900,18 @@ export class ApiValues {
   file(name: string): ApiFile | null {
     return this.files(name)[0] ?? null;
   }
+
+  /** Os campos de um objeto, para o tipo gerado dele (null: não veio). */
+  fields(name: string): ApiValues | null {
+    const value = this.values[name];
+    return value !== null && typeof value === "object" && !Array.isArray(value) ? new ApiValues(this.ctx, value) : null;
+  }
+
+  /** Os campos de cada objeto de uma lista (null: não veio). */
+  fieldsList(name: string): ApiValues[] | null {
+    const value = this.values[name];
+    return Array.isArray(value) ? value.map((v) => new ApiValues(this.ctx, v as { [name: string]: Json })) : null;
+  }
 }
 
 export type ApiRouteHandler = (values: ApiValues, ctx: ApiContext) => ApiResponse | Promise<ApiResponse>;

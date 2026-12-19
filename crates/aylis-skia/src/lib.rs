@@ -230,7 +230,7 @@ impl SkiaRenderer {
 
     fn make_canvas<'a>(&'a self, canvas: &'a sk::Canvas, reuse: bool) -> SkiaCanvas<'a> {
         sync_fonts(&self.fonts, &self.font_sync);
-        SkiaCanvas { canvas, fonts: &self.fonts, images: &self.images, masks: Vec::new(), layers: &self.layers, cached: Vec::new(), reuse_frames: reuse }
+        SkiaCanvas { canvas, fonts: &self.fonts, images: &self.images, masks: Vec::new(), layers: &self.layers, cached: Vec::new(), reuse_frames: reuse, image_quality: aylis_core::ImageQuality::Auto }
     }
 
     /// Serviço de medição de texto com as mesmas fontes usadas na pintura.
@@ -500,6 +500,8 @@ pub struct SkiaCanvas<'a> {
     /// Pintura do próprio renderizador: o Skia lê os quadros em pixels sem cópia (veja
     /// [`PixelImage`]).
     reuse_frames: bool,
+    /// Como as imagens reduzidas saem ([`Canvas::set_image_quality`]).
+    image_quality: aylis_core::ImageQuality,
 }
 
 /// Um desenho sendo guardado: o canvas de antes e a superfície onde ele vai.
@@ -656,6 +658,19 @@ impl<'a> Canvas for SkiaCanvas<'a> {
         self.canvas.restore();
         self.canvas.restore();
         true
+    }
+
+    fn caches_glyphs(&self) -> bool {
+        // O cache de glifos do Skia: o emoji colorido redesenhado custa como uma imagem.
+        true
+    }
+
+    fn set_image_quality(&mut self, quality: aylis_core::ImageQuality) {
+        self.image_quality = quality;
+    }
+
+    fn image_quality(&self) -> aylis_core::ImageQuality {
+        self.image_quality
     }
 
     fn begin_cached(&mut self, key: u64, r: RectF) -> bool {
@@ -904,7 +919,20 @@ impl<'a> Canvas for SkiaCanvas<'a> {
         let mut paint = sk::Paint::default();
         paint.set_anti_alias(true);
         paint.set_alpha_f(opacity.clamp(0.0, 1.0));
-        let sampling = sk::SamplingOptions::new(sk::FilterMode::Linear, sk::MipmapMode::None);
+        // Reduzida a menos da metade (em pixels da tela), o linear lê só 2 × 2 pixels do original
+        // por pixel e a imagem serrilha: ali vão os mipmaps (a média da área, como o Direct2D com o
+        // cúbico de alta qualidade). No tamanho real e na ampliação, o linear de sempre.
+        let m = self.canvas.local_to_device_as_3x3();
+        let (sx, sy) = ((m.scale_x() * m.scale_x() + m.skew_y() * m.skew_y()).sqrt(), (m.skew_x() * m.skew_x() + m.scale_y() * m.scale_y()).sqrt());
+        let reduced = src.width > 0.0 && src.height > 0.0 && (dest.width * sx / src.width < 0.5 || dest.height * sy / src.height < 0.5);
+        // Os mipmaps saem da própria imagem e ficam no cache do Skia (o da imagem na memória e o
+        // da textura na placa): a redução seguinte da mesma imagem não os refaz. O quadro de um
+        // fluxo (vídeo, câmera) dura uma entrega: montar os mipmaps de cada um custava mais que
+        // o resto da pintura, e ele vai pelo linear (veja `Image::as_frame`), como tudo com
+        // `image_quality = fast`.
+        let fast = self.image_quality == aylis_core::ImageQuality::Fast;
+        let mipmap = if reduced && !image.is_frame() && !fast { sk::MipmapMode::Linear } else { sk::MipmapMode::None };
+        let sampling = sk::SamplingOptions::new(sk::FilterMode::Linear, mipmap);
         self.canvas.draw_image_rect_with_sampling_options(
             &sk_image,
             Some((&to_rect(src), sk::canvas::SrcRectConstraint::Fast)),
@@ -1133,6 +1161,16 @@ impl TextService for SkiaTextService {
     }
 }
 
+impl SkiaTextService {
+    /// A resposta do `has_glyphs` pelo parágrafo, sem o caminho rápido nem o cache: o teste
+    /// confere que os dois concordam em todo o catálogo de emojis.
+    #[doc(hidden)]
+    pub fn has_glyphs_by_paragraph(&self, text: &str, style: &TextStyle) -> bool {
+        sync_fonts(&self.fonts, &self.font_sync);
+        paragraph_has_glyphs(&self.fonts, text, style)
+    }
+}
+
 thread_local! {
     /// As respostas do `has_glyphs` (família + texto), da geração de fontes registradas
     /// guardada junto (`aylis_core::fonts::generation`): cada consulta monta um parágrafo.
@@ -1152,22 +1190,120 @@ fn has_glyphs(fonts: &FontCollection, text: &str, style: &TextStyle) -> bool {
     if let Some(known) = known {
         return known;
     }
+    // Sem ZWJ, basta cada caractere ter fonte (a pedida ou uma de reserva), o mesmo que o
+    // parágrafo diz, sem montar um: o `EmojiPicker` pergunta pelos ~1.900 emojis na primeira
+    // pintura, e o parágrafo (~0,7 ms cada) parava a tela ~1,4 s no Skia.
+    if !text.contains('\u{200D}') {
+        let found = text.chars().filter(|c| !invisible(*c)).all(|c| char_has_glyph(fonts, c, style));
+        remember_glyphs(generation, cache_key, found);
+        return found;
+    }
+    let found = paragraph_has_glyphs(fonts, text, style);
+    remember_glyphs(generation, cache_key, found);
+    found
+}
+
+/// Pelo parágrafo: todos os caracteres achados e, com ZWJ, uma figura só (a largura de um
+/// emoji, não a das partes lado a lado).
+fn paragraph_has_glyphs(fonts: &FontCollection, text: &str, style: &TextStyle) -> bool {
     let width = |t: &str| -> (f32, Option<usize>) {
         let mut paragraph = build_paragraph(fonts, t, style);
         paragraph.layout(1.0e6);
         (paragraph.max_intrinsic_width(), paragraph.unresolved_glyphs())
     };
     let (w, unresolved) = width(text);
-    let mut found = unresolved.is_none_or(|n| n == 0);
+    let found = unresolved.is_none_or(|n| n == 0);
     if found && text.contains('\u{200D}') {
-        found = w < width("\u{1F600}").0 * 1.4;
+        return w < width("\u{1F600}").0 * 1.4;
     }
+    found
+}
+
+/// Os caracteres que não desenham (o seletor de variação e as marcas das bandeiras das regiões):
+/// o parágrafo não procura fonte para eles.
+fn invisible(c: char) -> bool {
+    matches!(c, '\u{FE00}'..='\u{FE0F}' | '\u{E0000}'..='\u{E007F}' | '\u{E0100}'..='\u{E01EF}')
+}
+
+/// A geração das fontes e, por família e caractere, se há fonte.
+type CharAnswers = (u64, HashMap<(String, char), bool>);
+
+fn remember_glyphs(generation: u64, key: (String, String), found: bool) {
     GLYPH_ANSWERS.with(|a| {
         let mut a = a.borrow_mut();
         if a.0 != generation {
             *a = (generation, HashMap::new());
         }
-        a.1.insert(cache_key, found);
+        a.1.insert(key, found);
+    });
+}
+
+thread_local! {
+    /// Os caracteres com fonte (família + caractere), da geração de fontes guardada junto: os
+    /// emojis repetem caracteres (os tons de pele, o seletor de variação, as letras das
+    /// bandeiras).
+    static CHAR_ANSWERS: RefCell<CharAnswers> = RefCell::default();
+    /// As fontes de reserva já achadas, tentadas antes de perguntar ao sistema.
+    static FALLBACKS: RefCell<Vec<sk::Typeface>> = RefCell::default();
+    /// As fontes da família pedida (a geração, a família, o peso e o itálico da última consulta).
+    #[allow(clippy::type_complexity)]
+    static OWN_FONTS: RefCell<Option<((u64, String, u8, bool), Vec<sk::Typeface>)>> = RefCell::default();
+}
+
+/// A fonte pedida ou uma de reserva do sistema tem o caractere.
+fn char_has_glyph(fonts: &FontCollection, c: char, style: &TextStyle) -> bool {
+    let generation = aylis_core::fonts::generation();
+    let key = (style.font.family.clone(), c);
+    let known = CHAR_ANSWERS.with(|a| {
+        let a = a.borrow();
+        if a.0 == generation { a.1.get(&key).copied() } else { None }
+    });
+    if let Some(known) = known {
+        return known;
+    }
+    let mut collection = fonts.clone();
+    let weight = font_style(&style.font);
+    // A LastResort do macOS tem um glifo para qualquer caractere: o quadrado de "sem fonte".
+    let has = |t: &sk::Typeface| t.unichar_to_glyph(c as i32) != 0 && !t.family_name().contains("LastResort");
+    // Com as famílias (como o parágrafo): o `default_fallback_char` sem elas passa uma lista
+    // vazia como ponteiro nulo, que o Rust em depuração recusa.
+    let families = font_families(&style.font);
+    // Como o parágrafo: a fonte pedida, as de reserva já achadas (a de emoji desde o começo; a
+    // consulta do sistema, sozinha, não leva os emojis mais novos nem as marcas das bandeiras
+    // à fonte de emoji) e, por último, a reserva do sistema para o caractere.
+    let own = OWN_FONTS.with(|o| {
+        let mut o = o.borrow_mut();
+        let key = (generation, style.font.family.clone(), style.font.weight as u8, style.font.italic);
+        if o.as_ref().is_none_or(|(k, _)| *k != key) {
+            *o = Some((key, collection.find_typefaces(&families, weight)));
+        }
+        o.as_ref().is_some_and(|(_, t)| t.iter().any(has))
+    });
+    let found = own
+        || FALLBACKS.with(|f| {
+            let mut f = f.borrow_mut();
+            if f.is_empty()
+                && let Some(emoji) = collection.default_fallback_char_and_families(0x1F600, &families, weight, "", None)
+            {
+                f.push(emoji);
+            }
+            if f.iter().any(has) {
+                return true;
+            }
+            match collection.default_fallback_char_and_families(c as i32, &families, weight, "", None).filter(has) {
+                Some(t) => {
+                    f.push(t);
+                    true
+                }
+                None => false,
+            }
+        });
+    CHAR_ANSWERS.with(|a| {
+        let mut a = a.borrow_mut();
+        if a.0 != generation {
+            *a = (generation, HashMap::new());
+        }
+        a.1.insert(key, found);
     });
     found
 }

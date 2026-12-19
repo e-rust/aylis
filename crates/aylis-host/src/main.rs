@@ -51,7 +51,7 @@ use std::time::{Duration, Instant};
 
 use aylis_core::{ComponentId, Ui};
 use aylis_platform_winit::{Options, Renderer};
-use aylis_remote::{forward_events, handle_message, register_all, resolve};
+use aylis_remote::{forward_events, handle_message, resolve};
 use serde_json::{Value, json};
 
 type Error = Box<dyn std::error::Error>;
@@ -182,11 +182,17 @@ fn run(args: Args) -> Result<(), Error> {
         return Ok(bridge::run(address, tls, &args.backend, cwd, args.limits.clone(), args.sessions)?);
     }
     let mut ui = Ui::new();
-    register_all(&mut ui);
+    // Todas as classes das features do `aylis` ligadas no `Cargo.toml` (o mesmo registro do app
+    // em Rust executado pela IDE): o backend pode criar qualquer uma.
+    aylis::register_all(&mut ui);
     // Projeto: aberto antes do backend, que roda na pasta dele.
     let project = args.project.as_deref().map(aylis_project::Project::open).transpose()?;
     let main_form = match &project {
-        Some(p) => Some(aylis_project::install(&mut ui, p)?),
+        Some(p) => {
+            // A mesma preparação do app em Rust: a versão, o fuso, os formatos da região...
+            aylis::prepare_ui(&mut ui, p);
+            Some(aylis_project::install(&mut ui, p)?)
+        }
         None => None,
     };
     // Os DataModules criados no início: o `on_create` deles espera o backend estar pronto (o

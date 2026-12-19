@@ -262,6 +262,11 @@ inline constexpr const char* IconPosition_names[] = {"left", "right", "top"};
 inline const char* to_string(IconPosition v) { return IconPosition_names[static_cast<int>(v)]; }
 
 // Os valores de um enum do acesso tipado.
+enum class ImageQuality { Auto, Fast };
+inline constexpr const char* ImageQuality_names[] = {"auto", "fast"};
+inline const char* to_string(ImageQuality v) { return ImageQuality_names[static_cast<int>(v)]; }
+
+// Os valores de um enum do acesso tipado.
 enum class KeepAwake { Off, System, Display };
 inline constexpr const char* KeepAwake_names[] = {"off", "system", "display"};
 inline const char* to_string(KeepAwake v) { return KeepAwake_names[static_cast<int>(v)]; }
@@ -998,6 +1003,8 @@ struct Form : aylis::FormBase {
     void set_transition(Transition v) const { set_prop_("transition", aylis::Json(Transition_names[static_cast<int>(v)])); }
     LayerCaching layer_cache() const { return enum_of_<LayerCaching>(get_prop_("layer_cache"), LayerCaching_names); }
     void set_layer_cache(LayerCaching v) const { set_prop_("layer_cache", aylis::Json(LayerCaching_names[static_cast<int>(v)])); }
+    ImageQuality image_quality() const { return enum_of_<ImageQuality>(get_prop_("image_quality"), ImageQuality_names); }
+    void set_image_quality(ImageQuality v) const { set_prop_("image_quality", aylis::Json(ImageQuality_names[static_cast<int>(v)])); }
     long long frame_reuse_kb() const { return static_cast<long long>(get_prop_("frame_reuse_kb").number()); }
     void set_frame_reuse_kb(long long v) const { set_prop_("frame_reuse_kb", v); }
     bool topmost() const { return get_prop_("topmost").boolean(); }

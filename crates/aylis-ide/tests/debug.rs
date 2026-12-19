@@ -15,7 +15,7 @@ use aylis_project::{Language, create};
 #[ignore]
 fn the_ide_stops_at_a_breakpoint_steps_and_stops() {
     if aylis_tools::dap::codelldb().is_none() {
-        eprintln!("CodeLLDB não encontrado: teste pulado");
+        eprintln!("[aylis-skip] CodeLLDB não encontrado: teste pulado");
         return;
     }
     let base = std::env::temp_dir().join(format!("aylis_depurar_{}", std::process::id()));
@@ -101,7 +101,7 @@ fn the_ide_stops_at_a_breakpoint_steps_and_stops() {
 #[ignore]
 fn the_ide_debugs_a_go_project_by_attaching() {
     if aylis_tools::dap::delve().is_none() || aylis_tools::hostlang::find(Language::Go).is_err() || jobs::aylis_host().is_none() {
-        eprintln!("sem Go, Delve ou aylis-host (cargo build -p aylis-host): teste pulado");
+        eprintln!("[aylis-skip] sem Go, Delve ou aylis-host (cargo build -p aylis-host): teste pulado");
         return;
     }
     let base = std::env::temp_dir().join(format!("aylis_depurar_go_{}", std::process::id()));

@@ -42,6 +42,11 @@
 //!   a próxima abertura passa a ser a primeira;
 //! - `login [on|off]`: liga ou desliga o início com o sistema (`start_with_login`) e escreve o
 //!   estado; sem argumento, só o estado.
+//! - `system [atalho]` (19/12): o atalho global (`GlobalHotkey`, padrão Ctrl+Alt+F9) com o
+//!   `on_press` e o `on_error`, o estado da sessão e cada mudança, os aparelhos
+//!   (`ApplicationEvents.on_devices_change`), os monitores (`Screen.on_change`) e o fim da
+//!   sessão (`on_session_end`): aperte o atalho com outro programa em foco, bloqueie a tela,
+//!   ligue um fone ou um pendrive, mude a resolução.
 
 use aylis_core::*;
 
@@ -309,6 +314,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "transparency" => {
             say(format!("agora: {}", ui.system_transparency()));
             ui.on(screen, "on_transparency_change", move |ui, _, args| say(format!("on_transparency_change: {args:?} (agora {})", ui.system_transparency())));
+        }
+        "system" => {
+            let shortcut = args.get(2).cloned().unwrap_or_else(|| "Ctrl+Alt+F9".into());
+            let hotkey = ui.create("GlobalHotkey", Some(form))?;
+            ui.on(hotkey, "on_press", move |_, _, _| say("on_press".into()));
+            ui.on(hotkey, "on_error", move |_, _, args| say(format!("on_error: {args:?}")));
+            ui.set_prop(hotkey, "shortcut", shortcut.clone())?;
+            ui.set_prop(hotkey, "enabled", true)?;
+            say(format!("atalho {shortcut}; sessão: bloqueada {}, conectada {}", ui.session_locked(), ui.session_connected()));
+            ui.on(screen, "on_session_change", move |ui, _, _| say(format!("on_session_change: bloqueada {}, conectada {}", ui.session_locked(), ui.session_connected())));
+            ui.on(screen, "on_change", move |ui, _, _| say(format!("Screen.on_change: {} monitores", ui.monitors().len())));
+            let events = ui.create("ApplicationEvents", Some(form))?;
+            ui.on(events, "on_devices_change", move |_, _, _| say("on_devices_change".into()));
+            ui.on(events, "on_session_end", move |_, _, _| say("on_session_end".into()));
         }
         "session" => {
             say(format!("agora: bloqueada {}, conectada {}", ui.session_locked(), ui.session_connected()));

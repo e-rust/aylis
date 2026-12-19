@@ -15,6 +15,8 @@ O servidor HTTP da API (console e serviço). Com `active`, atende as rotas de to
 | `allow_network` | Atender a rede | lógico | Ouve na rede. Desligado (o padrão), só este computador alcança a API. |
 | `address` | Endereço | texto | O IP em que ouve; vazio: `127.0.0.1` ou, com `allow_network`, todos. |
 | `base_path` | Começo do caminho | texto | O começo de todos os caminhos (`/api/v1`). |
+| `case_insensitive_paths` | Caminho sem diferenciar maiúsculas | lógico | Acha a rota sem diferenciar maiúsculas na parte fixa do caminho (`/tsmecm/t07u` acha `/TSMECM/T07U`); o valor de um `{parâmetro}` chega como veio. Cada módulo pode mudar. |
+| `case_insensitive_params` | Parâmetros sem diferenciar maiúsculas | lógico | O nome dos parâmetros da query e do formulário sem diferenciar maiúsculas (`?TOP=` vale pelo `top`). Cada módulo e cada parâmetro podem mudar. |
 | `compress` | Comprimir as respostas | lógico | Compacta (gzip) as respostas de texto a partir de 1 KB, para quem aceita. |
 | `health_path` | Caminho da saúde | texto | O caminho em que o Docker ou o balanceador pergunta se está tudo bem (`/health`), fora do `base_path`: 200, ou 503 com um dos bancos fora do ar. `/health/live` diz só se o programa está de pé. Não conta no limite nem no registro. Vazio: não há. |
 | `metrics` | Contar métricas | lógico | Conta os pedidos, os tempos e os bytes de cada rota (o `ctx.metrics()` e o `metrics_path`). |
@@ -79,6 +81,7 @@ O servidor HTTP da API (console e serviço). Com `active`, atende as rotas de to
 | `tls_cert` | Certificado HTTPS | texto | O certificado do HTTPS, em PEM (o `fullchain.pem`); vazio: só HTTP, com o HTTPS no proxy da frente. Um caminho relativo é ao lado do executável. Trocado no disco (a renovação), vale em menos de um minuto, sem reiniciar. Com ele, a API fala também HTTP/2. |
 | `tls_key` | Chave do certificado | texto | A chave do certificado, em PEM (o `privkey.pem`). Fica no servidor, nunca no projeto. |
 | `trusted_proxies` | Proxies confiáveis | lista de textos (separados por `;`) | Os proxies na frente da API (nginx, Caddy, o balanceador), separados por `;`: um IP ou uma rede (`10.0.0.2;172.16.0.0/12`). Só deles se aceita o endereço de quem chamou (o `X-Forwarded-For`) e o número do pedido. Vazio: o `rate_limit` e o registro veem o endereço do proxy. |
+| `decode_slashes` | %2F como barra | lógico | O `%2F` (a barra codificada) vale como barra para achar a rota: `/pasta%2Farquivos` acha `/pasta/arquivos`. Nasce desligado: um proxy ou uma regra por caminho na frente da API pode ver outro endereço que ela, e dar passagem ao que não devia. O valor de um `{parâmetro}` continua podendo trazer o `%2F`. |
 | `metrics_token_env` | Variável do token das métricas | texto | A variável de ambiente com o token de quem lê as métricas pela rede (`Bearer`). |
 
 ## Eventos

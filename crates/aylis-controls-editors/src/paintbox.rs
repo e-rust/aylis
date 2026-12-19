@@ -34,10 +34,10 @@
 //! A imagem fica em pixels RGBA na memória; desenhar é feito aqui mesmo (não depende do
 //! renderizador), então o resultado é igual em todas as plataformas.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use aylis_core::{
-    Canvas, Color, Component, ControlBase, CursorShape, EventArgs, EventCtx, Image, Key, KeyEvent, PaintCtx, PointF, PointerButton, PointerEvent, Ui,
+    Canvas, Color, Component, ControlBase, CursorShape, EventArgs, EventCtx, Image, ImageSource, Key, KeyEvent, PaintCtx, PointF, PointerButton, PointerEvent, Ui,
     MethodInfo, PropEnum, PropKind, PropValue, RectF, Stroke, properties,
 };
 
@@ -350,6 +350,124 @@ impl Bitmap {
     }
 }
 
+/// O texto com o contorno pela distância: `text` é o texto desenhado na cor dele (RGBA sem
+/// pré-multiplicar, `w` x `h`) e `coverage`, se houver, o mesmo texto opaco (a silhueta; sem
+/// ele, vale o alfa de `text`). Cada pixel ganha o contorno pela distância até a letra, numa
+/// camada só com o alfa da `color`: a cor semitransparente fica uniforme (as cópias
+/// carimbadas se somavam em manchas), a espessura é exata, e o emoji colorido ganha o
+/// contorno na cor pedida (a silhueta vem do alfa dele). O texto vai por cima ("over").
+///
+/// A borda suave: dentro é o pixel com a cobertura da metade para cima, e a distância até a
+/// borda da letra é a distância até o centro do pixel de dentro mais próximo menos meio pixel
+/// (a borda passa entre os dois); o pixel de fora com cobertura parcial `a` tem a borda a
+/// `0,5 - a` do centro. O alfa do contorno é a parte do pixel dentro da espessura:
+/// `clamp(espessura + 0,5 - borda, 0, 1)`.
+fn outline_text(text: &[u8], coverage: Option<&[u8]>, w: u32, h: u32, outline: f32, color: Color) -> Vec<u8> {
+    let (w, h) = (w as usize, h as usize);
+    let n = w * h;
+    let cov = coverage.unwrap_or(text);
+    let alpha = |i: usize| cov.get(i * 4 + 3).copied().unwrap_or(0);
+    // O traço fino que não chega à metade em nenhum pixel usa a metade da maior cobertura, para
+    // não ficar sem contorno.
+    let max = (0..n).map(alpha).max().unwrap_or(0);
+    let inside = 128u8.min(max.div_ceil(2)).max(1);
+    let mut d2: Vec<f64> = (0..n).map(|i| if alpha(i) >= inside { 0.0 } else { f64::INFINITY }).collect();
+    squared_distances(&mut d2, w, h);
+    let (t, oa) = (outline as f64, color.a as f64 / 255.0);
+    let mut out = vec![0u8; n * 4];
+    for i in 0..n {
+        let a = alpha(i);
+        let edge = if a >= inside {
+            0.0
+        } else {
+            let far = d2[i].sqrt() - 0.5;
+            if a > 0 { far.min(0.5 - a as f64 / 255.0) } else { far }
+        };
+        let o = (t + 0.5 - edge).clamp(0.0, 1.0) * oa;
+        let Some(s) = text.get(i * 4..i * 4 + 4) else { break };
+        let ta = s[3] as f64 / 255.0;
+        let out_a = ta + o * (1.0 - ta);
+        if out_a <= 0.0 {
+            continue;
+        }
+        let mix = |tc: u8, oc: u8| ((tc as f64 * ta + oc as f64 * o * (1.0 - ta)) / out_a).round().clamp(0.0, 255.0) as u8;
+        out[i * 4..i * 4 + 4].copy_from_slice(&[mix(s[0], color.r), mix(s[1], color.g), mix(s[2], color.b), (out_a * 255.0).round().min(255.0) as u8]);
+    }
+    out
+}
+
+/// A transformada de distância euclidiana exata (Felzenszwalb e Huttenlocher): `grid` entra
+/// com 0 nos pixels de dentro e infinito nos de fora, e sai com o quadrado da distância de
+/// cada pixel ao de dentro mais próximo. Uma passada nas linhas e outra nas colunas, cada uma
+/// O(n): o contorno de 32 pixels custa o mesmo que o de 1.
+fn squared_distances(grid: &mut [f64], w: usize, h: usize) {
+    let longest = w.max(h);
+    let (mut f, mut d) = (vec![0.0f64; longest], vec![0.0f64; longest]);
+    let (mut v, mut z) = (Vec::with_capacity(longest), Vec::with_capacity(longest));
+    for y in 0..h {
+        let row = &mut grid[y * w..(y + 1) * w];
+        f[..w].copy_from_slice(row);
+        distance_1d(&f[..w], &mut d[..w], &mut v, &mut z);
+        row.copy_from_slice(&d[..w]);
+    }
+    for x in 0..w {
+        for (y, fy) in f[..h].iter_mut().enumerate() {
+            *fy = grid[y * w + x];
+        }
+        distance_1d(&f[..h], &mut d[..h], &mut v, &mut z);
+        for (y, &dy) in d[..h].iter().enumerate() {
+            grid[y * w + x] = dy;
+        }
+    }
+}
+
+/// A distância em uma dimensão: o envelope inferior das parábolas `(q - p)² + f[p]` dos pontos
+/// com `f` finito (`v`, os pontos do envelope; `z`, onde cada um começa a valer).
+fn distance_1d(f: &[f64], d: &mut [f64], v: &mut Vec<usize>, z: &mut Vec<f64>) {
+    v.clear();
+    z.clear();
+    for (q, &fq) in f.iter().enumerate() {
+        if !fq.is_finite() {
+            continue;
+        }
+        let lifted = fq + (q * q) as f64;
+        loop {
+            let top = v.last().copied();
+            match top {
+                None => {
+                    v.push(q);
+                    z.push(f64::NEG_INFINITY);
+                    break;
+                }
+                Some(p) => {
+                    let s = (lifted - (f[p] + (p * p) as f64)) / (2.0 * (q - p) as f64);
+                    if s <= z.last().copied().unwrap_or(f64::NEG_INFINITY) {
+                        v.pop();
+                        z.pop();
+                    } else {
+                        v.push(q);
+                        z.push(s);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    if v.is_empty() {
+        d.fill(f64::INFINITY);
+        return;
+    }
+    let mut k = 0;
+    for (q, out) in d.iter_mut().enumerate() {
+        while k + 1 < v.len() && z[k + 1] < q as f64 {
+            k += 1;
+        }
+        let p = v[k];
+        let dq = q as f64 - p as f64;
+        *out = dq * dq + f[p];
+    }
+}
+
 /// Uma imagem para desenhar com o mouse (o Paint). Veja o [módulo](self).
 pub struct PaintCanvas {
     pub base: ControlBase,
@@ -367,6 +485,13 @@ pub struct PaintCanvas {
     pub filled: bool,
     /// O aumento da imagem na tela (1 = tamanho real; de 0,1 a 16).
     pub zoom: f32,
+    /// O contorno do texto (a ferramenta `text` e o `draw_text`), em pixels da imagem: 0, sem
+    /// contorno (o padrão). O texto claro sobre um print, legível em qualquer fundo. Sai pela
+    /// distância de cada pixel até a letra, numa camada só: a espessura é exata e a cor
+    /// semitransparente fica uniforme.
+    pub text_outline: f32,
+    /// A cor do contorno do texto (o alfa dela vale para o contorno inteiro, por igual).
+    pub text_outline_color: Color,
     bitmap: Bitmap,
     undo: Vec<Bitmap>,
     redo: Vec<Bitmap>,
@@ -391,6 +516,34 @@ pub struct PaintCanvas {
     text_box: Option<TextBox>,
     /// A fonte do controle na última pintura: a do texto que vira pixel.
     text_font: RefCell<aylis_core::FontSpec>,
+    /// A prévia com contorno da caixa aberta e o que a gerou: repintar sem mudança (cada
+    /// piscada do cursor) desenha a imagem guardada, sem refazer o contorno.
+    text_preview: RefCell<Option<(PreviewKey, Option<PreviewImage>)>>,
+    /// Quantas vezes o contorno foi calculado (para os testes conferirem a prévia guardada).
+    outline_renders: Cell<u32>,
+}
+
+/// O que gera a prévia do texto com contorno. O zoom não entra: a imagem sai no tamanho da
+/// imagem (os pixels que o confirmar mistura) e o zoom só a estica na tela, como os blocos.
+#[derive(Clone, Debug, PartialEq)]
+struct PreviewKey {
+    text: String,
+    style: aylis_core::TextStyle,
+    outline: f32,
+    outline_color: Color,
+}
+
+/// A prévia pronta: a imagem, o tamanho e a margem do contorno (o canto fica `margin`
+/// pixels acima e à esquerda do ponto do texto).
+type PreviewImage = (Image, u32, u32, i32);
+
+/// O texto pronto para virar pixel: RGBA sem pré-multiplicar, com o canto `margin` pixels
+/// acima e à esquerda do ponto do texto (o espaço do contorno).
+struct TextPixels {
+    width: u32,
+    height: u32,
+    margin: i32,
+    rgba: Vec<u8>,
 }
 
 /// O texto sendo escrito: o canto (em pixels da imagem), o texto e a cor.
@@ -430,6 +583,8 @@ impl Default for PaintCanvas {
             brush_size: 3,
             filled: false,
             zoom: 1.0,
+            text_outline: 0.0,
+            text_outline_color: Color::rgb(255, 255, 255),
             bitmap: Bitmap::new(640, 400, Color::rgb(255, 255, 255)),
             undo: Vec::new(),
             redo: Vec::new(),
@@ -442,6 +597,8 @@ impl Default for PaintCanvas {
             resizing: None,
             text_box: None,
             text_font: RefCell::new(aylis_core::FontSpec::default()),
+            text_preview: RefCell::new(None),
+            outline_renders: Cell::new(0),
         };
         c.fit();
         c
@@ -810,6 +967,83 @@ impl PaintCanvas {
         (font.size * 1.3).ceil().max(1.0)
     }
 
+    /// O texto (com `\n` quebrando a linha) pronto para virar pixel, com o contorno: o
+    /// renderizador da plataforma desenha fora da tela e o contorno sai da cobertura das
+    /// letras ([`outline_text`]). A mesma função serve o `draw_text_at` e a prévia da caixa
+    /// aberta, então a prévia é o que vai para a imagem. `None` sem o desenho fora da tela.
+    fn text_pixels(&self, ui: &Ui, text: &str, color: Color) -> Option<TextPixels> {
+        let service = ui.services().offscreen.as_ref()?;
+        let style = self.text_style(color);
+        let lh = Self::text_line_height(&style.font);
+        let lines: Vec<&str> = text.split('\n').collect();
+        let width = lines.iter().map(|l| ui.measure_text(l, &style).width).fold(0.0f32, f32::max);
+        // A margem: 1 pixel e o contorno, dos dois lados.
+        let (outline, outline_color) = (self.outline_px(), self.text_outline_color);
+        let m = 1 + outline.ceil() as u32;
+        let (w, h) = ((width.ceil() as u32 + 2 + 2 * m).min(8192), ((lh * lines.len() as f32).ceil() as u32 + 2 * m).min(8192));
+        let len = (w * h * 4) as usize;
+        let render = |style: &aylis_core::TextStyle| {
+            let rgba = service.render_rgba(w, h, 1.0, Color::TRANSPARENT, &mut |canvas| {
+                for (i, line) in lines.iter().enumerate() {
+                    canvas.draw_text(line, RectF::new(m as f32, m as f32 + i as f32 * lh, w as f32, lh), style);
+                }
+            });
+            rgba.filter(|px| px.len() >= len).map(|mut px| {
+                px.truncate(len);
+                px
+            })
+        };
+        let text_rgba = render(&style)?;
+        let rgba = if outline > 0.0 {
+            self.outline_renders.set(self.outline_renders.get() + 1);
+            // A silhueta vem do texto opaco: com a cor do texto semitransparente, a cobertura
+            // dela não passaria da metade e o contorno não acharia as letras.
+            let coverage = if color.a == 255 {
+                None
+            } else {
+                let mut opaque = style.clone();
+                opaque.color = Color::rgba(color.r, color.g, color.b, 255);
+                Some(render(&opaque)?)
+            };
+            outline_text(&text_rgba, coverage.as_deref(), w, h, outline, outline_color)
+        } else {
+            text_rgba
+        };
+        Some(TextPixels { width: w, height: h, margin: m as i32, rgba })
+    }
+
+    /// A prévia com contorno da caixa aberta: a imagem do [`text_pixels`](Self::text_pixels),
+    /// guardada e refeita só quando muda o texto, o estilo ou o contorno (a piscada do cursor
+    /// e as outras repinturas não recalculam nada). `None` com o texto vazio ou sem o desenho
+    /// fora da tela.
+    fn outlined_preview(&self, ui: &Ui, tb: &TextBox) -> Option<PreviewImage> {
+        if tb.text.trim().is_empty() || ui.services().offscreen.is_none() {
+            return None;
+        }
+        let key = PreviewKey { text: tb.text.clone(), style: self.text_style(tb.color), outline: self.outline_px(), outline_color: self.text_outline_color };
+        let mut cache = self.text_preview.borrow_mut();
+        if let Some((k, image)) = cache.as_ref()
+            && *k == key
+        {
+            return image.clone();
+        }
+        let image = self.text_pixels(ui, &tb.text, tb.color).map(|p| (Image::rgba(p.width, p.height, p.rgba), p.width, p.height, p.margin));
+        *cache = Some((key, image.clone()));
+        image
+    }
+
+    /// Quantas vezes o contorno do texto foi calculado: os testes conferem que a caixa aberta
+    /// repintada sem mudança usa a prévia guardada.
+    #[doc(hidden)]
+    pub fn outline_renders(&self) -> u32 {
+        self.outline_renders.get()
+    }
+
+    /// O contorno do texto, limitado (0 a 32 pixels).
+    fn outline_px(&self) -> f32 {
+        if self.text_outline.is_finite() { self.text_outline.clamp(0.0, 32.0) } else { 0.0 }
+    }
+
     /// O estilo do texto que vira pixel.
     fn text_style(&self, color: Color) -> aylis_core::TextStyle {
         let font = self.text_font.borrow().clone();
@@ -824,28 +1058,39 @@ impl PaintCanvas {
         if text.trim().is_empty() {
             return false;
         }
-        let style = self.text_style(color);
-        let lh = Self::text_line_height(&style.font);
-        let lines: Vec<&str> = text.split('\n').collect();
-        let width = lines.iter().map(|l| ui.measure_text(l, &style).width).fold(0.0f32, f32::max);
-        let (w, h) = ((width.ceil() as u32 + 4).min(8192), ((lh * lines.len() as f32).ceil() as u32 + 2).min(8192));
-        let Some(service) = ui.services().offscreen.as_ref() else { return false };
-        let rgba = service.render_rgba(w, h, 1.0, Color::TRANSPARENT, &mut |canvas| {
-            for (i, line) in lines.iter().enumerate() {
-                canvas.draw_text(line, RectF::new(1.0, 1.0 + i as f32 * lh, w as f32, lh), &style);
-            }
-        });
-        let Some(rgba) = rgba.filter(|px| px.len() >= (w * h * 4) as usize) else { return false };
-        self.commit_selection();
-        self.checkpoint();
-        self.bitmap.blend(x - 1, y - 1, w, h, &rgba);
-        self.changed_area(x - 1, y - 1, x + w as i32, y + h as i32);
+        let Some(px) = self.text_pixels(ui, text, color) else { return false };
+        self.blend_text(x, y, &px);
         true
     }
 
-    /// Confirma a caixa do texto aberta: o texto vira pixel. `true` se mudou a imagem.
+    /// Mistura o texto pronto na imagem com o ponto do texto em (x, y) (dá para desfazer).
+    fn blend_text(&mut self, x: i32, y: i32, px: &TextPixels) {
+        self.commit_selection();
+        self.checkpoint();
+        let (x0, y0) = (x - px.margin, y - px.margin);
+        self.bitmap.blend(x0, y0, px.width, px.height, &px.rgba);
+        self.changed_area(x0, y0, x0 + px.width as i32, y0 + px.height as i32);
+    }
+
+    /// Confirma a caixa do texto aberta: o texto vira pixel. `true` se mudou a imagem. A
+    /// prévia guardada, se ainda é deste texto, vai direto para a imagem (o contorno grosso
+    /// não é calculado de novo ao confirmar).
     pub fn commit_text(&mut self, ui: &Ui) -> bool {
         let Some(tb) = self.text_box.take() else { return false };
+        let cached = self.text_preview.get_mut().take();
+        if tb.text.trim().is_empty() {
+            return false;
+        }
+        let key = PreviewKey { text: tb.text.clone(), style: self.text_style(tb.color), outline: self.outline_px(), outline_color: self.text_outline_color };
+        if let Some((k, Some((image, width, height, margin)))) = cached
+            && k == key
+            && let ImageSource::Rgba { pixels, .. } = image.source()
+            && pixels.len() == (width * height * 4) as usize
+        {
+            let px = TextPixels { width, height, margin, rgba: pixels.clone() };
+            self.blend_text(tb.x, tb.y, &px);
+            return true;
+        }
         self.draw_text_at(ui, tb.x, tb.y, &tb.text, tb.color)
     }
 
@@ -857,7 +1102,8 @@ impl PaintCanvas {
         let lines: Vec<&str> = tb.text.split('\n').collect();
         let width = lines.iter().map(|l| canvas_measure(l, &style)).fold(style.font.size, f32::max);
         let z = self.zoom.clamp(0.1, 16.0);
-        Some(RectF::new(tb.x as f32 * z, tb.y as f32 * z, (width + 4.0) * z, lh * lines.len() as f32 * z).inflate(3.0))
+        let outline = self.outline_px();
+        Some(RectF::new((tb.x as f32 - outline) * z, (tb.y as f32 - outline) * z, (width + 4.0 + 2.0 * outline) * z, (lh * lines.len() as f32 + 2.0 * outline) * z).inflate(3.0))
     }
 
     fn after_set(&mut self, name: &str) {
@@ -1000,7 +1246,9 @@ impl Component for PaintCanvas {
         back_color: Color => "Appearance",
         brush_size: i64 [min(1.0), max(1000.0)] => "Behavior",
         filled: bool => "Behavior",
-        zoom: f32 => "Appearance";
+        zoom: f32 => "Appearance",
+        text_outline: f32 [min(0.0), max(32.0)] => "Appearance",
+        text_outline_color: Color => "Appearance";
         events: on_change: (), on_pick: ColorPick, on_cursor: PaintCursor;
         on_set: after_set
     }
@@ -1056,7 +1304,7 @@ impl Component for PaintCanvas {
             let (x0, y0, x1, y1) = (start.0.min(end.0), start.1.min(end.1), start.0.max(end.0), start.1.max(end.1));
             let mut preview = Bitmap::new((x1 - x0 + 1 + 2 * self.size()) as u32, (y1 - y0 + 1 + 2 * self.size()) as u32, Color::rgba(0, 0, 0, 0));
             let off = (x0 - self.size(), y0 - self.size());
-            let mut me = PaintCanvas { tool: self.tool, color: self.color, back_color: self.back_color, brush_size: self.brush_size, filled: self.filled, ..Default::default() };
+            let mut me = PaintCanvas { tool: self.tool, color: self.color, back_color: self.back_color, brush_size: self.brush_size, filled: self.filled, text_outline: self.text_outline, text_outline_color: self.text_outline_color, ..Default::default() };
             me.shape(&mut preview, button, (start.0 - off.0, start.1 - off.1), (end.0 - off.0, end.1 - off.1));
             let z = self.zoom.clamp(0.1, 16.0);
             let dest = RectF::new(off.0 as f32 * z, off.1 as f32 * z, preview.width as f32 * z, preview.height as f32 * z);
@@ -1103,9 +1351,18 @@ impl Component for PaintCanvas {
             style.font.size *= z;
             let lines: Vec<&str> = tb.text.split('\n').collect();
             let (x, y) = (tb.x as f32 * z, tb.y as f32 * z);
-            for (i, line) in lines.iter().enumerate() {
-                let w = canvas.measure_text(line, &style).width + 8.0;
-                canvas.draw_text(line, RectF::new(x, y + i as f32 * lh, w, lh), &style);
+            // Com contorno: a imagem guardada, os mesmos pixels que o confirmar mistura (no
+            // tamanho da imagem, esticada pelo zoom como os blocos). Sem contorno, ou sem o
+            // desenho fora da tela (onde o texto nem vira pixel), o texto direto, sem contorno.
+            let preview = if self.outline_px() > 0.0 { self.outlined_preview(ctx.ui, tb) } else { None };
+            if let Some((image, w, h, m)) = preview {
+                let dest = RectF::new((tb.x - m) as f32 * z, (tb.y - m) as f32 * z, w as f32 * z, h as f32 * z);
+                canvas.draw_image(&image, RectF::new(0.0, 0.0, w as f32, h as f32), dest, 1.0);
+            } else {
+                for (i, line) in lines.iter().enumerate() {
+                    let w = canvas.measure_text(line, &style).width + 8.0;
+                    canvas.draw_text(line, RectF::new(x, y + i as f32 * lh, w, lh), &style);
+                }
             }
             let last = lines.last().copied().unwrap_or("");
             let caret_x = x + canvas.measure_text(last, &style).width + 1.0;
@@ -1139,6 +1396,7 @@ impl Component for PaintCanvas {
                 }
                 Key::Escape => {
                     self.text_box = None;
+                    *self.text_preview.get_mut() = None;
                     true
                 }
                 _ => false,

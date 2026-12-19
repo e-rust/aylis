@@ -150,6 +150,9 @@ impl Ui {
     /// Atualiza o agendamento do timer de `id` (depois de mudar `interval`/`enabled`
     /// direto nos campos do componente).
     pub fn sync_timer(&mut self, id: ComponentId) {
+        // O aviso das mudanças do sistema (sem timer: veja `Timed::watches_system`).
+        let watches = self.component(id).and_then(|c| c.timed()).is_some_and(|t| t.watches_system());
+        crate::monitors::watch_system(self, id, watches);
         // Pedido de recomeçar (o aviso mostrado de novo): o prazo conta de agora.
         // Pelo `entry_mut`, não pelo `component_mut`: este só lê o pedido, e o `component_mut`
         // marcaria o form inteiro para layout e pintura (cada `set_prop` passa por aqui).

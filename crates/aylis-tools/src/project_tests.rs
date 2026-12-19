@@ -526,7 +526,7 @@ AYLIS_TEST_DONE 1 ok, 1 falharam");
         let root = PathBuf::from(root.display().to_string().trim_start_matches(r"\\?\"));
         for language in [Language::Java, Language::Cpp, Language::Pascal] {
             if let Err(e) = crate::hostlang::find(language) {
-                eprintln!("{}: pulado ({e})", language.name());
+                eprintln!("[aylis-skip] {}: pulado ({e})", language.name());
                 continue;
             }
             let mut project = Project::open(root.join("examples/Calculadora/Calculadora.aylisproj")).unwrap();

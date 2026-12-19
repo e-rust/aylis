@@ -132,10 +132,10 @@ fn server_with(props: Value, resources: Option<Box<dyn aylis_core::platform::Res
             route("avisar", "/avisar", json!([int("n")])),
             { "class": "ApiRoute", "name": "rot_conversa", "kind": "websocket", "path": "/conversa", "handler": "conversa", "access": "public" },
             { "class": "ApiRoute", "name": "rot_avisos", "kind": "events", "path": "/avisos", "handler": "avisos", "access": "public" },
-            { "class": "ApiRoute", "name": "rot_enviar", "method": "post", "path": "/arquivos/{id}", "handler": "enviar", "access": "public",
+            { "class": "ApiRoute", "name": "rot_enviar", "methods": "post", "path": "/arquivos/{id}", "handler": "enviar", "access": "public",
               "params": [int("id")], "stream_body": true, "max_body": 1_i64 << 40 },
-            { "class": "ApiRoute", "name": "rot_pouco", "method": "post", "path": "/pouco", "handler": "pouco", "access": "public", "stream_body": true, "max_body": 1000 },
-            { "class": "ApiRoute", "name": "rot_ignora", "method": "post", "path": "/ignora", "handler": "ignora", "access": "public", "stream_body": true, "max_body": 1_i64 << 40 }
+            { "class": "ApiRoute", "name": "rot_pouco", "methods": "post", "path": "/pouco", "handler": "pouco", "access": "public", "stream_body": true, "max_body": 1000 },
+            { "class": "ApiRoute", "name": "rot_ignora", "methods": "post", "path": "/ignora", "handler": "ignora", "access": "public", "stream_body": true, "max_body": 1_i64 << 40 }
         ] } ] } });
     let mut ui = Ui::new();
     if resources.is_some() {

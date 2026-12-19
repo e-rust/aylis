@@ -1934,6 +1934,10 @@ impl Component for VirtualList {
         (self.horizontal(), !self.horizontal())
     }
 
+    fn own_scroll(&self) -> Option<&dyn aylis_core::OwnScroll> {
+        Some(self)
+    }
+
     fn wheel(&mut self, ctx: &mut EventCtx<'_>, event: &WheelEvent) {
         // O dedo para os lados numa lista vertical com `swipe_actions`: arrasta a linha tocada
         // (decidido em 14/11); o `touch_end` deixa aberta ou fecha.
@@ -2114,6 +2118,11 @@ impl Component for VirtualList {
             let count = self.count(ctx.ui);
             let target = self.item_target(count, index, align, inset);
             self.code_scroll(ctx, target, animated, Some((index, align, inset)));
+        } else if let Some(&aylis_core::RevealScroll(delta)) = message.downcast_ref::<aylis_core::RevealScroll>() {
+            // O "trazer à vista" do núcleo (o foco que anda pelo Tab para uma linha meio fora).
+            let d = if self.horizontal() { delta.x } else { delta.y };
+            let target = (self.offset + d).clamp(0.0, self.max_offset(self.count(ctx.ui)));
+            self.code_scroll(ctx, target, false, None);
         } else if let Some(&ScrollBy(delta)) = message.downcast_ref::<ScrollBy>() {
             let target = (self.offset + delta).clamp(0.0, self.max_offset(self.count(ctx.ui)));
             self.code_scroll(ctx, target, false, None);
@@ -2127,6 +2136,19 @@ impl Component for VirtualList {
         }
     }
 
+}
+
+/// A lista rola pelo próprio `offset` (as linhas são reaproveitadas): o "trazer à vista" do
+/// núcleo pergunta aqui e manda a rolagem pela mensagem.
+impl aylis_core::OwnScroll for VirtualList {
+    fn scroll_position(&self) -> PointF {
+        if self.horizontal() { PointF::new(self.offset, 0.0) } else { PointF::new(0.0, self.offset) }
+    }
+
+    fn scroll_max(&self, ui: &Ui) -> PointF {
+        let max = self.max_offset(self.count(ui));
+        if self.horizontal() { PointF::new(max, 0.0) } else { PointF::new(0.0, max) }
+    }
 }
 
 impl ChildPointer for VirtualList {

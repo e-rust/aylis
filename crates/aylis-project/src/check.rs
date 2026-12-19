@@ -218,7 +218,7 @@ fn api_in(project: &Project) -> Vec<Issue> {
         let message = || format!("{}.{}: a página de {folder} não foi publicada (aylis-tool api-pages <projeto> {})", s.form, s.name, page.folder());
         (!project.dir().join(&folder).join("index.html").is_file()).then(|| Issue::error("", "", message()))
     });
-    aylis_api::model::check(&modules)
+    aylis_api::model::check(&aylis_api::model::with_server(servers.first(), modules.clone()))
         .into_iter()
         .chain(aylis_api::model::check_sites(&sites))
         .chain(aylis_api::model::check_tasks(&tasks))
@@ -430,6 +430,130 @@ fn platform_in(project: &Project, web: bool, code: &dyn Fn() -> Vec<(std::path::
     out
 }
 
+/// Os nomes de um pacote de ícones da IDE (`resources/icons/<pacote>.txt`), lidos uma vez por
+/// processo (o material tem ~3 MB); `None`: não é um pacote da IDE.
+pub(crate) fn ide_icon_names(pack: &str) -> Option<std::sync::Arc<std::collections::HashSet<String>>> {
+    type Packs = std::collections::HashMap<String, Option<std::sync::Arc<std::collections::HashSet<String>>>>;
+    static CACHE: std::sync::Mutex<Option<Packs>> = std::sync::Mutex::new(None);
+    let mut cache = CACHE.lock().ok()?;
+    cache
+        .get_or_insert_with(Default::default)
+        .entry(pack.to_string())
+        .or_insert_with(|| {
+            let text = std::fs::read_to_string(crate::codegen::resources_dir().join("icons").join(format!("{pack}.txt"))).ok()?;
+            Some(std::sync::Arc::new(text.lines().filter(|l| !l.starts_with('#')).filter_map(|l| l.split_once('\t')).map(|(n, _)| n.to_string()).collect()))
+        })
+        .clone()
+}
+
+/// O ícone de pacote da IDE que o pacote não tem (`material:expand_more`): a mensagem, com o
+/// nome atual quando é um nome antigo do Material Icons. `None`: o pacote tem (ou não é da IDE).
+fn missing_icon(pack: &str, name: &str) -> Option<String> {
+    let names = ide_icon_names(pack)?;
+    if names.contains(name) {
+        return None;
+    }
+    let icon = format!("{pack}:{name}");
+    Some(match aylis_icons::renamed(&icon) {
+        Some(Some(new)) => format!("o ícone {icon} não existe (é um nome antigo do Material Icons); o nome atual é {new}"),
+        Some(None) => format!("o ícone {icon} não existe (é um nome antigo do Material Icons, sem equivalente no pacote): escolha outro no seletor de ícones"),
+        None => format!("o ícone {icon} não existe no pacote {pack}"),
+    })
+}
+
+/// Os ícones de pacote dos forms que o pacote não tem (o componente fica sem ícone).
+fn icons_in(layouts: &[(&crate::FormEntry, serde_json::Value)]) -> Vec<Issue> {
+    let packs = crate::codegen::icon_packs();
+    let mut out = Vec::new();
+    for (entry, layout) in layouts {
+        for node in nodes(layout) {
+            let Some(obj) = node.as_object() else { continue };
+            for (key, value) in obj {
+                let texts: Vec<&str> = match value {
+                    serde_json::Value::String(s) => vec![s.as_str()],
+                    serde_json::Value::Array(a) => a.iter().filter_map(|v| v.as_str()).collect(),
+                    _ => continue,
+                };
+                for text in texts {
+                    let mut cited = Default::default();
+                    crate::codegen::scan_citations(text, &packs, &mut cited);
+                    for (pack, names) in cited {
+                        for name in names {
+                            if let Some(message) = missing_icon(&pack, &name) {
+                                out.push(Issue::warning(&entry.name, name_of(node), format!("{key}: {message}")));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Os ícones de pacote do projeto fora dos forms: a lista `icons` do `.aylisproj` (cada nome
+/// existe no pacote) e o código (o texto `"material:add"` e a constante `material::ADD`).
+fn icons_project(project: &Project, code: &[(std::path::PathBuf, String)]) -> Vec<Issue> {
+    let packs = crate::codegen::icon_packs();
+    let mut out = Vec::new();
+    // O ícone do app (`publish.icon`): o que a publicação e a janela leem.
+    let app_icon = project.publish.icon.trim();
+    if !app_icon.is_empty() {
+        let ext = std::path::Path::new(app_icon).extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+        if !["png", "jpg", "jpeg", "svg"].contains(&ext.as_str()) {
+            out.push(Issue::warning("", "", format!("o ícone do app ({app_icon}) precisa ser PNG, JPEG ou SVG: o .ico, a janela e a bandeja não leem outro formato")));
+        } else if !project.file(app_icon).is_file() {
+            out.push(Issue::warning("", "", format!("o ícone do app ({app_icon}) não existe no projeto")));
+        }
+    }
+    for item in project.icons.iter().map(|i| i.trim()).filter(|i| !i.is_empty()) {
+        let Some((pack, name)) = item.split_once(':') else {
+            out.push(Issue::warning("", "", format!("a lista icons do projeto tem '{item}', que não é pacote:nome (material:add)")));
+            continue;
+        };
+        if let Some(message) = missing_icon(pack, name) {
+            out.push(Issue::warning("", "", format!("a lista icons do projeto: {message}")));
+        } else if ide_icon_names(pack).is_none() && !project.dir().join("assets/icons").join(format!("{pack}.txt")).is_file() {
+            out.push(Issue::warning("", "", format!("a lista icons do projeto tem '{item}', de um pacote que não existe ({} ou assets/icons/{pack}.txt)", packs.join(", "))));
+        }
+    }
+    let code_ext = ["rs", "py", "ts", "cs", "java", "go", "cpp", "hpp", "pas"];
+    for (path, text) in code.iter().filter(|(p, _)| p.extension().is_some_and(|e| code_ext.contains(&e.to_string_lossy().as_ref()))) {
+        let file = path.strip_prefix(project.dir()).unwrap_or(path).to_string_lossy().replace('\\', "/");
+        let mut cited = Default::default();
+        crate::codegen::scan_citations(text, &packs, &mut cited);
+        for (pack, names) in cited {
+            for name in names {
+                if let Some(message) = missing_icon(&pack, &name) {
+                    out.push(Issue::warning("", "", format!("{file}: {message}")));
+                }
+            }
+        }
+        // O `use` com `*` ou apelido: o build não acha as constantes que o código usa por ele.
+        if path.extension().is_some_and(|e| e == "rs") {
+            for import in aylis_build::opaque_icon_imports(text, &packs) {
+                out.push(Issue::warning("", "", format!("{file}: o `use ...::{import}` esconde os ícones que o código usa, e eles não vão para o app; cite as constantes (`use aylis::icons::material::{{ADD, DELETE}}` ou `material::ADD`)")));
+            }
+        }
+        // A constante que não existe: o compilador recusa (Rust, C#...), e aqui vem o nome atual.
+        let dir = crate::codegen::resources_dir().join("icons");
+        for (pack, constant) in aylis_build::cited_icon_constants(text, &packs) {
+            if ide_icon_names(&pack).is_none() || aylis_build::icon_by_constant(&dir, &pack, &constant).is_some() {
+                continue;
+            }
+            let module = pack.replace('-', "_");
+            let guess = constant.trim_start_matches('_').to_lowercase();
+            let hint = match aylis_icons::renamed(&format!("{pack}:{guess}")) {
+                Some(Some(new)) => format!(" (é o nome antigo de {new}: use {module}::{})", aylis_build::icon_constant(new.split_once(':').map_or(new.as_str(), |(_, n)| n))),
+                Some(None) => " (é um nome antigo do Material Icons, sem equivalente no pacote)".to_string(),
+                None => String::new(),
+            };
+            out.push(Issue::warning("", "", format!("{file}: a constante {module}::{constant} não existe no pacote {pack}{hint}")));
+        }
+    }
+    out
+}
+
 /// Todas as verificações, para "Executar", "Publicar" e o `aylis-tool check`. Com `ui` (as
 /// classes registradas), também as referências entre componentes; `web`: o que só vale no
 /// navegador.
@@ -507,7 +631,8 @@ fn data_fields_in(layouts: &[(&crate::FormEntry, serde_json::Value)]) -> Vec<Iss
 
 /// Muda o que a verificação confere: mudar faz conferir tudo de novo.
 /// 2: o aviso do handler que nenhum evento chama.
-const CHECK_VERSION: u32 = 2;
+/// 3: os ícones que o pacote não tem (nos forms, no código e na lista `icons`).
+const CHECK_VERSION: u32 = 3;
 
 /// O que a última verificação achou em cada form, em `generated/components/checked.json`.
 #[derive(Default, serde::Serialize, serde::Deserialize)]
@@ -652,6 +777,7 @@ pub fn project_changed(project: &Project, mut ui: Option<&mut aylis_core::Ui>, w
         found.extend(references_in(project, ui, &loaded));
     }
     found.extend(fonts_in(project, &fresh));
+    found.extend(icons_in(&fresh));
     // Os de antes dos que não mudaram, os novos dos conferidos e os do projeto todo.
     let mut issues: Vec<Issue> = found.iter().filter(|i| i.form.is_empty() || rechecked(&i.form)).cloned().collect();
     for entry in project.forms.iter().filter(|e| !rechecked(&e.name)) {
@@ -669,6 +795,7 @@ pub fn project_changed(project: &Project, mut ui: Option<&mut aylis_core::Ui>, w
     issues.extend(api_in(project));
     issues.extend(api_clients_in(project));
     issues.extend(platform_in(project, web, &|| code.clone()));
+    issues.extend(icons_project(project, &code));
     save_checked(project, &version, &fresh, &issues, Some(old));
     issues
 }
@@ -688,6 +815,8 @@ fn project_all(project: &Project, ui: Option<&mut aylis_core::Ui>, web: bool, la
     out.extend(code_paths_in(project, layouts, &code));
     out.extend(platform_in(project, web, &|| code.clone()));
     out.extend(fonts_in(project, layouts));
+    out.extend(icons_in(layouts));
+    out.extend(icons_project(project, &code));
     out
 }
 

@@ -2,9 +2,7 @@
 name = "aylis-api"
 description = "As APIs do Aylis: o servidor HTTP, os módulos e as rotas como componentes"
 readme = "README.md"
-# 0.27.1: a 0.27.0 saiu no crates.io sem as páginas prontas. Volta ao `version.workspace` na
-# próxima versão do Aylis.
-version = "0.27.1"
+version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -27,9 +25,9 @@ stats-page = ["stats"]
 https = ["server", "dep:tokio-rustls", "hyper/http2", "hyper-util/http2", "hyper-util/server-auto"]
 
 [dependencies]
-aylis-core = { version = "0.27.0", path = "../aylis-core" }
+aylis-core = { version = "0.28.0", path = "../aylis-core" }
 # Sem os provedores: o programa liga os dos bancos que usa.
-aylis-db = { version = "0.27.0", path = "../aylis-db", optional = true }
+aylis-db = { version = "0.28.0", path = "../aylis-db", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

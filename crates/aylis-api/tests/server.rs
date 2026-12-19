@@ -50,11 +50,11 @@ fn layout(server: Value) -> Value {
         { "class": "ApiModule", "name": "modClientes", "title": "Clientes", "path": "/clientes", "children": [
             { "class": "ApiRoute", "name": "rotObter", "path": "/{id}", "handler": "obter", "permission": "clientes.ler",
               "params": [{ "name": "id", "kind": "integer", "min": "1" }, { "name": "detalhe", "kind": "boolean", "default": "false" }] },
-            { "class": "ApiRoute", "name": "rotCriar", "method": "post", "handler": "criar", "permission": "clientes.gravar",
+            { "class": "ApiRoute", "name": "rotCriar", "methods": "post", "handler": "criar", "permission": "clientes.gravar",
               "params": [{ "name": "nome", "place": "body", "required": true, "min": "3" }, { "name": "tipo", "place": "body", "values": "pf;pj" }, { "name": "nascimento", "place": "body", "kind": "date" }] },
             { "class": "ApiRoute", "name": "rotOff", "path": "/desligada", "handler": "erro", "access": "public", "enabled": false } ] },
         { "class": "ApiModule", "name": "modAcesso", "title": "Acesso", "children": [
-            { "class": "ApiRoute", "name": "rotLogin", "method": "post", "path": "/login", "access": "public", "handler": "entrar" },
+            { "class": "ApiRoute", "name": "rotLogin", "methods": "post", "path": "/login", "access": "public", "handler": "entrar" },
             { "class": "ApiRoute", "name": "rotLento", "path": "/lento", "access": "public", "handler": "lento" },
             { "class": "ApiRoute", "name": "rotPanico", "path": "/panico", "access": "public", "handler": "panico" },
             { "class": "ApiRoute", "name": "rotErro", "path": "/erro", "access": "public", "handler": "erro" },

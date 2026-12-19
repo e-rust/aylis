@@ -180,3 +180,22 @@ fn each_language_has_its_own_formats() {
     // Desconhecido: o inglês dos EUA.
     assert_eq!(LocaleInfo::for_language("xx"), LocaleInfo::en_us());
 }
+
+/// Os formatos da região do sistema (o desktop) com os nomes do idioma do app; o formato de data
+/// de um sistema vira o do Aylis; sem quem leia a região, valem os do idioma.
+#[test]
+fn the_system_region_formats_keep_the_names_of_the_language() {
+    use aylis_core::platform::{LocaleInfo, app_locale, set_system_formats};
+    assert_eq!(LocaleInfo::date_pattern_from_system("d/M/yyyy").as_deref(), Some("dd/mm/yyyy"));
+    assert_eq!(LocaleInfo::date_pattern_from_system("M/d/yy").as_deref(), Some("mm/dd/yyyy"));
+    assert_eq!(LocaleInfo::date_pattern_from_system("yyyy-MM-dd").as_deref(), Some("yyyy-mm-dd"));
+    assert_eq!(LocaleInfo::date_pattern_from_system("dd.MM.yyyy").as_deref(), Some("dd.mm.yyyy"));
+    assert_eq!(LocaleInfo::date_pattern_from_system("dddd, d 'de' MMMM"), None, "sem o ano");
+    // Uma região alemã com o app em inglês: a vírgula decimal e a data alemã, os meses em inglês.
+    set_system_formats(Some(|| Some(LocaleInfo::for_language("de-DE"))));
+    let mixed = app_locale("en-US");
+    assert_eq!((mixed.decimal_separator, mixed.short_date_format.as_str()), (',', "dd.mm.yyyy"));
+    assert_eq!(mixed.month_names[0], "January");
+    set_system_formats(None);
+    assert_eq!(app_locale("en-US").decimal_separator, '.');
+}

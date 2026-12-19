@@ -25,6 +25,8 @@
     procedure SetTransition(Value: TTransition);
     function GetLayerCache: TLayerCaching;
     procedure SetLayerCache(Value: TLayerCaching);
+    function GetImageQuality: TImageQuality;
+    procedure SetImageQuality(Value: TImageQuality);
     function GetFrameReuseKb: Int64;
     procedure SetFrameReuseKb(Value: Int64);
     function GetTopmost: Boolean;
@@ -377,6 +379,7 @@
     property WindowState: TWindowState read GetWindowState write SetWindowState;
     property Transition: TTransition read GetTransition write SetTransition;
     property LayerCache: TLayerCaching read GetLayerCache write SetLayerCache;
+    property ImageQuality: TImageQuality read GetImageQuality write SetImageQuality;
     property FrameReuseKb: Int64 read GetFrameReuseKb write SetFrameReuseKb;
     property Topmost: Boolean read GetTopmost write SetTopmost;
     property Bottommost: Boolean read GetBottommost write SetBottommost;
@@ -658,6 +661,16 @@ end;
 procedure TForm.SetLayerCache(Value: TLayerCaching);
 begin
   SetProp('layer_cache', TJSONString.Create(LayerCachingNames[Value]));
+end;
+
+function TForm.GetImageQuality: TImageQuality;
+begin
+  Result := ImageQualityOf(GetProp('image_quality'));
+end;
+
+procedure TForm.SetImageQuality(Value: TImageQuality);
+begin
+  SetProp('image_quality', TJSONString.Create(ImageQualityNames[Value]));
 end;
 
 function TForm.GetFrameReuseKb: Int64;

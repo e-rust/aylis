@@ -73,6 +73,25 @@ pub(crate) fn rgba(art: &[&str; 16], factor: u32) -> Vec<u8> {
     out
 }
 
+/// A imagem da mão aberta (`Grab`) ou fechada (`Grabbing`) que o app mostra, no múltiplo de 16
+/// mais perto de `size` (0: 32), e a ponta (o `Ui::system_cursor_image`).
+pub(crate) fn image(shape: CursorShape, size: u32) -> Option<aylis_core::system_windows::SystemCursorImage> {
+    let art = match shape {
+        CursorShape::Grab => &OPEN,
+        CursorShape::Grabbing => &CLOSED,
+        _ => return None,
+    };
+    let factor = if size == 0 { 2 } else { ((size as f32 / 16.0).round() as u32).clamp(1, 16) };
+    let side = 16 * factor;
+    Some(aylis_core::system_windows::SystemCursorImage {
+        width: side,
+        height: side,
+        hot_x: u32::from(HOTSPOT.0) * factor,
+        hot_y: u32::from(HOTSPOT.1) * factor,
+        rgba: rgba(art, factor),
+    })
+}
+
 /// As duas mãos em cada escala inteira, de 1 a 4 (a de cada monitor sai da mais perto).
 pub(crate) fn create(event_loop: &ActiveEventLoop) -> Vec<(u32, CustomCursor, CustomCursor)> {
     (1..=4)

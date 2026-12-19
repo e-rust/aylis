@@ -811,3 +811,33 @@ fn joystick_follows_the_drag_and_springs_back() {
 fn tree_items(texts: &[String]) -> String {
     serde_json::to_string(&texts.iter().map(|t| serde_json::json!({ "text": t })).collect::<Vec<_>>()).unwrap()
 }
+
+/// Os campos de número e de data de tamanho fixo, vindos do form, leem a região no primeiro
+/// layout: só liam quando mudavam de tamanho, e o de tamanho fixo mostrava "1234.50" numa região
+/// com vírgula. Na mesma passada, o `on_resize` chega uma vez a quem o ouve.
+#[test]
+fn fixed_size_fields_read_the_region_on_the_first_layout() {
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    ui.services_mut().locale = Some(Box::new(LocaleInfo::pt_br()));
+    let doc = serde_json::json!({ "root": { "class": "Form", "name": "frmTeste", "width": 300, "height": 120, "children": [
+        { "class": "NumberBox", "name": "numValor", "left": 8, "top": 8, "decimals": 2, "max": 1000000, "value": 1234.5 },
+        { "class": "DateEdit", "name": "datVenc", "left": 8, "top": 48, "date": "2026-12-19" }
+    ] } });
+    let f = aylis_json::load_value(&mut ui, &doc, None).unwrap();
+    ui.show(f).unwrap();
+    let n = ui.find("numValor").unwrap();
+    let d = ui.find("datVenc").unwrap();
+    let resizes = Rc::new(RefCell::new(0));
+    let r = resizes.clone();
+    ui.on(n, "on_resize", move |_, _, _| *r.borrow_mut() += 1);
+    ui.layout();
+    ui.process_events();
+    assert_eq!(ui.get_prop(n, "text").unwrap(), PropValue::String("1234,50".into()));
+    assert_eq!(ui.get_prop(d, "text").unwrap(), PropValue::String("19/12/2026".into()));
+    assert_eq!(*resizes.borrow(), 1, "o on_resize da primeira vez");
+    ui.layout();
+    ui.process_events();
+    assert_eq!(*resizes.borrow(), 1, "só na primeira vez");
+}
+

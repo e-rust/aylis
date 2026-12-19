@@ -9,14 +9,18 @@ use aylis_tools::Target;
 use aylis_tools::process::{Control, Event, LineKind};
 use aylis_tools::run::{Options, run};
 
+mod common;
+
+/// O projeto numa pasta fixa (`common::fixed_dir`: o que ele compilou fica para a próxima rodada),
+/// travada até o fim do processo.
 fn project(kind: ProjectKind, name: &str) -> Project {
-    let base = std::env::temp_dir().join(format!("aylis_project_kinds_{}_{name}_{}", kind.key(), std::process::id()));
-    let _ = std::fs::remove_dir_all(&base);
-    std::fs::create_dir_all(&base).unwrap();
-    let mut project = create_kind(&base, name, Language::Rust, kind).unwrap();
+    let base = common::fixed_dir(&format!("project_kinds_{}_{name}", kind.key()));
+    let mut project = create_kind(&base.path, name, Language::Rust, kind).unwrap();
     project.sdk = aylis_project::codegen::aylis_root().to_string();
     project.save().unwrap();
     aylis_project::codegen::generate(&project).unwrap();
+    common::workspace_lock(&project.code_dir());
+    std::mem::forget(base);
     project
 }
 
@@ -55,7 +59,6 @@ fn the_console_runs_without_a_window_and_ends_when_idle() {
     assert_eq!(result.as_deref(), Ok("Programa terminou."), "{lines:?}");
     // O `set_timeout` rodou: o laço esperou o que estava agendado e terminou sozinho.
     assert_eq!(lines, ["ola do console", "depois do timer"]);
-    let _ = std::fs::remove_dir_all(project.dir());
 }
 
 #[test]
@@ -66,7 +69,6 @@ fn the_service_runs_as_a_console_with_start_and_stop() {
     let (result, lines) = execute(&project);
     assert_eq!(result.as_deref(), Ok("Programa terminou."), "{lines:?}");
     assert_eq!(lines, ["comecou", "parou"]);
-    let _ = std::fs::remove_dir_all(project.dir());
 }
 
 #[test]
@@ -88,7 +90,6 @@ fn the_library_is_loaded_and_the_exported_function_is_called() {
     let (result, lines) = execute(&project);
     assert!(result.as_deref().is_ok_and(|r| r.contains("código 1")), "{result:?} {lines:?}");
     assert!(lines.iter().any(|l| l.contains("fails: recusado")), "{lines:?}");
-    let _ = std::fs::remove_dir_all(project.dir());
 }
 
 /// Os crates que o programa leva (o `cargo tree`), como a publicação o compila.
@@ -126,9 +127,37 @@ fn the_programs_without_a_window_do_not_carry_the_screen() {
             let crates = crates_of(&project);
             assert!(crates.iter().any(|c| c == "aylis-platform-winit"), "a Notification precisa da tela: {crates:?}");
         }
-        let _ = std::fs::remove_dir_all(project.dir());
-    }
+        }
     let project = project(ProjectKind::Library, "ComTela");
     assert!(crates_of(&project).iter().any(|c| c == "aylis-platform-winit"));
-    let _ = std::fs::remove_dir_all(project.dir());
+}
+
+/// Uma API com os campos de um objeto e uma rota de dois métodos (relatado por um app): o tipo
+/// gerado de cada objeto compila e o handler os lê pelo nome do campo.
+#[test]
+fn the_api_handler_reads_the_typed_fields_of_an_object() {
+    let mut project = project(ProjectKind::Console, "ApiCampos");
+    aylis_project::new_project::add_api(&mut project).unwrap();
+    let file = project.file(&project.form("dmStatus").unwrap().file);
+    let mut form: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    let pedido = serde_json::json!({ "name": "pedido", "place": "body", "kind": "object", "required": true, "fields": [
+        { "name": "cliente", "kind": "object", "required": true, "fields": [{ "name": "nome-completo", "required": true }] },
+        { "name": "itens", "kind": "list", "fields": [{ "name": "codigo", "kind": "integer", "required": true }, { "name": "qtd", "kind": "integer", "default": "1" }] }] });
+    let route = &mut form["root"]["children"][0]["children"][0];
+    route["methods"] = serde_json::json!(["get", "post"]);
+    route["params"] = serde_json::json!([pedido, { "name": "area.left", "kind": "integer" }]);
+    std::fs::write(&file, form.to_string()).unwrap();
+    aylis_project::codegen::generate(&project).unwrap();
+    let generated = std::fs::read_to_string(project.code_dir().join("generated/api.rs")).unwrap();
+    assert!(generated.contains("pub struct ConsultarRequestPedidoCliente {") && generated.contains("pub itens: Option<Vec<ConsultarRequestPedidoItens>>,"), "{generated}");
+    // O handler usa os campos: se o tipo gerado não compilar, o check falha.
+    let code = project.code_dir().join("src/forms/status.rs");
+    let text = std::fs::read_to_string(&code).unwrap();
+    let body = "let itens = req.pedido.itens.unwrap_or_default();\n        let total: i64 = itens.iter().map(|i| i.codigo * i.qtd).sum();\n        let _ = (ctx.method(), req.area_left);\n        Ok(ApiResponse::json(&aylis::json::serde_json::json!({ \"nome\": req.pedido.cliente.nome_completo, \"total\": total })))";
+    let at = text.find("fn consultar(").expect("o handler");
+    let stub = "let _ = (req, ctx);\n        Err(ApiError::not_implemented())";
+    let rel = text[at..].find(stub).expect("o corpo do esqueleto");
+    std::fs::write(&code, format!("{}{body}{}", &text[..at + rel], &text[at + rel + stub.len()..])).unwrap();
+    let out = std::process::Command::new("cargo").args(["check", "--quiet", "--manifest-path"]).arg(project.code_dir().join("Cargo.toml")).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
 }

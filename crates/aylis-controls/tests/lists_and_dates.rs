@@ -799,3 +799,28 @@ fn lists_and_dates_expose_accessible_items() {
     assert!(ui.access_action(pg, two, ItemAction::Click));
     assert_eq!(ui.get_prop(pg, "page").unwrap(), PropValue::Int(2));
 }
+
+/// O `show_button` do `DateEdit` e do `DateTimeEdit`: ligado (o padrão), o clique na ponta e o
+/// F4 abrem o calendário; desligado, nenhum abre, e o campo continua de digitar.
+#[test]
+fn date_fields_without_the_button_do_not_open_the_calendar() {
+    for class in ["DateEdit", "DateTimeEdit"] {
+        let (mut ui, f) = setup(400.0, 400.0);
+        let d = ui.create(class, Some(f)).unwrap();
+        place(&mut ui, d, 10.0, 10.0, 200.0, 30.0);
+        pump(&mut ui);
+        assert_eq!(ui.get_prop(d, "show_button"), Ok(PropValue::Bool(true)), "{class}: o padrão");
+        click(&mut ui, f, 200.0, 25.0);
+        pump(&mut ui);
+        assert!(popup::<Calendar>(&ui, f).is_some_and(|c| ui.control(c).unwrap().visible()), "{class}: o clique na ponta abre");
+        key(&mut ui, f, Key::Escape);
+        pump(&mut ui);
+
+        ui.set_prop(d, "show_button", false).unwrap();
+        click(&mut ui, f, 200.0, 25.0);
+        key(&mut ui, f, Key::F(4));
+        key_m(&mut ui, f, Key::Down, Modifiers { alt: true, ..Default::default() });
+        pump(&mut ui);
+        assert!(!popup::<Calendar>(&ui, f).is_some_and(|c| ui.control(c).unwrap().visible()), "{class}: sem o botão, nada abre");
+    }
+}

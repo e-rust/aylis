@@ -166,8 +166,20 @@ impl Ui {
     /// A plataforma informa os monitores (só conta como mudança se a lista mudou).
     pub fn set_monitors(&mut self, monitors: Vec<Monitor>) {
         if monitors != self.monitors {
+            // A primeira lista (a da abertura) não é mudança: quem já ouve passa a contar dela.
+            let first = self.monitors.is_empty();
             self.monitors = monitors;
             self.monitors_version += 1;
+            if first {
+                let now = self.monitors_version;
+                if self.extension_ref::<SystemWatchers>().is_some() {
+                    for (_, seen) in &mut self.extension::<SystemWatchers>().ids {
+                        seen[0] = now;
+                    }
+                }
+            } else {
+                notify_system_watchers(self);
+            }
         }
     }
 
@@ -392,10 +404,14 @@ impl Ui {
     pub fn set_system_transparency(&mut self, on: bool) {
         let state = self.extension::<DesktopState>();
         if state.transparency != Some(on) {
-            if state.transparency.is_some() {
+            let changed = state.transparency.is_some();
+            if changed {
                 state.transparency_version += 1;
             }
             state.transparency = Some(on);
+            if changed {
+                notify_system_watchers(self);
+            }
             // O vidro dos temas segue ([`Ui::glass_blurs`]).
             self.invalidate();
         }
@@ -434,10 +450,14 @@ impl Ui {
     pub fn set_system_session(&mut self, locked: bool, connected: bool) {
         let state = self.extension::<DesktopState>();
         if state.session != Some((locked, connected)) {
-            if state.session.is_some() {
+            let changed = state.session.is_some();
+            if changed {
                 state.session_version += 1;
             }
             state.session = Some((locked, connected));
+            if changed {
+                notify_system_watchers(self);
+            }
         }
     }
 
@@ -523,4 +543,85 @@ impl crate::prop::PropEnum for FormVisibility {
     fn index(self) -> usize {
         self as usize
     }
+}
+
+/// O que mudou no sistema desde o último aviso ao componente ([`Timed::system_changed`]).
+///
+/// [`Timed::system_changed`]: crate::Timed::system_changed
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SystemChanges {
+    /// A lista de monitores ([`Ui::monitors`]).
+    pub monitors: bool,
+    /// Os "Efeitos de transparência" ([`Ui::system_transparency`]).
+    pub transparency: bool,
+    /// A sessão ([`Ui::session_locked`], [`Ui::session_connected`]).
+    pub session: bool,
+}
+
+/// As versões que um componente já viu: monitores, transparência e sessão.
+fn system_versions(ui: &Ui) -> [u64; 3] {
+    [ui.monitors_version(), ui.system_transparency_version(), ui.system_session_version()]
+}
+
+/// Os componentes que querem o aviso das mudanças do sistema (`Timed::watches_system`), com as
+/// versões que cada um já viu, e se já há um aviso a caminho.
+#[derive(Default)]
+struct SystemWatchers {
+    ids: Vec<(ComponentId, [u64; 3])>,
+    queued: bool,
+}
+
+/// Liga ou desliga o aviso de `id` (pelo `sync_timer`, que roda ao criar e a cada propriedade).
+/// O que mudou antes de ligar não é aviso.
+pub(crate) fn watch_system(ui: &mut Ui, id: ComponentId, on: bool) {
+    let known = ui.extension_ref::<SystemWatchers>().is_some_and(|w| w.ids.iter().any(|(w, _)| *w == id));
+    if known != on {
+        let seen = system_versions(ui);
+        let ids = &mut ui.extension::<SystemWatchers>().ids;
+        if on {
+            ids.push((id, seen));
+        } else {
+            ids.retain(|(w, _)| *w != id);
+        }
+    }
+}
+
+/// O sistema mudou: os componentes que ouvem recebem o aviso na volta seguinte do laço (fora do
+/// que a plataforma estava fazendo), um aviso só para várias mudanças juntas.
+fn notify_system_watchers(ui: &mut Ui) {
+    let Some(w) = ui.extension_ref::<SystemWatchers>() else { return };
+    if w.ids.is_empty() || w.queued {
+        return;
+    }
+    ui.extension::<SystemWatchers>().queued = true;
+    ui.poster().post(|ui| {
+        let now = system_versions(ui);
+        let watchers = {
+            let w = ui.extension::<SystemWatchers>();
+            w.queued = false;
+            std::mem::take(&mut w.ids)
+        };
+        let mut kept = Vec::with_capacity(watchers.len());
+        for (id, seen) in watchers {
+            if ui.component(id).is_none() && ui.cb(id).is_none() {
+                continue;
+            }
+            let changes = SystemChanges { monitors: seen[0] != now[0], transparency: seen[1] != now[1], session: seen[2] != now[2] };
+            kept.push((id, now));
+            if changes != SystemChanges::default() {
+                ui.with_component(id, |c, ctx| {
+                    if let Some(t) = c.timed_mut() {
+                        t.system_changed(ctx, changes);
+                    }
+                });
+            }
+        }
+        // Quem passou a ouvir durante os avisos (um handler que criou um `Screen`) fica também.
+        let w = ui.extension::<SystemWatchers>();
+        for (id, seen) in kept.into_iter().rev() {
+            if !w.ids.iter().any(|(w, _)| *w == id) {
+                w.ids.insert(0, (id, seen));
+            }
+        }
+    });
 }

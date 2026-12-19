@@ -410,6 +410,9 @@ type
     function Value(const Column: string): TJSONData;
   end;
 
+  TApiValues = class;
+  TApiValuesList = array of TApiValues;
+
   { Os parâmetros de um pedido, já conferidos: o pedido tipado gerado lê daqui. }
   TApiValues = class
   private
@@ -431,6 +434,10 @@ type
     { Um opcional (Null: não veio). }
     function Optional(const Name: string): Variant;
     function OptionalDate(const Name: string): Variant;
+    { Os campos de um objeto, para o tipo gerado dele (nil: não veio). }
+    function AsFields(const Name: string): TApiValues;
+    { Os campos de cada objeto de uma lista (vazia: não veio). }
+    function AsFieldsList(const Name: string): TApiValuesList;
   end;
 
   { As funções da API. Rodam em várias threads ao mesmo tempo. }
@@ -3354,6 +3361,33 @@ begin
     Result := AsDate(Name)
   else
     Result := Null;
+end;
+
+function TApiValues.AsFields(const Name: string): TApiValues;
+begin
+  Result := nil;
+  if Values.Find(Name) is TJSONObject then
+  begin
+    Result := TApiValues.Create(FCtx, TJSONObject(Values.Find(Name)));
+    FCtx.Keep(Result);
+  end;
+end;
+
+function TApiValues.AsFieldsList(const Name: string): TApiValuesList;
+var
+  List: TJSONArray;
+  I: Integer;
+begin
+  Result := nil;
+  List := AsList(Name);
+  if List = nil then
+    Exit;
+  SetLength(Result, List.Count);
+  for I := 0 to List.Count - 1 do
+  begin
+    Result[I] := TApiValues.Create(FCtx, List.Objects[I]);
+    FCtx.Keep(Result[I]);
+  end;
 end;
 
 constructor TApiCalls.Create(AOwner: TAylis);

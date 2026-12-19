@@ -825,6 +825,9 @@ As 17 issues abertas (3 a 19), relatadas na 0.23.0.
 | As migrações | Scripts SQL numerados nos `assets`, escritos pelo app: o Aylis não deduz mudança de tabela. Um script que já rodou e mudou é erro, e não aviso. |
 | "A página de documentação e de estatísticas devem ser projetos web criados no Aylis, que permitam alterar para páginas personalizadas" | Dois projetos web em `crates/aylis-api/pages`, que vão prontos dentro do programa; a personalizada é uma cópia do projeto dentro do projeto da API, publicada nos `assets`. Recusado um editor de aparência: a página inteira é do usuário, com as ferramentas que ele já usa. A pronta sai do programa quando há uma personalizada, para não pesar à toa. A página exportada (o `.html` avulso) continua num arquivo só e só para ler. |
 | "Os dados de estatísticas devem ficar salvos em SQLite na API, com período de retenção configurável", o gráfico de 10 em 10 segundos e as chamadas de cada rota | Um arquivo do próprio servidor (`stats_file`), sem pedir um `Database`. Os 10 segundos ficam 2 dias e os minutos, até o `stats_days`: guardar 30 dias de 10 em 10 segundos seria muito arquivo para um detalhe que ninguém vê num mês. Das chamadas, só as últimas de cada rota, com o IP e o usuário, sem o conteúdo nem os valores da pesquisa. A gravação é de 10 em 10 segundos, numa thread à parte, e um arquivo com defeito não derruba a API. Entre várias cópias, cada uma tem o seu. |
+| "quando estiver em um projeto de API não deveria aparecer lista de componentes visuais [...] no projeto que não é api não faz sentido mostrar coisas de API" — "imagino a tela de rotas em uma aba fixa" | A paleta e os menus seguem o tipo do projeto: o console e o serviço sem nada de tela, o app e a biblioteca sem a API e o banco (o que é de cada feature, pelo `aylis_build::CLASSES`; a classe de um pacote vale em todos). A aba fixa é do framework (`pinned` no `TabStrip`), e não um caso só da IDE. É do projeto de API o console ou o serviço com um `ApiServer`; o console sem ele abre a tela numa janela, para criar a API. |
+| "Ao editar o handler da rota deve permitir eu abrir o fonte onde está ele, como no inspetor de objetos" | O "→" ao lado do handler, igual ao do evento no inspetor, na rota, na tabela e na tarefa. Ele passa pelo OK do cadastro (confere e grava antes) para o fonte abrir na função que já existe no form; um cadastro recusado não sai para o código. |
+| Uma API vinda de outro servidor (pedido de suporte, 18/12) | Decidido item a item. O caminho e os nomes sem diferenciar maiúsculas e o `%2F` como barra, tudo desligado (mexe na segurança e muda o que já funciona), no servidor e no módulo, para migrar uma parte por vez. Nomes com ponto e colchetes como os de formulário, que o pedido guarda e o código troca por `_`. Os campos de um objeto (`fields`) com tipo próprio em todas as linguagens, e não um mapa solto: o servidor confere e o handler não repete. Regras entre parâmetros declaradas (`one_of`, `any_of`, `exclusive`, `all_or_none`, com grupos), e não código no handler. Um conjunto de métodos com um handler só, no lugar de copiar a rota. O handler continua síncrono, como no Indy (uma thread por pedido, o `workers` é o tamanho do grupo); o `ctx.block_on` só para a biblioteca que só tem `async`. |
 | HTTPS na própria API | Com o certificado em arquivo, para quem não tem um proxy. Emitir o certificado fica com quem já faz isso (o certbot, o win-acme); a API só percebe a troca. |
 
 ## 46. Os contornos de um app de conversas (16/12)
@@ -858,3 +861,74 @@ As 17 issues abertas (3 a 19), relatadas na 0.23.0.
 | Imagens que só existem na memória | `put_resource` e `remove_resource` no `Ui`, por cima do serviço de recursos, valendo para todo controle e pelo protocolo. Quem guarda tira: o Aylis não limpa sozinho. |
 | Forms antigos com o `Popover` gravado `"visible": true` | Nada: a 0.26.0 já não grava, a 0.x não converte formatos, e um popover aberto ao iniciar pode ser de propósito. |
 
+## 49. Os pedidos de três apps de desktop e de um de celular (18/12)
+
+Decididos com o autor item a item; o que não se fez está na última coluna.
+
+| Pedido | Decisão |
+|---|---|
+| A imagem reduzida a menos da metade sai serrilhada | Alta qualidade na redução forte nos três renderizadores (o cúbico do Direct2D, os mipmaps do Skia; o navegador já fazia). Medido antes e depois. O quadro de vídeo fica de fora (`Image::as_frame`): ele dura uma entrega, e montar os mipmaps de cada um derrubou uma grade de 81 câmeras de 17 para 10 quadros por segundo. |
+| O `EmojiPicker` trava ao abrir | Cada emoji guardado depois de desenhado, e os novos aos poucos, com um limite de tempo por quadro. Um cache de glifos no renderizador ficou de fora: o ganho estava na grade. |
+| As setas do `TabControl` trocam de aba com o foco num campo dentro dela | As setas, o Home e o End só com o foco nas abas; sem `show_tabs`, nem elas nem o Ctrl+Tab. |
+| A janela fica menor que o mínimo quando outro programa a redimensiona | O mínimo do form vale em todo pedido de tamanho, também o de fora; a minimizada fica parada; a posição guardada não grava nem abre abaixo do mínimo. |
+| O foco numa linha da `VirtualList` não a traz à vista | O "trazer à vista" pergunta ao contêiner com rolagem própria (`OwnScroll`), e a lista rola pela própria barra. |
+| O `Popover` aberto para cima não acompanha o campo que cresce | Acompanha pela borda do lado em que abriu. Recusado um `match_width`: a largura se acerta no `on_resize` do campo, numa linha. |
+| O ícone na `TitleBar` | `icon` à esquerda do título; `app` usa o do projeto, e o `Ui` ganhou a troca do ícone do app. Sem `icon_color`: a cor vem do tema. |
+| Trocar a dona de uma janela aberta | O `set_form_owner` com as duas abertas chega ao sistema. |
+| O botão do `DateTimeEdit` | `show_button` (ligado por padrão) no `DateTimeEdit` e no `DateEdit`; desligado, nem o F4. Estilos por dia ficaram de fora (outra leva, se pedirem). |
+| Um avatar com nome, cor e dica por pessoa | `items` no `AvatarGroup`; o `names` continua. |
+| O ícone de pacote que não foi embutido some sem aviso | Aviso em execução (uma vez por nome), a lista `icons` no projeto, o `check` conferindo os nomes. E, pedido do autor, os ícones tipados: uma constante por ícone de pacote num crate à parte (medido: cerca de 4 s uma vez, nada na recompilação nem no executável); nas outras linguagens, só as citadas. |
+| Nomes antigos do Material Icons | Sem apelidos: o app troca para os nomes atuais. A tabela dos nomes antigos só sugere o atual (no aviso, no `check` e na busca de ícones). |
+| O ícone do projeto em SVG não aparece na janela | O build desenha o SVG num PNG de 256 px para a janela e a bandeja. |
+| Âncoras de um controle que nasce escondido | Reproduzido (o frame posto numa célula de outro tamanho): o layout de desenho do form é assentado logo depois de carregar. |
+| Pintura que não atualiza depois do `get_mut` | Não reproduzido; o teste ficou. |
+| A janela maximizada aparece um instante sem pintura | Não reproduzido na versão atual: a medição do relato era de antes da 0.9.0. |
+| O quadro de vídeo da placa direto na tela no Linux (DMA-BUF) | Leva própria: o WSL não serve (não tem `/dev/dri`); precisa de um Linux de verdade nesta máquina. |
+| O contorno do texto no `PaintCanvas` | `text_outline` e `text_outline_color` (o contorno das letras do núcleo, igual nos três renderizadores). |
+| Atalho global do sistema | O componente `GlobalHotkey`. O `swallow` (a tecla não chega aos outros programas) nasce desligado: mexe no que os outros programas recebem. No macOS ainda não. |
+| A bandeja: o clique com o app como administrador, o ícone padrão, o selo e o balão | Os quatro; o `balloon_style` `classic` só no Windows (fora dele, a notificação). |
+| Fim da sessão, aparelhos, administrador, instância única, iniciar com o sistema, espaço em disco | No `ApplicationEvents`: `on_session_ending` (a recusa segura o desligamento com a mensagem na tela do Windows) e `on_session_end`; `on_devices_change` com as rajadas juntadas (no Linux, o uevent do kernel pelo netlink, sem depender da `libudev`); `is_elevated` e `relaunch_elevated`; a instância única aceita a cópia do mesmo usuário em qualquer nível; o `start_with_login` lê o liga/desliga do Gerenciador de Tarefas; `disk_space`. |
+| As janelas e o cursor do sistema, as teclas, a tela cheia de outro programa, a escala do sistema | No `Screen`. Ver e capturar as janelas dos outros programas só com o `allow_screen_capture`: mexe em privacidade, então nasce fechado. No Linux, as janelas e a captura pelo X11 (no Wayland o sistema não mostra as dos outros) e o cursor pelo tema do Xcursor. |
+| O `Screen` gastando um timer | Os três eventos passam a vir dos avisos do sistema; parado não gasta. |
+| A Lixeira | `move_to_trash` no `AppLink`, atrás da feature `trash`. |
+| Os formatos regionais | No desktop, os da região do sistema, com os nomes da língua do app. |
+| A área de transferência travando a tela | A gravação vai para uma thread do Aylis, numa fila que guarda a ordem. |
+| Pasta observada | O `FolderWatcher`, com a biblioteca atrás da feature `folder-watcher`. |
+| Desenhar fora da tela em outra thread | `render_offscreen_rgba`, só no Rust. |
+| Proxy e progresso no `HttpClient` | `proxy` (o do sistema por padrão), `on_progress` e a chamada bloqueante (só no Rust, para thread de trabalho). |
+| Reconhecer texto em imagem | O `TextRecognizer` com o provedor `WindowsOcr`, pela regra dos provedores; a feature `ocr` liga o motor do Windows, e o componente existe sempre. |
+| O tema do sistema sem `Ui` | `aylis::platform::system_appearance()`. |
+| O teclado físico no Android perde o Shift | As duas correções: o caractere com os modificadores e a tecla com o Shift, o Ctrl e o Alt; e, achado ao reproduzir, os modificadores que o winit não informa no Android vêm das próprias teclas. |
+| O vídeo de uma janela secundária cai para poucos quadros depois de fechar outra | Defeito do núcleo (a marca deixada no form fechado prendia a fila); corrigido e reproduzido antes e depois. |
+
+### A revisão do que foi dado como feito (19/12)
+
+O autor pediu a revisão do que esta leva deu como feito; quinze pontos não estavam feitos direito, e
+cada correção foi decidida com ele, um por vez.
+
+| Ponto | Decisão |
+|---|---|
+| O atalho global no Wayland perdia a resposta do portal e registrava várias vezes | A resposta assinada antes do pedido (o caminho previsto pelo `handle_token`); a recusa tardia vai ao `on_error` (o serviço ganhou o aviso `failed`); o componente registra uma vez, depois das propriedades da vez. |
+| A lixeira sem caminho para ligar | O gerador liga a feature `trash` quando o código cita o `move_to_trash` (em qualquer linguagem); `trash` aceita à mão em `features`; o host a liga. |
+| O `set_form_owner` só no Windows | No X11, o `WM_TRANSIENT_FOR`. No Wayland (o winit não dá a dona) e no macOS (a janela filha se move junto, outro comportamento), limitação documentada. |
+| A troca de monitor perdida pela trava de 2 s | O aviso do sistema confere na hora; a conferência barrada marca um despertar único no fim da trava. No macOS, o aviso do AppKit. |
+| O estado da sessão no Linux | O logind: a sessão gráfica do processo, `LockedHint` e `Active`, seguidos pelo `PropertiesChanged`. |
+| O host das outras linguagens sem a região e sem as features | `aylis::prepare_ui`, usado pelo app em Rust e pelo host; o host liga as features das classes de desktop, conferido por teste. O host em release cresceu de 71,1 MB para 80,9 MB (+14%); o autor manteve: ligar pelo uso pediria um host por projeto. |
+| O contorno do `PaintCanvas` borrava com transparência | O contorno pela distância até a letra, numa camada só (transparência igual, espessura exata, emoji pela silhueta, igual nos três renderizadores porque é sobre os pixels); a prévia da caixa aberta guardada. O traço nos renderizadores foi descartado: o emoji ficaria sem contorno. |
+| O `AudioOutput` conferia uma vez só depois do aviso | Uma série curta (0,5 s, 2 s e 5 s depois do último aviso): a saída de som aparece depois do aparelho. |
+| O tratador de erros do X11 trocado por instantes | Um tratador do Aylis só, encadeado ao anterior, que separa os erros pela conexão. |
+| As medições do 155 e do 162 | A mesma cena antes e depois, nos dois renderizadores, gravadas em `medicoes/`. |
+| As reproduções sem teste | Testes com janela de verdade para o mínimo e para a maximizada; o `get_mut` com o caso do relato; a instância única elevada conferida na VM. |
+| O `Popover` sem o teste do ajuste do `on_open` | O teste. |
+| O aviso do ícone só no app de depurar | O aviso simples também no publicado; a sugestão do nome atual só no de depurar (a tabela não vai para o publicado). |
+| Afirmações erradas nas respostas e o `WmiQuery.on_event` fora do catálogo | As respostas corrigidas; o evento ganhou o tipo, e um teste acusa todo evento sem tipo (o handler gerado receberia o evento inteiro). O teste achou mais seis (os dos menus e dois do MCP), que ganharam o tipo com o aval do autor; o `after_intercept` fica com o evento inteiro, como o `on_intercept`. |
+| Achado ao testar o host: o campo de número e o de data de tamanho fixo não liam a região | O núcleo chama o `resized` do controle na primeira vez que ele é posto na tela, mesmo sem mudar de tamanho (escolha do autor, em vez de um aviso só para os três controles); o `on_resize` vai junto só para quem o ouve, para a abertura de uma tela grande não encher a fila. |
+| O macOS sem código nos itens "a conferir" | Escrito: o atalho global (Carbon), o fim e o estado da sessão (`NSWorkspace`), os aparelhos (IOKit e Core Audio), as janelas e a captura (`CGWindowList`), o cursor (`NSCursor`), o OCR (Vision), a região (`NSLocale`) e o aviso de monitor; conferido na VM do macOS o que ela permite, o resto em [testes-em-dispositivos.md](testes-em-dispositivos.md). |
+
+
+## 50. A redução das imagens: a escolha do app (19/12)
+
+| Pedido | Decisão |
+|---|---|
+| A redução de alta qualidade (o item 155) custa o dobro sem placa de vídeo | Medido com 400 miniaturas de 256 → 40: na placa, +11%; no WARP (a VM, a Área de Trabalho Remota, o driver básico de vídeo) e na CPU (a pintura para imagem), o dobro. O padrão continua liso, porque o serrilhado era defeito, e a escolha fica com o app: a propriedade `image_quality` (`auto` ou `fast`) no `Form` (vale para todos os controles e para o `draw_image` dos handlers) e no `Image` e no `Avatar` (o `DBImage` herda); `fast` em qualquer um dos dois volta ao linear. Recusada a pirâmide de cópias reduzidas no Direct2D: há casos em que a velocidade vale mais que a qualidade, e a propriedade resolve. No navegador, quem escolhe é o navegador. |
+| Achado ao regravar a documentação: a imagem do `EmojiPicker` saía vazia | O limite de 8 ms por quadro do item 162 vale só quando a pintura vai para uma janela (`Ui::live_paint`, ligado pela plataforma ao abrir o laço das janelas); na captura de um quadro só (o PNG, a documentação, o `--png` da IDE, os testes), a grade sai inteira. |

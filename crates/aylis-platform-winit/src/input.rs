@@ -90,6 +90,7 @@ fn key(key: &WinitKey) -> Key {
             NamedKey::F11 => Key::F(11),
             NamedKey::F12 => Key::F(12),
             NamedKey::ContextMenu => Key::ContextMenu,
+            NamedKey::PrintScreen => Key::PrintScreen,
             _ => Key::Unknown,
         },
         WinitKey::Character(text) => match text.chars().next() {
@@ -136,6 +137,20 @@ pub(crate) fn wheel_notches(x: f32, y: f32) -> Option<(f32, f32)> {
     }
 }
 
+/// O modificador que a tecla `key` liga (`pressed`) ou desliga, onde o sistema não informa os
+/// modificadores à parte: o winit do Android não manda `ModifiersChanged`, e sem isto o
+/// Shift+setas não selecionava e o Ctrl+A do teclado físico virava a letra "a".
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+pub(crate) fn track_modifier(modifiers: &mut Modifiers, key: &WinitKey, pressed: bool) {
+    match key {
+        WinitKey::Named(NamedKey::Shift) => modifiers.shift = pressed,
+        WinitKey::Named(NamedKey::Control) => modifiers.ctrl = pressed,
+        WinitKey::Named(NamedKey::Alt | NamedKey::AltGraph) => modifiers.alt = pressed,
+        WinitKey::Named(NamedKey::Super | NamedKey::Meta) => modifiers.meta = pressed,
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod wheel_tests {
     use super::wheel_notches;
@@ -149,5 +164,23 @@ mod wheel_tests {
         assert_eq!(wheel_notches(0.0, -66.67), Some((0.0, -1.0)));
         assert_eq!(wheel_notches(-133.3, 0.0), Some((-1.0, 0.0)));
         assert_eq!(wheel_notches(12.0, -100.0), None);
+    }
+}
+
+#[cfg(test)]
+mod modifier_tests {
+    use super::*;
+
+    /// O Shift e o Ctrl seguem as próprias teclas onde o sistema não informa os modificadores
+    /// (o Android). Relatado por um app: o Shift+setas do teclado físico não selecionava.
+    #[test]
+    fn the_modifier_keys_turn_the_modifiers_on_and_off() {
+        let mut m = Modifiers::default();
+        track_modifier(&mut m, &WinitKey::Named(NamedKey::Shift), true);
+        track_modifier(&mut m, &WinitKey::Named(NamedKey::Control), true);
+        track_modifier(&mut m, &WinitKey::Character("a".into()), true);
+        assert!(m.shift && m.ctrl && !m.alt && !m.meta);
+        track_modifier(&mut m, &WinitKey::Named(NamedKey::Shift), false);
+        assert!(!m.shift && m.ctrl);
     }
 }

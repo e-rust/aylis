@@ -155,3 +155,67 @@ fn the_clipboard_component_copies_and_pastes_files_by_name() {
     assert!(list[0].ends_with("a b.txt") && list[1].ends_with("relatório.pdf"), "{list:?}");
     assert_eq!(ui.invoke(clip, "copy_files", &[PropValue::from("")]).unwrap(), PropValue::Bool(false), "nenhum caminho");
 }
+
+/// Uma plataforma lenta para gravar (como o Windows com outro programa segurando a área de
+/// transferência): guarda o texto e a ordem das gravações; pode mudar de thread.
+#[derive(Clone, Default)]
+struct SlowBoard {
+    text: std::sync::Arc<std::sync::Mutex<String>>,
+    writes: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+const SLOW: std::time::Duration = std::time::Duration::from_millis(60);
+
+impl ClipboardService for SlowBoard {
+    fn get_text(&mut self) -> Option<String> {
+        Some(self.text.lock().unwrap().clone())
+    }
+    fn set_text(&mut self, text: &str) {
+        std::thread::sleep(SLOW);
+        *self.text.lock().unwrap() = text.to_string();
+        self.writes.lock().unwrap().push(text.to_string());
+    }
+}
+
+/// A gravação volta antes de terminar, a ordem é mantida e a leitura espera a fila.
+#[test]
+fn the_queue_returns_at_once_and_keeps_the_order() {
+    let board = SlowBoard::default();
+    let mut queued = clipboard::QueuedClipboard::new(board.clone()).unwrap();
+    let start = std::time::Instant::now();
+    for text in ["um", "dois", "três"] {
+        queued.set_content(&ClipboardContent::text(text));
+    }
+    assert!(start.elapsed() < SLOW, "as gravações voltam na hora ({:?})", start.elapsed());
+    assert!(queued.pending() > 0, "ainda gravando");
+    // A marca não espera a fila.
+    let mark = queued.sequence();
+    assert!(start.elapsed() < SLOW);
+    // A leitura espera as três e lê a última.
+    assert_eq!(queued.get_text().as_deref(), Some("três"));
+    assert_eq!(queued.pending(), 0);
+    assert_eq!(board.writes.lock().unwrap().as_slice(), ["um", "dois", "três"]);
+    // Depois da gravação, a marca é a mesma (ninguém copiou por cima).
+    assert_eq!(queued.sequence(), mark);
+    // Outro app copiou: a marca muda.
+    *board.text.lock().unwrap() = "de fora".into();
+    assert_ne!(queued.sequence(), mark);
+}
+
+/// Pelo `Ui`: o formato do app que a plataforma não guarda continua valendo com a gravação na
+/// fila e depois dela.
+#[test]
+fn the_queue_keeps_the_process_copy_valid() {
+    let board = SlowBoard::default();
+    let mut ui = Ui::new();
+    ui.services_mut().clipboard = Some(Box::new(clipboard::QueuedClipboard::new(board.clone()).unwrap()));
+    let start = std::time::Instant::now();
+    clipboard::set(&mut ui, ClipboardContent::text("registro").with_data("application/x-teste", b"{}".to_vec()));
+    assert!(start.elapsed() < SLOW, "o `set` não espera a gravação");
+    assert_eq!(clipboard::data(&mut ui, "application/x-teste").as_deref(), Some(&b"{}"[..]));
+    assert_eq!(clipboard::text(&mut ui).as_deref(), Some("registro"));
+    assert_eq!(clipboard::data(&mut ui, "application/x-teste").as_deref(), Some(&b"{}"[..]));
+    // Outro app copiou por cima: a cópia do processo não vale mais.
+    *board.text.lock().unwrap() = "de fora".into();
+    assert_eq!(clipboard::data(&mut ui, "application/x-teste"), None);
+}

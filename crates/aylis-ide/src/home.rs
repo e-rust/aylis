@@ -135,8 +135,17 @@ pub fn sync(ui: &mut Ui, state: &Shared, ids: &Ids) {
     let code_tab = crate::lite::can(crate::lite::Capability::Code);
     // As abas ficam em cima do designer e do código (forms e código juntos).
     // Um Markdown ou um TOML com a visão formatada: ela no lugar do editor (o "Design" dele).
+    // A aba fixa das rotas (o projeto de API) no lugar dos dois.
+    let routes = !show && state.borrow().routes_view && crate::apiview::is_api_project(state);
+    let code = code && !routes;
     let formatted = crate::mdview::sync(ui, code);
-    let views = [(ids.surface, !show && !code), (ids.tabs, !show), (ids.code_host, code && !formatted), (ids.view_bar, !show && code_tab)];
+    let views = [
+        (ids.surface, !show && !code && !routes),
+        (ids.tabs, !show),
+        (ids.code_host, code && !formatted),
+        (ids.view_bar, !show && code_tab && !routes),
+        (ids.routes_host, routes),
+    ];
     for (id, on) in views {
         if ui.control(id).is_some_and(|c| c.visible() != on) {
             ui.control_mut(id).unwrap().set_visible(on);

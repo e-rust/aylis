@@ -161,7 +161,7 @@ process.exit(0);
 #[test]
 fn the_typescript_client_uses_the_api() {
     if Command::new("bun").arg("--version").output().is_err() {
-        eprintln!("sem o Bun: pulado");
+        eprintln!("[aylis-skip] sem o Bun: pulado");
         return;
     }
     let (_server, dir, url, password) = start("ts");

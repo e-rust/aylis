@@ -627,48 +627,15 @@ pub fn apply_staged(ui: &mut Ui, staged: &Staged) -> Result<(), String> {
             let (program, args) = silent_command(kind, path);
             ui.release_single_instance();
             if *all_users {
-                elevated::run(&program, &args)?;
+                // O UAC pelo mesmo caminho do `relaunch_elevated` (o `runas`, com as aspas do
+                // `CommandLineToArgvW` em cada argumento).
+                ui.run_elevated(&program.to_string_lossy(), &args).map_err(|e| tf("Não foi possível abrir o instalador: {0}", &[&e]))?;
             } else {
                 std::process::Command::new(&program).args(&args).spawn().map_err(|e| tf("Não foi possível abrir o instalador: {0}", &[&e.to_string()]))?;
             }
             ui.terminate();
             Ok(())
         }
-    }
-}
-
-/// Abre um programa pedindo o administrador (o UAC, o verbo `runas`).
-mod elevated {
-    use std::path::Path;
-
-    #[cfg(windows)]
-    pub(super) fn run(program: &Path, args: &[String]) -> Result<(), String> {
-        use std::os::windows::ffi::OsStrExt;
-        use windows::Win32::UI::Shell::{SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW};
-        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-        use windows::core::{PCWSTR, w};
-        let wide = |s: &std::ffi::OsStr| s.encode_wide().chain(Some(0)).collect::<Vec<u16>>();
-        let file = wide(program.as_os_str());
-        // Cada argumento entre aspas (as aspas de dentro dobradas pelas regras do Windows).
-        let line = args.iter().map(|a| if a.contains([' ', '"']) { format!("\"{}\"", a.replace('"', "\\\"")) } else { a.clone() }).collect::<Vec<_>>().join(" ");
-        let params = wide(std::ffi::OsStr::new(&line));
-        let mut info = SHELLEXECUTEINFOW {
-            cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
-            fMask: SEE_MASK_NOASYNC,
-            lpVerb: w!("runas"),
-            lpFile: PCWSTR(file.as_ptr()),
-            lpParameters: PCWSTR(params.as_ptr()),
-            nShow: SW_SHOWNORMAL.0,
-            ..Default::default()
-        };
-        // SAFETY: as cadeias UTF-16 terminadas em zero vivem até o fim da chamada, e `info` tem
-        // o tamanho certo.
-        unsafe { ShellExecuteExW(&mut info) }.map_err(|e| super::tf("Não foi possível abrir o instalador: {0}", &[&e.to_string()]))
-    }
-
-    #[cfg(not(windows))]
-    pub(super) fn run(_program: &Path, _args: &[String]) -> Result<(), String> {
-        Err(super::t("A atualização automática não existe nesta plataforma."))
     }
 }
 

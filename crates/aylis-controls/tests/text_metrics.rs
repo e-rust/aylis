@@ -41,7 +41,7 @@ fn style(wrap: bool) -> TextStyle {
 #[test]
 fn skia_and_directwrite_measure_the_embedded_font_alike() {
     if !register_font() {
-        eprintln!("sem resources/fonts (rode aylis-tool resources): teste pulado");
+        eprintln!("[aylis-skip] sem resources/fonts (rode aylis-tool resources): teste pulado");
         return;
     }
     let skia = aylis_skia::SkiaRenderer::new().text_service();

@@ -866,6 +866,8 @@ pub struct LineCache {
     valid: usize,
     /// O estado no começo da linha `valid`.
     next: LineState,
+    /// Quantas linhas a última chamada refez.
+    tokenized: usize,
 }
 
 impl LineCache {
@@ -897,6 +899,7 @@ impl LineCache {
         let suffix_valid_end = (old_valid + new.len()).saturating_sub(old_len).max(new_mid);
         let deadline = budget.map(|b| web_time::Instant::now() + b);
         let mut i = start;
+        let mut tokenized = 0;
         while i < new.len() {
             // No fim que não mudou, com o mesmo estado: até onde estava certo, é igual.
             if i >= new_mid && i < suffix_valid_end && self.starts[i] == state {
@@ -909,11 +912,19 @@ impl LineCache {
             }
             self.starts[i] = state.clone();
             spans[i] = grammar.tokenize_line(&self.lines[i], &mut state);
+            tokenized += 1;
             i += 1;
         }
+        self.tokenized = tokenized;
         self.valid = i.min(new.len());
         self.next = state;
         (self.spans.clone(), self.valid >= new.len())
+    }
+
+    /// Quantas linhas a última [`update`](Self::update) refez: o custo de uma edição, que não
+    /// depende do tamanho do texto quando a mudança não passa da linha.
+    pub fn tokenized(&self) -> usize {
+        self.tokenized
     }
 }
 
@@ -1258,15 +1269,15 @@ mod tests {
         let opened = text.replacen("let y = 5;", "let y = 5; /*", 1);
         let spans = cache.update(&g, &opened, None).0;
         assert_eq!(spans[1999][0].kind, TokenKind::Comment);
-        let t = std::time::Instant::now();
         let edited = text.replacen("let y = 5;", "let y = 55;", 1);
         let spans = cache.update(&g, &edited, None).0;
         assert_eq!(spans[1999][0].kind, TokenKind::Keyword);
-        let t2 = std::time::Instant::now();
+        assert!(cache.tokenized() > 1900, "fechar o comentário refaz o resto: {}", cache.tokenized());
+        // Uma tecla dentro da linha: só ela é refeita, pela contagem e não pelo relógio (o
+        // teste não depende da carga da máquina).
         let again = edited.replacen("let y = 55;", "let y = 555;", 1);
         cache.update(&g, &again, None).0;
-        let small = t2.elapsed();
-        assert!(small < std::time::Duration::from_millis(50), "uma tecla levou {small:?} (refazer tudo: {:?})", t2 - t);
+        assert_eq!(cache.tokenized(), 1, "uma tecla refez {} linhas", cache.tokenized());
     }
 
     #[test]

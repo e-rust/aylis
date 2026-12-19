@@ -63,6 +63,21 @@ public final class ApiValues {
         return all.isEmpty() ? null : all.get(0);
     }
 
+    /** Os campos de um objeto, para o tipo gerado dele ({@code null}: não veio). */
+    @SuppressWarnings("unchecked")
+    public ApiValues fields(String name) {
+        return values.get(name) instanceof Map<?, ?> m ? new ApiValues(ctx, (Map<String, Object>) m) : null;
+    }
+
+    /** Os campos de cada objeto de uma lista ({@code null}: não veio). */
+    @SuppressWarnings("unchecked")
+    public List<ApiValues> fieldsList(String name) {
+        if (!(values.get(name) instanceof List<?> list)) return null;
+        List<ApiValues> out = new ArrayList<>();
+        for (Object v : list) out.add(new ApiValues(ctx, (Map<String, Object>) v));
+        return out;
+    }
+
     static String string(Object value) {
         return value == null ? "" : value.toString();
     }

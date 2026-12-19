@@ -1,0 +1,13 @@
+[package]
+name = "aylis-icons"
+description = "Os ícones de pacote do Aylis como constantes (aylis::icons::material::ADD) e o tipo IconRef das propriedades de ícone"
+version.workspace = true
+readme = "README.md"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+# Sem dependências: compila uma vez, em paralelo com o resto, e não recompila quando o núcleo
+# muda (as ~29 mil constantes custam ~3 s na primeira compilação; medicoes/icones_tipados.json).
+[dependencies]

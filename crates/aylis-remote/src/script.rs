@@ -167,6 +167,7 @@ pub fn parse_key(text: &str) -> Result<KeyEvent, String> {
         "home" => Key::Home,
         "end" => Key::End,
         "contextmenu" | "menu" => Key::ContextMenu,
+        "printscreen" | "print" | "prtsc" => Key::PrintScreen,
         f if f.len() >= 2 && f.starts_with('f') && f[1..].parse::<u8>().is_ok() => Key::F(f[1..].parse().unwrap_or(1)),
         other => {
             let mut chars = other.chars();
