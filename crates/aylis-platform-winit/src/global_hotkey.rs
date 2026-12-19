@@ -830,7 +830,7 @@ mod portal {
     /// Assina o `Response` do pedido que ainda vai ser feito com o `handle_token` `token`: o
     /// portal pode responder antes de a chamada voltar, e a resposta assinada depois se perdia
     /// (o atalho ficava sem sessão, sem aviso).
-    fn subscribe(conn: &Connection, token: &str) -> Result<zbus::blocking::SignalIterator<'static>, String> {
+    fn subscribe(conn: &Connection, token: &str) -> Result<zbus::blocking::proxy::SignalIterator<'static>, String> {
         let sender = conn.unique_name().ok_or("a conexão do D-Bus sem nome")?.to_string();
         let proxy = Proxy::new(conn, DESTINATION, request_path(&sender, token), "org.freedesktop.portal.Request").map_err(|e| e.to_string())?;
         proxy.receive_signal("Response").map_err(|e| e.to_string())
@@ -839,7 +839,7 @@ mod portal {
     /// Espera o `Response` assinado e devolve os resultados (código 0) ou o erro. O caminho que a
     /// chamada devolveu tem de ser o previsto (um portal antigo usa outro: ali a assinatura não
     /// serve, e a resposta é esperada no caminho devolvido).
-    fn response(conn: &Connection, mut signals: zbus::blocking::SignalIterator<'static>, predicted: &str, request: &OwnedObjectPath) -> Result<HashMap<String, OwnedValue>, String> {
+    fn response(conn: &Connection, mut signals: zbus::blocking::proxy::SignalIterator<'static>, predicted: &str, request: &OwnedObjectPath) -> Result<HashMap<String, OwnedValue>, String> {
         if request.as_str() != predicted {
             let proxy = Proxy::new(conn, DESTINATION, request.as_str(), "org.freedesktop.portal.Request").map_err(|e| e.to_string())?;
             signals = proxy.receive_signal("Response").map_err(|e| e.to_string())?;

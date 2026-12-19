@@ -26,6 +26,10 @@ ignore = [
     # (a lixeira no Linux) e da feature opcional `chrono` do `Date` (só para quem já usa o
     # chrono no app). Sai quando o `trash` trocar de biblioteca de datas.
     { id = "RUSTSEC-2026-0543", reason = "chrono sem manutenção, via trash e a feature opcional chrono" },
+    # chrono-tz sem manutenção (nenhuma versão corrigida; não é falha conhecida): só na feature
+    # opcional `time-zones` do `aylis` (o `TimeZone` por nome da base IANA). Sai quando houver
+    # um sucessor mantido da base de fusos.
+    { id = "RUSTSEC-2026-0555", reason = "chrono-tz sem manutenção, só na feature opcional time-zones" },
     # cookie 0.18.2 pelo wry (WebView), só com as features padrão: a falha é nos cookies
     # cifrados (`private`, desligada), então o código afetado nem compila. Sai quando o wry
     # passar para o cookie 0.19 (hoje só candidata).
