@@ -2,6 +2,7 @@
 //! nem fechada entre os cursores do sistema, e o winit dava a seta de mover (`IDC_SIZEALL`) no
 //! lugar delas. Aqui, as duas mãos desenhadas em 16 × 16 e ampliadas para a escala do monitor
 //! (cada pixel vira um quadrado, como os cursores antigos).
+//! A caneta (`CursorShape::Pen`), que o winit não tem, vem do esquema do usuário (`IDC_PEN`).
 
 use aylis_core::CursorShape;
 use winit::event_loop::ActiveEventLoop;
@@ -92,8 +93,17 @@ pub(crate) fn image(shape: CursorShape, size: u32) -> Option<aylis_core::system_
     })
 }
 
-/// As duas mãos em cada escala inteira, de 1 a 4 (a de cada monitor sai da mais perto).
-pub(crate) fn create(event_loop: &ActiveEventLoop) -> Vec<(u32, CustomCursor, CustomCursor)> {
+/// Os cursores que o winit não dá, numa escala: as duas mãos desenhadas e a caneta (`IDC_PEN`)
+/// lida do esquema do usuário.
+pub(crate) struct ScaledCursors {
+    factor: u32,
+    open: CustomCursor,
+    closed: CustomCursor,
+    pen: Option<CustomCursor>,
+}
+
+/// Os cursores em cada escala inteira, de 1 a 4 (a de cada monitor sai da mais perto).
+pub(crate) fn create(event_loop: &ActiveEventLoop) -> Vec<ScaledCursors> {
     (1..=4)
         .filter_map(|factor| {
             let side = 16 * factor as u16;
@@ -101,18 +111,31 @@ pub(crate) fn create(event_loop: &ActiveEventLoop) -> Vec<(u32, CustomCursor, Cu
                 let source = CustomCursor::from_rgba(rgba(art, factor), side, side, HOTSPOT.0 * factor as u16, HOTSPOT.1 * factor as u16).ok()?;
                 Some(event_loop.create_custom_cursor(source))
             };
-            Some((factor, make(&OPEN)?, make(&CLOSED)?))
+            // A caneta no tamanho do sistema (32 a 100%) vezes a escala.
+            let pen = crate::win_system_windows::cursor_image(CursorShape::Pen, 32 * factor).and_then(|image| {
+                let source = CustomCursor::from_rgba(image.rgba, image.width as u16, image.height as u16, image.hot_x as u16, image.hot_y as u16).ok()?;
+                Some(event_loop.create_custom_cursor(source))
+            });
+            Some(ScaledCursors { factor, open: make(&OPEN)?, closed: make(&CLOSED)?, pen })
         })
         .collect()
 }
 
-/// O cursor da janela para `shape`: as mãos desenhadas, na escala mais perto da janela
-/// (`scale`); os outros, os do sistema (pelo winit).
-pub(crate) fn cursor(hands: &[(u32, CustomCursor, CustomCursor)], scale: f64, shape: CursorShape) -> Cursor {
-    if matches!(shape, CursorShape::Grab | CursorShape::Grabbing) {
+/// O cursor da janela para `shape`: as mãos desenhadas e a caneta, na escala mais perto da
+/// janela (`scale`); os outros, os do sistema (pelo winit).
+pub(crate) fn cursor(cursors: &[ScaledCursors], scale: f64, shape: CursorShape) -> Cursor {
+    if matches!(shape, CursorShape::Grab | CursorShape::Grabbing | CursorShape::Pen) {
         let want = scale.round().max(1.0) as u32;
-        if let Some((_, open, closed)) = hands.iter().min_by_key(|(f, ..)| f.abs_diff(want)) {
-            return if shape == CursorShape::Grab { open.clone() } else { closed.clone() }.into();
+        if let Some(scaled) = cursors.iter().min_by_key(|c| c.factor.abs_diff(want)) {
+            match shape {
+                CursorShape::Grab => return scaled.open.clone().into(),
+                CursorShape::Grabbing => return scaled.closed.clone().into(),
+                _ => {
+                    if let Some(pen) = &scaled.pen {
+                        return pen.clone().into();
+                    }
+                }
+            }
         }
     }
     crate::input::cursor(shape).into()

@@ -322,12 +322,14 @@ pub(crate) fn capture_window(id: u64, max_width: u32) -> Result<Image, String> {
 pub(crate) fn cursor_image(shape: CursorShape, size: u32) -> Option<SystemCursorImage> {
     use windows::Win32::Graphics::Gdi::{BITMAP, GetObjectW};
     use windows::Win32::UI::WindowsAndMessaging::{
-        DI_NORMAL, DestroyCursor, DrawIconEx, GetIconInfo, GetSystemMetrics, HCURSOR, HICON, ICONINFO, IDC_ARROW, IDC_CROSS, IDC_HAND, IDC_IBEAM, IDC_NO, IDC_SIZEALL, IDC_SIZENESW,
+        DI_NORMAL, DestroyCursor, DrawIconEx, GetIconInfo, GetSystemMetrics, HCURSOR, HICON, ICONINFO, IDC_APPSTARTING, IDC_ARROW, IDC_CROSS, IDC_HAND, IDC_HELP, IDC_IBEAM, IDC_NO, IDC_SIZEALL, IDC_SIZENESW,
         IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, IDC_WAIT, IMAGE_CURSOR, LR_DEFAULTCOLOR, LoadCursorW, LoadImageW, SM_CXCURSOR,
     };
     if matches!(shape, CursorShape::Grab | CursorShape::Grabbing) {
         return crate::hand_cursors::image(shape, size);
     }
+    // A caneta (`IDC_PEN`, 32631) não está no crate `windows`: o número do recurso, como os outros.
+    const IDC_PEN: windows::core::PCWSTR = windows::core::PCWSTR(32631 as *const u16);
     let name = match shape {
         CursorShape::Default => IDC_ARROW,
         CursorShape::Pointer => IDC_HAND,
@@ -340,6 +342,9 @@ pub(crate) fn cursor_image(shape: CursorShape, size: u32) -> Option<SystemCursor
         CursorShape::ResizeVertical => IDC_SIZENS,
         CursorShape::ResizeNeSw => IDC_SIZENESW,
         CursorShape::ResizeNwSe => IDC_SIZENWSE,
+        CursorShape::Progress => IDC_APPSTARTING,
+        CursorShape::Help => IDC_HELP,
+        CursorShape::Pen => IDC_PEN,
         _ => return None,
     };
     // SAFETY: só lê a medida do sistema.
@@ -452,6 +457,19 @@ mod tests {
         assert!(cursor_image(CursorShape::Text, 0).is_some_and(|c| c.width > 0));
         assert!(cursor_image(CursorShape::Grab, 32).is_some_and(|c| c.width == 32 && c.hot_x == 16));
         assert!(cursor_image(CursorShape::None, 32).is_none());
+    }
+
+    /// As três formas acrescentadas em 19/12 vêm do esquema, no tamanho grande pedido, e cada uma
+    /// é um desenho diferente da seta.
+    #[test]
+    fn the_progress_help_and_pen_cursors_come_from_the_scheme() {
+        let arrow = cursor_image(CursorShape::Default, 128).expect("a seta").rgba;
+        for shape in [CursorShape::Progress, CursorShape::Help, CursorShape::Pen] {
+            let image = cursor_image(shape, 128).unwrap_or_else(|| panic!("{shape:?}"));
+            assert_eq!((image.width, image.height), (128, 128), "{shape:?}");
+            assert!(image.rgba.chunks(4).any(|p| p[3] > 128), "{shape:?} vazio");
+            assert_ne!(image.rgba, arrow, "{shape:?} saiu igual à seta");
+        }
     }
 
     /// O desenho no preto e no branco: o transparente, o opaco, o meio-termo e o que inverte.

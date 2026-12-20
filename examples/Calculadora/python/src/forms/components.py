@@ -230,6 +230,9 @@ class CursorShape(str, Enum):
     GRAB = "grab"
     GRABBING = "grabbing"
     NONE = "none"
+    PROGRESS = "progress"
+    HELP = "help"
+    PEN = "pen"
 
 
 class FontWeight(str, Enum):

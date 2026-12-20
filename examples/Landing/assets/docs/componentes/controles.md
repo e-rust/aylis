@@ -51,7 +51,7 @@ Todo controle visual (o que tem `ControlBase`) tem estas, além das próprias.
 | `drag_image` | Imagem do arrasto | componente | O `DragImage` que acompanha o cursor no arrasto (a imagem e o tamanho). |
 | `drop_types` | Tipos aceitos ao soltar | texto | Os tipos que este destino aceita, separados por `;` (`"cliente;produto"`); vazio: quem decide é o `on_drag_over`. Com os dois, o `on_drag_over` só é perguntado dos tipos daqui. |
 | `tab_stop` | Para no Tab | lógico | Entra na ordem do Tab. |
-| `cursor` | Cursor do mouse | um de: `default`, `pointer`, `text`, `wait`, `crosshair`, `move`, `not_allowed`, `resize_horizontal`, `resize_vertical`, `resize_ne_sw`, `resize_nw_se`, `grab`, `grabbing`, `none` | O cursor do mouse em cima dele. |
+| `cursor` | Cursor do mouse | um de: `default`, `pointer`, `text`, `wait`, `crosshair`, `move`, `not_allowed`, `resize_horizontal`, `resize_vertical`, `resize_ne_sw`, `resize_nw_se`, `grab`, `grabbing`, `none`, `progress`, `help`, `pen` | O cursor do mouse em cima dele. |
 | `hint` | Dica | texto | Dica mostrada com o mouse parado em cima. |
 | `accessible_name` | Nome acessível | texto | O nome que o leitor de tela fala, no lugar do texto do controle (um botão só com ícone, um campo sem rótulo); vazio: o texto do próprio controle. |
 | `popup_menu` | Menu de contexto | componente | Menu de contexto: abre no clique direito. |

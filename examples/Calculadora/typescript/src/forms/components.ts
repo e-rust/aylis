@@ -120,7 +120,7 @@ export type ColorOutput = "standard" | "deep" | "hdr";
 export type CursorConfine = "none" | "window" | "monitor";
 
 /** Os valores de um enum do acesso tipado. */
-export type CursorShape = "default" | "pointer" | "text" | "wait" | "crosshair" | "move" | "not_allowed" | "resize_horizontal" | "resize_vertical" | "resize_ne_sw" | "resize_nw_se" | "grab" | "grabbing" | "none";
+export type CursorShape = "default" | "pointer" | "text" | "wait" | "crosshair" | "move" | "not_allowed" | "resize_horizontal" | "resize_vertical" | "resize_ne_sw" | "resize_nw_se" | "grab" | "grabbing" | "none" | "progress" | "help" | "pen";
 
 /** Os valores de um enum do acesso tipado. */
 export type FontWeight = "default" | "thin" | "light" | "normal" | "medium" | "semibold" | "bold" | "black";

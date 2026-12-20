@@ -477,5 +477,6 @@
   "OCR do macOS: não foi possível criar o {0}": "macOS OCR：无法创建 {0}",
   "OCR do macOS: o reconhecimento falhou: {0}": "macOS OCR：识别失败：{0}",
   "erro desconhecido": "未知错误",
-  "o OCR ficou fora deste app: ligue a feature `ocr` do aylis": "此应用未包含 OCR：请启用 aylis 的 `ocr` feature"
+  "o OCR ficou fora deste app: ligue a feature `ocr` do aylis": "此应用未包含 OCR：请启用 aylis 的 `ocr` feature",
+  "em uso por outro programa: {path}": "正被其他程序使用：{path}"
 }

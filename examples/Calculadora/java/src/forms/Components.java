@@ -414,7 +414,10 @@ public final class Components {
         RESIZE_NW_SE("resize_nw_se"),
         GRAB("grab"),
         GRABBING("grabbing"),
-        NONE("none");
+        NONE("none"),
+        PROGRESS("progress"),
+        HELP("help"),
+        PEN("pen");
 
         public final String value;
 

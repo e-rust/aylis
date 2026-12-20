@@ -477,5 +477,6 @@
   "OCR do macOS: não foi possível criar o {0}": "macOS OCR: {0} を作成できませんでした",
   "OCR do macOS: o reconhecimento falhou: {0}": "macOS OCR: 認識に失敗しました: {0}",
   "erro desconhecido": "不明なエラー",
-  "o OCR ficou fora deste app: ligue a feature `ocr` do aylis": "このアプリには OCR が含まれていません: aylis の `ocr` feature を有効にしてください"
+  "o OCR ficou fora deste app: ligue a feature `ocr` do aylis": "このアプリには OCR が含まれていません: aylis の `ocr` feature を有効にしてください",
+  "em uso por outro programa: {path}": "別のプログラムが使用中: {path}"
 }

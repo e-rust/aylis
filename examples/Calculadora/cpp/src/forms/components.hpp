@@ -207,8 +207,8 @@ inline constexpr const char* CursorConfine_names[] = {"none", "window", "monitor
 inline const char* to_string(CursorConfine v) { return CursorConfine_names[static_cast<int>(v)]; }
 
 // Os valores de um enum do acesso tipado.
-enum class CursorShape { Default, Pointer, Text, Wait, Crosshair, Move, NotAllowed, ResizeHorizontal, ResizeVertical, ResizeNeSw, ResizeNwSe, Grab, Grabbing, None };
-inline constexpr const char* CursorShape_names[] = {"default", "pointer", "text", "wait", "crosshair", "move", "not_allowed", "resize_horizontal", "resize_vertical", "resize_ne_sw", "resize_nw_se", "grab", "grabbing", "none"};
+enum class CursorShape { Default, Pointer, Text, Wait, Crosshair, Move, NotAllowed, ResizeHorizontal, ResizeVertical, ResizeNeSw, ResizeNwSe, Grab, Grabbing, None, Progress, Help, Pen };
+inline constexpr const char* CursorShape_names[] = {"default", "pointer", "text", "wait", "crosshair", "move", "not_allowed", "resize_horizontal", "resize_vertical", "resize_ne_sw", "resize_nw_se", "grab", "grabbing", "none", "progress", "help", "pen"};
 inline const char* to_string(CursorShape v) { return CursorShape_names[static_cast<int>(v)]; }
 
 // Os valores de um enum do acesso tipado.

@@ -100,6 +100,8 @@ mod clipboard;
 mod http;
 #[cfg(not(mobile))]
 mod links;
+mod trash_bin;
+pub use trash_bin::{TrashError, move_to_trash};
 /// A amostragem da pilha da thread da interface (o profiler da IDE).
 #[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
 pub mod sampler;
@@ -210,9 +212,47 @@ mod desktop;
 /// O administrador: saber se é e reabrir pedindo (o UAC).
 #[cfg(not(any(web, mobile)))]
 mod elevation;
+
+/// O processo roda como administrador (no Windows, o token elevado pelo UAC; no Linux, o root).
+/// Sem o `Ui`: serve antes da janela e em qualquer thread (o `Ui::is_elevated` é o mesmo).
+/// `false` onde não se sabe (o celular, o navegador).
+pub fn is_elevated() -> bool {
+    #[cfg(not(any(web, mobile)))]
+    return elevation::is_elevated();
+    #[allow(unreachable_code)]
+    false
+}
+
+/// Abre de novo este app como administrador (no Windows, o UAC), com `args` (cada um inteiro,
+/// sem shell). Sem o `Ui`: serve no começo do `main`, antes da trava e da janela. Dando certo,
+/// quem sai é o app (sem `Ui`, não há o que encerrar); a instância única é solta antes e volta se
+/// o usuário recusar. Recusado o UAC (ou fora do Windows), o erro.
+pub fn relaunch_elevated(args: &[String]) -> Result<(), String> {
+    #[cfg(not(any(web, mobile)))]
+    return elevation::relaunch_elevated(args);
+    #[allow(unreachable_code)]
+    {
+        let _ = args;
+        Err(aylis_core::messages::t("Abrir como administrador não existe nesta plataforma."))
+    }
+}
 /// O fim da sessão do Windows (o `on_session_ending` e o `on_session_end`).
 #[cfg(windows)]
 mod session_end;
+
+/// Registra o que roda no fim da sessão do Windows (desligar, reiniciar, sair da conta) direto
+/// de dentro do `WM_ENDSESSION`, sem o `Ui`: vale mesmo com a tela ocupada num laço modal, quando
+/// o `on_session_end` do `ApplicationEvents` não chega a rodar antes de o Windows encerrar o
+/// processo. Ponha ali só o que não pode se perder (avisar a thread que grava para fechar o
+/// arquivo e esperar por ela); o Windows encerra o processo uns 5 s depois. Roda uma vez, na
+/// thread da tela, antes do `on_session_end`; o último registrado vale. Fora do Windows, sem
+/// efeito: lá o fim da sessão chega por sinal, fora do laço da tela.
+pub fn set_session_end_hook(hook: impl FnOnce() + Send + 'static) {
+    #[cfg(windows)]
+    session_end::set_hook(Box::new(hook));
+    #[cfg(not(windows))]
+    let _ = hook;
+}
 #[cfg(not(any(web, mobile)))]
 mod single_instance;
 #[cfg(not(any(web, mobile)))]
@@ -1179,7 +1219,7 @@ struct App {
     /// Os cursores de mão (`Grab`, `Grabbing`) desenhados, por escala inteira: o winit dá a seta
     /// de mover no Windows, que não tem mão aberta nem fechada no sistema.
     #[cfg(windows)]
-    hand_cursors: Vec<(u32, winit::window::CustomCursor, winit::window::CustomCursor)>,
+    hand_cursors: Vec<hand_cursors::ScaledCursors>,
     /// Os cursores de imagem (`Ui::set_cursor_image`) já criados no sistema.
     cursor_images: cursor_images::CursorImages,
     /// O teclado preso para um `KeyboardCapture` (veja `keyboard_capture.rs`).

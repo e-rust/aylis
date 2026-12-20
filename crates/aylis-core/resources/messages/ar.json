@@ -477,5 +477,6 @@
   "OCR do macOS: não foi possível criar o {0}": "التعرّف الضوئي في macOS: تعذّر إنشاء {0}",
   "OCR do macOS: o reconhecimento falhou: {0}": "التعرّف الضوئي في macOS: فشل التعرّف: {0}",
   "erro desconhecido": "خطأ غير معروف",
-  "o OCR ficou fora deste app: ligue a feature `ocr` do aylis": "التعرّف الضوئي غير مضمّن في هذا التطبيق: فعّل الميزة `ocr` في aylis"
+  "o OCR ficou fora deste app: ligue a feature `ocr` do aylis": "التعرّف الضوئي غير مضمّن في هذا التطبيق: فعّل الميزة `ocr` في aylis",
+  "em uso por outro programa: {path}": "قيد الاستخدام من برنامج آخر: {path}"
 }

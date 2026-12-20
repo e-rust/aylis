@@ -314,6 +314,19 @@ pub struct OcrLine {
     pub y: f32,
     pub width: f32,
     pub height: f32,
+    /// As palavras da linha, na ordem, cada uma com o retângulo dela (para selecionar o texto
+    /// palavra por palavra). Vazio: o provedor não separa as palavras.
+    pub words: Vec<OcrWord>,
+}
+
+/// Uma palavra de uma [`OcrLine`], com o retângulo em pixels da imagem.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OcrWord {
+    pub text: String,
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
 }
 
 /// O que o OCR achou: o texto inteiro (as linhas separadas por `\n`) e as linhas.

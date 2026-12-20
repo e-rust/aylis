@@ -13,12 +13,12 @@ use std::ptr::{null, null_mut};
 use aylis_core::Image;
 use aylis_core::image::{ImageSource, checked_size};
 use aylis_core::messages::{t, tf};
-use aylis_core::providers::{OcrLine, OcrResult};
+use aylis_core::providers::{OcrLine, OcrResult, OcrWord};
 use objc2::encode::{Encoding, RefEncode};
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyClass, AnyObject, Sel};
 use objc2::{class, msg_send, sel};
-use objc2_foundation::{CGFloat, CGPoint, CGRect, CGSize, NSString};
+use objc2_foundation::{CGFloat, CGPoint, CGRect, CGSize, NSRange, NSString};
 
 type Object = *mut AnyObject;
 
@@ -438,8 +438,10 @@ fn run(image: &Owned<CGImage>, width: u32, height: u32, language: &str) -> Resul
         if count(candidates) == 0 {
             continue;
         }
+        let candidate = item(candidates, 0);
         // SAFETY: `string` do VNRecognizedText devolve NSString.
-        let text = string(unsafe { msg_send![item(candidates, 0), string] });
+        let text = string(unsafe { msg_send![candidate, string] });
+        let words = words_of(candidate, &text, w, h);
         // SAFETY: `boundingBox` (do VNDetectedObjectObservation) devolve CGRect por valor.
         let b: CGRect = unsafe { msg_send![observation, boundingBox] };
         // O retângulo vem normalizado (0 a 1) com a origem embaixo à esquerda: em pixels da
@@ -450,8 +452,36 @@ fn run(image: &Owned<CGImage>, width: u32, height: u32, language: &str) -> Resul
             y: ((1.0 - b.origin.y - b.size.height) * h) as f32,
             width: (b.size.width * w) as f32,
             height: (b.size.height * h) as f32,
+            words,
         });
     }
     let text = lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("\n");
     Ok(OcrResult { text, lines })
 }
+
+/// As palavras de `text` (separadas nos espaços), cada uma com o retângulo que o Vision dá para o
+/// trecho dela (`boundingBoxForRange:error:`, em unidades UTF-16), em pixels da imagem `w` × `h`.
+fn words_of(candidate: Object, text: &str, w: CGFloat, h: CGFloat) -> Vec<OcrWord> {
+    let mut words = Vec::new();
+    for (start, word) in super::word_ranges(text) {
+        let range = NSRange { location: start, length: word.encode_utf16().count() };
+        let mut error: Object = null_mut();
+        // SAFETY: `boundingBoxForRange:error:` recebe um NSRange dentro do texto do candidato vivo e
+        // `NSError **`, e devolve um VNRectangleObservation (autorelease) ou nulo.
+        let observation: Object = unsafe { msg_send![candidate, boundingBoxForRange: range, error: &mut error as *mut Object] };
+        if observation.is_null() {
+            continue;
+        }
+        // SAFETY: `boundingBox` do VNRectangleObservation devolve CGRect por valor.
+        let b: CGRect = unsafe { msg_send![observation, boundingBox] };
+        words.push(OcrWord {
+            text: word.to_string(),
+            x: (b.origin.x * w) as f32,
+            y: ((1.0 - b.origin.y - b.size.height) * h) as f32,
+            width: (b.size.width * w) as f32,
+            height: (b.size.height * h) as f32,
+        });
+    }
+    words
+}
+

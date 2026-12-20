@@ -145,6 +145,9 @@ namespace App.Forms
         Grab,
         Grabbing,
         None,
+        Progress,
+        Help,
+        Pen,
     }
 
     /// <summary>Os valores de um enum do acesso tipado.</summary>
@@ -655,7 +658,7 @@ namespace App.Forms
         public static readonly string[] CloseAction = ["hide", "free"];
         public static readonly string[] ColorOutput = ["standard", "deep", "hdr"];
         public static readonly string[] CursorConfine = ["none", "window", "monitor"];
-        public static readonly string[] CursorShape = ["default", "pointer", "text", "wait", "crosshair", "move", "not_allowed", "resize_horizontal", "resize_vertical", "resize_ne_sw", "resize_nw_se", "grab", "grabbing", "none"];
+        public static readonly string[] CursorShape = ["default", "pointer", "text", "wait", "crosshair", "move", "not_allowed", "resize_horizontal", "resize_vertical", "resize_ne_sw", "resize_nw_se", "grab", "grabbing", "none", "progress", "help", "pen"];
         public static readonly string[] FontWeight = ["default", "thin", "light", "normal", "medium", "semibold", "bold", "black"];
         public static readonly string[] FormBlendCompositor = ["project", "direct2d", "direct3d"];
         public static readonly string[] FormOrientation = ["project", "any", "portrait", "landscape", "sensor_portrait", "sensor_landscape"];

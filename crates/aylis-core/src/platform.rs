@@ -127,10 +127,16 @@ pub enum CursorShape {
     Grabbing,
     /// Sem cursor (o vídeo tocando com o mouse parado).
     None,
+    /// A seta com a ampulheta: o app trabalha em segundo plano, mas aceita cliques.
+    Progress,
+    /// A seta com o ponto de interrogação (a ajuda).
+    Help,
+    /// A caneta. Só o Windows tem: nas outras, a seta comum.
+    Pen,
 }
 
 impl CursorShape {
-    pub const ALL: [CursorShape; 14] = [
+    pub const ALL: [CursorShape; 17] = [
         CursorShape::Default,
         CursorShape::Pointer,
         CursorShape::Text,
@@ -145,6 +151,9 @@ impl CursorShape {
         CursorShape::Grab,
         CursorShape::Grabbing,
         CursorShape::None,
+        CursorShape::Progress,
+        CursorShape::Help,
+        CursorShape::Pen,
     ];
 }
 
@@ -164,6 +173,9 @@ impl crate::prop::PropEnum for CursorShape {
         "grab",
         "grabbing",
         "none",
+        "progress",
+        "help",
+        "pen",
     ];
 
     fn from_index(index: usize) -> Option<Self> {

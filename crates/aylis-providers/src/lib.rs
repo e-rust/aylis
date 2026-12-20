@@ -58,7 +58,7 @@ pub use docs::HayroPdf;
 pub use docs::OfficeText;
 pub use docs::install_documents;
 pub use export::{CsvProvider, Export, XlsxProvider};
-pub use ocr::{RecognitionError, RecognizedLine, RecognizedText, TextRecognizer, WindowsOcr};
+pub use ocr::{RecognitionError, RecognizedLine, RecognizedText, RecognizedWord, TextRecognizer, WindowsOcr};
 pub use ole::OleObject;
 pub use office::OfficeConverter;
 pub use spell::{SystemSpellChecker, WordListSpellChecker};

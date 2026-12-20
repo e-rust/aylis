@@ -30,24 +30,9 @@ impl LinkService for DesktopLinks {
         crate::linux_session::share(text, files)
     }
 
-    // Os caminhos vão um por vez, para o erro dizer qual falhou (o `trash` manda a lista
-    // inteira de uma vez e não diz).
+    // A mesma função que o app usa numa thread de trabalho (`aylis::platform::move_to_trash`).
     fn move_to_trash(&mut self, paths: &[String]) -> Result<(), String> {
-        #[cfg(feature = "trash")]
-        {
-            for path in paths {
-                if !std::path::Path::new(path).exists() {
-                    return Err(aylis_core::messages::t("não existe: {path}").replace("{path}", path));
-                }
-                trash::delete(path).map_err(|e| aylis_core::messages::t("não foi para a Lixeira: {path} ({error})").replace("{path}", path).replace("{error}", &e.to_string()))?;
-            }
-            Ok(())
-        }
-        #[cfg(not(feature = "trash"))]
-        {
-            let _ = paths;
-            Err(aylis_core::messages::t("a Lixeira precisa da feature `trash` do aylis"))
-        }
+        crate::move_to_trash(paths).map_err(String::from)
     }
 
     #[cfg(windows)]

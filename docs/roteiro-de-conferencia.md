@@ -3576,3 +3576,31 @@ O que precisa de Mac, celular ou outro hardware está em
      - Teste `aylis-controls/image_quality`: o xadrez de 1 px reduzido sai liso com `auto` e manchado com `fast` no form ou no controle, no Skia e no Direct2D; e a troca do controle não vaza para o desenho seguinte.
      - Achado ao regravar a documentação: a imagem do `EmojiPicker` saía vazia (o limite de 8 ms por quadro do item 162 deixava a grade para os quadros seguintes, e a captura tira um só). O limite vale só com `Ui::live_paint`, ligado pela plataforma; teste `a_single_capture_paints_the_whole_grid` (`aylis-controls/emoji`). A imagem voltou igual à do último commit.
      *Esperado:* no Object Inspector, o `Form`, o `Image` e o `Avatar` mostram "Qualidade das imagens" com `auto` e `fast`; com `fast`, uma foto grande num `Image` pequeno sai serrilhada como antes da 0.27; o `EmojiPicker` aberto na janela continua aparecendo aos poucos, e a página dele na documentação mostra a grade.
+
+427. **A Lixeira numa thread de trabalho** (19/12; pedido de um app; histórico 51).
+     - `aylis::platform::move_to_trash(&[caminho])` sem o `Ui`, com o `TrashError` (`InUse`, `NotFound`, `Failed`, `Unsupported`; `is_in_use()`), e a mensagem nova "em uso por outro programa: {path}" nas 11 línguas. O `AppLink.move_to_trash` passa por ela.
+     - No Windows, depois de uma falha, a função acha o arquivo preso (ele mesmo ou um de dentro da pasta) e devolve `InUse` com ele. O pânico do crate `trash` numa thread com o COM em modo multithread vira `Failed`.
+     - Testes (`aylis-platform-winit`, `--features trash`, `trash_bin`): `a_missing_path_is_not_found`, `a_file_held_without_delete_sharing_is_locked` e, ignorado (usa a Lixeira de verdade), `a_worker_thread_retries_until_the_file_is_released`, que passou no Windows (a pasta com um arquivo preso volta `InUse`; solto, vai) e no Linux (WSL).
+     *Esperado:* num app com a feature `trash`, uma thread que chama `move_to_trash` com um vídeo ainda aberto no player recebe `InUse` com o caminho dele; fechado o vídeo, a próxima tentativa manda para a Lixeira, e a janela não trava em nenhum momento.
+
+428. **Três formas novas de cursor: `progress`, `help` e `pen`** (19/12; pedido de um app; histórico 51).
+     - No `CursorShape` (e na propriedade `cursor` de todos os controles): `progress` (a seta com a ampulheta) e `help` em todas as plataformas; `pen` só no Windows (nas outras, a seta). O `system_cursor_image` lê as três do esquema do usuário no Windows (`IDC_APPSTARTING`, `IDC_HELP`, `IDC_PEN`) e as duas primeiras pelo tema no Linux; no macOS, sem imagem (o AppKit não tem cursor público para elas).
+     - No Windows, a caneta como cursor da janela vem do esquema, numa escala de 1 a 4, como as mãos.
+     - Teste `the_progress_help_and_pen_cursors_come_from_the_scheme` (`aylis-platform-winit`, lib): as três em 128 px, com pixels e diferentes da seta. O catálogo regravado.
+     *Esperado:* num botão com `cursor = progress`, a seta com a ampulheta do seu esquema; com `help`, a da ajuda; com `pen`, a caneta. Com o esquema "grande" ou outra cor nas Configurações, o `system_cursor_image(progress, 128)` traz o desenho do esquema, nítido.
+
+429. **O instalador NSIS não apaga mais o iniciar com o Windows** (20/12; relatado por um app; histórico 51).
+     - Com o nome do app igual ao id a menos das maiúsculas (`Loja` e `loja`), a seção do iniciar com o Windows gravava o valor do `Run` e apagava o "nome antigo", o mesmo valor para o registro: o app nunca iniciava com o Windows. A comparação ignora maiúsculas no NSIS (instalar, desmarcado, manter as escolhas, desinstalar) e no Inno.
+     - Teste `the_autostart_entry_is_not_deleted_when_the_names_differ_only_in_case` (`aylis-tools`, lib).
+     *Esperado:* publique um app com o nome com maiúsculas e o iniciar com o Windows ligado, instale e veja em Configurações → Apps → Inicialização (ou no `regedit`, `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`) a entrada dele; reinicie e o app abre.
+
+430. **A elevação e o fim da sessão sem o `Ui`** (20/12; pedido de um app; histórico 51).
+     - `aylis::platform::is_elevated()` e `aylis::platform::relaunch_elevated(&args)`: no começo do `main` e em qualquer thread. Teste `the_free_function_answers_like_the_service_in_any_thread`.
+     - `aylis::platform::set_session_end_hook(|| ...)`: chamado direto no `WM_ENDSESSION`, antes do `on_session_end`, uma vez, mesmo com a tela num laço modal; o pânico dele não impede o evento. Teste `the_hook_runs_once_inside_the_end_message_even_with_the_loop_busy` (`session_end`).
+     *Esperado:* um app que chama `relaunch_elevated` antes de abrir a janela: o UAC aparece, a cópia elevada abre e o `is_elevated()` dela é `true`; recusado, o app segue. Com um diálogo aberto (`message_dlg`) e um gancho que grava um arquivo, sair da conta do Windows: o arquivo é gravado.
+
+431. **As palavras no OCR e a imagem maior que o limite** (20/12; pedido de um app; histórico 51).
+     - `RecognizedLine.words` com `RecognizedWord` (`text`, `x`, `y`, `width`, `height`), no JSON do `on_recognized` e no acesso tipado; o `OcrLine.words` do provedor.
+     - No Windows, a imagem maior que 10 000 px por lado é lida em pedaços sobrepostos, na resolução original (antes, era reduzida), e a linha cortada entre dois pedaços volta inteira.
+     - Testes: `aylis-providers` lib (`big_images_become_overlapping_tiles`, `a_line_cut_between_columns_is_joined`, `the_words_and_their_utf16_starts`, `the_words_go_through_the_event_json`) e `tests/ocr` com o OCR de verdade (`windows_ocr_reads_a_drawn_text` com as palavras; `windows_ocr_reads_a_line_across_the_tiles_of_a_wide_image`, 11 000 px com a frase na fronteira). O macOS (as palavras pelo Vision) não compilou ainda: a VM estava desligada.
+     *Esperado:* o `TextRecognizer` num print de três monitores lado a lado lê o texto pequeno de todos eles; no `on_recognized`, cada linha traz as palavras com o retângulo de cada uma.

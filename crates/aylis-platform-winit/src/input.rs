@@ -117,6 +117,10 @@ pub(crate) fn cursor(shape: CursorShape) -> CursorIcon {
         CursorShape::ResizeNwSe => CursorIcon::NwseResize,
         CursorShape::Grab => CursorIcon::Grab,
         CursorShape::Grabbing => CursorIcon::Grabbing,
+        CursorShape::Progress => CursorIcon::Progress,
+        CursorShape::Help => CursorIcon::Help,
+        // A caneta não existe no winit: no Windows ela vem do esquema (`hand_cursors`).
+        CursorShape::Pen => CursorIcon::Default,
         // Escondido à parte (`set_cursor_visible`); o ícone fica o normal.
         CursorShape::None => CursorIcon::Default,
     }

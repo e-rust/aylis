@@ -7904,7 +7904,7 @@
   "um de: `default`, `form`, `none`": "un parmi : `default`, `form`, `none`",
   "um de: `default`, `notification`, `alarm`, `none`": "un parmi : `default`, `notification`, `alarm`, `none`",
   "um de: `default`, `on`, `off`": "un parmi : `default`, `on`, `off`",
-  "um de: `default`, `pointer`, `text`, `wait`, `crosshair`, `move`, `not_allowed`, `resize_horizontal`, `resize_vertical`, `resize_ne_sw`, `resize_nw_se`, `grab`, `grabbing`, `none`": "un parmi : `default`, `pointer`, `text`, `wait`, `crosshair`, `move`, `not_allowed`, `resize_horizontal`, `resize_vertical`, `resize_ne_sw`, `resize_nw_se`, `grab`, `grabbing`, `none`",
+  "um de: `default`, `pointer`, `text`, `wait`, `crosshair`, `move`, `not_allowed`, `resize_horizontal`, `resize_vertical`, `resize_ne_sw`, `resize_nw_se`, `grab`, `grabbing`, `none`, `progress`, `help`, `pen`": "",
   "um de: `default`, `round`, `small`, `square`": "un parmi : `default`, `round`, `small`, `square`",
   "um de: `default`, `thin`, `light`, `normal`, `medium`, `semibold`, `bold`, `black`": "un parmi : `default`, `thin`, `light`, `normal`, `medium`, `semibold`, `bold`, `black`",
   "um de: `down`, `up`, `horizontal`, `vertical`": "un parmi : `down`, `up`, `horizontal`, `vertical`",

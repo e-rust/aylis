@@ -59,4 +59,7 @@ impl AppLink {
         let v = handles::try_call(ui, self.id, "request", &[PropValue::String(action.to_string()), PropValue::String(data.to_string())])?;
         Ok(v.to_bool().unwrap_or_default())
     }
+    pub fn move_to_trash(self, ui: &mut Ui, paths: &[&str]) -> Result<(), String> {
+        handles::try_call(ui, self.id, "move_to_trash", &[handles::list_value(paths)]).map(|_| ())
+    }
 }

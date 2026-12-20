@@ -209,6 +209,13 @@ struct Plan<'a> {
 }
 
 impl<'a> Plan<'a> {
+    /// O nome antigo (o do app) é outro valor da chave `Run` e tem de sair. Os nomes de valor do
+    /// registro não diferenciam maiúsculas: `NoOBS` e `noobs` são o mesmo, e apagar o "antigo"
+    /// apagava a entrada que acabou de ser gravada (o app deixava de iniciar com o Windows).
+    fn legacy_run_name(&self, app: &str) -> bool {
+        !self.run_name.eq_ignore_ascii_case(app)
+    }
+
     fn new(project: &'a Project, exe: &Path, extra: &[PathBuf]) -> Self {
         let app = project.app_name().to_string();
         let publisher = if project.publish.publisher.is_empty() { app.clone() } else { project.publish.publisher.clone() };
@@ -601,7 +608,7 @@ fn nsis_script(p: &Plan, target: &Path) -> String {
         let args = if p.w.autostart_args.is_empty() { String::new() } else { format!(" {}", p.w.autostart_args) };
         line(&format!("Section {}{} SecAutostart", if on { "" } else { "/o " }, nsis_str(t.autostart)));
         line(&format!("  WriteRegStr HKCU \"{run_key}\" {} '\"{exe_target}\"{args}'", nsis_str(&p.run_name)));
-        if p.run_name != *app {
+        if p.legacy_run_name(app) {
             // O nome de antes (o do app): sai, senão o app abriria duas vezes.
             line(&format!("  DeleteRegValue HKCU \"{run_key}\" {}", nsis_str(app)));
         }
@@ -610,7 +617,7 @@ fn nsis_script(p: &Plan, target: &Path) -> String {
         line("Section \"-AylisAutostartOff\"");
         line("  ${IfNot} ${SectionIsSelected} ${SecAutostart}");
         line(&format!("    DeleteRegValue HKCU \"{run_key}\" {}", nsis_str(&p.run_name)));
-        if p.run_name != *app {
+        if p.legacy_run_name(app) {
             line(&format!("    DeleteRegValue HKCU \"{run_key}\" {}", nsis_str(app)));
         }
         line("  ${EndIf}");
@@ -647,7 +654,7 @@ fn nsis_script(p: &Plan, target: &Path) -> String {
         line("  ${If} $0 != \"\"");
         if autostart.is_some() {
             line(&format!("    ReadRegStr $1 HKCU \"{run_key}\" {}", nsis_str(&p.run_name)));
-            if p.run_name != *app {
+            if p.legacy_run_name(app) {
                 // Instalado por uma versão de antes, com o nome do app.
                 line("    ${If} $1 == \"\"");
                 line(&format!("      ReadRegStr $1 HKCU \"{run_key}\" {}", nsis_str(app)));
@@ -722,7 +729,7 @@ fn nsis_script(p: &Plan, target: &Path) -> String {
     line(&format!("  RMDir {}", nsis_str(&format!("$SMPROGRAMS\\{app}"))));
     line(&format!("  Delete {}", nsis_str(&format!("$DESKTOP\\{app}.lnk"))));
     line(&format!("  DeleteRegValue HKCU \"{run_key}\" {}", nsis_str(&p.run_name)));
-    if p.run_name != *app {
+    if p.legacy_run_name(app) {
         line(&format!("  DeleteRegValue HKCU \"{run_key}\" {}", nsis_str(app)));
     }
     line(&format!("  DeleteRegKey {root} {}", nsis_str(&uninst)));
@@ -959,7 +966,7 @@ fn inno_script(p: &Plan, out: &Path, guid: &str) -> String {
         let args = if p.w.autostart_args.is_empty() { String::new() } else { format!(" {}", p.w.autostart_args) };
         let run = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
         let name = &p.run_name;
-        if name != app {
+        if p.legacy_run_name(app) {
             // O nome de antes (o do app): sai, senão o app abriria duas vezes.
             line(&format!("Root: HKCU; Subkey: \"{run}\"; ValueType: none; ValueName: \"{app}\"; Flags: deletevalue"));
         }
@@ -1043,6 +1050,33 @@ mod tests {
         assert_eq!(run_value_name("dev.aylis.app"), "dev.aylis.app");
         assert_eq!(run_value_name("c++-tool"), "c---tool");
         assert_eq!(run_value_name("-x+"), "x");
+    }
+
+    /// Relatado por um app: com o nome do app igual ao id a menos das maiúsculas (`Loja` e
+    /// `loja`), o instalador gravava o valor do `Run` e apagava o "nome antigo", que é o mesmo
+    /// valor para o registro, e o app deixava de iniciar com o Windows.
+    #[test]
+    fn the_autostart_entry_is_not_deleted_when_the_names_differ_only_in_case() {
+        let base = std::env::temp_dir().join(format!("aylis_autostart_case_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let mut project = aylis_project::create(&base, "Loja", aylis_project::Language::Rust).unwrap();
+        project.publish.windows.autostart = "on".into();
+        let p = Plan::new(&project, Path::new("C:/build/loja.exe"), &[]);
+        assert!(p.run_name.eq_ignore_ascii_case(&p.app), "{} × {}", p.run_name, p.app);
+        let nsis = nsis_script(&p, Path::new("C:/out/Loja-setup.exe"));
+        let autostart = &nsis[nsis.find("SecAutostart").unwrap()..];
+        let autostart = &autostart[..autostart.find("SectionEnd").unwrap()];
+        assert!(autostart.contains("WriteRegStr") && !autostart.contains("DeleteRegValue"), "{autostart}");
+        let inno = inno_script(&p, Path::new("C:/out"), "{0000}");
+        assert!(!inno.contains("ValueName: \"Loja\"; Flags: deletevalue"), "{inno}");
+        // Com nomes diferentes de verdade, o antigo sai.
+        let mut other = Plan::new(&project, Path::new("C:/build/loja.exe"), &[]);
+        other.run_name = "empresa.loja".into();
+        let nsis = nsis_script(&other, Path::new("C:/out/Loja-setup.exe"));
+        let autostart = &nsis[nsis.find("SecAutostart").unwrap()..];
+        assert!(autostart[..autostart.find("SectionEnd").unwrap()].contains("DeleteRegValue"), "{nsis}");
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// Os prefixos dos `UrlScheme` ligados vão para os dois instaladores, que tiram na

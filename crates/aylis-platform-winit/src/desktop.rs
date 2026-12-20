@@ -978,6 +978,9 @@ mod cursor_theme {
             CursorShape::ResizeNwSe => &["nwse-resize", "bd_double_arrow", "bottom_right_corner"],
             CursorShape::Grab => &["grab", "openhand"],
             CursorShape::Grabbing => &["grabbing", "closedhand"],
+            CursorShape::Progress => &["progress", "left_ptr_watch", "half-busy"],
+            CursorShape::Help => &["help", "question_arrow", "left_ptr_help", "whats_this"],
+            CursorShape::Pen => &["pencil"],
             CursorShape::None => &[],
         }
     }

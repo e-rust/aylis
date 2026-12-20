@@ -69,7 +69,7 @@ type
 
   { Os valores de um enum do acesso tipado. }
   {$push}{$scopedenums on}
-  TCursorShape = (Default, Pointer, Text, Wait, Crosshair, Move, NotAllowed, ResizeHorizontal, ResizeVertical, ResizeNeSw, ResizeNwSe, Grab, Grabbing, None);
+  TCursorShape = (Default, Pointer, Text, Wait, Crosshair, Move, NotAllowed, ResizeHorizontal, ResizeVertical, ResizeNeSw, ResizeNwSe, Grab, Grabbing, None, Progress, Help, Pen);
   {$pop}
   TCursorShapeSet = set of TCursorShape;
 
@@ -2620,7 +2620,7 @@ begin
 end;
 
 const
-  CursorShapeNames: array[TCursorShape] of string = ('default', 'pointer', 'text', 'wait', 'crosshair', 'move', 'not_allowed', 'resize_horizontal', 'resize_vertical', 'resize_ne_sw', 'resize_nw_se', 'grab', 'grabbing', 'none');
+  CursorShapeNames: array[TCursorShape] of string = ('default', 'pointer', 'text', 'wait', 'crosshair', 'move', 'not_allowed', 'resize_horizontal', 'resize_vertical', 'resize_ne_sw', 'resize_nw_se', 'grab', 'grabbing', 'none', 'progress', 'help', 'pen');
 
 function CursorShapeOf(Data: TJSONData): TCursorShape;
 var

@@ -327,7 +327,7 @@ fn cursor_selector(shape: CursorShape) -> Option<&'static str> {
         CursorShape::ResizeVertical => "resizeUpDownCursor",
         CursorShape::Grab | CursorShape::Move => "openHandCursor",
         CursorShape::Grabbing => "closedHandCursor",
-        CursorShape::Wait | CursorShape::ResizeNeSw | CursorShape::ResizeNwSe | CursorShape::None => return None,
+        CursorShape::Wait | CursorShape::ResizeNeSw | CursorShape::ResizeNwSe | CursorShape::None | CursorShape::Progress | CursorShape::Help | CursorShape::Pen => return None,
     })
 }
 

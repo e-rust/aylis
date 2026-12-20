@@ -240,7 +240,7 @@ pub mod prelude {
     #[cfg(feature = "http")]
     pub use aylis_providers::net::{HttpClient, HttpProgress, HttpProxy, HttpResult};
     #[cfg(feature = "providers")]
-    pub use aylis_providers::{RecognitionError, RecognizedLine, RecognizedText, TextRecognizer, WindowsOcr};
+    pub use aylis_providers::{RecognitionError, RecognizedLine, RecognizedText, RecognizedWord, TextRecognizer, WindowsOcr};
     #[cfg(feature = "http")]
     pub use aylis_providers::net::events::{EventStreamClient, EventStreamClose, ServerEvent};
     #[cfg(feature = "http")]

@@ -477,5 +477,6 @@
   "OCR do macOS: não foi possível criar o {0}": "OCR macOS: tidak dapat membuat {0}",
   "OCR do macOS: o reconhecimento falhou: {0}": "OCR macOS: pengenalan gagal: {0}",
   "erro desconhecido": "galat tidak dikenal",
-  "o OCR ficou fora deste app: ligue a feature `ocr` do aylis": "OCR tidak disertakan dalam aplikasi ini: aktifkan feature `ocr` dari aylis"
+  "o OCR ficou fora deste app: ligue a feature `ocr` do aylis": "OCR tidak disertakan dalam aplikasi ini: aktifkan feature `ocr` dari aylis",
+  "em uso por outro programa: {path}": "sedang dipakai program lain: {path}"
 }

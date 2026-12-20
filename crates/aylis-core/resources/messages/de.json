@@ -477,5 +477,6 @@
   "OCR do macOS: não foi possível criar o {0}": "macOS-OCR: {0} konnte nicht erstellt werden",
   "OCR do macOS: o reconhecimento falhou: {0}": "macOS-OCR: die Erkennung ist fehlgeschlagen: {0}",
   "erro desconhecido": "unbekannter Fehler",
-  "o OCR ficou fora deste app: ligue a feature `ocr` do aylis": "OCR ist in dieser App nicht enthalten: aktivieren Sie das Feature `ocr` von aylis"
+  "o OCR ficou fora deste app: ligue a feature `ocr` do aylis": "OCR ist in dieser App nicht enthalten: aktivieren Sie das Feature `ocr` von aylis",
+  "em uso por outro programa: {path}": "wird von einem anderen Programm verwendet: {path}"
 }

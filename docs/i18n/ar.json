@@ -7904,7 +7904,7 @@
   "um de: `default`, `form`, `none`": "واحد من: `default`, `form`, `none`",
   "um de: `default`, `notification`, `alarm`, `none`": "واحد من: `default`, `notification`, `alarm`, `none`",
   "um de: `default`, `on`, `off`": "واحد من: `default`, `on`, `off`",
-  "um de: `default`, `pointer`, `text`, `wait`, `crosshair`, `move`, `not_allowed`, `resize_horizontal`, `resize_vertical`, `resize_ne_sw`, `resize_nw_se`, `grab`, `grabbing`, `none`": "واحد من: `default`, `pointer`, `text`, `wait`, `crosshair`, `move`, `not_allowed`, `resize_horizontal`, `resize_vertical`, `resize_ne_sw`, `resize_nw_se`, `grab`, `grabbing`, `none`",
+  "um de: `default`, `pointer`, `text`, `wait`, `crosshair`, `move`, `not_allowed`, `resize_horizontal`, `resize_vertical`, `resize_ne_sw`, `resize_nw_se`, `grab`, `grabbing`, `none`, `progress`, `help`, `pen`": "",
   "um de: `default`, `round`, `small`, `square`": "واحد من: `default`, `round`, `small`, `square`",
   "um de: `default`, `thin`, `light`, `normal`, `medium`, `semibold`, `bold`, `black`": "واحد من: `default`, `thin`, `light`, `normal`, `medium`, `semibold`, `bold`, `black`",
   "um de: `down`, `up`, `horizontal`, `vertical`": "واحد من: `down`, `up`, `horizontal`, `vertical`",

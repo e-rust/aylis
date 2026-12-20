@@ -4,7 +4,7 @@
 
 use aylis_core::Image;
 use aylis_core::image::{ImageSource, checked_size};
-use aylis_core::providers::{OcrLine, OcrResult};
+use aylis_core::providers::{OcrLine, OcrResult, OcrWord};
 use windows::Globalization::Language;
 use windows::Graphics::Imaging::{BitmapAlphaMode, BitmapDecoder, BitmapPixelFormat, BitmapTransform, ColorManagementMode, ExifOrientationMode, SoftwareBitmap};
 use windows::Media::Ocr::OcrEngine;
@@ -100,66 +100,55 @@ fn bgra_of(image: &Image) -> Result<(u32, u32, Vec<u8>), String> {
     Ok((width, height, pixels))
 }
 
-/// A imagem reduzida `factor` vezes em cada lado (a média de cada bloco `factor` × `factor`).
-fn shrink(width: u32, height: u32, pixels: &[u8], factor: u32) -> (u32, u32, Vec<u8>) {
-    let (w, h) = (width.div_ceil(factor), height.div_ceil(factor));
-    let mut out = vec![0u8; w as usize * h as usize * 4];
-    for y in 0..h {
-        for x in 0..w {
-            let mut sum = [0u32; 4];
-            let mut n = 0u32;
-            for sy in y * factor..((y + 1) * factor).min(height) {
-                for sx in x * factor..((x + 1) * factor).min(width) {
-                    let i = (sy as usize * width as usize + sx as usize) * 4;
-                    for (s, &v) in sum.iter_mut().zip(&pixels[i..i + 4]) {
-                        *s += v as u32;
-                    }
-                    n += 1;
-                }
-            }
-            let o = (y as usize * w as usize + x as usize) * 4;
-            for (d, s) in out[o..o + 4].iter_mut().zip(sum) {
-                *d = (s / n.max(1)) as u8;
-            }
-        }
-    }
-    (w, h, out)
-}
-
 /// Reconhece o texto de `image` na língua `language` (vazio: as do usuário).
 pub fn recognize(image: &Image, language: &str) -> Result<OcrResult, String> {
     let engine = engine(language)?;
-    let (mut width, mut height, mut pixels) = bgra_of(image)?;
-    // O OCR do Windows recusa imagem maior que `MaxImageDimension` por lado: reduz e devolve
-    // os retângulos na escala da original.
+    let (width, height, pixels) = bgra_of(image)?;
+    // O OCR do Windows recusa imagem maior que `MaxImageDimension` por lado (10 000 no Windows
+    // 11): a maior (vários monitores lado a lado) é lida em pedaços sobrepostos, na resolução
+    // original; cada palavra fica com o pedaço que tem o centro dela, e as linhas cortadas entre
+    // colunas se juntam.
     let max = OcrEngine::MaxImageDimension().unwrap_or(4096).max(1);
-    let factor = width.max(height).div_ceil(max).max(1);
-    if factor > 1 {
-        (width, height, pixels) = shrink(width, height, &pixels, factor);
-    }
-    let bitmap = SoftwareBitmap::CreateCopyFromBuffer(&buffer_of(&pixels)?, BitmapPixelFormat::Bgra8, width as i32, height as i32).map_err(failed("a imagem"))?;
-    let result = engine.RecognizeAsync(&bitmap).and_then(|op| op.join()).map_err(failed("o reconhecimento"))?;
-    let scale = factor as f32;
-    let mut lines = Vec::new();
-    let found = result.Lines().map_err(failed("as linhas"))?;
-    for i in 0..found.Size().unwrap_or(0) {
-        let Ok(line) = found.GetAt(i) else { continue };
-        let text = line.Text().map(|t| t.to_string()).unwrap_or_default();
-        // O retângulo da linha é a união dos das palavras.
-        let (mut left, mut top, mut right, mut bottom) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-        if let Ok(words) = line.Words() {
-            for j in 0..words.Size().unwrap_or(0) {
-                let Ok(r) = words.GetAt(j).and_then(|w| w.BoundingRect()) else { continue };
-                (left, top, right, bottom) = (left.min(r.X), top.min(r.Y), right.max(r.X + r.Width), bottom.max(r.Y + r.Height));
-            }
+    let tiles = super::tiles(width, height, max);
+    let single = tiles.len() == 1;
+    let row = width as usize * 4;
+    let mut pieces = Vec::new();
+    for tile in tiles {
+        let mut part = Vec::with_capacity(tile.width as usize * tile.height as usize * 4);
+        for y in tile.top..tile.top + tile.height {
+            let start = y as usize * row + tile.left as usize * 4;
+            part.extend_from_slice(&pixels[start..start + tile.width as usize * 4]);
         }
-        let line = if left <= right {
-            OcrLine { text, x: left * scale, y: top * scale, width: (right - left) * scale, height: (bottom - top) * scale }
-        } else {
-            OcrLine { text, ..Default::default() }
-        };
-        lines.push(line);
+        let bitmap = SoftwareBitmap::CreateCopyFromBuffer(&buffer_of(&part)?, BitmapPixelFormat::Bgra8, tile.width as i32, tile.height as i32).map_err(failed("a imagem"))?;
+        let result = engine.RecognizeAsync(&bitmap).and_then(|op| op.join()).map_err(failed("o reconhecimento"))?;
+        let found = result.Lines().map_err(failed("as linhas"))?;
+        let (dx, dy) = (tile.left as f32, tile.top as f32);
+        for i in 0..found.Size().unwrap_or(0) {
+            let Ok(line) = found.GetAt(i) else { continue };
+            let text = line.Text().map(|t| t.to_string()).unwrap_or_default();
+            // As palavras na posição da imagem inteira; num pedaço, só as que são dele.
+            let mut words = Vec::new();
+            if let Ok(found_words) = line.Words() {
+                for j in 0..found_words.Size().unwrap_or(0) {
+                    let Ok(word) = found_words.GetAt(j) else { continue };
+                    let Ok(r) = word.BoundingRect() else { continue };
+                    let (cx, cy) = (dx + r.X + r.Width / 2.0, dy + r.Y + r.Height / 2.0);
+                    if single || (cx >= tile.own_x.0 && cx < tile.own_x.1 && cy >= tile.own_y.0 && cy < tile.own_y.1) {
+                        let text = word.Text().map(|t| t.to_string()).unwrap_or_default();
+                        words.push(OcrWord { text, x: dx + r.X, y: dy + r.Y, width: r.Width, height: r.Height });
+                    }
+                }
+            }
+            // A linha é a união das palavras dela.
+            let (mut left, mut upper, mut right, mut bottom) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+            for w in &words {
+                (left, upper, right, bottom) = (left.min(w.x), upper.min(w.y), right.max(w.x + w.width), bottom.max(w.y + w.height));
+            }
+            let line = if left <= right { OcrLine { text, x: left, y: upper, width: right - left, height: bottom - upper, words } } else { OcrLine { text, words, ..Default::default() } };
+            pieces.push((tile.column, line));
+        }
     }
+    let lines: Vec<OcrLine> = if single { pieces.into_iter().map(|(_, l)| l).collect() } else { super::join_pieces(pieces) };
     let text = lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("\n");
     Ok(OcrResult { text, lines })
 }

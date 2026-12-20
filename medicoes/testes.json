@@ -3,7 +3,7 @@
   "summary": {
     "targets": 535,
     "failed": 1,
-    "tests": 3324,
+    "tests": 3330,
     "skipped": 46
   },
   "targets": {
@@ -1859,14 +1859,10 @@
       "ignored": 0
     },
     "aylis-host/bridge": {
-      "status": "instável",
+      "status": "ok",
       "passed": 8,
       "failed": 0,
-      "ignored": 0,
-      "failures": [
-        "sessions_in_csharp",
-        "sessions_in_python"
-      ]
+      "ignored": 0
     },
     "aylis-host/class_features": {
       "status": "ok",
@@ -2602,7 +2598,7 @@
     },
     "aylis-providers/lib": {
       "status": "ok",
-      "passed": 25,
+      "passed": 29,
       "failed": 0,
       "ignored": 0
     },
@@ -2614,7 +2610,7 @@
     },
     "aylis-providers/ocr": {
       "status": "ok",
-      "passed": 3,
+      "passed": 4,
       "failed": 0,
       "ignored": 0
     },
@@ -2830,7 +2826,7 @@
     },
     "aylis-tools/lib": {
       "status": "ok",
-      "passed": 259,
+      "passed": 260,
       "failed": 0,
       "ignored": 2
     },

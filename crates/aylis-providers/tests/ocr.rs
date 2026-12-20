@@ -37,7 +37,7 @@ impl OcrProvider for FakeOcr {
             ImageSource::Encoded(bytes) if bytes == b"erro" => Err("imagem ilegível".into()),
             ImageSource::Rgba { width, height, .. } => Ok(OcrResult {
                 text: language.to_string(),
-                lines: vec![OcrLine { text: language.to_string(), x: 1.0, y: 2.0, width: *width as f32, height: *height as f32 }],
+                lines: vec![OcrLine { text: language.to_string(), x: 1.0, y: 2.0, width: *width as f32, height: *height as f32, words: Vec::new() }],
             }),
             _ => Ok(OcrResult::default()),
         })
@@ -178,4 +178,41 @@ fn windows_ocr_reads_a_drawn_text() {
     assert!((180.0..560.0).contains(&line.width), "{line:?}");
     assert!((25.0..80.0).contains(&line.height), "{line:?}");
     assert!(line.y + line.height <= 125.0, "{line:?}");
+    // As palavras, dentro da linha e da esquerda para a direita.
+    let words: Vec<&str> = line.words.iter().map(|w| w.text.as_str()).collect();
+    assert_eq!(words.concat(), "AYLIS2026", "{:?}", line.words);
+    for w in &line.words {
+        assert!(w.x >= line.x - 0.5 && w.x + w.width <= line.x + line.width + 0.5 && w.width > 10.0, "{w:?} fora de {line:?}");
+    }
+    assert!(line.words.windows(2).all(|p| p[0].x < p[1].x), "{:?}", line.words);
+}
+
+/// Uma imagem mais larga que o OCR do Windows aceita (10 000 px, vários monitores lado a lado):
+/// lida em pedaços na resolução original, e a linha cortada na fronteira dos pedaços volta
+/// inteira, uma vez só, com as palavras no lugar da imagem inteira.
+#[cfg(windows)]
+#[test]
+fn windows_ocr_reads_a_line_across_the_tiles_of_a_wide_image() {
+    use aylis_core::{Canvas, Color, FontSpec, RectF, TextStyle};
+
+    let languages = aylis_providers::WindowsOcr.languages();
+    let Some(language) = languages.iter().find(|l| l.starts_with("en")).or(languages.iter().find(|l| l.starts_with("pt"))).or(languages.first()).cloned() else {
+        eprintln!("[aylis-skip] aviso: o Windows não tem o OCR de nenhuma língua instalado; teste pulado");
+        return;
+    };
+    // 11 000 de largura: dois pedaços (0 e 1000), com a fronteira em x = 5500.
+    let (width, height) = (11_000u32, 160u32);
+    let style = TextStyle { font: FontSpec { size: 48.0, ..Default::default() }, color: Color::BLACK, ..Default::default() };
+    let pixels = aylis_d2d::D2dRenderer::new()
+        .expect("Direct2D")
+        .render_rgba(width, height, 1.0, Color::WHITE, |c| c.draw_text("AYLIS 2026 TESTE", RectF::new(5200.0, 40.0, 800.0, 80.0), &style))
+        .expect("o desenho fora da tela");
+    let result = (aylis_providers::WindowsOcr.recognizer())(&Image::rgba(width, height, pixels), &language).expect("o OCR");
+    assert_eq!(result.lines.len(), 1, "{:?}", result.lines);
+    let line = &result.lines[0];
+    let compact: String = line.text.chars().filter(|c| !c.is_whitespace()).collect();
+    assert_eq!(compact, "AYLIS2026TESTE", "{line:?}");
+    assert_eq!(line.words.len(), 3, "{:?}", line.words);
+    assert!((5150.0..5260.0).contains(&line.x), "{line:?}");
+    assert!(line.x + line.width > 5500.0, "a linha passa da fronteira: {line:?}");
 }

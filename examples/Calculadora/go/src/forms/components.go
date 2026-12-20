@@ -465,6 +465,9 @@ const (
 	CursorShapeGrab CursorShape = "grab"
 	CursorShapeGrabbing CursorShape = "grabbing"
 	CursorShapeNone CursorShape = "none"
+	CursorShapeProgress CursorShape = "progress"
+	CursorShapeHelp CursorShape = "help"
+	CursorShapePen CursorShape = "pen"
 )
 
 func enumListCursorShape(v any) []CursorShape {

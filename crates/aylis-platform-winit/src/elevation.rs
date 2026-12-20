@@ -1,5 +1,6 @@
-//! O administrador ([`aylis_core::Ui::is_elevated`], [`aylis_core::Ui::relaunch_elevated`]): saber
-//! se o processo roda como administrador e reabrir o app pedindo o administrador.
+//! O administrador ([`aylis_core::Ui::is_elevated`], [`aylis_core::Ui::relaunch_elevated`] e, sem
+//! o `Ui`, [`crate::is_elevated`] e [`crate::relaunch_elevated`]): saber se o processo roda como
+//! administrador e reabrir o app pedindo o administrador.
 //!
 //! - **Windows:** o token do processo (`TokenElevation`) e o `ShellExecuteExW` com o verbo
 //!   `runas` (o UAC), com os argumentos separados e as aspas do `CommandLineToArgvW`
@@ -126,5 +127,14 @@ mod tests {
         assert!(effective_uid_is_root("Name:\tapp\nUid:\t1000\t0\t0\t0\nGid:\t1000\n"));
         assert!(!effective_uid_is_root("Uid:\t0\t1000\t1000\t1000\n"));
         assert!(!effective_uid_is_root("Name:\tapp\n"));
+    }
+
+    /// A função livre (`aylis::platform::is_elevated`, sem o `Ui`) responde o mesmo que o serviço
+    /// do `Ui`, numa thread de trabalho também.
+    #[test]
+    fn the_free_function_answers_like_the_service_in_any_thread() {
+        let here = crate::is_elevated();
+        assert_eq!(here, is_elevated());
+        assert_eq!(std::thread::spawn(crate::is_elevated).join().unwrap(), here);
     }
 }
