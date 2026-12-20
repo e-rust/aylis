@@ -26,6 +26,23 @@ pub fn parse_shortcut(text: &str) -> Option<(Modifiers, Key)> {
                     "ins" | "insert" => Key::Insert,
                     "menu" | "contextmenu" | "apps" => Key::ContextMenu,
                     "prtsc" | "prtscn" | "print" | "printscreen" => Key::PrintScreen,
+                    "pause" | "break" | "pausebreak" => Key::Pause,
+                    "scrlk" | "scrolllock" => Key::ScrollLock,
+                    "numlock" | "numlk" => Key::NumLock,
+                    "numadd" | "numpadadd" => Key::NumpadAdd,
+                    "numsub" | "numpadsubtract" => Key::NumpadSubtract,
+                    "nummul" | "numpadmultiply" => Key::NumpadMultiply,
+                    "numdiv" | "numpaddivide" => Key::NumpadDivide,
+                    "numdecimal" | "numdel" | "numpaddecimal" => Key::NumpadDecimal,
+                    "numenter" | "numpadenter" => Key::NumpadEnter,
+                    "playpause" | "mediaplaypause" => Key::MediaPlayPause,
+                    "mediastop" => Key::MediaStop,
+                    "medianext" | "mediatracknext" | "nexttrack" => Key::MediaNext,
+                    "mediaprev" | "mediaprevious" | "mediatrackprevious" | "prevtrack" => Key::MediaPrevious,
+                    "volup" | "volumeup" => Key::VolumeUp,
+                    "voldown" | "volumedown" => Key::VolumeDown,
+                    "mute" | "volumemute" => Key::VolumeMute,
+                    n if numpad_digit(n).is_some() => Key::Numpad(numpad_digit(n)?),
                     "enter" | "return" => Key::Enter,
                     "esc" | "escape" => Key::Escape,
                     "tab" => Key::Tab,
@@ -52,11 +69,19 @@ pub fn parse_shortcut(text: &str) -> Option<(Modifiers, Key)> {
     key.map(|k| (modifiers, k))
 }
 
-/// A tecla bate com o atalho. No macOS o Cmd faz o papel do Ctrl.
+/// `"num1"` ou `"numpad1"` → 1.
+fn numpad_digit(text: &str) -> Option<u8> {
+    let digit = text.strip_prefix("numpad").or_else(|| text.strip_prefix("num"))?;
+    (digit.len() == 1).then(|| digit.parse::<u8>().ok()).flatten()
+}
+
+/// A tecla bate com o atalho. No macOS o Cmd faz o papel do Ctrl. As do teclado numérico
+/// (`"Num1"`) conferem a tecla física, porque na janela chegam como o caractere.
 pub fn shortcut_matches((modifiers, key): (Modifiers, Key), event: &KeyEvent) -> bool {
     let m = event.modifiers;
     let same_key = match (key, event.key) {
         (Key::Char(a), Key::Char(b)) => a.to_lowercase().eq(b.to_lowercase()),
+        (a, b) if a.numpad_code().is_some() => a == b || a.numpad_code() == Some(event.code),
         (a, b) => a == b,
     };
     same_key && modifiers.ctrl == (m.ctrl || m.meta) && modifiers.shift == m.shift && modifiers.alt == m.alt
@@ -89,6 +114,23 @@ pub fn shortcut_text(text: &str) -> String {
         Key::Insert => "Ins".into(),
         Key::ContextMenu => "Menu".into(),
         Key::PrintScreen => "PrtSc".into(),
+        Key::Pause => "Pause".into(),
+        Key::ScrollLock => "ScrLk".into(),
+        Key::NumLock => "NumLock".into(),
+        Key::Numpad(n) => format!("Num{n}"),
+        Key::NumpadAdd => "NumAdd".into(),
+        Key::NumpadSubtract => "NumSub".into(),
+        Key::NumpadMultiply => "NumMul".into(),
+        Key::NumpadDivide => "NumDiv".into(),
+        Key::NumpadDecimal => "NumDecimal".into(),
+        Key::NumpadEnter => "NumEnter".into(),
+        Key::MediaPlayPause => "PlayPause".into(),
+        Key::MediaStop => "MediaStop".into(),
+        Key::MediaNext => "MediaNext".into(),
+        Key::MediaPrevious => "MediaPrev".into(),
+        Key::VolumeUp => "VolUp".into(),
+        Key::VolumeDown => "VolDown".into(),
+        Key::VolumeMute => "Mute".into(),
         Key::Home => "Home".into(),
         Key::End => "End".into(),
         Key::PageUp => "PgUp".into(),
@@ -298,6 +340,30 @@ mod tests {
         assert!(m.shift && !m.ctrl && k == Key::Enter);
         assert_eq!(parse_shortcut("Ctrl++").map(|(_, k)| k), Some(Key::Char('+')));
         // A Print Screen (o atalho global da captura), e o nome volta ao mesmo atalho.
+        // As teclas de um gravador de tela (relatado por um app: o atalho padrão dele é o
+        // Pause/Break), o teclado numérico e as de mídia: lidas, mostradas e lidas de novo.
+        let cases = [
+            ("Pause", Key::Pause), ("Break", Key::Pause), ("ScrollLock", Key::ScrollLock), ("NumLock", Key::NumLock),
+            ("Num1", Key::Numpad(1)), ("Numpad0", Key::Numpad(0)), ("NumAdd", Key::NumpadAdd), ("NumpadSubtract", Key::NumpadSubtract),
+            ("NumMul", Key::NumpadMultiply), ("NumDiv", Key::NumpadDivide), ("NumDecimal", Key::NumpadDecimal), ("NumEnter", Key::NumpadEnter),
+            ("PlayPause", Key::MediaPlayPause), ("MediaStop", Key::MediaStop), ("MediaNext", Key::MediaNext), ("MediaPrev", Key::MediaPrevious),
+            ("VolumeUp", Key::VolumeUp), ("VolDown", Key::VolumeDown), ("Mute", Key::VolumeMute),
+        ];
+        for (text, key) in cases {
+            let full = format!("Ctrl+Shift+{text}");
+            assert_eq!(parse_shortcut(&full), Some((Modifiers { ctrl: true, shift: true, ..Default::default() }, key)), "{text}");
+            let shown = shortcut_text(&full);
+            assert_eq!(parse_shortcut(&shown), parse_shortcut(&full), "{shown}");
+        }
+        assert_eq!(parse_shortcut("Num12"), None);
+        // O Num1 bate com a tecla física do teclado numérico, e não com o 1 da fileira de cima.
+        use crate::keycode::KeyCode;
+        let num1 = parse_shortcut("Num1").unwrap();
+        let pad = KeyEvent { key: Key::Char('1'), code: KeyCode::Numpad(1), ..Default::default() };
+        let row = KeyEvent { key: Key::Char('1'), code: KeyCode::Digit(1), ..Default::default() };
+        assert!(shortcut_matches(num1, &pad));
+        assert!(!shortcut_matches(num1, &row));
+        assert!(shortcut_matches(parse_shortcut("1").unwrap(), &pad), "o 1 escrito vale para as duas teclas");
         for text in ["PrintScreen", "PrtSc", "Print"] {
             assert_eq!(parse_shortcut(text), Some((Modifiers::default(), Key::PrintScreen)), "{text}");
         }

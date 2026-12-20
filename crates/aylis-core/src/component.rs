@@ -925,6 +925,13 @@ pub trait PlatformHooks {
         None
     }
 
+    /// Os itens do menu do ícone na bandeja, para o sistema que mostra o menu da bandeja ele
+    /// mesmo (o Linux, pelo StatusNotifierItem): o item escolhido volta como
+    /// [`TrayEventKind::MenuItem`](crate::TrayEventKind::MenuItem) com a posição nesta lista.
+    fn tray_menu(&self, _ui: &crate::Ui, _id: ComponentId) -> Vec<crate::tray::TrayMenuEntry> {
+        Vec::new()
+    }
+
     /// Vista nativa que a plataforma põe por cima do controle (um navegador embutido...).
     /// O controle continua sendo pintado por baixo (o que aparece onde a plataforma não
     /// tem a vista, como no designer).

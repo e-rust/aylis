@@ -258,7 +258,7 @@ mod tests {
 {"t":4.2,"type":"pointer_up","form":"frmCliente","x":80,"y":40,"button":"right"}
 {"t":4.3,"type":"pointer_down","form":"frmCliente","x":5,"y":6,"target":"frmCliente/Panel[0]/Button[1]","target_class":"Button","button":"left"}
 {"t":4.3,"type":"pointer_up","form":"frmCliente","x":5,"y":6,"button":"left"}
-{"t":4.4,"type":"key","form":"frmCliente","key":"PageUp"}
+{"t":4.4,"type":"key","form":"frmCliente","key":"CapsLock"}
 {"t":4.5,"type":"error","message":"tabela travada"}
 "#;
 
@@ -282,7 +282,7 @@ mod tests {
         assert_eq!(script["state"], json!([{"component": "frmCliente.edtNome", "prop": "text"}]));
         let notes = script["notes"].as_array().unwrap();
         assert!(notes.iter().any(|n| n.as_str().unwrap().contains("texto secreto em frmCliente.edtSenha")));
-        assert!(notes.iter().any(|n| n.as_str().unwrap().contains("PageUp")));
+        assert!(notes.iter().any(|n| n.as_str().unwrap().contains("CapsLock")));
         assert!(notes.iter().any(|n| n.as_str().unwrap().contains("tabela travada")));
         assert_eq!(script["source"]["app"], "Cadastro");
     }
@@ -302,7 +302,10 @@ mod tests {
         assert_eq!(key_step("F(12)").as_deref(), Some("f12"));
         assert_eq!(key_step("Enter").as_deref(), Some("enter"));
         assert_eq!(key_step("Ctrl++").as_deref(), Some("ctrl++"));
-        assert_eq!(key_step("PageUp"), None);
+        // As teclas com nome do atalho (PageUp, Pause, Num1) o roteiro escreve; o CapsLock, não.
+        assert_eq!(key_step("PageUp").as_deref(), Some("pageup"));
+        assert_eq!(key_step("Ctrl+Shift+Pause").as_deref(), Some("ctrl+shift+pause"));
+        assert_eq!(key_step("CapsLock"), None);
         assert!(types_text("Shift+N") && types_text("A") && !types_text("Ctrl+S") && !types_text("Enter"));
     }
 }

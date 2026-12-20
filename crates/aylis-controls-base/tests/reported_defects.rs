@@ -357,3 +357,28 @@ fn esc_closes_the_confirm_as_cancel() {
     assert_eq!(*answer.borrow(), Some(false), "o Esc fecha como Cancelar");
     assert!(!ui.is_open(main) || ui.open_forms().len() == 1, "o diálogo fechou");
 }
+
+/// Relatado por um app de gravação: o atalho padrão dele é o Pause/Break, que a caixa de
+/// atalho não sabia escrever. O teclado numérico sai com o nome dele (é outra tecla no atalho
+/// global), e todo texto escrito volta à mesma tecla.
+#[test]
+fn the_hotkey_box_names_pause_the_numpad_and_the_media_keys() {
+    use aylis_controls_base::hotkey_text;
+    use aylis_core::keycode::KeyCode;
+    let ctrl_shift = Modifiers { ctrl: true, shift: true, ..Default::default() };
+    let cases = [
+        (KeyEvent { key: Key::Pause, modifiers: ctrl_shift, ..Default::default() }, Key::Pause),
+        (KeyEvent { key: Key::Char('1'), code: KeyCode::Numpad(1), ..Default::default() }, Key::Numpad(1)),
+        (KeyEvent { key: Key::Enter, code: KeyCode::NumpadEnter, ..Default::default() }, Key::NumpadEnter),
+        (KeyEvent { key: Key::Char('+'), code: KeyCode::NumpadAdd, ..Default::default() }, Key::NumpadAdd),
+        (KeyEvent { key: Key::MediaPlayPause, ..Default::default() }, Key::MediaPlayPause),
+        (KeyEvent { key: Key::ScrollLock, ..Default::default() }, Key::ScrollLock),
+        (KeyEvent { key: Key::VolumeDown, ..Default::default() }, Key::VolumeDown),
+    ];
+    for (event, key) in cases {
+        let text = hotkey_text(&event).expect("o nome");
+        assert_eq!(parse_shortcut(&text), Some((event.modifiers, key)), "{text}");
+    }
+    let row = KeyEvent { key: Key::Char('1'), code: KeyCode::Digit(1), ..Default::default() };
+    assert_eq!(hotkey_text(&row).as_deref(), Some("1"));
+}

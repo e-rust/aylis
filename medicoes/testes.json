@@ -2,8 +2,8 @@
   "_": "aylis-tool test-all: o resultado de cada alvo de teste do workspace (sem os tempos: duas rodadas boas dão o mesmo arquivo).",
   "summary": {
     "targets": 535,
-    "failed": 1,
-    "tests": 3330,
+    "failed": 0,
+    "tests": 3332,
     "skipped": 46
   },
   "targets": {
@@ -264,7 +264,7 @@
     },
     "aylis-controls-base/reported_defects": {
       "status": "ok",
-      "passed": 10,
+      "passed": 11,
       "failed": 0,
       "ignored": 0
     },
@@ -2312,13 +2312,10 @@
       "ignored": 0
     },
     "aylis-media/audio_devices": {
-      "status": "falhou",
-      "passed": 1,
-      "failed": 1,
-      "ignored": 0,
-      "failures": [
-        "the_exclude_self_loopback_does_not_hear_this_app"
-      ]
+      "status": "ok",
+      "passed": 2,
+      "failed": 0,
+      "ignored": 0
     },
     "aylis-media/audio_outputs": {
       "status": "ok",
@@ -3048,7 +3045,7 @@
     },
     "aylis/system_components": {
       "status": "ok",
-      "passed": 16,
+      "passed": 17,
       "failed": 0,
       "ignored": 0
     },

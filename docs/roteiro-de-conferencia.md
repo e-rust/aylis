@@ -3604,3 +3604,18 @@ O que precisa de Mac, celular ou outro hardware está em
      - No Windows, a imagem maior que 10 000 px por lado é lida em pedaços sobrepostos, na resolução original (antes, era reduzida), e a linha cortada entre dois pedaços volta inteira.
      - Testes: `aylis-providers` lib (`big_images_become_overlapping_tiles`, `a_line_cut_between_columns_is_joined`, `the_words_and_their_utf16_starts`, `the_words_go_through_the_event_json`) e `tests/ocr` com o OCR de verdade (`windows_ocr_reads_a_drawn_text` com as palavras; `windows_ocr_reads_a_line_across_the_tiles_of_a_wide_image`, 11 000 px com a frase na fronteira). O macOS (as palavras pelo Vision) não compilou ainda: a VM estava desligada.
      *Esperado:* o `TextRecognizer` num print de três monitores lado a lado lê o texto pequeno de todos eles; no `on_recognized`, cada linha traz as palavras com o retângulo de cada uma.
+
+432. **A captura no Wayland recusa** (20/12; relatado por um app; histórico 51).
+     - `capture_monitor` no Linux confere o Wayland antes do `XGetImage` e devolve "A captura da tela não existe neste sistema." Teste `the_monitor_capture_refuses_on_wayland` (rodado no WSL, que é Wayland; fora dele, pula).
+     *Esperado:* num Linux Wayland (Fedora), um app que chama `capture_monitor` recebe o erro, não uma imagem preta.
+
+433. **Pause/Break, ScrollLock, NumLock, teclado numérico e mídia nos atalhos** (20/12; pedido de um app; histórico 51).
+     - O `Key` ganhou as teclas; o atalho escrito (`"Ctrl+Shift+Pause"`, `"Num1"`, `"NumEnter"`, `"PlayPause"`, `"VolUp"`, `"Mute"`) é lido e mostrado; a caixa de atalho (`hotkey_text`) escreve o teclado numérico como `Num1`.
+     - O `GlobalHotkey` com elas no Windows (o Ctrl+Pause registra o `VK_CANCEL`), no X11, no portal do Wayland e no macOS (só o teclado numérico: o Mac não tem as outras).
+     - Testes: `aylis-core` (`keys`), `aylis-controls-base` (`the_hotkey_box_names_pause_the_numpad_and_the_media_keys`), `aylis-platform-winit` (`keys_map_to_virtual_keys`; no Linux, `the_recorder_keys_have_x11_keysyms_and_portal_names`).
+     *Esperado:* um `GlobalHotkey` com `Pause` e outro com `Ctrl+Shift+Pause`, com o app sem foco: cada um dispara na sua combinação. Um com `PlayPause` dispara na tecla de mídia do teclado.
+
+434. **O `TrayIcon` no Linux** (20/12; pedido de um app; histórico 51).
+     - Pelo StatusNotifierItem (o `ksni` da cópia do `tray-icon`): ícone, animação, selo, dica e visibilidade como nas outras plataformas; o clique esquerdo é o `on_click`.
+     - O menu (`popup_menu` ou `menu_items`) é mostrado pelo painel, com submenus, itens marcados e divisórias; o escolhido faz o mesmo que no menu desenhado (o `on_click` do `MenuItem`, o `auto_check`, o `on_menu`). Testes: `the_tray_menu_shown_by_the_panel_chooses_like_the_drawn_one` (`aylis`, `system_components`) e `the_entries_become_the_panel_menu_with_submenus` (Linux).
+     *Esperado:* no KDE (ou no GNOME com a extensão AppIndicator), o exemplo `tray` mostra o ícone na bandeja; o clique direito abre o menu do painel, e escolher um item dispara o `on_menu`.

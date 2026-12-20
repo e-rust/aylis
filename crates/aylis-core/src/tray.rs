@@ -107,6 +107,23 @@ pub enum TrayEventKind {
     Click,
     DoubleClick,
     RightClick,
+    /// O item escolhido no menu que o sistema mostrou (o Linux): a posição dele na lista do
+    /// [`Ui::tray_menu`].
+    MenuItem(usize),
+}
+
+/// Um item do menu da bandeja que o sistema mostra (o Linux). Os itens de um submenu vêm logo
+/// depois do item dele, com o `depth` um a mais.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TrayMenuEntry {
+    pub text: String,
+    pub enabled: bool,
+    pub checked: bool,
+    pub separator: bool,
+    /// Um título (sem ação), ou o item que abre um submenu.
+    pub header: bool,
+    /// O nível do submenu (0: o menu de cima).
+    pub depth: usize,
 }
 
 /// Mensagem que a plataforma manda ao componente do ícone
@@ -136,6 +153,12 @@ impl Ui {
                 (id, spec)
             }))
             .collect()
+    }
+
+    /// Os itens do menu do ícone `id` (o [`PlatformHooks::tray_menu`](crate::PlatformHooks::tray_menu)),
+    /// para o sistema que mostra o menu da bandeja ele mesmo.
+    pub fn tray_menu(&self, id: ComponentId) -> Vec<TrayMenuEntry> {
+        self.component(id).and_then(|c| c.platform_hooks()).map(|h| h.tray_menu(self, id)).unwrap_or_default()
     }
 
     /// Os bytes do ícone do app, guardados pela imagem: a plataforma pede a cada volta do laço,

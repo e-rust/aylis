@@ -73,7 +73,9 @@ pub struct TrayIcon {
     /// O ícone aparece na bandeja; desligado, sai dela.
     pub visible: bool,
     /// O menu do clique direito, em JSON (o registro [`TRAY_MENU_ITEM`]):
-    /// `[{"text": "Abrir"}, {"separator": true}, {"text": "Sair"}]`.
+    /// `[{"text": "Abrir"}, {"separator": true}, {"text": "Sair"}]`. No Linux, quem mostra o
+    /// menu é o painel (o StatusNotifierItem), com a aparência dele, e sem passar pelo
+    /// `on_context`; o `menu_theme` e as medidas do estilo `PopupMenu` não valem lá.
     pub menu_items: String,
     /// `light`, `dark` ou uma cor (`#1E293B`).
     pub menu_theme: String,
@@ -214,19 +216,8 @@ impl TrayIcon {
     /// Abre o menu no ponto `screen` (pixels físicos), por cima de tudo; fecha ao perder o
     /// foco ou ao escolher (`on_menu` com o item).
     fn show_menu(ui: &mut Ui, id: ComponentId, screen: PointF, scale: f32) {
+        let items = TrayIcon::entries(ui, id);
         let Some(tray) = ui.get::<TrayIcon>(id) else { return };
-        let items: Vec<Entry> = match tray.popup_menu.filter(|&m| ui.contains(m)) {
-            Some(menu) => {
-                let mut out = Vec::new();
-                menu_entries(ui, menu, 0, &mut out);
-                out
-            }
-            None => crate::records::parse_list::<TrayMenuItemRecord>(&tray.menu_items)
-                .into_iter()
-                .filter(|it| it.separator || !it.text.trim().is_empty())
-                .map(|it| Entry { separator: it.separator, enabled: !it.disabled, checked: it.checked, text: it.text, ..Default::default() })
-                .collect(),
-        };
         if items.is_empty() {
             return;
         }
@@ -279,18 +270,8 @@ impl TrayIcon {
         ui.on(list, "on_select", move |ui, list, args| {
             ui.close(form);
             let EventArgs::Text(text) = args else { return };
-            // O item do PopupMenu: o `on_click` dele (e o `auto_check`), como no menu do form.
             let chosen = ui.get::<MenuList>(list).and_then(|l| l.chosen.get());
-            if let Some(item) = chosen.filter(|&i| ui.contains(i)) {
-                if let Some(it) = ui.get_mut::<crate::MenuItem>(item).filter(|it| it.auto_check) {
-                    it.checked = !it.checked;
-                }
-                ui.click(item);
-                if let Some(menu) = ui.get::<TrayIcon>(id).and_then(|t| t.popup_menu) {
-                    ui.queue_event(menu, "on_item_click", EventArgs::Value(aylis_core::PropValue::Component(Some(item))));
-                }
-            }
-            ui.fire(id, "on_menu", &EventArgs::Text(text.clone()));
+            TrayIcon::choose(ui, id, chosen, text);
         });
         ui.on(form, "on_deactivate", move |ui, _, _| {
             ui.close(form);
@@ -299,6 +280,49 @@ impl TrayIcon {
             tray.menu.set(Some(form));
         }
         let _ = ui.show(form);
+    }
+}
+
+impl TrayIcon {
+    /// Os itens do menu: os do `popup_menu` (com os submenus) ou os do `menu_items`.
+    fn entries(ui: &Ui, id: ComponentId) -> Vec<Entry> {
+        let Some(tray) = ui.get::<TrayIcon>(id) else { return Vec::new() };
+        match tray.popup_menu.filter(|&m| ui.contains(m)) {
+            Some(menu) => {
+                let mut out = Vec::new();
+                menu_entries(ui, menu, 0, &mut out);
+                out
+            }
+            None => crate::records::parse_list::<TrayMenuItemRecord>(&tray.menu_items)
+                .into_iter()
+                .filter(|it| it.separator || !it.text.trim().is_empty())
+                .map(|it| Entry { separator: it.separator, enabled: !it.disabled, checked: it.checked, text: it.text, ..Default::default() })
+                .collect(),
+        }
+    }
+
+    /// O item escolhido, no menu desenhado ou no do sistema: o `on_click` do `MenuItem` (e o
+    /// `auto_check`), como no menu do form, o `on_item_click` do menu e o `on_menu` daqui.
+    fn choose(ui: &mut Ui, id: ComponentId, item: Option<ComponentId>, text: &str) {
+        if let Some(item) = item.filter(|&i| ui.contains(i)) {
+            if let Some(it) = ui.get_mut::<crate::MenuItem>(item).filter(|it| it.auto_check) {
+                it.checked = !it.checked;
+            }
+            ui.click(item);
+            if let Some(menu) = ui.get::<TrayIcon>(id).and_then(|t| t.popup_menu) {
+                ui.queue_event(menu, "on_item_click", EventArgs::Value(aylis_core::PropValue::Component(Some(item))));
+            }
+        }
+        ui.fire(id, "on_menu", &EventArgs::Text(text.to_string()));
+    }
+
+    /// O item `index` do menu que o sistema mostrou (o Linux).
+    fn choose_native(ui: &mut Ui, id: ComponentId, index: usize) {
+        let Some(entry) = TrayIcon::entries(ui, id).into_iter().nth(index) else { return };
+        if entry.separator || entry.header || !entry.enabled {
+            return;
+        }
+        TrayIcon::choose(ui, id, entry.item, &entry.text);
     }
 }
 
@@ -385,6 +409,10 @@ impl Component for TrayIcon {
             TrayEventKind::RightClick => {
                 let (id, screen, scale) = (ctx.id, e.screen, e.scale);
                 ctx.ui.poster().post(move |ui| TrayIcon::context(ui, id, screen, scale));
+            }
+            TrayEventKind::MenuItem(index) => {
+                let id = ctx.id;
+                ctx.ui.poster().post(move |ui| TrayIcon::choose_native(ui, id, index));
             }
         }
     }
@@ -745,5 +773,12 @@ impl aylis_core::PlatformHooks for TrayIcon {
             guid: aylis_core::parse_guid(&self.guid),
             uid: self.tray_uid,
         })
+    }
+
+    fn tray_menu(&self, ui: &Ui, id: ComponentId) -> Vec<aylis_core::TrayMenuEntry> {
+        TrayIcon::entries(ui, id)
+            .into_iter()
+            .map(|e| aylis_core::TrayMenuEntry { text: e.text, enabled: e.enabled, checked: e.checked, separator: e.separator, header: e.header, depth: e.depth })
+            .collect()
     }
 }

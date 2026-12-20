@@ -171,6 +171,9 @@ wayland-backend = { version = "0.3", features = ["client_system"] }
 # O `unstable`: o inibidor de atalhos do compositor (o `KeyboardCapture`, `keyboard_capture.rs`).
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
 wayland-sys = { version = "0.31", features = ["client", "egl", "dlopen"], optional = true }
+# A bandeja (`tray`): o StatusNotifierItem pelo D-Bus, com o menu pelo dbusmenu (o `ksni` da
+# cópia, sem GTK; o painel do KDE, do Xfce, do Cinnamon e a extensão AppIndicator do GNOME).
+tray-icon = { package = "aylis-tray-icon", version = "0.28.1", path = "../../third_party/tray_icon", optional = true, default-features = false, features = ["ksni"] }
 
 # OpenGL: desktop e Android (o iOS não tem OpenGL no glutin).
 [target.'cfg(not(any(target_arch = "wasm32", target_os = "ios")))'.dependencies]

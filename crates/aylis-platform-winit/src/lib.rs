@@ -266,7 +266,8 @@ pub fn release_single_instance() {
     #[cfg(not(any(web, mobile)))]
     single_instance::release_single_instance();
 }
-#[cfg(any(native_tray, windows))]
+// O botão da barra de tarefas (o selo); o da bandeja desenha pelo núcleo.
+#[cfg(windows)]
 mod badge;
 #[cfg(windows)]
 mod win32;

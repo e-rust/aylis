@@ -72,6 +72,13 @@ crate = "webpki"
 expression = "ISC AND BSD-3-Clause"
 license-files = [{ path = "LICENSE", hash = 0x001c7e6c }]
 
+# ksni (a bandeja no Linux, pelo StatusNotifierItem, dentro da cópia do tray-icon): Unlicense, o
+# domínio público, tão permissiva quanto a CC0 e a 0BSD. Aceita só para ele (decidido em 20/12);
+# outra dependência com a Unlicense volta a ser decisão do autor.
+[[licenses.exceptions]]
+crate = "ksni"
+allow = ["Unlicense"]
+
 [licenses.private]
 # Os crates do workspace (publish = false ou sem publicar) não precisam de licença aceita.
 ignore = true

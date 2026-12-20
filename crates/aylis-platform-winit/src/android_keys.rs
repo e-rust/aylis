@@ -44,6 +44,17 @@ pub(crate) fn key_event(code: i32, meta: i32) -> Option<KeyEvent> {
         92 => Key::PageUp,
         93 => Key::PageDown,
         124 => Key::Insert,
+        // KEYCODE_BREAK, SCROLL_LOCK, NUM_LOCK e as de mídia e de volume.
+        121 => Key::Pause,
+        116 => Key::ScrollLock,
+        143 => Key::NumLock,
+        85 => Key::MediaPlayPause,
+        86 => Key::MediaStop,
+        87 => Key::MediaNext,
+        88 => Key::MediaPrevious,
+        24 => Key::VolumeUp,
+        25 => Key::VolumeDown,
+        164 => Key::VolumeMute,
         62 => Key::Space,
         // KEYCODE_A..KEYCODE_Z e KEYCODE_0..KEYCODE_9 (o caractere em minúscula, como no desktop).
         29..=54 => Key::Char((b'a' + (code - 29) as u8) as char),

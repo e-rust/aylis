@@ -227,6 +227,65 @@ pub enum Key {
     /// A tecla Print Screen. Nos sistemas que a guardam para a captura da tela, a janela quase
     /// nunca a recebe; o atalho global (`GlobalHotkey`) a pega, e com `swallow` o sistema não.
     PrintScreen,
+    /// Pause/Break.
+    Pause,
+    ScrollLock,
+    NumLock,
+    /// Os algarismos do teclado numérico (`Numpad(0)`..`Numpad(9)`). Na janela, a tecla chega
+    /// como o caractere (`Char('1')`, ou a seta com o NumLock desligado), e o atalho escrito com
+    /// ela (`"Num1"`) confere a tecla física ([`KeyEvent::code`]); no atalho global, é a tecla
+    /// do teclado numérico, e não a da fileira de cima.
+    Numpad(u8),
+    /// O `+` do teclado numérico (como o [`Key::Numpad`], na janela chega o caractere).
+    NumpadAdd,
+    NumpadSubtract,
+    NumpadMultiply,
+    NumpadDivide,
+    NumpadDecimal,
+    /// O Enter do teclado numérico: na janela chega o [`Key::Enter`]. No atalho global do
+    /// Windows, os dois Enter são a mesma tecla (o `RegisterHotKey` não os separa).
+    NumpadEnter,
+    /// As teclas de mídia do teclado.
+    MediaPlayPause,
+    MediaStop,
+    MediaNext,
+    MediaPrevious,
+    VolumeUp,
+    VolumeDown,
+    VolumeMute,
+}
+
+impl Key {
+    /// A tecla física do teclado numérico que esta tecla representa (`None` nas outras): o
+    /// atalho `"Num1"` bate com o evento que tem este `code`, qualquer que seja o caractere.
+    pub fn numpad_code(self) -> Option<crate::keycode::KeyCode> {
+        use crate::keycode::KeyCode;
+        Some(match self {
+            Key::Numpad(n) => KeyCode::Numpad(n),
+            Key::NumpadAdd => KeyCode::NumpadAdd,
+            Key::NumpadSubtract => KeyCode::NumpadSubtract,
+            Key::NumpadMultiply => KeyCode::NumpadMultiply,
+            Key::NumpadDivide => KeyCode::NumpadDivide,
+            Key::NumpadDecimal => KeyCode::NumpadDecimal,
+            Key::NumpadEnter => KeyCode::NumpadEnter,
+            _ => return None,
+        })
+    }
+
+    /// O contrário do [`Key::numpad_code`]: a tecla do teclado numérico pela tecla física.
+    pub fn from_numpad_code(code: crate::keycode::KeyCode) -> Option<Key> {
+        use crate::keycode::KeyCode;
+        Some(match code {
+            KeyCode::Numpad(n) => Key::Numpad(n),
+            KeyCode::NumpadAdd => Key::NumpadAdd,
+            KeyCode::NumpadSubtract => Key::NumpadSubtract,
+            KeyCode::NumpadMultiply => Key::NumpadMultiply,
+            KeyCode::NumpadDivide => Key::NumpadDivide,
+            KeyCode::NumpadDecimal => Key::NumpadDecimal,
+            KeyCode::NumpadEnter => Key::NumpadEnter,
+            _ => return None,
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

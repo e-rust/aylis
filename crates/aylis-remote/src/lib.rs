@@ -1507,6 +1507,7 @@ fn key_name(key: Key) -> String {
     match key {
         Key::Char(c) => c.to_string(),
         Key::F(n) => format!("f{n}"),
+        Key::Numpad(n) => format!("numpad{n}"),
         other => format!("{other:?}").to_lowercase(),
     }
 }

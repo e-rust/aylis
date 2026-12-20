@@ -1739,10 +1739,22 @@ pub fn hotkey_parts(text: &str) -> Vec<&str> {
     }
 }
 
+/// O nome do atalho da tecla física do teclado numérico (`Numpad1` → `"Num1"`).
+fn numpad_name(code: aylis_core::keycode::KeyCode) -> String {
+    match Key::from_numpad_code(code) {
+        Some(Key::Numpad(n)) => format!("Num{n}"),
+        Some(other) => format!("{other:?}"),
+        None => String::new(),
+    }
+}
+
 /// Nome de uma combinação de teclas ("Ctrl+Alt+F5"); `None` para teclas que só modificam.
 pub fn hotkey_text(event: &KeyEvent) -> Option<String> {
     use aylis_core::keycode::KeyCode;
     let key = match event.key {
+        // O teclado numérico chega como o caractere (ou o Enter): o nome dele, que no atalho
+        // global é outra tecla.
+        _ if Key::from_numpad_code(event.code).is_some() => aylis_core::shortcut_text(&numpad_name(event.code)),
         // A tecla física, quando se sabe: Shift+1 é `1` (não `!`) em qualquer layout.
         Key::Char(_) if matches!(event.code, KeyCode::Letter(_) | KeyCode::Digit(_)) => match event.code {
             KeyCode::Letter(c) => c.to_ascii_uppercase().to_string(),
@@ -1769,6 +1781,9 @@ pub fn hotkey_text(event: &KeyEvent) -> Option<String> {
         Key::ContextMenu => "Menu".into(),
         Key::PrintScreen => "PrtSc".into(),
         Key::Shift | Key::Control | Key::Alt | Key::Meta | Key::Unknown => return None,
+        Key::Numpad(n) => format!("Num{n}"),
+        // As outras com o nome do atalho (Pause, PlayPause...).
+        other => aylis_core::shortcut_text(&format!("{other:?}")),
     };
     let m = event.modifiers;
     let mut parts = Vec::new();

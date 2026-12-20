@@ -168,6 +168,8 @@ pub fn parse_key(text: &str) -> Result<KeyEvent, String> {
         "end" => Key::End,
         "contextmenu" | "menu" => Key::ContextMenu,
         "printscreen" | "print" | "prtsc" => Key::PrintScreen,
+        // As outras com nome (Pause, Num1, PlayPause...) como no atalho.
+        named if named.chars().count() > 1 && aylis_core::parse_shortcut(named).is_some() => aylis_core::parse_shortcut(named).map(|(_, k)| k).unwrap_or_default(),
         f if f.len() >= 2 && f.starts_with('f') && f[1..].parse::<u8>().is_ok() => Key::F(f[1..].parse().unwrap_or(1)),
         other => {
             let mut chars = other.chars();

@@ -328,8 +328,37 @@ mod win {
             Key::Space => VK_SPACE.0,
             Key::ContextMenu => VK_APPS.0,
             Key::PrintScreen => VK_SNAPSHOT.0,
+            Key::Pause => VK_PAUSE.0,
+            Key::ScrollLock => VK_SCROLL.0,
+            Key::NumLock => VK_NUMLOCK.0,
+            // Com o NumLock desligado, os algarismos do teclado numérico são as setas e o Home:
+            // o atalho só vale com ele ligado (como no Windows).
+            Key::Numpad(n @ 0..=9) => VK_NUMPAD0.0 + n as u16,
+            Key::NumpadAdd => VK_ADD.0,
+            Key::NumpadSubtract => VK_SUBTRACT.0,
+            Key::NumpadMultiply => VK_MULTIPLY.0,
+            Key::NumpadDivide => VK_DIVIDE.0,
+            Key::NumpadDecimal => VK_DECIMAL.0,
+            // O `RegisterHotKey` não separa os dois Enter.
+            Key::NumpadEnter => VK_RETURN.0,
+            Key::MediaPlayPause => VK_MEDIA_PLAY_PAUSE.0,
+            Key::MediaStop => VK_MEDIA_STOP.0,
+            Key::MediaNext => VK_MEDIA_NEXT_TRACK.0,
+            Key::MediaPrevious => VK_MEDIA_PREV_TRACK.0,
+            Key::VolumeUp => VK_VOLUME_UP.0,
+            Key::VolumeDown => VK_VOLUME_DOWN.0,
+            Key::VolumeMute => VK_VOLUME_MUTE.0,
             _ => return None,
         })
+    }
+
+    /// O código virtual com os modificadores: o Ctrl+Pause chega como `VK_CANCEL` (o Break),
+    /// e não como `VK_PAUSE`, então o atalho com Ctrl e Pause registra o `VK_CANCEL`.
+    pub(super) fn virtual_key_with(modifiers: Modifiers, key: Key) -> Option<u16> {
+        match key {
+            Key::Pause if modifiers.ctrl => Some(VK_CANCEL.0),
+            _ => virtual_key(key),
+        }
     }
 
     /// O registro: soltá-lo desregistra (na thread dos atalhos).
@@ -346,7 +375,7 @@ mod win {
     impl GlobalHotkeyService for WinHotkeys {
         fn register(&mut self, modifiers: Modifiers, key: Key, swallow: bool, pressed: Box<dyn Fn() + Send + Sync>, _failed: Box<dyn Fn(String) + Send + Sync>) -> Result<Box<dyn Any>, String> {
             // O Windows responde na hora: nada recusa depois.
-            let vk = virtual_key(key).ok_or_else(super::unsupported_key)?;
+            let vk = virtual_key_with(modifiers, key).ok_or_else(super::unsupported_key)?;
             let id = NEXT_ID.fetch_add(1, Ordering::Relaxed) & 0xBFFF;
             let (answer, result) = channel();
             if !send(Command::Register { id, modifiers, vk, swallow, pressed: Arc::from(pressed), answer }) {
@@ -392,6 +421,17 @@ mod win {
             assert_eq!(virtual_key(Key::Space), Some(VK_SPACE.0));
             assert_eq!(virtual_key(Key::PrintScreen), Some(VK_SNAPSHOT.0));
             assert_eq!(virtual_key(Key::F(25)), None);
+            // As de um gravador de tela (relatado por um app: Pause/Break e Ctrl+Shift+Pause).
+            assert_eq!(virtual_key(Key::Pause), Some(VK_PAUSE.0));
+            let ctrl_shift = Modifiers { ctrl: true, shift: true, ..Default::default() };
+            assert_eq!(virtual_key_with(ctrl_shift, Key::Pause), Some(VK_CANCEL.0));
+            assert_eq!(virtual_key_with(Modifiers { shift: true, ..Default::default() }, Key::Pause), Some(VK_PAUSE.0));
+            assert_eq!(virtual_key(Key::ScrollLock), Some(VK_SCROLL.0));
+            assert_eq!(virtual_key(Key::Numpad(7)), Some(VK_NUMPAD7.0));
+            assert_eq!(virtual_key(Key::Numpad(10)), None);
+            assert_eq!(virtual_key(Key::NumpadAdd), Some(VK_ADD.0));
+            assert_eq!(virtual_key(Key::MediaPlayPause), Some(VK_MEDIA_PLAY_PAUSE.0));
+            assert_eq!(virtual_key(Key::VolumeMute), Some(VK_VOLUME_MUTE.0));
         }
     }
 }
@@ -478,6 +518,18 @@ mod mac {
             Key::Right => 0x7C,
             Key::Down => 0x7D,
             Key::Up => 0x7E,
+            // O teclado numérico (`kVK_ANSI_Keypad*`); o Mac não tem Pause, ScrollLock nem
+            // NumLock, e as de mídia não passam pelo `RegisterEventHotKey`.
+            Key::Numpad(n) => match n {
+                0 => 0x52, 1 => 0x53, 2 => 0x54, 3 => 0x55, 4 => 0x56, 5 => 0x57, 6 => 0x58, 7 => 0x59, 8 => 0x5B, 9 => 0x5C,
+                _ => return None,
+            },
+            Key::NumpadDecimal => 0x41,
+            Key::NumpadMultiply => 0x43,
+            Key::NumpadAdd => 0x45,
+            Key::NumpadDivide => 0x4B,
+            Key::NumpadEnter => 0x4C,
+            Key::NumpadSubtract => 0x4E,
             _ => return None,
         })
     }
@@ -579,6 +631,9 @@ mod mac {
             assert_eq!(key_code(Key::Char('K')), Some(0x28));
             assert_eq!(key_code(Key::F(9)), Some(0x65));
             assert_eq!(key_code(Key::F(24)), None);
+            assert_eq!(key_code(Key::Numpad(8)), Some(0x5B));
+            assert_eq!(key_code(Key::NumpadEnter), Some(0x4C));
+            assert_eq!(key_code(Key::Pause), None);
             let m = Modifiers { ctrl: true, meta: true, ..Default::default() };
             assert_eq!(carbon_modifiers(m), 0x1100);
         }
@@ -685,7 +740,7 @@ mod x11 {
         });
     }
 
-    fn keysym(key: Key) -> Option<u64> {
+    pub(super) fn keysym(key: Key) -> Option<u64> {
         Some(match key {
             Key::F(n @ 1..=24) => 0xFFBE + n as u64 - 1,
             Key::Char(c) if (c as u32) < 0x100 && !c.is_control() => c as u64,
@@ -706,6 +761,26 @@ mod x11 {
             Key::Space => 0x20,
             Key::ContextMenu => 0xFF67,
             Key::PrintScreen => 0xFF61,
+            Key::Pause => 0xFF13,
+            Key::ScrollLock => 0xFF14,
+            Key::NumLock => 0xFF7F,
+            // `KP_0`..`KP_9` e os operadores: a tecla é a mesma com o NumLock ligado ou não (a
+            // captura é pelo código da tecla, e o NumLock fica fora da conta).
+            Key::Numpad(n @ 0..=9) => 0xFFB0 + n as u64,
+            Key::NumpadAdd => 0xFFAB,
+            Key::NumpadSubtract => 0xFFAD,
+            Key::NumpadMultiply => 0xFFAA,
+            Key::NumpadDivide => 0xFFAF,
+            Key::NumpadDecimal => 0xFFAE,
+            Key::NumpadEnter => 0xFF8D,
+            // `XF86AudioPlay`, `Stop`, `Next`, `Prev`, `RaiseVolume`, `LowerVolume`, `Mute`.
+            Key::MediaPlayPause => 0x1008FF14,
+            Key::MediaStop => 0x1008FF15,
+            Key::MediaNext => 0x1008FF17,
+            Key::MediaPrevious => 0x1008FF16,
+            Key::VolumeUp => 0x1008FF13,
+            Key::VolumeDown => 0x1008FF11,
+            Key::VolumeMute => 0x1008FF12,
             _ => return None,
         })
     }
@@ -793,7 +868,7 @@ mod portal {
     const INTERFACE: &str = "org.freedesktop.portal.GlobalShortcuts";
 
     /// O atalho no formato do portal (o `preferred_trigger`, como `CTRL+SHIFT+F9`).
-    fn trigger(modifiers: Modifiers, key: Key) -> String {
+    pub(super) fn trigger(modifiers: Modifiers, key: Key) -> String {
         let mut parts = Vec::new();
         if modifiers.ctrl {
             parts.push("CTRL".to_string());
@@ -815,6 +890,24 @@ mod portal {
             Key::Escape => "Escape".into(),
             Key::Tab => "Tab".into(),
             Key::PrintScreen => "Print".into(),
+            // Os nomes do XKB.
+            Key::Pause => "Pause".into(),
+            Key::ScrollLock => "Scroll_Lock".into(),
+            Key::NumLock => "Num_Lock".into(),
+            Key::Numpad(n) => format!("KP_{n}"),
+            Key::NumpadAdd => "KP_Add".into(),
+            Key::NumpadSubtract => "KP_Subtract".into(),
+            Key::NumpadMultiply => "KP_Multiply".into(),
+            Key::NumpadDivide => "KP_Divide".into(),
+            Key::NumpadDecimal => "KP_Decimal".into(),
+            Key::NumpadEnter => "KP_Enter".into(),
+            Key::MediaPlayPause => "XF86AudioPlay".into(),
+            Key::MediaStop => "XF86AudioStop".into(),
+            Key::MediaNext => "XF86AudioNext".into(),
+            Key::MediaPrevious => "XF86AudioPrev".into(),
+            Key::VolumeUp => "XF86AudioRaiseVolume".into(),
+            Key::VolumeDown => "XF86AudioLowerVolume".into(),
+            Key::VolumeMute => "XF86AudioMute".into(),
             other => format!("{other:?}"),
         });
         parts.join("+")
@@ -939,6 +1032,25 @@ mod portal {
             })
             .map_err(|e| e.to_string())?;
         Ok(Box::new(Registration { conn, stop, session }))
+    }
+}
+
+/// As teclas de um gravador de tela no X11 e no portal (relatado por um app: o atalho padrão
+/// dele é o Pause/Break), o teclado numérico e as de mídia.
+#[cfg(all(test, target_os = "linux", not(target_os = "android")))]
+mod linux_tests {
+    use aylis_core::{Key, Modifiers};
+
+    #[test]
+    fn the_recorder_keys_have_x11_keysyms_and_portal_names() {
+        assert_eq!(super::x11::keysym(Key::Pause), Some(0xFF13));
+        assert_eq!(super::x11::keysym(Key::Numpad(3)), Some(0xFFB3));
+        assert_eq!(super::x11::keysym(Key::Numpad(10)), None);
+        assert_eq!(super::x11::keysym(Key::MediaPlayPause), Some(0x1008FF14));
+        let ctrl_shift = Modifiers { ctrl: true, shift: true, ..Default::default() };
+        assert_eq!(super::portal::trigger(ctrl_shift, Key::Pause), "CTRL+SHIFT+Pause");
+        assert_eq!(super::portal::trigger(Modifiers::default(), Key::Numpad(5)), "KP_5");
+        assert_eq!(super::portal::trigger(Modifiers::default(), Key::VolumeMute), "XF86AudioMute");
     }
 }
 

@@ -45,7 +45,9 @@ fn main() {
     if skia {
         println!("cargo::rustc-cfg=native_skia");
     }
-    if std::env::var("CARGO_FEATURE_TRAY").is_ok() && (os == "windows" || os == "macos") {
+    // As plataformas daqui são as do `TrayIcon` em `aylis_build::CLASS_PLATFORMS`: mudou uma,
+    // mude a outra.
+    if std::env::var("CARGO_FEATURE_TRAY").is_ok() && (os == "windows" || os == "macos" || os == "linux") {
         println!("cargo::rustc-cfg=native_tray");
     }
     if std::env::var("CARGO_FEATURE_WEBVIEW").is_ok() {

@@ -569,7 +569,13 @@ fn hotkey_edit_uses_the_physical_key_and_paints_the_plus_key() {
     ui.key_down(f, shifted);
     ui.key_up(f, shifted);
     assert_eq!(text_of_hotkey(&ui, h), "Ctrl+Shift+1");
-    let plus = KeyEvent { key: Key::Char('+'), code: KeyCode::NumpadAdd, modifiers: Modifiers { ctrl: true, ..Default::default() }, ..Default::default() };
+    // O `+` do teclado numérico é outra tecla no atalho global: o nome dele.
+    let numpad = KeyEvent { key: Key::Char('+'), code: KeyCode::NumpadAdd, modifiers: Modifiers { ctrl: true, ..Default::default() }, ..Default::default() };
+    ui.key_down(f, numpad);
+    ui.key_up(f, numpad);
+    assert_eq!(text_of_hotkey(&ui, h), "Ctrl+NumAdd");
+    // O `+` de um layout que o tem numa tecla própria.
+    let plus = KeyEvent { key: Key::Char('+'), modifiers: Modifiers { ctrl: true, ..Default::default() }, ..Default::default() };
     ui.key_down(f, plus);
     ui.key_up(f, plus);
     assert_eq!(text_of_hotkey(&ui, h), "Ctrl++");

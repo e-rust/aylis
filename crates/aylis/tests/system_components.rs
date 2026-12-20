@@ -407,3 +407,44 @@ mod mcp {
         assert_eq!(r["result"]["isError"], true, "a ferramenta com params errado não roda: {r}");
     }
 }
+
+/// O menu da bandeja que o painel mostra (o Linux): os itens do `popup_menu` na ordem, com o
+/// submenu recuado, e o item escolhido lá dispara o mesmo que no menu desenhado (o `on_click`
+/// do `MenuItem`, o `auto_check` e o `on_menu`). A divisória e o título não disparam nada.
+#[test]
+fn the_tray_menu_shown_by_the_panel_chooses_like_the_drawn_one() {
+    let (mut ui, f) = setup();
+    let menu = ui.add(PopupMenu::default(), f);
+    let item = |ui: &mut Ui, parent: ComponentId, text: &str| {
+        let mut it = MenuItem::default();
+        it.text = text.into();
+        ui.add(it, parent)
+    };
+    let open = item(&mut ui, menu, "&Abrir");
+    let _sep = item(&mut ui, menu, "-");
+    let record = item(&mut ui, menu, "Gravar");
+    let _screen = item(&mut ui, record, "Tela");
+    let sound = item(&mut ui, record, "Com som");
+    ui.get_mut::<MenuItem>(sound).unwrap().auto_check = true;
+    let mut t = TrayIcon::default();
+    t.popup_menu = Some(menu);
+    let t = ui.add(t, f);
+    let entries = ui.tray_menu(t);
+    let shown: Vec<(&str, usize, bool)> = entries.iter().map(|e| (e.text.as_str(), e.depth, e.separator)).collect();
+    assert_eq!(shown, [("Abrir", 0, false), ("-", 0, true), ("Gravar", 0, false), ("Tela", 1, false), ("Com som", 1, false)]);
+    assert!(entries[2].header, "o item com submenu é título");
+    let chosen = log(&mut ui, t, "on_menu");
+    let clicked = log(&mut ui, open, "on_click");
+    let pick = |ui: &mut Ui, index: usize| {
+        ui.send_message(t, &TrayEvent { kind: TrayEventKind::MenuItem(index), screen: PointF::default(), scale: 1.0 });
+        run(ui, 0.05);
+    };
+    pick(&mut ui, 0);
+    assert_eq!(clicked.borrow().len(), 1);
+    pick(&mut ui, 4);
+    assert!(ui.get::<MenuItem>(sound).unwrap().checked, "o auto_check marca");
+    pick(&mut ui, 1);
+    pick(&mut ui, 2);
+    pick(&mut ui, 99);
+    assert_eq!(chosen.borrow().as_slice(), ["Abrir", "Com som"]);
+}

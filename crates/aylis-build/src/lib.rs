@@ -341,8 +341,11 @@ pub const CLASSES: &[(&str, &str)] = &[
 pub const CLASS_PLATFORMS: &[(&str, &[Platform])] = {
     use Platform::*;
     &[
+        // Só onde a bandeja é ligada (o `native_tray` do build.rs do aylis-platform-winit). No
+        // Linux, pelo StatusNotifierItem (o GNOME só com a extensão AppIndicator).
         ("TrayIcon", &[Windows, MacOs, Linux]),
-        // RegisterHotKey no Windows, XGrabKey no X11 e o portal no Wayland; o macOS ainda não.
+        // RegisterHotKey no Windows, XGrabKey no X11, o portal no Wayland e o RegisterEventHotKey
+        // no macOS.
         ("GlobalHotkey", &[Windows, MacOs, Linux]),
         ("WindowSettings", &[Windows, MacOs, Linux]),
         ("Taskbar", &[Windows]),

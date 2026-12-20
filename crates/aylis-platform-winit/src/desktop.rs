@@ -651,9 +651,14 @@ mod x11 {
         .flatten()
     }
 
-    /// A área da tela pelo `XGetImage` da janela raiz, reduzida pelo ponto mais perto.
+    /// A área da tela pelo `XGetImage` da janela raiz, reduzida pelo ponto mais perto. No Wayland,
+    /// o erro: a raiz do XWayland não tem o que as janelas nativas mostram, e a imagem sairia
+    /// preta como se a captura tivesse dado certo.
     pub(super) fn capture(area: (i32, i32, u32, u32), max_width: u32) -> Result<aylis_core::Image, String> {
         let failed = || aylis_core::messages::t("A captura da tela não existe neste sistema.");
+        if wayland_session() {
+            return Err(failed());
+        }
         // SAFETY: a raiz da conexão aberta.
         with(|lib, display| unsafe { grab(lib, display, (lib.XDefaultRootWindow)(display), area, max_width) }).unwrap_or_else(|| Err(failed()))
     }
@@ -1073,6 +1078,18 @@ mod cursor_theme {
 #[cfg(all(test, target_os = "linux"))]
 mod linux_tests {
     use aylis_core::{CursorShape, DesktopService};
+
+    /// Relatado por um app: no Wayland, a captura do monitor pelo X11 voltava preta pelo
+    /// XWayland, como se tivesse dado certo. Lá, o erro documentado. Fora do Wayland, pula.
+    #[test]
+    fn the_monitor_capture_refuses_on_wayland() {
+        if !super::x11::wayland_session() {
+            eprintln!("[aylis-skip] aviso: a sessão não é Wayland; teste pulado");
+            return;
+        }
+        let error = super::x11::capture((0, 0, 64, 64), 0).unwrap_err();
+        assert_eq!(error, aylis_core::messages::t("A captura da tela não existe neste sistema."));
+    }
 
     /// A dona no X11: o `WM_TRANSIENT_FOR` posto e tirado numa janela de verdade (duas janelas
     /// simples na conexão do Aylis, sem o winit), e uma janela que não existe não derruba o
