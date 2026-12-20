@@ -31,7 +31,8 @@ O patch e o texto para oferecer ao projeto original (as duas mudanças) estão e
 Voltar para a versão do crates.io quando as duas estiverem numa versão publicada.
 
 No crates.io, esta cópia vai como `aylis-tray-icon` (como a `aylis-accesskit-android`): o nome
-do original é do Tauri. A biblioteca continua `tray_icon`, e o `aylis-platform-winit` a usa com
+do original é do Tauri. A versão segue a do original, e um acréscimo da cópia sobe o último número
+(a 0.28.1 levou o clique elevado e o `show_balloon`). A biblioteca continua `tray_icon`, e o `aylis-platform-winit` a usa com
 `package = "aylis-tray-icon"`. As `dev-dependencies` do original saíram (os exemplos não vêm na
 cópia, e elas puxariam o `eframe` e o `tao` para o `Cargo.lock` do workspace).
 

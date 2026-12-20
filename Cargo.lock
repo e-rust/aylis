@@ -1283,7 +1283,7 @@ dependencies = [
 
 [[package]]
 name = "aylis-tray-icon"
-version = "0.28.0"
+version = "0.28.1"
 dependencies = [
  "crossbeam-channel",
  "muda",

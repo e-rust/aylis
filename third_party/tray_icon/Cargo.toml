@@ -15,7 +15,7 @@ rust-version = "1.92"
 # O nome no crates.io: a cópia do Aylis, publicada à parte do original (AYLIS.md). A biblioteca
 # continua `tray_icon`.
 name = "aylis-tray-icon"
-version = "0.28.0"
+version = "0.28.1"
 build = "build.rs"
 include = [
     "README.md",
