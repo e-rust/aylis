@@ -102,6 +102,8 @@ mod http;
 mod links;
 mod trash_bin;
 pub use trash_bin::{TrashError, move_to_trash};
+#[cfg(not(any(web, mobile)))]
+pub use links::reveal_in_folder;
 /// A amostragem da pilha da thread da interface (o profiler da IDE).
 #[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
 pub mod sampler;
@@ -132,6 +134,13 @@ mod url_scheme;
 mod share_windows;
 #[cfg(all(target_os = "linux", not(mobile)))]
 mod url_scheme_linux;
+#[cfg(all(target_os = "linux", not(mobile)))]
+mod screenshot_portal;
+#[cfg(all(target_os = "linux", not(mobile)))]
+mod notify_linux;
+#[cfg(all(target_os = "linux", not(mobile)))]
+mod launcher_linux;
+mod shape_region;
 mod input;
 mod cursor_images;
 mod system_events;
@@ -278,7 +287,7 @@ mod regional;
 #[cfg(any(target_os = "android", test))]
 mod android_keys;
 pub use regional::system_formats;
-pub use storage::{app_cache_dir, app_data_dir};
+pub use storage::{app_cache_dir, app_content_dir, app_data_dir, app_state_dir, known_folder};
 
 /// O tema claro ou escuro do sistema agora, sem o `Ui`: para quem decide antes de criar a tela
 /// (a cor da tela de abertura, o tema do primeiro form) ou numa thread de trabalho. Com o app
@@ -542,6 +551,9 @@ pub struct Options {
     /// Linux: o identificador do app (o `app_id` do Wayland e o `WM_CLASS` do X11), o nome do
     /// `.desktop` e o `StartupWMClass` do pacote. Vazio: o nome do executável.
     pub app_id: String,
+    /// Linux: abre as janelas pelo X11 mesmo numa sessão Wayland (o `publish.linux.force_x11` do
+    /// projeto; `AYLIS_FORCE_X11=1` também força).
+    pub force_x11: bool,
 }
 
 /// Abre o form principal numa janela e roda até ele ser fechado (como `Application.Run`).
@@ -598,11 +610,52 @@ pub fn run_with_pump(
     let mut builder = EventLoop::builder();
     // Linux: vai pelo X11 quando o Wayland não serve (veja `prefer_x11`).
     #[cfg(all(target_os = "linux", not(target_os = "android")))]
-    if prefer_x11() {
+    if prefer_x11(options.force_x11) {
         use winit::platform::x11::EventLoopBuilderExtX11;
         builder.with_x11();
+    } else {
+        wayland_cursor_theme();
     }
     run_on(builder.build()?, ui, form, options, make_pump)
+}
+
+/// No Wayland, o cursor das janelas é desenhado pelo app, com o tema das variáveis
+/// `XCURSOR_THEME`/`XCURSOR_SIZE` (sem elas, o tema `default`, diferente do resto da área de
+/// trabalho). O GNOME não as define: o tema e o tamanho do usuário vêm do portal Settings (o
+/// `org.gnome.desktop.interface`). Quem já as definiu manda.
+#[cfg(all(target_os = "linux", not(target_os = "android")))]
+fn wayland_cursor_theme() {
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() || std::env::var_os("XCURSOR_THEME").is_some() {
+        return;
+    }
+    let Ok(conn) = zbus::blocking::Connection::session() else { return };
+    let read = |key: &str| -> Option<zbus::zvariant::OwnedValue> {
+        let call = |method: &str| conn.call_method(Some("org.freedesktop.portal.Desktop"), "/org/freedesktop/portal/desktop", Some("org.freedesktop.portal.Settings"), method, &("org.gnome.desktop.interface", key)).ok();
+        // O `ReadOne` (versão 2) devolve o valor; o `Read` antigo, o valor dentro de outro.
+        let reply = call("ReadOne").or_else(|| call("Read"))?;
+        let mut value: zbus::zvariant::OwnedValue = reply.body().deserialize().ok()?;
+        loop {
+            let inner = match &*value {
+                zbus::zvariant::Value::Value(inner) => inner.try_clone().ok().and_then(|v| zbus::zvariant::OwnedValue::try_from(v).ok()),
+                _ => None,
+            };
+            match inner {
+                Some(v) => value = v,
+                None => return Some(value),
+            }
+        }
+    };
+    let theme = read("cursor-theme").and_then(|v| String::try_from(v).ok()).filter(|t| !t.is_empty());
+    let size = read("cursor-size").and_then(|v| i32::try_from(v).ok()).filter(|s| *s > 0);
+    // SAFETY: na abertura do app, antes do laço e das threads de desenho existirem.
+    unsafe {
+        if let Some(theme) = theme {
+            std::env::set_var("XCURSOR_THEME", theme);
+        }
+        if let (Some(size), None) = (size, std::env::var_os("XCURSOR_SIZE")) {
+            std::env::set_var("XCURSOR_SIZE", size.to_string());
+        }
+    }
 }
 
 /// Há um X11 (`DISPLAY`) e o Wayland pedido não serve:
@@ -613,18 +666,35 @@ pub fn run_with_pump(
 /// - o `WAYLAND_DISPLAY` aponta para um soquete que não existe, nem no `XDG_RUNTIME_DIR` nem
 ///   como caminho absoluto (o WSL rodando como root: o WSLg liga o soquete só no diretório do
 ///   usuário dele). Sem o X11, o app não abriria.
+/// - o app pediu (`force_x11`, ou `AYLIS_FORCE_X11=1`).
 #[cfg(all(target_os = "linux", not(target_os = "android")))]
-fn prefer_x11() -> bool {
+fn prefer_x11(forced: bool) -> bool {
     let Some(display) = std::env::var_os("WAYLAND_DISPLAY").filter(|d| !d.is_empty()) else { return false };
     if std::env::var_os("DISPLAY").is_none_or(|d| d.is_empty()) {
         return false;
     }
-    if is_wsl() {
+    if is_wsl() || forced || setting("AYLIS_FORCE_X11").is_some_and(|v| v == "1") {
         return true;
     }
     let display = std::path::PathBuf::from(display);
     let socket = if display.is_absolute() { display } else { std::env::var_os("XDG_RUNTIME_DIR").map_or(display.clone(), |r| std::path::PathBuf::from(r).join(&display)) };
     !socket.exists()
+}
+
+/// O laço do winit já começou e o [`window_reports::ON_WAYLAND`] vale.
+#[cfg(all(target_os = "linux", not(target_os = "android")))]
+static BACKEND_KNOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// As janelas do app são Wayland: pelo backend de verdade do winit, depois que o laço começa (um
+/// app forçado ao X11 numa sessão Wayland lê o mouse e as janelas pelo X11); antes, pela sessão
+/// (`WAYLAND_DISPLAY` ou `XDG_SESSION_TYPE`), como num serviço sem janela.
+#[cfg(all(target_os = "linux", not(target_os = "android")))]
+pub(crate) fn wayland_session() -> bool {
+    use std::sync::atomic::Ordering;
+    if BACKEND_KNOWN.load(Ordering::Relaxed) {
+        return window_reports::ON_WAYLAND.load(Ordering::Relaxed);
+    }
+    std::env::var_os("WAYLAND_DISPLAY").is_some_and(|d| !d.is_empty()) || std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t.eq_ignore_ascii_case("wayland"))
 }
 
 /// O ponto (pixels físicos da tela) cai no monitor.
@@ -723,6 +793,7 @@ fn run_on(
     {
         use winit::platform::wayland::EventLoopExtWayland;
         window_reports::ON_WAYLAND.store(event_loop.is_wayland(), std::sync::atomic::Ordering::Relaxed);
+        BACKEND_KNOWN.store(true, std::sync::atomic::Ordering::Relaxed);
     }
     // `ui.poster()`: outras threads agendam funções e acordam a interface. Antes da bomba, para
     // um acorde dela não se perder.
@@ -890,6 +961,8 @@ fn run_on(
         web_access: None,
         #[cfg(windows)]
         taskbars: Default::default(),
+        #[cfg(all(target_os = "linux", not(mobile)))]
+        launcher: Default::default(),
         #[cfg(native_tray)]
         trays: Default::default(),
         #[cfg(native_tray)]
@@ -915,6 +988,10 @@ fn run_on(
         dropped_files: Vec::new(),
         spans: Default::default(),
         span_checks: Vec::new(),
+        #[cfg(all(target_os = "linux", not(target_os = "android")))]
+        parked: Default::default(),
+        #[cfg(all(target_os = "linux", not(target_os = "android")))]
+        shaped: Default::default(),
         deactivations: Vec::new(),
         held_keys: Default::default(),
         recorded_placements: Default::default(),
@@ -929,7 +1006,14 @@ fn run_on(
     #[cfg(not(web))]
     {
         let mut app = app;
-        event_loop.run_app(&mut app)?;
+        let result = event_loop.run_app(&mut app);
+        // Saindo da conta no Linux, o compositor fecha a conexão antes de o app sair (o "Broken
+        // pipe" do Wayland): com o `on_session_end` já entregue, é o fim normal.
+        #[cfg(all(target_os = "linux", not(target_os = "android")))]
+        if result.is_err() && linux_session::session_ended() {
+            return Ok(());
+        }
+        result?;
         match app.error {
             Some(e) => Err(e),
             None => Ok(()),
@@ -1011,13 +1095,20 @@ fn decode_rgba(bytes: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
     return aylis_d2d::decode_rgba(bytes);
 }
 
-/// Traz a janela do form para a frente com o foco: pelo caminho forçado no Windows quando o
-/// form pede (`force_foreground`, [`Ui::forces_foreground`]: o processo sem a última entrada,
-/// como o form aberto por um atalho global); senão, e nas outras plataformas, o pedido do winit.
+/// Traz a janela do form para a frente com o foco: pelo caminho forçado quando o form pede
+/// (`force_foreground`, [`Ui::forces_foreground`]: o processo sem a última entrada, como o form
+/// aberto por um atalho global): no Windows, o `win32::force_foreground`; no Wayland, o
+/// `xdg_activation` com o token guardado (o do aperto do atalho, o da segunda abertura ou o da
+/// abertura do app) e, sem token, o pedido de atenção. Senão, o pedido do winit.
 fn bring_to_front(ui: &Ui, form: ComponentId, window: &Window) {
     #[cfg(windows)]
     if ui.forces_foreground(form) {
         win32::force_foreground(window);
+        return;
+    }
+    #[cfg(all(target_os = "linux", not(target_os = "android")))]
+    if ui.forces_foreground(form) && window_reports::is_wayland_window(window) {
+        window_reports::activate_with_token(ui, window);
         return;
     }
     let _ = (ui, form);
@@ -1082,6 +1173,21 @@ fn empty_frame(empty: bool, asked: bool, single_surface: bool, capture: bool, un
         EmptyFrame::PresentAgain
     } else {
         EmptyFrame::Skip
+    }
+}
+
+/// O tema do cursor do GNOME numa sessão Wayland de verdade (`--ignored`, na sessão do usuário).
+#[cfg(all(test, target_os = "linux", not(mobile)))]
+mod cursor_theme_tests {
+    #[test]
+    #[ignore = "pede uma sessão Wayland com o portal"]
+    fn the_cursor_theme_comes_from_the_settings_portal() {
+        // SAFETY: o teste roda sozinho (`--exact`), antes de outras threads mexerem no ambiente.
+        unsafe { std::env::remove_var("XCURSOR_THEME") };
+        super::wayland_cursor_theme();
+        let theme = std::env::var("XCURSOR_THEME").expect("o tema");
+        eprintln!("XCURSOR_THEME={theme} XCURSOR_SIZE={:?}", std::env::var("XCURSOR_SIZE"));
+        assert!(!theme.is_empty());
     }
 }
 
@@ -1235,6 +1341,9 @@ struct App {
     /// da janela.
     #[cfg(windows)]
     taskbars: win32::Taskbars,
+    /// Linux: o número e o progresso do `Taskbar` no ícone do dock (o `LauncherEntry`).
+    #[cfg(all(target_os = "linux", not(mobile)))]
+    launcher: launcher_linux::Launcher,
     /// Ícones na bandeja (TrayIcon) e quem acorda o laço com os cliques neles.
     #[cfg(native_tray)]
     trays: tray::Trays,
@@ -1279,6 +1388,14 @@ struct App {
     spans: std::collections::HashMap<ComponentId, span::SpanForm>,
     /// Os forms que conferem, na próxima volta do laço, se viram janelas por monitor.
     span_checks: Vec<ComponentId>,
+    /// Wayland: os forms abertos e escondidos, sem janela (lá a janela não se esconde: o `Hide`
+    /// e o `set_start_hidden` a soltam, e o `Show` a cria de novo).
+    #[cfg(all(target_os = "linux", not(target_os = "android")))]
+    parked: std::collections::HashSet<ComponentId>,
+    /// As janelas com a região de entrada na forma do form (`window_shape`): só elas voltam ao
+    /// retângulo quando a forma sai.
+    #[cfg(all(target_os = "linux", not(target_os = "android")))]
+    shaped: std::cell::RefCell<std::collections::HashSet<winit::window::WindowId>>,
     /// Os forms com um pedaço que perdeu o foco (o `on_deactivate` sai se nenhum ganhou).
     deactivations: Vec<ComponentId>,
     /// A soltura sintética do pedaço que perdeu o foco, até saber se o foco saiu do form
@@ -1828,6 +1945,8 @@ impl App {
             let windows: Vec<(ComponentId, &Window)> = self.windows.iter().filter(|w| !w.is_extra()).map(|w| (w.form, &*w.window)).collect();
             self.taskbars.sync(&mut self.ui, &windows);
         }
+        #[cfg(all(target_os = "linux", not(mobile)))]
+        self.launcher.sync(&self.ui, &self.options.app_id);
         #[cfg(all(native_gpu, target_os = "linux"))]
         self.follow_feedback();
         // O tema mudou entre claro e escuro: a barra de título do sistema acompanha (J04).
@@ -2176,8 +2295,15 @@ fn create_backend(
 /// Aplica numa janela as opções do `WindowSettings` ([`aylis_core::WindowOptions`]). O que o
 /// sistema não tem não faz nada (o winit ignora; o resto é só do Windows).
 #[cfg(not(any(web, mobile)))]
-pub(crate) fn apply_window_options(window: &Window, o: &aylis_core::WindowOptions) {
+/// `skip_taskbar`: o `show_in_taskbar = false` do form (no Windows ele vai na criação).
+pub(crate) fn apply_window_options(window: &Window, o: &aylis_core::WindowOptions, skip_taskbar: bool) {
     use winit::window::WindowButtons;
+    // X11: fora da barra (`show_in_taskbar` ou `alt_tab` desligados), utilitária (sem o Alt+Tab)
+    // e sem tomar o foco (`no_activate`), como no Windows.
+    #[cfg(all(target_os = "linux", not(target_os = "android")))]
+    crate::desktop::set_x11_hints(window, skip_taskbar || !o.alt_tab, !o.alt_tab, o.no_activate);
+    #[cfg(not(all(target_os = "linux", not(target_os = "android"))))]
+    let _ = skip_taskbar;
     #[cfg(windows)]
     win32::set_content_protected(window, o.capture_excluded);
     #[cfg(not(windows))]
@@ -2553,6 +2679,15 @@ impl ApplicationHandler for App {
         self.idle_at = self.started.elapsed().as_secs_f64();
         if !self.idle_work(event_loop) {
             return;
+        }
+        // Wayland: as marcas de um form escondido sem janela esperariam por ela para sempre, e
+        // o pedido de quadro não acabava (o laço girava ~100 mil vezes por segundo). A janela
+        // nova pinta inteira ao voltar.
+        #[cfg(all(target_os = "linux", not(target_os = "android")))]
+        for &form in &self.parked {
+            if !self.ui.take_frame(form).is_empty() {
+                self.ui.frame_skipped(form);
+            }
         }
         if let Some(at) = self.frame_due().filter(|_| self.ui.needs_repaint()) {
             // Limite de FPS: espera a vez do próximo quadro.

@@ -28,6 +28,24 @@ fn later(ms: u32, f: impl FnOnce() + 'static) {
     }
 }
 
+// Os `AbortController` dos pedidos com cancelamento, pelo número: o gancho do cancelamento pede
+// `Send` e leva só o número (o navegador tem uma thread só, e o gancho roda nela).
+#[cfg(feature = "http")]
+thread_local! {
+    static ABORTS: std::cell::RefCell<std::collections::HashMap<u64, web_sys::AbortController>> = Default::default();
+}
+
+/// Tira o controlador do mapa quando o pedido acaba.
+#[cfg(feature = "http")]
+struct AbortEntry(u64);
+
+#[cfg(feature = "http")]
+impl Drop for AbortEntry {
+    fn drop(&mut self) {
+        ABORTS.with(|m| m.borrow_mut().remove(&self.0));
+    }
+}
+
 #[cfg(feature = "http")]
 pub(super) fn fetch(request: HttpRequest, done: HttpDone) {
     wasm_bindgen_futures::spawn_local(async move { done(run(request).await) });
@@ -46,11 +64,24 @@ async fn run(request: HttpRequest) -> Result<HttpResponse, String> {
             abort.abort();
         });
     }
-    let timeout_error = || format!("HTTP: prazo esgotado ({} ms)", request.timeout_ms);
+    // O cancelamento aborta o `fetch` (o pedido e a leitura do corpo).
+    let _entry = request.cancel.as_ref().map(|cancel| {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        ABORTS.with(|m| m.borrow_mut().insert(number, abort.clone()));
+        cancel.on_cancel(move || {
+            if let Some(a) = ABORTS.with(|m| m.borrow_mut().remove(&number)) {
+                a.abort();
+            }
+        });
+        AbortEntry(number)
+    });
+    let cancelled = || request.cancel.as_ref().is_some_and(|c| c.is_cancelled());
+    let timeout_error = || if cancelled() { aylis_core::providers::HTTP_CANCELLED.to_string() } else { format!("HTTP: prazo esgotado ({} ms)", request.timeout_ms) };
     let promise = window.fetch_with_str_and_init(&request.url, &init);
     let response = match wasm_bindgen_futures::JsFuture::from(promise).await {
         Ok(r) => r,
-        Err(_) if timed_out.get() => return Err(timeout_error()),
+        Err(_) if timed_out.get() || cancelled() => return Err(timeout_error()),
         Err(e) => return Err(format!("HTTP: {}", describe(&e))),
     };
     let response: web_sys::Response = response.dyn_into().map_err(|_| "HTTP: resposta inválida")?;
@@ -66,7 +97,7 @@ async fn run(request: HttpRequest) -> Result<HttpResponse, String> {
     if let Some(path) = request.save_to.as_deref().filter(|_| response.ok()) {
         let blob = match wasm_bindgen_futures::JsFuture::from(response.blob().map_err(|e| describe(&e))?).await {
             Ok(b) => web_sys::Blob::from(b),
-            Err(_) if timed_out.get() => return Err(timeout_error()),
+            Err(_) if timed_out.get() || cancelled() => return Err(timeout_error()),
             Err(e) => return Err(format!("HTTP: {}", describe(&e))),
         };
         if blob.size() > limit as f64 {
@@ -90,7 +121,7 @@ async fn run(request: HttpRequest) -> Result<HttpResponse, String> {
     }
     let buffer = match wasm_bindgen_futures::JsFuture::from(response.array_buffer().map_err(|e| describe(&e))?).await {
         Ok(b) => b,
-        Err(_) if timed_out.get() => return Err(timeout_error()),
+        Err(_) if timed_out.get() || cancelled() => return Err(timeout_error()),
         Err(e) => return Err(format!("HTTP: {}", describe(&e))),
     };
     let bytes = js_sys::Uint8Array::new(&buffer);

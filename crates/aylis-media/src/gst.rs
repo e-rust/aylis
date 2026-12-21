@@ -40,6 +40,15 @@ struct Gst {
     try_pull_sample: unsafe extern "C" fn(Ptr, u64) -> Ptr,
     is_eos: unsafe extern "C" fn(Ptr) -> c_int,
     error_free: unsafe extern "C" fn(Ptr),
+    // A captura da tela (`screen`): o relógio do sistema, o instante de cada quadro e os erros
+    // do pipeline.
+    system_clock_obtain: unsafe extern "C" fn() -> Ptr,
+    pipeline_use_clock: unsafe extern "C" fn(Ptr, Ptr),
+    get_base_time: unsafe extern "C" fn(Ptr) -> u64,
+    element_get_bus: unsafe extern "C" fn(Ptr) -> Ptr,
+    bus_timed_pop_filtered: unsafe extern "C" fn(Ptr, u64, c_int) -> Ptr,
+    message_parse_error: unsafe extern "C" fn(Ptr, *mut Ptr, *mut *mut c_char),
+    g_free: unsafe extern "C" fn(*mut c_void),
 }
 
 /// `GstMapInfo` (com folga no fim para os campos reservados).
@@ -104,6 +113,13 @@ fn load() -> Result<&'static Gst, String> {
             try_pull_sample: sym!(app, "gst_app_sink_try_pull_sample"),
             is_eos: sym!(app, "gst_app_sink_is_eos"),
             error_free: sym!(glib, "g_error_free"),
+            system_clock_obtain: sym!(core, "gst_system_clock_obtain"),
+            pipeline_use_clock: sym!(core, "gst_pipeline_use_clock"),
+            get_base_time: sym!(core, "gst_element_get_base_time"),
+            element_get_bus: sym!(core, "gst_element_get_bus"),
+            bus_timed_pop_filtered: sym!(core, "gst_bus_timed_pop_filtered"),
+            message_parse_error: sym!(core, "gst_message_parse_error"),
+            g_free: sym!(glib, "g_free"),
         };
         (gst.init)(std::ptr::null_mut(), std::ptr::null_mut());
         Ok(gst)
@@ -440,3 +456,164 @@ mod hdr_tests {
         assert_eq!(hdr_of("sRGB"), None);
     }
 }
+
+/// A tela ao vivo (`pipewiresrc`, `ximagesrc`) até um appsink em BGRA, no relógio do sistema:
+/// o instante de cada quadro é o do `CLOCK_MONOTONIC`, o mesmo do som gravado ao lado.
+pub(crate) struct GstScreen {
+    gst: &'static Gst,
+    pipeline: Ptr,
+    sink: Ptr,
+    bus: Ptr,
+}
+
+// SAFETY: o pipeline e o appsink do GStreamer são seguros entre threads (objetos com trava
+// própria); este valor é usado por uma thread de cada vez.
+unsafe impl Send for GstScreen {}
+
+/// Um quadro da tela: BGRA, `width * 4` bytes por linha, e o instante em nanossegundos do
+/// `CLOCK_MONOTONIC`.
+pub(crate) struct ScreenSample<'a> {
+    pub width: u32,
+    pub height: u32,
+    pub pixels: &'a [u8],
+    pub time_ns: u64,
+}
+
+/// O que o pipeline da tela disse ao ser lido.
+pub(crate) enum ScreenPull {
+    /// Nenhum quadro no prazo (a tela parada: o compositor só manda o que mudou).
+    Idle,
+    /// O fluxo acabou (o usuário parou de compartilhar, a janela fechou) ou deu erro.
+    Ended(Option<String>),
+}
+
+const MESSAGE_EOS: c_int = 1;
+const MESSAGE_ERROR: c_int = 2;
+
+impl GstScreen {
+    pub(crate) fn open(description: &str) -> Result<Self, String> {
+        let gst = load()?;
+        let description = CString::new(description).map_err(|e| e.to_string())?;
+        // SAFETY: objetos criados aqui e liberados no Drop.
+        unsafe {
+            let mut err: Ptr = std::ptr::null_mut();
+            let pipeline = (gst.parse_launch)(description.as_ptr(), &mut err);
+            if !err.is_null() {
+                let message = *(err as *const u8).add(8).cast::<*const c_char>();
+                let text = if message.is_null() { "GStreamer: pipeline".into() } else { CStr::from_ptr(message).to_string_lossy().into_owned() };
+                (gst.error_free)(err);
+                if pipeline.is_null() {
+                    return Err(text);
+                }
+            }
+            if pipeline.is_null() {
+                return Err("GStreamer: pipeline".into());
+            }
+            let name = CString::new("sink").expect("sem zero");
+            let sink = (gst.bin_get_by_name)(pipeline, name.as_ptr());
+            let bus = (gst.element_get_bus)(pipeline);
+            let me = Self { gst, pipeline, sink, bus };
+            if sink.is_null() || bus.is_null() {
+                return Err("GStreamer: appsink".into());
+            }
+            // O relógio monotônico do sistema, e não o do PipeWire: o instante dos quadros
+            // fica no mesmo tempo do resto do app.
+            let clock = (gst.system_clock_obtain)();
+            (gst.pipeline_use_clock)(pipeline, clock);
+            (gst.object_unref)(clock);
+            if (gst.set_state)(pipeline, STATE_PLAYING) == STATE_CHANGE_FAILURE {
+                return Err(me.error_text().unwrap_or_else(|| "GStreamer: a captura não começou".into()));
+            }
+            Ok(me)
+        }
+    }
+
+    /// O erro que o pipeline postou, se houver.
+    fn error_text(&self) -> Option<String> {
+        // SAFETY: a mensagem e o erro são liberados aqui.
+        unsafe {
+            let message = (self.gst.bus_timed_pop_filtered)(self.bus, 0, MESSAGE_ERROR);
+            if message.is_null() {
+                return None;
+            }
+            let (mut err, mut debug): (Ptr, *mut c_char) = (std::ptr::null_mut(), std::ptr::null_mut());
+            (self.gst.message_parse_error)(message, &mut err, &mut debug);
+            let mut text = String::from("GStreamer");
+            if !err.is_null() {
+                let m = *(err as *const u8).add(8).cast::<*const c_char>();
+                if !m.is_null() {
+                    text = CStr::from_ptr(m).to_string_lossy().into_owned();
+                }
+                (self.gst.error_free)(err);
+            }
+            if !debug.is_null() {
+                (self.gst.g_free)(debug.cast());
+            }
+            (self.gst.mini_object_unref)(message);
+            Some(text)
+        }
+    }
+
+    /// Espera o próximo quadro até `timeout_ms` e o entrega a `frame`.
+    pub(crate) fn pull(&mut self, timeout_ms: u64, frame: &mut dyn FnMut(&ScreenSample)) -> Result<(), ScreenPull> {
+        let gst = self.gst;
+        // SAFETY: a amostra é nossa até o unref; o buffer vale enquanto ela existir.
+        unsafe {
+            if let Some(e) = self.error_text() {
+                return Err(ScreenPull::Ended(Some(e)));
+            }
+            let eos = (gst.bus_timed_pop_filtered)(self.bus, 0, MESSAGE_EOS);
+            if !eos.is_null() {
+                (gst.mini_object_unref)(eos);
+                return Err(ScreenPull::Ended(None));
+            }
+            let sample = (gst.try_pull_sample)(self.sink, timeout_ms * 1_000_000);
+            if sample.is_null() {
+                return Err(if (gst.is_eos)(self.sink) != 0 { ScreenPull::Ended(None) } else { ScreenPull::Idle });
+            }
+            let caps = (gst.sample_get_caps)(sample);
+            let s = if caps.is_null() { std::ptr::null_mut() } else { (gst.caps_get_structure)(caps, 0) };
+            let (mut w, mut h) = (0, 0);
+            if !s.is_null() {
+                let key = |k: &str| CString::new(k).expect("sem zero");
+                (gst.structure_get_int)(s, key("width").as_ptr(), &mut w);
+                (gst.structure_get_int)(s, key("height").as_ptr(), &mut h);
+            }
+            let buffer = (gst.sample_get_buffer)(sample);
+            if !buffer.is_null() && w > 0 && h > 0 {
+                // GstBuffer: depois do GstMiniObject (64 bytes) e do pool, o pts em ns, no tempo
+                // do pipeline; somado ao começo dele, o instante no relógio do sistema.
+                let pts = *(buffer as *const u8).add(72).cast::<u64>();
+                let time_ns = if pts == u64::MAX { 0 } else { (gst.get_base_time)(self.pipeline).saturating_add(pts) };
+                let mut map = MapInfo { memory: std::ptr::null_mut(), flags: 0, data: std::ptr::null_mut(), size: 0, maxsize: 0, reserved: [std::ptr::null_mut(); 8] };
+                if (gst.buffer_map)(buffer, &mut map, MAP_READ) != 0 {
+                    let need = w as usize * h as usize * 4;
+                    if map.size >= need {
+                        let pixels = std::slice::from_raw_parts(map.data, need);
+                        frame(&ScreenSample { width: w as u32, height: h as u32, pixels, time_ns });
+                    }
+                    (gst.buffer_unmap)(buffer, &mut map);
+                }
+            }
+            (gst.mini_object_unref)(sample);
+            Ok(())
+        }
+    }
+}
+
+impl Drop for GstScreen {
+    fn drop(&mut self) {
+        // SAFETY: liberados uma vez; o pipeline vai para NULL antes (solta as threads dele).
+        unsafe {
+            (self.gst.set_state)(self.pipeline, STATE_NULL);
+            if !self.sink.is_null() {
+                (self.gst.object_unref)(self.sink);
+            }
+            if !self.bus.is_null() {
+                (self.gst.object_unref)(self.bus);
+            }
+            (self.gst.object_unref)(self.pipeline);
+        }
+    }
+}
+

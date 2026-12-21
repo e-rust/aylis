@@ -13,6 +13,7 @@ Atalho global de teclado.
 | `shortcut` | Atalho | texto | O atalho, no formato de sempre do Aylis (`Ctrl+Shift+F9`, `Alt+Space`, `Win+K`). |
 | `enabled` | Habilitado | lógico | Desligado, o atalho não é registrado (fica livre para os outros programas). |
 | `swallow` | Engolir a tecla | lógico | Só no Windows: a tecla não chega a nenhum outro programa (nem aos que registraram o mesmo atalho antes, nem aos atalhos do sistema), por um gancho de teclado de baixo nível que filtra só essa combinação. Desligado, o `RegisterHotKey` de sempre: o atalho já registrado por outro programa dá `on_error`. |
+| `description` | Descrição | texto | O que o atalho faz, para o usuário: no Wayland, o sistema mostra na lista de atalhos do app (vazio: o próprio `shortcut`). |
 
 ## Eventos
 
@@ -20,6 +21,7 @@ Atalho global de teclado.
 |---|---|---|---|
 | `on_press` | — | — |  |
 | `on_error` | — | — |  |
+| `on_assigned` | — | — |  |
 
 ## Em código
 

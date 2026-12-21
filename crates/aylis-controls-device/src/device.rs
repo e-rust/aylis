@@ -357,6 +357,9 @@ impl Component for Biometrics {
 /// |---|---|---|---|---|---|
 /// | Android | `ACTION_VIEW` | pelo pacote | `ACTION_SEND` | `Intent` com resposta | links e compartilhar |
 /// | Windows, macOS, Linux | o programa padrão | executável ou nome registrado | não | não | o link na linha de comando |
+///
+/// `reveal(path)` abre a pasta do arquivo com ele selecionado ("mostrar na pasta"; Windows,
+/// macOS e Linux) e `move_to_trash(paths)` manda para a Lixeira.
 /// | Navegador | na mesma aba (relativo) ou noutra | não | `navigator.share` | não | não |
 ///
 /// Parado, não gasta: o que chega de fora acorda a tela pelo aviso da plataforma
@@ -416,6 +419,16 @@ impl AppLink {
         }
     }
 
+    /// Abre a pasta de `path` no gerenciador de arquivos, com ele selecionado ("mostrar na
+    /// pasta"): o Explorer no Windows, o Finder no macOS e o `FileManager1` no Linux (sem ele, a
+    /// pasta). No celular e no navegador, o erro.
+    pub fn reveal(ui: &mut Ui, path: &str) -> Result<(), String> {
+        match ui.services_mut().links.as_mut() {
+            Some(service) => service.reveal(path),
+            None => Err(aylis_core::messages::t("mostrar na pasta não existe aqui")),
+        }
+    }
+
     /// Compartilha `text` e os arquivos `files` pela folha do sistema.
     pub fn share(ui: &mut Ui, text: &str, files: &[String]) -> Result<(), String> {
         match ui.services_mut().links.as_mut() {
@@ -471,6 +484,7 @@ impl Component for AppLink {
             MethodInfo::new("share", &[PropKind::String, PropKind::String], Some(PropKind::Bool)).params(&["text", "files"]),
             MethodInfo::new("request", &[PropKind::String, PropKind::String], Some(PropKind::Bool)).params(&["action", "data"]),
             MethodInfo::new("move_to_trash", &[PropKind::List], None).params(&["paths"]),
+            MethodInfo::new("reveal", &[PropKind::String], None).params(&["path"]),
         ];
         METHODS
     }
@@ -480,6 +494,12 @@ impl Component for AppLink {
         if method == "move_to_trash" {
             let paths = path_list(args.first());
             AppLink::move_to_trash(ctx.ui, &paths)?;
+            return Ok(PropValue::Null);
+        }
+        // Responde na hora também: o arquivo que não existe é erro de quem chamou.
+        if method == "reveal" {
+            let path = args.first().and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+            AppLink::reveal(ctx.ui, &path)?;
             return Ok(PropValue::Null);
         }
         let text = |i: usize| args.get(i).and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();

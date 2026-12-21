@@ -97,6 +97,7 @@ pub const CLASSES: &[(&str, &str)] = &[
     ("WindowSettings", "ui"),
     ("BusyWatcher", ""),
     ("FolderWatcher", "folder-watcher"),
+    ("ProcessWatcher", ""),
     ("OpenDialog", "ui"),
     ("SaveDialog", "ui"),
     ("Clipboard", "ui"),
@@ -283,6 +284,7 @@ pub const CLASSES: &[(&str, &str)] = &[
     ("WmiQuery", "providers"),
     ("TextRecognizer", "ocr"),
     ("WindowsOcr", "ocr"),
+    ("TesseractOcr", "ocr"),
     ("OfficeConverter", "providers"),
     ("SystemSpellChecker", "providers"),
     ("WordListSpellChecker", "providers"),
@@ -290,6 +292,7 @@ pub const CLASSES: &[(&str, &str)] = &[
     ("MediaPlayer", "media"),
     ("VideoPlayer", "media"),
     ("Microphone", "media"),
+    ("ScreenCapture", "media"),
     ("AudioOutput", "media"),
     ("Sound", "media"),
     ("AudioMixer", "media"),
@@ -348,11 +351,16 @@ pub const CLASS_PLATFORMS: &[(&str, &[Platform])] = {
         // no macOS.
         ("GlobalHotkey", &[Windows, MacOs, Linux]),
         ("WindowSettings", &[Windows, MacOs, Linux]),
-        ("Taskbar", &[Windows]),
+        // O número e o progresso também no dock do Linux (o LauncherEntry).
+        ("Taskbar", &[Windows, Linux]),
         ("TitleBar", &[Windows, MacOs, Linux]),
         ("WebView", &[Windows, MacOs, Linux, Android, Ios]),
         ("CameraView", &[Windows, Linux, Android, Web]),
         ("Microphone", &[Windows, MacOs, Linux, Android, Ios]),
+        // A captura contínua da tela: no Linux, o portal ScreenCast e o PipeWire (o X11 pelo
+        // `ximagesrc`); no Windows, o Windows.Graphics.Capture; no macOS, o ScreenCaptureKit; no
+        // celular e no navegador, não.
+        ("ScreenCapture", &[Windows, MacOs, Linux]),
         // No iOS ainda não (o Core NFC e o Core Bluetooth pedem um Mac para compilar e testar).
         ("Nfc", &[Windows, MacOs, Linux, Android, Web]),
         ("Bluetooth", &[Windows, MacOs, Linux, Android, Web]),
@@ -364,8 +372,12 @@ pub const CLASS_PLATFORMS: &[(&str, &[Platform])] = {
         // O OCR do Windows (`Windows.Media.Ocr`); nas outras, o erro sem provedor.
         ("TextRecognizer", &[Windows, MacOs]),
         ("WindowsOcr", &[Windows]),
+        // A libtesseract do sistema (os pacotes tesseract-ocr).
+        ("TesseractOcr", &[Linux]),
         // Os avisos do sistema de arquivos (o notify): só no desktop.
         ("FolderWatcher", &[Windows, MacOs, Linux]),
+        // A lista de processos do sistema (no celular e no navegador não há).
+        ("ProcessWatcher", &[Windows, MacOs, Linux]),
         // O LibreOffice instalado (um processo): só no desktop.
         ("OfficeConverter", &[Windows, MacOs, Linux]),
         // A troca do `.exe`: só o Windows (os outros se atualizam pelo pacote ou pela loja).
@@ -496,6 +508,12 @@ pub fn project_root(crate_dir: &Path) -> Option<PathBuf> {
     std::iter::once(crate_dir).chain(crate_dir.parent()).find(|d| find_project(d).is_some()).map(Path::to_path_buf)
 }
 
+/// O projeto leva arquivos ao lado do executável no Linux (`publish.linux.files` não vazio).
+pub fn has_linux_files(project: &Path) -> bool {
+    let json: Option<serde_json::Value> = std::fs::read_to_string(project).ok().and_then(|t| serde_json::from_str(&t).ok());
+    json.as_ref().and_then(|j| j.pointer("/publish/linux/files")).and_then(|f| f.as_array()).is_some_and(|f| !f.is_empty())
+}
+
 /// Como [`project`], com o projeto em outra pasta (o app casca de um projeto em outra
 /// linguagem, gerado em `.aylis/shell`).
 pub fn project_at(dir: &Path) {
@@ -566,6 +584,11 @@ pub fn project_at(dir: &Path) {
     };
     std::fs::write(out.join(DEV_FILE), dev).expect("gravar o canal de desenvolvimento");
 
+    // As bibliotecas de terceiros ao lado do executável (`publish.linux.files`): o programa as
+    // procura na própria pasta (o `rpath` `$ORIGIN`), instalado em `/opt` ou não.
+    if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "linux") && has_linux_files(&project) {
+        println!("cargo:rustc-link-arg-bins=-Wl,-rpath,$ORIGIN");
+    }
     let windows = std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows");
     let msvc = std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|env| env == "msvc");
     if windows && msvc {

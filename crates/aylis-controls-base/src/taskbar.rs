@@ -1,6 +1,7 @@
 //! Taskbar: o botão do app na barra de tarefas do Windows. Progresso, indicador (número,
 //! como os apps de mensagem), botões na miniatura (ao passar o mouse, como os de tocar e
-//! pausar dos players) e tarefas no clique direito.
+//! pausar dos players) e tarefas no clique direito. No Linux, o número e o progresso vão para o
+//! ícone do app no dock (o `LauncherEntry` do Ubuntu Dock e do KDE), achado pelo `.desktop`.
 
 use std::any::Any;
 use std::cell::RefCell;

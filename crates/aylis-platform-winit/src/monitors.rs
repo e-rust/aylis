@@ -1,6 +1,6 @@
 //! Os monitores pelo winit e, no Windows, o nome do aparelho ("XB273K V5", pela configuração
-//! de vídeo do sistema) e a área útil (sem a barra de tarefas). Nas outras plataformas o nome
-//! é o do sistema e a área útil é o monitor inteiro.
+//! de vídeo do sistema) e a área útil (sem a barra de tarefas; no X11, pelo `_NET_WORKAREA`). Nas
+//! outras plataformas o nome é o do sistema e a área útil é o monitor inteiro.
 
 use aylis_core::monitors::{Monitor, VideoMode};
 use winit::event_loop::ActiveEventLoop;
@@ -55,7 +55,9 @@ pub(crate) fn list(event_loop: &ActiveEventLoop, modes: bool) -> Vec<Monitor> {
             let (name, device_path) = (device.clone(), device_path(&m));
             #[cfg(windows)]
             let work = windows::work_area(&m);
-            #[cfg(not(windows))]
+            #[cfg(all(target_os = "linux", not(target_os = "android")))]
+            let work = crate::desktop::x11_work_area((p.x, p.y, s.width, s.height));
+            #[cfg(not(any(windows, all(target_os = "linux", not(target_os = "android")))))]
             let work = None;
             let (work_x, work_y, work_width, work_height) = work.unwrap_or((p.x, p.y, s.width, s.height));
             let mut video: Vec<VideoMode> = if modes {

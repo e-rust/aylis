@@ -134,16 +134,71 @@ pub struct SinkQueue {
     pub queue: Mutex<VecDeque<f32>>,
     /// Tira da fila (pausado: silêncio, e a fila fica como está).
     pub playing: AtomicBool,
-    /// Quadros tocados desde [`reset`](Self::reset).
+    /// Quadros tocados desde [`reset`](Self::reset) (entregues ao sistema; o que já saiu no
+    /// alto-falante é o [`heard_frames`](Self::heard_frames)).
     pub played: AtomicU64,
     pub rate: u32,
     pub channels: u16,
+    /// Quanto o sistema diz que leva da entrega ao alto-falante (ns).
+    latency_ns: AtomicU64,
+    /// O instante ([`monotonic_ns`](crate::monotonic_ns)) da última entrega e o `played` antes
+    /// dela (o bloco entregue começa a tocar depois da latência): entre duas entregas, o relógio
+    /// anda pelo tempo.
+    delivered_ns: AtomicU64,
+    delivered_frames: AtomicU64,
 }
 
 impl SinkQueue {
     /// Quantos quadros esperam na fila.
     pub fn queued_frames(&self) -> usize {
         self.queue.lock().map_or(0, |q| q.len()) / self.channels.max(1) as usize
+    }
+
+    fn new(rate: u32, channels: u16) -> Self {
+        Self {
+            queue: Mutex::new(VecDeque::new()),
+            playing: AtomicBool::new(false),
+            played: AtomicU64::new(0),
+            rate,
+            channels,
+            latency_ns: AtomicU64::new(0),
+            delivered_ns: AtomicU64::new(0),
+            delivered_frames: AtomicU64::new(0),
+        }
+    }
+
+    /// A latência da saída (s): da entrega ao alto-falante, como o sistema diz (0: não disse).
+    pub fn latency_seconds(&self) -> f64 {
+        self.latency_ns.load(Ordering::Relaxed) as f64 / 1e9
+    }
+
+    /// Os quadros que já saíram no alto-falante desde o [`reset`](Self::reset): os entregues,
+    /// andando pelo tempo desde a última entrega, menos a latência (o relógio de um player).
+    pub fn heard_frames(&self) -> u64 {
+        heard(
+            self.delivered_frames.load(Ordering::Relaxed),
+            self.delivered_ns.load(Ordering::Relaxed),
+            crate::monotonic_ns(),
+            self.latency_ns.load(Ordering::Relaxed),
+            self.rate,
+            self.playing.load(Ordering::Relaxed),
+        )
+        .min(self.played.load(Ordering::Relaxed))
+    }
+
+    /// Anota uma entrega ao sistema: a latência dele, o instante e o que tinha tocado antes do
+    /// bloco entregue.
+    fn delivered(&self, latency_ns: Option<u64>, before: u64) {
+        if let Some(l) = latency_ns {
+            self.latency_ns.store(l, Ordering::Relaxed);
+        }
+        // Uma entrega sem som novo (a fila vazia) não recomeça o relógio: o que foi entregue
+        // antes continua saindo até o fim.
+        if before == self.played.load(Ordering::Relaxed) && before != 0 {
+            return;
+        }
+        self.delivered_frames.store(before, Ordering::Relaxed);
+        self.delivered_ns.store(crate::monotonic_ns(), Ordering::Relaxed);
     }
 
     /// Esvazia a fila, zera o contador e põe `delay_ms` de silêncio na frente.
@@ -154,7 +209,18 @@ impl SinkQueue {
             q.extend(std::iter::repeat_n(0.0, frames * self.channels as usize));
         }
         self.played.store(0, Ordering::Relaxed);
+        self.delivered_frames.store(0, Ordering::Relaxed);
+        self.delivered_ns.store(crate::monotonic_ns(), Ordering::Relaxed);
     }
+}
+
+/// O que já saiu no alto-falante: o entregue até `at_ns`, mais o tempo desde então (tocando),
+/// menos a latência.
+fn heard(delivered: u64, at_ns: u64, now_ns: u64, latency_ns: u64, rate: u32, playing: bool) -> u64 {
+    let since = if playing && at_ns > 0 { now_ns.saturating_sub(at_ns) } else { 0 };
+    let ahead = (since as f64 * f64::from(rate) / 1e9) as u64;
+    let behind = (latency_ns as f64 * f64::from(rate) / 1e9) as u64;
+    (delivered + ahead).saturating_sub(behind)
 }
 
 /// Uma saída aberta. O fluxo do sistema vive na thread que abriu (não é `Send` em todo
@@ -182,19 +248,20 @@ impl Sink {
             return Err(if name.is_empty() { aylis_core::messages::t("nenhuma saída de áudio") } else { format!("{}: {name}", aylis_core::messages::t("saída de áudio não encontrada")) });
         };
         let config = device.default_output_config().map_err(|e| format!("saída de áudio: {e}"))?;
-        let queue = Arc::new(SinkQueue {
-            queue: Mutex::new(VecDeque::new()),
-            playing: AtomicBool::new(false),
-            played: AtomicU64::new(0),
-            rate: config.sample_rate(),
-            channels: config.channels(),
-        });
-        let stream_config: cpal::StreamConfig = config.clone().into();
+        let queue = Arc::new(SinkQueue::new(config.sample_rate(), config.channels()));
+        #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
+        let mut stream_config: cpal::StreamConfig = config.clone().into();
+        // O PulseAudio sem tamanho pedido guarda ~2 s na frente (o player saía 2 s atrás do
+        // relógio e da imagem): 40 ms, em blocos de 20.
+        #[cfg(target_os = "linux")]
+        if cpal::default_host().id() == cpal::HostId::PulseAudio {
+            stream_config.buffer_size = cpal::BufferSize::Fixed(config.sample_rate() / 50);
+        }
         let channels = config.channels().max(1) as usize;
         // O callback do sistema tira amostras da fila (silêncio se faltar ou estiver pausado).
         let fill = {
             let shared = queue.clone();
-            move |out: &mut dyn FnMut(usize, f32), len: usize| {
+            move |out: &mut dyn FnMut(usize, f32), len: usize, info: &cpal::OutputCallbackInfo| {
                 let playing = shared.playing.load(Ordering::Relaxed);
                 let mut taken = 0;
                 if let Ok(mut q) = shared.queue.lock() {
@@ -205,34 +272,37 @@ impl Sink {
                 } else {
                     (0..len).for_each(|i| out(i, 0.0));
                 }
-                shared.played.fetch_add((taken / channels) as u64, Ordering::Relaxed);
+                let before = shared.played.fetch_add((taken / channels) as u64, Ordering::Relaxed);
+                // A distância entre esta entrega e o alto-falante, que o sistema diz.
+                let t = info.timestamp();
+                shared.delivered(Some(t.playback.duration_since(t.callback).as_nanos() as u64), before);
             }
         };
         let error = |e| aylis_core::stderr_line!("aylis-media: erro de áudio: {e}");
         let stream = match config.sample_format() {
             cpal::SampleFormat::F32 => device.build_output_stream(
                 stream_config,
-                move |d: &mut [f32], _| {
+                move |d: &mut [f32], info: &cpal::OutputCallbackInfo| {
                     let n = d.len();
-                    fill(&mut |i, s| d[i] = s, n)
+                    fill(&mut |i, s| d[i] = s, n, info)
                 },
                 error,
                 None,
             ),
             cpal::SampleFormat::I16 => device.build_output_stream(
                 stream_config,
-                move |d: &mut [i16], _| {
+                move |d: &mut [i16], info: &cpal::OutputCallbackInfo| {
                     let n = d.len();
-                    fill(&mut |i, s| d[i] = (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16, n)
+                    fill(&mut |i, s| d[i] = (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16, n, info)
                 },
                 error,
                 None,
             ),
             cpal::SampleFormat::U16 => device.build_output_stream(
                 stream_config,
-                move |d: &mut [u16], _| {
+                move |d: &mut [u16], info: &cpal::OutputCallbackInfo| {
                     let n = d.len();
-                    fill(&mut |i, s| d[i] = ((s.clamp(-1.0, 1.0) * 0.5 + 0.5) * u16::MAX as f32) as u16, n)
+                    fill(&mut |i, s| d[i] = ((s.clamp(-1.0, 1.0) * 0.5 + 0.5) * u16::MAX as f32) as u16, n, info)
                 },
                 error,
                 None,
@@ -262,6 +332,9 @@ pub struct Tap {
 
 pub(crate) struct TapBuffer {
     queue: Mutex<VecDeque<f32>>,
+    /// O instante ([`monotonic_ns`](crate::monotonic_ns)) do fim do que está na fila, quando
+    /// quem produz o som sabe (0: não sabe).
+    end_ns: AtomicU64,
     /// Quantas amostras guarda no máximo (`None`: todas).
     limit: Option<usize>,
 }
@@ -284,7 +357,7 @@ impl Tap {
     /// Um ponto que guarda no máximo `seconds` (`None`: tudo, até alguém tirar).
     pub fn with_limit(seconds: Option<f64>) -> Self {
         let limit = seconds.map(|s| (s.max(0.0) * MIX_RATE as f64) as usize * MIX_CHANNELS as usize);
-        Self { inner: Arc::new(TapBuffer { queue: Mutex::new(VecDeque::new()), limit }) }
+        Self { inner: Arc::new(TapBuffer { queue: Mutex::new(VecDeque::new()), end_ns: AtomicU64::new(0), limit }) }
     }
 
     /// Acrescenta amostras (48 kHz, estéreo); passando do limite, joga fora as mais velhas.
@@ -318,6 +391,27 @@ impl Tap {
             let n = q.len() / MIX_CHANNELS as usize * MIX_CHANNELS as usize;
             out.extend(q.drain(..n));
         }
+    }
+
+    /// Como [`Tap::drain`], com o instante do primeiro quadro tirado
+    /// ([`monotonic_ns`](crate::monotonic_ns); no Linux, o `CLOCK_MONOTONIC`, o mesmo dos quadros
+    /// da [`capture_screen`](crate::capture_screen)). `None` quando quem produz o som não diz
+    /// (os players) ou nada chegou.
+    pub fn drain_timed(&self, out: &mut Vec<f32>) -> Option<u64> {
+        out.clear();
+        let Ok(mut q) = self.inner.queue.lock() else { return None };
+        let n = q.len() / MIX_CHANNELS as usize * MIX_CHANNELS as usize;
+        out.extend(q.drain(..n));
+        // O fim da fila menos a duração do que ficou e do que saiu.
+        let end = self.inner.end_ns.load(Ordering::Relaxed);
+        let frames = (out.len() + q.len()) / MIX_CHANNELS as usize;
+        (end > 0 && n > 0).then(|| end.saturating_sub(frames as u64 * 1_000_000_000 / u64::from(MIX_RATE)))
+    }
+
+    /// O instante do fim do que está na fila ([`monotonic_ns`](crate::monotonic_ns)), quando
+    /// quem produz o som diz.
+    pub fn end_time_ns(&self) -> Option<u64> {
+        Some(self.inner.end_ns.load(Ordering::Relaxed)).filter(|&t| t > 0)
     }
 
     /// Quadros esperando.
@@ -369,6 +463,7 @@ impl Taps {
     }
 
     /// Entrega `input` (na taxa e nos canais de quem produz) a cada ponto de escuta.
+    #[cfg(test)]
     pub(crate) fn feed(&self, input: &[f32], rate: u32, channels: u16) {
         self.feed_with_volume(input, rate, channels, 1.0);
     }
@@ -376,6 +471,19 @@ impl Taps {
     /// Como [`Taps::feed`], com o volume de quem produz: os pontos `pre_volume` recebem o som
     /// sem ele (o visualizador e o medidor iguais em qualquer volume e no mudo; o relatório do
     /// player de música, 21/11), os outros, com ele.
+    /// Como [`Taps::feed`], dizendo o instante ([`monotonic_ns`](crate::monotonic_ns)) do
+    /// primeiro quadro do bloco: os pontos guardam o do fim ([`Tap::drain_timed`]).
+    pub(crate) fn feed_timed(&self, input: &[f32], rate: u32, channels: u16, start_ns: u64) {
+        let frames = input.len() / channels.max(1) as usize;
+        let end = start_ns + frames as u64 * 1_000_000_000 / u64::from(rate.max(1));
+        self.feed_with_volume(input, rate, channels, 1.0);
+        if let Ok(l) = self.list.lock() {
+            for (tap, _, _) in l.iter() {
+                tap.inner.end_ns.store(end, Ordering::Relaxed);
+            }
+        }
+    }
+
     pub(crate) fn feed_with_volume(&self, input: &[f32], rate: u32, channels: u16, volume: f32) {
         let Ok(mut l) = self.list.lock() else { return };
         l.retain(|(t, _, _)| !t.orphan());
@@ -459,5 +567,41 @@ mod tests {
         drop(tap);
         taps.feed(&[0.0; 10], 24_000, 1);
         assert!(taps.is_empty());
+    }
+
+    /// Pedido de um app que grava a tela: cada pedaço de som tirado diz o instante do primeiro
+    /// quadro, no relógio dos quadros da tela, para juntar os dois.
+    /// Pedido de um app de gravação: o relógio do player é o que saiu no alto-falante, andando
+    /// entre as entregas e sem a latência.
+    #[test]
+    fn the_heard_clock_runs_between_deliveries_and_subtracts_the_latency() {
+        // 48 kHz; entregou 4800 quadros no instante 1 s; agora, 1,05 s; latência de 20 ms.
+        let s = 1_000_000_000;
+        assert_eq!(heard(4800, s, s + 50_000_000, 20_000_000, 48_000, true), 4800 + 2400 - 960);
+        // Pausado, o relógio não anda.
+        assert_eq!(heard(4800, s, s + 50_000_000, 20_000_000, 48_000, false), 4800 - 960);
+        // No começo, a latência não deixa negativo.
+        assert_eq!(heard(100, s, s, 20_000_000, 48_000, true), 0);
+    }
+
+    #[test]
+    fn the_drained_audio_says_when_it_was_captured() {
+        let taps = Taps::default();
+        let tap = taps.add(48_000, 2);
+        let mut out = Vec::new();
+        assert_eq!(tap.drain_timed(&mut out), None, "nada chegou");
+        // 480 quadros (10 ms) capturados no instante 1 s, e mais 480 logo depois.
+        taps.feed_timed(&vec![0.1; 960], 48_000, 2, 1_000_000_000);
+        taps.feed_timed(&vec![0.1; 960], 48_000, 2, 1_010_000_000);
+        assert_eq!(tap.end_time_ns(), Some(1_020_000_000));
+        assert_eq!(tap.drain_timed(&mut out), Some(1_000_000_000));
+        assert_eq!(out.len(), 1920);
+        // O que chega depois começa onde o anterior acabou.
+        taps.feed_timed(&vec![0.1; 960], 48_000, 2, 1_020_000_000);
+        assert_eq!(tap.drain_timed(&mut out), Some(1_020_000_000));
+        // Um player não diz o instante.
+        let player = Taps::default().add(48_000, 2);
+        player.push([0.0; 4]);
+        assert_eq!(player.drain_timed(&mut out), None);
     }
 }

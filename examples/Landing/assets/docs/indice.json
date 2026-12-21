@@ -743,6 +743,10 @@
           "arquivo": "componentes/Permissions.md"
         },
         {
+          "titulo": "ProcessWatcher",
+          "arquivo": "componentes/ProcessWatcher.md"
+        },
+        {
           "titulo": "RenderSettings",
           "arquivo": "componentes/RenderSettings.md"
         },
@@ -1088,6 +1092,10 @@
           "arquivo": "componentes/RecordButton.md"
         },
         {
+          "titulo": "ScreenCapture",
+          "arquivo": "componentes/ScreenCapture.md"
+        },
+        {
           "titulo": "ScreenLayout",
           "arquivo": "componentes/ScreenLayout.md"
         },
@@ -1237,6 +1245,10 @@
         {
           "titulo": "SystemSpellChecker",
           "arquivo": "componentes/SystemSpellChecker.md"
+        },
+        {
+          "titulo": "TesseractOcr",
+          "arquivo": "componentes/TesseractOcr.md"
         },
         {
           "titulo": "TileServerProvider",

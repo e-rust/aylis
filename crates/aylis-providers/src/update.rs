@@ -18,10 +18,15 @@
 //! - `files`: os arquivos da pasta do app (o `.exe` e as DLLs), cada um com o SHA-256,
 //!   baixados para `<arquivo>.new` e trocados um a um (uma falha desfaz os já trocados).
 //!
+//! No Linux, o app aberto de um AppImage se atualiza igual ao `.exe`: o arquivo `.AppImage`
+//! inteiro (o que a variável `APPIMAGE` aponta) é baixado ao lado dele, conferido pelo SHA-256 e
+//! trocado, e o novo abre. Sem o `zsync` (só o que mudou): o arquivo todo. Numa pasta sem
+//! permissão de gravação, o erro avisa.
+//!
 //! Só HTTPS, no manifesto e no arquivo (nem `http://localhost`): o SHA-256 vem do manifesto, e
 //! o manifesto só vale se chegou cifrado. Sem SHA-256 no manifesto, nada é baixado. Fora do
-//! Windows o componente existe e responde que a atualização não existe na plataforma (o
-//! macOS, o Linux e o celular se atualizam pelo pacote ou pela loja).
+//! Windows e do AppImage o componente existe e responde que a atualização não existe na
+//! plataforma (o macOS, os pacotes do Linux e o celular se atualizam pelo pacote ou pela loja).
 
 use std::path::{Path, PathBuf};
 
@@ -279,9 +284,27 @@ fn compare(a: &str, b: &str) -> std::cmp::Ordering {
     }
 }
 
-/// A atualização existe nesta plataforma (o Windows: o app publicado é um `.exe` que se troca).
+/// A atualização existe nesta plataforma: o Windows (o app publicado é um `.exe` que se troca)
+/// e o app aberto de um AppImage no Linux.
 pub fn supported() -> bool {
-    cfg!(windows)
+    cfg!(windows) || appimage().is_some()
+}
+
+/// O arquivo `.AppImage` de onde o app abriu (a variável `APPIMAGE` que o próprio AppImage põe),
+/// no Linux. `None` fora de um AppImage.
+pub fn appimage() -> Option<PathBuf> {
+    if !cfg!(all(target_os = "linux", not(target_os = "android"))) {
+        return None;
+    }
+    std::env::var_os("APPIMAGE").map(PathBuf::from).filter(|p| p.is_file())
+}
+
+/// O arquivo que a atualização troca: o `.AppImage` no Linux, o executável nos outros.
+pub fn app_file() -> std::io::Result<PathBuf> {
+    match appimage() {
+        Some(file) => Ok(file),
+        None => std::env::current_exe(),
+    }
 }
 
 /// Lê o manifesto em `url` (só HTTPS) sem travar a tela; `done` roda na thread do HTTP com o
@@ -360,7 +383,20 @@ pub fn verify_downloaded(bytes: &[u8], expected_sha256: &str, exe: &Path) -> Res
         return Err(t("O arquivo baixado não confere com o SHA-256 do manifesto."));
     }
     let target = new_path(exe);
-    std::fs::write(&target, bytes).map_err(|e| tf("Não foi possível trocar o executável: {0}", &[&e.to_string()]))?;
+    std::fs::write(&target, bytes).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::PermissionDenied {
+            let dir = exe.parent().map(|d| d.display().to_string()).unwrap_or_default();
+            tf("A pasta do app não aceita gravação ({0}): mova o app para uma pasta sua ou atualize como administrador.", &[&dir])
+        } else {
+            tf("Não foi possível trocar o executável: {0}", &[&e.to_string()])
+        }
+    })?;
+    // O AppImage novo precisa da permissão de executar (o Windows não tem).
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755));
+    }
     let checked = match signature(exe) {
         // O atual não é assinado: vale o SHA-256 do manifesto (que veio por HTTPS).
         Signature::Unsigned => Ok(()),
@@ -403,7 +439,7 @@ pub fn apply(ui: &mut Ui, downloaded: &Path) -> Result<(), String> {
     if !supported() {
         return Err(t("A atualização automática não existe nesta plataforma."));
     }
-    let exe = std::env::current_exe().map_err(|e| tf("Não foi possível trocar o executável: {0}", &[&e.to_string()]))?;
+    let exe = app_file().map_err(|e| tf("Não foi possível trocar o executável: {0}", &[&e.to_string()]))?;
     swap(&exe, downloaded)?;
     ui.release_single_instance();
     let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
@@ -437,7 +473,8 @@ pub fn download_update(info: &UpdateInfo, exe: &Path, done: impl FnOnce(Result<S
     if !supported() {
         return done(Err(t("A atualização automática não existe nesta plataforma.")));
     }
-    if let Some(installer) = &info.installer {
+    // O AppImage é sempre o arquivo inteiro (o instalador e os arquivos soltos são do Windows).
+    if let Some(installer) = info.installer.as_ref().filter(|_| appimage().is_none()) {
         let name = format!("{}-setup.{}", sanitize(&info.version), if installer.kind == "msi" { "msi" } else { "exe" });
         let target = std::env::temp_dir().join("aylis-update").join(name);
         let (kind, all_users, exe) = (installer.kind.clone(), installer.all_users, exe.to_path_buf());
@@ -451,7 +488,7 @@ pub fn download_update(info: &UpdateInfo, exe: &Path, done: impl FnOnce(Result<S
             Ok(Staged::Installer { path, kind, all_users })
         }, info.installer.as_ref().map(|i| i.sha256.clone()).unwrap_or_default(), done);
     }
-    if !info.files.is_empty() {
+    if !info.files.is_empty() && appimage().is_none() {
         let dir = exe.parent().map(Path::to_path_buf).unwrap_or_default();
         return fetch_files(info.files.clone(), dir, exe.to_path_buf(), Vec::new(), Box::new(done));
     }
@@ -816,7 +853,7 @@ impl Component for Updater {
                     ctx.fire("on_error", EventArgs::Text(t("A atualização automática não existe nesta plataforma.")));
                     return Ok(PropValue::Null);
                 }
-                if let Ok(exe) = std::env::current_exe() {
+                if let Ok(exe) = app_file() {
                     remove_old(&exe);
                 }
                 let current = self.current();
@@ -848,7 +885,7 @@ impl Component for Updater {
                 });
             }
             "download" => {
-                let (Some(info), Ok(exe)) = (self.available.clone(), std::env::current_exe()) else {
+                let (Some(info), Ok(exe)) = (self.available.clone(), app_file()) else {
                     ctx.fire("on_error", EventArgs::Text(t("Nenhuma atualização disponível: chame o check antes do download.")));
                     return Ok(PropValue::Null);
                 };

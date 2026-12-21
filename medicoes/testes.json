@@ -1,9 +1,9 @@
 {
   "_": "aylis-tool test-all: o resultado de cada alvo de teste do workspace (sem os tempos: duas rodadas boas dão o mesmo arquivo).",
   "summary": {
-    "targets": 535,
+    "targets": 540,
     "failed": 0,
-    "tests": 3332,
+    "tests": 3350,
     "skipped": 46
   },
   "targets": {
@@ -331,6 +331,12 @@
     "aylis-controls-system/folder_watcher": {
       "status": "ok",
       "passed": 6,
+      "failed": 0,
+      "ignored": 0
+    },
+    "aylis-controls-system/processes": {
+      "status": "ok",
+      "passed": 4,
       "failed": 0,
       "ignored": 0
     },
@@ -1306,6 +1312,12 @@
       "failed": 0,
       "ignored": 0
     },
+    "aylis-core/crash": {
+      "status": "ok",
+      "passed": 3,
+      "failed": 0,
+      "ignored": 0
+    },
     "aylis-core/damage": {
       "status": "ok",
       "passed": 8,
@@ -1859,10 +1871,13 @@
       "ignored": 0
     },
     "aylis-host/bridge": {
-      "status": "ok",
+      "status": "instável",
       "passed": 8,
       "failed": 0,
-      "ignored": 0
+      "ignored": 0,
+      "failures": [
+        "sessions_in_typescript"
+      ]
     },
     "aylis-host/class_features": {
       "status": "ok",
@@ -2355,7 +2370,7 @@
     },
     "aylis-media/lib": {
       "status": "ok",
-      "passed": 37,
+      "passed": 42,
       "failed": 0,
       "ignored": 0
     },
@@ -2398,6 +2413,12 @@
     "aylis-media/repaint": {
       "status": "ok",
       "passed": 5,
+      "failed": 0,
+      "ignored": 0
+    },
+    "aylis-media/screen_capture": {
+      "status": "ok",
+      "passed": 3,
       "failed": 0,
       "ignored": 0
     },
@@ -2601,13 +2622,19 @@
     },
     "aylis-providers/net": {
       "status": "ok",
-      "passed": 11,
+      "passed": 13,
       "failed": 0,
       "ignored": 0
     },
     "aylis-providers/ocr": {
       "status": "ok",
       "passed": 4,
+      "failed": 0,
+      "ignored": 0
+    },
+    "aylis-providers/ocr_linux": {
+      "status": "ok",
+      "passed": 0,
       "failed": 0,
       "ignored": 0
     },
@@ -2653,6 +2680,12 @@
     "aylis-providers/update": {
       "status": "ok",
       "passed": 8,
+      "failed": 0,
+      "ignored": 0
+    },
+    "aylis-providers/update_appimage": {
+      "status": "ok",
+      "passed": 0,
       "failed": 0,
       "ignored": 0
     },
@@ -2823,7 +2856,7 @@
     },
     "aylis-tools/lib": {
       "status": "ok",
-      "passed": 260,
+      "passed": 261,
       "failed": 0,
       "ignored": 2
     },

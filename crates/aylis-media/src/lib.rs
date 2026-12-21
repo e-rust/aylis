@@ -62,6 +62,7 @@ mod android_camera;
 mod audio;
 pub mod camera;
 mod camera_view;
+mod clock;
 pub mod capture;
 mod record;
 pub mod mp4_writer;
@@ -73,6 +74,14 @@ mod opus;
 #[cfg(windows)]
 mod win_audio;
 mod microphone;
+mod mic_users;
+#[cfg(all(target_os = "linux", not(target_os = "android")))]
+mod app_audio;
+mod screen_capture;
+#[cfg(target_os = "linux")]
+mod screen_portal;
+#[cfg(all(target_os = "linux", not(target_os = "android")))]
+mod x11_cursor;
 pub mod output;
 mod sound;
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
@@ -112,7 +121,10 @@ pub use info::{MEDIA_TAGS_RECORD, MediaInfo, MediaTagsInfo, SymphoniaTagsProvide
 pub use camera::{CameraFacing, CameraInfo, CameraQuality, cameras, resolve_camera};
 pub use camera_view::CameraView;
 pub use microphone::Microphone;
-pub use capture::{INPUT_DEVICE_RECORD, InputDevice, RecordFormat, RecordOptions, input_devices};
+pub use clock::monotonic_ns;
+pub use screen_capture::{CaptureCursor, CapturedCursor, CaptureHandlers, CaptureOptions, CaptureSession, CaptureTarget, CapturedFrame, ScreenCapture, ScreenSource, capture_screen};
+pub use capture::{EXCLUDE_SELF, INPUT_DEVICE_RECORD, InputDevice, PROCESS_PREFIX, RecordFormat, RecordOptions, input_devices};
+pub use mic_users::{MICROPHONE_USER_RECORD, MicrophoneUser, MicrophoneWatch, format_microphone_users, microphone_users};
 pub use mp4_writer::{AudioTrack, Mp4Writer, VideoTrack};
 pub use stretch::TimeStretch;
 pub use output::{OUTPUT_SPEC_RECORD, OutputDevice, OutputSpec, Tap, format_outputs, output_devices, parse_outputs};
@@ -126,6 +138,7 @@ pub fn register(ui: &mut Ui) {
     ui.register_class::<MediaPlayer>("Media");
     ui.register_class::<VideoPlayer>("Media");
     ui.register_class::<Microphone>("Media");
+    ui.register_class::<ScreenCapture>("Media");
     ui.register_class::<AudioOutput>("Media");
     ui.register_class::<Sound>("Media");
     ui.register_class::<AudioMixer>("Media");

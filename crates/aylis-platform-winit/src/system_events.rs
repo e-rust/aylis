@@ -98,6 +98,12 @@ pub(crate) fn start(ui: &mut Ui) {
     // O desligamento pelo logind: o `on_session_end` antes de a máquina desligar.
     #[cfg(all(target_os = "linux", not(target_os = "android")))]
     crate::linux_session::watch_shutdown(ui.poster());
+    // Sair da conta: o gerenciador de sessão do GNOME e o `SIGTERM` do fim da sessão.
+    #[cfg(all(target_os = "linux", not(target_os = "android")))]
+    {
+        crate::linux_session::watch_logout(ui.poster());
+        crate::linux_session::watch_terminate(ui.poster());
+    }
     // O bloqueio e a troca de usuário pelo logind: o `on_session_change` do `Screen`.
     #[cfg(all(target_os = "linux", not(target_os = "android")))]
     crate::linux_session::watch_session(ui.poster());

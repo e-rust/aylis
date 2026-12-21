@@ -34,6 +34,8 @@
 //!   sai e aos 6 s o do número;
 //! - `transparency` (item 21): os "Efeitos de transparência" agora e cada mudança (desligue e
 //!   ligue em Configurações → Personalização → Cores).
+//! - `logout [refuse]`: sair da conta (`on_session_ending`, que recusa com `refuse`, e
+//!   `on_session_end`); no Linux, também o `kill -TERM <pid>`.
 //! - `session`: a sessão agora (bloqueada, conectada) e cada mudança (`on_session_change`):
 //!   bloqueie com Win+L e volte, ou feche a janela do RDP sem sair e reconecte;
 //! - `quiet [nome]`: a instância única com o nome de trava dado (padrão
@@ -328,6 +330,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let events = ui.create("ApplicationEvents", Some(form))?;
             ui.on(events, "on_devices_change", move |_, _, _| say("on_devices_change".into()));
             ui.on(events, "on_session_end", move |_, _, _| say("on_session_end".into()));
+        }
+        "logout" => {
+            // Sair da conta (no Linux, o gerenciador de sessão do GNOME e o `SIGTERM`): com
+            // `refuse`, o `on_session_ending` recusa.
+            let refuse = args.get(2).is_some_and(|a| a == "refuse");
+            let events = ui.create("ApplicationEvents", Some(form))?;
+            ui.on(events, "on_session_ending", move |ui, _, _| {
+                say("on_session_ending".into());
+                if refuse {
+                    ui.refuse("Gravação em andamento");
+                }
+            });
+            ui.on(events, "on_session_end", move |_, _, _| say("on_session_end".into()));
+            say(format!("esperando sair da conta (pid {})", std::process::id()));
         }
         "session" => {
             say(format!("agora: bloqueada {}, conectada {}", ui.session_locked(), ui.session_connected()));

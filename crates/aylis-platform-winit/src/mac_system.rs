@@ -234,6 +234,7 @@ pub(crate) fn system_windows() -> Vec<SystemWindow> {
                     title: string(value(info, "kCGWindowName")),
                     process: string(value(info, "kCGWindowOwnerName")),
                     process_id: pid as u32,
+                    class: String::new(),
                     x: (rect.origin.x * scale).round() as i32,
                     y: (rect.origin.y * scale).round() as i32,
                     width: (rect.size.width * scale).round() as u32,

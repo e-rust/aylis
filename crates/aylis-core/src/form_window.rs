@@ -23,8 +23,10 @@ struct FormWindows {
     /// Os redimensionamentos em andamento: o prazo do fim (`None`: o usuário ainda segura a
     /// borda, e o sistema avisa quando soltar).
     resizing: HashMap<ComponentId, Option<u64>>,
-    /// O token de ativação dado pelo app (o `XDG_ACTIVATION_TOKEN` de outra abertura).
-    activation_token: Option<String>,
+    /// O token de ativação dado pelo app (o `XDG_ACTIVATION_TOKEN` de outra abertura, o do
+    /// aperto de um atalho global). Num `Mutex` para a plataforma tomar com o `Ui` emprestado
+    /// (ao mostrar a janela de um form com `force_foreground`).
+    activation_token: std::sync::Mutex<Option<String>>,
     /// As janelas que já informaram o monitor (o `on_monitor_change` não sai na primeira).
     monitor_reported: std::collections::HashSet<ComponentId>,
 }
@@ -137,12 +139,12 @@ impl Ui {
     /// plataforma já lê ao abrir). Fora do Wayland, sem efeito.
     pub fn set_activation_token(&mut self, token: &str) {
         let token = token.trim();
-        self.extension::<FormWindows>().activation_token = (!token.is_empty()).then(|| token.to_string());
+        *self.extension::<FormWindows>().activation_token.get_mut().unwrap_or_else(|e| e.into_inner()) = (!token.is_empty()).then(|| token.to_string());
     }
 
     /// A plataforma pega o token de ativação guardado (uma vez: o compositor só aceita cada
     /// token uma vez).
-    pub fn take_activation_token(&mut self) -> Option<String> {
-        self.extension::<FormWindows>().activation_token.take()
+    pub fn take_activation_token(&self) -> Option<String> {
+        self.extension_ref::<FormWindows>()?.activation_token.lock().unwrap_or_else(|e| e.into_inner()).take()
     }
 }

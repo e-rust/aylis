@@ -74,6 +74,18 @@ impl StorageService for FileStorage {
     fn cache_dir(&self) -> Option<std::path::PathBuf> {
         app_cache_dir()
     }
+
+    fn state_dir(&self) -> Option<std::path::PathBuf> {
+        app_state_dir()
+    }
+
+    fn content_dir(&self) -> Option<std::path::PathBuf> {
+        app_content_dir()
+    }
+
+    fn known_folder(&self, folder: aylis_core::KnownFolder) -> Option<std::path::PathBuf> {
+        known_folder(folder)
+    }
 }
 
 /// A pasta dos arquivos do app, já criada: o `%LOCALAPPDATA%` no Windows, o `~/.config` no
@@ -95,6 +107,134 @@ pub fn app_cache_dir() -> Option<std::path::PathBuf> {
     return None;
     #[cfg(not(web))]
     created(cache_dir()?)
+}
+
+/// A pasta do estado do app, já criada (logs, histórico, buffers): o `XDG_STATE_HOME` no Linux
+/// (`~/.local/state/<app>`); nas outras plataformas, a de dados. `None` no navegador.
+pub fn app_state_dir() -> Option<std::path::PathBuf> {
+    #[cfg(web)]
+    return None;
+    #[cfg(all(target_os = "linux", not(web)))]
+    return created(xdg_app_dir("XDG_STATE_HOME", ".local/state")?);
+    #[cfg(not(any(web, target_os = "linux")))]
+    app_data_dir()
+}
+
+/// A pasta dos arquivos grandes do app, já criada (modelos, bibliotecas baixadas): o
+/// `XDG_DATA_HOME` no Linux (`~/.local/share/<app>`; a de dados é o `~/.config`); nas outras
+/// plataformas, a de dados. `None` no navegador.
+pub fn app_content_dir() -> Option<std::path::PathBuf> {
+    #[cfg(web)]
+    return None;
+    #[cfg(all(target_os = "linux", not(web)))]
+    return created(xdg_app_dir("XDG_DATA_HOME", ".local/share")?);
+    #[cfg(not(any(web, target_os = "linux")))]
+    app_data_dir()
+}
+
+/// `$<var>/<app>`, ou `~/<fallback>/<app>` (a pasta do app pelo mesmo nome da de dados).
+#[cfg(all(target_os = "linux", not(web)))]
+fn xdg_app_dir(var: &str, fallback: &str) -> Option<std::path::PathBuf> {
+    use std::path::PathBuf;
+    let app = data_dir()?.file_name()?.to_owned();
+    let base = std::env::var_os(var).map(PathBuf::from).filter(|p| p.is_absolute()).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(fallback)))?;
+    Some(base.join(app))
+}
+
+/// Uma pasta conhecida do usuário, onde ele a pôs: o `SHGetKnownFolderPath` no Windows, o
+/// `user-dirs.dirs` do XDG no Linux (`~/Vídeos` num sistema em português) e as do `HOME` no
+/// macOS. `None` no navegador e no celular (exceto `Documents` no iOS, a do app).
+pub fn known_folder(folder: aylis_core::KnownFolder) -> Option<std::path::PathBuf> {
+    known_folder_impl(folder)
+}
+
+#[cfg(windows)]
+fn known_folder_impl(folder: aylis_core::KnownFolder) -> Option<std::path::PathBuf> {
+    use aylis_core::KnownFolder as K;
+    use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Music, FOLDERID_Pictures, FOLDERID_Profile, FOLDERID_Videos, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
+    let id = match folder {
+        K::Home => FOLDERID_Profile,
+        K::Desktop => FOLDERID_Desktop,
+        K::Documents => FOLDERID_Documents,
+        K::Downloads => FOLDERID_Downloads,
+        K::Music => FOLDERID_Music,
+        K::Pictures => FOLDERID_Pictures,
+        K::Videos => FOLDERID_Videos,
+    };
+    // SAFETY: o GUID é uma constante; o texto devolvido é do sistema e é liberado pelo
+    // `CoTaskMemFree` logo depois de copiado.
+    unsafe {
+        let path = SHGetKnownFolderPath(&id, KF_FLAG_DEFAULT, None).ok()?;
+        let text = path.to_string().ok();
+        windows::Win32::System::Com::CoTaskMemFree(Some(path.0 as *const _));
+        text.map(std::path::PathBuf::from)
+    }
+}
+
+#[cfg(all(target_os = "linux", not(web)))]
+fn known_folder_impl(folder: aylis_core::KnownFolder) -> Option<std::path::PathBuf> {
+    use std::path::PathBuf;
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    let key = match folder {
+        aylis_core::KnownFolder::Home => return Some(home),
+        aylis_core::KnownFolder::Desktop => "XDG_DESKTOP_DIR",
+        aylis_core::KnownFolder::Documents => "XDG_DOCUMENTS_DIR",
+        aylis_core::KnownFolder::Downloads => "XDG_DOWNLOAD_DIR",
+        aylis_core::KnownFolder::Music => "XDG_MUSIC_DIR",
+        aylis_core::KnownFolder::Pictures => "XDG_PICTURES_DIR",
+        aylis_core::KnownFolder::Videos => "XDG_VIDEOS_DIR",
+    };
+    let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home.join(".config"));
+    let text = std::fs::read_to_string(config.join("user-dirs.dirs")).unwrap_or_default();
+    user_dir(&text, key, &home).or_else(|| Some(home.join(default_user_dir(folder))))
+}
+
+/// O nome em inglês, quando o `user-dirs.dirs` não diz (o padrão do `xdg-user-dirs`).
+#[cfg(any(all(target_os = "linux", not(web)), target_os = "macos", test))]
+fn default_user_dir(folder: aylis_core::KnownFolder) -> &'static str {
+    use aylis_core::KnownFolder as K;
+    match folder {
+        K::Home => "",
+        K::Desktop => "Desktop",
+        K::Documents => "Documents",
+        K::Downloads => "Downloads",
+        K::Music => "Music",
+        K::Pictures => "Pictures",
+        K::Videos => if cfg!(target_os = "macos") { "Movies" } else { "Videos" },
+    }
+}
+
+/// A pasta de `key` no texto do `user-dirs.dirs` (`XDG_VIDEOS_DIR="$HOME/Vídeos"`). A pasta
+/// igual ao `HOME` quer dizer "desligada" (o `xdg-user-dirs` grava assim): `None`.
+#[cfg(any(all(target_os = "linux", not(web)), test))]
+fn user_dir(text: &str, key: &str, home: &std::path::Path) -> Option<std::path::PathBuf> {
+    let line = text.lines().map(str::trim).filter(|l| !l.starts_with('#')).find_map(|l| l.strip_prefix(key)?.trim_start().strip_prefix('='))?;
+    let value = line.trim().trim_matches('"');
+    let path = match value.strip_prefix("$HOME") {
+        Some(rest) => home.join(rest.trim_start_matches('/')),
+        None if value.starts_with('/') => std::path::PathBuf::from(value),
+        None => return None,
+    };
+    (path != home).then_some(path)
+}
+
+#[cfg(target_os = "macos")]
+fn known_folder_impl(folder: aylis_core::KnownFolder) -> Option<std::path::PathBuf> {
+    let home = std::path::PathBuf::from(std::env::var_os("HOME")?);
+    Some(home.join(default_user_dir(folder)))
+}
+
+#[cfg(target_os = "ios")]
+fn known_folder_impl(folder: aylis_core::KnownFolder) -> Option<std::path::PathBuf> {
+    if folder != aylis_core::KnownFolder::Documents {
+        return None;
+    }
+    Some(std::path::PathBuf::from(std::env::var_os("HOME")?).join("Documents"))
+}
+
+#[cfg(any(web, target_os = "android"))]
+fn known_folder_impl(_folder: aylis_core::KnownFolder) -> Option<std::path::PathBuf> {
+    None
 }
 
 #[cfg(not(web))]
@@ -222,5 +362,24 @@ mod tests {
         let cache = app_cache_dir().expect("a pasta do que pode ser refeito");
         assert!(data.is_dir() && cache.is_dir());
         assert_ne!(data, cache);
+        assert!(app_state_dir().is_some_and(|d| d.is_dir()));
+        assert!(app_content_dir().is_some_and(|d| d.is_dir()));
+        assert!(known_folder(aylis_core::KnownFolder::Home).is_some());
+        let videos = known_folder(aylis_core::KnownFolder::Videos).expect("a pasta Vídeos");
+        assert!(videos.is_absolute(), "{videos:?}");
+    }
+
+    /// Pedido de um app de gravação: a pasta Vídeos na língua do usuário, pelo `user-dirs.dirs`.
+    #[test]
+    fn the_user_dirs_file_says_where_each_folder_is() {
+        let home = std::path::Path::new("/home/ana");
+        let text = "# gerado pelo xdg-user-dirs-update\nXDG_DESKTOP_DIR=\"$HOME/Área de Trabalho\"\nXDG_VIDEOS_DIR=\"$HOME/Vídeos\"\nXDG_MUSIC_DIR=\"/mnt/musica\"\nXDG_TEMPLATES_DIR=\"$HOME/\"\n";
+        assert_eq!(user_dir(text, "XDG_VIDEOS_DIR", home), Some(home.join("Vídeos")));
+        assert_eq!(user_dir(text, "XDG_DESKTOP_DIR", home), Some(home.join("Área de Trabalho")));
+        assert_eq!(user_dir(text, "XDG_MUSIC_DIR", home), Some("/mnt/musica".into()));
+        // Igual ao HOME: desligada.
+        assert_eq!(user_dir(text, "XDG_TEMPLATES_DIR", home), None);
+        assert_eq!(user_dir(text, "XDG_PICTURES_DIR", home), None);
+        assert_eq!(default_user_dir(aylis_core::KnownFolder::Pictures), "Pictures");
     }
 }

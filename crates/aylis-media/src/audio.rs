@@ -413,6 +413,11 @@ impl AudioPlayer {
         self.shared.control.lock().is_ok_and(|c| c.playing && !c.finished)
     }
 
+    /// A latência da primeira saída (s): da entrega ao alto-falante, como o sistema diz.
+    pub fn output_latency(&self) -> f64 {
+        self.shared.master.lock().ok().and_then(|m| m.clone()).map_or(0.0, |m| m.latency_seconds())
+    }
+
     /// Posição em segundos, no tempo do arquivo (o que já saiu no alto-falante, vezes a
     /// velocidade).
     pub fn position(&self) -> f64 {
@@ -443,10 +448,11 @@ impl AudioPlayer {
     }
 }
 
-/// O que já tocou na primeira saída desde a última busca (sem o atraso dela).
+/// O que já saiu no alto-falante da primeira saída desde a última busca (sem o atraso dela e
+/// sem a latência do sistema).
 fn played_seconds(shared: &Shared) -> f64 {
     let Some(master) = shared.master.lock().ok().and_then(|m| m.clone()) else { return 0.0 };
-    let played = master.played.load(Ordering::Relaxed).saturating_sub(shared.master_delay.load(Ordering::Relaxed));
+    let played = master.heard_frames().saturating_sub(shared.master_delay.load(Ordering::Relaxed));
     played as f64 / master.rate.max(1) as f64
 }
 

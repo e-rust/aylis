@@ -3619,3 +3619,83 @@ O que precisa de Mac, celular ou outro hardware está em
      - Pelo StatusNotifierItem (o `ksni` da cópia do `tray-icon`): ícone, animação, selo, dica e visibilidade como nas outras plataformas; o clique esquerdo é o `on_click`.
      - O menu (`popup_menu` ou `menu_items`) é mostrado pelo painel, com submenus, itens marcados e divisórias; o escolhido faz o mesmo que no menu desenhado (o `on_click` do `MenuItem`, o `auto_check`, o `on_menu`). Testes: `the_tray_menu_shown_by_the_panel_chooses_like_the_drawn_one` (`aylis`, `system_components`) e `the_entries_become_the_panel_menu_with_submenus` (Linux).
      *Esperado:* no KDE (ou no GNOME com a extensão AppIndicator), o exemplo `tray` mostra o ícone na bandeja; o clique direito abre o menu do painel, e escolher um item dispara o `on_menu`.
+
+435. **A captura contínua da tela no Linux: o `ScreenCapture`** (20/12; pedido de um app; histórico 52).
+     - Monitor, janela ou área, quadro a quadro, em BGRA, com o instante de cada quadro no relógio monotônico (`aylis_media::monotonic_ns`, o mesmo do som). No Wayland (e no X11 com portal), o portal ScreenCast escolhe a fonte na tela do sistema, guarda a permissão (o token de restauração) e o PipeWire entrega os quadros pelo GStreamer; no X11 sem portal, o `ximagesrc`. O cursor desenhado no quadro ou fora dele. Nos outros sistemas o componente existe e avisa no `on_error`.
+     - A foto da tela no Wayland pelo portal Screenshot (antes, o erro).
+     - Conferido na VM do Ubuntu 26.04 (GNOME Wayland): 1920×1080 depois do clique em Compartilhar; com a tela parada, o GNOME só manda o quadro que muda.
+     *Esperado:* no Linux com Wayland, o exemplo `cargo run -p aylis-media --example screen_capture` mostra a tela de escolha; escolhida a tela, os quadros chegam com o instante; na segunda vez não pergunta.
+
+436. **O som no Linux pelo PulseAudio e pelo PipeWire** (20/12; pedido de um app; histórico 52).
+     - O cpal com a feature `pulseaudio`: as entradas e as saídas com o nome amigável; o som de cada saída como entrada (o loopback, `HAS_LOOPBACK` verdadeiro no Linux); o instante de cada pacote gravado; o pico.
+     - O som de um programa só (`process:<pid>`, com os filhos) ou de todos menos o próprio app (`loopback:exclude-self`), misturados pelo relógio, com silêncio onde ninguém tocou. Conferido na VM: o programa fora da árvore dá silêncio e só o do tom grava o tom.
+     - O buffer de 20 ms na entrada e na saída (o padrão do servidor segurava ~2 s).
+     *Esperado:* `cargo run -p aylis-media --example audio_loopback` no Linux lista as saídas com o nome do sistema e grava o som que toca nelas.
+
+437. **Janelas no Linux: esconder no Wayland, tela cheia por monitor, forma com furo, dicas do X11 e o X11 forçado** (20/12; pedido de um app; histórico 52).
+     - Pedido 6: no Wayland o `Hide` solta a janela e guarda o form; o `Show` a recria. Escondido, o laço só acorda pelos timers (nenhuma pintura).
+     - Pedido 7: o `span_monitors` no Linux (X11 `_NET_WM_FULLSCREEN_MONITORS`; no Wayland, tela cheia num monitor).
+     - Pedido 8: o `window_shape` com furo e a região de entrada no X11 (XShape) e no Wayland (`set_input_region`), conferidos na VM (a moldura de 4 retângulos, que acompanha o redimensionamento).
+     - Pedido 9: no X11, `show_in_taskbar = false`, o tipo utilitário, sem tomar o foco, o `foreground_fullscreen` e a área útil (`_NET_WORKAREA`).
+     - Pedido 21: `publish.linux.force_x11` (e `AYLIS_FORCE_X11=1`) abre as janelas pelo XWayland, e o Aylis decide o Wayland pelo backend que o winit usou, não pela variável de ambiente. O diálogo Projeto → Opções → Linux ganhou a caixa.
+     *Esperado:* no Ubuntu com Wayland, o exemplo `shaped_forms` mostra a moldura com o clique passando pelo furo; um form escondido e mostrado de novo volta igual; com o X11 forçado, o `cursor_position` e o `system_windows` respondem.
+
+438. **Atalhos pelo portal numa sessão só, notificações e quem usa o microfone** (20/12; pedido de um app; histórico 52).
+     - Pedido 10: o `GlobalHotkey` no Wayland registra todos os atalhos numa sessão do portal, com a `description`; a tecla que o usuário confirmou chega no `on_assigned`, e o aperto traz o token de ativação (a janela vem para a frente pelo `BringToFront`).
+     - Pedido 12: notificações no Linux (`org.freedesktop.Notifications`): o `show_balloon` e os avisos com a janela escondida. A conexão só abre na primeira notificação.
+     - Pedido 14: `Microphone.watch_others`, a lista `others` (pid, nome, entrada) e o `on_others_change`. No Linux, pelo PulseAudio (sem o próprio app, as gravações pausadas e os monitores), conferido na VM com uma entrada virtual; no Windows, pelo `ConsentStore` do registro (o do ícone do microfone na bandeja), sem consulta periódica — não conferido nesta máquina (o microfone entrega silêncio; veja testes-em-dispositivos).
+     *Esperado:* no GNOME com Wayland, dois `GlobalHotkey` pedem uma confirmação só; um app de reunião abrindo o microfone dispara o `on_others_change` com o nome dele.
+
+439. **O relógio da saída de som e o OCR pelo Tesseract** (20/12; pedido de um app; histórico 52).
+     - Pedido 18: a posição do player é o que já saiu no alto-falante (o entregue menos a latência do aparelho, contado entre as entregas); `AudioPlayer::output_latency` e `MediaPlayer::output_latency`. Medido: no Windows ~32 ms; na VM, 29,6 ms (eram 1.957 ms com o buffer padrão). Exemplo `output_clock`; teste `the_heard_clock_runs_between_deliveries_and_subtracts_the_latency`.
+     - Pedido 17: o provedor `TesseractOcr` (Linux), a `libtesseract` do sistema carregada na hora, com as palavras e as línguas (BCP-47 ↔ Tesseract). Sem o pacote, a mensagem diz o que instalar. No Linux, o `TextRecognizer` sem provedor usa ele. Teste `tests/ocr_linux.rs` (lê "AYLIS 2026" com as duas palavras no lugar, no WSL).
+     *Esperado:* no Ubuntu com `tesseract-ocr` e `tesseract-ocr-por`, o `TextRecognizer` lê um print com as palavras.
+
+440. **Pastas, mostrar na pasta, processos, memória e o `HttpRequest`** (20/12; pedido de um app; histórico 52).
+     - Pedido 13: `LocalStorage.state_dir()` (no Linux, `~/.local/state/<app>`), `content_dir()` (`~/.local/share/<app>`, para o que pesa) e `known_folder(videos|pictures|...)` (o `user-dirs.dirs` no Linux, o `SHGetKnownFolderPath` no Windows). Conferido na VM: `Videos=/home/claude/Vídeos`.
+     - Pedido 16: `AppLink.reveal(path)`: o Explorer com o arquivo selecionado, o `FileManager1.ShowItems` no Linux (o Nautilus abriu na VM com o arquivo) e o `open -R` no macOS.
+     - Pedido 19: o `ProcessWatcher` (`names`, `interval`, `on_start`, `on_exit`, `list()`; o registro `ProcessInfo` pelo `aylis::controls`, porque o `list()` gera um registro tipado com o mesmo nome) e a função `processes()` do `aylis-controls-system`, em Windows, Linux e macOS, também no console e no serviço. Testes `tests/processes.rs` no Windows e no WSL.
+     - `ApplicationEvents.resource_usage()`: a memória total e a disponível, a do processo e a CPU dele desde a consulta anterior (teste `the_resource_usage_sees_memory_and_cpu`).
+     - Pedido 20: `HttpRequest.connect_timeout_ms` separado do prazo total e `HttpCancel` (cancelar de outra thread, na hora; o `HttpClient.cancel` passou a abortar de fato), também no navegador. Testes `a_request_is_cancelled_from_another_thread` e `the_connect_timeout_is_separate_from_the_request_timeout`.
+     *Esperado:* um `ProcessWatcher` com `names = notepad` dispara o `on_start` ao abrir o Bloco de Notas e o `on_exit` ao fechar; `reveal` de um arquivo abre o Explorer com ele selecionado.
+
+441. **O pacote do Linux com as bibliotecas ao lado e o iniciar com o login** (20/12; pedido de um app; histórico 52).
+     - `publish.linux.files` (`ffmpeg/lib/*.so*`): na pasta publicada e em todos os pacotes, e o executável em Rust ganha o `rpath` `$ORIGIN` (só quando há arquivos).
+     - `publish.linux.autostart` e `autostart_args`: o `.deb` e o `.rpm` instalam `/etc/xdg/autostart/<app>.desktop`. No app, esse conta como ligado, e o `set_start_with_login(false)` grava o `Hidden=true` do usuário, que o sobrepõe.
+     - Os dois no diálogo Projeto → Opções → Linux. Testes `the_package_autostart_goes_to_the_system_autostart_folder` (`aylis-tools`) e `the_system_autostart_counts_and_the_user_turns_it_off` (`aylis-platform-winit`, Linux).
+     *Esperado:* um app com as `.so` do FFmpeg em `files` publicado em `.deb` abre num Ubuntu sem o FFmpeg instalado; com o `autostart`, abre sozinho no login, e desligado pelo app não abre mais (só para aquele usuário).
+
+442. **Os menores do Linux** (20/12; pedido de um app; histórico 52).
+     - `SystemWindow.class`: o `WM_CLASS` no X11, a classe da janela no Windows.
+     - A câmera não aparece duas vezes: o `cameras()` deixa de fora os nós do V4L2 sem captura de vídeo (os de metadados).
+     - No Wayland, o tema e o tamanho do cursor do usuário (portal Settings → `XCURSOR_THEME`); conferido na VM (`Yaru`, 24).
+     - O `Taskbar` no Linux: o número e o progresso no ícone do dock (o `LauncherEntry` do Ubuntu Dock e do KDE).
+     *Esperado:* no Ubuntu, um app com o `Taskbar` com `badge = "3"` mostra o 3 no ícone do dock; o cursor sobre o app é o mesmo do resto da área de trabalho.
+
+443. **A captura da tela no Windows e no macOS, o cursor à parte e a janela coberta no X11** (20/12; pedido de um app; histórico 52).
+     - Windows (10 1903 ou mais novo), pelo Windows.Graphics.Capture: `choose` abre a tela do sistema (monitor ou janela; sem janela do app, o monitor principal), a área vira o monitor dela cortado, a janela pelo `HWND` vem mesmo coberta, sem a moldura amarela (Windows 11). O instante é o do `QueryPerformanceCounter`, e o `monotonic_ns` do Windows passou a ser ele (o som e a tela no mesmo relógio). Medido nesta máquina: 64 quadros em 2 s numa área de 640×360, 3,9 ms em média do instante à entrega; sem janela, o monitor principal (3840×2160) com 210 quadros em 5 s; com uma janela do app, a tela de escolha do Windows abriu e a janela escolhida (1771×1282) deu 90 quadros em 4 s. Testes `tests/screen_capture.rs` (a área, a barra de tarefas como janela, a janela que não existe).
+     - macOS (12.3 ou mais novo), pelo ScreenCaptureKit carregado na hora: o monitor principal, a área (em pixels, como o `SystemWindow`) e a janela pelo número. O `monotonic_ns` do macOS é o relógio da máquina, o dos quadros. Compilado para Intel, ARM e iOS.
+     - `cursor = separate`: o quadro sem o cursor e, em `CapturedFrame.cursor`, a posição e a imagem em RGBA (com o ponto da ponta e um `serial` que muda com a imagem). Windows pelo `GetCursorInfo` (o monocromático vira preto e branco); X11 pelo XFixes (conferido no WSLg: 24×24); macOS só a posição; no Wayland, nada (fica para o cliente próprio do PipeWire, na leva do DMA-BUF).
+     - X11 sem compositor: a foto de uma janela coberta (`capture_window`) sai com o conteúdo dela, pelo XComposite (a janela fica redirecionada até o app fechar). Conferido num Xvfb: uma janela vermelha coberta por uma azul sai vermelha (sem o XComposite, preta). Teste `a_covered_window_is_captured_with_its_own_content` (ignorado: pede o Xvfb).
+     - macOS, rodado na VM (15.8, sem GPU): sem a permissão de Gravação da Tela, o erro diz onde dar. Com ela, dada ao Terminal: o monitor (1024×768) com 14 quadros em 4 s e o instante crescente; a área 800×600 com o cursor à parte (a posição relativa à área); a janela do Terminal pelo número (585×371) com 31 quadros em 2 s, 1,4 ms do instante à entrega. O monitor inteiro sai a uns 4 quadros por segundo com ~230 ms de atraso na VM (a janela, pelo mesmo caminho, não): falta medir num Mac de verdade (testes-em-dispositivos).
+     *Esperado:* no Windows, o exemplo `cargo run -p aylis-media --example screen_capture -- 3 area=0,0,1280,720 separate` imprime os quadros e o cursor; `window=<hwnd>` de uma janela atrás de outra mostra o conteúdo dela; sem argumento, abre a tela de escolha do Windows.
+
+444. **O `force_foreground` no Wayland e as placas de vídeo** (20/12; pedido de um app; histórico 52).
+     - Um form com `force_foreground` que vem para a frente no Wayland usa o token do `xdg_activation` (o do atalho ou o da abertura), como o `BringToFront`; sem token, pede atenção.
+     - `ApplicationEvents.gpus()`: o nome, o fabricante, os ids, o driver e, no Linux, o nó DRM e o de render (`/sys/class/drm`); no Windows pelo DXGI. Testes `the_drm_cards_become_gpus_with_their_nodes` (Linux) e `the_gpus_of_this_machine_are_listed` (Windows).
+     *Esperado:* no Windows desta máquina, o `gpus()` lista a AMD Radeon RX 9070 XT com o fabricante `AMD`.
+
+445. **O aviso de sair da conta no Linux** (20/12; pedido de um app; histórico 52).
+     - No GNOME, no Cinnamon e no MATE, o app vira cliente do gerenciador de sessão (`org.gnome.SessionManager`): o `on_session_ending` pergunta antes (a recusa vai com a mensagem para a tela do sistema) e o `on_session_end` avisa o fim. Conferido na VM do Ubuntu 26.04 (GNOME 50) com dois apps: os dois receberam o `on_session_ending`; o que recusou segurou a saída (o bloqueio `Gravação em andamento` no gerenciador); fechado ele, a saída seguiu e o outro recebeu o `on_session_end`.
+     - A conexão com a tela que cai depois do `on_session_end` (o compositor fechando) é o fim normal: antes, o app saía com erro ("Broken pipe"), e a biblioteca do Wayland escrevia o erro no stderr (agora vai para o `log`, a opção `log` do `wayland-backend`). Conferido de novo no GNOME 50: o log só tem o `on_session_ending` e o `on_session_end`.
+     - Em qualquer área de trabalho, o `SIGTERM` do fim da sessão roda o `on_session_end` (uma vez só) e encerra o app (no máximo 5 s). Conferido no WSL: o `on_session_end` rodou e o app saiu em 65 ms.
+     *Esperado:* no Ubuntu, o exemplo `desktop_checks logout refuse` aberto: sair da conta mostra o app segurando com "Gravação em andamento"; sem `refuse`, sai e imprime `on_session_end`. Um `kill -TERM` imprime o `on_session_end` e fecha.
+
+446. **O relatório de travamento e a caixa de erro sem o app** (20/12; pedido de um app; histórico 52).
+     - O pânico que derruba o app grava o relatório (o registro `CrashReportEvent`) na pasta de estado (`crashes/<horário>.json`: a mensagem, onde, a pilha, a versão, o sistema e a thread; os 10 mais novos). No início seguinte, o `ApplicationEvents.on_crash_report` recebe cada um, e o entregue sai do disco. Nada vai para a rede. Testes `aylis-core/tests/crash.rs` e o `desktop` do `aylis-controls`.
+     - `aylis::fatal_message(título, texto)`: para o erro antes do `Application` (a configuração quebrada, a placa recusada), a janela do Aylis só com a caixa de erro, que espera o OK; sem janela possível, o stderr. Exemplo `fatal_message` (a caixa com o ícone de erro e o OK, conferida nesta máquina).
+     *Esperado:* um app que dá `panic!` num timer fora de handler fecha; aberto de novo, o `on_crash_report` traz a mensagem e a pilha. `cargo run -p aylis --example fatal_message` mostra a caixa.
+
+447. **A atualização do AppImage pelo `Updater`** (20/12; pedido de um app; histórico 52).
+     - Aberto de um AppImage (a variável `APPIMAGE`), o `Updater` atualiza: baixa o `.AppImage` inteiro ao lado, confere o SHA-256 do manifesto, dá a permissão de executar, troca e abre o novo. A publicação do AppImage com um `Updater` nos forms grava o `update.json` ao lado. Numa pasta sem gravação, o erro diz a pasta. Teste `tests/update_appimage.rs` (no WSL, como root e como usuário comum).
+     *Esperado:* um app publicado em AppImage com o `Updater`, com uma versão nova e o `update.json` num servidor HTTPS, se troca e reabre na versão nova.

@@ -254,6 +254,11 @@ pub(crate) fn install_services(ui: &mut Ui, renderer: &Painters, chosen: Rendere
     if services.notifications.is_none() {
         services.notifications = Some(Box::new(notify::WindowsNotifications::new(poster.clone())));
     }
+    // Linux: o `org.freedesktop.Notifications`.
+    #[cfg(all(target_os = "linux", not(target_os = "android")))]
+    if services.notifications.is_none() {
+        services.notifications = Some(Box::new(crate::notify_linux::LinuxNotifications::new(poster.clone())));
+    }
     // Notificações push: o WNS (Windows), o APNs (iOS e macOS), o UnifiedPush (Linux); o FCM
     // do Android vem com a AylisActivity, abaixo.
     #[cfg(windows)]

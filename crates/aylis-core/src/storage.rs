@@ -60,6 +60,21 @@ pub fn cache_dir(ui: &Ui) -> Option<std::path::PathBuf> {
     service(ui).cache_dir()
 }
 
+/// A pasta do estado do app ([`StorageService::state_dir`]).
+pub fn state_dir(ui: &Ui) -> Option<std::path::PathBuf> {
+    service(ui).state_dir()
+}
+
+/// A pasta dos arquivos grandes do app ([`StorageService::content_dir`]).
+pub fn content_dir(ui: &Ui) -> Option<std::path::PathBuf> {
+    service(ui).content_dir()
+}
+
+/// Uma pasta conhecida do usuário ([`StorageService::known_folder`]).
+pub fn known_folder(ui: &Ui, folder: crate::platform::KnownFolder) -> Option<std::path::PathBuf> {
+    service(ui).known_folder(folder)
+}
+
 /// O valor guardado em `key`, ou `None`.
 pub fn get(ui: &Ui, key: &str) -> Option<String> {
     service(ui).get(key)

@@ -831,9 +831,11 @@ version = "0.28.0"
 dependencies = [
  "aylis-core",
  "fs4",
+ "libc",
  "notify",
  "serde",
  "serde_json",
+ "windows",
 ]
 
 [[package]]
@@ -1036,10 +1038,12 @@ name = "aylis-media"
 version = "0.28.0"
 dependencies = [
  "aylis-controls",
+ "aylis-controls-system",
  "aylis-core",
  "aylis-d2d",
  "aylis-platform-winit",
  "aylis-skia",
+ "block2 0.5.1",
  "cpal",
  "image",
  "jni 0.21.1",
@@ -1051,6 +1055,7 @@ dependencies = [
  "objc2-foundation 0.2.2",
  "opus-rs",
  "png",
+ "pulseaudio",
  "serde",
  "serde_json",
  "symphonia",
@@ -1060,6 +1065,8 @@ dependencies = [
  "web-sys",
  "windows",
  "windows-core",
+ "x11-dl",
+ "zbus",
 ]
 
 [[package]]
@@ -1123,6 +1130,7 @@ dependencies = [
  "objc2-quartz-core 0.3.2",
  "objc2-ui-kit 0.3.2",
  "pcsc",
+ "png",
  "pollster",
  "raw-window-handle",
  "rfd",
@@ -1189,6 +1197,7 @@ dependencies = [
  "hayro",
  "js-sys",
  "krilla",
+ "libc",
  "lofty",
  "objc2 0.5.3",
  "objc2-foundation 0.2.2",
@@ -2040,6 +2049,7 @@ dependencies = [
  "block2 0.6.2",
  "coreaudio-rs",
  "dasp_sample",
+ "futures",
  "jni 0.22.4",
  "js-sys",
  "libc",
@@ -2055,6 +2065,8 @@ dependencies = [
  "objc2-core-audio-types",
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
+ "portable-atomic",
+ "pulseaudio",
  "web-sys",
  "windows",
  "windows-core",
@@ -2594,6 +2606,17 @@ name = "endi"
 version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "66b7e2430c6dff6a955451e2cfc438f09cea1965a9d6f87f7e3b90decc014099"
+
+[[package]]
+name = "enum-primitive-derive"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ba7795da175654fe16979af73f81f26a8ea27638d8d9823d317016888a63dc4c"
+dependencies = [
+ "num-traits",
+ "quote",
+ "syn 2.0.119",
+]
 
 [[package]]
 name = "enumflags2"
@@ -6120,6 +6143,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "pulseaudio"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9ba79a4c6904c987cc31fa50e9b750539404511c2dbd9ce95e5e58444177a21e"
+dependencies = [
+ "bitflags 2.13.2",
+ "byteorder",
+ "enum-primitive-derive",
+ "futures",
+ "log",
+ "mio",
+ "num-traits",
+ "thiserror 1.0.69",
+]
+
+[[package]]
 name = "pxfm"
 version = "0.1.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8592,6 +8631,7 @@ checksum = "38a91b4eaddff87b1cd1074985e3713da4af2c49742d1b356b2c01670a67a078"
 dependencies = [
  "cc",
  "downcast-rs",
+ "log",
  "rustix 1.1.5",
  "scoped-tls",
  "smallvec",

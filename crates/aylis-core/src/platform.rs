@@ -59,6 +59,49 @@ pub trait StorageService {
     fn cache_dir(&self) -> Option<std::path::PathBuf> {
         None
     }
+
+    /// A pasta do estado do app (já criada): o que não é configuração nem se refaz, mas não
+    /// precisa ir para o backup (logs, histórico, o buffer de uma gravação). No Linux, o
+    /// `XDG_STATE_HOME`; nas outras, a de dados.
+    fn state_dir(&self) -> Option<std::path::PathBuf> {
+        self.data_dir()
+    }
+
+    /// A pasta dos arquivos grandes do app (já criada): modelos, bibliotecas baixadas, a
+    /// biblioteca de mídia dele. No Linux, o `XDG_DATA_HOME` (a de dados é o `~/.config`); nas
+    /// outras, a de dados.
+    fn content_dir(&self) -> Option<std::path::PathBuf> {
+        self.data_dir()
+    }
+
+    /// Uma pasta conhecida do usuário (Vídeos, Imagens...), na língua e no lugar que ele
+    /// escolheu (no Linux, o `user-dirs.dirs`). `None`: não existe nesta plataforma.
+    fn known_folder(&self, _folder: KnownFolder) -> Option<std::path::PathBuf> {
+        None
+    }
+}
+
+/// As pastas conhecidas do usuário ([`StorageService::known_folder`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum KnownFolder {
+    #[default]
+    Home,
+    Desktop,
+    Documents,
+    Downloads,
+    Music,
+    Pictures,
+    Videos,
+}
+
+impl crate::PropEnum for KnownFolder {
+    const NAMES: &'static [&'static str] = &["home", "desktop", "documents", "downloads", "music", "pictures", "videos"];
+    fn from_index(index: usize) -> Option<Self> {
+        [Self::Home, Self::Desktop, Self::Documents, Self::Downloads, Self::Music, Self::Pictures, Self::Videos].get(index).copied()
+    }
+    fn index(self) -> usize {
+        self as usize
+    }
 }
 
 /// Área de transferência (como `IFMXClipboardService`). Os controles e os apps usam o
@@ -1159,6 +1202,11 @@ pub trait LinkService {
     fn move_to_trash(&mut self, paths: &[String]) -> Result<(), String> {
         let _ = paths;
         Err("a Lixeira não existe aqui".into())
+    }
+    /// Abre a pasta do arquivo no gerenciador de arquivos, com ele selecionado ("mostrar na
+    /// pasta").
+    fn reveal(&mut self, path: &str) -> Result<(), String> {
+        Err(format!("mostrar na pasta não existe aqui ({path})"))
     }
     /// Pede `action` a outro app (uma `Intent` do Android com `data`): `done` recebe o que ele
     /// devolveu, de qualquer thread.

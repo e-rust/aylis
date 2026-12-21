@@ -8,7 +8,9 @@
 //!   `Explorer\StartupApproved\Run`, com o primeiro byte ímpar), conta como desligado; ligar pelo
 //!   app religa ali também.
 //! - **Linux:** o `<app>.desktop` em `~/.config/autostart` (ou `$XDG_CONFIG_HOME/autostart`), o
-//!   autostart do freedesktop que o GNOME, o KDE, o Cinnamon e o Xfce leem.
+//!   autostart do freedesktop que o GNOME, o KDE, o Cinnamon e o Xfce leem. O pacote com
+//!   `publish.linux.autostart` instala o mesmo nome em `/etc/xdg/autostart` (todos os usuários):
+//!   ele conta como ligado, e desligar grava no do usuário o `Hidden=true`, que o sobrepõe.
 //! - **macOS:** o agente de login `~/Library/LaunchAgents/<app>.plist` (`RunAtLoad`), que o
 //!   `launchd` abre no próximo login (conferir num Mac: `docs/testes-em-dispositivos.md`).
 //! - **Celular e navegador:** não existe (o erro diz).
@@ -45,7 +47,7 @@ fn clean_id(id: &str) -> String {
 
 /// O identificador e o nome do app: os do projeto, ou o nome do exe.
 #[cfg_attr(any(web, mobile), allow(dead_code))]
-fn identity() -> (String, String) {
+pub(crate) fn identity() -> (String, String) {
     if let Some(identity) = IDENTITY.lock().ok().and_then(|i| i.clone()) {
         return identity;
     }
@@ -306,10 +308,39 @@ mod platform {
 
     pub(super) fn unregister(id: &str) -> Result<(), String> {
         let Some(path) = file(id) else { return Ok(()) };
+        // O do sistema (o pacote instalou para todos) só sai para este usuário pelo dele, com o
+        // `Hidden=true` (a especificação do autostart).
+        if system_entry(id).is_some() {
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+            }
+            return std::fs::write(&path, "[Desktop Entry]\nType=Application\nHidden=true\n").map_err(|e| e.to_string());
+        }
         match std::fs::remove_file(&path) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
             _ => Ok(()),
         }
+    }
+
+    /// O `.desktop` do autostart instalado pelo pacote para todos os usuários (nas pastas do
+    /// `XDG_CONFIG_DIRS`; sem ela, `/etc/xdg`), ligado.
+    #[cfg(not(target_os = "macos"))]
+    fn system_entry(id: &str) -> Option<PathBuf> {
+        let dirs = std::env::var("XDG_CONFIG_DIRS").ok().filter(|d| !d.trim().is_empty()).unwrap_or_else(|| "/etc/xdg".into());
+        dirs.split(':')
+            .filter(|d| d.starts_with('/'))
+            .map(|d| PathBuf::from(d).join("autostart").join(format!("{id}.desktop")))
+            .find(|p| std::fs::read_to_string(p).is_ok_and(|t| !hidden(&t)))
+    }
+
+    #[cfg(target_os = "macos")]
+    fn system_entry(_id: &str) -> Option<PathBuf> {
+        None
+    }
+
+    /// O `.desktop` desligado (`Hidden=true`, ou o `X-GNOME-Autostart-enabled=false` do GNOME).
+    fn hidden(text: &str) -> bool {
+        text.lines().map(str::trim).any(|l| l.eq_ignore_ascii_case("Hidden=true") || l.eq_ignore_ascii_case("X-GNOME-Autostart-enabled=false"))
     }
 
     /// A linha que diz o exe no arquivo: o começo do `Exec=` (Linux) ou o primeiro `<string>`
@@ -322,7 +353,10 @@ mod platform {
     }
 
     pub(super) fn registered(id: &str, exe: &str) -> bool {
-        let Some(text) = file(id).and_then(|p| std::fs::read_to_string(p).ok()) else { return false };
+        let Some(text) = file(id).and_then(|p| std::fs::read_to_string(p).ok()) else { return system_entry(id).is_some() };
+        if !cfg!(target_os = "macos") && hidden(&text) {
+            return false;
+        }
         let line = exe_line(id, exe);
         if line.is_empty() {
             return false;
@@ -355,6 +389,47 @@ mod tests {
         set_start_with_login(false).unwrap();
         assert!(!start_with_login(), "desligado");
         set_start_with_login(false).unwrap();
+    }
+
+    /// O pacote instalou o autostart para todos (pedido de um app de gravação): conta como
+    /// ligado, desligar grava o `Hidden=true` do usuário, e ligar de novo volta a valer.
+    #[cfg(all(target_os = "linux", not(mobile)))]
+    #[test]
+    fn the_system_autostart_counts_and_the_user_turns_it_off() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let root = std::env::temp_dir().join(format!("aylis-autostart-{}", std::process::id()));
+        let (system, user) = (root.join("xdg"), root.join("config"));
+        std::fs::create_dir_all(system.join("autostart")).unwrap();
+        let id = "dev.aylis.system-autostart";
+        std::fs::write(system.join("autostart").join(format!("{id}.desktop")), "[Desktop Entry]\nType=Application\nExec=/usr/bin/app\n").unwrap();
+        let (old_dirs, old_home) = (std::env::var_os("XDG_CONFIG_DIRS"), std::env::var_os("XDG_CONFIG_HOME"));
+        // SAFETY: os testes que leem estas variáveis seguram o `SERIAL`.
+        unsafe {
+            std::env::set_var("XDG_CONFIG_DIRS", &system);
+            std::env::set_var("XDG_CONFIG_HOME", &user);
+        }
+        set_app_identity(id, "Gravador");
+        let on = start_with_login();
+        set_start_with_login(false).unwrap();
+        let off = start_with_login();
+        let user_file = std::fs::read_to_string(user.join("autostart").join(format!("{id}.desktop"))).unwrap_or_default();
+        set_start_with_login(true).unwrap();
+        let again = start_with_login();
+        // SAFETY: como acima.
+        unsafe {
+            match old_dirs {
+                Some(v) => std::env::set_var("XDG_CONFIG_DIRS", v),
+                None => std::env::remove_var("XDG_CONFIG_DIRS"),
+            }
+            match old_home {
+                Some(v) => std::env::set_var("XDG_CONFIG_HOME", v),
+                None => std::env::remove_var("XDG_CONFIG_HOME"),
+            }
+        }
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(on, "o do sistema conta como ligado");
+        assert!(!off && user_file.contains("Hidden=true"), "desligado pelo usuário: {user_file}");
+        assert!(again, "ligado de novo");
     }
 
     /// Os argumentos vão inteiros: no Windows, o `CommandLineToArgvW` devolve cada um como foi

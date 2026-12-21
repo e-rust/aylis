@@ -17,12 +17,14 @@ Microfone com medidor de nível (a barra acende com o som). `active` liga; `Micr
 | `monitor` | Retorno | lista de `OutputSpec` | Manda a entrada para uma ou mais saídas (o formato do `output` dos players, com volume e atraso por saída); vazio: não manda. |
 | `channels` | Canais | inteiro | Os canais da gravação: 0 os da entrada, 1 mono, 2 estéreo. |
 | `format` | Formato | um de: `wav`, `m4a`, `opus` | O formato da gravação: `wav` (sem perda), `m4a` (AAC do sistema; no Windows) ou `opus` (o menor; a feature `opus` do aylis-media). |
+| `watch_others` | Vigiar outros programas | lógico | Avisa quando outro programa começa ou para de usar um microfone (`on_others_change`), com a lista em `others`: a gravação automática quando uma reunião abre o microfone. Não liga o microfone deste app. |
 
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
 | `on_error` | — | — |  |
+| `on_others_change` | — | — |  |
 
 ## Em código
 

@@ -87,6 +87,10 @@ Decidido em 18/12 para uma leva só dele. O WSL não serve para testar (a placa 
 Direct3D, sem `/dev/dri`); o teste é num Linux iniciado de pendrive nesta máquina, com a AMD no
 driver dela, e um exemplo que mede a CPU com e sem a volta do quadro pela memória.
 
+Entram na mesma leva (20/12, histórico 52): o quadro do player em DMA-BUF ou VA-API, a captura da
+tela em DMA-BUF e o cursor à parte no Wayland, os três por um cliente próprio do PipeWire (o
+`pipewiresrc` do GStreamer entrega em memória e não passa os metadados do cursor).
+
 ## API (as rotas como componentes)
 
 O desenho aprovado está na seção 45 do histórico. O que falta:

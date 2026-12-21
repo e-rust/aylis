@@ -204,7 +204,7 @@ fn the_screen_answers_about_the_system_and_the_other_programs() {
     let last = got.borrow().last().cloned().unwrap_or_default();
     assert!(last.contains("error") && !last.contains("allow_screen_capture"), "{last}");
     // O registro de uma janela: o monitor pelo centro dela.
-    let window = SystemWindow { id: 7, title: "Bloco \"de\" notas".into(), process: "notepad.exe".into(), process_id: 9, x: 120, y: 10, width: 40, height: 40, minimized: false };
+    let window = SystemWindow { id: 7, title: "Bloco \"de\" notas".into(), process: "notepad.exe".into(), process_id: 9, class: "Notepad".into(), x: 120, y: 10, width: 40, height: 40, minimized: false };
     let record: serde_json::Value = serde_json::from_str(&window.to_json(ui.system_window_monitor(&window))).unwrap();
     assert_eq!(record["monitor"], 1);
     assert_eq!(record["title"], "Bloco \"de\" notas");
@@ -361,7 +361,7 @@ fn application_events_session_devices_and_elevation_without_platform() {
     let app = ui.create("ApplicationEvents", Some(form)).unwrap();
     ui.show(form).unwrap();
     let props = ui.component(app).unwrap().props();
-    for event in ["on_devices_change", "on_session_ending", "on_session_end"] {
+    for event in ["on_devices_change", "on_session_ending", "on_session_end", "on_crash_report"] {
         assert!(props.iter().any(|p| p.name == event && p.kind == PropKind::Event), "{event}");
     }
     assert!(question::question_fields("on_session_ending").is_some(), "o on_session_ending pergunta");
@@ -388,6 +388,22 @@ fn application_events_session_devices_and_elevation_without_platform() {
     assert_eq!(ui.session_ending(), Err("Gravando o pedido 42".to_string()));
     ui.on(app, "on_session_ending", |ui, _, _| ui.refuse(""));
     assert!(ui.session_ending().is_err_and(|m| !m.trim().is_empty()), "recusa calada: a frase padrão");
+    // O relatório de travamento da última vez: sem handler fica no disco; com ele, chega ao
+    // `on_crash_report` e sai do disco.
+    let crashes = std::env::temp_dir().join(format!("aylis-desktop-crashes-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&crashes);
+    let report = aylis_core::crash::CrashReport { time: "2026-12-20T09:00:00".into(), message: "índice fora".into(), version: "1.0.0".into(), ..Default::default() };
+    aylis_core::crash::write_in(&crashes, &report).unwrap();
+    assert_eq!(ui.deliver_crash_reports(&crashes), 0, "sem handler, fica");
+    let got: Rc<RefCell<Vec<aylis_controls::CrashReportEvent>>> = Rc::default();
+    let g = got.clone();
+    ui.on(app, "on_crash_report", move |_, _, args| g.borrow_mut().extend(<aylis_controls::CrashReportEvent as aylis_core::EventValue>::from_args(args)));
+    assert_eq!(ui.deliver_crash_reports(&crashes), 1);
+    assert_eq!(got.borrow().len(), 1);
+    assert_eq!(got.borrow()[0].message, "índice fora");
+    assert_eq!(got.borrow()[0].version, "1.0.0");
+    assert!(aylis_core::crash::pending(&crashes).is_empty(), "entregue, sai do disco");
+    let _ = std::fs::remove_dir_all(&crashes);
     // A rajada de avisos de aparelho (ligar um fone USB) vira um evento só, depois do prazo.
     let devices: Rc<RefCell<usize>> = Rc::default();
     let d = devices.clone();

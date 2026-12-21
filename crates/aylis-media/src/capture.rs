@@ -3,7 +3,7 @@
 //! (para um medidor) e a gravação em WAV ficam na memória compartilhada.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::audio::Converter;
@@ -13,21 +13,31 @@ use crate::output::{OutputSpec, Sink, SinkQueue, Tap, Taps, drift_correction};
 /// `loopback:Alto-falantes`.
 pub const LOOPBACK_PREFIX: &str = "loopback:";
 
-/// O sistema grava o som das saídas: WASAPI no Windows e o agregado do CoreAudio no macOS
-/// 14.4+. No Linux, o monitor de cada saída do PipeWire/Pulse já aparece como microfone.
-pub const HAS_LOOPBACK: bool = cfg!(any(windows, target_os = "macos"));
+/// O sistema grava o som das saídas: WASAPI no Windows, o agregado do CoreAudio no macOS
+/// 14.4+ e, no Linux, o monitor de cada saída do PulseAudio ou do PipeWire.
+pub const HAS_LOOPBACK: bool = cfg!(any(windows, target_os = "macos", target_os = "linux"));
+
+/// O fim do nome do monitor de uma saída no PulseAudio e no PipeWire (`<saída>.monitor`).
+#[cfg(target_os = "linux")]
+const MONITOR_SUFFIX: &str = ".monitor";
 
 /// O loopback do Android: o som que os outros apps tocam (o `AudioPlaybackCapture`, com a
 /// autorização do usuário na tela do sistema).
 pub const ANDROID_LOOPBACK: &str = "loopback:Android";
 
 /// O som de tudo o que toca no sistema menos o do próprio app (numa chamada, o que os outros
-/// falam sem o eco do que o app toca): o loopback por processo do Windows 10 2004+. Nas outras
-/// plataformas ele não aparece na lista.
+/// falam sem o eco do que o app toca): o loopback por processo do Windows 10 2004+ e, no Linux,
+/// as saídas dos outros programas pelo PulseAudio ou PipeWire. Nas outras plataformas ele não
+/// aparece na lista.
 pub const EXCLUDE_SELF: &str = "loopback:exclude-self";
 
-/// O sistema grava o som de tudo menos o do próprio app ([`EXCLUDE_SELF`]).
-pub const HAS_EXCLUDE_SELF: bool = cfg!(windows);
+/// O sistema grava o som de tudo menos o do próprio app ([`EXCLUDE_SELF`]) e o de um programa só
+/// ([`PROCESS_PREFIX`]).
+pub const HAS_EXCLUDE_SELF: bool = cfg!(any(windows, all(target_os = "linux", not(target_os = "android"))));
+
+/// O som de um programa e dos processos filhos dele: `process:<pid>` no `device` (o pid vem da
+/// lista de processos ou do `others` do microfone). No Windows 10 2004+ e no Linux.
+pub const PROCESS_PREFIX: &str = "process:";
 
 /// O registro de uma entrada no acesso tipado (o `devices` do `Microphone`).
 pub const INPUT_DEVICE_RECORD: aylis_core::RecordInfo = aylis_core::RecordInfo {
@@ -73,6 +83,11 @@ pub fn input_devices() -> Vec<InputDevice> {
                 let name = d.description().ok()?.name().to_string();
                 let raw = d.id().ok();
                 let native = raw.as_ref().map(|i| i.id().to_string());
+                // O monitor de uma saída entra abaixo, como `loopback:<saída>`.
+                #[cfg(target_os = "linux")]
+                if native.as_deref().is_some_and(|n| n.ends_with(MONITOR_SUFFIX)) {
+                    return None;
+                }
                 Some(InputDevice {
                     is_default: native.is_some() && native == default_id,
                     is_communications: native.is_some() && native == communications_id,
@@ -152,6 +167,9 @@ struct Recording {
 struct Shared {
     /// O pico recente (0 a 1), em bits de `f32`.
     level: AtomicU32,
+    /// Quanto antes da chamada o bloco que chega foi capturado (ns; 0 quando o sistema não
+    /// diz): o instante de cada pacote nos pontos de escuta.
+    latency_ns: AtomicU64,
     quit: AtomicBool,
     recording: Mutex<Option<Recording>>,
     rate: AtomicU32,
@@ -172,6 +190,7 @@ impl AudioInput {
     pub fn open(device: &str) -> Result<Self, String> {
         let shared = Arc::new(Shared {
             level: AtomicU32::new(0),
+            latency_ns: AtomicU64::new(0),
             quit: AtomicBool::new(false),
             recording: Mutex::new(None),
             rate: AtomicU32::new(0),
@@ -303,16 +322,35 @@ fn input_thread(shared: Arc<Shared>, device: &str, ready: std::sync::mpsc::Sende
     if device == ANDROID_LOOPBACK {
         return android_loopback(&shared, &ready);
     }
-    // Tudo menos o app: o loopback por processo do Windows (sem o monitor: é o som do sistema).
+    // Um programa só (`process:<pid>`).
+    let process = device.strip_prefix(PROCESS_PREFIX).map(|p| p.trim().parse::<u32>());
+    if let Some(Err(_)) = process {
+        let _ = ready.send(Err(format!("{device}: {}", aylis_core::messages::t("não encontrado"))));
+        return;
+    }
+    let process = process.and_then(Result::ok);
+    // Tudo menos o app, ou um programa só: o loopback por processo do Windows (sem o monitor: é
+    // o som do sistema).
     #[cfg(windows)]
-    if device == EXCLUDE_SELF {
+    if device == EXCLUDE_SELF || process.is_some() {
+        let target = process.map_or(crate::win_audio::ProcessAudio::ExcludeSelf, crate::win_audio::ProcessAudio::Include);
         let (rate, channels) = (crate::win_audio::PROCESS_LOOPBACK_RATE, crate::win_audio::PROCESS_LOOPBACK_CHANNELS);
         shared.rate.store(rate, Ordering::Relaxed);
         shared.channels.store(u32::from(channels), Ordering::Relaxed);
         let mut take = sample_sink(shared.clone(), rate, channels);
-        return crate::win_audio::run_process_loopback(&shared.quit, &ready, &mut take);
+        return crate::win_audio::run_process_loopback(target, &shared.quit, &ready, &mut take);
     }
-    if device == EXCLUDE_SELF {
+    // No Linux, as saídas dos programas pelo servidor de som.
+    #[cfg(all(target_os = "linux", not(target_os = "android")))]
+    if device == EXCLUDE_SELF || process.is_some() {
+        let target = process.map_or(crate::app_audio::Target::ExcludeSelf, crate::app_audio::Target::Include);
+        let (rate, channels) = (crate::app_audio::RATE, crate::app_audio::CHANNELS);
+        shared.rate.store(rate, Ordering::Relaxed);
+        shared.channels.store(u32::from(channels), Ordering::Relaxed);
+        let mut take = sample_sink(shared.clone(), rate, channels);
+        return crate::app_audio::run(target, &shared.quit, &ready, &mut take);
+    }
+    if device == EXCLUDE_SELF || process.is_some() {
         let _ = ready.send(Err(format!("{EXCLUDE_SELF}: {}", aylis_core::messages::t("não existe nesta plataforma"))));
         return;
     }
@@ -321,11 +359,19 @@ fn input_thread(shared: Arc<Shared>, device: &str, ready: std::sync::mpsc::Sende
     let loopback = device.strip_prefix(LOOPBACK_PREFIX).filter(|_| HAS_LOOPBACK);
     // Pelo nome ou pelo id do sistema (o `id` da lista).
     let same = |d: &cpal::Device, wanted: &str| d.description().is_ok_and(|n| n.name() == wanted) || d.id().is_ok_and(|i| i.to_string() == wanted);
-    let found = match loopback {
+    // No Linux, o loopback é o monitor da saída: uma entrada como as outras.
+    #[cfg(target_os = "linux")]
+    let (found, loopback) = match loopback {
+        Some(output) => (monitor_of(&host, output), None),
+        None => (None, loopback),
+    };
+    #[cfg(not(target_os = "linux"))]
+    let found = None;
+    let found = found.or_else(|| match loopback {
         Some(output) => crate::output::find_output(output),
         None if device.is_empty() => host.default_input_device(),
         None => host.input_devices().ok().and_then(|mut ds| ds.find(|d| same(d, device))),
-    };
+    });
     let Some(device) = found else {
         // Sem nome, não há microfone; com nome, aquele não existe (há outros na máquina).
         let error = if device.is_empty() { aylis_core::messages::t("nenhum microfone") } else { format!("{device}: {}", aylis_core::messages::t("não encontrado")) };
@@ -342,18 +388,48 @@ fn input_thread(shared: Arc<Shared>, device: &str, ready: std::sync::mpsc::Sende
     };
     shared.rate.store(config.sample_rate(), Ordering::Relaxed);
     shared.channels.store(config.channels() as u32, Ordering::Relaxed);
-    let stream_config: cpal::StreamConfig = config.clone().into();
+    #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
+    let mut stream_config: cpal::StreamConfig = config.clone().into();
     let (rate, channels) = (config.sample_rate(), config.channels());
+    // O PulseAudio sem tamanho pedido entrega a cada ~2 s (o medidor e quem grava junto com a
+    // tela ficavam 2 s atrás): 20 ms, como as outras plataformas.
+    #[cfg(target_os = "linux")]
+    if cpal::default_host().id() == cpal::HostId::PulseAudio {
+        stream_config.buffer_size = cpal::BufferSize::Fixed(rate / 50);
+    }
     let mut take = sample_sink(shared.clone(), rate, channels);
     let error = |e| aylis_core::stderr_line!("aylis-media: erro no microfone: {e}");
+    // A distância entre a captura e a chamada, que o sistema diz: o instante de cada pacote.
+    let latency = |s: &Arc<Shared>, info: &cpal::InputCallbackInfo| {
+        let t = info.timestamp();
+        s.latency_ns.store(t.callback.duration_since(t.capture).as_nanos() as u64, Ordering::Relaxed);
+    };
+    let (s16, su16, sf32) = (shared.clone(), shared.clone(), shared.clone());
     let stream = match config.sample_format() {
-        cpal::SampleFormat::F32 => device.build_input_stream(stream_config, move |d: &[f32], _| take(&mut d.iter().copied()), error, None),
-        cpal::SampleFormat::I16 => {
-            device.build_input_stream(stream_config, move |d: &[i16], _| take(&mut d.iter().map(|&s| s as f32 / i16::MAX as f32)), error, None)
-        }
+        cpal::SampleFormat::F32 => device.build_input_stream(
+            stream_config,
+            move |d: &[f32], info: &cpal::InputCallbackInfo| {
+                latency(&sf32, info);
+                take(&mut d.iter().copied())
+            },
+            error,
+            None,
+        ),
+        cpal::SampleFormat::I16 => device.build_input_stream(
+            stream_config,
+            move |d: &[i16], info: &cpal::InputCallbackInfo| {
+                latency(&s16, info);
+                take(&mut d.iter().map(|&s| s as f32 / i16::MAX as f32))
+            },
+            error,
+            None,
+        ),
         cpal::SampleFormat::U16 => device.build_input_stream(
             stream_config,
-            move |d: &[u16], _| take(&mut d.iter().map(|&s| s as f32 / u16::MAX as f32 * 2.0 - 1.0)),
+            move |d: &[u16], info: &cpal::InputCallbackInfo| {
+                latency(&su16, info);
+                take(&mut d.iter().map(|&s| s as f32 / u16::MAX as f32 * 2.0 - 1.0))
+            },
             error,
             None,
         ),
@@ -404,6 +480,16 @@ fn input_thread(shared: Arc<Shared>, device: &str, ready: std::sync::mpsc::Sende
     }
 }
 
+/// O monitor da saída `output` (o nome ou o id dela): `<saída>.monitor` no PulseAudio e no
+/// PipeWire.
+#[cfg(target_os = "linux")]
+fn monitor_of(host: &cpal::Host, output: &str) -> Option<cpal::Device> {
+    use cpal::traits::{DeviceTrait, HostTrait};
+    let sink = crate::output::find_output(output)?;
+    let monitor = format!("{}{MONITOR_SUFFIX}", sink.id().ok()?.id());
+    host.input_devices().ok()?.find(|d| d.id().is_ok_and(|i| i.id() == monitor))
+}
+
 /// Manda o bloco que entrou para as saídas do monitor. A fila de cada uma fica perto de
 /// 40 ms (mais o atraso dela): o relógio da entrada e o da saída andam diferente, e a taxa
 /// corrige devagar; passando muito, joga fora o excesso.
@@ -445,6 +531,8 @@ mod tests {
 fn sample_sink(shared: Arc<Shared>, rate: u32, channels: u16) -> impl FnMut(&mut dyn Iterator<Item = f32>) {
     let mut block = Vec::new();
     move |samples: &mut dyn Iterator<Item = f32>| {
+        // O instante da captura: agora, menos o que o sistema diz que levou para chegar.
+        let start_ns = crate::monotonic_ns().saturating_sub(shared.latency_ns.load(Ordering::Relaxed));
         let mut peak = 0f32;
         block.clear();
         block.extend(samples);
@@ -458,7 +546,7 @@ fn sample_sink(shared: Arc<Shared>, rate: u32, channels: u16) -> impl FnMut(&mut
         }
         feed_monitors(&shared, &block);
         if !shared.taps.is_empty() {
-            shared.taps.feed(&block, rate, channels);
+            shared.taps.feed_timed(&block, rate, channels, start_ns);
         }
         // Sobe na hora, desce devagar (como um VU).
         let old = f32::from_bits(shared.level.load(Ordering::Relaxed));

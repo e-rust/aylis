@@ -1,8 +1,10 @@
 //! Forms transparentes: um redondo (`window_shape = ellipse`), arrastado pelo fundo; uma estrela
 //! (`window_shape = path`, o contorno em `shape_path`) translúcida e com o desfoque; e um com um
 //! raio por canto (`rounded`, `shape_radii`), semitransparente (`fill` com alfa) e com o vidro
-//! fosco por trás (`WindowSettings.blur`). A borda é suave (antialiasing) e os cliques fora da
-//! forma vão para o que está atrás.
+//! fosco por trás (`WindowSettings.blur`). E uma moldura com um furo no meio (o contorno de dentro
+//! do `shape_path` é um buraco), como a de quem grava uma área da tela. A borda é suave
+//! (antialiasing) e os cliques fora da forma e no furo vão para o que está atrás (no Linux também:
+//! a região de entrada do X11 e do Wayland).
 //!
 //! ```text
 //! set AYLIS_RENDERER=d2d
@@ -106,5 +108,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ui.set_prop(grip, button, false)?;
     }
     ui.show(star)?;
+
+    // A moldura: o retângulo de fora menos o de dentro (a regra par-ímpar do `shape_path`).
+    let frame = ui.create("Form", None)?;
+    ui.set_prop(frame, "name", "frmFrame")?;
+    ui.set_prop(frame, "caption", "Aylis — moldura")?;
+    ui.set_prop(frame, "width", 300.0)?;
+    ui.set_prop(frame, "height", 200.0)?;
+    ui.set_prop(frame, "window_shape", "path")?;
+    ui.set_prop(frame, "shape_path", "M 0 0 H 300 V 200 H 0 Z M 12 12 V 188 H 288 V 12 Z")?;
+    ui.set_prop(frame, "fill", Color::rgba(230, 40, 40, 255))?;
+    ui.set_prop(frame, "topmost", true)?;
+    ui.set_prop(frame, "position", "designed")?;
+    ui.set_prop(frame, "left", 600.0)?;
+    ui.set_prop(frame, "top", 380.0)?;
+    ui.show(frame)?;
     aylis_platform_winit::run(ui, glass)
 }

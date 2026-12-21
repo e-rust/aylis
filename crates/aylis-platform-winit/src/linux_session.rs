@@ -16,7 +16,11 @@
 //!   sistema, a sessão gráfica deste processo (`GetSessionByPID`, ou a da tela do usuário),
 //!   bloqueada pelo `LockedHint` e
 //!   conectada pelo `Active`, seguida pelo `PropertiesChanged` ([`watch_session`]);
-//! - **o desligamento** (o `on_session_end`): o `PrepareForShutdown` do logind.
+//! - **o desligamento** (o `on_session_end`): o `PrepareForShutdown` do logind;
+//! - **sair da conta** (o `on_session_ending` e o `on_session_end`): o app como cliente do
+//!   gerenciador de sessão do GNOME (`org.gnome.SessionManager`, que o GNOME, o Cinnamon e o MATE
+//!   têm), que pergunta antes e avisa no fim ([`watch_logout`]); e, em qualquer área de trabalho,
+//!   o `SIGTERM` que o systemd manda aos programas da sessão que acaba ([`watch_terminate`]).
 
 use std::collections::HashMap;
 use std::sync::mpsc::{Sender, channel};
@@ -342,15 +346,155 @@ pub(crate) fn watch_shutdown(poster: aylis_core::Poster) {
                 }
                 continue;
             }
-            let (done, wait) = channel::<()>();
-            poster.post(move |ui| {
-                ui.session_end();
-                let _ = done.send(());
-            });
-            let _ = wait.recv_timeout(SHUTDOWN_WAIT);
+            run_session_end(&poster);
             drop(delay.take());
         }
     });
+}
+
+// ---------------------------------------------------------------------------
+// Sair da conta.
+
+/// O `on_session_end` já rodou nesta sessão (pelo gerenciador de sessão): o `SIGTERM` que vem
+/// depois só encerra.
+static SESSION_ENDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+const GNOME_SESSION: &str = "org.gnome.SessionManager";
+const GNOME_SESSION_PATH: &str = "/org/gnome/SessionManager";
+const GNOME_CLIENT: &str = "org.gnome.SessionManager.ClientPrivate";
+
+/// O fim da sessão já foi avisado ao app: a conexão com a tela que cai depois disso (o
+/// compositor fechando) é o fim esperado, não um erro.
+pub(crate) fn session_ended() -> bool {
+    SESSION_ENDED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Roda o `on_session_end` na thread da tela e espera (no máximo o [`SHUTDOWN_WAIT`]), uma vez.
+fn run_session_end(poster: &aylis_core::Poster) {
+    if SESSION_ENDED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    let (done, wait) = channel::<()>();
+    poster.post(move |ui| {
+        ui.session_end();
+        let _ = done.send(());
+    });
+    let _ = wait.recv_timeout(SHUTDOWN_WAIT);
+}
+
+/// Sair da conta pelo gerenciador de sessão do GNOME: o app se registra como cliente
+/// (`RegisterClient`, com o id do app e o `DESKTOP_AUTOSTART_ID` de quem o abriu no login) e
+/// responde aos avisos do cliente: o `QueryEndSession` pergunta (o `on_session_ending`; a recusa
+/// volta com a mensagem, que o GNOME mostra na tela dos apps que seguram a saída) e o
+/// `EndSession` avisa o fim (o `on_session_end`). Numa thread própria, parada esperando os
+/// sinais. Sem o gerenciador (o KDE, o Xfce, um contêiner), nada: lá vale o [`watch_terminate`].
+pub(crate) fn watch_logout(poster: aylis_core::Poster) {
+    static STARTED: OnceLock<()> = OnceLock::new();
+    if STARTED.set(()).is_err() {
+        return;
+    }
+    let _ = std::thread::Builder::new().name("aylis-logout".into()).spawn(move || {
+        let Ok(session) = Connection::session() else { return };
+        let (app_id, _) = crate::login::identity();
+        let startup = std::env::var("DESKTOP_AUTOSTART_ID").unwrap_or_default();
+        let Ok(reply) = session.call_method(Some(GNOME_SESSION), GNOME_SESSION_PATH, Some(GNOME_SESSION), "RegisterClient", &(app_id.as_str(), startup.as_str())) else { return };
+        let Ok(client) = reply.body().deserialize::<OwnedObjectPath>() else { return };
+        let Ok(proxy) = zbus::blocking::Proxy::new(&session, GNOME_SESSION, client.as_str(), GNOME_CLIENT) else { return };
+        let Ok(signals) = proxy.receive_all_signals() else { return };
+        for message in signals {
+            let member = message.header().member().map(|m| m.to_string()).unwrap_or_default();
+            match logout_answer(&member) {
+                LogoutStep::Ask => {
+                    let (done, wait) = channel::<Result<(), String>>();
+                    poster.post(move |ui| {
+                        let _ = done.send(ui.session_ending());
+                    });
+                    let answer = wait.recv_timeout(SHUTDOWN_WAIT).unwrap_or(Ok(()));
+                    let (ok, reason) = match answer {
+                        Ok(()) => (true, String::new()),
+                        Err(reason) => (false, reason),
+                    };
+                    let _ = proxy.call_method("EndSessionResponse", &(ok, reason.as_str()));
+                }
+                LogoutStep::End => {
+                    run_session_end(&poster);
+                    let _ = proxy.call_method("EndSessionResponse", &(true, ""));
+                }
+                LogoutStep::Cancelled => SESSION_ENDED.store(false, std::sync::atomic::Ordering::SeqCst),
+                LogoutStep::Ignore => {}
+            }
+        }
+    });
+}
+
+/// O que fazer com cada sinal do cliente do gerenciador de sessão.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LogoutStep {
+    Ask,
+    End,
+    Cancelled,
+    Ignore,
+}
+
+pub(crate) fn logout_answer(member: &str) -> LogoutStep {
+    match member {
+        "QueryEndSession" => LogoutStep::Ask,
+        "EndSession" => LogoutStep::End,
+        "CancelEndSession" => LogoutStep::Cancelled,
+        // O `Stop` vem depois do fim: o compositor fecha e o app sai com ele.
+        _ => LogoutStep::Ignore,
+    }
+}
+
+/// O fim de escrita do canal do `SIGTERM` (o tratador só escreve um byte: é o que se pode
+/// fazer dentro de um sinal).
+static TERM_PIPE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+
+extern "C" fn on_terminate(_: libc::c_int) {
+    let fd = TERM_PIPE.load(std::sync::atomic::Ordering::Relaxed);
+    if fd >= 0 {
+        // SAFETY: o `write` é seguro dentro de um sinal; o byte é de uma variável local.
+        unsafe { libc::write(fd, [1u8].as_ptr().cast(), 1) };
+    }
+}
+
+/// O `SIGTERM`: o systemd manda aos programas da sessão que acaba (sair da conta em qualquer
+/// área de trabalho, desligar), e o `kill` também. O app roda o `on_session_end` (se o
+/// gerenciador de sessão ainda não rodou), espera até o [`SHUTDOWN_WAIT`] e encerra, como o
+/// Windows faz depois do `WM_ENDSESSION`. Sem o tratador, o processo morreria na hora, sem
+/// gravar nada.
+pub(crate) fn watch_terminate(poster: aylis_core::Poster) {
+    static STARTED: OnceLock<()> = OnceLock::new();
+    if STARTED.set(()).is_err() {
+        return;
+    }
+    let mut fds = [0 as libc::c_int; 2];
+    // SAFETY: o par de descritores vai para o vetor local; com `O_CLOEXEC`, não passa para os
+    // programas que o app abrir.
+    if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
+        return;
+    }
+    let read_fd = fds[0];
+    TERM_PIPE.store(fds[1], std::sync::atomic::Ordering::Relaxed);
+    let spawned = std::thread::Builder::new().name("aylis-terminate".into()).spawn(move || {
+        let mut byte = 0u8;
+        // SAFETY: o descritor de leitura é desta thread; o byte é local.
+        while unsafe { libc::read(read_fd, (&mut byte as *mut u8).cast(), 1) } != 1 {}
+        run_session_end(&poster);
+        std::process::exit(0);
+    });
+    if spawned.is_err() {
+        return;
+    }
+    // SAFETY: o tratador só escreve no canal (seguro num sinal); a estrutura é zerada e
+    // preenchida aqui.
+    unsafe {
+        let mut action: libc::sigaction = std::mem::zeroed();
+        action.sa_sigaction = on_terminate as *const () as usize;
+        action.sa_flags = libc::SA_RESTART;
+        libc::sigemptyset(&mut action.sa_mask);
+        libc::sigaction(libc::SIGTERM, &action, std::ptr::null_mut());
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -451,6 +595,15 @@ fn shutdown_delay(system: &Connection) -> Option<OwnedFd> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Os avisos do cliente do gerenciador de sessão do GNOME: a pergunta, o fim e o cancelamento.
+    #[test]
+    fn the_session_manager_signals_map_to_the_events() {
+        assert_eq!(logout_answer("QueryEndSession"), LogoutStep::Ask);
+        assert_eq!(logout_answer("EndSession"), LogoutStep::End);
+        assert_eq!(logout_answer("CancelEndSession"), LogoutStep::Cancelled);
+        assert_eq!(logout_answer("Stop"), LogoutStep::Ignore);
+    }
 
     /// O bloqueio da sessão na tela chega pelo logind: `loginctl lock-session` faz o bloqueador
     /// pôr o `LockedHint`, e o `PropertiesChanged` avisa. Precisa de uma sessão gráfica aberta

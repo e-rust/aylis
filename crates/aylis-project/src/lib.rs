@@ -1147,6 +1147,26 @@ pub struct LinuxOptions {
     /// (`~/.local/share/applications`), apontando para a pasta publicada.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub menu_shortcut: bool,
+    /// Abre as janelas pelo X11 (o XWayland numa sessão Wayland): para o app que precisa de
+    /// posição, de "sempre por cima" e da leitura do mouse e das outras janelas, que o Wayland
+    /// não dá. A variável `AYLIS_FORCE_X11=1` também força (para testar).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub force_x11: bool,
+    /// Arquivos que vão ao lado do executável (as `.so` de terceiros, como as do FFmpeg),
+    /// relativos ao projeto; `pasta/*.so*` pega os de uma pasta. Vão na pasta publicada e em
+    /// todos os pacotes, e o executável passa a procurar as bibliotecas na própria pasta (o
+    /// `rpath` `$ORIGIN`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+    /// `.deb` e `.rpm`: o app inicia com o login de todos os usuários (o `.desktop` em
+    /// `/etc/xdg/autostart`). Cada usuário desliga pelo app (o `set_start_with_login(false)`
+    /// grava a recusa dele) ou pelas configurações do sistema. O AppImage e o Flatpak não
+    /// instalam nada: lá, só o `set_start_with_login` do app.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub autostart: bool,
+    /// Os argumentos do executável quando ele inicia com o login (`--autostart`).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub autostart_args: String,
 }
 
 /// O formato do pacote do Linux ([`LinuxOptions::installer`]).

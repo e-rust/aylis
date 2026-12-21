@@ -86,6 +86,9 @@
   "aylis-controls-system/folder_watcher": {
     "exclusive": "espera os avisos de pasta do sistema com prazo"
   },
+  "aylis-controls-system/processes": {
+    "always": "os processos de verdade da máquina (abre e fecha um)"
+  },
   "aylis-controls/analytics_performance": "pure",
   "aylis-controls/anchors": "pure",
   "aylis-controls/animated_text": "pure",
@@ -262,6 +265,7 @@
   "aylis-core/busy": "pure",
   "aylis-core/color_names": "pure",
   "aylis-core/contrast": "pure",
+  "aylis-core/crash": "pure",
   "aylis-core/damage": "pure",
   "aylis-core/date_features": "pure",
   "aylis-core/desktop": "pure",
@@ -621,6 +625,10 @@
     "exclusive": "câmera e microfone"
   },
   "aylis-media/repaint": "pure",
+  "aylis-media/screen_capture": {
+    "always": "a tela de verdade (Windows.Graphics.Capture)",
+    "exclusive": "captura a tela"
+  },
   "aylis-media/session": "pure",
   "aylis-media/system": {
     "always": "decodificador de vídeo do sistema (Media Foundation/GStreamer); lê crates/aylis-media/tests/data/sample.mp4",
@@ -735,6 +743,7 @@
   "aylis-providers/ocr": {
     "always": "o OCR do sistema e as línguas instaladas"
   },
+  "aylis-providers/ocr_linux": "pure",
   "aylis-providers/ocr_macos": "pure",
   "aylis-providers/office": [
     "crates/aylis-docview/tests/data"
@@ -744,6 +753,7 @@
   "aylis-providers/providers": "pure",
   "aylis-providers/spell": "pure",
   "aylis-providers/update": "pure",
+  "aylis-providers/update_appimage": "pure",
   "aylis-providers/websocket": "pure",
   "aylis-providers/wmi": "pure",
   "aylis-remote/api_calls": "pure",

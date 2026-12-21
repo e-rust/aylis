@@ -1080,3 +1080,12 @@ case_insensitive_paths	Caminho sem diferenciar maiúsculas	Case-insensitive path
 case_insensitive_params	Parâmetros sem diferenciar maiúsculas	Case-insensitive parameters	Parámetros sin distinguir mayúsculas	Paramètres insensibles à la casse	Parameter ohne Groß-/Kleinschreibung	Параметры без учёта регистра	参数不区分大小写	パラメーターの大文字小文字を区別しない	معاملات لا تميز حالة الأحرف	কেস-অসংবেদনশীল প্যারামিটার	केस-असंवेदनशील पैरामीटर	Parameter tanpa membedakan huruf besar
 decode_slashes	%2F como barra	%2F as a slash	%2F como barra	%2F comme barre oblique	%2F als Schrägstrich	%2F как косая черта	将 %2F 视为斜杠	%2F をスラッシュとして扱う	‏%2F كشرطة مائلة	%2F স্ল্যাশ হিসেবে	%2F को स्लैश मानें	%2F sebagai garis miring
 image_quality	Qualidade das imagens	Image quality	Calidad de imagen	Qualité des images	Bildqualität	Качество изображений	图像质量	画像品質	جودة الصور	ছবির মান	छवि गुणवत्ता	Kualitas gambar
+area_x	Área: X	Area: X	Área: X	Zone : X	Bereich: X	Область: X	区域：X	領域: X	المنطقة: X	এলাকা: X	क्षेत्र: X	Area: X
+area_y	Área: Y	Area: Y	Área: Y	Zone : Y	Bereich: Y	Область: Y	区域：Y	領域: Y	المنطقة: Y	এলাকা: Y	क्षेत्र: Y	Area: Y
+area_width	Área: largura	Area width	Área: ancho	Zone : largeur	Bereichsbreite	Ширина области	区域宽度	領域の幅	عرض المنطقة	এলাকার প্রস্থ	क्षेत्र की चौड़ाई	Lebar area
+area_height	Área: altura	Area height	Área: alto	Zone : hauteur	Bereichshöhe	Высота области	区域高度	領域の高さ	ارتفاع المنطقة	এলাকার উচ্চতা	क्षेत्र की ऊँचाई	Tinggi area
+window	Janela	Window	Ventana	Fenêtre	Fenster	Окно	窗口	ウィンドウ	النافذة	উইন্ডো	विंडो	Jendela
+fps	Quadros por segundo	Frames per second	Fotogramas por segundo	Images par seconde	Bilder pro Sekunde	Кадров в секунду	每秒帧数	毎秒フレーム数	الإطارات في الثانية	প্রতি সেকেন্ডে ফ্রেম	प्रति सेकंड फ़्रेम	Bingkai per detik
+restore_token	Autorização guardada	Saved authorization	Autorización guardada	Autorisation enregistrée	Gespeicherte Freigabe	Сохранённое разрешение	已保存的授权	保存した許可	الإذن المحفوظ	সংরক্ষিত অনুমতি	सहेजी गई अनुमति	Izin tersimpan
+watch_others	Vigiar outros programas	Watch other programs	Vigilar otros programas	Surveiller les autres programmes	Andere Programme überwachen	Следить за другими программами	监视其他程序	他のプログラムを監視	مراقبة البرامج الأخرى	অন্য প্রোগ্রাম নজরে রাখুন	अन्य प्रोग्राम पर नज़र रखें	Pantau program lain
+others	Outros programas	Other programs	Otros programas	Autres programmes	Andere Programme	Другие программы	其他程序	他のプログラム	البرامج الأخرى	অন্যান্য প্রোগ্রাম	अन्य प्रोग्राम	Program lain

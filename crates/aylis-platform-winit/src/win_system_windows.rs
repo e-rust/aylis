@@ -262,6 +262,7 @@ pub(crate) fn system_windows() -> Vec<SystemWindow> {
                 title,
                 process: process_name(pid),
                 process_id: pid,
+                class: class_name(hwnd),
                 x: r.left,
                 y: r.top,
                 width: (r.right - r.left).max(0) as u32,

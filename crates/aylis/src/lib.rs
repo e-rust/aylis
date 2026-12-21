@@ -146,8 +146,8 @@ pub use aylis_icons::IconRef;
 pub mod prelude {
     #[cfg(not(feature = "ui"))]
     pub use aylis_controls_system::{
-        ApplicationEvents, BusyAction, BusyWatcher, DataModule, EventInterceptor, ExceptionEvent, FolderChange, FolderChangeEvent, FolderChangeKind, FolderWatcher, FrameTimer, InterceptScope, NotificationEvent,
-        NotificationInputValue, ServiceEvents, Timer, register,
+        ApplicationEvents, BusyAction, BusyWatcher, CrashReportEvent, DataModule, EventInterceptor, ExceptionEvent, FolderChange, FolderChangeEvent, FolderChangeKind, FolderWatcher, FrameTimer, InterceptScope, NotificationEvent,
+        NotificationInputValue, ProcessWatcher, ServiceEvents, Timer, register,
     };
     // Os controles por uma lista explícita, e não `aylis_controls::*`: as structs que têm o
     // nome de um registro do acesso tipado (`TreeNode`, `MapMarker`, `PushButton`...) ficam de
@@ -159,10 +159,10 @@ pub mod prelude {
         AnimatedText, AppBar, AppBarSize, AnimatedImage, ApplicationEvents, AppLink, apply_mask, Avatar, AvatarInitials,
         AvatarGroup, BackgroundService, Badge, BadgeAnchor, Banner, Battery, bi, Biometrics, Bitmap,
         BLOCK_PART, block_end, BlockEditor, Bluetooth, BLUETOOTH_DEVICE, BLUETOOTH_VALUE, BluetoothValue, Bookmark, BorderStyle,
-        BottomNavigation, BottomSheet, Breadcrumb, BusyAction, BusyWatcher, Button, ButtonGroup, Calendar, FolderChange, FolderChangeEvent, FolderChangeKind, FolderWatcher,
+        BottomNavigation, BottomSheet, Breadcrumb, BusyAction, BusyWatcher, Button, ButtonGroup, Calendar, FolderChange, FolderChangeEvent, FolderChangeKind, FolderWatcher, ProcessWatcher,
         CalendarEventClick, CalendarView, CALL_RECORD, Card, CaretStyle, Carousel, Chart, CHART_SERIES,
         ChartKind, ChartSync, ChatBubble, ChatMessage, ChatView, check_rules, CheckBox, Chip, ChipGroup,
-        Clipboard, CloseAction, CodeEditor, ColorEdit, COLOR_PICK, ColorPick, ColorPicker, ComboArrow, ComboBox, ComboSearch, CommandPalette,
+        Clipboard, CloseAction, CodeEditor, ColorEdit, COLOR_PICK, ColorPick, ColorPicker, ComboArrow, ComboBox, ComboSearch, CommandPalette, CrashReportEvent,
         Compass, confirm, confirm_with, confirm_with_icon, Conveyor, CropBox, CropSelection, CursorConfine, DataModule, DateEdit, DateTimeEdit,
         Day, days_in_month, Diagnostic, DialogKind, DirectionPad, Divider, DlgKind, docking, DragImage,
         DrawMode, EasingEditor, Edit, ElectricalSymbol, EmergencyStop, emoji_groups, emoji_list, EmojiGroups, EmojiInfo,
@@ -216,7 +216,7 @@ pub mod prelude {
     #[cfg(feature = "dbcontrols")]
     pub use aylis_dbcontrols::{BandKind, Column, ColumnKind, ColumnLayout, DBChart, DBImage, DataGrid, DataNavigator, DataRepeater, GridColumn, HorizontalWheel, NavButton};
     #[cfg(feature = "media")]
-    pub use aylis_media::{AudioSpectrum, RecordFormat, CameraQuality, MediaInfo, MediaPlayer, MediaTagsInfo, MediaSession, Playlist, RepeatMode, ScopeKind, SpectrumStyle, VideoDecode, VideoPlayer, VideoScope};
+    pub use aylis_media::{AudioSpectrum, RecordFormat, CameraQuality, CaptureCursor, ScreenCapture, ScreenSource, MediaInfo, MediaPlayer, MediaTagsInfo, MediaSession, Playlist, RepeatMode, ScopeKind, SpectrumStyle, VideoDecode, VideoPlayer, VideoScope};
     #[cfg(feature = "vector")]
     pub use aylis_vector::{Lottie, Svg};
     #[cfg(feature = "markdown")]
@@ -240,7 +240,7 @@ pub mod prelude {
     #[cfg(feature = "http")]
     pub use aylis_providers::net::{HttpClient, HttpProgress, HttpProxy, HttpResult};
     #[cfg(feature = "providers")]
-    pub use aylis_providers::{RecognitionError, RecognizedLine, RecognizedText, RecognizedWord, TextRecognizer, WindowsOcr};
+    pub use aylis_providers::{RecognitionError, RecognizedLine, RecognizedText, RecognizedWord, TesseractOcr, TextRecognizer, WindowsOcr};
     #[cfg(feature = "http")]
     pub use aylis_providers::net::events::{EventStreamClient, EventStreamClose, ServerEvent};
     #[cfg(feature = "http")]
@@ -360,6 +360,7 @@ pub mod classes {
         #[cfg(feature = "ui")] WindowSettings: aylis_controls::WindowSettings => "System",
         BusyWatcher: aylis_controls_system::BusyWatcher => "System",
         FolderWatcher: aylis_controls_system::FolderWatcher => "System",
+        ProcessWatcher: aylis_controls_system::ProcessWatcher => "System",
         #[cfg(feature = "ui")] OpenDialog: aylis_controls::OpenDialog => "System",
         #[cfg(feature = "ui")] SaveDialog: aylis_controls::SaveDialog => "System",
         #[cfg(feature = "ui")] Clipboard: aylis_controls::Clipboard => "System",
@@ -506,6 +507,7 @@ pub mod classes {
         #[cfg(feature = "providers")] WmiQuery: aylis_providers::WmiQuery => "System",
         #[cfg(feature = "providers")] TextRecognizer: aylis_providers::TextRecognizer => "System",
         #[cfg(feature = "providers")] WindowsOcr: aylis_providers::WindowsOcr => "Providers",
+        #[cfg(feature = "providers")] TesseractOcr: aylis_providers::TesseractOcr => "Providers",
         #[cfg(feature = "providers")] OfficeConverter: aylis_providers::OfficeConverter => "Providers",
         #[cfg(feature = "providers")] SystemSpellChecker: aylis_providers::SystemSpellChecker => "Providers",
         #[cfg(feature = "providers")] WordListSpellChecker: aylis_providers::WordListSpellChecker => "Providers",
@@ -514,6 +516,7 @@ pub mod classes {
         #[cfg(feature = "media")] MediaPlayer: aylis_media::MediaPlayer => "Media",
         #[cfg(feature = "media")] VideoPlayer: aylis_media::VideoPlayer => "Media",
         #[cfg(feature = "media")] Microphone: aylis_media::Microphone => "Media",
+        #[cfg(feature = "media")] ScreenCapture: aylis_media::ScreenCapture => "Media",
         #[cfg(feature = "media")] AudioOutput: aylis_media::AudioOutput => "Media",
         #[cfg(feature = "media")] Sound: aylis_media::Sound => "Media",
         #[cfg(feature = "media")] AudioMixer: aylis_media::AudioMixer => "Media",
@@ -681,6 +684,33 @@ pub fn starts_with_login() -> bool {
 /// (que também tem, em `project.version()`). Vazia antes de o app abrir o projeto.
 pub fn app_version() -> String {
     aylis_core::providers::app_version()
+}
+
+/// A mensagem de um erro que impede o app de continuar, mostrada quando não há [`Application`]
+/// nem `Ui` (o projeto não abriu, a configuração está quebrada, a placa de vídeo recusou): uma
+/// janela própria do Aylis só com a caixa de erro (a mesma do `MessageDialog`, com o tema
+/// padrão), que espera o OK. Sem a janela (sem tela, o laço de janelas já usado neste processo),
+/// a mensagem vai para o stderr. Nunca a caixa do sistema. Chame no lugar do `eprintln!` antes
+/// de sair com erro.
+#[cfg(feature = "ui")]
+pub fn fatal_message(title: &str, text: &str) {
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
+    {
+        let (title_owned, text_owned) = (title.to_string(), text.to_string());
+        let shown = std::panic::catch_unwind(move || -> Result<(), Error> {
+            let mut ui = Ui::new();
+            aylis_controls::register(&mut ui);
+            aylis_platform_winit::install_text_service(&mut ui, aylis_platform_winit::Renderer::Auto);
+            let form = aylis_controls::message_dlg_titled(&mut ui, &title_owned, &text_owned, aylis_controls::DlgKind::Error, &[aylis_core::ModalResult::Ok], |ui, _| ui.request_close());
+            ui.set_main_form(form);
+            aylis_platform_winit::run_with(ui, form, aylis_platform_winit::Options::default())?;
+            Ok(())
+        });
+        if matches!(shown, Ok(Ok(()))) {
+            return;
+        }
+    }
+    aylis_core::stderr_line!("{title}: {text}");
 }
 
 /// Guarda a versão no núcleo ([`aylis_core::providers::set_app_version`]): o `Updater` e os
@@ -941,6 +971,7 @@ impl Application {
             present: aylis_core::gpu::PresentMode::parse(&self.project.present),
             placements_dir: self.placements_dir.clone(),
             app_id: self.project.linux_package_id(),
+            force_x11: self.project.publish.linux.force_x11,
         }
     }
 
@@ -1015,7 +1046,16 @@ impl Application {
         // O ícone do projeto para quem o mostra na tela (a `TitleBar` com `icon = app`, a
         // `TrayIcon` sem `icons`): o mesmo da janela.
         self.ui.set_app_icon(options.icon.clone());
-        aylis_platform_winit::run_with(self.ui, self.main_form, options)
+        // O relatório de travamento (`aylis_core::crash`): o pânico que sair do laço fica no
+        // disco, e o da última vez vai ao `on_crash_report` logo depois de a janela abrir.
+        #[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
+        if let Some(dir) = aylis_platform_winit::app_state_dir().map(|d| d.join(aylis_core::crash::CRASH_DIR)) {
+            aylis_core::crash::install(dir.clone(), &app_version());
+            self.ui.set_timeout(0, move |ui| {
+                ui.deliver_crash_reports(&dir);
+            });
+        }
+        aylis_core::crash::guard(|| aylis_platform_winit::run_with(self.ui, self.main_form, options))
     }
 }
 

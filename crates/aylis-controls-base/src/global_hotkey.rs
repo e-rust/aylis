@@ -16,6 +16,11 @@
 //! é um valor guardado nele, que desfaz ao sair). No designer, nada é registrado. O que o sistema
 //! recusar depois do pedido (o portal do Wayland responde mais tarde) também chega ao
 //! `on_error`.
+//!
+//! No Wayland, os atalhos do app vão numa sessão só do portal, pedidos juntos (uma pergunta ao
+//! usuário para todos os da vez). A tecla que o usuário confirmou, ou trocou depois nas
+//! configurações, chega no `on_assigned`; o aperto traz o token de ativação, e o `on_press` que
+//! chama o `bring_to_front` traz a janela à frente de fato.
 
 use std::any::Any;
 
@@ -32,6 +37,12 @@ pub struct GlobalHotkey {
     /// que filtra só essa combinação. Desligado, o `RegisterHotKey` de sempre: o atalho já
     /// registrado por outro programa dá `on_error`.
     pub swallow: bool,
+    /// O que o atalho faz, para o usuário: no Wayland, o sistema mostra na lista de atalhos do
+    /// app (vazio: o próprio `shortcut`).
+    pub description: String,
+    /// A tecla que vale de fato, em texto do sistema (no Wayland, a que o usuário confirmou ou
+    /// trocou depois nas configurações; vazio até o sistema dizer). Muda com o `on_assigned`.
+    assigned_shortcut: String,
     /// O registro de agora (soltá-lo desregistra).
     registration: Option<Box<dyn Any>>,
     /// Conta os registros: a recusa que chega depois só vale para o registro que a pediu.
@@ -42,11 +53,17 @@ pub struct GlobalHotkey {
 
 impl Default for GlobalHotkey {
     fn default() -> Self {
-        Self { shortcut: String::new(), enabled: true, swallow: false, registration: None, generation: 0, pending: false }
+        Self { shortcut: String::new(), enabled: true, swallow: false, description: String::new(), assigned_shortcut: String::new(), registration: None, generation: 0, pending: false }
     }
 }
 
 impl GlobalHotkey {
+    /// A tecla que vale de fato, como o sistema a descreve (vazio até ele dizer; veja o
+    /// `on_assigned`).
+    pub fn assigned_shortcut(&self) -> &str {
+        &self.assigned_shortcut
+    }
+
     /// Se o atalho está registrado no sistema agora.
     pub fn is_registered(&self) -> bool {
         self.registration.is_some()
@@ -74,10 +91,28 @@ impl GlobalHotkey {
         };
         let id = ctx.id;
         let poster = ctx.ui.poster();
-        let pressed = Box::new(move || {
+        let pressed = Box::new(move |press: aylis_core::keys::HotkeyPress| {
             poster.post(move |ui| {
                 if ui.contains(id) && ui.get::<GlobalHotkey>(id).is_some_and(|h| h.registration.is_some()) {
+                    // O handler que traz a janela à frente usa o token do aperto (Wayland).
+                    if let Some(token) = press.activation_token {
+                        ui.set_activation_token(&token);
+                    }
                     ui.fire(id, "on_press", &EventArgs::None);
+                }
+            })
+        });
+        // A tecla que vale de fato (a confirmada no portal do Wayland).
+        let poster = ctx.ui.poster();
+        let assigned = Box::new(move |text: String| {
+            poster.post(move |ui| {
+                let changed = ui.get_mut::<GlobalHotkey>(id).is_some_and(|h| {
+                    let changed = h.assigned_shortcut != text;
+                    h.assigned_shortcut = text.clone();
+                    changed
+                });
+                if changed {
+                    ui.fire(id, "on_assigned", &EventArgs::Text(text));
                 }
             })
         });
@@ -99,8 +134,18 @@ impl GlobalHotkey {
                 }
             })
         });
+        let name = ctx.ui.name(id).filter(|n| !n.is_empty()).map(str::to_string);
         let result = match ctx.ui.services_mut().global_hotkeys.as_mut() {
-            Some(service) => service.register(modifiers, key, self.swallow, pressed, failed),
+            Some(service) => service.register_request(aylis_core::keys::HotkeyRequest {
+                modifiers,
+                key,
+                swallow: self.swallow,
+                description: if self.description.trim().is_empty() { self.shortcut.clone() } else { self.description.clone() },
+                id: name.unwrap_or_else(|| self.shortcut.clone()),
+                pressed,
+                failed,
+                assigned,
+            }),
             None => {
                 ctx.ui.wait_for_global_hotkeys(id);
                 return;
@@ -121,8 +166,9 @@ impl Component for GlobalHotkey {
     properties! {
         shortcut: String => "Behavior",
         enabled: bool => "Behavior",
-        swallow: bool => "Behavior";
-        events: on_press: (), on_error: String
+        swallow: bool => "Behavior",
+        description: String => "Behavior";
+        events: on_press: (), on_error: String, on_assigned: String
     }
 
     fn default_event(&self) -> Option<&'static str> {
@@ -130,7 +176,7 @@ impl Component for GlobalHotkey {
     }
 
     fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
-        if matches!(name, "shortcut" | "enabled" | "swallow") && !self.pending {
+        if matches!(name, "shortcut" | "enabled" | "swallow" | "description") && !self.pending {
             // Um registro só, com todas as propriedades da vez postas.
             self.pending = true;
             let id = ctx.id;

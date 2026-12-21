@@ -151,6 +151,8 @@ pub fn cameras() -> Vec<CameraInfo> {
                 d.flatten()
                     .map(|e| e.path())
                     .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("video")))
+                    // A câmera UVC tem dois nós: o da imagem e o dos metadados, que não captura.
+                    .filter(|p| v4l2_captures(p))
                     .map(|p| {
                         let dev = p.display().to_string();
                         let sys = format!("/sys/class/video4linux/{}/name", p.file_name().and_then(|n| n.to_str()).unwrap_or_default());
@@ -169,6 +171,49 @@ pub fn cameras() -> Vec<CameraInfo> {
     #[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
     {
         Vec::new()
+    }
+}
+
+/// Se o nó `/dev/videoN` captura imagem (`VIDIOC_QUERYCAP`): o dos metadados da câmera UVC não.
+/// Sem poder abrir o nó (a permissão), o `index` do sysfs: o 0 é o da imagem.
+#[cfg(target_os = "linux")]
+fn v4l2_captures(node: &std::path::Path) -> bool {
+    /// `struct v4l2_capability` (104 bytes).
+    #[repr(C)]
+    struct Capability {
+        driver: [u8; 16],
+        card: [u8; 32],
+        bus_info: [u8; 32],
+        version: u32,
+        capabilities: u32,
+        device_caps: u32,
+        reserved: [u32; 3],
+    }
+    /// `_IOR('V', 0, struct v4l2_capability)`.
+    const VIDIOC_QUERYCAP: libc::c_ulong = 0x8068_5600;
+    const CAP_VIDEO_CAPTURE: u32 = 0x1;
+    const CAP_VIDEO_CAPTURE_MPLANE: u32 = 0x1000;
+    const CAP_DEVICE_CAPS: u32 = 0x8000_0000;
+    use std::os::unix::ffi::OsStrExt;
+    let by_index = || {
+        let name = node.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+        std::fs::read_to_string(format!("/sys/class/video4linux/{name}/index")).map_or(true, |i| i.trim() == "0")
+    };
+    let Ok(path) = std::ffi::CString::new(node.as_os_str().as_bytes()) else { return by_index() };
+    // SAFETY: o nó é aberto e fechado aqui; a estrutura tem o layout do kernel.
+    unsafe {
+        let fd = libc::open(path.as_ptr(), libc::O_RDWR | libc::O_NONBLOCK);
+        if fd < 0 {
+            return by_index();
+        }
+        let mut cap: Capability = std::mem::zeroed();
+        let ok = libc::ioctl(fd, VIDIOC_QUERYCAP as _, &mut cap) == 0;
+        libc::close(fd);
+        if !ok {
+            return by_index();
+        }
+        let caps = if cap.capabilities & CAP_DEVICE_CAPS != 0 { cap.device_caps } else { cap.capabilities };
+        caps & (CAP_VIDEO_CAPTURE | CAP_VIDEO_CAPTURE_MPLANE) != 0
     }
 }
 

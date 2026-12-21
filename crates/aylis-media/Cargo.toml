@@ -61,16 +61,49 @@ windows = { version = "0.62", features = [
     # As texturas e cercas compartilhadas do vídeo (CreateSharedHandle).
     "Win32_Security",
     "Win32_System_Variant",
+    # Quem mais usa o microfone (`mic_users.rs`): o ConsentStore do registro.
+    "Win32_System_Registry",
+    # A captura da tela (`screen_capture_windows.rs`): o Windows.Graphics.Capture, o cursor à
+    # parte e o relógio dos quadros.
+    "Foundation",
+    "Graphics",
+    "Graphics_Capture",
+    "Graphics_DirectX",
+    "Graphics_DirectX_Direct3D11",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Performance",
+    "Win32_System_WinRT",
+    "Win32_System_WinRT_Direct3D11",
+    "Win32_System_WinRT_Graphics_Capture",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
 ] }
+# O pid de quem usa o microfone, pelo caminho do executável (`mic_users.rs`).
+aylis-controls-system = { version = "0.28.0", path = "../aylis-controls-system" }
 
 # Linux: o GStreamer, carregado na hora (dlopen).
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
+# O som pelo PulseAudio (e pelo PipeWire, pelo pipewire-pulse), em Rust, sem biblioteca do
+# sistema: os nomes amigáveis das saídas e das entradas e o monitor de cada saída (o loopback).
+# Sem o servidor, o cpal cai no ALSA.
+cpal = { version = "0.18", features = ["pulseaudio"] }
+# Quem mais grava do microfone (`mic_users.rs`): o protocolo do mesmo crate que o cpal já usa.
+pulseaudio = "0.3"
+# O cursor à parte na captura do X11 (`x11_cursor.rs`): a `libX11` e a `libXfixes` carregadas na
+# hora, o mesmo crate que a plataforma já usa.
+x11-dl = "2.21"
+# O portal ScreenCast da captura da tela (`screen_portal.rs`): o mesmo zbus que o
+# aylis-platform-winit já traz no Linux.
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
 
 # macOS e iOS: o AVFoundation (as mesmas versões do objc2 que o winit usa).
 [target.'cfg(target_vendor = "apple")'.dependencies]
 objc2 = "0.5"
 objc2-foundation = { version = "0.2", features = ["NSString", "NSGeometry"] }
+# Os blocos de conclusão do ScreenCaptureKit (`screen_capture_mac.rs`): a versão do objc2 acima.
+block2 = "0.5"
 
 # Android: o MediaCodec do NDK (a mesma versão que o winit usa).
 [target.'cfg(target_os = "android")'.dependencies]

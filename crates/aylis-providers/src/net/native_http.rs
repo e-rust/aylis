@@ -177,8 +177,37 @@ pub(super) fn send(mut request: HttpRequest, done: HttpDone) {
     done(Err("HTTP: sem threads de trabalho".into()));
 }
 
-/// O pedido, com os redirecionamentos e os limites.
-pub(crate) fn run(agent: &ureq::Agent, mut request: HttpRequest) -> Result<HttpResponse, String> {
+/// O pedido, com os redirecionamentos e os limites. Com o `cancel`, numa thread e num agente só
+/// dele: o cancelamento responde na hora e fecha esse agente (a conexão, sem mexer nos outros
+/// pedidos). No Windows, fechar o socket não acorda a leitura parada noutra thread: ela termina
+/// no próximo pedaço que chegar (e para ali) ou no prazo, e a resposta já foi descartada.
+pub(crate) fn run(agent: &ureq::Agent, request: HttpRequest) -> Result<HttpResponse, String> {
+    use aylis_core::providers::HTTP_CANCELLED;
+    let Some(cancel) = request.cancel.clone() else { return run_with(agent, request) };
+    if cancel.is_cancelled() {
+        return Err(HTTP_CANCELLED.into());
+    }
+    let own = self::agent(aylis_core::providers::system_roots());
+    let (tx, rx) = std::sync::mpsc::channel::<Result<HttpResponse, String>>();
+    let (closing, cancelled) = (own.clone(), tx.clone());
+    cancel.on_cancel(move || {
+        let _ = cancelled.send(Err(HTTP_CANCELLED.into()));
+        closing.shutdown();
+    });
+    std::thread::Builder::new()
+        .name("aylis-http-cancelable".into())
+        .spawn(move || {
+            let _ = tx.send(run_with(&own, request));
+        })
+        .map_err(|e| format!("HTTP: sem thread: {e}"))?;
+    let result = rx.recv().unwrap_or_else(|_| Err(HTTP_CANCELLED.into()));
+    if cancel.is_cancelled() {
+        return Err(HTTP_CANCELLED.into());
+    }
+    result
+}
+
+fn run_with(agent: &ureq::Agent, mut request: HttpRequest) -> Result<HttpResponse, String> {
     let deadline = (request.timeout_ms > 0).then(|| Instant::now() + Duration::from_millis(u64::from(request.timeout_ms)));
     let limit = request.response_limit();
     let (response, url) = follow(agent, &mut request, deadline)?;
@@ -186,10 +215,11 @@ pub(crate) fn run(agent: &ureq::Agent, mut request: HttpRequest) -> Result<HttpR
     let mut progress = request.on_progress.clone().map(|sink| Progress::new(sink, &headers));
     if let Some(path) = request.save_to.as_deref().filter(|_| (200..300).contains(&status)) {
         let reader = response.into_body().into_with_config().limit(limit).reader();
-        let mut body = Counted { inner: reader, progress: progress.as_mut() };
+        let mut body = Counted { inner: reader, progress: progress.as_mut(), cancel: request.cancel.clone() };
         save(&mut body, path).map_err(|e| match e.get_ref().and_then(|e| e.downcast_ref::<ureq::Error>()) {
             Some(ureq::Error::BodyExceedsLimit(_)) => format!("HTTP: resposta maior que o limite ({limit} bytes)"),
             Some(other) => describe(other, &request),
+            None if e.kind() == std::io::ErrorKind::Interrupted => aylis_core::providers::HTTP_CANCELLED.to_string(),
             None => format!("HTTP: {}: {e}", path.display()),
         })?;
         drop(body);
@@ -198,16 +228,19 @@ pub(crate) fn run(agent: &ureq::Agent, mut request: HttpRequest) -> Result<HttpR
         }
         return Ok(HttpResponse { status, headers, body: Vec::new(), url, file: Some(path.to_path_buf()) });
     }
-    if let Some(mut progress) = progress {
+    if progress.is_some() || request.cancel.is_some() {
         use std::io::Read;
         let reader = response.into_body().into_with_config().limit(limit).reader();
         let mut body = Vec::new();
-        Counted { inner: reader, progress: Some(&mut progress) }.read_to_end(&mut body).map_err(|e| match e.get_ref().and_then(|e| e.downcast_ref::<ureq::Error>()) {
+        Counted { inner: reader, progress: progress.as_mut(), cancel: request.cancel.clone() }.read_to_end(&mut body).map_err(|e| match e.get_ref().and_then(|e| e.downcast_ref::<ureq::Error>()) {
             Some(ureq::Error::BodyExceedsLimit(_)) => format!("HTTP: resposta maior que o limite ({limit} bytes)"),
             Some(other) => describe(other, &request),
+            None if e.kind() == std::io::ErrorKind::Interrupted => aylis_core::providers::HTTP_CANCELLED.to_string(),
             None => format!("HTTP: {e}"),
         })?;
-        progress.finish();
+        if let Some(p) = &progress {
+            p.finish();
+        }
         return Ok(HttpResponse { status, headers, body, url, file: None });
     }
     let body = response.into_body().into_with_config().limit(limit).read_to_vec().map_err(|e| match e {
@@ -250,14 +283,18 @@ impl Progress {
     }
 }
 
-/// Um leitor que conta o que passa por ele.
+/// Um leitor que conta o que passa por ele e para no cancelamento.
 struct Counted<'a, R> {
     inner: R,
     progress: Option<&'a mut Progress>,
+    cancel: Option<aylis_core::providers::HttpCancel>,
 }
 
 impl<R: std::io::Read> std::io::Read for Counted<'_, R> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.cancel.as_ref().is_some_and(|c| c.is_cancelled()) {
+            return Err(std::io::Error::new(std::io::ErrorKind::Interrupted, aylis_core::providers::HTTP_CANCELLED));
+        }
         let n = self.inner.read(buf)?;
         if let Some(p) = self.progress.as_deref_mut().filter(|_| n > 0) {
             p.add(n);
@@ -288,12 +325,14 @@ fn follow(agent: &ureq::Agent, request: &mut HttpRequest, deadline: Option<Insta
         for (k, v) in &request.headers {
             builder = builder.header(k.as_str(), v.as_str());
         }
+        // O prazo de conectar (achar o endereço e abrir a conexão, com o TLS), dentro do total.
+        let connect = (request.connect_timeout_ms > 0).then(|| Duration::from_millis(u64::from(request.connect_timeout_ms)));
         let response = if request.body.is_empty() {
             let r = builder.body(()).map_err(|e| format!("HTTP: pedido inválido: {e}"))?;
-            agent.run(agent.configure_request(r).timeout_global(remaining).proxy(proxy.clone()).build())
+            agent.run(agent.configure_request(r).timeout_global(remaining).timeout_resolve(connect).timeout_connect(connect).proxy(proxy.clone()).build())
         } else {
             let r = builder.body(request.body.clone()).map_err(|e| format!("HTTP: pedido inválido: {e}"))?;
-            agent.run(agent.configure_request(r).timeout_global(remaining).proxy(proxy.clone()).build())
+            agent.run(agent.configure_request(r).timeout_global(remaining).timeout_resolve(connect).timeout_connect(connect).proxy(proxy.clone()).build())
         }
         .map_err(|e| describe(&e, request))?;
         let status = response.status().as_u16();
@@ -345,6 +384,7 @@ pub(super) fn save(body: &mut dyn std::io::Read, path: &std::path::Path) -> std:
 
 fn describe(e: &ureq::Error, request: &HttpRequest) -> String {
     match e {
+        ureq::Error::Timeout(ureq::Timeout::Resolve | ureq::Timeout::Connect) if request.connect_timeout_ms > 0 => format!("HTTP: não conectou no prazo ({} ms)", request.connect_timeout_ms),
         ureq::Error::Timeout(_) => format!("HTTP: prazo esgotado ({} ms)", request.timeout_ms),
         other => format!("HTTP: {other}"),
     }

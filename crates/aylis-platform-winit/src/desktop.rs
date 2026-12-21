@@ -148,6 +148,8 @@ impl DesktopService for Desktop {
     fn foreground_fullscreen(&self) -> Option<bool> {
         #[cfg(windows)]
         return Some(crate::win_system_windows::foreground_fullscreen());
+        #[cfg(all(target_os = "linux", not(target_os = "android")))]
+        return x11::foreground_fullscreen();
         #[allow(unreachable_code)]
         None
     }
@@ -283,6 +285,50 @@ pub(crate) fn set_x11_owner(window: &winit::window::Window, owner: Option<&winit
     x11::set_transient_for(window, owner.and_then(id));
 }
 
+/// A área útil do monitor `(x, y, largura, altura)` no X11: o `_NET_WORKAREA` (sem os painéis)
+/// cortado no monitor. O `_NET_WORKAREA` é um retângulo só para todos os monitores: um painel
+/// que só existe num deles também corta o mesmo lado dos outros. No Wayland, `None`.
+#[cfg(all(target_os = "linux", not(target_os = "android")))]
+pub(crate) fn x11_work_area(monitor: (i32, i32, u32, u32)) -> Option<(i32, i32, u32, u32)> {
+    clip(monitor, x11::work_area()?)
+}
+
+/// O pedaço de `area` dentro de `monitor` (`None` se não se tocam).
+#[cfg_attr(not(all(target_os = "linux", not(target_os = "android"))), allow(dead_code))]
+fn clip(monitor: (i32, i32, u32, u32), area: (i32, i32, u32, u32)) -> Option<(i32, i32, u32, u32)> {
+    let (x0, y0) = (monitor.0.max(area.0), monitor.1.max(area.1));
+    let x1 = (monitor.0 + monitor.2 as i32).min(area.0 + area.2 as i32);
+    let y1 = (monitor.1 + monitor.3 as i32).min(area.1 + area.3 as i32);
+    (x1 > x0 && y1 > y0).then(|| (x0, y0, (x1 - x0) as u32, (y1 - y0) as u32))
+}
+
+/// As dicas da janela ao gerenciador do X11 (no Wayland, nada: lá não há como): fora da barra de
+/// tarefas e do Alt+Tab, o tipo utilitário (as sobreposições) e sem tomar o foco.
+#[cfg(all(target_os = "linux", not(target_os = "android")))]
+pub(crate) fn set_x11_hints(window: &winit::window::Window, skip_taskbar: bool, utility: bool, no_activate: bool) {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let id = match window.window_handle().map(|h| h.as_raw()) {
+        Ok(RawWindowHandle::Xlib(h)) => h.window as u64,
+        Ok(RawWindowHandle::Xcb(h)) => u64::from(h.window.get()),
+        _ => return,
+    };
+    x11::set_hints(id, skip_taskbar, utility, no_activate);
+}
+
+/// A forma da janela no X11 (`window_shape`): a região de entrada (o clique fora dela e nos furos
+/// vai para a janela de trás) e, sem compositor (onde a janela transparente fica preta), também a
+/// do desenho. `None` volta ao retângulo. Fora do X11, nada.
+#[cfg(all(target_os = "linux", not(target_os = "android")))]
+pub(crate) fn set_x11_shape(window: &winit::window::Window, rects: Option<&[(i32, i32, u32, u32)]>) {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let id = match window.window_handle().map(|h| h.as_raw()) {
+        Ok(RawWindowHandle::Xlib(h)) => h.window as u64,
+        Ok(RawWindowHandle::Xcb(h)) => u64::from(h.window.get()),
+        _ => return,
+    };
+    x11::set_shape(id, rects);
+}
+
 /// A redução de uma área `width × height` para no máximo `max_width` de largura (0: inteira),
 /// mantendo a proporção.
 #[cfg_attr(not(any(windows, target_os = "macos", all(target_os = "linux", not(target_os = "android")))), allow(dead_code))]
@@ -396,10 +442,17 @@ mod x11 {
         }
     }
 
-    /// A sessão é Wayland (`WAYLAND_DISPLAY`, ou o `XDG_SESSION_TYPE`): o XWayland só sabe do
-    /// mouse sobre as janelas X, e sobre as nativas (as do app também) a posição dele fica
-    /// parada na última que viu. Lá, o mouse e o form sob um ponto ficam sem valor.
+    /// As janelas do app são Wayland ([`crate::wayland_session`]): o XWayland só sabe do mouse
+    /// sobre as janelas X, e sobre as nativas (as do app também) a posição dele fica parada na
+    /// última que viu. Lá, o mouse e o form sob um ponto ficam sem valor. O app forçado ao X11
+    /// (`force_x11`) lê pelo X11: as janelas dele são X.
     pub(super) fn wayland_session() -> bool {
+        crate::wayland_session()
+    }
+
+    /// A sessão é Wayland, com o app no X11 ou não: a raiz do XWayland não tem o que as janelas
+    /// nativas mostram.
+    pub(super) fn wayland_desktop() -> bool {
         std::env::var_os("WAYLAND_DISPLAY").is_some_and(|d| !d.is_empty()) || std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t.eq_ignore_ascii_case("wayland"))
     }
 
@@ -538,6 +591,172 @@ mod x11 {
         });
     }
 
+    /// A forma da janela pela XFixes: a região de entrada sempre; a do desenho (`ShapeBounding`)
+    /// só sem compositor (com ele, o alfa da janela já mostra a forma com a borda suave, e o
+    /// recorte serrilharia a borda). Sem a `libXfixes`, nada.
+    pub(super) fn set_shape(window: u64, rects: Option<&[(i32, i32, u32, u32)]>) {
+        static FIXES: OnceLock<Option<x11_dl::xfixes::Xlib>> = OnceLock::new();
+        let Some(fixes) = FIXES.get_or_init(|| x11_dl::xfixes::Xlib::open().ok()).as_ref() else { return };
+        const SHAPE_BOUNDING: i32 = 0;
+        const SHAPE_INPUT: i32 = 2;
+        with(|lib, display| {
+            // SAFETY: a conexão é válida e travada pelo `with`; os retângulos vivem durante a
+            // chamada; a região criada é apagada depois de aplicada (o servidor copia).
+            unsafe {
+                let window = window as x11_dl::xlib::Window;
+                let mut event_base = 0;
+                let mut error_base = 0;
+                if (fixes.XFixesQueryExtension)(display, &mut event_base, &mut error_base) == 0 {
+                    return;
+                }
+                // A região de entrada (`ShapeInput`) é da XFixes 5: sem negociar a versão, o
+                // servidor recusa (BadValue).
+                let (mut major, minor) = (5, 0);
+                if (fixes.XFixesQueryVersion)(display, &mut major, &minor) == 0 || major < 5 {
+                    return;
+                }
+                let screen = (lib.XDefaultScreen)(display);
+                let name = std::ffi::CString::new(format!("_NET_WM_CM_S{screen}")).unwrap_or_default();
+                let composited = (lib.XGetSelectionOwner)(display, (lib.XInternAtom)(display, name.as_ptr(), x11_dl::xlib::False)) != 0;
+                match rects {
+                    None => {
+                        (fixes.XFixesSetWindowShapeRegion)(display, window, SHAPE_INPUT, 0, 0, 0);
+                        (fixes.XFixesSetWindowShapeRegion)(display, window, SHAPE_BOUNDING, 0, 0, 0);
+                    }
+                    Some(rects) => {
+                        let mut list: Vec<x11_dl::xlib::XRectangle> = rects
+                            .iter()
+                            .map(|&(x, y, w, h)| x11_dl::xlib::XRectangle { x: x.clamp(i16::MIN as i32, i16::MAX as i32) as i16, y: y.clamp(i16::MIN as i32, i16::MAX as i32) as i16, width: w.min(u16::MAX as u32) as u16, height: h.min(u16::MAX as u32) as u16 })
+                            .collect();
+                        let region = (fixes.XFixesCreateRegion)(display, list.as_mut_ptr(), list.len() as i32);
+                        (fixes.XFixesSetWindowShapeRegion)(display, window, SHAPE_INPUT, 0, 0, region);
+                        (fixes.XFixesSetWindowShapeRegion)(display, window, SHAPE_BOUNDING, 0, 0, if composited { 0 } else { region });
+                        (fixes.XFixesDestroyRegion)(display, region);
+                    }
+                }
+                (lib.XFlush)(display);
+            }
+        });
+    }
+
+    /// A janela ativa (`_NET_ACTIVE_WINDOW`) está em tela cheia (`_NET_WM_STATE_FULLSCREEN`): um
+    /// jogo, um vídeo. No Wayland, `None` (o app não vê as outras janelas).
+    pub(super) fn foreground_fullscreen() -> Option<bool> {
+        if wayland_session() {
+            return None;
+        }
+        with(|lib, display| {
+            // SAFETY: a conexão é válida; as propriedades são copiadas por `numbers`.
+            unsafe {
+                let root = (lib.XDefaultRootWindow)(display);
+                let active = *numbers(lib, display, root, atom(lib, display, c"_NET_ACTIVE_WINDOW")).first()?;
+                if active == 0 {
+                    return Some(false);
+                }
+                let full = atom(lib, display, c"_NET_WM_STATE_FULLSCREEN") as u64;
+                let states = quiet(lib, display, || numbers(lib, display, active as x11_dl::xlib::Window, atom(lib, display, c"_NET_WM_STATE")));
+                Some(states.contains(&full))
+            }
+        })
+        .flatten()
+    }
+
+    /// A área útil da tela (`_NET_WORKAREA` da área de trabalho atual: sem os painéis), na
+    /// área de trabalho inteira. No Wayland, `None`.
+    pub(super) fn work_area() -> Option<(i32, i32, u32, u32)> {
+        if wayland_session() {
+            return None;
+        }
+        with(|lib, display| {
+            // SAFETY: a conexão é válida; as propriedades são copiadas por `numbers`.
+            unsafe {
+                let root = (lib.XDefaultRootWindow)(display);
+                let areas = numbers(lib, display, root, atom(lib, display, c"_NET_WORKAREA"));
+                let current = numbers(lib, display, root, atom(lib, display, c"_NET_CURRENT_DESKTOP")).first().copied().unwrap_or(0) as usize;
+                let a = areas.chunks_exact(4).nth(current).or_else(|| areas.chunks_exact(4).next())?;
+                Some((a[0] as i32, a[1] as i32, a[2] as u32, a[3] as u32))
+            }
+        })
+        .flatten()
+    }
+
+    /// As dicas da janela ao gerenciador (EWMH): fora da barra de tarefas e do Alt+Tab
+    /// (`_NET_WM_STATE_SKIP_TASKBAR` e `_SKIP_PAGER`), o tipo utilitário (`_NET_WM_WINDOW_TYPE_UTILITY`)
+    /// e sem tomar o foco (o `input` do `WM_HINTS` desligado e `_NET_WM_USER_TIME` 0). Na janela
+    /// já à vista, o estado vai pelo pedido ao gerenciador (a propriedade direta ele ignora).
+    pub(super) fn set_hints(window: u64, skip_taskbar: bool, utility: bool, no_activate: bool) {
+        with(|lib, display| {
+            // SAFETY: a conexão é válida; os dados vivem durante as chamadas; uma janela que
+            // deixou de existir só gera um erro, anotado pelo tratador do Aylis.
+            unsafe {
+                let window = window as x11_dl::xlib::Window;
+                let state = atom(lib, display, c"_NET_WM_STATE");
+                let skips = [atom(lib, display, c"_NET_WM_STATE_SKIP_TASKBAR"), atom(lib, display, c"_NET_WM_STATE_SKIP_PAGER")];
+                let mut attributes: x11_dl::xlib::XWindowAttributes = std::mem::zeroed();
+                let mapped = (lib.XGetWindowAttributes)(display, window, &mut attributes) != 0 && attributes.map_state != x11_dl::xlib::IsUnmapped;
+                if mapped {
+                    let root = (lib.XDefaultRootWindow)(display);
+                    let mut event: x11_dl::xlib::XEvent = std::mem::zeroed();
+                    event.client_message.type_ = x11_dl::xlib::ClientMessage;
+                    event.client_message.window = window;
+                    event.client_message.message_type = state;
+                    event.client_message.format = 32;
+                    // 1: acrescenta, 0: tira; o 1 do fim diz que o pedido é de um app comum.
+                    event.client_message.data.set_long(0, i64::from(skip_taskbar));
+                    event.client_message.data.set_long(1, skips[0] as i64);
+                    event.client_message.data.set_long(2, skips[1] as i64);
+                    event.client_message.data.set_long(3, 1);
+                    let mask = x11_dl::xlib::SubstructureRedirectMask | x11_dl::xlib::SubstructureNotifyMask;
+                    (lib.XSendEvent)(display, root, x11_dl::xlib::False, mask, &mut event);
+                } else {
+                    let mut list: Vec<std::os::raw::c_ulong> = numbers(lib, display, window, state).into_iter().filter(|a| !skips.contains(&(*a as x11_dl::xlib::Atom))).map(|a| a as std::os::raw::c_ulong).collect();
+                    if skip_taskbar {
+                        list.extend(skips.iter().map(|&a| a as std::os::raw::c_ulong));
+                    }
+                    (lib.XChangeProperty)(display, window, state, x11_dl::xlib::XA_ATOM, 32, x11_dl::xlib::PropModeReplace, list.as_ptr().cast(), list.len() as i32);
+                }
+                let kind = atom(lib, display, c"_NET_WM_WINDOW_TYPE");
+                let value = atom(lib, display, if utility { c"_NET_WM_WINDOW_TYPE_UTILITY" } else { c"_NET_WM_WINDOW_TYPE_NORMAL" }) as std::os::raw::c_ulong;
+                (lib.XChangeProperty)(display, window, kind, x11_dl::xlib::XA_ATOM, 32, x11_dl::xlib::PropModeReplace, (&value as *const std::os::raw::c_ulong).cast(), 1);
+                let hints = (lib.XGetWMHints)(display, window);
+                let hints = if hints.is_null() { (lib.XAllocWMHints)() } else { hints };
+                if !hints.is_null() {
+                    (*hints).flags |= x11_dl::xlib::InputHint;
+                    (*hints).input = i32::from(!no_activate);
+                    (lib.XSetWMHints)(display, window, hints);
+                    (lib.XFree)(hints.cast());
+                }
+                let user_time = atom(lib, display, c"_NET_WM_USER_TIME");
+                if no_activate {
+                    let zero: std::os::raw::c_ulong = 0;
+                    (lib.XChangeProperty)(display, window, user_time, x11_dl::xlib::XA_CARDINAL, 32, x11_dl::xlib::PropModeReplace, (&zero as *const std::os::raw::c_ulong).cast(), 1);
+                }
+                (lib.XSync)(display, x11_dl::xlib::False);
+                let _ = crate::x_errors::take(display);
+            }
+        });
+    }
+
+    /// O estado EWMH da janela (os átomos do `_NET_WM_STATE`), para os testes.
+    #[cfg(test)]
+    pub(super) fn states(window: u64) -> Vec<String> {
+        with(|lib, display| {
+            // SAFETY: a conexão é válida; os nomes devolvidos são liberados com o `XFree`.
+            unsafe {
+                numbers(lib, display, window as x11_dl::xlib::Window, atom(lib, display, c"_NET_WM_STATE"))
+                    .into_iter()
+                    .map(|a| {
+                        let name = (lib.XGetAtomName)(display, a as x11_dl::xlib::Atom);
+                        let text = std::ffi::CStr::from_ptr(name).to_string_lossy().into_owned();
+                        (lib.XFree)(name.cast());
+                        text
+                    })
+                    .collect()
+            }
+        })
+        .unwrap_or_default()
+    }
+
     /// O `WM_TRANSIENT_FOR` da janela: a dona, ou nenhuma (a propriedade sai).
     pub(super) fn set_transient_for(window: u64, owner: Option<u64>) {
         with(|lib, display| {
@@ -652,12 +871,12 @@ mod x11 {
     }
 
     /// A área da tela pelo `XGetImage` da janela raiz, reduzida pelo ponto mais perto. No Wayland,
-    /// o erro: a raiz do XWayland não tem o que as janelas nativas mostram, e a imagem sairia
-    /// preta como se a captura tivesse dado certo.
+    /// pelo portal Screenshot: a raiz do XWayland não tem o que as janelas nativas mostram, e a
+    /// imagem sairia preta como se a captura tivesse dado certo.
     pub(super) fn capture(area: (i32, i32, u32, u32), max_width: u32) -> Result<aylis_core::Image, String> {
         let failed = || aylis_core::messages::t("A captura da tela não existe neste sistema.");
-        if wayland_session() {
-            return Err(failed());
+        if wayland_desktop() {
+            return crate::screenshot_portal::capture(area, max_width);
         }
         // SAFETY: a raiz da conexão aberta.
         with(|lib, display| unsafe { grab(lib, display, (lib.XDefaultRootWindow)(display), area, max_width) }).unwrap_or_else(|| Err(failed()))
@@ -792,6 +1011,19 @@ mod x11 {
         }
     }
 
+    /// A classe do `WM_CLASS` (`instância\0classe\0`): a segunda parte.
+    unsafe fn wm_class(lib: &Xlib, display: *mut Display, window: x11_dl::xlib::Window) -> String {
+        // SAFETY: a mesma conexão.
+        match unsafe { property(lib, display, window, x11_dl::xlib::XA_WM_CLASS) } {
+            Some((8, bytes, _)) => {
+                let mut parts = bytes.split(|b| *b == 0).filter(|p| !p.is_empty());
+                let instance = parts.next().unwrap_or_default();
+                String::from_utf8_lossy(parts.next().unwrap_or(instance)).into_owned()
+            }
+            _ => String::new(),
+        }
+    }
+
     /// O nome do executável de um processo (`/proc/<pid>/exe`, ou o `comm` quando o sistema não
     /// deixa ler o link).
     fn process_name(pid: u32) -> String {
@@ -899,6 +1131,7 @@ mod x11 {
                     title,
                     process: process_name(pid),
                     process_id: pid,
+                    class: wm_class(lib, display, window),
                     x,
                     y,
                     width: width.max(0) as u32,
@@ -911,8 +1144,10 @@ mod x11 {
     }
 
     /// A imagem da janela `id` pelo `XGetImage` (a área dela, sem a moldura do gerenciador e sem
-    /// a sombra do GTK), reduzida para no máximo `max_width` de largura. Sem compositor, a
-    /// parte coberta por outra janela vem com o que está por cima; minimizada, erro.
+    /// a sombra do GTK), reduzida para no máximo `max_width` de largura. Coberta por outra
+    /// janela, vem o conteúdo dela: com compositor, o `XGetImage` já lê o que ela desenhou; sem
+    /// compositor, a janela passa a ser redirecionada pelo XComposite ([`redirect`]); minimizada,
+    /// erro.
     pub(super) fn capture_window(id: u64, max_width: u32) -> Result<aylis_core::Image, String> {
         let failed = || aylis_core::messages::t("A captura da tela não deu certo.");
         if id == 0 || wayland_session() {
@@ -928,6 +1163,7 @@ mod x11 {
                     if (lib.XGetWindowAttributes)(display, window, &mut attrs) == 0 || attrs.map_state != x11_dl::xlib::IsViewable {
                         return Err(failed());
                     }
+                    redirect(lib, display, window);
                     let shadow = numbers(lib, display, window, atom(lib, display, c"_GTK_FRAME_EXTENTS"));
                     let side = |i: usize| shadow.get(i).copied().unwrap_or(0) as i32;
                     let (x, y) = (side(0), side(2));
@@ -938,6 +1174,48 @@ mod x11 {
             }
         })
         .unwrap_or_else(|| Err(failed()))
+    }
+
+    /// Sem compositor, a parte coberta de uma janela não existe em lugar nenhum: o
+    /// `XCompositeRedirectWindow` (automático: o servidor continua mostrando a janela igual) dá a
+    /// ela uma imagem própria, que o `XGetImage` lê inteira. A janela fica redirecionada até o
+    /// app fechar (desfazer e refazer a cada captura perderia o desenho). Na primeira vez, espera
+    /// o programa redesenhar (o servidor pede pelo `Expose`). Com compositor, ou sem a
+    /// `libXcomposite`, nada.
+    ///
+    /// # Safety
+    /// `display` é a conexão aberta de [`with`].
+    unsafe fn redirect(lib: &Xlib, display: *mut Display, window: x11_dl::xlib::Window) {
+        type RedirectWindow = unsafe extern "C" fn(*mut Display, x11_dl::xlib::Window, i32);
+        static COMPOSITE: OnceLock<Option<(libloading::Library, RedirectWindow)>> = OnceLock::new();
+        static DONE: std::sync::Mutex<Vec<x11_dl::xlib::Window>> = std::sync::Mutex::new(Vec::new());
+        // SAFETY: a conexão aberta.
+        unsafe {
+            let screen = (lib.XDefaultScreen)(display);
+            let name = std::ffi::CString::new(format!("_NET_WM_CM_S{screen}")).unwrap_or_default();
+            if (lib.XGetSelectionOwner)(display, atom(lib, display, &name)) != 0 {
+                return;
+            }
+        }
+        let Ok(mut done) = DONE.lock() else { return };
+        if done.contains(&window) {
+            return;
+        }
+        let composite = COMPOSITE.get_or_init(|| {
+            // SAFETY: a biblioteca do sistema, carregada uma vez e mantida até o fim.
+            let library = ["libXcomposite.so.1", "libXcomposite.so"].iter().find_map(|n| unsafe { libloading::Library::new(n) }.ok())?;
+            // SAFETY: a assinatura do `XCompositeRedirectWindow` da `Xcomposite.h`.
+            let redirect = unsafe { library.get::<RedirectWindow>(b"XCompositeRedirectWindow\0") }.ok().map(|f| *f)?;
+            Some((library, redirect))
+        });
+        let Some((_, redirect_window)) = composite else { return };
+        // SAFETY: a conexão aberta; `CompositeRedirectAutomatic` = 0.
+        unsafe {
+            redirect_window(display, window, 0);
+            (lib.XSync)(display, x11_dl::xlib::False);
+        }
+        done.push(window);
+        std::thread::sleep(std::time::Duration::from_millis(150));
     }
 
     /// O tema e o tamanho de cursor do X (o `Xcursor.theme` e o `Xcursor.size` dos recursos),
@@ -1080,11 +1358,17 @@ mod linux_tests {
     use aylis_core::{CursorShape, DesktopService};
 
     /// Relatado por um app: no Wayland, a captura do monitor pelo X11 voltava preta pelo
-    /// XWayland, como se tivesse dado certo. Lá, o erro documentado. Fora do Wayland, pula.
+    /// XWayland, como se tivesse dado certo. Lá, ela vai pelo portal Screenshot; sem o portal
+    /// (o WSLg), o erro documentado. Com o portal, o sistema pergunta: pula. Fora do Wayland, pula.
     #[test]
-    fn the_monitor_capture_refuses_on_wayland() {
-        if !super::x11::wayland_session() {
+    fn the_monitor_capture_on_wayland_goes_through_the_portal() {
+        if !super::x11::wayland_desktop() {
             eprintln!("[aylis-skip] aviso: a sessão não é Wayland; teste pulado");
+            return;
+        }
+        let portal = std::process::Command::new("busctl").args(["--user", "status", "org.freedesktop.portal.Desktop"]).output().is_ok_and(|o| o.status.success());
+        if portal {
+            eprintln!("[aylis-skip] aviso: com o portal, o sistema pergunta ao usuário; teste pulado");
             return;
         }
         let error = super::x11::capture((0, 0, 64, 64), 0).unwrap_err();
@@ -1128,6 +1412,98 @@ mod linux_tests {
             unsafe {
                 (lib.XDestroyWindow)(display, ids.0);
                 (lib.XDestroyWindow)(display, ids.1);
+                (lib.XSync)(display, x11_dl::xlib::False);
+            }
+        });
+    }
+
+    /// Pedido de um app de gravação: sem compositor, a foto de uma janela coberta traz o conteúdo
+    /// dela (o XComposite), não o da janela de cima. Uma vermelha coberta por uma azul; a foto da
+    /// vermelha sai vermelha. Rode num servidor sem compositor: `Xvfb :99 &` e `DISPLAY=:99`.
+    #[test]
+    #[ignore = "precisa de um servidor X sem compositor (o Xvfb)"]
+    fn a_covered_window_is_captured_with_its_own_content() {
+        let (red, blue) = super::x11::with(|lib, display| {
+            // SAFETY: a conexão aberta; as duas janelas são criadas e destruídas aqui.
+            unsafe {
+                let root = (lib.XDefaultRootWindow)(display);
+                let red = (lib.XCreateSimpleWindow)(display, root, 10, 10, 200, 150, 0, 0, 0xFF_00_00);
+                let blue = (lib.XCreateSimpleWindow)(display, root, 0, 0, 400, 300, 0, 0, 0x00_00_FF);
+                (lib.XMapWindow)(display, red);
+                (lib.XMapRaised)(display, blue);
+                (lib.XSync)(display, x11_dl::xlib::False);
+                (red, blue)
+            }
+        })
+        .expect("o servidor X");
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let image = super::x11::capture_window(red as u64, 400).expect("a captura");
+        let aylis_core::ImageSource::Rgba { width, height, pixels } = image.source() else { panic!("a captura sai em RGBA") };
+        let middle = ((height / 2 * width + width / 2) * 4) as usize;
+        let pixel = &pixels[middle..middle + 3];
+        eprintln!("{width}x{height}, o meio: {pixel:?}");
+        assert_eq!((*width, *height), (200, 150));
+        assert!(pixel[0] > 200 && pixel[2] < 50, "o vermelho da janela coberta, não o azul de cima: {pixel:?}");
+        super::x11::with(|lib, display| {
+            // SAFETY: as janelas criadas acima.
+            unsafe {
+                (lib.XDestroyWindow)(display, red);
+                (lib.XDestroyWindow)(display, blue);
+                (lib.XSync)(display, x11_dl::xlib::False);
+            }
+        });
+    }
+
+    /// A área útil do X11 é uma só para todos os monitores: cada monitor fica com o pedaço dela.
+    #[test]
+    fn the_work_area_is_clipped_to_each_monitor() {
+        // Dois monitores de 1920 × 1080 lado a lado; o painel de cima (32 px) e o da esquerda
+        // (64 px, só no primeiro).
+        let area = (64, 32, 3776, 1048);
+        assert_eq!(super::clip((0, 0, 1920, 1080), area), Some((64, 32, 1856, 1048)));
+        assert_eq!(super::clip((1920, 0, 1920, 1080), area), Some((1920, 32, 1920, 1048)));
+        assert_eq!(super::clip((0, 2000, 100, 100), area), None);
+    }
+
+    /// Pedido de um app com sobreposições no X11: fora da barra de tarefas, utilitária e sem
+    /// tomar o foco, numa janela ainda escondida (a propriedade direta) e depois de volta.
+    #[test]
+    #[ignore = "precisa de um servidor X (a VM Mint)"]
+    fn the_overlay_hints_reach_the_window_manager() {
+        let window = super::x11::with(|lib, display| {
+            // SAFETY: a conexão aberta; a janela é criada e destruída aqui.
+            unsafe {
+                let w = (lib.XCreateSimpleWindow)(display, (lib.XDefaultRootWindow)(display), 0, 0, 100, 100, 0, 0, 0);
+                (lib.XSync)(display, x11_dl::xlib::False);
+                w
+            }
+        })
+        .expect("o servidor X");
+        let input = || {
+            super::x11::with(|lib, display| {
+                // SAFETY: a conexão aberta e a janela criada acima; as dicas são liberadas aqui.
+                unsafe {
+                    let h = (lib.XGetWMHints)(display, window);
+                    let input = !h.is_null() && (*h).input != 0;
+                    if !h.is_null() {
+                        (lib.XFree)(h.cast());
+                    }
+                    input
+                }
+            })
+            .unwrap_or(true)
+        };
+        super::x11::set_hints(window as u64, true, true, true);
+        let states = super::x11::states(window as u64);
+        assert!(states.iter().any(|s| s == "_NET_WM_STATE_SKIP_TASKBAR") && states.iter().any(|s| s == "_NET_WM_STATE_SKIP_PAGER"), "{states:?}");
+        assert!(!input(), "sem tomar o foco");
+        super::x11::set_hints(window as u64, false, false, false);
+        assert!(super::x11::states(window as u64).is_empty(), "de volta à barra");
+        assert!(input(), "toma o foco de novo");
+        super::x11::with(|lib, display| {
+            // SAFETY: a janela criada acima.
+            unsafe {
+                (lib.XDestroyWindow)(display, window);
                 (lib.XSync)(display, x11_dl::xlib::False);
             }
         });

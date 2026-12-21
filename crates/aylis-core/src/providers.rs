@@ -364,6 +364,13 @@ pub struct HttpRequest {
     pub body: Vec<u8>,
     /// O prazo do pedido inteiro (conectar, mandar e ler), em milissegundos; 0: sem prazo.
     pub timeout_ms: u32,
+    /// O prazo só para conectar (achar o endereço, abrir a conexão e o TLS), em milissegundos: o
+    /// servidor fora do ar falha logo, e a resposta grande continua com o `timeout_ms`. 0: só o
+    /// `timeout_ms`. No navegador não vale (quem conecta é ele).
+    pub connect_timeout_ms: u32,
+    /// Cancela o pedido de outra thread ([`HttpCancel::cancel`]): a conexão é fechada, onde
+    /// estiver (conectando, esperando ou lendo), e a resposta vem com o erro "cancelado".
+    pub cancel: Option<HttpCancel>,
     /// A maior resposta aceita, em bytes (acima disso, erro); 0: o padrão (16 MB).
     pub max_response_bytes: u64,
     /// Quantos redirecionamentos seguir (0: nenhum; a resposta 3xx volta como está).
@@ -414,6 +421,65 @@ impl crate::prop::PropEnum for HttpProxy {
     }
 }
 
+/// O cancelamento de um pedido ([`HttpRequest::cancel`]), de qualquer thread: o pedido leva um
+/// clone, e quem quiser parar chama [`cancel`](Self::cancel).
+#[derive(Clone, Default)]
+pub struct HttpCancel(std::sync::Arc<CancelState>);
+
+#[derive(Default)]
+struct CancelState {
+    cancelled: std::sync::atomic::AtomicBool,
+    hooks: std::sync::Mutex<Vec<Box<dyn FnOnce() + Send>>>,
+}
+
+/// O erro de um pedido cancelado.
+pub const HTTP_CANCELLED: &str = "HTTP: cancelado";
+
+impl HttpCancel {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Cancela: o pedido para onde estiver e responde com [`HTTP_CANCELLED`]. Repetir não faz nada.
+    pub fn cancel(&self) {
+        if self.0.cancelled.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        let hooks = self.0.hooks.lock().map(|mut h| std::mem::take(&mut *h)).unwrap_or_default();
+        for hook in hooks {
+            hook();
+        }
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.0.cancelled.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Para o provedor: o que fazer ao cancelar (fechar a conexão). Já cancelado, roda na hora.
+    pub fn on_cancel(&self, hook: impl FnOnce() + Send + 'static) {
+        if let Ok(mut hooks) = self.0.hooks.lock() {
+            if !self.is_cancelled() {
+                hooks.push(Box::new(hook));
+                return;
+            }
+        }
+        hook();
+    }
+}
+
+impl std::fmt::Debug for HttpCancel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "HttpCancel({})", self.is_cancelled())
+    }
+}
+
+/// Dois são iguais quando são o mesmo cancelamento.
+impl PartialEq for HttpCancel {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 /// O progresso de uma resposta ([`HttpRequest::on_progress`]): recebidos e total, em bytes.
 #[derive(Clone)]
 pub struct HttpOnProgress(pub std::sync::Arc<dyn Fn(u64, u64) + Send + Sync>);
@@ -452,6 +518,8 @@ impl Default for HttpRequest {
             headers: Vec::new(),
             body: Vec::new(),
             timeout_ms: 30_000,
+            connect_timeout_ms: 0,
+            cancel: None,
             max_response_bytes: HTTP_MAX_RESPONSE,
             max_redirects: 5,
             allow_http: false,

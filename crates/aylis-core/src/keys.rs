@@ -406,9 +406,43 @@ mod tests {
     }
 }
 
+/// Um aperto do atalho global.
+#[derive(Clone, Debug, Default)]
+pub struct HotkeyPress {
+    /// O token de ativação que veio com o aperto (o portal do Wayland): com ele, trazer a janela
+    /// à frente vale ([`Ui::set_activation_token`](crate::Ui::set_activation_token)).
+    pub activation_token: Option<String>,
+}
+
+/// O pedido de um atalho global, com o que só alguns sistemas usam.
+pub struct HotkeyRequest {
+    pub modifiers: Modifiers,
+    pub key: Key,
+    /// A tecla não chega a nenhum outro programa (só no Windows).
+    pub swallow: bool,
+    /// O que o atalho faz, para o usuário (o portal do Wayland mostra na lista de atalhos).
+    pub description: String,
+    /// Um nome estável do atalho entre as execuções (o portal lembra a tecla escolhida por ele).
+    pub id: String,
+    /// Chamado em outra thread a cada aperto.
+    pub pressed: Box<dyn Fn(HotkeyPress) + Send + Sync>,
+    /// A recusa depois de aceito o pedido (veja [`GlobalHotkeyService::register`]).
+    pub failed: Box<dyn Fn(String) + Send + Sync>,
+    /// A tecla que vale de fato, em texto do sistema (no Wayland, a que o usuário confirmou ou
+    /// trocou depois nas configurações); chamado em outra thread a cada mudança.
+    pub assigned: Box<dyn Fn(String) + Send + Sync>,
+}
+
 /// Os atalhos globais do sistema (o `GlobalHotkey`): valem com o app fora de foco. Cada
 /// plataforma implementa; a que não tem o recurso devolve o erro de "sem suporte".
 pub trait GlobalHotkeyService {
+    /// Registra com o pedido completo. O padrão vai ao [`register`](Self::register) (sem a
+    /// descrição, o token nem o aviso da tecla).
+    fn register_request(&mut self, request: HotkeyRequest) -> Result<Box<dyn std::any::Any>, String> {
+        let HotkeyRequest { modifiers, key, swallow, pressed, failed, .. } = request;
+        self.register(modifiers, key, swallow, Box::new(move || pressed(HotkeyPress::default())), failed)
+    }
+
     /// Registra o atalho `modifiers` + `key`. `pressed` é chamado (em outra thread) a cada vez
     /// que ele é apertado; quem chama leva o aviso à tela pelo [`Poster`](crate::Poster). Com
     /// `swallow`, a tecla não chega a nenhum outro programa (só no Windows; nas outras é

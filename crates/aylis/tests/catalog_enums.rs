@@ -36,6 +36,7 @@ fn the_catalog_enums_are_in_the_prelude() {
     let _: Option<aylis::prelude::CallAudioRoute> = None;
     let _: Option<aylis::prelude::CallEndReason> = None;
     let _: Option<aylis::prelude::CameraQuality> = None;
+    let _: Option<aylis::prelude::CaptureCursor> = None;
     let _: Option<aylis::prelude::CaretStyle> = None;
     let _: Option<aylis::prelude::CharCase> = None;
     let _: Option<aylis::prelude::ChartKind> = None;
@@ -99,6 +100,7 @@ fn the_catalog_enums_are_in_the_prelude() {
     let _: Option<aylis::prelude::SchemeRegister> = None;
     let _: Option<aylis::prelude::ScopeKind> = None;
     let _: Option<aylis::prelude::ScreenOrientation> = None;
+    let _: Option<aylis::prelude::ScreenSource> = None;
     let _: Option<aylis::prelude::ScrollAlign> = None;
     let _: Option<aylis::prelude::ScrollBarMode> = None;
     let _: Option<aylis::prelude::SelectionMode> = None;

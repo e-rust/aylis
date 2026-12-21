@@ -2,8 +2,9 @@
 //! (não visual) diz **o que** faz, e o provedor ligado em `provider` diz **quem** faz (o trait
 //! [`OcrProvider`] do núcleo). Sem provedor ligado, vale o OCR do sistema: no Windows, o
 //! [`WindowsOcr`] (`Windows.Media.Ocr`); no macOS, o Vision (`VNRecognizeTextRequest`, macOS
-//! 10.15+, sem pedir permissão). Nas outras plataformas o padrão recusa ("sem OCR nesta
-//! plataforma"), e um provedor de outra biblioteca entra pelo mesmo trait.
+//! 10.15+, sem pedir permissão); no Linux, o [`TesseractOcr`] (a `libtesseract`, carregada na
+//! hora). Nas outras plataformas o padrão recusa ("sem OCR nesta plataforma"), e um provedor de
+//! outra biblioteca entra pelo mesmo trait.
 //!
 //! O `recognize(image)` não trava a tela: devolve o número do pedido na hora, o reconhecimento
 //! roda numa thread (`Ui::background`) e o resultado volta à tela no `on_recognized` (ou no
@@ -11,6 +12,8 @@
 
 #[cfg(all(target_os = "macos", feature = "ocr"))]
 mod vision;
+#[cfg(all(target_os = "linux", feature = "ocr"))]
+mod tesseract;
 #[cfg(all(windows, feature = "ocr"))]
 mod winrt;
 
@@ -318,13 +321,52 @@ impl OcrProvider for WindowsOcr {
 }
 
 // ---------------------------------------------------------------------------
+// O provedor do Linux
+
+/// O OCR pelo Tesseract, o provedor padrão do `TextRecognizer` no Linux: a `libtesseract` do
+/// sistema, carregada na hora (os pacotes `tesseract-ocr` e o da língua, como
+/// `tesseract-ocr-por`); reconhece nas línguas instaladas. Sem ela, ou fora do Linux, o
+/// componente existe e o pedido volta com o erro que diz o que instalar.
+#[derive(Default)]
+pub struct TesseractOcr;
+
+impl Component for TesseractOcr {
+    fn class_name(&self) -> &'static str {
+        "TesseractOcr"
+    }
+
+    fn provided(&self) -> Option<Provided<'_>> {
+        Some(Provided::Ocr(self))
+    }
+}
+
+impl OcrProvider for TesseractOcr {
+    fn languages(&self) -> Vec<String> {
+        #[cfg(all(target_os = "linux", feature = "ocr"))]
+        return tesseract::languages();
+        #[cfg(not(all(target_os = "linux", feature = "ocr")))]
+        Vec::new()
+    }
+
+    fn recognizer(&self) -> OcrRecognizer {
+        #[cfg(all(target_os = "linux", feature = "ocr"))]
+        return std::sync::Arc::new(tesseract::recognize);
+        #[cfg(all(target_os = "linux", not(feature = "ocr")))]
+        return std::sync::Arc::new(|_: &Image, _: &str| Err(aylis_core::messages::t("o OCR ficou fora deste app: ligue a feature `ocr` do aylis")));
+        #[cfg(not(target_os = "linux"))]
+        std::sync::Arc::new(|_: &Image, _: &str| Err("sem OCR nesta plataforma (o TesseractOcr só reconhece no Linux)".to_string()))
+    }
+}
+
+// ---------------------------------------------------------------------------
 // O componente
 
 /// O reconhecimento de texto em imagem. Não visual: `recognize(image)` devolve o número do
 /// pedido e o texto chega no `on_recognized` (ou a falha no `on_error`).
 #[derive(Default)]
 pub struct TextRecognizer {
-    /// O provedor do OCR (vazio: o do sistema, o `WindowsOcr` no Windows e o Vision no macOS).
+    /// O provedor do OCR (vazio: o do sistema, o `WindowsOcr` no Windows, o Vision no macOS e o
+    /// `TesseractOcr` no Linux).
     pub provider: Option<ComponentId>,
     /// A língua do texto, em BCP-47 (`pt-BR`, `en-US`); vazio: a do sistema.
     pub language: String,
@@ -332,24 +374,28 @@ pub struct TextRecognizer {
     next: u64,
 }
 
-/// O reconhecedor do sistema: o Vision no macOS e, nas outras plataformas, o `WindowsOcr` (que
-/// fora do Windows recusa).
+/// O reconhecedor do sistema: o Vision no macOS, o Tesseract no Linux e, nas outras
+/// plataformas, o `WindowsOcr` (que fora do Windows recusa).
 fn system_recognizer() -> OcrRecognizer {
+    #[cfg(target_os = "linux")]
+    return TesseractOcr.recognizer();
     #[cfg(all(target_os = "macos", feature = "ocr"))]
     return std::sync::Arc::new(vision::recognize);
     #[cfg(all(target_os = "macos", not(feature = "ocr")))]
     return std::sync::Arc::new(|_: &Image, _: &str| Err(aylis_core::messages::t("o OCR ficou fora deste app: ligue a feature `ocr` do aylis")));
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     WindowsOcr.recognizer()
 }
 
 /// As línguas do OCR do sistema.
 fn system_languages() -> Vec<String> {
+    #[cfg(target_os = "linux")]
+    return TesseractOcr.languages();
     #[cfg(all(target_os = "macos", feature = "ocr"))]
     return vision::languages();
     #[cfg(all(target_os = "macos", not(feature = "ocr")))]
     return Vec::new();
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     WindowsOcr.languages()
 }
 

@@ -8,7 +8,11 @@
 //! | Windows, Linux, macOS | `storage.json` na pasta de dados do app (a mesma do `remember_placement`) |
 //! | Android, iOS | `storage.json` na pasta interna do app |
 //!
-//! Para os arquivos do próprio app, `data_dir()` e `cache_dir()` dizem a pasta de cada um.
+//! Para os arquivos do próprio app, `data_dir()` e `cache_dir()` dizem a pasta de cada um;
+//! `state_dir()` (logs, histórico, buffers) e `content_dir()` (os arquivos grandes: modelos,
+//! bibliotecas baixadas) são outras no Linux (`~/.local/state` e `~/.local/share`, pois a de
+//! dados é o `~/.config`) e a de dados nas outras plataformas. `known_folder("videos")` diz onde
+//! o usuário tem as pastas conhecidas (Vídeos, Imagens, Downloads...), na língua dele.
 //!
 //! Não é lugar de senha nem de token: nada é cifrado.
 
@@ -99,6 +103,9 @@ impl Component for LocalStorage {
             MethodInfo::new("clear", &[], None),
             MethodInfo::new("data_dir", &[], Some(PropKind::String)),
             MethodInfo::new("cache_dir", &[], Some(PropKind::String)),
+            MethodInfo::new("state_dir", &[], Some(PropKind::String)),
+            MethodInfo::new("content_dir", &[], Some(PropKind::String)),
+            MethodInfo::new("known_folder", &[PropKind::Enum(<aylis_core::KnownFolder as aylis_core::PropEnum>::NAMES)], Some(PropKind::String)).params(&["folder"]),
         ];
         METHODS
     }
@@ -114,6 +121,13 @@ impl Component for LocalStorage {
             "clear" => self.clear(ctx.ui).map(|_| PropValue::Null),
             "data_dir" => Ok(PropValue::String(storage::data_dir(ctx.ui).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default())),
             "cache_dir" => Ok(PropValue::String(storage::cache_dir(ctx.ui).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default())),
+            "state_dir" => Ok(PropValue::String(storage::state_dir(ctx.ui).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default())),
+            "content_dir" => Ok(PropValue::String(storage::content_dir(ctx.ui).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default())),
+            "known_folder" => {
+                let name = text(0);
+                let folder = <aylis_core::KnownFolder as aylis_core::PropEnum>::from_name(name.trim()).ok_or_else(|| format!("pasta conhecida desconhecida: '{name}'"))?;
+                Ok(PropValue::String(storage::known_folder(ctx.ui, folder).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default()))
+            }
             _ => Err(format!("LocalStorage não tem o método '{method}'")),
         }
     }

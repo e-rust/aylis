@@ -377,6 +377,18 @@ pub fn message_dlg(
     message_box(ui, "", text, kind, buttons, &[], false, BoxExtras::default(), move |ui, r, _| on_close(ui, r))
 }
 
+/// O [`message_dlg`] com o título (`title` vazio: o do tipo, como no `message_dlg`).
+pub fn message_dlg_titled(
+    ui: &mut Ui,
+    title: &str,
+    text: &str,
+    kind: DlgKind,
+    buttons: &[ModalResult],
+    on_close: impl FnOnce(&mut Ui, ModalResult) + 'static,
+) -> ComponentId {
+    message_box(ui, title, text, kind, buttons, &[], false, BoxExtras::default(), move |ui, r, _| on_close(ui, r))
+}
+
 /// A pergunta com um campo de texto (o `InputQuery`): `title`, o rótulo `label` e o texto
 /// inicial `value`, com OK e Cancelar. `on_close` recebe o texto no OK e `None` no Cancelar (ou
 /// no Esc). Feita sobre a mesma caixa do [`message_dlg`]; para não aceitar vazio, veja

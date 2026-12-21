@@ -13,6 +13,7 @@
 //! | [`EventInterceptor`] | vê (e recusa) os eventos antes dos handlers |
 //! | [`BusyWatcher`] | o que fazer enquanto o backend está ocupado |
 //! | [`FolderWatcher`] | avisa quando os arquivos de uma pasta mudam (feature `folder-watcher`) |
+//! | [`ProcessWatcher`] | avisa quando um programa abre ou fecha; [`processes`] lista os que rodam |
 //!
 //! O `aylis-controls-base` junta estes aos controles; um componente novo entra aqui quando não
 //! cria outro controle nem abre janela.
@@ -21,6 +22,14 @@ use aylis_core::{Component, ComponentId, EventArgs, EventCtx, PropEnum, TimerPre
 
 mod folder_watcher;
 pub use folder_watcher::{FOLDER_CHANGE, FOLDER_CHANGE_EVENT, FolderChange, FolderChangeEvent, FolderChangeKind, FolderWatcher};
+mod processes;
+pub use processes::{PROCESS_INFO, ProcessInfo, ProcessWatcher, processes};
+mod gpus;
+#[cfg(target_os = "linux")]
+pub use gpus::gpus_in;
+pub use gpus::{GPU_INFO, GpuInfo, gpus, vendor_name};
+mod resources;
+pub use resources::{RESOURCE_USAGE_RECORD, ResourceUsage, resource_usage};
 
 /// Registra as classes deste crate, para poderem ser criadas por nome.
 pub fn register(ui: &mut Ui) {
@@ -32,6 +41,7 @@ pub fn register(ui: &mut Ui) {
     ui.register_class::<EventInterceptor>("System");
     ui.register_class::<BusyWatcher>("System");
     ui.register_class::<FolderWatcher>("System");
+    ui.register_class::<ProcessWatcher>("System");
 }
 
 // ---------------------------------------------------------------------------
@@ -304,14 +314,19 @@ impl Component for DataModule {
 ///   avisos juntada num evento só (~500 ms). No Windows, pelo `WM_DEVICECHANGE`; no Linux, pelo
 ///   uevent do kernel (som, câmera, entrada, USB, discos, rede, Bluetooth); no macOS, no celular
 ///   e no navegador, não dispara (quem precisa confere a lista);
+/// - `on_crash_report`: o app quebrou da última vez (um pânico que derrubou o processo) e o
+///   relatório ficou no disco ([`aylis_core::crash`]): chega no início seguinte, um por
+///   relatório, e o app decide (mostrar, mandar ao suporte, ignorar). Entregue, sai do disco.
 /// - `on_session_ending` e `on_session_end`: o sistema vai desligar, reiniciar ou sair da conta.
 ///   Os dois rodam na hora, dentro do aviso do sistema. O `on_session_ending` pergunta: recusar (o
 ///   erro do handler) segura o desligamento, e a mensagem do erro aparece na tela do Windows que
 ///   lista os apps que o seguram (o usuário ainda pode forçar); o backend que responde depois não
 ///   segura. O `on_session_end` é a última chance de gravar (o Windows dá uns 5 s). No Windows,
-///   os dois; no Linux, só o `on_session_end` (o `PrepareForShutdown` do logind, com o app
-///   segurando o desligamento até o handler acabar); no macOS, a conferir; no celular e no
-///   navegador, não disparam. O serviço e o console recebem o `on_stop` do `ServiceEvents`.
+///   os dois; no Linux, o `on_session_end` no desligamento (o `PrepareForShutdown` do logind, com o
+///   app segurando o desligamento até o handler acabar) e no `SIGTERM` do fim da sessão (sair
+///   da conta em qualquer área de trabalho: o app encerra depois do handler, no máximo 5 s), e
+///   os dois ao sair da conta no GNOME, no Cinnamon e no MATE (o gerenciador de sessão
+///   pergunta); no macOS, a conferir; no celular e no navegador, não disparam. O serviço e o console recebem o `on_stop` do `ServiceEvents`.
 ///
 /// O administrador: `is_elevated()` (o processo roda como administrador; no Windows, o UAC; no
 /// Linux, o root) e `relaunch_elevated(arguments)` (reabre o app como administrador, com o UAC,
@@ -356,7 +371,7 @@ impl Component for ApplicationEvents {
         window_icon: String => "Appearance";
         events: on_key_down: aylis_core::KeyEvent, on_key_press, on_exception: ExceptionEvent, on_terminate: (), on_second_instance: Vec<String>, on_notification: NotificationEvent,
             on_suspend: (), on_resume: (), on_idle: bool, on_appearance_change: String, on_do_not_disturb_change: bool,
-            on_network_change: aylis_core::NetworkState, on_zoom_change: f64, on_devices_change: (), on_session_ending: (), on_session_end: ()
+            on_network_change: aylis_core::NetworkState, on_zoom_change: f64, on_devices_change: (), on_session_ending: (), on_session_end: (), on_crash_report: CrashReportEvent
     }
 
     fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
@@ -394,6 +409,8 @@ impl Component for ApplicationEvents {
             MethodInfo::new("is_elevated", &[], Some(PropKind::Bool)),
             MethodInfo::new("relaunch_elevated", &[PropKind::List], None).params(&["arguments"]),
             MethodInfo::new("disk_space", &[PropKind::String], Some(PropKind::Record(&DISK_SPACE_RECORD))).params(&["path"]),
+            MethodInfo::new("resource_usage", &[], Some(PropKind::Record(&RESOURCE_USAGE_RECORD))),
+            MethodInfo::new("gpus", &[], Some(PropKind::RecordList(&GPU_INFO))),
         ];
         METHODS
     }
@@ -436,6 +453,8 @@ impl Component for ApplicationEvents {
                 let space = disk_space(std::path::Path::new(&path))?;
                 PropValue::String(space.to_json())
             }
+            "resource_usage" => PropValue::String(resource_usage().to_json()),
+            "gpus" => PropValue::String(serde_json::to_string(&gpus()).unwrap_or_default()),
             _ => return Err(format!("ApplicationEvents não tem o método '{method}'")),
         })
     }
@@ -551,6 +570,50 @@ pub const EXCEPTION_EVENT: aylis_core::RecordInfo = aylis_core::RecordInfo {
 
 impl aylis_core::EventValue for ExceptionEvent {
     const ARG: aylis_core::EventArg = aylis_core::EventArg::Value(aylis_core::PropKind::Record(&EXCEPTION_EVENT));
+    fn from_args(args: &EventArgs) -> Option<Self> {
+        from_event(args)
+    }
+}
+
+/// O relatório de travamento que o `on_crash_report` recebe ([`aylis_core::crash::CrashReport`]
+/// no evento).
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct CrashReportEvent {
+    /// O arquivo do relatório (já apagado quando o evento chega: guarde o texto, se quiser).
+    pub file: String,
+    /// Quando quebrou (o horário local).
+    pub time: String,
+    /// A versão do app que quebrou.
+    pub version: String,
+    /// O sistema e a arquitetura.
+    pub system: String,
+    /// A thread que quebrou.
+    pub thread: String,
+    /// A mensagem do pânico.
+    pub message: String,
+    /// Onde (`arquivo.rs:linha:coluna`).
+    pub location: String,
+    /// A pilha de chamadas.
+    pub backtrace: String,
+}
+
+pub const CRASH_REPORT_EVENT: aylis_core::RecordInfo = aylis_core::RecordInfo {
+    name: "CrashReportEvent",
+    fields: &[
+        ("file", aylis_core::PropKind::String),
+        ("time", aylis_core::PropKind::String),
+        ("version", aylis_core::PropKind::String),
+        ("system", aylis_core::PropKind::String),
+        ("thread", aylis_core::PropKind::String),
+        ("message", aylis_core::PropKind::String),
+        ("location", aylis_core::PropKind::String),
+        ("backtrace", aylis_core::PropKind::String),
+    ],
+};
+
+impl aylis_core::EventValue for CrashReportEvent {
+    const ARG: aylis_core::EventArg = aylis_core::EventArg::Value(aylis_core::PropKind::Record(&CRASH_REPORT_EVENT));
     fn from_args(args: &EventArgs) -> Option<Self> {
         from_event(args)
     }

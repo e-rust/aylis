@@ -257,6 +257,30 @@ impl App {
         attributes
     }
 
+    /// Wayland: esconde o form soltando a janela dele (o form segue aberto, e o núcleo o vê
+    /// escondido); o `Show` a cria de novo, no `sync_windows`.
+    #[cfg(all(target_os = "linux", not(target_os = "android")))]
+    pub(crate) fn park(&mut self, form: ComponentId) {
+        if !self.parked.insert(form) {
+            return;
+        }
+        if let Some(w) = self.windows.iter().find(|w| w.form == form && !w.is_extra()) {
+            w.window.set_visible(false);
+        }
+        self.ui.pointer_cancel(form);
+        self.windows.retain(|w| w.form != form);
+        self.ui.set_form_gpu(form, None);
+        self.ui.forget_form_window(form);
+        self.ui.set_form_hidden(form, true);
+        self.update_keep_awake();
+    }
+
+    /// O form fica fora da barra de tarefas (`show_in_taskbar = false`).
+    #[cfg_attr(any(web, mobile), allow(dead_code))]
+    pub(crate) fn skips_taskbar(&self, form: ComponentId) -> bool {
+        matches!(self.ui.get_prop(form, "show_in_taskbar"), Ok(PropValue::Bool(false)))
+    }
+
     /// `remember_placement`: a posição guardada do form vira a dele, se ainda cabe nos
     /// monitores de agora (senão ele abre como se não houvesse).
     #[cfg(not(any(web, mobile)))]
@@ -352,13 +376,13 @@ impl App {
         win32::set_background(form, self.erase_color(form));
         #[cfg(windows)]
         win32::set_window_corners(&window, if window.fullscreen().is_some() { 1 } else { self.corner_preference(form) });
-        #[cfg(windows)]
+        #[cfg(any(windows, all(target_os = "linux", not(target_os = "android"))))]
         self.shape_window(&window, form);
         // O `WindowSettings` do form (ou do app), com a janela ainda escondida. Sem ele, a janela
         // fica como o sistema a cria.
         #[cfg(not(any(web, mobile)))]
         if self.ui.window_settings_of(form).is_some() {
-            apply_window_options(&window, &self.ui.window_options(form));
+            apply_window_options(&window, &self.ui.window_options(form), self.skips_taskbar(form));
         }
         #[cfg(windows)]
         if self.form_opacity(form) < 1.0 {
@@ -513,6 +537,9 @@ impl App {
         } else {
             // Fechar a janela é soltar o FormWindow.
             let closing: Vec<ComponentId> = self.windows.iter().map(|w| w.form).filter(|f| !open.contains(f)).collect();
+            // O form escondido sem janela (Wayland) que fechou: aberto de novo, aparece.
+            #[cfg(all(target_os = "linux", not(target_os = "android")))]
+            self.parked.retain(|f| open.contains(f));
             #[cfg(windows)]
             if !closing.is_empty() {
                 self.reown_windows_of(&closing);
@@ -561,6 +588,18 @@ impl App {
             open.sort_by_key(|&f| self.ui.is_modal(f));
             for form in open {
                 if self.window_of(form).is_none() {
+                    // Wayland: escondido (o `Hide`), fica sem janela; aberto escondido
+                    // (`set_start_hidden`), nem cria.
+                    #[cfg(all(target_os = "linux", not(target_os = "android")))]
+                    if self.parked.contains(&form) {
+                        continue;
+                    }
+                    #[cfg(all(target_os = "linux", not(target_os = "android")))]
+                    if crate::window_reports::ON_WAYLAND.load(std::sync::atomic::Ordering::Relaxed) && self.ui.take_start_hidden(form) {
+                        self.parked.insert(form);
+                        self.ui.set_form_hidden(form, true);
+                        continue;
+                    }
                     if let Err(e) = self.open_window(event_loop, form) {
                         self.fail(event_loop, e);
                         return;
@@ -699,7 +738,7 @@ impl App {
                 continue;
             }
             if self.window_shown(index) {
-                apply_window_options(&w.window, &self.ui.window_options(w.form));
+                apply_window_options(&w.window, &self.ui.window_options(w.form), self.skips_taskbar(w.form));
                 #[cfg(windows)]
                 self.shape_window(&w.window, w.form);
             } else {
@@ -744,7 +783,7 @@ impl App {
             return;
         }
         let w = &self.windows[index];
-        apply_window_options(&w.window, &self.ui.window_options(w.form));
+        apply_window_options(&w.window, &self.ui.window_options(w.form), self.skips_taskbar(w.form));
         #[cfg(windows)]
         self.shape_window(&w.window, w.form);
     }

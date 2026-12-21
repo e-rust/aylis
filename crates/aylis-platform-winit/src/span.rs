@@ -4,8 +4,10 @@
 //! Alt+Tab mostram uma só). O `Ui` continua com um form só: cada janela pinta o seu pedaço
 //! com o deslocamento dele e a entrada de cada uma vira um ponto do form.
 //!
-//! Por enquanto só no Windows (o Direct2D e o Skia); nas outras plataformas a propriedade não
-//! tem efeito e o form fica numa janela só.
+//! No Windows e no Linux. No X11, os pedaços ficam fora da barra de tarefas e com a principal
+//! como dona (o `WM_TRANSIENT_FOR`). No Wayland o app não posiciona janela: só o form em tela
+//! cheia vira pedaços, cada um em tela cheia no seu monitor. No macOS a propriedade não tem
+//! efeito e o form fica numa janela só.
 
 use std::num::NonZeroU32;
 
@@ -18,9 +20,17 @@ use winit::window::Window;
 
 use crate::{App, Backend, Error, FormWindow, SINGLE_SURFACE};
 
-/// Onde vale: o Windows (as janelas com dona, a placa de cada janela). No Linux e no macOS
-/// falta conferir as janelas sem moldura em cada monitor e a dona (veja os pendentes do doc).
-const SUPPORTED: bool = cfg!(windows) && !SINGLE_SURFACE;
+/// Onde vale: o Windows (as janelas com dona, a placa de cada janela) e o Linux (no Wayland, só
+/// em tela cheia). No macOS falta conferir as janelas sem moldura em cada monitor e a dona.
+const SUPPORTED: bool = cfg!(any(windows, all(target_os = "linux", not(target_os = "android")))) && !SINGLE_SURFACE;
+
+/// As janelas são Wayland: o app não as posiciona.
+fn on_wayland() -> bool {
+    #[cfg(all(target_os = "linux", not(target_os = "android")))]
+    return crate::window_reports::ON_WAYLAND.load(std::sync::atomic::Ordering::Relaxed);
+    #[allow(unreachable_code)]
+    false
+}
 
 /// Um form em vários monitores.
 pub(crate) struct SpanForm {
@@ -316,6 +326,10 @@ impl App {
         let (width, height) = self.ui.control(form).map_or((640.0, 480.0), |cb| (cb.width() as f64, cb.height() as f64));
         let size = ((width * scale * zoom).round().max(1.0) as u32, (height * scale * zoom).round().max(1.0) as u32);
         let full = self.enum_prop(form, "window_state") == "full_screen";
+        // No Wayland, só a tela cheia: cada pedaço é um monitor inteiro, em tela cheia nele.
+        if on_wayland() && !full {
+            return false;
+        }
         // Fora da tela cheia, o lugar do form; na tela cheia, o lugar para onde ele volta ao
         // sair dela (sem lugar pedido, o meio do primeiro monitor).
         let normal = match (at, monitor) {
@@ -371,6 +385,10 @@ impl App {
             w.span = None;
             w.window.set_decorations(!matches!(border.as_str(), "none" | "custom"));
             w.window.set_resizable(border != "single");
+            // Wayland: o pedaço estava em tela cheia no monitor dele.
+            if on_wayland() && !full {
+                w.window.set_fullscreen(None);
+            }
             place(&w.window, s.normal);
             if full {
                 w.window.set_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
@@ -456,7 +474,18 @@ impl App {
         // O `WindowSettings` do form vale nos pedaços também.
         #[cfg(not(any(web, mobile)))]
         if self.ui.window_settings_of(form).is_some() {
-            crate::apply_window_options(&window, &self.ui.window_options(form));
+            crate::apply_window_options(&window, &self.ui.window_options(form), self.skips_taskbar(form));
+        }
+        // X11: fora da barra de tarefas e com a principal como dona, como no Windows; Wayland:
+        // em tela cheia no monitor do pedaço.
+        #[cfg(all(target_os = "linux", not(target_os = "android")))]
+        {
+            let options = self.ui.window_options(form);
+            crate::desktop::set_x11_hints(&window, true, !options.alt_tab, options.no_activate);
+            crate::desktop::set_x11_owner(&window, Some(&self.windows[main].window));
+            if on_wayland() {
+                place(&window, piece.screen);
+            }
         }
         if !animate && show {
             window.set_visible(true);
@@ -604,6 +633,15 @@ impl FormWindow {
 
 /// Põe a janela (sem moldura) no retângulo da tela.
 fn place(window: &Window, rect: ScreenRect) {
+    // Wayland: a posição pedida não vale; o pedaço (um monitor inteiro) fica em tela cheia no
+    // monitor dele.
+    if on_wayland() {
+        let monitor = window.available_monitors().find(|m| m.position() == PhysicalPosition::new(rect.x, rect.y));
+        if monitor.is_some() {
+            window.set_fullscreen(Some(winit::window::Fullscreen::Borderless(monitor)));
+            return;
+        }
+    }
     window.set_outer_position(PhysicalPosition::new(rect.x, rect.y));
     let _ = window.request_inner_size(PhysicalSize::new(rect.width, rect.height));
 }

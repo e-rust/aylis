@@ -54,17 +54,26 @@ impl IActivateAudioInterfaceCompletionHandler_Impl for Activated_Impl {
 pub(crate) const PROCESS_LOOPBACK_RATE: u32 = 48_000;
 pub(crate) const PROCESS_LOOPBACK_CHANNELS: u16 = 2;
 
-/// Abre o cliente de áudio que grava tudo o que toca no sistema menos a árvore de processos
-/// deste app.
-fn open_process_loopback() -> Result<IAudioClient, String> {
+/// De quem é o som gravado pelo loopback por processo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ProcessAudio {
+    /// Tudo o que toca no sistema menos a árvore de processos deste app.
+    ExcludeSelf,
+    /// Só o processo e os filhos dele.
+    Include(u32),
+}
+
+/// Abre o cliente de áudio do loopback por processo.
+fn open_process_loopback(target: ProcessAudio) -> Result<IAudioClient, String> {
+    let (pid, mode) = match target {
+        // SAFETY: sem parâmetros; só lê o id do processo.
+        ProcessAudio::ExcludeSelf => (unsafe { GetCurrentProcessId() }, PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE),
+        ProcessAudio::Include(pid) => (pid, PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE),
+    };
     let mut params = AUDIOCLIENT_ACTIVATION_PARAMS {
         ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
         Anonymous: AUDIOCLIENT_ACTIVATION_PARAMS_0 {
-            ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS {
-                // SAFETY: sem parâmetros; só lê o id do processo.
-                TargetProcessId: unsafe { GetCurrentProcessId() },
-                ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE,
-            },
+            ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS { TargetProcessId: pid, ProcessLoopbackMode: mode },
         },
     };
     // Sem o `Drop` do PROPVARIANT: ele chamaria o PropVariantClear, que libera o blob com o
@@ -107,9 +116,10 @@ fn open_process_loopback() -> Result<IAudioClient, String> {
     unknown.ok_or("loopback sem o app: sem cliente")?.cast::<IAudioClient>().map_err(|e| e.to_string())
 }
 
-/// A thread da entrada `loopback:exclude-self`: abre o loopback por processo e entrega cada
-/// bloco a `take` (48 kHz, estéreo) até `quit`.
+/// A thread da entrada `loopback:exclude-self` ou `process:<pid>`: abre o loopback por processo
+/// e entrega cada bloco a `take` (48 kHz, estéreo) até `quit`.
 pub(crate) fn run_process_loopback(
+    target: ProcessAudio,
     quit: &std::sync::atomic::AtomicBool,
     ready: &std::sync::mpsc::Sender<Result<(), String>>,
     take: &mut dyn FnMut(&mut dyn Iterator<Item = f32>),
@@ -118,7 +128,7 @@ pub(crate) fn run_process_loopback(
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
-    let client = match open_process_loopback() {
+    let client = match open_process_loopback(target) {
         Ok(c) => c,
         Err(e) => {
             let _ = ready.send(Err(e));

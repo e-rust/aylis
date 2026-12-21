@@ -1,6 +1,7 @@
 {
   "HttpClient": { "props": { "base_url": "https://api.exemplo.com/v1", "headers": [{"name": "Accept", "value": "application/json"}], "request_timeout": 15000 } },
   "KeyboardCapture": { "props": { "alt_f4": true } },
+  "ScreenCapture": { "props": { "source": "choose_monitor", "fps": 30, "cursor": "embedded" } },
   "OfficeConverter": { "props": { "timeout": 90 } },
   "WordListSpellChecker": { "props": { "words": "Aylis;DataGrid;ClientDataSet", "file": "assets/termos.txt" } },
   "HunspellSpellChecker": { "props": { "language": "pt_BR", "dictionary": "assets/dictionaries" } },
@@ -111,6 +112,8 @@
   "Model3D": { "size": [352, 272] },
   "GlobalHotkey": { "props": { "shortcut": "Ctrl+Alt+F9" } },
   "FolderWatcher": { "props": { "path": "dados/entrada", "recursive": true } },
+  "ProcessWatcher": { "props": { "names": "zoom;teams" } },
   "TextRecognizer": { "props": { "language": "pt-BR" } },
-  "WindowsOcr": {}
+  "WindowsOcr": {},
+  "TesseractOcr": {}
 }

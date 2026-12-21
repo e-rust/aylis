@@ -64,7 +64,7 @@ impl App {
         }
         self.sync_form_size(index);
         self.store_placement(index);
-        #[cfg(windows)]
+        #[cfg(any(windows, all(target_os = "linux", not(target_os = "android"))))]
         self.apply_shape(index);
         // Maximizar ou encaixar (Win+Shift+seta) também leva a outro monitor.
         self.follow_monitor(index, false);
@@ -102,6 +102,18 @@ impl App {
             if command == WindowCommand::UpdateOptions {
                 #[cfg(not(any(web, mobile)))]
                 self.update_window_options(form);
+                continue;
+            }
+            // Wayland: a janela não se esconde (o winit ignora o `set_visible(false)`). Escondida,
+            // ela sai (o form fica aberto); mostrada, o `sync_windows` a cria de novo.
+            #[cfg(all(target_os = "linux", not(target_os = "android")))]
+            if crate::window_reports::ON_WAYLAND.load(std::sync::atomic::Ordering::Relaxed) && matches!(command, WindowCommand::Hide | WindowCommand::Show) && !self.spans.contains_key(&form) {
+                if command == WindowCommand::Hide {
+                    self.park(form);
+                } else if self.parked.remove(&form) {
+                    self.ui.set_form_hidden(form, false);
+                    self.ui.request_repaint();
+                }
                 continue;
             }
             // O form em vários monitores (ou que pode virar): o lugar, o tamanho e a tela cheia
@@ -368,7 +380,20 @@ impl App {
                     }
                     self.update_gpu(form);
                 }
-                #[cfg(not(windows))]
+                // Linux: a transparência e a região de entrada na forma.
+                #[cfg(all(target_os = "linux", not(target_os = "android")))]
+                WindowCommand::UpdateCorners => {
+                    window.set_transparent(self.see_through(form));
+                    if self.form_shape(form).is_some() {
+                        window.set_decorations(false);
+                    }
+                    for index in 0..self.windows.len() {
+                        if self.windows[index].form == form {
+                            self.apply_shape(index);
+                        }
+                    }
+                }
+                #[cfg(not(any(windows, all(target_os = "linux", not(target_os = "android")))))]
                 WindowCommand::UpdateCorners => {}
                 WindowCommand::Close | WindowCommand::BringToFront | WindowCommand::UpdateGpu | WindowCommand::UpdateSpan | WindowCommand::UpdateScale | WindowCommand::UpdateOptions | WindowCommand::UpdateKeepAwake | WindowCommand::UpdateCursorConfine => {}
             }
@@ -462,7 +487,7 @@ impl App {
 
     /// A região da janela `index` na forma do form (Windows: os cliques fora dela vão para trás)
     /// e o desfoque do `WindowSettings.blur`, recortado pela forma.
-    #[cfg(windows)]
+    #[cfg(any(windows, all(target_os = "linux", not(target_os = "android"))))]
     pub(crate) fn apply_shape(&self, index: usize) {
         if let Some(w) = self.windows.get(index) {
             self.shape_window(&w.window, w.form);
@@ -477,6 +502,35 @@ impl App {
         // O winit não desfoca no Windows: pela composição (o vidro fosco do form transparente).
         let blur = self.ui.window_settings_of(form).is_some() && self.ui.window_options(form).blur;
         win32::set_window_blur(window, blur, shape, scale);
+    }
+
+    /// Linux: a região de entrada (e, no X11 sem compositor, a do desenho) na forma do form; o
+    /// desenho suave da borda e dos furos é do Aylis, pela transparência da janela.
+    #[cfg(all(target_os = "linux", not(target_os = "android")))]
+    pub(crate) fn shape_window(&self, window: &Window, form: ComponentId) {
+        let mut scale = if self.ui.physical_pixels(form) { 1.0 } else { window.scale_factor() } * self.ui.form_zoom(form) as f64;
+        let mut size = window.inner_size();
+        // No Wayland, a região é em coordenadas da superfície (as lógicas, sem a escala).
+        if crate::window_reports::is_wayland_window(window) {
+            let factor = window.scale_factor().max(f64::EPSILON);
+            scale /= factor;
+            size = winit::dpi::PhysicalSize::new((f64::from(size.width) / factor).round() as u32, (f64::from(size.height) / factor).round() as u32);
+        }
+        // A forma em pedaços (`span_monitors`) é do form inteiro: as janelas dele ficam
+        // retangulares.
+        let spanned = self.spans.contains_key(&form);
+        let mut shaped = self.shaped.borrow_mut();
+        match self.form_shape(form).filter(|_| !spanned && size.width > 0 && size.height > 0) {
+            Some(shape) => {
+                let rects = crate::shape_region::shape_rects(&shape, (size.width, size.height), scale as f32);
+                crate::window_reports::set_input_shape(window, Some(&rects));
+                shaped.insert(window.id());
+            }
+            // Só a janela que tinha forma volta ao retângulo (não a cada mudança de tamanho).
+            None if shaped.remove(&window.id()) => crate::window_reports::set_input_shape(window, None),
+            None => return,
+        }
+        window.request_redraw();
     }
 
     /// O nível da janela do form: por cima de todas (`topmost`), por baixo (`bottommost`) ou

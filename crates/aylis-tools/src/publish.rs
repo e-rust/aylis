@@ -281,6 +281,7 @@ fn linux_wsl(project: &Project, options: &Options, out: &Path, control: &Control
     let exe = out.join(&app_file);
     sink(Event::Line(format!("{} ({})", exe.display(), size(&exe)), LineKind::Tool));
     check_glibc(&exe, sink);
+    let beside = win_installer::copy_files(project, &project.publish.linux.files, "publish.linux.files", out, sink)?;
     if project.kind == aylis_project::ProjectKind::Service {
         // A unidade do systemd ao lado (com o caminho do executável no Linux; o `--install` grava
         // a dele com o caminho da hora). Sem pacote: o serviço se registra pelo `--install`.
@@ -295,8 +296,11 @@ fn linux_wsl(project: &Project, options: &Options, out: &Path, control: &Control
         return Ok(Published { main: exe, dir: out.to_path_buf() });
     }
     if options.installer {
-        // O mesmo `.deb` do Linux, montado aqui (o executável veio do WSL).
-        let deb = linux_package(project, &[(app_file.clone(), exe)], &app_file, out, sink)?;
+        // O mesmo `.deb` do Linux, montado aqui (o executável veio do WSL), com os arquivos que o
+        // projeto pede ao lado dele.
+        let mut files = vec![(app_file.clone(), exe)];
+        files.extend(beside.iter().filter_map(|p| Some((p.file_name()?.to_string_lossy().to_string(), p.clone()))));
+        let deb = linux_package(project, &files, &app_file, out, sink)?;
         return Ok(Published { main: deb, dir: out.to_path_buf() });
     }
     Ok(Published { main: exe, dir: out.to_path_buf() })
@@ -370,6 +374,10 @@ fn desktop_rust(project: &Project, options: &Options, out: &Path, control: &Cont
         });
         extra.extend(webview2_fixed_runtime(project, out, control, sink)?);
         extra.extend(win_installer::copy_extra_files(project, out, sink)?);
+    }
+    // No Linux, as bibliotecas de terceiros (`publish.linux.files`), achadas pelo `rpath`.
+    if cfg!(target_os = "linux") {
+        extra.extend(win_installer::copy_files(project, &project.publish.linux.files, "publish.linux.files", out, sink)?);
     }
     // O serviço: o que o registra no sistema (o executável faz com `--install`; a unidade e o
     // `.plist` vão ao lado dele para quem registra à mão).
@@ -746,6 +754,9 @@ fn desktop_shell(project: &Project, options: &Options, out: &Path, control: &Con
         visual_cpp_runtime(project, &app, sink)?;
         webview2_fixed_runtime(project, &app, control, sink)?;
         win_installer::copy_extra_files(project, &app, sink)?;
+    }
+    if cfg!(target_os = "linux") {
+        win_installer::copy_files(project, &project.publish.linux.files, "publish.linux.files", &app, sink)?;
     }
     let signing = if cfg!(windows) && !options.debug {
         crate::codesign::plan(options.unsigned || project.publish.windows.skip_signing, crate::codesign::Config::from_settings())
@@ -2944,6 +2955,11 @@ fn linux_package(project: &Project, files: &[(String, PathBuf)], main: &str, out
         LinuxInstaller::Flatpak => format!("instale com: flatpak install --user {file}"),
     };
     sink(Event::Line(format!("{} ({}; {how})", package.display(), size(&package)), LineKind::Tool));
+    // O AppImage se atualiza pelo `Updater` (o arquivo inteiro): o manifesto ao lado dele.
+    if kind == LinuxInstaller::AppImage && aylis_build::used_classes(&project.dir().join("forms")).iter().any(|c| c == "Updater") {
+        let manifest = write_update_manifest(project, &package, &[], None)?;
+        sink(Event::Line(format!("{} (suba junto com o AppImage)", manifest.display()), LineKind::Tool));
+    }
     Ok(package)
 }
 

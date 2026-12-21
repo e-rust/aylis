@@ -593,3 +593,48 @@ fn http_blocking_works_in_a_worker_thread() {
     assert!(big.unwrap_err().contains("limite"));
     assert!(http_blocking(HttpRequest::get("http://example.com/")).unwrap_err().contains("sem TLS"));
 }
+
+/// Pedido de um app de gravação: cancelar de outra thread fecha a conexão onde ela estiver
+/// (esperando a resposta ou lendo o corpo), sem esperar o prazo.
+#[test]
+fn a_request_is_cancelled_from_another_thread() {
+    use aylis_core::providers::{HTTP_CANCELLED, HttpCancel};
+    use aylis_providers::net::http_blocking;
+    let port = http_server();
+    let slow_body = slow_body_server();
+    for url in [format!("http://127.0.0.1:{port}/slow"), format!("http://127.0.0.1:{slow_body}/stream")] {
+        let cancel = HttpCancel::new();
+        let mut request = HttpRequest::get(url.clone());
+        request.cancel = Some(cancel.clone());
+        let started = std::time::Instant::now();
+        let worker = std::thread::spawn(move || http_blocking(request));
+        std::thread::sleep(Duration::from_millis(300));
+        cancel.cancel();
+        let result = worker.join().unwrap();
+        assert_eq!(result.unwrap_err(), HTTP_CANCELLED, "{url}");
+        assert!(started.elapsed() < Duration::from_millis(800), "{url}: {:?}", started.elapsed());
+    }
+    // Já cancelado: nem sai.
+    let cancel = HttpCancel::new();
+    cancel.cancel();
+    let mut request = HttpRequest::get(format!("http://127.0.0.1:{port}/echo"));
+    request.cancel = Some(cancel);
+    assert_eq!(std::thread::spawn(move || http_blocking(request)).join().unwrap().unwrap_err(), HTTP_CANCELLED);
+    // O pedido sem cancelamento segue no agente comum.
+    let ok = std::thread::spawn(move || http_blocking(HttpRequest::get(format!("http://127.0.0.1:{port}/echo")))).join().unwrap();
+    assert_eq!(ok.unwrap().status, 200);
+}
+
+/// O prazo de conectar vale sozinho: um endereço que não responde falha nele, sem esperar o
+/// prazo do pedido inteiro.
+#[test]
+fn the_connect_timeout_is_separate_from_the_request_timeout() {
+    use aylis_providers::net::http_blocking;
+    let mut request = HttpRequest::get("https://10.255.255.1/");
+    request.proxy = aylis_core::providers::HttpProxy::None;
+    request.timeout_ms = 20_000;
+    request.connect_timeout_ms = 400;
+    let started = std::time::Instant::now();
+    let error = std::thread::spawn(move || http_blocking(request)).join().unwrap().unwrap_err();
+    assert!(started.elapsed() < Duration::from_secs(3), "{:?}: {error}", started.elapsed());
+}

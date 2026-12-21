@@ -1,6 +1,6 @@
 # HttpClient
 
-Um cliente HTTP (componente não visual). `base_url` é o começo dos endereços relativos; `headers` vão em todo pedido (o `Authorization`, o `Accept`); `request_timeout`, `max_response_size` e `max_redirects` são os limites; `allow_http` aceita `http://` para fora deste computador (desligado: só `https://`).
+Um cliente HTTP (componente não visual). `base_url` é o começo dos endereços relativos; `headers` vão em todo pedido (o `Authorization`, o `Accept`); `request_timeout` (o pedido inteiro), `connect_timeout` (só conectar), `max_response_size` e `max_redirects` são os limites; `allow_http` aceita `http://` para fora deste computador (desligado: só `https://`).
 
 **Paleta:** System · **componente não visual**
 
@@ -13,10 +13,11 @@ Um cliente HTTP (componente não visual). `base_url` é o começo dos endereços
 | `base_url` | Endereço base | texto | O começo dos endereços relativos (`https://api.exemplo.com/v1`). |
 | `headers` | Cabeçalhos | lista de `HttpHeader` | Os cabeçalhos de todo pedido (a lista de `{name, value}`). |
 | `request_timeout` | Prazo do pedido | duração (ms) | O prazo de cada pedido, em milissegundos (0: sem prazo). |
+| `connect_timeout` | Tempo limite para conectar | duração (ms) | O prazo só para conectar ao servidor, em milissegundos (0: só o `request_timeout`): o servidor fora do ar falha logo, sem encurtar o download grande. |
 | `max_response_size` | Maior resposta | inteiro | A maior resposta aceita, em bytes. |
 | `max_redirects` | Máximo de redirecionamentos | inteiro | Quantos redirecionamentos seguir (0: nenhum). |
 | `allow_http` | Aceitar HTTP sem TLS | lógico | Aceita `http://` sem TLS para fora deste computador. |
-| `cancel_on_close` | Cancelar ao fechar o form | lógico | Ao fechar o form, esquece os pedidos que esperam resposta (nem o `on_response` nem o `on_error` chegam). Desligado, eles chegam com o form fechado. Não vale para o `fetch`. |
+| `cancel_on_close` | Cancelar ao fechar o form | lógico | Ao fechar o form, cancela os pedidos que esperam resposta (nem o `on_response` nem o `on_error` chegam). Desligado, eles chegam com o form fechado. Não vale para o `fetch`. |
 | `proxy` | Proxy | um de: `system`, `none`, `custom` | Por onde os pedidos saem (o proxy do sistema, direto ou o do `proxy_url`). |
 | `proxy_url` | Endereço do proxy | texto | O endereço do proxy do `proxy: custom` (`http://10.0.0.1:3128`; com `usuário:senha@` se ele pedir). |
 | `provider` | Provedor | componente | O provedor (vazio: o do Aylis). |

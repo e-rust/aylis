@@ -209,11 +209,30 @@ fn tree(project: &Project, files: &[(String, PathBuf)], main: &str) -> Result<Tr
     Ok(t)
 }
 
+/// O iniciar com o login de todos os usuários (`publish.linux.autostart`, só no `.deb` e no
+/// `.rpm`): o `.desktop` em `/etc/xdg/autostart`, com o nome do `set_start_with_login` do app,
+/// para o usuário que desliga pelo app sobrepor este (o `Hidden=true` no dele).
+pub const AUTOSTART_DIR: &str = "etc/xdg/autostart";
+
+/// O `.desktop` do autostart: o atalho do `/usr/bin` com os argumentos de
+/// `publish.linux.autostart_args` (sem quebra de linha; o `%` dobrado, como pede o `Exec`).
+pub fn autostart_entry(project: &Project) -> String {
+    let id = package_id(project);
+    let args: String = project.publish.linux.autostart_args.chars().filter(|c| !c.is_control()).collect::<String>().replace('%', "%%");
+    let args = if args.trim().is_empty() { String::new() } else { format!(" {}", args.trim()) };
+    let name: String = project.app_name().chars().filter(|c| !c.is_control()).collect();
+    format!("[Desktop Entry]\nType=Application\nName={name}\nExec=/usr/bin/{id}{args}\nX-GNOME-Autostart-enabled=true\n")
+}
+
 /// Monta o pacote do formato de `publish.linux.installer` em `out` e devolve o caminho dele.
 pub fn build(project: &Project, files: &[(String, PathBuf)], main: &str, out: &Path) -> Result<PathBuf, String> {
     std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
-    let t = tree(project, files, main)?;
-    match project.publish.linux.kind() {
+    let mut t = tree(project, files, main)?;
+    let kind = project.publish.linux.kind();
+    if project.publish.linux.autostart && matches!(kind, LinuxInstaller::Deb | LinuxInstaller::Rpm) {
+        t.file(format!("{AUTOSTART_DIR}/{}.desktop", package_id(project)), autostart_entry(project).into_bytes(), 0o644);
+    }
+    match kind {
         LinuxInstaller::Deb => deb(project, &t, out),
         LinuxInstaller::Rpm => rpm(project, &t, out),
         LinuxInstaller::AppImage => appimage(project, &t, main, out),
@@ -262,14 +281,15 @@ pub fn rpm_spec(project: &Project, stage: &Path, icons: &[String]) -> String {
          %description\n{}\n\n\
          %install\nmkdir -p %{{buildroot}}\ncp -a '{}'/. %{{buildroot}}/\n\n\
          %post\n{hook}\n\n%postun\n{hook}\n\n\
-         %files\n/opt/{id}\n/usr/bin/{id}\n/usr/share/applications/{id}.desktop\n{}",
+         %files\n/opt/{id}\n/usr/bin/{id}\n/usr/share/applications/{id}.desktop\n{}{}",
         rpm_version(&project.version()),
         project.app_name(),
         maintainer(project),
         requires.join(" "),
         description(project),
         stage.display(),
-        icons.iter().map(|i| format!("/{i}\n")).collect::<String>()
+        icons.iter().map(|i| format!("/{i}\n")).collect::<String>(),
+        if project.publish.linux.autostart { format!("/{AUTOSTART_DIR}/{id}.desktop\n") } else { String::new() },
     )
 }
 
@@ -522,6 +542,30 @@ mod tests {
         assert!(executable("backend/app", "x", b"\x7fELF") && !executable("backend/main.py", "x", b"print"));
         let _ = std::fs::remove_dir_all(&base);
         let _ = std::fs::remove_dir_all(&ts_base);
+    }
+
+    /// Pedido de um app de gravação: com `autostart`, o `.deb` e o `.rpm` levam o `.desktop` em
+    /// `/etc/xdg/autostart` com o nome do `set_start_with_login` e os argumentos; sem, nada.
+    #[test]
+    fn the_package_autostart_goes_to_the_system_autostart_folder() {
+        let (base, mut p) = project(Language::Rust, "autostart");
+        let app = base.join("pub");
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::write(app.join("minha-loja"), b"\x7fELF fake").unwrap();
+        std::fs::write(app.join("libavcodec.so.61"), b"\x7fELF lib").unwrap();
+        let wanted = "etc/xdg/autostart/minha-loja.desktop";
+        let deb = build(&p, &files_in(&app).unwrap(), "minha-loja", &base.join("out")).unwrap();
+        assert!(deb_file(&deb, wanted).is_none(), "sem autostart");
+        assert!(deb_file(&deb, "opt/minha-loja/libavcodec.so.61").is_some(), "a biblioteca ao lado do executável");
+        p.publish.linux.autostart = true;
+        p.publish.linux.autostart_args = "--autostart 50%".into();
+        let deb = build(&p, &files_in(&app).unwrap(), "minha-loja", &base.join("out2")).unwrap();
+        let entry = String::from_utf8(deb_file(&deb, wanted).expect("o autostart")).unwrap();
+        assert!(entry.contains("Exec=/usr/bin/minha-loja --autostart 50%%\n") && entry.contains("Name=Minha_Loja\n"), "{entry}");
+        assert!(rpm_spec(&p, Path::new("/tmp/x"), &[]).contains("/etc/xdg/autostart/minha-loja.desktop\n"));
+        p.publish.linux.autostart = false;
+        assert!(!rpm_spec(&p, Path::new("/tmp/x"), &[]).contains("autostart"));
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// O relatório do player de música (21/11): com espaço no nome do app, o menu abre pelo

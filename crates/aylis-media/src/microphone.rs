@@ -30,6 +30,13 @@ pub struct Microphone {
     devices: RefCell<Option<String>>,
     /// A barra da última pintura (0 a 1): igual, o medidor não pede quadro a 30 por segundo.
     shown: Cell<f32>,
+    /// Avisa quando outro programa começa ou para de usar um microfone (`on_others_change`),
+    /// com a lista em `others`: a gravação automática quando uma reunião abre o microfone.
+    /// Não liga o microfone deste app.
+    pub watch_others: bool,
+    /// Os outros programas usando o microfone agora (JSON, no formato `MicrophoneUser`).
+    others: String,
+    watch: Option<crate::mic_users::MicrophoneWatch>,
 }
 
 impl Default for Microphone {
@@ -45,6 +52,9 @@ impl Default for Microphone {
             error: RefCell::default(),
             devices: RefCell::default(),
             shown: Cell::new(0.0),
+            watch_others: false,
+            others: "[]".into(),
+            watch: None,
         }
     }
 }
@@ -81,6 +91,39 @@ impl Microphone {
     }
 
     fn set_devices_json(&mut self, _: String) {}
+
+    fn others_json(&self) -> String {
+        self.others.clone()
+    }
+
+    fn set_others_json(&mut self, _: String) {}
+
+    /// Liga ou desliga a observação dos outros programas (`watch_others`).
+    fn sync_watch(&mut self, ctx: &mut EventCtx<'_>) {
+        self.watch = None;
+        if !self.watch_others || ctx.ui.design_mode() {
+            self.others = "[]".into();
+            return;
+        }
+        let (poster, id) = (ctx.ui.poster(), ctx.id);
+        let changed = Box::new(move |list: Vec<crate::mic_users::MicrophoneUser>| {
+            let json = crate::mic_users::format_microphone_users(&list);
+            poster.post(move |ui| {
+                let changed = ui.get_mut::<Microphone>(id).filter(|m| m.watch.is_some()).is_some_and(|m| {
+                    let changed = m.others != json;
+                    m.others = json.clone();
+                    changed
+                });
+                if changed {
+                    ui.fire(id, "on_others_change", &EventArgs::Text(json));
+                }
+            });
+        });
+        match crate::mic_users::MicrophoneWatch::start(changed) {
+            Ok(watch) => self.watch = Some(watch),
+            Err(e) => ctx.fire("on_error", EventArgs::Text(e)),
+        }
+    }
 
     fn options(&self) -> RecordOptions {
         RecordOptions { format: self.format, channels: self.channels.min(2) as u16 }
@@ -197,9 +240,11 @@ impl Component for Microphone {
         active: bool => "Behavior",
         monitor: String as RecordList(&crate::OUTPUT_SPEC_RECORD) => "Behavior",
         channels: u32 => "Behavior",
-        format: RecordFormat => "Behavior";
-        events: on_error: String;
-        computed: devices: String as RecordList(&crate::capture::INPUT_DEVICE_RECORD) => devices_json / set_devices_json
+        format: RecordFormat => "Behavior",
+        watch_others: bool => "Behavior";
+        events: on_error: String, on_others_change: String;
+        computed: devices: String as RecordList(&crate::capture::INPUT_DEVICE_RECORD) => devices_json / set_devices_json,
+            others: String as RecordList(&crate::mic_users::MICROPHONE_USER_RECORD) => others_json / set_others_json
     }
 
     fn methods(&self) -> &'static [MethodInfo] {
@@ -248,6 +293,7 @@ impl Component for Microphone {
         match name {
             "active" | "device" => self.sync(ctx),
             "monitor" => self.apply_monitor(),
+            "watch_others" => self.sync_watch(ctx),
             _ => {}
         }
     }

@@ -377,8 +377,9 @@ fn default_connect(request: WebSocketRequest, mut events: aylis_core::providers:
 // HttpClient
 
 /// Um cliente HTTP (componente não visual). `base_url` é o começo dos endereços relativos;
-/// `headers` vão em todo pedido (o `Authorization`, o `Accept`); `request_timeout`,
-/// `max_response_size` e `max_redirects` são os limites; `allow_http` aceita `http://` para
+/// `headers` vão em todo pedido (o `Authorization`, o `Accept`); `request_timeout` (o pedido
+/// inteiro), `connect_timeout` (só conectar), `max_response_size` e `max_redirects` são os
+/// limites; `allow_http` aceita `http://` para
 /// fora deste computador (desligado: só `https://`).
 ///
 /// O `request(method, url, body, headers)` devolve o número do pedido; a resposta chega no
@@ -413,13 +414,16 @@ pub struct HttpClient {
     pub headers: String,
     /// O prazo de cada pedido, em milissegundos (0: sem prazo).
     pub request_timeout: u32,
+    /// O prazo só para conectar ao servidor, em milissegundos (0: só o `request_timeout`): o
+    /// servidor fora do ar falha logo, sem encurtar o download grande.
+    pub connect_timeout: u32,
     /// A maior resposta aceita, em bytes.
     pub max_response_size: u32,
     /// Quantos redirecionamentos seguir (0: nenhum).
     pub max_redirects: u32,
     /// Aceita `http://` sem TLS para fora deste computador.
     pub allow_http: bool,
-    /// Ao fechar o form, esquece os pedidos que esperam resposta (nem o `on_response` nem o
+    /// Ao fechar o form, cancela os pedidos que esperam resposta (nem o `on_response` nem o
     /// `on_error` chegam). Desligado, eles chegam com o form fechado. Não vale para o `fetch`.
     pub cancel_on_close: bool,
     /// Por onde os pedidos saem (o proxy do sistema, direto ou o do `proxy_url`).
@@ -431,11 +435,13 @@ pub struct HttpClient {
     pub provider: Option<ComponentId>,
     next: i64,
     pending: Vec<i64>,
+    /// O cancelamento de cada pedido que espera: o `cancel` fecha a conexão de verdade.
+    cancels: Vec<(i64, aylis_core::providers::HttpCancel)>,
 }
 
 impl Default for HttpClient {
     fn default() -> Self {
-        Self { base_url: String::new(), headers: String::new(), request_timeout: 30_000, max_response_size: 16 * 1024 * 1024, max_redirects: 5, allow_http: false, cancel_on_close: false, proxy: HttpProxy::System, proxy_url: String::new(), provider: None, next: 0, pending: Vec::new() }
+        Self { base_url: String::new(), headers: String::new(), request_timeout: 30_000, connect_timeout: 0, max_response_size: 16 * 1024 * 1024, max_redirects: 5, allow_http: false, cancel_on_close: false, proxy: HttpProxy::System, proxy_url: String::new(), provider: None, next: 0, pending: Vec::new(), cancels: Vec::new() }
     }
 }
 
@@ -460,6 +466,7 @@ impl HttpClient {
             request.set_header(&k, v);
         }
         request.timeout_ms = self.request_timeout;
+        request.connect_timeout_ms = self.connect_timeout;
         request.max_response_bytes = u64::from(self.max_response_size);
         request.max_redirects = self.max_redirects;
         request.allow_http = self.allow_http;
@@ -493,6 +500,8 @@ impl HttpClient {
         let number = client.next;
         client.pending.push(number);
         let mut request = client.prepare(request);
+        let cancel = request.cancel.get_or_insert_with(aylis_core::providers::HttpCancel::new).clone();
+        client.cancels.push((number, cancel));
         let provider = client.provider;
         let (method, url) = (request.method.clone(), request.url.clone());
         let poster = ui.poster();
@@ -509,13 +518,23 @@ impl HttpClient {
         Ok(number)
     }
 
-    /// Esquece a resposta de um pedido (ele pode ter chegado ao servidor).
+    /// Cancela um pedido: fecha a conexão e esquece a resposta (ele pode ter chegado ao
+    /// servidor).
     pub fn cancel(&mut self, request: i64) {
         self.pending.retain(|&p| p != request);
+        self.cancels.retain(|(p, c)| {
+            if *p == request {
+                c.cancel();
+            }
+            *p != request
+        });
     }
 
     pub fn cancel_all(&mut self) {
         self.pending.clear();
+        for (_, c) in self.cancels.drain(..) {
+            c.cancel();
+        }
     }
 
 }
@@ -584,6 +603,7 @@ fn progress(ui: &mut Ui, id: ComponentId, number: i64, received: u64, total: u64
 /// A resposta chegou (na thread da tela): o evento, se o pedido não foi cancelado.
 fn finish(ui: &mut Ui, id: ComponentId, number: i64, method: String, url: String, started: f64, result: Result<HttpResponse, String>) {
     let Some(client) = ui.get_mut::<HttpClient>(id) else { return };
+    client.cancels.retain(|(p, _)| *p != number);
     let Some(i) = client.pending.iter().position(|&p| p == number) else { return };
     client.pending.remove(i);
     let elapsed_ms = ((ui.time() - started) * 1000.0).max(0.0).round() as i64;
@@ -618,6 +638,7 @@ impl Component for HttpClient {
         base_url: String => "Behavior",
         headers: String as RecordList(&HTTP_HEADER) => "Behavior",
         request_timeout: u32 as Duration => "Behavior",
+        connect_timeout: u32 as Duration => "Behavior",
         max_response_size: u32 => "Behavior",
         max_redirects: u32 => "Behavior",
         allow_http: bool => "Behavior",
@@ -708,6 +729,8 @@ impl HttpClient {
         let number = self.next;
         self.pending.push(number);
         let mut request = self.prepare(request);
+        let cancel = request.cancel.get_or_insert_with(aylis_core::providers::HttpCancel::new).clone();
+        self.cancels.push((number, cancel));
         let (method, url) = (request.method.clone(), request.url.clone());
         let (id, poster, started) = (ctx.id, ctx.ui.poster(), ctx.ui.time());
         attach_progress(ctx.ui, id, number, &mut request);

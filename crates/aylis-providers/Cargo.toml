@@ -29,10 +29,10 @@ documents = ["docs-pdf", "docs-sheets", "docs-text"]
 # O corretor ortográfico pelos dicionários do Hunspell (`HunspellSpellChecker`): o spellbook, em
 # Rust puro (o mesmo em todas as plataformas; o padrão no navegador).
 hunspell = ["dep:spellbook"]
-# O reconhecimento de texto em imagem (`TextRecognizer` e `WindowsOcr`): no Windows, o
-# `Windows.Media.Ocr` do sistema (WinRT); no macOS, o Vision (pelo runtime do Objective-C); nas
-# outras plataformas o padrão recusa.
-ocr = ["dep:objc2", "dep:objc2-foundation", "dep:windows", "windows/Foundation", "windows/Foundation_Collections", "windows/Globalization", "windows/Graphics_Imaging", "windows/Media_Ocr", "windows/Storage_Streams"]
+# O reconhecimento de texto em imagem (`TextRecognizer`, `WindowsOcr` e `TesseractOcr`): no
+# Windows, o `Windows.Media.Ocr` do sistema (WinRT); no macOS, o Vision (pelo runtime do
+# Objective-C); no Linux, o Tesseract (carregado na hora); nas outras plataformas o padrão recusa.
+ocr = ["dep:libc", "dep:objc2", "dep:objc2-foundation", "dep:windows", "windows/Foundation", "windows/Foundation_Collections", "windows/Globalization", "windows/Graphics_Imaging", "windows/Media_Ocr", "windows/Storage_Streams"]
 websocket = ["dep:tungstenite", "dep:rustls", "dep:webpki-roots", "dep:serde", "dep:web-sys", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:js-sys"]
 
 [dependencies]
@@ -84,6 +84,10 @@ ureq = { version = "3.5", optional = true, features = ["platform-verifier"] }
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", optional = true, features = ["Win32_Foundation", "Win32_Security_WinTrust", "Win32_Security_Cryptography", "Win32_Security_Cryptography_Catalog", "Win32_Security_Cryptography_Sip", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry"] }
 
+# O OCR do Linux (feature `ocr`): a libtesseract carregada na hora (`dlopen`).
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = { version = "0.2", optional = true }
+
 # O OCR do macOS (feature `ocr`): o Vision e o Core Graphics pelo runtime do Objective-C, nas
 # mesmas versões do `aylis-platform-winit`.
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -115,6 +119,7 @@ required-features = ["hunspell"]
 [target.'cfg(windows)'.dev-dependencies]
 aylis-d2d = { path = "../aylis-d2d" }
 
-# O texto desenhado para o teste do OCR do macOS (tests/ocr_macos.rs).
-[target.'cfg(target_os = "macos")'.dev-dependencies]
+# O texto desenhado para o teste do OCR do macOS (tests/ocr_macos.rs) e do Linux
+# (tests/ocr_linux.rs).
+[target.'cfg(any(target_os = "macos", target_os = "linux"))'.dev-dependencies]
 aylis-skia = { path = "../aylis-skia" }

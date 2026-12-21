@@ -102,8 +102,10 @@ pub(crate) fn handler_signature(events: &[(String, String)]) -> Option<HandlerSi
 }
 
 /// Os registros de evento que o `aylis::prelude` não traz: vão pelo `aylis::controls`. O teste
-/// `every_event_record_resolves_in_rust` confere contra o prelude.
-const EVENT_RECORDS_OUTSIDE_PRELUDE: [&str; 4] = ["BluetoothDevice", "ChartClick", "MapMarkerMove", "MapPoint"];
+/// `every_event_record_resolves_in_rust` confere contra o prelude. O `ProcessInfo` também volta
+/// num método (o `ProcessWatcher.list`), que gera o registro tipado com o mesmo nome: no prelude,
+/// os dois colidiriam.
+const EVENT_RECORDS_OUTSIDE_PRELUDE: [&str; 5] = ["BluetoothDevice", "ChartClick", "MapMarkerMove", "MapPoint", "ProcessInfo"];
 
 /// O tipo do que o evento leva, em Rust (`None`: o evento não leva nada).
 fn rust_event_ty(arg: &EventKind) -> Option<String> {

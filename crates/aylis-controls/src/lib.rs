@@ -189,6 +189,7 @@ pub fn register(ui: &mut Ui) {
     ui.register_class::<WindowSettings>("System");
     ui.register_class::<BusyWatcher>("System");
     ui.register_class::<FolderWatcher>("System");
+    ui.register_class::<ProcessWatcher>("System");
     ui.register_class::<OpenDialog>("System");
     ui.register_class::<Permissions>("System");
     ui.register_class::<Biometrics>("System");

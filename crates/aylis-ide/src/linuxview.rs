@@ -1,7 +1,8 @@
 //! Projeto → Opções do projeto → Linux: o formato do pacote do Publicar (`.deb`, `.rpm`,
 //! AppImage ou Flatpak) e o que vai nele: o nome do pacote, as categorias do menu, a descrição,
 //! o mantenedor, as dependências a mais, os tipos de arquivo que o app abre, as permissões do
-//! Flatpak e o atalho no menu ao publicar sem instalador (o `publish.linux`, decidido em 21/11).
+//! Flatpak e o atalho no menu ao publicar sem instalador (o `publish.linux`, decidido em 21/11);
+//! os arquivos ao lado do executável, o iniciar com o login e o X11 forçado (20/12).
 
 use aylis_controls::CheckBox;
 use aylis_core::{Align, PropValue, Ui};
@@ -23,7 +24,7 @@ fn list(text: &str) -> Vec<String> {
 pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
     let Some(project) = state.borrow().project.clone() else { return };
     let l = project.publish.linux.clone();
-    let d = dialogs::new_dialog(ui, "Linux", 680.0, 700.0);
+    let d = dialogs::new_dialog(ui, "Linux", 680.0, 860.0);
     let line = field(ui, d.body, "Pacote do instalador");
     let current = match l.kind() {
         LinuxInstaller::Deb => INSTALLERS[0],
@@ -61,6 +62,23 @@ pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
     let line = field(ui, d.body, "Permissões a mais (Flatpak)");
     let permissions = edit(ui, line, &l.flatpak_permissions.join("; "));
     let _ = ui.set_prop(permissions, "placeholder", "--share=network; --filesystem=xdg-music");
+    let line = field(ui, d.body, "Arquivos ao lado do executável");
+    let files = edit(ui, line, &l.files.join("; "));
+    let _ = ui.set_prop(files, "placeholder", "ffmpeg/lib/*.so*");
+    let _ = ui.set_prop(files, "hint", "Relativos ao projeto. Vão na pasta publicada e nos pacotes, e o executável procura as bibliotecas na própria pasta.");
+    let line = field(ui, d.body, "Argumentos ao iniciar com o login");
+    let autostart_args = edit(ui, line, &l.autostart_args);
+    let _ = ui.set_prop(autostart_args, "placeholder", "--autostart");
+    let line = field(ui, d.body, "");
+    let autostart = ui.add(CheckBox::new("Iniciar com o login de todos os usuários (.deb e .rpm)"), line);
+    ui.control_mut(autostart).unwrap().set_align(Align::Client);
+    let _ = ui.set_prop(autostart, "checked", l.autostart);
+    let _ = ui.set_prop(autostart, "hint", "Instala o atalho em /etc/xdg/autostart. Cada usuário desliga pelo app (set_start_with_login) ou nas configurações do sistema.");
+    let line = field(ui, d.body, "");
+    let force_x11 = ui.add(CheckBox::new("Abrir as janelas pelo X11 (XWayland)"), line);
+    ui.control_mut(force_x11).unwrap().set_align(Align::Client);
+    let _ = ui.set_prop(force_x11, "checked", l.force_x11);
+    let _ = ui.set_prop(force_x11, "hint", "Para o app que precisa de posição, de sempre por cima e de ler o mouse e as outras janelas, o que o Wayland não dá.");
     let line = field(ui, d.body, "");
     let shortcut = ui.add(CheckBox::new("Sem instalador: criar o atalho no menu deste usuário"), line);
     ui.control_mut(shortcut).unwrap().set_align(Align::Client);
@@ -80,6 +98,10 @@ pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
             mime_types: list(&text_of(ui, mime_types)),
             flatpak_permissions: list(&text_of(ui, permissions)),
             menu_shortcut: matches!(ui.get_prop(shortcut, "checked"), Ok(PropValue::Bool(true))),
+            force_x11: matches!(ui.get_prop(force_x11, "checked"), Ok(PropValue::Bool(true))),
+            files: list(&text_of(ui, files)),
+            autostart: matches!(ui.get_prop(autostart, "checked"), Ok(PropValue::Bool(true))),
+            autostart_args: text_of(ui, autostart_args).trim().to_string(),
         }
     };
     let (state, ids) = (state.clone(), *ids);

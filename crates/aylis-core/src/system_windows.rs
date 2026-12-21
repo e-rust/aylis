@@ -33,6 +33,7 @@ pub const SYSTEM_WINDOW_RECORD: RecordInfo = RecordInfo {
         ("title", PropKind::String),
         ("process", PropKind::String),
         ("process_id", PropKind::Int),
+        ("class", PropKind::String),
         ("x", PropKind::Int),
         ("y", PropKind::Int),
         ("width", PropKind::Int),
@@ -52,6 +53,10 @@ pub struct SystemWindow {
     /// O nome do executável (`notepad.exe`); vazio onde o sistema não deixa ver.
     pub process: String,
     pub process_id: u32,
+    /// A classe da janela, que diz de que app ela é mesmo quando o título muda: o `WM_CLASS` no
+    /// X11 (a parte da classe, como `firefox`), o nome da classe no Windows (`Chrome_WidgetWin_1`);
+    /// vazio no macOS.
+    pub class: String,
     /// A área à vista, em pixels físicos da área de trabalho (sem a sombra); minimizada, a de
     /// quando ela voltar.
     pub x: i32,
@@ -66,11 +71,12 @@ impl SystemWindow {
     /// fora dos monitores conhecidos).
     pub fn to_json(&self, monitor: Option<usize>) -> String {
         format!(
-            "{{\"id\":{},\"title\":{},\"process\":{},\"process_id\":{},\"x\":{},\"y\":{},\"width\":{},\"height\":{},\"monitor\":{},\"minimized\":{}}}",
+            "{{\"id\":{},\"title\":{},\"process\":{},\"process_id\":{},\"class\":{},\"x\":{},\"y\":{},\"width\":{},\"height\":{},\"monitor\":{},\"minimized\":{}}}",
             self.id,
             crate::platform::json_quote(&self.title),
             crate::platform::json_quote(&self.process),
             self.process_id,
+            crate::platform::json_quote(&self.class),
             self.x,
             self.y,
             self.width,

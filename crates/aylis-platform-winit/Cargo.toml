@@ -161,13 +161,18 @@ x11-dl = "2.21"
 libc = "0.2"
 # Notificações push pelo UnifiedPush (D-Bus); o mesmo zbus que a acessibilidade já usa.
 zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+# A foto da tela no Wayland: o portal Screenshot grava um PNG (`screenshot_portal.rs`); o mesmo
+# `png` que o aylis-media já traz.
+png = "0.18"
 # O corretor do sistema (Enchant), aberto em tempo de execução.
 libloading = "0.8"
 # A placa de cada janela no Wayland (`gpu_linux.rs`: o feedback do linux-dmabuf e a janela
 # EGL) e a ativação de uma janela aberta pelo token (`window_reports.rs`, o `xdg-activation`).
 # As mesmas versões que o winit e o glutin já trazem (sem peso a mais).
 wayland-client = "0.31"
-wayland-backend = { version = "0.3", features = ["client_system"] }
+# O `log`: sem ele, o erro da conexão vai direto para o stderr (o "Io error: Broken pipe" de
+# quando o compositor fecha ao sair da conta); com ele, vai para o `log` (o app decide).
+wayland-backend = { version = "0.3", features = ["client_system", "log"] }
 # O `unstable`: o inibidor de atalhos do compositor (o `KeyboardCapture`, `keyboard_capture.rs`).
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
 wayland-sys = { version = "0.31", features = ["client", "egl", "dlopen"], optional = true }

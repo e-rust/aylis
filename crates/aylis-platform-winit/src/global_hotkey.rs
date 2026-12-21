@@ -650,16 +650,30 @@ mod linux {
     pub(super) struct LinuxHotkeys;
 
     impl GlobalHotkeyService for LinuxHotkeys {
-        fn register(&mut self, modifiers: Modifiers, key: Key, _swallow: bool, pressed: Box<dyn Fn() + Send + Sync>, failed: Box<dyn Fn(String) + Send + Sync>) -> Result<Box<dyn Any>, String> {
+        fn register(&mut self, modifiers: Modifiers, key: Key, swallow: bool, pressed: Box<dyn Fn() + Send + Sync>, failed: Box<dyn Fn(String) + Send + Sync>) -> Result<Box<dyn Any>, String> {
+            let request = aylis_core::keys::HotkeyRequest {
+                modifiers,
+                key,
+                swallow,
+                description: super::portal::trigger(modifiers, key),
+                id: super::portal::trigger(modifiers, key),
+                pressed: Box::new(move |_| pressed()),
+                failed,
+                assigned: Box::new(|_| {}),
+            };
+            self.register_request(request)
+        }
+
+        fn register_request(&mut self, request: aylis_core::keys::HotkeyRequest) -> Result<Box<dyn Any>, String> {
             // A sessão Wayland: o XGrabKey no XWayland só valeria com uma janela X em foco.
-            let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|d| !d.is_empty())
-                || std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t.eq_ignore_ascii_case("wayland"));
-            if wayland {
-                return super::portal::register(modifiers, key, pressed, failed);
+            if crate::wayland_session() {
+                return super::portal::register(request);
             }
-            // O X11 responde na hora (o `XSync`): nada recusa depois.
-            let _ = failed;
-            super::x11::register(modifiers, key, pressed)
+            // O X11 responde na hora (o `XSync`): nada recusa depois, e a tecla é a pedida.
+            let aylis_core::keys::HotkeyRequest { modifiers, key, pressed, assigned, .. } = request;
+            let registration = super::x11::register(modifiers, key, Box::new(move || pressed(Default::default())))?;
+            assigned(super::portal::trigger(modifiers, key));
+            Ok(registration)
         }
     }
 }
@@ -857,8 +871,9 @@ mod portal {
     use std::any::Any;
     use std::collections::HashMap;
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::Ordering;
 
+    use aylis_core::keys::{HotkeyPress, HotkeyRequest};
     use aylis_core::{Key, Modifiers};
     use zbus::blocking::{Connection, Proxy};
     use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
@@ -950,55 +965,205 @@ mod portal {
         format!("aylis{}_{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
     }
 
-    /// Cria a sessão, pede o atalho e lê as ativações até o registro sair.
-    fn run(conn: Connection, trigger: String, pressed: Box<dyn Fn() + Send + Sync>, stop: Arc<AtomicBool>, session_out: Arc<std::sync::Mutex<Option<String>>>) -> Result<(), String> {
-        let portal = Proxy::new(&conn, DESTINATION, PATH, INTERFACE).map_err(|e| e.to_string())?;
-        // O `Activated` assinado antes de pedir (não perde a primeira).
-        let mut activations = portal.receive_signal("Activated").map_err(|e| e.to_string())?;
-        let sender = conn.unique_name().ok_or("a conexão do D-Bus sem nome")?.to_string();
-        let (request_token, session_token) = (token(), token());
-        let signals = subscribe(&conn, &request_token)?;
-        let options: HashMap<&str, Value> = HashMap::from([("handle_token", Value::from(request_token.as_str())), ("session_handle_token", Value::from(session_token.as_str()))]);
-        let request: OwnedObjectPath = portal.call("CreateSession", &(options,)).map_err(|e| e.to_string())?;
-        let results = response(&conn, signals, &request_path(&sender, &request_token), &request)?;
-        // O `session_handle` vem como texto (`s`) ou, em alguns portais, como caminho (`o`).
-        let session: String = match results.get("session_handle").map(|v| &**v) {
-            Some(Value::Str(s)) => s.to_string(),
-            Some(Value::ObjectPath(p)) => p.to_string(),
-            _ => return Err("o portal não deu a sessão".into()),
-        };
-        *session_out.lock().unwrap_or_else(|e| e.into_inner()) = Some(session.clone());
-        let session_path = zbus::zvariant::ObjectPath::try_from(session.as_str()).map_err(|e| e.to_string())?;
-        let shortcut: HashMap<&str, Value> = HashMap::from([("description", Value::from("Aylis")), ("preferred_trigger", Value::from(trigger.as_str()))]);
-        let shortcuts = vec![("aylis", shortcut)];
-        let bind_token = token();
-        let signals = subscribe(&conn, &bind_token)?;
-        let bind_options: HashMap<&str, Value> = HashMap::from([("handle_token", Value::from(bind_token.as_str()))]);
-        let request: OwnedObjectPath = portal.call("BindShortcuts", &(&session_path, shortcuts, "", bind_options)).map_err(|e| e.to_string())?;
-        response(&conn, signals, &request_path(&sender, &bind_token), &request)?;
-        for message in &mut activations {
-            if stop.load(Ordering::SeqCst) {
-                break;
-            }
-            let Ok((from, id, _, _)) = message.body().deserialize::<(OwnedObjectPath, String, u64, HashMap<String, OwnedValue>)>() else { continue };
-            if from.as_str() == session && id == "aylis" {
-                pressed();
-            }
-        }
-        Ok(())
+    /// O id do atalho no portal: o nome do componente, só com letras, números e `_` (o portal
+    /// lembra a tecla escolhida pelo id, de uma execução para outra).
+    pub(super) fn shortcut_id(name: &str) -> String {
+        let id: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' }).collect();
+        if id.is_empty() { "aylis".into() } else { id }
     }
 
-    /// O registro: soltá-lo fecha a sessão do portal.
+    /// Um atalho pedido.
+    struct Entry {
+        id: String,
+        trigger: String,
+        description: String,
+        pressed: Arc<dyn Fn(HotkeyPress) + Send + Sync>,
+        failed: Arc<dyn Fn(String) + Send + Sync>,
+        assigned: Arc<dyn Fn(String) + Send + Sync>,
+        /// Já foi no `BindShortcuts` da sessão de agora.
+        bound: bool,
+        /// A chave do registro (dois componentes com o mesmo nome não se confundem).
+        key: u64,
+    }
+
+    /// Os atalhos do app e a sessão única do portal: os pedidos da vez vão juntos num
+    /// `BindShortcuts` (uma pergunta ao usuário para todos), e as ativações e as mudanças de tecla
+    /// chegam por uma thread só.
+    #[derive(Default)]
+    struct Shared {
+        entries: Vec<Entry>,
+        session: Option<String>,
+        /// Há pedido novo a levar ao portal.
+        dirty: bool,
+        worker: bool,
+    }
+
+    fn shared() -> &'static (std::sync::Mutex<Shared>, std::sync::Condvar) {
+        static SHARED: std::sync::OnceLock<(std::sync::Mutex<Shared>, std::sync::Condvar)> = std::sync::OnceLock::new();
+        SHARED.get_or_init(Default::default)
+    }
+
+    fn lock() -> std::sync::MutexGuard<'static, Shared> {
+        shared().0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// A tecla de cada atalho na resposta do portal (`a(sa{sv})`, o `trigger_description`).
+    fn triggers(value: &OwnedValue) -> Vec<(String, String)> {
+        let Ok(list) = <Vec<(String, HashMap<String, OwnedValue>)>>::try_from(value.try_clone().unwrap_or_else(|_| OwnedValue::from(0u8))) else { return Vec::new() };
+        list.into_iter()
+            .map(|(id, props)| {
+                let text = props.get("trigger_description").and_then(|v| String::try_from(v.try_clone().ok()?).ok()).unwrap_or_default();
+                (id, text)
+            })
+            .collect()
+    }
+
+    fn announce(list: &[(String, String)]) {
+        let entries: Vec<(Arc<dyn Fn(String) + Send + Sync>, String)> = {
+            let shared = lock();
+            list.iter().flat_map(|(id, text)| shared.entries.iter().filter(move |e| &e.id == id).map(move |e| (e.assigned.clone(), text.clone()))).collect()
+        };
+        for (assigned, text) in entries {
+            assigned(text);
+        }
+    }
+
+    /// A thread do portal: cria a sessão uma vez, junta os pedidos da vez (250 ms) num
+    /// `BindShortcuts` e lê as ativações e as mudanças de tecla.
+    fn worker(conn: Connection) {
+        let result = (|| -> Result<(), String> {
+            let portal = Proxy::new(&conn, DESTINATION, PATH, INTERFACE).map_err(|e| e.to_string())?;
+            // Os sinais assinados antes de pedir (não perde o primeiro aperto).
+            let activations = portal.receive_signal("Activated").map_err(|e| e.to_string())?;
+            let changes = portal.receive_signal("ShortcutsChanged").map_err(|e| e.to_string())?;
+            let sender = conn.unique_name().ok_or("a conexão do D-Bus sem nome")?.to_string();
+            let (request_token, session_token) = (token(), token());
+            let signals = subscribe(&conn, &request_token)?;
+            let options: HashMap<&str, Value> = HashMap::from([("handle_token", Value::from(request_token.as_str())), ("session_handle_token", Value::from(session_token.as_str()))]);
+            let request: OwnedObjectPath = portal.call("CreateSession", &(options,)).map_err(|e| e.to_string())?;
+            let results = response(&conn, signals, &request_path(&sender, &request_token), &request)?;
+            // O `session_handle` vem como texto (`s`) ou, em alguns portais, como caminho (`o`).
+            let session: String = match results.get("session_handle").map(|v| &**v) {
+                Some(Value::Str(s)) => s.to_string(),
+                Some(Value::ObjectPath(p)) => p.to_string(),
+                _ => return Err("o portal não deu a sessão".into()),
+            };
+            lock().session = Some(session.clone());
+            // As ativações e as mudanças, numa thread cada (os iteradores bloqueiam).
+            let listen_session = session.clone();
+            std::thread::Builder::new()
+                .name("aylis-hotkey-activated".into())
+                .spawn(move || {
+                    for message in activations {
+                        let Ok((from, id, _, options)) = message.body().deserialize::<(OwnedObjectPath, String, u64, HashMap<String, OwnedValue>)>() else { continue };
+                        if from.as_str() != listen_session {
+                            continue;
+                        }
+                        let activation_token = options.get("activation_token").and_then(|v| String::try_from(v.try_clone().ok()?).ok()).filter(|t| !t.is_empty());
+                        let pressed: Vec<_> = lock().entries.iter().filter(|e| e.id == id && e.bound).map(|e| e.pressed.clone()).collect();
+                        for pressed in pressed {
+                            pressed(HotkeyPress { activation_token: activation_token.clone() });
+                        }
+                    }
+                })
+                .map_err(|e| e.to_string())?;
+            let change_session = session.clone();
+            std::thread::Builder::new()
+                .name("aylis-hotkey-changed".into())
+                .spawn(move || {
+                    for message in changes {
+                        let Ok((from, list)) = message.body().deserialize::<(OwnedObjectPath, OwnedValue)>() else { continue };
+                        if from.as_str() == change_session {
+                            announce(&triggers(&list));
+                        }
+                    }
+                })
+                .map_err(|e| e.to_string())?;
+            let session_path = zbus::zvariant::ObjectPath::try_from(session.as_str()).map_err(|e| e.to_string())?;
+            loop {
+                // Espera um pedido e junta os que chegarem logo depois (o form carregado).
+                {
+                    let (mutex, condvar) = shared();
+                    let mut guard = mutex.lock().unwrap_or_else(|e| e.into_inner());
+                    while !guard.dirty {
+                        guard = condvar.wait(guard).unwrap_or_else(|e| e.into_inner());
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                let (list, keys): (Vec<(String, String, String)>, Vec<u64>) = {
+                    let mut guard = lock();
+                    guard.dirty = false;
+                    if guard.entries.iter().all(|e| e.bound) {
+                        continue;
+                    }
+                    // Todos os da sessão, os novos e os de antes: o portal troca a lista.
+                    let mut seen = std::collections::HashSet::new();
+                    let list = guard.entries.iter().filter(|e| seen.insert(e.id.clone())).map(|e| (e.id.clone(), e.trigger.clone(), e.description.clone())).collect();
+                    (list, guard.entries.iter().filter(|e| !e.bound).map(|e| e.key).collect())
+                };
+                let shortcuts: Vec<(&str, HashMap<&str, Value>)> = list.iter().map(|(id, trigger, description)| (id.as_str(), HashMap::from([("description", Value::from(description.as_str())), ("preferred_trigger", Value::from(trigger.as_str()))]))).collect();
+                let bind_token = token();
+                let signals = subscribe(&conn, &bind_token)?;
+                let bind_options: HashMap<&str, Value> = HashMap::from([("handle_token", Value::from(bind_token.as_str()))]);
+                let outcome = portal
+                    .call::<_, _, OwnedObjectPath>("BindShortcuts", &(&session_path, shortcuts, "", bind_options))
+                    .map_err(|e| e.to_string())
+                    .and_then(|request| response(&conn, signals, &request_path(&sender, &bind_token), &request));
+                match outcome {
+                    Ok(results) => {
+                        for e in lock().entries.iter_mut().filter(|e| keys.contains(&e.key)) {
+                            e.bound = true;
+                        }
+                        if let Some(list) = results.get("shortcuts") {
+                            announce(&triggers(list));
+                        }
+                    }
+                    // A recusa vale para os pedidos da vez, que saem (o de antes continua).
+                    Err(error) => {
+                        let failed: Vec<_> = {
+                            let mut guard = lock();
+                            let failed = guard.entries.iter().filter(|e| keys.contains(&e.key)).map(|e| e.failed.clone()).collect();
+                            guard.entries.retain(|e| !keys.contains(&e.key));
+                            failed
+                        };
+                        let message = aylis_core::messages::tf("o sistema recusou o atalho global: {0}", &[&error]);
+                        for f in failed {
+                            f(message.clone());
+                        }
+                    }
+                }
+            }
+        })();
+        // A sessão não abriu: todos os pedidos falham, e o próximo tenta de novo.
+        if let Err(error) = result {
+            let failed: Vec<_> = {
+                let mut guard = lock();
+                guard.worker = false;
+                guard.session = None;
+                guard.dirty = false;
+                std::mem::take(&mut guard.entries).into_iter().map(|e| e.failed).collect()
+            };
+            let message = aylis_core::messages::tf("o sistema recusou o atalho global: {0}", &[&error]);
+            for f in failed {
+                f(message.clone());
+            }
+        }
+    }
+
+    /// O registro: soltá-lo tira o atalho da lista (o aperto dele deixa de chegar). O portal não
+    /// tem como tirar um atalho só da sessão; sem nenhum, a sessão fecha.
     struct Registration {
+        key: u64,
         conn: Connection,
-        stop: Arc<AtomicBool>,
-        session: Arc<std::sync::Mutex<Option<String>>>,
     }
 
     impl Drop for Registration {
         fn drop(&mut self) {
-            self.stop.store(true, Ordering::SeqCst);
-            let session = self.session.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let session = {
+                let mut guard = lock();
+                guard.entries.retain(|e| e.key != self.key);
+                if guard.entries.is_empty() { guard.session.take() } else { None }
+            };
             if let Some(session) = session {
                 if let Ok(proxy) = Proxy::new(&self.conn, DESTINATION, session.as_str(), "org.freedesktop.portal.Session") {
                     let _: zbus::Result<()> = proxy.call("Close", &());
@@ -1007,7 +1172,7 @@ mod portal {
         }
     }
 
-    pub(super) fn register(modifiers: Modifiers, key: Key, pressed: Box<dyn Fn() + Send + Sync>, failed: Box<dyn Fn(String) + Send + Sync>) -> Result<Box<dyn Any>, String> {
+    pub(super) fn register(request: HotkeyRequest) -> Result<Box<dyn Any>, String> {
         let unsupported = || aylis_core::messages::t("atalho global sem suporte no Wayland");
         let conn = Connection::session().map_err(|_| unsupported())?;
         // O portal existe (a versão da interface responde)?
@@ -1015,23 +1180,26 @@ mod portal {
         if version.is_none() {
             return Err(unsupported());
         }
-        let stop = Arc::new(AtomicBool::new(false));
-        let session: Arc<std::sync::Mutex<Option<String>>> = Arc::default();
-        let (thread_conn, thread_stop, thread_session) = (conn.clone(), stop.clone(), session.clone());
-        let trigger = trigger(modifiers, key);
-        std::thread::Builder::new()
-            .name("aylis-hotkey-portal".into())
-            .spawn(move || {
-                // A recusa depois do pedido (o usuário negou, o portal falhou) vai ao `on_error`;
-                // com o registro já solto, não há a quem avisar.
-                if let Err(e) = run(thread_conn, trigger, pressed, thread_stop.clone(), thread_session) {
-                    if !thread_stop.load(Ordering::SeqCst) {
-                        failed(aylis_core::messages::tf("o sistema recusou o atalho global: {0}", &[&e]));
-                    }
-                }
-            })
-            .map_err(|e| e.to_string())?;
-        Ok(Box::new(Registration { conn, stop, session }))
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let key = NEXT.fetch_add(1, Ordering::Relaxed);
+        let HotkeyRequest { modifiers, key: k, description, id, pressed, failed, assigned, .. } = request;
+        let start = {
+            let mut guard = lock();
+            guard.entries.push(Entry { id: shortcut_id(&id), trigger: trigger(modifiers, k), description, pressed: Arc::from(pressed), failed: Arc::from(failed), assigned: Arc::from(assigned), bound: false, key });
+            guard.dirty = true;
+            !std::mem::replace(&mut guard.worker, true)
+        };
+        shared().1.notify_all();
+        if start {
+            let thread_conn = conn.clone();
+            if let Err(e) = std::thread::Builder::new().name("aylis-hotkey-portal".into()).spawn(move || worker(thread_conn)) {
+                let mut guard = lock();
+                guard.worker = false;
+                guard.entries.retain(|e| e.key != key);
+                return Err(e.to_string());
+            }
+        }
+        Ok(Box::new(Registration { key, conn }))
     }
 }
 
@@ -1051,6 +1219,10 @@ mod linux_tests {
         assert_eq!(super::portal::trigger(ctrl_shift, Key::Pause), "CTRL+SHIFT+Pause");
         assert_eq!(super::portal::trigger(Modifiers::default(), Key::Numpad(5)), "KP_5");
         assert_eq!(super::portal::trigger(Modifiers::default(), Key::VolumeMute), "XF86AudioMute");
+        // O id do atalho no portal: o nome do componente, só com o que o portal aceita.
+        assert_eq!(super::portal::shortcut_id("hkGravar"), "hkGravar");
+        assert_eq!(super::portal::shortcut_id("Ctrl+Shift+F9"), "Ctrl_Shift_F9");
+        assert_eq!(super::portal::shortcut_id(""), "aylis");
     }
 }
 

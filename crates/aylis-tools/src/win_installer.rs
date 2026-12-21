@@ -18,8 +18,14 @@ use crate::process::{Control, Event, LineKind, Sink, run_tool};
 /// Os arquivos de `publish.windows.files` (aceita `pasta/*.dll`), copiados para `out`, ao lado
 /// do executável. Devolve as cópias.
 pub(super) fn copy_extra_files(project: &Project, out: &Path, sink: Sink) -> Result<Vec<PathBuf>, String> {
+    copy_files(project, &project.publish.windows.files, "publish.windows.files", out, sink)
+}
+
+/// Os arquivos de `patterns` (aceita `pasta/*.dll` e `pasta/*.so*`), copiados para `out`, ao
+/// lado do executável; `key` é o nome da opção nas mensagens. Devolve as cópias.
+pub(crate) fn copy_files(project: &Project, patterns: &[String], key: &str, out: &Path, sink: Sink) -> Result<Vec<PathBuf>, String> {
     let mut copied = Vec::new();
-    for pattern in &project.publish.windows.files {
+    for pattern in patterns {
         let path = project.file(pattern);
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let sources: Vec<PathBuf> = match name.split_once('*') {
@@ -44,7 +50,7 @@ pub(super) fn copy_extra_files(project: &Project, out: &Path, sink: Sink) -> Res
             None => vec![path],
         };
         if sources.is_empty() {
-            return Err(format!("publish.windows.files: nenhum arquivo em {pattern}"));
+            return Err(format!("{key}: nenhum arquivo em {pattern}"));
         }
         for src in sources {
             let dst = out.join(src.file_name().ok_or_else(|| format!("{}: sem nome", src.display()))?);

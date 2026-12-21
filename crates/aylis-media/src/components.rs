@@ -378,8 +378,15 @@ impl MediaPlayer {
         crate::session::MediaSession::player_changed(ui, id);
     }
 
+    /// O que já saiu no alto-falante (s), no tempo do arquivo: a latência da saída já está
+    /// descontada.
     pub fn position(ui: &Ui, id: ComponentId) -> f64 {
         Self::with(ui, id).map_or(0.0, AudioPlayer::position)
+    }
+
+    /// A latência da saída (s): da entrega ao alto-falante, como o sistema diz (0: não disse).
+    pub fn output_latency(ui: &Ui, id: ComponentId) -> f64 {
+        Self::with(ui, id).map_or(0.0, AudioPlayer::output_latency)
     }
 
     pub fn duration(ui: &Ui, id: ComponentId) -> Option<f64> {
