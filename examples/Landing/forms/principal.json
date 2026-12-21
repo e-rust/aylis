@@ -45,7 +45,7 @@
           "fluAcoes": {
             "height": 116
           },
-          "lblLinguagensTitulo": {
+          "lblRustTitulo": {
             "font_size": 24
           },
           "lblPlataformasTitulo": {
@@ -60,7 +60,7 @@
           "lblRecursosTitulo": {
             "font_size": 24
           },
-          "secLinguagens": {
+          "secRust": {
             "padding": [20, 32, 20, 24]
           },
           "secPlataformas": {
@@ -81,7 +81,7 @@
           "btnExperimentar": {
             "visible": false
           },
-          "grdLinguagens": {
+          "grdRust": {
             "columns": 1
           },
           "grdPlataformas": {
@@ -117,7 +117,7 @@
           "lblTitulo": {
             "font_size": 40
           },
-          "grdLinguagens": {
+          "grdRust": {
             "columns": 2
           },
           "grdPlataformas": {
@@ -229,7 +229,7 @@
                   {
                     "class": "Label",
                     "name": "lblSelo",
-                    "text": "IDE · 8 linguagens · 6 plataformas",
+                    "text": "IDE · Rust · 6 plataformas",
                     "bold": true,
                     "color": "#FF8A3D",
                     "letter_spacing": 1.5,
@@ -324,7 +324,7 @@
           },
           {
             "class": "Layout",
-            "name": "secLinguagens",
+            "name": "secRust",
             "height": 477,
             "align": "top",
             "padding": [56, 40, 56, 24],
@@ -333,8 +333,8 @@
             "children": [
               {
                 "class": "Label",
-                "name": "lblLinguagensContador",
-                "text": "8 linguagens",
+                "name": "lblRustContador",
+                "text": "Tudo em Rust",
                 "bold": true,
                 "color": "#FF8A3D",
                 "letter_spacing": 1.5,
@@ -345,8 +345,8 @@
               },
               {
                 "class": "Label",
-                "name": "lblLinguagensTitulo",
-                "text": "O código na sua linguagem",
+                "name": "lblRustTitulo",
+                "text": "Um app inteiro numa linguagem só",
                 "wrap": true,
                 "bold": true,
                 "height": 43,
@@ -357,8 +357,8 @@
               },
               {
                 "class": "Label",
-                "name": "lblLinguagensTexto",
-                "text": "O visual é um só; o código fica numa pasta por linguagem, com os handlers gerados pela IDE e o acesso tipado aos componentes.",
+                "name": "lblRustTexto",
+                "text": "Os forms ficam em JSON e o código, em Rust, compilado junto com o Aylis: os handlers gerados pela IDE e o acesso tipado aos componentes.",
                 "wrap": true,
                 "color": "#A7ADBD",
                 "height": 46,
@@ -369,41 +369,41 @@
               },
               {
                 "class": "GridLayout",
-                "name": "grdLinguagens",
+                "name": "grdRust",
                 "columns": 4,
                 "gap": 16,
-                "row_height": 116,
+                "row_height": 136,
                 "height": 248,
                 "align": "top",
                 "auto_size": true,
                 "children": [
                   {
                     "class": "Card",
-                    "name": "crdRust",
+                    "name": "crdExecutavel",
                     "fill": "#181B25",
                     "radius": 14,
                     "children": [
                       {
                         "class": "Layout",
-                        "name": "lytRust",
+                        "name": "lytExecutavel",
                         "height": 32,
                         "align": "top",
                         "margins": [0, 0, 0, 6],
                         "children": [
                           {
-                            "class": "Svg",
-                            "name": "svgRust",
-                            "source": "assets/images/linguagens/rust.svg",
-                            "width": 28,
-                            "align": "left",
-                            "margins": [0, 0, 10, 0]
-                          },
-                          {
-                            "class": "Label",
-                            "name": "lblRust",
-                            "text": "Rust",
-                            "bold": true,
+                            "class": "Icon",
+                            "name": "icoExecutavel",
+                            "icon": "material:inventory_2",
                             "color": "#FF8A3D",
+                            "width": 28,
+                            "align": "left",
+                            "margins": [0, 2, 10, 2]
+                          },
+                          {
+                            "class": "Label",
+                            "name": "lblExecutavel",
+                            "text": "Um executável",
+                            "bold": true,
                             "align": "client",
                             "font_size": 20
                           }
@@ -411,8 +411,8 @@
                       },
                       {
                         "class": "Label",
-                        "name": "lblRustTexto",
-                        "text": "Compilado junto, com depurador, profiler e hot reload.",
+                        "name": "lblExecutavelTexto",
+                        "text": "O app inteiro num programa, sem runtime para instalar.",
                         "wrap": true,
                         "color": "#A7ADBD",
                         "align": "client"
@@ -421,31 +421,31 @@
                   },
                   {
                     "class": "Card",
-                    "name": "crdPython",
+                    "name": "crdTipado",
                     "fill": "#181B25",
                     "radius": 14,
                     "children": [
                       {
                         "class": "Layout",
-                        "name": "lytPython",
+                        "name": "lytTipado",
                         "height": 32,
                         "align": "top",
                         "margins": [0, 0, 0, 6],
                         "children": [
                           {
-                            "class": "Svg",
-                            "name": "svgPython",
-                            "source": "assets/images/linguagens/python.svg",
+                            "class": "Icon",
+                            "name": "icoTipado",
+                            "icon": "material:data_object",
+                            "color": "#FF8A3D",
                             "width": 28,
                             "align": "left",
-                            "margins": [0, 0, 10, 0]
+                            "margins": [0, 2, 10, 2]
                           },
                           {
                             "class": "Label",
-                            "name": "lblPython",
-                            "text": "Python",
+                            "name": "lblTipado",
+                            "text": "Acesso tipado",
                             "bold": true,
-                            "color": "#4B8BBE",
                             "align": "client",
                             "font_size": 20
                           }
@@ -453,8 +453,8 @@
                       },
                       {
                         "class": "Label",
-                        "name": "lblPythonTexto",
-                        "text": "Os handlers em Python, com sessões para muitos usuários.",
+                        "name": "lblTipadoTexto",
+                        "text": "O compilador acha o erro antes do usuário.",
                         "wrap": true,
                         "color": "#A7ADBD",
                         "align": "client"
@@ -463,31 +463,31 @@
                   },
                   {
                     "class": "Card",
-                    "name": "crdTypeScript",
+                    "name": "crdDepurador",
                     "fill": "#181B25",
                     "radius": 14,
                     "children": [
                       {
                         "class": "Layout",
-                        "name": "lytTypeScript",
+                        "name": "lytDepurador",
                         "height": 32,
                         "align": "top",
                         "margins": [0, 0, 0, 6],
                         "children": [
                           {
-                            "class": "Svg",
-                            "name": "svgTypeScript",
-                            "source": "assets/images/linguagens/typescript.svg",
+                            "class": "Icon",
+                            "name": "icoDepurador",
+                            "icon": "material:bug_report",
+                            "color": "#FF8A3D",
                             "width": 28,
                             "align": "left",
-                            "margins": [0, 0, 10, 0]
+                            "margins": [0, 2, 10, 2]
                           },
                           {
                             "class": "Label",
-                            "name": "lblTypeScript",
-                            "text": "TypeScript",
+                            "name": "lblDepurador",
+                            "text": "Depurador",
                             "bold": true,
-                            "color": "#3178C6",
                             "align": "client",
                             "font_size": 20
                           }
@@ -495,8 +495,8 @@
                       },
                       {
                         "class": "Label",
-                        "name": "lblTypeScriptTexto",
-                        "text": "No Node ou no Bun, com o acesso tipado dos forms.",
+                        "name": "lblDepuradorTexto",
+                        "text": "Pontos de parada e variáveis na IDE, com o CodeLLDB.",
                         "wrap": true,
                         "color": "#A7ADBD",
                         "align": "client"
@@ -505,31 +505,31 @@
                   },
                   {
                     "class": "Card",
-                    "name": "crdCSharp",
+                    "name": "crdRecarga",
                     "fill": "#181B25",
                     "radius": 14,
                     "children": [
                       {
                         "class": "Layout",
-                        "name": "lytCSharp",
+                        "name": "lytRecarga",
                         "height": 32,
                         "align": "top",
                         "margins": [0, 0, 0, 6],
                         "children": [
                           {
-                            "class": "Svg",
-                            "name": "svgCSharp",
-                            "source": "assets/images/linguagens/csharp.svg",
+                            "class": "Icon",
+                            "name": "icoRecarga",
+                            "icon": "material:bolt",
+                            "color": "#FF8A3D",
                             "width": 28,
                             "align": "left",
-                            "margins": [0, 0, 10, 0]
+                            "margins": [0, 2, 10, 2]
                           },
                           {
                             "class": "Label",
-                            "name": "lblCSharp",
-                            "text": "C#",
+                            "name": "lblRecarga",
+                            "text": "Hot reload",
                             "bold": true,
-                            "color": "#9B4F96",
                             "align": "client",
                             "font_size": 20
                           }
@@ -537,8 +537,8 @@
                       },
                       {
                         "class": "Label",
-                        "name": "lblCSharpTexto",
-                        "text": ".NET com o depurador anexado pela IDE.",
+                        "name": "lblRecargaTexto",
+                        "text": "Mudou o form ou o tema, a tela muda no app rodando.",
                         "wrap": true,
                         "color": "#A7ADBD",
                         "align": "client"
@@ -547,31 +547,31 @@
                   },
                   {
                     "class": "Card",
-                    "name": "crdJava",
+                    "name": "crdSeis",
                     "fill": "#181B25",
                     "radius": 14,
                     "children": [
                       {
                         "class": "Layout",
-                        "name": "lytJava",
+                        "name": "lytSeis",
                         "height": 32,
                         "align": "top",
                         "margins": [0, 0, 0, 6],
                         "children": [
                           {
-                            "class": "Svg",
-                            "name": "svgJava",
-                            "source": "assets/images/linguagens/java.svg",
+                            "class": "Icon",
+                            "name": "icoSeis",
+                            "icon": "material:devices",
+                            "color": "#FF8A3D",
                             "width": 28,
                             "align": "left",
-                            "margins": [0, 0, 10, 0]
+                            "margins": [0, 2, 10, 2]
                           },
                           {
                             "class": "Label",
-                            "name": "lblJava",
-                            "text": "Java",
+                            "name": "lblSeis",
+                            "text": "6 plataformas",
                             "bold": true,
-                            "color": "#E76F00",
                             "align": "client",
                             "font_size": 20
                           }
@@ -579,8 +579,8 @@
                       },
                       {
                         "class": "Label",
-                        "name": "lblJavaTexto",
-                        "text": "Os eventos chegam como métodos; a tela é do Aylis.",
+                        "name": "lblSeisTexto",
+                        "text": "Windows, Linux, macOS, Android, iOS e navegador.",
                         "wrap": true,
                         "color": "#A7ADBD",
                         "align": "client"
@@ -589,31 +589,31 @@
                   },
                   {
                     "class": "Card",
-                    "name": "crdGo",
+                    "name": "crdCrates",
                     "fill": "#181B25",
                     "radius": 14,
                     "children": [
                       {
                         "class": "Layout",
-                        "name": "lytGo",
+                        "name": "lytCrates",
                         "height": 32,
                         "align": "top",
                         "margins": [0, 0, 0, 6],
                         "children": [
                           {
-                            "class": "Svg",
-                            "name": "svgGo",
-                            "source": "assets/images/linguagens/go.svg",
+                            "class": "Icon",
+                            "name": "icoCrates",
+                            "icon": "material:extension",
+                            "color": "#FF8A3D",
                             "width": 28,
                             "align": "left",
-                            "margins": [0, 0, 10, 0]
+                            "margins": [0, 2, 10, 2]
                           },
                           {
                             "class": "Label",
-                            "name": "lblGo",
-                            "text": "Go",
+                            "name": "lblCrates",
+                            "text": "crates.io",
                             "bold": true,
-                            "color": "#00ADD8",
                             "align": "client",
                             "font_size": 20
                           }
@@ -621,8 +621,8 @@
                       },
                       {
                         "class": "Label",
-                        "name": "lblGoTexto",
-                        "text": "Goroutines à vontade; a tela continua livre.",
+                        "name": "lblCratesTexto",
+                        "text": "Qualquer biblioteca do Rust direto no seu app.",
                         "wrap": true,
                         "color": "#A7ADBD",
                         "align": "client"
@@ -631,31 +631,31 @@
                   },
                   {
                     "class": "Card",
-                    "name": "crdCpp",
+                    "name": "crdThreads",
                     "fill": "#181B25",
                     "radius": 14,
                     "children": [
                       {
                         "class": "Layout",
-                        "name": "lytCpp",
+                        "name": "lytThreads",
                         "height": 32,
                         "align": "top",
                         "margins": [0, 0, 0, 6],
                         "children": [
                           {
-                            "class": "Svg",
-                            "name": "svgCpp",
-                            "source": "assets/images/linguagens/cpp.svg",
+                            "class": "Icon",
+                            "name": "icoThreads",
+                            "icon": "material:sync_alt",
+                            "color": "#FF8A3D",
                             "width": 28,
                             "align": "left",
-                            "margins": [0, 0, 10, 0]
+                            "margins": [0, 2, 10, 2]
                           },
                           {
                             "class": "Label",
-                            "name": "lblCpp",
-                            "text": "C++",
+                            "name": "lblThreads",
+                            "text": "Threads",
                             "bold": true,
-                            "color": "#659AD2",
                             "align": "client",
                             "font_size": 20
                           }
@@ -663,8 +663,8 @@
                       },
                       {
                         "class": "Label",
-                        "name": "lblCppTexto",
-                        "text": "Um cabeçalho só, sem biblioteca para instalar.",
+                        "name": "lblThreadsTexto",
+                        "text": "O trabalho pesado sem travar a tela.",
                         "wrap": true,
                         "color": "#A7ADBD",
                         "align": "client"
@@ -673,31 +673,31 @@
                   },
                   {
                     "class": "Card",
-                    "name": "crdPascal",
+                    "name": "crdLeve",
                     "fill": "#181B25",
                     "radius": 14,
                     "children": [
                       {
                         "class": "Layout",
-                        "name": "lytPascal",
+                        "name": "lytLeve",
                         "height": 32,
                         "align": "top",
                         "margins": [0, 0, 0, 6],
                         "children": [
                           {
-                            "class": "Svg",
-                            "name": "svgPascal",
-                            "source": "assets/images/linguagens/pascal.svg",
+                            "class": "Icon",
+                            "name": "icoLeve",
+                            "icon": "material:speed",
+                            "color": "#FF8A3D",
                             "width": 28,
                             "align": "left",
-                            "margins": [0, 0, 10, 0]
+                            "margins": [0, 2, 10, 2]
                           },
                           {
                             "class": "Label",
-                            "name": "lblPascal",
-                            "text": "Free Pascal",
+                            "name": "lblLeve",
+                            "text": "Leve e rápido",
                             "bold": true,
-                            "color": "#E0B03B",
                             "align": "client",
                             "font_size": 20
                           }
@@ -705,8 +705,8 @@
                       },
                       {
                         "class": "Label",
-                        "name": "lblPascalTexto",
-                        "text": "Units, classes e eventos com var, no jeito do Pascal.",
+                        "name": "lblLeveTexto",
+                        "text": "Nativo, e o app leva só os componentes que usa.",
                         "wrap": true,
                         "color": "#A7ADBD",
                         "align": "client"

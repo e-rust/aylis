@@ -38,7 +38,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 getrandom = "0.3"
 
 [dev-dependencies]
-# O catálogo das classes (o acesso tipado nas linguagens) tem também as das features que o
+# O catálogo das classes (o acesso tipado gerado) tem também as das features que o
 # protocolo não registra: o 3D e o visualizador de documentos.
 aylis-3d = { path = "../aylis-3d" }
 aylis-docview = { path = "../aylis-docview" }

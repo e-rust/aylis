@@ -1,9 +1,9 @@
 {
-  "rust/frmDocumentacao": {
+  "frmDocumentacao": {
     "nanos": 1796595924704617400,
     "len": 32478
   },
-  "rust/frmPrincipal": {
+  "frmPrincipal": {
     "nanos": 1796595197030829400,
     "len": 3461
   }
