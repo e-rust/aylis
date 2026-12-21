@@ -218,7 +218,7 @@ o `row_height` (a altura de todas as linhas).
  "columns": [{"field": "estado", "kind": "icon", "width": 40}, {"field": "capa", "kind": "image", "width": 64}, {"field": "titulo"}]}
 ```
 
-Vale nas 8 linguagens: o app só põe o número (ou o nome) e os bytes nos campos.
+O app só põe o número (ou o nome) e os bytes nos campos.
 
 ### Excluir, Tab e a largura das colunas
 

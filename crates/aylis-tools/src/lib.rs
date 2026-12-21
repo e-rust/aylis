@@ -2,8 +2,8 @@
 //!
 //! O "Executar" e o "Publicar" do aylis, sem interface (a IDE e o `aylis-tool` usam):
 //!
-//! - [`env`]: verifica o ambiente de cada plataforma (Rust, linker, Python, Android SDK e
-//!   NDK, Java, wasm-bindgen, Xcode) e sugere o comando que corrige cada falta;
+//! - [`env`]: verifica o ambiente de cada plataforma (Rust, linker, Android SDK e NDK,
+//!   Java, wasm-bindgen, Xcode) e sugere o comando que corrige cada falta;
 //! - [`run`]: compila e executa um projeto (desktop, Android, navegador), com os erros do
 //!   compilador estruturados (arquivo, linha, coluna) para a lista clicável;
 //! - [`publish`]: gera o aplicativo final (.exe, APK, pacote web, .app).
@@ -37,7 +37,6 @@ pub mod env;
 pub mod env_cache;
 pub mod github_ci;
 pub mod glibc;
-pub mod hostlang;
 pub mod icons;
 pub mod ios_device;
 pub mod ide_script;
@@ -45,7 +44,6 @@ pub mod ide_package;
 pub mod setup;
 pub mod ibge;
 pub mod translations;
-pub mod jdb_dap;
 pub mod lint;
 pub mod line_coverage;
 pub mod linux_deps;
@@ -78,7 +76,6 @@ pub mod serve;
 pub mod settings;
 pub mod shell;
 pub mod skia_android;
-pub mod fpc_package;
 pub mod toolpacks;
 pub mod touched;
 pub mod trust;
@@ -132,15 +129,9 @@ impl Target {
         (self == Target::WindowsArm64).then_some(WINDOWS_ARM64_TRIPLE)
     }
 
-    /// As saídas que fazem sentido para a linguagem do projeto, neste sistema:
-    /// - em Rust, o desktop, o Linux pelo WSL e o Windows ARM64 (num Windows), o Android, a web
-    ///   e o iOS (só num Mac, onde o Xcode compila);
-    /// - nas outras linguagens, o desktop e o Linux pelo WSL (o código delas roda no computador;
-    ///   no celular e no navegador é a casca da Publicação, ligada a um servidor).
-    pub fn available(language: aylis_project::Language) -> Vec<Target> {
-        if language != aylis_project::Language::Rust {
-            return [Target::Desktop, Target::Linux].into_iter().filter(|t| *t == Target::Desktop || cfg!(windows)).collect();
-        }
+    /// As saídas que fazem sentido neste sistema: o desktop, o Linux pelo WSL e o Windows ARM64
+    /// (num Windows), o Android, a web e o iOS (só num Mac, onde o Xcode compila).
+    pub fn available() -> Vec<Target> {
         Target::ALL
             .into_iter()
             .filter(|t| match t {
@@ -281,25 +272,14 @@ pub struct Location {
     pub column: u32,
 }
 
-/// Acha um local numa linha de saída: `src/forms/x.rs:12:5` (Rust, inclusive em
-/// `panicked at`), `File "x.py", line 12` (Python). Caminhos relativos ficam relativos a
-/// `base`. Só vale se o arquivo existir.
+/// Acha um local numa linha de saída: `src/forms/x.rs:12:5` (inclusive em `panicked at`).
+/// Caminhos relativos ficam relativos a `base`. Só vale se o arquivo existir.
 pub fn location_in(line: &str, base: &Path) -> Option<Location> {
     let resolve = |file: &str| {
         let path = PathBuf::from(file.trim());
         let path = if path.is_absolute() { path } else { base.join(path) };
         path.is_file().then_some(path)
     };
-    // Python: File "c:\proj\src\forms\principal.py", line 12, in ...
-    if let Some(start) = line.find("File \"") {
-        let rest = &line[start + 6..];
-        let end = rest.find('"')?;
-        let file = resolve(&rest[..end])?;
-        let after = &rest[end..];
-        let n = after.find("line ").map(|i| &after[i + 5..])?;
-        let digits: String = n.chars().take_while(char::is_ascii_digit).collect();
-        return Some(Location { file, line: digits.parse().ok()?, column: 1 });
-    }
     // Rust: ...arquivo.rs:12:5
     for word in line.split(|c: char| c.is_whitespace() || c == '(' || c == ')' || c == ',') {
         let word = word.trim_end_matches(':');

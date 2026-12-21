@@ -394,7 +394,7 @@ impl Ui {
         Some((w, h, pixels.collect()))
     }
 
-    /// O método `render_rgba` do protocolo ([`Ui::invoke`]): `x, y, width, height[, scale]`
+    /// O método `render_rgba` pelo nome ([`Ui::invoke`]): `x, y, width, height[, scale]`
     /// (unidades lógicas do controle; `scale` 1 se faltar) e os pixels em base64 (RGBA, linha
     /// a linha, `ceil(width * scale)` por `ceil(height * scale)`).
     pub(crate) fn invoke_render_rgba(&mut self, id: ComponentId, args: &[crate::PropValue]) -> std::result::Result<crate::PropValue, String> {
@@ -529,7 +529,6 @@ impl Ui {
         self.paint_drag(root, canvas);
         self.paint_middle_mark(root, canvas);
         self.paint_hint(root, canvas);
-        self.paint_busy(root, canvas);
         self.frame_requests.borrow_mut().insert(root, (self.style_animating.get(), self.wake_at.get()));
         // No profiler, ao lado do bloco da pintura: quantos controles ela desenhou.
         crate::profile::sample("controles pintados", self.paint_count.get() as f64);

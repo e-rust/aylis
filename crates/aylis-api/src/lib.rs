@@ -24,8 +24,6 @@
 
 mod auth;
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
-mod bridge;
-#[cfg(all(feature = "server", not(target_arch = "wasm32")))]
 mod cache;
 mod components;
 mod context;
@@ -69,11 +67,9 @@ mod transfer;
 
 pub use auth::ApiAuthModes;
 pub use methods::ApiMethods;
-#[cfg(all(feature = "server", not(target_arch = "wasm32")))]
-pub use bridge::ApiBridge;
 pub use crud::ApiTableActions;
-pub use components::{API_LOG, API_PARAM_RECORD, API_REPLY_RECORD, API_RULE_RECORD, ApiFiles, ApiLog, ApiModule, ApiOpenId, ApiRoute, ApiServer, ApiTable, ApiTask, register, register_auth, register_route, set_session_store, set_state};
-pub use context::{ApiContext, ApiCredentials, ApiError, ApiRequest, ApiResponse, ApiUser, FromParam, field_optional, field_required};
+pub use components::{API_LOG, API_PARAM_RECORD, API_REPLY_RECORD, API_RULE_RECORD, ApiFiles, ApiLog, ApiModule, ApiOpenId, ApiRoute, ApiServer, ApiTable, ApiTask, register, register_auth, register_error_response, register_route, set_session_store, set_state};
+pub use context::{ApiContext, ApiCredentials, ApiError, ApiFieldError, ApiRequest, ApiResponse, ApiUser, FromParam, field_optional, field_required};
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
 pub use components::{clear_cache, files, register_events, register_socket, register_table, register_task, set_shared_store, sockets, user_sockets};
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]

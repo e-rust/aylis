@@ -3,7 +3,7 @@
 //! (com 20 mil componentes, o `seek` levava 1,3 ms; o arraste do `SeekBar` busca a cada passo).
 //!
 //! A lista nasce na primeira consulta (uma passada só pela árvore) e cresce quando a ligação
-//! muda (o `player` ou o `source` pelo nome, o form carregado, o protocolo). Os liberados saem
+//! muda (o `player` ou o `source` pelo nome, o form carregado, o Inspetor). Os liberados saem
 //! na consulta seguinte.
 
 use aylis_core::{ComponentId, Ui};

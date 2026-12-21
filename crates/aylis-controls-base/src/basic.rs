@@ -2399,7 +2399,7 @@ pub struct Button {
     /// Marcado (afundado), com `checkable`; o tema pinta o estado `checked`.
     pub checked: bool,
     /// Com `checkable`, o clique alterna o `checked` sozinho (o padrão). Desligado, o clique só
-    /// dispara o `on_click` e o app decide se marca (o botão que espera a resposta do backend).
+    /// dispara o `on_click` e o app decide se marca (o botão que espera a resposta do servidor).
     pub auto_check: bool,
     /// O Enter seguro repete o clique (a repetição do teclado). Desligado, só o
     /// primeiro Enter clica.

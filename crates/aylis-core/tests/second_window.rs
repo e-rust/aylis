@@ -70,7 +70,7 @@ fn the_second_window_gets_a_free_name_and_keeps_the_handlers() {
 
 #[test]
 fn a_second_window_without_instance_keeps_the_handlers_of_its_form() {
-    // O backend em outra linguagem: sem a classe registrada, os handlers são por nome.
+    // Sem a classe do form registrada, os handlers são por nome.
     let mut ui = Ui::new();
     ui.services_mut().forms = Some(Box::new(Factory));
     let seen = Rc::new(RefCell::new(Vec::new()));

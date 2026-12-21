@@ -59,7 +59,7 @@
 //! O app publicado registra só as classes que os forms usam (o `build.rs` gera a lista,
 //! veja [`classes`]): o código dos outros componentes nem entra no executável. Crates
 //! inteiros (dados, controles de dados, mídia) saem desligando as features `data`,
-//! `dbcontrols`, `media` e `remote`.
+//! `dbcontrols`, `media` e `mcp`.
 //!
 //! O console e o serviço ficam sem a feature `ui`: nem os controles, nem a camada de janelas, nem
 //! o renderizador entram (no Linux, o programa não pede as bibliotecas gráficas do sistema). A
@@ -104,7 +104,7 @@ pub use aylis_providers as providers;
 /// A atualização do app publicado no Windows: [`update::check`] lê o manifesto que a publicação
 /// grava, [`update::download`] baixa e confere (o SHA-256 e a assinatura do mesmo publicador) e
 /// [`update::apply`] troca o `.exe` e reabre; o componente [`update::Updater`] faz o mesmo pelo
-/// nome, em qualquer linguagem.
+/// nome.
 #[cfg(feature = "update")]
 pub use aylis_providers::update;
 /// O que o cliente gerado de uma API usa (Projeto → APIs usadas…).
@@ -124,7 +124,7 @@ pub use aylis_webview as webview;
 #[cfg(feature = "3d")]
 pub use aylis_3d as scene3d;
 #[cfg(feature = "mcp")]
-pub use aylis_remote::mcp;
+pub use aylis_automation::mcp;
 /// O banco de dados do lado do servidor (`Database`): o pool, as transações e as medidas.
 #[cfg(feature = "db")]
 pub use aylis_db as db;
@@ -146,7 +146,7 @@ pub use aylis_icons::IconRef;
 pub mod prelude {
     #[cfg(not(feature = "ui"))]
     pub use aylis_controls_system::{
-        ApplicationEvents, BusyAction, BusyWatcher, CrashReportEvent, DataModule, EventInterceptor, ExceptionEvent, FolderChange, FolderChangeEvent, FolderChangeKind, FolderWatcher, FrameTimer, InterceptScope, NotificationEvent,
+        ApplicationEvents, CrashReportEvent, DataModule, EventInterceptor, ExceptionEvent, FolderChange, FolderChangeEvent, FolderChangeKind, FolderWatcher, FrameTimer, InterceptScope, NotificationEvent,
         NotificationInputValue, ProcessWatcher, ServiceEvents, Timer, register,
     };
     // Os controles por uma lista explícita, e não `aylis_controls::*`: as structs que têm o
@@ -159,7 +159,7 @@ pub mod prelude {
         AnimatedText, AppBar, AppBarSize, AnimatedImage, ApplicationEvents, AppLink, apply_mask, Avatar, AvatarInitials,
         AvatarGroup, BackgroundService, Badge, BadgeAnchor, Banner, Battery, bi, Biometrics, Bitmap,
         BLOCK_PART, block_end, BlockEditor, Bluetooth, BLUETOOTH_DEVICE, BLUETOOTH_VALUE, BluetoothValue, Bookmark, BorderStyle,
-        BottomNavigation, BottomSheet, Breadcrumb, BusyAction, BusyWatcher, Button, ButtonGroup, Calendar, FolderChange, FolderChangeEvent, FolderChangeKind, FolderWatcher, ProcessWatcher,
+        BottomNavigation, BottomSheet, Breadcrumb, Button, ButtonGroup, Calendar, FolderChange, FolderChangeEvent, FolderChangeKind, FolderWatcher, ProcessWatcher,
         CalendarEventClick, CalendarView, CALL_RECORD, Card, CaretStyle, Carousel, Chart, CHART_SERIES,
         ChartKind, ChartSync, ChatBubble, ChatMessage, ChatView, check_rules, CheckBox, Chip, ChipGroup,
         Clipboard, CloseAction, CodeEditor, ColorEdit, COLOR_PICK, ColorPick, ColorPicker, ComboArrow, ComboBox, ComboSearch, CommandPalette, CrashReportEvent,
@@ -228,7 +228,7 @@ pub mod prelude {
     #[cfg(feature = "3d")]
     pub use aylis_3d::Model3D;
     #[cfg(feature = "mcp")]
-    pub use aylis_remote::mcp::{McpPrompt, McpResource, McpResult, McpServer, McpTool};
+    pub use aylis_automation::mcp::{McpPrompt, McpResource, McpResult, McpServer, McpTool};
     #[cfg(feature = "api")]
     pub use aylis_api::{ApiAccess, ApiAuth, ApiAuthModes, ApiBusy, ApiCacheBy, ApiContext, ApiCredentials, ApiDocs, ApiError, ApiFiles, ApiFilesSource, ApiInherit, ApiLog, ApiMethod, ApiMethods, ApiModule, ApiOpenId, ApiRateBy, ApiRepeat, ApiResponse, ApiRoute, ApiRouteKind, ApiServer, ApiTable, ApiTableActions, ApiTask, ApiTokens, ApiUser};
     #[cfg(all(feature = "api", not(target_arch = "wasm32")))]
@@ -358,7 +358,6 @@ pub mod classes {
         EventInterceptor: aylis_controls_system::EventInterceptor => "System",
         #[cfg(feature = "ui")] RenderSettings: aylis_controls::RenderSettings => "System",
         #[cfg(feature = "ui")] WindowSettings: aylis_controls::WindowSettings => "System",
-        BusyWatcher: aylis_controls_system::BusyWatcher => "System",
         FolderWatcher: aylis_controls_system::FolderWatcher => "System",
         ProcessWatcher: aylis_controls_system::ProcessWatcher => "System",
         #[cfg(feature = "ui")] OpenDialog: aylis_controls::OpenDialog => "System",
@@ -554,10 +553,10 @@ pub mod classes {
         #[cfg(feature = "ui")] Pipe: aylis_controls::Pipe => "Industrial",
         #[cfg(feature = "ui")] Wire: aylis_controls::Wire => "Electrical",
         #[cfg(feature = "3d")] Model3D: aylis_3d::Model3D => "3D",
-        #[cfg(feature = "mcp")] McpServer: aylis_remote::mcp::McpServer => "System",
-        #[cfg(feature = "mcp")] McpTool: aylis_remote::mcp::McpTool => "System",
-        #[cfg(feature = "mcp")] McpResource: aylis_remote::mcp::McpResource => "System",
-        #[cfg(feature = "mcp")] McpPrompt: aylis_remote::mcp::McpPrompt => "System",
+        #[cfg(feature = "mcp")] McpServer: aylis_automation::mcp::McpServer => "System",
+        #[cfg(feature = "mcp")] McpTool: aylis_automation::mcp::McpTool => "System",
+        #[cfg(feature = "mcp")] McpResource: aylis_automation::mcp::McpResource => "System",
+        #[cfg(feature = "mcp")] McpPrompt: aylis_automation::mcp::McpPrompt => "System",
         #[cfg(feature = "api")] ApiServer: aylis_api::ApiServer => "System",
         #[cfg(feature = "api")] ApiModule: aylis_api::ApiModule => "System",
         #[cfg(feature = "api")] ApiRoute: aylis_api::ApiRoute => "System",
@@ -635,23 +634,13 @@ fn refresh_memory_panel(ui: &mut Ui) {
     ui.set_timeout(1000, refresh_memory_panel);
 }
 
-/// Liga o canal de desenvolvimento num `Ui` montado à mão (testes e o `aylis-host --dev`; o
+/// Liga o canal de desenvolvimento num `Ui` montado à mão (testes; o
 /// app normal faz isso sozinho em `development`, com o alvo embutido).
 #[cfg(feature = "dev")]
 #[doc(hidden)]
 pub fn dev_connect(ui: &Ui, target: aylis_devlink::Target) {
     dev::connect(ui, target, Default::default());
 }
-#[cfg(feature = "remote")]
-mod backend;
-#[cfg(feature = "remote")]
-pub use backend::connect_backend;
-#[cfg(all(feature = "remote", not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))))]
-pub use backend::{BackendProcess, attach_backend, spawn_backend};
-#[cfg(all(target_arch = "wasm32", feature = "remote"))]
-mod web_remote;
-#[cfg(all(target_arch = "wasm32", feature = "remote"))]
-pub use web_remote::run_remote_web;
 
 pub type Error = Box<dyn std::error::Error>;
 
@@ -719,12 +708,11 @@ fn set_app_version(version: &str) {
     aylis_core::providers::set_app_version(version);
     // A versão que o `McpServer` mostra ao agente quando o `server_version` está vazio.
     #[cfg(feature = "mcp")]
-    aylis_remote::mcp::stdio::set_app_version(version);
+    aylis_automation::mcp::stdio::set_app_version(version);
 }
 
 /// Prepara o `Ui` de um projeto, depois de registrar as classes e antes do
-/// `aylis_project::install`: o mesmo no app em Rust ([`Application`]) e no `aylis-host`, que roda
-/// os apps das outras linguagens (sem isto, eles ficavam sem os formatos da região, por exemplo).
+/// `aylis_project::install` (o [`Application`] e os testes que montam o `Ui` à mão).
 ///
 /// - o aviso do ícone pedido pelo nome antigo (só no build de depurar);
 /// - a versão do app ([`app_version`]: o `Updater`, os provedores, o `McpServer`);
@@ -886,12 +874,10 @@ impl Application {
     fn start_with(project: aylis_project::Project, files: aylis_project::Files, register: fn(&mut Ui), before_forms: impl FnOnce(&mut Ui)) -> Result<Self, Error> {
         let mut ui = Ui::new();
         register(&mut ui);
-        // O que vale igual no `aylis-host` (as outras linguagens).
         prepare_ui(&mut ui, &project);
-        // A ponte stdio do MCP (`--mcp-stdio`) só com a opção do projeto. Só aqui: quem atende o
-        // `--mcp-stdio` é o `run` deste app (o `aylis-host` não tem a opção).
+        // A ponte stdio do MCP (`--mcp-stdio`) só com a opção do projeto.
         #[cfg(feature = "mcp")]
-        aylis_remote::mcp::stdio::set_enabled(project.publish.mcp_stdio);
+        aylis_automation::mcp::stdio::set_enabled(project.publish.mcp_stdio);
         // O texto medido pelo renderizador do projeto já na montagem dos forms (T01).
         #[cfg(feature = "ui")]
         aylis_platform_winit::install_text_service(&mut ui, project.render().current().map_or(aylis_platform_winit::Renderer::Auto, renderer_for));
@@ -993,7 +979,7 @@ impl Application {
             let args: Vec<String> = std::env::args().collect();
             if let Some(i) = args.iter().position(|a| a == "--mcp-stdio") {
                 let server = args.get(i + 1).filter(|a| !a.starts_with("--")).cloned();
-                return aylis_remote::mcp::stdio::run_bridge(server.as_deref()).map_err(Into::into);
+                return aylis_automation::mcp::stdio::run_bridge(server.as_deref()).map_err(Into::into);
             }
         }
         // Depurar na IDE: o depurador se anexa a este processo antes de tudo (veja
@@ -1003,10 +989,10 @@ impl Application {
         // O `on_create` dos DataModules do início, que esperou o app registrar os handlers.
         aylis_project::fire_created(&mut self.ui, &std::mem::take(&mut self.created));
         // Roteiro de teste (só no app com `dev`, na linha que o teste escreve no stdin): sem
-        // janela, como o aylis-host faz nas outras linguagens (veja `aylis_remote::script`).
+        // janela (veja `aylis_automation::script`).
         #[cfg(all(feature = "dev", not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))))]
-        if let Some((script, output)) = aylis_remote::script::start_line().as_ref().and_then(aylis_remote::script::from_start) {
-            return aylis_remote::script::run_in_process(&mut self.ui, self.main_form, &script, output.as_deref()).map_err(Into::into);
+        if let Some((script, output)) = aylis_automation::script::start_line().as_ref().and_then(aylis_automation::script::from_start) {
+            return aylis_automation::script::run_in_process(&mut self.ui, self.main_form, &script, output.as_deref()).map_err(Into::into);
         }
         // Linux: `--install-shortcut` e `--remove-shortcut` gravam (ou tiram) o atalho no menu
         // deste usuário apontando para este executável, sem abrir a janela: quem recebe a pasta
@@ -1208,7 +1194,7 @@ fn renderer_for(choice: aylis_project::RenderChoice) -> aylis_platform_winit::Re
 }
 
 /// Registra todas as classes padrão (controles, dados, controles de dados, mídia) e os
-/// subtipos, para os layouts e o protocolo criarem componentes pelo nome. O app publicado
+/// subtipos, para os layouts, o Inspetor e o MCP criarem componentes pelo nome. O app publicado
 /// usa o registro enxuto gerado pelo `build.rs` (veja [`classes`]).
 pub fn register_all(ui: &mut Ui) {
     #[cfg(feature = "ui")]
@@ -1234,7 +1220,7 @@ pub fn register_all(ui: &mut Ui) {
     #[cfg(feature = "3d")]
     aylis_3d::register(ui);
     #[cfg(feature = "mcp")]
-    aylis_remote::mcp::register(ui);
+    aylis_automation::mcp::register(ui);
     #[cfg(feature = "api")]
     aylis_api::register(ui);
     #[cfg(feature = "db")]

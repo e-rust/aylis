@@ -2,7 +2,7 @@
 //! (`publish.version_from_git_tag`), com a mensagem clara quando não há tag: a publicação para
 //! antes de compilar, e todas as plataformas saem com a mesma versão.
 
-use aylis_project::{Language, Project, create};
+use aylis_project::{Project, create};
 
 fn git(dir: &std::path::Path, args: &[&str]) -> bool {
     std::process::Command::new("git")
@@ -19,7 +19,7 @@ fn the_published_version_comes_from_the_project_or_from_the_git_tag() {
     let base = std::env::temp_dir().join(format!("aylis_published_version_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).unwrap();
-    let mut project = create(&base, "Loja", Language::Rust).unwrap();
+    let mut project = create(&base, "Loja").unwrap();
     project.publish.version = "1.2.0".into();
     project.publish.description = "Ponto de venda".into();
     project.publish.copyright = "© 2026 Empresa".into();

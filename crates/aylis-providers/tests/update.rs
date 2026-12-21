@@ -101,7 +101,7 @@ fn a_signed_app_only_takes_a_file_signed_by_the_same_publisher() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// O componente pelo nome (o que vale em todas as linguagens): o `check` fora do HTTPS e o
+/// O componente pelo nome (o JSON, o Inspetor, o MCP): o `check` fora do HTTPS e o
 /// `apply` sem nada baixado avisam pelo `on_error`.
 #[test]
 fn the_updater_component_reports_through_on_error() {

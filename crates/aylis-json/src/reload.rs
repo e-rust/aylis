@@ -50,7 +50,7 @@ fn reload_document(ui: &mut Ui, root: ComponentId, json: &str, previous: Option<
         });
     }
     let mut report = ReloadReport::default();
-    let mut loader = Loader { ui, created: None, deferred: Vec::new(), bindings: Vec::new(), views: Vec::new(), errors: None };
+    let mut loader = Loader { ui, created: None, deferred: Vec::new(), bindings: Vec::new(), views: Vec::new(), errors: None, warnings: None };
     apply(&mut loader, root, node, old_root, &mut vec![class.to_string()], &mut report)?;
     loader.fixup()?;
     // Saíram do layout: só os que tinham nome e estavam no layout anterior.

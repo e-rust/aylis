@@ -52,7 +52,7 @@ fn a_recycled_row_stops_the_animation_of_the_previous_item() {
     let animation = PropertyAnimation::float("opacity", 0.2).with_duration(1000.0).with_easing(Easing::Linear);
     let (mut ui, _form, list) = setup(animation, 1.0);
     ui.set_time(0.0);
-    // Começa pelo `invoke`, como nas outras linguagens.
+    // Começa pelo `invoke`, como pelo nome.
     let anim = anim_of(&ui, list, 0);
     ui.invoke(anim, "start", &[]).unwrap();
     ui.set_time(0.5);

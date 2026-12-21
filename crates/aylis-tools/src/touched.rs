@@ -118,7 +118,7 @@ fn why(file: &str) -> &'static str {
     match name {
         "Cargo.lock" => "o cargo resolveu as dependências de novo (mudou o Cargo.toml, as features do Aylis ou a versão dele)",
         "Cargo.toml" => "o Aylis pôs em dia as features com as classes dos forms, o renderizador, de onde vem o Aylis ou o perfil de desenvolvimento",
-        aylis_project::sync::FILE => "o estado dos handlers entre as linguagens (um handler novo, alterado ou renomeado)",
+        aylis_project::sync::FILE => "o estado dos handlers do código (um handler novo, alterado ou renomeado)",
         ".gitignore" => "a pasta .aylis é desta máquina: a regra que a deixa fora do git",
         "build.rs" | "lib.rs" | "main.rs" => "faltava no projeto (feito por uma versão anterior) e foi criado",
         _ if file.ends_with(".aylisproj") => "o projeto foi salvo com o que a IDE mudou nele",
@@ -224,7 +224,7 @@ mod tests {
     fn the_changed_files_are_told_with_the_reason() {
         let dir = std::env::temp_dir().join(format!("aylis_touched_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let project = aylis_project::create(&dir, "Loja", aylis_project::Language::Rust).unwrap();
+        let project = aylis_project::create(&dir, "Loja").unwrap();
         aylis_project::codegen::generate(&project).unwrap();
         let code = project.code_dir();
         let lock = code.join("Cargo.lock");

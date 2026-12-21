@@ -36,7 +36,6 @@ chegaram, entre um quadro e outro.
 | Vídeo (`VideoPlayer`) | decodifica à frente do relógio (`frames_ahead`; o padrão, 6 quadros) | o quadro novo (troca de imagem) |
 | Hot reload (desktop) | lê os arquivos do projeto a cada 400 ms | aplica o form, o tema, as traduções |
 | Canal de desenvolvimento (WebSocket cifrado, o app conecta na IDE): o Inspetor do app e o hot reload empurrado | lê os comandos da IDE | executa e devolve a resposta |
-| `aylis-host` (backend em outro processo) | lê as mensagens do backend | executa cada comando |
 | IDE: Executar e Publicar | compila, roda o `cargo` e o `adb` | as linhas da saída |
 
 Os decodificadores seguram a trava compartilhada só para pôr ou tirar um quadro, nunca
@@ -84,82 +83,32 @@ A função roda na próxima volta da tela, depois que o handler termina; se o co
 liberado até lá, ela é descartada. O `refresh` da `VirtualList` já faz isso sozinho quando é
 pedido de dentro de um handler dela.
 
-## Fora do Rust
+## No navegador
 
-- **C ABI (`aylis.dll`):** o C não tem o compilador para proteger. `aylis_execute` só vale
-  na thread que criou o app (de outra, devolve um erro); dentro de um evento, use o `ctx`
-  do callback; de qualquer outra thread, `aylis_post`, que manda o comando para a fila da
-  interface.
-- **Backend em Python (ou outra linguagem) pelo `aylis-host`:** o backend é outro processo,
-  e as mensagens entram numa fila: ele não disputa nada com a tela. Dentro do backend, o
-  cliente `aylis_client.py`:
-  - grava uma mensagem por vez (uma trava), então várias threads podem usar `send`;
-  - recusa `call` fora da thread principal (duas threads lendo roubariam as respostas uma
-    da outra);
-  - tem `post(funcao)`, que roda a função na thread principal do backend.
+O WebAssembly roda numa thread só; os eventos do WebSocket e os temporizadores entram na mesma
+fila.
 
-  Testado em `crates/aylis-host/tests/python_backend.rs`: 200 envios de outra thread
-  chegam inteiros e em ordem.
-- **Navegador:** o WebAssembly roda numa thread só; os eventos do WebSocket e os
-  temporizadores entram na mesma fila.
+## Diálogos e eventos que perguntam
 
-### Backends em outras linguagens: o padrão
-
-Os handlers rodam um de cada vez, na thread do laço do cliente (a thread principal da
-interface). Trabalho pesado vai para uma thread da própria linguagem, com um form em
-`ShowModal` mostrando o progresso e um Cancelar comum (o handler dele roda, porque a thread
-dos handlers está livre). Em todos os clientes (Pascal, C#, Java, Go, C++, Python e
-TypeScript, no desktop e nas sessões da ponte):
-
-- **gravar** (`Send`, mudar uma propriedade) vale de qualquer thread: a escrita tem trava;
-- **ler** (`Call`, que espera a resposta) só na thread dos handlers: a resposta chega pela
-  mesma leitura, e o cliente recusa um `Call` de outra thread com um erro claro;
-- **`Post(função)`** roda a função na thread dos handlers: no desktop o
-  cliente pede à tela um eco (`wake`), que acorda o laço parado lendo a entrada. É o jeito de
-  fechar o modal de progresso no fim do trabalho.
-
-O exemplo é o `examples/ProcessamentoAssincrono` (em Pascal).
-
-**Diálogos que esperam**: `MessageDlg(texto, tipo, botões)` devolve o botão
-(`"yes"`) e `ShowModal(form)` o resultado (`"ok"`), só quando a caixa fecha; enquanto isso,
-o cliente trata os eventos que chegam (os do modal e os `Post`). Em Rust não há: a thread da
-tela não pode esperar (o winit e o navegador não têm laço aninhado), então lá é o callback
-(`message_dlg(ui, ..., |ui, resultado| ...)`).
+**Diálogos:** a thread da tela não pode esperar (o winit e o navegador não têm laço aninhado),
+então a resposta de uma caixa chega num callback (`message_dlg(ui, ..., |ui, resultado| ...)`).
 
 **Eventos que perguntam** (`on_close_query`, `before_post`, `before_delete`, o
 `on_validate` do Field, `on_key_down` e `on_key_press`, `on_drag_start` e `on_drag_over`):
-a tela espera a resposta, que o cliente manda sozinho quando o handler termina. Recusar com
-mensagem é sempre exceção; responder um valor é do jeito de cada linguagem:
-
-| Linguagem | Recusar | Responder |
-|---|---|---|
-| Free Pascal | `raise EAylis.Create('Informe o CPF')` | parâmetros `var`: `(Sender; var CanClose: Boolean)`, `(Sender; var Key: string)`, `(Sender; var Data, Caption: string)`, `(Sender; const Data: string; var Accept: Boolean)`; no handler tipado, `Aylis.Reply('key', '')` |
-| Rust | `Err("Informe o CPF".into())` (o handler devolve `Result<(), String>`) | `ui.reply("can_close", false)`, `ui.suppress_key()`, `ui.replace_key_char('.')`, `ui.begin_drag(..)`, `ui.reject_drop()` |
-| C# | `throw new Exception(...)` | `ev.Reply["can_close"] = false`; no handler tipado, `aylis.Reply("key", "")` |
-| Java | `throw new AylisException(...)` | `ev.reply().put("can_close", false)`; no tipado, `aylis.reply("key", "")` |
-| Go | `panic("...")` | `ev.Reply["can_close"] = false`; no tipado, `app.Reply("key", "")` |
-| C++ | `throw std::runtime_error(...)` | `ev.reply.set("can_close", false)`; no tipado, `app.reply("key", "")` |
-| Python | `raise ValueError(...)` | `event["reply"]["can_close"] = False`; no tipado, `aylis.reply("key", "")` |
-| TypeScript | `throw new Error(...)` | `ev.reply.can_close = false`; no tipado, `aylis.reply("key", "")` (antes do primeiro `await`) |
+a tela usa a resposta quando o handler termina. Recusar com mensagem é devolver o erro
+(`Err("Informe o CPF".into())`; o handler devolve `Result<(), String>`); responder um valor é
+`ui.reply("can_close", false)`, `ui.suppress_key()`, `ui.replace_key_char('.')`,
+`ui.begin_drag(..)` ou `ui.reject_drop()`.
 
 **O `on_key_down` é tipado**, como o `on_key_up`: o handler gerado recebe quem disparou e o
 `KeyEvent` (a tecla, os modificadores, a tecla física `code`/`scancode`), e não o evento
-inteiro. Como não recebe o evento, responde pelo `reply` do cliente (o `ui.suppress_key()` em
-Rust) e recusa do mesmo jeito, com exceção (o `Err` em Rust). Em Rust:
-`fn tecla(&mut self, ui: &mut Ui, sender: Form, value: KeyEvent) -> Result<(), String>`. O
-handler de antes (`args: &EventArgs`, ou o evento inteiro nas outras linguagens) continua
-sendo chamado como antes.
+inteiro: `fn tecla(&mut self, ui: &mut Ui, sender: Form, value: KeyEvent) -> Result<(), String>`.
+Responde pelo `ui.suppress_key()` e recusa com o `Err`. O handler de antes (`args: &EventArgs`)
+continua sendo chamado como antes.
 
 Os campos: `can_close` (fechar), `key` (`""` engole a tecla; outro caractere troca, no
 `on_key_press`), `data` e `label` (o que vai no arrasto), `accept` (o destino aceita). A IDE
-gera o esqueleto com a assinatura certa (o catálogo marca cada evento-pergunta). Um evento
-que pergunta roda mesmo enquanto o backend espera um `Call`: o `Post` do próprio backend
-dispara o `before_post`, e o `data post` só responde quando a gravação termina (recusada,
-volta o erro). Com `on_key_down`/`on_key_press` ligados a um handler remoto, cada tecla
-daquele controle espera a resposta (as que chegam nesse meio-tempo ficam numa fila da tela,
-em ordem): pela `--bridge` na internet, cada tecla custa uma ida e volta; prefira o
-`char_map`, o `char_case` e os filtros (`allowed_chars`), que a tela resolve sozinha, e o
-`drag_data`/`drop_types`, que arrastam sem perguntar.
+gera o esqueleto com a assinatura certa (o catálogo marca cada evento-pergunta).
 
 ## Trabalho em segundo plano ligado ao form
 

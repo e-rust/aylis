@@ -80,6 +80,8 @@ pub(crate) struct Config {
     address: SocketAddr,
     auth: ApiAuthModes,
     auth_fn: Option<AuthFn>,
+    /// O `on_error_response`: as respostas de erro no formato do app.
+    pub(crate) error_fn: Option<crate::components::ErrorFn>,
     api_key_header: String,
     signer: Option<Arc<Signer>>,
     cors: Vec<String>,
@@ -167,6 +169,7 @@ impl Config {
             address: SocketAddr::new(ip, port),
             auth: s.auth,
             auth_fn,
+            error_fn: None,
             api_key_header: header,
             signer,
             cors: model::cors_list(&s.cors_origins)?,
@@ -337,7 +340,7 @@ impl Table {
                 let mut params = r.checked_params(&path).map_err(|e| format!("{}.{}: {e}", m.form, r.name))?;
                 let names_fold = m.case_insensitive_params == model::ApiInherit::Yes;
                 for p in &mut params {
-                    p.case_insensitive = p.case.resolve(names_fold) && matches!(p.place, ParamPlace::Query | ParamPlace::Body);
+                    p.case_insensitive = p.case.resolve(names_fold) && matches!(p.place, ParamPlace::Query | ParamPlace::Body | ParamPlace::Form);
                 }
                 protected |= r.access == ApiAccess::Authenticated;
                 live |= r.kind.is_live();
@@ -954,16 +957,36 @@ async fn answer(shared: Arc<Shared>, request: Request<Incoming>, remote: IpAddr,
         trace: shared.history.as_ref().and_then(crate::history::Trace::start),
         ..Default::default()
     };
+    // O pedido, para o `on_error_response` (só com ele: a cópia dos cabeçalhos custa).
+    let asked_for = shared.config.error_fn.is_some().then(|| {
+        let headers: Vec<(String, String)> = request.headers().iter().filter_map(|(n, v)| Some((n.as_str().to_ascii_lowercase(), v.to_str().ok()?.to_string()))).collect();
+        (request.uri().query().unwrap_or_default().to_string(), headers)
+    });
     let result = route(&shared, request, &caller, &mut seen, &place).await;
     let (response, error) = match result {
         Ok(r) => (r, String::new()),
-        Err(e) => {
-            let mut r = e.response();
-            match e.status {
-                401 => r = r.with_header("www-authenticate", if shared.config.auth == ApiAuthModes::BASIC { "Basic realm=\"api\"" } else { "Bearer" }),
-                _ => {}
+        Err(mut e) => {
+            if e.status == 401 {
+                e = e.with_header("www-authenticate", if shared.config.auth == ApiAuthModes::BASIC { "Basic realm=\"api\"" } else { "Bearer" });
             }
-            (r, e.detail)
+            let mut detail = e.detail.clone();
+            let r = match (&shared.config.error_fn, asked_for) {
+                (Some(format), Some((query, headers))) => {
+                    let ctx = error_context(&shared, &caller, method.as_str(), &path, query, headers);
+                    let (format, error) = (format.clone(), e.clone());
+                    match run(&shared.workers, move || format(&error, &ctx)).await {
+                        Ok(custom) => e.protocol_headers(custom),
+                        // O formato do app falhou: o padrão, e o porquê no log.
+                        Err(failed) => {
+                            aylis_core::stderr_line!("API: o on_error_response falhou ({failed}); foi o problem+json");
+                            detail = format!("{detail} (o on_error_response falhou: {failed})").trim().to_string();
+                            e.response()
+                        }
+                    }
+                }
+                _ => e.response(),
+            };
+            (r, detail)
         }
     };
     let log = ApiLog {
@@ -1044,6 +1067,33 @@ fn record(shared: &Shared, log: ApiLog) {
     }
 }
 
+/// O `ApiContext` do `on_error_response`: o pedido como veio (sem o corpo), quem chamou e o
+/// que as rotas dividem. Sem o usuário: o erro pode ter vindo antes de saber quem é.
+fn error_context(shared: &Arc<Shared>, caller: &Caller, method: &str, path: &str, query: String, headers: Vec<(String, String)>) -> ApiContext {
+    let config = &shared.config;
+    ApiContext {
+        user: None,
+        method: method.to_string(),
+        path: path.to_string(),
+        query,
+        headers: Arc::new(headers),
+        body: Arc::default(),
+        incoming: None,
+        remote: caller.ip.to_string(),
+        id: caller.id.clone(),
+        states: shared.states.clone(),
+        poster: Some(shared.poster.clone()),
+        session: None,
+        tokens: config.signer.clone().map(|s| s as Arc<dyn TokenMaker>),
+        sessions: Some(shared.sessions.clone()),
+        limits: Some(shared.limits.clone()),
+        metrics: shared.metrics.clone(),
+        databases: shared.databases.clone(),
+        hub: shared.hub.clone(),
+        route: Arc::from(""),
+    }
+}
+
 fn too_late() -> ApiError {
     ApiError::new(504, t("O pedido demorou demais"))
 }
@@ -1113,7 +1163,11 @@ async fn route(shared: &Arc<Shared>, request: Request<Incoming>, caller: &Caller
             let stream = entry.stream_body;
             // As travas vão com o handler, e não com o pedido: num prazo estourado, ele ainda roda.
             let job = move || {
-                let mut result = handler(&request, &ctx);
+                // O `Err` do handler: o `on_error_response` fica sabendo que é do app.
+                let mut result = handler(&request, &ctx).map_err(|mut e| {
+                    e.from_handler = true;
+                    e
+                });
                 if let (Some(fill), Some(rule)) = (fill, &entry.cache) {
                     result = fill.finish(rule, gzip, result);
                 }
@@ -1164,7 +1218,7 @@ async fn site_file(shared: &Arc<Shared>, site: Arc<Site>, head: &hyper::http::re
         return Ok(ApiResponse::no_content().with_header("allow", ALLOW));
     }
     if head.method != Method::GET && head.method != Method::HEAD {
-        return Ok(ApiError::new(405, t("Método não aceito nesta rota")).response().with_header("allow", ALLOW));
+        return Err(ApiError::new(405, t("Método não aceito nesta rota")).with_header("allow", ALLOW));
     }
     let header = |name: &str| head.headers.get(name).and_then(|v| v.to_str().ok()).unwrap_or_default();
     let gzip = accepts_gzip(&head.headers);
@@ -1232,10 +1286,10 @@ async fn prepare(shared: &Arc<Shared>, request: Request<Incoming>, caller: &Call
     // O HEAD é o GET sem o corpo.
     let verb = if head.method == Method::HEAD { "GET" } else { head.method.as_str() };
     let Some(entry) = entries.iter().find(|e| e.method.verb() == verb).cloned() else {
-        return Ok(Ready::Answer(ApiError::new(405, t("Método não aceito nesta rota")).response().with_header("allow", allow())));
+        return Err(ApiError::new(405, t("Método não aceito nesta rota")).with_header("allow", allow()));
     };
     if entry.kind.is_live() && head.method == Method::HEAD {
-        return Ok(Ready::Answer(ApiError::new(405, t("Método não aceito nesta rota")).response().with_header("allow", allow())));
+        return Err(ApiError::new(405, t("Método não aceito nesta rota")).with_header("allow", allow()));
     }
     seen.counters = entry.counters.clone();
     seen.attending = entry.counters.as_ref().map(Counters::start);
@@ -1601,13 +1655,23 @@ async fn credentials(shared: &Arc<Shared>, table: &Table, ctx: &ApiContext) -> R
 
 /// Lê e confere todos os parâmetros; o erro traz todos os que estão errados.
 fn read_params(params: &[Param], rules: &[model::Rule], path: &HashMap<String, String>, ctx: &ApiContext, form: Option<Form>) -> Result<ApiRequest, ApiError> {
-    let query = if params.iter().any(|p| p.place == ParamPlace::Query) { parse_query(&ctx.query).ok_or_else(|| ApiError::bad_request(t("A query do endereço é inválida")))? } else { Vec::new() };
-    let body = if params.iter().any(|p| p.place == ParamPlace::Body) && form.is_none() { read_body(ctx)? } else { Map::new() };
+    let query = if params.iter().any(|p| matches!(p.place, ParamPlace::Query | ParamPlace::Form)) { parse_query(&ctx.query).ok_or_else(|| ApiError::bad_request(t("A query do endereço é inválida")))? } else { Vec::new() };
+    let wants_body = params.iter().any(|p| matches!(p.place, ParamPlace::Body | ParamPlace::Form));
+    // O `form` lê o corpo quando há corpo, e a query quando não há.
+    let has_body = form.is_some() || !ctx.body.is_empty();
+    // O corpo em formulário vale como o JSON: o `x-www-form-urlencoded` e o `multipart/form-data`
+    // (os clientes que mandam formulário, um `curl -d`). Com arquivos, já veio separado.
+    let form = match form {
+        None if wants_body && !ctx.body.is_empty() => read_form_body(ctx)?,
+        form => form,
+    };
+    let body = if wants_body && form.is_none() { read_body(ctx)? } else { Map::new() };
     let mut files: HashMap<String, Vec<ApiFile>> = HashMap::new();
     let in_form = form.is_some();
     let mut form = form.unwrap_or_default();
     let mut values = Map::new();
-    let mut wrong: Vec<(String, String)> = Vec::new();
+    let mut wrong: Vec<crate::ApiFieldError> = Vec::new();
+    let mut fail = |field: String, message: String, rule: &str| wrong.push(crate::ApiFieldError { field, message, rule: rule.to_string() });
     // Os que vieram no pedido (um padrão não conta para as regras).
     let mut sent: HashSet<&str> = HashSet::new();
     for p in params {
@@ -1619,8 +1683,13 @@ fn read_params(params: &[Param], rules: &[model::Rule], path: &HashMap<String, S
                 (!items.is_empty()).then(|| Value::Array(items)).map(|v| p.check(&v).map(|()| v))
             }
             ParamPlace::Query => query.iter().find(|(n, _)| p.named(n)).map(|(_, v)| p.from_text(v)),
-            ParamPlace::Body if in_form => form.take(p, &mut files),
-            ParamPlace::Body => body.get(&p.name).filter(|v| !v.is_null()).map(|v| p.accept(v.clone())),
+            ParamPlace::Form if !has_body && p.kind == ParamType::List => {
+                let items: Vec<Value> = query.iter().filter(|(n, _)| p.named(n)).map(|(_, v)| Value::String(v.clone())).collect();
+                (!items.is_empty()).then(|| Value::Array(items)).map(|v| p.check(&v).map(|()| v))
+            }
+            ParamPlace::Form if !has_body => query.iter().find(|(n, _)| p.named(n)).map(|(_, v)| p.from_text(v)),
+            ParamPlace::Body | ParamPlace::Form if in_form => form.take(p, &mut files),
+            ParamPlace::Body | ParamPlace::Form => body.get(&p.name).filter(|v| !v.is_null()).map(|v| p.accept(v.clone())),
         };
         if found.is_some() {
             sent.insert(&p.name);
@@ -1629,27 +1698,28 @@ fn read_params(params: &[Param], rules: &[model::Rule], path: &HashMap<String, S
             Some(Ok(v)) => {
                 values.insert(p.name.clone(), v);
             }
-            Some(Err(Invalid::Field { at, kind, inner })) => wrong.push((format!("{}{at}", p.name), explain(kind, &inner))),
-            Some(Err(e)) => wrong.push((p.name.clone(), explain(p.kind, &e))),
+            Some(Err(Invalid::Field { at, kind, inner })) => fail(format!("{}{at}", p.name), explain(kind, &inner), rule_of(&inner)),
+            Some(Err(e)) => fail(p.name.clone(), explain(p.kind, &e), rule_of(&e)),
             None => match &p.default {
                 Some(v) => {
                     values.insert(p.name.clone(), v.clone());
                 }
-                None if p.required => wrong.push((p.name.clone(), t("obrigatório"))),
+                None if p.required => fail(p.name.clone(), t("obrigatório"), "required"),
                 None => {}
             },
         }
     }
+    drop(fail);
     if wrong.is_empty() {
         for r in rules {
             let Some(broken) = r.broken(&|n| sent.contains(n)) else { continue };
-            let message = match broken {
-                model::Broken::Together(group) => tf("{0} vão juntos", &[&group]),
-                model::Broken::Rule if !r.message.trim().is_empty() => r.message.trim().to_string(),
-                model::Broken::Rule => crate::openapi::rule_text(r),
+            let (message, rule) = match broken {
+                model::Broken::Together(group) => (tf("{0} vão juntos", &[&group]), "together"),
+                model::Broken::Rule if !r.message.trim().is_empty() => (r.message.trim().to_string(), "rule"),
+                model::Broken::Rule => (crate::openapi::rule_text(r), "rule"),
             };
             let field: Vec<String> = r.groups.iter().map(|g| g.join("+")).collect();
-            wrong.push((field.join(";"), message));
+            wrong.push(crate::ApiFieldError { field: field.join(";"), message, rule: rule.into() });
         }
     }
     if wrong.is_empty() { Ok(ApiRequest { values, files }) } else { Err(ApiError { fields: wrong, ..ApiError::new(400, t("Parâmetros inválidos")) }) }
@@ -1711,6 +1781,22 @@ fn read_form(kind: &str, body: Vec<u8>) -> Result<Form, ApiError> {
     Ok(out)
 }
 
+/// O corpo em formulário (`x-www-form-urlencoded` ou `multipart/form-data`) já separado, ou `None`
+/// quando é outro tipo (o JSON, lido por [`read_body`]).
+fn read_form_body(ctx: &ApiContext) -> Result<Option<Form>, ApiError> {
+    let header = ctx.header("content-type").unwrap_or_default();
+    let kind = header.split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
+    match kind.as_str() {
+        "application/x-www-form-urlencoded" => {
+            let text = std::str::from_utf8(&ctx.body).map_err(|_| ApiError::bad_request(t("O formulário está incompleto ou malformado")))?;
+            let texts = parse_query(text).ok_or_else(|| ApiError::bad_request(t("O formulário está incompleto ou malformado")))?;
+            Ok(Some(Form { texts, files: HashMap::new() }))
+        }
+        "multipart/form-data" => read_form(header, ctx.body.to_vec()).map(Some),
+        _ => Ok(None),
+    }
+}
+
 /// O corpo como um objeto JSON (vazio: nenhum campo).
 fn read_body(ctx: &ApiContext) -> Result<Map<String, Value>, ApiError> {
     if ctx.body.is_empty() {
@@ -1718,7 +1804,7 @@ fn read_body(ctx: &ApiContext) -> Result<Map<String, Value>, ApiError> {
     }
     let kind = ctx.header("content-type").unwrap_or_default().split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
     if kind != "application/json" && !kind.ends_with("+json") {
-        return Err(ApiError::new(415, t("O corpo precisa ser JSON (Content-Type: application/json)")));
+        return Err(ApiError::new(415, t("O corpo precisa ser JSON ou um formulário (Content-Type: application/json, application/x-www-form-urlencoded ou multipart/form-data)")));
     }
     match serde_json::from_slice(&ctx.body) {
         Ok(Value::Object(m)) => Ok(m),
@@ -1728,6 +1814,18 @@ fn read_body(ctx: &ApiContext) -> Result<Map<String, Value>, ApiError> {
 }
 
 /// O que dizer de um valor recusado.
+/// A regra que falhou, para o `on_error_response` (o [`crate::ApiFieldError::rule`]).
+fn rule_of(e: &Invalid) -> &'static str {
+    match e {
+        Invalid::Type(_) => "kind",
+        Invalid::Min(_) => "min",
+        Invalid::Max(_) => "max",
+        Invalid::Choice(_) => "values",
+        Invalid::Missing => "required",
+        Invalid::Field { inner, .. } => rule_of(inner),
+    }
+}
+
 fn explain(kind: ParamType, e: &Invalid) -> String {
     let sized = matches!(kind, ParamType::Text | ParamType::List) || kind.is_file();
     match e {

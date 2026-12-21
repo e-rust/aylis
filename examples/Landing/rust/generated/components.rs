@@ -131,6 +131,29 @@ impl aylis::prelude::PropEnum for FlowLayoutStyle {
 
 /// Os valores de um enum do acesso tipado.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Folder {
+    #[default]
+    Home,
+    Desktop,
+    Documents,
+    Downloads,
+    Music,
+    Pictures,
+    Videos,
+}
+
+impl aylis::prelude::PropEnum for Folder {
+    const NAMES: &'static [&'static str] = &["home", "desktop", "documents", "downloads", "music", "pictures", "videos"];
+    fn from_index(index: usize) -> Option<Self> {
+        [Self::Home, Self::Desktop, Self::Documents, Self::Downloads, Self::Music, Self::Pictures, Self::Videos].get(index).copied()
+    }
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// Os valores de um enum do acesso tipado.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum FormStyle {
     #[default]
     Default,

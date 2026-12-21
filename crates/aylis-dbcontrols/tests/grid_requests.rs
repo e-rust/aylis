@@ -119,7 +119,7 @@ fn empty_text_and_a_null_title() {
     s.ui.set_prop(s.grid, "empty_text", "Nenhuma tabela encontrada").unwrap();
     let ops = paint(&mut s);
     assert!(has_text(&ops, "Nenhuma tabela encontrada") && !has_text(&ops, "Sem registros"));
-    // Pelo nome (o form, o protocolo): `null` e o texto.
+    // Pelo nome (o form, o Inspetor): `null` e o texto.
     let id = s.ui.children(s.grid)[0];
     assert_eq!(s.ui.get_prop(id, "title").unwrap(), PropValue::Null);
     s.ui.set_prop(id, "title", "Cód.").unwrap();
@@ -152,7 +152,7 @@ fn row_at_and_value_at() {
     // Rolada, a linha conta do começo dos registros.
     s.ui.set_prop(s.grid, "top_row", 5).unwrap();
     assert_eq!(grid(&s).row_at(row_y(1)), Some(6));
-    // Pelas outras linguagens (`invoke`).
+    // Pelo nome (`invoke`).
     assert_eq!(s.ui.invoke(s.grid, "row_at", &[PropValue::Float(row_y(2) as f64)]).unwrap(), PropValue::Int(7));
     assert_eq!(s.ui.invoke(s.grid, "row_at", &[PropValue::Float(5.0)]).unwrap(), PropValue::Null);
     assert_eq!(s.ui.invoke(s.grid, "value_at", &[PropValue::Int(7), "nome".into()]).unwrap(), PropValue::String("Cliente 8".into()));

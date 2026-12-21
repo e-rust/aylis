@@ -353,7 +353,7 @@ fn sample(types: &Types<'_>, schema: &Value, depth: usize) -> Value {
 mod tests {
     use super::*;
     use crate::new_project::{NewProjectOptions, create_with};
-    use crate::{Language, ProjectKind};
+    use crate::ProjectKind;
 
     /// Uma documentação de fora vira rotas que o cadastro aceita; a do próprio Aylis volta igual.
     #[test]
@@ -362,7 +362,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let options = NewProjectOptions { kind: ProjectKind::Service, template: crate::new_project::API_TEMPLATE.into(), ..Default::default() };
-        let mut project = create_with(&dir, "Loja", Language::Rust, &options).unwrap();
+        let mut project = create_with(&dir, "Loja", &options).unwrap();
         let file = dir.join("pets.json");
         let pet = json!({ "type": "object", "required": ["nome"], "properties": { "id": { "type": "integer" }, "nome": { "type": "string", "maxLength": 60 }, "especie": { "type": "string", "enum": ["gato", "cao"] }, "filhos": { "type": "array", "items": { "$ref": "#/components/schemas/Pet" } } } });
         let document = json!({ "openapi": "3.0.3", "info": { "title": "Pets", "version": "1" }, "servers": [{ "url": "https://pets.exemplo.com/v1" }],
@@ -406,7 +406,7 @@ mod tests {
         // A documentação do projeto, noutro: as mesmas rotas. De novo no mesmo: nada a trazer.
         let own = dir.join("loja.json");
         std::fs::write(&own, crate::apiclient::document_of(&project).unwrap().to_string()).unwrap();
-        let mut other = create_with(&dir, "Outra", Language::Rust, &options).unwrap();
+        let mut other = create_with(&dir, "Outra", &options).unwrap();
         let done = import(&mut other, &own).unwrap();
         assert_eq!(done.routes, 3, "a de status já existia: {done:?}");
         let again = crate::apigen::modules(&other);

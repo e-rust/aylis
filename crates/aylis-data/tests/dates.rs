@@ -69,7 +69,7 @@ fn a_timestamp_is_one_instant_shown_in_local_time() {
     brasilia();
     let ts = Timestamp::parse_iso("2026-11-02T10:00:00-03:00").unwrap();
     assert_eq!(Timestamp::parse_iso("2026-11-02T13:00:00Z"), Some(ts), "o mesmo instante");
-    assert_eq!(ts.to_string(), "2026-11-02T13:00:00.000Z", "no protocolo, em UTC");
+    assert_eq!(ts.to_string(), "2026-11-02T13:00:00.000Z", "no JSON, em UTC");
     assert_eq!(ts.to_local(), DateTime::new(Date::new(2026, 11, 2).unwrap(), Time::new(10, 0, 0).unwrap()));
     // Sem fuso, é o horário local de quem escreveu; e volta igual.
     assert_eq!(Timestamp::parse_iso("2026-11-02T10:00:00"), Some(ts));

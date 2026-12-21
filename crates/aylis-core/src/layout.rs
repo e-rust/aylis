@@ -217,7 +217,18 @@ impl Ui {
 
     /// O padding dos filhos de `id`: o da propriedade e, num contêiner sem ela, o do estilo do
     /// tema (o `padding` de um `Panel.<nome>`). O form manda; o tema vale quando ele não diz.
+    /// Soma o que o próprio controle reserva por dentro (`LayoutHooks::content_inset`).
     pub(crate) fn layout_padding(&self, id: ComponentId) -> Bounds {
+        let padding = self.declared_padding(id);
+        let inset = match (self.component(id).and_then(|c| c.layout_hooks()), self.cb(id)) {
+            (Some(hooks), Some(cb)) => hooks.content_inset(cb.inner_size()),
+            _ => Bounds::ZERO,
+        };
+        Bounds::new(padding.left + inset.left, padding.top + inset.top, padding.right + inset.right, padding.bottom + inset.bottom)
+    }
+
+    /// O padding da propriedade ou do tema, sem o que o controle reserva.
+    fn declared_padding(&self, id: ComponentId) -> Bounds {
         let Some(cb) = self.cb(id) else { return Bounds::ZERO };
         if cb.padding_set() {
             return cb.padding();

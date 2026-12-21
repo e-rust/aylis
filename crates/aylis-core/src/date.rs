@@ -212,7 +212,7 @@ impl DateTime {
     }
 
     /// Lê `yyyy-mm-ddThh:nn:ss` (ou com espaço no lugar do `T`, com fração de segundo). Com
-    /// fuso (`Z`, `-03:00`, `+0530`), o instante vira o horário local desta tela: um backend
+    /// fuso (`Z`, `-03:00`, `+0530`), o instante vira o horário local desta tela: um servidor
     /// que manda `13:00:00Z` mostra 10:00 em Brasília. O fuso nunca é ignorado.
     pub fn parse_iso(text: &str) -> Option<DateTime> {
         let text = text.trim();

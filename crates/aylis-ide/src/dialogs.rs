@@ -11,7 +11,7 @@ use aylis_core::{Align, Color, ComponentId, EventArgs, ModalResult, PropValue, U
 use aylis_core::PropEnum as _;
 use aylis_core::gpu::GpuChoice;
 use aylis_core::ImageCacheLimits;
-use aylis_project::{ImageCacheSettings, Language, Platform, Project, RenderChoice, RenderOptions};
+use aylis_project::{ImageCacheSettings, Platform, Project, RenderChoice, RenderOptions};
 
 use crate::widgets::{label, muted};
 
@@ -341,12 +341,9 @@ pub const ORIENTATION_CHOICES: [&str; 5] =
     ["Gira com o aparelho", "Em pé", "Deitado", "Em pé (os dois sentidos)", "Deitado (os dois sentidos)"];
 
 pub fn project_options(ui: &mut Ui, project: &Project, ide_locale: &str, on_ok: impl FnOnce(&mut Ui, Project) + 'static) {
-    let d = new_dialog(ui, "Opções do projeto · Geral", 640.0, 1514.0);
+    let d = new_dialog(ui, "Opções do projeto · Geral", 640.0, 1472.0);
     let line = field(ui, d.body, "Nome");
     let name = edit(ui, line, &project.name);
-    let line = field(ui, d.body, "Linguagem");
-    let names: Vec<&str> = Language::ALL.iter().map(|l| l.name()).collect();
-    let lang = combo(ui, line, &names, project.language.name());
     // As plataformas de destino (vazio no projeto = todas), em duas linhas de três.
     let mut platform_checks = Vec::new();
     for (i, chunk) in aylis_project::new_project::TARGETS.chunks(3).enumerate() {
@@ -576,7 +573,6 @@ pub fn project_options(ui: &mut Ui, project: &Project, ide_locale: &str, on_ok: 
         move |ui| {
             let mut p = original;
             p.name = text_of(ui, name);
-            p.language = Language::from_name(&combo_text(ui, lang)).unwrap_or_default();
             p.main_form = combo_text(ui, main);
             p.locale = combo_text(ui, locale);
             p.locale_auto = ui.get::<CheckBox>(locale_auto).is_some_and(|c| c.checked);
@@ -1420,7 +1416,7 @@ pub fn about(ui: &mut Ui) {
     let _ = ui.set_prop(t, "font_size", 24);
     let v = label(ui, names, &format!("Versão {}", env!("CARGO_PKG_VERSION")), Align::Top, 26.0);
     let _ = ui.set_prop(v, "font_size", 15);
-    let text = "Interfaces visuais em Rust, com designer e desenho próprio igual em todas as plataformas.\nForms em JSON; eventos em Rust, Python, TypeScript, C#, Java, Go, C++ ou Pascal.";
+    let text = "Interfaces visuais em Rust, com designer e desenho próprio igual em todas as plataformas.\nForms em JSON; eventos em Rust.";
     let l = label(ui, d.body, text, Align::Client, 0.0);
     let _ = ui.set_prop(l, "wrap", true);
     muted(ui, l);

@@ -83,7 +83,7 @@ jobs:
         run: |
           mkdir -p target/handlers
           for app in Calculadora:calculadora Paint:paint; do
-            cargo run -q -p aylis-tools --bin aylis-tool -- script "examples/${app%%:*}/${app%%:*}.aylisproj" "examples/scripts/${app##*:}.json" --language rust --profile --output "target/handlers/${app##*:}.json"
+            cargo run -q -p aylis-tools --bin aylis-tool -- script "examples/${app%%:*}/${app%%:*}.aylisproj" "examples/scripts/${app##*:}.json" --profile --output "target/handlers/${app##*:}.json"
           done
           cargo run -q -p aylis-tools --bin aylis-tool -- handler-times medicoes/handler_times.json target/handlers/*.handlers.json --summary "$GITHUB_STEP_SUMMARY"
       - name: Tempos dos handlers (artefato)
@@ -123,7 +123,7 @@ jobs:
       - name: Compilar tudo
         run: cargo check --workspace --all-targets
       - name: Testes do núcleo, dos controles e dos dados
-        run: cargo test -p aylis-core -p aylis-controls -p aylis-json -p aylis-data -p aylis-dbcontrols -p aylis-project -p aylis-remote --no-fail-fast
+        run: cargo test -p aylis-core -p aylis-controls -p aylis-json -p aylis-data -p aylis-dbcontrols -p aylis-project -p aylis-automation --no-fail-fast
       # As telas da IDE, os exemplos e o visualizador de gravações com as referências do Linux
       # (crates/aylis-ide/tests/visual/*-linux.png; desenhadas sem janela, sem o Xvfb).
       - name: Telas comparadas com as referências
@@ -156,7 +156,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@cargo-llvm-cov
       - name: Medir
-        run: cargo llvm-cov --no-fail-fast -p aylis-core -p aylis-controls -p aylis-json -p aylis-data -p aylis-dbcontrols -p aylis-project -p aylis-remote --lcov --output-path lcov-linux.info
+        run: cargo llvm-cov --no-fail-fast -p aylis-core -p aylis-controls -p aylis-json -p aylis-data -p aylis-dbcontrols -p aylis-project -p aylis-automation --lcov --output-path lcov-linux.info
       - name: lcov do Linux
         if: always()
         uses: actions/upload-artifact@v4

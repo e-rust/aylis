@@ -24,7 +24,7 @@ const ALLOWED: &[(&str, &str)] = &[
 ];
 
 /// As pastas e os arquivos conferidos (relativos à raiz).
-const ROOTS: &[&str] = &["crates", "clients", "examples", "resources", "docs", "README.md", "CLAUDE.md"];
+const ROOTS: &[&str] = &["crates", "examples", "resources", "docs", "README.md", "CLAUDE.md"];
 
 /// Os registros com as falas do autor (citadas como foram ditas).
 const RECORDS: &[&str] = &["docs/historico-decisoes.md", "docs/ajustes-pendentes.md"];

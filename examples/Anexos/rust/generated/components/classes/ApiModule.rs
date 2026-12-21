@@ -43,4 +43,16 @@ impl ApiModule {
     pub fn set_enabled(self, ui: &mut Ui, value: bool) {
         handles::write(ui, self.id, "enabled", value)
     }
+    pub fn case_insensitive_paths(self, ui: &Ui) -> aylis::prelude::ApiInherit {
+        handles::read_enum::<aylis::prelude::ApiInherit>(ui, self.id, "case_insensitive_paths")
+    }
+    pub fn set_case_insensitive_paths(self, ui: &mut Ui, value: aylis::prelude::ApiInherit) {
+        handles::write(ui, self.id, "case_insensitive_paths", PropValue::enum_value(value))
+    }
+    pub fn case_insensitive_params(self, ui: &Ui) -> aylis::prelude::ApiInherit {
+        handles::read_enum::<aylis::prelude::ApiInherit>(ui, self.id, "case_insensitive_params")
+    }
+    pub fn set_case_insensitive_params(self, ui: &mut Ui, value: aylis::prelude::ApiInherit) {
+        handles::write(ui, self.id, "case_insensitive_params", PropValue::enum_value(value))
+    }
 }

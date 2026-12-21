@@ -468,8 +468,8 @@ impl Component for TextRecognizer {
         METHODS
     }
 
-    /// Pelo protocolo e nas outras linguagens, o `recognize` recebe o arquivo da imagem (PNG,
-    /// JPEG, BMP...) em base64, como o `set_image_bytes` do `Image` (o protocolo só leva texto).
+    /// Pelo nome, o `recognize` recebe o arquivo da imagem (PNG, JPEG, BMP...) em base64, como
+    /// o `set_image_bytes` do `Image` (o JSON só leva texto).
     fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[PropValue]) -> Result<PropValue, String> {
         match method {
             "recognize" => {

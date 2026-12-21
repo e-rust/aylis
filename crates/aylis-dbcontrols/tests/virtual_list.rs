@@ -132,7 +132,7 @@ fn a_click_inside_a_row_reaches_the_form_and_knows_the_record() {
     assert_eq!(ui.get_prop(button_of(&ui, 1), "enabled").unwrap(), PropValue::Bool(false));
     ui.fire(button_of(&ui, 0), "on_click", &EventArgs::None);
     assert_eq!(clicked.get(), Some(0), "o handler do form recebeu o clique da linha 0");
-    // Pelo `invoke` (o protocolo e as outras linguagens), o mesmo.
+    // Pelo `invoke` (pelo nome), o mesmo.
     assert_eq!(ui.invoke(list, "index_of", &[PropValue::Component(Some(button_of(&ui, 1)))]).unwrap(), PropValue::Int(1));
     assert_eq!(ui.invoke(list, "part", &[PropValue::Int(1), PropValue::Component(Some(model_button))]).unwrap(), PropValue::Component(Some(button_of(&ui, 1))));
 }

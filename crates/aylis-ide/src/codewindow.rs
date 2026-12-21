@@ -431,16 +431,9 @@ pub fn syntax_of(file: &Path) -> String {
     }
     match ext.as_deref() {
         Some("rs") => "rust",
-        Some("py") => "python",
         Some("json") | Some("aylisproj") => "json",
-        Some("pas" | "pp" | "lpr" | "dpr" | "inc") => "pascal",
-        Some("ts" | "tsx") => "typescript",
-        Some("js" | "jsx" | "mjs" | "cjs") => "javascript",
-        Some("cs") => "csharp",
-        Some("java") => "java",
-        Some("go") => "go",
-        Some("c") => "c",
-        Some("cpp" | "cc" | "cxx" | "h" | "hpp" | "hh") => "cpp",
+        // O site que o `ApiFiles` serve (os `.js` dos assets do projeto).
+        Some("js" | "mjs" | "cjs") => "javascript",
         _ => "",
     }
     .to_string()
@@ -1191,18 +1184,16 @@ fn update_breadcrumb(ui: &mut Ui) {
     let Some((file, memo)) = active(ui) else { return };
     let Some(label) = with_editor(ui, |ed| ed.breadcrumb) else { return };
     let Some((text, (line, _))) = ui.get::<Memo>(memo).map(|m| (m.text.to_string(), m.caret_position())) else { return };
-    let language = aylis_project::Language::ALL
-        .into_iter()
-        .find(|l| aylis_project::symbols::extensions(*l).iter().any(|e| file.extension().is_some_and(|x| x.eq_ignore_ascii_case(e))));
+    let rust = file.extension().is_some_and(|x| x.eq_ignore_ascii_case(aylis_project::symbols::EXTENSION));
     let mut crumbs = vec![file_name(&file)];
-    if let Some(language) = language {
+    if rust {
         let lines: Vec<&str> = text.split('\n').collect();
         // A declaração vale se o bloco dela (pelo recuo, como no dobrar) vai até o cursor.
         let encloses = |d: &aylis_project::symbols::Declaration| {
             let start = d.line.saturating_sub(1);
             start == line || aylis_controls::block_end(&lines, start).is_some_and(|end| line <= end + 1)
         };
-        let decls: Vec<_> = aylis_project::symbols::declarations(language, &text).into_iter().filter(|d| d.line <= line + 1 && encloses(d)).collect();
+        let decls: Vec<_> = aylis_project::symbols::declarations(&text).into_iter().filter(|d| d.line <= line + 1 && encloses(d)).collect();
         let is_type = |k: &str| matches!(k, "class" | "struct" | "record" | "interface" | "trait" | "enum" | "type" | "object" | "namespace" | "union" | "impl");
         let ty = decls.iter().rev().find(|d| is_type(d.kind));
         let func = decls.iter().rev().find(|d| matches!(d.kind, "fn" | "const fn" | "function" | "procedure" | "func" | "def" | "method" | "constructor" | "destructor" | "operator"));
@@ -2502,9 +2493,11 @@ fn project_symbols_dialog(ui: &mut Ui) {
     let (_, files) = (h.sources)();
     let mut rows = Vec::new();
     for file in files {
-        let language = aylis_project::Language::ALL.into_iter().find(|l| aylis_project::symbols::extensions(*l).iter().any(|e| file.extension().is_some_and(|x| x.eq_ignore_ascii_case(e))));
-        let (Some(language), Ok(text)) = (language, std::fs::read_to_string(&file)) else { continue };
-        for d in aylis_project::symbols::declarations(language, &text) {
+        if !file.extension().is_some_and(|x| x.eq_ignore_ascii_case(aylis_project::symbols::EXTENSION)) {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&file) else { continue };
+        for d in aylis_project::symbols::declarations(&text) {
             rows.push((d.name, d.kind.to_string(), file.clone(), (d.line - 1, 0)));
         }
     }
@@ -3137,8 +3130,8 @@ fn merge_generated(old: &str, new: &str, text: &str) -> Option<(usize, usize, St
     Some((start, start + removed.chars().count(), added))
 }
 
-/// O arquivo é dos que a IDE refaz a cada geração (a pasta `generated/` do Rust, o acesso
-/// tipado e o registro das outras linguagens, os que só apontam para o cliente do aylis).
+/// O arquivo é dos que a IDE refaz a cada geração (a pasta `generated/` e os que levam a marca
+/// do "Gerar código").
 fn is_generated(file: &Path, text: &str) -> bool {
     let in_generated_dir = file.components().any(|c| c.as_os_str() == "generated");
     let head: String = text.chars().take(600).collect();

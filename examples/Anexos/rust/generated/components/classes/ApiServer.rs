@@ -115,6 +115,24 @@ impl ApiServer {
     pub fn set_trusted_proxies(self, ui: &mut Ui, value: &[impl AsRef<str>]) {
         handles::write(ui, self.id, "trusted_proxies", handles::list_value(value))
     }
+    pub fn case_insensitive_paths(self, ui: &Ui) -> bool {
+        handles::read(ui, self.id, "case_insensitive_paths").and_then(|v| v.to_bool().ok()).unwrap_or_default()
+    }
+    pub fn set_case_insensitive_paths(self, ui: &mut Ui, value: bool) {
+        handles::write(ui, self.id, "case_insensitive_paths", value)
+    }
+    pub fn case_insensitive_params(self, ui: &Ui) -> bool {
+        handles::read(ui, self.id, "case_insensitive_params").and_then(|v| v.to_bool().ok()).unwrap_or_default()
+    }
+    pub fn set_case_insensitive_params(self, ui: &mut Ui, value: bool) {
+        handles::write(ui, self.id, "case_insensitive_params", value)
+    }
+    pub fn decode_slashes(self, ui: &Ui) -> bool {
+        handles::read(ui, self.id, "decode_slashes").and_then(|v| v.to_bool().ok()).unwrap_or_default()
+    }
+    pub fn set_decode_slashes(self, ui: &mut Ui, value: bool) {
+        handles::write(ui, self.id, "decode_slashes", value)
+    }
     pub fn max_body(self, ui: &Ui) -> i64 {
         handles::read(ui, self.id, "max_body").and_then(|v| v.to_i64().ok()).unwrap_or_default()
     }

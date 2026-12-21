@@ -585,7 +585,7 @@ impl Waker {
 }
 
 /// Executada na thread da interface sempre que um [`Waker`] acorda (e uma vez no início):
-/// é onde mensagens vindas de outras threads (um backend, a C ABI) mexem no `Ui`.
+/// é onde mensagens vindas de outras threads mexem no `Ui`.
 pub type Pump = Box<dyn FnMut(&mut Ui)>;
 
 /// Como [`run`], escolhendo opções (por exemplo forçar CPU ou GPU).

@@ -1,5 +1,5 @@
-//! Depuração de verdade pelo protocolo DAP: um programa Rust com o CodeLLDB e um script
-//! Python com o debugpy. Pula se o adaptador não estiver instalado.
+//! Depuração de verdade pelo protocolo DAP: um programa Rust com o CodeLLDB. Pula se o
+//! adaptador não estiver instalado.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -81,97 +81,6 @@ fn rust_stops_at_a_breakpoint_and_shows_the_variables() {
     // Continua até o fim.
     s.resume().unwrap();
     wait(&mut s, |e| matches!(e, Event::Terminated | Event::Exited(_)));
-    let _ = std::fs::remove_dir_all(dir);
-}
-
-const PYTHON: &str = "def soma(a, b):
-    total = a + b
-    return total
-
-nome = 'aylis'
-x = soma(2, 3)
-print(nome, x)
-";
-
-#[test]
-fn python_stops_at_a_breakpoint_and_shows_the_variables() {
-    let has = Command::new("python").args(["-c", "import debugpy"]).status().is_ok_and(|s| s.success());
-    if !has {
-        eprintln!("[aylis-skip] debugpy não encontrado: teste pulado");
-        return;
-    }
-    let dir = temp("python");
-    let script = dir.join("main.py");
-    std::fs::write(&script, PYTHON).unwrap();
-    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let mut child = Command::new("python")
-        .args(["-Xfrozen_modules=off", "-m", "debugpy", "--listen", &port.to_string(), "--wait-for-client"])
-        .arg(&script)
-        .stdout(std::process::Stdio::null())
-        .spawn()
-        .unwrap();
-    let mut bps = BTreeMap::new();
-    bps.insert(script.clone(), vec![Breakpoint::at(2)]);
-    let mut s = Session::attach_python(port, &bps).unwrap();
-    let stopped = wait(&mut s, |e| matches!(e, Event::Stopped { .. }));
-    assert!(matches!(&stopped, Event::Stopped { reason, .. } if reason == "breakpoint"), "{stopped:?}");
-    let stack = s.stack().unwrap();
-    assert_eq!((stack[0].name.as_str(), stack[0].line), ("soma", 2));
-    let locals = s.locals(stack[0].id).unwrap();
-    assert!(locals.iter().any(|v| v.name == "a" && v.value == "2"), "{locals:?}");
-    assert_eq!(s.evaluate(stack[0].id, "a * 10").unwrap(), "20");
-    s.step_over().unwrap();
-    wait(&mut s, |e| matches!(e, Event::Stopped { .. }));
-    let stack = s.stack().unwrap();
-    let locals = s.locals(stack[0].id).unwrap();
-    assert!(locals.iter().any(|v| v.name == "total" && v.value == "5"), "{locals:?}");
-    s.resume().unwrap();
-    wait(&mut s, |e| matches!(e, Event::Terminated | Event::Exited(_)));
-    let _ = child.wait();
-    let _ = std::fs::remove_dir_all(dir);
-}
-
-const LOOP: &str = "total = 0
-for i in range(10):
-    total += i
-print(total)
-";
-
-#[test]
-fn python_conditional_and_hit_count_breakpoints() {
-    let has = Command::new("python").args(["-c", "import debugpy"]).status().is_ok_and(|s| s.success());
-    if !has {
-        eprintln!("[aylis-skip] debugpy não encontrado: teste pulado");
-        return;
-    }
-    let dir = temp("python_cond");
-    let script = dir.join("laco.py");
-    std::fs::write(&script, LOOP).unwrap();
-    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let mut child = Command::new("python")
-        .args(["-Xfrozen_modules=off", "-m", "debugpy", "--listen", &port.to_string(), "--wait-for-client"])
-        .arg(&script)
-        .stdout(std::process::Stdio::null())
-        .spawn()
-        .unwrap();
-    let mut bps = BTreeMap::new();
-    // Só para quando i == 6.
-    bps.insert(script.clone(), vec![Breakpoint { line: 3, condition: "i == 6".into(), ..Default::default() }]);
-    let mut s = Session::attach_python(port, &bps).unwrap();
-    wait(&mut s, |e| matches!(e, Event::Stopped { .. }));
-    let stack = s.stack().unwrap();
-    assert_eq!(s.evaluate(stack[0].id, "i").unwrap(), "6");
-    // Troca por "na terceira passagem daqui em diante" (i = 9 seria a 3a depois do 7).
-    s.set_breakpoints(&script, &[Breakpoint { line: 3, hit_condition: "3".into(), ..Default::default() }]).unwrap();
-    s.resume().unwrap();
-    wait(&mut s, |e| matches!(e, Event::Stopped { .. }));
-    let stack = s.stack().unwrap();
-    let i: i64 = s.evaluate(stack[0].id, "i").unwrap().parse().unwrap();
-    assert!(i > 6, "a contagem pulou passagens: i = {i}");
-    s.set_breakpoints(&script, &[]).unwrap();
-    s.resume().unwrap();
-    wait(&mut s, |e| matches!(e, Event::Terminated | Event::Exited(_)));
-    let _ = child.wait();
     let _ = std::fs::remove_dir_all(dir);
 }
 

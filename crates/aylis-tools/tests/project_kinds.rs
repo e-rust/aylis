@@ -4,7 +4,7 @@
 //! `aylis-tool load-library`, que chama a função exportada. Com o Aylis deste repositório (o
 //! padrão dos projetos novos é o do crates.io, sem a mudança em teste).
 
-use aylis_project::{Language, Project, ProjectKind, create_kind};
+use aylis_project::{Project, ProjectKind, create_kind};
 use aylis_tools::Target;
 use aylis_tools::process::{Control, Event, LineKind};
 use aylis_tools::run::{Options, run};
@@ -15,7 +15,7 @@ mod common;
 /// travada até o fim do processo.
 fn project(kind: ProjectKind, name: &str) -> Project {
     let base = common::fixed_dir(&format!("project_kinds_{}_{name}", kind.key()));
-    let mut project = create_kind(&base.path, name, Language::Rust, kind).unwrap();
+    let mut project = create_kind(&base.path, name, kind).unwrap();
     project.sdk = aylis_project::codegen::aylis_root().to_string();
     project.save().unwrap();
     aylis_project::codegen::generate(&project).unwrap();

@@ -286,7 +286,7 @@ impl Component for MediaInfo {
         METHODS
     }
 
-    /// Pelo protocolo: o `cover` em base64 (o protocolo só leva texto).
+    /// Pelo nome: o `cover` em base64 (o JSON só leva texto).
     fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[PropValue]) -> Result<PropValue, String> {
         match method {
             "probe" => {

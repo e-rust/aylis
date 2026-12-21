@@ -275,6 +275,11 @@ fn clean_siblings(target: &Path, limit: SystemTime, needed: u64, now: SystemTime
     r
 }
 
+/// O disco de `target` está abaixo do mínimo livre das Opções: a limpeza não pode esperar.
+pub fn short_of_space(target: &Path) -> bool {
+    shortage(&Policy::from_settings(), free_space(target)) > 0
+}
+
 /// Quantos bytes faltam para o disco ficar com o mínimo livre (0: está bem, ou desligado).
 fn shortage(policy: &Policy, free: Option<u64>) -> u64 {
     match free {

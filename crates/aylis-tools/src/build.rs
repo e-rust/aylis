@@ -10,7 +10,6 @@ use aylis_project::check::Issue;
 use serde_json::{Value, json};
 
 use crate::process::{CANCELLED, Control, Diagnostic, Event, Level, LineKind};
-use aylis_project::Language;
 
 use crate::{Location, Target};
 
@@ -100,8 +99,8 @@ fn steps(project: &Project, options: &Options, ui: Option<&mut aylis_core::Ui>, 
     if !options.compile {
         return Ok("Projeto verificado.".into());
     }
-    if options.target != Target::Desktop || project.language != Language::Rust {
-        return Ok(format!("Projeto verificado ({} em {} compila ao executar ou publicar).", project.language.name(), options.target.name()));
+    if options.target != Target::Desktop {
+        return Ok(format!("Projeto verificado (em {} compila ao executar ou publicar).", options.target.name()));
     }
     let exe = crate::run::compile_desktop(project, options.release, control, &mut |e| sink(BuildEvent::Event(e)))?;
     let message = format!("Compilado: {}", exe.display());
@@ -237,7 +236,7 @@ fn level_from(name: &str) -> Level {
 /// [`build`] daqui. Interromper (`control`) encerra o `aylis-tool` e o que ele iniciou.
 pub fn build_external(tool: &Path, project: &Project, options: &Options, control: &Control, sink: &mut dyn FnMut(BuildEvent)) -> Result<String, String> {
     let mut command = std::process::Command::new(tool);
-    command.arg("build").arg(&project.path).arg("--json").args(["--target", options.target.id()]).args(["--language", project.language.folder()]);
+    command.arg("build").arg(&project.path).arg("--json").args(["--target", options.target.id()]);
     if options.release {
         command.arg("--release");
     }

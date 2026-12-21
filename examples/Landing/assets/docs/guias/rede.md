@@ -9,8 +9,8 @@ resposta sempre na thread da tela (nada de `post` à mão):
 | `WebSocketClient` | Uma conexão WebSocket com reconexão sozinha; as mensagens no `on_message` |
 | `EventStreamClient` | Os avisos que um servidor manda aos poucos (SSE); cada um no `on_event` |
 
-Os três valem no JSON do form, no protocolo e nas outras linguagens (propriedades, métodos e
-eventos por nome), e funcionam em todas as plataformas: no desktop e no celular pelo `ureq` e
+Os três valem no JSON do form e no código (propriedades, métodos e eventos por nome), e
+funcionam em todas as plataformas: no desktop e no celular pelo `ureq` e
 pelo `tungstenite` (com rustls, sem OpenSSL); no navegador, pelo `fetch` e pelo `WebSocket` do
 próprio navegador. O Socket.IO não faz parte: um servidor Socket.IO fala WebSocket por baixo,
 e o protocolo dele (os prefixos `40`, `42`...) fica com o app.
@@ -150,8 +150,8 @@ Com uma API feita no Aylis, o [cliente gerado](api.md#usar-a-api-num-app) já li
 Os pedidos do `HttpClient` e do serviço HTTP da plataforma (o que o `MapView` e as imagens
 usam) mandam o nome e a versão do app (`MeuApp/1.2.0`, do `publish` do projeto); sem projeto,
 `aylis/<versão>`. O `publish.user_agent` ("User-Agent do HTTP" em Publicar) troca o texto, e
-em execução vale `ui.set_http_user_agent("MeuApp/1.2 (empresa)")` ou, em qualquer linguagem, o
-método `set_http_user_agent` do `HttpClient`. Um `User-Agent` posto no pedido (o `headers`) ou
+em execução vale `ui.set_http_user_agent("MeuApp/1.2 (empresa)")` ou o método
+`set_http_user_agent` do `HttpClient`. Um `User-Agent` posto no pedido (o `headers`) ou
 no `AylisHttpProvider` vence. No navegador, quem manda é o próprio navegador.
 
 ## Segurança

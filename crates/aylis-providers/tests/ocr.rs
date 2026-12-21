@@ -103,7 +103,7 @@ fn the_recognizer_fires_the_event_with_the_request_number_and_the_lines() {
     let line = &results[1].lines[0];
     assert_eq!((line.text.as_str(), line.x, line.y, line.width, line.height), ("pt-BR", 1.0, 2.0, 8.0, 6.0));
 
-    // Pelo nome (o protocolo e as outras linguagens): a imagem em base64 e o número de volta.
+    // Pelo nome (o `invoke`): a imagem em base64 e o número de volta.
     let number = ui.invoke(id, "recognize", &[PropValue::String(aylis_core::image::encode_base64(b"erro"))]).unwrap();
     assert_eq!(number, PropValue::Int(3));
     pump_until(&mut ui, &log, 3, 10.0);

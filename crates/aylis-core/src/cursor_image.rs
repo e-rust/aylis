@@ -137,7 +137,7 @@ impl Ui {
     /// `None`: o cursor é o do [`Ui::cursor`].
     pub fn cursor_image(&self, root: ComponentId) -> Option<Arc<CursorImage>> {
         let images = self.extension_ref::<CursorImages>()?;
-        if images.by_component.is_empty() || self.busy_cursor() {
+        if images.by_component.is_empty() {
             return None;
         }
         let mut current = self.hovered(root);

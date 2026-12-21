@@ -24,7 +24,7 @@ const WRITE_TOOLS: &str = "Write|Edit|MultiEdit|NotebookEdit";
 pub struct OpenProject {
     pub dir: PathBuf,
     pub mcp_port: u16,
-    /// As pastas de código (`rust`, `python`...), relativas à do projeto.
+    /// As pastas de código (`rust`), relativas à do projeto.
     pub code_dirs: Vec<String>,
 }
 
@@ -36,7 +36,7 @@ pub fn open_projects() -> Vec<OpenProject> {
             let port = i.mcp_port?;
             let path = i.project?;
             let project = aylis_project::Project::open(&path).ok()?;
-            let code_dirs = project.code_languages().into_iter().map(|l| l.folder().to_string()).collect();
+            let code_dirs = vec![aylis_project::CODE_FOLDER.to_string()];
             Some(OpenProject { dir: project.dir(), mcp_port: port, code_dirs })
         })
         .collect()
@@ -75,7 +75,7 @@ pub fn decide(input: &Value, open: &[OpenProject]) -> Option<String> {
 }
 
 /// Os arquivos que a IDE abre e guarda (relativos à pasta do projeto, com `/`): os forms, os
-/// temas, o `.aylisproj` e o código de cada linguagem. O resto (assets, docs, `target`) fica livre.
+/// temas, o `.aylisproj` e o código. O resto (assets, docs, `target`) fica livre.
 fn held_by_ide(rel: &str, code_dirs: &[String]) -> bool {
     let first = rel.split('/').next().unwrap_or_default();
     if ["target", ".git", "node_modules", "dist", ".claude"].contains(&first) {
@@ -215,7 +215,7 @@ mod tests {
     use super::*;
 
     fn open() -> Vec<OpenProject> {
-        vec![OpenProject { dir: PathBuf::from("/proj/Loja"), mcp_port: 7350, code_dirs: vec!["rust".into(), "python".into()] }]
+        vec![OpenProject { dir: PathBuf::from("/proj/Loja"), mcp_port: 7350, code_dirs: vec!["rust".into()] }]
     }
 
     fn ask(tool: &str, file: &str) -> Option<String> {
@@ -228,7 +228,6 @@ mod tests {
         assert!(ask("Write", "/proj/Loja/forms/principal.json").is_some());
         assert!(ask("Edit", "forms/clientes.json").is_some(), "relativo à pasta de trabalho");
         assert!(ask("MultiEdit", "/proj/Loja/Loja.aylisproj").is_some());
-        assert!(ask("Write", "/proj/Loja/python/src/forms/principal.py").is_some());
         assert!(ask("Edit", "/proj/Loja/assets/README.md").is_none(), "assets e docs ficam livres");
         assert!(ask("Edit", "/proj/Loja/target/x.rs").is_none());
         assert!(ask("Edit", "/proj/Outro/rust/src/main.rs").is_none(), "outro projeto");

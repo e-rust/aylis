@@ -31,7 +31,7 @@ pub const EVENTS_PER_ROUND: usize = 10_000;
 pub const LOOP_WARNING: usize = 1_000;
 /// Profundidade máxima da árvore de componentes (o padrão; o projeto muda com
 /// [`Ui::set_limits`]): o layout e a pintura são recursivos, e uma cadeia de painéis criada em
-/// laço (pelo protocolo, por exemplo) estouraria a pilha.
+/// laço (pelo código ou pelo MCP, por exemplo) estouraria a pilha.
 pub const MAX_TREE_DEPTH: usize = 256;
 
 /// Eventos aninhados (um handler disparando outro) até o erro de recursão (o padrão; o
@@ -47,8 +47,8 @@ pub const SAFE_EVENT_NESTING: usize = 256;
 pub type HandlerFn = dyn Fn(&mut Ui, ComponentId, &EventArgs);
 
 /// Recebe os eventos ligados a um nome de handler que não foi registrado em Rust
-/// (`sender`, nome do evento, nome do handler, argumentos). É o ponto de saída para a
-/// C ABI e para o protocolo remoto.
+/// (`sender`, nome do evento, nome do handler, argumentos). Hoje, só os testes usam (o
+/// receptor que adia as perguntas).
 pub type EventSinkFn = dyn Fn(&mut Ui, ComponentId, &str, &str, &EventArgs);
 
 /// Pintura personalizada de uma instância: recebe o canvas, o
@@ -299,8 +299,6 @@ pub struct Ui {
     pub(crate) main_form: Option<ComponentId>,
     /// Os eventos-pergunta em andamento e os adiados (`question.rs`).
     pub(crate) questions: crate::question::Questions,
-    /// O backend em outro processo ocupado (`busy.rs`).
-    pub(crate) busy: crate::busy::Busy,
     /// Quem mede e desenha o texto (`textcore.rs`).
     pub(crate) text_mode: crate::textcore::TextMode,
     /// O estado que os outros crates guardam neste `Ui` (um por tipo: veja [`Ui::extension`]).
@@ -523,7 +521,6 @@ impl Ui {
             piece_requests: std::cell::Cell::new(None),
             main_form: None,
             questions: Default::default(),
-            busy: Default::default(),
             text_mode: Default::default(),
             extensions: Default::default(),
             frames: Default::default(),
@@ -857,8 +854,7 @@ impl Ui {
             return 0;
         }
         let gone = |c: &ComponentId| doomed_set.contains(c);
-        // Os forms que saem (o backend remoto descarta as instâncias e os `PostTo` deles).
-        let freed_forms: Vec<ComponentId> = doomed.iter().copied().filter(|&d| self.class_name(d) == Some("Form")).collect();
+        // Os forms que saem (as instâncias e os `PostTo` deles são descartados).
         // Quem fica e aponta para algum que sai (o `data_source` de um DBEdit para o
         // DataSource liberado): a referência é limpa depois, sozinha.
         let orphaned: Vec<(ComponentId, &'static str)> = self.referrers_of_all(&doomed).into_iter().filter(|(c, _)| !gone(c)).collect();
@@ -949,11 +945,6 @@ impl Ui {
         for p in parents {
             if self.contains(p) {
                 self.children_changed(p, "child_freed");
-            }
-        }
-        if !freed_forms.is_empty() {
-            if let Some(hook) = self.busy.freed_hook.clone() {
-                hook(self, &freed_forms);
             }
         }
         self.invalidate();
@@ -2590,7 +2581,7 @@ impl Ui {
         self.handlers.entry(form.to_string()).or_default().insert(handler_name.to_string(), std::rc::Rc::new(handler));
     }
 
-    /// Define quem recebe eventos com nome de handler não registrado (C ABI, remoto).
+    /// Define quem recebe eventos com nome de handler não registrado (os testes).
     pub fn set_event_sink(
         &mut self,
         sink: impl Fn(&mut Ui, ComponentId, &str, &str, &EventArgs) + 'static,
@@ -2740,7 +2731,7 @@ impl Ui {
 
     /// Chama o handler de nome `handler` como se o evento `event` de `id` tivesse
     /// disparado: o registrado para o form do componente, o geral ou, sem nenhum, o
-    /// receptor de eventos (C ABI, protocolo). Devolve se alguém tratou.
+    /// receptor de eventos ([`set_event_sink`](Self::set_event_sink)). Devolve se alguém tratou.
     pub fn call_handler(&mut self, id: ComponentId, event: &str, handler: &str, args: &EventArgs) -> bool {
         self.call_named(id, event, handler, args)
     }
@@ -2773,9 +2764,7 @@ impl Ui {
         let found = if form_name.is_empty() { None } else { of_form(form_name) }.or_else(|| of_form(""));
         if let Some(f) = found {
             // O form e o método (o que a tabela do profiler mostra e leva ao código); o texto
-            // só é montado com o profiler ligado. O handler de outro processo (o `event_sink`)
-            // é medido pelo protocolo, do envio ao `done` (`aylis_remote`): aqui só levaria o
-            // tempo de mandar a linha.
+            // só é montado com o profiler ligado.
             let _profile = crate::profile::scope(crate::profile::Lane::Handler, || {
                 if form_name.is_empty() { handler_name.to_string() } else { format!("{form_name}.{handler_name}") }
             });
@@ -2984,7 +2973,7 @@ impl Ui {
 
     /// Os argumentos que o método declara como componente ([`PropKind::Component`]) chegam
     /// como o componente, venham como o caminho (`"frmX.lbl"`, o nome) ou como o id numérico
-    /// (o que os clientes das outras linguagens mandam): o componente não precisa conferir.
+    /// (o que o Inspetor e o MCP mandam): o componente não precisa conferir.
     fn component_args(&self, id: ComponentId, method: &str, args: &[PropValue]) -> Vec<PropValue> {
         let kinds = self.component(id).and_then(|c| c.methods().iter().find(|m| m.name == method)).map_or(&[][..], |m| m.args);
         args.iter()
@@ -3247,7 +3236,7 @@ fn too_deep(limit: usize) -> Error {
 }
 
 /// Identificador: letra ASCII ou `_`, depois letras, dígitos ou `_` (nomes de componente e de
-/// handler, que viram código em todas as linguagens).
+/// handler, que viram código).
 pub fn is_identifier(s: &str) -> bool {
     let mut chars = s.chars();
     matches!(chars.next(), Some(c) if c.is_ascii_alphabetic() || c == '_')
@@ -3420,8 +3409,8 @@ impl Ui {
 
 impl Ui {
     /// O estado que um crate guarda neste `Ui` (um valor por tipo, criado na primeira vez):
-    /// o protocolo remoto guarda o canal e os eventos sem `done`, por tela (duas telas no mesmo
-    /// processo não se misturam).
+    /// os monitores, o cursor, as teclas do sistema, por tela (duas telas no mesmo processo não
+    /// se misturam).
     pub fn extension<T: Default + 'static>(&mut self) -> &mut T {
         self.extensions
             .entry(std::any::TypeId::of::<T>())

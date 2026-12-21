@@ -44,14 +44,13 @@ Onde está cada coisa:
 | `aylis-platform-winit` | Janelas e serviços de cada sistema (Windows, Linux, macOS, Android, iOS, web) |
 | `aylis-platform-console` | O sistema para os programas sem janela: serviço do Windows, sinais e Ctrl+C |
 | `aylis-media`, `aylis-3d`, `aylis-docview`, `aylis-vector`, `aylis-markdown`, `aylis-webview` | Vídeo/áudio/câmera/microfone, 3D (wgpu), PDF/Office, Lottie/SVG, Markdown, WebView |
-| `aylis-remote`, `aylis-host`, `aylis-capi`, `aylis-devlink` | Protocolo JSON do backend em outro processo; o host (stdio, WebSocket, `--bridge`); a API C; o canal de desenvolvimento app ↔ IDE (Noise `NKpsk0`) |
-| `aylis-api` | As APIs do console e do serviço: as rotas como componentes (`ApiServer`, `ApiModule`, `ApiRoute`, `ApiOpenId`, o site do `ApiFiles`, as tarefas do `ApiTask` e as tabelas do `ApiTable`), a ponte para o código nas outras linguagens (`ApiBridge`), a conferência delas (usada pelo gerador e pela tela Rotas da IDE), a documentação (OpenAPI e a página) e, na feature `server`, o servidor (hyper) |
+| `aylis-automation`, `aylis-devlink` | Os comandos em JSON que comandam e olham um app por fora (o Inspetor, os roteiros de teste, o MCP, o catálogo `register_all`); o canal de desenvolvimento app ↔ IDE (Noise `NKpsk0`) |
+| `aylis-api` | As APIs do console e do serviço: as rotas como componentes (`ApiServer`, `ApiModule`, `ApiRoute`, `ApiOpenId`, o site do `ApiFiles`, as tarefas do `ApiTask` e as tabelas do `ApiTable`), a conferência delas (usada pelo gerador e pela tela Rotas da IDE), a documentação (OpenAPI e a página) e, na feature `server`, o servidor (hyper) |
 | `aylis-db` | O banco do lado do servidor (`Database` e um provedor por banco, atrás de feature): pool, transações, usuário nas triggers e medidas. Os testes pedem os bancos no ar: [docs/testes-do-banco.md](docs/testes-do-banco.md) |
 | `aylis-project`, `aylis-build`, `aylis-tools` | Projeto `.aylisproj` e gerador de código; empacotar no build; compilar, executar, publicar, verificar ambiente (`aylis-tool`) |
 | `aylis-ide`, `aylis-ide-web`, `aylis-demos` | A IDE; a entrada da IDE lite no navegador; os componentes ao vivo da documentação (um wasm por categoria) |
 | `aylis-migrate` | Converte projetos de uma versão anterior do formato |
 | `aylis` | A fachada que os apps usam (`aylis::Application`, `aylis::classes`, `aylis::samples`) |
-| `clients/` | Clientes do protocolo em TypeScript, C#, Java, Go, C++, Free Pascal e Python |
 
 Onde mexer em cada caso:
 
@@ -64,13 +63,14 @@ Onde mexer em cada caso:
 - **Mensagem do próprio Aylis para o usuário final:** `aylis_core::messages::t`, mostrada pelo
   `MessageDialog`/`message_dlg` (nunca a caixa do sistema; o `rfd` fica só para escolher
   arquivos).
-- **Projeto:** o visual (forms, temas, assets) é um só e o código fica numa pasta por
-  linguagem (`<projeto>/rust`, `<projeto>/python`...; `Project::code_dir`). A geração mantém
-  todas com os handlers do form, e `aylis_project::sync` diz o que falta portar
-  (`code-sync.json`).
+- **Projeto:** o visual (forms, temas, assets) fica em `forms/`, `themes/` e `assets/`, e o
+  código em Rust, em `<projeto>/rust` (`Project::code_dir`). O Aylis é só Rust desde a 0.30
+  (histórico, 54): nada de outra linguagem, de backend em outro processo nem de API C. O
+  `aylis_project::sync` (`code-sync.json`) guarda os handlers ligados, para avisar dos que
+  saíram do form.
 - **Acesso tipado** (`frmX.comp.Prop`, `FrmX::create`): `aylis_project::bindings`, a partir de
   `resources/components.json`. Classe ou propriedade nova: `aylis-tool update-catalog` regrava
-  o catálogo (`cargo test -p aylis-remote --test catalog` confere). Mudou o que o gerador
+  o catálogo (`cargo test -p aylis-automation --test catalog` confere). Mudou o que o gerador
   escreve: suba o `GENERATOR_VERSION`, senão os projetos não regeneram. Os exemplos usam só o
   acesso tipado, sem procurar componente pelo nome (`examples_typed_access` confere).
 
@@ -105,15 +105,16 @@ A base para decidir onde entra uma melhoria (aprovada em 15/11):
 - **Núcleo sem sistema:** o `aylis-core` não importa `winit`, `skia`, `web-sys`, `windows` nem
   nada de um sistema só. O que é do sistema vira trait de serviço em `platform.rs`, e cada
   plataforma implementa.
-- **A tela é o frontend:** o backend pode estar em qualquer linguagem. Toda operação tem de se
-  expressar como classe + propriedade + valor (`PropValue`). Recurso só com API Rust tipada
-  não basta: precisa de nome no registro (propriedade, evento ou método do `invoke`), para
-  valer no JSON, no protocolo, na API C e nos 7 clientes.
+- **Tudo com nome no registro:** toda operação tem de se expressar como classe + propriedade +
+  valor (`PropValue`). Recurso só com API Rust tipada não basta: precisa de nome no registro
+  (propriedade, evento ou método do `invoke`), para valer no JSON dos forms, no designer, no
+  Inspetor, nos roteiros de teste e no MCP.
 - **O mais tipado possível:** no acesso tipado gerado, nada que tenha tipo vai como texto
   (enum, conjunto, cor, margens, referência a componente; o Rust usa o tipo do framework). Um
   valor com escolhas fixas é enum no componente (`PropEnum`), não `String`.
-- **Nada de banco no frontend:** sem conexão, SQL ou driver. O `ClientDataSet` guarda os dados
-  e o delta, e o backend recebe o delta e aplica.
+- **Nada de banco na tela:** sem conexão, SQL ou driver no app de tela. O `ClientDataSet`
+  guarda os dados e o delta, e o servidor (a API do `aylis-api`, com o `aylis-db`) recebe o delta
+  e aplica.
 - **Biblioteca de terceiros por provedor:** o componente que o app usa liga-se a um componente
   provedor (como o dataset ao `DataSource`), para trocar de biblioteca sem mexer em quem usa
   (`aylis_core::providers`).
@@ -216,8 +217,7 @@ A base para decidir onde entra uma melhoria (aprovada em 15/11):
     recusando `Origin` de outro site; o canal de desenvolvimento também nasce em
     `127.0.0.1:7342` e só ouve na rede quando o projeto põe um IP no "Endereço da IDE" (o
     celular sem cabo), sempre com o Noise `NKpsk0` (chave da IDE e segredo do projeto);
-  - segredo em `%LOCALAPPDATA%\aylis`, nunca no repositório nem no projeto;
-  - a tela conecta no backend, nunca o contrário (sem `--listen`).
+  - segredo em `%LOCALAPPDATA%\aylis`, nunca no repositório nem no projeto.
 - **Texto não vira código nem comando:**
   - nome de handler e de form passa por `is_identifier`;
   - nada de `cmd /C` ou shell: `aylis_tools::shell::open` e processos com argumentos
@@ -237,8 +237,8 @@ A base para decidir onde entra uma melhoria (aprovada em 15/11):
   - campo de senha não entra em gravação, rastro nem log (vira `*`);
   - gravação e métricas não vão para a rede;
   - testes não salvam imagens da câmera.
-- **Protocolo:** limites de conexões, tamanho de mensagem e prazos. Evento que chega do
-  cliente pode ser forjado, então o backend valida.
+- **Servidores (a API, o MCP, o canal de desenvolvimento):** limites de conexões, tamanho de
+  mensagem e prazos. Pedido que chega de fora pode ser forjado, então o servidor valida.
 - **`unsafe`:** só em FFI de plataforma e renderizador, com `// SAFETY:` dizendo por que vale.
   O `aylis-core` não tem `unsafe`.
 
@@ -252,7 +252,7 @@ Commit só quando o autor pedir; push também. Quem faz o commit roda, nesta ord
    commit (duas rodadas boas dão o mesmo arquivo; o diff mostra o que quebrou). Teste novo que
    lê arquivos do repositório em execução entra no `test-inputs.json` (sem declaração, roda
    sempre). Antes de uma release, `aylis-tool test-all --all` (tudo, sem cache). Alguns testes
-   pulam sem a ferramenta da linguagem.
+   pulam sem a ferramenta (o WiX, o NDK, o WSL).
 2. `cargo test --release -p aylis-controls --test giant_screen` (os tempos contra a base).
 3. `cargo check -p <crate> --target wasm32-unknown-unknown` dos crates mexidos (a IDE lite:
    `-p aylis-ide --no-default-features`).
@@ -262,8 +262,7 @@ Commit só quando o autor pedir; push também. Quem faz o commit roda, nesta ord
    visual`, e as imagens entram no commit.
 
 Uma falha no que não é seu não se corrige ali: relate ao autor, com a saída, para ele
-encaminhar à sessão responsável. O `bridge` do `aylis-host` às vezes falha com a máquina
-carregada; rodado sozinho, passa.
+encaminhar à sessão responsável.
 
 ## Comandos
 
@@ -277,7 +276,7 @@ cargo run -p aylis-tools --bin aylis-tool -- <subcomando>  # as ferramentas
 compila numa pasta só (o `config.toml` global do cargo, gravado pela IDE:
 `aylis_tools::cargo_config`), e não no `target/` do repositório. O padrão é
 `%USERPROFILE%\.aylis\target`; **nesta máquina, desde 22/11, é `F:\aylis\target`** (o C: enchia;
-`target_dir` no `%USERPROFILE%\.aylis\tools.json`, Opções da IDE → Rust e Python). Os executáveis
+`target_dir` no `%USERPROFILE%\.aylis\tools.json`, Opções da IDE → Rust). Os executáveis
 (`aylis-tool.exe`, `aylis-ide.exe`) estão em `F:\aylis\target\debug`. Na dúvida, `cargo metadata`
 diz a pasta (`target_directory`). Código que procura o que o repositório compilou usa
 `aylis_tools::cargo_target_dir` (testes: `CARGO_TARGET_TMPDIR`), nunca `<repositório>/target`.
@@ -315,14 +314,12 @@ verificação de ambiente guardada (`environment.json`) ficam em `%USERPROFILE%\
 - O editor com um fonte enorme: `cargo run --release -p aylis-controls --example large_text
   [linhas]`.
 
-**Outras linguagens**
-- `cargo test -p aylis-host --test languages --test language_projects` e `cargo test -p
-  aylis-tools --test apps` (Calculadora, Paint, Player e IBGE no mesmo roteiro nas 8
-  linguagens).
-- Ferramentas fora do PATH: a aba da linguagem nas Opções da IDE, que grava
-  `%USERPROFILE%\.aylis\tools.json` (`aylis_tools::settings`; o antigo, do `AppData`, é copiado
-  uma vez). As ferramentas que o Aylis instala: Ferramentas → Pacotes de ferramentas ou
-  `aylis-tool packages`, com as origens na aba Pacotes das Opções.
+**Os exemplos e as ferramentas**
+- `cargo test -p aylis-tools --test apps` (Calculadora, Paint, Player e IBGE com os roteiros de
+  `examples/scripts`).
+- Ferramentas fora do PATH: as Opções da IDE, que gravam `%USERPROFILE%\.aylis\tools.json`
+  (`aylis_tools::settings`; o antigo, do `AppData`, é copiado uma vez). As ferramentas que o Aylis
+  instala: Ferramentas → Pacotes de ferramentas ou `aylis-tool packages`, com as origens na aba Pacotes das Opções.
 
 **Plataformas**
 - Android: `aylis-tool run app.aylisproj --target android` (emulador `aylis_pixel`; `adb` em

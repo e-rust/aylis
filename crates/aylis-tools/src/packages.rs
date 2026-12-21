@@ -347,13 +347,9 @@ pub fn project_version(project_dir: &Path, name: &str) -> Option<Manifest> {
 /// Copia a versão instalada para o projeto (troca a que estava). Devolve o que a troca
 /// muda nos forms quando a versão maior muda (as notas do autor).
 pub fn use_in_project(project_dir: &Path, installed: &Installed) -> Result<Vec<String>, String> {
-    // O de código é um crate Rust: só no projeto em Rust (as outras linguagens rodam no
-    // aylis-host, que não compila o crate).
-    if installed.manifest.is_code() {
-        let project = project_in(project_dir).ok_or("pacote de código: abra o projeto (.aylisproj) primeiro")?;
-        if project.language != aylis_project::Language::Rust {
-            return Err(format!("o pacote {} é de código (um crate Rust): só em projetos em Rust; este é em {}", installed.manifest.name, project.language.name()));
-        }
+    // O de código é um crate Rust: entra no projeto (a pasta do .aylisproj), que o compila.
+    if installed.manifest.is_code() && project_in(project_dir).is_none() {
+        return Err("pacote de código: abra o projeto (.aylisproj) primeiro".into());
     }
     let target = project_dir.join(aylis_project::packages::DIR).join(&installed.manifest.name);
     let old = project_version(project_dir, &installed.manifest.name);
@@ -602,12 +598,13 @@ mod tests {
         assert!(p.files.contains_key("crate/src/lib.rs") && p.files.contains_key("crate/Cargo.toml"), "{:?}", p.files.keys());
         assert!(!p.files.keys().any(|k| k.contains("target")), "sem o target");
         assert!(!p.files.contains_key("form.json"), "sem form");
-        // Num projeto Python, recusa; num Rust, entra com o crate.
+        // Fora de um projeto, recusa; no projeto, entra com o crate.
         let store = dir.join("store");
         let installed = Installed { manifest: p.manifest.clone(), dir: install_in(&store, &p).unwrap() };
-        let python = aylis_project::create(&dir.join("py"), "Py", aylis_project::Language::Python).unwrap();
-        assert!(use_in_project(&python.dir(), &installed).unwrap_err().contains("Rust"));
-        let rust = aylis_project::create(&dir.join("rs"), "Rs", aylis_project::Language::Rust).unwrap();
+        let loose = dir.join("solta");
+        std::fs::create_dir_all(&loose).unwrap();
+        assert!(use_in_project(&loose, &installed).unwrap_err().contains("abra o projeto"));
+        let rust = aylis_project::create(&dir.join("rs"), "Rs").unwrap();
         use_in_project(&rust.dir(), &installed).unwrap();
         assert!(rust.dir().join("packages/Medidor/crate/src/lib.rs").is_file());
         let _ = std::fs::remove_dir_all(&dir);

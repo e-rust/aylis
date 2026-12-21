@@ -9,7 +9,7 @@ use aylis_ide::debugger::{self, Cmd};
 use aylis_ide::document::Document;
 use aylis_ide::state::shared;
 use aylis_ide::{actions, app, jobs};
-use aylis_project::{Language, create};
+use aylis_project::create;
 
 #[test]
 #[ignore]
@@ -21,7 +21,7 @@ fn the_ide_stops_at_a_breakpoint_steps_and_stops() {
     let base = std::env::temp_dir().join(format!("aylis_depurar_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).unwrap();
-    let project = create(&base, "Depura", Language::Rust).unwrap();
+    let project = create(&base, "Depura").unwrap();
     aylis_project::codegen::generate(&project).unwrap();
     let lib = project.code_dir().join("src/lib.rs");
     let text = std::fs::read_to_string(&lib).unwrap();
@@ -92,58 +92,5 @@ fn the_ide_stops_at_a_breakpoint_steps_and_stops() {
     debugger::command(ui, &state, Cmd::Stop);
     assert!(!state.borrow().debugger.active());
     assert_eq!(memo(ui).0, None);
-    let _ = std::fs::remove_dir_all(&base);
-}
-
-/// Go (as outras linguagens do aylis-host seguem o mesmo caminho): a IDE compila, executa
-/// pelo aylis-host, recebe o processo da lógica, anexa o Delve e para no handler.
-#[test]
-#[ignore]
-fn the_ide_debugs_a_go_project_by_attaching() {
-    if aylis_tools::dap::delve().is_none() || aylis_tools::hostlang::find(Language::Go).is_err() || jobs::aylis_host().is_none() {
-        eprintln!("[aylis-skip] sem Go, Delve ou aylis-host (cargo build -p aylis-host): teste pulado");
-        return;
-    }
-    let base = std::env::temp_dir().join(format!("aylis_depurar_go_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&base);
-    std::fs::create_dir_all(&base).unwrap();
-    let project = create(&base, "DepuraGo", Language::Go).unwrap();
-    // Um Timer chama o handler `tique` a cada 300 ms.
-    let form = project.file("forms/principal.json");
-    let mut layout: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&form).unwrap()).unwrap();
-    let timer = serde_json::json!({ "class": "Timer", "name": "tmrTique", "interval": 300, "on_timer": "tique" });
-    match layout["root"]["children"].as_array_mut() {
-        Some(children) => children.push(timer),
-        None => layout["root"]["children"] = serde_json::json!([timer]),
-    }
-    std::fs::write(&form, serde_json::to_string_pretty(&layout).unwrap()).unwrap();
-    aylis_project::codegen::generate(&project).unwrap();
-    let source = aylis_project::codegen::form_source(&project, "frmPrincipal").unwrap();
-    let text = std::fs::read_to_string(&source).unwrap();
-    let stub = "tique(app *aylis.Aylis, ev aylis.Event) {\n";
-    assert!(text.contains(stub), "{text}");
-    let text = text.replacen(stub, &format!("{stub}\tmarca := 1\n\t_ = marca\n"), 1);
-    std::fs::write(&source, &text).unwrap();
-    let line = text.lines().position(|l| l.contains("marca := 1")).unwrap() + 1;
-
-    let state = shared(Document::new());
-    let mut ide = app::build(state.clone());
-    let ui = &mut ide.ui;
-    actions::open_recent(ui, &state, &ide.ids, &project.path);
-    debugger::toggle_breakpoint(ui, &state, &source, line);
-    debugger::start(ui, &state);
-    let deadline = Instant::now() + Duration::from_secs(300);
-    while !state.borrow().debugger.has_stack() {
-        assert!(Instant::now() < deadline, "não parou: {}", state.borrow().status);
-        jobs::drain(ui, &state, &ide.ids);
-        debugger::poll(ui, &state);
-        ui.process_posted();
-        std::thread::sleep(Duration::from_millis(30));
-    }
-    let status = state.borrow().status.clone();
-    assert!(status.starts_with("Parado no ponto de parada"), "{status}");
-    debugger::command(ui, &state, Cmd::Stop);
-    assert!(!state.borrow().debugger.active());
-    jobs::stop_all(&state);
     let _ = std::fs::remove_dir_all(&base);
 }

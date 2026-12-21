@@ -1,6 +1,6 @@
 //! Um erro num handler ou num componente não derruba o app: o `Ui`
-//! pega o pânico (Rust) ou o erro que o
-//! backend relata (as outras linguagens), e o mostra ao usuário; o app continua aberto.
+//! pega o pânico ou o erro que o
+//! handler devolve, e o mostra ao usuário; o app continua aberto.
 //!
 //! O caminho de um erro: o handler da aplicação ([`Ui::on_exception`]) e,
 //! se ele não tratar, a exibição padrão
@@ -20,7 +20,7 @@ use crate::ui::Ui;
 /// Um erro que chegou ao `Ui`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Exception {
-    /// A mensagem (a do `panic!`, a da exceção do backend).
+    /// A mensagem (a do `panic!`, a do erro do handler).
     pub message: String,
     /// Onde: o caminho do componente (`frmPedido.btnSalvar`), vazio se não se sabe.
     pub path: String,
@@ -69,7 +69,7 @@ impl Ui {
     }
 
     /// Entrega um erro: ao `activity`, ao handler da aplicação e, se ele não tratar, à
-    /// exibição padrão. O protocolo usa para o erro relatado pelo backend.
+    /// exibição padrão.
     pub fn raise_exception(&mut self, exception: Exception) {
         let text = exception.to_string();
         self.report(&crate::activity::Activity::Error { message: &text });
@@ -83,7 +83,7 @@ impl Ui {
             Some(handler) => self.guard_call(|ui| handler(ui, &exception)).unwrap_or(false),
             None => false,
         };
-        // O `on_exception` de um `ApplicationEvents` (por nome: em Rust ou no backend) trata.
+        // O `on_exception` de um `ApplicationEvents` (por nome) trata.
         if !handled {
             let args = EventArgs::Text(format!(
                 "{{\"message\":{},\"path\":{},\"event\":{}}}",

@@ -3,7 +3,7 @@
 //! que fica para trás é o resto do projeto:
 //!
 //! - **componente**: as referências de outros forms (`frmClientes.cdsCliente`) e os usos no
-//!   código (`self.cdsCliente`, `frmClientes.cdsCliente`, nas 8 linguagens);
+//!   código (`self.cdsCliente`, `frmClientes.cdsCliente`);
 //! - **form**: o mesmo, e o tipo dele no código (`frmClientes` → `FrmClientes`);
 //! - **handler** (um evento ligado a um nome novo que ainda não existe no código, com o antigo
 //!   no código): o método no código e os outros eventos ligados a ele.
@@ -111,7 +111,7 @@ fn what(kind: Renamed) -> &'static str {
 
 /// Depois de renomear no designer: se o resto do projeto fala do nome antigo, abre a prévia
 /// da troca. No código, quem acha as ocorrências é o servidor de linguagem (`textDocument/
-/// rename`: só o que é de fato aquele símbolo, nas 8 linguagens), perguntado na posição do
+/// rename`: só o que é de fato aquele símbolo), perguntado na posição do
 /// primeiro uso no código do usuário; a prévia abre quando ele responde. Sem o servidor
 /// pronto (abrindo, sem servidor instalado, ou se ele não acha o símbolo), as ocorrências por
 /// texto, com o aviso. Devolve se começou.

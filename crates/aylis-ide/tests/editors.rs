@@ -326,7 +326,8 @@ fn the_code_window_highlights_saves_and_goes_to_the_handler_line() {
     assert!(!ui.close(w.form));
     assert!(text(&ui, w.status).contains("não salvas"));
     assert!(ui.close(w.form));
-    assert_eq!(aylis_ide::codewindow::syntax_of(std::path::Path::new("main.py")), "python");
+    assert_eq!(aylis_ide::codewindow::syntax_of(std::path::Path::new("main.rs")), "rust");
+    assert_eq!(aylis_ide::codewindow::syntax_of(std::path::Path::new("site.js")), "javascript");
     let _ = std::fs::remove_dir_all(dir);
 }
 

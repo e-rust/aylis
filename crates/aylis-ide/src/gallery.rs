@@ -77,7 +77,7 @@ impl Entry {
 pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) -> ComponentId {
     // A IDE só registra os controles básicos; a galeria cria de tudo.
     if ui.registry().get("DataGrid").is_none() {
-        aylis_remote::register_all(ui);
+        aylis_automation::register_all(ui);
     }
     let mut theme = (*state.borrow().doc.theme).clone();
     let background = theme.color("background");

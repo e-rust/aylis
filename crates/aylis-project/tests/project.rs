@@ -20,7 +20,7 @@ fn ui() -> Ui {
 #[test]
 fn a_new_rust_project_has_the_folders_and_the_code() {
     let base = temp("rust");
-    let project = create(&base, "Vendas", Language::Rust).unwrap();
+    let project = create(&base, "Vendas").unwrap();
     let dir = base.join("Vendas");
     assert_eq!(project.path, dir.join("Vendas.aylisproj"));
     for sub in ["forms", "assets/images", "assets/audio", "assets/video", "assets/fonts", "themes", "rust/src/forms"] {
@@ -53,14 +53,14 @@ fn a_new_rust_project_has_the_folders_and_the_code() {
     assert!(again.forms[0].auto_create);
 
     // a mesma pasta não pode ser usada de novo
-    assert!(create(&base, "Vendas", Language::Rust).is_err());
+    assert!(create(&base, "Vendas").is_err());
     std::fs::remove_dir_all(&base).unwrap();
 }
 
 #[test]
 fn forms_are_created_on_demand_and_assets_are_read_from_the_project() {
     let base = temp("forms");
-    let mut project = create(&base, "Loja", Language::Python).unwrap();
+    let mut project = create(&base, "Loja").unwrap();
     project.add_form("frmClientes", "Clientes").unwrap();
     assert!(project.add_form("frmClientes", "de novo").is_err());
     assert!(project.add_form("1nome", "").is_err());
@@ -79,10 +79,10 @@ fn forms_are_created_on_demand_and_assets_are_read_from_the_project() {
     assert_eq!(resources.read("assets/images/logo.txt").unwrap(), "olá".as_bytes());
     assert!(resources.read("../fora.txt").is_none(), "não sai da pasta do projeto");
 
-    // Python: main.py, cliente e um arquivo por form
+    // O código: main.rs, lib.rs e um arquivo por form
     let dir = project.code_dir();
     codegen::generate(&project).unwrap();
-    for file in ["src/main.py", "src/aylis_client.py", "src/forms/__init__.py", "src/forms/principal.py", "src/forms/clientes.py"] {
+    for file in ["src/main.rs", "src/lib.rs", "src/forms/principal.rs", "src/forms/clientes.rs"] {
         assert!(dir.join(file).is_file(), "{file}");
     }
     std::fs::remove_dir_all(&base).unwrap();
@@ -97,9 +97,6 @@ fn regenerating_keeps_user_code_and_uses_form_qualified_names() {
     assert!(second.contains("println!(\"salvando\");"));
     assert_eq!(second.matches("fn salvar(").count(), 1);
     assert!(second.contains("pub fn excluir("));
-
-    let py = codegen::update_python(None, &["salvar".into()], "frmClientes");
-    assert!(py.contains("def salvar(") && !py.contains("aylis.on("), "{py}");
 
     let layout = r#"{"aylis":1,"root":{"class":"Form","name":"frmX","children":[
         {"class":"Button","name":"b1","on_click":"salvar"},
@@ -118,7 +115,7 @@ fn regenerating_keeps_user_code_and_uses_form_qualified_names() {
 #[test]
 fn only_the_classes_and_features_the_forms_use() {
     let base = temp("lean");
-    let project = create(&base, "Enxuto", Language::Rust).unwrap();
+    let project = create(&base, "Enxuto").unwrap();
     let dir = base.join("Enxuto");
     let cargo = std::fs::read_to_string(dir.join("rust/Cargo.toml")).unwrap();
     assert!(cargo.contains("default-features = false, features = [\"ui\"]"), "sem dados nem mídia: {cargo}");
@@ -155,7 +152,7 @@ fn only_the_classes_and_features_the_forms_use() {
 #[test]
 fn renderer_per_platform_goes_to_cargo_toml() {
     let base = temp("render");
-    let mut project = create(&base, "Render", Language::Rust).unwrap();
+    let mut project = create(&base, "Render").unwrap();
     // Padrão dos projetos novos: Direct2D no Windows, Skia nas outras.
     assert_eq!(project.render(), RenderOptions::default());
     assert_eq!(project.render().windows, RenderChoice::D2d);
@@ -197,7 +194,7 @@ fn ios_gpu_is_metal_in_cargo_toml() {
     assert_eq!(RenderChoice::Gpu.features_on(Platform::Linux), RenderChoice::Gpu.features());
 
     let base = temp("render_ios");
-    let mut project = create(&base, "RenderIos", Language::Rust).unwrap();
+    let mut project = create(&base, "RenderIos").unwrap();
     let mut render = project.render();
     render.set(Platform::Ios, RenderChoice::Gpu);
     project.render = Some(render);
@@ -215,7 +212,7 @@ fn ios_gpu_is_metal_in_cargo_toml() {
 #[test]
 fn a_comment_naming_the_render_marker_keeps_the_dependencies() {
     let base = temp("render_comment");
-    let mut project = create(&base, "Comentado", Language::Rust).unwrap();
+    let mut project = create(&base, "Comentado").unwrap();
     let path = project.code_dir().join("Cargo.toml");
     let cargo = std::fs::read_to_string(&path).unwrap();
     let at = cargo.find("# aylis:render:").expect("o bloco existe");
@@ -255,7 +252,7 @@ fn a_new_handler_goes_inside_an_impl_joined_by_rustfmt() {
 #[test]
 fn project_appearance_platform_theme_and_mix() {
     let base = temp("appearance");
-    let mut project = create(&base, "Visual", Language::Rust).unwrap();
+    let mut project = create(&base, "Visual").unwrap();
     project.theme = "Material 3 Dark".into();
     project.theme_mix.insert("Button".into(), "iOS 26 Light".into());
     project.save().unwrap();
@@ -289,7 +286,7 @@ fn an_old_cargo_toml_is_upgraded_without_losing_the_users_changes() {
 
     // No "Gerar código": o build.rs novo e o Cargo.toml mexido de um projeto antigo.
     let base = temp("upgrade");
-    let project = create(&base, "Loja", Language::Rust).unwrap();
+    let project = create(&base, "Loja").unwrap();
     let dir = project.code_dir();
     std::fs::write(dir.join("Cargo.toml"), old).unwrap();
     let _ = std::fs::remove_file(dir.join("build.rs"));
@@ -302,7 +299,7 @@ fn an_old_cargo_toml_is_upgraded_without_losing_the_users_changes() {
 #[test]
 fn data_modules_come_first_and_forms_reach_their_components() {
     let base = temp("datamodule");
-    let mut project = create(&base, "Loja", Language::Python).unwrap();
+    let mut project = create(&base, "Loja").unwrap();
     project.add_form("frmClientes", "Clientes").unwrap();
     project.add_data_module("dmDados").unwrap();
     assert!(project.add_data_module("dmDados").is_err());
@@ -364,7 +361,7 @@ fn data_modules_come_first_and_forms_reach_their_components() {
 #[test]
 fn platform_variants_share_the_handlers_and_the_code_knows_what_is_optional() {
     let base = temp("variants");
-    let project = create(&base, "Loja", Language::Rust).unwrap();
+    let project = create(&base, "Loja").unwrap();
     let default = r#"{ "aylis": 1, "root": { "class": "Form", "name": "frmPrincipal",
         "children": [ { "class": "Button", "name": "btnSalvar", "on_click": "salvar" } ] } }"#;
     std::fs::write(project.file("forms/principal.json"), default).unwrap();
@@ -423,16 +420,16 @@ fn a_project_inside_another_workspace_gets_its_own() {
         std::fs::create_dir_all(&d).unwrap();
         d
     };
-    assert!(codegen::needs_own_workspace(cargo, &dir("apps/pascal/Paint")), "fora dos membros: precisa");
+    assert!(codegen::needs_own_workspace(cargo, &dir("apps/outros/Paint")), "fora dos membros: precisa");
     assert!(!codegen::needs_own_workspace(cargo, &dir("apps/rust/Loja")), "membro");
     assert!(!codegen::needs_own_workspace(cargo, &dir("crates/abc")), "membro pelo *");
     // Excluído também precisa: o `aylis` pelo atalho `.aylis/sdk` dentro da árvore herdaria
     // os campos do workspace de cima (o RTSPlayer, 10/11).
     assert!(codegen::needs_own_workspace(cargo, &dir("fora/Loja")), "excluído");
-    assert!(!codegen::needs_own_workspace("[package]\nname = \"x\"\n[workspace]\n", &dir("apps/pascal/Paint")), "já tem");
+    assert!(!codegen::needs_own_workspace("[package]\nname = \"x\"\n[workspace]\n", &dir("apps/outros/Paint")), "já tem");
 
     // No "Gerar código": o Cargo.toml ganha o [workspace] uma vez só.
-    let project = create(&base.join("apps/pascal"), "Agenda", Language::Rust).unwrap();
+    let project = create(&base.join("apps/outros"), "Agenda").unwrap();
     codegen::generate(&project).unwrap();
     codegen::generate(&project).unwrap();
     let text = std::fs::read_to_string(project.code_dir().join("Cargo.toml")).unwrap();
@@ -456,7 +453,7 @@ fn package_names_keep_acronyms_and_dataset_events_count_as_handlers() {
 #[test]
 fn frames_bring_their_form_inside_another() {
     let base = temp("frames");
-    let mut project = create(&base, "Loja", Language::Rust).unwrap();
+    let mut project = create(&base, "Loja").unwrap();
     project.add_form("fraBotoes", "").unwrap();
     std::fs::write(
         project.file(&project.form("fraBotoes").unwrap().file),
@@ -506,11 +503,11 @@ fn frames_bring_their_form_inside_another() {
 #[test]
 fn the_package_name_comes_from_the_cargo_toml() {
     let base = temp("package");
-    let project = create(&base, "NoOBS", Language::Rust).unwrap();
+    let project = create(&base, "NoOBS").unwrap();
     // O nome que sai do projeto, enquanto o Cargo.toml diz o mesmo.
     assert_eq!(project.package_name(), "no_obs");
     // Um projeto que escolheu outro nome no Cargo.toml: executar e publicar usam o dele.
-    let cargo = project.code_dir_of(Language::Rust).join("Cargo.toml");
+    let cargo = project.code_dir().join("Cargo.toml");
     let text = std::fs::read_to_string(&cargo).unwrap().replacen("name = \"no_obs\"", "name = \"noobs\"", 1);
     std::fs::write(&cargo, text).unwrap();
     assert_eq!(project.package_name(), "noobs");
@@ -529,8 +526,8 @@ fn the_package_name_comes_from_the_cargo_toml() {
 #[test]
 fn a_package_with_a_hyphen_has_the_library_with_an_underscore() {
     let base = temp("hyphen");
-    let project = create(&base, "RTSPlayer", Language::Rust).unwrap();
-    let cargo = project.code_dir_of(Language::Rust).join("Cargo.toml");
+    let project = create(&base, "RTSPlayer").unwrap();
+    let cargo = project.code_dir().join("Cargo.toml");
     let old = format!("name = \"{}\"", project.package_name());
     let text = std::fs::read_to_string(&cargo).unwrap().replace(&old, "name = \"rtsplayer-app\"");
     std::fs::write(&cargo, text).unwrap();
@@ -543,9 +540,9 @@ fn a_package_with_a_hyphen_has_the_library_with_an_underscore() {
     assert_eq!(project.lib_name(), "rtsplayer_ui");
     // O `main.rs` (gerado só quando não existe: é do usuário) chama o crate pelo nome da
     // biblioteca.
-    std::fs::remove_file(project.code_dir_of(Language::Rust).join("src/main.rs")).unwrap();
+    std::fs::remove_file(project.code_dir().join("src/main.rs")).unwrap();
     aylis_project::codegen::generate(&project).unwrap();
-    let main = std::fs::read_to_string(project.code_dir_of(Language::Rust).join("src/main.rs")).unwrap();
+    let main = std::fs::read_to_string(project.code_dir().join("src/main.rs")).unwrap();
     assert!(main.contains("rtsplayer_ui::app()"), "{main}");
 }
 
@@ -560,7 +557,7 @@ fn the_form_subfolder_repeats_in_the_code() {
     assert_eq!(codegen::module_name("forms/principal.json"), "principal", "a raiz fica como era");
 
     let base = temp("subpasta");
-    let mut project = create(&base, "Agenda", Language::Rust).unwrap();
+    let mut project = create(&base, "Agenda").unwrap();
     project.add_form("frmInicio", "Início").unwrap();
     // Um fonte de antes, ainda direto em src/forms (o form já estava numa subpasta).
     let old = project.file(&project.form("frmInicio").unwrap().file);
@@ -568,135 +565,18 @@ fn the_form_subfolder_repeats_in_the_code() {
     std::fs::rename(old, project.dir().join("forms/painel/inicio.json")).unwrap();
     project.forms.iter_mut().find(|f| f.name == "frmInicio").unwrap().file = "forms/painel/inicio.json".into();
     project.save().unwrap();
-    let flat = project.code_dir_of(Language::Rust).join("src/forms/inicio.rs");
+    let flat = project.code_dir().join("src/forms/inicio.rs");
     std::fs::create_dir_all(flat.parent().unwrap()).unwrap();
     std::fs::write(&flat, "//! meu código\n").unwrap();
     codegen::generate(&project).unwrap();
-    let source = project.code_dir_of(Language::Rust).join("src/forms/painel/inicio.rs");
+    let source = project.code_dir().join("src/forms/painel/inicio.rs");
     assert!(source.is_file(), "o fonte na subpasta");
     let moved = std::fs::read_to_string(&source).unwrap();
     assert!(moved.contains("//! meu código"), "o de antes foi movido, com o código: {moved}");
     assert!(!flat.exists());
-    let generated = std::fs::read_to_string(project.code_dir_of(Language::Rust).join("generated/mod.rs")).unwrap();
+    let generated = std::fs::read_to_string(project.code_dir().join("generated/mod.rs")).unwrap();
     assert!(generated.contains("#[path = \"../src/forms/painel/inicio.rs\"]\npub mod painel_inicio;"), "{generated}");
     let _ = std::fs::remove_dir_all(base);
-}
-
-/// A subpasta do form se repete também em TypeScript, C#, Java, C++ e Pascal (decisão de
-/// 09/12): é caminho no TypeScript, no C++ e no Pascal, namespace no C# e pacote no Java, e o
-/// registro gerado acha o fonte lá. O fonte de antes (no lugar de sempre, com o nome único) vai
-/// uma vez para a subpasta, com o código do usuário e o que depende do lugar refeito; mover o
-/// form de novo leva o fonte junto. O Go fica com o nome único (no Go cada pasta é um pacote).
-#[test]
-fn the_form_subfolder_repeats_in_the_other_languages() {
-    struct Case {
-        lang: Language,
-        old: &'static str,
-        old_text: &'static str,
-        new: &'static str,
-        fixed: &'static [&'static str],
-        registry: (&'static str, &'static str),
-        again: &'static str,
-    }
-    let cases = [
-        Case {
-            lang: Language::TypeScript,
-            old: "src/forms/painel_inicio.ts",
-            old_text: "import type { Aylis, AylisEvent } from \"../aylis.ts\";\nimport { frmInicio } from \"./components.ts\";\n\n// meu código\nexport function ao_abrir(aylis: Aylis, ev: AylisEvent) {\n    void aylis, ev, frmInicio;\n}\n",
-            new: "src/forms/painel/inicio.ts",
-            fixed: &["from \"../../aylis.ts\"", "from \"../components.ts\""],
-            registry: ("src/forms/index.ts", "import * as painel_inicio from \"./painel/inicio.ts\";"),
-            again: "src/forms/vendas/inicio.ts",
-        },
-        Case {
-            lang: Language::CSharp,
-            old: "src/Forms/FrmInicio.cs",
-            old_text: "using AylisClient;\n\nnamespace App.Forms;\n\npublic static class FrmInicio\n{\n    // meu código\n    public static void ao_abrir(Aylis aylis, AylisEvent ev)\n    {\n    }\n}\n",
-            new: "src/Forms/Painel/FrmInicio.cs",
-            fixed: &["namespace App.Forms.Painel;"],
-            registry: ("src/Forms/AllForms.cs", "global::App.Forms.Painel.FrmInicio.ao_abrir("),
-            again: "src/Forms/Vendas/FrmInicio.cs",
-        },
-        Case {
-            lang: Language::Java,
-            old: "src/forms/FrmInicio.java",
-            old_text: "package forms;\n\nimport dev.aylis.Aylis;\n\npublic final class FrmInicio {\n    // meu código\n    public static void ao_abrir(Aylis aylis, Aylis.Event ev) {\n    }\n}\n",
-            new: "src/forms/painel/FrmInicio.java",
-            fixed: &["package forms.painel;", "import forms.*;"],
-            registry: ("src/forms/Forms.java", "forms.painel.FrmInicio.ao_abrir("),
-            again: "src/forms/vendas/FrmInicio.java",
-        },
-        Case {
-            lang: Language::Cpp,
-            old: "src/forms/painel_inicio.cpp",
-            old_text: "#include \"../aylis.hpp\"\n#include \"forms.hpp\"\n\nnamespace frm_painel_inicio {\n\n// meu código\nvoid ao_abrir(aylis::Aylis& app, const aylis::Event& ev) {\n    (void)app;\n    (void)ev;\n}\n\n}  // namespace frm_painel_inicio\n",
-            new: "src/forms/painel/inicio.cpp",
-            fixed: &["#include \"../../aylis.hpp\"", "#include \"../forms.hpp\""],
-            registry: ("src/forms/forms.hpp", "namespace frm_painel_inicio {"),
-            again: "src/forms/vendas/inicio.cpp",
-        },
-        Case {
-            lang: Language::Pascal,
-            old: "src/forms/painel_inicio.pas",
-            old_text: "unit painel_inicio;\n\n{$mode objfpc}{$H+}\n\ninterface\n\nuses\n  fpjson, aylis, ayliscomponents;\n\ntype\n  TFrmInicio = class(TFrmInicioBase)\n  published\n    procedure ao_abrir(Sender: TAylisComponent; Event: TJSONObject);\n  end;\n\nvar\n  frmInicio: TFrmInicio;\n\nimplementation\n\n{ meu código }\nprocedure TFrmInicio.ao_abrir(Sender: TAylisComponent; Event: TJSONObject);\nbegin\nend;\n\ninitialization\n  RegisterForm(TFrmInicio, 'frmInicio', @frmInicio);\nend.\n",
-            new: "src/forms/painel/painel_inicio.pas",
-            fixed: &["unit painel_inicio;"],
-            registry: ("src/forms/aylisforms.pas", "painel_inicio"),
-            again: "src/forms/vendas/vendas_inicio.pas",
-        },
-        Case {
-            lang: Language::Go,
-            old: "src/forms/painel_inicio.go",
-            old_text: "package forms\n\nimport \"aylis.dev/cliente/aylis\"\n\n// meu código\ntype FrmInicio struct{}\n\nfunc (f FrmInicio) ao_abrir(app *aylis.Aylis, ev aylis.Event) {\n}\n",
-            new: "src/forms/painel_inicio.go",
-            fixed: &["package forms\n"],
-            registry: ("src/forms/forms.go", "FrmInicio{}.ao_abrir("),
-            again: "src/forms/vendas_inicio.go",
-        },
-    ];
-    for case in cases {
-        let name = case.lang.name();
-        let base = temp(&format!("subpasta_{}", case.lang.folder()));
-        let mut project = create(&base, "Agenda", case.lang).unwrap();
-        project.add_form("frmInicio", "Início").unwrap();
-        // O form numa subpasta, com um handler (o registro cita a classe e o fonte).
-        let entry = project.form("frmInicio").unwrap().clone();
-        let mut layout: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(project.file(&entry.file)).unwrap()).unwrap();
-        layout["root"]["on_show"] = "ao_abrir".into();
-        std::fs::create_dir_all(project.dir().join("forms/painel")).unwrap();
-        std::fs::write(project.dir().join("forms/painel/inicio.json"), serde_json::to_string_pretty(&layout).unwrap()).unwrap();
-        std::fs::remove_file(project.file(&entry.file)).unwrap();
-        project.forms.iter_mut().find(|f| f.name == "frmInicio").unwrap().file = "forms/painel/inicio.json".into();
-        project.save().unwrap();
-        // Um projeto de antes: o fonte no lugar de sempre, com o código do usuário.
-        let code = project.code_dir();
-        let old = code.join(case.old);
-        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
-        std::fs::write(&old, case.old_text).unwrap();
-        codegen::generate(&project).unwrap();
-        let new = code.join(case.new);
-        assert_eq!(codegen::form_source(&project, "frmInicio").as_deref(), Some(new.as_path()), "{name}: o fonte do form");
-        let text = std::fs::read_to_string(&new).unwrap_or_else(|e| panic!("{name}: {} não existe ({e})", new.display()));
-        assert!(old == new || !old.exists(), "{name}: o de antes saiu");
-        assert!(text.contains("meu código"), "{name}: o código do usuário veio junto\n{text}");
-        assert_eq!(text.matches("ao_abrir(").count(), case.old_text.matches("ao_abrir(").count(), "{name}: o handler não foi duplicado\n{text}");
-        for f in case.fixed {
-            assert!(text.contains(f), "{name}: falta {f:?}\n{text}");
-        }
-        let registry = std::fs::read_to_string(code.join(case.registry.0)).unwrap();
-        assert!(registry.contains(case.registry.1), "{name}: o registro\n{registry}");
-        // Gerar de novo não mexe no fonte.
-        codegen::generate(&project).unwrap();
-        assert_eq!(std::fs::read_to_string(&new).unwrap(), text, "{name}: a segunda geração mudou o fonte");
-        // Mover o form de pasta leva o fonte junto, refeito para o lugar novo.
-        project.move_form("frmInicio", "forms/vendas/inicio.json").unwrap();
-        let again = code.join(case.again);
-        let moved = std::fs::read_to_string(&again).unwrap_or_else(|e| panic!("{name}: {} não existe ({e})", again.display()));
-        assert!(moved.contains("meu código") && !new.exists(), "{name}: mudou de pasta\n{moved}");
-        codegen::generate(&project).unwrap();
-        assert_eq!(std::fs::read_to_string(&again).unwrap(), moved, "{name}: a geração depois de mover não mudou o fonte");
-        let _ = std::fs::remove_dir_all(base);
-    }
 }
 
 /// A geração tira o acesso de uma classe que nenhum form usa mais, e o `.aylisproj` pode pedir
@@ -705,14 +585,14 @@ fn the_form_subfolder_repeats_in_the_other_languages() {
 #[test]
 fn unused_classes_leave_and_the_project_can_ask_for_features() {
     let base = temp("classes_sem_uso");
-    let mut project = create(&base, "Agenda", Language::Rust).unwrap();
+    let mut project = create(&base, "Agenda").unwrap();
     let form = project.file(&project.forms[0].file.clone());
     let original = std::fs::read_to_string(&form).unwrap();
     let with_video = original.replacen("\"padding\": 8", "\"padding\": 8,\n    \"children\": [{\"class\": \"VideoPlayer\", \"name\": \"vidAoVivo\"}]", 1);
     assert_ne!(with_video, original, "o form do modelo mudou");
     std::fs::write(&form, &with_video).unwrap();
     codegen::generate(&project).unwrap();
-    let class_file = project.code_dir_of(Language::Rust).join("generated/components/classes/VideoPlayer.rs");
+    let class_file = project.code_dir().join("generated/components/classes/VideoPlayer.rs");
     assert!(class_file.is_file());
     assert!(codegen::aylis_features(&project).contains(&"media"));
     // Sai o VideoPlayer: sai o acesso dele e a feature.
@@ -729,7 +609,7 @@ fn unused_classes_leave_and_the_project_can_ask_for_features() {
 #[test]
 fn the_output_folder_is_where_the_executable_runs() {
     let base = temp("output");
-    let mut project = create(&base, "Gravador", Language::Rust).unwrap();
+    let mut project = create(&base, "Gravador").unwrap();
     let built = std::path::Path::new("target").join("debug").join("gravador.exe");
     assert_eq!(project.output_exe(&built), None, "sem pasta de saída, roda do target");
     project.output.dir = "rust/exe".into();
@@ -742,11 +622,11 @@ fn the_output_folder_is_where_the_executable_runs() {
     assert_eq!((back.output.dir.as_str(), back.output.name.as_str()), ("rust/exe", "Gravador"));
 }
 
-/// Partir de um exemplo (`apply_example`, a Landing): o form, o tema e, em Rust, os handlers dele.
+/// Partir de um exemplo (`apply_example`, a Landing): o form, o tema e os handlers dele.
 #[test]
 fn the_landing_template_brings_the_form_the_theme_and_the_handlers() {
     let base = temp("template");
-    let mut project = create(&base, "Pagina", Language::Rust).unwrap();
+    let mut project = create(&base, "Pagina").unwrap();
     aylis_project::apply_example(&mut project, "Landing").unwrap();
     let form = std::fs::read_to_string(project.dir().join("forms/principal.json")).unwrap();
     assert!(form.contains("btnExperimentar") && form.contains("AppLink"));
@@ -754,12 +634,8 @@ fn the_landing_template_brings_the_form_the_theme_and_the_handlers() {
     let code = std::fs::read_to_string(project.dir().join("rust/src/forms/principal.rs")).unwrap();
     assert!(code.contains("ingot::apply") && code.contains("pub fn experimentar"), "os handlers da Landing");
     assert!(aylis_project::Project::open(&project.path).unwrap().theme == "Aylis Dark");
-    // Em outra linguagem, os handlers vazios.
-    let mut py = create(&base, "PaginaPy", Language::Python).unwrap();
-    aylis_project::apply_example(&mut py, "Landing").unwrap();
-    assert!(std::fs::read_to_string(py.dir().join("forms/principal.json")).unwrap().contains("btnExperimentar"));
     // Um modelo (Desktop) configura o projeto em branco; um nome desconhecido dá erro.
-    let mut blank = create(&base, "Branco", Language::Rust).unwrap();
+    let mut blank = create(&base, "Branco").unwrap();
     aylis_project::apply_template(&mut blank, "Desktop").unwrap();
     assert!(aylis_project::apply_template(&mut blank, "Nada").is_err());
     let _ = std::fs::remove_dir_all(&base);
@@ -770,7 +646,7 @@ fn the_landing_template_brings_the_form_the_theme_and_the_handlers() {
 #[test]
 fn the_background_service_gets_its_unit_and_the_android_entry() {
     let base = temp("background");
-    let project = create(&base, "Servico", Language::Rust).unwrap();
+    let project = create(&base, "Servico").unwrap();
     let form = r#"{ "root": { "class": "Form", "name": "frmPrincipal", "children": [ { "class": "BackgroundService", "name": "svc" } ] } }"#;
     std::fs::write(project.dir().join("forms/principal.json"), form).unwrap();
     codegen::generate(&project).unwrap();
@@ -789,7 +665,7 @@ fn the_background_service_gets_its_unit_and_the_android_entry() {
 fn a_project_outside_the_aylis_tree_builds_aylis_optimized_in_debug() {
     let dir = std::env::temp_dir().join(format!("aylis_perfil_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    let project = aylis_project::create(&dir, "Perfil", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&dir, "Perfil").unwrap();
     aylis_project::codegen::generate(&project).unwrap();
     let cargo = std::fs::read_to_string(project.code_dir().join("Cargo.toml")).unwrap();
     assert!(cargo.contains("[profile.dev.package.\"*\"]\nopt-level = 2"), "{cargo}");
@@ -811,7 +687,7 @@ fn the_safety_limits_come_from_the_project() {
 #[test]
 fn a_deleted_handler_is_reported_not_recreated() {
     let base = temp("deleted_handler");
-    let project = create(&base, "Apagado", Language::Python).unwrap();
+    let project = create(&base, "Apagado").unwrap();
     let form = project.dir().join("forms/principal.json");
     let layout = |event: &str| {
         format!(r#"{{ "aylis": 1, "root": {{ "class": "Form", "name": "frmPrincipal", "children": [ {{ "class": "Button", "name": "btnOk", "{event}": "ok_click" }} ] }} }}"#)
@@ -820,20 +696,21 @@ fn a_deleted_handler_is_reported_not_recreated() {
     codegen::generate(&project).unwrap();
     let unit = codegen::form_source(&project, "frmPrincipal").unwrap();
     let text = std::fs::read_to_string(&unit).unwrap();
-    assert!(text.contains("def ok_click("), "a ligação nova ganha a função: {text}");
-    // O usuário apaga a função.
-    let start = text.find("def ok_click(").unwrap();
-    let end = text[start..].find("pass").map(|i| start + i + "pass".len()).unwrap();
+    assert!(text.contains("fn ok_click("), "a ligação nova ganha a função: {text}");
+    // O usuário apaga a função (com o comentário de doc que vem antes dela).
+    let at = text.find("pub fn ok_click(").unwrap();
+    let start = text[..at].rfind("\n\n").map_or(at, |i| i + 1);
+    let end = at + text[at..].find("\n    }\n").unwrap() + "\n    }\n".len();
     std::fs::write(&unit, format!("{}{}", &text[..start], &text[end..])).unwrap();
     codegen::generate(&project).unwrap();
     let after = std::fs::read_to_string(&unit).unwrap();
-    assert!(!after.contains("def ok_click("), "não recria: {after}");
+    assert!(!after.contains("fn ok_click("), "não recria: {after}");
     let issues = check::project(&project, None, false);
     assert!(issues.iter().any(|i| i.error && i.message.contains("ok_click")), "a verificação acusa: {:?}", issues.iter().map(|i| &i.message).collect::<Vec<_>>());
     // Ligado de novo (outro evento): a ligação é nova e a função volta.
     std::fs::write(&form, layout("on_dbl_click")).unwrap();
     codegen::generate(&project).unwrap();
-    assert!(std::fs::read_to_string(&unit).unwrap().contains("def ok_click("));
+    assert!(std::fs::read_to_string(&unit).unwrap().contains("fn ok_click("));
 }
 
 /// Renomear um handler, abrir o código do form (F12, `generate_form`) e depois gerar tudo
@@ -842,7 +719,7 @@ fn a_deleted_handler_is_reported_not_recreated() {
 #[test]
 fn the_handler_registry_follows_a_rename_after_f12() {
     let base = temp("registro_f12");
-    let project = create(&base, "Registro", Language::Rust).unwrap();
+    let project = create(&base, "Registro").unwrap();
     let form = project.dir().join("forms/principal.json");
     let layout = |handler: &str| format!(r#"{{ "aylis": 1, "root": {{ "class": "Form", "name": "frmPrincipal", "on_show": "{handler}" }} }}"#);
     std::fs::write(&form, layout("form_show")).unwrap();
@@ -865,7 +742,7 @@ fn the_handler_registry_follows_a_rename_after_f12() {
 #[test]
 fn the_sdk_key_chooses_where_aylis_comes_from() {
     let base = temp("sdk");
-    let mut project = create(&base, "Loja", Language::Rust).unwrap();
+    let mut project = create(&base, "Loja").unwrap();
     project.sdk = "../aylis-fixo".into();
     assert!(aylis_project::codegen::sync_cargo(&project).unwrap());
     let cargo = std::fs::read_to_string(base.join("Loja/rust/Cargo.toml")).unwrap();
@@ -883,7 +760,7 @@ fn the_sdk_key_chooses_where_aylis_comes_from() {
 #[test]
 fn a_misspelled_class_is_pointed_out() {
     let base = temp("classes");
-    let project = create(&base, "Fotos", Language::Rust).unwrap();
+    let project = create(&base, "Fotos").unwrap();
     let form = r#"{ "class": "Form", "name": "frmPrincipal", "children": [
         { "class": "ImageView", "name": "imgFoto" },
         { "class": "MeuGrafico", "name": "g" }
@@ -916,7 +793,7 @@ fn a_corrected_text_keeps_its_translations() {
 #[test]
 fn generating_again_does_not_rewrite_unchanged_files() {
     let dir = temp("rewrite");
-    let project = create(&dir, "Loja", Language::Rust).unwrap();
+    let project = create(&dir, "Loja").unwrap();
     codegen::generate(&project).unwrap();
     let stamps = |root: &std::path::Path| -> Vec<(PathBuf, std::time::SystemTime)> {
         let mut out = Vec::new();
@@ -965,7 +842,7 @@ fn generating_again_does_not_rewrite_unchanged_files() {
 #[test]
 fn a_virtual_list_gets_a_typed_row() {
     let base = temp("vlist_row");
-    let project = create(&base, "Player", Language::Rust).unwrap();
+    let project = create(&base, "Player").unwrap();
     let form = project.dir().join("forms/principal.json");
     std::fs::write(
         &form,
@@ -989,7 +866,7 @@ fn a_virtual_list_gets_a_typed_row() {
 #[test]
 fn several_row_models_and_the_data_repeater_get_typed_rows() {
     let base = temp("vlist_models");
-    let project = create(&base, "Player", Language::Rust).unwrap();
+    let project = create(&base, "Player").unwrap();
     std::fs::write(
         project.dir().join("forms/principal.json"),
         r#"{ "aylis": 1, "root": { "class": "Form", "name": "frmPrincipal", "children": [
@@ -1013,7 +890,7 @@ fn several_row_models_and_the_data_repeater_get_typed_rows() {
 #[test]
 fn the_project_font_survives_a_theme_change() {
     let base = temp("project_font");
-    let mut project = create(&base, "Fonte", Language::Rust).unwrap();
+    let mut project = create(&base, "Fonte").unwrap();
     project.font = "Fonte Do Projeto".into();
     project.save().unwrap();
     let mut ui = ui();

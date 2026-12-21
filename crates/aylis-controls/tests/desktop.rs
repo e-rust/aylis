@@ -96,7 +96,7 @@ fn a_second_instance_with_an_activation_token_brings_the_window_forward_with_it(
     assert_eq!(ui.take_window_commands(), vec![(form, WindowCommand::Show)]);
 }
 
-/// O handler que responde depois (o backend em outra linguagem): a janela espera a resposta, e
+/// O handler que adia a resposta (`Ui::defer_question`): a janela espera a resposta, e
 /// a recusa adiada também segura o `Show`.
 #[test]
 fn a_deferred_answer_to_the_second_instance_can_refuse_the_window() {
@@ -226,7 +226,7 @@ fn the_core_encodes_a_small_png() {
     assert!(aylis_core::image::encode_png(2, 2, &[0; 4]).is_none(), "o tamanho errado");
 }
 
-/// A sessão pelo nome (as outras linguagens): o estado no `session_locked` e no
+/// A sessão pelo nome (o JSON e o MCP): o estado no `session_locked` e no
 /// `session_connected`, e o `on_session_change` a cada mudança (a primeira informação não é
 /// mudança).
 #[test]

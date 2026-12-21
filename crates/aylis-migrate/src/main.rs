@@ -182,7 +182,7 @@ fn walk(dir: &Path) -> Vec<PathBuf> {
 
 /// Onde o código do usuário usa um nome que mudou: (arquivo, linha, antigo, novo).
 fn code_usages(dir: &Path, steps: &[&Step]) -> Vec<(PathBuf, usize, &'static str, &'static str)> {
-    const CODE: [&str; 9] = ["rs", "py", "ts", "cs", "java", "go", "cpp", "hpp", "pas"];
+    const CODE: [&str; 1] = ["rs"];
     let renames: Vec<(&str, &str)> = steps.iter().flat_map(|s| s.renames.iter().copied()).collect();
     if renames.is_empty() {
         return Vec::new();
@@ -260,7 +260,7 @@ mod tests {
 
     #[test]
     fn a_project_in_the_current_format_has_nothing_to_do() {
-        let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/ProcessamentoAssincrono/ProcessamentoAssincrono.aylisproj"));
+        let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/OlaNome/OlaNome.aylisproj"));
         let report = migrate(&root, true, false).unwrap();
         assert!(report.contains("nada a fazer"), "{report}");
     }

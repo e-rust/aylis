@@ -545,7 +545,7 @@ impl Timestamp {
     }
 }
 
-/// Em UTC, com milissegundos: `2026-11-02T13:00:00.000Z` (o que o protocolo manda).
+/// Em UTC, com milissegundos: `2026-11-02T13:00:00.000Z` (o que o JSON leva).
 impl fmt::Display for Timestamp {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let utc = DateTime::from_unix(self.millis.div_euclid(1000), 0).ok_or(fmt::Error)?;

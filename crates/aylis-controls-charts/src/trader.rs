@@ -1187,7 +1187,7 @@ pub struct Quote {
 }
 
 /// Lista de ativos: ativo, último preço e variação; a célula pisca verde na alta e
-/// vermelha na baixa a cada `update` (o método, em qualquer linguagem; o ativo novo entra no
+/// vermelha na baixa a cada `update` (o método; o ativo novo entra no
 /// `symbols`). Clique, ou as setas com o foco: `on_select` com o ativo. A roda rola.
 pub struct Watchlist {
     pub base: ControlBase,
@@ -1457,8 +1457,8 @@ pub struct Trade {
 }
 
 /// Times & trades: os negócios do mais novo para o mais velho, verde na compra e vermelho
-/// na venda, em negrito a partir de `big_size`. O método `add` acrescenta e `clear` limpa (em
-/// qualquer linguagem; no Rust, também [`TimeAndSales::add`]).
+/// na venda, em negrito a partir de `big_size`. O método `add` acrescenta e `clear` limpa (pelo
+/// nome; no Rust, também [`TimeAndSales::add`]).
 pub struct TimeAndSales {
     pub base: ControlBase,
     /// Quantos negócios a lista guarda; os mais velhos saem.

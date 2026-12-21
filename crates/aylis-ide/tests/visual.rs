@@ -128,7 +128,7 @@ fn the_example_forms_look_like_the_references() {
     for app in ["Calculadora", "Paint", "IBGE", "Player"] {
         // Todas as classes (os dados, a mídia...), como no aplicativo.
         let mut ui = Ui::new();
-        aylis_remote::register_all(&mut ui);
+        aylis_automation::register_all(&mut ui);
         let project = aylis_project::Project::open(examples.join(app).join(format!("{app}.aylisproj"))).unwrap();
         let entry = project.forms.iter().find(|f| f.name == project.main_form).unwrap();
         let text = std::fs::read_to_string(project.dir().join(&entry.file)).unwrap();
@@ -156,7 +156,7 @@ fn the_api_routes_look_like_the_reference() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let options = NewProjectOptions { kind: aylis_project::ProjectKind::Console, template: API_TEMPLATE.into(), ..Default::default() };
-    let mut project = create_with(&dir, "Loja", aylis_project::Language::Rust, &options).unwrap();
+    let mut project = create_with(&dir, "Loja", &options).unwrap();
     let entry = project.add_data_module("dmClientes").unwrap();
     let route = |name: &str, method: &str, path: &str, handler: &str, permission: &str| {
         serde_json::json!({ "class": "ApiRoute", "name": name, "methods": [method], "path": path, "handler": handler, "permission": permission })
@@ -230,8 +230,8 @@ fn the_used_apis_look_like_the_reference() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let options = NewProjectOptions { kind: aylis_project::ProjectKind::Console, template: API_TEMPLATE.into(), ..Default::default() };
-    let api = create_with(&dir.join("api"), "Loja", aylis_project::Language::Rust, &options).unwrap();
-    let project = create_with(&dir.join("app"), "Balcao", aylis_project::Language::Rust, &NewProjectOptions::default()).unwrap();
+    let api = create_with(&dir.join("api"), "Loja", &options).unwrap();
+    let project = create_with(&dir.join("app"), "Balcao", &NewProjectOptions::default()).unwrap();
     let state = shared(Document::new());
     let mut ide = app::build(state.clone());
     actions::open_project(&mut ide.ui, &state, &ide.ids, &project.path);

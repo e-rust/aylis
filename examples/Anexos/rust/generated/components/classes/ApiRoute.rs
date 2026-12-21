@@ -25,11 +25,11 @@ impl ApiRoute {
     pub fn set_kind(self, ui: &mut Ui, value: aylis::prelude::ApiRouteKind) {
         handles::write(ui, self.id, "kind", PropValue::enum_value(value))
     }
-    pub fn method(self, ui: &Ui) -> aylis::prelude::ApiMethod {
-        handles::read_enum::<aylis::prelude::ApiMethod>(ui, self.id, "method")
+    pub fn methods(self, ui: &Ui) -> aylis::prelude::ApiMethods {
+        handles::read(ui, self.id, "methods").and_then(|v| <aylis::prelude::ApiMethods as aylis::core::prop::PropType>::from_value(v).ok()).unwrap_or_default()
     }
-    pub fn set_method(self, ui: &mut Ui, value: aylis::prelude::ApiMethod) {
-        handles::write(ui, self.id, "method", PropValue::enum_value(value))
+    pub fn set_methods(self, ui: &mut Ui, value: aylis::prelude::ApiMethods) {
+        handles::write(ui, self.id, "methods", PropValue::from(value))
     }
     pub fn path(self, ui: &Ui) -> String {
         handles::text(ui, handles::read(ui, self.id, "path"))
@@ -84,6 +84,12 @@ impl ApiRoute {
     }
     pub fn set_params(self, ui: &mut Ui, value: &[ApiParam]) {
         handles::write(ui, self.id, "params", PropValue::String(ApiParam::list_text(value)))
+    }
+    pub fn rules(self, ui: &Ui) -> Vec<ApiRule> {
+        ApiRule::list_from_text(&handles::text(ui, handles::read(ui, self.id, "rules")))
+    }
+    pub fn set_rules(self, ui: &mut Ui, value: &[ApiRule]) {
+        handles::write(ui, self.id, "rules", PropValue::String(ApiRule::list_text(value)))
     }
     pub fn stream_body(self, ui: &Ui) -> bool {
         handles::read(ui, self.id, "stream_body").and_then(|v| v.to_bool().ok()).unwrap_or_default()

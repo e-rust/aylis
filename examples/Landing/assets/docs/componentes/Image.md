@@ -131,7 +131,7 @@ self.imgCapa.set_image_bytes(ui, &bytes);
 let fundo = self.imgCapa.dominant_color(ui)?; // a cor mais comum, para o degradê
 ```
 
-Nas outras linguagens, o `set_image_bytes` recebe os bytes em base64. Um `image` que não está
+Pelo nome (o `invoke` dos roteiros e do MCP), o `set_image_bytes` recebe os bytes em base64. Um `image` que não está
 no projeto avisa na saída da IDE (no app compilado para depurar).
 
 ### Imagens só na memória, pelo caminho
@@ -148,6 +148,5 @@ self.imgAnexo.set_image(ui, "anexos/1.png");
 ui.remove_resource("anexos/1.png");       // quando a conversa fecha
 ```
 
-Nas outras linguagens, `put_resource(caminho, bytes)` e `remove_resource(caminho)` do cliente
-(`putResource`/`PutResource`). A memória é do app: o Aylis não tira sozinho o que foi guardado.
+A memória é do app: o Aylis não tira sozinho o que foi guardado.
 Para trocar uma imagem que já está na tela, use outro caminho (o controle guarda a que já leu).

@@ -50,7 +50,7 @@ aylis-build = { path = "../aylis-build" }
 sys-locale = "0.3"
 aylis-tools = { path = "../aylis-tools" }
 aylis-devlink = { path = "../aylis-devlink" }
-aylis-remote = { path = "../aylis-remote" }
+aylis-automation = { path = "../aylis-automation" }
 aylis-vector = { path = "../aylis-vector" }
 # A dica do código (o hover do servidor de linguagem) em Markdown, com o código como no editor.
 aylis-markdown = { path = "../aylis-markdown" }

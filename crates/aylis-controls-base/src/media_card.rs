@@ -30,7 +30,7 @@ use crate::{Edit, leaf_control};
 /// Teclado, com o foco: Enter abre (`on_click`), Espaço marca (`on_select`) e F2 renomeia
 /// (com `editable_title`).
 ///
-/// A miniatura pelo nome (JSON, protocolo, as outras linguagens): os métodos
+/// A miniatura pelo nome (o JSON, o Inspetor, os roteiros e o MCP): os métodos
 /// `set_image_bytes` (os bytes de um PNG ou JPEG em base64), `set_image_file` (o caminho) e
 /// `clear_image`.
 pub struct MediaCard {
@@ -308,7 +308,7 @@ impl Component for MediaCard {
     }
 
     /// `rename()`: abre o campo de renomear, mesmo sem `editable_title`. A miniatura: os bytes em
-    /// base64 (o protocolo só leva texto) ou o caminho.
+    /// base64 (o JSON só leva texto) ou o caminho.
     fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[PropValue]) -> Result<PropValue, String> {
         match method {
             "rename" => self.start_rename(ctx),

@@ -1,6 +1,6 @@
 //! O cliente das APIs que o projeto usa (`api_clients` do `.aylisproj`): uma função tipada por rota,
-//! na linguagem do projeto. Em Rust e em TypeScript, `generated/clients/<nome>`; nas outras
-//! ([`hosts`]), `src/clients`, onde o compilador de cada uma acha os fontes.
+//! em `generated/clients/<nome>.rs`. O [`typescript`] é o mesmo cliente para quem chama a API por
+//! fora do Aylis (um site, outro programa).
 //!
 //! A fonte é a documentação OpenAPI da API, guardada no projeto em `apis/<nome>.json`. Com o projeto
 //! da API por perto, ela é refeita a cada "Gerar código"; sem ele (outro computador, o servidor de
@@ -13,9 +13,8 @@ use aylis_api::model::{self, is_identifier};
 use serde_json::Value;
 
 use crate::bindings::{pascal, rust_ident};
-use crate::{ApiClient, Language, Project, codegen};
+use crate::{ApiClient, Project, codegen};
 
-pub(crate) mod hosts;
 
 /// Onde a documentação guardada fica no projeto.
 pub fn document_file(project: &Project, client: &ApiClient) -> PathBuf {
@@ -130,34 +129,20 @@ pub(crate) fn features(project: &Project) -> Vec<&'static str> {
     if sockets { vec!["http", "websocket"] } else { vec!["http"] }
 }
 
-/// O cliente na linguagem: o arquivo, dentro da pasta do código, e o texto.
-fn render(client: &Client, language: Language) -> (String, String) {
-    let (name, api) = (&client.name, pascal(&client.name));
-    match language {
-        Language::Rust => (format!("generated/clients/{name}.rs"), rust(client)),
-        Language::TypeScript => (format!("generated/clients/{name}.ts"), typescript(client)),
-        Language::Python => (format!("src/clients/{name}.py"), hosts::python(client)),
-        Language::CSharp => (format!("src/Clients/{api}.cs"), hosts::csharp(client)),
-        Language::Java => (format!("src/clients/{api}.java"), hosts::java(client)),
-        Language::Go => (format!("src/clients/{name}/{name}.go"), hosts::go(client)),
-        Language::Cpp => (format!("src/clients/{name}.hpp"), hosts::cpp(client)),
-        Language::Pascal => (format!("src/clients/{}.pas", hosts::pascal_unit(name)), hosts::free_pascal(client)),
-    }
-}
-
-/// Gera os clientes na linguagem do projeto. `false`: não há nenhum (e os de antes saem).
+/// Gera os clientes do projeto. `false`: não há nenhum (e os de antes saem).
 pub(crate) fn generate(project: &Project, written: &mut Vec<PathBuf>) -> Result<bool, String> {
     let code = project.code_dir();
     let mut kept: Vec<PathBuf> = Vec::new();
     for client in &project.api_clients {
         check_name(&client.name)?;
-        let (file, text) = render(&load(project, client)?, project.language);
-        kept.push(code.join(file));
+        let client = load(project, client)?;
+        kept.push(code.join(format!("generated/clients/{}.rs", client.name)));
+        let text = rust(&client);
         if codegen::write_changed(&kept[kept.len() - 1], &text)? {
             written.push(kept[kept.len() - 1].clone());
         }
     }
-    if project.language == Language::Rust && !kept.is_empty() {
+    if !kept.is_empty() {
         let mut text = String::from("//! Os clientes das APIs que o projeto usa. Gerado pela IDE do Aylis: não edite.\n");
         for c in &project.api_clients {
             text.push_str(&format!("\npub mod {0};\npub use {0}::{1};\n", c.name, pascal(&c.name)));
@@ -168,13 +153,8 @@ pub(crate) fn generate(project: &Project, written: &mut Vec<PathBuf>) -> Result<
         }
         kept.push(path);
     }
-    // Os das APIs que saíram do projeto. Em `src/` pode haver arquivo do usuário: só sai o que tem a
-    // marca da geração.
-    let dir = code.join(match project.language {
-        Language::Rust | Language::TypeScript => "generated/clients",
-        Language::CSharp => "src/Clients",
-        _ => "src/clients",
-    });
+    // Os das APIs que saíram do projeto.
+    let dir = code.join("generated/clients");
     let mut files = Vec::new();
     let mut stack = vec![dir.clone()];
     while let Some(at) = stack.pop() {
@@ -183,89 +163,27 @@ pub(crate) fn generate(project: &Project, written: &mut Vec<PathBuf>) -> Result<
         }
     }
     for old in files.into_iter().filter(|f| !kept.contains(f)) {
-        let ours = dir.starts_with(code.join("generated")) || std::fs::read_to_string(&old).is_ok_and(|t| t.lines().take(4).any(|l| l.contains(hosts::MARK)));
-        if ours {
-            std::fs::remove_file(&old).map_err(|e| format!("{}: {e}", old.display()))?;
-            // A pasta do pacote (Go), se ficou vazia.
-            if let Some(parent) = old.parent().filter(|p| *p != dir) {
-                let _ = std::fs::remove_dir(parent);
-            }
-        }
+        std::fs::remove_file(&old).map_err(|e| format!("{}: {e}", old.display()))?;
     }
     Ok(!project.api_clients.is_empty())
 }
 
-/// Um exemplo de uso na linguagem do projeto, para copiar.
-pub fn sample(client: &Client, language: Language) -> String {
+/// Um exemplo de uso, para copiar.
+pub fn sample(client: &Client) -> String {
     let api = pascal(&client.name);
     let first = client.groups.iter().flat_map(|g| g.calls.iter().map(move |c| (g, c))).find(|(_, c)| c.kind == Kind::Request);
-    match language {
-        Language::TypeScript => {
-            let call = first.map(|(g, c)| format!("\nconst resposta = await api.{}.{}({});", camel(&g.name), camel(&c.name), if c.inputs() == 0 { "" } else { "{ /* os parâmetros */ }" })).unwrap_or_default();
-            format!("import {{ {api} }} from \"../../generated/clients/{}.ts\";\n\nconst api = new {api}(\"{}\");\napi.signIn(token);{call}\n", client.name, client.origin)
-        }
-        Language::Python | Language::CSharp | Language::Java | Language::Go | Language::Cpp | Language::Pascal => host_sample(client, language, first),
-        Language::Rust => {
-            let call = first
-                .map(|(g, c)| {
-                    let request = if c.inputs() == 0 { String::new() } else { format!(", clients::{}::{}::{} {{ {} }}", client.name, rust_ident(&g.name), c.request_type(), if c.has_default() { "..Default::default()" } else { "/* os campos */" }) };
-                    let request = if c.body == Body::Bytes { format!("{request}, bytes") } else { request };
-                    format!(
-                        "\napi.{}().{}(ui{request}).then(ui, self.form.id, |ui, resposta| match resposta {{\n    Ok(resposta) => {{ /* use a resposta */ }}\n    Err(erro) => {{ aylis::prelude::show_message(ui, &erro.message); }},\n}});",
-                        rust_ident(&g.name),
-                        rust_ident(&c.name)
-                    )
-                })
-                .unwrap_or_default();
-            format!("// No form: um HttpClient (httpApi) com base_url = {}\nuse crate::generated::clients;\n\nlet api = clients::{api}::new(self.httpApi.id);\napi.sign_in(ui, &token);{call}\n", client.origin)
-        }
-    }
-}
-
-/// O exemplo das linguagens do protocolo: a função espera a resposta, e a recusa é um erro.
-fn host_sample(client: &Client, language: Language, first: Option<(&Group, &Operation)>) -> String {
-    let (name, api) = (&client.name, pascal(&client.name));
-    // Os obrigatórios, pelo nome.
-    let given = |case: fn(&str) -> String, c: &Operation| {
-        let mut list: Vec<String> = c.params.iter().filter(|p| p.required).map(|p| case(&p.field)).collect();
-        list.extend((c.body == Body::Bytes).then(|| case("content")));
-        list
-    };
-    let same = |n: &str| n.to_string();
-    let call = |case: fn(&str) -> String, args: fn(&str) -> String, options: Option<String>| {
-        first.map(|(g, c)| {
-            let mut list = given(args, c);
-            list.extend(options.clone().filter(|_| c.params.iter().any(|p| !p.required)).map(|o| o.replace("{type}", &format!("{}{}Options", pascal(&g.name), pascal(&c.name)))));
-            (case(&g.name), case(&c.name), list.join(", "), c.reply != Reply::Done)
+    let call = first
+        .map(|(g, c)| {
+            let request = if c.inputs() == 0 { String::new() } else { format!(", clients::{}::{}::{} {{ {} }}", client.name, rust_ident(&g.name), c.request_type(), if c.has_default() { "..Default::default()" } else { "/* os campos */" }) };
+            let request = if c.body == Body::Bytes { format!("{request}, bytes") } else { request };
+            format!(
+                "\napi.{}().{}(ui{request}).then(ui, self.form.id, |ui, resposta| match resposta {{\n    Ok(resposta) => {{ /* use a resposta */ }}\n    Err(erro) => {{ aylis::prelude::show_message(ui, &erro.message); }},\n}});",
+                rust_ident(&g.name),
+                rust_ident(&c.name)
+            )
         })
-    };
-    let at = format!("No form: um HttpClient (httpApi) com base_url = {}", client.origin);
-    match language {
-        Language::Python => {
-            let run = call(same, same, None).map(|(g, f, a, r)| format!("\n    {}api.{g}.{f}({a})", if r { "resposta = " } else { "" })).unwrap_or_else(|| "\n    pass".into());
-            format!("# {at}\nfrom aylis_client import ApiFault\nfrom clients.{name} import {api}\n\napi = {api}(frmX.httpApi)\napi.sign_in(token)\ntry:{run}\nexcept ApiFault as erro:\n    aylis.message_dlg(erro.message, \"error\")\n")
-        }
-        Language::CSharp => {
-            let run = call(pascal, camel, None).map(|(g, f, a, r)| format!("\n    {}api.{}.{f}({a});", if r { "var resposta = " } else { "" }, if g == api { format!("{g}Routes") } else { g })).unwrap_or_default();
-            format!("// {at}\nusing App.Clients;\n\nvar api = new {api}(FrmX.httpApi);\napi.SignIn(token);\ntry\n{{{run}\n}}\ncatch (ApiFault erro)\n{{\n    aylis.MessageDlg(erro.Message, \"error\");\n}}\n")
-        }
-        Language::Java => {
-            let run = call(camel, camel, None).map(|(g, f, a, r)| format!("\n    {}api.{g}.{f}({a});", if r { "var resposta = " } else { "" })).unwrap_or_default();
-            format!("// {at}\nimport clients.{api};\nimport dev.aylis.ApiFault;\n\nvar api = new {api}(frmX.httpApi);\napi.signIn(token);\ntry {{{run}\n}} catch (ApiFault erro) {{\n    aylis.messageDlg(erro.getMessage(), \"error\");\n}}\n")
-        }
-        Language::Go => {
-            let run = call(pascal, camel, Some(format!("{name}.{{type}}{{}}"))).map(|(g, f, a, r)| format!("\n{}err := api.{g}.{f}({a})\nif err != nil {{\n\tapp.MessageDlg(err.Error(), \"error\")\n}}", if r { "resposta, " } else { "" })).unwrap_or_default();
-            format!("// {at}\nimport \"app/src/clients/{name}\"\n\napi := {name}.New(app, frmX.httpApi)\napi.SignIn(token){run}\n")
-        }
-        Language::Cpp => {
-            let run = call(same, same, None).map(|(g, f, a, r)| format!("\n    {}api.{g}.{f}({a});", if r { "auto resposta = " } else { "" })).unwrap_or_default();
-            format!("// {at}\n#include \"../clients/{name}.hpp\"\n\nclients::{name}::{api} api(frmX->httpApi);\napi.sign_in(token);\ntry {{{run}\n}} catch (const aylis::ApiFault& erro) {{\n    app.message_dlg(erro.what(), \"error\");\n}}\n")
-        }
-        _ => {
-            let run = call(pascal, pascal, None).map(|(g, f, a, r)| format!("\n  {}Api.{g}.{f}{};", if r { "Resposta := " } else { "" }, if a.is_empty() { a } else { format!("({a})") })).unwrap_or_default();
-            format!("// {at}\nuses {};\n\nvar\n  Api: T{api};\n\nApi := {api}Api(httpApi);\nApi.SignIn(Token);\ntry{run}\nexcept\n  on Erro: EApiFault do\n    Aylis.MessageDlg(Erro.Message, 'error', ['ok']);\nend;\n", hosts::pascal_unit(name))
-        }
-    }
+        .unwrap_or_default();
+    format!("// No form: um HttpClient (httpApi) com base_url = {}\nuse crate::generated::clients;\n\nlet api = clients::{api}::new(self.httpApi.id);\napi.sign_in(ui, &token);{call}\n", client.origin)
 }
 
 // ---------------------------------------------------------------------------
@@ -1120,7 +1038,7 @@ mod tests {
         std::fs::create_dir_all(dir.join("servidor")).unwrap();
         let source = dir.join("servidor/api.json");
         std::fs::write(&source, foreign().to_string()).unwrap();
-        let mut app = crate::new_project::create_with(&dir.join("app"), "App", Language::Rust, &Default::default()).unwrap();
+        let mut app = crate::new_project::create_with(&dir.join("app"), "App", &Default::default()).unwrap();
 
         assert!(add(&mut app, "Loja Nova", &source).is_err(), "o nome vira código");
         assert_eq!(add(&mut app, "loja", &source).unwrap(), "loja");
@@ -1152,53 +1070,35 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Um projeto com a API de exemplo e uma rota com os campos de um objeto (o `pedido`).
+    fn with_fields(dir: &Path) -> Project {
+        let _ = std::fs::remove_dir_all(dir);
+        let mut project = crate::new_project::create_with(dir, "App", &Default::default()).unwrap();
+        crate::new_project::add_api(&mut project).unwrap();
+        let file = project.file(&project.form("dmStatus").unwrap().file);
+        let mut form: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        let pedido = json!({ "name": "pedido", "place": "body", "kind": "object", "required": true, "fields": [
+            { "name": "numero", "kind": "integer", "required": true },
+            { "name": "cliente", "kind": "object", "required": true, "fields": [{ "name": "nome-completo", "required": true }, { "name": "vip", "kind": "boolean" }] },
+            { "name": "itens", "kind": "list", "fields": [{ "name": "produto", "required": true }, { "name": "qtd", "kind": "integer", "default": "1" }] }] });
+        let route = &mut form["root"]["children"][0]["children"][0];
+        route["methods"] = json!(["post"]);
+        route["params"] = json!([pedido, { "name": "area.left", "place": "body", "kind": "number", "required": true }]);
+        std::fs::write(&file, form.to_string()).unwrap();
+        crate::codegen::generate(&project).unwrap();
+        project
+    }
+
     /// Uma rota do Aylis com os campos de um objeto: o cliente gerado do OpenAPI dela tem um tipo por
     /// objeto, com os de dentro também.
     #[test]
     fn the_fields_of_an_object_become_types_in_the_client() {
         let dir = std::env::temp_dir().join(format!("aylis_api_client_fields_{}", std::process::id()));
-        let api = crate::apihosts::tests::with_fields(&dir, Language::Rust);
+        let api = with_fields(&dir);
         let client = Client::read("status", &document_of(&api).unwrap());
         let code = rust(&client);
         has(&code, &["pub cliente: ConsultarPedidoCliente,", "pub itens: Option<Vec<ConsultarPedidoItens>>,", "pub nome_completo: String,", "pub qtd: Option<i64>,", "pub pedido: ConsultarPedido,"]);
         has(&typescript(&client), &["cliente: StatusConsultarPedidoCliente;", "itens?: StatusConsultarPedidoItens[] | null;"]);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// O cliente das outras linguagens fica junto do código do usuário: gera, some com a API e nunca
-    /// toca num arquivo dele.
-    #[test]
-    fn the_clients_of_the_other_languages() {
-        let dir = std::env::temp_dir().join(format!("aylis_api_hosts_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let source = dir.join("api.json");
-        std::fs::write(&source, foreign().to_string()).unwrap();
-        for (language, file, parts) in [
-            (Language::Python, "src/clients/loja.py", ["def get_pedidos(self, desde", "class Loja"]),
-            (Language::CSharp, "src/Clients/Loja.cs", ["GetPedidos(", "class Loja"]),
-            (Language::Java, "src/clients/Loja.java", ["getPedidos(", "class Loja"]),
-            (Language::Go, "src/clients/loja/loja.go", ["GetPedidos(", "package loja"]),
-            (Language::Cpp, "src/clients/loja.hpp", ["get_pedidos(", "namespace loja {"]),
-            (Language::Pascal, "src/clients/api_loja.pas", ["GetPedidos", "unit api_loja;"]),
-        ] {
-            let mut app = crate::new_project::create_with(&dir.join(format!("{language:?}")), "App", language, &Default::default()).unwrap();
-            add(&mut app, "loja", &source).unwrap();
-            codegen::generate(&app).unwrap();
-            let code = app.code_dir().join(file);
-            let text = std::fs::read_to_string(&code).unwrap_or_else(|e| panic!("{language:?}: {}: {e}", code.display()));
-            has(&text, &parts);
-            has(&text, &[hosts::MARK]);
-            assert!(!text.contains("*/ de") && !text.contains("\nfora"), "{language:?}: o título não sai do comentário");
-            assert!(crate::check::project(&app, None, false).iter().all(|i| !i.message.contains("API")), "{language:?}");
-
-            let mine = code.with_file_name(format!("meu{}", code.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap()));
-            std::fs::write(&mine, "do usuario").unwrap();
-            remove(&mut app, "loja").unwrap();
-            codegen::generate(&app).unwrap();
-            assert!(!code.exists(), "{language:?}: o cliente sai com a API");
-            assert_eq!(std::fs::read_to_string(&mine).unwrap(), "do usuario", "{language:?}");
-        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

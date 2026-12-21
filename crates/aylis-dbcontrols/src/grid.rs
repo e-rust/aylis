@@ -258,8 +258,7 @@ impl CellInfo {
         self.values.iter().find(|(n, _)| n.eq_ignore_ascii_case(field)).map(|(_, v)| v)
     }
 
-    /// A linha como objeto JSON (`{"id": 1, "nome": "Maria", ...}`), para backends em
-    /// outras linguagens.
+    /// A linha como objeto JSON (`{"id": 1, "nome": "Maria", ...}`).
     pub fn json(&self) -> String {
         let fields: Vec<String> = self
             .values
@@ -1692,7 +1691,7 @@ impl Component for DataGrid {
         METHODS
     }
 
-    /// Para as outras linguagens: `row_at(y)` devolve a linha (`Null` fora das linhas) e
+    /// Pelo nome: `row_at(y)` devolve a linha (`Null` fora das linhas) e
     /// `value_at(row, field)` o valor como texto (o do JSON: número, `true`, data ISO; `Null`
     /// quando nulo ou fora).
     fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[aylis_core::PropValue]) -> Result<aylis_core::PropValue, String> {

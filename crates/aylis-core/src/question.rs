@@ -7,7 +7,7 @@
 //! - um handler em Rust responde na hora, dentro do `fire`: [`Ui::refuse`] recusa (o `Err`
 //!   do handler que devolve `Result`), [`Ui::reply`] grava um campo da resposta
 //!   (`can_close`, `key`, `data`...);
-//! - um handler que não pode responder já (o backend em outra linguagem, um handler do mesmo
+//! - um handler que não pode responder já (uma pergunta ao servidor, um handler do mesmo
 //!   form que espera o que roda terminar) adia com [`Ui::defer_question`] e responde depois
 //!   com [`Ui::answer`]; quem perguntou recebe [`Asked::Deferred`] e diz, com
 //!   [`Ui::on_answer`], o que fazer quando a resposta chegar (fechar o form, gravar o
@@ -88,7 +88,7 @@ pub(crate) struct Questions {
     /// As respostas que chegaram antes do `on_answer` (o handler respondeu dentro do próprio
     /// `fire`, depois de adiar).
     early: HashMap<u64, Answer>,
-    /// Os forms cujo `on_close_query` espera o backend, e os que a resposta já liberou.
+    /// Os forms cujo `on_close_query` espera a resposta adiada, e os que a resposta já liberou.
     pub(crate) closes: Vec<ComponentId>,
     pub(crate) closing_now: Vec<ComponentId>,
     pub(crate) unresponsive: Option<Rc<dyn Fn(&mut Ui, ComponentId)>>,
@@ -179,7 +179,7 @@ impl Ui {
         }
     }
 
-    /// A resposta da pergunta adiada `token` (o backend respondeu). Devolve `false` se não
+    /// A resposta da pergunta adiada `token`. Devolve `false` se não
     /// havia essa pergunta (já respondida, ou o número é de outra tela).
     pub fn answer(&mut self, token: u64, answer: Answer) -> bool {
         let Some((_, _, continuation)) = self.questions.waiting.remove(&token) else {
@@ -210,7 +210,7 @@ impl Ui {
             Some(message) => Answer::Refused(message),
             None => Answer::Accepted(frame.values),
         };
-        // Adiou de novo (um backend dentro do handler adiado): a resposta é a dele.
+        // Adiou de novo (uma pergunta dentro do handler adiado): a resposta é a dele.
         if let Some(inner) = frame.deferred {
             self.on_answer(inner, move |ui, a| {
                 ui.answer(token, a);
@@ -224,7 +224,7 @@ impl Ui {
     /// tecla tirava o app da frente): pergunta ao `on_back` do form do topo. Respondido
     /// `handled` (ou recusado), o app tratou e nada mais acontece; senão, `default` faz o de
     /// sempre (a plataforma: cancelar o modal, fechar o form aberto, o principal para segundo
-    /// plano). Com o backend em outra linguagem, a resposta chega depois e o `default` espera.
+    /// plano). Com a resposta adiada (`Ui::defer_question`), o `default` espera por ela.
     pub fn back_pressed(&mut self, default: impl FnOnce(&mut Ui) + 'static) {
         let Some(form) = self.open_forms().last().copied() else {
             default(self);
@@ -258,7 +258,7 @@ impl Ui {
         }
     }
 
-    /// As perguntas que esperam resposta (para a tela saber que o backend está devendo).
+    /// As perguntas que esperam resposta (para a tela saber que um handler está devendo).
     pub fn questions_waiting(&self) -> usize {
         self.questions.waiting.len()
     }
@@ -287,7 +287,7 @@ pub const QUESTION_EVENTS: &[(&str, &[&str])] = &[
     ("on_apply_updates", &["results"]),
     ("on_intercept", &["cancel"]),
     ("before_action", &[]),
-    // O MCP (`aylis_remote::mcp`): a ferramenta responde `result`; o servidor aceita ou recusa
+    // O MCP (`aylis_automation::mcp`): a ferramenta responde `result`; o servidor aceita ou recusa
     // a chamada do agente.
     ("on_execute", &["result"]),
     ("on_call", &[]),
@@ -298,10 +298,10 @@ pub const QUESTION_EVENTS: &[(&str, &[&str])] = &[
     // transferência (`text`, `image`, `files`, `html`); recusar deixa o colar com o app.
     ("on_paste", &[]),
     // Outra abertura do app (`single_instance`): recusar não traz a janela para a frente (o
-    // "Sair" de uma Jump List, o `--minimizado`), também pelo backend que responde depois.
+    // "Sair" de uma Jump List, o `--minimizado`), também pelo handler que adia a resposta.
     ("on_second_instance", &[]),
     // O sistema vai desligar ou sair da conta: recusar segura o desligamento, com a mensagem na
-    // tela do sistema. Só a resposta na hora vale (o sistema não espera o backend).
+    // tela do sistema. Só a resposta na hora vale (o sistema não espera a adiada).
     ("on_session_ending", &[]),
 ];
 
@@ -310,6 +310,6 @@ pub fn question_fields(event: &str) -> Option<&'static [&'static str]> {
     QUESTION_EVENTS.iter().find(|(e, _)| *e == event).map(|(_, f)| *f)
 }
 
-/// Os eventos que se juntam enquanto o anterior (do mesmo componente) não terminou no backend
-/// (o catálogo marca; veja `aylis_remote::coalesces`). Clique e tecla nunca se juntam.
+/// Os eventos que se juntam enquanto o anterior (do mesmo componente) não terminou
+/// (o catálogo marca). Clique e tecla nunca se juntam.
 pub const COALESCED_EVENTS: &[&str] = &["on_timer", "on_resize", "on_scroll", "on_pointer_move", "on_wheel", "on_progress", "on_frame"];

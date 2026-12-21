@@ -48,11 +48,10 @@ fn the_language_server_finds_the_code_to_rename() {
     use aylis_tools::lsp::{self, Client, Incoming};
     let dir = std::fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/Abas/rust")).unwrap();
     let dir = std::path::PathBuf::from(dir.display().to_string().trim_start_matches(r"\?\"));
-    let Some(server) = lsp::server(aylis_project::Language::Rust, &dir) else {
+    let Some(server) = lsp::server(&dir) else {
         println!("sem rust-analyzer");
         return;
     };
-    lsp::prepare(aylis_project::Language::Rust, &dir);
     let mut client = Client::start(&server, &dir, None).unwrap();
     let file = dir.join("src").join("forms").join("principal.rs");
     let text = std::fs::read_to_string(&file).unwrap();

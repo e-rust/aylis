@@ -24,7 +24,7 @@ pub struct ComponentId {
 }
 
 impl ComponentId {
-    /// Número estável para identificar o componente fora do Rust (C ABI, protocolo).
+    /// Número estável para identificar o componente nos comandos em JSON (o Inspetor, os roteiros, o MCP).
     pub fn to_u64(self) -> u64 {
         (self.generation as u64) << 32 | self.index as u64
     }
@@ -543,7 +543,7 @@ pub trait Component: Any {
     }
 
     /// Os argumentos do `on_change` quando a propriedade de valor `name` muda pelo código
-    /// ([`Ui::set_prop`](crate::Ui::set_prop): o acesso tipado, o protocolo);
+    /// ([`Ui::set_prop`](crate::Ui::set_prop): o acesso tipado, o Inspetor);
     /// `value` é o valor novo. O padrão é `EventArgs::Value(value)`: o controle que dispara
     /// outro argumento quando o usuário muda (o texto do item, numa ComboBox) devolve o mesmo
     /// aqui, e `None` não dispara. Quais propriedades contam: [`is_value_property`].
@@ -623,9 +623,8 @@ pub trait Component: Any {
         self.inner().and_then(|i| i.attach())
     }
 
-    /// Dados extras de um evento que está sendo entregue (chave e texto), para quem recebe
-    /// os eventos fora do Rust: o protocolo os manda no `info` do evento (o `on_message` do
-    /// WebView manda a URL de quem mandou).
+    /// Dados extras de um evento que está sendo entregue (chave e texto; o `on_message` do
+    /// WebView dá a URL de quem mandou).
     fn event_info(&self, event: &str) -> Vec<(&'static str, String)> {
         self.inner().map(|i| i.event_info(event)).unwrap_or_default()
     }
@@ -640,14 +639,14 @@ pub trait Component: Any {
     }
 
     /// Os métodos que [`invoke`](Component::invoke) atende, com os tipos (o catálogo do
-    /// acesso tipado nas linguagens: `frmPaint.pcDesenho.Undo`).
+    /// acesso tipado: `frmPaint.pcDesenho.Undo`).
     fn methods(&self) -> &'static [MethodInfo] {
         &[]
     }
 
     /// Um método pelo nome ([`Ui::invoke`](crate::Ui::invoke), o comando `invoke` do
-    /// protocolo): o que não é propriedade, como `undo`, `clear` ou `save`. Funciona igual
-    /// em Rust e nas outras linguagens (pelo protocolo). Devolve o resultado ou o erro.
+    /// Inspetor, dos roteiros e do MCP): o que não é propriedade, como `undo`, `clear` ou
+    /// `save`. Devolve o resultado ou o erro.
     fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[PropValue]) -> std::result::Result<PropValue, String> {
         let class = self.class_name();
         match self.inner_mut() {
@@ -760,6 +759,13 @@ pub trait LayoutHooks {
     /// `Panel` (o `gap` do CSS; L05 do Tabernáculo). Padrão: 0.
     fn dock_gap(&self) -> f32 {
         0.0
+    }
+
+    /// O espaço que o próprio controle reserva por dentro, somado ao padding na hora de
+    /// encaixar os filhos (o ícone da `TitleBar` antes deles), sem mexer no padding gravado
+    /// no form. `size` é o tamanho de dentro. Padrão: nada.
+    fn content_inset(&self, _size: SizeF) -> Bounds {
+        Bounds::ZERO
     }
 
     /// A altura que o conteúdo pede na largura `width` (o texto de um Label quebrado nela),
@@ -1084,7 +1090,7 @@ pub struct MethodInfo {
     /// vazio: sem nome (o gerado numera, `a1`, `a2`).
     pub params: &'static [&'static str],
     /// O tipo Rust de cada argumento e do resultado que são enum (`ScreenOrientation`): o acesso
-    /// tipado usa o mesmo nome em todas as linguagens. Vazio nos outros.
+    /// tipado usa o mesmo tipo. Vazio nos outros.
     pub arg_types: &'static [&'static str],
     pub returns_type: &'static str,
 }
@@ -1245,7 +1251,7 @@ pub(crate) struct Follow {
     pub(crate) target: ComponentId,
     /// Onde o alvo estava no primeiro layout: a distância até ele é a da posição pedida
     /// (`left`/`top`) até esse ponto, e mudar a posição pedida depois de aberto (o `on_open`
-    /// do `Popover`, mesmo vindo de outro processo) muda a distância.
+    /// do `Popover`) muda a distância.
     pub(crate) origin: Option<PointF>,
     /// Escondido pelo próprio seguimento (o alvo saiu da parte visível): só esse volta a
     /// aparecer sozinho; o que o dono fechou continua fechado.

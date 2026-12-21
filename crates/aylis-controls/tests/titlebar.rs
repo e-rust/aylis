@@ -192,3 +192,33 @@ fn the_icon_is_drawn_left_of_the_caption() {
     assert_eq!(named.images, 0);
     assert!(named.paths > 0, "o ícone pelo nome");
 }
+
+/// Pedido de um app: com o título feito de filhos, o ícone fica na borda esquerda, antes deles
+/// (antes, saía depois do último filho).
+#[test]
+fn the_icon_comes_before_the_children() {
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    let form = ui.add_root(Form::new("Meu app", 600.0, 400.0));
+    let bar = ui.add(TitleBar::default(), form);
+    let mut name = Label::default();
+    name.text = "Meu App".into();
+    let name = ui.add(name, bar);
+    ui.set_prop(name, "align", PropValue::Enum("left".into())).unwrap();
+    ui.set_prop(name, "width", 80.0).unwrap();
+    ui.update_layout();
+    let without = ui.bounds(name).unwrap().x;
+    let padding = ui.get_prop(bar, "padding").unwrap();
+
+    ui.set_prop(bar, "icon", "home").unwrap();
+    ui.update_layout();
+    let with = ui.bounds(name).unwrap().x;
+    // O ícone de 20 px (barra de 36) com 12 antes e 8 depois.
+    assert_eq!(with, without + 40.0, "o filho anda o lugar do ícone");
+    // O padding gravado não muda: quem guarda o lugar é o próprio controle.
+    assert_eq!(ui.get_prop(bar, "padding").unwrap(), padding);
+
+    ui.set_prop(bar, "icon", "").unwrap();
+    ui.update_layout();
+    assert_eq!(ui.bounds(name).unwrap().x, without);
+}

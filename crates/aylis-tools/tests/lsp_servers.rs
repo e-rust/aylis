@@ -1,11 +1,10 @@
-//! Os servidores de linguagem de verdade, um por linguagem, na Calculadora: abrem, recebem o
-//! fonte do form e respondem aos símbolos, à dica e às sugestões. Demora (o Java e o Rust
-//! indexam o projeto): `cargo test -p aylis-tools --test lsp_servers -- --ignored --nocapture`.
+//! O rust-analyzer de verdade, na Calculadora: abre, recebe o fonte do form e responde aos
+//! símbolos, à dica e às sugestões. Demora (indexa o projeto): `cargo test -p aylis-tools --test
+//! lsp_servers -- --ignored --nocapture`.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use aylis_project::Language;
 use aylis_tools::lsp::{self, Client, Incoming};
 use serde_json::{Value, json};
 
@@ -43,99 +42,74 @@ fn ask(client: &mut Client, method: &str, params: &Value, secs: u64, diags: &mut
 }
 
 /// O fonte do form e uma palavra que existe nele (para a dica).
-fn source(language: Language, dir: &Path) -> (PathBuf, &'static str) {
-    let src = dir.join("src");
-    match language {
-        Language::Rust => (src.join("forms").join("calculadora.rs"), "apertar"),
-        Language::Python => (src.join("forms").join("calculadora.py"), "apertar"),
-        Language::TypeScript => (src.join("forms").join("calculadora.ts"), "apertar"),
-        Language::CSharp => (src.join("forms").join("FrmCalculadora.cs"), "Apertar"),
-        Language::Java => (src.join("forms").join("FrmCalculadora.java"), "apertar"),
-        Language::Go => (src.join("forms").join("calculadora.go"), "apertar"),
-        Language::Cpp => (src.join("forms").join("calculadora.cpp"), "apertar"),
-        Language::Pascal => (src.join("forms").join("calculadora.pas"), "Apertar"),
-    }
+fn source(dir: &Path) -> (PathBuf, &'static str) {
+    (dir.join("src").join("forms").join("calculadora.rs"), "apertar")
+}
+
+/// A pasta do código Rust da Calculadora (sem o `\\?\` do `canonicalize`).
+fn calculator_dir() -> PathBuf {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/Calculadora").join(aylis_project::CODE_FOLDER);
+    let dir = std::fs::canonicalize(root).unwrap();
+    PathBuf::from(dir.display().to_string().trim_start_matches(r"\\?\"))
 }
 
 #[test]
 #[ignore]
-fn every_language_server_answers() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/Calculadora");
-    let only = std::env::var("AYLIS_LSP_ONLY").ok();
-    let mut failed = Vec::new();
-    for language in Language::ALL {
-        if only.as_deref().is_some_and(|o| !language.folder().eq_ignore_ascii_case(o)) {
-            continue;
+fn the_rust_server_answers() {
+    let dir = calculator_dir();
+    let Some(server) = lsp::server(&dir) else {
+        println!("sem rust-analyzer instalado");
+        return;
+    };
+    let started = Instant::now();
+    let mut client = Client::start(&server, &dir, None).expect("o rust-analyzer abre");
+    let (file, word) = source(&dir);
+    let text = std::fs::read_to_string(&file).unwrap();
+    client.open(&file, &text).unwrap();
+    let mut diags = 0;
+    // Os símbolos do documento.
+    let symbols = match ask(&mut client, "textDocument/documentSymbol", &json!({ "textDocument": { "uri": lsp::uri(&file) } }), 120, &mut diags, |v| lsp::symbols(v).is_empty()) {
+        Some(Ok(v)) => lsp::symbols(&v),
+        Some(Err(e)) => {
+            println!("   símbolos: erro {e}");
+            Vec::new()
         }
-        let dir = std::fs::canonicalize(root.join(language.folder())).unwrap();
-        let dir = PathBuf::from(dir.display().to_string().trim_start_matches(r"\\?\"));
-        let Some(server) = lsp::server(language, &dir) else {
-            println!("{}: sem servidor instalado", language.name());
-            failed.push(language.name());
-            continue;
-        };
-        lsp::prepare(language, &dir);
-        let started = Instant::now();
-        let mut client = match Client::start(&server, &dir, None) {
-            Ok(c) => c,
-            Err(e) => {
-                println!("{}: {e}", language.name());
-                failed.push(language.name());
-                continue;
-            }
-        };
-        let (file, word) = source(language, &dir);
-        let text = std::fs::read_to_string(&file).unwrap();
-        client.open(&file, &text).unwrap();
-        let mut diags = 0;
-        // Os símbolos do documento.
-        let symbols = match ask(&mut client, "textDocument/documentSymbol", &json!({ "textDocument": { "uri": lsp::uri(&file) } }), 120, &mut diags, |v| lsp::symbols(v).is_empty()) {
-            Some(Ok(v)) => lsp::symbols(&v),
-            Some(Err(e)) => {
-                println!("   símbolos: erro {e}");
-                Vec::new()
-            }
-            None => Vec::new(),
-        };
-        // A dica e a definição na primeira chamada da palavra (não a declaração).
-        let index = {
-            let lower = text.to_lowercase();
-            let w = word.to_lowercase();
-            let first = lower.find(&format!("{w}(")).unwrap_or(0);
-            let second = lower[first + 1..].find(&format!("{w}(")).map_or(first, |i| first + 1 + i);
-            text[..second].chars().count() + 1
-        };
-        let at = lsp::at(&file, lsp::position_in(&text, index));
-        let hover = match ask(&mut client, "textDocument/hover", &at, 90, &mut diags, |v| lsp::hover_text(v).is_empty()) {
-            Some(Ok(v)) => lsp::hover_text(&v),
-            Some(Err(e)) => format!("erro {e}"),
-            None => "sem resposta".into(),
-        };
-        let definition = match ask(&mut client, "textDocument/definition", &at, 30, &mut diags, |v| lsp::locations(v).is_empty()) {
-            Some(Ok(v)) => lsp::locations(&v).first().map(|l| format!("{}:{}", l.file.file_name().unwrap().to_string_lossy(), l.start.0 + 1)).unwrap_or_else(|| "nenhuma".into()),
-            Some(Err(e)) => format!("erro {e}"),
-            None => "sem resposta".into(),
-        };
-        // As sugestões depois de "frmCalculadora." (ou só no começo da palavra).
-        let completions = match ask(&mut client, "textDocument/completion", &at, 30, &mut diags, |v| lsp::completions(v).is_empty()) {
-            Some(Ok(v)) => lsp::completions(&v).len(),
-            _ => 0,
-        };
-        println!(
-            "{} ({}, {:.1} s): {} símbolos ({}), definição {definition}, {completions} sugestões, {diags} avisos; dica: {}",
-            language.name(),
-            server.name,
-            started.elapsed().as_secs_f32(),
-            symbols.len(),
-            symbols.iter().take(3).map(|s| s.name.as_str()).collect::<Vec<_>>().join(", "),
-            hover.lines().next().unwrap_or("").chars().take(70).collect::<String>()
-        );
-        if symbols.is_empty() && hover.is_empty() {
-            failed.push(language.name());
-        }
-        client.stop();
-    }
-    assert!(failed.is_empty(), "falharam: {failed:?}");
+        None => Vec::new(),
+    };
+    // A dica e a definição na primeira chamada da palavra (não a declaração).
+    let index = {
+        let lower = text.to_lowercase();
+        let w = word.to_lowercase();
+        let first = lower.find(&format!("{w}(")).unwrap_or(0);
+        let second = lower[first + 1..].find(&format!("{w}(")).map_or(first, |i| first + 1 + i);
+        text[..second].chars().count() + 1
+    };
+    let at = lsp::at(&file, lsp::position_in(&text, index));
+    let hover = match ask(&mut client, "textDocument/hover", &at, 90, &mut diags, |v| lsp::hover_text(v).is_empty()) {
+        Some(Ok(v)) => lsp::hover_text(&v),
+        Some(Err(e)) => format!("erro {e}"),
+        None => "sem resposta".into(),
+    };
+    let definition = match ask(&mut client, "textDocument/definition", &at, 30, &mut diags, |v| lsp::locations(v).is_empty()) {
+        Some(Ok(v)) => lsp::locations(&v).first().map(|l| format!("{}:{}", l.file.file_name().unwrap().to_string_lossy(), l.start.0 + 1)).unwrap_or_else(|| "nenhuma".into()),
+        Some(Err(e)) => format!("erro {e}"),
+        None => "sem resposta".into(),
+    };
+    // As sugestões depois de "frmCalculadora." (ou só no começo da palavra).
+    let completions = match ask(&mut client, "textDocument/completion", &at, 30, &mut diags, |v| lsp::completions(v).is_empty()) {
+        Some(Ok(v)) => lsp::completions(&v).len(),
+        _ => 0,
+    };
+    println!(
+        "{} ({:.1} s): {} símbolos ({}), definição {definition}, {completions} sugestões, {diags} avisos; dica: {}",
+        server.name,
+        started.elapsed().as_secs_f32(),
+        symbols.len(),
+        symbols.iter().take(3).map(|s| s.name.as_str()).collect::<Vec<_>>().join(", "),
+        hover.lines().next().unwrap_or("").chars().take(70).collect::<String>()
+    );
+    client.stop();
+    assert!(!symbols.is_empty() || !hover.is_empty(), "o servidor não respondeu aos símbolos nem à dica");
 }
 
 /// O progresso do servidor de verdade (07/11): o rust-analyzer avisa pelo `$/progress` que está
@@ -144,18 +118,15 @@ fn every_language_server_answers() {
 #[test]
 #[ignore]
 fn the_rust_server_reports_its_progress_until_ready() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/Calculadora/rust");
-    let dir = std::fs::canonicalize(root).unwrap();
-    let dir = PathBuf::from(dir.display().to_string().trim_start_matches(r"\?\"));
-    let Some(server) = lsp::server(Language::Rust, &dir) else {
+    let dir = calculator_dir();
+    let Some(server) = lsp::server(&dir) else {
         println!("sem rust-analyzer instalado");
         return;
     };
-    lsp::prepare(Language::Rust, &dir);
     let started = Instant::now();
     let mut client = Client::start(&server, &dir, None).expect("o rust-analyzer abre");
     println!("{:.1} s: initialize respondido", started.elapsed().as_secs_f32());
-    let (file, _) = source(Language::Rust, &dir);
+    let (file, _) = source(&dir);
     client.open(&file, &std::fs::read_to_string(&file).unwrap()).unwrap();
     let mut seen = Vec::new();
     let mut busy_seen = false;

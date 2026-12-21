@@ -13,7 +13,7 @@
 //! rótulo (eixo de tempo, `2026-11-23 14:30`) ou o número (dispersão, `12.5`). Um gráfico com
 //! outro tipo de eixo X do que o do gráfico que mudou o estado o ignora (com um aviso em
 //! debug). O app muda pelo código com [`ChartSync::set_cursor`] e [`ChartSync::set_range`]
-//! (nas outras linguagens, as propriedades `cursor` e `range`; sem métodos com o mesmo nome,
+//! (pelo nome, as propriedades `cursor` e `range`; sem métodos com o mesmo nome,
 //! que no acesso tipado bateriam com os setters delas)
 //! (sem `on_sync`: o evento é do que o usuário faz) e fica sabendo pelo `on_sync`
 //! ([`SyncEvent`]).
@@ -215,7 +215,7 @@ impl Component for ChartSync {
             range: String as Record(&SYNC_RANGE) => range_text / set_range_text
     }
 
-    /// O `cursor` e o `range` mudados por nome (o protocolo, as outras linguagens): os
+    /// O `cursor` e o `range` mudados por nome (o form, o Inspetor, o MCP): os
     /// gráficos repintam.
     fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
         if matches!(name, "cursor" | "range") {

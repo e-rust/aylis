@@ -35,13 +35,6 @@ fn all(ui: &Ui, id: ComponentId) -> Vec<ComponentId> {
     out
 }
 
-fn text(ui: &Ui, id: ComponentId) -> String {
-    match ui.get_prop(id, "text") {
-        Ok(PropValue::String(s)) => s,
-        _ => String::new(),
-    }
-}
-
 /// Desenha o diálogo num PNG (em `AYLIS_SHOTS`, se definido) para conferir a aparência.
 fn shot(ui: &mut Ui, form: ComponentId, name: &str) {
     let Ok(dir) = std::env::var("AYLIS_SHOTS") else { return };
@@ -60,7 +53,7 @@ fn pick_an_icon_from_the_material_pack_for_the_selected_button() {
         return;
     }
     let base = temp("icons");
-    let project = aylis_project::create(&base, "Loja", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Loja").unwrap();
     let state = shared(Document::new());
     let mut ide = app::build(state.clone());
     let form = ide.form;
@@ -121,7 +114,7 @@ fn add_a_google_font_and_make_it_the_project_font() {
         return;
     }
     let base = temp("fonts");
-    let project = aylis_project::create(&base, "Loja", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Loja").unwrap();
     let state = shared(Document::new());
     let mut ide = app::build(state.clone());
     let form = ide.form;
@@ -167,7 +160,7 @@ fn pick_a_noto_animation_for_the_selected_lottie_and_save_copies_only_it() {
         return;
     }
     let base = temp("lottie");
-    let project = aylis_project::create(&base, "Loja", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Loja").unwrap();
     let state = shared(Document::new());
     let mut ide = app::build(state.clone());
     let form = ide.form;
@@ -214,7 +207,7 @@ fn text_prop(ui: &Ui, id: ComponentId, name: &str) -> String {
 #[test]
 fn importing_fbx_writes_a_glb_into_assets_models() {
     let base = temp("fbx");
-    let project = aylis_project::create(&base, "Loja", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Loja").unwrap();
     let fbx = base.join("cubo.fbx");
     std::fs::write(&fbx, include_bytes!("../../aylis-3d/tests/data/cube_bones.fbx")).unwrap();
     let (glb, summary) = aylis_ide::inspector::import_model(&fbx, Some(&project.dir())).unwrap();

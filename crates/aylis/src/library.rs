@@ -1,6 +1,6 @@
 //! Os projetos de biblioteca (`kind: library`): a DLL (`.so`, `.dylib`) que outro programa
 //! carrega e chama pelo nome das funções exportadas. O que atravessa a fronteira segue as
-//! regras da API C do Aylis (`aylis-capi`): números e textos C (UTF-8, terminados em zero), sem
+//! regras de sempre de uma API C: números e textos C (UTF-8, terminados em zero), sem
 //! pânico nem erro de Rust do outro lado.
 //!
 //! ```ignore

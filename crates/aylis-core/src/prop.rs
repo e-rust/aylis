@@ -2,7 +2,7 @@
 //!
 //! Cada componente declara suas propriedades com [`PropInfo`] e as lê/grava por nome
 //! com [`PropValue`]. É isso que permite carregar e salvar layouts, o Object Inspector
-//! da IDE, animações por nome e o controle remoto da tela por outras linguagens.
+//! da IDE, animações por nome, o Inspetor, os roteiros de teste e o MCP.
 
 use crate::align::Anchors;
 use crate::color::Color;
@@ -59,7 +59,7 @@ pub enum PropKind {
     /// `cubic-bezier(x1, y1, x2, y2)` (valor `String`). Na IDE: o editor da curva.
     Easing,
     /// Data do calendário em ISO (`2026-10-24`; valor `String`, vazio = nenhuma): o acesso
-    /// tipado usa a data de cada linguagem ([`crate::Date`] no Rust).
+    /// tipado usa o [`crate::Date`].
     Date,
     /// Hora `HH:MM` ou `HH:MM:SS` (valor `String`, vazio = nenhuma).
     Time,
@@ -135,7 +135,7 @@ pub struct PropInfo {
     /// no Object Inspector.
     pub runtime: bool,
     /// O tipo Rust do valor (`WindowState`, `Align`), quando é um enum: o acesso tipado gerado
-    /// usa o nome no Rust e nas outras linguagens. Vazio nos outros.
+    /// usa o mesmo tipo. Vazio nos outros.
     pub rust_type: &'static str,
     /// O que o evento leva (só nos eventos; veja [`crate::EventValue`]).
     pub event_arg: crate::EventArg,

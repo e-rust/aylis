@@ -2,7 +2,7 @@
 //! (servicodados.ibge.gov.br) e as bandeiras (Wikimedia Commons, achadas pelo Wikidata) uma
 //! vez só, guardadas no cache (`ibge-cache`, ao lado da pasta `assets`: o que já está lá não
 //! é baixado de novo), e
-//! monta os arquivos que o aplicativo lê, iguais para as 8 linguagens:
+//! monta os arquivos que o aplicativo lê:
 //!
 //! ```text
 //! estados.json      id, sigla, nome, regiao, populacao, area, densidade, pib, pib_per_capita...

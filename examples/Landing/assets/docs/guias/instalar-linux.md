@@ -32,7 +32,7 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 ## 3. Compilar a IDE e as ferramentas
 
 ```bash
-cargo build -p aylis-ide -p aylis-tools -p aylis-host -p aylis-migrate
+cargo build -p aylis-ide -p aylis-tools -p aylis-migrate
 ```
 
 Os executáveis saem em `target/debug`. Depois da primeira abertura da IDE, o cargo passa a
@@ -52,7 +52,7 @@ do Debian 13, a 2.39 do Ubuntu 24.04), e sem a opção o empacotamento se recusa
 Aylis é a 2.35, para o executável publicado abrir nas distribuições mais antigas. O pacote gerado
 abre nesta máquina e nas distribuições com a mesma glibc ou mais nova.
 
-A pasta `dist/aylis-ide` leva a IDE, o `aylis-host`, o `aylis-tool`, o `aylis-migrate` e o código
+A pasta `dist/aylis-ide` leva a IDE, o `aylis-tool`, o `aylis-migrate` e o código
 do Aylis (`aylis/`, que os projetos usam para compilar), além do `.desktop`, dos tipos de arquivo
 e dos ícones.
 
@@ -72,7 +72,7 @@ aylis-ide ~/Projetos/OlaNome/OlaNome.aylisproj
 ```
 
 Para o pacote do sistema (Debian e Ubuntu), compile com `--release`
-(`cargo build --release -p aylis-ide -p aylis-tools -p aylis-host -p aylis-migrate`) e, no lugar
+(`cargo build --release -p aylis-ide -p aylis-tools -p aylis-migrate`) e, no lugar
 do `instalar.sh`:
 
 ```bash

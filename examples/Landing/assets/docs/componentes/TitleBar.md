@@ -13,7 +13,7 @@ Barra de título própria da janela, desenhada pelo Aylis: o título, os botões
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
 | `caption` | Título | texto | Vazio: o `caption` do form. |
-| `icon` | Ícone | texto | O ícone à esquerda do título: um ícone pelo nome (`material:home`), uma imagem do app pelo caminho (`images/logo.png`) ou `app`, o ícone do projeto (o da janela). Vazio: sem ícone (o padrão). |
+| `icon` | Ícone | texto | O ícone na borda esquerda, antes dos filhos e do título: um ícone pelo nome (`material:home`), uma imagem do app pelo caminho (`images/logo.png`) ou `app`, o ícone do projeto (o da janela). Vazio: sem ícone (o padrão). |
 | `show_minimize` | Mostra o minimizar | lógico | Mostra o botão minimizar. |
 | `show_maximize` | Mostra o maximizar | lógico | Mostra o botão maximizar/restaurar. |
 | `show_close` | Mostra o fechar | lógico | Mostra o botão fechar. |

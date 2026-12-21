@@ -115,7 +115,7 @@ fn place_a_button_and_edit_it_in_the_inspector() {
 #[test]
 fn closing_the_last_tab_leaves_no_form_open() {
     let base = temp("sem_form");
-    let project = aylis_project::create(&base, "Loja", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Loja").unwrap();
     let state = shared(Document::new());
     let mut ide = app::build(state.clone());
     ide.ui.show(ide.form).unwrap();
@@ -142,7 +142,7 @@ fn closing_the_last_tab_leaves_no_form_open() {
 #[test]
 fn ctrl_shift_t_reopens_the_closed_tab() {
     let base = temp("reabrir");
-    let project = aylis_project::create(&base, "Loja", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Loja").unwrap();
     // Confiável, como o projeto criado pela IDE: sem isso, o "Confiar neste projeto?" fica
     // aberto e recebe o atalho.
     aylis_tools::trust::trust(&project.dir()).unwrap();
@@ -182,7 +182,7 @@ fn ctrl_shift_t_reopens_the_closed_tab() {
 #[test]
 fn a_project_with_two_forms_tabs_and_save_all() {
     let base = temp("projeto");
-    let project = aylis_project::create(&base, "Loja", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Loja").unwrap();
     let state = shared(Document::new());
     let mut ide = app::build(state.clone());
     let form = ide.form;
@@ -847,7 +847,7 @@ fn project_only_menus_are_disabled_without_a_project() {
     }
 
     let base = temp("menus_projeto");
-    let project = aylis_project::create(&base, "Loja", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Loja").unwrap();
     actions::open_project(&mut ide.ui, &state, &ide.ids, &project.path);
     app::refresh(&mut ide.ui, &state, &ide.ids);
     for text in only {
@@ -1081,10 +1081,10 @@ fn a_new_project_takes_the_ide_language_as_the_app_language() {
 }
 
 #[test]
-fn the_run_target_combo_lists_only_what_the_language_supports() {
+fn the_run_target_combo_lists_only_what_the_system_supports() {
     let base = temp("alvos");
     let _ = std::fs::remove_dir_all(base.join("Loja"));
-    let project = aylis_project::create(&base, "Loja", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Loja").unwrap();
     let state = shared(Document::new());
     let mut ide = app::build(state.clone());
     ide.ui.show(ide.form).unwrap();
@@ -1097,14 +1097,6 @@ fn the_run_target_combo_lists_only_what_the_language_supports() {
     let rust = items(&ide.ui);
     assert!(rust.contains("Linux (WSL)") && rust.contains("Android") && rust.contains("Navegador"), "{rust}");
     assert!(!rust.contains("iOS"), "iOS só num Mac: {rust}");
-    // Escolhe Android e troca a linguagem para Python: sobram o desktop (e o WSL num
-    // Windows), e o alvo volta.
-    state.borrow_mut().run_target = aylis_tools::Target::Android;
-    state.borrow_mut().project.as_mut().unwrap().language = aylis_project::Language::Python;
-    app::refresh(&mut ide.ui, &state, &ide.ids);
-    let python = items(&ide.ui);
-    assert!(python.starts_with(aylis_tools::Target::Desktop.name()) && !python.contains("Android") && !python.contains("Navegador"), "{python}");
-    assert_eq!(state.borrow().run_target, aylis_tools::Target::Desktop);
 }
 
 #[test]
@@ -1116,8 +1108,8 @@ fn the_new_texts_and_the_messages_with_values_are_translated() {
         let tr = |s: &str| ide.ui.tr(s);
         assert_ne!(tr("Placa de vídeo"), "Placa de vídeo", "{code}");
         // Uma mensagem já montada com os valores: pelo modelo.
-        assert_ne!(tr("Projeto Loja aberto (Rust)"), "Projeto Loja aberto (Rust)", "{code}");
-        assert!(tr("Projeto Loja aberto (Rust)").contains("Loja"), "{code}: o valor continua");
+        assert_ne!(tr("Projeto Loja aberto"), "Projeto Loja aberto", "{code}");
+        assert!(tr("Projeto Loja aberto").contains("Loja"), "{code}: o valor continua");
     }
     aylis_ide::lang::apply(&mut ide.ui, "en");
     // Os que saíam em português com a IDE em inglês (roteiro 84, conferência de 08/11).
@@ -1178,12 +1170,12 @@ fn the_ide_opens_on_the_home_screen() {
 
 /// O código abre embutido na IDE, no lugar do designer (Design | Código embaixo); a aba vai
 /// para outra janela e, fechando a janela, volta. O painel do projeto mostra os forms em
-/// árvore e os fontes da linguagem, sem os de cada form.
+/// árvore e os fontes do projeto, sem os de cada form.
 #[test]
 fn code_opens_inside_the_ide_and_tabs_move_to_another_window() {
     use aylis_controls::TreeView;
     let base = temp("embutido");
-    let project = aylis_project::create(&base, "Agenda", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Agenda").unwrap();
     aylis_project::codegen::generate(&project).unwrap();
     let state = shared(Document::new());
     let mut ide = app::build(state.clone());
@@ -1262,7 +1254,7 @@ fn code_opens_inside_the_ide_and_tabs_move_to_another_window() {
 #[test]
 fn forms_and_code_share_one_tab_strip() {
     let base = temp("abas_unificadas");
-    let project = aylis_project::create(&base, "Agenda", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Agenda").unwrap();
     aylis_project::codegen::generate(&project).unwrap();
     let state = shared(Document::new());
     let mut ide = app::build(state.clone());
@@ -1353,7 +1345,7 @@ fn property_docs_come_from_the_code_comments() {
 fn set_layout_after_new_form_goes_to_the_new_form() {
     use serde_json::json;
     let base = temp("novo_form_mcp");
-    let project = aylis_project::create(&base, "Agenda", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Agenda").unwrap();
     let state = shared(Document::new());
     let mut ide = app::build(state.clone());
     actions::open_recent(&mut ide.ui, &state, &ide.ids, &project.path);
@@ -1433,7 +1425,7 @@ fn the_layout_check_lists_every_error_and_class_info_lists_the_values() {
 #[test]
 fn a_new_source_is_created_inside_the_code_folder() {
     let base = temp("fonte_novo");
-    let project = aylis_project::create(&base, "Agenda", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Agenda").unwrap();
     let file = actions::new_source(&project, "src/nucleo.rs", "pub fn soma() {}\n").unwrap();
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "pub fn soma() {}\n");
     assert!(file.starts_with(project.code_dir()));
@@ -1449,10 +1441,10 @@ fn a_new_source_is_created_inside_the_code_folder() {
 fn a_project_can_be_created_in_an_existing_folder() {
     let base = temp("projeto_na_pasta");
     std::fs::create_dir_all(base.join("client/core")).unwrap();
-    let project = aylis_project::create_at(&base.join("client"), "RTSPlayer", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create_at(&base.join("client"), "RTSPlayer").unwrap();
     assert_eq!(project.dir(), base.join("client"));
     assert!(base.join("client/core").is_dir(), "o que já estava fica");
-    assert!(aylis_project::create_at(&base.join("client"), "Outro", aylis_project::Language::Rust).is_err(), "já tem um projeto");
+    assert!(aylis_project::create_at(&base.join("client"), "Outro").is_err(), "já tem um projeto");
     let _ = std::fs::remove_dir_all(base);
 }
 
@@ -1482,7 +1474,7 @@ fn a_newer_release_shows_the_update_banner() {
 #[test]
 fn design_from_the_code_of_a_form_without_a_tab_opens_that_form() {
     let base = temp("design_sem_aba");
-    let mut project = aylis_project::create(&base, "Agenda", aylis_project::Language::Rust).unwrap();
+    let mut project = aylis_project::create(&base, "Agenda").unwrap();
     project.add_form("frmClientes", "Clientes").unwrap();
     project.save().unwrap();
     aylis_project::codegen::generate(&project).unwrap();
@@ -1626,7 +1618,7 @@ fn the_new_project_wizard_goes_step_by_step() {
     ide.ui.set_prop(edits[1], "text", base.display().to_string()).unwrap();
     ide.ui.fire(edits[0], "on_change", &aylis_core::EventArgs::None);
     let save = std::env::var_os("AYLIS_WIZARD").map(PathBuf::from);
-    let mut shot = |ui: &mut Ui, step: usize| {
+    let shot = |ui: &mut Ui, step: usize| {
         let Some(dir) = &save else { return };
         let renderer = aylis_skia::SkiaRenderer::new();
         ui.services_mut().text = Some(Box::new(renderer.text_service()));
@@ -1684,7 +1676,7 @@ fn the_new_project_wizard_goes_step_by_step() {
 #[test]
 fn project_options_gather_what_rarely_changes() {
     let base = temp("opcoes_projeto");
-    let project = aylis_project::create(&base, "Loja", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Loja").unwrap();
     let state = shared(Document::new());
     let mut ide = app::build(state.clone());
     ide.ui.show(ide.form).unwrap();
@@ -1753,7 +1745,7 @@ fn project_options_gather_what_rarely_changes() {
 #[test]
 fn project_memory_saves_the_image_cache_limits() {
     let base = temp("memoria_projeto");
-    let project = aylis_project::create(&base, "Loja", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Loja").unwrap();
     let state = shared(Document::new());
     let mut ide = app::build(state.clone());
     ide.ui.show(ide.form).unwrap();
@@ -1802,7 +1794,7 @@ fn project_memory_saves_the_image_cache_limits() {
 #[test]
 fn the_project_theme_file_shows_in_the_designer() {
     let base = temp("tema_projeto");
-    let mut project = aylis_project::create(&base, "Loja", aylis_project::Language::Rust).unwrap();
+    let mut project = aylis_project::create(&base, "Loja").unwrap();
     std::fs::create_dir_all(project.dir().join("themes")).unwrap();
     std::fs::write(project.dir().join("themes/loja-dark.json"), r##"{ "name": "Loja Dark", "base": "Aylis Dark", "family": "Loja", "dark": true, "colors": { "primary": "#10B981" } }"##).unwrap();
     std::fs::write(project.dir().join("themes/loja-light.json"), r##"{ "name": "Loja Light", "base": "Aylis Light", "family": "Loja", "dark": false, "colors": { "primary": "#059669" } }"##).unwrap();
@@ -1829,7 +1821,7 @@ fn the_project_theme_file_shows_in_the_designer() {
 fn a_dark_project_opens_its_forms_dark_in_the_designer() {
     for theme in ["dark", "Material 3 Dark"] {
         let base = temp(&format!("tema_escuro_{}", theme.replace(' ', "_")));
-        let mut project = aylis_project::create(&base, "Loja", aylis_project::Language::Rust).unwrap();
+        let mut project = aylis_project::create(&base, "Loja").unwrap();
         project.theme = theme.into();
         project.save().unwrap();
         let state = shared(Document::new());
@@ -1844,7 +1836,7 @@ fn a_dark_project_opens_its_forms_dark_in_the_designer() {
     }
     // Sem tema no projeto: claro.
     let base = temp("tema_padrao");
-    let project = aylis_project::create(&base, "Loja", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Loja").unwrap();
     let state = shared(Document::new());
     let mut ide = app::build(state.clone());
     actions::set_dark(&state, true);
@@ -1859,7 +1851,7 @@ fn a_dark_project_opens_its_forms_dark_in_the_designer() {
 #[test]
 fn a_landscape_form_opens_the_device_lying_down() {
     let base = temp("form_deitado");
-    let mut project = aylis_project::create(&base, "Loja", aylis_project::Language::Rust).unwrap();
+    let mut project = aylis_project::create(&base, "Loja").unwrap();
     project.device = "iPhone 15".into();
     project.save().unwrap();
     let main = project.file(&project.form(&project.main_form).unwrap().file);
@@ -2044,7 +2036,7 @@ fn the_project_options_pages_scroll_only_when_needed_and_to_the_end() {
     // Uma cópia da Landing (o modelo "Landing page"), não o exemplo: fechar as Opções aplica a
     // seção, e o teste regravava o `Landing.aylisproj` do repositório.
     let base = temp("opcoes_paginas");
-    let mut project = aylis_project::create(&base, "Pagina", aylis_project::Language::Rust).unwrap();
+    let mut project = aylis_project::create(&base, "Pagina").unwrap();
     aylis_project::apply_example(&mut project, "Landing").unwrap();
     actions::open_project(&mut ide.ui, &state, &ide.ids, &project.path);
     let titles = aylis_ide::projectsettings::section_titles();
@@ -2132,7 +2124,7 @@ fn the_about_dialog_shows_the_logo_and_the_version() {
 #[test]
 fn a_markdown_file_shows_formatted_in_design_and_as_text_in_code() {
     let base = temp("markdown_design");
-    let mut project = aylis_project::create(&base, "Notas", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Notas").unwrap();
     project.save().unwrap();
     aylis_project::codegen::generate(&project).unwrap();
     let readme = base.join("README.md");
@@ -2174,7 +2166,7 @@ fn a_markdown_file_shows_formatted_in_design_and_as_text_in_code() {
 #[test]
 fn a_toml_file_shows_its_tables_in_design_and_as_text_in_code() {
     let base = temp("toml_design");
-    let mut project = aylis_project::create(&base, "Notas", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Notas").unwrap();
     project.save().unwrap();
     aylis_project::codegen::generate(&project).unwrap();
     let file = base.join("config.toml");
@@ -2216,7 +2208,7 @@ fn a_source_in_the_project_tree_opens_only_with_enter_or_double_click() {
     use aylis_controls::TreeView;
     use aylis_core::EventArgs;
     let base = temp("fonte_enter");
-    let project = aylis_project::create(&base, "Agenda", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Agenda").unwrap();
     aylis_project::codegen::generate(&project).unwrap();
     let state = shared(Document::new());
     let mut ide = app::build(state.clone());

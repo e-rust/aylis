@@ -66,8 +66,7 @@ pub struct Sources {
     /// Opções (`package_official = off`), para a empresa que só aceita as origens dela.
     pub official: bool,
     /// Com a origem oficial, o espelho do próprio Aylis para os arquivos que não têm fabricante
-    /// (os que o Aylis monta: o Skia de 32 bits para Android, o Free Pascal extraído do
-    /// instalador). Pedido do autor em 20/11: sem ele, esses arquivos não vinham de lugar nenhum.
+    /// (os que o Aylis monta: o Skia de 32 bits para Android). Pedido do autor em 20/11: sem ele, esses arquivos não vinham de lugar nenhum.
     pub aylis_mirror: Option<String>,
     /// O download direto do Drive (os testes trocam por um servidor local).
     pub(crate) drive: String,
@@ -416,7 +415,7 @@ pub(crate) fn manual_steps(file: &FileSpec, cache: &Path) -> String {
         format!("sha256sum {}", file.name)
     };
     format!(
-        "\n  Para instalar à mão:\n  1. Baixe {url} ({} MB) num navegador; se esta rede bloqueia, baixe noutra e traga o arquivo (um pendrive, uma pasta de rede).\n  2. Confira que é o arquivo certo: `{check}` tem de mostrar {}.\n  3. Ponha o arquivo, com o nome {}, na pasta {} (ou numa pasta de pacotes das Opções da IDE → Pacotes).\n  4. Tente de novo: na IDE, Ferramentas → Pacotes de ferramentas (ou Configurar linguagens); no terminal, aylis-tool packages install com o nome do pacote.",
+        "\n  Para instalar à mão:\n  1. Baixe {url} ({} MB) num navegador; se esta rede bloqueia, baixe noutra e traga o arquivo (um pendrive, uma pasta de rede).\n  2. Confira que é o arquivo certo: `{check}` tem de mostrar {}.\n  3. Ponha o arquivo, com o nome {}, na pasta {} (ou numa pasta de pacotes das Opções da IDE → Pacotes).\n  4. Tente de novo: na IDE, Ferramentas → Pacotes de ferramentas (ou Verificar ambiente); no terminal, aylis-tool packages install com o nome do pacote.",
         file.megabytes(),
         file.sha256,
         file.name,

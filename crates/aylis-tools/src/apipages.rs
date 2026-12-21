@@ -211,7 +211,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let options = aylis_project::new_project::NewProjectOptions { kind: aylis_project::ProjectKind::Console, template: aylis_project::new_project::API_TEMPLATE.into(), ..Default::default() };
-        let project = aylis_project::new_project::create_with(&dir, "Loja", aylis_project::Language::Rust, &options).unwrap();
+        let project = aylis_project::new_project::create_with(&dir, "Loja", &options).unwrap();
         let server = crate::apiroutes::server(&project).unwrap();
         for page in ApiPage::ALL {
             let custom = customize(&project, page).unwrap();

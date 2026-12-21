@@ -243,7 +243,7 @@ const NAMED: &[(KeyCode, &str)] = {
 };
 
 impl KeyCode {
-    /// Todas as teclas, `Unidentified` primeiro (o enum das outras linguagens, na mesma ordem).
+    /// Todas as teclas, `Unidentified` primeiro (o enum do acesso tipado, na mesma ordem).
     pub fn all() -> Vec<KeyCode> {
         let mut all = vec![KeyCode::Unidentified];
         all.extend(('A'..='Z').map(KeyCode::Letter));

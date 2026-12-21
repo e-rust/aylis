@@ -131,7 +131,7 @@ fn receive_drag_brings_a_tab_from_another_strip() {
     ui.get_mut::<TabStrip>(b).unwrap().drop_group = "outro".into();
     let data = format!("aylis-tab::{}:0", a.to_u64());
     assert!(!TabStrip::receive_drag(&mut ui, b, &data, Some(0)));
-    // Pelo nome, nas outras linguagens.
+    // Pelo nome (o `invoke`).
     ui.get_mut::<TabStrip>(b).unwrap().drop_group = String::new();
     assert_eq!(ui.invoke(b, "receive_drag", &[PropValue::from(data.as_str()), PropValue::Int(0)]).unwrap(), PropValue::Bool(true));
     assert_eq!(ui.get::<TabStrip>(b).unwrap().tabs()[0].title, "Pedidos");

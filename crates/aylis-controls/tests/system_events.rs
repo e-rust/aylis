@@ -201,7 +201,7 @@ fn dragging_files_out_starts_when_asked_and_reports_the_end() {
     assert!(ui.files_drag_pending(form));
     ui.pointer_up(form, PointerEvent::default());
     assert!(!ui.files_drag_pending(form));
-    // Pelo `invoke` (as outras linguagens), e o mouse saiu: o arrasto do sistema.
+    // Pelo `invoke` (pelo nome), e o mouse saiu: o arrasto do sistema.
     ui.invoke(card, "begin_drag_files", &[PropValue::String(r#"["C:\\a.txt","C:\\b;c.txt"]"#.into())]).unwrap();
     let (source, paths) = ui.take_files_drag(form).expect("pedido");
     assert_eq!(source, card);

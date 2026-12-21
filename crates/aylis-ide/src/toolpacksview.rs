@@ -9,7 +9,6 @@ use std::path::PathBuf;
 
 use aylis_controls::{Button, CheckBox, DlgKind, Form, Label, Layout};
 use aylis_core::{Align, ComponentId, ModalResult, Ui};
-use aylis_project::Language;
 use aylis_tools::Target;
 use aylis_tools::env;
 use aylis_tools::toolpacks::{Installer, Manifest};
@@ -229,24 +228,24 @@ pub fn ensure_source(ui: &mut Ui, state: &Shared, ids: &Ids, names: &[String]) -
 }
 
 /// As plataformas a reconferir: as do projeto e as que os pacotes mudam.
-fn targets_after(state: &Shared, names: &[String]) -> (Language, Vec<Target>) {
+fn targets_after(state: &Shared, names: &[String]) -> Vec<Target> {
     let st = state.borrow();
     let mut targets = crate::tooldialogs::project_targets(&st);
+    let available = Target::available();
     for t in names.iter().flat_map(|n| affected(n)) {
-        if !targets.contains(&t) && Target::available(st.project.as_ref().map_or(Language::Rust, |p| p.language)).contains(&t) {
+        if !targets.contains(&t) && available.contains(&t) {
             targets.push(t);
         }
     }
-    (st.project.as_ref().map_or(Language::Rust, |p| p.language), targets)
+    targets
 }
 
 /// Depois de instalar ou remover: a lista nova e a verificação de ambiente das plataformas
 /// afetadas (pelas marcas: o registro dos pacotes mudou, então elas rodam de novo).
-fn after(language: Language, targets: &[Target], sender: &jobs::Sender) {
+fn after(targets: &[Target], sender: &jobs::Sender) {
     aylis_tools::setup::refresh_path();
     sender.send(Msg::ToolPacks(rows(true)));
-    let host = jobs::aylis_host();
-    let request = env::Request::new(language, targets, host.as_deref());
+    let request = env::Request::new(targets);
     let shared = std::sync::Mutex::new(sender.duplicate());
     env::check_with(&request, &|t, checks| {
         if let Ok(s) = shared.lock() {
@@ -265,20 +264,20 @@ fn install_checked(ui: &mut Ui, state: &Shared, ids: &Ids) {
     if !ensure_source(ui, state, ids, &names) {
         return;
     }
-    let (language, targets) = targets_after(state, &names);
+    let targets = targets_after(state, &names);
     let started = jobs::start(state, Slot::Environment, INSTALLING, move |control, sender| {
         let mut failed = Vec::new();
         for name in &names {
             sender.send(Msg::Event(aylis_tools::Event::Step(format!("Instalando {name}"))));
             if let Err(e) = env::install_package(name, control, &mut |e| sender.send(Msg::Event(e))) {
                 if control.is_cancelled() {
-                    after(language, &targets, sender);
+                    after(&targets, sender);
                     return Err(aylis_tools::process::CANCELLED.into());
                 }
                 failed.push(format!("{name}: {e}"));
             }
         }
-        after(language, &targets, sender);
+        after(&targets, sender);
         if failed.is_empty() { Ok(format!("Instalado: {}", names.join(", "))) } else { Err(failed.join("\n")) }
     });
     if started {
@@ -306,7 +305,7 @@ fn remove_checked(ui: &mut Ui, state: &Shared, _ids: &Ids) {
         if !yes {
             return;
         }
-        let (language, targets) = targets_after(&state, &installed);
+        let targets = targets_after(&state, &installed);
         // Quem depende sai antes (o bundletool antes do JDK).
         let order: Vec<String> = Manifest::embedded().with_dependencies(&installed.iter().map(String::as_str).collect::<Vec<_>>()).unwrap_or_default().into_iter().rev().filter(|n| installed.contains(n)).collect();
         let started = jobs::start(&state, Slot::Environment, REMOVING, move |_, sender| {
@@ -322,7 +321,7 @@ fn remove_checked(ui: &mut Ui, state: &Shared, _ids: &Ids) {
                     failed.push(e);
                 }
             }
-            after(language, &targets, sender);
+            after(&targets, sender);
             if failed.is_empty() { Ok(format!("Removido: {}", order.join(", "))) } else { Err(failed.join("\n")) }
         });
         if started {

@@ -70,7 +70,7 @@ fn setup(test: &str, bundle: bool) -> (Ui, ComponentId, std::path::PathBuf) {
     let base = std::env::temp_dir().join(format!("aylis_project_frames_{test}_{bundle}_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).unwrap();
-    let mut project = create(&base, "Cartoes", Language::Rust).unwrap();
+    let mut project = create(&base, "Cartoes").unwrap();
     project.add_form("fraCartao", "Cartão").unwrap();
     project.forms.iter_mut().find(|f| f.name == "fraCartao").unwrap().auto_create = false;
     project.save().unwrap();
@@ -181,7 +181,7 @@ fn each_instance_of_a_form_gets_its_own_embedded_frame() {
     let base = std::env::temp_dir().join(format!("aylis_project_frames_twice_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).unwrap();
-    let mut project = create(&base, "Janelas", Language::Rust).unwrap();
+    let mut project = create(&base, "Janelas").unwrap();
     project.add_form("fraMenu", "Menu").unwrap();
     project.add_form("frmDobrado", "Dobrado").unwrap();
     for f in project.forms.iter_mut().filter(|f| f.name != "frmPrincipal") {

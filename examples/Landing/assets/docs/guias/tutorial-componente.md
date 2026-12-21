@@ -6,8 +6,8 @@ você escreve só o que é novo.
 
 ![O botão com contador, depois de três cliques](img/tutorial-componente.png)
 
-Componentes são escritos em Rust e vão para a paleta da IDE num pacote; quem usa o pacote
-pode programar o app em qualquer linguagem.
+Componentes são escritos em Rust e vão para a paleta da IDE num pacote, que qualquer projeto
+pode usar.
 
 ## 1. Crie o pacote
 

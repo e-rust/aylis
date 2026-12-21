@@ -1915,7 +1915,7 @@ impl DataSet<'_> {
 
     /// Muda um campo a partir do texto digitado (com `on_set_text`, idioma, formato...).
     pub fn set_text(&mut self, field: &str, text: &str) -> DataResult {
-        // `on_set_text` por nome (o código gerado pela IDE, o backend remoto): o handler
+        // `on_set_text` por nome (o código gerado pela IDE): o handler
         // recebe o `SetTextRequest` (`{"field", "text"}`) e grava o valor com `set_value` (ou recusa com
         // `set_field_error`); `aylis_data::set_text` faz isso com uma closure.
         let id = self.view().field_id(field)?;

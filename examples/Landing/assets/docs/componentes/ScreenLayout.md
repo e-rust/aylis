@@ -50,7 +50,7 @@ impl FrmPrincipal {
 ### As telas
 
 `screens` é a lista das telas (id, nome, posição, tamanho, `enabled` e `camera`), que vem do
-JSON, do protocolo ou do código (`set_screens` no Rust). A miniatura de cada uma chega por
+JSON ou do código (`set_screens`). A miniatura de cada uma chega por
 `set_image_bytes(id, dados)` (PNG ou JPEG em base64) ou `set_image_file(id, caminho)`.
 
 ### Teclado

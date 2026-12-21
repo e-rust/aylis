@@ -29,7 +29,7 @@ use std::sync::Mutex;
 /// O identificador do app (o nome do pacote) e o nome para as pessoas.
 static IDENTITY: Mutex<Option<(String, String)>> = Mutex::new(None);
 
-/// O app diz quem é (o `Application` e o `aylis-host` com o projeto, antes do `run`): o nome do
+/// O app diz quem é (o `Application`, antes do `run`): o nome do
 /// valor no registro, do `.desktop` e do agente de login. `id` só com letras, números, `.`,
 /// `-` e `_` (o resto vira `-`).
 pub fn set_app_identity(id: &str, name: &str) {

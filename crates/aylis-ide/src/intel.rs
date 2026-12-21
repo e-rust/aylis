@@ -4,8 +4,8 @@
 //!
 //! A janela de código manda os pedidos ([`LspEvent`]: abriu, mudou, sugestões, dica,
 //! definição...) e esta parte responde chamando as funções da janela (a lista de sugestões,
-//! a dica, os erros, as referências, as trocas de texto). O servidor abre numa thread (o Java
-//! e o Rust demoram a indexar) e as respostas chegam no `poll`, a cada volta da IDE.
+//! a dica, os erros, as referências, as trocas de texto). O servidor abre numa thread (o
+//! rust-analyzer demora a indexar) e as respostas chegam no `poll`, a cada volta da IDE.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -14,7 +14,6 @@ use std::sync::Arc;
 
 use aylis_controls::Suggestion;
 use aylis_core::Ui;
-use aylis_project::Language;
 use aylis_tools::lsp::{self, Client, Incoming, Pos};
 use serde_json::{Value, json};
 
@@ -46,8 +45,8 @@ enum Ask {
 pub struct Intel {
     client: Option<Client>,
     starting: Option<Receiver<Result<Client, String>>>,
-    /// A linguagem e a pasta do servidor aberto (trocou: abre outro).
-    key: Option<(Language, PathBuf)>,
+    /// A pasta do servidor aberto (trocou: abre outro).
+    key: Option<PathBuf>,
     pending: HashMap<i64, Ask>,
     /// O último pedido de cada tipo que se repete (as respostas velhas são jogadas fora).
     latest: HashMap<&'static str, i64>,
@@ -73,16 +72,16 @@ impl Intel {
     }
 }
 
-/// A linguagem e a pasta do código do projeto aberto.
+/// A pasta do código do projeto aberto.
 /// No modo restrito (projeto de fora), nenhuma: o servidor de linguagem roda código do
-/// projeto (o `build.rs`, as macros, o MSBuild, o Gradle). Confiar muda a chave, e ele abre.
-fn project_key(state: &Shared) -> Option<(Language, PathBuf)> {
+/// projeto (o `build.rs`, as macros). Confiar muda a chave, e ele abre.
+fn project_key(state: &Shared) -> Option<PathBuf> {
     let st = state.borrow();
     if st.restricted {
         return None;
     }
     let p = st.project.as_ref()?;
-    Some((p.language, crate::debugger::norm(&p.code_dir())))
+    Some(crate::debugger::norm(&p.code_dir()))
 }
 
 /// Abre o servidor do projeto se ainda não estiver aberto (ou se o projeto trocou).
@@ -105,11 +104,11 @@ fn ensure(state: &Shared) -> bool {
     st.intel.server_hint.clear();
     st.intel.server = None;
     st.intel.error.clear();
-    let Some((language, dir)) = key else {
+    let Some(dir) = key else {
         st.intel.server_status = if st.restricted { "modo restrito: sem servidor de linguagem".into() } else { String::new() };
         return true;
     };
-    let Some(server) = lsp::server(language, &dir) else {
+    let Some(server) = lsp::server(&dir) else {
         st.intel.server_status = "sem servidor de linguagem (Verificar ambiente instala)".into();
         return true;
     };
@@ -119,7 +118,6 @@ fn ensure(state: &Shared) -> bool {
     let waker = st.output_waker.clone();
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        lsp::prepare(language, &dir);
         let wake: Option<lsp::Wake> = waker.map(|w| Arc::new(move || w.wake()) as lsp::Wake);
         let result = Client::start(&server, &dir, wake.clone());
         let _ = tx.send(result);
@@ -432,7 +430,7 @@ fn answer(ui: &mut Ui, state: &Shared, ask: Ask, value: &Value, stale: &dyn Fn(&
             if stale("hover") {
                 return;
             }
-            // A declaração como código (na linguagem do arquivo) e, embaixo, onde ela está.
+            // A declaração como código e, embaixo, onde ela está.
             let text = lsp::locations(value).first().map(declaration_line).unwrap_or_default();
             let markdown = match text.rsplit_once('\n') {
                 Some((code, place)) if !code.trim().is_empty() => format!("```\n{code}\n```\n\n{place}"),
@@ -567,7 +565,7 @@ fn needs_server(ui: &mut Ui, state: &Shared, what: &str) {
     let starting = state.borrow().intel.starting.is_some().then(|| state.borrow().intel.server_status.clone());
     let text = match starting {
         Some(status) => format!("{what}: o servidor de linguagem ainda está abrindo ({status}); tente de novo em instantes"),
-        None => format!("{what} precisa do servidor de linguagem: instale em Executar → Configurar linguagens"),
+        None => format!("{what} precisa do servidor de linguagem: instale em Ferramentas → Configurar o ambiente"),
     };
     codewindow::set_status(ui, &text);
 }
@@ -603,10 +601,10 @@ fn server_detail(ui: &Ui, st: &crate::state::State) -> String {
     if st.restricted {
         return ui.tr("Modo restrito: o servidor de linguagem não abre num projeto que ainda não é confiável (ele executa código do projeto ao ler). Confiar no projeto o abre.");
     }
-    let Some((language, dir)) = intel.key.as_ref() else { return String::new() };
+    let Some(dir) = intel.key.as_ref() else { return String::new() };
     let mut lines = Vec::new();
     let Some(server) = intel.server.as_ref() else {
-        lines.push(ui.tr(&format!("Sem servidor de linguagem para {}", language.name())));
+        lines.push(ui.tr("Sem servidor de linguagem para Rust (o rust-analyzer)"));
         lines.push(ui.tr("Ferramentas → Verificar ambiente instala."));
         return lines.join("\n");
     };
@@ -632,7 +630,7 @@ fn server_detail(ui: &Ui, st: &crate::state::State) -> String {
         lines.push(ui.tr(&intel.server_hint));
     }
     if let Some(p) = st.project.as_ref() {
-        lines.push(ui.tr(&format!("Projeto: {} ({})", p.name, language.name())));
+        lines.push(ui.tr(&format!("Projeto: {}", p.name)));
     }
     lines.push(ui.tr(&format!("Pasta: {}", dir.display())));
     lines.push(ui.tr(&format!("Programa: {}", server.program.display())));

@@ -1,10 +1,10 @@
 {
   "_": "aylis-tool test-all: o resultado de cada alvo de teste do workspace (sem os tempos: duas rodadas boas dão o mesmo arquivo).",
   "summary": {
-    "targets": 540,
+    "targets": 514,
     "failed": 0,
-    "tests": 3350,
-    "skipped": 46
+    "tests": 3172,
+    "skipped": 45
   },
   "targets": {
     "abas/arrastar": {
@@ -41,7 +41,10 @@
       "status": "ok",
       "passed": 2,
       "failed": 0,
-      "ignored": 0
+      "ignored": 0,
+      "skipped": [
+        "the_typescript_client_uses_the_api: sem o Bun: pulado"
+      ]
     },
     "anexos/lib": {
       "status": "ok",
@@ -117,7 +120,7 @@
     },
     "aylis-api/auth": {
       "status": "ok",
-      "passed": 9,
+      "passed": 5,
       "failed": 0,
       "ignored": 0
     },
@@ -150,19 +153,19 @@
     },
     "aylis-api/https": {
       "status": "ok",
-      "passed": 4,
+      "passed": 0,
       "failed": 0,
       "ignored": 0
     },
     "aylis-api/legacy": {
       "status": "ok",
-      "passed": 9,
+      "passed": 11,
       "failed": 0,
       "ignored": 0
     },
     "aylis-api/lib": {
       "status": "ok",
-      "passed": 36,
+      "passed": 33,
       "failed": 0,
       "ignored": 0,
       "skipped": [
@@ -220,6 +223,36 @@
       "failed": 0,
       "ignored": 0
     },
+    "aylis-automation/catalog": {
+      "status": "ok",
+      "passed": 2,
+      "failed": 0,
+      "ignored": 0
+    },
+    "aylis-automation/hidden_by_default": {
+      "status": "ok",
+      "passed": 3,
+      "failed": 0,
+      "ignored": 0
+    },
+    "aylis-automation/lib": {
+      "status": "ok",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    "aylis-automation/mcp": {
+      "status": "ok",
+      "passed": 17,
+      "failed": 0,
+      "ignored": 0
+    },
+    "aylis-automation/script_profile": {
+      "status": "ok",
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0
+    },
     "aylis-build/build": {
       "status": "ok",
       "passed": 14,
@@ -235,18 +268,6 @@
     "aylis-build/lib": {
       "status": "ok",
       "passed": 1,
-      "failed": 0,
-      "ignored": 0
-    },
-    "aylis-capi/capi": {
-      "status": "ok",
-      "passed": 2,
-      "failed": 0,
-      "ignored": 0
-    },
-    "aylis-capi/post": {
-      "status": "ok",
-      "passed": 0,
       "failed": 0,
       "ignored": 0
     },
@@ -330,7 +351,7 @@
     },
     "aylis-controls-system/folder_watcher": {
       "status": "ok",
-      "passed": 6,
+      "passed": 1,
       "failed": 0,
       "ignored": 0
     },
@@ -576,7 +597,7 @@
     },
     "aylis-controls/emoji": {
       "status": "ok",
-      "passed": 4,
+      "passed": 5,
       "failed": 0,
       "ignored": 0
     },
@@ -936,7 +957,7 @@
     },
     "aylis-controls/questions": {
       "status": "ok",
-      "passed": 8,
+      "passed": 7,
       "failed": 0,
       "ignored": 0
     },
@@ -1200,7 +1221,7 @@
     },
     "aylis-controls/titlebar": {
       "status": "ok",
-      "passed": 6,
+      "passed": 7,
       "failed": 0,
       "ignored": 0
     },
@@ -1698,7 +1719,7 @@
     },
     "aylis-db/lib": {
       "status": "ok",
-      "passed": 26,
+      "passed": 27,
       "failed": 0,
       "ignored": 0
     },
@@ -1852,90 +1873,6 @@
       "failed": 0,
       "ignored": 0
     },
-    "aylis-host/api_clients": {
-      "status": "ok",
-      "passed": 7,
-      "failed": 0,
-      "ignored": 1
-    },
-    "aylis-host/api_languages": {
-      "status": "ok",
-      "passed": 7,
-      "failed": 0,
-      "ignored": 1
-    },
-    "aylis-host/bin:aylis-host": {
-      "status": "ok",
-      "passed": 4,
-      "failed": 0,
-      "ignored": 0
-    },
-    "aylis-host/bridge": {
-      "status": "instável",
-      "passed": 8,
-      "failed": 0,
-      "ignored": 0,
-      "failures": [
-        "sessions_in_typescript"
-      ]
-    },
-    "aylis-host/class_features": {
-      "status": "ok",
-      "passed": 1,
-      "failed": 0,
-      "ignored": 0
-    },
-    "aylis-host/debug_languages": {
-      "status": "ok",
-      "passed": 0,
-      "failed": 0,
-      "ignored": 6
-    },
-    "aylis-host/kind_projects": {
-      "status": "ok",
-      "passed": 15,
-      "failed": 0,
-      "ignored": 0
-    },
-    "aylis-host/language_projects": {
-      "status": "ok",
-      "passed": 11,
-      "failed": 0,
-      "ignored": 0
-    },
-    "aylis-host/languages": {
-      "status": "ok",
-      "passed": 6,
-      "failed": 0,
-      "ignored": 0,
-      "skipped": [
-        "cpp: nem Visual C++ (vcvars nas Opções da IDE) nem g++: pulado"
-      ]
-    },
-    "aylis-host/python_backend": {
-      "status": "ok",
-      "passed": 3,
-      "failed": 0,
-      "ignored": 0
-    },
-    "aylis-host/system_setup": {
-      "status": "ok",
-      "passed": 1,
-      "failed": 0,
-      "ignored": 0
-    },
-    "aylis-host/websocket": {
-      "status": "ok",
-      "passed": 2,
-      "failed": 0,
-      "ignored": 0
-    },
-    "aylis-host/wss": {
-      "status": "ok",
-      "passed": 1,
-      "failed": 0,
-      "ignored": 0
-    },
     "aylis-icons/lib": {
       "status": "ok",
       "passed": 4,
@@ -1950,7 +1887,7 @@
     },
     "aylis-ide/apiview": {
       "status": "ok",
-      "passed": 18,
+      "passed": 19,
       "failed": 0,
       "ignored": 0
     },
@@ -2000,7 +1937,7 @@
       "status": "ok",
       "passed": 0,
       "failed": 0,
-      "ignored": 2
+      "ignored": 1
     },
     "aylis-ide/designer_keys": {
       "status": "ok",
@@ -2232,7 +2169,7 @@
     },
     "aylis-json/json": {
       "status": "ok",
-      "passed": 23,
+      "passed": 24,
       "failed": 0,
       "ignored": 0
     },
@@ -2476,12 +2413,6 @@
       "failed": 0,
       "ignored": 0
     },
-    "aylis-project/desktop_shell": {
-      "status": "ok",
-      "passed": 1,
-      "failed": 0,
-      "ignored": 0
-    },
     "aylis-project/examples_typed_access": {
       "status": "ok",
       "passed": 1,
@@ -2502,19 +2433,13 @@
     },
     "aylis-project/lib": {
       "status": "ok",
-      "passed": 35,
+      "passed": 26,
       "failed": 0,
       "ignored": 0
     },
     "aylis-project/method_features": {
       "status": "ok",
-      "passed": 3,
-      "failed": 0,
-      "ignored": 0
-    },
-    "aylis-project/multi_language": {
-      "status": "ok",
-      "passed": 12,
+      "passed": 2,
       "failed": 0,
       "ignored": 0
     },
@@ -2532,13 +2457,13 @@
     },
     "aylis-project/project": {
       "status": "ok",
-      "passed": 36,
+      "passed": 35,
       "failed": 0,
       "ignored": 0
     },
     "aylis-project/project_kinds": {
       "status": "ok",
-      "passed": 7,
+      "passed": 6,
       "failed": 0,
       "ignored": 0
     },
@@ -2566,12 +2491,6 @@
       "failed": 0,
       "ignored": 0
     },
-    "aylis-project/sync_hand_edits": {
-      "status": "ok",
-      "passed": 8,
-      "failed": 0,
-      "ignored": 0
-    },
     "aylis-project/system_roots": {
       "status": "ok",
       "passed": 1,
@@ -2586,7 +2505,7 @@
     },
     "aylis-project/typed_icons": {
       "status": "ok",
-      "passed": 8,
+      "passed": 7,
       "failed": 0,
       "ignored": 0
     },
@@ -2701,84 +2620,6 @@
       "failed": 0,
       "ignored": 0
     },
-    "aylis-remote/api_calls": {
-      "status": "ok",
-      "passed": 1,
-      "failed": 0,
-      "ignored": 0
-    },
-    "aylis-remote/catalog": {
-      "status": "ok",
-      "passed": 2,
-      "failed": 0,
-      "ignored": 0
-    },
-    "aylis-remote/change_events": {
-      "status": "ok",
-      "passed": 3,
-      "failed": 0,
-      "ignored": 0
-    },
-    "aylis-remote/dialogs_protocol": {
-      "status": "ok",
-      "passed": 3,
-      "failed": 0,
-      "ignored": 0
-    },
-    "aylis-remote/flood": {
-      "status": "ok",
-      "passed": 1,
-      "failed": 0,
-      "ignored": 1
-    },
-    "aylis-remote/hidden_by_default": {
-      "status": "ok",
-      "passed": 3,
-      "failed": 0,
-      "ignored": 0
-    },
-    "aylis-remote/lib": {
-      "status": "ok",
-      "passed": 4,
-      "failed": 0,
-      "ignored": 0
-    },
-    "aylis-remote/mcp": {
-      "status": "ok",
-      "passed": 17,
-      "failed": 0,
-      "ignored": 0
-    },
-    "aylis-remote/protocol": {
-      "status": "ok",
-      "passed": 29,
-      "failed": 0,
-      "ignored": 0
-    },
-    "aylis-remote/protocol_cost": {
-      "status": "ok",
-      "passed": 0,
-      "failed": 0,
-      "ignored": 1
-    },
-    "aylis-remote/remote_profile": {
-      "status": "ok",
-      "passed": 2,
-      "failed": 0,
-      "ignored": 0
-    },
-    "aylis-remote/script_profile": {
-      "status": "ok",
-      "passed": 1,
-      "failed": 0,
-      "ignored": 0
-    },
-    "aylis-remote/webview_info": {
-      "status": "ok",
-      "passed": 1,
-      "failed": 0,
-      "ignored": 0
-    },
     "aylis-skia/downscale": {
       "status": "ok",
       "passed": 2,
@@ -2823,12 +2664,9 @@
     },
     "aylis-tools/apps": {
       "status": "ok",
-      "passed": 5,
+      "passed": 1,
       "failed": 0,
-      "ignored": 3,
-      "skipped": [
-        "the_coverage_in_csharp_marks_the_clicked_handler_and_the_app_answers_over_stdio: Calculadora em C# com cobertura: pulado (a cobertura em C# usa o dotnet-coverage, que o SDK do .NET não traz (dotnet tool install -g dotnet-coverage))"
-      ]
+      "ignored": 3
     },
     "aylis-tools/bin:aylis-tool": {
       "status": "ok",
@@ -2844,7 +2682,7 @@
     },
     "aylis-tools/dap": {
       "status": "ok",
-      "passed": 6,
+      "passed": 4,
       "failed": 0,
       "ignored": 0
     },
@@ -2856,7 +2694,7 @@
     },
     "aylis-tools/lib": {
       "status": "ok",
-      "passed": 261,
+      "passed": 247,
       "failed": 0,
       "ignored": 2
     },
@@ -3030,7 +2868,7 @@
     },
     "aylis/lib": {
       "status": "ok",
-      "passed": 3,
+      "passed": 1,
       "failed": 0,
       "ignored": 0
     },

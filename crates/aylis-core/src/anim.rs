@@ -443,7 +443,6 @@ impl Ui {
         self.tick_flings();
         self.tick_middle_scrolls();
         self.tick_overscroll();
-        self.tick_busy();
         self.tick_transitions();
         self.check_appear();
         self.tick_frame_hooks();
@@ -1013,7 +1012,7 @@ impl Component for PropertyAnimation {
     }
 
     /// `start` (a de `trigger: none`, ou uma linha da lista pelo código) e `stop` (o valor fica
-    /// onde está), em todas as linguagens (pelo protocolo), como o [`Ui::start_animation`].
+    /// onde está), pelo nome (o JSON, os roteiros e o MCP), como o [`Ui::start_animation`].
     fn invoke(&mut self, ctx: &mut crate::EventCtx<'_>, method: &str, _args: &[PropValue]) -> std::result::Result<PropValue, String> {
         match method {
             "start" => {

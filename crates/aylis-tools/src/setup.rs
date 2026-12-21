@@ -1,20 +1,19 @@
-//! Configurar uma linguagem sem passo manual: instala o compilador (ou o interpretador), o
-//! depurador e o servidor de linguagem, e confere de novo até não sobrar nada que dê para
-//! instalar. É o que o assistente "Configurar linguagens" da IDE e o `aylis-tool setup` usam.
+//! Configurar o ambiente sem passo manual: instala o Rust, o depurador e o servidor de
+//! linguagem, e confere de novo até não sobrar nada que dê para instalar. É o que o assistente
+//! de configuração da IDE e o `aylis-tool setup` usam.
 //!
 //! No Windows tudo vem pelo winget, sem perguntas (`--silent` e os termos aceitos); o
 //! Windows ainda pede a permissão de administrador (UAC) nos que instalam para a máquina.
 //! No macOS, pelo Homebrew; no Linux, pelo apt (o `pkexec` pede a senha numa janela).
 //!
 //! ```text
-//! aylis-tool setup go csharp        configura essas
-//! aylis-tool setup --all            todas as 8
+//! aylis-tool setup                    o desktop
+//! aylis-tool setup --target android   o Android
 //! ```
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use aylis_project::Language;
 
 use crate::env::{self, Check, Fix, Status};
 use crate::process::{Control, Event, LineKind};
@@ -38,7 +37,7 @@ fn shell(description: &str, script: &str) -> Fix {
 
 /// Os pacotes do sistema pelo gerenciador da distribuição (`packages`: os nomes no apt, dnf,
 /// zypper e pacman), como root pelo `sudo` sem senha ou pelo `pkexec` (a senha numa janela do
-/// sistema). Antes era sempre o apt, e no Fedora o "Corrigir" das linguagens falhava (20/11).
+/// sistema). Antes era sempre o apt, e no Fedora o "Corrigir" falhava (20/11).
 /// Sem distribuição conhecida, o do apt.
 pub(crate) fn system_packages(what: &str, packages: [&str; 4]) -> Fix {
     use crate::linux_deps::Manager;
@@ -47,43 +46,20 @@ pub(crate) fn system_packages(what: &str, packages: [&str; 4]) -> Fix {
     shell(&format!("Instala {what} ({})", manager.name()), &crate::linux_deps::as_root(&manager.install_command(&list)))
 }
 
-/// O que a linguagem pede ao sistema, pelo gerenciador desta distribuição (Linux).
-pub(crate) fn linux_system_toolchain(language: Language) -> Fix {
-    let (what, packages) = linux_toolchain(language);
-    system_packages(what, packages)
+/// O JDK do Android, nos nomes do apt, dnf, zypper e pacman (o Fedora 45 só tem o JDK mais
+/// novo; o Aylis aceita o 17+).
+pub(crate) const LINUX_JDK: [&str; 4] = ["openjdk-17-jdk", "java-latest-openjdk-devel", "java-17-openjdk-devel", "jdk-openjdk"];
+
+/// O JDK pelo gerenciador desta distribuição (Linux).
+pub(crate) fn linux_jdk() -> Fix {
+    system_packages("o JDK", LINUX_JDK)
 }
 
-/// O que cada linguagem pede ao sistema no Linux, nos nomes do apt, dnf, zypper e pacman.
-/// (O Fedora 45 só tem o .NET 10 e o JDK mais novo; o Aylis aceita .NET 8+ e Java 17+.)
-pub(crate) fn linux_toolchain(language: Language) -> (&'static str, [&'static str; 4]) {
-    match language {
-        Language::Rust => ("o compilador C", ["build-essential", "gcc gcc-c++ make", "gcc gcc-c++ make", "base-devel"]),
-        Language::Python => ("o Python 3 e o pip", ["python3 python3-pip python3-venv", "python3 python3-pip", "python3 python3-pip", "python python-pip"]),
-        Language::TypeScript => ("o Node e o npm", ["nodejs npm", "nodejs nodejs-npm", "nodejs npm", "nodejs npm"]),
-        Language::CSharp => ("o .NET SDK", ["dotnet-sdk-8.0", "dotnet-sdk-10.0", "dotnet-sdk-8.0", "dotnet-sdk"]),
-        Language::Java => ("o JDK", ["openjdk-17-jdk", "java-latest-openjdk-devel", "java-17-openjdk-devel", "jdk-openjdk"]),
-        Language::Go => ("o Go", ["golang-go", "golang", "go", "go"]),
-        Language::Cpp => ("o g++", ["build-essential", "gcc-c++ make", "gcc-c++ make", "base-devel"]),
-        Language::Pascal => ("o Free Pascal e o Lazarus", ["fpc lazarus", "fpc lazarus", "fpc lazarus", "fpc lazarus"]),
-    }
-}
-
-/// Pelo Homebrew. O macOS não o traz, e o Aylis não o instala (não é um pacote de versão
-/// fixa): sem ele, o passo diz o que fazer em vez do "brew: command not found" (Mac Intel, 22/11).
-fn brew(description: &str, packages: &str) -> Fix {
-    shell(
-        description,
-        &format!("command -v brew >/dev/null || {{ echo 'falta o Homebrew: instale pelo https://brew.sh e rode de novo' >&2; exit 1; }}; brew install {packages}"),
-    )
-}
-
-/// O compilador ou o interpretador da linguagem (o que roda e compila os projetos dela).
-pub fn install_toolchain(language: Language) -> Option<Fix> {
+/// O Rust (o que compila os projetos).
+pub fn install_rust() -> Option<Fix> {
     // O rustup já existe (só falta o toolchain, ou o PATH não o via): ele baixa o stable, em vez
     // de instalar outro rustup (o relatório do Tabernáculo, I03).
-    if language == Language::Rust
-        && let Some(rustup) = existing_rustup()
-    {
+    if let Some(rustup) = existing_rustup() {
         return Some(Fix {
             description: "Instala o toolchain stable pelo rustup que já existe".into(),
             command: vec![rustup.display().to_string(), "toolchain".into(), "install".into(), "stable".into()],
@@ -94,48 +70,15 @@ pub fn install_toolchain(language: Language) -> Option<Fix> {
         });
     }
     if cfg!(windows) {
-        Some(match language {
-            // O instalador do rustup não traz o toolchain: o `default stable` baixa.
-            Language::Rust => {
-                let rustup = home().map(|h| h.join(".cargo/bin/rustup.exe").display().to_string()).unwrap_or_else(|| "rustup".into());
-                let quiet = WINGET_QUIET.join(" ");
-                shell(
-                    "Instala o Rust (winget, Rustlang.Rustup) e o toolchain stable",
-                    &format!("winget install --id Rustlang.Rustup {quiet} & \"{rustup}\" default stable"),
-                )
-            }
-            Language::Python => winget(
-                "Instala o Python 3.12 para o usuário, com o pip e no PATH",
-                "Python.Python.3.12",
-                &["--scope", "user", "--override", "/quiet InstallAllUsers=0 PrependPath=1 Include_launcher=1 Include_pip=1"],
-            ),
-            Language::TypeScript => winget("Instala o Node LTS (roda o TypeScript e o depurador)", "OpenJS.NodeJS.LTS", &[]),
-            Language::CSharp => winget("Instala o .NET SDK 8", "Microsoft.DotNet.SDK.8", &[]),
-            Language::Java => winget("Instala o JDK 17 (Eclipse Temurin)", "EclipseAdoptium.Temurin.17.JDK", &[]),
-            Language::Go => winget("Instala o Go", "GoLang.Go", &[]),
-            Language::Cpp => msvc(),
-            // O Lazarus traz o Free Pascal de 64 bits e o lazbuild (que compila o pasls).
-            Language::Pascal => winget("Instala o Lazarus (com o Free Pascal de 64 bits)", "Lazarus.Lazarus", &[]),
-        })
-    } else if cfg!(target_os = "macos") {
-        Some(match language {
-            Language::Rust => shell("Instala o Rust (rustup)", "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y"),
-            Language::Python => brew("Instala o Python 3 (Homebrew)", "python"),
-            Language::TypeScript => brew("Instala o Node (Homebrew)", "node"),
-            Language::CSharp => brew("Instala o .NET SDK 8 (Homebrew)", "--cask dotnet-sdk@8"),
-            Language::Java => brew("Instala o JDK 17 (Homebrew)", "openjdk@17"),
-            Language::Go => brew("Instala o Go (Homebrew)", "go"),
-            Language::Cpp => Fix { description: "Instala as ferramentas do Xcode (clang)".into(), command: vec!["xcode-select".into(), "--install".into()], interactive: true, fetch: None, env: Vec::new(), after: None },
-            Language::Pascal => brew("Instala o Free Pascal e o Lazarus (Homebrew)", "fpc && brew install --cask lazarus"),
-        })
+        // O instalador do rustup não traz o toolchain: o `default stable` baixa.
+        let rustup = home().map(|h| h.join(".cargo/bin/rustup.exe").display().to_string()).unwrap_or_else(|| "rustup".into());
+        let quiet = WINGET_QUIET.join(" ");
+        Some(shell(
+            "Instala o Rust (winget, Rustlang.Rustup) e o toolchain stable",
+            &format!("winget install --id Rustlang.Rustup {quiet} & \"{rustup}\" default stable"),
+        ))
     } else {
-        Some(match language {
-            Language::Rust => shell("Instala o Rust (rustup)", "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y"),
-            other => {
-                let (what, packages) = linux_toolchain(other);
-                system_packages(what, packages)
-            }
-        })
+        Some(shell("Instala o Rust (rustup)", "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y"))
     }
 }
 
@@ -177,14 +120,6 @@ pub fn msvc_arm64(installation: Option<&Path>) -> Fix {
     }
 }
 
-/// O git (o pasls do Pascal vem do GitHub): o do PATH ou o que o winget instala.
-pub fn git() -> String {
-    which("git").map(|p| p.display().to_string()).unwrap_or_else(|| {
-        let program_files = std::env::var("ProgramFiles").unwrap_or_else(|_| "C:\\Program Files".into());
-        format!("{program_files}\\Git\\cmd\\git.exe")
-    })
-}
-
 fn home() -> Option<PathBuf> {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
 }
@@ -202,7 +137,7 @@ pub fn existing_rustup() -> Option<PathBuf> {
 
 /// Põe no PATH deste processo o que os instaladores acabaram de acrescentar: no Windows, o
 /// PATH do sistema e o do usuário guardados no registro; em todos, as pastas de sempre do
-/// rustup, do Go e do .NET. Sem isso a IDE aberta só veria o que instalou depois de
+/// rustup e do .NET. Sem isso a IDE aberta só veria o que instalou depois de
 /// reiniciar.
 pub fn refresh_path() {
     let current = std::env::var_os("PATH").unwrap_or_default();
@@ -250,10 +185,8 @@ pub fn refresh_path() {
     if let Some(h) = home() {
         add(h.join(".cargo").join("bin"));
         add(h.join(".dotnet"));
-        add(h.join("go").join("bin"));
     }
     if !cfg!(windows) {
-        add(PathBuf::from("/usr/local/go/bin"));
         add(PathBuf::from("/opt/homebrew/bin"));
         // O Homebrew dos Macs Intel; a IDE aberta pelo Finder não herda o PATH do terminal.
         if cfg!(target_os = "macos") {
@@ -331,19 +264,15 @@ fn expand(text: &str) -> String {
     out
 }
 
-/// A linguagem já roda projetos (o compilador ou o interpretador está lá)? Rápido: serve
-/// para o assistente marcar o que já está instalado.
-pub fn language_ready(language: Language) -> bool {
-    match language {
-        Language::Rust => which("cargo").is_some(),
-        Language::Python => env::python().is_some_and(|(_, (major, minor, _))| major == 3 && minor >= 8),
-        other => crate::hostlang::find(other).is_ok(),
-    }
+/// O Rust já compila projetos (o `cargo` está lá)? Rápido: serve para o assistente marcar o que
+/// já está instalado.
+pub fn rust_ready() -> bool {
+    which("cargo").is_some()
 }
 
 /// O que só serve para publicar (o WiX do instalador `.msi`, a assinatura de código): fica para
-/// o Verificar ambiente e não conta para a linguagem ficar pronta. Sem a assinatura, a
-/// publicação avisa e segue; contada como falta, nenhuma linguagem ficava pronta numa máquina
+/// o Verificar ambiente e não conta para o ambiente ficar pronto. Sem a assinatura, a
+/// publicação avisa e segue; contada como falta, o ambiente nunca ficava pronto numa máquina
 /// sem certificado (relatado pelo autor em 17/11: "instalada; falta: Assinatura de código").
 pub fn publishing_only(check: &Check) -> bool {
     check.name.starts_with("WiX") || check.name == env::SIGNING_CHECK
@@ -361,8 +290,8 @@ fn wanted(check: &Check, targets: &[Target]) -> bool {
     check.target == Target::Desktop || (check.status == Status::Missing && !(fix.interactive && !fix.fetch.as_deref().is_some_and(env::package_has_source)))
 }
 
-/// As plataformas de destino além do Windows que o assistente "Configurar linguagens" oferece:
-/// (a saída, o nome, o que vem junto). Instaladas pelo [`setup_targets`] em Rust.
+/// As plataformas de destino além do Windows que o assistente oferece: (a saída, o nome, o que
+/// vem junto). Instaladas pelo [`setup_targets`].
 pub const TARGETS: &[(Target, &str, &str)] = &[
     (Target::Android, "Android", "o alvo do Rust, o JDK, o Android SDK, o NDK e o cargo-ndk"),
     (Target::Web, "Navegador (web)", "o alvo wasm do Rust e o wasm-bindgen"),
@@ -370,38 +299,37 @@ pub const TARGETS: &[(Target, &str, &str)] = &[
 
 /// O que ainda falta para publicar para `target` (vazio: pronta).
 pub fn target_missing(target: Target) -> Vec<String> {
-    env::check(Language::Rust, &[target], None)
+    env::check(&[target])
         .into_iter()
         .filter(|c| c.target == target && c.status == Status::Missing)
         .map(|c| c.name.split(" (").next().unwrap_or(&c.name).to_string())
         .collect()
 }
 
-/// O que ainda falta para a linguagem ficar completa no desktop (o depurador, o servidor de
-/// linguagem...), pelos nomes da verificação.
-pub fn missing(language: Language, aylis_host: Option<&Path>) -> Vec<String> {
-    env::check(language, &[Target::Desktop], aylis_host)
+/// O que ainda falta para o desktop ficar completo (o depurador, o servidor de linguagem...),
+/// pelos nomes da verificação.
+pub fn missing() -> Vec<String> {
+    env::check(&[Target::Desktop])
         .into_iter()
         .filter(|c| c.status != Status::Ok && !publishing_only(c))
         .map(|c| c.name.split(" (").next().unwrap_or(&c.name).to_string())
         .collect()
 }
 
-/// Configura a linguagem: roda as correções do que falta (primeiro o compilador; com ele, o
+/// Configura o ambiente: roda as correções do que falta (primeiro o compilador; com ele, o
 /// depurador e o servidor de linguagem aparecem com o que os instala), refaz o PATH e
 /// confere de novo, até nada mais ter correção. Devolve a verificação final; o que ainda
 /// faltar vem nela.
-pub fn setup(language: Language, aylis_host: Option<&Path>, control: &Control, log: &mut dyn FnMut(Event)) -> Vec<Check> {
-    setup_targets(language, &[Target::Desktop], aylis_host, control, log)
+pub fn setup(control: &Control, log: &mut dyn FnMut(Event)) -> Vec<Check> {
+    setup_targets(&[Target::Desktop], control, log)
 }
 
-/// Como [`setup`], para as saídas `targets` (o instalador da IDE: o Android e o navegador,
-/// em Rust).
-pub fn setup_targets(language: Language, targets: &[Target], aylis_host: Option<&Path>, control: &Control, log: &mut dyn FnMut(Event)) -> Vec<Check> {
+/// Como [`setup`], para as saídas `targets` (o instalador da IDE: o Android e o navegador).
+pub fn setup_targets(targets: &[Target], control: &Control, log: &mut dyn FnMut(Event)) -> Vec<Check> {
     let mut tried: Vec<String> = Vec::new();
     loop {
         refresh_path();
-        let checks = env::check(language, targets, aylis_host);
+        let checks = env::check(targets);
         let next = checks.iter().filter(|c| wanted(c, targets)).find(|c| !tried.contains(&c.fix.as_ref().map(Fix::command_line).unwrap_or_default()));
         let Some(check) = next else { return checks };
         let fix = check.fix.clone().unwrap_or_else(|| unreachable!("filtrado por wanted"));
@@ -409,7 +337,7 @@ pub fn setup_targets(language: Language, targets: &[Target], aylis_host: Option<
         if control.is_cancelled() {
             return checks;
         }
-        log(Event::Step(format!("{}: {}", language.name(), fix.description)));
+        log(Event::Step(fix.description.clone()));
         log(Event::Line(format!("> {}", fix.command_line()), LineKind::Tool));
         // Um passo que falha não para os outros (o winget sai com erro quando já está
         // instalado, por exemplo): a verificação seguinte diz se resolveu.
@@ -423,27 +351,20 @@ pub fn setup_targets(language: Language, targets: &[Target], aylis_host: Option<
 mod tests {
     use super::*;
 
-    /// No Fedora os nomes são outros (o `golang`, o `nodejs-npm`, o JDK mais novo): antes o
-    /// "Corrigir" das linguagens mandava o apt (conferido numa VM com o Fedora 45 em 20/11).
+    /// No Fedora os nomes são outros (o JDK mais novo): antes o "Corrigir" mandava o
+    /// apt (conferido numa VM com o Fedora 45 em 20/11).
     #[test]
     fn each_distribution_gets_its_own_package_names() {
         use crate::linux_deps::Manager;
-        let dnf = |l| linux_toolchain(l).1[Manager::Dnf as usize];
-        assert_eq!(dnf(Language::Go), "golang");
-        assert_eq!(dnf(Language::TypeScript), "nodejs nodejs-npm");
-        assert_eq!(dnf(Language::Java), "java-latest-openjdk-devel");
-        assert_eq!(dnf(Language::Cpp), "gcc-c++ make");
-        assert_eq!(linux_toolchain(Language::Go).1[Manager::Apt as usize], "golang-go");
-        for language in Language::ALL {
-            assert!(linux_toolchain(language).1.iter().all(|p| !p.is_empty() && !p.contains('\'')), "{language:?}");
-        }
+        assert_eq!(LINUX_JDK[Manager::Dnf as usize], "java-latest-openjdk-devel");
+        assert!(LINUX_JDK.iter().all(|p| !p.is_empty() && !p.contains('\'')), "{LINUX_JDK:?}");
     }
 
-    /// A assinatura de código e o WiX são só para publicar: não contam para a linguagem ficar
-    /// pronta (sem certificado, nenhuma ficava pronta; relatado pelo autor em 17/11). O que
+    /// A assinatura de código e o WiX são só para publicar: não contam para o ambiente ficar
+    /// pronto (sem certificado, nunca ficava pronto; relatado pelo autor em 17/11). O que
     /// falta para depurar ou editar continua contando.
     #[test]
-    fn publishing_only_items_do_not_keep_a_language_from_being_ready() {
+    fn publishing_only_items_do_not_keep_the_environment_from_being_ready() {
         let check = |name: &str, status| Check { target: Target::Desktop, name: name.into(), status, detail: String::new(), fix: None, help: None };
         assert!(publishing_only(&check(env::SIGNING_CHECK, Status::Warning)));
         assert!(publishing_only(&check("WiX (instalador .msi)", Status::Warning)));

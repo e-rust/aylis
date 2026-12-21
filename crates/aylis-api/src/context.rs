@@ -75,17 +75,64 @@ impl std::fmt::Debug for ApiCredentials {
 pub struct ApiError {
     pub status: u16,
     pub message: String,
-    /// O que está errado em cada parâmetro (nome, mensagem).
-    pub fields: Vec<(String, String)>,
+    /// O que está errado em cada parâmetro.
+    pub fields: Vec<ApiFieldError>,
     /// O detalhe que só vai para o log.
     pub detail: String,
     /// Em quantos segundos vale tentar de novo (o `Retry-After`).
     pub retry_after: Option<u32>,
+    /// Os cabeçalhos que vão com a resposta (o `Allow` do 405).
+    pub headers: Vec<(String, String)>,
+    /// Veio do handler da rota (o `Err` dele), e não da conferência do Aylis.
+    pub from_handler: bool,
+}
+
+/// O que está errado num parâmetro: o nome, a mensagem e a regra que falhou.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ApiFieldError {
+    /// O nome do parâmetro (`cliente.nome`, `itens[2].qtd`); numa regra entre parâmetros, os
+    /// grupos dela (`cpf;cnpj`).
+    pub field: String,
+    pub message: String,
+    /// A regra: `required`, `kind` (o tipo), `min`, `max`, `values` (os valores aceitos),
+    /// `together` (os que vão juntos) ou `rule` (uma regra entre os parâmetros). Vazio: do app
+    /// ([`ApiError::invalid`]).
+    pub rule: String,
 }
 
 impl ApiError {
     pub fn new(status: u16, message: impl Into<String>) -> Self {
-        Self { status, message: message.into(), fields: Vec::new(), detail: String::new(), retry_after: None }
+        Self { status, message: message.into(), fields: Vec::new(), detail: String::new(), retry_after: None, headers: Vec::new(), from_handler: false }
+    }
+
+    /// O tipo do erro, para o `on_error_response` do `ApiServer` escolher o formato: `validation`
+    /// (os parâmetros, com os [`fields`](Self::fields)), `bad_request`, `unauthorized`, `forbidden`,
+    /// `not_found`, `method_not_allowed`, `conflict`, `too_large`, `unsupported_media_type`,
+    /// `too_many_requests`, `internal`, `not_implemented`, `unavailable`, `timeout` ou `other`.
+    pub fn kind(&self) -> &'static str {
+        match self.status {
+            400 if !self.fields.is_empty() => "validation",
+            400 => "bad_request",
+            401 => "unauthorized",
+            403 => "forbidden",
+            404 => "not_found",
+            405 => "method_not_allowed",
+            409 => "conflict",
+            413 => "too_large",
+            415 => "unsupported_media_type",
+            429 => "too_many_requests",
+            500 => "internal",
+            501 => "not_implemented",
+            503 => "unavailable",
+            504 => "timeout",
+            _ => "other",
+        }
+    }
+
+    /// Com um cabeçalho a mais na resposta.
+    pub fn with_header(mut self, name: &str, value: impl Into<String>) -> Self {
+        self.headers.push((name.to_ascii_lowercase(), value.into()));
+        self
     }
 
     /// 400: o pedido está errado.
@@ -95,7 +142,7 @@ impl ApiError {
 
     /// 400 com o que está errado num parâmetro.
     pub fn invalid(field: &str, message: impl Into<String>) -> Self {
-        Self { fields: vec![(field.to_string(), message.into())], ..Self::new(400, t("Parâmetros inválidos")) }
+        Self { fields: vec![ApiFieldError { field: field.to_string(), message: message.into(), rule: String::new() }], ..Self::new(400, t("Parâmetros inválidos")) }
     }
 
     /// 401: falta se identificar.
@@ -137,13 +184,25 @@ impl ApiError {
     pub fn response(&self) -> ApiResponse {
         let mut body = json!({ "status": self.status, "title": self.message });
         if !self.fields.is_empty() {
-            body["errors"] = self.fields.iter().map(|(field, message)| json!({ "field": field, "message": message })).collect();
+            body["errors"] = self.fields.iter().map(|f| json!({ "field": f.field, "message": f.message })).collect();
         }
         let r = ApiResponse { status: self.status, headers: vec![("content-type".into(), "application/problem+json".into())], body: body.to_string().into_bytes(), source: None };
-        match self.retry_after {
-            Some(seconds) => r.with_header("retry-after", seconds.to_string()),
-            None => r,
+        self.protocol_headers(r)
+    }
+
+    /// Os cabeçalhos do protocolo (o `Retry-After` e os de [`headers`](Self::headers)) na
+    /// resposta `r`, a não ser que ela já os tenha: valem também para a do `on_error_response`.
+    pub(crate) fn protocol_headers(&self, mut r: ApiResponse) -> ApiResponse {
+        let has = |r: &ApiResponse, name: &str| r.headers.iter().any(|(n, _)| n.eq_ignore_ascii_case(name));
+        if let Some(seconds) = self.retry_after.filter(|_| !has(&r, "retry-after")) {
+            r = r.with_header("retry-after", seconds.to_string());
         }
+        for (name, value) in &self.headers {
+            if !has(&r, name) {
+                r = r.with_header(name, value.clone());
+            }
+        }
+        r
     }
 }
 

@@ -171,8 +171,8 @@ objetos.
      cruza a vista, e clicar acha o objeto pela árvore.
    - O custo segue o que aparece, como o DBGrid.
 2. **Os dados como no `ClientDataSet`:** os objetos ficam num conjunto com o **delta**.
-   - O backend manda e recebe em lote (`add`/`update`/`remove` de muitos de uma vez, nunca um
-     por objeto) pelo protocolo, que já tem a fila com limite.
+   - O app manda e recebe em lote (`add`/`update`/`remove` de muitos de uma vez, nunca um
+     por objeto).
    - A colaboração (CRDT, Yjs ou Automerge) fica no backend, que é regra do app, e a tela só
      aplica o delta.
 3. **O ciclo no componente:**
@@ -197,5 +197,5 @@ objetos.
 - a regra de negócio (o que cada objeto significa, as permissões, a colaboração) continua no
   app.
 
-**O tamanho:** é o maior dos cinco, pelo índice espacial, pela edição e pelo protocolo em lote.
+**O tamanho:** é o maior dos cinco, pelo índice espacial, pela edição e pelo delta em lote.
 Vale como um pacote próprio (`aylis-scene`), atrás de uma feature.

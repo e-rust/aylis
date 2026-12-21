@@ -2,7 +2,7 @@
 //! projeto com cada defeito plantado tem cada um apontado.
 
 use aylis_core::Ui;
-use aylis_project::{Language, Project, check, create};
+use aylis_project::{Project, check, create};
 
 fn ui() -> Ui {
     let mut ui = Ui::new();
@@ -36,7 +36,7 @@ fn the_example_projects_have_no_errors() {
 
 #[test]
 fn the_project_colors_are_known_when_checking() {
-    let mut project = create(&temp("colors"), "Loja", Language::Rust).unwrap();
+    let mut project = create(&temp("colors"), "Loja").unwrap();
     project.colors.insert("green".into(), serde_json::json!("#10B981"));
     project.save().unwrap();
     let form = project.dir().join(&project.forms[0].file);
@@ -55,7 +55,7 @@ fn the_project_colors_are_known_when_checking() {
 
 #[test]
 fn each_planted_defect_is_found() {
-    let project = create(&temp("defects"), "Loja", Language::Python).unwrap();
+    let project = create(&temp("defects"), "Loja").unwrap();
     let form = project.dir().join(&project.forms[0].file);
     let mut layout: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&form).unwrap()).unwrap();
     layout["root"]["children"] = serde_json::json!([
@@ -65,8 +65,8 @@ fn each_planted_defect_is_found() {
     ]);
     std::fs::write(&form, serde_json::to_string_pretty(&layout).unwrap()).unwrap();
     // Um caminho em texto no código que não existe no form.
-    let code = project.code_dir().join("src/extra.py");
-    std::fs::write(&code, "x = aylis.find_path(\"frmPrincipal.edtQueSumiu\")\n").unwrap();
+    let code = project.code_dir().join("src/extra.rs");
+    std::fs::write(&code, "pub fn f(ui: &mut Ui) { let _ = ui.find_path(\"frmPrincipal.edtQueSumiu\"); }\n").unwrap();
 
     let mut ui = ui();
     let issues = check::project(&project, Some(&mut ui), false);
@@ -79,7 +79,7 @@ fn each_planted_defect_is_found() {
 
 #[test]
 fn panic_abort_and_threads_on_the_web_are_warned() {
-    let project = create(&temp("platform"), "Loja", Language::Rust).unwrap();
+    let project = create(&temp("platform"), "Loja").unwrap();
     let cargo = project.code_dir().join("Cargo.toml");
     let text = std::fs::read_to_string(&cargo).unwrap();
     std::fs::write(&cargo, format!("{text}\n[profile.release]\npanic = \"abort\"\n")).unwrap();
@@ -96,7 +96,7 @@ fn panic_abort_and_threads_on_the_web_are_warned() {
 #[test]
 fn a_data_field_the_dataset_lacks_is_an_error() {
     let base = temp("fields");
-    let project = create(&base, "Loja", Language::Rust).unwrap();
+    let project = create(&base, "Loja").unwrap();
     let layout = r#"{"aylis":1,"root":{"class":"Form","name":"frmPrincipal","children":[
         {"class":"ClientDataSet","name":"cdsClientes","children":[{"class":"Field","name":"nome"},{"class":"Field","name":"fCidade","field_name":"cidade"}]},
         {"class":"ClientDataSet","name":"cdsLivre"},
@@ -121,19 +121,19 @@ fn the_check_follows_the_files_even_when_nothing_is_marked_changed() {
     let base = std::env::temp_dir().join(format!("aylis_check_marcas_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).unwrap();
-    let project = aylis_project::create(&base, "Marcas", aylis_project::Language::Python).unwrap();
+    let project = aylis_project::create(&base, "Marcas").unwrap();
     let form = project.dir().join("forms/principal.json");
     let layout = |handler: &str| format!(r#"{{ "aylis": 1, "root": {{ "class": "Form", "name": "frmPrincipal", "children": [ {{ "class": "Button", "name": "btnOk", "on_click": "{handler}" }} ] }} }}"#);
     std::fs::write(&form, layout("ok_click")).unwrap();
     // O código sem a função: o erro.
     let unit = aylis_project::codegen::form_source(&project, "frmPrincipal").unwrap();
-    std::fs::write(&unit, "from .components import frmPrincipal  # noqa: E402\n").unwrap();
+    std::fs::write(&unit, "impl FrmPrincipal {\n}\n").unwrap();
     let issues = aylis_project::check::project_changed(&project, None, false, None);
     assert!(issues.iter().any(|i| i.error && i.message.contains("ok_click")));
     // Ligado a outro handler, que existe no código; a geração não marcou nada.
     std::thread::sleep(std::time::Duration::from_millis(20));
     std::fs::write(&form, layout("btn_ok_click")).unwrap();
-    std::fs::write(&unit, "from .components import frmPrincipal  # noqa: E402\n\n\ndef btn_ok_click(aylis, event):\n    pass\n").unwrap();
+    std::fs::write(&unit, "impl FrmPrincipal {\n    pub fn btn_ok_click(&mut self, ui: &mut Ui) -> Result<(), Error> {\n        Ok(())\n    }\n}\n").unwrap();
     let issues = aylis_project::check::project_changed(&project, None, false, Some(&[]));
     assert!(!issues.iter().any(|i| i.error), "{:?}", issues.iter().map(|i| &i.message).collect::<Vec<_>>());
     let _ = std::fs::remove_dir_all(&base);
@@ -143,7 +143,7 @@ fn the_check_follows_the_files_even_when_nothing_is_marked_changed() {
 /// inteiras, e o certo quase sempre é a janela do form ou só o controle.
 #[test]
 fn request_repaint_in_form_code_is_warned() {
-    let project = create(&temp("repaint"), "Loja", Language::Rust).unwrap();
+    let project = create(&temp("repaint"), "Loja").unwrap();
     let entry = &project.forms[0];
     let source = aylis_project::codegen::entry_source(&project, entry);
     let mut text = std::fs::read_to_string(&source).unwrap();

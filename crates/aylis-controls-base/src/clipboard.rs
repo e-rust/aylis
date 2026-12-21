@@ -1,5 +1,5 @@
-//! O `Clipboard`: a área de transferência pelo nome, para o JSON, o protocolo e os clientes
-//! das outras linguagens (no Rust, o [`aylis_core::clipboard`] direto faz o mesmo).
+//! O `Clipboard`: a área de transferência pelo nome, para o JSON, o Inspetor, os roteiros e
+//! o MCP (no código, o [`aylis_core::clipboard`] direto faz o mesmo).
 
 use aylis_core::clipboard::{self, ClipboardContent};
 use aylis_core::prop::PropKind;

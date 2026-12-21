@@ -7,20 +7,19 @@ desenho que as partes seguem.
 ## O que é um pacote
 
 Uma ferramenta que um projeto precisa e que o Aylis instala sozinho, sem administrador e sem ir
-a site nenhum: o Rust, o JDK, o SDK e o NDK do Android, o Python, o Node, o .NET, o Go, o Free
-Pascal, os depuradores, os servidores de linguagem, o `wasm-bindgen`, o `cargo-ndk`, o NSIS, o
-WiX. Cada pacote tem:
+a site nenhum: o Rust, o JDK, o SDK e o NDK do Android, o .NET (onde o WiX roda), o depurador
+(CodeLLDB), o `wasm-bindgen`, o `cargo-ndk`, o NSIS, o WiX. Cada pacote tem:
 
-- um nome estável (`rust`, `rust-android`, `jdk`, `android-sdk`, `android-ndk`, `python`,
-  `node`, `dotnet`, `go`, `fpc`, `codelldb`, `clangd`...), um título e uma descrição;
+- um nome estável (`rust`, `rust-android`, `jdk`, `android-sdk`, `android-ndk`, `dotnet`,
+  `codelldb`, `wix`...), um título e uma descrição;
 - a versão fixada e, por plataforma (`windows-x86_64`, `linux-x86_64`, `macos-aarch64`...), os
   arquivos: nome, tamanho e **SHA-256** — o manifesto embutido no Aylis
   (`resources/packages.lock.json`, sucessor do `tools.lock.json`). O hash vem só dele: a origem
   do arquivo nunca é confiável por si;
 - o que instalar faz: extrair (zip, tar.gz, tar.xz; no Windows, o `.cab` pelo `expand.exe` do
   sistema, o formato do runtime de versão fixa do WebView2) numa pasta própria e, se preciso, um passo
-  fixo do Aylis (ligar o toolchain do Rust, apontar o `JAVA_HOME`, instalar as wheels do pip
-  sem rede...). Nada de script vindo do pacote;
+  fixo do Aylis (ligar o toolchain do Rust, apontar o `JAVA_HOME`...). Nada de script vindo do
+  pacote;
 - de quais outros depende (`rust-android` precisa de `rust`, `android-ndk` de `android-sdk`).
 
 Instalado vai para `%USERPROFILE%\.aylis\tools\<nome>\<versão>` (fora do `AppData`: o Claude
@@ -81,15 +80,8 @@ O download respeita o proxy do sistema e tem prazo; um erro diz qual arquivo, de
 
 **Pacote feito pelo Aylis.** O que não tem origem oficial leva, no lugar da `url`, o comando que
 o gera (`"built": "aylis-tool skia-android"`): o `pack` o leva do cache, e o `packages update`
-o pula (o comando grava o hash). São dois:
-
-- o `skia-android-armv7`: o Skia do Android de 32 bits, que o projeto do Skia não publica pronto
-  (o publicar com `armeabi-v7a` o instala);
-- o `fpc`: o Free Pascal 3.2.2 do Windows, que só tem instalador (Inno Setup). `aylis-tool
-  fpc-package --installer fpc-3.2.2.win32.and.win64.exe --innoextract innoextract.exe` confere o
-  SHA-256 do instalador oficial (SourceForge), tira os arquivos com o
-  [innoextract](https://constexpr.org/innoextract/) sem executar o instalador e monta o zip com o
-  compilador, as mensagens e as units de 64 bits.
+o pula (o comando grava o hash). É o `skia-android-armv7`: o Skia do Android de 32 bits, que o
+projeto do Skia não publica pronto (o publicar com `armeabi-v7a` o instala).
 
 Quem distribui roda o comando, depois o `pack`, e sobe o arquivo com os outros.
 
@@ -108,12 +100,12 @@ Android Studio).
   os pacotes instalados dão).
 - **A IDE**: Ferramentas → Pacotes de ferramentas… (a lista, instalar e remover, com o
   progresso; as origens na aba Pacotes das Opções da IDE). O "Corrigir…" da verificação de ambiente instala o pacote que resolve o item.
-- **O instalador da IDE**: uma página só, agrupada. A IDE com o Rust é obrigatória (sem ele o
-  Aylis não funciona); as outras linguagens e as plataformas de destino (Android, navegador) são
-  opcionais, e cada uma marcada vem com tudo o que precisa: no fim, o `aylis-tool setup` dela
-  instala o compilador ou o interpretador, o depurador e o servidor de linguagem (o mesmo do
-  "Configurar linguagens" da IDE), dos pacotes da pasta `pacotes` ao lado do instalador ou do
-  fabricante. Os projetos de exemplo não vão no instalador.
+- **O instalador da IDE**: a IDE com o Rust, que é obrigatório (sem ele o Aylis não funciona):
+  no fim, o `aylis-tool setup` instala o compilador, o depurador e o servidor de linguagem do
+  Rust, dos pacotes da pasta `pacotes` ao lado do instalador, das origens das Opções ou do
+  fabricante. As plataformas de destino (Android, navegador) se configuram depois, na IDE
+  (Ferramentas → Verificar ambiente) ou com `aylis-tool setup --target android|web`. Os
+  projetos de exemplo não vão no instalador.
 
 ## A verificação de ambiente
 

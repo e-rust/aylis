@@ -1,10 +1,9 @@
 //! Os ícones de pacote tipados e conferidos: a constante (`aylis::icons::material::ADD`) citada no
 //! código conta como uso e vai para o app; as propriedades de ícone têm o `IconRef` no acesso
-//! tipado do Rust e as constantes dos ícones citados nas outras linguagens; o check aponta o nome
-//! que o pacote não tem (nos forms, no código, na lista `icons`) com o nome atual de um nome
-//! antigo do Material Icons, e o ícone do app num formato que não lê.
+//! tipado; o check aponta o nome que o pacote não tem (nos forms, no código, na lista `icons`) com
+//! o nome atual de um nome antigo do Material Icons, e o ícone do app num formato que não lê.
 
-use aylis_project::{Language, Project, check, codegen, create};
+use aylis_project::{Project, check, codegen, create};
 
 fn temp(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("aylis-typed-icons-{name}-{}", std::process::id()));
@@ -74,7 +73,7 @@ fn the_constants_imported_in_a_list_are_found() {
 fn the_check_warns_about_the_icon_imports_it_cannot_follow() {
     // Com o `*` ou um apelido para o módulo, o build não sabe que ícones o código usa: o check
     // avisa, porque o ícone sumiria do app sem erro de compilação.
-    let project = create(&temp("opaque"), "Toca", Language::Rust).unwrap();
+    let project = create(&temp("opaque"), "Toca").unwrap();
     with_button(&project, "material:home");
     append_code(&project, "\nuse aylis::icons::material::*;\nuse aylis::icons::fluent as fl;\n");
     let issues = check::project(&project, None, false);
@@ -85,7 +84,7 @@ fn the_check_warns_about_the_icon_imports_it_cannot_follow() {
 
 #[test]
 fn a_constant_in_the_code_puts_the_icon_in_the_app() {
-    let project = create(&temp("embed"), "Toca", Language::Rust).unwrap();
+    let project = create(&temp("embed"), "Toca").unwrap();
     with_button(&project, "material:home");
     append_code(&project, "\nfn tocar() -> aylis::IconRef { aylis::icons::material_rounded::PLAY_ARROW.into() }\n");
     codegen::generate(&project).unwrap();
@@ -97,7 +96,7 @@ fn a_constant_in_the_code_puts_the_icon_in_the_app() {
 
 #[test]
 fn the_icon_properties_are_typed_in_rust() {
-    let project = create(&temp("rust"), "Toca", Language::Rust).unwrap();
+    let project = create(&temp("rust"), "Toca").unwrap();
     with_button(&project, "material:home");
     codegen::generate(&project).unwrap();
     let button = std::fs::read_to_string(project.code_dir().join("generated/components/classes/Button.rs")).unwrap();
@@ -108,35 +107,8 @@ fn the_icon_properties_are_typed_in_rust() {
 }
 
 #[test]
-fn the_other_languages_get_the_cited_icon_constants() {
-    for (language, code, expected) in [
-        (Language::Python, "\n# icons.material.ADD\n", vec!["class icons:", "    class material:", "        ADD = \"material:add\""]),
-        (Language::TypeScript, "\n// icons.material_rounded.PLAY_ARROW\n", vec!["export const icons = {", "    material_rounded: {", "        PLAY_ARROW: \"material-rounded:play_arrow\","]),
-        (Language::CSharp, "\n// icons.fluent.PAUSE_FILL\n", vec!["public static class icons", "public const string PAUSE_FILL = \"fluent:pause-fill\";"]),
-        (Language::Pascal, "\n{ icons_material_ADD }\n", vec!["  icons_material_ADD = 'material:add';"]),
-    ] {
-        let project = create(&temp(&format!("{language:?}")), "Toca", language).unwrap();
-        with_button(&project, "material:home");
-        append_code(&project, code);
-        codegen::generate(&project).unwrap();
-        let file = project.code_dir().join(aylis_project::bindings::file(language));
-        let text = std::fs::read_to_string(&file).unwrap();
-        for e in &expected {
-            assert!(text.contains(e), "{language:?}: falta {e:?} em {}", file.display());
-        }
-        if language == Language::Pascal {
-            let constants = text.find("icons_material_ADD").unwrap();
-            assert!(constants < text.find("\nimplementation").unwrap(), "no interface do Pascal");
-        }
-        if language == Language::CSharp {
-            assert!(text.trim_end().ends_with('}'), "dentro do namespace");
-        }
-    }
-}
-
-#[test]
 fn missing_and_renamed_icons_are_pointed_with_the_current_name() {
-    let mut project = create(&temp("check"), "Toca", Language::Rust).unwrap();
+    let mut project = create(&temp("check"), "Toca").unwrap();
     project.icons = vec!["material:panorama_fish_eye".into(), "material:add".into(), "sempacote".into()];
     project.publish.icon = "assets/images/logo.gif".into();
     project.save().unwrap();

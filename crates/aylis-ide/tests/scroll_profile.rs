@@ -1,5 +1,5 @@
-//! Medição da rolagem do editor de código (não roda nos testes comuns): abre o `aylis.pas` do
-//! `examples/ProcessamentoAssincrono` na janela de código, rola com a roda quadro a quadro e
+//! Medição da rolagem do editor de código (não roda nos testes comuns): abre o `Form.rs` gerado
+//! do `examples/Calculadora` (~1100 linhas) na janela de código, rola com a roda quadro a quadro e
 //! mede cada etapa (roda, `tick`, pintura) e, no Windows x64, onde o tempo vai (a amostragem
 //! da pilha do profiler).
 //!
@@ -26,23 +26,23 @@ fn stats(name: &str, v: &mut [f64]) {
 #[test]
 #[ignore]
 fn profile_scrolling_the_code_editor() {
-    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/ProcessamentoAssincrono/pascal/src/aylis.pas");
+    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/Calculadora/rust/generated/components/classes/Form.rs");
     // `AYLIS_PROFILE_FULL=1`: a IDE inteira (uma cópia do projeto aberta, o fonte no editor
     // embutido); senão, só a janela de código.
     let full = std::env::var("AYLIS_PROFILE_FULL").is_ok();
     let (mut ui, ide_form, file) = if full {
         let copy = std::env::temp_dir().join(format!("aylis_scroll_profile_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&copy);
-        aylis_tools::copy_dir(&file.parent().unwrap().join("../.."), &copy).unwrap();
+        aylis_tools::copy_dir(&file.parent().unwrap().join("../../../.."), &copy).unwrap();
         let state = aylis_ide::state::shared(aylis_ide::document::Document::new());
         let ide = aylis_ide::app::build(state.clone());
         let mut ui = ide.ui;
-        aylis_ide::actions::open_recent(&mut ui, &state, &ide.ids, &copy.join("ProcessamentoAssincrono.aylisproj"));
+        aylis_ide::actions::open_recent(&mut ui, &state, &ide.ids, &copy.join("Calculadora.aylisproj"));
         aylis_ide::app::refresh(&mut ui, &state, &ide.ids);
         // O F12: o código no centro da IDE (o editor embutido), onde o fonte vai abrir.
         aylis_ide::actions::open_code(&mut ui, &state, None);
         aylis_ide::app::refresh(&mut ui, &state, &ide.ids);
-        (ui, Some(ide.form), copy.join("pascal/src/aylis.pas"))
+        (ui, Some(ide.form), copy.join("rust/generated/components/classes/Form.rs"))
     } else {
         let mut ui = Ui::new();
         aylis_controls::register(&mut ui);

@@ -128,7 +128,7 @@ fn freeing_many_at_once_keeps_the_indexes_right() {
     assert_eq!(ui.free_many(&rows), 0);
 }
 
-/// O `count_named` (o protocolo confere que um nome solto é único) segue as mudanças: um nome
+/// O `count_named` (o Inspetor e o MCP conferem que um nome solto é único) segue as mudanças: um nome
 /// novo, o mesmo nome em outro form, renomear e liberar.
 #[test]
 fn count_named_follows_the_changes() {

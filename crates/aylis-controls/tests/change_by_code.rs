@@ -1,5 +1,5 @@
 //! Mudar o valor de um controle pelo código dispara o `on_change` (decidido pelo
-//! autor na conferência de 08/11): o `set_prop`, o acesso tipado e o protocolo. Com o mesmo
+//! autor na conferência de 08/11): o `set_prop`, o acesso tipado e o Inspetor. Com o mesmo
 //! argumento que o controle manda quando o usuário muda; só se o valor mudou; e não no
 //! designer nem ao carregar.
 

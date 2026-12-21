@@ -14,7 +14,9 @@ use std::path::{Path, PathBuf};
 use toml_edit::{DocumentMut, Item, Table, value};
 
 /// O comentário acima de cada chave gravada pelo Aylis.
-pub const MARK: &str = "# Gravado pelo Aylis (Opções → Rust e Python; desmarque lá para tirar)";
+pub const MARK: &str = "# Gravado pelo Aylis (Opções → Rust; desmarque lá para tirar)";
+/// O começo do [`MARK`], que reconhece também as chaves gravadas com um texto anterior.
+const MARK_PREFIX: &str = "# Gravado pelo Aylis";
 
 /// A chave das Opções (`settings`): `off` desliga; vazia ou qualquer outra, ligada.
 pub const SETTING: &str = "global_cargo_config";
@@ -90,7 +92,7 @@ pub fn apply_to(path: &Path, on: bool, target: &Path) -> Result<(), String> {
 }
 
 fn is_ours(key: &toml_edit::Key) -> bool {
-    key.leaf_decor().prefix().and_then(|p| p.as_str()).is_some_and(|p| p.contains(MARK))
+    key.leaf_decor().prefix().and_then(|p| p.as_str()).is_some_and(|p| p.contains(MARK_PREFIX))
 }
 
 fn table_at<'a>(mut table: &'a Table, path: &[&str]) -> Option<&'a Table> {

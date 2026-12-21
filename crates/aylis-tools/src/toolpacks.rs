@@ -1,6 +1,6 @@
 //! Os pacotes de ferramentas (o desenho está em `docs/pacotes.md`): o Rust, o JDK, o SDK e o
-//! NDK do Android, o Python, o Node, o .NET, o Go, os depuradores, os servidores de
-//! linguagem... instalados pelo Aylis sem administrador e sem ir a site nenhum.
+//! NDK do Android, o depurador, o WiX e o NSIS... instalados pelo Aylis sem administrador e sem
+//! ir a site nenhum.
 //!
 //! - O manifesto embutido (`resources/packages.lock.json`, [`Manifest::embedded`]) fixa a
 //!   versão, os arquivos de cada plataforma com o tamanho e o **SHA-256**, as dependências e
@@ -55,7 +55,7 @@ pub fn platform() -> String {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Install {
     /// Extrai cada arquivo na pasta do pacote (`into`, `strip`, `prefix` de cada um) ou, se
-    /// não for compactado, copia. Serve para o JDK, o SDK do Android, o Node, as wheels do pip
+    /// não for compactado, copia. Serve para o JDK, o SDK do Android
     /// e os pacotes do npm (que são zip e tar.gz).
     Extract,
     /// Tarballs de componentes do Rust (`rustc`, `cargo`, `rust-std`...): extrai e junta os
@@ -80,7 +80,7 @@ pub struct FileSpec {
     pub url: Option<String>,
     /// Quantas pastas do começo de cada entrada tirar (`jdk-17.0.21+9/bin` → `bin`).
     pub strip: usize,
-    /// Só as entradas abaixo desta pasta, sem ela (`tools` do pacote NuGet do Python).
+    /// Só as entradas abaixo desta pasta, sem ela (`tools` de um pacote NuGet).
     pub prefix: Option<String>,
     /// A subpasta do pacote onde extrair (`platforms/android-36`); vazia, a raiz.
     pub into: String,
@@ -171,7 +171,6 @@ struct RawPackage {
 #[derive(Clone, Debug)]
 pub struct Manifest {
     packages: Vec<RawPackage>,
-    managers: Map<String, Value>,
 }
 
 impl Manifest {
@@ -197,8 +196,7 @@ impl Manifest {
                 }
             }
         }
-        let managers = root["managers"].as_object().cloned().unwrap_or_default();
-        Ok(Manifest { packages, managers })
+        Ok(Manifest { packages })
     }
 
     /// Os nomes, na ordem do manifesto.
@@ -233,11 +231,6 @@ impl Manifest {
     /// Todos os pacotes, vistos desta plataforma.
     pub fn packages(&self) -> Vec<Package> {
         self.names().iter().filter_map(|n| self.package(n)).collect()
-    }
-
-    /// A versão fixada de algo que vem por gerenciador (`gopls`, `typescript`...).
-    pub fn manager_version(&self, name: &str) -> String {
-        self.managers.get(name).and_then(Value::as_str).unwrap_or_default().to_string()
     }
 
     /// `names` e as dependências deles, cada dependência antes de quem a usa.
@@ -1016,7 +1009,7 @@ fn extract_tar<R: Read>(mut tar: tar::Archive<R>, to: &Path, strip: usize, prefi
                 let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode));
             }
         } else if kind.is_symlink() {
-            // Um atalho relativo que fica dentro da pasta (os do JDK e do Node no
+            // Um atalho relativo que fica dentro da pasta (os do JDK no
             // Linux); no Windows, os pacotes não têm.
             let target = entry.link_name().map_err(|e| at(e.to_string()))?.map(|t| t.into_owned()).unwrap_or_default();
             write_symlink(&path, &raw, &target, to).map_err(at)?;

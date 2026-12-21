@@ -154,7 +154,7 @@ export CARGO_TARGET_DIR="$HOME/.aylis-wsl/target"
 cd "$S/$C"
 "#,
         project = quote(&to_linux(&project.dir())),
-        code = project.language.folder(),
+        code = aylis_project::CODE_FOLDER,
     )
 }
 
@@ -181,7 +181,7 @@ pub fn linux_library_file(project: &Project) -> String {
 }
 
 /// O Executar de uma biblioteca no Linux: compila o `cdylib` e chama a função exportada pelo
-/// `aylis-tool load-library` de Linux (o mesmo que as outras linguagens compilam no WSL). O
+/// `aylis-tool load-library` de Linux (compilado no WSL). O
 /// hospedeiro do projeto (`output.host`) é um programa do Windows: aqui não vale.
 fn run_library_script(project: &Project) -> String {
     let mut s = prepare(project);
@@ -219,35 +219,6 @@ if ! command -v cargo >/dev/null; then echo "o Rust não está instalado no Linu
 export CARGO_TARGET_DIR="$HOME/.aylis-wsl/target"
 "#;
 
-/// Prepara a linguagem do projeto no WSL pelo `aylis-tool setup` (o Rust do WSL é o do rustup,
-/// já conferido no começo). Sem ela pronta, avisa e segue: o erro de verdade vem depois.
-fn language_setup(project: &Project) -> String {
-    if project.language == aylis_project::Language::Rust {
-        return String::new();
-    }
-    format!(
-        "echo '▶ Preparando {language} no Linux…'\n\"$T\" setup {lang} || echo \"aviso: o {language} do Linux não ficou pronto (veja acima)\"\n",
-        language = project.language.name(),
-        lang = project.language.folder(),
-    )
-}
-
-/// O script do Executar das outras linguagens: o mesmo Executar do Linux, pelo `aylis-tool` de
-/// Linux compilado no WSL (como o [`publish_with_tool_script`]), com o `aylis-host` de Linux ao
-/// lado dele (o `aylis-tool run` o procura na pasta do próprio executável). O backend compila
-/// em `.aylis/build-wsl` (`run::backend_build_dir`), sem misturar com o do Windows. Sem o canal
-/// da IDE, como o do Rust: a chave da IDE está no Windows.
-pub fn run_with_tool_script(project: &Project) -> String {
-    let root = quote(&to_linux(Path::new(&crate::aylis_root())));
-    format!(
-        "{TOOL_HEADER}{tool}cargo build --release --manifest-path {root}/Cargo.toml -p aylis-host --bin aylis-host\n{setup}{display}exec \"$T\" run {project}\n",
-        tool = linux_tool(),
-        setup = language_setup(project),
-        display = display_env(),
-        project = quote(&to_linux(&project.path)),
-    )
-}
-
 /// O começo dos scripts que usam o `aylis-tool` de Linux: compila-o (só a primeira vez demora)
 /// e põe em `T`.
 fn linux_tool() -> String {
@@ -279,18 +250,17 @@ pub fn publish_script(project: &Project, out: &Path, app_file: &str) -> String {
     s
 }
 
-/// O script da publicação das outras linguagens: o mesmo publicar do Linux, pelo `aylis-tool`
-/// de Linux compilado no WSL a partir do código do Aylis desta máquina (só a primeira vez
-/// demora; fica em `~/.aylis-wsl/target`). Ele prepara a linguagem no WSL (`setup`; o Rust do
-/// WSL é o do rustup, já conferido acima) e publica no `out` (no Windows), com o pacote quando
-/// `deb` (pedido do autor em 21/11: o `.deb` de um app no Windows e no Linux).
+/// O script da publicação pelo `aylis-tool` de Linux (os pacotes `.rpm`, AppImage e Flatpak,
+/// que só saem no Linux): o mesmo publicar do Linux, pelo `aylis-tool` compilado no WSL a
+/// partir do código do Aylis desta máquina (só a primeira vez demora; fica em
+/// `~/.aylis-wsl/target`), no `out` (no Windows), com o pacote quando `deb` (pedido do autor
+/// em 21/11: o `.deb` de um app no Windows e no Linux).
 pub fn publish_with_tool_script(project: &Project, out: &Path, deb: bool) -> String {
     format!(
-        r#"{TOOL_HEADER}{tool}{setup}echo '▶ Publicando {name} (Linux)…'
+        r#"{TOOL_HEADER}{tool}echo '▶ Publicando {name} (Linux)…'
 "$T" publish {project} --out {out}{installer}
 "#,
         tool = linux_tool(),
-        setup = language_setup(project),
         name = project.name,
         project = quote(&to_linux(&project.path)),
         out = quote(&to_linux(out)),
@@ -319,7 +289,6 @@ pub fn run(distro: &str, script: &str, control: &Control, sink: Sink, program_ou
     })
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -332,29 +301,21 @@ mod tests {
         assert_eq!(pick(&[]), None);
     }
 
-    /// O Executar das outras linguagens no WSL segue o publicar: o `aylis-tool` e o
-    /// `aylis-host` de Linux, a linguagem preparada e o `run` do projeto com a janela do WSLg.
+    /// O publicar pelo `aylis-tool` de Linux (os pacotes que só saem no Linux) compila o
+    /// `aylis-tool` no WSL e publica no `out`; o Executar compila na pasta-espelho, sem ele.
     #[test]
-    fn the_other_languages_run_through_the_linux_tool() {
+    fn the_linux_packages_publish_through_the_linux_tool() {
         let base = std::env::temp_dir().join(format!("aylis_wsl_script_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        let go = aylis_project::create(&base, "OlaGo", aylis_project::Language::Go).unwrap();
-        let script = run_with_tool_script(&go);
-        assert!(script.starts_with("set -e\n"), "{script}");
-        assert!(script.contains("-p aylis-tools --bin aylis-tool"), "{script}");
-        assert!(script.contains("-p aylis-host --bin aylis-host"), "{script}");
-        assert!(script.contains("\"$T\" setup go"), "{script}");
-        assert!(script.contains("GALLIUM_DRIVER=d3d12"), "{script}");
-        let project = quote(&to_linux(&go.path));
-        assert!(script.trim_end().ends_with(&format!("exec \"$T\" run {project}")), "{script}");
-        // O publicar continua o mesmo.
-        let publish = publish_with_tool_script(&go, Path::new("C:/saida"), true);
-        assert!(publish.contains("\"$T\" setup go") && publish.contains("--out '/mnt/c/saida' --installer"), "{publish}");
-        // O Rust compila na pasta-espelho, sem o `aylis-tool` de Linux.
-        let rust = aylis_project::create(&base, "OlaRust", aylis_project::Language::Rust).unwrap();
-        assert!(language_setup(&rust).is_empty());
-        assert!(run_script(&rust).contains("cargo build --bin"));
+        let rust = aylis_project::create(&base, "OlaRust").unwrap();
+        let publish = publish_with_tool_script(&rust, Path::new("C:/saida"), true);
+        assert!(publish.starts_with("set -e\n"), "{publish}");
+        assert!(publish.contains("-p aylis-tools --bin aylis-tool"), "{publish}");
+        assert!(!publish.contains("aylis-host") && !publish.contains("\"$T\" setup"), "{publish}");
+        assert!(publish.contains("--out '/mnt/c/saida' --installer"), "{publish}");
+        let run = run_script(&rust);
+        assert!(run.contains("cargo build --bin") && run.contains("GALLIUM_DRIVER=d3d12"), "{run}");
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -365,7 +326,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!("aylis_wsl_library_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        let mut lib = aylis_project::create_kind(&base, "Vendas", aylis_project::Language::Rust, aylis_project::ProjectKind::Library).unwrap();
+        let mut lib = aylis_project::create_kind(&base, "Vendas", aylis_project::ProjectKind::Library).unwrap();
         lib.output.entry = "hello".into();
         let script = run_script(&lib);
         assert!(script.contains("cargo build --lib\n") && !script.contains("cargo build --bin"), "{script}");

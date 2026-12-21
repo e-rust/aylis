@@ -8,7 +8,7 @@
 //! Um form com todas as classes (todos os registros e enums gerados), e cada um citado pelo
 //! nome com os dois `use *`. Compila o projeto (`cargo check`).
 
-use aylis_project::{Language, create};
+use aylis_project::create;
 use aylis_tools::process::{Control, Event, cargo};
 
 mod common;
@@ -17,7 +17,7 @@ mod common;
 fn the_typed_records_and_enums_do_not_clash_with_the_prelude() {
     // Numa pasta fixa (`common::fixed_dir`): o que o projeto compilou fica para a próxima rodada.
     let base = common::fixed_dir("prelude_names");
-    let mut project = create(&base.path, "Nomes", Language::Rust).unwrap();
+    let mut project = create(&base.path, "Nomes").unwrap();
     // O Aylis deste repositório (o padrão é o do crates.io, que não tem a mudança em teste).
     project.sdk = aylis_project::codegen::aylis_root().to_string();
     project.save().unwrap();

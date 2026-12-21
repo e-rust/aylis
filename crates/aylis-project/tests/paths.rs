@@ -54,7 +54,7 @@ fn forms_outside_the_project_are_refused() {
     let dir = std::env::temp_dir().join(format!("aylis_proj_outside_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let mut project = aylis_project::create(&dir, "Fora", aylis_project::Language::Rust).unwrap();
+    let mut project = aylis_project::create(&dir, "Fora").unwrap();
     project.forms[0].file = "../../fora.json".into();
     project.save().unwrap();
     let err = aylis_project::Project::open(&project.path).unwrap_err();
@@ -97,7 +97,8 @@ fn a_project_inside_another_aylis_clone_points_to_the_clone() {
         std::fs::create_dir_all(clone.join("crates").join(krate)).unwrap();
         std::fs::write(clone.join("crates").join(krate).join("Cargo.toml"), "").unwrap();
     }
-    std::fs::create_dir_all(clone.join("clients")).unwrap();
+    std::fs::create_dir_all(clone.join("resources")).unwrap();
+    std::fs::write(clone.join("resources/components.json"), "{}").unwrap();
     let project = clone.join("examples/Paint");
     std::fs::create_dir_all(project.join("rust")).unwrap();
     std::fs::write(project.join("Paint.aylisproj"), "{}").unwrap();

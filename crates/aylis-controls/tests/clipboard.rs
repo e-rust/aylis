@@ -1,5 +1,5 @@
 //! A área de transferência do Aylis: o que a plataforma não guarda fica no processo até outro
-//! app copiar por cima; o `Clipboard` faz o mesmo pelo nome (os métodos do protocolo); o
+//! app copiar por cima; o `Clipboard` faz o mesmo pelo nome (os métodos do `invoke`); o
 //! PaintBox e o `Image` copiam e colam a imagem por ela.
 
 use std::cell::RefCell;

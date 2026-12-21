@@ -3,7 +3,6 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use aylis_project::Language;
 use aylis_tools::{Target, env, env_cache};
 
 /// Uma plataforma que não roda processo nenhum nesta máquina (o iOS fora do Mac, o "Linux
@@ -24,14 +23,14 @@ fn the_stored_result_is_reused_until_forced() {
     let file = temp_file("reuse");
     let target = quiet_target();
     let targets = [target];
-    let mut request = env::Request::new(Language::Rust, &targets, None);
+    let mut request = env::Request::new(&targets);
     request.cache_file = Some(file.clone());
     let first = env::check_with(&request, &|_, _| {});
     assert!(!first.is_empty());
     // O resultado guardado, mexido à mão: se a próxima conferência devolver o mexido, ela não
     // conferiu de novo.
     let mut cache = env_cache::Cache::read(&file);
-    let key = env_cache::key(target, Language::Rust);
+    let key = env_cache::key(target);
     cache.entries.get_mut(&key).expect("guardado").checks[0].detail = "do arquivo".into();
     std::fs::write(&file, serde_json::to_string(&cache.to_json()).unwrap()).unwrap();
     let seen = std::sync::Mutex::new(Vec::new());
@@ -51,12 +50,12 @@ fn a_cached_result_with_missing_items_is_rechecked_before_running() {
     let file = temp_file("missing");
     let target = quiet_target();
     let targets = [target];
-    let mut request = env::Request::new(Language::Rust, &targets, None);
+    let mut request = env::Request::new(&targets);
     request.cache_file = Some(file.clone());
     let first = env::check_with(&request, &|_, _| {});
     // Guardado como "falta algo" (a pessoa já pode ter instalado): o F9 confere de novo.
     let mut cache = env_cache::Cache::read(&file);
-    let key = env_cache::key(target, Language::Rust);
+    let key = env_cache::key(target);
     let entry = cache.entries.get_mut(&key).unwrap();
     entry.checks = vec![env::Check { status: env::Status::Missing, detail: "do arquivo".into(), ..first[0].clone() }];
     std::fs::write(&file, serde_json::to_string(&cache.to_json()).unwrap()).unwrap();
@@ -72,23 +71,23 @@ fn a_cached_result_with_missing_items_is_rechecked_before_running() {
 #[ignore]
 fn environment_check_timings() {
     let t = Instant::now();
-    let shown = env_cache::cached(Language::Rust);
+    let shown = env_cache::cached();
     println!("abrir com o guardado (ler o arquivo): {:?} ({} plataformas)", t.elapsed(), shown.len());
     let t = Instant::now();
     aylis_tools::setup::refresh_path();
     println!("refresh_path: {:?}", t.elapsed());
     let t = Instant::now();
-    let _ = env::check(Language::Rust, &Target::ALL, None);
+    let _ = env::check(&Target::ALL);
     println!("reconferência completa (Verificar de novo), em paralelo: {:?}", t.elapsed());
     for target in Target::ALL {
         let t = Instant::now();
-        let _ = env::check(Language::Rust, &[target], None);
+        let _ = env::check(&[target]);
         println!("  só {} (forçado): {:?}", target.name(), t.elapsed());
     }
     let t = Instant::now();
-    let _ = env::check_with(&env::Request::new(Language::Rust, &Target::ALL, None), &|_, _| {});
+    let _ = env::check_with(&env::Request::new(&Target::ALL), &|_, _| {});
     println!("reconferência sem mudança (todas, com o aparelho do Android): {:?}", t.elapsed());
-    let mut request = env::Request::new(Language::Rust, &[Target::Desktop], None);
+    let mut request = env::Request::new(&[Target::Desktop]);
     request.live = false;
     request.recheck_missing = true;
     let t = Instant::now();

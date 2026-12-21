@@ -11,7 +11,6 @@
 //! | [`ApplicationEvents`] | os eventos da aplicação inteira |
 //! | [`ServiceEvents`] | o ciclo de um serviço do sistema |
 //! | [`EventInterceptor`] | vê (e recusa) os eventos antes dos handlers |
-//! | [`BusyWatcher`] | o que fazer enquanto o backend está ocupado |
 //! | [`FolderWatcher`] | avisa quando os arquivos de uma pasta mudam (feature `folder-watcher`) |
 //! | [`ProcessWatcher`] | avisa quando um programa abre ou fecha; [`processes`] lista os que rodam |
 //!
@@ -39,7 +38,6 @@ pub fn register(ui: &mut Ui) {
     ui.register_class::<ApplicationEvents>("System");
     ui.register_class::<ServiceEvents>("System");
     ui.register_class::<EventInterceptor>("System");
-    ui.register_class::<BusyWatcher>("System");
     ui.register_class::<FolderWatcher>("System");
     ui.register_class::<ProcessWatcher>("System");
 }
@@ -283,7 +281,7 @@ impl Component for DataModule {
 /// componente que a mostrou não está vivo, ou quando o app abriu pelo toque (sem janela ainda):
 /// recusar (ou responder `open_window = false`) faz o app não abrir a janela.
 ///
-/// Os métodos do app inteiro, para todas as linguagens: `start_with_login()` e
+/// Os métodos do app inteiro, pelo nome: `start_with_login()` e
 /// `set_start_with_login(on, arguments)` (o app abre sozinho quando o usuário entra no sistema,
 /// com os argumentos dados; a decisão é do app, que costuma pôr a opção nas preferências),
 /// `release_single_instance()` (solta a trava do `single_instance` antes de o app relançar a si
@@ -320,7 +318,7 @@ impl Component for DataModule {
 /// - `on_session_ending` e `on_session_end`: o sistema vai desligar, reiniciar ou sair da conta.
 ///   Os dois rodam na hora, dentro do aviso do sistema. O `on_session_ending` pergunta: recusar (o
 ///   erro do handler) segura o desligamento, e a mensagem do erro aparece na tela do Windows que
-///   lista os apps que o seguram (o usuário ainda pode forçar); o backend que responde depois não
+///   lista os apps que o seguram (o usuário ainda pode forçar); o handler que adia a resposta não
 ///   segura. O `on_session_end` é a última chance de gravar (o Windows dá uns 5 s). No Windows,
 ///   os dois; no Linux, o `on_session_end` no desligamento (o `PrepareForShutdown` do logind, com o
 ///   app segurando o desligamento até o handler acabar) e no `SIGTERM` do fim da sessão (sair
@@ -511,7 +509,7 @@ fn list_arg(value: &aylis_core::PropValue) -> Vec<String> {
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct ExceptionEvent {
-    /// A mensagem (a do `panic!`, a da exceção do backend).
+    /// A mensagem (a do `panic!`, a do erro do handler).
     pub message: String,
     /// Onde: o caminho do componente (`frmPedido.btnSalvar`), vazio se não se sabe.
     pub path: String,
@@ -653,7 +651,7 @@ impl PropEnum for InterceptScope {
 /// evento, os argumentos e o handler ligado, e pode cancelar (`ui.cancel_event()`
 /// ou a exceção com mensagem); `after_intercept` roda depois do handler.
 /// `events` e `classes` filtram (nomes separados por `;`; vazio = todos, menos os contínuos,
-/// como mover o mouse). Veja `aylis_core` (`intercept.rs`) para a ordem e o backend remoto.
+/// como mover o mouse). Veja `aylis_core` (`intercept.rs`) para a ordem e a resposta adiada.
 pub struct EventInterceptor {
     /// Onde vale: `form` (só os componentes do form dele) ou `application` (todos os forms).
     pub scope: InterceptScope,
@@ -686,72 +684,6 @@ impl Component for EventInterceptor {
         enabled: bool => "Behavior",
         tag: i64 => "Misc";
         events: on_intercept, after_intercept
-    }
-}
-
-// ---------------------------------------------------------------------------
-// BusyWatcher
-
-/// O que a tela mostra enquanto o backend está ocupado.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum BusyAction {
-    /// O cursor de espera e, depois de uns 3 s, o indicador do aylis.
-    #[default]
-    Default,
-    /// O `busy_form` (um form com o progresso, a animação, o que for).
-    Form,
-    /// Nada visível (a entrada continua recusada, com `block_input`).
-    None,
-}
-
-impl PropEnum for BusyAction {
-    const NAMES: &'static [&'static str] = &["default", "form", "none"];
-    fn from_index(index: usize) -> Option<Self> {
-        [Self::Default, Self::Form, Self::None].get(index).copied()
-    }
-    fn index(self) -> usize {
-        self as usize
-    }
-}
-
-/// A espera pelo backend em outro processo (não visual, no form principal): o que a tela faz
-/// quando um handler do backend passa do `delay` sem terminar. Sem ele, o padrão é o cursor de
-/// espera e, depois de uns 3 s, um indicador discreto. Conveniência para quem não pôs o
-/// trabalho pesado numa thread (veja `docs/threads.md`). `on_busy_start` roda antes de
-/// mostrar (recusar, `ui.refuse("")`, pula o `busy_form`) e `on_busy_end` depois de esconder,
-/// do lado da tela (em Rust ou no próprio `busy_form`).
-pub struct BusyWatcher {
-    /// Quanto esperar antes de mostrar, em milissegundos.
-    pub delay: i64,
-    /// O que mostrar enquanto espera: `default` (o cursor de espera e, depois de uns 3 s, o
-    /// indicador), `form` (o `busy_form`) ou `none` (nada visível).
-    pub action: BusyAction,
-    /// O form mostrado com `action = form`.
-    pub busy_form: Option<ComponentId>,
-    /// Recusa o clique (e guarda as teclas) enquanto o backend está ocupado.
-    pub block_input: bool,
-    /// O `busy_form` fica pelo menos isto à mostra (sem piscar), em milissegundos.
-    pub min_visible: i64,
-}
-
-impl Default for BusyWatcher {
-    fn default() -> Self {
-        Self { delay: 1000, action: BusyAction::Default, busy_form: None, block_input: true, min_visible: 300 }
-    }
-}
-
-impl Component for BusyWatcher {
-    fn class_name(&self) -> &'static str {
-        "BusyWatcher"
-    }
-
-    properties! {
-        delay: i64 [min(0.0), max(3600000.0)] => "Behavior",
-        action: BusyAction => "Behavior",
-        busy_form: Option<ComponentId> => "Behavior",
-        block_input: bool => "Behavior",
-        min_visible: i64 [min(0.0), max(3600000.0)] => "Behavior";
-        events: on_busy_start: (), on_busy_end: ()
     }
 }
 

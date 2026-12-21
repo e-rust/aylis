@@ -1,9 +1,8 @@
-//! Cobertura de handlers, em qualquer linguagem (4b da proposta de CI com LLM): os handlers que
+//! Cobertura de handlers (4b da proposta de CI com LLM): os handlers que
 //! os forms do projeto ligam a eventos, menos os que já rodaram. O que rodou vem do app em
 //! execução pelo canal de desenvolvimento (o observador de atividade do app avisa a IDE do
 //! primeiro disparo de cada handler), somado entre as execuções em `.aylis/coverage.json` (fora
-//! do controle de versão), até alguém limpar. Funciona igual nas 8 linguagens: não depende da
-//! ferramenta de cobertura de nenhuma.
+//! do controle de versão), até alguém limpar. Não depende de ferramenta de cobertura.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -180,7 +179,7 @@ pub fn report_json(project: &Project, report: &Report) -> Value {
     let mut missing = Vec::new();
     for (form, list) in by_form {
         let names: Vec<String> = list.iter().map(|h| h.handler.clone()).collect();
-        let places = crate::sync::handler_lines(project, project.language, form, &names);
+        let places = crate::sync::handler_lines(project, form, &names);
         for (i, h) in list.iter().enumerate() {
             let mut item = json!({ "form": h.form, "handler": h.handler, "events": h.events });
             if let Some((file, lines)) = &places {

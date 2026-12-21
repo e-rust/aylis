@@ -110,7 +110,7 @@ fn compare(text: Box<dyn TextService>, offscreen: Box<dyn OffscreenService>, nam
             assert_eq!(diff, 0, "{name}: o recorte {rect:?} × {scale} saiu diferente do mesmo pedaço do form inteiro ({diff} bytes; até {tones} tons, limite {tolerance})");
         }
     }
-    // Pelo nome (o protocolo): os mesmos pixels, em base64.
+    // Pelo nome (o `invoke`): os mesmos pixels, em base64.
     let (_, _, part) = ui.render_rgba(form, RectF::new(10.0, 20.0, 30.0, 40.0), 1.0).unwrap();
     let args: Vec<PropValue> = [10.0, 20.0, 30.0, 40.0].into_iter().map(PropValue::Float).collect();
     assert_eq!(ui.invoke(form, "render_rgba", &args), Ok(PropValue::String(image::encode_base64(&part))), "{name}: pelo invoke");

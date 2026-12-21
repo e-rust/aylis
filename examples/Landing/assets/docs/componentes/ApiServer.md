@@ -23,6 +23,7 @@ O servidor HTTP da API (console e serviço). Com `active`, atende as rotas de to
 | `metrics_path` | Caminho das métricas | texto | O caminho em que as métricas saem no formato do Prometheus (`/metrics`), fora do `base_path`; vazio: não saem. Sem o `metrics_token_env`, só este computador as lê. |
 | `metrics_days` | Guardar métricas por (dias) | inteiro | Guarda as métricas de cada minuto no banco por estes dias (as tabelas `aylis_api_metrics` e `aylis_api_statements`); 0: não guarda. Precisa do `metrics` e do `database`. |
 | `multi_instance` | Várias cópias no ar | lógico | Várias cópias do programa atendem a mesma API (o Docker com réplicas): as travas, os limites das rotas, os pedidos repetidos e as sessões passam a valer entre todas, pelo banco. |
+| `on_error_response` | Formatar os erros | texto | A função do fonte que escreve as respostas de erro no formato do app (`fn(&ApiError, &ApiContext) -> Result<ApiResponse, ApiError>`): as do próprio Aylis (os parâmetros, 401, 403, 404, 405, 413, 415, 429, 503, 504) e os `Err` dos handlers. O `ApiError` diz o status, a mensagem, o tipo (`kind()`) e cada parâmetro errado com a regra que falhou. Vazia: o `application/problem+json`. Se ela falhar, vai o `problem+json`, e a falha vai para o log. |
 | `stats_path` | Caminho das estatísticas | texto | O caminho da página das estatísticas (`/stats`), fora do `base_path`: os pedidos, os tempos, os erros e os comandos do banco. Precisa do `metrics`. Sem o `metrics_token_env`, só este computador a vê; com ele, a página pede o token. Vazio: não há página. |
 | `stats_page` | Pasta da página das estatísticas | texto | A página das estatísticas feita por você, como no `docs_page` (`assets/stats`). Vazio: a pronta. |
 | `stats_file` | Arquivo das estatísticas | texto | O arquivo SQLite em que as estatísticas ficam guardadas, ao lado do executável. Vazio: `data/<programa>-stats.db`. No Docker, ponha-o num volume. |
@@ -49,6 +50,7 @@ O servidor HTTP da API (console e serviço). Com `active`, atende as rotas de to
 | `title` | Título | texto | O nome da API na documentação (vazio: o do componente). |
 | `version` | Versão | texto | A versão da API na documentação (vazia: 1.0.0). |
 | `description` | Descrição | texto | O texto do alto da documentação: o que a API faz e como começar. |
+| `error_schema` | Esquema dos erros | texto | O JSON Schema do corpo dos erros na documentação (o formato do `on_error_response`, como `application/json`). Vazio: o do `problem+json`. |
 | `docs` | Quem vê a documentação | um de: `local`, `public`, `off` | Quem vê a página da documentação, com todas as rotas e o teste delas. Nasce só para este computador. |
 | `docs_path` | Caminho da documentação | texto | O caminho da página, fora do `base_path`; o OpenAPI (Swagger) fica em `openapi.json` dentro dele. Vazio: não há página. |
 | `docs_page` | Pasta da página da documentação | texto | A página da documentação feita por você: a pasta dos `assets` com o projeto web publicado (`assets/docs`). Vazio: a pronta. |

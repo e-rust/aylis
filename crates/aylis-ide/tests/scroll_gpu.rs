@@ -28,10 +28,10 @@ fn main() {
     profile_partial_repaint_on_the_gpu();
 }
 
-/// A IDE inteira com uma cópia do `ProcessamentoAssincrono` aberta e o `aylis.pas` no editor
+/// A IDE inteira com uma cópia da `Calculadora` aberta e um fonte gerado grande no editor
 /// embutido, em Full HD (lógico): a janela e o editor.
 fn ide_with_source(renderer: &aylis_skia::SkiaRenderer) -> (Ui, ComponentId, ComponentId) {
-    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/ProcessamentoAssincrono");
+    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/Calculadora");
     let copy = std::env::temp_dir().join(format!("aylis_scroll_gpu_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&copy);
     aylis_tools::copy_dir(&source, &copy).unwrap();
@@ -39,11 +39,11 @@ fn ide_with_source(renderer: &aylis_skia::SkiaRenderer) -> (Ui, ComponentId, Com
     let ide = aylis_ide::app::build(state.clone());
     let mut ui = ide.ui;
     ui.services_mut().text = Some(Box::new(renderer.text_service()));
-    aylis_ide::actions::open_recent(&mut ui, &state, &ide.ids, &copy.join("ProcessamentoAssincrono.aylisproj"));
+    aylis_ide::actions::open_recent(&mut ui, &state, &ide.ids, &copy.join("Calculadora.aylisproj"));
     aylis_ide::app::refresh(&mut ui, &state, &ide.ids);
     aylis_ide::actions::open_code(&mut ui, &state, None);
     aylis_ide::app::refresh(&mut ui, &state, &ide.ids);
-    let window = aylis_ide::codewindow::open(&mut ui, &copy.join("pascal/src/aylis.pas"), 1).unwrap();
+    let window = aylis_ide::codewindow::open(&mut ui, &copy.join("rust/generated/components/classes/Form.rs"), 1).unwrap();
     let form = ui.root_of(window.form);
     if let Some(cb) = ui.control_mut(form) {
         cb.set_size(1920.0, 1080.0);

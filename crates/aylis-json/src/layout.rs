@@ -2,6 +2,7 @@
 
 use aylis_core::{ComponentId, PropKind, PropValue, Ui, read_prop};
 use serde_json::{Map, Value};
+use std::collections::HashMap;
 
 use crate::value::{describe, from_prop, object, to_prop};
 use crate::{Error, FORMAT_VERSION, Result};
@@ -22,14 +23,23 @@ pub fn load(ui: &mut Ui, json: &str, parent: Option<ComponentId>) -> Result<Comp
     load_value(ui, &value, parent)
 }
 
-/// Como [`load`], a partir de um valor já lido (por exemplo vindo do protocolo).
+/// Como [`load`], a partir de um valor já lido (por exemplo vindo do MCP).
 ///
 /// Carregar não dispara o `on_change` dos valores.
 pub fn load_value(ui: &mut Ui, document: &Value, parent: Option<ComponentId>) -> Result<ComponentId> {
-    ui.without_change_events(|ui| load_document(ui, document, parent))
+    ui.without_change_events(|ui| load_document(ui, document, parent, &mut None))
 }
 
-fn load_document(ui: &mut Ui, document: &Value, parent: Option<ComponentId>) -> Result<ComponentId> {
+/// Como [`load_value`], mas a propriedade que a classe não tem não impede o form de abrir: vira
+/// um dos avisos devolvidos, e o valor dela volta ao arquivo quando o form for salvo ([`save`]).
+/// Para a IDE abrir um form gravado por outra versão sem perder o que ele tinha.
+pub fn load_value_keeping(ui: &mut Ui, document: &Value, parent: Option<ComponentId>) -> Result<(ComponentId, Vec<Error>)> {
+    let mut warnings = Some(Vec::new());
+    let id = ui.without_change_events(|ui| load_document(ui, document, parent, &mut warnings))?;
+    Ok((id, warnings.unwrap_or_default()))
+}
+
+fn load_document(ui: &mut Ui, document: &Value, parent: Option<ComponentId>, warnings: &mut Option<Vec<Error>>) -> Result<ComponentId> {
     let doc = object(document, "o documento").map_err(structure(""))?;
     if let Some(version) = doc.get("aylis") {
         let version = version.as_u64().ok_or_else(|| structure("")("\"aylis\" deve ser o número da versão".into()))?;
@@ -45,8 +55,9 @@ fn load_document(ui: &mut Ui, document: &Value, parent: Option<ComponentId>) -> 
     }
     let root = doc.get("root").ok_or_else(|| structure("")("falta \"root\"".into()))?;
 
-    let mut loader = Loader { ui, created: None, deferred: Vec::new(), bindings: Vec::new(), views: Vec::new(), errors: None };
+    let mut loader = Loader { ui, created: None, deferred: Vec::new(), bindings: Vec::new(), views: Vec::new(), errors: None, warnings: warnings.take() };
     let result = loader.node(root, parent, &mut Vec::new()).and_then(|id| loader.fixup().map(|_| id));
+    *warnings = loader.warnings.take();
     // As âncoras contam do tamanho do desenho, e não do tamanho do primeiro layout (o frame posto
     // numa célula de outro tamanho deixava o que é preso à direita no lugar do desenho).
     if let Ok(id) = result {
@@ -73,6 +84,9 @@ pub(crate) struct Loader<'a> {
     /// Com `Some`, os erros de propriedade e de classe são juntados aqui e o carregamento
     /// segue ([`validate`]): todos de uma vez, em vez de um por tentativa.
     pub(crate) errors: Option<Vec<Error>>,
+    /// Com `Some`, a propriedade que a classe não tem vira aviso aqui, e o form abre
+    /// ([`load_value_keeping`]): a IDE abre o form de outra versão.
+    pub(crate) warnings: Option<Vec<Error>>,
 }
 
 /// Confere um layout inteiro e devolve **todos** os erros (vazio: carrega). Monta numa raiz
@@ -84,7 +98,7 @@ pub fn validate(ui: &mut Ui, json: &str) -> Vec<Error> {
         Err(e) => return vec![Error::Structure { path: String::new(), message: format!("JSON inválido: {e}") }],
     };
     let Some(root) = doc.get("root") else { return vec![structure("")("falta \"root\"".into())] };
-    let mut loader = Loader { ui, created: None, deferred: Vec::new(), bindings: Vec::new(), views: Vec::new(), errors: Some(Vec::new()) };
+    let mut loader = Loader { ui, created: None, deferred: Vec::new(), bindings: Vec::new(), views: Vec::new(), errors: Some(Vec::new()), warnings: None };
     let result = loader.node(root, None, &mut Vec::new()).and_then(|_| loader.fixup());
     let mut errors = loader.errors.take().unwrap_or_default();
     if let Err(e) = result {
@@ -212,7 +226,21 @@ impl Loader<'_> {
             let v = value.as_f64().ok_or_else(|| fail(format!("esperado número, recebido {}", describe(value))))?;
             return self.ui.set_prop(id, key, v).map_err(|e| fail(e.to_string()));
         }
-        let info = self.ui.prop_info(id, key).ok_or_else(|| fail(format!("a classe {class} não tem esta propriedade")))?;
+        let Some(info) = self.ui.prop_info(id, key) else {
+            // Guardada como veio, para voltar ao arquivo quando o form for salvo: abrir e salvar
+            // um form de outra versão não apaga o que ela gravou (o `method` da `ApiRoute`, que
+            // virou `methods`). O aviso diz o que entrou no lugar.
+            self.ui.extension::<KeptProperties>().0.entry(id).or_default().push((key.to_string(), value.clone()));
+            let message = match REPLACED.iter().find(|(c, old, _)| *c == class && *old == key) {
+                Some((_, _, new)) => format!("a classe {class} não tem esta propriedade: ela virou `{new}` (o valor antigo fica no arquivo até você passá-lo para `{new}`)"),
+                None => format!("a classe {class} não tem esta propriedade (o valor fica no arquivo, sem efeito)"),
+            };
+            if let Some(warnings) = self.warnings.as_mut() {
+                warnings.push(fail(message));
+                return Ok(());
+            }
+            return Err(fail(message));
+        };
         let prop = to_prop(value, info.kind, self.ui.theme()).map_err(fail)?;
         if info.kind == PropKind::Component {
             if let PropValue::String(target) = prop {
@@ -340,6 +368,15 @@ fn strip_property(e: aylis_core::Error) -> String {
 
 // ---------------------------------------------------------------------------
 
+/// As propriedades que a classe não tem, como vieram no arquivo (veja [`Loader::property`]): voltam
+/// ao salvar. Pelo id, que não se repete depois de liberado.
+#[derive(Default)]
+struct KeptProperties(HashMap<ComponentId, Vec<(String, Value)>>);
+
+/// As propriedades trocadas de nome numa versão (a 0.x não converte os forms): (classe, antiga,
+/// nova). O aviso ao abrir um form antigo diz a nova. Cada troca incompatível ganha uma linha.
+const REPLACED: &[(&str, &str, &str)] = &[("ApiRoute", "method", "methods")];
+
 /// Salva o componente e seus descendentes como documento JSON (formatado).
 ///
 /// Só são gravadas as propriedades que diferem do padrão da classe. Eventos ligados
@@ -416,6 +453,11 @@ fn save_node(ui: &Ui, id: ComponentId, path: &mut Vec<String>) -> Result<Value> 
             }
         };
         map.insert(info.name.to_string(), json);
+    }
+    if let Some(kept) = ui.extension_ref::<KeptProperties>().and_then(|k| k.0.get(&id)) {
+        for (key, value) in kept {
+            map.entry(key.clone()).or_insert_with(|| value.clone());
+        }
     }
 
     if !ui.bindings(id).is_empty() {

@@ -25,8 +25,7 @@
 //! que chega no `on_devtools_event`. Nas outras plataformas, a resposta é um erro.
 //!
 //! Segurança: só chegam ao `on_message` as mensagens das origens de `allowed_origins` (vazia:
-//! a origem do `url`); a URL de quem mandou fica em `message_url` durante o evento (e vai no
-//! `info` do evento para os backends de outras linguagens). No Linux e no Android a URL é a
+//! a origem do `url`); a URL de quem mandou fica em `message_url` durante o evento. No Linux e no Android a URL é a
 //! da página principal, mesmo quando quem mandou é um iframe dentro dela.
 
 use std::cell::RefCell;
@@ -343,7 +342,7 @@ impl Component for WebView {
         ctx.fire("on_message", EventArgs::Text(m.text.clone()));
     }
 
-    /// Para os backends de outras linguagens: a URL de quem mandou, no `info` do evento.
+    /// A URL de quem mandou, no `info` do evento.
     fn event_info(&self, event: &str) -> Vec<(&'static str, String)> {
         if event == "on_message" { vec![("url", self.message_url.clone())] } else { Vec::new() }
     }

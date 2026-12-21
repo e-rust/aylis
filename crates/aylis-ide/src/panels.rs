@@ -668,7 +668,7 @@ pub fn project(ui: &mut Ui, state: &Shared, ids: &Ids) {
     if state.borrow().project_tree_current != current {
         state.borrow_mut().project_tree_current = current.clone();
     }
-    let title_text = format!("{}  ·  {}", project.name, project.language.name());
+    let title_text = project.name.clone();
     // A árvore já está lá com os mesmos nós: só marca o form aberto (refazer perderia a
     // rolagem e piscaria a cada mudança no form).
     let existing = ui.children(ids.project).iter().copied().find(|&c| ui.get::<TreeView>(c).is_some());
@@ -800,12 +800,12 @@ pub fn open_project_node(ui: &mut Ui, state: &Shared, data: &str) -> bool {
 }
 
 /// Os nós do painel do projeto: os forms nas pastas deles (a de `forms/`), com as
-/// variantes embaixo, e os fontes da linguagem do projeto nas pastas do código — sem os de
+/// variantes embaixo, e os fontes do projeto nas pastas do código — sem os de
 /// cada form (abrem pelo F12) nem os gerados pela IDE. Devolve também o caminho do form
 /// atual (`current`: `form:nome` ou `file:caminho`), para marcar. `opened` são as pastas
 /// abertas (as outras ficam recolhidas).
 /// O que a árvore do projeto lê do disco: quais forms são DataModules (o JSON de cada um),
-/// as variantes que existem, a unit de cada form e os fontes da linguagem. Ler tudo a cada
+/// as variantes que existem, a unit de cada form e os fontes do código. Ler tudo a cada
 /// clique custava ~12 ms num projeto de 16 forms (mais numa pasta do OneDrive).
 #[derive(Clone, Default, PartialEq)]
 struct ProjectScan {
@@ -980,20 +980,18 @@ fn project_nodes(
     }
     roots.push(forms_root);
 
-    // Os fontes da linguagem por dono: o programa (o ponto de entrada), as units do usuário e
-    // o que o aylis refaz a cada geração (recolhido, com cadeado). As units dos forms ficam
-    // dentro de cada form; o cliente do aylis não aparece (os arquivos-ponte só apontam para o
-    // da instalação).
+    // Os fontes por dono: o programa (o ponto de entrada), as units do usuário e o que o Aylis
+    // refaz a cada geração (recolhido, com cadeado). As units dos forms ficam dentro de cada
+    // form.
     let code = project.code_dir();
     // Num conjunto, pelos componentes do caminho: comparar cada fonte com a lista inteira era
     // quadrático (o ERP de 1009 forms gastava 165 ms a cada refresh da IDE, e ela é refeita a
     // cada mensagem da compilação).
     let path_key = |p: &Path| p.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");
-    let mut skip: std::collections::HashSet<String> =
+    let skip: std::collections::HashSet<String> =
         project.forms.iter().map(|f| path_key(&aylis_project::codegen::entry_source(project, f))).collect();
-    skip.extend(["src/aylis.ts", "src/aylis_client.py", "src/aylis.hpp", "src/aylis.pas"].iter().map(|f| path_key(&code.join(f))));
-    let generated: Vec<PathBuf> = aylis_project::hostlang::generated_files(project.language).iter().chain(aylis_project::apihosts::generated_files(project.language)).map(|f| code.join(f)).chain([code.join(aylis_project::bindings::file(project.language))]).collect();
-    let program: Vec<PathBuf> = aylis_project::hostlang::program_files(project.language).iter().map(|f| code.join(f)).collect();
+    let generated: Vec<PathBuf> = vec![code.join(aylis_project::bindings::FILE)];
+    let program: Vec<PathBuf> = ["src/main.rs", "src/lib.rs", "build.rs"].iter().map(|f| code.join(f)).collect();
     let same = |a: &Path, b: &Path| a.components().eq(b.components());
     let group = |key: &str, title: String| {
         let mut n = TreeNode::new(title);
@@ -1003,7 +1001,7 @@ fn project_nodes(
     };
     let mut program_root = group("dir:program", "Programa".to_string());
     let code_key = "dir:code".to_string();
-    let mut code_root = group(&code_key, format!("Units ({})", project.language.name()));
+    let mut code_root = group(&code_key, "Units".to_string());
     let generated_dir = code.join("generated");
     let mut generated_root = group("dir:generated", "Gerado pelo Aylis (somente leitura)".to_string());
     for file in scan.sources.iter().cloned() {
@@ -1161,6 +1159,14 @@ pub fn tabs(ui: &mut Ui, state: &Shared, ids: &Ids) {
     });
     // O projeto de API: a tela das rotas numa aba fixa, a primeira (pedido do autor em 18/12).
     if api {
+        // Nenhuma outra ativa (fechou a última aba de form): a das rotas é a escolhida, e o centro
+        // vai para ela. Antes a faixa a marcava, o centro mostrava o "Nenhum form aberto", e
+        // clicar nela não adiantava (já era a escolhida).
+        let routes_view = routes_view || !tabs.iter().any(|t| t.2);
+        if routes_view && !state.borrow().routes_view {
+            state.borrow_mut().routes_view = true;
+            crate::apiview::show_tab(ui, state, ids);
+        }
         let hint = ui.tr("As rotas, os módulos, a documentação e as estatísticas da API");
         tabs.insert(0, (ui.tr("Rotas da API"), false, routes_view, TabKind::Routes, hint));
     }

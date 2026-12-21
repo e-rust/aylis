@@ -117,7 +117,7 @@ fn check_icon_rgba(offscreen: Box<dyn OffscreenService>) -> Vec<u8> {
     assert_eq!(alpha(&ring, 24, 12, 12), 0, "o furo");
     assert_eq!(alpha(&ring, 24, 4, 12), 255, "a borda");
 
-    // Pelo `invoke` de um `Icon` (o protocolo): os mesmos pixels em base64.
+    // Pelo `invoke` de um `Icon` (o nome): os mesmos pixels em base64.
     let icon = ui.add(IconView::new("star"), form);
     let args = [PropValue::String("plus".into()), PropValue::String("#FF0000".into()), PropValue::Int(24)];
     assert_eq!(ui.invoke(icon, "icon_rgba", &args), Ok(PropValue::String(image::encode_base64(&rgba))));

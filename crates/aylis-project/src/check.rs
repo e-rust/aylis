@@ -116,8 +116,8 @@ fn name_of(node: &serde_json::Value) -> &str {
     node.get("name").and_then(|v| v.as_str()).unwrap_or_default()
 }
 
-/// Handlers citados no form sem função no código da linguagem do projeto (o que mais vale
-/// para Python, TypeScript e as outras, onde nenhum compilador pega).
+/// Handlers citados no form sem função no código do projeto (o compilador não pega: o
+/// handler é ligado pelo nome).
 pub fn handlers(project: &Project) -> Vec<Issue> {
     handlers_in(project, &layouts(project))
 }
@@ -133,7 +133,7 @@ fn handlers_in(project: &Project, layouts: &[(&crate::FormEntry, serde_json::Val
             for (key, value) in obj {
                 let Some(handler) = value.as_str().filter(|h| !h.is_empty() && crate::codegen::is_event_key(key)) else { continue };
                 bound.push(handler.to_string());
-                if code.as_deref().is_some_and(|text| !crate::sync::handler_in(project.language, entry, handler, text)) {
+                if code.as_deref().is_some_and(|text| !crate::sync::handler_in(handler, text)) {
                     out.push(Issue::error(&entry.name, name_of(node), format!("o {key} chama {handler}, que não existe no código")));
                 }
             }
@@ -150,11 +150,11 @@ fn handlers_in(project: &Project, layouts: &[(&crate::FormEntry, serde_json::Val
             // O `request_repaint` repinta todas as janelas, inteiras: no código de um form, quase
             // sempre o certo é a janela dele ou só o controle (um relógio de 100 ms repintava
             // outra janela parada 10 vezes por segundo, 12/12).
-            let repaints = if project.language == crate::Language::Rust { text.matches(".request_repaint()").count() } else { 0 };
+            let repaints = text.matches(".request_repaint()").count();
             if repaints > 0 {
                 out.push(Issue::warning(&entry.name, "", format!("o código chama request_repaint() {repaints} vez(es), que repinta todas as janelas do app inteiras: use ui.repaint_window(self.form.id) (só esta janela) ou ui.damage(id) (só o controle); o request_repaint fica para o que muda todas (tema, zoom)")));
             }
-            for handler in dead_handlers(project.language, text, &bound) {
+            for handler in dead_handlers(text, &bound) {
                 out.push(Issue::warning(&entry.name, "", format!("o handler {handler} não é chamado por nenhum evento do form (código morto: ligue a um evento ou apague)")));
             }
         }
@@ -164,21 +164,16 @@ fn handlers_in(project: &Project, layouts: &[(&crate::FormEntry, serde_json::Val
 
 /// Os handlers das rotas da API citados no form sem função no código.
 fn api_handlers_in(project: &Project, layouts: &[(&crate::FormEntry, serde_json::Value)]) -> Vec<Issue> {
-    let rust = project.language == crate::Language::Rust;
     let mut out = Vec::new();
     for (entry, layout) in layouts {
-        if rust {
-            out.extend(crate::apigen::orphans(project, entry, layout).into_iter().map(|(_, what)| Issue::error(&entry.name, "", what)));
-        } else if let Ok(text) = std::fs::read_to_string(crate::apihosts::source(project, entry)) {
-            out.extend(crate::apihosts::orphans(project, &entry.name, &text).into_iter().map(|what| Issue::error(&entry.name, "", what)));
-        }
+        out.extend(crate::apigen::orphans(project, entry, layout).into_iter().map(|(_, what)| Issue::error(&entry.name, "", what)));
         let wanted = crate::apigen::handlers_in(layout);
         if wanted.is_empty() {
             continue;
         }
-        let Ok(text) = std::fs::read_to_string(crate::apihosts::source(project, entry)) else { continue };
+        let Ok(text) = std::fs::read_to_string(crate::codegen::entry_source(project, entry)) else { continue };
         for (component, handler) in wanted {
-            if crate::sync::find_marker(project.language, &text, &crate::apihosts::marker(project.language, &handler)).is_none() {
+            if crate::sync::find_marker(&text, &format!("fn {handler}(")).is_none() {
                 out.push(Issue::error(&entry.name, &component, format!("o handler {handler} não existe no código")));
             }
         }
@@ -234,13 +229,9 @@ fn api_in(project: &Project) -> Vec<Issue> {
 /// no arquivo chama. O compilador não avisa (são públicos), e o vazio a geração já tira
 /// (`codegen::drop_unused_stubs`): fica o com código, que é o método morto (pergunta do autor em
 /// 11/11).
-fn dead_handlers(language: crate::Language, text: &str, bound: &[String]) -> Vec<String> {
+fn dead_handlers(text: &str, bound: &[String]) -> Vec<String> {
     // O começo da assinatura de um handler: a de sempre e a tipada (`sender: Button`).
-    let (prefix, signatures): (&str, &[&str]) = match language {
-        crate::Language::Rust => ("pub fn ", &["(&mut self, ui: &mut Ui, sender: "]),
-        crate::Language::Python => ("def ", &["(aylis, event)", "(aylis, sender: "]),
-        _ => return Vec::new(),
-    };
+    let (prefix, signatures): (&str, &[&str]) = ("pub fn ", &["(&mut self, ui: &mut Ui, sender: "]);
     let mut out = Vec::new();
     let mut from = 0;
     while let Some(i) = text[from..].find(prefix) {
@@ -412,9 +403,6 @@ pub fn platform(project: &Project, web: bool) -> Vec<Issue> {
 
 fn platform_in(project: &Project, web: bool, code: &dyn Fn() -> Vec<(std::path::PathBuf, String)>) -> Vec<Issue> {
     let mut out = Vec::new();
-    if project.language != crate::Language::Rust {
-        return out;
-    }
     let cargo = std::fs::read_to_string(project.code_dir().join("Cargo.toml")).unwrap_or_default();
     let abort = cargo.lines().any(|l| l.split('#').next().unwrap_or_default().replace(' ', "").contains("panic=\"abort\""));
     if abort {
@@ -854,7 +842,7 @@ mod dead_handler_tests {
         // O tipado também (`sender: Button`).
         let typed = "(&mut self, ui: &mut Ui, sender: crate::generated::Button)";
         let text = format!("impl F {{\n    pub fn btnA_click{sig} {{ x(); }}\n    pub fn btnB_click{sig} {{ self.ajuda(); }}\n    pub fn btnC_click{sig} {{ y(); }}\n    pub fn btnD_click{typed} {{ z(); }}\n    pub fn ajuda(&self) {{}}\n}}\n");
-        let dead = super::dead_handlers(crate::Language::Rust, &text, &["btnB_click".to_string()]);
+        let dead = super::dead_handlers(&text, &["btnB_click".to_string()]);
         assert_eq!(dead, vec!["btnA_click".to_string(), "btnC_click".to_string(), "btnD_click".to_string()]);
     }
 }

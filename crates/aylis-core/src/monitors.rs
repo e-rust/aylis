@@ -1,6 +1,6 @@
 //! Os monitores: a plataforma informa a lista
 //! ([`Ui::set_monitors`]) e em qual deles está a janela de cada form; o app lê com
-//! [`Ui::monitors`] e [`Ui::form_monitor`] (nas outras linguagens, pelo componente `Screen`).
+//! [`Ui::monitors`] e [`Ui::form_monitor`] (pelo nome, pelo componente `Screen`).
 //! Coordenadas em pixels físicos da área de trabalho, como o sistema dá (o monitor à esquerda
 //! do principal tem `x` negativo).
 
@@ -84,7 +84,7 @@ impl Monitor {
         (self.work_x, self.work_y, self.work_width, self.work_height)
     }
 
-    /// Em JSON (o `Screen` das outras linguagens), com os nomes dos campos em inglês.
+    /// Em JSON (o `Screen` pelo nome), com os nomes dos campos em inglês.
     pub fn to_json(&self, index: usize) -> String {
         let text = |s: &str| {
             let mut out = String::from("\"");

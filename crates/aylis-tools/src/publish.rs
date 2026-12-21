@@ -1,17 +1,17 @@
 //! Publicar: o aplicativo final de cada plataforma, em `<projeto>/dist/<plataforma>/`.
 //!
-//! | Plataforma | Rust | Outras linguagens |
-//! |---|---|---|
-//! | Windows/Linux/macOS | um executável só (forms e assets embutidos; ícone e dados de versão no .exe; no Windows, assinado se houver certificado, veja `codesign`) | uma pasta com dois programas: a tela (`<App>.exe`, com o projeto embutido) e o backend em `backend/` |
-//! | Android | APK assinado (arm64 + x86_64) | — |
-//! | Navegador | pasta com `index.html` e o `.wasm` (sirva com qualquer servidor) | — |
-//! | iOS | num Mac: `.app` para o simulador, ou (`ios_device`) o `.app` e o `.ipa` do iPhone, assinados com o certificado e o perfil da máquina (veja `ios_device`) | — |
+//! | Plataforma | O que sai |
+//! |---|---|
+//! | Windows/Linux/macOS | um executável só (forms e assets embutidos; ícone e dados de versão no .exe; no Windows, assinado se houver certificado, veja `codesign`) |
+//! | Android | APK assinado (arm64 + x86_64) |
+//! | Navegador | pasta com `index.html` e o `.wasm` (sirva com qualquer servidor) |
+//! | iOS | num Mac: `.app` para o simulador, ou (`ios_device`) o `.app` e o `.ipa` do iPhone, assinados com o certificado e o perfil da máquina (veja `ios_device`) |
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use aylis_core::Color;
-use aylis_project::{Language, Project};
+use aylis_project::Project;
 
 use crate::env::{self, exe};
 use crate::process::{Control, Event, LineKind, Sink, cargo, run_tool};
@@ -31,8 +31,6 @@ pub struct Options {
     pub debug: bool,
     /// Android: arquiteturas (`arm64-v8a`, `x86_64`). Vazio = todas.
     pub abis: Vec<String>,
-    /// O `aylis-host` (projetos Python no desktop).
-    pub aylis_host: Option<PathBuf>,
     /// Features a mais do projeto (o Executar liga `inspect`: o canal com a IDE).
     pub features: Vec<String>,
     /// Android: AAB (o pacote da Play Store) em vez de APK.
@@ -42,8 +40,7 @@ pub struct Options {
     pub installer: bool,
     /// Android: a chave do desenvolvedor (com as senhas). `None`: a de depuração.
     pub signing: Option<Signing>,
-    /// O crate compilado no lugar do projeto (o app casca dos projetos em outras
-    /// linguagens, no celular e no navegador).
+    /// O crate compilado no lugar da pasta do código do projeto (`None`: ela).
     pub crate_dir: Option<PathBuf>,
     /// Windows: não assinar nesta publicação, mesmo com certificado na máquina
     /// ([`crate::codesign`]).
@@ -63,7 +60,6 @@ impl Options {
             out_dir: None,
             debug: false,
             abis: Vec::new(),
-            aylis_host: None,
             features: Vec::new(),
             android_bundle: false,
             installer: false,
@@ -141,14 +137,14 @@ pub fn wix() -> Option<PathBuf> {
         .or_else(|| crate::toolpacks::installed_dir("wix").map(|d| d.join("wix.dll")))
         .filter(|p| p.is_file())
         .or_else(|| crate::dap::tools_dir().map(|d| d.join("wix").join(exe("wix"))).filter(|p| p.is_file()))
-        .or_else(|| crate::hostlang::which("wix"))
+        .or_else(|| crate::which("wix"))
 }
 
 /// O comando do WiX: o `.dll` do pacote roda pelo `dotnet` (é uma ferramenta do .NET sem
 /// executável próprio); o `.exe`, direto.
 fn wix_command(wix: &Path) -> Result<Command, String> {
     if wix.extension().is_some_and(|e| e.eq_ignore_ascii_case("dll")) {
-        let dotnet = crate::hostlang::which("dotnet").ok_or("o WiX do pacote precisa do .NET (o pacote dotnet ou o instalado)")?;
+        let dotnet = crate::which("dotnet").ok_or("o WiX do pacote precisa do .NET (o pacote dotnet ou o instalado)")?;
         let mut c = Command::new(dotnet);
         c.arg(wix);
         return Ok(c);
@@ -186,45 +182,21 @@ pub fn publish(project: &Project, options: &Options, control: &Control, sink: Si
             crate::icons::window_png(&icon, &project.dir())?;
         }
     }
-    // Outras linguagens no celular e no navegador: o app casca liga a tela ao servidor.
-    let mut shell_options;
-    let options = if project.language.uses_host() && matches!(options.target, Target::Android | Target::Web) {
-        if project.publish.backend_url.is_empty() {
-            return Err(format!(
-                "projetos em {} rodam o código num servidor no celular e no navegador: informe o endereço dele (Publicar → Servidor, wss://...) \
-                 e rode lá: aylis-host --bridge 0.0.0.0:9443 --project {} -- <o comando do backend>",
-                project.language.name(),
-                project.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
-            ));
-        }
-        aylis_project::codegen::generate(source)?;
-        shell_options = options.clone();
-        shell_options.crate_dir = Some(aylis_project::codegen::remote_shell(source, &project.publish.backend_url)?);
-        &shell_options
-    } else if !matches!(options.target, Target::Desktop | Target::Linux) && project.language.uses_host() {
-        return Err(format!("projetos em {} não publicam para {} (troque a linguagem para Rust)", project.language.name(), options.target.name()));
-    } else {
-        options
-    };
-    if project.language == Language::Rust {
-        aylis_project::codegen::generate(source)?;
-        if !project.code_dir().join("src/lib.rs").is_file() {
-            return Err("o projeto não tem src/lib.rs (foi criado por uma versão antiga da IDE e o main.rs foi editado): \
-                        mova o código para src/lib.rs com uma função app(), como num projeto novo"
-                .into());
-        }
+    aylis_project::codegen::generate(source)?;
+    if !project.code_dir().join("src/lib.rs").is_file() {
+        return Err("o projeto não tem src/lib.rs (foi criado por uma versão antiga da IDE e o main.rs foi editado): \
+                    mova o código para src/lib.rs com uma função app(), como num projeto novo"
+            .into());
     }
     let _ = std::fs::remove_dir_all(&out);
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
-    match (options.target, project.language) {
-        (Target::Desktop, Language::Rust) => desktop_rust(project, options, &out, control, sink),
-        (Target::Desktop, _) => desktop_shell(project, options, &out, control, sink),
-        (Target::Android, _) => android(project, options, &out, control, sink),
-        (Target::Web, _) => web(project, options, &out, control, sink),
-        (Target::Ios, _) => ios(project, options, &out, control, sink),
-        (Target::Linux, _) => linux_wsl(project, options, &out, control, sink),
-        // Os projetos em Rust (as outras linguagens pararam acima).
-        (Target::WindowsArm64, _) => windows_arm64(project, options, &out, control, sink),
+    match options.target {
+        Target::Desktop => desktop_rust(project, options, &out, control, sink),
+        Target::Android => android(project, options, &out, control, sink),
+        Target::Web => web(project, options, &out, control, sink),
+        Target::Ios => ios(project, options, &out, control, sink),
+        Target::Linux => linux_wsl(project, options, &out, control, sink),
+        Target::WindowsArm64 => windows_arm64(project, options, &out, control, sink),
     }
 }
 
@@ -248,14 +220,13 @@ fn windows_arm64(project: &Project, options: &Options, out: &Path, control: &Con
 fn linux_wsl(project: &Project, options: &Options, out: &Path, control: &Control, sink: Sink) -> Result<Published, String> {
     let distro = crate::wsl::distro().ok_or("nenhuma distribuição Linux no WSL (Ferramentas → Verificar ambiente instala o Ubuntu)")?;
     let app_file = file_name(project.app_name());
-    // O Rust compila no WSL, na pasta-espelho (o `Cargo.toml` do projeto tem os caminhos do
-    // Windows); as outras linguagens, e os pacotes que só o Linux monta (o `.rpm`, o AppImage e
-    // o Flatpak), pelo publicar do Linux (o `aylis-tool` de Linux no WSL), com a tela, o
-    // backend e o pacote iguais aos do Linux. A distribuição é a `Ubuntu-22.04`, que tem a
+    // Compila no WSL, na pasta-espelho (o `Cargo.toml` do projeto tem os caminhos do Windows);
+    // os pacotes que só o Linux monta (o `.rpm`, o AppImage e o Flatpak), pelo publicar do Linux
+    // (o `aylis-tool` de Linux no WSL), com o pacote igual ao do Linux. A distribuição é a `Ubuntu-22.04`, que tem a
     // glibc mínima (`crate::glibc`): ligado na 2.43 do Ubuntu 26.04, o app não abria no Mint 22
     // (22/11).
     let linux_only = options.installer && project.publish.linux.kind() != aylis_project::LinuxInstaller::Deb;
-    if project.language != Language::Rust || linux_only {
+    if linux_only {
         let script = crate::wsl::publish_with_tool_script(project, out, options.installer);
         match crate::wsl::run(&distro, &script, control, sink, false)? {
             Some(0) | None => {}
@@ -665,169 +636,13 @@ fn shortcut_end(aumid: Option<&str>) -> String {
     }
 }
 
-/// Python, TypeScript, C#, Java, Go, C++ e Free Pascal: dois programas numa pasta. O
-/// `<App>.exe` é a tela, uma casca em Rust com forms, temas, assets e traduções embutidos
-/// (`aylis_project::codegen::local_shell`), que inicia o backend da pasta `backend/` (o
-/// programa da linguagem, compilado e otimizado; Python e TypeScript vão como fontes).
-fn desktop_shell(project: &Project, options: &Options, out: &Path, control: &Control, sink: Sink) -> Result<Published, String> {
-    static_crt_renderer(project)?;
-    aylis_project::codegen::generate(project)?;
-    let app = out.join(file_name(project.app_name()));
-    let backend_dir = app.join("backend");
-    std::fs::create_dir_all(&backend_dir).map_err(|e| e.to_string())?;
-    // O backend: compilado na pasta (as linguagens compiladas) ou as fontes copiadas.
-    let (command, needs) = match project.language {
-        Language::Python => {
-            copy_dir(&project.code_dir().join("src"), &backend_dir)?;
-            remove_pycache(&backend_dir);
-            bundle_client(project, "python/aylis_client.py", &backend_dir.join("aylis_client.py"))?;
-            let python = if cfg!(windows) { "python" } else { "python3" };
-            (vec![python.to_string(), "backend/main.py".into()], "o Python 3.8+")
-        }
-        language => {
-            let tc = crate::hostlang::find(language)?;
-            let built = crate::hostlang::build(project, &tc, &backend_dir, !options.debug, control, sink)?;
-            // O que só serviu para compilar (as units do Free Pascal, os .obj do Visual C++).
-            for name in crate::hostlang::INTERMEDIATES {
-                let path = backend_dir.join(name);
-                let _ = if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
-            }
-            let base = format!("{}{}", app.display(), std::path::MAIN_SEPARATOR);
-            let mut command: Vec<String> = built.iter().map(|a| a.replace(&base, "").replace('\\', "/")).collect();
-            // O runtime pelo nome (o da máquina de quem usa, no PATH), não pelo caminho desta.
-            let runtime = |p: &str| Path::new(p).file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.to_string());
-            let needs = match language {
-                Language::TypeScript => {
-                    copy_dir(&project.code_dir().join("src"), &backend_dir)?;
-                    bundle_client(project, "typescript/aylis.ts", &backend_dir.join("aylis.ts"))?;
-                    // Os `.ts` viram `.js` aqui, com o Node desta máquina: o Node das
-                    // distribuições (o 22 do Ubuntu) vem sem o TypeScript ("ERR_NO_TYPESCRIPT"),
-                    // e o app publicado não abria (21/11). Assim roda em qualquer Node 18+.
-                    if strip_typescript(&backend_dir, control, sink).is_ok() {
-                        command = vec![runtime(&command[0]), "backend/main.js".into()];
-                        "o Node 18+ (ou o Bun)"
-                    } else {
-                        command = command.iter().map(|a| if a == "src/main.ts" { "backend/main.ts".to_string() } else { a.clone() }).collect();
-                        command[0] = runtime(&command[0]);
-                        "o Bun ou o Node 22.6+"
-                    }
-                }
-                Language::CSharp => {
-                    command[0] = runtime(&command[0]);
-                    "o .NET 8"
-                }
-                Language::Java => {
-                    command[0] = runtime(&command[0]);
-                    "o Java 17+"
-                }
-                _ => "",
-            };
-            (command, needs)
-        }
-    };
-    // A tela: a casca compilada como um app em Rust (ícone e versão no .exe).
-    let shell = aylis_project::codegen::local_shell(project, &command)?;
-    sink(Event::Step(format!("Compilando a tela de {} ({})…", project.name, if options.debug { "desenvolvimento" } else { "otimizado" })));
-    let mut args = vec!["build"];
-    if !options.debug {
-        args.push("--release");
-    }
-    let built = cargo("cargo", &args, &shell, &[], control, sink)?;
-    let exe_path = built
-        .artifacts
-        .iter()
-        .filter(|a| a.kinds.iter().any(|k| k == "bin"))
-        .find_map(|a| a.executable.clone())
-        .ok_or("o cargo não informou o executável")?;
-    let dest = app.join(format!("{}{}", file_name(project.app_name()), std::env::consts::EXE_SUFFIX));
-    std::fs::copy(&exe_path, &dest).map_err(|e| format!("{}: {e}", dest.display()))?;
-    // A tela e o backend compilado (o C++ pelo g++ da máquina) ligam na glibc desta máquina.
-    let backend_exe = backend_dir.join(exe("app"));
-    if cfg!(target_os = "linux") {
-        check_glibc(&dest, sink);
-        if backend_exe.is_file() {
-            check_glibc(&backend_exe, sink);
-        }
-    }
-    ray_tracing_dlls(project, &app, sink)?;
-    if cfg!(windows) {
-        visual_cpp_runtime(project, &app, sink)?;
-        webview2_fixed_runtime(project, &app, control, sink)?;
-        win_installer::copy_extra_files(project, &app, sink)?;
-    }
-    if cfg!(target_os = "linux") {
-        win_installer::copy_files(project, &project.publish.linux.files, "publish.linux.files", &app, sink)?;
-    }
-    let signing = if cfg!(windows) && !options.debug {
-        crate::codesign::plan(options.unsigned || project.publish.windows.skip_signing, crate::codesign::Config::from_settings())
-    } else {
-        crate::codesign::Plan::Skip
-    };
-    let mut to_sign = vec![dest.clone()];
-    let backend_exe = backend_dir.join(exe("app"));
-    if backend_exe.is_file() {
-        to_sign.push(backend_exe);
-    }
-    crate::codesign::apply(&signing, &to_sign, true, control, sink)?;
-    let note = if needs.is_empty() { String::new() } else { format!("; a máquina precisa d{needs}") };
-    sink(Event::Line(format!("{} ({}{note})", dest.display(), size(&dest)), LineKind::Tool));
-    // O serviço: a unidade e o `.plist` ao lado (o `--install` da tela registra); como no Rust,
-    // sem instalador fora do Windows. O console sai sem instalador.
-    if project.kind == aylis_project::ProjectKind::Service {
-        service_files(project, &dest, &app, sink)?;
-    }
-    let no_installer = project.kind == aylis_project::ProjectKind::Console || (project.kind == aylis_project::ProjectKind::Service && !cfg!(windows));
-    if options.installer && no_installer {
-        sink(Event::Line(format!("Sem instalador para um projeto de {}: a pasta publicada é o programa.", project.kind.title().to_lowercase()), LineKind::Tool));
-        return Ok(Published { main: dest, dir: app });
-    }
-    if options.installer {
-        // No Linux, o `.deb` com a pasta inteira (a tela e o backend).
-        if cfg!(target_os = "linux") {
-            let main = dest.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-            let package = linux_package(project, &crate::app_linux::files_in(&app)?, &main, out, sink)?;
-            return Ok(Published { main: package, dir: app });
-        }
-        // No Windows, o instalador do tipo do projeto com a pasta inteira: a tela, o `backend/`
-        // (com as subpastas dele) e o que vai ao lado (o runtime do Visual C++, o WebView2 de
-        // versão fixa, os arquivos do projeto). Os três montadores levam uma pasta inteira, com
-        // o nome dela, ao lado do executável.
-        if cfg!(windows) {
-            let extra = beside_exe(&app, &dest)?;
-            let main = match project.publish.windows.kind() {
-                aylis_project::WindowsInstaller::Msi => windows_installer(project, &dest, &extra, out, control, sink)?,
-                aylis_project::WindowsInstaller::Nsis => win_installer::nsis(project, &dest, &extra, out, control, sink)?,
-                aylis_project::WindowsInstaller::Inno => win_installer::inno(project, &dest, &extra, out, control, sink)?,
-            };
-            crate::codesign::apply(&signing, std::slice::from_ref(&main), false, control, sink)?;
-            return Ok(Published { main, dir: app });
-        }
-        sink(Event::Line(format!("O instalador ainda não sai para projetos em {} neste sistema: distribua a pasta {}", project.language.name(), app.display()), LineKind::Tool));
-    }
-    Ok(Published { main: dest, dir: app })
-}
-
 /// O que está na pasta do app além do executável `exe` (arquivos e pastas, em ordem): o que o
-/// instalador leva ao lado dele.
+/// instalador leva ao lado dele (os testes dos instaladores).
+#[cfg(test)]
 fn beside_exe(dir: &Path, exe: &Path) -> Result<Vec<PathBuf>, String> {
     let mut list: Vec<PathBuf> = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten().map(|e| e.path()).filter(|p| p.as_path() != exe).collect();
     list.sort();
     Ok(list)
-}
-
-/// Tira as pastas `__pycache__` (o que o Python gerou ao rodar no desenvolvimento).
-fn remove_pycache(dir: &Path) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            if entry.file_name() == "__pycache__" {
-                let _ = std::fs::remove_dir_all(&path);
-            } else {
-                remove_pycache(&path);
-            }
-        }
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2905,35 +2720,6 @@ pub fn dxc_files() -> Vec<PathBuf> {
     if dxil.is_file() { vec![dxc, dxil] } else { vec![dxc] }
 }
 
-/// Converte os `.ts` de `dir` em `.js` (sem os tipos; os imports `./x.ts` viram `./x.js`) e marca
-/// a pasta como módulo ES, com o Node 22.6+ desta máquina (`stripTypeScriptTypes`). Sem ele, o
-/// erro, e o publicar mantém os `.ts`.
-fn strip_typescript(dir: &Path, control: &Control, sink: Sink) -> Result<(), String> {
-    const SCRIPT: &str = r#"import { stripTypeScriptTypes } from "node:module";
-import fs from "node:fs";
-import path from "node:path";
-const walk = (d) => {
-  for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-    const p = path.join(d, e.name);
-    if (e.isDirectory()) walk(p);
-    else if (p.endsWith(".ts") && !p.endsWith(".d.ts")) {
-      let js = stripTypeScriptTypes(fs.readFileSync(p, "utf8"), { mode: "strip" });
-      js = js.replace(/((?:from|import)\s*\(?\s*["'])(\.{1,2}\/[^"']+?)\.ts(["'])/g, "$1$2.js$3");
-      fs.writeFileSync(p.slice(0, -3) + ".js", js);
-      fs.unlinkSync(p);
-    }
-  }
-};
-walk(process.argv[1]);
-fs.writeFileSync(path.join(process.argv[1], "package.json"), '{ "type": "module" }\n');
-"#;
-    let (node, _) = crate::hostlang::node()?;
-    sink(Event::Step("Convertendo o TypeScript em JavaScript…".into()));
-    let mut command = Command::new(node);
-    command.args(["--no-warnings", "--input-type=module", "-e", SCRIPT]).arg(dir);
-    crate::process::run_tool(&mut command, control, sink, LineKind::Tool)
-}
-
 /// O pacote do Linux do app (`crate::app_linux`, no formato de `publish.linux.installer`), com
 /// a linha de como instalar nas mensagens.
 fn linux_package(project: &Project, files: &[(String, PathBuf)], main: &str, out: &Path, sink: Sink) -> Result<PathBuf, String> {
@@ -2973,19 +2759,6 @@ fn linux_menu_shortcut(project: &Project, exe: &Path, sink: Sink) {
         Ok(path) => sink(Event::Line(format!("Atalho no menu: {}", path.display()), LineKind::Tool)),
         Err(e) => sink(Event::Line(format!("⚠ o atalho no menu não foi gravado: {e}"), LineKind::Tool)),
     }
-}
-
-/// O cliente do protocolo no lugar do arquivo do projeto que só aponta para ele (o
-/// `aylis_client.py` e o `aylis.ts` do `src` carregam `../../.aylis/sdk/clients/...`, que não
-/// existe na pasta publicada): o app publicado em Python e em TypeScript terminava ao abrir,
-/// em qualquer máquina (achado num Windows limpo em 20/11). `client`: o caminho em `clients/`.
-fn bundle_client(project: &Project, client: &str, dest: &Path) -> Result<(), String> {
-    let from = [project.dir().join(".aylis").join("sdk"), PathBuf::from(aylis_project::codegen::aylis_root())]
-        .into_iter()
-        .map(|root| root.join("clients").join(client))
-        .find(|p| p.is_file())
-        .ok_or_else(|| format!("o cliente do Aylis ({client}) não foi achado em <projeto>/.aylis/sdk/clients nem na instalação"))?;
-    std::fs::copy(&from, dest).map(|_| ()).map_err(|e| format!("{}: {e}", from.display()))
 }
 
 /// O `+crt-static` (`publish.windows.static_crt`) com o Skia no Windows: o rust-skia não publica
@@ -3100,30 +2873,12 @@ fn ray_tracing_dlls(project: &Project, dir: &Path, sink: Sink) -> Result<Vec<Pat
 mod tests {
     use super::*;
 
-    /// As arquiteturas do APK: as padrão, as do projeto (com a de 32 bits) e as do publicar, que
-    /// valem sobre as do projeto (relatório do RTSPlayer de 13/11, item 5).
-    /// O backend publicado em Python e em TypeScript leva o cliente de verdade, não o arquivo do
-    /// projeto que só aponta para `.aylis/sdk` (que não vai na pasta publicada; 20/11).
-    #[test]
-    fn the_published_backend_gets_the_real_client() {
-        let dir = std::env::temp_dir().join(format!("aylis_bundle_client_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let project = aylis_project::create(&dir, "Cliente", Language::Python).unwrap();
-        let py = dir.join("aylis_client.py");
-        bundle_client(&project, "python/aylis_client.py", &py).unwrap();
-        assert!(std::fs::read_to_string(&py).unwrap().contains("class Aylis"));
-        let ts = dir.join("aylis.ts");
-        bundle_client(&project, "typescript/aylis.ts", &ts).unwrap();
-        assert!(!std::fs::read_to_string(&ts).unwrap().contains(".aylis/sdk"), "o cliente, não o que aponta para ele");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
     #[test]
     fn android_abis_come_from_the_publish_then_the_project() {
         let base = std::env::temp_dir().join(format!("aylis_abis_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        let mut project = aylis_project::create(&base, "Abis", Language::Rust).unwrap();
+        let mut project = aylis_project::create(&base, "Abis").unwrap();
         let mut options = Options::new(Target::Android);
         let names = |p: &Project, o: &Options| android_abis(p, o).map(|v| v.iter().map(|(a, _)| *a).collect::<Vec<_>>());
         assert_eq!(names(&project, &options).unwrap(), ["arm64-v8a", "x86_64"]);
@@ -3166,7 +2921,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!("aylis_orientation_android_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        let mut project = aylis_project::create(&base, "Gira", Language::Rust).unwrap();
+        let mut project = aylis_project::create(&base, "Gira").unwrap();
         for (value, attribute) in [
             ("", None),
             ("any", None),
@@ -3192,7 +2947,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!("aylis_target_sdk_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        let mut project = aylis_project::create(&base, "Alvo", Language::Rust).unwrap();
+        let mut project = aylis_project::create(&base, "Alvo").unwrap();
         assert_eq!(ANDROID_TARGET_SDK, 36);
         let manifest = android_manifest_preview(&project).unwrap();
         assert!(manifest.contains(r#"<uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />"#), "{manifest}");
@@ -3211,7 +2966,7 @@ mod tests {
     fn the_ios_plist_of_the_device_and_of_the_simulator() {
         let dir = std::env::temp_dir().join(format!("aylis-ios-plist-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let project = aylis_project::create_at(&dir, "Meu App", Language::Rust).unwrap();
+        let project = aylis_project::create_at(&dir, "Meu App").unwrap();
         let device = crate::ios_device::parse_plist(&ios_info_plist(&project, "meu_app", true, true, false)).unwrap();
         assert_eq!(device["CFBundleExecutable"], "meu_app");
         assert_eq!(device["CFBundleIdentifier"], project.identifier().as_str());
@@ -3255,7 +3010,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!("aylis_orientation_ios_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        let mut project = aylis_project::create(&base, "Video", Language::Rust).unwrap();
+        let mut project = aylis_project::create(&base, "Video").unwrap();
         project.add_form("frmVideo", "Vídeo").unwrap();
         let entry = project.forms.iter().find(|f| f.name == "frmVideo").unwrap().file.clone();
         std::fs::write(project.file(&entry), r#"{ "aylis": 1, "root": { "class": "Form", "name": "frmVideo", "orientation": "sensor_landscape" } }"#).unwrap();
@@ -3270,8 +3025,8 @@ mod tests {
         let base = std::env::temp_dir().join(format!("aylis_hyphen_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        let project = aylis_project::create(&base, "RTSPlayer", Language::Rust).unwrap();
-        let cargo = project.code_dir_of(Language::Rust).join("Cargo.toml");
+        let project = aylis_project::create(&base, "RTSPlayer").unwrap();
+        let cargo = project.code_dir().join("Cargo.toml");
         let old = format!("name = \"{}\"", project.package_name());
         std::fs::write(&cargo, std::fs::read_to_string(&cargo).unwrap().replace(&old, "name = \"rtsplayer-app\"")).unwrap();
         let manifest = android_manifest_preview(&project).unwrap();
@@ -3284,7 +3039,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!("aylis_device_needs_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        let mut project = aylis_project::create(&base, "Fotos", Language::Rust).unwrap();
+        let mut project = aylis_project::create(&base, "Fotos").unwrap();
         let dir = project.dir().join("forms");
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         std::fs::write(
@@ -3361,7 +3116,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!("aylis_pip_manifest_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        let project = aylis_project::create(&base, "Video", Language::Rust).unwrap();
+        let project = aylis_project::create(&base, "Video").unwrap();
         let dir = project.dir().join("forms");
         let manifest = android_manifest(&project, "video", false).unwrap();
         assert!(!manifest.contains("supportsPictureInPicture"), "{manifest}");
@@ -3386,7 +3141,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!("aylis_system_call_manifest_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        let project = aylis_project::create(&base, "Conversa", Language::Rust).unwrap();
+        let project = aylis_project::create(&base, "Conversa").unwrap();
         let dir = project.dir().join("forms");
         let manifest = android_manifest(&project, "conversa", false).unwrap();
         assert!(!manifest.contains("CallService") && !manifest.contains("MANAGE_OWN_CALLS"), "{manifest}");
@@ -3425,7 +3180,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!("aylis_camera_mic_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        let project = aylis_project::create(&base, "Camera", Language::Rust).unwrap();
+        let project = aylis_project::create(&base, "Camera").unwrap();
         let form = project.dir().join("forms").join("principal.json");
         let mic = |project: &Project| android_required_permissions(project).iter().any(|(n, _)| n == "android.permission.RECORD_AUDIO");
         // `record_audio` ligado por padrão, fora do form gravado.
@@ -3441,7 +3196,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!("aylis_fgs_types_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        let project = aylis_project::create(&base, "Chat", Language::Rust).unwrap();
+        let project = aylis_project::create(&base, "Chat").unwrap();
         let dir = project.dir().join("forms");
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         std::fs::write(
@@ -3583,7 +3338,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
-    /// O `.wxs` com o WebView2 de versão fixa (as `CustomAction` do `icacls`) e o `backend/`
+    /// O `.wxs` com o WebView2 de versão fixa (as `CustomAction` do `icacls`) e a pasta `dados/`
     /// compila no `wix build` de verdade; sem o WiX na máquina, pula. Que a permissão é dada de
     /// fato só se confere instalando num Windows 10 (testes-em-dispositivos).
     #[test]
@@ -3595,12 +3350,12 @@ mod tests {
         let base = std::env::temp_dir().join(format!("aylis_wix_build_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        let project = aylis_project::create(&base.join("proj"), "Loja", aylis_project::Language::Go).unwrap();
+        let project = aylis_project::create(&base.join("proj"), "Loja").unwrap();
         let app = base.join("Loja");
-        std::fs::create_dir_all(app.join("backend")).unwrap();
+        std::fs::create_dir_all(app.join("dados")).unwrap();
         std::fs::create_dir_all(app.join(aylis_project::WEBVIEW2_FIXED_DIR)).unwrap();
         std::fs::write(app.join("Loja.exe"), b"MZ").unwrap();
-        std::fs::write(app.join("backend").join("app.exe"), b"MZ").unwrap();
+        std::fs::write(app.join("dados").join("ajuda.exe"), b"MZ").unwrap();
         std::fs::write(app.join(aylis_project::WEBVIEW2_FIXED_DIR).join("msedgewebview2.exe"), b"MZ").unwrap();
         let exe = app.join("Loja.exe");
         let extra = beside_exe(&app, &exe).unwrap();
@@ -3626,7 +3381,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!("aylis_wix_service_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        let mut project = aylis_project::create_kind(&base.join("proj"), "Coletor", aylis_project::Language::Rust, aylis_project::ProjectKind::Service).unwrap();
+        let mut project = aylis_project::create_kind(&base.join("proj"), "Coletor", aylis_project::ProjectKind::Service).unwrap();
         project.service.description = "Coleta as leituras & grava".into();
         let exe = base.join("coletor.exe");
         std::fs::write(&exe, b"MZ").unwrap();

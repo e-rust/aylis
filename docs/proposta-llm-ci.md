@@ -4,8 +4,7 @@ Pedido do autor em 07/11: "verificar integração contínua do futuro com LLM, p
 automatize a IDE e os projetos usando ela, code tracing com analytics, code coverage". Isto é
 o estudo: o que já existe, o que falta e as decisões do autor (no fim). O estudo e as decisões
 do autor (08/11) foram feitos em 14/11 (item 38 dos pendentes; falta o autor conferir no
-GitHub, roteiro 146). Falta: as bases de cobertura e de tempos (a primeira CI), o tempo do
-backend nas outras 7 linguagens no 3b, o 4c, o visualizador de gravações levando ao código e a
+GitHub, roteiro 146). Falta: as bases de cobertura e de tempos (a primeira CI), o 4c, o visualizador de gravações levando ao código e a
 marca de tempo no editor (3d).
 
 ## O que já existe
@@ -42,9 +41,8 @@ marca de tempo no editor (3d).
   total, próprio, média, máximo), que abre o código do handler.
 - **Testes de apps:** o app de desenvolvimento aceita roteiro e `snapshot` pelo canal, e a
   verificação antes de compilar (`aylis-tool check`, o `check` do MCP) confere handlers,
-  referências e assets. O `test` do MCP roda os testes do projeto na ferramenta da linguagem
-  (`aylis_tools::project_tests`: `cargo test`, `unittest`, `go test`, `bun`/`node --test`,
-  `dotnet test`) e devolve o resultado por teste; no modo restrito, não roda.
+  referências e assets. O `test` do MCP roda os testes do projeto
+  (`aylis_tools::project_tests`: `cargo test`) e devolve o resultado por teste; no modo restrito, não roda.
 
 ## 1. CI com LLM
 
@@ -92,8 +90,7 @@ que pode ser checada por programa não deve depender dele.
     - como rodar e testar.
   - Grava também um `.mcp.json` apontando para `aylis-tool mcp`: o Claude Code aberto na pasta
     do projeto já enxerga a IDE.
-  - O texto vem de um modelo no Aylis (atualizado com ele), uma versão por linguagem do
-    projeto.
+  - O texto vem de um modelo no Aylis (atualizado com ele).
 - **2b. Ferramentas que faltavam no MCP da IDE** (o `check`, o `test` e o `screenshot` já
   existiam): **Feito (14/11).**
   - `profile` (ligar, pegar, resumir);
@@ -133,14 +130,12 @@ O Profiler já mede tudo, mas só ao vivo e só na IDE. Falta guardar, comparar 
     ponto reprova, como o `giant_screen`;
   - entra também o job do Windows (hoje é só o Linux);
   - o `lcov` vira artefato.
-- **4b. Cobertura de handlers, em qualquer linguagem:** **Feito (14/11)** (Projeto → Cobertura
+- **4b. Cobertura de handlers:** **Feito (14/11)** (Projeto → Cobertura
   de handlers…). Os observadores de atividade já sabem
   que handler rodou. Junto com a lista de handlers dos forms, isso dá "handlers que nenhum teste
-  ou uso tocou", sem ferramenta de cobertura da linguagem. Funciona igual nas 8 linguagens e
-  aparece na IDE (Projeto → Cobertura) e no MCP.
+  ou uso tocou", sem ferramenta de cobertura. Aparece na IDE (Projeto → Cobertura) e no MCP.
 - **4c. Cobertura por linha nos projetos:**
-  - "Executar com cobertura" usa a ferramenta de cada linguagem: `cargo llvm-cov` em Rust,
-    `coverage.py` em Python, `c8` em TypeScript e o coletor do .NET em C#;
+  - "Executar com cobertura" usa o `cargo llvm-cov`;
   - as linhas aparecem na margem do editor;
   - funciona com testes e também com uma sessão de uso manual: executar, clicar no app,
     fechar e ver o que rodou.

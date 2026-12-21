@@ -201,7 +201,7 @@ pub struct DataError {
     /// Campo relacionado, quando houver.
     pub field: Option<String>,
     /// A operação não rodou porque a gravação da edição espera a resposta do `before_post`
-    /// (ou da validação) do backend: quem chamou refaz depois (o protocolo refaz sozinho).
+    /// (ou da validação) adiada: quem chamou refaz depois.
     pub waiting: bool,
 }
 
@@ -379,9 +379,9 @@ pub struct ClientDataSet {
     pub(crate) disabled: u32,
     pub(crate) pending_notify: bool,
     pub(crate) pending_error: Option<String>,
-    /// Erros de validação que o backend mandou (`on_validate` remoto): campo e mensagem.
+    /// Erros de validação que o handler mandou (o `on_validate` adiado): campo e mensagem.
     pub(crate) field_errors: Vec<(String, String)>,
-    /// Campos que mandaram o texto digitado ao `on_set_text` por nome (backend remoto) e
+    /// Campos que mandaram o texto digitado ao `on_set_text` por nome e
     /// esperam a resposta (`set_value` ou `set_field_error`).
     pub(crate) awaiting_text: Vec<String>,
     /// Um `post` pedido enquanto havia resposta pendente: roda quando a última chega.

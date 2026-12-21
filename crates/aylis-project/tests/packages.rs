@@ -11,7 +11,7 @@ fn the_same_package_twice_on_a_form_each_with_its_values() {
     let base = std::env::temp_dir().join(format!("aylis_project_pkg_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).unwrap();
-    let project = create(&base, "Usina", Language::Rust).unwrap();
+    let project = create(&base, "Usina").unwrap();
     let pkg = project.file("packages/Termometro");
     std::fs::create_dir_all(&pkg).unwrap();
     let manifest = json!({ "name": "Termometro", "version": "1.0.0", "author": "Ana", "kind": "composite",
@@ -65,7 +65,7 @@ fn an_exposed_event_calls_the_handler_of_the_users_form() {
     let base = std::env::temp_dir().join(format!("aylis_project_pkg_events_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).unwrap();
-    let project = create(&base, "Usina", Language::Rust).unwrap();
+    let project = create(&base, "Usina").unwrap();
     let pkg = project.file("packages/Botoeira");
     std::fs::create_dir_all(&pkg).unwrap();
     let manifest = json!({ "name": "Botoeira", "version": "1.0.0", "kind": "composite",
@@ -96,7 +96,7 @@ fn a_code_package_shows_the_crate_class_and_goes_into_the_generated_rust() {
     let base = std::env::temp_dir().join(format!("aylis_project_pkg_code_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).unwrap();
-    let project = create(&base, "Usina", Language::Rust).unwrap();
+    let project = create(&base, "Usina").unwrap();
     aylis_project::codegen::generate(&project).unwrap();
     let pkg = project.file("packages/Medidor");
     std::fs::create_dir_all(pkg.join("crate/src")).unwrap();

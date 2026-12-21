@@ -16,7 +16,7 @@ fn temp(name: &str) -> PathBuf {
 #[test]
 fn each_variant_opens_in_its_own_tab_and_saves_to_its_file() {
     let base = temp("variantes");
-    let project = aylis_project::create(&base, "Loja", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Loja").unwrap();
     project.add_variant("frmPrincipal", "android").unwrap();
     let state = shared(Document::new());
     let mut ide = app::build(state.clone());

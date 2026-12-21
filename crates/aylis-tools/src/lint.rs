@@ -545,13 +545,13 @@ fn classes(root: &Path, out: &mut Vec<Finding>) {
         // Todas as classes (os controles, a mídia, os provedores): com só os controles, um não
         // visual de outro crate (o `MediaInfo`, um provedor) contava como visual.
         let mut ui = aylis_core::Ui::new();
-        aylis_remote::register_all(&mut ui);
+        aylis_automation::register_all(&mut ui);
         ui
     };
     #[cfg(not(target_arch = "wasm32"))]
     #[cfg(not(target_arch = "wasm32"))]
     let catalog = std::fs::read_to_string(root.join("resources/components.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&t).ok()).unwrap_or_default();
-    // A classe de uma feature que o `aylis-remote` não liga (os leitores de documentos do
+    // A classe de uma feature que o `aylis-automation` não liga (os leitores de documentos do
     // `aylis-providers`) vem do catálogo: sem `width` (o do `ControlBase`), não é visual.
     #[cfg(not(target_arch = "wasm32"))]
     let nonvisual = |name: &str| match ui.registry().get(name) {

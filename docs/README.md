@@ -11,7 +11,7 @@ iOS e no navegador.
 | [Como o Aylis funciona](funcionamento.md) | entender as peças: `Ui`, componentes, layout, eventos, pintura, temas, dados, projeto |
 | [Criar um componente](criar-componente.md) | escrever um componente novo (do zero ou a partir de outro), com propriedades, eventos, tema, subtipos e paleta |
 | [Em tempo de execução](tempo-de-execucao.md) | achar componentes, ler e trocar propriedades, ligar eventos, trabalhar com dados, trocar tema |
-| [Gravar as alterações no banco](gravar-alteracoes.md) | converter o delta do `apply_updates` em SQL, com mestre-detalhe e a chave gerada passando aos itens, em cada linguagem |
+| [Gravar as alterações no banco](gravar-alteracoes.md) | converter o delta do `apply_updates` em SQL, com mestre-detalhe e a chave gerada passando aos itens |
 | [Interceptar eventos](interceptador.md) | tratar num lugar só os eventos de todos os componentes (permissão, auditoria, cancelar), com o `EventInterceptor` |
 | [Notificações push](push.md) | o `PushNotifications`: registrar o aparelho (FCM, APNs, Web Push, WNS, UnifiedPush), receber as mensagens e o que o servidor manda |
 | [O app como servidor MCP](mcp.md) | deixar um agente de IA usar o app pelos componentes, sem depender da tela (`McpServer`, `McpTool`) |

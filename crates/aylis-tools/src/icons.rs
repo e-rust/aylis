@@ -350,7 +350,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("aylis-svg-icon-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let mut project = aylis_project::create(&dir, "Icone", aylis_project::Language::Rust).unwrap();
+        let mut project = aylis_project::create(&dir, "Icone").unwrap();
         let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#2563EB"/></svg>"##;
         std::fs::create_dir_all(project.dir().join("assets/images")).unwrap();
         std::fs::write(project.dir().join("assets/images/icone.svg"), svg).unwrap();

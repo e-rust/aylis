@@ -1332,7 +1332,7 @@ impl aylis_core::Timed for Gamepad {
     }
 }
 
-/// Os monitores, para todas as linguagens: `count()`, `primary()`
+/// Os monitores, pelo nome: `count()`, `primary()`
 /// (o índice do principal), `monitors()` (a lista em JSON: nome do aparelho, nome do sistema,
 /// principal, posição e tamanho, área útil sem a barra de tarefas, escala, taxa de
 /// atualização e modos de vídeo), `monitor(i)`, `refresh_rate(i)` e `form_monitor(form)` (em

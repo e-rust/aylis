@@ -62,7 +62,7 @@ fn permissions_ask_the_platform_and_answer_in_on_result() {
 
     ui.services_mut().permissions = Some(Box::new(FakePermissions));
     assert_eq!(Permissions::state(&ui, Permission::Camera), PermissionState::Prompt);
-    // Pelo invoke (o caminho das outras linguagens).
+    // Pelo invoke (o caminho do JSON e do MCP).
     assert_eq!(ui.invoke(perm, "state", &[PropValue::from("location")]).unwrap(), PropValue::from("denied"));
     assert!(ui.invoke(perm, "state", &[PropValue::from("xyz")]).is_err());
     ui.invoke(perm, "request", &[PropValue::from("camera;microphone")]).unwrap();

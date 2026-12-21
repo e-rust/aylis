@@ -1,6 +1,6 @@
 //! Dados em JSON: carga de registros, delta e resposta do backend.
 //!
-//! Formatos (os mesmos do protocolo com backends em qualquer linguagem):
+//! Formatos (os mesmos que o backend recebe e devolve):
 //!
 //! ```json
 //! [ { "id": 1, "nome": "Maria", "limite": "1500.00", "nascimento": "1990-04-12" } ]
@@ -48,7 +48,7 @@ pub fn value_to_json(value: &Value) -> Json {
         Value::Date(d) => Json::String(d.to_string()),
         Value::Time(t) => Json::String(t.to_string()),
         Value::DateTime(dt) => Json::String(dt.to_string()),
-        // Com o fuso (UTC): qualquer linguagem lê o mesmo instante.
+        // Com o fuso (UTC): quem lê (o backend, outro programa) vê o mesmo instante.
         Value::Timestamp(ts) => Json::String(ts.to_string()),
         Value::Blob(b) => Json::Array(b.iter().map(|x| Json::from(*x)).collect()),
     }

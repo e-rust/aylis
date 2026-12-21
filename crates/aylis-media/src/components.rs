@@ -116,7 +116,7 @@ pub struct MediaPlayer {
     /// Volta ao começo ao terminar, sem parar.
     pub looping: bool,
     /// Começa a tocar quando o form dele é criado (o principal, ao abrir o app, ou um criado
-    /// depois, pelo código ou pelo protocolo).
+    /// depois, pelo código ou pelo MCP).
     pub autoplay: bool,
     /// As saídas: vazio é a padrão; várias tocam o mesmo som sincronizado, cada uma com volume
     /// e atraso (a lista de [`crate::OUTPUT_SPEC_RECORD`]: `[{"name": "Alto-falantes"},
@@ -488,7 +488,7 @@ pub struct VideoPlayer {
     /// abre ao ser definido, sem esperar o `play`: o primeiro quadro aparece e o `on_ready` avisa.
     pub file: String,
     /// Começa a tocar assim que o arquivo abre, no form criado de onde for (o principal, ou um
-    /// criado depois pelo código ou pelo protocolo).
+    /// criado depois pelo código ou pelo MCP).
     pub autoplay: bool,
     /// Volta ao começo ao terminar, sem parar.
     pub looping: bool,

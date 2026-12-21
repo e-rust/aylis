@@ -55,7 +55,7 @@ fn call(ui: &mut aylis_core::Ui, port: u16, tool: &str, args: Value) -> (bool, S
 #[test]
 fn an_agent_edits_the_open_form_over_mcp() {
     let base = temp("mcp");
-    let project = aylis_project::create(&base, "Loja", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Loja").unwrap();
     let state = shared(Document::new());
     let mut ide = app::build(state.clone());
     actions::open_project(&mut ide.ui, &state, &ide.ids, &project.path);
@@ -174,7 +174,7 @@ fn an_agent_drives_the_project_over_mcp() {
 #[test]
 fn an_agent_fills_the_dialogs_and_reads_the_menus() {
     let base = temp("mcp_dialogs");
-    let project = aylis_project::create(&base, "Loja", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Loja").unwrap();
     let state = shared(Document::new());
     let mut ide = app::build(state.clone());
     let form = ide.form;
@@ -184,30 +184,30 @@ fn an_agent_fills_the_dialogs_and_reads_the_menus() {
     let port = server.port();
     let ui = &mut ide.ui;
 
-    // O assistente do Novo projeto: a Linguagem é um ComboBox, e os botões do rodapé aparecem.
+    // O assistente do Novo projeto: o Tipo é um ComboBox, e os botões do rodapé aparecem.
     let (err, out) = call(ui, port, "menu", json!({ "path": "Arquivo/Novo projeto…" }));
     assert!(!err, "{out}");
     let (err, s) = call(ui, port, "dialog_state", json!({}));
     assert!(!err, "{s}");
     let s: Value = serde_json::from_str(&s).unwrap();
     let combos = s["combos"].as_array().unwrap();
-    let language = combos.iter().find(|c| c["label"] == "Linguagem").unwrap_or_else(|| panic!("{s}"));
-    assert_eq!(language["text"], "Rust");
-    assert!(language["items"].as_array().unwrap().iter().any(|i| i == "Python"), "{language}");
+    let kind = combos.iter().find(|c| c["label"] == "Tipo").unwrap_or_else(|| panic!("{s}"));
+    assert_eq!(kind["text"], "Aplicativo");
+    assert!(kind["items"].as_array().unwrap().iter().any(|i| i == "Console"), "{kind}");
     assert!(combos.iter().all(|c| c["label"] != "Modelo"), "a página do Modelo está escondida: {s}");
     let buttons: Vec<&str> = s["buttons"].as_array().unwrap().iter().filter_map(|b| b["text"].as_str()).collect();
     assert!(buttons.contains(&"Avançar") && buttons.contains(&"Cancelar") && !buttons.contains(&"Criar"), "{buttons:?}");
 
     // Escolher pelo texto (sem diferença de maiúsculas) e pelo índice, na lista pelo rótulo.
-    let (err, s) = call(ui, port, "dialog_select", json!({ "list": "Linguagem", "item": "python" }));
+    let (err, s) = call(ui, port, "dialog_select", json!({ "list": "Tipo", "item": "console" }));
     assert!(!err, "{s}");
     let s: Value = serde_json::from_str(&s).unwrap();
-    assert!(s["combos"].as_array().unwrap().iter().any(|c| c["label"] == "Linguagem" && c["text"] == "Python"), "{s}");
-    let (err, s) = call(ui, port, "dialog_select", json!({ "list": "Linguagem", "item": 0 }));
-    assert!(!err && s.contains("\"Rust\""), "{s}");
-    let (err, msg) = call(ui, port, "dialog_select", json!({ "list": "Linguagem", "item": "Cobol" }));
+    assert!(s["combos"].as_array().unwrap().iter().any(|c| c["label"] == "Tipo" && c["text"] == "Console"), "{s}");
+    let (err, s) = call(ui, port, "dialog_select", json!({ "list": "Tipo", "item": 0 }));
+    assert!(!err && s.contains("\"Aplicativo\""), "{s}");
+    let (err, msg) = call(ui, port, "dialog_select", json!({ "list": "Tipo", "item": "Cobol" }));
     assert!(err && msg.contains("Cobol"), "{msg}");
-    let (err, msg) = call(ui, port, "dialog_select", json!({ "list": "Sabor", "item": "Rust" }));
+    let (err, msg) = call(ui, port, "dialog_select", json!({ "list": "Sabor", "item": "Console" }));
     assert!(err && msg.contains("Sabor"), "{msg}");
     let (err, out) = call(ui, port, "dialog_key", json!({ "key": "Escape" }));
     assert!(!err && out.contains("closed"), "{out}");
@@ -243,7 +243,7 @@ fn an_agent_fills_the_dialogs_and_reads_the_menus() {
 #[test]
 fn an_agent_edits_the_code_through_the_ide_editor() {
     let base = temp("mcp_code");
-    let project = aylis_project::create(&base, "Caixa", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Caixa").unwrap();
     let state = shared(Document::new());
     let mut ide = app::build(state.clone());
     let form = ide.form;
@@ -298,7 +298,7 @@ fn an_agent_edits_the_code_through_the_ide_editor() {
 #[test]
 fn an_agent_not_live_works_in_its_own_form() {
     let base = temp("mcp_not_live");
-    let project = aylis_project::create(&base, "Loja", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Loja").unwrap();
     let state = shared(Document::new());
     let mut ide = app::build(state.clone());
     actions::open_project(&mut ide.ui, &state, &ide.ids, &project.path);

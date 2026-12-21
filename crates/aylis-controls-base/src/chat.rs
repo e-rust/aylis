@@ -82,7 +82,7 @@ impl ChatMessage {
 }
 
 /// O registro de uma mensagem nos métodos do [`ChatView`] (`add_messages`, `messages`): o que
-/// as outras linguagens, o protocolo e o form usam no lugar do [`ChatMessage`].
+/// o form, o Inspetor e o MCP usam no lugar do [`ChatMessage`].
 pub const CHAT_MESSAGE: aylis_core::RecordInfo = aylis_core::RecordInfo {
     name: "ChatMessageRecord",
     fields: &[
@@ -166,7 +166,7 @@ const AVATAR: f32 = 30.0;
 /// dispõe a mensagem que chegou (milhares de mensagens sem custo), e acompanha o fim quando
 /// chega mensagem nova, se já estava no fim.
 ///
-/// Pelo nome (o form, o protocolo e as outras linguagens): `add_messages` com a lista de
+/// Pelo nome (o form, o Inspetor e o MCP): `add_messages` com a lista de
 /// registros [`CHAT_MESSAGE`], `set_status`, `remove_message`, `clear`, `scroll_to_end`,
 /// `messages` e `count`.
 pub struct ChatView {

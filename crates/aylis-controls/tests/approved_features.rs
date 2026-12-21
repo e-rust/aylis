@@ -342,7 +342,7 @@ fn popover_popup_at_a_point() {
     ui.layout();
     let r = ui.absolute_rect(card).unwrap();
     assert!(r.right() <= 800.0 && r.bottom() <= 600.0, "{r:?}");
-    // Pelo nome (o protocolo).
+    // Pelo nome (o `invoke`).
     ui.invoke(card, "popup_at", &[PropValue::Float(10.0), PropValue::Float(20.0)]).unwrap();
     ui.process_posted();
     ui.layout();

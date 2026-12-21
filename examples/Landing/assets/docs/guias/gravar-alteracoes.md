@@ -53,19 +53,17 @@ Para gravar um detalhe à parte, no `apply_updates` dele, ligue `apply_separatel
 
 ## O ajudante `Delta`
 
-Todas as linguagens têm o mesmo ajudante: separa por tipo e, ao aceitar a inclusão de um
-mestre com a chave gerada, troca a chave nos itens que vêm depois.
+O ajudante separa por tipo e, ao aceitar a inclusão de um mestre com a chave gerada, troca a
+chave nos itens que vêm depois.
 
-| | Rust | Pascal | Outras |
-|---|---|---|---|
-| criar | `Delta::new(changes.to_vec())` | `TAylisDelta.Create(Event)` | `Delta(event)`, `new Delta(ev)`, `NewDelta(ev.Args)` |
-| por tipo | `inserted()`, `updated()`, `deleted()` | `Inserted`, `Updated`, `Deleted` | `inserted`/`Inserted`... |
-| de um dataset | `of_data_set("cdsItens")` | `OfDataSet('cdsItens')` | `of_data_set`, `ofDataSet`, `OfDataSet` |
-| gravou | `accept(ref, valores)` | `Accept(C, TJSONObject.Create(['id', Novo]))` | `accept(change, id=novo)`... |
-| não gravou | `reject(ref, "mensagem")` | `Reject(C, 'mensagem')` | `reject(change, "mensagem")` |
-| a resposta | `into_results()` | `Aylis.Reply('results', Delta.ResultsJSON)` | `ev.reply["results"] = delta.results` |
-
-### Rust
+| Para quê | Use |
+|---|---|
+| criar | `Delta::new(changes.to_vec())` |
+| por tipo | `inserted()`, `updated()`, `deleted()` |
+| de um dataset | `of_data_set("cdsItens")` |
+| gravou | `accept(ref, valores)` |
+| não gravou | `reject(ref, "mensagem")` |
+| a resposta | `into_results()` |
 
 ```rust
 data_set(ui, cds_pedidos).on_apply(|changes| {
@@ -88,84 +86,11 @@ data_set(ui, cds_pedidos).on_apply(|changes| {
 O exemplo `examples/ERP` grava assim num SQLite, numa transação por `apply_updates`
 (`rust/src/erp/banco.rs`).
 
-### Python
-
-```python
-@aylis.on("gravar_pedidos")
-def gravar(event):
-    delta = Delta(event)
-    for c in delta:
-        if c["op"] == "insert":
-            novo = db.execute(f"insert into {tabela(c)} ... returning id", ...).fetchone()[0]
-            delta.accept(c, id=novo)
-        elif c["op"] == "update":
-            ...
-            delta.accept(c)
-    event["reply"]["results"] = delta.results
-```
-
-### Free Pascal
-
-```pascal
-procedure TFrmPedidos.GravarPedidos(Sender: TAylisComponent; Event: TJSONObject);
-var
-  Delta: TAylisDelta;
-  C: TJSONObject;
-begin
-  Delta := TAylisDelta.Create(Event);
-  try
-    for C in Delta.Inserted('cdsPedidos') do
-      Delta.Accept(C, TJSONObject.Create(['id', InserirPedido(C)]));
-    for C in Delta.Inserted('cdsItens') do   { o pedido_id já é o do banco }
-      Delta.Accept(C, TJSONObject.Create(['id', InserirItem(C)]));
-    Aylis.Reply('results', Delta.ResultsJSON);
-  finally
-    Delta.Free;
-  end;
-end;
-```
-
-Atenção à ordem: aqui o código grava todas as inclusões de pedido antes das de item, o que
-também é seguro. Gravar as exclusões de item antes das de pedido fica com você se não usar a
-ordem do delta (`for I := 0 to Delta.Count - 1`).
-
-### TypeScript, C#, Java, Go e C++
-
-```ts
-const delta = new Delta(ev);
-for (const c of delta.changes) { /* ... */ delta.accept(c, { id: novo }); }
-ev.reply.results = delta.results;
-```
-
-```csharp
-var delta = new Delta(ev.Args);
-foreach (var c in delta.Changes) { /* ... */ delta.Accept(c, new JsonObject { ["id"] = novo }); }
-ev.Reply["results"] = delta.ResultsJson();
-```
-
-```java
-Aylis.Delta delta = new Aylis.Delta(ev.args());
-for (Map<String, Object> c : delta.changes()) { /* ... */ delta.accept(c, Aylis.obj("id", novo)); }
-ev.reply().put("results", delta.results());
-```
-
-```go
-delta := aylis.NewDelta(ev.Args)
-for _, c := range delta.Changes { /* ... */ delta.Accept(c, aylis.M{"id": novo}) }
-ev.Reply["results"] = delta.Results
-```
-
-```cpp
-aylis::Delta delta(ev.args);
-for (size_t i = 0; i < delta.size(); i++) { /* ... */ delta.accept(delta.change(i), {{"id", novo}}); }
-ev.reply.set("results", delta.results_json());
-```
-
 ## Erros
 
 - Um `error` num resultado: o registro fica pendente com a mensagem, o `on_reconcile_error` do
   dataset dele dispara, e o `apply_errors()` do mestre conta os recusados (detalhes incluídos).
-- Uma exceção no handler do `on_apply_updates` recusa a gravação inteira.
+- Um erro no handler do `on_apply_updates` recusa a gravação inteira.
 - Para tudo ou nada, grave numa transação e, no primeiro erro, desfaça e devolva só aquele
   erro: os outros registros continuam pendentes (é o que o exemplo do ERP faz).
 
@@ -212,5 +137,4 @@ impl FrmPedidos {
 ```
 
 Num `locate`, o backend também pode achar o registro (`field` = `value`) e mandar a página
-em que ele está. Em outra linguagem é o mesmo evento, com o mesmo registro, e o backend
-responde mandando as linhas ao dataset (o `cds.load_rows` do cliente).
+em que ele está.

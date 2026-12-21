@@ -1,6 +1,6 @@
 //! `aylis-tool recording-to-test arquivo.aylisrec`: uma gravação de uso (a que reproduziu o
 //! problema) vira roteiro de teste do app (item 38, 1e). O roteiro é o de
-//! [`aylis_remote::script`] (o mesmo que `aylis-tool script` toca sem janela) e a gravação, a
+//! [`aylis_automation::script`] (o mesmo que `aylis-tool script` toca sem janela) e a gravação, a
 //! do `EventRecorder` ([`aylis_controls::Recording`]).
 //!
 //! ```text
@@ -73,7 +73,7 @@ fn key_step(chord: &str) -> Option<String> {
         None => key.to_lowercase(),
     };
     let text = parts.iter().map(|m| m.to_lowercase()).chain(std::iter::once(key)).collect::<Vec<_>>().join("+");
-    aylis_remote::script::parse_key(&text).ok().map(|_| text)
+    aylis_automation::script::parse_key(&text).ok().map(|_| text)
 }
 
 /// Uma tecla que digita (letra, número, símbolo sem Ctrl/Alt): vem também como `text`, que é

@@ -1,22 +1,13 @@
 //! Depuração no VS Code: gera `.vscode/launch.json` e `.vscode/tasks.json` do projeto.
 //!
-//! - **Rust**: "aylis: depurar" compila (com o `target/` do aylis) e abre o executável no
-//!   depurador (`cppvsdbg` no Windows, extensão C/C++; `lldb` nos outros, CodeLLDB). F5 no
-//!   VS Code, pontos de parada nos handlers de `src/forms/*.rs`.
-//! - **Python**: "aylis: anexar (Python)" conecta no `debugpy` (porta 5678); a IDE executa
-//!   o projeto com `python -m debugpy --listen 5678 --wait-for-client src/main.py` e o
-//!   programa espera o VS Code anexar.
+//! "aylis: depurar" compila (com o `target/` do aylis) e abre o executável no depurador
+//! (`cppvsdbg` no Windows, extensão C/C++; `lldb` nos outros, CodeLLDB). F5 no VS Code,
+//! pontos de parada nos handlers de `src/forms/*.rs`.
 
 use std::path::PathBuf;
 
-use aylis_project::{Language, Project};
+use aylis_project::Project;
 use serde_json::json;
-
-/// Porta do `debugpy` (Python).
-pub const DEBUGPY_PORT: u16 = 5678;
-/// A porta do inspetor do Node (TypeScript) e a do JDWP (Java) ao depurar na IDE.
-pub const NODE_PORT: u16 = 9229;
-pub const JDWP_PORT: u16 = 5005;
 
 /// Escreve (ou atualiza) as configurações do VS Code do projeto. Configurações do usuário
 /// com outros nomes são mantidas. Devolve a pasta `.vscode`.
@@ -24,58 +15,28 @@ pub fn write_vscode(project: &Project) -> Result<PathBuf, String> {
     let dir = project.dir().join(".vscode");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let target = crate::shared_target_dir();
-    let (launch, task) = match project.language {
-        Language::Rust => {
-            let exe = target.join("debug").join(crate::env::exe(&project.bin_name()));
-            let kind = if cfg!(windows) { "cppvsdbg" } else { "lldb" };
-            let launch = json!({
-                "name": "aylis: depurar",
-                "type": kind,
-                "request": "launch",
-                "program": exe.display().to_string(),
-                "args": [],
-                "cwd": "${workspaceFolder}",
-                "preLaunchTask": "aylis: compilar",
-            });
-            let task = json!({
-                "label": "aylis: compilar",
-                "type": "shell",
-                "command": "cargo",
-                "args": ["build", "--bin", project.bin_name()],
-                "options": { "cwd": format!("${{workspaceFolder}}/{}", project.language.folder()), "env": { "CARGO_TARGET_DIR": target.display().to_string() } },
-                "problemMatcher": ["$rustc"],
-                "group": "build",
-            });
-            (launch, Some(task))
-        }
-        Language::Python => (
-            json!({
-                "name": "aylis: anexar (Python)",
-                "type": "debugpy",
-                "request": "attach",
-                "connect": { "host": "127.0.0.1", "port": DEBUGPY_PORT },
-                "justMyCode": true,
-            }),
-            None,
-        ),
-        // As outras rodam pelo aylis-host: o VS Code anexa ao backend em execução.
-        other => {
-            let name = format!("aylis: anexar ({})", other.name());
-            let launch = match other {
-                Language::TypeScript => json!({ "name": name, "type": "node", "request": "attach", "port": 9229 }),
-                Language::Java => json!({ "name": name, "type": "java", "request": "attach", "hostName": "127.0.0.1", "port": 5005 }),
-                Language::Go => json!({ "name": name, "type": "go", "request": "attach", "mode": "local", "processId": "${command:pickProcess}" }),
-                Language::CSharp => json!({ "name": name, "type": "coreclr", "request": "attach", "processId": "${command:pickProcess}" }),
-                Language::Cpp if cfg!(windows) => json!({ "name": name, "type": "cppvsdbg", "request": "attach", "processId": "${command:pickProcess}" }),
-                _ => json!({ "name": name, "type": "cppdbg", "request": "attach", "program": format!("${{workspaceFolder}}/.aylis/build/{}/app", other.folder()), "processId": "${command:pickProcess}", "MIMode": "gdb" }),
-            };
-            (launch, None)
-        }
-    };
+    let exe = target.join("debug").join(crate::env::exe(&project.bin_name()));
+    let kind = if cfg!(windows) { "cppvsdbg" } else { "lldb" };
+    let launch = json!({
+        "name": "aylis: depurar",
+        "type": kind,
+        "request": "launch",
+        "program": exe.display().to_string(),
+        "args": [],
+        "cwd": "${workspaceFolder}",
+        "preLaunchTask": "aylis: compilar",
+    });
+    let task = json!({
+        "label": "aylis: compilar",
+        "type": "shell",
+        "command": "cargo",
+        "args": ["build", "--bin", project.bin_name()],
+        "options": { "cwd": format!("${{workspaceFolder}}/{}", aylis_project::CODE_FOLDER), "env": { "CARGO_TARGET_DIR": target.display().to_string() } },
+        "problemMatcher": ["$rustc"],
+        "group": "build",
+    });
     merge(&dir.join("launch.json"), "configurations", launch, json!({ "version": "0.2.0" }))?;
-    if let Some(task) = task {
-        merge(&dir.join("tasks.json"), "tasks", task, json!({ "version": "2.0.0" }))?;
-    }
+    merge(&dir.join("tasks.json"), "tasks", task, json!({ "version": "2.0.0" }))?;
     Ok(dir)
 }
 

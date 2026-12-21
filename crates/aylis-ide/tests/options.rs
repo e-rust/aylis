@@ -21,8 +21,11 @@ fn the_options_screen_has_a_tab_per_language_and_mcp() {
         .iter()
         .filter_map(|&c| ui.get::<aylis_controls::TabItem>(c).map(|t| t.caption.clone()))
         .collect();
-    for wanted in ["Geral", "TypeScript", "C#", "Java", "Go", "C++", "Pascal", "Publicação", "Editor externo", "Rust e Python", "MCP", "Pacotes"] {
+    for wanted in ["Geral", "Publicação", "Editor externo", "Rust", "MCP", "Pacotes"] {
         assert!(tabs.iter().any(|t| t == wanted), "falta a aba {wanted}: {tabs:?}");
+    }
+    for gone in ["TypeScript", "C#", "Java", "Go", "C++", "Pascal", "Rust e Python"] {
+        assert!(!tabs.iter().any(|t| t == gone), "sobrou a aba {gone}: {tabs:?}");
     }
     // A assinatura de código, só no Windows (o certificado da máquina, nunca do projeto).
     assert_eq!(tabs.iter().any(|t| t == options::SIGNING_TAB), cfg!(windows), "{tabs:?}");
@@ -55,7 +58,7 @@ fn the_options_screen_has_a_tab_per_language_and_mcp() {
     if let Ok(dir) = std::env::var("AYLIS_SHOTS") {
         let renderer = aylis_skia::SkiaRenderer::new();
         ui.services_mut().text = Some(Box::new(renderer.text_service()));
-        for (caption, index) in [("Geral", "geral"), ("Editor externo", "editor"), ("Rust e Python", "rust"), ("MCP", "mcp"), (options::SIGNING_TAB, "assinatura")] {
+        for (caption, index) in [("Geral", "geral"), ("Editor externo", "editor"), ("Rust", "rust"), ("MCP", "mcp"), (options::SIGNING_TAB, "assinatura")] {
             let Some(n) = tabs.iter().position(|t| t == caption) else { continue };
             let tab_control = all.iter().copied().find(|&c| ui.get::<aylis_controls::TabControl>(c).is_some()).unwrap();
             aylis_controls::TabControl::select(ui, tab_control, n);

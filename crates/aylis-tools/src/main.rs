@@ -1,19 +1,19 @@
 //! `aylis-tool`: o Executar e o Publicar da IDE na linha de comando.
 //!
 //! ```text
-//! aylis-tool check [--python] [--target desktop|linux|windows-arm64|android|web|ios]...
-//! aylis-tool run <projeto.aylisproj> [--target ...] [--language go] [--device] [--serial s] [--coverage]
+//! aylis-tool check [--target desktop|linux|windows-arm64|android|web|ios]...
+//! aylis-tool run <projeto.aylisproj> [--target ...] [--device] [--serial s] [--coverage]
 //! aylis-tool publish <projeto.aylisproj> [--target ...] [--out pasta] [--debug] [--features a,b] [--abis arm64-v8a,armeabi-v7a]
 //! aylis-tool clean [--days 7] [--target pasta] [--project projeto.aylisproj]
 //! aylis-tool installer-ide [--out pasta] [--skip-build] [--with-packages nome,...|all]
 //! aylis-tool stop-installed --dir pasta [--started-before filetime]   o instalador encerra a IDE e o MCP
 //! aylis-tool translations [--apply tabela.tsv] [--templates] [--messages] [--unused]
-//! aylis-tool new <pasta> <nome> [linguagem] [--kind app|console|service|library]
+//! aylis-tool new <pasta> <nome> [--kind app|console|service|library]
 //! aylis-tool load-library <biblioteca> [função]
 //! aylis-tool generate <projeto.aylisproj>
 //! aylis-tool rename-project <projeto.aylisproj> <nome novo> [--new-identifier]
-//! aylis-tool script <projeto.aylisproj> <roteiro.json> [--language go] [--output estado.json] [--profile]
-//! aylis-tool setup <linguagem>... | --all  instala o compilador, o depurador e o servidor de linguagem
+//! aylis-tool script <projeto.aylisproj> <roteiro.json> [--output estado.json] [--profile]
+//! aylis-tool setup [--target android|web]...  instala o Rust, o depurador e o servidor de linguagem
 //! aylis-tool ibge <pasta> [--offline]     os dados do exemplo do IBGE (examples/IBGE/assets/dados)
 //! aylis-tool packages list|install|remove|sources|pack|update|env   os pacotes de ferramentas
 //! aylis-tool lint [--all] [--update-baseline]   as diretrizes do CLAUDE.md checáveis por programa
@@ -28,7 +28,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use aylis_project::{Language, Project};
+use aylis_project::Project;
 use aylis_tools::env::{self, Status};
 use aylis_tools::process::{Event, Level};
 use aylis_tools::{Control, Target, publish, run};
@@ -245,18 +245,6 @@ fn main() -> ExitCode {
             println!("{} ({} bytes, SHA-256 {}); o manifesto foi atualizado. Ponha o arquivo na pasta de pacotes (aylis-tool packages pack) e no espelho.", built.archive.display(), built.size, built.sha256);
             Ok(())
         })(),
-        // O Free Pascal do Windows, que só tem instalador: tira os arquivos com o innoextract
-        // (sem executar o instalador), monta o zip no cache e grava o SHA-256 (o pacote fpc).
-        Some("fpc-package") => (|| -> Result<(), String> {
-            use aylis_tools::fpc_package;
-            let installer = value_of(&args, "--installer").map(PathBuf::from).ok_or(format!("informe --installer {}", fpc_package::INSTALLER))?;
-            let innoextract = value_of(&args, "--innoextract").map(PathBuf::from).ok_or("informe --innoextract innoextract.exe")?;
-            let cache = aylis_tools::toolpacks::Paths::user().map(|p| p.cache).ok_or("sem a pasta do usuário")?;
-            let built = fpc_package::build(&installer, &innoextract, &cache, &Control::new(), &mut print)?;
-            fpc_package::update_lock(&aylis_tools::aylis_root(), &built)?;
-            println!("{} ({} bytes, SHA-256 {}); o manifesto foi atualizado. Ponha o arquivo na pasta de pacotes (aylis-tool packages pack) e no espelho.", built.archive.display(), built.size, built.sha256);
-            Ok(())
-        })(),
         // Os documentos de teste do aylis-docview (PDF, XLSX, DOCX montados à mão).
         Some("test-docs") => {
             let dir = aylis_tools::aylis_root().join("crates").join("aylis-docview").join("tests").join("data");
@@ -356,20 +344,14 @@ fn main() -> ExitCode {
                 Ok(())
             })()
         }
-        // O adaptador DAP sobre o jdb (a IDE depura Java por ele): aylis-tool jdb-dap <jdb> <fontes>
-        Some("jdb-dap") => match (args.get(1), args.get(2)) {
-            (Some(jdb), Some(sources)) => aylis_tools::jdb_dap::serve(std::path::Path::new(jdb), std::path::Path::new(sources)),
-            _ => Err("uso: aylis-tool jdb-dap <jdb> <pasta dos fontes>".into()),
-        },
         // Um projeto novo, como Arquivo → Novo projeto da IDE: aylis-tool new <pasta> <nome>
-        // [linguagem] [--kind app|console|service|library] [--template api]
+        // [--kind app|console|service|library] [--template api]
         Some("new") => {
             let kind = value_of(&args, "--kind");
             // Os posicionais sem a opção e o valor dela.
             let positional: Vec<&String> = args.iter().enumerate().filter(|(i, a)| !a.starts_with("--") && (*i == 0 || !matches!(args[i - 1].as_str(), "--kind" | "--template"))).map(|(_, a)| a).collect();
             match (positional.get(1), positional.get(2)) {
                 (Some(location), Some(name)) => {
-                    let language = positional.get(3).map_or(Some(Language::Rust), |l| Language::from_name(l).or_else(|| Language::ALL.into_iter().find(|x| format!("{x:?}").eq_ignore_ascii_case(l))));
                     let kind = match kind.as_deref() {
                         None => Some(aylis_project::ProjectKind::App),
                         Some(k) => aylis_project::ProjectKind::parse(k),
@@ -382,10 +364,10 @@ fn main() -> ExitCode {
                         }
                         Some(t) => Err(format!("modelo desconhecido: {t} (use api)")),
                     };
-                    match (language, kind) {
-                        (Some(language), Some(kind)) => api
+                    match kind {
+                        Some(kind) => api
                             .and_then(|api| {
-                                let mut p = aylis_project::create_kind(std::path::Path::new(location.as_str()), name, language, kind)?;
+                                let mut p = aylis_project::create_kind(std::path::Path::new(location.as_str()), name, kind)?;
                                 if api {
                                     aylis_project::new_project::add_api(&mut p)?;
                                 }
@@ -396,15 +378,14 @@ fn main() -> ExitCode {
                             // isso, a IDE perguntava se confia no projeto que o usuário acabou de criar).
                             .and_then(|p| aylis_tools::trust::trust(&p.dir()).map(|_| p))
                             .map(|p| println!("pronto: {}", p.path.display())),
-                        (None, _) => Err(format!("linguagem desconhecida: {} (use {})", positional[3], Language::ALL.map(|l| l.name()).join(", "))),
-                        (_, None) => Err(format!(
+                        None => Err(format!(
                             "tipo de projeto desconhecido: {} (use {})",
                             value_of(&args, "--kind").unwrap_or_default(),
                             aylis_project::ProjectKind::ALL.map(|k| k.key()).join(", ")
                         )),
                     }
                 }
-                _ => Err("uso: aylis-tool new <pasta> <nome> [Rust|Python|TypeScript|C#|Java|Go|C++|Pascal] [--kind app|console|service|library] [--template api]".into()),
+                _ => Err("uso: aylis-tool new <pasta> <nome> [--kind app|console|service|library] [--template api]".into()),
             }
         }
         // As rotas da API do projeto, por módulo, com os avisos; com `--call`, manda um pedido a uma
@@ -441,21 +422,20 @@ fn main() -> ExitCode {
         // A ponte do MCP para o Claude Desktop e o Claude Code: stdio ↔ o servidor da IDE, com o
         // token lido de %LOCALAPPDATA%\aylis\mcp.json (nunca na configuração deles).
         Some("mcp") => aylis_tools::mcp::bridge(),
-        // O "Gerar código" da IDE: aylis-tool generate <projeto.aylisproj> [--language python]
+        // O "Gerar código" da IDE: aylis-tool generate <projeto.aylisproj>
         Some("generate") => match args.get(1) {
             Some(path) => Project::open(path)
-                .and_then(|p| with_language(p, &args))
                 .and_then(|p| aylis_project::codegen::generate(&p))
                 .map(|files| files.iter().for_each(|f| println!("{}", f.display()))),
-            None => Err("uso: aylis-tool generate <projeto.aylisproj> [--language python]".into()),
+            None => Err("uso: aylis-tool generate <projeto.aylisproj>".into()),
         },
         // O compilador: gera, verifica e compila (a IDE chama com --json e mostra os eventos).
         // aylis-tool build <projeto.aylisproj> [--target t] [--release] [--no-generate]
-        // [--no-compile] [--language l] [--json]
+        // [--no-compile] [--json]
         Some("build") => build(&args[1..]),
         // Toca um roteiro de teste sem janela: aylis-tool script <projeto.aylisproj> <roteiro.json> [--output estado.json]
         Some("script") => match (args.get(1), args.get(2)) {
-            (Some(path), Some(script)) => std::path::absolute(path).map_err(|e| format!("{path}: {e}")).and_then(Project::open).and_then(|project| with_language(project, &args)).and_then(|project| {
+            (Some(path), Some(script)) => std::path::absolute(path).map_err(|e| format!("{path}: {e}")).and_then(Project::open).and_then(|project| {
                 let output = value_of(&args, "--output").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join(format!("aylis_script_{}.json", std::process::id())));
                 let mut script = std::path::absolute(script).map_err(|e| format!("{script}: {e}"))?;
                 // --profile: o roteiro com `"profile": true` (os tempos dos handlers vão para
@@ -472,13 +452,13 @@ fn main() -> ExitCode {
                 }
                 // --coverage: as linhas que o roteiro tocou (aylis_tools::line_coverage).
                 let coverage = args.iter().any(|a| a == "--coverage");
-                let state = run::script_with(&project, &script, &output, aylis_host(), coverage, &Control::new(), &mut print)?;
+                let state = run::script_with(&project, &script, &output, coverage, &Control::new(), &mut print)?;
                 println!("{state}");
                 Ok(())
             }),
             _ => Err("uso: aylis-tool script <projeto.aylisproj> <roteiro.json> [--output estado.json] [--profile] [--coverage]".into()),
         },
-        // Configura linguagens sem passo manual (o assistente "Configurar linguagens" da IDE).
+        // Configura o Rust e as plataformas sem passo manual (o mesmo do Verificar ambiente da IDE).
         Some("setup") => setup(&args[1..]),
         // Os pacotes de ferramentas (docs/pacotes.md): listar, instalar, remover, as origens,
         // montar a pasta de pacotes e preencher os hashes do manifesto.
@@ -491,7 +471,7 @@ fn main() -> ExitCode {
         // Instala o pacote de ferramentas pelas origens (resources/packages.lock.json; nunca da URL oficial).
         Some("fetch") => match args.get(1) {
             Some(name) => aylis_tools::downloads::fetch(name, &mut |m| println!("{m}")).map(|_| ()),
-            None => Err("uso: aylis-tool fetch <codelldb|netcoredbg|js-debug|clangd|bundletool|jdtls>".into()),
+            None => Err("uso: aylis-tool fetch <codelldb|bundletool>".into()),
         },
         // Regrava resources/packages.lock.json com os hashes publicados (--latest: últimas versões).
         Some("update-tools") => {
@@ -519,7 +499,7 @@ fn main() -> ExitCode {
             let root = aylis_project::codegen::aylis_root();
             let mut command = std::process::Command::new("cargo");
             aylis_tools::process::without_package_env(&mut command);
-            command.args(["run", "-q", "-p", "aylis-remote", "--example", "update_catalog"]).current_dir(&root);
+            command.args(["run", "-q", "-p", "aylis-automation", "--example", "update_catalog"]).current_dir(&root);
             aylis_tools::process::run_tool(&mut command, &Control::new(), &mut print, aylis_tools::LineKind::Tool)
         }
         Some("clean") => (|| -> Result<(), String> {
@@ -588,11 +568,10 @@ fn main() -> ExitCode {
         }
         Some("run") => with_project(&args[1..], |project, target, _| {
             let mut options = run::Options::new(target);
-            options.aylis_host = aylis_host();
             // --serial X: o aparelho (o número de série do Android, o UDID ou o nome do iPhone);
             // --device no iOS: o iPhone conectado, no lugar do simulador.
             options.device = value_of(&args, "--serial").or_else(|| (target == aylis_tools::Target::Ios && args.iter().any(|a| a == "--device")).then(String::new));
-            // --coverage: pela ferramenta de cobertura da linguagem; as linhas que rodaram vão
+            // --coverage: pela cobertura do Rust; as linhas que rodaram vão
             // para `.aylis/line-coverage.json` (aylis_tools::line_coverage).
             options.coverage = args.iter().any(|a| a == "--coverage");
             let control = Control::new();
@@ -743,7 +722,6 @@ fn main() -> ExitCode {
             options.out_dir = out;
             options.debug = args.iter().any(|a| a == "--debug");
             options.features = value_of(&args, "--features").map(|f| f.split(',').map(str::to_string).collect()).unwrap_or_default();
-            options.aylis_host = aylis_host();
             // --aab: o pacote da Play Store; --installer (ou --msi): o instalador do Windows, do
             // tipo do projeto (publish.windows.installer: msi, nsis ou inno). A chave do
             // Android vem do projeto, com as senhas de AYLIS_KEYSTORE_PASSWORD/AYLIS_KEY_PASSWORD.
@@ -767,7 +745,7 @@ fn main() -> ExitCode {
             println!("pronto: {}", published.main.display());
             Ok(())
         }),
-        _ => Err("uso: aylis-tool check [<projeto.aylisproj> [--web]] | build <projeto.aylisproj> [--target t] [--release] [--no-generate] [--no-compile] [--json] | run <projeto.aylisproj> [--target t] [--device] [--serial s] [--coverage] | publish <projeto.aylisproj> [--target desktop|linux|windows-arm64|android|web|ios] [--out pasta] [--aab] [--installer] [--no-sign] [--abis a,b] [--device] | ci-ios <projeto.aylisproj> [--signed] | debug-android <projeto.aylisproj> [--serial s] [--lldb] | android-wifi [--serial s] | debug-agent [--listen endereço] [--dir pasta] | agent-run <projeto.aylisproj> --agent código | agent-dap --agent código --project <projeto.aylisproj> -- adaptador... | keystore <arquivo> [--alias a] [--name n] | clean [--days 7] | installer-ide [--out pasta] [--skip-build] | ide-package --target linux|macos --binary aylis-ide [--out pasta] [--deb] [--rpm] [--allow-newer-glibc] | new <pasta> <nome> [linguagem] [--kind tipo] | load-library <biblioteca> [função] | generate <projeto.aylisproj> | script <projeto.aylisproj> <roteiro.json> | translations | resources | emoji <pasta> | bench <saída.json> | test-docs | bench-frames [--cameras 1,4,9,16,36] [--frames 600] [--width 1920 --height 1080] [--json saída.json] | skia-android [--libclang pasta] [--ninja ninja.exe] [--work pasta] | fpc-package --installer fpc-3.2.2.win32.and.win64.exe --innoextract innoextract.exe | docs".into()),
+        _ => Err("uso: aylis-tool check [<projeto.aylisproj> [--web]] | build <projeto.aylisproj> [--target t] [--release] [--no-generate] [--no-compile] [--json] | run <projeto.aylisproj> [--target t] [--device] [--serial s] [--coverage] | publish <projeto.aylisproj> [--target desktop|linux|windows-arm64|android|web|ios] [--out pasta] [--aab] [--installer] [--no-sign] [--abis a,b] [--device] | ci-ios <projeto.aylisproj> [--signed] | debug-android <projeto.aylisproj> [--serial s] [--lldb] | android-wifi [--serial s] | debug-agent [--listen endereço] [--dir pasta] | agent-run <projeto.aylisproj> --agent código | agent-dap --agent código --project <projeto.aylisproj> -- adaptador... | keystore <arquivo> [--alias a] [--name n] | clean [--days 7] | installer-ide [--out pasta] [--skip-build] | ide-package --target linux|macos --binary aylis-ide [--out pasta] [--deb] [--rpm] [--allow-newer-glibc] | new <pasta> <nome> [--kind tipo] | load-library <biblioteca> [função] | generate <projeto.aylisproj> | script <projeto.aylisproj> <roteiro.json> | translations | resources | emoji <pasta> | bench <saída.json> | test-docs | bench-frames [--cameras 1,4,9,16,36] [--frames 600] [--width 1920 --height 1080] [--json saída.json] | skia-android [--libclang pasta] [--ninja ninja.exe] [--work pasta] | docs".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -781,11 +759,10 @@ fn main() -> ExitCode {
     }
 }
 
-/// `aylis-tool setup go csharp` (ou `--all`): configura cada uma e diz o que ainda falta.
-/// `aylis-tool setup <linguagem>... | --all [--target android|web]... [--utf16-output]`:
-/// configura as linguagens ([`aylis_tools::setup`]); com `--target`, as saídas dela (o
-/// Android, o navegador) no lugar do desktop. O instalador da IDE chama este para cada
-/// linguagem e plataforma marcada, com `--utf16-output` (veja [`packages`]).
+/// `aylis-tool setup [--target android|web]... [--utf16-output]`: configura o Rust e o que o
+/// desktop pede ([`aylis_tools::setup`]) e diz o que ainda falta; com `--target`, as saídas (o
+/// Android, o navegador) no lugar do desktop. O instalador da IDE chama este para o desktop e
+/// para cada plataforma marcada, com `--utf16-output` (veja [`packages`]).
 fn setup(args: &[String]) -> Result<(), String> {
     let utf16 = args.iter().any(|a| a == "--utf16-output");
     if utf16 {
@@ -824,32 +801,16 @@ fn setup_run(args: &[String], utf16: bool, causes: &mut u8) -> Result<(), String
             words.push(a);
         }
     }
-    let languages: Vec<Language> = if args.iter().any(|a| a == "--all") {
-        Language::ALL.to_vec()
-    } else {
-        words
-            .into_iter()
-            .map(|a| {
-                Language::ALL
-                    .into_iter()
-                    .find(|l| l.folder().eq_ignore_ascii_case(a) || l.name().eq_ignore_ascii_case(a))
-                    .ok_or_else(|| format!("linguagem desconhecida: {a} (use {})", Language::ALL.map(|l| l.folder()).join(", ")))
-            })
-            .collect::<Result<_, _>>()?
-    };
-    if languages.is_empty() {
-        return Err("uso: aylis-tool setup <linguagem>... | --all [--target android|web]... [--utf16-output]".into());
+    if let Some(word) = words.first() {
+        return Err(format!("argumento desconhecido: {word} (uso: aylis-tool setup [--target android|web]... [--utf16-output])"));
     }
     let list = if list.is_empty() { vec![Target::Desktop] } else { list };
-    // Onde ele deve estar, exista ou não: a conferência olha o arquivo a cada vez, e a primeira
-    // linguagem o compila (antes, o resumo final ainda dizia "não encontrado"; macOS, 22/11).
-    let host = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join(env::exe("aylis-host"))));
     let control = aylis_tools::process::Control::new();
     let mut missing = Vec::new();
     // A frase da causa de cada pacote que não veio (a primeira linha do erro), para o resumo.
     let mut reasons: Vec<String> = Vec::new();
-    for language in languages {
-        let checks = aylis_tools::setup::setup_targets(language, &list, host.as_deref(), &control, &mut |e| match e {
+    {
+        let checks = aylis_tools::setup::setup_targets(&list, &control, &mut |e| match e {
             Event::Step(s) => say(utf16, &format!("▶ {s}")),
             Event::Line(l, _) => {
                 let found = aylis_tools::toolpacks::causes(&l);
@@ -873,10 +834,10 @@ fn setup_run(args: &[String], utf16: bool, causes: &mut u8) -> Result<(), String
             .filter(|c| c.status == Status::Missing || (c.target == Target::Desktop && c.status != Status::Ok))
             .collect();
         for c in &gaps {
-            missing.push(format!("{}: {} — {}", language.name(), c.name, c.detail));
+            missing.push(format!("{} — {}", c.name, c.detail));
         }
-        let what = list.iter().map(|t| if *t == Target::Desktop { language.name().to_string() } else { format!("{} ({})", language.name(), t.id()) }).collect::<Vec<_>>().join(", ");
-        say(utf16, &format!("{what}: {}", if gaps.is_empty() { "pronta" } else { "não ficou pronta" }));
+        let what = list.iter().map(|t| if *t == Target::Desktop { "Rust".to_string() } else { format!("Rust ({})", t.id()) }).collect::<Vec<_>>().join(", ");
+        say(utf16, &format!("{what}: {}", if gaps.is_empty() { "pronto" } else { "não ficou pronto" }));
     }
     if missing.is_empty() {
         Ok(())
@@ -1117,18 +1078,11 @@ fn check(args: &[String]) -> Result<(), String> {
     if let Some(file) = args.iter().find(|a| a.ends_with(".aylisproj")) {
         return check_project(std::path::Path::new(file), args.iter().any(|a| a == "--web"));
     }
-    // `--language <nome>` (Rust, Python, Pascal, C++, Go, C#, TypeScript, Java); `--python`, o
-    // atalho de antes.
-    let language = match value_of(args, "--language") {
-        Some(name) => Language::from_name(&name).ok_or_else(|| format!("linguagem desconhecida: {name}"))?,
-        None if args.iter().any(|a| a == "--python") => Language::Python,
-        None => Language::Rust,
-    };
     let mut list = targets(args)?;
     if list.is_empty() {
         list = Target::ALL.to_vec();
     }
-    let checks = env::check(language, &list, aylis_host().as_deref());
+    let checks = env::check(&list);
     print_checks(&checks);
     Ok(())
 }
@@ -1156,7 +1110,7 @@ fn check_project(file: &std::path::Path, web: bool) -> Result<(), String> {
 /// IDE (o 3D e o `DocViewer` ficam fora do registro remoto, que também roda no navegador).
 fn check_ui() -> aylis_core::Ui {
     let mut ui = aylis_core::Ui::new();
-    aylis_remote::register_all(&mut ui);
+    aylis_automation::register_all(&mut ui);
     aylis_3d::register(&mut ui);
     aylis_docview::register(&mut ui);
     ui.set_design_mode(false);
@@ -1183,7 +1137,7 @@ fn build(args: &[String]) -> Result<(), String> {
     aylis_tools::process::children_die_with_me();
     let result = (|| -> Result<String, String> {
         let path = args.first().filter(|a| !a.starts_with("--")).ok_or("informe o .aylisproj")?;
-        let project = with_language(Project::open(std::path::absolute(path).map_err(|e| format!("{path}: {e}"))?)?, args)?;
+        let project = Project::open(std::path::absolute(path).map_err(|e| format!("{path}: {e}"))?)?;
         let target = targets(args)?.first().copied().unwrap_or(Target::Desktop);
         let mut options = build::Options::new(target);
         options.release = flag("--release");
@@ -1245,23 +1199,10 @@ fn print_checks(checks: &[aylis_tools::env::Check]) {
     }
 }
 
-/// `--language go` (a pasta ou o nome): roda o código daquela linguagem, sem mudar a ativa
-/// no `.aylisproj`.
-fn with_language(project: Project, args: &[String]) -> Result<Project, String> {
-    match value_of(args, "--language") {
-        Some(l) => Language::ALL
-            .into_iter()
-            .find(|x| x.folder().eq_ignore_ascii_case(&l) || x.name().eq_ignore_ascii_case(&l))
-            .map(|x| project.with_language(x))
-            .ok_or_else(|| format!("linguagem desconhecida: {l} (use {})", Language::ALL.map(|x| x.folder()).join(", "))),
-        None => Ok(project),
-    }
-}
-
 fn with_project(args: &[String], f: impl FnOnce(Project, Target, Option<PathBuf>) -> Result<(), String>) -> Result<(), String> {
     let path = args.first().filter(|a| !a.starts_with("--")).ok_or("informe o .aylisproj")?;
-    // Caminho absoluto: o aylis-host roda na pasta do projeto.
-    let project = with_language(Project::open(std::path::absolute(path).map_err(|e| format!("{path}: {e}"))?)?, args)?;
+    // Caminho absoluto: o programa roda na pasta do projeto.
+    let project = Project::open(std::path::absolute(path).map_err(|e| format!("{path}: {e}"))?)?;
     let target = targets(args)?.first().copied().unwrap_or(Target::Desktop);
     let out = args.iter().position(|a| a == "--out").and_then(|i| args.get(i + 1)).map(PathBuf::from);
     f(project, target, out)
@@ -1284,12 +1225,6 @@ fn print(event: Event) {
             }
         }
     }
-}
-
-/// O `aylis-host` ao lado deste executável.
-fn aylis_host() -> Option<PathBuf> {
-    let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
-    Some(dir.join(env::exe("aylis-host"))).filter(|p| p.is_file())
 }
 
 #[cfg(test)]

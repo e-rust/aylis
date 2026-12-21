@@ -10,7 +10,7 @@ use aylis_api::{ApiRouteKind, ParamType};
 use serde_json::Value;
 
 use crate::bindings::{form_struct, pascal, rust_ident};
-use crate::{Language, Project, codegen};
+use crate::{Project, codegen};
 
 /// Os módulos da API do projeto, na ordem dos forms. Só lê o texto dos forms que têm um.
 pub fn modules(project: &Project) -> Vec<Module> {
@@ -51,21 +51,24 @@ pub fn layouts(project: &Project) -> Vec<(&crate::FormEntry, Arc<Value>)> {
 
 /// O `auth_handler` de cada `ApiServer` do form: (componente, função).
 fn auth_handlers(node: &Value, out: &mut Vec<(String, String)>) {
+    server_handlers(node, "auth_handler", out);
+}
+
+/// O `on_error_response` de cada `ApiServer` do form: (componente, função).
+fn error_handlers(node: &Value, out: &mut Vec<(String, String)>) {
+    server_handlers(node, "on_error_response", out);
+}
+
+/// A função da propriedade `key` de cada `ApiServer` do form: (componente, função).
+fn server_handlers(node: &Value, key: &str, out: &mut Vec<(String, String)>) {
     if node["class"] == "ApiServer" {
-        if let Some(h) = node["auth_handler"].as_str().map(str::trim).filter(|h| model::is_identifier(h)) {
+        if let Some(h) = node[key].as_str().map(str::trim).filter(|h| model::is_identifier(h)) {
             out.push((node["name"].as_str().unwrap_or_default().to_string(), h.to_string()));
         }
     }
     for child in node["children"].as_array().into_iter().flatten() {
-        auth_handlers(child, out);
+        server_handlers(child, key, out);
     }
-}
-
-/// Como o [`auth_handlers`], no form todo.
-pub(crate) fn auths_of(layout: &Value) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    auth_handlers(root(layout), &mut out);
-    out
 }
 
 fn root(layout: &Value) -> &Value {
@@ -87,6 +90,7 @@ pub(crate) fn table_handlers(modules: &[Module]) -> Vec<(String, String)> {
 pub fn handlers_in(layout: &Value) -> Vec<(String, String)> {
     let mut out = Vec::new();
     auth_handlers(root(layout), &mut out);
+    error_handlers(root(layout), &mut out);
     out.extend(task_handlers(layout));
     let modules = model::modules_in(layout);
     out.extend(table_handlers(&modules));
@@ -206,7 +210,7 @@ fn request_struct(path: &str, route: &Route, params: &[Param]) -> String {
 /// Gera o `generated/api.rs` e os esqueletos dos handlers novos. `false`: o projeto não tem API
 /// (e o `api.rs` de antes sai).
 pub(crate) fn generate(project: &Project, classes: &[String], written: &mut Vec<PathBuf>) -> Result<bool, String> {
-    let path = project.code_dir_of(Language::Rust).join("generated/api.rs");
+    let path = project.code_dir().join("generated/api.rs");
     if !classes.iter().any(|c| c == "ApiModule" || c == "ApiServer" || c == "ApiTask") {
         if path.is_file() {
             std::fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -220,6 +224,8 @@ pub(crate) fn generate(project: &Project, classes: &[String], written: &mut Vec<
         let routes = routes_of(&modules);
         let mut auths = Vec::new();
         auth_handlers(root(&layout), &mut auths);
+        let mut errors = Vec::new();
+        error_handlers(root(&layout), &mut errors);
         let (form, module, ty) = (&entry.name, codegen::module_name(&entry.file), form_struct(&entry.name));
         if !routes.is_empty() {
             let body: String = routes.iter().map(|(p, r, params)| request_struct(p, r, params)).collect();
@@ -246,6 +252,9 @@ pub(crate) fn generate(project: &Project, classes: &[String], written: &mut Vec<
         for (_, h) in &auths {
             register.push_str(&format!("    aylis::api::register_auth(ui, \"{form}.{h}\", super::{ty}::{h});\n"));
         }
+        for (_, h) in &errors {
+            register.push_str(&format!("    aylis::api::register_error_response(ui, \"{form}.{h}\", super::{ty}::{h});\n"));
+        }
         let tasks = task_handlers(&layout);
         for h in tasks.iter().map(|(_, h)| h).collect::<BTreeSet<_>>() {
             register.push_str(&format!("    aylis::api::register_task(ui, \"{form}.{h}\", super::{ty}::{h});\n"));
@@ -254,7 +263,7 @@ pub(crate) fn generate(project: &Project, classes: &[String], written: &mut Vec<
         for h in tables.iter().map(|(_, h)| h).collect::<BTreeSet<_>>() {
             register.push_str(&format!("    aylis::api::register_table(ui, \"{form}.{h}\", super::{ty}::{h});\n"));
         }
-        write_stubs(project, entry, &module, &ty, &routes, [&auths, &tasks, &tables], written)?;
+        write_stubs(project, entry, &module, &ty, &routes, [&auths, &errors, &tasks, &tables], written)?;
     }
     if register.is_empty() {
         register.push_str("    let _ = ui;\n");
@@ -342,9 +351,6 @@ fn route_functions(text: &str, module: &str) -> Vec<RouteFn> {
 /// As funções do fonte do form que servem de handler de rota (recebem um pedido da API). As outras
 /// duas de uma rota WebSocket ficam de fora: a rota as acha pelo nome da primeira.
 pub fn functions(project: &Project, form: &str) -> Vec<String> {
-    if project.language != Language::Rust {
-        return crate::apihosts::functions(project, form);
-    }
     let Some(entry) = project.form(form) else { return Vec::new() };
     let Ok(text) = std::fs::read_to_string(codegen::entry_source(project, entry)) else { return Vec::new() };
     let all = route_functions(&text, &codegen::module_name(&entry.file));
@@ -400,7 +406,7 @@ fn drop_unused(text: &str, module: &str, kept: &[(String, &Route, Vec<Param>)]) 
 }
 
 /// Acrescenta, no fim do `impl` do form, as funções que o cadastro cita e o código não tem.
-fn write_stubs(project: &Project, entry: &crate::FormEntry, module: &str, ty: &str, routes: &[(String, &Route, Vec<Param>)], [auths, tasks, tables]: [&[(String, String)]; 3], written: &mut Vec<PathBuf>) -> Result<(), String> {
+fn write_stubs(project: &Project, entry: &crate::FormEntry, module: &str, ty: &str, routes: &[(String, &Route, Vec<Param>)], [auths, errors, tasks, tables]: [&[(String, String)]; 4], written: &mut Vec<PathBuf>) -> Result<(), String> {
     let path = codegen::entry_source(project, entry);
     let Some(mut text) = codegen::read(&path) else { return Ok(()) };
     let dropped = drop_unused(&text, module, routes);
@@ -408,7 +414,7 @@ fn write_stubs(project: &Project, entry: &crate::FormEntry, module: &str, ty: &s
     if let Some(t) = dropped {
         text = t;
     }
-    let missing = |text: &str, h: &str| crate::sync::find_marker(Language::Rust, text, &format!("fn {h}(")).is_none();
+    let missing = |text: &str, h: &str| crate::sync::find_marker(text, &format!("fn {h}(")).is_none();
     let mut stubs = String::new();
     for (path, r, _) in routes {
         let request = format!("req: crate::generated::api::{module}::{}", request_type(&r.handler));
@@ -435,6 +441,11 @@ fn write_stubs(project: &Project, entry: &crate::FormEntry, module: &str, ty: &s
     for (_, h) in auths.iter().filter(|(_, h)| missing(&text, h) && seen.insert(h.clone())) {
         stubs.push_str(&format!(
             "\n    /// Confere quem chama a API: devolve o usuário e as permissões dele, ou recusa.\n    pub fn {h}(credentials: &ApiCredentials, ctx: &ApiContext) -> Result<ApiUser, ApiError> {{\n        let _ = (credentials, ctx);\n        Err(ApiError::unauthorized())\n    }}\n"
+        ));
+    }
+    for (_, h) in errors.iter().filter(|(_, h)| missing(&text, h) && seen.insert(h.clone())) {
+        stubs.push_str(&format!(
+            "\n    /// As respostas de erro da API no formato do app: as do Aylis (os parâmetros com `error.fields`,\n    /// 401, 404...; `error.kind()` diz qual) e os `Err` dos handlers (`error.from_handler`).\n    pub fn {h}(error: &ApiError, ctx: &ApiContext) -> Result<ApiResponse, ApiError> {{\n        let _ = ctx;\n        Ok(error.response())\n    }}\n"
         ));
     }
     for (name, h) in tasks.iter().filter(|(_, h)| missing(&text, h) && seen.insert(h.clone())) {

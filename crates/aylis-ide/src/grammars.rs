@@ -1,5 +1,6 @@
-//! As linguagens e os temas do VS Code no editor da IDE: as gramáticas oficiais das 10
-//! linguagens embutidas (de `resources/grammars`, MIT), as regras por escopo do Dark+ e do
+//! As linguagens e os temas do VS Code no editor da IDE: as gramáticas oficiais embutidas (de
+//! `resources/grammars`, MIT: o Rust, o JSON e o JavaScript, o do site que o `ApiFiles` serve),
+//! as regras por escopo do Dark+ e do
 //! Light+ e o que o usuário importa ("Importar linguagem…" e "Importar tema…": um `.vsix`, uma
 //! gramática `.tmLanguage(.json)` ou um tema `.json` soltos), guardado em
 //! `%LOCALAPPDATA%\aylis\vscode` e lido de novo ao abrir a IDE.
@@ -17,20 +18,11 @@ macro_rules! grammar {
     };
 }
 
-/// (linguagem, gramática, configuração). Linguagem vazia: só incluída por outra.
+/// (linguagem, gramática, configuração).
 const BUILTIN: &[(&str, &str, Option<&str>)] = &[
     ("rust", grammar!("rust.tmLanguage.json"), Some(grammar!("rust.language-configuration.json"))),
-    ("python", grammar!("python.tmLanguage.json"), Some(grammar!("python.language-configuration.json"))),
-    ("", grammar!("regexp.python.tmLanguage.json"), None),
     ("json", grammar!("json.tmLanguage.json"), Some(grammar!("json.language-configuration.json"))),
-    ("pascal", grammar!("pascal.tmLanguage"), Some(grammar!("pascal.language-configuration.json"))),
-    ("typescript", grammar!("typescript.tmLanguage.json"), Some(grammar!("typescript.language-configuration.json"))),
     ("javascript", grammar!("javascript.tmLanguage.json"), Some(grammar!("javascript.language-configuration.json"))),
-    ("csharp", grammar!("csharp.tmLanguage.json"), Some(grammar!("csharp.language-configuration.json"))),
-    ("java", grammar!("java.tmLanguage.json"), Some(grammar!("java.language-configuration.json"))),
-    ("go", grammar!("go.tmLanguage.json"), Some(grammar!("go.language-configuration.json"))),
-    ("cpp", grammar!("cpp.tmLanguage.json"), Some(grammar!("cpp.language-configuration.json"))),
-    ("c", grammar!("c.tmLanguage.json"), Some(grammar!("cpp.language-configuration.json"))),
 ];
 
 /// Os temas embutidos que ganham as regras por escopo (o arquivo e o de base que ele inclui).

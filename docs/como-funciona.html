@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Como o Aylis funciona</title>
-<meta name="description" content="Explicação visual e interativa do Aylis por dentro: núcleo, componentes, layout, pintura, forms em JSON, dados e as linguagens.">
+<meta name="description" content="Explicação visual e interativa do Aylis por dentro: núcleo, componentes, layout, pintura, forms em JSON, dados e o código do app.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232563eb'/%3E%3Cpath d='M9 8h14v4h-5v8h5v4H9v-4h5v-8H9z' fill='white'/%3E%3C/svg%3E">
 <style>
 :root {
@@ -176,7 +176,7 @@ svg .t-mono { font-family: var(--mono); }
 .lay-ctrls input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; }
 .form-box { position: relative; width: 100%; border: 1px solid var(--line); border-radius: 10px; background: var(--card); overflow: hidden; transition: aspect-ratio .3s; }
 .form-holder { margin: 0 auto; transition: width .3s; max-width: 100%; }
-#st-layout, #st-host, #st-data { grid-template-columns: minmax(0, 1.7fr) minmax(260px, 1fr); }
+#st-layout, #st-data { grid-template-columns: minmax(0, 1.7fr) minmax(260px, 1fr); }
 #st-json { grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); }
 .bn .ref { display: block; font-size: 10.5px; color: var(--warm); white-space: normal; }
 .bn .ref:empty { display: none; }
@@ -258,47 +258,13 @@ table.rows td.null { color: var(--muted); font-style: italic; }
 .flow span { border: 1px solid var(--line); border-radius: 6px; padding: 3px 7px; background: var(--card); }
 .flow span.hl { border-color: var(--accent); background: var(--accent-soft); }
 
-/* ---------- linguagens ---------- */
-.tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 14px; }
-.tabs button { border: 1px solid var(--line); background: var(--card); color: var(--fg); border-radius: 999px; padding: 6px 14px; font: inherit; font-size: 13.5px; cursor: pointer; }
-.tabs button.sel { background: var(--fg); color: var(--bg); border-color: var(--fg); }
-.langs { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0 0; }
-.langs button { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--card); color: var(--fg); border-radius: 8px; padding: 5px 10px; font: inherit; font-size: 13px; cursor: pointer; }
-.langs button i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
-.langs button.sel { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); font-weight: 600; }
-.tabpane { display: none; }
-.tabpane.sel { display: block; }
-.procs { display: grid; grid-template-columns: minmax(0, 1fr) 88px minmax(0, 1fr); gap: 0; align-items: stretch; }
+/* ---------- o código ---------- */
 .proc { border: 1.5px solid var(--line); border-radius: 12px; background: var(--card); padding: 10px; min-width: 0; }
 .proc h5 { margin: 0 0 6px; font-size: 13px; display: flex; align-items: center; gap: 6px; }
 .proc h5 small { font-weight: 400; color: var(--muted); }
 .proc .part { overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; margin-top: 6px; font: 11.5px/1.35 var(--mono); background: var(--soft); }
 .proc .part small { display: block; font-family: var(--sans); color: var(--muted); font-size: 10.5px; }
 .proc .part.hl { border-color: var(--accent); background: var(--accent-soft); }
-.wire { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 10.5px; color: var(--muted); text-align: center; }
-.wire::before { content: ""; position: absolute; left: 6px; right: 6px; top: 50%; border-top: 2px dashed var(--line); }
-.wire span { position: relative; background: var(--bg); padding: 1px 4px; border-radius: 4px; z-index: 1; }
-.packet { position: absolute; z-index: 30; pointer-events: none; padding: 3px 8px; border-radius: 999px; font: 11px var(--mono); white-space: nowrap;
-  background: var(--accent); color: var(--accent-fg); box-shadow: 0 4px 14px rgba(0,0,0,.2); }
-.packet.ev { background: var(--warm); color: #1b1203; }
-.packet.res { background: var(--ok); color: #04180b; }
-.log { margin-top: 10px; background: var(--code); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font: 11.5px/1.5 var(--mono); color: var(--code-fg); min-height: 64px; max-height: 190px; overflow: auto; }
-.log div { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 6px; padding: 1px 0; }
-.log div > span:last-child { white-space: pre-wrap; word-break: break-all; }
-.log .dir { color: var(--muted); white-space: nowrap; }
-.log .new { animation: flash 1.2s; }
-@keyframes flash { from { background: var(--accent-soft); } to { background: transparent; } }
-.lang-info { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; margin-top: 12px; font-size: 13px; }
-.lang-info > div { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: var(--card); min-width: 0; }
-.lang-info b { display: block; font-size: 11.5px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 2px; }
-.lang-info code { word-break: break-all; }
-.win { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin-top: 6px; background: var(--bg); }
-.win .bar2 { background: var(--soft); font-size: 10.5px; padding: 2px 8px; color: var(--muted); }
-.win .body { padding: 6px 8px; display: grid; gap: 4px; font-size: 12px; }
-.win .fake-edit { border: 1px solid var(--line); border-radius: 5px; padding: 2px 6px; background: var(--card); }
-.win .fake-btn { border-radius: 5px; padding: 3px 6px; background: var(--accent); color: var(--accent-fg); text-align: center; transition: transform .15s, filter .15s; }
-.win .fake-btn.press { transform: scale(.96); filter: brightness(.8); }
-.win .fake-lbl { min-height: 18px; color: var(--ok); font-weight: 600; }
 
 /* ---------- tela estreita ---------- */
 @media (max-width: 1100px) { .json-wrap { grid-template-columns: minmax(0, 1fr); } }
@@ -309,7 +275,7 @@ table.rows td.null { color: var(--muted); font-style: italic; }
   nav.side a { white-space: nowrap; padding: 6px 10px; }
   nav.side a .n { display: none; }
   section.part { scroll-margin-top: 110px; }
-  .stepper, #st-layout, #st-host, #st-data, #st-json { grid-template-columns: minmax(0, 1fr); }
+  .stepper, #st-layout, #st-data, #st-json { grid-template-columns: minmax(0, 1fr); }
   .stepper .stage { border-right: 0; border-bottom: 1px solid var(--line); }
   .overview-grid, .json-wrap, .data-grid { grid-template-columns: minmax(0, 1fr); }
   .layer { grid-template-columns: minmax(0, 1fr); gap: 2px; }
@@ -318,12 +284,8 @@ table.rows td.null { color: var(--muted); font-style: italic; }
 }
 @media (max-width: 560px) {
   header.top { padding: 8px 16px; }
-  .procs { grid-template-columns: minmax(0, 1fr); }
-  .wire { min-height: 54px; }
-  .wire::before { left: 50%; right: auto; top: 4px; bottom: 4px; border-top: 0; border-left: 2px dashed var(--line); }
   .backend-row { grid-template-columns: minmax(0, 1fr); }
   .ctrl .count { margin-left: 0; }
-  .log div { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } html { scroll-behavior: auto; } }
 </style>
@@ -349,7 +311,7 @@ table.rows td.null { color: var(--muted); font-style: italic; }
   <a href="#layout"><span class="n">4</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 8h18M8 8v13"/></svg>Layout</a>
   <a href="#json"><span class="n">5</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4H7a2 2 0 0 0-2 2v4l-2 2 2 2v4a2 2 0 0 0 2 2h1M16 4h1a2 2 0 0 1 2 2v4l2 2-2 2v4a2 2 0 0 1-2 2h-1"/></svg>Form JSON</a>
   <a href="#dados"><span class="n">6</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>Dados</a>
-  <a href="#linguagens"><span class="n">7</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l-6 6 6 6M16 6l6 6-6 6M14 4l-4 16"/></svg>Linguagens</a>
+  <a href="#codigo"><span class="n">7</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l-6 6 6 6M16 6l6 6-6 6M14 4l-4 16"/></svg>O código</a>
 </nav>
 
 <main>
@@ -360,8 +322,8 @@ table.rows td.null { color: var(--muted); font-style: italic; }
   <h1>Como o Aylis funciona por dentro</h1>
   <p class="lead">O Aylis é um framework de interface em Rust. Os componentes descendem de um ancestral comum, o layout usa
   <code>align</code>, <code>anchors</code>, <code>margins</code> e <code>padding</code>, os eventos se ligam por nome, os forms são JSON
-  editados numa IDE feita com o próprio Aylis e os dados ficam num <code>ClientDataSet</code>. O código do app pode ser em
-  Rust, Python, TypeScript, C#, Java, Go, C++ ou Pascal.</p>
+  editados numa IDE feita com o próprio Aylis e os dados ficam num <code>ClientDataSet</code>. O código do app é em
+  Rust, no mesmo processo da tela.</p>
   <p class="lead">Cada parte abaixo tem um diagrama. Use <b>Avançar</b> para seguir passo a passo, <b>Repetir</b> para voltar ao começo e
   <b>Tocar</b> para ver tudo sozinho. Os nomes são os do código.</p>
   <div class="cards">
@@ -371,7 +333,7 @@ table.rows td.null { color: var(--muted); font-style: italic; }
     <a href="#layout"><b>4. O ciclo de layout</b><small>Encaixe, <code>auto_size</code>, ramos escondidos</small></a>
     <a href="#json"><b>5. Do JSON aos componentes</b><small><code>aylis-json</code> e o designer</small></a>
     <a href="#dados"><b>6. Os dados em colunas</b><small><code>ClientDataSet</code>, <code>RowBatch</code>, <code>DataGrid</code></small></a>
-    <a href="#linguagens"><b>7. As linguagens</b><small>No processo, pelo <code>aylis-host</code> e pela C ABI</small></a>
+    <a href="#codigo"><b>7. O código do app</b><small>Em Rust, no mesmo processo da tela</small></a>
   </div>
 </section>
 
@@ -561,91 +523,29 @@ table.rows td.null { color: var(--muted); font-style: italic; }
     </div>
     <div class="panel"></div>
   </div>
-  <div class="next"><a href="#linguagens">Próximo: as linguagens →</a></div>
+  <div class="next"><a href="#codigo">Próximo: o código do app →</a></div>
 </section>
 
 <!-- ======================================================= 7 -->
-<section class="part" id="linguagens">
+<section class="part" id="codigo">
   <div class="kicker">Parte 7</div>
-  <h2>As linguagens</h2>
-  <p class="lead">Num projeto, o visual (forms, temas, assets) é um só e o código fica numa pasta por linguagem
-  (<code>rust/</code>, <code>python/</code>, <code>typescript/</code>...). Rust roda no mesmo processo da tela. As outras rodam um
-  backend que conversa com o <code>aylis-host</code> pelo protocolo JSON do <code>aylis-remote</code>, uma mensagem por linha. Quem
-  tem FFI também pode usar a C ABI (<code>aylis-capi</code>), no mesmo processo.</p>
-  <div class="tabs" id="langTabs">
-    <button type="button" data-tab="rust" class="sel">Rust, no processo</button>
-    <button type="button" data-tab="host">Outras linguagens, pelo aylis-host</button>
-    <button type="button" data-tab="capi">C ABI (aylis-capi)</button>
-  </div>
+  <h2>O código do app</h2>
+  <p class="lead">Num projeto, o visual (forms, temas, assets) fica na raiz e o código dos eventos, em Rust, na pasta
+  <code>rust/</code>. Ele roda no mesmo processo da tela: um clique chama a função na mesma thread, sem mensagem nem cópia.</p>
 
-  <div class="tabpane sel" id="tab-rust">
-    <div class="stepper box" id="st-rust">
-      <div class="stage">
-        <div class="proc" style="border-color:var(--accent)">
-          <h5>Um processo <small>o executável do app</small></h5>
-          <div class="part" data-k="r-lib">src/lib.rs<small>app(): aylis::Application::bundled(aylis::include_project!())</small></div>
-          <div class="part" data-k="r-mod">generated/mod.rs<small>generated::register(&amp;mut app.ui): a classe de cada form e os handlers (a IDE refaz; não edite)</small></div>
-          <div class="part" data-k="r-form">src/forms/frm_clientes.rs<small>impl FrmClientes { pub fn btn_salvar_click(&amp;mut self, ui, sender: Button) }</small></div>
-          <div class="part" data-k="r-comp">generated/components.rs<small>self.lblStatus.set_text(ui, …) → ui.set_prop pelo id</small></div>
-          <div class="part" data-k="r-ui">Ui (aylis-core)<small>a árvore, os eventos, o layout e a pintura</small></div>
-          <div class="part" data-k="r-plat">aylis-platform-winit + renderizador<small>desktop; android_main no Android; aylis_start no navegador</small></div>
-        </div>
+  <div class="stepper box" id="st-rust">
+    <div class="stage">
+      <div class="proc" style="border-color:var(--accent)">
+        <h5>Um processo <small>o executável do app</small></h5>
+        <div class="part" data-k="r-lib">src/lib.rs<small>app(): aylis::Application::bundled(aylis::include_project!())</small></div>
+        <div class="part" data-k="r-mod">generated/mod.rs<small>generated::register(&amp;mut app.ui): a classe de cada form e os handlers (a IDE refaz; não edite)</small></div>
+        <div class="part" data-k="r-form">src/forms/frm_clientes.rs<small>impl FrmClientes { pub fn btn_salvar_click(&amp;mut self, ui, sender: Button) }</small></div>
+        <div class="part" data-k="r-comp">generated/components.rs<small>self.lblStatus.set_text(ui, …) → ui.set_prop pelo id</small></div>
+        <div class="part" data-k="r-ui">Ui (aylis-core)<small>a árvore, os eventos, o layout e a pintura</small></div>
+        <div class="part" data-k="r-plat">aylis-platform-winit + renderizador<small>desktop; android_main no Android; aylis_start no navegador</small></div>
       </div>
-      <div class="panel"></div>
     </div>
-  </div>
-
-  <div class="tabpane" id="tab-host">
-    <div class="langs" id="langPick"></div>
-    <div class="stepper box" id="st-host">
-      <div class="stage">
-        <div class="procs" id="procs">
-          <div class="proc" id="pBackend">
-            <h5><span id="beName">Backend</span> <small>outro processo</small></h5>
-            <div class="part" data-k="h-client"><span id="beClient">cliente</span><small>send · call · on · run/loop</small></div>
-            <div class="part" data-k="h-handler">on("hello", …)<small>o handler pelo nome usado no layout</small></div>
-            <div class="part" data-k="h-typed"><span id="beComp">components</span><small>acesso tipado gerado: ler é um get, gravar é um set</small></div>
-          </div>
-          <div class="wire"><span>stdin / stdout</span><span>1 JSON por linha</span></div>
-          <div class="proc" id="pHost">
-            <h5>aylis-host <small>a tela</small></h5>
-            <div class="part" data-k="h-remote">aylis-remote<small>handle_message · forward_events</small></div>
-            <div class="part" data-k="h-ui">Ui<small>set_prop, get_prop, click, fire</small></div>
-            <div class="win" data-k="h-win"><div class="bar2">frmDemo</div><div class="body">
-              <div class="fake-edit">Ana</div><div class="fake-btn" id="fakeBtn">Dizer olá</div><div class="fake-lbl" data-t="lblMsg"></div>
-            </div></div>
-          </div>
-        </div>
-        <div class="log" id="hostLog" aria-live="polite"></div>
-      </div>
-      <div class="panel"></div>
-    </div>
-    <div class="lang-info" id="langInfo"></div>
-  </div>
-
-  <div class="tabpane" id="tab-capi">
-    <div class="stepper box" id="st-capi">
-      <div class="stage">
-        <div class="procs">
-          <div class="proc">
-            <h5>Seu programa <small>C, C#, Go, Python (ctypes)…</small></h5>
-            <div class="part" data-k="c-new">AylisApp* app = aylis_new();</div>
-            <div class="part" data-k="c-exec">aylis_execute(app, json)<small>antes do aylis_run, na thread que criou o app</small></div>
-            <div class="part" data-k="c-cb">on_event(ctx, event_json, user)<small>registrado com aylis_set_event_callback</small></div>
-            <div class="part" data-k="c-free">aylis_string_free(r) · aylis_free(app)</div>
-          </div>
-          <div class="wire"><span>mesmo processo</span><span>chamada de função</span></div>
-          <div class="proc">
-            <h5>aylis.dll <small>libaylis.so · libaylis.dylib</small></h5>
-            <div class="part" data-k="c-remote">aylis_remote::handle_message<small>os mesmos comandos do protocolo</small></div>
-            <div class="part" data-k="c-run">aylis_run(app, "FrmClientes")<small>abre a janela e bloqueia até fechar</small></div>
-            <div class="part" data-k="c-post">aylis_post(app, json)<small>de outra thread: executa na thread da tela</small></div>
-          </div>
-        </div>
-        <div class="log" id="capiLog"></div>
-      </div>
-      <div class="panel"></div>
-    </div>
+    <div class="panel"></div>
   </div>
 </section>
 
@@ -703,28 +603,6 @@ const ICON = {
   $$("section.part").forEach(s => io.observe(s));
 })();
 
-/** Um "pacote" que voa de um elemento a outro dentro do palco. */
-function packet(stage, from, to, label, cls = "", ms = 900) {
-  return new Promise(resolve => {
-    if (reduced || !from || !to) return resolve();
-    const sr = stage.getBoundingClientRect(), a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
-    const p = document.createElement("div");
-    p.className = "packet " + cls;
-    p.textContent = label;
-    stage.appendChild(p);
-    const w = p.offsetWidth, h = p.offsetHeight;
-    const x0 = a.left + a.width / 2 - sr.left - w / 2, y0 = a.top + a.height / 2 - sr.top - h / 2;
-    const x1 = b.left + b.width / 2 - sr.left - w / 2, y1 = b.top + b.height / 2 - sr.top - h / 2;
-    p.style.left = "0px"; p.style.top = "0px";
-    const anim = p.animate([
-      { transform: `translate(${x0}px,${y0}px) scale(.6)`, opacity: 0 },
-      { transform: `translate(${x0}px,${y0}px) scale(1)`, opacity: 1, offset: .15 },
-      { transform: `translate(${x1}px,${y1}px) scale(1)`, opacity: 1, offset: .85 },
-      { transform: `translate(${x1}px,${y1}px) scale(.6)`, opacity: 0 },
-    ], { duration: ms, easing: "cubic-bezier(.4,0,.2,1)" });
-    anim.onfinish = () => { p.remove(); resolve(); };
-  });
-}
 
 /* ================================================================
    O passo a passo genérico
@@ -832,13 +710,13 @@ function stepper(root, cfg) {
     ["Núcleo", [["aylis-core"]], "core"],
     ["Desenho", [["aylis-d2d"], ["aylis-skia"], ["aylis-web"]]],
     ["Sistema", [["aylis-platform-winit"]]],
-    ["Outras linguagens", [["aylis-remote"], ["aylis-host"], ["aylis-capi"], ["clients/"]]],
+    ["Automação", [["aylis-automation"], ["aylis-devlink"]]],
     ["Ferramentas", [["aylis-ide"], ["aylis-tools"], ["aylis-migrate"], ["aylis-demos"]]],
   ];
   const D = {
-    "app-forms": ["forms/*.json", "O visual do projeto: um arquivo por form, mais <code>themes/</code>, <code>assets/</code> e <code>locales/</code>. É um só para todas as linguagens.", ["Lidos pelo <code>aylis-json</code>", "Editados no designer da IDE"]],
-    "app-code": ["handlers", "O código dos eventos, numa pasta por linguagem (<code>rust/</code>, <code>python/</code>…; <code>Project::code_dir</code>). Ligado aos forms pelo nome do handler.", ["<code>\"on_click\": \"btn_salvar_click\"</code> no form", "<code>aylis_project::sync</code> diz o que falta portar entre linguagens (<code>code-sync.json</code>)"]],
-    "aylis": ["aylis", "A fachada que os apps usam: junta tudo e tem o <code>aylis::Application</code> e o <code>aylis::classes</code>.", ["<code>Application::bundled(aylis::include_project!())</code>: o projeto embutido no executável", "<code>run_android</code>, <code>run_web</code>, <code>connect_backend</code>"]],
+    "app-forms": ["forms/*.json", "O visual do projeto: um arquivo por form, mais <code>themes/</code>, <code>assets/</code> e <code>locales/</code>.", ["Lidos pelo <code>aylis-json</code>", "Editados no designer da IDE"]],
+    "app-code": ["handlers", "O código dos eventos, em Rust, na pasta <code>rust/</code> (<code>Project::code_dir</code>). Ligado aos forms pelo nome do handler.", ["<code>\"on_click\": \"btn_salvar_click\"</code> no form", "<code>aylis_project::sync</code> renomeia no código o handler renomeado no form (<code>code-sync.json</code>)"]],
+    "aylis": ["aylis", "A fachada que os apps usam: junta tudo e tem o <code>aylis::Application</code> e o <code>aylis::classes</code>.", ["<code>Application::bundled(aylis::include_project!())</code>: o projeto embutido no executável", "<code>run_android</code>, <code>run_web</code>"]],
     "aylis-controls": ["aylis-controls", "Junta as famílias de controles (<code>aylis-controls-base</code>, <code>-charts</code>, <code>-industrial</code>, <code>-device</code>, <code>-editors</code>), que compilam em paralelo, e registra as classes (<code>aylis_controls::register</code>). Só a base tem controles que usam outros.", ["Classe nova: registrar em <code>aylis_controls::register</code>, em <code>aylis_build::CLASSES</code> e em <code>aylis::classes</code>", "O teste <code>crates/aylis/tests/classes.rs</code> confere as três listas"]],
     "aylis-controls-base": ["aylis-controls-base", "A família base de controles (Button, Edit, Memo, ComboBox, TabControl, VirtualList, Frame…): a única com controles que usam outros controles.", []],
     "aylis-controls-charts": ["aylis-controls-charts", "A família dos gráficos: Chart, BI, trader, grafos e mapas; compila em paralelo com as outras.", []],
@@ -854,18 +732,16 @@ function stepper(root, cfg) {
     "aylis-vector": ["aylis-vector", "Lottie e SVG.", []],
     "aylis-markdown": ["aylis-markdown", "Markdown desenhado pelo Aylis.", []],
     "aylis-webview": ["aylis-webview", "A WebView nativa de cada sistema, posta sobre a tela do Aylis.", []],
-    "aylis-json": ["aylis-json", "Layouts e temas em JSON: carregar (<code>load</code>, <code>load_value</code>), salvar (<code>save</code>), JSON Schema e o recarregar sem recriar (<code>reload</code>).", ["Também é o formato do protocolo remoto"]],
-    "aylis-project": ["aylis-project", "O projeto <code>.aylisproj</code>, a fábrica de forms (com os <code>Frame</code>), a geração de código (<code>codegen.rs</code>, <code>hostlang.rs</code>), o acesso tipado (<code>bindings.rs</code>) e as traduções.", []],
+    "aylis-json": ["aylis-json", "Layouts e temas em JSON: carregar (<code>load</code>, <code>load_value</code>), salvar (<code>save</code>), JSON Schema e o recarregar sem recriar (<code>reload</code>).", ["Também é o formato dos comandos de automação"]],
+    "aylis-project": ["aylis-project", "O projeto <code>.aylisproj</code>, a fábrica de forms (com os <code>Frame</code>), a geração de código (<code>codegen.rs</code>), o acesso tipado (<code>bindings.rs</code>) e as traduções.", []],
     "aylis-build": ["aylis-build", "O <code>build.rs</code> dos projetos em Rust: embute o projeto e gera o registro só com as classes usadas.", ["<code>CLASSES</code> e <code>CLASS_PLATFORMS</code>"]],
     "aylis-core": ["aylis-core", "O núcleo, sem sistema operacional: <code>Ui</code> (a árvore), o trait <code>Component</code>, <code>ControlBase</code>, propriedades, layout (<code>layout.rs</code>), entrada (<code>input.rs</code>), pintura (<code>paint.rs</code>), tema, animações, timers e o trait <code>Canvas</code>.", ["O que é do sistema vira trait em <code>platform.rs</code> e a plataforma implementa", "Nada de Skia, Direct2D ou winit aqui", "Mensagens ao usuário final: <code>aylis_core::messages::t</code>"]],
     "aylis-d2d": ["aylis-d2d", "O <code>Canvas</code> em Direct2D, DirectWrite e WIC: o renderizador padrão no Windows.", ["<code>Renderer::D2d</code>"]],
     "aylis-skia": ["aylis-skia", "O <code>Canvas</code> em Skia, na CPU ou na GPU, e a medição de texto.", ["<code>Renderer::Cpu</code>, <code>Renderer::Gpu</code>, <code>Renderer::Auto</code>"]],
     "aylis-web": ["aylis-web", "O <code>Canvas</code> no navegador, com o canvas 2D (WebAssembly).", []],
     "aylis-platform-winit": ["aylis-platform-winit", "Janelas e serviços de cada sistema (Windows, Linux, macOS, Android, iOS, web): teclado, mouse, toque, IME, acessibilidade, área de transferência.", ["Entrega a entrada ao <code>Ui</code> (<code>pointer_down</code>, <code>key_down</code>…) e pinta quando <code>needs_repaint()</code>"]],
-    "aylis-remote": ["aylis-remote", "O protocolo JSON: comandos (<code>load</code>, <code>set</code>, <code>get</code>, <code>click</code>, <code>data</code>…), respostas com <code>id</code> e eventos voltando ao backend.", ["<code>handle_message</code> serve ao <code>aylis-host</code> e à C ABI"]],
-    "aylis-host": ["aylis-host", "Abre a tela e inicia o backend em outro processo; conversa por stdin/stdout, uma mensagem por linha, ou por WebSocket (<code>--connect</code>: a tela conecta no backend, que é o servidor; <code>--bridge</code>: o servidor dos apps publicados).", []],
-    "aylis-capi": ["aylis-capi", "A C ABI (<code>aylis.dll</code>, <code>libaylis.so</code>, <code>libaylis.dylib</code>): o mesmo protocolo no mesmo processo, com eventos síncronos.", []],
-    "clients/": ["clients/", "Os clientes do protocolo, sem dependências além da biblioteca padrão: TypeScript, C#, Java, Go, C++, Free Pascal e Python.", ["API igual em todos: <code>send</code>, <code>call</code>, <code>on</code>, <code>run</code>/<code>loop</code>"]],
+    "aylis-automation": ["aylis-automation", "Os comandos em JSON (<code>load</code>, <code>set</code>, <code>get</code>, <code>click</code>, <code>data</code>…) do Inspetor, dos roteiros de teste e do MCP: <code>aylis_automation::script</code>, <code>register_all</code> e o catálogo das classes.", ["<code>execute_outside</code> mascara os campos de senha"]],
+    "aylis-devlink": ["aylis-devlink", "O canal de desenvolvimento entre o app e a IDE: o Inspetor, o hot reload e o rastro, com o Noise <code>NKpsk0</code>.", ["Nasce em <code>127.0.0.1:7342</code>"]],
     "aylis-ide": ["aylis-ide", "A IDE, feita com o próprio Aylis: paleta, designer, Object Inspector, editor de código, depurador, F9 e publicação.", []],
     "aylis-tools": ["aylis-tools", "O <code>aylis-tool</code>: compilar, executar, publicar, verificar o ambiente, <code>new</code>, <code>generate</code>, <code>script</code>, <code>setup</code>…", []],
     "aylis-migrate": ["aylis-migrate", "Converte projetos de uma versão anterior do formato.", []],
@@ -956,7 +832,7 @@ function stepper(root, cfg) {
     },
     steps: [
       { t: "Um Ui e o registro de classes",
-        d: "<p>Tudo começa com um <code>Ui</code> vazio. <code>aylis_controls::register</code> põe no registro as classes criáveis pelo nome: é assim que o JSON e o protocolo criam um <code>\"Button\"</code> sem conhecer o tipo em Rust.</p>",
+        d: "<p>Tudo começa com um <code>Ui</code> vazio. <code>aylis_controls::register</code> põe no registro as classes criáveis pelo nome: é assim que o JSON e os comandos de automação criam um <code>\"Button\"</code> sem conhecer o tipo em Rust.</p>",
         code: "let mut ui = Ui::new();\naylis_controls::register(&mut ui);   // classes criáveis pelo nome\nlet id = ui.create(\"Button\", Some(form))?;",
         file: "<code>aylis-core/src/ui.rs</code>, <code>registry.rs</code>",
         set: S => {} },
@@ -969,12 +845,12 @@ function stepper(root, cfg) {
         code: "let pnl = ui.add(Panel::default(), form);\nlet ok  = ui.add(Button::new(\"Salvar\"), pnl);\nui.set_name(ok, \"btnSalvar\")?;",
         set: S => { show(S, "pnl", "edt", "btn", "grid", "cds"); ["pnl", "edt", "btn", "grid", "cds"].forEach(k => S.hl.add(k)); S.x.slots = 6; S.x.hlSlot = 3; } },
       { t: "O trait Component",
-        d: "<p>Todo componente implementa <code>Component</code>. Só <code>class_name</code> é obrigatório; o resto tem padrão:</p><ul><li><code>control()</code>: o <code>ControlBase</code> (posição, <code>align</code>, <code>margins</code>, <code>visible</code>, <code>style</code>…);</li><li><code>props</code>/<code>get_prop</code>/<code>set_prop</code>: o que o Object Inspector, o JSON e o protocolo enxergam (a macro <code>properties!</code> escreve os três);</li><li><code>paint</code>, <code>pointer_down</code>, <code>key_down</code>…;</li><li><code>inner()</code>: herança por composição (um <code>NumberBox</code> guarda um <code>Edit</code>);</li><li><code>invoke()</code>: métodos pelo nome (<code>undo</code>, <code>save</code>);</li><li>o que poucos usam fica num trait próprio, devolvido por um acessor (<code>timed()</code>, <code>layout_hooks()</code>, <code>drag_drop()</code>, <code>popup()</code>, <code>accessible_items()</code>): <code>Timed</code>, <code>LayoutHooks</code>, <code>DragDrop</code>, <code>Popup</code>, <code>AccessibleItems</code>.</li></ul>",
+        d: "<p>Todo componente implementa <code>Component</code>. Só <code>class_name</code> é obrigatório; o resto tem padrão:</p><ul><li><code>control()</code>: o <code>ControlBase</code> (posição, <code>align</code>, <code>margins</code>, <code>visible</code>, <code>style</code>…);</li><li><code>props</code>/<code>get_prop</code>/<code>set_prop</code>: o que o Object Inspector, o JSON e os comandos de automação enxergam (a macro <code>properties!</code> escreve os três);</li><li><code>paint</code>, <code>pointer_down</code>, <code>key_down</code>…;</li><li><code>inner()</code>: herança por composição (um <code>NumberBox</code> guarda um <code>Edit</code>);</li><li><code>invoke()</code>: métodos pelo nome (<code>undo</code>, <code>save</code>);</li><li>o que poucos usam fica num trait próprio, devolvido por um acessor (<code>timed()</code>, <code>layout_hooks()</code>, <code>drag_drop()</code>, <code>popup()</code>, <code>accessible_items()</code>): <code>Timed</code>, <code>LayoutHooks</code>, <code>DragDrop</code>, <code>Popup</code>, <code>AccessibleItems</code>.</li></ul>",
         code: "impl Component for Button {\n    fn class_name(&self) -> &'static str { \"Button\" }\n    fn control(&self) -> Option<&ControlBase> { Some(&self.base) }\n    fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx) { … }\n    fn click(&mut self, ctx: &mut EventCtx) { ctx.fire(\"on_click\", EventArgs::None) }\n}",
         file: "<code>aylis-core/src/component.rs</code>",
         set: S => { S.hl.add("btn"); S.x.slots = 6; S.x.hlSlot = 3; } },
       { t: "Achar pelo nome ou pelo caminho",
-        d: "<p><code>find</code> procura o nome; <code>find_path</code> aceita o caminho com o form na frente, sem ambiguidade quando dois forms têm componentes com o mesmo nome. O protocolo aceita os dois, e também o id numérico.</p>",
+        d: "<p><code>find</code> procura o nome; <code>find_path</code> aceita o caminho com o form na frente, sem ambiguidade quando dois forms têm componentes com o mesmo nome. Os comandos de automação aceitam os dois, e também o id numérico.</p>",
         code: "ui.find(\"btnSalvar\")\nui.find_path(\"frmClientes.btnSalvar\")",
         set: S => { S.hl.add("form"); S.hl.add("pnl"); S.hl.add("btn"); S.hl.add("e-pnl"); S.hl.add("e-btn"); S.x.slots = 6; S.x.hlSlot = 3; } },
       { t: "Frame: um form dentro do form",
@@ -1067,8 +943,8 @@ function stepper(root, cfg) {
         code: "match handler {\n    Handler::Closure(mut f) => f(self, id, args),\n    Handler::Named(handler_name) =>\n        self.call_named(id, &event_name, &handler_name, args),\n}",
         set: S => { S.hl.add("fire"); S.x.cursor = [262, 58]; } },
       { t: "O handler pelo nome do form",
-        d: "<p><code>call_named</code> procura primeiro o nome com o form na frente (<code>frmClientes.btn_salvar_click</code>), depois o nome sozinho. Dois forms podem ter handlers com o mesmo nome.</p><p>Se nenhum foi registrado em Rust, o evento vai para o <b>receptor de eventos</b> (<code>set_event_sink</code>): é por ali que ele vira JSON e segue para o backend em outra linguagem (parte 7).</p>",
-        code: "for key in [\"frmClientes.btn_salvar_click\", \"btn_salvar_click\"] {\n    if let Some(f) = self.handlers.remove(key) { f(self, id, args); return true; }\n}\nif let Some(sink) = self.event_sink.take() { sink(self, id, event, handler_name, args); }",
+        d: "<p><code>call_named</code> procura primeiro o nome com o form na frente (<code>frmClientes.btn_salvar_click</code>), depois o nome sozinho. Dois forms podem ter handlers com o mesmo nome.</p>",
+        code: "for key in [\"frmClientes.btn_salvar_click\", \"btn_salvar_click\"] {\n    if let Some(f) = self.handlers.remove(key) { f(self, id, args); return true; }\n}",
         set: S => { S.hl.add("named"); S.x.cursor = [262, 58]; } },
       { t: "O seu código roda",
         d: "<p>O handler é um método da struct do form (cada janela aberta tem a sua instância), e recebe o <code>Ui</code>, quem disparou (já com a classe) e o valor do evento, quando há. Os componentes são campos da struct: <code>self.lblStatus.set_text</code> chama <code>set_prop</code> pelo id.</p>",
@@ -1324,7 +1200,7 @@ function stepper(root, cfg) {
         set: S => { showB(S, "form", "pnl", "edt", "btn", "grid", "ds", "cds"); S.hl.add("b-grid"); S.hl.add("b-ds"); S.x.wait = "ok"; } },
       { t: "O designer usa o mesmo Ui",
         d: "<p>A IDE abre cada form num <code>Ui</code> próprio (<code>new_document_ui</code>): registra todas as classes e liga <code>set_design_mode(true)</code>. O form é carregado pelo mesmo <code>aylis-json</code>; os controles se desenham como no app, e o designer usa o hit test para selecionar.</p><p>O Object Inspector lista o <code>props()</code> do componente (nome, tipo, categoria) e grava com <code>set_prop</code>. Num <code>Frame</code>, o designer mostra o form de dentro, mas não deixa selecionar nem salva o que é dele.</p>",
-        code: "let mut ui = Ui::new();\naylis_remote::register_all(&mut ui);\nui.set_design_mode(true);",
+        code: "let mut ui = Ui::new();\naylis_automation::register_all(&mut ui);\nui.set_design_mode(true);",
         file: "<code>aylis-ide/src/document.rs</code>",
         set: S => { showB(S, "form", "pnl", "edt", "btn", "grid", "ds", "cds"); S.hl.add("b-btn"); S.show.add("insp"); S.x.wait = "ok";
           S.x.insp = [["name", "btnSalvar"], ["align", "right"], ["text", "Salvar"], ["width", "88"], ["on_click", "btn_salvar_click"]]; } },
@@ -1383,9 +1259,9 @@ function stepper(root, cfg) {
     },
     steps: [
       { t: "Os registros chegam do backend",
-        d: "<p>O <code>ClientDataSet</code> não abre banco. Os registros chegam prontos: <code>load_rows</code> ou <code>load_json</code> em Rust, ou pelo protocolo, de qualquer linguagem.</p>",
+        d: "<p>O <code>ClientDataSet</code> não abre banco. Os registros chegam prontos: <code>load_rows</code> ou <code>load_json</code>, ou o comando <code>data</code> em JSON (os roteiros de teste e o MCP).</p>",
         code: "{\"cmd\": \"data\", \"target\": \"cdsClientes\", \"op\": \"load\",\n \"rows\": [[1, \"Ana\", \"São Paulo\", 120.5], …]}",
-        file: "<code>aylis-data/src/handle.rs</code>, comando <code>data</code> do <code>aylis-remote</code>",
+        file: "<code>aylis-data/src/handle.rs</code>, comando <code>data</code> do <code>aylis-automation</code>",
         set: S => { S.hl.add("rows"); } },
       { t: "Cada campo vira uma coluna tipada",
         d: "<p>Em vez de uma lista de registros, uma coluna por campo. Inteiros ocupam 4 bytes enquanto couberem (depois a coluna passa a 8), números ocupam 8, lógicos um byte. Ler a coluna inteira (ordenar, filtrar) anda na memória em sequência.</p>",
@@ -1413,7 +1289,7 @@ function stepper(root, cfg) {
         file: "<code>aylis-dbcontrols/src/grid.rs</code>",
         set: S => { S.show.add("cols"); S.show.add("dict"); S.show.add("nulls"); S.show.add("batch"); S.show.add("grid"); S.hl.add("grid"); S.x.dictMode = true; S.x.bars = "full"; S.x.grid = 2; } },
       { t: "Edição, delta e reconciliação",
-        d: "<p>O usuário edita no grid; o registro fica com os valores próprios e entra no change log. <code>delta()</code> devolve as alterações, <code>apply_updates</code> as entrega ao backend (pelo protocolo, no evento <code>on_apply_updates</code>, já como JSON), e o backend responde registro a registro com <code>reconcile</code>.</p>",
+        d: "<p>O usuário edita no grid; o registro fica com os valores próprios e entra no change log. <code>delta()</code> devolve as alterações, <code>apply_updates</code> as entrega ao backend (no evento <code>on_apply_updates</code>, já como JSON), e o backend responde registro a registro com <code>reconcile</code>.</p>",
         code: "{\"cmd\": \"data\", \"target\": \"cdsClientes\", \"op\": \"reconcile\", \"results\": [ … ]}",
         set: S => { S.show.add("cols"); S.show.add("dict"); S.show.add("nulls"); S.show.add("batch"); S.show.add("grid"); S.show.add("delta"); ["f-edit", "f-delta", "f-be", "f-rec"].forEach(k => S.hl.add(k)); S.x.dictMode = true; S.x.bars = "full"; S.x.grid = 1; S.x.edit = true; } },
     ],
@@ -1421,17 +1297,9 @@ function stepper(root, cfg) {
 })();
 
 /* ================================================================
-   7. Linguagens
+   7. O código do app
    ================================================================ */
-(function languages() {
-  // abas
-  $("#langTabs").addEventListener("click", e => {
-    const b = e.target.closest("button[data-tab]"); if (!b) return;
-    $$("#langTabs button").forEach(x => x.classList.toggle("sel", x === b));
-    $$(".tabpane").forEach(p => p.classList.toggle("sel", p.id === "tab-" + b.dataset.tab));
-  });
-
-  /* ---------- Rust ---------- */
+(function appCode() {
   stepper($("#st-rust"), {
     steps: [
       { t: "O app é uma biblioteca Rust",
@@ -1456,153 +1324,6 @@ function stepper(root, cfg) {
         d: "<p>No desktop, o <code>main.rs</code> roda o <code>app()</code> numa janela do <code>aylis-platform-winit</code>. No Android, a <code>NativeActivity</code> chama <code>android_main</code>; no navegador, a página chama <code>aylis_start</code> depois de carregar o WebAssembly. Os três usam o mesmo <code>app()</code>.</p>",
         code: "#[cfg(target_os = \"android\")]\nfn android_main(android: aylis::platform::android::AndroidApp) { aylis::run_android(android, app); }\n\n#[cfg(target_arch = \"wasm32\")]\npub extern \"C\" fn aylis_start() { aylis::run_web(app); }",
         set: S => S.hl.add("r-plat") },
-    ],
-  });
-
-  /* ---------- outras linguagens ---------- */
-  const LANGS = {
-    python: { name: "Python", color: "#3776ab", client: "clients/python/aylis_client.py", comp: "src/forms/components.py",
-      run: "aylis-host -- python clients/python/registration_backend.py", build: "interpretado (Python 3)", debug: "debugpy",
-      typed: "frmCalculadora.pnlLateral.visible = not frmCalculadora.pnlLateral.visible", sender: "frmCalculadora.sender_as_button(event).text" },
-    typescript: { name: "TypeScript", color: "#3178c6", client: "clients/typescript/aylis.ts", comp: "src/forms/components.ts",
-      run: "aylis-host -- bun clients/typescript/demo.ts", build: "Node 22.6+ ou Bun", debug: "Node --inspect / Bun",
-      typed: "frmCalculadora.pnlLateral.visible = !(await frmCalculadora.pnlLateral.visible);", sender: "await frmCalculadora.senderAsButton(ev).text" },
-    csharp: { name: "C#", color: "#68217a", client: "clients/csharp/Aylis.cs", comp: "src/Forms/Components.cs",
-      run: "aylis-host -- dotnet clients/csharp/bin/.../AylisDemo.dll", build: "dotnet build (.NET 6+)", debug: "netcoredbg",
-      typed: "frmCalculadora.pnlLateral.Visible = !frmCalculadora.pnlLateral.Visible;", sender: "frmCalculadora.SenderAsButton(ev).Text" },
-    java: { name: "Java", color: "#e76f00", client: "clients/java/dev/aylis/Aylis.java", comp: "src/forms/Components.java",
-      run: "aylis-host -- java -cp out Demo", build: "javac (Java 17+)", debug: "JDWP",
-      typed: "frmCalculadora.pnlLateral.setVisible(!frmCalculadora.pnlLateral.isVisible());", sender: "frmCalculadora.senderAsButton(ev).getText()" },
-    go: { name: "Go", color: "#00add8", client: "clients/go/aylis/aylis.go", comp: "src/forms/components.go",
-      run: "aylis-host -- clients/go/demo.exe", build: "go build (Go 1.21+)", debug: "Delve (DAP)",
-      typed: "frmCalculadora.pnlLateral.SetVisible(!frmCalculadora.pnlLateral.Visible())", sender: "frmCalculadora.SenderAsButton(ev).Text()" },
-    cpp: { name: "C++", color: "#00599c", client: "clients/cpp/aylis.hpp (um cabeçalho)", comp: "src/forms/components.hpp",
-      run: "cl /std:c++17 /EHsc /utf-8 clients\\cpp\\demo.cpp", build: "cl ou g++ -std=c++17", debug: "cppvsdbg / gdb / lldb",
-      typed: "frmCalculadora.pnlLateral.set_visible(!frmCalculadora.pnlLateral.visible());", sender: "frmCalculadora.sender_as_button(ev).text()" },
-    pascal: { name: "Pascal", color: "#c8102e", client: "clients/pascal/aylis.pas (fpjson)", comp: "src/forms/ayliscomponents.pas",
-      run: "fpc -Mobjfpc clients/pascal/demo.lpr", build: "Free Pascal / Lazarus", debug: "gdb",
-      typed: "frmCalculadora.pnlLateral.Visible := not frmCalculadora.pnlLateral.Visible;", sender: "Texto := frmCalculadora.SenderAsButton(Event).Text;" },
-  };
-  let lang = "typescript";
-  const pick = $("#langPick");
-  Object.entries(LANGS).forEach(([k, L]) => {
-    const b = document.createElement("button");
-    b.type = "button"; b.dataset.lang = k; b.innerHTML = `<i style="background:${L.color}"></i>${L.name}`;
-    pick.appendChild(b);
-  });
-  function showLang() {
-    const L = LANGS[lang];
-    $$("button", pick).forEach(b => b.classList.toggle("sel", b.dataset.lang === lang));
-    $("#beName").textContent = "Backend em " + L.name;
-    $("#beClient").textContent = L.client;
-    $("#beComp").textContent = L.comp;
-    $("#pBackend").style.borderColor = L.color;
-    $("#langInfo").innerHTML = `
-      <div><b>Cliente do protocolo</b><code>${L.client}</code></div>
-      <div><b>Demonstração</b><code>${L.run}</code></div>
-      <div><b>Compilar</b>${L.build}<br><small style="color:var(--muted)">o F9 compila em <code>.aylis/build</code> e executa</small></div>
-      <div><b>Depurar</b>${L.debug}</div>
-      <div style="grid-column:1/-1"><b>Acesso tipado (${L.comp})</b><code>${L.typed}</code></div>
-      <div style="grid-column:1/-1"><b>Quem disparou o evento</b><code>${L.sender}</code></div>`;
-  }
-  pick.addEventListener("click", e => { const b = e.target.closest("button[data-lang]"); if (!b) return; lang = b.dataset.lang; showLang(); });
-  showLang();
-
-  const M = {
-    load: '{"cmd": "load", "layout": {"aylis": 1, "root": {"class": "Form", "name": "frmDemo", …}}}',
-    run: '{"id": 1, "cmd": "run", "form": "frmDemo"}',
-    runOk: '{"id": 1, "result": null}',
-    ev: '{"event": "on_click", "handler": "hello", "form": "frmDemo", "sender": {"id": 4294967301, "name": "btnHello", "path": "frmDemo.btnHello", "class": "Button"}, "args": null}',
-    get: '{"id": 2, "cmd": "get", "target": "edtName", "prop": "text"}',
-    getOk: '{"id": 2, "result": "Ana"}',
-    set: '{"cmd": "set", "target": "lblMsg", "props": {"text": "Olá, Ana!"}}',
-    closed: '{"event": "closed"}',
-  };
-  const TO_HOST = "backend → tela", TO_BE = "tela → backend";
-  const logEl = $("#hostLog");
-  const renderLog = (el, S) => {
-    el.innerHTML = S.log.map((l, i) => `<div class="${i === S.log.length - 1 && S.x.fresh ? "new" : ""}"><span class="dir">${l[0]}</span><span>${l[1].replace(/</g, "&lt;")}</span></div>`).join("") || '<div style="color:var(--muted)">(as mensagens aparecem aqui)</div>';
-    el.scrollTop = el.scrollHeight;
-  };
-  const fly = (stage, dir, label, cls) => {
-    const be = $("#pBackend", stage), host = $("#pHost", stage);
-    return dir === "h" ? packet(stage, be, host, label, cls) : packet(stage, host, be, label, cls);
-  };
-  stepper($("#st-host"), {
-    interval: 3800,
-    draw: (S, stage) => {
-      renderLog(logEl, S);
-      $("#fakeBtn").classList.toggle("press", !!S.x.press);
-    },
-    steps: [
-      { t: "O aylis-host inicia o backend",
-        d: "<p>No F9, a IDE compila o backend (<code>dotnet build</code>, <code>javac</code>, <code>go build</code>, <code>cl</code>/<code>g++</code>, <code>fpc</code>) e roda o <code>aylis-host</code> com o projeto. O host abre o projeto (tema, idioma, assets, forms \"criar no início\"), inicia o backend na pasta dele e liga os dois pelo stdin/stdout. O que o backend escreve no stderr aparece no console do host.</p>",
-        code: "aylis-host --project Vendas/Vendas.aylisproj -- <comando do backend>",
-        file: "<code>aylis-host/src/main.rs</code>; escolha a linguagem nos botões acima",
-        set: S => { S.hl.add("h-remote"); S.hl.add("h-client"); } },
-      { t: "Comandos: backend → tela",
-        d: "<p>O backend escreve comandos, um JSON por linha. Sem <code>\"id\"</code>, não há resposta (se falhar, volta um evento <code>error</code>). Aqui a demonstração carrega o layout; num projeto, os forms já vêm do <code>.aylisproj</code> e o backend cria outros com <code>create_form</code>.</p>",
-        code: M.load,
-        set: S => { S.hl.add("h-client"); S.hl.add("h-remote"); S.log.push([TO_HOST, M.load]); S.x.fresh = 1; },
-        anim: st => fly(st, "h", "load") },
-      { t: "run abre a janela",
-        d: "<p>Até chegar <code>run</code>, o host só aplica comandos (<code>startup</code>). Com <code>\"id\"</code>, a resposta volta com o mesmo número; o cliente espera por ela (<code>call</code>). Depois a janela abre e uma thread fica lendo as linhas do backend.</p>",
-        set: S => { S.hl.add("h-win"); S.log.push([TO_HOST, M.load], [TO_HOST, M.run], [TO_BE, M.runOk]); S.x.fresh = 1; },
-        anim: async st => { await fly(st, "h", "run"); fly(st, "b", "result", "res"); } },
-      { t: "O clique vira um evento JSON",
-        d: "<p>O usuário clica em \"Dizer olá\". O caminho é o da parte 3 até <code>call_named</code>: não há handler <code>hello</code> registrado em Rust, então o evento vai para o receptor (<code>forward_events</code> chama <code>set_event_sink</code>) e sai como JSON no stdin do backend, com quem disparou e o form.</p>",
-        code: "\"on_click\": \"hello\"     // no layout do botão",
-        set: S => { S.hl.add("h-ui"); S.hl.add("h-remote"); S.x.press = true; S.log.push([TO_HOST, M.load], [TO_HOST, M.run], [TO_BE, M.runOk], [TO_BE, M.ev]); S.x.fresh = 1; },
-        anim: st => fly(st, "b", "on_click", "ev") },
-      { t: "O cliente chama o handler pelo nome",
-        d: "<p>O cliente da linguagem lê a linha e chama o handler registrado com <code>on(\"hello\", …)</code> (ou <code>\"frmDemo.hello\"</code>, só para aquele form). No projeto gerado pela IDE, o registro dos forms faz isso por você.</p>",
-        code: "aylis.on(\"hello\", async () => { … });     // TypeScript; nas outras, o mesmo com os nomes da linguagem",
-        set: S => { S.hl.add("h-handler"); S.log.push([TO_HOST, M.load], [TO_HOST, M.run], [TO_BE, M.runOk], [TO_BE, M.ev]); } },
-      { t: "get: ler da tela",
-        d: "<p>Ler uma propriedade é um <code>get</code> com <code>id</code>: o handler espera a resposta (no TypeScript, <code>await</code>). Na tela, a thread de leitura acorda a janela e o laço aplica <code>handle_message</code> entre os quadros, na thread da interface.</p>",
-        code: M.get,
-        set: S => { S.hl.add("h-typed"); S.hl.add("h-ui"); S.log.push([TO_HOST, M.load], [TO_HOST, M.run], [TO_BE, M.runOk], [TO_BE, M.ev], [TO_HOST, M.get], [TO_BE, M.getOk]); S.x.fresh = 1; },
-        anim: async st => { await fly(st, "h", "get edtName.text"); fly(st, "b", "\"Ana\"", "res"); } },
-      { t: "set: gravar na tela",
-        d: "<p>Gravar é um <code>set</code> sem resposta. Na tela vira <code>set_prop</code> → a área ou o layout marcado → um quadro novo, como em Rust. O acesso tipado gerado (<code>frmDemo.lblMsg.text = …</code>, com a grafia de cada linguagem) escreve exatamente esse comando.</p>",
-        code: M.set,
-        set: S => { S.hl.add("h-typed"); S.hl.add("h-win"); S.text.lblMsg = "Olá, Ana!"; S.log.push([TO_HOST, M.load], [TO_HOST, M.run], [TO_BE, M.runOk], [TO_BE, M.ev], [TO_HOST, M.get], [TO_BE, M.getOk], [TO_HOST, M.set]); S.x.fresh = 1; },
-        anim: st => fly(st, "h", "set lblMsg") },
-      { t: "Fechar, e o backend em outra máquina",
-        d: "<p>Ao fechar a janela, o backend recebe <code>{\"event\": \"closed\"}</code> e o stdin dele é fechado; <code>{\"cmd\": \"close\"}</code> fecha pelo backend. O mesmo protocolo anda por WebSocket: <code>--connect</code> (o backend é servidor; a tela sempre conecta nele, nunca o contrário) e <code>--bridge</code>, o servidor dos apps publicados no celular e no navegador, com um backend por tela conectada.</p>",
-        code: "aylis-host --connect ws://servidor:9000/aylis\naylis-host --bridge 0.0.0.0:9000 -- python src/main.py",
-        set: S => { S.text.lblMsg = "Olá, Ana!"; S.log.push([TO_HOST, M.load], [TO_HOST, M.run], [TO_BE, M.runOk], [TO_BE, M.ev], [TO_HOST, M.get], [TO_BE, M.getOk], [TO_HOST, M.set], [TO_BE, M.closed]); S.x.fresh = 1; },
-        anim: st => fly(st, "b", "closed", "ev") },
-    ],
-  });
-
-  /* ---------- C ABI ---------- */
-  const capiLog = $("#capiLog");
-  stepper($("#st-capi"), {
-    draw: S => renderLog(capiLog, S),
-    steps: [
-      { t: "Uma biblioteca com funções C",
-        d: "<p>O <code>aylis-capi</code> gera <code>aylis.dll</code> / <code>libaylis.so</code> / <code>libaylis.dylib</code>. Qualquer linguagem com FFI usa a tela no <b>mesmo processo</b>. <code>aylis_new</code> cria o app com todas as classes registradas.</p>",
-        code: "AylisApp* app = aylis_new();",
-        file: "<code>aylis-capi/src/lib.rs</code>",
-        set: S => { S.hl.add("c-new"); } },
-      { t: "aylis_execute: os comandos do protocolo",
-        d: "<p>Tudo passa pelo mesmo <code>handle_message</code> do <code>aylis-remote</code>: os comandos são os mesmos JSON do <code>aylis-host</code>. A resposta é <code>{\"result\": …}</code> ou <code>{\"error\": \"…\"}</code>, e toda string devolvida é liberada com <code>aylis_string_free</code>.</p>",
-        code: "char* r = aylis_execute(app, \"{\\\"cmd\\\":\\\"load\\\",\\\"layout\\\":{...}}\");\naylis_string_free(r);",
-        set: S => { S.hl.add("c-exec"); S.hl.add("c-remote"); S.hl.add("c-free"); S.log.push(["execute", '{"cmd":"load","layout":{…}}'], ["resposta", '{"result":{"id":…,"name":"FrmClientes"}}']); S.x.fresh = 1; } },
-      { t: "O callback de eventos",
-        d: "<p><code>aylis_set_event_callback</code> registra quem recebe os eventos com handler por nome. Eles chegam em JSON, no mesmo formato do protocolo.</p>",
-        code: "void on_event(AylisCtx* ctx, const char* event_json, void* user) { … }\naylis_set_event_callback(app, on_event, NULL);",
-        set: S => { S.hl.add("c-cb"); S.log.push(["execute", '{"cmd":"load","layout":{…}}'], ["resposta", '{"result":{"id":…,"name":"FrmClientes"}}']); } },
-      { t: "aylis_run abre a janela",
-        d: "<p><code>aylis_run</code> abre o form numa janela e bloqueia até ela fechar. Durante a execução, <code>aylis_execute</code> de outra thread devolve erro: a tela não pode ser mexida por duas threads ao mesmo tempo.</p>",
-        code: "aylis_run(app, \"FrmClientes\");   // bloqueia até fechar\naylis_free(app);",
-        set: S => { S.hl.add("c-run"); S.log.push(["execute", '{"cmd":"load","layout":{…}}'], ["resposta", '{"result":{"id":…,"name":"FrmClientes"}}']); } },
-      { t: "Eventos síncronos, com o ctx",
-        d: "<p>Um clique chama o callback <b>na hora</b>, na thread da tela. Dentro dele, use o <code>ctx</code> recebido com <code>aylis_ctx_execute</code>: o comando é aplicado antes de o evento terminar. De outras threads, <code>aylis_post</code> agenda o comando para a thread da tela.</p>",
-        code: "char* r = aylis_ctx_execute(ctx,\n    \"{\\\"cmd\\\":\\\"set\\\",\\\"target\\\":\\\"lblStatus\\\",\\\"props\\\":{\\\"text\\\":\\\"Salvo\\\"}}\");\naylis_string_free(r);",
-        set: S => { S.hl.add("c-cb"); S.hl.add("c-remote"); S.hl.add("c-post");
-          S.log.push(["execute", '{"cmd":"load","layout":{…}}'], ["resposta", '{"result":{"id":…,"name":"FrmClientes"}}'], ["evento", '{"event":"on_click","handler":"btn_salvar_click","form":"FrmClientes",…}'], ["ctx_execute", '{"cmd":"set","target":"lblStatus","props":{"text":"Salvo"}}']); S.x.fresh = 1; } },
     ],
   });
 })();

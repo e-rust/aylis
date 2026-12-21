@@ -144,7 +144,15 @@ fn pieces<'a>(sql: &'a str, dialect: &'a DbDialect) -> Pieces<'a> {
 }
 
 /// O comando com os parâmetros no jeito do banco, e os valores na ordem.
+#[cfg(test)]
 pub(crate) fn bind(sql: &str, params: &[(&str, DbValue)], dialect: &DbDialect) -> Result<(String, Vec<DbValue>), DbError> {
+    bind_with(sql, params, dialect, false)
+}
+
+/// O [`bind`] com o texto como `varchar` (`varchar`, só no estilo `@P1` do SQL Server): cada
+/// parâmetro de texto vai como `CAST(@P1 AS VARCHAR(8000))` (o `VARCHAR(MAX)` no texto de mais de 8000
+/// bytes em UTF-8, que nunca é menor que na página de código do banco).
+pub(crate) fn bind_with(sql: &str, params: &[(&str, DbValue)], dialect: &DbDialect, varchar: bool) -> Result<(String, Vec<DbValue>), DbError> {
     let wrong = |m: String| DbError::new(DbErrorKind::Other, m);
     let mut text = String::with_capacity(sql.len() + 16);
     let mut values: Vec<DbValue> = Vec::new();
@@ -203,8 +211,20 @@ pub(crate) fn bind(sql: &str, params: &[(&str, DbValue)], dialect: &DbDialect) -
                         }
                     };
                     used += 1;
+                    let cast = match &values[n - 1] {
+                        DbValue::Text(s) if varchar && style == DbPlaceholder::AtP => Some(if s.len() > 8000 { "MAX" } else { "8000" }),
+                        _ => None,
+                    };
+                    if cast.is_some() {
+                        text.push_str("CAST(");
+                    }
                     text.push_str(if style == DbPlaceholder::Dollar { "$" } else { "@P" });
                     text.push_str(&n.to_string());
+                    if let Some(size) = cast {
+                        text.push_str(" AS VARCHAR(");
+                        text.push_str(size);
+                        text.push_str("))");
+                    }
                 }
             }
         }
@@ -390,5 +410,18 @@ mod tests {
         }
         assert!(!changes_transaction("begin select 1 end", &MS));
         assert!(changes_transaction("begin tran", &MS) && changes_transaction("save transaction x", &MS));
+    }
+
+    /// Pedido de um app: no SQL Server, o texto pode ir como `varchar`, para a coluna `varchar`
+    /// manter o índice; os outros tipos e os outros bancos não mudam.
+    #[test]
+    fn text_goes_as_varchar_in_sql_server_when_asked() {
+        let params = [("nome", DbValue::Text("Ana".into())), ("id", DbValue::Int(1)), ("longo", DbValue::Text("x".repeat(8001)))];
+        let sql = "select * from t where nome = :nome and id = :id or nome = :nome or obs = :longo";
+        let (text, values) = bind_with(sql, &params, &MS, true).unwrap();
+        assert_eq!(text, "select * from t where nome = CAST(@P1 AS VARCHAR(8000)) and id = @P2 or nome = CAST(@P1 AS VARCHAR(8000)) or obs = CAST(@P3 AS VARCHAR(MAX))");
+        assert_eq!(values.len(), 3);
+        assert_eq!(bind_with(sql, &params, &MS, false).unwrap().0, "select * from t where nome = @P1 and id = @P2 or nome = @P1 or obs = @P3");
+        assert_eq!(bind_with("select :nome", &params[..1], &PG, true).unwrap().0, "select $1");
     }
 }

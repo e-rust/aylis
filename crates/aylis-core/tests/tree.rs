@@ -148,7 +148,7 @@ fn the_tree_has_a_maximum_depth() {
     for _ in 1..MAX_TREE_DEPTH {
         parent = ui.add_boxed(Box::new(boxy(1.0, 1.0)), Some(parent)).unwrap();
     }
-    // Uma cadeia criada em laço (pelo protocolo, por exemplo) estouraria a pilha no layout.
+    // Uma cadeia criada em laço (pelo código ou pelo MCP, por exemplo) estouraria a pilha no layout.
     let err = ui.add_boxed(Box::new(boxy(1.0, 1.0)), Some(parent)).unwrap_err();
     assert!(err.to_string().contains("profundidade"), "{err}");
     ui.layout();

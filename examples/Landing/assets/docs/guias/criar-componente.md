@@ -35,7 +35,7 @@ ui.register_variant("Button", "aviso", "Aviso", vec![
     ("icon", PropValue::String("warning".into())),
 ]);
 
-// 3) Usar: pelo nome (forms, IDE, protocolo) ou trocando o style.
+// 3) Usar: pelo nome (forms, IDE, MCP) ou trocando o style.
 let b = ui.create("Button.aviso", Some(form))?;
 ui.set_prop(outro_botao, "style", "aviso")?;
 ```
@@ -105,8 +105,8 @@ impl Component for StarRating {
     fn control(&self) -> Option<&ControlBase> { Some(&self.base) }
     fn control_mut(&mut self) -> Option<&mut ControlBase> { Some(&mut self.base) }
 
-    // Publica as propriedades (Object Inspector, JSON, set_prop/get_prop, protocolo
-    // remoto) e os eventos. A categoria agrupa no Object Inspector.
+    // Publica as propriedades (Object Inspector, JSON, set_prop/get_prop, roteiros e
+    // MCP) e os eventos. A categoria agrupa no Object Inspector.
     properties! {
         value: i64 => "Data",
         max: i64 => "Behavior",
@@ -252,8 +252,8 @@ ocupado". Use os campos do próprio `self`. Os handlers das telas não sofrem co
 `pointer_down/up/move/enter/leave`, `wheel`, `gesture`, `swipe`, `edge_swipe`, `touch_end`,
 `context_menu`, `key_down/up`, `shortcut`, `text_input` (com `accepts_text() -> true`),
 `focus_enter/exit`, `resized`, `property_changed`, `notification` (outro componente foi
-liberado), `attach` e `message`. Os métodos que o app chama pelo nome (no JSON, no protocolo e
-nos clientes) vão em `methods` e `invoke`.
+liberado), `attach` e `message`. Os métodos que o app chama pelo nome (no JSON, nos roteiros
+de teste e no MCP) vão em `methods` e `invoke`.
 
 Os grupos que poucos componentes usam ficam em traits próprios, fora do `Component`: o
 componente implementa o trait e devolve `Some(self)` no acessor do `Component` (o padrão
@@ -347,8 +347,8 @@ Depois do registro, o componente:
 - é criado pelo nome (`ui.create("StarRating", Some(pai))`) e pelos forms em JSON;
 - aparece na paleta da IDE na aba "Meus componentes", com os subtipos;
 - tem as propriedades no Object Inspector e os eventos na aba de eventos;
-- é comandado pelo protocolo remoto, pelos clientes das outras linguagens (Python,
-  TypeScript, C#, Java, Go, C++ e Free Pascal) e pela API C.
+- é comandado pelo nome nos comandos em JSON do Inspetor, dos roteiros de teste e do MCP
+  (`aylis-automation`).
 
 Num projeto, registre as suas classes no `app()` (`rust/src/lib.rs`), antes de os forms serem
 carregados.
@@ -508,8 +508,8 @@ O `aylis-controls` junta todos e registra as classes. Para um componente novo:
    levar só os componentes que usa (veja [Carregamento e app enxuto](carregamento.md));
 5. se a classe depende de plataforma, ponha-a em `aylis_build::CLASS_PLATFORMS` (o componente
    existe e não liga onde não há o recurso);
-6. rode `aylis-tool update-catalog` (o catálogo do acesso tipado e dos clientes;
-   `cargo test -p aylis-remote --test catalog` confere);
+6. rode `aylis-tool update-catalog` (o catálogo do acesso tipado;
+   `cargo test -p aylis-automation --test catalog` confere);
 7. traduza os rótulos das propriedades novas
    (`crates/aylis-ide/resources/locales/properties.tsv`) e os textos novos
    (`aylis-tool translations`);

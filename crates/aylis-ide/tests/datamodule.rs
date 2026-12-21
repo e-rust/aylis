@@ -18,7 +18,7 @@ fn temp(name: &str) -> PathBuf {
 #[test]
 fn a_form_uses_the_components_of_a_data_module() {
     let base = temp("datamodule");
-    let mut project = aylis_project::create(&base, "Loja", aylis_project::Language::Rust).unwrap();
+    let mut project = aylis_project::create(&base, "Loja").unwrap();
     project.add_data_module("dmDados").unwrap();
     project.save().unwrap();
     let state = shared(Document::new());

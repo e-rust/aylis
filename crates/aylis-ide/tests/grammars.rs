@@ -1,5 +1,5 @@
-//! As gramáticas oficiais do VS Code embutidas: todas compilam, realçam o básico de cada
-//! linguagem e uma tecla em 5 mil linhas fica abaixo da meta (medida em `--release`).
+//! As gramáticas oficiais do VS Code embutidas (o Rust, o JSON e o JavaScript): todas compilam,
+//! realçam o básico de cada uma e uma tecla em 5 mil linhas fica abaixo da meta (medida em `--release`).
 
 use std::time::{Duration, Instant};
 
@@ -9,16 +9,8 @@ use aylis_controls::textmate::{self, LineCache};
 const SAMPLES: &[(&str, &str, &str, &str)] = &[
     // (linguagem, uma linha típica, uma palavra-chave dela, um texto dela)
     ("rust", "    pub fn soma(a: i32) -> i32 { let s = \"oi\"; a + 42 } // fim", "fn", "\"oi\""),
-    ("python", "def soma(a):  return a + 42 if a else \"oi\"  # fim", "def", "\"oi\""),
     ("json", "  { \"nome\": \"oi\", \"idade\": 42, \"ativo\": true },", "true", "\"oi\""),
-    ("pascal", "  if A > 42 then Writeln('oi'); // fim", "if", "'oi'"),
-    ("typescript", "  export function soma(a: number): number { const s = \"oi\"; return a + 42; } // fim", "function", "\"oi\""),
     ("javascript", "  function soma(a) { const s = \"oi\"; return a + 42; } // fim", "function", "\"oi\""),
-    ("csharp", "    public int Soma(int a) { var s = \"oi\"; return a + 42; } // fim", "public", "\"oi\""),
-    ("java", "    public int soma(int a) { String s = \"oi\"; return a + 42; } // fim", "public", "\"oi\""),
-    ("go", "func soma(a int) int { s := \"oi\"; return a + 42 } // fim", "func", "\"oi\""),
-    ("cpp", "  int soma(int a) { const char* s = \"oi\"; return a + 42; } // fim", "int", "\"oi\""),
-    ("c", "  int soma(int a) { const char* s = \"oi\"; return a + 42; } // fim", "int", "\"oi\""),
 ];
 
 fn text_of(spans: &[aylis_controls::syntax::Span], line: &str, kind: TokenKind) -> Vec<String> {
@@ -66,7 +58,7 @@ fn the_official_grammars_highlight_every_language_fast() {
         for w in warnings.iter().take(3) {
             report.push(format!("    {w}"));
         }
-        // A mesma meta para todas, o C++ inclusive (com o Oniguruma, ~1,2 ms).
+        // A mesma meta para todas.
         let limit = Duration::from_millis(2);
         if release && worst >= limit {
             slow.push(format!("{lang}: {worst:?}"));
@@ -125,16 +117,18 @@ fn a_vsix_brings_its_language_and_theme() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// O cliente C++ inteiro realçado com a gramática do C++ (e os outros clientes com as deles),
-/// numa thread de pilha pequena: um grupo de captura cujas regras casavam o mesmo trecho de
-/// novo entrava em recursão sem fim e derrubava a IDE (o passo do depurador abriu o
-/// `aylis.hpp`; Fedora, 21/11).
+/// Fontes inteiros realçados numa thread de pilha pequena: um grupo de captura cujas regras
+/// casavam o mesmo trecho de novo entrava em recursão sem fim e derrubava a IDE (Fedora, 21/11).
+/// Os fontes vão no executável (`include_str!`): o teste não lê o disco.
 #[test]
-fn the_clients_highlight_without_endless_recursion() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../clients");
-    let files = [("cpp", "cpp/aylis.hpp"), ("cpp", "cpp/demo.cpp"), ("python", "python/aylis_client.py"), ("typescript", "typescript/aylis.ts")];
-    for (lang, rel) in files {
-        let text = std::fs::read_to_string(root.join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"));
+fn whole_sources_highlight_without_endless_recursion() {
+    let files = [
+        ("rust", "src/app.rs", include_str!("../src/app.rs")),
+        ("rust", "src/codewindow.rs", include_str!("../src/codewindow.rs")),
+        ("javascript", "site.js", include_str!("../../../examples/Anexos/assets/site/site.js")),
+        ("json", "en.json", include_str!("../resources/locales/en.json")),
+    ];
+    for (lang, name, text) in files {
         let handle = std::thread::Builder::new()
             .stack_size(2 << 20)
             .spawn(move || {
@@ -144,6 +138,6 @@ fn the_clients_highlight_without_endless_recursion() {
                 text.lines().map(|line| grammar.tokenize_line(line, &mut state).len()).sum::<usize>()
             })
             .unwrap();
-        assert!(handle.join().unwrap_or_else(|_| panic!("{rel}: o realce estourou a pilha")) > 0, "{rel}");
+        assert!(handle.join().unwrap_or_else(|_| panic!("{name}: o realce estourou a pilha")) > 0, "{name}");
     }
 }

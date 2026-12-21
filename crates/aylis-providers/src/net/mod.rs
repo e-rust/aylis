@@ -1,5 +1,5 @@
 //! Os clientes de rede do app: dois componentes não visuais, com propriedades, métodos e eventos
-//! (valem no JSON, no protocolo e nas outras linguagens), e a biblioteca por provedor
+//! (valem no JSON, no Inspetor, nos roteiros e no MCP), e a biblioteca por provedor
 //! (`aylis_core::providers`):
 //!
 //! - [`HttpClient`]: pedidos HTTP com método, cabeçalhos, corpo e JSON. O `request` (e o `get`,
@@ -704,7 +704,7 @@ impl Component for HttpClient {
                 self.cancel_all();
                 return Ok(PropValue::Null);
             }
-            // O `User-Agent` do app inteiro (`Ui::set_http_user_agent`), pelo protocolo.
+            // O `User-Agent` do app inteiro (`Ui::set_http_user_agent`), pelo nome.
             "set_http_user_agent" => {
                 ctx.ui.set_http_user_agent(&text(0));
                 return Ok(PropValue::Null);

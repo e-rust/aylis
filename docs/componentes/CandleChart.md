@@ -1,4 +1,4 @@
-### Os candles e os desenhos em todas as linguagens
+### Os candles e os desenhos
 
 O `data` lido dá os candles de agora, inclusive os que chegaram pelo `push`. O método `push`
 (`time`, `open`, `high`, `low`, `close`, `volume`) acrescenta um candle ou atualiza o último,

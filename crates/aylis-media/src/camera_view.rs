@@ -638,7 +638,7 @@ impl Component for CameraView {
         METHODS
     }
 
-    /// Pelo protocolo e nas outras linguagens: a foto sai pelo `on_photo`, o vídeo pelo
+    /// Pelo nome: a foto sai pelo `on_photo`, o vídeo pelo
     /// `on_recorded`.
     fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[PropValue]) -> Result<PropValue, String> {
         let path = args.first().and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();

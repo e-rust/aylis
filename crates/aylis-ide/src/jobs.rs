@@ -7,7 +7,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::Arc;
 
 use aylis_core::Ui;
-use aylis_project::{Language, Project};
+use aylis_project::Project;
 use aylis_tools::env::{self, Check, Fix};
 use aylis_tools::process::{CANCELLED, Diagnostic, Level};
 use aylis_tools::{Control, Event, LineKind, Location, Target, publish, run};
@@ -98,9 +98,8 @@ pub enum Msg {
     Checks(Vec<Target>, Vec<Check>),
     /// O ambiente não está pronto: abrir o "Verificar ambiente".
     NeedsEnvironment,
-    /// Cada linguagem, se o compilador está instalado e o que falta (o assistente
-    /// "Configurar linguagens").
-    Languages(Vec<(Language, bool, Vec<String>)>),
+    /// Se o Rust está instalado e o que falta (o assistente "Configurar o ambiente").
+    Rust(bool, Vec<String>),
     /// Cada plataforma de destino e o que falta para ela (o mesmo assistente).
     Targets(Vec<(Target, Vec<String>)>),
     /// Publicado: (arquivo principal, pasta).
@@ -199,8 +198,8 @@ pub fn track_build(state: &Shared, key: String) {
 }
 
 /// A compilação terminou bem: guarda quanto levou, se compilou algo de fato (o cargo diz
-/// "Compiling"; as outras linguagens não dizem, e aí vale ter levado mais que uns segundos: sem
-/// nada para compilar, a volta é rápida).
+/// "Compiling"; sem a linha, vale ter levado mais que uns segundos: sem nada para compilar, a
+/// volta é rápida).
 fn record_build(job: &Job, took: std::time::Duration) {
     let worked = job.compiled || took >= std::time::Duration::from_secs(3);
     let Some(key) = job.build_key.as_ref().filter(|_| worked) else { return };
@@ -317,8 +316,8 @@ pub fn drain(ui: &mut Ui, state: &Shared, ids: &Ids) -> bool {
     let lines_before = state.borrow().output.len();
     let mut open_env = false;
     let mut env_changed = false;
-    let mut languages_done = false;
-    let mut languages_checked = false;
+    let mut setup_done = false;
+    let mut setup_checked = false;
     let mut toolpacks_changed = false;
     let mut toolpacks_done = false;
     let mut sources: Option<Vec<aylis_tools::toolpacks::Probe>> = None;
@@ -348,10 +347,10 @@ pub fn drain(ui: &mut Ui, state: &Shared, ids: &Ids) -> bool {
                     }
                 }
                 Msg::Event(event) => {
-                    // O aylis-host informou o processo da lógica: o depurador da IDE se anexa.
+                    // O app informou o processo dele: o depurador da IDE se anexa (Windows).
                     if let Event::Line(text, _) = &event {
                         if let Some(pid) = text.trim().strip_prefix("AYLIS_BACKEND_PID=").and_then(|p| p.parse::<u32>().ok()) {
-                            st.debugger.backend_started(pid);
+                            st.debugger.app_started(pid);
                             continue;
                         }
                         if text.trim_start().starts_with("Compiling ") {
@@ -371,7 +370,7 @@ pub fn drain(ui: &mut Ui, state: &Shared, ids: &Ids) -> bool {
                     line.program = slot == Slot::Main && job.built.is_some();
                     if slot == Slot::Environment {
                         st.env_log = line.text.clone();
-                        if st.languages_view.is_some() {
+                        if st.setup_view.is_some() {
                             st.setup_log.push(line.text.clone());
                             let extra = st.setup_log.len().saturating_sub(400);
                             st.setup_log.drain(..extra);
@@ -422,13 +421,13 @@ pub fn drain(ui: &mut Ui, state: &Shared, ids: &Ids) -> bool {
                     toolpacks_changed = true;
                 }
                 Msg::Sources(list) => sources = Some(list),
-                Msg::Languages(list) => {
-                    st.language_status = list;
-                    languages_checked = true;
+                Msg::Rust(ready, missing) => {
+                    st.rust_status = Some((ready, missing));
+                    setup_checked = true;
                 }
                 Msg::Targets(list) => {
                     st.target_status = list;
-                    languages_checked = true;
+                    setup_checked = true;
                 }
                 Msg::Debug(session) => {
                     drop(st);
@@ -463,14 +462,14 @@ pub fn drain(ui: &mut Ui, state: &Shared, ids: &Ids) -> bool {
                         };
                     } else {
                         // O fim da instalação vai para o log do assistente, que confere de novo.
-                        if st.languages_view.is_some() && job.title.starts_with("Configurando") {
+                        if st.setup_view.is_some() && job.title.starts_with("Configurando") {
                             st.setup_log.push(text.clone());
-                            languages_done = true;
+                            setup_done = true;
                         }
                         if job.title == DEVICE_DEBUG {
                             st.status = text.clone();
                         } else if st.status == format!("{}…", job.title) {
-                            // O "Verificando as linguagens…" ficava na barra para sempre na
+                            // O "Verificando o ambiente…" ficava na barra para sempre na
                             // tela inicial, onde nada mais escreve nela (visto no macOS, 22/11).
                             st.status = String::new();
                         }
@@ -499,20 +498,20 @@ pub fn drain(ui: &mut Ui, state: &Shared, ids: &Ids) -> bool {
         crate::tooldialogs::environment(ui, state, ids, false);
     } else if env_changed {
         crate::tooldialogs::fill_environment(ui, state, ids);
-        crate::tooldialogs::fill_languages(ui, state);
+        crate::tooldialogs::fill_setup(ui, state);
     }
-    if languages_checked {
+    if setup_checked {
         // A primeira abertura da IDE nesta máquina: o assistente, uma vez (a escolha das
-        // linguagens e das plataformas fica aqui, e não no instalador; decidido em 16/11).
+        // plataformas fica aqui, e não no instalador; decidido em 16/11).
         let open = std::mem::take(&mut state.borrow_mut().wizard_on_start) && aylis_tools::settings::tool_text(aylis_tools::settings::SETUP_WIZARD_SHOWN).is_empty();
         if open {
             let _ = aylis_tools::settings::set_tool(aylis_tools::settings::SETUP_WIZARD_SHOWN, Some("1"));
-            crate::tooldialogs::languages_when_free(ui, state, ids);
+            crate::tooldialogs::setup_when_free(ui, state, ids);
         }
-        crate::tooldialogs::fill_languages(ui, state);
+        crate::tooldialogs::fill_setup(ui, state);
     }
-    if languages_done {
-        check_languages(state);
+    if setup_done {
+        check_setup(state);
     }
     // Pacotes de ferramentas: a lista nova, o andamento e, com a vaga livre, a conferência
     // que esperava por ela.
@@ -521,7 +520,7 @@ pub fn drain(ui: &mut Ui, state: &Shared, ids: &Ids) -> bool {
     } else if env_changed || toolpacks_done {
         crate::toolpacksview::status(ui, state);
     }
-    if toolpacks_done && !languages_done && state.borrow().toolpacks_pending && state.borrow().toolpacks_view.is_some() && state.borrow().env_job.is_none() {
+    if toolpacks_done && !setup_done && state.borrow().toolpacks_pending && state.borrow().toolpacks_view.is_some() && state.borrow().env_job.is_none() {
         crate::toolpacksview::check(state);
     }
     if let Some(list) = sources {
@@ -544,7 +543,7 @@ pub fn drain(ui: &mut Ui, state: &Shared, ids: &Ids) -> bool {
 
 /// A cor de uma linha do erro padrão do app (`previous`: a linha de cima). Vermelho só para erro
 /// de verdade (pedido do autor, 15/12): o pânico ou a exceção sem tratamento que derruba o
-/// programa, em cada linguagem, e o que começa com "error:". Um `eprintln!` ou o log de uma
+/// programa e o que começa com "error:". Um `eprintln!` ou o log de uma
 /// biblioteca também saem pelo erro padrão e ficam na cor da saída do programa. As notas do
 /// próprio Aylis (`aylis: ...`: o form recarregado, o clique cancelado pelo interceptador) são
 /// apagadas, e vermelhas só quando dizem que algo falhou.
@@ -607,14 +606,7 @@ fn diagnostic_line(d: Diagnostic, base: &Path) -> OutputLine {
 // ---------------------------------------------------------------------------
 // Comandos
 
-/// O `aylis-host` ao lado da IDE (projetos Python e das outras linguagens). Sem ele, onde
-/// deve ficar: quem usa confere o arquivo na hora, e o "Configurar linguagens" o compila no
-/// meio (a conferência seguinte o acha; antes, só na próxima abertura da IDE).
-pub fn aylis_host() -> Option<PathBuf> {
-    beside_ide("aylis-host").or_else(|| std::env::current_exe().ok()?.parent().map(|d| d.join(env::exe("aylis-host"))))
-}
-
-/// O `aylis-tool` ao lado da IDE (o adaptador do jdb, para depurar Java).
+/// O `aylis-tool` ao lado da IDE (compila o projeto fora do processo da IDE).
 pub fn aylis_tool() -> Option<PathBuf> {
     beside_ide("aylis-tool")
 }
@@ -642,10 +634,9 @@ fn beside_ide(name: &str) -> Option<PathBuf> {
 /// "Verificar ambiente") se faltar algo. Usa o resultado guardado quando as marcas dele não
 /// mudaram (`env_cache`: ~50 ms em vez de ~300 ms a cada F9); guardado com falta, confere de
 /// novo (a pessoa pode já ter resolvido).
-fn require(language: Language, target: Target, sender: &Sender) -> Result<(), String> {
-    let host = aylis_host();
+fn require(target: Target, sender: &Sender) -> Result<(), String> {
     let targets = [target];
-    let mut request = env::Request::new(language, &targets, host.as_deref());
+    let mut request = env::Request::new(&targets);
     request.live = false;
     request.recheck_missing = true;
     let checks = env::check_with(&request, &|_, _| {});
@@ -667,10 +658,10 @@ pub fn run_project(state: &Shared) {
         state.borrow_mut().status = "O programa já está em execução (Parar: Ctrl+F2)".into();
         return;
     }
-    run_with(state, false, false, false, false);
+    run_with(state, false, false, false);
 }
 
-/// Executar com cobertura (item 38, 4c): pela ferramenta de cobertura da linguagem; quando o
+/// Executar com cobertura (item 38, 4c): pela ferramenta de cobertura do Rust; quando o
 /// app fecha, as linhas que rodaram aparecem na calha do editor (`linemarks`).
 pub fn run_coverage(state: &Shared) {
     if !crate::trust::allowed(state) {
@@ -680,16 +671,11 @@ pub fn run_coverage(state: &Shared) {
         state.borrow_mut().status = "O programa já está em execução (Parar: Ctrl+F2)".into();
         return;
     }
-    let language = state.borrow().project.as_ref().map(|p| p.language);
-    if let Some(why) = language.and_then(aylis_tools::line_coverage::unsupported) {
-        state.borrow_mut().status = format!("⚠ {why}");
-        return;
-    }
     if state.borrow().run_target != Target::Desktop {
         state.borrow_mut().status = "⚠ a cobertura por linha roda só no desktop (troque o alvo para Desktop)".into();
         return;
     }
-    run_with(state, false, false, false, true);
+    run_with(state, false, false, true);
 }
 
 /// Compila otimizado (release) e executa.
@@ -701,11 +687,11 @@ pub fn run_release(state: &Shared) {
         state.borrow_mut().status = "O programa já está em execução (Parar: Ctrl+F2)".into();
         return;
     }
-    run_with(state, false, false, true, false);
+    run_with(state, false, true, false);
 }
 
 /// Compilar (Ctrl+F9): só compila o executável do desktop, sem executar (com `release`,
-/// otimizado). Projetos Rust; as outras linguagens compilam ao executar.
+/// otimizado).
 pub fn build(state: &Shared, release: bool) {
     if !crate::trust::allowed(state) {
         return;
@@ -720,10 +706,6 @@ pub fn build(state: &Shared, release: bool) {
         state.borrow_mut().status = "Abra um projeto para compilar".into();
         return;
     };
-    if project.language != Language::Rust {
-        state.borrow_mut().status = format!("Compilar vale para projetos Rust ({} compila ao executar)", project.language.name());
-        return;
-    }
     // Um valor só no modelo (dois `{}` colados não casam com a tradução).
     let title = format!("Compilando {}", format!("{}{}", project.name, if release { " (release)" } else { "" }));
     let key = build_key(&project, Target::Desktop, if release { "release" } else { "dev" });
@@ -739,22 +721,15 @@ pub fn build(state: &Shared, release: bool) {
     }
 }
 
-/// Executa um projeto Python com o `debugpy` esperando o depurador (o da IDE ou o do VS
-/// Code).
-pub fn run_debug(state: &Shared) {
-    run_with(state, true, false, false, false);
-}
-
-/// Depurar na IDE as linguagens do `aylis-host`: executa sem esperar, e o depurador da
-/// linguagem se anexa ao processo da lógica (o `aylis-host` informa o número dele).
+/// Depurar na IDE no Windows: executa sem esperar, e o CodeLLDB se anexa ao processo do app
+/// (o `aylis_tools::run` informa o número dele).
 pub fn run_debug_attach(state: &Shared) {
-    run_with(state, false, true, false, false);
+    run_with(state, true, false, false);
 }
 
-/// Executa; com `debug`, um projeto Python espera o depurador do VS Code; com
-/// `ide_debug`, as outras linguagens se preparam para o depurador da IDE; com `release`,
-/// compila otimizado; com `coverage`, pela ferramenta de cobertura da linguagem.
-fn run_with(state: &Shared, debug: bool, ide_debug: bool, release: bool, coverage: bool) {
+/// Executa; com `ide_debug`, o app avisa o processo para o depurador da IDE se anexar; com
+/// `release`, compila otimizado; com `coverage`, pela ferramenta de cobertura.
+fn run_with(state: &Shared, ide_debug: bool, release: bool, coverage: bool) {
     crate::actions::save_all(state);
     let (project, target, trace) = {
         let st = state.borrow();
@@ -764,7 +739,7 @@ fn run_with(state: &Shared, debug: bool, ide_debug: bool, release: bool, coverag
     if !open_channel(state, &project, trace) {
         return;
     }
-    let title = format!("{} {}{} — {}", if debug { "Depurando" } else { "Executando" }, project.name, if release { " (release)" } else { "" }, target.name());
+    let title = format!("{} {}{} — {}", if ide_debug { "Depurando" } else { "Executando" }, project.name, if release { " (release)" } else { "" }, target.name());
     let key = build_key(&project, target, if release { "release" } else { "dev" });
     // O aparelho escolhido na lista ao lado da saída (sem escolha: o primeiro do adb).
     let device = (target == aylis_tools::Target::Android).then(|| state.borrow().run_device.clone()).flatten();
@@ -776,12 +751,10 @@ fn run_with(state: &Shared, debug: bool, ide_debug: bool, release: bool, coverag
     let dev_port = state.borrow().dev.as_ref().map(|d| d.port()).filter(|&p| aylis_tools::devkeys::address(&project).rsplit(':').next() != Some(&p.to_string()));
     let started = start(state, Slot::Main, title, move |control, sender| {
         prepare(&project, target, Some(&open_files), control, sender)?;
-        require(project.language, target, sender)?;
+        require(target, sender)?;
         let mut options = run::Options::new(target);
         options.dev_port = dev_port;
-        options.aylis_host = aylis_host();
         options.device = device;
-        options.debug = debug;
         options.ide_debug = ide_debug;
         options.release = release;
         options.frame = frame.filter(|_| target == aylis_tools::Target::Desktop);
@@ -851,11 +824,6 @@ pub fn debug_device(state: &Shared) {
         state.borrow_mut().status = "Abra um projeto para depurar".into();
         return;
     };
-    // Nas outras linguagens a lógica não está na biblioteca nativa do app.
-    if project.language != Language::Rust {
-        state.borrow_mut().status = "Depurar no aparelho: só projetos em Rust".into();
-        return;
-    }
     start(state, Slot::Environment, DEVICE_DEBUG, move |_, _| {
         let debug = aylis_tools::debug::android_debug(&project, device.as_deref())?;
         aylis_tools::debug::open_vscode(&project)?;
@@ -893,10 +861,9 @@ pub fn publish_with(state: &Shared, target: Target, out_dir: Option<PathBuf>, ex
     let key = build_key(&project, target, "publicar");
     let started = start(state, Slot::Main, title, move |control, sender| {
         prepare(&project, target, None, control, sender)?;
-        require(project.language, target, sender)?;
+        require(target, sender)?;
         let mut options = publish::Options::new(target);
         options.out_dir = out_dir;
-        options.aylis_host = aylis_host();
         options.android_bundle = extras.bundle;
         options.installer = extras.installer;
         options.abis = extras.abis.clone();
@@ -927,11 +894,9 @@ pub fn publish_with(state: &Shared, target: Target, out_dir: Option<PathBuf>, ex
 /// pronta. As de `force` rodam tudo de novo; as outras usam o resultado guardado quando as
 /// marcas dele não mudaram (`aylis_tools::env_cache`).
 pub fn check_environment(state: &Shared, targets: Vec<Target>, force: Vec<Target>) {
-    let language = state.borrow().project.as_ref().map_or(Language::Rust, |p| p.language);
     let pending = targets.clone();
     let started = start(state, Slot::Environment, "Verificando o ambiente", move |_, sender| {
-        let host = aylis_host();
-        let mut request = env::Request::new(language, &targets, host.as_deref());
+        let mut request = env::Request::new(&targets);
         request.force = force;
         let shared = std::sync::Mutex::new(sender.duplicate());
         env::check_with(&request, &|t, checks| {
@@ -946,22 +911,15 @@ pub fn check_environment(state: &Shared, targets: Vec<Target>, force: Vec<Target
     }
 }
 
-/// Quais linguagens já estão instaladas (para o assistente; rápido, numa thread).
-pub fn check_languages(state: &Shared) {
-    start(state, Slot::Environment, "Verificando as linguagens", move |_, sender| {
+/// Se o Rust e as plataformas estão prontos (para o assistente; rápido, numa thread).
+pub fn check_setup(state: &Shared) {
+    start(state, Slot::Environment, "Verificando o ambiente", move |_, sender| {
         aylis_tools::setup::refresh_path();
         // Primeiro o rápido (o compilador), para o assistente já mostrar; depois o que falta.
-        let ready: Vec<(Language, bool)> = Language::ALL.into_iter().map(|l| (l, aylis_tools::setup::language_ready(l))).collect();
-        sender.send(Msg::Languages(ready.iter().map(|&(l, r)| (l, r, Vec::new())).collect()));
-        let host = aylis_host();
-        let full = ready
-            .into_iter()
-            .map(|(l, r)| {
-                let missing = if r { aylis_tools::setup::missing(l, host.as_deref()) } else { Vec::new() };
-                (l, r, missing)
-            })
-            .collect();
-        sender.send(Msg::Languages(full));
+        let ready = aylis_tools::setup::rust_ready();
+        sender.send(Msg::Rust(ready, Vec::new()));
+        let missing = if ready { aylis_tools::setup::missing() } else { Vec::new() };
+        sender.send(Msg::Rust(ready, missing));
         // As plataformas de destino (o Android, o navegador): o que falta para publicar.
         let targets = aylis_tools::setup::TARGETS.iter().map(|(t, _, _)| (*t, aylis_tools::setup::target_missing(*t))).collect();
         sender.send(Msg::Targets(targets));
@@ -969,34 +927,33 @@ pub fn check_languages(state: &Shared) {
     });
 }
 
-/// Instala e configura o que foi marcado no assistente: o compilador, o depurador e o
-/// servidor de linguagem de cada linguagem, e o que cada plataforma de destino pede, sem
-/// perguntas (`aylis_tools::setup`).
-pub fn setup_languages(state: &Shared, languages: Vec<Language>, targets: Vec<Target>) {
+/// Instala e configura o que foi marcado no assistente: o Rust com o depurador e o servidor
+/// de linguagem, e o que cada plataforma de destino pede, sem perguntas (`aylis_tools::setup`).
+pub fn run_setup(state: &Shared, rust: bool, targets: Vec<Target>) {
     let target_name = |t: Target| aylis_tools::setup::TARGETS.iter().find(|(x, _, _)| *x == t).map_or("?", |(_, n, _)| *n);
-    let names: Vec<&str> = languages.iter().map(|l| l.name()).chain(targets.iter().map(|t| target_name(*t))).collect();
+    let names: Vec<&str> = rust.then_some("Rust").into_iter().chain(targets.iter().map(|t| target_name(*t))).collect();
     let title = format!("Configurando {}", names.join(", "));
     start(state, Slot::Environment, title, move |control, sender| {
         let mut pending = Vec::new();
-        for language in languages {
-            sender.send(Msg::Event(Event::Step(format!("Configurando {}", language.name()))));
-            let checks = aylis_tools::setup::setup(language, aylis_host().as_deref(), control, &mut |e| sender.send(Msg::Event(e)));
+        if rust {
+            sender.send(Msg::Event(Event::Step("Configurando Rust".into())));
+            let checks = aylis_tools::setup::setup(control, &mut |e| sender.send(Msg::Event(e)));
             if control.is_cancelled() {
                 return Err(CANCELLED.into());
             }
             let missing: Vec<&str> = checks.iter().filter(|c| c.status == env::Status::Missing).map(|c| c.name.as_str()).collect();
-            let line = if missing.is_empty() && aylis_tools::setup::language_ready(language) {
-                format!("✔ {}: pronta", language.name())
+            let line = if missing.is_empty() && aylis_tools::setup::rust_ready() {
+                "✔ Rust: pronta".to_string()
             } else {
-                pending.push(language.name());
-                format!("✖ {}: ainda falta {}", language.name(), missing.join(", "))
+                pending.push("Rust");
+                format!("✖ Rust: ainda falta {}", missing.join(", "))
             };
             sender.send(Msg::Event(Event::Line(line, LineKind::Tool)));
         }
         for target in targets {
             let name = target_name(target);
             sender.send(Msg::Event(Event::Step(format!("Configurando {name}"))));
-            aylis_tools::setup::setup_targets(Language::Rust, &[target], aylis_host().as_deref(), control, &mut |e| sender.send(Msg::Event(e)));
+            aylis_tools::setup::setup_targets(&[target], control, &mut |e| sender.send(Msg::Event(e)));
             if control.is_cancelled() {
                 return Err(CANCELLED.into());
             }
@@ -1009,7 +966,7 @@ pub fn setup_languages(state: &Shared, languages: Vec<Language>, targets: Vec<Ta
             };
             sender.send(Msg::Event(Event::Line(line, LineKind::Tool)));
         }
-        if pending.is_empty() { Ok("Linguagens configuradas.".into()) } else { Err(format!("Não ficaram prontas: {}", pending.join(", "))) }
+        if pending.is_empty() { Ok("Ambiente configurado.".into()) } else { Err(format!("Não ficaram prontas: {}", pending.join(", "))) }
     });
 }
 
@@ -1017,7 +974,7 @@ pub fn setup_languages(state: &Shared, languages: Vec<Language>, targets: Vec<Ta
 /// plataformas que tinham o mesmo item (o Rust que falta aparece em todas), e pelas marcas
 /// nas outras do projeto.
 pub fn apply_fix(state: &Shared, fix: Fix) {
-    let (language, affected, targets) = {
+    let (affected, targets) = {
         let st = state.borrow();
         let affected: Vec<Target> = Target::ALL.into_iter().filter(|t| st.checks.iter().any(|c| c.target == *t && c.fix.as_ref() == Some(&fix))).collect();
         let mut targets = crate::tooldialogs::project_targets(&st);
@@ -1026,7 +983,7 @@ pub fn apply_fix(state: &Shared, fix: Fix) {
                 targets.push(*t);
             }
         }
-        (st.project.as_ref().map_or(Language::Rust, |p| p.language), affected, targets)
+        (affected, targets)
     };
     let pending = targets.clone();
     let started = start(state, Slot::Environment, format!("Corrigindo: {}", fix.description), move |control, sender| {
@@ -1041,8 +998,7 @@ pub fn apply_fix(state: &Shared, fix: Fix) {
             return Ok(String::new());
         }
         fix.run(control, &mut |e| sender.send(Msg::Event(e)))?;
-        let host = aylis_host();
-        let mut request = env::Request::new(language, &targets, host.as_deref());
+        let mut request = env::Request::new(&targets);
         request.force = affected;
         let shared = std::sync::Mutex::new(sender.duplicate());
         env::check_with(&request, &|t, checks| {
@@ -1096,7 +1052,7 @@ fn issue_line(project: &aylis_project::Project, issue: &aylis_project::check::Is
         Some(OutAction::Code(at))
     } else if let (Some(handler), false) = (handler, issue.form.is_empty()) {
         // O handler que falta: o arquivo do form, onde ele deveria estar.
-        aylis_project::sync::handler_location(project, project.language, &issue.form, &handler).map(|(file, line)| OutAction::Code(Location { file, line: line as u32, column: 1 }))
+        aylis_project::sync::handler_location(project, &issue.form, &handler).map(|(file, line)| OutAction::Code(Location { file, line: line as u32, column: 1 }))
     } else {
         project.form(&issue.form).map(|f| OutAction::Component(project.dir().join(&f.file), issue.component.clone()))
     };
@@ -1198,7 +1154,7 @@ pub fn tick(ui: &mut Ui, state: &Shared, ids: &Ids) {
             Some(job) => {
                 let elapsed = job.started.elapsed();
                 // O contador do cargo, se houver: a barra sobe com as unidades compiladas. Sem
-                // ele (as outras linguagens), o tempo da última vez.
+                // ele, o tempo da última vez.
                 let by_units = job.units.and_then(|u| u.fraction().map(|f| (u, f)));
                 let fraction = by_units.map(|(_, f)| f).or_else(|| job.expected.map(|e| (elapsed.as_secs_f64() / e.as_secs_f64().max(0.1)).min(0.99)));
                 let text = match (by_units, job.expected, fraction) {

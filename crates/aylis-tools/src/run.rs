@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use aylis_project::{Language, Project};
+use aylis_project::Project;
 use serde_json::Value;
 
 use crate::env;
@@ -15,19 +15,13 @@ use crate::{Target, serve};
 #[derive(Clone, Debug)]
 pub struct Options {
     pub target: Target,
-    /// O `aylis-host` (projetos Python).
-    pub aylis_host: Option<PathBuf>,
     /// Android: número de série do aparelho (vazio = o primeiro conectado).
     pub device: Option<String>,
     /// Roteiro de teste (desktop): os passos e onde gravar o estado. Vai na linha do stdin
-    /// do app (veja `aylis_remote::script`), nunca em variável de ambiente.
+    /// do app (veja `aylis_automation::script`), nunca em variável de ambiente.
     pub script: Option<(Value, PathBuf)>,
-    /// Python: espera o depurador do VS Code (`debugpy`) antes de começar.
-    pub debug: bool,
-    /// Depurar dentro da IDE (as linguagens do `aylis-host`, e o Rust no Windows): o app sobe
-    /// sem esperar, com o inspetor do Node ou o JDWP do Java abertos, e o `aylis-host` (ou o
-    /// app em Rust, que espera o depurador) informa o processo (`AYLIS_BACKEND_PID=`), onde o
-    /// depurador da linguagem se anexa.
+    /// Depurar dentro da IDE (o Windows): o app espera o depurador e informa o processo
+    /// (`AYLIS_BACKEND_PID=`), onde o CodeLLDB se anexa.
     pub ide_debug: bool,
     /// Desktop em Rust: compila otimizado (`cargo build --release`), ainda com o canal da IDE.
     pub release: bool,
@@ -38,14 +32,14 @@ pub struct Options {
     /// padrão estava ocupada): o app no desktop recebe pelo argumento `--aylis-dev-port`
     /// ([`DEV_PORT_ARG`]), o do Android pelo `adb reverse`.
     pub dev_port: Option<u16>,
-    /// Desktop: executa pela ferramenta de cobertura da linguagem e grava as linhas que rodaram
+    /// Desktop: executa pela ferramenta de cobertura e grava as linhas que rodaram
     /// (`crate::line_coverage`, o "Executar com cobertura").
     pub coverage: bool,
 }
 
 impl Options {
     pub fn new(target: Target) -> Self {
-        Self { target, aylis_host: None, device: None, script: None, debug: false, ide_debug: false, release: false, frame: None, dev_port: None, coverage: false }
+        Self { target, device: None, script: None, ide_debug: false, release: false, frame: None, dev_port: None, coverage: false }
     }
 }
 
@@ -54,8 +48,8 @@ fn has_dev(project: &Project) -> bool {
     std::fs::read_to_string(project.code_dir().join("Cargo.toml")).is_ok_and(|c| c.contains("\ndev ="))
 }
 
-/// A linha que vai no stdin do app de desenvolvimento: o alvo do canal (`dev`, só no
-/// aylis-host; o app em Rust já leva o dele embutido) e o roteiro de teste, se houver.
+/// A linha que vai no stdin do app de desenvolvimento: o roteiro de teste, se houver (o alvo do
+/// canal o app já leva embutido).
 /// O argumento com a porta do canal da IDE (o app só lê com a feature `dev`; nunca por variável
 /// de ambiente, decidido pelo autor em 14/11).
 pub const DEV_PORT_ARG: &str = "--aylis-dev-port";
@@ -77,18 +71,6 @@ pub(crate) fn start_line(dev: Option<Value>, options: &Options) -> Option<String
     (!line.is_empty()).then(|| Value::Object(line).to_string())
 }
 
-/// O canal de desenvolvimento no aylis-host (as outras linguagens): o alvo vai pelo stdin
-/// (`--dev`), nunca num arquivo ou variável de ambiente.
-pub(crate) fn dev_target(project: &Project, sink: Sink) -> Option<Value> {
-    match crate::devkeys::target(project) {
-        Ok(target) => Some(target.to_json()),
-        Err(e) => {
-            sink(Event::Line(format!("canal de desenvolvimento desligado: {e}"), LineKind::Tool));
-            None
-        }
-    }
-}
-
 /// Liga o canal de desenvolvimento no app que vai ser compilado: grava o alvo (o endereço da
 /// IDE, a chave pública e o segredo do projeto) onde o `build.rs` lê. Devolve se o projeto
 /// tem a feature `dev`.
@@ -105,9 +87,7 @@ pub(crate) fn prepare_dev(project: &Project, sink: Sink) -> bool {
 
 /// Compila e executa. Devolve a mensagem final ("Programa terminou.").
 pub fn run(project: &Project, options: &Options, control: &Control, sink: Sink) -> Result<String, String> {
-    if project.language != Language::Python {
-        aylis_project::codegen::generate(project)?;
-    }
+    aylis_project::codegen::generate(project)?;
     // O ícone do projeto em dia para o `build.rs` (o `.ico` e o PNG de um SVG); sem nada novo,
     // só confere as datas.
     if let Err(e) = crate::icons::project_icons(project) {
@@ -120,16 +100,13 @@ pub fn run(project: &Project, options: &Options, control: &Control, sink: Sink) 
     if project.kind != aylis_project::ProjectKind::App && !matches!(options.target, Target::Desktop | Target::Linux | Target::WindowsArm64) {
         return Err(format!("um projeto de {} só roda no desktop (Windows, Linux, macOS)", project.kind.title().to_lowercase()));
     }
-    match (options.target, project.language) {
-        (Target::Desktop, Language::Rust) => desktop_rust(project, options, control, sink),
-        (Target::Desktop, Language::Python) => desktop_python(project, options, control, sink),
-        (Target::Desktop, _) => desktop_host(project, options, control, sink),
-        (Target::Linux, _) => linux_wsl(project, options, control, sink),
-        (_, l) if l.uses_host() => Err(format!("projetos em {} só rodam no desktop (para {}, troque a linguagem para Rust)", l.name(), options.target.name())),
-        (Target::Android, _) => android(project, options, control, sink),
-        (Target::Web, _) => web(project, options, control, sink),
-        (Target::Ios, _) => ios(project, options, control, sink),
-        (Target::WindowsArm64, _) => windows_arm64(project, options, control, sink),
+    match options.target {
+        Target::Desktop => desktop_rust(project, options, control, sink),
+        Target::Linux => linux_wsl(project, options, control, sink),
+        Target::Android => android(project, options, control, sink),
+        Target::Web => web(project, options, control, sink),
+        Target::Ios => ios(project, options, control, sink),
+        Target::WindowsArm64 => windows_arm64(project, options, control, sink),
     }
 }
 
@@ -157,9 +134,8 @@ fn windows_arm64(project: &Project, options: &Options, control: &Control, sink: 
 /// Linux pelo WSL: compila dentro da distribuição e abre a janela pelo WSLg.
 fn linux_wsl(project: &Project, _options: &Options, control: &Control, sink: Sink) -> Result<String, String> {
     let distro = crate::wsl::distro().ok_or("nenhuma distribuição Linux no WSL (Ferramentas → Verificar ambiente instala o Ubuntu)")?;
-    // O Rust compila na pasta-espelho; as outras linguagens, pelo Executar do Linux (o
-    // `aylis-tool` de Linux no WSL), como o publicar já fazia (21/11).
-    let script = if project.language == Language::Rust { crate::wsl::run_script(project) } else { crate::wsl::run_with_tool_script(project) };
+    // Compila na pasta-espelho.
+    let script = crate::wsl::run_script(project);
     match crate::wsl::run(&distro, &script, control, sink, true)? {
         Some(0) | None => Ok("Programa terminou.".into()),
         Some(3) => Err("o Rust não está instalado no Linux do WSL (Ferramentas → Verificar ambiente instala)".into()),
@@ -172,7 +148,7 @@ fn watch(command: &mut Command, control: &Control, sink: Sink) -> Result<String,
     watch_with(command, None, control, sink)
 }
 
-/// Como [`watch`], escrevendo `input` no stdin do programa (o alvo do canal para o aylis-host).
+/// Como [`watch`], escrevendo `input` no stdin do programa (a linha do roteiro de teste).
 pub(crate) fn watch_with(command: &mut Command, input: Option<&str>, control: &Control, sink: Sink) -> Result<String, String> {
     let code = crate::process::run_lines_with_input(command, control, input, |line, is_err| {
         sink(Event::Line(line, if is_err { LineKind::ProgramError } else { LineKind::Program }))
@@ -187,9 +163,7 @@ pub(crate) fn watch_with(command: &mut Command, input: Option<&str>, control: &C
 /// se o projeto tiver) e, com `release`, otimizado. Usado pelo Executar, pelo Compilar e pela
 /// depuração na IDE; a publicação compila sem `dev`.
 pub fn build_desktop(project: &Project, release: bool, control: &Control, sink: Sink) -> Result<PathBuf, String> {
-    if project.language == Language::Rust {
-        aylis_project::codegen::generate(project)?;
-    }
+    aylis_project::codegen::generate(project)?;
     compile_desktop(project, release, control, sink)
 }
 
@@ -442,8 +416,8 @@ fn run_desktop_exe(project: &Project, exe: PathBuf, options: &Options, control: 
         sink(Event::Step(format!("Executando {}…", project.name)));
         return watch_with(&mut command, input.as_deref(), control, sink);
     }
-    // Depurar na IDE (o Windows): o processo é avisado assim que sobe (`AYLIS_BACKEND_PID=`,
-    // como o aylis-host faz), e o CodeLLDB se anexa a ele. O app com o `aylis` novo espera o
+    // Depurar na IDE (o Windows): o processo é avisado assim que sobe (`AYLIS_BACKEND_PID=`),
+    // e o CodeLLDB se anexa a ele. O app com o `aylis` novo espera o
     // depurador no começo (`aylis_platform_winit::wait_for_debugger`); o de antes segue sem
     // esperar, e os pontos de parada valem a partir da anexação.
     sink(Event::Step(format!("Executando {} para depurar na IDE…", project.name)));
@@ -460,83 +434,6 @@ fn run_desktop_exe(project: &Project, exe: PathBuf, options: &Options, control: 
         Some(0) | None => "Programa terminou.".to_string(),
         Some(c) => format!("Programa terminou com código {c}."),
     })
-}
-
-fn desktop_python(project: &Project, options: &Options, control: &Control, sink: Sink) -> Result<String, String> {
-    let host = options.aylis_host.clone().filter(|h| h.is_file()).ok_or("aylis-host não encontrado ao lado da IDE (cargo build -p aylis-host)")?;
-    let (python, _) = env::python().ok_or("Python não encontrado (Ferramentas → Verificar ambiente)")?;
-    let mut args = vec!["--".to_string(), python, "-u".to_string()];
-    if options.debug {
-        let port = crate::debug::DEBUGPY_PORT.to_string();
-        // Sem os módulos congelados do Python 3.11+, o depurador não perde pontos de parada.
-        args.extend(["-Xfrozen_modules=off", "-m", "debugpy", "--listen", port.as_str(), "--wait-for-client"].map(str::to_string));
-        sink(Event::Step(format!("Esperando o depurador do VS Code (debugpy na porta {port}): F5 em \"aylis: anexar (Python)\"")));
-    } else {
-        sink(Event::Step(format!("Executando {} (Python)…", project.name)));
-    }
-    args.push("src/main.py".into());
-    let mut command = Command::new(host);
-    let line = start_line(dev_target(project, sink), options);
-    if line.is_some() {
-        command.arg("--dev");
-    }
-    command.args(dev_port_args(options)).arg("--project").arg(&project.path).args(&args).current_dir(project.code_dir());
-    frame_env(&mut command, options);
-    watch_with(&mut command, line.as_deref(), control, sink)
-}
-
-/// A pasta do backend compilado dentro de `.aylis`: `build`, ou `build-wsl` no Linux do WSL. O
-/// Executar para Linux pelo WSL compila o mesmo projeto (em `/mnt/c/...`) com as ferramentas do
-/// Linux, e os intermediários de um sistema (as units do Free Pascal, os `.obj`) não podem
-/// sobrescrever os do outro.
-pub fn backend_build_dir() -> &'static str {
-    if cfg!(target_os = "linux") && std::env::var_os("WSL_DISTRO_NAME").is_some() { "build-wsl" } else { "build" }
-}
-
-/// TypeScript, C#, Java, Go, C++ e Free Pascal: compila o backend em `.aylis/build` e
-/// executa pelo aylis-host com o projeto.
-fn desktop_host(project: &Project, options: &Options, control: &Control, sink: Sink) -> Result<String, String> {
-    let host = options.aylis_host.clone().filter(|h| h.is_file()).ok_or("aylis-host não encontrado ao lado da IDE (cargo build -p aylis-host)")?;
-    let tc = crate::hostlang::find(project.language)?;
-    let out = project.dir().join(".aylis").join(backend_build_dir()).join(project.language.folder());
-    let mut backend = crate::hostlang::build(project, &tc, &out, false, control, sink)?;
-    if (options.ide_debug || options.debug) && project.language == Language::TypeScript && !backend.iter().any(|a| a == "--experimental-strip-types") {
-        // O inspetor do Bun não é o do Node: para depurar, o TypeScript roda no Node.
-        let (node, _) = crate::hostlang::node()?;
-        backend.splice(0..1, [node.display().to_string(), "--experimental-strip-types".into(), "--no-warnings".into()]);
-    }
-    if options.ide_debug {
-        // Depurar na IDE: o depurador se anexa ao processo que já roda.
-        match project.language {
-            Language::TypeScript => backend.insert(1, format!("--inspect=127.0.0.1:{}", crate::debug::NODE_PORT)),
-            Language::Java => backend.insert(1, format!("-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=127.0.0.1:{}", crate::debug::JDWP_PORT)),
-            _ => {}
-        }
-        sink(Event::Step(format!("Executando {} ({}) para depurar na IDE…", project.name, project.language.name())));
-    } else if options.debug {
-        // Depurar: o processo espera o depurador do VS Code anexar (onde a linguagem deixa).
-        match project.language {
-            Language::TypeScript => backend.insert(1, "--inspect-brk=9229".into()),
-            Language::Java => backend.insert(1, "-agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=5005".into()),
-            _ => {}
-        }
-        sink(Event::Step(format!("Depurar {}: no VS Code, F5 em \"aylis: anexar ({})\"", project.name, project.language.name())));
-    } else {
-        sink(Event::Step(format!("Executando {} ({})…", project.name, project.language.name())));
-    }
-    let mut command = Command::new(host);
-    let line = start_line(dev_target(project, sink), options);
-    if line.is_some() {
-        command.arg("--dev");
-    }
-    command.args(dev_port_args(options)).arg("--project").arg(&project.path).arg("--").args(&backend).current_dir(project.code_dir());
-    if options.ide_debug {
-        // O processo que vai depurar (este: a IDE; o depurador é filho dele). No Linux, o
-        // backend autoriza esse processo a se anexar (veja o `aylis-host`).
-        command.env("AYLIS_DEBUG_PID", std::process::id().to_string());
-    }
-    frame_env(&mut command, options);
-    watch_with(&mut command, line.as_deref(), control, sink)
 }
 
 /// O aparelho do designer: a janela abre do tamanho dele (`AYLIS_DEVICE`, lido só em debug, pelo
@@ -658,19 +555,16 @@ fn run_dir(project: &Project, target: &str) -> PathBuf {
     crate::shared_target_dir().join("aylis-run").join(project.package_name()).join(target)
 }
 
-/// Toca um roteiro de teste no app, sem janela (`aylis_remote::script`), em qualquer
-/// linguagem, e devolve o estado final (o JSON gravado em `output`; a tela vai num PNG com o
-/// mesmo nome, nas linguagens do aylis-host). O mesmo roteiro tem de dar o mesmo estado em
-/// todas as linguagens.
-pub fn script(project: &Project, script: &Path, output: &Path, aylis_host: Option<PathBuf>, control: &Control, sink: Sink) -> Result<String, String> {
-    script_with(project, script, output, aylis_host, false, control, sink)
+/// Toca um roteiro de teste no app, sem janela (`aylis_automation::script`), e devolve o estado
+/// final (o JSON gravado em `output`).
+pub fn script(project: &Project, script: &Path, output: &Path, control: &Control, sink: Sink) -> Result<String, String> {
+    script_with(project, script, output, false, control, sink)
 }
 
 /// O [`script`] com cobertura por linha (`coverage`; veja `crate::line_coverage`): as linhas
 /// que o roteiro tocou ficam em `.aylis/line-coverage.json`.
-pub fn script_with(project: &Project, script: &Path, output: &Path, aylis_host: Option<PathBuf>, coverage: bool, control: &Control, sink: Sink) -> Result<String, String> {
+pub fn script_with(project: &Project, script: &Path, output: &Path, coverage: bool, control: &Control, sink: Sink) -> Result<String, String> {
     let mut options = Options::new(Target::Desktop);
-    options.aylis_host = aylis_host;
     options.coverage = coverage;
     let text = std::fs::read_to_string(script).map_err(|e| format!("{}: {e}", script.display()))?;
     let steps: Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", script.display()))?;

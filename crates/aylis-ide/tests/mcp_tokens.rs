@@ -20,7 +20,7 @@ fn temp(name: &str) -> PathBuf {
 #[test]
 fn the_component_tree_is_one_indented_line_per_component() {
     let base = temp("tree");
-    let project = aylis_project::create(&base, "Arvore", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Arvore").unwrap();
     let state = shared(Document::new());
     let mut ide = app::build(state.clone());
     ide.ui.show(ide.form).unwrap();

@@ -10,8 +10,7 @@
 //!
 //! Um evento do mesmo form disparado dentro de um handler dele (um `next` no dataset dispara
 //! o `after_scroll` na hora) fica para quando o handler terminar: a instância está emprestada
-//! ao handler que roda. É o que as outras linguagens já fazem (o cliente guarda numa fila os
-//! eventos que chegam enquanto espera uma resposta).
+//! ao handler que roda.
 
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
@@ -49,7 +48,7 @@ pub(crate) struct Instances {
     /// A cópia dos componentes de cada form (sem o estado), que vale também enquanto a
     /// instância está com um handler.
     components: HashMap<ComponentId, Box<dyn Any>>,
-    /// O nome de origem das segundas janelas sem instância (o backend em outra linguagem):
+    /// O nome de origem das segundas janelas sem instância (a classe do form sem registro):
     /// `frmPrincipal2` continua com os handlers do `frmPrincipal`.
     renamed: HashMap<ComponentId, String>,
 }

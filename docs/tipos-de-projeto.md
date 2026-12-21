@@ -1,8 +1,6 @@
 # Tipos de projeto: app, console, serviço e biblioteca
 
-Todo projeto do Aylis tem um tipo, o `kind` do `.aylisproj`, escolhido no **Novo projeto** junto
-com a linguagem. Console e serviço existem nas 8 linguagens; a biblioteca, só em Rust (veja
-[Nas outras linguagens](#nas-outras-linguagens)).
+Todo projeto do Aylis tem um tipo, o `kind` do `.aylisproj`, escolhido no **Novo projeto**.
 
 | Tipo | `kind` | O que é |
 |---|---|---|
@@ -14,8 +12,8 @@ com a linguagem. Console e serviço existem nas 8 linguagens; a biblioteca, só 
 Pela linha de comando:
 
 ```text
-aylis-tool new <pasta> <nome> [linguagem] --kind console
-aylis-tool new <pasta> <nome> [linguagem] --kind service
+aylis-tool new <pasta> <nome> --kind console
+aylis-tool new <pasta> <nome> --kind service
 aylis-tool new <pasta> <nome> --kind library
 ```
 
@@ -137,8 +135,8 @@ pub extern "C" fn last_error() -> *const std::ffi::c_char {
 }
 ```
 
-As outras funções exportadas são suas. O `aylis::library::call` segue as regras da API C do
-Aylis: devolve 0 (certo) ou 1 (erro), e nem o erro nem um pânico atravessam a fronteira (um
+As outras funções exportadas são suas. O `aylis::library::call` segue as regras de uma função
+`extern "C"`: devolve 0 (certo) ou 1 (erro), e nem o erro nem um pânico atravessam a fronteira (um
 pânico que chega ao C é comportamento indefinido). A mensagem do erro fica no `last_error`.
 
 O **Executar** compila a biblioteca e:
@@ -159,33 +157,6 @@ Linux, a `.so` compilada no WSL, com a glibc mínima conferida).
 processo. O hospedeiro chama a função que mostra um form da thread principal, uma vez por
 execução. As funções sem janela valem quantas vezes quiser.
 
-## Nas outras linguagens
-
-**Console e serviço** funcionam em Python, Free Pascal, C++, Go, C#, TypeScript e Java como em
-Rust: o código dos handlers fica na linguagem, e a tela sem janela (os DataModules, os timers,
-o `ServiceEvents`) é do Aylis, no `aylis-host` do Executar ou na casca publicada (o executável
-com o projeto embutido, que inicia o backend ao lado). O handler escreve no stdout com o
-`print` de sempre (`print`, `console.log`, `Console.WriteLine`, `System.out.println`,
-`fmt.Println`, `std::cout`, `WriteLn`): o que não é mensagem do protocolo sai como a saída do
-programa.
-
-- **O fim do console:** além do que vale em Rust, o backend também precisa estar parado. A tela
-  pergunta com um `ping`, e o backend responde `pong` depois de tratar tudo o que veio antes; o
-  programa termina quando a resposta chega sem nenhum evento novo no meio. O `close` do backend
-  (`aylis.send("close")`) termina na hora.
-- **O serviço:** os eventos do `ServiceEvents` vão ao backend como os outros. O `close` do backend
-  também para o serviço, com o `on_stop`. O `--install` e o `--uninstall` da casca publicada só
-  leem o projeto, sem iniciar o backend.
-- **O que não tem:** ler o teclado do terminal (o stdin do backend é o canal do protocolo).
-
-**A biblioteca é só em Rust**, e o Novo projeto recusa as outras linguagens com o motivo:
-
-- Python, TypeScript, Java e C# rodam num runtime (o interpretador, a JVM, o .NET) e não geram uma
-  DLL nativa que outro programa carregue do jeito do `cdylib`;
-- C++, Go e Free Pascal geram, mas os forms do Aylis dentro da DLL pedem o cliente pela API C do
-  Aylis (no mesmo processo), e os clientes dessas linguagens falam o protocolo com outro
-  processo. Fica para quando houver esse cliente.
-
 ## Onde fica cada coisa
 
 | O quê | Onde |
@@ -193,9 +164,7 @@ programa.
 | O tipo e o serviço no projeto | `aylis_project::ProjectKind`, `ServiceSettings` |
 | Criar | `aylis_project::create_kind`, `new_project::create_with` (`NewProjectOptions::kind`) |
 | O laço sem janela | `aylis::console` (`Application::run_console`, `run_ui`), `Ui::is_idle` |
-| O fim com o backend em outro processo | `aylis_remote::remote_idle` (o `ping`/`pong`), `aylis::attach_backend` |
-| O ciclo do serviço | `aylis::service` (`run_remote` e `foreground_ui` nas outras linguagens), o componente `ServiceEvents`, `aylis_platform_winit::service` |
-| Os tipos que cada linguagem aceita | `ProjectKind::refused_in` |
+| O ciclo do serviço | `aylis::service`, o componente `ServiceEvents`, `aylis_platform_winit::service` |
 | Os instaladores do serviço | `aylis_tools::publish` (MSI), `aylis_tools::win_installer` (NSIS, Inno) |
 | As funções exportadas | `aylis::library` |
 | Compilar, executar, publicar | `aylis_tools::run`, `aylis_tools::library`, `aylis_tools::publish` |

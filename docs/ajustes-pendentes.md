@@ -74,7 +74,7 @@ detalhe de cada correção, está no git (`git show d033a451:docs/ajustes-penden
   `ttl` e o `max_visible` do `ToastStack` (B8); o `text` do `OtpInput` maior que `length`
   (B14); datas inválidas nas listas (B31); o arredondamento pelo `step` (B11, B23); as casas do
   `Gauge` (B19). Também a decidir: levar as faixas para o catálogo (`components.json`; hoje o
-  `set_prop` já as aplica, e o tipo em texto é lido pelo gerador e pelos 7 clientes) e o
+  `set_prop` já as aplica, e o tipo em texto é lido pelo gerador) e o
   Inspetor da IDE usar `PropInfo::limits` no editor de número.
 
 - **O `WmiQuery.on_event` ainda chega como texto** (18/11): fica assim até haver jeito de tipar as
@@ -112,18 +112,11 @@ O desenho aprovado está na seção 45 do histórico. O que falta:
   da versão (`.aylis/sdk-<versão>`), ou anotar o alvo da junção e limpar os crates do Aylis quando
   ele muda.
 
-- **A biblioteca (DLL) em C++, Go e Free Pascal** (11/12): as três geram DLL nativa, mas os
-  forms do Aylis dentro dela pedem um cliente pela API C (`aylis-capi`, no mesmo processo), e os
-  clientes dessas linguagens só falam o protocolo com outro processo. Hoje o Novo projeto recusa
-  com o motivo (`ProjectKind::refused_in`); Python, TypeScript, Java e C# ficam recusados de vez
-  (runtime, sem DLL nativa).
-
 - **O Inno com o `/RELAUNCH` de ponta a ponta** (07/12): o script gerado já compila no ISCC
   (`win_installer::tests::the_inno_script_compiles_with_iscc`); falta rodar a atualização pelo
   `Updater` com o instalador e o UAC de verdade, que pede alguém para aprovar o UAC.
-- **Windows ARM64 nas outras 7 linguagens** (07/12): o alvo `windows-arm64` do `aylis-tool`
-  (publicar, executar, verificar ambiente, instaladores) é só dos projetos em Rust; e o Skia em
-  `aarch64-pc-windows-msvc` depende de o rust-skia ter o binário (o padrão é o Direct2D).
+- **O Skia no Windows ARM64** (07/12): o Skia em `aarch64-pc-windows-msvc` depende de o
+  rust-skia ter o binário (o padrão é o Direct2D).
 - **O Skia com `publish.windows.static_crt`** (24/11): o rust-skia não publica binário estático
   para Windows; montar um pacote do Skia estático pelo Aylis (como o `skia-android-armv7`).
 - **Publicar no Linux numa distribuição mais nova** sai preso à glibc dela (22/11): hoje só avisa
@@ -135,13 +128,9 @@ O desenho aprovado está na seção 45 do histórico. O que falta:
 - **Publicar para a App Store** (18/11): o perfil de distribuição e o envio pelo Transporter
   (`aylis_tools::ios_device`); hoje só o `.ipa` de desenvolvimento e o sem assinatura. Conferir
   pede um Mac.
-- **Repetir na VM Windows 11 limpa, com o `aylis` do crates.io** o que foi conferido com
-  `[patch.crates-io]` (20 e 22/11): o app publicado em TypeScript/C#/Java/Python sem o runtime
-  mostra o `MessageDialog` dizendo o que instalar (`spawn_backend`).
 - **As bases do estudo de CI** (item 38, `docs/proposta-llm-ci.md`, 07/11): gravar
-  `medicoes/cobertura.json` e `medicoes/handler_times.json` (hoje vazias) na primeira CI. O
-  "Executar com cobertura" ainda não tem ferramenta para Java (o JaCoCo não vem no JDK) nem para
-  Free Pascal, e a cobertura só é gravada quando o app fecha pela janela.
+  `medicoes/cobertura.json` e `medicoes/handler_times.json` (hoje vazias) na primeira CI. No
+  "Executar com cobertura", a cobertura só é gravada quando o app fecha pela janela.
 - **As exceções do `deny.toml`**: tirar a RUSTSEC-2026-0543 (`chrono` via `trash`) e a
   RUSTSEC-2026-0594 (`cookie` via `wry`) quando o `trash` e o `wry` trocarem de dependência
   (23/11).
@@ -152,7 +141,7 @@ O desenho aprovado está na seção 45 do histórico. O que falta:
   extensão) e `overwrite_prompt` (confirmar antes de sobrescrever); o `multiple` não serve ao
   salvar.
 - **sistema F2, MessageDialog e OpenDialog:** o `execute` pelo `invoke` (hoje só o comando
-  especial do protocolo), para valer no JSON, na API C e nos 7 clientes.
+  `message_dlg` do `aylis-automation`), para valer no JSON, no MCP e nos roteiros.
 - **sistema F4, WebSocketClient:** guardar o `send` feito enquanto conecta
   (`queue_while_connecting`), em vez de recusar.
 - **sistema O3, Notification:** apagar no Windows as chaves do `HKCU` (`AppUserModelId` e o
@@ -246,7 +235,7 @@ O desenho aprovado está na seção 45 do histórico. O que falta:
 - **listas-datas F6, WheelPicker:** Home/End e PageUp/PageDown (hoje só ↑/↓).
 - **listas-datas F7, ListView:** a imagem do item só entra pela API Rust (`ListItem::image`):
   um campo `image` no registro do `items` (o caminho do recurso ou o nome do ícone), para valer
-  no JSON, no protocolo e nos clientes.
+  no JSON, no MCP e nos roteiros.
 - **listas-datas F8, DateTimeEdit:** a hora no calendário suspenso (hoje o popup troca só o dia).
 - **listas-datas F9, ListHeader:** o foco e o teclado (←/→ entre as colunas, Enter ordena).
 - **listas-datas O1, textos de exemplo:** os itens padrão da WheelPicker (os meses) e da
@@ -355,7 +344,7 @@ O desenho aprovado está na seção 45 do histórico. O que falta:
   joysticks de um jogo); hoje o núcleo captura um ponteiro por vez e o segundo dedo vira gesto
   (o primeiro recebe o `pointer_cancel`). Precisa de captura por ponteiro; conferir num celular.
 - **visuais D6, Joystick:** o `on_change` com o valor (`x`, `y`); precisa de um tipo de argumento
-  de evento com dois números nos 7 clientes. Hoje o app lê `x` e `y`.
+  de evento com dois números. Hoje o app lê `x` e `y`.
 - **visuais O3, gerador da documentação:** o "Em código" escolhe a primeira propriedade e sai sem
   sentido (`Joystick.dead_zone + 10`, com a zona de 0 a 1; o `DirectionPad` trocando as
   diagonais a cada aperto).

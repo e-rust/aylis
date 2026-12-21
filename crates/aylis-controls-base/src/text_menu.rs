@@ -145,7 +145,7 @@ pub(crate) fn clipboard_kind(ui: &mut Ui) -> Option<&'static str> {
 
 /// Antes de colar pelo teclado ou pelo menu: o `on_paste` do campo pergunta, com o tipo do que
 /// há na área de transferência. `true`: cola agora. Recusado, o app trata ele mesmo (a imagem,
-/// os arquivos). Com a resposta adiada (o backend em outra linguagem), cola quando ela chegar
+/// os arquivos). Com a resposta adiada (`Ui::defer_question`), cola quando ela chegar
 /// aceitando (pelo método `paste`).
 pub(crate) fn may_paste(ctx: &mut EventCtx<'_>) -> bool {
     if !ctx.ui.listens(ctx.id, "on_paste") {

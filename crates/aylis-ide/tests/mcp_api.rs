@@ -12,10 +12,16 @@ use aylis_ide::document::Document;
 use aylis_ide::state::shared;
 use aylis_ide::{actions, app, mcp};
 use aylis_project::new_project::{API_TEMPLATE, NewProjectOptions, create_with};
-use aylis_project::{Language, ProjectKind};
+use aylis_project::ProjectKind;
 use serde_json::{Value, json};
 
 const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+thread_local! {
+    /// A IDE do teste: enquanto espera a resposta, as mensagens dos trabalhos (compilar,
+    /// executar) andam como no laço da IDE.
+    static IDE: std::cell::RefCell<Option<(aylis_ide::state::Shared, app::Ids)>> = const { std::cell::RefCell::new(None) };
+}
 
 fn post(ui: &mut aylis_core::Ui, port: u16, body: Value) -> Value {
     let client = std::thread::spawn(move || {
@@ -28,6 +34,9 @@ fn post(ui: &mut aylis_core::Ui, port: u16, body: Value) -> Value {
     });
     while !client.is_finished() {
         ui.process_posted();
+        if let Some((state, ids)) = IDE.with(|i| i.borrow().clone()) {
+            aylis_ide::jobs::drain(ui, &state, &ids);
+        }
         std::thread::yield_now();
     }
     let raw = client.join().unwrap();
@@ -57,10 +66,13 @@ fn an_invalid_route_parameter_is_refused_and_reported_by_generate_code() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let options = NewProjectOptions { kind: ProjectKind::Console, template: API_TEMPLATE.into(), ..Default::default() };
-    let project = create_with(&dir, "Loja", Language::Rust, &options).unwrap();
+    let project = create_with(&dir, "Loja", &options).unwrap();
+    // Confiável, como o criado pela IDE: o Executar (abaixo) não roda no modo restrito.
+    aylis_tools::trust::trust(&project.dir()).unwrap();
     let state = shared(Document::new());
     let mut ide = app::build(state.clone());
     actions::open_project(&mut ide.ui, &state, &ide.ids, &project.path);
+    IDE.with(|i| *i.borrow_mut() = Some((state.clone(), *ide.ids)));
     let server = mcp::start(ide.ui.poster(), 0, TOKEN.into()).unwrap();
     let port = server.port();
     let ui = &mut ide.ui;
@@ -103,5 +115,15 @@ fn an_invalid_route_parameter_is_refused_and_reported_by_generate_code() {
     assert!(report["errors"].as_u64().unwrap() >= 1, "{report}");
     assert!(report["issues"].as_array().unwrap().iter().any(|i| i["level"] == "error" && i["message"].as_str().unwrap().contains("nome inválido")), "{report}");
     assert!(report["files"].is_array(), "{report}");
+
+    // Com o erro, o Executar não compila nem abre o executável da compilação anterior: para na
+    // conferência e diz o porquê.
+    let (mut err, mut out) = call(ui, port, "run_without_debug", json!({}));
+    while out.contains("ainda compilando") {
+        (err, out) = call(ui, port, "build_wait", json!({}));
+    }
+    assert!(err && out.contains("erro(s) no projeto"), "{out}");
+    assert!(state.borrow().job.is_none(), "nada rodando");
+    aylis_tools::trust::forget_dir(&project.dir());
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -1025,7 +1025,7 @@ pub fn makensis() -> Option<PathBuf> {
         .chain(home)
         .chain(installed)
         .find(|p| p.is_file())
-        .or_else(|| crate::hostlang::which("makensis"))
+        .or_else(|| crate::which("makensis"))
 }
 
 /// O `ISCC` do Inno Setup: o das ferramentas da IDE, o instalado ou o do PATH.
@@ -1034,7 +1034,7 @@ pub fn iscc() -> Option<PathBuf> {
         let d = PathBuf::from(d);
         [d.join("Inno Setup 6").join("ISCC.exe"), d.join("Programs").join("Inno Setup 6").join("ISCC.exe")]
     });
-    crate::settings::tool("iscc").into_iter().chain(installed).find(|p| p.is_file()).or_else(|| crate::hostlang::which("iscc"))
+    crate::settings::tool("iscc").into_iter().chain(installed).find(|p| p.is_file()).or_else(|| crate::which("iscc"))
 }
 
 #[cfg(test)]
@@ -1066,7 +1066,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!("aylis_autostart_case_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        let mut project = aylis_project::create(&base, "Loja", aylis_project::Language::Rust).unwrap();
+        let mut project = aylis_project::create(&base, "Loja").unwrap();
         project.publish.windows.autostart = "on".into();
         let p = Plan::new(&project, Path::new("C:/build/loja.exe"), &[]);
         assert!(p.run_name.eq_ignore_ascii_case(&p.app), "{} × {}", p.run_name, p.app);
@@ -1092,7 +1092,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!("aylis_url_schemes_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        let project = aylis_project::create(&base, "Loja", aylis_project::Language::Rust).unwrap();
+        let project = aylis_project::create(&base, "Loja").unwrap();
         std::fs::write(
             project.dir().join("forms").join("links.json"),
             r#"{ "root": { "class": "Form", "children": [
@@ -1123,7 +1123,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!("aylis_windows_options_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        let mut project = aylis_project::create(&base, "Loja", aylis_project::Language::Rust).unwrap();
+        let mut project = aylis_project::create(&base, "Loja").unwrap();
         let w = &mut project.publish.windows;
         w.app_user_model_id = "Empresa.Loja".into();
         w.url_schemes = vec!["loja".into()];
@@ -1178,7 +1178,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("aylis-activator-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let mut project = aylis_project::create(&dir, "Loja", aylis_project::Language::Rust).unwrap();
+        let mut project = aylis_project::create(&dir, "Loja").unwrap();
         project.publish.windows.app_user_model_id = "Empresa.Loja".into();
         let exe = dir.join("Loja.exe");
         let plan = Plan::new(&project, &exe, &[]);
@@ -1202,7 +1202,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!("aylis_notification_ids_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        let project = aylis_project::create(&base, "Loja", aylis_project::Language::Rust).unwrap();
+        let project = aylis_project::create(&base, "Loja").unwrap();
         let main = project.read_form(&project.main_form).unwrap();
         let mut main: serde_json::Value = serde_json::from_str(&main).unwrap();
         main["root"]["caption"] = "Minha Loja!".into();
@@ -1237,7 +1237,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!("aylis_run_as_admin_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        let mut project = aylis_project::create(&base, "Loja", aylis_project::Language::Rust).unwrap();
+        let mut project = aylis_project::create(&base, "Loja").unwrap();
         project.publish.windows.close_running = true;
 
         let p = Plan::new(&project, Path::new("C:/build/loja.exe"), &[]);
@@ -1266,7 +1266,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
-    /// O projeto em outra linguagem: a pasta do app inteira (a tela, o `backend/` com as
+    /// A pasta do app inteira (o executável, uma pasta `dados/` com as
     /// subpastas e o WebView2 de versão fixa) vai nos três instaladores, e o WebView2 ganha a
     /// leitura das contas de contêiner de app (o Windows 10 com o runtime 120+).
     #[test]
@@ -1274,33 +1274,33 @@ mod tests {
         let base = std::env::temp_dir().join(format!("aylis_installer_folders_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        let project = aylis_project::create(&base, "Loja", aylis_project::Language::Go).unwrap();
+        let project = aylis_project::create(&base, "Loja").unwrap();
         let app = base.join("saida").join("Loja");
-        std::fs::create_dir_all(app.join("backend").join("dados")).unwrap();
+        std::fs::create_dir_all(app.join("dados").join("sons")).unwrap();
         std::fs::create_dir_all(app.join(aylis_project::WEBVIEW2_FIXED_DIR)).unwrap();
         std::fs::write(app.join("Loja.exe"), b"MZ").unwrap();
-        std::fs::write(app.join("backend").join("app.exe"), b"MZ").unwrap();
-        std::fs::write(app.join("backend").join("dados").join("a.txt"), b"a").unwrap();
+        std::fs::write(app.join("dados").join("ajuda.exe"), b"MZ").unwrap();
+        std::fs::write(app.join("dados").join("sons").join("a.txt"), b"a").unwrap();
         std::fs::write(app.join("vcruntime140.dll"), b"MZ").unwrap();
         let exe = app.join("Loja.exe");
         let extra = super::super::beside_exe(&app, &exe).unwrap();
-        assert_eq!(extra, [app.join("WebView2"), app.join("backend"), app.join("vcruntime140.dll")], "tudo menos o executável, em ordem");
+        assert_eq!(extra, [app.join("WebView2"), app.join("dados"), app.join("vcruntime140.dll")], "tudo menos o executável, em ordem");
         assert_eq!(webview2_fixed_dir(&extra).as_deref(), Some("WebView2"));
         let p = Plan::new(&project, &exe, &extra);
 
         let nsis = nsis_script(&p, &base.join("Loja-setup.exe"));
-        assert!(nsis.contains(&format!("File /r {}", nsis_str(&app.join("backend").display().to_string()))), "{nsis}");
+        assert!(nsis.contains(&format!("File /r {}", nsis_str(&app.join("dados").display().to_string()))), "{nsis}");
         assert!(nsis.contains(r#"nsExec::Exec '"$SYSDIR\icacls.exe" "$INSTDIR\WebView2" /grant *S-1-15-2-2:(OI)(CI)(RX)'"#), "{nsis}");
         assert!(nsis.contains(r#"/grant *S-1-15-2-1:(OI)(CI)(RX)'"#), "{nsis}");
         let uninstall = &nsis[nsis.find("Section \"Uninstall\"").unwrap()..];
-        assert!(uninstall.contains(r#"RMDir /r "$INSTDIR\backend""#), "{uninstall}");
+        assert!(uninstall.contains(r#"RMDir /r "$INSTDIR\dados""#), "{uninstall}");
 
         let inno = inno_script(&p, &base, "{0000}");
-        assert!(inno.contains(r#"DestDir: "{app}\backend"; Flags: ignoreversion recursesubdirs createallsubdirs"#), "{inno}");
+        assert!(inno.contains(r#"DestDir: "{app}\dados"; Flags: ignoreversion recursesubdirs createallsubdirs"#), "{inno}");
         assert!(inno.contains(r#"Filename: "{sys}\icacls.exe"; Parameters: """{app}\WebView2"" /grant *S-1-15-2-2:(OI)(CI)(RX)"; Flags: runhidden waituntilterminated"#), "{inno}");
 
         let wxs = super::super::wix_source(&project, &exe, &extra);
-        assert!(wxs.contains(r#"<Directory Id="ExtraDir1" Name="backend" />"#), "{wxs}");
+        assert!(wxs.contains(r#"<Directory Id="ExtraDir1" Name="dados" />"#), "{wxs}");
         assert!(wxs.contains(r#"ExeCommand="&quot;[System64Folder]icacls.exe&quot; &quot;[INSTALLFOLDER]WebView2&quot; /grant *S-1-15-2-1:(OI)(CI)(RX)""#), "{wxs}");
         assert!(wxs.contains(r#"<Custom Action="AylisWebView2Acl0" Before="InstallFinalize" Condition="NOT REMOVE" />"#), "{wxs}");
 
@@ -1333,7 +1333,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!("aylis_arm64_installer_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        let project = aylis_project::create(&base, "Loja", aylis_project::Language::Rust).unwrap();
+        let project = aylis_project::create(&base, "Loja").unwrap();
         let (arm, x64) = (base.join("arm.exe"), base.join("x64.exe"));
         std::fs::write(&arm, pe(0xAA64)).unwrap();
         std::fs::write(&x64, pe(0x8664)).unwrap();
@@ -1365,7 +1365,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!("aylis_relaunch_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        let mut project = aylis_project::create(&base, "Loja", aylis_project::Language::Rust).unwrap();
+        let mut project = aylis_project::create(&base, "Loja").unwrap();
         project.publish.windows.run_after_install = false;
         let p = Plan::new(&project, Path::new("C:/build/loja.exe"), &[]);
         let nsis = nsis_script(&p, Path::new("C:/out/Loja-setup.exe"));
@@ -1384,7 +1384,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!("aylis_service_installers_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        let mut project = aylis_project::create_kind(&base, "Coletor", aylis_project::Language::Rust, aylis_project::ProjectKind::Service).unwrap();
+        let mut project = aylis_project::create_kind(&base, "Coletor", aylis_project::ProjectKind::Service).unwrap();
         project.publish.windows.desktop_shortcut = "on".into();
         project.publish.windows.run_after_install = true;
         let p = Plan::new(&project, Path::new("C:/build/coletor.exe"), &[]);
@@ -1450,7 +1450,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!("aylis_iscc_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        let mut project = aylis_project::create(&base.join("proj"), "Loja", aylis_project::Language::Rust).unwrap();
+        let mut project = aylis_project::create(&base.join("proj"), "Loja").unwrap();
         project.publish.windows.run_after_install = false;
         let exe = base.join("loja.exe");
         std::fs::write(&exe, b"MZ").unwrap();

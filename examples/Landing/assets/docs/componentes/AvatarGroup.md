@@ -15,6 +15,12 @@ Avatares empilhados (o `v-avatar-group`): as iniciais de `names` (separados por 
 | `max` | Máximo | inteiro | Quantos avatares aparecem; os que passarem viram o "+N" no último. |
 | `size` | Tamanho | número | O diâmetro de cada avatar, em pontos. |
 
+### Comportamento
+
+| Propriedade | No Object Inspector | Tipo | O que faz |
+|---|---|---|---|
+| `show_hints` | Mostra as dicas | lógico | A dica de cada avatar sob o mouse (o `hint` do item, ou o nome). Desligado, o `AvatarGroup` não mexe na dica: vale o `hint` do próprio controle (ou nenhuma, para quem abre um `Popover` próprio no `on_pointer_enter`). |
+
 ### Dados
 
 | Propriedade | No Object Inspector | Tipo | O que faz |

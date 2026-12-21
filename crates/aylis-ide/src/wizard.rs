@@ -1,5 +1,5 @@
-//! O assistente de novo projeto (Arquivo → Novo projeto), em passos: o projeto e a
-//! linguagem (com a instalação do que faltar), as plataformas de destino, o modelo, as
+//! O assistente de novo projeto (Arquivo → Novo projeto), em passos: o projeto (com a
+//! instalação do Rust, se faltar), as plataformas de destino, o modelo, as
 //! configurações iniciais (tema, renderizador, ícone, nome e id do app, permissões) e um
 //! resumo antes de criar.
 
@@ -11,7 +11,7 @@ use aylis_controls::{Button, CheckBox, ComboBox, Label, Layout, ScrollBox};
 use aylis_core::platform::Permission;
 use aylis_core::{Align, ComponentId, PropValue, Ui};
 use aylis_project::new_project::{API_TEMPLATE, NewProjectOptions, TARGETS, check_identifier, suggested_identifier};
-use aylis_project::{Language, ProjectKind, RenderOptions};
+use aylis_project::{ProjectKind, RenderOptions};
 
 use crate::app::Ids;
 use crate::dialogs::{combo, combo_text, edit, field, new_dialog, render_section, render_value, run, text_of};
@@ -21,7 +21,7 @@ use crate::widgets::{caption, label, muted};
 /// O modelo de um console ou serviço sem nada.
 const BLANK: &str = "Em branco";
 const BLANK_NOTE: &str = "Só o DataModule principal, sem mais nada.";
-const API_NOTE: &str = "Uma API HTTP pronta para ligar: o servidor, um módulo e uma rota de exemplo. As rotas ficam em Projeto → Rotas da API (só Rust).";
+const API_NOTE: &str = "Uma API HTTP pronta para ligar: o servidor, um módulo e uma rota de exemplo. As rotas ficam em Projeto → Rotas da API.";
 
 /// Os modelos do tipo. A lista na tela vem traduzida: a escolha se lê pelo índice.
 fn templates_of(kind: ProjectKind) -> Vec<&'static str> {
@@ -36,7 +36,7 @@ fn chosen_template(ui: &Ui, kind: ComponentId, template: ComponentId) -> &'stati
 }
 
 /// Os passos, na ordem.
-const STEPS: [&str; 5] = ["Projeto e linguagem", "Modelo", "Plataformas", "Configurações", "Resumo"];
+const STEPS: [&str; 5] = ["Projeto", "Modelo", "Plataformas", "Configurações", "Resumo"];
 
 /// Os temas que o assistente oferece: o texto e o valor do `theme` no projeto.
 const THEMES: [(&str, &str); 2] = [("Aylis claro", ""), ("Aylis escuro", "dark")];
@@ -82,13 +82,13 @@ fn note(ui: &mut Ui, parent: ComponentId, text: &str, height: f32) -> ComponentI
     l
 }
 
-/// Abre o assistente. `on_ok` recebe o nome, a pasta, a linguagem e as escolhas.
+/// Abre o assistente. `on_ok` recebe o nome, a pasta e as escolhas.
 pub fn new_project(
     ui: &mut Ui,
     state: &Shared,
     ids: &Ids,
     location: PathBuf,
-    on_ok: impl FnOnce(&mut Ui, String, PathBuf, Language, NewProjectOptions) + 'static,
+    on_ok: impl FnOnce(&mut Ui, String, PathBuf, NewProjectOptions) + 'static,
 ) {
     let d = new_dialog(ui, "Novo projeto", 700.0, 660.0);
     // O rodapé do assistente: Cancelar, Voltar, Avançar e, no último passo, Criar.
@@ -114,7 +114,7 @@ pub fn new_project(
     ui.control_mut(pages_box).unwrap().set_align(Align::Client);
     let pages: Vec<ComponentId> = STEPS.iter().map(|_| page(ui, pages_box)).collect();
 
-    // 1. Projeto e linguagem.
+    // 1. Projeto.
     let p = pages[0];
     let line = field(ui, p, "Nome");
     let name = edit(ui, line, "MeuProjeto");
@@ -122,14 +122,16 @@ pub fn new_project(
     let browse = ui.add(Button::new("…"), line);
     ui.control_mut(browse).unwrap().set_align(Align::Right).set_width(36.0).set_margins([6.0, 0.0, 0.0, 0.0]).set_style("flat");
     let dir = edit(ui, line, &location.display().to_string());
-    let line = field(ui, p, "Linguagem");
-    let install = ui.add(Button::new("Instalar…"), line);
+    // O Rust: pronto ou o que falta (e o botão de instalar).
+    let rust_line = ui.add(Layout::default(), p);
+    ui.control_mut(rust_line).unwrap().set_align(Align::Top).set_height(40.0).set_margins([0.0, 0.0, 0.0, 8.0]);
+    let install = ui.add(Button::new("Instalar…"), rust_line);
     ui.control_mut(install).unwrap().set_align(Align::Right).set_width(110.0).set_margins([6.0, 0.0, 0.0, 0.0]).set_style("flat");
-    let names: Vec<&str> = Language::ALL.iter().map(|l| l.name()).collect();
-    let lang = combo(ui, line, &names, "Rust");
-    let lang_status = note(ui, p, "", 40.0);
-    // O tipo (aprovado em 11/12): app, console, serviço ou biblioteca; a biblioteca só em Rust
-    // (`ProjectKind::refused_in`).
+    let rust_status = label(ui, rust_line, "", Align::Client, 0.0);
+    muted(ui, rust_status);
+    let _ = ui.set_prop(rust_status, "wrap", true);
+    let _ = ui.set_prop(rust_status, "font_size", 12);
+    // O tipo (aprovado em 11/12): app, console, serviço ou biblioteca.
     let line = field(ui, p, "Tipo");
     let kind_names: Vec<&str> = ProjectKind::ALL.iter().map(|k| k.title()).collect();
     let kind = combo(ui, line, &kind_names, kind_names[0]);
@@ -236,9 +238,6 @@ pub fn new_project(
                     if PathBuf::from(text_of(ui, dir)).join(&n).read_dir().is_ok_and(|mut e| e.next().is_some()) {
                         return Err(format!("a pasta {n} já existe e não está vazia"));
                     }
-                    if Language::from_name(&combo_text(ui, lang)).is_some_and(|l| options(ui).kind.refused_in(l).is_some()) {
-                        return Err("a biblioteca (DLL) por enquanto só em Rust".into());
-                    }
                     Ok(())
                 }
                 1 if options(ui).template == API_TEMPLATE => aylis_project::new_project::check_api(options(ui).kind),
@@ -280,7 +279,6 @@ pub fn new_project(
                 let none = ui.tr("nenhuma");
                 let text = [
                     format!("{}: {}", ui.tr("Pasta"), PathBuf::from(text_of(ui, dir)).join(text_of(ui, name)).display()),
-                    format!("{}: {}", ui.tr("Linguagem"), combo_text(ui, lang)),
                     format!("{}: {}", ui.tr("Tipo"), ui.tr(o.kind.title())),
                     format!("{}: {}", ui.tr("Plataformas"), platforms.join(", ")),
                     format!("{}: {}", ui.tr("Modelo"), combo_text(ui, template)),
@@ -317,7 +315,6 @@ pub fn new_project(
         });
     }
 
-    // A linguagem: pronta ou o que falta (e o botão de instalar).
     // Trocar o modelo marca as plataformas dele e mostra o que ele traz.
     {
         let platform_checks = platform_checks.clone();
@@ -335,20 +332,17 @@ pub fn new_project(
             let _ = ui.set_prop(template_note, "text", text);
         });
     }
-    let language_status = move |ui: &mut Ui| {
-        let language = Language::from_name(&combo_text(ui, lang)).unwrap_or_default();
+    {
         // Na IDE do navegador não há compilador a instalar.
-        let ready = !cfg!(feature = "desktop") || aylis_tools::setup::language_ready(language);
+        let ready = !cfg!(feature = "desktop") || aylis_tools::setup::rust_ready();
         let text = if ready {
-            ui.tr("Pronta: o compilador está instalado.")
+            ui.tr("Pronto: o Rust está instalado.")
         } else {
-            ui.tr("Falta instalar o compilador desta linguagem: \"Instalar…\" baixa e configura (dá para criar o projeto antes).")
+            ui.tr("Falta instalar o Rust: \"Instalar…\" baixa e configura (dá para criar o projeto antes).")
         };
-        let _ = ui.set_prop(lang_status, "text", text);
+        let _ = ui.set_prop(rust_status, "text", text);
         ui.control_mut(install).unwrap().set_visible(!ready);
-    };
-    language_status(ui);
-    ui.on(lang, "on_change", move |ui, _, _| language_status(ui));
+    }
     ui.on(kind, "on_change", move |ui, _, _| {
         let index = ui.get::<ComboBox>(kind).map_or(0, |c| c.item_index.max(0) as usize);
         let k = ProjectKind::ALL.get(index).copied().unwrap_or_default();
@@ -364,7 +358,7 @@ pub fn new_project(
     });
     {
         let (state, ids) = (state.clone(), *ids);
-        ui.on_click(install, move |ui, _| crate::tooldialogs::languages(ui, &state, &ids));
+        ui.on_click(install, move |ui, _| crate::tooldialogs::setup(ui, &state, &ids));
     }
     // O nome do projeto sugere o nome e o id do app (até a pessoa mudar).
     let follows = Rc::new(RefCell::new((text_of(ui, name), true, true)));
@@ -422,9 +416,8 @@ pub fn new_project(
         move |ui: &mut Ui| (0..STEPS.len()).try_for_each(|s| validate_step(ui, s))
     };
     run(ui, d, validate_all, move |ui| {
-        let language = Language::from_name(&combo_text(ui, lang)).unwrap_or_default();
         let o = options(ui);
-        on_ok(ui, text_of(ui, name), PathBuf::from(text_of(ui, dir)), language, o);
+        on_ok(ui, text_of(ui, name), PathBuf::from(text_of(ui, dir)), o);
     });
     ui.set_focus(name);
 }

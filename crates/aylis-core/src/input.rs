@@ -141,13 +141,14 @@ pub(crate) struct InputState {
     pub(crate) drag: Option<Drag>,
     /// Onde o mouse está no form (`None`: fora dele, ou o toque): a luz do Reveal Highlight.
     pub(crate) pointer: Option<PointF>,
-    /// Uma tecla espera a resposta do backend (`on_key_down`/`on_key_press` remotos): as que
+    /// Uma tecla espera a resposta adiada (`on_key_down`/`on_key_press` com `Ui::defer_question`): as que
     /// chegam ficam em `held`, em ordem (veja `keyflow.rs`).
     pub(crate) holding: bool,
     pub(crate) held: std::collections::VecDeque<crate::keyflow::Held>,
     /// Entregando a fila agora (o que ela entrega não volta para ela).
     pub(crate) draining: bool,
-    /// O último pressionar foi recusado (o backend ocupado): o soltar dele não vira clique.
+    /// O último pressionar foi recusado (o fim da rolagem pelo botão do meio): o soltar dele não
+    /// vira clique.
     pub(crate) refused_press: bool,
     /// A rolagem pelo botão do meio em andamento (veja `middle_scroll.rs`).
     pub(crate) middle: Option<middle_scroll::MiddleScroll>,
@@ -621,10 +622,6 @@ impl Ui {
     /// Cursor a mostrar: o do controle sob o ponteiro ou, se for `Default`, o do pai mais
     /// próximo que defina um.
     pub fn cursor(&self, root: ComponentId) -> CursorShape {
-        // O backend ocupado passou do `delay`: o cursor de espera (veja `busy.rs`).
-        if self.busy_cursor() {
-            return CursorShape::Wait;
-        }
         if self.in_middle_scroll(root) {
             return CursorShape::Move;
         }
@@ -940,11 +937,6 @@ impl Ui {
         }
         // A janela clicada é a ativa (a dona do próximo form aberto).
         self.active_form = Some(root);
-        // O backend ainda roda um handler: o clique novo é recusado (o form continua pintando).
-        if self.busy_blocks_input() {
-            self.input_state(root).refused_press = true;
-            return;
-        }
         // Na rolagem pelo botão do meio, qualquer botão só a termina (como no navegador): nem o
         // apertar nem o soltar dele chegam embaixo.
         if self.middle_scroll_end(root) {
@@ -1157,7 +1149,7 @@ impl Ui {
         if self.input_blocked(root) {
             return; // há um form modal aberto por cima
         }
-        // O pressionar foi recusado (o backend estava ocupado): o soltar também, sem clique. Um
+        // O pressionar foi recusado (o fim da rolagem pelo botão do meio): o soltar também, sem clique. Um
         // gesto que começou antes (um arrasto) termina normalmente.
         if std::mem::take(&mut self.input_state(root).refused_press) {
             return;
@@ -1522,7 +1514,7 @@ impl Ui {
                 }
             }
             crate::question::Asked::Deferred(token) => {
-                // O backend dá os dados: o arrasto começa já, com o declarado (ou vazio), e muda
+                // O handler adiou a resposta: o arrasto começa já, com o declarado (ou vazio), e muda
                 // (ou é cancelado) com a resposta.
                 pending = Some(token);
                 let (root2, declared2) = (root, declared.clone());
@@ -1801,9 +1793,6 @@ impl Ui {
         if self.input_blocked(root) {
             return; // há um form modal aberto por cima
         }
-        if self.busy_blocks_input() {
-            return;
-        }
         self.hide_hint(root);
         if !self.wheel_handled(root, event) {
             // Ninguém rolou: o form rola, se o conteúdo não cabe (o teclado aberto, a tela
@@ -1818,7 +1807,7 @@ impl Ui {
     /// Devolve se alguém usou.
     pub fn zoom_wheel(&mut self, root: ComponentId, event: WheelEvent) -> bool {
         self.note_input();
-        if self.input_blocked(root) || self.busy_blocks_input() {
+        if self.input_blocked(root) {
             return false;
         }
         self.update_layout();
@@ -2395,7 +2384,7 @@ impl Ui {
         if self.middle_scroll_end(root) && event.key == Key::Escape {
             return;
         }
-        // Uma tecla anterior espera a resposta do backend: esta vai para a fila, em ordem.
+        // Uma tecla anterior espera a resposta adiada: esta vai para a fila, em ordem.
         if self.hold_input(root, crate::keyflow::Held::Down(event)) {
             return;
         }

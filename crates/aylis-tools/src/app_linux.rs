@@ -16,7 +16,7 @@
 
 use std::path::{Path, PathBuf};
 
-use aylis_project::{Language, LinuxInstaller, Project};
+use aylis_project::{LinuxInstaller, Project};
 
 use crate::ide_package::{DebTar, ar, deb_version, rpm_version};
 
@@ -30,18 +30,6 @@ const ICON_SIZES: [u32; 8] = [16, 24, 32, 48, 64, 128, 256, 512];
 /// O nome do pacote ([`Project::linux_package_id`]).
 pub fn package_id(project: &Project) -> String {
     project.linux_package_id()
-}
-
-/// O runtime da linguagem: `Depends` quando todo sistema tem com esse nome, `Recommends` quando
-/// o nome ou a versão variam (o app diz o que falta ao abrir, pelo `MessageDialog`).
-fn runtime(language: Language) -> (Option<&'static str>, Option<&'static str>) {
-    match language {
-        Language::Python => (Some("python3"), None),
-        Language::TypeScript => (None, Some("nodejs")),
-        Language::CSharp => (None, Some("dotnet-runtime-8.0 | dotnet-runtime-10.0")),
-        Language::Java => (None, Some("default-jre-headless | openjdk-17-jre-headless")),
-        _ => (None, None),
-    }
 }
 
 /// O app toca som (a feature `media`): o `cpal` liga com a `libasound.so.2`.
@@ -63,13 +51,11 @@ fn description(project: &Project) -> String {
 
 /// O `control` do `.deb`.
 pub fn control(project: &Project, installed_kb: u64) -> String {
-    let (depends, recommends) = runtime(project.language);
     let mut all = vec![SYSTEM_DEPENDS.to_string()];
     // Sem a ALSA o app não toca som (o relatório do player de música, 21/11).
     if uses_audio(project) {
         all.push("libasound2".into());
     }
-    all.extend(depends.map(str::to_string));
     all.extend(project.publish.linux.depends.iter().map(|d| d.trim().to_string()).filter(|d| !d.is_empty()));
     let mut text = format!(
         "Package: {}\nVersion: {}\nArchitecture: amd64\nMaintainer: {}\nInstalled-Size: {installed_kb}\nDepends: {}\n",
@@ -78,9 +64,6 @@ pub fn control(project: &Project, installed_kb: u64) -> String {
         maintainer(project),
         all.join(", ")
     );
-    if let Some(r) = recommends {
-        text.push_str(&format!("Recommends: {r}\n"));
-    }
     // A descrição longa: cada linha com um espaço na frente, e a vazia com " ." (o formato do
     // Debian).
     let long: String = description(project).lines().map(|l| if l.trim().is_empty() { " .\n".to_string() } else { format!(" {l}\n") }).collect();
@@ -269,9 +252,6 @@ pub fn rpm_spec(project: &Project, stage: &Path, icons: &[String]) -> String {
     let mut requires = vec![SYSTEM_REQUIRES.to_string()];
     if uses_audio(project) {
         requires.push("alsa-lib".into());
-    }
-    if project.language == Language::Python {
-        requires.push("python3".into());
     }
     requires.extend(project.publish.linux.rpm_depends.iter().map(|d| d.trim().to_string()).filter(|d| !d.is_empty()));
     let hook = "update-desktop-database -q /usr/share/applications >/dev/null 2>&1 || :\ngtk-update-icon-cache -q -t /usr/share/icons/hicolor >/dev/null 2>&1 || :";
@@ -488,11 +468,11 @@ pub fn files_in(dir: &Path) -> Result<Vec<(String, PathBuf)>, String> {
 mod tests {
     use super::*;
 
-    fn project(language: Language, tag: &str) -> (PathBuf, Project) {
-        let base = std::env::temp_dir().join(format!("aylis_app_linux_{}_{language:?}_{tag}", std::process::id()));
+    fn project(tag: &str) -> (PathBuf, Project) {
+        let base = std::env::temp_dir().join(format!("aylis_app_linux_{}_{tag}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        let p = aylis_project::create(&base, "Minha_Loja", language).unwrap();
+        let p = aylis_project::create(&base, "Minha_Loja").unwrap();
         (base, p)
     }
 
@@ -520,35 +500,32 @@ mod tests {
     }
 
     /// O `.deb` de um app: em `/opt/<app>`, o principal executável, o atalho no `/usr/bin` e o
-    /// `.desktop`; o runtime do Python nas dependências e o do Node como recomendado.
+    /// `.desktop`; nas dependências, só as do sistema.
     #[test]
     fn the_app_deb_installs_in_opt_with_the_menu_entry() {
-        let (base, p) = project(Language::Python, "py");
+        let (base, p) = project("deb");
         let app = base.join("pub");
-        std::fs::create_dir_all(app.join("backend")).unwrap();
+        std::fs::create_dir_all(app.join("data")).unwrap();
         std::fs::write(app.join("minha-loja"), b"\x7fELF fake").unwrap();
-        std::fs::write(app.join("backend/main.py"), b"print('oi')\n").unwrap();
+        std::fs::write(app.join("data/leia.txt"), b"oi\n").unwrap();
         let deb = build(&p, &files_in(&app).unwrap(), "minha-loja", &base.join("out")).unwrap();
         assert_eq!(deb.file_name().unwrap(), "minha-loja_1.0.0_amd64.deb");
         let bytes = std::fs::read(&deb).unwrap();
         assert!(bytes.starts_with(b"!<arch>\n") && bytes.windows(14).any(|w| w == b"data.tar.gz   "));
         let ctl = control(&p, 10);
-        assert!(ctl.contains("Package: minha-loja\n") && ctl.contains("Depends: libc6, libfontconfig1, libxkbcommon0, libgl1, libegl1, python3\n"), "{ctl}");
+        assert!(ctl.contains("Package: minha-loja\n") && ctl.contains("Depends: libc6, libfontconfig1, libxkbcommon0, libgl1, libegl1\n") && !ctl.contains("Recommends:"), "{ctl}");
         assert!(ctl.contains("Description: Minha_Loja\n Feito com o Aylis.\n"), "{ctl}");
-        let (ts_base, ts) = project(Language::TypeScript, "ts");
-        assert!(control(&ts, 1).contains("Recommends: nodejs\n"));
         let entry = desktop(&p, "/usr/bin/minha-loja", None);
         assert!(entry.contains("Exec=/usr/bin/minha-loja\n") && !entry.contains("Icon=") && entry.contains("Categories=Utility;\n") && entry.contains("StartupWMClass=minha-loja\n"), "{entry}");
-        assert!(executable("backend/app", "x", b"\x7fELF") && !executable("backend/main.py", "x", b"print"));
+        assert!(executable("lib/app", "x", b"\x7fELF") && !executable("data/leia.txt", "x", b"oi"));
         let _ = std::fs::remove_dir_all(&base);
-        let _ = std::fs::remove_dir_all(&ts_base);
     }
 
     /// Pedido de um app de gravação: com `autostart`, o `.deb` e o `.rpm` levam o `.desktop` em
     /// `/etc/xdg/autostart` com o nome do `set_start_with_login` e os argumentos; sem, nada.
     #[test]
     fn the_package_autostart_goes_to_the_system_autostart_folder() {
-        let (base, mut p) = project(Language::Rust, "autostart");
+        let (base, mut p) = project("autostart");
         let app = base.join("pub");
         std::fs::create_dir_all(&app).unwrap();
         std::fs::write(app.join("minha-loja"), b"\x7fELF fake").unwrap();
@@ -572,7 +549,7 @@ mod tests {
     /// `/usr/bin/<id>`; com mídia, a ALSA; e as opções de `publish.linux` no pacote.
     #[test]
     fn the_linux_options_reach_the_package() {
-        let (base, mut p) = project(Language::Rust, "options");
+        let (base, mut p) = project("options");
         p.features = vec!["media".into()];
         let linux = &mut p.publish.linux;
         linux.package = "audio-player".into();
@@ -606,7 +583,7 @@ mod tests {
     /// Com o ícone do projeto, os tamanhos do `hicolor` no pacote.
     #[test]
     fn the_icon_goes_in_every_size() {
-        let (base, p) = project(Language::Rust, "icons");
+        let (base, p) = project("icons");
         let img = ::image::RgbaImage::from_pixel(256, 256, ::image::Rgba([200, 30, 30, 255]));
         let dir = p.dir().join(aylis_build::APP_ICON);
         std::fs::create_dir_all(dir.parent().unwrap()).unwrap();
@@ -626,7 +603,7 @@ mod tests {
     /// endereço (`%u`), decidido em 14/11.
     #[test]
     fn the_menu_entry_declares_the_url_schemes() {
-        let (base, p) = project(Language::Rust, "schemes");
+        let (base, p) = project("schemes");
         let plain = desktop(&p, "/usr/bin/minha-loja", None);
         assert!(!plain.contains("MimeType") && !plain.contains("%u"), "sem UrlScheme, nada de prefixo");
         std::fs::write(
@@ -649,7 +626,7 @@ mod tests {
         if !has_rpmbuild {
             return;
         }
-        let (base, mut p) = project(Language::Rust, "rpm");
+        let (base, mut p) = project("rpm");
         p.publish.linux.installer = "rpm".into();
         let app = base.join("pub");
         std::fs::create_dir_all(&app).unwrap();

@@ -41,7 +41,7 @@ mod value;
 use std::fmt;
 
 pub use format::to_form_text;
-pub use layout::{load, load_value, save, save_value, validate};
+pub use layout::{load, load_value, load_value_keeping, save, save_value, validate};
 pub use props::{prop_from_json, prop_to_json, set_props};
 pub use reload::{ReloadReport, reload};
 pub use schema::{catalog, catalog_enums_test, class_info, schema};

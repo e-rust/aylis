@@ -2,7 +2,7 @@
 //! parado ou animado, dica, indicador (ponto ou número, como os apps de mensagem) e um menu
 //! próprio no clique direito, claro, escuro ou de qualquer cor. Antes do menu, o
 //! `on_context` (com o ponto da tela): o erro do handler não abre o menu, e o handler que
-//! adia a resposta (o backend em outra linguagem, uma pergunta ao servidor) abre quando
+//! adia a resposta (uma pergunta ao servidor) abre quando
 //! aceitar. O `open_menu` abre por código.
 //!
 //! Sem `icons`, o ícone é o do app ([`Ui::app_icon`]: o da janela posto pelo app ou o do

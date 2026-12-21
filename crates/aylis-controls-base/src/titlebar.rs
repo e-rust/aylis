@@ -27,9 +27,9 @@ pub struct TitleBar {
     pub base: ControlBase,
     /// Vazio: o `caption` do form.
     pub caption: String,
-    /// O ícone à esquerda do título: um ícone pelo nome (`material:home`), uma imagem do app
-    /// pelo caminho (`images/logo.png`) ou `app`, o ícone do projeto (o da janela). Vazio: sem
-    /// ícone (o padrão).
+    /// O ícone na borda esquerda, antes dos filhos e do título: um ícone pelo nome
+    /// (`material:home`), uma imagem do app pelo caminho (`images/logo.png`) ou `app`, o ícone
+    /// do projeto (o da janela). Vazio: sem ícone (o padrão).
     pub icon: String,
     /// Mostra o botão minimizar.
     pub show_minimize: bool,
@@ -86,11 +86,26 @@ impl TitleBar {
         ctx.ui.set_maximize_button(ctx.id, rect);
     }
 
+    /// O lado do ícone, quadrado, da altura do texto com folga, na altura `height` da barra.
+    fn icon_side(height: f32) -> f32 {
+        (height - 16.0).clamp(12.0, 20.0)
+    }
+
     /// Os filhos (botões próprios) não invadem os botões padrão.
     fn sync_padding(&mut self) {
         let n = [self.show_minimize, self.show_maximize, self.show_close].iter().filter(|b| **b).count();
         let p = self.base.padding();
         self.base.set_padding([p.left, p.top, BUTTON * n as f32 + 4.0, p.bottom]);
+    }
+}
+
+impl aylis_core::LayoutHooks for TitleBar {
+    /// O lugar do ícone antes dos filhos.
+    fn content_inset(&self, size: aylis_core::SizeF) -> aylis_core::Bounds {
+        if self.icon.trim().is_empty() {
+            return aylis_core::Bounds::ZERO;
+        }
+        aylis_core::Bounds::new(12.0 + Self::icon_side(size.height) + 8.0, 0.0, 0.0, 0.0)
     }
 }
 
@@ -103,6 +118,10 @@ impl Component for TitleBar {
         show_minimize: bool => "Appearance",
         show_maximize: bool => "Appearance",
         show_close: bool => "Appearance"
+    }
+
+    fn layout_hooks(&self) -> Option<&dyn aylis_core::LayoutHooks> {
+        Some(self)
     }
 
     fn property_changed(&mut self, ctx: &mut EventCtx<'_>, _name: &str) {
@@ -176,14 +195,13 @@ impl Component for TitleBar {
         let first = buttons.first().map_or(r.right(), |(_, b)| b.x);
         let mut t = ctx.text_style();
         t.color = text_color;
-        // Os filhos (botões próprios) ficam à esquerda; o título depois deles.
-        let left = r.x + self.base.padding().left + 12.0;
-        let mut after_children = ctx.ui.children(ctx.id).iter().filter_map(|&c| ctx.ui.laid_out_bounds(c)).map(|b| b.right() + 12.0).fold(left, f32::max);
-        // O ícone, quadrado, da altura do texto com folga, antes do título.
+        // O ícone na borda esquerda (os filhos ficam depois dele: o `content_inset`), os filhos
+        // (botões próprios, partes do título) e o título depois deles.
+        let mut left = r.x + self.base.padding().left + 12.0;
         let icon = self.icon.trim();
         if !icon.is_empty() {
-            let side = (r.height - 16.0).clamp(12.0, 20.0);
-            let at = RectF::new(after_children, r.y + (r.height - side) / 2.0, side, side);
+            let side = Self::icon_side(r.height);
+            let at = RectF::new(left, r.y + (r.height - side) / 2.0, side, side);
             let image = if icon == "app" {
                 ctx.ui.app_icon()
             } else if ctx.ui.icon(icon).is_none() {
@@ -199,8 +217,9 @@ impl Component for TitleBar {
                 None if icon != "app" => ctx.draw_icon(canvas, icon, at, text_color),
                 None => {}
             }
-            after_children = at.right() + 8.0;
+            left = at.right() + 8.0;
         }
+        let after_children = ctx.ui.children(ctx.id).iter().filter_map(|&c| ctx.ui.laid_out_bounds(c)).map(|b| b.right() + 12.0).fold(left, f32::max);
         canvas.draw_text(&ctx.ui.tr(&caption), RectF::new(after_children, r.y, (first - after_children - 8.0).max(0.0), r.height), &t);
         let maximized = ctx.ui.is_maximized(root);
         for (part, b) in buttons {

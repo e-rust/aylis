@@ -57,7 +57,7 @@ fn export_writes_csv_by_default_and_xlsx_with_its_provider() {
     let mut book = String::new();
     zip.by_name("xl/workbook.xml").unwrap().read_to_string(&mut book).unwrap();
     assert!(book.contains("name=\"Dados\""), "a aba: {book}");
-    // Gravar pelo método (o que as outras linguagens chamam).
+    // Gravar pelo método (o `invoke`).
     let path = std::env::temp_dir().join(format!("aylis_export_{}.xlsx", std::process::id()));
     assert_eq!(ui.invoke(export, "save_to", &[PropValue::String(path.display().to_string())]).unwrap(), PropValue::Bool(true));
     assert!(std::fs::metadata(&path).unwrap().len() > 1000);

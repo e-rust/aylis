@@ -1,5 +1,5 @@
 //! O `ApplicationEvents.disk_space`: o espaço do disco de um caminho, pelo nome do método (o
-//! que o JSON, o protocolo e os clientes usam) e pela função Rust.
+//! que o JSON, o Inspetor e o MCP usam) e pela função Rust.
 
 use aylis_controls_system::{ApplicationEvents, disk_space};
 use aylis_core::{PropValue, Ui};

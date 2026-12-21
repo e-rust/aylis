@@ -614,7 +614,7 @@ fn hotkey_edit_escape_reaches_the_cancel_button_and_allow_plain() {
 // ChatView
 // ---------------------------------------------------------------------------
 
-/// As mensagens entram, mudam e saem pelo nome (o form, o protocolo, as outras linguagens).
+/// As mensagens entram, mudam e saem pelo nome (o form, o Inspetor, o MCP).
 #[test]
 fn chat_view_messages_by_name() {
     let (mut ui, f) = setup();

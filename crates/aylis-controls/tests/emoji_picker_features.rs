@@ -87,7 +87,7 @@ fn hidden_groups_leave_the_sections_the_bar_and_the_search() {
     let bar_before = paint(&mut ui, form).iter().filter(|t| *t == "🏁" || *t == "🕘").count();
     assert_eq!(bar_before, 2);
 
-    // Pelo nome, como no JSON e no protocolo.
+    // Pelo nome, como no JSON e no Inspetor.
     ui.set_prop(picker, "hidden_groups", PropValue::Set(vec!["flags".into(), "recent".into()])).unwrap();
     assert_eq!(ui.get::<EmojiPicker>(picker).unwrap().hidden_groups, EmojiGroups::FLAGS | EmojiGroups::RECENT);
     assert_eq!(ui.get_prop(picker, "hidden_groups").unwrap(), PropValue::Set(vec!["recent".into(), "flags".into()]));

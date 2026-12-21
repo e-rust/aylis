@@ -1,12 +1,9 @@
-//! O cliente do Language Server Protocol (o mesmo dos editores, como o VS Code): um servidor
-//! por linguagem dá as sugestões, a declaração, as referências, a dica do tipo, a ajuda dos
+//! O cliente do Language Server Protocol (o mesmo dos editores, como o VS Code): o
+//! rust-analyzer dá as sugestões, a declaração, as referências, a dica do tipo, a ajuda dos
 //! parâmetros, o renomear, a formatação, os símbolos, as correções e os erros enquanto se
 //! digita.
 //!
-//! Os servidores: rust-analyzer (Rust), gopls (Go), pylsp (Python),
-//! typescript-language-server (TypeScript), csharp-ls (C#), Eclipse JDT LS (Java), clangd
-//! (C++) e pasls (Free Pascal). O `Verificar ambiente` instala os que faltam
-//! ([`crate::env`]), na pasta de ferramentas do aylis.
+//! O `Verificar ambiente` instala o rust-analyzer pelo rustup quando falta ([`crate::env`]).
 //!
 //! Como o depurador ([`crate::dap`]): o servidor é um processo com mensagens JSON (cabeçalho
 //! `Content-Length`) no stdin/stdout. Os pedidos não bloqueiam: [`Client::request`] devolve
@@ -20,312 +17,28 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use aylis_project::Language;
 use serde_json::{Value, json};
 
-/// Um servidor de linguagem: como abrir e o que mandar no `initialize`.
+/// O servidor de linguagem: como abrir e o que mandar no `initialize`.
 #[derive(Clone, Debug)]
 pub struct Server {
     pub name: &'static str,
     pub program: PathBuf,
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
-    /// O `languageId` dos documentos (`rust`, `pascal`, `typescriptreact`...).
+    /// O `languageId` dos documentos (`rust`).
     pub language_id: &'static str,
     pub init_options: Value,
 }
 
-fn tools() -> Option<PathBuf> {
-    crate::dap::tools_dir()
-}
-
-fn exe(name: &str) -> String {
-    crate::env::exe(name)
-}
-
-/// O primeiro arquivo que existe.
-fn first(paths: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
-    paths.into_iter().find(|p| p.is_file())
-}
-
-/// Um arquivo `name` em alguma subpasta de `dir` (até dois níveis: `clangd_23.1.0/bin`).
-fn find_below(dir: &Path, name: &str, depth: usize) -> Option<PathBuf> {
-    let direct = dir.join(name);
-    if direct.is_file() {
-        return Some(direct);
-    }
-    if depth == 0 {
-        return None;
-    }
-    let mut entries: Vec<PathBuf> = std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
-    entries.sort();
-    entries.into_iter().rev().find_map(|d| find_below(&d, name, depth - 1))
-}
-
-/// O servidor da linguagem, se estiver instalado. `code_dir` é a pasta do código do projeto.
-pub fn server(language: Language, code_dir: &Path) -> Option<Server> {
-    let t = tools();
-    let s = match language {
-        Language::Rust => {
-            // O do rustup (rust-analyzer do toolchain), o da pasta de ferramentas ou o do PATH.
-            let from_rustup = crate::env::output("rustup", &["which", "rust-analyzer"]).map(|p| PathBuf::from(p.trim())).filter(|p| p.is_file());
-            let program = from_rustup.or_else(|| first(t.iter().map(|d| d.join("rust-analyzer").join(exe("rust-analyzer"))))).or_else(|| crate::hostlang::which("rust-analyzer"))?;
-            Server { name: "rust-analyzer", program, args: Vec::new(), env: Vec::new(), language_id: "rust", init_options: json!({}) }
-        }
-        Language::Go => {
-            let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from);
-            let program = first(t.iter().map(|d| d.join("gopls").join(exe("gopls"))).chain(home.map(|h| h.join("go").join("bin").join(exe("gopls")))))
-                .or_else(|| crate::hostlang::which("gopls"))?;
-            Server { name: "gopls", program, args: Vec::new(), env: Vec::new(), language_id: "go", init_options: json!({}) }
-        }
-        Language::Python => {
-            let dir = t.as_ref()?.join("pylsp");
-            if !dir.join("pylsp").is_dir() {
-                return None;
-            }
-            let (python, _) = crate::env::python()?;
-            // `python -m` põe a pasta atual na frente da busca de módulos: um `pylsp.py` ou
-            // `json.py` do projeto rodaria no lugar do verdadeiro. O PYTHONSAFEPATH (3.11+)
-            // tira essa pasta, e o servidor roda na pasta dele (veja `Client::start`).
-            Server {
-                name: "pylsp",
-                program: PathBuf::from(python),
-                args: vec!["-m".into(), "pylsp".into()],
-                env: vec![("PYTHONPATH".into(), dir.display().to_string()), ("PYTHONSAFEPATH".into(), "1".into())],
-                language_id: "python",
-                init_options: json!({}),
-            }
-        }
-        Language::TypeScript => {
-            let cli = t.as_ref()?.join("tsls").join("node_modules").join("typescript-language-server").join("lib").join("cli.mjs");
-            if !cli.is_file() {
-                return None;
-            }
-            let (node, _) = crate::hostlang::node().ok()?;
-            let tsdk = t.as_ref()?.join("tsls").join("node_modules").join("typescript").join("lib").join("tsserver.js");
-            Server {
-                name: "typescript-language-server",
-                program: node,
-                args: vec![cli.display().to_string(), "--stdio".into()],
-                env: Vec::new(),
-                language_id: "typescript",
-                init_options: json!({ "tsserver": { "path": tsdk.display().to_string() } }),
-            }
-        }
-        Language::CSharp => {
-            let program = first(t.iter().map(|d| d.join("csharp-ls").join(exe("csharp-ls")))).or_else(|| crate::hostlang::which("csharp-ls"))?;
-            // O .NET do csharp-ls: o que a IDE usa (com o SDK). Sem isto, ele achava o do sistema
-            // (`/usr/lib/dotnet`, só o runtime 10 no Ubuntu 26.04) e fechava ao abrir (21/11).
-            let env: Vec<(String, String)> = crate::hostlang::find(Language::CSharp)
-                .ok()
-                .and_then(|tc| tc.program.parent().map(|d| d.display().to_string()))
-                .map(|root| vec![("DOTNET_ROOT".to_string(), root)])
-                .unwrap_or_default();
-            Server { name: "csharp-ls", program, args: Vec::new(), env, language_id: "csharp", init_options: json!({}) }
-        }
-        Language::Java => {
-            // O do pacote jdtls ou o da pasta de ferramentas antiga.
-            let dir = crate::toolpacks::installed_dir("jdtls").unwrap_or(t.as_ref()?.join("jdtls"));
-            let launcher = std::fs::read_dir(dir.join("plugins"))
-                .ok()?
-                .flatten()
-                .map(|e| e.path())
-                .find(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("org.eclipse.equinox.launcher_")))?;
-            // O Java do pacote jdk (o 17, de que o jdtls depende) antes do da máquina: o JDT LS
-            // 1.38 não roda no Java 25 do Fedora 45 ("Unsupported class file major version 69";
-            // 21/11).
-            let java = crate::toolpacks::installed_dir("jdk")
-                .and_then(|jdk| first([jdk.join("bin").join(exe("java")), jdk.join("Contents/Home/bin").join(exe("java"))]))
-                .or_else(|| crate::env::java_bin().map(|b| b.join(exe("java"))))?;
-            let config = dir.join(if cfg!(windows) { "config_win" } else if cfg!(target_os = "macos") { "config_mac" } else { "config_linux" });
-            // Os dados do Eclipse por projeto (um índice por pasta).
-            let data = t.as_ref()?.join("jdtls-data").join(format!("{:016x}", hash(&code_dir.display().to_string())));
-            let args = [
-                "-Declipse.application=org.eclipse.jdt.ls.core.id1",
-                "-Dosgi.bundles.defaultStartLevel=4",
-                "-Declipse.product=org.eclipse.jdt.ls.core.product",
-                "-Xmx1G",
-                "--add-modules=ALL-SYSTEM",
-                "--add-opens",
-                "java.base/java.util=ALL-UNNAMED",
-                "--add-opens",
-                "java.base/java.lang=ALL-UNNAMED",
-                "-jar",
-            ]
-            .iter()
-            .map(|s| s.to_string())
-            .chain([launcher.display().to_string(), "-configuration".into(), config.display().to_string(), "-data".into(), data.display().to_string()])
-            .collect();
-            Server { name: "Eclipse JDT LS", program: java, args, env: Vec::new(), language_id: "java", init_options: json!({ "settings": { "java": { "signatureHelp": { "enabled": true } } } }) }
-        }
-        Language::Cpp => {
-            let program = crate::toolpacks::installed_dir("clangd")
-                .and_then(|d| find_below(&d, &exe("clangd"), 2))
-                .or_else(|| t.as_ref().and_then(|d| find_below(&d.join("clangd"), &exe("clangd"), 2)))
-                .or_else(|| crate::hostlang::which("clangd"))
-                .or_else(|| first([PathBuf::from("C:/Program Files/LLVM/bin/clangd.exe")]))?;
-            Server {
-                name: "clangd",
-                program,
-                args: vec!["--background-index".into(), "--header-insertion=never".into(), "--log=error".into()],
-                env: Vec::new(),
-                language_id: "cpp",
-                init_options: json!({}),
-            }
-        }
-        Language::Pascal => {
-            let program = first(t.iter().map(|d| d.join("pasls").join(exe("pasls"))))?;
-            let lazarus = lazarus_dir();
-            // O FPC do Lazarus (64 bits, junto dos fontes do RTL que o pasls lê); senão, o do
-            // projeto (o de 32 bits não responde pelo alvo win64 e o RTL não é achado).
-            let fpc = lazarus.as_ref().and_then(|l| find_below(&l.join("fpc"), &exe("fpc"), 3)).or_else(|| crate::hostlang::find(Language::Pascal).ok().map(|tc| tc.program));
-            let mut env = vec![("FPCTARGET".to_string(), if cfg!(windows) { "win64".to_string() } else { std::env::consts::OS.to_string() }), ("FPCTARGETCPU".into(), "x86_64".into())];
-            if let Some(fpc) = &fpc {
-                env.push(("PP".into(), fpc.display().to_string()));
-            }
-            if let Some(src) = fpc_source_dir() {
-                env.push(("FPCDIR".into(), src.display().to_string()));
-            }
-            if let Some(l) = &lazarus {
-                env.push(("LAZARUSDIR".into(), l.display().to_string()));
-            }
-            // As units do projeto (relativas à pasta do código, uma por linha): `src` e as
-            // pastas de dentro (o pasls da Castle Engine lê o `projectSearchPaths`).
-            // As de `src/forms` em todas as profundidades: a unit de um form numa subpasta fica nela.
-            let mut dirs = crate::hostlang::pascal_unit_dirs(code_dir);
-            if let Ok(entries) = std::fs::read_dir(code_dir.join("src")) {
-                let mut subs: Vec<String> = entries.flatten().filter(|e| e.path().is_dir()).map(|e| format!("src/{}", e.file_name().to_string_lossy())).filter(|d| !dirs.contains(d)).collect();
-                subs.sort();
-                dirs.extend(subs);
-            }
-            // O PP, o FPCDIR e o LAZARUSDIR vão só no ambiente: no `initializationOptions` o
-            // pasls os junta com a pasta do projeto.
-            let options = json!({ "projectSearchPaths": dirs.join("\n"), "syntaxErrorReportingMode": 2 });
-            Server { name: "pasls", program, args: Vec::new(), env, language_id: "pascal", init_options: options }
-        }
-    };
-    Some(s)
-}
-
-/// A pasta do Lazarus (onde o instalador põe), para o pasls achar o CodeTools e o FPC.
-pub fn lazarus_dir() -> Option<PathBuf> {
-    std::env::var_os("LAZARUSDIR").map(PathBuf::from).filter(|p| p.is_dir()).or_else(|| {
-        // No Debian e no Ubuntu, o Lazarus fica numa pasta da versão (`/usr/lib/lazarus/4.4`, com
-        // o `default` apontando para ela): a pasta com a `lcl` (21/11).
-        first_dir(["C:/lazarus", "C:/Program Files/Lazarus", "/usr/lib/lazarus", "/usr/lib64/lazarus", "/usr/share/lazarus"])
-            .map(|d| if d.join("lcl").is_dir() { d.clone() } else { Some(d.join("default")).filter(|v| v.join("lcl").is_dir()).unwrap_or(d) })
-    })
-}
-
-/// Os fontes do Free Pascal (o pasls lê as units do RTL): os do Lazarus ou os do FPC.
-pub fn fpc_source_dir() -> Option<PathBuf> {
-    if let Some(dir) = std::env::var_os("FPCDIR").map(PathBuf::from).filter(|p| p.is_dir()) {
-        return Some(dir);
-    }
-    // Os do Lazarus do Windows (`<lazarus>/fpc/<versão>/source`).
-    let bundled = lazarus_dir().and_then(|lazarus| {
-        let mut versions: Vec<PathBuf> = std::fs::read_dir(lazarus.join("fpc")).ok()?.flatten().map(|e| e.path().join("source")).filter(|p| p.is_dir()).collect();
-        versions.sort();
-        versions.pop()
-    });
-    // Os do pacote do sistema no Linux: o `fpc-source` do Debian e do Ubuntu
-    // (`/usr/share/fpcsrc/<versão>`, com o `default`) e o `fpc-src` do Fedora (21/11).
-    bundled.or_else(|| {
-        ["/usr/share/fpcsrc", "/usr/lib64/fpc/src", "/usr/lib/fpc/src"].iter().map(PathBuf::from).find_map(|root| {
-            if root.join("rtl").is_dir() {
-                return Some(root);
-            }
-            let default = root.join("default");
-            if default.join("rtl").is_dir() {
-                return Some(default);
-            }
-            let mut versions: Vec<PathBuf> = std::fs::read_dir(&root).ok()?.flatten().map(|e| e.path()).filter(|p| p.join("rtl").is_dir()).collect();
-            versions.sort();
-            versions.pop()
-        })
-    })
-}
-
-fn first_dir<const N: usize>(paths: [&str; N]) -> Option<PathBuf> {
-    paths.into_iter().map(PathBuf::from).find(|p| p.is_dir())
-}
-
-fn hash(text: &str) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    text.hash(&mut h);
-    h.finish()
-}
-
-/// O `.classpath` que o Aylis gerava antes do cliente entrar (é trocado pelo novo; um feito
-/// pelo usuário fica).
-const OLD_CLASSPATH: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<classpath>\n\t<classpathentry kind=\"src\" path=\"src\"/>\n\t<classpathentry kind=\"con\" path=\"org.eclipse.jdt.launching.JRE_CONTAINER\"/>\n\t<classpathentry kind=\"output\" path=\"out\"/>\n</classpath>\n";
-
-/// O `.project` e o `.classpath` do jdtls para a pasta do código Java: os fontes são o `src`
-/// e o cliente do Aylis (`dev.aylis`, que a compilação junta de fora da pasta do código), por
-/// uma pasta ligada ao `.aylis/sdk` do projeto (sem caminho da máquina). Sem o cliente, todo
-/// arquivo mostrava "The import dev cannot be resolved" (Fedora, 21/11).
-pub fn java_project_files(name: &str, with_client: bool) -> (String, String) {
-    let link = if with_client {
-        "\t<linkedResources>\n\t\t<link>\n\t\t\t<name>aylis-client</name>\n\t\t\t<type>2</type>\n\t\t\t<locationURI>PARENT-1-PROJECT_LOC/.aylis/sdk/clients/java</locationURI>\n\t\t</link>\n\t</linkedResources>\n"
-    } else {
-        ""
-    };
-    let project = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<projectDescription>\n\t<name>{name}</name>\n\t<buildSpec>\n\t\t<buildCommand><name>org.eclipse.jdt.core.javabuilder</name></buildCommand>\n\t</buildSpec>\n\t<natures><nature>org.eclipse.jdt.core.javanature</nature></natures>\n{link}</projectDescription>\n"
-    );
-    let client = if with_client { "\t<classpathentry kind=\"src\" path=\"aylis-client\"/>\n" } else { "" };
-    let classpath = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<classpath>\n\t<classpathentry kind=\"src\" path=\"src\"/>\n{client}\t<classpathentry kind=\"con\" path=\"org.eclipse.jdt.launching.JRE_CONTAINER\"/>\n\t<classpathentry kind=\"output\" path=\"out\"/>\n</classpath>\n"
-    );
-    (project, classpath)
-}
-
-/// O que cada linguagem precisa na pasta do código antes do servidor abrir: o
-/// `compile_commands.json` do clangd (os fontes e a pasta das units); o `.project` e o
-/// `.classpath` do jdtls ([`java_project_files`]) quando não há Maven nem Gradle.
-pub fn prepare(language: Language, code_dir: &Path) {
-    if language == Language::Java {
-        let generated_before = std::fs::read_to_string(code_dir.join(".classpath")).is_ok_and(|t| t.replace("\r\n", "\n") == OLD_CLASSPATH);
-        let build = ["pom.xml", "build.gradle", "build.gradle.kts", ".classpath"].iter().any(|f| code_dir.join(f).exists());
-        if !build || generated_before {
-            let name = code_dir.parent().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "app".into());
-            let with_client = code_dir.parent().and_then(aylis_project::codegen::sdk_dir).is_some_and(|sdk| sdk.join("clients/java").is_dir());
-            let (project, classpath) = java_project_files(&name, with_client);
-            let _ = std::fs::write(code_dir.join(".project"), project);
-            let _ = std::fs::write(code_dir.join(".classpath"), classpath);
-        }
-        return;
-    }
-    if language != Language::Cpp {
-        return;
-    }
-    let src = code_dir.join("src");
-    let mut files = Vec::new();
-    collect_ext(&src, &["cpp", "cc", "cxx"], &mut files);
-    let entries: Vec<Value> = files
-        .iter()
-        .map(|f| {
-            json!({
-                "directory": code_dir.display().to_string(),
-                "file": f.display().to_string(),
-                "arguments": ["clang++", "-std=c++20", "-I", src.display().to_string(), "-I", src.join("forms").display().to_string(), "-c", f.display().to_string()],
-            })
-        })
-        .collect();
-    let _ = std::fs::write(code_dir.join("compile_commands.json"), serde_json::to_string_pretty(&entries).unwrap_or_default());
-}
-
-fn collect_ext(dir: &Path, exts: &[&str], out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    for e in entries.flatten() {
-        let p = e.path();
-        if p.is_dir() {
-            collect_ext(&p, exts, out);
-        } else if p.extension().and_then(|x| x.to_str()).is_some_and(|x| exts.contains(&x)) {
-            out.push(p);
-        }
-    }
+/// O rust-analyzer, se estiver instalado: o do rustup (o do toolchain), o da pasta de
+/// ferramentas ou o do PATH. `code_dir` é a pasta do código do projeto (o servidor abre nela,
+/// por [`Client::start`]).
+pub fn server(_code_dir: &Path) -> Option<Server> {
+    let from_rustup = crate::env::output("rustup", &["which", "rust-analyzer"]).map(|p| PathBuf::from(p.trim())).filter(|p| p.is_file());
+    let from_tools = crate::dap::tools_dir().map(|d| d.join("rust-analyzer").join(crate::env::exe("rust-analyzer"))).filter(|p| p.is_file());
+    let program = from_rustup.or(from_tools).or_else(|| crate::which("rust-analyzer"))?;
+    Some(Server { name: "rust-analyzer", program, args: Vec::new(), env: Vec::new(), language_id: "rust", init_options: json!({}) })
 }
 
 // ---------------------------------------------------------------------------
@@ -457,7 +170,7 @@ pub struct Client {
     pub version: String,
     ended: bool,
     /// O trabalho em andamento que o servidor avisou pelo `$/progress` (rust-analyzer
-    /// indexando, o clangd lendo o projeto...), por token, na ordem em que começou.
+    /// indexando...), por token, na ordem em que começou.
     work: Vec<(String, Work)>,
 }
 
@@ -525,17 +238,11 @@ fn read_message(reader: &mut impl BufRead) -> Option<Value> {
 }
 
 impl Client {
-    /// Abre o servidor na pasta `root` e faz o `initialize` (espera até 90 s: o Java e o
-    /// Rust indexam o projeto). Rode numa thread: bloqueia.
+    /// Abre o servidor na pasta `root` e faz o `initialize` (espera até 90 s: o
+    /// rust-analyzer indexa o projeto). Rode numa thread: bloqueia.
     pub fn start(server: &Server, root: &Path, wake: Option<Wake>) -> Result<Client, String> {
         let mut command = Command::new(&server.program);
-        // O pylsp roda na pasta dele, não na do projeto (o Python antes do 3.11 não tem o
-        // PYTHONSAFEPATH); o projeto vai pelo `rootUri` do protocolo.
-        let cwd = match server.name {
-            "pylsp" => server.env.iter().find(|(k, _)| k == "PYTHONPATH").map(|(_, v)| PathBuf::from(v)).unwrap_or_else(|| root.to_path_buf()),
-            _ => root.to_path_buf(),
-        };
-        command.args(&server.args).current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(if trace() { Stdio::inherit() } else { Stdio::null() });
+        command.args(&server.args).current_dir(root).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(if trace() { Stdio::inherit() } else { Stdio::null() });
         for (k, v) in &server.env {
             command.env(k, v);
         }
@@ -731,8 +438,7 @@ impl Client {
             return self.change(file, text);
         }
         self.versions.insert(key, 1);
-        let id = language_id(file, self.server.language_id);
-        self.notify("textDocument/didOpen", json!({ "textDocument": { "uri": uri(file), "languageId": id, "version": 1, "text": text } }))
+        self.notify("textDocument/didOpen", json!({ "textDocument": { "uri": uri(file), "languageId": self.server.language_id, "version": 1, "text": text } }))
     }
 
     /// O texto mudou (manda o texto inteiro).
@@ -789,16 +495,6 @@ impl Client {
 impl Drop for Client {
     fn drop(&mut self) {
         self.stop();
-    }
-}
-
-/// O `languageId` pela extensão (o TypeScript tem `.tsx`, o C++ tem `.c`).
-fn language_id(file: &Path, default: &'static str) -> &'static str {
-    match file.extension().and_then(|e| e.to_str()).unwrap_or_default() {
-        "tsx" => "typescriptreact",
-        "js" | "mjs" => "javascript",
-        "c" => "c",
-        _ => default,
     }
 }
 
@@ -1236,30 +932,6 @@ pub fn actions(value: &Value) -> Vec<Action> {
 mod tests {
     use super::*;
 
-    /// O projeto Java do jdtls tem o cliente do Aylis como fonte (pela pasta ligada ao
-    /// `.aylis/sdk`, sem caminho da máquina); o `.classpath` antigo gerado pelo Aylis é trocado
-    /// e um feito pelo usuário fica (Fedora, 21/11).
-    #[test]
-    fn the_java_project_sees_the_aylis_client() {
-        let (project, classpath) = java_project_files("Loja", true);
-        assert!(project.contains("<locationURI>PARENT-1-PROJECT_LOC/.aylis/sdk/clients/java</locationURI>"), "{project}");
-        assert!(classpath.contains("<classpathentry kind=\"src\" path=\"aylis-client\"/>"), "{classpath}");
-        let (_, plain) = java_project_files("Loja", false);
-        assert_eq!(plain, OLD_CLASSPATH, "sem o cliente, o de antes");
-
-        let dir = std::env::temp_dir().join(format!("aylis_java_project_{}", std::process::id()));
-        let code = dir.join("java");
-        std::fs::create_dir_all(&code).unwrap();
-        std::fs::write(code.join(".classpath"), OLD_CLASSPATH).unwrap();
-        prepare(Language::Java, &code);
-        let now = std::fs::read_to_string(code.join(".classpath")).unwrap();
-        assert_ne!(now, OLD_CLASSPATH, "o gerado antes é refeito");
-        std::fs::write(code.join(".classpath"), "<classpath>do usuário</classpath>").unwrap();
-        prepare(Language::Java, &code);
-        assert_eq!(std::fs::read_to_string(code.join(".classpath")).unwrap(), "<classpath>do usuário</classpath>");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
     /// O `$/progress` do servidor (o rust-analyzer indexando): começa, avança com a
     /// porcentagem e termina; o rótulo diz o quê e quanto, e some quando acaba (07/11: "se ele
     /// [é] lento tem que ter um progresso ou informar na IDE que ele ainda não está pronto").
@@ -1291,7 +963,7 @@ mod tests {
 
     #[test]
     fn uris_go_and_come_back() {
-        let p = if cfg!(windows) { PathBuf::from(r"C:\Users\Ana Souza\calc.pas") } else { PathBuf::from("/home/ana souza/calc.pas") };
+        let p = if cfg!(windows) { PathBuf::from(r"C:\Users\Ana Souza\calc.rs") } else { PathBuf::from("/home/ana souza/calc.rs") };
         let u = uri(&p);
         assert!(u.starts_with("file:///") && u.contains("%20"), "{u}");
         assert_eq!(path_of(&u), Some(p));

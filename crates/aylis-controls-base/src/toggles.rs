@@ -234,7 +234,7 @@ impl Component for RadioButton {
         ctx.repaint();
     }
 
-    // Marcado pelo código (o acesso tipado, o protocolo, o form que traz dois marcados): os
+    // Marcado pelo código (o acesso tipado, o Inspetor, o form que traz dois marcados): os
     // outros do grupo desmarcam como no clique.
     fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
         if name == "checked" && self.checked {

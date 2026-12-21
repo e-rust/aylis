@@ -95,7 +95,6 @@ pub const CLASSES: &[(&str, &str)] = &[
     ("EventInterceptor", ""),
     ("RenderSettings", "ui"),
     ("WindowSettings", "ui"),
-    ("BusyWatcher", ""),
     ("FolderWatcher", "folder-watcher"),
     ("ProcessWatcher", ""),
     ("OpenDialog", "ui"),

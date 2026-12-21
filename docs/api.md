@@ -1,7 +1,6 @@
 # Criar uma API
 
-Um projeto **console** ou **serviço** pode atender uma API HTTP, com o código em qualquer uma das 8
-linguagens. As rotas são componentes:
+Um projeto **console** ou **serviço** pode atender uma API HTTP. As rotas são componentes:
 você cadastra método, caminho, acesso, permissão e parâmetros numa tela, e escreve só a função que
 recebe o pedido e devolve a resposta.
 
@@ -15,9 +14,6 @@ recebe o pedido e devolve a resposta.
 | `ApiTable` | Uma tabela do banco na API, sem escrever as rotas. Opcional |
 | `ApiTask` | Uma tarefa agendada, com o mesmo acesso das rotas ao banco. Opcional |
 | `Database` | A conexão com o banco de dados. Opcional |
-
-Os exemplos deste guia são em Rust. As mesmas chamadas [nas outras linguagens](#o-código-nas-outras-linguagens)
-mudam só no jeito de escrever o nome.
 
 ## Começando
 
@@ -143,7 +139,7 @@ os limites e os valores aceitos, e o servidor confere tudo antes do handler.
 - **Um objeto com campos.** Um `object` (ou uma `list` de objetos) do corpo pode ter `fields`: os
   campos dele, conferidos como os parâmetros, com os obrigatórios, os limites e os padrões, e outros
   campos dentro. No handler, cada objeto tem um tipo próprio (`req.pedido.cliente.nome`,
-  `req.pedido.itens[0].qtd`), nas 8 linguagens e no cliente gerado. O erro diz o campo
+  `req.pedido.itens[0].qtd`), também no cliente gerado. O erro diz o campo
   (`pedido.itens[1].qtd: mínimo: 1`). No editor dos parâmetros, o `fields` abre o mesmo editor.
 - **Nomes de formulário.** Na query e no corpo, o nome pode ter ponto e colchetes, como o de um
   formulário antigo (`area.left`, `itens[0]`, `filtro[nome]`). No pedido e na documentação ele vai
@@ -238,42 +234,6 @@ servidor": o detalhe vai para o log, para não mostrar por fora o que falhou por
 
 Toda resposta leva o número do pedido no cabeçalho `X-Request-Id`, e o log tem o mesmo número: com ele, a
 reclamação de um cliente vira uma busca no log. No código, é o `ctx.request_id()`.
-
-### O código nas outras linguagens
-
-Fora do Rust, as funções da API ficam num arquivo próprio, separado dos eventos do DataModule. A IDE cria
-o esqueleto de cada uma, e o pedido tipado é gerado:
-
-```python
-def obter(req: DmClientesObterRequest, ctx: ApiContext):
-    cliente = ctx.db().first("select id, nome from clientes where id = :id", id=req.id)
-    if cliente is None:
-        raise ApiError.not_found("cliente")
-    return cliente
-```
-
-| Linguagem | Onde fica | A recusa | O banco |
-|---|---|---|---|
-| Python | `src/api/clientes.py` | `raise ApiError.conflict("...")` | `ctx.db().query(sql, id=3)` |
-| TypeScript | `src/api/clientes.ts` | `throw ApiError.conflict("...")` | `await ctx.db().query(sql, { id: 3 })` |
-| C# | `src/Api/DmClientesApi.cs` | `throw ApiError.Conflict("...")` | `ctx.Db().Query(sql, new { id = 3 })` |
-| Java | `src/api/DmClientesApi.java` | `throw ApiError.conflict("...")` | `ctx.db().query(sql, Map.of("id", 3))` |
-| Go | `src/api/clientes.go` | `return nil, aylis.ApiConflict("...")` | `ctx.Db().Query(sql, aylis.M{"id": 3})` |
-| C++ | `src/api/api_clientes.cpp` | `throw ApiError::conflict("...")` | `ctx.db().query(sql, {{"id", 3}})` |
-| Free Pascal | `src/api/api_clientes.pas` | `raise EApiError.Conflict('...')` | `Ctx.Db.Query(SQL, TJSONObject.Create(['id', 3]))` |
-
-- **Quem atende é o programa do Aylis**, e o seu código responde num processo ao lado. O banco, os tokens,
-  as travas, o cache e as conexões abertas são dele: você os usa pelo `ctx`, sem instalar driver nenhum.
-- **As funções rodam ao mesmo tempo**, como em Rust, e por isso não mexem nos componentes. O que elas
-  dividem (um cache seu) precisa de trava.
-- **De um evento** (um `Timer`), fale com quem está ligado pelo `api_send("grupo", mensagem)` do cliente do
-  Aylis, e limpe o cache pelo `api_clear_cache("nome")`.
-- **Um arquivo grande:** `save` (de um arquivo do formulário) e `save_body` (da rota com `stream_body`)
-  gravam direto no disco, sem passar pelo seu código. A resposta `file` também.
-- **Em Free Pascal**, o que o `Ctx` devolve e as respostas são liberados sozinhos no fim da função: não
-  chame `Free` neles.
-- **Desempenho:** cada pedido atravessa dois processos, o que custa uns 0,2 a 0,4 ms. Num computador
-  comum, uma rota simples atende de 8 mil (Free Pascal) a 58 mil (TypeScript) pedidos por segundo.
 
 ## Conexões que ficam abertas: WebSocket e eventos
 
@@ -864,40 +824,13 @@ erro de compilação no app. Uma cópia da documentação fica em `apis/<nome>.j
 a API na máquina compila do mesmo jeito. No lugar do `.aylisproj`, também serve o OpenAPI em JSON de uma
 API que não é do Aylis.
 
-### Nas outras linguagens
+O cliente fica em `generated/clients`: não edite esses arquivos, eles são refeitos a cada **Gerar
+código**.
 
-O mesmo cliente sai na linguagem do app. A chamada espera a resposta e a devolve; a tela continua
-respondendo enquanto isso. O que é obrigatório na rota vira argumento, e a recusa, uma exceção (em Go, o
-`error`):
-
-```python
-from clients.anexos import Anexos
-
-api = Anexos(frmPrincipal.httpApi)
-api.sign_in(api.conta.entrar("admin", senha).token)
-pagina = api.anexos.listar(search="nota")
-api.anexos.acompanhar(frmPrincipal.evtAvisos)
-```
-
-| Linguagem | Onde fica | Os opcionais |
-|---|---|---|
-| Python | `src/clients/anexos.py` | argumentos com nome |
-| C# | `src/Clients/Anexos.cs` | argumentos com nome |
-| Java | `src/clients/Anexos.java` | um objeto (`AnexosListarOptions`) |
-| Go | `src/clients/anexos/anexos.go` | uma struct (`AnexosListarOptions`) |
-| C++ | `src/clients/anexos.hpp` | uma struct (`AnexosListarOptions`) |
-| Free Pascal | `src/clients/api_anexos.pas` | um registro (`TAnexosListarOptions`) |
-| TypeScript | `generated/clients/anexos.ts` | um objeto |
-
-Não edite esses arquivos: eles são refeitos a cada **Gerar código**. Os seus, na mesma pasta, ficam como
-estão. A tela **APIs usadas…** mostra o exemplo na linguagem do projeto.
-
-Quem faz o pedido é a tela, e o conteúdo passa por ela até o seu código. Com a tela em outra máquina ou no
-navegador (a ponte, `--bridge`), uma resposta grande vem em pedaços, e o seu código recebe a resposta
-inteira. Ela fica na memória dos dois lados: o `max_response_size` do `HttpClient` limita o tamanho
-(16 MB, se você não mudar). Para um arquivo grande, use a função que grava (`baixar_to`): ele vai para o
-disco da máquina da tela, sem passar pelo seu código (o `max_response_size` também vale). No navegador, ela é o download dele: vale só o nome
-do arquivo, que vai para a pasta de downloads.
+Quem faz o pedido é a tela, pelo `HttpClient`. A resposta fica na memória: o `max_response_size` do
+`HttpClient` limita o tamanho (16 MB, se você não mudar). Para um arquivo grande, use a função que grava
+(`baixar_to`): ele vai direto para o disco, aos pedaços (o `max_response_size` também vale). No navegador,
+ela é o download dele: vale só o nome do arquivo, que vai para a pasta de downloads.
 
 **Numa página da web**, fora do Aylis, use o cliente em TypeScript. É um arquivo só, sem dependências, e
 também recebe os eventos (SSE). Ele sai em **Rotas da API → Documentação… → Exportar…**, escolhendo `.ts`:

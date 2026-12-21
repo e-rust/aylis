@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use aylis_project::{FileStamp, Language};
+use aylis_project::FileStamp;
 use serde_json::{Value, json};
 
 use crate::Target;
@@ -32,24 +32,31 @@ pub enum Dep {
     /// Um programa procurado no PATH pelo nome: onde estava e a marca (`None`: não achado).
     Program(String, Option<(PathBuf, Option<FileStamp>)>),
     /// Uma variável de ambiente (`None`: não definida). Com `@` na frente, um valor que a
-    /// conferência recebeu ([`Inputs`]), como o caminho do `aylis-host`.
+    /// conferência recebeu ([`Inputs`]).
     Value(String, Option<String>),
 }
 
-/// O que a conferência recebeu de quem pediu (entra nas marcas como [`Dep::Value`] com `@`).
+/// Os valores que não são arquivo nem variável que se possa guardar (entram nas marcas como
+/// [`Dep::Value`] com `@`): se há a senha da assinatura, nunca o valor dela.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Inputs {
-    pub aylis_host: Option<String>,
+    pub values: BTreeMap<String, Option<String>>,
 }
 
 impl Inputs {
+    /// Os de agora.
+    pub fn current() -> Self {
+        let has_password = std::env::var_os(crate::codesign::PASSWORD_ENV).is_some().to_string();
+        Self { values: [(format!("@{SIGN_PASSWORD}"), Some(has_password))].into_iter().collect() }
+    }
+
     fn get(&self, name: &str) -> Option<String> {
-        match name {
-            "@aylis-host" => self.aylis_host.clone(),
-            _ => None,
-        }
+        self.values.get(name).cloned().flatten()
     }
 }
+
+/// O nome da marca de "há a senha da assinatura" ([`Inputs::current`]).
+pub const SIGN_PASSWORD: &str = "sign_password";
 
 impl Dep {
     /// Continua como estava quando foi anotada.
@@ -145,7 +152,7 @@ pub fn note_var(name: &str) {
     }
 }
 
-/// Anota um valor recebido (`@aylis-host`).
+/// Anota um valor de [`Inputs`] (`@sign_password`).
 pub fn note_input(name: &str, value: Option<String>) {
     note(Dep::Value(format!("@{name}"), value));
 }
@@ -292,8 +299,8 @@ pub fn store(path: &Path, updates: &BTreeMap<String, Entry>) {
 }
 
 /// A chave de uma plataforma numa linguagem (`android|rust`).
-pub fn key(target: Target, language: Language) -> String {
-    format!("{}|{}", target_key(target), language.folder())
+pub fn key(target: Target) -> String {
+    format!("{}|rust", target_key(target))
 }
 
 /// A chave da conferência do Rust (a mesma para todas as plataformas).
@@ -370,10 +377,10 @@ fn check_from_json(v: &Value) -> Option<Check> {
 
 /// O resultado guardado de cada plataforma, como está (para a tela abrir na hora), com a hora
 /// em que foi conferido.
-pub fn cached(language: Language) -> Vec<(Target, Vec<Check>, u64)> {
+pub fn cached() -> Vec<(Target, Vec<Check>, u64)> {
     let Some(path) = file() else { return Vec::new() };
     let cache = load(&path);
-    Target::ALL.into_iter().filter_map(|t| cache.entries.get(&key(t, language)).map(|e| (t, e.checks.clone(), e.saved))).collect()
+    Target::ALL.into_iter().filter_map(|t| cache.entries.get(&key(t)).map(|e| (t, e.checks.clone(), e.saved))).collect()
 }
 
 #[cfg(test)]
@@ -382,7 +389,7 @@ mod tests {
 
     fn sample() -> Check {
         let mut fix = Fix { description: "Adiciona os alvos".into(), command: vec!["rustup".into(), "target".into(), "add".into()], interactive: false, fetch: None, env: Vec::new(), after: None };
-        fix.env.push(("GOBIN".into(), "C:\\x".into()));
+        fix.env.push(("RUSTUP_TOOLCHAIN".into(), "stable".into()));
         Check { target: Target::Android, name: "Alvos do Rust para Android".into(), status: Status::Missing, detail: "faltam x".into(), fix: Some(fix), help: None }
     }
 
@@ -404,13 +411,13 @@ mod tests {
                 Dep::Program("cargo".into(), Some((PathBuf::from("C:\\cargo.exe"), Some(FileStamp { nanos: 5, len: 6 })))),
                 Dep::Program("nada".into(), None),
                 Dep::Value("ANDROID_HOME".into(), None),
-                Dep::Value("@aylis-host".into(), Some("h".into())),
+                Dep::Value("@sign_password".into(), Some("h".into())),
             ],
             checks: vec![sample(), Check { help: Some("ajuda".into()), fix: None, status: Status::Warning, ..sample() }],
             extra: json!({ "x": 1 }),
         };
         let mut updates = BTreeMap::new();
-        updates.insert(key(Target::Android, Language::Rust), entry.clone());
+        updates.insert(key(Target::Android), entry.clone());
         Cache::merge_into(&file, &updates).unwrap();
         // Uma segunda gravação (outro processo) mantém a primeira.
         let mut other = BTreeMap::new();
@@ -418,7 +425,7 @@ mod tests {
         Cache::merge_into(&file, &other).unwrap();
         let back = Cache::read(&file);
         assert_eq!(back.entries.len(), 2);
-        assert_eq!(back.entries[&key(Target::Android, Language::Rust)], entry);
+        assert_eq!(back.entries[&key(Target::Android)], entry);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -430,14 +437,14 @@ mod tests {
         let ((), deps) = record(|| {
             note_path(&tool);
             note_path(&dir.join("ainda-nao-existe"));
-            note_input("aylis-host", Some("a".into()));
+            note_input(SIGN_PASSWORD, Some("a".into()));
         });
         assert_eq!(deps.len(), 3);
-        let inputs = Inputs { aylis_host: Some("a".into()) };
+        let inputs = Inputs { values: [("@sign_password".to_string(), Some("a".to_string()))].into_iter().collect() };
         let entry = Entry { saved: now(), deps, checks: vec![sample()], extra: Value::Null };
         assert!(entry.valid(&inputs, now()));
-        // Outro aylis-host: confere de novo.
-        assert!(!entry.valid(&Inputs { aylis_host: None }, now()));
+        // Outro valor: confere de novo.
+        assert!(!entry.valid(&Inputs::default(), now()));
         // Velho demais.
         assert!(!entry.valid(&inputs, now() + MAX_AGE_SECS));
         // O que não existia apareceu (um SDK instalado).

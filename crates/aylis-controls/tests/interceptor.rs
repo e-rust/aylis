@@ -141,7 +141,7 @@ fn a_remote_interceptor_holds_the_event_until_it_answers() {
     let (mut ui, form, button) = setup();
     let i = ui.add(EventInterceptor::default(), form);
     ui.set_prop(i, "on_intercept", "interceptar").unwrap();
-    // O "backend": adia toda pergunta, como o aylis-remote.
+    // O "backend": adia toda pergunta, como o aylis-automation.
     let asked = Rc::new(RefCell::new(Vec::new()));
     let a = asked.clone();
     ui.set_event_sink(move |ui, _, event, _, _| {

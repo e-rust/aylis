@@ -31,7 +31,6 @@ fn the_catalog_enums_are_in_the_prelude() {
     let _: Option<aylis::prelude::BlendCompositor> = None;
     let _: Option<aylis::prelude::BlendMode> = None;
     let _: Option<aylis::prelude::BorderStyle> = None;
-    let _: Option<aylis::prelude::BusyAction> = None;
     let _: Option<aylis::prelude::CalendarView> = None;
     let _: Option<aylis::prelude::CallAudioRoute> = None;
     let _: Option<aylis::prelude::CallEndReason> = None;

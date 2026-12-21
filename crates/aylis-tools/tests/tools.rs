@@ -17,8 +17,6 @@ fn finds_locations_in_output_lines() {
     let dir = temp_project();
     let rust = location_in("thread 'main' panicked at src/forms/principal.rs:12:5:", &dir).unwrap();
     assert_eq!((rust.file, rust.line, rust.column), (dir.join("src/forms/principal.rs"), 12, 5));
-    let py = location_in(&format!("  File \"{}\", line 7, in <module>", dir.join("src/main.py").display()), &dir).unwrap();
-    assert_eq!((py.line, py.column), (7, 1));
     assert!(location_in("   Compiling aylis v0.1.0", &dir).is_none());
     assert!(location_in("src/nao_existe.rs:1:1", &dir).is_none(), "só arquivos que existem");
 }
@@ -44,7 +42,7 @@ fn parses_compiler_messages() {
 #[test]
 fn versions_and_names() {
     assert_eq!(parse_version("rustc 1.99.0 (abc 2026-08-27)"), Some((1, 99, 0)));
-    assert_eq!(parse_version("Python 3.11.9"), Some((3, 11, 9)));
+    assert_eq!(parse_version("openjdk version \"17.0.12\" 2024-07-16"), Some((17, 0, 12)));
     assert_eq!(parse_version("sem versão"), None);
     let lock = std::env::temp_dir().join(format!("aylis_tools_lock_{}", std::process::id()));
     std::fs::write(&lock, "[[package]]\nname = \"wasm-bindgen\"\nversion = \"0.2.129\"\n").unwrap();
@@ -55,10 +53,9 @@ fn versions_and_names() {
 }
 
 /// O Windows ARM64: o alvo do `aylis-tool` (publicar, executar, verificar) só a partir de um
-/// Windows, só em Rust, com o `--target` do Rust; e o Linux pelo WSL em todas as linguagens.
+/// Windows, com o `--target` do Rust; e o Linux pelo WSL só a partir do Windows.
 #[test]
 fn the_windows_arm64_and_wsl_targets() {
-    use aylis_project::Language;
     let arm = Target::WindowsArm64;
     assert_eq!(arm.id(), "windows-arm64");
     assert_eq!(arm.rust_triple(), Some(aylis_tools::WINDOWS_ARM64_TRIPLE));
@@ -66,16 +63,14 @@ fn the_windows_arm64_and_wsl_targets() {
     assert!(Target::ALL.contains(&arm));
     assert_eq!(Target::from_id("windows-arm64"), cfg!(windows).then_some(arm));
     assert_eq!(Target::from_id("ARM64"), cfg!(windows).then_some(arm));
-    assert_eq!(Target::available(Language::Rust).contains(&arm), cfg!(windows));
-    assert!(!Target::available(Language::Go).contains(&arm), "o backend das outras linguagens não sai para ARM64");
-    assert_eq!(Target::available(Language::Go).contains(&Target::Linux), cfg!(windows));
+    assert_eq!(Target::available().contains(&arm), cfg!(windows));
     assert!(!aylis_tools::windows_arm64_machine() || cfg!(windows));
     // Numa máquina que não é ARM64, o Executar recusa com a mensagem, sem compilar.
     if cfg!(windows) && !aylis_tools::windows_arm64_machine() {
         let base = std::env::temp_dir().join(format!("aylis_arm64_run_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        let project = aylis_project::create(&base, "OlaArm", Language::Rust).unwrap();
+        let project = aylis_project::create(&base, "OlaArm").unwrap();
         let result = aylis_tools::run::run(&project, &aylis_tools::run::Options::new(arm), &Control::new(), &mut |_| {});
         assert_eq!(result.unwrap_err(), aylis_tools::run::ARM64_RUN_REFUSED);
         let _ = std::fs::remove_dir_all(&base);
@@ -109,11 +104,11 @@ fn a_cancelled_control_stops_the_process() {
 fn vscode_debug_configuration() {
     let base = std::env::temp_dir().join(format!("aylis_tools_dbg_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
-    let project = aylis_project::create(&base, "Loja", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Loja").unwrap();
     let vscode = project.dir().join(".vscode");
     std::fs::create_dir_all(&vscode).unwrap();
     // uma configuração do usuário que deve continuar
-    std::fs::write(vscode.join("launch.json"), "// comentário\n{ \"version\": \"0.2.0\", \"configurations\": [ { \"name\": \"minha\", \"type\": \"node\" } ] }").unwrap();
+    std::fs::write(vscode.join("launch.json"), "// comentário\n{ \"version\": \"0.2.0\", \"configurations\": [ { \"name\": \"minha\", \"type\": \"lldb\" } ] }").unwrap();
     debug::write_vscode(&project).unwrap();
     debug::write_vscode(&project).unwrap(); // de novo: não duplica
     let launch: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(vscode.join("launch.json")).unwrap()).unwrap();
@@ -126,26 +121,13 @@ fn vscode_debug_configuration() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// O depurador da IDE (o CodeLLDB) entra na verificação do desktop: instalado, ou com o
+/// instalador.
 #[test]
-fn each_host_language_checks_its_debugger() {
-    use aylis_project::Language;
-    let expected = [
-        (Language::Go, "Delve"),
-        (Language::CSharp, "netcoredbg"),
-        (Language::TypeScript, "js-debug"),
-        (Language::Java, "jdb"),
-        (Language::Pascal, "CodeLLDB"),
-        (Language::Cpp, "CodeLLDB"),
-    ];
-    for (lang, debugger) in expected {
-        let checks = env::check(lang, &[Target::Desktop], None);
-        let check = checks.iter().find(|c| c.name.starts_with(debugger)).unwrap_or_else(|| panic!("{}: sem a verificação do {debugger}", lang.name()));
-        // Instalado, ou com o instalador (ou a instrução, no jdb).
-        assert!(check.status == env::Status::Ok || check.fix.is_some() || check.help.is_some(), "{}: {:?}", lang.name(), check.detail);
-        if let Some(fix) = &check.fix {
-            assert!(fix.description.contains(debugger.split(' ').next().unwrap()), "{}", fix.description);
-        }
-    }
+fn the_desktop_check_has_the_debugger() {
+    let checks = env::check(&[Target::Desktop]);
+    let check = checks.iter().find(|c| c.name.starts_with("CodeLLDB")).expect("a verificação do CodeLLDB");
+    assert!(check.status == env::Status::Ok || check.fix.is_some() || check.help.is_some(), "{:?}", check.detail);
 }
 
 #[test]
@@ -153,7 +135,7 @@ fn ray_tracing_forms_take_the_dxc_compiler_along() {
     let base = std::env::temp_dir().join(format!("aylis_raios_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).unwrap();
-    let project = aylis_project::create(&base, "Raios", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Raios").unwrap();
     assert!(!publish::uses_ray_tracing(&project));
     let form = project.file("forms/principal.json");
     let text = std::fs::read_to_string(&form).unwrap();

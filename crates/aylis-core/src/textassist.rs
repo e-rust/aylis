@@ -11,7 +11,7 @@
 //! [`WordList`] é um motor pronto com uma lista de palavras; [`Chain`] junta dois motores
 //! (o do app primeiro, o nativo depois).
 //!
-//! Pelo form (e pelo protocolo, nas outras linguagens), o motor é um provedor: o campo aponta
+//! Pelo form (e pelo nome), o motor é um provedor: o campo aponta
 //! um componente corretor pela propriedade `spell_provider` (o `SystemSpellChecker`, o
 //! `WordListSpellChecker`, o `HunspellSpellChecker`), e cada provedor pode passar adiante as
 //! palavras que não conhece ([`SpellFallback`](crate::providers::SpellFallback)). Sem

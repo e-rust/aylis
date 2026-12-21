@@ -1,4 +1,4 @@
-//! O NodeGraph pelo registro, como o protocolo, a API C e as outras linguagens o usam: as
+//! O NodeGraph pelo registro, como o form, o Inspetor e o MCP o usam: as
 //! propriedades `nodes`, `cables` e `zones` (listas de registros em JSON) e os métodos do
 //! `invoke` (`add_node`, `connect`, `set_level`...).
 
@@ -55,7 +55,7 @@ fn the_lists_are_typed_record_properties() {
     assert!(ui.component(g).unwrap().methods().iter().any(|m| m.name == "add_node" && m.args == [PropKind::Record(&GRAPH_NODE)]));
 }
 
-/// Montado pelas propriedades (o que o form e o `set_prop` do protocolo fazem) e lido de volta.
+/// Montado pelas propriedades (o que o form e o `set_prop` fazem) e lido de volta.
 #[test]
 fn a_graph_is_built_by_the_properties() {
     let (mut ui, g) = graph();

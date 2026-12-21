@@ -1,7 +1,7 @@
 //! Itens que um controle desenha sozinho (as abas de um TabControl, as linhas de um ListBox,
 //! os itens de um menu, as células de um grid) descritos para quem não vê a tela: os
-//! leitores de tela e a automação do sistema (UI Automation no Windows), o protocolo do
-//! inspetor e os testes. Cada item tem papel, nome, posição e estado, e aceita clicar ou
+//! leitores de tela e a automação do sistema (UI Automation no Windows), os comandos do
+//! Inspetor e os testes. Cada item tem papel, nome, posição e estado, e aceita clicar ou
 //! selecionar — sem mandar evento de mouse para a janela.
 
 use crate::geometry::RectF;

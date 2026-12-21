@@ -62,7 +62,7 @@ pub(crate) fn answer(ui: &mut Ui, mix: &BTreeMap<String, String>, command: &Valu
             Ok(Value::Null)
         }
         // A IDE olha de fora: a senha sai mascarada (o Inspetor, o `app_command` do MCP).
-        _ => aylis_remote::execute_outside(ui, command),
+        _ => aylis_automation::execute_outside(ui, command),
     };
     match result {
         Ok(v) => json!({ "id": id, "ok": v }),
@@ -173,7 +173,7 @@ fn dialog_result(ui: &mut Ui, command: &Value) -> Result<Value, String> {
 /// controle (ou o `on_files_drop` do form) aceitou.
 fn drop_files(ui: &mut Ui, command: &Value) -> Result<Value, String> {
     let target = command.get("target").ok_or("falta \"target\" (o form)")?;
-    let id = aylis_remote::resolve(ui, target)?;
+    let id = aylis_automation::resolve(ui, target)?;
     let root = ui.root_of(id);
     let files: Vec<String> = command.get("files").and_then(Value::as_array).ok_or("falta \"files\"")?.iter().filter_map(Value::as_str).map(str::to_string).collect();
     ui.layout();
@@ -202,7 +202,7 @@ fn profile_take() -> Value {
 /// cartão, uma lista), como está na tela.
 fn snapshot(ui: &mut Ui, command: &Value) -> Result<Value, String> {
     if let Some(target) = command.get("target").filter(|t| !t.is_null()) {
-        let id = aylis_remote::resolve(ui, target)?;
+        let id = aylis_automation::resolve(ui, target)?;
         ui.layout();
         // Sem o cursor de texto e o realce do mouse do momento (B03).
         ui.set_still_picture(true);
@@ -213,7 +213,7 @@ fn snapshot(ui: &mut Ui, command: &Value) -> Result<Value, String> {
         return Ok(Value::String(base64(png)));
     }
     let form = match command.get("form").filter(|f| !f.is_null()) {
-        Some(f) => aylis_remote::resolve(ui, f)?,
+        Some(f) => aylis_automation::resolve(ui, f)?,
         None => *ui.open_forms().first().ok_or("nenhum form aberto")?,
     };
     ui.layout();

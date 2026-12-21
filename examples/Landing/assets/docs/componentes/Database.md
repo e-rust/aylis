@@ -12,6 +12,7 @@ A conexão com um banco de dados, do lado do servidor (uma API, um serviço). Di
 |---|---|---|---|
 | `log_statements` | Registrar os comandos SQL | um de: `slow`, `all`, `off` | Os comandos que vão para o log e para o `on_statement`. |
 | `slow_statement` | Comando demorado a partir de | duração (ms) | A partir de quanto tempo um comando é lento, em ms. |
+| `text_as_varchar` | Texto como varchar | lógico | Só no SQL Server: os parâmetros de texto vão como `varchar` (`CAST(@P1 AS VARCHAR(8000))`), e não como `nvarchar`. Para as colunas `varchar`: comparadas com um `nvarchar`, o banco converte a coluna inteira e deixa de usar o índice dela. O caractere que não existe na página de código do banco vira `?`, por isso nasce desligado. |
 
 ### Dados
 

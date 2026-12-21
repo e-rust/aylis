@@ -62,4 +62,7 @@ impl AppLink {
     pub fn move_to_trash(self, ui: &mut Ui, paths: &[&str]) -> Result<(), String> {
         handles::try_call(ui, self.id, "move_to_trash", &[handles::list_value(paths)]).map(|_| ())
     }
+    pub fn reveal(self, ui: &mut Ui, path: &str) -> Result<(), String> {
+        handles::try_call(ui, self.id, "reveal", &[PropValue::String(path.to_string())]).map(|_| ())
+    }
 }

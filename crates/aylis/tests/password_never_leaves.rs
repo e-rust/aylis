@@ -1,6 +1,6 @@
 //! A senha nunca sai da tela (N3 da auditoria de usabilidade): todo controle de toda classe
 //! registrada que se declara senha (`password`) recebe um segredo conhecido, e o teste confere
-//! que ele não aparece em nada que leva a tela para fora: o protocolo de quem olha de fora (o
+//! que ele não aparece em nada que leva a tela para fora: os comandos de quem olha de fora (o
 //! Inspetor e o `app_command` da IDE: `get`, `props`, `save`, `batch`), o `ui_get` do agente do
 //! `McpServer` (pelo HTTP de verdade) e a gravação do `EventRecorder` (com o Espaço e o AltGr
 //! digitados). O backend, que é o próprio app, continua lendo a senha. A árvore de
@@ -101,7 +101,7 @@ fn the_password_of_every_class_never_leaves_the_screen() {
         let target = id.to_u64();
 
         // O backend é o app: lê a senha.
-        let own = aylis_remote::execute(&mut ui, &json!({ "cmd": "get", "target": target, "prop": "text" })).unwrap();
+        let own = aylis_automation::execute(&mut ui, &json!({ "cmd": "get", "target": target, "prop": "text" })).unwrap();
         assert_eq!(own, json!(secret), "{class}: o backend lê a senha");
 
         // Quem olha de fora (o Inspetor e o `app_command` da IDE), por todos os comandos de leitura.
@@ -112,10 +112,10 @@ fn the_password_of_every_class_never_leaves_the_screen() {
             json!({ "cmd": "save", "target": form.to_u64() }),
             json!({ "cmd": "batch", "commands": [{ "cmd": "get", "target": target, "prop": "text" }] }),
         ] {
-            let out = aylis_remote::execute_outside(&mut ui, &command).map(|v| v.to_string()).unwrap_or_else(|e| e);
+            let out = aylis_automation::execute_outside(&mut ui, &command).map(|v| v.to_string()).unwrap_or_else(|e| e);
             leaks(&format!("{command}"), &out);
         }
-        let masked = aylis_remote::execute_outside(&mut ui, &json!({ "cmd": "get", "target": target, "prop": "text" })).unwrap();
+        let masked = aylis_automation::execute_outside(&mut ui, &json!({ "cmd": "get", "target": target, "prop": "text" })).unwrap();
         assert_eq!(masked, json!("•".repeat(secret.chars().count())), "{class}: o valor de fora é só `•`");
 
         // O agente do `McpServer`: uma propriedade e todas.

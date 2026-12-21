@@ -253,8 +253,8 @@ if let Some(rgba) = ui.icon_rgba("material:notifications", Color::rgb(0x1e, 0x88
 }
 ```
 
-Pelo protocolo (e nas outras linguagens), é o método `icon_rgba(name, color, side)` de
-qualquer controle `Icon` (o ícone pedido não precisa ser o dele), que devolve os pixels em
+Pelo nome (nos comandos em JSON dos roteiros de teste e do MCP), é o método
+`icon_rgba(name, color, side)` de qualquer controle `Icon` (o ícone pedido não precisa ser o dele), que devolve os pixels em
 base64:
 
 ```json

@@ -156,6 +156,11 @@ pub struct Database {
     pub log_statements: DbLog,
     /// A partir de quanto tempo um comando é lento, em ms.
     pub slow_statement: u32,
+    /// Só no SQL Server: os parâmetros de texto vão como `varchar` (`CAST(@P1 AS VARCHAR(8000))`),
+    /// e não como `nvarchar`. Para as colunas `varchar`: comparadas com um `nvarchar`, o banco
+    /// converte a coluna inteira e deixa de usar o índice dela. O caractere que não existe na
+    /// página de código do banco vira `?`, por isso nasce desligado.
+    pub text_as_varchar: bool,
     pool: Option<DbPool>,
 }
 
@@ -182,6 +187,7 @@ impl Default for Database {
             migrations: String::new(),
             log_statements: DbLog::Slow,
             slow_statement: 1_000,
+            text_as_varchar: false,
             pool: None,
         }
     }
@@ -212,7 +218,8 @@ impl Component for Database {
         connect_timeout: u32 as Duration => "Limits",
         statement_timeout: u32 as Duration => "Limits",
         log_statements: DbLog => "Behavior",
-        slow_statement: u32 as Duration => "Behavior";
+        slow_statement: u32 as Duration => "Behavior",
+        text_as_varchar: bool => "Behavior";
         events: on_statement: DbStatementLog
     }
 
@@ -332,6 +339,7 @@ impl Database {
             session: session_variables(&c.session_variables, driver.dialect().name).map_err(wrong)?,
             log: c.log_statements,
             slow_statement: ms(c.slow_statement),
+            text_as_varchar: c.text_as_varchar,
         };
         let pool = DbPool::new(driver, target, settings);
         if ui.has_handler(id, "on_statement") {

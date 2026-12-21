@@ -1,15 +1,13 @@
-//! Código dos eventos (o duplo clique no evento), em Rust ou Python.
+//! Código dos eventos (o duplo clique no evento), em Rust.
 //!
-//! Num projeto ([`generate`]):
+//! Num projeto ([`generate`]), na pasta `rust/`:
 //!
 //! ```text
-//! Rust (uma pasta por dono)                       Python
-//! Cargo.toml             (se não existir)         src/main.py           (se não existir)
-//! build.rs               (se não existir)         src/aylis_client.py    (se não existir)
+//! Cargo.toml             (se não existir)
+//! build.rs               (se não existir)
 //! src/lib.rs             (do usuário; criado uma vez)
 //! src/main.rs            (do usuário; criado uma vez)
-//! src/forms/<form>.rs    (do usuário: só ganha   src/forms/__init__.py (sempre refeito)
-//!                         os handlers novos)     src/forms/<form>.py   (atualizado)
+//! src/forms/<form>.rs    (do usuário: só ganha os handlers novos)
 //! generated/mod.rs       (sempre refeito: o registro e os arquivos dos forms)
 //! generated/components.rs (sempre refeito: a struct de cada form e o acesso tipado)
 //! ```
@@ -25,7 +23,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::{Language, Project, ProjectKind, file_stem_for};
+use crate::{Project, ProjectKind, file_stem_for};
 
 const BEGIN: &str = "aylis-ide:register-begin";
 const END: &str = "aylis-ide:register-end";
@@ -34,8 +32,7 @@ const END: &str = "aylis-ide:register-end";
 ///
 /// Procura, nesta ordem: a pasta `aylis/` ao lado do executável (a
 /// IDE instalada, veja `aylis-tool installer-ide`); a pasta onde este crate foi compilado
-/// (rodando de dentro do repositório). A instalação sem o suporte a Rust só tem os
-/// `resources/`: os projetos em Rust precisam também dos `crates/`.
+/// (rodando de dentro do repositório).
 pub fn aylis_root() -> String {
     static ROOT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     ROOT.get_or_init(|| {
@@ -148,13 +145,13 @@ pub fn aylis_source(project: &Project, crate_dir: &Path) -> AylisSource {
 }
 
 /// A pasta do Aylis (um clone do repositório ou a instalação) mais próxima acima de `dir`
-/// (absoluto, com `/`): a que tem `crates/aylis`, `crates/aylis-core` e `clients/`. Uma
+/// (absoluto, com `/`): a que tem `crates/aylis`, `crates/aylis-core` e `resources/components.json`. Uma
 /// consulta ao disco por nível, e as outras só no nível que parece ser (o OneDrive é lento).
 fn aylis_checkout_of(dir: &str) -> Option<String> {
     Path::new(dir)
         .ancestors()
         .skip(1)
-        .find(|d| d.join("crates/aylis-core/Cargo.toml").is_file() && d.join("crates/aylis/Cargo.toml").is_file() && d.join("clients").is_dir())
+        .find(|d| d.join("crates/aylis-core/Cargo.toml").is_file() && d.join("crates/aylis/Cargo.toml").is_file() && d.join("resources/components.json").is_file())
         .map(|d| d.to_string_lossy().replace('\\', "/").trim_end_matches('/').to_string())
 }
 
@@ -172,15 +169,6 @@ fn project_dir_of(dir: &str) -> Option<String> {
         current = d.parent();
     }
     None
-}
-
-/// `<projeto>/.aylis/sdk`, a pasta do aylis desta máquina vista de dentro do projeto (criada se
-/// faltar). O servidor de linguagem do Java acha por ela o cliente (`clients/java`), que fica
-/// fora da pasta do código.
-pub fn sdk_dir(project_dir: &Path) -> Option<PathBuf> {
-    let project = project_dir.display().to_string().replace('\\', "/");
-    ensure_sdk_link(&project, &aylis_root());
-    Some(project_dir.join(".aylis").join("sdk")).filter(|p| p.is_dir())
 }
 
 /// Deixa `<projeto>/.aylis/sdk` apontando para o aylis em `root` (a junção do Windows, sem
@@ -284,8 +272,8 @@ pub fn form_handlers(layout: &str) -> Result<(String, Vec<String>), String> {
 
 thread_local! {
     /// Os handlers ligados a eventos que perguntam no form que está sendo gerado ((form,
-    /// handler) → evento): o esqueleto sai com a assinatura certa (o `var` do Pascal, o `Result` do
-    /// Rust).
+    /// handler) → evento): o esqueleto sai com a assinatura certa (o `Result` com a
+    /// resposta).
     static QUESTIONS: std::cell::RefCell<std::collections::HashMap<(String, String), String>> = std::cell::RefCell::new(Default::default());
     /// (form, handler) → a classe e o evento de cada ligação: a assinatura tipada.
     static EVENTS: std::cell::RefCell<std::collections::HashMap<(String, String), Vec<(String, String)>>> = std::cell::RefCell::new(Default::default());
@@ -344,9 +332,8 @@ fn collect(node: &Value, out: &mut Vec<String>) {
     }
 }
 
-/// Gera (ou atualiza) o código do projeto: o da linguagem ativa e, nas outras linguagens que
-/// já têm pasta, os handlers novos (vazios) e os renomeados — nenhuma fica sem a função que
-/// o form chama. Depois anota o estado de cada handler ([`crate::sync`]). Devolve os
+/// Gera (ou atualiza) o código do projeto: os handlers novos (vazios) e os renomeados, o acesso
+/// tipado e o registro. Depois anota o estado de cada handler ([`crate::sync`]). Devolve os
 /// arquivos escritos.
 ///
 /// Só os forms que mudaram desde a última geração são lidos (os de pedaço do acesso tipado
@@ -363,10 +350,6 @@ pub fn changed_forms(project: &Project) -> Option<Vec<String>> {
 
 pub fn generate(project: &Project) -> Result<Vec<PathBuf>, String> {
     project.migrate_layout()?;
-    let mut languages = project.code_languages();
-    if !languages.contains(&project.language) {
-        languages.push(project.language);
-    }
     // O que mudou, olhado antes de gerar (a geração põe os pedaços em dia): os forms e as units
     // que o usuário mexeu depois da última geração (uma assinatura de antes é atualizada).
     let stale = crate::bindings::stale_forms(project);
@@ -380,22 +363,14 @@ pub fn generate(project: &Project) -> Result<Vec<PathBuf>, String> {
     };
     // A documentação das APIs usadas vem antes: o código dos clientes sai dela.
     let mut written = crate::apiclient::refresh(project)?;
-    let mut cited = Vec::new();
-    for language in languages {
-        let p = project.with_language(language);
-        let own = if language == project.language { stale.clone() } else { crate::bindings::stale_forms(&p) };
-        let changed = union(own, &touched);
-        crate::sync::apply_renames_in(&p, changed.as_deref())?;
-        let (files, cites) = generate_language(&p, changed.as_deref())?;
-        written.extend(files);
-        if language == project.language {
-            cited = cites;
-        }
-    }
-    let record = union(stale, &touched);
+    let changed = union(stale, &touched);
+    crate::sync::apply_renames_in(project, changed.as_deref())?;
+    let (files, cited) = generate_code(project, changed.as_deref())?;
+    written.extend(files);
+    let record = changed;
     crate::sync::record_in(project, record.as_deref())?;
-    // Só os ícones e as animações citados vão para o app (uma vez, para todas as linguagens):
-    // os dos forms da lista de cada um, e o código do usuário lido numa passada.
+    // Só os ícones e as animações citados vão para o app: os dos forms da lista de cada um, e o
+    // código do usuário lido numa passada.
     written.extend(sync_assets_from(project, &cited)?);
     Ok(written)
 }
@@ -403,13 +378,12 @@ pub fn generate(project: &Project) -> Result<Vec<PathBuf>, String> {
 /// Só o código do form `form` (o F12, abrir o código dele): a unit com os handlers novos e os
 /// renomeados, e o acesso tipado aos componentes. O que é de compilar (o `Cargo.toml` e as
 /// features, os ícones, o registro dos handlers) fica para o "Gerar código" e o Executar. Um
-/// form sem unit ainda, ou outra linguagem que não Rust ou Python (um arquivo para todos os
-/// forms), gera tudo.
+/// form sem unit ainda gera tudo.
 pub fn generate_form(project: &Project, form: &str) -> Result<Vec<PathBuf>, String> {
     let Some(entry) = project.form(form) else { return generate(project) };
     let forms_dir = project.code_dir().join("src/forms");
     let unit_exists = form_source(project, form).is_some_and(|p| p.is_file());
-    if !matches!(project.language, Language::Rust | Language::Python) || !unit_exists {
+    if !unit_exists {
         return generate(project);
     }
     project.migrate_layout()?;
@@ -432,11 +406,7 @@ pub fn generate_form(project: &Project, form: &str) -> Result<Vec<PathBuf>, Stri
     }
     // As rotas da API: o pedido tipado e o registro delas são de um arquivo só, do projeto todo.
     let uses_api = code.classes.iter().any(|c| ["ApiModule", "ApiServer", "ApiTask"].contains(&c.as_str()));
-    // Fora do Rust, o registro da API é chamado pelo dos forms: a primeira vez é da geração inteira.
-    if uses_api && crate::apihosts::generated_files(project.language).iter().any(|f| !project.code_dir().join(f).exists()) {
-        return generate(project);
-    }
-    let api = uses_api && project.language == Language::Rust;
+    let api = uses_api;
     if api && !read(&project.code_dir().join("generated/mod.rs")).is_some_and(|t| t.contains("pub mod api;")) {
         return generate(project);
     }
@@ -444,8 +414,6 @@ pub fn generate_form(project: &Project, form: &str) -> Result<Vec<PathBuf>, Stri
     let mut written = vec![path];
     if api {
         crate::apigen::generate(project, &code.classes, &mut written)?;
-    } else if uses_api {
-        crate::apihosts::generate(project, &mut written)?;
     }
     written.extend(crate::bindings::generate_in(project, Some(&entry.name))?);
     crate::sync::record_in(project, Some(&only))?;
@@ -533,13 +501,13 @@ fn handler_events(node: &Value, out: &mut Vec<(String, String, String)>) {
 
 /// A assinatura tipada do handler `handler` do form (`None`: a de sempre).
 pub(crate) fn handler_sig(form: &str, handler: &str) -> Option<crate::bindings::HandlerSig> {
-    handler_sig_for(Language::Rust, form, handler)
+    handler_sig_for(form, handler)
 }
 
 /// A assinatura tipada do handler na linguagem (`None`: a de sempre; veja
 /// [`crate::bindings::signature_for`]).
-pub(crate) fn handler_sig_for(language: Language, form: &str, handler: &str) -> Option<crate::bindings::HandlerSig> {
-    EVENTS.with(|e| e.borrow().get(&(form.to_string(), handler.to_string())).cloned()).and_then(|events| crate::bindings::signature_for(language, &events))
+pub(crate) fn handler_sig_for(form: &str, handler: &str) -> Option<crate::bindings::HandlerSig> {
+    EVENTS.with(|e| e.borrow().get(&(form.to_string(), handler.to_string())).cloned()).and_then(|events| crate::bindings::signature_for(&events))
 }
 
 /// As classes do layout (a base: `Button.flat` é `Button`).
@@ -576,52 +544,28 @@ fn move_flat_source(flat: &Path, new: &Path, project: &Project, entry: &crate::F
     let _ = std::fs::rename(flat, new);
 }
 
-/// A unit de um form (Rust ou Python), que é do usuário: só ganha os handlers novos (não os
+/// A unit de um form, que é do usuário: só ganha os handlers novos (não os
 /// que o usuário apagou: [`crate::sync::removed_handlers`]).
 /// Atualiza o fonte do form; devolve o caminho e se o texto mudou (o "Gerar código" lista só
 /// os que mudaram: antes listava todos os `src/forms/*.rs`, que são do usuário; G17).
 fn write_unit(project: &Project, entry: &crate::FormEntry, forms_dir: &Path, code: &FormCode) -> Result<(PathBuf, bool), String> {
     remember(code);
-    let removed = crate::sync::removed_handlers(&crate::sync::load(project), project.language, &code.form, &code.bindings);
+    let removed = crate::sync::removed_handlers(&crate::sync::load(project), &code.form, &code.bindings);
     let handlers: Vec<String> = code.handlers.iter().filter(|h| !removed.contains(h)).cloned().collect();
-    match project.language {
-        Language::Rust => {
-            // Os componentes de cada plataforma ficam na struct gerada, como `Option`.
-            let path = entry_source(project, entry);
-            move_flat_source(&forms_dir.join(format!("{}.rs", module_stem(&entry.file))), &path, project, entry);
-            let old = read(&path);
-            let mut text = update_rust_unit(old.clone(), &handlers, &code.form);
-            drop_unused_stubs(&mut text, &code.handlers, Language::Rust);
-            let changed = old.as_deref() != Some(text.as_str());
-            if changed {
-                write(&path, &text)?;
-            }
-            Ok((path, changed))
-        }
-        Language::Python => {
-            let path = entry_source(project, entry);
-            move_flat_source(&forms_dir.join(format!("{}.py", module_stem(&entry.file))), &path, project, entry);
-            // A subpasta é um pacote do Python.
-            if let Some(dir) = path.parent().filter(|d| *d != forms_dir) {
-                let init = dir.join("__init__.py");
-                if !init.exists() {
-                    write(&init, "")?;
-                }
-            }
-            let old = read(&path);
-            let mut text = update_python(old.clone(), &handlers, &code.form);
-            drop_unused_stubs(&mut text, &code.handlers, Language::Python);
-            let changed = old.as_deref() != Some(text.as_str());
-            if changed {
-                write(&path, &text)?;
-            }
-            Ok((path, changed))
-        }
-        _ => unreachable!("só Rust e Python têm uma unit por form"),
+    // Os componentes de cada plataforma ficam na struct gerada, como `Option`.
+    let path = entry_source(project, entry);
+    move_flat_source(&forms_dir.join(format!("{}.rs", module_stem(&entry.file))), &path, project, entry);
+    let old = read(&path);
+    let mut text = update_rust_unit(old.clone(), &handlers, &code.form);
+    drop_unused_stubs(&mut text, &code.handlers);
+    let changed = old.as_deref() != Some(text.as_str());
+    if changed {
+        write(&path, &text)?;
     }
+    Ok((path, changed))
 }
 
-/// Os eventos-pergunta do form, para a assinatura dos handlers (`var CanClose` no Pascal...).
+/// Os eventos-pergunta do form, para a assinatura dos handlers.
 fn remember(code: &FormCode) {
     QUESTIONS.with(|q| {
         let mut q = q.borrow_mut();
@@ -641,10 +585,10 @@ fn remember(code: &FormCode) {
     });
 }
 
-/// O código de uma linguagem, na pasta dela (`project.language`). Só os forms em `changed`
+/// O código, na pasta `rust/`. Só os forms em `changed`
 /// (`None`: todos) são lidos e têm a unit atualizada; dos outros vale o que a última geração
 /// guardou.
-fn generate_language(project: &Project, changed: Option<&[String]>) -> Result<(Vec<PathBuf>, Vec<String>), String> {
+fn generate_code(project: &Project, changed: Option<&[String]>) -> Result<(Vec<PathBuf>, Vec<String>), String> {
     let dir = project.code_dir();
     let forms_dir = dir.join("src/forms");
     std::fs::create_dir_all(&forms_dir).map_err(|e| e.to_string())?;
@@ -653,7 +597,6 @@ fn generate_language(project: &Project, changed: Option<&[String]>) -> Result<(V
     let old: std::collections::BTreeMap<String, FormCode> = read(&index_path).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     let mut index = std::collections::BTreeMap::new();
     let mut files = crate::FormFiles::default();
-    let units = matches!(project.language, Language::Rust | Language::Python);
     let mut list = Vec::new();
     let mut classes: Vec<String> = Vec::new();
     let mut cited: Vec<String> = Vec::new();
@@ -661,7 +604,7 @@ fn generate_language(project: &Project, changed: Option<&[String]>) -> Result<(V
     for entry in &project.forms {
         let module = module_name(&entry.file);
         let in_changed = changed.is_none_or(|c| c.iter().any(|n| n.eq_ignore_ascii_case(&entry.name)));
-        let unit_missing = units && !files.exists(&forms_dir.join(format!("{module}.{}", if project.language == Language::Rust { "rs" } else { "py" })));
+        let unit_missing = !files.exists(&forms_dir.join(format!("{module}.rs")));
         // Sem classes: a lista é de antes delas (todo form tem ao menos a da raiz).
         // Sem os eventos dos handlers: a lista é de antes da assinatura tipada (18/11).
         let reread = in_changed || unit_missing || old.get(&module).is_none_or(|c| c.classes.is_empty() || c.cited.is_none() || (c.events.is_empty() && !c.handlers.is_empty()));
@@ -672,7 +615,7 @@ fn generate_language(project: &Project, changed: Option<&[String]>) -> Result<(V
             }
         }
         remember(&code);
-        if reread && units {
+        if reread {
             if let (path, true) = write_unit(project, entry, &forms_dir, &code)? {
                 written.push(path);
             }
@@ -693,29 +636,13 @@ fn generate_language(project: &Project, changed: Option<&[String]>) -> Result<(V
         }
         write(&index_path, &serde_json::to_string(&index).map_err(|e| e.to_string())?)?;
     }
-    // TypeScript, C#, Java, Go, C++ e Free Pascal: o gerador delas.
-    if !units {
-        // O gerador delas recebe o arquivo do form (a subpasta dele se repete no código).
-        let list: Vec<(String, String, Vec<String>)> = project.forms.iter().zip(list).map(|(entry, (_, form, handlers))| (entry.file.clone(), form, handlers)).collect();
-        written.extend(crate::hostlang::generate(&dir, &project.name, project.language, &list, changed, crate::apihosts::has_api(project))?);
-        crate::apihosts::generate(project, &mut written)?;
-        crate::apiclient::generate(project, &mut written)?;
-    } else {
-        written.extend(match project.language {
-            Language::Rust => rust_project(project, &list, &classes)?,
-            _ => python_project(project, &list)?,
-        });
-        if project.language == Language::Python {
-            crate::apihosts::generate(project, &mut written)?;
-            crate::apiclient::generate(project, &mut written)?;
-        }
-    }
+    written.extend(rust_project(project, &list, &classes)?);
     // O acesso tipado aos componentes (frmX.componente.Propriedade).
     written.extend(crate::bindings::generate(project)?);
     Ok((written, cited))
 }
 
-/// `forms/clientes.json` → `clientes` (nome de módulo válido em Rust e Python). Numa subpasta,
+/// `forms/clientes.json` → `clientes` (nome de módulo válido em Rust). Numa subpasta,
 /// a pasta entra no nome (`forms/painel/inicio.json` → `painel_inicio`): dois `inicio.json` em
 /// pastas diferentes não colidem.
 pub fn module_name(file: &str) -> String {
@@ -741,13 +668,13 @@ fn module_folders(file: &str) -> Vec<String> {
 
 /// O caminho do fonte do form dentro de `src/forms/`, sem a extensão: a subpasta do form se
 /// repete no código (`forms/painel/inicio.json` → `painel/inicio`), e o código fica
-/// junto do form (pedido do autor em 11/11). Vale para Rust e Python.
+/// junto do form (pedido do autor em 11/11).
 pub fn module_path(file: &str) -> String {
     code_folders(file).into_iter().chain(std::iter::once(module_stem(file))).collect::<Vec<_>>().join("/")
 }
 
 /// As subpastas do form como ficam no código (`forms/Painel Geral/x.json` → `["painel_geral"]`):
-/// cada linguagem põe o fonte nelas, e o C#, o Java e o Go fazem delas o namespace ou o pacote.
+/// o fonte do form fica nelas, e cada uma vira um módulo.
 pub fn code_folders(file: &str) -> Vec<String> {
     module_folders(file).iter().map(|f| snake(f)).collect()
 }
@@ -784,14 +711,14 @@ pub fn aylis_features(project: &Project) -> Vec<&'static str> {
 /// As features com as classes dos forms já conhecidas (a geração guarda as de cada form).
 fn features_for(project: &Project, mut classes: Vec<String>) -> Vec<&'static str> {
     classes.extend(aylis_build::used_classes(&project.dir().join("packages")));
-    classes.extend(aylis_build::code_classes(&project.code_dir_of(Language::Rust).join("src")));
+    classes.extend(aylis_build::code_classes(&project.code_dir().join("src")));
     let mut features: Vec<&'static str> = classes
         .iter()
         .filter_map(|c| aylis_build::feature_of(c))
         .filter(|f| !f.is_empty())
         .collect();
     // Os métodos que o código chama e que dependem de uma feature (o `move_to_trash` do
-    // `AppLink` e a `trash`), em qualquer linguagem do projeto.
+    // `AppLink` e a `trash`).
     features.extend(code_method_features(project));
     // As APIs que o projeto usa vão pelo `HttpClient` (e o `WebSocketClient`).
     features.extend(crate::apiclient::features(project));
@@ -836,26 +763,24 @@ fn features_for(project: &Project, mut classes: Vec<String>) -> Vec<&'static str
 }
 
 /// Os métodos de componente que só funcionam com uma feature do `aylis` (sem ela, respondem que
-/// não está ligada), com a feature. O nome em minúsculas, como cada linguagem o escreve no
-/// acesso tipado: `move_to_trash` no Rust, no Python e no C++ (e no `invoke` pelo nome),
-/// `MoveToTrash` no C#, no Go e no Pascal, `moveToTrash` no TypeScript e no Java.
+/// não está ligada), com a feature. O nome em minúsculas, como aparece no acesso
+/// tipado e no `invoke` pelo nome (`move_to_trash`) e sem os sublinhados.
 const METHOD_FEATURES: &[(&[&str], &str)] = &[(&["move_to_trash", "movetotrash"], "trash")];
 
-/// As features dos [`METHOD_FEATURES`] citados no código do usuário de todas as linguagens do
-/// projeto (e no `src/` da raiz, do layout antigo; os mesmos arquivos do [`code_citations`]):
-/// o backend em outra linguagem também chama o método. Pode sobrar (um comentário com o nome),
+/// As features dos [`METHOD_FEATURES`] citados no código do usuário do projeto (e no `src/`
+/// da raiz, do layout antigo; os mesmos arquivos do [`code_citations`]):
+/// o código chama o método. Pode sobrar (um comentário com o nome),
 /// o que só custa tamanho. Cada arquivo é relido só quando muda (a marca dele): a geração roda a
 /// cada "Gerar código".
 fn code_method_features(project: &Project) -> Vec<&'static str> {
     type Cache = std::collections::HashMap<PathBuf, (crate::FileStamp, Vec<&'static str>)>;
     static CACHE: std::sync::Mutex<Option<Cache>> = std::sync::Mutex::new(None);
-    const CODE_EXT: [&str; 13] = [".rs", ".py", ".ts", ".cs", ".java", ".go", ".cpp", ".cc", ".h", ".hpp", ".pas", ".pp", ".lpr"];
     let dir = project.dir();
     let files = crate::Files::Dir(dir.clone());
-    let code: Vec<String> = project.code_languages().into_iter().flat_map(|l| files.list(&format!("{}/src/", l.folder()))).collect();
+    let code = files.list(&format!("{}/src/", crate::CODE_FOLDER));
     let mut out = Vec::new();
     for name in files.list("src/").into_iter().chain(code) {
-        if !CODE_EXT.iter().any(|e| name.ends_with(e)) || is_generated(project, &name) {
+        if !name.ends_with(".rs") || is_generated(&name) {
             continue;
         }
         let path = dir.join(&name);
@@ -877,8 +802,7 @@ fn code_method_features(project: &Project) -> Vec<&'static str> {
     out
 }
 
-/// As features dos [`METHOD_FEATURES`] que o texto cita (sem diferença de maiúsculas: o Pascal
-/// não faz).
+/// As features dos [`METHOD_FEATURES`] que o texto cita (sem diferença de maiúsculas).
 fn method_features_in(text: &str) -> Vec<&'static str> {
     let lower = text.to_ascii_lowercase();
     METHOD_FEATURES.iter().filter(|(names, _)| names.iter().any(|n| lower.contains(n))).map(|(_, feature)| *feature).collect()
@@ -953,7 +877,7 @@ fn features_list(features: &[&str]) -> String {
 
 fn cargo_toml(project: &Project) -> String {
     let package = project.package_name();
-    let crate_dir = project.code_dir_of(Language::Rust);
+    let crate_dir = project.code_dir();
     let source = aylis_source(project, &crate_dir);
     format!(
         "[package]\nname = \"{package}\"\nversion = \"{version}\"\nedition = \"2024\"\npublish = false\n\n\
@@ -1075,7 +999,7 @@ fn render_span(cargo: &str) -> Option<(usize, usize)> {
 /// acrescenta no fim. Projetos com o aylis completo (sem `default-features = false`) já
 /// têm o Skia e ficam como estão. Devolve o texto novo, se mudou.
 pub fn sync_render(cargo: &str, project: &Project) -> Option<String> {
-    let block = render_block(project, &project.code_dir_of(Language::Rust));
+    let block = render_block(project, &project.code_dir());
     let text = match render_span(cargo) {
         Some((a, end)) => format!("{}{}{}", &cargo[..a], block, &cargo[end..]),
         _ if cargo.lines().any(|l| l.trim_start().starts_with("aylis =") && l.contains("default-features = false")) => {
@@ -1230,16 +1154,15 @@ fn form_citations(project: &Project, packs: &[String]) -> std::collections::BTre
     used
 }
 
-/// As citações no código do usuário de todas as linguagens do projeto (e o `src/` da raiz, do
-/// layout antigo): um ícone citado em qualquer uma vai para o app.
+/// As citações no código do usuário (e no `src/` da raiz, do layout antigo): um ícone citado vai
+/// para o app.
 pub(crate) fn code_citations(project: &Project, packs: &[String]) -> std::collections::BTreeMap<String, std::collections::BTreeSet<String>> {
     let mut used = Default::default();
     let dir = project.dir();
     let files = crate::Files::Dir(dir.clone());
-    let code: Vec<String> = project.code_languages().into_iter().flat_map(|l| files.list(&format!("{}/src/", l.folder()))).collect();
+    let code = files.list(&format!("{}/src/", crate::CODE_FOLDER));
     for name in files.list("src/").into_iter().chain(code) {
-        let code_ext = [".rs", ".py", ".ts", ".cs", ".java", ".go", ".cpp", ".hpp", ".pas"];
-        if code_ext.iter().any(|e| name.ends_with(e)) && !is_generated(project, &name) {
+        if name.ends_with(".rs") && !is_generated(&name) {
             scan_file_citations(&dir.join(&name), packs, &mut used);
         }
     }
@@ -1288,12 +1211,10 @@ fn sync_assets_from(project: &Project, forms: &[String]) -> Result<Vec<PathBuf>,
 
 /// O arquivo (relativo ao projeto) é refeito pela geração (o acesso tipado, a pasta
 /// `generated/`).
-fn is_generated(project: &Project, name: &str) -> bool {
+fn is_generated(name: &str) -> bool {
     let name = name.replace('\\', "/");
-    project.code_languages().into_iter().any(|l| {
-        let base = format!("{}/", l.folder());
-        name.starts_with(&format!("{base}generated/")) || name == format!("{base}{}", crate::bindings::file(l))
-    })
+    let base = format!("{}/", crate::CODE_FOLDER);
+    name.starts_with(&format!("{base}generated/")) || name == format!("{base}{}", crate::bindings::FILE)
 }
 
 /// Ao salvar um form: acrescenta em `assets/` os ícones e as animações que o texto dele cita, sem
@@ -1701,7 +1622,7 @@ fn library_lib_rs(project: &Project) -> String {
          //! fica em `generated/`).\n\
          //!\n\
          //! As funções com `#[unsafe(no_mangle)] pub extern \"C\"` são as que o programa hospedeiro\n\
-         //! chama pelo nome (C, C#, Pascal, Python...). Erros e pânicos não atravessam a fronteira:\n\
+         //! chama pelo nome (um programa em C ou noutra linguagem). Erros e pânicos não atravessam a fronteira:\n\
          //! o `aylis::library::call` devolve 0 (certo) ou 1 (erro, com a mensagem no\n\
          //! `aylis::library::last_error`).\n\n\
          /// O que a IDE gera: as structs dos forms, o acesso tipado e o registro.\n\
@@ -1957,248 +1878,7 @@ fn generated_mod(project: &Project, forms: &[(String, String, Vec<String>)], api
     text
 }
 
-/// O app casca de um projeto que não é em Rust, para o celular e o navegador: um crate em
-/// `.aylis/shell` que leva os forms do projeto e liga a tela ao backend em `backend_url`
-/// (o código do projeto roda num servidor, com `aylis-host --bridge`). Devolve a pasta.
-pub fn remote_shell(project: &Project, backend_url: &str) -> Result<PathBuf, String> {
-    let dir = project.dir();
-    let shell = dir.join(".aylis").join("shell");
-    std::fs::create_dir_all(shell.join("src")).map_err(|e| e.to_string())?;
-    let package = project.package_name();
-    let source = aylis_source(project, &shell);
-    let mut features = aylis_features(project);
-    if !features.contains(&"remote") {
-        features.push("remote");
-    }
-    // O celular e o navegador sempre têm tela.
-    if !features.contains(&"ui") {
-        features.push("ui");
-    }
-    let cargo = format!(
-        "# O app casca de {name} ({language}): os forms do projeto e a conexão com o servidor.\n\
-         # Gerado pelo aylis a cada publicação: não edite.\n\
-         [package]\nname = \"{package}\"\nversion = \"{version}\"\nedition = \"2024\"\n\n\
-         [lib]\npath = \"src/lib.rs\"\n\n\
-         [dependencies]\naylis = {{ {aylis}, default-features = false, features = {features} }}\n\n\
-         [build-dependencies]\naylis-build = {{ {build} }}\n\n\
-         # Fora de qualquer workspace.\n[workspace]\n\n{render}",
-        aylis = source.spec("aylis"),
-        build = source.spec("aylis-build"),
-        name = project.name,
-        language = project.language.name(),
-        version = project.version(),
-        features = features_list(&features),
-        render = render_block(project, &shell),
-    );
-    write(&shell.join("Cargo.toml"), &cargo)?;
-    let dir_text = dir.display().to_string().replace('\\', "/");
-    write(
-        &shell.join("build.rs"),
-        &format!("//! Embute o projeto (forms, temas, assets) da pasta dele. Gerado pelo aylis.\n\nfn main() {{\n    aylis_build::project_at(std::path::Path::new(\"{dir_text}\"));\n}}\n"),
-    )?;
-    let url = backend_url.replace('\\', "").replace('"', "");
-    write(
-        &shell.join("src/lib.rs"),
-        &format!(
-            "//! {name}: a tela no aparelho, o código no servidor ({url}). Gerado pelo aylis.\n\n\
-             /// Onde o código do projeto roda (aylis-host --bridge no servidor).\n\
-             pub const BACKEND: &str = \"{url}\";\n\n\
-             pub fn app() -> Result<aylis::Application, aylis::Error> {{\n    \
-             let mut app = aylis::Application::bundled(aylis::include_project!())?;\n    \
-             if let Err(e) = aylis::connect_backend(&mut app.ui, BACKEND) {{\n        \
-             aylis::controls::toast(&mut app.ui, &format!(\"Sem conexão com o servidor: {{e}}\"));\n    \
-             }}\n    \
-             Ok(app)\n}}\n\n\
-             #[cfg(target_os = \"android\")]\n#[unsafe(no_mangle)]\n\
-             fn android_main(android: aylis::platform::android::AndroidApp) {{\n    aylis::run_android(android, app);\n}}\n\n\
-             #[cfg(target_arch = \"wasm32\")]\n#[unsafe(no_mangle)]\n\
-             pub extern \"C\" fn aylis_start() {{\n    aylis::run_web(app);\n}}\n",
-            name = project.name
-        ),
-    )?;
-    Ok(shell)
-}
-
-/// O app casca de um projeto que não é em Rust, no desktop: um crate em `.aylis/shell-desktop`
-/// cujo executável é a tela, com forms, temas, assets e traduções embutidos, e que inicia o
-/// backend ao lado (`backend`: o programa e os argumentos, relativos à pasta do executável;
-/// veja `aylis::spawn_backend`). Devolve a pasta.
-pub fn local_shell(project: &Project, backend: &[String]) -> Result<PathBuf, String> {
-    let dir = project.dir();
-    let shell = dir.join(".aylis").join("shell-desktop");
-    std::fs::create_dir_all(shell.join("src")).map_err(|e| e.to_string())?;
-    let package = project.package_name();
-    let source = aylis_source(project, &shell);
-    let mut features = aylis_features(project);
-    if !features.contains(&"remote") {
-        features.push("remote");
-    }
-    let cargo = format!(
-        "# O app casca de {name} ({language}) no desktop: a tela com o projeto embutido, e o\n\
-         # backend ao lado. Gerado pelo aylis a cada publicação: não edite.\n\
-         [package]\nname = \"{package}\"\nversion = \"{version}\"\nedition = \"2024\"\npublish = false\n\n\
-         [[bin]]\nname = \"{package}\"\npath = \"src/main.rs\"\n\n\
-         [dependencies]\naylis = {{ {aylis}, default-features = false, features = {features} }}\n\n\
-         [build-dependencies]\naylis-build = {{ {build} }}\n\n\
-         # Fora de qualquer workspace.\n[workspace]\n\n{render}",
-        aylis = source.spec("aylis"),
-        build = source.spec("aylis-build"),
-        name = project.name,
-        language = project.language.name(),
-        version = project.version(),
-        features = features_list(&features),
-        render = render_block(project, &shell),
-    );
-    write(&shell.join("Cargo.toml"), &cargo)?;
-    let dir_text = dir.display().to_string().replace('\\', "/");
-    write(
-        &shell.join("build.rs"),
-        &format!("//! Embute o projeto (forms, temas, assets) da pasta dele. Gerado pelo aylis.\n\nfn main() {{\n    aylis_build::project_at(std::path::Path::new(\"{dir_text}\"));\n}}\n"),
-    )?;
-    // `{:?}` escreve cada parte como literal de texto do Rust (aspas e barras escapadas).
-    let command: Vec<String> = backend.iter().map(|a| format!("{a:?}")).collect();
-    // Console e serviço: sem janela, no subsistema de console (o terminal mostra o que o
-    // programa escreve), com o backend preso ao programa.
-    if project.kind.is_console() {
-        let body = if project.kind == ProjectKind::Service {
-            "/// O programa (o `--install` e o `--uninstall` só leem o projeto: o backend sobe ao servir).\n\
-             fn app() -> Result<aylis::Application, aylis::Error> {\n    \
-             aylis::Application::bundled(aylis::include_project!())\n}\n\n\
-             fn main() -> Result<(), aylis::Error> {\n    \
-             aylis::service::run_remote(app, BACKEND)\n}\n"
-                .to_string()
-        } else {
-            "fn main() -> Result<(), aylis::Error> {\n    \
-             let mut app = aylis::Application::bundled(aylis::include_project!())?;\n    \
-             let exe = std::env::current_exe()?;\n    \
-             let dir = exe.parent().unwrap_or(std::path::Path::new(\".\"));\n    \
-             aylis::attach_backend(&mut app.ui, BACKEND, dir)?;\n    \
-             app.run_console()\n}\n"
-                .to_string()
-        };
-        write(
-            &shell.join("src/main.rs"),
-            &format!(
-                "//! {name}: o programa sem janela ({kind}), com o projeto embutido, e o código ({language})\n\
-                 //! noutro processo, ao lado. Gerado pelo aylis.\n\n\
-                 /// O backend: o programa e os argumentos, relativos à pasta do executável.\n\
-                 const BACKEND: &[&str] = &[{command}];\n\n{body}",
-                name = project.name,
-                kind = project.kind.title().to_lowercase(),
-                language = project.language.name(),
-                command = command.join(", "),
-            ),
-        )?;
-        return Ok(shell);
-    }
-    write(
-        &shell.join("src/main.rs"),
-        &format!(
-            "//! {name}: a tela, com o projeto embutido, e o código ({language}) noutro processo, ao lado.\n\
-             //! Gerado pelo aylis.\n\
-             #![windows_subsystem = \"windows\"]\n\n\
-             /// O backend: o programa e os argumentos, relativos à pasta do executável.\n\
-             const BACKEND: &[&str] = &[{command}];\n\n\
-             fn main() -> Result<(), aylis::Error> {{\n    \
-             let mut app = aylis::Application::bundled(aylis::include_project!())?;\n    \
-             let exe = std::env::current_exe()?;\n    \
-             let dir = exe.parent().unwrap_or(std::path::Path::new(\".\"));\n    \
-             let backend = match aylis::spawn_backend(&mut app.ui, BACKEND, dir) {{\n        \
-             Ok(backend) => Some(backend),\n        \
-             Err(e) => {{\n            \
-             // Sem o backend o app não faz nada: diz o que falta e fecha no OK.\n            \
-             aylis::controls::message_dlg(&mut app.ui, &e, aylis::controls::DlgKind::Error, &[aylis::prelude::ModalResult::Ok], |ui, _| ui.request_close());\n            \
-             None\n        \
-             }}\n    \
-             }};\n    \
-             let result = app.run();\n    \
-             // Fechou: o backend recebe o aviso e termina.\n    \
-             drop(backend);\n    \
-             result\n}}\n",
-            name = project.name,
-            language = project.language.name(),
-            command = command.join(", "),
-        ),
-    )?;
-    Ok(shell)
-}
-
-fn python_project(project: &Project, forms: &[(String, String, Vec<String>)]) -> Result<Vec<PathBuf>, String> {
-    let dir = project.code_dir();
-    let mut written = Vec::new();
-    let main = dir.join("src/main.py");
-    if !main.exists() {
-        let text = format!(
-            "\"\"\"{name}: o ponto de entrada. Gerado pela IDE do Aylis (pode editar).\n\n\
-             Executado pelo aylis-host: aylis-host --project ../{name}.aylisproj -- python src/main.py\n\"\"\"\n\n\
-             import os\nimport sys\n\n\
-             sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))\n\n\
-             from aylis_client import Aylis  # noqa: E402\n\
-             import forms  # noqa: E402\n\n\
-             aylis = Aylis()\nforms.register(aylis)\naylis.run()  # abre o form principal do projeto\n",
-            name = project.name
-        );
-        write(&main, &text)?;
-        written.push(main);
-    }
-    // O cliente vem do aylis (item 12): o `src/aylis_client.py` só carrega o da instalação (ou do
-    // repositório), sem cópia no projeto. Refeito a cada geração (a cópia antiga sai).
-    let client = dir.join("src/aylis_client.py");
-    let from = format!("{}/clients/python/aylis_client.py", aylis_path_for(&dir.join("src")));
-    let loader = format!(
-        "\"\"\"O cliente do protocolo vem do aylis (a instalação, ou o repositório): este arquivo só o\ncarrega. Gerado pela IDE do Aylis a cada \"Gerar código\": não edite.\"\"\"\n\n\
-         import importlib.util as _util\nimport os as _os\nimport sys as _sys\n\n\
-         _path = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), \"{from}\")\n\
-         _spec = _util.spec_from_file_location(\"aylis_client\", _path)\n\
-         _module = _util.module_from_spec(_spec)\n\
-         _sys.modules[\"aylis_client\"] = _module\n\
-         _spec.loader.exec_module(_module)\n"
-    );
-    if read(&client).as_deref() != Some(loader.as_str()) {
-        write(&client, &loader)?;
-        written.push(client);
-    }
-    let mut text = String::from("\"\"\"Forms do projeto. Gerado pela IDE do Aylis a cada \"Gerar código\": não edite.\"\"\"\n\n");
-    // As classes dos forms se registram ao importar o components; aqui, os handlers.
-    text.push_str("from . import components  # noqa: F401\n");
-    for (m, form, _) in forms {
-        // Numa subpasta, o pacote dela (`from .painel import inicio as painel_inicio`).
-        let path = project.form(form).map_or_else(|| m.clone(), |e| module_path(&e.file));
-        match path.rsplit_once('/') {
-            Some((package, leaf)) => text.push_str(&format!("from .{} import {leaf} as {m}\n", package.replace('/', "."))),
-            None => text.push_str(&format!("from . import {m}\n")),
-        }
-    }
-    // Os conversores dos handlers tipados (o valor do evento já no tipo).
-    text.push_str("from .components import *  # noqa: F401,F403\nfrom .components import _text, _enum, _date, _time, _datetime, _list, _numbers, _colors, _date_range, _record  # noqa: F401\n");
-    text.push_str("\n\ndef register(aylis):\n");
-    for (m, form, handlers) in forms {
-        let unit = project.form(form).map(|e| entry_source(project, e)).and_then(|p| read(&p)).unwrap_or_default();
-        for h in handlers {
-            // O handler tipado (`def h(aylis, sender: "Button")`) recebe quem disparou e o valor; o
-            // de antes, o evento inteiro.
-            match handler_sig_for(Language::Python, form, h).filter(|_| crate::bindings::is_typed_handler(Language::Python, &unit, h)) {
-                Some(sig) => {
-                    let call = crate::bindings::typed_call(Language::Python, &format!("{m}.{h}"), &format!("components.{form}"), "event", &sig);
-                    text.push_str(&format!("    aylis.on(\"{form}.{h}\")(lambda event: {call})\n"));
-                }
-                None => text.push_str(&format!("    aylis.on(\"{form}.{h}\")(lambda event: {m}.{h}(aylis, event))\n")),
-            }
-        }
-    }
-    if crate::apihosts::has_api(project) {
-        text.push_str("    import api\n    api.register(aylis)\n");
-    } else if forms.iter().all(|(_, _, h)| h.is_empty()) {
-        text.push_str("    pass\n");
-    }
-    let path = dir.join("src/forms/__init__.py");
-    write(&path, &text)?;
-    written.push(path);
-    Ok(written)
-}
-
-/// Gera os handlers de um layout solto (fora de projeto): `<layout>_handlers.rs` e
-/// `<layout>_handlers.py` ao lado dele.
+/// Gera os handlers de um layout solto (fora de projeto): `<layout>_handlers.rs` ao lado dele.
 pub fn generate_standalone(layout: &Path) -> Result<Vec<PathBuf>, String> {
     let text = std::fs::read_to_string(layout).map_err(|e| format!("não consegui ler {}: {e}", layout.display()))?;
     let (form, handlers) = form_handlers(&text)?;
@@ -2206,9 +1886,7 @@ pub fn generate_standalone(layout: &Path) -> Result<Vec<PathBuf>, String> {
     let dir = layout.parent().unwrap_or(Path::new("."));
     let rust = dir.join(format!("{stem}_handlers.rs"));
     write(&rust, &update_rust(read(&rust), &handlers, &form, "use aylis_core::{ComponentId, EventArgs, Ui};"))?;
-    let python = dir.join(format!("{stem}_handlers.py"));
-    write(&python, &update_python(read(&python), &handlers, &form))?;
-    Ok(vec![rust, python])
+    Ok(vec![rust])
 }
 
 pub(crate) fn read(path: &Path) -> Option<String> {
@@ -2370,7 +2048,7 @@ pub fn update_rust_unit(existing: Option<String>, handlers: &[String], form: &st
         )
     });
     // Só a função de verdade conta: a versão antiga num comentário não impede o handler novo.
-    let missing: Vec<&String> = handlers.iter().filter(|h| crate::sync::find_marker(Language::Rust, &text, &format!("fn {h}(")).is_none()).collect();
+    let missing: Vec<&String> = handlers.iter().filter(|h| crate::sync::find_marker(&text, &format!("fn {h}(")).is_none()).collect();
     if missing.is_empty() {
         return text;
     }
@@ -2413,7 +2091,7 @@ pub fn update_rust_unit(existing: Option<String>, handlers: &[String], form: &st
 /// Põe as funções de `stubs` no fim do `impl` da struct do form; sem ele, num `impl` novo no fim
 /// do arquivo.
 pub(crate) fn insert_in_impl(text: &mut String, ty: &str, handlers: &[String], stubs: String) {
-    let present: Vec<&String> = handlers.iter().filter(|h| crate::sync::find_marker(Language::Rust, text, &format!("fn {h}(")).is_some()).collect();
+    let present: Vec<&String> = handlers.iter().filter(|h| crate::sync::find_marker(text, &format!("fn {h}(")).is_some()).collect();
     match impl_end(text, ty, &present) {
         Some(at) => {
             let stubs = if text[..at].trim_end().ends_with('{') { stubs.trim_start_matches('\n').to_string() } else { stubs };
@@ -2462,7 +2140,7 @@ fn impl_end(text: &str, ty: &str, handlers: &[&String]) -> Option<usize> {
 }
 
 /// A chave que fecha a que abre em `open`, num texto em Rust: as chaves dentro de strings,
-/// caracteres e comentários não contam (vale também nas outras linguagens de chaves).
+/// caracteres e comentários não contam.
 pub(crate) fn matching_brace(text: &str, open: usize) -> Option<usize> {
     let bytes = text.as_bytes();
     let mut depth = 0usize;
@@ -2508,8 +2186,8 @@ pub(crate) fn find_in_code(text: &str, needle: &str, from: usize) -> Option<usiz
     None
 }
 
-/// Se em `i` começa um comentário, uma string ou um caractere (de Rust e das outras
-/// linguagens de chaves), o último byte dele; `None` se ali é código.
+/// Se em `i` começa um comentário, uma string ou um caractere (de Rust), o último byte
+/// dele; `None` se ali é código.
 pub(crate) fn skip_literal(text: &str, i: usize) -> Option<usize> {
     let bytes = text.as_bytes();
     let end = bytes.len();
@@ -2526,7 +2204,7 @@ pub(crate) fn skip_literal(text: &str, i: usize) -> Option<usize> {
             let close = format!("\"{}", "#".repeat(hashes));
             Some(text[i + 2 + hashes..].find(&close).map_or(end, |n| i + 2 + hashes + n + close.len() - 1))
         }
-        // As strings de crase (TypeScript, Go) vão até a outra crase, sem escape.
+        // Uma crase (num texto que não é Rust) vai até a outra, sem escape.
         q @ (b'"' | b'`') => {
             let mut j = i + 1;
             while j < end && bytes[j] != q {
@@ -2567,12 +2245,8 @@ pub(crate) fn rust_stub_body(handler: &str) -> &'static str {
 /// e que continuam **exatamente** como a IDE os gerou, vazios, e que nada mais no arquivo chama.
 /// Um handler com qualquer código do usuário fica (decidido pelo autor em 11/11: "remover o
 /// handler somente se estiver vazio"). Devolve os tirados.
-pub fn drop_unused_stubs(text: &mut String, bound: &[String], language: Language) -> Vec<String> {
-    let declaration = match language {
-        Language::Rust => "pub fn ",
-        Language::Python => "def ",
-        _ => return Vec::new(),
-    };
+pub fn drop_unused_stubs(text: &mut String, bound: &[String]) -> Vec<String> {
+    let declaration = "pub fn ";
     let mut names = Vec::new();
     let mut from = 0;
     while let Some(i) = text[from..].find(declaration) {
@@ -2590,45 +2264,14 @@ pub fn drop_unused_stubs(text: &mut String, bound: &[String], language: Language
         if bound.iter().any(|b| b == &name) || text.matches(&format!("{name}(")).count() > 1 {
             continue;
         }
-        let stubs = match language {
-            Language::Rust => {
-                let body = format!("    pub fn {name}(&mut self, ui: &mut Ui, sender: ComponentId, args: &EventArgs) {{\n        let _ = (ui, sender, args);\n    }}\n");
-                vec![format!("\n{body}"), body]
-            }
-            _ => vec![format!("\n\ndef {name}(aylis, event):\n    pass\n")],
-        };
+        let body = format!("    pub fn {name}(&mut self, ui: &mut Ui, sender: ComponentId, args: &EventArgs) {{\n        let _ = (ui, sender, args);\n    }}\n");
+        let stubs = [format!("\n{body}"), body];
         if let Some((at, len)) = stubs.iter().find_map(|s| text.find(s.as_str()).map(|at| (at, s.len()))) {
             text.replace_range(at..at + len, "");
             removed.push(name);
         }
     }
     removed
-}
-
-/// Atualiza (ou cria) o arquivo de eventos de um form em Python.
-pub fn update_python(existing: Option<String>, handlers: &[String], form: &str) -> String {
-    // O arquivo é do usuário: os handlers (o registro fica no forms/__init__.py gerado);
-    // dentro deles, frmX é a janela do evento.
-    let mut text = existing.unwrap_or_else(|| {
-        format!(
-            // Linhas de até 79 caracteres: o servidor de linguagem (pycodestyle) marcava a
-            // docstring gerada com o E501 em todo projeto novo (21/11).
-            "\"\"\"Eventos do form {form}: o código é seu.\n\
-             \n\
-             O registro dos handlers fica no forms/__init__.py gerado; a IDE só\n\
-             acrescenta os handlers novos. Dentro de um handler, {form} é a\n\
-             janela do evento.\"\"\"\n"
-        )
-    });
-    for h in handlers {
-        if crate::sync::find_marker(Language::Python, &text, &format!("def {h}(")).is_none() {
-            match handler_sig_for(Language::Python, form, h) {
-                Some(sig) => text.push_str(&format!("\n\ndef {h}({}):\n    pass\n", crate::bindings::typed_params(Language::Python, &sig))),
-                None => text.push_str(&format!("\n\ndef {h}(aylis, event):\n    pass\n")),
-            }
-        }
-    }
-    text
 }
 
 /// Arquivo de eventos do form (para a IDE abrir no editor).
@@ -2640,12 +2283,7 @@ pub fn form_source(project: &Project, form: &str) -> Option<PathBuf> {
 /// um pelo nome: com 1000 forms, isso era 1 milhão de comparações).
 pub fn entry_source(project: &Project, entry: &crate::FormEntry) -> PathBuf {
     let path = module_path(&entry.file);
-    let file = match project.language {
-        Language::Rust => format!("src/forms/{path}.rs"),
-        Language::Python => format!("src/forms/{path}.py"),
-        other => crate::hostlang::form_file(other, &entry.file, &entry.name),
-    };
-    project.code_dir().join(file)
+    project.code_dir().join(format!("src/forms/{path}.rs"))
 }
 
 /// Nome do arquivo de form sugerido (usado ao criar forms): `frmClientes` → `clientes`.
@@ -2681,13 +2319,9 @@ mod rust_unit_tests {
         text = text.replace("pub fn btnB_click(&mut self, ui: &mut Ui, sender: ComponentId, args: &EventArgs) {\n        let _ = (ui, sender, args);", "pub fn btnB_click(&mut self, ui: &mut Ui, sender: ComponentId, args: &EventArgs) {\n        let _ = (ui, sender, args);\n        println!(\"salvar\");");
         text = text.replace("pub fn btnC_click(&mut self, ui: &mut Ui, sender: ComponentId, args: &EventArgs) {\n        let _ = (ui, sender, args);", "pub fn btnC_click(&mut self, ui: &mut Ui, sender: ComponentId, args: &EventArgs) {\n        self.btnD_click(ui, sender, args);");
         // Só o C continua ligado a um evento.
-        let removed = drop_unused_stubs(&mut text, &["btnC_click".to_string()], Language::Rust);
+        let removed = drop_unused_stubs(&mut text, &["btnC_click".to_string()]);
         assert_eq!(removed, vec!["btnA_click".to_string()], "{text}");
         assert!(!text.contains("fn btnA_click(") && text.contains("fn btnB_click(") && text.contains("fn btnD_click("), "{text}");
-
-        let mut py = update_python(None, &all, "frmPrincipal");
-        assert_eq!(drop_unused_stubs(&mut py, &all[..1], Language::Python).len(), 3, "{py}");
-        assert!(py.contains("def btnA_click("));
     }
 
     /// Com dois `impl` do form (um com a lógica, outro com os handlers), o handler novo entra no

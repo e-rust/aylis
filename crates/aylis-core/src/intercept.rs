@@ -12,8 +12,8 @@
 //!   que cancela encerra. Passa também pelos eventos sem handler ligado;
 //! - `events` e `classes` filtram (vazio = todos). No "todos" ficam de fora os eventos
 //!   contínuos (mover o mouse, rolar, os de [`COALESCED_EVENTS`]): só entram pedidos pelo
-//!   nome, para um handler remoto não receber uma ida e volta por movimento do mouse;
-//! - com o handler do interceptador num backend em outra linguagem, a resposta vem depois: o
+//!   nome, para um handler não rodar a cada movimento do mouse;
+//! - com o handler do interceptador que adia a resposta (`Ui::defer_question`), ela vem depois: o
 //!   evento original espera (e, se ele próprio é pergunta, a pergunta dele também);
 //! - o botão com `modal_result` só fecha o form se o clique não foi cancelado; o navegador de
 //!   dados pergunta `before_action` antes de cada botão, que passa por aqui;
@@ -193,7 +193,7 @@ impl Ui {
                     }
                 }
                 Asked::Deferred(token) => {
-                    // A resposta vem do backend: o evento espera. Se ele próprio é pergunta, a
+                    // O handler adiou a resposta: o evento espera. Se ele próprio é pergunta, a
                     // pergunta dele espera também, e a resposta é a do handler (ou a recusa).
                     let outer = if self.question_is_for(id, event) { Some(self.defer_question()) } else { None };
                     let modal = self.hold_modal_result(id, event);

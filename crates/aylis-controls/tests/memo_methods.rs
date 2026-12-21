@@ -1,4 +1,4 @@
-//! Os métodos do `Memo` pelo nome (o `invoke`: o JSON, o protocolo, a API C e os clientes):
+//! Os métodos do `Memo` pelo nome (o `invoke`: o JSON, o Inspetor, os roteiros e o MCP):
 //! o desfazer (`undo`, `redo`, `can_undo`, `can_redo`, `clear_undo`, que antes era só da API
 //! Rust), a seleção, as linhas e o localizar.
 

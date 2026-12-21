@@ -1,6 +1,6 @@
 //! Pacotes de componente compostos (`.aylispkg`, tipo A): um form com propriedades expostas,
 //! usado no form de quem instalou como um `Frame` com `form = "pkg:Nome"` (sem compilar,
-//! em todas as linguagens e plataformas).
+//! em todas as plataformas).
 //!
 //! No projeto, cada pacote usado fica em `packages/<Nome>/` (uma versão por projeto): o
 //! `package.json` ([`Manifest`]) e o form dele. O valor de cada propriedade exposta vai no
@@ -222,7 +222,7 @@ pub fn apply_values(ui: &mut Ui, inner_root: ComponentId, manifest: &Manifest, v
 /// Liga os eventos expostos aos componentes de dentro: nos `values` do frame, o nome do
 /// evento e o handler do form do usuário (`"on_alarme": "alarme_disparou"`). O evento de
 /// dentro chama o handler como se tivesse disparado no `frame` (o `sender` é o frame, e o
-/// nome é procurado no form do usuário, em qualquer linguagem). Devolve os avisos.
+/// nome é procurado no form do usuário). Devolve os avisos.
 pub fn apply_events(ui: &mut Ui, inner_root: ComponentId, frame: ComponentId, manifest: &Manifest, values: &str) -> Vec<String> {
     let values: serde_json::Map<String, Value> = serde_json::from_str(values).unwrap_or_default();
     let mut warnings = Vec::new();

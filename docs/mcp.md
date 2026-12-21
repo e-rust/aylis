@@ -2,7 +2,7 @@
 
 O `McpServer` deixa um agente de IA (Claude Code, Claude Desktop e outros clientes MCP) usar o
 app **pelos componentes**, sem olhar a tela nem mandar cliques para a janela. Como o Aylis já
-trata tudo por nome e por JSON (propriedades, eventos, o protocolo remoto), o agente trabalha
+trata tudo por nome e por JSON (propriedades, eventos, os comandos de automação), o agente trabalha
 com a mesma precisão de um teste automatizado.
 
 São quatro componentes não visuais da paleta **System**:
@@ -43,10 +43,6 @@ pub fn tool_criar_pedido_execute(&mut self, ui: &mut Ui, sender: ComponentId, ar
     Ok(())
 }
 ```
-
-Num backend em outra linguagem (Python, C#...), os argumentos chegam como o texto JSON do
-evento, e a resposta é o campo `result` (em Python, `event["reply"]["result"] = ...`). O
-cliente do Aylis responde quando o handler termina, e uma exceção vira o erro.
 
 ## Conectando o agente
 
@@ -166,8 +162,8 @@ argumentos em JSON).
 
 ## As ferramentas de tela (`expose_ui`)
 
-Com `expose_ui`, o agente também ganha as ferramentas genéricas, que são os comandos do
-protocolo remoto:
+Com `expose_ui`, o agente também ganha as ferramentas genéricas, que são os comandos em JSON
+do `aylis-automation` (os mesmos do Inspetor e dos roteiros de teste):
 
 | Ferramenta | O que faz |
 |---|---|

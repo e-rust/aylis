@@ -1,7 +1,7 @@
 //! Datas e horas: Calendar, DateEdit (campo com calendário suspenso) e TimeEdit.
 //!
 //! As propriedades guardam datas como texto ISO (`2026-10-24`) e horas como `14:30`
-//! (ou `14:30:15`): o mesmo no JSON, no protocolo e no código. A tela mostra no formato
+//! (ou `14:30:15`): o mesmo no JSON, no Inspetor e no código. A tela mostra no formato
 //! do idioma (`24/10/2026` em pt-BR).
 
 use std::any::Any;

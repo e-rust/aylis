@@ -1,5 +1,5 @@
 //! PaintCanvas: as ferramentas desenham nos pixels, o desfazer volta e os métodos pelo nome
-//! (os mesmos do protocolo) funcionam.
+//! (os do `invoke`) funcionam.
 
 use aylis_controls::{Form, PaintCanvas};
 use aylis_core::*;

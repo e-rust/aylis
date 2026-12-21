@@ -18,7 +18,6 @@ o tutorial do primeiro projeto, passo a passo, e a página de cada componente.
 - Centenas de componentes: formulário, grades de dados, gráficos, relatórios, mapas, vídeo,
   câmera, 3D, Markdown, documentos e controles industriais.
 - Renderizadores Direct2D (Windows), Skia (CPU e GPU) e Canvas 2D (navegador).
-- O código dos eventos também em Python, TypeScript, C#, Java, Go, C++ ou Free Pascal.
 
 ## Links
 

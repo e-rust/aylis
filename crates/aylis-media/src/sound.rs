@@ -324,7 +324,7 @@ impl Component for Sound {
         METHODS
     }
 
-    /// As outras linguagens (pelo protocolo): `play` sai pela fila, depois deste evento.
+    /// Pelo nome: `play` sai pela fila, depois deste evento.
     fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, _: &[PropValue]) -> Result<PropValue, String> {
         match method {
             "play" => {
@@ -605,7 +605,7 @@ impl Component for AudioMixer {
         METHODS
     }
 
-    /// As outras linguagens (pelo protocolo). `record` liga o mixer, se preciso.
+    /// Pelo nome. `record` liga o mixer, se preciso.
     fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[PropValue]) -> Result<PropValue, String> {
         if method == "record" && self.shared.is_none() {
             let id = ctx.id;
@@ -629,8 +629,8 @@ impl Component for AudioMixer {
                 Ok(PropValue::Float(samples.len() as f64 / (MIX_RATE as f64 * MIX_CHANNELS as f64)))
             }
             "level" => Ok(PropValue::Float(f32::from_bits(shared.level.load(Ordering::Relaxed)) as f64)),
-            // As amostras desde a última vez (o `keep_samples`), para o acesso tipado e as
-            // outras linguagens (antes só pela função do Rust).
+            // As amostras desde a última vez (o `keep_samples`), para o acesso tipado e o
+            // nome (antes só pela função do Rust).
             "take_samples" => {
                 let samples: Vec<f32> = shared.samples.lock().ok().and_then(|mut s| s.as_mut().map(|q| q.drain(..).collect())).unwrap_or_default();
                 Ok(PropValue::String(samples.iter().map(|s| format!("{s:.4}")).collect::<Vec<_>>().join(";")))

@@ -36,8 +36,7 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
     no meio de um "Compilar em release". *Esperado:* nas MENSAGENS, "Gerando o código", "Verificando
     o projeto" e a compilação, com os erros clicáveis como antes; o Gerenciador de Tarefas mostra um
     `aylis-tool.exe` enquanto compila; o Parar encerra o `aylis-tool` e o `cargo` juntos. Num
-    terminal, `aylis-tool build examples/Paint/Paint.aylisproj` faz o mesmo, e a Calculadora (Free Pascal)
-    só gera e verifica.
+    terminal, `aylis-tool build examples/Paint/Paint.aylisproj` faz o mesmo.
 98. **O Design no código de um form sem aba** (relatado em 10/11). Abra um projeto com dois
     forms, só com o principal aberto; abra o fonte do outro (pelo Pesquisar no projeto ou pela
     lista de arquivos) e clique em Design (ou F12). *Esperado:* abre o form desse fonte numa aba
@@ -184,9 +183,8 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
     Pare o mouse no botão maximizar da barra própria: o Windows 11 mostra o menu de layouts, e
     escolher um posiciona a janela; o clique no botão maximiza e restaura, com o realce da barra.
 
-119. **Área de transferência central** (12/11; detalhes nos pendentes). No Paint (qualquer
-    linguagem), selecione um pedaço, Ctrl+C e cole no Paint do Windows ou no Word; copie uma
-    imagem no navegador e cole no Paint do Aylis. Na IDE, copie um Panel com filhos, cole noutra
+119. **Área de transferência central** (12/11; detalhes nos pendentes). No Paint, selecione um
+    pedaço, Ctrl+C e cole no Paint do Windows ou no Word; copie uma imagem no navegador e cole no Paint do Aylis. Na IDE, copie um Panel com filhos, cole noutra
     aba de form e noutra IDE aberta; cole no Bloco de Notas (sai o JSON), mude um `text` lá,
     copie e cole de volta no designer. Num form com um `Clipboard`, `copy_html` e cole no Word
     (sai formatado) e no Bloco de Notas (sai o texto). Os campos de texto copiam e colam como
@@ -198,17 +196,16 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
     Rode `rustup target remove wasm32-unknown-unknown` e Executar no navegador: o F9 percebe.
 
 121. **Pacotes de ferramentas na IDE** (12/11). Monte uma pasta com `aylis-tool packages pack
-    --out <pasta> node jdk`, ponha-a nas Opções → Pacotes e clique em "Testar as origens". Em
-    Ferramentas → Pacotes de ferramentas, instale o Node e o JDK (o andamento, o Cancelar) e
+    --out <pasta> jdk`, ponha-a nas Opções → Pacotes e clique em "Testar as origens". Em
+    Ferramentas → Pacotes de ferramentas, instale o JDK (o andamento, o Cancelar) e
     remova; o Corrigir do JDK ou do NDK numa máquina sem eles: sem pasta nem espelho, baixa do
     fabricante; com `package_official = off` no `tools.json` e sem origem, o erro traz o passo a
     passo (o endereço, o SHA-256, o comando que confere e a pasta). Suba a pasta no Google Drive, monte o `pacotes.json` com os ids
     (`"drive"`) e use-o como espelho.
 
 122. **Instalador com os pacotes** (12/11). Gere o kit com `aylis-tool installer-ide
-    --with-packages node,codelldb` e, numa máquina de teste sem internet, rode o setup ao lado da
-    pasta `pacotes`: o Rust e o CodeLLDB vêm do kit; depois, na primeira abertura, o "Configurar
-    linguagens" instala o Node do kit. Desinstale e confira que os pacotes, o cache e as compilações saíram rápido.
+    --with-packages codelldb` e, numa máquina de teste sem internet, rode o setup ao lado da
+    pasta `pacotes`: o Rust e o CodeLLDB vêm do kit. Desinstale e confira que os pacotes, o cache e as compilações saíram rápido.
 
 123. **Automação OLE (`OleObject`)** (12/11; detalhes nos pendentes). Num form, ponha um
     `OleObject` (paleta System), um `ClientDataSet` com alguns registros e o `DataSource`. Num
@@ -271,12 +268,11 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
 
 129. **O instalador da IDE e a escolha na primeira abertura** (13 e 16/11; detalhes nos
     pendentes). Rode o `aylis-ide-<versão>-setup.exe`: uma página de componentes só, com "Aylis
-    IDE e Rust (obrigatório)" cinza e marcado e o atalho, sem linguagens nem plataformas. Nos
-    detalhes, "Configurando Rust…", com os acentos certos. Abra a IDE: o "Configurar
-    linguagens" abre sozinho, com as linguagens e as "Plataformas de destino" (Android,
-    Navegador). Marque Python e Android e instale: o andamento mostra os dois, e no fim Rust e
-    Python aparecem prontos e o Android também. Feche e abra a IDE de novo: o assistente não
-    abre mais (fica em Ferramentas → Configurar linguagens). Com uma conversa do Claude ligada
+    IDE e Rust (obrigatório)" cinza e marcado e o atalho, sem plataformas. Nos
+    detalhes, "Configurando Rust…", com os acentos certos. Abra a IDE: o assistente da primeira
+    abertura abre sozinho, com as "Plataformas de destino" (Android, Navegador). Marque Android e
+    instale: o andamento mostra, e no fim o Rust e o Android aparecem prontos. Feche e abra a IDE
+    de novo: o assistente não abre mais (fica no menu Ferramentas). Com uma conversa do Claude ligada
     ao MCP e a IDE aberta, rode o instalador de novo por cima: a IDE fecha sozinha, a instalação
     termina sem perguntar se quer reiniciar e não sobra `*.antigo*` na pasta instalada; na
     conversa, a próxima chamada do MCP já fala com a ponte nova (se o Claude não religar, o MCP
@@ -329,10 +325,10 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
     instalador e rode-o (o Rust e o CodeLLDB) em três situações: sem internet e sem a
     pasta `pacotes` ao lado; com a pasta `pacotes`, mas com um arquivo trocado por outro de mesmo
     nome; sem internet e com a pasta `pacotes` sem um dos arquivos. *Esperado:* no fim, a caixa
-    diz em cada linguagem a causa ("sem internet", "os arquivos não estão ao lado do instalador",
+    diz em cada pacote a causa ("sem internet", "os arquivos não estão ao lado do instalador",
     "um arquivo não confere com o SHA-256 do Aylis"), e a lista de detalhes começa pela mesma
-    frase, com o caminho da pasta e o nome do arquivo. Na IDE, Ferramentas → Configurar
-    linguagens, sem internet: a linha do ⚠ diz "Sem internet" antes da lista das origens.
+    frase, com o caminho da pasta e o nome do arquivo. Na IDE, o assistente de configuração do
+    menu Ferramentas, sem internet: a linha do ⚠ diz "Sem internet" antes da lista das origens.
 138. **O relatório do RTSPlayer de 13/11** (detalhes nos pendentes). No RTSPlayer, tire o
     contorno do `on_resize` (o `set_height` da lista) e ponha o modelo da linha com `align: top`:
     numa janela alta, a lista mostra todos os registros que cabem e rola até o último, com as
@@ -358,10 +354,6 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
       mostra o botão, e o toque chega no `on_swipe_action`;
     - uma lista rolada até o fim: no Android 12 ou mais o conteúdo estica e volta; num Android 11, o
       brilho na cor do tema; `overscroll` `none` desliga.
-141. **Testes do projeto em Java, C++ e Pascal** (14/11). Na Calculadora, troque a linguagem para
-    Java, C++ e Pascal e rode a ferramenta `test` do MCP da IDE (não há item de menu nem
-    subcomando do `aylis-tool` para isso): os testes de `tests/` rodam e o
-    resultado aparece por teste; quebre um de propósito e ele aparece como falha, com a linha.
 142. **Novo DataModule com pasta e o tema chegando ao app** (14/11). Projeto → Novo DataModule…:
     o diálogo pede o nome e a pasta, e o arquivo vai para ela. Com o app aberto pelo F9, troque o tema
     pelo MCP (`set_theme`): o app muda sem reiniciar.
@@ -381,7 +373,7 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
     - Novo projeto: a caixa "Guia para agentes de IA" vem marcada e o projeto ganha `AGENTS.md`,
       `CLAUDE.md` e `.mcp.json`; o Claude Code aberto na pasta vê o `aylis` no `/mcp`.
     - F9, clique num botão e Projeto → Cobertura de handlers…: o clicado em RODARAM; o clique num
-      handler abre o código; Limpar zera. Repita em Python ou Pascal.
+      handler abre o código; Limpar zera.
     - Profiler: Salvar rastro… como `.json` abre no ui.perfetto.dev; `.aylisprof` reabre.
     - Pelo MCP: `profile` start/stop com o app aberto, `recording` `source: ide` e `coverage`.
     - `aylis-tool recording-to-test <gravação>` e `aylis-tool ide-script roteiro.json --headless`.
@@ -389,10 +381,8 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
       quebrado traz a triagem); na primeira CI, gravar as bases com `aylis-tool coverage-check
       ... --update`.
     - Um app com `Analytics` e `performance` ligado: o `analytics.json` traz os tempos.
-147. **Pacotes do Free Pascal e do WiX** (14/11). Ferramentas → Pacotes de ferramentas: instale `fpc`
-    e `wix` (o `wix` do fabricante; o `fpc`, montado pelo Aylis, da pasta de pacotes ou do
-    espelho do Aylis). Um projeto em Pascal compila sem
-    o Lazarus; o publicar com instalador `.msi` usa o WiX do pacote.
+147. **O pacote do WiX** (14/11). Ferramentas → Pacotes de ferramentas: instale o `wix` (do
+    fabricante); o publicar com instalador `.msi` usa o WiX do pacote.
 148. **O editor com um fonte enorme** (14/11; detalhes nos pendentes, item 26). `cargo run --release
     -p aylis-controls --example large_text 1000000`: digitar, apagar, Ctrl+Z e colar sem travar; a
     cor da sintaxe acompanhando ao rolar.
@@ -410,8 +400,7 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
     "Assinatura de código". Depois, o Cortex XDR e o SmartScreen com o app assinado.
 151. **O ponteiro no `on_click`** (14/11; detalhes nos pendentes). Num `on_click` de um Button, leia
     `ui.click_pointer()`: clicando com o botão esquerdo e com Ctrl, vêm a posição, o botão e o
-    Ctrl; pelo Enter, `None`. No celular, `kind` é toque. Pelo `aylis-host`, um backend em Python
-    recebe `event["pointer"]` no clique do mouse e não no Enter.
+    Ctrl; pelo Enter, `None`. No celular, `kind` é toque.
 152. **Muitas câmeras no Direct2D** (14/11). No RTSPlayer com a grade de câmeras (ou
     `cargo run --release -p aylis-d2d --example camera_frames 600 1920 1080 36`): o uso de CPU e a
     fluidez com 16 ou mais câmeras, e a memória da placa estável com o tempo.
@@ -498,7 +487,7 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
     disparou na classe (`sender: Button`) e o valor no tipo (a data, o número); no código,
     `self.form.set_window_state(ui, WindowState::FullScreen)`, a cor como `Color` e as margens
     como `Bounds` (nada de texto). Um handler do jeito de antes (`args: &EventArgs`) continua
-    funcionando. Troque a linguagem nas Opções do projeto e confira o mesmo nas outras.
+    funcionando.
     Os nomes do projeto: crie um tema em `themes/` com uma variante `Button.perigo` e um
     segundo form; no código, `self.btnOk.set_style(ui, ButtonStyle::Perigo)`,
     `set_theme(ui, ThemeName::...)` e, num Frame, `set_form(ui, FormName::FrmOutro)` (o
@@ -658,8 +647,8 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
       com `TreeView`, `MapView` e `ListView`: compila sem o caminho. Num app que montava a
       `TreeView` pela struct do controle com `use aylis::prelude::*`, o `TreeNode` pede o caminho
       `aylis::controls::TreeNode` (diga se algum outro nome que o app usava sumiu do `prelude`);
-    - um form com um `TabControl` (com `TabItem`) e um `TabStrip`, e "Gerar código" em Rust e
-      em C#. *Esperado:* compila nas duas; as abas do `TabStrip` pelo acesso tipado são
+    - um form com um `TabControl` (com `TabItem`) e um `TabStrip`, e "Gerar código".
+      *Esperado:* compila; as abas do `TabStrip` pelo acesso tipado são
       `TabStripItem { title: "Início".into(), ..Default::default() }`;
     - com `aylis = { ..., features = ["serde", "chrono"] }` no `Cargo.toml`, uma struct com
       `#[derive(serde::Deserialize)]` e um campo `Date`, lida de `{"criada": "2026-11-23"}`, e
@@ -685,8 +674,7 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
       mouse no título, o texto pedido no lugar de "Sem registros", e o evento no clique do título
       sem ordenar;
     - no `on_pointer_move` da grade, `grade.row_at(ui, e.position.y)` e `value_at` posto na dica
-      da grade. *Esperado:* o valor da linha sob o mouse, sem o registro atual mudar (também pelo
-      Python, `invoke`);
+      da grade. *Esperado:* o valor da linha sob o mouse, sem o registro atual mudar;
     - um `ClientDataSet` sem `Field`, ligado a uma grade, com `load_json` de uma lista de objetos
       (números, datas `2026-11-23`, `true`/`false`, texto) e depois outra consulta com outras
       colunas. *Esperado:* as colunas com o tipo certo (números à direita, a caixa de marcar
@@ -816,7 +804,7 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
     - o mesmo `HttpClient` num app publicado para a web (`aylis-tool publish ... --target web`):
       o pedido sai pelo `fetch` do navegador (a aba Rede do navegador mostra), e um `http://` de
       outro site é recusado antes de sair;
-    - `cargo run -p aylis-remote --example mcp_app`, e no Claude Desktop a entrada que ele
+    - `cargo run -p aylis-automation --example mcp_app`, e no Claude Desktop a entrada que ele
       escreve (`claude_desktop_config.json`, o `mcp_app.exe --mcp-stdio estoque-exemplo`),
       reiniciando o Claude Desktop. *Esperado:* o servidor aparece com a versão 1.2.0; no chat,
       "qual o saldo do produto A3?" chama a ferramenta "Saldo de um produto" (sem pedir
@@ -856,17 +844,13 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
     - na IDE lite (no navegador), um `PaintCanvas` com `tool: text`: clique, escreva e Enter.
       *Esperado:* o texto vira pixel na imagem, como no desktop (Ctrl+Z desfaz); o `draw_text`
       pelo código devolve `true`.
-177. **A instância única, a captura de monitor e a tecla nas outras linguagens** (23/11). Na IDE recompilada:
+177. **A instância única e a captura de monitor** (23/11). Na IDE recompilada:
     - Projeto → Opções do projeto: "Instância única" com Quantas abrirem, Uma por usuário e Uma
       na máquina, e a caixa "Permitir capturar a imagem de um monitor (capture_monitor)".
       Escolha "Uma por usuário", marque a caixa e dê OK. *Esperado:* o `.aylisproj` com
       `"single_instance": "user"` e `"allow_screen_capture": true`; reabrindo a tela, as duas
       como ficaram; voltando a "Quantas abrirem" e desmarcando, as duas chaves somem do arquivo.
-      Com a IDE em inglês, os rótulos em inglês;
-    - num projeto em Python (ou outra linguagem que não Rust), "Gerar código" e um
-      `on_key_down` que escreve `form`, `form_id`, `caps_lock` e `num_lock` do evento.
-      *Esperado:* o `KeyEvent` gerado tem os campos, e a tecla mostra o nome do form em que
-      chegou e o estado do Caps Lock.
+      Com a IDE em inglês, os rótulos em inglês.
 178. **O Reveal com o raio do controle** (24/11). Num form, um `Rectangle` com `radius: 12`,
     `fill` e `style: reveal`, e no tema do projeto `"Rectangle.reveal": { "reveal": "border",
     "border_width": 2 }` (sem `radius`). Rode com Direct2D, depois com Skia (Opções do projeto →
@@ -954,8 +938,7 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
     ou sair calada) e "Nome da trava". Num projeto Rust com `user`, "Sair calada" e o nome
     `Global\MeuTeste`, abra o app publicado duas vezes: a segunda some sem trazer a primeira e
     sem `on_second_instance`. Com um handler que chama `ui.release_single_instance()` (num botão)
-    e depois abre o próprio exe: o novo abre como primeiro. O mesmo num projeto Python (o
-    `release_single_instance` do `ApplicationEvents`). No terminal, `cargo run -p
+    e depois abre o próprio exe: o novo abre como primeiro. No terminal, `cargo run -p
     aylis-platform-winit --example desktop_checks -- quiet` e, antes de 5 s, de novo: a segunda
     escreve "sai calada"; depois de 5 s, a próxima fica aberta como primeira.
 188. **A sessão do Windows bloqueada e conectada** (24/11). `cargo run -p aylis-platform-winit
@@ -986,9 +969,7 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
     o `on_key_down` do form a um handler novo e gere o código. *Esperado:* o esqueleto é
     `fn h(&mut self, ui: &mut Ui, sender: Form, value: KeyEvent) -> Result<(), String>`; com
     `ui.suppress_key()` dentro, a tecla não chega ao `Edit` em foco (com `key_preview` ligado).
-    Faça o mesmo num projeto em Python: `def h(aylis, sender: "Form", value: "KeyEvent")`, e
-    `aylis.reply("key", "")` engole a tecla. Rode a Calculadora (Rust e outra linguagem) e use o
-    teclado: os números e as operações apertam os botões. Pelo MCP, `set_property` de um
+    Rode a Calculadora e use o teclado: os números e as operações apertam os botões. Pelo MCP, `set_property` de um
     evento com `"\"btn_click\""` liga o handler `btn_click` (antes, nome inválido).
 194. **A escala, o fim do redimensionamento, o trazer para a frente e o mouse sobre a janela**
     (pedido de 24/11). `cargo run -p aylis-platform-winit --example window_reports`. *Esperado:*
@@ -1072,11 +1053,6 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
     form do print, `forms/print.json`, já tem o `wsShot` com `animation: false`), deixe o NoOBS
     na bandeja, tire um print e volte à área de trabalho. *Esperado:* o print abre
     sem a animação do Windows, e nenhuma imagem branca da janela principal fica na tela.
-203. **A enxurrada de eventos remotos** (pedido de 26/11). `cargo test -p aylis-remote --release
-     --test flood -- --ignored --nocapture`. *Esperado:* em `medicoes/enxurrada.json`, o
-     "depois" com uns 50 quadros por segundo, o `pico_da_fila` em 4096 e o pior intervalo
-     abaixo de 100 ms. Com um backend seu que mande `set` sem parar (Python, num laço), a janela
-     continua pintando e respondendo ao mouse.
 204. **O gráfico com milhões de pontos** (pedido de 26/11). `cargo test -p aylis-controls-charts
      --release --test huge_series -- --ignored --nocapture`. *Esperado:* 10 milhões de pontos
      em dezenas de ms por quadro. Num form, um `Chart` de linha com uma série de 1 milhão de
@@ -1376,8 +1352,7 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
      que recompile o Aylis (ou apague a pasta do projeto no `target`) e Executar.
      *Esperado:* a barra de status diz "Executando… 1 min 10 s · 120 de 300 unidades (40%)", e a
      barra sobe conforme o cargo termina as unidades (as que já estavam prontas não contam). Sem
-     unidades a compilar, nenhuma barra; nas outras linguagens, a barra pelo tempo da última vez,
-     como antes.
+     unidades a compilar, nenhuma barra.
 
 248. **A limpeza com pouco disco** (06/12). Em Ferramentas → Opções da IDE → Rust e Python, o
      campo "Espaço livre mínimo no disco (GB)" (padrão 10). Ponha um valor maior que o livre no
@@ -1533,11 +1508,6 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
      *Esperado:* clicar no item pai dispara o `on_click` e o submenu fica aberto; o Layout aparece
      no item (a linha cresce até a altura dele), clicar num botão não fecha o menu e, fechado o
      menu, o Layout volta ao lugar, invisível.
-274. **O publicar em Free Pascal com dois executáveis** (17/11). Pela IDE, publique um projeto em
-     Pascal para Windows.
-     *Esperado:* na pasta, `<App>.exe` e `backend\app.exe`, sem `aylis-host.exe`, forms,
-     `.aylisproj`, `.cmd` nem `.o`/`.ppu`; o app abre, responde, e fechar a janela encerra o
-     backend.
 275. **A versão beta ao publicar** (17/11). No NoOBS, ponha a versão `1.2.0-beta.1` nas Opções do
      projeto e publique para Windows com `.msi`; depois publique a `1.2.0`.
      *Esperado:* a tela aceita a versão; o arquivo leva `1.2.0-beta.1` e os detalhes do `.exe`
@@ -1614,12 +1584,6 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
      *Esperado:* Avançar só habilita com o passo válido (id inválido recusado); o projeto tem
      `platforms` com os dois, o ícone em `assets/images` e um `Permissions` no form principal; com o
      compilador faltando, o passo 1 oferece "Instalar…".
-291. **O backend ocupado e o `BusyWatcher`** (02/11). No `examples/ProcessamentoAssincrono`
-     (Pascal), faça o fechamento rodar no próprio handler (sem thread) e clique em Fechar; depois,
-     com um `BusyWatcher` (`action: form`, um `busy_form`).
-     *Esperado:* o clique seguinte é recusado e as teclas esperam; em 1 s, o cursor de espera; em
-     uns 3 s, "Aguardando o programa…"; o segundo X pergunta se encerra o programa. Com o
-     `BusyWatcher`, o form de espera aparece por cima no lugar do aviso e some no fim.
 292. **A entrada de texto** (02/11). Num Edit, abra o editor "Entrada de texto" (categoria Teclado):
      `char_map` `,` → `.`, `char_case` `upper` e `allowed_chars` só dígitos, ponto e letras.
      *Esperado:* digitar "a,b" dá "A.B"; colar faz o mesmo; gravar o `text` pelo código também sai
@@ -1649,9 +1613,8 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
      do aparelho (`Ui::snap_scroll`) e copia, em vez de repintar a caixa (as linhas
      `AYLIS_SCROLL_COPY`; "sem cópia" é o antes). Medido: a área pintada cai de ~96% para ~5%
      em todas as escalas (`medicoes/pendentes_07_12.json`).
-298. **Os métodos do `Memo` e do `CodeEditor` pelo nome** (07/12). Pelo `invoke` (ou num cliente de
-     outra linguagem): `undo`, `redo`, `can_undo`, `can_redo`, `clear_undo`, `select_all`,
-     `select`, `add_line`, `line_count`, `line_text`, `find`, `replace_all`. *Esperado:* fazem o
+298. **Os métodos do `Memo` e do `CodeEditor` pelo nome** (07/12). Pelo `invoke`: `undo`, `redo`,
+     `can_undo`, `can_redo`, `clear_undo`, `select_all`, `select`, `add_line`, `line_count`, `line_text`, `find`, `replace_all`. *Esperado:* fazem o
      mesmo que a API Rust.
 299. **A gota do cursor no toque** (07/12). Num celular (ou com o toque do Windows), toque num
      `Edit`/`Memo` com foco. *Esperado:* uma gota sob o cursor; arrastar move o cursor sem
@@ -1667,7 +1630,7 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
      para 35 ms; a expressão regular fica igual (~134 ms) (`medicoes/memo_search.json`).
 301. **O `NodeGraph` pelo registro** (07/12). Num form com um `NodeGraph`, edite `nodes`, `cables` e
      `zones` (Nós, Cabos, Áreas) no Object Inspector, salve e reabra. *Esperado:* o grafo volta
-     igual; os métodos do `invoke` (acrescentar nó, cabo, área...) valem nos clientes.
+     igual; os métodos do `invoke` (acrescentar nó, cabo, área...) valem pelo MCP e nos roteiros.
 302. **Os eventos com registro** (07/12). Um `Chart` com `on_click`: *Esperado:* o handler recebe
      um `ChartClick` (série, índice, nome da série, rótulo, valor; fora de um ponto, -1). O Paint
      de exemplo: o rodapé mostra o pixel e o tamanho (`PaintCursor`), e o conta-gotas com o botão
@@ -1693,8 +1656,6 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
        fonte fica travado; substituir na pesquisa do projeto num fonte travado avisa.
      - Um "Procurar…" de pasta abre o `OpenDialog` do Aylis em modo pasta.
      - Um projeto com `"theme": "dark"`. *Esperado:* o form sai escuro no designer.
-     - Num projeto C#, edite enquanto o csharp-ls carrega. *Esperado:* os diagnósticos aparecem
-       quando ele termina, sem esperar a próxima edição.
      - Um form com `orientation` deitada. *Esperado:* o aparelho do designer vem deitado.
      - Opções → Pacotes: a caixa "Baixar do site oficial do fabricante…" (`package_official`);
        `aylis-tool packages sources` mostra a mesma escolha.
@@ -1712,10 +1673,6 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
 309. **As ferramentas (07/12):**
      - `aylis-tool test-all` duas vezes. *Esperado:* a segunda compila em segundos e só os
        `always` rodam (`AYLIS_KEEP_PACKAGE_ENV=1` é o antes).
-     - Um projeto em Go ou Python → Executar com "Linux (WSL)". *Esperado:* abre pelo WSLg, e o
-       `.aylis/build` do Windows fica intacto (o do Linux vai para `.aylis/build-wsl`).
-     - Publicar um projeto em Python com instalador (msi, NSIS e Inno). *Esperado:* instala com o
-       `backend/` e desinstala tudo.
      - Com o WebView2 fixo, instalar. *Esperado:* a pasta `WebView2` tem leitura para "ALL
        APPLICATION PACKAGES" e "ALL RESTRICTED APPLICATION PACKAGES".
      - Verificar ambiente → Windows ARM64; `aylis-tool publish app.aylisproj --target
@@ -1727,10 +1684,8 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
      text_grid -- --ignored --nocapture`: a grade de 1000 textos custa por célula menos de 2 vezes
      a de 256 (`AYLIS_TEXT_WIDTH_CACHE=0` é o antes). Medido no Skia: 1000 células de 329,6 ms
      para 20,5 ms por quadro.
-311. **O estudo de CI: tempo do backend, cobertura e gravações** (07/12). Num projeto em Python, com
-     o Profiler ligado, clique num botão. *Esperado:* o handler aparece com o tempo do backend.
-     Executar → Executar com cobertura, use o app e feche pela janela. *Esperado:* linhas verdes e
-     vermelhas na margem e o resumo na saída; "Limpar as marcas de execução no editor" tira tudo.
+311. **O estudo de CI: cobertura e gravações** (07/12). Executar → Executar com cobertura,
+     use o app e feche pela janela. *Esperado:* linhas verdes e vermelhas na margem e o resumo na saída; "Limpar as marcas de execução no editor" tira tudo.
      Numa gravação, clique num evento. *Esperado:* "Abrir … no código" leva ao handler, e o editor
      mostra "N×" (e o tempo, vindo do Profiler) ao lado do handler.
 312. **A linha enorme e o localizar do `Memo`** (08/12). Um `Memo` sem foco com um JSON de 50 MB
@@ -1853,26 +1808,6 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
      `free_text` (ou com a pesquisa, `search`, no lugar do `strict`). Os `ComboBox` com mais de 10
      opções ganham a pesquisa na lista (`search: never` volta ao de antes).** Nenhum form do
      repositório usava o `AutoComplete` (só a documentação, refeita).
-328. **A subpasta do form no código de TypeScript, C#, Java, C++ e Pascal** (09/12; a L-19). Na
-     IDE, um projeto em cada uma dessas linguagens com um form novo criado na pasta `painel`
-     (`forms/painel/inicio.json`, `frmInicio`), com um handler, e Gerar código. *Esperado:* o
-     fonte em `typescript/src/forms/painel/inicio.ts`, `csharp/src/Forms/Painel/FrmInicio.cs`
-     (`namespace App.Forms.Painel`), `java/src/forms/painel/FrmInicio.java` (`package
-     forms.painel`), `cpp/src/forms/painel/inicio.cpp` e `pascal/src/forms/painel/painel_inicio.pas`
-     (a unit `painel_inicio`); F12 no handler abre esse arquivo; F9 compila e roda. O Go fica
-     em `go/src/forms/painel_inicio.go`, como antes (no Go cada pasta é um pacote; a limitação
-     está no guia "Funcionamento", em "Forms em subpastas"). Mova o form para `vendas` ("Salvar
-     como…" ou o `move_form` do MCP). *Esperado:* o fonte vai junto, com os `import`/`#include`,
-     o namespace, o pacote e o nome da unit refeitos, o código escrito fica, e compila. Um projeto
-     de antes com form em subpasta (o fonte direto em `src/forms` com o nome único, como
-     `painel_inicio.ts`): ao abrir e gerar, o fonte vai uma vez para a subpasta, com o código. No
-     Python, o form de subpasta passa a importar o acesso tipado do pacote de cima (`from
-     ..components`; antes, o `from .components` não achava o módulo). Testes: `cargo test -p
-     aylis-project --test project subfolder`, `cargo test -p aylis-project --lib hostlang` e
-     `cargo test -p aylis-host --test language_projects subfolder` (compila e roda as 5, com dois
-     forms `principal` em pastas diferentes). Sobe o `GENERATOR_VERSION` (40): os projetos
-     regeneram ao abrir.
-
 329. **O `aylis-tray-icon` na 0.28.0** (09/12). A cópia em `third_party/tray_icon` subiu da 0.25.1
      para a 0.28.0 do `tray-icon`, com as duas mudanças nossas reaplicadas (a dica com o GUID e o
      `with_uid`); o `muda` foi junto da 0.20 para a 0.22 (só a bandeja o usa). Rode `cargo run -p
@@ -2031,19 +1966,14 @@ e feitos na conferência de 08/11 à noite", em `git show d033a451:docs/ajustes-
 
 O que precisa de Mac, celular ou outro hardware está em
 [testes-em-dispositivos.md](testes-em-dispositivos.md).
-336. **O gerador e o `code-sync` acertados na validação da 0.21.0** (09/12). Três defeitos achados
+336. **O gerador acertado na validação da 0.21.0** (09/12). Dois defeitos achados
      ao juntar o trabalho das sessões:
      - o esqueleto do handler de um evento que leva `ChartClick`, `BluetoothDevice`, `MapPoint` ou
        `MapMarkerMove` usava `aylis::prelude::X`, que não existe (eles ficam fora do prelude): agora
        vai por `aylis::controls::X`, e o teste `every_event_record_resolves_in_rust` confere todo
        registro de evento do catálogo contra o prelude;
      - o handler da raiz de um `DataModule` (o `on_create`) recebia `sender: crate::generated::DataModule`,
-       que não era gerado: a classe da raiz de cada form entra no acesso tipado;
-     - no `code-sync.json`, o handler de C# ou TypeScript escrito numa expressão só (`=> Marcar(aylis);`)
-       ficava com o corpo do handler seguinte, e mudar o seguinte o dava como alterado (o
-       `desenho_change` do Paint): o corpo agora vai até o `;` (teste
-       `an_expression_bodied_handler_has_its_own_body`). Na primeira geração depois de atualizar, um
-       handler assim pode aparecer uma vez como alterado; confira e marque como portado.
+       que não era gerado: a classe da raiz de cada form entra no acesso tipado.
      *Esperado:* `cargo test -p aylis-project` e `cargo test -p aylis-tools --test apps` passam; num
      projeto com um `Chart` e um `on_click`, "Gerar código" cria o handler com `value:
      aylis::controls::ChartClick` e compila.
@@ -2077,12 +2007,12 @@ O que precisa de Mac, celular ou outro hardware está em
      - **no núcleo, `aylis_core::secret`:** um controle que se declara senha (`password` ligado,
        de qualquer classe: hoje o `Edit` e o `OtpInput`) nunca expõe o valor para fora; quem leva
        a tela para fora usa `secret::outside`, que troca o `text`/`sel_text` por `•`, um por letra.
-       O app (o backend do protocolo, a API C) continua lendo a senha;
+       O app continua lendo a senha;
      - **acessibilidade (texto B2):** o papel é `PasswordInput` e o valor só `•`; o `OtpInput` não
        põe mais o código no nome; na web, caixa de texto com os `•`;
      - **o agente do `McpServer` (sistema B1):** o `ui_get` (uma propriedade ou todas) devolve `•`;
        o mesmo no canal de desenvolvimento (o Inspetor e o `app_command` do MCP da IDE:
-       `aylis_remote::execute_outside`, com o `get`, o `props`, o `save` e o `batch`);
+       `aylis_automation::execute_outside`, com o `get`, o `props`, o `save` e o `batch`);
      - **a gravação (sistema B6):** com o foco num campo de senha, toda tecla vira `*` (o Espaço e
        o AltGr entravam como eram), e o `Analytics` não conta os atalhos digitados nele;
      - **o `NotifyAction` (dispositivos B4):** um caminho com `{chave}` vindo dos dados do push só
@@ -2094,10 +2024,10 @@ O que precisa de Mac, celular ou outro hardware está em
        vazia: não liga, com o `on_error`); sem os dois, o servidor gera um token forte (64 dígitos
        hexadecimais); `Authorization: bearer` (qualquer caixa) vale.
      Testes: `the_password_of_every_class_never_leaves_the_screen` (`crates/aylis/tests/
-     password_never_leaves.rs`: toda classe com `password`, o protocolo de fora, o MCP por HTTP e a
+     password_never_leaves.rs`: toda classe com `password`, os comandos de fora, o MCP por HTTP e a
      gravação), `the_password_never_reaches_the_tree` (`aylis-platform-winit`, `access.rs`, toda
      classe), `the_token_is_never_saved_and_comes_from_the_environment` e
-     `the_agent_never_reads_a_password` (`aylis-remote/tests/mcp.rs`) e
+     `the_agent_never_reads_a_password` (`aylis-automation/tests/mcp.rs`) e
      `notify_action_image_never_reads_a_file_chosen_by_the_data` (`aylis-controls/tests/push.rs`).
      *Esperado:* com o Narrador (ou o Inspect da UI Automation) num `Edit` com `password`, o campo
      é lido como senha e o valor são pontos; no Inspetor do app pela IDE, o `text` do campo de
@@ -2110,7 +2040,7 @@ O que precisa de Mac, celular ou outro hardware está em
      - **faixa declarada no `properties!`:** `campo: tipo [min(a), max(b)]` corta o que passa,
        `[reject]` recusa com erro, `[index(metodo_que_conta)]` lê de -1 (nenhum) até o último
        item e `[between(min, max)]` lê entre dois campos. O `Ui::set_prop` (o
-       caminho do JSON, do protocolo e das animações) recusa NaN e ±∞ em todo número e corta pela
+       caminho do JSON, dos comandos em JSON e das animações) recusa NaN e ±∞ em todo número e corta pela
        faixa fixa; as faixas que dependem de outra propriedade valem na leitura, e o valor pedido
        fica guardado (decisão D4: `TrackBar`, `ProgressBar`, `RangeSlider`, `UpDown`, `Knob` dão o
        mesmo resultado com `value` antes ou depois de `max`). Faixas declaradas no `ControlBase`
@@ -2146,7 +2076,7 @@ O que precisa de Mac, celular ou outro hardware está em
        desligado (texto B1, botões B1, quasar B12, visuais B21);
      - o `set_focus` e o Tab rolam as caixas em volta do campo (as de dentro e as de fora, nos dois
        eixos) até ele aparecer. O app pede o mesmo pelo `Ui::scroll_into_view(id)` e pelo comando
-       `scroll_into_view` do protocolo (layouts B1, F1);
+       `scroll_into_view` dos comandos em JSON (layouts B1, F1);
      - o `pointer_cancel` avisa o dono da captura pelo gancho novo `Component::pointer_cancel`. O
        CropBox, o SeekBar, o Waveform, o Knob e o SlideItem terminam o arraste sem a ação de soltar
        (mídia B3, quasar B4 e B9);
@@ -2509,7 +2439,7 @@ O que precisa de Mac, celular ou outro hardware está em
        com a fonte do tema (e não 14 fixo).
      - **ChatView:** as mensagens pelo nome (`add_messages` com a lista de registros
        `ChatMessageRecord`, `set_status`, `remove_message`, `clear`, `scroll_to_end`, `messages`,
-       `count`), para o form, o protocolo e as 7 linguagens; a mensagem nova só dispõe ela mesma;
+       `count`), para o form, o MCP e os roteiros; a mensagem nova só dispõe ela mesma;
        a fonte pequena segue a do tema, o visto de lida vem do tema e a roda usa o passo do app.
      - **ComboBox:** o Tab aceita a opção marcada na pesquisa; a lista alarga até a opção mais
        comprida, sem sair do form.
@@ -2533,7 +2463,7 @@ O que precisa de Mac, celular ou outro hardware está em
        do arraste volta ao que era.
      - **SeekBar:** as teclas só dão `on_seek` quando a posição muda (← no começo, Home de novo);
        ↑/↓ e PgUp/PgDn (um décimo da duração, pelo menos 30 s).
-     - **Waveform:** os picos na propriedade `peaks` (JSON, protocolo, 7 linguagens); sem picos,
+     - **Waveform:** os picos na propriedade `peaks` (no JSON e pelo nome); sem picos,
        a onda de exemplo só no designer; `on_change` no arraste e `on_seek` ao soltar (D3); o
        arraste cancelado volta; foco, ←/→, Home/End.
      - **RecordButton, MediaCard e ScreenLayout:** recebem foco. RecordButton: Enter. MediaCard:
@@ -2636,7 +2566,7 @@ O que precisa de Mac, celular ou outro hardware está em
      nome dá `button_1`, `button_2`... para cada botão; o manche mexe o `axis(1)` e o
      `axis(2)`. A numeração no Linux segue o evdev e precisa ser conferida com um aparelho real.
 358. **Projeto de console** (11/12, tipos de projeto, parte 1). No **Novo projeto**, o passo 1
-     tem o **Tipo** (Aplicativo, Console, Serviço, Biblioteca; nas outras linguagens, veja o 363). O console
+     tem o **Tipo** (Aplicativo, Console, Serviço, Biblioteca). O console
      nasce com o DataModule `dmPrincipal` e o handler do `on_create`, e o designer não cria forms
      visuais. Roda sem janela (`run_console`) e termina quando não há mais nada agendado. Testes:
      `aylis-project/project_kinds` e `aylis-tools/project_kinds::the_console_runs_without_a_window_and_ends_when_idle`.
@@ -2701,24 +2631,6 @@ O que precisa de Mac, celular ou outro hardware está em
      *Esperado:* num PowerShell **como administrador**, `msiexec /i Servico-1.0.0.msi`: o
      `services.msc` mostra o serviço rodando; `sc stop <nome>` roda o `on_stop`; desinstalar em
      Aplicativos tira o serviço e a pasta.
-363. **Console e serviço nas outras 7 linguagens** (11/12). Python, Free Pascal, C++, Go, C#,
-     TypeScript e Java criam console e serviço (o Novo projeto, o `aylis-tool new --kind`, o MCP).
-     Sem janela, o `aylis-host` (o F9) e a casca publicada rodam o laço do Aylis com o backend ao
-     lado: o `print` do handler sai como saída do programa; o console termina quando a tela e o
-     backend param (o `ping`/`pong`, `aylis_remote::remote_idle`); o serviço recebe `on_start` e
-     `on_stop` (também quando o backend manda `close`). A **biblioteca** fica só em Rust: as outras
-     linguagens são recusadas com o motivo (`ProjectKind::refused_in`). De carona: o `on_create`
-     de um DataModule raiz chamava um `sender_as_data_module` que não existia nas 7 linguagens (o
-     gerador agora monta o componente pelo evento; `GENERATOR_VERSION` 44). Testes:
-     `aylis-host/kind_projects` (console e serviço em cada linguagem; pula a que não tem a
-     ferramenta) e `the_library_is_refused_outside_rust`; os 15 rodaram aqui, nenhum pulado.
-     Conferido também o Publicar de um console em Python: o `ConsolePy.exe` escreveu o `print` e
-     terminou sozinho (saída 0). A casca publicada usa o Aylis do crates.io (o `sdk` padrão):
-     funciona para quem publica a partir da próxima versão do Aylis (até lá, com o `sdk` local).
-     *Esperado:* crie um Console em Python, ponha `print("oi")` no `dm_principal_create` e dê F9:
-     em Mensagens sai "oi" e "Programa terminou.". Um Serviço em C# com `Console.WriteLine` no
-     `on_start` e no `on_stop`: F9 mostra o primeiro, Parar mostra o segundo. Uma Biblioteca em Go:
-     o Novo projeto recusa ("a biblioteca (DLL) por enquanto só em Rust").
 364. **Biblioteca e serviço para Linux pelo WSL** (11/12). Com o alvo Linux no Windows, o F9 de
      uma biblioteca compila a `lib<nome>.so` no WSL (`cargo build --lib`) e chama a função pelo
      `aylis-tool load-library` de Linux (a janela no WSLg); o Publicar gera a `.so` (com a glibc
@@ -2871,7 +2783,7 @@ O que precisa de Mac, celular ou outro hardware está em
        `clang --version` responde.
      - Testes: `toolpacks` (3 novos), `ide_package::the_newer_glibc_only_stops_the_package_that_is_to_be_distributed`.
        Os do `aylis-tools` passam no Windows (251) e no Ubuntu 22.04 (229).
-     *Esperado:* "Configurar linguagens" com o Android termina em "pronta", sem faltar o
+     *Esperado:* o assistente de configuração da IDE com o Android termina em "pronta", sem faltar o
      `cargo-ndk`.
 
 372. **Três ajustes da IDE** (15/12; pedidos do autor).
@@ -2886,8 +2798,7 @@ O que precisa de Mac, celular ou outro hardware está em
        do clique, e não à tag da consulta do dia; quem está numa pré-release vai à lista das
        releases. Teste: `updates::the_download_page_is_never_the_one_of_a_tag`.
      - **Vermelho nas Mensagens só para erro de verdade:** do que o programa escreve no stderr,
-       só o pânico ou a exceção sem tratamento (Rust, Go, Python, Java, .NET, Node, C++ e Free
-       Pascal), com a mensagem dela, e o que começa com "error:" ou "erro:". Um `eprintln!` e o
+       só o pânico, com a mensagem dele, e o que começa com "error:" ou "erro:". Um `eprintln!` e o
        log de uma biblioteca ficam na cor da saída do programa, também no depurador, e deixam de
        entrar na lista de erros do MCP. A regra é do `aylis_tools::crash`. Testes: `crash` (2),
        `jobs::only_real_errors_of_the_program_are_red`.
@@ -2899,17 +2810,13 @@ O que precisa de Mac, celular ou outro hardware está em
      projetos vazios, em release: o console no Windows foi de 5,18 para 3,26 MB; o serviço no
      Linux, de 23,31 para 4,32 MB; os crates compilados, de 128 para 37 (Windows) e de 248 para 34
      (Linux); a primeira compilação, de 2min16s para 32s. No Linux, ele só pede a biblioteca C do
-     sistema (antes, sem `fontconfig` e `freetype` instalados, nem abria). Vale também para o
-     console e o serviço publicados nas outras linguagens.
+     sistema (antes, sem `fontconfig` e `freetype` instalados, nem abria).
      - A feature `ui` do `aylis` liga a parte visual. A IDE a põe em todo app e biblioteca e, no
        console e no serviço, só quando um DataModule usa um componente que precisa dela (a
        `Notification`, por exemplo) ou quando o projeto a pede em `features`.
      - O "Gerar código" acerta o `Cargo.toml` dos projetos de antes. Um `Cargo.toml` mantido à
        mão, com `default-features = false` e só para o navegador, precisa ganhar `"ui"`.
-     - Pelo protocolo, os comandos que abrem janela são recusados com o motivo num programa sem
-       janela; antes, com `wait`, ele ficava esperando.
-     - Testes: `aylis-tools/project_kinds::the_programs_without_a_window_do_not_carry_the_screen`,
-       `dialogs_protocol::a_program_without_a_window_refuses_the_window_commands`.
+     - Teste: `aylis-tools/project_kinds::the_programs_without_a_window_do_not_carry_the_screen`.
      *Esperado:* num projeto de console, o `Cargo.toml` mostra "Sem janela: nenhum." no bloco do
      renderizador, e o programa roda como antes; num app, nada muda.
 
@@ -3002,7 +2909,7 @@ O que precisa de Mac, celular ou outro hardware está em
      - **O `Popover` gravado com `"visible": true` pela IDE:** no designer, o `visible` de uma classe
        que nasce escondida agora começa desligado. Salvar não o muda, e o `Popover` aparece
        translúcido quando selecionado. Os forms já gravados com a linha precisam que ela saia.
-       Testes: `aylis-remote/hidden_by_default` (3).
+       Testes: `aylis-automation/hidden_by_default` (3).
      *Esperado:* na IDE, pôr um `Popover` num form e salvar não grava a linha `visible`, e o app
      abre com ele fechado.
 
@@ -3098,16 +3005,11 @@ O que precisa de Mac, celular ou outro hardware está em
      **Limite:** o botão que abre o painel também está fora dele, então um botão que alterna o abriria de
      novo. O clique dentro de um WebView não passa pelo Aylis e não avisa.
 
-382. **O cliente da API nas outras linguagens e os eventos (SSE)** (16/12; pedido do autor). O guia:
+382. **Os eventos da API (SSE)** (16/12; pedido do autor). O guia:
      "Usar a API num app", em [docs/api.md](api.md), e "EventStreamClient", em [docs/rede.md](rede.md).
-     - **Python, C#, Java, Go, C++ e Free Pascal** ganham o mesmo cliente gerado do Rust, em `src/clients`.
      - **`EventStreamClient`:** componente novo que lê os avisos de um servidor, com reconexão. O
        `examples/AnexosApp` o usa: o que outra pessoa envia aparece na lista na hora.
-     - **Corrigido no caminho:** um texto em JSON num evento (o `on_message` do `WebSocketClient`, por
-       exemplo) chegava como objeto em Python, TypeScript, Java, Go e Pascal. Agora chega como texto.
-     - Testes: `aylis-host/api_clients` (6, um por linguagem, contra o servidor `Anexos` ligado),
-       `anexos/client_app` (2), `aylis-providers/events` (5), `aylis-project` (`apiclient` 3) e
-       `aylis-remote/api_calls`.
+     - Testes: `anexos/client_app` (2), `aylis-providers/events` (5) e `aylis-project` (`apiclient` 3).
      *Esperado:* com o `examples/Anexos` no ar, abra dois `examples/AnexosApp`: o arquivo enviado num
      aparece no outro.
      **Limite:** os eventos no navegador só foram compilados.
@@ -3156,16 +3058,10 @@ O que precisa de Mac, celular ou outro hardware está em
        fechada sem ela.
      *Esperado:* num app compilado em release, ligue o `devtools`: o F12 abre a inspeção da página.
 
-387. **O download grande pela ponte e no navegador** (16/12; pedido do autor). O guia: "Nas outras
-     linguagens", em [docs/api.md](api.md).
-     - **Nas outras linguagens**, com a tela em outra máquina ou no navegador, uma resposta acima de uns
-       190 KB fechava a conexão. Agora ela vem em pedaços e chega inteira, sem mudar nada no app.
+387. **O download grande no navegador** (16/12; pedido do autor).
      - **No navegador**, a função que grava (`baixar_to`, o `download` do `HttpClient`) faz o download
        dele.
-     - **Corrigido no caminho:** no navegador, um app em Rust ligado a um backend ignorava as mensagens
-       compactadas da ponte.
-     - Testes: `aylis-host/api_clients` (textos e arquivos grandes nas 6 linguagens, e pela ponte),
-       `aylis-remote` (2) e `aylis-web/http_download`, num navegador de verdade.
+     - Testes: `aylis-web/http_download`, num navegador de verdade.
      *Esperado:* no navegador, o arquivo baixado de uma API aparece na pasta de downloads, com o nome
      certo.
 
@@ -3196,19 +3092,6 @@ O que precisa de Mac, celular ou outro hardware está em
      - Testes: `aylis-controls/partial_paint` (1, na vertical e na horizontal).
      *Esperado:* na página do Aylis, depois da próxima publicação do site, arraste a barra depressa para
      baixo e para cima: a calha fica limpa.
-
-391. **As rotas da API em todas as linguagens** (16/12; pedido do autor). O guia: "O código nas outras
-     linguagens", em [docs/api.md](api.md).
-     - Python, TypeScript, C#, Java, Go, C++ e Free Pascal atendem rotas, WebSocket, eventos, tarefas e
-       tabelas, com o banco, os tokens e as travas pelo `ctx`. A IDE cria o esqueleto de cada função.
-     - No programa publicado, cada pedido custa de 0,17 a 0,37 ms, e uma rota simples atende de 7,9 mil a
-       58 mil pedidos por segundo (`medicoes/api_linguagens.json`).
-     - **Corrigido no caminho:** um console ou serviço publicado numa dessas linguagens não compilava sem
-       um `HttpClient` no projeto.
-     - Testes: `aylis-host/api_languages` (o mesmo roteiro nas 7, e o programa publicado) e
-       `aylis-project` (o modelo API nas 7).
-     *Esperado:* em **Novo projeto**, escolha Serviço, o modelo API e uma linguagem que não seja Rust: a
-     rota de exemplo responde 501, e o botão **Código** abre a função dela.
 
 392. **Uma tabela pronta na API** (`ApiTable`; 16/12). O guia: "Uma tabela pronta na API".
      - **Rotas da API → + Tabela**: a lista por partes, um registro e a gravação do delta do
@@ -3360,10 +3243,9 @@ O que precisa de Mac, celular ou outro hardware está em
      - `ui.put_resource("anexos/1.png", bytes)` guarda os bytes; todo controle que lê o caminho como
        arquivo do projeto (o `Image`, a imagem do `Markdown`, o `AnimatedImage`) vê estes primeiro.
        `remove_resource` tira. O Aylis não tira sozinho.
-     - No protocolo (`put_resource` com `base64`, `remove_resource`), nos 7 clientes
-       (`putResource`/`PutResource`) e, pelo protocolo, na API C.
+     - Nos comandos em JSON do `aylis-automation` (`put_resource` com `base64`, `remove_resource`).
      - Testes: `aylis-controls/popover_open` (1).
-     *Esperado:* com o app de exemplo de outra linguagem, `put_resource("x.png", bytes)` e um
+     *Esperado:* num app, `ui.put_resource("x.png", bytes)` e um
      `Markdown` com `![](x.png)` mostram a imagem sem arquivo no disco.
 
 407. **O protocolo do DevTools no `WebView`, sem porta** (17/12; pedido de suporte). Só no Windows. O guia:
@@ -3467,15 +3349,14 @@ O que precisa de Mac, celular ou outro hardware está em
      *Esperado (à mão):* recuse o desligamento no `on_session_ending` e veja a mensagem na tela do Windows; `relaunch_elevated` abre o UAC; com a cópia elevada aberta, abrir o app de novo leva à primeira.
 
 416. **Arquivos, região e área de transferência** (18/12; pedido de suporte).
-     - `AppLink.move_to_trash(caminhos)`, atrás da feature `trash`, que o gerador liga sozinho quando o código cita o método (em qualquer linguagem; também pedida à mão em `features`). `GENERATOR_VERSION` 54.
-     - O app das outras linguagens (o `aylis-host`) prepara o `Ui` como o app em Rust (`aylis::prepare_ui`: os formatos da região, o fuso, o PDF, os leitores do `DocViewer`, o modo do texto) e liga as features das classes de desktop (o `FolderWatcher` e a lixeira inclusive); o teste `class_features` acusa a classe que ficar de fora. O `aylis-host.exe` em release foi de 71,1 MB (0.27.0) para 80,9 MB (+14%, aprovado pelo autor: o host roda o app de qualquer projeto).
+     - `AppLink.move_to_trash(caminhos)`, atrás da feature `trash`, que o gerador liga sozinho quando o código cita o método (também pedida à mão em `features`). `GENERATOR_VERSION` 54.
      - No desktop, os formatos da região do sistema com os nomes da língua do app (`aylis_core::platform::app_locale`); no macOS, do `NSLocale` (os separadores, a moeda, a data curta e o primeiro dia da semana).
      - A gravação na área de transferência numa thread do Aylis, em fila; a leitura espera a fila.
      - O `FolderWatcher` (`path`, `recursive`, `enabled`, `active`, `on_change` juntado), atrás da feature `folder-watcher`.
-     - `render_offscreen_rgba` desenha fora da tela de qualquer thread (só Rust).
+     - `render_offscreen_rgba` desenha fora da tela de qualquer thread.
      - O controle posto na tela pela primeira vez recebe o `resized` mesmo sem mudar de tamanho (e o `on_resize`, se alguém o ouve): o `NumberBox`, o `DateEdit` e o `DateTimeEdit` de tamanho fixo, vindos do form, só liam a região quando mudavam de tamanho e mostravam "1234.50" numa região com vírgula. Medido no `giant_screen` (17.822 controles, release, duas rodadas de cada): montar 51–54 ms e layout 3,9–4,5 ms com e sem a mudança (o `on_resize` só para quem ouve).
      - Os eventos sem o tipo do que levam ganharam o tipo (o handler gerado recebe o valor, não o evento inteiro): `WmiQuery.on_event` (texto), `on_item_click` do `MainMenu` e do `PopupMenu` e o `on_popup` (o componente), `PopupMenu.on_close` (nada), `McpResource.on_read` e `McpPrompt.on_get` (perguntas que respondem `result`); o `after_intercept` continua com o evento inteiro, como o `on_intercept`. O teste `every_event_is_in_the_catalog` acusa o próximo.
-     - Testes: `aylis-controls` (`more_controls`: `fixed_size_fields_read_the_region_on_the_first_layout`; `device`: `app_link_moves_files_to_the_trash`; `clipboard`), `aylis-core` (`plural`: `the_system_region_formats_keep_the_names_of_the_language`), `aylis-controls-system` (`folder_watcher`), `aylis-platform-winit` (`offscreen_tests`, `regional`; no macOS, `the_mac_region_is_read`, `--ignored`), `aylis-project` (`method_features`), `aylis-host` (`class_features`; `system_setup`: a região e o `FolderWatcher` pelo host), `aylis-remote` (`catalog`: `every_event_is_in_the_catalog`).
+     - Testes: `aylis-controls` (`more_controls`: `fixed_size_fields_read_the_region_on_the_first_layout`; `device`: `app_link_moves_files_to_the_trash`; `clipboard`), `aylis-core` (`plural`: `the_system_region_formats_keep_the_names_of_the_language`), `aylis-controls-system` (`folder_watcher`), `aylis-platform-winit` (`offscreen_tests`, `regional`; no macOS, `the_mac_region_is_read`, `--ignored`), `aylis-project` (`method_features`), `aylis-automation` (`catalog`: `every_event_is_in_the_catalog`).
      *Esperado:* com o Windows em inglês e a região Brasil, um `NumberBox` de tamanho fixo e um `DateEdit` usam vírgula e a data da região já ao abrir; um arquivo copiado para a pasta observada chega num `on_change` só.
 
 417. **A rede e o OCR** (18/12; pedido de suporte).
@@ -3485,7 +3366,7 @@ O que precisa de Mac, celular ou outro hardware está em
      *Esperado:* atrás de um proxy configurado no Windows, um `HttpClient` baixa; o `TextRecognizer` lê o texto de uma captura de tela.
 
 418. **Os ícones tipados e o aviso do ícone que falta** (18/12; pedido de suporte e do autor).
-     - `aylis::icons::{material, material_rounded, material_sharp, fluent}::NOME` no crate `aylis-icons`; o acesso tipado do Rust usa o `IconRef`; nas outras linguagens, as constantes dos ícones que o código cita. `GENERATOR_VERSION` 53.
+     - `aylis::icons::{material, material_rounded, material_sharp, fluent}::NOME` no crate `aylis-icons`; o acesso tipado usa o `IconRef`. `GENERATOR_VERSION` 53.
      - O ícone de pacote não embutido avisa em execução (uma vez por nome), também no app publicado (no stderr: o terminal, o journal, o logcat; a sugestão do nome atual só no app de depurar); o `check` confere os ícones dos forms, da lista `icons` e do código; nome antigo do Material sugere o atual (`crates/aylis-icons/material-renamed.tsv`).
      - A constante conta como uso também na lista do `use` (`use aylis::icons::material::{ADD, DELETE};`); o `use ...::material::*` e o apelido do módulo (`material as m`), que escondem as constantes, geram aviso no `check` (o ícone não iria para o app, sem erro de compilação). O tamanho do executável não muda (`medicoes/icones_tipados.json`).
      - O ícone do projeto em SVG vira um PNG de 256 px para a janela e a bandeja.
@@ -3520,8 +3401,7 @@ O que precisa de Mac, celular ou outro hardware está em
      - Ponto e colchetes no nome do parâmetro (`area.left`, `itens[0]`): no código, `area_left`; dois
        nomes que dão o mesmo campo são acusados.
      - `fields` no parâmetro `object`/`list`: os campos conferidos (obrigatório, limites, padrão), com
-       outros dentro; um tipo por objeto nas 8 linguagens (os runtimes ganharam `fields`/`fields_list`)
-       e no cliente; o erro diz o campo (`pedido.itens[1].qtd`).
+       outros dentro; um tipo por objeto no código e no cliente; o erro diz o campo (`pedido.itens[1].qtd`).
      - `rules` na rota (`one_of`, `any_of`, `exclusive`, `all_or_none`, grupos com `+`), na linha
        **Regras** do cadastro; 400 com a regra; na documentação da rota.
      - `methods` (conjunto; `any` são todos) no lugar do `method`, com a linha **Também atende** no
@@ -3532,34 +3412,32 @@ O que precisa de Mac, celular ou outro hardware está em
        `a_handler_named_api_does_not_collide_with_the_aylis_types`, `a_route_with_more_than_one_method`;
        `mcp_api`); `aylis-tools` (`project_kinds`: `the_api_handler_reads_the_typed_fields_of_an_object`,
        que compila o gerado); `aylis-project` (`apihosts`: `the_objects_of_a_request_get_their_own_types`;
-       `apiclient`: `the_fields_of_an_object_become_types_in_the_client`); `aylis-host`
-       (`api_languages`, a rota `/pedido` nas 7 linguagens).
+       `apiclient`: `the_fields_of_an_object_become_types_in_the_client`).
      *Esperado:* no `examples/Anexos`, uma rota com **Também atende** POST responde aos dois; um
      parâmetro `object` com campos recusa o pedido sem um obrigatório, dizendo qual; uma regra
      `one_of` em `cpf;cnpj` recusa os dois juntos; com o `case_insensitive_paths` ligado, o caminho em
      maiúsculas acha a rota.
 
-422. **Testes mais rápidos: os projetos de teste em pasta fixa, um `aylis-host` só e menos executáveis vazios** (19/12; propostas 1, 2 e 6 do `docs/levantamento-dos-testes.md`).
+422. **Testes mais rápidos: os projetos de teste em pasta fixa e menos executáveis vazios** (19/12; propostas 1, 2 e 6 do `docs/levantamento-dos-testes.md`).
      - `aylis-tools/project_kinds` e `prelude_names` criavam o projeto numa pasta nova a cada rodada (com o número do processo) e a apagavam no fim: no índice da pasta de compilação o projeto ficava "apagado", e a limpeza do `test-all` tirava o Aylis compilado com o perfil dos projetos de fora, que voltava a compilar em toda rodada. Agora a pasta é fixa (`<target>/tmp/aylis-tools/<nome>`, `tests/common/mod.rs`), esvaziada no começo e nunca apagada, com uma trava de arquivo para duas rodadas ao mesmo tempo e o `Cargo.lock` do repositório (as mesmas versões em toda rodada).
      - Medido (19/12): na bateria de 19/12, `project_kinds` 279 s e `prelude_names` 51 s; com a pasta fixa, a primeira rodada (tudo do zero) 219 s e 85 s, e as seguintes **13 s e 5 s**. O índice tem os quatro projetos como vivos, então a limpeza não os tira.
-     - `aylis-tools/apps`: todos os testes usam o mesmo `aylis-host` (antes, o do Free Pascal compilava o seu ao mesmo tempo que o dos de cobertura). Com o host compilado, o alvo leva 14 s, antes e depois; os 311 s da bateria de 19/12 eram o host compilado do zero depois da limpeza de 38 GB que rodou no começo dela. O `cargo build -p aylis-host` e o `cargo test --workspace --no-run` não se desfazem (14 s e 8 s um depois do outro).
-     - `test = false` nas bibliotecas sem teste (`aylis-controls`, `-industrial`, `-system`, `aylis-dbcontrols`, `aylis-capi`, `aylis-platform-console`, `aylis-demos`, `aylis-web`, `aylis-ide-web`) e no executável da IDE: 10 executáveis de teste vazios a menos, os da IDE e do `aylis-controls` grandes. Os arquivos só com testes `#[ignore]` (`emoji_picker_cost`, `text_grid`) declarados como `ignored` no `test-inputs.json`.
+     - `test = false` nas bibliotecas sem teste (`aylis-controls`, `-industrial`, `-system`, `aylis-dbcontrols`, `aylis-platform-console`, `aylis-demos`, `aylis-web`, `aylis-ide-web`) e no executável da IDE: 10 executáveis de teste vazios a menos, os da IDE e do `aylis-controls` grandes. Os arquivos só com testes `#[ignore]` (`emoji_picker_cost`, `text_grid`) declarados como `ignored` no `test-inputs.json`.
      - Não feito: os 31 alvos vazios dos exemplos. O gerador escreve o `Cargo.toml` deles igual ao de qualquer projeto, e um `test = false` ali tiraria os testes do código do usuário; e o `cargo test` é hoje o que confere que os exemplos compilam. Fica para a proposta 5.
      *Esperado:* rodar duas vezes `cargo test -p aylis-tools --test project_kinds`: a segunda leva poucos segundos; `aylis-tool test-all` não lista mais os `lib` desses crates.
 
 423. **O `test-all` mostra os testes que pularam, e três testes deixam de mexer no estado global sem trava** (19/12; achados 5 e 6 do `docs/levantamento-dos-testes.md`).
-     - Um teste sem a ferramenta da máquina (o compilador da linguagem, a GPU, o git, o LibreOffice) voltava com um aviso e o libtest o contava como passou: no relatório, não se via o que não foi testado. Agora o aviso leva a marca `[aylis-skip]` (75 testes), o `test-all` roda os executáveis com `--show-output`, lê a marca na saída de cada teste e mostra os pulados na linha do alvo ("5 testes, 1 pulados"), no fim da rodada (o teste e o motivo) e no `medicoes/testes.json` (`skipped`). Pular não é falhar, e o cache guarda os pulados.
+     - Um teste sem a ferramenta da máquina (a GPU, o git, o LibreOffice) voltava com um aviso e o libtest o contava como passou: no relatório, não se via o que não foi testado. Agora o aviso leva a marca `[aylis-skip]` (75 testes), o `test-all` roda os executáveis com `--show-output`, lê a marca na saída de cada teste e mostra os pulados na linha do alvo ("5 testes, 1 pulados"), no fim da rodada (o teste e o motivo) e no `medicoes/testes.json` (`skipped`). Pular não é falhar, e o cache guarda os pulados.
      - Os testes que só gravam imagens para conferir a olho (`AYLIS_CHARTS`, `AYLIS_SHOTS`, `AYLIS_TEXT_MODES`), que passavam sem fazer nada sem a variável, viraram `#[ignore]` com o motivo: `charts`, `text_modes` e os três do `aylis-vector/noto`. No `aylis-3d/gpu`, os três que voltavam calados sem GPU agora avisam.
-     - Conferido (19/12): `aylis-tool test-all -p aylis-tools -p aylis-3d -p aylis-vector` lista `aylis-tools/apps the_coverage_in_csharp_...: ... dotnet-coverage ...`, o único pulado nesta máquina desses pacotes. Teste: `aylis-tools` (`test_all`: `the_skipped_tests_are_read_from_the_output_of_the_ones_that_passed`).
+     - Teste: `aylis-tools` (`test_all`: `the_skipped_tests_are_read_from_the_output_of_the_ones_that_passed`).
      - O estado do processo com trava de leitura e escrita: `aylis-controls/transitions` (o `auto_layers`), `aylis-controls/text_entry` (o idioma: o teste em inglês passa sozinho e volta ao português mesmo se falhar) e `aylis-3d/gpu` (a placa escolhida, de volta à automática no fim). Antes, um teste podia rodar com o valor que o outro trocou.
-     *Esperado:* na próxima bateria inteira, o fim da rodada lista os pulados desta máquina (o levantamento suspeita de linguagens do `aylis-host`); `cargo test -p aylis-controls --test text_entry` várias vezes seguidas sempre passa.
+     *Esperado:* na próxima bateria inteira, o fim da rodada lista os pulados desta máquina; `cargo test -p aylis-controls --test text_entry` várias vezes seguidas sempre passa.
 
 424. **A fila serial do `test-all` mais curta: os alvos declarados, a marca `exclusive` e dois testes sem relógio** (19/12; proposta 3 do `docs/levantamento-dos-testes.md`).
      - Os 134 alvos sem declaração no `resources/test-inputs.json` declarados, conferidos um por um (o que leem, se usam hardware, se medem tempo): a maioria `"pure"`; o `backdrop` com a pasta do exemplo; os de mídia, OCR e espaço em disco `always`.
-     - A marca nova `"exclusive": "motivo"` (sozinha, com `always` ou com `paths`): o alvo roda sozinho, no fim, sem deixar de ir para o cache. Os `always` sem ela passam a rodar em paralelo, por pacote. Ficam sozinhos a câmera, o microfone, o áudio, a GPU, os bancos, os que medem tempo e os que compilam projetos nas linguagens (a memória).
+     - A marca nova `"exclusive": "motivo"` (sozinha, com `always` ou com `paths`): o alvo roda sozinho, no fim, sem deixar de ir para o cache. Os `always` sem ela passam a rodar em paralelo, por pacote. Ficam sozinhos a câmera, o microfone, o áudio, a GPU, os bancos, os que medem tempo e os que compilam projetos (a memória).
      - Sem `always` à toa: `aylis-tools/environment` (`pure`: os testes usam uma plataforma que não roda processo), `aylis-ide/scroll_gpu` (`ignored`: volta na hora sem `AYLIS_SCROLL_PROFILE`) e `aylis-dbcontrols/grid` (sem o limite de 200 ms, que a contagem de textos e o `grid_requests` já provam).
      - Os testes de tempo que prendiam bibliotecas inteiras: o do `textmate` conta as linhas que uma tecla refaz (`LineCache::tokenized`, exatamente 1) em vez de medir 50 ms; o do `park_until` foi para `aylis-core/tests/timing.rs` (`exclusive`). As bibliotecas do `aylis-core` (61 testes) e do `aylis-controls-base` (82) ficam puras.
-     - Medido (19/12, `aylis-tool test-all --all --jobs 3`, sem cache e sem código mudado desde a rodada anterior): **679 s** de execução, contra 795 s na rodada de hoje antes da mudança e 1.290 s na de 19/12 de manhã; a soma dos alvos, 983 s. Logo depois de mexer no núcleo, a mesma bateria leva 1.151 s: o `aylis-host` dos `apps`, os projetos do `project_kinds` e os doctests recompilam.
+     - Medido (19/12, `aylis-tool test-all --all --jobs 3`, sem cache e sem código mudado desde a rodada anterior): **679 s** de execução, contra 795 s na rodada de hoje antes da mudança e 1.290 s na de 19/12 de manhã; a soma dos alvos, 983 s. Logo depois de mexer no núcleo, a mesma bateria leva 1.151 s: os projetos do `project_kinds` e os doctests recompilam.
      - Não feito: separar do `aylis-tools/lib` (259 testes, `always` e `exclusive`) os que leem o repositório ou abrem ferramentas (pede mover testes de dentro do código; fica para a proposta 5) e os testes de banco do `aylis-api/lib` (da sessão da API).
      *Esperado:* `aylis-tool test-all` duas vezes seguidas: a segunda traz quase tudo do cache e não lista mais alvos "sem declaração".
 
@@ -3699,3 +3577,34 @@ O que precisa de Mac, celular ou outro hardware está em
 447. **A atualização do AppImage pelo `Updater`** (20/12; pedido de um app; histórico 52).
      - Aberto de um AppImage (a variável `APPIMAGE`), o `Updater` atualiza: baixa o `.AppImage` inteiro ao lado, confere o SHA-256 do manifesto, dá a permissão de executar, troca e abre o novo. A publicação do AppImage com um `Updater` nos forms grava o `update.json` ao lado. Numa pasta sem gravação, o erro diz a pasta. Teste `tests/update_appimage.rs` (no WSL, como root e como usuário comum).
      *Esperado:* um app publicado em AppImage com o `Updater`, com uma versão nova e o `update.json` num servidor HTTPS, se troca e reabre na versão nova.
+
+448. **O ícone da `TitleBar` antes dos filhos, a dica do `AvatarGroup` e os emojis escondidos** (21/12; pedidos de apps; histórico 53).
+     - Com o `icon`, os filhos da `TitleBar` começam depois dele, e o padding gravado não muda (`LayoutHooks::content_inset`). Teste `the_icon_comes_before_the_children`.
+     - `AvatarGroup.show_hints` desligado: sem a dica no avatar. `EmojiPicker.hidden_emojis`: fora da grade, da busca e dos recentes (o `❤` esconde o `❤️`). Testes `notices_and_navigation` e `emoji`.
+     *Esperado:* no designer, uma `TitleBar` com ícone e um botão alinhado à esquerda: o botão logo depois do ícone.
+
+449. **Os erros do `ApiServer` no formato do app, o corpo em formulário e o `place: form`** (21/12; pedidos de um app; histórico 53).
+     - `on_error_response`: a função recebe o `ApiError` (o `kind()`, os campos com a regra, o `from_handler`) e devolve a resposta; passam por ela a validação, o 401, o 404, o 405 e os `Err` dos handlers; falhando, vai o `problem+json`. `error_schema` no OpenAPI. A geração registra a função e escreve o esqueleto. Teste `the_error_responses_in_the_format_of_the_app`.
+     - O corpo `x-www-form-urlencoded` e `multipart/form-data` nos parâmetros de corpo; `place: form` lê o corpo ou, sem ele, a query. Teste `a_form_body_and_the_form_place`.
+     *Esperado:* numa API com `on_error_response`, um `POST` com um parâmetro errado volta no formato do app; um `curl -d codigo=7` chega à rota como o JSON.
+
+450. **SQL Server: o texto como `varchar`** (21/12; pedido de um app; histórico 53).
+     - `Database.text_as_varchar`: os parâmetros de texto vão com `CAST(@Pn AS VARCHAR(8000))` (ou `MAX`). Teste `text_goes_as_varchar_in_sql_server_when_asked`. Não conferido num SQL Server de verdade (o plano de execução usando o índice).
+     *Esperado:* com a opção ligada, uma consulta por uma coluna `varchar` indexada usa o índice (`Index Seek` no plano).
+
+451. **O form de outra versão abre e não perde nada** (21/12; histórico 53).
+     - Na IDE, a propriedade que a classe não tem vira aviso na barra de status (e na resposta do `open_form` do MCP), o form abre, e salvar a mantém no arquivo. Para o `method` da `ApiRoute`, o aviso diz que virou `methods`. Teste `an_unknown_property_is_kept_when_the_form_is_saved`.
+     *Esperado:* um form com `"method": "post"` numa `ApiRoute` abre com o aviso, e salvar sem mexer deixa o `method` no arquivo.
+
+452. **A aba "Rotas da API" depois de fechar o último form e a limpeza fora do caminho do Executar** (21/12; pedidos de um app; histórico 53).
+     - Fechada a última aba de form num projeto de API, a aba das rotas aparece. Teste `the_routes_tab_survives_closing_the_last_form`.
+     - A limpeza da hora roda depois da compilação, em segundo plano (antes: 24,8 GB apagados em ~30 s antes de compilar, depois de uma atualização); com o disco abaixo do mínimo, antes.
+     - O Executar com erro de conferência para nela. Teste no `mcp_api`.
+     *Esperado:* num projeto de API, abrir e fechar um DataModule: as rotas continuam na tela. Depois de atualizar o Aylis, o primeiro Executar começa a compilar na hora, e a linha da limpeza sai depois.
+
+453. **O Aylis só em Rust** (21/12; pedido do autor; histórico 54).
+     - Saíram as outras 7 linguagens: os clientes (`clients/`), a API C (`aylis-capi`), o `aylis-host`, o protocolo da tela em outro processo, o `ApiBridge`, o modo de backend remoto, o `BusyWatcher` e o "backend ocupado" do núcleo. O código do projeto fica em `<projeto>/rust`; o `.aylisproj` sem `language` (o de antes noutra linguagem é recusado com a mensagem).
+     - O `aylis-remote` virou `aylis-automation`: os comandos em JSON do Inspetor, dos roteiros de teste e do MCP, e o `register_all`.
+     - Na IDE: sem a tela "Pendências entre linguagens", sem o combo de linguagem no Novo projeto e nas Opções do projeto, sem o "Servidor" da publicação; "Configurar o ambiente" (o Rust e as plataformas) no lugar do "Configurar linguagens"; nas Opções, a aba "Rust"; o depurador só com o CodeLLDB; as gramáticas do Rust, do JSON e do JavaScript.
+     - Os pacotes de ferramentas sem python, node, go, fpc, netcoredbg, js-debug, clangd e jdtls; o instalador sem o host e os clientes.
+     *Esperado:* o instalador novo numa máquina limpa instala a IDE e o Rust; a IDE abre o assistente "Configurar o ambiente"; um projeto novo nasce com a pasta `rust/`, compila, executa e depura (ponto de parada no handler); os roteiros da Calculadora e do Paint passam pelo Executar roteiro.

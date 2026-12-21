@@ -1397,6 +1397,10 @@ pub struct AvatarGroup {
     pub max: u32,
     /// O diâmetro de cada avatar, em pontos.
     pub size: f32,
+    /// A dica de cada avatar sob o mouse (o `hint` do item, ou o nome). Desligado, o
+    /// `AvatarGroup` não mexe na dica: vale o `hint` do próprio controle (ou nenhuma, para quem
+    /// abre um `Popover` próprio no `on_pointer_enter`).
+    pub show_hints: bool,
     /// Os itens lidos do `items` (refeitos só quando ele muda).
     list: Vec<AvatarRecord>,
     /// O avatar sob o mouse (a dica é a dele).
@@ -1426,7 +1430,7 @@ impl Default for AvatarGroup {
     fn default() -> Self {
         let mut base = ControlBase::new(160.0, 40.0);
         base.set_hit_test(false);
-        Self { base, names: "Ana Lima;Bruno Reis;Carla Dias;Davi Souza;Eva Rocha".into(), items: String::new(), max: 4, size: 36.0, list: Vec::new(), hover: None }
+        Self { base, names: "Ana Lima;Bruno Reis;Carla Dias;Davi Souza;Eva Rocha".into(), items: String::new(), max: 4, size: 36.0, show_hints: true, list: Vec::new(), hover: None }
     }
 }
 
@@ -1473,7 +1477,8 @@ impl Component for AvatarGroup {
         names: String as List => "Data",
         items: String as RecordList(&AVATAR_ITEM) => "Data",
         max: u32 => "Appearance",
-        size: f32 => "Appearance";
+        size: f32 => "Appearance",
+        show_hints: bool => "Behavior";
         on_set: sync
     }
 
@@ -1490,14 +1495,18 @@ impl Component for AvatarGroup {
                 Some(i) => people.get(i).map(|p| if p.hint.is_empty() { p.name.clone() } else { p.hint.clone() }).unwrap_or_default(),
                 None => String::new(),
             };
-            self.base.set_hint(hint);
+            if self.show_hints {
+                self.base.set_hint(hint);
+            }
             ctx.repaint();
         }
     }
 
     fn pointer_leave(&mut self, _ctx: &mut EventCtx<'_>) {
         self.hover = None;
-        self.base.set_hint(String::new());
+        if self.show_hints {
+            self.base.set_hint(String::new());
+        }
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {

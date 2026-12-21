@@ -33,7 +33,7 @@ de `ui.form_of(sender)`.
 
 Há dois jeitos, e os dois valem para qualquer componente.
 
-### Pelo nome (como o Object Inspector, o JSON e o protocolo remoto)
+### Pelo nome (como o Object Inspector, o JSON e o MCP)
 
 ```rust
 ui.set_prop(edt, "text", "Maria")?;
@@ -135,7 +135,7 @@ ui.show_modal_in(f, self.pnlPagina.id, |ui, result| { /* ... */ })?; // modal s�
   `ModalVeil` do tema), e só ele fica bloqueado: as outras abas e janelas continuam respondendo.
   O teclado fica no form (o Tab dá a volta nele), o Esc cancela, e o retorno é o mesmo do
   `show_modal`. Vai junto com a página quando a aba é arrancada para outra janela e fecha como
-  `Cancel` quando o form de fora fecha. No protocolo, o `show_modal` com `container`.
+  `Cancel` quando o form de fora fecha.
 
 - **A janela:** o `on_show` vem antes de a janela existir; o `on_window_created` vem quando ela já
   existe (no Windows, com o HWND em `aylis::platform::win::hwnd`).
@@ -238,19 +238,3 @@ data_set(&mut ui, cds)
 Os campos (`Field`) são componentes filhos do `ClientDataSet`, com propriedades como
 `label`, `required`, `display_format`, `edit_mask`, `read_only`, `lookup` e `calculated`.
 Eles também são lidos e trocados com `ui.set_prop(campo, "label", "Nome")`.
-
-## Python e outras linguagens
-
-O mesmo modelo funciona por protocolo: o processo da tela (`aylis-host`) mostra os forms e
-o seu código em Python (ou qualquer linguagem que fale JSON por pipe ou WebSocket) comanda
-(`clients/python/aylis_client.py`):
-
-```python
-# python/src/forms/clientes.py: o handler ligado no form ("on_click": "btn_salvar_click")
-def btn_salvar_click(aylis, sender: "Button"):
-    frmClientes.lblStatus.text = f"Salvo: {frmClientes.edtNome.text}"
-```
-
-O projeto em outra linguagem tem o mesmo acesso tipado (`frmClientes.edtNome.text`), gerado
-pela IDE; o `aylis.call`/`aylis.send` do `aylis_client.py` fica para quem fala o protocolo
-direto.

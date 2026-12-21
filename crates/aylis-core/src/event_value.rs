@@ -1,6 +1,6 @@
 //! O argumento tipado dos eventos: cada componente declara o que o evento leva
 //! (`events: on_change: f64` no [`crate::properties!`]), o catálogo do acesso tipado escreve o
-//! handler com esse tipo nas 8 linguagens, e em Rust o [`EventValue`] tira o valor do
+//! handler com esse tipo, e o [`EventValue`] tira o valor do
 //! [`EventArgs`] (o handler recebe `value: f64`, não o `args` para decifrar).
 
 use crate::component::ComponentId;

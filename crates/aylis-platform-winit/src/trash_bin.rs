@@ -1,6 +1,6 @@
 //! A Lixeira sem o `Ui`: [`move_to_trash`] serve numa thread de trabalho (apagar gravações,
 //! juntar arquivos), onde tentar de novo enquanto outro programa segura o arquivo não trava a
-//! tela. O `AppLink.move_to_trash` (o caminho do protocolo e das outras linguagens) usa a mesma.
+//! tela. O `AppLink.move_to_trash` (o caminho pelo nome) usa a mesma.
 
 use std::path::Path;
 

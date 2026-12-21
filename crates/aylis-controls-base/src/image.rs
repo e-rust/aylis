@@ -191,8 +191,8 @@ impl Component for ImageView {
         METHODS
     }
 
-    /// Pelo protocolo e nas outras linguagens: o `set_image_bytes` recebe os bytes em base64
-    /// (o protocolo só leva texto); no Rust, o acesso tipado recebe os bytes.
+    /// Pelo nome: o `set_image_bytes` recebe os bytes em base64 (o JSON só leva texto); no
+    /// código, o acesso tipado recebe os bytes.
     fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[PropValue]) -> Result<PropValue, String> {
         let text = || args.first().and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
         match method {
@@ -315,7 +315,7 @@ fn dominant_of(image: &Image) -> Option<Color> {
     aylis_core::image::dominant_color(decoded.width(), decoded.height(), decoded.as_raw())
 }
 
-/// A imagem mostrada a partir de bytes, igual pelo Rust e pelo `invoke` das outras linguagens
+/// A imagem mostrada a partir de bytes, igual pelo Rust e pelo `invoke`
 /// (o PNG de 16 bits com os 16 bits); vazio: nenhuma (volta ao `image`).
 fn picture_of(bytes: Vec<u8>) -> Option<Image> {
     (!bytes.is_empty()).then(|| deep_png(&bytes).unwrap_or_else(|| Image::encoded(bytes)))
@@ -360,7 +360,7 @@ mod deep_png_tests {
         assert!(super::deep_png(&eight).is_none());
     }
 
-    /// O `invoke` (o caminho das outras linguagens) lê o PNG de 16 bits como o Rust: com os 16
+    /// O `invoke` (o caminho pelo nome) lê o PNG de 16 bits como o Rust: com os 16
     /// bits (a auditoria de 10/12, O6).
     #[test]
     fn invoke_keeps_the_16_bits_like_the_rust_call() {

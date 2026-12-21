@@ -250,7 +250,7 @@ fn kind_label(kind: PropKind) -> &'static str {
     }
 }
 
-/// O catálogo das classes para o acesso tipado nas linguagens (`resources/components.json`,
+/// O catálogo das classes para o acesso tipado (`resources/components.json`,
 /// lido pela geração de código): cada classe com as propriedades e o tipo delas (`bool`,
 /// `int`, `float`, `string`, `color`, `component`, `bounds`, `enum(a|b|c)` e `set(a|b|c)`,
 /// estes dois com os valores, que viram um tipo em cada linguagem; `:ro` quando é só
@@ -258,7 +258,7 @@ fn kind_label(kind: PropKind) -> &'static str {
 ///
 /// Os métodos entram com os parênteses e os argumentos na chave (`nome:tipo`, ou só o tipo
 /// quando o método não dá o nome) e, no valor, o
-/// comando do protocolo que os chama e o tipo do resultado: `"resize(int,int)":
+/// comando (do Inspetor e do MCP) que os chama e o tipo do resultado: `"resize(int,int)":
 /// "invoke:bool"` ([`Component::methods`](aylis_core::Component::methods)),
 /// `"execute()": "execute:void"`, `"seek(float)": "media:void"`.
 pub fn catalog(ui: &Ui) -> String {
@@ -300,7 +300,7 @@ pub fn catalog(ui: &Ui) -> String {
             let kind = if info.read_only { format!("{kind}:ro") } else { kind.to_string() };
             props.insert(info.name.to_string(), Value::String(kind));
         }
-        // Os métodos: os do `invoke` e os comandos do protocolo de cada classe.
+        // Os métodos: os do `invoke` e os comandos de cada classe.
         let mut methods: Vec<(String, String)> = instance
             .methods()
             .iter()
@@ -345,7 +345,7 @@ pub fn catalog(ui: &Ui) -> String {
         };
         methods.extend(commands.iter().map(|(k, v)| (k.to_string(), v.to_string())));
         for (key, value) in methods {
-            // Um método com o nome de uma propriedade ficaria ambíguo nas linguagens.
+            // Um método com o nome de uma propriedade ficaria ambíguo no acesso tipado.
             let name = key.split('(').next().unwrap_or_default();
             if !props.contains_key(name) {
                 props.insert(key, Value::String(value));
@@ -360,8 +360,8 @@ pub fn catalog(ui: &Ui) -> String {
         let instance = (class.create)();
         for info in prop_infos_of(instance.as_ref()) {
             collect_record(info.kind, &mut records);
-            // O registro que um evento leva (`event:record(TopmostLost)`): as outras linguagens
-            // geram a classe dele para o handler tipado.
+            // O registro que um evento leva (`event:record(TopmostLost)`): o acesso
+            // tipado gera o tipo dele para o handler.
             if let aylis_core::EventArg::Value(kind) = info.event_arg {
                 collect_record(kind, &mut records);
             }

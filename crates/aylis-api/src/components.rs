@@ -23,6 +23,8 @@ use crate::{ApiAuthModes, ApiTableActions, ApiContext, ApiCredentials, ApiError,
 pub(crate) type RouteFn = Arc<dyn Fn(&ApiRequest, &ApiContext) -> Result<ApiResponse, ApiError> + Send + Sync>;
 /// A conferência de credenciais do app.
 pub(crate) type AuthFn = Arc<dyn Fn(&ApiCredentials, &ApiContext) -> Result<ApiUser, ApiError> + Send + Sync>;
+/// O `on_error_response`: o erro e o pedido, e a resposta no formato do app.
+pub(crate) type ErrorFn = Arc<dyn Fn(&ApiError, &ApiContext) -> Result<ApiResponse, ApiError> + Send + Sync>;
 
 /// Uma tarefa agendada do app.
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
@@ -37,6 +39,7 @@ pub(crate) type ChangeFn = Arc<dyn Fn(&mut crate::ApiChange, &aylis_db::Db, &Api
 pub(crate) struct Registry {
     pub routes: HashMap<String, RouteFn>,
     pub auths: HashMap<String, AuthFn>,
+    pub error_responses: HashMap<String, ErrorFn>,
     pub states: States,
     #[cfg_attr(not(all(feature = "server", not(target_arch = "wasm32"))), allow(dead_code))]
     sessions: Option<Arc<dyn ApiSessionStore>>,
@@ -53,39 +56,36 @@ pub(crate) struct Registry {
     tasks: HashMap<String, TaskFn>,
     #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
     changes: HashMap<String, ChangeFn>,
-    /// O código das rotas em outro processo (as outras linguagens).
-    #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
-    pub bridge: Option<crate::ApiBridge>,
     /// Quem está ligado nas rotas que ficam abertas.
     #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
     pub hub: Arc<crate::live::Hub>,
 }
 
-/// O que vale para cada função citada no cadastro: a que o app registrou ou a do backend.
+/// A função que o app registrou para cada nome citado no cadastro.
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
 impl Registry {
-    fn remote(&self, name: &str) -> Option<&crate::ApiBridge> {
-        self.bridge.as_ref().filter(|_| name.rsplit_once('.').is_some_and(|(_, f)| model::is_identifier(f)))
-    }
-
     pub fn route(&self, name: &str) -> Option<RouteFn> {
-        self.routes.get(name).cloned().or_else(|| Some(self.remote(name)?.route(name)))
+        self.routes.get(name).cloned()
     }
 
     pub fn live(&self, name: &str, socket: bool) -> Option<crate::live::Live> {
-        self.lives.get(name).filter(|l| l.is_socket() == socket).cloned().or_else(|| Some(self.remote(name)?.live(name, socket)))
+        self.lives.get(name).filter(|l| l.is_socket() == socket).cloned()
     }
 
     pub fn change(&self, name: &str) -> Option<ChangeFn> {
-        self.changes.get(name).cloned().or_else(|| Some(self.remote(name)?.change(name)))
+        self.changes.get(name).cloned()
+    }
+
+    fn error_response(&self, name: &str) -> Option<ErrorFn> {
+        self.error_responses.get(name).cloned()
     }
 
     fn auth(&self, name: &str) -> Option<AuthFn> {
-        self.auths.get(name).cloned().or_else(|| Some(self.remote(name)?.auth(name)))
+        self.auths.get(name).cloned()
     }
 
     fn task(&self, name: &str) -> Option<TaskFn> {
-        self.tasks.get(name).cloned().or_else(|| Some(self.remote(name)?.task(name)))
+        self.tasks.get(name).cloned()
     }
 }
 
@@ -137,6 +137,12 @@ pub fn sockets(ui: &mut Ui, group: &str) -> ApiSockets {
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
 pub fn user_sockets(ui: &mut Ui, user: &str) -> ApiSockets {
     ui.extension::<Registry>().hub.user(user)
+}
+
+/// Registra o `on_error_response` de um servidor pelo nome (`dmPrincipal.formatar_erro`). O
+/// código gerado chama.
+pub fn register_error_response(ui: &mut Ui, name: &str, handler: impl Fn(&ApiError, &ApiContext) -> Result<ApiResponse, ApiError> + Send + Sync + 'static) {
+    ui.extension::<Registry>().error_responses.insert(name.to_string(), Arc::new(handler));
 }
 
 /// Registra o `auth_handler` de um servidor pelo nome (`dmPrincipal.autenticar`). O código
@@ -381,6 +387,15 @@ pub struct ApiServer {
     pub version: String,
     /// O texto do alto da documentação: o que a API faz e como começar.
     pub description: String,
+    /// A função do fonte que escreve as respostas de erro no formato do app (`fn(&ApiError,
+    /// &ApiContext) -> Result<ApiResponse, ApiError>`): as do próprio Aylis (os parâmetros, 401,
+    /// 403, 404, 405, 413, 415, 429, 503, 504) e os `Err` dos handlers. O `ApiError` diz o status, a
+    /// mensagem, o tipo (`kind()`) e cada parâmetro errado com a regra que falhou. Vazia: o
+    /// `application/problem+json`. Se ela falhar, vai o `problem+json`, e a falha vai para o log.
+    pub on_error_response: String,
+    /// O JSON Schema do corpo dos erros na documentação (o formato do `on_error_response`, como
+    /// `application/json`). Vazio: o do `problem+json`.
+    pub error_schema: String,
     /// Quem vê a página da documentação, com todas as rotas e o teste delas. Nasce só para este
     /// computador.
     pub docs: ApiDocs,
@@ -464,6 +479,8 @@ impl Default for ApiServer {
             title: String::new(),
             version: String::new(),
             description: String::new(),
+            on_error_response: String::new(),
+            error_schema: String::new(),
             docs: ApiDocs::Local,
             docs_path: model::DEFAULT_DOCS_PATH.into(),
             docs_page: String::new(),
@@ -543,6 +560,7 @@ impl ApiServer {
             title: self.title.clone(),
             version: self.version.clone(),
             description: self.description.clone(),
+            error_schema: self.error_schema.clone(),
             docs: self.docs,
             docs_path: self.docs_path.clone(),
             docs_page: self.docs_page.clone(),
@@ -641,7 +659,16 @@ impl ApiServer {
                 return Err("há rotas protegidas e nenhum jeito de se identificar: escolha um modo no auth ou acrescente um ApiOpenId".into());
             }
         }
-        let config = Config::new(self, auth_fn, table.has_protected())?;
+        let error_name = self.on_error_response.trim();
+        let error_fn = if error_name.is_empty() {
+            None
+        } else {
+            let form = ctx.ui.form_of(ctx.id);
+            let name = format!("{}.{error_name}", ctx.ui.name(form).unwrap_or_default());
+            Some(ctx.ui.extension::<Registry>().error_response(&name).ok_or_else(|| format!("o on_error_response {name} não existe no código"))?)
+        };
+        let mut config = Config::new(self, auth_fn, table.has_protected())?;
+        config.error_fn = error_fn;
         let notify = ctx.ui.has_handler(ctx.id, "on_request").then_some(ctx.id);
         if self.multi_instance && table.has_protected() && self.auth.has(model::ApiAuth::Jwt) && self.secret_env.trim().is_empty() {
             return Err("com o multi_instance, o segredo dos tokens tem de ser o mesmo em todas as cópias: diga a variável de ambiente no secret_env".into());
@@ -940,6 +967,8 @@ impl Component for ApiServer {
         title: String => "Documentation",
         version: String => "Documentation",
         description: String => "Documentation",
+        on_error_response: String => "Behavior",
+        error_schema: String => "Documentation",
         docs: ApiDocs => "Documentation",
         docs_path: String => "Documentation",
         docs_page: String => "Documentation",

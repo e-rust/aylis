@@ -18,7 +18,7 @@ pub enum LineKind {
     Tool,
     /// Saída normal do programa do usuário.
     Program,
-    /// Saída de erro do programa do usuário (`eprintln!`, exceções do Python).
+    /// Saída de erro do programa do usuário (`eprintln!`, o pânico).
     ProgramError,
 }
 
@@ -255,12 +255,16 @@ pub fn cargo(
 ) -> Result<CargoOutput, String> {
     // `envs` pode trocar a pasta (os testes usam uma só deles).
     let target = envs.iter().find(|(k, _)| *k == "CARGO_TARGET_DIR").map_or_else(crate::shared_target_dir, |(_, v)| v.to_path_buf());
-    // No máximo uma vez por hora, o que nenhum projeto usa mais sai da pasta de compilação.
-    // Com o disco abaixo do mínimo das Opções, na hora, até voltar a ele.
-    if let Some(r) = crate::cleanup::automatic(&target).filter(|r| r.bytes > 0 || r.low_space) {
-        match crate::cleanup::low_space_notice(&target, &r) {
-            Some(notice) => sink(Event::Line(format!("⚠ {notice}"), LineKind::Tool)),
-            None => sink(Event::Line(format!("limpeza do target: {} unidades sem uso, {} MB", r.units, r.bytes / (1024 * 1024)), LineKind::Tool)),
+    // No máximo uma vez por hora, o que nenhum projeto usa mais sai da pasta de compilação:
+    // depois da compilação, em segundo plano (abaixo). Com o disco abaixo do mínimo das Opções,
+    // antes, até voltar a ele (sem espaço, a compilação nem cabe).
+    let urgent = crate::cleanup::short_of_space(&target);
+    if urgent {
+        if let Some(r) = crate::cleanup::automatic(&target).filter(|r| r.bytes > 0 || r.low_space) {
+            match crate::cleanup::low_space_notice(&target, &r) {
+                Some(notice) => sink(Event::Line(format!("⚠ {notice}"), LineKind::Tool)),
+                None => sink(Event::Line(format!("limpeza do target: {} unidades sem uso, {} MB", r.units, r.bytes / (1024 * 1024)), LineKind::Tool)),
+            }
         }
     }
     let mut command = Command::new(program);
@@ -332,6 +336,18 @@ pub fn cargo(
         }
     });
     used.finish(&target, dir);
+    // A limpeza da hora depois do índice gravado (o que esta compilação usou fica) e fora do
+    // caminho: depois de uma atualização do Aylis, quase tudo da versão anterior sai de uma vez,
+    // e o app esperava por ela para rodar (24 GB, 30 s antes de compilar). Interrompida pelo fim
+    // do processo, só deixa de apagar parte do que ninguém usa, e a próxima termina.
+    if !urgent {
+        let target = target.clone();
+        let _ = std::thread::Builder::new().name("aylis-cleanup".into()).spawn(move || {
+            if let Some(r) = crate::cleanup::automatic(&target).filter(|r| r.bytes > 0) {
+                eprintln!("limpeza do target: {} unidades sem uso, {} MB", r.units, r.bytes / (1024 * 1024));
+            }
+        });
+    }
     let code = code?;
     if code == Some(0) && success != Some(false) {
         Ok(out)
@@ -429,7 +445,7 @@ pub fn write_cargo_config(dir: &Path, target: &Path, static_crt: bool) -> bool {
     let text = if versioned {
         format!("{CARGO_CONFIG_MARK}: o cargo fora do aylis (terminal, outra máquina, servidor) compila do mesmo jeito\n# que a IDE. Vai para o git com o projeto.\n[profile.dev.package.\"*\"]\n{DEPENDENCY_DEBUG}\n{crt}")
     } else { format!(
-        "{CARGO_CONFIG_MARK}: o cargo fora do aylis (terminal, editor) compila na mesma pasta\n# e do mesmo jeito que a IDE (Opções → Rust e Python). Pode apagar: o aylis grava de novo.\n[build]\ntarget-dir = '{}'\n\n[profile.dev.package.\"*\"]\n{DEPENDENCY_DEBUG}\n",
+        "{CARGO_CONFIG_MARK}: o cargo fora do aylis (terminal, editor) compila na mesma pasta\n# e do mesmo jeito que a IDE (Opções → Rust). Pode apagar: o aylis grava de novo.\n[build]\ntarget-dir = '{}'\n\n[profile.dev.package.\"*\"]\n{DEPENDENCY_DEBUG}\n",
         target.display()
     ) };
     let written = current.as_deref() == Some(text.as_str()) || std::fs::create_dir_all(file.parent().unwrap()).and_then(|_| std::fs::write(&file, &text)).is_ok();

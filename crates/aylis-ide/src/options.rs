@@ -1,6 +1,6 @@
 //! Ferramentas → Opções da IDE: a gravação do uso, os
-//! projetos confiáveis, onde está cada compilador e ferramenta (uma aba por linguagem: vazio é
-//! o automático, o PATH e as pastas padrão), o editor externo e o MCP (o servidor, o token e a
+//! projetos confiáveis, o Rust e a pasta de compilação, onde está cada ferramenta da publicação
+//! (vazio é o automático, o PATH e as pastas padrão), o editor externo e o MCP (o servidor, o token e a
 //! configuração do Claude Code e do Claude Desktop) e as origens dos pacotes de ferramentas
 //! (as pastas e os espelhos, com o "Testar as origens") e, no Windows, o certificado da
 //! assinatura de código. Vale no Windows, no macOS e no Linux.
@@ -9,8 +9,6 @@ use std::path::{Path, PathBuf};
 
 use aylis_controls::{Button, CheckBox, Edit, Form, Layout, Memo, ScrollBox, TabControl};
 use aylis_core::{Align, ComponentId, Ui};
-use aylis_project::Language;
-use aylis_tools::hostlang;
 
 use crate::app::Ids;
 use crate::state::Shared;
@@ -18,12 +16,6 @@ use crate::widgets::{caption, label, muted};
 
 /// As abas das ferramentas: o título e as chaves de [`aylis_tools::settings`].
 const TOOL_TABS: &[(&str, &[&str])] = &[
-    ("TypeScript", &["bun", "node"]),
-    ("C#", &["dotnet"]),
-    ("Java", &["javac", "java"]),
-    ("Go", &["go"]),
-    ("C++", &["vcvars", "gxx"]),
-    ("Pascal", &["fpc", "fpc_units"]),
     ("Publicação", &["makensis", "bundletool", "wix"]),
     (SIGNING_TAB, &["sign_thumbprint", "signtool", "sign_pfx", "sign_dlib", "sign_dmd", "sign_timestamp_url"]),
     ("Editor externo", &["vscode"]),
@@ -40,16 +32,7 @@ fn is_text_key(key: &str) -> bool {
 /// O que está em uso para a chave (o caminho escolhido ou o achado no PATH e nas pastas
 /// padrão).
 fn in_use(key: &str) -> Option<PathBuf> {
-    let found = |language| hostlang::find(language).ok();
     match key {
-        "bun" | "node" => aylis_tools::settings::tool(key).or_else(|| hostlang::which(key)),
-        "dotnet" => found(Language::CSharp).map(|t| t.program),
-        "javac" => found(Language::Java).map(|t| t.program),
-        "java" => found(Language::Java).and_then(|t| t.extra),
-        "go" => found(Language::Go).map(|t| t.program),
-        "vcvars" | "gxx" => found(Language::Cpp).map(|t| t.program).filter(|p| (key == "vcvars") == p.extension().is_some_and(|e| e.eq_ignore_ascii_case("bat"))),
-        "fpc" => found(Language::Pascal).map(|t| t.program),
-        "fpc_units" => found(Language::Pascal).and_then(|t| t.extra),
         "makensis" => aylis_tools::installer::makensis(),
         "bundletool" => aylis_tools::publish::bundletool(),
         "wix" => aylis_tools::publish::wix(),
@@ -88,14 +71,7 @@ fn tool_row(ui: &mut Ui, state: &Shared, page: ComponentId, key: &'static str) -
     let used = label(ui, page, &if optional_file { String::new() } else { in_use_text(ui, key) }, Align::Top, if optional_file { 0.0 } else { 22.0 });
     muted(ui, used);
     let state2 = state.clone();
-    ui.on_click(browse, move |ui, sender| {
-        // A pasta das units do Free Pascal: pelo OpenDialog do Aylis (`kind: folder`).
-        if key == "fpc_units" {
-            crate::files::pick_folder(ui, sender, move |ui, folder| {
-                let _ = ui.set_prop(edit, "text", folder.display().to_string());
-            });
-            return;
-        }
+    ui.on_click(browse, move |_, _| {
         let state3 = state2.clone();
         crate::actions::spawn(&state2, async move {
             let Some(file) = crate::files::AsyncFileDialog::new().pick_file().await else { return };
@@ -233,7 +209,7 @@ fn aylis_tool() -> Result<PathBuf, String> {
 /// Onde está o `claude`, para a aba MCP: no PATH, fora dele (o caminho completo, que um
 /// terminal comum não acha sozinho) ou não encontrado.
 fn claude_code_place(ui: &Ui) -> String {
-    match aylis_remote::mcp::claude_executable() {
+    match aylis_automation::mcp::claude_executable() {
         Some(c) if c.in_path => format!("Claude Code: {}", c.path.display()),
         Some(c) => format!("{} {}", ui.tr("Claude Code fora do PATH (num terminal, use o caminho completo):"), c.path.display()),
         None => ui.tr("Claude Code não encontrado (nem no PATH, nem com o Claude Desktop)"),
@@ -245,7 +221,7 @@ fn claude_code_place(ui: &Ui) -> String {
 fn configure_claude_code() -> Result<String, String> {
     let tool = aylis_tool()?;
     let args = aylis_tools::mcp::claude_code_args(&tool);
-    let Some(claude) = aylis_remote::mcp::claude_executable().map(|c| c.path) else {
+    let Some(claude) = aylis_automation::mcp::claude_executable().map(|c| c.path) else {
         return Err(format!("Claude Code não encontrado (nem no PATH, nem com o Claude Desktop); instale e rode: claude {}", args.join(" ")));
     };
     let out = aylis_tools::process::quiet(std::process::Command::new(&claude).args(&args)).output().map_err(|e| e.to_string())?;
@@ -487,7 +463,7 @@ pub fn open_at(ui: &mut Ui, state: &Shared, ids: &Ids, tab: &str) {
     ui.control_mut(trusted).unwrap().set_align(Align::Client);
     let _ = ui.set_prop(trusted, "read_only", true);
 
-    // Uma aba por linguagem (e a das ferramentas de publicação e o editor externo).
+    // As abas das ferramentas de publicação, da assinatura e do editor externo.
     let mut fields: Vec<(&'static str, ComponentId, ComponentId)> = Vec::new();
     let mut titles = vec!["Geral"];
     for (title, keys) in TOOL_TABS {
@@ -499,9 +475,6 @@ pub fn open_at(ui: &mut Ui, state: &Shared, ids: &Ids, tab: &str) {
         let page = TabControl::add_tab(ui, tabs, title);
         ui.control_mut(page).unwrap().set_padding(12.0);
         for key in keys.iter() {
-            if *key == "vcvars" && !cfg!(windows) {
-                continue;
-            }
             let (edit, used) = if is_text_key(key) { text_row(ui, page, key) } else { tool_row(ui, state, page, key) };
             fields.push((key, edit, used));
         }
@@ -517,18 +490,16 @@ pub fn open_at(ui: &mut Ui, state: &Shared, ids: &Ids, tab: &str) {
             muted(ui, about);
         }
     }
-    // Rust e Python: o que está em uso (instalados pelo Configurar linguagens).
-    let rust_tab = TabControl::add_tab(ui, tabs, "Rust e Python");
+    // Rust: o que está em uso (instalado pelo Configurar o ambiente).
+    let rust_tab = TabControl::add_tab(ui, tabs, "Rust");
     ui.control_mut(rust_tab).unwrap().set_padding(12.0);
     // Rolável: a pasta de compilação e a limpeza passam da altura da tela (o "Limpar agora"
     // ficava cortado embaixo), e mais ainda nas traduções mais longas.
     let page = ui.add(ScrollBox::default(), rust_tab);
     ui.control_mut(page).unwrap().set_align(Align::Client);
-    let cargo = hostlang::which("cargo").map_or_else(|| ui.tr("não encontrado"), |p| p.display().to_string());
-    let python = aylis_tools::env::python().map_or_else(|| ui.tr("não encontrado"), |(p, _)| p);
+    let cargo = aylis_tools::which("cargo").map_or_else(|| ui.tr("não encontrado"), |p| p.display().to_string());
     label(ui, page, &format!("cargo: {cargo}"), Align::Top, 26.0);
-    label(ui, page, &format!("python: {python}"), Align::Top, 26.0);
-    let hint = label(ui, page, "Instale ou atualize por Ferramentas → Configurar linguagens.", Align::Top, 26.0);
+    let hint = label(ui, page, "Instale ou atualize por Ferramentas → Configurar o ambiente.", Align::Top, 26.0);
     muted(ui, hint);
     let build = build_folder(ui, state, page);
 
@@ -604,7 +575,7 @@ pub fn open_at(ui: &mut Ui, state: &Shared, ids: &Ids, tab: &str) {
     ui.control_mut(packages_page).unwrap().set_padding(12.0);
     let sources = package_sources(ui, state, packages_page);
 
-    titles.extend(["Rust e Python", "MCP", PACKAGES_TAB]);
+    titles.extend(["Rust", "MCP", PACKAGES_TAB]);
     TabControl::select(ui, tabs, titles.into_iter().position(|t| t == tab).unwrap_or(0));
     crate::lang::translate(ui);
     let (state2, ids2) = (state.clone(), *ids);

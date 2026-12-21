@@ -150,7 +150,7 @@ fn builtin_theme(dark: bool) -> std::sync::Arc<Theme> {
 
 pub fn new_document_ui(dark: bool) -> Ui {
     let mut ui = Ui::new();
-    aylis_remote::register_all(&mut ui);
+    aylis_automation::register_all(&mut ui);
     // O 3D e o `DocViewer` ficam fora do registro remoto (que também roda no navegador).
     aylis_3d::register(&mut ui);
     aylis_docview::register(&mut ui);
@@ -229,6 +229,9 @@ struct Snapshot {
 pub struct Document {
     pub ui: Ui,
     pub root: ComponentId,
+    /// Os avisos do último carregamento: as propriedades que as classes não têm (de um form
+    /// gravado por outra versão). O valor delas volta ao arquivo ao salvar.
+    pub load_warnings: Vec<String>,
     pub path: Option<PathBuf>,
     /// A marca do arquivo quando foi lido ou salvo: diferente da de agora, ele mudou por fora
     /// ([`crate::disk`]).
@@ -310,6 +313,7 @@ impl Document {
         Self {
             ui,
             root,
+            load_warnings: Vec::new(),
             path: None,
             disk: None,
             selection: Some(root),
@@ -467,11 +471,13 @@ impl Document {
         }
         // Os DataModules antes: as referências do form apontam para eles.
         for module in &self.modules {
-            if let Err(e) = aylis_json::load_value(&mut ui, module, None) {
+            if let Err(e) = aylis_json::load_value_keeping(&mut ui, module, None) {
                 eprintln!("aylis-ide: DataModule: {e}");
             }
         }
-        let root = aylis_json::load_value(&mut ui, document, None).map_err(|e| e.to_string())?;
+        // A propriedade que a classe não tem não impede de abrir: vira aviso, e volta ao salvar.
+        let (root, warnings) = aylis_json::load_value_keeping(&mut ui, document, None).map_err(|e| e.to_string())?;
+        self.load_warnings = warnings.iter().map(ToString::to_string).collect();
         // O designer mostra o base (as vistas por largura só pelo seletor de vista).
         ui.force_view(root, Some(""));
         if let Some(source) = self.frame_source.clone() {

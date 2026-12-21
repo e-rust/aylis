@@ -46,7 +46,7 @@ fn call(ui: &mut aylis_core::Ui, port: u16, tool: &str, args: Value) -> (bool, S
 
 /// Um form com dois handlers ligados (um em dois botões), e o código gerado.
 fn project_with_handlers(base: &std::path::Path) -> aylis_project::Project {
-    let project = aylis_project::create(base, "Loja", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(base, "Loja").unwrap();
     let form = project.dir().join(&project.form("frmPrincipal").unwrap().file);
     let layout = json!({
         "aylis": 1,
@@ -148,7 +148,7 @@ fn an_agent_measures_reads_the_recording_and_the_coverage() {
 #[test]
 fn the_new_project_writes_the_agent_guide() {
     let base = temp("mcp_guide");
-    let project = aylis_project::create(&base, "Atual", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Atual").unwrap();
     let state = shared(Document::new());
     let mut ide = app::build(state.clone());
     let form = ide.form;
@@ -178,9 +178,9 @@ fn the_new_project_writes_the_agent_guide() {
 
     // Pelo MCP: com o guia (padrão) e sem.
     let dir = base.join("pelo_mcp");
-    let (err, out) = call(ui, port, "new_project", json!({ "dir": dir.display().to_string(), "name": "Agente", "language": "Go" }));
+    let (err, out) = call(ui, port, "new_project", json!({ "dir": dir.display().to_string(), "name": "Agente" }));
     assert!(!err && out.contains("AGENTS.md"), "{out}");
-    assert!(std::fs::read_to_string(dir.join("Agente/AGENTS.md")).unwrap().contains("O código em Go"));
+    assert!(std::fs::read_to_string(dir.join("Agente/AGENTS.md")).unwrap().contains("O código em Rust"));
     let (err, out) = call(ui, port, "new_project", json!({ "dir": dir.display().to_string(), "name": "Sem", "agent_guide": false }));
     assert!(!err, "{out}");
     assert!(!dir.join("Sem/AGENTS.md").exists() && !dir.join("Sem/.mcp.json").exists());

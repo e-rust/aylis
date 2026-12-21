@@ -152,7 +152,7 @@ fn the_taskbar_buttons_can_be_hidden_disabled_and_use_catalog_icons() {
     assert!(!b[2].enabled, "enabled: false");
 }
 
-/// O `send_to_first_instance` do `ApplicationEvents` (as outras linguagens): a lista em JSON,
+/// O `send_to_first_instance` do `ApplicationEvents` pelo nome: a lista em JSON,
 /// cada item inteiro.
 #[test]
 fn the_app_events_send_another_list_to_the_first_instance() {

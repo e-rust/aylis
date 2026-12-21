@@ -148,7 +148,7 @@ fn error_of(doc: &str) -> String {
 #[test]
 fn errors_say_where_and_what() {
     let e = error_of(r#"{ "root": { "class": "Form", "name": "Frm", "children": [ { "class": "Panel", "name": "pnl", "children": [ { "class": "Button", "texto": "x" } ] } ] } }"#);
-    assert_eq!(e, "Frm > pnl > Button: propriedade 'texto': a classe Button não tem esta propriedade");
+    assert_eq!(e, "Frm > pnl > Button: propriedade 'texto': a classe Button não tem esta propriedade (o valor fica no arquivo, sem efeito)");
 
     let e = error_of(r#"{ "root": { "class": "Form", "children": [ { "class": "Botao" } ] } }"#);
     assert!(e.contains("Botao") && e.contains("não registrada"), "{e}");
@@ -473,4 +473,19 @@ fn the_list_properties_accept_a_json_list() {
         let e = load(&mut ui, bad).unwrap_err().to_string();
         assert!(e.contains(why), "{e}");
     }
+}
+
+/// A propriedade que a classe não tem (a de outra versão: o `method` da `ApiRoute`, que virou
+/// `methods`) não impede a IDE de abrir o form, o aviso diz o nome novo, e salvar não a apaga.
+#[test]
+fn an_unknown_property_is_kept_when_the_form_is_saved() {
+    let mut ui = new_ui();
+    let doc: serde_json::Value = serde_json::from_str(r#"{ "aylis": 1, "root": { "class": "Form", "name": "Frm", "children": [ { "class": "Button", "name": "btn", "text": "OK", "texto": "x" } ] } }"#).unwrap();
+    assert!(aylis_json::load_value(&mut ui, &doc, None).is_err(), "o app continua recusando");
+    let (form, warnings) = aylis_json::load_value_keeping(&mut ui, &doc, None).unwrap();
+    assert_eq!(warnings.len(), 1);
+    assert!(warnings[0].to_string().contains("'texto'"), "{}", warnings[0]);
+    let saved = aylis_json::save_value(&ui, form).unwrap();
+    assert_eq!(saved["root"]["children"][0]["texto"], "x", "{saved}");
+    assert_eq!(saved["root"]["children"][0]["text"], "OK");
 }

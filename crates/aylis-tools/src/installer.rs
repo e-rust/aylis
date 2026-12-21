@@ -4,17 +4,16 @@
 //! A página de componentes tem só a IDE com o Rust (obrigatória) e o atalho:
 //!
 //! ```text
-//! Aylis IDE e Rust (obrigatório)   a IDE, o aylis-host, o aylis-tool, o código do Aylis (crates,
-//!                                  third_party: os projetos em Rust compilam contra ele), os
-//!                                  clientes das linguagens, a documentação; e o Rust configurado
+//! Aylis IDE e Rust (obrigatório)   a IDE, o aylis-tool, o código do Aylis (crates,
+//!                                  third_party: os projetos compilam contra ele), a
+//!                                  documentação; e o Rust configurado
 //! Atalho na área de trabalho
 //! ```
 //!
 //! Sem o Rust o Aylis não funciona, e por isso ele não é opção: no fim da instalação, o
-//! `aylis-tool` recém-instalado roda o `aylis-tool setup rust` ([`crate::setup`]). As outras
-//! linguagens e as plataformas de destino (Android, navegador) se escolhem num lugar só, o
-//! assistente "Configurar linguagens" da IDE, que abre sozinho na primeira vez (decidido pelo
-//! autor em 16/11: "centralizar"). Tudo vem dos pacotes de ferramentas (`docs/pacotes.md`),
+//! `aylis-tool` recém-instalado roda o `aylis-tool setup` ([`crate::setup`]). As plataformas
+//! de destino (Android, navegador) se configuram num lugar só, na IDE (Ferramentas → Verificar
+//! ambiente; decidido pelo autor em 16/11: "centralizar"). Tudo vem dos pacotes de ferramentas (`docs/pacotes.md`),
 //! conferidos com o SHA-256, da pasta `pacotes` ao lado do instalador (o kit offline), de um
 //! espelho da empresa (`/MIRROR=`) ou do fabricante (a URL do manifesto); o que não tem pacote vem pelo
 //! winget. A saída fica nos detalhes da instalação (`nsExec`, sem `cmd`). Se o Rust não se
@@ -42,7 +41,7 @@
 //!
 //! ## O kit offline
 //!
-//! `aylis-tool installer-ide --with-packages node,codelldb` (ou `all`, ou sem nomes: todos)
+//! `aylis-tool installer-ide --with-packages rust,codelldb` (ou `all`, ou sem nomes: todos)
 //! gera o setup e, ao lado dele, a pasta `pacotes` (o `packages pack` para Windows x86_64,
 //! com as dependências). A pasta e o setup juntos (numa pasta de rede, num pendrive)
 //! instalam sem internet.
@@ -58,7 +57,7 @@ const PLATFORM: &str = "windows-x86_64";
 
 
 /// Os executáveis (o pacote do cargo e o nome do binário).
-pub(crate) const BINARIES: &[(&str, &str)] = &[("aylis-ide", "aylis-ide"), ("aylis-host", "aylis-host"), ("aylis-tools", "aylis-tool"), ("aylis-migrate", "aylis-migrate")];
+pub(crate) const BINARIES: &[(&str, &str)] = &[("aylis-ide", "aylis-ide"), ("aylis-tools", "aylis-tool"), ("aylis-migrate", "aylis-migrate")];
 
 /// O `Cargo.toml` do workspace sem os exemplos entre os membros (os exemplos não vão para o
 /// instalador; com eles listados, o cargo recusaria o workspace instalado).
@@ -149,7 +148,7 @@ pub fn installer_ide(options: &Options) -> Result<PathBuf, String> {
     let target = crate::cargo_target_dir(&root);
     let release = target.join("release");
     if !options.skip_build {
-        println!("▶ compilando em release: aylis-ide, aylis-host, aylis-tool");
+        println!("▶ compilando em release: aylis-ide, aylis-tool, aylis-migrate");
         let mut cmd = Command::new("cargo");
         crate::process::without_package_env(&mut cmd);
         cmd.args(["build", "--release"]).current_dir(&root);
@@ -256,7 +255,7 @@ pub fn filetime_to_unix(filetime: u64) -> u64 {
     (filetime / 10_000_000).saturating_sub(11_644_473_600)
 }
 
-/// O processo é de um executável do Aylis instalado em `dir` (a IDE, o host, o aylis-tool, o
+/// O processo é de um executável do Aylis instalado em `dir` (a IDE, o aylis-tool, o
 /// migrate, com os nomes de troca `.novo`/`.antigo-*`)? Só o nome do arquivo e a pasta exata:
 /// nada de fora da instalação, mesmo com o `/D=` numa pasta com outros programas.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -272,7 +271,7 @@ fn is_installed(exe: &Path, dir: &Path) -> bool {
 }
 
 /// `aylis-tool stop-installed --dir <pasta> [--started-before <FILETIME>]`: encerra os
-/// processos da IDE instalada em `dir` (a IDE, a ponte do MCP, o host), para o instalador não
+/// processos da IDE instalada em `dir` (a IDE, a ponte do MCP, o aylis-tool), para o instalador não
 /// pedir para reiniciar. Com `started_before`, só os abertos antes desse momento: o instalador
 /// troca os executáveis pelo nome primeiro (o Windows deixa renomear o que está rodando) e
 /// passa a hora de antes da troca; o que o Claude religar depois (a ponte do MCP) já abre o
@@ -360,7 +359,7 @@ fn script(root: &Path, release: &Path, runtime: &[PathBuf], readme: &Path, icons
     // O código do Aylis (os projetos em Rust compilam contra ele), sem os exemplos: o
     // `Cargo.toml` é a cópia sem eles entre os membros. O `third_party` também: o cargo exige
     // as dependências por caminho mesmo de outro alvo (a cópia do `accesskit_android`).
-    let code = format!("  File \"{}\"\n{}{}{}{}", p(manifest), file("Cargo.lock"), tree("crates"), tree("third_party"), tree("clients"));
+    let code = format!("  File \"{}\"\n{}{}{}", p(manifest), file("Cargo.lock"), tree("crates"), tree("third_party"));
     // A documentação e, em `docs\referencia`, as páginas dos componentes (o MCP da IDE lê),
     // sem as imagens.
     let reference = root.join("examples").join("Landing").join("assets").join("docs").join("componentes");
@@ -407,14 +406,14 @@ ${UnStrRep}
 Var Mirror
 Var SetupFailed
 
-; Configura uma linguagem ou uma plataforma: o aylis-tool recém-instalado roda o setup dela
-; (o compilador, o depurador, o servidor de linguagem), dos pacotes da pasta ao lado do
+; Configura o Rust: o aylis-tool recém-instalado roda o setup (o compilador, o depurador, o
+; servidor de linguagem), dos pacotes da pasta ao lado do
 ; instalador, das origens das Opções ou do fabricante. A saída vai para os detalhes (em
 ; UTF-16: o nsExec lê UTF-8 como ANSI). Falhar não desfaz a IDE.
-!macro AylisSetup ARGS TITLE
+!macro AylisSetup TITLE
   SetDetailsPrint both
   DetailPrint "Configurando ${TITLE}…"
-  nsExec::ExecToLog '"$INSTDIR\aylis-tool.exe" setup ${ARGS} --utf16-output'
+  nsExec::ExecToLog '"$INSTDIR\aylis-tool.exe" setup --utf16-output'
   Pop $R0
   Push "${TITLE}"
   Call AylisSetupResult
@@ -481,7 +480,7 @@ ShowInstDetails show
 !define MUI_FINISHPAGE_RUN "$INSTDIR\aylis-ide.exe"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "@LICENSE@"
-!define MUI_COMPONENTSPAGE_TEXT_TOP "O Aylis e o Rust sempre se instalam. Marque as outras linguagens e as plataformas que vai usar: cada uma vem com tudo o que precisa (compilador, depurador, servidor de linguagem). O resto se configura depois, na IDE (Ferramentas → Configurar linguagens)."
+!define MUI_COMPONENTSPAGE_TEXT_TOP "O Aylis e o Rust sempre se instalam, com tudo o que o Rust precisa (compilador, depurador, servidor de linguagem). As plataformas (Android, navegador) se configuram depois, na IDE (Ferramentas → Verificar ambiente)."
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
@@ -580,7 +579,7 @@ SectionEnd
 ; O Rust sempre: sem ele o Aylis não compila nada (o compilador, o Visual C++, o depurador e
 ; o servidor de linguagem).
 Section "-Rust"
-  !insertmacro AylisSetup "rust" "Rust"
+  !insertmacro AylisSetup "Rust"
 SectionEnd
 
 Section /o "Atalho na área de trabalho" SecDesktop
@@ -593,13 +592,13 @@ Section "-Tamanho"
   WriteRegDWORD HKCU "${UNINST_KEY}" "EstimatedSize" $0
 SectionEnd
 
-; O que não se configurou: a IDE fica, e a linguagem se configura depois pela IDE.
+; O que não se configurou: a IDE fica, e o Rust se configura depois pela IDE.
 Section "-O que não se configurou"
   StrCmp $SetupFailed "" aylis_setup_ok
   StrCpy $R0 $SetupFailed "" 2
   SetDetailsPrint both
-  DetailPrint "Configure depois na IDE, em Ferramentas → Configurar linguagens."
-  MessageBox MB_ICONEXCLAMATION|MB_OK "Não deu para deixar prontas:$\r$\n$R0$\r$\n$\r$\nA IDE foi instalada. Os detalhes de cada arquivo estão na lista da instalação.$\r$\n$\r$\nConfigure depois na IDE, em Ferramentas → Configurar linguagens (ou com aylis-tool setup <linguagem>)." /SD IDOK
+  DetailPrint "Configure depois na IDE, em Ferramentas → Verificar ambiente."
+  MessageBox MB_ICONEXCLAMATION|MB_OK "Não deu para deixar prontas:$\r$\n$R0$\r$\n$\r$\nA IDE foi instalada. Os detalhes de cada arquivo estão na lista da instalação.$\r$\n$\r$\nConfigure depois na IDE, em Ferramentas → Verificar ambiente (ou com aylis-tool setup)." /SD IDOK
   SetErrorLevel 3
   aylis_setup_ok:
 SectionEnd
@@ -619,8 +618,8 @@ Function AylisCheckMirror
   aylis_check_done:
 FunctionEnd
 
-; /ESPELHO=https://... na linha de comando. As linguagens e as plataformas se escolhem na IDE
-; (o assistente "Configurar linguagens" abre sozinho na primeira vez).
+; /ESPELHO=https://... na linha de comando. As plataformas se configuram na IDE (Ferramentas →
+; Verificar ambiente).
 Function .onInit
   ${GetParameters} $R0
   ; O espelho à mão: o GetOptions corta o valor no primeiro "/" (o "https:" da URL). Vai do
@@ -699,16 +698,13 @@ SectionEnd
 const README: &str = "Aylis IDE
 
   aylis-ide       a IDE
-  aylis-host      roda os projetos em Python e nas outras linguagens (TypeScript, C#, Java, Go, C++, Free Pascal)
   aylis-tool      Executar/Publicar na linha de comando (aylis-tool check | run | publish | setup)
-  aylis\\          o código do Aylis (os projetos em Rust compilam contra ele), os clientes das
-                  linguagens, a documentação, as fontes e os ícones
+  aylis\\          o código do Aylis (os projetos compilam contra ele), a documentação, as
+                  fontes e os ícones
 
-O Rust sempre se instala: sem ele o Aylis não funciona. As outras linguagens e as plataformas
-(Android, navegador) se escolhem na IDE: na primeira abertura, o assistente \"Configurar
-linguagens\" mostra o que está pronto e instala o que for marcado (o compilador ou o
-interpretador, o depurador e o servidor de linguagem); depois, em Ferramentas -> Configurar
-linguagens, ou com: aylis-tool setup <linguagem>
+O Rust sempre se instala, com o depurador e o servidor de linguagem: sem ele o Aylis não
+funciona. As plataformas (Android, navegador) se configuram na IDE, em Ferramentas ->
+Verificar ambiente, ou com: aylis-tool setup --target android (ou web)
 
 As compilações ficam em %USERPROFILE%\\.aylis\\target (outra pasta nas Opções da IDE),
 compartilhadas entre os projetos; o que nenhum projeto usa mais sai sozinho (ou com
@@ -789,7 +785,7 @@ mod tests {
     #[test]
     fn only_the_installed_binaries_are_stopped() {
         let dir = Path::new(r"C:\Users\x\AppData\Local\Programs\aylis");
-        for name in ["aylis-ide.exe", "AYLIS-TOOL.EXE", "aylis-tool.antigo-123.exe", "aylis-host.novo.exe", "aylis-migrate.exe"] {
+        for name in ["aylis-ide.exe", "AYLIS-TOOL.EXE", "aylis-tool.antigo-123.exe", "aylis-tool.novo.exe", "aylis-migrate.exe"] {
             assert!(is_installed(&dir.join(name), dir), "{name}");
         }
         assert!(is_installed(Path::new(r"\\?\C:\Users\x\AppData\Local\Programs\aylis\aylis-ide.exe"), Path::new(r"c:/users/x/appdata/local/programs/aylis/")));
@@ -825,8 +821,8 @@ mod tests {
         assert!(!text.contains("SetOutPath \"$INSTDIR\\aylis\\examples\""));
     }
 
-    /// Uma página só, com a IDE e o Rust (obrigatória) e o atalho: as linguagens e as
-    /// plataformas se escolhem na IDE (decidido pelo autor em 16/11), e o Rust sempre roda.
+    /// Uma página só, com a IDE e o Rust (obrigatória) e o atalho: as plataformas se configuram
+    /// na IDE (decidido pelo autor em 16/11), e o Rust sempre roda.
     #[test]
     fn the_page_has_only_the_ide_and_rust() {
         let text = generated_script();
@@ -834,7 +830,7 @@ mod tests {
         assert_eq!(text.matches("!insertmacro MUI_PAGE_COMPONENTS").count(), 1, "uma página de componentes");
         let ide = &text[text.find("Section \"Aylis IDE e Rust (obrigatório)\" SecIde").expect("a IDE com o Rust")..];
         assert!(ide[..ide.find("SectionEnd").unwrap()].contains("SectionIn RO"));
-        assert!(text.contains("Section \"-Rust\"\n  !insertmacro AylisSetup \"rust\" \"Rust\""), "o Rust sempre");
+        assert!(text.contains("Section \"-Rust\"\n  !insertmacro AylisSetup \"Rust\""), "o Rust sempre");
         for gone in ["Outras linguagens", "Plataformas de destino", "/LINGUAGENS=", "/PLATAFORMAS=", "SecLang_", "SecTarget_"] {
             assert!(!text.contains(gone), "a escolha saiu do instalador: {gone}");
         }
@@ -851,13 +847,13 @@ mod tests {
     fn the_script_sets_up_without_a_shell() {
         let text = generated_script();
         let exec: Vec<&str> = text.lines().filter(|l| l.contains("nsExec::")).collect();
-        assert!(exec.iter().any(|l| l.contains("'\"$INSTDIR\\aylis-tool.exe\" setup ${ARGS} --utf16-output'")), "{exec:#?}");
+        assert!(exec.iter().any(|l| l.contains("'\"$INSTDIR\\aylis-tool.exe\" setup --utf16-output'")), "{exec:#?}");
         assert!(exec.iter().any(|l| l.contains("packages sources --add-mirror \"$Mirror\"")));
         assert!(text.contains("SetEnvironmentVariable(t \"AYLIS_PACKAGE_DIR\", t \"$EXEDIR\\pacotes\")"));
         assert!(!text.to_lowercase().contains("cmd /c") && !text.to_lowercase().contains("cmd.exe") && !text.contains("powershell"));
         let failed = &text[text.find("Section \"-O que não se configurou\"").unwrap()..];
         let failed = &failed[..failed.find("SectionEnd").unwrap()];
-        assert!(failed.contains("Configurar linguagens") && failed.contains("/SD IDOK") && failed.contains("SetErrorLevel 3") && !failed.contains("Abort"));
+        assert!(failed.contains("Verificar ambiente") && failed.contains("/SD IDOK") && failed.contains("SetErrorLevel 3") && !failed.contains("Abort"));
         // A causa de cada uma pelo código de saída (16 + os bits de toolpacks::causes).
         let result = &text[text.find("Function AylisSetupResult").unwrap()..];
         let result = &result[..result.find("FunctionEnd").unwrap()];

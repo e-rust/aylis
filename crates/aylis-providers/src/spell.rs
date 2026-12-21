@@ -200,7 +200,7 @@ impl Component for WordListSpellChecker {
 
 impl SpellProvider for WordListSpellChecker {
     fn engine(&self) -> Option<SharedAssist> {
-        // As propriedades valem na próxima consulta (pelo form, pelo código ou pelo protocolo).
+        // As propriedades valem na próxima consulta (pelo form, pelo código ou pelo nome).
         self.engine.borrow_mut().configure(&self.words, &self.file);
         Some(self.engine.clone())
     }

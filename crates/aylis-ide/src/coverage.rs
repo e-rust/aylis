@@ -2,7 +2,7 @@
 //! projeto que nenhum uso ou teste do app em execução disparou. O app avisa pelo canal de
 //! desenvolvimento o primeiro disparo de cada handler (`{"handler": "frmX.h"}`); a IDE soma em
 //! `.aylis/coverage.json` ([`aylis_project::coverage`]), entre as execuções, até Limpar.
-//! Funciona igual nas 8 linguagens. O MCP tem o mesmo relatório (`coverage`).
+//! O MCP tem o mesmo relatório (`coverage`).
 
 use aylis_controls::{Button, Label, ScrollBox};
 use aylis_core::{Align, Ui};
@@ -130,8 +130,8 @@ pub fn open_handler(ui: &mut Ui, state: &Shared, form: &str, handler: &str) -> R
     crate::codewindow::open(ui, &file, line).map(|_| ())
 }
 
-/// O arquivo e a linha do handler no código da linguagem ativa do projeto.
+/// O arquivo e a linha do handler no código do projeto.
 pub fn handler_place(state: &Shared, form: &str, handler: &str) -> Result<(std::path::PathBuf, usize), String> {
     let project = state.borrow().project.clone().ok_or("nenhum projeto aberto")?;
-    aylis_project::sync::handler_location(&project, project.language, form, handler).ok_or_else(|| format!("não achei {handler} no código de {form}"))
+    aylis_project::sync::handler_location(&project, form, handler).ok_or_else(|| format!("não achei {handler} no código de {form}"))
 }

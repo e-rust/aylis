@@ -12,7 +12,7 @@ fn a_form_with_project_colors_opens_in_the_designer() {
     let dir = std::env::temp_dir().join(format!("aylis_ide_project_colors_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let project = aylis_project::create(&dir, "Cores", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&dir, "Cores").unwrap();
 
     // As cores no .aylisproj e um painel do form principal pintado com elas.
     let mut proj: Value = serde_json::from_str(&std::fs::read_to_string(&project.path).unwrap()).unwrap();

@@ -9,7 +9,7 @@ fn the_project_turns_on_the_system_roots_at_startup() {
     let base = std::env::temp_dir().join(format!("aylis_system_roots_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).unwrap();
-    let mut project = create(&base, "Loja", Language::Rust).unwrap();
+    let mut project = create(&base, "Loja").unwrap();
     assert!(!project.system_roots);
     let saved = serde_json::to_string(&project).unwrap();
     assert!(!saved.contains("system_roots"), "o padrão não é gravado: {saved}");

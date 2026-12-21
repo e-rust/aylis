@@ -77,8 +77,7 @@ Além dos componentes, partes inteiras do Aylis são opcionais na fachada `aylis
 | `data` | `aylis-data` (ClientDataSet, Field, DataSource) | algum form usa ClientDataSet, Field ou DataSource |
 | `dbcontrols` | `aylis-dbcontrols` (DataGrid, DataNavigator, DBChart...) | algum form usa um controle de dados |
 | `media` | `aylis-media` (MediaPlayer, VideoPlayer; decodificadores de áudio e vídeo) | algum form usa MediaPlayer ou VideoPlayer |
-| `remote` | `aylis-remote` (inspetor do app em execução, app web remoto) | app web remoto; ao executar pela IDE vem com a `dev` |
-| `dev` | o canal cifrado com a IDE (`aylis-devlink`), os forms da pasta do projeto, os diagnósticos | só ao executar pela IDE (feature `dev` do projeto); a publicação nunca |
+| `dev` | o canal cifrado com a IDE (`aylis-devlink`), os comandos em JSON do Inspetor (`aylis-automation`), os forms da pasta do projeto, os diagnósticos | só ao executar pela IDE (feature `dev` do projeto); a publicação nunca |
 | `providers` | `aylis-providers` (código de barras, CSV/XLSX, servidor de mapa, OLE, WMI) | algum form usa `Barcode`, `Export` ou um provedor |
 | `pdf` | o PDF do relatório pelo krilla | algum form usa `Report` ou `ReportPreview` |
 | `media-tags` | as tags de mídia pelo lofty | algum form usa `LoftyTagsProvider` |
@@ -130,10 +129,9 @@ já vem no Windows) essa base some: o mesmo app tem 1,97 MB. Veja
 
 (MB aqui é 1024 × 1024 bytes, como no Explorer do Windows.)
 
-Com todas as features, o registro enxuto economiza menos porque a feature `remote` cita
-todos os componentes de propósito: o app comandado de fora (o inspetor, o app casca ligado a
-um backend) precisa poder criar qualquer um. A `dev`, que a IDE liga ao executar, liga a
-`remote` junto; o app publicado só a leva quando é a casca de um projeto em outra linguagem.
+A `dev`, que a IDE liga ao executar, registra todos os componentes de propósito
+(`aylis_automation::register_all`): o app comandado pela IDE (o Inspetor, o hot reload) precisa
+poder criar qualquer um. O app publicado não a leva, e fica com o registro enxuto.
 
 ## Desenvolvimento e publicação
 
@@ -160,8 +158,6 @@ lê variável de ambiente, parâmetro ou URL para isso. Sem a IDE, segue tentand
 - **Android:** num endereço local, a IDE faz `adb reverse tcp:<porta> tcp:<porta>` (vale
   para o emulador e para o celular no cabo). Um celular na rede usa o IP da máquina no
   endereço do projeto.
-- **Outras linguagens:** o `aylis-host --dev` lê o alvo numa linha JSON do stdin (a IDE
-  escreve ao iniciar).
 - Vários apps ao mesmo tempo: os comandos vão para o último que conectou; o hot reload, para
   todos.
 
@@ -280,17 +276,3 @@ Inno Setup; no Linux, `.deb`, `.rpm`, AppImage ou Flatpak. O código de atualiza
 é derivado do identificador do projeto, então a versão nova substitui a anterior. O WiX é um
 pacote de ferramenta (Ferramentas → Pacotes de ferramentas, ou o "Corrigir" do Verificar
 ambiente) e roda pelo .NET 6 ou mais novo. Fabricante: `publish.publisher` no projeto.
-
-**Outras linguagens no celular e no navegador.** O código de um projeto em Python,
-TypeScript, C#, Java, Go, C++ ou Free Pascal não roda no celular nem no navegador; ele roda
-num servidor. A publicação para Android ou web gera um app casca em Rust
-(`.aylis/shell`) que leva os forms, o tema e os assets do projeto e liga a tela ao
-endereço em Publicar → Servidor (`wss://servidor:9443`). No servidor:
-
-```bash
-aylis-host --bridge 0.0.0.0:9443 --project Loja.aylisproj --tls-cert cert.pem --tls-key chave.pem -- python src/main.py
-```
-
-A ponte aceita cada app que conecta e inicia um backend só dele, ligado pelo mesmo
-stdin/stdout de sempre: o código do projeto não muda. No código Rust, o mesmo é
-`aylis::connect_backend(&mut app.ui, url)`.

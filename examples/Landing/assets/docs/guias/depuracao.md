@@ -18,12 +18,11 @@ fica em amarelo, e dá para ver a pilha e as variáveis e andar passo a passo.
 | Ctrl+F4 | Fechar o arquivo (a aba) na janela de código |
 
 O código fica numa janela só, com uma aba por arquivo. À
-esquerda, o painel **Fontes** lista os fontes do projeto (na linguagem ativa, por pasta);
+esquerda, o painel **Fontes** lista os fontes do projeto (por pasta);
 clique abre na aba. **Navegar → Abrir fonte…** (Ctrl+F12, o "View Unit") acha um fonte
 pelo nome, e **Ctrl+clique** numa palavra (ou Alt+Seta acima) vai à declaração dela —
-procedure, função, classe, tipo —, mesmo em outro fonte; de novo, alterna entre a
-interface e a implementação. A declaração vem de um índice dos fontes (as palavras de
-declaração de cada linguagem), sem precisar do compilador. Quando o programa para:
+função, struct, trait, tipo —, mesmo em outro fonte. A declaração vem de um índice dos
+fontes (as palavras de declaração do Rust), sem precisar do compilador. Quando o programa para:
 - a linha fica em amarelo, no meio da tela, na aba do arquivo dela (entrar ou sair de uma
   função noutro fonte troca de aba, na mesma janela);
 - o painel da direita mostra os botões (Continuar, Próxima linha...), a pilha (clique num
@@ -41,14 +40,14 @@ o último continuar ou passo, por exemplo `⏱ 12,0 ms  ·  espera 1,60 s  ·  +
 - **Processador**: o tempo da thread que andou, lido pela IDE no sistema
   (`QueryThreadCycleTime` no Windows, `/proc/<pid>/task/<tid>/schedstat` no Linux). O tempo
   parado no depurador não conta, porque o programa parado não gasta processador. Se o depurador
-  não dá a thread do sistema (Go, Python, Java), vale o processo todo, com `(processo)` no fim.
-  Sem nem o processo, só o relógio, com `(relógio)` no fim.
+  não dá a thread do sistema, vale o processo todo, com `(processo)` no fim. Sem nem o
+  processo, só o relógio, com `(relógio)` no fim.
 - **Espera** (disco, rede, sleep: o relógio menos o processador) aparece só quando passa de
   500 ms. O tempo de relógio vai sempre no status, embaixo.
 - **Memória**: a mudança nos bytes alocados, só onde é exata. No Rust, o app com `dev` conta
   no alocador (`aylis::dev_memory`, duas operações atômicas por alocação). O CodeLLDB lê o
   contador ao continuar e ao parar. Um app com o próprio `#[global_allocator]` precisa tirá-lo
-  com `cfg(not(feature = "dev"))`. Nas outras linguagens, ainda não.
+  com `cfg(not(feature = "dev"))`.
 
 ## Profiler
 
@@ -63,52 +62,24 @@ canal de desenvolvimento, só com `dev`); a IDE busca os blocos a cada 250 ms.
 - **A tabela de métodos** traz faixa, nome, chamadas, total, próprio (sem os blocos de dentro),
   média e máximo. Clicar no título ordena, e o duplo clique num handler abre o código dele.
 
-Marcar um trecho à mão (a faixa "Marcas"):
-
-| Linguagem | Como |
-|---|---|
-| Rust | `let _p = aylis_core::profile::profile("consulta");` (termina no fim do escopo) |
-| Python | `with aylis.profile("consulta"): ...` |
-| TypeScript | `aylis.profile("consulta", () => ...)` |
-| C# | `using (aylis.Profile("consulta")) { ... }` |
-| Java | `try (var p = aylis.profile("consulta")) { ... }` |
-| Go | `defer app.Profile("consulta")()` |
-| C++ | `auto p = app.profile("consulta");` |
-| Free Pascal | `Aylis.ProfileBegin('consulta'); ... Aylis.ProfileEnd;` |
-
-Nas outras linguagens, cada handler já entra como um bloco (o tempo inclui a ida e a volta ao
-backend). Desligado, cada ponto de medição custa uma leitura atômica.
+Marcar um trecho à mão (a faixa "Marcas"): `let _p = aylis_core::profile::profile("consulta");`
+(termina no fim do escopo). Desligado, cada ponto de medição custa uma leitura atômica.
 
 ## Como funciona
 
-A IDE fala o protocolo de depuração do VS Code (DAP) com um adaptador por linguagem:
+A IDE fala o protocolo de depuração do VS Code (DAP) com o CodeLLDB (Windows, Linux, macOS):
+o pacote `codelldb` (versão fixada, em `%USERPROFILE%\.aylis\tools`), que Ferramentas →
+Verificar ambiente instala; ou o da extensão do VS Code, se instalada.
 
-| Linguagem | Adaptador | De onde vem |
-|---|---|---|
-| Rust (Windows, Linux, macOS) | CodeLLDB | o pacote `codelldb` (versão fixada, em `%USERPROFILE%\.aylis\tools`), que Ferramentas → Verificar ambiente instala; ou o da extensão do VS Code, se instalada |
-| Python | `debugpy` | Verificar ambiente instala com o `pip` |
-| Go | Delve (`dlv dap`) | Verificar ambiente instala com o `go install` |
-| C# | netcoredbg | o pacote `netcoredbg`, que Verificar ambiente instala (no macOS, só em ARM) |
-| TypeScript | js-debug (o do VS Code) | Verificar ambiente baixa a v1.140.0; o backend roda no Node 22.6+ (`--experimental-strip-types`), não no Bun, para o depurador entrar |
-| Java | `aylis-tool jdb-dap` | um adaptador DAP do próprio Aylis sobre o `jdb` do JDK |
-| Free Pascal e C++ | CodeLLDB | o mesmo do Rust |
+A IDE compila o executável de desenvolvimento (o mesmo do F9). No Windows, ela abre o app com
+`AYLIS_WAIT_DEBUGGER`: o app (com `dev`) espera o depurador no começo do `Application::run`, e
+o CodeLLDB se anexa (fica de fora só o `main` antes do `run`). No Linux e no macOS, o CodeLLDB
+roda o programa (`launch`). No Windows o LLDB lê os símbolos da Microsoft (PDB): variáveis,
+tipos e passos funcionam. Uma diferença do Visual Studio: na última linha de um bloco (o `}`),
+as variáveis daquele bloco já saíram de escopo.
 
-- **Rust:** a IDE compila o executável de desenvolvimento (o mesmo do F9). No Windows, ela
-  abre o app com `AYLIS_WAIT_DEBUGGER`: o app (com `dev`) espera o depurador no começo do
-  `Application::run`, e o CodeLLDB se anexa, como no C++ (fica de fora só o `main` antes do
-  `run`). No Linux e no macOS, o CodeLLDB roda o programa (`launch`). No Windows o LLDB lê os símbolos da Microsoft (PDB): variáveis, tipos e
-  passos funcionam. Uma diferença do Visual Studio: na última linha de um bloco (o `}`), as
-  variáveis daquele bloco já saíram de escopo.
-- **Python:** o `aylis-host` roda o backend com o `debugpy` esperando, e a IDE conecta nele.
-- **As outras linguagens do aylis-host** (Go, C#, TypeScript, Java, Free Pascal, C++): o
-  `aylis-host` sobe o backend e informa o processo dele (`AYLIS_BACKEND_PID`); a IDE anexa o
-  depurador da linguagem a esse processo. No Windows os caminhos dos pontos de parada vão
-  com `\` (o netcoredbg compara com o caminho gravado no PDB). Testes:
-  `cargo test -p aylis-host --test debug_languages -- --ignored`.
-
-O código fica em `crates/aylis-tools/src/dap.rs` (o cliente do protocolo, testado com os
-dois adaptadores em `crates/aylis-tools/tests/dap.rs`) e `crates/aylis-ide/src/debugger.rs`
-(a parte da IDE). A IDE não tem mais o "Depurar no VS Code" (saiu em 03/11): no desktop, depura-se nela; só o
+O código fica em `crates/aylis-tools/src/dap.rs` (o cliente do protocolo, testado em
+`crates/aylis-tools/tests/dap.rs`) e `crates/aylis-ide/src/debugger.rs` (a parte da IDE). A IDE não tem mais o "Depurar no VS Code" (saiu em 03/11): no desktop, depura-se nela; só o
 Android (Depurar no aparelho) ainda usa o VS Code.
 
 Detalhes de robustez:
@@ -121,13 +92,12 @@ Detalhes de robustez:
 **Condição e passagens.** Na janela de código, Depurar → "Condição do ponto de parada…"
 (na linha do cursor) pede uma expressão (só para quando for verdadeira: `i == 3`,
 `nome == "Ana"`) e a contagem de passagens (`5` para na quinta vez; `>= 5` da quinta em
-diante). Vale para Rust (CodeLLDB) e Python (debugpy), e muda na hora com o programa
-rodando.
+diante), e muda na hora com o programa rodando.
 
 **Executar até o cursor (F4).** Roda até a linha do cursor com um ponto de parada
 temporário, que sai quando o programa para; sem depuração em andamento, começa uma.
 
-No Android (projetos em Rust): Executar → Depurar no aparelho (ou `aylis-tool debug-android
+No Android: Executar → Depurar no aparelho (ou `aylis-tool debug-android
 app.aylisproj [--lldb]`) põe o `lldb-server` do NDK no app e abre o VS Code em "aylis: anexar
 (Android)"; ainda não na janela de código da IDE. No navegador, ainda não (lá vale o Inspetor
 do app e o hot reload).
@@ -135,18 +105,7 @@ do app e o hot reload).
 ## Editor de código
 
 A janela de código tem o que se usa no VS Code. A inteligência vem do servidor de linguagem
-(LSP) de cada uma, que Ferramentas → Verificar ambiente instala:
-
-| Linguagem | Servidor |
-|---|---|
-| Rust | rust-analyzer (do rustup) |
-| Python | python-lsp-server (pylsp) |
-| TypeScript | typescript-language-server com o TypeScript 5 |
-| C# | csharp-ls (0.16 no .NET 8, 0.20 no .NET 9 e 0.28 no .NET 10+; versões fixadas no manifesto) |
-| Java | Eclipse JDT LS 1.38 (a IDE cria o `.project` e o `.classpath` com a pasta `src`) |
-| Go | gopls |
-| C++ | clangd 23 (a IDE gera o `compile_commands.json`) |
-| Free Pascal | pasls (o da Castle Engine, compilado com o Lazarus) |
+(LSP) do Rust, o rust-analyzer (do rustup), que Ferramentas → Verificar ambiente instala.
 
 A barra de cima mostra o servidor em uso (ou que está iniciando, ou que falta). Sem servidor,
 a IDE usa o próprio índice dos fontes (declarações e busca no texto).
@@ -155,10 +114,10 @@ a IDE usa o próprio índice dos fontes (declarações e busca no texto).
 |---|---|
 | (digitando), Ctrl+Space | Sugestões; Enter ou Tab aceita |
 | Ctrl+Shift+Space, `(` | Ajuda dos parâmetros (o atual em destaque) |
-| Mouse parado num nome | A dica: o tipo, a documentação, o erro da linha (no Pascal, a declaração) |
+| Mouse parado num nome | A dica: o tipo, a documentação, o erro da linha |
 | F12, Ctrl+clique | Ir para a definição |
 | Shift+F12 | Referências (no painel de baixo) |
-| F2 | Renomear em todos os fontes (sem suporte no servidor, como no pasls: troca a palavra inteira no texto) |
+| F2 | Renomear em todos os fontes (sem o servidor, troca a palavra inteira no texto) |
 | Ctrl+. | Correção rápida |
 | Shift+Alt+F | Formatar o documento |
 | Ctrl+Shift+O, Ctrl+T | Ir para o símbolo do arquivo / do projeto |

@@ -37,7 +37,7 @@ pub type SnackAction = Box<dyn FnMut(&mut Ui)>;
 /// prazo. `on_action` no clique da ação; `on_close` quando cada mensagem some.
 ///
 /// Teclado: com a ação, o aviso entra no Tab (sem tomar o foco de quem digita); Enter ou Espaço
-/// acionam, Esc fecha. Pelo nome, nas outras linguagens: `show(texto)` e `enqueue(texto, ação)`.
+/// acionam, Esc fecha. Pelo nome: `show(texto)` e `enqueue(texto, ação)`.
 ///
 /// Fila (o `v-snackbar-queue`): [`Snackbar::enqueue`] com uma mensagem já na tela deixa
 /// a nova esperando; ela aparece quando a atual some. Para um aviso rápido sem colocar o
@@ -103,7 +103,7 @@ impl Snackbar {
         self.base.set_can_focus(can);
     }
 
-    /// O `active` e o `text` pelo código (o JSON, o protocolo): ligar ou trocar o texto com o
+    /// O `active` e o `text` pelo código (o JSON, o Inspetor): ligar ou trocar o texto com o
     /// aviso na tela recomeça o prazo.
     fn after_set(&mut self, name: &str) {
         match name {
@@ -392,7 +392,7 @@ struct ToastEntry {
 ///
 /// Pode ir no form pelo designer, onde o app quiser (abaixo da barra própria, num canto): o
 /// [`notify`] usa a pilha que achar no form. Sem ela, o `notify` cria uma no canto de cima à
-/// direita, abaixo da `TitleBar` quando o form tem uma. Pelo nome, nas outras linguagens:
+/// direita, abaixo da `TitleBar` quando o form tem uma. Pelo nome:
 /// `show(título, mensagem, tipo, prazo_ms)` devolve o número do aviso, `dismiss(número)`
 /// fecha, `count()` e `clear()`. `on_dismiss` avisa o aviso fechado pelo clique.
 pub struct ToastStack {

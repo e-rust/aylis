@@ -20,7 +20,7 @@ fn temp(name: &str) -> PathBuf {
 /// A IDE com um projeto novo aberto.
 fn ide_with_project(name: &str) -> (PathBuf, aylis_project::Project, Shared, app::Ide) {
     let base = temp(name);
-    let project = aylis_project::create(&base, "Biblia", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Biblia").unwrap();
     let state = shared(Document::new());
     let mut ide = app::build(state.clone());
     actions::open_recent(&mut ide.ui, &state, &ide.ids, &project.path);

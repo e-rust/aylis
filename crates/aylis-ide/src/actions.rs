@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::task::{Context, Wake};
 
 use aylis_core::{ComponentId, ModalResult, PropValue, Ui};
-use aylis_project::{Language, Project, codegen};
+use aylis_project::{Project, codegen};
 use serde_json::Value;
 
 use crate::app::{Ids, refresh};
@@ -580,10 +580,10 @@ pub fn new_project(ui: &mut Ui, state: &Shared, ids: &Ids) {
     });
     let start = start.unwrap_or_else(|| PathBuf::from("."));
     let state2 = state.clone();
-    crate::wizard::new_project(ui, state, &ids, start, move |ui, name, dir, language, mut options| {
+    crate::wizard::new_project(ui, state, &ids, start, move |ui, name, dir, mut options| {
         // O idioma do app começa como o da IDE (o escolhido em Exibir → Idioma, ou o do sistema).
         options.locale = crate::lang::app_locale(crate::lang::resolve(&state2.borrow().language));
-        let created = aylis_project::new_project::create_with(&dir, &name, language, &options);
+        let created = aylis_project::new_project::create_with(&dir, &name, &options);
         match created {
             Ok(project) => {
                 // Criado aqui: confiável sem perguntar.
@@ -659,7 +659,7 @@ pub fn open_project(ui: &mut Ui, state: &Shared, ids: &Ids, path: &Path) {
         }
         Err(e) => st.status = format!("⚠ {e}"),
     }
-    st.status = format!("Projeto {} aberto ({})", project.name, project.language.name());
+    st.status = format!("Projeto {} aberto", project.name);
     st.remember(path.to_path_buf());
     let dir = project.dir();
     // A árvore do projeto como o usuário deixou (I10 do Tabernáculo).
@@ -745,7 +745,11 @@ pub fn open_project_variant(state: &Shared, form: &str, variant: Option<&str>) {
     match project_document(&project, form, variant) {
         Ok(mut doc) => {
             doc.set_dark(st.doc.dark);
+            let warnings = doc.load_warnings.join("; ");
             st.open_tab(doc);
+            if !warnings.is_empty() {
+                st.status = format!("Aberto com avisos: {warnings}");
+            }
         }
         Err(e) => st.status = format!("⚠ {e}"),
     }
@@ -864,11 +868,7 @@ pub fn new_source_dialog(ui: &mut Ui, state: &Shared, _ids: &Ids) {
         state.borrow_mut().status = "Abra um projeto primeiro".into();
         return;
     };
-    let suggestion = match project.language {
-        Language::Rust => "src/novo.rs",
-        Language::Python => "src/novo.py",
-        _ => "novo",
-    };
+    let suggestion = "src/novo.rs";
     let (check, state2) = (project.clone(), state.clone());
     dialogs::input_text(
         ui,
@@ -881,11 +881,7 @@ pub fn new_source_dialog(ui: &mut Ui, state: &Shared, _ids: &Ids) {
                 if let Err(e) = crate::codewindow::open(ui, &file, 1) {
                     state2.borrow_mut().status = format!("⚠ {e}");
                 } else {
-                    state2.borrow_mut().status = if project.language == Language::Rust {
-                        format!("Fonte criado: {} (declare o mod dele no lib.rs)", name)
-                    } else {
-                        format!("Fonte criado: {}", name)
-                    };
+                    state2.borrow_mut().status = format!("Fonte criado: {} (declare o mod dele no lib.rs)", name);
                 }
             }
             Err(e) => state2.borrow_mut().status = format!("⚠ {e}"),
@@ -1215,64 +1211,33 @@ pub fn project_options(ui: &mut Ui, state: &Shared, ids: &Ids) {
         return;
     };
     let (state2, ids) = (state.clone(), *ids);
-    let (old_language, old_render) = (project.language, project.render());
+    let old_render = project.render();
     let ide_locale = crate::lang::app_locale(crate::lang::resolve(&state.borrow().language));
     dialogs::project_options(ui, &project, &ide_locale, move |ui, updated| {
         let render_changed = updated.render() != old_render;
-        if updated.language == old_language {
-            save_project_options(ui, &state2, &ids, updated, false, render_changed);
-            return;
-        }
-        // Cada linguagem tem a pasta dela: voltar para uma que já existe é só trocar.
-        if updated.code_dir().is_dir() {
-            save_project_options(ui, &state2, &ids, updated, true, render_changed);
-            return;
-        }
-        // Linguagem nova: o código não é traduzido, os handlers nascem vazios. Confirma antes.
-        let text = format!(
-            "Trocar a linguagem do projeto de {old} para {new}?\n\nO projeto ainda não tem código em {new}: a pasta {folder}/ é criada com os handlers vazios, e o app não faz nada (os botões não respondem) até você escrever a lógica neles. O visual é o mesmo, e o código em {old} continua na pasta {old_folder}/, intacto: voltar para {old} traz tudo de volta.\n\nProjeto → Pendências entre linguagens mostra o que falta portar.",
-            old = old_language.name(),
-            new = updated.language.name(),
-            folder = updated.language.folder(),
-            old_folder = old_language.folder()
-        );
-        let state3 = state2.clone();
-        aylis_controls::message_dlg(ui, &text, aylis_controls::DlgKind::Confirmation, &[ModalResult::Yes, ModalResult::No], move |ui, result| {
-            if result == ModalResult::Yes {
-                save_project_options(ui, &state3, &ids, updated.clone(), true, render_changed);
-            } else {
-                state3.borrow_mut().status = "Linguagem mantida; as outras opções não foram salvas".into();
-            }
-        });
+        save_project_options(ui, &state2, &ids, updated, render_changed);
     });
 }
 
-fn save_project_options(ui: &mut Ui, state2: &Shared, ids: &Ids, updated: Project, language_changed: bool, render_changed: bool) {
+fn save_project_options(ui: &mut Ui, state2: &Shared, ids: &Ids, updated: Project, render_changed: bool) {
     {
         let mut st = state2.borrow_mut();
-        // O renderizador vira features do Cargo.toml (projetos em Rust).
+        // O renderizador vira features do Cargo.toml.
         let saved = updated.save().and_then(|()| {
-            if render_changed && updated.language == Language::Rust {
+            if render_changed {
                 aylis_project::codegen::sync_cargo(&updated).map(|_| ())
             } else {
                 Ok(())
             }
         });
-        // Outra linguagem: o código dela em dia com o visual (a pasta nasce, se for nova).
-        let saved = saved.and_then(|()| if language_changed { codegen::generate(&updated).map(|_| ()) } else { Ok(()) });
         st.status = match saved {
             Ok(()) if render_changed => "Opções salvas; renderizador atualizado no Cargo.toml (vale na próxima compilação)".into(),
-            Ok(()) if language_changed => format!("Linguagem: {} (código em {}/)", updated.language.name(), updated.language.folder()),
             Ok(()) => "Opções do projeto salvas".into(),
             Err(e) => format!("⚠ {e}"),
         };
         st.project = Some(updated);
     }
     refresh(ui, state2, ids);
-    // O que mudou nas outras linguagens e falta nesta.
-    if language_changed {
-        crate::code_sync::open(ui, state2, true);
-    }
 }
 
 /// O tema do projeto de novo em todos os forms abertos (depois de trocar a fonte, por
@@ -2237,19 +2202,15 @@ pub fn open_code(ui: &mut Ui, state: &Shared, handler: Option<&str>) {
         return;
     }
     let Some(file) = target else { return };
-    // Fora do Rust, a função de uma rota da API fica num arquivo dela.
-    let api = handler.and_then(|h| aylis_project::apihosts::location(st.project.as_ref()?, &st.doc.form_name(), h));
-    let (file, api_line) = api.map_or((file, None), |(file, line)| (file, Some(line)));
-    let line = api_line.or_else(|| handler
+    let line = handler
         .and_then(|h| match &st.project {
-            // Em qualquer linguagem do projeto (a definição muda de uma para outra).
-            Some(project) => aylis_project::sync::handler_location(project, project.language, &st.doc.form_name(), h).map(|(_, line)| line),
+            Some(project) => aylis_project::sync::handler_location(project, &st.doc.form_name(), h).map(|(_, line)| line),
             None => {
                 let text = std::fs::read_to_string(&file).ok()?;
-                let at = text.find(&format!("fn {h}(")).or_else(|| text.find(&format!("def {h}(")))?;
+                let at = text.find(&format!("fn {h}("))?;
                 Some(text[..at].matches('\n').count() + 1)
             }
-        }))
+        })
         // Sem handler, o F12 volta ao código onde ele estava (o cursor, a seleção e a rolagem;
         // ia ao topo do arquivo, conferência de 08/11); a primeira vez, no topo.
         .unwrap_or(if handler.is_none() && crate::codewindow::text_of(ui, &file).is_some() { 0 } else { 1 });

@@ -98,7 +98,7 @@ fn the_opened_trace_puts_the_handler_notes_in_the_editor() {
     let base = std::env::temp_dir().join(format!("aylis_linemarks_trace_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).unwrap();
-    let project = aylis_project::create(&base, "Rastro", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Rastro").unwrap();
     let form = project.dir().join(&project.form("frmPrincipal").unwrap().file);
     let layout = serde_json::json!({
         "aylis": 1,
@@ -129,7 +129,7 @@ fn the_opened_trace_puts_the_handler_notes_in_the_editor() {
     assert_eq!(rec.blocks.len(), 3);
     assert_eq!(found, 1, "o handler do rastro está no código");
 
-    let (file, lines) = aylis_project::sync::handler_lines(&project, project.language, "frmPrincipal", &["btnSalvar_click".to_string()]).unwrap();
+    let (file, lines) = aylis_project::sync::handler_lines(&project, "frmPrincipal", &["btnSalvar_click".to_string()]).unwrap();
     let line = lines[0].expect("a linha do handler");
     let (_, notes) = linemarks::marks_of(&file);
     assert_eq!(notes.len(), 1, "{notes:?}");

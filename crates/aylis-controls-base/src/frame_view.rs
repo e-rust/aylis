@@ -15,7 +15,7 @@ use crate::leaf_control;
 /// arrasto de uma vista com zoom). Os gestos (roda, arrasto, clique) chegam pelos eventos
 /// comuns (`on_wheel`, `on_pointer_down`...).
 ///
-/// Pelo nome (o protocolo e as outras linguagens): `set_frame_bytes(data, x, y, width, height)`
+/// Pelo nome (o Inspetor, os roteiros e o MCP): `set_frame_bytes(data, x, y, width, height)`
 /// (um PNG ou JPEG em base64 e o retângulo), `clear_frame()` e `set_shift(dx, dy)`; esses
 /// repintam sozinhos. No Rust, depois do `set_frame` direto no componente, chame `ui.damage(id)`.
 pub struct FrameView {

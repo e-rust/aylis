@@ -21,12 +21,7 @@
 //!   `/Library/LaunchDaemons` e o `launchctl`); **`--uninstall`** para e tira.
 //!
 //! O programa termina depois do `on_stop` (o laço não acaba sozinho, como o console). Se ele
-//! fechar por conta própria (`ui.request_close()`, o `close` de um backend em outra linguagem),
-//! o `on_stop` roda também, uma vez só.
-//!
-//! Nas outras linguagens, a casca publicada chama o [`run_remote`] (com o backend ao lado) e o
-//! `aylis-host` do Executar, o [`foreground_ui`]: os eventos do `ServiceEvents` vão ao backend
-//! como os outros.
+//! fechar por conta própria (`ui.request_close()`), o `on_stop` roda também, uma vez só.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -39,31 +34,6 @@ use crate::{Application, Error};
 /// Roda o serviço: `app` cria o programa (o `app()` gerado). Veja o [módulo](crate::service).
 pub fn run(app: fn() -> Result<Application, Error>) -> Result<(), Error> {
     run_with(app, app)
-}
-
-/// O serviço com o backend em outro processo (a casca publicada de um projeto em outra
-/// linguagem): `backend` é o programa e os argumentos, relativos à pasta do executável. O
-/// `--install` e o `--uninstall` só leem o projeto (sem iniciar o backend).
-#[cfg(all(feature = "remote", not(any(target_os = "android", target_os = "ios"))))]
-pub fn run_remote(app: fn() -> Result<Application, Error>, backend: &'static [&'static str]) -> Result<(), Error> {
-    run_with(app, move || {
-        let mut app = app()?;
-        let exe = std::env::current_exe()?;
-        let dir = exe.parent().unwrap_or(std::path::Path::new("."));
-        crate::attach_backend(&mut app.ui, backend, dir)?;
-        Ok(app)
-    })
-}
-
-/// O serviço num `Ui` já montado, como console (o `aylis-host` do Executar, com o backend da
-/// linguagem ligado): `on_start`, o laço e o `on_stop` com Ctrl+C, o `SIGTERM` ou o `close`.
-pub fn foreground_ui(ui: &mut Ui) -> Result<(), Error> {
-    let router = Router::default();
-    aylis_platform_console::on_stop_request(router.control_fn());
-    match serve_ui(ui, &router, Status::default()) {
-        0 => Ok(()),
-        code => Err(format!("o serviço terminou com o código {code}").into()),
-    }
 }
 
 /// O [`run`] com o que cria o programa para registrar (`project`: só lê o projeto) e para rodar
@@ -246,7 +216,7 @@ fn serve_ui(ui: &mut Ui, router: &Router, status: Status) -> u32 {
     status.running(allows_pause(ui));
     router.ready(ui);
     crate::console::run_loop(ui, false);
-    // Fechou por conta própria (o `request_close`, o `close` do backend): o `on_stop` também.
+    // Fechou por conta própria (o `request_close`): o `on_stop` também.
     stop_now(ui, status);
     ui.process_events();
     ui.fire_terminate();

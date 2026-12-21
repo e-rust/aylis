@@ -15,8 +15,7 @@ com herança de forms ou com um evento global da aplicação.
 | `enabled` | desligado, não intercepta |
 
 Os contínuos (mover o mouse, rolar, redimensionar, o `on_timer` e os outros que se juntam)
-ficam de fora do "todos": um handler num backend em outra linguagem receberia uma ida e volta
-a cada movimento do mouse. Para recebê-los, ponha o nome em `events`.
+ficam de fora do "todos": o handler do interceptador rodaria a cada movimento do mouse. Para recebê-los, ponha o nome em `events`.
 
 ## Eventos
 
@@ -34,9 +33,7 @@ Num evento que já é pergunta, cancelar é **recusar**: o `before_post` cancela
 (`DataNavigator`) pergunta `before_action` antes de cada botão (que também passa pelo
 interceptador).
 
-## Em cada linguagem
-
-### Rust
+## No código
 
 ```rust
 pub fn interceptar(&mut self, ui: &mut Ui, _sender: ComponentId, args: &EventArgs) -> Result<(), String> {
@@ -50,33 +47,6 @@ pub fn interceptar(&mut self, ui: &mut Ui, _sender: ComponentId, args: &EventArg
 ```
 
 `ui.cancel_event()` cancela sem mensagem.
-
-### Free Pascal
-
-```pascal
-procedure TFrmPrincipal.Interceptar(Sender: TAylisComponent; Info: TJSONObject; var Cancel: Boolean);
-begin
-  if (Info.Get('event', '') = 'on_click') and (Pos('btnExcluir', TJSONObject(Info.Find('sender')).Get('name', '')) = 1) then
-    Cancel := not UsuarioPodeExcluir;
-end;
-```
-
-### Python, TypeScript e as outras
-
-O evento chega com `args` = `{ "form", "form_id", "sender": { "id", "name", "path", "class" },
-"event", "handler", "args" }`; para cancelar, responda `cancel`:
-
-```python
-@aylis.on("interceptar")
-def interceptar(event):
-    info = event["args"]
-    if info["event"] == "on_click" and info["sender"]["name"].startswith("btnExcluir"):
-        event["reply"]["cancel"] = not usuario_pode_excluir()
-```
-
-Com o handler num backend em outra linguagem, o evento interceptado espera a resposta (e, se
-ele próprio é pergunta, a pergunta dele também): um clique não é perdido nem roda antes da
-hora.
 
 ## Depuração
 

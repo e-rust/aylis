@@ -1,7 +1,7 @@
 //! Os eventos com estrutura do [`Field`] e do [`ClientDataSet`](crate::ClientDataSet): o
 //! pedido chega em JSON no `EventArgs::Text`, e cada um tem o registro dele no acesso tipado
 //! ([`GetTextRequest`], [`SetTextRequest`], [`MasterChange`], [`ServerQuery`]), para o
-//! handler receber o valor já lido nas 8 linguagens. As ajudas [`get_text`] e [`set_text`]
+//! handler receber o valor já lido. As ajudas [`get_text`] e [`set_text`]
 //! respondem os do `Field` a partir do handler por nome (`ui, sender, args`).
 //!
 //! ```ignore

@@ -445,6 +445,14 @@ fn avatar_group_items_bring_initials_colors_and_hints() {
     assert_eq!(hint_at(&mut ui, 8.0), "Ana (dona)");
     assert_eq!(hint_at(&mut ui, 30.0), "Bruno Reis", "a sobreposição: o da frente");
     assert_eq!(hint_at(&mut ui, 2.0 * 25.2 + 18.0), "Carla, Davi, Eva");
+    // Pedido de um app: com `show_hints` desligado, a dica é a do próprio controle (quem abre um
+    // `Popover` no `on_pointer_enter` não quer a dica por cima dele).
+    ui.pointer_move(f, PointerEvent { position: PointF::new(190.0, 39.0), ..Default::default() });
+    ui.set_prop(g, "show_hints", false).unwrap();
+    ui.set_prop(g, "hint", "").unwrap();
+    assert_eq!(hint_at(&mut ui, 8.0), "");
+    assert_eq!(hint_at(&mut ui, 30.0), "");
+    ui.set_prop(g, "show_hints", true).unwrap();
     // Sem itens, o `names` volta, e o grupo não pede o mouse.
     ui.set_prop(g, "names", "Xu Yi").unwrap();
     assert!(paint(&mut ui, f).text("XY").is_none(), "com itens, o `names` não vale");

@@ -38,7 +38,7 @@ pub fn build(ui: &mut Ui, state: &Shared, parent: ComponentId, final_ids: &Rc<On
     let title = ui.add(Label::new("Aylis IDE"), column);
     ui.control_mut(title).unwrap().set_align(Align::Top).set_height(44.0);
     let _ = ui.set_prop(title, "font_size", 28);
-    let subtitle = ui.add(Label::new("Interfaces visuais em Rust e nas linguagens do Aylis, com designer"), column);
+    let subtitle = ui.add(Label::new("Interfaces visuais em Rust, com designer"), column);
     ui.control_mut(subtitle).unwrap().set_align(Align::Top).set_height(26.0).set_margins([0.0, 0.0, 0.0, 18.0]);
     muted(ui, subtitle);
 

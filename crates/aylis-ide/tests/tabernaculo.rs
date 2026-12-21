@@ -21,7 +21,7 @@ fn temp(name: &str) -> PathBuf {
 #[test]
 fn a_form_changed_on_disk_reloads_or_reports_the_conflict() {
     let base = temp("disk");
-    let project = aylis_project::create(&base, "Disco", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Disco").unwrap();
     let state = shared(Document::new());
     let mut ide = app::build(state.clone());
     ide.ui.show(ide.form).unwrap();
@@ -58,7 +58,7 @@ fn a_form_changed_on_disk_reloads_or_reports_the_conflict() {
 #[test]
 fn closing_a_project_with_changed_forms_asks_first() {
     let base = temp("close");
-    let project = aylis_project::create(&base, "Fechar", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Fechar").unwrap();
     let state = shared(Document::new());
     let mut ide = app::build(state.clone());
     ide.ui.show(ide.form).unwrap();

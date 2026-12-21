@@ -283,3 +283,120 @@ fn the_rules_between_the_parameters() {
     let text = doc["paths"]["/x/achar"]["get"]["description"].as_str().unwrap_or_default().to_string();
     assert!(text.contains("exatamente um de: cpf, cnpj, nome + nascimento") && text.contains("andam juntos"), "{text}");
 }
+
+/// Pedido de um app: o corpo em formulário (`x-www-form-urlencoded` e `multipart/form-data`)
+/// chega aos parâmetros de corpo como o JSON, e o `place: form` lê o corpo quando há um e, sem
+/// ele, a query: a mesma rota em GET e em POST, como o servidor antigo.
+#[test]
+fn a_form_body_and_the_form_place() {
+    let mut ui = new_ui();
+    register_route(&mut ui, "dmApi.pedir", |r, ctx| Ok(ApiResponse::json(&json!({ "via": ctx.method(), "codigo": r.required::<i64>("codigo")?, "nome": r.optional::<String>("nome")? }))));
+    let route = |name: &str, path: &str, methods: Value, place: &str| json!({ "class": "ApiRoute", "name": name, "path": path, "methods": methods, "handler": "pedir", "access": "public",
+        "params": [{ "name": "codigo", "place": place, "kind": "integer", "required": true }, { "name": "nome", "place": place }] });
+    let form = json!({ "class": "DataModule", "name": "dmApi", "children": [
+        { "class": "ApiServer", "name": "apiServer", "port": 0, "base_path": "/api", "log": false },
+        { "class": "ApiModule", "name": "m", "path": "/x", "children": [route("rotCorpo", "/corpo", json!(["post"]), "body"), route("rotForm", "/form", json!(["get", "post"]), "form")] }] });
+    aylis_json::load(&mut ui, &json!({ "aylis": 1, "root": form }).to_string(), None).unwrap();
+    let port = start(&mut ui).unwrap();
+    let urlencoded = [("Content-Type", "application/x-www-form-urlencoded")];
+    let multipart = [("Content-Type", "multipart/form-data; boundary=XyZ")];
+    let parts = "--XyZ\r\nContent-Disposition: form-data; name=\"codigo\"\r\n\r\n7\r\n--XyZ\r\nContent-Disposition: form-data; name=\"nome\"\r\n\r\nJo\u{e3}o\r\n--XyZ--\r\n";
+
+    // O corpo em formulário vale para o `place: body`, como o JSON.
+    assert_eq!(send(port, "POST", "/x/corpo", &urlencoded, "codigo=7&nome=Jo%C3%A3o+S").json(), json!({ "via": "POST", "codigo": 7, "nome": "João S" }));
+    assert_eq!(send(port, "POST", "/x/corpo", &multipart, parts).json(), json!({ "via": "POST", "codigo": 7, "nome": "João" }));
+    assert_eq!(send(port, "POST", "/x/corpo", &[], r#"{"codigo": 7}"#).json(), json!({ "via": "POST", "codigo": 7, "nome": null }));
+    // O tipo errado no formulário: 400 com o campo, como no JSON.
+    let r = send(port, "POST", "/x/corpo", &urlencoded, "codigo=sete");
+    assert_eq!((r.status, r.json()["errors"][0]["field"].clone()), (400, json!("codigo")), "{}", r.body);
+    // Outro tipo de corpo continua recusado.
+    assert_eq!(send(port, "POST", "/x/corpo", &[("Content-Type", "text/plain")], "codigo=7").status, 415);
+
+    // `place: form`: o corpo quando há um; sem ele, a query.
+    assert_eq!(get(port, "/x/form?codigo=3&nome=Ana").json(), json!({ "via": "GET", "codigo": 3, "nome": "Ana" }));
+    assert_eq!(send(port, "POST", "/x/form", &urlencoded, "codigo=4").json(), json!({ "via": "POST", "codigo": 4, "nome": null }));
+    assert_eq!(send(port, "POST", "/x/form?codigo=9", &[], "").json(), json!({ "via": "POST", "codigo": 9, "nome": null }), "POST sem corpo lê a query");
+    assert_eq!(get(port, "/x/form").status, 400, "o obrigatório falta nos dois");
+
+    // No OpenAPI, o `form` aparece na query com a marca do lugar.
+    let doc = aylis_api::openapi::document(&model::ServerInfo::default(), &model::modules_in(&json!({ "aylis": 1, "root": form })), &[], "http://127.0.0.1");
+    let param = &doc["paths"]["/x/form"]["get"]["parameters"][0];
+    assert_eq!((param["in"].clone(), param["x-aylis-place"].clone()), (json!("query"), json!("form")), "{param}");
+}
+
+/// Pedido de um app: o `on_error_response` escreve as respostas de erro do próprio Aylis (a
+/// validação, o 401, o 404, o 405) e os `Err` dos handlers no formato do app, com o tipo e a regra
+/// que falhou; se ele falhar, vai o `problem+json`. Sem ele, nada muda.
+#[test]
+fn the_error_responses_in_the_format_of_the_app() {
+    let build = |server: Value| {
+        let mut ui = new_ui();
+        register_route(&mut ui, "dmApi.pedir", |r, _| Ok(ApiResponse::json(&json!(r.required::<i64>("codigo")?))));
+        register_route(&mut ui, "dmApi.recusar", |_, _| Err(aylis_api::ApiError::conflict("já existe")));
+        aylis_api::register_error_response(&mut ui, "dmApi.formatar", |e, ctx| {
+            if ctx.query().contains("quebra") {
+                return Err(aylis_api::ApiError::internal("o formato quebrou"));
+            }
+            let fields: Vec<Value> = e.fields.iter().map(|f| json!({ "campo": f.field, "regra": f.rule })).collect();
+            let body = json!({ "erro": { "codigo": e.status, "tipo": e.kind(), "texto": e.message, "do_app": e.from_handler, "campos": fields } });
+            Ok(ApiResponse::json(&body).with_status(if e.kind() == "validation" { 422 } else { e.status }).with_header("x-formato", "app"))
+        });
+        let mut api = json!({ "class": "ApiServer", "name": "apiServer", "port": 0, "base_path": "/api", "log": false });
+        server.as_object().unwrap().iter().for_each(|(k, v)| api[k] = v.clone());
+        let route = |name: &str, path: &str, handler: &str, access: &str| json!({ "class": "ApiRoute", "name": name, "path": path, "methods": ["post"], "handler": handler, "access": access,
+            "params": [{ "name": "codigo", "place": "body", "kind": "integer", "required": true, "min": "1" }] });
+        let form = json!({ "class": "DataModule", "name": "dmApi", "children": [api,
+            { "class": "ApiModule", "name": "m", "path": "/x", "children": [route("rotPedir", "/pedir", "pedir", "public"), route("rotRecusar", "/recusar", "recusar", "public"), route("rotFechada", "/fechada", "pedir", "authenticated")] }] });
+        aylis_json::load(&mut ui, &json!({ "aylis": 1, "root": form }).to_string(), None).unwrap();
+        let port = start(&mut ui).unwrap();
+        (ui, port)
+    };
+    let (_ui, port) = build(json!({ "on_error_response": "formatar" }));
+
+    // A validação: o tipo, cada campo com a regra, e o status que o app escolheu.
+    let r = send(port, "POST", "/x/pedir", &[], r#"{"codigo": 0}"#);
+    assert_eq!(r.status, 422, "{}", r.body);
+    assert_eq!(r.json()["erro"]["tipo"], "validation");
+    assert_eq!(r.json()["erro"]["campos"], json!([{ "campo": "codigo", "regra": "min" }]));
+    assert!(r.head.to_ascii_lowercase().contains("x-formato: app"), "{}", r.head);
+    assert_eq!(send(port, "POST", "/x/pedir", &[], "{}").json()["erro"]["campos"][0]["regra"], "required");
+    assert_eq!(send(port, "POST", "/x/pedir", &[], r#"{"codigo": "x"}"#).json()["erro"]["campos"][0]["regra"], "kind");
+    // O 404, o 405 (com o Allow, que é do protocolo) e o 401 (com o WWW-Authenticate).
+    assert_eq!(send(port, "POST", "/x/nada", &[], "").json()["erro"]["tipo"], "not_found");
+    let r = send(port, "GET", "/x/pedir", &[], "");
+    assert_eq!((r.status, r.json()["erro"]["tipo"].clone()), (405, json!("method_not_allowed")));
+    assert!(r.head.to_ascii_lowercase().contains("allow: post"), "{}", r.head);
+    let r = send(port, "POST", "/x/fechada", &[], r#"{"codigo": 1}"#);
+    assert_eq!((r.status, r.json()["erro"]["tipo"].clone()), (401, json!("unauthorized")));
+    assert!(r.head.to_ascii_lowercase().contains("www-authenticate"), "{}", r.head);
+    // O Err do handler passa pelo mesmo formato, marcado como do app.
+    let r = send(port, "POST", "/x/recusar", &[], r#"{"codigo": 1}"#);
+    assert_eq!((r.status, r.json()["erro"]["do_app"].clone(), r.json()["erro"]["texto"].clone()), (409, json!(true), json!("já existe")));
+    // O que dá certo não passa por ele.
+    assert_eq!(send(port, "POST", "/x/pedir", &[], r#"{"codigo": 5}"#).json(), json!(5));
+    // Se o formato falha, vai o problem+json.
+    let r = send(port, "POST", "/x/pedir?quebra=1", &[], r#"{"codigo": 0}"#);
+    assert_eq!(r.status, 400);
+    assert!(r.head.to_ascii_lowercase().contains("application/problem+json"), "{}", r.head);
+    assert_eq!(r.json()["errors"][0]["field"], "codigo");
+
+    // Sem ele, o problem+json de sempre.
+    let (_ui, port) = build(json!({}));
+    let r = send(port, "POST", "/x/pedir", &[], r#"{"codigo": 0}"#);
+    assert_eq!((r.status, r.json()["errors"][0]["field"].clone()), (400, json!("codigo")));
+    assert!(r.head.to_ascii_lowercase().contains("application/problem+json"));
+
+    // O nome que não existe no código não liga o servidor.
+    let mut ui = new_ui();
+    let form = json!({ "class": "DataModule", "name": "dmApi", "children": [{ "class": "ApiServer", "name": "apiServer", "port": 0, "log": false, "on_error_response": "sumiu" }] });
+    aylis_json::load(&mut ui, &json!({ "aylis": 1, "root": form }).to_string(), None).unwrap();
+    assert!(start(&mut ui).unwrap_err().contains("on_error_response"));
+
+    // No OpenAPI, o error_schema no lugar do problem+json.
+    let server = model::ServerInfo { error_schema: r#"{"type": "object", "properties": {"erro": {"type": "object"}}}"#.into(), ..Default::default() };
+    let modules = model::modules_in(&json!({ "aylis": 1, "root": { "class": "DataModule", "name": "dm", "children": [{ "class": "ApiModule", "name": "m", "path": "/x", "children": [{ "class": "ApiRoute", "name": "r", "path": "/a", "handler": "a", "access": "public", "params": [{ "name": "q" }] }] }] } }));
+    let doc = aylis_api::openapi::document(&server, &modules, &[], "");
+    assert!(doc["components"]["schemas"]["Problem"]["properties"]["erro"].is_object(), "{doc}");
+    assert!(doc["paths"]["/x/a"]["get"]["responses"]["400"]["content"]["application/json"].is_object(), "{doc}");
+    assert!(model::check_server(&model::ServerInfo { error_schema: "nada".into(), ..Default::default() }).iter().any(|p| p.message.contains("error_schema")));
+}

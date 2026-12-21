@@ -69,7 +69,7 @@ impl FrmPrincipal {
 
 ### Os métodos
 
-`eval` (o script), `back`, `forward` e `reload` valem em todas as linguagens, pelo `invoke`.
+`eval` (o script), `back`, `forward` e `reload` valem no código e pelo nome, no `invoke`.
 
 ### O protocolo do DevTools sem porta
 

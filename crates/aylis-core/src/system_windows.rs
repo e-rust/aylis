@@ -6,7 +6,7 @@
 //!
 //! Quem sabe é a plataforma ([`DesktopService`](crate::DesktopService)); sem ela, o padrão que
 //! degrada: as teclas da última entrada, sem tela cheia, nenhuma janela, o cursor com largura 0
-//! e a escala do monitor principal. O componente `Screen` leva tudo às outras linguagens.
+//! e a escala do monitor principal. O componente `Screen` dá tudo pelo nome.
 
 use crate::activity::Activity;
 use crate::event::Modifiers;

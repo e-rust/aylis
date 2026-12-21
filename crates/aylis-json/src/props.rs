@@ -1,4 +1,4 @@
-//! Propriedades individuais em JSON (usado pelo protocolo remoto e pela C ABI).
+//! Propriedades individuais em JSON (usado pelo Inspetor, pelos roteiros e pelo MCP).
 
 use aylis_core::{ComponentId, PropValue, Ui};
 use serde_json::{Map, Value};

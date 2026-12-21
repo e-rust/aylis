@@ -22,7 +22,7 @@ pub fn process_cpu(pid: u32) -> Option<Duration> {
 }
 
 /// A memória privada do processo, em bytes (o que ele alocou): o depurador mostra a mudança
-/// no passo nas linguagens sem o contador do aylis (C++, Free Pascal, C#, Java...).
+/// no passo quando o app não tem o contador do aylis (sem a feature `dev`, anexado).
 pub fn process_memory(pid: u32) -> Option<u64> {
     imp::process_memory(pid)
 }

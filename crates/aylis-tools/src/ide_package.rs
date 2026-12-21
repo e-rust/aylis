@@ -2,7 +2,7 @@
 //! `.aylispkg`, `.aylisrec`, `.aylisreport`) abrindo nela com dois cliques e um ícone por tipo
 //! (os mesmos do instalador do Windows, `icons::FILE_TYPES`).
 //!
-//! - Linux: uma pasta com `bin/` (a IDE, o `aylis-host`, o `aylis-tool` e o `aylis-migrate`
+//! - Linux: uma pasta com `bin/` (a IDE, o `aylis-tool` e o `aylis-migrate`
 //!   compilados ao lado dela, e a pasta `aylis/` com o código do Aylis, como no instalador do
 //!   Windows: os projetos compilam contra ela), o `.desktop` (com o `MimeType`), o XML dos tipos
 //!   (`share/mime/packages`), os ícones (`hicolor`) e o `instalar.sh`, que copia para
@@ -40,7 +40,7 @@ pub fn mime(ext: &str) -> String {
 pub fn linux_desktop(exec: &str) -> String {
     let types: Vec<String> = DESCRIPTIONS.iter().map(|(e, _)| mime(e)).collect();
     format!(
-        "[Desktop Entry]\nType=Application\nName=Aylis IDE\nComment=Interfaces visuais em Rust e nas linguagens do Aylis, com designer\nExec=\"{exec}\" %f\nIcon=aylis-ide\nTerminal=false\nCategories=Development;IDE;\nMimeType={};\n",
+        "[Desktop Entry]\nType=Application\nName=Aylis IDE\nComment=Interfaces visuais em Rust, com designer\nExec=\"{exec}\" %f\nIcon=aylis-ide\nTerminal=false\nCategories=Development;IDE;\nMimeType={};\n",
         types.join(";")
     )
 }
@@ -124,7 +124,7 @@ dest="$HOME/.local/share/aylis-ide"
 rm -rf "$dest"
 mkdir -p "$dest" "$HOME/.local/bin" "$HOME/.local/share"
 cp -r "$here/bin" "$dest/"
-for exe in aylis-ide aylis-host aylis-tool aylis-migrate; do
+for exe in aylis-ide aylis-tool aylis-migrate; do
   if [ -f "$dest/bin/$exe" ]; then chmod +x "$dest/bin/$exe"; fi
 done
 # O lançador: no WSL, a IDE e os apps que ela abre (herdam o ambiente, mesmo os compilados
@@ -185,7 +185,7 @@ fn copy_sdk(root: &Path, to: &Path) -> Result<(), String> {
             std::fs::copy(root.join(file), to.join(file)).map_err(|e| format!("{file}: {e}"))?;
         }
     }
-    for dir in ["crates", "third_party", "clients", "resources", "docs", "schema"] {
+    for dir in ["crates", "third_party", "resources", "docs", "schema"] {
         if root.join(dir).is_dir() {
             copy_tree(&root.join(dir), &to.join(dir))?;
         }
@@ -242,8 +242,8 @@ pub fn package(target: &str, binary: &Path, logo_ico: &Path, out: &Path, version
             check_glibc("aylis-ide", &exe, allow_newer_glibc)?;
             write(&root.join("bin/aylis-ide"), &exe)?;
             if let Some(sdk) = sdk {
-                // Os outros executáveis compilados com ela (o `aylis-host` roda as outras
-                // linguagens; o `aylis-tool`, as ferramentas).
+                // Os outros executáveis compilados com ela (o `aylis-tool`, as ferramentas; o
+                // `aylis-migrate`, a conversão dos projetos).
                 let dir = binary.parent().unwrap_or(Path::new("."));
                 for (_, name) in crate::installer::BINARIES.iter().filter(|(_, n)| *n != "aylis-ide") {
                     let other = dir.join(name);
@@ -267,7 +267,7 @@ pub fn package(target: &str, binary: &Path, logo_ico: &Path, out: &Path, version
             write(&root.join("instalar.sh"), LINUX_INSTALL.as_bytes())?;
             // O `./instalar.sh` e os executáveis prontos para rodar: o `write` grava 644 e o
             // `./instalar.sh` dava "Permissão negada" (Fedora, 21/11).
-            for rel in ["instalar.sh", "bin/aylis-ide", "bin/aylis-host", "bin/aylis-tool", "bin/aylis-migrate"] {
+            for rel in ["instalar.sh", "bin/aylis-ide", "bin/aylis-tool", "bin/aylis-migrate"] {
                 executable_mode(&root.join(rel))?;
             }
             Ok(root)
@@ -314,7 +314,7 @@ pub fn deb_version(version: &str) -> String {
 /// e o primeiro projeto compila sem o usuário procurar o que falta.
 pub fn deb_control(version: &str, installed_kb: u64) -> String {
     format!(
-        "Package: aylis-ide\nVersion: {}\nArchitecture: amd64\nMaintainer: e-rust <347532650+e-rust@users.noreply.github.com>\nInstalled-Size: {installed_kb}\nDepends: {}\nSection: devel\nPriority: optional\nHomepage: https://github.com/e-rust/aylis\nDescription: Aylis IDE: interfaces visuais com designer, em Rust e mais 7 linguagens\n A IDE do Aylis: o designer de forms, o editor de código, compilar, executar,\n depurar e publicar para Windows, Linux, macOS, Android, iOS e navegador. Traz o\n código do Aylis em /opt/aylis-ide; o Rust e as outras linguagens vêm pelos pacotes\n de ferramentas (Ferramentas → Pacotes de ferramentas) ou pelo sistema.\n",
+        "Package: aylis-ide\nVersion: {}\nArchitecture: amd64\nMaintainer: e-rust <347532650+e-rust@users.noreply.github.com>\nInstalled-Size: {installed_kb}\nDepends: {}\nSection: devel\nPriority: optional\nHomepage: https://github.com/e-rust/aylis\nDescription: Aylis IDE: interfaces visuais em Rust, com designer\n A IDE do Aylis: o designer de forms, o editor de código, compilar, executar,\n depurar e publicar para Windows, Linux, macOS, Android, iOS e navegador. Traz o\n código do Aylis em /opt/aylis-ide; o Rust vem pelos pacotes de ferramentas\n (Ferramentas → Pacotes de ferramentas) ou pelo sistema.\n",
         deb_version(version),
         crate::wsl::PACKAGES.join(", ")
     )
@@ -469,9 +469,9 @@ pub fn rpm_spec(version: &str, stage: &Path) -> String {
     let requires = crate::linux_deps::packages_for(&deps, crate::linux_deps::Manager::Dnf).join(" ");
     let hook = "update-mime-database /usr/share/mime >/dev/null 2>&1 || :\nupdate-desktop-database -q /usr/share/applications >/dev/null 2>&1 || :\ngtk-update-icon-cache -q -t /usr/share/icons/hicolor >/dev/null 2>&1 || :";
     format!(
-        "Name: aylis-ide\nVersion: {}\nRelease: 1\nSummary: Aylis IDE: interfaces visuais com designer, em Rust e mais 7 linguagens\nLicense: MIT\nURL: https://github.com/e-rust/aylis\nBuildArch: x86_64\nAutoReqProv: no\nRequires: {requires} curl\n\
+        "Name: aylis-ide\nVersion: {}\nRelease: 1\nSummary: Aylis IDE: interfaces visuais em Rust, com designer\nLicense: MIT\nURL: https://github.com/e-rust/aylis\nBuildArch: x86_64\nAutoReqProv: no\nRequires: {requires} curl\n\
          %global debug_package %{{nil}}\n%global __os_install_post %{{nil}}\n%global _build_id_links none\n\n\
-         %description\nA IDE do Aylis: o designer de forms, o editor de código, compilar, executar, depurar e publicar\npara Windows, Linux, macOS, Android, iOS e navegador. Traz o código do Aylis em /opt/aylis-ide;\no Rust e as outras linguagens vêm pelos pacotes de ferramentas ou pelo sistema.\n\n\
+         %description\nA IDE do Aylis: o designer de forms, o editor de código, compilar, executar, depurar e publicar\npara Windows, Linux, macOS, Android, iOS e navegador. Traz o código do Aylis em /opt/aylis-ide;\no Rust vem pelos pacotes de ferramentas ou pelo sistema.\n\n\
          %install\nmkdir -p %{{buildroot}}\ncp -a '{}'/. %{{buildroot}}/\n\n\
          %post\n{hook}\n\n%postun\n{hook}\n\n\
          %files\n/opt/aylis-ide\n/usr/bin/aylis-ide\n/usr/bin/aylis-tool\n/usr/share/applications/aylis-ide.desktop\n/usr/share/mime/packages/aylis-ide.xml\n/usr/share/icons/hicolor/*/apps/aylis-ide.png\n/usr/share/icons/hicolor/*/mimetypes/application-x-aylis-*.png\n",

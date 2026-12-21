@@ -8,7 +8,7 @@ fn a_stroke_only_svg_becomes_a_stroke_icon_with_its_width_on_the_24_grid() {
     let base = std::env::temp_dir().join(format!("aylis_stroke_svg_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).unwrap();
-    let project = create(&base, "Loja", Language::Rust).unwrap();
+    let project = create(&base, "Loja").unwrap();
     // Num `viewBox` de 48, o traço de 3 vira 1,5 na grade de 24.
     let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M10 24h28"/><circle cx="24" cy="24" r="16"/></svg>"#;
     assert_eq!(assets::import_svg(&project, "Seta Fina", svg).unwrap(), "app:seta-fina");

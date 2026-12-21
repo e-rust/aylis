@@ -35,6 +35,8 @@ pub struct DbPoolSettings {
     pub session: Vec<(String, String)>,
     pub log: DbLog,
     pub slow_statement: Duration,
+    /// Os parâmetros de texto como `varchar` (só o SQL Server; veja o `Database.text_as_varchar`).
+    pub text_as_varchar: bool,
 }
 
 impl Default for DbPoolSettings {
@@ -49,6 +51,7 @@ impl Default for DbPoolSettings {
             session: Vec::new(),
             log: DbLog::Slow,
             slow_statement: Duration::from_secs(1),
+            text_as_varchar: false,
         }
     }
 }

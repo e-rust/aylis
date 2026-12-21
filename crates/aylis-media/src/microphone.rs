@@ -258,7 +258,7 @@ impl Component for Microphone {
         METHODS
     }
 
-    /// Pelo protocolo e nas outras linguagens (o Rust usa as funções do tipo).
+    /// Pelo nome (o código usa as funções do tipo).
     fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[PropValue]) -> Result<PropValue, String> {
         match method {
             "record" => {

@@ -8,7 +8,7 @@
 //!   forms/               um .json por form (o visual)
 //!   assets/              images/, audio/, video/, fonts/
 //!   themes/              temas próprios (opcional)
-//!   src/                 código dos eventos (Rust: Cargo.toml na raiz; Python: main.py)
+//!   rust/                código dos eventos (Cargo.toml, src/ do usuário, generated/ da IDE)
 //! ```
 //!
 //! Este crate lê e grava o `.aylisproj`, cria projetos novos ([`create`]), instala no `Ui`
@@ -18,14 +18,12 @@
 pub mod agents;
 pub mod apiclient;
 pub mod apigen;
-pub mod apihosts;
 pub mod apiimport;
 pub mod assets;
 pub mod bindings;
 pub mod check;
 pub mod codegen;
 pub mod coverage;
-pub mod hostlang;
 pub mod i18n;
 pub mod new_project;
 pub mod packages;
@@ -47,6 +45,8 @@ use serde::{Deserialize, Serialize};
 
 /// Versão do formato do `.aylisproj`.
 pub const FORMAT_VERSION: u32 = 1;
+/// A pasta do código no projeto (`<projeto>/rust`).
+pub const CODE_FOLDER: &str = "rust";
 
 /// O que dizer de um projeto de um aylis anterior (a IDE oferece rodar o migrador).
 pub const MIGRATE_HINT: &str = "o projeto é de uma versão anterior do Aylis: rode o aylis-migrate para converter";
@@ -55,68 +55,6 @@ pub const MIGRATE_HINT: &str = "o projeto é de uma versão anterior do Aylis: r
 pub const EXTENSION: &str = "aylisproj";
 /// A fonte embutida nos projetos novos (do catálogo offline em `resources/fonts/`).
 pub const DEFAULT_FONT: &str = "Inter";
-
-/// Linguagem do código dos eventos. Pode ser trocada a qualquer momento: os forms não
-/// mudam; muda o código gerado e o jeito de executar.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Language {
-    #[default]
-    Rust,
-    Python,
-    /// Node 22.6+ ou Bun.
-    TypeScript,
-    #[serde(rename = "csharp")]
-    CSharp,
-    Java,
-    Go,
-    Cpp,
-    /// Free Pascal (o compilador do Lazarus).
-    Pascal,
-}
-
-impl Language {
-    pub const ALL: [Language; 8] =
-        [Language::Rust, Language::Python, Language::TypeScript, Language::CSharp, Language::Java, Language::Go, Language::Cpp, Language::Pascal];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Language::Rust => "Rust",
-            Language::Python => "Python",
-            Language::TypeScript => "TypeScript",
-            Language::CSharp => "C#",
-            Language::Java => "Java",
-            Language::Go => "Go",
-            Language::Cpp => "C++",
-            Language::Pascal => "Free Pascal",
-        }
-    }
-
-    /// Pelo nome (`"C#"`, `"Free Pascal"`...).
-    pub fn from_name(name: &str) -> Option<Language> {
-        Self::ALL.into_iter().find(|l| l.name().eq_ignore_ascii_case(name))
-    }
-
-    /// O backend roda pelo aylis-host, num processo à parte (todas menos Rust).
-    pub fn uses_host(self) -> bool {
-        self != Language::Rust
-    }
-
-    /// A pasta do código desta linguagem no projeto (`rust`, `python`, `csharp`...): cada
-    /// linguagem tem a sua, e o visual (forms, temas, assets) é o mesmo para todas.
-    pub fn folder(self) -> &'static str {
-        match self {
-            Language::Rust => "rust",
-            Language::Python => "python",
-            Language::TypeScript => "typescript",
-            Language::CSharp => "csharp",
-            Language::Java => "java",
-            Language::Go => "go",
-            Language::Cpp => "cpp",
-            Language::Pascal => "pascal",
-        }
-    }
-}
 
 /// O tipo do projeto (o `kind` do `.aylisproj`, aprovado pelo autor em 11/12): o app de janela
 /// de sempre, um programa de console, um serviço do sistema ou uma biblioteca (DLL). Escolhido
@@ -228,24 +166,6 @@ pub fn is_server_class(class: &str) -> bool {
 
 impl ProjectKind {
 
-    /// Por que este tipo não existe na linguagem (`None`: existe). Console e serviço valem nas
-    /// 8 (nas outras 7, o backend da linguagem recebe os eventos sem janela, pelo `aylis-host`
-    /// ou pela casca publicada). A biblioteca é só em Rust: Python, TypeScript, Java e C# rodam
-    /// num runtime e não dão uma DLL nativa que outro programa carregue do jeito do `cdylib`; C++,
-    /// Go e Free Pascal dão, mas os forms do Aylis dentro de uma DLL pedem o cliente pela API C
-    /// (no mesmo processo), que essas linguagens ainda não têm.
-    pub fn refused_in(self, language: Language) -> Option<String> {
-        if self != ProjectKind::Library || language == Language::Rust {
-            return None;
-        }
-        Some(match language {
-            Language::Cpp | Language::Go | Language::Pascal => format!(
-                "a biblioteca (DLL) por enquanto só em Rust: em {} ela precisa do cliente do Aylis pela API C (no mesmo processo), que ainda não existe",
-                language.name()
-            ),
-            _ => format!("a biblioteca (DLL) só em Rust: {} roda num runtime e não gera uma DLL nativa que outro programa carregue", language.name()),
-        })
-    }
 }
 
 /// Como o serviço começa quando o sistema liga (o `service.start` do `.aylisproj`).
@@ -390,8 +310,6 @@ pub struct Project {
     #[serde(rename = "aylis_project")]
     pub format: u32,
     pub name: String,
-    #[serde(default)]
-    pub language: Language,
     /// O tipo: app (o padrão; ausente no arquivo), console, serviço ou biblioteca.
     #[serde(default, skip_serializing_if = "ProjectKind::is_default")]
     pub kind: ProjectKind,
@@ -979,11 +897,6 @@ pub struct PublishOptions {
     /// As opções do Linux: o formato do pacote e o que vai nele (decidido em 21/11).
     #[serde(default, skip_serializing_if = "LinuxOptions::is_default")]
     pub linux: LinuxOptions,
-    /// Projetos que não são em Rust, no celular e no navegador: o servidor onde o código
-    /// roda (`wss://servidor:9443`, com `aylis-host --bridge` lá). O app leva os forms e
-    /// conecta nele.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub backend_url: String,
     /// A ponte stdio do servidor MCP no executável publicado (`app.exe --mcp-stdio`): o Claude
     /// Desktop, que só fala stdio, chega ao `McpServer` do app aberto. Desligada, o app ignora o
     /// `--mcp-stdio` e o servidor não deixa o endereço para a ponte.
@@ -1321,7 +1234,7 @@ impl Project {
     /// pelo `cargo metadata` ([`aylis_build::cargo_version`]). O erro é a mensagem para o usuário.
     fn cargo_version(&self) -> Result<String, Error> {
         use aylis_core::messages::{t, tf};
-        let manifest = self.code_dir_of(Language::Rust).join("Cargo.toml");
+        let manifest = self.code_dir().join("Cargo.toml");
         let manifest = if manifest.is_file() { manifest } else { self.dir().join("Cargo.toml") };
         if !manifest.is_file() {
             return Err(t("O projeto usa a versão do Cargo.toml, mas não tem Cargo.toml. Desmarque \"Versão do Cargo.toml\" em Publicar."));
@@ -1362,7 +1275,7 @@ impl Project {
     /// outro, como o `noobs` do NoOBS); sem ele, o que sai do nome (`Vendas Web` →
     /// `vendas_web`).
     pub fn package_name(&self) -> String {
-        std::fs::read_to_string(self.code_dir_of(Language::Rust).join("Cargo.toml"))
+        std::fs::read_to_string(self.code_dir().join("Cargo.toml"))
             .ok()
             .and_then(|text| cargo_package_name(&text))
             .unwrap_or_else(|| codegen::package_name(&self.name))
@@ -1375,7 +1288,7 @@ impl Project {
         if !self.output.bin.trim().is_empty() {
             return self.output.bin.trim().to_string();
         }
-        std::fs::read_to_string(self.code_dir_of(Language::Rust).join("Cargo.toml"))
+        std::fs::read_to_string(self.code_dir().join("Cargo.toml"))
             .ok()
             .and_then(|text| cargo_section_name(&text, "[[bin]]"))
             .unwrap_or_else(|| self.package_name())
@@ -1386,7 +1299,7 @@ impl Project {
     /// pacote com `_` no lugar do `-`, como o cargo faz (o relatório do RTSPlayer, item 24: o
     /// pacote `rtsplayer-app` gera `librtsplayer_app.so`).
     pub fn lib_name(&self) -> String {
-        std::fs::read_to_string(self.code_dir_of(Language::Rust).join("Cargo.toml"))
+        std::fs::read_to_string(self.code_dir().join("Cargo.toml"))
             .ok()
             .and_then(|text| cargo_section_name(&text, "[lib]"))
             .unwrap_or_else(|| self.package_name())
@@ -1425,7 +1338,12 @@ impl Project {
         let path = path.as_ref();
         let text = std::fs::read_to_string(path).map_err(|e| format!("não consegui ler {}: {e}", path.display()))?;
         // Sem o BOM que alguns editores (o Bloco de Notas) põem no começo.
-        let mut project: Project = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("{}: {e}", path.display()))?;
+        let text = text.trim_start_matches('\u{feff}');
+        // O projeto de antes da 0.30 noutra linguagem: o Aylis agora é só Rust.
+        if let Some(other) = serde_json::from_str::<serde_json::Value>(text).ok().and_then(|v| v.get("language")?.as_str().filter(|l| *l != "rust").map(str::to_string)) {
+            return Err(format!("{}: o código deste projeto é em {other}, e o Aylis é só Rust desde a 0.30. Os forms, os temas e os assets continuam valendo: o código vai para a pasta rust/ (crie um projeto novo e copie a pasta forms/ para ele)", path.display()));
+        }
+        let mut project: Project = serde_json::from_str(text).map_err(|e| format!("{}: {e}", path.display()))?;
         // Só o próprio formato (sem arrastar o antigo): outro passa pelo aylis-migrate.
         if project.format > FORMAT_VERSION {
             return Err(format!("{}: formato {} é mais novo que este aylis (que lê o {FORMAT_VERSION}): atualize o aylis", path.display(), project.format));
@@ -1493,25 +1411,9 @@ impl Project {
         self.path.parent().map_or_else(|| PathBuf::from("."), Path::to_path_buf)
     }
 
-    /// A pasta do código da linguagem ativa (`<projeto>/rust`). As outras linguagens que o
-    /// projeto já teve continuam nas pastas delas, intactas.
+    /// A pasta do código (`<projeto>/rust`).
     pub fn code_dir(&self) -> PathBuf {
-        self.code_dir_of(self.language)
-    }
-
-    /// A pasta do código de uma linguagem (`<projeto>/python`), exista ou não.
-    pub fn code_dir_of(&self, language: Language) -> PathBuf {
-        self.dir().join(language.folder())
-    }
-
-    /// As linguagens que têm código no projeto (uma pasta cada), na ordem de [`Language::ALL`].
-    pub fn code_languages(&self) -> Vec<Language> {
-        Language::ALL.into_iter().filter(|l| self.code_dir_of(*l).is_dir()).collect()
-    }
-
-    /// O mesmo projeto com outra linguagem ativa (só em memória).
-    pub fn with_language(&self, language: Language) -> Project {
-        Project { language, ..self.clone() }
+        self.dir().join(CODE_FOLDER)
     }
 
     /// Projeto do layout antigo (o código na raiz, ao lado dos forms): move o código para a
@@ -1549,10 +1451,8 @@ impl Project {
     }
 
     /// Move ou renomeia o arquivo do form `name` para `new_file` (`forms/painel/inicio.json`):
-    /// o JSON e as variantes dele, e o fonte do form em cada linguagem do projeto (o módulo sai
-    /// do nome do arquivo e da subpasta), com o que depende do lugar refeito no fonte (os caminhos
-    /// relativos, o namespace, o pacote, o nome da unit: `hostlang::moved_source`). Grava o
-    /// `.aylisproj`.
+    /// o JSON e as variantes dele, e o fonte do form em Rust (o módulo sai do nome do arquivo e
+    /// da subpasta). Grava o `.aylisproj`.
     /// Antes, só o "Salvar como…" com a janela do sistema fazia isso, fora do alcance do MCP
     /// (relatório do InsightDB, 11/11).
     pub fn move_form(&mut self, name: &str, new_file: &str) -> Result<(), Error> {
@@ -1575,35 +1475,22 @@ impl Project {
             return Err(format!("outro form já usa o módulo de código '{new_module}' (o nome do arquivo): escolha outro nome"));
         }
         let moved = FormEntry { file: new_file.clone(), ..old.clone() };
-        // O fonte do form em cada linguagem (antes de mexer no JSON: se algum já existe, nada muda).
+        // O fonte do form (antes de mexer no JSON: se ele já existe no destino, nada muda).
         let mut sources = Vec::new();
-        for language in self.code_languages() {
-            let project = self.with_language(language);
-            let (from, to) = (codegen::entry_source(&project, &old), codegen::entry_source(&project, &moved));
-            if from != to && from.is_file() {
-                if to.exists() {
-                    return Err(format!("{} já existe", to.display()));
-                }
-                sources.push((language, from, to));
+        let (from, to) = (codegen::entry_source(self, &old), codegen::entry_source(self, &moved));
+        if from != to && from.is_file() {
+            if to.exists() {
+                return Err(format!("{} já existe", to.display()));
             }
+            sources.push((from, to));
         }
         let mut files = vec![(old.file.clone(), new_file.clone())];
         files.extend(VARIANTS.iter().map(|v| (variant_file(&old.file, v), variant_file(&new_file, v))).filter(|(from, _)| self.file(from).is_file()));
-        for (from, to) in files.iter().map(|(a, b)| (self.file(a), self.file(b))).chain(sources.iter().map(|(_, from, to)| (from.clone(), to.clone()))) {
+        for (from, to) in files.iter().map(|(a, b)| (self.file(a), self.file(b))).chain(sources.iter().cloned()) {
             if let Some(dir) = to.parent() {
                 std::fs::create_dir_all(dir).map_err(|e| format!("não consegui criar {}: {e}", dir.display()))?;
             }
             std::fs::rename(&from, &to).map_err(|e| format!("não consegui mover {} para {}: {e}", from.display(), to.display()))?;
-        }
-        // O fonte que mudou de subpasta: os caminhos relativos, o namespace ou o pacote que
-        // dependem dela (o código do usuário fica como está).
-        for (language, _, to) in &sources {
-            if let Ok(text) = std::fs::read_to_string(to) {
-                let moved = hostlang::moved_source(*language, &text, &old.file, &new_file);
-                if moved != text {
-                    std::fs::write(to, moved).map_err(|e| format!("não consegui gravar {}: {e}", to.display()))?;
-                }
-            }
         }
         self.forms[index] = moved;
         self.save()
@@ -1852,41 +1739,38 @@ pub use aylis_build::is_valid_version;
 /// O valor da chave `sdk` que usa o Aylis publicado no crates.io.
 pub const SDK_CRATES_IO: &str = "crates.io";
 
-pub fn create(location: &Path, name: &str, language: Language) -> Result<Project, Error> {
-    create_kind(location, name, language, ProjectKind::App)
+pub fn create(location: &Path, name: &str) -> Result<Project, Error> {
+    create_kind(location, name, ProjectKind::App)
 }
 
 /// O [`create`] de um tipo de projeto ([`ProjectKind`]): o console e o serviço nascem com um
 /// DataModule (`dmPrincipal`) no lugar do form; a biblioteca, com o form e as funções exportadas.
-pub fn create_kind(location: &Path, name: &str, language: Language, kind: ProjectKind) -> Result<Project, Error> {
+pub fn create_kind(location: &Path, name: &str, kind: ProjectKind) -> Result<Project, Error> {
     let dir = location.join(name);
     if dir.read_dir().is_ok_and(|mut entries| entries.next().is_some()) {
         return Err(format!("a pasta {} já existe e não está vazia", dir.display()));
     }
-    create_at_kind(&dir, name, language, kind)
+    create_at_kind(&dir, name, kind)
 }
 
 /// O [`create`] direto na pasta `dir`, que pode já existir com outras coisas (o app dentro de
 /// um repositório: `RTSPlayer/client`, ao lado do `core/`). Recusa se já há ali um projeto,
-/// forms ou a pasta do código na linguagem. Sem isso, criava-se noutra pasta e movia-se depois,
+/// forms ou a pasta do código. Sem isso, criava-se noutra pasta e movia-se depois,
 /// e o projeto movido abria em modo restrito (relatório do RTSPlayer, 10/11).
-pub fn create_at(dir: &Path, name: &str, language: Language) -> Result<Project, Error> {
-    create_at_kind(dir, name, language, ProjectKind::App)
+pub fn create_at(dir: &Path, name: &str) -> Result<Project, Error> {
+    create_at_kind(dir, name, ProjectKind::App)
 }
 
 /// O [`create_at`] de um tipo de projeto (veja [`create_kind`]).
-pub fn create_at_kind(dir: &Path, name: &str, language: Language, kind: ProjectKind) -> Result<Project, Error> {
-    if let Some(reason) = kind.refused_in(language) {
-        return Err(reason);
-    }
+pub fn create_at_kind(dir: &Path, name: &str, kind: ProjectKind) -> Result<Project, Error> {
     let valid = !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-' || c == ' ');
     if !valid || name.trim() != name {
         return Err(format!("'{name}' não serve como nome de projeto (use letras, números, espaço, - e _)"));
     }
     let has_project = dir.read_dir().is_ok_and(|entries| entries.flatten().any(|e| e.path().extension().is_some_and(|x| x == EXTENSION)));
     let has_forms = dir.join("forms").read_dir().is_ok_and(|mut entries| entries.next().is_some());
-    if has_project || has_forms || dir.join(language.folder()).exists() {
-        return Err(format!("{} já tem um projeto do Aylis (o .aylisproj, forms/ ou {}/)", dir.display(), language.folder()));
+    if has_project || has_forms || dir.join(CODE_FOLDER).exists() {
+        return Err(format!("{} já tem um projeto do Aylis (o .aylisproj, forms/ ou {CODE_FOLDER}/)", dir.display()));
     }
     for sub in ["forms", "assets/images", "assets/audio", "assets/video", "assets/fonts", "themes", "locales"] {
         std::fs::create_dir_all(dir.join(sub)).map_err(|e| format!("não consegui criar {}: {e}", dir.join(sub).display()))?;
@@ -1894,7 +1778,6 @@ pub fn create_at_kind(dir: &Path, name: &str, language: Language, kind: ProjectK
     let mut project = Project {
         format: FORMAT_VERSION,
         name: name.to_string(),
-        language,
         kind,
         service: ServiceSettings::default(),
         main_form: if kind.has_forms() { "frmPrincipal".into() } else { "dmPrincipal".into() },
@@ -2042,8 +1925,7 @@ pub fn apply_template(project: &mut Project, template: &str) -> Result<(), Error
 }
 
 /// Põe no projeto recém-criado o conteúdo de um exemplo do Aylis (`examples/<folder>`): os
-/// forms, os assets, os temas, as traduções, o tema e, em Rust, os handlers dos forms; nas
-/// outras linguagens a geração cria os handlers vazios. Para os testes e para quem quer
+/// forms, os assets, os temas, as traduções, o tema e os handlers dos forms. Para os testes e para quem quer
 /// partir de um exemplo.
 pub fn apply_example(project: &mut Project, folder: &str) -> Result<(), Error> {
     let source = Path::new(&codegen::aylis_root()).join("examples").join(folder);
@@ -2068,14 +1950,12 @@ pub fn apply_example(project: &mut Project, folder: &str) -> Result<(), Error> {
     project.main_form = model.main_form.clone();
     project.forms = model.forms.clone();
     project.theme = model.theme.clone();
-    if project.language == Language::Rust {
-        let (from, to) = (model.code_dir_of(Language::Rust).join("src/forms"), project.code_dir_of(Language::Rust).join("src/forms"));
-        for form in &model.forms {
-            let stem = Path::new(&form.file).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-            let file = from.join(format!("{stem}.rs"));
-            if file.is_file() {
-                std::fs::copy(&file, to.join(format!("{stem}.rs"))).map_err(|e| format!("{}: {e}", file.display()))?;
-            }
+    let (from, to) = (model.code_dir().join("src/forms"), project.code_dir().join("src/forms"));
+    for form in &model.forms {
+        let stem = Path::new(&form.file).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        let file = from.join(format!("{stem}.rs"));
+        if file.is_file() {
+            std::fs::copy(&file, to.join(format!("{stem}.rs"))).map_err(|e| format!("{}: {e}", file.display()))?;
         }
     }
     project.save()?;
@@ -2448,7 +2328,7 @@ impl ProjectForms {
                     _ => String::new(),
                 };
                 // Tipo B: a classe do crate, registrada pelo `register` dele (o código gerado do
-                // projeto Rust chama). Sem ela (o app de outra linguagem), o frame fica vazio.
+                // projeto Rust chama). Sem ela, o frame fica vazio.
                 if manifest.is_code() {
                     if ui.registry().get(&manifest.component).is_none() {
                         aylis_core::stderr_line!("aylis: pacote {package}: a classe {} não está registrada (o pacote de código vale no app em Rust)", manifest.component);

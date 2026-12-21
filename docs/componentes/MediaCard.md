@@ -30,5 +30,5 @@ Com foco, Enter abre (`on_click`), Espaço seleciona (`on_select`) e F2 renomeia
 
 ### A miniatura
 
-Pelo protocolo: `set_image_bytes(dados)` (PNG ou JPEG em base64), `set_image_file(caminho)` e
+Pelo nome (o `invoke` dos roteiros e do MCP): `set_image_bytes(dados)` (PNG ou JPEG em base64), `set_image_file(caminho)` e
 `clear_image`.

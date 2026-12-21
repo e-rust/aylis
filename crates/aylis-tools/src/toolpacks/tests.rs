@@ -35,6 +35,7 @@ fn zip_bytes(entries: &[(&str, &[u8])]) -> Vec<u8> {
 
 /// Um zip com um atalho (`link` → `target`), como o do NDK do Android: a entrada é do tipo
 /// `S_IFLNK` e o conteúdo dela é o alvo.
+#[cfg(unix)]
 fn zip_with_symlink(entries: &[(&str, &[u8])], link: (&str, &str)) -> Vec<u8> {
     let mut buf = std::io::Cursor::new(Vec::new());
     let mut zip = zip::ZipWriter::new(&mut buf);
@@ -143,7 +144,7 @@ fn the_embedded_manifest_is_valid_and_complete() {
             }
         }
     }
-    for wanted in ["rust", "rust-android", "rust-wasm", "jdk", "android-sdk", "android-ndk", "cargo-ndk", "wasm-bindgen", "python", "node", "dotnet", "go", "nsis", "codelldb", "netcoredbg", "js-debug", "clangd", "bundletool", "jdtls"] {
+    for wanted in ["rust", "rust-android", "rust-wasm", "jdk", "android-sdk", "android-ndk", "cargo-ndk", "wasm-bindgen", "dotnet", "nsis", "wix", "codelldb", "bundletool"] {
         let p = m.package_for(wanted, "windows-x86_64").unwrap_or_else(|| panic!("{wanted}"));
         assert!(p.available(), "{wanted} no Windows");
     }
@@ -224,7 +225,7 @@ fn a_symlink_inside_the_zip_stays_a_symlink() {
 
 #[test]
 fn names_and_paths_with_folders_are_refused() {
-    assert!(plain_name("clangd-windows-23.1.0.zip") && plain_name("OpenJDK17U-jdk_x64_windows_hotspot_17.0.21_9.zip"));
+    assert!(plain_name("codelldb-win32-x64.vsix") && plain_name("OpenJDK17U-jdk_x64_windows_hotspot_17.0.21_9.zip"));
     for bad in ["../x.zip", "a/b.zip", r"a\b.zip", ".hidden", ""] {
         assert!(!plain_name(bad), "{bad}");
     }
@@ -269,10 +270,10 @@ fn strip_and_prefix_choose_what_is_extracted() {
     extract(&dir.join("a.zip"), &dir.join("s"), 1, None, &Control::default()).unwrap();
     assert!(dir.join("s/bin/java.exe").is_file() && dir.join("s/release").is_file());
     assert!(!dir.join("s/leia.txt").exists(), "a entrada do nível de cima fica de fora");
-    std::fs::write(dir.join("p.nupkg"), zip_bytes(&[("tools/python.exe", b"p"), ("tools/Lib/os.py", b"o"), ("python.nuspec", b"n")])).unwrap();
+    std::fs::write(dir.join("p.nupkg"), zip_bytes(&[("tools/wix.exe", b"p"), ("tools/Lib/a.dll", b"o"), ("wix.nuspec", b"n")])).unwrap();
     extract(&dir.join("p.nupkg"), &dir.join("p"), 0, Some("tools"), &Control::default()).unwrap();
-    assert!(dir.join("p/python.exe").is_file() && dir.join("p/Lib/os.py").is_file());
-    assert!(!dir.join("p/python.nuspec").exists());
+    assert!(dir.join("p/wix.exe").is_file() && dir.join("p/Lib/a.dll").is_file());
+    assert!(!dir.join("p/wix.nuspec").exists());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -686,14 +687,14 @@ fn a_drive_folder_link_becomes_the_mirror_index() {
     let page = format!(
         "<html><body>{}{}<a href=\"https://drive.google.com/drive/folders/sub\"><div class=\"flip-entry-title\">sub</div></a>{}</body></html>",
         entry("1RQQd9DYrBXWglRlMmq89wqq9_dFx9G3R", "android-ndk-r27c-windows.zip"),
-        entry("1uqXVOb6tpJdiwiRiYLKifCzbe9BbTxxL", "node-v26.13.1-win-x64.zip"),
+        entry("1uqXVOb6tpJdiwiRiYLKifCzbe9BbTxxL", "codelldb-win32-x64.vsix"),
         entry("1abc-_", "a &amp; b.zip"),
     );
     let index = drive_folder_index(&page);
     let files = index["files"].as_object().unwrap();
     assert_eq!(files.len(), 3, "{index}");
     assert_eq!(files["android-ndk-r27c-windows.zip"]["drive"], "1RQQd9DYrBXWglRlMmq89wqq9_dFx9G3R");
-    assert_eq!(files["node-v26.13.1-win-x64.zip"]["drive"], "1uqXVOb6tpJdiwiRiYLKifCzbe9BbTxxL");
+    assert_eq!(files["codelldb-win32-x64.vsix"]["drive"], "1uqXVOb6tpJdiwiRiYLKifCzbe9BbTxxL");
     assert_eq!(files["a & b.zip"]["drive"], "1abc-_");
 }
 
@@ -739,7 +740,7 @@ fn the_official_url_is_the_last_source_and_the_error_says_how_to_do_it_by_hand()
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// O que o Aylis monta (sem `url`: o Skia de 32 bits, o Free Pascal) vem do espelho do Aylis,
+/// O que o Aylis monta (sem `url`: o Skia de 32 bits) vem do espelho do Aylis,
 /// junto da origem oficial; o que tem fabricante nunca pergunta a ele (pedido do autor em 20/11).
 #[test]
 fn what_aylis_builds_comes_from_the_aylis_mirror() {

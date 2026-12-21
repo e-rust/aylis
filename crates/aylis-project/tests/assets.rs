@@ -34,7 +34,7 @@ fn a_catalog_font_goes_to_the_project_with_its_license_and_becomes_the_project_f
         return;
     }
     let base = temp("fonts");
-    let mut project = create(&base, "Loja", Language::Rust).unwrap();
+    let mut project = create(&base, "Loja").unwrap();
     let catalog = assets::font_catalog();
     assert!(catalog.len() >= 20, "{}", catalog.len());
     let inter = catalog.iter().find(|e| e.folder == "inter").expect("Inter no catálogo");
@@ -70,7 +70,7 @@ fn the_app_gets_only_the_icons_it_cites() {
         return;
     }
     let base = temp("icons");
-    let project = create(&base, "Loja", Language::Rust).unwrap();
+    let project = create(&base, "Loja").unwrap();
     let code = project.code_dir().join("src/forms/principal.rs");
     let mut text = std::fs::read_to_string(&code).unwrap();
     text.push_str("\n// ícones: \"material:home\", \"fluent:person-fill\", nada:x, xmaterial:settings\n");
@@ -113,7 +113,7 @@ fn generating_keeps_the_icons_of_the_code_and_of_the_project_list() {
         return;
     }
     let base = temp("icons_code");
-    let mut project = create(&base, "Player", Language::Rust).unwrap();
+    let mut project = create(&base, "Player").unwrap();
     let form = project.dir().join("forms/principal.json");
     let text = std::fs::read_to_string(&form).unwrap();
     let text = text.replacen("\"children\": [", "\"children\": [{ \"class\": \"Button\", \"name\": \"btnPlay\", \"icon\": \"fluent:play-fill\" },", 1);
@@ -135,7 +135,7 @@ fn generating_keeps_the_icons_of_the_code_and_of_the_project_list() {
 #[test]
 fn an_imported_svg_joins_the_app_pack_on_the_24_grid() {
     let base = temp("svg");
-    let project = create(&base, "Loja", Language::Rust).unwrap();
+    let project = create(&base, "Loja").unwrap();
     let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><path d="M0 0H48V48Z"/><path fill="red" d="M24 12h12v12h-12z"/></svg>"#;
     assert_eq!(assets::import_svg(&project, "Minha Logo", svg).unwrap(), "app:minha-logo");
     let text = std::fs::read_to_string(project.dir().join("assets/icons/app.txt")).unwrap();
@@ -185,7 +185,7 @@ fn a_new_project_comes_with_an_embedded_font() {
     }
     // A fonte do sistema muda de plataforma para plataforma (e com ela as medidas): o projeto
     // novo já nasce com uma embutida.
-    let project = create(&temp("default-font"), "Loja", Language::Rust).unwrap();
+    let project = create(&temp("default-font"), "Loja").unwrap();
     assert_eq!(project.font, aylis_project::DEFAULT_FONT);
     assert_eq!(assets::project_fonts(&project), ["inter"]);
     assert!(project.dir().join("assets/fonts/inter/OFL.txt").is_file());
@@ -196,7 +196,7 @@ fn a_system_font_in_the_project_or_in_a_component_is_warned() {
     if !has_resources() {
         return;
     }
-    let mut project = create(&temp("font-check"), "Loja", Language::Rust).unwrap();
+    let mut project = create(&temp("font-check"), "Loja").unwrap();
     // O projeto novo, com a fonte embutida: nada a avisar.
     assert_eq!(aylis_project::check::fonts(&project), []);
     // Um componente com a fonte do sistema.

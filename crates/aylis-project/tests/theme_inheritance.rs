@@ -19,7 +19,7 @@ fn temp(name: &str) -> PathBuf {
 /// marca), usando o `app.json`.
 fn project(name: &str) -> (PathBuf, Project) {
     let base = temp(name);
-    let mut project = create(&base, "Temas", Language::Rust).unwrap();
+    let mut project = create(&base, "Temas").unwrap();
     std::fs::create_dir_all(project.file("themes")).unwrap();
     brand(&project, "#FF0000");
     std::fs::write(project.file("themes/app.json"), r##"{ "name": "App", "base": "marca", "colors": { "accent": "#00FF00" } }"##).unwrap();

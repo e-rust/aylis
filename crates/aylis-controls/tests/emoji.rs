@@ -146,3 +146,23 @@ fn a_single_capture_paints_the_whole_grid() {
     assert!(capture > live * 2, "a captura desenhou {capture} textos, a janela {live}");
     assert!(more, "na janela, o resto pede mais quadros");
 }
+
+/// Pedido de um app: os emojis do `hidden_emojis` somem da grade, da busca e dos recentes (o
+/// chat de empresa que não oferece os ofensivos), e o seletor de variação não conta.
+#[test]
+fn hidden_emojis_leave_the_grid_the_search_and_the_recent() {
+    let mut ui = Ui::new();
+    let form = ui.add_root(Form::new("e", 400.0, 400.0));
+    let picker = ui.add(EmojiPicker::default(), form);
+    let has = |ui: &Ui, e: &str| ui.get::<EmojiPicker>(picker).unwrap().sections().iter().any(|(_, items)| items.contains(&e));
+    ui.set_prop(picker, "recent", "🖕 🍕").unwrap();
+    assert!(has(&ui, "🖕"));
+    ui.set_prop(picker, "hidden_emojis", "🖕 ❤").unwrap();
+    assert!(!has(&ui, "🖕"), "nem na grade nem nos recentes");
+    assert!(!has(&ui, "❤️"), "o ❤ sem o U+FE0F esconde o ❤️");
+    let recent = &ui.get::<EmojiPicker>(picker).unwrap().sections()[0].1;
+    assert_eq!(recent, &vec!["🍕"], "o recente escondido não deixa célula vazia");
+    ui.set_prop(picker, "filter", "dedo").unwrap();
+    let found = &ui.get::<EmojiPicker>(picker).unwrap().sections()[0].1;
+    assert!(!found.is_empty() && !found.contains(&"🖕"), "a busca: {found:?}");
+}

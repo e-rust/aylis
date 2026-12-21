@@ -3,7 +3,6 @@
 
 /// Os pedidos das rotas do dmStatus.
 pub mod status {
-    use aylis::api::{ApiError, ApiRequest};
 
     /// O pedido de `GET /status`.
     #[derive(Clone, Debug)]
@@ -11,7 +10,7 @@ pub mod status {
     }
 
     impl ConsultarRequest {
-        pub fn from_request(request: &ApiRequest) -> Result<Self, ApiError> {
+        pub fn from_request(request: &aylis::api::ApiRequest) -> Result<Self, aylis::api::ApiError> {
             let _ = request;
             Ok(Self {
             })
@@ -21,7 +20,6 @@ pub mod status {
 
 /// Os pedidos das rotas do dmConta.
 pub mod conta {
-    use aylis::api::{ApiError, ApiRequest};
 
     /// O pedido de `POST /conta/entrar`.
     #[derive(Clone, Debug)]
@@ -31,7 +29,7 @@ pub mod conta {
     }
 
     impl EntrarRequest {
-        pub fn from_request(request: &ApiRequest) -> Result<Self, ApiError> {
+        pub fn from_request(request: &aylis::api::ApiRequest) -> Result<Self, aylis::api::ApiError> {
             Ok(Self {
                 user: request.required("user")?,
                 password: request.required("password")?,
@@ -45,7 +43,7 @@ pub mod conta {
     }
 
     impl ConsultarRequest {
-        pub fn from_request(request: &ApiRequest) -> Result<Self, ApiError> {
+        pub fn from_request(request: &aylis::api::ApiRequest) -> Result<Self, aylis::api::ApiError> {
             let _ = request;
             Ok(Self {
             })
@@ -62,7 +60,7 @@ pub mod conta {
     }
 
     impl TrocarSenhaRequest {
-        pub fn from_request(request: &ApiRequest) -> Result<Self, ApiError> {
+        pub fn from_request(request: &aylis::api::ApiRequest) -> Result<Self, aylis::api::ApiError> {
             Ok(Self {
                 current: request.required("current")?,
                 password: request.required("password")?,
@@ -73,7 +71,6 @@ pub mod conta {
 
 /// Os pedidos das rotas do dmUsuarios.
 pub mod usuarios {
-    use aylis::api::{ApiError, ApiRequest};
 
     /// O pedido de `GET /usuarios`.
     #[derive(Clone, Debug)]
@@ -81,7 +78,7 @@ pub mod usuarios {
     }
 
     impl ListarRequest {
-        pub fn from_request(request: &ApiRequest) -> Result<Self, ApiError> {
+        pub fn from_request(request: &aylis::api::ApiRequest) -> Result<Self, aylis::api::ApiError> {
             let _ = request;
             Ok(Self {
             })
@@ -98,7 +95,7 @@ pub mod usuarios {
     }
 
     impl CriarRequest {
-        pub fn from_request(request: &ApiRequest) -> Result<Self, ApiError> {
+        pub fn from_request(request: &aylis::api::ApiRequest) -> Result<Self, aylis::api::ApiError> {
             Ok(Self {
                 user: request.required("user")?,
                 password: request.required("password")?,
@@ -110,7 +107,6 @@ pub mod usuarios {
 
 /// Os pedidos das rotas do dmAnexos.
 pub mod anexos {
-    use aylis::api::{ApiError, ApiRequest};
 
     /// O pedido de `POST /anexos`.
     #[derive(Clone, Debug)]
@@ -120,7 +116,7 @@ pub mod anexos {
     }
 
     impl EnviarRequest {
-        pub fn from_request(request: &ApiRequest) -> Result<Self, ApiError> {
+        pub fn from_request(request: &aylis::api::ApiRequest) -> Result<Self, aylis::api::ApiError> {
             Ok(Self {
                 name: request.required("name")?,
             })
@@ -138,7 +134,7 @@ pub mod anexos {
     }
 
     impl ListarRequest {
-        pub fn from_request(request: &ApiRequest) -> Result<Self, ApiError> {
+        pub fn from_request(request: &aylis::api::ApiRequest) -> Result<Self, aylis::api::ApiError> {
             Ok(Self {
                 search: request.optional("search")?,
                 before: request.optional("before")?,
@@ -155,7 +151,7 @@ pub mod anexos {
     }
 
     impl ConsultarRequest {
-        pub fn from_request(request: &ApiRequest) -> Result<Self, ApiError> {
+        pub fn from_request(request: &aylis::api::ApiRequest) -> Result<Self, aylis::api::ApiError> {
             Ok(Self {
                 id: request.required("id")?,
             })
@@ -170,7 +166,7 @@ pub mod anexos {
     }
 
     impl BaixarRequest {
-        pub fn from_request(request: &ApiRequest) -> Result<Self, ApiError> {
+        pub fn from_request(request: &aylis::api::ApiRequest) -> Result<Self, aylis::api::ApiError> {
             Ok(Self {
                 id: request.required("id")?,
             })
@@ -185,7 +181,7 @@ pub mod anexos {
     }
 
     impl ExcluirRequest {
-        pub fn from_request(request: &ApiRequest) -> Result<Self, ApiError> {
+        pub fn from_request(request: &aylis::api::ApiRequest) -> Result<Self, aylis::api::ApiError> {
             Ok(Self {
                 id: request.required("id")?,
             })
@@ -198,7 +194,7 @@ pub mod anexos {
     }
 
     impl AcompanharRequest {
-        pub fn from_request(request: &ApiRequest) -> Result<Self, ApiError> {
+        pub fn from_request(request: &aylis::api::ApiRequest) -> Result<Self, aylis::api::ApiError> {
             let _ = request;
             Ok(Self {
             })
@@ -213,7 +209,7 @@ pub mod anexos {
     }
 
     impl ConversarRequest {
-        pub fn from_request(request: &ApiRequest) -> Result<Self, ApiError> {
+        pub fn from_request(request: &aylis::api::ApiRequest) -> Result<Self, aylis::api::ApiError> {
             Ok(Self {
                 id: request.required("id")?,
             })

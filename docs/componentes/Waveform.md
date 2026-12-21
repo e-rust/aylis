@@ -1,7 +1,7 @@
 ### Os picos
 
-`peaks` é a lista dos picos (0 a 1, separados por `;`), que vem do JSON, do protocolo ou do
-código (`set_peaks`, `set_samples` no Rust). Sem picos, o designer mostra uma onda de exemplo e
+`peaks` é a lista dos picos (0 a 1, separados por `;`), que vem do JSON ou do
+código (`set_peaks`, `set_samples`). Sem picos, o designer mostra uma onda de exemplo e
 o app em execução não desenha nada.
 
 ### Arrastar e teclado

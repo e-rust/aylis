@@ -56,6 +56,19 @@ pub fn document(server: &ServerInfo, modules: &[Module], providers: &[Provider],
     if protected && !schemes.is_empty() {
         out["components"]["securitySchemes"] = schemes.into();
     }
+    // Os erros no formato do app (`on_error_response`): o schema dele, como `application/json`.
+    if let Ok(custom @ Value::Object(_)) = serde_json::from_str::<Value>(server.error_schema.trim()) {
+        out["components"]["schemas"]["Problem"] = custom;
+        if let Some(paths) = out["paths"].as_object_mut() {
+            for reply in paths.values_mut().filter_map(Value::as_object_mut).flat_map(|ops| ops.values_mut()).filter_map(|op| op["responses"].as_object_mut()).flat_map(|r| r.values_mut()) {
+                if let Some(content) = reply["content"].as_object_mut()
+                    && let Some(schema) = content.remove("application/problem+json")
+                {
+                    content.insert("application/json".into(), schema);
+                }
+            }
+        }
+    }
     out
 }
 
@@ -106,7 +119,12 @@ fn operation(m: &Module, r: &Route, params: &[Param]) -> Value {
         .iter()
         .filter(|p| p.place != ParamPlace::Body)
         .map(|p| {
-            let mut v = json!({ "name": p.name, "in": p.place.name(), "required": p.required, "schema": schema(p) });
+            // O `form` vai como query (o OpenAPI não tem "corpo ou query"); a descrição diz.
+            let place = if p.place == ParamPlace::Form { "query" } else { p.place.name() };
+            let mut v = json!({ "name": p.name, "in": place, "required": p.required, "schema": schema(p) });
+            if p.place == ParamPlace::Form {
+                v["x-aylis-place"] = "form".into();
+            }
             if !p.description.is_empty() {
                 v["description"] = p.description.clone().into();
             }

@@ -3,19 +3,19 @@
 //! (o AppUserModelID, os protocolos, as chaves apagadas e as pastas de dados em lista).
 
 use aylis_core::Ui;
-use aylis_project::{Language, Project, create, install, uninstall_registry_key, valid_app_user_model_id};
+use aylis_project::{Project, create, install, uninstall_registry_key, valid_app_user_model_id};
 
 fn new_project(tag: &str) -> Project {
     let base = std::env::temp_dir().join(format!("aylis_publish_options_{tag}_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).unwrap();
-    create(&base, "Loja Nova", Language::Rust).unwrap()
+    create(&base, "Loja Nova").unwrap()
 }
 
 #[test]
 fn the_published_version_comes_from_the_cargo_manifest() {
     let mut project = new_project("cargo");
-    let rust = project.code_dir_of(Language::Rust);
+    let rust = project.code_dir();
     std::fs::create_dir_all(rust.join("src")).unwrap();
     std::fs::write(rust.join("src").join("main.rs"), "fn main() {}\n").unwrap();
     std::fs::write(rust.join("Cargo.toml"), "[package]\nname = \"loja\"\nversion = \"3.4.5-beta.1\"\nedition = \"2021\"\n\n[workspace]\n").unwrap();

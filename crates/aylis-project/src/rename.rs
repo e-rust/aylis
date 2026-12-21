@@ -4,12 +4,11 @@
 //! celular (o padrão sai do nome): o app se instalava como outro, sem os dados do antigo.
 //!
 //! A pasta do projeto fica como está (o git, o OneDrive e os caminhos guardados apontam para
-//! ela). As outras linguagens usam nomes fixos (`app`, `App`), e só os comentários do código
-//! gerado citam o nome.
+//! ela).
 
 use std::path::{Path, PathBuf};
 
-use crate::{Error, Language, Project, codegen};
+use crate::{Error, Project, codegen};
 
 /// O que o [`rename`] faz além de trocar o nome.
 #[derive(Clone, Copy, Debug, Default)]
@@ -76,7 +75,7 @@ pub fn rename(path: &Path, new_name: &str, options: RenameOptions) -> Result<Ren
     }
 
     // O Rust: o pacote, a biblioteca e o executável que saíram do nome antigo.
-    let crate_dir = project.code_dir_of(Language::Rust);
+    let crate_dir = project.code_dir();
     let cargo = crate_dir.join("Cargo.toml");
     let mut writes: Vec<(PathBuf, String)> = Vec::new();
     if let Ok(text) = std::fs::read_to_string(&cargo) {

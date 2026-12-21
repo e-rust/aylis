@@ -4,7 +4,7 @@
 //! próximo do usuário entre ele e os `locales/` ([`app_language`]); o arquivo do idioma, se
 //! existir, traduz os textos dos forms ao carregar e os `ui.tr("...")` do código.
 //! [`update_locale`] junta no arquivo os textos novos (dos forms e de `tr("...")` e
-//! `tr_plural(...)` no código das 8 linguagens) sem perder as traduções feitas.
+//! `tr_plural(...)` no código) sem perder as traduções feitas.
 //!
 //! Uma tradução pode ser só o texto ou um objeto ([`LocaleEntry`]): as formas de plural
 //! (`one`, `few`, `other`... do idioma), uma nota para quem traduz e a marca de revisão (o
@@ -210,9 +210,8 @@ pub fn texts_and_plurals(project: &Project) -> Result<(BTreeSet<String>, BTreeSe
         let doc: Value = serde_json::from_str(json.trim_start_matches('\u{feff}')).map_err(|e| format!("{}: {e}", form.file))?;
         collect(&doc["root"], &mut out);
     }
-    // Os textos do código de todas as linguagens do projeto (e da raiz, no layout antigo).
-    let mut code_dirs: Vec<std::path::PathBuf> = project.code_languages().into_iter().map(|l| project.code_dir_of(l).join("src")).collect();
-    code_dirs.push(project.dir().join("src"));
+    // Os textos do código (e da raiz, no layout antigo).
+    let code_dirs = [project.code_dir().join("src"), project.dir().join("src")];
     for file in code_dirs.iter().flat_map(|d| source_files(d)) {
         if let Ok(code) = std::fs::read_to_string(&file) {
             code_strings(&code, &mut out);
@@ -271,8 +270,8 @@ fn source_files(dir: &std::path::Path) -> Vec<PathBuf> {
     out
 }
 
-/// As extensões do código das 8 linguagens (onde se procuram os `tr`).
-const CODE_EXTENSIONS: [&str; 12] = ["rs", "py", "ts", "cs", "java", "go", "cpp", "cc", "h", "hpp", "pas", "pp"];
+/// A extensão do código (onde se procuram os `tr`).
+const CODE_EXTENSIONS: [&str; 1] = ["rs"];
 
 /// Um texto entre aspas no começo de `text` (depois de espaços): o texto e o que vem depois.
 fn string_literal(text: &str) -> Option<(String, &str)> {
@@ -299,8 +298,8 @@ fn string_literal(text: &str) -> Option<(String, &str)> {
     None
 }
 
-/// Onde começa cada chamada `name(` em `code` (sem olhar maiúsculas: `tr(` e o `Tr(` do C#, do
-/// Go e do Pascal), sozinha ou depois de `.`: `str(` e `attr(` não contam. Devolve o que vem
+/// Onde começa cada chamada `name(` em `code` (sem olhar maiúsculas), sozinha ou
+/// depois de `.`: `str(` e `attr(` não contam. Devolve o que vem
 /// depois do parêntese.
 fn calls<'a>(code: &'a str, name: &str) -> Vec<&'a str> {
     let lower = code.to_ascii_lowercase();
@@ -320,7 +319,7 @@ fn calls<'a>(code: &'a str, name: &str) -> Vec<&'a str> {
 }
 
 /// `tr("texto")` no código (Rust: `ui.tr("...")`, `aylis::tr("...")` e `aylis::tr_with("{0}...",
-/// ...)`; Python: `aylis.tr("...")`; C#, Go e Pascal: `Tr("...")`).
+/// ...)`).
 fn code_strings(code: &str, out: &mut BTreeSet<String>) {
     // O `tr_with` tem o mesmo texto que o `tr` (os valores vêm depois).
     for name in ["tr", "tr_with", "trwith"] {
@@ -332,8 +331,7 @@ fn code_strings(code: &str, out: &mut BTreeSet<String>) {
     }
 }
 
-/// `tr_plural(n, "{0} arquivo", "{0} arquivos")` no código (`trPlural`, `TrPlural`... nas outras
-/// linguagens): a chave é a segunda forma (a do plural).
+/// `tr_plural(n, "{0} arquivo", "{0} arquivos")` no código : a chave é a segunda forma (a do plural).
 fn plural_strings(code: &str, out: &mut BTreeSet<String>) {
     for name in ["tr_plural", "tr_plural_with", "trplural", "trpluralwith"] {
         for rest in calls(code, name) {

@@ -91,7 +91,7 @@ pub fn set_handler_stats(ui: &mut Ui, state: &Shared, stats: &BTreeMap<String, H
     // Um arquivo lido por form (`handler_lines`), só dos forms que aparecem.
     for (form, list) in by_form {
         let handlers: Vec<String> = list.iter().map(|(h, _)| h.to_string()).collect();
-        let Some((file, lines)) = aylis_project::sync::handler_lines(&project, project.language, form, &handlers) else { continue };
+        let Some((file, lines)) = aylis_project::sync::handler_lines(&project, form, &handlers) else { continue };
         let file = crate::debugger::norm(&file);
         for ((_, stat), line) in list.iter().zip(lines) {
             if let Some(line) = line {

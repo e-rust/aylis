@@ -164,6 +164,10 @@ pub struct EmojiPicker {
     pub max_recent: i64,
     /// As seções que não aparecem: somem da grade, da barra e da busca.
     pub hidden_groups: EmojiGroups,
+    /// Os emojis que não aparecem, separados por espaço (como o `recent`): somem da grade, da
+    /// busca e dos recentes, sem deixar a célula vazia. O seletor de variação (U+FE0F) não
+    /// conta: `☺` e `☺️` são o mesmo.
+    pub hidden_emojis: String,
     /// Quantos resultados a busca mostra (0: todos).
     pub max_results: i64,
     /// Esconde o emoji que a fonte do sistema não desenha (o quadradinho, ou a sequência com
@@ -207,6 +211,7 @@ impl Default for EmojiPicker {
             recent: String::new(),
             max_recent: 24,
             hidden_groups: EmojiGroups::NONE,
+            hidden_emojis: String::new(),
             max_results: EMOJI_MAX_RESULTS,
             hide_unsupported: true,
             group_icons: String::new(),
@@ -241,7 +246,11 @@ impl EmojiPicker {
         let list = emoji_list();
         let supported = self.supported.borrow();
         let mask = supported.as_ref().filter(|_| self.hide_unsupported).map(|(_, m)| m.as_slice());
-        let shown = |i: usize, e: &EmojiInfo| !self.hidden_groups.has_section(e.group + 1) && mask.is_none_or(|m| m.get(i).copied().unwrap_or(true));
+        let plain = |s: &str| s.replace('\u{FE0F}', "");
+        let hidden: std::collections::HashSet<String> = self.hidden_emojis.split_whitespace().map(plain).collect();
+        let shown = |i: usize, e: &EmojiInfo| {
+            !self.hidden_groups.has_section(e.group + 1) && mask.is_none_or(|m| m.get(i).copied().unwrap_or(true)) && (hidden.is_empty() || !(if e.emoji.contains('\u{FE0F}') { hidden.contains(&plain(e.emoji)) } else { hidden.contains(e.emoji) }))
+        };
         let query = crate::fold(self.filter.trim());
         if !query.is_empty() {
             let terms: Vec<&str> = words_of(&query).collect();
@@ -392,6 +401,7 @@ impl Component for EmojiPicker {
         recent: String => "Data",
         max_recent: i64 [min(0.0), max(1000.0)] => "Behavior",
         hidden_groups: EmojiGroups => "Behavior",
+        hidden_emojis: String => "Behavior",
         max_results: i64 [min(0.0), max(10000.0)] => "Behavior",
         hide_unsupported: bool => "Behavior",
         group_icons: String as List => "Appearance",

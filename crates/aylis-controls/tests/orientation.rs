@@ -51,8 +51,8 @@ fn changing_while_running_changes_the_request() {
     ui.set_prop(main, "orientation", "landscape").unwrap();
     assert_eq!(ui.requested_orientation(), ScreenOrientation::Landscape, "a propriedade muda o pedido na hora");
     ui.set_prop(main, "orientation", "project").unwrap();
-    // O app todo em execução (a do projeto): o `set_orientation` do `Screen`, que vale em
-    // todas as linguagens.
+    // O app todo em execução (a do projeto): o `set_orientation` do `Screen`, pelo
+    // nome.
     let screen = ui.create("Screen", Some(main)).unwrap();
     ui.invoke(screen, "set_orientation", &[PropValue::String("sensor_portrait".into())]).unwrap();
     assert_eq!(ui.app_orientation(), ScreenOrientation::SensorPortrait);

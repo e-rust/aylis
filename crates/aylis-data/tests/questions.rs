@@ -1,5 +1,5 @@
 //! `before_post`, `before_delete` e `on_validate` como eventos-pergunta (item 3.5): o handler
-//! em Rust recusa na hora; o backend remoto (aqui, um receptor que adia) segura a gravação
+//! em Rust recusa na hora; o handler que adia (aqui, um receptor que adia) segura a gravação
 //! até a resposta.
 
 use std::cell::RefCell;

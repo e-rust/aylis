@@ -1,5 +1,5 @@
-//! Eventos que perguntam (item 3): o handler em Rust responde na hora; um handler que adia (o
-//! backend remoto) segura a ação até a resposta. E o caminho da tecla: `char_map`,
+//! Eventos que perguntam (item 3): o handler em Rust responde na hora; um handler que adia
+//! (`Ui::defer_question`, pelo `set_event_sink`) segura a ação até a resposta. E o caminho da tecla: `char_map`,
 //! `char_case`, `key_preview`, `ApplicationEvents` e a fila de teclas.
 
 use std::cell::RefCell;
@@ -12,7 +12,7 @@ fn key(c: char) -> KeyEvent {
     KeyEvent { key: Key::Char(c), modifiers: Modifiers::default(), ..Default::default() }
 }
 
-/// Um "backend" que adia toda pergunta e guarda o número dela (como o `aylis-remote`).
+/// Um destino de eventos que adia toda pergunta e guarda o número dela.
 fn deferring_sink(ui: &mut Ui) -> Rc<RefCell<Vec<(String, u64)>>> {
     let asked = Rc::new(RefCell::new(Vec::new()));
     let log = asked.clone();
@@ -48,7 +48,7 @@ fn close_query_in_rust_answers_now_and_remote_waits_for_the_answer() {
     let (mut ui, form, _) = setup();
     let asked = deferring_sink(&mut ui);
     ui.set_prop(form, "on_close_query", PropValue::Event(Some("fechar".into()))).unwrap();
-    assert!(!ui.close(form) && ui.is_open(form), "espera o backend");
+    assert!(!ui.close(form) && ui.is_open(form), "espera a resposta");
     let token = asked.borrow()[0].1;
     // O segundo X durante a espera é a saída de emergência.
     let emergency = Rc::new(RefCell::new(0));
@@ -152,49 +152,9 @@ fn application_on_exception_replaces_the_error_box() {
     assert!(got.borrow().contains(r#""message":"falhou \"x\"""#), "{}", got.borrow());
 }
 
-#[test]
-fn a_busy_backend_refuses_clicks_and_holds_keys_until_done() {
-    let (mut ui, form, edit) = setup();
-    let button = ui.add(aylis_controls::Button::new("OK"), form);
-    ui.control_mut(button).unwrap().set_rect(10.0, 100.0, 100.0, 30.0);
-    ui.layout();
-    let clicks = Rc::new(RefCell::new(0));
-    let c = clicks.clone();
-    ui.on(button, "on_click", move |_, _, _| *c.borrow_mut() += 1);
-    ui.set_focus(edit);
-    let at = PointerEvent { position: PointF::new(50.0, 110.0), ..Default::default() };
-
-    ui.backend_event_sent(7, button);
-    assert!(ui.backend_busy());
-    ui.pointer_down(form, at);
-    ui.pointer_up(form, at);
-    assert_eq!(*clicks.borrow(), 0, "o clique é recusado enquanto o backend roda");
-    ui.text_input(form, "ab");
-    assert_eq!(text(&ui, edit), "", "as teclas esperam");
-    // Passou do delay: o cursor de espera; depois de uns 3 s, o indicador.
-    ui.set_time(ui.time() + 1.5);
-    ui.tick();
-    assert_eq!(ui.cursor(form), CursorShape::Wait);
-    ui.backend_done(7);
-    assert!(!ui.backend_busy());
-    assert_eq!(text(&ui, edit), "ab", "e entram depois, em ordem");
-    assert_ne!(ui.cursor(form), CursorShape::Wait);
-    ui.pointer_down(form, at);
-    ui.pointer_up(form, at);
-    assert_eq!(*clicks.borrow(), 1);
-
-    // Uma janela aberta pelo pedido espera o usuário: a entrada volta.
-    ui.backend_event_sent(8, button);
-    ui.backend_waiting_user(true);
-    assert!(!ui.backend_busy());
-    ui.backend_waiting_user(false);
-    assert!(ui.backend_busy());
-    ui.backend_done(8);
-}
-
 /// A tecla Voltar do celular (`Ui::back_pressed`, decidido em 14/11): sem handler, o de sempre;
-/// o `on_back` que responde `handled` (ou recusa) trata a tecla e o de sempre não roda; com o
-/// backend em outra linguagem, o de sempre espera a resposta.
+/// o `on_back` que responde `handled` (ou recusa) trata a tecla e o de sempre não roda; com a
+/// resposta adiada, o de sempre espera por ela.
 #[test]
 fn the_back_key_asks_the_top_form_first() {
     let (mut ui, form, _) = setup();
@@ -218,7 +178,7 @@ fn the_back_key_asks_the_top_form_first() {
     ui.back_pressed(fallback(&ran));
     assert_eq!(*ran.borrow(), 2);
 
-    // O backend em outra linguagem: o de sempre espera a resposta.
+    // A resposta adiada: o de sempre espera por ela.
     let (mut ui2, form2, _) = setup();
     let asked = deferring_sink(&mut ui2);
     ui2.set_prop(form2, "on_back", PropValue::Event(Some("voltar".into()))).unwrap();

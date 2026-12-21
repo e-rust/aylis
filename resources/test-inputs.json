@@ -63,11 +63,6 @@
   "aylis-build/build": "pure",
   "aylis-build/icon_pack_headers": "pure",
   "aylis-build/lib": "pure",
-  "aylis-capi/capi": "pure",
-  "aylis-capi/post": {
-    "always": "janela de verdade e laço de eventos (harness = false)",
-    "exclusive": "janela de verdade"
-  },
   "aylis-controls-base/lib": "pure",
   "aylis-controls-base/popover_follow": "pure",
   "aylis-controls-base/reported_defects": "pure",
@@ -367,44 +362,6 @@
   "aylis-docview/viewer_events": [
     "crates/aylis-docview/tests/data"
   ],
-  "aylis-host/api_clients": {
-    "always": "compila e roda o cliente gerado nas linguagens contra o servidor do examples/Anexos",
-    "exclusive": "compila nas linguagens (memória)"
-  },
-  "aylis-host/api_languages": {
-    "always": "cria, compila e serve uma API em cada linguagem (ferramentas das linguagens)",
-    "exclusive": "compila nas linguagens (memória)"
-  },
-  "aylis-host/bin:aylis-host": "pure",
-  "aylis-host/bridge": {
-    "always": "bun e o cliente TypeScript (clients/typescript)",
-    "exclusive": "compila nas linguagens (memória)"
-  },
-  "aylis-host/class_features": [
-    "crates/aylis-host/Cargo.toml",
-    "crates/aylis/Cargo.toml"
-  ],
-  "aylis-host/debug_languages": "ignored",
-  "aylis-host/kind_projects": {
-    "always": "cria e roda consoles e serviços em Python, TypeScript, C#, Java, Go, C++ e Pascal (ferramentas das linguagens)",
-    "exclusive": "compila nas linguagens (memória)"
-  },
-  "aylis-host/language_projects": {
-    "always": "cria e roda projetos em TypeScript, C#, Java, Go, C++ e Pascal (ferramentas das linguagens)",
-    "exclusive": "compila nas linguagens (memória)"
-  },
-  "aylis-host/languages": {
-    "always": "compila e roda os clientes nas linguagens (node, javac, go, dotnet, g++, fpc, python...)",
-    "exclusive": "compila nas linguagens (memória)"
-  },
-  "aylis-host/python_backend": {
-    "always": "python"
-  },
-  "aylis-host/system_setup": {
-    "always": "a região do sistema e os avisos de pasta do sistema (o notify)"
-  },
-  "aylis-host/websocket": "pure",
-  "aylis-host/wss": "pure",
   "aylis-icons/lib": [
     "resources/icons",
     "crates/aylis-icons/names"
@@ -457,12 +414,7 @@
     "resources/icons",
     "resources/lottie"
   ],
-  "aylis-ide/grammars": [
-    "clients/cpp/aylis.hpp",
-    "clients/cpp/demo.cpp",
-    "clients/python/aylis_client.py",
-    "clients/typescript/aylis.ts"
-  ],
+  "aylis-ide/grammars": [],
   "aylis-ide/headless": [
     "resources/components.json",
     "resources/icons",
@@ -660,11 +612,6 @@
     "resources/lottie",
     "examples"
   ],
-  "aylis-project/desktop_shell": [
-    "resources/components.json",
-    "resources/icons",
-    "resources/lottie"
-  ],
   "aylis-project/examples_typed_access": [
     "examples"
   ],
@@ -684,11 +631,6 @@
     "resources/lottie"
   ],
   "aylis-project/method_features": [
-    "resources/components.json",
-    "resources/icons",
-    "resources/lottie"
-  ],
-  "aylis-project/multi_language": [
     "resources/components.json",
     "resources/icons",
     "resources/lottie"
@@ -721,9 +663,6 @@
     "resources/icons",
     "resources/lottie"
   ],
-  "aylis-project/sync_hand_edits": {
-    "always": "rustfmt"
-  },
   "aylis-project/system_roots": "pure",
   "aylis-project/theme_inheritance": "pure",
   "aylis-project/typed_icons": [
@@ -756,22 +695,14 @@
   "aylis-providers/update_appimage": "pure",
   "aylis-providers/websocket": "pure",
   "aylis-providers/wmi": "pure",
-  "aylis-remote/api_calls": "pure",
-  "aylis-remote/catalog": [
+  "aylis-automation/catalog": [
     "resources/components.json",
     "crates/aylis/tests/catalog_enums.rs"
   ],
-  "aylis-remote/change_events": "pure",
-  "aylis-remote/dialogs_protocol": "pure",
-  "aylis-remote/flood": "pure",
-  "aylis-remote/hidden_by_default": "pure",
-  "aylis-remote/lib": "pure",
-  "aylis-remote/mcp": "pure",
-  "aylis-remote/protocol": "pure",
-  "aylis-remote/protocol_cost": "ignored",
-  "aylis-remote/remote_profile": "pure",
-  "aylis-remote/script_profile": "pure",
-  "aylis-remote/webview_info": "pure",
+  "aylis-automation/hidden_by_default": "pure",
+  "aylis-automation/lib": "pure",
+  "aylis-automation/mcp": "pure",
+  "aylis-automation/script_profile": "pure",
   "aylis-skia/downscale": "pure",
   "aylis-skia/frame_reuse": "pure",
   "aylis-skia/images": "pure",
@@ -780,8 +711,8 @@
   "aylis-skia/text_antialias": "pure",
   "aylis-skia/text_widths": "pure",
   "aylis-tools/apps": {
-    "always": "cargo build -p aylis-host; lê examples/ e examples/scripts",
-    "exclusive": "compila nas linguagens (memória)"
+    "always": "compila os exemplos; lê examples/ e examples/scripts",
+    "exclusive": "compila os exemplos (memória)"
   },
   "aylis-tools/bin:aylis-tool": "pure",
   "aylis-tools/build_index": {
@@ -789,7 +720,7 @@
     "exclusive": "compila (memória)"
   },
   "aylis-tools/dap": {
-    "always": "rustc, CodeLLDB, python e debugpy"
+    "always": "rustc e o CodeLLDB"
   },
   "aylis-tools/environment": "pure",
   "aylis-tools/lib": {

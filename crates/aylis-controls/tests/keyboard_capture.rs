@@ -130,7 +130,7 @@ fn the_cursor_image_is_reused_and_checked() {
     assert!(ui.set_cursor_image(a, &Image::encoded(vec![0x89, b'P']), 0, 0).is_err(), "codificada");
 }
 
-/// Por nome (as outras linguagens): o `Screen.set_cursor_image` com os pixels em base64 e o
+/// Por nome (o `invoke`): o `Screen.set_cursor_image` com os pixels em base64 e o
 /// componente pelo caminho, e o `clear_cursor_image`.
 #[test]
 fn the_cursor_image_by_name() {

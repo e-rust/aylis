@@ -82,7 +82,7 @@ pub struct LineColor {
 pub const LINE_COLOR: aylis_core::RecordInfo =
     aylis_core::RecordInfo { name: "LineColor", fields: &[("line", aylis_core::PropKind::Int), ("color", aylis_core::PropKind::Color)] };
 
-/// Os métodos do `Memo` pelo nome (o `invoke`, as outras linguagens).
+/// Os métodos do `Memo` pelo nome (o `invoke`).
 pub(super) const METHODS: &[aylis_core::MethodInfo] = {
     use aylis_core::{MethodInfo, PropKind};
     &[

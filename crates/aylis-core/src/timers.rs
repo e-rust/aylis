@@ -496,8 +496,7 @@ impl Ui {
     }
 
     /// Como o [`is_idle`](Self::is_idle), sem contar `posters` [`Poster`](crate::Poster)s que se
-    /// sabe que só leem (a thread que lê um backend em outro processo: quem diz se ele ainda
-    /// trabalha é ele, pelo `ping`).
+    /// sabe que só leem.
     pub fn is_idle_besides(&self, posters: usize) -> bool {
         self.timers.is_empty()
             && self.timeouts.is_empty()

@@ -36,7 +36,7 @@ pub(crate) fn to_prop(value: &Value, kind: PropKind, theme: &Theme) -> Result<Pr
         // O registro e a lista de registros: no form, o objeto e a lista de objetos (o texto
         // com o JSON também vale: é o que vem do fio).
         // O texto do JSON é normalizado (as chaves em ordem, sem espaços): o mesmo registro vem
-        // igual de qualquer linguagem.
+        // igual de qualquer lugar (o form, o Inspetor, o MCP).
         PropKind::Record(r) | PropKind::RecordList(r) => match value {
             Value::String(s) => match serde_json::from_str::<Value>(s) {
                 Ok(parsed @ (Value::Array(_) | Value::Object(_))) => PropValue::String(canonical(&parsed, r).to_string()),

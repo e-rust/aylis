@@ -1,5 +1,5 @@
 //! `aylis-tool handler-times`: os tempos dos handlers dos exemplos (o rastro dos roteiros, com
-//! `"profile"`; veja `aylis_remote::script::play_profiled`) contra a base em
+//! `"profile"`; veja `aylis_automation::script::play_profiled`) contra a base em
 //! `medicoes/handler_times.json` (item 38, 3b). Decisão do autor de 08/11: na CI o tempo só
 //! AVISA (as máquinas da CI variam mais que a do autor); quem reprova é o limite que o próprio
 //! roteiro pede (`"max_handler_ms"`).

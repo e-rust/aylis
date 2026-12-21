@@ -167,7 +167,7 @@ pub fn files(root: &Path, include: &str, exclude: &str, forms: &[PathBuf]) -> Ve
                 }
                 continue;
             }
-            // O `code-sync.json` é da própria IDE (o que falta portar entre as linguagens): um nome
+            // O `code-sync.json` é da própria IDE (os handlers ligados nos forms): um nome
             // de componente nele não é um uso (aparecia na pesquisa depois de um renomear).
             if forms.contains(&path) || name == aylis_project::sync::FILE || e.metadata().is_ok_and(|m| m.len() > MAX_FILE) {
                 continue;

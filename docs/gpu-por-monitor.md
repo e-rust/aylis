@@ -88,10 +88,10 @@ na placa nova ele abre outro motor e sobe os modelos de novo, sozinho.
 - Quando troca: a janela pede um quadro novo, o relatório de uso (`set_platform_info("gpu")`)
   é atualizado e o form recebe o evento.
 
-### O que o programador usa (em todas as linguagens)
+### O que o programador usa
 
-Tudo é classe + propriedade + valor, então vale no JSON, no protocolo, na API C e nos 7
-clientes:
+Tudo é classe + propriedade + valor, então vale no JSON, no código, nos roteiros de teste e no
+MCP:
 
 | Nome | Tipo | O que é |
 |---|---|---|

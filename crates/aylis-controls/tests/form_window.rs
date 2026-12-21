@@ -157,7 +157,7 @@ fn bring_to_front_is_a_window_command_and_keeps_the_token_once() {
     assert_eq!(ui.take_activation_token(), None, "o compositor só aceita cada token uma vez");
     ui.set_activation_token("");
     assert_eq!(ui.take_activation_token(), None);
-    // Os eventos existem no form, para o JSON e as outras linguagens.
+    // Os eventos existem no form, para o JSON e o designer.
     let props = ui.component(form).unwrap().props();
     for event in ["on_scale_change", "on_monitor_change", "on_resize_end"] {
         assert!(props.iter().any(|p| p.name == event && p.kind == PropKind::Event), "{event}");

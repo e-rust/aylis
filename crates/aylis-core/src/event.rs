@@ -60,7 +60,7 @@ pub struct PointerEvent {
 }
 
 /// O ponteiro do clique que está sendo entregue ([`Ui::click_pointer`](crate::Ui::click_pointer)):
-/// o `on_click` não muda de argumento (os handlers das outras linguagens dependem dele), e
+/// o `on_click` não muda de argumento (os handlers já escritos dependem dele), e
 /// quem quer saber onde, com que botão e com que teclas foi o clique pergunta ao `Ui`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ClickPointer {
@@ -89,8 +89,6 @@ pub struct ClickPointer {
 ///   contar dentes, `delta.y / ui.scroll_options().wheel_step`;
 /// - com `lines: false` (o touchpad, a roda sem dentes), os pixels do gesto em unidades
 ///   lógicas, direto, sem o passo.
-///
-/// O handler tipado de outra linguagem recebe o mesmo valor em `dx`/`dy`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct WheelEvent {
     pub position: PointF,
@@ -141,7 +139,7 @@ pub enum SwipeDirection {
 }
 
 impl SwipeDirection {
-    /// O nome no protocolo e nos eventos (`left`, `right`, `up`, `down`).
+    /// O nome no JSON e nos eventos (`left`, `right`, `up`, `down`).
     pub fn name(self) -> &'static str {
         match self {
             SwipeDirection::Left => "left",
@@ -309,8 +307,8 @@ pub struct KeyEvent {
 
 /// Argumentos entregues aos handlers de evento.
 ///
-/// Um tipo só para todos os eventos simplifica o encaminhamento por nome, pela C ABI e
-/// pelo protocolo remoto.
+/// Um tipo só para todos os eventos simplifica o encaminhamento por nome (o JSON dos
+/// forms, os roteiros e o MCP).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum EventArgs {
     #[default]
@@ -322,7 +320,7 @@ pub enum EventArgs {
     Key(KeyEvent),
     Text(String),
     Value(PropValue),
-    /// Uma lista de textos (os caminhos de arquivos soltos ou escolhidos): no protocolo, um
+    /// Uma lista de textos (os caminhos de arquivos soltos ou escolhidos): em JSON, um
     /// array JSON; nada de juntar com `;`.
     List(Vec<String>),
     /// O `on_intercept`/`after_intercept` de um `EventInterceptor`: o evento interceptado.

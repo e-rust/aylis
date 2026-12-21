@@ -83,7 +83,7 @@ fn letters_follow_the_effects_over_time() {
     ui.process_posted();
     assert_eq!(*finished.borrow(), 1);
     assert!(!AnimatedText::is_playing(&ui, text));
-    // De novo, pelo invoke (o caminho das outras linguagens).
+    // De novo, pelo invoke (o caminho do JSON e do MCP).
     ui.invoke(text, "play", &[]).unwrap();
     assert!(AnimatedText::is_playing(&ui, text));
 }

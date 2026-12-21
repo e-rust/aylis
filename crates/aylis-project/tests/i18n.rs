@@ -12,7 +12,7 @@ fn temp(tag: &str) -> std::path::PathBuf {
 #[test]
 fn texts_are_extracted_translated_and_switched_at_runtime() {
     let base = temp("a");
-    let project = create(&base, "Loja", Language::Rust).unwrap();
+    let project = create(&base, "Loja").unwrap();
     let form = r#"{ "aylis": 1, "root": { "class": "Form", "name": "frmPrincipal", "caption": "Clientes", "children": [
         { "class": "Button", "name": "btnSalvar", "text": "Salvar" },
         { "class": "Edit", "name": "edtNome", "placeholder": "Nome" },
@@ -84,7 +84,7 @@ fn texts_without_letters_are_not_translated() {
 #[test]
 fn the_accessible_name_and_the_helper_are_translated() {
     let base = temp("acc");
-    let project = create(&base, "Loja", Language::Rust).unwrap();
+    let project = create(&base, "Loja").unwrap();
     let form = r#"{ "aylis": 1, "root": { "class": "Form", "name": "frmPrincipal", "children": [
         { "class": "Button", "name": "btnSalvar", "text": "Ok", "accessible_name": "Salvar o cliente" },
         { "class": "Edit", "name": "edtNome", "helper": "Como no documento" } ] } }"#;
@@ -108,16 +108,16 @@ fn the_accessible_name_and_the_helper_are_translated() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
-/// O plural (06/12): o `tr_plural` do código (e o `TrPlural` das outras linguagens) entra com as
-/// formas do idioma (o russo: one, few, many, other); um texto que virou plural guarda a tradução
-/// que tinha na `other`; a nota e a revisão passam pela gravação e pela leitura.
+/// O plural (06/12): o `tr_plural` do código entra com as formas do idioma (o russo: one, few,
+/// many, other); um texto que virou plural guarda a tradução que tinha na `other`; a nota e a
+/// revisão passam pela gravação e pela leitura.
 #[test]
 fn plural_texts_get_the_forms_of_the_language() {
     let base = temp("plural");
-    let project = create(&base, "Loja", Language::Rust).unwrap();
+    let project = create(&base, "Loja").unwrap();
     let src = project.code_dir().join("src");
     std::fs::write(src.join("lista.rs"), r#"fn f(ui: &Ui, v: &[u8]) { ui.tr_plural(v.len().max(1), "{0} arquivo", "{0} arquivos"); }"#).unwrap();
-    std::fs::write(src.join("extra.pas"), "procedure F; begin S := TrPlural(Length(A), '{0} pasta', '{0} pastas'); end;").unwrap();
+    std::fs::write(src.join("pastas.rs"), r#"fn p(ui: &Ui, a: &[u8]) -> String { ui.tr_plural(a.len(), "{0} pasta", "{0} pastas") }"#).unwrap();
     std::fs::write(src.join("extra.rs"), r#"fn g(ui: &Ui) { ui.tr("{0} linhas"); }"#).unwrap();
     let (texts, plurals) = i18n::texts_and_plurals(&project).unwrap();
     for t in ["{0} arquivos", "{0} pastas"] {
@@ -183,7 +183,7 @@ fn the_app_opens_in_the_closest_language_of_the_user() {
 
     // Pelo projeto: os `locales/` dele.
     let base = temp("auto");
-    let mut project = create(&base, "Loja", Language::Rust).unwrap();
+    let mut project = create(&base, "Loja").unwrap();
     std::fs::create_dir_all(project.file("locales")).unwrap();
     std::fs::write(project.file("locales/en-US.json"), "{}").unwrap();
     let files = Files::Dir(project.dir());

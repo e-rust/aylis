@@ -975,3 +975,40 @@ Um app de gravação pediu 22 recursos para funcionar no Linux. O autor disse "f
 | Relatório de travamento | Decidido com o autor: só no disco (a pilha, a versão, o sistema e a thread, na pasta de estado do app), entregue no início seguinte pelo `on_crash_report`; o app decide o que fazer. Nada vai para a rede e não há despejo de memória. Conta como travamento o pânico que sai do laço (ou qualquer um com `panic = "abort"`); o de um handler já é pego pelo núcleo. |
 | Erro sem o `Ui` | Decidido com o autor: `aylis::fatal_message(título, texto)`, uma janela do Aylis só com a caixa de erro (a regra é nunca a caixa do sistema); sem janela possível, o stderr. Fica na fachada, e não em `aylis::platform` (que é o crate da plataforma reexportado, sem os controles). |
 | Atualização do AppImage | Decidido com o autor: o `Updater` baixa o arquivo inteiro pelo manifesto da publicação (o endereço e o SHA-256), troca o que o `APPIMAGE` aponta e reabre; sem `zsync`. Numa pasta sem gravação, avisa. |
+
+## 53. Os pedidos de três apps e o form de outra versão (21/12)
+
+| Pedido | Decisão |
+|---|---|
+| O ícone da `TitleBar` | Vai na ponta esquerda, antes dos filhos. O espaço dele entra no layout pelo `LayoutHooks::content_inset` (novo), somado ao padding na hora de encaixar os filhos, sem mudar o padding gravado no form. |
+| A dica do `AvatarGroup` | `show_hints` (ligado por padrão): desligado, o avatar não mostra a dica. |
+| Emojis escondidos no `EmojiPicker` | `hidden_emojis`, separados por espaço; o seletor de variação (U+FE0F) não conta. Somem da grade, da busca e dos recentes. |
+| O formato dos erros do `ApiServer` | Decidido com o autor: o `on_error_response` (uma função do fonte, como o `auth_handler`), e não propriedades de formato. Recebe o `ApiError`, com o tipo (`kind()`), cada parâmetro errado com a regra que falhou (`ApiFieldError.rule`) e se veio do handler (`from_handler`), e o `ApiContext` do pedido sem o corpo. Devolve a resposta inteira (status, corpo, tipo e cabeçalhos). Passam por ela os erros do Aylis (a validação, 401, 403, 404, 405, 413, 415, 429, 503, 504) e os `Err` dos handlers. Os cabeçalhos do protocolo (`Allow`, `Retry-After`, `WWW-Authenticate`) vão mesmo assim. Se ela falhar, vai o `problem+json`, e a falha vai para o log. O `error_schema` põe o formato no OpenAPI. Sem ela, nada muda. |
+| O corpo em formulário | O `x-www-form-urlencoded` e o `multipart/form-data` valem para os parâmetros de corpo, como o JSON (antes eram 415). |
+| `place: form` | Lê o corpo quando há um e, sem ele, a query: a rota antiga que aceita os dois. No OpenAPI, vai na query com `x-aylis-place: form`. |
+| Texto como `varchar` no SQL Server | `Database.text_as_varchar` (desligado): o parâmetro de texto vai como `CAST(@P1 AS VARCHAR(8000))` (`VARCHAR(MAX)` acima de 8000 bytes). A coluna `varchar` comparada a um `nvarchar` perde o índice. O caractere fora da página de código vira `?`, por isso nasce desligado. |
+| O form de outra versão | Decidido com o autor: continua sem conversão na 0.x, mas sem perda calada. Ao abrir na IDE, a propriedade que a classe não tem vira aviso, o form abre, e o valor dela volta ao arquivo ao salvar (`aylis_json::load_value_keeping`). O aviso diz o nome novo quando a troca é conhecida (`method` → `methods` da `ApiRoute`). A release que quebra algo ganha a seção "Incompatível" nas notas. O app continua recusando a propriedade desconhecida. |
+| A aba "Rotas da API" vazia | Defeito: fechada a última aba de form, a faixa marcava a das rotas, mas o centro mostrava o designer vazio, e clicar nela não fazia nada (já era a escolhida). Num projeto de API sem outra aba ativa, a das rotas passa a ser a mostrada. |
+| A primeira execução lenta | Medido: a limpeza da hora da pasta de compilação rodava antes de compilar, e depois de uma atualização do Aylis quase tudo da versão anterior sai de uma vez (24,8 GB: 36,6 s até a porta abrir, 6,4 s de compilação). Ela passou para depois da compilação, em segundo plano; com o disco abaixo do mínimo, continua antes. O app sozinho abre a porta em 0,5 s (debug). |
+| O `generate_code` e o Executar com erro | Não se reproduz na 0.29 (corrigido na 0.28): o `generate_code` devolve os problemas da conferência, e o Executar para nela, sem compilar nem abrir o executável anterior. Ganhou teste. |
+
+## 54. Só o Rust (21/12)
+
+O autor decidiu tirar as outras sete linguagens: "não há motivo em criar algo em outra linguagem e
+ter todo o app em rust é muito mais vantajoso". O escopo escolhido foi o maior (a opção B):
+
+- saem as linguagens (o gerador e o acesso tipado delas, o "falta portar" do `code-sync`, os
+  clientes, a API C, o `ApiBridge`, o que a IDE tinha para elas e os testes e exemplos em oito
+  linguagens). O `code-sync.json` fica só com os handlers ligados, para avisar do que saiu do form;
+- saem também o protocolo da tela em outro processo (`aylis-remote`) e o host (`aylis-host`), com o
+  modo "tela no aparelho e código num servidor", que só existia para as outras linguagens; no Rust,
+  o mesmo resultado sai do app compilado para a web ou do app falando com um `ApiServer`;
+- sai o `BusyWatcher` (e o "backend ocupado" do núcleo), que só valia com o código em outro
+  processo: em Rust o handler roda na thread da tela;
+- o que o Rust usava desses crates muda de lugar e continua: o canal de desenvolvimento (o Inspetor
+  do app, o hot reload, o rastro), os roteiros de teste, o servidor do MCP e o laço sem janela. Os
+  comandos em JSON ficam no `aylis-automation` (o `aylis-remote` sem o protocolo, com outro nome).
+
+As diretrizes do CLAUDE.md mudam junto: uma operação continua tendo de existir com nome no registro
+(para o JSON, o MCP e os roteiros), mas não há mais "os 7 clientes". Na 0.x não há conversão de
+projetos em outra linguagem.

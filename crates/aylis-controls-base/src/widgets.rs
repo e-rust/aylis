@@ -100,8 +100,8 @@ impl Component for IconView {
     }
 
     /// `icon_rgba(name, color, side)`: um ícone qualquer (não só o deste controle) em pixels
-    /// RGBA, `side` × `side`, em base64 ([`Ui::icon_rgba`](aylis_core::Ui::icon_rgba)); pelo
-    /// protocolo, é como o backend pega o ícone para a bandeja ou uma notificação.
+    /// RGBA, `side` × `side`, em base64 ([`Ui::icon_rgba`](aylis_core::Ui::icon_rgba)), pelo
+    /// nome.
     fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[aylis_core::PropValue]) -> Result<aylis_core::PropValue, String> {
         match method {
             "icon_rgba" => {

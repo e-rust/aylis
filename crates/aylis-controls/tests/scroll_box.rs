@@ -1,6 +1,6 @@
 //! O `ScrollBox` diz quando o usuário rola (`on_scroll`), quais itens de uma lista estão à
 //! vista (`visible_components`) e posiciona num componente para ele ficar inteiro à vista
-//! (`scroll_to`), pelo nome (JSON, protocolo, outras linguagens) e em Rust.
+//! (`scroll_to`), pelo nome (o JSON, o Inspetor, os roteiros e o MCP) e em Rust.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -84,7 +84,7 @@ fn scroll_to_keeps_the_component_whole_moving_the_least() {
     ui.invoke(sb, "scroll_to", &[PropValue::String("frmTeste.lbl2".into())]).unwrap();
     ui.layout();
     assert_eq!(position(&ui, sb), 60.0);
-    // Pelo id numérico (o que os clientes das outras linguagens mandam): o `Ui::invoke` entrega
+    // Pelo id numérico (o que o Inspetor e o MCP mandam): o `Ui::invoke` entrega
     // o componente.
     ui.invoke(sb, "scroll_to", &[PropValue::Int(rows[9].to_u64() as i64)]).unwrap();
     ui.layout();

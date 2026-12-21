@@ -51,7 +51,7 @@ fn the_image_shows_bytes_and_disk_files_and_tells_the_color() {
     let form = ui.add_root(Form::new("x", 200.0, 200.0));
     let img = ui.add(ImageView::default(), form);
     let bytes = png(16, 16, [250, 250, 250], [20, 160, 60]);
-    // Rust: os bytes; protocolo e outras linguagens: base64 pelo invoke.
+    // Rust: os bytes; pelo nome: base64 pelo invoke.
     ImageView::set_image_bytes(&mut ui, img, bytes.clone());
     let c = ImageView::dominant_color(&ui, img).unwrap();
     assert!(c.g > 120 && c.r < 60, "{c:?}");

@@ -55,7 +55,6 @@ fn project_info(state: &Shared) -> Option<Map<String, Value>> {
     let p = st.project.as_ref()?;
     let mut m = Map::new();
     m.insert("name".into(), json!(p.name));
-    m.insert("language".into(), serde_json::to_value(p.language).unwrap_or_default());
     m.insert("main_form".into(), json!(p.main_form));
     m.insert("forms".into(), json!(p.forms.iter().map(|f| f.name.as_str()).collect::<Vec<_>>()));
     m.insert("open_form".into(), json!(st.doc.form_name()));

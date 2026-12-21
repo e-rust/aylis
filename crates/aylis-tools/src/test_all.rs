@@ -12,7 +12,7 @@
 //!   ferramentas das linguagens, o hardware ou compilar projetos). Alvo sem declaração roda
 //!   sempre, e o resumo diz quais são.
 //! - `"exclusive": "motivo"` no objeto (sozinho ou com `always`/`paths`): o alvo roda sozinho,
-//!   no fim (câmera, áudio, GPU, banco, medição de tempo, compilar projetos de outras linguagens).
+//!   no fim (câmera, áudio, GPU, banco, medição de tempo, compilar projetos).
 //!   Sozinho não quer dizer sem cache: `{"exclusive": "mede tempo"}` é puro e só roda quando
 //!   muda.
 //! - Chave igual à de uma rodada que passou: o resultado vem do cache
@@ -70,7 +70,7 @@ pub struct Options {
     pub timeout: Duration,
 }
 
-/// O prazo padrão de um alvo: os mais lentos da bateria (compilar projetos nas 8 linguagens)
+/// O prazo padrão de um alvo: os mais lentos da bateria (compilar os apps de exemplo)
 /// ficam bem abaixo disso.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(20 * 60);
 

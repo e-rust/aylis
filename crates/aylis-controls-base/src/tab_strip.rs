@@ -500,7 +500,7 @@ impl TabStrip {
             match ctx.ui.ask(ctx.id, "on_close", &EventArgs::Value((index as i64).into())) {
                 Asked::Answered(Answer::Refused(_)) => {}
                 Asked::Answered(_) => self.remove_closed(ctx, index),
-                // O backend em outro processo responde depois: a aba sai se ele aceitar (e
+                // O handler adiou a resposta: a aba sai se ele aceitar (e
                 // ainda estiver lá).
                 Asked::Deferred(token) => {
                     let (strip, title) = (ctx.id, self.tabs.get(index).map(|t| t.title.clone()));

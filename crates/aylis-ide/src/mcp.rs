@@ -19,18 +19,18 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use aylis_core::{ComponentId, Poster, Ui};
-use aylis_remote::mcp::http::{self, rpc_error as error};
+use aylis_automation::mcp::http::{self, rpc_error as error};
 use serde_json::{Value, json};
 
 use crate::app::Ids;
 use crate::state::Shared;
 
-pub use aylis_remote::mcp::http::{Request, read_request};
+pub use aylis_automation::mcp::http::{Request, read_request};
 
 /// A porta padrão.
 pub const DEFAULT_PORT: u16 = aylis_tools::mcp::DEFAULT_PORT;
 /// A versão do protocolo que a IDE fala.
-const PROTOCOL: &str = aylis_remote::mcp::PROTOCOL;
+const PROTOCOL: &str = aylis_automation::mcp::PROTOCOL;
 
 thread_local! {
     /// O estado da IDE, na thread da interface (onde as chamadas rodam).
@@ -43,7 +43,7 @@ pub fn install(state: &Shared, ids: &Ids) {
 }
 
 /// O servidor ligado; parar (ou soltar) fecha o socket. O transporte é o mesmo do
-/// componente `McpServer` dos apps ([`aylis_remote::mcp::http`]).
+/// componente `McpServer` dos apps ([`aylis_automation::mcp::http`]).
 pub type McpServer = http::HttpServer;
 
 /// Liga o servidor em `127.0.0.1:port` (0: uma porta livre); só atende quem traz `token`.
@@ -365,7 +365,7 @@ fn build_and_wait(tool: &str, args: Value, poster: &Poster) -> Value {
         Ok((false, Err(e))) | Err(e) => Some(e),
     };
     if let Some(status) = status {
-        // Não começou (sem projeto, outra linguagem, um trabalho em andamento...): a situação diz.
+        // Não começou (sem projeto, um trabalho em andamento...): a situação diz.
         return text_result(status, true);
     }
     match wait_job(poster, wait, false) {
@@ -721,7 +721,7 @@ fn menu_entries(ui: &Ui, ids: &Ids) -> Vec<MenuEntry> {
     out
 }
 
-/// O item de menu de um caminho (`"Executar/Configurar linguagens…"`, ou o de um menu de
+/// O item de menu de um caminho (`"Ferramentas/Verificar ambiente…"`, ou o de um menu de
 /// contexto, `"Object Inspector › caption › Ligar a campo…"`) nos forms abertos. Antes ia o
 /// primeiro com os mesmos textos, e num menu de contexto repetido em cada linha (o do Object
 /// Inspector) era o da primeira propriedade (M10 do Tabernáculo): agora dois que valem o
@@ -1368,7 +1368,7 @@ fn run_tool_on(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value)
                     })
                 })
                 .collect();
-            Ok(json!({ "project": p.name, "dir": p.dir().display().to_string(), "language": p.language.name(), "forms": forms, "open": open }))
+            Ok(json!({ "project": p.name, "dir": p.dir().display().to_string(), "forms": forms, "open": open }))
         }
         "open_form" => {
             let form = arg(args, "name").to_string();
@@ -1380,6 +1380,11 @@ fn run_tool_on(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value)
             let st = state.borrow();
             if st.status.starts_with('⚠') {
                 return Err(st.status.clone());
+            }
+            // Aberto com propriedades que a classe não tem (um form de outra versão): o agente fica
+            // sabendo, e o valor delas volta ao salvar.
+            if !st.doc.load_warnings.is_empty() {
+                return Ok(Value::String(format!("aberto: {}; avisos: {}", st.doc.title(), st.doc.load_warnings.join("; "))));
             }
             Ok(Value::String(format!("aberto: {}", st.doc.title())))
         }
@@ -1665,7 +1670,7 @@ fn run_tool_on(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value)
             }
             let st = state.borrow();
             match &st.project {
-                Some(p) => Ok(json!({ "project": p.name, "language": p.language.name(), "status": st.status })),
+                Some(p) => Ok(json!({ "project": p.name, "status": st.status })),
                 None => Err(st.status.clone()),
             }
         }
@@ -1705,7 +1710,7 @@ fn run_tool_on(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value)
             if arg(args, "old").is_empty() && !wanted.is_empty() && source_file(state, wanted).is_err() {
                 let project = state.borrow().project.clone().ok_or("abra um projeto antes (open_project)")?;
                 let file = crate::actions::new_source(&project, wanted, arg(args, "new"))?;
-                let note = if project.language == aylis_project::Language::Rust { "criado; declare o mod dele (no lib.rs ou no módulo pai) com edit_code" } else { "criado" };
+                let note = "criado; declare o mod dele (no lib.rs ou no módulo pai) com edit_code";
                 return Ok(json!({ "file": file.display().to_string(), "created": true, "note": note }));
             }
             let file = code_target(state, args)?;
@@ -1901,10 +1906,6 @@ fn run_tool_on(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value)
         "ide_menus" => Ok(Value::Array(menu_items(ui, ids))),
         "new_project" => {
             let dir = std::path::PathBuf::from(arg(args, "dir"));
-            let language = match arg(args, "language") {
-                "" => aylis_project::Language::Rust,
-                l => aylis_project::Language::from_name(l).ok_or_else(|| format!("linguagem desconhecida: {l}"))?,
-            };
             let kind = match arg(args, "kind") {
                 "" => aylis_project::ProjectKind::App,
                 k => aylis_project::ProjectKind::parse(k).ok_or_else(|| format!("tipo de projeto desconhecido: {k} (app, console, service ou library)"))?,
@@ -1921,7 +1922,7 @@ fn run_tool_on(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value)
             // `here`: o projeto direto em `dir`, que pode já ter outras coisas (o app dentro de um
             // repositório); sem ele, numa pasta nova `dir/<nome>`.
             let here = args.get("here").and_then(Value::as_bool).unwrap_or(false);
-            let mut project = if here { aylis_project::create_at_kind(&dir, arg(args, "name"), language, kind)? } else { aylis_project::create_kind(&dir, arg(args, "name"), language, kind)? };
+            let mut project = if here { aylis_project::create_at_kind(&dir, arg(args, "name"), kind)? } else { aylis_project::create_kind(&dir, arg(args, "name"), kind)? };
             if api {
                 aylis_project::new_project::add_api(&mut project)?;
             }
@@ -2046,16 +2047,8 @@ fn run_tool_on(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value)
                 None => with(value)?,
             };
             updated.path = p.path.clone();
-            let language_changed = updated.language != p.language;
             updated.save()?;
-            // Outra linguagem: o código dela em dia com o visual, e a situação com a nova (dizia
-            // ainda "aberto (Free Pascal)" com o projeto em Rust).
-            if language_changed {
-                crate::codegen::generate(&updated)?;
-                st.status = format!("Linguagem: {} (código em {}/)", updated.language.name(), updated.language.folder());
-            } else {
-                st.status = format!("{key} alterado e salvo");
-            }
+            st.status = format!("{key} alterado e salvo");
             st.project = Some(updated);
             Ok(Value::String(st.status.clone()))
         }
@@ -2078,7 +2071,7 @@ fn run_tool_on(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value)
         "run_without_debug" => {
             restricted(state)?;
             if args.get("coverage").and_then(Value::as_bool).unwrap_or(false) {
-                // Pela ferramenta de cobertura da linguagem (o `coverage` lê as linhas depois).
+                // Pela ferramenta de cobertura do Rust (o `coverage` lê as linhas depois).
                 crate::actions::run_coverage(ui, state);
             } else if args.get("release").and_then(Value::as_bool).unwrap_or(false) {
                 crate::actions::run_release(ui, state);

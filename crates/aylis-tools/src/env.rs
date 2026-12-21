@@ -6,7 +6,6 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use aylis_project::Language;
 
 use crate::process::quiet;
 use crate::{Target, which};
@@ -107,11 +106,11 @@ pub struct Fix {
     pub interactive: bool,
     /// Em vez de rodar o comando: instalar o pacote de ferramentas com este nome
     /// ([`crate::toolpacks`], docs/pacotes.md), das origens dos pacotes, conferindo o SHA-256.
-    /// O `command` fica como alternativa para quem roda sem perguntar (o "Configurar
-    /// linguagens") quando não há origem; se for o próprio `aylis-tool packages install`, não
+    /// O `command` fica como alternativa para quem roda sem perguntar (o `aylis-tool setup`)
+    /// quando não há origem; se for o próprio `aylis-tool packages install`, não
     /// há alternativa.
     pub fetch: Option<String>,
-    /// Variáveis de ambiente do comando (o `GOBIN` do `go install`).
+    /// Variáveis de ambiente do comando.
     pub env: Vec<(String, String)>,
     /// Um comando para depois do principal, se ele der certo (programa e argumentos).
     pub after: Option<Vec<String>>,
@@ -152,7 +151,7 @@ impl Fix {
         match args {
             // O script do `cmd /C` vai como foi escrito: o Rust escapa as aspas como `\"`, que o
             // cmd não entende, e os caminhos com espaço (`"C:\Program Files\Git\cmd\git.exe"`)
-            // quebravam (o servidor do Pascal num Windows limpo, 20/11). O `/S` tira só as aspas
+            // quebravam (num Windows limpo, 20/11). O `/S` tira só as aspas
             // de fora.
             #[cfg(windows)]
             [flag, script] if program.eq_ignore_ascii_case("cmd") && flag.eq_ignore_ascii_case("/C") => {
@@ -223,7 +222,7 @@ pub fn rust_has_target(triple: &str) -> bool {
 
 /// Onde a máquina já tem, fora dos pacotes do Aylis, o que o pacote `name` traria (a
 /// verificação de ambiente aceita a do sistema; o pacote só entra onde ela falta). Pode rodar
-/// processos (o `rustc`, o `python`): chame fora da thread da interface.
+/// processos (o `rustc`): chame fora da thread da interface.
 pub fn on_system(name: &str) -> Option<String> {
     let program = |p: &str| which(p).and_then(outside_packages);
     match name {
@@ -235,13 +234,8 @@ pub fn on_system(name: &str) -> Option<String> {
         "android-ndk" => android_sdk().and_then(|s| android_ndk(&s)).and_then(outside_packages),
         "cargo-ndk" => program("cargo-ndk"),
         "wasm-bindgen" => program("wasm-bindgen"),
-        "python" => python().map(|(p, _)| PathBuf::from(p)).and_then(outside_packages),
-        "node" => program("node"),
         "dotnet" => program("dotnet"),
-        "go" => program("go"),
         "nsis" => crate::installer::makensis().and_then(outside_packages),
-        "clangd" => program("clangd"),
-        "netcoredbg" => program("netcoredbg"),
         "bundletool" => crate::publish::bundletool().and_then(outside_packages),
         _ => None,
     }
@@ -410,10 +404,9 @@ pub fn missing(checks: &[Check], target: Target) -> Vec<&Check> {
 }
 
 /// Verifica o ambiente para as plataformas pedidas, tudo de novo (sem usar o resultado
-/// guardado, mas guardando o novo). `aylis_host` é o `aylis-host` que roda projetos Python (ao
-/// lado da IDE). Roda as ferramentas: chame fora da thread da interface.
-pub fn check(language: Language, targets: &[Target], aylis_host: Option<&Path>) -> Vec<Check> {
-    let mut request = Request::new(language, targets, aylis_host);
+/// guardado, mas guardando o novo). Roda as ferramentas: chame fora da thread da interface.
+pub fn check(targets: &[Target]) -> Vec<Check> {
+    let mut request = Request::new(targets);
     request.force = targets.to_vec();
     check_with(&request, &|_, _| {})
 }
@@ -421,9 +414,7 @@ pub fn check(language: Language, targets: &[Target], aylis_host: Option<&Path>) 
 /// Um pedido de verificação ([`check_with`]).
 #[derive(Clone, Debug)]
 pub struct Request<'a> {
-    pub language: Language,
     pub targets: &'a [Target],
-    pub aylis_host: Option<&'a Path>,
     /// As plataformas conferidas de novo mesmo com as marcas iguais ("Verificar de novo", o
     /// que um "Corrigir" mexeu); com alguma, a conferência do Rust também.
     pub force: Vec<Target>,
@@ -438,8 +429,8 @@ pub struct Request<'a> {
 }
 
 impl<'a> Request<'a> {
-    pub fn new(language: Language, targets: &'a [Target], aylis_host: Option<&'a Path>) -> Self {
-        Self { language, targets, aylis_host, force: Vec::new(), live: true, recheck_missing: false, cache_file: None }
+    pub fn new(targets: &'a [Target]) -> Self {
+        Self { targets, force: Vec::new(), live: true, recheck_missing: false, cache_file: None }
     }
 }
 
@@ -457,14 +448,14 @@ pub fn check_with(request: &Request, done: &(dyn Fn(Target, &[Check]) + Sync)) -
     let file = request.cache_file.clone().or_else(cache::file);
     let stored = file.as_deref().map(cache::load).unwrap_or_default();
     let now = cache::now();
-    let inputs = Inputs { aylis_host: request.aylis_host.map(|p| p.display().to_string()) };
+    let inputs = Inputs::current();
     let rust = SharedRust { cell: OnceLock::new(), cached: stored.entries.get(cache::RUST_KEY), force: !request.force.is_empty(), inputs: &inputs, now };
     let results: Vec<(Target, Vec<Check>, Option<Entry>)> = std::thread::scope(|s| {
         let handles: Vec<_> = request
             .targets
             .iter()
             .map(|&target| {
-                let entry = stored.entries.get(&cache::key(target, request.language));
+                let entry = stored.entries.get(&cache::key(target));
                 let (rust, inputs) = (&rust, &inputs);
                 let handle = s.spawn(move || {
                     let reuse = entry.filter(|e| {
@@ -474,12 +465,12 @@ pub fn check_with(request: &Request, done: &(dyn Fn(Target, &[Check]) + Sync)) -
                         let mut checks = entry.checks.clone();
                         if request.live {
                             checks.retain(|c| !LIVE_ITEMS.contains(&c.name.as_str()));
-                            live_items(&mut checks, target, request.language);
+                            live_items(&mut checks, target);
                         }
                         done(target, &checks);
                         return (checks, None);
                     }
-                    let (checks, deps) = cache::record(|| platform(target, request.language, rust, request.aylis_host));
+                    let (checks, deps) = cache::record(|| platform(target, rust));
                     done(target, &checks);
                     (checks.clone(), Some(Entry { saved: now, deps, checks, extra: serde_json::Value::Null }))
                 });
@@ -502,7 +493,7 @@ pub fn check_with(request: &Request, done: &(dyn Fn(Target, &[Check]) + Sync)) -
     let mut out = Vec::new();
     for (target, checks, entry) in results {
         if let Some(e) = entry {
-            updates.insert(cache::key(target, request.language), e);
+            updates.insert(cache::key(target), e);
         }
         out.extend(checks);
     }
@@ -513,7 +504,7 @@ pub fn check_with(request: &Request, done: &(dyn Fn(Target, &[Check]) + Sync)) -
 }
 
 /// O que uma plataforma precisa (sem resultado guardado).
-fn platform(target: Target, language: Language, rust: &SharedRust, aylis_host: Option<&Path>) -> Vec<Check> {
+fn platform(target: Target, rust: &SharedRust) -> Vec<Check> {
     let mut out = Vec::new();
     // As escolhas das Opções (o caminho de cada ferramenta) valem para todas.
     if let Some(settings) = crate::settings::path() {
@@ -521,12 +512,12 @@ fn platform(target: Target, language: Language, rust: &SharedRust, aylis_host: O
     }
     note_packages();
     match target {
-        Target::Desktop => desktop(&mut out, language, rust, aylis_host),
-        Target::Android => android(&mut out, language, rust),
-        Target::Web => web(&mut out, language, rust),
-        Target::Ios => ios(&mut out, language, rust),
-        Target::Linux => linux_wsl(&mut out, language),
-        Target::WindowsArm64 => windows_arm64(&mut out, language, rust),
+        Target::Desktop => desktop(&mut out, rust),
+        Target::Android => android(&mut out, rust),
+        Target::Web => web(&mut out, rust),
+        Target::Ios => ios(&mut out, rust),
+        Target::Linux => linux_wsl(&mut out),
+        Target::WindowsArm64 => windows_arm64(&mut out, rust),
     }
     out
 }
@@ -560,14 +551,14 @@ impl SharedRust<'_> {
 }
 
 /// O que muda sem mexer em arquivo, no fim da lista da plataforma ([`LIVE_ITEMS`]).
-fn live_items(out: &mut Vec<Check>, target: Target, language: Language) {
+fn live_items(out: &mut Vec<Check>, target: Target) {
     match target {
         Target::Android => {
             if let Some(sdk) = android_sdk().filter(|sdk| adb(sdk).is_file()) {
                 out.push(android_device_check(&sdk));
             }
         }
-        Target::Ios if cfg!(target_os = "macos") && !language.uses_host() => {
+        Target::Ios if cfg!(target_os = "macos") => {
             let booted = output("xcrun", &["simctl", "list", "devices", "booted"]).is_some_and(|o| o.contains("Booted"));
             out.push(if booted {
                 Check::ok(Target::Ios, "Simulador aberto", "sim")
@@ -697,7 +688,7 @@ fn rust_items(out: &mut Vec<Check>, target: Target, rust: &Rust) {
             let detail = rust.cargo_error.as_deref().and_then(|e| e.lines().map(str::trim).find(|l| !l.is_empty())).unwrap_or("não encontrado");
             let check = Check::missing(target, "Rust (cargo)", detail);
             // Com o rustup já na máquina, ele baixa o toolchain; senão, o pacote do Aylis.
-            let fix = match crate::setup::install_toolchain(Language::Rust) {
+            let fix = match crate::setup::install_rust() {
                 Some(fix) if crate::setup::existing_rustup().is_some() => Some(fix),
                 Some(fix) => Some(Fix::package_or("rust", fix)),
                 None => Fix::download("rust"),
@@ -751,15 +742,13 @@ fn rust_targets(out: &mut Vec<Check>, target: Target, rust: &Rust, name: &str, w
 // Desktop
 
 /// Do que o desktop depende além dos programas que roda: a pasta de ferramentas do Aylis (o
-/// CodeLLDB, o WiX, os servidores de linguagem), as extensões do VS Code, o Visual Studio e o
-/// `aylis-host`.
-fn note_desktop(language: Language, aylis_host: Option<&Path>) {
-    use crate::env_cache::{note_input, note_path, note_var};
+/// CodeLLDB, o WiX, o rust-analyzer), as extensões do VS Code e o Visual Studio.
+fn note_desktop() {
+    use crate::env_cache::note_path;
     note_tools_dir();
     if let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
         note_path(&PathBuf::from(home).join(".vscode").join("extensions"));
     }
-    note_var("JAVA_HOME");
     // O modo de desenvolvedor do macOS fica no banco de autorizações: ligar muda o arquivo.
     if cfg!(target_os = "macos") {
         note_path(Path::new("/var/db/auth.db"));
@@ -769,30 +758,6 @@ fn note_desktop(language: Language, aylis_host: Option<&Path>) {
         if let Some(data) = std::env::var_os("ProgramData") {
             note_path(&PathBuf::from(data).join("Microsoft").join("VisualStudio").join("Packages").join("_Instances"));
         }
-    }
-    match language {
-        Language::Pascal => {
-            note_var("LAZARUSDIR");
-            for dir in ["C:/lazarus", "C:/Program Files/Lazarus", "/usr/lib/lazarus", "/usr/share/lazarus"] {
-                note_path(Path::new(dir));
-            }
-        }
-        Language::Python => {
-            // O `pip install` mexe na pasta de pacotes do Python achado.
-            for name in ["python", "py", "python3"] {
-                if let Some(dir) = crate::find_in_path(name).and_then(|p| p.parent().map(Path::to_path_buf)) {
-                    note_path(&dir.join("Lib").join("site-packages"));
-                }
-            }
-            if let Some(data) = std::env::var_os("APPDATA") {
-                note_path(&PathBuf::from(data).join("Python"));
-            }
-        }
-        _ => {}
-    }
-    note_input("aylis-host", aylis_host.map(|p| p.display().to_string()));
-    if let Some(host) = aylis_host {
-        note_path(host);
     }
 }
 
@@ -806,137 +771,83 @@ fn note_tools_dir() {
     }
 }
 
-fn desktop(out: &mut Vec<Check>, language: Language, rust: &SharedRust, aylis_host: Option<&Path>) {
+fn desktop(out: &mut Vec<Check>, rust: &SharedRust) {
     let t = Target::Desktop;
-    note_desktop(language, aylis_host);
-    match language {
-        Language::Rust => {
-            rust_items(out, t, rust.get());
-            out.push(match crate::dap::codelldb() {
-                Some(p) => Check::ok(t, "CodeLLDB (depurar na IDE)", p.display().to_string()),
-                None => {
-                    let check = Check::warning(t, "CodeLLDB (depurar na IDE)", "não instalado (só para depurar)");
-                    match install_codelldb() {
-                        Some(fix) => check.fix(fix),
-                        None => check.help("Baixe o .vsix em github.com/vadimcn/codelldb/releases e extraia em <ferramentas do Aylis>/codelldb"),
-                    }
-                }
-            });
-            if cfg!(windows) {
-                out.push(match crate::publish::wix() {
-                    Some(p) => Check::ok(t, "WiX (instalador .msi)", p.display().to_string()),
-                    None => {
-                        let check = Check::warning(t, "WiX (instalador .msi)", "não instalado (só para o instalador)");
-                        // O pacote, das origens configuradas (nunca o nuget.org direto).
-                        match Fix::download("wix") {
-                            Some(fix) => check.fix(fix),
-                            None => check.help("Instale o pacote wix em Ferramentas → Pacotes de ferramentas (precisa do .NET)"),
-                        }
-                    }
-                });
-                // A assinatura de código (o signtool e o certificado das Opções): sem ela, o
-                // SmartScreen e os antivírus corporativos desconfiam do executável publicado.
-                if let Some(bin) = crate::codesign::windows_kits_bin() {
-                    crate::env_cache::note_path(&bin);
-                }
-                // Só se a senha existe, nunca o valor (a verificação é guardada em disco).
-                crate::env_cache::note_input("sign_password", Some(std::env::var_os(crate::codesign::PASSWORD_ENV).is_some().to_string()));
-                out.push(match crate::codesign::environment() {
-                    Ok(detail) => Check::ok(t, SIGNING_CHECK, detail),
-                    Err(missing) => Check::warning(t, SIGNING_CHECK, missing)
-                        .help("Configure o certificado em Ferramentas → Opções → Assinatura; o signtool vem com o Windows SDK (docs/publicar-windows.md)"),
-                });
-                out.push(match msvc_linker() {
-                    Some(v) => Check::ok(t, "Linker do Visual C++ (MSVC)", v),
-                    None => Check::missing(t, "Linker do Visual C++ (MSVC)", "não encontrado (o Rust no Windows usa o link.exe)").fix(crate::setup::msvc()),
-                });
-            } else if cfg!(target_os = "macos") {
-                out.push(match output("xcode-select", &["-p"]) {
-                    Some(p) => Check::ok(t, "Ferramentas de linha de comando do Xcode", p.trim()),
-                    None => Check::missing(t, "Ferramentas de linha de comando do Xcode", "não encontradas")
-                        .fix(Fix::new("Instala as ferramentas do Xcode", &["xcode-select", "--install"]).interactive()),
-                });
-            } else {
-                // O compilador C (o linker do Rust) e as bibliotecas que um app do Aylis usa ao
-                // compilar, com os nomes do gerenciador desta distribuição (`linux_deps`).
-                let missing = crate::linux_deps::missing();
-                let names = missing.iter().map(|d| d.label).collect::<Vec<_>>().join(", ");
-                out.push(if missing.is_empty() {
-                    Check::ok(t, "Compilador C e bibliotecas de compilação", format!("{} itens", crate::linux_deps::DEPS.len()))
-                } else {
-                    let check = Check::missing(t, "Compilador C e bibliotecas de compilação", format!("faltam: {names}"));
-                    match crate::linux_deps::Manager::detect() {
-                        Some(manager) => {
-                            let packages = crate::linux_deps::packages_for(&missing, manager);
-                            check
-                                // O `sudo` sem senha quando a máquina permite (sem tela, num
-                                // servidor, na CI); senão o `pkexec`, que pede a senha numa janela.
-                                .fix(Fix::new(
-                                    &format!("Instala pelo {} (pede a senha do administrador)", manager.name()),
-                                    &["sh", "-c", &crate::linux_deps::as_root(&manager.install_command(&packages))],
-                                ))
-                                .help(&format!("Ou num terminal: {}", crate::linux_deps::sudo_command(&missing, manager)))
-                        }
-                        None => check.help("Instale pelo gerenciador de pacotes da distribuição: o gcc, o pkg-config e os pacotes de desenvolvimento do X11, Wayland, xkbcommon, fontconfig, freetype, OpenGL/EGL, ALSA e udev"),
-                    }
-                });
+    note_desktop();
+    rust_items(out, t, rust.get());
+    out.push(match crate::dap::codelldb() {
+        Some(p) => Check::ok(t, "CodeLLDB (depurar na IDE)", p.display().to_string()),
+        None => {
+            let check = Check::warning(t, "CodeLLDB (depurar na IDE)", "não instalado (só para depurar)");
+            match install_codelldb() {
+                Some(fix) => check.fix(fix),
+                None => check.help("Baixe o .vsix em github.com/vadimcn/codelldb/releases e extraia em <ferramentas do Aylis>/codelldb"),
             }
         }
-        Language::Python => {
-            out.push(match python() {
-                Some((program, (3, minor, patch))) if minor >= 8 => Check::ok(t, "Python 3.8+", format!("3.{minor}.{patch} ({program})")),
-                Some((_, (major, minor, patch))) => Check::missing(t, "Python 3.8+", format!("{major}.{minor}.{patch} é antigo")).fix(install_python()),
-                None => Check::missing(t, "Python 3.8+", "não encontrado").fix(install_python()),
-            });
-            if let Some((program, _)) = python() {
-                // No Linux, o Python do sistema pode vir sem o pip (o Fedora 45: "No module named
-                // pip"), e o debugpy e o servidor de linguagem vêm por ele (21/11).
-                if !cfg!(windows) && !cfg!(target_os = "macos") && output(&program, &["-m", "pip", "--version"]).is_none() {
-                    out.push(Check::missing(t, "pip (instala o debugpy e o servidor de linguagem)", "não instalado").fix(crate::setup::system_packages(
-                        "o pip",
-                        ["python3-pip python3-venv", "python3-pip", "python3-pip", "python-pip"],
-                    )));
+    });
+    if cfg!(windows) {
+        out.push(match crate::publish::wix() {
+            Some(p) => Check::ok(t, "WiX (instalador .msi)", p.display().to_string()),
+            None => {
+                let check = Check::warning(t, "WiX (instalador .msi)", "não instalado (só para o instalador)");
+                // O pacote, das origens configuradas (nunca o nuget.org direto).
+                match Fix::download("wix") {
+                    Some(fix) => check.fix(fix),
+                    None => check.help("Instale o pacote wix em Ferramentas → Pacotes de ferramentas (precisa do .NET)"),
                 }
-                let has = output(&program, &["-c", "import debugpy"]).is_some();
-                out.push(if has {
-                    Check::ok(t, "debugpy (depurar na IDE e no VS Code)", "instalado")
-                } else {
-                    Check::warning(t, "debugpy (depurar na IDE e no VS Code)", "não instalado (só para depurar)").fix(
-                        // No Linux, pelo pacote do sistema: o Ubuntu recusa o `pip install` no
-                        // Python do sistema (PEP 668, "externally-managed-environment"; 21/11).
-                        if cfg!(target_os = "linux") {
-                            crate::setup::system_packages("o debugpy", ["python3-debugpy", "python3-debugpy", "python3-debugpy", "python-debugpy"])
-                        } else {
-                            Fix::new("Instala o debugpy", &[program.as_str(), "-m", "pip", "install", "debugpy"])
-                        },
-                    )
-                });
             }
-            out.push(match aylis_host.filter(|h| h.is_file()) {
-                Some(h) => Check::ok(t, "aylis-host", h.display().to_string()),
-                None => Check::missing(t, "aylis-host", "não encontrado ao lado da IDE").fix(Fix::new(
-                    "Compila o aylis-host (na pasta do Aylis)",
-                    &["cargo", "build", "-p", "aylis-host", "--manifest-path", &crate::aylis_root().join("Cargo.toml").display().to_string()],
-                )),
-            });
+        });
+        // A assinatura de código (o signtool e o certificado das Opções): sem ela, o
+        // SmartScreen e os antivírus corporativos desconfiam do executável publicado.
+        if let Some(bin) = crate::codesign::windows_kits_bin() {
+            crate::env_cache::note_path(&bin);
         }
-        other => desktop_host(out, other, aylis_host),
+        // Só se a senha existe, nunca o valor (a verificação é guardada em disco).
+        crate::env_cache::note_input(crate::env_cache::SIGN_PASSWORD, Some(std::env::var_os(crate::codesign::PASSWORD_ENV).is_some().to_string()));
+        out.push(match crate::codesign::environment() {
+            Ok(detail) => Check::ok(t, SIGNING_CHECK, detail),
+            Err(missing) => Check::warning(t, SIGNING_CHECK, missing)
+                .help("Configure o certificado em Ferramentas → Opções → Assinatura; o signtool vem com o Windows SDK (docs/publicar-windows.md)"),
+        });
+        out.push(match msvc_linker() {
+            Some(v) => Check::ok(t, "Linker do Visual C++ (MSVC)", v),
+            None => Check::missing(t, "Linker do Visual C++ (MSVC)", "não encontrado (o Rust no Windows usa o link.exe)").fix(crate::setup::msvc()),
+        });
+    } else if cfg!(target_os = "macos") {
+        out.push(match output("xcode-select", &["-p"]) {
+            Some(p) => Check::ok(t, "Ferramentas de linha de comando do Xcode", p.trim()),
+            None => Check::missing(t, "Ferramentas de linha de comando do Xcode", "não encontradas")
+                .fix(Fix::new("Instala as ferramentas do Xcode", &["xcode-select", "--install"]).interactive()),
+        });
+    } else {
+        // O compilador C (o linker do Rust) e as bibliotecas que um app do Aylis usa ao
+        // compilar, com os nomes do gerenciador desta distribuição (`linux_deps`).
+        let missing = crate::linux_deps::missing();
+        let names = missing.iter().map(|d| d.label).collect::<Vec<_>>().join(", ");
+        out.push(if missing.is_empty() {
+            Check::ok(t, "Compilador C e bibliotecas de compilação", format!("{} itens", crate::linux_deps::DEPS.len()))
+        } else {
+            let check = Check::missing(t, "Compilador C e bibliotecas de compilação", format!("faltam: {names}"));
+            match crate::linux_deps::Manager::detect() {
+                Some(manager) => {
+                    let packages = crate::linux_deps::packages_for(&missing, manager);
+                    check
+                        // O `sudo` sem senha quando a máquina permite (sem tela, num
+                        // servidor, na CI); senão o `pkexec`, que pede a senha numa janela.
+                        .fix(Fix::new(
+                            &format!("Instala pelo {} (pede a senha do administrador)", manager.name()),
+                            &["sh", "-c", &crate::linux_deps::as_root(&manager.install_command(&packages))],
+                        ))
+                        .help(&format!("Ou num terminal: {}", crate::linux_deps::sudo_command(&missing, manager)))
+                }
+                None => check.help("Instale pelo gerenciador de pacotes da distribuição: o gcc, o pkg-config e os pacotes de desenvolvimento do X11, Wayland, xkbcommon, fontconfig, freetype, OpenGL/EGL, ALSA e udev"),
+            }
+        });
     }
-    // Nas outras linguagens, o publicar compila a tela do app (uma casca em Rust com o projeto
-    // embutido; `publish::desktop_shell`): o Rust e, no Windows, o linker do MSVC.
-    if language != Language::Rust {
-        rust_items(out, t, rust.get());
-        if cfg!(windows) {
-            out.push(match msvc_linker() {
-                Some(v) => Check::ok(t, "Linker do Visual C++ (MSVC)", v),
-                None => Check::missing(t, "Linker do Visual C++ (MSVC)", "não encontrado (o Rust no Windows usa o link.exe)").fix(crate::setup::msvc()),
-            });
-        }
-    }
-    // No macOS, o LLDB e o Delve só se anexam ao app com o modo de desenvolvedor ligado; sem
+    // No macOS, o LLDB só se anexa ao app com o modo de desenvolvedor ligado; sem
     // ele o depurador abria e não parava em nada (Mac Intel, 22/11). Ligar pede a senha de
     // administrador, na janela do sistema.
-    if cfg!(target_os = "macos") && matches!(language, Language::Rust | Language::Cpp | Language::Pascal | Language::Go) && !mac_developer_mode() {
+    if cfg!(target_os = "macos") && !mac_developer_mode() {
         let mut fix = Fix::new(
             "Liga o modo de desenvolvedor do macOS (pede a senha de administrador)",
             &["osascript", "-e", "do shell script \"DevToolsSecurity -enable\" with administrator privileges"],
@@ -945,7 +856,7 @@ fn desktop(out: &mut Vec<Check>, language: Language, rust: &SharedRust, aylis_ho
         out.push(Check::warning(t, "Modo de desenvolvedor do macOS (depurar na IDE)", "desligado: o depurador não consegue parar no app").fix(fix));
     }
     // O servidor de linguagem (sugestões, declaração, erros enquanto digita no editor).
-    out.push(language_server(language));
+    out.push(language_server());
 }
 
 /// Se o modo de desenvolvedor do macOS está ligado (`DevToolsSecurity -status`).
@@ -956,265 +867,27 @@ fn mac_developer_mode() -> bool {
         .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("enabled") && !String::from_utf8_lossy(&o.stdout).contains("disabled"))
 }
 
-/// TypeScript, C#, Java, Go, C++ e Free Pascal: o compilador e o aylis-host.
-fn desktop_host(out: &mut Vec<Check>, language: Language, aylis_host: Option<&Path>) {
+/// O servidor de linguagem do editor de código (sugestões, ir para a declaração, os erros
+/// enquanto digita). Sem ele o editor funciona com o índice próprio dos fontes.
+fn language_server() -> Check {
     let t = Target::Desktop;
-    let label = format!("{} (compilar o backend)", language.name());
-    let toolchain = crate::hostlang::find(language);
-    out.push(match &toolchain {
-        Ok(tc) => Check::ok(t, &label, format!("{} ({})", tc.describe, tc.program.display())),
-        Err(e) => match crate::setup::install_toolchain(language).map(|fix| match toolchain_package(language) {
-            Some(package) => Fix::package_or(package, fix),
-            None => fix,
-        }) {
-            Some(fix) => Check::missing(t, &label, e.clone()).fix(fix),
-            None => Check::missing(t, &label, e.clone()),
-        },
-    });
-    // O .NET 8 carrega o OpenSSL 3 ou o 1.1; o Fedora 45 já é OpenSSL 4, e o `dotnet` falhava
-    // ("No usable version of libssl was found": sem restaurar pacotes nem instalar ferramentas;
-    // 21/11). As distribuições têm o 3 em pacote à parte.
-    if language == Language::CSharp && cfg!(target_os = "linux") && !has_openssl_for_dotnet() {
-        out.push(Check::missing(t, "OpenSSL 3 (o .NET 8 precisa)", "só há uma versão mais nova do OpenSSL").fix(crate::setup::system_packages(
-            "o OpenSSL 3",
-            ["libssl3t64", "openssl3-libs", "libopenssl3", "openssl-3.0"],
-        )));
+    let label = "Servidor de linguagem (editor de código)";
+    if let Some(s) = crate::lsp::server(Path::new(".")) {
+        return Check::ok(t, label, format!("{} ({})", s.name, s.program.display()));
     }
-    out.push(host_debugger(language, toolchain.ok().map(|tc| tc.program)));
-    out.push(match aylis_host.filter(|h| h.is_file()) {
-        Some(h) => Check::ok(t, "aylis-host", h.display().to_string()),
-        None => Check::missing(t, "aylis-host", "não encontrado ao lado da IDE").fix(Fix::new(
-            "Compila o aylis-host (na pasta do Aylis)",
-            &["cargo", "build", "-p", "aylis-host", "--manifest-path", &crate::aylis_root().join("Cargo.toml").display().to_string()],
-        )),
-    });
-}
-
-/// Há o `libssl` que o .NET 8 carrega (o 3 ou o 1.1) nas pastas de bibliotecas do sistema?
-fn has_openssl_for_dotnet() -> bool {
-    let dirs = ["/usr/lib64", "/usr/lib", "/lib64", "/lib", "/usr/lib/x86_64-linux-gnu", "/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu"];
-    dirs.iter().any(|d| ["libssl.so.3", "libssl.so.1.1"].iter().any(|f| Path::new(d).join(f).exists()))
-}
-
-/// O pacote do compilador de uma linguagem (as que o manifesto tem).
-fn toolchain_package(language: Language) -> Option<&'static str> {
-    match language {
-        Language::TypeScript => Some("node"),
-        Language::CSharp => Some("dotnet"),
-        Language::Java => Some("jdk"),
-        Language::Go => Some("go"),
-        Language::Python => Some("python"),
-        _ => None,
-    }
-}
-
-/// O depurador da linguagem (depurar na IDE): CodeLLDB (Free Pascal e C++), Delve (Go),
-/// netcoredbg (C#), js-debug com o Node (TypeScript) e o `jdb` do JDK (Java).
-fn host_debugger(language: Language, program: Option<PathBuf>) -> Check {
-    let t = Target::Desktop;
-    let (name, found) = match language {
-        Language::Pascal | Language::Cpp => ("CodeLLDB (depurar na IDE)", crate::dap::codelldb()),
-        Language::Go => ("Delve (depurar na IDE)", crate::dap::delve()),
-        Language::CSharp => ("netcoredbg (depurar na IDE)", crate::dap::netcoredbg()),
-        Language::TypeScript => ("js-debug (depurar na IDE)", crate::dap::js_debug()),
-        _ => ("jdb (depurar na IDE)", crate::dap::jdb()),
-    };
-    if let Some(p) = found {
-        if language == Language::TypeScript {
-            // O js-debug só fala com o inspetor do Node (o do Bun é outro).
-            if let Err(e) = crate::hostlang::node() {
-                return Check::warning(t, name, format!("precisa do Node 22.6+ para depurar: {e}")).help("Instale o Node 22.6+ (nodejs.org)");
-            }
-        }
-        return Check::ok(t, name, p.display().to_string());
-    }
-    let check = Check::warning(t, name, "não instalado (só para depurar)");
-    let fix = match language {
-        Language::Pascal | Language::Cpp => install_codelldb(),
-        Language::Go => install_delve(program),
-        Language::CSharp => install_netcoredbg(),
-        Language::TypeScript => install_js_debug(),
-        _ => None,
-    };
-    match fix {
+    let check = Check::warning(t, label, "não instalado (o editor fica sem as sugestões e os erros do servidor)");
+    match install_language_server() {
         Some(fix) => check.fix(fix),
-        None if language == Language::Java => check.help("O jdb vem com o JDK (Java 17+): ponha a pasta bin do JDK no PATH ou defina JAVA_HOME"),
         None => check.help("Sem instalador automático nesta plataforma"),
     }
 }
 
-/// Um `go install` na versão fixada, com o executável em `bin`. O Go confere o módulo no
-/// banco de somas dele (sum.golang.org).
-fn go_install(description: &str, go: &Path, module: &str, package: &str, bin: &Path) -> Fix {
-    let version = crate::downloads::version(package);
-    let description = format!("{description} (go install {module}@{version}) em {}", bin.display());
-    // O GOBIN vai pelo ambiente do processo: nada de shell no meio.
-    let mut fix = Fix::new(description, &[&go.display().to_string(), "install", &format!("{module}@{version}")]);
-    fix.env.push(("GOBIN".into(), bin.display().to_string()));
-    fix
-}
-
-/// O Delve pelo `go install` (versão fixada), com o executável na pasta de ferramentas do aylis.
-fn install_delve(go: Option<PathBuf>) -> Option<Fix> {
-    let bin = crate::dap::tools_dir()?.join("delve");
-    Some(go_install("Instala o Delve", &go?, "github.com/go-delve/delve/cmd/dlv", "delve", &bin))
-}
-
-/// O netcoredbg (Samsung, ~4 MB, do GitHub), na versão fixada.
-fn install_netcoredbg() -> Option<Fix> {
-    Fix::download("netcoredbg")
-}
-
-/// O servidor DAP do js-debug (o depurador de JavaScript do VS Code, do GitHub).
-fn install_js_debug() -> Option<Fix> {
-    Fix::download("js-debug")
-}
-
-/// O servidor de linguagem do editor de código (sugestões, ir para a declaração, os erros
-/// enquanto digita). Sem ele o editor funciona com o índice próprio dos fontes.
-fn language_server(language: Language) -> Check {
-    let t = Target::Desktop;
-    let label = "Servidor de linguagem (editor de código)";
-    if let Some(s) = crate::lsp::server(language, Path::new(".")) {
-        return Check::ok(t, label, format!("{} ({})", s.name, s.program.display()));
-    }
-    let check = Check::warning(t, label, "não instalado (o editor fica sem as sugestões e os erros do servidor)");
-    match install_language_server(language) {
-        Some(fix) => check.fix(fix),
-        None => check.help(match language {
-            Language::Pascal => "Precisa do Lazarus (lazarus-ide.org) para compilar o pasls (github.com/castle-engine/pascal-language-server)",
-            _ => "Sem instalador automático nesta plataforma",
-        }),
-    }
-}
-
-/// Instala o servidor de linguagem na pasta de ferramentas do aylis.
-fn install_language_server(language: Language) -> Option<Fix> {
-    let tools = crate::dap::tools_dir()?;
-    let dir = |name: &str| tools.join(name).display().to_string();
-    Some(match language {
-        // Pelo rustup, se houver; o Rust do pacote do Aylis (sem rustup) já traz o
-        // rust-analyzer, então o pacote (num Windows limpo o rustup não existia; 20/11).
-        Language::Rust => match crate::setup::existing_rustup() {
-            Some(rustup) => Fix::new("Instala o rust-analyzer (rustup component add rust-analyzer)", &[&rustup.display().to_string(), "component", "add", "rust-analyzer"]),
-            None => Fix::download("rust")?,
-        },
-        Language::Go => {
-            let go = crate::hostlang::find(Language::Go).ok()?.program;
-            go_install("Instala o gopls", &go, "golang.org/x/tools/gopls", "gopls", &tools.join("gopls"))
-        }
-        Language::Python => {
-            let (python, _) = python()?;
-            let version = crate::downloads::version("python-lsp-server");
-            let mut fix = Fix::new(
-                format!("Instala o python-lsp-server {version} (pip, com pyflakes, pycodestyle, autopep8 e rope) em {}", dir("pylsp")),
-                &[python.as_str(), "-m", "pip", "install", "--upgrade", "--target", &dir("pylsp"), &format!("python-lsp-server[pyflakes,pycodestyle,autopep8,rope]=={version}")],
-            );
-            // O `--target` monta tudo numa pasta temporária do `mkdtemp` e depois move: no
-            // Windows (Python 3.12.4+) ela só dá acesso ao dono, e os arquivos levam isso junto.
-            // Num terminal de administrador (ou pelo SSH do Windows) o dono é o grupo
-            // Administradores, e a IDE, sem elevação, não lia o pylsp ("Permission denied"; VM
-            // do Windows, 22/11). Depois de instalar, as permissões voltam às herdadas da pasta.
-            if cfg!(windows) {
-                fix.after = Some(["icacls", &dir("pylsp"), "/reset", "/T", "/C", "/Q"].iter().map(|s| s.to_string()).collect());
-            }
-            fix
-        }
-        Language::TypeScript => {
-            // O TypeScript fica no 5 (o 7 não tem o tsserver). O npm confere a integridade.
-            let (ts, tsls) = (crate::downloads::version("typescript"), crate::downloads::version("typescript-language-server"));
-            let npm = if cfg!(windows) { "npm.cmd" } else { "npm" };
-            Fix::new(
-                format!("Instala o typescript-language-server {tsls} e o TypeScript {ts} (npm) em {}", dir("tsls")),
-                &[npm, "install", "--prefix", &dir("tsls"), &format!("typescript@{ts}"), &format!("typescript-language-server@{tsls}")],
-            )
-        }
-        Language::CSharp => {
-            // Cada csharp-ls pede um .NET: o mais novo, o .NET mais novo; com o SDK 9 e o 8, os
-            // últimos que rodam neles.
-            let dotnet = crate::hostlang::find(Language::CSharp).ok()?.program;
-            let major = crate::env::output(&dotnet.display().to_string(), &["--version"]).and_then(|v| v.trim().split('.').next()?.parse::<u32>().ok()).unwrap_or(8);
-            let version = crate::downloads::version(match major {
-                ..=8 => "csharp-ls-net8",
-                9 => "csharp-ls-net9",
-                _ => "csharp-ls",
-            });
-            Fix::new(
-                format!("Instala o csharp-ls {version} (dotnet tool) em {}", dir("csharp-ls")),
-                &[&dotnet.display().to_string(), "tool", "install", "csharp-ls", "--version", &version, "--tool-path", &dir("csharp-ls")],
-            )
-        }
-        // O 1.38 é o último que roda no Java 17 (os de depois pedem o 21).
-        Language::Java => Fix::download("jdtls")?,
-        Language::Cpp => Fix::download("clangd")?,
-        Language::Pascal if !cfg!(windows) => {
-            // No Linux e no macOS: o mesmo pasls, com o git e o lazbuild do sistema (o Lazarus
-            // vem com o Free Pascal pelo gerenciador de pacotes). Antes não havia instalador
-            // fora do Windows (Fedora, 21/11).
-            let lazbuild = which("lazbuild").or_else(|| crate::lsp::lazarus_dir().map(|d| d.join("lazbuild")).filter(|p| p.is_file()))?;
-            let git = which("git").map_or("git".to_string(), |p| p.display().to_string());
-            let commit = crate::downloads::version("pascal-language-server");
-            let (src, out) = (dir("pasls-src"), dir("pasls"));
-            let cpu_os = format!("{}-{}", std::env::consts::ARCH, if cfg!(target_os = "macos") { "darwin" } else { "linux" });
-            // O git, se faltar (o Ubuntu não traz; 21/11), pelo gerenciador da distribuição.
-            let get_git = match (which("git"), crate::linux_deps::Manager::detect()) {
-                (None, Some(m)) if cfg!(target_os = "linux") => format!("{} && ", crate::linux_deps::as_root(&m.install_command(&["git"]))),
-                _ => String::new(),
-            };
-            let script = format!(
-                "{get_git}rm -rf '{src}' && '{git}' clone https://github.com/castle-engine/pascal-language-server '{src}' && '{git}' -C '{src}' checkout {commit} && '{git}' -C '{src}' submodule update --init --recursive && '{lazbuild}' --build-mode=Release '{src}/server/pasls.lpi' && mkdir -p '{out}' && cp '{src}/server/lib/{cpu_os}/pasls' '{out}/pasls'",
-                lazbuild = lazbuild.display()
-            );
-            Fix::new(format!("Compila o pasls (Castle Engine, commit {}) com o Lazarus em {out}", &commit[..commit.len().min(12)]), &["sh", "-c", &script])
-        }
-        Language::Pascal => {
-            // O pasls da Castle Engine, compilado com o Lazarus (que o winget instala), do
-            // GitHub pelo git (instalado antes, se faltar).
-            let src = dir("pasls-src");
-            let lazbuild = crate::lsp::lazarus_dir().map(|d| d.join("lazbuild.exe")).filter(|p| p.is_file());
-            let quiet = "--silent --accept-package-agreements --accept-source-agreements --disable-interactivity -e";
-            let mut install = String::new();
-            if lazbuild.is_none() {
-                install.push_str(&format!("winget install --id Lazarus.Lazarus {quiet} & "));
-            }
-            if which("git").is_none() {
-                install.push_str(&format!("winget install --id Git.Git {quiet} & "));
-            }
-            let git = crate::setup::git();
-            let commit = crate::downloads::version("pascal-language-server");
-            let lazbuild = lazbuild.map_or("C:\\lazarus\\lazbuild.exe".to_string(), |p| p.display().to_string());
-            Fix::new(
-                format!("{}Compila o pasls (Castle Engine, commit {}) com o Lazarus em {}", if install.is_empty() { "" } else { "Instala o Lazarus (winget) e " }, &commit[..commit.len().min(12)], dir("pasls")),
-                &[
-                    "cmd",
-                    "/C",
-                    &format!(
-                        "{install}rmdir /s /q \"{src}\" 2>nul & \"{git}\" clone https://github.com/castle-engine/pascal-language-server \"{src}\" && \"{git}\" -C \"{src}\" checkout {commit} && \"{git}\" -C \"{src}\" submodule update --init --recursive && \"{lazbuild}\" --build-mode=Release \"{src}\\server\\pasls.lpi\" && mkdir \"{out}\" 2>nul & copy /y \"{src}\\server\\lib\\x86_64-win64\\pasls.exe\" \"{out}\\pasls.exe\"",
-                        out = dir("pasls")
-                    ),
-                ],
-            )
-        }
-    })
-}
-
-fn install_python() -> Fix {
-    Fix::package_or("python", crate::setup::install_toolchain(Language::Python).unwrap_or_else(|| Fix::new("Instala o Python 3", &["python3", "--version"])))
-}
-
-/// O Python disponível: (o caminho do programa, a versão). No Windows também tenta o `py`.
-/// Cada um do PATH, não só o primeiro: o atalho da Microsoft Store (`WindowsApps\python.exe`)
-/// só abre a loja e não diz versão, e vinha antes do Python do pacote do Aylis (no fim do
-/// PATH), que nunca era achado (testado num Windows limpo em 20/11).
-pub fn python() -> Option<(String, (u32, u32, u32))> {
-    let candidates: &[&str] = if cfg!(windows) { &["python", "py", "python3"] } else { &["python3", "python"] };
-    let dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
-    candidates.iter().find_map(|name| {
-        dirs.iter().map(|d| d.join(exe(name))).filter(|p| p.is_file()).find_map(|p| {
-            let program = p.display().to_string();
-            let v = output(&program, &["--version"])?;
-            Some((program, parse_version(&v)?))
-        })
+/// Instala o rust-analyzer: pelo rustup, se houver; o Rust do pacote do Aylis (sem rustup) já
+/// traz o rust-analyzer, então o pacote (num Windows limpo o rustup não existia; 20/11).
+fn install_language_server() -> Option<Fix> {
+    Some(match crate::setup::existing_rustup() {
+        Some(rustup) => Fix::new("Instala o rust-analyzer (rustup component add rust-analyzer)", &[&rustup.display().to_string(), "component", "add", "rust-analyzer"]),
+        None => Fix::download("rust")?,
     })
 }
 
@@ -1230,16 +903,11 @@ fn vswhere(args: &[&str]) -> Option<String> {
 }
 
 /// Windows ARM64 (`aarch64-pc-windows-msvc`): o Rust com o alvo e o C++ do Visual Studio para
-/// ARM64 (o linker e o compilador de C dos crates). Só os projetos em Rust: o backend das
-/// outras linguagens precisaria das ferramentas delas para ARM64.
-fn windows_arm64(out: &mut Vec<Check>, language: Language, rust: &SharedRust) {
+/// ARM64 (o linker e o compilador de C dos crates).
+fn windows_arm64(out: &mut Vec<Check>, rust: &SharedRust) {
     let t = Target::WindowsArm64;
     if !cfg!(windows) {
         out.push(Check::ok(t, "Windows ARM64", "não se aplica (só a partir de um Windows)"));
-        return;
-    }
-    if language != Language::Rust {
-        out.push(Check::missing(t, "Linguagem", format!("{}: o Windows ARM64 por enquanto é só dos projetos em Rust", language.name())));
         return;
     }
     // As instalações do Visual Studio (o vswhere lê daqui).
@@ -1359,10 +1027,11 @@ pub fn java_bin() -> Option<PathBuf> {
             return Some(bin);
         }
     }
-    // A pasta do `javac` que responde (o /usr/bin do macOS só tem atalhos sem um JDK no sistema).
-    crate::hostlang::find(Language::Java)
-        .ok()
-        .and_then(|tc| tc.program.parent().map(Path::to_path_buf))
+    // A pasta do `javac` (o /usr/bin do macOS só tem atalhos sem um JDK no sistema: o `javac`
+    // de lá não responde sem um JDK, e o `java` ao lado não serve).
+    which("javac")
+        .filter(|javac| output(&javac.display().to_string(), &["-version"]).is_some())
+        .and_then(|javac| javac.parent().map(Path::to_path_buf))
         .filter(|b| b.join(exe("java")).is_file())
         .or_else(|| which("java").and_then(|j| j.parent().map(Path::to_path_buf)))
 }
@@ -1433,15 +1102,8 @@ pub fn android_avds(sdk: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn android(out: &mut Vec<Check>, language: Language, rust: &SharedRust) {
+fn android(out: &mut Vec<Check>, rust: &SharedRust) {
     let t = Target::Android;
-    if language.uses_host() {
-        // O app leva os forms; o código roda num servidor (o app casca é em Rust).
-        out.push(
-            Check::ok(t, "Linguagem", format!("{}: o código roda num servidor (Publicar → Servidor)", language.name()))
-                .help("No servidor: aylis-host --bridge 0.0.0.0:9443 --project <projeto> -- <comando do backend>"),
-        );
-    }
     note_android();
     // O cargo-ndk, o Java e o aparelho conectado ao mesmo tempo que o Rust (cada um roda um
     // processo).
@@ -1453,7 +1115,7 @@ fn android(out: &mut Vec<Check>, language: Language, rust: &SharedRust) {
         let java = side(s, java_check);
         let device = side(s, || {
             let mut live = Vec::new();
-            live_items(&mut live, t, language);
+            live_items(&mut live, t);
             live
         });
         rust_items(out, t, rust.get());
@@ -1583,21 +1245,15 @@ fn install_jdk() -> Fix {
     } else if cfg!(target_os = "macos") {
         Fix::new("Instala o OpenJDK 17 (Homebrew)", &["brew", "install", "openjdk@17"])
     } else {
-        crate::setup::linux_system_toolchain(Language::Java)
+        crate::setup::linux_jdk()
     }
 }
 
 // ---------------------------------------------------------------------------
 // Web
 
-fn web(out: &mut Vec<Check>, language: Language, rust: &SharedRust) {
+fn web(out: &mut Vec<Check>, rust: &SharedRust) {
     let t = Target::Web;
-    if language.uses_host() {
-        out.push(
-            Check::ok(t, "Linguagem", format!("{}: o código roda num servidor (Publicar → Servidor)", language.name()))
-                .help("No servidor: aylis-host --bridge 0.0.0.0:9443 --project <projeto> -- <comando do backend>"),
-        );
-    }
     // O wasm-bindgen ao mesmo tempo que o Rust.
     let found = std::thread::scope(|s| {
         let found = side(s, || output("wasm-bindgen", &["--version"]).and_then(|v| v.split_whitespace().nth(1).map(str::to_string)));
@@ -1638,14 +1294,10 @@ pub fn lock_version(lock: &Path, package: &str) -> Option<String> {
 // ---------------------------------------------------------------------------
 // iOS
 
-fn ios(out: &mut Vec<Check>, language: Language, rust: &SharedRust) {
+fn ios(out: &mut Vec<Check>, rust: &SharedRust) {
     let t = Target::Ios;
     if !cfg!(target_os = "macos") {
         out.push(Check::missing(t, "macOS", "o app de iOS só é gerado num Mac (exigência da Apple: Xcode)").help("Abra o projeto na IDE do Aylis num Mac"));
-        return;
-    }
-    if language.uses_host() {
-        out.push(Check::missing(t, "Linguagem", format!("projetos em {} ainda não publicam para o iOS", language.name())).help("Use Rust, ou publique para o navegador (o iPhone abre)."));
         return;
     }
     rust_items(out, t, rust.get());
@@ -1661,23 +1313,17 @@ fn ios(out: &mut Vec<Check>, language: Language, rust: &SharedRust) {
         Some(i) => Check::ok(t, "Certificado de desenvolvedor (iPhone)", &i.name),
         None => Check::warning(t, "Certificado de desenvolvedor (iPhone)", "nenhum (só para o iPhone; o simulador não precisa)").help("No Xcode: Settings → Accounts, entre com o seu Apple ID (o gratuito serve) e crie um em Manage Certificates"),
     });
-    live_items(out, t, language);
+    live_items(out, t);
 }
 
 // ---------------------------------------------------------------------------
 // Linux pelo WSL
 
-fn linux_wsl(out: &mut Vec<Check>, language: Language) {
+fn linux_wsl(out: &mut Vec<Check>) {
     let t = Target::Linux;
     if !cfg!(windows) {
         out.push(Check::ok(t, "WSL", "não se aplica (fora do Windows, a saída do sistema já é o Linux ou o macOS)"));
         return;
-    }
-    // As outras linguagens executam e publicam para o Linux pelo `aylis-tool` de Linux no WSL
-    // (a tela, o backend e o `.deb`; 21/11), que usa as mesmas peças abaixo e prepara a
-    // linguagem no Linux na primeira vez (`aylis-tool setup`).
-    if language != Language::Rust {
-        out.push(Check::ok(t, "Linguagem", format!("{}: Executar e Publicar pelo aylis-tool de Linux no WSL (a linguagem é preparada no Linux na primeira vez)", language.name())));
     }
     // O que dentro do Linux mudou o Windows não vê: vale o prazo do resultado guardado
     // (`env_cache::MAX_AGE_SECS`), o "Verificar de novo" e o "Corrigir".

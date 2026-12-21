@@ -231,7 +231,7 @@ fn screen_layout_screens_by_property_and_keyboard() {
     key(&mut ui, f, Key::Space);
     assert!(ui.get::<ScreenLayout>(s).unwrap().is_enabled("b"));
     assert_eq!(change.borrow().len(), 1);
-    // A marca volta para a propriedade (o JSON gravado e o protocolo veem).
+    // A marca volta para a propriedade (o JSON gravado e o Inspetor veem).
     assert!(matches!(ui.get_prop(s, "screens"), Ok(PropValue::String(t)) if t.contains("\"enabled\":true")));
     assert!(ui.invoke(s, "set_image_file", &[PropValue::String("zzz".into()), PropValue::String("x.png".into())]).is_err(), "id que não existe");
 }

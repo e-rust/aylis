@@ -191,7 +191,7 @@ pub fn sample(name: &str, value: f64) {
     }
 }
 
-/// Um bloco já medido por fora (o backend das outras linguagens manda o começo e a duração).
+/// Um bloco já medido por fora (a GPU, as marcas do roteiro): o começo e a duração.
 pub fn record(lane: Lane, name: &str, start: f64, duration: f64) {
     if !is_on() {
         return;

@@ -196,7 +196,7 @@ pub struct Field {
     get_text: Option<Box<GetTextFn>>,
     set_text: Option<Box<SetTextFn>>,
     validate: Option<Box<ValidateFn>>,
-    /// `on_get_text` por evento (backend remoto): textos já recebidos, por valor (JSON).
+    /// `on_get_text` por evento (por nome): textos já recebidos, por valor (JSON).
     remote_texts: RefCell<std::collections::HashMap<String, String>>,
     /// Valores pedidos e ainda sem texto (vão num evento só).
     pending_texts: RefCell<Vec<Value>>,
@@ -711,7 +711,7 @@ const FIELD_PROPS: &[PropInfo] = &[
     PropInfo::new("lookup_key_fields", PropKind::String, "Lookup"),
     PropInfo::new("lookup_result_field", PropKind::String, "Lookup"),
     PropInfo::new("on_change", PropKind::Event, "Events").event_arg(aylis_core::EventArg::Value(PropKind::String)),
-    // Por nome (backend remoto): o texto de exibição vem em lote e assíncrono; a
+    // Por nome: o texto de exibição vem em lote e assíncrono; a
     // validação chega depois e trava o `post` enquanto houver erro.
     PropInfo::new("on_get_text", PropKind::Event, "Events")
         .event_arg(aylis_core::EventArg::Value(PropKind::Record(&crate::events::GET_TEXT_REQUEST_RECORD)))

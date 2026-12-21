@@ -303,8 +303,8 @@ impl Ui {
     /// O sistema vai encerrar a sessão (desligar, reiniciar, sair da conta) e pergunta se pode: o
     /// `on_session_ending` de cada `ApplicationEvents`, na hora (o sistema espera a resposta). A
     /// recusa (o erro do handler) volta como erro, com a mensagem que o sistema mostra na tela
-    /// dos apps que seguram o desligamento; o usuário ainda pode forçar. O handler do backend que
-    /// responde depois não segura (o sistema não espera): vale como aceito.
+    /// dos apps que seguram o desligamento; o usuário ainda pode forçar. O handler que adia a
+    /// resposta não segura (o sistema não espera): vale como aceito.
     pub fn session_ending(&mut self) -> Result<(), String> {
         let mut refused: Option<String> = None;
         for app in self.application_events() {

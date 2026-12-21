@@ -29,8 +29,8 @@ O mesmo aplicativo roda no **Windows**, no **Linux**, no **macOS**, no **Android
   adaptar a qualquer tamanho de janela ou de celular.
 - **Dados sem complicação**: os componentes de dados guardam, filtram e mostram os registros, e
   as alterações vão para o servidor do seu jeito.
-- **Sua linguagem preferida**: o código do aplicativo pode ser escrito em Rust, Python,
-  TypeScript, C#, Java, Go, C++ ou Free Pascal, com o mesmo formulário.
+- **Tudo em Rust**: o formulário fica em JSON e o código do aplicativo, em Rust, compilado
+  junto com o Aylis.
 - **Aplicativos leves**: o aplicativo final leva só o que usa.
 - **Assistente de IA integrado**: a IDE conversa com o Claude, que pode montar telas, escrever
   e corrigir o código junto com você.
@@ -45,8 +45,8 @@ telas, além de uma galeria com todos os componentes.
   <img src="docs/imagens/calculadora.png" alt="A Calculadora de exemplo rodando, com duas contas no histórico" width="480">
 </p>
 
-A Calculadora (`examples/Calculadora`) é o mesmo form com o código em cada uma das oito
-linguagens.
+A Calculadora (`examples/Calculadora`) refaz o modo padrão da Calculadora do Windows 11, com
+memória, histórico e os atalhos de teclado.
 
 ## Documentação
 

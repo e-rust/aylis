@@ -11,7 +11,7 @@ use aylis_core::{
 use crate::leaf_control;
 use crate::records::is_default;
 
-/// O registro de uma tela na propriedade `screens` (no acesso tipado e no protocolo):
+/// O registro de uma tela na propriedade `screens` (no acesso tipado e no JSON):
 /// `[{"id": "1", "name": "Monitor 1", "width": 1920, "height": 1080, "enabled": true}]`.
 pub const SCREEN_RECORD: aylis_core::RecordInfo = aylis_core::RecordInfo {
     name: "ScreenRecord",
@@ -68,7 +68,7 @@ pub struct ScreenItem {
 /// estado). `locked` não deixa mudar (durante a gravação).
 ///
 /// As telas vêm da propriedade `screens` (a lista de [`SCREEN_RECORD`] em JSON, a mesma no form,
-/// no protocolo e no Rust por [`ScreenLayout::set_screens`]); as prévias, pelos métodos
+/// pelo nome e no Rust por [`ScreenLayout::set_screens`]); as prévias, pelos métodos
 /// `set_image_bytes(id, data)` (PNG ou JPEG em base64), `set_image_file(id, path)` ou, no
 /// Rust, [`ScreenLayout::set_image`]. Com o foco, ← e → passam de uma tela a outra e Espaço
 /// marca ou desmarca a destacada.
@@ -125,7 +125,7 @@ impl ScreenLayout {
         self.screens = crate::records::to_json(&records);
     }
 
-    /// A propriedade `screens` mudou pelo nome (o form, o protocolo): as telas são lidas dela.
+    /// A propriedade `screens` mudou pelo nome (o form, o Inspetor): as telas são lidas dela.
     fn after_set(&mut self, name: &str) {
         if name == "screens" {
             let records: Vec<ScreenRecord> = crate::records::parse_list(&self.screens);
@@ -205,7 +205,7 @@ impl Component for ScreenLayout {
         METHODS
     }
 
-    /// A prévia de uma tela: os bytes em base64 (o protocolo só leva texto) ou o caminho; vazio
+    /// A prévia de uma tela: os bytes em base64 (o JSON só leva texto) ou o caminho; vazio
     /// tira a prévia.
     fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[PropValue]) -> Result<PropValue, String> {
         match method {

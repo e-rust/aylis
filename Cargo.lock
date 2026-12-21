@@ -642,10 +642,11 @@ dependencies = [
 
 [[package]]
 name = "aylis"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "aylis-3d",
  "aylis-api",
+ "aylis-automation",
  "aylis-build",
  "aylis-controls",
  "aylis-controls-system",
@@ -663,21 +664,19 @@ dependencies = [
  "aylis-platform-winit",
  "aylis-project",
  "aylis-providers",
- "aylis-remote",
  "aylis-vector",
  "aylis-webview",
  "chrono",
  "chrono-tz",
  "js-sys",
  "serde_json",
- "tungstenite",
  "wasm-bindgen",
  "web-sys",
 ]
 
 [[package]]
 name = "aylis-3d"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "aylis-core",
  "bytemuck",
@@ -707,7 +706,7 @@ dependencies = [
 
 [[package]]
 name = "aylis-api"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "aylis-controls-system",
  "aylis-core",
@@ -735,26 +734,39 @@ dependencies = [
 ]
 
 [[package]]
-name = "aylis-build"
-version = "0.29.0"
+name = "aylis-automation"
+version = "0.30.0"
 dependencies = [
+ "aylis-3d",
+ "aylis-api",
+ "aylis-controls",
+ "aylis-controls-system",
+ "aylis-core",
+ "aylis-data",
+ "aylis-db",
+ "aylis-dbcontrols",
+ "aylis-docview",
+ "aylis-json",
+ "aylis-markdown",
+ "aylis-media",
+ "aylis-project",
+ "aylis-providers",
+ "aylis-vector",
+ "aylis-webview",
+ "getrandom 0.3.4",
  "serde_json",
 ]
 
 [[package]]
-name = "aylis-capi"
-version = "0.29.0"
+name = "aylis-build"
+version = "0.30.0"
 dependencies = [
- "aylis-core",
- "aylis-platform-winit",
- "aylis-remote",
- "aylis-skia",
  "serde_json",
 ]
 
 [[package]]
 name = "aylis-controls"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "aylis-controls-base",
  "aylis-controls-charts",
@@ -771,7 +783,7 @@ dependencies = [
 
 [[package]]
 name = "aylis-controls-base"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "aylis-controls-system",
  "aylis-core",
@@ -788,7 +800,7 @@ dependencies = [
 
 [[package]]
 name = "aylis-controls-charts"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "aylis-core",
  "aylis-d2d",
@@ -799,7 +811,7 @@ dependencies = [
 
 [[package]]
 name = "aylis-controls-device"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "aylis-core",
  "serde",
@@ -808,7 +820,7 @@ dependencies = [
 
 [[package]]
 name = "aylis-controls-editors"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "aylis-core",
  "image",
@@ -818,7 +830,7 @@ dependencies = [
 
 [[package]]
 name = "aylis-controls-industrial"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "aylis-core",
  "serde",
@@ -827,7 +839,7 @@ dependencies = [
 
 [[package]]
 name = "aylis-controls-system"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "aylis-core",
  "fs4",
@@ -840,7 +852,7 @@ dependencies = [
 
 [[package]]
 name = "aylis-core"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "aylis-core",
  "chrono",
@@ -853,7 +865,7 @@ dependencies = [
 
 [[package]]
 name = "aylis-d2d"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "aylis-core",
  "aylis-skia",
@@ -865,7 +877,7 @@ dependencies = [
 
 [[package]]
 name = "aylis-data"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "aylis-core",
  "hashbrown 0.17.1",
@@ -875,7 +887,7 @@ dependencies = [
 
 [[package]]
 name = "aylis-db"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "aylis-controls-system",
  "aylis-core",
@@ -897,7 +909,7 @@ dependencies = [
 
 [[package]]
 name = "aylis-dbcontrols"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "aylis-controls",
  "aylis-core",
@@ -911,7 +923,7 @@ dependencies = [
 
 [[package]]
 name = "aylis-demos"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "aylis",
  "aylis-build",
@@ -922,7 +934,7 @@ dependencies = [
 
 [[package]]
 name = "aylis-devlink"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "getrandom 0.2.17",
  "serde_json",
@@ -932,7 +944,7 @@ dependencies = [
 
 [[package]]
 name = "aylis-docview"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "aylis-controls-base",
  "aylis-core",
@@ -942,39 +954,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "aylis-host"
-version = "0.29.0"
-dependencies = [
- "anexos",
- "aylis",
- "aylis-build",
- "aylis-core",
- "aylis-devlink",
- "aylis-platform-winit",
- "aylis-project",
- "aylis-remote",
- "aylis-skia",
- "aylis-tools",
- "libc",
- "rcgen",
- "rustls",
- "rustls-native-certs",
- "rustls-pki-types",
- "serde_json",
- "tungstenite",
-]
-
-[[package]]
 name = "aylis-icons"
-version = "0.29.0"
+version = "0.30.0"
 
 [[package]]
 name = "aylis-ide"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "aylis",
  "aylis-3d",
  "aylis-api",
+ "aylis-automation",
  "aylis-build",
  "aylis-controls",
  "aylis-core",
@@ -986,7 +976,6 @@ dependencies = [
  "aylis-markdown",
  "aylis-platform-winit",
  "aylis-project",
- "aylis-remote",
  "aylis-skia",
  "aylis-tools",
  "aylis-vector",
@@ -1006,7 +995,7 @@ dependencies = [
 
 [[package]]
 name = "aylis-ide-web"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "aylis-ide",
  "wasm-bindgen",
@@ -1015,7 +1004,7 @@ dependencies = [
 
 [[package]]
 name = "aylis-json"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "aylis-controls",
  "aylis-core",
@@ -1024,7 +1013,7 @@ dependencies = [
 
 [[package]]
 name = "aylis-markdown"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "aylis-controls",
  "aylis-controls-base",
@@ -1035,7 +1024,7 @@ dependencies = [
 
 [[package]]
 name = "aylis-media"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "aylis-controls",
  "aylis-controls-system",
@@ -1071,7 +1060,7 @@ dependencies = [
 
 [[package]]
 name = "aylis-migrate"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "aylis-json",
  "aylis-project",
@@ -1081,14 +1070,14 @@ dependencies = [
 
 [[package]]
 name = "aylis-platform-console"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "aylis-platform-winit"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "accesskit",
  "accesskit_winit",
@@ -1163,7 +1152,7 @@ dependencies = [
 
 [[package]]
 name = "aylis-project"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "aylis-api",
  "aylis-build",
@@ -1181,7 +1170,7 @@ dependencies = [
 
 [[package]]
 name = "aylis-providers"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "aylis-controls",
  "aylis-core",
@@ -1221,35 +1210,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "aylis-remote"
-version = "0.29.0"
-dependencies = [
- "aylis-3d",
- "aylis-api",
- "aylis-controls",
- "aylis-controls-system",
- "aylis-core",
- "aylis-data",
- "aylis-db",
- "aylis-dbcontrols",
- "aylis-docview",
- "aylis-json",
- "aylis-markdown",
- "aylis-media",
- "aylis-project",
- "aylis-providers",
- "aylis-skia",
- "aylis-vector",
- "aylis-webview",
- "getrandom 0.3.4",
- "miniz_oxide 0.8.9",
- "serde_json",
- "web-time",
-]
-
-[[package]]
 name = "aylis-skia"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "aylis-core",
  "skia-safe",
@@ -1258,10 +1220,11 @@ dependencies = [
 
 [[package]]
 name = "aylis-tools"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "aylis-3d",
  "aylis-api",
+ "aylis-automation",
  "aylis-build",
  "aylis-controls",
  "aylis-core",
@@ -1269,7 +1232,6 @@ dependencies = [
  "aylis-docview",
  "aylis-json",
  "aylis-project",
- "aylis-remote",
  "base64 0.22.1",
  "ed25519-dalek",
  "flate2",
@@ -1309,7 +1271,7 @@ dependencies = [
 
 [[package]]
 name = "aylis-vector"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "aylis-controls",
  "aylis-core",
@@ -1321,7 +1283,7 @@ dependencies = [
 
 [[package]]
 name = "aylis-web"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "aylis-controls",
  "aylis-core",
@@ -1336,7 +1298,7 @@ dependencies = [
 
 [[package]]
 name = "aylis-webview"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "aylis-controls",
  "aylis-core",
@@ -8202,7 +8164,6 @@ dependencies = [
  "log",
  "rand 0.9.5",
  "rustls",
- "rustls-native-certs",
  "rustls-pki-types",
  "sha1",
  "thiserror 2.0.21",

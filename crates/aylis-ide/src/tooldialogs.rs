@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use aylis_controls::{Button, CheckBox, ComboBox, Form, Label, Layout, ScrollBox};
 use aylis_core::{Align, ComponentId, Ui};
-use aylis_project::{Language, Project};
+use aylis_project::Project;
 use aylis_tools::Target;
 use aylis_tools::env::Status;
 
@@ -24,12 +24,11 @@ pub struct EnvView {
     pub recheck: ComponentId,
 }
 
-/// As plataformas que o projeto aberto usa (as do `.aylisproj`; sem escolha, as que a
-/// linguagem tem neste sistema), a do Executar primeiro. São as que o "Verificar ambiente"
+/// As plataformas que o projeto aberto usa (as do `.aylisproj`; sem escolha, as que há neste
+/// sistema), a do Executar primeiro. São as que o "Verificar ambiente"
 /// confere ao abrir; as outras mostram o resultado guardado até a pessoa pedir.
 pub fn project_targets(st: &State) -> Vec<Target> {
-    let language = st.project.as_ref().map_or(Language::Rust, |p| p.language);
-    let available = Target::available(language);
+    let available = Target::available();
     let chosen: Vec<Target> = match st.project.as_ref().map(|p| &p.platforms).filter(|p| !p.is_empty()) {
         Some(list) => available.iter().copied().filter(|t| list.iter().any(|p| platform_target(p) == Some(*t))).collect(),
         None => available,
@@ -53,23 +52,15 @@ fn platform_target(key: &str) -> Option<Target> {
     }
 }
 
-/// Na primeira abertura (ou com o projeto noutra linguagem), põe em `checks` o resultado
-/// guardado em disco das plataformas que ainda não estão lá: a tela abre na hora com ele.
-/// Outra linguagem troca tudo; o que já estava (o F9 que parou) fica.
+/// Na primeira abertura, põe em `checks` o resultado guardado em disco das plataformas que
+/// ainda não estão lá: a tela abre na hora com ele. O que já estava (o F9 que parou) fica.
 fn load_stored(state: &Shared) {
     let mut st = state.borrow_mut();
-    let language = st.project.as_ref().map_or(Language::Rust, |p| p.language);
-    match st.env_language {
-        Some(l) if l == language => return,
-        Some(_) => {
-            st.checks.clear();
-            st.env_fresh.clear();
-            st.env_saved.clear();
-        }
-        None => {}
+    if st.env_loaded {
+        return;
     }
-    st.env_language = Some(language);
-    for (target, checks, saved) in aylis_tools::env_cache::cached(language) {
+    st.env_loaded = true;
+    for (target, checks, saved) in aylis_tools::env_cache::cached() {
         if !st.checks.iter().any(|c| c.target == target) {
             st.checks.extend(checks);
             st.env_saved.retain(|(t, _)| *t != target);
@@ -105,14 +96,7 @@ pub fn environment(ui: &mut Ui, state: &Shared, ids: &Ids, check: bool) {
     ui.control_mut(top).unwrap().set_align(Align::Top).set_height(34.0).set_margins([0.0, 0.0, 0.0, 8.0]);
     let recheck = ui.add(Button::new("Verificar de novo"), top);
     ui.control_mut(recheck).unwrap().set_align(Align::Right).set_width(150.0).set_style("flat");
-    let language = state.borrow().project.as_ref().map_or(Language::Rust, |p| p.language);
-    let intro = label(
-        ui,
-        top,
-        &format!("O que cada plataforma precisa (projeto em {}). Corrigir mostra o comando e pergunta antes de rodar.", language.name()),
-        Align::Client,
-        0.0,
-    );
+    let intro = label(ui, top, "O que cada plataforma precisa. Corrigir mostra o comando e pergunta antes de rodar.", Align::Client, 0.0);
     muted(ui, intro);
     let footer = ui.add(Layout::default(), form);
     ui.control_mut(footer).unwrap().set_align(Align::Bottom).set_height(36.0).set_margins([0.0, 12.0, 0.0, 0.0]);
@@ -297,7 +281,7 @@ pub fn publish(ui: &mut Ui, state: &Shared, ids: &Ids) {
         state.borrow_mut().status = "Pare o programa em execução antes de publicar (Ctrl+F2)".into();
         return;
     }
-    let d = new_dialog(ui, "Publicar", 640.0, 884.0);
+    let d = new_dialog(ui, "Publicar", 640.0, 822.0);
     let _ = ui.set_name(d.form, "frmPublicar");
     let names: Vec<&str> = Target::ALL.iter().map(|t| t.name()).collect();
     let line = field(ui, d.body, "Plataforma");
@@ -351,14 +335,11 @@ pub fn publish(ui: &mut Ui, state: &Shared, ids: &Ids) {
     let line = field(ui, d.body, "Pasta de saída");
     let out = edit(ui, line, "");
     let _ = ui.set_prop(out, "placeholder", "dist/<plataforma> (na pasta do projeto)");
-    // Android: o formato e a chave do desenvolvedor; Windows: o instalador.
-    let line = field(ui, d.body, "Servidor");
-    let backend = edit(ui, line, &project.publish.backend_url);
-    let _ = ui.set_prop(backend, "placeholder", "outras linguagens no celular e no navegador: wss://servidor:9443");
     // O `User-Agent` do HTTP do app (`publish.user_agent`).
     let line = field(ui, d.body, "User-Agent do HTTP");
     let user_agent = edit(ui, line, &project.publish.user_agent);
     let _ = ui.set_prop(user_agent, "placeholder", "vazio: o nome e a versão do aplicativo (App/1.0.0)");
+    // Android: o formato e a chave do desenvolvedor; Windows: o instalador.
     let line = field(ui, d.body, "Pacote");
     let bundle = ui.add(CheckBox::new("Android: AAB (Play Store)"), line);
     ui.control_mut(bundle).unwrap().set_align(Align::Left).set_width(230.0);
@@ -398,9 +379,9 @@ pub fn publish(ui: &mut Ui, state: &Shared, ids: &Ids) {
     let hint = label(
         ui,
         d.body,
-        "Rust: um executável só, APK/AAB, pacote web ou .app. Outras linguagens: desktop com o aylis-host; no celular e no navegador o app conecta no Servidor (aylis-host --bridge lá).",
+        "Um executável só, APK/AAB, pacote web ou .app.",
         Align::Top,
-        40.0,
+        22.0,
     );
     let _ = ui.set_prop(hint, "wrap", true);
     let _ = ui.set_prop(hint, "font_size", 12);
@@ -445,7 +426,6 @@ pub fn publish(ui: &mut Ui, state: &Shared, ids: &Ids) {
             p.publish.icon = text_of(ui, icon).replace('\\', "/");
             p.publish.keystore = text_of(ui, keystore).replace('\\', "/");
             p.publish.key_alias = text_of(ui, alias);
-            p.publish.backend_url = text_of(ui, backend);
             if let Err(e) = p.save() {
                 state2.borrow_mut().status = format!("⚠ {e}");
                 return;
@@ -726,14 +706,15 @@ pub fn translations(ui: &mut Ui, state: &Shared, ids: &Ids) {
 }
 
 // ---------------------------------------------------------------------------
-// Configurar linguagens
+// Configurar o ambiente
 
-/// O assistente "Configurar linguagens" aberto: a linha de cada linguagem (a caixa e a
-/// situação), o log da instalação, o botão e a linha de andamento.
+/// O assistente "Configurar o ambiente" aberto: a linha do Rust e a de cada plataforma (a caixa
+/// e a situação), o log da instalação, o botão e a linha de andamento.
 #[derive(Clone)]
-pub struct LanguagesView {
+pub struct SetupView {
     pub form: ComponentId,
-    pub rows: Vec<(Language, ComponentId, ComponentId)>,
+    /// O Rust: (a caixa, a situação).
+    pub rust: (ComponentId, ComponentId),
     /// As plataformas de destino: (a saída, a caixa, a situação).
     pub targets: Vec<(Target, ComponentId, ComponentId)>,
     pub log: ComponentId,
@@ -741,48 +722,43 @@ pub struct LanguagesView {
     pub progress: ComponentId,
 }
 
-/// A IDE abriu: confere as linguagens e as plataformas e, na primeira abertura nesta máquina,
-/// abre o assistente (uma vez só: `settings::SETUP_WIZARD_SHOWN`). É o lugar único de escolher
-/// o que instalar; o instalador traz só a IDE e o Rust (decidido em 16/11).
+/// A IDE abriu: confere o Rust e as plataformas e, na primeira abertura nesta máquina, abre o
+/// assistente (uma vez só: `settings::SETUP_WIZARD_SHOWN`). É o lugar único de escolher o que
+/// instalar; o instalador traz só a IDE e o Rust (decidido em 16/11).
 /// `AYLIS_IDE_NO_WIZARD` desliga (testes, MCP).
 pub fn first_run(_ui: &Ui, state: &Shared, _ids: &Ids) {
     if std::env::var_os("AYLIS_IDE_NO_WIZARD").is_some() {
         return;
     }
     state.borrow_mut().wizard_on_start = true;
-    jobs::check_languages(state);
-}
-
-/// Confere de novo quais linguagens estão instaladas (o assistente atualiza sozinho).
-pub fn check_languages(_ui: &mut Ui, state: &Shared) {
-    jobs::check_languages(state);
+    jobs::check_setup(state);
 }
 
 /// O assistente da primeira abertura, quando nenhum modal estiver aberto: aberto por cima da
 /// pergunta de confiar no projeto (o projeto aberto junto com a IDE), ele a bloqueava, e no
 /// Wayland ficava atrás da janela da IDE, travando tudo (testado no Fedora em 20/11).
-pub fn languages_when_free(ui: &mut Ui, state: &Shared, ids: &Ids) {
+pub fn setup_when_free(ui: &mut Ui, state: &Shared, ids: &Ids) {
     if ui.open_forms().iter().any(|&f| ui.is_modal(f)) {
         let (state, ids) = (state.clone(), *ids);
-        ui.set_timeout(500, move |ui| languages_when_free(ui, &state, &ids));
+        ui.set_timeout(500, move |ui| setup_when_free(ui, &state, &ids));
         return;
     }
-    languages(ui, state, ids);
+    setup(ui, state, ids);
 }
 
-/// "Configurar linguagens": marca as linguagens e a IDE instala o compilador, o depurador
-/// e o servidor de linguagem de cada uma, sem passo manual.
-pub fn languages(ui: &mut Ui, state: &Shared, ids: &Ids) {
-    if state.borrow().languages_view.is_some() {
+/// "Configurar o ambiente": marca o Rust e as plataformas e a IDE instala o compilador, o
+/// depurador e o servidor de linguagem, e o que cada plataforma pede, sem passo manual.
+pub fn setup(ui: &mut Ui, state: &Shared, ids: &Ids) {
+    if state.borrow().setup_view.is_some() {
         return;
     }
-    let form = ui.add_root(Form::new("Configurar linguagens", 720.0, 760.0));
-    let _ = ui.set_name(form, "frmLinguagens");
+    let form = ui.add_root(Form::new("Configurar o ambiente", 720.0, 600.0));
+    let _ = ui.set_name(form, "frmAmbienteInicial");
     let _ = ui.set_prop(form, "border_style", "single");
     ui.control_mut(form).unwrap().set_padding(16.0);
     let intro = ui.add(
         Label::new(
-            "Marque as linguagens e as plataformas que vai usar. A IDE instala tudo de cada uma: o compilador (ou o interpretador), o depurador e o servidor de linguagem do editor; para as plataformas, o que a publicação pede. Vem dos pacotes do Aylis ou do winget, sem perguntas; o Windows pode pedir a permissão de administrador. Volte aqui quando quiser, em Ferramentas → Configurar linguagens.",
+            "Marque o que vai usar. A IDE instala tudo: o Rust com o depurador e o servidor de linguagem do editor e, para as plataformas, o que a publicação pede. Vem dos pacotes do Aylis ou do winget, sem perguntas; o Windows pode pedir a permissão de administrador. Volte aqui quando quiser, em Ferramentas → Configurar o ambiente.",
         ),
         form,
     );
@@ -800,29 +776,20 @@ pub fn languages(ui: &mut Ui, state: &Shared, ids: &Ids) {
     muted(ui, progress);
 
     let list = ui.add(Layout::default(), form);
-    ui.control_mut(list).unwrap().set_align(Align::Top).set_height(Language::ALL.len() as f32 * 30.0 + 8.0);
-    let mut rows = Vec::new();
-    for language in Language::ALL {
+    ui.control_mut(list).unwrap().set_align(Align::Top).set_height((aylis_tools::setup::TARGETS.len() + 1) as f32 * 30.0 + 8.0);
+    let row = |ui: &mut Ui, name: &str| {
         let line = ui.add(Layout::default(), list);
         ui.control_mut(line).unwrap().set_align(Align::Top).set_height(30.0);
-        let check = ui.add(CheckBox::new(language.name()), line);
+        let check = ui.add(CheckBox::new(name), line);
         ui.control_mut(check).unwrap().set_align(Align::Left).set_width(200.0);
         let status = label(ui, line, "verificando…", Align::Client, 0.0);
         muted(ui, status);
-        rows.push((language, check, status));
-    }
-    let targets_title = caption(ui, form, "Plataformas de destino");
-    ui.control_mut(targets_title).unwrap().set_margins([0.0, 8.0, 0.0, 4.0]);
-    let target_list = ui.add(Layout::default(), form);
-    ui.control_mut(target_list).unwrap().set_align(Align::Top).set_height(aylis_tools::setup::TARGETS.len() as f32 * 30.0 + 8.0);
+        (check, status)
+    };
+    let rust = row(ui, "Rust");
     let mut targets = Vec::new();
     for (target, name, _) in aylis_tools::setup::TARGETS {
-        let line = ui.add(Layout::default(), target_list);
-        ui.control_mut(line).unwrap().set_align(Align::Top).set_height(30.0);
-        let check = ui.add(CheckBox::new(*name), line);
-        ui.control_mut(check).unwrap().set_align(Align::Left).set_width(200.0);
-        let status = label(ui, line, "verificando…", Align::Client, 0.0);
-        muted(ui, status);
+        let (check, status) = row(ui, name);
         targets.push((*target, check, status));
     }
     let log_title = caption(ui, form, "Andamento");
@@ -832,62 +799,53 @@ pub fn languages(ui: &mut Ui, state: &Shared, ids: &Ids) {
     let _ = ui.set_prop(log, "read_only", true);
     let _ = ui.set_prop(log, "font_size", 12);
 
-    state.borrow_mut().languages_view = Some(LanguagesView { form, rows: rows.clone(), targets: targets.clone(), log, install, progress });
+    state.borrow_mut().setup_view = Some(SetupView { form, rust, targets: targets.clone(), log, install, progress });
     {
         let state = state.clone();
         ui.on_click(install, move |ui, _| {
-            let chosen: Vec<Language> = rows
-                .iter()
-                .filter(|(_, check, _)| ui.get_prop(*check, "checked").ok().and_then(|v| v.to_bool().ok()).unwrap_or(false))
-                .map(|(l, _, _)| *l)
-                .collect();
-            let chosen_targets: Vec<Target> = targets
-                .iter()
-                .filter(|(_, check, _)| ui.get_prop(*check, "checked").ok().and_then(|v| v.to_bool().ok()).unwrap_or(false))
-                .map(|(t, _, _)| *t)
-                .collect();
-            if chosen.is_empty() && chosen_targets.is_empty() {
-                let _ = ui.set_prop(progress, "text", "Marque pelo menos uma linguagem ou plataforma.");
+            let checked = |ui: &Ui, check: ComponentId| ui.get_prop(check, "checked").ok().and_then(|v| v.to_bool().ok()).unwrap_or(false);
+            let with_rust = checked(ui, rust.0);
+            let chosen_targets: Vec<Target> = targets.iter().filter(|(_, check, _)| checked(ui, *check)).map(|(t, _, _)| *t).collect();
+            if !with_rust && chosen_targets.is_empty() {
+                let _ = ui.set_prop(progress, "text", "Marque pelo menos um item.");
                 return;
             }
             state.borrow_mut().setup_log.clear();
-            jobs::setup_languages(&state, chosen, chosen_targets);
-            fill_languages(ui, &state);
+            jobs::run_setup(&state, with_rust, chosen_targets);
+            fill_setup(ui, &state);
         });
     }
     let (state2, ids2) = (state.clone(), *ids);
     crate::lang::translate(ui);
     let _ = ui.show_modal(form, move |ui, _| {
-        state2.borrow_mut().languages_view = None;
+        state2.borrow_mut().setup_view = None;
         ui.free(form);
         refresh(ui, &state2, &ids2);
     });
-    if state.borrow().language_status.is_empty() {
-        jobs::check_languages(state);
+    if state.borrow().rust_status.is_none() {
+        jobs::check_setup(state);
     }
-    fill_languages(ui, state);
+    fill_setup(ui, state);
 }
 
-/// Atualiza o assistente (se estiver aberto): a situação de cada linguagem, o log e o
+/// Atualiza o assistente (se estiver aberto): a situação do Rust e das plataformas, o log e o
 /// andamento.
-pub fn fill_languages(ui: &mut Ui, state: &Shared) {
-    let Some(view) = state.borrow().languages_view.clone() else { return };
+pub fn fill_setup(ui: &mut Ui, state: &Shared) {
+    let Some(view) = state.borrow().setup_view.clone() else { return };
     let (status, target_status, log, busy, last) = {
         let st = state.borrow();
-        (st.language_status.clone(), st.target_status.clone(), st.setup_log.join("\n"), st.env_job.as_ref().map(|j| j.title.clone()), st.env_log.clone())
+        (st.rust_status.clone(), st.target_status.clone(), st.setup_log.join("\n"), st.env_job.as_ref().map(|j| j.title.clone()), st.env_log.clone())
     };
     let (ok, muted_color) = (ui.theme().color("success"), ui.theme().color("text_muted"));
     let warn = ui.theme().color("warning");
-    for (language, _, label) in &view.rows {
-        let (text, color) = match status.iter().find(|(l, _, _)| l == language) {
-            None => ("verificando…".to_string(), muted_color),
-            Some((_, true, missing)) if missing.is_empty() => ("✓ pronta".to_string(), ok),
-            Some((_, true, missing)) => (format!("instalada; falta: {}", missing.join(", ")), warn),
-            Some((_, false, _)) => ("não instalada".to_string(), muted_color),
-        };
-        let _ = ui.set_prop(*label, "text", text);
-        let _ = ui.set_prop(*label, "color", color);
-    }
+    let (text, color) = match status {
+        None => ("verificando…".to_string(), muted_color),
+        Some((true, missing)) if missing.is_empty() => ("✓ pronta".to_string(), ok),
+        Some((true, missing)) => (format!("instalada; falta: {}", missing.join(", ")), warn),
+        Some((false, _)) => ("não instalada".to_string(), muted_color),
+    };
+    let _ = ui.set_prop(view.rust.1, "text", text);
+    let _ = ui.set_prop(view.rust.1, "color", color);
     for (target, _, label) in &view.targets {
         let (text, color) = match target_status.iter().find(|(t, _)| t == target) {
             None => ("verificando…".to_string(), muted_color),
@@ -926,7 +884,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!("aylis_env_targets_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        let mut project = aylis_project::create(&base, "Alvos", Language::Rust).unwrap();
+        let mut project = aylis_project::create(&base, "Alvos").unwrap();
         let _ = std::fs::remove_dir_all(&base);
         project.platforms = vec!["windows".into(), "android".into(), "macos".into()];
         {
@@ -936,14 +894,10 @@ mod tests {
         }
         let expected = if cfg!(any(windows, target_os = "macos")) { vec![Target::Web, Target::Desktop, Target::Android] } else { vec![Target::Web, Target::Android] };
         assert_eq!(project_targets(&state.borrow()), expected);
-        // Sem escolha no projeto: as que a linguagem tem neste sistema (o WSL num Windows).
+        // Sem escolha no projeto: as que há neste sistema (o WSL num Windows).
         state.borrow_mut().project.as_mut().unwrap().platforms.clear();
         state.borrow_mut().run_target = Target::Desktop;
-        assert_eq!(project_targets(&state.borrow()), Target::available(Language::Rust));
-        // Outra linguagem: o desktop (e o WSL num Windows).
-        state.borrow_mut().project.as_mut().unwrap().language = Language::Python;
-        let expected = if cfg!(windows) { vec![Target::Desktop, Target::Linux] } else { vec![Target::Desktop] };
-        assert_eq!(project_targets(&state.borrow()), expected);
+        assert_eq!(project_targets(&state.borrow()), Target::available());
     }
 
     #[test]

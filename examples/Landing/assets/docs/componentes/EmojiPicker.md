@@ -21,6 +21,7 @@ Seletor de emoji. Tocar num emoji dispara `on_select` (o emoji em `EventArgs::Te
 |---|---|---|---|
 | `max_recent` | Máximo de recentes | inteiro | Quantos recentes guardar. |
 | `hidden_groups` | Grupos escondidos | vários de: `recent`, `smileys`, `people`, `animals`, `food`, `travel`, `activities`, `objects`, `symbols`, `flags` | As seções que não aparecem: somem da grade, da barra e da busca. |
+| `hidden_emojis` | Emojis ocultos | texto | Os emojis que não aparecem, separados por espaço (como o `recent`): somem da grade, da busca e dos recentes, sem deixar a célula vazia. O seletor de variação (U+FE0F) não conta: `☺` e `☺️` são o mesmo. |
 | `max_results` | Máximo de resultados | inteiro | Quantos resultados a busca mostra (0: todos). |
 | `hide_unsupported` | Esconder os sem suporte | lógico | Esconde o emoji que a fonte do sistema não desenha (o quadradinho, ou a sequência com ZWJ que sai em partes). Onde o renderizador não sabe dizer (o navegador), mostra. |
 

@@ -12,7 +12,7 @@ fn the_designer_shows_the_frame_content_but_keeps_it_out_of_the_form() {
     let dir = std::env::temp_dir().join(format!("aylis_ide_frames_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let mut project = aylis_project::create(&dir, "Telas", aylis_project::Language::Rust).unwrap();
+    let mut project = aylis_project::create(&dir, "Telas").unwrap();
     project.add_form("fraTopo", "").unwrap();
     std::fs::write(
         project.file(&project.form("fraTopo").unwrap().file),

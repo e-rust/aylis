@@ -19,8 +19,8 @@ pub const DEFAULT_PORT: u16 = 7341;
 /// cliente (o chat do Claude Desktop, o Claude Code...) sem instalar nada além do servidor, e
 /// por isso o Aylis não tem plugin (decidido com o autor em 08/11).
 pub const INSTRUCTIONS: &str = "\
-IDE do Aylis: framework de interface com designer; os forms em JSON e o código dos eventos numa \
-das 8 linguagens (Rust, Python, Pascal, C++, Go, C#, TypeScript, Java).
+IDE do Aylis: framework de interface em Rust com designer; os forms em JSON e o código dos \
+eventos em Rust.
 
 O projeto (a pasta do .aylisproj):
 - <Nome>.aylisproj: a configuração (project_settings, set_project_setting);
@@ -28,8 +28,9 @@ O projeto (a pasta do .aylisproj):
 uma plataforma;
 - themes/, assets/ (fonts, images, audio, video) e locales/: os temas, os arquivos e as \
 traduções do app;
-- <linguagem>/ (rust, python...): o código; src/ é do usuário e generated/ é da IDE (somente \
-leitura: generate_code refaz); code-sync.json diz o que falta portar entre as linguagens;
+- rust/: o código; src/ é do usuário e generated/ é da IDE (somente leitura: generate_code \
+refaz); code-sync.json guarda as ligações dos handlers da última geração (o renomear no form \
+renomeia no código);
 - .aylis/: da IDE, não mexa.
 
 Começo: open_project (ou new_project), session_title com um título curto (aparece na janela da \
@@ -966,7 +967,7 @@ pub const APP_COMMAND_HELP: &str = "\
 pub fn ide_tools() -> Vec<Value> {
     let s = |d: &str| json!({ "type": "string", "description": d });
     vec![
-        tool("project_info", "O projeto aberto: nome, linguagem, forms (principal, criados no início, DataModules, variantes, uses) e o form aberto.", json!({}), &[]),
+        tool("project_info", "O projeto aberto: nome, forms (principal, criados no início, DataModules, variantes, uses) e o form aberto.", json!({}), &[]),
         tool("open_form", "Abre um form (ou DataModule) do projeto no designer; `variant` abre a variante de uma plataforma (android, desktop...). Com `ide.mcp_live` desligado, abre na sua aba sem trocar a do usuário.", json!({ "name": s("nome do form"), "variant": s("variante, opcional") }), &["name"]),
         tool("list_components", "A árvore de componentes do form aberto: uma linha por componente, `nome Classe`, recuada dois espaços por nível.", json!({}), &[]),
         tool("get_component", "As propriedades de um componente do form aberto (como no layout JSON). Vazio: o form.", json!({ "component": s("nome do componente") }), &[]),
@@ -1031,7 +1032,7 @@ pub fn ide_tools() -> Vec<Value> {
         tool("dialog_click", "Clica num botão do diálogo aberto, pelo texto dele (\"OK\", \"Instalar as marcadas\", \"Fechar\"...), pelo `label` ou pelo `id` que `dialog_state` dá. Com dois botões de mesmo texto, recusa e lista os `label`/`id` de cada um.", json!({ "text": s("o texto ou o label do botão"), "id": { "type": "integer", "description": "o id do botão (de dialog_state), no lugar de text" } }), &[]),
         tool("menu", "Escolhe um item de menu da IDE, como o usuário: pelo caminho (\"Arquivo/Salvar\"; & e reticências não importam), por um caminho de menu de contexto como ide_menus lista (\"Projeto › Novo form…\") ou pelo `id` de ide_menus. Um caminho ambíguo é recusado com os candidatos.", json!({ "path": s("os textos separados por / (ou por ›, com o lugar na frente)"), "id": { "type": "integer", "description": "o id do item (de ide_menus), no lugar de path" } }), &[]),
         tool("dialog_key", "Aperta uma tecla no diálogo aberto (\"Enter\" é o OK, \"Escape\" cancela, \"Down\" desce na lista...).", json!({ "key": s("a tecla") }), &["key"]),
-        tool("sources", "Os fontes do projeto na linguagem ativa (os do Ctrl+F12).", json!({}), &[]),
+        tool("sources", "Os fontes do projeto (os do Ctrl+F12).", json!({}), &[]),
         tool(
             "usages",
             "Onde é usado, no projeto inteiro (forms e código): um componente (`form` e `component`; um Field vira o campo do dataset dele: os controles ligados, as colunas, as expressões e o nome entre aspas no código) ou um handler (`handler`).",
@@ -1069,7 +1070,7 @@ pub fn ide_tools() -> Vec<Value> {
             &[],
         ),
         tool("ide_menus", "Todos os itens dos menus da IDE (e da janela de código): o caminho e o `id` para `menu`, o atalho, se está habilitado e marcado. Os menus de contexto (clique direito) vêm uma vez só, com o lugar na frente (\"Object Inspector › (propriedade) › Ligar a campo…\") e `context` true. O que o usuário faz pelos menus, o agente faz com `menu` e os `dialog_*`.", json!({}), &[]),
-        tool("new_project", "Cria um projeto e abre: `dir` é onde criar (a pasta do projeto nasce dentro; `here`: direto em `dir`), `language` uma das 8 (padrão Rust), `kind` o tipo (padrão app; library só em Rust), `template` api: o console ou serviço em Rust nasce com uma API HTTP. Crie onde ele vai ficar: a confiança é pela pasta. Grava o guia para agentes de IA (AGENTS.md, CLAUDE.md e .mcp.json; os que existem ficam), salvo com `agent_guide` false.", json!({ "dir": { "type": "string" }, "name": { "type": "string" }, "language": { "type": "string" }, "kind": { "type": "string", "enum": ["app", "console", "service", "library"] }, "template": { "type": "string", "enum": ["api"] }, "here": { "type": "boolean" }, "agent_guide": { "type": "boolean" } }), &["dir", "name"]),
+        tool("new_project", "Cria um projeto e abre: `dir` é onde criar (a pasta do projeto nasce dentro; `here`: direto em `dir`), `kind` o tipo (padrão app), `template` api: o console ou serviço nasce com uma API HTTP. Crie onde ele vai ficar: a confiança é pela pasta. Grava o guia para agentes de IA (AGENTS.md, CLAUDE.md e .mcp.json; os que existem ficam), salvo com `agent_guide` false.", json!({ "dir": { "type": "string" }, "name": { "type": "string" }, "kind": { "type": "string", "enum": ["app", "console", "service", "library"] }, "template": { "type": "string", "enum": ["api"] }, "here": { "type": "boolean" }, "agent_guide": { "type": "boolean" } }), &["dir", "name"]),
         tool("close_project", "Fecha o projeto (volta à tela inicial).", json!({}), &[]),
         tool("rename_project", "Renomeia o projeto aberto: o nome, o arquivo .aylisproj (a pasta fica) e, no Rust, o pacote, o executável e o `main.rs` que saíram do nome. Salva, fecha e abre de novo: nas chamadas seguintes, `project` é o `path` devolvido. O identificador do app (`com.empresa.app`) fica o de antes, para o app no celular continuar o mesmo; `new_identifier` true deixa ele seguir o nome (vira outro app). Devolve o que mudou e o que ficou.", json!({ "name": s("nome novo do projeto"), "new_identifier": { "type": "boolean", "description": "o identificador do app segue o nome novo (padrão false)" } }), &["name"]),
         tool("resolve_conflict", "Resolve um arquivo aberto na IDE que mudou no disco e também tem alterações não salvas (as outras ferramentas recusam com o diff até lá): `keep` \"disk\" recarrega do disco, \"ide\" fica com a da IDE.", json!({ "file": s("o arquivo (como veio no aviso, ou relativo ao projeto)"), "keep": { "type": "string", "enum": ["disk", "ide"] } }), &["file", "keep"]),
@@ -1080,10 +1081,10 @@ pub fn ide_tools() -> Vec<Value> {
             json!({ "name": s("nome do form do frame (fraCartao)"), "folder": s("subpasta de forms/, opcional"), "width": { "type": "number" }, "height": { "type": "number" }, "host": s("form onde pôr o Frame, opcional"), "parent": s("opcional"), "frame_name": s("opcional"), "align": s("opcional") }),
             &["name"],
         ),
-        tool("move_form", "Move ou renomeia o arquivo de um form (o JSON, as variantes e o fonte dele em cada linguagem; o módulo de código sai do nome do arquivo). A aba aberta passa a gravar no lugar novo, e o código é gerado de novo.", json!({ "name": s("nome do form"), "file": s("o arquivo novo, dentro de forms/ (forms/painel/inicio.json)") }), &["name", "file"]),
+        tool("move_form", "Move ou renomeia o arquivo de um form (o JSON, as variantes e o fonte dele; o módulo de código sai do nome do arquivo). A aba aberta passa a gravar no lugar novo, e o código é gerado de novo.", json!({ "name": s("nome do form"), "file": s("o arquivo novo, dentro de forms/ (forms/painel/inicio.json)") }), &["name", "file"]),
         tool("remove_form", "Tira um form do projeto (o arquivo continua no disco).", json!({ "name": s("nome do form") }), &["name"]),
         tool("set_main_form", "Define o form principal do projeto (o que abre primeiro).", json!({ "name": s("nome do form") }), &["name"]),
-        tool("project_settings", "A configuração do projeto aberto (o .aylisproj): nome, linguagem, forms, pasta de saída (`output`), publicação (`publish`), renderizador, temas, `icons`...", json!({}), &[]),
+        tool("project_settings", "A configuração do projeto aberto (o .aylisproj): nome, forms, pasta de saída (`output`), publicação (`publish`), renderizador, temas, `icons`...", json!({}), &[]),
         tool("set_project_setting", "Muda uma chave da configuração do projeto (como Projeto → Opções) e salva. `key` com pontos para dentro (`output.dir`, `publish.version`); `value` é o JSON (`icons`: os que só o código usa). Da IDE: `ide.mcp_live` (false: seus forms sem trocar a aba do usuário) e `ide.mcp_headless` (a IDE sem janela).", json!({ "key": s("a chave (output.dir, publish.app_name...)"), "value": { "description": "o valor JSON" } }), &["key", "value"]),
         tool("targets", "Os alvos (desktop, linux, android, web, ios) e o escolhido para Executar e Compilar.", json!({}), &[]),
         tool("set_target", "Escolhe o alvo do Executar (desktop, linux, android, web, ios).", json!({ "target": s("o alvo") }), &["target"]),
@@ -1138,7 +1139,7 @@ pub fn ide_tools() -> Vec<Value> {
         ),
         tool(
             "test",
-            "Roda os testes do projeto na ferramenta da linguagem e devolve o resumo: quantos passaram e falharam, cada teste, o que os que falharam mostraram e os erros de compilação. Salva os fontes e gera o código antes. Ainda rodando depois de `max_wait`, chame de novo (espera a mesma rodada). No modo restrito, não roda.",
+            "Roda os testes do projeto (cargo test) e devolve o resumo: quantos passaram e falharam, cada teste, o que os que falharam mostraram e os erros de compilação. Salva os fontes e gera o código antes. Ainda rodando depois de `max_wait`, chame de novo (espera a mesma rodada). No modo restrito, não roda.",
             json!({ "max_wait": max_wait() }),
             &[],
         ),
@@ -1171,7 +1172,7 @@ pub fn ide_tools() -> Vec<Value> {
         tool("select", "Seleciona componentes no designer (o Object Inspector mostra o primeiro). Vazio: nenhum.", json!({ "components": { "type": "array", "items": { "type": "string" } } }), &[]),
         tool("debug_variables", "Os campos de uma variável na depuração: `reference` é o número que `debug_state` dá em cada variável (0: sem campos).", json!({ "reference": { "type": "integer" } }), &["reference"]),
         tool("debug_frame", "Escolhe um quadro da pilha (`index`, de `debug_state`): a linha no código e as variáveis passam a ser as dele.", json!({ "index": { "type": "integer" } }), &["index"]),
-        tool("breakpoint_condition", "Ponto de parada com condição (`condition`, uma expressão da linguagem) e/ou contagem de passagens (`hits`); vazias: um ponto comum.", json!({ "file": s("arquivo ou nome do form"), "line": { "type": "integer" }, "condition": s("expressão, opcional"), "hits": s("passagens, opcional") }), &["file", "line"]),
+        tool("breakpoint_condition", "Ponto de parada com condição (`condition`, uma expressão do Rust) e/ou contagem de passagens (`hits`); vazias: um ponto comum.", json!({ "file": s("arquivo ou nome do form"), "line": { "type": "integer" }, "condition": s("expressão, opcional"), "hits": s("passagens, opcional") }), &["file", "line"]),
         tool(
             "app_command",
             "Um comando para o app em execução, pelo canal de desenvolvimento (o app compilado pela IDE, com a feature `dev`; um app publicado não conecta). `command` é um comando do protocolo remoto: {\"cmd\":\"help\"} lista todos, com os argumentos. Os mais usados: tree (a árvore; passe depth e visible_only), snapshot (a imagem da janela), props, get, set, click, drag, key e type, com `target` (nome, caminho frmX.fraY.lblTotal ou id). Com mais de um app conectado, `app` escolhe (o pid ou o projeto; padrão: o último que conectou).",

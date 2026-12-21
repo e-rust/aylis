@@ -35,7 +35,7 @@ fn code_editor_navigation_cost() {
     let base = std::env::temp_dir().join(format!("aylis_perf_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).unwrap();
-    let project = aylis_project::create(&base, "Medir", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Medir").unwrap();
     aylis_project::codegen::generate(&project).unwrap();
     let file = big_source(&project.code_dir());
 

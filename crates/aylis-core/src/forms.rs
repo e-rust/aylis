@@ -169,7 +169,7 @@ impl Ui {
     /// handlers falando com ela. O form é criado fechado.
     ///
     /// A segunda ganha um nome livre (`frmCliente2`, como o frame repetido): os caminhos
-    /// (`frmCliente2.edtNome`) e o protocolo distinguem as duas, e os handlers continuam os
+    /// (`frmCliente2.edtNome`) e o Inspetor distinguem as duas, e os handlers continuam os
     /// do `frmCliente` ([`form_class`](Self::form_class)).
     pub fn create_form_instance(&mut self, name: &str) -> Result<ComponentId> {
         let fail = |message: String| Error::FormNotCreated { name: name.to_string(), message };
@@ -568,7 +568,7 @@ impl Ui {
             self.window_command(form, crate::WindowCommand::Hide);
             return false;
         }
-        // Já perguntou e o backend ainda não respondeu: o segundo pedido é a saída de
+        // Já perguntou e o handler que adiou ainda não respondeu: o segundo pedido é a saída de
         // emergência (o programa não responde).
         if self.questions.closes.contains(&form) {
             self.unresponsive_close(form);
@@ -580,7 +580,7 @@ impl Ui {
             match self.ask(form, "on_close_query", &EventArgs::None) {
             crate::question::Asked::Answered(answer) => self.close_answer(form, &answer),
             crate::question::Asked::Deferred(token) => {
-                // O backend responde depois: o form fica aberto até lá, e fecha com a resposta.
+                // O handler adiou a resposta (`Ui::defer_question`): o form fica aberto até lá, e fecha com a resposta.
                 self.questions.closes.push(form);
                 self.on_answer(token, move |ui, answer| {
                     ui.questions.closes.retain(|&f| f != form);
@@ -692,7 +692,7 @@ impl Ui {
     }
 
     /// O que fazer quando o usuário pede de novo para fechar um form cujo `on_close_query`
-    /// ainda espera o backend (o `aylis-controls` pergunta "O programa não está
+    /// ainda espera a resposta adiada (o `aylis-controls` pergunta "O programa não está
     /// respondendo. Encerrar o programa?"). Sem isso, o pedido é ignorado.
     pub fn set_unresponsive_handler(&mut self, f: impl Fn(&mut Ui, ComponentId) + 'static) {
         self.questions.unresponsive = Some(std::rc::Rc::new(f));
@@ -704,9 +704,8 @@ impl Ui {
         }
     }
 
-    /// Encerra sem esperar o backend (a saída de emergência): avisa quem cuida do backend
-    /// ([`on_terminate`](Self::on_terminate): o `aylis-host` mata o processo, a ponte
-    /// abandona a sessão) e fecha o aplicativo sem perguntar de novo.
+    /// Encerra sem esperar a resposta adiada (a saída de emergência): avisa o
+    /// [`on_terminate`](Self::on_terminate) e fecha o aplicativo sem perguntar de novo.
     pub fn terminate(&mut self) {
         if let Some(f) = self.questions.terminate.clone() {
             f(self);
@@ -716,7 +715,7 @@ impl Ui {
         self.request_close();
     }
 
-    /// Quem cuida do backend na saída de emergência ([`terminate`](Self::terminate)).
+    /// Quem é avisado na saída de emergência ([`terminate`](Self::terminate)).
     pub fn on_terminate(&mut self, f: impl Fn(&mut Ui) + 'static) {
         self.questions.terminate = Some(std::rc::Rc::new(f));
     }

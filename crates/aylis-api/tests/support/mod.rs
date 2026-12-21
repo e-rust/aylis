@@ -34,7 +34,9 @@ impl Reply {
 pub fn send(port: u16, method: &str, path: &str, headers: &[(&str, &str)], body: &str) -> Reply {
     let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
     s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
-    let mut text = format!("{method} /api{path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n", body.len());
+    // O JSON, a não ser que o teste diga outro tipo.
+    let kind = if headers.iter().any(|(n, _)| n.eq_ignore_ascii_case("content-type")) { "" } else { "Content-Type: application/json\r\n" };
+    let mut text = format!("{method} /api{path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n{kind}Content-Length: {}\r\n", body.len());
     for (n, v) in headers {
         text.push_str(&format!("{n}: {v}\r\n"));
     }

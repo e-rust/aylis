@@ -216,8 +216,9 @@ choices! {
 }
 
 choices! {
-    /// De onde vem um parâmetro.
-    ParamPlace { Path = "path", Query = "query", Header = "header", Body = "body" }
+    /// De onde vem um parâmetro. `form`: do corpo quando o pedido tem corpo (JSON ou formulário),
+    /// e da query quando não tem (a mesma rota para o GET e o POST, como as APIs que leem os dois).
+    ParamPlace { Path = "path", Query = "query", Header = "header", Body = "body", Form = "form" }
 }
 
 choices! {
@@ -872,6 +873,7 @@ impl Route {
                 Some(other) => return Err(format!("{other} e {} viram o mesmo campo no código ({field}): mude um dos nomes", p.name)),
                 None => {}
             }
+            // O `form` vale em qualquer método: sem corpo, vem da query.
             if p.place == ParamPlace::Body && !self.method.has_body() {
                 return Err(format!("{}: {} não leva corpo", p.name, self.method.verb()));
             }
@@ -1105,6 +1107,8 @@ pub struct ServerInfo {
     pub title: String,
     pub version: String,
     pub description: String,
+    /// O JSON Schema dos erros (o formato do `on_error_response`); vazio: o `problem+json`.
+    pub error_schema: String,
     pub docs: ApiDocs,
     pub docs_path: String,
     pub docs_page: String,
@@ -1200,7 +1204,9 @@ pub fn check_server(server: &ServerInfo) -> Vec<Problem> {
     let stats = server.page_path(ApiPage::Stats);
     let off = (stats.is_some() && !server.metrics).then(|| "o stats_path mostra as métricas: ligue também o metrics".to_string());
     let same = (stats.is_some() && stats == server.page_path(ApiPage::Docs)).then(|| "o docs_path e o stats_path não podem ser o mesmo".to_string());
-    cors_list(&server.cors_origins).err().into_iter().chain(proxy_list(&server.trusted_proxies).err()).chain(pages).chain(off).chain(same).map(problem).collect()
+    let schema = server.error_schema.trim();
+    let schema = (!schema.is_empty() && !matches!(serde_json::from_str::<Value>(schema), Ok(Value::Object(_)))).then(|| "o error_schema é um JSON Schema: um objeto JSON, como {\"type\": \"object\"}".to_string());
+    cors_list(&server.cors_origins).err().into_iter().chain(proxy_list(&server.trusted_proxies).err()).chain(pages).chain(off).chain(same).chain(schema).map(problem).collect()
 }
 
 impl ServerInfo {
@@ -1246,6 +1252,7 @@ pub fn server_in(layout: &Value) -> Option<ServerInfo> {
         title: text(node, "title"),
         version: text(node, "version"),
         description: text(node, "description"),
+        error_schema: text(node, "error_schema"),
         docs: choice(node, "docs"),
         docs_path: if node["docs_path"].is_null() { DEFAULT_DOCS_PATH.into() } else { text(node, "docs_path") },
         docs_page: text(node, "docs_page"),
@@ -1344,8 +1351,8 @@ pub fn call(server: &ServerInfo, module: &Module, route: &Route, values: &[(Stri
         };
         match p.place {
             ParamPlace::Path => url = url.replace(&format!("{{{}}}", p.name), &percent_encode(value)),
-            ParamPlace::Query if p.kind == ParamType::List => query.extend(value.split(';').map(|v| format!("{}={}", p.name, percent_encode(v.trim())))),
-            ParamPlace::Query => query.push(format!("{}={}", p.name, percent_encode(value))),
+            ParamPlace::Query | ParamPlace::Form if p.kind == ParamType::List => query.extend(value.split(';').map(|v| format!("{}={}", p.name, percent_encode(v.trim())))),
+            ParamPlace::Query | ParamPlace::Form => query.push(format!("{}={}", p.name, percent_encode(value))),
             ParamPlace::Header => headers.push((p.name.clone(), header_value(value)?)),
             ParamPlace::Body if p.kind == ParamType::Files => form.extend(value.split(';').map(|v| (p.name.clone(), CallPart::File(v.trim().into())))),
             ParamPlace::Body if files => form.push((p.name.clone(), if p.kind == ParamType::File { CallPart::File(value.trim().into()) } else { CallPart::Text(value.into()) })),

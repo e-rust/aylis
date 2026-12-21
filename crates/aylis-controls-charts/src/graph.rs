@@ -16,7 +16,7 @@
 //! Os eventos levam o id (texto) do nó ou do cabo; os dados ficam no próprio controle
 //! ([`NodeGraph::node`], [`NodeGraph::cable`]).
 //!
-//! Pelo registro (o form em JSON, o protocolo, a API C e as outras linguagens): as
+//! Pelo registro (o form em JSON, o Inspetor, os roteiros e o MCP): as
 //! propriedades `nodes`, `cables` e `zones` são as listas de registros ([`GRAPH_NODE`],
 //! [`GRAPH_CABLE`], [`GRAPH_ZONE`]) e seguem o que o usuário faz (arrastar um nó muda o `x` e o
 //! `y` dele; ligar e apagar cabos mudam o `cables`), e os métodos do `invoke` (`add_node`,
@@ -183,7 +183,7 @@ impl ZoneRecord {
 
 /// Uma lista de nós, cabos ou áreas que é também uma propriedade com a lista de registros em
 /// JSON (`nodes`, `cables`, `zones`): o texto é feito na hora em que alguém lê a propriedade
-/// (gravar o form, o protocolo), então ele sempre segue o que o usuário e o código mudaram, e
+/// (gravar o form, o Inspetor), então ele sempre segue o que o usuário e o código mudaram, e
 /// a pintura usa as structs, sem ler JSON.
 macro_rules! record_list {
     ($name:ident, $item:ty, $raw:ty, $record:expr) => {
@@ -1063,7 +1063,7 @@ impl Component for NodeGraph {
         Ok(result)
     }
 
-    /// As listas trocadas pela propriedade (o form, o protocolo): repinta com os itens novos.
+    /// As listas trocadas pela propriedade (o form, o Inspetor): repinta com os itens novos.
     fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
         if matches!(name, "nodes" | "cables" | "zones" | "show_grid") {
             ctx.repaint();
@@ -1229,7 +1229,7 @@ impl Component for NodeGraph {
                     match ctx.ui.ask(ctx.id, "on_node_delete", &EventArgs::Text(id.clone())) {
                         Asked::Answered(Answer::Refused(_)) => {}
                         Asked::Answered(_) => self.remove_node(&id),
-                        // O backend em outro processo responde depois: o nó sai se ele aceitar.
+                        // O handler adiou a resposta: o nó sai se ele aceitar.
                         Asked::Deferred(token) => {
                             let graph = ctx.id;
                             ctx.ui.on_answer(token, move |ui, answer| {

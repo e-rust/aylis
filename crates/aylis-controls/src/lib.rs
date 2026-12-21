@@ -103,8 +103,8 @@ pub fn register(ui: &mut Ui) {
         let text = if cfg!(debug_assertions) { e.to_string() } else { e.message.clone() };
         message_dlg(ui, &text, DlgKind::Error, &[aylis_core::ModalResult::Ok], |_, _| {});
     });
-    // O segundo pedido de fechar enquanto o backend não responde ao `on_close_query`: a saída
-    // de emergência, como o "não está respondendo" do sistema (encerra o backend junto).
+    // O segundo pedido de fechar enquanto o `on_close_query` adiado não responde: a saída
+    // de emergência, como o "não está respondendo" do sistema.
     ui.set_unresponsive_handler(|ui, _form| {
         let text = aylis_core::messages::t("O programa não está respondendo. Encerrar o programa? As alterações não salvas serão perdidas.");
         message_dlg(ui, &text, DlgKind::Warning, &[aylis_core::ModalResult::Yes, aylis_core::ModalResult::No], |ui, result| {
@@ -187,7 +187,6 @@ pub fn register(ui: &mut Ui) {
     ui.register_class::<EventInterceptor>("System");
     ui.register_class::<RenderSettings>("System");
     ui.register_class::<WindowSettings>("System");
-    ui.register_class::<BusyWatcher>("System");
     ui.register_class::<FolderWatcher>("System");
     ui.register_class::<ProcessWatcher>("System");
     ui.register_class::<OpenDialog>("System");

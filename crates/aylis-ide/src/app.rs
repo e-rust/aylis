@@ -29,7 +29,7 @@ pub struct Ids {
     pub inspector_title: ComponentId,
     /// A busca do Object Inspector (limpa ao trocar de componente).
     pub inspector_search: ComponentId,
-    /// O combo do alvo (ao lado do ▶ Executar): só as saídas da linguagem do projeto.
+    /// O combo do alvo (ao lado do ▶ Executar): só as saídas que valem neste sistema.
     pub target_combo: ComponentId,
     /// Os aparelhos Android (só aparece com a saída Android; veja `devices.rs`).
     pub device_combo: ComponentId,
@@ -543,9 +543,6 @@ pub fn build(state: Shared) -> Ide {
     // Os fontes do projeto pelo nome.
     add_item(&mut ui, project_menu, "Abrir fonte…", "Ctrl+F12", Some(|ui, _, _| crate::codewindow::open_source_dialog(ui)), &ids);
     needs_project.push(add_item(&mut ui, project_menu, "Novo fonte…", "", Some(actions::new_source_dialog), &ids));
-    needs_project.push(add_item(&mut ui, project_menu, "Pendências entre linguagens…", "", Some(|ui, s, _| {
-        crate::code_sync::open(ui, s, false);
-    }), &ids));
     // Os handlers que nenhum uso ou teste do app em execução disparou (4b).
     // As rotas da API (ApiRoute) de todos os DataModules, por módulo (pedido do autor em 15/12).
     let mi_routes = add_item(&mut ui, project_menu, "Rotas da API…", "", Some(crate::apiview::open_screen), &ids);
@@ -583,7 +580,7 @@ pub fn build(state: Shared) -> Ide {
     // Roda sem o depurador mesmo com pontos de parada.
     add_item(&mut ui, run_menu, "Executar sem depurar", "Ctrl+Shift+F9", Some(|ui, s, _| actions::run_project(ui, s)), &ids);
     add_item(&mut ui, run_menu, "Compilar e executar em release", "", Some(|ui, s, _| actions::run_release(ui, s)), &ids);
-    // Pela ferramenta de cobertura da linguagem: ao fechar o app, as linhas que rodaram na
+    // Pela ferramenta de cobertura do Rust: ao fechar o app, as linhas que rodaram na
     // calha do editor (item 38, 4c).
     add_item(&mut ui, run_menu, "Executar com cobertura", "", Some(|ui, s, _| actions::run_coverage(ui, s)), &ids);
     add_item(&mut ui, run_menu, "Limpar as marcas de execução no editor", "", Some(|ui, _, _| crate::linemarks::clear(ui)), &ids);
@@ -651,7 +648,7 @@ pub fn build(state: Shared) -> Ide {
     add_item(&mut ui, tools_menu, "Opções da IDE…", "", Some(crate::options::open), &ids);
     // O ambiente da máquina (compiladores, SDKs), não do projeto.
     add_item(&mut ui, tools_menu, "Verificar ambiente…", "", Some(|ui, s, i| crate::tooldialogs::environment(ui, s, i, true)), &ids);
-    add_item(&mut ui, tools_menu, "Configurar linguagens…", "", Some(|ui, s, i| crate::tooldialogs::languages(ui, s, i)), &ids);
+    add_item(&mut ui, tools_menu, "Configurar o ambiente…", "", Some(|ui, s, i| crate::tooldialogs::setup(ui, s, i)), &ids);
     // Os pacotes de ferramentas (o Rust, o JDK, o SDK do Android...), instalados pelo Aylis.
     add_item(&mut ui, tools_menu, "Pacotes de ferramentas…", "", Some(crate::toolpacksview::open), &ids);
     separator(&mut ui, tools_menu);
@@ -929,7 +926,7 @@ pub fn build(state: Shared) -> Ide {
             condition: Box::new(move |file, line| crate::debugger::condition_of(&s4, file, line)),
             set_condition: Box::new(move |ui, file, line, c, n| crate::debugger::set_condition(ui, &s5, file, line, c, n)),
             run_to: Box::new(move |ui, file, line| crate::debugger::run_to_cursor(ui, &s6, file, line)),
-            // Os fontes do projeto (na linguagem ativa) e onde cada nome é declarado.
+            // Os fontes do projeto e onde cada nome é declarado.
             sources: Box::new(move || match s7.borrow().project.as_ref() {
                 Some(p) => (Some(p.code_dir()), aylis_project::symbols::sources(p)),
                 None => (None, Vec::new()),
@@ -1087,7 +1084,7 @@ pub fn build(state: Shared) -> Ide {
         crate::lang::apply(&mut ui, language);
     }
     refresh(&mut ui, &state, &ids);
-    // Instalação nova (nenhuma linguagem instalada): o assistente abre sozinho.
+    // Instalação nova: o assistente abre sozinho.
     if desktop {
         crate::tooldialogs::first_run(&ui, &state, &ids);
     }
@@ -1317,17 +1314,17 @@ pub fn surface_point(ui: &Ui, ids: &Ids, p: PointF) -> PointF {
     panels::popup_at(ui, ids.surface, p)
 }
 
-/// As saídas do combo ao lado do ▶ Executar: as que valem para a linguagem do projeto neste
-/// sistema (sem projeto, o form solto só tem a prévia no desktop).
+/// As saídas do combo ao lado do ▶ Executar: as que valem neste sistema (sem projeto, o form
+/// solto só tem a prévia no desktop).
 pub fn run_targets(state: &Shared) -> Vec<aylis_tools::Target> {
     match &state.borrow().project {
-        Some(p) => aylis_tools::Target::available(p.language),
+        Some(_) => aylis_tools::Target::available(),
         None => vec![aylis_tools::Target::Desktop],
     }
 }
 
-/// Acerta o combo do alvo com a linguagem do projeto: troca a lista quando ela muda, e um
-/// alvo que deixou de valer volta para o desktop.
+/// Acerta o combo do alvo com o projeto: troca a lista quando ela muda, e um alvo que deixou
+/// de valer volta para o desktop.
 fn sync_targets(ui: &mut Ui, state: &Shared, ids: &Ids) {
     let targets = run_targets(state);
     let names = targets.iter().map(|t| t.name()).collect::<Vec<_>>().join(";");

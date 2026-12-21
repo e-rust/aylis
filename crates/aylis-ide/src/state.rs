@@ -88,8 +88,8 @@ pub struct State {
     /// Última verificação do ambiente (de cada plataforma, a conferida nesta sessão ou a
     /// guardada em disco).
     pub checks: Vec<aylis_tools::env::Check>,
-    /// A linguagem de `checks` (outro projeto em outra linguagem: relê o guardado).
-    pub env_language: Option<aylis_project::Language>,
+    /// O resultado guardado em disco já foi lido para `checks`.
+    pub env_loaded: bool,
     /// As plataformas de `checks` conferidas nesta sessão (as outras mostram o resultado
     /// guardado) e as em conferência agora.
     pub env_fresh: Vec<aylis_tools::Target>,
@@ -99,9 +99,9 @@ pub struct State {
     /// Diálogo "Verificar ambiente" aberto e a última linha da correção em andamento.
     pub env_view: Option<crate::tooldialogs::EnvView>,
     pub env_log: String,
-    /// O assistente "Configurar linguagens" aberto.
-    pub languages_view: Option<crate::tooldialogs::LanguagesView>,
-    /// As linhas da instalação das linguagens (o log do assistente).
+    /// O assistente "Configurar o ambiente" aberto.
+    pub setup_view: Option<crate::tooldialogs::SetupView>,
+    /// As linhas da instalação (o log do assistente).
     pub setup_log: Vec<String>,
     /// Ferramentas → Pacotes de ferramentas aberto, a lista (com o que a máquina já tem), a
     /// última mensagem e se a conferência ficou esperando a vaga do ambiente.
@@ -111,9 +111,9 @@ pub struct State {
     pub toolpacks_pending: bool,
     /// O resultado do "Testar as origens" nas Opções (a etiqueta), enquanto elas estão abertas.
     pub sources_view: Option<aylis_core::ComponentId>,
-    /// Cada linguagem, se o compilador está instalado e o que ainda falta (o depurador, o
-    /// servidor de linguagem...). Vazio: ainda não verificou.
-    pub language_status: Vec<(aylis_project::Language, bool, Vec<String>)>,
+    /// Se o Rust está instalado e o que ainda falta (o depurador, o servidor de linguagem...).
+    /// `None`: ainda não verificou.
+    pub rust_status: Option<(bool, Vec<String>)>,
     /// Cada plataforma de destino do assistente (`aylis_tools::setup::TARGETS`) e o que ainda
     /// falta para publicar para ela (vazio: pronta). Vazio: ainda não verificou.
     pub target_status: Vec<(aylis_tools::Target, Vec<String>)>,
@@ -213,20 +213,20 @@ impl Default for State {
             run_device: None,
             device_watch: None,
             checks: Vec::new(),
-            env_language: None,
+            env_loaded: false,
             env_fresh: Vec::new(),
             env_pending: Vec::new(),
             env_saved: Vec::new(),
             env_view: None,
             env_log: String::new(),
-            languages_view: None,
+            setup_view: None,
             setup_log: Vec::new(),
             toolpacks_view: None,
             toolpacks: Vec::new(),
             toolpacks_log: String::new(),
             toolpacks_pending: false,
             sources_view: None,
-            language_status: Vec::new(),
+            rust_status: None,
             target_status: Vec::new(),
             wizard_on_start: false,
             dev: None,

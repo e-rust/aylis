@@ -1173,7 +1173,7 @@ impl crate::Ui {
             for app in self.components().filter(|&c| self.class_name(c) == Some("ApplicationEvents")).collect::<Vec<_>>() {
                 match self.ask(app, "on_notification", &args) {
                     crate::question::Asked::Answered(answer) => open = !answer.is_refused() && answer.flag("open_window", open),
-                    // O backend responde depois: a janela não espera por ele.
+                    // O handler adiou a resposta: a janela não espera por ela.
                     crate::question::Asked::Deferred(_) => {}
                 }
             }
@@ -1967,7 +1967,7 @@ impl crate::Ui {
     /// argumento inteiro) **antes** de a janela vir para a frente, e pode recusar (o erro do
     /// handler, ou `ui.refuse("")`): o app que trata a abertura sem mostrar nada. Sem recusa, a
     /// janela ativa (ou a principal) vem para a frente, como o `Show` (a escondida na bandeja
-    /// também aparece). O handler do backend, que responde depois, também recusa: a janela
+    /// também aparece). O handler que adia a resposta (`Ui::defer_question`) também recusa: a janela
     /// espera a resposta. Os argumentos vêm de outro processo do mesmo usuário: o app valida o
     /// que usa.
     pub fn fire_second_instance(&mut self, args: Vec<String>) {
@@ -2848,8 +2848,8 @@ pub trait OleService {
 pub type OleReleaser = std::sync::Arc<dyn Fn(u64) + Send + Sync>;
 
 /// Os programas que a automação pode criar. Os do Office vêm permitidos; outro programa entra
-/// pelo código do app ([`allow_ole`]), nunca por propriedade ou protocolo: quem manda
-/// na tela de fora (um backend remoto) não escolhe o que roda nesta máquina.
+/// pelo código do app ([`allow_ole`]), nunca por propriedade: quem muda propriedades por fora
+/// (o form em JSON, o MCP) não escolhe o que roda nesta máquina.
 static OLE_ALLOWED: std::sync::RwLock<Vec<String>> = std::sync::RwLock::new(Vec::new());
 
 /// Os ProgIDs permitidos sem pedir.

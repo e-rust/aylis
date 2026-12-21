@@ -60,10 +60,10 @@ pub fn remove(state: &Shared, name: &str) -> Result<(), String> {
 type Redraw = Rc<dyn Fn(&mut Ui)>;
 
 pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
-    let Some(language) = state.borrow().project.as_ref().map(|p| p.language) else {
+    if state.borrow().project.is_none() {
         state.borrow_mut().status = "Abra um projeto primeiro".into();
         return;
-    };
+    }
     let d = new_dialog(ui, "APIs usadas", 820.0, 620.0);
     crate::apiview::only_close(ui, &d);
 
@@ -95,7 +95,7 @@ pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
             let text = {
                 let v = view.borrow();
                 match v.items.iter().find(|(n, ..)| Some(n) == v.selected.as_ref()) {
-                    Some((_, _, Ok(client))) => apiclient::sample(client, language),
+                    Some((_, _, Ok(client))) => apiclient::sample(client),
                     Some((_, _, Err(e))) => format!("⚠ {e}"),
                     None => String::new(),
                 }

@@ -19,7 +19,7 @@ use crate::prop::PropValue;
 use crate::question::{Answer, Asked};
 use crate::ui::Ui;
 
-/// Uma entrada de teclado guardada enquanto uma tecla espera a resposta do backend.
+/// Uma entrada de teclado guardada enquanto uma tecla espera a resposta adiada.
 #[derive(Clone, Debug)]
 pub(crate) enum Held {
     Down(KeyEvent),
@@ -101,12 +101,11 @@ impl Ui {
         forms
     }
 
-    /// Uma tecla espera a resposta do backend neste form, ou o backend está ocupado: a
-    /// entrada vai para a fila, em ordem (as que já esperam saem antes).
+    /// Uma tecla espera a resposta adiada de um handler neste form: a entrada vai para a fila,
+    /// em ordem (as que já esperam saem antes).
     pub(crate) fn hold_input(&mut self, root: ComponentId, held: Held) -> bool {
-        let busy = self.busy_blocks_input();
         let state = self.input.entry(root).or_default();
-        if state.draining || (!state.holding && !busy && state.held.is_empty()) {
+        if state.draining || (!state.holding && state.held.is_empty()) {
             return false;
         }
         state.held.push_back(held);
@@ -121,12 +120,9 @@ impl Ui {
         self.drain_held(root);
     }
 
-    /// Entrega a fila, em ordem, até uma tecla esperar de novo ou o backend ficar ocupado.
+    /// Entrega a fila, em ordem, até uma tecla esperar de novo.
     fn drain_held(&mut self, root: ComponentId) {
         loop {
-            if self.busy_blocks_input() {
-                return;
-            }
             let Some(state) = self.input.get_mut(&root) else { return };
             if state.holding || state.draining {
                 return;
@@ -321,8 +317,3 @@ fn pressed(answer: &Answer, c: char) -> Option<char> {
     }
 }
 
-
-/// O backend deixou de estar ocupado: as teclas que esperavam entram (veja `busy.rs`).
-pub(crate) fn release_after_busy(ui: &mut Ui, root: ComponentId) {
-    ui.drain_held(root);
-}

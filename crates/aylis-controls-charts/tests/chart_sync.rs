@@ -200,7 +200,7 @@ fn chart_sync_shares_the_zoom_window() {
     paint(&mut ui, b);
     assert_eq!(ui.get::<Chart>(a).unwrap().zoom_window(), (0.0, 1.0));
     assert_eq!(ui.get::<Chart>(b).unwrap().zoom_window(), (0.0, 1.0));
-    // Pelo nome (o protocolo): a janela.
+    // Pelo nome (o `set_prop`): a janela.
     ui.set_prop(sync, "range", r#"{"from": "Abr", "to": "Abr"}"#).unwrap();
     ui.process_posted();
     paint(&mut ui, b);

@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::{Error, Language, Project, ProjectKind, RenderOptions};
+use crate::{Error, Project, ProjectKind, RenderOptions};
 
 /// As plataformas de destino: a chave gravada no `.aylisproj` (`platforms`) e o nome.
 pub const TARGETS: [(&str, &str); 6] =
@@ -62,7 +62,7 @@ pub fn check_identifier(id: &str) -> Result<(), Error> {
 }
 
 /// Cria o projeto (como [`crate::create`]) e aplica as escolhas do assistente.
-pub fn create_with(location: &Path, name: &str, language: Language, options: &NewProjectOptions) -> Result<Project, Error> {
+pub fn create_with(location: &Path, name: &str, options: &NewProjectOptions) -> Result<Project, Error> {
     if !options.identifier.is_empty() {
         check_identifier(&options.identifier)?;
     }
@@ -70,7 +70,7 @@ pub fn create_with(location: &Path, name: &str, language: Language, options: &Ne
     if api {
         check_api(options.kind)?;
     }
-    let mut project = crate::create_kind(location, name, language, options.kind)?;
+    let mut project = crate::create_kind(location, name, options.kind)?;
     if api {
         add_api(&mut project)?;
     }
@@ -183,7 +183,7 @@ mod tests {
             permissions: vec!["camera".into(), "location".into(), "nada".into()],
             ..Default::default()
         };
-        let project = create_with(&dir, "Vendas", Language::Rust, &options).unwrap();
+        let project = create_with(&dir, "Vendas", &options).unwrap();
         let again = Project::open(&project.path).unwrap();
         assert_eq!(again.platforms, ["windows", "android"]);
         assert_eq!(again.theme, "dark");
@@ -194,10 +194,10 @@ mod tests {
         let form = again.read_form(&again.main_form).unwrap();
         assert!(form.contains("\"Permissions\"") && form.contains("camera;location"), "{form}");
         // Sem plataformas marcadas, as do modelo (o primeiro, o Desktop); o id sugerido não grava.
-        let plain = create_with(&dir, "Outro", Language::Rust, &NewProjectOptions { identifier: suggested_identifier("Outro"), ..Default::default() }).unwrap();
+        let plain = create_with(&dir, "Outro", &NewProjectOptions { identifier: suggested_identifier("Outro"), ..Default::default() }).unwrap();
         assert_eq!(plain.platforms, ["windows", "linux", "macos"]);
         assert!(plain.publish.identifier.is_empty());
-        assert!(create_with(&dir, "Errado", Language::Rust, &NewProjectOptions { identifier: "sem ponto".into(), ..Default::default() }).is_err());
+        assert!(create_with(&dir, "Errado", &NewProjectOptions { identifier: "sem ponto".into(), ..Default::default() }).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -210,7 +210,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         for (template, platforms, width, device) in [("Desktop", vec!["windows", "linux", "macos"], 1024.0, ""), ("Smartphone", vec!["android", "ios"], 412.0, "Pixel 8"), ("Web", vec!["web"], 1280.0, "")] {
             let options = NewProjectOptions { template: template.into(), ..Default::default() };
-            let project = create_with(&dir, template, Language::Rust, &options).unwrap();
+            let project = create_with(&dir, template, &options).unwrap();
             let again = Project::open(&project.path).unwrap();
             assert_eq!(again.platforms, platforms, "{template}");
             assert_eq!(again.device, device, "{template}");
@@ -230,7 +230,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let options = NewProjectOptions { kind: ProjectKind::Service, template: API_TEMPLATE.into(), ..Default::default() };
-        let project = create_with(&dir, "Loja", Language::Rust, &options).unwrap();
+        let project = create_with(&dir, "Loja", &options).unwrap();
         let form = project.dir().join("forms/status.json");
         let mut layout: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&form).unwrap()).unwrap();
         layout["root"]["children"].as_array_mut().unwrap().push(serde_json::json!({ "class": "ApiFiles", "name": "siteApp", "source": "project", "folder": "assets/site" }));
@@ -242,36 +242,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// O modelo API nas outras linguagens: o esqueleto da rota num arquivo só dela, achado pela IDE, e o
-    /// código do usuário fica como está.
-    #[test]
-    fn the_api_template_in_the_other_languages() {
-        let dir = std::env::temp_dir().join(format!("aylis-api-linguas-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        for language in Language::ALL.into_iter().filter(|l| *l != Language::Rust) {
-            let options = NewProjectOptions { kind: ProjectKind::Service, template: API_TEMPLATE.into(), ..Default::default() };
-            let project = create_with(&dir, &format!("Loja{language:?}"), language, &options).unwrap();
-            let errors = || crate::check::project(&project, None, false).into_iter().filter(|i| i.error).collect::<Vec<_>>();
-            assert_eq!(errors(), [], "{}", language.name());
-            let (file, line) = crate::apihosts::location(&project, "dmStatus", "consultar").unwrap_or_else(|| panic!("{}: sem o esqueleto", language.name()));
-            let text = std::fs::read_to_string(&file).unwrap();
-            assert!(text.lines().nth(line - 1).unwrap().contains("consultar"), "{}: {text}", language.name());
-            // Salvar só o form (o F12) também acrescenta a função de uma rota nova, sem mexer no resto.
-            let mine = format!("{text}\n\n");
-            std::fs::write(&file, &mine).unwrap();
-            let form = project.dir().join("forms/status.json");
-            let layout = std::fs::read_to_string(&form).unwrap();
-            std::fs::write(&form, layout.replace("\"consultar\"", "\"consultar\", \"rate_limit\": 5")).unwrap();
-            crate::codegen::generate_form(&project, "dmStatus").unwrap();
-            assert_eq!(std::fs::read_to_string(&file).unwrap(), mine, "{}", language.name());
-            std::fs::write(&form, layout.replace("\"consultar\"", "\"situacao\"")).unwrap();
-            crate::codegen::generate_form(&project, "dmStatus").unwrap();
-            assert!(crate::apihosts::location(&project, "dmStatus", "situacao").is_some(), "{}: {}", language.name(), std::fs::read_to_string(&file).unwrap());
-        }
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
     /// O modelo API: o servidor, o módulo com a rota, o pedido tipado e o handler no fonte do
     /// DataModule; gerar de novo não mexe no que o usuário escreveu.
     #[test]
@@ -280,7 +250,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let options = NewProjectOptions { kind: ProjectKind::Service, template: API_TEMPLATE.into(), ..Default::default() };
-        let project = create_with(&dir, "Loja", Language::Rust, &options).unwrap();
+        let project = create_with(&dir, "Loja", &options).unwrap();
         let read = |p: &str| std::fs::read_to_string(project.dir().join(p)).unwrap();
         assert!(read("rust/Cargo.toml").contains("\"api\""), "{}", read("rust/Cargo.toml"));
         assert!(!read("rust/Cargo.toml").contains("\"ui\""), "sem a parte visual");

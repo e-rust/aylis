@@ -1,15 +1,12 @@
 //! Onde estão os compiladores e as ferramentas que não ficam no PATH: um arquivo só
 //! (`%USERPROFILE%\.aylis\tools.json`, `~/.aylis/tools.json`), gravado pelas Opções da IDE e
-//! lido pelo `aylis-tool`, pela IDE, pelo instalador e pelos testes. No lugar das antigas
-//! variáveis `AYLIS_GO`, `AYLIS_DOTNET`, `AYLIS_FPC`...
+//! lido pelo `aylis-tool`, pela IDE, pelo instalador e pelos testes.
 //!
 //! Fora do `AppData` de propósito: o Claude Desktop (um pacote MSIX) dá aos processos que abre
 //! uma cópia privada do `AppData`, e a IDE aberta por ele e o instalador veriam arquivos
 //! diferentes. O de antes (`%LOCALAPPDATA%\aylis\tools.json`) é copiado uma vez ([`migrate`]).
 //!
-//! As chaves: `bun`, `node`, `dotnet`, `javac`, `java`, `go`, `vcvars` (o `vcvars64.bat` do
-//! Visual C++), `gxx`, `fpc`, `fpc_units` (a pasta das units), `makensis`, `bundletool`,
-//! `wix` e `vscode`. A assinatura de código ([`crate::codesign`]): `signtool`,
+//! As chaves: `makensis`, `iscc`, `bundletool`, `wix` e `vscode`. A assinatura de código ([`crate::codesign`]): `signtool`,
 //! `sign_thumbprint`, `sign_pfx`, `sign_dlib`, `sign_dmd` e `sign_timestamp_url` (a senha do
 //! `.pfx` nunca: só a variável `AYLIS_SIGN_PASSWORD`). O iPhone ([`crate::ios_device`]):
 //! `ios_profile` (o `.mobileprovision`) e `ios_sign_identity` (o certificado). E a compilação dos projetos em Rust: `target_dir` (a pasta de
@@ -22,18 +19,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
-/// As ferramentas que a tela de opções mostra, por linguagem: (chave, descrição).
+/// As ferramentas que a tela de opções mostra: (chave, descrição).
 pub const TOOLS: &[(&str, &str)] = &[
-    ("bun", "Bun"),
-    ("node", "Node.js"),
-    ("dotnet", "SDK do .NET (dotnet)"),
-    ("javac", "Compilador Java (javac)"),
-    ("java", "Java (java)"),
-    ("go", "Go"),
-    ("vcvars", "Visual C++ (vcvars64.bat)"),
-    ("gxx", "g++ ou clang++"),
-    ("fpc", "Free Pascal (fpc)"),
-    ("fpc_units", "Units do Free Pascal (pasta)"),
     ("makensis", "NSIS (makensis)"),
     ("bundletool", "bundletool (Android)"),
     ("wix", "WiX (wix)"),
@@ -88,7 +75,7 @@ fn read() -> Map<String, Value> {
         .unwrap_or_default()
 }
 
-/// O assistente "Configurar linguagens" já abriu sozinho nesta máquina (a primeira abertura
+/// O assistente de configuração da IDE já abriu sozinho nesta máquina (a primeira abertura
 /// da IDE; não abre de novo).
 pub const SETUP_WIZARD_SHOWN: &str = "setup_wizard_shown";
 
@@ -138,7 +125,7 @@ pub const PACKAGE_MIRRORS: &str = "package_mirrors";
 pub const PACKAGE_OFFICIAL: &str = "package_official";
 
 /// O espelho do Aylis (uma pasta do Drive com o `pacotes.json`): a origem, junto da oficial, do
-/// que o Aylis monta e não tem fabricante (o Skia de 32 bits para Android, o Free Pascal). Posto
+/// que o Aylis monta e não tem fabricante (o Skia de 32 bits para Android). Posto
 /// como espelho nas Opções, também serve para baixar tudo dele.
 pub const AYLIS_MIRROR: &str = "https://drive.google.com/drive/folders/128gDbpqvVzI_nXRe9e2J2T17v7x90zfe";
 
@@ -249,7 +236,7 @@ mod tests {
         let (old, new) = (dir.join("AppData/aylis/tools.json"), dir.join(".aylis/tools.json"));
         assert!(!migrate(&old, &new), "sem o antigo, nada");
         std::fs::create_dir_all(old.parent().unwrap()).unwrap();
-        std::fs::write(&old, r#"{"go": "C:\go\bin\go.exe"}"#).unwrap();
+        std::fs::write(&old, r#"{"makensis": "C:\nsis\makensis.exe"}"#).unwrap();
         assert!(migrate(&old, &new));
         assert_eq!(std::fs::read_to_string(&new).unwrap(), std::fs::read_to_string(&old).unwrap());
         assert!(old.is_file(), "o antigo fica (uma versão anterior ainda o lê)");

@@ -51,7 +51,7 @@ fn key(ui: &mut Ui, form: aylis_core::ComponentId, shortcut: &str) {
 #[test]
 fn f12_and_save_keep_a_line_the_agent_wrote_outside() {
     let base = temp("f12");
-    let project = aylis_project::create(&base, "Corrida", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Corrida").unwrap();
     aylis_project::codegen::generate(&project).unwrap();
     let state = shared(Document::new());
     let mut ide = app::build(state.clone());
@@ -97,7 +97,7 @@ fn f12_and_save_keep_a_line_the_agent_wrote_outside() {
 #[test]
 fn saving_over_a_file_changed_outside_becomes_a_conflict() {
     let base = temp("conflito");
-    let project = aylis_project::create(&base, "Conflito", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Conflito").unwrap();
     aylis_project::codegen::generate(&project).unwrap();
     let state = shared(Document::new());
     let mut ide = app::build(state.clone());
@@ -127,7 +127,7 @@ fn saving_over_a_file_changed_outside_becomes_a_conflict() {
 fn opened_by_an_agent_the_sources_are_read_only_for_the_user() {
     codewindow::set_opened_by_agent(true);
     let base = temp("travado");
-    let project = aylis_project::create(&base, "Travado", aylis_project::Language::Rust).unwrap();
+    let project = aylis_project::create(&base, "Travado").unwrap();
     aylis_project::codegen::generate(&project).unwrap();
     let state = shared(Document::new());
     let mut ide = app::build(state.clone());

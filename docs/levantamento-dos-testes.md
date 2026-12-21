@@ -14,12 +14,21 @@ propostas em ordem de ganho e as regras para agrupar sem perder o motivo de cada
 traz a tabela por crate (cada alvo com o que cobre, o custo e o motivo) e os achados de cada
 crate.
 
+**Depois do levantamento (0.30.0, só Rust).** Saíram as outras linguagens, o host, a API C e o
+protocolo da tela em outro processo, e com eles 27 alvos (~133 testes, ~100 s da rodada de 19/12):
+os 13 do `aylis-host`, os 3 do `aylis-capi`, 8 do `aylis-remote` (`protocol`, `flood`,
+`change_events`, `dialogs_protocol`, `remote_profile`, `api_calls`, `webview_info`,
+`protocol_cost`) e 3 do `aylis-project` (`multi_language`, `sync_hand_edits`, `desktop_shell`). O
+`aylis-remote` virou o `aylis-automation`, com os outros 4 (`mcp`, `catalog`, `hidden_by_default`,
+`script_profile`). Este documento já não traz o que saiu; os números da seção 1 e os tempos por
+pacote são os da rodada, com o que saiu descontado onde dava.
+
 ## 1. Os números da bateria
 
 | | |
 |---|---|
-| Alvos | 543 (482 arquivos de teste, os `lib`/`bin` de cada pacote, `workspace/doc` e 2 do navegador) |
-| Testes | 3.322 (mais ~60 `#[ignore]`) |
+| Alvos | 516 (543 na rodada, menos os 27 que saíram: os arquivos de teste, os `lib`/`bin` de cada pacote, `workspace/doc` e 2 do navegador) |
+| Testes | ~3.190 (3.322 na rodada, menos ~133 que saíram; mais ~50 `#[ignore]`) |
 | Compilar (`cargo test --no-run`) | **990 s** (nessa rodada, depois de a limpeza automática tirar 38,5 GB do `target`) |
 | Rodar (relógio) | **1.290 s** |
 | Soma dos tempos dos alvos | 1.471 s |
@@ -42,7 +51,7 @@ Os 3 alvos acima de 60 s são do `aylis-tools`: `apps` (311 s), `project_kinds` 
 execução.**
 
 Por pacote (soma dos alvos): `aylis-tools` 679 s, `aylis-controls` 224 s, `aylis-ide` 92 s,
-`aylis-host` 75 s, `aylis-project` 51 s, `aylis-api` 49 s, `aylis-media` 42 s, `aylis-web` 38 s;
+`aylis-project` 36 s, `aylis-api` 49 s, `aylis-media` 42 s, `aylis-web` 38 s;
 todos os outros abaixo de 30 s.
 
 ### A fila serial é o caminho crítico
@@ -76,10 +85,10 @@ cada arquivo de `tests/` é um **link do crate inteiro com as dependências**:
 | `aylis-ide` | 46 | 103 MB | **14,1 GB** |
 | `aylis-controls` | 157 | 19 MB | **10,1 GB** |
 | `aylis` (fachada) | 17 | 76 MB | 3,7 GB |
-| `aylis-remote` | 12 | 74 MB | 2,7 GB |
+| `aylis-automation` (o antigo `aylis-remote`) | 4 | 74 MB | ~0,9 GB |
 | `aylis-project` | 23 | 22 MB | 1,8 GB |
 | `aylis-dbcontrols` | 14 | 28 MB | 1,3 GB |
-| `aylis-host`, `aylis-providers`, `aylis-media`, `aylis-api`, `aylis-core` | 12–36 cada | 8–29 MB | ~1 GB cada |
+| `aylis-providers`, `aylis-media`, `aylis-api`, `aylis-core` | 12–36 cada | 8–29 MB | ~1 GB cada |
 
 O tempo de link não aparece no resumo do `test-all`, mas é provavelmente o maior custo da
 compilação incremental: mudar uma linha do `aylis-ide` religa 46 executáveis de ~100 MB; uma do
@@ -109,7 +118,7 @@ máquina) e `aylis/password_never_leaves`.
    Mover o teste de tempo (ou de banco) para um alvo próprio deixa o resto cacheável. Trocar
    relógio por contagem, como o `text_entry.rs:608` já faz, também tira a instabilidade.
 3. **`always` não precisa querer dizer "um por vez".** Hoje a mesma marca diz "não use o cache"
-   e "rode sozinho no fim". Muitos `always` só precisam da primeira (ferramentas das linguagens,
+   e "rode sozinho no fim". Muitos `always` só precisam da primeira (ferramentas,
    bancos pelas variáveis `AYLIS_TEST_*`, ler o repositório inteiro). Uma segunda marca
    (`"exclusive"`) só para câmera, microfone, áudio, GPU e medição de tempo deixaria os outros
    rodarem em paralelo. É mudança no `test_all.rs`, e o risco é o pico de memória com vários
@@ -117,17 +126,13 @@ máquina) e `aylis/password_never_leaves`.
 4. **48 alvos com 0 testes** compilam, linkam e rodam à toa. São os `lib` e `bin:*` dos
    exemplos (31, que o gerador escreve: `crates/aylis-project/src/codegen.rs:983-1002`), os `lib`
    sem `#[cfg(test)]` de `aylis-controls`, `-industrial`, `-system`, `aylis-dbcontrols`,
-   `aylis-capi`, `aylis-platform-console`, `aylis-demos`, `aylis-web`, `aylis-ide-web`,
+   `aylis-platform-console`, `aylis-demos`, `aylis-web`, `aylis-ide-web`,
    `aylis-accesskit-android`, o `bin:aylis-ide`, e testes em que todos são `#[ignore]`
-   (`aylis-controls/emoji_picker_cost`, `aylis-controls/text_grid`, `aylis-host/debug_languages`) ou
+   (`aylis-controls/emoji_picker_cost`, `aylis-controls/text_grid`) ou
    que no Windows não têm teste (`aylis-providers/ocr_macos`, os nativos do `aylis-web`). A
    correção é `test = false` (e `doctest = false`) no `Cargo.toml`.
 5. **Teste que pula conta como passou.** Vários testes voltam com `eprintln!("... pulado")` quando
    falta a ferramenta ou a variável, e o `test-all` conta como `ok`:
-   - **a conferir primeiro:** no `aylis-host`, `languages` compilaria 6 clientes (inclusive
-     `dotnet build`) e levou 2,0 s, `api_languages` faria 14 compilações em 19,8 s e
-     `kind_projects`, 14 em 9,5 s; é provável que parte das linguagens tenha sido pulada sem
-     ninguém ver;
    - `aylis-controls/charts.rs:276` (sem `AYLIS_CHARTS`), os 3 testes do `noto` (sem
      `AYLIS_SHOTS`) e `aylis-db/databases` (sem as variáveis, mas ainda ligado e rodado na fila
      serial).
@@ -151,14 +156,13 @@ máquina) e `aylis/password_never_leaves`.
    | `aylis-api/tasks.rs` | intervalo mínimo de 1 s |
    | `aylis-providers/websocket.rs` | 1,5 s |
    | `aylis-controls-system/folder_watcher` | 700 + 500 ms |
-   | `aylis-host/bridge.rs:142` | 800 ms |
    | `aylis-controls/clipboard.rs:182` e `:208` | 60 ms, com `elapsed < 60 ms` (instável) |
 
    O caminho é esperar a condição, ou deixar o intervalo do servidor configurável no teste.
 8. **Código auxiliar copiado.** São 46 `impl Canvas` de sonda só em `aylis-controls/tests` (o
    núcleo já tem o `RecordingCanvas`). `SkiaOffscreen`/`D2dOffscreen` estão em 3 arquivos. Os
    falsos de plataforma (`FakePush`, `FakeActions`) e os auxiliares `ui`/`record`/`run_for` estão
-   em 4 arquivos. O mesmo `fn ui()` se repete no `aylis-remote`. Agrupar é a hora de juntar
+   em 4 arquivos. Agrupar é a hora de juntar
    isso num `mod common` por grupo.
 9. **Nome de app no nome de arquivo.** Seis arquivos de `aylis-controls/tests` e um de
    `aylis-ide/tests` levam no nome o app que relatou os defeitos (no apêndice aparecem como
@@ -179,16 +183,15 @@ CLAUDE.md.
 | # | Proposta | Alvos | Ganho estimado | Risco |
 |---|---|---|---|---|
 | 1 | **Projetos de teste em pasta fixa, sem pid e sem apagar**, com o `Cargo.lock` do workspace; juntar o `cargo check` da API ao do `prelude_names` | `aylis-tools/project_kinds` (279 s), `prelude_names` (51 s), `static_crt` (11 s) e `build_index` (pasta nova por pid) | provável: a maior parte dos ~340 s, e parte da compilação inicial se a hipótese do achado 10 se confirmar | a pasta fixa acumula estado: limpar o projeto, não a pasta de compilação; duas sessões ao mesmo tempo precisam de trava |
-| 2 | **`aylis-tools/apps`: um `aylis-host` só** (o teste do Pascal chama `build_host()` enquanto os de cobertura usam o `coverage_host()`, e os dois cargos rodam juntos); medir o tempo por teste; o caso puro `every_app_has_all_languages...` sai do `always` | `aylis-tools/apps` (311 s) | parte dos 311 s (precisa medir por teste; o C# roda o roteiro 2× de propósito) | nenhum, se o host for o mesmo nos dois |
+| 2 | **`aylis-tools/apps`: medir o tempo por teste** (na rodada, a maior parte era das outras linguagens, que saíram na 0.30.0: o host compilado duas vezes, o C# com o roteiro 2×); o caso puro (`every_app_has_its_code`) sai do `always` | `aylis-tools/apps` (311 s na rodada) | provável: a maior parte dos 311 s já saiu com as linguagens; medir de novo | nenhum |
 | 3 | **Encurtar a fila serial**: (a) declarar os 138 alvos sem declaração; (b) separar os testes de tempo e de banco dos `lib` (achado 2), e do `aylis-tools/lib` (257 testes, `always`) os que leem o repositório ou abrem ferramentas; (c) tirar o `always` de quem não precisa (`aylis-tools/environment`, `aylis-ide/scroll_gpu`, `aylis-dbcontrols/grid`); (d) a marca `exclusive` (achado 3) | ~180 alvos | (a) ~127 s; (b)+(c) ~40 s; (d) a fila de ~975 s passa a dividir-se entre os trabalhos: provável de 1.290 s para ~500–700 s de relógio | (a) uma declaração errada faz um alvo não rodar quando devia (o resultado vem do cache); (d) pico de memória e disputa de CPU nos testes que medem tempo |
 | 4 | **Pintura repetida nos testes de pixel**: `span_monitors` compara só os controles que cruzam a divisa dos monitores (o resto já está no `partial_paint`) e usa uma escala por renderizador; `partial_paint` sai na hora quando as duas imagens são iguais, antes da comparação por tom; `web_canvas` compara só a área pintada em vez de ~830 `getImageData` da tela inteira | `aylis-controls/span_monitors` (88 s), `partial_paint` (55 s), `aylis-web/browser:web_canvas` (31 s) | provável: de ~174 s para ~40–60 s | o `partial_paint` é guarda do CLAUDE.md: a cobertura (as classes, as escalas, os renderizadores) não pode diminuir, só o custo de comparar |
-| 5 | **Menos executáveis** (`tests/<grupo>/main.rs` com um `mod` por arquivo de hoje; seção 4) | ~480 → ~170 (detalhe abaixo) | ~300 links a menos por rodada limpa; dezenas de GB a menos no `target`; ~0,4 s × ~300 de início de processo (~120 s somados, ~25 s de relógio); a compilação incremental de `aylis-ide` e `aylis-controls` fica bem mais curta | o resultado passa a ser por grupo (uma falha marca o grupo, mas o nome do teste continua na lista de falhas); testes que mexem em estado global precisam de trava ou ficam fora (seção 4) |
+| 5 | **Menos executáveis** (`tests/<grupo>/main.rs` com um `mod` por arquivo de hoje; seção 4) | ~455 → ~160 (detalhe abaixo) | ~300 links a menos por rodada limpa; dezenas de GB a menos no `target`; ~0,4 s × ~300 de início de processo (~120 s somados, ~25 s de relógio); a compilação incremental de `aylis-ide` e `aylis-controls` fica bem mais curta | o resultado passa a ser por grupo (uma falha marca o grupo, mas o nome do teste continua na lista de falhas); testes que mexem em estado global precisam de trava ou ficam fora (seção 4) |
 | 6 | **`test = false` nos 48 alvos vazios**, no gerador dos exemplos (subindo o `GENERATOR_VERSION`) e nos `Cargo.toml` | 48 alvos | 48 links e ~15 s; os 31 dos exemplos linkam o app inteiro | nenhum: não há teste neles |
-| 7 | **`aylis-host`: as linguagens num executável só**, e menos compilações da biblioteca cliente: `*_project` e `*_subfolder` num projeto só; o cliente compilado uma vez para `languages` e `bridge`. **Antes, o achado 5** (os pulados) | `languages`, `language_projects`, `kind_projects`, `api_languages`, `api_clients`, `bridge`, `python_backend` (~65 s medidos) | de até ~9 para ~3 compilações do cliente por linguagem; 6 links do binário mais pesado; as linguagens em paralelo | pico de memória (semáforo por linguagem); se hoje há linguagens puladas, o custo real é maior do que o medido |
-| 8 | **Esperas fixas por espera de condição** (achado 7) | 9 lugares | ~30 s | instabilidade se a condição não for a certa: conferir com a máquina carregada |
-| 9 | **`workspace/doc` com chave só dos 7 crates que têm doctest**; `doctest = false` nos outros; o doctest do `aylis-icons`, que repete `the_constants_are_the_pack_texts`, vira `ignore` | `workspace/doc` (27 s, quase sempre refeito: a chave soma todos os `lib`) | ~27 s na maioria das rodadas | nenhum |
-| 10 | **Tirar ou reforçar os testes fracos e os repetidos** (seção 5) | ~25 testes | pouco tempo; menos manutenção e menos falsa segurança | remover um teste que guardava um defeito: conferir o comentário de cada um |
-| 11 | **Corrigir o estado global sem trava** (achado 6) | `transitions`, `text_entry`, `aylis-3d/gpu` | nenhum tempo; tira a corrida de hoje e libera a proposta 5 | nenhum |
+| 7 | **Esperas fixas por espera de condição** (achado 7) | 8 lugares | ~29 s | instabilidade se a condição não for a certa: conferir com a máquina carregada |
+| 8 | **`workspace/doc` com chave só dos 7 crates que têm doctest**; `doctest = false` nos outros; o doctest do `aylis-icons`, que repete `the_constants_are_the_pack_texts`, vira `ignore` | `workspace/doc` (27 s, quase sempre refeito: a chave soma todos os `lib`) | ~27 s na maioria das rodadas | nenhum |
+| 9 | **Tirar ou reforçar os testes fracos e os repetidos** (seção 5) | ~25 testes | pouco tempo; menos manutenção e menos falsa segurança | remover um teste que guardava um defeito: conferir o comentário de cada um |
+| 10 | **Corrigir o estado global sem trava** (achado 6) | `transitions`, `text_entry`, `aylis-3d/gpu` | nenhum tempo; tira a corrida de hoje e libera a proposta 5 | nenhum |
 
 ## 4. Os grupos propostos (proposta 5)
 
@@ -221,7 +224,7 @@ Mexem em estado do processo, medem tempo ou memória, ou precisam da thread prin
   `SERIAL` da fila de ações.
 - **Outros crates de UI:** `aylis-core` `global_tr`, `plural`, `gpu`, `image_cache` e o teste de
   `timing`; `aylis-dbcontrols` `report` (alocador contado) e `languages`; `aylis-data` `dates` e
-  `languages`; `aylis-remote` `remote_profile` e `script_profile` (profiler global).
+  `languages`; `aylis-automation` `script_profile` (profiler global).
 - **Renderizadores:** no `aylis-d2d`, `frame_reuse`, `color_glyphs`, `text_antialias` e
   `blend_compositor`; no `aylis-skia`, `frame_reuse` e `text_antialias`.
 - **IDE e mídia:** `aylis-ide` `options_sources` e `toolpacks` (`set_var`), `scroll_gpu`
@@ -241,14 +244,13 @@ Mexem em estado do processo, medem tempo ou memória, ou precisam da thread prin
 | `aylis-providers` | 14 | 2 | `providers`, `net` (com o `websocket` dentro) |
 | `aylis-api` | 13 | 2 | `api` (os 11 `pure`), `api_banks` (`database`, `tables` e os 3 testes de banco do `store.rs`) |
 | `aylis-dbcontrols` | 14 | ~4 | `grid` (os 7 de grade, depois de tirar o limite de tempo), mais `report`, `languages` |
-| `aylis-remote` | 12 | ~5 | `protocol` + 5 arquivos pequenos com o mesmo `fn ui()`, mais os dois de profiler |
-| `aylis-host` | 12 | ~4 | `languages` (os 7), `net` (`websocket`, `wss`, `system_setup`, `class_features`) |
-| `aylis-project` | 23 | ~15 | `settings` (7 sobre o `.aylisproj` e publicar), `examples` (3 que percorrem `examples/`) |
+| `aylis-automation` | 4 | 4 | nada a juntar: `mcp`, `catalog` (lê arquivos), `hidden_by_default` e `script_profile` (profiler global) |
+| `aylis-project` | 20 | ~13 | `settings` (6 sobre o `.aylisproj` e publicar), `examples` (3 que percorrem `examples/`) |
 | `aylis-data`, `aylis-json` | 10, 9 | 3, 2 | um grupo cada, sem os de estado global |
 | renderizadores, documentos, 3D, demos | 61 | ~26 | d2d 7 → 1 (+ os 4 sozinhos), docview 6 → 1, markdown 6 → 1, vector 5 → 1, skia 4 → 1 (+ 2), demos 3 → 1, 3d 7 → 2 |
 | exemplos | 31 vazios + os com teste | só os com teste | proposta 6 |
 
-O total cai de ~530 alvos para ~170. O ganho em execução é pequeno, ~25 s de relógio, porque
+O total cai de ~505 alvos para ~160. O ganho em execução é pequeno, ~25 s de relógio, porque
 esses alvos já rodam em paralelo. O ganho grande é na compilação e no disco: na
 compilação incremental, mudar o `aylis-ide` religa ~14 executáveis em vez de 46, e mudar o
 `aylis-controls`, ~27 em vez de 157. Sugestão: começar por um piloto, `aylis-ide` ou `aylis-core`,
@@ -279,7 +281,6 @@ O detalhe de cada um, com o trecho, está no apêndice. Em resumo:
   - `auto_size.rs:60`, que repete o `focus_and_disabled`;
   - `aylis-media/microphone`, coberto por `recording.rs:106`;
   - `aylis-dbcontrols/grid`, coberto pelo `grid_requests`;
-  - `language_projects` `*_subfolder`, que faz tudo o que o `*_project` faz;
   - `aylis-db/sqlite`, que repete o contrato do `databases` só para o SQLite;
   - o doctest do `aylis-icons`.
 - **Trabalho repetido no mesmo alvo:**
@@ -301,7 +302,6 @@ O detalhe de cada um, com o trecho, está no apêndice. Em resumo:
   - os do achado 2.
 - **Referência que não confere fora do Windows:** `tests/visual/` só tem as imagens do Windows;
   no Linux e no macOS, o `plain_text` grava a imagem e passa.
-- **Colisão entre sessões:** `aylis-host/python_backend.rs:258` grava um PNG com nome fixo, sem o pid.
 
 ---
 
@@ -357,7 +357,7 @@ segundos.
 | button_choices | 16 | rádios/grupos/chips/estrelas/range/passos/progress circle/painel clicável | **0,5 s** (rodada de 19/12); barato | auditoria de 10/12 (lote botoes-escolhas) |
 | caret_handle | 2 | gota do cursor no Edit e no Memo (toque, arrastar, sumir) | **0,5 s** (rodada de 19/12); barato | comportamento móvel |
 | catalogs | 6 | Material 3 / iOS: Liquid Glass, AppBar, rail, wheel picker, bottom sheet, pintura em 3 temas | **0,5 s** (rodada de 19/12); barato-médio (3 temas × 14 classes) | catálogos M3/iOS |
-| change_by_code | 6 | `on_change` disparado por código (set_prop, tipado, protocolo), não no designer | **0,4 s** (rodada de 19/12); barato | decisão do autor de 08/11 |
+| change_by_code | 6 | `on_change` disparado por código (set_prop, tipado, comando em JSON), não no designer | **0,4 s** (rodada de 19/12); barato | decisão do autor de 08/11 |
 | charts | 10 | Chart: séries, JSON do Chart.js, legenda, clique, zoom, datas, waffle, sankey, valores nas barras | **0,6 s** (rodada de 19/12); barato (+1 teste que só grava PNG com `AYLIS_CHARTS`) | issue 19 do GitHub (valores) |
 | charts_and_drawing_behavior | 23 | correções em Chart, Pivot, Slicer, mapa, Trader, NodeGraph, PaintCanvas, Wire, animação, Path | **0,8 s** (rodada de 19/12); barato | "cada teste fixa uma correção" |
 | clipboard | 8 | área de transferência no processo, componente `Clipboard`, imagens, arquivos, fila assíncrona | **0,5 s** (rodada de 19/12); barato; sleep 60 ms por gravação (~240 ms no total); mede tempo (instável) | recurso |
@@ -447,7 +447,7 @@ segundos.
     - `emoji.rs:79` `map_projection_round_trips_and_parses_markers` (projeção do MapView) está no
       arquivo do EmojiPicker.
     Baratos, mas no lugar errado; não justificam executável próprio.
-11. Asserts só de registro/nome, já conferidos pelo catálogo (`cargo test -p aylis-remote --test
+11. Asserts só de registro/nome, já conferidos pelo catálogo (`cargo test -p aylis-automation --test
     catalog`): `global_hotkey.rs:188` `the_properties_and_events_are_in_the_registry`,
     `approved_features.rs:209` `form_position_main_form_center_has_a_name`,
     `dialogs_and_notices.rs:184` `a_new_empty_state_has_no_action_button` (um `get_prop` do padrão;
@@ -651,7 +651,7 @@ para mudar uma linha do crate.
 | property_inspector | 5 | `PropertyInspector`: editor por tipo, `on_error`, filtro, releitura | 0,5 s; barato | 11/12 |
 | push | 11 | `PushNotifications` com serviço falso, regras, toque, ações | 0,4 s; barato; **estado global** (fila de push do processo, `static SERIAL: Mutex`) ; disco temporário | auditoria dispositivos B4 |
 | quasar_controls | 18 | Knob, SlideItem, Uploader, OptionGroup, ChatBubble, Parallax | 0,4 s; barato; disco temporário (1 arquivo) | — |
-| questions | 8 | eventos que perguntam (Rust x remoto), fila de teclas, `char_map`, `ApplicationEvents`, tecla Voltar | 0,5 s; barato | item 3; 14/11 |
+| questions | 8 | eventos que perguntam, fila de teclas, `char_map`, `ApplicationEvents`, tecla Voltar | 0,5 s; barato | item 3; 14/11 |
 | radio | 3 | `Nfc` e `Bluetooth` com serviços falsos | 0,5 s; barato | — |
 | recording | 4 | EventRecorder e Analytics, formato antigo, dado sensível mascarado | 0,5 s; barato; disco temporário (pastas) | segurança: senha não entra na gravação |
 | recording_widgets | 9 | RecordButton, ScreenLayout, notify, LevelMeter, Label, MediaCard pelo mouse; medidor parado não pede quadros | 0,5 s; barato | — |
@@ -762,7 +762,7 @@ para mudar uma linha do crate.
   `LevelMeter.vertical` (`:563-565`). Só a metade do `SeekBar` e as funções puras conferem algo.
 - icon_stroke_width.rs:60 `the_icon_stroke_width_property_is_registered_by_name_in_appearance`: confere o
   tipo, a categoria e o valor padrão de uma propriedade. É uma conferência de catálogo; o
-  `cargo test -p aylis-remote --test catalog` e o teste de rótulos provavelmente já cobrem. Fraco, mas barato.
+  `cargo test -p aylis-automation --test catalog` e o teste de rótulos provavelmente já cobrem. Fraco, mas barato.
 - modern.rs:568 `platform_themes_exist_and_every_control_paints_in_each_look`: a segunda metade cria 35
   painéis × 9 controles e só confere `p.paths > 0`. Pegaria um pânico, não um desenho errado. A primeira
   metade (33 temas, 19 famílias, cores) é útil, mas são números fixos (`assert_eq!(names.len(), 33)`) que
@@ -1085,7 +1085,7 @@ filtrado pela divisa, de 88 s para algo em torno de 15 a 25 s (provável).
 | aylis-controls-charts/chart_sync | 6 | `border_width`, `padding`, `highlight_index`, `on_hover`, `ChartSync` | barato (0,3 s) | recurso |
 | aylis-controls-charts/huge_series | 8 (+3 ignorados) | gráfico com milhões de pontos; as medições `#[ignore]` gravam em `medicoes/` | barato (0,9 s) | medição de 26/11 |
 | aylis-controls-charts/node_graph_grid | 1 (+1 ignorado) | custo da grade de pontos do NodeGraph quase constante | barato (0,5 s); mede tempo (`Instant`) no teste que roda | pedido de um app (29/11) |
-| aylis-controls-charts/node_graph_registry | 4 | NodeGraph pelo registro (`nodes`, `cables`, `zones`, `invoke`) | barato (0,3 s) | protocolo e outras linguagens |
+| aylis-controls-charts/node_graph_registry | 4 | NodeGraph pelo registro (`nodes`, `cables`, `zones`, `invoke`) | barato (0,3 s) | o registro (JSON, roteiros e MCP) |
 | aylis-controls-device/lib | 3 | `actions.rs`, `sensors.rs` | barato (0,3 s) | unidade |
 | aylis-controls-editors/lib | 2 | `animated_text.rs` | barato (0,3 s) | unidade |
 | aylis-controls-industrial/lib | 0 | — | 0,3 s só para subir o processo | — |
@@ -1154,161 +1154,17 @@ filtrado pela divisa, de 88 s para algo em torno de 15 a 25 s (provável).
    (sem asserção) a virar exemplo ou medição, e `otp_length_shrink_and_on_complete` que não confere o evento
    do nome.
 
-## Levantamento dos testes: núcleo, dados, protocolo e host
+## Levantamento dos testes: núcleo, dados e automação
 
-Escopo: `aylis-core`, `aylis-json`, `aylis-data`, `aylis-dbcontrols`, `aylis-remote`, `aylis-host`,
-`aylis-capi`, `aylis-devlink`, `aylis-platform-console` e `aylis-platform-winit`.
+Escopo: `aylis-core`, `aylis-json`, `aylis-data`, `aylis-dbcontrols`, `aylis-automation` (o antigo
+`aylis-remote`), `aylis-devlink`, `aylis-platform-console` e `aylis-platform-winit`.
 Só leitura. Os tempos vêm da rodada de 19/12 (segundos por alvo, com o início do
 processo). Eles não incluem compilação nem link: o custo de compilar e linkar cada executável é
 estimado à parte.
 
-Observação geral: o `test-all` roda os alvos de um pacote **um depois do outro**. A soma do
-`aylis-host` é cerca de 75 s (20+12+11+10+10+5+2+1,5+1,4+1+0,9+0,5+0,3), provavelmente o caminho
-mais longo desta parte. Os outros pacotes são de alvos baratos (0,3 a 0,9 s cada), e quase todo o
-custo deles vem do número de executáveis: link, disco e início do processo.
-
----
-
-### aylis-host
-
-| alvo | nº testes | o que cobre | custo (19/12) | motivo |
-|---|---|---|---|---|
-| api_languages | 7 (+1 ignorado) | Uma API de serviço por linguagem: cria o projeto, gera e compila os esqueletos (respondem 501), põe o código do teste, gera de novo, compila de novo e confere rotas, tipos, upload de 1,3 MB, banco/transação, JWT/API key, ApiTable, ApiTask, WebSocket e SSE | 19,8 s; caro: processo, compila projeto (2× por linguagem), rede/porta, disco temporário, mede tempo (20 pedidos < 3 s) | Ponta a ponta das APIs em cada linguagem; o `published_api` é `#[ignore = "compila o Aylis otimizado"]` |
-| api_clients | 7 (+1 ignorado) | O cliente gerado por linguagem contra o servidor do `examples/Anexos` (relançado como subprocesso do próprio teste) e contra uma API de eco; o `big_replies_cross_the_bridge` repete o Python pela ponte | 11,7 s; caro: processo (host + servidor Anexos por teste), compila projeto, rede/porta, disco temporário | O cliente gerado; o `serve` é `#[ignore]` de propósito (é o servidor que os outros abrem) |
-| language_projects | 11 | Projeto da IDE por linguagem: `on_show` com handler, gerar de novo mantém o corpo, compila e roda pelo host. Os `*_subfolder` repetem com o form numa subpasta e um fonte do formato antigo movido | 11,4 s; caro: compila projeto (2× por linguagem; o Go 1×), processo, disco temporário | Geração e compilação por linguagem; a subpasta veio de um pedido (form em `forms/painel/`) |
-| bridge | 8 | `--bridge` com o demo TS no Bun; o roteiro de sessões (2 telas, exceção, handler lento, broadcast) em Python, TS, Go, C#, Java, C++ e Pascal | 9,9 s; caro: processo, compila o backend de teste, rede/porta, **sleep fixo de 800 ms** por linguagem, mede tempo (< 2 s) | Ponte e sessões |
-| kind_projects | 15 | Console e serviço em 7 linguagens (cria, gera, preenche handler, compila, roda); a biblioteca recusada fora do Rust | 9,5 s; caro: compila projeto (2× por linguagem: console e serviço), processo, poll de 100 ms | Tipos de projeto nas outras linguagens |
-| wss | 1 | Host `--connect wss://` com certificado gerado (rcgen), mais a recusa sem a autoridade | 4,7 s; médio: processo (2 hosts), rede/porta, disco temporário | Segurança do transporte |
-| languages | 6 | Os demos de `clients/` (TS em Node e Bun, Java, Go, C#, C++, Pascal) pelo `--selftest` | 2,0 s; caro quando as ferramentas existem: compila cliente, processo | Itens 3 e 16 (on_close_query, ajudante do delta) |
-| websocket | 2 | Host `--connect ws://` num backend de teste; `--listen` recusado | 1,5 s; médio: processo, porta | Segurança: a tela conecta, nunca o contrário |
-| system_setup | 1 | Formatos da região chegam ao NumberBox; o FolderWatcher avisa o backend | 1,4 s; médio: processo, porta, disco temporário, notify | `always` pela região e pelo notify |
-| python_backend | 3 | Backend Python de cadastro com SQLite; envio de outras threads; `on_create` de DataModule de início | 1,0 s; médio: processo (python), disco temporário | Itens do protocolo (delta, before_post) |
-| debug_languages | 0 (6 ignorados) | Depurar cada linguagem na IDE (DAP) | 0,9 s (só compila e lista); janela, depuradores | `#[ignore]`: abre janela e precisa dos depuradores |
-| bin:aylis-host | 4 | Unitários: vagas da ponte por IP, wss aceito, Origin recusada, mensagem enorme fecha | 0,5 s; barato: porta | Segurança/limites do protocolo |
-| class_features | 1 | Lê os `Cargo.toml` e confere que toda classe de desktop tem a feature no host | 0,3 s; barato (texto) | Classe que existe e não liga no host |
-
-#### Achados
-
-1. **Linguagens provavelmente puladas em silêncio (a verificar antes de qualquer outra coisa).**
-   `languages` levou 2,0 s com 6 testes "ok". Só o `dotnet build clients/csharp`
-   (`languages.rs:107`) costuma levar mais do que isso, e o C++ por `cl`, Java e Pascal somam
-   mais. Do mesmo jeito, `api_languages` com 14 compilações em 19,8 s e `kind_projects` com 14 em
-   9,5 s. Cada teste faz `return eprintln!("... pulado")` quando não acha a ferramenta
-   (`languages.rs:86`, `:96`, `:105`, `:133`, `:141`; `language_projects.rs:206-208`;
-   `kind_projects.rs:77-82`; `api_languages.rs:372-376`; `api_clients.rs:130-135`;
-   `bridge.rs:11-13`, `:156-157`, `:165-166`, `:188`...) e conta como **passou**. Provável: no
-   ambiente do `test-all` (o processo do Claude, com o PATH e o `%USERPROFILE%\.aylis\tools.json`
-   dele) parte das ferramentas não foi achada. Duas consequências: (a) os tempos de 19/12
-   subestimam o custo real desses alvos; (b) eles podem estar sem conferir nada nas linguagens.
-   Sugestão: o `test-all` (ou um `AYLIS_TEST_LANGUAGES=required`) transformar "pulado" em falha, ou
-   ao menos contar os pulados no `medicoes/testes.json`.
-
-2. **INEFICIENTE: a mesma biblioteca cliente é compilada até ~9 vezes por linguagem num `test-all`.**
-   Por linguagem compilada:
-   - `languages` compila 1×: o demo, `languages.rs:89/98/107/121/153`;
-   - `bridge` 1×: o backend de sessões, de novo com `clients/java`, `clients/go`, `clients/pascal`;
-     `bridge.rs:190/201/217/239/282`;
-   - `language_projects` 2×: `*_project` e `*_subfolder`; `language_projects.rs:263`;
-   - `kind_projects` 2×: console e serviço; `kind_projects.rs:103`;
-   - `api_languages` 2×: os esqueletos e depois o código do teste; `api_languages.rs:393` e `:423`;
-   - `api_clients` 1×: `api_clients.rs:150`.
-
-   Cada `hostlang::build` copia e compila o cliente dentro do projeto (`.aylis/build`). Go e .NET
-   têm cache próprio; javac, `cl`/g++ e fpc recompilam tudo a cada vez.
-
-3. **REDUNDANTE (parcial): `language_projects::*_project` × `*_subfolder`.**
-   `try_project(lang, true)` (`language_projects.rs:205-279`) faz tudo o que `try_project(lang, false)`
-   faz: on_show, ScrollBox, gerar de novo sem perder o corpo, compilar e rodar. A diferença é que o
-   form principal fica em `forms/painel/` e entra o `frmVendas`. O único caminho que só o
-   `*_project` cobre é o form principal na raiz de `forms/`. Um projeto só, com `frmPrincipal` na
-   raiz e o `frmVendas` mais um terceiro form em subpastas com o mesmo nome de arquivo, cobre os
-   dois com **uma** compilação por linguagem em vez de duas (o Go não tem `_subfolder`).
-
-4. **AGRUPÁVEL/REDUNDANTE (parcial): `api_languages` (estágio dos esqueletos) × `kind_projects::service`.**
-   Os dois criam um projeto `ProjectKind::Service` por linguagem e compilam
-   (`api_languages.rs:129-130` e `:393`; `kind_projects.rs:87` e `:103`). O estágio "esqueletos
-   compilam e respondem 501" já prova que o serviço gerado compila na linguagem. O
-   `kind_projects::service` acrescenta o `on_start`/`on_stop` (o `on_stop` uma vez). Juntar é
-   possível, mas o `api_languages` tira de propósito os `on_*` do modelo
-   (`api_languages.rs:134-135`: "o teste só tem os dele"). **Risco:** acopla dois roteiros
-   diferentes. Prioridade baixa, depois dos itens 2 e 3.
-
-5. **INEFICIENTE: sleep fixo.** `bridge.rs:142`: `std::thread::sleep(Duration::from_millis(800))`
-   depois de `drop(a)`, para o backend logar "saiu". Dá 7 × 0,8 s; os testes rodam em paralelo no
-   executável, então a perda real fica perto de 0,8 s. Melhor ler o stderr até aparecer "saiu", com
-   prazo.
-
-6. **INSTÁVEL (mede tempo), de propósito:**
-   - `api_languages.rs:207` (20 pedidos de 300 ms em < 3 s: prova que são atendidos ao mesmo
-     tempo);
-   - `bridge.rs:127` (a tela B não espera a A: < 2 s).
-
-   Os dois têm motivo e folga grande. Com 7 linguagens compilando ao mesmo tempo na máquina
-   carregada, podem falhar. O CLAUDE.md já cita o `bridge` como instável com a máquina carregada.
-
-7. **Colisão de arquivo:** `python_backend.rs:258` usa um nome fixo,
-   `temp_dir().join("aylis_host_python_test.png")`, sem o pid. Duas sessões rodando o `test-all` ao
-   mesmo tempo escrevem no mesmo PNG, e o teste confere o tamanho dele (`:273`). Os outros testes
-   usam o pid.
-
-8. **REDUNDANTE (parcial): `websocket::a_backend_drives_the_screen_over_websocket` × `wss`.**
-   O `wss` diz que "manda o mesmo roteiro do teste de WebSocket" (`wss.rs:41`), só que por TLS. O
-   caminho ws puro também é exercido pelo `bridge` e pelo `system_setup` (`--connect ws://`). Fraco
-   como redundância: o teste é barato e é o mais simples para localizar uma falha. O
-   `the_host_no_longer_waits_for_a_backend` (`websocket.rs:45-50`) é uma conferência de segurança
-   (sem `--listen`) e precisa ficar.
-
-9. **`wss` leva 4,7 s para 1 teste.** Provável: a carga das raízes do sistema
-   (`rustls-native-certs`) nos dois hosts lançados, mais o rcgen. Não é sleep. Não investiguei
-   além disso.
-
-10. **Peso de link:** os 12 executáveis de `tests/` do `aylis-host` linkam as
-    `dev-dependencies`: `aylis-tools`, `aylis-build`, o `aylis` com skia e o
-    `anexos` (`examples/Anexos/rust`, só o `api_clients` usa). `websocket`, `wss`,
-    `system_setup`, `class_features` e `python_backend` são arquivos de 1 a 3 testes que pagam um
-    link inteiro desse tamanho.
-
-11. **Separação proposital:** nenhum teste do host diz que precisa de processo próprio. Os
-    diretórios e portas são por pid e por linguagem (`aylis_proj_*`, `aylis_kind_*`,
-    `aylis_apilang_*`, `aylis_api_*`, porta 0), então juntar em um executável não cria colisão. A
-    exceção é o PNG do item 7. O `api_clients` relança o próprio executável com
-    `serve --exact --ignored` (`api_clients.rs:35-36`). Se ele for para um executável de grupo, o
-    teste `serve` tem de ir junto com o mesmo nome (o caminho continua o `current_exe`).
-
-#### Agrupamentos propostos
-
-**A. Um executável "linguagens" (`tests/languages/main.rs`)** com `mod demos; mod projects;
-mod kinds; mod api; mod api_clients; mod sessions; mod python_backend;`.
-- Entram: `languages`, `language_projects`, `kind_projects`, `api_languages`, `api_clients`,
-  `bridge` e `python_backend`.
-- Ganho: 6 links a menos do executável mais pesado do workspace. Uma entrada só no
-  `test-inputs.json`. Os testes de linguagens diferentes rodam em paralelo no mesmo processo; hoje
-  os alvos de um pacote rodam um depois do outro. A soma de 19/12 (~65 s) tende a virar o tempo do
-  alvo mais lento.
-- Abre caminho para o ganho maior: um `OnceLock` por linguagem com a ferramenta achada
-  (`hostlang::find` uma vez), e um cliente compilado uma vez para `languages` e `bridge`. Para
-  Java e Pascal: um `javac`/`fpc` só, com `Demo.java` e `SessionsBackend.java` na mesma pasta de
-  saída.
-- Risco: mais compiladores ao mesmo tempo, mais RAM. A memória do autor pede `CARGO_BUILD_JOBS=2`
-  com várias sessões; dá para limitar com um semáforo por linguagem dentro do executável. Uma
-  falha num teste não esconde as outras, porque cada `#[test]` continua separado. O nome do alvo
-  muda (`aylis-host/languages`): o `CLAUDE.md` cita
-  `cargo test -p aylis-host --test languages --test language_projects`.
-
-**B. `language_projects`: um projeto por linguagem em vez de dois** (achado 3).
-- Ganho: 5 a 6 compilações a menos por rodada completa (Java, C#, C++ e Pascal são as caras).
-- Risco: uma falha na subpasta passa a esconder a conferência do form na raiz. Para não perder a
-  mensagem, mantenha as duas conferências separadas, com o nome do form em cada `assert`.
-
-**C. Um executável "protocolo do host"** (`tests/transport/main.rs`) com
-`mod websocket; mod wss; mod system_setup; mod class_features;`.
-- Ganho: 3 links a menos. São 5 testes que hoje somam ~7,9 s.
-- Risco: baixo. Portas efêmeras e pastas por pid. O `system_setup` é `always` (região e notify),
-  então o grupo inteiro passa a ser `always`. Se isso pesar, deixe o `system_setup` fora: são só
-  1,4 s.
-
-**D. `api_languages`: os esqueletos e o código do teste numa compilação só?** Não recomendo.
-Conferir que o esqueleto gerado compila e responde 501 é justamente o motivo do primeiro estágio.
+Observação geral: o `test-all` roda os alvos de um pacote **um depois do outro**. Os pacotes desta
+parte são de alvos baratos (0,3 a 0,9 s cada), e quase todo o custo deles vem do número de
+executáveis: link, disco e início do processo.
 
 ---
 
@@ -1543,67 +1399,27 @@ executáveis a menos. Risco: baixo. `report` e `languages` ficam sozinhos.
 
 ---
 
-### aylis-remote
+### aylis-automation
+
+O antigo `aylis-remote`, sem o protocolo: os comandos em JSON do Inspetor, dos roteiros de teste e
+do MCP. Os tempos são os da rodada de 19/12, ainda com o nome antigo.
 
 | alvo | nº testes | o que cobre | custo | motivo |
 |---|---|---|---|---|
-| protocol | 29 | Comandos do protocolo: create/set/get, eventos, batch, dados, diálogos, drag, deflate, versão | 0,7 s; barato | — |
 | mcp | 17 | McpServer: HTTP em 127.0.0.1, token, ferramentas, recursos, avisos, ponte stdio | 2,9 s; médio: rede/porta, threads, `set_var` (`mcp.rs:290`, nome com o pid) | Auditoria D4, D6, B17 |
-| flood | 1 (+1 ignorado) | Enxurrada de 20 mil `set` com Skia CPU 1920×1080: fila limitada e a tela pinta | 1,8 s; médio: threads, Skia | 26/11; o `flood_cost` é `#[ignore]` (medição, grava `medicoes/`) |
-| change_events | 3 | set dispara on_change e load/create não; segunda janela; tecla física | 1,1 s; barato | Conferência de 08/11 |
 | catalog | 2 | `components.json` em dia com o registro | 0,9 s; barato; lê o catálogo | — |
-| dialogs_protocol | 3 | prompt, ícone do message_dlg, show_modal em container | 0,7 s; barato | — |
 | hidden_by_default | 3 | Popover escondido no designer | 0,7 s; barato | — |
-| remote_profile | 2 | Profiler mede o handler remoto | 0,7 s; barato; sleep de 30 ms no handler (proposital) | **Arquivo próprio de propósito:** "o profiler é um estado global" |
-| script_profile | 1 | `"profile"` do roteiro mede os handlers | 0,8 s; barato; sleep nos handlers (proposital); disco temporário | Usa o mesmo profiler global |
-| api_calls | 1 | api_call só do backend do app | 0,7 s; barato | — |
-| webview_info | 1 | on_message do WebView com a URL no info | 0,7 s; barato | — |
-| protocol_cost | 0 (1 ignorado) | Medição do protocolo | 1,0 s (compila e lista) | `#[ignore]` (medição em release) |
-| lib | 4 | inbox e respostas grandes da API | 0,9 s; barato | — |
+| script_profile | 1 | `"profile"` do roteiro mede os handlers | 0,8 s; barato; sleep nos handlers (proposital); disco temporário | **Arquivo próprio de propósito:** "o profiler é um estado global" |
 
 #### Achados
 
-- **Proposital:** `remote_profile` e `script_profile` precisam ficar em processos diferentes um do
-  outro e de qualquer grupo, porque os dois ligam o profiler global.
-- **AGRUPÁVEL:** `api_calls` (20 linhas, 1 teste), `webview_info` (32 linhas, 1 teste),
-  `dialogs_protocol`, `hidden_by_default` e `change_events` repetem o mesmo `fn ui()` do
-  `protocol.rs` (`register_all` mais o `execute`). Encaixam como módulos do `protocol`.
-- `flood` (não ignorado) confere `run.frames >= 2` durante 20 mil mensagens
-  (`flood.rs:203-207`): depende do orçamento de 8 ms por rodada, e é provável que fique instável
-  com a máquina carregada. Está no seu próprio executável por causa do Skia e do `#[ignore]` de
-  medição. Manter.
+- **Proposital:** `script_profile` precisa ficar num processo só dele, fora de qualquer grupo,
+  porque liga o profiler global.
 - `mcp` usa `set_var` com o nome por pid. Junto com outros testes, continua seguro: ninguém mais lê
   essa variável.
-- `dialogs_protocol`, `hidden_by_default` e `remote_profile` estão "(sem declaração)": parecem
-  puros.
+- `hidden_by_default` está "(sem declaração)": parece puro.
 
-#### Agrupamentos propostos
-
-**A. `tests/protocol/main.rs`** com `protocol`, `change_events`, `dialogs_protocol`,
-`hidden_by_default`, `api_calls` e `webview_info`.
-- Ganho: de 6 executáveis para 1 (~4,6 s de alvos que viram ~1 s) e um `fn ui()` comum.
-- Risco: baixo; tudo em `Ui` local.
-
-`mcp`, `flood`, `catalog` (lê arquivos), `remote_profile`, `script_profile` e `protocol_cost`
-ficam como estão.
-
----
-
-### aylis-capi
-
-| alvo | nº testes | o que cobre | custo | motivo |
-|---|---|---|---|---|
-| capi | 2 | Usa a C ABI como um cliente C: execute, eventos, render; recusa de outra thread | 0,9 s; barato | — |
-| post | 0 (`harness = false`) | `aylis_post` de outras threads com janela real e laço de eventos | 1,8 s; janela | **Proposital:** `harness = false`, o laço precisa da thread principal (`Cargo.toml:23-26`; `post.rs:4-5`); `always` |
-| lib | 0 | — | 0,5 s | — |
-
-#### Achados
-
-- `post` aparece como "0 testes" no `medicoes/testes.json`. Com `harness = false` o `main` faz as
-  conferências, mas a contagem não as vê; o status vem do código de saída. Numa máquina sem tela,
-  "o teste avisa e passa" (`post.rs:5`): outro caso de "passou" que pode não ter conferido nada.
-- `lib` com 0 testes: `[lib] test = false` economiza o alvo.
-- Nada a agrupar: `post` não pode ir para um executável com harness.
+Nada a agrupar: são 4 alvos, e `catalog` (lê arquivos) e `script_profile` ficam como estão.
 
 ### aylis-devlink
 
@@ -1645,39 +1461,23 @@ principal). Não dá para agrupá-los com harness.
 
 ### Resumo desta parte
 
-Os 5 maiores ganhos:
+Os 3 maiores ganhos:
 
-1. **Conferir se as linguagens estão sendo puladas em silêncio no `aylis-host`.** Os tempos de 19/12
-   sugerem isso: `languages` com 6 compilações em 2,0 s, `api_languages` com 14 em 19,8 s,
-   `kind_projects` com 14 em 9,5 s. Todos contam "pulado" como passou. Antes de otimizar, fazer o
-   pulado aparecer (falhar ou contar). Se as ferramentas estiverem presentes, o custo real desses
-   alvos é bem maior que o medido, e os itens 2 e 3 ganham peso.
-2. **`aylis-host`: um executável "linguagens" e menos compilações por linguagem.** Juntar
-   `languages`, `language_projects`, `kind_projects`, `api_languages`, `api_clients`, `bridge` e
-   `python_backend`. Hoje rodam em série (~65 s em 19/12) e são 7 links do binário mais pesado (com
-   o `anexos` e o `aylis-tools`). Juntos, os testes de cada linguagem rodam em paralelo. Fundir
-   `*_project` com `*_subfolder` num projeto só tira 5 a 6 compilações por rodada. Compilar o
-   cliente uma vez para `languages` e `bridge` tira mais 5. Hoje são até ~9 compilações da
-   biblioteca cliente por linguagem. Risco: mais RAM no pico; limite por semáforo.
-3. **`aylis-core`: de 36 executáveis de `tests/` para ~6.** Um `tests/core/main.rs` com os 30
+1. **`aylis-core`: de 36 executáveis de `tests/` para ~6.** Um `tests/core/main.rs` com os 30
    arquivos que só usam `Ui` local. Ficam fora `global_tr`, `plural`, `gpu` e `image_cache` (estado
    do processo, separação proposital) e o `timing`. Tirar o teste de `timing.rs` do src para um
    `tests/timing.rs` deixa o `lib` cacheável. Ganho: ~30 links e ~10 s de início de processo por
    rodada sem cache, e muito disco.
-4. **`aylis-dbcontrols/grid` deixa de ser `always`.** O assert de 200 ms (`grid.rs:119`) é
+2. **`aylis-dbcontrols/grid` deixa de ser `always`.** O assert de 200 ms (`grid.rs:119`) é
    redundante com a contagem de pintura do próprio teste e com o
    `grid_requests::the_cost_does_not_depend_on_the_row_count` (determinístico, 2 mil × 1 milhão).
    Depois disso, um `tests/grid/main.rs` com os 7 alvos de grade (de 7 executáveis para 1, setup
    comum). `report` (alocador global contado) e `languages` (idioma do processo) ficam sozinhos.
-5. **Grupos pequenos e declarações faltando:**
-   - `aylis-remote`: `protocol` mais 5 arquivos de 1 a 3 testes com o mesmo `fn ui()` (6 para 1);
-     `remote_profile` e `script_profile` ficam separados (profiler global, proposital);
+3. **Grupos pequenos e declarações faltando:**
    - `aylis-json`: de 9 para 1 ou 2;
    - `aylis-data`: de 8 para 1; `dates` e `languages` ficam fora (estado global);
-   - `aylis-host`: `websocket`, `wss`, `system_setup` e `class_features` num executável só;
    - declarar `pure` os ~12 alvos "(sem declaração)" que parecem puros, para entrarem no cache;
-   - `[lib] test = false` nos 3 `lib` sem testes (`aylis-capi`, `aylis-dbcontrols`,
-     `aylis-platform-console`).
+   - `[lib] test = false` nos 2 `lib` sem testes (`aylis-dbcontrols` e `aylis-platform-console`).
 
 ## Levantamento dos testes: aylis-ide, aylis-ide-web, aylis-tools, aylis-project, aylis-build, aylis-migrate
 
@@ -1693,17 +1493,17 @@ linkar cada executável, não rodar o teste.
 
 | alvo | nº testes | o que cobre | custo | motivo |
 |---|---|---|---|---|
-| apps | 5 (+3 ignorados) | Exemplos nas 8 linguagens: nada a portar, ProcessamentoAssincrono em Pascal, cobertura em Python/TS/C# | **311 s**; caro; processo, compila projeto (`cargo build -p aylis-host` + fpc/tsc/dotnet), repete cenário caro (C# roda o roteiro 2×) | item 38 (4c), decisão de 08/12 |
+| apps | — | Os exemplos (Calculadora, Paint, Player e IBGE) pelo mesmo roteiro, o profiler e a cobertura | **311 s** na rodada, quase todo das outras linguagens que saíram (o host, fpc/tsc/dotnet, o C# 2×); medir de novo; processo, compila projeto | item 38 (4c), decisão de 08/12 |
 | project_kinds | 5 | Console, serviço e biblioteca compilados e executados; `cargo tree` sem tela; API com campos tipados (`cargo check`) | **279 s**; caro; compila projeto (5 projetos, 3 conjuntos de features + 1 check), processo | aprovado em 11/12; o da API foi "relatado por um app" |
 | prelude_names | 1 | Projeto com todas as classes: `use aylis::prelude::*` + `use crate::generated::*` sem nome ambíguo (`cargo check`) | **51 s**; caro; compila projeto | regressão (`ColumnSpec`, `TabItem`) |
 | static_crt | 3 | `+crt-static` no `.cargo/config.toml` do projeto, o `.exe` sem `VCRUNTIME140.dll`, clone pelo cargo puro | 11 s; médio; compila projeto (5 `cargo build`, `CARGO_TARGET_DIR` próprio por pid) | publicação Windows |
 | lib | 257 (+2 ign.) | Unidades de todos os módulos (toolpacks 25, mcp 19, publish 17, cleanup 17, win_installer 13...) | 11,7 s; médio; **always**; parte usa processo (PowerShell, PING, cargo, javac/jar/d8, WiX, ISCC, makensis, makecab, node), sleep 300 ms, lê o repositório inteiro (lint, translations) | vários |
-| dap | 6 | DAP de verdade: CodeLLDB (4 programas `rustc`) e debugpy (2) | 7,4 s; médio; processo, compila (rustc ×4), porta, mede tempo de CPU (instável) | — |
-| tools | 8 | Local de erro, diagnóstico do rustc, versões, alvos ARM64/WSL, cancelar processo, `.vscode`, depuradores por linguagem, DXC | 3,1 s; barato; always por 2 testes (PowerShell `Start-Sleep 20` cancelado em 300 ms; `env::check` real de 6 linguagens) | — |
+| dap | 4 | DAP de verdade: CodeLLDB (4 programas `rustc`) | 7,4 s; médio; processo, compila (rustc ×4), porta, mede tempo de CPU (instável) | — |
+| tools | 7 | Local de erro, diagnóstico do rustc, versões, alvos ARM64/WSL, cancelar processo, `.vscode`, DXC | 3,1 s; barato; always por 1 teste (PowerShell `Start-Sleep 20` cancelado em 300 ms) | — |
 | build_index | 1 | Índice da pasta de compilação com cargo de verdade (build + test --no-run) e `clean_project` | 1,2 s; médio; compila projeto pequeno (`CARGO_TARGET_DIR` próprio por pid) | — |
 | bin:aylis-tool | 2 | Os 2 testes do `main.rs` | 0,7 s; barato | — |
 | environment | 2 (+1 ign.) | Cache da verificação de ambiente (reaproveitar, forçar, reconferir o que falta) | 0,4 s; barato; always | — |
-| lsp_servers | 0 (2 ign.) | Servidores de linguagem de verdade | 0,5 s (só compila) | manual |
+| lsp_servers | 0 (2 ign.) | O rust-analyzer de verdade, na Calculadora | 0,5 s (só compila) | manual |
 | wsl | 0 (1 ign.) | Publicar e rodar no WSL | 0,8 s (só compila) | manual |
 
 #### Achados
@@ -1722,31 +1522,28 @@ linkar cada executável, não rodar o teste.
 3. **AGRUPÁVEL: `prelude_names` com o `cargo check` da API (`project_kinds:134`).**
    - Os dois são "o código gerado compila com `cargo check`". Um único projeto com todas as classes e a API (`add_api`) tiraria um `cargo check` inteiro com outro conjunto de features.
    - Risco: o teste da API é de console, sem `ui`. Se a separação de features fizer parte do que se quer conferir, perde-se isso. Uma falha também esconde a outra, mas as mensagens são distintas.
-4. **INEFICIENTE: `apps` compila o `aylis-host` duas vezes ao mesmo tempo.**
-   - `processamento_assincrono_runs_the_work_in_a_thread` (`apps.rs:101`) chama `build_host()` direto, e os testes de cobertura usam o `coverage_host()`, que guarda o resultado num `OnceLock` (`:228`).
-   - Os dois cargos disputam a trava, e um deles é só conferência das marcas. Usar `coverage_host()` também no Pascal.
-5. **INEFICIENTE (proposital): `apps` roda o roteiro do C# duas vezes** (`:303`: com e sem `dotnet-coverage`). O comentário diz que é de propósito: conferir que o coletor repassa o stdio. Fica como está. É provável que o C# (dotnet build + coletor) seja a maior parte dos 311 s, mas não há tempo por teste para confirmar.
-6. **DECLARAÇÃO ERRADA: `apps` é "always" por inteiro.** O `every_app_has_all_languages_and_nothing_to_port` (`:43`) é puro (lê `examples/`). Separá-lo num alvo com a lista `examples` não mudaria o tempo (é barato), só deixa a declaração mais clara. Ganho pequeno.
-7. **INEFICIENTE: `dap` compila o mesmo programa duas vezes.** `rust_stops_at_a_breakpoint_and_shows_the_variables` (`dap.rs:53`) e `rust_conditional_breakpoint_skips_when_false` (`:188`) rodam `rustc` no mesmo `RUST` em pastas diferentes. Um `OnceLock` com o executável compilado poupa um `rustc` (cada um leva alguns segundos com `-g`; estimativa).
-8. **INEFICIENTE: `static_crt` e `build_index` usam um `CARGO_TARGET_DIR` novo por pid** (`static_crt.rs:51,128`, `build_index.rs:16`).
+4. **`apps` sem as outras linguagens.** Na rodada, a maior parte dos 311 s era das linguagens que saíram na 0.30.0 (o host compilado duas vezes, o roteiro do C# com e sem `dotnet-coverage`). Falta medir de novo, com tempo por teste.
+5. **DECLARAÇÃO ERRADA: `apps` é "always" por inteiro.** O `every_app_has_its_code` (`:23`) é puro (lê `examples/`). Separá-lo num alvo com a lista `examples` não mudaria o tempo (é barato), só deixa a declaração mais clara. Ganho pequeno.
+6. **INEFICIENTE: `dap` compila o mesmo programa duas vezes.** `rust_stops_at_a_breakpoint_and_shows_the_variables` (`dap.rs:53`) e `rust_conditional_breakpoint_skips_when_false` (`:188`) rodam `rustc` no mesmo `RUST` em pastas diferentes. Um `OnceLock` com o executável compilado poupa um `rustc` (cada um leva alguns segundos com `-g`; estimativa).
+7. **INEFICIENTE: `static_crt` e `build_index` usam um `CARGO_TARGET_DIR` novo por pid** (`static_crt.rs:51,128`, `build_index.rs:16`).
    - O `a_clone_compiles...` compila o `aylis-build` e as dependências dele do zero a cada rodada.
    - Uma pasta fixa em `CARGO_TARGET_TMPDIR` reaproveita, mas só onde o teste não precisa de pasta vazia. O `build_index` precisa conferir o índice limpo: para ele, apagar só o índice, não as unidades.
-9. **DECLARAÇÃO DESATUALIZADA: `environment` está "always: verificação de ambiente real".** Os 2 testes que rodam usam `quiet_target()` (`environment.rs:9`: "uma plataforma que não roda processo nenhum nesta máquina: o teste não depende das ferramentas instaladas"). Só o `#[ignore]` usa o ambiente real. Pode ser `pure`.
-10. **ALWAYS DEMAIS: `tools`.** Só 2 dos 8 testes dependem do ambiente: `a_cancelled_control_stops_the_process` (`tools.rs:86`, PowerShell) e `each_host_language_checks_its_debugger` (`:130`, `env::check` de 6 linguagens). Os outros 6 são puros. Mover esses 2 para o `dap` (que já é always e trata de depuradores) deixaria o `tools` "pure". Ganho em execução pequeno (3,1 s).
-11. **ALWAYS DEMAIS: `lib` do aylis-tools (257 testes).** A grande maioria é pura: parsers, textos de instalador, manifesto, cache, índice em pasta temporária. Os que dependem do ambiente ou do repositório:
+8. **DECLARAÇÃO DESATUALIZADA: `environment` está "always: verificação de ambiente real".** Os 2 testes que rodam usam `quiet_target()` (`environment.rs:9`: "uma plataforma que não roda processo nenhum nesta máquina: o teste não depende das ferramentas instaladas"). Só o `#[ignore]` usa o ambiente real. Pode ser `pure`.
+9. **ALWAYS DEMAIS: `tools`.** Só 1 dos 7 testes depende do ambiente: `a_cancelled_control_stops_the_process` (`tools.rs:86`, PowerShell). Os outros 6 são puros. Mover esse para o `dap` (que já é always) deixaria o `tools` "pure". Ganho em execução pequeno (3,1 s).
+10. **ALWAYS DEMAIS: `lib` do aylis-tools (257 testes).** A grande maioria é pura: parsers, textos de instalador, manifesto, cache, índice em pasta temporária. Os que dependem do ambiente ou do repositório:
     - repositório inteiro: `lint::the_repository_passes_the_lint` (`lint.rs:745`), `translations::no_screen_text_of_the_ide_lacks_a_translation` (`:598`) e `no_message_of_the_framework_lacks_a_translation` (`:612`). O lint e as mensagens percorrem todos os `.rs` dos crates, duas vezes no OneDrive;
     - arquivos do repositório: `installer.rs:742, 814`, `ide_package.rs:587, 607`, `browser_tests` (ignorado);
     - processos: `run::only_the_written_exe_counts_as_busy` (`run.rs:691`, copia o PING.EXE, sleep de 300 ms), `process::the_cargo_does_not_inherit_the_package_variables` (`process.rs:373`, abre o cargo), `agent::the_agent_receives_the_project_runs_it_and_relays_the_debugger` (`agent.rs:501`, PowerShell, TCP, até 10 s), `publish::app_java_and_libraries_reach_the_dex` (`publish.rs:3527`, javac + jar + d8 se o SDK existir), `publish::the_msi_with_the_fixed_webview2_builds_with_wix` (`:3574`), `win_installer::the_service_installers_register_the_service_with_the_exe` e `the_inno_script_compiles_with_iscc` (`:1343, 1405`: ISCC e makensis), `toolpacks::a_cab_is_extracted_with_its_folders` (makecab), `publish::the_service_worker...` (`node --check`), `setup::reads_the_system_path_from_the_registry` (`:466`);
     - medição: `cputime::reads_this_process_and_a_thread_of_it` (tempo de CPU, pode ser instável).
 
     Proposta: os testes de repositório viram um alvo `tests/repository.rs` declarado com as pastas que leem, e os de processo viram `tests/system_tools.rs` "always". Isso exige expor as funções internas (`in_use`, `android_activity_dex`, `wix_source`...) como `pub` ou `#[doc(hidden)]`, que é o custo da mudança. O lib passaria a ser "pure" e só rodaria de novo quando o executável mudasse. Ganho: cerca de 11,7 s nas rodadas em que o aylis-tools não muda. Os d8/WiX/ISCC são provavelmente a maior parte desse tempo.
-12. **FRACO: `tools::ray_tracing_forms_take_the_dxc_compiler_along`** (`tools.rs:152`). A conferência do DXC só vale "se a máquina tem"; sem ele, o teste confere só o `uses_ray_tracing`. Não é inútil, mas a parte do DXC é condicional.
+11. **FRACO: `tools::ray_tracing_forms_take_the_dxc_compiler_along`** (`tools.rs:152`). A conferência do DXC só vale "se a máquina tem"; sem ele, o teste confere só o `uses_ray_tracing`. Não é inútil, mas a parte do DXC é condicional.
 
 #### Agrupamentos propostos
 
 - **A (maior ganho): projeto fixo e reaproveitado** em `project_kinds` + `prelude_names`, juntando o `cargo check` da API ao do `prelude_names`. Ganho provável: a maior parte dos 330 s, porque o cargo reaproveita as unidades entre rodadas. Risco: estado de uma rodada vazar para a seguinte. Mitigação: regravar os fontes e o `.aylisproj` em toda rodada (como hoje), mantendo só o `Cargo.lock` e o `target`.
-- **B: `tools` puro + `dap` com os 2 testes de ambiente.** Um executável deixa de ser always. Risco: nenhum relevante.
-- **C: `lib` dividido em puro / repositório / ferramentas** (ver achado 11). Risco: deixar `pub` o que hoje é privado.
+- **B: `tools` puro + `dap` com o teste de ambiente.** Um executável deixa de ser always. Risco: nenhum relevante.
+- **C: `lib` dividido em puro / repositório / ferramentas** (ver achado 10). Risco: deixar `pub` o que hoje é privado.
 - **D: um "manual" só para os ignorados** (`lsp_servers` + `wsl`): um executável a menos para compilar e linkar. Risco: nenhum, porque ambos são `#[ignore]` e rodam à mão.
 
 ---
@@ -1808,10 +1605,8 @@ Resultado: de 45 para cerca de 14 executáveis, com o tempo de execução pratic
 
 | alvo | nº testes | o que cobre | custo | motivo |
 |---|---|---|---|---|
-| multi_language | 12 | Geração nas 8 linguagens, acesso tipado, handlers | 12,3 s; médio; 26 gerações | — |
 | lib | 35 | Unidades (apiclient, bindings, new_project, codegen...) | 5,6 s | — |
 | project | 36 | Projeto novo, geração, Cargo.toml, features, variantes, subpastas... | 5,5 s; disco temporário | vários |
-| sync_hand_edits | 8 | `code-sync.json` diante de edição à mão | 2,9 s; **always: rustfmt**, mas só 1 dos 8 usa o rustfmt (`:228`) | G22 |
 | check | 7 | Verificação antes de compilar; exemplos sem erro | 2,8 s; lê `examples` | item 1b |
 | method_features | 3 | `move_to_trash` liga a feature `trash` | 2,5 s | — |
 | agents_coverage | 3 | Guia para agentes e cobertura de handlers | 2,4 s | itens 2a, 4b |
@@ -1820,20 +1615,19 @@ Resultado: de 45 para cerca de 14 executáveis, com o tempo de execução pratic
 | packages, assets | 4, 7 | Pacote composto; fontes e ícones do projeto | 1,5 s cada | — |
 | theme_inheritance | 2 | Tema com `base`; hot reload pela base | 1,2 s; sleep de 50 ms; **sem declaração** | — |
 | rename_project, publish_options, project_kinds, frame_instances | 3, 3, 7, 3 (+1 ign.) | Renomear; campos de publicação; tipos de projeto (sem compilar); frame repetido | ~1,0 s cada; rename_project **sem declaração** | aprovado em 11/12 (kinds); G21 |
-| system_roots, stroke_svg_import, i18n, examples_typed_access, paths, desktop_shell, blend_compositor, version | 1, 1, 5, 1, 6, 1, 1, 2 | `system_roots`; SVG só de traço; tradução; exemplos com acesso tipado; caminho relativo do aylis; casca desktop; `blend_compositor`; versão pré-release | 0,4-0,8 s cada; system_roots e blend_compositor **sem declaração** | pedidos de 07/11 e 17/11 |
+| system_roots, stroke_svg_import, i18n, examples_typed_access, paths, blend_compositor, version | 1, 1, 5, 1, 6, 1, 2 | `system_roots`; SVG só de traço; tradução; exemplos com acesso tipado; caminho relativo do aylis; `blend_compositor`; versão pré-release | 0,4-0,8 s cada; system_roots e blend_compositor **sem declaração** | pedidos de 07/11 e 17/11 |
 
 #### Achados
 
 1. **SEPARAÇÃO PROPOSITAL:** `project_kinds` daqui × `aylis-tools/project_kinds`. O cabeçalho diz que "compilar e executar fica no `project_kinds` do `aylis-tools`", então não há redundância.
-2. **ALWAYS DEMAIS: `sync_hand_edits`.** Só o `real_rustfmt_is_not_new_logic` (`:228`) chama o `rustfmt`, e ele pula sem a ferramenta. Os outros 7 são puros. Mover esse teste para um alvo que já é "always" deixa o arquivo declarável. Ganho: 2,9 s por rodada.
-3. **SEM DECLARAÇÃO:** `blend_compositor`, `rename_project`, `system_roots`, `theme_inheritance` rodam sempre. Pelo código, são puros (disco temporário). Ganho: cerca de 3,5 s por rodada.
-4. **DECLARAÇÃO DISCUTÍVEL:** `published_version` (`:8, 36`) chama o `git` e está declarado `pure`. O resultado depende só do git instalado, e o teste pula sem ele. Aceitável; só anoto.
-5. **REDUNDÂNCIA PARCIAL:** `aylis-build/tests/build.rs::the_version_comes_from_the_latest_git_tag` e `published_version` montam um repositório git temporário e conferem a versão pela tag. Um confere o `git_tag`/`VersionInfo` (camada do build), o outro o `Project::published_version` e a mensagem sem tag (camada do projeto). Ficam como estão.
-6. **ARQUIVOS PEQUENOS QUE CABEM NUM GRUPO:** `blend_compositor` (19 linhas), `system_roots` (33), `version` (21), `desktop_shell` (27), `stroke_svg_import` (40), `published_version`, `publish_options`. Cada um é um executável que linka o aylis-project com o aylis-controls.
+2. **SEM DECLARAÇÃO:** `blend_compositor`, `rename_project`, `system_roots`, `theme_inheritance` rodam sempre. Pelo código, são puros (disco temporário). Ganho: cerca de 3,5 s por rodada.
+3. **DECLARAÇÃO DISCUTÍVEL:** `published_version` (`:8, 36`) chama o `git` e está declarado `pure`. O resultado depende só do git instalado, e o teste pula sem ele. Aceitável; só anoto.
+4. **REDUNDÂNCIA PARCIAL:** `aylis-build/tests/build.rs::the_version_comes_from_the_latest_git_tag` e `published_version` montam um repositório git temporário e conferem a versão pela tag. Um confere o `git_tag`/`VersionInfo` (camada do build), o outro o `Project::published_version` e a mensagem sem tag (camada do projeto). Ficam como estão.
+5. **ARQUIVOS PEQUENOS QUE CABEM NUM GRUPO:** `blend_compositor` (19 linhas), `system_roots` (33), `version` (21), `stroke_svg_import` (40), `published_version`, `publish_options`. Cada um é um executável que linka o aylis-project com o aylis-controls.
 
 #### Agrupamentos propostos
 
-- **settings** (`settings/main.rs`): blend_compositor, system_roots, theme_inheritance, version, published_version, publish_options, desktop_shell. São 7 em 1, todos sobre campos do `.aylisproj` e da publicação. Ganho: 6 executáveis, e as declarações saem de "sem declaração" para `pure`. Risco: baixo. Cada teste usa pasta temporária própria (conferir os nomes com pid + nome do teste).
+- **settings** (`settings/main.rs`): blend_compositor, system_roots, theme_inheritance, version, published_version, publish_options. São 6 em 1, todos sobre campos do `.aylisproj` e da publicação. Ganho: 5 executáveis, e as declarações saem de "sem declaração" para `pure`. Risco: baixo. Cada teste usa pasta temporária própria (conferir os nomes com pid + nome do teste).
 - **examples** (`examples/main.rs`): `check::the_example_projects_have_no_errors`, `paths::the_examples_have_no_absolute_paths` e `examples_typed_access`. Uma declaração (`examples`) para os três. Ganho: 1-2 executáveis. Risco: separar o `check.rs` em dois (os planted defects ficam onde estão).
 - **icons** (`icons/main.rs`): stroke_svg_import + typed_icons + assets (ícones do projeto). Ganho: 2 executáveis.
 
@@ -1868,14 +1662,14 @@ Achado: `aylis-ide-web/lib` sem testes → `test = false` no `[lib]` (ver aylis-
 ### Resumo desta parte
 
 1. **Projetos de teste em pasta fixa, sem pid e sem apagar** (`aylis-tools/project_kinds` 279 s + `prelude_names` 51 s): o caminho por pid, o `remove_dir_all` no fim e o `opt-level = 2` de projeto fora da árvore levam, provavelmente, o `cleanup` a tirar as unidades otimizadas do Aylis, que voltam a compilar em toda rodada. Com o projeto vivo, o `Cargo.lock` do workspace e o `target` reaproveitado, o ganho provável é a maior parte dos 330 s. Para confirmar, comparar o `.aylis-index.json` antes e depois de uma rodada.
-2. **`aylis-tools/apps` (311 s):** um só `aylis-host` compilado (o Pascal usa o `coverage_host()`) e tempo por teste para achar o que domina (provavelmente o C# com `dotnet-coverage`, que roda o roteiro 2× de propósito). O caso puro (`every_app_has_all_languages...`) pode sair do always.
+2. **`aylis-tools/apps` (311 s na rodada):** quase todo o custo era das outras linguagens, que saíram na 0.30.0; medir de novo, com tempo por teste. O caso puro (`every_app_has_its_code`) pode sair do always.
 3. **aylis-ide de 45 para cerca de 14 executáveis** (designer, mcp, code_editor, project_screens, headless, manual) e `test = false` no `bin:aylis-ide` e no `aylis-ide-web/lib`, que têm 0 testes. O ganho está na compilação: cerca de 31 links da IDE inteira a menos a cada mudança no aylis-ide. Ficam separados de propósito o `options_sources` e o `toolpacks` (`set_var`) e o `scroll_gpu` (`harness = false`).
 4. **Declarações:**
    - sem declaração (rodam sempre): `aylis-ide/backdrop`, `headless_port`, `linemarks`, `mcp_api`; `aylis-project/blend_compositor`, `rename_project`, `system_roots`, `theme_inheritance`; `aylis-tools/static_crt`;
    - "always" que não precisa: `aylis-tools/environment` (usa `quiet_target`) e `aylis-ide/scroll_gpu` (volta na hora sem a variável);
-   - always por 1-2 testes: `aylis-tools/tools` e `aylis-project/sync_hand_edits`.
+   - always por 1 teste: `aylis-tools/tools`.
 
-   Juntas, cerca de 25 s por rodada sem mudança.
+   Juntas, cerca de 22 s por rodada sem mudança.
 5. **`aylis-tools/lib` (257 testes, always, 11,7 s):** separar os que leem o repositório (lint, translations, installer, ide_package) e os que abrem ferramentas (d8, WiX, ISCC/makensis, makecab, PowerShell, PING, cargo, node, registro) em alvos próprios, deixando o lib `pure`. Também: `docs_fresh` gera as ~275 páginas uma vez em vez de duas (~5 s), e o `dap` compila o programa Rust repetido uma vez só.
 
 ## Levantamento dos testes: aylis-api, aylis-db, aylis-media, aylis-providers, aylis (fachada) e exemplos
@@ -2180,7 +1974,7 @@ de propósito.
 | aylis/lib | 3 | unidades da fachada | 0,3 s | — |
 | aylis/manual | 2 | o exemplo de docs/criar-componente.md compila e roda | 0,7 s | — |
 | aylis/no_delphi | 1 | nenhuma menção às ferramentas que o autor pediu para tirar (decidido em 14/11) | **3,5 s**; `always`; percorre `crates`, `clients`, `examples`, `resources` e `docs` no OneDrive; **só usa `std`** | decidido em 14/11 |
-| aylis/password_never_leaves | 1 | a senha de **toda classe** não sai pelo protocolo, MCP nem gravação | 0,9 s; porta (McpServer); **FALHOU** na rodada | auditoria N3 |
+| aylis/password_never_leaves | 1 | a senha de **toda classe** não sai pelos comandos em JSON, MCP nem gravação | 0,9 s; porta (McpServer); **FALHOU** na rodada | auditoria N3 |
 | aylis/popups | 8 | serviço de popup em toda classe que abre camada | 1,1 s; **sem declaração** | — |
 | aylis/prop_limits | 11 | valores extremos em **toda propriedade de toda classe**, mais 10 casos pontuais | **12,1 s**; um teste só percorre tudo em série (`prop_limits.rs:122-175`); **sem declaração** | auditoria N7 |
 | aylis/readmes | 1 | README e `readme =` em cada crate publicado | 0,3 s; `always`; **só usa `std`** | crates.io |

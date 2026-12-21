@@ -4,13 +4,13 @@
 //! agente aberto na pasta do projeto à IDE (`aylis-tool mcp`).
 //!
 //! O texto vem dos modelos em `templates/agents/` (atualizados junto com o Aylis): uma parte
-//! comum e uma por linguagem. Nenhum arquivo que já existe é trocado: o projeto criado dentro de
+//! comum e a do código em Rust. Nenhum arquivo que já existe é trocado: o projeto criado dentro de
 //! um repositório (`create_at`) guarda o `AGENTS.md` e o `CLAUDE.md` dele, e o `.mcp.json` só
 //! ganha o servidor `aylis` se ainda não o tiver.
 
 use std::path::{Path, PathBuf};
 
-use crate::{Error, Language, Project};
+use crate::{Error, Project};
 
 /// Os arquivos do guia, na pasta do projeto.
 pub const FILES: [&str; 3] = ["AGENTS.md", "CLAUDE.md", ".mcp.json"];
@@ -18,29 +18,18 @@ pub const FILES: [&str; 3] = ["AGENTS.md", "CLAUDE.md", ".mcp.json"];
 /// A parte comum do guia.
 const COMMON: &str = include_str!("../templates/agents/AGENTS.md");
 
-/// A parte de cada linguagem: o que é gerado, o handler, o acesso tipado, a mensagem, a thread
-/// e os testes.
-fn language_section(language: Language) -> &'static str {
-    match language {
-        Language::Rust => include_str!("../templates/agents/rust.md"),
-        Language::Python => include_str!("../templates/agents/python.md"),
-        Language::TypeScript => include_str!("../templates/agents/typescript.md"),
-        Language::CSharp => include_str!("../templates/agents/csharp.md"),
-        Language::Java => include_str!("../templates/agents/java.md"),
-        Language::Go => include_str!("../templates/agents/go.md"),
-        Language::Cpp => include_str!("../templates/agents/cpp.md"),
-        Language::Pascal => include_str!("../templates/agents/pascal.md"),
-    }
-}
+/// A parte do código: o que é gerado, o handler, o acesso tipado, a mensagem, a thread e os
+/// testes.
+const CODE: &str = include_str!("../templates/agents/rust.md");
 
 /// O texto do `AGENTS.md` do projeto.
 pub fn guide_text(project: &Project) -> String {
     let file = project.path.file_name().map_or_else(|| format!("{}.{}", project.name, crate::EXTENSION), |n| n.to_string_lossy().to_string());
     COMMON
-        .replace("{language_section}", language_section(project.language).trim_end())
+        .replace("{language_section}", CODE.trim_end())
         .replace("{name}", &project.name)
-        .replace("{language}", project.language.name())
-        .replace("{folder}", project.language.folder())
+        .replace("{language}", "Rust")
+        .replace("{folder}", crate::CODE_FOLDER)
         .replace("{project_file}", &file)
 }
 

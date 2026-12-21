@@ -133,7 +133,7 @@ impl Ui {
     }
 
     /// Quantos componentes têm o nome `name` (sem diferenciar maiúsculas), em todos os forms,
-    /// pelo índice: o protocolo confere que um nome solto é único sem percorrer a árvore a
+    /// pelo índice: os comandos do Inspetor e do MCP conferem que um nome solto é único sem percorrer a árvore a
     /// cada comando.
     pub fn count_named(&self, name: &str) -> usize {
         if name.is_empty() {

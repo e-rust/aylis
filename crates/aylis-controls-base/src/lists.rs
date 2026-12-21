@@ -1578,7 +1578,7 @@ impl Component for TreeView {
         METHODS
     }
 
-    // Para as outras linguagens (`invoke`): a árvore está emprestada aqui e cada nó dispara o
+    // Pelo nome (`invoke`): a árvore está emprestada aqui e cada nó dispara o
     // evento dele, então abre (ou fecha) logo depois, pela fila.
     // `item_rect(path)` e `item_text_rect(path)`: onde o nó (pelo caminho de textos do
     // `on_change`) é pintado, em `Bounds` (left, top, right, bottom) nas coordenadas do

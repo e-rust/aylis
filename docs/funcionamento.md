@@ -3,7 +3,7 @@
 ## Visão geral
 
 ```
-           seu app (forms/*.json + handlers em Rust, Python, TypeScript, C#, Java, Go, C++ ou Free Pascal)
+           seu app (forms/*.json + handlers em Rust)
                                │
    ┌───────────────┬──────────┴───────────┬────────────────┐
 aylis-controls   aylis-data   aylis-dbcontrols   aylis-media     (componentes)
@@ -32,7 +32,8 @@ aylis-controls   aylis-data   aylis-dbcontrols   aylis-media     (componentes)
 | `aylis-project` | o projeto (`.aylisproj`), geração de código, traduções |
 | `aylis-build` | o `build.rs` dos projetos: embute o projeto e gera o registro enxuto |
 | `aylis-api` | as APIs do console e do serviço: as rotas como componentes e o servidor HTTP |
-| `aylis-remote`, `aylis-host`, `aylis-capi` | protocolo remoto (Python e outras linguagens), C ABI |
+| `aylis-automation` | os comandos em JSON do Inspetor, dos roteiros de teste e do MCP |
+| `aylis-devlink` | o canal de desenvolvimento entre o app e a IDE (o Inspetor, o hot reload, o rastro) |
 | `aylis-ide` | a IDE (feita com o próprio Aylis) |
 | `aylis` | a fachada: junta tudo e tem o `Application` |
 
@@ -57,7 +58,7 @@ implementação padrão (sobrescreva o que precisar), menos `class_name`:
   `enabled`, `style`, `theme`, `hint`...). Quem devolve `None` não é visual
   (`ClientDataSet`, `Timer`);
 - `props()`, `get_prop()` e `set_prop()` publicam as propriedades (o que o Object
-  Inspector, o JSON e o protocolo remoto enxergam). A macro `properties!` escreve os três;
+  Inspector, o JSON e os comandos de automação enxergam). A macro `properties!` escreve os três;
 - `paint()` desenha; `pointer_down()`, `key_down()`, `wheel()`, `text_input()`... tratam a
   entrada;
 - `inner()` / `inner_mut()` fazem a "herança" por composição: um `NumberBox` guarda um
@@ -65,8 +66,8 @@ implementação padrão (sobrescreva o que precisar), menos `class_name`:
   eventos).
 - `invoke()` publica **métodos pelo nome**, o que não é propriedade (`undo`, `save`,
   `select_all`): `ui.invoke(id, "save", &["a.png".into()])` em Rust e
-  `{"cmd": "invoke", "target": "pcDesenho", "method": "save", "args": ["a.png"]}` pelo
-  protocolo, iguais em todas as linguagens.
+  `{"cmd": "invoke", "target": "pcDesenho", "method": "save", "args": ["a.png"]}` nos
+  comandos em JSON (o Inspetor, os roteiros de teste e o MCP).
 
 **PaintCanvas** (paleta "Additional"): uma imagem para desenhar com o mouse, como a área do
 Paint. Ferramentas (`tool`): `select`, `pencil`, `brush`, `eraser`, `fill`, `picker`,
@@ -167,7 +168,7 @@ rola; o `ScrollBox` aceita os seus (`wheel_step` > 0 e `smooth`: `default`, `on`
 `WheelEvent` traz `lines` quando veio de uma roda com dentes (o touchpad e o dedo não
 deslizam: já são contínuos).
 
-O `delta` do `WheelEvent` (o `dx`/`dy` nas outras linguagens) tem o mesmo sinal em todos os
+O `delta` do `WheelEvent` tem o mesmo sinal em todos os
 sistemas: **positivo = para cima e para a esquerda** (a roda girada para longe de quem usa).
 Com `lines: true`, cada dente já vem multiplicado pelo `wheel_step` (um dente para cima com o
 padrão é `delta.y == 100`; para contar dentes, divida pelo `wheel_step`); com `lines: false`
@@ -198,8 +199,8 @@ níveis:
   das cinco acima). Enquanto o form está à frente, vale a dele; fechá-lo devolve a do form de
   baixo (ou a do projeto). Um player que só faz sentido deitado: `orientation =
   sensor_landscape` no form do vídeo, e o resto do app em pé.
-- **Em execução**: mudar a propriedade do form gira na hora (`frmVideo.orientation`), em
-  qualquer linguagem; para o app todo, o `set_orientation("landscape")` do componente
+- **Em execução**: mudar a propriedade do form gira na hora (`frmVideo.orientation`);
+  para o app todo, o `set_orientation("landscape")` do componente
   `Screen` (o `orientation()` diz a pedida agora). Em Rust, também `ui.set_app_orientation` e
   `ui.requested_orientation()`.
 
@@ -349,16 +350,15 @@ que isso é um form do app. No componente, `input`, `value` e `required` fazem o
 O ícone e a cor do círculo são os do tipo; o app troca nos que já abriu (`message_dlg`,
 `confirm`, `show_message`, `prompt`) com `set_dialog_icon(ui, caixa, "delete",
 Some(ColorRef::Token("danger".into())))`: o ícone por nome (vazio: o do tipo) e a cor como
-token do tema ou cor (`None`: a do tipo). No componente, `icon` e `icon_color`; no protocolo,
-`icon` e `icon_color` no `message_dlg` e no `prompt`.
+token do tema ou cor (`None`: a do tipo). No componente, `icon` e `icon_color`.
 
 ### Avisos empilhados (`notify`)
 
 `notify(ui, "Salvo", "O cadastro foi gravado.", ToastKind::Success, 4000)` mostra o aviso na
 pilha do form da frente. A pilha é o `ToastStack` (paleta "Additional"), que pode ir no form
 pelo designer, no lugar que o app quiser (abaixo de uma barra própria, num canto). Sem ele, o
-`notify` cria uma no canto de cima à direita, abaixo da `TitleBar` quando o form tem uma. Pelo
-nome, nas outras linguagens: `show(título, mensagem, tipo, prazo_ms)`, `dismiss`, `count` e
+`notify` cria uma no canto de cima à direita, abaixo da `TitleBar` quando o form tem uma. Os
+métodos do `ToastStack`: `show(título, mensagem, tipo, prazo_ms)`, `dismiss`, `count` e
 `clear`; o clique num aviso fecha e dispara `on_dismiss`.
 
 ### Correção e sugestão de texto
@@ -464,9 +464,6 @@ lidos. Com o `once()`, toca uma vez e some; o `finished()` diz quando tirá-lo d
 `#00000000` (ou meio transparente, `#28283680`, para o texto ler melhor). Vale também com o
 `color_theme`, que continua dando as cores do texto.
 
-Nas outras linguagens, ponha um componente de desenho (ou um `Image` com `animate`) por cima do editor; para pintar por baixo, ponha-o
-atrás e deixe o `fill` do editor transparente.
-
 Uma propriedade calculada entra no `properties!` na seção
 `computed: nome: Tipo => getter / setter` e fica marcada como `runtime`.
 
@@ -531,8 +528,7 @@ diz por que (`[{"permission": "camera", "reason": "Para a foto do perfil"}]`).
 não perguntada) ou `Unavailable`; `request`/`request_all` mostram as perguntas do sistema,
 uma por vez, e a resposta chega no `on_result` (um `PermissionResult`: `{"answers":
 [{"permission": "camera", "state": "granted"}, {"permission": "microphone", "state":
-"denied"}]}`; em Rust, `result.state(Permission::Camera)`). Nas outras linguagens:
-`frmX.prmApp.state("camera")`, `frmX.prmApp.request_all()`. A publicação declara no
+"denied"}]}`; em Rust, `result.state(Permission::Camera)`). A publicação declara no
 AndroidManifest as permissões listadas e põe no Info.plist do iOS os textos de `reasons`
 (sem texto, um genérico: sem a chave o iOS fecha o app ao perguntar). No desktop tudo vem
 liberado; no navegador valem câmera, microfone, localização e notificações (as outras
@@ -699,9 +695,6 @@ aylis_media::AudioMixer::record(&mut ui, mixer)?;
 aylis_media::AudioMixer::stop_recording(&ui, mixer, Path::new("conversa.wav"))?;
 ```
 
-Nas outras linguagens: `Sound.play()`, `stop()` e `is_playing()`; `AudioMixer.record()`,
-`stop_recording(arquivo)` e `level()`.
-
 ### Barra de tarefas e mensagens do Windows
 
 O `Taskbar` (paleta "System", não visual) controla o botão do form na barra de tarefas do
@@ -748,15 +741,15 @@ sem entregar nada e sem trazer a primeira. O `single_instance_name` dá o nome e
 para o app não rodar junto com um programa anterior que use o mesmo (no Windows, o nome do
 mutex como está: com `Global\` vale entre as sessões, sem prefixo só na sessão). Antes de o
 app relançar a si mesmo (a atualização que troca o exe e abre o novo),
-`ui.release_single_instance()` (ou `aylis::release_single_instance()`; nas outras linguagens,
-o `release_single_instance` do `ApplicationEvents`) solta a trava, e a nova abertura passa a
-ser a primeira. Vale no Rust e nas outras linguagens (o `aylis-host` com o projeto).
+`ui.release_single_instance()` (ou `aylis::release_single_instance()`; pelo nome, o
+`release_single_instance` do `ApplicationEvents`) solta a trava, e a nova abertura passa a
+ser a primeira.
 
 **A sessão do usuário.** `ui.session_locked()` (Win+L, a proteção de tela com senha) e
 `ui.session_connected()` (`false` com a sessão remota desconectada ou deixada de lado pela troca
 de usuário), e o `on_session_change` do `Screen` quando um dos dois muda: o app pausa o que só
-faz sentido com alguém olhando. Nas outras linguagens, os métodos `session_locked` e
-`session_connected` do `Screen`. Só o Windows informa; nos outros sistemas, desbloqueada,
+faz sentido com alguém olhando (pelo nome, os métodos `session_locked` e
+`session_connected` do `Screen`). Só o Windows informa; nos outros sistemas, desbloqueada,
 conectada e sem o evento.
 
 **Iniciar com o sistema.** `ui.set_start_with_login(true)` faz o app abrir sozinho quando o
@@ -765,7 +758,7 @@ usuário entra (só para ele, sem administrador), e `ui.start_with_login()` diz 
 Windows, o valor do app na chave `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`; no Linux,
 o `.desktop` em `~/.config/autostart`; no macOS, o agente de login em `~/Library/LaunchAgents`.
 No celular e no navegador, o erro. Vale com o app aberto (os serviços da plataforma entram no
-`run`); antes, em Rust, `aylis::start_with_login(on)`. Nas outras linguagens, os métodos
+`run`); antes, `aylis::start_with_login(on)`. Pelo nome, os métodos
 `start_with_login` e `set_start_with_login` do `ApplicationEvents`.
 
 **Rodar depois de um tempo.** `ui.set_timeout(ms, |ui| ...)` roda uma função uma vez,
@@ -958,8 +951,7 @@ palavra ou linha. A propriedade `effects` é a lista de efeitos em JSON (`TextEf
   Antes de começar, cada efeito segura o estado inicial dele sem esconder a letra: para
   aparecer deslizando, junte `fade` e `slide`.
 - **Tocar:** `autoplay` (padrão), `looping` com `loop_delay`; `AnimatedText::play`,
-  `stop`, `seek(ms)`, `duration()` (também em milissegundos) e `is_playing` (nas outras
-  linguagens, `frmX.txtTitulo.play()`); o `on_finish` avisa o fim. No designer e com o
+  `stop`, `seek(ms)`, `duration()` (também em milissegundos) e `is_playing`; o `on_finish` avisa o fim. No designer e com o
   movimento reduzido do sistema aparece o estado final (e o `on_finish` dispara logo).
 
 A fonte, a cor e o alinhamento são os do controle (`font_size`, `text_color`, `h_align`,
@@ -1299,8 +1291,8 @@ valores iniciais do subtipo: o "Ícone" já vem quadrado, sem texto e com ícone
 - o app registra os seus com `ui.register_variant("Edit", "cpf", "CPF", vec![...])`;
 - uma variante criada só no tema JSON (`"styles": { "Button.minha": {...} }`) aparece
   sozinha como subtipo;
-- pelo nome, `ui.create("Button.icon", Some(pai))` cria o subtipo (o JSON e o protocolo
-  remoto também aceitam).
+- pelo nome, `ui.create("Button.icon", Some(pai))` cria o subtipo (o JSON e os comandos
+  de automação também aceitam).
 
 ### Trocar e misturar temas
 
@@ -1435,77 +1427,42 @@ Vendas/
   themes/*.json        temas
   assets/              imagens, sons, vídeos, fontes
   locales/*.json       traduções
-  code-sync.json       o que cada linguagem já tem (veja abaixo)
+  code-sync.json       as ligações dos handlers na última geração (veja abaixo)
   rust/                o código em Rust: Cargo.toml, build.rs, src/ (do usuário: lib.rs, forms/<form>.rs) e generated/ (da IDE, somente leitura)
-  python/ ... pascal/  o código nas outras linguagens que o projeto tiver
 ```
 
-O visual (forms, temas, assets, traduções) é um só; o código dos eventos fica numa pasta
-por linguagem. A linguagem ativa é a do `.aylisproj` (Projeto → Opções → Linguagem): F9,
-depurar e publicar usam a pasta dela, e as outras ficam intactas. Trocar para uma linguagem
-nova cria a pasta com os handlers vazios (a lógica não é convertida); voltar para uma que já
-existe traz o código dela de volta.
+O visual (forms, temas, assets, traduções) fica na raiz do projeto, e o código dos eventos, na
+pasta `rust/` (`Project::code_dir`).
 
-**Forms em subpastas.** A subpasta do form se repete no código de cada linguagem, para o
-código ficar junto do form (`forms/painel/inicio.json`, form `frmInicio`):
+**Forms em subpastas.** A subpasta do form se repete no código, para o código ficar junto do
+form: `forms/painel/inicio.json` (form `frmInicio`) tem o fonte em
+`rust/src/forms/painel/inicio.rs`, no módulo `painel_inicio`.
 
-| Linguagem | O fonte do form | O que a subpasta vira |
-|---|---|---|
-| Rust | `rust/src/forms/painel/inicio.rs` | caminho (o módulo `painel_inicio`) |
-| Python | `python/src/forms/painel/inicio.py` | pacote (`forms.painel`) |
-| TypeScript | `typescript/src/forms/painel/inicio.ts` | caminho (os `import` relativos sobem a pasta) |
-| C# | `csharp/src/Forms/Painel/FrmInicio.cs` | namespace (`App.Forms.Painel`) |
-| Java | `java/src/forms/painel/FrmInicio.java` | pacote (`forms.painel`, que importa `forms.*`) |
-| C++ | `cpp/src/forms/painel/inicio.cpp` | caminho (os `#include` sobem a pasta) |
-| Free Pascal | `pascal/src/forms/painel/painel_inicio.pas` | caminho de busca (a unit `painel_inicio`) |
-| Go | `go/src/forms/painel_inicio.go` | só o nome (veja abaixo) |
+O nome do módulo e do tipo é o mesmo de sempre (`painel_inicio`, `FrmInicio`): o código que
+chama o form não muda. Mover o form de pasta (o "Salvar como…" do form, ou o `move_form` do
+MCP) leva o fonte junto, com os caminhos refeitos; o resto do código fica como está. Num projeto
+de antes, a primeira geração leva uma vez para a subpasta o fonte que estava direto em
+`src/forms` com o nome único.
 
-O nome do módulo, da classe e da unit é o mesmo de sempre (`painel_inicio`, `FrmInicio`): o
-código que chama o form não muda. Mover o form de pasta (o "Salvar como…" do form, ou o
-`move_form` do MCP) leva o fonte junto, com os caminhos relativos, o namespace, o pacote e o
-nome da unit refeitos; o resto do código fica como está. Num projeto de antes, a primeira
-geração leva uma vez para a subpasta o fonte que estava direto em `src/forms` com o nome único.
-
-**Limitação do Go:** no Go cada pasta é um pacote separado, e os forms de um projeto precisam
-estar no mesmo pacote (o registro chama os handlers de todos, e eles usam o acesso tipado).
-Por isso, em Go o fonte de um form numa subpasta fica na pasta de sempre, com a pasta no nome
-(`src/forms/painel_inicio.go`).
-
-**Sincronia entre as linguagens** (`aylis_project::sync`):
-- "Gerar código" acrescenta os handlers novos do form, vazios, em **todas** as pastas, e um
-  handler renomeado no form (o mesmo componente e evento) é renomeado no código de todas,
-  com o corpo. Um handler que saiu do form fica no código, marcado como sem uso.
-- A lógica de cada handler tem uma revisão: mudou numa linguagem em dia, as outras ficam
-  pendentes até o corpo delas mudar também (foi portado) ou alguém marcar como portado.
-- Projeto → Pendências entre linguagens lista o que falta na linguagem ativa (abre sozinha
-  ao trocar de linguagem), com "Lado a lado" (o código das duas) e "Portado". Também
-  aparecem os componentes que saíram do form e o código ainda cita (`"edtNome"`).
-- O estado fica em `code-sync.json` (vai para o controle de versão com o projeto).
-- Projetos do layout antigo (o código na raiz) são movidos para a pasta da linguagem na
+**O código em dia com o form** (`aylis_project::sync`):
+- "Gerar código" acrescenta os handlers novos do form, vazios, e um handler renomeado no form
+  (o mesmo componente e evento) é renomeado no código, com o corpo. Um handler que saiu do
+  form fica no código, marcado como sem uso.
+- O estado (as ligações da última geração e os handlers que o código tinha) fica em
+  `code-sync.json` (vai para o controle de versão com o projeto, e a renomeação vale em
+  qualquer máquina).
+- Projetos do layout antigo (o código na raiz) têm o código movido para a pasta `rust/` na
   primeira geração.
-- `aylis-tool run`/`script` aceitam `--language go` para rodar outra pasta sem mudar a ativa.
 
-**Acesso tipado aos componentes** (`aylis_project::bindings`): cada form é
-uma instância global com o nome dele (`frmCalculadora`, como o `Form1`) e um campo por
-componente, com as propriedades no tipo certo. O "Gerar código" escreve, em cada linguagem,
-o arquivo `components` só com as classes que os forms usam; o registro dos forms liga o
-cliente e o arquivo de eventos de cada form ganha o `import`/`uses` da instância.
-
-| Linguagem | Ler e gravar |
-|---|---|
-| Free Pascal | `frmCalculadora.pnlLateral.Visible := not frmCalculadora.pnlLateral.Visible;` |
-| C# | `frmCalculadora.pnlLateral.Visible = !frmCalculadora.pnlLateral.Visible;` |
-| Python | `frmCalculadora.pnlLateral.visible = not frmCalculadora.pnlLateral.visible` |
-| TypeScript | `frmCalculadora.pnlLateral.visible = !(await frmCalculadora.pnlLateral.visible);` |
-| Java | `frmCalculadora.pnlLateral.setVisible(!frmCalculadora.pnlLateral.isVisible());` |
-| Go | `frmCalculadora.pnlLateral.SetVisible(!frmCalculadora.pnlLateral.Visible())` |
-| C++ | `frmCalculadora.pnlLateral.set_visible(!frmCalculadora.pnlLateral.visible());` |
-| Rust | `frmCalculadora.pnlLateral.set_visible(ui, !frmCalculadora.pnlLateral.visible(ui));` |
+**Acesso tipado aos componentes** (`aylis_project::bindings`): cada form tem um tipo com o nome
+dele (`FrmCalculadora`) e um campo por componente, com as propriedades no tipo certo. O "Gerar
+código" escreve o arquivo `components` só com as classes que os forms usam:
+`frmCalculadora.pnlLateral.set_visible(ui, !frmCalculadora.pnlLateral.visible(ui));`.
 
 - As classes e propriedades vêm de `resources/components.json` (o catálogo do registro,
   `aylis_json::catalog`); mudou uma classe, `aylis-tool update-catalog` regrava (o teste
-  `cargo test -p aylis-remote --test catalog` confere que está em dia).
-- No Rust, dentro de um handler os componentes são `self.btnSalvar`; fora dele (um módulo
+  `cargo test -p aylis-automation --test catalog` confere que está em dia).
+- Dentro de um handler os componentes são `self.btnSalvar`; fora dele (um módulo
   do app, um timer, a bandeja), `FrmX::components(ui)` dá uma cópia deles
   (`if let Some(f) = FrmPedido::components(ui) { f.lblTotal.set_text(ui, "…") }`), que vale
   até enquanto um handler do próprio form roda — quando o `FrmX::get(ui)`, que traz também o
@@ -1536,75 +1493,35 @@ cliente e o arquivo de eventos de cada form ganha o `import`/`uses` da instânci
   do pai, com nome livre (`fraLinha`, `fraLinha2`...) e os handlers do `fraLinha`, e devolve os
   componentes tipados (`linha.lblNome.set_text(ui, "…")`); `FraLinha::components_of(ui, raiz)`
   acha os de uma instância.
-- Ler é um `get` na tela (espera a resposta; no TypeScript, `await`); gravar é um `set`.
-  Nada que tenha tipo vai como texto: enums (`Align`), conjuntos, cores, margens e
-  referências a componente têm tipo em cada linguagem (no Rust, os do framework), e `style`,
-  `theme` e as referências a form viram enums (`ThemeName`, `FormName`, um por classe para o
-  `style`). No fio, os valores seguem como texto.
+- Nada que tenha tipo vai como texto: enums (`Align`), conjuntos, cores, margens e
+  referências a componente usam os tipos do framework, e `style`, `theme` e as referências a
+  form viram enums (`ThemeName`, `FormName`, um por classe para o `style`).
 - Métodos também são tipados: os do componente (`Component::methods`, como os do
-  `PaintCanvas`: `pcDesenho.Undo`, `pcDesenho.Save(Caminho)`), o `Close`/`Show` do form, o
-  `Execute` dos diálogos e o `Play`/`Pause`/`Stop`/`Seek`/`Position`/`Duration` da mídia.
+  `PaintCanvas`: `pcDesenho.undo`, `pcDesenho.save(caminho)`), o `close`/`show` do form, o
+  `execute` dos diálogos e o `play`/`pause`/`stop`/`seek`/`position`/`duration` da mídia.
   No catálogo eles entram com os parâmetros: `"save(path:string)": "invoke:bool"`.
 - O handler gerado já recebe quem disparou na classe dele e o valor do evento no tipo
-  (`sender: Button`, `value: i64`); o handler de antes, com o evento inteiro, continua sendo
-  chamado. Para um nome que só se sabe na hora: `FindButton(Nome)` e `SenderAsButton(Event)`
-  (um par por classe usada no form):
-
-| Linguagem | O botão que disparou o evento |
-|---|---|
-| Free Pascal | `Texto := frmCalculadora.SenderAsButton(Event).Text;` |
-| C# | `frmCalculadora.SenderAsButton(ev).Text` |
-| Python | `frmCalculadora.sender_as_button(event).text` |
-| TypeScript | `await frmCalculadora.senderAsButton(ev).text` |
-| Java | `frmCalculadora.senderAsButton(ev).getText()` |
-| Go | `frmCalculadora.SenderAsButton(ev).Text()` |
-| C++ | `frmCalculadora.sender_as_button(ev).text()` |
-| Rust | `frmCalculadora.sender_as_button(ui, sender)` (um `Option`) |
-
-- O `Aylis.Call('get', ...)` de antes continua funcionando.
+  (`sender: Button`, `value: i64`). Para um nome que só se sabe na hora: `find_button(nome)` e
+  `sender_as_button(ui, sender)` (um par por classe usada no form, cada um devolve um `Option`).
 
 A IDE edita os forms (paleta, designer, Object Inspector), gera os handlers de evento,
 compila e executa (F9) e publica para cada plataforma. Os handlers ficam ligados pelo
 nome: o form diz `"on_click": "btn_salvar_click"` e o código registra a função com esse
-nome. O app também pode ser feito em Python, comandando o Aylis pelo protocolo remoto.
+nome.
 
-Além de Rust e Python, o projeto pode ser em TypeScript (Node 22.6+ ou Bun), C#, Java,
-Go, C++ ou Free Pascal (Projeto → Opções → Linguagem). O backend roda pelo `aylis-host`,
-como o Python: "Gerar código" cria um arquivo de eventos por form (o bloco de registro é
-refeito, as funções que você escreveu ficam), o registro de todos e o ponto de entrada; o
-F9 compila (`dotnet build`, `javac`, `go build`, `cl`/`g++`, `fpc`) em `.aylis/build` e
-executa; Publicar monta uma pasta com dois programas: a tela (`<App>.exe`, uma casca em Rust
-com forms, temas, assets e traduções embutidos, que por isso pede o Rust para publicar) e o
-backend compilado em `backend/`, que a tela inicia e encerra (C#, Java, TypeScript e Python
-pedem o runtime na máquina de quem usa); Depurar na IDE anexa o depurador da linguagem. O Verificar ambiente diz se o
-compilador foi achado. Os clientes ficam em `clients/` (`clients/README.md`).
+Na primeira vez, a IDE instala o que o Rust pede, sem passo manual: o rustup com a toolchain
+stable, os Build Tools do Visual Studio (C++) no Windows, o depurador (CodeLLDB) e o servidor
+de linguagem do editor (rust-analyzer).
 
-**Configurar linguagens.** Ferramentas → Configurar linguagens… marca as linguagens e a IDE
-instala tudo de cada uma, sem passo manual: o compilador ou o interpretador, o depurador e o
-servidor de linguagem do editor, conferindo de novo até não sobrar nada que dê para
-instalar. Numa instalação nova (nenhuma linguagem instalada) o assistente abre sozinho.
-
-| Linguagem | Compilador | Depurador | Servidor de linguagem |
-|---|---|---|---|
-| Rust | rustup + toolchain stable, Build Tools do Visual Studio (C++) | CodeLLDB | rust-analyzer |
-| Python | Python 3.12 (do usuário, no PATH) | debugpy | python-lsp-server |
-| TypeScript | Node LTS | js-debug | typescript-language-server + TypeScript 5 |
-| C# | .NET SDK 8 | netcoredbg | csharp-ls |
-| Java | Eclipse Temurin 17 | jdb (do JDK) | Eclipse JDT LS 1.38 |
-| Go | Go | Delve | gopls |
-| C++ | Build Tools do Visual Studio (C++) | CodeLLDB | clangd |
-| Free Pascal | Lazarus (traz o Free Pascal de 64 bits) | CodeLLDB | pasls (compilado com o Lazarus; o git vem junto se faltar) |
-
-O que tem pacote de ferramentas do Aylis (o Rust, o Python, o Node, o .NET, o JDK, o Go, o
-CodeLLDB, o netcoredbg, o js-debug, o clangd, o JDT LS...) vem dele, com versão fixa e SHA-256
+O que tem pacote de ferramentas do Aylis (o Rust, o CodeLLDB...) vem dele, com versão fixa e SHA-256
 conferido (`resources/packages.lock.json`, [Pacotes](pacotes.md)), das origens na ordem: o
 cache, a pasta `pacotes`, os espelhos das Opções e, por último, a URL oficial do fabricante
-(`package_official`, ligada por padrão). Sem pacote (o Lazarus, os Build Tools da Microsoft)
+(`package_official`, ligada por padrão). Sem pacote (os Build Tools da Microsoft)
 ou sem origem, o último recurso é o gerenciador do sistema: o winget sem perguntas no
 Windows, o Homebrew no macOS e o apt/dnf/zypper/pacman no Linux (o `pkexec` pede a senha).
 Quando nada dá, o erro traz o passo a passo para instalar à mão. Depois de cada instalação a IDE
 relê o PATH do registro: o que acabou de entrar já vale sem reiniciar. Pela linha de
-comando: `aylis-tool setup go csharp` ou `aylis-tool setup --all`.
+comando: `aylis-tool setup` (com `--target android` ou `--target web`, o que esses alvos pedem).
 
 Como o projeto vira executável, e por que ele só leva os componentes usados, está em
 [Carregamento e app enxuto](carregamento.md).
@@ -1627,7 +1544,7 @@ código, abre projetos e o código (`open_project`, `open_code`), executa e lê 
 (`run`, que é o F9: com ponto de parada, no depurador; `stop`, `output`, `status`),
 depura como o usuário (`breakpoint`, `debug`, `debug_command` com continue/step_over/
 step_in/step_out/pause/stop/run_to, e `debug_state`: onde parou, a pilha, as variáveis e o
-"Avaliar") e comanda o app aberto (`app_command`, o mesmo protocolo do inspetor: `tree`,
+"Avaliar") e comanda o app aberto (`app_command`, os mesmos comandos do Inspetor: `tree`,
 `props`, `set`, `click`...; no desktop pela porta de inspeção). Tudo
 passa pelas ações da IDE: o que o agente muda aparece no designer e o Ctrl+Z desfaz. A
 escolha fica guardada; `AYLIS_IDE_MCP=porta` liga só naquela execução.
@@ -1706,9 +1623,9 @@ clicado em `EventArgs::Value(Component)`.
   `"Shift+Enter;Up"`), como o Enter que pula de campo nos sistemas de cadastro. O controle
   que usa a tecla fica com ela: o Enter de um Memo continua sendo nova linha, as setas de
   um campo andam no texto (`Component::captures_key`).
-- **Pelo código**, em todas as linguagens: `frmX.edtNome.SetFocus`, `frmX.Focused` (o nome
-  do controle com foco), `frmX.FocusNext` e `frmX.FocusPrev` (o próximo
-  e o anterior na ordem do Tab). No protocolo: `focus`, `focused`, `focus_next`, `focus_prev`, e `key`
+- **Pelo código**: `frmX.edtNome.set_focus(ui)`, `frmX.focused(ui)` (o nome
+  do controle com foco), `frmX.focus_next(ui)` e `frmX.focus_prev(ui)` (o próximo
+  e o anterior na ordem do Tab). Nos comandos em JSON: `focus`, `focused`, `focus_next`, `focus_prev`, e `key`
   (`{"cmd":"key","target":"frmX","key":"Shift+Tab"}`) e `type` (`{"cmd":"type",...,"text":"abc"}`)
   simulam o teclado.
 
@@ -1742,8 +1659,8 @@ janela não apaga o pedido da outra.
 
 ### Projetos pela linha de comando e roteiros de teste
 
-- `aylis-tool new <pasta> <nome> [linguagem]` cria um projeto, como Arquivo → Novo projeto
-  (Rust, Python, TypeScript, C#, Java, Go, C++ ou Pascal).
+- `aylis-tool new <pasta> <nome> [--kind app|console|service|library]` cria um projeto, como
+  Arquivo → Novo projeto.
 - `aylis-tool generate <projeto.aylisproj>` é o "Gerar código": refaz o registro dos eventos a
   partir dos forms e acrescenta os handlers novos.
 - `aylis-tool rename-project <projeto.aylisproj> <nome novo> [--new-identifier]` renomeia o
@@ -1755,19 +1672,14 @@ janela não apaga o pedido da outra.
   o projeto aberto numa IDE, renomeie por ela.
 - `aylis-tool script <projeto.aylisproj> <roteiro.json> [--output estado.json]` toca um
   **roteiro de teste** sem janela e mostra o estado final. O roteiro
-  (`aylis_remote::script`) tem passos (`click`, `key`, `item`, `drag`, `event`,
+  (`aylis_automation::script`) tem passos (`click`, `key`, `item`, `drag`, `event`,
   `set`, `wait` e `locate`, que leva um dataset a um registro) e o
   `state` a conferir (propriedades, `invoke` um método ou `"data": "record"`/`"rows"`, o
-  registro atual ou todos os de um dataset). Funciona em
-  qualquer linguagem: o roteiro vai numa linha JSON no stdin do app de desenvolvimento
-  (`{"script": ..., "output": ...}`, sem variável de ambiente); os apps em Rust tocam no
-  próprio processo (`Application::run`, só com a feature `dev`); nas outras, o
-  `aylis-host --dev` toca e, depois de cada passo, manda
-  `{"event": "ping"}` e espera o `{"cmd": "pong"}` da lógica (os clientes das linguagens
-  respondem sozinhos), repetindo enquanto chegarem eventos novos. Nas linguagens do
-  aylis-host a tela também sai num PNG ao lado do estado.
-- Os apps de demonstração (`examples`, veja o README de lá) usam isso para garantir o
-  mesmo resultado nas 8 linguagens.
+  registro atual ou todos os de um dataset). O roteiro vai numa linha JSON no stdin do app
+  de desenvolvimento (`{"script": ..., "output": ...}`, sem variável de ambiente), e o app
+  toca no próprio processo (`Application::run`, só com a feature `dev`).
+- Os apps de demonstração (`examples`, veja o README de lá) usam isso para conferir o
+  resultado de cada um.
 - `aylis-tool ibge <pasta> [--offline]` monta os dados do exemplo do IBGE
   (`examples/IBGE/assets/dados`): baixa o que falta da API do IBGE e as bandeiras do
   Wikimedia Commons, guarda as respostas em `ibge-cache` e gera os JSON e os mapas em SVG.
@@ -1956,11 +1868,6 @@ os erros de mídia. O Aylis traz os 12 idiomas da IDE (`aylis_core::messages`, u
 por língua em `crates/aylis-core/resources/messages/`, lido só quando o idioma é escolhido);
 em outro idioma elas ficam em português. O app troca qualquer uma pondo a frase em português no
 próprio `locales/<idioma>.json`: o dicionário do app vem antes do catálogo do Aylis.
-
-Nas outras linguagens, o cliente tem `tr(texto, valores...)`, `tr_plural(n, um, vários,
-valores...)` e `set_language` (`trPlural`, `TrPlural`... no estilo de cada uma), pelos
-comandos `tr`, `tr_plural` e `set_language` do protocolo. A aba Traduções acha os textos
-desses chamados no código das 8 linguagens.
 
 **A própria IDE** fala português, inglês, chinês, hindi, espanhol, francês, árabe, bengali,
 russo, japonês, alemão e indonésio. Ela abre no idioma do sistema (português se o do

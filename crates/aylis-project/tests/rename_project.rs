@@ -2,7 +2,7 @@
 //! `main.rs` que chama a biblioteca e o identificador do app no celular, que fica o mesmo.
 
 use aylis_project::rename::{RenameOptions, rename};
-use aylis_project::{Language, Project, codegen, create};
+use aylis_project::{Project, codegen, create};
 
 fn temp(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("aylis_rename_{name}_{}", std::process::id()));
@@ -14,7 +14,7 @@ fn temp(name: &str) -> std::path::PathBuf {
 #[test]
 fn renaming_moves_the_file_and_the_rust_names_and_keeps_the_identifier() {
     let base = temp("rust");
-    let project = create(&base, "Vendas", Language::Rust).unwrap();
+    let project = create(&base, "Vendas").unwrap();
     codegen::generate(&project).unwrap();
     let identifier = project.identifier();
     let crate_dir = project.code_dir();
@@ -40,7 +40,7 @@ fn renaming_moves_the_file_and_the_rust_names_and_keeps_the_identifier() {
 #[test]
 fn a_new_identifier_follows_the_name_and_chosen_names_stay() {
     let base = temp("chosen");
-    let project = create(&base, "Vendas", Language::Rust).unwrap();
+    let project = create(&base, "Vendas").unwrap();
     codegen::generate(&project).unwrap();
     // Um pacote escolhido no Cargo.toml (como o `noobs` do NoOBS) fica.
     let cargo = project.code_dir().join("Cargo.toml");
@@ -59,9 +59,9 @@ fn a_new_identifier_follows_the_name_and_chosen_names_stay() {
 }
 
 #[test]
-fn other_languages_and_refusals() {
-    let base = temp("python");
-    let project = create(&base, "Vendas", Language::Python).unwrap();
+fn refusals() {
+    let base = temp("refusals");
+    let project = create(&base, "Vendas").unwrap();
     codegen::generate(&project).unwrap();
     // Outro .aylisproj com o nome novo na pasta: recusa sem mexer em nada.
     std::fs::write(project.dir().join("Loja.aylisproj"), "{}").unwrap();

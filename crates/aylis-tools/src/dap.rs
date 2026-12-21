@@ -1,6 +1,5 @@
 //! Depuração pela IDE com o protocolo de depuração do VS Code (DAP): a IDE é o cliente e
-//! um adaptador por linguagem faz o trabalho — o CodeLLDB para Rust (Windows, Linux, macOS)
-//! e o `debugpy` para Python.
+//! o CodeLLDB faz o trabalho (Windows, Linux, macOS).
 //!
 //! [`Session`] cuida da conversa: inicia (ou conecta), manda os pontos de parada, continua,
 //! anda passo a passo e lê a pilha e as variáveis. Os pedidos esperam a resposta; os eventos
@@ -15,7 +14,6 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
@@ -105,17 +103,14 @@ pub struct Session {
     /// A thread que parou por último (os passos valem para ela).
     pub thread: Option<i64>,
     ended: bool,
-    /// A sessão-mãe que abriu esta (o js-debug abre uma sessão por alvo): fica viva junto.
-    parent: Option<Box<Session>>,
-    /// O adaptador (`lldb`, `go`, `coreclr`...): o CodeLLDB precisa de ajuda com os textos do
-    /// Free Pascal.
+    /// O adaptador (`lldb`, o `adapterID` do `initialize`).
     adapter: String,
     /// A medição do passo em andamento (veja [`LineTiming`]).
     measure: Option<Measure>,
     /// Quando chegou o último `stopped` (o fim do tempo de relógio do passo).
     stopped_at: Option<Instant>,
     /// A expressão que dá os bytes alocados no programa (o contador do `aylis` com `dev`, no
-    /// Rust); `None` se a linguagem não tem ou a leitura falhou.
+    /// Rust); `None` se o app não tem ou a leitura falhou.
     pub memory_expression: Option<String>,
 }
 
@@ -252,7 +247,6 @@ impl Session {
             gone_since: None,
             thread: None,
             ended: false,
-            parent: None,
             adapter: String::new(),
             measure: None,
             stopped_at: None,
@@ -280,21 +274,6 @@ impl Session {
         let stdout = child.stdout.take().ok_or("sem stdout")?;
         let wake = WakeSlot::default();
         Ok(Session::new(Box::new(stdin), spawn_reader(stdout, wake.clone()), Some(child), wake))
-    }
-
-    /// Um adaptador que espera a conexão (o `debugpy --listen`), tentando até `timeout`.
-    pub fn connect(port: u16, timeout: Duration) -> Result<Session, String> {
-        let deadline = Instant::now() + timeout;
-        let stream = loop {
-            match TcpStream::connect(("127.0.0.1", port)) {
-                Ok(s) => break s,
-                Err(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(100)),
-                Err(e) => return Err(format!("o depurador não respondeu na porta {port}: {e}")),
-            }
-        };
-        let reader = stream.try_clone().map_err(|e| e.to_string())?;
-        let wake = WakeSlot::default();
-        Ok(Session::new(Box::new(stream), spawn_reader(reader, wake.clone()), None, wake))
     }
 
     fn send(&mut self, message: &Value) -> Result<(), String> {
@@ -493,17 +472,6 @@ impl Session {
         Ok(s)
     }
 
-    /// Python: conecta no `debugpy --listen <porta> --wait-for-client` do backend.
-    pub fn attach_python(port: u16, breakpoints: &BTreeMap<PathBuf, Vec<Breakpoint>>) -> Result<Session, String> {
-        let mut s = Session::connect(port, Duration::from_secs(30))?;
-        s.initialize("debugpy")?;
-        let seq = s.seq;
-        s.seq += 1;
-        s.send(&json!({ "seq": seq, "type": "request", "command": "attach", "arguments": { "justMyCode": true, "connect": { "host": "127.0.0.1", "port": port } } }))?;
-        s.configure(breakpoints)?;
-        Ok(s)
-    }
-
     /// Os pontos de parada de um arquivo (troca os anteriores). Devolve as linhas aceitas.
     pub fn set_breakpoints(&mut self, file: &Path, points: &[Breakpoint]) -> Result<Vec<usize>, String> {
         let lines: Vec<usize> = points.iter().map(|b| b.line).collect();
@@ -520,7 +488,7 @@ impl Session {
                 p
             })
             .collect();
-        // No Windows, só barras invertidas: o netcoredbg compara o caminho com o do PDB.
+        // No Windows, só barras invertidas (o caminho como o do PDB).
         let path = if cfg!(windows) { file.to_string_lossy().replace('/', "\\") } else { file.to_string_lossy().into_owned() };
         let body = self.request("setBreakpoints", json!({ "source": { "path": path }, "breakpoints": json_points, "lines": lines }))?;
         self.breakpoints.insert(file.to_path_buf(), points.to_vec());
@@ -606,32 +574,7 @@ impl Session {
     pub fn locals(&mut self, frame: i64) -> Result<Vec<Variable>, String> {
         let body = self.request("scopes", json!({ "frameId": frame }))?;
         let Some(scope) = body["scopes"].as_array().and_then(|s| s.first()).and_then(|s| s["variablesReference"].as_i64()) else { return Ok(Vec::new()) };
-        let mut vars = self.variables(scope)?;
-        for v in &mut vars {
-            if let Some(text) = self.pascal_string(frame, &v.name, &v.kind) {
-                v.value = text;
-                v.children = 0;
-            }
-        }
-        Ok(vars)
-    }
-
-    /// Um texto do Free Pascal (`AnsiString`, `UnicodeString`...) é um ponteiro para os
-    /// caracteres, e o CodeLLDB mostra os bytes do ponteiro: lê o texto por ele e devolve
-    /// entre aspas simples (`'abc'`). `None` se não é um texto do Pascal.
-    fn pascal_string(&mut self, frame: i64, expression: &str, kind: &str) -> Option<String> {
-        if self.adapter != "lldb" {
-            return None;
-        }
-        let char_type = match kind.to_ascii_lowercase().as_str() {
-            "ansistring" | "utf8string" | "rawbytestring" | "string" => "char",
-            "unicodestring" | "widestring" => "char16_t",
-            _ => return None,
-        };
-        let native = format!("/nat *({char_type}**)&({expression})");
-        let body = self.request("evaluate", json!({ "expression": native, "frameId": frame, "context": "watch" })).ok()?;
-        let result = body["result"].as_str().unwrap_or_default();
-        Some(pascal_literal(result))
+        self.variables(scope)
     }
 
     /// As variáveis (ou os campos) de uma referência.
@@ -720,9 +663,6 @@ impl Session {
             }
         }
         let body = self.request("evaluate", json!({ "expression": expression, "frameId": frame, "context": "watch" }))?;
-        if let Some(text) = body["type"].as_str().and_then(|kind| self.pascal_string(frame, expression, kind)) {
-            return Ok(text);
-        }
         Ok(body["result"].as_str().unwrap_or_default().to_string())
     }
 
@@ -827,45 +767,6 @@ impl Drop for Session {
 }
 
 // ---------------------------------------------------------------------------
-// As linguagens do aylis-host: o depurador se anexa ao processo da lógica, que já roda
-// (o aylis-host informa o número dele com `AYLIS_BACKEND_PID=`).
-
-/// Um arquivo na pasta de ferramentas do aylis ou no PATH.
-fn tool(relative: &str, name: &str) -> Option<PathBuf> {
-    let exe = if cfg!(windows) { format!("{name}.exe") } else { name.to_string() };
-    tools_dir().map(|d| d.join(relative).join(&exe)).filter(|p| p.is_file()).or_else(|| which(&exe))
-}
-
-fn which(exe: &str) -> Option<PathBuf> {
-    std::env::var_os("PATH").and_then(|paths| std::env::split_paths(&paths).map(|d| d.join(exe)).find(|p| p.is_file()))
-}
-
-/// O texto que o LLDB mostra para um `char*` (`"abc"`, `u"abc"`, com os escapes do C) como
-/// um literal do Pascal (`'abc'`, o apóstrofo dobrado). O ponteiro nulo (o texto vazio do
-/// Pascal) vira `''`.
-fn pascal_literal(lldb: &str) -> String {
-    let s = lldb.trim();
-    let s = s.strip_prefix(['u', 'U', 'L']).filter(|r| r.starts_with('"')).unwrap_or(s);
-    let Some(inner) = s.strip_prefix('"').and_then(|r| r.strip_suffix('"')) else { return "''".into() };
-    let mut text = String::new();
-    let mut chars = inner.chars();
-    while let Some(c) = chars.next() {
-        if c != '\\' {
-            text.push(c);
-            continue;
-        }
-        match chars.next() {
-            Some('n') => text.push('\n'),
-            Some('t') => text.push('\t'),
-            Some('r') => text.push('\r'),
-            Some('0') => text.push('\0'),
-            Some(other) => text.push(other),
-            None => {}
-        }
-    }
-    format!("'{}'", text.replace('\'', "''"))
-}
-
 // ---------------------------------------------------------------------------
 // A sessão numa thread
 // ---------------------------------------------------------------------------
@@ -1142,7 +1043,7 @@ impl Session {
 
 #[cfg(test)]
 mod tests {
-    use super::{launch_env, pascal_literal};
+    use super::launch_env;
 
     #[test]
     fn debugged_programs_run_without_the_windows_debug_heap() {
@@ -1152,49 +1053,6 @@ mod tests {
         // Quem pede o heap de depuração fica com ele.
         assert_eq!(launch_env(&[("_NO_DEBUG_HEAP".into(), "0".into())])["_NO_DEBUG_HEAP"], "0");
     }
-
-    #[test]
-    fn lldb_strings_become_pascal_literals() {
-        assert_eq!(pascal_literal("\"5\""), "'5'");
-        assert_eq!(pascal_literal("u\"Olá\""), "'Olá'");
-        assert_eq!(pascal_literal("\"d'água \\\"x\\\"\""), "'d''água \"x\"'");
-        assert_eq!(pascal_literal("0x0000000000000000"), "''");
-        assert_eq!(pascal_literal("<null>"), "''");
-    }
-}
-
-/// O Delve (Go): o da pasta de ferramentas, o do PATH ou o de `~/go/bin`.
-pub fn delve() -> Option<PathBuf> {
-    tool("delve", "dlv").or_else(|| {
-        let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
-        let p = PathBuf::from(home).join("go/bin").join(if cfg!(windows) { "dlv.exe" } else { "dlv" });
-        p.is_file().then_some(p)
-    })
-}
-
-/// O netcoredbg (C#, .NET).
-pub fn netcoredbg() -> Option<PathBuf> {
-    tool("netcoredbg/netcoredbg", "netcoredbg").or_else(|| tool("netcoredbg", "netcoredbg"))
-}
-
-/// O servidor DAP do js-debug (TypeScript e JavaScript, pelo Node).
-pub fn js_debug() -> Option<PathBuf> {
-    let server = "js-debug/src/dapDebugServer.js";
-    crate::toolpacks::installed_dir("js-debug").map(|d| d.join(server)).filter(|p| p.is_file()).or_else(|| tools_dir().map(|d| d.join("js-debug").join(server)).filter(|p| p.is_file()))
-}
-
-/// O `jdb` do JDK (Java): em `JAVA_HOME` ou no PATH.
-pub fn jdb() -> Option<PathBuf> {
-    let exe = if cfg!(windows) { "jdb.exe" } else { "jdb" };
-    // O do JDK que compila o projeto antes do PATH: o /usr/bin/jdb do macOS é um atalho que,
-    // sem JDK instalado no sistema, só avisa (o JDK do pacote fica fora do PATH; Mac, 22/11).
-    let beside_javac = || crate::hostlang::find(aylis_project::Language::Java).ok().and_then(|tc| tc.program.parent().map(|d| d.join(exe))).filter(|p| p.is_file());
-    std::env::var_os("JAVA_HOME").map(|h| PathBuf::from(h).join("bin").join(exe)).filter(|p| p.is_file()).or_else(beside_javac).or_else(|| which(exe))
-}
-
-/// Uma porta livre nesta máquina.
-fn free_port() -> Result<u16, String> {
-    std::net::TcpListener::bind(("127.0.0.1", 0)).and_then(|l| l.local_addr()).map(|a| a.port()).map_err(|e| e.to_string())
 }
 
 impl Session {
@@ -1206,19 +1064,6 @@ impl Session {
         self.send(&json!({ "seq": seq, "type": "request", "command": "attach", "arguments": arguments }))?;
         self.configure(breakpoints)?;
         Ok(self)
-    }
-
-    /// Pascal e C++: o CodeLLDB anexado ao processo (o executável com informação de
-    /// depuração DWARF ou PDB).
-    pub fn attach_native(adapter: &Path, pid: u32, breakpoints: &BTreeMap<PathBuf, Vec<Breakpoint>>) -> Result<Session, String> {
-        let mut command = Command::new(adapter);
-        if let Some(lib) = adapter.parent().and_then(Path::parent).map(|e| e.join("lldb/bin").join(if cfg!(windows) { "liblldb.dll" } else { "liblldb.so" })).filter(|p| p.is_file()) {
-            command.arg("--liblldb").arg(lib);
-        }
-        let mut s = Session::spawn(command)?;
-        s.initialize("lldb")?;
-        s.watch(pid);
-        s.attach_with(json!({ "pid": pid, "stopOnEntry": false, "initCommands": LLDB_INIT }), breakpoints)
     }
 
     /// Rust no Windows: o CodeLLDB anexado ao app já aberto, que espera por ele
@@ -1235,92 +1080,5 @@ impl Session {
         s.watch(pid);
         let init: Vec<String> = LLDB_INIT.iter().map(|c| c.to_string()).chain(lldb_scripts()).collect();
         s.attach_with(json!({ "pid": pid, "stopOnEntry": false, "sourceLanguages": ["rust"], "initCommands": init }), breakpoints)
-    }
-
-    /// Go: o `dlv dap` anexado ao processo.
-    pub fn attach_go(dlv: &Path, pid: u32, breakpoints: &BTreeMap<PathBuf, Vec<Breakpoint>>) -> Result<Session, String> {
-        let port = free_port()?;
-        let mut command = Command::new(dlv);
-        command.args(["dap", "--listen", &format!("127.0.0.1:{port}")]);
-        let server = crate::process::quiet(&mut command)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| format!("não consegui iniciar o Delve: {e}"))?;
-        crate::process::kill_with_parent(&server);
-        let mut s = Session::connect(port, Duration::from_secs(20))?;
-        s.child = Some(server);
-        s.initialize("go")?;
-        s.watch(pid);
-        s.attach_with(json!({ "mode": "local", "processId": pid, "stopOnEntry": false }), breakpoints)
-    }
-
-    /// C#: o netcoredbg anexado ao processo do .NET.
-    pub fn attach_dotnet(netcoredbg: &Path, pid: u32, breakpoints: &BTreeMap<PathBuf, Vec<Breakpoint>>) -> Result<Session, String> {
-        let mut command = Command::new(netcoredbg);
-        command.arg("--interpreter=vscode");
-        let mut s = Session::spawn(command)?;
-        s.initialize("coreclr")?;
-        s.watch(pid);
-        s.attach_with(json!({ "processId": pid, "justMyCode": true }), breakpoints)
-    }
-
-    /// TypeScript e JavaScript: o js-debug anexado ao inspetor do Node (`--inspect`). O
-    /// js-debug abre uma sessão por alvo (pedindo `startDebugging` à IDE): a sessão
-    /// devolvida é a do alvo, e a primeira fica viva dentro dela.
-    pub fn attach_node(server_js: &Path, node: &Path, inspect_port: u16, breakpoints: &BTreeMap<PathBuf, Vec<Breakpoint>>) -> Result<Session, String> {
-        let port = free_port()?;
-        let mut command = Command::new(node);
-        command.arg(server_js).arg(port.to_string()).arg("127.0.0.1");
-        let server = crate::process::quiet(&mut command)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| format!("não consegui iniciar o js-debug: {e}"))?;
-        crate::process::kill_with_parent(&server);
-        let mut parent = Session::connect(port, Duration::from_secs(20))?;
-        parent.child = Some(server);
-        parent.initialize("pwa-node")?;
-        let seq = parent.seq;
-        parent.seq += 1;
-        let arguments = json!({ "type": "pwa-node", "request": "attach", "name": "aylis", "address": "127.0.0.1", "port": inspect_port, "continueOnAttach": true });
-        parent.send(&json!({ "seq": seq, "type": "request", "command": "attach", "arguments": arguments }))?;
-        // O js-debug pede uma sessão nova para o alvo: a configuração vem no pedido.
-        let deadline = Instant::now() + TIMEOUT;
-        let configuration = loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            let message = parent.incoming.recv_timeout(left).map_err(|_| "o js-debug não encontrou o processo do Node")?;
-            let kind = message.get("type").and_then(Value::as_str);
-            let command = message.get("command").and_then(Value::as_str);
-            if kind == Some("request") && command == Some("startDebugging") {
-                let seq = parent.seq;
-                parent.seq += 1;
-                parent.send(&json!({ "seq": seq, "type": "response", "request_seq": message.get("seq"), "command": "startDebugging", "success": true }))?;
-                break message["arguments"]["configuration"].clone();
-            } else if kind == Some("request") {
-                parent.refuse(&message)?;
-            } else if kind == Some("event") && message.get("event").and_then(Value::as_str) == Some("initialized") {
-                let seq = parent.seq;
-                parent.seq += 1;
-                parent.send(&json!({ "seq": seq, "type": "request", "command": "configurationDone", "arguments": {} }))?;
-            }
-        };
-        let mut child = Session::connect(port, Duration::from_secs(10))?;
-        child.initialize("pwa-node")?;
-        let mut child = child.attach_with(configuration, breakpoints)?;
-        child.parent = Some(Box::new(parent));
-        Ok(child)
-    }
-
-    /// Java: o adaptador do aylis sobre o `jdb` (o `aylis-tool jdb-dap`), ligado ao JDWP do
-    /// processo. `sources` é a pasta dos `.java` (para achar o arquivo de cada classe).
-    pub fn attach_java(aylis_tool: &Path, jdb: &Path, jdwp_port: u16, sources: &Path, breakpoints: &BTreeMap<PathBuf, Vec<Breakpoint>>) -> Result<Session, String> {
-        let mut command = Command::new(aylis_tool);
-        command.arg("jdb-dap").arg(jdb).arg(sources);
-        let mut s = Session::spawn(command)?;
-        s.initialize("java")?;
-        s.attach_with(json!({ "hostName": "127.0.0.1", "port": jdwp_port }), breakpoints)
     }
 }

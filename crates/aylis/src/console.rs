@@ -14,11 +14,6 @@
 //! chama `ui.request_close()`. Ler e escrever no terminal é o `std::io` de sempre
 //! (`println!`, `std::io::stdin().read_line`). Um erro de handler que o app não trata vai para
 //! o stderr (não há caixa de mensagem).
-//!
-//! Nas outras linguagens (o backend em outro processo, pelo `aylis-host` ou pela casca
-//! publicada), o fim é o mesmo com o backend parado também: a tela pergunta com um `ping` e só
-//! termina depois do `pong` sem nenhum evento novo no meio (`aylis_remote::remote_idle`). O que
-//! o backend escreve no stdout fora do protocolo (o `print` do usuário) sai no terminal.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -68,17 +63,6 @@ pub(crate) fn mark_console() {
     CONSOLE.with(|c| c.set(true));
 }
 
-/// O laço sem janela num `Ui` montado à mão (o `aylis-host` com um projeto de console, o
-/// backend em outra linguagem): os erros no stderr, o laço até não haver mais nada a fazer
-/// (com o backend parado também) ou até `ui.request_close()`, e o `on_terminate`. O
-/// `on_create` dos DataModules é de quem montou o `Ui`.
-pub fn run_ui(ui: &mut Ui) {
-    CONSOLE.with(|c| c.set(true));
-    errors_to_stderr(ui);
-    run_loop(ui, true);
-    ui.fire_terminate();
-}
-
 /// Quantos erros sem tratamento já foram ao stderr (o serviço confere depois do `on_start`).
 #[derive(Clone, Default)]
 pub(crate) struct ErrorCount(Rc<Cell<usize>>);
@@ -92,9 +76,6 @@ impl ErrorCount {
 /// Sem janela, o erro que o app não trata (nem o `on_exception`) vai para o stderr, no lugar da
 /// caixa de mensagem.
 pub(crate) fn errors_to_stderr(ui: &mut Ui) -> ErrorCount {
-    // Os comandos do backend que abrem janela são recusados com o motivo.
-    #[cfg(feature = "remote")]
-    aylis_remote::set_windowless(ui);
     let count = ErrorCount::default();
     let c = count.clone();
     ui.set_exception_display(move |_, e| {
@@ -104,11 +85,8 @@ pub(crate) fn errors_to_stderr(ui: &mut Ui) -> ErrorCount {
     count
 }
 
-/// Nada mais a fazer: com o backend em outro processo, ele parado também.
+/// Nada mais a fazer.
 fn idle(ui: &mut Ui) -> bool {
-    #[cfg(feature = "remote")]
-    return aylis_remote::remote_idle(ui);
-    #[cfg(not(feature = "remote"))]
     ui.is_idle()
 }
 

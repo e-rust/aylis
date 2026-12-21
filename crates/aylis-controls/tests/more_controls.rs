@@ -271,7 +271,7 @@ fn full_expand_fires_on_expand_for_every_node_and_loads_on_demand() {
     });
     TreeView::full_collapse(&mut ui, t);
     assert_eq!(*closed.borrow(), ["São Paulo", "Brasil", "Portugal"]);
-    // Pelo `invoke` (como as outras linguagens chamam): abre logo depois, pela fila.
+    // Pelo `invoke` (pelo nome): abre logo depois, pela fila.
     assert!(ui.get::<TreeView>(t).unwrap().methods().iter().any(|m| m.name == "full_expand"));
     log.borrow_mut().clear();
     ui.invoke(t, "full_expand", &[]).unwrap();

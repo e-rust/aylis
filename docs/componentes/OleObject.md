@@ -55,8 +55,8 @@ uma vez, no início:
 aylis::core::platform::allow_ole("AutoCAD.Application");
 ```
 
-Não há propriedade nem comando do protocolo para isso de propósito: quem comanda a tela de fora
-(um backend remoto) não escolhe o que roda na máquina. Um `WScript.Shell`, por exemplo,
+Não há propriedade nem comando em JSON para isso de propósito: um form, um roteiro ou o MCP não
+escolhe o que roda na máquina. Um `WScript.Shell`, por exemplo,
 executaria comandos.
 
 ### Plataformas

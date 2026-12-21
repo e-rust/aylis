@@ -19,7 +19,7 @@
 
 use std::path::{Path, PathBuf};
 
-use aylis_project::{Language, Project};
+use aylis_project::Project;
 
 /// Os segredos do workflow assinado: (nome, o que é).
 pub const SECRETS: &[(&str, &str)] = &[
@@ -107,9 +107,6 @@ pub fn base64_file(path: &Path) -> Result<String, String> {
 
 /// Grava o workflow do projeto e devolve o caminho dele.
 pub fn write_ios_workflow(project: &Project, signed: bool) -> Result<PathBuf, String> {
-    if project.language != Language::Rust {
-        return Err(format!("projetos em {} ainda não publicam para o iOS", project.language.name()));
-    }
     let dir = project.dir();
     let root = git_root(&dir).ok_or_else(|| format!("{} não está num repositório git (o workflow fica no repositório)", dir.display()))?;
     let relative = project.path.strip_prefix(&root).map_err(|e| e.to_string())?.to_string_lossy().replace('\\', "/");
@@ -286,7 +283,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("aylis-ci-ios-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join(".git")).unwrap();
-        let project = aylis_project::create_at(&dir.join("apps").join("Loja"), "Loja", Language::Rust).unwrap();
+        let project = aylis_project::create_at(&dir.join("apps").join("Loja"), "Loja").unwrap();
         let path = write_ios_workflow(&project, false).unwrap();
         assert!(path.starts_with(dir.join(".github").join("workflows")), "{}", path.display());
         let text = std::fs::read_to_string(&path).unwrap();
@@ -294,7 +291,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let outside = std::env::temp_dir().join(format!("aylis-ci-ios-fora-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&outside);
-        let project = aylis_project::create_at(&outside, "Loja", Language::Rust).unwrap();
+        let project = aylis_project::create_at(&outside, "Loja").unwrap();
         // A pasta temporária pode estar dentro de um repositório git; fora dele, é erro.
         if git_root(&outside).is_none() {
             assert!(write_ios_workflow(&project, false).unwrap_err().contains("git"));

@@ -1,4 +1,4 @@
-//! O clique simulado (o `click` do protocolo, que o `app_command` usa) num Panel dispara o
+//! O clique simulado (o comando `click`, que o `app_command` usa) num Panel dispara o
 //! `on_click` dele (relatório do InsightDB, 11/11: não disparava).
 
 use std::cell::Cell;

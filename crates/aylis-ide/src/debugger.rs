@@ -3,8 +3,8 @@
 //! amarelo e a janela "Depuração" mostra a pilha, as variáveis e o "Avaliar". F8 vai para
 //! a próxima linha, F7 entra na função, Shift+F8 sai dela, F9 continua e Ctrl+F2 para.
 //!
-//! Por baixo, o protocolo de depuração do VS Code (`aylis_tools::dap`): o CodeLLDB para
-//! Rust e o `debugpy` para Python. A sessão roda numa thread própria ([`Worker`]): a IDE
+//! Por baixo, o protocolo de depuração do VS Code (`aylis_tools::dap`) com o CodeLLDB. A
+//! sessão roda numa thread própria ([`Worker`]): a IDE
 //! manda os pedidos e mostra as respostas quando chegam, sem nunca esperar o depurador. Os
 //! campos de uma variável só são buscados quando ela é aberta.
 
@@ -16,7 +16,6 @@ use std::time::Duration;
 
 use aylis_controls::{Button, Edit, Label, Layout, Splitter, TreeNode, TreeView};
 use aylis_core::{Align, ComponentId, EventArgs, Key, Ui};
-use aylis_project::Language;
 use aylis_tools::dap::{Event, Frame, Go, Job, Reply, Session, Variable, Worker};
 use aylis_tools::Target;
 
@@ -61,7 +60,7 @@ struct Window {
 #[derive(Default)]
 pub struct Debugger {
     session: Option<Worker>,
-    /// A sessão sendo aberta noutra thread (o Python espera o programa subir).
+    /// A sessão sendo aberta noutra thread (a anexação espera o programa subir).
     pending: Option<Receiver<Result<Session, String>>>,
     /// Parado (chegou o `stopped`; a pilha pode ainda estar a caminho).
     paused: bool,
@@ -80,32 +79,31 @@ pub struct Debugger {
     /// O "Pausar" foi pedido: no Windows a pausa chega como a exceção 0x80000003 (o
     /// DebugBreakProcess), que é mostrada como "pausado".
     pausing: bool,
-    /// As linguagens do aylis-host: o que anexar quando o processo da lógica subir.
+    /// No Windows: o que anexar quando o app subir.
     attach: Option<Attach>,
-    /// O processo da lógica (o aylis-host informa ao subir).
-    backend_pid: Option<u32>,
+    /// O processo do app (o `aylis_tools::run` informa ao subir).
+    app_pid: Option<u32>,
     /// O que o último passo gastou (o texto no fim da linha amarela).
     timing: Option<aylis_tools::dap::LineTiming>,
 }
 
-/// Uma anexação esperando o processo da lógica subir.
+/// Uma anexação esperando o processo do app subir.
 struct Attach {
-    project: aylis_project::Project,
     breakpoints: BTreeMap<PathBuf, Vec<aylis_tools::dap::Breakpoint>>,
 }
 
 impl Debugger {
-    /// O aylis-host informou o processo da lógica (`AYLIS_BACKEND_PID=`).
-    pub fn backend_started(&mut self, pid: u32) {
+    /// O app informou o processo dele (`AYLIS_BACKEND_PID=`).
+    pub fn app_started(&mut self, pid: u32) {
         if self.attach.is_some() {
-            self.backend_pid = Some(pid);
+            self.app_pid = Some(pid);
         }
     }
 
     /// A execução terminou antes do processo subir (erro de compilação): desiste.
     pub fn cancel_attach(&mut self) {
         self.attach = None;
-        self.backend_pid = None;
+        self.app_pid = None;
     }
 
     /// Há uma depuração em andamento (ou começando).
@@ -378,120 +376,45 @@ pub fn start(ui: &mut Ui, state: &Shared) {
     };
     crate::actions::save_all(state);
     let breakpoints = breakpoint_map(state);
-    match project.language {
-        // No Windows o Rust vai pelo caminho das outras (o app abre, espera e o CodeLLDB se
-        // anexa): lançado pelo CodeLLDB, travava antes da janela (22/11).
-        Language::Rust if !cfg!(windows) => {
-            let Some(adapter) = aylis_tools::dap::codelldb() else {
-                state.borrow_mut().status = "⚠ Falta o CodeLLDB para depurar Rust (Ferramentas → Verificar ambiente)".into();
-                return;
-            };
-            let title = format!("Depurando {}", project.name);
-            // O canal com a IDE (o "Inspetor do app" e o MCP), como no F9 sem depurador.
-            let trace = state.borrow().trace_events;
-            if !crate::jobs::open_channel(state, &project, trace) {
-                return;
-            }
-            let env = vec![("RUST_BACKTRACE".to_string(), "1".to_string())];
-            let key = crate::jobs::build_key(&project, Target::Desktop, "dev");
-            // Os arquivos abertos no editor: a geração pode acrescentar handlers neles.
-            let open_files = crate::codewindow::open_paths();
-            crate::jobs::start(state, Slot::Main, title, move |control, sender| {
-                let exe = crate::jobs::compile_desktop(&project, false, &open_files, control, sender)?;
-                sender.send(Msg::Event(aylis_tools::Event::Step("Depurando (pontos de parada: F5 na janela de código)…".into())));
-                let session = Session::launch_rust(&adapter, &exe, &project.dir(), &env, &breakpoints)?;
-                sender.send(Msg::Debug(Box::new(session)));
-                Ok("O programa está rodando no depurador.".into())
-            });
-            crate::jobs::track_build(state, key);
-        }
-        Language::Python => {
-            // O aylis-host roda o backend com o debugpy esperando; a IDE conecta nele.
-            state.borrow_mut().run_target = Target::Desktop;
-            crate::jobs::run_debug(state);
-            let (tx, rx) = mpsc::channel();
-            let waker = state.borrow().output_waker.clone();
-            std::thread::spawn(move || {
-                let result = Session::attach_python(aylis_tools::debug::DEBUGPY_PORT, &breakpoints);
-                let _ = tx.send(result);
-                if let Some(w) = waker {
-                    w.wake();
-                }
-            });
-            state.borrow_mut().debugger.pending = Some(rx);
-        }
-        // As outras: o app sobe pelo aylis-host e o depurador da linguagem se anexa ao
-        // processo da lógica (o Rust no Windows: ao próprio app).
-        other => {
-            if let Err(missing) = attach_tools(other) {
-                let looked = aylis_tools::dap::tools_dir().map(|d| d.display().to_string()).unwrap_or_else(|| "(sem LOCALAPPDATA)".into());
-                state.borrow_mut().status =
-                    format!("⚠ Para depurar {} na IDE falta {missing} (procurado em {looked}; Ferramentas → Verificar ambiente instala)", other.name());
-                return;
-            }
-            let mut st = state.borrow_mut();
-            st.debugger.attach = Some(Attach { project, breakpoints });
-            st.debugger.backend_pid = None;
-            st.run_target = Target::Desktop;
-            drop(st);
-            crate::jobs::run_debug_attach(state);
-        }
+    let Some(adapter) = aylis_tools::dap::codelldb() else {
+        let looked = aylis_tools::dap::tools_dir().map(|d| d.display().to_string()).unwrap_or_else(|| "(sem LOCALAPPDATA)".into());
+        state.borrow_mut().status = format!("⚠ Falta o CodeLLDB para depurar (procurado em {looked}; Ferramentas → Verificar ambiente instala)");
+        return;
+    };
+    // No Windows o app abre, espera e o CodeLLDB se anexa: lançado pelo CodeLLDB, travava
+    // antes da janela (22/11).
+    if cfg!(windows) {
+        let mut st = state.borrow_mut();
+        st.debugger.attach = Some(Attach { breakpoints });
+        st.debugger.app_pid = None;
+        st.run_target = Target::Desktop;
+        drop(st);
+        crate::jobs::run_debug_attach(state);
+        return;
     }
+    let title = format!("Depurando {}", project.name);
+    // O canal com a IDE (o "Inspetor do app" e o MCP), como no F9 sem depurador.
+    let trace = state.borrow().trace_events;
+    if !crate::jobs::open_channel(state, &project, trace) {
+        return;
+    }
+    let env = vec![("RUST_BACKTRACE".to_string(), "1".to_string())];
+    let key = crate::jobs::build_key(&project, Target::Desktop, "dev");
+    // Os arquivos abertos no editor: a geração pode acrescentar handlers neles.
+    let open_files = crate::codewindow::open_paths();
+    crate::jobs::start(state, Slot::Main, title, move |control, sender| {
+        let exe = crate::jobs::compile_desktop(&project, false, &open_files, control, sender)?;
+        sender.send(Msg::Event(aylis_tools::Event::Step("Depurando (pontos de parada: F5 na janela de código)…".into())));
+        let session = Session::launch_rust(&adapter, &exe, &project.dir(), &env, &breakpoints)?;
+        sender.send(Msg::Debug(Box::new(session)));
+        Ok("O programa está rodando no depurador.".into())
+    });
+    crate::jobs::track_build(state, key);
 }
 
-/// O depurador de cada linguagem do aylis-host. `Err` com o que falta.
-fn attach_tools(language: Language) -> Result<(), &'static str> {
-    use aylis_tools::dap;
-    match language {
-        Language::Rust | Language::Pascal | Language::Cpp => dap::codelldb().map(|_| ()).ok_or("o CodeLLDB"),
-        Language::Go => dap::delve().map(|_| ()).ok_or("o Delve (dlv)"),
-        Language::CSharp => dap::netcoredbg().map(|_| ()).ok_or("o netcoredbg"),
-        Language::TypeScript => {
-            dap::js_debug().ok_or("o js-debug")?;
-            aylis_tools::hostlang::node().map(|_| ()).map_err(|_| "o Node 22.6+ (o js-debug roda nele)")
-        }
-        Language::Java => {
-            dap::jdb().ok_or("o jdb (vem com o JDK)")?;
-            crate::jobs::aylis_tool().map(|_| ()).ok_or("o aylis-tool ao lado da IDE")
-        }
-        _ => Ok(()),
-    }
-}
-
-/// Espera alguém ouvir na porta (o inspetor do Node, o JDWP do Java) por até `secs`.
-fn wait_port(port: u16, secs: u64) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
-    while std::time::Instant::now() < deadline {
-        if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
-}
-
-/// Anexa o depurador da linguagem ao processo `pid` (numa thread: demora).
+/// Anexa o CodeLLDB ao processo `pid` (numa thread: demora).
 fn attach_session(attach: Attach, pid: u32) -> Result<Session, String> {
-    use aylis_tools::dap;
-    let Attach { project, breakpoints } = attach;
-    match project.language {
-        Language::Rust => Session::attach_rust(&dap::codelldb().ok_or("sem o CodeLLDB")?, pid, &breakpoints),
-        Language::Pascal | Language::Cpp => Session::attach_native(&dap::codelldb().ok_or("sem o CodeLLDB")?, pid, &breakpoints),
-        Language::Go => Session::attach_go(&dap::delve().ok_or("sem o Delve")?, pid, &breakpoints),
-        Language::CSharp => Session::attach_dotnet(&dap::netcoredbg().ok_or("sem o netcoredbg")?, pid, &breakpoints),
-        Language::TypeScript => {
-            let port = aylis_tools::debug::NODE_PORT;
-            wait_port(port, 15);
-            let (node, _) = aylis_tools::hostlang::node()?;
-            Session::attach_node(&dap::js_debug().ok_or("sem o js-debug")?, &node, port, &breakpoints)
-        }
-        Language::Java => {
-            let port = aylis_tools::debug::JDWP_PORT;
-            wait_port(port, 15);
-            let tool = crate::jobs::aylis_tool().ok_or("sem o aylis-tool")?;
-            Session::attach_java(&tool, &dap::jdb().ok_or("sem o jdb")?, port, &project.code_dir().join("src"), &breakpoints)
-        }
-        other => Err(format!("{} não depura por anexação", other.name())),
-    }
+    Session::attach_rust(&aylis_tools::dap::codelldb().ok_or("sem o CodeLLDB")?, pid, &attach.breakpoints)
 }
 
 /// A sessão aberta pela thread de trabalho chega aqui.
@@ -506,10 +429,10 @@ pub fn attach(state: &Shared, session: Session) {
 /// mudou.
 pub fn poll(ui: &mut Ui, state: &Shared) -> bool {
     let mut changed = false;
-    // O processo da lógica subiu: anexa o depurador da linguagem (numa thread).
+    // O app subiu: anexa o depurador (numa thread).
     let ready = {
         let mut st = state.borrow_mut();
-        match st.debugger.backend_pid.take() {
+        match st.debugger.app_pid.take() {
             Some(pid) => st.debugger.attach.take().map(|a| (a, pid)),
             None => None,
         }

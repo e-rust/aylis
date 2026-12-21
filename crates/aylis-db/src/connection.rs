@@ -170,7 +170,8 @@ impl Db {
             self.dirty.set(true);
         }
         let params: Vec<(&str, DbValue)> = params.iter().map(|(n, v)| (*n, v.to_db())).collect();
-        let (sql, values) = sql::bind(text, &params, dialect).map_err(|e| DbError { statement: sql::shape(text, dialect), ..e })?;
+        let varchar = self.pool.0.settings.text_as_varchar && dialect.placeholder == aylis_core::providers::DbPlaceholder::AtP;
+        let (sql, values) = sql::bind_with(text, &params, dialect, varchar).map_err(|e| DbError { statement: sql::shape(text, dialect), ..e })?;
         self.timed(text, |conn| conn.raw.run(&sql, &values, rows))
     }
 

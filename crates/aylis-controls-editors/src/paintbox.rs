@@ -17,7 +17,7 @@
 //!   cor: o [`ColorPick`], com a cor e se foi com o botão direito), `on_cursor` (o
 //!   [`PaintCursor`]: o pixel debaixo do mouse e o tamanho da imagem, o novo enquanto uma
 //!   alça da borda é arrastada, e `inside` falso ao sair).
-//! - **Métodos** (`Ui::invoke`, ou `invoke` pelo protocolo, iguais em todas as linguagens):
+//! - **Métodos** (`Ui::invoke`, ou o comando `invoke` do Inspetor e do MCP):
 //!   `undo`, `redo`, `clear`, `new` (largura, altura), `resize` (largura, altura), `open` (arquivo), `save` (arquivo:
 //!   PNG, JPEG ou BMP pela extensão), `can_undo`, `can_redo`, `size` (`"800 × 600"`) e
 //!   `checksum` (um resumo dos pixels, para comparar imagens), `draw_text` (x, y, texto:

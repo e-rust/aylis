@@ -14,14 +14,14 @@ use aylis_ide::document::Document;
 use aylis_ide::state::{Shared, shared};
 use aylis_ide::{actions, app};
 use aylis_project::new_project::{API_TEMPLATE, NewProjectOptions, create_with};
-use aylis_project::{Language, Project, ProjectKind};
+use aylis_project::{Project, ProjectKind};
 
 fn project(name: &str) -> (PathBuf, Project) {
     let dir = std::env::temp_dir().join(format!("aylis_ide_{name}_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let options = NewProjectOptions { kind: ProjectKind::Console, template: API_TEMPLATE.into(), ..Default::default() };
-    let project = create_with(&dir, "Loja", Language::Rust, &options).unwrap();
+    let project = create_with(&dir, "Loja", &options).unwrap();
     (dir, project)
 }
 
@@ -482,7 +482,7 @@ fn the_wizard_creates_an_api_in_any_ide_language() {
     ui.show(form).unwrap();
     actions::new_project(ui, &state, &ide.ids);
     let d = dialog(ui);
-    // Na ordem da tela: a linguagem, o tipo e o modelo.
+    // Na ordem da tela: o tipo e o modelo.
     let combos: Vec<ComponentId> = all(ui, d).into_iter().filter(|&id| ui.get::<ComboBox>(id).is_some()).collect();
     let of = |ui: &Ui, n: usize| combos.iter().copied().find(|&id| ui.get::<ComboBox>(id).unwrap().items.split(';').count() == n);
     let kind = of(ui, ProjectKind::ALL.len()).expect("o combo do tipo");
@@ -639,7 +639,7 @@ fn documenting_the_api() {
 fn another_project_uses_the_api() {
     let (api_dir, api) = project("client_api");
     let app_dir = api_dir.join("app");
-    let app = create_with(&app_dir, "Balcao", Language::Rust, &NewProjectOptions::default()).unwrap();
+    let app = create_with(&app_dir, "Balcao", &NewProjectOptions::default()).unwrap();
     let (mut ide, state) = ide(&app);
     let ui = &mut ide.ui;
     aylis_ide::clientview::open(ui, &state, &ide.ids);
@@ -790,7 +790,7 @@ fn an_app_project_shows_nothing_of_the_api() {
     let dir = std::env::temp_dir().join(format!("aylis_ide_app_sem_api_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let project = create_with(&dir, "Tela", Language::Rust, &NewProjectOptions::default()).unwrap();
+    let project = create_with(&dir, "Tela", &NewProjectOptions::default()).unwrap();
     let (mut ide, state) = ide(&project);
     let (ids, form) = (ide.ids, ide.form);
     let ui = &mut ide.ui;
@@ -829,5 +829,28 @@ fn a_route_with_more_than_one_method() {
     assert_eq!(saved[0].methods, aylis_api::ApiMethods::GET | aylis_api::ApiMethods::POST);
     // Na lista, uma linha só, com os dois.
     assert!(texts(ui).iter().any(|t| t == "GET POST"), "{:?}", texts(ui));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Fechar a aba do último form (o DataModule) e voltar às rotas: a lista continua lá, e não o
+/// "Nenhum form aberto" do designer (pedido de um app).
+#[test]
+fn the_routes_tab_survives_closing_the_last_form() {
+    let (dir, project) = project("aba_fixa_sem_form");
+    let (mut ide, state) = ide(&project);
+    let ids = ide.ids;
+    let ui = &mut ide.ui;
+    app::refresh(ui, &state, &ids);
+    let strip = strip(ui, &ids);
+    ui.fire(strip, "on_change", &aylis_core::EventArgs::Value(1_i64.into()));
+    app::refresh(ui, &state, &ids);
+    ui.invoke(strip, "close_tabs", &[aylis_core::PropValue::Int(1), aylis_core::PropValue::String("this".into())]).unwrap();
+    app::refresh(ui, &state, &ids);
+    assert!(state.borrow().no_form, "o último form fechou");
+    // A faixa já marca a das rotas (a única): clicar nela não troca de aba nem avisa.
+    assert_eq!(ui.get::<aylis_controls::TabStrip>(strip).unwrap().tab_index, 0);
+    assert!(state.borrow().routes_view, "nas rotas");
+    assert!(ui.control(ids.routes_host).unwrap().visible() && !ui.control(ids.surface).unwrap().visible(), "a aba das rotas à vista");
+    assert!(labels(ui, ids.routes_host).iter().any(|t| t == "/api/status"), "{:?}", labels(ui, ids.routes_host));
     let _ = std::fs::remove_dir_all(&dir);
 }
