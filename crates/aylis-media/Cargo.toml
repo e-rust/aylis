@@ -22,7 +22,7 @@ opus = ["dep:opus-rs", "symphonia/mkv"]
 real-input = []
 
 [dependencies]
-aylis-core = { version = "0.30.0", path = "../aylis-core" }
+aylis-core = { version = "0.30.1", path = "../aylis-core" }
 symphonia = { version = "0.5", default-features = false, features = ["mp3", "aac", "isomp4", "flac", "vorbis", "ogg", "wav", "aiff", "pcm", "adpcm"] }
 cpal = "0.18"
 # Foto da câmera em PNG.
@@ -80,7 +80,7 @@ windows = { version = "0.62", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 # O pid de quem usa o microfone, pelo caminho do executável (`mic_users.rs`).
-aylis-controls-system = { version = "0.30.0", path = "../aylis-controls-system" }
+aylis-controls-system = { version = "0.30.1", path = "../aylis-controls-system" }
 
 # Linux: o GStreamer, carregado na hora (dlopen).
 [target.'cfg(target_os = "linux")'.dependencies]

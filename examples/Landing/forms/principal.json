@@ -325,7 +325,7 @@
           {
             "class": "Layout",
             "name": "secRust",
-            "height": 477,
+            "height": 517,
             "align": "top",
             "padding": [56, 40, 56, 24],
             "max_width": 1180,
@@ -373,7 +373,7 @@
                 "columns": 4,
                 "gap": 16,
                 "row_height": 136,
-                "height": 248,
+                "height": 288,
                 "align": "top",
                 "auto_size": true,
                 "children": [

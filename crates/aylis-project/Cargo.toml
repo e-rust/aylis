@@ -9,14 +9,14 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-aylis-core = { version = "0.30.0", path = "../aylis-core" }
-aylis-vector = { version = "0.30.0", path = "../aylis-vector" }
-aylis-json = { version = "0.30.0", path = "../aylis-json" }
-aylis-build = { version = "0.30.0", path = "../aylis-build" }
+aylis-core = { version = "0.30.1", path = "../aylis-core" }
+aylis-vector = { version = "0.30.1", path = "../aylis-vector" }
+aylis-json = { version = "0.30.1", path = "../aylis-json" }
+aylis-build = { version = "0.30.1", path = "../aylis-build" }
 # Os nomes antigos do Material Icons e o atual (a sugestão do check).
-aylis-icons = { version = "0.30.0", path = "../aylis-icons" }
+aylis-icons = { version = "0.30.1", path = "../aylis-icons" }
 # Só a conferência das rotas da API (sem o servidor): o pedido tipado e as verificações.
-aylis-api = { version = "0.30.0", path = "../aylis-api" }
+aylis-api = { version = "0.30.1", path = "../aylis-api" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 # Para atualizar o Cargo.toml de projetos antigos sem perder comentários e edições.

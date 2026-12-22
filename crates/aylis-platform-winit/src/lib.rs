@@ -1895,7 +1895,7 @@ impl App {
             // Forms abertos ou fechados por código (show, show_modal, close).
             self.sync_windows(event_loop);
         }
-        if self.windows.is_empty() {
+        if self.windows.is_empty() && !self.lives_without_windows() {
             return false;
         }
         // Os arquivos arrastados do sistema: os soltos juntos num evento só e, no Windows, cada
@@ -2097,6 +2097,22 @@ impl App {
         // janelas escondidas, nada mais acordaria o laço para a próxima volta.
         self.apply_window_commands();
         true
+    }
+
+    /// O app segue rodando sem janela nenhuma: no Wayland, com todos os forms escondidos (lá o
+    /// form escondido fica sem janela), e no desktop, só com o ícone da bandeja. Sem isso, o
+    /// `idle_work` parava antes dos timers, da bandeja e do `Show`, e o `about_to_wait` saía sem
+    /// prazo novo: o laço girava a 100% de CPU com o prazo vencido, e o clique na bandeja não
+    /// chegava mais (relatado por um app de gravação, 21/12).
+    fn lives_without_windows(&self) -> bool {
+        if !self.started_once || cfg!(any(web, mobile)) {
+            return false;
+        }
+        #[cfg(all(target_os = "linux", not(target_os = "android")))]
+        if !self.parked.is_empty() {
+            return true;
+        }
+        self.ui.has_tray_icon()
     }
 
     /// Os quadros pedidos para uma hora que já chegou (o vídeo de um arquivo, o cursor piscando,

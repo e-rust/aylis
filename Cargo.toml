@@ -8,7 +8,7 @@ members = ["crates/aylis-core", "crates/aylis-api", "crates/aylis-controls", "cr
 exclude = ["examples/ERP/rust", "third_party/tray_icon"]
 
 [workspace.package]
-version = "0.30.0"
+version = "0.30.1"
 edition = "2024"
 license = "MIT"
 rust-version = "1.92"
