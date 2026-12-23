@@ -731,7 +731,8 @@ impl EmojiPicker {
     fn draw_emoji(&self, canvas: &mut dyn Canvas, emoji: &str, cell: RectF, style: &TextStyle, budget: &mut Budget) {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        (emoji, style.font.size.to_bits(), style.font.family.as_str(), [style.color.r, style.color.g, style.color.b, style.color.a], cell.width.to_bits(), cell.height.to_bits()).hash(&mut h);
+        // A geração das fontes: outra escolha de bandeiras (`aylis_core::emoji_flags`) redesenha.
+        (aylis_core::fonts::generation(), emoji, style.font.size.to_bits(), style.font.family.as_str(), [style.color.r, style.color.g, style.color.b, style.color.a], cell.width.to_bits(), cell.height.to_bits()).hash(&mut h);
         let key = h.finish();
         let known = self.drawn.borrow().contains(&key);
         if !known && budget.start.elapsed().as_secs_f64() * 1000.0 > budget.limit_ms {

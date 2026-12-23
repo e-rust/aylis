@@ -39,10 +39,31 @@ pub fn font_catalog() -> Vec<FontEntry> {
 /// As pastas de fonte que o projeto já tem (`assets/fonts/<pasta>`).
 pub fn project_fonts(project: &Project) -> Vec<String> {
     let mut out: Vec<String> = std::fs::read_dir(project.dir().join("assets/fonts"))
-        .map(|d| d.flatten().filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().to_string()).collect())
+        .map(|d| d.flatten().filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().to_string()).filter(|f| f != FLAGS_FOLDER).collect())
         .unwrap_or_default();
     out.sort();
     out
+}
+
+/// A pasta da fonte de bandeiras (`aylis_core::emoji_flags::FLAG_FAMILY`), em `resources/fonts/`
+/// e em `assets/fonts/`. Fora do catálogo: não é uma fonte de texto, e quem a põe e tira é o
+/// `emoji_flags` do projeto.
+pub const FLAGS_FOLDER: &str = "twemojiflags";
+
+/// Põe `assets/fonts/twemojiflags` em dia com o `emoji_flags` do projeto. Devolve se mudou.
+pub fn sync_flags(project: &Project) -> Result<bool, Error> {
+    let wanted = project.emoji_flags == aylis_core::emoji_flags::EmojiFlags::Embedded;
+    let file = project.dir().join("assets/fonts").join(FLAGS_FOLDER).join("TwemojiFlags.ttf");
+    if file.exists() == wanted {
+        return Ok(false);
+    }
+    if wanted {
+        let entry = FontEntry { folder: FLAGS_FOLDER.into(), files: vec!["TwemojiFlags.ttf".into()], ..Default::default() };
+        add_font(project, &entry)?;
+    } else {
+        remove_font(project, FLAGS_FOLDER)?;
+    }
+    Ok(true)
 }
 
 const LICENSE_FILES: [&str; 3] = ["OFL.txt", "LICENSE.txt", "UFL.txt"];

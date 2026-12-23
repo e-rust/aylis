@@ -791,6 +791,10 @@ impl Markdown {
         let v = handles::try_call(ui, self.id, "link_at_point", &[x.into(), y.into()])?;
         Ok(v.to_str().ok().and_then(|t| aylis::json::serde_json::from_str::<aylis::json::serde_json::Value>(t).ok()).filter(|j| !j.is_null()).map(|j| LinkAtPoint::from_json(&j)))
     }
+    pub fn text_at_point(self, ui: &mut Ui, x: f64, y: f64) -> Result<Option<TextAtPoint>, String> {
+        let v = handles::try_call(ui, self.id, "text_at_point", &[x.into(), y.into()])?;
+        Ok(v.to_str().ok().and_then(|t| aylis::json::serde_json::from_str::<aylis::json::serde_json::Value>(t).ok()).filter(|j| !j.is_null()).map(|j| TextAtPoint::from_json(&j)))
+    }
     pub fn set_code_renderer(self, ui: &mut Ui, language: &str, on: bool) -> Result<(), String> {
         handles::try_call(ui, self.id, "set_code_renderer", &[PropValue::String(language.to_string()), on.into()]).map(|_| ())
     }

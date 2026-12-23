@@ -418,6 +418,45 @@ impl Text {
         }
     }
 
+    /// As bandeiras de países vão para a fonte que o app escolheu (`aylis_core::emoji_flags`): a
+    /// Segoe UI Emoji não as tem.
+    fn country_flags(&self, layout: &IDWriteTextLayout, text: &str) {
+        for (start, end) in aylis_core::emoji_flags::flag_sequences(text) {
+            let Some(family) = self.flag_family(&text[start..end]) else { continue };
+            let family = wide(&format!("{family}\0"));
+            let at = text[..start].encode_utf16().count() as u32;
+            let length = text[start..end].encode_utf16().count() as u32;
+            // SAFETY: `family` termina em zero e vive até o fim da chamada; o layout é válido.
+            unsafe {
+                let _ = layout.SetFontFamilyName(PCWSTR(family.as_ptr()), DWRITE_TEXT_RANGE { startPosition: at, length });
+            }
+        }
+    }
+
+    fn flag_family(&self, flag: &str) -> Option<String> {
+        aylis_core::emoji_flags::flag_family(flag, ENGINE, &mut |t, f| self.flag_width(t, f))
+    }
+
+    /// O texto a desenhar: com a fonte de bandeiras do Aylis em uso, as regiões
+    /// (`aylis_core::emoji_flags::drawable`).
+    fn drawable_flags<'t>(&self, text: &'t str) -> std::borrow::Cow<'t, str> {
+        use aylis_core::emoji_flags::{FLAG_FAMILY, drawable};
+        let out = drawable(text);
+        let uses = matches!(out, std::borrow::Cow::Owned(_)) && self.flag_family("\u{1F1E7}\u{1F1F7}").as_deref() == Some(FLAG_FAMILY);
+        if uses { out } else { text.into() }
+    }
+
+    /// A largura de `text` na família, sem as regras de emoji (`None`: a Segoe UI Emoji).
+    fn flag_width(&self, text: &str, family: Option<&str>) -> f32 {
+        let family = family.unwrap_or(GLYPH_FALLBACK_FONTS[0]).to_string();
+        let key = FontKey { family, size: 3200, weight: 400, italic: false, spacing: 0, mono_emoji: false };
+        let Some(format) = self.format(&key) else { return 0.0 };
+        let mut m = DWRITE_TEXT_METRICS::default();
+        // SAFETY: a fábrica e o formato são válidos; `m` é local.
+        let measured = unsafe { self.dwrite.CreateTextLayout(&wide(text), &format, 1.0e6, 1.0e6).and_then(|l| l.GetMetrics(&mut m)) };
+        if measured.is_ok() { m.width } else { 0.0 }
+    }
+
     /// A fonte pedida (da coleção do Aylis ou do sistema) tem o caractere?
     fn has_char(&self, key: &FontKey, c: char) -> bool {
         let collection = match self.collection.borrow().clone() {
@@ -469,6 +508,8 @@ impl Text {
     /// Um layout novo da linha e a largura dela, sem guardar.
     fn new_layout(&self, text: &str, key: &FontKey) -> Option<(IDWriteTextLayout, f32)> {
         let format = self.format(key)?;
+        // As bandeiras das regiões: o DirectWrite descarta as etiquetas delas.
+        let text = &*if key.mono_emoji { text.into() } else { self.drawable_flags(text) };
         let w = wide(text);
         let layout = unsafe { self.dwrite.CreateTextLayout(&w, &format, 1.0e6, 1.0e6).ok()? };
         self.missing_emoji(&layout, text, key);
@@ -476,6 +517,8 @@ impl Text {
         self.emoji_presentation(&layout, text);
         if key.mono_emoji {
             self.mono_emoji(&layout, text);
+        } else {
+            self.country_flags(&layout, text);
         }
         let spacing = key.letter_spacing();
         if spacing != 0.0 {
@@ -573,6 +616,9 @@ impl TextService for D2dTextService {
     }
 }
 
+/// O nome deste renderizador nas respostas do `aylis_core::emoji_flags`.
+const ENGINE: &str = "direct2d";
+
 /// As fontes em que o Windows procura o emoji e o símbolo que a fonte pedida não tem.
 const GLYPH_FALLBACK_FONTS: [&str; 2] = ["Segoe UI Emoji", "Segoe UI Symbol"];
 
@@ -595,6 +641,10 @@ impl Text {
         });
         if let Some(known) = known {
             return known;
+        }
+        // A bandeira: as letras existem na fonte, e a figura pode não existir.
+        if aylis_core::emoji_flags::is_flag(text) {
+            return aylis_core::emoji_flags::draws_flag(text, ENGINE, &mut |t, f| self.flag_width(t, f));
         }
         let keys: Vec<FontKey> =
             std::iter::once(key.clone()).chain(GLYPH_FALLBACK_FONTS.iter().map(|f| FontKey { family: f.to_string(), ..key.clone() })).collect();
@@ -1546,6 +1596,8 @@ impl D2dRenderer {
         paint: impl FnOnce(&mut D2dCanvas<'_>),
     ) {
         cache.forget_dropped();
+        // O quadro anterior já foi à placa (o `EndDraw`): os alvos dele servem de novo.
+        cache.blend_pool.flushes += 1;
         self.decoded.borrow_mut().forget_dropped();
         unsafe {
             target.BeginDraw();
@@ -2608,6 +2660,16 @@ struct BlendState {
     area: D2D_RECT_U,
     /// O `frames.len()` do `save` que a abriu (o `restore` dele fecha a camada).
     frame: usize,
+    /// Os efeitos aplicados ao fechar ([`Canvas::save_layer_effects`]).
+    effects: Option<LayerEffects>,
+}
+
+/// Os efeitos de uma camada: o canto dela (em pixels do alvo; pode ficar fora dele, porque o
+/// desfoque traz para dentro o que está além da borda) e o desfoque em pixels.
+struct LayerEffects {
+    matrix: Option<aylis_core::effects::ColorMatrix>,
+    sigma: f32,
+    origin: (i32, i32),
 }
 
 pub struct D2dCanvas<'a> {
@@ -2762,6 +2824,10 @@ impl D2dCanvas<'_> {
     /// mistura `mode`, ou a camada de opacidade isolada (`None`). Ela fecha no `restore` que
     /// encontrar `frame` saves abertos. `false`: não deu (pedaço vazio, sem memória).
     fn open_offscreen(&mut self, mode: Option<(D2D1_BLEND_MODE, u32)>, opacity: f32, area: D2D_RECT_U, frame: usize) -> bool {
+        self.open_offscreen_at(mode, opacity, area, frame, None)
+    }
+
+    fn open_offscreen_at(&mut self, mode: Option<(D2D1_BLEND_MODE, u32)>, opacity: f32, area: D2D_RECT_U, frame: usize, effects: Option<LayerEffects>) -> bool {
         let (w, h) = (area.right.saturating_sub(area.left), area.bottom.saturating_sub(area.top));
         if w == 0 || h == 0 {
             return false;
@@ -2794,9 +2860,10 @@ impl D2dCanvas<'_> {
         let main = std::mem::replace(&mut self.target, as_target);
         let pushes = std::mem::take(&mut self.pushes);
         let (mode, index) = (mode.map(|m| m.0), mode.map_or(0, |m| m.1));
-        self.blends.push(BlendState { main, pushes, content, mode, index, opacity, area, frame });
+        let origin = effects.as_ref().map_or((area.left as f32, area.top as f32), |e| (e.origin.0 as f32, e.origin.1 as f32));
+        self.blends.push(BlendState { main, pushes, content, mode, index, opacity, area, frame, effects });
         // As mesmas coordenadas, com o canto do pedaço na origem do alvo novo.
-        let m = mul(&self.transform, &Matrix3x2::translation(-(area.left as f32), -(area.top as f32)));
+        let m = mul(&self.transform, &Matrix3x2::translation(-origin.0, -origin.1));
         self.set_transform(m);
         true
     }
@@ -2867,18 +2934,71 @@ impl D2dCanvas<'_> {
     /// Fecha a camada com mistura aberta: volta ao alvo de antes e junta o pedaço dela ao
     /// fundo pelo efeito Blend (o fundo copiado do alvo, como o desfoque do fundo faz).
     fn end_blend_inner(&mut self) {
-        let Some(BlendState { main, pushes, content, mode, index, opacity, area: a, frame: _ }) = self.blends.pop() else { return };
+        let Some(BlendState { main, pushes, content, mode, index, opacity, area: a, frame: _, effects }) = self.blends.pop() else { return };
         self.pop_until(0);
         unsafe {
             let _ = content.EndDraw(None, None);
         }
         self.target = main;
         self.pushes = pushes;
-        if a.right > a.left && a.bottom > a.top {
+        if let Some(effects) = &effects {
+            self.compose_effects(&content, effects);
+        } else if a.right > a.left && a.bottom > a.top {
             self.compose_blend(&content, mode.map(|m| (m, index)), opacity, a);
         }
         // O alvo volta para uma próxima camada do mesmo tamanho.
         self.cache.blend_pool.give_target(a.right - a.left, a.bottom - a.top, content);
+    }
+
+    /// Desenha a camada `content` (já fechada) com os efeitos: a matriz de cor e depois o
+    /// desfoque. Sem os efeitos do Direct2D, a camada como é.
+    fn compose_effects(&mut self, content: &ID2D1BitmapRenderTarget, effects: &LayerEffects) {
+        let offset = windows_numerics::Vector2 { X: effects.origin.0 as f32, Y: effects.origin.1 as f32 };
+        // SAFETY: chamadas COM do Direct2D; os bytes passados ao `SetValue` vivem até a volta, e o
+        // desenho na fila segura os efeitos e o bitmap dele.
+        unsafe {
+            self.target.SetTransform(&Matrix3x2::identity());
+            let drawn = (|| -> windows_core::Result<()> {
+                let layer = content.GetBitmap()?;
+                let dc: ID2D1DeviceContext = self.target.cast()?;
+                let colored = match &effects.matrix {
+                    Some(m) => {
+                        let effect = dc.CreateEffect(&CLSID_D2D1ColorMatrix)?;
+                        effect.SetInput(0, &layer, true);
+                        // No Direct2D as colunas são o resultado (a nossa matriz deitada).
+                        let bytes: Vec<u8> = (0..5).flat_map(|col| (0..4).flat_map(move |row| m[row * 5 + col].to_le_bytes())).collect();
+                        effect.SetValue(D2D1_COLORMATRIX_PROP_COLOR_MATRIX.0 as u32, D2D1_PROPERTY_TYPE_MATRIX_5X4, &bytes)?;
+                        // O nome é o da entrada: desfaz a pré-multiplicação, aplica e a refaz.
+                        let mode = (D2D1_COLORMATRIX_ALPHA_MODE_PREMULTIPLIED.0 as u32).to_le_bytes();
+                        effect.SetValue(D2D1_COLORMATRIX_PROP_ALPHA_MODE.0 as u32, D2D1_PROPERTY_TYPE_ENUM, &mode)?;
+                        effect.SetValue(D2D1_COLORMATRIX_PROP_CLAMP_OUTPUT.0 as u32, D2D1_PROPERTY_TYPE_BOOL, &1u32.to_le_bytes())?;
+                        Some(effect)
+                    }
+                    None => None,
+                };
+                let output = if effects.sigma > 0.0 {
+                    let blur = dc.CreateEffect(&CLSID_D2D1GaussianBlur)?;
+                    match &colored {
+                        Some(c) => blur.SetInput(0, &c.GetOutput()?, true),
+                        None => blur.SetInput(0, &layer, true),
+                    }
+                    blur.SetValue(D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION.0 as u32, D2D1_PROPERTY_TYPE_FLOAT, &effects.sigma.to_le_bytes())?;
+                    blur.GetOutput()?
+                } else if let Some(c) = &colored {
+                    c.GetOutput()?
+                } else {
+                    layer.cast()?
+                };
+                dc.DrawImage(&output, Some(&offset), None, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, D2D1_COMPOSITE_MODE_SOURCE_OVER);
+                Ok(())
+            })();
+            if let (Err(_), Ok(layer)) = (drawn, content.GetBitmap()) {
+                let size = layer.GetSize();
+                let dest = D2D_RECT_F { left: offset.X, top: offset.Y, right: offset.X + size.width, bottom: offset.Y + size.height };
+                self.target.DrawBitmap(&layer, Some(&dest), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None);
+            }
+            self.target.SetTransform(&self.transform);
+        }
     }
 
     /// Junta a camada `content` (já fechada), do pedaço `a` em pixels, ao fundo do alvo atual.
@@ -3703,6 +3823,32 @@ impl Canvas for D2dCanvas<'_> {
         if !self.open_offscreen(Some((mode, index)), opacity, area, self.frames.len()) {
             self.frames.pop();
             self.save_layer(opacity);
+        }
+    }
+
+    /// A camada num alvo fora da tela, do tamanho do pedaço; no `restore`, ela é desenhada pelos
+    /// efeitos do Direct2D.
+    fn save_layer_effects(&mut self, effects: &aylis_core::Effects, bounds: RectF) {
+        self.draws += 1;
+        let sigma = effects.blur * self.device_scale();
+        // O pedaço em pixels, no que ainda chega ao alvo com o desfoque.
+        let m = self.transform;
+        let map = |x: f32, y: f32| (x * m.M11 + y * m.M21 + m.M31, x * m.M12 + y * m.M22 + m.M32);
+        let corners = [map(bounds.x, bounds.y), map(bounds.right(), bounds.y), map(bounds.x, bounds.bottom()), map(bounds.right(), bounds.bottom())];
+        // SAFETY: chamada COM sem argumentos num alvo válido.
+        let size = unsafe { self.target.GetPixelSize() };
+        let reach = (sigma * 3.0).ceil();
+        let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        for (x, y) in corners {
+            (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+        }
+        let (x0, y0) = (x0.floor().max(-reach), y0.floor().max(-reach));
+        let (x1, y1) = (x1.ceil().min(size.width as f32 + reach), y1.ceil().min(size.height as f32 + reach));
+        let area = D2D_RECT_U { left: 0, top: 0, right: (x1 - x0).max(0.0) as u32, bottom: (y1 - y0).max(0.0) as u32 };
+        let layer = LayerEffects { matrix: effects.color_matrix(), sigma, origin: (x0 as i32, y0 as i32) };
+        self.save();
+        if !self.open_offscreen_at(None, 1.0, area, self.frames.len(), Some(layer)) {
+            self.push_layer(None, 1.0);
         }
     }
 

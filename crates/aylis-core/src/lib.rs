@@ -35,6 +35,8 @@ pub mod crash;
 pub mod component;
 pub mod cursor_image;
 pub mod devices;
+pub mod effects;
+pub mod emoji_flags;
 pub mod error;
 pub mod files;
 pub mod event;
@@ -126,6 +128,7 @@ pub use canvas::{
     TextAntialias, TextService, TextStyle, decorate_line,
 };
 pub use color::Color;
+pub use effects::Effects;
 pub use component::{
     ArrangeItem, ChildPointer, ClipShape, ColorOverride, Component, ComponentId, Connection, ControlBase, ControlState, DesignHooks, DragDrop, LayoutHooks, OwnScroll, Popup, TextCaret, Timed, AccessibleItems, FONT_WEIGHTS, FontOverride, MethodInfo, NativeCommand, NativeView, NativeViewSlot, PlatformHooks, WebMessage, navigation_allowed, url_origin,
     prop_infos_of, read_prop,

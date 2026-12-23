@@ -649,6 +649,21 @@ impl<'a> Canvas for SkiaCanvas<'a> {
         self.canvas.save_layer(&sk::canvas::SaveLayerRec::default().bounds(&bounds).paint(&paint));
     }
 
+    fn save_layer_effects(&mut self, effects: &aylis_core::Effects, bounds: RectF) {
+        let mut paint = sk::Paint::default();
+        if let Some(m) = effects.color_matrix() {
+            paint.set_color_filter(sk::color_filters::matrix_row_major(&m, None));
+        }
+        if effects.blur > 0.0 {
+            // As cores antes, como nos outros renderizadores: o filtro de cor entra no de imagem.
+            let colors = paint.color_filter().and_then(|f| sk::image_filters::color_filter(f, None, None));
+            paint.set_color_filter(None);
+            paint.set_image_filter(sk::image_filters::blur((effects.blur, effects.blur), sk::TileMode::Decal, colors, None));
+        }
+        let bounds = to_rect(bounds);
+        self.canvas.save_layer(&sk::canvas::SaveLayerRec::default().bounds(&bounds).paint(&paint));
+    }
+
     fn backdrop_blur(&mut self, rect: RectF, radius: f32, blur: f32) -> bool {
         let Some(filter) = sk::image_filters::blur((blur, blur), sk::TileMode::Clamp, None, None) else { return false };
         self.canvas.save();
@@ -1189,6 +1204,10 @@ fn has_glyphs(fonts: &FontCollection, text: &str, style: &TextStyle) -> bool {
     });
     if let Some(known) = known {
         return known;
+    }
+    // A bandeira: as letras existem na fonte, e a figura pode não existir.
+    if aylis_core::emoji_flags::is_flag(text) {
+        return aylis_core::emoji_flags::draws_flag(text, ENGINE, &mut |t, f| flag_width(fonts, t, f));
     }
     // Sem ZWJ, basta cada caractere ter fonte (a pedida ou uma de reserva), o mesmo que o
     // parágrafo diz, sem montar um: o `EmojiPicker` pergunta pelos ~1.900 emojis na primeira
@@ -1919,6 +1938,15 @@ fn build_paragraph(fonts: &FontCollection, text: &str, style: &TextStyle) -> Par
     let mut ranges: Vec<(usize, u8, usize)> = text_presentation_ranges(text).into_iter().map(|(a, b)| (a, 0, b)).collect();
     ranges.extend(emoji_presentation_ranges(text).into_iter().map(|(a, b)| (a, 1, b)));
     ranges.extend(emoji_sequences(text).into_iter().map(|(a, b)| (a, 2, b)));
+    // As bandeiras de países vão para a fonte que o app escolheu (`aylis_core::emoji_flags`).
+    let mut flags: HashMap<usize, String> = HashMap::new();
+    for (start, end) in aylis_core::emoji_flags::flag_sequences(text) {
+        if let Some(family) = aylis_core::emoji_flags::flag_family(&text[start..end], ENGINE, &mut |t, f| flag_width(fonts, t, f)) {
+            flags.insert(start, family);
+            ranges.retain(|&(a, _, _)| a < start || a >= end);
+            ranges.push((start, 3, end));
+        }
+    }
     ranges.sort_unstable();
     let mut at = 0;
     for (start, kind, end) in ranges {
@@ -1938,6 +1966,7 @@ fn build_paragraph(fonts: &FontCollection, text: &str, style: &TextStyle) -> Par
                 families.extend(font_families(&style.font));
                 families
             }
+            3 => flags.get(&start).map(String::as_str).into_iter().chain(EMOJI_FONTS.iter().copied()).collect(),
             _ => {
                 let mut families = font_families(&style.font);
                 families.extend_from_slice(EMOJI_FONTS);
@@ -1952,6 +1981,32 @@ fn build_paragraph(fonts: &FontCollection, text: &str, style: &TextStyle) -> Par
     }
     builder.add_text(&text[at..]);
     builder.build()
+}
+
+/// O nome deste renderizador nas respostas do `aylis_core::emoji_flags`.
+const ENGINE: &str = "skia";
+
+/// A largura de `text` na família, sem as regras de emoji (`None`: a fonte de emoji do sistema).
+fn flag_width(fonts: &FontCollection, text: &str, family: Option<&str>) -> f32 {
+    // Uma família que não existe: o Skia trocaria por qualquer fonte que tivesse as letras.
+    if let Some(family) = family
+        && !aylis_core::fonts::registered().iter().any(|f| f.family.eq_ignore_ascii_case(family))
+        && sk::FontMgr::new().match_family(family).count() == 0
+    {
+        return 0.0;
+    }
+    let mut style = sk::textlayout::TextStyle::new();
+    style.set_font_size(32.0);
+    match family {
+        Some(family) => style.set_font_families(&[family]),
+        None => style.set_font_families(EMOJI_FONTS),
+    };
+    let mut builder = ParagraphBuilder::new(&ParagraphStyle::new(), fonts);
+    builder.push_style(&style);
+    builder.add_text(text);
+    let mut paragraph = builder.build();
+    paragraph.layout(1.0e6);
+    paragraph.max_intrinsic_width()
 }
 
 /// As fontes de símbolos sem cor de cada sistema (Windows, macOS, Linux e Android).

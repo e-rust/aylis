@@ -7,6 +7,7 @@ use std::rc::Rc;
 use aylis_controls::{
     Button, CheckBox, ColorPicker, ComboBox, Edit, Form, Label, Layout, ProgressBar, RadioButton, Rectangle, ScrollBox, Switch, TrackBar,
 };
+use aylis_core::emoji_flags::EmojiFlags;
 use aylis_core::{Align, Color, ComponentId, EventArgs, ModalResult, PropValue, Ui};
 use aylis_core::PropEnum as _;
 use aylis_core::gpu::GpuChoice;
@@ -298,6 +299,10 @@ pub const GPU_CHOICES: [&str; 4] = ["Automática (a do sistema)", "Alto desempen
 /// [`present_modes`].
 pub const PRESENT_CHOICES: [&str; 3] = ["Janela (como os jogos)", "DirectComposition (como os navegadores)", "Sempre composta (fora do overlay)"];
 
+/// As escolhas do combo "Bandeiras nos emojis" (o `"emoji_flags"`), na ordem do
+/// [`aylis_core::emoji_flags::EmojiFlags`].
+pub const FLAG_CHOICES: [&str; 3] = ["Fonte do sistema", "Incluir bandeiras no app", "Outra fonte"];
+
 /// As escolhas do combo "Mistura (Direct2D)" (o `"blend_compositor"`), na ordem de
 /// [`aylis_core::gpu::BlendCompositor`]: o efeito do Direct2D (o padrão) e o shader do Aylis
 /// em Direct3D 11.
@@ -341,7 +346,7 @@ pub const ORIENTATION_CHOICES: [&str; 5] =
     ["Gira com o aparelho", "Em pé", "Deitado", "Em pé (os dois sentidos)", "Deitado (os dois sentidos)"];
 
 pub fn project_options(ui: &mut Ui, project: &Project, ide_locale: &str, on_ok: impl FnOnce(&mut Ui, Project) + 'static) {
-    let d = new_dialog(ui, "Opções do projeto · Geral", 640.0, 1472.0);
+    let d = new_dialog(ui, "Opções do projeto · Geral", 640.0, 1556.0);
     let line = field(ui, d.body, "Nome");
     let name = edit(ui, line, &project.name);
     // As plataformas de destino (vazio no projeto = todas), em duas linhas de três.
@@ -449,6 +454,18 @@ pub fn project_options(ui: &mut Ui, project: &Project, ide_locale: &str, on_ok: 
     ui.control_mut(cleartype).unwrap().set_align(Align::Client);
     let _ = ui.set_prop(cleartype, "checked", project.text_antialias == aylis_project::TextAntialiasSetting::Cleartype);
     let _ = ui.set_prop(cleartype, "hint", "O texto pelo subpixel do monitor. No navegador, que não tem subpixel, continua em cinza.");
+    // As bandeiras de países nos emojis (o `emoji_flags`) e a família da "Outra fonte".
+    let line = field(ui, d.body, "Bandeiras nos emojis");
+    let (flags_now, flags_family) = match &project.emoji_flags {
+        EmojiFlags::System => (0, ""),
+        EmojiFlags::Embedded => (1, ""),
+        EmojiFlags::Family(family) => (2, family.as_str()),
+    };
+    let flags = combo(ui, line, &FLAG_CHOICES, FLAG_CHOICES[flags_now]);
+    let _ = ui.set_prop(flags, "hint", "O Windows não tem as bandeiras de países e mostra duas letras. Incluir leva ao app uma fonte só com elas (cerca de 180 KB), usada onde o sistema não as tem. Os desenhos são do Twemoji (CC BY 4.0): dê o crédito no app.");
+    let line = field(ui, d.body, "Fonte das bandeiras");
+    let flags_font = edit(ui, line, flags_family);
+    let _ = ui.set_prop(flags_font, "placeholder", "só em \"Outra fonte\"   ex.: Noto Color Emoji");
     // A placa de vídeo: as quatro escolhas fixas e as desta máquina pelo nome.
     let line = field(ui, d.body, "Placa de vídeo");
     let mut gpus: Vec<String> = GPU_CHOICES.iter().map(|s| s.to_string()).collect();
@@ -564,6 +581,9 @@ pub fn project_options(ui: &mut Ui, project: &Project, ide_locale: &str, on_ok: 
             if !valid {
                 return Err("o endereço da IDE é host:porta (ex.: 192.168.0.10:7342)".into());
             }
+            if ui.get::<ComboBox>(flags).is_some_and(|c| c.item_index == 2) && text_of(ui, flags_font).trim().is_empty() {
+                return Err("diga qual é a fonte das bandeiras".into());
+            }
             // Um nome IANA: Região/Cidade (America/Sao_Paulo), sem espaços; ou UTC.
             let zone = text_of(ui, time_zone);
             let zone = zone.trim();
@@ -602,6 +622,11 @@ pub fn project_options(ui: &mut Ui, project: &Project, ide_locale: &str, on_ok: 
             p.text = if p.text.is_none() && text == aylis_project::TextOptions::legacy() { None } else { Some(text) };
             let cleartype = ui.get::<CheckBox>(cleartype).is_some_and(|c| c.checked);
             p.text_antialias = if cleartype { aylis_project::TextAntialiasSetting::Cleartype } else { aylis_project::TextAntialiasSetting::Grayscale };
+            p.emoji_flags = match ui.get::<ComboBox>(flags).map_or(0, |c| c.item_index) {
+                1 => EmojiFlags::Embedded,
+                2 => EmojiFlags::Family(text_of(ui, flags_font).trim().to_string()),
+                _ => EmojiFlags::System,
+            };
             // Os itens vêm traduzidos na tela: a escolha de lista volta ao texto original (a placa
             // também aceita um nome digitado).
             let gpu_text = combo_text(ui, gpu);

@@ -1207,7 +1207,19 @@ fundo e borda (cada cor um token do tema ou `#RRGGBB`; a borda é opcional, e se
 
 **Degradês.** O `Rectangle` (e o `Panel`) faz degradê de `fill` até `fill2`, com uma cor
 do meio opcional (`fill_mid` em `fill_mid_at`, de 0 a 1) e `gradient_radial` (do centro
-para a borda).
+para a borda). Com mais cores, `gradient_colors` (`#1E3A8A;#7C5C8A;#C9A0A8`) as espaça por
+igual na mesma direção; com `gradient_points` (o lugar de cada cor, `0,0 1,0.3 0.5,1`), elas
+viram manchas que se fundem. `noise` (de 0 a 1) põe um grão por cima, como o de um filme, e
+`noise_colored` o deixa em cores.
+
+**Efeitos.** Todo controle tem `effect_invert`, `effect_grayscale` e `effect_sepia` (de 0 a 1),
+`effect_brightness`, `effect_contrast` e `effect_saturation` (1 = como é), `effect_hue` (em
+graus) e `effect_blur` (em pontos). Valem para o desenho dele com os filhos: numa `Image`, na
+foto; num `Panel`, em tudo o que está dentro. Podem ser animados como as outras propriedades e
+saem iguais no Windows, no Linux, no celular e no navegador. Sem nenhum, nada custa; cada
+controle com efeito usa uma camada à parte, então numa lista longa prefira pôr no contêiner.
+O WebView, desenhado pelo sistema, fica de fora. O `Effects::apply_to_pixels` aplica os mesmos
+efeitos numa imagem que o app vai gravar.
 
 **Borda tracejada.** O `Rectangle` tem `stroke_dash`: traço e vão em pontos (`"6;4"`; um
 número só é traço e vão iguais; `"0"` é contínua), ao lado de `stroke` e `stroke_width`.

@@ -784,6 +784,14 @@ pub trait Canvas {
         self.save_layer(opacity);
     }
 
+    /// Abre uma camada com os efeitos (`effect_*`): no `restore`, o desenho dela sai com as cores
+    /// trocadas e desfocado. `bounds`: até onde a camada desenha, sem o desfoque (nas coordenadas
+    /// de agora). O padrão (um canvas sem efeitos) é a camada comum.
+    fn save_layer_effects(&mut self, effects: &crate::Effects, bounds: RectF) {
+        let _ = (effects, bounds);
+        self.save_layer(1.0);
+    }
+
     /// Preenche um retângulo (`radius` > 0 arredonda os cantos).
     fn fill_rect(&mut self, rect: RectF, radius: f32, brush: &Brush);
     /// Traça a borda de um retângulo **por dentro**: o traço inteiro cabe em `rect` (o

@@ -23,7 +23,7 @@ use crate::theme::Theme;
 /// As propriedades do controle que só mudam a pintura (as cores também): mudá-las não refaz o
 /// layout ([`Ui::set_prop`]). Os componentes acrescentam as deles
 /// ([`Component::paint_only_property`]).
-const PAINT_ONLY: [&str; 13] = ["opacity", "rotation", "translate_x", "translate_y", "zoom_x", "zoom_y", "zoom_origin_x", "zoom_origin_y", "cursor", "hint", "shadow", "hit_test", "cache_layer"];
+const PAINT_ONLY: [&str; 21] = ["effect_invert", "effect_grayscale", "effect_sepia", "effect_brightness", "effect_contrast", "effect_saturation", "effect_hue", "effect_blur", "opacity", "rotation", "translate_x", "translate_y", "zoom_x", "zoom_y", "zoom_origin_x", "zoom_origin_y", "cursor", "hint", "shadow", "hit_test", "cache_layer"];
 
 /// Eventos entregues por chamada de [`Ui::process_events`]; o resto espera a próxima volta.
 pub const EVENTS_PER_ROUND: usize = 10_000;

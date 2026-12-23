@@ -137,6 +137,29 @@ com fundo sólido e os recortes dentro dela. Continuam em cinza:
 Pelo código: `aylis_core::canvas::set_text_antialias(TextAntialias::ClearType)`, que vale na
 próxima pintura.
 
+#### As bandeiras nos emojis (`"emoji_flags"` no `.aylisproj`)
+
+A fonte de emoji do Windows não tem as bandeiras de países: no lugar de cada uma aparecem duas
+letras. Em Projeto → Opções do projeto, "Bandeiras nos emojis" escolhe o que o app faz, em todo
+texto (o `EmojiPicker`, o `Memo`, o `Markdown`...):
+
+- **Fonte do sistema** (`system`, o padrão sem o campo): nada muda. O `EmojiPicker` esconde as
+  bandeiras que o sistema não desenha; para mostrar as letras, desligue o `hide_unsupported`.
+- **Incluir bandeiras no app** (`embedded`, o dos projetos novos): o "Gerar código" copia a fonte
+  Twemoji Flags (cerca de 180 KB) para `assets/fonts/twemojiflags`. Ela só é usada onde o sistema
+  não tem as bandeiras.
+- **Outra fonte** (o nome da família, como `"Noto Color Emoji"`): usada em todo lugar que a tiver.
+  No navegador, precisa ser uma fonte do projeto.
+
+**O crédito:** os desenhos são do Twemoji, sob a CC BY 4.0. O app que inclui as bandeiras precisa
+citá-los, por exemplo na tela "Sobre": "Bandeiras: Twemoji, © Twitter, Inc e colaboradores,
+CC BY 4.0". O texto da licença vai na pasta da fonte.
+
+Pelo código: `aylis_core::emoji_flags::set_emoji_flags(EmojiFlags::Embedded)`, que vale na próxima
+pintura (a fonte precisa estar no projeto). Limites: a bandeira de Sark, de 2024, ainda não está na
+fonte; o designer da IDE mostra as bandeiras mesmo num projeto com a do sistema; e o PDF do
+relatório não as desenha.
+
 ## Ícones
 
 **Projeto → Ícones…** (Ctrl+Alt+I) abre os pacotes:

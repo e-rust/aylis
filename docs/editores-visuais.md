@@ -76,7 +76,7 @@ Para os editores terem o que editar:
 |---|---|---|
 | Todo controle | `rotation` (gira em torno do centro) | `Angle` |
 | Todo controle | `shadow` (vale no lugar da sombra do estilo) | `Shadow` |
-| `Rectangle` | `fill2` (com ela, o fundo vira gradiente de `fill` a `fill2`) e `gradient_angle` | `Color`, `Angle` |
+| `Rectangle` | `fill2` (com ela, o fundo vira gradiente de `fill` a `fill2`) e `gradient_angle`; `gradient_colors` e `gradient_points` | `Color`, `Angle`, `ColorList`, `PointList` |
 | `FloatAnimation`, `ColorAnimation` | `delay` (espera antes de começar; só na ida) | `Duration` |
 | `FloatAnimation`, `ColorAnimation` | `duration` | `Duration` |
 | `FloatAnimation`, `ColorAnimation` | `easing` (agora aceita `cubic-bezier`) | `Easing` |

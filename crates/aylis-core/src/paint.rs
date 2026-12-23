@@ -800,7 +800,9 @@ impl Ui {
             if !enabled {
                 self.dim_disabled(id, component, cb, parent_enabled, classes, theme, state, &mut target);
             }
-            (target, theme.reach(classes, cb.style()).max(cb.shadow().map_or(0.0, |s| s.reach())))
+            // O desfoque dos efeitos espalha também a sombra.
+            let blur = cb.effects().map_or(0.0, |e| e.reach());
+            (target, theme.reach(classes, cb.style()).max(cb.shadow().map_or(0.0, |s| s.reach())) + blur)
         };
         // No designer o relógio não anda: sem transição, o estado final (desabilitado...) direto.
         let (mut style, transitioning) = if self.design_mode {
@@ -953,6 +955,7 @@ impl Ui {
         let mut hasher = std::hash::DefaultHasher::new();
         std::hash::Hash::hash(&opacity.to_bits(), &mut hasher);
         std::hash::Hash::hash(&cb.blend_mode(), &mut hasher);
+        hash_effects(cb.effects(), &mut hasher);
         let text = self.services().text.as_deref();
         let mut trace = crate::trace::TraceCanvas::new(None, text, &mut hasher);
         let painted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -1144,11 +1147,13 @@ impl Ui {
         }
         let place = place_of(cb);
         let contained = cb.clip_children() || entry.children.is_empty();
+        let effects = cb.effects().copied();
+        let blur_reach = effects.map_or(0.0, |e| e.reach());
         // Fora da área: o próprio desenho dele não aparece (ainda assim pinta se o desenho dele,
         // da última vez, passou da borda até a área; a extensão está nas coordenadas do form, e
         // `visible`, nas do pai).
         let away = cb.rotation() == 0.0
-            && visible.is_some_and(|v| !v.iter().any(|r| place.inflate(CULL_MARGIN * zoom.x.max(zoom.y).max(1.0)).intersects(*r)))
+            && visible.is_some_and(|v| !v.iter().any(|r| place.inflate((CULL_MARGIN + blur_reach) * zoom.x.max(zoom.y).max(1.0)).intersects(*r)))
             && !entry.visual.borrow().ink.zip(self.absolute_rect(id)).zip(visible).is_some_and(|((ink, abs), v)| v.iter().any(|r| ink.offset(place.x - abs.x, place.y - abs.y).intersects(*r)));
         if away && (contained || !zoomed && !self.descendants_reach(id, place, visible.unwrap_or(&[]))) {
             return;
@@ -1220,7 +1225,7 @@ impl Ui {
         // contêiner (sem camada guardada enquanto isso); o brilho vai por cima do conteúdo.
         let pulled = self.overscroll_pull(id).and_then(|p| self.overscroll_of(id).map(|s| (p, s)));
         let shifts = pulled.is_some_and(|(_, s)| matches!(s, crate::Overscroll::Stretch | crate::Overscroll::Bounce));
-        let cached = !flip && !shifts && blend == crate::BlendMode::Normal && !zoomed && (cb.cache_layer() || automatic);
+        let cached = !flip && !shifts && blend == crate::BlendMode::Normal && effects.is_none() && !zoomed && (cb.cache_layer() || automatic);
         // Um contêiner que não recorta os filhos, fora da área: os filhos (que podem passar da
         // borda dele) seguem, e o desenho dele (o fundo e a sombra de um card, a borda) fica
         // de fora. Numa faixa que a rolagem descobre, os cards da página inteira eram
@@ -1265,6 +1270,11 @@ impl Ui {
         } else if layer {
             canvas.save_layer(opacity);
         }
+        // Os efeitos por dentro: a opacidade e a mistura valem para o resultado deles.
+        if let Some(effects) = &effects {
+            let own = ctx.rect.inflate(look.reach - blur_reach + 1.0);
+            canvas.save_layer_effects(effects, self.children_beyond(id, own));
+        }
 
         // O desenho próprio resumido num hash, para o ensaio de `drawing_unchanged` (só de
         // quem pinta sem efeito colateral).
@@ -1272,6 +1282,7 @@ impl Ui {
         let mut hasher = std::hash::DefaultHasher::new();
         std::hash::Hash::hash(&opacity.to_bits(), &mut hasher);
         std::hash::Hash::hash(&blend, &mut hasher);
+        hash_effects(effects.as_ref(), &mut hasher);
         let mut volatile = false;
         let layer_key = cached.then(|| {
             let mut key = std::hash::DefaultHasher::new();
@@ -1322,8 +1333,9 @@ impl Ui {
             }
             // A área visível nas coordenadas deste controle (recortada por ele, se ele recorta).
             // Girado, os filhos não são descartados (a conta seria a do retângulo girado).
-            // Montando a camada, os filhos todos (a imagem vale para as próximas áreas).
-            let inner: Option<Vec<RectF>> = match visible.filter(|_| rotation == 0.0 && !cached) {
+            // Montando a camada, os filhos todos (a imagem vale para as próximas áreas); com
+            // desfoque também: o que está fora da área se espalha para dentro dela.
+            let inner: Option<Vec<RectF>> = match visible.filter(|_| rotation == 0.0 && !cached && blur_reach == 0.0) {
                 Some(v) => Some(
                     v.iter()
                         .map(|r| r.offset(-place.x, -place.y))
@@ -1379,6 +1391,9 @@ impl Ui {
             }
         }
 
+        if effects.is_some() {
+            canvas.restore();
+        }
         if layer {
             canvas.restore();
         }
@@ -1418,7 +1433,8 @@ impl Ui {
         visual.drawing = (traced && !cache_hit && !volatile && !self.paint_failed(id)).then(|| std::hash::Hasher::finish(&hasher));
         // Cobre o próprio retângulo: opaco ele mesmo, ou um filho do tamanho dele que cobre. Só
         // inteiro (sem transparência nem giro): por baixo, nada aparece.
-        let whole = opacity >= 1.0 && rotation == 0.0 && !zoomed && !flip && !self.paint_failed(id) && component.clip_shape().is_none();
+        // Misturado (`blend_mode`), o que está por baixo aparece; desfocado, a borda também.
+        let whole = opacity >= 1.0 && blend == crate::BlendMode::Normal && blur_reach == 0.0 && rotation == 0.0 && !zoomed && !flip && !self.paint_failed(id) && component.clip_shape().is_none();
         drop(visual);
         let own = component.opaque(&style) || paint_fill && colors.fill.is_some_and(|f| f.a == 255) && style.radius <= 0.0;
         let by_child = || {
@@ -1649,6 +1665,9 @@ impl Canvas for Mirror<'_> {
     fn save_layer_blend(&mut self, opacity: f32, mode: crate::BlendMode, bounds: crate::RectF) {
         self.inner.save_layer_blend(opacity, mode, Self::rect(bounds));
     }
+    fn save_layer_effects(&mut self, effects: &crate::Effects, bounds: crate::RectF) {
+        self.inner.save_layer_effects(effects, Self::rect(bounds));
+    }
     fn fill_rect(&mut self, rect: crate::RectF, radius: f32, brush: &crate::Brush) {
         self.inner.fill_rect(Self::rect(rect), radius, &Self::brush(brush));
     }
@@ -1754,7 +1773,7 @@ impl Ui {
             if !cb.visible() || (cb.design_only && !self.design_mode) {
                 continue;
             }
-            if cb.rotation() != 0.0 || cb.scale() != 1.0 || !cb.unzoomed() || cb.translate() != PointF::ZERO {
+            if cb.rotation() != 0.0 || cb.scale() != 1.0 || !cb.unzoomed() || cb.translate() != PointF::ZERO || cb.effects().is_some_and(|e| e.blur > 0.0) {
                 return true;
             }
             let r = cb.bounds().offset(origin.x, origin.y);
@@ -1769,11 +1788,46 @@ impl Ui {
         }
         false
     }
+
+    /// `own` (nas coordenadas de `id`) crescido até onde os filhos que passam da borda dele
+    /// desenham: a camada dos efeitos leva todos. Com giro, escala ou deslocamento num deles, a
+    /// conta não vale e a camada é a janela inteira.
+    fn children_beyond(&self, id: ComponentId, own: RectF) -> RectF {
+        let mut area = own;
+        let mut stack = vec![(id, PointF::ZERO)];
+        while let Some((c, origin)) = stack.pop() {
+            let (Some(cb), Some(entry)) = (self.control(c), self.entry(c)) else { continue };
+            if cb.clip_children() {
+                continue;
+            }
+            let k = if c == id { cb.scale() } else { 1.0 };
+            for &child in &entry.children {
+                let Some(ccb) = self.control(child).filter(|cb| cb.visible()) else { continue };
+                let plain = ccb.rotation() == 0.0 && ccb.scale() == 1.0 && ccb.unzoomed() && ccb.translate() == PointF::ZERO;
+                if !plain || k != 1.0 || self.flips_content(id) {
+                    return RectF::new(-1.0e5, -1.0e5, 2.0e5, 2.0e5);
+                }
+                let r = ccb.bounds().offset(origin.x, origin.y);
+                let reach = self.entry(child).and_then(|e| e.visual.borrow().reach).unwrap_or(CULL_MARGIN).max(CULL_MARGIN);
+                area = area.union(r.inflate(reach));
+                stack.push((child, r.origin()));
+            }
+        }
+        area
+    }
 }
 
 /// A folga do descarte na pintura: o que fica a menos disso da área visível ainda é pintado
 /// (a sombra, o anel de foco e os selos passam um pouco da borda do controle).
 const CULL_MARGIN: f32 = 48.0;
+
+/// Os efeitos no resumo do desenho (`drawing_unchanged`).
+fn hash_effects(effects: Option<&crate::Effects>, hasher: &mut std::hash::DefaultHasher) {
+    let Some(effects) = effects else { return };
+    for name in crate::effects::NAMES {
+        std::hash::Hash::hash(&effects.field(name).unwrap_or_default().to_bits(), hasher);
+    }
+}
 
 /// A parte comum de dois retângulos (vazia se não se tocam).
 fn intersection(a: RectF, b: RectF) -> RectF {

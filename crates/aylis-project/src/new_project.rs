@@ -201,6 +201,32 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// O projeto novo leva a fonte de bandeiras; sem o `emoji_flags` (os de antes) ou com outra
+    /// escolha, o "Gerar código" a tira do projeto.
+    #[test]
+    fn the_flag_font_follows_the_choice_of_the_project() {
+        use aylis_core::emoji_flags::EmojiFlags;
+        let dir = std::env::temp_dir().join(format!("aylis-bandeiras-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut project = create_with(&dir, "Chat", &NewProjectOptions::default()).unwrap();
+        let folder = project.dir().join("assets/fonts/twemojiflags");
+        let text = |p: &Project| std::fs::read_to_string(&p.path).unwrap();
+        assert!(text(&project).contains("\"emoji_flags\": \"embedded\""), "{}", text(&project));
+        assert!(folder.join("TwemojiFlags.ttf").is_file() && folder.join("LICENSE.txt").is_file(), "a fonte e a licença");
+        assert!(!crate::assets::project_fonts(&project).iter().any(|f| f == "twemojiflags"), "fora da lista das fontes de texto");
+        project.emoji_flags = EmojiFlags::Family("Noto Color Emoji".into());
+        project.save().unwrap();
+        crate::codegen::generate(&project).unwrap();
+        assert!(!folder.exists());
+        assert_eq!(Project::open(&project.path).unwrap().emoji_flags, project.emoji_flags);
+        project.emoji_flags = EmojiFlags::System;
+        project.save().unwrap();
+        assert!(!text(&project).contains("emoji_flags"), "o padrão não é gravado");
+        assert_eq!(Project::open(&project.path).unwrap().emoji_flags, EmojiFlags::System);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Os modelos Desktop, Smartphone e Web: em branco, com as plataformas, o tamanho do form
     /// e (no Smartphone) o aparelho com a moldura.
     #[test]

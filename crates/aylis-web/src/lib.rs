@@ -100,6 +100,8 @@ fn sync_fonts() {
         return;
     }
     forget_widths();
+    FLAG_FACE.with(|f| *f.borrow_mut() = None);
+    let flags = wanted_flags();
     let add = || -> Result<(), JsValue> {
         let window = web_sys::window().ok_or("sem window")?;
         let document = window.document().ok_or("sem document")?;
@@ -116,6 +118,16 @@ fn sync_fonts() {
                 let descriptors = js_sys::Object::new();
                 js_sys::Reflect::set(&descriptors, &"unicodeRange".into(), &mono_emoji_unicode_range().into())?;
                 faces.push(js_sys::Array::of3(&MONO_EMOJI_FACE.into(), &data.buffer(), &descriptors));
+            }
+            // A das bandeiras de países, só nas letras delas (e nos
+            // caracteres das regiões, `region_flags`): o resto do texto passa direto.
+            if flags.as_deref() == Some(font.family.as_str()) {
+                let descriptors = js_sys::Object::new();
+                js_sys::Reflect::set(&descriptors, &"unicodeRange".into(), &"U+1F1E6-1F1FF, U+10FF01-10FF03".into())?;
+                // O nome leva a geração: uma escolha nova não fica com a fonte da anterior.
+                let name = format!("Aylis Flags {generation}");
+                faces.push(js_sys::Array::of3(&name.as_str().into(), &data.buffer(), &descriptors));
+                FLAG_FACE.with(|f| *f.borrow_mut() = Some(name));
             }
             for args in faces {
                 let face = js_sys::Reflect::construct(&ctor, &args)?;
@@ -142,10 +154,65 @@ fn sync_fonts() {
 /// navegador escolhe uma fonte colorida para o emoji mesmo com a sem cor antes na lista; o
 /// Direct2D e o Skia já mandam o trecho para a fonte sem cor.
 fn plain_emoji<'t>(text: &'t str, style: &TextStyle) -> std::borrow::Cow<'t, str> {
-    if style.color_glyphs || !text.contains('\u{FE0F}') {
+    if style.color_glyphs {
+        // Com a fonte de bandeiras do Aylis, as das regiões vão pelos caracteres dela.
+        let embedded = FLAG_FACE.with(|f| f.borrow().is_some()) && aylis_core::emoji_flags::emoji_flags() == aylis_core::emoji_flags::EmojiFlags::Embedded;
+        return if embedded { region_flags(text) } else { text.into() };
+    }
+    if !text.contains('\u{FE0F}') {
         return text.into();
     }
     text.replace('\u{FE0F}', "").into()
+}
+
+/// As bandeiras da Inglaterra, da Escócia e de Gales trocadas pelos caracteres da fonte do Aylis
+/// (`aylis_core::emoji_flags::region_char`).
+fn region_flags(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.contains('\u{E007F}') {
+        return text.into();
+    }
+    let (mut out, mut at) = (String::with_capacity(text.len()), 0);
+    for (start, end) in aylis_core::emoji_flags::flag_sequences(text) {
+        if let Some(c) = aylis_core::emoji_flags::region_char(&text[start..end]) {
+            out.push_str(&text[at..start]);
+            out.push(c);
+            at = end;
+        }
+    }
+    out.push_str(&text[at..]);
+    out.into()
+}
+
+/// O nome deste renderizador nas respostas do `aylis_core::emoji_flags`.
+const ENGINE: &str = "web";
+
+thread_local! {
+    /// O nome da fonte de bandeiras no documento, quando ela é usada (veja [`sync_fonts`]).
+    static FLAG_FACE: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// A família das bandeiras de países que o app escolheu (`aylis_core::emoji_flags`); `None` com
+/// a do sistema. A outra família precisa ser do projeto: o navegador não dá os dados das dele.
+fn wanted_flags() -> Option<String> {
+    use aylis_core::emoji_flags::{EmojiFlags, FLAG_FAMILY, emoji_flags};
+    match emoji_flags() {
+        EmojiFlags::System => None,
+        EmojiFlags::Embedded => (!system_draws_flag("\u{1F1E7}\u{1F1F7}")).then(|| FLAG_FAMILY.to_string()),
+        EmojiFlags::Family(family) => Some(family),
+    }
+}
+
+/// O navegador desenha a bandeira sozinho? (O Chrome no Windows, não.)
+fn system_draws_flag(flag: &str) -> bool {
+    let context = || -> Option<CanvasRenderingContext2d> {
+        let canvas: HtmlCanvasElement = web_sys::window()?.document()?.create_element("canvas").ok()?.dyn_into().ok()?;
+        canvas.get_context("2d").ok()??.dyn_into().ok()
+    };
+    // Sem como medir, fica com o navegador.
+    let Some(ctx) = context() else { return true };
+    ctx.set_font("32px sans-serif");
+    // O `drawn_by` do núcleo mede só com o sistema: a família escolhida só entra depois.
+    aylis_core::emoji_flags::system_draws(flag, ENGINE, &mut |text, _| ctx.measure_text(text).map_or(0.0, |m| m.width() as f32))
 }
 
 /// O nome da Noto Emoji só nos trechos de emoji (veja [`sync_fonts`]).
@@ -414,6 +481,10 @@ struct WebLayer {
     opacity: f64,
     /// Como a camada se junta ao canvas de baixo (o `globalCompositeOperation`).
     blend: aylis_core::BlendMode,
+    /// Os efeitos ao fechar, com a escala, e a folga do canvas em volta do de baixo (o que está
+    /// além da borda se espalha para dentro com o desfoque).
+    effects: Option<(aylis_core::Effects, f32)>,
+    pad: f64,
 }
 
 /// Um desenho sendo guardado: o contexto de antes e a imagem onde ele vai.
@@ -515,6 +586,66 @@ fn layer_canvas(width: u32, height: u32) -> Option<(HtmlCanvasElement, CanvasRen
     ctx.set_global_alpha(1.0);
     ctx.clear_rect(0.0, 0.0, width as f64, height as f64);
     Some((canvas, ctx))
+}
+
+/// Prepara `ctx` para desenhar `layer` com os efeitos: pelo `filter` do canvas (a matriz de cor num
+/// filtro SVG da página, e o `blur()`). Sem ele (o Safari), os pixels da camada são trocados aqui.
+fn apply_effects(ctx: &CanvasRenderingContext2d, layer: &HtmlCanvasElement, effects: &aylis_core::Effects, scale: f32) {
+    let has_filter = js_sys::Reflect::has(ctx, &"filter".into()).unwrap_or(false);
+    let color = effects.color_matrix().map(|m| color_filter(&m));
+    if has_filter && !matches!(color, Some(None)) {
+        let mut css = color.flatten().map_or(String::new(), |id| format!("url(#{id})"));
+        if effects.blur > 0.0 {
+            css += &format!(" blur({}px)", effects.blur * scale);
+        }
+        let _ = js_sys::Reflect::set(ctx, &"filter".into(), &css.trim().into());
+        return;
+    }
+    let (w, h) = (layer.width(), layer.height());
+    let Some(own) = layer.get_context("2d").ok().flatten().and_then(|c| c.dyn_into::<CanvasRenderingContext2d>().ok()) else { return };
+    let Ok(image) = own.get_image_data(0.0, 0.0, w as f64, h as f64) else { return };
+    let mut pixels = image.data().0;
+    effects.apply_to_pixels(&mut pixels, w as usize, h as usize, scale);
+    if let Ok(image) = web_sys::ImageData::new_with_u8_clamped_array_and_sh(wasm_bindgen::Clamped(&pixels), w, h) {
+        let _ = own.put_image_data(&image, 0.0, 0.0);
+    }
+}
+
+/// O filtro SVG da página com a matriz `m`: o `id` dele. Ficam os últimos usados (uma animação cria
+/// um por quadro).
+fn color_filter(m: &aylis_core::effects::ColorMatrix) -> Option<String> {
+    const KEEP: usize = 32;
+    type Filters = (u32, Vec<([u32; 20], String)>);
+    thread_local! {
+        static FILTERS: RefCell<Filters> = const { RefCell::new((0, Vec::new())) };
+    }
+    let key = m.map(f32::to_bits);
+    FILTERS.with(|f| {
+        let (next, list) = &mut *f.borrow_mut();
+        if let Some(at) = list.iter().position(|(k, _)| *k == key) {
+            let found = list.remove(at);
+            let id = found.1.clone();
+            list.push(found);
+            return Some(id);
+        }
+        let document = web_sys::window()?.document()?;
+        if list.len() >= KEEP {
+            let (_, old) = list.remove(0);
+            if let Some(svg) = document.get_element_by_id(&format!("{old}-svg")) {
+                svg.remove();
+            }
+        }
+        *next += 1;
+        let id = format!("aylis-effect-{next}");
+        let values: Vec<String> = m.iter().map(|v| v.to_string()).collect();
+        let svg = format!(
+            "<svg id=\"{id}-svg\" aria-hidden=\"true\" width=\"0\" height=\"0\" style=\"position:absolute;width:0;height:0\"><filter id=\"{id}\" x=\"0\" y=\"0\" width=\"100%\" height=\"100%\" color-interpolation-filters=\"sRGB\"><feColorMatrix type=\"matrix\" values=\"{}\"/></filter></svg>",
+            values.join(" ")
+        );
+        document.document_element()?.insert_adjacent_html("beforeend", &svg).ok()?;
+        list.push((key, id.clone()));
+        Some(id)
+    })
 }
 
 /// Desenha `canvas` com o canto em `at`, em pixels (sem a transformação atual; o recorte vale).
@@ -720,7 +851,10 @@ impl Canvas for Canvas2d<'_> {
             if layer.blend != aylis_core::BlendMode::Normal {
                 let _ = self.ctx.set_global_composite_operation(layer.blend.css());
             }
-            let _ = self.ctx.draw_image_with_html_canvas_element(&layer.canvas, 0.0, 0.0);
+            if let Some((effects, scale)) = &layer.effects {
+                apply_effects(&self.ctx, &layer.canvas, effects, *scale);
+            }
+            let _ = self.ctx.draw_image_with_html_canvas_element(&layer.canvas, -layer.pad, -layer.pad);
             self.ctx.restore();
             SPARE_LAYERS.with(|s| {
                 let mut spare = s.borrow_mut();
@@ -768,7 +902,21 @@ impl Canvas for Canvas2d<'_> {
         let _ = target.set_transform(m.a(), m.b(), m.c(), m.d(), m.e(), m.f());
         let main = std::mem::replace(&mut self.ctx, target);
         let depth = std::mem::take(&mut self.depth);
-        self.layers.push(WebLayer { main, depth, cached: self.cached.len(), canvas, opacity: opacity as f64, blend });
+        self.layers.push(WebLayer { main, depth, cached: self.cached.len(), canvas, opacity: opacity as f64, blend, effects: None, pad: 0.0 });
+    }
+
+    // A camada num canvas à parte; ao fechar, ela é desenhada com o `filter` do contexto.
+    fn save_layer_effects(&mut self, effects: &aylis_core::Effects, _bounds: RectF) {
+        let (sx, sy) = canvas_scale(&self.ctx);
+        let scale = (sx * sy).sqrt();
+        let pad = (effects.blur * scale * 3.0).ceil();
+        let target = self.ctx.canvas().zip(self.ctx.get_transform().ok()).and_then(|(main, m)| Some((layer_canvas(main.width() + 2 * pad as u32, main.height() + 2 * pad as u32)?, m)));
+        let Some(((canvas, target), m)) = target else { return self.save_layer(1.0) };
+        let pad = pad as f64;
+        let _ = target.set_transform(m.a(), m.b(), m.c(), m.d(), m.e() + pad, m.f() + pad);
+        let main = std::mem::replace(&mut self.ctx, target);
+        let depth = std::mem::take(&mut self.depth);
+        self.layers.push(WebLayer { main, depth, cached: self.cached.len(), canvas, opacity: 1.0, blend: aylis_core::BlendMode::Normal, effects: Some((*effects, scale)), pad });
     }
 
     fn fill_rect(&mut self, rect: RectF, radius: f32, brush: &Brush) {
@@ -1362,9 +1510,19 @@ impl TextService for WebTextService {
     }
 
     /// O canvas do navegador não diz se a fonte tem o caractere (o quadradinho também tem
-    /// largura, e cada navegador desenha o seu): sem como saber com segurança, mostra.
-    fn has_glyphs(&self, _text: &str, _style: &TextStyle) -> Option<bool> {
-        None
+    /// largura, e cada navegador desenha o seu): sem como saber com segurança, mostra. A bandeira
+    /// de país dá para saber: sem o desenho, saem as duas letras, mais largas.
+    fn has_glyphs(&self, text: &str, _style: &TextStyle) -> Option<bool> {
+        if !aylis_core::emoji_flags::is_flag(text) {
+            return None;
+        }
+        sync_fonts();
+        if FLAG_FACE.with(|f| f.borrow().is_none()) {
+            return Some(system_draws_flag(text));
+        }
+        // A fonte ainda pode estar carregando, sem como medir: fica de fora só a que a do Aylis
+        // não tem, a de Sark.
+        Some(text != "\u{1F1E8}\u{1F1F6}")
     }
 }
 
@@ -1457,7 +1615,8 @@ fn font_css(font: &FontSpec, mono_emoji: bool) -> String {
     };
     let style = if font.italic { "italic " } else { "" };
     let mono = if mono_emoji { format!("\"{MONO_EMOJI_FACE}\", ") } else { String::new() };
-    format!("{style}{weight} {}px {mono}{family}", font.size)
+    let flags = if mono_emoji { None } else { FLAG_FACE.with(|f| f.borrow().clone()) }.map_or(String::new(), |f| format!("\"{f}\", "));
+    format!("{style}{weight} {}px {mono}{flags}{family}", font.size)
 }
 
 fn line_height(font: &FontSpec) -> f32 {

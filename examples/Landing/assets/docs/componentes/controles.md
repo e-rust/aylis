@@ -58,6 +58,19 @@ Todo controle visual (o que tem `ControlBase`) tem estas, além das próprias.
 | `hover_card` | Cartão ao passar o mouse | componente | O painel que abre ao parar o mouse sobre o controle (um cartão com detalhes) e fecha quando o mouse sai dos dois. |
 | `hover_delay` | Atraso do cartão (ms) | duração (ms) | Quanto o mouse fica parado antes de abrir o cartão de hover, em ms; 0: o mesmo da dica. |
 
+### Efeitos
+
+| Propriedade | No Object Inspector | Tipo | O que faz |
+|---|---|---|---|
+| `effect_invert` | Inverter cores | número | Quanto inverte as cores (0 a 1). |
+| `effect_grayscale` | Tons de cinza | número | Quanto vai para tons de cinza (0 a 1). |
+| `effect_sepia` | Sépia | número | Quanto vai para sépia (0 a 1). |
+| `effect_brightness` | Brilho | número | O brilho (1 = como é, 0 = preto). |
+| `effect_contrast` | Contraste | número | O contraste (1 = como é, 0 = cinza). |
+| `effect_saturation` | Saturação | número | A saturação (1 = como é, 0 = sem cor). |
+| `effect_hue` | Matiz | ângulo (graus) | O giro das cores, em graus. |
+| `effect_blur` | Desfoque | número | O desfoque, em pontos (o desvio padrão, como o `blur()` do CSS). |
+
 ### Fonte
 
 | Propriedade | No Object Inspector | Tipo | O que faz |

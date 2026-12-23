@@ -1,0 +1,18 @@
+Twemoji Flags
+=============
+
+As bandeiras de países e regiões do Twemoji, num recorte feito para o Aylis do arquivo
+"Twemoji.Mozilla.ttf" 0.7.0 (https://github.com/mozilla/twemoji-colr/releases/tag/v0.7.0).
+Mudanças: só as bandeiras ficaram, sem os outros emojis, e a família passou a se chamar
+"Twemoji Flags".
+
+Desenhos: Copyright 2020 Twitter, Inc and other contributors
+(https://github.com/twitter/twemoji), sob a licença Creative Commons Attribution 4.0
+International (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/
+
+Montagem da fonte: Copyright 2016-2018, Mozilla Foundation
+(https://github.com/mozilla/twemoji-colr), sob a Apache License, Version 2.0:
+https://www.apache.org/licenses/LICENSE-2.0
+
+O app que leva esta fonte precisa dar o crédito dos desenhos. Por exemplo, na tela "Sobre":
+"Bandeiras: Twemoji, © Twitter, Inc e colaboradores, CC BY 4.0".

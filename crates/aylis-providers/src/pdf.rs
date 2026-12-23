@@ -341,7 +341,7 @@ impl FontBook {
             .then(|| self.find(family, weight, italic))
             .flatten()
             .or_else(|| DEFAULT_FAMILIES.iter().find_map(|f| self.find(f, weight, italic)))
-            .or_else(|| aylis_core::fonts::registered().into_iter().find_map(|f| LoadedFont::new(f.data, 0)));
+            .or_else(|| aylis_core::fonts::registered_text().into_iter().find_map(|f| LoadedFont::new(f.data, 0)));
         self.chosen.insert(key, found.clone());
         found
     }
@@ -396,7 +396,7 @@ impl FontBook {
     fn fallback(&mut self, c: char) -> Option<Arc<LoadedFont>> {
         if self.fallbacks.is_none() {
             let mut list: Vec<Arc<LoadedFont>> = FALLBACK_FAMILIES.iter().filter_map(|f| self.find(f, 400, false)).collect();
-            list.extend(aylis_core::fonts::registered().into_iter().filter_map(|f| LoadedFont::new(f.data, 0)));
+            list.extend(aylis_core::fonts::registered_text().into_iter().filter_map(|f| LoadedFont::new(f.data, 0)));
             self.fallbacks = Some(list);
         }
         self.fallbacks.as_ref()?.iter().find(|f| f.has(c)).cloned()

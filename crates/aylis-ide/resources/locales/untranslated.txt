@@ -10,6 +10,7 @@ Analytics
 Android 7
 Animation
 Appearance
+Effects
 Apple
 Arial
 Aylis

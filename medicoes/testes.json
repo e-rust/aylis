@@ -1,9 +1,9 @@
 {
   "_": "aylis-tool test-all: o resultado de cada alvo de teste do workspace (sem os tempos: duas rodadas boas dão o mesmo arquivo).",
   "summary": {
-    "targets": 517,
-    "failed": 1,
-    "tests": 3193,
+    "targets": 522,
+    "failed": 0,
+    "tests": 3210,
     "skipped": 45
   },
   "targets": {
@@ -273,7 +273,7 @@
     },
     "aylis-controls-base/lib": {
       "status": "ok",
-      "passed": 82,
+      "passed": 83,
       "failed": 0,
       "ignored": 0
     },
@@ -616,6 +616,12 @@
     "aylis-controls/emoji_picker_features": {
       "status": "ok",
       "passed": 7,
+      "failed": 0,
+      "ignored": 0
+    },
+    "aylis-controls/emoji_picker_flags": {
+      "status": "ok",
+      "passed": 1,
       "failed": 0,
       "ignored": 0
     },
@@ -1369,6 +1375,12 @@
       "failed": 0,
       "ignored": 0
     },
+    "aylis-core/emoji_flags": {
+      "status": "ok",
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0
+    },
     "aylis-core/exceptions": {
       "status": "ok",
       "passed": 5,
@@ -1449,7 +1461,7 @@
     },
     "aylis-core/lib": {
       "status": "ok",
-      "passed": 61,
+      "passed": 66,
       "failed": 0,
       "ignored": 0
     },
@@ -1585,6 +1597,12 @@
       "failed": 0,
       "ignored": 1
     },
+    "aylis-d2d/emoji_flags": {
+      "status": "ok",
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0
+    },
     "aylis-d2d/emoji_presentation": {
       "status": "ok",
       "passed": 1,
@@ -1598,6 +1616,12 @@
       "ignored": 0
     },
     "aylis-d2d/images": {
+      "status": "ok",
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0
+    },
+    "aylis-d2d/layer_effects": {
       "status": "ok",
       "passed": 1,
       "failed": 0,
@@ -2276,13 +2300,10 @@
       "ignored": 0
     },
     "aylis-media/audio_devices": {
-      "status": "falhou",
-      "passed": 1,
-      "failed": 1,
-      "ignored": 0,
-      "failures": [
-        "the_exclude_self_loopback_does_not_hear_this_app"
-      ]
+      "status": "ok",
+      "passed": 2,
+      "failed": 0,
+      "ignored": 0
     },
     "aylis-media/audio_outputs": {
       "status": "ok",
@@ -2454,7 +2475,7 @@
     },
     "aylis-project/lib": {
       "status": "ok",
-      "passed": 26,
+      "passed": 27,
       "failed": 0,
       "ignored": 0
     },
@@ -2799,7 +2820,7 @@
     },
     "aylis-web/browser:web_canvas": {
       "status": "ok",
-      "passed": 11,
+      "passed": 12,
       "failed": 0,
       "ignored": 0
     },
@@ -2872,6 +2893,12 @@
     "aylis/combo_search": {
       "status": "ok",
       "passed": 3,
+      "failed": 0,
+      "ignored": 0
+    },
+    "aylis/effects": {
+      "status": "ok",
+      "passed": 5,
       "failed": 0,
       "ignored": 0
     },

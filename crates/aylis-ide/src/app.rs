@@ -81,6 +81,9 @@ type Action = fn(&mut Ui, &Shared, &Ids);
 pub fn build(state: Shared) -> Ide {
     let mut ui = Ui::new();
     aylis_controls::register(&mut ui);
+    // As bandeiras de países nos emojis da IDE (a fonte do Windows não as tem).
+    aylis_core::fonts::register(include_bytes!("../../../resources/fonts/twemojiflags/TwemojiFlags.ttf").to_vec());
+    aylis_core::emoji_flags::set_emoji_flags(aylis_core::emoji_flags::EmojiFlags::Embedded);
     // As linguagens e os temas do VS Code no editor (embutidos e importados).
     crate::grammars::register();
     // Os ícones das plataformas na paleta ("platform:android"...).

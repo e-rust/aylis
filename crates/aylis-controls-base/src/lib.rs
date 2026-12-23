@@ -23,6 +23,7 @@ mod emoji;
 mod feedback;
 pub mod field;
 mod files;
+mod gradient;
 mod grid;
 mod drag_image;
 mod image;

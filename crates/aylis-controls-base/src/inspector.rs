@@ -99,6 +99,7 @@ fn category_title(category: &str) -> String {
         "Identidade" => t("Identidade"),
         "Data" => t("Dados"),
         "Appearance" => t("Aparência"),
+        "Effects" => t("Efeitos"),
         "Text" => t("Texto"),
         "Font" => t("Fonte"),
         "Behavior" => t("Comportamento"),

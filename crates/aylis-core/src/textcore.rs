@@ -115,6 +115,9 @@ impl Canvas for TextCanvas<'_> {
     fn save_layer_blend(&mut self, opacity: f32, mode: crate::BlendMode, bounds: RectF) {
         self.inner.save_layer_blend(opacity, mode, bounds);
     }
+    fn save_layer_effects(&mut self, effects: &crate::Effects, bounds: RectF) {
+        self.inner.save_layer_effects(effects, bounds);
+    }
     fn fill_rect(&mut self, rect: RectF, radius: f32, brush: &Brush) {
         self.inner.fill_rect(rect, radius, brush);
     }
@@ -367,7 +370,7 @@ mod engine {
                 faces.variants.clear();
                 faces.plans.clear();
                 faces.shaped.clear();
-                faces.list = crate::fonts::registered()
+                faces.list = crate::fonts::registered_text()
                     .into_iter()
                     .flat_map(|file| {
                         // Os bytes são os do registro (`Arc`): nada é copiado. Uma coleção (`.ttc`)

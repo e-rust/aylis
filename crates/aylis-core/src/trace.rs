@@ -101,6 +101,15 @@ impl Canvas for TraceCanvas<'_> {
             c.save_layer_blend(opacity, mode, bounds);
         }
     }
+    fn save_layer_effects(&mut self, effects: &crate::Effects, bounds: RectF) {
+        self.note(6, bounds);
+        for name in crate::effects::NAMES {
+            self.note(6, effects.field(name).unwrap_or_default());
+        }
+        if let Some(c) = self.inner.as_mut() {
+            c.save_layer_effects(effects, bounds);
+        }
+    }
     fn fill_rect(&mut self, rect: RectF, radius: f32, brush: &Brush) {
         self.note(7, (rect, radius, brush));
         if let Some(c) = self.inner.as_mut() {

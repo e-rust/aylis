@@ -119,6 +119,39 @@ impl Ui {
         Some(rect)
     }
 
+    /// A área `r` do desenho de `id`, crescida para o desfoque dele e dos ancestrais
+    /// (`effect_blur`): o que muda por dentro se espalha pela imagem desfocada.
+    fn blurred_area(&self, id: ComponentId, mut r: RectF) -> RectF {
+        let mut current = Some(id);
+        while let Some(c) = current {
+            let Some(cb) = self.control(c) else { break };
+            if let Some(e) = cb.effects().filter(|e| e.blur > 0.0) {
+                // Em pontos do form: a escala dos de fora amplia o desfoque junto.
+                let mut k = 1.0;
+                let mut out = Some(c);
+                while let Some(o) = out {
+                    k *= self.control(o).map_or(1.0, |cb| cb.scale() * cb.zoom().x.max(cb.zoom().y));
+                    out = self.parent(o);
+                }
+                r = r.inflate(e.reach() * k.max(1.0) + EDGE);
+            }
+            current = self.parent(c);
+        }
+        r
+    }
+
+    /// `id` está num desenho desfocado (o dele ou o de um ancestral)?
+    fn blurred(&self, id: ComponentId) -> bool {
+        let mut current = Some(id);
+        while let Some(c) = current {
+            if self.control(c).is_some_and(|cb| cb.effects().is_some_and(|e| e.blur > 0.0)) {
+                return true;
+            }
+            current = self.parent(c);
+        }
+        false
+    }
+
     /// O controle ou algum ancestral tem `scale` ou `zoom` (as coordenadas de dentro dele não são as do
     /// form em tamanho).
     fn scaled(&self, id: ComponentId) -> bool {
@@ -207,7 +240,7 @@ impl Ui {
     /// desenharam nada, e nenhum irmão pintado antes passa por baixo).
     fn movable(&self, root: ComponentId, id: ComponentId, rect: RectF, children: bool) -> Option<RectF> {
         // Com escala, os pixels não andam o mesmo que o conteúdo: repinta.
-        if self.scaled(id) {
+        if self.scaled(id) || self.blurred(id) {
             return None;
         }
         let abs = self.damage_rect(id)?;
@@ -367,7 +400,7 @@ impl Ui {
                             r = r.union(ink.inflate(EDGE)).union(ink.offset(dx, dy).inflate(EDGE));
                         }
                     }
-                    areas.push(r);
+                    areas.push(self.blurred_area(id, r));
                 }
                 None => whole = true,
             }
@@ -389,13 +422,13 @@ impl Ui {
             self.bump_versions(id, true);
             match self.damage_rect(id) {
                 // A parte está nas coordenadas de dentro dele: com escala, o controle inteiro.
-                Some(abs) if self.scaled(id) => areas.push(self.extent(id, abs).unwrap_or(abs)),
+                Some(abs) if self.scaled(id) => areas.push(self.blurred_area(id, self.extent(id, abs).unwrap_or(abs))),
                 Some(abs) => {
                     let part = rect.offset(abs.x, abs.y).inflate(EDGE);
                     if several(id) {
                         scrolled_parts.push((id, part));
                     }
-                    areas.push(part);
+                    areas.push(self.blurred_area(id, part));
                 }
                 None => whole = true,
             }
@@ -463,8 +496,8 @@ impl Ui {
                 }
                 Some(r) => areas.push(r),
                 None => match self.damage_rect(id) {
-                    Some(abs) if self.scaled(id) => areas.push(self.extent(id, abs).unwrap_or(abs)),
-                    Some(abs) => areas.push(rect.offset(abs.x, abs.y).inflate(EDGE)),
+                    Some(abs) if self.scaled(id) => areas.push(self.blurred_area(id, self.extent(id, abs).unwrap_or(abs))),
+                    Some(abs) => areas.push(self.blurred_area(id, rect.offset(abs.x, abs.y).inflate(EDGE))),
                     None => whole = true,
                 },
             }

@@ -362,6 +362,7 @@ pub fn changed_forms(project: &Project) -> Option<Vec<String>> {
 
 pub fn generate(project: &Project) -> Result<Vec<PathBuf>, String> {
     project.migrate_layout()?;
+    crate::assets::sync_flags(project)?;
     // O que mudou, olhado antes de gerar (a geração põe os pedaços em dia): os forms e as units
     // que o usuário mexeu depois da última geração (uma assinatura de antes é atualizada).
     let stale = crate::bindings::stale_forms(project);

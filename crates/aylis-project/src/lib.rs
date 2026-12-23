@@ -381,6 +381,11 @@ pub struct Project {
     /// subpixel, fica em cinza (`aylis_core::TextAntialias`).
     #[serde(default, skip_serializing_if = "TextAntialiasSetting::is_default")]
     pub text_antialias: TextAntialiasSetting,
+    /// As bandeiras de países nos emojis: `system` (o padrão: no Windows, as duas letras),
+    /// `embedded` (a fonte de bandeiras do Aylis, onde o sistema não as tem; o "Gerar código" a
+    /// copia para `assets/fonts/`) ou uma família (`aylis_core::emoji_flags`).
+    #[serde(default, with = "emoji_flags_text", skip_serializing_if = "aylis_core::emoji_flags::EmojiFlags::is_system")]
+    pub emoji_flags: aylis_core::emoji_flags::EmojiFlags,
     /// Onde fica o executável de desenvolvimento: o Executar
     /// e a depuração compilam, copiam o executável para lá e rodam de lá (ao lado das DLLs
     /// e dos arquivos que o app precisa). Sem ela, roda do `target` do cargo.
@@ -526,6 +531,20 @@ impl LimitSettings {
             out.push(format!("limits.event_nesting = {} passa do máximo seguro ({}): a pilha pode estourar antes", self.event_nesting, aylis_core::SAFE_EVENT_NESTING));
         }
         out
+    }
+}
+
+/// O `emoji_flags` do `.aylisproj` como texto: `system`, `embedded` ou a família.
+mod emoji_flags_text {
+    use aylis_core::emoji_flags::EmojiFlags;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(flags: &EmojiFlags, to: S) -> Result<S::Ok, S::Error> {
+        to.serialize_str(flags.name())
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<EmojiFlags, D::Error> {
+        String::deserialize(from).map(|name| EmojiFlags::parse(&name))
     }
 }
 
@@ -1805,6 +1824,9 @@ pub fn create_at_kind(dir: &Path, name: &str, kind: ProjectKind) -> Result<Proje
         limits: None,
         image_cache: None,
         text_antialias: TextAntialiasSetting::Grayscale,
+        // Projetos novos com tela: as bandeiras aparecem em todo lugar (o código gerado abaixo leva a
+        // fonte). Os de antes ficam com a do sistema, sem crescer.
+        emoji_flags: if kind.has_forms() { aylis_core::emoji_flags::EmojiFlags::Embedded } else { Default::default() },
         output: OutputSettings::default(),
         fonts: Default::default(),
         theme_mix: Default::default(),
@@ -2554,6 +2576,7 @@ pub fn install_with(ui: &mut Ui, project: &Project, files: Files) -> Result<Comp
     aylis_core::image_cache::set_frame_reuse_kb(image_cache.frame_reuse_kb);
     aylis_core::gpu::set_blend_compositor(project.blend_compositor());
     aylis_core::canvas::set_text_antialias(project.text_antialias.mode());
+    aylis_core::emoji_flags::set_emoji_flags(project.emoji_flags.clone());
     if let Some(z) = project.zoom {
         ui.set_zoom(z.value);
         ui.set_zoom_keys(z.keys);

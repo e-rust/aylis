@@ -1072,6 +1072,16 @@ pub struct Rectangle {
     pub gradient_angle: f32,
     /// Gradiente radial: `fill` no centro até `fill2` na borda (o menor raio do retângulo).
     pub gradient_radial: bool,
+    /// Várias cores no fundo (`#1E3A8A;#7C5C8A;#C9A0A8`), espaçadas por igual na direção do
+    /// `gradient_angle` (ou do centro para fora, com `gradient_radial`). No lugar do `fill` e do `fill2`.
+    pub gradient_colors: String,
+    /// O lugar de cada cor do `gradient_colors` (`x,y` de 0 a 1, separados por espaço: `0,0 1,0.3 0.5,1`):
+    /// em vez de faixas, manchas que se fundem umas nas outras.
+    pub gradient_points: String,
+    /// O grão por cima do fundo, como o de um filme, de 0 (sem) a 1.
+    pub noise: f32,
+    /// O grão em cores, no lugar do preto e branco.
+    pub noise_colored: bool,
     /// Cor da borda; vazio: a do tema.
     pub stroke: Option<Color>,
     /// Espessura da borda, em pontos (0 = sem borda); vazio: a do tema.
@@ -1174,7 +1184,7 @@ impl Component for Rectangle {
     /// Cor sólida opaca sem cantos arredondados (o `Panel` herda): cobre o retângulo inteiro.
     fn opaque(&self, style: &aylis_core::ResolvedStyle) -> bool {
         let square = self.radius.map_or(style.radius <= 0.0, |c| [c.left, c.top, c.right, c.bottom].iter().all(|v| *v == 0.0));
-        self.fill2.is_none() && self.fill.unwrap_or(style.fill).a == 255 && square
+        self.fill2.is_none() && self.gradient_colors.is_empty() && self.fill.unwrap_or(style.fill).a == 255 && square
     }
 
     /// O `radius` próprio (um por canto, inclusive) para o Reveal acender pelos mesmos cantos
@@ -1192,6 +1202,10 @@ impl Component for Rectangle {
         fill_mid_at: f32 => "Appearance",
         gradient_angle: f32 as Angle => "Appearance",
         gradient_radial: bool => "Appearance",
+        gradient_colors: String as ColorList => "Appearance",
+        gradient_points: String as PointList => "Appearance",
+        noise: f32 [min(0.0), max(1.0)] => "Appearance",
+        noise_colored: bool => "Appearance",
         stroke: Option<Color> => "Appearance",
         stroke_width: Option<f32> => "Appearance",
         stroke_dash: String as NumberList => "Appearance",
@@ -1222,13 +1236,16 @@ impl Rectangle {
         let uniform = corners.left == corners.top && corners.top == corners.right && corners.right == corners.bottom && corners.left >= 0.0;
         if !uniform {
             let path = aylis_core::Path::corners(ctx.rect, corners);
-            let brush = match self.fill2 {
-                Some(fill2) => linear_gradient(ctx.rect, self.gradient_angle, fill, fill2),
-                None => Brush::Solid(fill),
-            };
-            if !fill.is_transparent() || self.fill2.is_some() {
-                canvas.fill_path(&path, &brush);
+            if !self.paint_colors(canvas, ctx.rect, &|canvas| canvas.clip_path(&path, false), &|canvas, brush| canvas.fill_path(&path, brush)) {
+                let brush = match self.fill2 {
+                    Some(fill2) => linear_gradient(ctx.rect, self.gradient_angle, fill, fill2),
+                    None => Brush::Solid(fill),
+                };
+                if !fill.is_transparent() || self.fill2.is_some() {
+                    canvas.fill_path(&path, &brush);
+                }
             }
+            self.paint_grain(canvas, ctx.rect, &|canvas| canvas.clip_path(&path, false));
             let width = self.stroke_width.unwrap_or(ctx.style.border_width);
             let stroke = self.stroke.unwrap_or(ctx.style.border_color);
             if width > 0.0 && !stroke.is_transparent() {
@@ -1237,7 +1254,9 @@ impl Rectangle {
             return;
         }
         let radius = corners.left;
-        if let Some(fill2) = self.fill2 {
+        let clip = |canvas: &mut dyn Canvas| if radius > 0.0 { canvas.clip_round_rect(ctx.rect, radius) } else { canvas.clip_rect(ctx.rect) };
+        if self.paint_colors(canvas, ctx.rect, &clip, &|canvas, brush| canvas.fill_rect(ctx.rect, radius, brush)) {
+        } else if let Some(fill2) = self.fill2 {
             let mut stops = vec![GradientStop::new(0.0, fill)];
             if let Some(mid) = self.fill_mid {
                 let at = if self.fill_mid_at > 0.0 { self.fill_mid_at.min(1.0) } else { 0.5 };
@@ -1253,9 +1272,52 @@ impl Rectangle {
         } else if !fill.is_transparent() {
             canvas.fill_rect(ctx.rect, radius, &Brush::Solid(fill));
         }
+        self.paint_grain(canvas, ctx.rect, &clip);
         let width = self.stroke_width.unwrap_or(ctx.style.border_width);
         let stroke = self.stroke.unwrap_or(ctx.style.border_color);
         stroke_style_border(canvas, ctx.rect, radius, stroke, width, style);
+    }
+
+    /// O fundo do `gradient_colors`: as manchas (recortadas por `clip`) ou as faixas (pelo
+    /// `fill`). `false` sem ele.
+    fn paint_colors(&self, canvas: &mut dyn Canvas, r: RectF, clip: &dyn Fn(&mut dyn Canvas), fill: &dyn Fn(&mut dyn Canvas, &Brush)) -> bool {
+        if self.gradient_colors.is_empty() {
+            return false;
+        }
+        if let Some(image) = crate::gradient::mesh(&self.gradient_colors, &self.gradient_points) {
+            canvas.save();
+            clip(canvas);
+            let size = image.known_size().unwrap_or_default();
+            canvas.draw_image(&image, RectF::new(0.0, 0.0, size.width, size.height), r, 1.0);
+            canvas.restore();
+            return true;
+        }
+        let colors = crate::gradient::colors(&self.gradient_colors);
+        let last = colors.len().saturating_sub(1).max(1) as f32;
+        let brush = match colors[..] {
+            [] => return false,
+            [one] => Brush::Solid(one),
+            _ => {
+                let stops = colors.iter().enumerate().map(|(i, c)| GradientStop::new(i as f32 / last, *c)).collect();
+                if self.gradient_radial {
+                    Brush::Radial { center: r.center(), radius: r.width.min(r.height) / 2.0, stops }
+                } else {
+                    linear_gradient_stops(r, self.gradient_angle, stops)
+                }
+            }
+        };
+        fill(canvas, &brush);
+        true
+    }
+
+    /// O grão do `noise` por cima do fundo, dentro do contorno.
+    fn paint_grain(&self, canvas: &mut dyn Canvas, r: RectF, clip: &dyn Fn(&mut dyn Canvas)) {
+        if self.noise > 0.0 {
+            canvas.save();
+            clip(canvas);
+            crate::gradient::paint_noise(canvas, r, self.noise, self.noise_colored);
+            canvas.restore();
+        }
     }
 }
 

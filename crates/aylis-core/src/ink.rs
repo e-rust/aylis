@@ -211,6 +211,14 @@ impl Canvas for InkCanvas<'_> {
         self.stack.push(self.state);
         self.inner.save_layer_blend(opacity, mode, bounds);
     }
+    fn save_layer_effects(&mut self, effects: &crate::Effects, bounds: RectF) {
+        // O desfoque desenha além do controle: ao mudar ou sair, a área antiga é repintada.
+        if effects.blur > 0.0 {
+            self.mark(bounds.inflate(effects.reach()));
+        }
+        self.stack.push(self.state);
+        self.inner.save_layer_effects(effects, bounds);
+    }
     fn fill_rect(&mut self, rect: RectF, radius: f32, brush: &Brush) {
         // O primeiro desenho, um retângulo liso sem giro: pode ser um fundo de cor única.
         let [_, b, c, ..] = self.state.transform.0;

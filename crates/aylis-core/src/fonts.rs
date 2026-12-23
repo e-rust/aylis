@@ -39,12 +39,23 @@ pub fn registered() -> Vec<FontFile> {
     FONTS.lock().map(|f| f.clone()).unwrap_or_default()
 }
 
-/// As famílias registradas, sem repetir.
+/// As fontes registradas em que se escreve: sem a das bandeiras
+/// ([`FLAG_FAMILY`](crate::emoji_flags::FLAG_FAMILY)), que não tem letras.
+pub fn registered_text() -> Vec<FontFile> {
+    registered().into_iter().filter(|f| f.family != crate::emoji_flags::FLAG_FAMILY).collect()
+}
+
+/// As famílias registradas em que se escreve, sem repetir.
 pub fn families() -> Vec<String> {
-    let mut list: Vec<String> = registered().into_iter().map(|f| f.family).collect();
+    let mut list: Vec<String> = registered_text().into_iter().map(|f| f.family).collect();
     list.sort();
     list.dedup();
     list
+}
+
+/// O texto precisa ser medido e desenhado de novo, como numa fonte nova.
+pub(crate) fn changed() {
+    GENERATION.fetch_add(1, Ordering::SeqCst);
 }
 
 /// Muda a cada fonte nova: os renderizadores recarregam quando ela muda.

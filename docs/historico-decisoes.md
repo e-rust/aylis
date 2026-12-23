@@ -1036,3 +1036,21 @@ projetos em outra linguagem.
 | "eu preciso que gere e envie ao app store" | O `publish --target ios` ganha `--store` (o `.ipa` de loja) e `--upload` (também envia), pelo `altool` do Xcode com a chave da API do App Store Connect. O envio só acontece pedido, e só a confirmação da Apple conta como enviado (o `altool` do Xcode 26 pode sair com 0 depois de falhar). |
 | "sem github" | O envio sai direto do Mac; o workflow do `ci-ios` fica como estava. |
 | "em um caso real o aylis deve conseguir enviar ao app store" (a VM é só para o teste) | Recurso de qualquer projeto: no `aylis-tool` e na IDE (Publicar e a aba App Store das Opções, no macOS). Pelo MCP não há envio: publicar na loja é da pessoa. |
+
+## 58. As bandeiras de países nos emojis (22/12)
+
+| Pedido | Decisão |
+|---|---|
+| "as bandeiras não estão mostrando" | É do Windows: a Segoe UI Emoji não tem as bandeiras. O Aylis passa a trazer uma fonte só com elas, recortada da Twemoji Mozilla 0.7.0 (182 KB; a Noto Color Emoji inteira tem 25 MB). Os desenhos são CC BY 4.0: a licença vai junto, e o app dá o crédito. |
+| "tem como deixar isso configurável?" | Aprovado: o `emoji_flags` do projeto, com `system`, `embedded` ou o nome de uma família. Projeto novo nasce com as bandeiras; os que existem ficam como estavam, sem crescer. |
+| O seletor sem a fonte | O `EmojiPicker` esconde as bandeiras em vez de mostrar letras (o `hide_unsupported`, que já existia, não percebia: as letras contam como desenho). |
+| Como saber se a fonte tem a bandeira | Pela largura: a bandeira é uma figura só, mais estreita que as duas letras. A regra fica no núcleo (`aylis_core::emoji_flags`), e cada renderizador só mede. |
+
+## 59. Os efeitos dos controles e o fundo de várias cores (22/12)
+
+| Pedido | Decisão |
+|---|---|
+| "já existe algum tipo de efeito possível de ser adicionado? por exemplo inverter cores [...] no fmx [...] são aplicados até sobre os componentes" | Aprovado: oito propriedades `effect_*` em todo controle, e não componentes de efeito como no FMX: assim valem no JSON, no inspetor e nas animações sem nada novo. Usam a camada que a opacidade já usava, então levam os filhos junto. Desligadas, não custam nada. |
+| As cores iguais nos três renderizadores | Os efeitos de cor viram uma matriz só, calculada no núcleo (as contas do `filter` do CSS), e o Skia, o Direct2D e o navegador só a aplicam. No navegador sem `filter` no canvas (o Safari), o núcleo faz a conta nos pixels. |
+| A ordem | Fixa: brilho, contraste, saturação, matiz, cinza, sépia, inverter e, por fim, o desfoque. Uma ordem escolhida pelo app pediria uma lista de efeitos; ninguém pediu. |
+| "um efeito interessante é o de degradê entre várias cores [...] uma mistura com ruído" | No `Rectangle` (e no `Panel`): `gradient_colors`, com `gradient_points` para as manchas em vez das faixas, e `noise`. As manchas e o grão são imagens feitas uma vez, iguais em todo lugar; o grão tem sempre o mesmo desenho, um por pixel da tela. |

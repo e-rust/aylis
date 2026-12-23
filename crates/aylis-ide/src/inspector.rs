@@ -14,7 +14,7 @@ use crate::propeditors::{self, Timing};
 use crate::state::Shared;
 use crate::widgets::{caption, clear, label, muted};
 
-const PROP_CATEGORIES: [&str; 16] = ["Identidade", "Layout", "Appearance", "Font", "Text", "Caret", "Keyboard", "Behavior", "Security", "Limits", "Cache", "Data", "Documentation", "Lookup", "Animation", "Misc"];
+const PROP_CATEGORIES: [&str; 17] = ["Identidade", "Layout", "Appearance", "Effects", "Font", "Text", "Caret", "Keyboard", "Behavior", "Security", "Limits", "Cache", "Data", "Documentation", "Lookup", "Animation", "Misc"];
 
 /// Texto mostrado no editor para um valor JSON.
 fn display(value: &Value) -> String {

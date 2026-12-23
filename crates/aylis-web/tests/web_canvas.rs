@@ -554,3 +554,58 @@ fn watermark_grid(ui: &mut aylis_core::Ui, form: aylis_core::ComponentId, w: f32
         }
     }
 }
+
+/// Os efeitos (`effect_*`) no navegador: as cores são as da conta do núcleo (a do Skia e do Direct2D),
+/// o desfoque passa da borda, e a pintura por parte dá o mesmo que a inteira.
+#[wasm_bindgen_test]
+fn the_effects_paint_like_the_other_renderers() {
+    let (w, h) = (200, 140);
+    let (mut ui, form) = web_form(w, h);
+    let panel = ui.create("Rectangle", Some(form)).unwrap();
+    let values: [(&str, aylis_core::PropValue); 7] =
+        [("left", 50.0.into()), ("top", 30.0.into()), ("width", 100.0.into()), ("height", 80.0.into()), ("fill", "#C86428".into()), ("stroke_width", 0.0.into()), ("radius", 0.0.into())];
+    for (prop, value) in values {
+        ui.set_prop(panel, prop, value).unwrap();
+    }
+    let child = ui.create("Rectangle", Some(panel)).unwrap();
+    for (prop, value) in [("left", 70.0), ("top", 30.0), ("width", 20.0), ("height", 20.0)] {
+        ui.set_prop(child, prop, value).unwrap();
+    }
+    ui.layout();
+    let plain = paint_ui(&mut ui, form, w, h, None);
+    let cases: [&[(&str, f32)]; 6] = [
+        &[("effect_invert", 1.0)],
+        &[("effect_grayscale", 1.0)],
+        &[("effect_sepia", 0.7)],
+        &[("effect_brightness", 2.0), ("effect_contrast", 0.5)],
+        &[("effect_saturation", 1.8), ("effect_hue", 90.0)],
+        &[("effect_invert", 1.0), ("effect_blur", 2.0)],
+    ];
+    for case in cases {
+        for (name, value) in case {
+            ui.set_prop(panel, name, *value).unwrap();
+        }
+        let effects = *ui.control(panel).unwrap().effects().unwrap();
+        let mut px = [200, 100, 40, 255];
+        aylis_core::Effects { blur: 0.0, ..effects }.apply_to_pixels(&mut px, 1, 1, 1.0);
+        let full = paint_ui(&mut ui, form, w, h, None);
+        let got = rgb_at(&full, w, 80, 70);
+        assert!((0..3).all(|i| got[i].abs_diff(px[i]) <= 3), "{case:?}: {got:?}, esperado {px:?}");
+        assert_eq!(rgb_at(&full, w, 10, 10), rgb_at(&plain, w, 10, 10), "{case:?} mudou o que está fora");
+        for (name, _) in case {
+            let same = if matches!(*name, "effect_brightness" | "effect_contrast" | "effect_saturation") { 1.0 } else { 0.0 };
+            ui.set_prop(panel, name, same).unwrap();
+        }
+        assert!(ui.control(panel).unwrap().effects().is_none(), "{case:?} volta ao começo");
+    }
+    ui.set_prop(panel, "effect_blur", 6.0).unwrap();
+    let full = paint_ui(&mut ui, form, w, h, None);
+    assert_ne!(rgb_at(&full, w, 44, 70), rgb_at(&plain, w, 44, 70), "o desfoque passa da borda");
+    let _ = ui.take_damage(form);
+    ui.set_prop(child, "fill", "#00FF00").unwrap();
+    let area = ui.take_damage(form).expect("o filho pede repintura");
+    let partial = paint_ui(&mut ui, form, w, h, Some((&full, area)));
+    let new_full = paint_ui(&mut ui, form, w, h, None);
+    assert_ne!(new_full, full, "o filho mudou");
+    assert!(worst_tones(&partial, &new_full) <= 6, "por parte, {area:?}: {} tons", worst_tones(&partial, &new_full));
+}

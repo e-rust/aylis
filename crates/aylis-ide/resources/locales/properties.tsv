@@ -1096,3 +1096,16 @@ hidden_emojis	Emojis ocultos	Hidden emojis	Emojis ocultos	Émojis masqués	Ausge
 text_as_varchar	Texto como varchar	Text as varchar	Texto como varchar	Texte en varchar	Text als varchar	Текст как varchar	文本作为 varchar	テキストを varchar で	النص كـ varchar	টেক্সট varchar হিসেবে	टेक्स्ट varchar के रूप में	Teks sebagai varchar
 on_error_response	Formatar os erros	Format errors	Formatear los errores	Formater les erreurs	Fehler formatieren	Форматировать ошибки	格式化错误	エラーの整形	تنسيق الأخطاء	ত্রুটি সাজানো	त्रुटियों का प्रारूप	Format kesalahan
 error_schema	Esquema dos erros	Error schema	Esquema de los errores	Schéma des erreurs	Fehlerschema	Схема ошибок	错误架构	エラーのスキーマ	مخطط الأخطاء	ত্রুটির স্কিমা	त्रुटियों का स्कीमा	Skema kesalahan
+effect_invert	Inverter cores	Invert colors	Invertir colores	Inverser les couleurs	Farben umkehren	Инвертировать цвета	反转颜色	色を反転	عكس الألوان	রং উল্টানো	रंग उलटें	Balikkan warna
+effect_grayscale	Tons de cinza	Grayscale	Escala de grises	Niveaux de gris	Graustufen	Оттенки серого	灰度	グレースケール	تدرج رمادي	গ্রেস্কেল	ग्रेस्केल	Skala abu-abu
+effect_sepia	Sépia	Sepia	Sepia	Sépia	Sepia	Сепия	棕褐色	セピア	بني داكن	সেপিয়া	सेपिया	Sepia
+effect_brightness	Brilho	Brightness	Brillo	Luminosité	Helligkeit	Яркость	亮度	明るさ	السطوع	উজ্জ্বলতা	चमक	Kecerahan
+effect_contrast	Contraste	Contrast	Contraste	Contraste	Kontrast	Контраст	对比度	コントラスト	التباين	কনট্রাস্ট	कंट्रास्ट	Kontras
+effect_saturation	Saturação	Saturation	Saturación	Saturation	Sättigung	Насыщенность	饱和度	彩度	التشبع	স্যাচুরেশন	संतृप्ति	Saturasi
+effect_hue	Matiz	Hue	Tono	Teinte	Farbton	Оттенок	色相	色相	درجة اللون	বর্ণাভা	ह्यू	Rona
+effect_blur	Desfoque	Blur	Desenfoque	Flou	Weichzeichnung	Размытие	模糊	ぼかし	التمويه	ঝাপসা	धुंधलापन	Buram
+gradient_colors	Cores do degradê	Gradient colors	Colores del degradado	Couleurs du dégradé	Verlaufsfarben	Цвета градиента	渐变颜色	グラデーションの色	ألوان التدرج	গ্রেডিয়েন্টের রংগুলি	ग्रेडिएंट के रंग	Warna gradien
+gradient_points	Lugar das cores	Color positions	Posición de los colores	Position des couleurs	Farbpositionen	Положение цветов	颜色位置	色の位置	مواضع الألوان	রঙের অবস্থান	रंगों की स्थिति	Posisi warna
+noise	Ruído	Noise	Ruido	Bruit	Rauschen	Шум	噪点	ノイズ	تشويش	নয়েজ	शोर	Derau
+noise_colored	Ruído colorido	Colored noise	Ruido en color	Bruit coloré	Farbiges Rauschen	Цветной шум	彩色噪点	カラーノイズ	تشويش ملون	রঙিন নয়েজ	रंगीन शोर	Derau berwarna
+@Effects	Efeitos	Effects	Efectos	Effets	Effekte	Эффекты	效果	効果	التأثيرات	প্রভাব	प्रभाव	Efek

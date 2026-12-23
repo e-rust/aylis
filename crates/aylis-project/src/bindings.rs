@@ -1122,7 +1122,8 @@ impl Out {
 /// catálogo (21/12).
 /// 56: só Rust: sem a linguagem na versão das partes, sem o `code-sync.json` das outras (21/12).
 /// 57: o `on_error_response` só no `generated/api.rs`, sem o registro de evento de tela (22/12).
-const GENERATOR_VERSION: u32 = 57;
+/// 58: as propriedades `effect_*` de todo controle e as do degradê do `Rectangle` no catálogo (22/12).
+const GENERATOR_VERSION: u32 = 58;
 
 /// Entre os pedaços de um arquivo (os laços do gerador).
 const SEP: &str = "\u{1e}\n";

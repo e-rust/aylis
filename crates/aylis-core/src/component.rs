@@ -1347,6 +1347,9 @@ pub struct ControlBase {
     /// Como o controle (com os filhos) se junta ao que está por baixo (o `mix-blend-mode`
     /// do CSS): `difference` com branco é o negativo, como a marca d'água sobre um vídeo.
     blend_mode: crate::BlendMode,
+    /// Os efeitos sobre o desenho dele com os filhos (as propriedades `effect_*`); quase ninguém
+    /// tem, então fora da estrutura.
+    effects: Option<Box<crate::Effects>>,
     /// Giro em graus, em torno do centro.
     rotation: f32,
     /// A escala do controle e de tudo dentro dele (1 = normal): ele ocupa o
@@ -1491,6 +1494,14 @@ impl ControlBase {
         PropInfo::new("cursor", PropKind::Enum(<CursorShape as crate::prop::PropEnum>::NAMES), "Behavior").rust_type("CursorShape"),
         PropInfo::new("opacity", PropKind::Float, "Appearance").limits(crate::PropLimits::NONE.min(0.0).max(1.0)),
         PropInfo::new("blend_mode", PropKind::Enum(<crate::BlendMode as crate::prop::PropEnum>::NAMES), "Appearance").rust_type("BlendMode"),
+        PropInfo::new("effect_invert", PropKind::Float, "Effects").limits(crate::PropLimits::NONE.min(0.0).max(1.0)),
+        PropInfo::new("effect_grayscale", PropKind::Float, "Effects").limits(crate::PropLimits::NONE.min(0.0).max(1.0)),
+        PropInfo::new("effect_sepia", PropKind::Float, "Effects").limits(crate::PropLimits::NONE.min(0.0).max(1.0)),
+        PropInfo::new("effect_brightness", PropKind::Float, "Effects").limits(crate::PropLimits::NONE.min(0.0).max(10.0)),
+        PropInfo::new("effect_contrast", PropKind::Float, "Effects").limits(crate::PropLimits::NONE.min(0.0).max(10.0)),
+        PropInfo::new("effect_saturation", PropKind::Float, "Effects").limits(crate::PropLimits::NONE.min(0.0).max(10.0)),
+        PropInfo::new("effect_hue", PropKind::Angle, "Effects"),
+        PropInfo::new("effect_blur", PropKind::Float, "Effects").limits(crate::PropLimits::NONE.min(0.0).max(200.0)),
         PropInfo::new("cache_layer", PropKind::Bool, "Appearance"),
         PropInfo::new("rotation", PropKind::Angle, "Layout"),
         PropInfo::new("scale", PropKind::Float, "Layout").limits(crate::PropLimits::NONE.min(0.05).max(20.0)),
@@ -1606,6 +1617,7 @@ impl ControlBase {
             cursor: CursorShape::Default,
             opacity: 1.0,
             blend_mode: crate::BlendMode::Normal,
+            effects: None,
             rotation: 0.0,
             scale: 1.0,
             translate: PointF::ZERO,
@@ -1922,6 +1934,16 @@ impl ControlBase {
 
     pub fn set_blend_mode(&mut self, mode: crate::BlendMode) -> &mut Self {
         self.blend_mode = mode;
+        self
+    }
+
+    /// Os efeitos sobre o desenho dele com os filhos (`effect_*`); `None` sem nenhum.
+    pub fn effects(&self) -> Option<&crate::Effects> {
+        self.effects.as_deref()
+    }
+
+    pub fn set_effects(&mut self, effects: crate::Effects) -> &mut Self {
+        self.effects = (!effects.is_none()).then(|| Box::new(effects));
         self
     }
 
@@ -2559,6 +2581,10 @@ impl ControlBase {
             "opacity" => self.opacity.into(),
             "blend_mode" => PropValue::enum_value(self.blend_mode),
             "cache_layer" => self.cache_layer.into(),
+            name if name.starts_with("effect_") => match self.effects.as_deref().copied().unwrap_or_default().field(name) {
+                Some(value) => value.into(),
+                None => return None,
+            },
             "rotation" => self.rotation.into(),
             "scale" => self.scale.into(),
             "translate_x" => self.translate.x.into(),
@@ -2656,6 +2682,11 @@ impl ControlBase {
             "opacity" => self.set_opacity(value.to_f32()?),
             "blend_mode" => self.set_blend_mode(value.to_enum()?),
             "cache_layer" => self.set_cache_layer(value.to_bool()?),
+            name if crate::effects::NAMES.contains(&name) => {
+                let mut effects = self.effects.as_deref().copied().unwrap_or_default();
+                effects.set_field(name, value.to_f32()?);
+                self.set_effects(effects)
+            }
             "rotation" => self.set_rotation(value.to_f32()?),
             "scale" => self.set_scale(value.to_f32()?),
             "translate_x" => self.set_translate(PointF::new(value.to_f32()?, self.translate.y)),

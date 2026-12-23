@@ -224,7 +224,8 @@ fn the_search_is_an_edit_that_drives_the_filter() {
 
 /// O caminho rápido do Skia (cada caractere procurado na fonte, sem montar parágrafo) responde
 /// igual ao parágrafo para todo o catálogo, e a consulta inteira cabe num quadro: era ~1,4 s na
-/// primeira abertura do seletor.
+/// primeira abertura do seletor. As bandeiras ficam de fora: o parágrafo acha as duas letras delas
+/// na fonte e não percebe a falta do desenho (`emoji_picker_flags`).
 #[test]
 fn the_fast_glyph_check_of_skia_agrees_with_the_paragraph() {
     use aylis_core::TextService;
@@ -233,7 +234,7 @@ fn the_fast_glyph_check_of_skia_agrees_with_the_paragraph() {
     let t = std::time::Instant::now();
     let fast: Vec<bool> = aylis_controls::emoji_list().iter().map(|e| skia.has_glyphs(e.emoji, &style).unwrap()).collect();
     let took = t.elapsed();
-    let differ: Vec<String> = aylis_controls::emoji_list().iter().zip(&fast).filter(|(e, f)| skia.has_glyphs_by_paragraph(e.emoji, &style) != **f).map(|(e, f)| format!("{} rápido={f}", e.emoji)).collect();
+    let differ: Vec<String> = aylis_controls::emoji_list().iter().zip(&fast).filter(|(e, _)| !aylis_core::emoji_flags::is_flag(e.emoji)).filter(|(e, f)| skia.has_glyphs_by_paragraph(e.emoji, &style) != **f).map(|(e, f)| format!("{} rápido={f}", e.emoji)).collect();
     let t = std::time::Instant::now();
     let by_paragraph: Vec<bool> = aylis_controls::emoji_list().iter().map(|e| skia.has_glyphs_by_paragraph(e.emoji, &style)).collect();
     println!("{} emojis: {took:?} (pelo parágrafo, {:?}); {} com fonte", fast.len(), t.elapsed(), fast.iter().filter(|f| **f).count());

@@ -3647,7 +3647,7 @@ O que precisa de Mac, celular ou outro hardware está em
 461. **O aviso da troca do aparelho de som** (22/12; aprovado; histórico 56).
      - O `on_devices_change` do `ApplicationEvents` e o `on_devices_changed` do `AudioOutput` disparam também quando a saída ou a entrada padrão muda e quando um aparelho virtual ou de rede entra ou sai. No Linux, pelo servidor de som (o PulseAudio ou o PipeWire), que é ouvido de novo quando reinicia; no Windows, pelo `IMMNotificationClient`; no macOS, pelo Core Audio. O volume não conta, e a conexão só abre com alguém ouvindo.
      - `Microphone`: `watch_devices` (desligada por padrão) e o `on_devices_changed`, quando uma entrada entra ou sai ou a padrão muda.
-     - Conferido no Linux (WSL) com um PulseAudio de verdade: a saída virtual que entra e sai, a troca do padrão, o volume (nenhum aviso) e o servidor reiniciado (ouvido de novo em 5 s). O PipeWire, a troca real no Windows e o macOS não foram conferidos. Testes `the_inputs_that_change_fire_the_event_once_each` e, à mão, `the_real_server_reports_the_device_and_the_default`.
+     - Conferido no Linux (WSL) com um PulseAudio de verdade: a saída virtual que entra e sai, a troca do padrão, o volume (nenhum aviso) e o servidor reiniciado (ouvido de novo em 5 s). No PipeWire 1.6.2 (Linux Mint), relatado por um app: a entrada, a saída e a troca da saída padrão avisaram, e o volume e o mudo, não. A troca real no Windows e o macOS não foram conferidos. Testes `the_inputs_that_change_fire_the_event_once_each` e, à mão, `the_real_server_reports_the_device_and_the_default`.
      *Esperado:* num app com um `AudioOutput` e um `Microphone` com `watch_devices`, trocar a saída e depois a entrada padrão nas configurações do sistema dispara o evento de cada um uma vez; mexer no volume, nenhum.
 
 462. **Os pacotes opcionais do `.deb` e do `.rpm`** (22/12; aprovado; histórico 56).
@@ -3660,3 +3660,16 @@ O que precisa de Mac, celular ou outro hardware está em
      - A verificação de ambiente do iOS num Mac Intel passa a pedir o alvo do simulador dele (`x86_64-apple-ios`).
      - Testes do módulo `app_store`, `the_store_takes_only_the_store_profile` e `the_store_plist_has_the_build_and_the_xcode`; num Mac, nada rodou ainda ([testes-em-dispositivos.md](testes-em-dispositivos.md)).
      *Esperado:* num Mac com o Xcode 26, o certificado, o perfil e a chave, `--upload --build 1` termina com "enviado", e a compilação aparece no TestFlight do App Store Connect.
+
+464. **As bandeiras de países nos emojis** (22/12; aprovado; histórico 58).
+     - A fonte de emoji do Windows não tem as bandeiras e mostra duas letras. Projeto → Opções, "Bandeiras nos emojis": fonte do sistema (o padrão dos projetos que já existem), incluir bandeiras no app (o dos projetos novos: uma fonte de 180 KB, usada só onde o sistema não as tem) ou outra fonte. Vale em todo texto, e o código troca com o `set_emoji_flags`.
+     - O `EmojiPicker` esconde as bandeiras que sairiam como letras. A IDE traz as bandeiras.
+     - Conferido no Direct2D e no Skia, no Windows, e no navegador (Chromium). No Linux, no macOS e no celular, só a compilação. Falta a de Sark, de 2024, que a fonte não tem. Testes `emoji_flags` (`aylis-d2d` e `aylis-core`), `emoji_picker_flags` e `the_flag_font_follows_the_choice_of_the_project`.
+     *Esperado:* num projeto novo, um `EmojiPicker` mostra as bandeiras coloridas, e a escolhida aparece igual num `Memo`; num projeto antigo, o seletor não mostra bandeiras até a opção mudar, e depois de mudar e executar, mostra.
+
+465. **Os efeitos dos controles e o fundo de várias cores com ruído** (22/12; aprovado; histórico 59; [funcionamento.md](funcionamento.md), "Degradês" e "Efeitos").
+     - Todo controle: `effect_invert`, `effect_grayscale`, `effect_sepia`, `effect_brightness`, `effect_contrast`, `effect_saturation`, `effect_hue` e `effect_blur`, sobre o desenho dele com os filhos. Desligados por padrão, animáveis, no grupo "Efeitos" do inspetor.
+     - `Rectangle` e `Panel`: `gradient_colors` (várias cores em faixas), `gradient_points` (as cores em manchas que se fundem), `noise` (o grão) e `noise_colored`.
+     - Com cantos diferentes entre si (`radius` com quatro valores), a `fill_mid` e o `gradient_radial` do degradê de duas cores continuam sem valer; o `gradient_colors` vale nos dois casos.
+     - Testes: `effects` (`aylis`; Skia × Direct2D e a pintura por parte), os do núcleo e o `web_canvas` no navegador. No Linux, no macOS e no celular, só a compilação.
+     *Esperado:* numa `Image`, `effect_invert: 1` mostra o negativo da foto; num `Panel` com botões, `effect_blur: 6` desfoca tudo o que está dentro, sem corte na borda; um `Rectangle` com `gradient_colors: "#1E3A8A;#6B5B95;#C08497"`, `gradient_points: "0,0 0.5,0.5 1,1"` e `noise: 0.25` dá o fundo azul e malva com grão.
