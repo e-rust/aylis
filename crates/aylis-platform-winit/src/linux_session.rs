@@ -340,6 +340,8 @@ pub(crate) fn watch_shutdown(poster: aylis_core::Poster) {
         for message in signals {
             let Ok(starting) = message.body().deserialize::<bool>() else { continue };
             if !starting {
+                // O próximo fim da sessão avisa de novo.
+                SESSION_ENDED.store(false, std::sync::atomic::Ordering::SeqCst);
                 // Cancelado: o pedido para o próximo.
                 if delay.is_none() {
                     delay = shutdown_delay(&system);
@@ -370,16 +372,17 @@ pub(crate) fn session_ended() -> bool {
 }
 
 /// Roda o `on_session_end` na thread da tela e espera (no máximo o [`SHUTDOWN_WAIT`]), uma vez.
-fn run_session_end(poster: &aylis_core::Poster) {
+/// `false`: a tela não respondeu no prazo.
+fn run_session_end(poster: &aylis_core::Poster) -> bool {
     if SESSION_ENDED.swap(true, std::sync::atomic::Ordering::SeqCst) {
-        return;
+        return true;
     }
     let (done, wait) = channel::<()>();
     poster.post(move |ui| {
         ui.session_end();
         let _ = done.send(());
     });
-    let _ = wait.recv_timeout(SHUTDOWN_WAIT);
+    wait.recv_timeout(SHUTDOWN_WAIT).is_ok()
 }
 
 /// Sair da conta pelo gerenciador de sessão do GNOME: o app se registra como cliente
@@ -480,8 +483,16 @@ pub(crate) fn watch_terminate(poster: aylis_core::Poster) {
         let mut byte = 0u8;
         // SAFETY: o descritor de leitura é desta thread; o byte é local.
         while unsafe { libc::read(read_fd, (&mut byte as *mut u8).cast(), 1) } != 1 {}
-        run_session_end(&poster);
-        std::process::exit(0);
+        if run_session_end(&poster) {
+            // Pela thread da tela, como fechar a janela: o processo sai pelo `main`, antes do
+            // prazo.
+            poster.post(|ui| ui.terminate());
+            std::thread::sleep(SHUTDOWN_WAIT);
+        }
+        // A tela travada: sem a limpeza das bibliotecas. O `exit` rodaria a do Mesa nesta
+        // thread, com a tela ainda desenhando, e o app cairia com SIGSEGV.
+        // SAFETY: o `_exit` só encerra o processo; não toca na memória do app.
+        unsafe { libc::_exit(0) }
     });
     if spawned.is_err() {
         return;

@@ -3681,3 +3681,11 @@ O que precisa de Mac, celular ou outro hardware está em
      - `SystemBars`: a `navigation_bar_color` pinta a área da barra de início do iPhone, só com ela pedida (a de status sozinha não) e sem crescer com o teclado. O aparelho simulado mostra igual.
      - Testes: `touch_focus`, `system_bars` (`the_iphone_home_strip_is_painted_only_with_the_navigation_color`) e `the_line_break_of_the_ios_keyboard_is_the_enter_key`. O código do iOS passou no `cargo check`; num iPhone, nada rodou ainda ([testes-em-dispositivos.md](testes-em-dispositivos.md)).
      *Esperado:* num iPhone, com o cursor num `Memo`, o Enter quebra a linha; tocar no fundo fecha o teclado; dois toques numa palavra a selecionam; e um `SystemBars` com `navigation_bar_color` azul deixa azul a faixa de baixo.
+
+467. **O `SIGTERM` no Linux com a tela desenhando** (23/12).
+     - O app caía com SIGSEGV (código 139) em parte dos encerramentos: a thread do sinal chamava o `exit`, que limpava o Mesa com a thread da tela ainda desenhando. Agora o app sai pela thread da tela, como ao fechar a janela, depois do `on_session_end`.
+     - Com a tela travada, ele continua saindo em 5 s, agora pelo `_exit`, que não roda a limpeza das bibliotecas.
+     - Medido no WSL (Ubuntu 26.04, Mesa 26.0.8), 8 apps por vez: antes, 23 quedas em 78 encerramentos; depois, nenhuma em 112. O tempo para sair ficou igual (mediana de 98 ms).
+     - O desligamento cancelado: o `on_session_end` volta a rodar no próximo fim da sessão. Antes, ele ficava como já avisado, e o app saía sem gravar.
+     - Teste: `terminate_signal` (abre janelas e simula o logind; fora do `test-all`). Falha com o código antigo nos dois casos.
+     *Esperado:* num Linux, `kill -TERM` num app com a tela animando sai com o código 0, sempre.
