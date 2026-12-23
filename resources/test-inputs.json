@@ -242,6 +242,7 @@
     "resources/fonts/inter/Inter[opsz,wght].ttf"
   ],
   "aylis-controls/titlebar": "pure",
+  "aylis-controls/touch_focus": "pure",
   "aylis-controls/transitions": "pure",
   "aylis-controls/tray": "pure",
   "aylis-controls/tree_icons": "pure",

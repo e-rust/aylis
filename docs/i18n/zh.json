@@ -930,7 +930,7 @@
   "A conta paga do Apple Developer Program.": "",
   "A conversa (um app de mensagens), no `NotifyAction`:": "",
   "A conversão roda fora da thread da tela (o `async_load` do `DocViewer`).": "转换在界面线程之外运行（`DocViewer` 的 `async_load`）。",
-  "A cor da barra de navegação (embaixo); vazia: a mesma da de status.": "导航栏（底部）的颜色；为空：与状态栏相同。",
+  "A cor da barra de navegação (embaixo); vazia: a mesma da de status (no iOS, o fundo do form: ali é só a área da barra de início).": "导航栏（底部）的颜色；为空：与状态栏相同（在 iOS 上为窗体背景：那里只有主屏幕指示条区域）。",
   "A cor da barra de status (em cima); vazia: o fundo do form principal.": "状态栏（顶部）的颜色；为空：主窗体的背景。",
   "A cor da barra de título do sistema (Windows 11; vazio: a do sistema).": "系统标题栏的颜色（Windows 11；为空：系统的颜色）。",
   "A cor da borda da janela (Windows 11): vazio, a do sistema; `none`, sem borda (nem a linha de 1 px em volta da tela cheia); ou a cor.": "窗口边框的颜色（Windows 11）：为空，使用系统的；`none`，无边框（连全屏周围 1 px 的线也没有）；或者指定颜色。",

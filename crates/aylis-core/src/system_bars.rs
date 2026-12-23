@@ -1,7 +1,8 @@
 //! As barras do sistema no celular (a de status e a de navegação), pedidas pelo componente
 //! `SystemBars` (decidido em 14/11). O `Ui` guarda o pedido e a plataforma aplica: o Android
 //! escolhe os ícones e esconde; o iOS escolhe a cor dos ícones e esconde (a cor da barra no iOS
-//! é o que o app desenha por baixo dela: a faixa que o núcleo pinta, [`Ui::paints_status_strip`]);
+//! é o que o app desenha por baixo dela: a faixa que o núcleo pinta, [`Ui::paints_status_strip`],
+//! e a da barra de início, só com a cor de navegação pedida, [`Ui::set_home_strip`]);
 //! no Android o núcleo pinta as duas faixas ([`Ui::set_navigation_strip`]: a superfície do app
 //! cobre o fundo das barras, e o 15+ ainda ignora a cor delas); o navegador põe a cor na
 //! `theme-color` da página. Sem pedido, a plataforma faz o de sempre (no Android, as barras com
@@ -122,11 +123,25 @@ impl Ui {
         self.navigation_strip
     }
 
+    /// iOS: a altura da área da barra de início, embaixo (0: não há), sem o teclado. Não é uma
+    /// barra: o app a deixa com o fundo do form, e o núcleo só a pinta com a cor de navegação
+    /// pedida (a de status não vale para ela).
+    pub fn set_home_strip(&mut self, height: f32) {
+        if self.home_strip != height {
+            self.home_strip = height;
+            self.request_repaint();
+        }
+    }
+
+    pub fn home_strip(&self) -> f32 {
+        self.home_strip
+    }
+
     /// As faixas das barras a pintar por cima de `root` (nas coordenadas dele), com a cor: a
     /// de status em cima e a de navegação nas bordas dela. Cor sem alfa não pinta.
     pub(crate) fn bar_strips(&self, root: crate::component::ComponentId) -> Vec<(crate::geometry::RectF, Color)> {
         let mut out = Vec::new();
-        if !self.paints_status_strip && self.navigation_strip.is_none() {
+        if !self.paints_status_strip && self.navigation_strip.is_none() && self.home_strip <= 0.0 {
             return out;
         }
         // O principal e os forms empilhados por cima dele, cada um com a tela toda; o que não
@@ -146,6 +161,9 @@ impl Ui {
         let top = cb.safe_area.top;
         if let Some(color) = status.filter(|_| top > 0.0) {
             out.push((crate::geometry::RectF::new(0.0, 0.0, width, top), color));
+        }
+        if let Some(color) = visible(&style.navigation_color).filter(|_| style.navigation_visible && self.home_strip > 0.0) {
+            out.push((crate::geometry::RectF::new(0.0, height - self.home_strip, width, self.home_strip), color));
         }
         let navigation = visible(&style.navigation_color.or(style.status_color)).filter(|_| style.navigation_visible);
         if let (Some(color), Some(e)) = (navigation, self.navigation_strip) {

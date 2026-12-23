@@ -1,9 +1,9 @@
 {
   "_": "aylis-tool test-all: o resultado de cada alvo de teste do workspace (sem os tempos: duas rodadas boas dão o mesmo arquivo).",
   "summary": {
-    "targets": 522,
+    "targets": 523,
     "failed": 0,
-    "tests": 3210,
+    "tests": 3218,
     "skipped": 45
   },
   "targets": {
@@ -1089,7 +1089,7 @@
     },
     "aylis-controls/system_bars": {
       "status": "ok",
-      "passed": 4,
+      "passed": 5,
       "failed": 0,
       "ignored": 0
     },
@@ -1232,6 +1232,12 @@
       "ignored": 1
     },
     "aylis-controls/titlebar": {
+      "status": "ok",
+      "passed": 7,
+      "failed": 0,
+      "ignored": 0
+    },
+    "aylis-controls/touch_focus": {
       "status": "ok",
       "passed": 7,
       "failed": 0,

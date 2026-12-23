@@ -2256,6 +2256,13 @@ fn system_insets(window: &Window) -> Option<Bounds> {
 /// a diferença para a tela inteira são as faixas.
 #[cfg(target_os = "ios")]
 fn system_insets(window: &Window) -> Option<Bounds> {
+    // O teclado cobre a barra de início: a faixa de baixo é o maior dos dois.
+    window_insets(window).map(|b| Bounds::new(b.left, b.top, b.right, b.bottom.max(ios_keyboard::covered())))
+}
+
+/// As faixas do aparelho (o entalhe, a barra de início), sem o teclado.
+#[cfg(target_os = "ios")]
+fn window_insets(window: &Window) -> Option<Bounds> {
     let s = window.scale_factor();
     let inner = window.inner_position().ok()?.to_logical::<f32>(s);
     let outer = window.outer_position().ok()?.to_logical::<f32>(s);
@@ -2263,8 +2270,7 @@ fn system_insets(window: &Window) -> Option<Bounds> {
     let outer_size = window.outer_size().to_logical::<f32>(s);
     let (left, top) = (inner.x - outer.x, inner.y - outer.y);
     let right = outer_size.width - inner_size.width - left;
-    // O teclado cobre a barra de início: a faixa de baixo é o maior dos dois.
-    let bottom = (outer_size.height - inner_size.height - top).max(ios_keyboard::covered());
+    let bottom = outer_size.height - inner_size.height - top;
     Some(Bounds::new(left.max(0.0), top.max(0.0), right.max(0.0), bottom.max(0.0)))
 }
 

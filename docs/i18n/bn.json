@@ -930,7 +930,7 @@
   "A conta paga do Apple Developer Program.": "",
   "A conversa (um app de mensagens), no `NotifyAction`:": "",
   "A conversão roda fora da thread da tela (o `async_load` do `DocViewer`).": "রূপান্তর স্ক্রিনের থ্রেডের বাইরে চলে (`DocViewer`-এর `async_load`)।",
-  "A cor da barra de navegação (embaixo); vazia: a mesma da de status.": "নেভিগেশন বারের রঙ (নিচে); খালি: স্ট্যাটাস বারের মতোই।",
+  "A cor da barra de navegação (embaixo); vazia: a mesma da de status (no iOS, o fundo do form: ali é só a área da barra de início).": "নেভিগেশন বারের রঙ (নিচে); খালি: স্ট্যাটাস বারের মতোই (iOS-এ ফর্মের পটভূমি: সেখানে শুধু হোম ইন্ডিকেটরের এলাকা)।",
   "A cor da barra de status (em cima); vazia: o fundo do form principal.": "স্ট্যাটাস বারের রঙ (ওপরে); খালি: প্রধান ফর্মের পটভূমি।",
   "A cor da barra de título do sistema (Windows 11; vazio: a do sistema).": "সিস্টেমের টাইটেল বারের রঙ (Windows 11; খালি: সিস্টেমের)।",
   "A cor da borda da janela (Windows 11): vazio, a do sistema; `none`, sem borda (nem a linha de 1 px em volta da tela cheia); ou a cor.": "উইন্ডোর বর্ডারের রঙ (Windows 11): খালি হলে সিস্টেমের; `none` হলে বর্ডার নেই (পূর্ণ স্ক্রিনের চারপাশে 1 px-এর রেখাও নেই); অথবা রঙ।",

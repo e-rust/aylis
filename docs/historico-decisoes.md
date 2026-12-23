@@ -1054,3 +1054,12 @@ projetos em outra linguagem.
 | As cores iguais nos três renderizadores | Os efeitos de cor viram uma matriz só, calculada no núcleo (as contas do `filter` do CSS), e o Skia, o Direct2D e o navegador só a aplicam. No navegador sem `filter` no canvas (o Safari), o núcleo faz a conta nos pixels. |
 | A ordem | Fixa: brilho, contraste, saturação, matiz, cinza, sépia, inverter e, por fim, o desfoque. Uma ordem escolhida pelo app pediria uma lista de efeitos; ninguém pediu. |
 | "um efeito interessante é o de degradê entre várias cores [...] uma mistura com ruído" | No `Rectangle` (e no `Panel`): `gradient_colors`, com `gradient_points` para as manchas em vez das faixas, e `noise`. As manchas e o grão são imagens feitas uma vez, iguais em todo lugar; o grão tem sempre o mesmo desenho, um por pixel da tela. |
+
+## 60. O toque, o teclado e a barra de baixo no iPhone (23/12)
+
+| Pedido | Decisão |
+|---|---|
+| O Enter do teclado não aciona o botão padrão nem quebra a linha | O winit entrega a quebra de linha como caractere; a tradução para `Key::Enter` fica na plataforma, e os controles não mudam. |
+| O toque no fundo da tela não fecha o teclado | O núcleo tira o foco no toque onde nada o recebe, em qualquer plataforma. Só no toque: no computador, o clique no fundo sempre deixou o foco no campo. Quem quer manter (o botão de uma barra de formatação) desliga o `can_focus`, como já era com o mouse. A camada aberta mantém o foco só do campo de fora dela: numa folha com um formulário, o fundo da folha é como o do form. |
+| É difícil selecionar a palavra com dois toques | A distância do dedo passa a 28 pontos; a do mouse continua 4. Com a distância maior, dois empurrões seguidos numa lista virariam um duplo toque: o dedo que rola deixa de contar. |
+| A cor da barra de navegação não aparece no iPhone | Ali não há barra, só a área da barra de início: o núcleo a pinta só com a `navigation_bar_color` posta. Seguir a cor de status, como no Android, mudaria a aparência dos apps que já existem. |

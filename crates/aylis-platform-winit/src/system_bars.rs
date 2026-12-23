@@ -28,8 +28,8 @@ impl App {
         }
     }
 
-    /// iOS: o pedido do `SystemBars` (os ícones e o esconder pelo sistema; a cor é a faixa
-    /// que o núcleo pinta por baixo da barra de status).
+    /// iOS: o pedido do `SystemBars` (os ícones e o esconder pelo sistema; as cores são as
+    /// faixas que o núcleo pinta por baixo da barra de status e na área da barra de início).
     #[cfg(target_os = "ios")]
     pub(crate) fn sync_system_bars(&mut self) {
         use winit::platform::ios::{StatusBarStyle, WindowExtIOS};
@@ -171,12 +171,15 @@ impl App {
             let (status, navigation) = device.bar_strips(landscape);
             self.ui.set_paints_status_strip(status);
             self.ui.set_navigation_strip(navigation);
+            self.ui.set_home_strip(device.home_strip(landscape));
             return;
         }
         if let Some(insets) = system_insets(&w.window) {
             let form = w.form;
             let z = self.ui.form_zoom(form);
             let insets = Bounds::new(insets.left / z, insets.top / z, insets.right / z, insets.bottom / z);
+            #[cfg(target_os = "ios")]
+            let home_bar = window_insets(&w.window).map_or(0.0, |b| b.bottom / z);
             let changed = self.ui.safe_area(form) != insets;
             self.ui.set_safe_area(form, insets);
             // Android com a `AylisActivity`: o núcleo pinta as faixas das barras, e a de
@@ -188,6 +191,9 @@ impl App {
                 self.ui.set_paints_status_strip(true);
                 self.ui.set_navigation_strip(Some(Bounds::new(n[0] as f32 / s, n[1] as f32 / s, n[2] as f32 / s, n[3] as f32 / s)));
             }
+            // iOS: a área da barra de início, sem o teclado (a área segura conta o maior dos dois).
+            #[cfg(target_os = "ios")]
+            self.ui.set_home_strip(home_bar);
             // O teclado abriu (ou mudou de tamanho): o campo com foco fica à vista.
             if changed && self.keyboard {
                 if let Some(f) = self.ui.focused(self.ui.root_of(form)) {

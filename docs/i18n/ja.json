@@ -930,7 +930,7 @@
   "A conta paga do Apple Developer Program.": "",
   "A conversa (um app de mensagens), no `NotifyAction`:": "",
   "A conversão roda fora da thread da tela (o `async_load` do `DocViewer`).": "変換は画面のスレッドの外で実行されます (`DocViewer` の `async_load`)。",
-  "A cor da barra de navegação (embaixo); vazia: a mesma da de status.": "ナビゲーションバー (下) の色。空: ステータスバーと同じ。",
+  "A cor da barra de navegação (embaixo); vazia: a mesma da de status (no iOS, o fundo do form: ali é só a área da barra de início).": "ナビゲーションバー (下) の色。空: ステータスバーと同じ (iOS ではフォームの背景。そこはホームインジケータの領域だけです)。",
   "A cor da barra de status (em cima); vazia: o fundo do form principal.": "ステータスバー (上) の色。空: メインフォームの背景。",
   "A cor da barra de título do sistema (Windows 11; vazio: a do sistema).": "システムのタイトルバーの色 (Windows 11。空: システムの色)。",
   "A cor da borda da janela (Windows 11): vazio, a do sistema; `none`, sem borda (nem a linha de 1 px em volta da tela cheia); ou a cor.": "ウィンドウの枠線の色 (Windows 11): 空はシステムの色、`none` は枠線なし (全画面の周囲の 1 px の線もなし)、またはその色。",

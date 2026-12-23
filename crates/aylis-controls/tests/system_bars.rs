@@ -117,7 +117,7 @@ fn the_android_15_strips_follow_the_insets() {
 }
 
 /// O aparelho simulado no desktop (`AYLIS_DEVICE`) pinta as faixas como o aparelho: o Android
-/// as duas, o iPhone só a de status e a tela de computador nenhuma.
+/// as duas, o iPhone a de status e a área da barra de início (com a cor pedida) e a tela de computador nenhuma.
 #[test]
 fn the_simulated_device_paints_the_strips_of_its_system() {
     let pixel = devices::find("Pixel 9").unwrap();
@@ -125,4 +125,37 @@ fn the_simulated_device_paints_the_strips_of_its_system() {
     assert!(pixel.bar_strips(false).1.unwrap().bottom > 0.0);
     assert_eq!(devices::find("iPhone 16").unwrap().bar_strips(false), (true, None));
     assert_eq!(devices::find("Full HD (1920×1080)").unwrap().bar_strips(false), (false, None));
+    let iphone = devices::find("iPhone 16").unwrap();
+    assert_eq!((iphone.home_strip(false), iphone.home_strip(true), pixel.home_strip(false)), (34.0, 21.0, 0.0));
+}
+
+/// No iPhone, a área da barra de início só ganha cor com a de navegação pedida (relatado em
+/// 23/12): a de status sozinha não a pinta. O teclado aberto não aumenta a faixa.
+#[test]
+fn the_iphone_home_strip_is_painted_only_with_the_navigation_color() {
+    let (mut ui, form, bars) = setup();
+    let renderer = aylis_skia::SkiaRenderer::new();
+    ui.services_mut().text = Some(Box::new(renderer.text_service()));
+    ui.set_prop(form, "fill", "#FFFFFF").unwrap();
+    ui.set_prop(bars, "status_bar_color", "#FF0000").unwrap();
+    ui.advance(0.01);
+    ui.set_paints_status_strip(true);
+    ui.set_home_strip(34.0);
+    ui.set_safe_area(form, Bounds::new(0.0, 59.0, 0.0, 34.0));
+    ui.layout();
+    let pixel = |ui: &mut Ui, x: usize, y: usize| {
+        let mut pixels = vec![0u32; 360 * 640];
+        renderer.render_area_to_pixels(&mut pixels, 360, 640, 1.0, Color::WHITE, None, |c| ui.paint_region(form, c, None));
+        pixels[y * 360 + x] & 0x00FF_FFFF
+    };
+    assert_eq!(pixel(&mut ui, 180, 630), 0x00FF_FFFF, "só a de status: embaixo, o form");
+    ui.set_prop(bars, "navigation_bar_color", "#0000FF").unwrap();
+    ui.advance(0.01);
+    assert_eq!(pixel(&mut ui, 180, 630), 0x0000_00FF, "a cor pedida");
+    assert_eq!(pixel(&mut ui, 180, 600), 0x00FF_FFFF, "acima dela, o form");
+    // O teclado de 300 na área segura.
+    ui.set_safe_area(form, Bounds::new(0.0, 59.0, 0.0, 300.0));
+    ui.layout();
+    assert_eq!(pixel(&mut ui, 180, 600), 0x00FF_FFFF, "o teclado não aumenta a faixa");
+    assert_eq!(pixel(&mut ui, 180, 630), 0x0000_00FF);
 }

@@ -43,6 +43,9 @@ use crate::ui::Ui;
 const DOUBLE_CLICK_TIME: f64 = 0.5;
 /// Distância máxima entre cliques para contar como duplo clique.
 const DOUBLE_CLICK_DISTANCE: f32 = 4.0;
+/// A do dedo, que nunca toca duas vezes no mesmo ponto: com a do mouse, selecionar uma palavra com
+/// dois toques era difícil (relatado num iPhone em 23/12).
+const DOUBLE_TAP_DISTANCE: f32 = 28.0;
 /// Quanto o mouse anda, com o botão pressionado num controle `draggable`, até o arrasto começar.
 pub const DRAG_START: f32 = 5.0;
 
@@ -1016,13 +1019,14 @@ impl Ui {
         };
 
         let now = self.time;
+        let near = if touch { DOUBLE_TAP_DISTANCE } else { DOUBLE_CLICK_DISTANCE };
         let state = self.input_state(root);
         let click_count = match state.last_click {
             Some((id, time, pos, count))
                 if id == target
                     && now - time <= DOUBLE_CLICK_TIME
-                    && (pos.x - event.position.x).abs() <= DOUBLE_CLICK_DISTANCE
-                    && (pos.y - event.position.y).abs() <= DOUBLE_CLICK_DISTANCE =>
+                    && (pos.x - event.position.x).abs() <= near
+                    && (pos.y - event.position.y).abs() <= near =>
             {
                 count.saturating_add(1)
             }
@@ -1263,11 +1267,14 @@ impl Ui {
         if event.button == PointerButton::Primary {
             self.set_state_flag(target, Trigger::Pressed, false);
         }
-        // Toque (sem arrasto): o foco vem agora.
+        // Toque (sem arrasto): o foco vem agora. Onde nada o recebe, ele sai do campo, e o teclado
+        // da tela fecha (relatado num iPhone em 23/12); o toque longo não tira.
         if event.kind == PointerKind::Touch && captured.is_some() {
             if let Some(focusable) = self.focusable_ancestor(target) {
                 self.input_state(root).pointer_focus = true;
                 self.focus(focusable, false);
+            } else if !long_pressed && !self.tap_keeps_focus(root, target) {
+                self.clear_focus(root);
             }
         }
         let e = PointerEvent { position: self.local_point(target, event.position), ..event };
@@ -2140,7 +2147,10 @@ impl Ui {
                 self.set_state_flag(c, Trigger::Pressed, false);
             }
             self.set_hover(root, None);
-            self.input_state(root).press = None;
+            let state = self.input_state(root);
+            state.press = None;
+            // O dedo que rola não é o primeiro de dois toques.
+            state.last_click = None;
             t.panning = true;
         }
         let delta = event.position - t.last;
@@ -2246,6 +2256,19 @@ impl Ui {
             current = self.parent(c);
         }
         None
+    }
+
+    /// O toque em `target`, onde nada recebe o foco, deixa o foco no campo: num controle que o
+    /// recusa (`can_focus` desligado, o botão de uma barra) ou numa camada aberta (o menu, a
+    /// lista) que não tem o campo dentro. Na folha com o campo dentro, o fundo dela é como o do
+    /// form.
+    fn tap_keeps_focus(&self, root: ComponentId, target: ComponentId) -> bool {
+        let Some(focused) = self.focused(root) else { return true };
+        let service = self.service_popups(root);
+        std::iter::successors(Some(target), |&c| self.parent(c)).any(|c| {
+            let layer = service.iter().any(|p| p.0 == c) || self.component(c).is_some_and(|c| c.popup().is_some());
+            self.cb(c).is_some_and(|cb| cb.focus_declined()) || (layer && focused != c && !self.is_ancestor(c, focused))
+        })
     }
 
     /// Devolve o foco a `id`, que o tinha antes (o menu ou o modal que fecha): o mesmo que o

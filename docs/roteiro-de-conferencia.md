@@ -3673,3 +3673,11 @@ O que precisa de Mac, celular ou outro hardware está em
      - Com cantos diferentes entre si (`radius` com quatro valores), a `fill_mid` e o `gradient_radial` do degradê de duas cores continuam sem valer; o `gradient_colors` vale nos dois casos.
      - Testes: `effects` (`aylis`; Skia × Direct2D e a pintura por parte), os do núcleo e o `web_canvas` no navegador. No Linux, no macOS e no celular, só a compilação.
      *Esperado:* numa `Image`, `effect_invert: 1` mostra o negativo da foto; num `Panel` com botões, `effect_blur: 6` desfoca tudo o que está dentro, sem corte na borda; um `Rectangle` com `gradient_colors: "#1E3A8A;#6B5B95;#C08497"`, `gradient_points: "0,0 0.5,0.5 1,1"` e `noise: 0.25` dá o fundo azul e malva com grão.
+
+466. **O toque, o teclado e a barra de baixo no iPhone** (23/12; aprovado; histórico 60).
+     - O Enter do teclado do iPhone chega como `Key::Enter`: quebra a linha do `Memo` e aciona o botão padrão.
+     - O toque onde nada recebe foco (o fundo do form, um texto) tira o foco do campo, e o teclado fecha. O foco fica num controle com o `can_focus` desligado, numa camada aberta que não tem o campo dentro, ao rolar e no toque longo. Vale para todo toque, também no Android e na tela de toque do computador; o clique do mouse continua como era.
+     - Os dois toques que selecionam a palavra podem cair a até 28 pontos um do outro (o mouse continua com 4), e o dedo que rola não conta como o primeiro deles.
+     - `SystemBars`: a `navigation_bar_color` pinta a área da barra de início do iPhone, só com ela pedida (a de status sozinha não) e sem crescer com o teclado. O aparelho simulado mostra igual.
+     - Testes: `touch_focus`, `system_bars` (`the_iphone_home_strip_is_painted_only_with_the_navigation_color`) e `the_line_break_of_the_ios_keyboard_is_the_enter_key`. O código do iOS passou no `cargo check`; num iPhone, nada rodou ainda ([testes-em-dispositivos.md](testes-em-dispositivos.md)).
+     *Esperado:* num iPhone, com o cursor num `Memo`, o Enter quebra a linha; tocar no fundo fecha o teclado; dois toques numa palavra a selecionam; e um `SystemBars` com `navigation_bar_color` azul deixa azul a faixa de baixo.

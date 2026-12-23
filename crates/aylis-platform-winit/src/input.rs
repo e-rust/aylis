@@ -105,6 +105,9 @@ fn key(key: &WinitKey) -> Key {
         },
         WinitKey::Character(text) => match text.chars().next() {
             Some(' ') => Key::Space,
+            // O Enter do teclado do iPhone chega como a quebra de linha (relatado em 23/12): sem
+            // isto não quebrava a linha do Memo nem acionava o botão padrão.
+            Some('\n' | '\r') => Key::Enter,
             Some(c) => Key::Char(c.to_lowercase().next().unwrap_or(c)),
             None => Key::Unknown,
         },
@@ -184,6 +187,14 @@ mod wheel_tests {
 #[cfg(test)]
 mod modifier_tests {
     use super::*;
+
+    #[test]
+    fn the_line_break_of_the_ios_keyboard_is_the_enter_key() {
+        for text in ["\n", "\r"] {
+            assert_eq!(key(&WinitKey::Character(text.into())), Key::Enter);
+        }
+        assert_eq!(key(&WinitKey::Character("N".into())), Key::Char('n'));
+    }
 
     /// O Shift e o Ctrl seguem as próprias teclas onde o sistema não informa os modificadores
     /// (o Android). Relatado por um app: o Shift+setas do teclado físico não selecionava.

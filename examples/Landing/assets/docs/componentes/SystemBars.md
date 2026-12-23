@@ -11,7 +11,7 @@ Escolhe as barras do sistema no celular: a cor da barra de status (`status_bar_c
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
 | `status_bar_color` | Cor da barra de status | cor | A cor da barra de status (em cima); vazia: o fundo do form principal. |
-| `navigation_bar_color` | Cor da barra de navegação | cor | A cor da barra de navegação (embaixo); vazia: a mesma da de status. |
+| `navigation_bar_color` | Cor da barra de navegação | cor | A cor da barra de navegação (embaixo); vazia: a mesma da de status (no iOS, o fundo do form: ali é só a área da barra de início). |
 | `icons` | Ícones | um de: `auto`, `light`, `dark` | A cor dos ícones das barras: `auto` (pela claridade da barra), `light` ou `dark`. |
 
 ### Comportamento

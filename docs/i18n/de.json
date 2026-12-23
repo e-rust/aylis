@@ -930,7 +930,7 @@
   "A conta paga do Apple Developer Program.": "",
   "A conversa (um app de mensagens), no `NotifyAction`:": "",
   "A conversão roda fora da thread da tela (o `async_load` do `DocViewer`).": "Die Konvertierung läuft außerhalb des Threads der Oberfläche (das `async_load` des `DocViewer`).",
-  "A cor da barra de navegação (embaixo); vazia: a mesma da de status.": "Die Farbe der Navigationsleiste (unten); leer: dieselbe wie die der Statusleiste.",
+  "A cor da barra de navegação (embaixo); vazia: a mesma da de status (no iOS, o fundo do form: ali é só a área da barra de início).": "Die Farbe der Navigationsleiste (unten); leer: dieselbe wie die der Statusleiste (unter iOS der Hintergrund des Formulars: dort ist nur der Bereich des Home-Indikators).",
   "A cor da barra de status (em cima); vazia: o fundo do form principal.": "Die Farbe der Statusleiste (oben); leer: der Hintergrund des Hauptforms.",
   "A cor da barra de título do sistema (Windows 11; vazio: a do sistema).": "Die Farbe der Titelleiste des Systems (Windows 11; leer: die des Systems).",
   "A cor da borda da janela (Windows 11): vazio, a do sistema; `none`, sem borda (nem a linha de 1 px em volta da tela cheia); ou a cor.": "Die Farbe des Fensterrands (Windows 11): leer, die des Systems; `none`, kein Rand (auch nicht die 1-px-Linie um den Vollbildmodus); oder die Farbe.",

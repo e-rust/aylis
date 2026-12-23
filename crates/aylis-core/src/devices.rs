@@ -145,6 +145,11 @@ impl Device {
         }
     }
 
+    /// A altura da área da barra de início do iPhone ([`crate::Ui::set_home_strip`]); 0 nos outros.
+    pub fn home_strip(&self, landscape: bool) -> f32 {
+        if self.os == DeviceOs::Ios { self.safe_area(landscape).bottom } else { 0.0 }
+    }
+
     /// As barras que o núcleo pinta com a cor do `SystemBars` neste aparelho: a de status (o
     /// iOS e o Android) e a espessura da de navegação em cada borda (o Android: a barra de
     /// gestos embaixo). O computador não tem barras.
