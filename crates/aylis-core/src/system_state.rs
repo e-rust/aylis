@@ -158,7 +158,8 @@ pub enum SystemEvent {
     DoNotDisturb(bool),
     /// A rede (ao abrir e quando muda).
     Network(NetworkState),
-    /// Um aparelho entrou ou saiu (USB, áudio, câmera). As rajadas se juntam num
+    /// Um aparelho entrou ou saiu (USB, áudio, câmera), ou mudou a saída ou a entrada de som
+    /// padrão. As rajadas se juntam num
     /// `on_devices_change` só (veja [`DEVICES_SETTLE_MS`]).
     Devices,
 }
@@ -197,6 +198,8 @@ pub(crate) struct SystemState {
     devices_scheduled: bool,
     /// A plataforma avisa os aparelhos que entram e saem.
     devices_notified: bool,
+    /// Alguém quer saber dos aparelhos de som ([`Ui::watch_sound_devices`]).
+    sound_watched: bool,
 }
 
 /// De quanto em quanto tempo o "não perturbe" é conferido enquanto alguém ouve o
@@ -298,6 +301,21 @@ impl Ui {
     /// tempos em tempos).
     pub fn devices_notified(&self) -> bool {
         self.system_state_ref().is_some_and(|s| s.devices_notified)
+    }
+
+    /// Alguém quer saber dos aparelhos de som (um handler do `on_devices_change`, o `AudioOutput`,
+    /// o `Microphone`): a plataforma passa a ouvir o sistema de som (a troca da saída e da entrada
+    /// padrão, os aparelhos virtuais e os de rede), que o aviso dos aparelhos físicos não conta.
+    /// Só a pedido, para o app que não usa não abrir uma conexão com o servidor de som.
+    pub fn watch_sound_devices(&mut self) {
+        if !self.design_mode() {
+            self.system_state().sound_watched = true;
+        }
+    }
+
+    /// Alguém pediu o aviso do sistema de som ([`Ui::watch_sound_devices`]).
+    pub fn sound_devices_watched(&self) -> bool {
+        self.system_state_ref().is_some_and(|s| s.sound_watched)
     }
 
     /// O sistema vai encerrar a sessão (desligar, reiniciar, sair da conta) e pergunta se pode: o

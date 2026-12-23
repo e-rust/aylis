@@ -2505,6 +2505,10 @@ impl Ui {
                 if event == "on_do_not_disturb_change" {
                     self.watch_do_not_disturb();
                 }
+                // Alguém passou a ouvir os aparelhos: a plataforma escuta também o som.
+                if event == "on_devices_change" {
+                    self.watch_sound_devices();
+                }
                 if event == "on_pointer_down_outside" && !self.outside_press_hosts.contains(&id) {
                     self.outside_press_hosts.push(id);
                 }

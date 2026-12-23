@@ -103,6 +103,21 @@ fn an_invalid_route_parameter_is_refused_and_reported_by_generate_code() {
     let (err, out) = call(ui, port, "set_property", json!({ "component": route, "property": "params", "value": json!([{ "name": "top", "place": "query", "kind": "integer" }]).to_string() }));
     assert!(!err, "{out}");
 
+    // O `on_error_response` tem nome de evento, mas é uma propriedade de texto: o vazio limpa.
+    let api = state.borrow().doc.ui.components().find(|&c| state.borrow().doc.ui.class_name(c) == Some("ApiServer"));
+    let api = api.map(|c| state.borrow().doc.ui.name(c).unwrap().to_string()).unwrap_or_else(|| {
+        let (err, out) = call(ui, port, "add_component", json!({ "class": "ApiServer", "parent": "", "name": "apiConferencia" }));
+        assert!(!err, "{out}");
+        "apiConferencia".into()
+    });
+    for value in ["formatar_erro", ""] {
+        let (err, out) = call(ui, port, "set_property", json!({ "component": api, "property": "on_error_response", "value": value }));
+        assert!(!err, "{value:?}: {out}");
+        let (_, got) = call(ui, port, "get_component", json!({ "component": api }));
+        let got: Value = serde_json::from_str(&got).unwrap();
+        assert_eq!(got["on_error_response"].as_str().unwrap_or_default(), value);
+    }
+
     // O que entrou por fora (o form gravado assim) aparece no generate_code.
     {
         let mut st = state.borrow_mut();

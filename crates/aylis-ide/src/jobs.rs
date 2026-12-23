@@ -849,6 +849,14 @@ pub struct PublishExtras {
     pub abis: Vec<String>,
     /// Windows: não assinar desta vez (o certificado é o das Opções da IDE).
     pub unsigned: bool,
+    /// iOS: para o iPhone, em vez do simulador.
+    pub ios_device: bool,
+    /// iOS: o `.ipa` da App Store.
+    pub ios_store: bool,
+    /// iOS: enviar o `.ipa` ao App Store Connect.
+    pub ios_upload: bool,
+    /// iOS: o número da compilação na loja (`None`: a versão).
+    pub ios_build: Option<String>,
 }
 
 pub fn publish_with(state: &Shared, target: Target, out_dir: Option<PathBuf>, extras: PublishExtras) {
@@ -868,6 +876,10 @@ pub fn publish_with(state: &Shared, target: Target, out_dir: Option<PathBuf>, ex
         options.installer = extras.installer;
         options.abis = extras.abis.clone();
         options.unsigned = extras.unsigned;
+        options.ios_device = extras.ios_device;
+        options.ios_store = extras.ios_store;
+        options.ios_upload = extras.ios_upload;
+        options.ios_build = extras.ios_build.clone();
         options.signing = match (&extras.key_password, project.publish.keystore.is_empty()) {
             (Some(p), false) => Some(publish::Signing {
                 keystore: project.file(&project.publish.keystore),

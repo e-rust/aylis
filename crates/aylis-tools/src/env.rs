@@ -1301,7 +1301,7 @@ fn ios(out: &mut Vec<Check>, rust: &SharedRust) {
         return;
     }
     rust_items(out, t, rust.get());
-    rust_targets(out, t, rust.get(), "Alvos do Rust para iOS", &["aarch64-apple-ios", "aarch64-apple-ios-sim"], "rust-ios");
+    rust_targets(out, t, rust.get(), "Alvos do Rust para iOS", &["aarch64-apple-ios", if std::env::consts::ARCH == "aarch64" { "aarch64-apple-ios-sim" } else { "x86_64-apple-ios" }], "rust-ios");
     crate::env_cache::note_path(Path::new("/Applications/Xcode.app"));
     out.push(match output("xcrun", &["--sdk", "iphoneos", "--show-sdk-version"]) {
         Some(v) => Check::ok(t, "Xcode (SDK do iOS)", v.trim()),

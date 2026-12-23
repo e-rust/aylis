@@ -1012,3 +1012,27 @@ ter todo o app em rust é muito mais vantajoso". O escopo escolhido foi o maior 
 As diretrizes do CLAUDE.md mudam junto: uma operação continua tendo de existir com nome no registro
 (para o JSON, o MCP e os roteiros), mas não há mais "os 7 clientes". Na 0.x não há conversão de
 projetos em outra linguagem.
+
+## 55. A dica sobre a palavra e a dica do emoji (22/12)
+
+| Pedido | Decisão |
+|---|---|
+| A dica ao parar o mouse numa palavra do `CodeEditor` | Aprovado: o `on_hover_word` (a palavra e o índice) sai depois do atraso das dicas do app (`Ui::hint_delay`), com o mouse parado, e se cancela ao sair da palavra. Com ele, os métodos `show_tip`, `hide_tip` e `word_at`. Vale para o `Memo` inteiro, e a IDE, que fazia a espera à mão, usa o mesmo evento. O `on_hover_index`, na hora, continua. |
+| O nome do emoji sob o mouse no `EmojiPicker` | Aprovado: a propriedade `emoji_hints`, **desligada por padrão** (o pedido sugeria ligada; o que muda a aparência de forms existentes nasce desligado), com o evento-pergunta `on_emoji_hint` para o app trocar o texto ou recusar. |
+| O nome do emoji sob o mouse no `Markdown` | O componente diz o que está sob o mouse (`text_at_point`), e o app decide a dica, com o `emoji_name`. |
+
+## 56. O aviso do sistema de som e os pacotes opcionais do Linux (22/12)
+
+| Pedido | Decisão |
+|---|---|
+| Avisar a troca da saída ou da entrada padrão e os aparelhos virtuais e de rede | Aprovado: os eventos que já existem (`on_devices_change`, `on_devices_changed`) disparam também pelo sistema de som, sem contar o volume. A conexão só abre com alguém ouvindo (`Ui::watch_sound_devices`), para o app que não usa som não aparecer no servidor. No Windows, que não avisava a troca do padrão, pelo `IMMNotificationClient`; no macOS, pelos dois seletores do Core Audio. |
+| O mesmo para as entradas | `Microphone.watch_devices`, desligado por padrão como o `watch_others`, com o `on_devices_changed`. O ritmo das conferências é o do `AudioOutput` (`device_watch.rs`). |
+| Pacotes opcionais no `.deb` | Aprovado: `recommends` e `suggests`, e os do `.rpm` à parte (`rpm_recommends`, `rpm_suggests`), porque os nomes mudam entre as distribuições, como já era com `depends` e `rpm_depends`. Vazios por padrão. |
+
+## 57. O envio à App Store (22/12)
+
+| Pedido | Decisão |
+|---|---|
+| "eu preciso que gere e envie ao app store" | O `publish --target ios` ganha `--store` (o `.ipa` de loja) e `--upload` (também envia), pelo `altool` do Xcode com a chave da API do App Store Connect. O envio só acontece pedido, e só a confirmação da Apple conta como enviado (o `altool` do Xcode 26 pode sair com 0 depois de falhar). |
+| "sem github" | O envio sai direto do Mac; o workflow do `ci-ios` fica como estava. |
+| "em um caso real o aylis deve conseguir enviar ao app store" (a VM é só para o teste) | Recurso de qualquer projeto: no `aylis-tool` e na IDE (Publicar e a aba App Store das Opções, no macOS). Pelo MCP não há envio: publicar na loja é da pessoa. |

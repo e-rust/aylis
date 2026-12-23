@@ -128,6 +128,8 @@ const EVENT_NOTES: &[(&str, &str)] = &[
     ("on_click", "o clique (ou Enter e Espaço com o foco)"),
     ("on_dbl_click", "o duplo clique"),
     ("on_change", "o valor mudou (pelo usuário ou pelo código)"),
+    ("on_hover_word", "o mouse parou numa palavra pelo tempo da dica (`word` e `index`; uma vez por palavra)"),
+    ("on_emoji_hint", "a dica do emoji sob o mouse vai aparecer, com `emoji_hints` (responder `hint` troca o texto)"),
     ("on_show", "o form abriu"),
     ("on_close", "o form fechou"),
     ("on_close_query", "o form vai fechar: `Err` recusa (o X não fecha)"),

@@ -51,6 +51,12 @@ pub struct Options {
     pub ios_device: bool,
     /// iOS: o UDID do aparelho em que o app vai rodar (o perfil tem de listá-lo).
     pub ios_udid: Option<String>,
+    /// iOS: o `.ipa` da App Store, assinado para a loja ([`crate::app_store`]).
+    pub ios_store: bool,
+    /// iOS: enviar o `.ipa` da loja ao App Store Connect.
+    pub ios_upload: bool,
+    /// iOS: o número da compilação na loja (`CFBundleVersion`). `None`: a versão.
+    pub ios_build: Option<String>,
 }
 
 impl Options {
@@ -68,6 +74,9 @@ impl Options {
             unsigned: false,
             ios_device: false,
             ios_udid: None,
+            ios_store: false,
+            ios_upload: false,
+            ios_build: None,
         }
     }
 }
@@ -2528,7 +2537,11 @@ fn ios(project: &Project, options: &Options, out: &Path, control: &Control, sink
     if !cfg!(target_os = "macos") {
         return Err("o app de iOS só é gerado num Mac (o Xcode é obrigatório)".into());
     }
-    let device = options.ios_device;
+    let store = options.ios_store || options.ios_upload;
+    let device = options.ios_device || store;
+    if store && (options.unsigned || options.debug) {
+        return Err("o app da App Store é sempre assinado e de release (sem --no-sign nem --debug)".into());
+    }
     let push = aylis_build::used_classes(&project.dir().join("forms")).iter().any(|c| c == "PushNotifications");
     // O iPhone: o certificado e o perfil antes de compilar (sem eles, não adianta esperar). Com
     // `--no-sign` (`unsigned`), o `.ipa` sai sem a assinatura da Apple, para outra ferramenta
@@ -2536,12 +2549,23 @@ fn ios(project: &Project, options: &Options, out: &Path, control: &Control, sink
     // tem o certificado de ninguém).
     let unsigned = device && options.unsigned;
     let signing = if device && !unsigned {
-        let s = crate::ios_device::signing(&project.identifier(), options.ios_udid.as_deref(), push)?;
+        let s = crate::ios_device::signing(&project.identifier(), options.ios_udid.as_deref().filter(|_| !store), push, store)?;
         sink(Event::Line(format!("Assinatura: {} · perfil {} (vence em {})", s.identity.name, s.profile.name, s.profile.expires), LineKind::Tool));
         Some(s)
     } else {
         None
     };
+    // O que a loja recusaria, conferido antes de compilar.
+    let toolchain = if store {
+        if project.publish.icon.is_empty() {
+            return Err("a App Store exige o ícone do app: escolha um em Projeto → Publicar".into());
+        }
+        crate::app_store::versions(aylis_build::version_core(project.version()), options.ios_build.as_deref())?;
+        Some(crate::app_store::Toolchain::installed()?)
+    } else {
+        None
+    };
+    let key = if options.ios_upload { Some(crate::app_store::Key::configured()?) } else { None };
     let triple = if device {
         "aarch64-apple-ios"
     } else if std::env::consts::ARCH == "aarch64" {
@@ -2564,7 +2588,11 @@ fn ios(project: &Project, options: &Options, out: &Path, control: &Control, sink
     std::fs::create_dir_all(&app).map_err(|e| e.to_string())?;
     std::fs::copy(&bin, app.join(&package)).map_err(|e| e.to_string())?;
     let icon = !project.publish.icon.is_empty();
-    let plist = ios_info_plist(project, &package, device, icon, push);
+    let mut plist = ios_info_plist(project, &package, device, icon, push);
+    if let Some(toolchain) = &toolchain {
+        plist = store_plist(&plist, aylis_build::version_core(project.version()), options.ios_build.as_deref(), toolchain)?;
+        std::fs::write(app.join(crate::app_store::PRIVACY_FILE), crate::app_store::privacy_manifest(&project.dir())?).map_err(|e| e.to_string())?;
+    }
     std::fs::write(app.join("Info.plist"), plist).map_err(|e| e.to_string())?;
     // O ícone: o catálogo do Xcode, compilado pelo `actool` para dentro do `.app` (o
     // `Assets.car`). Falhando, o app sai com o ícone padrão, e não sem app.
@@ -2583,6 +2611,9 @@ fn ios(project: &Project, options: &Options, out: &Path, control: &Control, sink
             .arg("--output-partial-info-plist")
             .arg(out.join("actool-info.plist"));
         if let Err(e) = run_tool(&mut actool, control, sink, LineKind::Tool) {
+            if store {
+                return Err(format!("o ícone não foi compilado ({e}), e a App Store recusa o app sem ele"));
+            }
             sink(Event::Line(format!("o ícone não foi compilado ({e}); o app fica com o ícone padrão"), LineKind::Tool));
         }
     }
@@ -2610,7 +2641,7 @@ fn ios(project: &Project, options: &Options, out: &Path, control: &Control, sink
         return Ok(Published { main: app, dir: out.to_path_buf() });
     };
     // O iPhone: o perfil dentro do `.app`, os direitos tirados dele e o certificado da máquina.
-    sink(Event::Step("Assinando para o iPhone…".into()));
+    sink(Event::Step(if store { "Assinando para a App Store…" } else { "Assinando para o iPhone…" }.into()));
     std::fs::copy(&signing.profile.path, app.join("embedded.mobileprovision")).map_err(|e| e.to_string())?;
     let entitlements = out.join("entitlements.plist");
     std::fs::write(&entitlements, crate::ios_device::entitlements(&signing.profile, &project.identifier(), push)).map_err(|e| e.to_string())?;
@@ -2620,7 +2651,20 @@ fn ios(project: &Project, options: &Options, out: &Path, control: &Control, sink
     let ipa = out.join(format!("{}.ipa", file_name(project.app_name())));
     crate::ios_device::write_ipa(&app, &package, &ipa)?;
     sink(Event::Line(format!("{} ({})", ipa.display(), size(&ipa)), LineKind::Tool));
-    Ok(Published { main: app, dir: out.to_path_buf() })
+    if let Some(key) = key {
+        sink(Event::Step("Enviando ao App Store Connect…".into()));
+        crate::app_store::upload(&ipa, &key, control, sink)?;
+        sink(Event::Line("enviado: a Apple processa e o app aparece no TestFlight do App Store Connect; a revisão da loja se pede lá".into(), LineKind::Tool));
+    }
+    Ok(Published { main: if store { ipa } else { app }, dir: out.to_path_buf() })
+}
+
+/// O `Info.plist` de loja: o do iPhone, com o número da compilação e os dados do Xcode.
+fn store_plist(plist: &str, version: &str, build: Option<&str>, toolchain: &crate::app_store::Toolchain) -> Result<String, String> {
+    let (version, build) = crate::app_store::versions(version, build)?;
+    let key = |build: &str| format!("<key>CFBundleVersion</key><string>{build}</string>");
+    let end = plist.rfind("</dict>").ok_or("o Info.plist sem o fim")?;
+    Ok(format!("{}{}{}", &plist[..end], toolchain.plist(), &plist[end..]).replace(&key(&version), &key(&build)))
 }
 
 /// O `Info.plist` do app de iOS: o simulador ou o iPhone (`device`), com o ícone do catálogo,
@@ -2978,6 +3022,23 @@ mod tests {
         assert_eq!(sim["CFBundleSupportedPlatforms"][0], "iPhoneSimulator");
         assert!(sim.get("CFBundleIconName").is_none());
         assert_eq!(sim["UIBackgroundModes"][0], "remote-notification");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// O `Info.plist` de loja troca só o número da compilação e ganha os dados do Xcode.
+    #[test]
+    fn the_store_plist_has_the_build_and_the_xcode() {
+        let dir = std::env::temp_dir().join(format!("aylis-store-plist-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut project = aylis_project::create_at(&dir, "Meu App").unwrap();
+        project.publish.version = "1.2.0".into();
+        let toolchain = crate::app_store::Toolchain { sdk: "26.2".into(), sdk_build: "23C52".into(), xcode: "26.3".into(), xcode_build: "17C529".into(), macos_build: "24G90".into() };
+        let text = store_plist(&ios_info_plist(&project, "meu_app", true, true, false), aylis_build::version_core(project.version()), Some("7"), &toolchain).unwrap();
+        let plist = crate::ios_device::parse_plist(&text).unwrap();
+        assert_eq!(plist["CFBundleShortVersionString"], "1.2.0");
+        assert_eq!(plist["CFBundleVersion"], "7");
+        assert_eq!(plist["DTSDKName"], "iphoneos26.2");
+        assert_eq!(plist["CFBundleSupportedPlatforms"][0], "iPhoneOS");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

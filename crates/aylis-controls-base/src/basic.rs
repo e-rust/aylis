@@ -789,14 +789,17 @@ impl Component for Form {
         if name == "orientation" {
             ctx.ui.request_repaint();
         }
-        // Com o app rodando, a janela segue (no designer não há janela).
-        if matches!(name, "gpu" | "present" | "color_output") && !ctx.ui.design_mode() {
+        // Com o app rodando, a janela segue (no designer não há janela). Só a do próprio form: o
+        // que está dentro de outro (a linha de uma lista com `item_form`, um form encaixado) não
+        // tem janela, e o pedido chegaria à do de fora, que saía da tela cheia (22/12).
+        let window = !ctx.ui.design_mode() && ctx.ui.parent(ctx.id).is_none();
+        if matches!(name, "gpu" | "present" | "color_output") && window {
             ctx.ui.window_command(ctx.id, aylis_core::WindowCommand::UpdateGpu);
         }
-        if name == "span_monitors" && !ctx.ui.design_mode() {
+        if name == "span_monitors" && window {
             ctx.ui.window_command(ctx.id, aylis_core::WindowCommand::UpdateSpan);
         }
-        if name == "physical_pixels" && !ctx.ui.design_mode() {
+        if name == "physical_pixels" && window {
             ctx.ui.window_command(ctx.id, aylis_core::WindowCommand::UpdateScale);
         }
         // `topmost` com a janela aberta: antes só valia na criação (RTSPlayer, 13/11, item 4).
@@ -813,37 +816,37 @@ impl Component for Form {
                 }
             });
         }
-        if matches!(name, "topmost" | "bottommost") && !ctx.ui.design_mode() {
+        if matches!(name, "topmost" | "bottommost") && window {
             ctx.ui.window_command(ctx.id, aylis_core::WindowCommand::UpdateLevel);
         }
-        if name == "keep_awake" && !ctx.ui.design_mode() {
+        if name == "keep_awake" && window {
             ctx.ui.window_command(ctx.id, aylis_core::WindowCommand::UpdateKeepAwake);
         }
-        if name == "confine_cursor" && !ctx.ui.design_mode() {
+        if name == "confine_cursor" && window {
             ctx.ui.window_command(ctx.id, aylis_core::WindowCommand::UpdateCursorConfine);
         }
-        if name == "window_opacity" && !ctx.ui.design_mode() {
+        if name == "window_opacity" && window {
             self.window_opacity = self.window_opacity.clamp(0.05, 1.0);
             ctx.ui.window_command(ctx.id, aylis_core::WindowCommand::UpdateOpacity);
         }
         // O modo de vídeo mudado com o form em tela cheia: a tela cheia se refaz.
-        if matches!(name, "full_screen_mode" | "video_width" | "video_height" | "video_refresh") && !ctx.ui.design_mode() && self.window_state == WindowState::FullScreen {
+        if matches!(name, "full_screen_mode" | "video_width" | "video_height" | "video_refresh") && window && self.window_state == WindowState::FullScreen {
             ctx.ui.window_command(ctx.id, aylis_core::WindowCommand::SetFullscreen(true));
         }
-        if matches!(name, "window_corners" | "border_style" | "window_shape" | "shape_radius" | "shape_radii" | "shape_path" | "transparent") && !ctx.ui.design_mode() {
+        if matches!(name, "window_corners" | "border_style" | "window_shape" | "shape_radius" | "shape_radii" | "shape_path" | "transparent") && window {
             ctx.ui.window_command(ctx.id, aylis_core::WindowCommand::UpdateCorners);
         }
         // O tamanho mudado pelo código com o app rodando: a janela acompanha, com a área
         // cliente do tamanho pedido (a moldura fica por fora; J11).
-        if matches!(name, "width" | "height" | "client_width" | "client_height") && !ctx.ui.design_mode() {
+        if matches!(name, "width" | "height" | "client_width" | "client_height") && window {
             ctx.ui.window_command(ctx.id, aylis_core::WindowCommand::ApplySize);
         }
         // O `monitor` mudado com o form aberto leva a janela para lá (em tela cheia, ela continua
         // em tela cheia no outro). Antes de abrir, só escolhe onde ele nasce.
-        if name == "monitor" && !ctx.ui.design_mode() && self.monitor >= 0 && ctx.ui.is_open(ctx.id) && ctx.ui.form_monitor(ctx.id) != Some(self.monitor as usize) {
+        if name == "monitor" && window && self.monitor >= 0 && ctx.ui.is_open(ctx.id) && ctx.ui.form_monitor(ctx.id) != Some(self.monitor as usize) {
             ctx.ui.window_command(ctx.id, aylis_core::WindowCommand::MoveToMonitor(self.monitor as usize));
         }
-        if name == "window_state" && !ctx.ui.design_mode() {
+        if name == "window_state" && window {
             let form = ctx.id;
             for command in window_state_commands(self.window_state) {
                 ctx.ui.window_command(form, command);

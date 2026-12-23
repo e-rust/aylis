@@ -308,7 +308,8 @@ impl Component for DataModule {
 /// - `on_network_change` e `network_state()` (`none`, `local` ou `internet`);
 /// - `on_zoom_change` (o zoom do app mudou: as teclas, a roda, o `set_zoom`) e
 ///   `set_zoom_limits(min, max)`;
-/// - `on_devices_change`: um aparelho entrou ou saiu (USB, áudio, câmera), com a rajada de
+/// - `on_devices_change`: um aparelho entrou ou saiu (USB, áudio, câmera), ou mudou a saída ou a
+///   entrada de som padrão (no Windows, no Linux e no macOS), com a rajada de
 ///   avisos juntada num evento só (~500 ms). No Windows, pelo `WM_DEVICECHANGE`; no Linux, pelo
 ///   uevent do kernel (som, câmera, entrada, USB, discos, rede, Bluetooth); no macOS, no celular
 ///   e no navegador, não dispara (quem precisa confere a lista);

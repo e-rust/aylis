@@ -763,6 +763,12 @@ impl aylis_core::AccessibleItems for RadioGroup {
     }
 }
 
+/// O peso da fonte foi escolhido: no controle, num pai (o `default` herda) ou no estilo do tema.
+fn weight_chosen(ctx: &PaintCtx<'_>) -> bool {
+    ctx.style.font.weight != aylis_core::FontWeight::default()
+        || std::iter::successors(Some(ctx.id), |&c| ctx.ui.parent(c)).any(|c| ctx.ui.control(c).is_some_and(|cb| cb.font().weight.is_some()))
+}
+
 /// Moldura com o título no alto (GroupBox, RadioGroup).
 pub(crate) fn paint_group_frame(canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, caption: &str) {
     let (caption, at) = crate::mnemonic::caption(caption);
@@ -776,8 +782,13 @@ pub(crate) fn paint_group_frame(canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, cap
     }
     let mut text = ctx.text_style();
     text.h_align = TextAlign::Leading;
-    text.font.size = (text.font.size - 1.0).max(9.0);
-    text.font.weight = aylis_core::FontWeight::Bold;
+    // Um ponto menor e em negrito, a não ser que alguém tenha escolhido a fonte.
+    if ctx.ui.control(ctx.id).is_none_or(|c| c.font().size.is_none()) {
+        text.font.size = (text.font.size - 1.0).max(9.0);
+    }
+    if !weight_chosen(ctx) {
+        text.font.weight = aylis_core::FontWeight::Bold;
+    }
     let width = if caption.is_empty() { 0.0 } else { canvas.measure_text(caption, &text).width + 12.0 };
     let stroke = Stroke::new(s.border_color, s.border_width.max(1.0));
     if width > 0.0 {

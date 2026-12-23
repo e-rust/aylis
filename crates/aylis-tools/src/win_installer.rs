@@ -28,26 +28,19 @@ pub(crate) fn copy_files(project: &Project, patterns: &[String], key: &str, out:
     for pattern in patterns {
         let path = project.file(pattern);
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let sources: Vec<PathBuf> = match name.split_once('*') {
-            Some((prefix, suffix)) => {
-                let dir = path.parent().ok_or_else(|| format!("{pattern}: sem pasta"))?;
-                let (prefix, suffix) = (prefix.to_lowercase(), suffix.to_lowercase());
-                let mut list: Vec<PathBuf> = std::fs::read_dir(dir)
-                    .map_err(|e| format!("{}: {e}", dir.display()))?
-                    .flatten()
-                    .map(|e| e.path())
-                    .filter(|p| {
-                        p.is_file()
-                            && p.file_name().is_some_and(|n| {
-                                let n = n.to_string_lossy().to_lowercase();
-                                n.len() >= prefix.len() + suffix.len() && n.starts_with(&prefix) && n.ends_with(&suffix)
-                            })
-                    })
-                    .collect();
-                list.sort();
-                list
-            }
-            None => vec![path],
+        let sources: Vec<PathBuf> = if name.contains('*') {
+            let dir = path.parent().ok_or_else(|| format!("{pattern}: sem pasta"))?;
+            let wanted = name.to_lowercase();
+            let mut list: Vec<PathBuf> = std::fs::read_dir(dir)
+                .map_err(|e| format!("{}: {e}", dir.display()))?
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.is_file() && p.file_name().is_some_and(|n| name_matches(&wanted, &n.to_string_lossy().to_lowercase())))
+                .collect();
+            list.sort();
+            list
+        } else {
+            vec![path]
         };
         if sources.is_empty() {
             return Err(format!("{key}: nenhum arquivo em {pattern}"));
@@ -62,6 +55,24 @@ pub(crate) fn copy_files(project: &Project, patterns: &[String], key: &str, out:
         sink(Event::Line(format!("{} arquivo(s) ao lado do executável", copied.len()), LineKind::Tool));
     }
     Ok(copied)
+}
+
+/// O nome `name` casa com o padrão `pattern`, em que cada `*` vale qualquer trecho (vazio
+/// também): `*.so*` casa com `libfoo.so` e com `libfoo.so.1.2`. Antes só o primeiro `*`
+/// valia, e o segundo era procurado como texto (o `*.so*` não achava nada).
+fn name_matches(pattern: &str, name: &str) -> bool {
+    let mut parts = pattern.split('*');
+    let first = parts.next().unwrap_or_default();
+    let Some(mut rest) = name.strip_prefix(first) else { return false };
+    let parts: Vec<&str> = parts.collect();
+    let Some((last, middle)) = parts.split_last() else { return rest.is_empty() };
+    for part in middle {
+        match rest.find(part) {
+            Some(i) => rest = &rest[i + part.len()..],
+            None => return false,
+        }
+    }
+    rest.len() >= last.len() && rest.ends_with(last)
 }
 
 /// O executável é de Windows ARM64: a máquina do cabeçalho PE (`IMAGE_FILE_MACHINE_ARM64`,
@@ -1046,6 +1057,20 @@ mod tests {
         assert_eq!(version4("0.52.7-beta"), "0.52.7.0");
         assert_eq!(version4("1.2"), "1.2.0.0");
         assert_eq!(version4("2.0.1.9"), "2.0.1.9");
+    }
+
+    /// Os padrões de `publish.*.files` com mais de um `*` (as bibliotecas do Linux com a
+    /// versão no fim: `*.so*`).
+    #[test]
+    fn file_patterns_take_every_star() {
+        for name in ["libfoo.so", "libfoo.so.1", "libavcodec.so.61.3.100"] {
+            assert!(name_matches("*.so*", name), "{name}");
+        }
+        assert!(!name_matches("*.so*", "libfoo.dll"));
+        assert!(name_matches("lib*", "libfoo.so.1"));
+        assert!(name_matches("*.dll", "a.dll") && !name_matches("*.dll", "a.dll.bak"));
+        assert!(name_matches("av*-*.dll", "avcodec-61.dll") && !name_matches("av*-*.dll", "avcodec.dll"));
+        assert!(name_matches("*", "qualquer") && name_matches("exato.txt", "exato.txt") && !name_matches("exato.txt", "outro.txt"));
     }
 
     /// O nome do valor no `Run` é o id do projeto limpo como o app limpa (o `set_app_identity`):

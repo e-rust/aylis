@@ -18,15 +18,19 @@ use crate::widgets::{caption, label, muted};
 const TOOL_TABS: &[(&str, &[&str])] = &[
     ("Publicação", &["makensis", "bundletool", "wix"]),
     (SIGNING_TAB, &["sign_thumbprint", "signtool", "sign_pfx", "sign_dlib", "sign_dmd", "sign_timestamp_url"]),
+    (APP_STORE_TAB, &["ios_profile", "ios_sign_identity", "asc_key_id", "asc_issuer_id", "asc_key_file"]),
     ("Editor externo", &["vscode"]),
 ];
 
 /// A aba da assinatura de código (só no Windows; `aylis_tools::codesign`).
 pub const SIGNING_TAB: &str = "Assinatura";
 
+/// A aba do iPhone e da App Store (só no macOS; `aylis_tools::app_store`).
+const APP_STORE_TAB: &str = "App Store";
+
 /// As chaves que são texto (sem "Procurar…" nem o que está em uso).
 fn is_text_key(key: &str) -> bool {
-    matches!(key, "sign_thumbprint" | "sign_timestamp_url")
+    matches!(key, "sign_thumbprint" | "sign_timestamp_url" | "ios_sign_identity" | "asc_key_id" | "asc_issuer_id")
 }
 
 /// O que está em uso para a chave (o caminho escolhido ou o achado no PATH e nas pastas
@@ -38,7 +42,7 @@ fn in_use(key: &str) -> Option<PathBuf> {
         "wix" => aylis_tools::publish::wix(),
         "vscode" => aylis_tools::shell::vscode(),
         "signtool" => aylis_tools::codesign::signtool(),
-        "sign_pfx" | "sign_dlib" | "sign_dmd" => aylis_tools::settings::tool(key),
+        "sign_pfx" | "sign_dlib" | "sign_dmd" | "ios_profile" | "asc_key_file" => aylis_tools::settings::tool(key),
         _ => None,
     }
 }
@@ -66,7 +70,7 @@ fn tool_row(ui: &mut Ui, state: &Shared, page: ComponentId, key: &'static str) -
     let edit = ui.add(Edit::new(aylis_tools::settings::tool_text(key)), line);
     ui.control_mut(edit).unwrap().set_align(Align::Client);
     // Os arquivos da assinatura (o .pfx, os da nuvem) não têm automático: vazio é não usar.
-    let optional_file = matches!(key, "sign_pfx" | "sign_dlib" | "sign_dmd");
+    let optional_file = matches!(key, "sign_pfx" | "sign_dlib" | "sign_dmd" | "ios_profile" | "asc_key_file");
     let _ = ui.set_prop(edit, "placeholder", ui.tr(if optional_file { "nenhum" } else { "automático (PATH e pastas padrão)" }));
     let used = label(ui, page, &if optional_file { String::new() } else { in_use_text(ui, key) }, Align::Top, if optional_file { 0.0 } else { 22.0 });
     muted(ui, used);
@@ -93,7 +97,8 @@ fn text_row(ui: &mut Ui, page: ComponentId, key: &'static str) -> (ComponentId, 
     ui.control_mut(edit).unwrap().set_align(Align::Top).set_height(32.0);
     let placeholder = match key {
         "sign_thumbprint" => ui.tr("certmgr.msc → Pessoal → Certificados → Detalhes → Impressão digital"),
-        _ => aylis_tools::codesign::DEFAULT_TIMESTAMP.to_string(),
+        "sign_timestamp_url" => aylis_tools::codesign::DEFAULT_TIMESTAMP.to_string(),
+        _ => String::new(),
     };
     let _ = ui.set_prop(edit, "placeholder", placeholder);
     (edit, title)
@@ -471,12 +476,26 @@ pub fn open_at(ui: &mut Ui, state: &Shared, ids: &Ids, tab: &str) {
         if *title == SIGNING_TAB && !cfg!(windows) {
             continue;
         }
+        if *title == APP_STORE_TAB && !cfg!(target_os = "macos") {
+            continue;
+        }
         titles.push(*title);
         let page = TabControl::add_tab(ui, tabs, title);
         ui.control_mut(page).unwrap().set_padding(12.0);
         for key in keys.iter() {
             let (edit, used) = if is_text_key(key) { text_row(ui, page, key) } else { tool_row(ui, state, page, key) };
             fields.push((key, edit, used));
+        }
+        if *title == APP_STORE_TAB {
+            let about = label(
+                ui,
+                page,
+                "Tudo fica nesta máquina, nunca no projeto. Sem o perfil, vale o que o Xcode baixou; sem o arquivo da chave, a pasta ~/.appstoreconnect/private_keys.",
+                Align::Top,
+                40.0,
+            );
+            let _ = ui.set_prop(about, "wrap", true);
+            muted(ui, about);
         }
         if *title == SIGNING_TAB {
             let about = label(

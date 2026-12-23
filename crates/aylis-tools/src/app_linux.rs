@@ -49,6 +49,22 @@ fn description(project: &Project) -> String {
     if d.is_empty() { "Feito com o Aylis.".into() } else { d.to_string() }
 }
 
+/// Os nomes de pacote de uma lista de `publish.linux`, sem os vazios.
+fn package_names(list: &[String]) -> impl Iterator<Item = String> + '_ {
+    list.iter().map(|d| d.trim().to_string()).filter(|d| !d.is_empty())
+}
+
+/// As linhas dos pacotes opcionais (`Recommends`, `Suggests`: os mesmos nomes no `.deb` e no
+/// `.rpm`), separados por `separator`; a lista vazia não tem linha.
+fn optional_packages(recommends: &[String], suggests: &[String], separator: &str) -> String {
+    [("Recommends", recommends), ("Suggests", suggests)]
+        .into_iter()
+        .map(|(tag, list)| (tag, package_names(list).collect::<Vec<_>>()))
+        .filter(|(_, list)| !list.is_empty())
+        .map(|(tag, list)| format!("{tag}: {}\n", list.join(separator)))
+        .collect()
+}
+
 /// O `control` do `.deb`.
 pub fn control(project: &Project, installed_kb: u64) -> String {
     let mut all = vec![SYSTEM_DEPENDS.to_string()];
@@ -56,7 +72,8 @@ pub fn control(project: &Project, installed_kb: u64) -> String {
     if uses_audio(project) {
         all.push("libasound2".into());
     }
-    all.extend(project.publish.linux.depends.iter().map(|d| d.trim().to_string()).filter(|d| !d.is_empty()));
+    let linux = &project.publish.linux;
+    all.extend(package_names(&linux.depends));
     let mut text = format!(
         "Package: {}\nVersion: {}\nArchitecture: amd64\nMaintainer: {}\nInstalled-Size: {installed_kb}\nDepends: {}\n",
         package_id(project),
@@ -64,6 +81,7 @@ pub fn control(project: &Project, installed_kb: u64) -> String {
         maintainer(project),
         all.join(", ")
     );
+    text.push_str(&optional_packages(&linux.recommends, &linux.suggests, ", "));
     // A descrição longa: cada linha com um espaço na frente, e a vazia com " ." (o formato do
     // Debian).
     let long: String = description(project).lines().map(|l| if l.trim().is_empty() { " .\n".to_string() } else { format!(" {l}\n") }).collect();
@@ -253,10 +271,11 @@ pub fn rpm_spec(project: &Project, stage: &Path, icons: &[String]) -> String {
     if uses_audio(project) {
         requires.push("alsa-lib".into());
     }
-    requires.extend(project.publish.linux.rpm_depends.iter().map(|d| d.trim().to_string()).filter(|d| !d.is_empty()));
+    let linux = &project.publish.linux;
+    requires.extend(package_names(&linux.rpm_depends));
     let hook = "update-desktop-database -q /usr/share/applications >/dev/null 2>&1 || :\ngtk-update-icon-cache -q -t /usr/share/icons/hicolor >/dev/null 2>&1 || :";
     format!(
-        "Name: {id}\nVersion: {}\nRelease: 1\nSummary: {}\nLicense: Proprietary\nPackager: {}\nBuildArch: x86_64\nAutoReqProv: no\nRequires: {}\n\
+        "Name: {id}\nVersion: {}\nRelease: 1\nSummary: {}\nLicense: Proprietary\nPackager: {}\nBuildArch: x86_64\nAutoReqProv: no\nRequires: {}\n{}\
          %global debug_package %{{nil}}\n%global __os_install_post %{{nil}}\n%global _build_id_links none\n\n\
          %description\n{}\n\n\
          %install\nmkdir -p %{{buildroot}}\ncp -a '{}'/. %{{buildroot}}/\n\n\
@@ -266,6 +285,7 @@ pub fn rpm_spec(project: &Project, stage: &Path, icons: &[String]) -> String {
         project.app_name(),
         maintainer(project),
         requires.join(" "),
+        optional_packages(&linux.rpm_recommends, &linux.rpm_suggests, " "),
         description(project),
         stage.display(),
         icons.iter().map(|i| format!("/{i}\n")).collect::<String>(),
@@ -577,6 +597,27 @@ mod tests {
         let deb = build(&p, &files_in(&app).unwrap(), "Audio Player Free", &base.join("out")).unwrap();
         let entry = String::from_utf8(deb_file(&deb, "usr/share/applications/audio-player.desktop").unwrap()).unwrap();
         assert!(entry.contains("Exec=/usr/bin/audio-player %F\n"), "{entry}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Pedido de um app: o que é opcional vai em `Recommends` e `Suggests`, no `.deb` e no
+    /// `.rpm`, fora das dependências; sem nada, os pacotes saem como antes.
+    #[test]
+    fn the_optional_packages_are_recommended_or_suggested() {
+        let (base, mut p) = project("optional");
+        let (deb, rpm) = (control(&p, 1), rpm_spec(&p, Path::new("/tmp/stage"), &[]));
+        for text in [&deb, &rpm] {
+            assert!(!text.contains("Recommends:") && !text.contains("Suggests:"), "{text}");
+        }
+        let linux = &mut p.publish.linux;
+        linux.recommends = vec![" tesseract-ocr ".into(), "tesseract-ocr-por".into(), " ".into()];
+        linux.suggests = vec!["ffmpeg".into()];
+        linux.rpm_recommends = vec!["tesseract".into(), "tesseract-langpack-por".into()];
+        linux.rpm_suggests = vec!["ffmpeg-free".into()];
+        let deb = control(&p, 1);
+        assert!(deb.contains("libegl1\nRecommends: tesseract-ocr, tesseract-ocr-por\nSuggests: ffmpeg\nSection:"), "{deb}");
+        let rpm = rpm_spec(&p, Path::new("/tmp/stage"), &[]);
+        assert!(rpm.contains("libglvnd-egl\nRecommends: tesseract tesseract-langpack-por\nSuggests: ffmpeg-free\n%global"), "{rpm}");
         let _ = std::fs::remove_dir_all(&base);
     }
 

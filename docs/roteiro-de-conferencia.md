@@ -3614,3 +3614,49 @@ O que precisa de Mac, celular ou outro hardware está em
      - Com todos os forms escondidos no Wayland (lá o form escondido fica sem janela) ou só com o ícone da bandeja, o laço parava antes dos timers, da bandeja e do `Show` e girava a 100% de CPU com o prazo vencido; o clique na bandeja não chegava. Agora ele segue com os timers e a bandeja e dorme até o próximo prazo (`lives_without_windows` no `aylis-platform-winit`).
      - Exemplo `hidden_tray`: no Ubuntu 26.04 (GNOME Wayland), antes 99,9% de CPU e nenhuma volta do timer (o app não fechava); depois 0% de CPU, 6 voltas em 3 s e o form volta. No app que pediu, gravando escondido na mesma VM: a thread da tela saiu dos 99,9%, os timers voltaram e o `Activate` da bandeja pelo D-Bus traz o form; o clique de verdade no ícone do GNOME não foi conferido (o clique sintético do Hyper-V não chega ao AppIndicator).
      *Esperado:* no Ubuntu Wayland, `cargo run -p aylis-platform-winit --example hidden_tray --features cpu,tray` imprime "escondido: 6 voltas do timer, 0.00 s de CPU em 3 s" e fecha sozinho; num app com bandeja, esconder o form e clicar no ícone traz o form de volta.
+
+455. **Os padrões com mais de um `*` em `publish.*.files`** (21/12; relatado por um app).
+     - O `publish.linux.files` com `runtime/linux/*.so*` dava "nenhum arquivo em runtime/linux/*.so*": só o primeiro `*` valia, e o segundo era procurado como texto. Agora cada `*` vale qualquer trecho (`name_matches` no `aylis-tools`), no Linux e no Windows (`publish.windows.files`).
+     *Esperado:* um projeto com `"files": ["runtime/linux/*.so*"]` no `publish.linux` publica com as bibliotecas `libx.so` e `libx.so.1.2` ao lado do executável.
+
+456. **O `on_error_response` preenchido na IDE compila, e o MCP limpa a propriedade** (22/12; relatado por um app).
+     - O gerador tomava o `on_error_response` do `ApiServer` por evento de tela, pelo nome, e o registrava também no `generated/mod.rs`, com outra assinatura. Agora vai só no `generated/api.rs` (`is_screen_event` no `aylis-project`; `GENERATOR_VERSION` 57). Teste `the_error_response_is_registered_only_by_the_api`.
+     - Pelo mesmo motivo, o `set_property` do MCP trocava o texto vazio por `null`, e a propriedade o recusava. Teste no `mcp_api`.
+     *Esperado:* num projeto de API, preencher o `on_error_response` do `ApiServer` com uma função do DataModule e executar: compila, e um erro da API sai no formato da função.
+
+457. **A linha da `VirtualList` não tira a janela da tela cheia** (22/12; relatado por um app).
+     - O form que está dentro de outro (a linha do `item_form`, um form encaixado) mandava à janela do de fora o próprio `window_state`, o tamanho, o `topmost` e o resto: cada linha copiada fazia uns 20 pedidos. Agora só o form raiz pede algo à janela. Teste `a_form_inside_another_does_not_move_the_outer_window`.
+     *Esperado:* um form em tela cheia com uma `VirtualList` de `item_form` continua em tela cheia ao abrir e ao ganhar linhas, sem piscar.
+
+458. **O clique não rola a lista, e a lista de sugestões recebe o clique** (22/12; pedidos de um app).
+     - O foco que vem do clique ou do toque não traz mais o controle à vista: a `VirtualList` e a `ScrollBox` rolavam entre o apertar e o soltar, e o clique se perdia. O Tab e o `set_focus` continuam trazendo. Teste `the_focus_from_a_click_does_not_scroll_and_the_one_from_code_does`.
+     - A lista de sugestões do `Memo` (o `@`) recebe o clique também fora do pai que recorta (a `ScrollBox`): o que é desenhado por cima de tudo é perguntado antes da árvore (`hit_overlay`). Teste `a_click_on_the_suggestions_outside_a_clipping_parent_picks_the_item`.
+     *Esperado:* numa conversa com uma mensagem mais alta que a lista, rolada pela metade, clicar em "Expandir código" expande na primeira vez, e o texto não pula ao clicar para selecionar; num `Memo` dentro de uma `ScrollBox`, clicar num nome da lista do `@` o escolhe.
+
+459. **O título do `GroupBox` com a fonte pedida** (22/12; relatado por um app).
+     - O `font_weight` do controle, de um pai ou do tema vale no título (também no `RadioGroup`), e o `font_size` do controle sai como pedido, sem um ponto a menos. Sem nada escolhido, continua em negrito. Teste `the_group_box_title_follows_the_font_of_the_control`.
+     *Esperado:* um `GroupBox` com `font_weight: normal` mostra o título sem negrito; um sem a propriedade, em negrito, como antes. Num form com `font_weight` próprio, o título passa a segui-lo.
+
+460. **A dica sobre a palavra e a dica do emoji** (22/12; aprovadas; histórico 55).
+     - `Memo` e `CodeEditor`: o evento `on_hover_word` (`word` e `index`), com o mouse parado na palavra pelo tempo da dica, uma vez por palavra; os métodos `show_tip`, `hide_tip` e `word_at`. A dica do código na IDE usa o mesmo evento.
+     - `EmojiPicker`: `emoji_hints` (desligada por padrão) mostra o nome do emoji sob o mouse; o `on_emoji_hint` pergunta antes (responder `hint` troca o texto, recusar deixa sem dica). `aylis::controls::emoji_name` dá o nome de um emoji.
+     - `Markdown`: `text_at_point(x, y)` dá o caractere sob o mouse (o emoji inteiro) e o retângulo dele.
+     - Testes: `word_and_emoji_hints` (`aylis-controls`) e `the_character_under_the_pointer` (`aylis-markdown`).
+     *Esperado:* na IDE, parar o mouse numa função mostra a dica do tipo, e passar por cima sem parar, não; num `EmojiPicker` com `emoji_hints`, parar num emoji mostra o nome dele, e ir para o vizinho fecha a dica e abre a dele.
+
+461. **O aviso da troca do aparelho de som** (22/12; aprovado; histórico 56).
+     - O `on_devices_change` do `ApplicationEvents` e o `on_devices_changed` do `AudioOutput` disparam também quando a saída ou a entrada padrão muda e quando um aparelho virtual ou de rede entra ou sai. No Linux, pelo servidor de som (o PulseAudio ou o PipeWire), que é ouvido de novo quando reinicia; no Windows, pelo `IMMNotificationClient`; no macOS, pelo Core Audio. O volume não conta, e a conexão só abre com alguém ouvindo.
+     - `Microphone`: `watch_devices` (desligada por padrão) e o `on_devices_changed`, quando uma entrada entra ou sai ou a padrão muda.
+     - Conferido no Linux (WSL) com um PulseAudio de verdade: a saída virtual que entra e sai, a troca do padrão, o volume (nenhum aviso) e o servidor reiniciado (ouvido de novo em 5 s). O PipeWire, a troca real no Windows e o macOS não foram conferidos. Testes `the_inputs_that_change_fire_the_event_once_each` e, à mão, `the_real_server_reports_the_device_and_the_default`.
+     *Esperado:* num app com um `AudioOutput` e um `Microphone` com `watch_devices`, trocar a saída e depois a entrada padrão nas configurações do sistema dispara o evento de cada um uma vez; mexer no volume, nenhum.
+
+462. **Os pacotes opcionais do `.deb` e do `.rpm`** (22/12; aprovado; histórico 56).
+     - `publish.linux.recommends` e `suggests` (o `.deb`) e `rpm_recommends` e `rpm_suggests` (o `.rpm`): o app instala e funciona sem eles. Vazios, os pacotes saem como antes. Quatro campos novos em Projeto → Opções → Linux.
+     - Teste `the_optional_packages_are_recommended_or_suggested`.
+     *Esperado:* com `"recommends": ["tesseract-ocr"]`, `dpkg -I app.deb` mostra `Recommends: tesseract-ocr` fora do `Depends`, e `apt install --no-install-recommends ./app.deb` instala sem ele.
+
+463. **O app de iOS na App Store** (22/12; histórico 57; [publicar-app-store.md](publicar-app-store.md)).
+     - `aylis-tool publish app.aylisproj --target ios --store [--upload] [--build n]`: o certificado e o perfil de loja, os dados do Xcode no `Info.plist`, o manifesto de privacidade e o envio pelo `altool`. Na IDE do macOS, "Pacote do iOS" no Publicar e a aba App Store nas Opções.
+     - A verificação de ambiente do iOS num Mac Intel passa a pedir o alvo do simulador dele (`x86_64-apple-ios`).
+     - Testes do módulo `app_store`, `the_store_takes_only_the_store_profile` e `the_store_plist_has_the_build_and_the_xcode`; num Mac, nada rodou ainda ([testes-em-dispositivos.md](testes-em-dispositivos.md)).
+     *Esperado:* num Mac com o Xcode 26, o certificado, o perfil e a chave, `--upload --build 1` termina com "enviado", e a compilação aparece no TestFlight do App Store Connect.

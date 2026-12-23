@@ -553,17 +553,23 @@ unsafe extern "C" fn audio_changed(_object: u32, _count: u32, _addresses: *const
 }
 
 /// A lista de aparelhos de som do Core Audio (`kAudioHardwarePropertyDevices`): os fones e as
-/// caixas Bluetooth, que não passam pelo USB.
+/// caixas Bluetooth, que não passam pelo USB. E a troca da saída e da entrada padrão.
 ///
 /// # Safety
 /// Chamado uma vez, na abertura.
 unsafe fn watch_audio(devices: fn()) -> bool {
     let _ = DEVICES.set(devices);
-    // 'dev#' no escopo global ('glob'), elemento principal (0), no objeto do sistema (1).
-    let address = AudioAddress { selector: u32::from_be_bytes(*b"dev#"), scope: u32::from_be_bytes(*b"glob"), element: 0 };
-    // SAFETY: o endereço vive durante a chamada (o Core Audio copia); o ouvinte vale enquanto o
-    // app existir.
-    unsafe { AudioObjectAddPropertyListener(1, &address, audio_changed, std::ptr::null_mut()) == 0 }
+    // No escopo global ('glob'), elemento principal (0), no objeto do sistema (1).
+    let listen = |selector: &[u8; 4]| {
+        let address = AudioAddress { selector: u32::from_be_bytes(*selector), scope: u32::from_be_bytes(*b"glob"), element: 0 };
+        // SAFETY: o endereço vive durante a chamada (o Core Audio copia); o ouvinte vale enquanto
+        // o app existir.
+        unsafe { AudioObjectAddPropertyListener(1, &address, audio_changed, std::ptr::null_mut()) == 0 }
+    };
+    // `kAudioHardwarePropertyDefaultOutputDevice` e `...DefaultInputDevice`.
+    listen(b"dOut");
+    listen(b"dIn ");
+    listen(b"dev#")
 }
 
 #[cfg(test)]

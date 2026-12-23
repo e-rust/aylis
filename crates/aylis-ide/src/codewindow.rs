@@ -19,9 +19,9 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use aylis_controls::{Button, CheckBox, Diagnostic, Edit, FlowLayout, Form, Label, Layout, ListBox, MainMenu, Memo, MenuItem, Panel, PopupMenu, Splitter, Suggestion, TabStrip, TreeNode, TreeView};
+use aylis_controls::{Button, CheckBox, Diagnostic, Edit, FlowLayout, Form, HoverWord, Label, Layout, ListBox, MainMenu, Memo, MenuItem, Panel, PopupMenu, Splitter, Suggestion, TabStrip, TreeNode, TreeView};
 use aylis_tools::lsp::Pos;
-use aylis_core::{Align, ComponentId, Ui};
+use aylis_core::{Align, ComponentId, EventValue, Ui};
 
 use crate::widgets::muted;
 
@@ -1049,28 +1049,15 @@ fn add_tab(ui: &mut Ui, file: &Path) -> Result<usize, String> {
     }
     {
         let file = file.to_path_buf();
-        // A dica do servidor (o tipo, a documentação) com o mesmo atraso das dicas da tela: o
-        // pedido fica agendado e sai se o mouse continuar na palavra (antes aparecia na hora;
-        // relatado pelo autor em 07/11). Mudou de palavra ou saiu: o agendado é cancelado.
-        thread_local! {
-            static HOVER_PENDING: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
-        }
-        ui.on(memo, "on_hover_index", move |ui, _, args| {
-            if let Some(pending) = HOVER_PENDING.with(|p| p.take()) {
-                ui.clear_timeout(pending);
-            }
-            // Saiu da palavra: a dica aberta fecha daqui a pouco, a não ser que o mouse esteja
-            // indo para ela (para rolar ou selecionar).
-            crate::hovertip::hide_later(ui);
-            if let Some(index) = event_index(args) {
-                let file = file.clone();
-                let delay = (ui.hint_delay() * 1000.0) as u64;
-                let id = ui.set_timeout(delay, move |ui| {
-                    HOVER_PENDING.with(|p| p.set(None));
-                    select_of(ui, memo);
-                    lsp_event(ui, LspEvent::Hover { file, index });
-                });
-                HOVER_PENDING.with(|p| p.set(Some(id)));
+        // Saiu da palavra: a dica aberta fecha daqui a pouco, a não ser que o mouse esteja indo
+        // para ela (para rolar ou selecionar).
+        ui.on(memo, "on_hover_index", |ui, _, _| crate::hovertip::hide_later(ui));
+        // A dica do servidor (o tipo, a documentação) com o mesmo atraso das dicas da tela: só
+        // com o mouse parado na palavra (antes aparecia na hora; relatado pelo autor em 07/11).
+        ui.on(memo, "on_hover_word", move |ui, _, args| {
+            if let Some(index) = HoverWord::from_args(args).and_then(|h| usize::try_from(h.index).ok()) {
+                select_of(ui, memo);
+                lsp_event(ui, LspEvent::Hover { file: file.clone(), index });
             }
         });
     }

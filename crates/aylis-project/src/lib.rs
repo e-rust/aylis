@@ -1049,6 +1049,19 @@ pub struct LinuxOptions {
     /// Dependências a mais do `.rpm` (com os nomes do Fedora: `ffmpeg-free`, `openssl-libs`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rpm_depends: Vec<String>,
+    /// Pacotes opcionais do `.deb` que o sistema costuma instalar junto (`tesseract-ocr`): o app
+    /// instala e funciona sem eles.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub recommends: Vec<String>,
+    /// Os mesmos do `.rpm`, com os nomes do Fedora (`tesseract`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rpm_recommends: Vec<String>,
+    /// Pacotes opcionais do `.deb` que o sistema só menciona, sem instalar.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub suggests: Vec<String>,
+    /// Os mesmos do `.rpm`, com os nomes do Fedora.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rpm_suggests: Vec<String>,
     /// Os tipos de arquivo que o app abre (`audio/mpeg`, `audio/flac`): o menu "Abrir com".
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub mime_types: Vec<String>,

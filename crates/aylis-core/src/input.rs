@@ -536,7 +536,29 @@ impl Ui {
 
     /// Controle sob o ponto `pos` (coordenadas do form).
     pub fn hit_test(&self, root: ComponentId, pos: PointF) -> Option<ComponentId> {
-        self.hit_node(root, pos)
+        self.hit_overlay(root, pos).or_else(|| self.hit_node(root, pos))
+    }
+
+    /// O controle que desenhou por cima de tudo ([`PaintCtx::overlay`](crate::PaintCtx::overlay))
+    /// fora do próprio retângulo e aceita o ponto ali (a lista de sugestões do `Memo`): vem antes
+    /// da árvore, porque um pai que recorta não recorta o que está por cima, e o clique ia para
+    /// quem está atrás.
+    fn hit_overlay(&self, root: ComponentId, pos: PointF) -> Option<ComponentId> {
+        self.overlay_users.borrow().iter().copied().find(|&id| {
+            let Some(component) = self.component(id) else { return false };
+            let slop = component.hit_slop();
+            if slop <= 0.0 || self.root_of(id) != root || !self.cb(id).is_some_and(|cb| cb.hit_test()) {
+                return false;
+            }
+            if std::iter::successors(Some(id), |&c| self.parent(c)).any(|c| self.cb(c).is_none_or(|cb| !cb.visible())) {
+                return false;
+            }
+            let Some(size) = self.cb(id).map(|cb| cb.inner_size()) else { return false };
+            let p = self.unflipped_point(id, pos);
+            let inside = p.x >= 0.0 && p.y >= 0.0 && p.x < size.width && p.y < size.height;
+            let near = p.x >= -slop && p.y >= -slop && p.x < size.width + slop && p.y < size.height + slop;
+            !inside && near && component.contains_point(p, size)
+        })
     }
 
     fn hit_node(&self, id: ComponentId, pos_in_parent: PointF) -> Option<ComponentId> {
@@ -674,21 +696,26 @@ impl Ui {
     /// O ponto `pos` (coordenadas do form) nas coordenadas do controle, desfazendo a
     /// posição e o giro de cada ancestral e do próprio controle.
     pub fn local_point(&self, id: ComponentId, pos: PointF) -> PointF {
+        let local = self.unflipped_point(id, pos);
+        // Interface espelhada: o controle se desenha virado, então o mouse também vira.
+        match self.cb(id).filter(|_| self.flips_content(id)) {
+            Some(cb) => PointF::new(cb.inner_size().width - local.x, local.y),
+            None => local,
+        }
+    }
+
+    /// O [`local_point`](Self::local_point) sem o espelho.
+    fn unflipped_point(&self, id: ComponentId, pos: PointF) -> PointF {
         let mut chain = vec![id];
         let mut parent = self.parent(id);
         while let Some(p) = parent {
             chain.push(p);
             parent = self.parent(p);
         }
-        let local = chain.iter().rev().fold(pos, |pt, &c| match self.cb(c) {
+        chain.iter().rev().fold(pos, |pt, &c| match self.cb(c) {
             Some(cb) => unscale(cb, cb.unzoom_point(unrotate(cb, pt - cb.bounds().origin() - cb.translate()))),
             None => pt,
-        });
-        // Interface espelhada: o controle se desenha virado, então o mouse também vira.
-        match self.cb(id).filter(|_| self.flips_content(id)) {
-            Some(cb) => PointF::new(cb.inner_size().width - local.x, local.y),
-            None => local,
-        }
+        })
     }
 
     fn enabled_hit(&self, root: ComponentId, pos: PointF) -> Option<ComponentId> {
@@ -907,6 +934,19 @@ impl Ui {
         }
     }
 
+    /// O controle `id` trocou a própria dica com o mouse em cima (a de cada item dele): a espera
+    /// recomeça para a nova, e a aberta fecha. `has_hint`: ele tem dica agora; `at`: o mouse, nas
+    /// coordenadas do controle.
+    pub fn restart_hint(&mut self, id: ComponentId, has_hint: bool, at: PointF) {
+        let root = self.root_of(id);
+        self.hide_hint(root);
+        if has_hint {
+            let position = self.input_state(root).pointer.unwrap_or(at);
+            let since = self.time;
+            self.input_state(root).hint = Some(HintState { target: id, since, position, shown: false });
+        }
+    }
+
     /// Esconde a dica (clique, roda, saída da janela).
     pub(crate) fn hide_hint(&mut self, root: ComponentId) {
         if let Some(h) = self.input_state(root).hint.take() {
@@ -1000,7 +1040,7 @@ impl Ui {
         if !touch {
             if let Some(focusable) = self.focusable_ancestor(target) {
                 self.input_state(root).pointer_focus = true;
-                self.set_focus(focusable);
+                self.focus(focusable, false);
             }
         }
 
@@ -1227,7 +1267,7 @@ impl Ui {
         if event.kind == PointerKind::Touch && captured.is_some() {
             if let Some(focusable) = self.focusable_ancestor(target) {
                 self.input_state(root).pointer_focus = true;
-                self.set_focus(focusable);
+                self.focus(focusable, false);
             }
         }
         let e = PointerEvent { position: self.local_point(target, event.position), ..event };
@@ -2227,6 +2267,13 @@ impl Ui {
     /// Dá o foco ao controle (como `SetFocus`). Devolve `false` se ele não pode receber
     /// foco (`can_focus` desligado, invisível ou desabilitado).
     pub fn set_focus(&mut self, id: ComponentId) -> bool {
+        self.focus(id, true)
+    }
+
+    /// O [`set_focus`](Self::set_focus); `reveal`: traz o controle à vista. O clique e o toque
+    /// não trazem: o controle já está sob o dedo, e a lista que rolasse entre o apertar e o
+    /// soltar tirava do lugar o que foi clicado (22/12).
+    fn focus(&mut self, id: ComponentId, reveal: bool) -> bool {
         if !self.can_take_focus(id) {
             return false;
         }
@@ -2248,7 +2295,7 @@ impl Ui {
         self.close_popups_left_by_focus(root, id);
         // O campo que recebe o foco (pelo Tab, pelo código) aparece: as caixas que rolam em
         // volta dele andam o mínimo, como em todo sistema.
-        if self.focused(root) == Some(id) {
+        if reveal && self.focused(root) == Some(id) {
             self.reveal_in_boxes(id);
         }
         true

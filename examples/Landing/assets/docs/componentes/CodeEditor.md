@@ -99,6 +99,7 @@ Editor de código com realce de sintaxe, números de linha, minimapa e dobra de 
 | `on_paste` | — | — | sim (recusar com a exceção) |
 | `on_suggest` | — | — |  |
 | `on_suggestion_pick` | — | — |  |
+| `on_hover_word` | o mouse parou numa palavra pelo tempo da dica (`word` e `index`; uma vez por palavra) | — |  |
 
 ## Em código
 

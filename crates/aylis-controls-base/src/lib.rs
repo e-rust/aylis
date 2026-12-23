@@ -101,7 +101,7 @@ pub use popover::{Popover, PopoverPlacement};
 pub use lists::{LIST_VIEW_ITEM, ListBox, ListItem, ListView, RadioGroup, TREE_NODE, TreeLeafLayout, TreeNode, TreeNodeRects, TreeView};
 pub use code_editor::CodeEditor;
 pub use tab_strip::{Tab, TabDrop, TabMove, TabStrip};
-pub use memo::{Bookmark, Diagnostic, LINE_COLOR, LineColor, LineMark, Memo, SUGGESTION, SUGGESTION_PICK, Suggestion, SuggestionPick, TEXT_RANGE, TEXT_RECT, TEXT_STYLE_RANGE, TextRange, TextRect, TextStyleRange, block_end};
+pub use memo::{Bookmark, Diagnostic, HOVER_WORD, HoverWord, LINE_COLOR, LineColor, LineMark, Memo, SUGGESTION, SUGGESTION_PICK, Suggestion, SuggestionPick, TEXT_RANGE, TEXT_RECT, TEXT_STYLE_RANGE, TextRange, TextRect, TextStyleRange, block_end};
 pub use block_editor::{BLOCK_PART, BlockEditor, BlockPart};
 pub use text_buffer::TextBuffer;
 pub use form_stack::FormStack;
@@ -111,7 +111,7 @@ pub use platform::{
     ActivityRings, AppBar, AppBarSize, ButtonGroup, Gauge, LoadingIndicator, NavigationRail, PageControl, SideSheet, UpDown, WheelPicker,
     paint_glass,
 };
-pub use emoji::{EMOJI_MAX_RESULTS, EmojiGroups, EmojiInfo, EmojiPicker, emoji_groups, emoji_list};
+pub use emoji::{EMOJI_HINT, EMOJI_MAX_RESULTS, EmojiGroups, EmojiHint, EmojiInfo, EmojiPicker, emoji_groups, emoji_list, emoji_name};
 pub use titlebar::TitleBar;
 pub use taskbar::Taskbar;
 pub use tray::{BadgePosition, BalloonStyle, TrayIcon};

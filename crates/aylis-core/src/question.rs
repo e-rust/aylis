@@ -303,6 +303,8 @@ pub const QUESTION_EVENTS: &[(&str, &[&str])] = &[
     // O sistema vai desligar ou sair da conta: recusar segura o desligamento, com a mensagem na
     // tela do sistema. Só a resposta na hora vale (o sistema não espera a adiada).
     ("on_session_ending", &[]),
+    // A dica do emoji sob o mouse (`EmojiPicker`): `hint` troca o texto; recusar, sem dica.
+    ("on_emoji_hint", &["hint"]),
 ];
 
 /// Os campos da resposta do evento-pergunta `event` (`None` se não é pergunta).

@@ -25,6 +25,10 @@
 //! classes de interface, pedidas no `RegisterDeviceNotificationW`: o áudio, a câmera, o USB). No
 //! Linux, o uevent do kernel (o soquete `NETLINK_KOBJECT_UEVENT`, o mesmo que o udev ouve, sem
 //! depender da `libudev`): a entrada e a saída das classes que o app sente ([`uevent_counts`]).
+//! A troca da saída ou da entrada de som padrão e os aparelhos de som virtuais e de rede não
+//! passam por aí: no Linux vêm do servidor de som e, no Windows, do `IMMNotificationClient`
+//! (`sound_devices.rs`), só com alguém ouvindo ([`Ui::watch_sound_devices`]).
+//!
 //! As rajadas (uma placa de som avisa cada parte) se juntam num só `on_devices_change` no
 //! núcleo.
 
@@ -109,8 +113,17 @@ pub(crate) fn start(ui: &mut Ui) {
     crate::linux_session::watch_session(ui.poster());
 }
 
+/// O aviso de som foi ligado (uma vez por processo).
+#[cfg(any(windows, all(target_os = "linux", not(target_os = "android"))))]
+static SOUND_WATCH: std::sync::Once = std::sync::Once::new();
+
 /// Entrega ao `Ui` o que chegou desde a última volta do laço.
 pub(crate) fn deliver(ui: &mut Ui) {
+    // A troca da saída ou da entrada padrão e os aparelhos virtuais: só com alguém ouvindo.
+    #[cfg(any(windows, all(target_os = "linux", not(target_os = "android"))))]
+    if !SOUND_WATCH.is_completed() && ui.sound_devices_watched() {
+        SOUND_WATCH.call_once(|| crate::sound_devices::watch(|| push(SystemEvent::Devices)));
+    }
     if SETTINGS.swap(false, std::sync::atomic::Ordering::Relaxed) {
         if let Some(a) = appearance() {
             ui.system_event(SystemEvent::Appearance(a));

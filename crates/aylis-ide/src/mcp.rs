@@ -1410,7 +1410,9 @@ fn run_tool_on(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value)
             };
             // Um evento vazio (`""` ou `null`, que o agente às vezes manda como texto) desliga o
             // handler, como apagar no Object Inspector: antes dava erro ou ligava a um "null".
-            let is_event = property.starts_with("on_") || property.starts_with("before_") || property.starts_with("after_");
+            // Uma propriedade com nome de evento (o `on_error_response` do `ApiServer`) é texto comum:
+            // o vazio a limpa, e o `null` era recusado (relatado por um app, 22/12).
+            let is_event = aylis_project::codegen::is_event_key(property) && state.borrow().doc.ui.prop_info(id, property).is_none();
             let value = if is_event { event_value(value) } else { value };
             if property == "name" {
                 // Como renomear no Object Inspector: o designer, e depois o resto do projeto (o
@@ -2095,7 +2097,7 @@ fn run_tool_on(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value)
             let abis = args.get("abis").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
             // `sign` false: o Windows sai sem assinar desta vez (o certificado é o das Opções).
             let unsigned = args.get("sign").and_then(Value::as_bool) == Some(false);
-            let extras = crate::jobs::PublishExtras { bundle: flag("bundle"), installer: flag("installer"), key_password: None, abis, unsigned };
+            let extras = crate::jobs::PublishExtras { bundle: flag("bundle"), installer: flag("installer"), key_password: None, abis, unsigned, ..Default::default() };
             crate::jobs::publish_with(state, target, out_dir, extras);
             Ok(Value::String(state.borrow().status.clone()))
         }

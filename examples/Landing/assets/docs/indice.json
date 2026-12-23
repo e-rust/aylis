@@ -93,6 +93,10 @@
           "arquivo": "guias/pacotes.md"
         },
         {
+          "titulo": "Publicar na App Store",
+          "arquivo": "guias/publicar-app-store.md"
+        },
+        {
           "titulo": "Publicar no Windows: dados de versão e assinatura de código",
           "arquivo": "guias/publicar-windows.md"
         },

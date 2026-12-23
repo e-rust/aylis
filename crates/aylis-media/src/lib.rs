@@ -83,6 +83,7 @@ mod screen_portal;
 #[cfg(all(target_os = "linux", not(target_os = "android")))]
 mod x11_cursor;
 pub mod output;
+mod device_watch;
 mod sound;
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 mod ringtone;

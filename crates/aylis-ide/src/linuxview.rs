@@ -56,6 +56,22 @@ pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
     let line = field(ui, d.body, "Dependências a mais (.rpm)");
     let rpm_depends = edit(ui, line, &l.rpm_depends.join("; "));
     let _ = ui.set_prop(rpm_depends, "placeholder", "ffmpeg-free; openssl-libs");
+    let line = field(ui, d.body, "Pacotes recomendados (.deb)");
+    let recommends = edit(ui, line, &l.recommends.join("; "));
+    let _ = ui.set_prop(recommends, "placeholder", "tesseract-ocr");
+    let _ = ui.set_prop(recommends, "hint", "O sistema costuma instalar junto, mas o app instala e funciona sem eles.");
+    let line = field(ui, d.body, "Pacotes recomendados (.rpm)");
+    let rpm_recommends = edit(ui, line, &l.rpm_recommends.join("; "));
+    let _ = ui.set_prop(rpm_recommends, "placeholder", "tesseract");
+    let _ = ui.set_prop(rpm_recommends, "hint", "O sistema costuma instalar junto, mas o app instala e funciona sem eles.");
+    let line = field(ui, d.body, "Pacotes sugeridos (.deb)");
+    let suggests = edit(ui, line, &l.suggests.join("; "));
+    let _ = ui.set_prop(suggests, "placeholder", "ffmpeg");
+    let _ = ui.set_prop(suggests, "hint", "O sistema só menciona, sem instalar.");
+    let line = field(ui, d.body, "Pacotes sugeridos (.rpm)");
+    let rpm_suggests = edit(ui, line, &l.rpm_suggests.join("; "));
+    let _ = ui.set_prop(rpm_suggests, "placeholder", "ffmpeg-free");
+    let _ = ui.set_prop(rpm_suggests, "hint", "O sistema só menciona, sem instalar.");
     let line = field(ui, d.body, "Tipos de arquivo que o app abre");
     let mime_types = edit(ui, line, &l.mime_types.join("; "));
     let _ = ui.set_prop(mime_types, "placeholder", "audio/mpeg; audio/flac");
@@ -95,6 +111,10 @@ pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
             maintainer: text_of(ui, maintainer).trim().to_string(),
             depends: list(&text_of(ui, depends)),
             rpm_depends: list(&text_of(ui, rpm_depends)),
+            recommends: list(&text_of(ui, recommends)),
+            rpm_recommends: list(&text_of(ui, rpm_recommends)),
+            suggests: list(&text_of(ui, suggests)),
+            rpm_suggests: list(&text_of(ui, rpm_suggests)),
             mime_types: list(&text_of(ui, mime_types)),
             flatpak_permissions: list(&text_of(ui, permissions)),
             menu_shortcut: matches!(ui.get_prop(shortcut, "checked"), Ok(PropValue::Bool(true))),

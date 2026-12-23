@@ -11,6 +11,7 @@ use aylis_core::{Component, ComponentId, EventArgs, EventCtx, MethodInfo, PropKi
 
 use crate::audio::{AudioPlayer, AudioSource, Converter, SymphoniaSource};
 use crate::capture::{AudioInput, write_wav};
+use crate::device_watch::DeviceWatch;
 use crate::output::{MIX_CHANNELS, MIX_RATE, OutputDevice, OutputSpec, Sink, SinkQueue, Tap, drift_correction, output_devices, parse_outputs};
 
 // ---------------------------------------------------------------------------
@@ -19,49 +20,30 @@ use crate::output::{MIX_CHANNELS, MIX_RATE, OutputDevice, OutputSpec, Sink, Sink
 ///
 /// - `devices`: os nomes, separados por `;` (para o `items` de um ComboBox);
 ///   `default_device`: a saída padrão.
-/// - `on_devices_changed`: um fone ou uma caixa Bluetooth entrou ou saiu (com `watch` ligado):
-///   pelo aviso do sistema onde ele avisa os aparelhos (o Windows, o mesmo do
-///   `on_devices_change` do `ApplicationEvents`), conferido 0,5 s, 2 s e 5 s depois do último
+/// - `on_devices_changed`: um fone ou uma caixa Bluetooth entrou ou saiu, ou a saída padrão mudou
+///   (com `watch` ligado): pelo aviso do sistema onde ele avisa os aparelhos (o Windows, o Linux e
+///   o macOS, o mesmo do `on_devices_change` do `ApplicationEvents`), conferido 0,5 s, 2 s e 5 s depois do último
 ///   aviso; nos outros, conferido a cada 2 s.
 ///
 /// Para tocar numa delas, ponha o nome no `output` do [`MediaPlayer`](crate::MediaPlayer),
 /// do [`VideoPlayer`](crate::VideoPlayer) ou do [`Sound`] (`[{"name": "Fone BT"}]`).
 pub struct AudioOutput {
-    /// Avisa no `on_devices_changed` quando uma saída entra ou sai (pelo aviso do sistema; onde
+    /// Avisa no `on_devices_changed` quando uma saída entra ou sai, ou a padrão muda (pelo aviso do sistema; onde
     /// ele não avisa, confere a cada 2 s).
     pub watch: bool,
     list: RefCell<Option<Vec<OutputDevice>>>,
-    busy: Arc<AtomicBool>,
-    /// O sistema avisa os aparelhos ([`Ui::devices_notified`]): sem conferir de tempos em tempos.
-    notified: bool,
-    /// A próxima conferência da série depois do aviso (o índice em [`RECHECKS`]); `None`: fora
-    /// da série.
-    recheck: Option<usize>,
-    /// O aviso recomeçou a série: o timer conta de novo a partir de agora.
-    restart: bool,
-    /// A lista falsa dos testes, lida na hora (sem a thread).
-    #[cfg(test)]
-    source: Option<fn() -> Vec<OutputDevice>>,
+    changes: DeviceWatch,
+    /// Quem lê a lista (nos testes, uma falsa).
+    source: fn() -> Vec<OutputDevice>,
 }
-
-/// Quando conferir as saídas depois do último aviso de aparelho, em segundos. A saída de som
-/// aparece depois do aviso: o Windows publica o endpoint depois do `WM_DEVICECHANGE`, o
-/// PipeWire depois do uevent, e o Bluetooth passa de 1 s; a conferência única de 0,5 s
-/// perdia. A primeira coincide com o aviso juntado do núcleo
-/// ([`DEVICES_SETTLE_MS`](aylis_core::system_state::DEVICES_SETTLE_MS)).
-const RECHECKS: [f64; 3] = [0.5, 2.0, 5.0];
 
 impl Default for AudioOutput {
     fn default() -> Self {
         Self {
             watch: true,
             list: RefCell::default(),
-            busy: Arc::default(),
-            notified: false,
-            recheck: None,
-            restart: false,
-            #[cfg(test)]
-            source: None,
+            changes: DeviceWatch::default(),
+            source: output_devices,
         }
     }
 }
@@ -120,36 +102,15 @@ impl Component for AudioOutput {
         if !message.is::<aylis_core::system_state::DevicesChanged>() || !self.watch || ctx.ui.design_mode() {
             return;
         }
+        self.changes.notice(ctx);
         self.check(ctx);
-        // Quem recebe o aviso é porque o sistema avisa: sem a checagem de 2 s.
-        self.notified = true;
-        self.recheck = Some(1);
-        self.restart = true;
-        // Aqui o componente está fora do `Ui` (o `sync_timer` não o acharia): agenda depois.
-        let id = ctx.id;
-        ctx.ui.poster().post_to(id, move |ui| ui.sync_timer(id));
     }
 }
 
 impl AudioOutput {
     /// Confere a lista numa thread (o sistema pode demorar a responder) e avisa se mudou.
     fn check(&mut self, ctx: &mut EventCtx<'_>) {
-        if ctx.ui.design_mode() || self.busy.swap(true, Ordering::AcqRel) {
-            return;
-        }
-        let (poster, id, busy) = (ctx.ui.poster(), ctx.id, self.busy.clone());
-        #[cfg(test)]
-        if let Some(read) = self.source {
-            let fresh = read();
-            busy.store(false, Ordering::Release);
-            poster.post(move |ui| AudioOutput::apply(ui, id, fresh));
-            return;
-        }
-        std::thread::spawn(move || {
-            let fresh = output_devices();
-            busy.store(false, Ordering::Release);
-            poster.post(move |ui| AudioOutput::apply(ui, id, fresh));
-        });
+        self.changes.read(ctx, self.source, AudioOutput::apply);
     }
 
     /// Guarda a lista lida e avisa no `on_devices_changed` se ela mudou (uma vez por mudança:
@@ -168,41 +129,16 @@ impl AudioOutput {
 }
 
 impl aylis_core::Timed for AudioOutput {
-    /// Depois de um aviso, a série de `RECHECKS`; fora dela, a cada 2 s só onde o sistema não
-    /// avisa os aparelhos (parado não gasta).
     fn timer_interval(&self) -> Option<f64> {
-        if !self.watch {
-            return None;
-        }
-        match self.recheck {
-            Some(step) => Some(RECHECKS[step] - RECHECKS[step - 1]),
-            None => (!self.notified).then_some(2.0),
-        }
+        self.watch.then(|| self.changes.interval()).flatten()
     }
 
     fn timer_take_restart(&mut self) -> bool {
-        std::mem::take(&mut self.restart)
+        self.changes.take_restart()
     }
 
     fn timer(&mut self, ctx: &mut EventCtx<'_>) {
-        // A série depois do aviso: confere e passa para a próxima (depois da última, o timer
-        // para).
-        if let Some(step) = self.recheck {
-            self.recheck = Some(step + 1).filter(|next| *next < RECHECKS.len());
-            self.check(ctx);
-            return;
-        }
-        // O sistema passou a avisar (a plataforma liga ao abrir): o timer para, e a lista é
-        // conferida pelo aviso.
-        if ctx.ui.devices_notified() {
-            self.notified = true;
-            ctx.ui.sync_timer(ctx.id);
-            // A lista de partida, para o aviso ter com o que comparar.
-            if self.list.borrow().is_none() {
-                self.check(ctx);
-            }
-            return;
-        }
+        self.changes.tick(ctx);
         self.check(ctx);
     }
 }
@@ -814,7 +750,7 @@ mod tests {
         ui.set_devices_notified(true);
         ui.set_time(10.0);
         let root = ui.add_root(aylis_controls::Form::new("f", 200.0, 100.0));
-        let output = AudioOutput { notified: true, list: RefCell::new(Some(fake_outputs())), source: Some(fake_outputs), ..AudioOutput::default() };
+        let output = AudioOutput { changes: DeviceWatch::notified(), list: RefCell::new(Some(fake_outputs())), source: fake_outputs, ..AudioOutput::default() };
         let id = ui.add(output, root);
         let fired = std::rc::Rc::new(std::cell::Cell::new(0));
         let f = fired.clone();

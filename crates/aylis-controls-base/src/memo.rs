@@ -383,6 +383,10 @@ pub struct Memo {
     pub(crate) keep_selection: bool,
     /// A palavra (o começo dela) sob o mouse, para avisar só quando muda.
     hover_word: Option<usize>,
+    /// O `on_hover_word` agendado: o `set_timeout` e onde o mouse estava.
+    hover_timer: Option<(u64, PointF)>,
+    /// O `on_hover_word` desta palavra já saiu.
+    hover_told: bool,
     /// Com Ctrl sobre um nome (código): o trecho sublinhado, com o cursor de mãozinha, que o
     /// Ctrl+clique leva à declaração (como no VS Code).
     link: Option<(usize, usize)>,
@@ -536,6 +540,8 @@ impl Default for Memo {
             trigger: None,
             keep_selection: false,
             hover_word: None,
+            hover_timer: None,
+            hover_told: false,
             link: None,
             pointer_at: None,
         }
@@ -2456,6 +2462,7 @@ impl Component for Memo {
             return;
         }
         self.tip = None;
+        self.cancel_hover(ctx);
         if event.button != PointerButton::Primary {
             return;
         }
@@ -2611,9 +2618,13 @@ impl Component for Memo {
             let index = self.index_at(ctx, event.position);
             self.move_to(index, true);
             self.activity(ctx);
-        } else if self.code_editing && !over && event.position.x >= self.origin.get().x {
-            let index = self.index_at(ctx, event.position);
-            self.hover_at(ctx, Some(index));
+        } else if self.watches_hover(ctx) {
+            if !over && event.position.x >= self.origin.get().x {
+                let index = self.index_at(ctx, event.position);
+                self.hover_at(ctx, Some(index));
+            } else {
+                self.cancel_hover(ctx);
+            }
         }
         self.update_link(ctx, event.modifiers.ctrl || event.modifiers.meta);
     }
@@ -2651,7 +2662,7 @@ impl Component for Memo {
     }
 
     fn pointer_leave(&mut self, ctx: &mut EventCtx<'_>) {
-        if self.code_editing {
+        if self.watches_hover(ctx) {
             self.hover_at(ctx, None);
         }
         self.pointer_at = None;
@@ -2829,7 +2840,7 @@ impl MemoProps for Memo {
         caret_blink: u32 as Duration => "Caret";
         events: on_change: String, on_caret_move: (), on_gutter_click: i64, on_bookmarks_change: (), on_line_marks_change: (),
             on_paste: String,
-            on_suggest: String, on_suggestion_pick: SuggestionPick;
+            on_suggest: String, on_suggestion_pick: SuggestionPick, on_hover_word: HoverWord;
         computed: sel_start: usize => sel_start / set_sel_start,
             sel_length: usize => sel_length / set_sel_length,
             sel_text: String => sel_text / set_sel_text,
@@ -3968,7 +3979,7 @@ pub use editor::fold_end as block_end;
 #[path = "memo_spans.rs"]
 mod spans;
 pub use spans::{TEXT_RECT, TEXT_STYLE_RANGE, TextRect, TextStyleRange};
-pub use code::{Diagnostic, LINE_COLOR, LineColor, SUGGESTION, SUGGESTION_PICK, Suggestion, SuggestionPick, TEXT_RANGE, TextRange};
+pub use code::{Diagnostic, HOVER_WORD, HoverWord, LINE_COLOR, LineColor, SUGGESTION, SUGGESTION_PICK, Suggestion, SuggestionPick, TEXT_RANGE, TextRange};
 
 impl Memo {
     /// O filtro de caracteres do próprio campo (para o colar, quando ele está ocupado).

@@ -5,7 +5,8 @@ use std::cell::{Cell, RefCell};
 
 use aylis_core::{Brush, Canvas, Color, Component, ComponentId, ControlBase, EventArgs, EventCtx, MethodInfo, PaintCtx, PointF, PropKind, PropValue, RectF, Ui, properties};
 
-use crate::capture::{AudioInput, RecordFormat, RecordOptions};
+use crate::capture::{AudioInput, InputDevice, RecordFormat, RecordOptions, format_input_devices, input_devices};
+use crate::device_watch::DeviceWatch;
 
 /// Microfone com medidor de nível (a barra acende com o som). `active` liga;
 /// `Microphone::record`/`stop_recording` gravam no `format` (WAV, M4A ou Opus) e nos `channels`
@@ -30,6 +31,14 @@ pub struct Microphone {
     devices: RefCell<Option<String>>,
     /// A barra da última pintura (0 a 1): igual, o medidor não pede quadro a 30 por segundo.
     shown: Cell<f32>,
+    /// Avisa no `on_devices_changed` quando uma entrada entra ou sai, ou a padrão muda (como o
+    /// `watch` do `AudioOutput`), e a lista `devices` passa a ser a nova.
+    pub watch_devices: bool,
+    changes: DeviceWatch,
+    /// A última lista vista pelo `watch_devices`, com que a próxima se compara.
+    known: Option<Vec<InputDevice>>,
+    /// Quem lê a lista (nos testes, uma falsa).
+    source: fn() -> Vec<InputDevice>,
     /// Avisa quando outro programa começa ou para de usar um microfone (`on_others_change`),
     /// com a lista em `others`: a gravação automática quando uma reunião abre o microfone.
     /// Não liga o microfone deste app.
@@ -52,6 +61,10 @@ impl Default for Microphone {
             error: RefCell::default(),
             devices: RefCell::default(),
             shown: Cell::new(0.0),
+            watch_devices: false,
+            changes: DeviceWatch::default(),
+            known: None,
+            source: input_devices,
             watch_others: false,
             others: "[]".into(),
             watch: None,
@@ -79,18 +92,33 @@ impl Microphone {
 
     /// As entradas do sistema (os microfones e os loopbacks), com a padrão e a de comunicação
     /// marcadas (lidas de novo a cada chamada).
-    pub fn devices(ui: &Ui, id: ComponentId) -> Vec<crate::capture::InputDevice> {
+    pub fn devices(ui: &Ui, id: ComponentId) -> Vec<InputDevice> {
         if let Some(m) = ui.get::<Microphone>(id) {
             *m.devices.borrow_mut() = None;
         }
-        crate::capture::input_devices()
+        input_devices()
     }
 
     fn devices_json(&self) -> String {
-        self.devices.borrow_mut().get_or_insert_with(|| crate::capture::format_input_devices(&crate::capture::input_devices())).clone()
+        self.devices.borrow_mut().get_or_insert_with(|| format_input_devices(&input_devices())).clone()
     }
 
     fn set_devices_json(&mut self, _: String) {}
+
+    /// Confere as entradas numa thread e avisa se mudaram (o `watch_devices`).
+    fn check_devices(&mut self, ctx: &mut EventCtx<'_>) {
+        self.changes.read(ctx, self.source, |ui, id, fresh| {
+            let changed = ui.get_mut::<Microphone>(id).filter(|m| m.watch_devices).is_some_and(|m| {
+                *m.devices.borrow_mut() = Some(format_input_devices(&fresh));
+                let changed = m.known.as_ref().is_some_and(|old| *old != fresh);
+                m.known = Some(fresh);
+                changed
+            });
+            if changed {
+                ui.fire(id, "on_devices_changed", &EventArgs::None);
+            }
+        });
+    }
 
     fn others_json(&self) -> String {
         self.others.clone()
@@ -222,7 +250,30 @@ impl Microphone {
     }
 }
 
+impl aylis_core::Timed for Microphone {
+    fn timer_interval(&self) -> Option<f64> {
+        self.watch_devices.then(|| self.changes.interval()).flatten()
+    }
+
+    fn timer_take_restart(&mut self) -> bool {
+        self.changes.take_restart()
+    }
+
+    fn timer(&mut self, ctx: &mut EventCtx<'_>) {
+        self.changes.tick(ctx);
+        self.check_devices(ctx);
+    }
+}
+
 impl Component for Microphone {
+    fn timed(&self) -> Option<&dyn aylis_core::Timed> {
+        Some(self)
+    }
+
+    fn timed_mut(&mut self) -> Option<&mut dyn aylis_core::Timed> {
+        Some(self)
+    }
+
     fn class_name(&self) -> &'static str {
         "Microphone"
     }
@@ -241,8 +292,9 @@ impl Component for Microphone {
         monitor: String as RecordList(&crate::OUTPUT_SPEC_RECORD) => "Behavior",
         channels: u32 => "Behavior",
         format: RecordFormat => "Behavior",
+        watch_devices: bool => "Behavior",
         watch_others: bool => "Behavior";
-        events: on_error: String, on_others_change: String;
+        events: on_error: String, on_devices_changed: (), on_others_change: String;
         computed: devices: String as RecordList(&crate::capture::INPUT_DEVICE_RECORD) => devices_json / set_devices_json,
             others: String as RecordList(&crate::mic_users::MICROPHONE_USER_RECORD) => others_json / set_others_json
     }
@@ -294,7 +346,27 @@ impl Component for Microphone {
             "active" | "device" => self.sync(ctx),
             "monitor" => self.apply_monitor(),
             "watch_others" => self.sync_watch(ctx),
+            "watch_devices" => {
+                self.known = None;
+                // A lista de partida, para o primeiro aviso ter com o que comparar.
+                if self.watch_devices {
+                    self.check_devices(ctx);
+                }
+                ctx.ui.sync_timer(ctx.id);
+            }
             _ => {}
+        }
+    }
+
+    /// Os aparelhos mudaram: a lista guardada venceu, e o `watch_devices` confere a nova.
+    fn message(&mut self, ctx: &mut EventCtx<'_>, message: &dyn std::any::Any) {
+        if !message.is::<aylis_core::system_state::DevicesChanged>() || ctx.ui.design_mode() {
+            return;
+        }
+        *self.devices.borrow_mut() = None;
+        if self.watch_devices {
+            self.changes.notice(ctx);
+            self.check_devices(ctx);
         }
     }
 
@@ -326,5 +398,61 @@ impl Component for Microphone {
             ctx.request_frame_at(ctx.time + if changed || recording { 1.0 / 30.0 } else { 0.25 });
         }
         let _ = PointF::ZERO;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    thread_local! {
+        /// A lista que a fonte falsa devolve (o teste muda no meio).
+        static FAKE: RefCell<Vec<InputDevice>> = const { RefCell::new(Vec::new()) };
+    }
+
+    fn device(name: &str, is_default: bool) -> InputDevice {
+        InputDevice { name: name.into(), id: name.into(), is_default, ..Default::default() }
+    }
+
+    fn fake_inputs() -> Vec<InputDevice> {
+        FAKE.with(|f| f.borrow().clone())
+    }
+
+    /// Pedido de um app: o microfone que entra e a troca do padrão avisam, e a lista é a nova.
+    #[test]
+    fn the_inputs_that_change_fire_the_event_once_each() {
+        FAKE.with(|f| *f.borrow_mut() = vec![device("Interno", true)]);
+        let mut ui = Ui::new();
+        ui.set_devices_notified(true);
+        ui.set_time(10.0);
+        let root = ui.add_root(aylis_controls::Form::new("f", 200.0, 100.0));
+        let id = ui.add(Microphone { changes: DeviceWatch::notified(), source: fake_inputs, ..Microphone::default() }, root);
+        let fired = std::rc::Rc::new(Cell::new(0));
+        let f = fired.clone();
+        ui.on(id, "on_devices_changed", move |_, _, _| f.set(f.get() + 1));
+        let settle = |ui: &mut Ui| {
+            ui.system_event(aylis_core::SystemEvent::Devices);
+            for _ in 0..12 {
+                ui.advance(0.51);
+                ui.process_posted();
+            }
+        };
+        FAKE.with(|f| f.borrow_mut().push(device("Fone BT", false)));
+        settle(&mut ui);
+        assert_eq!(fired.get(), 0, "desligado por padrão");
+        assert!(!ui.sound_devices_watched());
+
+        ui.set_prop(id, "watch_devices", true).unwrap();
+        ui.process_posted();
+        assert_eq!(fired.get(), 0, "a lista de partida não é mudança");
+        assert!(ui.sound_devices_watched());
+        FAKE.with(|f| *f.borrow_mut() = vec![device("Interno", false), device("Fone BT", true)]);
+        settle(&mut ui);
+        assert_eq!(fired.get(), 1, "a troca da entrada padrão, uma vez");
+        let list = ui.get_prop(id, "devices").unwrap();
+        assert!(list.to_str().unwrap().contains("Fone BT"), "{list:?}");
+        settle(&mut ui);
+        assert_eq!(fired.get(), 1, "o aviso sem mudança na lista não dispara");
+        assert_eq!(ui.next_wake(), None, "parado, nada agendado");
     }
 }

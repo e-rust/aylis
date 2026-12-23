@@ -573,3 +573,31 @@ fn an_opened_link_takes_the_visited_style() {
     paint(&mut ui, &renderer, form);
     assert_eq!(color_of(&ui, "outro").0, purple);
 }
+
+/// `text_at_point`: o caractere sob o mouse como a pessoa o vê (o emoji inteiro, também o de
+/// vários códigos), com o retângulo dele nas coordenadas do controle.
+#[test]
+fn the_character_under_the_pointer() {
+    let (mut ui, _renderer, _form, md) = markdown("Bom 👍🏽 dia", &[]);
+    let layout = layout_of(&ui, md);
+    let line: Vec<RectF> = layout.items.iter().filter_map(|i| if let Item::Text { rect, .. } = i { Some(*rect) } else { None }).collect();
+    let (left, right) = (line[0].x + 8.0, line.last().unwrap().right() + 8.0);
+    let y = line[0].center().y + 8.0;
+    let mut seen: Vec<(String, RectF)> = Vec::new();
+    let mut x = left + 0.5;
+    while x < right {
+        if let Some((text, rect)) = ui.get::<Markdown>(md).unwrap().text_at_point(&ui, PointF::new(x, y)) {
+            assert!(rect.x <= x + 0.01 && x <= rect.right() + 0.01, "{text}: {rect:?} em {x}");
+            if seen.last().is_none_or(|(_, r)| (r.x - rect.x).abs() > 0.1) {
+                seen.push((text, rect));
+            }
+        }
+        x += 1.0;
+    }
+    let read: String = seen.iter().map(|(t, _)| t.as_str()).collect();
+    assert_eq!(read, "Bom 👍🏽 dia");
+    let thumb = seen.iter().find(|(t, _)| t == "👍🏽").expect("o emoji num pedaço só").1;
+    let json = ui.invoke(md, "text_at_point", &[(thumb.center().x as f64).into(), (thumb.center().y as f64).into()]).unwrap();
+    assert!(json.to_str().unwrap().starts_with("{\"text\":\"👍🏽\",\"x\":"), "{json:?}");
+    assert_eq!(ui.invoke(md, "text_at_point", &[1.0f64.into(), 590.0f64.into()]).unwrap(), PropValue::String("null".into()));
+}

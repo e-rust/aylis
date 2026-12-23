@@ -407,7 +407,9 @@ fn application_events_session_devices_and_elevation_without_platform() {
     // A rajada de avisos de aparelho (ligar um fone USB) vira um evento só, depois do prazo.
     let devices: Rc<RefCell<usize>> = Rc::default();
     let d = devices.clone();
+    assert!(!ui.sound_devices_watched(), "sem quem ouça, a plataforma não abre a conexão de som");
     ui.on(app, "on_devices_change", move |_, _, _| *d.borrow_mut() += 1);
+    assert!(ui.sound_devices_watched());
     ui.set_time(10.0);
     for _ in 0..5 {
         ui.system_event(SystemEvent::Devices);

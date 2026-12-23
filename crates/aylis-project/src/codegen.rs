@@ -253,6 +253,17 @@ pub fn is_event_key(key: &str) -> bool {
     key.starts_with("on_") || key.starts_with("after_") || key.starts_with("before_")
 }
 
+/// As propriedades com nome de evento que não são evento de tela: a função delas tem outra
+/// assinatura e outro registro (o `on_error_response` do `ApiServer` vai pelo `generated/api.rs`).
+/// Registradas também como handler, o projeto não compilava (relatado por um app, 22/12).
+const NOT_SCREEN_EVENTS: &[(&str, &str)] = &[("ApiServer", "on_error_response")];
+
+/// A chave `key` de um componente da classe `class` liga um handler de evento de tela.
+pub fn is_screen_event(class: &str, key: &str) -> bool {
+    let class = class.split('.').next().unwrap_or(class);
+    is_event_key(key) && !NOT_SCREEN_EVENTS.contains(&(class, key))
+}
+
 /// Nome do form e handlers usados no layout (os valores de `on_*`, `after_*` e `before_*`), sem repetir.
 pub fn form_handlers(layout: &str) -> Result<(String, Vec<String>), String> {
     let doc: Value = serde_json::from_str(layout).map_err(|e| e.to_string())?;
@@ -318,8 +329,9 @@ pub(crate) fn question_event(form: &str, handler: &str) -> Option<String> {
 
 fn collect(node: &Value, out: &mut Vec<String>) {
     let Some(obj) = node.as_object() else { return };
+    let class = obj.get("class").and_then(Value::as_str).unwrap_or_default();
     for (key, value) in obj {
-        if let (true, Some(handler)) = (is_event_key(key), value.as_str()) {
+        if let (true, Some(handler)) = (is_screen_event(class, key), value.as_str()) {
             if !handler.is_empty() && !out.iter().any(|h| h == handler) {
                 out.push(handler.to_string());
             }
@@ -487,7 +499,7 @@ fn handler_events(node: &Value, out: &mut Vec<(String, String, String)>) {
     let class = obj.get("class").and_then(Value::as_str).unwrap_or_default();
     let class = class.split('.').next().unwrap_or(class).to_string();
     for (key, value) in obj {
-        if let (true, Some(handler)) = (is_event_key(key), value.as_str()) {
+        if let (true, Some(handler)) = (is_screen_event(&class, key), value.as_str()) {
             let item = (handler.to_string(), class.clone(), key.clone());
             if !handler.is_empty() && !out.contains(&item) {
                 out.push(item);

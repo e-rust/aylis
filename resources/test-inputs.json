@@ -123,6 +123,7 @@
   "aylis-controls/drag_drop": "pure",
   "aylis-controls/editing_extras": "pure",
   "aylis-controls/editors": "pure",
+  "aylis-controls/embedded_forms_and_clicks": "pure",
   "aylis-controls/emoji": "pure",
   "aylis-controls/emoji_picker_cost": "ignored",
   "aylis-controls/emoji_picker_features": "pure",
@@ -255,6 +256,7 @@
   "aylis-controls/vuetify": "pure",
   "aylis-controls/window_settings": "pure",
   "aylis-controls/window_shape": "pure",
+  "aylis-controls/word_and_emoji_hints": "pure",
   "aylis-controls/zoom": "pure",
   "aylis-core/anim": "pure",
   "aylis-core/busy": "pure",
@@ -595,6 +597,11 @@
     "examples/ProcessamentoAssincrono"
   ],
   "aylis-project/agents_coverage": [
+    "resources/components.json",
+    "resources/icons",
+    "resources/lottie"
+  ],
+  "aylis-project/api_error_response": [
     "resources/components.json",
     "resources/icons",
     "resources/lottie"

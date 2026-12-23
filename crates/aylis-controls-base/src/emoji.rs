@@ -25,6 +25,32 @@ pub struct EmojiInfo {
 
 const DATA: &str = include_str!("../data/emoji.tsv");
 
+/// O nome do `emoji` em português (o do CLDR), com ou sem o seletor de variação (U+FE0F);
+/// `None` se não está na lista.
+pub fn emoji_name(emoji: &str) -> Option<&'static str> {
+    let plain = |s: &str| s.replace('\u{FE0F}', "");
+    let list = emoji_list();
+    list.iter().find(|i| i.emoji == emoji).or_else(|| list.iter().find(|i| plain(i.emoji) == plain(emoji))).map(|i| i.name)
+}
+
+/// O emoji sob o mouse e o nome dele (o `on_emoji_hint`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct EmojiHint {
+    pub emoji: String,
+    pub name: String,
+}
+
+/// O registro do [`EmojiHint`] no acesso tipado.
+pub const EMOJI_HINT: aylis_core::RecordInfo = aylis_core::RecordInfo { name: "EmojiHint", fields: &[("emoji", PropKind::String), ("name", PropKind::String)] };
+
+impl aylis_core::EventValue for EmojiHint {
+    const ARG: aylis_core::EventArg = aylis_core::EventArg::Value(PropKind::Record(&EMOJI_HINT));
+    fn from_args(args: &EventArgs) -> Option<Self> {
+        crate::records::from_event(args)
+    }
+}
+
 /// Os grupos (categorias), na ordem.
 pub fn emoji_groups() -> &'static [&'static str] {
     static GROUPS: OnceLock<Vec<&'static str>> = OnceLock::new();
@@ -179,6 +205,12 @@ pub struct EmojiPicker {
     pub group_icons: String,
     /// O texto quando a busca não acha nada (vazio: "Nenhum resultado", traduzido).
     pub empty_text: String,
+    /// Mostra como dica o nome do emoji sob o mouse. O `on_emoji_hint` pergunta antes: responder
+    /// `hint` troca o texto, e recusar deixa sem dica.
+    pub emoji_hints: bool,
+    /// O emoji da dica de agora e a dica do controle, que volta quando o mouse sai dele.
+    hinted: Option<&'static str>,
+    own_hint: Option<String>,
     scroll: f32,
     /// Da fonte de cada emoji de [`emoji_list`]: desenha (`true`) ou não, com a geração das
     /// fontes registradas em que foi consultado. Consultado aos poucos a partir da primeira
@@ -216,6 +248,9 @@ impl Default for EmojiPicker {
             hide_unsupported: true,
             group_icons: String::new(),
             empty_text: String::new(),
+            emoji_hints: false,
+            hinted: None,
+            own_hint: None,
             scroll: 0.0,
             supported: RefCell::default(),
             hover: Cell::new(None),
@@ -379,6 +414,39 @@ impl EmojiPicker {
         Some(edit)
     }
 
+    /// A dica do emoji sob o mouse (`None`: nenhum), no lugar da do controle.
+    fn hint_emoji(&mut self, ctx: &mut EventCtx<'_>, emoji: Option<&'static str>, at: PointF) {
+        let emoji = emoji.filter(|_| self.emoji_hints);
+        if emoji == self.hinted {
+            return;
+        }
+        self.hinted = emoji;
+        let text = emoji.and_then(|e| {
+            let name = emoji_name(e).unwrap_or(e).to_string();
+            let args = EventArgs::Text(crate::records::to_json(&EmojiHint { emoji: e.to_string(), name: name.clone() }));
+            match ctx.ui.ask(ctx.id, "on_emoji_hint", &args) {
+                aylis_core::Asked::Answered(aylis_core::Answer::Refused(_)) => Some(String::new()),
+                aylis_core::Asked::Answered(answer) => Some(answer.value("hint").and_then(|v| v.to_str().ok()).map_or(name, str::to_string)),
+                aylis_core::Asked::Deferred(_) => Some(name),
+            }
+        });
+        match text {
+            Some(text) => {
+                if self.own_hint.is_none() {
+                    self.own_hint = Some(self.base.hint().to_string());
+                }
+                self.base.set_hint(text);
+            }
+            None => {
+                if let Some(own) = self.own_hint.take() {
+                    self.base.set_hint(own);
+                }
+            }
+        }
+        let shown = !self.base.hint().is_empty();
+        ctx.ui.restart_hint(ctx.id, shown, at);
+    }
+
     fn max_scroll(&self) -> f32 {
         let view = self.base.bounds().height - SEARCH - BAR;
         (self.sections.borrow().1 - view).max(0.0)
@@ -405,8 +473,9 @@ impl Component for EmojiPicker {
         max_results: i64 [min(0.0), max(10000.0)] => "Behavior",
         hide_unsupported: bool => "Behavior",
         group_icons: String as List => "Appearance",
-        empty_text: String => "Appearance";
-        events: on_select: String
+        empty_text: String => "Appearance",
+        emoji_hints: bool => "Behavior";
+        events: on_select: String, on_emoji_hint: EmojiHint
     }
 
     fn accepts_text(&self) -> bool {
@@ -476,10 +545,17 @@ impl Component for EmojiPicker {
             self.hover.set(hit);
             ctx.repaint();
         }
+        // Pelo emoji, não pela célula: a rolagem troca o que está sob o mouse.
+        let emoji = hit.and_then(|i| self.cells.borrow().get(i).map(|(_, e)| *e));
+        self.hint_emoji(ctx, emoji, event.position);
     }
 
     fn pointer_leave(&mut self, ctx: &mut EventCtx<'_>) {
         self.hover.set(None);
+        self.hinted = None;
+        if let Some(own) = self.own_hint.take() {
+            self.base.set_hint(own);
+        }
         ctx.repaint();
     }
 

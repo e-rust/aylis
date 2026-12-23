@@ -144,6 +144,8 @@ mod shape_region;
 mod input;
 mod cursor_images;
 mod system_events;
+#[cfg(any(windows, all(target_os = "linux", not(target_os = "android"))))]
+mod sound_devices;
 mod keyboard_capture;
 /// Os atalhos globais (o `GlobalHotkey`).
 mod global_hotkey;

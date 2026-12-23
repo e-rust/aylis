@@ -6,7 +6,8 @@
 //!
 //! Submódulo do `memo`: mexe nos campos dele direto. Os eventos que a IDE escuta:
 //! `on_complete_request` (pedir sugestões: o índice do cursor), `on_signature_request`
-//! (abriu um parêntese), `on_hover_index` (a palavra sob o mouse; -1 fora).
+//! (abriu um parêntese), `on_hover_index` (a palavra sob o mouse, na
+//! hora; -1 fora). O `on_hover_word` espera o mouse parar, em qualquer `Memo`.
 
 use aylis_core::{Brush, Canvas, EventArgs, EventCtx, Key, KeyEvent, PaintCtx, PointF, RectF, Stroke, TextAlign, TextStyle, Trimming};
 
@@ -57,6 +58,29 @@ impl aylis_core::EventValue for SuggestionPick {
     }
 }
 
+/// A palavra em que o mouse parou (`on_hover_word`): ela e o índice, em caracteres, sob o mouse
+/// (o do `show_tip`). Num erro ou aviso do editor fora de uma palavra, `word` vem vazia.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct HoverWord {
+    pub word: String,
+    pub index: i64,
+}
+
+/// O registro do [`HoverWord`] no acesso tipado.
+pub const HOVER_WORD: aylis_core::RecordInfo =
+    aylis_core::RecordInfo { name: "HoverWord", fields: &[("word", aylis_core::PropKind::String), ("index", aylis_core::PropKind::Int)] };
+
+impl aylis_core::EventValue for HoverWord {
+    const ARG: aylis_core::EventArg = aylis_core::EventArg::Value(aylis_core::PropKind::Record(&HOVER_WORD));
+    fn from_args(args: &EventArgs) -> Option<Self> {
+        crate::records::from_event(args)
+    }
+}
+
+/// Quanto o mouse anda sem recomeçar a espera do `on_hover_word` (o tremido, como na dica).
+const HOVER_STILL: f32 = 3.0;
+
 /// Um trecho do texto em caracteres (os destaques: `set_highlights`, `highlights`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -92,6 +116,10 @@ pub(super) const METHODS: &[aylis_core::MethodInfo] = {
         MethodInfo::new("insert_text", &[PropKind::String], None).params(&["text"]),
         MethodInfo::new("show_suggestions", &[PropKind::RecordList(&SUGGESTION), PropKind::Int], None).params(&["items", "start"]),
         MethodInfo::new("hide_suggestions", &[], None),
+        // A dica perto de uma palavra (com o `on_hover_word`) e os limites da palavra.
+        MethodInfo::new("show_tip", &[PropKind::String, PropKind::Int], None).params(&["text", "index"]),
+        MethodInfo::new("hide_tip", &[], None),
+        MethodInfo::new("word_at", &[PropKind::Int], Some(PropKind::Record(&TEXT_RANGE))).params(&["index"]),
         MethodInfo::new("set_highlights", &[PropKind::RecordList(&TEXT_RANGE)], None).params(&["ranges"]),
         MethodInfo::new("highlights", &[], Some(PropKind::RecordList(&TEXT_RANGE))),
         MethodInfo::new("set_line_colors", &[PropKind::RecordList(&LINE_COLOR)], None).params(&["lines"]),
@@ -866,6 +894,22 @@ impl Memo {
                 }
                 return Ok(PropValue::Bool(changed));
             }
+            "show_tip" => {
+                let at = args.get(1).and_then(|v| v.to_i64().ok()).unwrap_or(0).max(0) as usize;
+                self.show_tip(&text(0), at);
+                ctx.repaint();
+            }
+            "hide_tip" => {
+                self.hide_tip();
+                ctx.repaint();
+            }
+            "word_at" => {
+                let index = args.first().and_then(|v| v.to_i64().ok()).and_then(|i| usize::try_from(i).ok());
+                return Ok(PropValue::String(match index.and_then(|i| self.word_at(i)) {
+                    Some((start, end)) => crate::records::to_json(&TextRange { start: start as i64, end: end as i64 }),
+                    None => "null".into(),
+                }));
+            }
             "can_undo" => return Ok(PropValue::Bool(self.can_undo())),
             "can_redo" => return Ok(PropValue::Bool(self.can_redo())),
             "clear_undo" => self.clear_undo(),
@@ -1059,6 +1103,15 @@ impl Memo {
 
     pub fn tip(&self) -> Option<&str> {
         self.tip.as_ref().map(|(t, _)| t.as_str())
+    }
+
+    /// Onde começa e termina (sem incluir) a palavra em volta de `index`, em caracteres; `None`
+    /// fora de uma palavra ou além do fim do texto.
+    pub fn word_at(&self, index: usize) -> Option<(usize, usize)> {
+        if index > self.len() {
+            return None;
+        }
+        Some(self.word_bounds(index)).filter(|(a, b)| a < b)
     }
 
     /// Onde o caractere `index` aparece (coordenadas do controle, a altura de uma linha), com a
@@ -1654,19 +1707,79 @@ impl Memo {
         let diag = index.filter(|&i| !self.diagnostics_at(i).is_empty());
         let key = word.map(|w| w.0).or(diag);
         if key == self.hover_word {
+            self.wait_hover(ctx);
             return;
         }
+        self.cancel_hover(ctx);
+        self.hover_told = false;
         self.hover_word = key;
+        // A dica é da palavra de antes.
+        if self.tip.take().is_some() {
+            ctx.repaint();
+        }
+        self.wait_hover(ctx);
+        if !self.code_editing {
+            return;
+        }
         let value = match (word, index) {
             (Some(_), Some(i)) => i as i64,
             (None, Some(i)) if diag.is_some() => i as i64,
             _ => -1,
         };
-        if value < 0 && self.tip.is_some() {
-            self.tip = None;
-            ctx.repaint();
-        }
         ctx.fire("on_hover_index", EventArgs::Value(value.into()));
+    }
+
+    /// Segue a palavra sob o mouse: num editor de código, ou se alguém ouve o `on_hover_word`.
+    pub(super) fn watches_hover(&self, ctx: &EventCtx<'_>) -> bool {
+        self.code_editing || ctx.ui.listens(ctx.id, "on_hover_word")
+    }
+
+    /// Agenda o `on_hover_word` para quando o mouse ficar parado na palavra pelo tempo da dica
+    /// ([`aylis_core::Ui::hint_delay`]); enquanto ele anda, a espera recomeça. Um por palavra.
+    fn wait_hover(&mut self, ctx: &mut EventCtx<'_>) {
+        let Some(at) = self.pointer_at.filter(|_| self.hover_word.is_some() && !self.hover_told) else { return };
+        if self.hover_timer.is_some_and(|(_, from)| (at.x - from.x).abs() <= HOVER_STILL && (at.y - from.y).abs() <= HOVER_STILL) {
+            return;
+        }
+        self.cancel_hover(ctx);
+        if !ctx.ui.listens(ctx.id, "on_hover_word") {
+            return;
+        }
+        let id = ctx.id;
+        let delay = (ctx.ui.hint_delay() * 1000.0) as u64;
+        let timer = ctx.ui.set_timeout(delay, move |ui| {
+            let hover = ui.get::<Memo>(id).and_then(|m| m.hovered_word(ui));
+            if let Some(m) = ui.get_mut::<Memo>(id) {
+                m.hover_timer = None;
+                m.hover_told = hover.is_some();
+            }
+            if let Some(hover) = hover {
+                ui.fire(id, "on_hover_word", &EventArgs::Text(crate::records::to_json(&hover)));
+            }
+        });
+        self.hover_timer = Some((timer, at));
+    }
+
+    /// Tira o `on_hover_word` agendado (o mouse saiu da palavra, clicou).
+    pub(super) fn cancel_hover(&mut self, ctx: &mut EventCtx<'_>) {
+        if let Some((timer, _)) = self.hover_timer.take() {
+            ctx.ui.clear_timeout(timer);
+        }
+    }
+
+    /// A palavra sob o mouse agora, se ainda é a da espera (o texto pode ter mudado) e o mouse
+    /// está mesmo sobre ela (o vazio depois do fim da linha dá o índice da última palavra).
+    fn hovered_word(&self, ui: &aylis_core::Ui) -> Option<HoverWord> {
+        let at = self.pointer_at?;
+        let index = self.index_at_point(ui, at);
+        let Some((start, end)) = self.word_at(index) else {
+            return (self.hover_word == Some(index)).then(|| HoverWord { word: String::new(), index: index as i64 });
+        };
+        if self.hover_word != Some(start) {
+            return None;
+        }
+        let past = self.index_rect(ui, end).is_some_and(|r| at.y >= r.y && at.y < r.bottom() && at.x > r.x + HOVER_STILL);
+        (!past).then(|| HoverWord { word: self.slice(start, end).to_string(), index: index as i64 })
     }
 
     /// Com Ctrl (`ctrl`) e o mouse sobre um nome (variável, função, tipo) num editor de

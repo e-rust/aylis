@@ -24,6 +24,7 @@ Seletor de emoji. Tocar num emoji dispara `on_select` (o emoji em `EventArgs::Te
 | `hidden_emojis` | Emojis ocultos | texto | Os emojis que não aparecem, separados por espaço (como o `recent`): somem da grade, da busca e dos recentes, sem deixar a célula vazia. O seletor de variação (U+FE0F) não conta: `☺` e `☺️` são o mesmo. |
 | `max_results` | Máximo de resultados | inteiro | Quantos resultados a busca mostra (0: todos). |
 | `hide_unsupported` | Esconder os sem suporte | lógico | Esconde o emoji que a fonte do sistema não desenha (o quadradinho, ou a sequência com ZWJ que sai em partes). Onde o renderizador não sabe dizer (o navegador), mostra. |
+| `emoji_hints` | Dica com o nome do emoji | lógico | Mostra como dica o nome do emoji sob o mouse. O `on_emoji_hint` pergunta antes: responder `hint` troca o texto, e recusar deixa sem dica. |
 
 ### Dados
 
@@ -37,6 +38,7 @@ Seletor de emoji. Tocar num emoji dispara `on_select` (o emoji em `EventArgs::Te
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
 | `on_select` | — | — |  |
+| `on_emoji_hint` | a dica do emoji sob o mouse vai aparecer, com `emoji_hints` (responder `hint` troca o texto) | — | sim: `hint` |
 
 ## Em código
 

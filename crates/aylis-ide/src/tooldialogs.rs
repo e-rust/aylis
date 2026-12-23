@@ -270,6 +270,9 @@ fn confirm_fix(ui: &mut Ui, state: &Shared, ids: &Ids, fix: aylis_tools::env::Fi
 // ---------------------------------------------------------------------------
 // Publicar
 
+/// O que sai para o iOS: o app do simulador, o do iPhone ligado e o da loja (com ou sem o envio).
+const IOS_PACKAGES: [&str; 4] = ["Simulador", "iPhone (.ipa assinado)", "App Store (.ipa da loja)", "App Store: gerar e enviar"];
+
 /// "Publicar": plataforma, nome, versão, identificador, ícone e pasta de saída. As opções
 /// ficam gravadas no `.aylisproj`.
 pub fn publish(ui: &mut Ui, state: &Shared, ids: &Ids) {
@@ -281,7 +284,9 @@ pub fn publish(ui: &mut Ui, state: &Shared, ids: &Ids) {
         state.borrow_mut().status = "Pare o programa em execução antes de publicar (Ctrl+F2)".into();
         return;
     }
-    let d = new_dialog(ui, "Publicar", 640.0, 822.0);
+    // As duas linhas do iOS só no macOS, onde a publicação dele roda.
+    let ios = cfg!(target_os = "macos");
+    let d = new_dialog(ui, "Publicar", 640.0, if ios { 898.0 } else { 822.0 });
     let _ = ui.set_name(d.form, "frmPublicar");
     let names: Vec<&str> = Target::ALL.iter().map(|t| t.name()).collect();
     let line = field(ui, d.body, "Plataforma");
@@ -345,6 +350,14 @@ pub fn publish(ui: &mut Ui, state: &Shared, ids: &Ids) {
     ui.control_mut(bundle).unwrap().set_align(Align::Left).set_width(230.0);
     let installer = ui.add(CheckBox::new("Instalador (Windows: o tipo do projeto; Linux: .deb)"), line);
     ui.control_mut(installer).unwrap().set_align(Align::Client);
+    let ios_fields = ios.then(|| {
+        let line = field(ui, d.body, "Pacote do iOS");
+        let package = combo(ui, line, &IOS_PACKAGES, IOS_PACKAGES[0]);
+        let line = field(ui, d.body, "Compilação (App Store)");
+        let build = edit(ui, line, "");
+        let _ = ui.set_prop(build, "placeholder", "vazio: a versão; um número novo a cada envio da mesma versão");
+        (package, build)
+    });
     let line = field(ui, d.body, "Chave (Android)");
     let new_key = ui.add(Button::new("Criar…"), line);
     ui.control_mut(new_key).unwrap().set_align(Align::Right).set_width(80.0).set_margins([6.0, 0.0, 0.0, 0.0]).set_style("flat");
@@ -435,7 +448,12 @@ pub fn publish(ui: &mut Ui, state: &Shared, ids: &Ids) {
                 if path.is_absolute() { path } else { p.dir().join(path) }
             });
             let checked = |ui: &Ui, id| matches!(ui.get_prop(id, "checked"), Ok(aylis_core::PropValue::Bool(true)));
+            let ios_package = ios_fields.and_then(|(package, _)| ui.get::<aylis_controls::ComboBox>(package)).map_or(0, |c| c.item_index);
             let extras = jobs::PublishExtras {
+                ios_device: ios_package >= 1,
+                ios_store: ios_package >= 2,
+                ios_upload: ios_package == 3,
+                ios_build: ios_fields.map(|(_, build)| text_of(ui, build)).filter(|b| !b.is_empty()),
                 bundle: checked(ui, bundle),
                 installer: checked(ui, installer),
                 key_password: Some(text_of(ui, password)).filter(|s| !s.is_empty()),

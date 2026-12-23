@@ -53,6 +53,8 @@ pub struct Profile {
     pub development: bool,
     /// O `aps-environment` do perfil (`development`/`production`), se ele tem o Push.
     pub push: Option<String>,
+    /// O `beta-reports-active` do perfil de loja (o TestFlight o exige no app).
+    pub beta_reports: bool,
     /// As impressões SHA-1 (hexadecimal maiúsculo) dos certificados que o perfil aceita.
     pub certificates: Vec<String>,
 }
@@ -129,6 +131,7 @@ pub fn parse_profile(bytes: &[u8]) -> Result<Profile, String> {
         devices: list("ProvisionedDevices"),
         all_devices: plist.get("ProvisionsAllDevices").and_then(Value::as_bool).unwrap_or(false),
         development: entitlements.get("get-task-allow").and_then(Value::as_bool).unwrap_or(false),
+        beta_reports: entitlements.get("beta-reports-active").and_then(Value::as_bool).unwrap_or(false),
         push: entitlements.get("aps-environment").and_then(Value::as_str).map(str::to_string),
         certificates,
     })
@@ -178,6 +181,14 @@ fn plist_value(node: roxmltree::Node) -> Value {
         "integer" => node.text().and_then(|t| t.trim().parse::<i64>().ok()).map(Value::from).unwrap_or(Value::Null),
         "real" => node.text().and_then(|t| t.trim().parse::<f64>().ok()).map(Value::from).unwrap_or(Value::Null),
         _ => Value::String(node.text().unwrap_or_default().trim().to_string()),
+    }
+}
+
+impl Profile {
+    /// O perfil da App Store: sem o depurador, sem lista de aparelhos (a do "ad hoc") e sem o
+    /// "todos os aparelhos" (o de empresa).
+    pub fn is_store(&self) -> bool {
+        !self.development && !self.all_devices && self.devices.is_empty()
     }
 }
 
@@ -267,7 +278,7 @@ pub fn machine_profiles() -> Result<Vec<Profile>, String> {
 }
 
 /// Um valor das Opções, com a variável de ambiente na frente.
-fn setting(key: &str, env: &str) -> Option<String> {
+pub(crate) fn setting(key: &str, env: &str) -> Option<String> {
     std::env::var(env).ok().or_else(|| Some(crate::settings::tool_text(key))).map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
@@ -308,9 +319,25 @@ pub fn choose_identity(identities: &[Identity], profile: &Profile, fixed: Option
     })
 }
 
-/// O certificado e o perfil para assinar este app (num Mac).
-pub fn signing(bundle: &str, udid: Option<&str>, push: bool) -> Result<Signing, String> {
-    let profiles = machine_profiles()?;
+/// Como conseguir o perfil e o certificado de loja (a mensagem de quando falta).
+pub const STORE_PROFILE_HELP: &str = "Para a App Store, crie no site da Apple (Certificates, Identifiers & Profiles) o certificado Apple Distribution e um perfil do tipo App Store Connect para o bundle id do app; instale o certificado no Keychain e aponte o perfil baixado em AYLIS_IOS_PROFILE (ou ios_profile, nas Opções).";
+
+/// Só os perfis da App Store; sem nenhum, o erro diz como conseguir.
+pub fn store_profiles(profiles: Vec<Profile>) -> Result<Vec<Profile>, String> {
+    let found = profiles.len();
+    let store: Vec<_> = profiles.into_iter().filter(Profile::is_store).collect();
+    if store.is_empty() {
+        return Err(format!("nenhum perfil da App Store ({found} de outro tipo).\n{STORE_PROFILE_HELP}"));
+    }
+    Ok(store)
+}
+
+/// O certificado e o perfil para assinar este app (num Mac). `store`: os da App Store.
+pub fn signing(bundle: &str, udid: Option<&str>, push: bool, store: bool) -> Result<Signing, String> {
+    let mut profiles = machine_profiles()?;
+    if store {
+        profiles = store_profiles(profiles)?;
+    }
     let profile = choose_profile(&profiles, bundle, udid, push, &now_iso())?.clone();
     let out = std::process::Command::new("security").args(["find-identity", "-v", "-p", "codesigning"]).output().map_err(|e| format!("security: {e}"))?;
     let identities = parse_identities(&String::from_utf8_lossy(&out.stdout));
@@ -329,6 +356,9 @@ pub fn entitlements(profile: &Profile, bundle: &str, push: bool) -> String {
         "  <key>application-identifier</key><string>{team}.{bundle}</string>\n  <key>com.apple.developer.team-identifier</key><string>{team}</string>\n  <key>get-task-allow</key><{}/>\n",
         profile.development
     );
+    if profile.beta_reports {
+        body.push_str("  <key>beta-reports-active</key><true/>\n");
+    }
     if push {
         if let Some(env) = &profile.push {
             body.push_str(&format!("  <key>aps-environment</key><string>{env}</string>\n"));
@@ -545,6 +575,21 @@ mod tests {
         // O fixado nas Opções que o perfil não aceita é um erro (e não outro em silêncio).
         assert!(choose_identity(&ids, &profile, Some("Apple Development: Fulano (X2)")).unwrap_err().contains("não aceita"));
         assert!(choose_identity(&[], &profile, None).unwrap_err().contains("Keychain"));
+    }
+
+    /// Para a loja, só o perfil sem depurador e sem aparelhos, com os direitos do TestFlight.
+    #[test]
+    fn the_store_takes_only_the_store_profile() {
+        let development = parse_profile(&profile_bytes("com.empresa.app", "2027-01-01T00:00:00Z", &["X"], false, b"c")).unwrap();
+        let mut ad_hoc = development.clone();
+        ad_hoc.development = false;
+        assert!(store_profiles(vec![development.clone(), ad_hoc.clone()]).unwrap_err().contains("App Store Connect"));
+        let text = String::from_utf8_lossy(&profile_bytes("com.empresa.app", "2027-01-01T00:00:00Z", &[], false, b"c"))
+            .replace("<key>get-task-allow</key><true/>", "<key>get-task-allow</key><false/><key>beta-reports-active</key><true/>");
+        let store = parse_profile(text.as_bytes()).unwrap();
+        assert_eq!(store_profiles(vec![development, ad_hoc, store.clone()]).unwrap(), vec![store.clone()]);
+        let rights = entitlements(&store, "com.empresa.app", false);
+        assert!(rights.contains("<key>get-task-allow</key><false/>") && rights.contains("<key>beta-reports-active</key><true/>"), "{rights}");
     }
 
     #[test]

@@ -10,7 +10,7 @@ As saídas de áudio do sistema e o aviso quando uma entra ou sai.
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `watch` | Acompanhar mudanças | lógico | Avisa no `on_devices_changed` quando uma saída entra ou sai (pelo aviso do sistema; onde ele não avisa, confere a cada 2 s). |
+| `watch` | Acompanhar mudanças | lógico | Avisa no `on_devices_changed` quando uma saída entra ou sai, ou a padrão muda (pelo aviso do sistema; onde ele não avisa, confere a cada 2 s). |
 
 ## Eventos
 

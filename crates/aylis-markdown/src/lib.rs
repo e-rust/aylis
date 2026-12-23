@@ -71,6 +71,13 @@ pub const LINK_AT_POINT: aylis_core::RecordInfo = aylis_core::RecordInfo {
     fields: &[("url", PropKind::String), ("x", PropKind::Float), ("y", PropKind::Float), ("width", PropKind::Float), ("height", PropKind::Float)],
 };
 
+/// O registro do [`Markdown::text_at_point`] no acesso tipado (o caractere e o retângulo dele,
+/// nas coordenadas do controle).
+pub const TEXT_AT_POINT: aylis_core::RecordInfo = aylis_core::RecordInfo {
+    name: "TextAtPoint",
+    fields: &[("text", PropKind::String), ("x", PropKind::Float), ("y", PropKind::Float), ("width", PropKind::Float), ("height", PropKind::Float)],
+};
+
 /// Texto em Markdown (um rótulo com texto rico).
 ///
 /// - `text`: o Markdown; ou `source`, um arquivo do projeto (`assets/docs/ajuda.md`);
@@ -372,6 +379,36 @@ impl Markdown {
         Some((url, RectF::new(rect.x + inner.x, rect.y + inner.y - self.scroll.get(), rect.width, rect.height)))
     }
 
+    /// O caractere no ponto `p` (coordenadas do controle), como a pessoa o vê (um emoji de
+    /// família ou uma bandeira inteiros), e o retângulo dele; `None` fora do texto.
+    pub fn text_at_point(&self, ui: &Ui, p: PointF) -> Option<(String, RectF)> {
+        let cache = self.cache.borrow();
+        let built = self.built.borrow();
+        let layout = cache.as_ref().map(|(_, _, l)| l).or(built.as_ref())?;
+        let at = self.text_point(layout, p);
+        layout.items.iter().find_map(|item| {
+            let Item::Text { rect, text, style, .. } = item else { return None };
+            if !rect.contains(at) {
+                return None;
+            }
+            let width = |end: usize| ui.measure_text(&text[..end], style).width;
+            let x = at.x - rect.x;
+            let (mut start, mut left) = (0, 0.0);
+            while start < text.len() {
+                let count = aylis_core::grapheme::len_after(&text[start..]);
+                let end = text[start..].char_indices().nth(count).map_or(text.len(), |(i, _)| start + i);
+                let right = width(end);
+                if x < right {
+                    // O ponto e o texto, no mesmo espaço: a diferença serve com qualquer rolagem.
+                    let r = RectF::new(p.x - x + left, p.y - (at.y - rect.y), right - left, rect.height);
+                    return Some((text[start..end].to_string(), r));
+                }
+                (start, left) = (end, right);
+            }
+            None
+        })
+    }
+
     fn sync(&mut self, name: &str) {
         if name == "source" {
             self.text_mark.set((0, 0));
@@ -474,6 +511,15 @@ impl Markdown {
             Item::Text { rect, text, style, .. } => char_at(ui, text, style, x - rect.x),
             _ => 0,
         })
+    }
+
+    /// Sem pintura ainda: monta pelo `Ui`, como a pintura montaria.
+    fn ensure_built(&self, ctx: &mut EventCtx<'_>) {
+        let inner = self.inner().width;
+        if self.cache.borrow().is_none() && inner > 0.0 {
+            let (_, layout) = self.build_with_ui(ctx.ui, ctx.id, inner);
+            self.built.replace(Some(layout));
+        }
     }
 
     /// Copia `text` para a área de transferência.
@@ -800,6 +846,7 @@ impl Component for Markdown {
     fn methods(&self) -> &'static [MethodInfo] {
         const METHODS: &[MethodInfo] = &[
             MethodInfo::new("link_at_point", &[PropKind::Float, PropKind::Float], Some(PropKind::Record(&LINK_AT_POINT))).params(&["x", "y"]),
+            MethodInfo::new("text_at_point", &[PropKind::Float, PropKind::Float], Some(PropKind::Record(&TEXT_AT_POINT))).params(&["x", "y"]),
             MethodInfo::new("set_code_renderer", &[PropKind::String, PropKind::Bool], None).params(&["language", "on"]),
         ];
         METHODS
@@ -808,13 +855,15 @@ impl Component for Markdown {
     fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[PropValue]) -> Result<PropValue, String> {
         let float = |i: usize| args.get(i).and_then(|v| v.to_f64().ok()).unwrap_or(0.0) as f32;
         match method {
+            "text_at_point" => {
+                self.ensure_built(ctx);
+                Ok(PropValue::String(match self.text_at_point(ctx.ui, PointF::new(float(0), float(1))) {
+                    Some((text, r)) => format!("{{\"text\":{},\"x\":{},\"y\":{},\"width\":{},\"height\":{}}}", json_string(&text), r.x, r.y, r.width, r.height),
+                    None => "null".into(),
+                }))
+            }
             "link_at_point" => Ok({
-                // Sem pintura ainda: monta pelo `Ui`, como a pintura montaria.
-                let inner = self.inner().width;
-                if self.cache.borrow().is_none() && inner > 0.0 {
-                    let (_, layout) = self.build_with_ui(ctx.ui, ctx.id, inner);
-                    self.built.replace(Some(layout));
-                }
+                self.ensure_built(ctx);
                 PropValue::String(match self.link_at_point(PointF::new(float(0), float(1))) {
                 Some((url, r)) => format!("{{\"url\":{},\"x\":{},\"y\":{},\"width\":{},\"height\":{}}}", json_string(&url), r.x, r.y, r.width, r.height),
                 None => "null".into(),

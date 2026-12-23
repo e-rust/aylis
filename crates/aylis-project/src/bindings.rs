@@ -1121,7 +1121,8 @@ impl Out {
 /// 55: o `on_error_response` do `ApiServer` (o registro e o esqueleto) e as propriedades novas do
 /// catálogo (21/12).
 /// 56: só Rust: sem a linguagem na versão das partes, sem o `code-sync.json` das outras (21/12).
-const GENERATOR_VERSION: u32 = 56;
+/// 57: o `on_error_response` só no `generated/api.rs`, sem o registro de evento de tela (22/12).
+const GENERATOR_VERSION: u32 = 57;
 
 /// Entre os pedaços de um arquivo (os laços do gerador).
 const SEP: &str = "\u{1e}\n";

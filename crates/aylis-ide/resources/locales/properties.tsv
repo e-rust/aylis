@@ -860,6 +860,7 @@ measure_items	Medir os itens	Measure items	Medir los elementos	Mesurer les élé
 group_icons	Ícones dos grupos	Group icons	Iconos de los grupos	Icônes des groupes	Gruppensymbole	Значки групп	分组图标	グループのアイコン	أيقونات المجموعات	গ্রুপের আইকন	समूह आइकन	Ikon grup
 hidden_groups	Grupos escondidos	Hidden groups	Grupos ocultos	Groupes masqués	Ausgeblendete Gruppen	Скрытые группы	隐藏的分组	非表示のグループ	المجموعات المخفية	লুকানো গ্রুপ	छिपे समूह	Grup tersembunyi
 hide_unsupported	Esconder os sem suporte	Hide unsupported	Ocultar los no compatibles	Masquer les non pris en charge	Nicht unterstützte ausblenden	Скрывать неподдерживаемые	隐藏不支持的	非対応を隠す	إخفاء غير المدعوم	অসমর্থিত লুকান	असमर्थित छिपाएँ	Sembunyikan yang tak didukung
+emoji_hints	Dica com o nome do emoji	Emoji name hint	Sugerencia con el nombre del emoji	Infobulle avec le nom de l’emoji	Hinweis mit Emoji-Namen	Подсказка с названием эмодзи	表情名称提示	絵文字名のヒント	تلميح باسم الإيموجي	ইমোজির নামের ইঙ্গিত	इमोजी के नाम का संकेत	Petunjuk nama emoji
 max_results	Máximo de resultados	Max results	Máximo de resultados	Résultats max.	Max. Ergebnisse	Макс. результатов	最多结果数	最大結果数	الحد الأقصى للنتائج	সর্বোচ্চ ফলাফল	अधिकतम परिणाम	Hasil maks.
 fill_rows	Linhas preenchem a altura	Fill rows	Filas llenan el alto	Lignes remplissent la hauteur	Zeilen füllen	Заполнять строки	行填满高度	行で高さを埋める	ملء الصفوف	সারি পূরণ	पंक्तियाँ भरें	Isi baris
 min_row_height	Altura mínima da linha	Min row height	Alto mínimo de fila	Hauteur min. de ligne	Min. Zeilenhöhe	Мин. высота строки	最小行高	最小行高	أدنى ارتفاع للصف	সারির সর্বনিম্ন উচ্চতা	न्यूनतम पंक्ति ऊँचाई	Tinggi baris min.
@@ -1087,6 +1088,7 @@ area_height	Área: altura	Area height	Área: alto	Zone : hauteur	Bereichshöhe	�
 window	Janela	Window	Ventana	Fenêtre	Fenster	Окно	窗口	ウィンドウ	النافذة	উইন্ডো	विंडो	Jendela
 fps	Quadros por segundo	Frames per second	Fotogramas por segundo	Images par seconde	Bilder pro Sekunde	Кадров в секунду	每秒帧数	毎秒フレーム数	الإطارات في الثانية	প্রতি সেকেন্ডে ফ্রেম	प्रति सेकंड फ़्रेम	Bingkai per detik
 restore_token	Autorização guardada	Saved authorization	Autorización guardada	Autorisation enregistrée	Gespeicherte Freigabe	Сохранённое разрешение	已保存的授权	保存した許可	الإذن المحفوظ	সংরক্ষিত অনুমতি	सहेजी गई अनुमति	Izin tersimpan
+watch_devices	Vigiar os aparelhos	Watch devices	Vigilar los dispositivos	Surveiller les appareils	Geräte überwachen	Следить за устройствами	监视设备	デバイスを監視	مراقبة الأجهزة	ডিভাইস নজরে রাখুন	डिवाइस पर नज़र रखें	Pantau perangkat
 watch_others	Vigiar outros programas	Watch other programs	Vigilar otros programas	Surveiller les autres programmes	Andere Programme überwachen	Следить за другими программами	监视其他程序	他のプログラムを監視	مراقبة البرامج الأخرى	অন্য প্রোগ্রাম নজরে রাখুন	अन्य प्रोग्राम पर नज़र रखें	Pantau program lain
 others	Outros programas	Other programs	Otros programas	Autres programmes	Andere Programme	Другие программы	其他程序	他のプログラム	البرامج الأخرى	অন্যান্য প্রোগ্রাম	अन्य प्रोग्राम	Program lain
 show_hints	Mostra as dicas	Show hints	Mostrar sugerencias	Afficher les info-bulles	Hinweise anzeigen	Показывать подсказки	显示提示	ヒントを表示	إظهار التلميحات	ইঙ্গিত দেখানো	संकेत दिखाएँ	Tampilkan petunjuk

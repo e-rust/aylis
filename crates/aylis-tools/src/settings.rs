@@ -9,7 +9,8 @@
 //! As chaves: `makensis`, `iscc`, `bundletool`, `wix` e `vscode`. A assinatura de código ([`crate::codesign`]): `signtool`,
 //! `sign_thumbprint`, `sign_pfx`, `sign_dlib`, `sign_dmd` e `sign_timestamp_url` (a senha do
 //! `.pfx` nunca: só a variável `AYLIS_SIGN_PASSWORD`). O iPhone ([`crate::ios_device`]):
-//! `ios_profile` (o `.mobileprovision`) e `ios_sign_identity` (o certificado). E a compilação dos projetos em Rust: `target_dir` (a pasta de
+//! `ios_profile` (o `.mobileprovision`) e `ios_sign_identity` (o certificado). O envio à App Store
+//! ([`crate::app_store`]): `asc_key_id`, `asc_issuer_id` e `asc_key_file` (o caminho do `.p8`, nunca o conteúdo). E a compilação dos projetos em Rust: `target_dir` (a pasta de
 //! compilação de todos os projetos), `cleanup_project_days` e `cleanup_shared_days` (os dias
 //! da limpeza) e `cleanup_min_free_gb` (o espaço livre mínimo no disco; veja [`crate::cleanup`]). E as origens dos pacotes de ferramentas
 //! ([`crate::toolpacks`]): `package_dirs` e `package_mirrors`, listas. E a ponte do MCP:
@@ -32,6 +33,12 @@ pub const TOOLS: &[(&str, &str)] = &[
     ("sign_dlib", "Ou na nuvem: a DLL do Trusted Signing (/dlib)"),
     ("sign_dmd", "Na nuvem: a conta e o perfil (/dmd, metadata.json)"),
     ("sign_timestamp_url", "Servidor de carimbo de tempo"),
+    // O iPhone e a App Store ([`crate::ios_device`], [`crate::app_store`]), só no macOS.
+    ("ios_profile", "Perfil de provisionamento (.mobileprovision)"),
+    ("ios_sign_identity", "Certificado (vazio: o que o perfil aceita)"),
+    ("asc_key_id", "Chave da API do App Store Connect: o Key ID"),
+    ("asc_issuer_id", "Chave da API do App Store Connect: o Issuer ID"),
+    ("asc_key_file", "Arquivo da chave (AuthKey_<Key ID>.p8)"),
 ];
 
 /// O arquivo das ferramentas: `%USERPROFILE%\.aylis\tools.json` (`~/.aylis` fora do Windows,

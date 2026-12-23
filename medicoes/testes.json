@@ -1,9 +1,9 @@
 {
   "_": "aylis-tool test-all: o resultado de cada alvo de teste do workspace (sem os tempos: duas rodadas boas dão o mesmo arquivo).",
   "summary": {
-    "targets": 514,
-    "failed": 0,
-    "tests": 3172,
+    "targets": 517,
+    "failed": 1,
+    "tests": 3193,
     "skipped": 45
   },
   "targets": {
@@ -592,6 +592,12 @@
     "aylis-controls/editors": {
       "status": "ok",
       "passed": 6,
+      "failed": 0,
+      "ignored": 0
+    },
+    "aylis-controls/embedded_forms_and_clicks": {
+      "status": "ok",
+      "passed": 4,
       "failed": 0,
       "ignored": 0
     },
@@ -1300,6 +1306,12 @@
     "aylis-controls/window_shape": {
       "status": "ok",
       "passed": 7,
+      "failed": 0,
+      "ignored": 0
+    },
+    "aylis-controls/word_and_emoji_hints": {
+      "status": "ok",
+      "passed": 4,
       "failed": 0,
       "ignored": 0
     },
@@ -2223,7 +2235,7 @@
     },
     "aylis-markdown/code_blocks_and_spans": {
       "status": "ok",
-      "passed": 18,
+      "passed": 19,
       "failed": 0,
       "ignored": 0
     },
@@ -2264,10 +2276,13 @@
       "ignored": 0
     },
     "aylis-media/audio_devices": {
-      "status": "ok",
-      "passed": 2,
-      "failed": 0,
-      "ignored": 0
+      "status": "falhou",
+      "passed": 1,
+      "failed": 1,
+      "ignored": 0,
+      "failures": [
+        "the_exclude_self_loopback_does_not_hear_this_app"
+      ]
     },
     "aylis-media/audio_outputs": {
       "status": "ok",
@@ -2307,7 +2322,7 @@
     },
     "aylis-media/lib": {
       "status": "ok",
-      "passed": 42,
+      "passed": 43,
       "failed": 0,
       "ignored": 0
     },
@@ -2392,6 +2407,12 @@
     "aylis-project/agents_coverage": {
       "status": "ok",
       "passed": 3,
+      "failed": 0,
+      "ignored": 0
+    },
+    "aylis-project/api_error_response": {
+      "status": "ok",
+      "passed": 1,
       "failed": 0,
       "ignored": 0
     },
@@ -2694,7 +2715,7 @@
     },
     "aylis-tools/lib": {
       "status": "ok",
-      "passed": 247,
+      "passed": 257,
       "failed": 0,
       "ignored": 2
     },

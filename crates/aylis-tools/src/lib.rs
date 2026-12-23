@@ -38,6 +38,7 @@ pub mod env_cache;
 pub mod github_ci;
 pub mod glibc;
 pub mod icons;
+pub mod app_store;
 pub mod ios_device;
 pub mod ide_script;
 pub mod ide_package;
