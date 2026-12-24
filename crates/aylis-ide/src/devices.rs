@@ -83,11 +83,11 @@ pub fn sync(ui: &mut Ui, state: &Shared, ids: &Ids) {
     let (items, index) = {
         let st = state.borrow();
         if st.devices.is_empty() {
-            ("nenhum aparelho conectado".to_string(), 0)
+            (aylis_core::texts(["nenhum aparelho conectado"]), 0)
         } else {
-            let labels: Vec<String> = st.devices.iter().map(|d| d.label().replace(';', ",")).collect();
+            let labels: Vec<String> = st.devices.iter().map(|d| d.label()).collect();
             let index = st.run_device.as_ref().and_then(|s| st.devices.iter().position(|d| &d.serial == s)).unwrap_or(0);
-            (labels.join(";"), index as i64)
+            (labels, index as i64)
         }
     };
     if ui.get::<ComboBox>(ids.device_combo).is_some_and(|c| c.items != items) {

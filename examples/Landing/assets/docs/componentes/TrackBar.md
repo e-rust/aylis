@@ -2,7 +2,7 @@
 
 ![TrackBar](img/TrackBar.png)
 
-Controle deslizante: arraste o polegar, clique no trilho, use as setas, Home/End e PageUp/PageDown. `on_change` traz o valor (também durante o arrasto).
+Controle deslizante: arraste o polegar, clique no trilho, use as setas, Home/End e PageUp/PageDown. `on_change` traz o valor (também durante o arrasto); `on_commit`, o valor em que o usuário parou: ao soltar o mouse ou a tecla e a cada dente da roda, só se o valor mudou (o que custa caro, como gravar ou pedir ao servidor, vai nele).
 
 **Paleta:** Standard · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
@@ -90,6 +90,7 @@ impl FrmTrackBarVolume {
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
 | `on_change` | o valor mudou (pelo usuário ou pelo código) | — |  |
+| `on_commit` | — | — |  |
 
 ## Em código
 

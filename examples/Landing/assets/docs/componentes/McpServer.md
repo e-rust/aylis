@@ -1,6 +1,6 @@
 # McpServer
 
-Liga o app a agentes de IA pelo MCP. `active` liga (fora do designer); `port` 0 escolhe uma porta livre (o endereço fica em `url`). Só aceita conexões deste computador, com o token.
+Liga o app a agentes de IA pelo MCP. `active` liga (fora do designer); `port` 0 escolhe uma porta livre (o endereço fica em `url`). Nasce aceitando só conexões deste computador, com o token. `allow_network` atende também os outros aparelhos da rede, e `require_token` desligado dispensa o token. **O risco:** o agente faz pelo app tudo o que o `expose_ui` e as ferramentas deixarem, e o tráfego vai sem cifra (HTTP). Na rede, com o token, quem escuta a rede pode lê-lo; na rede e sem o token, qualquer aparelho dela comanda o app. Use só numa rede de confiança, de preferência com `read_only` e com `forms`. Páginas de outros sites são recusadas sempre.
 
 **Paleta:** System · **componente não visual**
 
@@ -20,6 +20,13 @@ Liga o app a agentes de IA pelo MCP. `active` liga (fora do designer); `port` 0 
 | `read_only` | Somente leitura | lógico | Das ferramentas de tela, só as que leem (nenhuma muda a tela nem os registros). |
 | `forms` | Forms liberados | texto | Os forms que o agente alcança, por nome separados por vírgula; vazio: todos. |
 | `call_timeout` | Tempo limite da chamada | duração (ms) | Quanto uma chamada pode demorar, em milissegundos (vale ao ligar). |
+
+### Segurança
+
+| Propriedade | No Object Inspector | Tipo | O que faz |
+|---|---|---|---|
+| `allow_network` | Atender a rede | lógico | Atende também os outros aparelhos da rede. Desligado (o padrão), só este computador. |
+| `require_token` | Exigir token | lógico | Só atende quem manda o token (o padrão). Desligado, qualquer programa que alcance a porta comanda o app; com `allow_network`, qualquer aparelho da rede. |
 
 ## Eventos
 

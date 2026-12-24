@@ -625,8 +625,8 @@ pub struct Chart {
     pub kind: ChartKind,
     /// O título em cima do gráfico; vazio: sem título.
     pub title: String,
-    /// Os rótulos do eixo X (ou das fatias), separados por `;` (`Jan;Fev;Mar`).
-    pub labels: String,
+    /// Os rótulos do eixo X, ou das fatias (`["Jan", "Fev", "Mar"]`).
+    pub labels: Vec<String>,
     /// As séries, em JSON ([`CHART_SERIES`]): `[{"name": "Custos", "values": [5, 8, 9],
     /// "kind": "line", "right_axis": true, "color": "#EF4444"}]`.
     pub series: String,
@@ -672,6 +672,9 @@ pub struct Chart {
     pub area_opacity: f32,
     /// Onde fica a legenda: `top_right`, `top_left`, `top` ou `bottom`.
     pub legend_position: LegendPosition,
+    /// A dica de cada item da legenda, na ordem deles (as séries ou, nos tipos por rótulo, os
+    /// rótulos): o nome por extenso, a fonte do dado. Sem texto, vale a dica do controle.
+    pub legend_hints: Vec<String>,
     /// Barras deitadas empilhadas (com o tipo `horizontal_bar`).
     pub stacked: bool,
     /// Escreve o valor de cada barra (no formato do `value_format`): na ponta dela, ou dentro,
@@ -705,6 +708,9 @@ pub struct Chart {
     pressed: Cell<Option<Hit>>,
     hits: RefCell<Vec<Hit>>,
     legend_hits: RefCell<Vec<(RectF, usize)>>,
+    /// O item da legenda sob o mouse, e a dica do controle enquanto a do item está no lugar.
+    legend_hover: Option<usize>,
+    own_hint: Option<String>,
     plot: Cell<RectF>,
     /// Zoom: a parte visível do eixo X (de 0 a 1).
     window: Cell<(f64, f64)>,
@@ -750,7 +756,7 @@ impl Default for Chart {
             base,
             kind: ChartKind::Line,
             title: String::new(),
-            labels: "Jan;Fev;Mar;Abr;Mai;Jun".into(),
+            labels: aylis_core::texts(["Jan", "Fev", "Mar", "Abr", "Mai", "Jun"]),
             series: r#"[{"name":"Vendas","values":[12,19,15,24,28,33]},{"name":"Custos","values":[8,11,10,14,15,18]}]"#.into(),
             json: String::new(),
             legend: true,
@@ -773,6 +779,7 @@ impl Default for Chart {
             title_bold: true,
             area_opacity: 0.22,
             legend_position: LegendPosition::TopRight,
+            legend_hints: Vec::new(),
             stacked: false,
             colors: String::new(),
             center_text: String::new(),
@@ -788,6 +795,8 @@ impl Default for Chart {
             pressed: Cell::new(None),
             hits: RefCell::new(Vec::new()),
             legend_hits: RefCell::new(Vec::new()),
+            legend_hover: None,
+            own_hint: None,
             plot: Cell::new(RectF::default()),
             window: Cell::new((0.0, 1.0)),
             drag: Cell::new(None),
@@ -821,7 +830,7 @@ impl Chart {
     /// Troca rótulos e séries pelo código (com a animação, se ligada).
     pub fn set_data(&mut self, labels: Vec<String>, series: Vec<Series>) {
         self.start_animation();
-        self.labels = labels.join(";");
+        self.labels = labels.clone();
         self.series = series_text(&series);
         self.json.clear();
         self.data_labels = labels;
@@ -876,7 +885,7 @@ impl Chart {
         match name {
             "labels" | "series" => {
                 self.start_animation();
-                self.data_labels = if self.labels.is_empty() { Vec::new() } else { self.labels.split(';').map(|s| s.trim().to_string()).collect() };
+                self.data_labels = self.labels.iter().map(|s| s.trim().to_string()).collect();
                 self.data = parse_series(&self.series);
                 if self.data.is_empty() && !self.series.trim().is_empty() {
                     aylis_core::stderr_line!("aylis: Chart com `series` que não é uma lista de séries em JSON: nenhuma série");
@@ -978,6 +987,58 @@ impl Chart {
             })
             .collect::<Vec<_>>()
             .into()
+    }
+
+    /// O item da legenda no ponto `p` (no último desenho).
+    fn legend_at(&self, p: PointF) -> Option<usize> {
+        self.legend_hits.borrow().iter().find(|(r, _)| r.contains(p)).map(|(_, i)| *i)
+    }
+
+    /// O registro de um item da legenda, para os eventos dela: a série (e o `index` -1) ou, nos
+    /// tipos por rótulo, o rótulo da primeira série com o valor dele. `None`: nenhum item.
+    fn legend_record(&self, item: Option<usize>) -> ChartClick {
+        let Some(i) = item else { return ChartClick { series: -1, index: -1, ..Default::default() } };
+        if !self.kind.legend_by_label() {
+            return ChartClick { series: i as i64, index: -1, series_name: self.data.get(i).map(|s| s.name.clone()).unwrap_or_default(), ..Default::default() };
+        }
+        let first = self.data.first();
+        ChartClick {
+            series: 0,
+            index: i as i64,
+            series_name: first.map(|s| s.name.clone()).unwrap_or_default(),
+            label: self.data_labels.get(i).cloned().unwrap_or_default(),
+            value: first.and_then(|s| s.values.get(i)).copied().filter(|v| v.is_finite()).unwrap_or(0.0),
+        }
+    }
+
+    /// O mouse entrou num item da legenda ou saiu dele: a dica do item no lugar da do controle e o
+    /// `on_legend_hover`. `at`: o mouse (`None`: saiu do controle, e a dica já fechou).
+    fn hover_legend(&mut self, ctx: &mut EventCtx<'_>, item: Option<usize>, at: Option<PointF>) {
+        if item == self.legend_hover {
+            return;
+        }
+        self.legend_hover = item;
+        let hint = item.and_then(|i| self.legend_hints.get(i)).filter(|h| !h.is_empty()).cloned();
+        let changed = match (hint, self.own_hint.is_some()) {
+            (Some(hint), saved) => {
+                if !saved {
+                    self.own_hint = Some(self.base.hint().to_string());
+                }
+                self.base.set_hint(hint);
+                true
+            }
+            (None, true) => {
+                self.base.set_hint(self.own_hint.take().unwrap_or_default());
+                true
+            }
+            (None, false) => false,
+        };
+        if let Some(at) = at.filter(|_| changed) {
+            let shown = !self.base.hint().is_empty();
+            ctx.ui.restart_hint(ctx.id, shown, at);
+        }
+        let args = EventArgs::Text(serde_json::to_string(&self.legend_record(item)).unwrap_or_default());
+        ctx.fire("on_legend_hover", args);
     }
 
     /// Esconde ou mostra o item da legenda `index` (uma série ou, nos tipos por rótulo, um
@@ -1218,7 +1279,7 @@ impl Component for Chart {
     properties! {
         kind: ChartKind => "Appearance",
         title: String => "Appearance",
-        labels: String as List => "Data",
+        labels: Vec<String> => "Data",
         series: String as RecordList(&CHART_SERIES) => "Data",
         json: String => "Data",
         legend: bool => "Appearance",
@@ -1240,6 +1301,7 @@ impl Component for Chart {
         title_bold: bool => "Appearance",
         area_opacity: f32 => "Appearance",
         legend_position: LegendPosition => "Appearance",
+        legend_hints: Vec<String> => "Data",
         stacked: bool => "Appearance",
         show_values: bool => "Appearance",
         colors: String => "Appearance",
@@ -1249,7 +1311,7 @@ impl Component for Chart {
         highlight_index: i64 [min(-1.0)] => "Data",
         border_width: Option<f32> => "Appearance",
         select_range: bool => "Behavior";
-        events: on_hover: i64, on_click: ChartClick;
+        events: on_hover: i64, on_click: ChartClick, on_legend_click: ChartClick, on_legend_hover: ChartClick;
         on_set: sync
     }
 
@@ -1283,6 +1345,7 @@ impl Component for Chart {
             ctx.repaint();
         }
         self.announce_hover(ctx, hit.map(|h| h.index));
+        self.hover_legend(ctx, self.legend_at(event.position), Some(event.position));
         // Com o `sync`, o mouse move o cursor de todos os ligados.
         if self.sync.is_some() {
             let value = if self.plot.get().contains(event.position) { self.x_value_at(event.position.x, hit) } else { None };
@@ -1293,6 +1356,7 @@ impl Component for Chart {
     fn pointer_leave(&mut self, ctx: &mut EventCtx<'_>) {
         self.hovered.set(None);
         self.announce_hover(ctx, None);
+        self.hover_legend(ctx, None, None);
         if self.sync.is_some() {
             self.publish(ctx, SyncKind::Cursor, None);
         }
@@ -1300,10 +1364,16 @@ impl Component for Chart {
     }
 
     fn pointer_down(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
-        let legend = self.legend_hits.borrow().iter().find(|(r, _)| r.contains(event.position)).map(|(_, i)| *i);
+        let legend = self.legend_at(event.position);
         self.skip_click.set(false);
         if let Some(i) = legend {
-            self.toggle_legend(i);
+            // O `on_legend_click` pergunta antes: o `ui.refuse` no handler deixa o item como está
+            // (o app usa o clique para outra coisa).
+            let args = EventArgs::Text(serde_json::to_string(&self.legend_record(Some(i))).unwrap_or_default());
+            let refused = matches!(ctx.ui.ask(ctx.id, "on_legend_click", &args), aylis_core::question::Asked::Answered(aylis_core::question::Answer::Refused(_)));
+            if !refused {
+                self.toggle_legend(i);
+            }
             self.pressed.set(None);
             self.skip_click.set(true);
             ctx.repaint();

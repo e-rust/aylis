@@ -597,7 +597,7 @@ fn block_editor_keeps_objects_between_paragraphs_with_methods_by_name() {
     let second = ui.add(Panel::default(), form);
     ui.invoke(editor, "insert_object", &[PropValue::from("b"), PropValue::Component(Some(second)), PropValue::Float(30.0)]).unwrap();
     assert_eq!(document(&mut ui, editor), doc(&[("text", "abc"), ("object", "a"), ("text", "d"), ("object", "b"), ("text", "ef")]));
-    assert_eq!(ui.invoke(editor, "object_keys", &[]).unwrap(), PropValue::String("a;b".into()));
+    assert_eq!(ui.invoke(editor, "object_keys", &[]).unwrap(), PropValue::List(vec!["a".into(), "b".into()]));
     assert!(ui.invoke(editor, "insert_object", &[PropValue::from("a"), PropValue::Component(Some(form)), PropValue::Float(10.0)]).is_err(), "chave repetida");
     assert_eq!(ui.invoke(editor, "remove_object", &[PropValue::from("a")]).unwrap(), PropValue::Bool(true));
     assert!(!ui.contains(card), "o componente sai");

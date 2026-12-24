@@ -24,8 +24,8 @@ Segmentador de filtro (o "slicer" dos painéis): os valores como botões; marcar
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `items` | Itens | texto | Os valores que viram botões, separados por `;`. |
-| `selected` | Escolhidos | texto | Os valores marcados, separados por `;`; vazio: todos (sem filtro). |
+| `items` | Itens | lista de textos (`["a", "b"]`) | Os valores que viram botões. |
+| `selected` | Escolhidos | lista de textos (`["a", "b"]`) | Os valores marcados; vazio: todos (sem filtro). |
 
 ## Eventos
 

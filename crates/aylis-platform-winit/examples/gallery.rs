@@ -99,7 +99,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let _ = ui.set_prop(e1, "text", "11987654321");
             let mut e2 = Edit::new("joao@");
             e2.label = "E-mail".into();
-            e2.rules = "required;email".into();
+            e2.rules = aylis_core::texts(["required", "email"]);
             e2.error = "E-mail inválido".into();
             top(ui, p, e2, 54.0);
             let mut e3 = Edit::new("12,50");
@@ -140,7 +140,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let g = ui.add(
             with(|x: &mut ChipGroup| {
                 x.multiple = true;
-                x.selected = "Todos;Fechados".into();
+                x.selected = aylis_core::texts(["Todos", "Fechados"]);
             }),
             flow,
         );
@@ -216,7 +216,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ui,
             p,
             with(|x: &mut SkeletonLoader| {
-                x.layout = "list-item;text;text".into();
+                x.layout = aylis_core::texts(["list-item", "text", "text"]);
             }),
             110.0,
         );
@@ -270,7 +270,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             );
             let _ = ui.set_prop(c, "date", "2026-10-12");
             let _ = ui.set_prop(c, "end_date", "2026-10-16");
-            let _ = ui.set_prop(c, "events", "2026-10-20;2026-10-25");
+            let _ = ui.set_prop(c, "events", ["2026-10-20", "2026-10-25"]);
             ui.control_mut(c).unwrap().set_align(Align::Client);
         },
     );
@@ -349,7 +349,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let _ = ui.set_prop(spark, "series", r#"[{"name":"Vendas","values":[4,6,5,9,7,11,10,14,12,16]}]"#);
             let heat = ui.create("Chart.heatmap", Some(p)).unwrap();
             ui.control_mut(heat).unwrap().set_align(Align::Client);
-            let _ = ui.set_prop(heat, "labels", "S;T;Q;Q;S;S;D");
+            let _ = ui.set_prop(heat, "labels", ["S", "T", "Q", "Q", "S", "S", "D"]);
             let _ = ui.set_prop(
                 heat,
                 "series",
@@ -376,7 +376,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ui,
                 p,
                 with(|x: &mut FileDropZone| {
-                    x.files = "C:\\fotos\\praia.png;C:\\docs\\contrato.pdf".into();
+                    x.files = aylis_core::texts(["C:\\fotos\\praia.png", "C:\\docs\\contrato.pdf"]);
                 }),
                 150.0,
             );
@@ -416,7 +416,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let _ = ui.set_prop(l, "highlight", "sao");
         let g = top(ui, p, ChipGroup::default(), 40.0);
         let _ = ui.set_prop(g, "wrap", false);
-        let _ = ui.set_prop(g, "items", "Todos;Rust;Pascal;Python;Go;Kotlin;Swift;TypeScript");
+        let _ = ui.set_prop(g, "items", ["Todos", "Rust", "Pascal", "Python", "Go", "Kotlin", "Swift", "TypeScript"]);
         let sb = top(ui, p, ScrollBox::default(), 70.0);
         let _ = ui.set_prop(sb, "horizontal", true);
         for i in 0..8 {

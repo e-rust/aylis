@@ -1,6 +1,6 @@
 //! Os projetos de serviço (`kind: service`): o console ([`crate::console`]) com o ciclo de
 //! serviço do sistema, avisado pelo componente `ServiceEvents` do DataModule (`on_start`,
-//! `on_stop`, `on_pause`, `on_continue`).
+//! `on_stop`, `on_pause`, `on_continue` e, no Windows, o `on_session_change`).
 //!
 //! ```ignore
 //! fn main() -> Result<(), aylis::Error> {
@@ -18,7 +18,9 @@
 //! - **`--install`** registra o serviço no sistema com o nome, o nome mostrado, a descrição e o
 //!   início do `service` do projeto (precisa de administrador: no Windows o `sc create`; no Linux
 //!   a unidade em `/etc/systemd/system` e o `systemctl enable`; no macOS o `.plist` em
-//!   `/Library/LaunchDaemons` e o `launchctl`); **`--uninstall`** para e tira.
+//!   `/Library/LaunchDaemons` e o `launchctl`); **`--uninstall`** para e tira. No Linux, com o
+//!   `scope: user` do projeto, o serviço é do usuário que o registra, sem o root: a unidade em
+//!   `~/.config/systemd/user` e o `systemctl --user`.
 //!
 //! O programa termina depois do `on_stop` (o laço não acaba sozinho, como o console). Se ele
 //! fechar por conta própria (`ui.request_close()`), o `on_stop` roda também, uma vez só.
@@ -145,6 +147,13 @@ fn control(ui: &mut Ui, request: ServiceControl) {
             fire_all(ui, "on_pause");
             status.paused(allow_pause);
         }
+        ServiceControl::Session(change, session) => {
+            let args = EventArgs::Text(serde_json::json!({ "change": change.name(), "session": session, "user": aylis_platform_console::session_user(session) }).to_string());
+            for c in service_events(ui) {
+                ui.fire(c, "on_session_change", &args);
+            }
+            ui.process_events();
+        }
         ServiceControl::Continue if allow_pause => {
             fire_all(ui, "on_continue");
             status.running(allow_pause);
@@ -209,7 +218,7 @@ fn serve_ui(ui: &mut Ui, router: &Router, status: Status) -> u32 {
     let before = errors.get();
     fire_all(ui, "on_start");
     if errors.get() > before {
-        eprintln!("o on_start recusou: o serviço não começa");
+        aylis_core::stderr_line!("o on_start recusou: o serviço não começa");
         ui.fire_terminate();
         return 1;
     }
@@ -240,13 +249,16 @@ fn run_foreground(app: impl Fn() -> Result<Application, Error>) -> Result<(), Er
 #[cfg(windows)]
 fn run_windows(app: impl Fn() -> Result<Application, Error> + Send + 'static) -> Result<(), Error> {
     aylis_platform_console::run_windows_service(move |scm, set_control| {
+        // O stderr de um serviço não vai a lugar nenhum: os erros vão para o Log de Eventos.
+        aylis_core::set_line_sink(aylis_platform_console::event_log::write);
+        aylis_platform_console::event_log::log_panics();
         let router = Router::default();
         set_control(router.control_fn());
         let status = Status { scm: Some(scm) };
         let code = match app() {
             Ok(app) => serve(app, &router, status),
             Err(e) => {
-                eprintln!("o serviço não começou: {e}");
+                aylis_core::stderr_line!("o serviço não começou: {e}");
                 1
             }
         };
@@ -270,7 +282,7 @@ pub fn uninstall(project: &aylis_project::Project) -> Result<String, Error> {
     if !aylis_project::valid_service_name(&name) {
         return Err(format!("'{name}' não serve como nome de serviço").into());
     }
-    uninstall_on_system(&name)
+    uninstall_on_system(project, &name)
 }
 
 /// Roda um programa do sistema com os argumentos separados (sem shell) e devolve o erro com a
@@ -293,6 +305,9 @@ fn install_on_system(project: &aylis_project::Project, name: &str, exe: &std::pa
     };
     let bin = format!("\"{}\" --service", exe.display());
     system("sc.exe", &["create", name, "binPath=", &bin, "start=", start, "DisplayName=", project.service_display_name()])?;
+    // Sem o registro, os erros são gravados do mesmo jeito, só que com um aviso do Visualizador
+    // antes do texto.
+    let _ = aylis_platform_console::event_log::register(name);
     if !project.service.description.trim().is_empty() {
         system("sc.exe", &["description", name, project.service.description.trim()])?;
     }
@@ -306,35 +321,67 @@ fn install_on_system(project: &aylis_project::Project, name: &str, exe: &std::pa
 }
 
 #[cfg(windows)]
-fn uninstall_on_system(name: &str) -> Result<String, Error> {
+fn uninstall_on_system(_project: &aylis_project::Project, name: &str) -> Result<String, Error> {
     // Parado ou não, segue para tirar.
     let _ = system("sc.exe", &["stop", name]);
     system("sc.exe", &["delete", name])?;
+    aylis_platform_console::event_log::unregister(name);
     Ok(format!("serviço '{name}' removido"))
+}
+
+/// Onde fica a unidade do systemd, e os argumentos do `systemctl` antes do comando.
+#[cfg(all(target_os = "linux", not(target_os = "android")))]
+fn systemd_place(project: &aylis_project::Project) -> Result<(std::path::PathBuf, &'static [&'static str]), Error> {
+    if project.service.scope == aylis_project::ServiceScope::System {
+        return Ok(("/etc/systemd/system".into(), &[]));
+    }
+    if std::env::var_os("SUDO_USER").is_some() {
+        return Err("este serviço é do usuário, e não do computador: rode sem o sudo".into());
+    }
+    let absolute = |name: &str| std::env::var_os(name).map(std::path::PathBuf::from).filter(|p| p.is_absolute());
+    let config = absolute("XDG_CONFIG_HOME").or_else(|| absolute("HOME").map(|h| h.join(".config"))).ok_or("não achei a pasta do usuário (o HOME)")?;
+    Ok((config.join("systemd/user"), &["--user"]))
+}
+
+#[cfg(all(target_os = "linux", not(target_os = "android")))]
+fn systemctl(scope: &[&str], args: &[&str]) -> Result<(), Error> {
+    system("systemctl", &[scope, args].concat())
 }
 
 #[cfg(all(target_os = "linux", not(target_os = "android")))]
 fn install_on_system(project: &aylis_project::Project, name: &str, exe: &std::path::Path) -> Result<String, Error> {
-    let unit = std::path::Path::new("/etc/systemd/system").join(format!("{name}.service"));
-    std::fs::write(&unit, aylis_project::service::systemd_unit(project, &exe.display().to_string()))
-        .map_err(|e| format!("não consegui gravar {} (rode como root: sudo): {e}", unit.display()))?;
-    system("systemctl", &["daemon-reload"])?;
-    if project.service.start == aylis_project::ServiceStart::Auto {
-        system("systemctl", &["enable", "--now", name])?;
-        Ok(format!("serviço '{name}' registrado e iniciado ({})", unit.display()))
-    } else {
-        Ok(format!("serviço '{name}' registrado ({}); para começar: systemctl start {name}", unit.display()))
+    let (dir, scope) = systemd_place(project)?;
+    let user = !scope.is_empty();
+    let unit = dir.join(format!("{name}.service"));
+    let hint = if user { "" } else { " (rode como root: sudo)" };
+    let fault = |e: std::io::Error| format!("não consegui gravar {}{hint}: {e}", unit.display());
+    if user {
+        std::fs::create_dir_all(&dir).map_err(fault)?;
     }
+    std::fs::write(&unit, aylis_project::service::systemd_unit(project, &exe.display().to_string())).map_err(fault)?;
+    systemctl(scope, &["daemon-reload"])?;
+    let mut done = if project.service.start == aylis_project::ServiceStart::Auto {
+        systemctl(scope, &["enable", "--now", name])?;
+        format!("serviço '{name}' registrado e iniciado ({})", unit.display())
+    } else {
+        format!("serviço '{name}' registrado ({}); para começar: systemctl {}start {name}", unit.display(), if user { "--user " } else { "" })
+    };
+    if user {
+        done.push_str("\nEle começa quando você entra e para quando você sai; para rodar também sem ninguém: loginctl enable-linger");
+    }
+    Ok(done)
 }
 
 #[cfg(all(target_os = "linux", not(target_os = "android")))]
-fn uninstall_on_system(name: &str) -> Result<String, Error> {
-    let _ = system("systemctl", &["disable", "--now", name]);
-    let unit = std::path::Path::new("/etc/systemd/system").join(format!("{name}.service"));
+fn uninstall_on_system(project: &aylis_project::Project, name: &str) -> Result<String, Error> {
+    let (dir, scope) = systemd_place(project)?;
+    let _ = systemctl(scope, &["disable", "--now", name]);
+    let unit = dir.join(format!("{name}.service"));
     if unit.exists() {
-        std::fs::remove_file(&unit).map_err(|e| format!("não consegui apagar {} (rode como root: sudo): {e}", unit.display()))?;
+        let hint = if scope.is_empty() { " (rode como root: sudo)" } else { "" };
+        std::fs::remove_file(&unit).map_err(|e| format!("não consegui apagar {}{hint}: {e}", unit.display()))?;
     }
-    system("systemctl", &["daemon-reload"])?;
+    systemctl(scope, &["daemon-reload"])?;
     Ok(format!("serviço '{name}' removido"))
 }
 
@@ -348,7 +395,7 @@ fn install_on_system(project: &aylis_project::Project, name: &str, exe: &std::pa
 }
 
 #[cfg(target_os = "macos")]
-fn uninstall_on_system(name: &str) -> Result<String, Error> {
+fn uninstall_on_system(_project: &aylis_project::Project, name: &str) -> Result<String, Error> {
     let _ = system("launchctl", &["bootout", &format!("system/{name}")]);
     let plist = std::path::Path::new("/Library/LaunchDaemons").join(format!("{name}.plist"));
     if plist.exists() {
@@ -363,6 +410,34 @@ fn install_on_system(_project: &aylis_project::Project, _name: &str, _exe: &std:
 }
 
 #[cfg(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))]
-fn uninstall_on_system(_name: &str) -> Result<String, Error> {
+fn uninstall_on_system(_project: &aylis_project::Project, _name: &str) -> Result<String, Error> {
     Err("serviços do sistema só no Windows, no Linux e no macOS".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aylis_controls_system::{ServiceEvents, ServiceSession, ServiceSessionChange};
+    use aylis_core::EventValue;
+
+    /// O aviso de sessão do sistema chega ao `on_session_change`, com o registro tipado.
+    #[test]
+    fn a_session_change_reaches_the_service_events() {
+        let mut ui = Ui::new();
+        let id = ui.add_root(ServiceEvents::default());
+        let seen: std::rc::Rc<std::cell::RefCell<Vec<ServiceSession>>> = Default::default();
+        let log = seen.clone();
+        ui.on(id, "on_session_change", move |_, _, args| log.borrow_mut().extend(ServiceSession::from_args(args)));
+        let router = Router::default();
+        router.ready(&ui);
+        let send = router.control_fn();
+        // Um número de sessão que não existe: sem usuário.
+        use aylis_platform_console::SessionChange as Change;
+        let all = [Change::Logon, Change::Logoff, Change::Lock, Change::Unlock, Change::ConsoleConnect, Change::ConsoleDisconnect, Change::RemoteConnect, Change::RemoteDisconnect];
+        std::thread::spawn(move || all.into_iter().for_each(|c| send(ServiceControl::Session(c, 987_654)))).join().unwrap();
+        ui.process_posted();
+        use ServiceSessionChange::*;
+        let expected = [Logon, Logoff, Lock, Unlock, ConsoleConnect, ConsoleDisconnect, RemoteConnect, RemoteDisconnect];
+        assert_eq!(*seen.borrow(), expected.map(|change| ServiceSession { change, session: 987_654, user: String::new() }));
+    }
 }

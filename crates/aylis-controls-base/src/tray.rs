@@ -51,8 +51,8 @@ impl PropEnum for BalloonStyle {
 
 /// Ícone na bandeja. Não visual (fica no form, como o `Timer`).
 pub struct TrayIcon {
-    /// Arquivos dos quadros (PNG, ICO), separados por `;`: um = parado; vários = animação.
-    pub icons: String,
+    /// Arquivos dos quadros (PNG, ICO): um = parado; vários = animação.
+    pub icons: Vec<String>,
     /// Tempo de cada quadro da animação (ms).
     pub interval: u32,
     /// A dica que aparece com o mouse parado em cima do ícone.
@@ -94,7 +94,7 @@ pub struct TrayIcon {
     /// programa que o app substitui, no mesmo caminho, herda o lugar dele. Um por ícone. Só no
     /// Windows.
     pub tray_uid: u32,
-    loaded: RefCell<(String, Vec<Arc<Vec<u8>>>)>,
+    loaded: RefCell<(Vec<String>, Vec<Arc<Vec<u8>>>)>,
     menu: Cell<Option<ComponentId>>,
     /// O último balão clássico pedido (a plataforma mostra quando o `serial` muda).
     balloon: Option<aylis_core::tray::TrayBalloon>,
@@ -103,7 +103,7 @@ pub struct TrayIcon {
 impl Default for TrayIcon {
     fn default() -> Self {
         Self {
-            icons: String::new(),
+            icons: Vec::new(),
             interval: 250,
             hint: String::new(),
             badge: String::new(),
@@ -126,7 +126,7 @@ impl Default for TrayIcon {
 
 impl TrayIcon {
     fn files(&self) -> Vec<String> {
-        self.icons.split(';').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect()
+        self.icons.iter().map(String::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect()
     }
 
     /// Lê os quadros (do app ou do disco), se mudaram.
@@ -332,7 +332,7 @@ impl Component for TrayIcon {
     }
 
     properties! {
-        icons: String => "Appearance",
+        icons: Vec<String> => "Appearance",
         interval: u32 as Duration => "Appearance",
         hint: String => "Behavior",
         badge: String => "Appearance",

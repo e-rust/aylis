@@ -21,6 +21,9 @@
 //! [`GRAPH_CABLE`], [`GRAPH_ZONE`]) e seguem o que o usuário faz (arrastar um nó muda o `x` e o
 //! `y` dele; ligar e apagar cabos mudam o `cables`), e os métodos do `invoke` (`add_node`,
 //! `connect`, `set_level`...) mexem num item só.
+//!
+//! O app que tem a própria lista (os aparelhos que o sistema informa) entrega a nova inteira ao
+//! [`NodeGraph::sync`]: o que continua nela fica onde o usuário pôs, mesmo no meio de um arrasto.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -605,6 +608,66 @@ impl NodeGraph {
         }
     }
 
+    /// Troca os nós e os cabos pelos da lista nova, sem mexer no que o usuário fez: o nó que
+    /// continua (pelo id) fica na posição, na ordem e no deslizar de agora, com o arrasto em
+    /// curso, e com o nível do medidor, se o novo não trouxer um (`None` ou 0). O resto dele (o
+    /// título, a cor, os selos...) vem do novo. O nó que não existia entra na posição dele; o que
+    /// saiu da lista sai, com a seleção e o arrasto dele. O cabo sem um dos nós fica guardado e
+    /// não aparece, como no `connect`. O zoom e o deslocamento da vista não mudam.
+    pub fn sync(&mut self, nodes: Vec<GraphNode>, cables: Vec<GraphCable>) {
+        // Id repetido: vale o último, no lugar do primeiro (como no `add_node`).
+        let mut at: HashMap<String, usize> = HashMap::with_capacity(nodes.len());
+        let mut incoming: Vec<Option<GraphNode>> = Vec::with_capacity(nodes.len());
+        for n in nodes {
+            match at.get(&n.id) {
+                Some(&i) => incoming[i] = Some(n),
+                None => {
+                    at.insert(n.id.clone(), incoming.len());
+                    incoming.push(Some(n));
+                }
+            }
+        }
+        // Os de agora, na ordem deles (o que o usuário clicou está por cima), e depois os novos.
+        let mut out = Vec::with_capacity(incoming.len());
+        for old in std::mem::take(&mut self.nodes.0) {
+            let Some(mut n) = at.get(&old.id).and_then(|&i| incoming[i].take()) else { continue };
+            n.position = old.position;
+            if n.level.is_none_or(|l| l <= 0.0) {
+                n.level = old.level.or(n.level);
+            }
+            out.push(n);
+        }
+        out.extend(incoming.into_iter().flatten());
+        self.nodes.0 = out;
+        let mut seen: HashMap<String, usize> = HashMap::with_capacity(cables.len());
+        let mut list: Vec<GraphCable> = Vec::with_capacity(cables.len());
+        for c in cables {
+            match seen.get(&c.id) {
+                Some(&i) => list[i] = c,
+                None => {
+                    seen.insert(c.id.clone(), list.len());
+                    list.push(c);
+                }
+            }
+        }
+        self.cables.0 = list;
+        // O que apontava para um item que saiu.
+        let gone = match &self.selection {
+            GraphSelection::Node(id) => !at.contains_key(id),
+            GraphSelection::Cable(id) => !seen.contains_key(id),
+            GraphSelection::None => false,
+        };
+        if gone {
+            self.selection = GraphSelection::None;
+        }
+        if matches!(&self.drag, Drag::Node { id, .. } | Drag::Wire { from: id, .. } if !at.contains_key(id)) {
+            self.drag = Drag::None;
+        }
+        self.glides.borrow_mut().retain(|id, _| at.contains_key(id));
+        // É um índice na lista de antes: o próximo movimento do mouse acha a porta de novo.
+        self.hover_port.set(None);
+    }
+
     pub fn node(&self, id: &str) -> Option<&GraphNode> {
         self.nodes.iter().find(|n| n.id == id)
     }
@@ -975,6 +1038,7 @@ impl Component for NodeGraph {
         use PropKind::{Bool, Float, Record, String};
         const METHODS: &[MethodInfo] = &[
             MethodInfo::new("add_node", &[Record(&GRAPH_NODE)], None).params(&["node"]),
+            MethodInfo::new("sync", &[PropKind::RecordList(&GRAPH_NODE), PropKind::RecordList(&GRAPH_CABLE)], None).params(&["nodes", "cables"]),
             MethodInfo::new("remove_node", &[String], None).params(&["id"]),
             MethodInfo::new("node", &[String], Some(Record(&GRAPH_NODE))).params(&["id"]),
             MethodInfo::new("move_node", &[String, Float, Float], None).params(&["id", "x", "y"]),
@@ -1009,6 +1073,19 @@ impl Component for NodeGraph {
             "add_node" => {
                 let node: NodeRecord = serde_json::from_value(record(0)?).map_err(|e| format!("NodeGraph.add_node: {e}"))?;
                 self.add_node(node.into_item());
+                PropValue::Null
+            }
+            "sync" => {
+                // Um JSON errado recusa a chamada: não pode virar uma lista vazia e apagar tudo.
+                fn list<T: serde::de::DeserializeOwned>(text: &str, what: &str) -> Result<Vec<T>, std::string::String> {
+                    if text.trim().is_empty() {
+                        return Ok(Vec::new());
+                    }
+                    serde_json::from_str(text).map_err(|e| format!("NodeGraph.sync: {what}: {e}"))
+                }
+                let nodes: Vec<NodeRecord> = list(&text(0)?, "nodes")?;
+                let cables: Vec<CableRecord> = list(&text(1)?, "cables")?;
+                self.sync(nodes.into_iter().map(NodeRecord::into_item).collect(), cables.into_iter().map(CableRecord::into_item).collect());
                 PropValue::Null
             }
             "remove_node" => {

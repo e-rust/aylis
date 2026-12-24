@@ -43,15 +43,15 @@ fn parse(json: &str) -> Vec<Map<String, Value>> {
 /// O nome do item na lista: o primeiro campo de texto preenchido.
 fn caption(record: &RecordInfo, item: &Map<String, Value>, index: usize, unnamed: &str) -> String {
     let text = record.fields.iter().filter(|(_, k)| *k == PropKind::String).find_map(|(f, _)| item.get(*f).and_then(Value::as_str).filter(|s| !s.trim().is_empty()));
-    // O `;` separa os itens do ListBox.
-    text.map_or_else(|| unnamed.replace("{}", &(index + 1).to_string()), |t| t.replace(';', ","))
+    text.map_or_else(|| unnamed.replace("{}", &(index + 1).to_string()), str::to_string)
 }
 
 /// O valor do campo como o editor de texto mostra (a lista: os itens separados por `; `).
 fn field_text(kind: PropKind, value: Option<&Value>) -> String {
     match (kind, value) {
         (_, None | Some(Value::Null)) => String::new(),
-        (PropKind::List | PropKind::NumberList, Some(Value::Array(a))) => a.iter().map(|x| x.as_str().map_or_else(|| x.to_string(), str::to_string)).collect::<Vec<_>>().join("; "),
+        (PropKind::List, Some(Value::Array(a))) => aylis_core::list_to_line(&a.iter().map(|x| x.as_str().map_or_else(|| x.to_string(), str::to_string)).collect::<Vec<_>>()),
+        (PropKind::NumberList, Some(Value::Array(a))) => a.iter().map(|x| x.as_str().map_or_else(|| x.to_string(), str::to_string)).collect::<Vec<_>>().join("; "),
         (_, Some(Value::String(s))) => s.clone(),
         (_, Some(v)) => v.to_string(),
     }
@@ -66,7 +66,7 @@ fn text_value(kind: PropKind, text: &str) -> Option<Value> {
     Some(match kind {
         PropKind::Int => t.parse::<i64>().map(Value::from).unwrap_or_else(|_| Value::from(t)),
         PropKind::Float => t.replace(',', ".").parse::<f64>().map(Value::from).unwrap_or_else(|_| Value::from(t)),
-        PropKind::List => Value::Array(t.split(';').map(str::trim).filter(|s| !s.is_empty()).map(Value::from).collect()),
+        PropKind::List => Value::from(aylis_core::list_from_line(t)),
         PropKind::NumberList => Value::Array(t.split(';').filter_map(|s| s.trim().replace(',', ".").parse::<f64>().ok()).map(Value::from).collect()),
         _ => Value::from(t),
     })

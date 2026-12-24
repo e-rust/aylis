@@ -59,7 +59,7 @@ impl SpellProvider for SystemSpellChecker {
 #[derive(Default)]
 struct ListEngine {
     /// A lista e o arquivo de que o motor foi montado (montado de novo quando mudam).
-    words: String,
+    words: Vec<String>,
     file: String,
     /// O arquivo já foi lido (com o que veio dele).
     file_words: Option<Vec<String>>,
@@ -71,14 +71,14 @@ struct ListEngine {
 }
 
 impl ListEngine {
-    fn configure(&mut self, words: &str, file: &str) {
+    fn configure(&mut self, words: &[String], file: &str) {
         if self.words == words && self.file == file {
             return;
         }
         if self.file != file {
             self.file_words = None;
         }
-        self.words = words.to_string();
+        self.words = words.to_vec();
         self.file = file.to_string();
         self.rebuild();
     }
@@ -86,7 +86,8 @@ impl ListEngine {
     fn rebuild(&mut self) {
         let terms: Vec<String> = self
             .words
-            .split(';')
+            .iter()
+            .map(String::as_str)
             .chain(self.file_words.iter().flatten().map(String::as_str))
             .chain(self.learned.iter().map(String::as_str))
             .map(str::trim)
@@ -141,7 +142,7 @@ impl TextAssist for ListEngine {
 }
 
 /// Os termos do negócio (produtos, clientes, siglas) para o corretor e o completar: numa
-/// lista (`words`, separados por `;`) ou num arquivo dos assets (`file`, um por linha). A
+/// lista (`words`) ou num arquivo dos assets (`file`, um por linha). A
 /// lista conhece os termos; o resto do idioma fica com quem vem depois: o `fallback` (outro
 /// provedor do corretor) ou, sem ele, o do sistema (`use_system`). Sem nenhum dos dois, a
 /// lista é um dicionário fechado (o que não está nela é marcado).
@@ -149,8 +150,8 @@ impl TextAssist for ListEngine {
 /// "Adicionar ao dicionário" põe a palavra na lista em execução e dispara `on_add_word`
 /// com ela (o app grava onde quiser).
 pub struct WordListSpellChecker {
-    /// Os termos, separados por `;`.
-    pub words: String,
+    /// Os termos.
+    pub words: Vec<String>,
     /// Um arquivo dos assets com mais termos, um por linha (`assets/termos.txt`).
     pub file: String,
     /// Quem confere depois da lista (outro provedor do corretor).
@@ -163,14 +164,14 @@ pub struct WordListSpellChecker {
 
 impl Default for WordListSpellChecker {
     fn default() -> Self {
-        Self { words: String::new(), file: String::new(), fallback: None, use_system: true, engine: Rc::default() }
+        Self { words: Vec::new(), file: String::new(), fallback: None, use_system: true, engine: Rc::default() }
     }
 }
 
 impl WordListSpellChecker {
     /// Uma lista com estes termos (o do sistema depois).
     pub fn new(words: &[&str]) -> Self {
-        Self { words: words.join(";"), ..Self::default() }
+        Self { words: aylis_core::texts(words.iter().copied()), ..Self::default() }
     }
 }
 
@@ -180,7 +181,7 @@ impl Component for WordListSpellChecker {
     }
 
     properties! {
-        words: String as List => "Data",
+        words: Vec<String> => "Data",
         file: String => "Data",
         fallback: Option<ComponentId> => "Behavior",
         use_system: bool => "Behavior";

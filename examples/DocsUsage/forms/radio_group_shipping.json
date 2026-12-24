@@ -12,7 +12,7 @@
         "class": "RadioGroup",
         "name": "rgFrete",
         "caption": "Frete",
-        "items": "Retirar na loja;Econômico;Expresso",
+        "items": ["Retirar na loja", "Econômico", "Expresso"],
         "item_index": 0,
         "on_change": "rg_frete_change",
         "align": "top"

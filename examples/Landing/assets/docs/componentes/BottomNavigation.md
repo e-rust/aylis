@@ -12,7 +12,7 @@ Barra de navegação do rodapé (o `v-bottom-navigation`, a "navigation bar" do 
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `icons` | Ícones | lista de textos (separados por `;`) | Os ícones dos destinos, na mesma ordem, separados por `;`. |
+| `icons` | Ícones | lista de textos (`["a", "b"]`) | Os ícones dos destinos, na mesma ordem. |
 
 ### Comportamento
 
@@ -24,7 +24,7 @@ Barra de navegação do rodapé (o `v-bottom-navigation`, a "navigation bar" do 
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `items` | Itens | lista de textos (separados por `;`) | Os nomes dos destinos, separados por `;`. |
+| `items` | Itens | lista de textos (`["a", "b"]`) | Os nomes dos destinos. |
 | `item_index` | Item escolhido | inteiro | O destino escolhido (a partir de 0). |
 
 ## Eventos

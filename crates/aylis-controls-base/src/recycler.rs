@@ -24,6 +24,11 @@
 //! [`VirtualList::set_kind`]) diz qual vale em cada item. O cabeçalho é outro componente, o
 //! `ListHeader`, que alinha títulos a componentes do modelo pelo nome.
 //!
+//! A galeria que se ajusta: com `min_column_width`, a lista põe quantas colunas couberem na
+//! largura (e as estica para preenchê-la), e com `item_aspect_ratio` a altura do item segue a
+//! largura dele, mais o `item_extra_height` (o rodapé com o nome). Ao mudar de tamanho, o item
+//! à vista no começo continua à vista.
+//!
 //! O chat: `anchor: end` abre no fim e fica no fim quando chegam itens (se já estava lá);
 //! `load_more_at: start` (ou `both`) pede as mensagens antigas pelo `on_load_previous`, e
 //! [`VirtualList::insert_items`] as põe no começo sem mexer no que se lê nem preencher de novo
@@ -323,6 +328,22 @@ pub struct VirtualList {
     pub orientation: ListOrientation,
     /// Grade: quantos itens lado a lado (na horizontal, um embaixo do outro). 1 = lista.
     pub columns: i64,
+    /// Grade que se ajusta (0 = desligada): a largura mínima de cada coluna, em pontos. Cabem
+    /// quantas colunas a largura permitir (pelo menos uma), esticadas por igual para preenchê-la;
+    /// o `columns` não conta. Só na vertical. Quantas couberam: o `column_count`.
+    pub min_column_width: f32,
+    /// A altura de cada item pela largura dele (0 = desligada, vale o `item_height`): a largura
+    /// dividida pela altura, como o `aspect_ratio` (`1.7778` = 16:9). Só na vertical; um tamanho
+    /// próprio (`sizes`, o sizer, o medido) vence.
+    pub item_aspect_ratio: f32,
+    /// Com `item_aspect_ratio`, a altura fixa somada à da proporção: o rodapé com o nome.
+    pub item_extra_height: f32,
+    /// As colunas e a altura do item de agora, com a grade que se ajusta ([`Self::fitted_grid`]).
+    grid: std::cell::Cell<(usize, f32)>,
+    /// O item (e quanto dele passou do começo) que a última mudança da grade manteve no lugar, e a
+    /// rolagem em que ele ficou: arrastando a borda da janela, todas as mudanças seguem o mesmo
+    /// item, em vez de recuar um pouco a cada uma.
+    grid_anchor: std::cell::Cell<Option<((usize, f32), f32)>>,
     /// Tamanhos próprios dos itens, em ordem (`80;120;80`; os que faltam usam `item_height`
     /// ou `item_width`). Só na lista (uma coluna).
     pub sizes: String,
@@ -407,16 +428,17 @@ pub struct VirtualList {
     pub selected: String,
     /// A barra de rolagem: `none` (como antes), `auto` ou `always`.
     pub scroll_bar: ScrollBarMode,
-    /// O modelo de cada item, pelo nome do filho (`pnlMusica;pnlMusica;pnlSecao`; o que falta e
+    /// O modelo de cada item, pelo nome do filho (`["pnlMusica", "pnlMusica", "pnlSecao"]`; o que falta e
     /// o nome desconhecido: o primeiro). Como o `sizes`, uma lista por item.
-    pub kinds: String,
+    pub kinds: Vec<String>,
     /// O campo da fonte (o `DataRepeater`) com o nome do modelo de cada item, no lugar de `kinds`.
     pub kind_field: String,
     kinder: Option<Kinder>,
     /// Os modelos: o nome, o componente, a altura desenhada e o `max_width` (0: sem).
     templates: Vec<(String, ComponentId, f32, f32)>,
-    /// As margens laterais de cada modelo (somadas), para a coluna do `max_width`.
-    template_margins: RefCell<HashMap<ComponentId, f32>>,
+    /// As margens de cada modelo (as laterais somadas e as de cima e de baixo somadas), para a
+    /// coluna do `max_width` e a altura pela proporção.
+    template_margins: RefCell<HashMap<ComponentId, (f32, f32)>>,
     /// O último `scroll_to_item` sem animação: refeito depois que as linhas são medidas (a
     /// conta usou a altura estimada). Sai quando a pessoa rola ou quando as medidas param.
     pending_scroll: Option<(usize, ScrollAlign, f32)>,
@@ -463,6 +485,11 @@ impl Default for VirtualList {
             item_width: 160.0,
             orientation: ListOrientation::Vertical,
             columns: 1,
+            min_column_width: 0.0,
+            item_aspect_ratio: 0.0,
+            item_extra_height: 0.0,
+            grid: std::cell::Cell::new((1, 0.0)),
+            grid_anchor: std::cell::Cell::new(None),
             sizes: String::new(),
             item_form: String::new(),
             item_bindings: String::new(),
@@ -496,7 +523,7 @@ impl Default for VirtualList {
             item_index: -1,
             selected: String::new(),
             scroll_bar: ScrollBarMode::None,
-            kinds: String::new(),
+            kinds: Vec::new(),
             kind_field: String::new(),
             kinder: None,
             templates: Vec::new(),
@@ -578,6 +605,21 @@ impl VirtualList {
             return None;
         }
         path.iter().rev().try_fold(row, |at, &i| ui.children(at).get(i).copied())
+    }
+
+    /// Grava a propriedade `prop` da cópia de `part` na linha do item `index`, num passo só (o
+    /// [`part`](Self::part) e o `set_prop`): no `on_bind`,
+    /// `VirtualList::set_part_prop(ui, lista, i, self.lblNome.id, "text", nome)?`. `Ok(false)`:
+    /// o item não está à vista (ou a linha dele é de outro modelo), e nada muda.
+    pub fn set_part_prop(ui: &mut Ui, list: ComponentId, index: usize, part: ComponentId, prop: &str, value: impl Into<PropValue>) -> aylis_core::Result<bool> {
+        let Some(target) = Self::part(ui, list, index, part) else { return Ok(false) };
+        ui.set_prop(target, prop, value).map(|_| true)
+    }
+
+    /// Quantos itens lado a lado agora: o `columns` ou, com `min_column_width`, quantas colunas
+    /// couberam.
+    pub fn column_count(ui: &Ui, list: ComponentId) -> usize {
+        ui.get::<VirtualList>(list).map_or(1, |l| l.lanes())
     }
 
     /// Na linha do item `index`, o componente do modelo com o nome `name` (o `ListHeader` acha
@@ -718,7 +760,7 @@ impl VirtualList {
         } else if let (Some(source), false) = (&self.source, self.kind_field.trim().is_empty()) {
             source.value(ui, index, self.kind_field.trim()).unwrap_or_default()
         } else {
-            self.kinds.split(';').nth(index).unwrap_or_default().trim().to_string()
+            self.kinds.get(index).map(|k| k.trim().to_string()).unwrap_or_default()
         };
         self.templates.iter().position(|(n, _, _, _)| n.eq_ignore_ascii_case(name.trim())).unwrap_or(0)
     }
@@ -730,7 +772,7 @@ impl VirtualList {
         }
         let name = match &self.kinder {
             Some(k) => k(index),
-            None if !self.kinds.trim().is_empty() => self.kinds.split(';').nth(index).unwrap_or_default().trim().to_string(),
+            None if !self.kinds.is_empty() => self.kinds.get(index).map(|k| k.trim().to_string()).unwrap_or_default(),
             None => return None,
         };
         Some(self.templates.iter().position(|(n, _, _, _)| n.eq_ignore_ascii_case(name.trim())).unwrap_or(0))
@@ -897,7 +939,7 @@ impl VirtualList {
         if max <= 0.0 || self.horizontal() || self.lanes() != 1 {
             return (0.0, lane);
         }
-        let margins = self.template_margins.borrow().get(&template).copied().unwrap_or_default();
+        let margins = self.template_margins.borrow().get(&template).copied().unwrap_or_default().0;
         let width = lane.min(max + margins);
         ((lane - width) / 2.0, width)
     }
@@ -1173,7 +1215,78 @@ impl VirtualList {
 
     /// Os itens lado a lado (as colunas da grade).
     fn lanes(&self) -> usize {
-        self.columns.max(1) as usize
+        if self.fits_columns() { self.grid.get().0.max(1) } else { self.columns.max(1) as usize }
+    }
+
+    /// As colunas saem da largura (`min_column_width`).
+    fn fits_columns(&self) -> bool {
+        self.min_column_width > 0.0 && !self.horizontal()
+    }
+
+    /// A altura do item sai da largura dele (`item_aspect_ratio`).
+    fn fits_height(&self) -> bool {
+        self.item_aspect_ratio > 0.0 && !self.horizontal()
+    }
+
+    /// As colunas e a altura do item para a área de itens de largura `width` (sem o padding e
+    /// sem a barra).
+    fn grid_for(&self, width: f32) -> (usize, f32) {
+        let width = width.max(0.0);
+        let lanes = if self.fits_columns() {
+            // Uma folga: 3 colunas de 100 numa largura de 299,9999 (a escala do monitor) são 3.
+            ((width + 0.01) / self.min_column_width.max(8.0)).floor().clamp(1.0, 1000.0) as usize
+        } else {
+            self.columns.max(1) as usize
+        };
+        let height = if self.fits_height() {
+            // A proporção é da linha desenhada: sem as margens do modelo.
+            let (h, v) = self.template.and_then(|t| self.template_margins.borrow().get(&t).copied()).unwrap_or_default();
+            let max = self.templates.first().map_or(0.0, |t| t.3);
+            let lane = (width / lanes as f32 - h).max(0.0);
+            let row = if max > 0.0 && lanes == 1 { lane.min(max) } else { lane };
+            row / self.item_aspect_ratio + self.item_extra_height.max(0.0) + v
+        } else {
+            self.item_height
+        };
+        (lanes, height.max(8.0))
+    }
+
+    /// A grade que se ajusta, para `count` itens no tamanho de agora. A barra `auto` só tira
+    /// lugar quando os itens não cabem sem ela.
+    fn fitted_grid(&self, count: usize) -> (usize, f32) {
+        let width = self.base.inner_size().width - self.base.padding().horizontal();
+        let with_bar = || self.grid_for(width - self.bar);
+        match self.scroll_bar {
+            ScrollBarMode::None => self.grid_for(width),
+            ScrollBarMode::Always => with_bar(),
+            ScrollBarMode::Auto => {
+                let (lanes, height) = self.grid_for(width);
+                if count.div_ceil(lanes) as f32 * height > self.viewport() + 0.5 { with_bar() } else { (lanes, height) }
+            }
+        }
+    }
+
+    /// Refaz a grade que se ajusta; mudou: o item do começo da área continua nela.
+    fn refit(&mut self, count: usize) {
+        if !self.fits_columns() && !self.fits_height() {
+            return;
+        }
+        let grid = self.fitted_grid(count);
+        let old = self.grid.get();
+        if grid.0 == old.0 && (grid.1 - old.1).abs() < 0.01 {
+            return;
+        }
+        let shown = self.known_count.get().min(count);
+        let kept = self.grid_anchor.take().filter(|((item, _), offset)| *item < shown && (offset - self.offset).abs() < 0.5).map(|(anchor, _)| anchor);
+        let anchor = (shown > 0 && self.offset > 0.0).then(|| kept.unwrap_or_else(|| self.view_anchor(shown)));
+        self.grid.set(grid);
+        self.tree.borrow_mut().valid = false;
+        self.drawn_for.set(None);
+        if let Some(anchor) = anchor {
+            self.restore_anchor(count, anchor);
+            self.offset = self.offset.clamp(0.0, self.max_offset(count));
+            self.grid_anchor.set(Some((anchor, self.offset)));
+        }
     }
 
     fn horizontal(&self) -> bool {
@@ -1182,6 +1295,9 @@ impl VirtualList {
 
     /// O tamanho de um item sem tamanho próprio.
     fn uniform(&self) -> f32 {
+        if self.fits_height() {
+            return self.grid.get().1.max(8.0);
+        }
         if self.horizontal() { self.item_width.max(8.0) } else { self.item_height.max(8.0) }
     }
 
@@ -1214,7 +1330,8 @@ impl VirtualList {
             }
         }
         // Com vários modelos (pela lista ou pelo código): a altura desenhada do modelo do item.
-        let by_kind = || self.kind_without_ui(line).and_then(|k| self.templates.get(k)).map(|(_, _, h, _)| *h).filter(|h| *h > 0.0);
+        // (o padrão segue a proporção, se houver uma).
+        let by_kind = || self.kind_without_ui(line).filter(|&k| k > 0 || !self.fits_height()).and_then(|k| self.templates.get(k)).map(|(_, _, h, _)| *h).filter(|h| *h > 0.0);
         self.listed_size(line).or_else(by_kind).unwrap_or_else(|| self.uniform()).max(1.0)
     }
 
@@ -1356,7 +1473,7 @@ impl VirtualList {
         for t in &list {
             let (height, max_width) = ctx.ui.control(*t).map_or((0.0, 0.0), |cb| (cb.height(), cb.max_width()));
             self.templates.push((ctx.ui.name(*t).unwrap_or_default().to_string(), *t, height, max_width));
-            let margins = ctx.ui.control(*t).map_or(0.0, |cb| cb.margins().horizontal());
+            let margins = ctx.ui.control(*t).map_or((0.0, 0.0), |cb| (cb.margins().horizontal(), cb.margins().vertical()));
             self.template_margins.borrow_mut().insert(*t, margins);
             if let Some(cb) = ctx.ui.control_mut(*t) {
                 cb.set_visible(false);
@@ -1442,6 +1559,7 @@ impl VirtualList {
         }
         let Some(template) = self.ensure_template(ctx) else { return };
         let count = self.count(ctx.ui);
+        self.refit(count);
         if self.measures() {
             let width = self.lane(count);
             if (width - self.measure_width.get()).abs() >= 0.5 {
@@ -1638,6 +1756,23 @@ impl VirtualList {
 
 /// Mensagem interna: refazer as linhas (dados novos).
 struct Refresh;
+
+/// O valor de uma propriedade que chegou como texto (o acesso tipado e os roteiros mandam o
+/// `value` do `set_part_prop` assim), no tipo dela; os textos que a própria propriedade lê (cor,
+/// enum, margens, lista) vão como estão.
+fn from_named(kind: Option<aylis_core::PropKind>, value: PropValue) -> PropValue {
+    use aylis_core::PropKind;
+    let PropValue::String(text) = &value else { return value };
+    let t = text.trim();
+    let parsed = match kind {
+        Some(PropKind::Bool) => t.parse::<bool>().ok().map(PropValue::Bool),
+        Some(PropKind::Int) => t.parse::<i64>().ok().map(PropValue::Int),
+        Some(PropKind::Float | PropKind::Angle | PropKind::Duration) => t.parse::<f64>().ok().map(PropValue::Float),
+        _ => None,
+    };
+    parsed.unwrap_or(value)
+}
+
 /// Mensagem interna: rolar até um item (o alinhamento, a distância e se anima).
 struct ScrollTo(usize, ScrollAlign, f32, bool);
 /// Mensagem interna: rolar uma distância.
@@ -1671,6 +1806,9 @@ impl Component for VirtualList {
         item_width: f32 => "Appearance",
         orientation: ListOrientation => "Layout",
         columns: i64 [min(1.0), max(1000.0)] => "Layout",
+        min_column_width: f32 [min(0.0)] => "Layout",
+        item_aspect_ratio: f32 [min(0.0), max(1000.0)] => "Layout",
+        item_extra_height: f32 [min(0.0)] => "Layout",
         sizes: String as NumberList => "Appearance",
         item_form: String as FormName => "Behavior",
         item_bindings: String as RecordList(&ITEM_BINDING) => "Behavior",
@@ -1679,7 +1817,7 @@ impl Component for VirtualList {
         item_index: i64 [min(-1.0)] => "Data",
         selected: String as NumberList => "Data",
         scroll_bar: ScrollBarMode => "Appearance",
-        kinds: String as List => "Behavior",
+        kinds: Vec<String> => "Behavior",
         kind_field: String => "Behavior",
         anchor: ListAnchor => "Behavior",
         load_more_at: LoadMoreAt => "Behavior",
@@ -1750,6 +1888,8 @@ impl Component for VirtualList {
         const METHODS: &[MethodInfo] = &[
             MethodInfo::new("index_of", &[PropKind::Component], Some(PropKind::Int)).params(&["component"]),
             MethodInfo::new("part", &[PropKind::Int, PropKind::Component], Some(PropKind::Component)).params(&["index", "component"]),
+            MethodInfo::new("set_part_prop", &[PropKind::Int, PropKind::Component, PropKind::String, PropKind::String], Some(PropKind::Bool)).params(&["index", "component", "property", "value"]),
+            MethodInfo::new("column_count", &[], Some(PropKind::Int)),
             MethodInfo::new("select", &[PropKind::Int], None).params(&["index"]),
             MethodInfo::new("scroll_to", &[PropKind::Int, PropKind::Bool], None).params(&["index", "animated"]),
             MethodInfo::new("scroll_to_item", &[PropKind::Int, PropKind::Enum(ScrollAlign::NAMES), PropKind::Float, PropKind::Bool], None)
@@ -1783,6 +1923,19 @@ impl Component for VirtualList {
                 };
                 Ok(PropValue::Component(self.row_part(ctx.ui, index, component(1)?)))
             }
+            "set_part_prop" => {
+                let index = match args.first() {
+                    Some(PropValue::Int(i)) if *i >= 0 => *i as usize,
+                    _ => return Err(aylis_core::messages::t("informe o índice do item")),
+                };
+                let part = component(1)?;
+                let name = args.get(2).and_then(|v| v.to_str().ok()).ok_or("set_part_prop: falta o nome da propriedade")?;
+                let value = args.get(3).cloned().unwrap_or(PropValue::Null);
+                let Some(target) = self.row_part(ctx.ui, index, part) else { return Ok(PropValue::Bool(false)) };
+                let value = from_named(ctx.ui.prop_info(target, name).map(|i| i.kind), value);
+                ctx.ui.set_prop(target, name, value).map(|_| PropValue::Bool(true)).map_err(|e| e.to_string())
+            }
+            "column_count" => Ok(PropValue::Int(self.lanes() as i64)),
             "select" | "scroll_to" | "refresh_item" => {
                 let index = match args.first() {
                     Some(PropValue::Int(i)) if *i >= 0 => *i as usize,
@@ -1894,10 +2047,20 @@ impl Component for VirtualList {
                     self.sync(ctx);
                 }
             }
-            "scroll_bar" => ctx.ui.invalidate(),
-            // Outro estilo ou tema: a barra pode ter outra largura.
-            "style" | "theme" => self.refresh_bar(ctx),
-            "item_count" | "item_height" | "item_width" | "orientation" | "columns" | "sizes" | "kinds" | "kind_field" => {
+            "scroll_bar" | "padding" | "style" | "theme" => {
+                match name {
+                    "scroll_bar" => ctx.ui.invalidate(),
+                    // Outro estilo ou tema: a barra pode ter outra largura.
+                    "style" | "theme" => self.refresh_bar(ctx),
+                    _ => {}
+                }
+                // A largura das linhas mudou sem o tamanho da lista mudar: a grade que se ajusta
+                // é refeita.
+                if (self.fits_columns() || self.fits_height()) && !self.pool.borrow().is_empty() {
+                    self.sync(ctx);
+                }
+            }
+            "item_count" | "item_height" | "item_width" | "orientation" | "columns" | "sizes" | "kinds" | "kind_field" | "min_column_width" | "item_aspect_ratio" | "item_extra_height" => {
                 // As posições somadas são refeitas (mais itens no fim só entram na soma).
                 if name != "item_count" {
                     self.tree.borrow_mut().valid = false;
@@ -2217,11 +2380,17 @@ impl aylis_core::LayoutHooks for VirtualList {
     /// pelo `item_height`; na grade, por linha) mais o padding, dentro do `min_height` e do
     /// `max_height`. Com muitos itens, use o `max_height`: sem ele, todas as linhas ficam à
     /// vista (e são criadas). Só na lista vertical.
-    fn auto_height(&self, ui: &Ui, _id: ComponentId, _width: f32) -> Option<f32> {
+    fn auto_height(&self, ui: &Ui, _id: ComponentId, width: f32) -> Option<f32> {
         if self.horizontal() {
             return None;
         }
         let count = self.count(ui);
+        // A grade que se ajusta: pela largura desta medida, que pode não ser a de agora.
+        if (self.fits_columns() || self.fits_height()) && !self.variable() {
+            let bar = if self.scroll_bar == ScrollBarMode::Always { self.bar } else { 0.0 };
+            let (lanes, height) = self.grid_for(width - self.base.padding().horizontal() - bar);
+            return Some(self.base.clamp_height(count.div_ceil(lanes) as f32 * height + self.base.padding().vertical()));
+        }
         let total = self.line_start(self.lines(count), count) + self.base.padding().vertical();
         Some(self.base.clamp_height(total))
     }

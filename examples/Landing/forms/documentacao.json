@@ -121,7 +121,7 @@
           {
             "class": "ComboBox",
             "name": "cbxIdioma",
-            "items": "Português;English;Español;Français;Deutsch;Русский;中文;日本語;हिन्दी;العربية;বাংলা;Bahasa Indonesia",
+            "items": ["Português", "English", "Español", "Français", "Deutsch", "Русский", "中文", "日本語", "हिन्दी", "العربية", "বাংলা", "Bahasa Indonesia"],
             "item_index": 0,
             "on_change": "trocar_idioma",
             "width": 150,

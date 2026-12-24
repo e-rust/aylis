@@ -35,5 +35,5 @@ fn the_chart_gallery_has_sankey_and_waffle() {
     let form = ui.add_root(aylis::controls::Form::new("frmGaleria", 600.0, 400.0));
     let chart = ui.create("Chart.sankey", Some(form)).unwrap();
     assert_eq!(ui.get_prop(chart, "kind").unwrap(), PropValue::Enum("sankey".into()));
-    assert!(matches!(ui.get_prop(chart, "labels").unwrap(), PropValue::String(s) if s.contains("Receita>Moradia")));
+    assert!(matches!(ui.get_prop(chart, "labels").unwrap(), PropValue::List(items) if items.iter().any(|i| i.contains("Receita>Moradia"))));
 }

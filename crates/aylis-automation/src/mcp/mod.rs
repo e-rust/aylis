@@ -2,7 +2,8 @@
 //! Desktop e outros) usa o app pelos componentes, sem olhar a tela nem mandar cliques para a
 //! janela. Componentes não visuais:
 //!
-//! - [`McpServer`]: liga o servidor (HTTP em `127.0.0.1`, com token). Com `expose_ui`, dá ao
+//! - [`McpServer`]: liga o servidor (HTTP em `127.0.0.1`, com token; a rede e o acesso sem token
+//!   são escolhas do app). Com `expose_ui`, dá ao
 //!   agente as ferramentas genéricas de tela (`ui_forms`, `ui_tree`, `ui_get`, `ui_set`,
 //!   `ui_click`, `ui_type`, `ui_rows`...), que são os comandos do Inspetor; com
 //!   `read_only`, só as que leem. `server_version` é a versão que o agente vê (vazia: a do app).
@@ -107,8 +108,13 @@ const READ_DATA_OPS: &[&str] = &["first", "prior", "next", "last", "move_to", "l
 // McpServer
 
 /// Liga o app a agentes de IA pelo MCP. `active` liga (fora do designer); `port` 0 escolhe
-/// uma porta livre (o endereço fica em `url`). Só aceita conexões deste computador, com o
-/// token.
+/// uma porta livre (o endereço fica em `url`). Nasce aceitando só conexões deste computador, com
+/// o token. `allow_network` atende também os outros aparelhos da rede, e `require_token`
+/// desligado dispensa o token. **O risco:** o agente faz pelo app tudo o que o `expose_ui` e as
+/// ferramentas deixarem, e o tráfego vai sem cifra (HTTP). Na rede, com o token, quem escuta a
+/// rede pode lê-lo; na rede e sem o token, qualquer aparelho dela comanda o app. Use só numa rede
+/// de confiança, de preferência com `read_only` e com `forms`. Páginas de outros sites são
+/// recusadas sempre.
 ///
 /// O token é segredo e não vai para o form gravado (nem para o repositório): é só de
 /// execução. Vem do código (`token`), da variável de ambiente que `token_env` nomeia ou,
@@ -131,6 +137,11 @@ pub struct McpServer {
     pub active: bool,
     /// A porta em `127.0.0.1`; 0: uma porta livre (o endereço fica em `url`).
     pub port: u32,
+    /// Atende também os outros aparelhos da rede. Desligado (o padrão), só este computador.
+    pub allow_network: bool,
+    /// Só atende quem manda o token (o padrão). Desligado, qualquer programa que alcance a porta
+    /// comanda o app; com `allow_network`, qualquer aparelho da rede.
+    pub require_token: bool,
     /// O segredo que o agente precisa mandar (só em execução, nunca no form gravado); vazio:
     /// o da variável `token_env` ou, sem ela, um aleatório gerado ao ligar.
     pub token: String,
@@ -168,6 +179,8 @@ impl Default for McpServer {
         Self {
             active: false,
             port: 0,
+            allow_network: false,
+            require_token: true,
             token: String::new(),
             token_env: String::new(),
             server_name: String::new(),
@@ -218,7 +231,8 @@ impl McpServer {
             Some(ClaudeCode { path, in_path: false }) => format!("\"{}\"", path.display()),
             _ => "claude".to_string(),
         };
-        format!("{claude} mcp add --transport http {name} {} --header \"Authorization: Bearer {}\"", self.url(), self.token)
+        let header = if self.require_token { format!(" --header \"Authorization: Bearer {}\"", self.token) } else { String::new() };
+        format!("{claude} mcp add --transport http {name} {}{header}", self.url())
     }
 
     /// A entrada do Claude Desktop (`claude_desktop_config.json`) para este app pela ponte
@@ -312,17 +326,18 @@ impl McpServer {
     fn start(&mut self, poster: Poster, id: ComponentId) -> Result<http::HttpServer, String> {
         let port = u16::try_from(self.port).map_err(|_| format!("MCP: porta inválida: {}", self.port))?;
         let env = self.token_env.trim();
-        if self.token.is_empty() && !env.is_empty() {
+        if self.require_token && self.token.is_empty() && !env.is_empty() {
             self.token = std::env::var(env).unwrap_or_default();
             if self.token.is_empty() {
                 return Err(format!("MCP: a variável de ambiente {env} (token_env) não está definida ou está vazia"));
             }
         }
-        if self.token.is_empty() {
+        if self.require_token && self.token.is_empty() {
             self.token = random_token()?;
         }
+        let access = http::Access { network: self.allow_network, token: self.require_token.then(|| self.token.clone()) };
         let timeout = Duration::from_millis(u64::from(if self.call_timeout == 0 { DEFAULT_TIMEOUT } else { self.call_timeout }));
-        http::start(port, self.token.clone(), "aylis-mcp", Arc::new(move |message| handle_message(message, &poster, id, timeout)))
+        http::start_with(port, access, "aylis-mcp", Arc::new(move |message| handle_message(message, &poster, id, timeout)))
     }
 }
 
@@ -342,6 +357,8 @@ impl Component for McpServer {
     properties! {
         active: bool => "Behavior",
         port: u32 => "Behavior",
+        allow_network: bool => "Security",
+        require_token: bool => "Security",
         token_env: String => "Behavior",
         server_name: String => "Behavior",
         server_version: String => "Behavior",
@@ -379,7 +396,7 @@ impl Component for McpServer {
     }
 
     fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
-        if matches!(name, "port" | "token" | "token_env" | "call_timeout" | "server_name") && self.running.is_some() {
+        if matches!(name, "port" | "allow_network" | "require_token" | "token" | "token_env" | "call_timeout" | "server_name") && self.running.is_some() {
             // Religa com a configuração nova.
             self.stop();
             self.attempted = false;

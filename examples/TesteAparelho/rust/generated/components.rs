@@ -470,6 +470,53 @@ impl Default for InputDevice {
 
 /// Um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos).
 #[derive(Clone, Debug, PartialEq)]
+pub struct MicrophoneUser {
+    pub pid: i64,
+    pub name: String,
+    pub binary: String,
+    pub device: String,
+}
+
+impl MicrophoneUser {
+    /// O registro lido do JSON.
+    pub fn from_json(v: &aylis::json::serde_json::Value) -> Self {
+        Self {
+            pid: v.get("pid").and_then(|x| x.as_i64()).unwrap_or_default(),
+            name: v.get("name").and_then(|x| x.as_str()).unwrap_or_default().to_string(),
+            binary: v.get("binary").and_then(|x| x.as_str()).unwrap_or_default().to_string(),
+            device: v.get("device").and_then(|x| x.as_str()).unwrap_or_default().to_string(),
+        }
+    }
+
+    /// O registro em JSON.
+    pub fn to_json(&self) -> aylis::json::serde_json::Value {
+        let mut m = aylis::json::serde_json::Map::new();
+        m.insert("pid".into(), aylis::json::serde_json::Value::from(self.pid));
+        m.insert("name".into(), aylis::json::serde_json::Value::from(self.name.clone()));
+        m.insert("binary".into(), aylis::json::serde_json::Value::from(self.binary.clone()));
+        m.insert("device".into(), aylis::json::serde_json::Value::from(self.device.clone()));
+        aylis::json::serde_json::Value::Object(m)
+    }
+
+    /// A lista em JSON, como a tela grava.
+    pub fn list_text(items: &[Self]) -> String {
+        aylis::json::serde_json::Value::Array(items.iter().map(Self::to_json).collect()).to_string()
+    }
+
+    /// A lista do texto com o JSON (vazia se não é uma lista).
+    pub fn list_from_text(text: &str) -> Vec<Self> {
+        aylis::json::serde_json::from_str::<aylis::json::serde_json::Value>(text).ok().and_then(|j| j.as_array().map(|a| a.iter().map(Self::from_json).collect())).unwrap_or_default()
+    }
+}
+
+impl Default for MicrophoneUser {
+    fn default() -> Self {
+        Self::from_json(&aylis::json::serde_json::Value::Null)
+    }
+}
+
+/// Um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos).
+#[derive(Clone, Debug, PartialEq)]
 pub struct NotificationAction {
     pub id: String,
     pub text: String,

@@ -209,7 +209,7 @@ fn names(n: usize) -> Vec<String> {
 
 fn combo_at(ui: &mut Ui, f: ComponentId, items: &[String], x: f32, y: f32, w: f32) -> ComponentId {
     let c = ui.add(ComboBox::default(), f);
-    let _ = ui.set_prop(c, "items", items.join(";"));
+    let _ = ui.set_prop(c, "items", items.to_vec());
     place(ui, c, x, y, w, 32.0);
     ui.layout();
     ui.set_focus(c);

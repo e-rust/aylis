@@ -274,7 +274,7 @@ fn playlist(ui: &mut Ui, f: ComponentId, dir: &TempDir, files: &[String]) -> (Co
     let _ = dir;
     let mp = audio_player(ui, f);
     let pl = ui.add(Playlist::default(), f);
-    ui.set_prop(pl, "items", files.join(";").as_str()).unwrap();
+    ui.set_prop(pl, "items", files.to_vec()).unwrap();
     ui.set_prop(pl, "player", PropValue::Component(Some(mp))).unwrap();
     ui.process_posted();
     (mp, pl)
@@ -362,7 +362,7 @@ fn playlist_plays_on_a_video_player() {
     ui.set_prop(v, "volume", 0.0f32).unwrap();
     let pl = ui.add(Playlist::default(), f);
     let files = [dir.wav("a.wav", 0.3), dir.wav("b.wav", 0.3)];
-    ui.set_prop(pl, "items", files.join(";").as_str()).unwrap();
+    ui.set_prop(pl, "items", files.to_vec()).unwrap();
     ui.set_prop(pl, "player", PropValue::Component(Some(v))).unwrap();
     let track = log(&mut ui, pl, "on_track_change");
     let start = Instant::now();

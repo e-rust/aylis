@@ -43,7 +43,7 @@ fn setup_with(combo: ComboBox) -> Test {
 
 /// Um combo com `items` e a pesquisa sempre ligada.
 fn searching(items: &str) -> Test {
-    setup_with(ComboBox { items: items.into(), search: ComboSearch::Always, ..Default::default() })
+    setup_with(ComboBox { items: aylis_core::texts(items.split(';')), search: ComboSearch::Always, ..Default::default() })
 }
 
 impl Test {
@@ -123,14 +123,14 @@ fn the_filter_matches_words_in_any_order_without_case_or_accents() {
 
 #[test]
 fn auto_searches_only_above_the_threshold() {
-    let c = ComboBox { items: "a;b;c".into(), ..Default::default() };
+    let c = ComboBox { items: aylis_core::texts(["a", "b", "c"]), ..Default::default() };
     assert_eq!(c.search, ComboSearch::Auto);
     assert!(!c.searching(), "3 opções: como era");
-    let many = ComboBox { items: (0..11).map(|i| i.to_string()).collect::<Vec<_>>().join(";"), ..Default::default() };
+    let many = ComboBox { items: (0..11).map(|i| i.to_string()).collect(), ..Default::default() };
     assert!(many.searching(), "11 opções: pesquisa");
     assert!(!ComboBox { search: ComboSearch::Never, ..many }.searching());
     // Com 3 opções, uma letra não abre a lista.
-    let mut t = setup_with(ComboBox { items: "Ana;Beto;Caio".into(), ..Default::default() });
+    let mut t = setup_with(ComboBox { items: aylis_core::texts(["Ana", "Beto", "Caio"]), ..Default::default() });
     t.type_text("b");
     assert!(!t.combo().is_open());
     assert_eq!(t.combo().item_index, -1);
@@ -231,9 +231,9 @@ fn closed_arrows_change_the_choice_and_page_keys_walk_the_open_list() {
 #[test]
 fn groups_and_disabled_items_in_the_search() {
     let mut t = setup_with(ComboBox {
-        items: "Arroz;Feijão;Maçã;Banana;Alface".into(),
-        groups: "Grãos;Grãos;Frutas;Frutas;Verduras".into(),
-        disabled_items: "0".into(),
+        items: aylis_core::texts(["Arroz", "Feijão", "Maçã", "Banana", "Alface"]),
+        groups: aylis_core::texts(["Grãos", "Grãos", "Frutas", "Frutas", "Verduras"]),
+        disabled_items: aylis_core::texts(["0"]),
         search: ComboSearch::Always,
         ..Default::default()
     });
@@ -262,7 +262,7 @@ fn groups_and_disabled_items_in_the_search() {
 
 #[test]
 fn free_text_accepts_typed_text_and_suggests() {
-    let mut t = setup_with(ComboBox { items: CITIES.into(), free_text: true, ..Default::default() });
+    let mut t = setup_with(ComboBox { items: aylis_core::texts(CITIES.split(';')), free_text: true, ..Default::default() });
     assert!(aylis_core::Component::accepts_text(t.combo()));
     t.type_text("Natal");
     assert!(!t.combo().is_open(), "nada casa");
@@ -350,7 +350,7 @@ fn the_search_line_paints_the_invite_the_text_and_nothing_found() {
 
 #[test]
 fn the_free_text_field_paints_inside_the_combo() {
-    let mut t = setup_with(ComboBox { items: CITIES.into(), free_text: true, placeholder: "Cidade".into(), ..Default::default() });
+    let mut t = setup_with(ComboBox { items: aylis_core::texts(CITIES.split(';')), free_text: true, placeholder: "Cidade".into(), ..Default::default() });
     t.ui.show(t.form).unwrap();
     // Com foco: o campo de texto (vazio, com o placeholder) e a seta por cima.
     let c = paint(&mut t);

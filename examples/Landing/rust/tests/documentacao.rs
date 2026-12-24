@@ -16,8 +16,8 @@ fn text(ui: &Ui, path: &str, prop: &str) -> String {
 /// Escolhe o item `item` de uma lista (como o clique) e dispara o `on_change`.
 fn choose(ui: &mut Ui, path: &str, item: &str) {
     let list = ui.find_path(path).unwrap();
-    let items = text(ui, path, "items");
-    let index = items.split(';').position(|i| i == item).unwrap_or_else(|| panic!("{item} não está em {items}"));
+    let items = ui.get_prop(list, "items").unwrap().to_list().unwrap();
+    let index = items.iter().position(|i| i == item).unwrap_or_else(|| panic!("{item} não está em {items:?}"));
     ui.set_prop(list, "item_index", index as i64).unwrap();
     ui.fire(list, "on_change", &EventArgs::Text(item.into()));
 }
@@ -65,10 +65,10 @@ fn a_documentacao_abre_em_tela_cheia_navega_busca_e_segue_os_links() {
     let md = ui.find_path("frmDocumentacao.mdPagina").unwrap();
     ui.fire(md, "on_link", &EventArgs::Text("../guias/threads.md".into()));
     assert_eq!(text(ui, "frmDocumentacao.mdPagina", "source"), "assets/docs/guias/threads.md");
-    let titulos = text(ui, "frmDocumentacao.lbTitulos", "items");
-    let primeiro = titulos.split(';').next().unwrap().trim().to_string();
-    assert!(!primeiro.is_empty(), "a página tem títulos: {titulos}");
-    choose(ui, "frmDocumentacao.lbTitulos", titulos.split(';').next().unwrap());
+    let titulos = ui.get_prop(ui.find_path("frmDocumentacao.lbTitulos").unwrap(), "items").unwrap().to_list().unwrap();
+    let primeiro = titulos.first().map(|t| t.trim().to_string()).unwrap_or_default();
+    assert!(!primeiro.is_empty(), "a página tem títulos: {titulos:?}");
+    choose(ui, "frmDocumentacao.lbTitulos", &titulos[0]);
     assert_eq!(text(ui, "frmDocumentacao.mdPagina", "anchor"), primeiro);
 
     // Um link para outra página, num título dela.

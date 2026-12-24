@@ -179,6 +179,13 @@ pub fn image(ui: &mut Ui) -> Option<Image> {
 
 /// Os bytes de um formato do app (de outra instância também, onde a plataforma guarda).
 pub fn data(ui: &mut Ui, format: &str) -> Option<Vec<u8>> {
+    // Os arquivos, os do sistema antes: onde ele não conta as cópias, a marca é o texto, e uma
+    // cópia de arquivos de outro programa não o muda.
+    if format == FILES
+        && let Some(bytes) = ui.services_mut().clipboard.as_deref_mut().and_then(|s| s.get_data(format))
+    {
+        return Some(bytes);
+    }
     if let Some(bytes) = local(ui).and_then(|c| c.get_data(format)) {
         return Some(bytes.to_vec());
     }

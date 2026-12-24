@@ -1,0 +1,12 @@
+{
+  "bindings": {
+    "frmIBGE/cdsEstados.after_scroll": "estado_mudou",
+    "frmIBGE/cdsMunicipios.after_scroll": "municipio_mudou",
+    "frmIBGE/frmIBGE.on_show": "form_show"
+  },
+  "handlers": [
+    "frmIBGE.estado_mudou",
+    "frmIBGE.form_show",
+    "frmIBGE.municipio_mudou"
+  ]
+}

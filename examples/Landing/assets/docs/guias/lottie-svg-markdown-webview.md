@@ -70,7 +70,7 @@ O `Svg` desenha uma imagem SVG como vetor.
 - `color`: o `currentColor`. Sem ela, vale a cor de texto do tema, então ícones em SVG
   acompanham o tema claro e o escuro.
 - `fit`: como a imagem se encaixa no controle.
-- `highlight`: os `id` (separados por `;`) pintados com `highlight_color` (sem ela, a cor
+- `highlight`: a lista dos `id` pintados com `highlight_color` (sem ela, a cor
   de destaque do tema). Num mapa, o estado ou o município escolhido.
 - `zoom_to`: mostra só a área do elemento com esse `id` (com uma folga). Com o mapa do
   estado como `source`, o município sozinho, com os vizinhos em volta.

@@ -25,8 +25,10 @@ fn setup() -> (Ui, ComponentId, ComponentId, Rc<RefCell<Vec<String>>>) {
     for event in ["on_select", "on_query_change", "on_recent_change"] {
         let log = log.clone();
         ui.on(palette, event, move |_, _, args| {
-            if let EventArgs::Text(t) = args {
-                log.borrow_mut().push(format!("{event} {t}"));
+            match args {
+                EventArgs::Text(t) => log.borrow_mut().push(format!("{event} {t}")),
+                EventArgs::List(ids) => log.borrow_mut().push(format!("{event} {}", ids.join(";"))),
+                _ => {}
             }
         });
     }
@@ -72,7 +74,7 @@ fn enter_selects_with_id_and_name_and_the_choice_becomes_recent() {
     assert_eq!(shown[0], "save");
     assert_eq!(shown.iter().filter(|s| *s == "save").count(), 1);
     // O app devolve os recentes gravados; o `max_recent` limita.
-    ui.set_prop(id, "recent", "zoom;open;save").unwrap();
+    ui.set_prop(id, "recent", ["zoom", "open", "save"]).unwrap();
     ui.set_prop(id, "max_recent", 2).unwrap();
     assert_eq!(&palette(&ui, id).shown_ids()[..2], ["zoom", "open"]);
     ui.set_prop(id, "max_recent", 0).unwrap();

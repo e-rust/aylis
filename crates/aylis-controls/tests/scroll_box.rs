@@ -104,9 +104,9 @@ fn visible_components_lists_what_shows_whole_or_in_part() {
     ui.layout();
     assert_eq!(ScrollBox::visible_children(&mut ui, sb, list, true), rows[2..4].to_vec());
     assert_eq!(ScrollBox::visible_children(&mut ui, sb, list, false), rows[1..5].to_vec());
-    // Pelo nome: os caminhos, separados por `;`.
+    // Pelo nome: os caminhos.
     let whole = ui.invoke(sb, "visible_components", &[PropValue::Component(Some(list)), PropValue::Bool(true)]).unwrap();
-    assert_eq!(whole, PropValue::String("frmTeste.lbl2;frmTeste.lbl3".into()));
+    assert_eq!(whole, PropValue::List(vec!["frmTeste.lbl2".into(), "frmTeste.lbl3".into()]));
     // Uma linha escondida não conta.
     ui.control_mut(rows[2]).unwrap().set_visible(false);
     ui.layout();
@@ -114,7 +114,7 @@ fn visible_components_lists_what_shows_whole_or_in_part() {
     assert!(!shown.contains(&rows[2]));
     // Sem a lista, os filhos da própria caixa (a lista inteira aparece em parte).
     let own = ui.invoke(sb, "visible_components", &[PropValue::Null, PropValue::Bool(false)]).unwrap();
-    assert_eq!(own, PropValue::String(ui.path_of(list)));
+    assert_eq!(own, PropValue::List(vec![ui.path_of(list)]));
 }
 
 /// `captures_wheel`: a roda em cima do controle fica com ele (o `on_wheel` dele dá o zoom de

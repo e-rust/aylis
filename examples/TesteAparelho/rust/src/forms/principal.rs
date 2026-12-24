@@ -71,14 +71,10 @@ impl FrmPrincipal {
     /// A câmera abriu: os limites do aparelho (os tamanhos que ela dá e se tem flash).
     pub fn cam_pronta(&mut self, ui: &mut Ui, _sender: crate::generated::CameraView) {
         let cam = self.camView.id;
-        let texto = |ui: &Ui, p: &str| match ui.get_prop(cam, p) {
-            Ok(PropValue::String(s)) => s,
-            _ => String::new(),
-        };
-        let tamanhos = texto(ui, "sizes");
-        let maior = tamanhos.split(';').next().unwrap_or("?").to_string();
+        let tamanhos = ui.get_prop(cam, "sizes").and_then(|v| v.to_list()).unwrap_or_default();
+        let maior = tamanhos.first().map_or("?", String::as_str);
         let flash = matches!(ui.get_prop(cam, "has_flash"), Ok(PropValue::Bool(true)));
-        self.status(ui, format!("Câmera: {} tamanhos (o maior, {maior}); flash: {}", tamanhos.split(';').filter(|s| !s.is_empty()).count(), if flash { "sim" } else { "não" }));
+        self.status(ui, format!("Câmera: {} tamanhos (o maior, {maior}); flash: {}", tamanhos.len(), if flash { "sim" } else { "não" }));
     }
 
     pub fn cam_ciclo_click(&mut self, ui: &mut Ui, _sender: crate::generated::Button) {
@@ -304,7 +300,7 @@ impl FrmPrincipal {
         let (bat, rede, local, mov) = (self.batBateria, self.netRede, self.locLocal, self.motMovimento);
         format!(
             "Bateria: {:.2}% carregando {} (tem {})
-    Rede: {} {}
+    Rede: {} {:?}
     Local: {:.2}, {:.2} ±{:.2} m (tem {})
     Movimento: {:.2} {:.2} {:.2}
     Bússola: {:.2}°  Perto: {}  Luz: {:.2} lux",

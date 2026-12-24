@@ -172,7 +172,7 @@ fn a_child_repainted_alone_keeps_the_container_opacity() {
     ui.set_prop(child, "stroke_width", 0.0).unwrap();
     ui.layout();
     let mut pixels = vec![0u32; (W * H) as usize];
-    let mut frame = |ui: &mut Ui, pixels: &mut Vec<u32>| {
+    let frame = |ui: &mut Ui, pixels: &mut Vec<u32>| {
         ui.layout();
         let area = ui.take_damage(form);
         renderer.render_area_to_pixels(pixels, W, H, 1.0, Color::WHITE, area, |c| ui.paint_region(form, c, area));

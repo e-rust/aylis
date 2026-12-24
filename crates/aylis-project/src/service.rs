@@ -2,16 +2,20 @@
 //! unidade do systemd e o `.plist` do launchd. O executável grava no `--install`
 //! (`aylis::service`), e a publicação põe uma cópia ao lado dele, para quem registra à mão.
 
-use crate::{Project, ServiceStart};
+use crate::{Project, ServiceScope, ServiceStart};
 
-/// A unidade do systemd (`/etc/systemd/system/<nome>.service`) que roda `exe`.
+/// A unidade do systemd que roda `exe`: em `/etc/systemd/system/<nome>.service` ou, com o
+/// `scope: user`, em `~/.config/systemd/user/<nome>.service`.
 pub fn systemd_unit(project: &Project, exe: &str) -> String {
     let description = if project.service.description.trim().is_empty() { project.service_display_name().to_string() } else { project.service.description.trim().to_string() };
     let dir = std::path::Path::new(exe).parent().map(|d| d.display().to_string()).unwrap_or_else(|| "/".into());
-    let wanted = if project.service.start == ServiceStart::Auto { "multi-user.target" } else { "default.target" };
+    let user = project.service.scope == ServiceScope::User;
+    // O systemd do usuário não tem os alvos do computador (a rede, o `multi-user`).
+    let after = if user { "" } else { "After=network.target\n" };
+    let wanted = if project.service.start == ServiceStart::Auto && !user { "multi-user.target" } else { "default.target" };
     format!(
         "# Gerado pelo Aylis: o serviço {name}.\n\
-         [Unit]\nDescription={description}\nAfter=network.target\n\n\
+         [Unit]\nDescription={description}\n{after}\n\
          [Service]\nType=simple\nExecStart=\"{exe}\"\nWorkingDirectory={dir}\nRestart=on-failure\n\
          # O on_stop do ServiceEvents roda com o SIGTERM do `systemctl stop`.\nKillSignal=SIGTERM\nTimeoutStopSec=30\n\
          # Cada conexão de rede é um arquivo aberto; o padrão do systemd (1024) é pouco para uma API.\nLimitNOFILE=65536\n\n\

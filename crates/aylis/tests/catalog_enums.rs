@@ -11,6 +11,8 @@ fn the_catalog_enums_are_in_the_prelude() {
     let _: Option<aylis::prelude::ApiAuthModes> = None;
     let _: Option<aylis::prelude::ApiBusy> = None;
     let _: Option<aylis::prelude::ApiCacheBy> = None;
+    let _: Option<aylis::prelude::ApiCompression> = None;
+    let _: Option<aylis::prelude::ApiCompressionChoice> = None;
     let _: Option<aylis::prelude::ApiDocs> = None;
     let _: Option<aylis::prelude::ApiFilesSource> = None;
     let _: Option<aylis::prelude::ApiInherit> = None;
@@ -18,6 +20,7 @@ fn the_catalog_enums_are_in_the_prelude() {
     let _: Option<aylis::prelude::ApiRateBy> = None;
     let _: Option<aylis::prelude::ApiRepeat> = None;
     let _: Option<aylis::prelude::ApiRouteKind> = None;
+    let _: Option<aylis::prelude::ApiStats> = None;
     let _: Option<aylis::prelude::ApiTableActions> = None;
     let _: Option<aylis::prelude::AppBarSize> = None;
     let _: Option<aylis::prelude::ApplyMode> = None;
@@ -86,9 +89,13 @@ fn the_catalog_enums_are_in_the_prelude() {
     let _: Option<aylis::prelude::NotificationPriority> = None;
     let _: Option<aylis::prelude::OptionKind> = None;
     let _: Option<aylis::prelude::Overscroll> = None;
+    let _: Option<aylis::prelude::PacketAudioCodec> = None;
+    let _: Option<aylis::prelude::PacketContainer> = None;
+    let _: Option<aylis::prelude::PacketVideoCodec> = None;
     let _: Option<aylis::prelude::PaintTool> = None;
     let _: Option<aylis::prelude::Permission> = None;
     let _: Option<aylis::prelude::PermissionState> = None;
+    let _: Option<aylis::prelude::PointerButton> = None;
     let _: Option<aylis::prelude::PopoverPlacement> = None;
     let _: Option<aylis::prelude::Port> = None;
     let _: Option<aylis::prelude::Presence> = None;

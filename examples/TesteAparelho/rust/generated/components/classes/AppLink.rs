@@ -51,12 +51,18 @@ impl AppLink {
         let v = handles::try_call(ui, self.id, "open_app", &[PropValue::String(uri.to_string())])?;
         Ok(v.to_bool().unwrap_or_default())
     }
-    pub fn share(self, ui: &mut Ui, text: &str, files: &str) -> Result<bool, String> {
-        let v = handles::try_call(ui, self.id, "share", &[PropValue::String(text.to_string()), PropValue::String(files.to_string())])?;
+    pub fn share(self, ui: &mut Ui, text: &str, files: &[&str]) -> Result<bool, String> {
+        let v = handles::try_call(ui, self.id, "share", &[PropValue::String(text.to_string()), handles::list_value(files)])?;
         Ok(v.to_bool().unwrap_or_default())
     }
     pub fn request(self, ui: &mut Ui, action: &str, data: &str) -> Result<bool, String> {
         let v = handles::try_call(ui, self.id, "request", &[PropValue::String(action.to_string()), PropValue::String(data.to_string())])?;
         Ok(v.to_bool().unwrap_or_default())
+    }
+    pub fn move_to_trash(self, ui: &mut Ui, paths: &[&str]) -> Result<(), String> {
+        handles::try_call(ui, self.id, "move_to_trash", &[handles::list_value(paths)]).map(|_| ())
+    }
+    pub fn reveal(self, ui: &mut Ui, path: &str) -> Result<(), String> {
+        handles::try_call(ui, self.id, "reveal", &[PropValue::String(path.to_string())]).map(|_| ())
     }
 }

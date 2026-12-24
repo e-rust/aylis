@@ -11,7 +11,7 @@ Uma tarefa agendada da API (limpar o que venceu, mandar o resumo do dia): roda n
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
 | `every` | A cada | duração (ms) | De quanto em quanto tempo, contado do começo do dia em UTC: de hora em hora roda na hora cheia. Zero: só pelo `at`. |
-| `at` | Nos horários | lista de textos (separados por `;`) | As horas do dia, no fuso deste computador, separadas por `;` (`03:00;15:30`). |
+| `at` | Nos horários | lista de textos (`["a", "b"]`) | As horas do dia, no fuso deste computador (`["03:00", "15:30"]`). |
 | `handler` | Handler | texto | A função do fonte do DataModule. |
 | `enabled` | Habilitado | lógico | Desligada, não roda. |
 

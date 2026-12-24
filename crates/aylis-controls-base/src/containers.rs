@@ -33,8 +33,8 @@ impl aylis_core::PropEnum for SmoothScroll {
 /// mouse ou arrastando a barra. `on_scroll` avisa quando o usuário rola (roda, dedo, barra),
 /// com a posição nova; o que o código posiciona não avisa. `scroll_position` lê e grava a
 /// posição, `scroll_to(componente)` rola o mínimo para ele ficar inteiro à vista e
-/// `visible_components(lista, inteiros)` diz quais filhos da lista estão à vista (os caminhos,
-/// separados por `;`; em Rust, `ScrollBox::visible_children`).
+/// `visible_components(lista, inteiros)` diz quais filhos da lista estão à vista (os caminhos;
+/// em Rust, `ScrollBox::visible_children`).
 ///
 /// Teclado: com o foco em qualquer controle de dentro, as teclas que ele não usa rolam a
 /// caixa (PgUp/PgDn uma página, Home/End até as pontas, as setas do eixo um passo da roda); o
@@ -346,14 +346,14 @@ impl Component for ScrollBox {
         use aylis_core::{MethodInfo, PropKind};
         const METHODS: &[MethodInfo] = &[
             MethodInfo::new("scroll_to", &[PropKind::Component], None).params(&["component"]),
-            MethodInfo::new("visible_components", &[PropKind::Component, PropKind::Bool], Some(PropKind::String)).params(&["list", "fully"]),
+            MethodInfo::new("visible_components", &[PropKind::Component, PropKind::Bool], Some(PropKind::List)).params(&["list", "fully"]),
         ];
         METHODS
     }
 
     /// `scroll_to(componente)`: rola o mínimo para ele ficar inteiro à vista (sem `on_scroll`).
     /// `visible_components(lista, inteiros)`: os caminhos dos filhos de `lista` (vazio: a
-    /// própria caixa) à vista, separados por `;`, só os inteiros ou também os cortados.
+    /// própria caixa) à vista, só os inteiros ou também os cortados.
     fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[aylis_core::PropValue]) -> Result<aylis_core::PropValue, String> {
         use aylis_core::PropValue;
         let component = |i: usize| match args.get(i) {
@@ -384,7 +384,7 @@ impl Component for ScrollBox {
                     .filter(|&c| self.span_in(ui, ctx.id, c).is_some_and(|span| self.shows(span, full)))
                     .map(|c| ui.path_of(c))
                     .collect();
-                Ok(PropValue::String(shown.join(";")))
+                Ok(PropValue::List(shown))
             }
             _ => Err(format!("ScrollBox não tem o método '{method}'")),
         }

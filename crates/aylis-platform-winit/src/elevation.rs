@@ -62,38 +62,78 @@ fn effective_uid_is_root(status: &str) -> bool {
 /// programa abriu; recusado, o erro.
 pub(crate) fn run_elevated(program: &std::path::Path, args: &[String]) -> Result<(), String> {
     #[cfg(windows)]
-    {
-        use std::os::windows::ffi::OsStrExt;
-        use windows::Win32::Foundation::ERROR_CANCELLED;
-        use windows::Win32::UI::Shell::{SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW};
-        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-        use windows::core::{PCWSTR, w};
-        let file: Vec<u16> = program.as_os_str().encode_wide().chain(Some(0)).collect();
-        let params: Vec<u16> = aylis_core::platform::windows_arguments(args).encode_utf16().chain(Some(0)).collect();
-        let mut info = SHELLEXECUTEINFOW {
-            cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
-            fMask: SEE_MASK_NOASYNC,
-            lpVerb: w!("runas"),
-            lpFile: PCWSTR(file.as_ptr()),
-            lpParameters: PCWSTR(params.as_ptr()),
-            nShow: SW_SHOWNORMAL.0,
-            ..Default::default()
-        };
-        // SAFETY: as cadeias UTF-16 terminadas em zero vivem até o fim da chamada, e `info` tem o
-        // tamanho certo.
-        return unsafe { ShellExecuteExW(&mut info) }.map_err(|e| {
-            if e.code() == ERROR_CANCELLED.to_hresult() {
-                aylis_core::messages::t("O administrador foi recusado.")
-            } else {
-                aylis_core::messages::tf("Não foi possível abrir como administrador: {0}", &[&e.message()])
-            }
-        });
-    }
+    return shell_elevated(program, args, false, false).map(|_| ());
     #[allow(unreachable_code)]
     {
         let _ = (program, args);
         Err(aylis_core::messages::t("Abrir como administrador não existe nesta plataforma."))
     }
+}
+
+/// Abre `program` como administrador, espera acabar e devolve o código de saída. Prende a thread
+/// de quem chama. No Linux, o `pkexec` (que tem de estar instalado).
+pub(crate) fn run_elevated_wait(program: &std::path::Path, args: &[String], hidden: bool) -> Result<i32, String> {
+    #[cfg(windows)]
+    return shell_elevated(program, args, hidden, true);
+    #[cfg(all(target_os = "linux", not(target_os = "android")))]
+    {
+        let _ = hidden;
+        let status = std::process::Command::new("pkexec").arg(program).args(args).status().map_err(|e| format!("pkexec: {e}"))?;
+        return match status.code() {
+            // O 126 é o diálogo fechado; o 127, a senha recusada (ou o programa que não existe).
+            Some(126 | 127) => Err(aylis_core::messages::t("O administrador foi recusado.")),
+            code => Ok(code.unwrap_or(-1)),
+        };
+    }
+    #[allow(unreachable_code)]
+    {
+        let _ = (program, args, hidden);
+        Err(aylis_core::messages::t("Abrir como administrador não existe nesta plataforma."))
+    }
+}
+
+/// O `ShellExecuteExW` com o `runas`; com `wait`, o código de saída (sem, 0).
+#[cfg(windows)]
+fn shell_elevated(program: &std::path::Path, args: &[String], hidden: bool, wait: bool) -> Result<i32, String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::Foundation::ERROR_CANCELLED;
+    use windows::Win32::UI::Shell::{SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
+    use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNORMAL};
+    use windows::core::{PCWSTR, w};
+    let file: Vec<u16> = program.as_os_str().encode_wide().chain(Some(0)).collect();
+    let params: Vec<u16> = aylis_core::platform::windows_arguments(args).encode_utf16().chain(Some(0)).collect();
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: if wait { SEE_MASK_NOASYNC | SEE_MASK_NOCLOSEPROCESS } else { SEE_MASK_NOASYNC },
+        lpVerb: w!("runas"),
+        lpFile: PCWSTR(file.as_ptr()),
+        lpParameters: PCWSTR(params.as_ptr()),
+        nShow: if hidden { SW_HIDE.0 } else { SW_SHOWNORMAL.0 },
+        ..Default::default()
+    };
+    // SAFETY: as cadeias UTF-16 terminadas em zero vivem até o fim da chamada, e `info` tem o
+    // tamanho certo.
+    unsafe { ShellExecuteExW(&mut info) }.map_err(|e| {
+        if e.code() == ERROR_CANCELLED.to_hresult() {
+            aylis_core::messages::t("O administrador foi recusado.")
+        } else {
+            aylis_core::messages::tf("Não foi possível abrir como administrador: {0}", &[&e.message()])
+        }
+    })?;
+    if !wait || info.hProcess.is_invalid() {
+        return Ok(0);
+    }
+    let mut code = 0u32;
+    // SAFETY: o identificador do processo veio da chamada (o `NOCLOSEPROCESS`), é só desta
+    // função e é fechado aqui.
+    unsafe {
+        use windows::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject};
+        WaitForSingleObject(info.hProcess, INFINITE);
+        let read = GetExitCodeProcess(info.hProcess, &mut code);
+        let _ = windows::Win32::Foundation::CloseHandle(info.hProcess);
+        read.map_err(|e| e.message())?;
+    }
+    Ok(code as i32)
 }
 
 /// Reabre este app como administrador com `args`. A instância única sai antes (a cópia nova

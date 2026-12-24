@@ -467,9 +467,14 @@ fn the_list_properties_accept_a_json_list() {
     };
     let form = load(&mut ui, serde_json::json!(["Início", "Parlamentares"])).unwrap();
     let nav = ui.find("navAbas").unwrap();
-    assert_eq!(ui.get_prop(nav, "items").unwrap(), aylis_core::PropValue::String("Início;Parlamentares".into()));
+    assert_eq!(ui.get_prop(nav, "items").unwrap(), aylis_core::PropValue::List(vec!["Início".into(), "Parlamentares".into()]));
     ui.free(form);
-    for (bad, why) in [(serde_json::json!(["a;b"]), "';'"), (serde_json::json!([["a"]]), "textos"), (serde_json::json!([null]), "textos")] {
+    // O `;` dentro de um item é dele.
+    let form = load(&mut ui, serde_json::json!(["a;b"])).unwrap();
+    let nav = ui.find("navAbas").unwrap();
+    assert_eq!(ui.get_prop(nav, "items").unwrap(), aylis_core::PropValue::List(vec!["a;b".into()]));
+    ui.free(form);
+    for (bad, why) in [(serde_json::json!([["a"]]), "textos"), (serde_json::json!([null]), "textos")] {
         let e = load(&mut ui, bad).unwrap_err().to_string();
         assert!(e.contains(why), "{e}");
     }
@@ -488,4 +493,18 @@ fn an_unknown_property_is_kept_when_the_form_is_saved() {
     let saved = aylis_json::save_value(&ui, form).unwrap();
     assert_eq!(saved["root"]["children"][0]["texto"], "x", "{saved}");
     assert_eq!(saved["root"]["children"][0]["text"], "OK");
+}
+
+/// O `none` da borda da janela não é uma cor: gravava e não abria de novo.
+#[test]
+fn the_window_border_can_be_none() {
+    let doc = |fill: &str| format!(r#"{{"aylis":1,"root":{{"class":"Form","name":"F","children":[{{"class":"WindowSettings","name":"win","border_color":"none"}},{{"class":"Panel","name":"pnl"{fill}}}]}}}}"#);
+    let mut ui = new_ui();
+    let form = aylis_json::load(&mut ui, &doc(""), None).unwrap();
+    let win = ui.find("win").unwrap();
+    assert_eq!(ui.get_prop(win, "border_color").unwrap(), PropValue::String("none".into()));
+    let saved = aylis_json::save(&ui, form).unwrap();
+    assert!(saved.contains(r#""border_color": "none""#), "{saved}");
+    aylis_json::load(&mut new_ui(), &saved, None).unwrap();
+    assert!(aylis_json::load(&mut new_ui(), &doc(r#","fill":"none""#), None).is_err(), "numa cor de verdade, continua recusado");
 }

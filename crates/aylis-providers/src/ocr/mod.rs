@@ -484,7 +484,7 @@ impl Component for TextRecognizer {
                     Some(Provided::Ocr(p)) => p.languages(),
                     _ => system_languages(),
                 };
-                Ok(PropValue::String(languages.join(";")))
+                Ok(PropValue::List(languages))
             }
             _ => Err(format!("TextRecognizer não tem o método '{method}'")),
         }

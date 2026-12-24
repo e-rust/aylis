@@ -114,7 +114,7 @@ fn the_recognizer_fires_the_event_with_the_request_number_and_the_lines() {
     // O que não é base64 é recusado na hora, sem pedido.
     assert!(ui.invoke(id, "recognize", &[PropValue::String("não é base64!".into())]).is_err());
     // As línguas do provedor ligado.
-    assert_eq!(ui.invoke(id, "languages", &[]).unwrap(), PropValue::String("pt-BR;en-US".into()));
+    assert_eq!(ui.invoke(id, "languages", &[]).unwrap(), PropValue::List(vec!["pt-BR".into(), "en-US".into()]));
     assert_eq!(TextRecognizer::languages(&ui, id), ["pt-BR", "en-US"]);
 }
 

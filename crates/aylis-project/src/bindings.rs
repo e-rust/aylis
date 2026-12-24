@@ -101,7 +101,7 @@ pub(crate) fn handler_signature(events: &[(String, String)]) -> Option<HandlerSi
 /// `every_event_record_resolves_in_rust` confere contra o prelude. O `ProcessInfo` também volta
 /// num método (o `ProcessWatcher.list`), que gera o registro tipado com o mesmo nome: no prelude,
 /// os dois colidiriam.
-const EVENT_RECORDS_OUTSIDE_PRELUDE: [&str; 5] = ["BluetoothDevice", "ChartClick", "MapMarkerMove", "MapPoint", "ProcessInfo"];
+const EVENT_RECORDS_OUTSIDE_PRELUDE: [&str; 6] = ["AudioLevel", "BluetoothDevice", "ChartClick", "MapMarkerMove", "MapPoint", "ProcessInfo"];
 
 /// O tipo do que o evento leva, em Rust (`None`: o evento não leva nada).
 fn rust_event_ty(arg: &EventKind) -> Option<String> {
@@ -116,6 +116,7 @@ fn rust_event_ty(arg: &EventKind) -> Option<String> {
         EventKind::DateRange => "aylis::prelude::DateRange".into(),
         // O registro de um evento (o texto com o JSON): a struct do framework, no prelude; as
         // que ficam fora dele, pelo `aylis::controls`.
+        EventKind::Value(Kind::Record(n)) if n == "AudioLevel" => "aylis::media::AudioLevel".into(),
         EventKind::Value(Kind::Record(n)) if EVENT_RECORDS_OUTSIDE_PRELUDE.contains(&n.as_str()) => format!("aylis::controls::{n}"),
         EventKind::Value(Kind::Record(n)) => format!("aylis::prelude::{n}"),
         EventKind::Value(k) => rust_ty(k, &catalog.enums),
@@ -850,7 +851,7 @@ fn rust_from(v: &str, kind: &Kind, enums: &BTreeMap<String, EnumDef>) -> String 
         Kind::Date => format!("{v}.to_str().ok().and_then(aylis::prelude::Date::parse_iso)"),
         Kind::Time => format!("{v}.to_str().ok().and_then(aylis::prelude::Time::parse_iso)"),
         Kind::DateTime => format!("{v}.to_str().ok().and_then(aylis::prelude::DateTime::parse_iso)"),
-        Kind::List => format!("{v}.to_str().unwrap_or_default().split(';').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect()"),
+        Kind::List => format!("{v}.to_list().unwrap_or_default()"),
         Kind::NumberList => format!("{v}.to_str().unwrap_or_default().split(';').filter_map(|s| s.trim().parse().ok()).collect()"),
         Kind::ColorList => format!("{v}.to_str().unwrap_or_default().split(';').filter_map(|s| aylis::prelude::Color::from_hex(s.trim())).collect()"),
         Kind::Shadow => format!("{v}.to_str().ok().and_then(aylis::prelude::Shadow::parse)"),
@@ -1123,7 +1124,7 @@ impl Out {
 /// 56: só Rust: sem a linguagem na versão das partes, sem o `code-sync.json` das outras (21/12).
 /// 57: o `on_error_response` só no `generated/api.rs`, sem o registro de evento de tela (22/12).
 /// 58: as propriedades `effect_*` de todo controle e as do degradê do `Rectangle` no catálogo (22/12).
-const GENERATOR_VERSION: u32 = 58;
+const GENERATOR_VERSION: u32 = 60;
 
 /// Entre os pedaços de um arquivo (os laços do gerador).
 const SEP: &str = "\u{1e}\n";

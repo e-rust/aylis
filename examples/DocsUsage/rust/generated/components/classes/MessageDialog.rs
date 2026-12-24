@@ -43,11 +43,11 @@ impl MessageDialog {
     pub fn set_buttons(self, ui: &mut Ui, value: impl Into<String>) {
         handles::write(ui, self.id, "buttons", Into::<String>::into(value))
     }
-    pub fn icon(self, ui: &Ui) -> String {
-        handles::text(ui, handles::read(ui, self.id, "icon"))
+    pub fn icon(self, ui: &Ui) -> aylis::prelude::IconRef {
+        aylis::prelude::IconRef::from(handles::text(ui, handles::read(ui, self.id, "icon")))
     }
-    pub fn set_icon(self, ui: &mut Ui, value: impl Into<String>) {
-        handles::write(ui, self.id, "icon", Into::<String>::into(value))
+    pub fn set_icon(self, ui: &mut Ui, value: impl Into<aylis::prelude::IconRef>) {
+        handles::write(ui, self.id, "icon", PropValue::String(Into::<aylis::prelude::IconRef>::into(value).into_string()))
     }
     pub fn icon_color(self, ui: &Ui) -> aylis::prelude::Color {
         handles::read(ui, self.id, "icon_color").and_then(|v| v.to_color().ok()).unwrap_or_default()

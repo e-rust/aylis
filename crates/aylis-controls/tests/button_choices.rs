@@ -120,6 +120,7 @@ fn log(ui: &mut Ui, id: ComponentId, event: &str) -> Rc<RefCell<Vec<String>>> {
     ui.on(id, event, move |_, _, args| {
         c.borrow_mut().push(match args {
             EventArgs::Text(t) => t.clone(),
+            EventArgs::List(items) => items.join(";"),
             EventArgs::Value(v) => format!("{v:?}"),
             other => format!("{other:?}"),
         })
@@ -147,6 +148,7 @@ fn num(ui: &Ui, id: ComponentId, name: &str) -> f64 {
 fn text(ui: &Ui, id: ComponentId, name: &str) -> String {
     match ui.get_prop(id, name) {
         Ok(PropValue::String(s)) => s,
+        Ok(PropValue::List(items)) => items.join(";"),
         other => panic!("{name}: {other:?}"),
     }
 }
@@ -219,7 +221,7 @@ fn button_group_index_checked_by_code_unchecks_the_other() {
 fn radio_group_columns_fill_down_and_arrows_follow_the_screen() {
     let (mut ui, f) = setup();
     let g = make(&mut ui, f, "RadioGroup", (10.0, 10.0, 300.0, 140.0));
-    set(&mut ui, g, "items", "A;B;C;D");
+    set(&mut ui, g, "items", ["A", "B", "C", "D"]);
     set(&mut ui, g, "columns", 2i64);
     let rects: Vec<RectF> = ui.access_items(g).iter().filter_map(|i| i.rect).collect();
     // A C / B D.
@@ -242,7 +244,7 @@ fn radio_group_columns_fill_down_and_arrows_follow_the_screen() {
 fn radio_group_auto_size_fits_every_option_and_index_is_cut() {
     let (mut ui, f) = setup();
     let g = make(&mut ui, f, "RadioGroup", (10.0, 10.0, 200.0, 80.0));
-    set(&mut ui, g, "items", "A;B;C;D;E;F");
+    set(&mut ui, g, "items", ["A", "B", "C", "D", "E", "F"]);
     set(&mut ui, g, "auto_size", true);
     ui.layout();
     let height = ui.control(g).unwrap().bounds().height;
@@ -330,13 +332,13 @@ fn chip_group_keyboard_and_focus_ring() {
 fn chip_group_repeated_items_and_auto_size() {
     let (mut ui, f) = setup();
     let g = make(&mut ui, f, "ChipGroup", (10.0, 10.0, 200.0, 40.0));
-    set(&mut ui, g, "items", "A;B;A");
+    set(&mut ui, g, "items", ["A", "B", "A"]);
     set(&mut ui, g, "selected", "");
     paint(&mut ui, f);
     let items = ui.access_items(g);
     assert_eq!(items.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["A", "B"], "o repetido sai");
     // Com auto_size, as linhas quebradas cabem.
-    set(&mut ui, g, "items", "Vegano;Sem glúten;Doce;Salgado;Picante;Frio");
+    set(&mut ui, g, "items", ["Vegano", "Sem glúten", "Doce", "Salgado", "Picante", "Frio"]);
     set(&mut ui, g, "auto_size", true);
     paint(&mut ui, f);
     let height = ui.control(g).unwrap().bounds().height;
@@ -364,7 +366,7 @@ fn button_group_keyboard_focus_ring_and_repeated_items() {
     key(&mut ui, f, Key::Right);
     key(&mut ui, f, Key::Space);
     assert_eq!(text(&ui, g, "selected"), "Dia;Semana", "com multiple, o Espaço alterna");
-    set(&mut ui, g, "items", "A;B;A");
+    set(&mut ui, g, "items", ["A", "B", "A"]);
     paint(&mut ui, f);
     assert_eq!(ui.access_items(g).len(), 2, "o repetido sai");
 }

@@ -7,7 +7,7 @@ const DOC: &str = r#"{
   "root": {
     "class": "Form", "name": "frmCliente", "width": 600, "height": 400,
     "active_control": "edtEmail",
-    "tab_order": "edtCidade; edtNome; naoExiste",
+    "tab_order": ["edtCidade", "edtNome", "naoExiste"],
     "children": [
       { "class": "Panel", "name": "pnlDados", "left": 10, "top": 10, "width": 280, "height": 200, "children": [
         { "class": "Edit", "name": "edtNome", "left": 10, "top": 10, "width": 200, "height": 30 },
@@ -51,7 +51,9 @@ fn tab_follows_the_form_list_across_levels_and_starts_at_active_control() {
     // Salvar e carregar mantém as duas propriedades.
     let saved = aylis_json::save(&ui, form).unwrap();
     assert!(saved.contains("\"active_control\": \"edtEmail\""), "{saved}");
-    assert!(saved.contains("edtCidade; edtNome"), "{saved}");
+    let form: serde_json::Value = serde_json::from_str(&saved).unwrap();
+    assert_eq!(form["root"]["tab_order"][0], "edtCidade", "{saved}");
+    assert_eq!(form["root"]["tab_order"][1], "edtNome", "{saved}");
 }
 
 #[test]

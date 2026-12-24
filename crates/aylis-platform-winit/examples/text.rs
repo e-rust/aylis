@@ -93,7 +93,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     caption(&mut ui, form, "ComboBox · h_align = center", col, 170.0);
     let c = ui.add(ComboBox::default(), form);
     put(&mut ui, c, col, 190.0, 250.0, 30.0);
-    let _ = ui.set_prop(c, "items", "Pix;Cartão de crédito em várias parcelas sem juros;Dinheiro");
+    let _ = ui.set_prop(c, "items", ["Pix", "Cartão de crédito em várias parcelas sem juros", "Dinheiro"]);
     let _ = ui.set_prop(c, "item_index", 1i64);
     enum_prop(&mut ui, c, "trimming", "word");
     caption(&mut ui, form, "NumberBox · h_align = trailing", col, 236.0);

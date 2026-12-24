@@ -261,7 +261,7 @@ fn font_editor_returns_family_size_weight_and_styles_with_a_live_preview() {
     let d = open(&mut ui);
     let list = all(&ui, d).into_iter().find(|&id| ui.get::<aylis_controls::ListBox>(id).is_some()).expect("a lista de famílias");
     let items = ui.get::<aylis_controls::ListBox>(list).unwrap().items.clone();
-    assert!(items.starts_with("(a herdada);Inter;Roboto;Segoe UI"), "as do projeto primeiro: {items}");
+    assert!(items.starts_with(&aylis_core::texts(["(a herdada)", "Inter", "Roboto", "Segoe UI"])), "as do projeto primeiro: {items:?}");
     assert_eq!(ui.get::<aylis_controls::ListBox>(list).unwrap().item_index, 1, "a atual vem escolhida");
     let preview = all(&ui, d).into_iter().find(|&id| ui.get::<Label>(id).is_some_and(|l| l.text.starts_with("Ação"))).unwrap();
     // Escolher outra família na lista preenche o campo e a prévia.

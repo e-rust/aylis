@@ -1,36 +1,12 @@
 {
-  "revisions": {
-    "frmPrincipal.abas_add": 1,
-    "frmPrincipal.abas_change": 2,
-    "frmPrincipal.principal_show": 1
+  "bindings": {
+    "frmPrincipal/frmPrincipal.on_show": "principal_show",
+    "frmPrincipal/tbsAbas.on_add": "abas_add",
+    "frmPrincipal/tbsAbas.on_change": "abas_change"
   },
-  "languages": {
-    "rust": {
-      "bindings": {
-        "frmPrincipal/frmPrincipal.on_show": "principal_show",
-        "frmPrincipal/tbsAbas.on_add": "abas_add",
-        "frmPrincipal/tbsAbas.on_change": "abas_change"
-      },
-      "handlers": {
-        "frmPrincipal.abas_add": {
-          "hash": "v2:fcec7803eda32cf2",
-          "seen": 1
-        },
-        "frmPrincipal.abas_change": {
-          "hash": "v2:44d21f1a773366e6",
-          "seen": 2
-        },
-        "frmPrincipal.principal_show": {
-          "hash": "v2:20ad68f40e2cef25",
-          "seen": 1
-        }
-      }
-    }
-  },
-  "components": [
-    "frmPrincipal",
-    "lytPaginas",
-    "stbDica",
-    "tbsAbas"
+  "handlers": [
+    "frmPrincipal.abas_add",
+    "frmPrincipal.abas_change",
+    "frmPrincipal.principal_show"
   ]
 }

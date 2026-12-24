@@ -856,7 +856,7 @@ impl BlockEditor {
                 self.insert_object(ctx, &text(0), card, height)?;
             }
             "remove_object" => return Ok(self.remove_object(ctx, &text(0)).into()),
-            "object_keys" => return Ok(PropValue::String(self.object_keys().join(";"))),
+            "object_keys" => return Ok(PropValue::List(self.object_keys())),
             "document" => return Ok(PropValue::String(crate::records::to_json(&self.document(ctx.ui)))),
             "insert_text" => self.insert_text(ctx, &text(0)),
             "undo" => return Ok(self.step(ctx, true).into()),

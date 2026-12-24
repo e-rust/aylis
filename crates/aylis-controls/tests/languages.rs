@@ -25,19 +25,19 @@ fn aylis_messages_follow_the_language() {
 
     // Português: o texto original.
     assert_eq!(ask(&mut ui), ["Sim", "Não", "Cancelar"]);
-    assert_eq!(check_rules("required", "").as_deref(), Some("Obrigatório"));
-    assert_eq!(check_rules("min:3", "ab").as_deref(), Some("Mínimo de 3 caracteres"));
+    assert_eq!(check_rules(&["required".to_string()], "").as_deref(), Some("Obrigatório"));
+    assert_eq!(check_rules(&["min:3".to_string()], "ab").as_deref(), Some("Mínimo de 3 caracteres"));
 
     messages::set_language("en-US");
     assert_eq!(messages::language(), "en");
     assert_eq!(ask(&mut ui), ["Yes", "No", "Cancel"]);
-    assert_eq!(check_rules("required", "").as_deref(), Some("Required"));
-    assert_eq!(check_rules("min:3", "ab").as_deref(), Some("At least 3 characters"));
-    assert_eq!(check_rules("email", "x@y").as_deref(), Some("Invalid e-mail"));
+    assert_eq!(check_rules(&["required".to_string()], "").as_deref(), Some("Required"));
+    assert_eq!(check_rules(&["min:3".to_string()], "ab").as_deref(), Some("At least 3 characters"));
+    assert_eq!(check_rules(&["email".to_string()], "x@y").as_deref(), Some("Invalid e-mail"));
 
     messages::set_language("es");
     assert_eq!(ask(&mut ui), ["Sí", "No", "Cancelar"]);
-    assert_eq!(check_rules("max:2", "abc").as_deref(), Some("Máximo 2 caracteres"));
+    assert_eq!(check_rules(&["max:2".to_string()], "abc").as_deref(), Some("Máximo 2 caracteres"));
 
     // O dicionário do app vence o do aylis.
     let mut words = std::collections::HashMap::new();

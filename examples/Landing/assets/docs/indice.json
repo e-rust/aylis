@@ -695,8 +695,16 @@
           "arquivo": "componentes/GlobalHotkey.md"
         },
         {
+          "titulo": "HelperProcess",
+          "arquivo": "componentes/HelperProcess.md"
+        },
+        {
           "titulo": "HttpClient",
           "arquivo": "componentes/HttpClient.md"
+        },
+        {
+          "titulo": "InputSimulator",
+          "arquivo": "componentes/InputSimulator.md"
         },
         {
           "titulo": "KeyboardCapture",
@@ -781,6 +789,10 @@
         {
           "titulo": "UrlScheme",
           "arquivo": "componentes/UrlScheme.md"
+        },
+        {
+          "titulo": "VirtualFiles",
+          "arquivo": "componentes/VirtualFiles.md"
         },
         {
           "titulo": "WebSocketClient",
@@ -1032,6 +1044,10 @@
       "secao": "Componentes: Media",
       "paginas": [
         {
+          "titulo": "AudioLevels",
+          "arquivo": "componentes/AudioLevels.md"
+        },
+        {
           "titulo": "AudioMixer",
           "arquivo": "componentes/AudioMixer.md"
         },
@@ -1050,6 +1066,10 @@
         {
           "titulo": "CropBox",
           "arquivo": "componentes/CropBox.md"
+        },
+        {
+          "titulo": "FfmpegPacketDecoder",
+          "arquivo": "componentes/FfmpegPacketDecoder.md"
         },
         {
           "titulo": "FrameView",
@@ -1084,6 +1104,10 @@
           "arquivo": "componentes/Microphone.md"
         },
         {
+          "titulo": "PacketRecorder",
+          "arquivo": "componentes/PacketRecorder.md"
+        },
+        {
           "titulo": "Playlist",
           "arquivo": "componentes/Playlist.md"
         },
@@ -1110,6 +1134,10 @@
         {
           "titulo": "SymphoniaTagsProvider",
           "arquivo": "componentes/SymphoniaTagsProvider.md"
+        },
+        {
+          "titulo": "VideoPacketDecoder",
+          "arquivo": "componentes/VideoPacketDecoder.md"
         },
         {
           "titulo": "VideoPlayer",

@@ -41,7 +41,7 @@ O form:
       {
         "class": "ListBox",
         "name": "lstMensagens",
-        "items": "Reunião às 10h;Fatura de dezembro;Boas-vindas",
+        "items": ["Reunião às 10h", "Fatura de dezembro", "Boas-vindas"],
         "item_index": 0,
         "align": "client"
       }

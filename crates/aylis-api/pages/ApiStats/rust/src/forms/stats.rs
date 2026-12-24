@@ -110,7 +110,7 @@ impl FrmStats {
                 Period::Days(days) => ui.tr("{0} dias").replace("{0}", &days.to_string()),
             })
             .collect();
-        self.segPeriod.set_items(ui, names.join(";"));
+        self.segPeriod.set_items(ui, &names);
         self.segPeriod.set_item_index(ui, chosen.unwrap_or_default() as i64);
         self.segPeriod.set_visible(ui, days > 0);
         self.layGroup.set_visible(ui, days > 0);
@@ -122,7 +122,7 @@ impl FrmStats {
         let Some(period) = self.data.period else { return };
         let groups = numbers::groups(period);
         self.data.group = period.group();
-        self.segGroup.set_items(ui, groups.iter().map(|g| g.1).collect::<Vec<_>>().join(";"));
+        self.segGroup.set_items(ui, &groups.iter().map(|g| g.1).collect::<Vec<_>>());
         self.segGroup.set_item_index(ui, groups.iter().position(|g| g.0 == self.data.group).unwrap_or_default() as i64);
     }
 
@@ -392,8 +392,8 @@ enum Fault {
     Other(String),
 }
 
-fn read(reply: Result<HttpResponse, String>) -> Result<Value, Fault> {
-    let reply = reply.map_err(Fault::Other)?;
+fn read(reply: Result<HttpResponse, impl std::fmt::Display>) -> Result<Value, Fault> {
+    let reply = reply.map_err(|e| Fault::Other(e.to_string()))?;
     match reply.status {
         401 => Err(Fault::Token),
         _ if reply.ok() => serde_json::from_slice(&reply.body).map_err(|e| Fault::Other(e.to_string())),

@@ -598,8 +598,8 @@ fn now_minutes() -> u32 {
 /// título dela em cima.
 ///
 /// Recentes: os últimos escolhidos (até `max_recent`) aparecem primeiro com a busca vazia,
-/// só enquanto o app está aberto; o `on_recent_change` manda a lista (`recent`, os `id`
-/// separados por `;`) para o app gravar, se quiser, e devolver no `recent` da próxima vez.
+/// só enquanto o app está aberto; o `on_recent_change` manda a lista (`recent`, os `id`)
+/// para o app gravar, se quiser, e devolver no `recent` da próxima vez.
 ///
 /// Busca no servidor: o `on_query_change` chega com o texto quando a digitação para por
 /// `query_delay` ms (uma tecla nova antes disso cancela o aviso pendente); o app troca o
@@ -626,9 +626,9 @@ pub struct CommandPalette {
     pub query_delay: u32,
     /// Quantos recentes a paleta guarda e mostra (0: nenhum).
     pub max_recent: u32,
-    /// Os `id` dos recentes, do mais novo ao mais velho, separados por `;` (o app grava e
+    /// Os `id` dos recentes, do mais novo ao mais velho (o app grava e
     /// devolve; o `on_recent_change` avisa quando muda).
-    pub recent: String,
+    pub recent: Vec<String>,
     /// Os comandos lidos do `items` (refeitos só quando ele muda).
     commands: Vec<PaletteCommandRecord>,
     /// Os comandos que combinam com a busca, na ordem da tela (refeitos quando a busca, os
@@ -710,7 +710,7 @@ impl Default for CommandPalette {
             filter: true,
             query_delay: 200,
             max_recent: 5,
-            recent: String::new(),
+            recent: Vec::new(),
             commands: Vec::new(),
             shown: Vec::new(),
             active: 0,
@@ -747,7 +747,7 @@ impl CommandPalette {
 
     /// Os `id` dos recentes, do mais novo ao mais velho.
     pub fn recent_ids(&self) -> Vec<String> {
-        self.recent.split(';').map(str::trim).filter(|t| !t.is_empty()).map(str::to_string).collect()
+        self.recent.iter().map(String::as_str).map(str::trim).filter(|t| !t.is_empty()).map(str::to_string).collect()
     }
 
     fn commands_shown(&self) -> impl Iterator<Item = &PaletteCommandRecord> {
@@ -917,10 +917,9 @@ impl CommandPalette {
             recent.retain(|r| *r != key);
             recent.insert(0, key.clone());
             recent.truncate(self.max_recent as usize);
-            let joined = recent.join(";");
-            if joined != self.recent {
-                self.recent = joined.clone();
-                ctx.fire("on_recent_change", EventArgs::Text(joined));
+            if recent != self.recent {
+                self.recent = recent.clone();
+                ctx.fire("on_recent_change", EventArgs::List(recent));
             }
         }
         // Escolhido: a lista volta para a busca vazia com o recente em cima na próxima vez.
@@ -983,8 +982,8 @@ impl Component for CommandPalette {
         filter: bool => "Behavior",
         query_delay: u32 => "Behavior",
         max_recent: u32 => "Behavior",
-        recent: String as List => "Data";
-        events: on_select: PaletteSelection, on_query_change: String, on_recent_change: String;
+        recent: Vec<String> => "Data";
+        events: on_select: PaletteSelection, on_query_change: String, on_recent_change: Vec<String>;
         on_set: sync
     }
 

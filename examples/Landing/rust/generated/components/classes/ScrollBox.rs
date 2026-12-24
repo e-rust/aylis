@@ -778,9 +778,9 @@ impl ScrollBox {
     pub fn scroll_to(self, ui: &mut Ui, component: impl Handle) -> Result<(), String> {
         handles::try_call(ui, self.id, "scroll_to", &[PropValue::Component(Some(component.id()))]).map(|_| ())
     }
-    pub fn visible_components(self, ui: &mut Ui, list: impl Handle, fully: bool) -> Result<String, String> {
+    pub fn visible_components(self, ui: &mut Ui, list: impl Handle, fully: bool) -> Result<Vec<String>, String> {
         let v = handles::try_call(ui, self.id, "visible_components", &[PropValue::Component(Some(list.id())), fully.into()])?;
-        Ok(handles::text(ui, Some(v)))
+        Ok(v.to_list().unwrap_or_default())
     }
     pub fn content_height(self, ui: &mut Ui, width: f64) -> Result<f64, String> {
         let v = handles::try_call(ui, self.id, "content_height", &[width.into()])?;

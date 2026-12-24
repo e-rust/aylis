@@ -30,7 +30,7 @@ impl FrmComboBoxDataset {
             codigos.push(cidades.text_at(linha, "codigo").map_err(|e| e.message)?);
         }
         self.cmbCidade.set_items(ui, &nomes);
-        self.cmbCidade.set_values(ui, codigos.join(";"));
+        self.cmbCidade.set_values(ui, &codigos);
         Ok(())
     }
 

@@ -8,6 +8,15 @@ use crate::component::ComponentId;
 use crate::forms::WindowPlacement;
 use crate::ui::Ui;
 
+/// O `allow_screen_capture` do projeto para quem consulta sem o `Ui`, de outra thread.
+static ALLOW_CAPTURE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// O projeto ligou a captura da tela (`allow_screen_capture`): o mesmo que o
+/// [`Ui::allow_screen_capture`], de qualquer thread.
+pub fn screen_capture_allowed() -> bool {
+    ALLOW_CAPTURE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Um modo de vídeo que o monitor aceita.
 /// O registro de um modo de vídeo no acesso tipado (o `modes` do [`MONITOR_RECORD`]).
 pub const VIDEO_MODE_RECORD: crate::prop::RecordInfo = crate::prop::RecordInfo {
@@ -471,6 +480,7 @@ impl Ui {
     /// outros programas).
     pub fn set_allow_screen_capture(&mut self, on: bool) {
         self.extension::<DesktopState>().allow_capture = on;
+        ALLOW_CAPTURE.store(on, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// A captura de monitor está ligada (`allow_screen_capture` do projeto).

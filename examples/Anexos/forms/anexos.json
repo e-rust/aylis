@@ -15,7 +15,7 @@
             "class": "ApiRoute",
             "name": "rotEnviar",
             "methods": ["post"],
-            "permission": "anexos.enviar",
+            "permission": ["anexos.enviar"],
             "handler": "enviar",
             "summary": "Guarda um arquivo (o corpo do pedido)",
             "description": "Manda o arquivo como corpo do pedido, aos pedaços: ele não passa inteiro pela memória.",
@@ -42,7 +42,7 @@
           {
             "class": "ApiRoute",
             "name": "rotListar",
-            "permission": "anexos.ler",
+            "permission": ["anexos.ler"],
             "handler": "listar",
             "summary": "Os anexos, do mais novo ao mais antigo",
             "description": "Uma página por vez. Para a seguinte, mande no `before` o `next` desta.",
@@ -73,13 +73,13 @@
             ],
             "cache_time": 30000,
             "cache_by": "everyone",
-            "cache_names": "anexos"
+            "cache_names": ["anexos"]
           },
           {
             "class": "ApiRoute",
             "name": "rotConsultar",
             "path": "/{id}",
-            "permission": "anexos.ler",
+            "permission": ["anexos.ler"],
             "handler": "consultar",
             "summary": "Os dados de um anexo",
             "replies": [
@@ -104,7 +104,7 @@
             "class": "ApiRoute",
             "name": "rotBaixar",
             "path": "/{id}/conteudo",
-            "permission": "anexos.ler",
+            "permission": ["anexos.ler"],
             "handler": "baixar",
             "summary": "O arquivo; continua um download interrompido",
             "description": "Aceita o cabeçalho Range, para continuar de onde parou.",
@@ -162,7 +162,7 @@
             "name": "rotAvisos",
             "kind": "events",
             "path": "/avisos",
-            "permission": "anexos.ler",
+            "permission": ["anexos.ler"],
             "handler": "acompanhar",
             "summary": "Avisa, na hora, os anexos enviados e apagados",
             "description": "Os eventos são `enviado`, com os dados do anexo, e `apagado`, com o código dele."
@@ -172,7 +172,7 @@
             "name": "rotConversar",
             "kind": "websocket",
             "path": "/{id}/conversa",
-            "permission": "anexos.ler",
+            "permission": ["anexos.ler"],
             "handler": "conversar",
             "summary": "A conversa sobre um anexo, ao vivo",
             "description": "Mande um texto: ele chega a todos que estão na conversa, com o nome de quem escreveu.",

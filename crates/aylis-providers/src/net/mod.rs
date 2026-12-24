@@ -24,12 +24,15 @@
 
 #[cfg(feature = "http")]
 pub mod api_client;
+mod error;
 #[cfg(feature = "http")]
 pub mod events;
 #[cfg(all(feature = "http", not(target_arch = "wasm32")))]
 mod native_http;
 #[cfg(all(feature = "http", not(target_arch = "wasm32")))]
 mod proxy;
+#[cfg(all(feature = "http", not(target_arch = "wasm32")))]
+mod resume;
 #[cfg(all(feature = "websocket", not(target_arch = "wasm32")))]
 mod native_ws;
 #[cfg(all(any(feature = "http", feature = "websocket"), target_arch = "wasm32"))]
@@ -37,9 +40,10 @@ mod web;
 
 use aylis_core::prop::PropKind;
 pub use aylis_core::providers::HttpProxy;
+pub use error::{HttpError, HttpErrorKind, HttpRequestQuery, percent_encode};
 use aylis_core::providers::{HttpOnProgress, HttpProvider, HttpRequest, HttpResponse, Provided, WebSocketConnection, WebSocketEvent, WebSocketProvider, WebSocketRequest};
 use aylis_core::tasks::CallbackFuture;
-use aylis_core::{Component, ComponentId, EventArgs, EventCtx, EventValue, MethodInfo, PropValue, RecordInfo, Ui, properties};
+use aylis_core::{Component, ComponentId, EventArgs, EventCtx, EventValue, MethodInfo, PropEnum, PropValue, RecordInfo, Ui, properties};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -79,6 +83,8 @@ pub struct HttpResult {
     pub headers: Vec<HttpHeader>,
     /// A falha de transporte (endereço, TLS, prazo, limite); vazio quando houve resposta.
     pub error: String,
+    /// O tipo da falha: a do `error`, ou `status` numa resposta 4xx ou 5xx.
+    pub error_kind: HttpErrorKind,
     /// Quanto o pedido levou, em milissegundos.
     pub elapsed_ms: i64,
 }
@@ -97,6 +103,7 @@ pub const HTTP_RESULT: RecordInfo = RecordInfo {
         ("content_type", PropKind::String),
         ("headers", PropKind::RecordList(&HTTP_HEADER)),
         ("error", PropKind::String),
+        ("error_kind", PropKind::Enum(HttpErrorKind::NAMES)),
         ("elapsed_ms", PropKind::Int),
     ],
 };
@@ -223,6 +230,14 @@ pub struct AylisHttpProvider {
     pub user_agent: String,
 }
 
+impl AylisHttpProvider {
+    fn sign(&self, request: &mut HttpRequest) {
+        if !self.user_agent.trim().is_empty() && request.header_value("user-agent").is_none() {
+            request.set_header("User-Agent", self.user_agent.trim());
+        }
+    }
+}
+
 impl Component for AylisHttpProvider {
     fn class_name(&self) -> &'static str {
         "AylisHttpProvider"
@@ -239,50 +254,58 @@ impl Component for AylisHttpProvider {
 
 impl HttpProvider for AylisHttpProvider {
     fn send(&self, mut request: HttpRequest, done: aylis_core::providers::HttpDone) {
-        if !self.user_agent.trim().is_empty() && request.header_value("user-agent").is_none() {
-            request.set_header("User-Agent", self.user_agent.trim());
-        }
-        default_send(request, done);
+        self.sign(&mut request);
+        default_send(request, false, Box::new(|r| done(r.map_err(String::from))));
     }
 
     #[cfg(feature = "http")]
     fn stream(&self, mut request: HttpRequest, idle_ms: u32, events: aylis_core::providers::HttpStreamEvents) -> Option<Box<dyn aylis_core::providers::HttpStream>> {
-        if !self.user_agent.trim().is_empty() && request.header_value("user-agent").is_none() {
-            request.set_header("User-Agent", self.user_agent.trim());
-        }
+        self.sign(&mut request);
         default_stream(request, idle_ms, events)
     }
 }
 
+/// Quem recebe a resposta, com o tipo da falha.
+type Done = Box<dyn FnOnce(Result<HttpResponse, HttpError>) + Send>;
+
+/// Confere o pedido antes de sair.
+fn check_request(request: &HttpRequest) -> Result<(), HttpError> {
+    request.check_url(&request.url).and_then(|()| check_headers(&request.headers)).map_err(HttpError::invalid)
+}
+
 /// Lê uma resposta aos poucos, sem componente provedor.
 #[cfg(feature = "http")]
-fn default_stream(request: HttpRequest, idle_ms: u32, events: aylis_core::providers::HttpStreamEvents) -> Option<Box<dyn aylis_core::providers::HttpStream>> {
+fn default_stream(mut request: HttpRequest, idle_ms: u32, events: aylis_core::providers::HttpStreamEvents) -> Option<Box<dyn aylis_core::providers::HttpStream>> {
+    error::complete(&mut request);
     #[cfg(not(target_arch = "wasm32"))]
     return native_http::stream(request, idle_ms, events);
     #[cfg(target_arch = "wasm32")]
     return Some(web::stream(request, idle_ms, events));
 }
 
-/// Manda pelo provedor padrão (sem componente).
-fn default_send(request: HttpRequest, done: aylis_core::providers::HttpDone) {
-    if let Err(e) = request.check_url(&request.url).and_then(|()| check_headers(&request.headers)) {
+/// Manda pelo provedor padrão (sem componente). `resume`: continua um download interrompido.
+fn default_send(mut request: HttpRequest, resume: bool, done: Done) {
+    error::complete(&mut request);
+    if let Err(e) = check_request(&request) {
         return done(Err(e));
     }
+    #[cfg(any(not(feature = "http"), target_arch = "wasm32"))]
+    let _ = resume;
     #[cfg(all(feature = "http", not(target_arch = "wasm32")))]
-    native_http::send(request, done);
+    native_http::send(request, resume, done);
     #[cfg(all(feature = "http", target_arch = "wasm32"))]
     web::fetch(request, done);
     #[cfg(not(feature = "http"))]
     {
         let _ = request;
-        done(Err("HTTP: o app foi compilado sem a feature `http`".into()));
+        done(Err(HttpError::new(HttpErrorKind::Other, "HTTP: o app foi compilado sem a feature `http`")));
     }
 }
 
 /// Manda pelo provedor padrão, sem componente, com a resposta em `done` (que roda na thread do
 /// HTTP, fora da tela: quem precisa da tela posta de lá).
 pub fn send(request: HttpRequest, done: aylis_core::providers::HttpDone) {
-    default_send(request, done);
+    default_send(request, false, Box::new(|r| done(r.map_err(String::from))));
 }
 
 /// Um pedido pelo provedor padrão do Aylis (o `ureq`), na thread de quem chama, que fica parada
@@ -293,15 +316,27 @@ pub fn send(request: HttpRequest, done: aylis_core::providers::HttpDone) {
 /// `request` do componente, o [`HttpClient::fetch`] ou o [`http`]. Só o Rust, e fora do navegador
 /// (lá não existe: a página não pode parar).
 #[cfg(all(feature = "http", not(target_arch = "wasm32")))]
-pub fn http_blocking(request: HttpRequest) -> Result<HttpResponse, String> {
-    request.check_url(&request.url).and_then(|()| check_headers(&request.headers))?;
-    native_http::blocking(request)
+pub fn http_blocking(request: HttpRequest) -> Result<HttpResponse, HttpError> {
+    check_request(&request)?;
+    native_http::blocking(request, false)
+}
+
+/// O [`http_blocking`] de um download (o pedido com o `save_to`) que continua de onde parou, como o
+/// `resume_downloads` do [`HttpClient`]: se ele cair ou for cancelado, chame de novo com o mesmo
+/// endereço e o mesmo arquivo.
+#[cfg(all(feature = "http", not(target_arch = "wasm32")))]
+pub fn download_blocking(request: HttpRequest) -> Result<HttpResponse, HttpError> {
+    if request.save_to.is_none() {
+        return Err(HttpError::invalid("download_blocking: falta o arquivo onde gravar (o save_to)"));
+    }
+    check_request(&request)?;
+    native_http::blocking(request, true)
 }
 
 /// Um pedido pelo provedor padrão, sem componente: `let r = aylis_providers::net::http(req).await?`
 /// (dentro de um `ui.spawn_local`). A resposta volta para a tela pelo `Future`.
-pub fn http(request: HttpRequest) -> CallbackFuture<Result<HttpResponse, String>> {
-    aylis_core::tasks::from_callback(|done| default_send(request, done))
+pub fn http(request: HttpRequest) -> CallbackFuture<Result<HttpResponse, HttpError>> {
+    aylis_core::tasks::from_callback(|done| default_send(request, false, done))
 }
 
 /// O provedor WebSocket do Aylis: o `tungstenite` (rustls) fora do navegador, o `WebSocket`
@@ -384,13 +419,22 @@ fn default_connect(request: WebSocketRequest, mut events: aylis_core::providers:
 ///
 /// O `request(method, url, body, headers)` devolve o número do pedido; a resposta chega no
 /// `on_response` (qualquer status: um 404 também é resposta) e a falha de transporte no
-/// `on_error`, os dois com um [`HttpResult`], na thread da tela. No Rust, [`HttpClient::fetch`]
+/// `on_error`, os dois com um [`HttpResult`], na thread da tela; o `error_kind` dele diz o tipo da
+/// falha (sem rede, prazo, certificado, status...). No Rust, [`HttpClient::fetch`]
 /// devolve um `Future` (sem os eventos).
 ///
 /// O `download(url, path)` grava a resposta num arquivo, aos poucos, sem guardá-la na memória:
 /// o [`HttpResult`] vem com o `file` e o `body` vazio (uma resposta de erro vem no `body`, e nada
 /// é gravado). O `max_response_size` também vale para ele. No navegador, o arquivo
 /// vai para os downloads, e do `path` vale só o nome.
+///
+/// Com o `resume_downloads`, o `download` que caiu ou foi cancelado continua de onde parou: chame de
+/// novo com o mesmo endereço e o mesmo arquivo. O pedaço fica ao lado dele (`.part`), e só é
+/// aproveitado se o servidor disser que o arquivo ainda é o mesmo; senão, tudo vem de novo.
+///
+/// Os parâmetros do endereço vão codificados: o método `build_url(url, params)`, com um JSON de nomes
+/// e valores, ou, no Rust, o [`HttpRequestQuery::query`]. No navegador, um endereço relativo sem
+/// `base_url` (ou com um `base_url` relativo, `/api`) vai para o servidor que entregou a página.
 ///
 /// Quem sai da tela com um pedido no meio: ligue o `cancel_on_close` para a resposta não chegar
 /// a um form fechado.
@@ -426,6 +470,9 @@ pub struct HttpClient {
     /// Ao fechar o form, cancela os pedidos que esperam resposta (nem o `on_response` nem o
     /// `on_error` chegam). Desligado, eles chegam com o form fechado. Não vale para o `fetch`.
     pub cancel_on_close: bool,
+    /// Continua um `download` interrompido, em vez de começar de novo: o que já chegou fica em
+    /// `<arquivo>.part`. Não vale no navegador nem com um provedor do app.
+    pub resume_downloads: bool,
     /// Por onde os pedidos saem (o proxy do sistema, direto ou o do `proxy_url`).
     pub proxy: HttpProxy,
     /// O endereço do proxy do `proxy: custom` (`http://10.0.0.1:3128`; com `usuário:senha@` se ele
@@ -441,13 +488,19 @@ pub struct HttpClient {
 
 impl Default for HttpClient {
     fn default() -> Self {
-        Self { base_url: String::new(), headers: String::new(), request_timeout: 30_000, connect_timeout: 0, max_response_size: 16 * 1024 * 1024, max_redirects: 5, allow_http: false, cancel_on_close: false, proxy: HttpProxy::System, proxy_url: String::new(), provider: None, next: 0, pending: Vec::new(), cancels: Vec::new() }
+        Self { base_url: String::new(), headers: String::new(), request_timeout: 30_000, connect_timeout: 0, max_response_size: 16 * 1024 * 1024, max_redirects: 5, allow_http: false, cancel_on_close: false, resume_downloads: false, proxy: HttpProxy::System, proxy_url: String::new(), provider: None, next: 0, pending: Vec::new(), cancels: Vec::new() }
     }
 }
 
 impl HttpClient {
-    /// O endereço completo: `url` absoluto fica como está; relativo vai depois do `base_url`.
+    /// O endereço completo: `url` absoluto fica como está; relativo vai depois do `base_url` e, no
+    /// navegador, o que ainda for relativo, para a origem da página.
     pub fn resolve(&self, url: &str) -> String {
+        let url = self.on_base(url);
+        error::page_origin().and_then(|origin| error::on_origin(&url, &origin)).unwrap_or(url)
+    }
+
+    fn on_base(&self, url: &str) -> String {
         let url = url.trim();
         if url.contains("://") || self.base_url.trim().is_empty() {
             return url.to_string();
@@ -472,6 +525,7 @@ impl HttpClient {
         request.allow_http = self.allow_http;
         request.proxy = self.proxy;
         request.proxy_url = self.proxy_url.trim().to_string();
+        error::complete(&mut request);
         request
     }
 
@@ -484,13 +538,13 @@ impl HttpClient {
 
     /// Manda pelo provedor do componente (ou o do Aylis) e devolve o `Future` da resposta, sem
     /// disparar os eventos: `let r = HttpClient::fetch(ui, id, HttpRequest::post("login").json_text(..)).await?`.
-    pub fn fetch(ui: &Ui, id: ComponentId, request: HttpRequest) -> CallbackFuture<Result<HttpResponse, String>> {
+    pub fn fetch(ui: &Ui, id: ComponentId, request: HttpRequest) -> CallbackFuture<Result<HttpResponse, HttpError>> {
         let Some(client) = ui.get::<HttpClient>(id) else {
-            return CallbackFuture::ready(Err("HttpClient: componente não encontrado".into()));
+            return CallbackFuture::ready(Err(HttpError::invalid("HttpClient: componente não encontrado")));
         };
         let request = client.prepare(request);
-        let provider = client.provider;
-        aylis_core::tasks::from_callback(|done| send_with(ui, provider, request, done))
+        let (provider, resume) = (client.provider, client.resume_downloads);
+        aylis_core::tasks::from_callback(|done| send_with(ui, provider, request, resume, done))
     }
 
     /// Manda e devolve o número do pedido; a resposta vem no `on_response`/`on_error`.
@@ -502,7 +556,7 @@ impl HttpClient {
         let mut request = client.prepare(request);
         let cancel = request.cancel.get_or_insert_with(aylis_core::providers::HttpCancel::new).clone();
         client.cancels.push((number, cancel));
-        let provider = client.provider;
+        let (provider, resume) = (client.provider, client.resume_downloads);
         let (method, url) = (request.method.clone(), request.url.clone());
         let poster = ui.poster();
         let started = ui.time();
@@ -511,6 +565,7 @@ impl HttpClient {
             ui,
             provider,
             request,
+            resume,
             Box::new(move |result| {
                 poster.post_to(id, move |ui| finish(ui, id, number, method, url, started, result));
             }),
@@ -555,12 +610,18 @@ fn save_body(body: &[u8], path: &std::path::Path) -> Result<std::path::PathBuf, 
 }
 
 /// Manda pelo provedor `provider` (um componente provedor) ou pelo do Aylis.
-fn send_with(ui: &Ui, provider: Option<ComponentId>, request: HttpRequest, done: aylis_core::providers::HttpDone) {
+fn send_with(ui: &Ui, provider: Option<ComponentId>, mut request: HttpRequest, resume: bool, done: Done) {
+    // O do Aylis diz o tipo da falha e continua um download; os outros respondem em texto.
+    if let Some(own) = provider.and_then(|p| ui.get::<AylisHttpProvider>(p)) {
+        own.sign(&mut request);
+        return default_send(request, resume, done);
+    }
     match provider.and_then(|p| ui.provided(p)) {
         Some(Provided::Http(p)) => {
-            if let Err(e) = request.check_url(&request.url).and_then(|()| check_headers(&request.headers)) {
+            if let Err(e) = check_request(&request) {
                 return done(Err(e));
             }
+            let done = move |r: Result<HttpResponse, String>| done(r.map_err(HttpError::of_provider));
             // Um provedor que não conhece o `save_to` devolve o corpo: é gravado aqui.
             let done: aylis_core::providers::HttpDone = match request.save_to.clone() {
                 Some(path) => Box::new(move |result| {
@@ -571,11 +632,11 @@ fn send_with(ui: &Ui, provider: Option<ComponentId>, request: HttpRequest, done:
                         Ok(r)
                     }))
                 }),
-                None => done,
+                None => Box::new(done),
             };
             p.send(request, done)
         }
-        _ => default_send(request, done),
+        _ => default_send(request, resume, done),
     }
 }
 
@@ -601,7 +662,7 @@ fn progress(ui: &mut Ui, id: ComponentId, number: i64, received: u64, total: u64
 }
 
 /// A resposta chegou (na thread da tela): o evento, se o pedido não foi cancelado.
-fn finish(ui: &mut Ui, id: ComponentId, number: i64, method: String, url: String, started: f64, result: Result<HttpResponse, String>) {
+fn finish(ui: &mut Ui, id: ComponentId, number: i64, method: String, url: String, started: f64, result: Result<HttpResponse, HttpError>) {
     let Some(client) = ui.get_mut::<HttpClient>(id) else { return };
     client.cancels.retain(|(p, _)| *p != number);
     let Some(i) = client.pending.iter().position(|&p| p == number) else { return };
@@ -621,10 +682,11 @@ fn finish(ui: &mut Ui, id: ComponentId, number: i64, method: String, url: String
                 status: i64::from(r.status),
                 url: if r.url.is_empty() { url } else { r.url },
                 error: String::new(),
+                error_kind: if r.status >= 400 { HttpErrorKind::Status } else { HttpErrorKind::None },
                 elapsed_ms,
             },
         ),
-        Err(error) => ("on_error", HttpResult { request: number, method, url, error, elapsed_ms, ..Default::default() }),
+        Err(error) => ("on_error", HttpResult { request: number, method, url, error: error.message, error_kind: error.kind, elapsed_ms, ..Default::default() }),
     };
     ui.fire(id, event, &EventArgs::Text(to_json(&result)));
 }
@@ -643,6 +705,7 @@ impl Component for HttpClient {
         max_redirects: u32 => "Behavior",
         allow_http: bool => "Behavior",
         cancel_on_close: bool => "Behavior",
+        resume_downloads: bool => "Behavior",
         proxy: HttpProxy => "Behavior",
         proxy_url: String => "Behavior",
         provider: Option<ComponentId> => "Behavior";
@@ -661,6 +724,8 @@ impl Component for HttpClient {
             MethodInfo::new("get", &[S], Some(PropKind::Int)).params(&["url"]),
             MethodInfo::new("post_json", &[S, S], Some(PropKind::Int)).params(&["url", "json"]),
             MethodInfo::new("download", &[S, S], Some(PropKind::Int)).params(&["url", "path"]),
+            MethodInfo::new("build_url", &[S, S], Some(S)).params(&["url", "params"]),
+            MethodInfo::new("percent_encode", &[S], Some(S)).params(&["text"]),
             MethodInfo::new("cancel", &[PropKind::Int], None).params(&["request"]),
             MethodInfo::new("cancel_all", &[], None),
             MethodInfo::new("set_http_user_agent", &[S], None).params(&["agent"]),
@@ -696,6 +761,9 @@ impl Component for HttpClient {
                 }
                 HttpRequest::get(text(0)).save_to(path)
             }
+            // O endereço com os parâmetros codificados, para o `get`, o `request` ou o `download`.
+            "build_url" => return error::build_url(&text(0), &text(1)).map(PropValue::String),
+            "percent_encode" => return Ok(PropValue::String(percent_encode(&text(0)))),
             "cancel" => {
                 self.cancel(args.first().and_then(|v| v.to_i64().ok()).unwrap_or_default());
                 return Ok(PropValue::Null);
@@ -738,6 +806,7 @@ impl HttpClient {
             ctx.ui,
             self.provider,
             request,
+            self.resume_downloads,
             Box::new(move |result| {
                 poster.post_to(id, move |ui| finish(ui, id, number, method, url, started, result));
             }),
@@ -780,7 +849,7 @@ pub struct WebSocketClient {
     /// O endereço (`wss://`; `ws://` só para este computador, salvo `allow_insecure`).
     pub url: String,
     /// Os subprotocolos oferecidos.
-    pub protocols: String,
+    pub protocols: Vec<String>,
     /// Os cabeçalhos da abertura (a lista de `{name, value}`).
     pub headers: String,
     /// Conecta (fora do designer); desligado, fecha.
@@ -813,7 +882,7 @@ impl Default for WebSocketClient {
     fn default() -> Self {
         Self {
             url: String::new(),
-            protocols: String::new(),
+            protocols: Vec::new(),
             headers: String::new(),
             active: false,
             auto_reconnect: true,
@@ -852,7 +921,7 @@ impl WebSocketClient {
     pub fn connect_request(&self) -> WebSocketRequest {
         WebSocketRequest {
             url: self.url.trim().to_string(),
-            protocols: self.protocols.split(';').map(str::trim).filter(|p| !p.is_empty()).map(str::to_string).collect(),
+            protocols: self.protocols.iter().map(String::as_str).map(str::trim).filter(|p| !p.is_empty()).map(str::to_string).collect(),
             headers: parse_headers(&self.headers),
             connect_timeout_ms: self.connect_timeout,
             max_message_bytes: u64::from(self.max_message_size),
@@ -1026,7 +1095,7 @@ impl Component for WebSocketClient {
 
     properties! {
         url: String => "Behavior",
-        protocols: String as List => "Behavior",
+        protocols: Vec<String> => "Behavior",
         headers: String as RecordList(&HTTP_HEADER) => "Behavior",
         active: bool => "Behavior",
         auto_reconnect: bool => "Behavior",

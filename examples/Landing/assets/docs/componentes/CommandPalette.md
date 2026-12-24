@@ -28,7 +28,7 @@ Busca de comandos: digite e a lista filtra (sem acento e sem maiúscula, o `fold
 |---|---|---|---|
 | `items` | Itens | lista de `PaletteCommand` | Os comandos, em JSON: `[{"id": "save", "name": "Salvar", "category": "Arquivo", "description": "...", "shortcut": "Ctrl+S", "icon": "download"}]`. |
 | `query` | Busca | texto | O texto digitado na busca: a lista mostra só os comandos que o contêm (no nome, na descrição ou na categoria). Vazio: todos. |
-| `recent` | Recentes | lista de textos (separados por `;`) | Os `id` dos recentes, do mais novo ao mais velho, separados por `;` (o app grava e devolve; o `on_recent_change` avisa quando muda). |
+| `recent` | Recentes | lista de textos (`["a", "b"]`) | Os `id` dos recentes, do mais novo ao mais velho (o app grava e devolve; o `on_recent_change` avisa quando muda). |
 
 ## Eventos
 

@@ -19,7 +19,7 @@ A lista de faixas de um player (um `MediaPlayer` ou um `VideoPlayer`). Não visu
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `items` | Itens | lista de textos (separados por `;`) | Os arquivos (do projeto ou caminhos do disco), na ordem da lista. |
+| `items` | Itens | lista de textos (`["a", "b"]`) | Os arquivos (do projeto ou caminhos do disco), na ordem da lista. |
 | `index` | Índice | inteiro | A faixa de agora (-1: nenhuma). |
 
 ## Eventos

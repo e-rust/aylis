@@ -169,16 +169,10 @@ fn items(text: &str) -> impl Iterator<Item = &str> {
     text.split(';').map(str::trim).filter(|s| !s.is_empty())
 }
 
-/// Lê uma lista de textos (`a;b;c`) como os controles a leem: texto vazio é nenhum item, e
-/// fora isso cada pedaço é um item, os vazios e os espaços inclusive (um `ComboBox` com o item
-/// "nenhum" vazio no começo, e o `item_index` alinhado com a lista).
+/// Lê uma lista de textos como está, os itens vazios e os espaços inclusive (um `ComboBox` com o
+/// item "nenhum" vazio no começo, e o `item_index` alinhado com a lista).
 pub fn read_list(ui: &Ui, id: ComponentId, prop: &str) -> Vec<String> {
-    split_list(&read_text(ui, id, prop))
-}
-
-/// Os itens de um texto `a;b;c` sem descartar nada (vazio: nenhum).
-pub fn split_list(text: &str) -> Vec<String> {
-    if text.is_empty() { Vec::new() } else { text.split(';').map(str::to_string).collect() }
+    read(ui, id, prop).and_then(|v| v.to_list().ok()).unwrap_or_default()
 }
 
 /// Lê uma lista de números (`0.4;0.9`; o que não é número fica de fora).
@@ -193,7 +187,7 @@ pub fn read_colors(ui: &Ui, id: ComponentId, prop: &str) -> Vec<crate::Color> {
 
 /// Uma lista de textos como a tela grava.
 pub fn list_value<S: AsRef<str>>(values: &[S]) -> PropValue {
-    PropValue::String(values.iter().map(|s| s.as_ref()).collect::<Vec<_>>().join(";"))
+    PropValue::List(values.iter().map(|s| s.as_ref().to_string()).collect())
 }
 
 /// Uma lista de números como a tela grava.
@@ -302,6 +296,7 @@ pub fn text(ui: &Ui, value: Option<PropValue>) -> String {
         // `margins`/`padding` e `anchors` como o `set_` aceita: "12, 4, 12, 0" e "left,top".
         Some(PropValue::Bounds(b)) => format!("{}, {}, {}, {}", b.left, b.top, b.right, b.bottom),
         Some(PropValue::Set(names)) => names.join(","),
+        Some(PropValue::List(items)) => crate::system_state::strings_json(&items),
         Some(v) => v.to_str().map(str::to_string).unwrap_or_default(),
         None => String::new(),
     }
@@ -329,15 +324,17 @@ pub fn resolve(ui: &Ui, root: ComponentId, name: &str, class: &str, problems: &m
 mod tests {
     use super::*;
 
-    /// O item vazio do começo e os espaços continuam na lista: o `item_index` fica alinhado.
+    /// O item vazio do começo, os espaços e o `;` continuam na lista, também pelo texto do JSON;
+    /// o texto antigo com `;` é convertido.
     #[test]
-    fn the_list_keeps_the_empty_items_and_the_spaces() {
-        let text = match list_value(&["", "A", " B "]) {
-            PropValue::String(s) => s,
-            _ => unreachable!(),
-        };
-        assert_eq!(split_list(&text), ["", "A", " B "]);
-        assert!(split_list("").is_empty());
+    fn the_list_keeps_every_item_whole() {
+        let items = ["", "A; b", " B \"x\" "];
+        assert_eq!(list_value(&items).to_list().unwrap(), items);
+        let json = text(&Ui::new(), Some(list_value(&items)));
+        assert_eq!(crate::list_from_text(&json), items);
+        assert_eq!(crate::list_from_text("A;;B"), ["A", "", "B"]);
+        assert_eq!(crate::list_from_text("[x];y"), ["[x]", "y"]);
+        assert!(crate::list_from_text("").is_empty() && crate::list_from_text("[]").is_empty());
     }
 
     /// Os nomes do `font_weight` e o `FontWeight` do núcleo, ida e volta (`default` é `None`).

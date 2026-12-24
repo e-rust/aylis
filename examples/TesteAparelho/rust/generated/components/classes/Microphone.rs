@@ -49,17 +49,59 @@ impl Microphone {
     pub fn set_format(self, ui: &mut Ui, value: aylis::prelude::RecordFormat) {
         handles::write(ui, self.id, "format", PropValue::enum_value(value))
     }
+    pub fn tap_rate(self, ui: &Ui) -> i64 {
+        handles::read(ui, self.id, "tap_rate").and_then(|v| v.to_i64().ok()).unwrap_or_default()
+    }
+    pub fn set_tap_rate(self, ui: &mut Ui, value: i64) {
+        handles::write(ui, self.id, "tap_rate", value)
+    }
+    pub fn tap_channels(self, ui: &Ui) -> i64 {
+        handles::read(ui, self.id, "tap_channels").and_then(|v| v.to_i64().ok()).unwrap_or_default()
+    }
+    pub fn set_tap_channels(self, ui: &mut Ui, value: i64) {
+        handles::write(ui, self.id, "tap_channels", value)
+    }
+    pub fn watch_devices(self, ui: &Ui) -> bool {
+        handles::read(ui, self.id, "watch_devices").and_then(|v| v.to_bool().ok()).unwrap_or_default()
+    }
+    pub fn set_watch_devices(self, ui: &mut Ui, value: bool) {
+        handles::write(ui, self.id, "watch_devices", value)
+    }
+    pub fn watch_others(self, ui: &Ui) -> bool {
+        handles::read(ui, self.id, "watch_others").and_then(|v| v.to_bool().ok()).unwrap_or_default()
+    }
+    pub fn set_watch_others(self, ui: &mut Ui, value: bool) {
+        handles::write(ui, self.id, "watch_others", value)
+    }
     pub fn on_error(self, ui: &Ui) -> String {
         handles::text(ui, handles::read(ui, self.id, "on_error"))
     }
     pub fn set_on_error(self, ui: &mut Ui, value: impl Into<String>) {
         handles::write(ui, self.id, "on_error", Into::<String>::into(value))
     }
+    pub fn on_devices_changed(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "on_devices_changed"))
+    }
+    pub fn set_on_devices_changed(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "on_devices_changed", Into::<String>::into(value))
+    }
+    pub fn on_others_change(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "on_others_change"))
+    }
+    pub fn set_on_others_change(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "on_others_change", Into::<String>::into(value))
+    }
     pub fn devices(self, ui: &Ui) -> Vec<InputDevice> {
         InputDevice::list_from_text(&handles::text(ui, handles::read(ui, self.id, "devices")))
     }
     pub fn set_devices(self, ui: &mut Ui, value: &[InputDevice]) {
         handles::write(ui, self.id, "devices", PropValue::String(InputDevice::list_text(value)))
+    }
+    pub fn others(self, ui: &Ui) -> Vec<MicrophoneUser> {
+        MicrophoneUser::list_from_text(&handles::text(ui, handles::read(ui, self.id, "others")))
+    }
+    pub fn set_others(self, ui: &mut Ui, value: &[MicrophoneUser]) {
+        handles::write(ui, self.id, "others", PropValue::String(MicrophoneUser::list_text(value)))
     }
     pub fn left(self, ui: &Ui) -> f64 {
         handles::read(ui, self.id, "left").and_then(|v| v.to_f64().ok()).unwrap_or_default()
@@ -241,6 +283,54 @@ impl Microphone {
     pub fn set_blend_mode(self, ui: &mut Ui, value: aylis::prelude::BlendMode) {
         handles::write(ui, self.id, "blend_mode", PropValue::enum_value(value))
     }
+    pub fn effect_invert(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "effect_invert").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_effect_invert(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "effect_invert", value)
+    }
+    pub fn effect_grayscale(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "effect_grayscale").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_effect_grayscale(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "effect_grayscale", value)
+    }
+    pub fn effect_sepia(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "effect_sepia").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_effect_sepia(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "effect_sepia", value)
+    }
+    pub fn effect_brightness(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "effect_brightness").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_effect_brightness(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "effect_brightness", value)
+    }
+    pub fn effect_contrast(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "effect_contrast").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_effect_contrast(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "effect_contrast", value)
+    }
+    pub fn effect_saturation(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "effect_saturation").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_effect_saturation(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "effect_saturation", value)
+    }
+    pub fn effect_hue(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "effect_hue").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_effect_hue(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "effect_hue", value)
+    }
+    pub fn effect_blur(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "effect_blur").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_effect_blur(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "effect_blur", value)
+    }
     pub fn cache_layer(self, ui: &Ui) -> bool {
         handles::read(ui, self.id, "cache_layer").and_then(|v| v.to_bool().ok()).unwrap_or_default()
     }
@@ -270,6 +360,30 @@ impl Microphone {
     }
     pub fn set_translate_y(self, ui: &mut Ui, value: f64) {
         handles::write(ui, self.id, "translate_y", value)
+    }
+    pub fn zoom_x(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "zoom_x").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_zoom_x(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "zoom_x", value)
+    }
+    pub fn zoom_y(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "zoom_y").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_zoom_y(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "zoom_y", value)
+    }
+    pub fn zoom_origin_x(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "zoom_origin_x").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_zoom_origin_x(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "zoom_origin_x", value)
+    }
+    pub fn zoom_origin_y(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "zoom_origin_y").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_zoom_origin_y(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "zoom_origin_y", value)
     }
     pub fn aspect_ratio(self, ui: &Ui) -> f64 {
         handles::read(ui, self.id, "aspect_ratio").and_then(|v| v.to_f64().ok()).unwrap_or_default()
@@ -511,6 +625,18 @@ impl Microphone {
     pub fn set_on_pointer_down(self, ui: &mut Ui, value: impl Into<String>) {
         handles::write(ui, self.id, "on_pointer_down", Into::<String>::into(value))
     }
+    pub fn on_pointer_down_outside(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "on_pointer_down_outside"))
+    }
+    pub fn set_on_pointer_down_outside(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "on_pointer_down_outside", Into::<String>::into(value))
+    }
+    pub fn on_child_pointer_down(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "on_child_pointer_down"))
+    }
+    pub fn set_on_child_pointer_down(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "on_child_pointer_down", Into::<String>::into(value))
+    }
     pub fn on_pointer_up(self, ui: &Ui) -> String {
         handles::text(ui, handles::read(ui, self.id, "on_pointer_up"))
     }
@@ -534,6 +660,18 @@ impl Microphone {
     }
     pub fn set_on_pointer_leave(self, ui: &mut Ui, value: impl Into<String>) {
         handles::write(ui, self.id, "on_pointer_leave", Into::<String>::into(value))
+    }
+    pub fn on_pointer_enter_within(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "on_pointer_enter_within"))
+    }
+    pub fn set_on_pointer_enter_within(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "on_pointer_enter_within", Into::<String>::into(value))
+    }
+    pub fn on_pointer_leave_within(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "on_pointer_leave_within"))
+    }
+    pub fn set_on_pointer_leave_within(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "on_pointer_leave_within", Into::<String>::into(value))
     }
     pub fn on_wheel(self, ui: &Ui) -> String {
         handles::text(ui, handles::read(ui, self.id, "on_wheel"))

@@ -97,6 +97,7 @@ pub const CLASSES: &[(&str, &str)] = &[
     ("WindowSettings", "ui"),
     ("FolderWatcher", "folder-watcher"),
     ("ProcessWatcher", ""),
+    ("HelperProcess", ""),
     ("OpenDialog", "ui"),
     ("SaveDialog", "ui"),
     ("Clipboard", "ui"),
@@ -106,6 +107,8 @@ pub const CLASSES: &[(&str, &str)] = &[
     ("AppLink", "ui"),
     ("UrlScheme", "ui"),
     ("KeyboardCapture", "ui"),
+    ("InputSimulator", "input-simulation"),
+    ("VirtualFiles", "virtual-files"),
     ("SystemBars", "ui"),
     ("Location", "ui"),
     ("Battery", "ui"),
@@ -292,6 +295,7 @@ pub const CLASSES: &[(&str, &str)] = &[
     ("VideoPlayer", "media"),
     ("Microphone", "media"),
     ("ScreenCapture", "media"),
+    ("AudioLevels", "media"),
     ("AudioOutput", "media"),
     ("Sound", "media"),
     ("AudioMixer", "media"),
@@ -302,6 +306,9 @@ pub const CLASSES: &[(&str, &str)] = &[
     ("AudioSpectrum", "media"),
     ("VideoScope", "media"),
     ("MediaSession", "media"),
+    ("PacketRecorder", "media"),
+    ("VideoPacketDecoder", "media"),
+    ("FfmpegPacketDecoder", "media-ffmpeg"),
     ("LoftyTagsProvider", "media-tags"),
     ("Lottie", "vector"),
     ("Svg", "vector"),
@@ -346,6 +353,8 @@ pub const CLASS_PLATFORMS: &[(&str, &[Platform])] = {
         // Só onde a bandeja é ligada (o `native_tray` do build.rs do aylis-platform-winit). No
         // Linux, pelo StatusNotifierItem (o GNOME só com a extensão AppIndicator).
         ("TrayIcon", &[Windows, MacOs, Linux]),
+        // Os medidores do WASAPI e o protocolo do PulseAudio.
+        ("AudioLevels", &[Windows, Linux]),
         // RegisterHotKey no Windows, XGrabKey no X11, o portal no Wayland e o RegisterEventHotKey
         // no macOS.
         ("GlobalHotkey", &[Windows, MacOs, Linux]),
@@ -360,6 +369,10 @@ pub const CLASS_PLATFORMS: &[(&str, &[Platform])] = {
         // `ximagesrc`); no Windows, o Windows.Graphics.Capture; no macOS, o ScreenCaptureKit; no
         // celular e no navegador, não.
         ("ScreenCapture", &[Windows, MacOs, Linux]),
+        // Gravam em arquivo e usam o decodificador do sistema, que o navegador não oferece.
+        ("PacketRecorder", &[Windows, MacOs, Linux, Android, Ios]),
+        ("VideoPacketDecoder", &[Windows, MacOs, Linux, Android, Ios]),
+        ("FfmpegPacketDecoder", &[Windows, MacOs, Linux, Android, Ios]),
         // No iOS ainda não (o Core NFC e o Core Bluetooth pedem um Mac para compilar e testar).
         ("Nfc", &[Windows, MacOs, Linux, Android, Web]),
         ("Bluetooth", &[Windows, MacOs, Linux, Android, Web]),
@@ -377,6 +390,7 @@ pub const CLASS_PLATFORMS: &[(&str, &[Platform])] = {
         ("FolderWatcher", &[Windows, MacOs, Linux]),
         // A lista de processos do sistema (no celular e no navegador não há).
         ("ProcessWatcher", &[Windows, MacOs, Linux]),
+        ("HelperProcess", &[Windows, MacOs, Linux]),
         // O LibreOffice instalado (um processo): só no desktop.
         ("OfficeConverter", &[Windows, MacOs, Linux]),
         // A troca do `.exe`: só o Windows (os outros se atualizam pelo pacote ou pela loja).
@@ -385,6 +399,8 @@ pub const CLASS_PLATFORMS: &[(&str, &[Platform])] = {
         ("SystemBars", &[Android, Ios, Web]),
         // As teclas do sistema: o gancho do Windows, o `XGrabKeyboard` e o inibidor do Wayland.
         ("KeyboardCapture", &[Windows, Linux]),
+        ("InputSimulator", &[Windows, MacOs, Linux]),
+        ("VirtualFiles", &[Windows, MacOs, Linux]),
         ("McpServer", &[Windows, MacOs, Linux]),
         ("McpTool", &[Windows, MacOs, Linux]),
         ("McpResource", &[Windows, MacOs, Linux]),

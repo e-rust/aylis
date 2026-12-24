@@ -249,7 +249,7 @@ fn uploader_drop_respects_the_filter() {
     ui.set_prop(u, "filter", "Imagens|*.png;*.jpg").unwrap();
     paint(&mut ui, f);
     ui.drop_files(f, PointF::new(100.0, 100.0), vec!["C:/x/virus.exe".into(), "C:/x/foto.png".into()]);
-    assert_eq!(ui.get_prop(u, "files").unwrap(), PropValue::String("C:/x/foto.png".into()));
+    assert_eq!(ui.get_prop(u, "files").unwrap(), PropValue::from(["C:/x/foto.png"]));
 }
 
 #[test]
@@ -260,7 +260,7 @@ fn uploader_disabled_refuses_dropped_files() {
     ui.set_prop(u, "enabled", false).unwrap();
     paint(&mut ui, f);
     ui.drop_files(f, PointF::new(100.0, 100.0), vec!["C:/x/a.txt".into()]);
-    assert_eq!(ui.get_prop(u, "files").unwrap(), PropValue::String(String::new()));
+    assert_eq!(ui.get_prop(u, "files").unwrap(), PropValue::List(Vec::new()));
 }
 
 #[test]
@@ -269,7 +269,7 @@ fn uploader_scrolls_to_the_last_file_and_removes_it() {
     let u = ui.add(Uploader::default(), f);
     place(&mut ui, u, 0.0, 0.0, 320.0, 220.0);
     let many: Vec<String> = (0..30).map(|i| format!("C:/x/arquivo{i}.txt")).collect();
-    ui.set_prop(u, "files", many.join(";")).unwrap();
+    ui.set_prop(u, "files", many).unwrap();
     let p = paint(&mut ui, f);
     assert!(!p.texts.iter().any(|t| t == "arquivo29.txt"), "o último não cabe sem rolar");
     for _ in 0..20 {
@@ -282,11 +282,11 @@ fn uploader_scrolls_to_the_last_file_and_removes_it() {
     click(&mut ui, f, 296.0, row.y + row.height / 2.0);
     ui.process_events();
     let files = match ui.get_prop(u, "files").unwrap() {
-        PropValue::String(s) => s,
+        PropValue::List(files) => files,
         other => panic!("{other:?}"),
     };
-    assert_eq!(files.split(';').count(), 29, "o X do último o tira da lista");
-    assert!(!files.contains("arquivo29.txt"));
+    assert_eq!(files.len(), 29, "o X do último o tira da lista");
+    assert!(!files.iter().any(|n| n == "arquivo29.txt"));
 }
 
 #[test]
@@ -319,10 +319,10 @@ fn uploader_auto_upload_only_for_what_the_user_adds() {
     let uploads = log(&mut ui, u, "on_upload");
     ui.drop_files(f, PointF::new(100.0, 100.0), vec!["C:/x/a.txt".into(), "C:/x/b.txt".into()]);
     ui.process_events();
-    assert_eq!(ui.get_prop(u, "files").unwrap(), PropValue::String("C:/x/a.txt".into()));
+    assert_eq!(ui.get_prop(u, "files").unwrap(), PropValue::from(["C:/x/a.txt"]));
     assert_eq!(uploads.borrow().len(), 1, "um envio por soltura");
     // O app que grava `files` (restaurando a tela) já sabe: não envia de novo.
-    ui.set_prop(u, "files", "C:/x/c.txt").unwrap();
+    ui.set_prop(u, "files", ["C:/x/c.txt"]).unwrap();
     ui.process_events();
     assert_eq!(uploads.borrow().len(), 1);
 }
@@ -383,7 +383,7 @@ fn option_group_same_radio_choice_does_not_fire() {
 fn option_group_inline_auto_height_counts_the_wrapped_lines() {
     let (mut ui, f) = setup();
     let g = ui.add(OptionGroup::default(), f);
-    ui.set_prop(g, "items", "Primeira opção;Segunda opção;Terceira opção;Quarta opção").unwrap();
+    ui.set_prop(g, "items", ["Primeira opção", "Segunda opção", "Terceira opção", "Quarta opção"]).unwrap();
     ui.set_prop(g, "inline", true).unwrap();
     ui.set_prop(g, "auto_size", true).unwrap();
     place(&mut ui, g, 0.0, 0.0, 260.0, 40.0);

@@ -55,6 +55,24 @@ impl VirtualList {
     pub fn set_columns(self, ui: &mut Ui, value: i64) {
         handles::write(ui, self.id, "columns", value)
     }
+    pub fn min_column_width(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "min_column_width").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_min_column_width(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "min_column_width", value)
+    }
+    pub fn item_aspect_ratio(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "item_aspect_ratio").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_item_aspect_ratio(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "item_aspect_ratio", value)
+    }
+    pub fn item_extra_height(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "item_extra_height").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_item_extra_height(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "item_extra_height", value)
+    }
     pub fn sizes(self, ui: &Ui) -> Vec<f64> {
         handles::read_numbers(ui, self.id, "sizes")
     }
@@ -373,6 +391,54 @@ impl VirtualList {
     pub fn set_blend_mode(self, ui: &mut Ui, value: aylis::prelude::BlendMode) {
         handles::write(ui, self.id, "blend_mode", PropValue::enum_value(value))
     }
+    pub fn effect_invert(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "effect_invert").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_effect_invert(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "effect_invert", value)
+    }
+    pub fn effect_grayscale(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "effect_grayscale").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_effect_grayscale(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "effect_grayscale", value)
+    }
+    pub fn effect_sepia(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "effect_sepia").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_effect_sepia(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "effect_sepia", value)
+    }
+    pub fn effect_brightness(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "effect_brightness").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_effect_brightness(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "effect_brightness", value)
+    }
+    pub fn effect_contrast(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "effect_contrast").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_effect_contrast(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "effect_contrast", value)
+    }
+    pub fn effect_saturation(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "effect_saturation").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_effect_saturation(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "effect_saturation", value)
+    }
+    pub fn effect_hue(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "effect_hue").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_effect_hue(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "effect_hue", value)
+    }
+    pub fn effect_blur(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "effect_blur").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_effect_blur(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "effect_blur", value)
+    }
     pub fn cache_layer(self, ui: &Ui) -> bool {
         handles::read(ui, self.id, "cache_layer").and_then(|v| v.to_bool().ok()).unwrap_or_default()
     }
@@ -402,6 +468,30 @@ impl VirtualList {
     }
     pub fn set_translate_y(self, ui: &mut Ui, value: f64) {
         handles::write(ui, self.id, "translate_y", value)
+    }
+    pub fn zoom_x(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "zoom_x").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_zoom_x(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "zoom_x", value)
+    }
+    pub fn zoom_y(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "zoom_y").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_zoom_y(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "zoom_y", value)
+    }
+    pub fn zoom_origin_x(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "zoom_origin_x").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_zoom_origin_x(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "zoom_origin_x", value)
+    }
+    pub fn zoom_origin_y(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "zoom_origin_y").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_zoom_origin_y(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "zoom_origin_y", value)
     }
     pub fn aspect_ratio(self, ui: &Ui) -> f64 {
         handles::read(ui, self.id, "aspect_ratio").and_then(|v| v.to_f64().ok()).unwrap_or_default()
@@ -643,6 +733,18 @@ impl VirtualList {
     pub fn set_on_pointer_down(self, ui: &mut Ui, value: impl Into<String>) {
         handles::write(ui, self.id, "on_pointer_down", Into::<String>::into(value))
     }
+    pub fn on_pointer_down_outside(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "on_pointer_down_outside"))
+    }
+    pub fn set_on_pointer_down_outside(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "on_pointer_down_outside", Into::<String>::into(value))
+    }
+    pub fn on_child_pointer_down(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "on_child_pointer_down"))
+    }
+    pub fn set_on_child_pointer_down(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "on_child_pointer_down", Into::<String>::into(value))
+    }
     pub fn on_pointer_up(self, ui: &Ui) -> String {
         handles::text(ui, handles::read(ui, self.id, "on_pointer_up"))
     }
@@ -666,6 +768,18 @@ impl VirtualList {
     }
     pub fn set_on_pointer_leave(self, ui: &mut Ui, value: impl Into<String>) {
         handles::write(ui, self.id, "on_pointer_leave", Into::<String>::into(value))
+    }
+    pub fn on_pointer_enter_within(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "on_pointer_enter_within"))
+    }
+    pub fn set_on_pointer_enter_within(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "on_pointer_enter_within", Into::<String>::into(value))
+    }
+    pub fn on_pointer_leave_within(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "on_pointer_leave_within"))
+    }
+    pub fn set_on_pointer_leave_within(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "on_pointer_leave_within", Into::<String>::into(value))
     }
     pub fn on_wheel(self, ui: &Ui) -> String {
         handles::text(ui, handles::read(ui, self.id, "on_wheel"))
@@ -764,6 +878,14 @@ impl VirtualList {
     pub fn part(self, ui: &mut Ui, index: i64, component: impl Handle) -> Result<Option<ComponentId>, String> {
         let v = handles::try_call(ui, self.id, "part", &[index.into(), PropValue::Component(Some(component.id()))])?;
         Ok(v.to_component().ok().flatten())
+    }
+    pub fn set_part_prop(self, ui: &mut Ui, index: i64, component: impl Handle, property: &str, value: &str) -> Result<bool, String> {
+        let v = handles::try_call(ui, self.id, "set_part_prop", &[index.into(), PropValue::Component(Some(component.id())), PropValue::String(property.to_string()), PropValue::String(value.to_string())])?;
+        Ok(v.to_bool().unwrap_or_default())
+    }
+    pub fn column_count(self, ui: &mut Ui) -> Result<i64, String> {
+        let v = handles::try_call(ui, self.id, "column_count", &[])?;
+        Ok(v.to_i64().unwrap_or_default())
     }
     pub fn select(self, ui: &mut Ui, index: i64) -> Result<(), String> {
         handles::try_call(ui, self.id, "select", &[index.into()]).map(|_| ())

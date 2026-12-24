@@ -91,6 +91,12 @@ impl Form {
     pub fn set_layer_cache(self, ui: &mut Ui, value: aylis::prelude::LayerCaching) {
         handles::write(ui, self.id, "layer_cache", PropValue::enum_value(value))
     }
+    pub fn image_quality(self, ui: &Ui) -> aylis::prelude::ImageQuality {
+        handles::read_enum::<aylis::prelude::ImageQuality>(ui, self.id, "image_quality")
+    }
+    pub fn set_image_quality(self, ui: &mut Ui, value: aylis::prelude::ImageQuality) {
+        handles::write(ui, self.id, "image_quality", PropValue::enum_value(value))
+    }
     pub fn frame_reuse_kb(self, ui: &Ui) -> i64 {
         handles::read(ui, self.id, "frame_reuse_kb").and_then(|v| v.to_i64().ok()).unwrap_or_default()
     }
@@ -288,6 +294,12 @@ impl Form {
     }
     pub fn set_close_action(self, ui: &mut Ui, value: aylis::prelude::CloseAction) {
         handles::write(ui, self.id, "close_action", PropValue::enum_value(value))
+    }
+    pub fn close_to_tray(self, ui: &Ui) -> bool {
+        handles::read(ui, self.id, "close_to_tray").and_then(|v| v.to_bool().ok()).unwrap_or_default()
+    }
+    pub fn set_close_to_tray(self, ui: &mut Ui, value: bool) {
+        handles::write(ui, self.id, "close_to_tray", value)
     }
     pub fn frame_rate(self, ui: &Ui) -> f64 {
         handles::read(ui, self.id, "frame_rate").and_then(|v| v.to_f64().ok()).unwrap_or_default()
@@ -619,6 +631,54 @@ impl Form {
     pub fn set_blend_mode(self, ui: &mut Ui, value: aylis::prelude::BlendMode) {
         handles::write(ui, self.id, "blend_mode", PropValue::enum_value(value))
     }
+    pub fn effect_invert(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "effect_invert").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_effect_invert(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "effect_invert", value)
+    }
+    pub fn effect_grayscale(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "effect_grayscale").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_effect_grayscale(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "effect_grayscale", value)
+    }
+    pub fn effect_sepia(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "effect_sepia").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_effect_sepia(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "effect_sepia", value)
+    }
+    pub fn effect_brightness(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "effect_brightness").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_effect_brightness(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "effect_brightness", value)
+    }
+    pub fn effect_contrast(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "effect_contrast").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_effect_contrast(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "effect_contrast", value)
+    }
+    pub fn effect_saturation(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "effect_saturation").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_effect_saturation(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "effect_saturation", value)
+    }
+    pub fn effect_hue(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "effect_hue").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_effect_hue(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "effect_hue", value)
+    }
+    pub fn effect_blur(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "effect_blur").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_effect_blur(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "effect_blur", value)
+    }
     pub fn cache_layer(self, ui: &Ui) -> bool {
         handles::read(ui, self.id, "cache_layer").and_then(|v| v.to_bool().ok()).unwrap_or_default()
     }
@@ -648,6 +708,30 @@ impl Form {
     }
     pub fn set_translate_y(self, ui: &mut Ui, value: f64) {
         handles::write(ui, self.id, "translate_y", value)
+    }
+    pub fn zoom_x(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "zoom_x").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_zoom_x(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "zoom_x", value)
+    }
+    pub fn zoom_y(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "zoom_y").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_zoom_y(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "zoom_y", value)
+    }
+    pub fn zoom_origin_x(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "zoom_origin_x").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_zoom_origin_x(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "zoom_origin_x", value)
+    }
+    pub fn zoom_origin_y(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "zoom_origin_y").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_zoom_origin_y(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "zoom_origin_y", value)
     }
     pub fn aspect_ratio(self, ui: &Ui) -> f64 {
         handles::read(ui, self.id, "aspect_ratio").and_then(|v| v.to_f64().ok()).unwrap_or_default()
@@ -889,6 +973,18 @@ impl Form {
     pub fn set_on_pointer_down(self, ui: &mut Ui, value: impl Into<String>) {
         handles::write(ui, self.id, "on_pointer_down", Into::<String>::into(value))
     }
+    pub fn on_pointer_down_outside(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "on_pointer_down_outside"))
+    }
+    pub fn set_on_pointer_down_outside(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "on_pointer_down_outside", Into::<String>::into(value))
+    }
+    pub fn on_child_pointer_down(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "on_child_pointer_down"))
+    }
+    pub fn set_on_child_pointer_down(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "on_child_pointer_down", Into::<String>::into(value))
+    }
     pub fn on_pointer_up(self, ui: &Ui) -> String {
         handles::text(ui, handles::read(ui, self.id, "on_pointer_up"))
     }
@@ -912,6 +1008,18 @@ impl Form {
     }
     pub fn set_on_pointer_leave(self, ui: &mut Ui, value: impl Into<String>) {
         handles::write(ui, self.id, "on_pointer_leave", Into::<String>::into(value))
+    }
+    pub fn on_pointer_enter_within(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "on_pointer_enter_within"))
+    }
+    pub fn set_on_pointer_enter_within(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "on_pointer_enter_within", Into::<String>::into(value))
+    }
+    pub fn on_pointer_leave_within(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "on_pointer_leave_within"))
+    }
+    pub fn set_on_pointer_leave_within(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "on_pointer_leave_within", Into::<String>::into(value))
     }
     pub fn on_wheel(self, ui: &Ui) -> String {
         handles::text(ui, handles::read(ui, self.id, "on_wheel"))
@@ -1032,7 +1140,7 @@ impl Form {
     }
     pub fn gpu_adapters(self, ui: &mut Ui) -> Result<Vec<String>, String> {
         let v = handles::try_call(ui, self.id, "gpu_adapters", &[])?;
-        Ok(v.to_str().unwrap_or_default().split(';').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect())
+        Ok(v.to_list().unwrap_or_default())
     }
     pub fn drop_x(self, ui: &mut Ui) -> Result<f64, String> {
         let v = handles::try_call(ui, self.id, "drop_x", &[])?;

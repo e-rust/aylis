@@ -38,7 +38,7 @@ fn edit_the_fields_and_the_children_of_a_tree_node() {
     ui.layout();
     let ids = all(&ui, dialog);
     let list = ids.iter().copied().find(|&id| ui.get::<ListBox>(id).is_some()).unwrap();
-    assert_eq!(ui.get::<ListBox>(list).unwrap().items, "Brasil;Chile", "os itens pelo texto");
+    assert_eq!(ui.get::<ListBox>(list).unwrap().items, ["Brasil", "Chile"], "os itens pelo texto");
 
     // O primeiro: o texto num Edit, o `expanded` numa caixa, os filhos num botão.
     let edits: Vec<ComponentId> = ids.iter().copied().filter(|&id| ui.get::<Edit>(id).is_some()).collect();

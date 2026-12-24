@@ -2,7 +2,7 @@
 
 ![ScrollBox](img/ScrollBox.png)
 
-Área com rolagem vertical. Os filhos usam o layout normal (por exemplo `align: top`, empilhados); o que passar da altura rola com a roda do mouse ou arrastando a barra. `on_scroll` avisa quando o usuário rola (roda, dedo, barra), com a posição nova; o que o código posiciona não avisa. `scroll_position` lê e grava a posição, `scroll_to(componente)` rola o mínimo para ele ficar inteiro à vista e `visible_components(lista, inteiros)` diz quais filhos da lista estão à vista (os caminhos, separados por `;`; em Rust, `ScrollBox::visible_children`).
+Área com rolagem vertical. Os filhos usam o layout normal (por exemplo `align: top`, empilhados); o que passar da altura rola com a roda do mouse ou arrastando a barra. `on_scroll` avisa quando o usuário rola (roda, dedo, barra), com a posição nova; o que o código posiciona não avisa. `scroll_position` lê e grava a posição, `scroll_to(componente)` rola o mínimo para ele ficar inteiro à vista e `visible_components(lista, inteiros)` diz quais filhos da lista estão à vista (os caminhos; em Rust, `ScrollBox::visible_children`).
 
 **Paleta:** Layouts · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 

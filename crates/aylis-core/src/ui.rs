@@ -2955,11 +2955,7 @@ impl Ui {
         }
         // Arrastar arquivos para fora: de todo controle, pelo núcleo.
         if method == "begin_drag_files" && self.cb(id).is_some() {
-            let paths = match args.first() {
-                Some(PropValue::String(text)) if text.trim_start().starts_with('[') => crate::system_state::json_strings(text),
-                Some(PropValue::String(text)) => text.split(';').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect(),
-                _ => Vec::new(),
-            };
+            let paths = args.first().and_then(|a| a.to_list().ok()).unwrap_or_default().into_iter().filter(|p| !p.trim().is_empty()).collect();
             self.begin_drag_files(id, paths);
             return Ok(PropValue::Null);
         }

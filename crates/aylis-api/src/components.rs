@@ -13,7 +13,7 @@ use crate::context::States;
 use crate::model::Module;
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
 use crate::limits::ApiSharedStore;
-use crate::model::{self, ApiAccess, ApiBusy, ApiCacheBy, ApiDocs, ApiFilesSource, ApiInherit, ApiRateBy, ApiRepeat, ApiRouteKind, ParamPlace, ParamType, Route};
+use crate::model::{self, ApiAccess, ApiBusy, ApiCacheBy, ApiCompression, ApiCompressionChoice, ApiDocs, ApiFilesSource, ApiInherit, ApiRateBy, ApiRepeat, ApiRouteKind, ApiStats, ParamPlace, ParamType, Route};
 use crate::sessions::ApiSessionStore;
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
 use crate::live::{ApiMessage, ApiSocket, ApiSockets};
@@ -309,20 +309,24 @@ pub struct ApiServer {
     pub token_lifetime: u32,
     /// Por quanto tempo uma sessão (`open_session`) dura sem ser renovada.
     pub session_lifetime: u32,
-    /// Os sites que podem chamar a API pelo navegador (o CORS), separados por `;`: o protocolo, o
-    /// domínio e a porta, sem caminho (`https://loja.com;http://localhost:5173`). `*`: qualquer um;
+    /// Os sites que podem chamar a API pelo navegador (o CORS): o protocolo, o
+    /// domínio e a porta, sem caminho (`["https://loja.com", "http://localhost:5173"]`). `*`: qualquer um;
     /// vazio: nenhum. O site que a própria API entrega (o `ApiFiles`) não precisa.
-    pub cors_origins: String,
+    pub cors_origins: Vec<String>,
+    /// Os cabeçalhos que os sites do `cors_origins` podem mandar além do `Authorization`, do
+    /// `Content-Type`, da chave da API e dos declarados nas rotas (`X-Empresa`).
+    /// `*`: os que o navegador pedir. Vazio: nenhum a mais.
+    pub cors_headers: Vec<String>,
     /// O certificado do HTTPS, em PEM (o `fullchain.pem`); vazio: só HTTP, com o HTTPS no proxy da
     /// frente. Um caminho relativo é ao lado do executável. Trocado no disco (a renovação), vale em
     /// menos de um minuto, sem reiniciar. Com ele, a API fala também HTTP/2.
     pub tls_cert: String,
     /// A chave do certificado, em PEM (o `privkey.pem`). Fica no servidor, nunca no projeto.
     pub tls_key: String,
-    /// Os proxies na frente da API (nginx, Caddy, o balanceador), separados por `;`: um IP ou uma rede
-    /// (`10.0.0.2;172.16.0.0/12`). Só deles se aceita o endereço de quem chamou (o `X-Forwarded-For`)
+    /// Os proxies na frente da API (nginx, Caddy, o balanceador): um IP ou uma rede
+    /// (`["10.0.0.2", "172.16.0.0/12"]`). Só deles se aceita o endereço de quem chamou (o `X-Forwarded-For`)
     /// e o número do pedido. Vazio: o `rate_limit` e o registro veem o endereço do proxy.
-    pub trusted_proxies: String,
+    pub trusted_proxies: Vec<String>,
     /// Acha a rota sem diferenciar maiúsculas na parte fixa do caminho (`/tsmecm/t07u` acha
     /// `/TSMECM/T07U`); o valor de um `{parâmetro}` chega como veio. Cada módulo pode mudar.
     pub case_insensitive_paths: bool,
@@ -359,8 +363,23 @@ pub struct ApiServer {
     /// programa. Cheia, saem as usadas há mais tempo; uma resposta de mais de um quarto dela não é
     /// guardada. 0: nada fica guardado.
     pub cache_size: u32,
-    /// Compacta (gzip) as respostas de texto a partir de 1 KB, para quem aceita.
-    pub compress: bool,
+    /// Como vão as respostas de texto a partir de 1 KB, para quem aceita: `gzip`, `brotli` (menor; quem
+    /// não o aceita recebe gzip) ou `none`. Vale para o site do [`ApiFiles`], com os arquivos já
+    /// compactados na publicação (`app.js.br`, ao lado do original), e para as rotas. O navegador só
+    /// aceita o Brotli por HTTPS e no próprio computador. O módulo, a rota e a tabela podem mudar.
+    pub compression: ApiCompression,
+    /// Compacta também as respostas das rotas, e não só o site. O módulo, a rota e a tabela podem
+    /// mudar.
+    pub compress_responses: bool,
+    /// Bloqueia por um tempo o endereço que insiste depois de recusado: com esta quantidade de
+    /// respostas 401, 403 e 429 no `block_window`, ele passa a receber só 429. 0 (o padrão): ninguém
+    /// é bloqueado. Num IPv6, vale para a rede dele (/64). Atrás de um proxy, diga-o no
+    /// `trusted_proxies`, ou todos são bloqueados juntos. Cada cópia do programa tem a sua lista.
+    pub block_after: u32,
+    /// Em quanto tempo as recusas do `block_after` contam.
+    pub block_window: u32,
+    /// Por quanto tempo o endereço fica bloqueado.
+    pub block_time: u32,
     /// O caminho em que o Docker ou o balanceador pergunta se está tudo bem (`/health`), fora do
     /// `base_path`: 200, ou 503 com um dos bancos fora do ar. `/health/live` diz só se o programa está de
     /// pé. Não conta no limite nem no registro. Vazio: não há.
@@ -405,9 +424,13 @@ pub struct ApiServer {
     /// A página da documentação feita por você: a pasta dos `assets` com o projeto web publicado
     /// (`assets/docs`). Vazio: a pronta.
     pub docs_page: String,
+    /// Quem vê a página das estatísticas. `auto`: com o `metrics_token_env`, quem tem o token; sem
+    /// ele, só este computador. `public` a abre, sem token, para quem alcança a API: use numa rede de
+    /// confiança. O `metrics_path` não muda.
+    pub stats: ApiStats,
     /// O caminho da página das estatísticas (`/stats`), fora do `base_path`: os pedidos, os tempos, os
-    /// erros e os comandos do banco. Precisa do `metrics`. Sem o `metrics_token_env`, só este
-    /// computador a vê; com ele, a página pede o token. Vazio: não há página.
+    /// erros e os comandos do banco. Precisa do `metrics`. Quem a vê é o `stats` que diz. Vazio: não
+    /// há página.
     pub stats_path: String,
     /// A página das estatísticas feita por você, como no `docs_page` (`assets/stats`). Vazio: a pronta.
     pub stats_page: String,
@@ -452,10 +475,11 @@ impl Default for ApiServer {
             token_lifetime: 3_600_000,
             // 30 dias.
             session_lifetime: 2_592_000_000,
-            cors_origins: String::new(),
+            cors_origins: Vec::new(),
+            cors_headers: Vec::new(),
             tls_cert: String::new(),
             tls_key: String::new(),
-            trusted_proxies: String::new(),
+            trusted_proxies: Vec::new(),
             case_insensitive_paths: false,
             case_insensitive_params: false,
             decode_slashes: false,
@@ -468,7 +492,11 @@ impl Default for ApiServer {
             workers: 0,
             rate_limit: 0,
             cache_size: 64 * 1024 * 1024,
-            compress: true,
+            compression: ApiCompression::Gzip,
+            compress_responses: true,
+            block_after: 0,
+            block_window: model::DEFAULT_BLOCK_WINDOW,
+            block_time: model::DEFAULT_BLOCK_TIME,
             health_path: String::new(),
             metrics: false,
             metrics_path: String::new(),
@@ -484,6 +512,7 @@ impl Default for ApiServer {
             docs: ApiDocs::Local,
             docs_path: model::DEFAULT_DOCS_PATH.into(),
             docs_page: String::new(),
+            stats: ApiStats::Auto,
             stats_path: String::new(),
             stats_page: String::new(),
             stats_file: String::new(),
@@ -546,6 +575,33 @@ impl ApiServer {
         String::new()
     }
 
+    /// Os endereços bloqueados agora (o `block_after`); num IPv6, a rede (`2001:db8:1:2::/64`).
+    pub fn blocked_addresses(&self) -> Vec<String> {
+        #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
+        return self.running.as_ref().map(Running::blocked).unwrap_or_default();
+        #[cfg(not(all(feature = "server", not(target_arch = "wasm32"))))]
+        Vec::new()
+    }
+
+    /// Solta um endereço bloqueado; `false`: ele não estava.
+    pub fn unblock_address(&self, address: &str) -> Result<bool, String> {
+        let text = address.trim();
+        let ip: std::net::IpAddr = text.split('/').next().unwrap_or_default().parse().map_err(|_| format!("endereço inválido: '{text}'"))?;
+        #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
+        return Ok(self.running.as_ref().is_some_and(|r| r.unblock(ip)));
+        #[cfg(not(all(feature = "server", not(target_arch = "wasm32"))))]
+        {
+            let _ = ip;
+            Ok(false)
+        }
+    }
+
+    /// O servidor mostra a página das estatísticas.
+    #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
+    pub(crate) fn has_stats(&self) -> bool {
+        self.stats != ApiStats::Off && !self.stats_path.trim().is_empty()
+    }
+
     /// O servidor como o modelo o vê.
     #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
     fn info(&self, name: &str) -> model::ServerInfo {
@@ -567,16 +623,23 @@ impl ApiServer {
             metrics: self.metrics,
             metrics_token_env: self.metrics_token_env.clone(),
             metrics_days: self.metrics_days,
+            stats: self.stats,
             stats_path: self.stats_path.clone(),
             stats_page: self.stats_page.clone(),
             stats_file: self.stats_file.clone(),
             stats_days: self.stats_days,
             stats_calls: self.stats_calls,
-            cors_origins: self.cors_origins.clone(),
-            trusted_proxies: self.trusted_proxies.clone(),
+            cors_origins: self.cors_origins.join(";"),
+            cors_headers: self.cors_headers.join(";"),
+            trusted_proxies: self.trusted_proxies.join(";"),
             case_insensitive_paths: self.case_insensitive_paths,
             case_insensitive_params: self.case_insensitive_params,
             decode_slashes: self.decode_slashes,
+            compression: self.compression,
+            compress_responses: self.compress_responses,
+            block_after: self.block_after,
+            block_window: self.block_window,
+            block_time: self.block_time,
         }
     }
 
@@ -680,11 +743,11 @@ impl ApiServer {
         let databases = Arc::new(self.databases(ctx.ui)?);
         let registry = ctx.ui.extension::<Registry>();
         #[cfg(not(feature = "stats"))]
-        if !self.stats_path.trim().is_empty() {
+        if self.has_stats() {
             return Err("as estatísticas não estão neste programa (falta a feature api-stats: gere o código de novo)".into());
         }
         #[cfg(feature = "stats")]
-        let history = if self.stats_path.trim().is_empty() || self.stats_days == 0 {
+        let history = if !self.has_stats() || self.stats_days == 0 {
             None
         } else {
             let pools: Vec<_> = databases.pools().cloned().collect();
@@ -720,7 +783,8 @@ impl ApiServer {
             others: shared,
             tasks,
         };
-        crate::server::start(config, table, parts, ctx.ui.poster(), notify)
+        let blocked = ctx.ui.has_handler(ctx.id, "on_block").then_some(ctx.id);
+        crate::server::start(config, table, parts, ctx.ui.poster(), notify, blocked)
     }
 
     /// Os bancos dos DataModules abertos e qual é o das rotas.
@@ -754,7 +818,7 @@ impl ApiServer {
         if !problems.is_empty() {
             return Err(problems.join("\n"));
         }
-        let (pages, sites) = (pages(ctx.ui, &info)?, sites(ctx.ui)?);
+        let (pages, sites) = (pages(ctx.ui, &info)?, sites(ctx.ui, &info)?);
         let registry = ctx.ui.extension::<Registry>();
         let metrics = self.metrics.then_some(&*registry.metrics);
         let table = crate::server::Table::build(&info, &modules, &providers, pages, registry, metrics)?;
@@ -805,6 +869,8 @@ fn modules(ui: &Ui) -> Vec<Module> {
                 enabled: m.enabled,
                 case_insensitive_paths: m.case_insensitive_paths,
                 case_insensitive_params: m.case_insensitive_params,
+                compression: m.compression,
+                compress_responses: m.compress_responses,
                 routes,
             })
         })
@@ -884,8 +950,8 @@ fn pages(ui: &Ui, info: &model::ServerInfo) -> Result<crate::server::Pages, Stri
 
 /// Os sites dos DataModules abertos, com os arquivos do projeto já na memória.
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
-fn sites(ui: &Ui) -> Result<Vec<crate::files::Site>, String> {
-    use crate::files::{Root, Site};
+fn sites(ui: &Ui, info: &model::ServerInfo) -> Result<Vec<crate::files::Site>, String> {
+    use crate::files::{Csp, Root, Site};
     let mut all: Vec<(model::Site, crate::ApiFileStore)> = ui
         .components()
         .filter_map(|id| {
@@ -909,7 +975,7 @@ fn sites(ui: &Ui) -> Result<Vec<crate::files::Site>, String> {
             }
             .map_err(|e| format!("{}.{}: {e}", s.form, s.name))?;
             let (path, max_age) = (s.full_path().trim_end_matches('/').to_string(), s.cache_browser.div_ceil(1000));
-            Ok(Site { path, root, store, index: s.index.trim().to_string(), single_page: s.single_page, max_age, counters: None })
+            Ok(Site { path, root, store, index: s.index.trim().to_string(), single_page: s.single_page, max_age, csp: Csp::new(&s.content_security_policy), compression: info.compression, counters: None })
         })
         .collect()
 }
@@ -940,10 +1006,11 @@ impl Component for ApiServer {
         token_issuer: String => "Security",
         token_lifetime: u32 as Duration => "Security",
         session_lifetime: u32 as Duration => "Security",
-        cors_origins: String as List => "Security",
+        cors_origins: Vec<String> => "Security",
+        cors_headers: Vec<String> => "Security",
         tls_cert: String => "Security",
         tls_key: String => "Security",
-        trusted_proxies: String as List => "Security",
+        trusted_proxies: Vec<String> => "Security",
         case_insensitive_paths: bool => "Behavior",
         case_insensitive_params: bool => "Behavior",
         decode_slashes: bool => "Security",
@@ -956,7 +1023,11 @@ impl Component for ApiServer {
         workers: u32 => "Limits",
         rate_limit: u32 => "Limits",
         cache_size: u32 => "Cache",
-        compress: bool => "Behavior",
+        compression: ApiCompression => "Behavior",
+        compress_responses: bool => "Behavior",
+        block_after: u32 => "Security",
+        block_window: u32 as Duration => "Security",
+        block_time: u32 as Duration => "Security",
         health_path: String => "Behavior",
         metrics: bool => "Behavior",
         metrics_path: String => "Behavior",
@@ -972,13 +1043,14 @@ impl Component for ApiServer {
         docs: ApiDocs => "Documentation",
         docs_path: String => "Documentation",
         docs_page: String => "Documentation",
+        stats: ApiStats => "Security",
         stats_path: String => "Behavior",
         stats_page: String => "Behavior",
         stats_file: String => "Behavior",
         stats_days: u32 => "Behavior",
         stats_calls: u32 => "Behavior",
         log: bool => "Behavior";
-        events: on_request: ApiLog, on_error: String;
+        events: on_request: ApiLog, on_error: String, on_block: String;
         computed: url: String => url / ignore_text, docs_url: String => docs_url / ignore_text, stats_url: String => stats_url / ignore_text, running: bool => running / ignore_bool, last_error: String => last_error / ignore_text
     }
 
@@ -987,13 +1059,24 @@ impl Component for ApiServer {
     }
 
     fn methods(&self) -> &'static [MethodInfo] {
-        const METHODS: &[MethodInfo] = &[MethodInfo::new("refresh_routes", &[], None)];
+        const METHODS: &[MethodInfo] = &[
+            MethodInfo::new("refresh_routes", &[], None),
+            MethodInfo::new("blocked_addresses", &[], Some(PropKind::List)),
+            MethodInfo::new("unblock_address", &[PropKind::String], Some(PropKind::Bool)).params(&["address"]),
+        ];
         METHODS
     }
 
-    fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, _args: &[PropValue]) -> Result<PropValue, String> {
+    /// `blocked_addresses()`: os endereços bloqueados agora (o `block_after`); `unblock_address(address)`
+    /// solta um deles (`false`: não estava bloqueado).
+    fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[PropValue]) -> Result<PropValue, String> {
         match method {
             "refresh_routes" => self.refresh(ctx).map(|()| PropValue::Null),
+            "blocked_addresses" => Ok(PropValue::List(self.blocked_addresses())),
+            "unblock_address" => {
+                let address = args.first().and_then(|v| v.to_str().ok()).ok_or("unblock_address: falta o endereço")?;
+                self.unblock_address(address).map(PropValue::Bool)
+            }
             _ => Err(format!("ApiServer não tem o método '{method}'")),
         }
     }
@@ -1041,11 +1124,15 @@ pub struct ApiModule {
     pub case_insensitive_paths: ApiInherit,
     /// O nome dos parâmetros sem diferenciar maiúsculas: como o servidor diz, ou só neste módulo.
     pub case_insensitive_params: ApiInherit,
+    /// A compactação das respostas das rotas dele: como o servidor, ou outra só aqui.
+    pub compression: ApiCompressionChoice,
+    /// Compacta as respostas das rotas dele: como o servidor diz, ou só aqui.
+    pub compress_responses: ApiInherit,
 }
 
 impl Default for ApiModule {
     fn default() -> Self {
-        Self { title: String::new(), path: String::new(), description: String::new(), enabled: true, case_insensitive_paths: ApiInherit::Inherit, case_insensitive_params: ApiInherit::Inherit }
+        Self { title: String::new(), path: String::new(), description: String::new(), enabled: true, case_insensitive_paths: ApiInherit::Inherit, case_insensitive_params: ApiInherit::Inherit, compression: ApiCompressionChoice::Inherit, compress_responses: ApiInherit::Inherit }
     }
 }
 
@@ -1060,7 +1147,9 @@ impl Component for ApiModule {
         description: String => "Documentation",
         enabled: bool => "Behavior",
         case_insensitive_paths: ApiInherit => "Behavior",
-        case_insensitive_params: ApiInherit => "Behavior"
+        case_insensitive_params: ApiInherit => "Behavior",
+        compression: ApiCompressionChoice => "Behavior",
+        compress_responses: ApiInherit => "Behavior"
     }
 }
 
@@ -1078,8 +1167,8 @@ pub struct ApiRoute {
     pub path: String,
     /// Nasce protegida; `public` deixa qualquer um chamar.
     pub access: ApiAccess,
-    /// As permissões que quem chama precisa ter, todas, separadas por `;`.
-    pub permission: String,
+    /// As permissões que quem chama precisa ter, todas.
+    pub permission: Vec<String>,
     /// A função no fonte do DataModule (`fn(XRequest, &ApiContext) -> Result<ApiResponse, ApiError>`).
     pub handler: String,
     /// Uma frase sobre o que a rota faz.
@@ -1104,10 +1193,10 @@ pub struct ApiRoute {
     pub max_body: i64,
     /// Pedidos que a rota atende ao mesmo tempo; 1: um por vez; 0: sem limite.
     pub max_concurrent: u32,
-    /// Um pedido por vez para o mesmo valor: os parâmetros que formam a chave, separados por `;`
+    /// Um pedido por vez para o mesmo valor: os parâmetros que formam a chave
     /// (`pedido`). Também `@user` (quem chama), `@user.campo` (um dado dele, como a empresa) e
     /// `@address`. Com o parâmetro ausente, não trava.
-    pub lock_by: String,
+    pub lock_by: Vec<String>,
     /// Divide a trava do `lock_by` com as rotas que têm o mesmo nome aqui (faturar e cancelar o
     /// mesmo pedido); vazio: a trava é só desta rota.
     pub lock_name: String,
@@ -1129,16 +1218,20 @@ pub struct ApiRoute {
     pub cache_time: u32,
     /// De quem é a resposta guardada. Nasce separada por usuário.
     pub cache_by: ApiCacheBy,
-    /// Os nomes com que o `cache_clear` e o `ctx.clear_cache` limpam o que esta rota guardou,
-    /// separados por `;`; entre chaves, o valor de um parâmetro (`clientes;cliente {id}`).
-    pub cache_names: String,
+    /// Os nomes com que o `cache_clear` e o `ctx.clear_cache` limpam o que esta rota guardou;
+    /// entre chaves, o valor de um parâmetro (`["clientes", "cliente {id}"]`).
+    pub cache_names: Vec<String>,
     /// Por quanto tempo quem recebeu (o navegador, o app) usa a resposta sem perguntar de novo: limpar
     /// não alcança essa cópia. 0: pergunta sempre, e o que não mudou volta como 304, sem o corpo.
     pub cache_browser: u32,
-    /// Os nomes que esta rota limpa quando dá certo, separados por `;` (`clientes;cliente {id}`, ou
+    /// Os nomes que esta rota limpa quando dá certo (`["clientes", "cliente {id}"]`, ou
     /// `*` para todos): a que grava limpa o que as de leitura guardaram. Com o `multi_instance`, também
     /// nas outras cópias, em menos de um segundo.
-    pub cache_clear: String,
+    pub cache_clear: Vec<String>,
+    /// A compactação das respostas dela: como o módulo, ou outra só aqui.
+    pub compression: ApiCompressionChoice,
+    /// Compacta as respostas dela: como o módulo diz, ou só aqui.
+    pub compress_responses: ApiInherit,
     /// Desligada, responde 404.
     pub enabled: bool,
 }
@@ -1150,7 +1243,7 @@ impl Default for ApiRoute {
             methods: crate::ApiMethods::GET,
             path: String::new(),
             access: ApiAccess::Authenticated,
-            permission: String::new(),
+            permission: Vec::new(),
             handler: String::new(),
             summary: String::new(),
             description: String::new(),
@@ -1161,7 +1254,7 @@ impl Default for ApiRoute {
             stream_body: false,
             max_body: 0,
             max_concurrent: 0,
-            lock_by: String::new(),
+            lock_by: Vec::new(),
             lock_name: String::new(),
             when_busy: ApiBusy::Reject,
             rate_limit: 0,
@@ -1170,9 +1263,11 @@ impl Default for ApiRoute {
             repeat_window: 0,
             cache_time: 0,
             cache_by: ApiCacheBy::Caller,
-            cache_names: String::new(),
+            cache_names: Vec::new(),
             cache_browser: 0,
-            cache_clear: String::new(),
+            cache_clear: Vec::new(),
+            compression: ApiCompressionChoice::Inherit,
+            compress_responses: ApiInherit::Inherit,
             enabled: true,
         }
     }
@@ -1193,7 +1288,7 @@ impl ApiRoute {
             methods: self.methods,
             path: self.path.clone(),
             access: self.access,
-            permission: self.permission.clone(),
+            permission: self.permission.join(";"),
             handler: self.handler.clone(),
             summary: self.summary.clone(),
             params: model::params_from_text(&self.params),
@@ -1201,7 +1296,7 @@ impl ApiRoute {
             stream_body: self.stream_body,
             max_body: self.max_body,
             max_concurrent: self.max_concurrent,
-            lock_by: self.lock_by.clone(),
+            lock_by: self.lock_by.join(";"),
             lock_name: self.lock_name.clone(),
             when_busy: self.when_busy,
             rate_limit: self.rate_limit,
@@ -1210,9 +1305,11 @@ impl ApiRoute {
             repeat_window: self.repeat_window,
             cache_time: self.cache_time,
             cache_by: self.cache_by,
-            cache_names: self.cache_names.clone(),
+            cache_names: self.cache_names.join(";"),
             cache_browser: self.cache_browser,
-            cache_clear: self.cache_clear.clone(),
+            cache_clear: self.cache_clear.join(";"),
+            compression: self.compression,
+            compress_responses: self.compress_responses,
             description: self.description.clone(),
             replies: model::replies_from_text(&self.replies),
             deprecated: self.deprecated,
@@ -1232,7 +1329,7 @@ impl Component for ApiRoute {
         methods: crate::ApiMethods => "Behavior",
         path: String => "Behavior",
         access: ApiAccess => "Security",
-        permission: String as List => "Security",
+        permission: Vec<String> => "Security",
         handler: String => "Behavior",
         summary: String => "Documentation",
         description: String => "Documentation",
@@ -1243,7 +1340,7 @@ impl Component for ApiRoute {
         stream_body: bool => "Behavior",
         max_body: i64 [min(0.0)] => "Limits",
         max_concurrent: u32 => "Limits",
-        lock_by: String as List => "Limits",
+        lock_by: Vec<String> => "Limits",
         lock_name: String => "Limits",
         when_busy: ApiBusy => "Limits",
         rate_limit: u32 => "Limits",
@@ -1252,9 +1349,11 @@ impl Component for ApiRoute {
         repeat_window: u32 as Duration => "Limits",
         cache_time: u32 as Duration => "Cache",
         cache_by: ApiCacheBy => "Cache",
-        cache_names: String as List => "Cache",
+        cache_names: Vec<String> => "Cache",
         cache_browser: u32 as Duration => "Cache",
-        cache_clear: String as List => "Cache",
+        cache_clear: Vec<String> => "Cache",
+        compression: ApiCompressionChoice => "Behavior",
+        compress_responses: ApiInherit => "Behavior",
         enabled: bool => "Behavior"
     }
 }
@@ -1281,23 +1380,23 @@ pub struct ApiTable {
     /// O caminho depois do módulo; vazio: o do módulo. Num detalhe, depois do registro do mestre;
     /// vazio: o nome da tabela.
     pub path: String,
-    /// A chave, separada por `;` se for mais de uma coluna. Uma só, com o valor vazio ou negativo num
+    /// As colunas da chave. Uma só, com o valor vazio ou negativo num
     /// registro novo, é a que o banco gera.
-    pub key_fields: String,
-    /// As colunas que a API entrega e grava, separadas por `;`; `*`: todas, também as que a tabela
+    pub key_fields: Vec<String>,
+    /// As colunas que a API entrega e grava; `*`: todas, também as que a tabela
     /// ganhar depois.
-    pub fields: String,
+    pub fields: Vec<String>,
     /// As que saem e nunca são gravadas pelo que veio de quem chama (o `handler` ainda pode).
-    pub read_only_fields: String,
+    pub read_only_fields: Vec<String>,
     /// As colunas que filtram a lista, cada uma num parâmetro (`?cidade=Recife`, `?nome=Ana%`).
-    pub filter_fields: String,
-    /// A ordem de quando ninguém pede outra (`nome;total desc`); vazia: a da chave.
-    pub order_by: String,
+    pub filter_fields: Vec<String>,
+    /// A ordem de quando ninguém pede outra (`["nome", "total desc"]`); vazia: a da chave.
+    pub order_by: Vec<String>,
     /// Só os registros de quem chama: `empresa_id=@user.empresa`. Vale na leitura e na gravação, e o
     /// registro novo já nasce com o valor. Também `@user`.
-    pub scope: String,
+    pub scope: Vec<String>,
     /// Num detalhe, a ligação com o mestre: `pedido_id=id`.
-    pub master_fields: String,
+    pub master_fields: Vec<String>,
     /// Num detalhe, o nome do `ClientDataSet` dele no app; vazio: o da tabela ou deste componente.
     pub data_set: String,
     /// O que se pode fazer.
@@ -1306,13 +1405,17 @@ pub struct ApiTable {
     pub page_size: u32,
     /// Nasce protegida; `public` deixa qualquer um chamar. Num detalhe, vale a do mestre.
     pub access: ApiAccess,
-    /// As permissões para ler, separadas por `;`. Num detalhe, valem as do mestre.
-    pub permission: String,
+    /// As permissões para ler. Num detalhe, valem as do mestre.
+    pub permission: Vec<String>,
     /// As que gravar também pede.
-    pub write_permission: String,
+    pub write_permission: Vec<String>,
     /// A função no fonte do DataModule que roda antes de gravar cada registro, na mesma transação: ela
     /// muda os valores, ou recusa com um erro (`fn(&mut ApiChange, &Db, &ApiContext) -> Result<(), ApiError>`).
     pub handler: String,
+    /// A compactação das respostas das rotas dela: como o módulo, ou outra só aqui.
+    pub compression: ApiCompressionChoice,
+    /// Compacta as respostas das rotas dela: como o módulo diz, ou só aqui.
+    pub compress_responses: ApiInherit,
     /// Desligada, responde 404.
     pub enabled: bool,
 }
@@ -1322,20 +1425,22 @@ impl Default for ApiTable {
         Self {
             table: String::new(),
             path: String::new(),
-            key_fields: "id".into(),
-            fields: String::new(),
-            read_only_fields: String::new(),
-            filter_fields: String::new(),
-            order_by: String::new(),
-            scope: String::new(),
-            master_fields: String::new(),
+            key_fields: aylis_core::texts(["id"]),
+            fields: Vec::new(),
+            read_only_fields: Vec::new(),
+            filter_fields: Vec::new(),
+            order_by: Vec::new(),
+            scope: Vec::new(),
+            master_fields: Vec::new(),
             data_set: String::new(),
             actions: ApiTableActions::ALL,
             page_size: crate::crud::DEFAULT_PAGE,
             access: ApiAccess::Authenticated,
-            permission: String::new(),
-            write_permission: String::new(),
+            permission: Vec::new(),
+            write_permission: Vec::new(),
             handler: String::new(),
+            compression: ApiCompressionChoice::Inherit,
+            compress_responses: ApiInherit::Inherit,
             enabled: true,
         }
     }
@@ -1349,19 +1454,21 @@ impl ApiTable {
             table: self.table.clone(),
             path: self.path.clone(),
             data_set: self.data_set.clone(),
-            key_fields: self.key_fields.clone(),
-            fields: self.fields.clone(),
-            read_only_fields: self.read_only_fields.clone(),
-            filter_fields: self.filter_fields.clone(),
-            order_by: self.order_by.clone(),
-            scope: self.scope.clone(),
-            master_fields: self.master_fields.clone(),
+            key_fields: self.key_fields.join(";"),
+            fields: self.fields.join(";"),
+            read_only_fields: self.read_only_fields.join(";"),
+            filter_fields: self.filter_fields.join(";"),
+            order_by: self.order_by.join(";"),
+            scope: self.scope.join(";"),
+            master_fields: self.master_fields.join(";"),
             actions: self.actions,
             page_size: self.page_size,
             access: self.access,
-            permission: self.permission.clone(),
-            write_permission: self.write_permission.clone(),
+            permission: self.permission.join(";"),
+            write_permission: self.write_permission.join(";"),
             handler: self.handler.clone(),
+            compression: self.compression,
+            compress_responses: self.compress_responses,
             enabled: self.enabled,
             details,
         }
@@ -1376,20 +1483,22 @@ impl Component for ApiTable {
     properties! {
         table: String => "Data",
         path: String => "Behavior",
-        key_fields: String as List => "Data",
-        fields: String as List => "Data",
-        read_only_fields: String as List => "Data",
-        filter_fields: String as List => "Data",
-        order_by: String as List => "Data",
-        scope: String as List => "Security",
-        master_fields: String as List => "Data",
+        key_fields: Vec<String> => "Data",
+        fields: Vec<String> => "Data",
+        read_only_fields: Vec<String> => "Data",
+        filter_fields: Vec<String> => "Data",
+        order_by: Vec<String> => "Data",
+        scope: Vec<String> => "Security",
+        master_fields: Vec<String> => "Data",
         data_set: String => "Data",
         actions: ApiTableActions => "Security",
         page_size: u32 [min(1.0), max(10000.0)] => "Limits",
         access: ApiAccess => "Security",
-        permission: String as List => "Security",
-        write_permission: String as List => "Security",
+        permission: Vec<String> => "Security",
+        write_permission: Vec<String> => "Security",
         handler: String => "Behavior",
+        compression: ApiCompressionChoice => "Behavior",
+        compress_responses: ApiInherit => "Behavior",
         enabled: bool => "Behavior"
     }
 }
@@ -1409,9 +1518,9 @@ impl Component for ApiTable {
 pub struct ApiOpenId {
     /// O endereço do provedor, como no `iss` dos tokens (`https://accounts.google.com`).
     pub issuer: String,
-    /// O código do seu aplicativo no provedor (o `aud` dos tokens); vários, separados por `;`.
+    /// O código do seu aplicativo no provedor (o `aud` dos tokens); pode ter vários.
     /// Obrigatório: sem ele, um token dado a outro site serviria aqui.
-    pub audience: String,
+    pub audience: Vec<String>,
     /// O campo do token com as permissões: uma lista ou um texto com espaços. Com ponto, um campo
     /// dentro de outro (`realm_access.roles`, no Keycloak). Vazio: nenhuma.
     pub permissions_claim: String,
@@ -1423,7 +1532,7 @@ pub struct ApiOpenId {
 
 impl Default for ApiOpenId {
     fn default() -> Self {
-        Self { issuer: String::new(), audience: String::new(), permissions_claim: model::DEFAULT_PERMISSIONS_CLAIM.into(), user_prefix: model::DEFAULT_USER_PREFIX.into(), enabled: true }
+        Self { issuer: String::new(), audience: Vec::new(), permissions_claim: model::DEFAULT_PERMISSIONS_CLAIM.into(), user_prefix: model::DEFAULT_USER_PREFIX.into(), enabled: true }
     }
 }
 
@@ -1434,7 +1543,7 @@ impl ApiOpenId {
             form: form.to_string(),
             name: name.to_string(),
             issuer: self.issuer.clone(),
-            audience: self.audience.clone(),
+            audience: self.audience.join(";"),
             permissions_claim: self.permissions_claim.clone(),
             user_prefix: self.user_prefix.clone(),
             enabled: self.enabled,
@@ -1449,7 +1558,7 @@ impl Component for ApiOpenId {
 
     properties! {
         issuer: String => "Security",
-        audience: String as List => "Security",
+        audience: Vec<String> => "Security",
         permissions_claim: String => "Security",
         user_prefix: String => "Security",
         enabled: bool => "Behavior"
@@ -1467,8 +1576,8 @@ pub struct ApiTask {
     /// De quanto em quanto tempo, contado do começo do dia em UTC: de hora em hora roda na hora cheia.
     /// Zero: só pelo `at`.
     pub every: u32,
-    /// As horas do dia, no fuso deste computador, separadas por `;` (`03:00;15:30`).
-    pub at: String,
+    /// As horas do dia, no fuso deste computador (`["03:00", "15:30"]`).
+    pub at: Vec<String>,
     /// A função do fonte do DataModule.
     pub handler: String,
     /// Desligada, não roda.
@@ -1477,14 +1586,14 @@ pub struct ApiTask {
 
 impl Default for ApiTask {
     fn default() -> Self {
-        Self { every: 0, at: String::new(), handler: String::new(), enabled: true }
+        Self { every: 0, at: Vec::new(), handler: String::new(), enabled: true }
     }
 }
 
 impl ApiTask {
     /// A tarefa como o modelo a confere.
     pub fn task(&self, form: &str, name: &str) -> model::Task {
-        model::Task { form: form.to_string(), name: name.to_string(), every: self.every, at: self.at.clone(), handler: self.handler.clone(), enabled: self.enabled }
+        model::Task { form: form.to_string(), name: name.to_string(), every: self.every, at: self.at.join(";"), handler: self.handler.clone(), enabled: self.enabled }
     }
 }
 
@@ -1495,7 +1604,7 @@ impl Component for ApiTask {
 
     properties! {
         every: u32 as Duration => "Behavior",
-        at: String as List => "Behavior",
+        at: Vec<String> => "Behavior",
         handler: String => "Behavior",
         enabled: bool => "Behavior"
     }
@@ -1529,6 +1638,11 @@ pub struct ApiFiles {
     /// não mudou não vem de novo. As páginas HTML perguntam sempre. Use um tempo quando o nome do
     /// arquivo muda com o conteúdo (`app.3f9c2a.js`).
     pub cache_browser: u32,
+    /// O que o navegador pode carregar e executar no site (o cabeçalho `Content-Security-Policy`):
+    /// `default-src 'self'; script-src 'self' 'wasm-unsafe-eval' {scripts}`. O `{scripts}` vira os
+    /// códigos dos scripts escritos na própria página, como o que abre um app web do Aylis: só eles
+    /// rodam, sem o `'unsafe-inline'`. Vazio: sem o cabeçalho.
+    pub content_security_policy: String,
     /// Desligado, os arquivos não saem.
     pub enabled: bool,
     #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
@@ -1545,6 +1659,7 @@ impl Default for ApiFiles {
             index_page: s.index,
             single_page: s.single_page,
             cache_browser: s.cache_browser,
+            content_security_policy: s.content_security_policy,
             enabled: s.enabled,
             #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
             store: Default::default(),
@@ -1564,6 +1679,7 @@ impl ApiFiles {
             index: self.index_page.clone(),
             single_page: self.single_page,
             cache_browser: self.cache_browser,
+            content_security_policy: self.content_security_policy.trim().to_string(),
             enabled: self.enabled,
         }
     }
@@ -1581,6 +1697,7 @@ impl Component for ApiFiles {
         index_page: String => "Behavior",
         single_page: bool => "Behavior",
         cache_browser: u32 as Duration => "Cache",
+        content_security_policy: String => "Security",
         enabled: bool => "Behavior"
     }
 
@@ -1608,6 +1725,12 @@ impl Component for ApiFiles {
         ];
         METHODS
     }
+}
+
+/// O `on_block`: o endereço que acabou de ser bloqueado.
+#[allow(dead_code)]
+pub(crate) fn fire_block(ui: &mut Ui, id: ComponentId, address: String) {
+    ui.fire(id, "on_block", &EventArgs::Text(address));
 }
 
 /// O servidor guarda o id para o `on_request`.

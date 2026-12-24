@@ -18,7 +18,7 @@ A roda de opções do iOS (o `UIPickerView`): arrastar ou rolar gira a roda; ao 
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `items` | Itens | texto | As opções da roda, separadas por `;`. |
+| `items` | Itens | lista de textos (`["a", "b"]`) | As opções da roda. |
 | `item_index` | Item escolhido | inteiro | A opção escolhida, a do meio da roda (0 = a primeira). |
 
 ## Eventos
@@ -40,8 +40,8 @@ E o handler, um método do form (`self.WheelPicker1` já é um `WheelPicker`):
 ```rust
 impl FrmPrincipal {
     pub fn wheel_picker1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.WheelPicker1.items(ui);
-        self.WheelPicker1.set_items(ui, format!("{atual}!"));
+        let atual = self.WheelPicker1.item_index(ui);
+        self.WheelPicker1.set_item_index(ui, atual + 1);
     }
 }
 ```

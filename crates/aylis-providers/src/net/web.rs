@@ -12,7 +12,9 @@ use std::rc::Rc;
 
 use aylis_core::providers::{WebSocketConnection, WebSocketEvent, WebSocketEvents, WebSocketRequest};
 #[cfg(feature = "http")]
-use aylis_core::providers::{HttpDone, HttpRequest, HttpResponse, HttpStream, HttpStreamEvent, HttpStreamEvents};
+use super::{Done, HttpError, HttpErrorKind};
+#[cfg(feature = "http")]
+use aylis_core::providers::{HttpRequest, HttpResponse, HttpStream, HttpStreamEvent, HttpStreamEvents};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
@@ -47,14 +49,26 @@ impl Drop for AbortEntry {
 }
 
 #[cfg(feature = "http")]
-pub(super) fn fetch(request: HttpRequest, done: HttpDone) {
+pub(super) fn fetch(request: HttpRequest, done: Done) {
     wasm_bindgen_futures::spawn_local(async move { done(run(request).await) });
 }
 
 #[cfg(feature = "http")]
-async fn run(request: HttpRequest) -> Result<HttpResponse, String> {
-    let (window, init) = prepare(&request)?;
-    let abort = web_sys::AbortController::new().map_err(|e| describe(&e))?;
+/// O navegador não diz se foi a rede, o certificado ou o CORS.
+#[cfg(feature = "http")]
+fn failed(e: &JsValue) -> HttpError {
+    HttpError::new(HttpErrorKind::Network, format!("HTTP: {}", describe(e)))
+}
+
+#[cfg(feature = "http")]
+fn unsaved(message: String) -> HttpError {
+    HttpError::new(HttpErrorKind::File, message)
+}
+
+#[cfg(feature = "http")]
+async fn run(request: HttpRequest) -> Result<HttpResponse, HttpError> {
+    let (window, init) = prepare(&request).map_err(HttpError::invalid)?;
+    let abort = web_sys::AbortController::new().map_err(|e| failed(&e))?;
     init.set_signal(Some(&abort.signal()));
     let timed_out = Rc::new(std::cell::Cell::new(false));
     if request.timeout_ms > 0 {
@@ -77,33 +91,33 @@ async fn run(request: HttpRequest) -> Result<HttpResponse, String> {
         AbortEntry(number)
     });
     let cancelled = || request.cancel.as_ref().is_some_and(|c| c.is_cancelled());
-    let timeout_error = || if cancelled() { aylis_core::providers::HTTP_CANCELLED.to_string() } else { format!("HTTP: prazo esgotado ({} ms)", request.timeout_ms) };
+    let timeout_error = || if cancelled() { HttpError::cancelled() } else { HttpError::new(HttpErrorKind::Timeout, format!("HTTP: prazo esgotado ({} ms)", request.timeout_ms)) };
     let promise = window.fetch_with_str_and_init(&request.url, &init);
     let response = match wasm_bindgen_futures::JsFuture::from(promise).await {
         Ok(r) => r,
         Err(_) if timed_out.get() || cancelled() => return Err(timeout_error()),
-        Err(e) => return Err(format!("HTTP: {}", describe(&e))),
+        Err(e) => return Err(failed(&e)),
     };
-    let response: web_sys::Response = response.dyn_into().map_err(|_| "HTTP: resposta inválida")?;
+    let response: web_sys::Response = response.dyn_into().map_err(|_| HttpError::new(HttpErrorKind::Other, "HTTP: resposta inválida"))?;
     let limit = request.response_limit();
     let out_headers = headers_of(&response);
     if let Some(len) = out_headers.iter().find(|(k, _)| k == "content-length").and_then(|(_, v)| v.parse::<u64>().ok()) {
         if len > limit {
             abort.abort();
-            return Err(format!("HTTP: resposta maior que o limite ({limit} bytes)"));
+            return Err(HttpError::too_large(limit));
         }
     }
     // Para gravar: os bytes ficam com o navegador (um `Blob`), sem passar pela memória do app.
     if let Some(path) = request.save_to.as_deref().filter(|_| response.ok()) {
-        let blob = match wasm_bindgen_futures::JsFuture::from(response.blob().map_err(|e| describe(&e))?).await {
+        let blob = match wasm_bindgen_futures::JsFuture::from(response.blob().map_err(|e| failed(&e))?).await {
             Ok(b) => web_sys::Blob::from(b),
             Err(_) if timed_out.get() || cancelled() => return Err(timeout_error()),
-            Err(e) => return Err(format!("HTTP: {}", describe(&e))),
+            Err(e) => return Err(failed(&e)),
         };
         if blob.size() > limit as f64 {
-            return Err(format!("HTTP: resposta maior que o limite ({limit} bytes)"));
+            return Err(HttpError::too_large(limit));
         }
-        let name = download(&blob, path)?;
+        let name = download(&blob, path).map_err(unsaved)?;
         // O navegador grava sozinho: o progresso só no fim.
         if let Some(sink) = &request.on_progress {
             let size = blob.size() as u64;
@@ -113,20 +127,20 @@ async fn run(request: HttpRequest) -> Result<HttpResponse, String> {
     }
     if let Some(sink) = &request.on_progress {
         let body = read_with_progress(&response, &out_headers, limit, sink, &abort).await.map_err(|e| match e {
-            _ if timed_out.get() => timeout_error(),
-            Some(e) => format!("HTTP: {}", describe(&e)),
-            None => format!("HTTP: resposta maior que o limite ({limit} bytes)"),
+            _ if timed_out.get() || cancelled() => timeout_error(),
+            Some(e) => failed(&e),
+            None => HttpError::too_large(limit),
         })?;
         return Ok(HttpResponse { status: response.status(), headers: out_headers, body, url: response.url(), file: None });
     }
-    let buffer = match wasm_bindgen_futures::JsFuture::from(response.array_buffer().map_err(|e| describe(&e))?).await {
+    let buffer = match wasm_bindgen_futures::JsFuture::from(response.array_buffer().map_err(|e| failed(&e))?).await {
         Ok(b) => b,
         Err(_) if timed_out.get() || cancelled() => return Err(timeout_error()),
-        Err(e) => return Err(format!("HTTP: {}", describe(&e))),
+        Err(e) => return Err(failed(&e)),
     };
     let bytes = js_sys::Uint8Array::new(&buffer);
     if u64::from(bytes.length()) > limit {
-        return Err(format!("HTTP: resposta maior que o limite ({limit} bytes)"));
+        return Err(HttpError::too_large(limit));
     }
     Ok(HttpResponse { status: response.status(), headers: out_headers, body: bytes.to_vec(), url: response.url(), file: None })
 }

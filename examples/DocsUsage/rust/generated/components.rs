@@ -356,6 +356,29 @@ impl aylis::prelude::PropEnum for ExpanderStyle {
 
 /// Os valores de um enum do acesso tipado.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Folder {
+    #[default]
+    Home,
+    Desktop,
+    Documents,
+    Downloads,
+    Music,
+    Pictures,
+    Videos,
+}
+
+impl aylis::prelude::PropEnum for Folder {
+    const NAMES: &'static [&'static str] = &["home", "desktop", "documents", "downloads", "music", "pictures", "videos"];
+    fn from_index(index: usize) -> Option<Self> {
+        [Self::Home, Self::Desktop, Self::Documents, Self::Downloads, Self::Music, Self::Pictures, Self::Videos].get(index).copied()
+    }
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// Os valores de um enum do acesso tipado.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum FormName {
     #[default]
     Default,
@@ -1331,6 +1354,98 @@ impl Default for GridTotal {
 
 /// Um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos).
 #[derive(Clone, Debug, PartialEq)]
+pub struct ImagePoint {
+    pub x: f64,
+    pub y: f64,
+}
+
+impl ImagePoint {
+    /// O registro lido do JSON.
+    pub fn from_json(v: &aylis::json::serde_json::Value) -> Self {
+        Self {
+            x: v.get("x").and_then(|x| x.as_f64()).unwrap_or_default(),
+            y: v.get("y").and_then(|x| x.as_f64()).unwrap_or_default(),
+        }
+    }
+
+    /// O registro em JSON.
+    pub fn to_json(&self) -> aylis::json::serde_json::Value {
+        let mut m = aylis::json::serde_json::Map::new();
+        m.insert("x".into(), aylis::json::serde_json::Value::from(self.x));
+        m.insert("y".into(), aylis::json::serde_json::Value::from(self.y));
+        aylis::json::serde_json::Value::Object(m)
+    }
+
+    /// A lista em JSON, como a tela grava.
+    pub fn list_text(items: &[Self]) -> String {
+        aylis::json::serde_json::Value::Array(items.iter().map(Self::to_json).collect()).to_string()
+    }
+
+    /// A lista do texto com o JSON (vazia se não é uma lista).
+    pub fn list_from_text(text: &str) -> Vec<Self> {
+        aylis::json::serde_json::from_str::<aylis::json::serde_json::Value>(text).ok().and_then(|j| j.as_array().map(|a| a.iter().map(Self::from_json).collect())).unwrap_or_default()
+    }
+}
+
+impl Default for ImagePoint {
+    fn default() -> Self {
+        Self::from_json(&aylis::json::serde_json::Value::Null)
+    }
+}
+
+/// Um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ImageRect {
+    pub x: f64,
+    pub y: f64,
+    pub width: Option<f64>,
+    pub height: Option<f64>,
+}
+
+impl ImageRect {
+    /// O registro lido do JSON.
+    pub fn from_json(v: &aylis::json::serde_json::Value) -> Self {
+        Self {
+            x: v.get("x").and_then(|x| x.as_f64()).unwrap_or_default(),
+            y: v.get("y").and_then(|x| x.as_f64()).unwrap_or_default(),
+            width: v.get("width").and_then(|x| x.as_f64()),
+            height: v.get("height").and_then(|x| x.as_f64()),
+        }
+    }
+
+    /// O registro em JSON.
+    pub fn to_json(&self) -> aylis::json::serde_json::Value {
+        let mut m = aylis::json::serde_json::Map::new();
+        m.insert("x".into(), aylis::json::serde_json::Value::from(self.x));
+        m.insert("y".into(), aylis::json::serde_json::Value::from(self.y));
+        if let Some(x) = self.width {
+            m.insert("width".into(), aylis::json::serde_json::Value::from(x));
+        }
+        if let Some(x) = self.height {
+            m.insert("height".into(), aylis::json::serde_json::Value::from(x));
+        }
+        aylis::json::serde_json::Value::Object(m)
+    }
+
+    /// A lista em JSON, como a tela grava.
+    pub fn list_text(items: &[Self]) -> String {
+        aylis::json::serde_json::Value::Array(items.iter().map(Self::to_json).collect()).to_string()
+    }
+
+    /// A lista do texto com o JSON (vazia se não é uma lista).
+    pub fn list_from_text(text: &str) -> Vec<Self> {
+        aylis::json::serde_json::from_str::<aylis::json::serde_json::Value>(text).ok().and_then(|j| j.as_array().map(|a| a.iter().map(Self::from_json).collect())).unwrap_or_default()
+    }
+}
+
+impl Default for ImageRect {
+    fn default() -> Self {
+        Self::from_json(&aylis::json::serde_json::Value::Null)
+    }
+}
+
+/// Um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos).
+#[derive(Clone, Debug, PartialEq)]
 pub struct IndexDef {
     pub name: String,
     pub fields: String,
@@ -1409,6 +1524,49 @@ impl ItemBinding {
 }
 
 impl Default for ItemBinding {
+    fn default() -> Self {
+        Self::from_json(&aylis::json::serde_json::Value::Null)
+    }
+}
+
+/// Um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos).
+#[derive(Clone, Debug, PartialEq)]
+pub struct LineColor {
+    pub line: i64,
+    pub color: Option<aylis::prelude::Color>,
+}
+
+impl LineColor {
+    /// O registro lido do JSON.
+    pub fn from_json(v: &aylis::json::serde_json::Value) -> Self {
+        Self {
+            line: v.get("line").and_then(|x| x.as_i64()).unwrap_or_default(),
+            color: v.get("color").and_then(|x| x.as_str()).and_then(aylis::prelude::Color::from_hex),
+        }
+    }
+
+    /// O registro em JSON.
+    pub fn to_json(&self) -> aylis::json::serde_json::Value {
+        let mut m = aylis::json::serde_json::Map::new();
+        m.insert("line".into(), aylis::json::serde_json::Value::from(self.line));
+        if let Some(x) = self.color {
+            m.insert("color".into(), aylis::json::serde_json::Value::from(x.to_hex()));
+        }
+        aylis::json::serde_json::Value::Object(m)
+    }
+
+    /// A lista em JSON, como a tela grava.
+    pub fn list_text(items: &[Self]) -> String {
+        aylis::json::serde_json::Value::Array(items.iter().map(Self::to_json).collect()).to_string()
+    }
+
+    /// A lista do texto com o JSON (vazia se não é uma lista).
+    pub fn list_from_text(text: &str) -> Vec<Self> {
+        aylis::json::serde_json::from_str::<aylis::json::serde_json::Value>(text).ok().and_then(|j| j.as_array().map(|a| a.iter().map(Self::from_json).collect())).unwrap_or_default()
+    }
+}
+
+impl Default for LineColor {
     fn default() -> Self {
         Self::from_json(&aylis::json::serde_json::Value::Null)
     }
@@ -1653,6 +1811,7 @@ pub struct TabStripItem {
     pub icon: String,
     pub hint: String,
     pub modified: bool,
+    pub pinned: bool,
 }
 
 impl TabStripItem {
@@ -1663,6 +1822,7 @@ impl TabStripItem {
             icon: v.get("icon").and_then(|x| x.as_str()).unwrap_or_default().to_string(),
             hint: v.get("hint").and_then(|x| x.as_str()).unwrap_or_default().to_string(),
             modified: v.get("modified").and_then(|x| x.as_bool()).unwrap_or_default(),
+            pinned: v.get("pinned").and_then(|x| x.as_bool()).unwrap_or_default(),
         }
     }
 
@@ -1673,6 +1833,7 @@ impl TabStripItem {
         m.insert("icon".into(), aylis::json::serde_json::Value::from(self.icon.clone()));
         m.insert("hint".into(), aylis::json::serde_json::Value::from(self.hint.clone()));
         m.insert("modified".into(), aylis::json::serde_json::Value::from(self.modified));
+        m.insert("pinned".into(), aylis::json::serde_json::Value::from(self.pinned));
         aylis::json::serde_json::Value::Object(m)
     }
 
@@ -1688,6 +1849,60 @@ impl TabStripItem {
 }
 
 impl Default for TabStripItem {
+    fn default() -> Self {
+        Self::from_json(&aylis::json::serde_json::Value::Null)
+    }
+}
+
+/// Um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextAtPoint {
+    pub text: String,
+    pub x: f64,
+    pub y: f64,
+    pub width: Option<f64>,
+    pub height: Option<f64>,
+}
+
+impl TextAtPoint {
+    /// O registro lido do JSON.
+    pub fn from_json(v: &aylis::json::serde_json::Value) -> Self {
+        Self {
+            text: v.get("text").and_then(|x| x.as_str()).unwrap_or_default().to_string(),
+            x: v.get("x").and_then(|x| x.as_f64()).unwrap_or_default(),
+            y: v.get("y").and_then(|x| x.as_f64()).unwrap_or_default(),
+            width: v.get("width").and_then(|x| x.as_f64()),
+            height: v.get("height").and_then(|x| x.as_f64()),
+        }
+    }
+
+    /// O registro em JSON.
+    pub fn to_json(&self) -> aylis::json::serde_json::Value {
+        let mut m = aylis::json::serde_json::Map::new();
+        m.insert("text".into(), aylis::json::serde_json::Value::from(self.text.clone()));
+        m.insert("x".into(), aylis::json::serde_json::Value::from(self.x));
+        m.insert("y".into(), aylis::json::serde_json::Value::from(self.y));
+        if let Some(x) = self.width {
+            m.insert("width".into(), aylis::json::serde_json::Value::from(x));
+        }
+        if let Some(x) = self.height {
+            m.insert("height".into(), aylis::json::serde_json::Value::from(x));
+        }
+        aylis::json::serde_json::Value::Object(m)
+    }
+
+    /// A lista em JSON, como a tela grava.
+    pub fn list_text(items: &[Self]) -> String {
+        aylis::json::serde_json::Value::Array(items.iter().map(Self::to_json).collect()).to_string()
+    }
+
+    /// A lista do texto com o JSON (vazia se não é uma lista).
+    pub fn list_from_text(text: &str) -> Vec<Self> {
+        aylis::json::serde_json::from_str::<aylis::json::serde_json::Value>(text).ok().and_then(|j| j.as_array().map(|a| a.iter().map(Self::from_json).collect())).unwrap_or_default()
+    }
+}
+
+impl Default for TextAtPoint {
     fn default() -> Self {
         Self::from_json(&aylis::json::serde_json::Value::Null)
     }
@@ -1729,6 +1944,129 @@ impl TextRange {
 }
 
 impl Default for TextRange {
+    fn default() -> Self {
+        Self::from_json(&aylis::json::serde_json::Value::Null)
+    }
+}
+
+/// Um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextRect {
+    pub start: i64,
+    pub end: i64,
+    pub left: f64,
+    pub top: f64,
+    pub width: Option<f64>,
+    pub height: Option<f64>,
+}
+
+impl TextRect {
+    /// O registro lido do JSON.
+    pub fn from_json(v: &aylis::json::serde_json::Value) -> Self {
+        Self {
+            start: v.get("start").and_then(|x| x.as_i64()).unwrap_or_default(),
+            end: v.get("end").and_then(|x| x.as_i64()).unwrap_or_default(),
+            left: v.get("left").and_then(|x| x.as_f64()).unwrap_or_default(),
+            top: v.get("top").and_then(|x| x.as_f64()).unwrap_or_default(),
+            width: v.get("width").and_then(|x| x.as_f64()),
+            height: v.get("height").and_then(|x| x.as_f64()),
+        }
+    }
+
+    /// O registro em JSON.
+    pub fn to_json(&self) -> aylis::json::serde_json::Value {
+        let mut m = aylis::json::serde_json::Map::new();
+        m.insert("start".into(), aylis::json::serde_json::Value::from(self.start));
+        m.insert("end".into(), aylis::json::serde_json::Value::from(self.end));
+        m.insert("left".into(), aylis::json::serde_json::Value::from(self.left));
+        m.insert("top".into(), aylis::json::serde_json::Value::from(self.top));
+        if let Some(x) = self.width {
+            m.insert("width".into(), aylis::json::serde_json::Value::from(x));
+        }
+        if let Some(x) = self.height {
+            m.insert("height".into(), aylis::json::serde_json::Value::from(x));
+        }
+        aylis::json::serde_json::Value::Object(m)
+    }
+
+    /// A lista em JSON, como a tela grava.
+    pub fn list_text(items: &[Self]) -> String {
+        aylis::json::serde_json::Value::Array(items.iter().map(Self::to_json).collect()).to_string()
+    }
+
+    /// A lista do texto com o JSON (vazia se não é uma lista).
+    pub fn list_from_text(text: &str) -> Vec<Self> {
+        aylis::json::serde_json::from_str::<aylis::json::serde_json::Value>(text).ok().and_then(|j| j.as_array().map(|a| a.iter().map(Self::from_json).collect())).unwrap_or_default()
+    }
+}
+
+impl Default for TextRect {
+    fn default() -> Self {
+        Self::from_json(&aylis::json::serde_json::Value::Null)
+    }
+}
+
+/// Um registro do acesso tipado (no fio, um objeto JSON com os mesmos campos).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextStyleRange {
+    pub start: i64,
+    pub end: i64,
+    pub color: Option<aylis::prelude::Color>,
+    pub fill: Option<aylis::prelude::Color>,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub strikeout: bool,
+    pub style: String,
+}
+
+impl TextStyleRange {
+    /// O registro lido do JSON.
+    pub fn from_json(v: &aylis::json::serde_json::Value) -> Self {
+        Self {
+            start: v.get("start").and_then(|x| x.as_i64()).unwrap_or_default(),
+            end: v.get("end").and_then(|x| x.as_i64()).unwrap_or_default(),
+            color: v.get("color").and_then(|x| x.as_str()).and_then(aylis::prelude::Color::from_hex),
+            fill: v.get("fill").and_then(|x| x.as_str()).and_then(aylis::prelude::Color::from_hex),
+            bold: v.get("bold").and_then(|x| x.as_bool()).unwrap_or_default(),
+            italic: v.get("italic").and_then(|x| x.as_bool()).unwrap_or_default(),
+            underline: v.get("underline").and_then(|x| x.as_bool()).unwrap_or_default(),
+            strikeout: v.get("strikeout").and_then(|x| x.as_bool()).unwrap_or_default(),
+            style: v.get("style").and_then(|x| x.as_str()).unwrap_or_default().to_string(),
+        }
+    }
+
+    /// O registro em JSON.
+    pub fn to_json(&self) -> aylis::json::serde_json::Value {
+        let mut m = aylis::json::serde_json::Map::new();
+        m.insert("start".into(), aylis::json::serde_json::Value::from(self.start));
+        m.insert("end".into(), aylis::json::serde_json::Value::from(self.end));
+        if let Some(x) = self.color {
+            m.insert("color".into(), aylis::json::serde_json::Value::from(x.to_hex()));
+        }
+        if let Some(x) = self.fill {
+            m.insert("fill".into(), aylis::json::serde_json::Value::from(x.to_hex()));
+        }
+        m.insert("bold".into(), aylis::json::serde_json::Value::from(self.bold));
+        m.insert("italic".into(), aylis::json::serde_json::Value::from(self.italic));
+        m.insert("underline".into(), aylis::json::serde_json::Value::from(self.underline));
+        m.insert("strikeout".into(), aylis::json::serde_json::Value::from(self.strikeout));
+        m.insert("style".into(), aylis::json::serde_json::Value::from(self.style.clone()));
+        aylis::json::serde_json::Value::Object(m)
+    }
+
+    /// A lista em JSON, como a tela grava.
+    pub fn list_text(items: &[Self]) -> String {
+        aylis::json::serde_json::Value::Array(items.iter().map(Self::to_json).collect()).to_string()
+    }
+
+    /// A lista do texto com o JSON (vazia se não é uma lista).
+    pub fn list_from_text(text: &str) -> Vec<Self> {
+        aylis::json::serde_json::from_str::<aylis::json::serde_json::Value>(text).ok().and_then(|j| j.as_array().map(|a| a.iter().map(Self::from_json).collect())).unwrap_or_default()
+    }
+}
+
+impl Default for TextStyleRange {
     fn default() -> Self {
         Self::from_json(&aylis::json::serde_json::Value::Null)
     }

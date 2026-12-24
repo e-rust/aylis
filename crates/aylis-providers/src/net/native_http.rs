@@ -8,14 +8,18 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use aylis_core::providers::{HttpDone, HttpOnProgress, HttpRequest, HttpResponse, HttpStream, HttpStreamEvent, HttpStreamEvents};
+use super::error::{HttpError, HttpErrorKind};
+use super::resume::Partial;
+use super::Done;
+use aylis_core::providers::{HttpOnProgress, HttpRequest, HttpResponse, HttpStream, HttpStreamEvent, HttpStreamEvents};
 
 const WORKERS: usize = 4;
 
 /// O `User-Agent` padrão.
 const USER_AGENT: &str = concat!("aylis/", env!("CARGO_PKG_VERSION"));
 
-type Job = (HttpRequest, HttpDone);
+/// O pedido, se continua um download interrompido e quem espera.
+type Job = (HttpRequest, bool, Done);
 
 fn queue() -> &'static Mutex<Sender<Job>> {
     static QUEUE: OnceLock<Mutex<Sender<Job>>> = OnceLock::new();
@@ -38,13 +42,13 @@ fn worker(rx: &Mutex<Receiver<Job>>) {
             Ok(r) => r.recv(),
             Err(_) => return,
         };
-        let Ok((request, done)) = job else { return };
+        let Ok((request, resume, done)) = job else { return };
         // O app ligou ou desligou as raízes do sistema depois do primeiro pedido.
         if aylis_core::providers::system_roots() != system_roots {
             system_roots = !system_roots;
             client = agent(system_roots);
         }
-        done(run(&client, request));
+        done(run(&client, request, resume));
     }
 }
 
@@ -109,7 +113,7 @@ pub(super) fn stream(mut request: HttpRequest, idle_ms: u32, mut events: HttpStr
 
 fn read_stream(agent: &ureq::Agent, mut request: HttpRequest, idle_ms: u32, closed: &AtomicBool, events: &mut HttpStreamEvents) -> Result<(), String> {
     use std::io::Read;
-    let (response, _) = follow(agent, &mut request, None)?;
+    let (response, _) = follow(agent, &mut request, None).map_err(String::from)?;
     if closed.load(Ordering::Acquire) || !events(HttpStreamEvent::Open { status: response.status().as_u16(), headers: headers_of(&response) }) {
         return Ok(());
     }
@@ -150,104 +154,169 @@ fn root_certs(system_roots: bool) -> ureq::tls::RootCerts {
 
 /// O pedido na thread de quem chama (o `http_blocking`), com um agente compartilhado (as
 /// conexões abertas voltam para ele e servem ao próximo pedido).
-pub(super) fn blocking(mut request: HttpRequest) -> Result<HttpResponse, String> {
+pub(super) fn blocking(mut request: HttpRequest, resume: bool) -> Result<HttpResponse, HttpError> {
     static AGENTS: [OnceLock<ureq::Agent>; 2] = [OnceLock::new(), OnceLock::new()];
     if request.header_value("user-agent").is_none() {
         request.set_header("User-Agent", &aylis_core::providers::http_user_agent());
     }
     let system_roots = aylis_core::providers::system_roots();
     let agent = AGENTS[usize::from(system_roots)].get_or_init(|| agent(system_roots));
-    run(agent, request)
+    run(agent, request, resume)
 }
 
 /// Põe o pedido na fila das threads de trabalho.
-pub(super) fn send(mut request: HttpRequest, done: HttpDone) {
+pub(super) fn send(mut request: HttpRequest, resume: bool, done: Done) {
     // Sem `User-Agent` no pedido nem no provedor: o do app (o nome e a versão do projeto).
     if request.header_value("user-agent").is_none() {
         request.set_header("User-Agent", &aylis_core::providers::http_user_agent());
     }
-    let job = (request, done);
-    let (_, done) = match queue().lock() {
+    let job = (request, resume, done);
+    let (_, _, done) = match queue().lock() {
         Ok(q) => match q.send(job) {
             Ok(()) => return,
             Err(e) => e.0,
         },
         Err(_) => job,
     };
-    done(Err("HTTP: sem threads de trabalho".into()));
+    done(Err(HttpError::new(HttpErrorKind::Other, "HTTP: sem threads de trabalho")));
 }
 
 /// O pedido, com os redirecionamentos e os limites. Com o `cancel`, numa thread e num agente só
 /// dele: o cancelamento responde na hora e fecha esse agente (a conexão, sem mexer nos outros
 /// pedidos). No Windows, fechar o socket não acorda a leitura parada noutra thread: ela termina
 /// no próximo pedaço que chegar (e para ali) ou no prazo, e a resposta já foi descartada.
-pub(crate) fn run(agent: &ureq::Agent, request: HttpRequest) -> Result<HttpResponse, String> {
-    use aylis_core::providers::HTTP_CANCELLED;
-    let Some(cancel) = request.cancel.clone() else { return run_with(agent, request) };
+pub(crate) fn run(agent: &ureq::Agent, request: HttpRequest, resume: bool) -> Result<HttpResponse, HttpError> {
+    let Some(cancel) = request.cancel.clone() else { return run_with(agent, request, resume) };
     if cancel.is_cancelled() {
-        return Err(HTTP_CANCELLED.into());
+        return Err(HttpError::cancelled());
     }
     let own = self::agent(aylis_core::providers::system_roots());
-    let (tx, rx) = std::sync::mpsc::channel::<Result<HttpResponse, String>>();
+    let (tx, rx) = std::sync::mpsc::channel::<Result<HttpResponse, HttpError>>();
     let (closing, cancelled) = (own.clone(), tx.clone());
     cancel.on_cancel(move || {
-        let _ = cancelled.send(Err(HTTP_CANCELLED.into()));
+        let _ = cancelled.send(Err(HttpError::cancelled()));
         closing.shutdown();
     });
     std::thread::Builder::new()
         .name("aylis-http-cancelable".into())
         .spawn(move || {
-            let _ = tx.send(run_with(&own, request));
+            let _ = tx.send(run_with(&own, request, resume));
         })
-        .map_err(|e| format!("HTTP: sem thread: {e}"))?;
-    let result = rx.recv().unwrap_or_else(|_| Err(HTTP_CANCELLED.into()));
+        .map_err(|e| HttpError::new(HttpErrorKind::Other, format!("HTTP: sem thread: {e}")))?;
+    let result = rx.recv().unwrap_or_else(|_| Err(HttpError::cancelled()));
     if cancel.is_cancelled() {
-        return Err(HTTP_CANCELLED.into());
+        return Err(HttpError::cancelled());
     }
     result
 }
 
-fn run_with(agent: &ureq::Agent, mut request: HttpRequest) -> Result<HttpResponse, String> {
-    let deadline = (request.timeout_ms > 0).then(|| Instant::now() + Duration::from_millis(u64::from(request.timeout_ms)));
-    let limit = request.response_limit();
-    let (response, url) = follow(agent, &mut request, deadline)?;
+/// O erro ao ler (ou ao gravar) o corpo; `path`: o arquivo que recebia.
+fn body_error(e: &std::io::Error, request: &HttpRequest, path: Option<&std::path::Path>) -> HttpError {
+    if e.kind() == std::io::ErrorKind::Interrupted {
+        return HttpError::cancelled();
+    }
+    match (e.get_ref().and_then(|e| e.downcast_ref::<ureq::Error>()), path) {
+        (Some(ureq::Error::BodyExceedsLimit(_)), _) => HttpError::too_large(request.response_limit()),
+        (Some(other), _) => describe(other, request),
+        (None, Some(path)) => HttpError::new(HttpErrorKind::File, format!("HTTP: {}: {e}", path.display())),
+        (None, None) => HttpError::new(HttpErrorKind::Network, format!("HTTP: {e}")),
+    }
+}
+
+/// O download que continua de onde parou (veja [`super::resume`]).
+fn run_resuming(agent: &ureq::Agent, request: HttpRequest, path: &std::path::Path, deadline: Option<Instant>) -> Result<HttpResponse, HttpError> {
+    let mut partial = Partial::open(path, request.url.trim())?;
+    // O segundo pedido é o do começo, quando o servidor recusa a continuação.
+    for _ in 0..2 {
+        let mut request = request.clone();
+        partial.ask(&mut request);
+        let (response, url) = match follow(agent, &mut request, deadline) {
+            Ok(r) => r,
+            Err(e) => {
+                partial.stop(true);
+                return Err(e);
+            }
+        };
+        let (status, headers) = (response.status().as_u16(), headers_of(&response));
+        if !(200..300).contains(&status) && status != 416 {
+            // Um erro do servidor não estraga o que já chegou.
+            partial.stop(true);
+            return finish_in_memory(response, &request, url);
+        }
+        if !partial.answered(status, &headers)? {
+            continue;
+        }
+        if status == 416 {
+            partial.stop(false);
+            return finish_in_memory(response, &request, url);
+        }
+        let limit = request.response_limit();
+        if partial.total.unwrap_or(partial.from()) > limit {
+            partial.stop(false);
+            return Err(HttpError::too_large(limit));
+        }
+        let mut progress = request.on_progress.clone().map(|sink| Progress { received: partial.from(), total: partial.total.unwrap_or(0), sink, last: None });
+        let reader = response.into_body().into_with_config().limit(limit - partial.from()).reader();
+        let mut body = Counted { inner: reader, progress: progress.as_mut(), cancel: request.cancel.clone() };
+        if let Err(e) = copy(&mut body, partial.file()?, &request, path) {
+            partial.stop(e.kind != HttpErrorKind::TooLarge);
+            return Err(e);
+        }
+        drop(body);
+        let file = partial.finish()?;
+        if let Some(p) = &progress {
+            p.finish();
+        }
+        return Ok(HttpResponse { status, headers, body: Vec::new(), url, file: Some(file) });
+    }
+    partial.stop(false);
+    Err(HttpError::new(HttpErrorKind::Other, "HTTP: o servidor não aceitou mandar o arquivo do começo"))
+}
+
+/// Copia o corpo para o arquivo, separando a falha da rede da do disco.
+fn copy(body: &mut impl std::io::Read, file: &mut std::fs::File, request: &HttpRequest, path: &std::path::Path) -> Result<(), HttpError> {
+    use std::io::Write;
+    let mut buffer = vec![0; 64 * 1024];
+    loop {
+        match body.read(&mut buffer).map_err(|e| body_error(&e, request, None))? {
+            0 => return Ok(()),
+            n => file.write_all(&buffer[..n]).map_err(|e| HttpError::new(HttpErrorKind::File, format!("HTTP: {}: {e}", path.display())))?,
+        }
+    }
+}
+
+/// O corpo inteiro na memória.
+fn finish_in_memory(response: ureq::http::Response<ureq::Body>, request: &HttpRequest, url: String) -> Result<HttpResponse, HttpError> {
+    use std::io::Read;
     let (status, headers) = (response.status().as_u16(), headers_of(&response));
     let mut progress = request.on_progress.clone().map(|sink| Progress::new(sink, &headers));
-    if let Some(path) = request.save_to.as_deref().filter(|_| (200..300).contains(&status)) {
-        let reader = response.into_body().into_with_config().limit(limit).reader();
-        let mut body = Counted { inner: reader, progress: progress.as_mut(), cancel: request.cancel.clone() };
-        save(&mut body, path).map_err(|e| match e.get_ref().and_then(|e| e.downcast_ref::<ureq::Error>()) {
-            Some(ureq::Error::BodyExceedsLimit(_)) => format!("HTTP: resposta maior que o limite ({limit} bytes)"),
-            Some(other) => describe(other, &request),
-            None if e.kind() == std::io::ErrorKind::Interrupted => aylis_core::providers::HTTP_CANCELLED.to_string(),
-            None => format!("HTTP: {}: {e}", path.display()),
-        })?;
-        drop(body);
-        if let Some(p) = &progress {
-            p.finish();
-        }
-        return Ok(HttpResponse { status, headers, body: Vec::new(), url, file: Some(path.to_path_buf()) });
+    let reader = response.into_body().into_with_config().limit(request.response_limit()).reader();
+    let mut body = Vec::new();
+    Counted { inner: reader, progress: progress.as_mut(), cancel: request.cancel.clone() }.read_to_end(&mut body).map_err(|e| body_error(&e, request, None))?;
+    if let Some(p) = &progress {
+        p.finish();
     }
-    if progress.is_some() || request.cancel.is_some() {
-        use std::io::Read;
-        let reader = response.into_body().into_with_config().limit(limit).reader();
-        let mut body = Vec::new();
-        Counted { inner: reader, progress: progress.as_mut(), cancel: request.cancel.clone() }.read_to_end(&mut body).map_err(|e| match e.get_ref().and_then(|e| e.downcast_ref::<ureq::Error>()) {
-            Some(ureq::Error::BodyExceedsLimit(_)) => format!("HTTP: resposta maior que o limite ({limit} bytes)"),
-            Some(other) => describe(other, &request),
-            None if e.kind() == std::io::ErrorKind::Interrupted => aylis_core::providers::HTTP_CANCELLED.to_string(),
-            None => format!("HTTP: {e}"),
-        })?;
-        if let Some(p) = &progress {
-            p.finish();
-        }
-        return Ok(HttpResponse { status, headers, body, url, file: None });
-    }
-    let body = response.into_body().into_with_config().limit(limit).read_to_vec().map_err(|e| match e {
-        ureq::Error::BodyExceedsLimit(_) => format!("HTTP: resposta maior que o limite ({limit} bytes)"),
-        other => describe(&other, &request),
-    })?;
     Ok(HttpResponse { status, headers, body, url, file: None })
+}
+
+fn run_with(agent: &ureq::Agent, mut request: HttpRequest, resume: bool) -> Result<HttpResponse, HttpError> {
+    let deadline = (request.timeout_ms > 0).then(|| Instant::now() + Duration::from_millis(u64::from(request.timeout_ms)));
+    if let Some(path) = request.save_to.clone().filter(|_| resume && Partial::accepts(&request)) {
+        return run_resuming(agent, request, &path, deadline);
+    }
+    let (response, url) = follow(agent, &mut request, deadline)?;
+    let status = response.status().as_u16();
+    let Some(path) = request.save_to.as_deref().filter(|_| (200..300).contains(&status)) else { return finish_in_memory(response, &request, url) };
+    let headers = headers_of(&response);
+    let mut progress = request.on_progress.clone().map(|sink| Progress::new(sink, &headers));
+    let reader = response.into_body().into_with_config().limit(request.response_limit()).reader();
+    let mut body = Counted { inner: reader, progress: progress.as_mut(), cancel: request.cancel.clone() };
+    save(&mut body, path).map_err(|e| body_error(&e, &request, Some(path)))?;
+    drop(body);
+    if let Some(p) = &progress {
+        p.finish();
+    }
+    Ok(HttpResponse { status, headers, body: Vec::new(), url, file: Some(path.to_path_buf()) })
 }
 
 /// O progresso de uma resposta: juntado (no máximo um aviso a cada 100 ms) e um no fim.
@@ -305,17 +374,17 @@ impl<R: std::io::Read> std::io::Read for Counted<'_, R> {
 
 /// Manda e segue os redirecionamentos, conferindo cada endereço: a resposta (o corpo ainda por
 /// ler) e o endereço final.
-fn follow(agent: &ureq::Agent, request: &mut HttpRequest, deadline: Option<Instant>) -> Result<(ureq::http::Response<ureq::Body>, String), String> {
+fn follow(agent: &ureq::Agent, request: &mut HttpRequest, deadline: Option<Instant>) -> Result<(ureq::http::Response<ureq::Body>, String), HttpError> {
     let mut url = request.url.trim().to_string();
     let mut redirects = 0;
     loop {
-        request.check_url(&url)?;
-        let proxy = super::proxy::proxy_for(request, &url)?;
+        request.check_url(&url).map_err(HttpError::invalid)?;
+        let proxy = super::proxy::proxy_for(request, &url).map_err(HttpError::invalid)?;
         let remaining = match deadline {
             Some(d) => {
                 let left = d.saturating_duration_since(Instant::now());
                 if left.is_zero() {
-                    return Err(format!("HTTP: prazo esgotado ({} ms)", request.timeout_ms));
+                    return Err(HttpError::new(HttpErrorKind::Timeout, format!("HTTP: prazo esgotado ({} ms)", request.timeout_ms)));
                 }
                 Some(left)
             }
@@ -328,10 +397,10 @@ fn follow(agent: &ureq::Agent, request: &mut HttpRequest, deadline: Option<Insta
         // O prazo de conectar (achar o endereço e abrir a conexão, com o TLS), dentro do total.
         let connect = (request.connect_timeout_ms > 0).then(|| Duration::from_millis(u64::from(request.connect_timeout_ms)));
         let response = if request.body.is_empty() {
-            let r = builder.body(()).map_err(|e| format!("HTTP: pedido inválido: {e}"))?;
+            let r = builder.body(()).map_err(|e| HttpError::invalid(format!("HTTP: pedido inválido: {e}")))?;
             agent.run(agent.configure_request(r).timeout_global(remaining).timeout_resolve(connect).timeout_connect(connect).proxy(proxy.clone()).build())
         } else {
-            let r = builder.body(request.body.clone()).map_err(|e| format!("HTTP: pedido inválido: {e}"))?;
+            let r = builder.body(request.body.clone()).map_err(|e| HttpError::invalid(format!("HTTP: pedido inválido: {e}")))?;
             agent.run(agent.configure_request(r).timeout_global(remaining).timeout_resolve(connect).timeout_connect(connect).proxy(proxy.clone()).build())
         }
         .map_err(|e| describe(&e, request))?;
@@ -342,7 +411,7 @@ fn follow(agent: &ureq::Agent, request: &mut HttpRequest, deadline: Option<Insta
                 redirects += 1;
                 let next = join(&url, &location);
                 if url.to_ascii_lowercase().starts_with("https:") && next.to_ascii_lowercase().starts_with("http:") && !request.allow_http {
-                    return Err(format!("HTTP: redirecionamento de https para http recusado ({next})"));
+                    return Err(HttpError::invalid(format!("HTTP: redirecionamento de https para http recusado ({next})")));
                 }
                 if aylis_core::providers::url_host(&next) != aylis_core::providers::url_host(&url) {
                     // Outro host não recebe as credenciais deste.
@@ -382,12 +451,24 @@ pub(super) fn save(body: &mut dyn std::io::Read, path: &std::path::Path) -> std:
     })
 }
 
-fn describe(e: &ureq::Error, request: &HttpRequest) -> String {
-    match e {
+fn describe(e: &ureq::Error, request: &HttpRequest) -> HttpError {
+    use ureq::Error as E;
+    let kind = match e {
+        E::Timeout(_) => HttpErrorKind::Timeout,
+        E::Tls(_) | E::Pem(_) | E::Rustls(_) | E::TlsRequired => HttpErrorKind::Tls,
+        // O rustls entrega a recusa do certificado como dados inválidos da conexão.
+        E::Io(e) if e.kind() == std::io::ErrorKind::InvalidData => HttpErrorKind::Tls,
+        E::Io(e) if e.kind() == std::io::ErrorKind::TimedOut => HttpErrorKind::Timeout,
+        E::Io(_) | E::HostNotFound | E::ConnectionFailed | E::ConnectProxyFailed(_) => HttpErrorKind::Network,
+        E::Http(_) | E::BadUri(_) | E::InvalidProxyUrl | E::RequireHttpsOnly(_) => HttpErrorKind::Invalid,
+        E::BodyExceedsLimit(_) => HttpErrorKind::TooLarge,
+        _ => HttpErrorKind::Other,
+    };
+    HttpError::new(kind, match e {
         ureq::Error::Timeout(ureq::Timeout::Resolve | ureq::Timeout::Connect) if request.connect_timeout_ms > 0 => format!("HTTP: não conectou no prazo ({} ms)", request.connect_timeout_ms),
         ureq::Error::Timeout(_) => format!("HTTP: prazo esgotado ({} ms)", request.timeout_ms),
         other => format!("HTTP: {other}"),
-    }
+    })
 }
 
 /// O endereço de um `Location` (absoluto, do mesmo host ou relativo ao caminho atual).
@@ -428,7 +509,7 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let server = std::thread::spawn(move || drop(listener.accept()));
         let request = aylis_core::providers::HttpRequest::get(format!("https://127.0.0.1:{port}/"));
-        let result = super::run(&system, request);
+        let result = super::run(&system, request, false);
         assert!(result.is_err(), "{:?}", result.map(|r| r.status));
         let _ = server.join();
     }

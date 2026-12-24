@@ -96,26 +96,30 @@ impl FrmOpenDialogImage {
 |---|---|---|---|
 | `zoomable` | Ampliar com pinça | lógico | A pinça amplia e o dedo arrasta a imagem ampliada. |
 
+## Eventos
+
+| Evento | Quando | No Object Inspector | Pergunta |
+|---|---|---|---|
+| `on_transform` | — | — |  |
+
 ## Em código
 
 No form, o `Image1` com o evento ligado (no Object Inspector, na aba Eventos):
 
 ```json
-{ "class": "Image", "name": "Image1" }
+{ "class": "Image", "name": "Image1", "on_transform": "image1_transform" }
 ```
 
 E o handler, um método do form (`self.Image1` já é um `Image`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+    pub fn image1_transform(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
         let atual = self.Image1.image(ui);
         self.Image1.set_image(ui, format!("{atual}!"));
     }
 }
 ```
-
-(Sem eventos próprios: o exemplo usa o `on_show` do form.)
 
 ## Mais sobre o Image
 
@@ -150,3 +154,20 @@ ui.remove_resource("anexos/1.png");       // quando a conversa fecha
 
 A memória é do app: o Aylis não tira sozinho o que foi guardado.
 Para trocar uma imagem que já está na tela, use outro caminho (o controle guarda a que já leu).
+
+### Desenhar por cima da imagem
+
+`set_overlay` recebe uma função que desenha em **pixels da imagem**: o canto de cima, à esquerda, é o
+(0, 0). O `fit`, o zoom e o deslocamento já vêm aplicados, e uma marca fica no mesmo lugar da foto
+quando a pessoa aproxima ou arrasta.
+
+```rust
+ImageView::set_overlay(ui, self.imgFoto.id, |canvas, ctx, space| {
+    let line = 2.0 / space.scale.x; // dois pontos da tela em qualquer zoom
+    canvas.stroke_rect(RectF::new(120.0, 80.0, 60.0, 40.0), 0.0, &Stroke::new(ctx.theme.color("primary"), line));
+});
+```
+
+Mudou o que a função desenha: `ui.damage(self.imgFoto.id)`. Para o clique, `to_image` leva um ponto do
+controle para a imagem, e `to_view` traz de volta; `image_rect` é o lugar que ela ocupa. O
+`on_transform` avisa do zoom e do deslocamento, para acompanhar com outro controle.

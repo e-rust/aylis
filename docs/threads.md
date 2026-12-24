@@ -119,6 +119,14 @@ thread e o fim, na tela, com o resultado:
 ui.background(form, move || buscar_no_servidor(), |ui, dados| carregar(ui, dados));
 ```
 
+Para mostrar o andamento, `ui.background_progress(dono, trabalho, andamento, fim)`: o trabalho
+recebe um `Progress` e chama `report` (chegam todos os valores, na ordem) ou `report_latest` (só o
+último, para uma barra). Os dois devolvem `false` quando o dono saiu: é a hora de parar.
+
+Para o que só interessa o último pedido (a prévia enquanto se arrasta um controle, a busca a cada
+tecla), `ui.background_latest(dono, "previa", trabalho, fim)`: roda um de cada vez por chave, e o
+resultado de um pedido já substituído é descartado.
+
 - Se o dono (o form, um componente) foi liberado até lá, o fim **não roda**: o resultado é
   descartado, em vez de chegar a um form que já não existe.
   Com o `poster` direto, o mesmo é `poster.post_to(dono, ...)`.

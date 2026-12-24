@@ -199,10 +199,10 @@ pub struct EmojiPicker {
     /// Esconde o emoji que a fonte do sistema não desenha (o quadradinho, ou a sequência com
     /// ZWJ que sai em partes). Onde o renderizador não sabe dizer (o navegador), mostra.
     pub hide_unsupported: bool,
-    /// O ícone de cada seção na barra, separados por `;`, na ordem de [`EmojiGroups::NAMES`]:
+    /// O ícone de cada seção na barra, na ordem de [`EmojiGroups::NAMES`]:
     /// o nome de um ícone do Aylis (`clock`, `material:pets`) ou um texto (um emoji). Vazio: o
     /// emoji de sempre.
-    pub group_icons: String,
+    pub group_icons: Vec<String>,
     /// O texto quando a busca não acha nada (vazio: "Nenhum resultado", traduzido).
     pub empty_text: String,
     /// Mostra como dica o nome do emoji sob o mouse. O `on_emoji_hint` pergunta antes: responder
@@ -246,7 +246,7 @@ impl Default for EmojiPicker {
             hidden_emojis: String::new(),
             max_results: EMOJI_MAX_RESULTS,
             hide_unsupported: true,
-            group_icons: String::new(),
+            group_icons: Vec::new(),
             empty_text: String::new(),
             emoji_hints: false,
             hinted: None,
@@ -357,9 +357,8 @@ impl EmojiPicker {
     /// O ícone da seção `index` na barra: o do `group_icons` ou o emoji de sempre.
     fn group_icon(&self, index: usize) -> &str {
         self.group_icons
-            .split(';')
-            .nth(index)
-            .map(str::trim)
+            .get(index)
+            .map(|s| s.trim())
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| GROUP_ICONS.get(index).copied().unwrap_or(""))
     }
@@ -472,7 +471,7 @@ impl Component for EmojiPicker {
         hidden_emojis: String => "Behavior",
         max_results: i64 [min(0.0), max(10000.0)] => "Behavior",
         hide_unsupported: bool => "Behavior",
-        group_icons: String as List => "Appearance",
+        group_icons: Vec<String> => "Appearance",
         empty_text: String => "Appearance",
         emoji_hints: bool => "Behavior";
         events: on_select: String, on_emoji_hint: EmojiHint

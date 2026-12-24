@@ -14,7 +14,7 @@ Abre o app por cima da tela bloqueada e acende a tela, tocando, como uma chamada
 | `title` | Título | texto | O título da notificação; `{chave}` vira o valor da chave nos dados. |
 | `text` | Texto | texto | O texto da notificação; `{chave}` vira o valor da chave nos dados. |
 | `buttons` | Botões | lista de `NotificationButton` | Os botões da notificação, em JSON (`NOTIFICATION_BUTTON`): `[{"id": "answer", "text": "Atender"}, {"id": "reject", "text": "Recusar"}]`. |
-| `open_buttons` | Botões que abrem o app | lista de textos (separados por `;`) | Os botões (pelo id, separados por `;`) que abrem o app; `*`: todos. Os outros respondem sem abrir. |
+| `open_buttons` | Botões que abrem o app | lista de textos (`["a", "b"]`) | Os botões (pelo id) que abrem o app; `*`: todos. Os outros respondem sem abrir. |
 | `ringtone` | Toque | um de: `default`, `notification`, `alarm`, `none` | O som enquanto espera a resposta: `default` (o toque de chamada), `notification`, `alarm` ou `none`. |
 | `vibrate` | Vibrar | lógico | Vibra junto com o toque. |
 | `timeout` | Tempo para sumir | número | Segundos até desistir (0: sem limite). |

@@ -130,15 +130,16 @@ impl Ui {
             if !matches!(self.get_prop(*c, "enabled"), Ok(PropValue::Bool(true)) | Err(_)) {
                 return false;
             }
-            let events = self.text_prop(*c, "events");
-            let listed = |list: &str, name: &str| list.split([';', ',']).map(str::trim).any(|n| n.eq_ignore_ascii_case(name));
-            let event_ok = if events.trim().is_empty() {
+            let names = |prop: &str| self.get_prop(*c, prop).and_then(|v| v.to_list()).unwrap_or_default();
+            let listed = |list: &[String], name: &str| list.iter().any(|n| n.trim().eq_ignore_ascii_case(name));
+            let events = names("events");
+            let event_ok = if events.is_empty() {
                 !CONTINUOUS_EVENTS.contains(&event) && !COALESCED_EVENTS.contains(&event)
             } else {
                 listed(&events, event)
             };
-            let classes = self.text_prop(*c, "classes");
-            event_ok && (classes.trim().is_empty() || listed(&classes, class))
+            let classes = names("classes");
+            event_ok && (classes.is_empty() || listed(&classes, class))
         };
         let scope_of = |c: &ComponentId| self.text_prop(*c, "scope");
         let mut out: Vec<ComponentId> = all.iter().copied().filter(|c| scope_of(c) == "application").filter(applies).collect();

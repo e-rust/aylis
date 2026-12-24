@@ -56,7 +56,7 @@ fn every_component_follows_its_own_colors_and_font() {
             continue;
         };
         cb.set_rect(10.0, 10.0, 300.0, 160.0);
-        for (k, v) in [("text", PropValue::String("Texto".into())), ("caption", "Texto".into()), ("items", "A;B;C".into()), ("value", PropValue::Float(50.0))] {
+        for (k, v) in [("text", PropValue::String("Texto".into())), ("caption", "Texto".into()), ("items", PropValue::from(["A", "B", "C"])), ("value", PropValue::Float(50.0))] {
             let _ = ui.set_prop(id, k, v);
         }
         ui.layout();

@@ -511,7 +511,7 @@
               {
                 "class": "ComboBox",
                 "name": "cbEspessura",
-                "items": "1 px;3 px;5 px;8 px;12 px;20 px",
+                "items": ["1 px", "3 px", "5 px", "8 px", "12 px", "20 px"],
                 "item_index": 1,
                 "on_change": "espessura_change",
                 "align": "top",

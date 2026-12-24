@@ -590,10 +590,10 @@ pub struct Slicer {
     pub base: ControlBase,
     /// O título, no topo.
     pub title: String,
-    /// Os valores que viram botões, separados por `;`.
-    pub items: String,
-    /// Os valores marcados, separados por `;`; vazio: todos (sem filtro).
-    pub selected: String,
+    /// Os valores que viram botões.
+    pub items: Vec<String>,
+    /// Os valores marcados; vazio: todos (sem filtro).
+    pub selected: Vec<String>,
     /// Deixa marcar vários valores; desligado, marcar um desmarca o outro.
     pub multi: bool,
     rects: RefCell<Vec<RectF>>,
@@ -610,8 +610,8 @@ impl Default for Slicer {
         Self {
             base,
             title: "Região".into(),
-            items: "Norte;Nordeste;Centro-Oeste;Sudeste;Sul".into(),
-            selected: String::new(),
+            items: aylis_core::texts(["Norte", "Nordeste", "Centro-Oeste", "Sudeste", "Sul"]),
+            selected: Vec::new(),
             multi: true,
             rects: RefCell::default(),
             clear_rect: Cell::new(None),
@@ -638,7 +638,7 @@ impl Slicer {
         } else {
             chosen = vec![item.to_string()];
         }
-        self.selected = chosen.join(";");
+        self.selected = chosen;
     }
 
     /// O que está sob `p` na última pintura: o "Limpar" (`None` dentro) ou um item.
@@ -650,11 +650,11 @@ impl Slicer {
     }
 
     fn items(&self) -> Vec<&str> {
-        self.items.split(';').map(str::trim).filter(|s| !s.is_empty()).collect()
+        self.items.iter().map(String::as_str).map(str::trim).filter(|s| !s.is_empty()).collect()
     }
 
     fn chosen(&self) -> Vec<&str> {
-        self.selected.split(';').map(str::trim).filter(|s| !s.is_empty()).collect()
+        self.selected.iter().map(String::as_str).map(str::trim).filter(|s| !s.is_empty()).collect()
     }
 
     /// O item passa no filtro (sem seleção, todos passam).
@@ -667,17 +667,17 @@ impl Slicer {
 impl Component for Slicer {
     // O `on_change` do valor mudado pelo código leva o mesmo que o do usuário.
     fn change_args(&self, _name: &str, _value: &aylis_core::PropValue) -> Option<EventArgs> {
-        Some(EventArgs::Text(self.selected.clone()))
+        Some(EventArgs::List(self.selected.clone()))
     }
 
     leaf_control!("Slicer");
 
     properties! {
         title: String => "Appearance",
-        items: String => "Data",
-        selected: String => "Data",
+        items: Vec<String> => "Data",
+        selected: Vec<String> => "Data",
         multi: bool => "Behavior";
-        events: on_change: String
+        events: on_change: Vec<String>
     }
 
     fn pointer_down(&mut self, _ctx: &mut EventCtx<'_>, event: &PointerEvent) {
@@ -705,7 +705,7 @@ impl Component for Slicer {
             None => return,
         }
         if self.selected != before {
-            ctx.fire("on_change", EventArgs::Text(self.selected.clone()));
+            ctx.fire("on_change", EventArgs::List(self.selected.clone()));
         }
         ctx.repaint();
     }
@@ -733,7 +733,7 @@ impl Component for Slicer {
             _ => return,
         }
         if self.selected != before {
-            ctx.fire("on_change", EventArgs::Text(self.selected.clone()));
+            ctx.fire("on_change", EventArgs::List(self.selected.clone()));
         }
         ctx.repaint();
         ctx.set_handled();

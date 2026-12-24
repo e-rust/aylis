@@ -1,207 +1,50 @@
 {
-  "revisions": {
-    "frmDocs.btn_code_click": 2,
-    "frmDocs.btn_connect_click": 1,
-    "frmDocs.btn_copy_click": 1,
-    "frmDocs.btn_download_click": 1,
-    "frmDocs.btn_menu_click": 1,
-    "frmDocs.btn_open_api_click": 1,
-    "frmDocs.btn_say_click": 1,
-    "frmDocs.btn_send_click": 1,
-    "frmDocs.btn_sign_in_click": 1,
-    "frmDocs.dlg_file_select": 1,
-    "frmDocs.edt_message_key_down": 1,
-    "frmDocs.edt_search_change": 1,
-    "frmDocs.evt_test_close": 1,
-    "frmDocs.evt_test_event": 1,
-    "frmDocs.form_show": 2,
-    "frmDocs.live_error": 1,
-    "frmDocs.live_open": 1,
-    "frmDocs.tv_routes_change": 1,
-    "frmDocs.ws_test_binary": 1,
-    "frmDocs.ws_test_close": 1,
-    "frmDocs.ws_test_message": 1
+  "bindings": {
+    "frmDocs/btnCode.on_click": "btn_code_click",
+    "frmDocs/btnConnect.on_click": "btn_connect_click",
+    "frmDocs/btnCopy.on_click": "btn_copy_click",
+    "frmDocs/btnDownload.on_click": "btn_download_click",
+    "frmDocs/btnMenu.on_click": "btn_menu_click",
+    "frmDocs/btnOpenApi.on_click": "btn_open_api_click",
+    "frmDocs/btnSay.on_click": "btn_say_click",
+    "frmDocs/btnSend.on_click": "btn_send_click",
+    "frmDocs/btnSignIn.on_click": "btn_sign_in_click",
+    "frmDocs/dlgFile.on_select": "dlg_file_select",
+    "frmDocs/edtMessage.on_key_down": "edt_message_key_down",
+    "frmDocs/edtSearch.on_change": "edt_search_change",
+    "frmDocs/evtTest.on_close": "evt_test_close",
+    "frmDocs/evtTest.on_error": "live_error",
+    "frmDocs/evtTest.on_event": "evt_test_event",
+    "frmDocs/evtTest.on_open": "live_open",
+    "frmDocs/frmDocs.on_show": "form_show",
+    "frmDocs/tvRoutes.on_change": "tv_routes_change",
+    "frmDocs/wsTest.on_binary": "ws_test_binary",
+    "frmDocs/wsTest.on_close": "ws_test_close",
+    "frmDocs/wsTest.on_error": "live_error",
+    "frmDocs/wsTest.on_message": "ws_test_message",
+    "frmDocs/wsTest.on_open": "live_open"
   },
-  "languages": {
-    "rust": {
-      "bindings": {
-        "frmDocs/btnCode.on_click": "btn_code_click",
-        "frmDocs/btnConnect.on_click": "btn_connect_click",
-        "frmDocs/btnCopy.on_click": "btn_copy_click",
-        "frmDocs/btnDownload.on_click": "btn_download_click",
-        "frmDocs/btnMenu.on_click": "btn_menu_click",
-        "frmDocs/btnOpenApi.on_click": "btn_open_api_click",
-        "frmDocs/btnSay.on_click": "btn_say_click",
-        "frmDocs/btnSend.on_click": "btn_send_click",
-        "frmDocs/btnSignIn.on_click": "btn_sign_in_click",
-        "frmDocs/dlgFile.on_select": "dlg_file_select",
-        "frmDocs/edtMessage.on_key_down": "edt_message_key_down",
-        "frmDocs/edtSearch.on_change": "edt_search_change",
-        "frmDocs/evtTest.on_close": "evt_test_close",
-        "frmDocs/evtTest.on_error": "live_error",
-        "frmDocs/evtTest.on_event": "evt_test_event",
-        "frmDocs/evtTest.on_open": "live_open",
-        "frmDocs/frmDocs.on_show": "form_show",
-        "frmDocs/tvRoutes.on_change": "tv_routes_change",
-        "frmDocs/wsTest.on_binary": "ws_test_binary",
-        "frmDocs/wsTest.on_close": "ws_test_close",
-        "frmDocs/wsTest.on_error": "live_error",
-        "frmDocs/wsTest.on_message": "ws_test_message",
-        "frmDocs/wsTest.on_open": "live_open"
-      },
-      "handlers": {
-        "frmDocs.btn_code_click": {
-          "hash": "v2:bb7aa55548291a91",
-          "seen": 2
-        },
-        "frmDocs.btn_connect_click": {
-          "hash": "v2:e4c6a1c7f2a8a812",
-          "seen": 1
-        },
-        "frmDocs.btn_copy_click": {
-          "hash": "v2:07f60b67e20fd44f",
-          "seen": 1
-        },
-        "frmDocs.btn_download_click": {
-          "hash": "v2:1836b6eb9bd6c012",
-          "seen": 1
-        },
-        "frmDocs.btn_menu_click": {
-          "hash": "v2:8f9350527960c79d",
-          "seen": 1
-        },
-        "frmDocs.btn_open_api_click": {
-          "hash": "v2:56bbc80310a2de3f",
-          "seen": 1
-        },
-        "frmDocs.btn_say_click": {
-          "hash": "v2:784c22c995c6118b",
-          "seen": 1
-        },
-        "frmDocs.btn_send_click": {
-          "hash": "v2:a3d67eb2b4d7f53f",
-          "seen": 1
-        },
-        "frmDocs.btn_sign_in_click": {
-          "hash": "v2:7f673964217c4f83",
-          "seen": 1
-        },
-        "frmDocs.dlg_file_select": {
-          "hash": "v2:ddb805a9ebfb7f6b",
-          "seen": 1
-        },
-        "frmDocs.edt_message_key_down": {
-          "hash": "v2:18516ef80619e1bb",
-          "seen": 1
-        },
-        "frmDocs.edt_search_change": {
-          "hash": "v2:4c03400a2dc1ce3e",
-          "seen": 1
-        },
-        "frmDocs.evt_test_close": {
-          "hash": "v2:adbf08b294bb7070",
-          "seen": 1
-        },
-        "frmDocs.evt_test_event": {
-          "hash": "v2:8a41aa4080a633f2",
-          "seen": 1
-        },
-        "frmDocs.form_show": {
-          "hash": "v2:12bf8f3d64ab5d2a",
-          "seen": 2
-        },
-        "frmDocs.live_error": {
-          "hash": "v2:677c8f71f91167b2",
-          "seen": 1
-        },
-        "frmDocs.live_open": {
-          "hash": "v2:8b9368a2f23a752e",
-          "seen": 1
-        },
-        "frmDocs.tv_routes_change": {
-          "hash": "v2:5174311f6360d223",
-          "seen": 1
-        },
-        "frmDocs.ws_test_binary": {
-          "hash": "v2:377d4b8a97057de2",
-          "seen": 1
-        },
-        "frmDocs.ws_test_close": {
-          "hash": "v2:c38c8e6c1c6c0b40",
-          "seen": 1
-        },
-        "frmDocs.ws_test_message": {
-          "hash": "v2:be26f2641b79e611",
-          "seen": 1
-        }
-      }
-    }
-  },
-  "components": [
-    "btnCode",
-    "btnConnect",
-    "btnCopy",
-    "btnDownload",
-    "btnFile",
-    "btnMenu",
-    "btnOpenApi",
-    "btnSay",
-    "btnSend",
-    "btnSignIn",
-    "cbxValue",
-    "chpAccess",
-    "chpDeprecated",
-    "chpMethod",
-    "dlgFile",
-    "edtMessage",
-    "edtSearch",
-    "edtValue",
-    "evtTest",
-    "fraField",
-    "fraReply",
-    "frmDocs",
-    "frmPrincipal",
-    "httpApi",
-    "layActions",
-    "layCredentials",
-    "layFields",
-    "layHead",
-    "layLine",
-    "layLive",
-    "layName",
-    "layParameters",
-    "layReplies",
-    "layResult",
-    "layResultHead",
-    "layRoute",
-    "laySay",
-    "layValue",
-    "lblBody",
-    "lblKind",
-    "lblName",
-    "lblNote",
-    "lblNothing",
-    "lblParameters",
-    "lblPath",
-    "lblReplies",
-    "lblSignIn",
-    "lblState",
-    "lblStatus",
-    "lblSummary",
-    "lblText",
-    "lblTitle",
-    "mdAbout",
-    "mdDescription",
-    "memBody",
-    "memExample",
-    "memHeaders",
-    "memMessages",
-    "memResult",
-    "pnlSide",
-    "pnlSignIn",
-    "pnlTop",
-    "sbRoute",
-    "tvRoutes",
-    "wsTest"
+  "handlers": [
+    "frmDocs.btn_code_click",
+    "frmDocs.btn_connect_click",
+    "frmDocs.btn_copy_click",
+    "frmDocs.btn_download_click",
+    "frmDocs.btn_menu_click",
+    "frmDocs.btn_open_api_click",
+    "frmDocs.btn_say_click",
+    "frmDocs.btn_send_click",
+    "frmDocs.btn_sign_in_click",
+    "frmDocs.dlg_file_select",
+    "frmDocs.edt_message_key_down",
+    "frmDocs.edt_search_change",
+    "frmDocs.evt_test_close",
+    "frmDocs.evt_test_event",
+    "frmDocs.form_show",
+    "frmDocs.live_error",
+    "frmDocs.live_open",
+    "frmDocs.tv_routes_change",
+    "frmDocs.ws_test_binary",
+    "frmDocs.ws_test_close",
+    "frmDocs.ws_test_message"
   ]
 }

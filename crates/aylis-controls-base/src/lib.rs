@@ -27,6 +27,7 @@ mod gradient;
 mod grid;
 mod drag_image;
 mod image;
+pub mod png;
 mod lists;
 pub mod looks;
 mod memo;
@@ -93,7 +94,7 @@ pub use grid::{Divider, FlowLayout, GridLayout};
 pub use containers::{ScrollBox, SmoothScroll, Splitter};
 pub use edit::{CaretStyle, Edit, apply_mask, check_rules, validate_form};
 pub use drag_image::DragImage;
-pub use image::{AnimatedImage, ImageView};
+pub use image::{AnimatedImage, IMAGE_POINT, IMAGE_RECT, ImageSpace, ImageView};
 pub use menus::{MainMenu, MenuItem, PopupMenu, parse_shortcut};
 pub use toggles::{CheckBox, RadioButton, Switch};
 pub use chat::{ChatMessage, ChatView, MessageStatus, Waveform};
@@ -126,7 +127,7 @@ pub use recycler::{Kinder, ListAnchor, ListOrientation, LoadMoreAt, RowSource, S
 pub use recorder::{Analytics, EventRecorder, Recording, RECORDING_EXTENSION};
 pub use aylis_controls_system::{
     ApplicationEvents, CrashReportEvent, DataModule, EventInterceptor, DiskSpace, disk_space, ExceptionEvent, FolderChange, FolderChangeEvent, FolderChangeKind, FolderWatcher, FrameTimer, InterceptScope, NotificationEvent,
-    NotificationInputValue, ProcessInfo, ProcessWatcher, ResourceUsage, ServiceEvents, Timer, processes, resource_usage,
+    HelperProcess, HelperChild, spawn_helper, NotificationInputValue, ProcessInfo, ProcessWatcher, ResourceUsage, ElevatedExit, FirewallChange, ServiceEvents, ServiceSession, ServiceSessionChange, Timer, processes, resource_usage, GpuInfo, gpus,
 };
 pub use system::{DialogKind, DlgKind, MessageDialog, Notification, OpenDialog, SaveDialog, confirm, confirm_with, confirm_with_icon, message_dlg, message_dlg_titled, parse_filter, prompt, set_dialog_icon, set_prompt_required, show_message, toast};
 pub use tabs::{Expander, GroupBox, StatusBar, TabControl, TabItem, TabPosition, ToolBar};

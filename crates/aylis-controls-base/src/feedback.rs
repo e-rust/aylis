@@ -12,8 +12,8 @@ use aylis_core::{
 
 use crate::leaf_control;
 
-fn split(items: &str) -> Vec<&str> {
-    if items.is_empty() { Vec::new() } else { items.split(';').collect() }
+fn split(items: &[String]) -> Vec<&str> {
+    items.iter().map(String::as_str).collect()
 }
 
 fn accent(ctx: &PaintCtx<'_>) -> Color {
@@ -766,9 +766,9 @@ fn toast_top(ui: &mut Ui, form: aylis_core::ComponentId) -> f32 {
 /// `table-row`. Repita a peça para ter mais de uma (`text;text;text`: três linhas).
 pub struct SkeletonLoader {
     pub base: ControlBase,
-    /// As peças do esqueleto, de cima para baixo (`avatar;heading;text;text`, `card`,
+    /// As peças do esqueleto, de cima para baixo (`["avatar", "heading", "text", "text"]`, `card`,
     /// `list-item`, `table-row`...).
-    pub layout: String,
+    pub layout: Vec<String>,
     /// Uma faixa de brilho passa pelas peças, mostrando que está carregando.
     pub animated: bool,
 }
@@ -777,7 +777,7 @@ impl Default for SkeletonLoader {
     fn default() -> Self {
         let mut base = ControlBase::new(320.0, 180.0);
         base.set_hit_test(false);
-        Self { base, layout: "card".into(), animated: true }
+        Self { base, layout: aylis_core::texts(["card"]), animated: true }
     }
 }
 
@@ -785,7 +785,7 @@ impl Component for SkeletonLoader {
     leaf_control!("SkeletonLoader");
 
     properties! {
-        layout: String as List => "Appearance",
+        layout: Vec<String> => "Appearance",
         animated: bool => "Appearance",
     }
 
@@ -799,7 +799,7 @@ impl Component for SkeletonLoader {
             shapes.push((RectF::new(x, *y, width * frac, h), h / 2.0));
             *y += h + 10.0;
         };
-        for name in self.layout.split(';').map(str::trim).filter(|t| !t.is_empty()) {
+        for name in self.layout.iter().map(String::as_str).map(str::trim).filter(|t| !t.is_empty()) {
             match name {
                 "avatar" => {
                     shapes.push((RectF::new(r.x, y, 40.0, 40.0), 20.0));
@@ -1292,8 +1292,8 @@ impl Component for Pagination {
 /// Teclado: as setas escolhem a etapa e Enter ou Espaço vão até ela.
 pub struct Stepper {
     pub base: ControlBase,
-    /// Os nomes das etapas, separados por `;`.
-    pub items: String,
+    /// Os nomes das etapas.
+    pub items: Vec<String>,
     /// A etapa atual (0 é a primeira); as anteriores aparecem com ✓.
     pub step: i64,
     /// As etapas uma embaixo da outra; desligado, lado a lado.
@@ -1313,7 +1313,7 @@ impl Default for Stepper {
         base.set_cursor(CursorShape::Pointer).set_can_focus(true);
         Self {
             base,
-            items: "Dados;Endereço;Pagamento;Confirmação".into(),
+            items: aylis_core::texts(["Dados", "Endereço", "Pagamento", "Confirmação"]),
             step: 1,
             vertical: false,
             linear: true,
@@ -1361,7 +1361,7 @@ impl Component for Stepper {
     leaf_control!("Stepper");
 
     properties! {
-        items: String as List => "Data",
+        items: Vec<String> => "Data",
         step: i64 [min(0.0), read(current_step)] => "Data",
         vertical: bool => "Appearance",
         linear: bool => "Behavior";

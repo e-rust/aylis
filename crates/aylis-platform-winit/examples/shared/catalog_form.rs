@@ -60,7 +60,7 @@ fn phone(ui: &mut Ui, form: ComponentId, theme: &str, x: f32, second: bool) {
     let _ = ui.set_prop(bar, "title", if second { "Ajustes" } else { "Fotos" });
     let _ = ui.set_prop(bar, "nav_icon", if second { "arrow-left" } else { "" });
     let _ = ui.set_prop(bar, "back_text", if ios { "Voltar" } else { "" });
-    let _ = ui.set_prop(bar, "actions", "search;plus");
+    let _ = ui.set_prop(bar, "actions", ["search", "plus"]);
     ui.control_mut(bar).unwrap().set_align(Align::Top).set_height(AppBar::height_for(AppBarSize::Large, if ios { Look::Ios26 } else { Look::Material3 }));
     ui.control_mut(screen).unwrap().set_padding([0.0, 30.0, 0.0, 0.0]);
 
@@ -72,7 +72,7 @@ fn phone(ui: &mut Ui, form: ComponentId, theme: &str, x: f32, second: bool) {
         top(ui, body, search, 40.0);
         let _ = ui.set_prop(search, "placeholder", "Buscar");
         let _ = ui.set_prop(search, "icon", "search");
-        let seg = ui.add(SegmentedControl::new("Anos;Meses;Dias;Todas"), body);
+        let seg = ui.add(SegmentedControl::new(&["Anos", "Meses", "Dias", "Todas"]), body);
         top(ui, body, seg, 34.0);
         let _ = ui.set_prop(seg, "item_index", 3i64);
         photos(ui, body, 250.0);
@@ -144,8 +144,8 @@ fn phone(ui: &mut Ui, form: ComponentId, theme: &str, x: f32, second: bool) {
     // Tab bar / navigation bar: por cima do conteúdo, embaixo.
     let nav = ui.add(BottomNavigation::default(), screen);
     ui.control_mut(nav).unwrap().set_align(Align::None).set_rect(0.0, H - (if ios { 92.0 } else { 80.0 }) - 30.0, W, if ios { 74.0 } else { 80.0 });
-    let _ = ui.set_prop(nav, "items", "Biblioteca;Para você;Álbuns;Buscar");
-    let _ = ui.set_prop(nav, "icons", "image;star;grid;search");
+    let _ = ui.set_prop(nav, "items", ["Biblioteca", "Para você", "Álbuns", "Buscar"]);
+    let _ = ui.set_prop(nav, "icons", ["image", "star", "grid", "search"]);
     if !ios {
         let fab = ui.create("Button.fab_extended", Some(screen)).unwrap();
         put(ui, fab, W - 160.0, H - 236.0, 140.0, 56.0);

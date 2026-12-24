@@ -181,6 +181,18 @@ impl ApiRoute {
     pub fn set_cache_clear(self, ui: &mut Ui, value: &[impl AsRef<str>]) {
         handles::write(ui, self.id, "cache_clear", handles::list_value(value))
     }
+    pub fn compression(self, ui: &Ui) -> aylis::prelude::ApiCompressionChoice {
+        handles::read_enum::<aylis::prelude::ApiCompressionChoice>(ui, self.id, "compression")
+    }
+    pub fn set_compression(self, ui: &mut Ui, value: aylis::prelude::ApiCompressionChoice) {
+        handles::write(ui, self.id, "compression", PropValue::enum_value(value))
+    }
+    pub fn compress_responses(self, ui: &Ui) -> aylis::prelude::ApiInherit {
+        handles::read_enum::<aylis::prelude::ApiInherit>(ui, self.id, "compress_responses")
+    }
+    pub fn set_compress_responses(self, ui: &mut Ui, value: aylis::prelude::ApiInherit) {
+        handles::write(ui, self.id, "compress_responses", PropValue::enum_value(value))
+    }
     pub fn enabled(self, ui: &Ui) -> bool {
         handles::read(ui, self.id, "enabled").and_then(|v| v.to_bool().ok()).unwrap_or_default()
     }

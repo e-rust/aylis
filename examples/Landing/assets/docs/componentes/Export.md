@@ -12,7 +12,7 @@ Exporta os registros de um `DataSource` (na ordem e com o filtro que a tela most
 |---|---|---|---|
 | `data_source` | Fonte de dados | componente | O `DataSource` dos registros exportados (na ordem e com o filtro da tela). |
 | `provider` | Provedor | componente | Quem grava o arquivo (um provedor de exportação); sem ele, CSV. |
-| `fields` | Campos | lista de textos (separados por `;`) | Os campos, separados por `;` (vazio: os visíveis, na ordem do dataset). |
+| `fields` | Campos | lista de textos (`["a", "b"]`) | Os campos (vazio: os visíveis, na ordem do dataset). |
 | `sheet_name` | Nome da aba | texto | O nome da aba (onde o formato tem abas). No XLSX, os caracteres que o Excel não aceita (`[ ] : * ? / \`) viram `_` e o nome fica com até 31 caracteres. |
 | `display_text` | Texto da tela | lógico | Os campos com texto próprio na tela (`on_get_text`, `edit_mask`, o lógico com `display_values`) saem como a tela mostra (`Masculino`, `123.456.789-01`, `Ativo`); desligado, sai o valor gravado (`M`, `12345678901`, `1`), para reimportar. |
 

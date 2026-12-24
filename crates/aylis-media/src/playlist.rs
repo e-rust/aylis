@@ -44,7 +44,7 @@ pub struct Playlist {
     /// O `MediaPlayer` (ou o `VideoPlayer`) que toca a lista.
     pub player: Option<ComponentId>,
     /// Os arquivos (do projeto ou caminhos do disco), na ordem da lista.
-    pub items: String,
+    pub items: Vec<String>,
     /// A faixa de agora (-1: nenhuma).
     pub index: i64,
     /// A ordem aleatória (sem repetir até passar por todas).
@@ -68,7 +68,7 @@ impl Default for Playlist {
     fn default() -> Self {
         Self {
             player: None,
-            items: String::new(),
+            items: Vec::new(),
             index: -1,
             shuffle: false,
             repeat: RepeatMode::Off,
@@ -83,9 +83,9 @@ impl Default for Playlist {
 }
 
 impl Playlist {
-    /// Os arquivos da lista (separados por `;` ou por linha).
+    /// Os arquivos da lista.
     pub fn files(&self) -> Vec<String> {
-        self.items.split([';', '\n']).map(|s| s.trim()).filter(|s| !s.is_empty()).map(str::to_string).collect()
+        self.items.iter().map(String::as_str).map(|s| s.trim()).filter(|s| !s.is_empty()).map(str::to_string).collect()
     }
 
     /// Refaz a ordem (a lista ou o aleatório mudaram), com a faixa de agora na frente no
@@ -397,7 +397,7 @@ impl Component for Playlist {
 
     properties! {
         player: Option<ComponentId> => "Behavior",
-        items: String as List => "Data",
+        items: Vec<String> => "Data",
         index: i64 [min(-1.0)] => "Data",
         shuffle: bool => "Behavior",
         repeat: RepeatMode => "Behavior",

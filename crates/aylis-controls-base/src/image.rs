@@ -2,13 +2,42 @@
 
 use std::cell::{Cell, RefCell};
 
-use aylis_core::{Canvas, Color, Component, ComponentId, ControlBase, EventCtx, GestureEvent, Image, ImageFit, MethodInfo, PaintCtx, PointF, PropKind, PropValue, RectF, Stroke, Ui, WheelEvent, properties};
+use aylis_core::{Canvas, Color, Component, ComponentId, ControlBase, EventArgs, EventCtx, GestureEvent, Image, ImageFit, MethodInfo, PaintCtx, PointF, PropKind, PropValue, RectF, Stroke, Ui, WheelEvent, properties};
 
 use crate::leaf_control;
 
 #[path = "animated_image.rs"]
 mod animated;
 pub use animated::AnimatedImage;
+
+/// O registro de um ponto (o `to_image` e o `to_view` do [`ImageView`]).
+pub const IMAGE_POINT: aylis_core::RecordInfo = aylis_core::RecordInfo { name: "ImagePoint", fields: &[("x", PropKind::Float), ("y", PropKind::Float)] };
+
+/// O registro do lugar da imagem no controle (o `image_rect` do [`ImageView`]).
+pub const IMAGE_RECT: aylis_core::RecordInfo =
+    aylis_core::RecordInfo { name: "ImageRect", fields: &[("x", PropKind::Float), ("y", PropKind::Float), ("width", PropKind::Float), ("height", PropKind::Float)] };
+
+/// O que o desenho por cima da imagem ([`ImageView::set_overlay`]) sabe do espaço dela.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ImageSpace {
+    /// O tamanho da imagem, em pixels dela: o desenho vai de (0, 0) a ele.
+    pub size: aylis_core::SizeF,
+    /// Quantos pontos da tela tem um pixel da imagem, na horizontal e na vertical (só o
+    /// `stretch` faz os dois diferentes).
+    pub scale: PointF,
+    /// A parte da imagem à vista, em pixels dela: o que está fora pode ficar sem desenhar.
+    pub visible: RectF,
+}
+
+impl ImageSpace {
+    /// A medida, em pixels da imagem, que sai com `points` pontos na tela: a espessura de uma
+    /// linha ou o tamanho de uma alça que não crescem com o zoom.
+    pub fn points(&self, points: f32) -> f32 {
+        points / self.scale.x.min(self.scale.y).max(f32::EPSILON)
+    }
+}
+
+type OverlayFn = dyn Fn(&mut dyn Canvas, &PaintCtx<'_>, &ImageSpace);
 
 /// Mostra uma imagem do aplicativo (`image: "assets/images/logo.png"`, lida pelo serviço
 /// de recursos do projeto) ou uma [`Image`] definida por código ([`set_picture`]). Um arquivo
@@ -27,6 +56,11 @@ pub use animated::AnimatedImage;
 /// renderizadores (os quadros são decodificados aqui, sob demanda). Os quadros ficam na memória
 /// até 32 MB por imagem; acima disso, cada volta decodifica de novo. O relógio anda só com o
 /// controle pintado: escondido (ou a janela minimizada), não gasta nada.
+///
+/// O app desenha por cima, em pixels da imagem, com o [`ImageView::set_overlay`] (a marcação de
+/// uma foto, as caixas de um detector), e o desenho segue o `fit`, o zoom e o deslocamento. Para
+/// pôr componentes por cima ou achar o pixel de um clique: `image_rect`, `to_image` e `to_view`,
+/// com o `on_transform` avisando do zoom e do deslocamento.
 ///
 /// [`set_picture`]: ImageView::set_picture
 #[derive(Default)]
@@ -58,6 +92,10 @@ pub struct ImageView {
     picture: Option<Image>,
     /// Último arquivo lido: (caminho, imagem).
     loaded: RefCell<Option<(String, Option<Image>)>>,
+    /// O tamanho da última imagem pintada (e o id dela): o de um arquivo só o canvas sabe.
+    painted: Cell<Option<(u64, aylis_core::SizeF)>>,
+    /// O desenho do app por cima da imagem.
+    overlay: Option<Box<OverlayFn>>,
 }
 
 impl ImageView {
@@ -108,6 +146,92 @@ impl ImageView {
         dominant_of(&ui.get::<ImageView>(id)?.current_image(ui)?)
     }
 
+    /// O desenho do app por cima da imagem, em pixels dela: (0, 0) é o canto de cima, à esquerda,
+    /// e o canvas já vem recortado no controle e com o `fit`, o zoom e o deslocamento de agora.
+    /// O `ctx` é o da pintura (o tema, o tempo); o `rect` dele continua o do controle. Roda a cada
+    /// pintura com imagem; mudou o que ele desenha, peça a repintura (`ui.damage(id)`).
+    pub fn set_overlay(ui: &mut Ui, id: ComponentId, paint: impl Fn(&mut dyn Canvas, &PaintCtx<'_>, &ImageSpace) + 'static) {
+        if let Some(v) = ui.get_mut::<ImageView>(id) {
+            v.overlay = Some(Box::new(paint));
+            ui.damage(id);
+        }
+    }
+
+    /// Tira o desenho do [`set_overlay`](Self::set_overlay).
+    pub fn clear_overlay(ui: &mut Ui, id: ComponentId) {
+        if let Some(v) = ui.get_mut::<ImageView>(id) {
+            v.overlay = None;
+            ui.damage(id);
+        }
+    }
+
+    /// Onde a imagem inteira está agora, nas coordenadas do controle, com o `fit`, o zoom e o
+    /// deslocamento; passa das bordas quando uma parte fica cortada. `None` sem imagem.
+    pub fn image_rect(ui: &Ui, id: ComponentId) -> Option<RectF> {
+        ui.get::<ImageView>(id)?.placed(ui).map(|(rect, _)| rect)
+    }
+
+    /// O ponto `p` do controle em pixels da imagem (pode cair fora dela). `None` sem imagem.
+    pub fn to_image(ui: &Ui, id: ComponentId, p: PointF) -> Option<PointF> {
+        ui.get::<ImageView>(id)?.point_to_image(ui, p)
+    }
+
+    /// O pixel `p` da imagem nas coordenadas do controle. `None` sem imagem.
+    pub fn to_view(ui: &Ui, id: ComponentId, p: PointF) -> Option<PointF> {
+        ui.get::<ImageView>(id)?.point_to_view(ui, p)
+    }
+
+    fn point_to_image(&self, ui: &Ui, p: PointF) -> Option<PointF> {
+        let (r, size) = self.placed(ui)?;
+        Some(PointF::new((p.x - r.x) * size.width / r.width, (p.y - r.y) * size.height / r.height))
+    }
+
+    fn point_to_view(&self, ui: &Ui, p: PointF) -> Option<PointF> {
+        let (r, size) = self.placed(ui)?;
+        Some(PointF::new(r.x + p.x * r.width / size.width, r.y + p.y * r.height / size.height))
+    }
+
+    /// Onde a imagem inteira está no controle e o tamanho dela em pixels.
+    fn placed(&self, ui: &Ui) -> Option<(RectF, aylis_core::SizeF)> {
+        let image = self.current_image(ui)?;
+        let known = image.known_size().or_else(|| self.painted.get().filter(|(id, _)| *id == image.id()).map(|(_, s)| s));
+        // Ainda não pintada: o tamanho do cabeçalho do arquivo, sem decodificar.
+        let size = known.or_else(|| {
+            let aylis_core::ImageSource::Encoded(bytes) = image.source() else { return None };
+            let (w, h) = ::image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?.into_dimensions().ok()?;
+            Some(aylis_core::SizeF::new(w as f32, h as f32))
+        })?;
+        let b = self.base.bounds();
+        let (src, dest) = self.destination(size, RectF::new(0.0, 0.0, b.width, b.height));
+        if src.width <= 0.0 || src.height <= 0.0 || dest.width <= 0.0 || dest.height <= 0.0 {
+            return None;
+        }
+        Some((whole_image(size, src, dest), size))
+    }
+
+    /// A parte da imagem desenhada e onde, no controle `r`, com o `fit`, o zoom e o deslocamento.
+    fn destination(&self, size: aylis_core::SizeF, r: RectF) -> (RectF, RectF) {
+        let (src, dest) = self.fit.place(size, r);
+        // Ampliada (`zoomable`): o destino cresce a partir do canto, deslocado.
+        let z = self.zoom();
+        if z <= 1.0 {
+            return (src, dest);
+        }
+        let o = self.offset.get();
+        (src, RectF::new(r.x + o.x + (dest.x - r.x) * z, r.y + o.y + (dest.y - r.y) * z, dest.width * z, dest.height * z))
+    }
+
+    /// Grava o zoom e o deslocamento; mudou algo: repinta e avisa (o `on_transform`).
+    fn set_view(&mut self, ctx: &mut EventCtx<'_>, zoom: f32, offset: PointF) {
+        let old = (self.zoom(), self.offset.get());
+        self.zoom.set(zoom);
+        self.offset.set(offset);
+        ctx.repaint();
+        if (self.zoom(), offset) != old {
+            ctx.fire("on_transform", EventArgs::None);
+        }
+    }
+
     fn zoom(&self) -> f32 {
         self.zoom.get().max(1.0)
     }
@@ -132,13 +256,6 @@ impl ImageView {
             ctx.request_frame_at(at);
         }
         frame
-    }
-
-    /// O deslocamento que mantém a imagem ampliada cobrindo o controle.
-    fn clamp_offset(&self, offset: PointF, size: (f32, f32)) -> PointF {
-        let z = self.zoom();
-        let (w, h) = size;
-        PointF::new(offset.x.clamp(w - w * z, 0.0), offset.y.clamp(h - h * z, 0.0))
     }
 
     fn current(&self, ctx: &PaintCtx<'_>) -> Option<Image> {
@@ -179,7 +296,8 @@ impl Component for ImageView {
         radius: f32 => "Appearance",
         zoomable: bool => "Behavior",
         animate: bool => "Appearance",
-        image_quality: aylis_core::ImageQuality => "Appearance",
+        image_quality: aylis_core::ImageQuality => "Appearance";
+        events: on_transform: ()
     }
 
     fn methods(&self) -> &'static [MethodInfo] {
@@ -187,6 +305,10 @@ impl Component for ImageView {
             MethodInfo::new("set_image_file", &[PropKind::String], None).params(&["path"]),
             MethodInfo::new("set_image_bytes", &[PropKind::String], None).params(&["data"]),
             MethodInfo::new("dominant_color", &[], Some(PropKind::Color)),
+            MethodInfo::new("png", &[], Some(PropKind::String)),
+            MethodInfo::new("image_rect", &[], Some(PropKind::Record(&IMAGE_RECT))),
+            MethodInfo::new("to_image", &[PropKind::Float, PropKind::Float], Some(PropKind::Record(&IMAGE_POINT))).params(&["x", "y"]),
+            MethodInfo::new("to_view", &[PropKind::Float, PropKind::Float], Some(PropKind::Record(&IMAGE_POINT))).params(&["x", "y"]),
         ];
         METHODS
     }
@@ -209,6 +331,21 @@ impl Component for ImageView {
                 let image = self.current_image(ctx.ui);
                 return Ok(image.as_ref().and_then(dominant_of).map_or(PropValue::Null, PropValue::Color));
             }
+            // A imagem mostrada num PNG comprimido, em base64 (vazio: sem imagem).
+            "png" => {
+                let bytes = self.current_image(ctx.ui).and_then(|i| crate::png::to_png(&i));
+                return Ok(PropValue::String(bytes.map(|b| aylis_core::image::encode_base64(&b)).unwrap_or_default()));
+            }
+            "image_rect" => {
+                let rect = self.placed(ctx.ui).map(|(r, _)| serde_json::json!({"x": r.x, "y": r.y, "width": r.width, "height": r.height}).to_string());
+                return Ok(PropValue::String(rect.unwrap_or_default()));
+            }
+            "to_image" | "to_view" => {
+                let axis = |i: usize| args.get(i).and_then(|v| v.to_f32().ok()).ok_or_else(|| format!("Image.{method}: falta o número {}", i + 1));
+                let p = PointF::new(axis(0)?, axis(1)?);
+                let out = if method == "to_image" { self.point_to_image(ctx.ui, p) } else { self.point_to_view(ctx.ui, p) };
+                return Ok(PropValue::String(out.map(|p| serde_json::json!({"x": p.x, "y": p.y}).to_string()).unwrap_or_default()));
+            }
             _ => return Err(format!("Image não tem o método '{method}'")),
         }
         ctx.repaint();
@@ -226,9 +363,7 @@ impl Component for ImageView {
         }
         // Desligado, volta ao tamanho de antes.
         if name == "zoomable" && !self.zoomable {
-            self.zoom.set(1.0);
-            self.offset.set(PointF::ZERO);
-            ctx.repaint();
+            self.set_view(ctx, 1.0, PointF::ZERO);
         }
     }
 
@@ -242,9 +377,7 @@ impl Component for ImageView {
         let o = self.offset.get();
         let c = event.center;
         let moved = PointF::new(c.x - (c.x - o.x) * (new / old) + event.pan.x, c.y - (c.y - o.y) * (new / old) + event.pan.y);
-        self.zoom.set(new);
-        self.offset.set(self.clamp_offset(moved, (b.width, b.height)));
-        ctx.repaint();
+        self.set_view(ctx, new, clamp_offset(new, moved, (b.width, b.height)));
         ctx.set_handled();
     }
 
@@ -256,9 +389,7 @@ impl Component for ImageView {
             let (old, new) = (self.zoom(), (self.zoom() * if up { 1.1 } else { 1.0 / 1.1 }).clamp(1.0, 5.0));
             let (o, c) = (self.offset.get(), event.position);
             let moved = PointF::new(c.x - (c.x - o.x) * (new / old), c.y - (c.y - o.y) * (new / old));
-            self.zoom.set(new);
-            self.offset.set(self.clamp_offset(moved, (b.width, b.height)));
-            ctx.repaint();
+            self.set_view(ctx, new, clamp_offset(new, moved, (b.width, b.height)));
             ctx.set_handled();
             return;
         }
@@ -268,8 +399,8 @@ impl Component for ImageView {
         }
         let b = self.base.bounds();
         let o = self.offset.get();
-        self.offset.set(self.clamp_offset(PointF::new(o.x + event.delta.x, o.y + event.delta.y), (b.width, b.height)));
-        ctx.repaint();
+        let zoom = self.zoom();
+        self.set_view(ctx, zoom, clamp_offset(zoom, PointF::new(o.x + event.delta.x, o.y + event.delta.y), (b.width, b.height)));
         ctx.set_handled();
     }
 
@@ -284,15 +415,8 @@ impl Component for ImageView {
             }
             return;
         };
-        let (src, dest) = self.fit.place(size, r);
-        // Ampliada (`zoomable`): o destino cresce a partir do canto, deslocado.
-        let z = self.zoom();
-        let dest = if z > 1.0 {
-            let o = self.offset.get();
-            RectF::new(r.x + o.x + (dest.x - r.x) * z, r.y + o.y + (dest.y - r.y) * z, dest.width * z, dest.height * z)
-        } else {
-            dest
-        };
+        self.painted.set(Some((image.id(), size)));
+        let (src, dest) = self.destination(size, r);
         canvas.save();
         if self.radius > 0.0 {
             canvas.clip_round_rect(r, self.radius);
@@ -300,8 +424,33 @@ impl Component for ImageView {
             canvas.clip_rect(r);
         }
         aylis_core::canvas::draw_image_with(canvas, self.image_quality, &image, src, dest, 1.0);
+        if let Some(overlay) = self.overlay.as_ref().filter(|_| src.width > 0.0 && src.height > 0.0 && dest.width > 0.0 && dest.height > 0.0) {
+            let whole = whole_image(size, src, dest);
+            let scale = PointF::new(whole.width / size.width, whole.height / size.height);
+            // O que aparece: a parte desenhada, cortada nas bordas do controle.
+            let (x0, y0) = (dest.x.max(r.x), dest.y.max(r.y));
+            let (x1, y1) = (dest.right().min(r.right()), dest.bottom().min(r.bottom()));
+            let visible = RectF::new((x0 - whole.x) / scale.x, (y0 - whole.y) / scale.y, ((x1 - x0) / scale.x).max(0.0), ((y1 - y0) / scale.y).max(0.0));
+            canvas.save();
+            canvas.translate(whole.x, whole.y);
+            canvas.scale(scale.x, scale.y);
+            overlay(canvas, ctx, &ImageSpace { size, scale, visible });
+            canvas.restore();
+        }
         canvas.restore();
     }
+}
+
+/// O deslocamento que mantém a imagem ampliada `z` vezes cobrindo o controle.
+fn clamp_offset(z: f32, offset: PointF, (w, h): (f32, f32)) -> PointF {
+    PointF::new(offset.x.clamp(w - w * z, 0.0), offset.y.clamp(h - h * z, 0.0))
+}
+
+/// Onde ficaria a imagem inteira, de tamanho `size`, com a parte `src` dela desenhada em `dest`
+/// (o `cover` só desenha uma parte).
+fn whole_image(size: aylis_core::SizeF, src: RectF, dest: RectF) -> RectF {
+    let (sx, sy) = (dest.width / src.width, dest.height / src.height);
+    RectF::new(dest.x - src.x * sx, dest.y - src.y * sy, size.width * sx, size.height * sy)
 }
 
 /// A cor dominante de uma imagem: a de pixels direto; a de um arquivo, decodificado reduzido

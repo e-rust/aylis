@@ -130,11 +130,11 @@ pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
     let (state2, ids2) = (state.clone(), *ids);
     run(ui, d, |_| Ok(()), move |ui| {
         let m = model.borrow();
-        let order = m.items.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>().join("; ");
+        let order: Vec<Value> = m.items.iter().map(|(n, _)| Value::String(n.clone())).collect();
         {
             let mut st = state2.borrow_mut();
             let root = st.doc.root;
-            let _ = st.doc.set_prop(root, "tab_order", &Value::String(order));
+            let _ = st.doc.set_prop(root, "tab_order", &Value::Array(order));
             let first = m.first.clone().map_or(Value::Null, Value::String);
             let _ = st.doc.set_prop(root, "active_control", &first);
             st.status = "Ordem de tabulação gravada".into();

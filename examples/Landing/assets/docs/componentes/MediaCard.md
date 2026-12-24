@@ -15,7 +15,7 @@ O cartão de um item de uma biblioteca de mídia (vídeos, fotos, gravações).
 | `title` | Título | texto | O nome do item, embaixo da miniatura. |
 | `subtitle` | Subtítulo | texto | A linha menor embaixo do título (tamanho, data). |
 | `duration` | Duração | texto | A duração no canto de baixo da miniatura (`"02:15"`); vazio: nenhuma. |
-| `badges` | Selos | texto | Os selos à direita do subtítulo, separados por `;` (`*` na frente destaca, `icon:nome` é um ícone). |
+| `badges` | Selos | lista de textos (`["a", "b"]`) | Os selos à direita do subtítulo (`*` na frente destaca, `icon:nome` é um ícone). |
 | `icon` | Ícone | texto | O ícone no meio quando não há miniatura (e à esquerda no `compact`). |
 | `compact` | Compacto | lógico | A linha de uma pasta: o ícone à esquerda, o título e o subtítulo ao lado. |
 | `dimmed` | Apagado | lógico | Aparece apagado (recortado, esperando colar). |

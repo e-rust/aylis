@@ -159,7 +159,7 @@ fn add_permissions(project: &Project, permissions: &[String]) -> Result<(), Erro
     if list.is_empty() {
         return Ok(());
     }
-    add_children(project, &project.main_form, vec![serde_json::json!({ "class": "Permissions", "name": "prmApp", "permissions": list.join(";") })])
+    add_children(project, &project.main_form, vec![serde_json::json!({ "class": "Permissions", "name": "prmApp", "permissions": list })])
 }
 
 #[cfg(test)]
@@ -192,7 +192,7 @@ mod tests {
         assert_eq!(again.publish.icon, "assets/images/logo.png");
         assert!(again.dir().join("assets/images/logo.png").is_file());
         let form = again.read_form(&again.main_form).unwrap();
-        assert!(form.contains("\"Permissions\"") && form.contains("camera;location"), "{form}");
+        assert!(form.contains("\"Permissions\"") && form.contains("\"camera\"") && form.contains("\"location\"") && !form.contains("nada"), "{form}");
         // Sem plataformas marcadas, as do modelo (o primeiro, o Desktop); o id sugerido não grava.
         let plain = create_with(&dir, "Outro", &NewProjectOptions { identifier: suggested_identifier("Outro"), ..Default::default() }).unwrap();
         assert_eq!(plain.platforms, ["windows", "linux", "macos"]);

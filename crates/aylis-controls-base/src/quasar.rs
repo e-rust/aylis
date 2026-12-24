@@ -21,8 +21,8 @@ use aylis_core::{
 use crate::basic::Panel;
 use crate::leaf_control;
 
-fn split(items: &str) -> Vec<&str> {
-    if items.is_empty() { Vec::new() } else { items.split(';').collect() }
+fn split(items: &[String]) -> Vec<&str> {
+    items.iter().map(String::as_str).collect()
 }
 
 /// O texto em negrito (ou não) num retângulo.
@@ -582,8 +582,8 @@ impl PropEnum for TableSeparator {
 /// as linhas de separação. Para dados de banco, use o `DataGrid`.
 pub struct MarkupTable {
     pub base: ControlBase,
-    /// Os títulos das colunas, separados por `;` (`Nome;Idade;Cidade`).
-    pub columns: String,
+    /// Os títulos das colunas (`["Nome", "Idade", "Cidade"]`).
+    pub columns: Vec<String>,
     /// As linhas da tabela, em JSON: `[{"cells": ["Café", "2", "12,50"]}]`.
     pub rows: String,
     /// Linhas mais baixas (28 pontos em vez de 44).
@@ -610,7 +610,7 @@ impl Default for MarkupTable {
     fn default() -> Self {
         let mut t = Self {
             base: ControlBase::new(420.0, 200.0),
-            columns: "Produto;Qtde;Preço".into(),
+            columns: aylis_core::texts(["Produto", "Qtde", "Preço"]),
             rows: r#"[{"cells":["Café","2","12,50"]},{"cells":["Pão de queijo","6","18,00"]},{"cells":["Suco","1","8,90"]}]"#.into(),
             dense: false,
             striped: false,
@@ -650,7 +650,7 @@ impl Component for MarkupTable {
     leaf_control!("MarkupTable");
 
     properties! {
-        columns: String as List => "Data",
+        columns: Vec<String> => "Data",
         rows: String as RecordList(&MARKUP_TABLE_ROW) => "Data",
         dense: bool => "Appearance",
         striped: bool => "Appearance",
@@ -1028,8 +1028,8 @@ pub struct Uploader {
     pub base: ControlBase,
     /// O título do cabeçalho.
     pub title: String,
-    /// Os caminhos dos arquivos escolhidos, separados por `;` (vazio: nenhum).
-    pub files: String,
+    /// Os caminhos dos arquivos escolhidos (vazio: nenhum).
+    pub files: Vec<String>,
     /// O andamento de cada arquivo, de 0 a 1, separados por `;` na ordem dos `files` (`0.5;1`).
     pub progress: String,
     /// Os tipos aceitos no "+", como no diálogo de abrir (`Imagens|*.png;*.jpg`); vazio: todos.
@@ -1075,7 +1075,7 @@ impl Default for Uploader {
         Self {
             base,
             title: "Enviar arquivos".into(),
-            files: String::new(),
+            files: Vec::new(),
             progress: String::new(),
             filter: String::new(),
             multiple: true,
@@ -1091,7 +1091,7 @@ impl Default for Uploader {
 impl Uploader {
     fn send(&self, ctx: &mut EventCtx<'_>) {
         if !self.files.is_empty() {
-            ctx.fire("on_upload", EventArgs::Text(self.files.clone()));
+            ctx.fire("on_upload", EventArgs::List(self.files.clone()));
         }
     }
 
@@ -1102,7 +1102,7 @@ impl Uploader {
             crate::files::choose_then(ui, id, &filter, multiple, multiple, |ui, id| {
                 let files = ui.get::<Uploader>(id).filter(|u| u.auto_upload && !u.files.is_empty()).map(|u| u.files.clone());
                 if let Some(files) = files {
-                    ui.fire(id, "on_upload", &EventArgs::Text(files));
+                    ui.fire(id, "on_upload", &EventArgs::List(files));
                 }
             })
         });
@@ -1137,19 +1137,19 @@ impl Uploader {
 impl Component for Uploader {
     // O `on_change` do valor mudado pelo código leva o mesmo que o do usuário.
     fn change_args(&self, _name: &str, _value: &aylis_core::PropValue) -> Option<EventArgs> {
-        Some(EventArgs::Text(self.files.clone()))
+        Some(EventArgs::List(self.files.clone()))
     }
 
     leaf_control!("Uploader");
 
     properties! {
         title: String => "Appearance",
-        files: String as List => "Data",
+        files: Vec<String> => "Data",
         progress: String as NumberList => "Data",
         filter: String => "Behavior",
         multiple: bool => "Behavior",
         auto_upload: bool => "Behavior";
-        events: on_change: String, on_upload: String
+        events: on_change: Vec<String>, on_upload: Vec<String>
     }
 
     fn pointer_down(&mut self, _ctx: &mut EventCtx<'_>, event: &PointerEvent) {
@@ -1176,16 +1176,14 @@ impl Component for Uploader {
         } else if zone == Some(UploaderZone::Clear) {
             self.clear(ctx);
         } else if let Some(UploaderZone::Remove(i)) = zone {
-            let mut all: Vec<&str> = split(&self.files);
-            if i < all.len() {
-                all.remove(i);
-                let mut progress: Vec<&str> = split(&self.progress);
+            if i < self.files.len() {
+                self.files.remove(i);
+                let mut progress: Vec<&str> = self.progress.split(';').collect();
                 if i < progress.len() {
                     progress.remove(i);
                 }
                 self.progress = progress.join(";");
-                self.files = all.join(";");
-                ctx.fire("on_change", EventArgs::Text(self.files.clone()));
+                ctx.fire("on_change", EventArgs::List(self.files.clone()));
             }
         }
         ctx.repaint();
@@ -1250,7 +1248,7 @@ impl Component for Uploader {
         canvas.fill_rect(head, 0.0, &Brush::Solid(color));
         canvas.restore();
         let files: Vec<&str> = split(&self.files);
-        let progress: Vec<f32> = split(&self.progress).iter().map(|p| p.trim().replace(',', ".").parse::<f32>().unwrap_or(0.0)).collect();
+        let progress: Vec<f32> = self.progress.split(';').map(|p| p.trim().replace(',', ".").parse::<f32>().unwrap_or(0.0)).collect();
         let done = files.iter().enumerate().filter(|(i, _)| progress.get(*i).is_some_and(|p| *p >= 1.0)).count();
         let total: u64 = files.iter().filter_map(|f| self.size_of(f)).sum();
         text(canvas, ctx, &self.title, RectF::new(head.x + 14.0, head.y + 6.0, head.width - 140.0, 24.0), 14.0, on, TextAlign::Leading, true);
@@ -1477,15 +1475,15 @@ impl PropEnum for OptionKind {
 /// cada mudança, sempre com a lista dos marcados (o `selected`), em qualquer `kind`.
 pub struct OptionGroup {
     pub base: ControlBase,
-    /// As opções, separadas por `;` (`Pequeno;Médio;Grande`).
-    pub items: String,
+    /// As opções (`["Pequeno", "Médio", "Grande"]`).
+    pub items: Vec<String>,
     /// Botões de rádio (uma escolha), caixas de marcar ou interruptores (várias).
     pub kind: OptionKind,
     /// A opção escolhida no modo rádio (0 = a primeira; -1 = nenhuma).
     pub item_index: i64,
-    /// As opções marcadas: os textos, separados por `;`. No rádio, o texto do `item_index`
+    /// As opções marcadas: os textos. No rádio, o texto do `item_index`
     /// (gravar um muda o outro).
-    pub selected: String,
+    pub selected: Vec<String>,
     /// As opções lado a lado em vez de uma embaixo da outra.
     pub inline: bool,
     rows: RefCell<Vec<RectF>>,
@@ -1500,10 +1498,10 @@ impl Default for OptionGroup {
         base.set_can_focus(true).set_cursor(CursorShape::Pointer);
         Self {
             base,
-            items: "Pequeno;Médio;Grande".into(),
+            items: aylis_core::texts(["Pequeno", "Médio", "Grande"]),
             kind: OptionKind::Radio,
             item_index: 0,
-            selected: "Pequeno".into(),
+            selected: aylis_core::texts(["Pequeno"]),
             inline: false,
             rows: RefCell::new(Vec::new()),
             focus: Cell::new(0),
@@ -1532,7 +1530,7 @@ impl OptionGroup {
                 self.item_index = items.iter().position(|s| *s == first).map_or(-1, |i| i as i64);
             }
             _ => {
-                self.selected = usize::try_from(self.item_index).ok().and_then(|i| items.get(i)).map(|s| s.to_string()).unwrap_or_default();
+                self.selected = usize::try_from(self.item_index).ok().and_then(|i| items.get(i)).map(|s| s.to_string()).into_iter().collect();
             }
         }
     }
@@ -1545,11 +1543,11 @@ impl OptionGroup {
             OptionKind::Radio if self.item_index == i as i64 => {}
             OptionKind::Radio => {
                 self.item_index = i as i64;
-                self.selected = item.clone();
-                ctx.fire("on_change", EventArgs::Text(self.selected.clone()));
+                self.selected = vec![item.clone()];
+                ctx.fire("on_change", EventArgs::List(self.selected.clone()));
             }
             _ => {
-                let mut on: Vec<String> = split(&self.selected).into_iter().map(str::to_string).collect();
+                let mut on: Vec<String> = self.selected.clone();
                 if let Some(k) = on.iter().position(|s| s == item) {
                     on.remove(k);
                 } else {
@@ -1557,8 +1555,8 @@ impl OptionGroup {
                 }
                 // Na ordem dos itens.
                 on.sort_by_key(|s| items.iter().position(|x| x == s).unwrap_or(usize::MAX));
-                self.selected = on.join(";");
-                ctx.fire("on_change", EventArgs::Text(self.selected.clone()));
+                self.selected = on;
+                ctx.fire("on_change", EventArgs::List(self.selected.clone()));
             }
         }
         self.focus.set(i);
@@ -1573,16 +1571,16 @@ impl Component for OptionGroup {
 
     // O `on_change` do valor mudado pelo código leva o mesmo que o do usuário: os marcados.
     fn change_args(&self, _name: &str, _value: &aylis_core::PropValue) -> Option<EventArgs> {
-        Some(EventArgs::Text(self.selected.clone()))
+        Some(EventArgs::List(self.selected.clone()))
     }
 
     leaf_control!("OptionGroup");
 
     properties! {
-        items: String as List => "Data",
+        items: Vec<String> => "Data",
         kind: OptionKind => "Behavior",
         item_index: i64 => "Data",
-        selected: String as List => "Data",
+        selected: Vec<String> => "Data",
         inline: bool => "Appearance";
         events: on_change: Vec<String>;
         on_set: sync
@@ -1938,14 +1936,14 @@ impl aylis_core::PlatformHooks for Uploader {
         if paths.is_empty() {
             return true;
         }
-        let mut all: Vec<String> = if self.multiple { split(&self.files).into_iter().map(str::to_string).collect() } else { Vec::new() };
+        let mut all: Vec<String> = if self.multiple { self.files.clone() } else { Vec::new() };
         for p in paths.iter().take(if self.multiple { usize::MAX } else { 1 }) {
             if !all.contains(p) {
                 all.push(p.clone());
             }
         }
-        self.files = all.join(";");
-        ctx.fire("on_change", EventArgs::Text(self.files.clone()));
+        self.files = all;
+        ctx.fire("on_change", EventArgs::List(self.files.clone()));
         if self.auto_upload {
             self.send(ctx);
         }

@@ -125,6 +125,7 @@ fn popup<T: Component + 'static>(ui: &Ui, f: ComponentId) -> Option<ComponentId>
 fn prop_s(ui: &Ui, id: ComponentId, name: &str) -> String {
     match ui.get_prop(id, name) {
         Ok(PropValue::String(s)) => s,
+        Ok(PropValue::List(items)) => items.join(";"),
         other => format!("{other:?}"),
     }
 }
@@ -370,7 +371,7 @@ fn time_picker_page_home_and_end_keys() {
 fn wheel_picker_change_by_code_sends_the_text() {
     let (mut ui, f) = setup(800.0, 600.0);
     let wp = ui.add(WheelPicker::default(), f);
-    ui.set_prop(wp, "items", "A;B;C").unwrap();
+    ui.set_prop(wp, "items", ["A", "B", "C"]).unwrap();
     let changes = log(&mut ui, wp, "on_change");
     ui.set_prop(wp, "item_index", 0i64).unwrap();
     ui.set_prop(wp, "item_index", 1i64).unwrap();
@@ -688,7 +689,7 @@ fn file_drop_zone_filter_without_description_and_many_files() {
     assert_eq!(prop_s(&ui, z, "files"), "/a/foto.png");
     assert_eq!(rejects.borrow().len(), 1);
     ui.set_prop(z, "filter", "").unwrap();
-    ui.set_prop(z, "files", "").unwrap();
+    ui.set_prop(z, "files", Vec::new()).unwrap();
     ui.drop_files(f, PointF::new(50.0, 50.0), (0..10).map(|i| format!("/a/arq{i}.txt")).collect());
     pump(&mut ui);
     let texts = paint(&mut ui, f).texts;

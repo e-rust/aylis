@@ -134,9 +134,9 @@ impl SharedContent {
 /// ```
 #[derive(Default)]
 pub struct Permissions {
-    /// As permissões que o app usa, separadas por `;` (`camera;location`): a publicação as
+    /// As permissões que o app usa (`["camera", "location"]`): a publicação as
     /// declara e o `request_all` pede todas.
-    pub permissions: String,
+    pub permissions: Vec<String>,
     /// Por que o app usa cada uma (o iOS mostra ao pedir), em JSON ([`PERMISSION_REASON`]):
     /// `[{"permission": "camera", "reason": "Para a foto do perfil"}]`.
     pub reasons: String,
@@ -189,7 +189,7 @@ impl Permissions {
 
     /// Pede todas as de `permissions`.
     pub fn request_all(ui: &mut Ui, id: ComponentId) {
-        let list = ui.get::<Permissions>(id).map(|p| Permission::parse_list(&p.permissions)).unwrap_or_default();
+        let list = ui.get::<Permissions>(id).map(|p| Permission::parse_list(&p.permissions.join(";"))).unwrap_or_default();
         Self::request(ui, id, &list);
     }
 
@@ -209,7 +209,7 @@ impl Component for Permissions {
     }
 
     properties! {
-        permissions: String as List => "Behavior",
+        permissions: Vec<String> => "Behavior",
         reasons: String as RecordList(&PERMISSION_REASON) => "Behavior";
         events: on_result: PermissionResult
     }
@@ -241,7 +241,7 @@ impl Component for Permissions {
                 let id = ctx.id;
                 // Um nome errado (`camara`) é erro: aceito, a lista ficava vazia e o
                 // `all_granted` dizia que tudo foi liberado.
-                let names = if method == "request" { text(0) } else { self.permissions.clone() };
+                let names = if method == "request" { text(0) } else { self.permissions.join(";") };
                 if let Some(bad) = names.split([';', ',']).map(str::trim).find(|n| !n.is_empty() && Permission::parse(n).is_none()) {
                     return Err(format!("permissão desconhecida: {bad}"));
                 }
@@ -481,7 +481,7 @@ impl Component for AppLink {
         const METHODS: &[MethodInfo] = &[
             MethodInfo::new("open_url", &[PropKind::String], Some(PropKind::Bool)).params(&["url"]),
             MethodInfo::new("open_app", &[PropKind::String], Some(PropKind::Bool)).params(&["uri"]),
-            MethodInfo::new("share", &[PropKind::String, PropKind::String], Some(PropKind::Bool)).params(&["text", "files"]),
+            MethodInfo::new("share", &[PropKind::String, PropKind::List], Some(PropKind::Bool)).params(&["text", "files"]),
             MethodInfo::new("request", &[PropKind::String, PropKind::String], Some(PropKind::Bool)).params(&["action", "data"]),
             MethodInfo::new("move_to_trash", &[PropKind::List], None).params(&["paths"]),
             MethodInfo::new("reveal", &[PropKind::String], None).params(&["path"]),
@@ -505,12 +505,12 @@ impl Component for AppLink {
         let text = |i: usize| args.get(i).and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
         // Os serviços são do Ui: o pedido sai logo depois deste evento, pela fila; um erro
         // chega no `on_error`.
-        let (id, name, a, b) = (ctx.id, method.to_string(), text(0), text(1));
+        let (id, name, a, b, files) = (ctx.id, method.to_string(), text(0), text(1), path_list(args.get(1)));
         let run = move |ui: &mut Ui| {
             let result = match name.as_str() {
                 "open_url" => AppLink::open_url(ui, &a),
                 "open_app" => AppLink::open_app(ui, &a),
-                "share" => AppLink::share(ui, &a, &b.split(';').filter(|f| !f.is_empty()).map(str::to_string).collect::<Vec<_>>()),
+                "share" => AppLink::share(ui, &a, &files),
                 _ => {
                     AppLink::request(ui, id, &a, &b);
                     Ok(())
@@ -549,12 +549,7 @@ impl aylis_core::Timed for AppLink {
     }
 }
 
-/// Os caminhos de um argumento: a lista com `;` entre eles (o `PropKind::List`) ou um JSON
-/// `["a", "b"]` (o caminho que tem `;`).
+/// Os caminhos preenchidos de um argumento.
 fn path_list(value: Option<&PropValue>) -> Vec<String> {
-    match value {
-        Some(PropValue::String(text)) if text.trim_start().starts_with('[') => serde_json::from_str::<Vec<String>>(text).unwrap_or_default(),
-        Some(PropValue::String(text)) => text.split(';').map(str::trim).filter(|p| !p.is_empty()).map(str::to_string).collect(),
-        _ => Vec::new(),
-    }
+    value.and_then(|v| v.to_list().ok()).unwrap_or_default().into_iter().map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect()
 }

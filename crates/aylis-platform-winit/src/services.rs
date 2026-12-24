@@ -188,6 +188,9 @@ pub(crate) fn install_services(ui: &mut Ui, renderer: &Painters, chosen: Rendere
     }
     // Os atalhos globais (o `GlobalHotkey`); registra os dos forms carregados antes do `run`.
     global_hotkey::install(ui);
+    // O teclado e o mouse simulados (o `InputSimulator`).
+    #[cfg(all(feature = "input-simulation", any(windows, target_os = "macos", all(target_os = "linux", not(target_os = "android")))))]
+    crate::input_simulation::install(ui);
     let services = ui.services_mut();
     #[cfg(native_clipboard)]
     if services.clipboard.is_none() {

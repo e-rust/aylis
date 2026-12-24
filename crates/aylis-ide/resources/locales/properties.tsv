@@ -961,6 +961,7 @@ auth	Autenticação	Authentication	Autenticación	Authentification	Authentifizie
 auth_handler	Função que autentica	Authentication function	Función que autentica	Fonction d'authentification	Authentifizierungsfunktion	Функция аутентификации	认证函数	認証関数	دالة المصادقة	প্রমাণীকরণ ফাংশন	प्रमाणीकरण फ़ंक्शन	Fungsi autentikasi
 base_path	Começo do caminho	Base path	Comienzo de la ruta	Début du chemin	Basispfad	Начало пути	基础路径	ベースパス	بداية المسار	পাথের শুরু	पथ की शुरुआत	Awalan jalur
 cors_origins	Sites permitidos (CORS)	Allowed sites (CORS)	Sitios permitidos (CORS)	Sites autorisés (CORS)	Erlaubte Websites (CORS)	Разрешённые сайты (CORS)	允许的网站 (CORS)	許可するサイト (CORS)	المواقع المسموح بها (CORS)	অনুমোদিত সাইট (CORS)	अनुमत साइटें (CORS)	Situs yang diizinkan (CORS)
+cors_headers	Outros cabeçalhos (CORS)	Other headers (CORS)	Otros encabezados (CORS)	Autres en-têtes (CORS)	Weitere Header (CORS)	Другие заголовки (CORS)	其他标头 (CORS)	その他のヘッダー (CORS)	ترويسات أخرى (CORS)	অন্যান্য হেডার (CORS)	अन्य हेडर (CORS)	Header lain (CORS)
 default	Valor padrão	Default value	Valor predeterminado	Valeur par défaut	Standardwert	Значение по умолчанию	默认值	既定値	القيمة الافتراضية	ডিফল্ট মান	डिफ़ॉल्ट मान	Nilai bawaan
 handler	Handler	Handler	Handler	Handler	Handler	Обработчик	处理函数	ハンドラー	المعالج	হ্যান্ডলার	हैंडलर	Handler
 last_error	Último erro	Last error	Último error	Dernière erreur	Letzter Fehler	Последняя ошибка	最近的错误	最後のエラー	آخر خطأ	সর্বশেষ ত্রুটি	अंतिम त्रुटि	Kesalahan terakhir
@@ -1006,6 +1007,7 @@ audience	Código do app no provedor	App ID at the provider	Código de la app en 
 permissions_claim	Campo das permissões	Permissions claim	Campo de los permisos	Champ des autorisations	Feld der Berechtigungen	Поле разрешений	权限字段	権限の項目	حقل الأذونات	অনুমতির ফিল্ড	अनुमतियों का फ़ील्ड	Bidang izin
 user_prefix	Prefixo do usuário	User prefix	Prefijo del usuario	Préfixe de l'utilisateur	Benutzerpräfix	Префикс пользователя	用户前缀	ユーザーの接頭辞	بادئة المستخدم	ব্যবহারকারীর উপসর্গ	उपयोगकर्ता उपसर्ग	Awalan pengguna
 user	Usuário	User	Usuario	Utilisateur	Benutzer	Пользователь	用户	ユーザー	المستخدم	ব্যবহারকারী	उपयोगकर्ता	Pengguna
+application_name	Nome do programa	Program name	Nombre del programa	Nom du programme	Programmname	Имя программы	程序名称	プログラム名	اسم البرنامج	প্রোগ্রামের নাম	प्रोग्राम का नाम	Nama program
 password_env	Variável da senha	Password variable	Variable de la contraseña	Variable du mot de passe	Variable des Passworts	Переменная пароля	密码变量	パスワードの変数	متغير كلمة المرور	পাসওয়ার্ডের ভেরিয়েবল	पासवर्ड का वेरिएबल	Variabel kata sandi
 url_env	Variável da conexão	Connection variable	Variable de la conexión	Variable de la connexion	Variable der Verbindung	Переменная подключения	连接变量	接続の変数	متغير الاتصال	সংযোগের ভেরিয়েবল	कनेक्शन का वेरिएबल	Variabel koneksi
 tls	Conexão cifrada (TLS)	Encrypted connection (TLS)	Conexión cifrada (TLS)	Connexion chiffrée (TLS)	Verschlüsselte Verbindung (TLS)	Шифрованное соединение (TLS)	加密连接 (TLS)	暗号化接続 (TLS)	اتصال مشفّر (TLS)	এনক্রিপ্টেড সংযোগ (TLS)	एन्क्रिप्टेड कनेक्शन (TLS)	Koneksi terenkripsi (TLS)
@@ -1060,6 +1062,7 @@ selection_color	Cor da seleção	Selection color	Color de la selección	Couleur 
 current_line_color	Cor da linha do cursor	Current line color	Color de la línea actual	Couleur de la ligne courante	Farbe der aktuellen Zeile	Цвет текущей строки	当前行颜色	現在行の色	لون السطر الحالي	বর্তমান লাইনের রং	वर्तमान पंक्ति का रंग	Warna baris saat ini
 docs_page	Pasta da página da documentação	Documentation page folder	Carpeta de la página de documentación	Dossier de la page de documentation	Ordner der Dokumentationsseite	Папка страницы документации	文档页面的文件夹	ドキュメントページのフォルダー	مجلد صفحة التوثيق	ডকুমেন্টেশন পৃষ্ঠার ফোল্ডার	दस्तावेज़ पेज का फ़ोल्डर	Folder halaman dokumentasi
 stats_path	Caminho das estatísticas	Statistics path	Ruta de las estadísticas	Chemin des statistiques	Pfad der Statistik	Путь статистики	统计路径	統計のパス	مسار الإحصاءات	পরিসংখ্যানের পাথ	आँकड़ों का पथ	Jalur statistik
+stats	Quem vê as estatísticas	Who sees the statistics	Quién ve las estadísticas	Qui voit les statistiques	Wer die Statistik sieht	Кто видит статистику	统计可见范围	統計の公開範囲	من يرى الإحصاءات	কে পরিসংখ্যান দেখে	आँकड़े कौन देखता है	Siapa yang melihat statistik
 stats_page	Pasta da página das estatísticas	Statistics page folder	Carpeta de la página de estadísticas	Dossier de la page des statistiques	Ordner der Statistikseite	Папка страницы статистики	统计页面的文件夹	統計ページのフォルダー	مجلد صفحة الإحصاءات	পরিসংখ্যান পৃষ্ঠার ফোল্ডার	आँकड़े पेज का फ़ोल्डर	Folder halaman statistik
 stats_file	Arquivo das estatísticas	Statistics file	Archivo de las estadísticas	Fichier des statistiques	Statistikdatei	Файл статистики	统计文件	統計のファイル	ملف الإحصاءات	পরিসংখ্যানের ফাইল	आँकड़ों की फ़ाइल	Berkas statistik
 stats_days	Dias de estatísticas	Days of statistics	Días de estadísticas	Jours de statistiques	Tage der Statistik	Дней статистики	统计保留天数	統計の保存日数	أيام الإحصاءات	পরিসংখ্যানের দিন	आँकड़ों के दिन	Hari statistik
@@ -1109,3 +1112,33 @@ gradient_points	Lugar das cores	Color positions	Posición de los colores	Positio
 noise	Ruído	Noise	Ruido	Bruit	Rauschen	Шум	噪点	ノイズ	تشويش	নয়েজ	शोर	Derau
 noise_colored	Ruído colorido	Colored noise	Ruido en color	Bruit coloré	Farbiges Rauschen	Цветной шум	彩色噪点	カラーノイズ	تشويش ملون	রঙিন নয়েজ	रंगीन शोर	Derau berwarna
 @Effects	Efeitos	Effects	Efectos	Effets	Effekte	Эффекты	效果	効果	التأثيرات	প্রভাব	प्रभाव	Efek
+program	Programa	Program	Programa	Programme	Programm	Программа	程序	プログラム	البرنامج	প্রোগ্রাম	प्रोग्राम	Program
+interval_ms	Intervalo (ms)	Interval (ms)	Intervalo (ms)	Intervalle (ms)	Intervall (ms)	Интервал (мс)	间隔（毫秒）	間隔 (ms)	الفاصل (مللي ثانية)	ব্যবধান (মিসে)	अंतराल (मिसे)	Interval (md)
+codec	Codec	Codec	Códec	Codec	Codec	Кодек	编解码器	コーデック	الترميز	কোডেক	कोडेक	Kodek
+low_latency	Baixa latência	Low latency	Baja latencia	Faible latence	Geringe Latenz	Низкая задержка	低延迟	低遅延	زمن استجابة منخفض	কম বিলম্ব	कम विलंब	Latensi rendah
+container	Formato do arquivo	File format	Formato del archivo	Format du fichier	Dateiformat	Формат файла	文件格式	ファイル形式	تنسيق الملف	ফাইলের ফরম্যাট	फ़ाइल प्रारूप	Format berkas
+record_video	Gravar vídeo	Record video	Grabar vídeo	Enregistrer la vidéo	Video aufnehmen	Записывать видео	录制视频	映像を録画	تسجيل الفيديو	ভিডিও রেকর্ড	वीडियो रिकॉर्ड करें	Rekam video
+video_codec	Codec do vídeo	Video codec	Códec de vídeo	Codec vidéo	Videocodec	Видеокодек	视频编解码器	映像コーデック	ترميز الفيديو	ভিডিও কোডেক	वीडियो कोडेक	Kodek video
+video_parameters	Parâmetros do vídeo	Video parameters	Parámetros de vídeo	Paramètres vidéo	Videoparameter	Параметры видео	视频参数	映像パラメーター	معلمات الفيديو	ভিডিও প্যারামিটার	वीडियो पैरामीटर	Parameter video
+audio_codec	Codec do som	Audio codec	Códec de audio	Codec audio	Audiocodec	Аудиокодек	音频编解码器	音声コーデック	ترميز الصوت	অডিও কোডেক	ऑडियो कोडेक	Kodek audio
+audio_rate	Taxa do som	Audio rate	Frecuencia de audio	Fréquence audio	Audiorate	Частота звука	音频采样率	音声レート	معدل الصوت	অডিও রেট	ऑडियो दर	Laju audio
+audio_channels	Canais do som	Audio channels	Canales de audio	Canaux audio	Audiokanäle	Аудиоканалы	音频声道	音声チャンネル	قنوات الصوت	অডিও চ্যানেল	ऑडियो चैनल	Kanal audio
+compression	Compactação	Compression	Compresión	Compression	Komprimierung	Сжатие	压缩	圧縮	الضغط	সংকোচন	संपीड़न	Kompresi
+compress_responses	Compactar respostas	Compress responses	Comprimir respuestas	Compresser les réponses	Antworten komprimieren	Сжимать ответы	压缩响应	応答を圧縮	ضغط الاستجابات	রেসপন্স সংকুচিত করুন	प्रतिक्रियाएँ संपीड़ित करें	Kompres respons
+block_after	Bloquear após	Block after	Bloquear tras	Bloquer après	Sperren nach	Блокировать после	达到次数后封锁	ブロックまでの回数	الحظر بعد	এর পরে ব্লক	इसके बाद ब्लॉक करें	Blokir setelah
+block_window	Janela do bloqueio	Block window	Ventana del bloqueo	Fenêtre du blocage	Sperrzeitfenster	Окно блокировки	封锁统计时段	ブロックの集計期間	نافذة الحظر	ব্লকের সময়সীমা	ब्लॉक की समय-सीमा	Jendela pemblokiran
+block_time	Tempo de bloqueio	Block time	Tiempo de bloqueo	Durée du blocage	Sperrdauer	Время блокировки	封锁时长	ブロック時間	مدة الحظر	ব্লকের মেয়াদ	ब्लॉक का समय	Lama pemblokiran
+content_security_policy	Política de conteúdo (CSP)	Content security policy (CSP)	Política de contenido (CSP)	Politique de contenu (CSP)	Inhaltsrichtlinie (CSP)	Политика содержимого (CSP)	内容安全策略 (CSP)	コンテンツポリシー (CSP)	سياسة المحتوى (CSP)	কনটেন্ট নীতি (CSP)	सामग्री नीति (CSP)	Kebijakan konten (CSP)
+require_token	Exigir token	Require token	Exigir token	Exiger un jeton	Token verlangen	Требовать токен	要求令牌	トークンを必須にする	طلب الرمز المميز	টোকেন আবশ্যক	टोकन आवश्यक	Wajibkan token
+item_aspect_ratio	Proporção do item	Item aspect ratio	Proporción del elemento	Proportions de l'élément	Seitenverhältnis des Elements	Пропорции элемента	项目宽高比	項目の縦横比	نسبة أبعاد العنصر	আইটেমের অনুপাত	आइटम का अनुपात	Rasio aspek item
+item_extra_height	Altura extra do item	Item extra height	Altura extra del elemento	Hauteur supplémentaire de l'élément	Zusätzliche Elementhöhe	Доп. высота элемента	项目额外高度	項目の追加の高さ	ارتفاع إضافي للعنصر	আইটেমের বাড়তি উচ্চতা	आइटम की अतिरिक्त ऊँचाई	Tinggi tambahan item
+legend_hints	Dicas da legenda	Legend hints	Sugerencias de la leyenda	Infobulles de la légende	Legendenhinweise	Подсказки легенды	图例提示	凡例のヒント	تلميحات وسيلة الإيضاح	লেজেন্ডের ইঙ্গিত	लेजेंड के संकेत	Petunjuk legenda
+tap_rate	Taxa da escuta	Tap rate	Frecuencia de la escucha	Fréquence de l'écoute	Abgriffrate	Частота отвода звука	监听采样率	タップのレート	معدل الالتقاط	ট্যাপের রেট	टैप दर	Laju penyadapan
+tap_channels	Canais da escuta	Tap channels	Canales de la escucha	Canaux de l'écoute	Abgriffkanäle	Каналы отвода звука	监听声道	タップのチャンネル	قنوات الالتقاط	ট্যাপের চ্যানেল	टैप चैनल	Kanal penyadapan
+changes	Regiões mudadas	Changed regions	Regiones cambiadas	Zones modifiées	Geänderte Bereiche	Изменённые области	变化区域	変化した領域	المناطق المتغيرة	পরিবর্তিত অংশ	बदले हुए क्षेत्र	Area yang berubah
+resume_downloads	Continuar downloads	Resume downloads	Reanudar descargas	Reprendre les téléchargements	Downloads fortsetzen	Возобновлять загрузки	续传下载	ダウンロードを再開	استئناف التنزيلات	ডাউনলোড চালিয়ে যান	डाउनलोड फिर शुरू करें	Lanjutkan unduhan
+crash_minidump	Minidump da queda	Crash minidump	Minivolcado del fallo	Minidump du plantage	Absturz-Minidump	Минидамп сбоя	崩溃小型转储	クラッシュのミニダンプ	تفريغ مصغر للعطل	ক্র্যাশের মিনিডাম্প	क्रैश मिनीडंप	Minidump kerusakan
+open_inputs	Entradas abertas	Open inputs	Entradas abiertas	Entrées ouvertes	Geöffnete Eingänge	Открытые входы	已打开的输入	開く入力	المداخل المفتوحة	খোলা ইনপুট	खुले इनपुट	Masukan yang dibuka
+library_path	Pasta das bibliotecas	Library folder	Carpeta de bibliotecas	Dossier des bibliothèques	Bibliotheksordner	Папка библиотек	库文件夹	ライブラリのフォルダー	مجلد المكتبات	লাইব্রেরির ফোল্ডার	लाइब्रेरी फ़ोल्डर	Folder pustaka
+directory	Pasta de trabalho	Working folder	Carpeta de trabajo	Dossier de travail	Arbeitsordner	Рабочая папка	工作文件夹	作業フォルダー	مجلد العمل	কাজের ফোল্ডার	कार्य फ़ोल्डर	Folder kerja
+audio_config	Configuração do som	Audio configuration	Configuración del sonido	Configuration du son	Tonkonfiguration	Параметры звука	音频配置	音声の構成	إعدادات الصوت	শব্দের কনফিগারেশন	ध्वनि विन्यास	Konfigurasi suara

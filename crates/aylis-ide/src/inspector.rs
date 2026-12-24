@@ -49,8 +49,17 @@ pub fn parse(kind: PropKind, text: &str) -> Result<Value, String> {
             }
         }
         PropKind::Bool => Value::Bool(matches!(t.to_lowercase().as_str(), "true" | "sim" | "1")),
+        PropKind::List => Value::from(aylis_core::list_from_line(t)),
         _ => Value::String(text.to_string()),
     })
+}
+
+/// O valor no campo do Inspetor, conforme o tipo.
+fn display_as(kind: PropKind, value: &Value) -> String {
+    match (kind, value) {
+        (PropKind::List, Value::Array(items)) => aylis_core::list_to_line(&items.iter().map(display).collect::<Vec<_>>()),
+        _ => display(value),
+    }
 }
 
 /// Grava a propriedade em todos os alvos.
@@ -868,7 +877,7 @@ pub fn rebuild(ui: &mut Ui, state: &Shared, ids: &Ids) {
                         refresh(ui, &state, &ids);
                     });
                 }
-                let shown = display(&value);
+                let shown = display_as(kind, &value);
                 {
                     let (commit_to, name, err_to) = (commit_to.clone(), name.clone(), err_to.clone());
                     text_editor(ui, l, shown, move |ui, text| match parse(kind, &text) {
@@ -917,7 +926,7 @@ pub fn rebuild(ui: &mut Ui, state: &Shared, ids: &Ids) {
                 });
             }
             _ => {
-                let shown = display(&value);
+                let shown = display_as(kind, &value);
                 // Editores especiais por nome de propriedade.
                 if matches!(name.as_str(), "image" | "window_icon") || (name == "file" && matches!(class.as_str(), "MediaPlayer" | "VideoPlayer" | "Sound")) || (name == "source" && class == "Model3D") {
                     let more = small_button(ui, l, "…");
@@ -1057,12 +1066,12 @@ pub fn rebuild(ui: &mut Ui, state: &Shared, ids: &Ids) {
                     let (state, commit_to, name2, shown) = (state.clone(), commit_to.clone(), name.clone(), shown.clone());
                     let target = targets[0];
                     ui.on_click(more, move |ui, _| {
-                        let items: Vec<String> = shown.split(';').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect();
+                        let items = aylis_core::list_from_line(&shown);
                         let suggestions = if name2 == "columns" { grid_fields(&state, target) } else { Vec::new() };
                         let (commit_to, name3) = (commit_to.clone(), name2.clone());
                         let title = if name2 == "columns" { "Colunas do grid" } else { "Itens" };
                         dialogs::list_editor(ui, title, items, suggestions, move |ui, list| {
-                            commit_to(ui, &name3, Value::String(list.join(";")));
+                            commit_to(ui, &name3, Value::from(list));
                         });
                     });
                 }

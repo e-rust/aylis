@@ -37,6 +37,10 @@
   "aylis-accesskit-android/lib": "pure",
   "aylis-api/auth": "pure",
   "aylis-api/cache": "pure",
+  "aylis-api/compression": {
+    "always": "liga a API numa porta e mede prazos",
+    "exclusive": "portas e prazos"
+  },
   "aylis-api/database": {
     "always": "bancos de verdade pelas variáveis AYLIS_TEST_* (sem elas, pula)",
     "exclusive": "bancos de teste compartilhados"
@@ -60,6 +64,14 @@
     "exclusive": "bancos de teste compartilhados"
   },
   "aylis-api/tasks": "pure",
+  "aylis-automation/catalog": [
+    "resources/components.json",
+    "crates/aylis/tests/catalog_enums.rs"
+  ],
+  "aylis-automation/hidden_by_default": "pure",
+  "aylis-automation/lib": "pure",
+  "aylis-automation/mcp": "pure",
+  "aylis-automation/script_profile": "pure",
   "aylis-build/build": "pure",
   "aylis-build/icon_pack_headers": "pure",
   "aylis-build/lib": "pure",
@@ -73,6 +85,7 @@
   "aylis-controls-charts/lib": "pure",
   "aylis-controls-charts/node_graph_grid": "pure",
   "aylis-controls-charts/node_graph_registry": "pure",
+  "aylis-controls-charts/node_graph_sync": "pure",
   "aylis-controls-device/lib": "pure",
   "aylis-controls-editors/lib": "pure",
   "aylis-controls-system/disk_space": {
@@ -80,6 +93,10 @@
   },
   "aylis-controls-system/folder_watcher": {
     "exclusive": "espera os avisos de pasta do sistema com prazo"
+  },
+  "aylis-controls-system/helper_process": {
+    "always": "abre e encerra programas",
+    "exclusive": "processos e prazos"
   },
   "aylis-controls-system/processes": {
     "always": "os processos de verdade da máquina (abre e fecha um)"
@@ -103,6 +120,7 @@
   "aylis-controls/caret_handle": "pure",
   "aylis-controls/catalogs": "pure",
   "aylis-controls/change_by_code": "pure",
+  "aylis-controls/chart_legend_items": "pure",
   "aylis-controls/charts": "pure",
   "aylis-controls/charts_and_drawing_behavior": "pure",
   "aylis-controls/clipboard": "pure",
@@ -141,10 +159,12 @@
   ],
   "aylis-controls/global_hotkey": "pure",
   "aylis-controls/icon_stroke_width": "pure",
+  "aylis-controls/image_overlay": "pure",
   "aylis-controls/image_quality": "pure",
   "aylis-controls/image_sources": "pure",
   "aylis-controls/industrial": "pure",
   "aylis-controls/industrial_controls": "pure",
+  "aylis-controls/input_simulator": "pure",
   "aylis-controls/interceptor": "pure",
   "aylis-controls/keyboard": "pure",
   "aylis-controls/keyboard_capture": "pure",
@@ -153,6 +173,7 @@
   "aylis-controls/languages": "pure",
   "aylis-controls/large_ui": "pure",
   "aylis-controls/list_animations": "pure",
+  "aylis-controls/list_fitted_grid": "pure",
   "aylis-controls/lists_and_dates": "pure",
   "aylis-controls/map_view": "pure",
   "aylis-controls/media_card_rename": "pure",
@@ -177,6 +198,7 @@
   "aylis-controls/paint_rate": "pure",
   "aylis-controls/palette": "pure",
   "aylis-controls/panel_click": "pure",
+  "aylis-controls/panel_corners": "pure",
   "aylis-controls/panel_hover": "pure",
   "aylis-controls/partial_paint": [
     "resources/fonts/inter/Inter[opsz,wght].ttf"
@@ -186,6 +208,7 @@
   "aylis-controls/plain_text": [
     "crates/aylis-controls/tests/visual"
   ],
+  "aylis-controls/pointer_buttons_capture": "pure",
   "aylis-controls/pointer_outside": "pure",
   "aylis-controls/popover_open": "pure",
   "aylis-controls/property_inspector": "pure",
@@ -243,6 +266,7 @@
   ],
   "aylis-controls/titlebar": "pure",
   "aylis-controls/touch_focus": "pure",
+  "aylis-controls/track_bar_commit": "pure",
   "aylis-controls/transitions": "pure",
   "aylis-controls/tray": "pure",
   "aylis-controls/tree_icons": "pure",
@@ -250,6 +274,9 @@
   "aylis-controls/url_scheme": "pure",
   "aylis-controls/value_editors_input": "pure",
   "aylis-controls/view_change": "pure",
+  "aylis-controls/virtual_files": {
+    "always": "grava os arquivos virtuais numa pasta temporária"
+  },
   "aylis-controls/virtual_list": "pure",
   "aylis-controls/virtual_list_chat": {
     "exclusive": "compara tempos de pintura"
@@ -267,6 +294,7 @@
   "aylis-core/crash": "pure",
   "aylis-core/damage": "pure",
   "aylis-core/date_features": "pure",
+  "aylis-core/date_weekday": "pure",
   "aylis-core/desktop": "pure",
   "aylis-core/emoji_flags": "pure",
   "aylis-core/exceptions": "pure",
@@ -283,6 +311,7 @@
   "aylis-core/keyboard": "pure",
   "aylis-core/layout": "pure",
   "aylis-core/lib": "pure",
+  "aylis-core/other_buttons_drag": "pure",
   "aylis-core/paint": "pure",
   "aylis-core/pinch": "pure",
   "aylis-core/plural": "pure",
@@ -390,6 +419,11 @@
     "resources/icons",
     "resources/lottie",
     "resources/fonts"
+  ],
+  "aylis-ide/aylis_version": [
+    "resources/components.json",
+    "resources/icons",
+    "resources/lottie"
   ],
   "aylis-ide/backdrop": [
     "examples/Calculadora"
@@ -541,6 +575,10 @@
     "always": "aparelhos de áudio reais",
     "exclusive": "áudio da máquina"
   },
+  "aylis-media/audio_levels": {
+    "always": "aparelhos de áudio reais",
+    "exclusive": "áudio da máquina"
+  },
   "aylis-media/audio_outputs": {
     "always": "saídas de áudio reais, loopback e mixer; mede tempo",
     "exclusive": "áudio da máquina e tempos"
@@ -573,6 +611,13 @@
     "always": "microfone real",
     "exclusive": "microfone"
   },
+  "aylis-media/packet_decoder": {
+    "always": "decodificador de vídeo do sistema e o FFmpeg; lê crates/aylis-media/tests/data/*.packets",
+    "exclusive": "GPU e tempos"
+  },
+  "aylis-media/packet_writer": [
+    "crates/aylis-media/tests/data"
+  ],
   "aylis-media/players": {
     "always": "saída de áudio real, Media Foundation e microfone; lê crates/aylis-media/tests/data/sample.mp4",
     "exclusive": "áudio e microfone"
@@ -603,6 +648,7 @@
   "aylis-migrate/bin:aylis-migrate": [
     "examples/ProcessamentoAssincrono"
   ],
+  "aylis-platform-console/lib": "pure",
   "aylis-project/agents_coverage": [
     "resources/components.json",
     "resources/icons",
@@ -691,6 +737,10 @@
     "crates/aylis-docview/tests/data"
   ],
   "aylis-providers/events": "pure",
+  "aylis-providers/http_resume": {
+    "always": "liga um servidor numa porta",
+    "exclusive": "portas e prazos"
+  },
   "aylis-providers/lib": "pure",
   "aylis-providers/net": "pure",
   "aylis-providers/ocr": {
@@ -709,14 +759,6 @@
   "aylis-providers/update_appimage": "pure",
   "aylis-providers/websocket": "pure",
   "aylis-providers/wmi": "pure",
-  "aylis-automation/catalog": [
-    "resources/components.json",
-    "crates/aylis/tests/catalog_enums.rs"
-  ],
-  "aylis-automation/hidden_by_default": "pure",
-  "aylis-automation/lib": "pure",
-  "aylis-automation/mcp": "pure",
-  "aylis-automation/script_profile": "pure",
   "aylis-skia/downscale": "pure",
   "aylis-skia/frame_reuse": "pure",
   "aylis-skia/images": "pure",
@@ -799,6 +841,7 @@
   },
   "aylis/samples": "pure",
   "aylis/system_components": "pure",
+  "aylis/ui_ext": "pure",
   "calculadora/bin:calculadora": "pure",
   "calculadora/lib": "pure",
   "calculadora/motor": "pure",

@@ -137,7 +137,7 @@ impl ProjectKind {
     /// frontend não tem). Uma classe que o Aylis não conhece (de um pacote) cabe em todos.
     pub fn offers_class(self, class: &str) -> bool {
         // As features do `aylis` que ligam a `ui` (veja o Cargo.toml dele).
-        const NEED_WINDOW: [&str; 11] = ["ui", "dbcontrols", "pdf", "markdown", "tray", "nfc", "bluetooth", "docview", "webview", "vector", "3d"];
+        const NEED_WINDOW: [&str; 13] = ["ui", "input-simulation", "virtual-files", "dbcontrols", "pdf", "markdown", "tray", "nfc", "bluetooth", "docview", "webview", "vector", "3d"];
         let Some(feature) = aylis_build::feature_of(aylis_core::split_variant(class).0) else { return true };
         if self.is_console() {
             !NEED_WINDOW.contains(&feature)
@@ -179,6 +179,19 @@ pub enum ServiceStart {
     Manual,
 }
 
+/// De quem é o serviço no Linux (o `service.scope` do `.aylisproj`); no Windows e no macOS, é sempre
+/// do computador.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ServiceScope {
+    /// Do computador: registrado como root, roda com ou sem alguém na máquina (o padrão).
+    #[default]
+    System,
+    /// Do usuário que o registra, sem o root (`systemctl --user`): roda enquanto ele está na máquina,
+    /// com acesso à sessão dele.
+    User,
+}
+
 /// O serviço do sistema de um projeto `service` (o `service` do `.aylisproj`): o que o
 /// `--install` do executável registra.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -195,6 +208,12 @@ pub struct ServiceSettings {
     pub description: String,
     #[serde(default, skip_serializing_if = "is_default_start")]
     pub start: ServiceStart,
+    #[serde(default, skip_serializing_if = "is_default_scope")]
+    pub scope: ServiceScope,
+}
+
+fn is_default_scope(scope: &ServiceScope) -> bool {
+    *scope == ServiceScope::System
 }
 
 fn is_default_start(start: &ServiceStart) -> bool {
@@ -428,7 +447,8 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub blend_compositor: String,
     /// De onde vem o Aylis no `Cargo.toml` (o relatório do Tabernáculo, G11/G03):
-    /// `crates.io` (a versão publicada que a IDE usa; o padrão dos projetos novos), uma pasta
+    /// `crates.io` (a versão publicada que a IDE usa; o padrão dos projetos novos), uma versão
+    /// (`0.32.0`: fica nela até alguém trocar), uma pasta
     /// (relativa ao projeto ou absoluta: um Aylis fixo, que o gerador não troca) ou vazio (a
     /// junção `.aylis/sdk` até o Aylis instalado nesta máquina, como os projetos antigos).
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -1770,6 +1790,15 @@ pub use aylis_build::is_valid_version;
 
 /// O valor da chave `sdk` que usa o Aylis publicado no crates.io.
 pub const SDK_CRATES_IO: &str = "crates.io";
+
+/// A chave `sdk` é uma versão fixa (`0.32.0`, `1.0.0-beta.1`).
+pub fn is_sdk_version(sdk: &str) -> bool {
+    let (numbers, pre) = sdk.split_once('-').map_or((sdk, None), |(n, p)| (n, Some(p)));
+    let parts: Vec<&str> = numbers.split('.').collect();
+    parts.len() == 3
+        && parts.iter().all(|p| !p.is_empty() && p.len() <= 9 && p.bytes().all(|b| b.is_ascii_digit()))
+        && pre.is_none_or(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-')))
+}
 
 pub fn create(location: &Path, name: &str) -> Result<Project, Error> {
     create_kind(location, name, ProjectKind::App)

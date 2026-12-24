@@ -549,10 +549,10 @@ pub fn project_options(ui: &mut Ui, project: &Project, ide_locale: &str, on_ok: 
     let line = field(ui, d.body, "Endereço da IDE");
     let dev_address = edit(ui, line, &project.dev_address);
     let _ = ui.set_prop(dev_address, "placeholder", "127.0.0.1:7342   (o IP desta máquina para um celular sem cabo)");
-    // De onde vem o Aylis no Cargo.toml (G11 do Tabernáculo): o crates.io ou uma pasta fixa.
+    // De onde vem o Aylis no Cargo.toml (G11 do Tabernáculo): o crates.io, uma versão ou uma pasta fixa.
     let line = field(ui, d.body, "Aylis do projeto");
     let sdk = edit(ui, line, &project.sdk);
-    let _ = ui.set_prop(sdk, "placeholder", "crates.io, ou a pasta de um Aylis fixo (vazio: o instalado nesta máquina)");
+    let _ = ui.set_prop(sdk, "placeholder", "crates.io (a versão da IDE), uma versão (0.32.0) ou a pasta de um Aylis (vazio: o desta máquina)");
     crate::widgets::section(ui, d.body, "CRIAR NO INÍCIO (os outros, com ui.create_form)");
     let list = ui.add(ScrollBox::default(), d.body);
     ui.control_mut(list).unwrap().set_align(Align::Client);

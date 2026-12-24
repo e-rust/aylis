@@ -23,6 +23,12 @@ Os arquivos de um site, entregues pela própria API como num nginx: o navegador 
 |---|---|---|---|
 | `cache_browser` | Guardar no navegador por | duração (ms) | Por quanto tempo o navegador usa um arquivo sem perguntar se mudou; 0: pergunta sempre, e o que não mudou não vem de novo. As páginas HTML perguntam sempre. Use um tempo quando o nome do arquivo muda com o conteúdo (`app.3f9c2a.js`). |
 
+### Segurança
+
+| Propriedade | No Object Inspector | Tipo | O que faz |
+|---|---|---|---|
+| `content_security_policy` | Política de conteúdo (CSP) | texto | O que o navegador pode carregar e executar no site (o cabeçalho `Content-Security-Policy`): `default-src 'self'; script-src 'self' 'wasm-unsafe-eval' {scripts}`. O `{scripts}` vira os códigos dos scripts escritos na própria página, como o que abre um app web do Aylis: só eles rodam, sem o `'unsafe-inline'`. Vazio: sem o cabeçalho. |
+
 ## Em código
 
 No form, o `ApiFiles1` com o evento ligado (no Object Inspector, na aba Eventos):

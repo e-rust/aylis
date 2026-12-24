@@ -10,6 +10,7 @@
 pub mod actions;
 pub mod apiview;
 pub mod app;
+pub mod aylis_version;
 pub mod assetdialogs;
 pub mod codegen;
 pub mod codewindow;

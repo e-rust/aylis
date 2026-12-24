@@ -241,8 +241,13 @@ fn collect(node: &Value, out: &mut BTreeSet<String>) {
         // `"translate": false`: os textos dele ficam fora da lista (G19 do Tabernáculo).
         let skip = obj.get("translate").and_then(Value::as_bool) == Some(false);
         for prop in aylis_core::i18n::TRANSLATABLE.into_iter().filter(|_| !skip) {
-            if let Some(text) = obj.get(prop).and_then(Value::as_str) {
-                let items: Vec<&str> = if matches!(prop, "items" | "labels" | "display_values") { text.split(';').collect() } else { vec![text] };
+            if let Some(value) = obj.get(prop) {
+                let items: Vec<String> = match value {
+                    Value::Array(items) => items.iter().filter_map(Value::as_str).map(str::to_string).collect(),
+                    Value::String(text) if matches!(prop, "items" | "labels" | "display_values") => aylis_core::list_from_text(text),
+                    Value::String(text) => vec![text.clone()],
+                    _ => Vec::new(),
+                };
                 for item in items {
                     if !item.trim().is_empty() {
                         out.insert(item.to_string());

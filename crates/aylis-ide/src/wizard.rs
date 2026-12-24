@@ -351,7 +351,7 @@ pub fn new_project(
         // Sem janela, os modelos de tela não servem: em branco ou a API.
         let names = templates_of(k);
         let note = if k.is_console() { BLANK_NOTE } else { aylis_project::TEMPLATES[0].description };
-        let _ = ui.set_prop(template, "items", names.join(";"));
+        let _ = ui.set_prop(template, "items", aylis_core::texts(names.iter().map(|s| s.to_string())));
         let _ = ui.set_prop(template, "item_index", 0);
         let text = ui.tr(note);
         let _ = ui.set_prop(template_note, "text", text);

@@ -12,8 +12,7 @@
 | `cache_dir()` | A do que pode ser baixado de novo: o sistema pode apagar. |
 
 O `prefix` que termina em letra ou número ganha um `.` na frente das chaves (`app` grava
-`app.idioma`): assim o `clear` do `app` não apaga as chaves do `app2`. A chave não pode ser vazia
-nem ter `;` (o separador da lista do `keys`).
+`app.idioma`): assim o `clear` do `app` não apaga as chaves do `app2`. A chave não pode ser vazia.
 
 Os valores são texto: um número ou uma escolha vão como texto (`"2"`, `"en"`), e o que tem
 mais partes, em JSON.

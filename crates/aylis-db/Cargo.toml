@@ -17,7 +17,7 @@ sqlite = ["dep:rusqlite"]
 sqlserver = ["dep:tiberius", "dep:tokio", "dep:tokio-util", "dep:futures-util", "dep:rustls"]
 
 [dependencies]
-aylis-core = { version = "0.32.2", path = "../aylis-core", features = ["serde"] }
+aylis-core = { version = "=0.33.0", path = "../aylis-core", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

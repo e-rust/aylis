@@ -101,7 +101,7 @@ pub(super) fn start(options: &CaptureOptions, handlers: CaptureHandlers) -> Resu
                     last_ns = time_ns;
                     let index = frames_t.fetch_add(1, Ordering::Relaxed);
                     let cursor = if separate { cursors.read(origin_now(&origin)) } else { None };
-                    frame(&CapturedFrame { width, height, pixels: &pixels, time_ns, index, cursor: cursor.as_ref() });
+                    frame(&CapturedFrame { width, height, pixels: &pixels, time_ns, index, cursor: cursor.as_ref(), changed: None });
                 }
             }
             // Parado pelo app: sem erro; senão, o item acabou (a janela fechou).

@@ -11,8 +11,8 @@ use aylis_core::{
 
 use crate::leaf_control;
 
-fn split(items: &str) -> Vec<&str> {
-    if items.is_empty() { Vec::new() } else { items.split(';').collect() }
+fn split(items: &[String]) -> Vec<&str> {
+    items.iter().map(String::as_str).collect()
 }
 
 /// Cor de destaque da variante (`primary`, `success`...); sem variante, `primary`.
@@ -180,15 +180,15 @@ impl Component for Chip {
 // ===========================================================================
 
 /// Grupo de chips para escolher (o `v-chip-group`): uma opção ou várias (`multiple`).
-/// `selected` são os itens escolhidos, separados por `;`. Quebra a linha sozinho; com
+/// `selected` são os itens escolhidos. Quebra a linha sozinho; com
 /// `wrap` desligado fica numa linha só e rola para os lados (o `v-slide-group`): roda do
 /// mouse, arrasto no toque e setas nas pontas.
 pub struct ChipGroup {
     pub base: ControlBase,
-    /// As opções, separadas por `;`: um chip para cada.
-    pub items: String,
-    /// Os itens escolhidos, separados por `;`; vazio: nenhum.
-    pub selected: String,
+    /// As opções: um chip para cada.
+    pub items: Vec<String>,
+    /// Os itens escolhidos; vazio: nenhum.
+    pub selected: Vec<String>,
     /// Deixa escolher vários (sem ele, escolher um desmarca o outro).
     pub multiple: bool,
     /// Quebra a linha quando os chips não cabem; desligado, fica numa linha só que rola para
@@ -210,8 +210,8 @@ impl Default for ChipGroup {
         base.set_can_focus(true).set_cursor(CursorShape::Pointer);
         Self {
             base,
-            items: "Todos;Abertos;Fechados".into(),
-            selected: "Todos".into(),
+            items: aylis_core::texts(["Todos", "Abertos", "Fechados"]),
+            selected: aylis_core::texts(["Todos"]),
             multiple: false,
             wrap: true,
             chip_height: 32.0,
@@ -298,10 +298,9 @@ impl ChipGroup {
         } else {
             chosen = vec![item.to_string()];
         }
-        let next = chosen.join(";");
-        if next != self.selected {
-            self.selected = next;
-            ctx.fire("on_change", EventArgs::Text(self.selected.clone()));
+        if chosen != self.selected {
+            self.selected = chosen;
+            ctx.fire("on_change", EventArgs::List(self.selected.clone()));
         }
         ctx.repaint();
     }
@@ -322,18 +321,18 @@ impl Component for ChipGroup {
 
     // O `on_change` do valor mudado pelo código leva o mesmo que o do usuário.
     fn change_args(&self, _name: &str, _value: &aylis_core::PropValue) -> Option<EventArgs> {
-        Some(EventArgs::Text(self.selected.clone()))
+        Some(EventArgs::List(self.selected.clone()))
     }
 
     leaf_control!("ChipGroup");
 
     properties! {
-        items: String as List => "Data",
-        selected: String as List => "Data",
+        items: Vec<String> => "Data",
+        selected: Vec<String> => "Data",
         multiple: bool => "Behavior",
         wrap: bool => "Appearance",
         chip_height: f32 => "Appearance";
-        events: on_change: String
+        events: on_change: Vec<String>
     }
 
     // Os chips para leitores de tela e automação: botões que marcam; clicar alterna.

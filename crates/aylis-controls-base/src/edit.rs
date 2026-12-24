@@ -108,9 +108,9 @@ pub struct Edit {
     /// Máscara de digitação: `#` dígito, `A` letra, `X` letra ou dígito, o resto entra
     /// sozinho (`(##) #####-####`); vazio: livre.
     pub mask: String,
-    /// Regras conferidas ao sair do campo e por `validate_form`, separadas por `;`
-    /// (`required;email;min:3;max:20;number;cpf`); vazio: nenhuma.
-    pub rules: String,
+    /// Regras conferidas ao sair do campo e por `validate_form`
+    /// (`["required", "email", "min:3", "max:20", "number", "cpf"]`); vazio: nenhuma.
+    pub rules: Vec<String>,
     /// Sublinha as palavras erradas (o motor de texto da plataforma ou o do app); o clique
     /// direito numa delas mostra as correções.
     pub spellcheck: bool,
@@ -238,7 +238,7 @@ impl Default for Edit {
             prefix: String::new(),
             suffix: String::new(),
             mask: String::new(),
-            rules: String::new(),
+            rules: Vec::new(),
             spellcheck: false,
             autocomplete: false,
             language: String::new(),
@@ -1080,7 +1080,7 @@ impl Component for Edit {
         prefix: String => "Appearance",
         suffix: String => "Appearance",
         mask: String => "Behavior",
-        rules: String as List => "Behavior",
+        rules: Vec<String> => "Behavior",
         spellcheck: bool => "Behavior",
         autocomplete: bool => "Behavior",
         language: String => "Behavior",
@@ -1775,10 +1775,11 @@ fn mask_caret(mask: &str, masked: &str, typed: usize) -> usize {
     at
 }
 
-/// Confere as regras (`required;email;min:3;max:20;number;cpf`). `None` = válido.
-pub fn check_rules(rules: &str, text: &str) -> Option<String> {
+/// Confere as regras (`["required", "email", "min:3", "max:20", "number", "cpf"]`). `None` =
+/// válido.
+pub fn check_rules(rules: &[String], text: &str) -> Option<String> {
     let value = text.trim();
-    for rule in rules.split(';').map(str::trim).filter(|r| !r.is_empty()) {
+    for rule in rules.iter().map(|r| r.trim()).filter(|r| !r.is_empty()) {
         let (name, arg) = rule.split_once(':').map_or((rule, ""), |(n, a)| (n.trim(), a.trim()));
         let n: usize = arg.parse().unwrap_or(0);
         let failed = match name {
@@ -1851,13 +1852,13 @@ mod rule_tests {
         assert_eq!(apply_mask("(##) #####-####", "119"), "(11) 9");
         assert_eq!(apply_mask("###.###.###-##", "123.456.789-0"), "123.456.789-0");
         assert_eq!(apply_mask("AAA-#A##", "abc1d23"), "abc-1d23");
-        assert_eq!(check_rules("required", " "), Some("Obrigatório".into()));
-        assert_eq!(check_rules("email", "eu@aylis.dev"), None);
-        assert!(check_rules("email", "eu@aylis").is_some());
-        assert!(check_rules("min:3", "ab").is_some());
-        assert_eq!(check_rules("min:3;number", ""), None, "vazio só falha com required");
-        assert_eq!(check_rules("cpf", "529.982.247-25"), None);
-        assert!(check_rules("cpf", "111.111.111-11").is_some());
+        assert_eq!(check_rules(&aylis_core::texts(["required"]), " "), Some("Obrigatório".into()));
+        assert_eq!(check_rules(&aylis_core::texts(["email"]), "eu@aylis.dev"), None);
+        assert!(check_rules(&aylis_core::texts(["email"]), "eu@aylis").is_some());
+        assert!(check_rules(&aylis_core::texts(["min:3"]), "ab").is_some());
+        assert_eq!(check_rules(&aylis_core::texts(["min:3", "number"]), ""), None, "vazio só falha com required");
+        assert_eq!(check_rules(&aylis_core::texts(["cpf"]), "529.982.247-25"), None);
+        assert!(check_rules(&aylis_core::texts(["cpf"]), "111.111.111-11").is_some());
     }
 }
 

@@ -39,6 +39,9 @@ pub mod effects;
 pub mod emoji_flags;
 pub mod error;
 pub mod files;
+pub mod firewall;
+pub mod input_simulation;
+pub mod virtual_files;
 pub mod event;
 pub mod event_value;
 pub mod exception;
@@ -169,7 +172,7 @@ pub use gpu::{BlendCompositor, ColorOutput, FormBlendCompositor, FormPresent};
 pub use platform::{Biometry, CallAudioRoute, CallEndReason, CursorShape, DesktopService, KnownFolder, NotificationPriority, Permission, PermissionState, SecondInstance, SingleInstance};
 pub use providers::ErrorCorrection;
 pub use post::Poster;
-pub use prop::{PropEnum, PropInfo, PropKind, PropLimits, PropValue, clamp_f32, clamp_f64};
+pub use prop::{PropEnum, PropInfo, PropKind, PropLimits, PropValue, clamp_f32, clamp_f64, list_from_line, list_from_text, list_to_line, list_to_text, texts};
 pub use registry::{ClassInfo, ClassRegistry, VariantInfo, split_variant};
 pub use text::{TextCase, Trimming};
 pub use theme::{ColorRef, Look, Material, MenuMetrics, Metric, ResolvedStyle, ScrollBarLook, Style, StyleProps, Theme};
@@ -185,7 +188,7 @@ pub use ui::{EVENTS_PER_ROUND, LOOP_WARNING, MAX_EVENT_NESTING, MAX_TREE_DEPTH, 
 /// um app aberto pela IDE escreve num pipe, e com a IDE fechada (ou a execução parada) o
 /// `eprintln!` derrubava o app ("failed printing to stderr"). No navegador, onde o stderr não
 /// vai a lugar nenhum, a linha vai para quem a plataforma pôs em [`set_line_sink`] (o console
-/// do navegador e a saída da IDE).
+/// do navegador e a saída da IDE); num serviço do Windows, também para o Log de Eventos.
 #[macro_export]
 macro_rules! stderr_line {
     ($($arg:tt)*) => {{
@@ -193,27 +196,24 @@ macro_rules! stderr_line {
     }};
 }
 
-/// O destino das linhas do [`stderr_line!`] no navegador (o stderr do wasm não vai a lugar
-/// nenhum): a plataforma põe o console e o canal da IDE.
-#[cfg(target_arch = "wasm32")]
+/// O destino das linhas do [`stderr_line!`] onde o stderr não vai a lugar nenhum: o navegador (o
+/// console e o canal da IDE) e o serviço do Windows (o Log de Eventos).
 static LINE_SINK: std::sync::OnceLock<fn(&str)> = std::sync::OnceLock::new();
 
-/// Põe o destino das linhas do [`stderr_line!`] no navegador (só a primeira vale); fora dele
-/// as linhas vão para o stderr, que a IDE, o logcat e o console do Xcode já mostram.
+/// Põe o destino das linhas do [`stderr_line!`] (só o primeiro vale). Fora do navegador elas
+/// continuam indo também para o stderr, que a IDE, o logcat e o console do Xcode já mostram.
 pub fn set_line_sink(sink: fn(&str)) {
-    #[cfg(target_arch = "wasm32")]
     let _ = LINE_SINK.set(sink);
-    #[cfg(not(target_arch = "wasm32"))]
-    let _ = sink;
 }
 
 /// A linha do [`stderr_line!`].
 #[doc(hidden)]
 pub fn write_stderr_line(args: std::fmt::Arguments<'_>) {
-    #[cfg(target_arch = "wasm32")]
     if let Some(sink) = LINE_SINK.get() {
         sink(&args.to_string());
-        return;
+        if cfg!(target_arch = "wasm32") {
+            return;
+        }
     }
     use std::io::Write as _;
     let _ = writeln!(std::io::stderr(), "{args}");

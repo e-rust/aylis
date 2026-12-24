@@ -1105,7 +1105,7 @@ impl aylis_core::Timed for LockScreen {
 /// Um joystick, um volante, uma pedaleira ou um painel de botões (o que não é um controle
 /// padrão) também serve: os botões que não têm nome chegam como `button_1`, `button_2`... nos
 /// mesmos eventos, e os eixos pelo `axis(n)` (de 1 a `axis_count`, de -1 a 1). O
-/// `pressed_buttons` lista os apertados agora (`a;button_3`).
+/// `pressed_buttons` lista os apertados agora (`["a", "button_3"]`).
 ///
 /// | Plataforma | O que tem |
 /// |---|---|
@@ -1183,9 +1183,9 @@ impl Gamepad {
     pub fn pressed(&self, button: &str) -> bool {
         self.state.as_ref().is_some_and(|s| s.pressed(button))
     }
-    /// Os botões apertados agora, separados por `;` (`a;button_3`).
-    pub fn pressed_buttons(&self) -> String {
-        self.state.as_ref().map(|s| s.pressed_names().join(";")).unwrap_or_default()
+    /// Os botões apertados agora (`["a", "button_3"]`).
+    pub fn pressed_buttons(&self) -> Vec<String> {
+        self.state.as_ref().map(|s| aylis_core::texts(s.pressed_names())).unwrap_or_default()
     }
     /// Quantos eixos fora do controle padrão o aparelho tem (o joystick, o volante).
     pub fn axis_count(&self) -> u32 {
@@ -1202,6 +1202,7 @@ impl Gamepad {
         ui.services_mut().gamepads.as_mut().is_some_and(|g| g.rumble(index, strength, ms))
     }
     fn set_s(&mut self, _: String) {}
+    fn set_list(&mut self, _: Vec<String>) {}
     fn set_u(&mut self, _: u32) {}
     fn set_f(&mut self, _: f64) {}
     fn set_b(&mut self, _: bool) {}
@@ -1279,7 +1280,7 @@ impl Component for Gamepad {
         computed: connected: bool => connected / set_b, device_name: String => device_name / set_s, count: u32 => count / set_u,
             left_x: f64 => left_x / set_f, left_y: f64 => left_y / set_f, right_x: f64 => right_x / set_f,
             right_y: f64 => right_y / set_f, left_trigger: f64 => left_trigger / set_f, right_trigger: f64 => right_trigger / set_f,
-            pressed_buttons: String => pressed_buttons / set_s, axis_count: u32 => axis_count / set_u
+            pressed_buttons: Vec<String> => pressed_buttons / set_list, axis_count: u32 => axis_count / set_u
     }
 
     // A cada quadro (60 por segundo) enquanto `active` e com um controle; sem controle,

@@ -230,7 +230,7 @@ fn file_filters_skip_empty_parts_and_keep_the_extension_of_a_pattern() {
 }
 
 #[test]
-fn local_storage_keeps_prefixes_apart_and_refuses_a_semicolon() {
+fn local_storage_keeps_prefixes_apart_and_lists_any_key() {
     let (mut ui, f) = setup();
     let mut app = LocalStorage::default();
     app.prefix = "app".into();
@@ -241,10 +241,11 @@ fn local_storage_keeps_prefixes_apart_and_refuses_a_semicolon() {
     let s = |v: &str| PropValue::String(v.into());
     ui.invoke(app, "write", &[s("x"), s("1")]).unwrap();
     ui.invoke(app2, "write", &[s("y"), s("2")]).unwrap();
-    assert_eq!(ui.invoke(app, "keys", &[]).unwrap(), s("x"));
+    assert_eq!(ui.invoke(app, "keys", &[]).unwrap(), PropValue::from(["x"]));
     ui.invoke(app, "clear", &[]).unwrap();
     assert_eq!(ui.invoke(app2, "read", &[s("y"), s("")]).unwrap(), s("2"), "o clear do app não apaga o app2");
-    assert!(ui.invoke(app, "write", &[s("a;b"), s("1")]).is_err(), "a chave com ';' viraria duas no keys");
+    ui.invoke(app, "write", &[s("a;b"), s("1")]).unwrap();
+    assert_eq!(ui.invoke(app, "keys", &[]).unwrap(), PropValue::from(["a;b"]), "a chave com ';' é uma só");
 }
 
 #[test]

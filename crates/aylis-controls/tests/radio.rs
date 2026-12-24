@@ -145,7 +145,7 @@ fn bluetooth_scans_connects_reads_and_is_notified() {
     let link: Link<BluetoothEvent> = Default::default();
     ui.services_mut().bluetooth = Some(Box::new(FakeBluetooth(link.clone())));
     let log = record(&mut ui, bt, &["on_found", "on_connected", "on_disconnected", "on_value", "on_written", "on_error"]);
-    ui.set_prop(bt, "service_filter", "180D; 0x180F").unwrap();
+    ui.set_prop(bt, "service_filter", ["180D", "0x180F"]).unwrap();
     ui.set_prop(bt, "name_filter", " Polar ").unwrap();
     ui.invoke(bt, "start_scan", &[]).unwrap();
     assert_eq!(link.lock().unwrap().calls, [format!("scan true {},{} Polar", ble_uuid("180d"), ble_uuid("180f"))]);
@@ -171,7 +171,7 @@ fn bluetooth_scans_connects_reads_and_is_notified() {
         services: vec![BleCharacteristic { service: ble_uuid("180D"), characteristic: hr.clone(), properties: vec!["notify".into()] }],
     });
     step(&mut ui, &mut t);
-    assert_eq!(ui.get_prop(bt, "connected").unwrap(), PropValue::from(polar.id.as_str()));
+    assert_eq!(ui.get_prop(bt, "connected").unwrap(), PropValue::List(vec![polar.id.clone()]));
     assert_eq!(ui.get_prop(bt, "services").unwrap(), PropValue::from(format!(r#"[{{"service":"{}","characteristic":"{hr}","properties":["notify"]}}]"#, ble_uuid("180D")).as_str()));
     let args = |c: &str, data: &str| vec![id.clone(), PropValue::from("180D"), PropValue::from(c), PropValue::from(data), PropValue::Bool(false)];
     ui.invoke(bt, "subscribe", &args("2A37", "")[..3]).unwrap();
@@ -193,7 +193,7 @@ fn bluetooth_scans_connects_reads_and_is_notified() {
     assert_eq!(log.borrow()[2..], [format!(r#"on_value:{{"device":"{}","characteristic":"{hr}","hex":"0048"}}"#, polar.id), format!("on_written:{}", ble_uuid("2A39")), format!("on_disconnected:{}", polar.id)]);
     assert_eq!(ui.get_prop(bt, "last_value").unwrap(), PropValue::from("0048"));
     assert_eq!(ui.get_prop(bt, "last_characteristic").unwrap(), PropValue::from(hr.as_str()));
-    assert_eq!(ui.get_prop(bt, "connected").unwrap(), PropValue::from(""));
+    assert_eq!(ui.get_prop(bt, "connected").unwrap(), PropValue::List(Vec::new()));
     // O clássico, onde a plataforma não tem: o erro diz.
     assert!(ui.invoke(bt, "open", std::slice::from_ref(&id)).is_err());
     assert_eq!(ui.invoke(bt, "paired", &[]).unwrap(), PropValue::from("[]"));

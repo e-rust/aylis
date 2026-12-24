@@ -1,34 +1,10 @@
 {
-  "revisions": {
-    "frmPrincipal.ajuste_timer": 2,
-    "frmPrincipal.nivel_change": 1
+  "bindings": {
+    "frmPrincipal/segNivel.on_change": "nivel_change",
+    "frmPrincipal/tmrAjuste.on_timer": "ajuste_timer"
   },
-  "languages": {
-    "rust": {
-      "bindings": {
-        "frmPrincipal/segNivel.on_change": "nivel_change",
-        "frmPrincipal/tmrAjuste.on_timer": "ajuste_timer"
-      },
-      "handlers": {
-        "frmPrincipal.ajuste_timer": {
-          "hash": "v2:dfc96d163dd40d32",
-          "seen": 2
-        },
-        "frmPrincipal.nivel_change": {
-          "hash": "v2:878851914ab12d19",
-          "seen": 1
-        }
-      }
-    }
-  },
-  "components": [
-    "fpsMedidor",
-    "frmPrincipal",
-    "grdLingotes",
-    "lblInfo",
-    "m3dLingote",
-    "pnlTopo",
-    "segNivel",
-    "tmrAjuste"
+  "handlers": [
+    "frmPrincipal.ajuste_timer",
+    "frmPrincipal.nivel_change"
   ]
 }

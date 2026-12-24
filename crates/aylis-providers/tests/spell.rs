@@ -84,7 +84,7 @@ fn the_provider_on_the_property_switches_the_engine_and_without_it_the_system_de
     // Sem provedor: o do sistema.
     assert_eq!(marked(&mut ui, edit, memo, "alfa beta gama"), both(&["beta"]));
     // Uma lista fechada ligada pela propriedade: ela decide.
-    let list = provider(&mut ui, form, "WordListSpellChecker", &[("words", "alfa;beta".into()), ("use_system", false.into())]);
+    let list = provider(&mut ui, form, "WordListSpellChecker", &[("words", PropValue::from(["alfa", "beta"])), ("use_system", false.into())]);
     link(&mut ui, [edit, memo], Some(list));
     assert_eq!(marked(&mut ui, edit, memo, "alfa beta gama"), both(&["gama"]), "a lista trocou o motor");
     // O SystemSpellChecker explícito é o mesmo que nenhum.
@@ -102,13 +102,13 @@ fn the_provider_on_the_property_switches_the_engine_and_without_it_the_system_de
 fn the_word_list_knows_the_terms_and_leaves_the_language_to_the_fallback() {
     let (mut ui, form, edit, memo) = setup(&["o", "pedido", "chegou"]);
     // Os termos na propriedade e no arquivo dos assets; o resto, o sistema (o padrão).
-    let list = provider(&mut ui, form, "WordListSpellChecker", &[("words", "Aylis;ERP".into()), ("file", "assets/termos.txt".into())]);
+    let list = provider(&mut ui, form, "WordListSpellChecker", &[("words", PropValue::from(["Aylis", "ERP"])), ("file", "assets/termos.txt".into())]);
     link(&mut ui, [edit, memo], Some(list));
     let text = "o pedido do Aylis chegou no ERP com gama zeta xpto";
     let both = |w: &[&str]| (strings(w), strings(w));
     assert_eq!(marked(&mut ui, edit, memo, text), both(&["do", "no", "com", "xpto"]), "os termos valem; o resto o sistema confere");
     // O fallback para outra lista (fechada): ela confere o idioma no lugar do sistema.
-    let idioma = provider(&mut ui, form, "WordListSpellChecker", &[("words", "o;pedido;do;chegou;no;com".into()), ("use_system", false.into())]);
+    let idioma = provider(&mut ui, form, "WordListSpellChecker", &[("words", PropValue::from(["o", "pedido", "do", "chegou", "no", "com"])), ("use_system", false.into())]);
     ui.set_prop(list, "fallback", PropValue::Component(Some(idioma))).unwrap();
     assert_eq!(marked(&mut ui, edit, memo, text), both(&["xpto"]));
     // As sugestões e o completar vêm da cadeia, os termos primeiro.

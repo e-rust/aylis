@@ -72,6 +72,9 @@ fn steps(project: &Project, options: &Options, ui: Option<&mut aylis_core::Ui>, 
         sink(BuildEvent::Event(Event::Step("Gerando o código".into())));
         aylis_project::codegen::generate(project)?;
         sink(BuildEvent::Generated);
+        if let Some(note) = aylis_project::codegen::pinned_version_note(project) {
+            sink(BuildEvent::Event(Event::Line(note, LineKind::Tool)));
+        }
     } else {
         // O app leva só os ícones e as animações que os forms citam (o Gerar faz isso; o Salvar só
         // acrescenta os do form salvo).

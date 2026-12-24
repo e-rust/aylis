@@ -18,6 +18,7 @@ Um cliente HTTP (componente não visual). `base_url` é o começo dos endereços
 | `max_redirects` | Máximo de redirecionamentos | inteiro | Quantos redirecionamentos seguir (0: nenhum). |
 | `allow_http` | Aceitar HTTP sem TLS | lógico | Aceita `http://` sem TLS para fora deste computador. |
 | `cancel_on_close` | Cancelar ao fechar o form | lógico | Ao fechar o form, cancela os pedidos que esperam resposta (nem o `on_response` nem o `on_error` chegam). Desligado, eles chegam com o form fechado. Não vale para o `fetch`. |
+| `resume_downloads` | Continuar downloads | lógico | Continua um `download` interrompido, em vez de começar de novo: o que já chegou fica em `<arquivo>.part`. Não vale no navegador nem com um provedor do app. |
 | `proxy` | Proxy | um de: `system`, `none`, `custom` | Por onde os pedidos saem (o proxy do sistema, direto ou o do `proxy_url`). |
 | `proxy_url` | Endereço do proxy | texto | O endereço do proxy do `proxy: custom` (`http://10.0.0.1:3128`; com `usuário:senha@` se ele pedir). |
 | `provider` | Provedor | componente | O provedor (vazio: o do Aylis). |
@@ -59,8 +60,22 @@ aparece completo (até lá, ele é um `.part` ao lado), e só com uma resposta 2
 traz o texto do erro e nada é gravado. O `max_response_size` vale também aqui. No navegador não há
 onde gravar, e o método devolve erro.
 
+Com o `resume_downloads`, um download interrompido continua de onde parou na próxima vez que você o pedir.
+Se o arquivo mudou no servidor, ou se o servidor não sabe continuar, ele recomeça do zero sozinho.
+
 Em Rust, `aylis::platform::app_data_dir()` e `app_cache_dir()` dão as pastas do app em cada
 sistema; pelo nome, são os métodos `data_dir()` e `cache_dir()` do `LocalStorage`.
+
+### Por que falhou
+
+O `error_kind` do resultado diz o tipo da falha, para o código decidir sem ler a mensagem: `network` (sem
+rede), `timeout` (demorou), `tls` (o certificado), `status` (o servidor respondeu com erro), `cancelled`,
+`too_large`, `invalid` ou `file`. Em Rust, `fetch` e `http` devolvem um `HttpError` com o mesmo tipo.
+
+### Montar o endereço
+
+Não junte textos à mão: um espaço, um `&` ou um acento no valor quebraria o endereço. O
+`build_url(url, params)` escreve os parâmetros do jeito certo, e o `percent_encode(texto)`, um pedaço só.
 
 ### Os pedidos de uma tela que fechou
 

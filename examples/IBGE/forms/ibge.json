@@ -1097,9 +1097,9 @@
                 "name": "dbcPopulacao",
                 "data_source": "dsPopulacao",
                 "label_field": "ano",
-                "value_fields": "habitantes",
+                "value_fields": ["habitantes"],
                 "title": "População do município (estimativas e Censo 2022)",
-                "labels": "",
+                "labels": [],
                 "series": [
                   {
                     "name": "habitantes",
@@ -1115,10 +1115,10 @@
                 "name": "dbcMaiores",
                 "data_source": "dsMaiores",
                 "label_field": "nome",
-                "value_fields": "habitantes",
+                "value_fields": ["habitantes"],
                 "kind": "horizontal_bar",
                 "title": "Os 10 municípios mais populosos do estado",
-                "labels": "",
+                "labels": [],
                 "series": [
                   {
                     "name": "habitantes",
@@ -1135,10 +1135,10 @@
                 "name": "dbcEstados",
                 "data_source": "dsEstados",
                 "label_field": "sigla",
-                "value_fields": "populacao",
+                "value_fields": ["populacao"],
                 "kind": "bar",
                 "title": "População por estado (Censo 2022)",
-                "labels": "",
+                "labels": [],
                 "series": [
                   {
                     "name": "populacao",

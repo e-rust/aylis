@@ -12,8 +12,8 @@
       {
         "class": "ChipGroup",
         "name": "chpFiltros",
-        "items": "Vegano;Sem glúten;Doce",
-        "selected": "",
+        "items": ["Vegano", "Sem glúten", "Doce"],
+        "selected": [],
         "multiple": true,
         "on_change": "chp_filtros_change",
         "align": "top"

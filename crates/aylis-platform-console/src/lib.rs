@@ -5,7 +5,9 @@
 //! - o pedido de parar: Ctrl+C, Ctrl+Break e fechar o console no Windows; `SIGTERM`, `SIGINT`
 //!   e `SIGHUP` no Linux e no macOS (o `systemctl stop` e o `launchctl` mandam o `SIGTERM`);
 //! - no Windows, o serviço de verdade: o despachante do SCM (`StartServiceCtrlDispatcherW`), o
-//!   tratador dos pedidos (parar, pausar, continuar, desligar) e o estado informado ao sistema.
+//!   tratador dos pedidos (parar, pausar, continuar, desligar) e dos avisos de sessão (quem entrou,
+//!   saiu, bloqueou), o estado informado ao sistema,
+//!   e o Log de Eventos ([`event_log`]), onde os erros dele aparecem.
 //!
 //! O laço do programa fica no crate `aylis` (`aylis::service`); aqui só a ponte com o sistema,
 //! sem nada de janela nem de desenho.
@@ -19,6 +21,52 @@ pub enum ServiceControl {
     Pause,
     /// Continuar depois da pausa.
     Continue,
+    /// Uma sessão de usuário mudou (só no Windows): o que houve e o número dela.
+    Session(SessionChange, u32),
+}
+
+/// O que houve com uma sessão de usuário do Windows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SessionChange {
+    /// O usuário entrou.
+    Logon,
+    /// O usuário saiu.
+    Logoff,
+    Lock,
+    Unlock,
+    /// A sessão passou para a tela deste computador (a troca de usuário traz uma e leva outra).
+    ConsoleConnect,
+    ConsoleDisconnect,
+    /// A sessão foi aberta de outro computador (a Área de Trabalho Remota).
+    RemoteConnect,
+    RemoteDisconnect,
+}
+
+impl SessionChange {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Logon => "logon",
+            Self::Logoff => "logoff",
+            Self::Lock => "lock",
+            Self::Unlock => "unlock",
+            Self::ConsoleConnect => "console_connect",
+            Self::ConsoleDisconnect => "console_disconnect",
+            Self::RemoteConnect => "remote_connect",
+            Self::RemoteDisconnect => "remote_disconnect",
+        }
+    }
+}
+
+/// O usuário de uma sessão do Windows (`EMPRESA\\ana`), vazio se ninguém entrou nela ou fora do
+/// Windows.
+pub fn session_user(session: u32) -> String {
+    #[cfg(windows)]
+    return windows::session_user(session);
+    #[cfg(not(windows))]
+    {
+        let _ = session;
+        String::new()
+    }
 }
 
 /// Quem recebe os pedidos (chamado noutra thread: o `post` do `Ui` leva à da tela).
@@ -37,6 +85,9 @@ pub fn on_stop_request(on_stop: ControlFn) {
     #[cfg(not(any(windows, all(unix, not(any(target_os = "android", target_os = "ios"))))))]
     let _ = on_stop;
 }
+
+#[cfg(windows)]
+pub mod event_log;
 
 #[cfg(windows)]
 pub use windows::{ServiceStatus, run_windows_service};
@@ -68,7 +119,7 @@ mod unix {
             }
         });
         if spawned.is_err() {
-            eprintln!("aylis: não consegui esperar os sinais de parar");
+            eprintln!("Aylis: não consegui esperar os sinais de parar");
         }
     }
 }
@@ -78,7 +129,7 @@ mod windows {
     use std::ffi::c_void;
     use std::sync::{Mutex, OnceLock};
 
-    use super::{ControlFn, ServiceControl};
+    use super::{ControlFn, ServiceControl, SessionChange};
 
     const SERVICE_WIN32_OWN_PROCESS: u32 = 0x10;
     const SERVICE_STOPPED: u32 = 1;
@@ -89,11 +140,15 @@ mod windows {
     const SERVICE_ACCEPT_STOP: u32 = 0x1;
     const SERVICE_ACCEPT_PAUSE_CONTINUE: u32 = 0x2;
     const SERVICE_ACCEPT_SHUTDOWN: u32 = 0x4;
+    const SERVICE_ACCEPT_SESSIONCHANGE: u32 = 0x80;
     const SERVICE_CONTROL_STOP: u32 = 1;
     const SERVICE_CONTROL_PAUSE: u32 = 2;
     const SERVICE_CONTROL_CONTINUE: u32 = 3;
     const SERVICE_CONTROL_INTERROGATE: u32 = 4;
     const SERVICE_CONTROL_SHUTDOWN: u32 = 5;
+    const SERVICE_CONTROL_SESSIONCHANGE: u32 = 14;
+    const WTS_USER_NAME: i32 = 5;
+    const WTS_DOMAIN_NAME: i32 = 7;
     const NO_ERROR: u32 = 0;
     const ERROR_CALL_NOT_IMPLEMENTED: u32 = 120;
     const ERROR_SERVICE_SPECIFIC_ERROR: u32 = 1066;
@@ -118,6 +173,13 @@ mod windows {
         wait_hint: u32,
     }
 
+    /// O `WTSSESSION_NOTIFICATION`.
+    #[repr(C)]
+    struct SessionNotification {
+        size: u32,
+        session: u32,
+    }
+
     type HandlerEx = unsafe extern "system" fn(control: u32, event_type: u32, event_data: *mut c_void, context: *mut c_void) -> u32;
 
     #[link(name = "advapi32")]
@@ -125,6 +187,12 @@ mod windows {
         fn StartServiceCtrlDispatcherW(table: *const ServiceTableEntry) -> i32;
         fn RegisterServiceCtrlHandlerExW(name: *const u16, handler: Option<HandlerEx>, context: *mut c_void) -> isize;
         fn SetServiceStatus(handle: isize, status: *const RawStatus) -> i32;
+    }
+
+    #[link(name = "wtsapi32")]
+    unsafe extern "system" {
+        fn WTSQuerySessionInformationW(server: *mut c_void, session: u32, class: i32, buffer: *mut *mut u16, bytes: *mut u32) -> i32;
+        fn WTSFreeMemory(memory: *mut c_void);
     }
 
     #[link(name = "kernel32")]
@@ -181,7 +249,7 @@ mod windows {
         }
 
         fn accepted(allow_pause: bool) -> u32 {
-            SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN | if allow_pause { SERVICE_ACCEPT_PAUSE_CONTINUE } else { 0 }
+            SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN | SERVICE_ACCEPT_SESSIONCHANGE | if allow_pause { SERVICE_ACCEPT_PAUSE_CONTINUE } else { 0 }
         }
 
         /// O serviço começou (depois do `on_start`).
@@ -212,12 +280,55 @@ mod windows {
     static BODY: Mutex<Option<Body>> = Mutex::new(None);
     static CONTROL: OnceLock<ControlFn> = OnceLock::new();
 
-    unsafe extern "system" fn handler(control: u32, _event_type: u32, _data: *mut c_void, _context: *mut c_void) -> u32 {
+    /// O texto `class` de uma sessão.
+    fn session_text(session: u32, class: i32) -> String {
+        let (mut text, mut bytes) = (std::ptr::null_mut::<u16>(), 0u32);
+        // SAFETY: os dois ponteiros são de variáveis desta função; o servidor nulo é este computador.
+        if unsafe { WTSQuerySessionInformationW(std::ptr::null_mut(), session, class, &mut text, &mut bytes) } == 0 || text.is_null() {
+            return String::new();
+        }
+        // SAFETY: o sistema devolveu `bytes` bytes de UTF-16 em `text`, que só é solto depois da cópia.
+        let units = unsafe { std::slice::from_raw_parts(text, bytes as usize / 2) };
+        let out = String::from_utf16_lossy(units.split(|&u| u == 0).next().unwrap_or_default());
+        // SAFETY: `text` veio do `WTSQuerySessionInformationW` e não é mais usado.
+        unsafe { WTSFreeMemory(text.cast()) };
+        out
+    }
+
+    pub(super) fn session_user(session: u32) -> String {
+        let user = session_text(session, WTS_USER_NAME);
+        let domain = session_text(session, WTS_DOMAIN_NAME);
+        if user.is_empty() || domain.is_empty() { user } else { format!("{domain}\\{user}") }
+    }
+
+    /// O `WTS_*` de um aviso de sessão; `None`: um que não interessa ao serviço.
+    fn session_change(event: u32) -> Option<SessionChange> {
+        Some(match event {
+            1 => SessionChange::ConsoleConnect,
+            2 => SessionChange::ConsoleDisconnect,
+            3 => SessionChange::RemoteConnect,
+            4 => SessionChange::RemoteDisconnect,
+            5 => SessionChange::Logon,
+            6 => SessionChange::Logoff,
+            7 => SessionChange::Lock,
+            8 => SessionChange::Unlock,
+            _ => return None,
+        })
+    }
+
+    unsafe extern "system" fn handler(control: u32, event_type: u32, data: *mut c_void, _context: *mut c_void) -> u32 {
         let request = match control {
             SERVICE_CONTROL_STOP | SERVICE_CONTROL_SHUTDOWN => ServiceControl::Stop,
             SERVICE_CONTROL_PAUSE => ServiceControl::Pause,
             SERVICE_CONTROL_CONTINUE => ServiceControl::Continue,
             SERVICE_CONTROL_INTERROGATE => return NO_ERROR,
+            SERVICE_CONTROL_SESSIONCHANGE => {
+                let Some(change) = session_change(event_type).filter(|_| !data.is_null()) else { return NO_ERROR };
+                // SAFETY: neste pedido, `data` aponta para um `WTSSESSION_NOTIFICATION`, que vale até
+                // o tratador voltar.
+                let session = unsafe { (*data.cast::<SessionNotification>()).session };
+                ServiceControl::Session(change, session)
+            }
             _ => return ERROR_CALL_NOT_IMPLEMENTED,
         };
         if let Some(f) = CONTROL.get() {
@@ -226,8 +337,23 @@ mod windows {
         NO_ERROR
     }
 
-    unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
+    unsafe extern "system" fn service_main(argc: u32, argv: *mut *mut u16) {
         let Some(body) = BODY.lock().ok().and_then(|mut b| b.take()) else { return };
+        // O primeiro argumento é o nome com que o serviço foi registrado.
+        if argc > 0 && !argv.is_null() {
+            // SAFETY: o SCM passa `argc` ponteiros para textos terminados em zero, que valem até
+            // esta função voltar.
+            let name = unsafe {
+                let text = *argv;
+                (!text.is_null()).then(|| {
+                    let len = (0..).take_while(|&i| *text.add(i) != 0).count();
+                    String::from_utf16_lossy(std::slice::from_raw_parts(text, len))
+                })
+            };
+            if let Some(name) = name {
+                super::event_log::open(&name);
+            }
+        }
         // O nome é ignorado num serviço `SERVICE_WIN32_OWN_PROCESS`; vazio basta.
         let name = [0u16];
         // SAFETY: `name` termina em zero e vive na chamada; `handler` é uma função estática.
@@ -263,5 +389,51 @@ mod windows {
         } else {
             format!("o despachante de serviços do Windows falhou: {}", std::io::Error::from_raw_os_error(code))
         })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        /// Os pedidos como o SCM os entrega ao tratador (sem instalar um serviço, que pede
+        /// administrador).
+        #[test]
+        fn the_session_changes_reach_the_program() {
+            let seen = std::sync::Arc::new(Mutex::new(Vec::new()));
+            let log = seen.clone();
+            let _ = CONTROL.set(std::sync::Arc::new(move |r| log.lock().unwrap().push(r)));
+            let mut note = SessionNotification { size: 8, session: 3 };
+            let data = (&raw mut note).cast::<c_void>();
+            let call = |control, event, data| {
+                // SAFETY: `data` é nulo ou aponta para `note`, viva até o fim do teste.
+                unsafe { handler(control, event, data, std::ptr::null_mut()) }
+            };
+            for event in 1..=11 {
+                assert_eq!(call(SERVICE_CONTROL_SESSIONCHANGE, event, data), NO_ERROR);
+            }
+            assert_eq!(call(SERVICE_CONTROL_SESSIONCHANGE, 7, std::ptr::null_mut()), NO_ERROR);
+            assert_eq!(call(SERVICE_CONTROL_STOP, 0, std::ptr::null_mut()), NO_ERROR);
+            let names: Vec<_> = seen.lock().unwrap().iter().filter_map(|r| if let ServiceControl::Session(c, 3) = r { Some(c.name()) } else { None }).collect();
+            assert_eq!(names, ["console_connect", "console_disconnect", "remote_connect", "remote_disconnect", "logon", "logoff", "lock", "unlock"]);
+            assert_eq!(seen.lock().unwrap().last(), Some(&ServiceControl::Stop));
+            assert_eq!((ServiceStatus::accepted(false), ServiceStatus::accepted(true)), (0x85, 0x87));
+        }
+
+        #[test]
+        fn the_user_of_a_session() {
+            // A sessão 0 é a dos serviços: ninguém entra nela. Um número que não existe também não tem.
+            assert_eq!(session_user(u32::MAX - 1), "");
+            let mut session = 0u32;
+            #[link(name = "kernel32")]
+            unsafe extern "system" {
+                fn ProcessIdToSessionId(process: u32, session: *mut u32) -> i32;
+            }
+            // SAFETY: `session` é desta função.
+            assert_ne!(unsafe { ProcessIdToSessionId(std::process::id(), &mut session) }, 0);
+            if session != 0 {
+                let user = session_user(session).to_lowercase();
+                assert!(user.ends_with(&std::env::var("USERNAME").unwrap_or_default().to_lowercase()), "o usuário desta sessão");
+            }
+        }
     }
 }

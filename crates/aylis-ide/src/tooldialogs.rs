@@ -547,7 +547,7 @@ pub fn translations(ui: &mut Ui, state: &Shared, ids: &Ids) {
                     Err(_) => l.clone(),
                 })
                 .collect();
-            let _ = ui.set_prop(lang, "items", items.join(";"));
+            let _ = ui.set_prop(lang, "items", aylis_core::texts(items.iter().map(|s| s.to_string())));
             let index = list.iter().position(|l| l == selected).unwrap_or(0);
             let _ = ui.set_prop(lang, "item_index", index as i64);
             *languages.borrow_mut() = list;

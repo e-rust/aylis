@@ -1,7 +1,8 @@
 //! O transporte do MCP ("streamable HTTP"): `POST /mcp` com JSON-RPC, resposta em
 //! `application/json`, e o `GET /mcp` (`text/event-stream`), por onde vão os avisos do servidor
-//! (o `list_changed`), só em `127.0.0.1`. Todo pedido precisa do token
-//! (`Authorization: Bearer ...`) e de uma origem local (o `Origin` de uma página de outro site
+//! (o `list_changed`). Nasce só em `127.0.0.1`, e todo pedido precisa do token
+//! (`Authorization: Bearer ...`); atender a rede e dispensar o token são escolhas do app
+//! ([`Access`]). Sempre, uma origem local (o `Origin` de uma página de outro site
 //! é recusado: sem isso, um site aberto no navegador falaria com o app pelo DNS rebinding).
 //!
 //! Serve à IDE (o MCP dela) e ao componente [`McpServer`](super::McpServer) dos apps: quem
@@ -35,8 +36,31 @@ type Listeners = Arc<Mutex<Vec<TcpStream>>>;
 /// O servidor ligado; parar (ou soltar) fecha o socket.
 pub struct HttpServer {
     port: u16,
+    network: bool,
     stop: Arc<AtomicBool>,
     listeners: Listeners,
+}
+
+/// Quem o servidor atende.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Access {
+    /// Os outros aparelhos da rede também; desligado, só este computador (`127.0.0.1`).
+    pub network: bool,
+    /// O segredo que todo pedido traz; `None`: qualquer um que alcance a porta é atendido.
+    pub token: Option<String>,
+}
+
+/// O endereço deste computador na rede (o da rota de saída; nada é enviado); sem rede, o
+/// `127.0.0.1`.
+fn network_address() -> std::net::IpAddr {
+    let local = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
+    let route = || {
+        let socket = std::net::UdpSocket::bind(("0.0.0.0", 0)).ok()?;
+        // Um endereço reservado para documentação: só escolhe a placa de rede.
+        socket.connect(("192.0.2.1", 9)).ok()?;
+        Some(socket.local_addr().ok()?.ip())
+    };
+    route().filter(|ip| !ip.is_unspecified()).unwrap_or(local)
 }
 
 impl HttpServer {
@@ -58,9 +82,9 @@ impl HttpServer {
         self.port
     }
 
-    /// O endereço que os clientes MCP usam.
+    /// O endereço que os clientes MCP usam (atendendo a rede, o deste computador nela).
     pub fn url(&self) -> String {
-        format!("http://127.0.0.1:{}/mcp", self.port)
+        if self.network { format!("http://{}:{}/mcp", network_address(), self.port) } else { format!("http://127.0.0.1:{}/mcp", self.port) }
     }
 
     pub fn stop(&self) {
@@ -85,10 +109,16 @@ impl Drop for HttpServer {
 /// Liga o servidor em `127.0.0.1:port` (0: uma porta livre); só atende quem traz `token`.
 /// `thread` dá nome às threads (aparece no depurador).
 pub fn start(port: u16, token: String, thread: &str, handler: Handler) -> Result<HttpServer, String> {
-    if token.len() < 16 {
+    start_with(port, Access { network: false, token: Some(token) }, thread, handler)
+}
+
+/// Como o [`start`], atendendo quem o `access` disser.
+pub fn start_with(port: u16, access: Access, thread: &str, handler: Handler) -> Result<HttpServer, String> {
+    let Access { network, token } = access;
+    if token.as_ref().is_some_and(|t| t.len() < 16) {
         return Err("MCP: o token precisa de pelo menos 16 caracteres".into());
     }
-    let listener = TcpListener::bind(("127.0.0.1", port)).map_err(|e| format!("MCP: porta {port}: {e}"))?;
+    let listener = TcpListener::bind((if network { "0.0.0.0" } else { "127.0.0.1" }, port)).map_err(|e| format!("MCP: porta {port}: {e}"))?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
@@ -113,7 +143,7 @@ pub fn start(port: u16, token: String, thread: &str, handler: Handler) -> Result
                 let spawned = std::thread::Builder::new().name(format!("{name}-conexao")).spawn({
                     let open = open.clone();
                     move || {
-                        serve(stream, &token, &*handler, &hearers);
+                        serve(stream, token.as_deref(), &*handler, &hearers);
                         open.fetch_sub(1, Ordering::SeqCst);
                     }
                 });
@@ -124,7 +154,7 @@ pub fn start(port: u16, token: String, thread: &str, handler: Handler) -> Result
             }
         })
         .map_err(|e| e.to_string())?;
-    Ok(HttpServer { port, stop, listeners })
+    Ok(HttpServer { port, network, stop, listeners })
 }
 
 /// Uma requisição HTTP: método, caminho, cabeçalhos (minúsculos) e corpo.
@@ -226,7 +256,7 @@ fn close_gracefully(stream: &mut TcpStream) {
     while matches!(std::io::Read::read(stream, &mut sink), Ok(n) if n > 0) {}
 }
 
-fn serve(mut stream: TcpStream, token: &str, handler: &(dyn Fn(Value) -> Option<Value> + Send + Sync), listeners: &Listeners) {
+fn serve(mut stream: TcpStream, token: Option<&str>, handler: &(dyn Fn(Value) -> Option<Value> + Send + Sync), listeners: &Listeners) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
     let Ok(clone) = stream.try_clone() else { return };
     let Some(req) = read_request(&mut BufReader::new(clone)) else {
@@ -235,7 +265,7 @@ fn serve(mut stream: TcpStream, token: &str, handler: &(dyn Fn(Value) -> Option<
     if !local_origin(req.header("origin")) {
         return respond(&mut stream, "403 Forbidden", None);
     }
-    if !authorized(req.header("authorization"), token) {
+    if token.is_some_and(|t| !authorized(req.header("authorization"), t)) {
         return respond(&mut stream, "401 Unauthorized", None);
     }
     if req.path.split('?').next() != Some("/mcp") {

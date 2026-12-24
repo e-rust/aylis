@@ -14,8 +14,8 @@ pub struct Export {
     pub data_source: Option<ComponentId>,
     /// Quem grava o arquivo (um provedor de exportação); sem ele, CSV.
     pub provider: Option<ComponentId>,
-    /// Os campos, separados por `;` (vazio: os visíveis, na ordem do dataset).
-    pub fields: String,
+    /// Os campos (vazio: os visíveis, na ordem do dataset).
+    pub fields: Vec<String>,
     /// O nome da aba (onde o formato tem abas). No XLSX, os caracteres que o Excel não aceita
     /// (`[ ] : * ? / \`) viram `_` e o nome fica com até 31 caracteres.
     pub sheet_name: String,
@@ -27,7 +27,7 @@ pub struct Export {
 
 impl Default for Export {
     fn default() -> Self {
-        Self { data_source: None, provider: None, fields: String::new(), sheet_name: "Dados".into(), display_text: true }
+        Self { data_source: None, provider: None, fields: Vec::new(), sheet_name: "Dados".into(), display_text: true }
     }
 }
 
@@ -39,7 +39,7 @@ impl Component for Export {
     properties! {
         data_source: Option<ComponentId> => "Data",
         provider: Option<ComponentId> => "Data",
-        fields: String as List => "Data",
+        fields: Vec<String> => "Data",
         sheet_name: String => "Data",
         display_text: bool => "Data",
     }
@@ -109,10 +109,10 @@ pub(crate) fn table_of(ui: &Ui, e: &Export) -> Result<ExportTable, String> {
         .and_then(|s| s.data_set)
         .ok_or_else(|| t("o Export precisa de um data_source ligado a um dataset"))?;
     let v = view(ui, ds);
-    let names: Vec<String> = if e.fields.trim().is_empty() {
+    let names: Vec<String> = if e.fields.is_empty() {
         v.field_names().into_iter().filter(|n| v.field(n).is_ok_and(|f| f.visible)).collect()
     } else {
-        e.fields.split(';').map(|f| f.trim().to_string()).filter(|f| !f.is_empty()).collect()
+        e.fields.iter().map(String::as_str).map(|f| f.trim().to_string()).filter(|f| !f.is_empty()).collect()
     };
     let mut columns = Vec::new();
     let mut as_text = Vec::new();

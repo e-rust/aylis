@@ -18,11 +18,17 @@ http = ["dep:ureq"]
 # em `.opus`: o `opus-rs` (Rust puro, sem dependências, BSD-3) e o leitor de Matroska/WebM do
 # Symphonia. Desligada por padrão (veja docs/medidas.md); no navegador, o `<video>` já toca Opus.
 opus = ["dep:opus-rs", "symphonia/mkv"]
+# Gravar MKV sem recodificar (`PacketWriter`, o que já foi gravado sobrevive a uma queda): a
+# `webm-iterable` (Rust puro, MIT). O MP4 não precisa dela.
+mkv = ["dep:webm-iterable", "symphonia/mkv"]
+# O provedor FFmpeg do decodificador de pacotes (`FfmpegPacketDecoder`). As bibliotecas são
+# carregadas em execução: compila sem o FFmpeg, e sem ele instalado o provedor avisa.
+ffmpeg = ["dep:libloading"]
 # Liga o teste `busy_ui_thread`, que mexe no mouse de verdade e abre janelas (fora do `test-all`).
 real-input = []
 
 [dependencies]
-aylis-core = { version = "0.32.2", path = "../aylis-core" }
+aylis-core = { version = "=0.33.0", path = "../aylis-core" }
 symphonia = { version = "0.5", default-features = false, features = ["mp3", "aac", "isomp4", "flac", "vorbis", "ogg", "wav", "aiff", "pcm", "adpcm"] }
 cpal = "0.18"
 # Foto da câmera em PNG.
@@ -32,6 +38,8 @@ png = "0.18"
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 # O decodificador e o codificador de Opus (feature `opus`).
 opus-rs = { version = "0.1.42", optional = true }
+# O Matroska da feature `mkv`.
+webm-iterable = { version = "0.7", optional = true }
 # As saídas (`output`) e as fontes do mixer (`sources`) são listas de registros em JSON.
 serde_json = "1"
 # Os registros dos eventos (o `on_probe` do `MediaInfo`).
@@ -39,6 +47,8 @@ serde = { version = "1", features = ["derive"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 ureq = { version = "3", optional = true }
+# As bibliotecas do FFmpeg carregadas em execução (feature `ffmpeg`; a versão que o workspace já tem).
+libloading = { version = "0.8", optional = true }
 
 [target.'cfg(windows)'.dependencies]
 # O `#[implement]` do aviso da ativação do loopback por processo usa o `windows_core` direto.
@@ -54,6 +64,8 @@ windows = { version = "0.62", features = [
     "Win32_Media_MediaFoundation",
     # As entradas e saídas padrão de cada papel (IMMDeviceEnumerator) e o loopback por processo.
     "Win32_Media_Audio",
+    # O nível e o mudo dos aparelhos de som.
+    "Win32_Media_Audio_Endpoints",
     "Win32_System_Threading",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
@@ -61,8 +73,9 @@ windows = { version = "0.62", features = [
     # As texturas e cercas compartilhadas do vídeo (CreateSharedHandle).
     "Win32_Security",
     "Win32_System_Variant",
-    # Quem mais usa o microfone (`mic_users.rs`): o ConsentStore do registro.
-    "Win32_System_Registry",
+    # Quem mais usa o microfone (`mic_users.rs`): o nome do aparelho de cada sessão.
+    "Win32_Devices_FunctionDiscovery",
+    "Win32_UI_Shell_PropertiesSystem",
     # A captura da tela (`screen_capture_windows.rs`): o Windows.Graphics.Capture, o cursor à
     # parte e o relógio dos quadros.
     "Foundation",
@@ -80,7 +93,7 @@ windows = { version = "0.62", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 # O pid de quem usa o microfone, pelo caminho do executável (`mic_users.rs`).
-aylis-controls-system = { version = "0.32.2", path = "../aylis-controls-system" }
+aylis-controls-system = { version = "=0.33.0", path = "../aylis-controls-system" }
 
 # Linux: o GStreamer, carregado na hora (dlopen).
 [target.'cfg(target_os = "linux")'.dependencies]

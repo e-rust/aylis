@@ -10,8 +10,8 @@ com herança de forms ou com um evento global da aplicação.
 | Propriedade | O que faz |
 |---|---|
 | `scope` | `form` (só os componentes do form onde ele está) ou `application` (todos os forms) |
-| `events` | os eventos que ele recebe, separados por `;` (`on_click;before_delete`); vazio = todos, menos os contínuos |
-| `classes` | as classes que ele recebe (`Button;DataGrid`); vazio = todas |
+| `events` | os eventos que ele recebe (`["on_click", "before_delete"]`); vazio = todos, menos os contínuos |
+| `classes` | as classes que ele recebe (`["Button", "DataGrid"]`); vazio = todas |
 | `enabled` | desligado, não intercepta |
 
 Os contínuos (mover o mouse, rolar, redimensionar, o `on_timer` e os outros que se juntam)

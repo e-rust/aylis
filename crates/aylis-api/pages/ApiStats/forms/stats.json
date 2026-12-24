@@ -675,7 +675,7 @@
           {
             "class": "SegmentedControl",
             "name": "segPeriod",
-            "items": "1 hora;24 horas;7 dias;30 dias",
+            "items": ["1 hora", "24 horas", "7 dias", "30 dias"],
             "item_index": 1,
             "height": 36,
             "align": "top",
@@ -807,7 +807,7 @@
               {
                 "class": "SegmentedControl",
                 "name": "segGroup",
-                "items": "10 s;1 min;5 min;15 min;30 min;1 h",
+                "items": ["10 s", "1 min", "5 min", "15 min", "30 min", "1 h"],
                 "item_index": 0,
                 "width": 420,
                 "align": "right",

@@ -612,7 +612,7 @@ pub fn open_project_dialog(state: &Shared, ids: &Ids) {
 pub fn open_project(ui: &mut Ui, state: &Shared, ids: &Ids, path: &Path) {
     // O caminho sem "..": os pontos de parada e as janelas de código comparam por ele.
     let path = &crate::debugger::norm(path);
-    let project = match Project::open(path) {
+    let mut project = match Project::open(path) {
         Ok(p) => p,
         // De um aylis anterior: a IDE não abre (só o próprio formato), mas oferece converter
         // com o aylis-migrate (que faz uma cópia antes) e abre em seguida.
@@ -642,6 +642,7 @@ pub fn open_project(ui: &mut Ui, state: &Shared, ids: &Ids, path: &Path) {
         return;
     }
     crate::host::prefetch_gpu_adapters();
+    crate::aylis_version::hold(&mut project);
     let main = project.main_form.clone();
     let doc = project_document(&project, &main, None);
     let mut st = state.borrow_mut();

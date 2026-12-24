@@ -20,7 +20,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("Switch", &[("checked", true.into())]),
         ("ProgressBar", &[("value", 65.0.into())]),
         ("TrackBar", &[("value", 40.0.into())]),
-        ("ComboBox", &[("items", "Um;Dois".into()), ("item_index", PropValue::Int(0))]),
+        ("ComboBox", &[("items", PropValue::from(["Um", "Dois"])), ("item_index", PropValue::Int(0))]),
         ("Chip", &[("text", "Filtro".into())]),
         ("Badge", &[("text", "12".into())]),
         ("Banner", &[("title", "Aviso".into()), ("text", "Algo aconteceu".into())]),

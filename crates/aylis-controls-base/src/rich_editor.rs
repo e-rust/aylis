@@ -768,7 +768,7 @@ type Snapshot = (Doc, usize, usize);
 /// ferramentas.
 ///
 /// - `html`: o conteúdo (lido e escrito; muda a cada edição);
-/// - `toolbar`: os botões, separados por `;` (`|` é um separador): `bold`, `italic`,
+/// - `toolbar`: a lista dos botões (`|` é um separador): `bold`, `italic`,
 ///   `underline`, `strike`, `size` (menu com os 7 tamanhos), `size-1` a `size-7` (um
 ///   tamanho direto), `h1`, `h2`, `h3`, `p`, `unordered`, `ordered`, `left`, `center`,
 ///   `right`, `justify`, `link`, `undo`, `redo` e `removeFormat`; vazio esconde a barra;
@@ -788,9 +788,9 @@ pub struct RichEditor {
     pub base: ControlBase,
     /// O conteúdo em HTML (lido e escrito; muda a cada edição).
     pub html: String,
-    /// Os botões da barra, separados por `;` (`|` é um separador): `bold`, `italic`, `h1`,
+    /// Os botões da barra (`|` é um separador): `bold`, `italic`, `h1`,
     /// `link`, `undo`... Vazio esconde a barra.
-    pub toolbar: String,
+    pub toolbar: Vec<String>,
     /// O texto apagado mostrado com o conteúdo vazio.
     pub placeholder: String,
     /// Só leitura: dá para selecionar e copiar, mas não editar.
@@ -854,7 +854,7 @@ impl Default for RichEditor {
         Self { overscroll: aylis_core::Overscroll::Auto,
             base,
             html: String::new(),
-            toolbar: DEFAULT_TOOLBAR.into(),
+            toolbar: aylis_core::texts(DEFAULT_TOOLBAR.split(';')),
             placeholder: "Digite aqui…".into(),
             read_only: false,
             text_menu: true,
@@ -1365,7 +1365,7 @@ impl RichEditor {
     // Barra e layout
 
     fn tools(&self) -> Vec<&str> {
-        self.toolbar.split(';').map(str::trim).filter(|t| *t == "|" || TOOLS.contains(t) || size_name(t).is_some()).collect()
+        self.toolbar.iter().map(String::as_str).map(str::trim).filter(|t| *t == "|" || TOOLS.contains(t) || size_name(t).is_some()).collect()
     }
 
     /// Os botões (nome e retângulo; os separadores também) e a altura da barra.
@@ -1734,7 +1734,7 @@ impl Component for RichEditor {
     properties! {
         overscroll: aylis_core::Overscroll => "Behavior",
         html: String => "Data",
-        toolbar: String as List => "Appearance",
+        toolbar: Vec<String> => "Appearance",
         placeholder: String => "Appearance",
         read_only: bool => "Behavior",
         text_menu: bool => "Behavior";

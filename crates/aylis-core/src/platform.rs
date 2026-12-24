@@ -1842,6 +1842,21 @@ pub trait DesktopService {
     fn run_elevated(&mut self, _program: &str, _args: &[String]) -> Result<(), String> {
         Err(crate::messages::t("Abrir como administrador não existe nesta plataforma."))
     }
+    /// Como o [`run_elevated`](Self::run_elevated), mas espera o programa acabar (numa thread) e
+    /// entrega o código de saída a `done`; `hidden` abre sem janela.
+    fn run_elevated_wait(&mut self, _program: &str, _args: &[String], _hidden: bool, done: Box<dyn FnOnce(Result<i32, String>) + Send>) {
+        done(Err(crate::messages::t("Abrir como administrador não existe nesta plataforma.")));
+    }
+    /// O app no firewall (veja [`Ui::firewall_status`](crate::Ui::firewall_status)); `None`: o
+    /// sistema não diz.
+    fn firewall_status(&self) -> Option<crate::firewall::FirewallStatus> {
+        None
+    }
+    /// Libera o app no firewall (veja [`Ui::firewall_allow`](crate::Ui::firewall_allow)). `done`
+    /// pode ser chamado em outra thread.
+    fn firewall_allow(&mut self, _public: bool, done: Box<dyn FnOnce(Result<crate::firewall::FirewallStatus, String>) + Send>) {
+        done(Err(crate::messages::t("Liberar o app no firewall só existe no Windows.")));
+    }
     /// Reabre este app como administrador com `args` (veja
     /// [`Ui::relaunch_elevated`](crate::Ui::relaunch_elevated)); quem chama encerra este.
     fn relaunch_elevated(&mut self, _args: &[String]) -> Result<(), String> {
@@ -1861,11 +1876,21 @@ pub trait DesktopService {
     fn do_not_disturb(&self) -> Option<bool> {
         None
     }
-    /// Começa a arrastar `paths` para fora da janela (o arrasto do sistema: soltar no Explorer,
-    /// no e-mail). Volta quando o arrasto termina: `true` se alguém aceitou. O laço da tela
-    /// continua rodando enquanto isso (os vídeos e os timers).
-    fn drag_files(&mut self, _form: crate::ComponentId, _paths: &[String]) -> Result<bool, String> {
+    /// Começa a arrastar `files` para fora da janela (o arrasto do sistema: soltar no Explorer, no
+    /// Finder, no e-mail). `ended` diz, no fim, se alguém aceitou. Pode voltar só no fim (o
+    /// Windows) ou logo (o macOS); o laço da tela continua rodando enquanto isso (os vídeos e os
+    /// timers).
+    fn drag_files(&mut self, _form: crate::ComponentId, _files: &crate::virtual_files::DraggedFiles, _ended: Box<dyn FnOnce(bool) + Send>) -> Result<(), String> {
         Err(crate::messages::t("Arrastar arquivos para fora não existe neste sistema."))
+    }
+    /// Se o sistema aceita arquivos virtuais na área de transferência e no arrasto.
+    fn virtual_files_support(&self) -> crate::virtual_files::VirtualFilesSupport {
+        Default::default()
+    }
+    /// Põe os arquivos virtuais na área de transferência (veja
+    /// [`Ui::copy_virtual_files`](crate::Ui::copy_virtual_files)).
+    fn copy_virtual_files(&mut self, _source: std::sync::Arc<dyn crate::virtual_files::VirtualFileSource>) -> Result<(), String> {
+        Err(crate::virtual_files::unsupported())
     }
     /// As teclas modificadoras apertadas agora no sistema (só `ctrl`, `shift`, `alt` e `meta`),
     /// também com outro programa em primeiro plano (veja
@@ -2225,6 +2250,9 @@ pub struct Services {
     /// Os atalhos globais, que valem com o app fora de foco (o `GlobalHotkey`): ponha com
     /// [`Ui::install_global_hotkeys`](crate::Ui::install_global_hotkeys).
     pub global_hotkeys: Option<Box<dyn crate::keys::GlobalHotkeyService>>,
+    /// O teclado e o mouse simulados para outros programas (o `InputSimulator`): ponha com
+    /// [`Ui::install_input_simulation`](crate::Ui::install_input_simulation).
+    pub input_simulation: Option<Box<dyn crate::input_simulation::InputSimulationService>>,
 }
 
 /// Uma tag NFC encostada.

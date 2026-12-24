@@ -11,7 +11,9 @@
 //!   `hit_test = false` deixam o ponteiro passar para os filhos e para o que está atrás;
 //! - controles desabilitados (ou com algum ancestral desabilitado) não recebem eventos;
 //! - ao pressionar o botão principal, o controle "captura" o ponteiro: recebe os
-//!   movimentos e o soltar mesmo fora dele;
+//!   movimentos e o soltar mesmo fora dele. O botão do meio e o direito do mouse também (o
+//!   arrasto da vista de um editor), até ele mesmo ser solto; o menu de contexto continua sendo
+//!   o de quem está embaixo do ponteiro ao soltar;
 //! - o clique só acontece se o botão for solto sobre o mesmo controle;
 //! - a roda vai para o controle sob o ponteiro e sobe para os pais até alguém tratar;
 //! - o teclado vai para o controle com foco e sobe para os pais até alguém tratar;
@@ -125,6 +127,10 @@ pub(crate) struct InputState {
     /// calculado na saída: o controle sob o mouse pode já ter sido liberado.
     hover_path: Vec<ComponentId>,
     captured: Option<ComponentId>,
+    /// Quem recebeu o apertar do botão do meio ou do direito do mouse, e qual dos dois: segue
+    /// recebendo os movimentos e o soltar dele. Separado do principal, que tem os seus (o clique,
+    /// o arrasto entre controles, o toque).
+    other_captured: Option<(ComponentId, PointerButton)>,
     focused: Option<ComponentId>,
     /// O foco veio de um clique ou toque (não do teclado): o anel de foco só aparece nos
     /// campos de texto, como o `:focus-visible` dos navegadores.
@@ -302,6 +308,9 @@ impl InputState {
         gone(&mut self.hovered);
         self.hover_path.retain(|c| !freed.contains(c));
         gone(&mut self.captured);
+        if self.other_captured.is_some_and(|(c, _)| freed.contains(&c)) {
+            self.other_captured = None;
+        }
         gone(&mut self.focused);
         if let Some(t) = &mut self.touch {
             gone(&mut t.target);
@@ -485,21 +494,27 @@ impl Ui {
         if paths.is_empty() || !self.contains(source) {
             return;
         }
-        let root = self.root_of(source);
-        self.extension::<FilesDragOut>().0 = Some((root, source, paths));
+        self.begin_drag_out(source, crate::virtual_files::DraggedFiles::Paths(paths));
+    }
+
+    pub(crate) fn begin_drag_out(&mut self, source: ComponentId, files: crate::virtual_files::DraggedFiles) {
+        if self.contains(source) {
+            let root = self.root_of(source);
+            self.extension::<FilesDragOut>().0 = Some((root, source, files));
+        }
     }
 
     /// O arrasto de arquivos pedido no form `root`, para a plataforma começar o do sistema (o
-    /// mouse saiu da janela com o botão apertado): a origem e os caminhos. O arrasto de dentro do
+    /// mouse saiu da janela com o botão apertado): a origem e os arquivos. O arrasto de dentro do
     /// app, se havia, é cancelado.
-    pub fn take_files_drag(&mut self, root: ComponentId) -> Option<(ComponentId, Vec<String>)> {
+    pub fn take_files_drag(&mut self, root: ComponentId) -> Option<(ComponentId, crate::virtual_files::DraggedFiles)> {
         let pending = self.extension::<FilesDragOut>().0.take();
-        let (r, source, paths) = pending?;
+        let (r, source, files) = pending?;
         if r != root || !self.contains(source) {
             return None;
         }
         self.cancel_drag(root);
-        Some((source, paths))
+        Some((source, files))
     }
 
     /// Há arquivos esperando o mouse sair da janela do form `root`.
@@ -515,17 +530,16 @@ impl Ui {
         }
     }
 
-    /// Arrasta os arquivos já, pelo serviço da plataforma (o que ela faz ao ver o mouse sair).
-    pub fn drag_files_now(&mut self, source: ComponentId, paths: &[String]) -> std::result::Result<bool, String> {
+    /// Arrasta os arquivos já, pelo serviço da plataforma (o que ela faz ao ver o mouse sair). O
+    /// `on_drag_end` da origem vem quando o arrasto termina.
+    pub fn drag_files_now(&mut self, source: ComponentId, files: &crate::virtual_files::DraggedFiles) -> std::result::Result<(), String> {
         let form = self.root_of(source);
-        let result = match self.services_mut().desktop.as_mut() {
-            Some(d) => d.drag_files(form, paths),
+        let poster = self.poster();
+        let ended = Box::new(move |accepted| poster.post_to(source, move |ui| ui.files_drag_ended(source, accepted)));
+        match self.services_mut().desktop.as_mut() {
+            Some(d) => d.drag_files(form, files, ended),
             None => Err(crate::messages::t("Arrastar arquivos para fora não existe neste sistema.")),
-        };
-        if let Ok(accepted) = result {
-            self.files_drag_ended(source, accepted);
         }
-        result
     }
 
     /// Os arquivos saíram de cima de `id` (foram para outro, saíram da janela, foram soltos).
@@ -892,7 +906,8 @@ impl Ui {
         let at = (event.kind != PointerKind::Touch).then_some(event.position);
         let before = std::mem::replace(&mut self.input_state(root).pointer, at);
         self.reveal_moved(root, before, at);
-        let target = self.input_state(root).captured.or(hit);
+        let state = self.input_state(root);
+        let target = state.captured.or(state.other_captured.map(|(c, _)| c)).or(hit);
         if let Some(target) = target {
             let e = PointerEvent { position: self.local_point(target, event.position), ..event };
             self.fire(target, "on_pointer_move", &EventArgs::Pointer(e));
@@ -1036,6 +1051,8 @@ impl Ui {
         if event.button == PointerButton::Primary {
             state.captured = Some(target);
             state.press = Some(Press { target, position: event.position, time: now, touch, fired: false, menu: false });
+        } else if !touch && matches!(event.button, PointerButton::Middle | PointerButton::Secondary) {
+            state.other_captured = Some((target, event.button));
         }
 
         if event.button == PointerButton::Primary {
@@ -1072,7 +1089,10 @@ impl Ui {
         self.fire_pressed_outside(outside, PointerEvent { click_count, ..event });
         // O botão do meio que o controle não usou (a aba fecha com ele): a rolagem automática.
         if event.button == PointerButton::Middle && event.kind == PointerKind::Mouse && !used {
-            self.middle_scroll_start(root, target, event.position);
+            if self.middle_scroll_start(root, target, event.position) {
+                // O gesto agora é da rolagem: o soltar dela não chega ao controle.
+                self.input_state(root).other_captured = None;
+            }
         }
     }
 
@@ -1256,10 +1276,11 @@ impl Ui {
             state.touch = None;
             return;
         }
+        let state = self.input_state(root);
         let captured = if event.button == PointerButton::Primary {
-            self.input_state(root).captured.take()
+            state.captured.take()
         } else {
-            None
+            state.other_captured.take_if(|(_, button)| *button == event.button).map(|(c, _)| c)
         };
         let hit = self.enabled_hit(root, event.position);
         let Some(target) = captured.or(hit).filter(|&t| self.contains(t)) else { return };
@@ -1299,8 +1320,9 @@ impl Ui {
             }
         }
         self.click_source = outer;
-        if event.button == PointerButton::Secondary && hit == Some(target) {
-            self.open_popup_menu(target, event.position);
+        // O menu é o de quem está embaixo do ponteiro, mesmo que o soltar tenha ido a outro.
+        if let Some(hit) = hit.filter(|&h| event.button == PointerButton::Secondary && self.contains(h)) {
+            self.open_popup_menu(hit, event.position);
         }
         // O controle pode ter mudado de lugar durante o clique.
         self.set_hover(root, self.enabled_hit(root, event.position));
@@ -1803,7 +1825,8 @@ impl Ui {
         self.hide_hint(root);
         let before = self.input_state(root).pointer.take();
         self.reveal_moved(root, before, None);
-        if self.input_state(root).captured.is_none() {
+        let state = self.input_state(root);
+        if state.captured.is_none() && state.other_captured.is_none() {
             self.set_hover(root, None);
         }
     }
@@ -1826,6 +1849,9 @@ impl Ui {
             if self.contains(captured) {
                 self.deliver(captured, |c, ctx| c.pointer_cancel(ctx));
             }
+        }
+        if let Some((captured, _)) = self.input_state(root).other_captured.take().filter(|(c, _)| self.contains(*c)) {
+            self.deliver(captured, |c, ctx| c.pointer_cancel(ctx));
         }
         self.set_hover(root, None);
     }
@@ -2397,19 +2423,19 @@ impl Ui {
         self.set_focus(order[next])
     }
 
-    /// A ordem do Tab no form: a lista `tab_order` do form (nomes separados por `;`, de
+    /// A ordem do Tab no form: a lista `tab_order` do form (nomes, de
     /// qualquer nível) e depois os que não estão nela, na ordem da árvore. Só entra quem
     /// pode receber o foco agora (visível, habilitado, `tab_stop`).
     pub fn tab_order(&self, root: ComponentId) -> Vec<ComponentId> {
         let mut natural = Vec::new();
         self.collect_tab_order(root, &mut natural);
-        let custom = match self.get_prop(root, "tab_order") {
-            Ok(crate::prop::PropValue::String(s)) if !s.trim().is_empty() => s,
-            _ => return natural,
-        };
+        let custom = self.get_prop(root, "tab_order").and_then(|v| v.to_list()).unwrap_or_default();
+        if custom.is_empty() {
+            return natural;
+        }
         let mut order: Vec<ComponentId> = custom
-            .split(';')
-            .map(str::trim)
+            .iter()
+            .map(|n| n.trim())
             .filter(|n| !n.is_empty())
             .filter_map(|n| self.find_in(root, n))
             .filter(|id| natural.contains(id))
@@ -2875,9 +2901,9 @@ fn drag_accepted(answer: &crate::question::Answer) -> bool {
 }
 
 /// O arrasto de arquivos para fora pedido ([`Ui::begin_drag_files`]): o form, a origem e os
-/// caminhos, até o mouse sair da janela ou o botão subir.
+/// arquivos, até o mouse sair da janela ou o botão subir.
 #[derive(Default)]
-pub(crate) struct FilesDragOut(pub(crate) Option<(ComponentId, ComponentId, Vec<String>)>);
+pub(crate) struct FilesDragOut(pub(crate) Option<(ComponentId, ComponentId, crate::virtual_files::DraggedFiles)>);
 
 /// A composição do IME em curso: o controle, o texto e o cursor dentro dele.
 #[derive(Default)]

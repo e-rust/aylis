@@ -274,8 +274,13 @@ fn the_sites_that_may_call_the_api() {
     assert_eq!(dialog(ui), editing, "o caminho não faz parte da origem");
     assert!(texts(ui).iter().any(|t| t.contains("cors_origins")), "{:?}", texts(ui));
     ui.set_prop(m, "text", "https://app.exemplo.com/\nhttp://localhost:5173").unwrap();
+    fill(ui, "Outros cabeçalhos", "X Empresa");
     accept(ui);
-    assert_eq!(Routes::load(&state).server.unwrap().cors_origins, "https://app.exemplo.com;http://localhost:5173");
+    assert_eq!(dialog(ui), editing, "um nome de cabeçalho não tem espaço");
+    fill(ui, "Outros cabeçalhos", "X-Empresa; X-Versao");
+    accept(ui);
+    let server = Routes::load(&state).server.unwrap();
+    assert_eq!((server.cors_origins.as_str(), server.cors_headers.as_str()), ("https://app.exemplo.com;http://localhost:5173", "X-Empresa;X-Versao"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -484,12 +489,12 @@ fn the_wizard_creates_an_api_in_any_ide_language() {
     let d = dialog(ui);
     // Na ordem da tela: o tipo e o modelo.
     let combos: Vec<ComponentId> = all(ui, d).into_iter().filter(|&id| ui.get::<ComboBox>(id).is_some()).collect();
-    let of = |ui: &Ui, n: usize| combos.iter().copied().find(|&id| ui.get::<ComboBox>(id).unwrap().items.split(';').count() == n);
+    let of = |ui: &Ui, n: usize| combos.iter().copied().find(|&id| ui.get::<ComboBox>(id).unwrap().items.len() == n);
     let kind = of(ui, ProjectKind::ALL.len()).expect("o combo do tipo");
     let index = ProjectKind::ALL.iter().position(|k| *k == ProjectKind::Service).unwrap();
     ui.get_mut::<ComboBox>(kind).unwrap().item_index = index as i64;
     ui.fire(kind, "on_change", &aylis_core::EventArgs::None);
-    let template = combos.iter().copied().find(|&id| ui.get::<ComboBox>(id).unwrap().items.ends_with(";API")).expect("o combo do modelo");
+    let template = combos.iter().copied().find(|&id| ui.get::<ComboBox>(id).unwrap().items.last().is_some_and(|i| i == "API")).expect("o combo do modelo");
     ui.get_mut::<ComboBox>(template).unwrap().item_index = 1;
     ui.fire(template, "on_change", &aylis_core::EventArgs::None);
     // O nome e a pasta são os dois primeiros campos, na ordem da tela.
@@ -689,6 +694,10 @@ fn the_statistics_and_the_custom_pages() {
         fill(ui, caption, right);
     }
     fill(ui, "Chamadas por rota", "");
+    let token = editor(ui, "Variável do token");
+    assert!(ui.control(token).unwrap().enabled());
+    fill(ui, "Quem vê a página", "Público na rede, sem token");
+    assert!(!ui.control(token).unwrap().enabled(), "público não tem token");
     // A personalizada: só ela se abre e se publica.
     let open = button(ui, "Abrir o projeto");
     assert!(!ui.control(open).unwrap().enabled());
@@ -699,7 +708,7 @@ fn the_statistics_and_the_custom_pages() {
     assert!(custom.form("frmStats").is_some() && custom.dir().join("rust/src/forms/stats.rs").is_file());
     accept(ui);
     let server = Routes::load(&state).server.unwrap();
-    assert!(server.metrics);
+    assert!(server.metrics && server.stats == aylis_api::ApiStats::Public);
     assert_eq!((server.stats_path.as_str(), server.stats_page.as_str(), server.stats_days, server.stats_calls), ("/numeros", "assets/stats", 7, 10_000));
 
     // Desligar a página guarda o resto; a pronta volta a valer.

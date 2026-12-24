@@ -40,6 +40,8 @@
 //! | [`AppLink`] | abrir endereços e outros apps, compartilhar, receber links e o que foi compartilhado |
 //! | [`UrlScheme`] | um prefixo de URL próprio (`meuapp://`) que abre o app e entrega o endereço no `on_link` |
 //! | [`KeyboardCapture`] | as teclas do sistema (Windows/Super, Alt+Tab, Ctrl+Esc) para a janela em foco |
+//! | [`InputSimulator`] | digitar e clicar em qualquer programa |
+//! | [`VirtualFiles`] | copiar e arrastar para fora arquivos lidos só na hora |
 //! | [`SystemBars`] | a cor da barra de status e da de navegação do celular, a cor dos ícones e esconder as barras |
 //! | [`AnimatedText`] | texto com efeitos de entrada, saída e contínuos (apresentações) |
 //! | [`MessageDialog`], [`message_dlg`], [`show_message`], [`toast`] | caixas de mensagem e o aviso rápido (o toast do Android) |
@@ -65,7 +67,7 @@ pub use aylis_controls_charts::{
     unproject,
 };
 pub use aylis_controls_device::{
-    AppLink, BackgroundService, Battery, Biometrics, Bluetooth, KeyboardCapture, LocalStorage, Nfc, parse_hex, Compass, Gamepad, LightSensor, Location, LockScreen, MotionSensor, Network, Permissions, Phone, ProximitySensor,
+    AppLink, BackgroundService, Battery, Biometrics, Bluetooth, InputSimulator, VirtualFiles, VirtualFileItem, KeyboardCapture, LocalStorage, Nfc, parse_hex, Compass, Gamepad, LightSensor, Location, LockScreen, MotionSensor, Network, Permissions, Phone, ProximitySensor,
     PictureInPicture, PushNotifications, PushTrigger, WakeAppAction, NotifyAction, Ringtone,
     Screen, ServiceTypes, SystemBars, SystemCall, SchemeRegister, UrlScheme, Vibration,
 };
@@ -189,6 +191,7 @@ pub fn register(ui: &mut Ui) {
     ui.register_class::<WindowSettings>("System");
     ui.register_class::<FolderWatcher>("System");
     ui.register_class::<ProcessWatcher>("System");
+    ui.register_class::<HelperProcess>("System");
     ui.register_class::<OpenDialog>("System");
     ui.register_class::<Permissions>("System");
     ui.register_class::<Biometrics>("System");
@@ -196,6 +199,8 @@ pub fn register(ui: &mut Ui) {
     ui.register_class::<AppLink>("System");
     ui.register_class::<UrlScheme>("System");
     ui.register_class::<KeyboardCapture>("System");
+    ui.register_class::<InputSimulator>("System");
+    ui.register_class::<VirtualFiles>("System");
     ui.register_class::<SystemBars>("Device");
     ui.register_class::<Location>("Device");
     ui.register_class::<Battery>("Device");

@@ -59,12 +59,13 @@ pub enum ApiParamPlace {
     Query,
     Header,
     Body,
+    Form,
 }
 
 impl aylis::prelude::PropEnum for ApiParamPlace {
-    const NAMES: &'static [&'static str] = &["path", "query", "header", "body"];
+    const NAMES: &'static [&'static str] = &["path", "query", "header", "body", "form"];
     fn from_index(index: usize) -> Option<Self> {
-        [Self::Path, Self::Query, Self::Header, Self::Body].get(index).copied()
+        [Self::Path, Self::Query, Self::Header, Self::Body, Self::Form].get(index).copied()
     }
     fn index(self) -> usize {
         self as usize

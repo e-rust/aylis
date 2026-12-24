@@ -30,7 +30,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.on(bio, "on_fail", move |ui, _, args| say(ui, format!("Biometria: falhou ({})", args.text().unwrap_or_default().to_string())));
 
     let perm = ui.add(Permissions::default(), form);
-    ui.set_prop(perm, "permissions", "camera;microphone;location;notifications")?;
+    ui.set_prop(perm, "permissions", ["camera", "microphone", "location", "notifications"])?;
     ui.on(perm, "on_result", move |ui, _, args| say(ui, format!("Permissões: {}", args.text().unwrap_or_default().to_string())));
 
     let open = ui.add(OpenDialog::default(), form);

@@ -114,7 +114,7 @@ fn plan(document: &Value, base: &str, existing: &[Module], mut taken: Vec<String
             } else {
                 let scopes: Vec<&str> = security.into_iter().flatten().take(1).flat_map(|r| r.as_object().into_iter().flat_map(Map::values)).filter_map(Value::as_array).flatten().filter_map(Value::as_str).collect();
                 if !scopes.is_empty() {
-                    node["permission"] = scopes.join(";").into();
+                    node["permission"] = scopes.into();
                 }
             }
             known.push(key);

@@ -109,7 +109,7 @@ fn filters_by_event_and_class_and_leaves_continuous_events_out_of_all() {
 
     let filtered: Log = Rc::default();
     let i = interceptor(&mut ui, form, "form", &filtered, |_| false);
-    ui.set_prop(i, "events", "on_click; on_pointer_move").unwrap();
+    ui.set_prop(i, "events", ["on_click", "on_pointer_move"]).unwrap();
     ui.set_prop(i, "classes", "Button").unwrap();
     ui.fire(button, "on_pointer_move", &EventArgs::None);
     ui.fire(button, "on_click", &EventArgs::None);

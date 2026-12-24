@@ -353,7 +353,10 @@ arquivos.remove("logo.png");
 - **`cache_browser`** é por quanto tempo o navegador usa um arquivo sem perguntar se mudou. Em 0, ele
   pergunta sempre, e o que não mudou não vem de novo. O HTML sempre pergunta. Use um tempo quando o nome
   do arquivo muda a cada versão (`app.3f9c2a.js`).
-- Textos, scripts e estilos vão compactados (gzip), e um vídeo pode ser pedido em partes.
+- Textos, scripts e estilos vão [compactados](#compactação), e um vídeo pode ser pedido em partes.
+- **`content_security_policy`** diz ao navegador de onde o site pode carregar scripts, imagens e o resto
+  (`default-src 'self'; script-src 'self' {scripts}`). O `{scripts}` vira a permissão dos scripts escritos
+  dentro das suas páginas, sem você calcular nada.
 
 O que vale quando os caminhos se encontram: primeiro as rotas, as métricas e a documentação; depois, o
 site de caminho mais longo. Um endereço errado dentro do `base_path` continua sendo o 404 da API, e não
@@ -371,7 +374,7 @@ Cuidados:
 ## Autenticação e permissão
 
 Toda rota nasce **autenticada**. A marcada como **pública** (o login, a consulta de status) não
-pede nada. Em **Permissão** vão as exigidas, separadas por `;` (`clientes.ler`): sem elas, 403.
+pede nada. Em **Permissão** vão as exigidas, (`clientes.ler`): sem elas, 403.
 
 O `auth` do `ApiServer` diz como quem chama se identifica. Dá para ligar vários modos ao mesmo tempo:
 as pessoas com o token e os sistemas com a chave, por exemplo.
@@ -455,8 +458,7 @@ execução: serve para desenvolver, mas os tokens caem ao reiniciar. Para atende
 ## Chamar a API de outro site (CORS)
 
 O navegador só deixa uma página ler a resposta de outro endereço se a API permitir. Diga os sites
-permitidos em **Rotas da API → CORS…**, um por linha, ou no `cors_origins` do `ApiServer`, separados por
-`;`:
+permitidos em **Rotas da API → CORS…**, um por linha, ou na lista `cors_origins` do `ApiServer`:
 
 ```text
 https://app.exemplo.com
@@ -473,7 +475,9 @@ Escreva a origem como o navegador a manda: o protocolo, o domínio e a porta, se
 O resto é automático:
 
 - **No pedido**, a página pode mandar a credencial (`Authorization` ou a chave de API) e os parâmetros de
-  cabeçalho cadastrados na rota. Um cabeçalho que não está no cadastro é barrado pelo navegador.
+  cabeçalho cadastrados na rota. Outros vão no `cors_headers` (**CORS… → Outros cabeçalhos**),
+  ou `*` para os que o navegador pedir. Um que não está em nenhum dos dois é barrado pelo
+  navegador.
 - **Na resposta**, ela lê todos os cabeçalhos que a rota manda, como um `X-Total`, o nome do arquivo no
   `Content-Disposition` e o `Retry-After`.
 
@@ -492,7 +496,7 @@ No **Editar…** da rota, em **Limites**:
 | Propriedade | O que faz |
 |---|---|
 | `max_concurrent` | Quantos pedidos a rota atende ao mesmo tempo. `1`: um de cada vez |
-| `lock_by` | Um pedido por vez para o mesmo valor. `id` trava o pedido 7 sem travar o 8. Aceita vários (`empresa;numero`), `@user` (quem chama) e `@user.empresa` (um dado dele) |
+| `lock_by` | Um pedido por vez para o mesmo valor. `id` trava o pedido 7 sem travar o 8. Aceita vários (`["empresa", "numero"]`), `@user` (quem chama) e `@user.empresa` (um dado dele) |
 | `lock_name` | O mesmo nome em duas rotas divide a trava entre elas (faturar e cancelar) |
 | `when_busy` | Quem chega com a rota ocupada é recusado (409 ou 429) ou espera a vez |
 | `rate_limit`, `rate_by` | Pedidos por minuto, contados por quem chama, pelo endereço ou todos juntos |
@@ -506,6 +510,49 @@ recebe a resposta guardada. `key_required` recusa o pedido sem o código, e `con
 conteúdo igual, por 10 segundos (o clique duplo). Só a resposta que deu certo é guardada. Não ligue na
 rota de login: a resposta guardada tem o token.
 
+### Bloquear quem insiste
+
+Um endereço que recebe muitas recusas (senha errada, token inválido, limite passado) costuma ser alguém
+tentando adivinhar. Com o `block_after` no `ApiServer`, ele fica de fora por um tempo:
+
+| Propriedade | O que diz |
+|---|---|
+| `block_after` | quantas recusas bloqueiam o endereço (0, o padrão: nunca bloqueia) |
+| `block_window` | em quanto tempo elas contam (60 segundos) |
+| `block_time` | quanto dura o bloqueio (15 minutos) |
+
+O bloqueado recebe 429 com o `Retry-After`, e o `on_block` avisa o seu código. `blocked_addresses()` lista
+os bloqueados, e `unblock_address(endereço)` solta um. O caminho do health responde sempre.
+
+**Com um proxy na frente, preencha antes o `trusted_proxies`.** Sem ele, todos parecem vir do proxy, e
+uma pessoa errando a senha bloquearia todo mundo. Cada cópia do programa conta as suas recusas.
+
+## Compactação
+
+As respostas de texto a partir de 1 KB vão menores para quem aceita. O `compression` escolhe como:
+
+| `compression` | Tamanho de um app web de 3,7 MB | Quando usar |
+|---|---|---|
+| `gzip` (o padrão) | 1,29 MB | serve para quase tudo |
+| `brotli` | 0,93 MB | sites e apps web, que se baixam uma vez e se abrem muitas |
+| `none` | 3,7 MB | quando o proxy da frente já compacta |
+
+A escolha do `ApiServer` vale para tudo. O `ApiModule`, a `ApiRoute` e a `ApiTable` herdam (`inherit`) ou
+trocam só para eles. O `compress_responses` desligado deixa só o site compactado, e as respostas das rotas
+saem como são.
+
+- **No Brotli, a publicação já deixa prontos** os arquivos do site que vão dentro do programa, no nível
+  máximo, e a API só os entrega. O resto é compactado na hora, num nível médio.
+- Quem não aceita Brotli recebe gzip. Os navegadores só o pedem por HTTPS ou no próprio computador.
+- O Brotli acrescenta 1,2 MB ao programa, e a IDE só o inclui quando você o escolhe.
+- **Numa resposta pequena e muito pedida, meça antes:** numa de 21 KB, cada pedido leva 0,3 ms sem
+  compactar, 0,5 ms com gzip e 1,5 ms com Brotli.
+- **Desligue na rota que devolve um segredo junto com um texto que quem chama mandou.** Pelo tamanho da
+  resposta compactada, dá para adivinhar o segredo aos poucos (o ataque BREACH).
+
+Para um app web publicado em outro servidor, `aylis-tool publish … --target web --brotli` grava os
+arquivos `.br` ao lado dos originais.
+
 ## Cache das respostas
 
 Uma rota `GET` pode guardar a resposta: os pedidos iguais a recebem sem rodar o handler. O acesso, a
@@ -515,7 +562,7 @@ permissão e o `rate_limit` continuam conferidos em cada pedido. No **Editar…*
 |---|---|
 | `cache_time` | Por quanto tempo guardar. Vazio: não guarda |
 | `cache_by` | `caller` (o padrão): cada usuário tem a sua. `everyone`: uma para todos os que podem chamar a rota |
-| `cache_names` | Os nomes para limpar, separados por `;`. Aceita um parâmetro da rota: `clientes;cliente {id}` |
+| `cache_names` | Os nomes para limpar. Aceita um parâmetro da rota: `["clientes", "cliente {id}"]` |
 | `cache_browser` | Por quanto tempo o navegador usa a resposta sem perguntar de novo. Vazio: pergunta sempre |
 | `cache_clear` | Os nomes que **esta** rota limpa quando dá certo. É a propriedade das rotas que gravam; `*` limpa tudo |
 
@@ -574,7 +621,7 @@ O `ApiTask` roda uma função do DataModule enquanto o servidor está ligado: li
 resumo do dia.
 
 - **`every`**: de quanto em quanto tempo. De hora em hora roda na hora cheia.
-- **`at`**: as horas do dia, no fuso do computador (`03:00;15:30`).
+- **`at`**: as horas do dia, no fuso do computador (`["03:00", "15:30"]`).
 
 ```rust
 pub fn limpar(ctx: &ApiContext) -> Result<(), ApiError> {
@@ -617,7 +664,8 @@ Os números ficam num arquivo SQLite, sem precisar de um `Database`:
 | `stats_days` | por quantos dias guardar (30); 0: só os números de agora, sem arquivo |
 | `stats_calls` | quantas chamadas guardar de cada rota (10.000); 0: nenhuma |
 | `stats_file` | o arquivo; vazio: `data/<programa>-stats.db`, ao lado do programa |
-| `metrics_token_env` | a variável com o token que a página pede; sem ela, só este computador abre |
+| `stats` | quem vê a página: `auto` (o padrão: com o `metrics_token_env`, quem tem o token; sem ele, só este computador), `local` (só este computador, sem token), `public` (quem alcança a API, sem token) ou `off` |
+| `metrics_token_env` | a variável com o token que a página pede no `auto`; sem ela, só este computador abre |
 
 - **Dados pessoais.** O IP e o usuário de cada chamada ficam nesse arquivo. Diminua o `stats_days` ou
   ponha `stats_calls` em 0 se a sua empresa não pode guardá-los. O conteúdo, o endereço com os valores
@@ -632,6 +680,9 @@ Os números ficam num arquivo SQLite, sem precisar de um `Database`:
 Ponha um `Database` no DataModule, com o provedor do seu banco (`PostgresDriver`, `MySqlDriver`, que
 vale também para o MariaDB, `SqlServerDriver` ou `SqliteDriver`, que só precisa do arquivo), o endereço e o usuário. A senha vem da variável de
 ambiente do `password_env`; o `url_env` aceita o endereço inteiro numa variável só.
+
+O banco vê o programa pelo nome do executável. Se uma regra de logon ou o monitor do banco espera outro
+nome, diga-o no `application_name`: assim, mudar o nome do executável não muda nada no banco.
 
 ```rust
 pub fn listar(req: ListarRequest, ctx: &ApiContext) -> Result<ApiResponse, ApiError> {
@@ -862,7 +913,7 @@ O `examples/AnexosApp` é um app completo feito assim.
 - Os [sites que chamam a API pelo navegador](#chamar-a-api-de-outro-site-cors) vão no `cors_origins`.
 - `max_body`, `request_timeout`, `max_connections`, `workers` e `rate_limit` limitam o que cada
   pedido gasta.
-- As respostas de texto a partir de 1 KB vão compactadas para quem aceita (`compress`).
+- As respostas vão [compactadas](#compactação), e o `block_after` [bloqueia quem insiste](#bloquear-quem-insiste).
 - Uma conexão que fica parada pelo `request_timeout`, sem receber ou sem mandar nada, é fechada.
 - Cada handler ocupa uma das `workers` threads enquanto roda ([como no Indy](#o-handler)). Se os
   seus esperam um banco, aumente esse número: com 64 e consultas de 50 ms, o teto é de 1.280 pedidos

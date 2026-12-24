@@ -26,6 +26,7 @@ O ciclo de um projeto de serviço (o `kind: service`), num componente não visua
 | `on_stop` | — | — |  |
 | `on_pause` | — | — |  |
 | `on_continue` | — | — |  |
+| `on_session_change` | — | — |  |
 
 ## Em código
 

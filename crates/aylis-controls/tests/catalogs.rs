@@ -180,7 +180,7 @@ fn button_group_bottom_sheet_detents_and_action_sheet() {
     let _ = ui.set_prop(g, "multiple", true);
     paint(&mut ui, f);
     click(&mut ui, f, 20.0, 20.0);
-    assert_eq!(ui.get::<ButtonGroup>(g).unwrap().selected, "Dia;Semana");
+    assert_eq!(ui.get::<ButtonGroup>(g).unwrap().selected, ["Dia", "Semana"]);
 
     // A folha com alturas: arrastar a alça encaixa na mais perto.
     let sheet = ui.add(BottomSheet::default(), f);

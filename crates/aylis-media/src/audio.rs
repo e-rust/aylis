@@ -113,7 +113,12 @@ impl SymphoniaSource {
             .iter()
             .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
             .ok_or_else(|| aylis_core::messages::t("o arquivo não tem trilha de áudio"))?;
-        let params = track.codec_params.clone();
+        let mut params = track.codec_params.clone();
+        // O Matroska não diz quantas amostras vêm em cada bloco, e o PCM do Symphonia pergunta: um
+        // segundo sobra (os blocos têm milissegundos).
+        if params.max_frames_per_packet.is_none() {
+            params.max_frames_per_packet = params.sample_rate.map(u64::from);
+        }
         // Com a feature `opus`, os codecs do Symphonia mais o Opus (o `.opus`, o Ogg e o WebM).
         #[cfg(feature = "opus")]
         let codecs = crate::opus::codecs();

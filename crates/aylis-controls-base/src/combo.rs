@@ -80,12 +80,12 @@ pub const ARROW_ROOM: f32 = 18.0;
 
 /// Lista suspensa.
 ///
-/// - `items`: opções separadas por `;` (ou pela API, [`ComboBox::set_items`]);
+/// - `items`: a lista das opções (ou pela API, [`ComboBox::set_items`]);
 /// - `item_index`: opção escolhida (-1 = nenhuma); `on_change` dispara ao mudar;
 /// - clique ou Espaço/Enter abrem a lista; setas trocam a opção com a lista fechada;
 /// - `drop_down_count`: quantas opções a lista aberta mostra de uma vez (10); com mais, ela
 ///   rola (roda, dedo, a barra à direita) e, sem lugar no form, encolhe para caber.
-/// - `values`: o código de cada opção (separados por `;`, como `items`); `value` lê e escolhe
+/// - `values`: o código de cada opção (uma lista, como `items`); `value` lê e escolhe
 ///   pelo código (sem `values`, pelo texto). Ligado a um dataset, `items` e `values` vêm da
 ///   lista e `value` grava o código.
 /// - `label`, `clear_button` e o estilo `outlined` como no `Edit` (a mesma moldura,
@@ -103,10 +103,10 @@ pub const ARROW_ROOM: f32 = 18.0;
 ///   `placeholder` e `max_length` valem para o campo.
 pub struct ComboBox {
     pub base: ControlBase,
-    /// As opções da lista, separadas por `;`.
-    pub items: String,
+    /// As opções da lista.
+    pub items: Vec<String>,
     /// O código de cada opção (`;`); vazio: o código é o próprio texto.
-    pub values: String,
+    pub values: Vec<String>,
     /// A opção escolhida, a partir de 0; -1: nenhuma.
     pub item_index: i64,
     /// Alinhamento do texto escolhido.
@@ -120,9 +120,9 @@ pub struct ComboBox {
     pub sensitive: bool,
     /// O grupo de cada opção (`;`, na ordem de `items`): a lista mostra o nome do grupo, sem
     /// clique, antes da primeira opção dele (o `<optgroup>`). Vazio: sem grupos.
-    pub groups: String,
-    /// As opções desligadas, pelos índices (`"2;5"`): aparecem fracas e não se escolhem.
-    pub disabled_items: String,
+    pub groups: Vec<String>,
+    /// As opções desligadas, pelos índices (`["2", "5"]`): aparecem fracas e não se escolhem.
+    pub disabled_items: Vec<String>,
     /// Quantas linhas a lista aberta mostra de uma vez (mínimo 1).
     /// Com mais opções, ela rola; sem lugar no form, mostra menos.
     pub drop_down_count: i64,
@@ -171,15 +171,15 @@ impl Default for ComboBox {
         edit.frame_class = Some("ComboBox");
         Self {
             base,
-            items: String::new(),
-            values: String::new(),
+            items: Vec::new(),
+            values: Vec::new(),
             item_index: -1,
             h_align: TextAlign::Leading,
             trimming: Trimming::Character,
             arrow: ComboArrow::Chevron,
             sensitive: false,
-            groups: String::new(),
-            disabled_items: String::new(),
+            groups: Vec::new(),
+            disabled_items: Vec::new(),
             drop_down_count: DEFAULT_ROWS,
             label: String::new(),
             clear_button: false,
@@ -236,11 +236,11 @@ pub fn search_items(items: &[&str], groups: &[&str], query: &str) -> Vec<usize> 
 
 impl ComboBox {
     pub fn new(items: &[&str]) -> Self {
-        Self { items: items.join(";"), ..Default::default() }
+        Self { items: aylis_core::texts(items.iter().copied()), ..Default::default() }
     }
 
     pub fn set_items(&mut self, items: &[String]) {
-        self.items = items.join(";");
+        self.items = items.to_vec();
         if self.item_index >= items.len() as i64 {
             self.item_index = -1;
         }
@@ -248,9 +248,7 @@ impl ComboBox {
     }
 
     pub fn item_list(&self) -> Vec<&str> {
-        // `;` ou quebra de linha (com a quebra, os itens sumiam sem erro; relatório do InsightDB,
-        // 11/11).
-        if self.items.is_empty() { Vec::new() } else { self.items.split([';', '\n']).map(|s| s.trim_end_matches('\r')).collect() }
+        self.items.iter().map(String::as_str).collect()
     }
 
     /// Texto da opção escolhida; no `free_text` sem opção, o texto aceito.
@@ -269,13 +267,13 @@ impl ComboBox {
         if self.values.is_empty() {
             return self.text().to_string();
         }
-        self.values.split(';').nth(i).unwrap_or("").to_string()
+        self.values.get(i).cloned().unwrap_or_default()
     }
 
     /// Escolhe a opção pelo código (sem `values`, pelo texto); código desconhecido: nenhuma
     /// (no `free_text`, ele vira o texto aceito).
     pub fn set_value(&mut self, value: String) {
-        let list: Vec<&str> = if self.values.is_empty() { self.item_list() } else { self.values.split(';').collect() };
+        let list: Vec<&str> = if self.values.is_empty() { self.item_list() } else { self.values.iter().map(String::as_str).collect() };
         self.item_index = list.iter().position(|v| *v == value).map_or(-1, |i| i as i64);
         self.accepted = if self.item_index < 0 && self.free_text { value } else { String::new() };
         self.show_choice();
@@ -316,21 +314,21 @@ impl ComboBox {
 
     /// A opção `index` pode ser escolhida (não está em `disabled_items`).
     pub fn item_enabled(&self, index: usize) -> bool {
-        !self.disabled_items.split(';').any(|s| s.trim().parse::<usize>() == Ok(index))
+        !self.disabled_items.iter().any(|s| s.trim().parse::<usize>() == Ok(index))
     }
 
     /// Liga ou desliga a opção `index`.
     pub fn set_item_enabled(&mut self, index: usize, enabled: bool) {
-        let mut off: Vec<usize> = self.disabled_items.split(';').filter_map(|s| s.trim().parse().ok()).filter(|&i| i != index).collect();
+        let mut off: Vec<usize> = self.disabled_items.iter().filter_map(|s| s.trim().parse().ok()).filter(|&i| i != index).collect();
         if !enabled {
             off.push(index);
             off.sort_unstable();
         }
-        self.disabled_items = off.iter().map(usize::to_string).collect::<Vec<_>>().join(";");
+        self.disabled_items = off.iter().map(usize::to_string).collect();
     }
 
     fn group_list(&self) -> Vec<&str> {
-        if self.groups.is_empty() { Vec::new() } else { self.groups.split(';').collect() }
+        self.groups.iter().map(String::as_str).collect()
     }
 
     /// As opções que casam com `query` (veja [`search_items`]), pelo índice na lista inteira.
@@ -573,7 +571,7 @@ impl ComboBox {
     /// [`MEASURED_ITEMS`] (abrir não fica caro numa lista enorme).
     fn list_width(&self, ui: &aylis_core::Ui, id: ComponentId, field: f32) -> f32 {
         let style = aylis_core::TextStyle { font: ui.font_of(id), ..Default::default() };
-        let indent = if self.groups.trim().is_empty() { 10.0 } else { 18.0 };
+        let indent = if self.groups.is_empty() { 10.0 } else { 18.0 };
         let widest = self.item_list().iter().take(MEASURED_ITEMS).map(|t| ui.measure_text(t, &style).width).fold(0.0f32, f32::max);
         field.max((widest + indent + 10.0 + 4.0 + BAR + 4.0).ceil())
     }
@@ -801,15 +799,15 @@ impl Component for ComboBox {
     leaf_control!("ComboBox");
 
     properties! {
-        items: String as List => "Data",
-        values: String => "Data",
+        items: Vec<String> => "Data",
+        values: Vec<String> => "Data",
         item_index: i64 => "Data",
         h_align: TextAlign => "Text",
         trimming: Trimming => "Text",
         arrow: ComboArrow => "Appearance",
         sensitive: bool => "Behavior",
-        groups: String as List => "Data",
-        disabled_items: String as List => "Data",
+        groups: Vec<String> => "Data",
+        disabled_items: Vec<String> => "Data",
         drop_down_count: i64 => "Behavior",
         label: String => "Appearance",
         clear_button: bool => "Behavior",

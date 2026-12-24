@@ -2,7 +2,7 @@
 
 ![ChipGroup](img/ChipGroup.png)
 
-Grupo de chips para escolher (o `v-chip-group`): uma opção ou várias (`multiple`). `selected` são os itens escolhidos, separados por `;`. Quebra a linha sozinho; com `wrap` desligado fica numa linha só e rola para os lados (o `v-slide-group`): roda do mouse, arrasto no toque e setas nas pontas.
+Grupo de chips para escolher (o `v-chip-group`): uma opção ou várias (`multiple`). `selected` são os itens escolhidos. Quebra a linha sozinho; com `wrap` desligado fica numa linha só e rola para os lados (o `v-slide-group`): roda do mouse, arrasto no toque e setas nas pontas.
 
 **Paleta:** Standard · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
@@ -27,8 +27,8 @@ O form:
       {
         "class": "ChipGroup",
         "name": "chpFiltros",
-        "items": "Vegano;Sem glúten;Doce",
-        "selected": "",
+        "items": ["Vegano", "Sem glúten", "Doce"],
+        "selected": [],
         "multiple": true,
         "on_change": "chp_filtros_change",
         "align": "top"
@@ -96,8 +96,8 @@ impl FrmChipGroupFilter {
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `items` | Itens | lista de textos (separados por `;`) | As opções, separadas por `;`: um chip para cada. |
-| `selected` | Escolhidos | lista de textos (separados por `;`) | Os itens escolhidos, separados por `;`; vazio: nenhum. |
+| `items` | Itens | lista de textos (`["a", "b"]`) | As opções: um chip para cada. |
+| `selected` | Escolhidos | lista de textos (`["a", "b"]`) | Os itens escolhidos; vazio: nenhum. |
 
 ## Eventos
 

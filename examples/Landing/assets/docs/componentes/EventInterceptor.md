@@ -11,8 +11,8 @@ Recebe num lugar só os eventos de todos os componentes do form ou da aplicaçã
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
 | `scope` | Alcance | um de: `form`, `application` | Onde vale: `form` (só os componentes do form dele) ou `application` (todos os forms). |
-| `events` | Eventos | lista de textos (separados por `;`) | Os eventos interceptados, separados por `;` (`on_click;on_change`); vazio: todos, menos os contínuos (como mover o mouse). |
-| `classes` | Classes | lista de textos (separados por `;`) | As classes interceptadas, separadas por `;` (`Button;Edit`); vazio: todas. |
+| `events` | Eventos | lista de textos (`["a", "b"]`) | Os eventos interceptados (`["on_click", "on_change"]`); vazio: todos, menos os contínuos (como mover o mouse). |
+| `classes` | Classes | lista de textos (`["a", "b"]`) | As classes interceptadas (`["Button", "Edit"]`); vazio: todas. |
 | `enabled` | Habilitado | lógico | Intercepta; desligado, os eventos passam direto. |
 
 ### Outros

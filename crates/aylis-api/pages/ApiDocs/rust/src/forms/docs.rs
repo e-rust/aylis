@@ -62,7 +62,7 @@ impl FrmDocs {
         let reply = HttpClient::fetch(ui, self.httpApi.id, HttpRequest::get("openapi.json"));
         let form = self.form.id;
         ui.spawn_local(form, reply, move |ui, reply| {
-            let read = reply.and_then(|r| if r.ok() { serde_json::from_slice::<Value>(&r.body).map_err(|e| e.to_string()) } else { Err(format!("{} {}", r.status, r.url)) });
+            let read = reply.map_err(String::from).and_then(|r| if r.ok() { serde_json::from_slice::<Value>(&r.body).map_err(|e| e.to_string()) } else { Err(format!("{} {}", r.status, r.url)) });
             ui.with_form::<FrmDocs>(form, move |f, ui| match read {
                 Ok(spec) => f.load(ui, spec),
                 Err(e) => {
@@ -450,7 +450,7 @@ impl FrmDocs {
                 return self.say(ui, &text, true);
             };
             self.wsTest.set_url(ui, url);
-            let _ = ui.set_prop(self.wsTest.id, "protocols", protocols.join(";"));
+            let _ = ui.set_prop(self.wsTest.id, "protocols", aylis::core::texts(protocols));
             self.wsTest.set_active(ui, true);
         } else {
             let headers: Vec<Value> = call.all_headers().map(|(name, value)| serde_json::json!({ "name": name, "value": value })).collect();

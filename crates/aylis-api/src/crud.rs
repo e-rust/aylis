@@ -7,7 +7,7 @@ use aylis_core::prop::{PropKind, PropType};
 use aylis_core::{Error, PropValue};
 use serde_json::Value;
 
-use crate::model::{ApiAccess, ApiMethod, ApiParam, ApiReply, Problem, Route, is_identifier, join_path, path_params};
+use crate::model::{ApiAccess, ApiCompressionChoice, ApiInherit, ApiMethod, ApiParam, ApiReply, Problem, Route, is_identifier, join_path, path_params};
 
 /// O que se pode fazer com uma tabela pela API.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -132,6 +132,8 @@ pub struct Table {
     pub write_permission: String,
     /// A função do fonte que confere ou completa cada registro antes de gravar.
     pub handler: String,
+    pub compression: ApiCompressionChoice,
+    pub compress_responses: ApiInherit,
     pub enabled: bool,
     pub details: Vec<Table>,
 }
@@ -182,6 +184,8 @@ impl Table {
             permission: self.permission.clone(),
             handler: format!("{verb}_{name}"),
             summary,
+            compression: self.compression,
+            compress_responses: self.compress_responses,
             enabled: self.enabled,
             table: Some(TableRoute { table: self.clone(), job }),
             ..Default::default()
@@ -360,6 +364,8 @@ pub(crate) fn table_in(node: &Value) -> Table {
         permission: text(node, "permission"),
         write_permission: text(node, "write_permission"),
         handler: text(node, "handler"),
+        compression: choice(node, "compression"),
+        compress_responses: choice(node, "compress_responses"),
         enabled: node["enabled"].as_bool().unwrap_or(true),
         details: children(node).filter(|c| c["class"] == "ApiTable").map(table_in).collect(),
     }

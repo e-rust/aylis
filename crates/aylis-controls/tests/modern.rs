@@ -238,7 +238,7 @@ fn the_focused_edit_underline_follows_the_accent_and_the_theme() {
 #[test]
 fn segmented_control_and_breadcrumb() {
     let (mut ui, f) = setup();
-    let s = ui.add(SegmentedControl::new("Tela;Janela;Área"), f);
+    let s = ui.add(SegmentedControl::new(&["Tela", "Janela", "Área"]), f);
     place(&mut ui, s, 0.0, 0.0, 300.0, 34.0);
     let changes = log(&mut ui, s, "on_change");
     paint(&mut ui, f);

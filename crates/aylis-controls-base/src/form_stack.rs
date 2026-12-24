@@ -17,8 +17,8 @@ use crate::leaf_control;
 /// quando uma tela entra ou sai da pilha da aba, com quantas ficaram.
 pub struct FormStack {
     pub base: ControlBase,
-    /// Os forms das abas, separados por `;`.
-    pub tab_forms: String,
+    /// Os forms das abas.
+    pub tab_forms: Vec<String>,
     /// A aba à vista (a partir de 0).
     pub tab_index: i64,
 }
@@ -27,13 +27,13 @@ impl Default for FormStack {
     fn default() -> Self {
         let mut base = ControlBase::new(320.0, 400.0);
         base.set_align(Align::Client).set_clip_children(true);
-        Self { base, tab_forms: String::new(), tab_index: 0 }
+        Self { base, tab_forms: Vec::new(), tab_index: 0 }
     }
 }
 
 /// O form de cada aba.
-fn names(forms: &str) -> Vec<&str> {
-    forms.split(';').map(str::trim).filter(|n| !n.is_empty()).collect()
+fn names(forms: &[String]) -> Vec<&str> {
+    forms.iter().map(|f| f.trim()).filter(|n| !n.is_empty()).collect()
 }
 
 impl FormStack {
@@ -56,7 +56,7 @@ impl FormStack {
     }
 
     /// A primeira tela da aba (criada na primeira vez) e a aba à vista.
-    fn open_tab(forms: &str, tab: usize, ui: &mut Ui, id: ComponentId) -> Result<(), String> {
+    fn open_tab(forms: &[String], tab: usize, ui: &mut Ui, id: ComponentId) -> Result<(), String> {
         if ui.hosted_forms(id, tab).is_empty() {
             if let Some(name) = names(forms).get(tab) {
                 let form = ui.create_form(name).map_err(|e| e.to_string())?;
@@ -80,7 +80,7 @@ impl Component for FormStack {
     leaf_control!("FormStack");
 
     properties! {
-        tab_forms: String as List => "Data",
+        tab_forms: Vec<String> => "Data",
         tab_index: i64 [index(tab_count)] => "Data";
         events: on_navigate: i64
     }

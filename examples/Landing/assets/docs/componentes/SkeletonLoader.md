@@ -12,7 +12,7 @@ Esqueleto do conteúdo enquanto carrega (o `v-skeleton-loader`), com brilho pass
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `layout` | Disposição | lista de textos (separados por `;`) | As peças do esqueleto, de cima para baixo (`avatar;heading;text;text`, `card`, `list-item`, `table-row`...). |
+| `layout` | Disposição | lista de textos (`["a", "b"]`) | As peças do esqueleto, de cima para baixo (`["avatar", "heading", "text", "text"]`, `card`, `list-item`, `table-row`...). |
 | `animated` | Animado | lógico | Uma faixa de brilho passa pelas peças, mostrando que está carregando. |
 
 ## Em código

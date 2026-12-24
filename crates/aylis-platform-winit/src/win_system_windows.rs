@@ -119,31 +119,37 @@ fn class_name(hwnd: HWND) -> String {
     String::from_utf16_lossy(&buffer[..n.max(0) as usize])
 }
 
-/// A janela é a área de trabalho ou a barra de tarefas (o shell), não um programa.
+/// A janela é a área de trabalho, a barra de tarefas ou a prévia dela no Windows 11 (que recebe o
+/// foco do tamanho do monitor): o shell, não um programa.
 fn is_shell(hwnd: HWND) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{GetDesktopWindow, GetShellWindow};
     // SAFETY: só pega os identificadores das janelas do shell.
     let (desktop, shell) = unsafe { (GetDesktopWindow(), GetShellWindow()) };
-    hwnd == desktop || hwnd == shell || matches!(class_name(hwnd).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
+    hwnd == desktop || hwnd == shell || matches!(class_name(hwnd).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "XamlExplorerHostIslandWindow")
 }
 
-/// O programa em primeiro plano (outro, não este) está em tela cheia: o estado de notificação
-/// do usuário diz (o Direct3D em tela cheia, o modo de apresentação, ou "ocupado", a tela cheia
-/// de um programa qualquer), ou a janela dele cobre o monitor inteiro (o vídeo no navegador, o
-/// jogo em janela sem borda).
+/// O programa em primeiro plano (outro, não este) está em tela cheia: o Direct3D em tela cheia, o
+/// modo de apresentação, ou a janela dele cobre o monitor inteiro (o vídeo no navegador, o jogo em
+/// janela sem borda). O estado "ocupado" do sistema não conta: ele vale para qualquer janela por
+/// cima do tamanho do monitor, mesmo sem foco (um app de marca d'água o ligava para sempre). A
+/// maximizada com barra de título também não: com a barra de tarefas oculta, ela cobre o monitor.
 pub(crate) fn foreground_fullscreen() -> bool {
     use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
     use windows::Win32::System::Threading::GetCurrentProcessId;
-    use windows::Win32::UI::Shell::{QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState};
-    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowRect, IsIconic};
+    use windows::Win32::UI::Shell::{QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState};
+    use windows::Win32::UI::WindowsAndMessaging::{GWL_STYLE, GetForegroundWindow, GetWindowLongW, GetWindowRect, IsIconic, IsWindowVisible, IsZoomed, WS_CAPTION};
     // SAFETY: só lê o estado das janelas e do monitor para variáveis locais.
     unsafe {
         let foreground = GetForegroundWindow();
         if foreground.is_invalid() || is_shell(foreground) || process_id(foreground) == GetCurrentProcessId() || IsIconic(foreground).as_bool() {
             return false;
         }
-        if matches!(SHQueryUserNotificationState(), Ok(QUNS_BUSY | QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE)) {
+        if matches!(SHQueryUserNotificationState(), Ok(QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE)) {
             return true;
+        }
+        let captioned = GetWindowLongW(foreground, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0;
+        if !IsWindowVisible(foreground).as_bool() || (captioned && IsZoomed(foreground).as_bool()) {
+            return false;
         }
         let mut rect = RECT::default();
         if GetWindowRect(foreground, &mut rect).is_err() {
@@ -205,6 +211,39 @@ fn process_name(pid: u32) -> String {
     path.rsplit(['\\', '/']).next().unwrap_or_default().to_string()
 }
 
+/// O processo de quem fez a janela: num app da loja, a de topo é do `ApplicationFrameHost`, e o app
+/// é o dono da filha de outro processo.
+fn owner_process(hwnd: HWND) -> u32 {
+    use windows::Win32::UI::WindowsAndMessaging::FindWindowExW;
+    let frame = process_id(hwnd);
+    if class_name(hwnd) != "ApplicationFrameWindow" {
+        return frame;
+    }
+    let mut child = None;
+    // SAFETY: só percorre as janelas filhas; uma que deixou de existir encerra a volta.
+    while let Ok(next) = unsafe { FindWindowExW(Some(hwnd), child, None, None) } {
+        let pid = process_id(next);
+        if pid != 0 && pid != frame {
+            return pid;
+        }
+        child = Some(next);
+    }
+    frame
+}
+
+/// A área do conteúdo na tela (`x`, `y`, largura, altura).
+fn client_rect(hwnd: HWND) -> Option<(i32, i32, u32, u32)> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::ClientToScreen;
+    use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
+    let (mut r, mut origin) = (RECT::default(), POINT::default());
+    // SAFETY: só lê a área e converte o ponto, em variáveis locais.
+    unsafe {
+        GetClientRect(hwnd, &mut r).ok()?;
+        ClientToScreen(hwnd, &mut origin).as_bool().then_some((origin.x, origin.y, r.right.max(0) as u32, r.bottom.max(0) as u32))
+    }
+}
+
 /// As janelas de topo dos outros programas à vista, de cima para baixo: as do Alt+Tab
 /// (visíveis, sem `WS_EX_TOOLWINDOW` nem `WS_EX_NOACTIVATE`, sem dona ou com
 /// `WS_EX_APPWINDOW`, não escondidas pelo DWM, com título), fora o shell e as deste processo.
@@ -241,7 +280,7 @@ pub(crate) fn system_windows() -> Vec<SystemWindow> {
             if len <= 0 || cloaked(hwnd) || is_shell(hwnd) {
                 continue;
             }
-            let pid = process_id(hwnd);
+            let pid = owner_process(hwnd);
             if pid == me {
                 continue;
             }
@@ -257,6 +296,7 @@ pub(crate) fn system_windows() -> Vec<SystemWindow> {
                 visible_rect(hwnd).map(|(frame, _)| frame)
             };
             let Some(r) = rect else { continue };
+            let client = if minimized { None } else { client_rect(hwnd) }.unwrap_or_default();
             out.push(SystemWindow {
                 id: handle as u64,
                 title,
@@ -267,6 +307,10 @@ pub(crate) fn system_windows() -> Vec<SystemWindow> {
                 y: r.top,
                 width: (r.right - r.left).max(0) as u32,
                 height: (r.bottom - r.top).max(0) as u32,
+                client_x: client.0,
+                client_y: client.1,
+                client_width: client.2,
+                client_height: client.3,
                 minimized,
             });
         }
@@ -280,12 +324,17 @@ pub(crate) fn system_windows() -> Vec<SystemWindow> {
 pub(crate) fn capture_window(id: u64, max_width: u32) -> Result<Image, String> {
     use windows::Win32::Graphics::Gdi::{HALFTONE, SRCCOPY, SetBrushOrgEx, SetStretchBltMode, StretchBlt};
     use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
-    use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindow};
+    use windows::Win32::UI::WindowsAndMessaging::{IsHungAppWindow, IsIconic, IsWindow};
     let failed = || aylis_core::messages::t("A captura da tela não deu certo.");
     let hwnd = HWND(id as isize as *mut _);
     // SAFETY: só consulta o identificador (um que não é janela dá falso).
     if id == 0 || !unsafe { IsWindow(Some(hwnd)) }.as_bool() || unsafe { IsIconic(hwnd) }.as_bool() {
         return Err(failed());
+    }
+    // O `PrintWindow` espera a janela responder: uma travada prendia a captura.
+    // SAFETY: só consulta o estado da janela.
+    if unsafe { IsHungAppWindow(hwnd) }.as_bool() {
+        return Err(aylis_core::messages::t("A janela não está respondendo."));
     }
     let (frame, full) = visible_rect(hwnd).ok_or_else(failed)?;
     let (fw, fh) = ((full.right - full.left).max(0) as u32, (full.bottom - full.top).max(0) as u32);
@@ -493,6 +542,7 @@ mod tests {
         let _ = (modifier_keys(), foreground_fullscreen());
         // A captura de uma janela que não existe: o erro.
         assert!(capture_window(0, 100).is_err());
+        assert!(windows.iter().all(|w| w.minimized || (w.client_width <= w.width && w.process != "ApplicationFrameHost.exe")), "{windows:?}");
         if let Some(first) = windows.iter().find(|w| !w.minimized && w.width > 50 && w.height > 50) {
             // Uma janela de outro programa à vista: a miniatura com a largura pedida (a janela
             // pode recusar a captura, o erro também vale).

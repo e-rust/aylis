@@ -259,7 +259,9 @@ impl Component for NumberBox {
 // ---------------------------------------------------------------------------
 
 /// Controle deslizante: arraste o polegar, clique no trilho, use as
-/// setas, Home/End e PageUp/PageDown. `on_change` traz o valor (também durante o arrasto).
+/// setas, Home/End e PageUp/PageDown. `on_change` traz o valor (também durante o arrasto);
+/// `on_commit`, o valor em que o usuário parou: ao soltar o mouse ou a tecla e a cada dente da
+/// roda, só se o valor mudou (o que custa caro, como gravar ou pedir ao servidor, vai nele).
 pub struct TrackBar {
     pub base: ControlBase,
     /// O valor, a posição do polegar entre `min` e `max`.
@@ -282,6 +284,8 @@ pub struct TrackBar {
     /// marca fina no ponto (o volume acima de 100 %: amplificando). 0 = sem limite.
     pub limit: f64,
     dragging: bool,
+    /// O gesto em curso (o arrasto, a tecla apertada) já mudou o valor: falta o `on_commit`.
+    uncommitted: bool,
 }
 
 const THUMB: f32 = 18.0;
@@ -290,7 +294,7 @@ impl Default for TrackBar {
     fn default() -> Self {
         let mut base = ControlBase::new(200.0, 28.0);
         base.set_can_focus(true).set_cursor(CursorShape::Pointer).set_pan_on_touch(false);
-        Self { base, value: 0.0, min: 0.0, max: 100.0, frequency: 1.0, vertical: false, thumb_size: 0.0, track_size: 0.0, solid_thumb: false, limit: 0.0, dragging: false }
+        Self { base, value: 0.0, min: 0.0, max: 100.0, frequency: 1.0, vertical: false, thumb_size: 0.0, track_size: 0.0, solid_thumb: false, limit: 0.0, dragging: false, uncommitted: false }
     }
 }
 
@@ -341,9 +345,17 @@ impl TrackBar {
         let changed = (v - self.current()).abs() > f64::EPSILON;
         self.value = v;
         if changed {
+            self.uncommitted = true;
             ctx.fire("on_change", EventArgs::Value(v.into()));
         }
         ctx.repaint();
+    }
+
+    /// O gesto terminou: o `on_commit`, se ele mudou o valor.
+    fn commit(&mut self, ctx: &mut EventCtx<'_>) {
+        if std::mem::take(&mut self.uncommitted) {
+            ctx.fire("on_commit", EventArgs::Value(self.current().into()));
+        }
     }
 
     fn step_size(&self) -> f64 {
@@ -369,7 +381,7 @@ impl Component for TrackBar {
         track_size: f32 [min(0.0), max(1000.0)] => "Appearance",
         solid_thumb: bool => "Appearance",
         limit: f64 => "Behavior";
-        events: on_change: f64;
+        events: on_change: f64, on_commit: f64;
         on_set: after_set
     }
 
@@ -388,8 +400,30 @@ impl Component for TrackBar {
         }
     }
 
-    fn pointer_up(&mut self, _ctx: &mut EventCtx<'_>, _event: &PointerEvent) {
-        self.dragging = false;
+    fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        if event.button == PointerButton::Primary && std::mem::take(&mut self.dragging) {
+            self.commit(ctx);
+        }
+    }
+
+    /// O arrasto cancelado (a janela perdeu o foco) deixa o valor onde está: é o valor final.
+    fn pointer_cancel(&mut self, ctx: &mut EventCtx<'_>) {
+        if std::mem::take(&mut self.dragging) {
+            self.commit(ctx);
+        }
+    }
+
+    fn key_up(&mut self, ctx: &mut EventCtx<'_>, _event: &KeyEvent) {
+        if !self.dragging {
+            self.commit(ctx);
+        }
+    }
+
+    /// O foco saiu com a tecla ainda apertada: o soltar dela não chega mais aqui.
+    fn focus_exit(&mut self, ctx: &mut EventCtx<'_>) {
+        if !self.dragging {
+            self.commit(ctx);
+        }
     }
 
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
@@ -414,6 +448,10 @@ impl Component for TrackBar {
         }
         let v = self.current() + if event.delta.y > 0.0 { self.step_size() } else { -self.step_size() };
         self.set(ctx, v);
+        // A roda não tem um soltar: cada dente já é um gesto inteiro.
+        if !self.dragging {
+            self.commit(ctx);
+        }
         ctx.set_handled();
     }
 

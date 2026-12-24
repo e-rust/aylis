@@ -129,7 +129,7 @@ fn is_focused(ui: &Ui, id: ComponentId) -> bool {
     ui.control(id).is_some_and(|c| c.state().focused)
 }
 
-/// As propriedades que recebem o campo de todos os registros (separados por `;`): as listas
+/// As propriedades que recebem o campo de todos os registros: as listas
 /// e os rótulos do eixo do `Chart`.
 pub const LIST_PROPS: [&str; 4] = ["items", "values", "labels", "series"];
 
@@ -203,8 +203,9 @@ pub fn compute(ui: &Ui, id: ComponentId, b: &Binding) -> Option<PropValue> {
     // As listas (`items` e `values` de uma lista suspensa, `labels` de um gráfico): o campo
     // de todos os registros.
     if LIST_PROPS.contains(&b.property.as_str()) {
-        let all: Vec<String> = (0..v.record_count()).map(|r| v.text_at(r, &b.path).unwrap_or_default().replace(';', ",")).collect();
-        return Some(PropValue::String(all.join(";")));
+        let all = (0..v.record_count()).map(|r| v.text_at(r, &b.path).unwrap_or_default());
+        // A lista de números (os anéis, por exemplo) é um texto com `;`.
+        return Some(if kind == PropKind::List { PropValue::List(all.collect()) } else { PropValue::String(all.map(|t| t.replace(';', ",")).collect::<Vec<_>>().join(";")) });
     }
     if v.is_empty() {
         return Some(empty(kind));

@@ -191,7 +191,7 @@ fn deliver(shared: &Shared, sample: *mut c_void) {
         });
         let index = shared.frames.fetch_add(1, Ordering::Relaxed);
         let mut frame = shared.frame.lock().unwrap_or_else(|e| e.into_inner());
-        frame(&CapturedFrame { width: w as u32, height: h as u32, pixels: &pixels, time_ns, index, cursor: cursor.as_ref() });
+        frame(&CapturedFrame { width: w as u32, height: h as u32, pixels: &pixels, time_ns, index, cursor: cursor.as_ref(), changed: None });
     }
 }
 

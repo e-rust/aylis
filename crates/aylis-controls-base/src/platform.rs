@@ -18,8 +18,8 @@ use aylis_core::{ComponentId, Ui};
 
 use crate::leaf_control;
 
-fn split(items: &str) -> Vec<&str> {
-    if items.is_empty() { Vec::new() } else { items.split(';').collect() }
+fn split(items: &[String]) -> Vec<&str> {
+    items.iter().map(String::as_str).collect()
 }
 
 fn accent(ctx: &PaintCtx<'_>) -> Color {
@@ -80,7 +80,7 @@ impl PropEnum for AppBarSize {
 
 /// Barra do topo (a "top app bar" do Material 3, a "navigation bar" do iOS): título,
 /// botão de navegação à esquerda (`nav_icon`: `arrow-left`, `menu`; no iOS com
-/// `back_text`) e ações à direita (`actions`: ícones separados por `;`). `on_nav` e
+/// `back_text`) e ações à direita (`actions`: os ícones). `on_nav` e
 /// `on_action` (índice da ação). Com o foco, ←/→ passam pelos botões e Enter ou Espaço
 /// aperta o marcado; o leitor de tela vê cada botão (as ações pelo nome do ícone).
 pub struct AppBar {
@@ -95,8 +95,8 @@ pub struct AppBar {
     pub nav_icon: String,
     /// No iOS, o texto ao lado da seta de voltar (`Voltar`); vazio: só a seta.
     pub back_text: String,
-    /// Os ícones das ações à direita, separados por `;` (`search;menu`); o clique dispara `on_action` com o índice.
-    pub actions: String,
+    /// Os ícones das ações à direita (`["search", "menu"]`); o clique dispara `on_action` com o índice.
+    pub actions: Vec<String>,
     hits: RefCell<Vec<(RectF, i64)>>,
     /// O botão marcado pelo teclado (-1: o de navegação; 0..: as ações).
     current: Cell<i64>,
@@ -113,7 +113,7 @@ impl Default for AppBar {
             size: AppBarSize::Small,
             nav_icon: "arrow-left".into(),
             back_text: String::new(),
-            actions: "search;menu".into(),
+            actions: aylis_core::texts(["search", "menu"]),
             hits: RefCell::new(Vec::new()),
             current: Cell::new(-1),
         }
@@ -205,7 +205,7 @@ impl Component for AppBar {
         size: AppBarSize => "Appearance",
         nav_icon: String => "Appearance",
         back_text: String => "Appearance",
-        actions: String as List => "Appearance";
+        actions: Vec<String> => "Appearance";
         events: on_nav: (), on_action: i64
     }
 
@@ -376,10 +376,10 @@ impl aylis_core::AccessibleItems for AppBar {
 /// `on_fab`). `item_index`, `on_change`. Com o foco, ↑/↓ e Home/End trocam de destino.
 pub struct NavigationRail {
     pub base: ControlBase,
-    /// Os nomes dos destinos, separados por `;` (`Início;Buscar;Perfil`).
-    pub items: String,
-    /// Os ícones dos destinos, na mesma ordem dos `items`, separados por `;`.
-    pub icons: String,
+    /// Os nomes dos destinos (`["Início", "Buscar", "Perfil"]`).
+    pub items: Vec<String>,
+    /// Os ícones dos destinos, na mesma ordem dos `items`.
+    pub icons: Vec<String>,
     /// O destino escolhido (0 = o primeiro; -1 = nenhum).
     pub item_index: i64,
     /// O ícone do botão de ação em cima (dispara `on_fab`); vazio: sem botão.
@@ -393,8 +393,8 @@ impl Default for NavigationRail {
         base.set_align(Align::Left).set_can_focus(true).set_cursor(CursorShape::Pointer);
         Self {
             base,
-            items: "Início;Buscar;Salvos;Perfil".into(),
-            icons: "home;search;heart;user".into(),
+            items: aylis_core::texts(["Início", "Buscar", "Salvos", "Perfil"]),
+            icons: aylis_core::texts(["home", "search", "heart", "user"]),
             item_index: 0,
             fab_icon: "edit".into(),
             hits: RefCell::new(Vec::new()),
@@ -430,8 +430,8 @@ impl Component for NavigationRail {
     }
 
     properties! {
-        items: String as List => "Data",
-        icons: String as List => "Appearance",
+        items: Vec<String> => "Data",
+        icons: Vec<String> => "Appearance",
         item_index: i64 [min(-1.0)] => "Data",
         fab_icon: String => "Appearance";
         events: on_change: i64, on_fab: ()
@@ -954,8 +954,8 @@ impl aylis_core::Timed for UpDown {
 /// ficam menores e mais apagadas, como num cilindro.
 pub struct WheelPicker {
     pub base: ControlBase,
-    /// As opções da roda, separadas por `;`.
-    pub items: String,
+    /// As opções da roda.
+    pub items: Vec<String>,
     /// A opção escolhida, a do meio da roda (0 = a primeira).
     pub item_index: i64,
     /// A altura de cada linha da roda, em pontos.
@@ -971,7 +971,7 @@ impl Default for WheelPicker {
         base.set_can_focus(true).set_cursor(CursorShape::Pointer);
         Self {
             base,
-            items: "Janeiro;Fevereiro;Março;Abril;Maio;Junho;Julho;Agosto;Setembro;Outubro;Novembro;Dezembro".into(),
+            items: aylis_core::texts(["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"]),
             item_index: 9,
             row_height: 34.0,
             offset: Cell::new(9.0),
@@ -1025,7 +1025,7 @@ impl Component for WheelPicker {
     leaf_control!("WheelPicker");
 
     properties! {
-        items: String => "Data",
+        items: Vec<String> => "Data",
         item_index: i64 [index(count)] => "Data",
         row_height: f32 [min(1.0), max(1000.0)] => "Appearance";
         events: on_change: String;
@@ -1120,15 +1120,15 @@ impl Component for WheelPicker {
 /// Grupo de botões do Material 3 Expressive: lado a lado (`connected` = colados, com os
 /// cantos de dentro pequenos). O escolhido muda de forma (pílula → retângulo arredondado,
 /// ou o contrário quando colados). Um (`multiple` desligado) ou vários; `selected` são os
-/// itens separados por `;`; `on_change`.
+/// itens marcados; `on_change`.
 pub struct ButtonGroup {
     pub base: ControlBase,
-    /// Os textos dos botões, separados por `;` (`Dia;Semana;Mês`).
-    pub items: String,
-    /// Os ícones dos botões, na mesma ordem dos `items`, separados por `;`; vazio: só texto.
-    pub icons: String,
-    /// Os botões marcados: os textos, separados por `;` (vazio: nenhum).
-    pub selected: String,
+    /// Os textos dos botões (`["Dia", "Semana", "Mês"]`).
+    pub items: Vec<String>,
+    /// Os ícones dos botões, na mesma ordem dos `items`; vazio: só texto.
+    pub icons: Vec<String>,
+    /// Os botões marcados: os textos (vazio: nenhum).
+    pub selected: Vec<String>,
     /// Deixa marcar vários; desligado, marcar um desmarca o outro.
     pub multiple: bool,
     /// Os botões colados, com os cantos de dentro pequenos; desligado, separados.
@@ -1142,7 +1142,7 @@ impl Default for ButtonGroup {
     fn default() -> Self {
         let mut base = ControlBase::new(320.0, 40.0);
         base.set_can_focus(true).set_cursor(CursorShape::Pointer);
-        Self { base, items: "Dia;Semana;Mês".into(), icons: String::new(), selected: "Semana".into(), multiple: false, connected: true, rects: RefCell::new(Vec::new()), cursor: Cell::new(0) }
+        Self { base, items: aylis_core::texts(["Dia", "Semana", "Mês"]), icons: Vec::new(), selected: aylis_core::texts(["Semana"]), multiple: false, connected: true, rects: RefCell::new(Vec::new()), cursor: Cell::new(0) }
     }
 }
 
@@ -1164,21 +1164,20 @@ impl ButtonGroup {
         let items: Vec<&str> = self.options().into_iter().map(|(_, t)| t).collect();
         let Some(item) = items.get(i) else { return };
         self.cursor.set(i);
-        let mut chosen: Vec<&str> = split(&self.selected);
+        let mut chosen = self.selected.clone();
         if self.multiple {
             if let Some(p) = chosen.iter().position(|c| c == item) {
                 chosen.remove(p);
             } else {
-                chosen.push(item);
+                chosen.push(item.to_string());
                 chosen.sort_by_key(|c| items.iter().position(|o| o == c));
             }
         } else {
-            chosen = vec![item];
+            chosen = vec![item.to_string()];
         }
-        let next = chosen.join(";");
-        if next != self.selected {
-            self.selected = next;
-            ctx.fire("on_change", EventArgs::Text(self.selected.clone()));
+        if chosen != self.selected {
+            self.selected = chosen;
+            ctx.fire("on_change", EventArgs::List(self.selected.clone()));
         }
         ctx.repaint();
     }
@@ -1195,18 +1194,18 @@ impl Component for ButtonGroup {
 
     // O `on_change` do valor mudado pelo código leva o mesmo que o do usuário.
     fn change_args(&self, _name: &str, _value: &aylis_core::PropValue) -> Option<EventArgs> {
-        Some(EventArgs::Text(self.selected.clone()))
+        Some(EventArgs::List(self.selected.clone()))
     }
 
     leaf_control!("ButtonGroup");
 
     properties! {
-        items: String as List => "Data",
-        icons: String as List => "Appearance",
-        selected: String as List => "Data",
+        items: Vec<String> => "Data",
+        icons: Vec<String> => "Appearance",
+        selected: Vec<String> => "Data",
         multiple: bool => "Behavior",
         connected: bool => "Appearance";
-        events: on_change: String
+        events: on_change: Vec<String>
     }
 
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
@@ -1492,7 +1491,7 @@ impl ActivityRings {
     /// A cor de cada anel: a do começo do arco e a da ponta (mais clara).
     fn ring_color(&self, ctx: &PaintCtx<'_>, i: usize) -> (Color, Color) {
         let rgb = |v: u32| Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8);
-        let own = split(&self.ring_colors).get(i).and_then(|c| Color::from_hex(c.trim()));
+        let own = self.ring_colors.split(';').nth(i).and_then(|c| Color::from_hex(c.trim()));
         let own = if i == 0 { ctx.colors.accent.or(own) } else { own };
         match own {
             Some(c) => (c, c.lerp(Color::WHITE, 0.3)),
@@ -1521,7 +1520,7 @@ impl Component for ActivityRings {
         let side = r.width.min(r.height);
         let w = side * 0.13;
         let c = PointF::new(r.x + r.width / 2.0, r.y + r.height / 2.0);
-        for (i, v) in split(&self.values).iter().take(3).enumerate() {
+        for (i, v) in self.values.split(';').filter(|v| !v.trim().is_empty()).take(3).enumerate() {
             let value: f32 = v.trim().parse().unwrap_or(0.0);
             let rad = side / 2.0 - w / 2.0 - i as f32 * (w + 2.0);
             if rad <= w / 2.0 {

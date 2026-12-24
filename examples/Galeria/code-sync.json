@@ -1,33 +1,10 @@
 {
-  "revisions": {
-    "frmPrincipal.filtrar": 2,
-    "frmPrincipal.montar": 2
+  "bindings": {
+    "frmPrincipal/edtBusca.on_change": "filtrar",
+    "frmPrincipal/frmPrincipal.on_show": "montar"
   },
-  "languages": {
-    "rust": {
-      "bindings": {
-        "frmPrincipal/edtBusca.on_change": "filtrar",
-        "frmPrincipal/frmPrincipal.on_show": "montar"
-      },
-      "handlers": {
-        "frmPrincipal.filtrar": {
-          "hash": "v2:22dfaf15b326c3b2",
-          "seen": 2
-        },
-        "frmPrincipal.montar": {
-          "hash": "v2:0c00b6f89e7bbea7",
-          "seen": 2
-        }
-      }
-    }
-  },
-  "components": [
-    "edtBusca",
-    "fluCartoes",
-    "frmPrincipal",
-    "lblConta",
-    "lblTitulo",
-    "pnlTopo",
-    "scrCartoes"
+  "handlers": [
+    "frmPrincipal.filtrar",
+    "frmPrincipal.montar"
   ]
 }

@@ -46,8 +46,8 @@ impl Scene {
         let main = ui.add_root(Form::new("app", 360.0, 640.0));
         let nav = ui.add(BottomNavigation::default(), main);
         let stack = ui.add(FormStack::default(), main);
-        ui.set_prop(stack, "tab_forms", "frmInicio;frmLista").unwrap();
-        ui.set_prop(nav, "items", "Início;Lista").unwrap();
+        ui.set_prop(stack, "tab_forms", ["frmInicio", "frmLista"]).unwrap();
+        ui.set_prop(nav, "items", ["Início", "Lista"]).unwrap();
         ui.set_prop(nav, "form_stack", PropValue::Component(Some(stack))).unwrap();
         ui.show(main).unwrap();
         let mut s = Self { ui, main, stack, nav, created };

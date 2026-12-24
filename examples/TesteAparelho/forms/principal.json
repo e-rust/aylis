@@ -144,7 +144,7 @@
                   {
                     "class": "SegmentedControl",
                     "name": "segCamQualidade",
-                    "items": "low;medium;high;max",
+                    "items": ["low", "medium", "high", "max"],
                     "item_index": 1,
                     "on_change": "cam_qualidade_change",
                     "align": "left",

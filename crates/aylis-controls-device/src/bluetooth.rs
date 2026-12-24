@@ -77,7 +77,7 @@ records_text!(GattCharacteristicList, GATT_CHARACTERISTIC);
 
 /// Bluetooth: BLE e o clássico num componente só.
 ///
-/// - **Procurar:** `start_scan` (com `service_filter`, uuids separados por `;`, e
+/// - **Procurar:** `start_scan` (com `service_filter`, uuids, e
 ///   `name_filter`, parte do nome) chama o `on_found` a cada aparelho ([`BluetoothDevice`]:
 ///   id, nome e sinal); `devices` lista os achados (a lista deles em JSON).
 /// - **Conectar:** `connect(id)`; o `on_connected` traz o id e a lista de serviços e
@@ -97,9 +97,9 @@ records_text!(GattCharacteristicList, GATT_CHARACTERISTIC);
 /// `available` é falso.
 #[derive(Default)]
 pub struct Bluetooth {
-    /// A procura só acha os aparelhos com estes serviços (uuids separados por `;`, aceita a
+    /// A procura só acha os aparelhos com estes serviços (uuids, aceita a
     /// forma curta como `180D`); vazio: todos.
-    pub service_filter: String,
+    pub service_filter: Vec<String>,
     /// A procura só acha os aparelhos com este trecho no nome; vazio: todos.
     pub name_filter: String,
     available: bool,
@@ -130,9 +130,9 @@ impl Bluetooth {
         let list: Vec<BluetoothDevice> = self.devices.iter().map(|(id, name, rssi)| BluetoothDevice { id: id.clone(), name: name.clone(), rssi: i64::from(*rssi) }).collect();
         BluetoothDeviceList(serde_json::to_string(&list).unwrap_or_default())
     }
-    /// Os ids conectados, separados por `;`.
-    pub fn connected(&self) -> String {
-        self.connected.join(";")
+    /// Os ids conectados.
+    pub fn connected(&self) -> Vec<String> {
+        self.connected.clone()
     }
     /// As características do último aparelho conectado, em JSON ([`GATT_CHARACTERISTIC`]).
     pub fn services(&self) -> GattCharacteristicList {
@@ -156,6 +156,7 @@ impl Bluetooth {
         &self.last_value
     }
     fn set_s(&mut self, _: String) {}
+    fn set_list(&mut self, _: Vec<String>) {}
     fn set_b(&mut self, _: bool) {}
 }
 
@@ -187,11 +188,11 @@ impl Component for Bluetooth {
     }
 
     properties! {
-        service_filter: String as List => "Behavior",
+        service_filter: Vec<String> => "Behavior",
         name_filter: String => "Behavior";
         events: on_found: BluetoothDevice, on_connected: String, on_disconnected: String, on_value: BluetoothValue, on_written: String, on_received: String, on_error: String;
         computed: available: bool => available / set_b, scanning: bool => scanning / set_b, devices: BluetoothDeviceList => devices / set_records,
-            connected: String => connected / set_s, services: GattCharacteristicList => services / set_records, last_device: String => last_device / set_s,
+            connected: Vec<String> => connected / set_list, services: GattCharacteristicList => services / set_records, last_device: String => last_device / set_s,
             last_characteristic: String => last_characteristic / set_s, last_value: String => last_value / set_s,
             last_text: String => last_text / set_s
     }
@@ -227,7 +228,7 @@ impl Component for Bluetooth {
         let s = Self::service(ctx.ui)?;
         match method {
             "start_scan" => {
-                let services = self.service_filter.split(';').map(str::trim).filter(|u| !u.is_empty()).map(ble_uuid).collect();
+                let services = self.service_filter.iter().map(String::as_str).map(str::trim).filter(|u| !u.is_empty()).map(ble_uuid).collect();
                 self.devices.clear();
                 s.scan(true, services, self.name_filter.trim().to_string());
                 self.scanning = true;

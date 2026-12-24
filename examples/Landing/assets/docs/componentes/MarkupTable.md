@@ -20,7 +20,7 @@ A tabela simples (`QMarkupTable`): `columns` com os títulos (`Nome;Idade;Cidade
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `columns` | Colunas | lista de textos (separados por `;`) | Os títulos das colunas, separados por `;` (`Nome;Idade;Cidade`). |
+| `columns` | Colunas | lista de textos (`["a", "b"]`) | Os títulos das colunas (`["Nome", "Idade", "Cidade"]`). |
 | `rows` | Linhas | lista de `MarkupTableRow` | As linhas da tabela, em JSON: `[{"cells": ["Café", "2", "12,50"]}]`. |
 
 ## Em código

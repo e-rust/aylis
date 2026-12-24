@@ -185,8 +185,8 @@ pub struct Calendar {
     pub end_date: String,
     /// Escolhe o mês (o `v-month-picker`): `date` fica no dia 1.
     pub month_mode: bool,
-    /// Dias com eventos (ISO separados por `;`): ganham um ponto embaixo do número.
-    pub events: String,
+    /// Dias com eventos (ISO): ganham um ponto embaixo do número.
+    pub events: Vec<String>,
     /// Mês mostrado (primeiro dia).
     shown: Day,
     hovered: Option<Day>,
@@ -207,7 +207,7 @@ impl Default for Calendar {
             range: false,
             end_date: String::new(),
             month_mode: false,
-            events: String::new(),
+            events: Vec::new(),
             shown: Day { day: 1, ..today },
             hovered: None,
             cursor: None,
@@ -391,7 +391,7 @@ impl Component for Calendar {
         range: bool => "Behavior",
         end_date: String as Date => "Data",
         month_mode: bool => "Behavior",
-        events: String => "Data";
+        events: Vec<String> => "Data";
         events: on_change: aylis_core::DateRange;
         on_set: sync
     }
@@ -562,7 +562,7 @@ impl Component for Calendar {
         let selected = self.selected();
         let end = if self.range { Day::parse_iso(&self.end_date) } else { None };
         let primary = theme.color("primary");
-        let marked: Vec<&str> = self.events.split(';').filter(|e| !e.is_empty()).collect();
+        let marked: Vec<&str> = self.events.iter().map(String::as_str).filter(|e| !e.is_empty()).collect();
         for cell in 0..42 {
             let day = first.add_days(cell);
             let rect = RectF::new(area.x + (cell % 7) as f32 * cw, area.y + (cell / 7) as f32 * ch, cw, ch).inflate(-2.0);

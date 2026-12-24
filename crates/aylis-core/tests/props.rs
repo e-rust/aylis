@@ -177,3 +177,15 @@ fn paint_only_properties_do_not_redo_the_layout() {
     ui.set_prop(b, "width", 40).unwrap();
     assert!(ui.needs_layout());
 }
+
+/// O texto antigo de uma lista (aceito até 30/12/2026): o espaço depois do `;` é do separador, a
+/// não ser que só alguns itens o tenham (um recuo).
+#[test]
+fn an_old_list_text_becomes_items() {
+    let list = |s: &str| aylis_core::prop::list_from_text(s);
+    assert_eq!(list("edtNome; edtEmail;  recuo"), ["edtNome", "edtEmail", " recuo"]);
+    assert_eq!(list("Capítulo;  Seção;Fim"), ["Capítulo", "  Seção", "Fim"]);
+    assert_eq!(list("a\r\nb"), ["a", "b"]);
+    assert_eq!(list(r#"["um; dois", "três"]"#), ["um; dois", "três"]);
+    assert!(list("").is_empty());
+}

@@ -48,7 +48,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 r#"[{"name":"Lojas","x":[10,25,40,55],"values":[20,35,15,40],"radius":[8,14,20,10]},{"name":"Quiosques","x":[15,35,50],"values":[10,25,30],"radius":[6,9,5]}]"#.into(),
             )],
         ),
-        ("Área polar", "polar_area", vec![("labels", "Norte;Sul;Leste;Oeste;Centro".into()), ("series", r#"[{"name":"Vendas","values":[11,16,7,3,14]}]"#.into())]),
+        ("Área polar", "polar_area", vec![("labels", PropValue::from(["Norte", "Sul", "Leste", "Oeste", "Centro"])), ("series", r#"[{"name":"Vendas","values":[11,16,7,3,14]}]"#.into())]),
         (
             "Misto, dois eixos",
             "mixed",
@@ -64,13 +64,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             vec![
                 ("time_axis", true.into()),
                 ("zoom", true.into()),
-                ("labels", "2026-01-05;2026-01-20;2026-02-14;2026-03-30;2026-05-02;2026-07-15;2026-10-27".into()),
+                ("labels", PropValue::from(["2026-01-05", "2026-01-20", "2026-02-14", "2026-03-30", "2026-05-02", "2026-07-15", "2026-10-27"])),
                 ("series", r#"[{"name":"Saldo","values":[10,14,9,18,22,17,26]}]"#.into()),
             ],
         ),
         ("Dados em JSON (Chart.js)", "mixed", vec![("json", r##"{"labels":["T1","T2","T3","T4"],"datasets":[{"label":"Receita","type":"bar","data":[40,55,48,70]},{"label":"Custo","type":"line","borderColor":"#8B5CF6","borderDash":[4,3],"pointStyle":"diamond","data":[30,35,41,45]}]}"##.into())]),
         ("Invertido, 0 a 50", "bar", vec![("reverse", true.into()), ("auto_scale", false.into()), ("y_min", 0.0.into()), ("y_max", 50.0.into())]),
-        ("Pizza", "pie", vec![("labels", "A;B;C;D".into()), ("series", r#"[{"name":"Fatias","values":[40,25,20,15]}]"#.into())]),
+        ("Pizza", "pie", vec![("labels", PropValue::from(["A", "B", "C", "D"])), ("series", r#"[{"name":"Fatias","values":[40,25,20,15]}]"#.into())]),
         ("Radar", "radar", vec![]),
     ];
     let (w, h, cols) = (350.0, 230.0, 4);

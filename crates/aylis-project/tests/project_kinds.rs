@@ -103,6 +103,14 @@ fn the_service_files_for_linux_and_macos() {
     project.service.description = "Coleta as leituras".into();
     let unit = aylis_project::service::systemd_unit(&project, "/opt/coletor/coletor");
     assert!(unit.contains("ExecStart=\"/opt/coletor/coletor\"") && unit.contains("Description=Coleta as leituras") && unit.contains("WantedBy=multi-user.target") && unit.contains("\nLimitNOFILE=65536\n"), "{unit}");
+    assert!(unit.contains("\nAfter=network.target\n\n[Service]"), "{unit}");
+    // Do usuário: sem os alvos que só o systemd do computador tem.
+    project.service.scope = aylis_project::ServiceScope::User;
+    let unit = aylis_project::service::systemd_unit(&project, "/home/ana/coletor");
+    assert!(unit.contains("Description=Coleta as leituras\n\n[Service]") && unit.contains("WantedBy=default.target") && !unit.contains("network.target"), "{unit}");
+    let saved = serde_json::to_value(&project.service).unwrap();
+    assert_eq!(saved["scope"], "user");
+    assert!(serde_json::to_value(aylis_project::ServiceSettings::default()).unwrap().get("scope").is_none());
     project.service.start = aylis_project::ServiceStart::Manual;
     let plist = aylis_project::service::launchd_plist(&project, "/opt/coletor/coletor");
     assert!(plist.contains("<string>coletor</string>") && plist.contains("<key>RunAtLoad</key>\n    <false/>"), "{plist}");

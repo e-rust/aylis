@@ -71,6 +71,7 @@ Linux ou um daemon do launchd no macOS. O DataModule principal nasce com um `Ser
 | `on_start` | o serviço começa. Recusar (o erro do handler) encerra o serviço com erro |
 | `on_stop` | o sistema manda parar (`sc stop`, `systemctl stop`, desligar), ou Ctrl+C no console. Depois dele, o programa termina |
 | `on_pause`, `on_continue` | o Windows pausa e retoma (só com `allow_pause` ligado; o systemd e o launchd não pausam) |
+| `on_session_change` | (Windows) alguém entrou, saiu, bloqueou ou desbloqueou a tela, ou se conectou pela Área de Trabalho Remota. O evento traz o que mudou, o número da sessão e o usuário |
 
 O próprio serviço também pode pedir para parar com `aylis::service::stop(ui)` (um erro que não
 deixa continuar, o fim do trabalho): o `on_stop` roda, como no pedido do sistema.
@@ -102,6 +103,10 @@ usa o nome do app; `start` é `auto` (com o sistema, o padrão) ou `manual`. No 
 `systemctl enable --now` (com `start: auto`). No macOS, ele grava
 `/Library/LaunchDaemons/<nome>.plist` e roda o `launchctl bootstrap`.
 
+**Um serviço do usuário, no Linux.** Com `"scope": "user"`, o serviço é de quem o registra, sem `sudo`, e
+alcança a sessão dele (a tela, o som). Ele roda enquanto a pessoa está na máquina; para rodar também sem
+ela, ligue uma vez o `loginctl enable-linger`. No Windows e no macOS, o serviço é sempre do computador.
+
 O `--install` registra e, com `start: auto`, já inicia. O **Publicar**:
 
 - **no Windows**, com o instalador marcado, gera o instalador do tipo do projeto (MSI, NSIS ou
@@ -113,8 +118,14 @@ O `--install` registra e, com `start: auto`, já inicia. O **Publicar**:
 - **no Linux** (no Windows, pelo WSL) e **no macOS**, gera a pasta com o executável, sem
   instalador, com a unidade (`<nome>.service`) e o `.plist` ao lado, para quem registra à mão.
 
-A saída do serviço de verdade não tem terminal: grave num arquivo, ou use o journal do systemd
-(o stdout vai para lá).
+A saída do serviço de verdade não tem terminal:
+
+- **no Windows**, os erros do Aylis (a API, o banco, um handler que falhou, o serviço que não começou)
+  e os pânicos vão para o Log de Eventos: Visualizador de Eventos → Logs do Windows → Aplicativo, com
+  o nome do serviço como origem. São até 60 mensagens por minuto; passando disso, o log diz quantas
+  ficaram de fora. O código do app grava ali com o `aylis::core::stderr_line!`; o `println!` e o
+  `eprintln!` não aparecem em lugar nenhum;
+- **no Linux**, o journal do systemd recebe o stdout e o stderr (`journalctl -u <nome>`).
 
 ## Biblioteca (DLL)
 

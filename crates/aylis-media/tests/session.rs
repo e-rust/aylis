@@ -47,7 +47,7 @@ fn the_session_shows_what_plays_and_takes_the_system_commands() {
     let player = ui.add(MediaPlayer::new("C:/musicas/Minha Canção.mp3"), form);
     let list = ui.add(Playlist::default(), form);
     ui.set_prop(list, "player", PropValue::Component(Some(player))).unwrap();
-    ui.set_prop(list, "items", "a.mp3;b.mp3").unwrap();
+    ui.set_prop(list, "items", ["a.mp3", "b.mp3"]).unwrap();
     let session = ui.add(MediaSession::default(), form);
     ui.set_prop(session, "player", PropValue::Component(Some(player))).unwrap();
     ui.set_prop(session, "playlist", PropValue::Component(Some(list))).unwrap();

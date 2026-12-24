@@ -124,7 +124,7 @@ fn dialog_buttons(ui: &Ui, dialog: ComponentId) -> Vec<String> {
 fn message_dialog_captions_in_order_and_in_confirm() {
     let (mut ui, f) = setup();
     let d = ui.add(MessageDialog::new("Salvar?", DlgKind::Confirmation, &[ModalResult::Yes, ModalResult::No, ModalResult::Cancel]), f);
-    ui.set_prop(d, "captions", "Salvar;;Voltar").unwrap();
+    ui.set_prop(d, "captions", ["Salvar", "", "Voltar"]).unwrap();
     let dialog = MessageDialog::execute(&mut ui, d).unwrap();
     ui.layout();
     assert_eq!(dialog_buttons(&ui, dialog), ["Salvar", "Não", "Voltar"], "o vazio fica com o padrão");

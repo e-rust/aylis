@@ -92,7 +92,7 @@ fn each_item_can_use_another_row_model() {
     let title = ui.add(Label::new(""), section);
     ui.set_name(title, "lblSecao").unwrap();
     ui.set_prop(list, "item_form", "").unwrap();
-    ui.set_prop(list, "kinds", "pnlSecao;pnlMusica;pnlMusica").unwrap();
+    ui.set_prop(list, "kinds", ["pnlSecao", "pnlMusica", "pnlMusica"]).unwrap();
     VirtualList::refresh(&mut ui, list);
     ui.layout();
     let first = VirtualList::item(&ui, list, 0).unwrap();

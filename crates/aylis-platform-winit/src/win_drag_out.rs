@@ -6,6 +6,7 @@
 //! cancela no Esc. O `DoDragDrop` roda o laço dele até soltar: o timer da janela acorda o laço do
 //! app enquanto isso (o mesmo do arrasto da janela), e os vídeos e os timers continuam.
 
+use aylis_core::virtual_files::DraggedFiles;
 use windows::Win32::Foundation::{DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, HWND};
 use windows::Win32::System::Com::IDataObject;
 use windows::Win32::System::Ole::{DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_LINK, DoDragDrop, IDropSource, IDropSource_Impl};
@@ -63,9 +64,15 @@ fn data_object(paths: &[String]) -> Option<IDataObject> {
     data
 }
 
-/// Arrasta `paths` da janela `hwnd` até soltar (ou cancelar). `true`: alguém aceitou.
-pub(crate) fn drag(hwnd: isize, paths: &[String]) -> Result<bool, String> {
-    let data = data_object(paths).ok_or_else(|| aylis_core::messages::t("Um dos arquivos a arrastar não existe."))?;
+/// Arrasta `files` da janela `hwnd` até soltar (ou cancelar). `true`: alguém aceitou.
+pub(crate) fn drag(hwnd: isize, files: &DraggedFiles) -> Result<bool, String> {
+    let data = match files {
+        DraggedFiles::Paths(paths) => data_object(paths).ok_or_else(|| aylis_core::messages::t("Um dos arquivos a arrastar não existe."))?,
+        #[cfg(feature = "virtual-files")]
+        DraggedFiles::Virtual(source) => crate::win_virtual_files::data_object(source.clone()),
+        #[cfg(not(feature = "virtual-files"))]
+        DraggedFiles::Virtual(_) => return Err(aylis_core::virtual_files::unsupported()),
+    };
     let source: IDropSource = DropSource.into();
     let mut effect = DROPEFFECT(0);
     let window = HWND(hwnd as *mut _);

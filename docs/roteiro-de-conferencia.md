@@ -3689,3 +3689,138 @@ O que precisa de Mac, celular ou outro hardware está em
      - O desligamento cancelado: o `on_session_end` volta a rodar no próximo fim da sessão. Antes, ele ficava como já avisado, e o app saía sem gravar.
      - Teste: `terminate_signal` (abre janelas e simula o logind; fora do `test-all`). Falha com o código antigo nos dois casos.
      *Esperado:* num Linux, `kill -TERM` num app com a tela animando sai com o código 0, sempre.
+
+468. **A publicação que não apaga o que é seu** (23/12; histórico 61).
+     - Publicar numa pasta que já tem outros arquivos troca só os da publicação; os outros ficam, e a mensagem diz quantos. A troca é no fim: uma compilação que falha ou é cancelada não mexe em nada. Com o app aberto, a publicação para antes de trocar e pede para fechá-lo.
+     - O que a publicação anterior gravou e a nova não tem mais sai. Numa pasta publicada por uma versão antiga do Aylis, isso só vale da segunda publicação em diante.
+     - Testes do módulo `publish_out`.
+     *Esperado:* com um `config.json` seu na pasta de saída, publicar duas vezes o mantém; tirar um arquivo do `publish.windows.files` e publicar de novo o tira da pasta.
+
+469. **O nome do programa no banco** (23/12; histórico 61). `application_name` no `Database` (SQL Server, PostgreSQL e MySQL).
+     - Teste `the_program_name_is_the_chosen_one_or_the_executable`; a conexão com um banco de verdade não foi testada.
+     *Esperado:* com `application_name: "Loja"`, `select program_name()` no SQL Server devolve `Loja`.
+
+470. **Quem vê as estatísticas da API** (23/12; histórico 61). `stats` no `ApiServer`: `auto`, `local`, `public` ou `off`; em Rotas da API → Estatísticas…, "Quem vê a página".
+     - Teste `who_sees_the_statistics`.
+     *Esperado:* com "Público na rede, sem token", o campo do token fica desligado e a página abre de outro computador sem pedir nada.
+
+471. **Mais cabeçalhos no CORS** (23/12; histórico 61). `cors_headers` no `ApiServer`; em Rotas da API → CORS…, "Outros cabeçalhos".
+     - Teste `the_headers_another_site_may_send`.
+     *Esperado:* com `*`, uma página de um site permitido chama a API com um cabeçalho `X-Outro`.
+
+472. **Os erros do serviço no Log de Eventos** (23/12; histórico 61; [tipos-de-projeto.md](tipos-de-projeto.md)).
+     - Os erros da API, do banco e dos handlers, o serviço que não começou e os pânicos. O `--install` registra a origem, e o `--uninstall` a tira.
+     *Esperado:* com o banco fora do ar, Visualizador de Eventos → Logs do Windows → Aplicativo mostra o motivo, com o nome do serviço como origem.
+
+473. **A versão do Aylis fixada no projeto** (23/12; histórico 61). Opções do projeto → "Aylis do projeto" aceita uma versão (`0.32.0`).
+     - Abrir um projeto do crates.io que está noutra versão pergunta antes de trocar; Não fixa a dele. Num projeto fixado, a compilação avisa quando a versão não é a da IDE.
+     - Testes `another_version_is_only_changed_with_a_yes` e `a_version_in_the_sdk_key_stays`.
+     *Esperado:* abrir um projeto da 0.32.2 numa IDE mais nova pergunta; com Não, publicar não muda o `Cargo.toml` nem o `Cargo.lock`.
+
+474. **A escala no WSL** (23/12; histórico 61). A janela tem o mesmo tamanho em todos os monitores.
+     *Esperado:* no WSL, arrastar a janela para outro monitor igual não muda o tamanho dela.
+
+475. **As listas em array no JSON** (23/12; histórico 62). Os itens do `ComboBox`, do `ListBox`, do `RadioGroup` e das outras listas de texto são gravados como `["Fone; USB", "Caixa"]`.
+     - No Rust, a propriedade é `Vec<String>`. O texto com `;` de um form antigo ainda é lido e, ao salvar, vira array; essa conversão sai em 30/12.
+     *Esperado:* um item `Fone; USB` no `ComboBox` aparece como um item só, depois de salvar e reabrir.
+
+476. **O `generate` com caminhos relativos** (23/12). O projeto e o `sdk` relativos dão o caminho certo no `Cargo.toml` gerado (faltava um `../`). Teste `aylis_source`.
+
+477. **O `KeyboardCapture` com a tela ocupada** (23/12). O gancho do teclado fica em outra thread: o Windows não o tira mais quando a tela demora. Teste `keyboard_hook`.
+     - O `swallow` do `GlobalHotkey` vale também com o próprio app na frente.
+     *Esperado:* com a captura ligada e a tela ocupada por alguns segundos, a tecla Windows continua sem abrir o menu.
+
+478. **O microfone, a tela cheia e as janelas no Windows** (23/12; histórico 62).
+     - Quem usa o microfone vem das sessões de áudio do sistema, com o programa e o aparelho; o registro do Windows de que ele vinha não muda mais nesta máquina.
+     - `foreground_fullscreen` não conta a janela maximizada, a sempre por cima do tamanho do monitor nem a prévia da barra de tarefas.
+     - `system_windows` traz a área do cliente e o programa de verdade dos apps da loja; a captura de uma janela travada devolve erro em vez de esperar. As três valem também sem o `Ui`.
+     *Esperado:* numa chamada em outro programa, o `MicrophoneWatch` mostra o nome dele.
+
+479. **O `McpServer` na rede** (23/12; histórico 62). `allow_network` (desligado) atende a rede; `require_token` (ligado) pode dispensar o token. Sem token, qualquer aparelho da rede comanda o app.
+     - Pedido de outro site (`Origin`) continua recusado, com ou sem token.
+     - Testes `the_token_can_be_waived` e `the_network_is_served_by_choice`.
+     *Esperado:* com os dois mudados, outro computador da rede usa o endereço que o `url` mostra, sem senha.
+
+480. **O app no firewall do Windows** (23/12; histórico 62). `firewall_status` e `firewall_allow` no `ApplicationEvents`, e o evento `on_firewall_change`.
+     - Liberar pede a confirmação do Windows e apaga só as regras de bloqueio deste programa. Vale na rede privada; a pública, quando o app pede.
+     *Esperado:* num app bloqueado, o `firewall_allow` abre a confirmação do Windows, e o `on_firewall_change` diz que está liberado. Esta parte eu não testo sozinho: precisa do seu "Sim" na tela do Windows.
+
+481. **A queda num driver ou numa DLL** (23/12; histórico 62). O relatório traz o código do erro, o módulo e a posição, e chega pelo `on_crash_report` ao abrir de novo. `crash_minidump` (desligado) grava também o minidump, que pode ter dados da memória.
+
+482. **Executar como administrador e esperar** (23/12). `run_elevated` no `ApplicationEvents`, com o código de saída no `on_elevated_exit` e a opção de não mostrar janela.
+     *Esperado:* recusar a confirmação do Windows avisa o app; aceitar traz o código de saída. Também precisa do seu "Sim".
+
+483. **O programa auxiliar** (23/12). `HelperProcess` abre um programa, entrega a saída dele linha a linha e o encerra, com os filhos, junto com o app, mesmo quando o app cai. Testes `helper_process`.
+
+484. **O computador acordado sem janela, e o uso da CPU e da placa de vídeo** (23/12). `keep_awake` no `ApplicationEvents` (no console e no serviço também), `system_cpu` e `gpu_usage`.
+
+485. **Teclado e mouse simulados em outros programas** (23/12; histórico 62). `InputSimulator`, no Windows, no Linux (X11 e Wayland) e no macOS. Só entra no app que o usa.
+     - `on_ready` avisa que pode mandar: no Wayland e no macOS, depois de a pessoa permitir. O que ficou apertado é solto ao desligar.
+     - No Windows, um programa aberto como administrador só recebe se o app também estiver.
+     - Teste `input_simulator`, com um sistema de mentira: nada foi digitado de verdade nesta máquina.
+     *Esperado:* com um botão que espera 3 s e chama `type_text("olá")`, o texto aparece no Bloco de Notas em foco.
+
+486. **Copiar e arrastar arquivos que não estão no disco** (23/12; histórico 62). `VirtualFiles`: o conteúdo só é lido quando a pessoa cola ou solta.
+     - Windows: colar e arrastar. macOS: colar e arrastar. Linux: colar, por uma pasta virtual (precisa do `fuse3`); arrastar para fora não existe, e o `can_drag` diz.
+     - Junto: no Linux e no macOS, copiar e colar arquivos do disco com o gerenciador de arquivos passa a funcionar (`Clipboard`), e o macOS ganha o `begin_drag_files`.
+     - Testes `virtual_files` e, no Windows, o que cola de verdade numa pasta temporária.
+     *Esperado:* `copy()` e Ctrl+V numa pasta do Explorer grava os arquivos, com o progresso do Windows nos grandes.
+
+487. **O que mudou em cada quadro da tela** (23/12). `changes` no `ScreenCapture` (e no `capture_screen`): o quadro traz as regiões que mudaram desde o anterior, em todos os sistemas. Testes `screen_changes`.
+
+488. **A janela sem borda gravada no form** (23/12). `border_color: "none"` do `WindowSettings` era gravado e recusado ao abrir o form (e pelo `set_layout` do MCP). Teste `the_window_border_can_be_none`.
+
+489. **Os cantos do vídeo e do painel** (23/12). O `radius` do `VideoPlayer` e do `CameraView` aceita um valor por canto (`[0, 0, 28, 28]`), como o do `Panel`.
+     - O `Panel` com `clip_children` e `radius` corta os filhos pelos cantos, e não mais pelo retângulo. Sem `clip_children`, nada muda.
+     - O `on_paint` recebe no `ctx.style` o `fill` e o `stroke` próprios do controle, no lugar dos do tema.
+     - Teste `panel_corners`.
+     *Esperado:* um vídeo dentro de um painel arredondado, com `clip_children`, fica com os cantos redondos.
+
+490. **O arrasto com o botão do meio e o direito** (23/12). O controle recebe os movimentos e o soltar também fora dele, como já era no esquerdo; cada botão termina só o próprio arrasto. O menu de contexto e a rolagem pelo botão do meio continuam iguais. Teste `other_buttons_drag`.
+     *Esperado:* no menu de contexto e na rolagem da roda, nada mudou.
+
+491. **A galeria, a barra, o gráfico e a imagem** (23/12).
+     - `TrackBar`: `on_commit` avisa uma vez, ao soltar.
+     - `VirtualList` e `DataRepeater`: `min_column_width`, `item_aspect_ratio` e `item_extra_height` ajustam as colunas à largura.
+     - `Chart`: `legend_hints`, `on_legend_click` (recusar impede esconder o item) e `on_legend_hover`.
+     - `Image`: `set_overlay` desenha em pixels da imagem e acompanha o zoom; `to_image`, `to_view`, `image_rect` e `on_transform`.
+     - `NodeGraph`: `sync` recebe a lista nova sem perder posição, seleção, arrasto e nível.
+     - Testes `track_bar_commit`, `list_fitted_grid`, `chart_legend_items`, `image_overlay`, `node_graph_sync`.
+     *Esperado:* uma galeria de fotos ganha e perde colunas ao mudar a largura da janela.
+
+492. **Atalhos no código** (23/12). `ui.background_progress`, `ui.background_latest`, `ui.with_form_in`, `VirtualList::set_part_prop`, `aylis::image::encode_png` (comprimido), `Date::weekday` e `aylis::gpus`. Teste `ui_ext`. No navegador não há threads: o andamento chega no fim.
+
+493. **O nível e o mudo dos aparelhos de som** (23/12). `AudioLevels`, no Windows e no Linux: o pico de cada saída e entrada e o aviso quando o mudo muda. Só lê, e uma entrada só é aberta se estiver em `open_inputs`, porque abrir acende o indicador de microfone. Teste `audio_levels`; o aviso do mudo não foi testado, para não mexer no seu som.
+     *Esperado:* com uma música tocando, o `peak` da saída sobe e desce; ao silenciar, o `on_mute_change` avisa.
+
+494. **O `Tap` em outra taxa e o G.711** (23/12). `tap_rate` e `tap_channels` no `Microphone`; `g711_encode` e `g711_decode` (A-law e µ-law) no código.
+
+495. **Gravar sem recodificar, em MP4 ou MKV** (23/12). `PacketRecorder`: o H.264/H.265 e o AAC, PCM ou G.711 vão direto ao arquivo, escrito aos poucos.
+     - O escritor do MP4 é nosso: o `mp4-atom` só monta as caixas, e o `muxide` não aceita os formatos de entrada nem PCM. O do MKV é a `webm-iterable`.
+     - A conferência pedida para o MKV passou: um H.264 e um H.265 de verdade abrem no FFmpeg e no player do Aylis, também com a gravação interrompida.
+     - A IDE liga a feature `media-mkv` sozinha quando um form usa `mkv`. Teste `packet_writer`.
+
+496. **Decodificar o vídeo que chega por pacotes** (23/12). `VideoPacketDecoder`: o decodificador do sistema por padrão, ou o FFmpeg pelo `FfmpegPacketDecoder` (4.4 a 8, carregado em execução).
+     - No Windows, todos os quadros saíram certos, na placa e no processador; o FFmpeg, no Windows e no Linux. O do sistema no Linux, no macOS, no iPhone e no Android está só compilado (testes em dispositivos). Teste `packet_decoder`.
+
+497. **Dois defeitos achados no caminho** (23/12): no Linux sem o arquivo de cookie do PulseAudio, a captura do som por programa caía; e o som PCM dentro de um MKV não tocava.
+
+498. **A compactação da API** (23/12). `compression` (gzip por padrão, Brotli ou nenhuma) e `compress_responses` no `ApiServer`; o módulo, a rota e a tabela herdam ou trocam. Na tela Rotas, fica no diálogo do cache da rota. O `compress` antigo saiu.
+     - Medido em release: um JSON de 601 KB vai para 105 KB no gzip (10 ms) e 81 KB no Brotli da hora (20 ms); um wasm de 3,7 MB, para 1,29 MB no gzip e 0,93 MB no Brotli pronto da publicação.
+     - O Brotli custa 1,2 MB no executável, e a IDE só o inclui quando ele é escolhido.
+     - A publicação completa com os `.br` ainda não foi feita de ponta a ponta; as partes foram testadas.
+     *Esperado:* num site com `brotli`, por HTTPS, o navegador mostra `content-encoding: br`.
+
+499. **A regra de conteúdo do site** (23/12). `content_security_policy` no `ApiFiles`, com o `{scripts}` para os scripts das próprias páginas.
+
+500. **Bloquear quem insiste** (23/12). `block_after`, `block_window` e `block_time` no `ApiServer`, o `on_block`, `blocked_addresses()` e `unblock_address()`. Nasce desligado.
+     *Esperado:* com `block_after` em 5, a quinta senha errada passa a receber 429, e quem está no `trusted_proxies` nunca é bloqueado.
+
+501. **O serviço e a sessão do Windows** (23/12). `on_session_change` no `ServiceEvents`. Testado com o aviso disparado por dentro do programa; falta ver num serviço instalado, que pede administrador.
+
+502. **O serviço do usuário no Linux** (23/12). `"scope": "user"` no `service` do projeto. Instalado, rodado e removido de verdade no Ubuntu do WSL.
+
+503. **Continuar um download, o tipo da falha e os parâmetros do endereço** (23/12). No `HttpClient`: `resume_downloads`, `error_kind`, `build_url` e `percent_encode`. Em Rust, `fetch` e `http` passam a devolver `HttpError` em vez de texto.
+
+504. **O primeiro quadro da janela maximizada, com o monitor ligado** (24/12). O teste `first_frame_maximized` falhou com o monitor apagado, igual na 0.32.2, já publicada.
+     *Esperado:* com o monitor ligado, `cargo test -p aylis-platform-winit --features cpu --test first_frame_maximized` passa.

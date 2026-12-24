@@ -35,7 +35,7 @@
           {
             "class": "SegmentedControl",
             "name": "segGrade",
-            "items": "1;4;9;16;36;64;100;256;400;625;1000",
+            "items": ["1", "4", "9", "16", "36", "64", "100", "256", "400", "625", "1000"],
             "on_change": "segGrade_change",
             "width": 560,
             "align": "left",

@@ -9,6 +9,9 @@
 //! | [`Sound`] (não visual) | efeitos curtos, tocando por cima de si mesmos |
 //! | [`AudioOutput`] (não visual) | a lista de saídas de áudio (veja [`output`]) |
 //! | [`AudioMixer`] (não visual) | mistura microfones, loopback e players |
+//! | [`AudioLevels`] (não visual) | o nível e o mudo dos aparelhos de som do sistema |
+//! | [`VideoPacketDecoder`] (não visual) | decodifica o H.264 e o H.265 que chegam por pacotes |
+//! | [`PacketRecorder`] (não visual) | grava MP4 ou MKV com o que já vem comprimido, sem recodificar |
 //!
 //! **Áudio:** decodificado com o `symphonia` (MP3, AAC/M4A, WAV, FLAC, OGG Vorbis) e tocado
 //! com o `cpal`, igual em todos os sistemas. Fontes próprias implementam [`AudioSource`].
@@ -66,6 +69,20 @@ mod clock;
 pub mod capture;
 mod record;
 pub mod mp4_writer;
+mod audio_levels;
+mod g711;
+mod h26x;
+mod mp4_mux;
+#[cfg(feature = "mkv")]
+mod mkv_mux;
+mod packet_writer;
+mod packet_decoder;
+#[cfg(feature = "ffmpeg")]
+mod ffmpeg;
+// Quem decodifica pela CPU é que usa: o Windows, o Android e o FFmpeg.
+#[cfg_attr(not(any(windows, target_os = "android")), allow(dead_code))]
+mod yuv;
+mod packet_recorder;
 #[cfg(target_os = "android")]
 mod mp4_android;
 mod stretch;
@@ -78,6 +95,7 @@ mod mic_users;
 #[cfg(all(target_os = "linux", not(target_os = "android")))]
 mod app_audio;
 mod screen_capture;
+mod screen_changes;
 #[cfg(target_os = "linux")]
 mod screen_portal;
 #[cfg(all(target_os = "linux", not(target_os = "android")))]
@@ -124,9 +142,18 @@ pub use camera_view::CameraView;
 pub use microphone::Microphone;
 pub use clock::monotonic_ns;
 pub use screen_capture::{CaptureCursor, CapturedCursor, CaptureHandlers, CaptureOptions, CaptureSession, CaptureTarget, CapturedFrame, ScreenCapture, ScreenSource, capture_screen};
+pub use screen_changes::{ChangeTracker, ChangedRegion};
 pub use capture::{EXCLUDE_SELF, INPUT_DEVICE_RECORD, InputDevice, PROCESS_PREFIX, RecordFormat, RecordOptions, input_devices};
 pub use mic_users::{MICROPHONE_USER_RECORD, MicrophoneUser, MicrophoneWatch, format_microphone_users, microphone_users};
 pub use mp4_writer::{AudioTrack, Mp4Writer, VideoTrack};
+pub use audio_levels::{AUDIO_LEVEL_RECORD, AudioLevel, AudioLevels, AudioLevelsOptions, AudioLevelsWatch};
+pub use g711::{G711Law, alaw_decode, alaw_encode, g711_decode, g711_encode, ulaw_decode, ulaw_encode};
+pub use h26x::PacketVideoCodec;
+#[cfg(feature = "ffmpeg")]
+pub use ffmpeg::{FfmpegDecoderFactory, FfmpegPacketDecoder};
+pub use packet_decoder::{PacketDecoder, PacketDecoderFactory, PacketDecoderOptions, PacketDecoderRequest, PacketDecoderSink, PacketDecoderTarget, SystemPacketDecoder, VideoPacketDecoder};
+pub use packet_recorder::{PacketRecorder, PacketRecorderSink};
+pub use packet_writer::{PacketAudioCodec, PacketAudioTrack, PacketContainer, PacketVideoTrack, PacketWriter};
 pub use stretch::TimeStretch;
 pub use output::{OUTPUT_SPEC_RECORD, OutputDevice, OutputSpec, Tap, format_outputs, output_devices, parse_outputs};
 pub use sound::{AudioMixer, AudioOutput, MIX_SOURCE_RECORD, MixSource, Sound, parse_sources};
@@ -150,6 +177,11 @@ pub fn register(ui: &mut Ui) {
     ui.register_class::<AudioSpectrum>("Media");
     ui.register_class::<VideoScope>("Media");
     ui.register_class::<MediaSession>("Media");
+    ui.register_class::<PacketRecorder>("Media");
+    ui.register_class::<AudioLevels>("Media");
+    ui.register_class::<VideoPacketDecoder>("Media");
+    #[cfg(feature = "ffmpeg")]
+    ui.register_class::<FfmpegPacketDecoder>("Media");
     install_ringtone(ui);
 }
 

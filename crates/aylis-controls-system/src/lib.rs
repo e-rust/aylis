@@ -13,6 +13,7 @@
 //! | [`EventInterceptor`] | vê (e recusa) os eventos antes dos handlers |
 //! | [`FolderWatcher`] | avisa quando os arquivos de uma pasta mudam (feature `folder-watcher`) |
 //! | [`ProcessWatcher`] | avisa quando um programa abre ou fecha; [`processes`] lista os que rodam |
+//! | [`HelperProcess`] | um programa auxiliar, que acaba com os filhos dele e junto com o app |
 //!
 //! O `aylis-controls-base` junta estes aos controles; um componente novo entra aqui quando não
 //! cria outro controle nem abre janela.
@@ -23,6 +24,12 @@ mod folder_watcher;
 pub use folder_watcher::{FOLDER_CHANGE, FOLDER_CHANGE_EVENT, FolderChange, FolderChangeEvent, FolderChangeKind, FolderWatcher};
 mod processes;
 pub use processes::{PROCESS_INFO, ProcessInfo, ProcessWatcher, processes};
+mod awake;
+pub use awake::{AwakeGuard, KeepAwake, keep_awake};
+mod gpu_usage;
+pub use gpu_usage::gpu_usage;
+mod helper_process;
+pub use helper_process::{HelperChild, HelperProcess, spawn_helper};
 mod gpus;
 #[cfg(target_os = "linux")]
 pub use gpus::gpus_in;
@@ -40,6 +47,7 @@ pub fn register(ui: &mut Ui) {
     ui.register_class::<EventInterceptor>("System");
     ui.register_class::<FolderWatcher>("System");
     ui.register_class::<ProcessWatcher>("System");
+    ui.register_class::<HelperProcess>("System");
 }
 
 // ---------------------------------------------------------------------------
@@ -328,9 +336,14 @@ impl Component for DataModule {
 ///   pergunta); no macOS, a conferir; no celular e no navegador, não disparam. O serviço e o console recebem o `on_stop` do `ServiceEvents`.
 ///
 /// O administrador: `is_elevated()` (o processo roda como administrador; no Windows, o UAC; no
-/// Linux, o root) e `relaunch_elevated(arguments)` (reabre o app como administrador, com o UAC,
+/// Linux, o root), `run_elevated(program, arguments, hidden)` (abre outro programa como
+/// administrador e avisa no `on_elevated_exit` quando ele acaba, com o código de saída) e `relaunch_elevated(arguments)` (reabre o app como administrador, com o UAC,
 /// e encerra este; a instância única é solta antes. Recusado o UAC, ou fora do Windows, o erro, e
 /// o app continua aberto).
+///
+/// O firewall do Windows: `firewall_status()` diz se o app recebe conexões na rede atual, e
+/// `firewall_allow(public)` o libera, com a confirmação de administrador (a resposta chega no
+/// `on_firewall_change`); sem `public`, só nas redes privadas.
 #[derive(Default)]
 pub struct ApplicationEvents {
     /// Um número livre para o código (não muda nada).
@@ -353,6 +366,16 @@ pub struct ApplicationEvents {
     /// muda o do executável nem o do atalho. Só no Windows e no Linux com X11; no macOS, no
     /// Wayland, no celular e no navegador, sem efeito.
     pub window_icon: String,
+    /// Mantém o computador acordado, mesmo sem janela (o console, o serviço, o app na bandeja): o
+    /// sistema não dorme (`system`) nem apaga a tela (`display`) enquanto estiver ligado. Com um
+    /// form aberto, o `keep_awake` dele serve. Sem efeito no celular e no navegador.
+    pub keep_awake: KeepAwake,
+    /// Na queda nativa (num driver, numa DLL), grava também um minidump ao lado do relatório do
+    /// `on_crash_report`, para abrir no depurador. Só no Windows. Desligado por padrão: o arquivo
+    /// pode levar dados que estavam na memória; nada é enviado.
+    pub crash_minidump: bool,
+    /// O pedido do `keep_awake` (entra numa thread: no Linux e no macOS ele abre um programa).
+    awake: std::sync::Arc<std::sync::Mutex<(u64, Option<AwakeGuard>)>>,
 }
 
 impl Component for ApplicationEvents {
@@ -367,10 +390,13 @@ impl Component for ApplicationEvents {
         reduced_motion: aylis_core::MotionPreference => "Appearance",
         glass_effect: aylis_core::GlassEffect => "Appearance",
         dialogs_in_window: bool => "Appearance",
-        window_icon: String => "Appearance";
+        window_icon: String => "Appearance",
+        keep_awake: KeepAwake => "Behavior",
+        crash_minidump: bool => "Behavior";
         events: on_key_down: aylis_core::KeyEvent, on_key_press, on_exception: ExceptionEvent, on_terminate: (), on_second_instance: Vec<String>, on_notification: NotificationEvent,
             on_suspend: (), on_resume: (), on_idle: bool, on_appearance_change: String, on_do_not_disturb_change: bool,
-            on_network_change: aylis_core::NetworkState, on_zoom_change: f64, on_devices_change: (), on_session_ending: (), on_session_end: (), on_crash_report: CrashReportEvent
+            on_network_change: aylis_core::NetworkState, on_zoom_change: f64, on_devices_change: (), on_session_ending: (), on_session_end: (), on_crash_report: CrashReportEvent,
+            on_elevated_exit: ElevatedExit, on_firewall_change: FirewallChange
     }
 
     fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
@@ -382,6 +408,8 @@ impl Component for ApplicationEvents {
             "theme_mode" => ctx.ui.set_theme_mode(self.theme_mode),
             "reduced_motion" => ctx.ui.set_motion_preference(self.reduced_motion),
             "glass_effect" => ctx.ui.set_glass_effect(self.glass_effect),
+            "keep_awake" => self.apply_keep_awake(),
+            "crash_minidump" => aylis_core::crash::set_minidump(self.crash_minidump),
             "dialogs_in_window" => ctx.ui.set_dialogs_in_window(self.dialogs_in_window),
             "window_icon" => {
                 let file = self.window_icon.trim();
@@ -407,6 +435,10 @@ impl Component for ApplicationEvents {
             MethodInfo::new("set_zoom_limits", &[PropKind::Float, PropKind::Float], None).params(&["min", "max"]),
             MethodInfo::new("is_elevated", &[], Some(PropKind::Bool)),
             MethodInfo::new("relaunch_elevated", &[PropKind::List], None).params(&["arguments"]),
+            MethodInfo::new("run_elevated", &[PropKind::String, PropKind::List, PropKind::Bool], None).params(&["program", "arguments", "hidden"]),
+            MethodInfo::new("firewall_status", &[], Some(PropKind::Record(&aylis_core::firewall::FIREWALL_STATUS_RECORD))),
+            MethodInfo::new("firewall_allow", &[PropKind::Bool], None).params(&["public"]),
+            MethodInfo::new("gpu_usage", &[], Some(PropKind::Float)),
             MethodInfo::new("disk_space", &[PropKind::String], Some(PropKind::Record(&DISK_SPACE_RECORD))).params(&["path"]),
             MethodInfo::new("resource_usage", &[], Some(PropKind::Record(&RESOURCE_USAGE_RECORD))),
             MethodInfo::new("gpus", &[], Some(PropKind::RecordList(&GPU_INFO))),
@@ -420,12 +452,12 @@ impl Component for ApplicationEvents {
             "start_with_login" => PropValue::Bool(ctx.ui.start_with_login()),
             "set_start_with_login" => {
                 let on = args.first().and_then(|v| v.to_bool().ok()).ok_or("set_start_with_login pede true ou false")?;
-                let arguments = args.get(1).map(list_arg).unwrap_or_default();
+                let arguments = args.get(1).and_then(|v| v.to_list().ok()).unwrap_or_default();
                 ctx.ui.set_start_with_login_args(on, &arguments)?;
                 PropValue::Null
             }
             "send_to_first_instance" => {
-                ctx.ui.send_to_first_instance(args.first().map(list_arg).unwrap_or_default());
+                ctx.ui.send_to_first_instance(args.first().and_then(|v| v.to_list().ok()).unwrap_or_default());
                 PropValue::Null
             }
             "release_single_instance" => {
@@ -444,9 +476,39 @@ impl Component for ApplicationEvents {
             }
             "is_elevated" => PropValue::Bool(ctx.ui.is_elevated()),
             "relaunch_elevated" => {
-                ctx.ui.relaunch_elevated(&args.first().map(list_arg).unwrap_or_default())?;
+                ctx.ui.relaunch_elevated(&args.first().and_then(|v| v.to_list().ok()).unwrap_or_default())?;
                 PropValue::Null
             }
+            "run_elevated" => {
+                let program = args.first().and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+                let arguments = args.get(1).and_then(|v| v.to_list().ok()).unwrap_or_default();
+                let hidden = args.get(2).and_then(|v| v.to_bool().ok()).unwrap_or_default();
+                let id = ctx.id;
+                ctx.ui.run_elevated_wait(&program.clone(), &arguments, hidden, move |ui, result| {
+                    let (code, error) = match result {
+                        Ok(code) => (code, String::new()),
+                        Err(e) => (-1, e),
+                    };
+                    let done = ElevatedExit { program, code: code.into(), error };
+                    ui.fire(id, "on_elevated_exit", &EventArgs::Text(serde_json::to_string(&done).unwrap_or_default()));
+                });
+                PropValue::Null
+            }
+            "firewall_status" => PropValue::String(ctx.ui.firewall_status().to_json()),
+            "firewall_allow" => {
+                let public = args.first().and_then(|v| v.to_bool().ok()).unwrap_or_default();
+                let id = ctx.id;
+                ctx.ui.firewall_allow(public, move |ui, result| {
+                    let (status, error) = match result {
+                        Ok(status) => (status, String::new()),
+                        Err(e) => (ui.firewall_status(), e),
+                    };
+                    let change = FirewallChange { allowed: status.allowed, block: aylis_core::PropEnum::name(status.block).into(), public_network: status.public_network, error };
+                    ui.fire(id, "on_firewall_change", &EventArgs::Text(serde_json::to_string(&change).unwrap_or_default()));
+                });
+                PropValue::Null
+            }
+            "gpu_usage" => PropValue::Float(gpu_usage()),
             "disk_space" => {
                 let path = args.first().map(|v| v.to_str().unwrap_or_default()).unwrap_or_default();
                 let space = disk_space(std::path::Path::new(&path))?;
@@ -456,6 +518,94 @@ impl Component for ApplicationEvents {
             "gpus" => PropValue::String(serde_json::to_string(&gpus()).unwrap_or_default()),
             _ => return Err(format!("ApplicationEvents não tem o método '{method}'")),
         })
+    }
+}
+
+impl ApplicationEvents {
+    /// Pede (ou solta) o computador acordado. O pedido mais novo vale: um que demorou e chegou
+    /// depois é descartado.
+    fn apply_keep_awake(&mut self) {
+        let (level, slot) = (self.keep_awake, self.awake.clone());
+        let turn = {
+            let mut now = slot.lock().unwrap_or_else(|e| e.into_inner());
+            now.0 += 1;
+            if level == KeepAwake::Off {
+                now.1 = None;
+                return;
+            }
+            now.0
+        };
+        let ask = move || match keep_awake(level, "Aylis: keep_awake") {
+            Ok(guard) => {
+                let mut now = slot.lock().unwrap_or_else(|e| e.into_inner());
+                if now.0 == turn {
+                    now.1 = guard;
+                }
+            }
+            Err(e) => aylis_core::stderr_line!("aylis: keep_awake: {e}"),
+        };
+        #[cfg(target_arch = "wasm32")]
+        ask();
+        #[cfg(not(target_arch = "wasm32"))]
+        std::thread::spawn(ask);
+    }
+}
+
+/// O programa aberto pelo `run_elevated` acabou (o `on_elevated_exit`).
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct ElevatedExit {
+    /// O programa pedido.
+    pub program: String,
+    /// O código de saída dele (-1: não abriu).
+    pub code: i64,
+    /// Por que não abriu (o usuário recusou, por exemplo); vazio quando rodou.
+    pub error: String,
+}
+
+/// O registro do [`ElevatedExit`].
+pub const ELEVATED_EXIT: aylis_core::RecordInfo = aylis_core::RecordInfo {
+    name: "ElevatedExit",
+    fields: &[("program", aylis_core::PropKind::String), ("code", aylis_core::PropKind::Int), ("error", aylis_core::PropKind::String)],
+};
+
+impl aylis_core::EventValue for ElevatedExit {
+    const ARG: aylis_core::EventArg = aylis_core::EventArg::Value(aylis_core::PropKind::Record(&ELEVATED_EXIT));
+    fn from_args(args: &EventArgs) -> Option<Self> {
+        from_event(args)
+    }
+}
+
+/// A resposta do `firewall_allow` (o `on_firewall_change`): a situação de agora e, quando o
+/// usuário recusou ou não deu certo, o erro.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct FirewallChange {
+    /// O app recebe conexões na rede atual.
+    pub allowed: bool,
+    /// O que barra (`none`, `unknown`, `rule`, `not_allowed`, `all_inbound`).
+    pub block: String,
+    /// Uma das redes ligadas agora é pública.
+    pub public_network: bool,
+    /// O motivo de não ter mudado; vazio quando deu certo.
+    pub error: String,
+}
+
+/// O registro do [`FirewallChange`].
+pub const FIREWALL_CHANGE: aylis_core::RecordInfo = aylis_core::RecordInfo {
+    name: "FirewallChange",
+    fields: &[
+        ("allowed", aylis_core::PropKind::Bool),
+        ("block", aylis_core::PropKind::Enum(<aylis_core::firewall::FirewallBlock as PropEnum>::NAMES)),
+        ("public_network", aylis_core::PropKind::Bool),
+        ("error", aylis_core::PropKind::String),
+    ],
+};
+
+impl aylis_core::EventValue for FirewallChange {
+    const ARG: aylis_core::EventArg = aylis_core::EventArg::Value(aylis_core::PropKind::Record(&FIREWALL_CHANGE));
+    fn from_args(args: &EventArgs) -> Option<Self> {
+        from_event(args)
     }
 }
 
@@ -469,6 +619,9 @@ impl Component for ApplicationEvents {
 /// sistema pausa e retoma (só com `allow_pause`; o systemd e o launchd não pausam). Recusar no
 /// `on_start` (o erro do handler) encerra o serviço com erro. Quem chama é o
 /// `aylis::service::run`; num app de janela, nada dispara.
+///
+/// `on_session_change` (só no serviço do Windows, registrado pelo `--install`): alguém entrou, saiu,
+/// bloqueou ou desbloqueou o computador, ou trocou de usuário, com um [`ServiceSession`].
 #[derive(Default)]
 pub struct ServiceEvents {
     /// Um número livre para o código (não muda nada).
@@ -485,24 +638,61 @@ impl Component for ServiceEvents {
     properties! {
         tag: i64 => "Misc",
         allow_pause: bool => "Behavior";
-        events: on_start: (), on_stop: (), on_pause: (), on_continue: ()
+        events: on_start: (), on_stop: (), on_pause: (), on_continue: (), on_session_change: ServiceSession
     }
 }
 
-/// Uma lista de textos que chega num método: o JSON de uma lista (`["a", "b;c"]`, cada item
-/// inteiro, como os clientes mandam) ou o texto separado por `;`.
-fn list_arg(value: &aylis_core::PropValue) -> Vec<String> {
-    let text = value.to_str().unwrap_or_default();
-    let text = text.trim();
-    if text.is_empty() {
-        return Vec::new();
+/// O que houve com a sessão de um usuário (o `on_session_change` do [`ServiceEvents`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ServiceSessionChange {
+    /// O usuário entrou.
+    #[default]
+    Logon,
+    /// O usuário saiu.
+    Logoff,
+    Lock,
+    Unlock,
+    /// A sessão passou para a tela deste computador: a troca de usuário leva uma e traz outra.
+    ConsoleConnect,
+    ConsoleDisconnect,
+    /// A sessão foi aberta de outro computador (a Área de Trabalho Remota).
+    RemoteConnect,
+    RemoteDisconnect,
+}
+
+impl PropEnum for ServiceSessionChange {
+    const NAMES: &'static [&'static str] = &["logon", "logoff", "lock", "unlock", "console_connect", "console_disconnect", "remote_connect", "remote_disconnect"];
+    fn from_index(index: usize) -> Option<Self> {
+        [Self::Logon, Self::Logoff, Self::Lock, Self::Unlock, Self::ConsoleConnect, Self::ConsoleDisconnect, Self::RemoteConnect, Self::RemoteDisconnect].get(index).copied()
     }
-    if text.starts_with('[') {
-        if let Ok(list) = serde_json::from_str::<Vec<String>>(text) {
-            return list;
-        }
+    fn index(self) -> usize {
+        self as usize
     }
-    text.split(';').map(str::to_string).collect()
+}
+
+/// A sessão de um usuário que mudou.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct ServiceSession {
+    pub change: ServiceSessionChange,
+    /// O número da sessão no Windows.
+    pub session: i64,
+    /// O usuário dela (`EMPRESA\\ana`); pode vir vazio na saída.
+    pub user: String,
+}
+
+/// O registro do [`ServiceSession`] no acesso tipado.
+pub const SERVICE_SESSION: aylis_core::RecordInfo = aylis_core::RecordInfo {
+    name: "ServiceSession",
+    fields: &[("change", aylis_core::PropKind::Enum(ServiceSessionChange::NAMES)), ("session", aylis_core::PropKind::Int), ("user", aylis_core::PropKind::String)],
+};
+
+impl aylis_core::EventValue for ServiceSession {
+    const ARG: aylis_core::EventArg = aylis_core::EventArg::Value(aylis_core::PropKind::Record(&SERVICE_SESSION));
+    fn from_args(args: &EventArgs) -> Option<Self> {
+        from_event(args)
+    }
 }
 
 /// O erro que o `on_exception` do `ApplicationEvents` recebe (o [`aylis_core::Exception`]
@@ -595,6 +785,9 @@ pub struct CrashReportEvent {
     pub location: String,
     /// A pilha de chamadas.
     pub backtrace: String,
+    /// O minidump da queda nativa (vazio: não há; veja o `crash_minidump`). O arquivo continua no
+    /// disco: quem decide o que fazer com ele é o app.
+    pub minidump: String,
 }
 
 pub const CRASH_REPORT_EVENT: aylis_core::RecordInfo = aylis_core::RecordInfo {
@@ -608,6 +801,7 @@ pub const CRASH_REPORT_EVENT: aylis_core::RecordInfo = aylis_core::RecordInfo {
         ("message", aylis_core::PropKind::String),
         ("location", aylis_core::PropKind::String),
         ("backtrace", aylis_core::PropKind::String),
+        ("minidump", aylis_core::PropKind::String),
     ],
 };
 
@@ -651,16 +845,16 @@ impl PropEnum for InterceptScope {
 /// `scope = application`), antes do handler: `on_intercept` traz o form, o componente, o
 /// evento, os argumentos e o handler ligado, e pode cancelar (`ui.cancel_event()`
 /// ou a exceção com mensagem); `after_intercept` roda depois do handler.
-/// `events` e `classes` filtram (nomes separados por `;`; vazio = todos, menos os contínuos,
+/// `events` e `classes` filtram (listas de nomes; vazias = todos, menos os contínuos,
 /// como mover o mouse). Veja `aylis_core` (`intercept.rs`) para a ordem e a resposta adiada.
 pub struct EventInterceptor {
     /// Onde vale: `form` (só os componentes do form dele) ou `application` (todos os forms).
     pub scope: InterceptScope,
-    /// Os eventos interceptados, separados por `;` (`on_click;on_change`); vazio: todos, menos
+    /// Os eventos interceptados (`["on_click", "on_change"]`); vazio: todos, menos
     /// os contínuos (como mover o mouse).
-    pub events: String,
-    /// As classes interceptadas, separadas por `;` (`Button;Edit`); vazio: todas.
-    pub classes: String,
+    pub events: Vec<String>,
+    /// As classes interceptadas (`["Button", "Edit"]`); vazio: todas.
+    pub classes: Vec<String>,
     /// Intercepta; desligado, os eventos passam direto.
     pub enabled: bool,
     /// Um número livre para o código (não muda nada).
@@ -669,7 +863,7 @@ pub struct EventInterceptor {
 
 impl Default for EventInterceptor {
     fn default() -> Self {
-        Self { scope: InterceptScope::Form, events: String::new(), classes: String::new(), enabled: true, tag: 0 }
+        Self { scope: InterceptScope::Form, events: Vec::new(), classes: Vec::new(), enabled: true, tag: 0 }
     }
 }
 
@@ -680,8 +874,8 @@ impl Component for EventInterceptor {
 
     properties! {
         scope: InterceptScope => "Behavior",
-        events: String as List => "Behavior",
-        classes: String as List => "Behavior",
+        events: Vec<String> => "Behavior",
+        classes: Vec<String> => "Behavior",
         enabled: bool => "Behavior",
         tag: i64 => "Misc";
         events: on_intercept, after_intercept

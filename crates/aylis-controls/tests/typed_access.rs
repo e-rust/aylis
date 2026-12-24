@@ -26,7 +26,7 @@ fn dates_times_and_lists_are_typed() {
     assert_eq!(handles::read_time(&ui, time, "time"), Time::new(9, 5, 0));
 
     handles::write(&mut ui, chips, "items", handles::list_value(&["A", "B", "C"]));
-    assert_eq!(ui.get_prop(chips, "items").unwrap(), PropValue::String("A;B;C".into()));
+    assert_eq!(ui.get_prop(chips, "items").unwrap(), PropValue::List(vec!["A".into(), "B".into(), "C".into()]));
     assert_eq!(handles::read_list(&ui, chips, "items"), ["A", "B", "C"]);
 
     handles::write(&mut ui, rings, "values", handles::numbers_value(&[0.5, 1.25]));

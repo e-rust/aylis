@@ -67,3 +67,22 @@ cor que vem do item, por exemplo): um sobrescreve o outro.
 
 O `ListHeader` é opcional e fica à parte: ele alinha cada título a um componente do modelo pelo
 nome (`part`), sem obrigar as linhas a terem as mesmas colunas.
+
+### A galeria que se ajusta à largura
+
+Com `min_column_width`, o número de colunas sai da largura: cabem quantas tiverem ao menos essa
+medida, e elas dividem o que sobra. `item_aspect_ratio` dá a altura pela largura (1 = quadrado, 1,5 =
+uma foto deitada), e `item_extra_height` soma um rodapé fixo, como o nome da foto. Nos três, 0
+desliga. Vale na lista vertical, e no `DataRepeater` também.
+
+```json
+{ "class": "VirtualList", "min_column_width": 160, "item_aspect_ratio": 1.0, "item_extra_height": 28 }
+```
+
+Ao redimensionar, o item do começo continua à vista. `column_count` diz quantas colunas há agora.
+
+### Mudar uma peça de uma linha
+
+`VirtualList::set_part_prop(ui, lista, índice, "lblNome", "text", "Ana")` muda uma propriedade de uma
+peça sem procurar a linha. Devolve `false` se a linha não está à vista: ela recebe o valor novo quando
+voltar, no `on_bind`.

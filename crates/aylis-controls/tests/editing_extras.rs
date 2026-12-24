@@ -106,7 +106,7 @@ fn the_combo_box_has_label_outlined_and_clear_button() {
     let (mut ui, f) = setup();
     let c = ui.create("ComboBox.outlined", Some(f)).unwrap();
     place(&mut ui, c, 10.0, 10.0, 200.0, 36.0);
-    ui.set_prop(c, "items", "Clientes;Pedidos").unwrap();
+    ui.set_prop(c, "items", ["Clientes", "Pedidos"]).unwrap();
     ui.set_prop(c, "label", "Tabela").unwrap();
     ui.set_prop(c, "clear_button", true).unwrap();
     // O estilo `outlined` é o mesmo do Edit.
@@ -140,7 +140,7 @@ fn the_combo_box_without_the_new_properties_looks_as_before() {
     let (mut ui, f) = setup();
     let c = ui.create("ComboBox", Some(f)).unwrap();
     place(&mut ui, c, 10.0, 10.0, 200.0, 36.0);
-    ui.set_prop(c, "items", "Um;Dois").unwrap();
+    ui.set_prop(c, "items", ["Um", "Dois"]).unwrap();
     ui.set_prop(c, "item_index", 0i64).unwrap();
     let r = paint(&mut ui, f);
     // O fundo, a borda e o texto; nenhum rótulo, "×" ou linha de baixo.

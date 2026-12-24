@@ -50,9 +50,11 @@ impl DesktopService for FakeDesktop {
         *self.dnd_asked.lock().unwrap() += 1;
         *self.dnd.lock().unwrap()
     }
-    fn drag_files(&mut self, _form: ComponentId, paths: &[String]) -> Result<bool, String> {
+    fn drag_files(&mut self, _form: ComponentId, files: &aylis_core::virtual_files::DraggedFiles, ended: Box<dyn FnOnce(bool) + Send>) -> Result<(), String> {
+        let aylis_core::virtual_files::DraggedFiles::Paths(paths) = files else { return Err("só caminhos".into()) };
         self.dragged.lock().unwrap().extend(paths.iter().cloned());
-        Ok(true)
+        ended(true);
+        Ok(())
     }
 }
 
@@ -203,9 +205,10 @@ fn dragging_files_out_starts_when_asked_and_reports_the_end() {
     assert!(!ui.files_drag_pending(form));
     // Pelo `invoke` (pelo nome), e o mouse saiu: o arrasto do sistema.
     ui.invoke(card, "begin_drag_files", &[PropValue::String(r#"["C:\\a.txt","C:\\b;c.txt"]"#.into())]).unwrap();
-    let (source, paths) = ui.take_files_drag(form).expect("pedido");
+    let (source, files) = ui.take_files_drag(form).expect("pedido");
     assert_eq!(source, card);
-    assert_eq!(ui.drag_files_now(source, &paths), Ok(true));
+    assert_eq!(ui.drag_files_now(source, &files), Ok(()));
+    ui.process_posted();
     assert_eq!(*desktop.dragged.lock().unwrap(), ["C:\\a.txt", "C:\\b;c.txt"]);
     assert_eq!(*ended.borrow(), [EventArgs::Value(PropValue::Bool(true))]);
 }

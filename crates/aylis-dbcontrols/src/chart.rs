@@ -18,13 +18,13 @@ pub struct DBChart {
     pub data_source: Option<ComponentId>,
     /// O campo com o rótulo de cada ponto (o eixo X); vazio: sem rótulos.
     pub label_field: String,
-    /// Os campos com os valores, separados por `;` (`Vendas;Custos`): uma série por campo.
-    pub value_fields: String,
+    /// Os campos com os valores (`["Vendas", "Custos"]`): uma série por campo.
+    pub value_fields: Vec<String>,
 }
 
 impl DBChart {
     pub fn new(data_source: ComponentId, label_field: &str, value_fields: &[&str]) -> Self {
-        Self { data_source: Some(data_source), label_field: label_field.to_string(), value_fields: value_fields.join(";"), ..Default::default() }
+        Self { data_source: Some(data_source), label_field: label_field.to_string(), value_fields: aylis_core::texts(value_fields.iter().copied()), ..Default::default() }
     }
 
     /// Lê os registros do dataset para o gráfico.
@@ -36,7 +36,7 @@ impl DBChart {
             return;
         };
         let v = view(ui, ds);
-        let fields: Vec<String> = self.value_fields.split(';').map(|f| f.trim().to_string()).filter(|f| !f.is_empty()).collect();
+        let fields: Vec<String> = self.value_fields.iter().map(String::as_str).map(|f| f.trim().to_string()).filter(|f| !f.is_empty()).collect();
         let mut labels = Vec::with_capacity(v.record_count());
         let mut series: Vec<Series> = fields.iter().map(|f| Series::new(f.clone(), Vec::new())).collect();
         // A cor, o tipo e o resto de cada série continuam os que estavam (pelo nome).
@@ -72,7 +72,7 @@ impl Component for DBChart {
     properties! {
         data_source: Option<ComponentId> => "Data",
         label_field: String => "Data",
-        value_fields: String as List => "Data",
+        value_fields: Vec<String> => "Data",
     }
 
     fn notification(&mut self, freed: ComponentId) {

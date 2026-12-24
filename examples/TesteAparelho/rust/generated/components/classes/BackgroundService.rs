@@ -37,11 +37,17 @@ impl BackgroundService {
     pub fn set_text(self, ui: &mut Ui, value: impl Into<String>) {
         handles::write(ui, self.id, "text", Into::<String>::into(value))
     }
-    pub fn kind(self, ui: &Ui) -> String {
-        handles::text(ui, handles::read(ui, self.id, "kind"))
+    pub fn kind(self, ui: &Ui) -> aylis::prelude::ServiceTypes {
+        handles::read(ui, self.id, "kind").and_then(|v| <aylis::prelude::ServiceTypes as aylis::core::prop::PropType>::from_value(v).ok()).unwrap_or_default()
     }
-    pub fn set_kind(self, ui: &mut Ui, value: impl Into<String>) {
-        handles::write(ui, self.id, "kind", Into::<String>::into(value))
+    pub fn set_kind(self, ui: &mut Ui, value: aylis::prelude::ServiceTypes) {
+        handles::write(ui, self.id, "kind", PropValue::from(value))
+    }
+    pub fn special_use_reason(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "special_use_reason"))
+    }
+    pub fn set_special_use_reason(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "special_use_reason", Into::<String>::into(value))
     }
     pub fn keep_alive(self, ui: &Ui) -> bool {
         handles::read(ui, self.id, "keep_alive").and_then(|v| v.to_bool().ok()).unwrap_or_default()
@@ -61,11 +67,21 @@ impl BackgroundService {
     pub fn set_on_error(self, ui: &mut Ui, value: impl Into<String>) {
         handles::write(ui, self.id, "on_error", Into::<String>::into(value))
     }
+    pub fn on_timeout(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "on_timeout"))
+    }
+    pub fn set_on_timeout(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "on_timeout", Into::<String>::into(value))
+    }
     pub fn send(self, ui: &mut Ui, a1: &str) -> Result<(), String> {
         handles::try_call(ui, self.id, "send", &[PropValue::String(a1.to_string())]).map(|_| ())
     }
     pub fn running(self, ui: &mut Ui) -> Result<bool, String> {
         let v = handles::try_call(ui, self.id, "running", &[])?;
+        Ok(v.to_bool().unwrap_or_default())
+    }
+    pub fn execute(self, ui: &mut Ui, payload: &str) -> Result<bool, String> {
+        let v = handles::try_call(ui, self.id, "execute", &[PropValue::String(payload.to_string())])?;
         Ok(v.to_bool().unwrap_or_default())
     }
 }

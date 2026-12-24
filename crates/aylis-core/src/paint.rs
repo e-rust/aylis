@@ -1098,7 +1098,24 @@ impl Ui {
                 paint_failure(target, ctx.rect);
             } else {
                 let painted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match &entry.paint_hook {
-                    Some(hook) => hook(target, ctx, &|c: &mut dyn Canvas, x: &PaintCtx<'_>| component.paint(c, x)),
+                    Some(hook) => {
+                        // As cores que o componente guarda e resolve no próprio `paint` (o `fill` e o
+                        // `stroke` do `Panel`): quem pinta por ele as recebe no estilo.
+                        let layers = || std::iter::successors(Some(component), |c| c.inner());
+                        let own = |name: &str| match layers().find_map(|c| c.get_prop(name)) {
+                            Some(crate::PropValue::Color(c)) => Some(c),
+                            _ => None,
+                        };
+                        let (fill, stroke) = (own("fill"), own("stroke"));
+                        let style = (fill.is_some() || stroke.is_some()).then(|| {
+                            let mut style = style.clone();
+                            style.fill = fill.unwrap_or(style.fill);
+                            style.border_color = stroke.unwrap_or(style.border_color);
+                            style
+                        });
+                        let ctx = ctx.with_style(style.as_ref().unwrap_or(ctx.style));
+                        hook(target, &ctx, &|c: &mut dyn Canvas, x: &PaintCtx<'_>| component.paint(c, x))
+                    }
                     None => component.paint(target, ctx),
                 }));
                 if let Err(payload) = painted {

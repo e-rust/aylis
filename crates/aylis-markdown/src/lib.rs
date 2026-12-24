@@ -128,22 +128,22 @@ pub struct Markdown {
     pub code_open: String,
     /// Os números dos blocos com prévia que mostram o código (como o `code_open`).
     pub code_raw: String,
-    /// As linguagens que o app desenha (`mermaid; plantuml`): o bloco vira a área de um
+    /// As linguagens que o app desenha (`["mermaid", "plantuml"]`): o bloco vira a área de um
     /// componente filho do `Markdown` (o primeiro filho no primeiro desses blocos, e assim por
     /// diante), na altura do componente.
-    pub code_renderers: String,
+    pub code_renderers: Vec<String>,
     /// Os blocos que o app desenha ganham a faixa com a linguagem, o "Copiar" e o
     /// "Código"/"Visualizar" para ver o original (o padrão). Desligado: só a área do
     /// componente.
     pub code_renderer_header: bool,
     /// O separador das colunas na prévia dos blocos `csv` (`auto`: achado pelo texto).
     pub csv_separator: CsvSeparator,
-    /// Os links já abertos, separados por `;`: o controle acrescenta o que a pessoa clica, e o
+    /// Os links já abertos: o controle acrescenta o que a pessoa clica, e o
     /// app pode pôr os de antes (ou limpar). Pintados com o estilo `Markdown.link_visited`.
-    pub visited_links: String,
+    pub visited_links: Vec<String>,
     /// Os esquemas de link que viram trecho com estilo (`mention` em `[Ana](mention:42)`): o
     /// estilo `Markdown.mention` do tema, e o clique dispara `on_span_click`.
-    pub spans: String,
+    pub spans: Vec<String>,
     /// O texto pode ser selecionado e copiado (o padrão). Desligado: sem seleção e sem foco.
     pub selectable: bool,
     /// Como o `highlight` acha o texto: a frase inteira ou cada termo.
@@ -247,11 +247,11 @@ impl Default for Markdown {
             code_scroll: false,
             code_open: String::new(),
             code_raw: String::new(),
-            code_renderers: String::new(),
+            code_renderers: Vec::new(),
             code_renderer_header: true,
             csv_separator: CsvSeparator::Auto,
-            visited_links: String::new(),
-            spans: String::new(),
+            visited_links: Vec::new(),
+            spans: Vec::new(),
             selectable: true,
             highlight_mode: HighlightMode::Phrase,
             anchor: String::new(),
@@ -294,14 +294,9 @@ fn numbers(list: &str) -> Vec<usize> {
     list.split([';', ',']).filter_map(|s| s.trim().parse().ok()).collect()
 }
 
-/// Os nomes de uma lista `mermaid; plantuml` (também com vírgula).
-/// Os links visitados: separados só por `;` (um endereço pode ter vírgula).
-fn visited_list(list: &str) -> Vec<String> {
-    list.split(';').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect()
-}
-
-fn names(list: &str) -> Vec<String> {
-    list.split([';', ',']).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect()
+/// Os itens preenchidos de uma lista, sem os espaços em volta.
+fn names(list: &[String]) -> Vec<String> {
+    list.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).map(str::to_string).collect()
 }
 
 /// Um texto em JSON (entre aspas, com os escapes).
@@ -357,7 +352,7 @@ impl Markdown {
         if on && !language.is_empty() {
             list.push(language.to_string());
         }
-        self.code_renderers = list.join("; ");
+        self.code_renderers = list;
         self.cache.replace(None);
         self.built.replace(None);
     }
@@ -567,7 +562,7 @@ impl Markdown {
         let variant = self.base.style();
         palette.link_look = SpanLook::from_theme(theme, "Markdown", variant, "link");
         palette.link_visited_look = SpanLook::from_theme(theme, "Markdown", variant, "link_visited");
-        palette.visited = visited_list(&self.visited_links);
+        palette.visited = names(&self.visited_links);
         palette.spans = names(&self.spans).into_iter().map(|s| {
             let look = SpanLook::from_theme(theme, "Markdown", variant, &s);
             (s, look)
@@ -590,7 +585,7 @@ impl Markdown {
     /// A altura de cada componente filho que vai num bloco desenhado pelo app (os soltos, à
     /// mostra, na ordem); vazio sem `code_renderers`.
     fn rendered_heights(&self, ui: &Ui, id: ComponentId) -> Vec<f32> {
-        if self.code_renderers.trim().is_empty() {
+        if self.code_renderers.is_empty() {
             return Vec::new();
         }
         ui.children(id)
@@ -642,7 +637,7 @@ impl Markdown {
     /// componentes dos blocos que o app desenha no lugar e, com o texto novo, avisa cada bloco
     /// dessas linguagens pelo `on_code_block` (`[linguagem, código, número]`).
     fn prepare(&mut self, ctx: &mut EventCtx<'_>, announce: bool) {
-        if self.code_renderers.trim().is_empty() {
+        if self.code_renderers.is_empty() {
             return;
         }
         let inner = self.inner().width;
@@ -824,7 +819,7 @@ impl Component for Markdown {
         highlight: String => "Data",
         highlight_mode: HighlightMode => "Behavior",
         selectable: bool => "Behavior",
-        spans: String as List => "Behavior",
+        spans: Vec<String> => "Behavior",
         font_size: f32 => "Appearance",
         editor_look: bool => "Appearance",
         code_theme: String => "Appearance",
@@ -835,10 +830,10 @@ impl Component for Markdown {
         code_scroll: bool => "Appearance",
         code_open: String as NumberList => "Data",
         code_raw: String as NumberList => "Data",
-        code_renderers: String as List => "Behavior",
+        code_renderers: Vec<String> => "Behavior",
         code_renderer_header: bool => "Appearance",
         csv_separator: CsvSeparator => "Behavior",
-        visited_links: String as List => "Data";
+        visited_links: Vec<String> => "Data";
         events: on_link: String, on_link_hover: Vec<String>, on_span_click: Vec<String>, on_code_toggle: String, on_code_block: Vec<String>;
         on_set: sync
     }
@@ -1323,10 +1318,10 @@ impl Component for Markdown {
                 Some((scheme, value)) => ctx.fire("on_span_click", EventArgs::List(vec![scheme, value])),
                 None => {
                     // O link aberto entra nos visitados (`Markdown.link_visited`).
-                    if !visited_list(&self.visited_links).contains(&url) {
-                        let mut list = visited_list(&self.visited_links);
+                    if !names(&self.visited_links).contains(&url) {
+                        let mut list = names(&self.visited_links);
                         list.push(url.clone());
-                        self.visited_links = list.join(";");
+                        self.visited_links = list;
                         ctx.repaint();
                     }
                     ctx.fire("on_link", EventArgs::Text(url))
@@ -1364,9 +1359,9 @@ impl aylis_core::LayoutHooks for Markdown {
             self.code_previews,
             self.code_open,
             self.code_raw,
-            self.code_renderers,
+            self.code_renderers.join(";"),
             self.rendered_heights(ui, id),
-            (self.spans.as_str(), self.font_size, self.image_sizes.borrow().len()),
+            (self.spans.join(";"), self.font_size, self.image_sizes.borrow().len()),
             self.code_renderer_header,
             self.csv_separator,
         );
@@ -1387,7 +1382,7 @@ impl aylis_core::LayoutHooks for Markdown {
     /// com a altura deles; o que sobra fica sem tamanho. Sem `code_renderers`, os filhos ficam
     /// onde estão (`None`).
     fn arrange(&self, area: RectF, children: &[ArrangeItem]) -> Option<Vec<RectF>> {
-        if self.code_renderers.trim().is_empty() {
+        if self.code_renderers.is_empty() {
             return None;
         }
         let (slots, heights) = &*self.slots.borrow();

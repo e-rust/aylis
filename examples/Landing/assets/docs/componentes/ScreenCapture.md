@@ -25,6 +25,7 @@ A captura contínua da tela (o monitor, uma janela ou uma área), com a prévia 
 | `area_height` | Área: altura | inteiro | A altura da área, em pixels (com `source = area`). |
 | `window` | Janela | inteiro | A janela de outro programa (o `id` do `SystemWindow`), com `source = window`. |
 | `fps` | Quadros por segundo | inteiro | Quadros por segundo no máximo (0: os que o sistema mandar). |
+| `changes` | Regiões mudadas | lógico | Dizer a quem recebe os quadros o que mudou em cada um (`CapturedFrame::changed`). |
 | `restore_token` | Autorização guardada | texto | A autorização guardada do portal: com ela, não pergunta de novo. |
 | `active` | Ativo | lógico | Começa a capturar (e para, desligado). |
 

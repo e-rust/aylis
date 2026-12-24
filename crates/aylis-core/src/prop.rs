@@ -65,7 +65,7 @@ pub enum PropKind {
     Time,
     /// Dia e hora em ISO sem fuso (`2026-11-12T14:30`; valor `String`, vazio = nenhum).
     DateTime,
-    /// Lista de textos separados por `;` (valor `String`): no acesso tipado, uma lista.
+    /// Lista de textos (valor `List`; no JSON, um array): cada item vai inteiro, com `;` ou não.
     List,
     /// Lista de números separados por `;` (`0.4;0.9`; valor `String`).
     NumberList,
@@ -359,6 +359,8 @@ pub enum PropValue {
     Color(Color),
     Enum(String),
     Set(Vec<String>),
+    /// Uma lista de textos (os itens de um `ComboBox`).
+    List(Vec<String>),
     Bounds(Bounds),
     Component(Option<ComponentId>),
     Event(Option<String>),
@@ -375,6 +377,7 @@ impl PropValue {
             PropValue::Color(_) => "color",
             PropValue::Enum(_) => "enum",
             PropValue::Set(_) => "set",
+            PropValue::List(_) => "list",
             PropValue::Bounds(_) => "bounds",
             PropValue::Component(_) => "component",
             PropValue::Event(_) => "event",
@@ -413,6 +416,17 @@ impl PropValue {
         match self {
             PropValue::String(s) | PropValue::Enum(s) => Ok(s),
             _ => Err(Error::type_mismatch("string", self)),
+        }
+    }
+
+    /// Os itens de uma lista. Aceita também o texto (veja [`list_from_text`]) e, com `Null`,
+    /// nenhum item.
+    pub fn to_list(&self) -> Result<Vec<String>> {
+        match self {
+            PropValue::List(items) | PropValue::Set(items) => Ok(items.clone()),
+            PropValue::String(s) => Ok(list_from_text(s)),
+            PropValue::Null => Ok(Vec::new()),
+            _ => Err(Error::type_mismatch("list", self)),
         }
     }
 
@@ -487,6 +501,71 @@ impl PropValue {
             PropValue::Null => Ok(None),
             _ => Err(Error::type_mismatch("event", self)),
         }
+    }
+}
+
+/// Os itens de uma lista que veio como texto: o array do JSON (`["Fone; USB", "Caixa"]`), que é
+/// como ela é gravada. O texto antigo, com `;` ou uma linha por item, ainda é convertido (só até
+/// 30/12/2026: veja docs/ajustes-pendentes.md). Vazio: nenhum item.
+pub fn list_from_text(text: &str) -> Vec<String> {
+    let array = text.trim();
+    if array.starts_with('[') && array.ends_with(']') {
+        if let Some(items) = crate::system_state::parse_strings(array) {
+            return items;
+        }
+    }
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let items: Vec<&str> = text.split([';', '\n']).map(|s| s.trim_end_matches('\r')).collect();
+    // `a; b; c`: o espaço é do separador. Só em alguns, é do item (um recuo).
+    let spaced = items.len() > 1 && items[1..].iter().all(|s| s.starts_with(' '));
+    items.iter().enumerate().map(|(i, s)| if spaced && i > 0 { s[1..].to_string() } else { s.to_string() }).collect()
+}
+
+/// A lista como texto: o array do JSON, que o [`list_from_text`] lê de volta.
+pub fn list_to_text(items: &[String]) -> String {
+    crate::system_state::strings_json(items)
+}
+
+/// A lista numa linha que uma pessoa edita (o Inspetor): os itens separados por `; ` ou, com um
+/// item que tem `;`, o array do JSON.
+pub fn list_to_line(items: &[String]) -> String {
+    if items.iter().any(|i| i.contains(';') || i.trim() != i) || items.first().is_some_and(|i| i.is_empty() || i.starts_with('[')) { list_to_text(items) } else { items.join("; ") }
+}
+
+/// O que a pessoa escreveu na linha do [`list_to_line`].
+pub fn list_from_line(line: &str) -> Vec<String> {
+    let line = line.trim();
+    if line.is_empty() {
+        return Vec::new();
+    }
+    match crate::system_state::parse_strings(line) {
+        Some(items) => items,
+        None => line.split(';').map(|i| i.trim().to_string()).collect(),
+    }
+}
+
+/// Uma lista de textos a partir de qualquer coisa que dê textos: `texts(["Dia", "Mês"])`.
+pub fn texts<S: Into<String>>(items: impl IntoIterator<Item = S>) -> Vec<String> {
+    items.into_iter().map(Into::into).collect()
+}
+
+impl From<Vec<String>> for PropValue {
+    fn from(v: Vec<String>) -> Self {
+        PropValue::List(v)
+    }
+}
+
+impl From<&[&str]> for PropValue {
+    fn from(v: &[&str]) -> Self {
+        PropValue::List(texts(v.iter().copied()))
+    }
+}
+
+impl<const N: usize> From<[&str; N]> for PropValue {
+    fn from(v: [&str; N]) -> Self {
+        PropValue::List(texts(v))
     }
 }
 
@@ -652,6 +731,16 @@ impl PropType for String {
     }
     fn from_value(value: PropValue) -> Result<Self> {
         value.to_str().map(str::to_string)
+    }
+}
+
+impl PropType for Vec<String> {
+    const KIND: PropKind = PropKind::List;
+    fn to_value(&self) -> PropValue {
+        PropValue::List(self.clone())
+    }
+    fn from_value(value: PropValue) -> Result<Self> {
+        value.to_list()
     }
 }
 

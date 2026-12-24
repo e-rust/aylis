@@ -7,11 +7,10 @@
 //! periódica. Ficam de fora o próprio app, as gravações pausadas (`corked`: a chamada no mudo
 //! do programa) e as do som de uma saída (`.monitor`: não é microfone).
 //!
-//! No Windows, pelo registro que alimenta o ícone do microfone na bandeja (o `ConsentStore` do
-//! `CapabilityAccessManager`): o programa com o `LastUsedTimeStop` zerado está gravando, e o
-//! aviso vem do `RegNotifyChangeKeyValue`, sem consulta periódica. O pid vem da lista de
-//! processos pelo caminho do executável; a entrada que ele grava o Windows não diz (`device`
-//! vazio). Nas outras plataformas, ainda não: o `on_error` diz.
+//! No Windows, pelas sessões de gravação de cada entrada (o WASAPI), lidas a cada segundo e só
+//! enquanto alguém observa: dão o processo e o aparelho. O registro que alimenta o ícone da
+//! bandeja (o `ConsentStore`) avisava sem consulta, mas há Windows 11 que deixou de atualizá-lo, e
+//! ninguém aparecia (23/12). Nas outras plataformas, ainda não: o `on_error` diz.
 
 /// Um programa usando o microfone.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
@@ -42,7 +41,7 @@ pub fn microphone_users() -> Result<Vec<MicrophoneUser>, String> {
     #[cfg(all(target_os = "linux", not(target_os = "android")))]
     return linux::Session::open().and_then(|mut s| s.users());
     #[cfg(windows)]
-    return windows_store::users();
+    return sessions::users();
     #[allow(unreachable_code)]
     Err(aylis_core::messages::t("saber quem usa o microfone não existe neste sistema"))
 }
@@ -52,8 +51,9 @@ pub fn microphone_users() -> Result<Vec<MicrophoneUser>, String> {
 pub struct MicrophoneWatch {
     #[cfg(all(target_os = "linux", not(target_os = "android")))]
     stop: std::os::unix::net::UnixStream,
+    /// Soltar o canal acorda a thread, e ela sai.
     #[cfg(windows)]
-    stop: windows_store::Stop,
+    _stop: sessions::Stop,
 }
 
 impl MicrophoneWatch {
@@ -61,7 +61,7 @@ impl MicrophoneWatch {
         #[cfg(all(target_os = "linux", not(target_os = "android")))]
         return linux::watch(changed).map(|stop| Self { stop });
         #[cfg(windows)]
-        return windows_store::watch(changed).map(|stop| Self { stop });
+        return sessions::watch(changed).map(|stop| Self { _stop: stop });
         #[allow(unreachable_code)]
         {
             let _ = changed;
@@ -75,161 +75,102 @@ impl Drop for MicrophoneWatch {
         // Fecha a conexão dos avisos: a leitura da thread volta com erro, e ela sai.
         #[cfg(all(target_os = "linux", not(target_os = "android")))]
         let _ = self.stop.shutdown(std::net::Shutdown::Both);
-        // Acorda a thread pelo evento de parar.
-        #[cfg(windows)]
-        self.stop.signal();
     }
 }
 
 #[cfg(windows)]
-mod windows_store {
+mod sessions {
+    use std::time::Duration;
+
+    use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
+    use windows::Win32::Media::Audio::{
+        AudioSessionStateActive, DEVICE_STATE_ACTIVE, IAudioSessionControl2, IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, eCapture,
+    };
+    use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, STGM_READ};
+    use windows::core::Interface;
+
     use super::MicrophoneUser;
-    use windows::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, HANDLE, WAIT_OBJECT_0};
-    use windows::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, KEY_NOTIFY, KEY_READ, REG_NOTIFY_CHANGE_LAST_SET, REG_NOTIFY_CHANGE_NAME, RegCloseKey, RegEnumKeyExW, RegNotifyChangeKeyValue, RegOpenKeyExW, RegQueryValueExW};
-    use windows::Win32::System::Threading::{CreateEventW, INFINITE, SetEvent, WaitForMultipleObjects};
-    use windows::core::{HSTRING, PCWSTR, PWSTR};
 
-    const BASE: &str = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone";
+    /// De quanto em quanto tempo a lista é lida, só enquanto alguém observa.
+    const EVERY: Duration = Duration::from_secs(1);
 
-    /// Uma chave aberta, fechada ao sair.
-    struct Key(HKEY);
+    /// O que acorda a thread para ela sair: soltar o canal.
+    pub type Stop = std::sync::mpsc::Sender<()>;
 
-    impl Drop for Key {
-        fn drop(&mut self) {
-            // SAFETY: a chave foi aberta pelo `RegOpenKeyExW` e é fechada uma vez.
-            unsafe {
-                let _ = RegCloseKey(self.0);
-            }
-        }
-    }
-
-    fn open(parent: HKEY, path: &str, notify: bool) -> Option<Key> {
-        let mut key = HKEY::default();
-        let access = if notify { KEY_READ | KEY_NOTIFY } else { KEY_READ };
-        // SAFETY: o caminho vive durante a chamada; a chave sai no `key`.
-        (unsafe { RegOpenKeyExW(parent, &HSTRING::from(path), None, access, &mut key) } == ERROR_SUCCESS).then_some(Key(key))
-    }
-
-    fn subkeys(key: &Key) -> Vec<String> {
-        let mut out = Vec::new();
-        let mut buffer = [0u16; 1024];
-        for index in 0.. {
-            let mut len = buffer.len() as u32;
-            // SAFETY: o nome cabe no buffer (o tamanho vai e volta no `len`).
-            let r = unsafe { RegEnumKeyExW(key.0, index, Some(PWSTR(buffer.as_mut_ptr())), &mut len, None, None, None, None) };
-            if r != ERROR_SUCCESS {
-                break;
-            }
-            out.push(String::from_utf16_lossy(&buffer[..len as usize]));
-        }
-        out
-    }
-
-    fn qword(key: &Key, name: &str) -> Option<u64> {
-        let mut value = 0u64;
-        let mut size = 8u32;
-        // SAFETY: o valor cabe nos 8 bytes do `u64` (o tamanho vai e volta no `size`).
-        let r = unsafe { RegQueryValueExW(key.0, &HSTRING::from(name), None, None, Some((&mut value as *mut u64).cast()), Some(&mut size)) };
-        (r == ERROR_SUCCESS && size == 8).then_some(value)
-    }
-
-    /// Começou a usar e ainda não parou.
-    fn in_use(key: &Key) -> bool {
-        qword(key, "LastUsedTimeStart").is_some_and(|t| t != 0) && qword(key, "LastUsedTimeStop") == Some(0)
+    fn device_name(device: &IMMDevice) -> Option<String> {
+        // SAFETY: chamadas COM num objeto vivo; o valor lido é solto pelo próprio `PROPVARIANT`.
+        let name = unsafe { device.OpenPropertyStore(STGM_READ).and_then(|store| store.GetValue(&PKEY_Device_FriendlyName)) }.ok()?;
+        Some(name.to_string()).filter(|n| !n.is_empty())
     }
 
     pub fn users() -> Result<Vec<MicrophoneUser>, String> {
-        let root = open(HKEY_CURRENT_USER, BASE, false).ok_or_else(|| aylis_core::messages::t("saber quem usa o microfone não existe neste sistema"))?;
-        Ok(read(&root))
-    }
-
-    fn read(root: &Key) -> Vec<MicrophoneUser> {
-        let me = std::env::current_exe().ok().map(|p| p.to_string_lossy().to_lowercase()).unwrap_or_default();
-        let mut processes: Option<Vec<aylis_controls_system::ProcessInfo>> = None;
-        let list = |processes: &mut Option<Vec<_>>| processes.get_or_insert_with(aylis_controls_system::processes).clone();
-        let mut out = Vec::new();
-        for name in subkeys(root) {
-            let Some(key) = open(root.0, &name, false) else { continue };
-            if name.eq_ignore_ascii_case("NonPackaged") {
-                for program in subkeys(&key) {
-                    let Some(sub) = open(key.0, &program, false) else { continue };
-                    if !in_use(&sub) {
+        let mut active: Vec<(u32, String)> = Vec::new();
+        // SAFETY: chamadas COM com parâmetros válidos, em objetos vivos até o fim do bloco. Na
+        // thread da tela o COM já está em STA: o erro de modo é esperado e o COM vale.
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let devices = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
+                .and_then(|e| e.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE))
+                .map_err(|e| e.message())?;
+            for d in 0..devices.GetCount().unwrap_or(0) {
+                let Ok(device) = devices.Item(d) else { continue };
+                // A lista de sessões é uma foto: refeita a cada leitura.
+                let Ok(sessions) = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None).and_then(|m| m.GetSessionEnumerator()) else { continue };
+                for i in 0..sessions.GetCount().unwrap_or(0) {
+                    let Ok(session) = sessions.GetSession(i) else { continue };
+                    if session.GetState().ok() != Some(AudioSessionStateActive) {
                         continue;
                     }
-                    let path = program.replace('#', "\\");
-                    if path.to_lowercase() == me {
-                        continue;
+                    let pid = session.cast::<IAudioSessionControl2>().and_then(|s| s.GetProcessId()).unwrap_or(0);
+                    if pid != 0 && pid != std::process::id() {
+                        active.push((pid, device_name(&device).unwrap_or_default()));
                     }
-                    let file = std::path::Path::new(&path);
-                    let binary = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    let pid = list(&mut processes).iter().find(|p| p.path.eq_ignore_ascii_case(&path)).map_or(0, |p| p.pid);
-                    let shown = file.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    out.push(MicrophoneUser { pid, name: shown, binary, device: String::new() });
                 }
-            } else if in_use(&key) {
-                // Um app da loja: o nome da família (`Microsoft.WindowsSoundRecorder_8wekyb3d8bbwe`).
-                let package = name.split('_').next().unwrap_or(&name).to_string();
-                let marker = format!("\\windowsapps\\{}_", package.to_lowercase());
-                let found = list(&mut processes).into_iter().find(|p| p.path.to_lowercase().contains(&marker));
-                let shown = package.rsplit('.').next().unwrap_or(&package).to_string();
-                out.push(MicrophoneUser { pid: found.as_ref().map_or(0, |p| p.pid), name: shown, binary: found.map(|p| p.name).unwrap_or(package), device: String::new() });
             }
         }
-        out
-    }
-
-    /// O evento que acorda a thread para ela sair.
-    pub struct Stop(isize);
-
-    impl Stop {
-        pub fn signal(&self) {
-            // SAFETY: o evento é da thread, que o fecha só depois de acordar por ele.
-            unsafe {
-                let _ = SetEvent(HANDLE(self.0 as *mut _));
-            }
+        active.sort();
+        active.dedup();
+        if active.is_empty() {
+            return Ok(Vec::new());
         }
+        let me = std::env::current_exe().map(|p| p.to_string_lossy().to_lowercase()).unwrap_or_default();
+        let processes = aylis_controls_system::processes();
+        Ok(active
+            .into_iter()
+            .filter_map(|(pid, device)| {
+                // O que acabou de sair deixa a sessão por um instante: sem processo, fica de fora.
+                let process = processes.iter().find(|p| p.pid == pid)?;
+                if process.path.to_lowercase() == me {
+                    return None;
+                }
+                let binary = process.name.clone();
+                let name = std::path::Path::new(&binary).file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                Some(MicrophoneUser { pid, name, binary, device })
+            })
+            .collect())
     }
 
     pub fn watch(changed: Box<dyn Fn(Vec<MicrophoneUser>) + Send>) -> Result<Stop, String> {
-        let unsupported = || aylis_core::messages::t("saber quem usa o microfone não existe neste sistema");
-        open(HKEY_CURRENT_USER, BASE, true).ok_or_else(unsupported)?;
-        // SAFETY: eventos sem nome, de reinício automático.
-        let (quit, wake) = unsafe { (CreateEventW(None, false, false, PCWSTR::null()), CreateEventW(None, false, false, PCWSTR::null())) };
-        let (Ok(quit), Ok(wake)) = (quit, wake) else { return Err(unsupported()) };
-        let (quit_raw, wake_raw) = (quit.0 as isize, wake.0 as isize);
+        let (stop, stopped) = std::sync::mpsc::channel::<()>();
         std::thread::Builder::new()
             .name("aylis-mic-users".into())
             .spawn(move || {
-                let (quit, wake) = (HANDLE(quit_raw as *mut _), HANDLE(wake_raw as *mut _));
                 let mut last: Option<Vec<MicrophoneUser>> = None;
-                if let Some(root) = open(HKEY_CURRENT_USER, BASE, true) {
-                    loop {
-                        // O aviso pedido antes de ler: a mudança no meio da leitura não se perde.
-                        // SAFETY: a chave e o evento vivem enquanto a thread espera.
-                        let armed = unsafe { RegNotifyChangeKeyValue(root.0, true, REG_NOTIFY_CHANGE_LAST_SET | REG_NOTIFY_CHANGE_NAME, Some(wake), true) } == ERROR_SUCCESS;
-                        let now = read(&root);
+                loop {
+                    // Um erro passageiro (o aparelho saiu no meio) não muda a lista.
+                    if let Ok(now) = users() {
                         if last.as_ref() != Some(&now) {
                             changed(now.clone());
                             last = Some(now);
                         }
-                        if !armed {
-                            break;
-                        }
-                        // SAFETY: os dois eventos são desta thread.
-                        let r = unsafe { WaitForMultipleObjects(&[quit, wake], false, INFINITE) };
-                        if r == WAIT_OBJECT_0 {
-                            break;
-                        }
                     }
-                }
-                // SAFETY: os eventos são fechados uma vez, pela thread que os usa.
-                unsafe {
-                    let _ = CloseHandle(wake);
-                    let _ = CloseHandle(quit);
+                    if stopped.recv_timeout(EVERY) != Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                        break;
+                    }
                 }
             })
             .map_err(|e| e.to_string())?;
-        Ok(Stop(quit_raw))
+        Ok(stop)
     }
 }
 

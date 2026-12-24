@@ -16,7 +16,7 @@ fn texts_are_extracted_translated_and_switched_at_runtime() {
     let form = r#"{ "aylis": 1, "root": { "class": "Form", "name": "frmPrincipal", "caption": "Clientes", "children": [
         { "class": "Button", "name": "btnSalvar", "text": "Salvar" },
         { "class": "Edit", "name": "edtNome", "placeholder": "Nome" },
-        { "class": "ComboBox", "name": "cbUf", "items": "Sim;Não" } ] } }"#;
+        { "class": "ComboBox", "name": "cbUf", "items": ["Sim", "Não"] } ] } }"#;
     std::fs::write(project.file("forms/principal.json"), form).unwrap();
     std::fs::write(project.code_dir().join("src/extra.rs"), r#"fn f(ui: &Ui) { ui.tr("Salvo com sucesso"); let s = str("não"); }"#).unwrap();
 
@@ -51,7 +51,7 @@ fn texts_are_extracted_translated_and_switched_at_runtime() {
     let button = ui.find_in(main, "btnSalvar").unwrap();
     assert_eq!(ui.get_prop(main, "caption").unwrap().to_str().unwrap().to_string(), "Customers");
     assert_eq!(ui.get_prop(button, "text").unwrap().to_str().unwrap().to_string(), "Save");
-    assert_eq!(ui.get::<aylis_controls::ComboBox>(ui.find_in(main, "cbUf").unwrap()).unwrap().items, "Yes;No");
+    assert_eq!(ui.get::<aylis_controls::ComboBox>(ui.find_in(main, "cbUf").unwrap()).unwrap().items, ["Yes", "No"]);
     assert_eq!(ui.tr("Salvo com sucesso"), "Saved");
     assert_eq!(ui.tr("sem tradução"), "sem tradução");
     // texto mudado pelo código não volta ao trocar de idioma

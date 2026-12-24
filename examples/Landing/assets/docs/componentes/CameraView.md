@@ -14,7 +14,7 @@ A câmera ao vivo. `active` liga; `camera` escolhe (vazio: a primeira; `front` o
 |---|---|---|---|
 | `mirror` | Espelhado | lógico | Espelha a imagem na horizontal (a frontal costuma parecer mais natural assim). |
 | `fit` | Ajuste | um de: `contain`, `cover`, `stretch`, `center`, `original` | Como a imagem ocupa o controle: `contain` (inteira), `cover` (cobre, cortando as bordas), `stretch`, `center` ou `original`. |
-| `radius` | Raio dos cantos | número | O raio dos cantos arredondados, em pontos (0: retos). |
+| `radius` | Raio dos cantos | número ou lista de números | O raio dos cantos, em pontos: um número ou `[cima-esquerda, cima-direita, baixo-direita, baixo-esquerda]` (0: retos). |
 
 ### Comportamento
 

@@ -179,7 +179,7 @@ pub fn font_editor(ui: &mut Ui, initial: FontChoice, families: Vec<String>, syst
     }
     let list = ui.add(ListBox::default(), d.body);
     ui.control_mut(list).unwrap().set_align(Align::Client);
-    let _ = ui.set_prop(list, "items", list_items.join(";"));
+    let _ = ui.set_prop(list, "items", aylis_core::texts(list_items.iter().map(|s| s.to_string())));
     if let Some(i) = list_items.iter().position(|f| f.eq_ignore_ascii_case(&initial.family)) {
         let _ = ui.set_prop(list, "item_index", i as i64);
     }

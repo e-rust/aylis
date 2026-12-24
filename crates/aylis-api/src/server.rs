@@ -23,17 +23,19 @@ use serde_json::{Map, Value};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot, watch};
 
 use crate::cache::{self, Fill, Found, Rule};
-use crate::components::{ApiServer, AuthFn, RouteFn, fire_log};
+use crate::components::{ApiServer, AuthFn, RouteFn, fire_block, fire_log};
+use crate::compression::{Accepts, Encoding};
 use crate::context::{Databases, Source, States};
-use crate::limits::{ApiSaved, ApiSharedStore, Hold, Limits, Want, busy_route, busy_with_the_same, code, hex};
+use crate::limits::{ApiSaved, ApiSharedStore, Hold, Limits, Want, busy_route, busy_with_the_same, code, hex, too_many};
 use crate::files::{Root, Site, Wanted, can_pack};
 use crate::form::{ApiFile, ApiForm};
+use crate::guard::Guard;
 use crate::live::{self, Bus, Conversation, EventBody, Hub, Live, Opened, Runner};
 #[cfg(feature = "stats")]
 use crate::history::History;
 use crate::metrics::{Attending, Counted, Counters, Metrics};
 use crate::openapi;
-use crate::model::{self, ApiAccess, ApiAuth, ApiBusy, ApiDocs, ApiMethod, ApiPage, ApiRateBy, ApiRepeat, ApiRouteKind, Invalid, LockPart, Module, Param, ParamPlace, ParamType, Route, ServerInfo};
+use crate::model::{self, ApiAccess, ApiAuth, ApiBusy, ApiCompression, ApiDocs, ApiMethod, ApiPage, ApiRateBy, ApiRepeat, ApiRouteKind, ApiStats, Invalid, LockPart, Module, Param, ParamPlace, ParamType, Route, ServerInfo};
 use crate::pages::Page;
 use crate::sessions::{ApiSessionStore, TokenMaker};
 use crate::tasks::TaskRun;
@@ -85,6 +87,7 @@ pub(crate) struct Config {
     api_key_header: String,
     signer: Option<Arc<Signer>>,
     cors: Vec<String>,
+    cors_headers: Vec<String>,
     max_body: usize,
     timeout: Duration,
     max_connections: usize,
@@ -98,11 +101,15 @@ pub(crate) struct Config {
     metrics_path: String,
     /// O das métricas e o das estatísticas.
     metrics_token: Option<String>,
+    stats: ApiStats,
     log: bool,
+    compression: ApiCompression,
     proxies: Vec<model::Network>,
     /// Vazio: não há a página.
     health_path: String,
-    compress: bool,
+    /// Quem insiste depois de recusado.
+    guard: Option<Guard>,
+    block_after: u32,
     #[cfg(feature = "https")]
     https: Option<Arc<crate::https::Https>>,
 }
@@ -150,7 +157,7 @@ impl Config {
         }
         let metrics_path = if s.metrics && !s.metrics_path.trim().is_empty() { model::join_path(&[&s.metrics_path]) } else { String::new() };
         let metrics_env = s.metrics_token_env.trim();
-        let metrics_token = if metrics_env.is_empty() || metrics_path.is_empty() && s.stats_path.trim().is_empty() {
+        let metrics_token = if metrics_env.is_empty() || metrics_path.is_empty() && !(s.stats == ApiStats::Auto && s.has_stats()) {
             None
         } else {
             Some(secret_from_env(metrics_env).filter(|t| t.len() >= 16).ok_or_else(|| format!("a variável de ambiente {metrics_env} (metrics_token_env) não existe ou tem menos de 16 caracteres"))?)
@@ -172,7 +179,8 @@ impl Config {
             error_fn: None,
             api_key_header: header,
             signer,
-            cors: model::cors_list(&s.cors_origins)?,
+            cors: model::cors_list(&s.cors_origins.join(";"))?,
+            cors_headers: model::cors_header_list(&s.cors_headers.join(";"))?,
             max_body: s.max_body as usize,
             timeout: Duration::from_millis(u64::from(s.request_timeout.max(1))),
             max_connections: (s.max_connections as usize).clamp(1, Semaphore::MAX_PERMITS),
@@ -185,10 +193,13 @@ impl Config {
             title: s.title.trim().to_string(),
             metrics_path,
             metrics_token,
+            stats: s.stats,
             log: s.log,
-            proxies: model::proxy_list(&s.trusted_proxies)?,
+            compression: s.compression,
+            proxies: model::proxy_list(&s.trusted_proxies.join(";"))?,
             health_path: if s.health_path.trim().is_empty() { String::new() } else { model::join_path(&[&s.health_path]) },
-            compress: s.compress,
+            guard: Guard::new(s.block_after, s.block_window, s.block_time),
+            block_after: s.block_after,
             #[cfg(feature = "https")]
             https: secure.then(|| crate::https::Https::new(&s.tls_cert, &s.tls_key)).transpose()?.map(Arc::new),
         })
@@ -234,6 +245,8 @@ struct Entry {
     cache: Option<Rule>,
     /// Os nomes que ela limpa no cache quando dá certo.
     clears: Vec<String>,
+    /// Como vão as respostas (`none`: a rota não compacta).
+    compression: ApiCompression,
     counters: Option<Arc<Counters>>,
 }
 
@@ -278,16 +291,17 @@ struct Docs {
 
 impl Docs {
     /// A página ou o documento, se o pedido é de um deles.
-    fn answer(&self, uri: &hyper::Uri, headers: &HeaderMap, remote: IpAddr, gzip: bool) -> Option<ApiResponse> {
+    fn answer(&self, uri: &hyper::Uri, headers: &HeaderMap, remote: IpAddr, accepts: Accepts) -> Option<ApiResponse> {
         let rest = self.page.rest(uri.path())?;
         // Para quem não pode ver, ela não existe.
         if self.local && !from_this_computer(headers, remote) {
             return None;
         }
         if rest == "/openapi.json" {
-            return Some(ApiResponse::bytes("application/json", self.json.to_vec()).with_header("cache-control", "no-cache"));
+            let r = ApiResponse::bytes("application/json", self.json.to_vec()).with_header("cache-control", "no-cache");
+            return Some(cache::pack(r, self.page.encoding(accepts)));
         }
-        self.page.answer(uri.path(), uri.query(), gzip)
+        self.page.answer(uri.path(), uri.query(), accepts)
     }
 }
 
@@ -326,6 +340,10 @@ impl Table {
         #[cfg(not(feature = "openid"))]
         if let Some(p) = providers.iter().find(|p| p.enabled) {
             return Err(format!("{}.{}: o ApiOpenId não está neste programa (falta a feature api-openid: gere o código de novo)", p.form, p.name));
+        }
+        #[cfg(not(feature = "brotli"))]
+        if server.compression == ApiCompression::Brotli || modules.iter().filter(|m| m.enabled).any(|m| m.routes.iter().any(|r| r.enabled && m.route_compression(r) == ApiCompression::Brotli)) {
+            return Err("o Brotli não está neste programa (falta a feature api-brotli: gere o código de novo)".into());
         }
         let mut by_path: HashMap<String, Vec<Arc<Entry>>> = HashMap::new();
         let mut by_folded: HashMap<String, Vec<Arc<Entry>>> = HashMap::new();
@@ -377,6 +395,7 @@ impl Table {
                     repeat_time: Duration::from_millis(r.repeat_time()),
                     cache,
                     clears,
+                    compression: m.route_compression(r),
                     counters: metrics.map(|m| m.route(&name)),
                     name: name.as_str().into(),
                     params,
@@ -390,12 +409,13 @@ impl Table {
         }
         // Uma rota do app no mesmo caminho vale mais que a página.
         let free = |page| server.page_path(page).filter(|p| !by_path.contains_key(p));
+        let packs = server.compression != ApiCompression::None;
         let docs = free(ApiPage::Docs).zip(pages.docs).map(|(path, root)| Docs {
-            page: Page::new(&path, root),
+            page: Page::new(&path, root, packs),
             local: server.docs == ApiDocs::Local,
             json: openapi::document(server, modules, providers, "").to_string().into(),
         });
-        let stats = free(ApiPage::Stats).zip(pages.stats).map(|(path, root)| Page::new(&path, root));
+        let stats = free(ApiPage::Stats).zip(pages.stats).map(|(path, root)| Page::new(&path, root, packs));
         let mut paths = matchit::Router::new();
         for (path, entries) in by_path {
             paths.insert(path.clone(), entries).map_err(|e| format!("{path}: o caminho conflita com outro ({e}): use o mesmo nome de parâmetro nos dois"))?;
@@ -491,6 +511,8 @@ struct Shared {
     states: States,
     poster: Poster,
     notify: Option<ComponentId>,
+    /// Quem ouve o `on_block`.
+    blocked: Option<ComponentId>,
     workers: Arc<Semaphore>,
     uploads: Arc<Semaphore>,
     log: Option<Log>,
@@ -561,6 +583,16 @@ impl Running {
         self.shared.table.read().is_ok_and(|t| t.docs.is_some())
     }
 
+    /// Os endereços bloqueados agora.
+    pub fn blocked(&self) -> Vec<String> {
+        self.shared.config.guard.as_ref().map(Guard::list).unwrap_or_default()
+    }
+
+    /// Solta um endereço; `false`: não estava bloqueado.
+    pub fn unblock(&self, ip: IpAddr) -> bool {
+        self.shared.config.guard.as_ref().is_some_and(|g| g.unblock(ip))
+    }
+
     /// A página das estatísticas está no ar.
     pub fn has_stats(&self) -> bool {
         self.shared.table.read().is_ok_and(|t| t.stats.is_some())
@@ -628,7 +660,7 @@ impl Drop for Running {
     }
 }
 
-pub(crate) fn start(config: Config, table: Table, parts: Parts, poster: Poster, notify: Option<ComponentId>) -> Result<Running, String> {
+pub(crate) fn start(config: Config, table: Table, parts: Parts, poster: Poster, notify: Option<ComponentId>, blocked: Option<ComponentId>) -> Result<Running, String> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(std::thread::available_parallelism().map_or(4, |n| n.get()).max(2))
         .max_blocking_threads(config.workers + UPLOADS + READERS + crate::tasks::TOGETHER)
@@ -656,6 +688,7 @@ pub(crate) fn start(config: Config, table: Table, parts: Parts, poster: Poster, 
         states: parts.states,
         poster,
         notify,
+        blocked,
         sessions: parts.sessions,
         limits: parts.limits,
         #[cfg(feature = "stats")]
@@ -880,12 +913,14 @@ fn behind(peer: IpAddr, headers: &HeaderMap, proxies: &[model::Network]) -> IpAd
     last
 }
 
-/// Quem chamou aceita a resposta em gzip.
-fn accepts_gzip(headers: &HeaderMap) -> bool {
-    headers.get_all("accept-encoding").iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(',')).any(|e| {
-        let (name, quality) = e.split_once(';').unwrap_or((e, ""));
-        name.trim().eq_ignore_ascii_case("gzip") && !matches!(quality.trim(), "q=0" | "q=0.0" | "q=0.00" | "q=0.000")
-    })
+/// Conta a recusa de quem não é um proxy de confiança (bloqueá-lo fecharia a API para todos).
+fn refused(shared: &Shared, ip: IpAddr) {
+    let Some(guard) = shared.config.guard.as_ref().filter(|_| !model::in_networks(ip, &shared.config.proxies)) else { return };
+    let Some(address) = guard.refused(ip) else { return };
+    aylis_core::stderr_line!("API: {address} bloqueado depois de {} recusas", shared.config.block_after);
+    if let Some(id) = shared.blocked {
+        shared.poster.post(move |ui| fire_block(ui, id, address));
+    }
 }
 
 /// Pergunta a todos os bancos, ao mesmo tempo, se eles respondem.
@@ -962,7 +997,11 @@ async fn answer(shared: Arc<Shared>, request: Request<Incoming>, remote: IpAddr,
         let headers: Vec<(String, String)> = request.headers().iter().filter_map(|(n, v)| Some((n.as_str().to_ascii_lowercase(), v.to_str().ok()?.to_string()))).collect();
         (request.uri().query().unwrap_or_default().to_string(), headers)
     });
-    let result = route(&shared, request, &caller, &mut seen, &place).await;
+    let blocked = shared.config.guard.as_ref().and_then(|g| g.blocked(caller.ip));
+    let result = match blocked {
+        Some(left) => Err(ApiError { message: t("Acesso bloqueado por um tempo, por muitos pedidos recusados"), ..too_many(left) }),
+        None => route(&shared, request, &caller, &mut seen, &place).await,
+    };
     let (response, error) = match result {
         Ok(r) => (r, String::new()),
         Err(mut e) => {
@@ -989,6 +1028,9 @@ async fn answer(shared: Arc<Shared>, request: Request<Incoming>, remote: IpAddr,
             (r, detail)
         }
     };
+    if blocked.is_none() && matches!(response.status, 401 | 403 | 429) {
+        refused(&shared, caller.ip);
+    }
     let log = ApiLog {
         method: method.to_string(),
         path,
@@ -1008,7 +1050,7 @@ async fn answer(shared: Arc<Shared>, request: Request<Incoming>, remote: IpAddr,
         out.headers_mut().append("vary", HeaderValue::from_static("Origin"));
     }
     let kind = out.headers().get("content-type").and_then(|v| v.to_str().ok()).is_some_and(can_pack);
-    if shared.config.compress && kind && !out.headers().get_all("vary").iter().any(|v| v == "Accept-Encoding") {
+    if seen.packs && kind && !out.headers().get_all("vary").iter().any(|v| v == "Accept-Encoding") {
         // Também na que não foi compactada: um cache do caminho não a dá a quem aceita a outra.
         out.headers_mut().append("vary", HeaderValue::from_static("Accept-Encoding"));
     }
@@ -1108,6 +1150,8 @@ struct Seen {
     trace: Option<Arc<crate::history::Trace>>,
     /// É da página das estatísticas, que se relê sozinha: não muda os números que mostra.
     stats: bool,
+    /// A resposta muda com o `Accept-Encoding`, também quando não foi compactada.
+    packs: bool,
 }
 
 impl Seen {
@@ -1137,7 +1181,7 @@ struct Run {
     hold: Hold,
     /// A resposta dele serve também a quem espera por uma igual.
     fill: Option<Fill>,
-    gzip: bool,
+    encoding: Option<Encoding>,
 }
 
 /// Uma conexão que vai ficar aberta, já conferida.
@@ -1159,7 +1203,7 @@ async fn route(shared: &Arc<Shared>, request: Request<Incoming>, caller: &Caller
     match tokio::time::timeout_at(until, prepare(shared, request, caller, seen)).await.map_err(|_| too_late())?? {
         Ready::Answer(r) => Ok(r),
         Ready::Run(work) => {
-            let Run { handler, request, ctx, entry, hold, fill, gzip } = *work;
+            let Run { handler, request, ctx, entry, hold, fill, encoding } = *work;
             let stream = entry.stream_body;
             // As travas vão com o handler, e não com o pedido: num prazo estourado, ele ainda roda.
             let job = move || {
@@ -1169,14 +1213,14 @@ async fn route(shared: &Arc<Shared>, request: Request<Incoming>, caller: &Caller
                     e
                 });
                 if let (Some(fill), Some(rule)) = (fill, &entry.cache) {
-                    result = fill.finish(rule, gzip, result);
+                    result = fill.finish(rule, encoding, result);
                 }
                 // Antes de responder: quem gravou e lê em seguida já encontra o novo.
                 if !entry.clears.is_empty() && result.as_ref().is_ok_and(|r| r.status < 400) {
                     cache::names(&entry.clears, &request).iter().for_each(|n| ctx.clear_cache(n));
                 }
                 hold.end(&result);
-                if gzip { result.map(cache::pack) } else { result }
+                result.map(|r| cache::pack(r, encoding))
             };
             if !stream {
                 return tokio::time::timeout_at(until, run(&shared.workers, job)).await.map_err(|_| too_late())?;
@@ -1221,8 +1265,7 @@ async fn site_file(shared: &Arc<Shared>, site: Arc<Site>, head: &hyper::http::re
         return Err(ApiError::new(405, t("Método não aceito nesta rota")).with_header("allow", ALLOW));
     }
     let header = |name: &str| head.headers.get(name).and_then(|v| v.to_str().ok()).unwrap_or_default();
-    let gzip = accepts_gzip(&head.headers);
-    let wanted = Wanted { path: head.uri.path().to_string(), query: head.uri.query().map(str::to_string), page: header("accept").contains("text/html"), gzip, ranged: head.headers.contains_key("range") };
+    let wanted = Wanted { path: head.uri.path().to_string(), query: head.uri.query().map(str::to_string), page: header("accept").contains("text/html"), accepts: Accepts::new(&head.headers), ranged: head.headers.contains_key("range") };
     run(&shared.workers, move || site.answer(&wanted)).await
 }
 
@@ -1237,23 +1280,25 @@ async fn prepare(shared: &Arc<Shared>, request: Request<Incoming>, caller: &Call
     if config.rate_limit > 0 && site.is_none() {
         shared.limits.rate_address(caller.ip, config.rate_limit).await?;
     }
-    let gzip = config.compress && accepts_gzip(request.headers());
+    let accepts = Accepts::new(request.headers());
     let (mut head, body) = request.into_parts();
     let path = head.uri.path().to_string();
     if !config.metrics_path.is_empty() && path == config.metrics_path && head.method == Method::GET {
         return metrics_page(shared, &head.headers, caller.peer).map(Ready::Answer);
     }
     if head.method == Method::GET
-        && let Some(r) = table.docs.as_ref().and_then(|d| d.answer(&head.uri, &head.headers, caller.peer, gzip))
+        && let Some(r) = table.docs.as_ref().and_then(|d| d.answer(&head.uri, &head.headers, caller.peer, accepts))
     {
-        return Ok(Ready::Answer(if gzip { cache::pack(r) } else { r }));
+        seen.packs = config.compression != ApiCompression::None;
+        return Ok(Ready::Answer(r));
     }
     if head.method == Method::GET
         && let Some(page) = table.stats.as_ref().filter(|p| p.has(&path))
-        && let Some(r) = stats_page(shared, page, &head, caller.peer, gzip).await?
+        && let Some(r) = stats_page(shared, page, &head, caller.peer, accepts).await?
     {
         seen.stats = true;
-        return Ok(Ready::Answer(if gzip { cache::pack(r) } else { r }));
+        seen.packs = config.compression != ApiCompression::None;
+        return Ok(Ready::Answer(cache::pack(r, page.encoding(accepts))));
     }
     if let Some(site) = site {
         seen.counters = site.counters.clone();
@@ -1275,11 +1320,20 @@ async fn prepare(shared: &Arc<Shared>, request: Request<Incoming>, caller: &Call
             if entries.iter().any(|e| matches!(e.repeat, ApiRepeat::Key | ApiRepeat::KeyRequired)) {
                 params.push(REPEAT_HEADER);
             }
+            params.extend(config.cors_headers.iter().map(String::as_str).filter(|h| *h != "*"));
+            let any = config.cors_headers.iter().any(|h| h == "*");
+            // O `*` do próprio CORS não vale com o `Authorization`, e navegadores antigos não o
+            // conhecem: vão os nomes pedidos. Só nomes: o texto volta na resposta.
+            let asked = head.headers.get("access-control-request-headers").filter(|_| any).and_then(|v| v.to_str().ok()).unwrap_or_default();
+            params.extend(asked.split(',').map(str::trim).filter(|h| model::header_name(h)));
             let extra = if params.is_empty() { String::new() } else { format!(", {}", params.join(", ")) };
             r = r
                 .with_header("access-control-allow-methods", allow())
                 .with_header("access-control-allow-headers", format!("authorization, content-type{key}{extra}"))
                 .with_header("access-control-max-age", "600");
+            if any {
+                r = r.with_header("vary", "Access-Control-Request-Headers");
+            }
         }
         return Ok(Ready::Answer(r));
     }
@@ -1291,6 +1345,8 @@ async fn prepare(shared: &Arc<Shared>, request: Request<Incoming>, caller: &Call
     if entry.kind.is_live() && head.method == Method::HEAD {
         return Err(ApiError::new(405, t("Método não aceito nesta rota")).with_header("allow", allow()));
     }
+    seen.packs = entry.compression != ApiCompression::None;
+    let encoding = accepts.choose(entry.compression);
     seen.counters = entry.counters.clone();
     seen.attending = entry.counters.as_ref().map(Counters::start);
     let mut raw_path: HashMap<String, String> = HashMap::new();
@@ -1411,12 +1467,12 @@ async fn prepare(shared: &Arc<Shared>, request: Request<Incoming>, caller: &Call
             if let Some(c) = &entry.counters {
                 c.cached.fetch_add(1, Ordering::Relaxed);
             }
-            return Ok(Ready::Answer(saved.response(gzip)));
+            return Ok(Ready::Answer(saved.response(encoding)));
         }
     }
     let mut hold = Hold::default();
     match take(shared, &entry, &request, &ctx, &mut hold).await {
-        Ok(None) => Ok(Ready::Run(Box::new(Run { handler, request, ctx, entry, hold, fill, gzip }))),
+        Ok(None) => Ok(Ready::Run(Box::new(Run { handler, request, ctx, entry, hold, fill, encoding }))),
         other => {
             // Antes de responder: quem tenta de novo na hora não encontra a trava deste.
             hold.give_back().await;
@@ -1516,20 +1572,34 @@ fn sees_metrics(shared: &Shared, headers: &HeaderMap, peer: IpAddr) -> bool {
     }
 }
 
+/// Quem pode ver as estatísticas (o `stats` do servidor).
+fn sees_stats(shared: &Shared, headers: &HeaderMap, peer: IpAddr) -> bool {
+    match shared.config.stats {
+        ApiStats::Auto => sees_metrics(shared, headers, peer),
+        ApiStats::Local => from_this_computer(headers, peer),
+        ApiStats::Public => true,
+        ApiStats::Off => false,
+    }
+}
+
 /// Um arquivo da página das estatísticas (`None`: não existe) ou os números dela.
-async fn stats_page(shared: &Arc<Shared>, page: &Page, head: &hyper::http::request::Parts, peer: IpAddr, gzip: bool) -> Result<Option<ApiResponse>, ApiError> {
+async fn stats_page(shared: &Arc<Shared>, page: &Page, head: &hyper::http::request::Parts, peer: IpAddr, accepts: Accepts) -> Result<Option<ApiResponse>, ApiError> {
     let path = head.uri.path();
     let number = match page.rest(path) {
         Some(rest @ ("/data.json" | "/history.json" | "/calls.json")) => rest,
         _ => {
             // A página não tem número nenhum: com um token, ela mesma o pede. Sem ele, para quem está
             // fora ela não existe.
-            let open = shared.config.metrics_token.is_some() || from_this_computer(&head.headers, peer);
-            return Ok(if open { page.answer(path, head.uri.query(), gzip) } else { None });
+            let open = match shared.config.stats {
+                ApiStats::Auto => shared.config.metrics_token.is_some() || from_this_computer(&head.headers, peer),
+                _ => sees_stats(shared, &head.headers, peer),
+            };
+            return Ok(if open { page.answer(path, head.uri.query(), accepts) } else { None });
         }
     };
-    if !sees_metrics(shared, &head.headers, peer) {
-        return Err(ApiError::unauthorized());
+    if !sees_stats(shared, &head.headers, peer) {
+        // Sem token a pedir, para quem está fora a página não existe.
+        return if shared.config.stats == ApiStats::Local { Ok(None) } else { Err(ApiError::unauthorized()) };
     }
     let json = |value: &Value| Ok(Some(ApiResponse::json(value).with_header("cache-control", "no-store")));
     if number == "/data.json" {

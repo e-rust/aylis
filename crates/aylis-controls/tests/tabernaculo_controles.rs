@@ -111,7 +111,7 @@ fn a_tab_page_reports_when_shown() {
 fn combo_groups_and_disabled_items() {
     let (mut ui, form) = setup();
     let combo = ui.add(ComboBox::new(&["Monitor 1", "Monitor 2", "Janela"]), form);
-    ui.set_prop(combo, "groups", "Monitores;Monitores;Outros").unwrap();
+    ui.set_prop(combo, "groups", ["Monitores", "Monitores", "Outros"]).unwrap();
     ui.set_prop(combo, "disabled_items", "1").unwrap();
     ui.set_prop(combo, "item_index", 0).unwrap();
     ui.set_focus(combo);
@@ -277,6 +277,6 @@ fn a_translation_context_disambiguates() {
     assert_eq!(ui.get_prop(door, "text").unwrap(), PropValue::String("Unlock".into()), "sem a própria: a do texto");
     assert_eq!(aylis_core::i18n::split_context("Ana Souza|Vendas"), None);
     let list = ui.add(ListBox::default(), form);
-    ui.set_translated(list, "items", "ana|Vendas;Abrir").unwrap();
-    assert_eq!(ui.get_prop(list, "items").unwrap(), PropValue::String("ana|Vendas;Unlock".into()));
+    ui.set_translated(list, "items", ["ana|Vendas", "Abrir"]).unwrap();
+    assert_eq!(ui.get_prop(list, "items").unwrap(), PropValue::List(vec!["ana|Vendas".into(), "Unlock".into()]));
 }

@@ -52,6 +52,7 @@ pub fn customize(project: &Project, page: ApiPage) -> Result<Project, String> {
     // O Aylis da página é o do projeto; uma pasta relativa conta dois níveis a mais.
     copied.sdk = match project.sdk.trim() {
         "" | "local" | aylis_project::SDK_CRATES_IO => project.sdk.clone(),
+        version if aylis_project::is_sdk_version(version) => version.to_string(),
         folder if Path::new(folder).is_absolute() => folder.to_string(),
         folder => format!("../../{folder}"),
     };

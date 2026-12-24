@@ -26,7 +26,7 @@ O form:
       {
         "class": "Stepper",
         "name": "stpPedido",
-        "items": "Recebido;Separando;Enviado;Entregue",
+        "items": ["Recebido", "Separando", "Enviado", "Entregue"],
         "step": 0,
         "align": "top"
       },
@@ -79,7 +79,7 @@ impl FrmStepperOrder {
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `items` | Itens | lista de textos (separados por `;`) | Os nomes das etapas, separados por `;`. |
+| `items` | Itens | lista de textos (`["a", "b"]`) | Os nomes das etapas. |
 | `step` | Passo | inteiro | A etapa atual (0 é a primeira); as anteriores aparecem com ✓. |
 
 ## Eventos

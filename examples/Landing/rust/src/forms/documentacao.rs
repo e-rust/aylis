@@ -283,8 +283,8 @@ impl FrmDocumentacao {
         // "Nesta página": os títulos de segundo e terceiro nível (os de terceiro, recuados).
         let texto = self.texto_de(ui, arquivo).unwrap_or_default();
         let titulos = titulos_de(&texto);
-        let rotulos: Vec<String> = titulos.iter().map(|(nivel, t)| format!("{}{}", if *nivel >= 3 { "    " } else { "" }, t.replace(';', ","))).collect();
-        let _ = ui.set_prop(self.lbTitulos.id, "items", rotulos.join(";"));
+        let rotulos: Vec<String> = titulos.iter().map(|(nivel, t)| format!("{}{}", if *nivel >= 3 { "    " } else { "" }, t)).collect();
+        self.lbTitulos.set_items(ui, &rotulos);
         self.data.titulos = titulos.into_iter().map(|(_, t)| t).collect();
         // "Anterior" e "Próxima", com o título de cada uma.
         let vizinha = |i: Option<usize>| i.and_then(|i| self.data.ordem.get(i)).map(|p| p.titulo.clone());
@@ -377,8 +377,8 @@ impl FrmDocumentacao {
             }
         }
         no_titulo.extend(no_texto);
-        let rotulos: Vec<String> = no_titulo.iter().map(|p| format!("{} — {}", p.titulo, p.secao).replace(';', ",")).collect();
-        let _ = ui.set_prop(self.lbBusca.id, "items", rotulos.join(";"));
+        let rotulos: Vec<String> = no_titulo.iter().map(|p| format!("{} — {}", p.titulo, p.secao)).collect();
+        self.lbBusca.set_items(ui, &rotulos);
         self.data.achados = no_titulo;
     }
 

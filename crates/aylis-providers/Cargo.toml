@@ -36,8 +36,8 @@ ocr = ["dep:libc", "dep:objc2", "dep:objc2-foundation", "dep:windows", "windows/
 websocket = ["dep:tungstenite", "dep:rustls", "dep:webpki-roots", "dep:serde", "dep:web-sys", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:js-sys"]
 
 [dependencies]
-aylis-core = { version = "0.32.2", path = "../aylis-core" }
-aylis-data = { version = "0.32.2", path = "../aylis-data" }
+aylis-core = { version = "=0.33.0", path = "../aylis-core" }
+aylis-data = { version = "=0.33.0", path = "../aylis-data" }
 # O QR Code do provedor padrão de códigos de barras (sem dependências).
 qrcode = { version = "0.14", default-features = false }
 # A planilha do XlsxProvider.
@@ -95,7 +95,7 @@ objc2 = { version = "0.5", optional = true }
 objc2-foundation = { version = "0.2", optional = true, features = ["NSString", "NSGeometry", "NSRange"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-web-sys = { version = "0.3", optional = true, features = ["Window", "Headers", "Request", "RequestInit", "RequestCredentials", "RequestRedirect", "Response", "AbortController", "AbortSignal", "WebSocket", "MessageEvent", "CloseEvent", "BinaryType", "ReadableStream", "ReadableStreamDefaultReader", "Blob", "Document", "Element", "HtmlAnchorElement", "HtmlElement", "Node", "Url"] }
+web-sys = { version = "0.3", optional = true, features = ["Window", "Location", "Headers", "Request", "RequestInit", "RequestCredentials", "RequestRedirect", "Response", "AbortController", "AbortSignal", "WebSocket", "MessageEvent", "CloseEvent", "BinaryType", "ReadableStream", "ReadableStreamDefaultReader", "Blob", "Document", "Element", "HtmlAnchorElement", "HtmlElement", "Node", "Url"] }
 wasm-bindgen = { version = "0.2", optional = true }
 wasm-bindgen-futures = { version = "0.4", optional = true }
 js-sys = { version = "0.3", optional = true }

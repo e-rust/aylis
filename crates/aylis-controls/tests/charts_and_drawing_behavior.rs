@@ -101,7 +101,7 @@ fn chart(ui: &mut Ui, f: ComponentId, kind: &str) -> ComponentId {
 fn chart_log_scale_without_positive_values_paints() {
     let (mut ui, f) = setup();
     let c = chart(&mut ui, f, "line");
-    ui.set_prop(c, "labels", "A;B;C").unwrap();
+    ui.set_prop(c, "labels", ["A", "B", "C"]).unwrap();
     ui.set_prop(c, "log_scale", true).unwrap();
     for values in ["[0,0,0]", "[-1,-2,-3]"] {
         ui.set_prop(c, "series", format!(r#"[{{"name":"S","values":{values}}}]"#)).unwrap();
@@ -127,7 +127,7 @@ fn chart_legend_wraps_inside_the_chart() {
     let (mut ui, f) = setup();
     let c = chart(&mut ui, f, "line");
     let series: Vec<String> = (0..30).map(|i| format!(r#"{{"name":"Série número {i}","values":[1,2,3]}}"#)).collect();
-    ui.set_prop(c, "labels", "a;b;c").unwrap();
+    ui.set_prop(c, "labels", ["a", "b", "c"]).unwrap();
     ui.set_prop(c, "series", format!("[{}]", series.join(","))).unwrap();
     for pos in ["top_right", "top", "bottom", "top_left"] {
         ui.set_prop(c, "legend_position", PropValue::Enum(pos.into())).unwrap();
@@ -145,7 +145,7 @@ fn chart_heatmap_tooltip_uses_its_own_value_format() {
     ui.set_prop(other, "value_format", PropValue::Enum("percent".into())).unwrap();
     place(&mut ui, other, 0.0, 420.0, 300.0, 150.0);
     let c = chart(&mut ui, f, "heatmap");
-    ui.set_prop(c, "labels", "a;b").unwrap();
+    ui.set_prop(c, "labels", ["a", "b"]).unwrap();
     ui.set_prop(c, "series", r#"[{"name":"S","values":[12345,2]}]"#).unwrap();
     ui.set_prop(c, "value_format", PropValue::Enum("full".into())).unwrap();
     let _ = paint(&mut ui, f);
@@ -270,18 +270,18 @@ fn slicer_ignores_case_and_survives_items_changed_after_paint() {
     let (mut ui, f) = setup();
     let s = ui.add(Slicer::default(), f);
     place(&mut ui, s, 0.0, 0.0, 300.0, 120.0);
-    ui.set_prop(s, "selected", "sul").unwrap();
+    ui.set_prop(s, "selected", ["sul"]).unwrap();
     let texts = paint(&mut ui, f);
     let (_, r) = texts.iter().find(|(t, _)| t == "Sul").cloned().unwrap();
     click(&mut ui, f, r.x + r.width / 2.0, r.y + r.height / 2.0);
-    assert_eq!(ui.get_prop(s, "selected").unwrap(), PropValue::String(String::new()), "clicar em Sul desmarca o sul");
-    ui.set_prop(s, "items", "Só um").unwrap();
+    assert_eq!(ui.get_prop(s, "selected").unwrap(), PropValue::List(Vec::new()), "clicar em Sul desmarca o sul");
+    ui.set_prop(s, "items", ["Só um"]).unwrap();
     click(&mut ui, f, r.x + r.width / 2.0, r.y + r.height / 2.0);
     // Com o foco, as setas e o Espaço marcam.
     let _ = paint(&mut ui, f);
     assert!(ui.set_focus(s));
     key(&mut ui, f, Key::Space);
-    assert_eq!(ui.get_prop(s, "selected").unwrap(), PropValue::String("Só um".into()));
+    assert_eq!(ui.get_prop(s, "selected").unwrap(), PropValue::from(["Só um"]));
 }
 
 #[test]

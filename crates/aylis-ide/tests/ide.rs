@@ -706,7 +706,7 @@ fn the_tab_order_dialog_writes_the_form_list_and_first_focus() {
     ide.ui.set_modal_result(dialog, ModalResult::Ok);
     let st = ide.state.borrow();
     let root = st.doc.root;
-    assert_eq!(st.doc.ui.get_prop(root, "tab_order").ok(), Some(PropValue::String(format!("{}; {}; {}", names[0], names[2], names[1]))));
+    assert_eq!(st.doc.ui.get_prop(root, "tab_order").ok(), Some(PropValue::List(vec![names[0].clone(), names[2].clone(), names[1].clone()])));
     assert_eq!(st.doc.ui.get_prop(root, "active_control").ok(), Some(PropValue::Component(Some(c))));
 }
 
@@ -1091,10 +1091,10 @@ fn the_run_target_combo_lists_only_what_the_system_supports() {
     let items = |ui: &Ui| ui.get::<aylis_controls::ComboBox>(ide.ids.target_combo).unwrap().items.clone();
     // Sem projeto: só a prévia no desktop.
     app::refresh(&mut ide.ui, &state, &ide.ids);
-    assert_eq!(items(&ide.ui), aylis_tools::Target::Desktop.name());
+    assert_eq!(items(&ide.ui), [aylis_tools::Target::Desktop.name()]);
     actions::open_project(&mut ide.ui, &state, &ide.ids, &project.path);
     app::refresh(&mut ide.ui, &state, &ide.ids);
-    let rust = items(&ide.ui);
+    let rust = items(&ide.ui).join("|");
     assert!(rust.contains("Linux (WSL)") && rust.contains("Android") && rust.contains("Navegador"), "{rust}");
     assert!(!rust.contains("iOS"), "iOS só num Mac: {rust}");
 }
@@ -1698,7 +1698,7 @@ fn project_options_gather_what_rarely_changes() {
     let nav = descendants(&ide.ui, hub).into_iter().find(|&id| ide.ui.get::<aylis_controls::ListBox>(id).is_some()).expect("a lista de seções");
     let items = ide.ui.get::<aylis_controls::ListBox>(nav).unwrap().items.clone();
     let expected = ["Geral", "Aparência", "Fontes", "Ícone do app", "Android", "Windows", "Linux", "iPhone (GitHub)", "Memória", "DataModules usados", "Traduções", "Confiar neste projeto"];
-    assert_eq!(items.split(';').collect::<Vec<_>>(), expected);
+    assert_eq!(items.iter().map(String::as_str).collect::<Vec<_>>(), expected);
     let buttons: Vec<String> = descendants(&ide.ui, hub).iter().filter_map(|&id| ide.ui.get::<aylis_controls::Button>(id).map(|b| b.text.clone())).collect();
     assert!(!buttons.iter().any(|b| b == "Geral" || b == "Memória"), "sem um botão por seção: {buttons:?}");
     // A seção Geral já aberta na página, com o nome do projeto.

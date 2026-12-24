@@ -22,6 +22,7 @@ pub fn check(ui: &mut Ui, state: &Shared, ids: &Ids, dir: &Path) {
     let trusted = aylis_tools::trust::is_trusted(dir);
     state.borrow_mut().restricted = !trusted;
     if trusted {
+        crate::aylis_version::ask(ui, state, ids);
         return;
     }
     let mut text = format!(
@@ -49,6 +50,7 @@ pub fn check(ui: &mut Ui, state: &Shared, ids: &Ids, dir: &Path) {
             state.borrow_mut().status = "Modo restrito: compilar, executar e o servidor de linguagem ficam desligados (Projeto → Opções do projeto → Confiar neste projeto)".into();
         }
         crate::app::refresh(ui, &state, &ids);
+        crate::aylis_version::ask(ui, &state, &ids);
     });
     let form = ui.root_of(id);
     let _ = ui.set_name(form, DIALOG);

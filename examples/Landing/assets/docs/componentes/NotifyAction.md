@@ -17,7 +17,7 @@ Uma notificação montada com os dados: `execute(dados)` mostra `title`, `text` 
 | `channel_name` | Nome do canal | texto | O nome do canal que o usuário vê nas configurações do Android; vazio: "Geral", no idioma do app. |
 | `priority` | Prioridade | um de: `low`, `default`, `high` | `low` (silenciosa, só na lista), `default` ou `high` (aparece por cima do app, com som). |
 | `buttons` | Botões | lista de `NotificationButton` | Os botões da notificação, em JSON (`NOTIFICATION_BUTTON`): `[{"id": "ver", "text": "Ver pedido {order}"}]`; o toque chega em `on_button` com o id. |
-| `open_buttons` | Botões que abrem o app | lista de textos (separados por `;`) | Os botões (pelo id, separados por `;`) que abrem o app; `*`: todos. O botão de resposta (`reply`) nunca abre o app. |
+| `open_buttons` | Botões que abrem o app | lista de textos (`["a", "b"]`) | Os botões (pelo id) que abrem o app; `*`: todos. O botão de resposta (`reply`) nunca abre o app. |
 | `messages` | Mensagens | lista de `NotificationMessage` | As mensagens da conversa, em JSON (`NOTIFICATION_MESSAGE`): `[{"sender": "{caller}", "text": "{body}"}]`; com elas, a notificação vem no estilo de conversa. Vazio: a notificação comum. |
 | `user_name` | Nome do usuário | texto | O nome do usuário do aparelho na conversa (quem manda as mensagens sem `sender` e as respostas); vazio: "Você", no idioma do app. |
 | `conversation_title` | Título da conversa | texto | O título da conversa em grupo (um modelo); vazio: a conversa com uma pessoa. |

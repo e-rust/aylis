@@ -106,7 +106,7 @@ pub fn fonts(ui: &mut Ui, project: &Project, on_ok: impl FnOnce(&mut Ui, FontsRe
             let _ = ui.set_prop(edit, "placeholder", "nome (titulo)");
             let combo = ui.add(ComboBox::new(&[""]), row);
             ui.control_mut(combo).unwrap().set_align(Align::Client);
-            let _ = ui.set_prop(combo, "items", families.join(";"));
+            let _ = ui.set_prop(combo, "items", aylis_core::texts(families.iter().map(|s| s.to_string())));
             let index = families.iter().position(|f| f.eq_ignore_ascii_case(family)).map_or(-1, |i| i as i64);
             let _ = ui.set_prop(combo, "item_index", index);
             rows.borrow_mut().push((row, edit, combo));
@@ -151,7 +151,7 @@ pub fn fonts(ui: &mut Ui, project: &Project, on_ok: impl FnOnce(&mut Ui, FontsRe
         ui.control_mut(row).unwrap().set_align(Align::Top).set_height(36.0).set_margins([0.0, 0.0, 0.0, 4.0]);
         let combo = ui.add(ComboBox::new(&[KEEP]), row);
         ui.control_mut(combo).unwrap().set_align(Align::Right).set_width(220.0);
-        let _ = ui.set_prop(combo, "items", replace_options.join(";"));
+        let _ = ui.set_prop(combo, "items", aylis_core::texts(replace_options.iter().map(|s| s.to_string())));
         let _ = ui.set_prop(combo, "item_index", 0i64);
         let arrow = label(ui, row, "→", Align::Right, 0.0);
         ui.control_mut(arrow).unwrap().set_width(24.0);
@@ -229,7 +229,7 @@ pub fn fonts(ui: &mut Ui, project: &Project, on_ok: impl FnOnce(&mut Ui, FontsRe
                 let family = catalog.iter().find(|e| e.folder == *folder).map_or(folder.clone(), |e| e.family.clone());
                 items.push(family);
             }
-            let _ = ui.set_prop(project_font, "items", items.join(";"));
+            let _ = ui.set_prop(project_font, "items", aylis_core::texts(items.iter().map(|s| s.to_string())));
             let index = items.iter().position(|i| i == selected).unwrap_or(0);
             let _ = ui.set_prop(project_font, "item_index", index as i64);
         }

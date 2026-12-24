@@ -29,7 +29,7 @@
       {
         "class": "ListBox",
         "name": "lstClientes",
-        "items": "Ana Souza;Bruno Lima;Carla Dias",
+        "items": ["Ana Souza", "Bruno Lima", "Carla Dias"],
         "item_index": 0,
         "align": "client"
       }

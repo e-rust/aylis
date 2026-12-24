@@ -1366,7 +1366,7 @@ pub fn open_source_dialog(ui: &mut Ui) {
             let rows: Vec<&(String, String, PathBuf)> = all.iter().filter(|(rel, form, _)| source_matches(rel, form, &query)).collect();
             *shown.borrow_mut() = rows.iter().map(|(_, _, f)| f.clone()).collect();
             let text = |(rel, form, _): &&(String, String, PathBuf)| if form.is_empty() { rel.clone() } else { format!("{rel} — {form}") };
-            let _ = ui.set_prop(list, "items", rows.iter().map(text).collect::<Vec<_>>().join(";"));
+            let _ = ui.set_prop(list, "items", aylis_core::texts(rows.iter().map(text)));
             let _ = ui.set_prop(list, "item_index", if rows.is_empty() { -1i64 } else { 0 });
         }
     };
@@ -2424,7 +2424,7 @@ pub fn quick_pick(ui: &mut Ui, title: &str, items: Vec<String>, on_pick: impl Fn
         move |ui: &mut Ui| {
             let query = dialog_text(ui, filter).to_lowercase();
             let rows: Vec<usize> = items.iter().enumerate().filter(|(_, t)| query.split_whitespace().all(|w| t.to_lowercase().contains(w))).map(|(i, _)| i).collect();
-            let _ = ui.set_prop(list, "items", rows.iter().map(|&i| items[i].replace(';', ",")).collect::<Vec<_>>().join(";"));
+            let _ = ui.set_prop(list, "items", aylis_core::texts(rows.iter().map(|&i| items[i].clone())));
             let _ = ui.set_prop(list, "item_index", if rows.is_empty() { -1i64 } else { 0 });
             *shown.borrow_mut() = rows;
         }

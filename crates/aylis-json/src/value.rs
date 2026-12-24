@@ -45,15 +45,34 @@ pub(crate) fn to_prop(value: &Value, kind: PropKind, theme: &Theme) -> Result<Pr
             Value::Array(_) | Value::Object(_) => PropValue::String(canonical(value, r).to_string()),
             _ => return Err(wrong("lista de objetos")),
         },
-        // As listas guardadas como texto com `;` também aceitam a lista do JSON.
-        PropKind::List | PropKind::NumberList | PropKind::ColorList if value.is_array() => {
+        // A lista de textos: o array (o texto antigo com `;` é convertido: `list_from_text`).
+        PropKind::List => match value {
+            Value::String(s) => PropValue::List(aylis_core::list_from_text(s)),
+            Value::Array(items) => PropValue::List(
+                items
+                    .iter()
+                    .map(|i| match i {
+                        Value::String(s) => Ok(s.clone()),
+                        Value::Number(n) => Ok(n.to_string()),
+                        other => Err(format!("esperado uma lista de textos, com {} dentro", describe(other))),
+                    })
+                    .collect::<Result<_, _>>()?,
+            ),
+            _ => return Err(wrong("lista de textos")),
+        },
+        // As listas de números e de cores, guardadas como texto com `;`, também aceitam o array.
+        PropKind::NumberList | PropKind::ColorList if value.is_array() => {
             PropValue::String(joined_list(value.as_array().map(Vec::as_slice).unwrap_or_default(), kind)?)
         }
-        PropKind::String | PropKind::Date | PropKind::Time | PropKind::DateTime | PropKind::List | PropKind::NumberList | PropKind::ColorList | PropKind::PointList | PropKind::StyleName | PropKind::ThemeName | PropKind::FormName => {
+        PropKind::String | PropKind::Date | PropKind::Time | PropKind::DateTime | PropKind::NumberList | PropKind::ColorList | PropKind::PointList | PropKind::StyleName | PropKind::ThemeName | PropKind::FormName => {
             PropValue::String(value.as_str().ok_or_else(|| wrong("texto"))?.to_string())
         }
         PropKind::Color => {
             let text = value.as_str().ok_or_else(|| wrong("cor em texto (\"#RRGGBB\", um nome ou nome/NN)"))?;
+            // Não é cor, e a propriedade que a tem (a borda da janela) sabe; as outras a recusam.
+            if text.trim().eq_ignore_ascii_case("none") {
+                return Ok(PropValue::String("none".into()));
+            }
             let c = color(text, theme)?;
             // Com nome, vai o nome: o `Ui` guarda e recalcula ao trocar de tema.
             if aylis_core::palette::is_named(text) { PropValue::String(text.trim().to_string()) } else { PropValue::Color(c) }
@@ -89,19 +108,15 @@ pub(crate) fn to_prop(value: &Value, kind: PropKind, theme: &Theme) -> Result<Pr
     })
 }
 
-/// A lista do JSON (`["Início", "Busca"]`) como o texto com `;` que a propriedade guarda. Um item
-/// com `;` viraria dois: é recusado.
+/// O array de números ou de cores do JSON como o texto com `;` que a propriedade guarda.
 fn joined_list(items: &[Value], kind: PropKind) -> Result<String, String> {
     let mut out = Vec::with_capacity(items.len());
     for item in items {
         let text = match item {
             Value::String(s) if kind != PropKind::NumberList => s.clone(),
             Value::Number(n) if kind != PropKind::ColorList => n.to_string(),
-            other => return Err(format!("esperado uma lista de {}, com {} dentro", if kind == PropKind::NumberList { "números" } else { "textos" }, describe(other))),
+            other => return Err(format!("esperado uma lista de {}, com {} dentro", if kind == PropKind::NumberList { "números" } else { "cores" }, describe(other))),
         };
-        if text.contains(';') {
-            return Err(format!("o item '{text}' da lista tem ';', que separa os itens"));
-        }
         out.push(text);
     }
     Ok(out.join(";"))
@@ -144,7 +159,7 @@ pub(crate) fn from_prop(value: &PropValue) -> Value {
         PropValue::Float(f) => number(*f),
         PropValue::String(s) | PropValue::Enum(s) | PropValue::Event(Some(s)) => Value::String(s.clone()),
         PropValue::Color(c) => Value::String(c.to_hex()),
-        PropValue::Set(items) => Value::Array(items.iter().cloned().map(Value::String).collect()),
+        PropValue::Set(items) | PropValue::List(items) => Value::Array(items.iter().cloned().map(Value::String).collect()),
         PropValue::Bounds(b) => bounds_value(*b),
         // Referências são gravadas pelo nome em `layout.rs`.
         PropValue::Component(Some(_)) => Value::Null,

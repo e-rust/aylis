@@ -25,6 +25,11 @@ pub struct Microphone {
     /// O formato da gravação: `wav` (sem perda), `m4a` (AAC do sistema; no Windows) ou `opus`
     /// (o menor; a feature `opus` do aylis-media).
     pub format: RecordFormat,
+    /// A taxa do som entregue ao app pelo `audio_tap`, em Hz (0: 48000): 16000 para o
+    /// reconhecimento de fala, 8000 para a telefonia.
+    pub tap_rate: u32,
+    /// Os canais do som entregue ao app pelo `audio_tap` (0: 2).
+    pub tap_channels: u32,
     input: RefCell<Option<AudioInput>>,
     error: RefCell<Option<String>>,
     /// A lista das entradas, lida na primeira vez que alguém pede (`devices`).
@@ -57,6 +62,8 @@ impl Default for Microphone {
             monitor: String::new(),
             channels: 0,
             format: RecordFormat::Wav,
+            tap_rate: 0,
+            tap_channels: 0,
             input: RefCell::default(),
             error: RefCell::default(),
             devices: RefCell::default(),
@@ -83,11 +90,20 @@ impl Microphone {
         ui.get::<Microphone>(id).and_then(|m| m.input.borrow().as_ref().map(AudioInput::tap))
     }
 
-    /// O som que entra, aos pedaços (48 kHz, estéreo), para quem grava ou manda pela rede no
+    /// O som que entra, aos pedaços (no `tap_rate` e nos `tap_channels` do componente; sem eles,
+    /// 48 kHz em estéreo), para quem grava ou manda pela rede no
     /// próprio ritmo: `limit` é quanto guarda no máximo em segundos (`None`: tudo, até tirar).
     /// `None` com o microfone desligado.
     pub fn audio_tap(ui: &Ui, id: ComponentId, limit: Option<f64>) -> Option<crate::output::Tap> {
-        ui.get::<Microphone>(id).and_then(|m| m.input.borrow().as_ref().map(|i| i.tap_with_limit(limit)))
+        let m = ui.get::<Microphone>(id)?;
+        let rate = if m.tap_rate == 0 { crate::output::MIX_RATE } else { m.tap_rate };
+        let channels = if m.tap_channels == 0 { crate::output::MIX_CHANNELS } else { m.tap_channels.min(8) as u16 };
+        Self::audio_tap_as(ui, id, limit, rate, channels)
+    }
+
+    /// Como [`audio_tap`](Self::audio_tap), na taxa e nos canais pedidos aqui.
+    pub fn audio_tap_as(ui: &Ui, id: ComponentId, limit: Option<f64>, rate: u32, channels: u16) -> Option<crate::output::Tap> {
+        ui.get::<Microphone>(id).and_then(|m| m.input.borrow().as_ref().map(|i| i.tap_as(limit, rate, channels)))
     }
 
     /// As entradas do sistema (os microfones e os loopbacks), com a padrão e a de comunicação
@@ -292,6 +308,8 @@ impl Component for Microphone {
         monitor: String as RecordList(&crate::OUTPUT_SPEC_RECORD) => "Behavior",
         channels: u32 => "Behavior",
         format: RecordFormat => "Behavior",
+        tap_rate: u32 [min(0.0), max(384000.0)] => "Behavior",
+        tap_channels: u32 [min(0.0), max(8.0)] => "Behavior",
         watch_devices: bool => "Behavior",
         watch_others: bool => "Behavior";
         events: on_error: String, on_devices_changed: (), on_others_change: String;

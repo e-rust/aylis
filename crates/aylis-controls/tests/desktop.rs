@@ -204,9 +204,10 @@ fn the_screen_answers_about_the_system_and_the_other_programs() {
     let last = got.borrow().last().cloned().unwrap_or_default();
     assert!(last.contains("error") && !last.contains("allow_screen_capture"), "{last}");
     // O registro de uma janela: o monitor pelo centro dela.
-    let window = SystemWindow { id: 7, title: "Bloco \"de\" notas".into(), process: "notepad.exe".into(), process_id: 9, class: "Notepad".into(), x: 120, y: 10, width: 40, height: 40, minimized: false };
+    let window = SystemWindow { id: 7, title: "Bloco \"de\" notas".into(), process: "notepad.exe".into(), process_id: 9, class: "Notepad".into(), x: 120, y: 10, width: 40, height: 40, client_x: 121, client_y: 20, client_width: 38, client_height: 29, minimized: false };
     let record: serde_json::Value = serde_json::from_str(&window.to_json(ui.system_window_monitor(&window))).unwrap();
     assert_eq!(record["monitor"], 1);
+    assert_eq!((&record["client_y"], &record["client_height"]), (&20.into(), &29.into()));
     assert_eq!(record["title"], "Bloco \"de\" notas");
     // Os métodos estão no catálogo, com os registros tipados.
     let methods = ui.component(screen).unwrap().methods();

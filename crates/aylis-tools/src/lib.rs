@@ -61,7 +61,9 @@ pub mod codesign;
 pub mod coverage;
 pub mod process;
 pub mod project_tests;
+mod precompress;
 pub mod publish;
+mod publish_out;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod recording_test;
 pub mod resources;

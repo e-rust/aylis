@@ -42,9 +42,9 @@
         "name": "chVendas",
         "data_source": "dsVendas",
         "label_field": "mes",
-        "value_fields": "total",
+        "value_fields": ["total"],
         "kind": "bar",
-        "labels": "",
+        "labels": [],
         "series": [
           {
             "name": "total",

@@ -12,7 +12,7 @@ Seletor de emoji. Tocar num emoji dispara `on_select` (o emoji em `EventArgs::Te
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `group_icons` | Ícones dos grupos | lista de textos (separados por `;`) | O ícone de cada seção na barra, separados por `;`, na ordem de `EmojiGroups::NAMES`: o nome de um ícone do Aylis (`clock`, `material:pets`) ou um texto (um emoji). Vazio: o emoji de sempre. |
+| `group_icons` | Ícones dos grupos | lista de textos (`["a", "b"]`) | O ícone de cada seção na barra, na ordem de `EmojiGroups::NAMES`: o nome de um ícone do Aylis (`clock`, `material:pets`) ou um texto (um emoji). Vazio: o emoji de sempre. |
 | `empty_text` | Texto sem registros | texto | O texto quando a busca não acha nada (vazio: "Nenhum resultado", traduzido). |
 
 ### Comportamento

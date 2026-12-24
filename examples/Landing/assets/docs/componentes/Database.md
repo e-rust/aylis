@@ -24,6 +24,7 @@ A conexão com um banco de dados, do lado do servidor (uma API, um serviço). Di
 | `database` | Banco de dados | texto | O nome do banco de dados. No SQLite, o arquivo (`dados/loja.db`): um relativo é ao lado do executável. |
 | `user` | Usuário | texto | Com quem o programa entra no banco. |
 | `migrations` | Pasta das migrações | texto | A pasta dos scripts que criam e atualizam o banco, dentro dos `assets` (`assets/migrations`): `0001_clientes.sql`, `0002_pedidos.sql`. O `ApiServer` roda os que faltam antes de atender; noutro programa, chame o `migrate`. Vazia: o banco não é atualizado. |
+| `application_name` | Nome do programa | texto | O nome do programa que o banco vê (o `PROGRAM_NAME()` do SQL Server, o `application_name` do PostgreSQL, o `program_name` do MySQL), para uma regra de logon ou o monitor do banco. Vazio: o nome do executável. O SQLite não tem. |
 
 ### Limites
 
@@ -45,7 +46,7 @@ A conexão com um banco de dados, do lado do servidor (uma API, um serviço). Di
 | `url_env` | Variável da conexão | texto | A variável de ambiente com o endereço inteiro (`postgres://usuario:senha@host:5432/banco`). O que vier nela vale mais que o `host`, o `port`, o `database` e o `user`. |
 | `tls` | Conexão cifrada (TLS) | um de: `auto`, `off`, `require`, `verify` | A criptografia da conexão. `auto`: sem, neste computador; com, e conferindo o certificado, para fora dele. |
 | `ca_file` | Certificado da autoridade | texto | O certificado (PEM) de quem assinou o do servidor, se não for um conhecido do sistema. |
-| `session_variables` | Variáveis da sessão | lista de textos (separados por `;`) | O que gravar na conexão a cada uso, para as triggers lerem: `app.user=@user` grava quem chamou a API, e `app.empresa=@user.empresa`, um dado dele. |
+| `session_variables` | Variáveis da sessão | lista de textos (`["a", "b"]`) | O que gravar na conexão a cada uso, para as triggers lerem: `app.user=@user` grava quem chamou a API, e `app.empresa=@user.empresa`, um dado dele. |
 
 ## Eventos
 

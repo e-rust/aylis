@@ -17,7 +17,7 @@ Um provedor de login externo (OpenID Connect): Google, Microsoft Entra, Keycloak
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
 | `issuer` | Provedor (endereço) | texto | O endereço do provedor, como no `iss` dos tokens (`https://accounts.google.com`). |
-| `audience` | Código do app no provedor | lista de textos (separados por `;`) | O código do seu aplicativo no provedor (o `aud` dos tokens); vários, separados por `;`. Obrigatório: sem ele, um token dado a outro site serviria aqui. |
+| `audience` | Código do app no provedor | lista de textos (`["a", "b"]`) | O código do seu aplicativo no provedor (o `aud` dos tokens); pode ter vários. Obrigatório: sem ele, um token dado a outro site serviria aqui. |
 | `permissions_claim` | Campo das permissões | texto | O campo do token com as permissões: uma lista ou um texto com espaços. Com ponto, um campo dentro de outro (`realm_access.roles`, no Keycloak). Vazio: nenhuma. |
 | `user_prefix` | Prefixo do usuário | texto | O começo do código do usuário (`google:1234`): separa os do provedor dos seus. |
 

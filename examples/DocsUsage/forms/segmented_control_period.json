@@ -11,7 +11,7 @@
       {
         "class": "SegmentedControl",
         "name": "sgPeriodo",
-        "items": "Hoje;Semana;Mês",
+        "items": ["Hoje", "Semana", "Mês"],
         "on_change": "sg_periodo_change",
         "height": 36,
         "align": "top"

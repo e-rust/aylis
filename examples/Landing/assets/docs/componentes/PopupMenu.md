@@ -37,7 +37,7 @@ O form:
       {
         "class": "ListBox",
         "name": "lstRecentes",
-        "items": "relatorio.pdf;planilha.xlsx;foto.png",
+        "items": ["relatorio.pdf", "planilha.xlsx", "foto.png"],
         "align": "client",
         "popup_menu": "pmRecentes"
       }

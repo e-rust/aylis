@@ -38,6 +38,10 @@ pub const SYSTEM_WINDOW_RECORD: RecordInfo = RecordInfo {
         ("y", PropKind::Int),
         ("width", PropKind::Int),
         ("height", PropKind::Int),
+        ("client_x", PropKind::Int),
+        ("client_y", PropKind::Int),
+        ("client_width", PropKind::Int),
+        ("client_height", PropKind::Int),
         ("monitor", PropKind::Int),
         ("minimized", PropKind::Bool),
     ],
@@ -50,7 +54,8 @@ pub struct SystemWindow {
     /// [`Ui::capture_system_window`] pede. Vale enquanto a janela existir.
     pub id: u64,
     pub title: String,
-    /// O nome do executável (`notepad.exe`); vazio onde o sistema não deixa ver.
+    /// O nome do executável (`notepad.exe`), o do próprio app também num da loja do Windows (a
+    /// moldura dele é de outro processo); vazio onde o sistema não deixa ver.
     pub process: String,
     pub process_id: u32,
     /// A classe da janela, que diz de que app ela é mesmo quando o título muda: o `WM_CLASS` no
@@ -63,6 +68,12 @@ pub struct SystemWindow {
     pub y: i32,
     pub width: u32,
     pub height: u32,
+    /// A área do conteúdo (sem a barra de título e as bordas), nos mesmos pixels. Largura 0: o
+    /// sistema não diz (o macOS, a janela minimizada).
+    pub client_x: i32,
+    pub client_y: i32,
+    pub client_width: u32,
+    pub client_height: u32,
     pub minimized: bool,
 }
 
@@ -71,7 +82,7 @@ impl SystemWindow {
     /// fora dos monitores conhecidos).
     pub fn to_json(&self, monitor: Option<usize>) -> String {
         format!(
-            "{{\"id\":{},\"title\":{},\"process\":{},\"process_id\":{},\"class\":{},\"x\":{},\"y\":{},\"width\":{},\"height\":{},\"monitor\":{},\"minimized\":{}}}",
+            "{{\"id\":{},\"title\":{},\"process\":{},\"process_id\":{},\"class\":{},\"x\":{},\"y\":{},\"width\":{},\"height\":{},\"client_x\":{},\"client_y\":{},\"client_width\":{},\"client_height\":{},\"monitor\":{},\"minimized\":{}}}",
             self.id,
             crate::platform::json_quote(&self.title),
             crate::platform::json_quote(&self.process),
@@ -81,6 +92,10 @@ impl SystemWindow {
             self.y,
             self.width,
             self.height,
+            self.client_x,
+            self.client_y,
+            self.client_width,
+            self.client_height,
             monitor.map_or(-1, |m| m as i64),
             self.minimized
         )
@@ -156,8 +171,8 @@ impl Ui {
 
     /// O programa em primeiro plano (outro, não o app) está em tela cheia: um jogo, uma
     /// apresentação, um vídeo. O app de sobreposição usa para não aparecer por cima. No Windows,
-    /// o estado de notificação do usuário (`SHQueryUserNotificationState`) e a janela em
-    /// primeiro plano do tamanho do monitor dela; nos outros sistemas, `false`.
+    /// o Direct3D em tela cheia, o modo de apresentação ou a janela em primeiro plano do tamanho do
+    /// monitor dela; no X11, a janela ativa em tela cheia; nos outros sistemas, `false`.
     pub fn foreground_fullscreen(&self) -> bool {
         self.services().desktop.as_ref().and_then(|d| d.foreground_fullscreen()).unwrap_or(false)
     }

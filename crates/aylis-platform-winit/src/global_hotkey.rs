@@ -867,7 +867,7 @@ mod x11 {
 }
 
 #[cfg(all(target_os = "linux", not(target_os = "android")))]
-mod portal {
+pub(crate) mod portal {
     use std::any::Any;
     use std::collections::HashMap;
     use std::sync::Arc;
@@ -931,14 +931,14 @@ mod portal {
     /// O caminho que o portal dá ao pedido com o `handle_token` `token`:
     /// `/org/freedesktop/portal/desktop/request/<remetente>/<token>`, com o nome único da conexão
     /// sem o `:` e com `_` no lugar dos pontos (a regra da especificação do portal).
-    fn request_path(sender: &str, token: &str) -> String {
+    pub(crate) fn request_path(sender: &str, token: &str) -> String {
         format!("{PATH}/request/{}/{token}", sender.trim_start_matches(':').replace('.', "_"))
     }
 
     /// Assina o `Response` do pedido que ainda vai ser feito com o `handle_token` `token`: o
     /// portal pode responder antes de a chamada voltar, e a resposta assinada depois se perdia
     /// (o atalho ficava sem sessão, sem aviso).
-    fn subscribe(conn: &Connection, token: &str) -> Result<zbus::blocking::proxy::SignalIterator<'static>, String> {
+    pub(crate) fn subscribe(conn: &Connection, token: &str) -> Result<zbus::blocking::proxy::SignalIterator<'static>, String> {
         let sender = conn.unique_name().ok_or("a conexão do D-Bus sem nome")?.to_string();
         let proxy = Proxy::new(conn, DESTINATION, request_path(&sender, token), "org.freedesktop.portal.Request").map_err(|e| e.to_string())?;
         proxy.receive_signal("Response").map_err(|e| e.to_string())
@@ -947,7 +947,7 @@ mod portal {
     /// Espera o `Response` assinado e devolve os resultados (código 0) ou o erro. O caminho que a
     /// chamada devolveu tem de ser o previsto (um portal antigo usa outro: ali a assinatura não
     /// serve, e a resposta é esperada no caminho devolvido).
-    fn response(conn: &Connection, mut signals: zbus::blocking::proxy::SignalIterator<'static>, predicted: &str, request: &OwnedObjectPath) -> Result<HashMap<String, OwnedValue>, String> {
+    pub(crate) fn response(conn: &Connection, mut signals: zbus::blocking::proxy::SignalIterator<'static>, predicted: &str, request: &OwnedObjectPath) -> Result<HashMap<String, OwnedValue>, String> {
         if request.as_str() != predicted {
             let proxy = Proxy::new(conn, DESTINATION, request.as_str(), "org.freedesktop.portal.Request").map_err(|e| e.to_string())?;
             signals = proxy.receive_signal("Response").map_err(|e| e.to_string())?;
@@ -960,7 +960,7 @@ mod portal {
         Ok(results)
     }
 
-    fn token() -> String {
+    pub(crate) fn token() -> String {
         static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
         format!("aylis{}_{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
     }

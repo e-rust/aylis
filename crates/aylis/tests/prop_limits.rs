@@ -112,7 +112,7 @@ fn new_control(ui: &mut Ui, form: ComponentId, class: &str) -> Option<ComponentI
             return None;
         }
     }
-    for (k, v) in [("items", PropValue::String("A;B;C".into())), ("text", "Texto".into())] {
+    for (k, v) in [("items", PropValue::from(["A", "B", "C"])), ("text", "Texto".into())] {
         let _ = ui.set_prop(id, k, v);
     }
     Some(id)
@@ -278,12 +278,12 @@ fn segmented_control_without_items() {
 fn list_box_shift_click_after_the_items_shrink() {
     let (mut ui, f) = setup();
     let l = make(&mut ui, f, "ListBox", (10.0, 10.0, 200.0, 300.0));
-    ui.set_prop(l, "items", "A;B;C;D;E;F;G;H;I;J").unwrap();
+    ui.set_prop(l, "items", ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"]).unwrap();
     ui.set_prop(l, "multi_select", true).unwrap();
     paint(&mut ui, f);
     let y = |i: usize| 10.0 + 1.0 + 28.0 * i as f32 + 14.0;
     click(&mut ui, f, 60.0, y(9));
-    ui.set_prop(l, "items", "A;B;C").unwrap();
+    ui.set_prop(l, "items", ["A", "B", "C"]).unwrap();
     paint(&mut ui, f);
     let shift = PointerEvent { modifiers: Modifiers { shift: true, ..Default::default() }, ..pe(60.0, y(1)) };
     ui.pointer_down(f, shift.clone());
@@ -316,7 +316,7 @@ fn up_down_with_min_above_max() {
 fn chart_log_scale_without_positive_values() {
     let (mut ui, f) = setup();
     let c = make(&mut ui, f, "Chart", (10.0, 10.0, 400.0, 300.0));
-    ui.set_prop(c, "labels", "A;B;C").unwrap();
+    ui.set_prop(c, "labels", ["A", "B", "C"]).unwrap();
     ui.set_prop(c, "log_scale", true).unwrap();
     for values in ["[0,0,0]", "[-1,-2,-3]"] {
         ui.set_prop(c, "series", format!(r#"[{{"name":"S","values":{values}}}]"#)).unwrap();
@@ -331,7 +331,7 @@ fn chart_log_scale_without_positive_values() {
 fn slicer_click_on_an_item_the_code_removed() {
     let (mut ui, f) = setup();
     let s = make(&mut ui, f, "Slicer", (0.0, 0.0, 260.0, 110.0));
-    ui.set_prop(s, "items", "Norte;Sul;Leste;Oeste;Centro").unwrap();
+    ui.set_prop(s, "items", ["Norte", "Sul", "Leste", "Oeste", "Centro"]).unwrap();
     paint(&mut ui, f);
     ui.set_prop(s, "items", "Só um").unwrap();
     for x in (10..250).step_by(20) {

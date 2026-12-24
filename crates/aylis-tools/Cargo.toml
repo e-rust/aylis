@@ -25,6 +25,8 @@ serde_json = "1"
 sha2 = "0.10"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 flate2 = "1"
+# O site publicado já compactado (precompress.rs; BSD-3-Clause e MIT, só Rust, já no Cargo.lock).
+brotli = "8"
 tar = "0.4"
 # A assinatura dos pacotes de componente (`.aylispkg`).
 ed25519-dalek = { version = "2", default-features = false, features = ["std", "zeroize"] }

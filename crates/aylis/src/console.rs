@@ -80,7 +80,7 @@ pub(crate) fn errors_to_stderr(ui: &mut Ui) -> ErrorCount {
     let c = count.clone();
     ui.set_exception_display(move |_, e| {
         c.0.set(c.0.get() + 1);
-        eprintln!("erro: {e}");
+        aylis_core::stderr_line!("erro: {e}");
     });
     count
 }

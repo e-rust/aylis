@@ -55,4 +55,16 @@ impl ApiModule {
     pub fn set_case_insensitive_params(self, ui: &mut Ui, value: aylis::prelude::ApiInherit) {
         handles::write(ui, self.id, "case_insensitive_params", PropValue::enum_value(value))
     }
+    pub fn compression(self, ui: &Ui) -> aylis::prelude::ApiCompressionChoice {
+        handles::read_enum::<aylis::prelude::ApiCompressionChoice>(ui, self.id, "compression")
+    }
+    pub fn set_compression(self, ui: &mut Ui, value: aylis::prelude::ApiCompressionChoice) {
+        handles::write(ui, self.id, "compression", PropValue::enum_value(value))
+    }
+    pub fn compress_responses(self, ui: &Ui) -> aylis::prelude::ApiInherit {
+        handles::read_enum::<aylis::prelude::ApiInherit>(ui, self.id, "compress_responses")
+    }
+    pub fn set_compress_responses(self, ui: &mut Ui, value: aylis::prelude::ApiInherit) {
+        handles::write(ui, self.id, "compress_responses", PropValue::enum_value(value))
+    }
 }

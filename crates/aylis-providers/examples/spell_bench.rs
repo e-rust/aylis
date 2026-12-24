@@ -53,7 +53,7 @@ fn main() {
         if let Some(class) = class {
             let provider = ui.create(class, Some(form)).unwrap();
             if class == "WordListSpellChecker" {
-                ui.set_prop(provider, "words", "Aylis;ERP").unwrap();
+                ui.set_prop(provider, "words", aylis_core::texts(["Aylis", "ERP"])).unwrap();
             } else {
                 ui.set_prop(provider, "language", "xx").unwrap();
             }

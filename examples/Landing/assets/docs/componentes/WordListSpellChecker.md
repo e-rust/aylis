@@ -1,6 +1,6 @@
 # WordListSpellChecker
 
-Os termos do negócio (produtos, clientes, siglas) para o corretor e o completar: numa lista (`words`, separados por `;`) ou num arquivo dos assets (`file`, um por linha). A lista conhece os termos; o resto do idioma fica com quem vem depois: o `fallback` (outro provedor do corretor) ou, sem ele, o do sistema (`use_system`). Sem nenhum dos dois, a lista é um dicionário fechado (o que não está nela é marcado).
+Os termos do negócio (produtos, clientes, siglas) para o corretor e o completar: numa lista (`words`) ou num arquivo dos assets (`file`, um por linha). A lista conhece os termos; o resto do idioma fica com quem vem depois: o `fallback` (outro provedor do corretor) ou, sem ele, o do sistema (`use_system`). Sem nenhum dos dois, a lista é um dicionário fechado (o que não está nela é marcado).
 
 **Paleta:** Providers · **componente não visual**
 
@@ -17,7 +17,7 @@ Os termos do negócio (produtos, clientes, siglas) para o corretor e o completar
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `words` | Palavras | lista de textos (separados por `;`) | Os termos, separados por `;`. |
+| `words` | Palavras | lista de textos (`["a", "b"]`) | Os termos. |
 | `file` | Arquivo | texto | Um arquivo dos assets com mais termos, um por linha (`assets/termos.txt`). |
 
 ## Eventos
@@ -55,14 +55,14 @@ O corretor do sistema marca nomes de produtos, de clientes e siglas que ele não
 padrão). Uma palavra é marcada só se todos da cadeia a desconhecem; as sugestões e o completar
 trazem os termos primeiro.
 
-- `words`: os termos, separados por `;`.
+- `words`: os termos.
 - `file`: um arquivo dos assets com mais termos, um por linha (`#` comenta), lido na primeira
   palavra conferida.
 - Sem `fallback` e com `use_system` desligado, a lista vira um dicionário fechado: o que não
   está nela é marcado.
 
 ```json
-{ "class": "WordListSpellChecker", "name": "termos", "words": "Aylis;DataGrid", "file": "assets/termos.txt" },
+{ "class": "WordListSpellChecker", "name": "termos", "words": ["Aylis", "DataGrid"], "file": "assets/termos.txt" },
 { "class": "Edit", "name": "edtProduto", "spellcheck": true, "autocomplete": true, "spell_provider": "termos" }
 ```
 

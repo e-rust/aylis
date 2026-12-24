@@ -49,7 +49,15 @@ struct Gst {
     bus_timed_pop_filtered: unsafe extern "C" fn(Ptr, u64, c_int) -> Ptr,
     message_parse_error: unsafe extern "C" fn(Ptr, *mut Ptr, *mut *mut c_char),
     g_free: unsafe extern "C" fn(*mut c_void),
+    // O decodificador de pacotes (`packets`): a entrada pelo appsrc.
+    buffer_new_allocate: unsafe extern "C" fn(Ptr, usize, Ptr) -> Ptr,
+    buffer_fill: unsafe extern "C" fn(Ptr, usize, *const c_void, usize) -> usize,
+    push_buffer: unsafe extern "C" fn(Ptr, Ptr) -> c_int,
+    end_of_stream: unsafe extern "C" fn(Ptr) -> c_int,
 }
+
+mod packets;
+pub(crate) use packets::open as open_packets;
 
 /// `GstMapInfo` (com folga no fim para os campos reservados).
 #[repr(C)]
@@ -120,6 +128,10 @@ fn load() -> Result<&'static Gst, String> {
             bus_timed_pop_filtered: sym!(core, "gst_bus_timed_pop_filtered"),
             message_parse_error: sym!(core, "gst_message_parse_error"),
             g_free: sym!(glib, "g_free"),
+            buffer_new_allocate: sym!(core, "gst_buffer_new_allocate"),
+            buffer_fill: sym!(core, "gst_buffer_fill"),
+            push_buffer: sym!(app, "gst_app_src_push_buffer"),
+            end_of_stream: sym!(app, "gst_app_src_end_of_stream"),
         };
         (gst.init)(std::ptr::null_mut(), std::ptr::null_mut());
         Ok(gst)

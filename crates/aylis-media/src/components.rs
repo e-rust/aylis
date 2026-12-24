@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use aylis_core::{
-    Brush, Canvas, Color, Component, ComponentId, ControlBase, EventArgs, ImageFit, PaintCtx, Poster, RectF, TextAlign,
+    Bounds, Brush, Canvas, Color, Component, ComponentId, ControlBase, EventArgs, ImageFit, PaintCtx, Poster, RectF, TextAlign,
     Ui, properties,
 };
 
@@ -499,8 +499,9 @@ pub struct VideoPlayer {
     /// Como o quadro ocupa o controle: `contain` (inteiro), `cover` (cobre, cortando as
     /// bordas), `stretch`, `center` ou `original`.
     pub fit: ImageFit,
-    /// O raio dos cantos arredondados, em pontos (0: retos).
-    pub radius: f32,
+    /// O raio dos cantos, em pontos: um número ou `[cima-esquerda, cima-direita, baixo-direita,
+    /// baixo-esquerda]` (0: retos).
+    pub radius: Bounds,
     /// A velocidade: 1 é a normal, 2 o dobro, 0.5 a metade. De 0,25 a 3 o som acompanha com o
     /// tom preservado; fora disso fica mudo (volta no lugar certo). A posição fica no tempo do
     /// arquivo. No navegador, o `playbackRate` do `<video>` (com `preservesPitch`).
@@ -606,7 +607,7 @@ impl Default for VideoPlayer {
             volume: 1.0,
             muted: false,
             fit: ImageFit::Contain,
-            radius: 0.0,
+            radius: Bounds::ZERO,
             rate: 1.0,
             mirror: false,
             output: String::new(),
@@ -1319,7 +1320,7 @@ impl Component for VideoPlayer {
         volume: f32 => "Behavior",
         muted: bool => "Behavior",
         fit: ImageFit => "Appearance",
-        radius: f32 => "Appearance",
+        radius: Bounds => "Appearance",
         rate: f32 => "Behavior",
         mirror: bool => "Appearance",
         output: String as RecordList(&crate::OUTPUT_SPEC_RECORD) => "Behavior",
@@ -1473,10 +1474,10 @@ impl Component for VideoPlayer {
             ctx.request_frame_at(at);
         }
         canvas.save();
-        if self.radius > 0.0 {
-            canvas.clip_round_rect(r, self.radius);
-        } else {
+        if self.radius == Bounds::ZERO {
             canvas.clip_rect(r);
+        } else {
+            aylis_core::ClipShape::from_corners(self.radius).clip(canvas, r);
         }
         // As barras em volta do vídeo: pretas, ou a cor própria (`fill`).
         canvas.fill_rect(r, 0.0, &Brush::Solid(ctx.colors.fill.unwrap_or(Color::BLACK)));

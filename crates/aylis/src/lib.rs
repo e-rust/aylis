@@ -93,6 +93,16 @@ pub fn load_translations(embedded: &EmbeddedProject, language: &str) {
         .unwrap_or_else(|| aylis_core::i18n::Catalog { language: language.to_string(), ..Default::default() });
     aylis_core::i18n::set_app_catalog(&catalog);
 }
+mod ui_ext;
+pub use ui_ext::{Progress, UiExt};
+/// As placas de vídeo da máquina (o nome, o fabricante e, no Linux, o driver e os nós do DRM),
+/// para escolher o codificador por hardware ou a tela de diagnóstico.
+pub use aylis_controls_system::{GpuInfo, gpus};
+/// Imagens fora da tela: o PNG comprimido (o do `aylis::core::image` é sem compressão).
+#[cfg(feature = "ui")]
+pub mod image {
+    pub use aylis_controls::png::{encode_png, to_png};
+}
 /// O serviço em segundo plano: a lógica sem tela do projeto (`src/background.rs`).
 pub use aylis_core::background;
 #[cfg(feature = "data")]
@@ -147,7 +157,7 @@ pub mod prelude {
     #[cfg(not(feature = "ui"))]
     pub use aylis_controls_system::{
         ApplicationEvents, CrashReportEvent, DataModule, EventInterceptor, ExceptionEvent, FolderChange, FolderChangeEvent, FolderChangeKind, FolderWatcher, FrameTimer, InterceptScope, NotificationEvent,
-        NotificationInputValue, ProcessWatcher, ServiceEvents, Timer, register,
+        HelperProcess, NotificationInputValue, ProcessWatcher, ElevatedExit, FirewallChange, ServiceEvents, ServiceSession, ServiceSessionChange, Timer, register,
     };
     // Os controles por uma lista explícita, e não `aylis_controls::*`: as structs que têm o
     // nome de um registro do acesso tipado (`TreeNode`, `MapMarker`, `PushButton`...) ficam de
@@ -159,7 +169,7 @@ pub mod prelude {
         AnimatedText, AppBar, AppBarSize, AnimatedImage, ApplicationEvents, AppLink, apply_mask, Avatar, AvatarInitials,
         AvatarGroup, BackgroundService, Badge, BadgeAnchor, Banner, Battery, bi, Biometrics, Bitmap,
         BLOCK_PART, block_end, BlockEditor, Bluetooth, BLUETOOTH_DEVICE, BLUETOOTH_VALUE, BluetoothValue, Bookmark, BorderStyle,
-        BottomNavigation, BottomSheet, Breadcrumb, Button, ButtonGroup, Calendar, FolderChange, FolderChangeEvent, FolderChangeKind, FolderWatcher, ProcessWatcher,
+        BottomNavigation, BottomSheet, Breadcrumb, Button, ButtonGroup, Calendar, FolderChange, FolderChangeEvent, FolderChangeKind, FolderWatcher, HelperProcess, ProcessWatcher,
         CalendarEventClick, CalendarView, CALL_RECORD, Card, CaretStyle, Carousel, Chart, CHART_SERIES,
         ChartKind, ChartSync, ChatBubble, ChatMessage, ChatView, check_rules, CheckBox, Chip, ChipGroup,
         Clipboard, CloseAction, CodeEditor, ColorEdit, COLOR_PICK, ColorPick, ColorPicker, ComboArrow, ComboBox, ComboSearch, CommandPalette, CrashReportEvent,
@@ -171,7 +181,7 @@ pub mod prelude {
         FormPosition, FpsMeter, Frame, FrameTimer, FrameView, FullScreenMode, Gamepad, GATT_CHARACTERISTIC,
         Gauge, GraphSelection, GridLayout, GroupBox, HEADER_COLUMN, HOVER_WORD, HoverWord, hotkey_text,
         HotkeyEdit, IconPosition, IconView, image_list, IMAGE_LIST_ITEM, IMAGE_SIZE, ImageList, ImageView,
-        industrial, InnerLoading, InterceptScope, Joystick, KeepAwake, KeyboardCapture, Kinder, Knob, Label, Layout,
+        industrial, InnerLoading, InterceptScope, InputSimulator, Joystick, KeepAwake, KeyboardCapture, Kinder, Knob, Label, Layout,
         LegendPosition, LevelMeter, LightSensor, LINE_COLOR, LineDirection, list_header, LIST_VIEW_ITEM, ListBox, LocalStorage,
         ListHeader, ListItem, ListAnchor, HighlightMode, ListOrientation, LoadMoreAt, ListView, LoadingIndicator, Location, LockScreen, looks,
         LowerPanel, MainMenu, Manometer, MAP_MARKER, MAP_POINT, MapView, markup_plain, markup_runs,
@@ -187,7 +197,7 @@ pub mod prelude {
         RadioButton, RadioGroup, RangeSlider, Rating, RecordButton, recorder, Recording, RECORDING_EXTENSION,
         Rectangle, recycler, register, RenderSettings, RICH_EDITOR_TOOLBAR, RichBlock, RichBlockKind,
         RichEditor, RichFormat, Ringtone, RowSource, SaveDialog, Screen, ScreenItem, ScreenLayout, scroll_bar,
-        ScrollAlign, ScrollBarMode, ScrollBox, search, SeekBar, SegmentedControl, SelectionMode, SelectorSwitch, Series, ServiceEvents, ServiceTypes,
+        ScrollAlign, ScrollBarMode, ScrollBox, search, SeekBar, SegmentedControl, SelectionMode, SelectorSwitch, Series, ElevatedExit, FirewallChange, ServiceEvents, ServiceSession, ServiceSessionChange, ServiceTypes,
         SeriesFill, SeriesKind, set_dialog_icon, set_prompt_required, SevenSegment, ShadowEditor, shapes,
         SHARED_CONTENT, SharedContent, show_message, SideSheet, SignalLight, SignalState, Silo, Sizer,
         SkeletonLoader, SlideItem, SmoothScroll, SnackAction, Snackbar, snackbar, SpeedDial, SpinnerKind,
@@ -201,6 +211,7 @@ pub mod prelude {
         WakeAppAction, Waveform, WheelPicker, window_state_commands, WindowCorners, WindowSettings,
         WindowSettingsScope, WindowShape, WindowState, Wire,
     };
+    pub use crate::UiExt;
     pub use aylis_core::*;
     // Do `aylis_core::*`, as que também são registros do acesso tipado (o mesmo motivo): a
     // importação privada esconde o nome do `*` público (`aylis::core::JumpTask` e
@@ -216,7 +227,7 @@ pub mod prelude {
     #[cfg(feature = "dbcontrols")]
     pub use aylis_dbcontrols::{BandKind, Column, ColumnKind, ColumnLayout, DBChart, DBImage, DataGrid, DataNavigator, DataRepeater, GridColumn, HorizontalWheel, NavButton};
     #[cfg(feature = "media")]
-    pub use aylis_media::{AudioSpectrum, RecordFormat, CameraQuality, CaptureCursor, ScreenCapture, ScreenSource, MediaInfo, MediaPlayer, MediaTagsInfo, MediaSession, Playlist, RepeatMode, ScopeKind, SpectrumStyle, VideoDecode, VideoPlayer, VideoScope};
+    pub use aylis_media::{AudioLevels, AudioSpectrum, PacketAudioCodec, PacketContainer, PacketRecorder, PacketVideoCodec, RecordFormat, VideoPacketDecoder, CameraQuality, CaptureCursor, ScreenCapture, ScreenSource, MediaInfo, MediaPlayer, MediaTagsInfo, MediaSession, Playlist, RepeatMode, ScopeKind, SpectrumStyle, VideoDecode, VideoPlayer, VideoScope};
     #[cfg(feature = "vector")]
     pub use aylis_vector::{Lottie, Svg};
     #[cfg(feature = "markdown")]
@@ -230,7 +241,7 @@ pub mod prelude {
     #[cfg(feature = "mcp")]
     pub use aylis_automation::mcp::{McpPrompt, McpResource, McpResult, McpServer, McpTool};
     #[cfg(feature = "api")]
-    pub use aylis_api::{ApiAccess, ApiAuth, ApiAuthModes, ApiBusy, ApiCacheBy, ApiContext, ApiCredentials, ApiDocs, ApiError, ApiFiles, ApiFilesSource, ApiInherit, ApiLog, ApiMethod, ApiMethods, ApiModule, ApiOpenId, ApiRateBy, ApiRepeat, ApiResponse, ApiRoute, ApiRouteKind, ApiServer, ApiTable, ApiTableActions, ApiTask, ApiTokens, ApiUser};
+    pub use aylis_api::{ApiAccess, ApiAuth, ApiAuthModes, ApiBusy, ApiCacheBy, ApiCompression, ApiCompressionChoice, ApiContext, ApiCredentials, ApiDocs, ApiError, ApiFiles, ApiFilesSource, ApiInherit, ApiLog, ApiMethod, ApiMethods, ApiModule, ApiOpenId, ApiRateBy, ApiRepeat, ApiResponse, ApiRoute, ApiRouteKind, ApiServer, ApiStats, ApiTable, ApiTableActions, ApiTask, ApiTokens, ApiUser};
     #[cfg(all(feature = "api", not(target_arch = "wasm32")))]
     pub use aylis_api::{ApiChange, ApiChangeKind, ApiFile, ApiMessage, ApiSocket, ApiSockets};
     #[cfg(feature = "db")]
@@ -238,7 +249,7 @@ pub mod prelude {
     #[cfg(feature = "http")]
     pub use aylis_core::providers::{HttpRequest, HttpResponse};
     #[cfg(feature = "http")]
-    pub use aylis_providers::net::{HttpClient, HttpProgress, HttpProxy, HttpResult};
+    pub use aylis_providers::net::{HttpClient, HttpError, HttpErrorKind, HttpProgress, HttpProxy, HttpRequestQuery, HttpResult};
     #[cfg(feature = "providers")]
     pub use aylis_providers::{RecognitionError, RecognizedLine, RecognizedText, RecognizedWord, TesseractOcr, TextRecognizer, WindowsOcr};
     #[cfg(feature = "http")]
@@ -360,6 +371,7 @@ pub mod classes {
         #[cfg(feature = "ui")] WindowSettings: aylis_controls::WindowSettings => "System",
         FolderWatcher: aylis_controls_system::FolderWatcher => "System",
         ProcessWatcher: aylis_controls_system::ProcessWatcher => "System",
+        HelperProcess: aylis_controls_system::HelperProcess => "System",
         #[cfg(feature = "ui")] OpenDialog: aylis_controls::OpenDialog => "System",
         #[cfg(feature = "ui")] SaveDialog: aylis_controls::SaveDialog => "System",
         #[cfg(feature = "ui")] Clipboard: aylis_controls::Clipboard => "System",
@@ -369,6 +381,8 @@ pub mod classes {
         #[cfg(feature = "ui")] AppLink: aylis_controls::AppLink => "System",
         #[cfg(feature = "ui")] UrlScheme: aylis_controls::UrlScheme => "System",
         #[cfg(feature = "ui")] KeyboardCapture: aylis_controls::KeyboardCapture => "System",
+        #[cfg(feature = "ui")] InputSimulator: aylis_controls::InputSimulator => "System",
+        #[cfg(feature = "ui")] VirtualFiles: aylis_controls::VirtualFiles => "System",
         #[cfg(feature = "ui")] SystemBars: aylis_controls::SystemBars => "Device",
         #[cfg(feature = "ui")] Location: aylis_controls::Location => "Device",
         #[cfg(feature = "ui")] Battery: aylis_controls::Battery => "Device",
@@ -516,6 +530,7 @@ pub mod classes {
         #[cfg(feature = "media")] VideoPlayer: aylis_media::VideoPlayer => "Media",
         #[cfg(feature = "media")] Microphone: aylis_media::Microphone => "Media",
         #[cfg(feature = "media")] ScreenCapture: aylis_media::ScreenCapture => "Media",
+        #[cfg(feature = "media")] AudioLevels: aylis_media::AudioLevels => "Media",
         #[cfg(feature = "media")] AudioOutput: aylis_media::AudioOutput => "Media",
         #[cfg(feature = "media")] Sound: aylis_media::Sound => "Media",
         #[cfg(feature = "media")] AudioMixer: aylis_media::AudioMixer => "Media",
@@ -526,6 +541,9 @@ pub mod classes {
         #[cfg(feature = "media")] AudioSpectrum: aylis_media::AudioSpectrum => "Media",
         #[cfg(feature = "media")] VideoScope: aylis_media::VideoScope => "Media",
         #[cfg(feature = "media")] MediaSession: aylis_media::MediaSession => "Media",
+        #[cfg(feature = "media")] PacketRecorder: aylis_media::PacketRecorder => "Media",
+        #[cfg(feature = "media")] VideoPacketDecoder: aylis_media::VideoPacketDecoder => "Media",
+        #[cfg(feature = "media-ffmpeg")] FfmpegPacketDecoder: aylis_media::FfmpegPacketDecoder => "Media",
         #[cfg(feature = "media-tags")] LoftyTagsProvider: aylis_providers::LoftyTagsProvider => "Providers",
         #[cfg(feature = "vector")] Lottie: aylis_vector::Lottie => "Media",
         #[cfg(feature = "vector")] Svg: aylis_vector::Svg => "Additional",
@@ -1037,6 +1055,7 @@ impl Application {
         #[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
         if let Some(dir) = aylis_platform_winit::app_state_dir().map(|d| d.join(aylis_core::crash::CRASH_DIR)) {
             aylis_core::crash::install(dir.clone(), &app_version());
+            aylis_platform_winit::install_native_crash_report();
             self.ui.set_timeout(0, move |ui| {
                 ui.deliver_crash_reports(&dir);
             });

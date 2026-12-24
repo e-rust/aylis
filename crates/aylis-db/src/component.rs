@@ -126,6 +126,10 @@ pub struct Database {
     /// A variável de ambiente com o endereço inteiro (`postgres://usuario:senha@host:5432/banco`).
     /// O que vier nela vale mais que o `host`, o `port`, o `database` e o `user`.
     pub url_env: String,
+    /// O nome do programa que o banco vê (o `PROGRAM_NAME()` do SQL Server, o `application_name` do
+    /// PostgreSQL, o `program_name` do MySQL), para uma regra de logon ou o monitor do banco. Vazio: o
+    /// nome do executável. O SQLite não tem.
+    pub application_name: String,
     /// A criptografia da conexão. `auto`: sem, neste computador; com, e conferindo o certificado,
     /// para fora dele.
     pub tls: DbTls,
@@ -147,7 +151,7 @@ pub struct Database {
     pub statement_timeout: u32,
     /// O que gravar na conexão a cada uso, para as triggers lerem: `app.user=@user` grava quem
     /// chamou a API, e `app.empresa=@user.empresa`, um dado dele.
-    pub session_variables: String,
+    pub session_variables: Vec<String>,
     /// A pasta dos scripts que criam e atualizam o banco, dentro dos `assets` (`assets/migrations`):
     /// `0001_clientes.sql`, `0002_pedidos.sql`. O `ApiServer` roda os que faltam antes de atender; noutro
     /// programa, chame o `migrate`. Vazia: o banco não é atualizado.
@@ -174,6 +178,7 @@ impl Default for Database {
             user: String::new(),
             password_env: String::new(),
             url_env: String::new(),
+            application_name: String::new(),
             tls: DbTls::Auto,
             ca_file: String::new(),
             pool_size: 10,
@@ -183,7 +188,7 @@ impl Default for Database {
             max_lifetime: 1_800_000,
             connect_timeout: 10_000,
             statement_timeout: 30_000,
-            session_variables: String::new(),
+            session_variables: Vec::new(),
             migrations: String::new(),
             log_statements: DbLog::Slow,
             slow_statement: 1_000,
@@ -205,11 +210,12 @@ impl Component for Database {
         database: String => "Data",
         user: String => "Data",
         migrations: String => "Data",
+        application_name: String => "Data",
         password_env: String => "Security",
         url_env: String => "Security",
         tls: DbTls => "Security",
         ca_file: String => "Security",
-        session_variables: String as List => "Security",
+        session_variables: Vec<String> => "Security",
         pool_size: u32 [min(1.0), max(10000.0)] => "Limits",
         pool_min: u32 => "Limits",
         pool_wait: u32 as Duration => "Limits",
@@ -318,7 +324,7 @@ impl Database {
             ca_file: c.ca_file.trim().into(),
             connect_timeout: ms(c.connect_timeout),
             statement_timeout: ms(c.statement_timeout),
-            application: std::env::current_exe().ok().and_then(|p| Some(p.file_stem()?.to_string_lossy().into_owned())).unwrap_or_else(|| "aylis".into()),
+            application: application(&c.application_name),
         };
         let secret = |name: &str, prop: &str| secret_from_env(name).ok_or_else(|| format!("a variável de ambiente {name} ({prop}) não existe"));
         if !c.password_env.trim().is_empty() {
@@ -368,6 +374,15 @@ pub fn databases(ui: &mut Ui) -> BTreeMap<String, Result<DbPool, String>> {
     ids.into_iter().map(|id| (ui.name(id).unwrap_or_default().to_string(), pool(ui, id))).collect()
 }
 
+/// O nome do programa que o banco vê: o escolhido ou o do executável.
+fn application(chosen: &str) -> String {
+    let name: String = chosen.trim().chars().filter(|c| !c.is_control()).collect();
+    if !name.is_empty() {
+        return name;
+    }
+    std::env::current_exe().ok().and_then(|p| Some(p.file_stem()?.to_string_lossy().into_owned())).unwrap_or_else(|| "aylis".into())
+}
+
 fn ms(n: u32) -> Duration {
     Duration::from_millis(n.into())
 }
@@ -382,10 +397,10 @@ pub fn secret_from_env(name: &str) -> Option<String> {
     })
 }
 
-/// `app.user=@user; app.empresa=@user.empresa`. As falhas são do programador, e não de quem chama.
-fn session_variables(text: &str, dialect: &str) -> Result<Vec<(String, String)>, String> {
+/// `["app.user=@user", "app.empresa=@user.empresa"]`. As falhas são do programador, e não de quem chama.
+fn session_variables(items: &[String], dialect: &str) -> Result<Vec<(String, String)>, String> {
     let mut list: Vec<(String, String)> = Vec::new();
-    for item in text.split([';', '\n']).map(str::trim).filter(|i| !i.is_empty()) {
+    for item in items.iter().map(|i| i.trim()).filter(|i| !i.is_empty()) {
         let (name, from) = item.split_once('=').map(|(n, f)| (n.trim(), f.trim())).ok_or_else(|| format!("o session_variables '{item}' precisa ser nome=valor"))?;
         let good = name.len() <= 60 && name.starts_with(|c: char| c.is_ascii_alphabetic()) && !name.ends_with('.') && !name.contains("..") && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.'));
         if !good {
@@ -484,6 +499,13 @@ fn decode(text: &str) -> Result<String, String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_program_name_is_the_chosen_one_or_the_executable() {
+        assert_eq!(application(" Loja API \n"), "Loja API");
+        let exe = std::env::current_exe().unwrap().file_stem().unwrap().to_string_lossy().into_owned();
+        assert_eq!(application("  "), exe);
+    }
+
     fn url(text: &str, dialect: &str) -> Result<DbSettings, String> {
         let mut s = DbSettings { host: "localhost".into(), user: "do_form".into(), database: "do_form".into(), ..Default::default() };
         read_url(text, dialect, &mut s).map(|()| s)
@@ -509,13 +531,13 @@ mod tests {
 
     #[test]
     fn the_variables_of_the_connection() {
-        let of = |t| session_variables(t, "postgres");
-        assert_eq!(of(" app.user = @user;\napp.origem=api=1 ;").unwrap(), [("app.user".into(), "@user".into()), ("app.origem".into(), "api=1".into())]);
+        let of = |t: &str| session_variables(&aylis_core::prop::list_from_line(t), "postgres");
+        assert_eq!(of(" app.user = @user;\napp.origem=api=1").unwrap(), [("app.user".into(), "@user".into()), ("app.origem".into(), "api=1".into())]);
         assert!(of("").unwrap().is_empty());
         for bad in ["app.user", "user=@user", "app.us'er=@user", "app..x=1", ".x=1", "app.=1", "app.a=1;APP.A=2", "1.a=2"] {
             assert!(of(bad).is_err(), "{bad}");
         }
-        assert!(session_variables("user=@user", "mysql").is_ok());
+        assert!(session_variables(&["user=@user".into()], "mysql").is_ok());
     }
 
     #[test]

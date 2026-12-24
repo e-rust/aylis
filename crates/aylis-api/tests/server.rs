@@ -217,6 +217,30 @@ fn another_site_reads_the_headers_of_the_reply() {
     }
 }
 
+/// O `cors_headers`: a lista vai junto com os de sempre, e o `*` devolve os que o navegador pediu (só
+/// os nomes que existem de verdade: o texto volta na resposta).
+#[test]
+fn the_headers_another_site_may_send() {
+    let asked = |headers: &str, origin: &str| {
+        let (mut ui, _) = app(json!({ "cors_origins": "https://loja.com", "cors_headers": headers }));
+        let port = start(&mut ui);
+        let head = send(port, "OPTIONS", "/api/clientes/7", &[("Origin", origin), ("Access-Control-Request-Method", "GET"), ("Access-Control-Request-Headers", "authorization, x-outro, com espaco, *")], "").head;
+        let allowed = head.lines().find_map(|l| l.strip_prefix("access-control-allow-headers: ")).map(|l| l.trim().to_string());
+        (allowed, head)
+    };
+    let list = |headers: &str| asked(headers, "https://loja.com").0.unwrap();
+    assert!(!list("").contains("x-outro"));
+    let named = list("X-Empresa; X-Versao");
+    assert!(named.starts_with("authorization, content-type") && named.contains("x-empresa, x-versao") && !named.contains("x-outro"), "{named}");
+    let (any, head) = asked("*", "https://loja.com");
+    let any = any.unwrap();
+    assert!(any.contains("x-outro") && !any.contains('*') && !any.contains("espa"), "{any}");
+    assert!(head.to_ascii_lowercase().contains("vary: access-control-request-headers"), "{head}");
+    assert_eq!(asked("*", "https://outra.com").0, None, "só para os sites do cors_origins");
+    use aylis_api::model::cors_header_list;
+    assert!(cors_header_list("X Empresa").is_err() && cors_header_list("a:b").is_err());
+}
+
 #[test]
 fn an_origin_the_browser_never_sends_is_an_error() {
     use aylis_api::model::cors_list;
@@ -521,6 +545,31 @@ fn the_numbers_of_the_statistics_page() {
     }
     let reply = send(port, "GET", "/stats/data.json", &[outside, ("Authorization", "Bearer um-token-de-teste")], "");
     assert!(reply.status == 200 && reply.head.contains("cache-control: no-store"), "{}", reply.head);
+}
+
+/// Quem vê a página das estatísticas (o `stats`), para quem está neste computador e na rede.
+#[test]
+#[cfg(feature = "stats")]
+fn who_sees_the_statistics() {
+    // SAFETY: só este teste usa a variável.
+    unsafe { std::env::set_var("AYLIS_API_TEST_STATS_WHO", "um-token-de-teste") };
+    let outside = ("X-Forwarded-For", "203.0.113.5");
+    let seen = |stats: &str, token: &str| {
+        let (mut ui, _) = app(json!({ "metrics": true, "metrics_path": "/metrics", "metrics_token_env": token, "stats": stats, "stats_path": "/stats", "stats_page": "assets/stats", "stats_days": 0 }));
+        ui.services_mut().resources = Some(Box::new(Files(vec![("assets/stats/index.html", "a página")])));
+        let port = start(&mut ui);
+        let get = |path: &str, headers: &[(&str, &str)]| send(port, "GET", path, headers, "").status;
+        // As métricas do Prometheus não seguem o `stats`.
+        assert_eq!(get("/metrics", &[outside]), 401, "{stats}");
+        [get("/stats/", &[]), get("/stats/data.json", &[]), get("/stats/", &[outside]), get("/stats/data.json", &[outside])]
+    };
+    assert_eq!(seen("auto", ""), [200, 200, 404, 401]);
+    assert_eq!(seen("auto", "AYLIS_API_TEST_STATS_WHO"), [200, 401, 200, 401]);
+    for token in ["", "AYLIS_API_TEST_STATS_WHO"] {
+        assert_eq!(seen("local", token), [200, 200, 404, 404]);
+        assert_eq!(seen("public", token), [200; 4]);
+        assert_eq!(seen("off", token), [404; 4]);
+    }
 }
 
 #[test]

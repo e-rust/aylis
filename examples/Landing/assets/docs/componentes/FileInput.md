@@ -25,7 +25,7 @@ Campo de arquivo: mostra os nomes escolhidos; o clique abre o diálogo do sistem
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `files` | Arquivos | lista de textos (separados por `;`) | Os caminhos escolhidos, separados por `;`; vazio: nenhum. |
+| `files` | Arquivos | lista de textos (`["a", "b"]`) | Os caminhos escolhidos; vazio: nenhum. |
 
 ## Eventos
 

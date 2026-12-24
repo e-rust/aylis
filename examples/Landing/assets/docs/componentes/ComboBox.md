@@ -2,7 +2,7 @@
 
 ![ComboBox](img/ComboBox.png)
 
-Lista suspensa: mostra a opção escolhida e abre a lista para trocar. Os itens vêm de `items`, separados por `;`.
+Lista suspensa: mostra a opção escolhida e abre a lista para trocar. Os itens vêm da lista `items`.
 
 **Paleta:** Standard · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
@@ -93,7 +93,7 @@ impl FrmComboBoxDataset {
             codigos.push(cidades.text_at(linha, "codigo").map_err(|e| e.message)?);
         }
         self.cmbCidade.set_items(ui, &nomes);
-        self.cmbCidade.set_values(ui, codigos.join(";"));
+        self.cmbCidade.set_values(ui, &codigos);
         Ok(())
     }
 
@@ -131,7 +131,7 @@ O form:
       {
         "class": "ComboBox",
         "name": "cmbCategoria",
-        "items": "Alimentos;Bebidas;Limpeza;Papelaria",
+        "items": ["Alimentos", "Bebidas", "Limpeza", "Papelaria"],
         "label": "Categoria",
         "search": "always",
         "free_text": true,
@@ -200,11 +200,11 @@ impl FrmComboBoxFreeText {
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `items` | Itens | lista de textos (separados por `;`) | As opções da lista, separadas por `;`. |
-| `values` | Valores | texto | O código de cada opção (`;`); vazio: o código é o próprio texto. |
+| `items` | Itens | lista de textos (`["a", "b"]`) | As opções da lista. |
+| `values` | Valores | lista de textos (`["a", "b"]`) | O código de cada opção (`;`); vazio: o código é o próprio texto. |
 | `item_index` | Item escolhido | inteiro | A opção escolhida, a partir de 0; -1: nenhuma. |
-| `groups` | Grupos das opções | lista de textos (separados por `;`) | O grupo de cada opção (`;`, na ordem de `items`): a lista mostra o nome do grupo, sem clique, antes da primeira opção dele (o `<optgroup>`). Vazio: sem grupos. |
-| `disabled_items` | Opções desligadas | lista de textos (separados por `;`) | As opções desligadas, pelos índices (`"2;5"`): aparecem fracas e não se escolhem. |
+| `groups` | Grupos das opções | lista de textos (`["a", "b"]`) | O grupo de cada opção (`;`, na ordem de `items`): a lista mostra o nome do grupo, sem clique, antes da primeira opção dele (o `<optgroup>`). Vazio: sem grupos. |
+| `disabled_items` | Opções desligadas | lista de textos (`["a", "b"]`) | As opções desligadas, pelos índices (`["2", "5"]`): aparecem fracas e não se escolhem. |
 
 ### Texto
 
@@ -232,8 +232,8 @@ E o handler, um método do form (`self.ComboBox1` já é um `ComboBox`):
 ```rust
 impl FrmPrincipal {
     pub fn combo_box1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.ComboBox1.values(ui);
-        self.ComboBox1.set_values(ui, format!("{atual}!"));
+        let atual = self.ComboBox1.item_index(ui);
+        self.ComboBox1.set_item_index(ui, atual + 1);
     }
 }
 ```

@@ -97,7 +97,7 @@ fn a_chart_shows_the_dataset_through_bindings() {
     let chart = ui.add(aylis_controls::Chart::default(), form);
     ui.set_binding(chart, "labels", Some(ds), "nome");
     ui.set_binding(chart, "series", Some(ds), r##"[{"name": "Preço", "kind": "line", "color": "#EF4444", "field": "preco"}, {"name": "Qtd", "field": "quantidade"}]"##);
-    assert_eq!(ui.get_prop(chart, "labels").unwrap(), PropValue::String("Café;Pão".into()));
+    assert_eq!(ui.get_prop(chart, "labels").unwrap(), PropValue::List(vec!["Café".into(), "Pão".into()]));
     assert_eq!(ui.get_prop(chart, "series").unwrap(), PropValue::String(r##"[{"name":"Preço","kind":"line","color":"#EF4444","values":[12.5,0.75]},{"name":"Qtd","values":[3,10]}]"##.into()));
     let c = ui.get::<aylis_controls::Chart>(chart).unwrap();
     assert_eq!(c.data().len(), 2);
@@ -114,7 +114,7 @@ fn a_chart_shows_the_dataset_through_bindings() {
         d.post().unwrap();
     }
     ui.process_posted();
-    assert_eq!(ui.get_prop(chart, "labels").unwrap(), PropValue::String("Café;Pão;Leite".into()));
+    assert_eq!(ui.get_prop(chart, "labels").unwrap(), PropValue::List(vec!["Café".into(), "Pão".into(), "Leite".into()]));
     assert_eq!(ui.get_prop(chart, "series").unwrap(), PropValue::String(r#"[{"name":"quantidade","values":[3,10,2]}]"#.into()));
 }
 
@@ -136,8 +136,8 @@ fn a_combo_box_lists_one_dataset_and_writes_the_code_in_another() {
     ui.set_binding(combo, "value", Some(ds), "cidade");
     ui.set_binding(combo, "items", Some(list), "nome");
     ui.set_binding(combo, "values", Some(list), "id");
-    assert_eq!(ui.get_prop(combo, "items").unwrap(), PropValue::String("Santos;Campinas".into()));
-    assert_eq!(ui.get_prop(combo, "values").unwrap(), PropValue::String("10;20".into()));
+    assert_eq!(ui.get_prop(combo, "items").unwrap(), PropValue::List(vec!["Santos".into(), "Campinas".into()]));
+    assert_eq!(ui.get_prop(combo, "values").unwrap(), PropValue::List(vec!["10".into(), "20".into()]));
     // Escolher "Campinas" grava 20 no campo.
     ui.set_prop(combo, "item_index", 1).unwrap();
     ui.fire(combo, "on_change", &EventArgs::None);

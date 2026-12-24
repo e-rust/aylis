@@ -1,268 +1,69 @@
 {
-  "revisions": {
-    "frmPrincipal.abrir_site_click": 2,
-    "frmPrincipal.cam_ciclo_click": 1,
-    "frmPrincipal.cam_flash_click": 2,
-    "frmPrincipal.cam_foto_click": 3,
-    "frmPrincipal.cam_ligar_click": 1,
-    "frmPrincipal.cam_pronta": 2,
-    "frmPrincipal.cam_qualidade_change": 2,
-    "frmPrincipal.cam_trocar_click": 2,
-    "frmPrincipal.chamada_estado": 1,
-    "frmPrincipal.compartilhado_recebido": 1,
-    "frmPrincipal.compartilhar_click": 2,
-    "frmPrincipal.discar_click": 2,
-    "frmPrincipal.fps_click": 1,
-    "frmPrincipal.link_erro": 1,
-    "frmPrincipal.link_recebido": 1,
-    "frmPrincipal.mic_apps_click": 1,
-    "frmPrincipal.mic_gravar_click": 3,
-    "frmPrincipal.mic_ligar_click": 1,
-    "frmPrincipal.not_acao": 1,
-    "frmPrincipal.not_botoes_click": 2,
-    "frmPrincipal.not_form_click": 2,
-    "frmPrincipal.not_progresso_click": 2,
-    "frmPrincipal.not_simples_click": 2,
-    "frmPrincipal.servico_click": 1,
-    "frmPrincipal.servico_mensagem": 1,
-    "frmPrincipal.tema_click": 2,
-    "frmPrincipal.tick_timer": 10,
-    "frmPrincipal.vibrar_click": 2,
-    "frmPrincipal.vid_ciclo_click": 1,
-    "frmPrincipal.vid_parar_click": 1,
-    "frmPrincipal.vid_tocar_click": 1
+  "bindings": {
+    "frmPrincipal/btnAbrirSite.on_click": "abrir_site_click",
+    "frmPrincipal/btnCamCiclo.on_click": "cam_ciclo_click",
+    "frmPrincipal/btnCamFlash.on_click": "cam_flash_click",
+    "frmPrincipal/btnCamFoto.on_click": "cam_foto_click",
+    "frmPrincipal/btnCamLigar.on_click": "cam_ligar_click",
+    "frmPrincipal/btnCamTrocar.on_click": "cam_trocar_click",
+    "frmPrincipal/btnCompartilhar.on_click": "compartilhar_click",
+    "frmPrincipal/btnDiscar.on_click": "discar_click",
+    "frmPrincipal/btnFps.on_click": "fps_click",
+    "frmPrincipal/btnMicApps.on_click": "mic_apps_click",
+    "frmPrincipal/btnMicGravar.on_click": "mic_gravar_click",
+    "frmPrincipal/btnMicLigar.on_click": "mic_ligar_click",
+    "frmPrincipal/btnNotBotoes.on_click": "not_botoes_click",
+    "frmPrincipal/btnNotForm.on_click": "not_form_click",
+    "frmPrincipal/btnNotProgresso.on_click": "not_progresso_click",
+    "frmPrincipal/btnNotSimples.on_click": "not_simples_click",
+    "frmPrincipal/btnServico.on_click": "servico_click",
+    "frmPrincipal/btnTema.on_click": "tema_click",
+    "frmPrincipal/btnVibrar.on_click": "vibrar_click",
+    "frmPrincipal/btnVidCiclo.on_click": "vid_ciclo_click",
+    "frmPrincipal/btnVidParar.on_click": "vid_parar_click",
+    "frmPrincipal/btnVidTocar.on_click": "vid_tocar_click",
+    "frmPrincipal/camView.on_ready": "cam_pronta",
+    "frmPrincipal/fonTelefone.on_call_state": "chamada_estado",
+    "frmPrincipal/lnkApp.on_error": "link_erro",
+    "frmPrincipal/lnkApp.on_link": "link_recebido",
+    "frmPrincipal/lnkApp.on_shared": "compartilhado_recebido",
+    "frmPrincipal/ntfBotoes.on_action": "not_acao",
+    "frmPrincipal/segCamQualidade.on_change": "cam_qualidade_change",
+    "frmPrincipal/svcFundo.on_error": "link_erro",
+    "frmPrincipal/svcFundo.on_message": "servico_mensagem",
+    "frmPrincipal/tmrTick.on_timer": "tick_timer"
   },
-  "languages": {
-    "rust": {
-      "bindings": {
-        "frmPrincipal/btnAbrirSite.on_click": "abrir_site_click",
-        "frmPrincipal/btnCamCiclo.on_click": "cam_ciclo_click",
-        "frmPrincipal/btnCamFlash.on_click": "cam_flash_click",
-        "frmPrincipal/btnCamFoto.on_click": "cam_foto_click",
-        "frmPrincipal/btnCamLigar.on_click": "cam_ligar_click",
-        "frmPrincipal/btnCamTrocar.on_click": "cam_trocar_click",
-        "frmPrincipal/btnCompartilhar.on_click": "compartilhar_click",
-        "frmPrincipal/btnDiscar.on_click": "discar_click",
-        "frmPrincipal/btnFps.on_click": "fps_click",
-        "frmPrincipal/btnMicApps.on_click": "mic_apps_click",
-        "frmPrincipal/btnMicGravar.on_click": "mic_gravar_click",
-        "frmPrincipal/btnMicLigar.on_click": "mic_ligar_click",
-        "frmPrincipal/btnNotBotoes.on_click": "not_botoes_click",
-        "frmPrincipal/btnNotForm.on_click": "not_form_click",
-        "frmPrincipal/btnNotProgresso.on_click": "not_progresso_click",
-        "frmPrincipal/btnNotSimples.on_click": "not_simples_click",
-        "frmPrincipal/btnServico.on_click": "servico_click",
-        "frmPrincipal/btnTema.on_click": "tema_click",
-        "frmPrincipal/btnVibrar.on_click": "vibrar_click",
-        "frmPrincipal/btnVidCiclo.on_click": "vid_ciclo_click",
-        "frmPrincipal/btnVidParar.on_click": "vid_parar_click",
-        "frmPrincipal/btnVidTocar.on_click": "vid_tocar_click",
-        "frmPrincipal/camView.on_ready": "cam_pronta",
-        "frmPrincipal/fonTelefone.on_call_state": "chamada_estado",
-        "frmPrincipal/lnkApp.on_error": "link_erro",
-        "frmPrincipal/lnkApp.on_link": "link_recebido",
-        "frmPrincipal/lnkApp.on_shared": "compartilhado_recebido",
-        "frmPrincipal/ntfBotoes.on_action": "not_acao",
-        "frmPrincipal/segCamQualidade.on_change": "cam_qualidade_change",
-        "frmPrincipal/svcFundo.on_error": "link_erro",
-        "frmPrincipal/svcFundo.on_message": "servico_mensagem",
-        "frmPrincipal/tmrTick.on_timer": "tick_timer"
-      },
-      "handlers": {
-        "frmPrincipal.abrir_site_click": {
-          "hash": "v2:ab011d1681128418",
-          "seen": 2
-        },
-        "frmPrincipal.cam_ciclo_click": {
-          "hash": "v2:2d69a3b3529ef4f2",
-          "seen": 1
-        },
-        "frmPrincipal.cam_flash_click": {
-          "hash": "v2:b116a063c5e01a8c",
-          "seen": 2
-        },
-        "frmPrincipal.cam_foto_click": {
-          "hash": "v2:c57ac8e8c25d171a",
-          "seen": 3
-        },
-        "frmPrincipal.cam_ligar_click": {
-          "hash": "v2:5501bc97d54b26a1",
-          "seen": 1
-        },
-        "frmPrincipal.cam_pronta": {
-          "hash": "v2:1eae7df1fda20f80",
-          "seen": 2
-        },
-        "frmPrincipal.cam_qualidade_change": {
-          "hash": "v2:2bd4f7444fa48573",
-          "seen": 2
-        },
-        "frmPrincipal.cam_trocar_click": {
-          "hash": "v2:46ce2b067108d78a",
-          "seen": 2
-        },
-        "frmPrincipal.chamada_estado": {
-          "hash": "v2:478d3261a6914bc8",
-          "seen": 1
-        },
-        "frmPrincipal.compartilhado_recebido": {
-          "hash": "v2:41df47aa258218f7",
-          "seen": 1
-        },
-        "frmPrincipal.compartilhar_click": {
-          "hash": "v2:e522fe32eb558445",
-          "seen": 2
-        },
-        "frmPrincipal.discar_click": {
-          "hash": "v2:fc05c89b734761b7",
-          "seen": 2
-        },
-        "frmPrincipal.fps_click": {
-          "hash": "v2:73444bb8c6617af3",
-          "seen": 1
-        },
-        "frmPrincipal.link_erro": {
-          "hash": "v2:5a820b91f559ade4",
-          "seen": 1
-        },
-        "frmPrincipal.link_recebido": {
-          "hash": "v2:3951b10da04d1f27",
-          "seen": 1
-        },
-        "frmPrincipal.mic_apps_click": {
-          "hash": "v2:fd1fa38ad408de8b",
-          "seen": 1
-        },
-        "frmPrincipal.mic_gravar_click": {
-          "hash": "v2:136a0c20335e907c",
-          "seen": 3
-        },
-        "frmPrincipal.mic_ligar_click": {
-          "hash": "v2:a76a0bc1a83b6f39",
-          "seen": 1
-        },
-        "frmPrincipal.not_acao": {
-          "hash": "v2:1b695fed957d6598",
-          "seen": 1
-        },
-        "frmPrincipal.not_botoes_click": {
-          "hash": "v2:fd8e587d86302f2c",
-          "seen": 2
-        },
-        "frmPrincipal.not_form_click": {
-          "hash": "v2:c7ba4bed8d43cbc0",
-          "seen": 2
-        },
-        "frmPrincipal.not_progresso_click": {
-          "hash": "v2:f1a9ef369ecb764d",
-          "seen": 2
-        },
-        "frmPrincipal.not_simples_click": {
-          "hash": "v2:845dc08d96893d25",
-          "seen": 2
-        },
-        "frmPrincipal.servico_click": {
-          "hash": "v2:88d4b437b5ea0db5",
-          "seen": 1
-        },
-        "frmPrincipal.servico_mensagem": {
-          "hash": "v2:67df13c3c6e71c35",
-          "seen": 1
-        },
-        "frmPrincipal.tema_click": {
-          "hash": "v2:18226faafdd74335",
-          "seen": 2
-        },
-        "frmPrincipal.tick_timer": {
-          "hash": "v2:a8bdc1e6de87ef36",
-          "seen": 10
-        },
-        "frmPrincipal.vibrar_click": {
-          "hash": "v2:9d0d2211df5eb1ce",
-          "seen": 2
-        },
-        "frmPrincipal.vid_ciclo_click": {
-          "hash": "v2:da1d7082610dc4cc",
-          "seen": 1
-        },
-        "frmPrincipal.vid_parar_click": {
-          "hash": "v2:222b9e32b37ae3b3",
-          "seen": 1
-        },
-        "frmPrincipal.vid_tocar_click": {
-          "hash": "v2:4f3a447ee887dde8",
-          "seen": 1
-        }
-      }
-    }
-  },
-  "components": [
-    "batBateria",
-    "btnAbrirSite",
-    "btnCamCiclo",
-    "btnCamFlash",
-    "btnCamFoto",
-    "btnCamLigar",
-    "btnCamTrocar",
-    "btnCompartilhar",
-    "btnDiscar",
-    "btnFps",
-    "btnMicApps",
-    "btnMicGravar",
-    "btnMicLigar",
-    "btnNotBotoes",
-    "btnNotForm",
-    "btnNotProgresso",
-    "btnNotSimples",
-    "btnServico",
-    "btnTema",
-    "btnVibrar",
-    "btnVidCiclo",
-    "btnVidParar",
-    "btnVidTocar",
-    "camView",
-    "cmpBussola",
-    "edtNormal",
-    "edtSemSugestao",
-    "edtSenha",
-    "fonTelefone",
-    "frmPrincipal",
-    "lblCamInfo",
-    "lblMic",
-    "lblSistema",
-    "lblStatus",
-    "lblTec1",
-    "lblTec2",
-    "lblTec3",
-    "lnkApp",
-    "locLocal",
-    "luzAmbiente",
-    "lvlMic",
-    "m3dCena",
-    "micApps",
-    "micEntrada",
-    "motMovimento",
-    "netRede",
-    "ntfBotoes",
-    "ntfForm",
-    "ntfProgresso",
-    "ntfSimples",
-    "pnlCamBotoes",
-    "pnlCamQualidade",
-    "pnlVidBotoes",
-    "proxPerto",
-    "segCamQualidade",
-    "svcFundo",
-    "tab3D",
-    "tabCamera",
-    "tabMicrofone",
-    "tabNotificacao",
-    "tabSistema",
-    "tabTeclado",
-    "tabTestes",
-    "tabVideo",
-    "tmrTick",
-    "vibVibra",
-    "vpVideo"
+  "handlers": [
+    "frmPrincipal.abrir_site_click",
+    "frmPrincipal.cam_ciclo_click",
+    "frmPrincipal.cam_flash_click",
+    "frmPrincipal.cam_foto_click",
+    "frmPrincipal.cam_ligar_click",
+    "frmPrincipal.cam_pronta",
+    "frmPrincipal.cam_qualidade_change",
+    "frmPrincipal.cam_trocar_click",
+    "frmPrincipal.chamada_estado",
+    "frmPrincipal.compartilhado_recebido",
+    "frmPrincipal.compartilhar_click",
+    "frmPrincipal.discar_click",
+    "frmPrincipal.fps_click",
+    "frmPrincipal.link_erro",
+    "frmPrincipal.link_recebido",
+    "frmPrincipal.mic_apps_click",
+    "frmPrincipal.mic_gravar_click",
+    "frmPrincipal.mic_ligar_click",
+    "frmPrincipal.not_acao",
+    "frmPrincipal.not_botoes_click",
+    "frmPrincipal.not_form_click",
+    "frmPrincipal.not_progresso_click",
+    "frmPrincipal.not_simples_click",
+    "frmPrincipal.servico_click",
+    "frmPrincipal.servico_mensagem",
+    "frmPrincipal.tema_click",
+    "frmPrincipal.tick_timer",
+    "frmPrincipal.vibrar_click",
+    "frmPrincipal.vid_ciclo_click",
+    "frmPrincipal.vid_parar_click",
+    "frmPrincipal.vid_tocar_click"
   ]
 }

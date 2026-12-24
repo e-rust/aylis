@@ -141,7 +141,15 @@ mod notify_linux;
 #[cfg(all(target_os = "linux", not(mobile)))]
 mod launcher_linux;
 mod shape_region;
+#[cfg(all(feature = "virtual-files", windows))]
+mod win_virtual_files;
+#[cfg(all(feature = "virtual-files", target_os = "linux", not(mobile)))]
+mod virtual_files_linux;
+#[cfg(target_os = "macos")]
+mod mac_drag;
 mod input;
+#[cfg(all(feature = "input-simulation", any(windows, target_os = "macos", all(target_os = "linux", not(target_os = "android")))))]
+mod input_simulation;
 mod cursor_images;
 mod system_events;
 #[cfg(any(windows, all(target_os = "linux", not(target_os = "android"))))]
@@ -234,6 +242,45 @@ pub fn is_elevated() -> bool {
     false
 }
 
+/// Outro programa está em tela cheia na frente. Sem o `Ui`: serve em qualquer thread (o
+/// `Ui::foreground_fullscreen` é o mesmo). `false` onde o sistema não diz.
+pub fn foreground_fullscreen() -> bool {
+    #[cfg(not(any(web, mobile)))]
+    return desktop::foreground_fullscreen().unwrap_or(false);
+    #[allow(unreachable_code)]
+    false
+}
+
+/// O erro das consultas às outras janelas com o `allow_screen_capture` do projeto desligado.
+#[cfg_attr(any(web, mobile), allow(dead_code))]
+fn capture_allowed() -> Result<(), String> {
+    if aylis_core::monitors::screen_capture_allowed() { Ok(()) } else { Err(aylis_core::messages::t("A captura da tela está desligada no projeto (allow_screen_capture).")) }
+}
+
+/// As janelas de topo dos outros programas, de cima para baixo. Sem o `Ui`: serve em qualquer
+/// thread (o `Ui::system_windows` é o mesmo). Só com o `allow_screen_capture` do projeto.
+pub fn system_windows() -> Result<Vec<aylis_core::system_windows::SystemWindow>, String> {
+    capture_allowed()?;
+    #[cfg(not(any(web, mobile)))]
+    return Ok(desktop::system_windows().unwrap_or_default());
+    #[allow(unreachable_code)]
+    Ok(Vec::new())
+}
+
+/// A imagem da janela `id` de outro programa, na thread de quem chama, que espera por ela (o
+/// `Ui::capture_system_window` faz o mesmo sem prender a tela). `max_width` 0: inteira. Só com o
+/// `allow_screen_capture` do projeto.
+pub fn capture_system_window(id: u64, max_width: u32) -> Result<aylis_core::Image, String> {
+    capture_allowed()?;
+    #[cfg(not(any(web, mobile)))]
+    return desktop::capture_window(id, max_width);
+    #[allow(unreachable_code)]
+    {
+        let _ = (id, max_width);
+        Err(aylis_core::messages::t("A captura da tela não deu certo."))
+    }
+}
+
 /// Abre de novo este app como administrador (no Windows, o UAC), com `args` (cada um inteiro,
 /// sem shell). Sem o `Ui`: serve no começo do `main`, antes da trava e da janela. Dando certo,
 /// quem sai é o app (sem `Ui`, não há o que encerrar); a instância única é solta antes e volta se
@@ -246,6 +293,39 @@ pub fn relaunch_elevated(args: &[String]) -> Result<(), String> {
         let _ = args;
         Err(aylis_core::messages::t("Abrir como administrador não existe nesta plataforma."))
     }
+}
+/// Abre `program` como administrador, espera ele acabar e devolve o código de saída, prendendo a
+/// thread de quem chama (o `Ui::run_elevated_wait` faz o mesmo sem prender a tela). `hidden`: sem
+/// janela. Recusado pelo usuário, o erro. No Windows, o UAC; no Linux, o `pkexec`.
+pub fn run_elevated_wait(program: &std::path::Path, args: &[String], hidden: bool) -> Result<i32, String> {
+    #[cfg(not(any(web, mobile)))]
+    return elevation::run_elevated_wait(program, args, hidden);
+    #[allow(unreachable_code)]
+    {
+        let _ = (program, args, hidden);
+        Err(aylis_core::messages::t("Abrir como administrador não existe nesta plataforma."))
+    }
+}
+/// A queda nativa no relatório de travamento.
+mod native_crash;
+pub use native_crash::install_native_crash_report;
+/// O app no firewall do Windows.
+#[cfg(windows)]
+mod firewall;
+
+/// O nome da regra no painel do firewall: o do app ou, sem ele, o do executável.
+#[cfg(windows)]
+fn firewall_rule_name() -> String {
+    std::env::current_exe().ok().and_then(|p| Some(p.file_stem()?.to_string_lossy().into_owned())).unwrap_or_else(|| "Aylis".into())
+}
+
+/// O app recebe conexões na rede atual? Sem o `Ui`: serve em qualquer thread (o
+/// `Ui::firewall_status` é o mesmo).
+pub fn firewall_status() -> aylis_core::firewall::FirewallStatus {
+    #[cfg(windows)]
+    return firewall::status().unwrap_or(aylis_core::firewall::FirewallStatus::UNKNOWN);
+    #[allow(unreachable_code)]
+    aylis_core::firewall::FirewallStatus::UNKNOWN
 }
 /// O fim da sessão do Windows (o `on_session_ending` e o `on_session_end`).
 #[cfg(windows)]
@@ -615,10 +695,24 @@ pub fn run_with_pump(
     if prefer_x11(options.force_x11) {
         use winit::platform::x11::EventLoopBuilderExtX11;
         builder.with_x11();
+        wsl_scale();
     } else {
         wayland_cursor_theme();
     }
     run_on(builder.build()?, ui, form, options, make_pump)
+}
+
+/// No WSL, a escala é 1 em todos os monitores: o winit a calcula pelos milímetros do XRandR, e o
+/// WSLg inventa os do monitor principal (os de 96 DPI) e dá os reais dos outros. A janela mudava de
+/// tamanho entre dois monitores iguais. O principal já ficava em 1, e a escala inteira do Windows
+/// (200%) é o próprio WSLg que aplica. Quem definiu a variável ou o `Xft.dpi` manda.
+#[cfg(all(target_os = "linux", not(target_os = "android")))]
+fn wsl_scale() {
+    const SCALE: &str = "WINIT_X11_SCALE_FACTOR";
+    if is_wsl() && std::env::var_os(SCALE).is_none_or(|v| v.is_empty()) && !desktop::x11::has_xft_dpi() {
+        // SAFETY: na abertura do app, antes de o laço e as threads de desenho existirem.
+        unsafe { std::env::set_var(SCALE, "1") };
+    }
 }
 
 /// No Wayland, o cursor das janelas é desenhado pelo app, com o tema das variáveis
@@ -788,6 +882,10 @@ fn run_on(
     options: Options,
     make_pump: impl FnOnce(Waker) -> Pump,
 ) -> Result<(), Error> {
+    // O Aylis não usa os eventos crus dos aparelhos. No Windows, o registro que o winit faz para
+    // eles (o raw input) tira deste processo os ganchos de teclado enquanto a janela dele está na
+    // frente: o `swallow` do `GlobalHotkey` e o `KeyboardCapture` não viam a tecla.
+    event_loop.listen_device_events(winit::event_loop::DeviceEvents::Never);
     // O AppUserModelID do projeto, antes da primeira janela (a barra de tarefas lê ao criar).
     app_id::apply();
     // Linux: o laço é Wayland ou X11 (a tela cheia exclusiva só existe no X11).

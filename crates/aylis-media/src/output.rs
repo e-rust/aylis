@@ -322,8 +322,8 @@ pub(crate) fn drift_correction(queued_frames: f64, target_frames: f64, rate: f64
     1.0 + (error * 0.02).clamp(-0.005, 0.005)
 }
 
-/// Um ponto de escuta: recebe uma cópia do som (48 kHz, estéreo) de um player ou de uma
-/// entrada, para o [`AudioMixer`](crate::AudioMixer). Guarda no máximo 1 s, ou o limite de
+/// Um ponto de escuta: recebe uma cópia do som (48 kHz, estéreo, ou o formato pedido em
+/// [`Tap::with_format`]) de um player ou de uma entrada, para o [`AudioMixer`](crate::AudioMixer). Guarda no máximo 1 s, ou o limite de
 /// [`Tap::with_limit`] (sem limite: quem grava ou manda pela rede tira no próprio ritmo).
 #[derive(Clone)]
 pub struct Tap {
@@ -337,6 +337,9 @@ pub(crate) struct TapBuffer {
     end_ns: AtomicU64,
     /// Quantas amostras guarda no máximo (`None`: todas).
     limit: Option<usize>,
+    /// O formato em que o som é entregue.
+    rate: u32,
+    channels: u16,
 }
 
 impl Default for Tap {
@@ -356,11 +359,24 @@ impl Tap {
 
     /// Um ponto que guarda no máximo `seconds` (`None`: tudo, até alguém tirar).
     pub fn with_limit(seconds: Option<f64>) -> Self {
-        let limit = seconds.map(|s| (s.max(0.0) * MIX_RATE as f64) as usize * MIX_CHANNELS as usize);
-        Self { inner: Arc::new(TapBuffer { queue: Mutex::new(VecDeque::new()), end_ns: AtomicU64::new(0), limit }) }
+        Self::with_format(seconds, MIX_RATE, MIX_CHANNELS)
     }
 
-    /// Acrescenta amostras (48 kHz, estéreo); passando do limite, joga fora as mais velhas.
+    /// Um ponto que entrega o som em outra taxa e outros canais (16 kHz em mono para o
+    /// reconhecimento de fala, 8 kHz para a telefonia): quem produz o som reamostra. O
+    /// [`AudioMixer`](crate::AudioMixer) só mistura os de 48 kHz em estéreo.
+    pub fn with_format(seconds: Option<f64>, rate: u32, channels: u16) -> Self {
+        let (rate, channels) = (rate.clamp(1_000, 384_000), channels.clamp(1, 8));
+        let limit = seconds.map(|s| (s.max(0.0) * f64::from(rate)) as usize * usize::from(channels));
+        Self { inner: Arc::new(TapBuffer { queue: Mutex::new(VecDeque::new()), end_ns: AtomicU64::new(0), limit, rate, channels }) }
+    }
+
+    /// A taxa e os canais em que o som é entregue.
+    pub fn format(&self) -> (u32, u16) {
+        (self.inner.rate, self.inner.channels)
+    }
+
+    /// Acrescenta amostras (no formato do ponto); passando do limite, joga fora as mais velhas.
     pub fn push(&self, samples: impl IntoIterator<Item = f32>) {
         if let Ok(mut q) = self.inner.queue.lock() {
             q.extend(samples);
@@ -376,7 +392,7 @@ impl Tap {
     /// Tira até `frames` quadros (completa com silêncio).
     pub fn take(&self, frames: usize, out: &mut Vec<f32>) {
         out.clear();
-        let n = frames * MIX_CHANNELS as usize;
+        let n = frames * self.inner.channels as usize;
         if let Ok(mut q) = self.inner.queue.lock() {
             let available = q.len().min(n);
             out.extend(q.drain(..available));
@@ -388,7 +404,8 @@ impl Tap {
     pub fn drain(&self, out: &mut Vec<f32>) {
         out.clear();
         if let Ok(mut q) = self.inner.queue.lock() {
-            let n = q.len() / MIX_CHANNELS as usize * MIX_CHANNELS as usize;
+            let channels = self.inner.channels as usize;
+            let n = q.len() / channels * channels;
             out.extend(q.drain(..n));
         }
     }
@@ -400,12 +417,13 @@ impl Tap {
     pub fn drain_timed(&self, out: &mut Vec<f32>) -> Option<u64> {
         out.clear();
         let Ok(mut q) = self.inner.queue.lock() else { return None };
-        let n = q.len() / MIX_CHANNELS as usize * MIX_CHANNELS as usize;
+        let channels = self.inner.channels as usize;
+        let n = q.len() / channels * channels;
         out.extend(q.drain(..n));
         // O fim da fila menos a duração do que ficou e do que saiu.
         let end = self.inner.end_ns.load(Ordering::Relaxed);
-        let frames = (out.len() + q.len()) / MIX_CHANNELS as usize;
-        (end > 0 && n > 0).then(|| end.saturating_sub(frames as u64 * 1_000_000_000 / u64::from(MIX_RATE)))
+        let frames = (out.len() + q.len()) / channels;
+        (end > 0 && n > 0).then(|| end.saturating_sub(frames as u64 * 1_000_000_000 / u64::from(self.inner.rate)))
     }
 
     /// O instante do fim do que está na fila ([`monotonic_ns`](crate::monotonic_ns)), quando
@@ -416,7 +434,7 @@ impl Tap {
 
     /// Quadros esperando.
     pub fn available(&self) -> usize {
-        self.inner.queue.lock().map_or(0, |q| q.len()) / MIX_CHANNELS as usize
+        self.inner.queue.lock().map_or(0, |q| q.len()) / self.inner.channels as usize
     }
 
     /// Ninguém mais escuta (só o dono ficou com ele).
@@ -441,11 +459,69 @@ impl WeakTap {
     }
 }
 
-/// Os pontos de escuta de quem produz som: converte para o formato do mixer e entrega.
+/// Um filtro que tira os agudos que a taxa menor não comporta: sem ele, a reamostragem os traz de
+/// volta como apitos (a voz a 8 kHz fica metálica). Um Butterworth de quarta ordem por canal.
+struct LowPass {
+    stages: [[f64; 5]; 2],
+    /// A memória de cada canal, nas duas etapas.
+    memory: Vec<[[f64; 2]; 2]>,
+}
+
+impl LowPass {
+    /// O corte em 42% da taxa de saída (3,4 kHz a 8 kHz, a banda da telefonia); `None`: a taxa
+    /// não diminui.
+    fn new(rate: u32, out_rate: u32, channels: u16) -> Option<Self> {
+        if out_rate >= rate {
+            return None;
+        }
+        let w = std::f64::consts::TAU * 0.42 * f64::from(out_rate) / f64::from(rate);
+        // As duas etapas do Butterworth de quarta ordem.
+        let stages = [0.541_196_1, 1.306_563].map(|q| {
+            let alpha = w.sin() / (2.0 * q);
+            let (a0, b1) = (1.0 + alpha, 1.0 - w.cos());
+            [b1 / 2.0 / a0, b1 / a0, b1 / 2.0 / a0, -2.0 * w.cos() / a0, (1.0 - alpha) / a0]
+        });
+        Some(Self { stages, memory: vec![[[0.0; 2]; 2]; usize::from(channels.max(1))] })
+    }
+
+    fn process(&mut self, input: &[f32], out: &mut Vec<f32>) {
+        out.clear();
+        let channels = self.memory.len();
+        for (i, &s) in input.iter().enumerate() {
+            let mut v = f64::from(s);
+            for ([b0, b1, b2, a1, a2], [z1, z2]) in self.stages.iter().zip(&mut self.memory[i % channels]) {
+                let y = b0 * v + *z1;
+                *z1 = b1 * v - a1 * y + *z2;
+                *z2 = b2 * v - a2 * y;
+                v = y;
+            }
+            out.push(v as f32);
+        }
+    }
+}
+
+/// Um ponto ligado a quem produz o som.
+struct Feed {
+    tap: Tap,
+    converter: crate::audio::Converter,
+    low_pass: Option<LowPass>,
+    /// Ouve antes do volume.
+    pre_volume: bool,
+}
+
+impl Feed {
+    fn new(tap: Tap, rate: u32, channels: u16, pre_volume: bool) -> Self {
+        let (out_rate, out_channels) = tap.format();
+        // O ponto do mixer (48 kHz) fica com a conversão de sempre, sem o filtro.
+        let low_pass = if out_rate < MIX_RATE { LowPass::new(rate, out_rate, channels) } else { None };
+        Self { converter: crate::audio::Converter::new(rate, channels, out_rate, out_channels), low_pass, tap, pre_volume }
+    }
+}
+
+/// Os pontos de escuta de quem produz som: converte para o formato de cada um e entrega.
 #[derive(Default)]
 pub(crate) struct Taps {
-    /// O ponto, o conversor e se ele ouve antes do volume (`pre_volume`).
-    list: Mutex<Vec<(Tap, crate::audio::Converter, bool)>>,
+    list: Mutex<Vec<Feed>>,
 }
 
 impl Taps {
@@ -458,7 +534,7 @@ impl Taps {
     /// Liga um ponto que já existe; `pre_volume`: recebe o som sem o volume de quem produz.
     pub(crate) fn attach(&self, tap: Tap, rate: u32, channels: u16, pre_volume: bool) {
         if let Ok(mut l) = self.list.lock() {
-            l.push((tap, crate::audio::Converter::new(rate, channels, MIX_RATE, MIX_CHANNELS), pre_volume));
+            l.push(Feed::new(tap, rate, channels, pre_volume));
         }
     }
 
@@ -478,23 +554,31 @@ impl Taps {
         let end = start_ns + frames as u64 * 1_000_000_000 / u64::from(rate.max(1));
         self.feed_with_volume(input, rate, channels, 1.0);
         if let Ok(l) = self.list.lock() {
-            for (tap, _, _) in l.iter() {
-                tap.inner.end_ns.store(end, Ordering::Relaxed);
+            for f in l.iter() {
+                f.tap.inner.end_ns.store(end, Ordering::Relaxed);
             }
         }
     }
 
     pub(crate) fn feed_with_volume(&self, input: &[f32], rate: u32, channels: u16, volume: f32) {
         let Ok(mut l) = self.list.lock() else { return };
-        l.retain(|(t, _, _)| !t.orphan());
+        l.retain(|f| !f.tap.orphan());
         let mut buffer = VecDeque::new();
-        for (tap, converter, pre) in l.iter_mut() {
-            if converter.in_rate != rate || converter.in_channels != channels.max(1) as usize {
-                *converter = crate::audio::Converter::new(rate, channels, MIX_RATE, MIX_CHANNELS);
+        let mut filtered = Vec::new();
+        for f in l.iter_mut() {
+            if f.converter.in_rate != rate || f.converter.in_channels != channels.max(1) as usize {
+                *f = Feed::new(f.tap.clone(), rate, channels, f.pre_volume);
             }
             buffer.clear();
-            converter.process(input, &mut buffer, if *pre { 1.0 } else { volume });
-            tap.push(buffer.drain(..));
+            let input = match &mut f.low_pass {
+                Some(filter) => {
+                    filter.process(input, &mut filtered);
+                    &filtered[..]
+                }
+                None => input,
+            };
+            f.converter.process(input, &mut buffer, if f.pre_volume { 1.0 } else { volume });
+            f.tap.push(buffer.drain(..));
         }
     }
 
@@ -541,6 +625,43 @@ mod tests {
         let empty = Tap::new();
         empty.take(3, &mut out);
         assert_eq!(out, vec![0.0; 6]);
+    }
+
+    /// O ponto noutro formato: a duração certa, a voz inteira e o agudo que não cabe fora.
+    #[test]
+    fn a_tap_in_another_format_resamples_and_filters() {
+        let level = |rate: u32, channels: u16, hertz: f64| {
+            let taps = Taps::default();
+            let tap = Tap::with_format(None, rate, channels);
+            assert_eq!(tap.format(), (rate, channels));
+            taps.attach(tap.clone(), 48_000, 2, false);
+            // Um segundo de tom em estéreo, em blocos de 10 ms como os do sistema.
+            let tone: Vec<f32> = (0..48_000).flat_map(|n| [(std::f64::consts::TAU * hertz * f64::from(n) / 48_000.0).sin() as f32; 2]).collect();
+            for (i, block) in tone.chunks(960).enumerate() {
+                taps.feed_timed(block, 48_000, 2, 1_000_000_000 + i as u64 * 10_000_000);
+            }
+            assert!((tap.available() as i64 - i64::from(rate)).abs() <= 2, "{}", tap.available());
+            let mut out = Vec::new();
+            let start = tap.drain_timed(&mut out).unwrap();
+            assert!(start.abs_diff(1_000_000_000) < 1_000_000, "o instante do começo: {start}");
+            assert_eq!(out.len() % usize::from(channels), 0);
+            out[out.len() / 2..].iter().fold(0f32, |m, s| m.max(s.abs()))
+        };
+        assert!(level(8_000, 1, 440.0) > 0.9, "a voz passa");
+        assert!(level(16_000, 1, 3_000.0) > 0.9);
+        assert!(level(8_000, 1, 7_000.0) < 0.1, "o agudo de 7 kHz não vira um apito de 1 kHz");
+        assert!(level(96_000, 2, 7_000.0) > 0.9, "para cima, nada é cortado");
+    }
+
+    /// O limite em segundos vale na taxa do ponto.
+    #[test]
+    fn the_limit_counts_in_the_format_of_the_tap() {
+        let tap = Tap::with_format(Some(0.5), 8_000, 1);
+        tap.push(std::iter::repeat_n(0.5, 10_000));
+        assert_eq!(tap.available(), 4_000);
+        let mut out = Vec::new();
+        tap.take(5_000, &mut out);
+        assert_eq!((out.len(), out[3_999], out[4_000]), (5_000, 0.5, 0.0));
     }
 
     #[test]

@@ -270,7 +270,7 @@ impl Component for Lottie {
 /// arquivo no projeto (`assets/images/logo.svg`); `color` é o `currentColor` (sem ela,
 /// a cor de texto do tema: ícones em SVG acompanham o tema claro e o escuro).
 ///
-/// Para mapas: `highlight` pinta os elementos com esses `id` (separados por `;`) com
+/// Para mapas: `highlight` pinta os elementos com esses `id` com
 /// `highlight_color` (sem ela, a cor de destaque do tema) e `zoom_to` mostra só a área do
 /// elemento com esse `id` (o município dentro do mapa do estado).
 pub struct Svg {
@@ -281,8 +281,8 @@ pub struct Svg {
     pub color: Option<Color>,
     /// Como a imagem ocupa o controle: caber inteira, cobrir, esticar...
     pub fit: ImageFit,
-    /// Os `id` dos elementos pintados com `highlight_color`, separados por `;`; vazio: nenhum.
-    pub highlight: String,
+    /// Os `id` dos elementos pintados com `highlight_color`; vazio: nenhum.
+    pub highlight: Vec<String>,
     /// A cor dos elementos do `highlight`; sem cor, a cor de destaque do tema.
     pub highlight_color: Option<Color>,
     /// O `id` do elemento cuja área é mostrada (o município dentro do mapa); vazio: o SVG inteiro.
@@ -300,7 +300,7 @@ impl Default for Svg {
             source: String::new(),
             color: None,
             fit: ImageFit::Contain,
-            highlight: String::new(),
+            highlight: Vec::new(),
             highlight_color: None,
             zoom_to: String::new(),
             image: None,
@@ -365,7 +365,7 @@ impl Component for Svg {
         source: String => "Appearance",
         color: Option<Color> => "Appearance",
         fit: ImageFit => "Appearance",
-        highlight: String as List => "Appearance",
+        highlight: Vec<String> => "Appearance",
         highlight_color: Option<Color> => "Appearance",
         zoom_to: String => "Appearance",
     }
@@ -386,7 +386,7 @@ impl Component for Svg {
         };
         let dest = fit_rect(self.fit, SizeF::new(view.width, view.height), ctx.rect);
         let color = self.color.unwrap_or(ctx.style.text);
-        let highlight: Vec<&str> = self.highlight.split(';').map(str::trim).filter(|s| !s.is_empty()).collect();
+        let highlight: Vec<&str> = self.highlight.iter().map(String::as_str).map(str::trim).filter(|s| !s.is_empty()).collect();
         let highlight_color = self.highlight_color.unwrap_or_else(|| ctx.theme.color("primary"));
         canvas.save();
         canvas.clip_rect(ctx.rect);

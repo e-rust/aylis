@@ -30,6 +30,7 @@ fn the_report_round_trips_in_json() {
         message: "índice \"fora\"".into(),
         location: "src/main.rs:1:2".into(),
         backtrace: "0: main\n1: start".into(),
+        minidump: "queda.dmp".into(),
     };
     assert_eq!(CrashReport::from_json(&report.to_json()), Some(report));
 }

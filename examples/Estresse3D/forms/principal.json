@@ -19,7 +19,7 @@
           {
             "class": "SegmentedControl",
             "name": "segNivel",
-            "items": "1;4;9;16;25;36",
+            "items": ["1", "4", "9", "16", "25", "36"],
             "on_change": "nivel_change",
             "height": 40,
             "align": "top"

@@ -24,9 +24,9 @@ O grupo de opções (`QOptionGroup`): `items` (`Pequeno;Médio;Grande`) como bot
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `items` | Itens | lista de textos (separados por `;`) | As opções, separadas por `;` (`Pequeno;Médio;Grande`). |
+| `items` | Itens | lista de textos (`["a", "b"]`) | As opções (`["Pequeno", "Médio", "Grande"]`). |
 | `item_index` | Item escolhido | inteiro | A opção escolhida no modo rádio (0 = a primeira; -1 = nenhuma). |
-| `selected` | Escolhidos | lista de textos (separados por `;`) | As opções marcadas: os textos, separados por `;`. No rádio, o texto do `item_index` (gravar um muda o outro). |
+| `selected` | Escolhidos | lista de textos (`["a", "b"]`) | As opções marcadas: os textos. No rádio, o texto do `item_index` (gravar um muda o outro). |
 
 ## Eventos
 

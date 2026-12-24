@@ -76,12 +76,12 @@ fn a_slicer_filters_and_clears() {
     let form = ui.add_root(Form::new("bi", 400.0, 300.0));
     let slicer = ui.create("Slicer", Some(form)).unwrap();
     ui.control_mut(slicer).unwrap().set_rect(0.0, 0.0, 400.0, 120.0);
-    ui.set_prop(slicer, "items", "Sul;Norte").unwrap();
+    ui.set_prop(slicer, "items", ["Sul", "Norte"]).unwrap();
     let seen = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
     let s2 = seen.clone();
     ui.on(slicer, "on_change", move |_, _, args| {
-        if let EventArgs::Text(t) = args {
-            *s2.borrow_mut() = t.clone();
+        if let EventArgs::List(items) = args {
+            *s2.borrow_mut() = items.join(";");
         }
     });
     ui.layout();
@@ -93,7 +93,7 @@ fn a_slicer_filters_and_clears() {
     assert_eq!(*seen.borrow(), "Sul");
     let s = ui.get::<Slicer>(slicer).unwrap();
     assert!(s.accepts("Sul") && !s.accepts("Norte"));
-    ui.set_prop(slicer, "selected", "").unwrap();
+    ui.set_prop(slicer, "selected", Vec::new()).unwrap();
     assert!(ui.get::<Slicer>(slicer).unwrap().accepts("Norte"), "sem seleção, todos passam");
 }
 

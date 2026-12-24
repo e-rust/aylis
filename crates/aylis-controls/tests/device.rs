@@ -50,7 +50,7 @@ fn permissions_ask_the_platform_and_answer_in_on_result() {
     aylis_controls::register(&mut ui);
     let form = ui.add_root(Form::new("t", 100.0, 100.0));
     let perm = ui.create("Permissions", Some(form)).unwrap();
-    ui.set_prop(perm, "permissions", "camera;location;nada").unwrap();
+    ui.set_prop(perm, "permissions", ["camera", "location", "nada"]).unwrap();
     ui.set_prop(perm, "reasons", r#"[{"permission":"camera","reason":"Para a foto"}]"#).unwrap();
     let log = record(&mut ui, perm, &["on_result"]);
 
@@ -364,7 +364,7 @@ fn gamepad_reads_the_buttons_and_axes_of_a_joystick() {
     assert_eq!(*log.borrow(), ["on_button_down:button_3", "on_button_down:button_12", "on_change:"]);
     assert_eq!(ui.invoke(pad, "pressed", &[PropValue::from("button_12")]).unwrap(), PropValue::Bool(true));
     assert_eq!(ui.invoke(pad, "pressed", &[PropValue::from("button_4")]).unwrap(), PropValue::Bool(false));
-    assert_eq!(ui.get_prop(pad, "pressed_buttons").unwrap(), PropValue::from("button_3;button_12"));
+    assert_eq!(ui.get_prop(pad, "pressed_buttons").unwrap(), PropValue::List(vec!["button_3".into(), "button_12".into()]));
     assert_eq!(ui.get_prop(pad, "axis_count").unwrap(), PropValue::from(3u32));
     assert_eq!(ui.invoke(pad, "axis", &[PropValue::Int(1)]).unwrap(), PropValue::Float(0.0), "dentro da zona morta");
     assert!((ui.invoke(pad, "axis", &[PropValue::Int(2)]).unwrap().to_f64().unwrap() + 0.7).abs() < 1e-6);
@@ -419,7 +419,7 @@ fn local_storage_keeps_each_prefix_apart() {
     ui.invoke(prefs, "write", &[s("aba"), s("2")]).unwrap();
     ui.invoke(cache, "write", &[s("idioma"), s("ja")]).unwrap();
     assert_eq!(ui.invoke(prefs, "read", &[s("idioma"), s("")]).unwrap(), s("en"));
-    assert_eq!(ui.invoke(prefs, "keys", &[]).unwrap(), s("aba;idioma"));
+    assert_eq!(ui.invoke(prefs, "keys", &[]).unwrap(), PropValue::from(["aba", "idioma"]));
     assert_eq!(aylis_core::storage::get(&ui, "cache.idioma").as_deref(), Some("ja"));
     ui.invoke(prefs, "clear", &[]).unwrap();
     assert_eq!(ui.invoke(prefs, "contains", &[s("idioma")]).unwrap(), PropValue::Bool(false));

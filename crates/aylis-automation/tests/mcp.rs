@@ -664,3 +664,39 @@ fn the_stdio_bridge_finds_the_running_server() {
     assert!(reply["error"]["message"].as_str().unwrap().contains("não está aberto"), "{reply}");
     aylis_automation::mcp::stdio::set_enabled(false);
 }
+
+/// Sem o token só quando o app dispensa, e a página de outro site continua recusada; a linha do
+/// cliente não leva um token que não existe.
+#[test]
+fn the_token_can_be_waived() {
+    let mut ui = app(json!({ "require_token": false, "token": "" }));
+    let port = start(&mut ui);
+    let ping = json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" });
+    assert_eq!(post_with(&mut ui, port, ping.clone(), None, None, &mut |_| {}).0, 200);
+    assert_eq!(post_with(&mut ui, port, ping.clone(), Some("https://outro.exemplo"), None, &mut |_| {}).0, 403);
+    let id = ui.find("mcpLoja").unwrap();
+    let command = ui.get::<McpServer>(id).unwrap().client_command(&ui, id);
+    assert!(!command.contains("Bearer"), "{command}");
+    assert_eq!(ui.get_prop(id, "token").unwrap(), PropValue::String(String::new()));
+    // Volta a exigir: religa com um token novo, e sem ele não atende.
+    ui.set_prop(id, "require_token", true).unwrap();
+    let port = start(&mut ui);
+    assert_eq!(post_with(&mut ui, port, ping, None, None, &mut |_| {}).0, 401);
+}
+
+/// Atendendo a rede, o endereço é o deste computador nela, e o token continua exigido. (No
+/// Windows, ouvir na rede abre a pergunta do firewall: fica para a conferência à mão.)
+#[test]
+#[cfg(not(windows))]
+fn the_network_is_served_by_choice() {
+    let mut ui = app(json!({ "allow_network": true }));
+    let id = ui.find("mcpLoja").unwrap();
+    ui.set_prop(id, "active", true).unwrap();
+    let url = ui.get::<McpServer>(id).unwrap().url();
+    let address = url.trim_start_matches("http://").trim_end_matches("/mcp").to_string();
+    let mut s = TcpStream::connect(&address).unwrap();
+    write!(s, "POST /mcp HTTP/1.1\r\nHost: {address}\r\nContent-Length: 0\r\n\r\n").unwrap();
+    let mut out = String::new();
+    s.read_to_string(&mut out).unwrap();
+    assert!(out.starts_with("HTTP/1.1 401"), "{out}");
+}

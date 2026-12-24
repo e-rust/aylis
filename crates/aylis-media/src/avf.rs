@@ -77,6 +77,9 @@ unsafe extern "C" {
     fn CFRelease(obj: *const c_void);
 }
 
+mod packets;
+pub(crate) use packets::open as open_packets;
+
 /// A fábrica do decodificador do sistema no macOS e no iOS.
 pub struct AvFoundation;
 

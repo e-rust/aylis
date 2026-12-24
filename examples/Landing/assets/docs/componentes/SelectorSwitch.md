@@ -12,7 +12,7 @@ Chave seletora (`Man;0;Auto`): a manopla aponta para a posição escolhida. Clic
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `positions` | Posições | lista de textos (separados por `;`) | As posições, separadas por `;` (`Man;0;Auto`), num arco da esquerda para a direita. |
+| `positions` | Posições | lista de textos (`["a", "b"]`) | As posições (`["Man", "0", "Auto"]`), num arco da esquerda para a direita. |
 | `item_index` | Item escolhido | inteiro | A posição escolhida (0 = a primeira). |
 
 ## Eventos

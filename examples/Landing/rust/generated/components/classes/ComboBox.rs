@@ -25,11 +25,11 @@ impl ComboBox {
     pub fn set_items(self, ui: &mut Ui, value: &[impl AsRef<str>]) {
         handles::write(ui, self.id, "items", handles::list_value(value))
     }
-    pub fn values(self, ui: &Ui) -> String {
-        handles::text(ui, handles::read(ui, self.id, "values"))
+    pub fn values(self, ui: &Ui) -> Vec<String> {
+        handles::read_list(ui, self.id, "values")
     }
-    pub fn set_values(self, ui: &mut Ui, value: impl Into<String>) {
-        handles::write(ui, self.id, "values", Into::<String>::into(value))
+    pub fn set_values(self, ui: &mut Ui, value: &[impl AsRef<str>]) {
+        handles::write(ui, self.id, "values", handles::list_value(value))
     }
     pub fn item_index(self, ui: &Ui) -> i64 {
         handles::read(ui, self.id, "item_index").and_then(|v| v.to_i64().ok()).unwrap_or_default()

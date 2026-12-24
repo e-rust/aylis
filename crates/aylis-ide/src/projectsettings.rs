@@ -102,7 +102,7 @@ pub fn open_at(ui: &mut Ui, state: &Shared, ids: &Ids, start: usize) {
     let nav = ui.add(ListBox::default(), d.body);
     ui.control_mut(nav).unwrap().set_align(Align::Left).set_width(220.0).set_margins([0.0, 0.0, 16.0, 0.0]);
     let _ = ui.set_prop(nav, "item_height", 38.0);
-    let _ = ui.set_prop(nav, "items", sections.iter().map(|s| s.0).collect::<Vec<_>>().join(";"));
+    let _ = ui.set_prop(nav, "items", aylis_core::texts(sections.iter().map(|s| s.0)));
     let host = ui.add(ScrollBox::default(), d.body);
     // O recuo à direita deixa a barra de rolagem fora dos campos (pedido do autor em 07/11).
     ui.control_mut(host).unwrap().set_align(Align::Client).set_padding([0.0, 0.0, 18.0, 0.0]);

@@ -10,7 +10,7 @@ fn chart(kind: ChartKind) -> (Ui, ComponentId) {
     let c = ui.add_root(Chart::default());
     ui.control_mut(c).unwrap().set_rect(0.0, 0.0, 600.0, 400.0);
     ui.set_prop(c, "kind", PropValue::enum_value(kind)).unwrap();
-    ui.set_prop(c, "labels", "Jan;Fev;Mar").unwrap();
+    ui.set_prop(c, "labels", ["Jan", "Fev", "Mar"]).unwrap();
     ui.set_prop(c, "series", r#"[{"name": "A", "values": [3, 5, 2]}, {"name": "B", "values": [4, 1, 6]}]"#).unwrap();
     ui.set_prop(c, "animate", false).unwrap();
     ui.layout();

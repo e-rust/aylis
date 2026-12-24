@@ -2,7 +2,7 @@
 
 ![ListBox](img/ListBox.png)
 
-Lista de opções: `items` separados por `;`, `item_index` escolhido. Setas, Home/End, PageUp/PageDown e a roda navegam; `on_change` traz o texto e `on_dbl_click` funciona como sempre.
+Lista de opções: `items` são os itens e `item_index`, o escolhido. Setas, Home/End, PageUp/PageDown e a roda navegam; `on_change` traz o texto e `on_dbl_click` funciona como sempre.
 
 **Paleta:** Standard · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
@@ -35,7 +35,7 @@ O form:
       {
         "class": "ListBox",
         "name": "lstProdutos",
-        "items": "Caderno;Caneta azul;Caneta preta;Lápis;Borracha;Régua",
+        "items": ["Caderno", "Caneta azul", "Caneta preta", "Lápis", "Borracha", "Régua"],
         "align": "client",
         "margins": [0, 8, 0, 0]
       }
@@ -189,7 +189,7 @@ impl FrmListBoxTasks {
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `items` | Itens | lista de textos (separados por `;`) | Os itens, separados por `;`. |
+| `items` | Itens | lista de textos (`["a", "b"]`) | Os itens. |
 | `item_index` | Item escolhido | inteiro | O item escolhido (o atual, com `multi_select`), a partir de 0; -1: nenhum. |
 | `selected` | Escolhidos | lista de números (separados por `;`) | Os índices escolhidos com `multi_select`, separados por `;` (`"1;4;5"`); vazio: nenhum. |
 

@@ -97,6 +97,12 @@ impl ApiServer {
     pub fn set_cors_origins(self, ui: &mut Ui, value: &[impl AsRef<str>]) {
         handles::write(ui, self.id, "cors_origins", handles::list_value(value))
     }
+    pub fn cors_headers(self, ui: &Ui) -> Vec<String> {
+        handles::read_list(ui, self.id, "cors_headers")
+    }
+    pub fn set_cors_headers(self, ui: &mut Ui, value: &[impl AsRef<str>]) {
+        handles::write(ui, self.id, "cors_headers", handles::list_value(value))
+    }
     pub fn tls_cert(self, ui: &Ui) -> String {
         handles::text(ui, handles::read(ui, self.id, "tls_cert"))
     }
@@ -187,11 +193,35 @@ impl ApiServer {
     pub fn set_cache_size(self, ui: &mut Ui, value: i64) {
         handles::write(ui, self.id, "cache_size", value)
     }
-    pub fn compress(self, ui: &Ui) -> bool {
-        handles::read(ui, self.id, "compress").and_then(|v| v.to_bool().ok()).unwrap_or_default()
+    pub fn compression(self, ui: &Ui) -> aylis::prelude::ApiCompression {
+        handles::read_enum::<aylis::prelude::ApiCompression>(ui, self.id, "compression")
     }
-    pub fn set_compress(self, ui: &mut Ui, value: bool) {
-        handles::write(ui, self.id, "compress", value)
+    pub fn set_compression(self, ui: &mut Ui, value: aylis::prelude::ApiCompression) {
+        handles::write(ui, self.id, "compression", PropValue::enum_value(value))
+    }
+    pub fn compress_responses(self, ui: &Ui) -> bool {
+        handles::read(ui, self.id, "compress_responses").and_then(|v| v.to_bool().ok()).unwrap_or_default()
+    }
+    pub fn set_compress_responses(self, ui: &mut Ui, value: bool) {
+        handles::write(ui, self.id, "compress_responses", value)
+    }
+    pub fn block_after(self, ui: &Ui) -> i64 {
+        handles::read(ui, self.id, "block_after").and_then(|v| v.to_i64().ok()).unwrap_or_default()
+    }
+    pub fn set_block_after(self, ui: &mut Ui, value: i64) {
+        handles::write(ui, self.id, "block_after", value)
+    }
+    pub fn block_window(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "block_window").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_block_window(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "block_window", value)
+    }
+    pub fn block_time(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "block_time").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_block_time(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "block_time", value)
     }
     pub fn health_path(self, ui: &Ui) -> String {
         handles::text(ui, handles::read(ui, self.id, "health_path"))
@@ -253,6 +283,18 @@ impl ApiServer {
     pub fn set_description(self, ui: &mut Ui, value: impl Into<String>) {
         handles::write(ui, self.id, "description", Into::<String>::into(value))
     }
+    pub fn on_error_response(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "on_error_response"))
+    }
+    pub fn set_on_error_response(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "on_error_response", Into::<String>::into(value))
+    }
+    pub fn error_schema(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "error_schema"))
+    }
+    pub fn set_error_schema(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "error_schema", Into::<String>::into(value))
+    }
     pub fn docs(self, ui: &Ui) -> aylis::prelude::ApiDocs {
         handles::read_enum::<aylis::prelude::ApiDocs>(ui, self.id, "docs")
     }
@@ -270,6 +312,12 @@ impl ApiServer {
     }
     pub fn set_docs_page(self, ui: &mut Ui, value: impl Into<String>) {
         handles::write(ui, self.id, "docs_page", Into::<String>::into(value))
+    }
+    pub fn stats(self, ui: &Ui) -> aylis::prelude::ApiStats {
+        handles::read_enum::<aylis::prelude::ApiStats>(ui, self.id, "stats")
+    }
+    pub fn set_stats(self, ui: &mut Ui, value: aylis::prelude::ApiStats) {
+        handles::write(ui, self.id, "stats", PropValue::enum_value(value))
     }
     pub fn stats_path(self, ui: &Ui) -> String {
         handles::text(ui, handles::read(ui, self.id, "stats_path"))
@@ -319,6 +367,12 @@ impl ApiServer {
     pub fn set_on_error(self, ui: &mut Ui, value: impl Into<String>) {
         handles::write(ui, self.id, "on_error", Into::<String>::into(value))
     }
+    pub fn on_block(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "on_block"))
+    }
+    pub fn set_on_block(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "on_block", Into::<String>::into(value))
+    }
     pub fn url(self, ui: &Ui) -> String {
         handles::text(ui, handles::read(ui, self.id, "url"))
     }
@@ -351,5 +405,13 @@ impl ApiServer {
     }
     pub fn refresh_routes(self, ui: &mut Ui) -> Result<(), String> {
         handles::try_call(ui, self.id, "refresh_routes", &[]).map(|_| ())
+    }
+    pub fn blocked_addresses(self, ui: &mut Ui) -> Result<Vec<String>, String> {
+        let v = handles::try_call(ui, self.id, "blocked_addresses", &[])?;
+        Ok(v.to_list().unwrap_or_default())
+    }
+    pub fn unblock_address(self, ui: &mut Ui, address: &str) -> Result<bool, String> {
+        let v = handles::try_call(ui, self.id, "unblock_address", &[PropValue::String(address.to_string())])?;
+        Ok(v.to_bool().unwrap_or_default())
     }
 }

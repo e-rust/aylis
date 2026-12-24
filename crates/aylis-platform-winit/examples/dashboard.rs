@@ -43,7 +43,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ui.set_prop(k, "higher_is_better", *better)?;
     }
     let slicer = place(&mut ui, "Slicer", bi, (1032.0, 16.0, 330.0, 130.0));
-    ui.set_prop(slicer, "selected", "Sudeste;Sul")?;
+    ui.set_prop(slicer, "selected", ["Sudeste", "Sul"])?;
     place(&mut ui, "PivotTable", bi, (16.0, 160.0, 500.0, 220.0));
     let kinds = [
         ("waterfall", "Fluxo de caixa", "Saldo;Vendas;Serviços;Folha;Impostos;Outros", r#"[{"name":"Variação","values":[120,80,35,-90,-40,-15]}]"#),

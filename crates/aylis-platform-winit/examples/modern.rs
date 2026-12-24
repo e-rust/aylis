@@ -102,8 +102,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     caption(&mut ui, form, "SegmentedControl", x0, 192.0);
     let seg = new(&mut ui, "SegmentedControl", form, x0, 214.0, 300.0, 34.0);
-    text(&mut ui, seg, "items", "Tela;Janela;Área");
-    text(&mut ui, seg, "icons", "monitor;window;crop");
+    ui.set_prop(seg, "items", ["Tela", "Janela", "Área"]).unwrap();
+    ui.set_prop(seg, "icons", ["monitor", "window", "crop"]).unwrap();
 
     caption(&mut ui, form, "Banner", x0, 258.0);
     let ban = new(&mut ui, "Banner.warning", form, x0, 280.0, 430.0, 62.0);
@@ -144,7 +144,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     new(&mut ui, "DirectionPad", form, x0, 668.0, 130.0, 130.0);
     let donut = ui.add(Chart::new(ChartKind::Donut), form);
     put(&mut ui, donut, x0 + 150.0, 668.0, 280.0, 140.0);
-    text(&mut ui, donut, "labels", "Pessoas;Veículos;Animais");
+    ui.set_prop(donut, "labels", ["Pessoas", "Veículos", "Animais"]).unwrap();
     text(&mut ui, donut, "series", r#"[{"name":"Eventos","values":[42,18,7]}]"#);
     ui.set_prop(donut, "legend", false).ok();
 

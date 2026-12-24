@@ -55,8 +55,8 @@ fn each_kind_gets_its_editor_and_writes_to_the_component() {
     // O enum: a lista com as opções da propriedade.
     let align = editor(&ui, inspector, "h_align");
     assert_eq!(ui.class_name(align), Some("ComboBox"));
-    let items = ui.get_prop(align, "items").unwrap().to_str().unwrap().to_string();
-    let center = items.split(';').position(|i| i == "center").expect(&items);
+    let items = ui.get_prop(align, "items").unwrap().to_list().unwrap();
+    let center = items.iter().position(|i| i == "center").expect("center");
     ui.set_prop(align, "item_index", center as i64).unwrap();
     ui.fire(align, "on_change", &EventArgs::None);
     assert_eq!(ui.get_prop(label, "h_align").unwrap(), PropValue::Enum("center".into()));

@@ -1330,7 +1330,7 @@ pub fn run_targets(state: &Shared) -> Vec<aylis_tools::Target> {
 /// de valer volta para o desktop.
 fn sync_targets(ui: &mut Ui, state: &Shared, ids: &Ids) {
     let targets = run_targets(state);
-    let names = targets.iter().map(|t| t.name()).collect::<Vec<_>>().join(";");
+    let names = aylis_core::texts(targets.iter().map(|t| t.name()));
     let current = state.borrow().run_target;
     let index = match targets.iter().position(|t| *t == current) {
         Some(i) => i,

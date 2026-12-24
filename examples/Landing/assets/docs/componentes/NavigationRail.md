@@ -12,14 +12,14 @@ Trilho de navegação (o "navigation rail" do Material 3, para telas largas): í
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `icons` | Ícones | lista de textos (separados por `;`) | Os ícones dos destinos, na mesma ordem dos `items`, separados por `;`. |
+| `icons` | Ícones | lista de textos (`["a", "b"]`) | Os ícones dos destinos, na mesma ordem dos `items`. |
 | `fab_icon` | Ícone do botão flutuante | texto | O ícone do botão de ação em cima (dispara `on_fab`); vazio: sem botão. |
 
 ### Dados
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `items` | Itens | lista de textos (separados por `;`) | Os nomes dos destinos, separados por `;` (`Início;Buscar;Perfil`). |
+| `items` | Itens | lista de textos (`["a", "b"]`) | Os nomes dos destinos (`["Início", "Buscar", "Perfil"]`). |
 | `item_index` | Item escolhido | inteiro | O destino escolhido (0 = o primeiro; -1 = nenhum). |
 
 ## Eventos

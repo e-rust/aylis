@@ -68,6 +68,7 @@ fn log(ui: &mut Ui, id: ComponentId, event: &str) -> Rc<RefCell<Vec<String>>> {
     ui.on(id, event, move |_, _, args| {
         c.borrow_mut().push(match args {
             EventArgs::Text(t) => t.clone(),
+            EventArgs::List(items) => items.join(";"),
             EventArgs::Value(v) => format!("{v:?}"),
             other => format!("{other:?}"),
         })
@@ -130,9 +131,9 @@ fn edit_mask_rules_and_validate_form() {
     assert_eq!(ui.get::<Edit>(phone).unwrap().text, "(11) 987");
 
     let email = ui.add(Edit::new("joao@"), f);
-    let _ = ui.set_prop(email, "rules", "required;email");
+    let _ = ui.set_prop(email, "rules", ["required", "email"]);
     let name = ui.add(Edit::new(""), f);
-    let _ = ui.set_prop(name, "rules", "required;min:3");
+    let _ = ui.set_prop(name, "rules", ["required", "min:3"]);
     assert!(!validate_form(&mut ui, f));
     assert_eq!(ui.get::<Edit>(email).unwrap().error, "E-mail inválido");
     assert_eq!(ui.get::<Edit>(name).unwrap().error, "Obrigatório");
@@ -290,7 +291,7 @@ fn color_edit_opens_picker_and_files_drop() {
     assert_eq!(files.borrow().as_slice(), ["c:/foto.PNG"]);
     // Sem posição útil: vai para o primeiro que aceita.
     assert!(ui.drop_files(f, PointF::new(-5.0, -5.0), vec!["c:/b.jpg".into()]));
-    assert_eq!(ui.get::<FileDropZone>(zone).unwrap().files, "c:/foto.PNG;c:/b.jpg");
+    assert_eq!(ui.get::<FileDropZone>(zone).unwrap().files, ["c:/foto.PNG", "c:/b.jpg"]);
 }
 
 /// O seletor aberto pelo `ColorEdit` (um filho do form), se houver.
@@ -567,7 +568,7 @@ fn horizontal_scroll_and_slide_group() {
     let g = ui.add(ChipGroup::default(), f);
     place(&mut ui, g, 0.0, 100.0, 120.0, 40.0);
     let _ = ui.set_prop(g, "wrap", false);
-    let _ = ui.set_prop(g, "items", "Um;Dois;Três;Quatro;Cinco");
+    let _ = ui.set_prop(g, "items", ["Um", "Dois", "Três", "Quatro", "Cinco"]);
     let changes = log(&mut ui, g, "on_change");
     paint(&mut ui, f);
     // A seta da direita rola; o clique seguinte no chip visível escolhe ele.

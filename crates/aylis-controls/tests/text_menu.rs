@@ -303,7 +303,7 @@ fn memo_and_composed_fields_have_the_menu_too() {
 #[test]
 fn rich_editor_has_the_menu_and_the_handles_too() {
     let mut editor = RichEditor::new("olá mundo bonito");
-    editor.toolbar = String::new();
+    editor.toolbar = Vec::new();
     let (mut ui, f, r, clipboard) = setup(editor);
     ui.control_mut(r).unwrap().set_rect(10.0, 10.0, 300.0, 120.0);
     paint(&mut ui, f);

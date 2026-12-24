@@ -15,6 +15,8 @@ Um assunto da API (Clientes, Pedidos), com as rotas (`ApiRoute`) como filhas. Fi
 | `enabled` | Habilitado | lógico | Desligado, nenhuma rota dele responde (404). |
 | `case_insensitive_paths` | Caminho sem diferenciar maiúsculas | um de: `inherit`, `yes`, `no` | O caminho das rotas dele sem diferenciar maiúsculas: como o servidor diz, ou ligado ou desligado só neste módulo. |
 | `case_insensitive_params` | Parâmetros sem diferenciar maiúsculas | um de: `inherit`, `yes`, `no` | O nome dos parâmetros sem diferenciar maiúsculas: como o servidor diz, ou só neste módulo. |
+| `compression` | Compactação | um de: `inherit`, `gzip`, `brotli`, `none` | A compactação das respostas das rotas dele: como o servidor, ou outra só aqui. |
+| `compress_responses` | Compactar respostas | um de: `inherit`, `yes`, `no` | Compacta as respostas das rotas dele: como o servidor diz, ou só aqui. |
 
 ### Documentação
 

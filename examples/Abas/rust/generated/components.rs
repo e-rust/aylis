@@ -134,6 +134,7 @@ pub struct TabStripItem {
     pub icon: String,
     pub hint: String,
     pub modified: bool,
+    pub pinned: bool,
 }
 
 impl TabStripItem {
@@ -144,6 +145,7 @@ impl TabStripItem {
             icon: v.get("icon").and_then(|x| x.as_str()).unwrap_or_default().to_string(),
             hint: v.get("hint").and_then(|x| x.as_str()).unwrap_or_default().to_string(),
             modified: v.get("modified").and_then(|x| x.as_bool()).unwrap_or_default(),
+            pinned: v.get("pinned").and_then(|x| x.as_bool()).unwrap_or_default(),
         }
     }
 
@@ -154,6 +156,7 @@ impl TabStripItem {
         m.insert("icon".into(), aylis::json::serde_json::Value::from(self.icon.clone()));
         m.insert("hint".into(), aylis::json::serde_json::Value::from(self.hint.clone()));
         m.insert("modified".into(), aylis::json::serde_json::Value::from(self.modified));
+        m.insert("pinned".into(), aylis::json::serde_json::Value::from(self.pinned));
         aylis::json::serde_json::Value::Object(m)
     }
 

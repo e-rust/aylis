@@ -55,6 +55,12 @@ impl ApiFiles {
     pub fn set_cache_browser(self, ui: &mut Ui, value: f64) {
         handles::write(ui, self.id, "cache_browser", value)
     }
+    pub fn content_security_policy(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "content_security_policy"))
+    }
+    pub fn set_content_security_policy(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "content_security_policy", Into::<String>::into(value))
+    }
     pub fn enabled(self, ui: &Ui) -> bool {
         handles::read(ui, self.id, "enabled").and_then(|v| v.to_bool().ok()).unwrap_or_default()
     }

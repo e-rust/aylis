@@ -520,7 +520,7 @@ fn the_trigger_knows_who_is_calling() {
     each_bank(|bank, _| {
         let pool = open(bank, |c| {
             c.pool_size = 4;
-            c.session_variables = "app.user=@user; app.company=@user.company; app.origin=api".into();
+            c.session_variables = aylis_core::texts(["app.user=@user", "app.company=@user.company", "app.origin=api"]);
         });
         let db = pool.connect().unwrap();
         for t in ["t_audit", "t_data"] {
@@ -571,7 +571,7 @@ fn the_trigger_knows_who_is_calling() {
         // O que o app trocar por conta própria não fica para o próximo.
         let one = open(bank, |c| {
             c.pool_size = 1;
-            c.session_variables = "app.user=@user".into();
+            c.session_variables = aylis_core::texts(["app.user=@user"]);
         });
         let ana = |n: &str| (n == "user").then(|| "ana".to_string());
         let db = one.connect_as("", ana).unwrap();

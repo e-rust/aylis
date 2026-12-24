@@ -1,13 +1,16 @@
 //! O relatório de travamento: quando o app quebra (um pânico que derruba o processo), o
 //! relatório vai para o disco, numa pasta do app (a mensagem, onde, a pilha, a versão, o sistema
 //! e a thread), e no próximo início o `on_crash_report` do `ApplicationEvents` o entrega ao app,
-//! que decide o que fazer (mostrar, mandar ao suporte, ignorar). Nada vai para a rede e não há
-//! despejo de memória: só o texto.
+//! que decide o que fazer (mostrar, mandar ao suporte, ignorar). Nada vai para a rede. É só o
+//! texto; o despejo de memória (o minidump do Windows, na queda nativa) é uma opção do app,
+//! desligada por padrão, porque pode levar dados da memória.
 //!
 //! Quebrar é o pânico que sai do laço (o [`guard`] em volta do laço grava) ou qualquer pânico
 //! com `panic = "abort"` (o gancho grava na hora, já que o processo acaba ali). O pânico de um
 //! handler não quebra: o núcleo o pega e o `on_exception` avisa. O pânico de uma thread do app
 //! também não: só a thread acaba.
+//!
+//! A queda nativa (num driver, numa DLL) quem vê é a plataforma, que grava pelo [`save_native`].
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -20,6 +23,22 @@ pub const CRASH_DIR: &str = "crashes";
 
 /// Quantos relatórios ficam guardados no máximo (os mais antigos saem).
 const KEEP: usize = 10;
+
+/// Quantos minidumps ficam guardados no máximo (dezenas de MB cada um num app grande).
+pub const KEEP_DUMPS: usize = 3;
+
+/// O app quer o minidump da queda nativa (o `ApplicationEvents.crash_minidump`).
+static MINIDUMP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Liga ou desliga o minidump da queda nativa (nasce desligado).
+pub fn set_minidump(on: bool) {
+    MINIDUMP.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// O app quer o minidump.
+pub fn minidump() -> bool {
+    MINIDUMP.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 /// Um relatório de travamento, como o `on_crash_report` recebe.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -40,6 +59,9 @@ pub struct CrashReport {
     pub location: String,
     /// A pilha de chamadas.
     pub backtrace: String,
+    /// O minidump da queda nativa (vazio: não há). Continua no disco depois de o evento chegar;
+    /// ficam os [`KEEP_DUMPS`] mais novos.
+    pub minidump: String,
 }
 
 impl CrashReport {
@@ -54,6 +76,7 @@ impl CrashReport {
             "message": self.message,
             "location": self.location,
             "backtrace": self.backtrace,
+            "minidump": self.minidump,
         })
         .to_string()
     }
@@ -71,6 +94,7 @@ impl CrashReport {
             message: field("message"),
             location: field("location"),
             backtrace: field("backtrace"),
+            minidump: field("minidump"),
         })
     }
 }
@@ -114,18 +138,31 @@ fn report_from(info: &std::panic::PanicHookInfo<'_>) -> CrashReport {
         .map(|s| s.to_string())
         .or_else(|| payload.downcast_ref::<String>().cloned())
         .unwrap_or_default();
-    let thread = std::thread::current();
-    let secs = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or_default();
     CrashReport {
-        file: String::new(),
-        time: crate::date::DateTime::from_unix_local(secs, 0).map(|t| t.to_string()).unwrap_or_default(),
-        version: SETUP.get().map(|s| s.version.clone()).unwrap_or_default(),
-        system: format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
-        thread: thread.name().unwrap_or("sem nome").to_string(),
+        thread: std::thread::current().name().unwrap_or("sem nome").to_string(),
         message,
         location: info.location().map(|l| l.to_string()).unwrap_or_default(),
         backtrace: std::backtrace::Backtrace::force_capture().to_string(),
+        ..blank_report()
     }
+}
+
+/// O relatório de agora, só com o horário, a versão e o sistema.
+fn blank_report() -> CrashReport {
+    let secs = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or_default();
+    CrashReport {
+        time: crate::date::DateTime::from_unix_local(secs, 0).map(|t| t.to_string()).unwrap_or_default(),
+        version: SETUP.get().map(|s| s.version.clone()).unwrap_or_default(),
+        system: format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
+        ..Default::default()
+    }
+}
+
+/// Grava o relatório de uma queda nativa na pasta do [`install`]; quem chama é a plataforma, com o
+/// processo já caindo. Devolve o arquivo (o minidump vai ao lado, com o mesmo nome e `.dmp`).
+pub fn save_native(message: String, location: String, backtrace: String, thread: String) -> Option<PathBuf> {
+    let setup = SETUP.get()?;
+    write_in(&setup.dir, &CrashReport { message, location, backtrace, thread, ..blank_report() }).ok()
 }
 
 /// Roda `f` (o laço do app); se um pânico sair dele, grava o relatório do pânico e deixa o
@@ -159,17 +196,20 @@ pub fn write_in(dir: &Path, report: &CrashReport) -> std::io::Result<PathBuf> {
         file = dir.join(format!("{stamp}-{n}.json"));
     }
     std::fs::write(&file, report.to_json())?;
-    let mut all = files(dir);
-    while all.len() > KEEP {
-        let _ = std::fs::remove_file(all.remove(0));
+    // Os minidumps: o de agora ainda vem, e entra na conta.
+    for (extension, keep) in [("json", KEEP), ("dmp", KEEP_DUMPS - 1)] {
+        let mut all = files(dir, extension);
+        while all.len() > keep {
+            let _ = std::fs::remove_file(all.remove(0));
+        }
     }
     Ok(file)
 }
 
-/// Os relatórios de `dir`, do mais antigo ao mais novo.
-fn files(dir: &Path) -> Vec<PathBuf> {
+/// Os arquivos de `dir` com a extensão, do mais antigo ao mais novo.
+fn files(dir: &Path, extension: &str) -> Vec<PathBuf> {
     let mut all: Vec<PathBuf> = std::fs::read_dir(dir)
-        .map(|entries| entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "json")).collect())
+        .map(|entries| entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == extension)).collect())
         .unwrap_or_default();
     all.sort();
     all
@@ -177,11 +217,13 @@ fn files(dir: &Path) -> Vec<PathBuf> {
 
 /// Os relatórios guardados em `dir`, do mais antigo ao mais novo, com o arquivo de cada um.
 pub fn pending(dir: &Path) -> Vec<CrashReport> {
-    files(dir)
+    files(dir, "json")
         .into_iter()
         .filter_map(|path| {
             let mut report = CrashReport::from_json(&std::fs::read_to_string(&path).ok()?)?;
             report.file = path.display().to_string();
+            let dump = path.with_extension("dmp");
+            report.minidump = if dump.is_file() { dump.display().to_string() } else { String::new() };
             Some(report)
         })
         .collect()

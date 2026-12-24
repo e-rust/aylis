@@ -37,11 +37,11 @@ impl Network {
     pub fn set_connected(self, ui: &mut Ui, value: bool) {
         handles::write(ui, self.id, "connected", value)
     }
-    pub fn kind(self, ui: &Ui) -> String {
-        handles::text(ui, handles::read(ui, self.id, "kind"))
+    pub fn kind(self, ui: &Ui) -> aylis::prelude::NetworkKind {
+        handles::read_enum::<aylis::prelude::NetworkKind>(ui, self.id, "kind")
     }
-    pub fn set_kind(self, ui: &mut Ui, value: impl Into<String>) {
-        handles::write(ui, self.id, "kind", Into::<String>::into(value))
+    pub fn set_kind(self, ui: &mut Ui, value: aylis::prelude::NetworkKind) {
+        handles::write(ui, self.id, "kind", PropValue::enum_value(value))
     }
     pub fn state(self, ui: &Ui) -> aylis::prelude::NetworkState {
         handles::read_enum::<aylis::prelude::NetworkState>(ui, self.id, "state")

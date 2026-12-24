@@ -55,4 +55,10 @@ impl ServiceEvents {
     pub fn set_on_continue(self, ui: &mut Ui, value: impl Into<String>) {
         handles::write(ui, self.id, "on_continue", Into::<String>::into(value))
     }
+    pub fn on_session_change(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "on_session_change"))
+    }
+    pub fn set_on_session_change(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "on_session_change", Into::<String>::into(value))
+    }
 }

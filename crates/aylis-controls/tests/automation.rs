@@ -19,7 +19,10 @@ fn form(ui: &mut Ui) -> ComponentId {
 fn record(ui: &mut Ui, id: ComponentId, event: &str) -> Rc<RefCell<Vec<String>>> {
     let seen = Rc::new(RefCell::new(Vec::new()));
     let s = seen.clone();
-    ui.on(id, event, move |_, _, args| s.borrow_mut().push(args.text().map(str::to_string).unwrap_or_else(|| format!("{args:?}"))));
+    ui.on(id, event, move |_, _, args| s.borrow_mut().push(match args {
+        EventArgs::List(items) => items.join(";"),
+        _ => args.text().map(str::to_string).unwrap_or_else(|| format!("{args:?}")),
+    }));
     seen
 }
 
@@ -162,7 +165,7 @@ fn list_view_radio_chips_buttons_and_segments_are_items() {
     assert_eq!(*changed.borrow(), ["Mês"]);
     assert_eq!(ui.access_items(group)[2].checked, Some(true));
 
-    let seg = ui.add(SegmentedControl::new("Um;Dois;Três"), f);
+    let seg = ui.add(SegmentedControl::new(&["Um", "Dois", "Três"]), f);
     assert!(ui.click_item(seg, "Três"));
     assert_eq!(ui.get_prop(seg, "item_index").unwrap(), PropValue::Int(2));
 }

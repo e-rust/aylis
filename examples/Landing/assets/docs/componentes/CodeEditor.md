@@ -80,7 +80,7 @@ Editor de código com realce de sintaxe, números de linha, minimapa e dobra de 
 | `function_color` | Cor das funções | cor | A cor das funções no realce, só neste controle (vazio: a do tema). |
 | `syntax_tokens` | Tokens do realce | lista de `SyntaxToken` | Tokens somados à linguagem do realce, sem gramática: o nome, as palavras (ou um prefixo, como `@`) e a cor de cada um (a lista de `syntax::SyntaxToken`, em JSON). |
 | `line_numbers` | Números das linhas | lógico | Mostra o número de cada linha à esquerda. |
-| `highlight_words` | Palavras destacadas | lista de textos (separados por `;`) | As palavras destacadas onde aparecem inteiras (sem diferença de maiúsculas), separadas por `;`, no estilo `Memo.highlight` do tema, como o `set_highlights`. |
+| `highlight_words` | Palavras destacadas | lista de textos (`["a", "b"]`) | As palavras destacadas onde aparecem inteiras (sem diferença de maiúsculas), separadas por `;`, no estilo `Memo.highlight` do tema, como o `set_highlights`. |
 | `line_height` | Altura da linha | número | A altura de cada linha, em vezes o tamanho da fonte (o `line-height` do CSS); 0: a do controle (1.45). |
 
 ## Eventos

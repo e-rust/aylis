@@ -19,7 +19,7 @@ use aylis_core::providers::{HttpRequest, HttpResponse};
 use aylis_core::{ComponentId, PropValue, Ui};
 use serde_json::{Map, Value};
 
-use super::{HttpClient, HttpHeader};
+use super::{HttpClient, HttpError, HttpErrorKind, HttpHeader, percent_encode};
 
 /// Para o código gerado: o app não precisa do `serde` no `Cargo.toml`.
 pub use serde;
@@ -28,6 +28,8 @@ pub use serde_json;
 /// Por que um pedido não deu certo.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ApiFault {
+    /// O tipo da falha: a rede, o prazo, o certificado, o status...
+    pub kind: HttpErrorKind,
     /// O status da resposta; 0: a API não respondeu (a rede, o endereço, o prazo).
     pub status: u16,
     /// O texto para o usuário: o que a API disse ou a falha da rede.
@@ -40,7 +42,11 @@ pub struct ApiFault {
 
 impl ApiFault {
     fn transport(message: String) -> Self {
-        Self { message, ..Default::default() }
+        Self { kind: HttpErrorKind::Invalid, message, ..Default::default() }
+    }
+
+    fn unanswered(error: HttpError) -> Self {
+        Self { kind: error.kind, message: error.message, ..Default::default() }
     }
 
     fn of(reply: &HttpResponse) -> Self {
@@ -57,7 +63,7 @@ impl ApiFault {
         for (field, why) in &fields {
             message.push_str(&if field.is_empty() { format!("\n{why}") } else { format!("\n{field}: {why}") });
         }
-        Self { status: reply.status, message, fields, body }
+        Self { kind: HttpErrorKind::Status, status: reply.status, message, fields, body }
     }
 
     /// Falta entrar, ou o token venceu.
@@ -200,10 +206,6 @@ pub struct ApiCallBuilder {
     fault: Option<ApiFault>,
 }
 
-fn percent_encode(text: &str) -> String {
-    text.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
-}
-
 impl ApiCallBuilder {
     /// `path` com os parâmetros entre chaves (`/api/pedidos/{id}`).
     pub fn new(method: &str, path: &str) -> Self {
@@ -323,7 +325,7 @@ impl ApiCallBuilder {
         request.save_to = save_to;
         let sent = HttpClient::fetch(ui, http, request);
         ApiCall(Box::pin(async move {
-            let reply = sent.await.map_err(ApiFault::transport)?;
+            let reply = sent.await.map_err(ApiFault::unanswered)?;
             if reply.ok() { read(reply) } else { Err(ApiFault::of(&reply)) }
         }))
     }
@@ -331,7 +333,7 @@ impl ApiCallBuilder {
     /// A resposta em JSON, no tipo da rota.
     pub fn reply<T: serde::de::DeserializeOwned + 'static>(self, ui: &Ui, http: ComponentId) -> ApiCall<T> {
         self.send(ui, http, None, |reply| {
-            serde_json::from_slice(&reply.body).map_err(|e| ApiFault { status: reply.status, message: format!("a resposta não tem o formato que a documentação da API diz: {e}"), body: reply.text(), ..Default::default() })
+            serde_json::from_slice(&reply.body).map_err(|e| ApiFault { kind: HttpErrorKind::Other, status: reply.status, message: format!("a resposta não tem o formato que a documentação da API diz: {e}"), body: reply.text(), ..Default::default() })
         })
     }
 

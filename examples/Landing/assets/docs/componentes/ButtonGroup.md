@@ -2,7 +2,7 @@
 
 ![ButtonGroup](img/ButtonGroup.png)
 
-Grupo de botões do Material 3 Expressive: lado a lado (`connected` = colados, com os cantos de dentro pequenos). O escolhido muda de forma (pílula → retângulo arredondado, ou o contrário quando colados). Um (`multiple` desligado) ou vários; `selected` são os itens separados por `;`; `on_change`.
+Grupo de botões do Material 3 Expressive: lado a lado (`connected` = colados, com os cantos de dentro pequenos). O escolhido muda de forma (pílula → retângulo arredondado, ou o contrário quando colados). Um (`multiple` desligado) ou vários; `selected` são os itens marcados; `on_change`.
 
 **Paleta:** Standard · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
@@ -12,7 +12,7 @@ Grupo de botões do Material 3 Expressive: lado a lado (`connected` = colados, c
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `icons` | Ícones | lista de textos (separados por `;`) | Os ícones dos botões, na mesma ordem dos `items`, separados por `;`; vazio: só texto. |
+| `icons` | Ícones | lista de textos (`["a", "b"]`) | Os ícones dos botões, na mesma ordem dos `items`; vazio: só texto. |
 | `connected` | Juntos | lógico | Os botões colados, com os cantos de dentro pequenos; desligado, separados. |
 
 ### Comportamento
@@ -25,8 +25,8 @@ Grupo de botões do Material 3 Expressive: lado a lado (`connected` = colados, c
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `items` | Itens | lista de textos (separados por `;`) | Os textos dos botões, separados por `;` (`Dia;Semana;Mês`). |
-| `selected` | Escolhidos | lista de textos (separados por `;`) | Os botões marcados: os textos, separados por `;` (vazio: nenhum). |
+| `items` | Itens | lista de textos (`["a", "b"]`) | Os textos dos botões (`["Dia", "Semana", "Mês"]`). |
+| `selected` | Escolhidos | lista de textos (`["a", "b"]`) | Os botões marcados: os textos (vazio: nenhum). |
 
 ## Eventos
 

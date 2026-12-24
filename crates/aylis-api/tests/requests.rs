@@ -119,7 +119,7 @@ fn the_address_behind_a_proxy_only_from_a_trusted_one() {
     assert_eq!(r.json()["ip"], "127.0.0.1", "qualquer um escreve o cabeçalho");
     assert_ne!(r.json()["id"], "abc");
 
-    let mut ui = app(json!({ "trusted_proxies": "127.0.0.1; 10.0.0.0/8; 2001:db8::/32", "rate_limit": 3 }));
+    let mut ui = app(json!({ "trusted_proxies": ["127.0.0.1", "10.0.0.0/8", "2001:db8::/32"], "rate_limit": 3 }));
     let port = start(&mut ui).unwrap();
     let ip = |list: &str| get(port, "/api/quem", &[("X-Forwarded-For", list)]).json()["ip"].as_str().unwrap_or_default().to_string();
     assert_eq!(ip("1.2.3.4, 5.6.7.8, 10.1.2.3"), "5.6.7.8", "o da esquerda foi escrito por quem chamou");
@@ -169,7 +169,7 @@ fn a_big_answer_goes_packed_to_who_accepts_it() {
     for (path, headers) in [("/api/grande?vezes=3", &gzip[..]), ("/api/foto", &gzip[..]), ("/api/grande", &[("Accept-Encoding", "gzip;q=0")][..])] {
         assert_eq!(get(port, path, headers).header("content-encoding"), "", "{path}");
     }
-    let mut ui = app(json!({ "compress": false }));
+    let mut ui = app(json!({ "compression": "none" }));
     let r = get(start(&mut ui).unwrap(), "/api/grande", &gzip);
     assert_eq!((r.header("content-encoding"), r.header("vary")), ("", ""));
 }

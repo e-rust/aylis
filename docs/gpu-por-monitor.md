@@ -98,7 +98,7 @@ MCP:
 | `gpu` | propriedade (texto) | A regra da placa do form (vazia: a do projeto) |
 | `on_gpu_change` | evento | A janela trocou de placa; o argumento (`Text`) é o nome da placa nova |
 | `gpu_adapter()` | método → texto | A placa em que a janela desenha agora (vazio: não se sabe) |
-| `gpu_adapters()` | método → texto | As placas da máquina, separadas por `;` |
+| `gpu_adapters()` | método → lista | As placas da máquina |
 | `span_monitors` | propriedade (bool) | O form maior que um monitor vira uma janela por monitor (veja abaixo) |
 
 No núcleo, `Ui::form_gpu` e `Ui::set_form_gpu` guardam a placa de cada janela que a

@@ -2,9 +2,6 @@
 //! dos segmentos, o layout que assenta antes de pintar, o rodapé do modal): o que dá para
 //! conferir sem janela.
 
-use std::cell::RefCell;
-use std::rc::Rc;
-
 use aylis_controls::*;
 use aylis_core::*;
 

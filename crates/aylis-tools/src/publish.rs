@@ -57,6 +57,10 @@ pub struct Options {
     pub ios_upload: bool,
     /// iOS: o número da compilação na loja (`CFBundleVersion`). `None`: a versão.
     pub ios_build: Option<String>,
+    /// Web: põe ao lado de cada texto da página o mesmo arquivo em Brotli, no máximo (`app.js.br`),
+    /// para o servidor só entregar (o `ApiFiles` com `compression: brotli`, o `brotli_static` do
+    /// nginx).
+    pub brotli: bool,
 }
 
 impl Options {
@@ -77,6 +81,7 @@ impl Options {
             ios_store: false,
             ios_upload: false,
             ios_build: None,
+            brotli: false,
         }
     }
 }
@@ -192,21 +197,50 @@ pub fn publish(project: &Project, options: &Options, control: &Control, sink: Si
         }
     }
     aylis_project::codegen::generate(source)?;
+    if let Some(note) = aylis_project::codegen::pinned_version_note(source) {
+        sink(Event::Line(note, LineKind::Tool));
+    }
     if !project.code_dir().join("src/lib.rs").is_file() {
         return Err("o projeto não tem src/lib.rs (foi criado por uma versão antiga da IDE e o main.rs foi editado): \
                     mova o código para src/lib.rs com uma função app(), como num projeto novo"
             .into());
     }
-    let _ = std::fs::remove_dir_all(&out);
-    std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
-    match options.target {
-        Target::Desktop => desktop_rust(project, options, &out, control, sink),
-        Target::Android => android(project, options, &out, control, sink),
-        Target::Web => web(project, options, &out, control, sink),
-        Target::Ios => ios(project, options, &out, control, sink),
-        Target::Linux => linux_wsl(project, options, &out, control, sink),
-        Target::WindowsArm64 => windows_arm64(project, options, &out, control, sink),
+    // Montada à parte: a pasta de saída só muda com tudo pronto, e só no que é da publicação.
+    let output = crate::publish_out::Output::begin(&project.dir(), &out)?;
+    let work = output.work().to_path_buf();
+    let mut placed = |event| {
+        sink(match event {
+            Event::Line(text, kind) => Event::Line(output.placed_text(&text), kind),
+            Event::Step(text) => Event::Step(output.placed_text(&text)),
+            other => other,
+        })
+    };
+    // O site da API vai dentro do executável já compactado; o Executar não espera por isso.
+    let _placed = if options.debug { None } else { Some(crate::precompress::assets(project, control, &mut placed)?) };
+    let made = match options.target {
+        Target::Desktop => desktop_rust(project, options, &work, control, &mut placed),
+        Target::Android => android(project, options, &work, control, &mut placed),
+        Target::Web => web(project, options, &work, control, &mut placed),
+        Target::Ios => ios(project, options, &work, control, &mut placed),
+        Target::Linux => linux_wsl(project, options, &work, control, &mut placed),
+        Target::WindowsArm64 => windows_arm64(project, options, &work, control, &mut placed),
+    };
+    let made = made.and_then(|m| {
+        if options.brotli && options.target == Target::Web {
+            crate::precompress::folder(project, &work, control, &mut placed)?;
+        }
+        Ok(m)
+    });
+    let made = made.map_err(|e| {
+        let _ = std::fs::remove_dir_all(&work);
+        output.placed_text(&e)
+    })?;
+    let published = Published { main: output.placed(&made.main), dir: output.placed(&made.dir) };
+    let kept = output.finish()?;
+    if kept > 0 {
+        sink(Event::Line(format!("{}: {kept} item(ns) que não são desta publicação ficaram como estavam", out.display()), LineKind::Tool));
     }
+    Ok(published)
 }
 
 /// Windows ARM64: o mesmo desktop em Rust, compilado para `aarch64-pc-windows-msvc` (de um x64,
@@ -272,7 +306,7 @@ fn linux_wsl(project: &Project, options: &Options, out: &Path, control: &Control
         let unit = out.join(format!("{name}.service"));
         let exe_linux = crate::wsl::to_linux(&exe);
         std::fs::write(&unit, aylis_project::service::systemd_unit(project, &exe_linux)).map_err(|e| format!("{}: {e}", unit.display()))?;
-        sink(Event::Line(format!("Serviço '{name}': no Linux, registre com \"sudo ./{app_file} --install\" e tire com --uninstall ({} ao lado).", unit.display()), LineKind::Tool));
+        sink(Event::Line(format!("Serviço '{name}': no Linux, registre com \"{}./{app_file} --install\" e tire com --uninstall ({} ao lado).", if user_service(project) { "" } else { "sudo " }, unit.display()), LineKind::Tool));
         return Ok(Published { main: exe, dir: out.to_path_buf() });
     }
     if options.installer {
@@ -435,6 +469,11 @@ fn publish_library(project: &Project, built: &crate::process::CargoOutput, out: 
     Ok(Published { main: dest, dir: out.to_path_buf() })
 }
 
+/// O serviço do Linux é do usuário que o registra (sem o root).
+fn user_service(project: &Project) -> bool {
+    project.service.scope == aylis_project::ServiceScope::User
+}
+
 /// Ao lado do executável de um serviço: a unidade do systemd (Linux) e o `.plist` do launchd
 /// (macOS). O `--install` grava os dele com o caminho do executável na hora; estes levam o da
 /// pasta publicada, para editar se o programa for para outro lugar.
@@ -457,7 +496,11 @@ fn service_files(project: &Project, exe: &Path, out: &Path, sink: Sink) -> Resul
     }
     let exe_name = exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     sink(Event::Line(
-        format!("Serviço '{name}': registre com \"{exe_name} --install\" (como administrador; no Linux e no macOS, sudo) e tire com --uninstall."),
+        if cfg!(target_os = "linux") && user_service(project) {
+            format!("Serviço '{name}': registre com \"{exe_name} --install\" (sem sudo: ele é do usuário) e tire com --uninstall.")
+        } else {
+            format!("Serviço '{name}': registre com \"{exe_name} --install\" (como administrador; no Linux e no macOS, sudo) e tire com --uninstall.")
+        },
         LineKind::Tool,
     ));
     Ok(files)
@@ -1215,7 +1258,11 @@ fn device_needs(forms: &Path) -> DeviceNeeds {
                 let class = map.get("class").and_then(|c| c.as_str()).unwrap_or("");
                 let text = |key: &str| map.get(key).and_then(|v| v.as_str()).unwrap_or("").to_string();
                 if class == "Permissions" {
-                    for p in Permission::parse_list(&text("permissions")) {
+                    let names = match map.get("permissions") {
+                        Some(serde_json::Value::Array(items)) => items.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>().join(";"),
+                        _ => text("permissions"),
+                    };
+                    for p in Permission::parse_list(&names) {
                         if !needs.permissions.contains(&p) {
                             needs.permissions.push(p);
                         }
@@ -3106,7 +3153,7 @@ mod tests {
         std::fs::write(
             dir.join("principal.json"),
             r#"{ "root": { "class": "Form", "children": [
-                { "class": "Permissions", "permissions": "camera;location", "reasons": [{ "permission": "camera", "reason": "Para a foto & o perfil" }] },
+                { "class": "Permissions", "permissions": ["camera", "location"], "reasons": [{ "permission": "camera", "reason": "Para a foto & o perfil" }] },
                 { "class": "CameraView" } ] } }"#,
         )
         .unwrap();

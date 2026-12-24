@@ -6,14 +6,14 @@ O corretor do sistema marca nomes de produtos, de clientes e siglas que ele não
 padrão). Uma palavra é marcada só se todos da cadeia a desconhecem; as sugestões e o completar
 trazem os termos primeiro.
 
-- `words`: os termos, separados por `;`.
+- `words`: os termos.
 - `file`: um arquivo dos assets com mais termos, um por linha (`#` comenta), lido na primeira
   palavra conferida.
 - Sem `fallback` e com `use_system` desligado, a lista vira um dicionário fechado: o que não
   está nela é marcado.
 
 ```json
-{ "class": "WordListSpellChecker", "name": "termos", "words": "Aylis;DataGrid", "file": "assets/termos.txt" },
+{ "class": "WordListSpellChecker", "name": "termos", "words": ["Aylis", "DataGrid"], "file": "assets/termos.txt" },
 { "class": "Edit", "name": "edtProduto", "spellcheck": true, "autocomplete": true, "spell_provider": "termos" }
 ```
 

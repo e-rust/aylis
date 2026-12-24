@@ -605,36 +605,68 @@ pub fn appearance_name(a: Appearance) -> &'static str {
     }
 }
 
-/// Os textos de uma lista JSON (`["a", "b;c"]`), como os clientes mandam uma lista num método.
-/// O que não é texto entre aspas fica de fora.
-pub fn json_strings(text: &str) -> Vec<String> {
+/// Os itens de um array de textos do JSON (`["a", "b;c"]`; um número entra como texto); `None` no
+/// que não é um array desses.
+pub(crate) fn parse_strings(text: &str) -> Option<Vec<String>> {
+    let mut rest = text.trim().strip_prefix('[')?.strip_suffix(']')?.trim_start();
     let mut out = Vec::new();
-    let mut chars = text.chars();
-    while let Some(c) = chars.next() {
-        if c != '"' {
-            continue;
+    while !rest.is_empty() {
+        if let Some(quoted) = rest.strip_prefix('"') {
+            let (item, after) = quoted_text(quoted)?;
+            out.push(item);
+            rest = after.trim_start();
+        } else {
+            let end = rest.find(',').unwrap_or(rest.len());
+            out.push(rest[..end].trim().parse::<f64>().ok()?.to_string());
+            rest = &rest[end..];
         }
-        let mut item = String::new();
-        while let Some(c) = chars.next() {
-            match c {
-                '"' => break,
-                '\\' => match chars.next() {
-                    Some('n') => item.push('\n'),
-                    Some('t') => item.push('\t'),
-                    Some('r') => item.push('\r'),
-                    Some('u') => {
-                        let hex: String = chars.by_ref().take(4).collect();
-                        if let Some(ch) = u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32) {
-                            item.push(ch);
-                        }
-                    }
-                    Some(other) => item.push(other),
-                    None => {}
-                },
-                other => item.push(other),
-            }
+        if rest.is_empty() {
+            break;
         }
-        out.push(item);
+        // Depois da vírgula tem de vir outro item.
+        rest = rest.strip_prefix(',')?.trim_start();
+        if rest.is_empty() {
+            return None;
+        }
     }
-    out
+    Some(out)
+}
+
+/// O texto até a aspa que fecha, com os escapes do JSON, e o que vem depois dela.
+fn quoted_text(text: &str) -> Option<(String, &str)> {
+    let mut item = String::new();
+    let mut chars = text.char_indices();
+    let mut high: Option<u32> = None;
+    while let Some((at, c)) = chars.next() {
+        match c {
+            '"' => return Some((item, &text[at + 1..])),
+            '\\' => match chars.next()?.1 {
+                'n' => item.push('\n'),
+                't' => item.push('\t'),
+                'r' => item.push('\r'),
+                'b' => item.push('\u{8}'),
+                'f' => item.push('\u{c}'),
+                'u' => {
+                    let mut code = 0;
+                    for _ in 0..4 {
+                        code = code * 16 + chars.next()?.1.to_digit(16)?;
+                    }
+                    // Um emoji vem em duas metades.
+                    match (high.take(), code) {
+                        (_, 0xD800..=0xDBFF) => high = Some(code),
+                        (Some(h), 0xDC00..=0xDFFF) => item.extend(char::from_u32(0x10000 + ((h - 0xD800) << 10) + (code - 0xDC00))),
+                        _ => item.extend(char::from_u32(code)),
+                    }
+                }
+                other => item.push(other),
+            },
+            other => item.push(other),
+        }
+    }
+    None
+}
+
+/// Uma lista de textos como array do JSON.
+pub(crate) fn strings_json(items: &[String]) -> String {
+    format!("[{}]", items.iter().map(|i| crate::platform::json_quote(i)).collect::<Vec<_>>().join(","))
 }

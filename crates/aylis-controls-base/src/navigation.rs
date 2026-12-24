@@ -13,8 +13,8 @@ use aylis_core::automation::{AccessItem, ItemAction, ItemRole};
 
 use crate::leaf_control;
 
-fn split(items: &str) -> Vec<&str> {
-    if items.is_empty() { Vec::new() } else { items.split(';').collect() }
+fn split(items: &[String]) -> Vec<&str> {
+    items.iter().map(String::as_str).collect()
 }
 
 /// Uma folha (gaveta, BottomSheet, SideSheet) aberta com `light_dismiss` é uma camada do
@@ -68,10 +68,10 @@ pub struct NavigationDrawer {
     pub rail_width: f32,
     /// O título no topo da gaveta aberta; vazio: sem título.
     pub title: String,
-    /// Os destinos da lista, separados por `;`.
-    pub items: String,
-    /// Os ícones dos destinos, na mesma ordem, separados por `;`.
-    pub icons: String,
+    /// Os destinos da lista.
+    pub items: Vec<String>,
+    /// Os ícones dos destinos, na mesma ordem.
+    pub icons: Vec<String>,
     /// O destino escolhido (a partir de 0); -1: nenhum.
     pub item_index: i64,
     /// Aberta, fecha com o clique fora dela e com o Esc (a gaveta modal do celular). Desligado
@@ -95,8 +95,8 @@ impl Default for NavigationDrawer {
             drawer_width: 256.0,
             rail_width: 64.0,
             title: "Menu".into(),
-            items: "Início;Clientes;Pedidos;Relatórios;Configurações".into(),
-            icons: "home;user;list;grid;settings".into(),
+            items: aylis_core::texts(["Início", "Clientes", "Pedidos", "Relatórios", "Configurações"]),
+            icons: aylis_core::texts(["home", "user", "list", "grid", "settings"]),
             item_index: 0,
             light_dismiss: false,
             rows: RefCell::new(Vec::new()),
@@ -227,8 +227,8 @@ impl Component for NavigationDrawer {
         drawer_width: f32 => "Layout",
         rail_width: f32 => "Layout",
         title: String => "Appearance",
-        items: String as List => "Data",
-        icons: String as List => "Appearance",
+        items: Vec<String> => "Data",
+        icons: Vec<String> => "Appearance",
         item_index: i64 [min(-1.0)] => "Data",
         light_dismiss: bool => "Behavior";
         events: on_change: i64, on_open: (), on_close: ();
@@ -372,10 +372,10 @@ impl aylis_core::AccessibleItems for NavigationDrawer {
 /// 3): 3 a 5 destinos com ícone e nome; o escolhido ganha a pílula atrás do ícone.
 pub struct BottomNavigation {
     pub base: ControlBase,
-    /// Os nomes dos destinos, separados por `;`.
-    pub items: String,
-    /// Os ícones dos destinos, na mesma ordem, separados por `;`.
-    pub icons: String,
+    /// Os nomes dos destinos.
+    pub items: Vec<String>,
+    /// Os ícones dos destinos, na mesma ordem.
+    pub icons: Vec<String>,
     /// O destino escolhido (a partir de 0).
     pub item_index: i64,
     /// O `FormStack` que mostra as telas: o destino escolhido é a aba dele, e
@@ -387,7 +387,7 @@ impl Default for BottomNavigation {
     fn default() -> Self {
         let mut base = ControlBase::new(360.0, 72.0);
         base.set_align(Align::Bottom).set_can_focus(true).set_cursor(CursorShape::Pointer);
-        Self { base, items: "Início;Buscar;Favoritos;Perfil".into(), icons: "home;search;heart;user".into(), item_index: 0, form_stack: None }
+        Self { base, items: aylis_core::texts(["Início", "Buscar", "Favoritos", "Perfil"]), icons: aylis_core::texts(["home", "search", "heart", "user"]), item_index: 0, form_stack: None }
     }
 }
 
@@ -424,8 +424,8 @@ impl Component for BottomNavigation {
     leaf_control!("BottomNavigation");
 
     properties! {
-        items: String as List => "Data",
-        icons: String as List => "Appearance",
+        items: Vec<String> => "Data",
+        icons: Vec<String> => "Appearance",
         item_index: i64 [index(item_count)] => "Data",
         form_stack: Option<ComponentId> => "Behavior";
         events: on_change: i64
@@ -1105,11 +1105,11 @@ pub struct SpeedDial {
     pub base: ControlBase,
     /// O ícone do botão principal.
     pub icon: String,
-    /// Os ícones das ações, separados por `;` (uma ação para cada).
-    pub icons: String,
-    /// Os nomes das ações ao lado dos ícones, na mesma ordem, separados por `;`; vazio: só os
+    /// Os ícones das ações (uma ação para cada).
+    pub icons: Vec<String>,
+    /// Os nomes das ações ao lado dos ícones, na mesma ordem; vazio: só os
     /// ícones.
-    pub labels: String,
+    pub labels: Vec<String>,
     /// Aberto: as ações aparecem perto do botão principal.
     pub open: bool,
     /// A camada com as ações, enquanto aberto.
@@ -1120,7 +1120,7 @@ impl Default for SpeedDial {
     fn default() -> Self {
         let mut base = ControlBase::new(180.0, 240.0);
         base.set_cursor(CursorShape::Pointer);
-        Self { base, icon: "plus".into(), icons: "edit;upload;trash".into(), labels: "Editar;Enviar;Apagar".into(), open: false, layer: None }
+        Self { base, icon: "plus".into(), icons: aylis_core::texts(["edit", "upload", "trash"]), labels: aylis_core::texts(["Editar", "Enviar", "Apagar"]), open: false, layer: None }
     }
 }
 
@@ -1278,8 +1278,8 @@ impl Component for SpeedDial {
 
     properties! {
         icon: String => "Appearance",
-        icons: String as List => "Appearance",
-        labels: String as List => "Appearance",
+        icons: Vec<String> => "Appearance",
+        labels: Vec<String> => "Appearance",
         open: bool => "Behavior";
         events: on_item: i64
     }
@@ -1383,12 +1383,12 @@ impl Component for SpeedDialActions {
 // AvatarGroup
 // ===========================================================================
 
-/// Avatares empilhados (o `v-avatar-group`): as iniciais de `names` (separados por `;`)
+/// Avatares empilhados (o `v-avatar-group`): as iniciais de `names`
 /// sobrepostas; passando de `max`, o último mostra "+N".
 pub struct AvatarGroup {
     pub base: ControlBase,
-    /// Os nomes das pessoas, separados por `;`: cada avatar mostra as iniciais.
-    pub names: String,
+    /// Os nomes das pessoas: cada avatar mostra as iniciais.
+    pub names: Vec<String>,
     /// As pessoas com mais detalhe, a lista de registros [`AVATAR_ITEM`]: o nome, as iniciais
     /// (vazio: as do nome), a cor (vazio: a do nome) e a dica sobre o avatar (vazio: o nome).
     /// Com algum item, vale no lugar do `names`.
@@ -1430,7 +1430,7 @@ impl Default for AvatarGroup {
     fn default() -> Self {
         let mut base = ControlBase::new(160.0, 40.0);
         base.set_hit_test(false);
-        Self { base, names: "Ana Lima;Bruno Reis;Carla Dias;Davi Souza;Eva Rocha".into(), items: String::new(), max: 4, size: 36.0, show_hints: true, list: Vec::new(), hover: None }
+        Self { base, names: aylis_core::texts(["Ana Lima", "Bruno Reis", "Carla Dias", "Davi Souza", "Eva Rocha"]), items: String::new(), max: 4, size: 36.0, show_hints: true, list: Vec::new(), hover: None }
     }
 }
 
@@ -1474,7 +1474,7 @@ impl Component for AvatarGroup {
     leaf_control!("AvatarGroup");
 
     properties! {
-        names: String as List => "Data",
+        names: Vec<String> => "Data",
         items: String as RecordList(&AVATAR_ITEM) => "Data",
         max: u32 => "Appearance",
         size: f32 => "Appearance",

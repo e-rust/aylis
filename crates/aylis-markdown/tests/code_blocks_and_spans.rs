@@ -201,7 +201,7 @@ fn the_app_draws_the_registered_languages() {
     ui.control_mut(md).unwrap().set_rect(0.0, 0.0, 480.0, 600.0);
     let blocks = record(&mut ui, md, "on_code_block");
     let diagram = ui.add(Panel::new(100.0, 150.0), md);
-    ui.set_prop(md, "code_renderers", "mermaid; plantuml").unwrap();
+    ui.set_prop(md, "code_renderers", ["mermaid", "plantuml"]).unwrap();
     ui.layout();
     ui.set_prop(md, "text", DIAGRAM).unwrap();
     ui.layout();
@@ -567,9 +567,9 @@ fn an_opened_link_takes_the_visited_style() {
     click(&mut ui, form, rect.center());
     paint(&mut ui, &renderer, form);
     assert_eq!(color_of(&ui, "site").0, purple, "aberto: o estilo de visitado");
-    assert_eq!(ui.get::<Markdown>(md).unwrap().visited_links, "https://aylis.dev");
+    assert_eq!(ui.get::<Markdown>(md).unwrap().visited_links, ["https://aylis.dev"]);
     // O app põe os de antes (um endereço com vírgula inteiro).
-    ui.set_prop(md, "visited_links", "https://aylis.dev;https://exemplo.com/a,b").unwrap();
+    ui.set_prop(md, "visited_links", ["https://aylis.dev", "https://exemplo.com/a,b"]).unwrap();
     paint(&mut ui, &renderer, form);
     assert_eq!(color_of(&ui, "outro").0, purple);
 }

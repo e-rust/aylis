@@ -132,10 +132,9 @@ fn apply(loader: &mut Loader<'_>, id: ComponentId, node: &Value, old: Option<&Va
                 None => continue,
             },
         };
-        if let (PropValue::String(text), true) = (&wanted, aylis_core::i18n::TRANSLATABLE.contains(&info.name)) {
-            let text = text.clone();
-            if ui.get_prop(id, info.name).ok() != Some(PropValue::String(ui.translate_prop(info.name, &text))) {
-                ui.set_translated(id, info.name, &text).map_err(|e| fail(e.to_string()))?;
+        if matches!(wanted, PropValue::String(_) | PropValue::List(_)) && aylis_core::i18n::TRANSLATABLE.contains(&info.name) {
+            if ui.get_prop(id, info.name).ok() != Some(ui.translate_value(&wanted)) {
+                ui.set_translated(id, info.name, wanted).map_err(|e| fail(e.to_string()))?;
                 report.updated += 1;
             }
             continue;

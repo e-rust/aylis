@@ -48,7 +48,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     place(&mut ui, c, 170.0, 270.0);
     let light = ui.add(SignalLight::default(), form);
     place(&mut ui, light, 340.0, 220.0);
-    ui.set_prop(light, "lights", "red;green")?;
+    ui.set_prop(light, "lights", ["red", "green"])?;
 
     // Equipamentos e comandos.
     let motor = ui.add(Motor::default(), form);

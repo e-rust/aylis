@@ -11,7 +11,7 @@ Uma conexão WebSocket (componente não visual) com reconexão. `active` liga (f
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
 | `url` | Endereço (URL) | texto | O endereço (`wss://`; `ws://` só para este computador, salvo `allow_insecure`). |
-| `protocols` | Subprotocolos | lista de textos (separados por `;`) | Os subprotocolos oferecidos. |
+| `protocols` | Subprotocolos | lista de textos (`["a", "b"]`) | Os subprotocolos oferecidos. |
 | `headers` | Cabeçalhos | lista de `HttpHeader` | Os cabeçalhos da abertura (a lista de `{name, value}`). |
 | `active` | Ativo | lógico | Conecta (fora do designer); desligado, fecha. |
 | `auto_reconnect` | Reconectar sozinho | lógico | Reconecta sozinho quando a conexão cai, esperando de `reconnect_delay` até `reconnect_max_delay` (a espera dobra a cada tentativa). |

@@ -12,7 +12,7 @@ Trilha de navegação ("Início › Vídeos › 2026"): cada parte é clicável 
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `items` | Itens | lista de textos (separados por `;`) | As partes da trilha, separadas por `;`; a última é a atual. |
+| `items` | Itens | lista de textos (`["a", "b"]`) | As partes da trilha; a última é a atual. |
 
 ## Eventos
 

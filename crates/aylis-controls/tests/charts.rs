@@ -217,7 +217,7 @@ impl Canvas for Fills {
 fn waffle_has_one_square_per_percent() {
     let (mut ui, f, c) = setup();
     ui.set_prop(c, "kind", "waffle").unwrap();
-    ui.set_prop(c, "labels", "Norte;Sul;Leste").unwrap();
+    ui.set_prop(c, "labels", ["Norte", "Sul", "Leste"]).unwrap();
     ui.set_prop(c, "series", r#"[{"name":"Vendas","values":[1,1,1]}]"#).unwrap();
     ui.set_prop(c, "legend", false).unwrap();
     ui.layout();
@@ -248,7 +248,7 @@ fn waffle_has_one_square_per_percent() {
 fn sankey_draws_one_band_per_flow_and_nodes_by_the_largest_side() {
     let (mut ui, f, c) = setup();
     ui.set_prop(c, "kind", "sankey").unwrap();
-    ui.set_prop(c, "labels", "Salário>Receita;Vendas>Receita;Receita>Gastos;Receita>Poupança").unwrap();
+    ui.set_prop(c, "labels", ["Salário>Receita", "Vendas>Receita", "Receita>Gastos", "Receita>Poupança"]).unwrap();
     ui.set_prop(c, "series", r#"[{"name":"Fluxo","values":[5000,2000,4500,2500]}]"#).unwrap();
     ui.set_prop(c, "legend", false).unwrap();
     ui.layout();
@@ -265,7 +265,7 @@ fn sankey_draws_one_band_per_flow_and_nodes_by_the_largest_side() {
     let tallest = nodes.iter().map(|r| r.height).fold(0.0, f32::max);
     assert!((nodes[0].height / tallest - 5.0 / 7.0).abs() < 0.01, "{nodes:?}");
     // Um ciclo não trava o desenho.
-    ui.set_prop(c, "labels", "A>B;B>A").unwrap();
+    ui.set_prop(c, "labels", ["A>B", "B>A"]).unwrap();
     ui.set_prop(c, "series", r#"[{"name":"Fluxo","values":[1,1]}]"#).unwrap();
     ui.layout();
     ui.paint(f, &mut Fills::default());
@@ -323,7 +323,7 @@ impl Canvas for Texts {
 fn the_bars_show_their_values() {
     let (mut ui, f, c) = setup();
     ui.set_prop(c, "animate", false).unwrap();
-    ui.set_prop(c, "labels", "A;B;C").unwrap();
+    ui.set_prop(c, "labels", ["A", "B", "C"]).unwrap();
     ui.get_mut::<Chart>(c).unwrap().set_data(vec!["A".into(), "B".into(), "C".into()], vec![Series::new("Gastos", vec![1234.0, 7654.0, 777.0])]);
     ui.set_prop(c, "value_format", "full").unwrap();
     let texts = |ui: &mut Ui| {

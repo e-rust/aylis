@@ -91,7 +91,7 @@ impl FrmCalendarDelivery {
 |---|---|---|---|
 | `date` | Data | data (ISO, `2026-10-24`) | Data escolhida (ISO, `2026-10-24`); vazia = nenhuma. |
 | `end_date` | Data final | data (ISO, `2026-10-24`) | O fim do intervalo, com `range` (ISO); vazia = só o início escolhido. |
-| `events` | Eventos | texto | Dias com eventos (ISO separados por `;`): ganham um ponto embaixo do número. |
+| `events` | Eventos | lista de textos (`["a", "b"]`) | Dias com eventos (ISO): ganham um ponto embaixo do número. |
 
 ## Eventos
 

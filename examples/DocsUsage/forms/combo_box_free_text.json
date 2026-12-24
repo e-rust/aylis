@@ -11,7 +11,7 @@
       {
         "class": "ComboBox",
         "name": "cmbCategoria",
-        "items": "Alimentos;Bebidas;Limpeza;Papelaria",
+        "items": ["Alimentos", "Bebidas", "Limpeza", "Papelaria"],
         "label": "Categoria",
         "search": "always",
         "free_text": true,

@@ -17,14 +17,15 @@ O servidor HTTP da API (console e serviço). Com `active`, atende as rotas de to
 | `base_path` | Começo do caminho | texto | O começo de todos os caminhos (`/api/v1`). |
 | `case_insensitive_paths` | Caminho sem diferenciar maiúsculas | lógico | Acha a rota sem diferenciar maiúsculas na parte fixa do caminho (`/tsmecm/t07u` acha `/TSMECM/T07U`); o valor de um `{parâmetro}` chega como veio. Cada módulo pode mudar. |
 | `case_insensitive_params` | Parâmetros sem diferenciar maiúsculas | lógico | O nome dos parâmetros da query e do formulário sem diferenciar maiúsculas (`?TOP=` vale pelo `top`). Cada módulo e cada parâmetro podem mudar. |
-| `compress` | Comprimir as respostas | lógico | Compacta (gzip) as respostas de texto a partir de 1 KB, para quem aceita. |
+| `compression` | Compactação | um de: `gzip`, `brotli`, `none` | Como vão as respostas de texto a partir de 1 KB, para quem aceita: `gzip`, `brotli` (menor; quem não o aceita recebe gzip) ou `none`. Vale para o site do `ApiFiles`, com os arquivos já compactados na publicação (`app.js.br`, ao lado do original), e para as rotas. O navegador só aceita o Brotli por HTTPS e no próprio computador. O módulo, a rota e a tabela podem mudar. |
+| `compress_responses` | Compactar respostas | lógico | Compacta também as respostas das rotas, e não só o site. O módulo, a rota e a tabela podem mudar. |
 | `health_path` | Caminho da saúde | texto | O caminho em que o Docker ou o balanceador pergunta se está tudo bem (`/health`), fora do `base_path`: 200, ou 503 com um dos bancos fora do ar. `/health/live` diz só se o programa está de pé. Não conta no limite nem no registro. Vazio: não há. |
 | `metrics` | Contar métricas | lógico | Conta os pedidos, os tempos e os bytes de cada rota (o `ctx.metrics()` e o `metrics_path`). |
 | `metrics_path` | Caminho das métricas | texto | O caminho em que as métricas saem no formato do Prometheus (`/metrics`), fora do `base_path`; vazio: não saem. Sem o `metrics_token_env`, só este computador as lê. |
 | `metrics_days` | Guardar métricas por (dias) | inteiro | Guarda as métricas de cada minuto no banco por estes dias (as tabelas `aylis_api_metrics` e `aylis_api_statements`); 0: não guarda. Precisa do `metrics` e do `database`. |
 | `multi_instance` | Várias cópias no ar | lógico | Várias cópias do programa atendem a mesma API (o Docker com réplicas): as travas, os limites das rotas, os pedidos repetidos e as sessões passam a valer entre todas, pelo banco. |
 | `on_error_response` | Formatar os erros | texto | A função do fonte que escreve as respostas de erro no formato do app (`fn(&ApiError, &ApiContext) -> Result<ApiResponse, ApiError>`): as do próprio Aylis (os parâmetros, 401, 403, 404, 405, 413, 415, 429, 503, 504) e os `Err` dos handlers. O `ApiError` diz o status, a mensagem, o tipo (`kind()`) e cada parâmetro errado com a regra que falhou. Vazia: o `application/problem+json`. Se ela falhar, vai o `problem+json`, e a falha vai para o log. |
-| `stats_path` | Caminho das estatísticas | texto | O caminho da página das estatísticas (`/stats`), fora do `base_path`: os pedidos, os tempos, os erros e os comandos do banco. Precisa do `metrics`. Sem o `metrics_token_env`, só este computador a vê; com ele, a página pede o token. Vazio: não há página. |
+| `stats_path` | Caminho das estatísticas | texto | O caminho da página das estatísticas (`/stats`), fora do `base_path`: os pedidos, os tempos, os erros e os comandos do banco. Precisa do `metrics`. Quem a vê é o `stats` que diz. Vazio: não há página. |
 | `stats_page` | Pasta da página das estatísticas | texto | A página das estatísticas feita por você, como no `docs_page` (`assets/stats`). Vazio: a pronta. |
 | `stats_file` | Arquivo das estatísticas | texto | O arquivo SQLite em que as estatísticas ficam guardadas, ao lado do executável. Vazio: `data/<programa>-stats.db`. No Docker, ponha-o num volume. |
 | `stats_days` | Dias de estatísticas | inteiro | Por quantos dias as estatísticas ficam guardadas (os números, e as chamadas com o IP e o usuário); 0: nada é gravado, e a página mostra só o que houve desde que a API ligou. |
@@ -79,12 +80,17 @@ O servidor HTTP da API (console e serviço). Com `active`, atende as rotas de to
 | `token_issuer` | Emissor do token | texto | Quem emite o token (`iss`); preenchido, os de outro emissor são recusados. |
 | `token_lifetime` | Validade do token | duração (ms) | Por quanto tempo vale o token de acesso (o do `issue_token` e o das sessões). |
 | `session_lifetime` | Validade da sessão | duração (ms) | Por quanto tempo uma sessão (`open_session`) dura sem ser renovada. |
-| `cors_origins` | Sites permitidos (CORS) | lista de textos (separados por `;`) | Os sites que podem chamar a API pelo navegador (o CORS), separados por `;`: o protocolo, o domínio e a porta, sem caminho (`https://loja.com;http://localhost:5173`). `*`: qualquer um; vazio: nenhum. O site que a própria API entrega (o `ApiFiles`) não precisa. |
+| `cors_origins` | Sites permitidos (CORS) | lista de textos (`["a", "b"]`) | Os sites que podem chamar a API pelo navegador (o CORS): o protocolo, o domínio e a porta, sem caminho (`["https://loja.com", "http://localhost:5173"]`). `*`: qualquer um; vazio: nenhum. O site que a própria API entrega (o `ApiFiles`) não precisa. |
+| `cors_headers` | Outros cabeçalhos (CORS) | lista de textos (`["a", "b"]`) | Os cabeçalhos que os sites do `cors_origins` podem mandar além do `Authorization`, do `Content-Type`, da chave da API e dos declarados nas rotas (`X-Empresa`). `*`: os que o navegador pedir. Vazio: nenhum a mais. |
 | `tls_cert` | Certificado HTTPS | texto | O certificado do HTTPS, em PEM (o `fullchain.pem`); vazio: só HTTP, com o HTTPS no proxy da frente. Um caminho relativo é ao lado do executável. Trocado no disco (a renovação), vale em menos de um minuto, sem reiniciar. Com ele, a API fala também HTTP/2. |
 | `tls_key` | Chave do certificado | texto | A chave do certificado, em PEM (o `privkey.pem`). Fica no servidor, nunca no projeto. |
-| `trusted_proxies` | Proxies confiáveis | lista de textos (separados por `;`) | Os proxies na frente da API (nginx, Caddy, o balanceador), separados por `;`: um IP ou uma rede (`10.0.0.2;172.16.0.0/12`). Só deles se aceita o endereço de quem chamou (o `X-Forwarded-For`) e o número do pedido. Vazio: o `rate_limit` e o registro veem o endereço do proxy. |
+| `trusted_proxies` | Proxies confiáveis | lista de textos (`["a", "b"]`) | Os proxies na frente da API (nginx, Caddy, o balanceador): um IP ou uma rede (`["10.0.0.2", "172.16.0.0/12"]`). Só deles se aceita o endereço de quem chamou (o `X-Forwarded-For`) e o número do pedido. Vazio: o `rate_limit` e o registro veem o endereço do proxy. |
 | `decode_slashes` | %2F como barra | lógico | O `%2F` (a barra codificada) vale como barra para achar a rota: `/pasta%2Farquivos` acha `/pasta/arquivos`. Nasce desligado: um proxy ou uma regra por caminho na frente da API pode ver outro endereço que ela, e dar passagem ao que não devia. O valor de um `{parâmetro}` continua podendo trazer o `%2F`. |
+| `block_after` | Bloquear após | inteiro | Bloqueia por um tempo o endereço que insiste depois de recusado: com esta quantidade de respostas 401, 403 e 429 no `block_window`, ele passa a receber só 429. 0 (o padrão): ninguém é bloqueado. Num IPv6, vale para a rede dele (/64). Atrás de um proxy, diga-o no `trusted_proxies`, ou todos são bloqueados juntos. Cada cópia do programa tem a sua lista. |
+| `block_window` | Janela do bloqueio | duração (ms) | Em quanto tempo as recusas do `block_after` contam. |
+| `block_time` | Tempo de bloqueio | duração (ms) | Por quanto tempo o endereço fica bloqueado. |
 | `metrics_token_env` | Variável do token das métricas | texto | A variável de ambiente com o token de quem lê as métricas pela rede (`Bearer`). |
+| `stats` | Quem vê as estatísticas | um de: `auto`, `local`, `public`, `off` | Quem vê a página das estatísticas. `auto`: com o `metrics_token_env`, quem tem o token; sem ele, só este computador. `public` a abre, sem token, para quem alcança a API: use numa rede de confiança. O `metrics_path` não muda. |
 
 ## Eventos
 
@@ -92,6 +98,7 @@ O servidor HTTP da API (console e serviço). Com `active`, atende as rotas de to
 |---|---|---|---|
 | `on_request` | um pedido foi atendido: o método, o caminho, o status, o tempo e o usuário | — |  |
 | `on_error` | o servidor não ligou (a porta em uso, o segredo que falta, duas rotas iguais), com o motivo | — |  |
+| `on_block` | — | — |  |
 
 ## Em código
 

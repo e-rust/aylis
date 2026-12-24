@@ -12,7 +12,7 @@ Uma pilha de telas (forms) por aba. `tab_forms` são os forms das abas, na ordem
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `tab_forms` | Telas das abas | lista de textos (separados por `;`) | Os forms das abas, separados por `;`. |
+| `tab_forms` | Telas das abas | lista de textos (`["a", "b"]`) | Os forms das abas. |
 | `tab_index` | Aba escolhida | inteiro | A aba à vista (a partir de 0). |
 
 ## Eventos
@@ -49,8 +49,8 @@ No form principal, uma `BottomNavigation` embaixo e o `FormStack` ocupando o res
 tocar de novo no escolhido volta à primeira tela.
 
 ```json
-{ "class": "FormStack", "name": "pilha", "align": "client", "tab_forms": "frmInicio;frmLista" },
-{ "class": "BottomNavigation", "name": "navAbas", "items": "Início;Lista", "icons": "home;list", "form_stack": "pilha" }
+{ "class": "FormStack", "name": "pilha", "align": "client", "tab_forms": ["frmInicio", "frmLista"] },
+{ "class": "BottomNavigation", "name": "navAbas", "items": ["Início", "Lista"], "icons": ["home", "list"], "form_stack": "pilha" }
 ```
 
 Com outra navegação (uma `NavigationDrawer`, uma `TabStrip`), troque a aba pelo `tab_index`.

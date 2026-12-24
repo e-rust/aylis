@@ -200,7 +200,7 @@ impl PropertyInspector {
             EditorKind::Check => ui.add(CheckBox::new(""), row),
             EditorKind::Choice => {
                 let id = ui.add(ComboBox::default(), row);
-                let _ = ui.set_prop(id, "items", choices(ui, target, info.kind).join(";"));
+                let _ = ui.set_prop(id, "items", choices(ui, target, info.kind));
                 id
             }
             EditorKind::Number => {
@@ -408,7 +408,7 @@ fn show(ui: &mut Ui, editor: ComponentId, editor_kind: EditorKind, value: &PropV
         }
         EditorKind::Choice => {
             let text = value.to_str().map(str::to_string).unwrap_or_else(|_| text_of(ui, value));
-            let index = ui.get_prop(editor, "items").ok().and_then(|v| v.to_str().ok().map(|s| s.split(';').position(|i| i == text)));
+            let index = ui.get_prop(editor, "items").ok().and_then(|v| v.to_list().ok()).map(|items| items.iter().position(|i| *i == text));
             let _ = ui.set_prop(editor, "item_index", index.flatten().map_or(-1, |i| i as i64));
         }
         EditorKind::Number => {
@@ -431,9 +431,9 @@ fn read_editor(ui: &Ui, target: ComponentId, editor: ComponentId, editor_kind: E
     match editor_kind {
         EditorKind::Check => Ok(PropValue::Bool(get("checked")?.to_bool().unwrap_or(false))),
         EditorKind::Choice => {
-            let items = get("items")?.to_str().map(str::to_string).unwrap_or_default();
+            let items = get("items")?.to_list().unwrap_or_default();
             let index = get("item_index")?.to_i64().unwrap_or(-1);
-            let text = usize::try_from(index).ok().and_then(|i| items.split(';').nth(i)).unwrap_or_default().to_string();
+            let text = usize::try_from(index).ok().and_then(|i| items.get(i).cloned()).unwrap_or_default();
             Ok(if matches!(kind, PropKind::Enum(_)) { PropValue::Enum(text) } else { PropValue::String(text) })
         }
         EditorKind::Number => {
@@ -456,6 +456,7 @@ fn text_of(ui: &Ui, value: &PropValue) -> String {
         PropValue::String(s) | PropValue::Enum(s) => s.clone(),
         PropValue::Color(c) => c.to_hex(),
         PropValue::Set(items) => items.join(", "),
+        PropValue::List(items) => aylis_core::list_to_line(items),
         PropValue::Bounds(b) => {
             let sides = [b.left, b.top, b.right, b.bottom];
             if sides.iter().all(|s| *s == b.left) {
@@ -490,6 +491,7 @@ fn parse(ui: &Ui, target: ComponentId, kind: PropKind, text: &str) -> Result<Pro
         PropKind::Int => PropValue::Int(number(t)?.round() as i64),
         PropKind::Float | PropKind::Angle | PropKind::Duration => PropValue::Float(number(t)?),
         PropKind::Enum(_) => PropValue::Enum(t.to_string()),
+        PropKind::List => PropValue::List(aylis_core::list_from_line(text)),
         PropKind::Set(_) => PropValue::Set(t.split([',', ';']).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect()),
         PropKind::Bounds => {
             let sides: Vec<f32> = t.split([',', ' ']).filter(|s| !s.is_empty()).map(|s| number(s).map(|v| v as f32)).collect::<Result<_, _>>()?;

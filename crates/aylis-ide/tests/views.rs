@@ -232,7 +232,7 @@ fn the_views_dialog_creates_validates_and_removes() {
     assert_eq!((v.name.as_str(), v.max_width, v.font_scale, v.spacing_scale), ("estreita", 700.0, 1.5, 1.0));
     assert_eq!(v.orientation, ViewOrientation::Portrait);
     assert_eq!(v.platforms, ["android"]);
-    let items = ide.ui.get::<ComboBox>(ids.view_combo).unwrap().items.clone();
+    let items = ide.ui.get::<ComboBox>(ids.view_combo).unwrap().items.join("|");
     assert!(items.contains("estreita") && items.contains("Editar vistas…") && items.contains("Telas…"), "{items}");
 
     // De novo: a vista aparece; ✕ e OK apagam.

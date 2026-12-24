@@ -36,6 +36,18 @@ pub enum PointerButton {
     Forward,
 }
 
+impl crate::prop::PropEnum for PointerButton {
+    const NAMES: &'static [&'static str] = &["primary", "secondary", "middle", "back", "forward"];
+
+    fn from_index(index: usize) -> Option<Self> {
+        [Self::Primary, Self::Secondary, Self::Middle, Self::Back, Self::Forward].get(index).copied()
+    }
+
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
 /// Origem do ponteiro: mouse, toque ou caneta.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PointerKind {
@@ -346,7 +358,7 @@ impl EventArgs {
     /// A lista do evento (`List`), ou `None` se ele não traz uma.
     pub fn list(&self) -> Option<&[String]> {
         match self {
-            EventArgs::List(l) => Some(l),
+            EventArgs::List(l) | EventArgs::Value(PropValue::List(l)) => Some(l),
             _ => None,
         }
     }

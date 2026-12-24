@@ -1063,3 +1063,44 @@ projetos em outra linguagem.
 | O toque no fundo da tela não fecha o teclado | O núcleo tira o foco no toque onde nada o recebe, em qualquer plataforma. Só no toque: no computador, o clique no fundo sempre deixou o foco no campo. Quem quer manter (o botão de uma barra de formatação) desliga o `can_focus`, como já era com o mouse. A camada aberta mantém o foco só do campo de fora dela: numa folha com um formulário, o fundo da folha é como o do form. |
 | É difícil selecionar a palavra com dois toques | A distância do dedo passa a 28 pontos; a do mouse continua 4. Com a distância maior, dois empurrões seguidos numa lista virariam um duplo toque: o dedo que rola deixa de contar. |
 | A cor da barra de navegação não aparece no iPhone | Ali não há barra, só a área da barra de início: o núcleo a pinta só com a `navigation_bar_color` posta. Seguir a cor de status, como no Android, mudaria a aparência dos apps que já existem. |
+
+## 61. O serviço no servidor, a versão fixada e a publicação que não apaga (23/12)
+
+| Pedido | Decisão |
+|---|---|
+| Publicar apagou arquivos que estavam ao lado do executável | A publicação é montada numa subpasta e, com tudo pronto, troca só o que é dela. O que ela gravou fica anotado em `.aylis/published.json`, para a próxima tirar o que saiu. Sem pergunta: nada de fora se perde. |
+| O nome do programa que o banco vê | `application_name` no `Database`; vazio, o do executável, como antes. |
+| A página das estatísticas aberta na rede, sem token | `stats` no `ApiServer`, com escolhas fixas. O padrão (`auto`) é o comportamento de antes; abrir é escolha de quem publica. O `metrics_path` não muda. |
+| Mais cabeçalhos no CORS | `cors_headers`; o `*` devolve os nomes que o navegador pediu, porque o `*` do CORS não cobre o `Authorization`. |
+| A versão do Aylis do projeto mudava sem perguntar | A chave `sdk` aceita uma versão, gravada com `=`. O `crates.io` continua acompanhando a IDE, mas ela pergunta ao abrir; com Não, fixa. Na linha de comando não há a quem perguntar: quem não quer a troca fixa a versão. Os crates do Aylis passam a exigir uns dos outros a mesma versão exata. |
+| Os erros do serviço do Windows | Log de Eventos, até 60 por minuto. Um arquivo ao lado do executável não serve: a pasta de programas não aceita gravação. |
+| A janela muda de tamanho entre monitores iguais no WSL | A escala é 1 ali, para quem não definiu outra. O WSLg dá milímetros reais só dos monitores secundários. |
+
+## 62. Os contornos dos apps que vão para o Aylis (23/12)
+
+O levantamento do que os apps escreveram por fora do Aylis, decidido um a um. O que falta fazer está
+nos [ajustes pendentes](ajustes-pendentes.md).
+
+| Pedido | Decisão |
+|---|---|
+| Um item de lista com `;` no nome vira dois | As listas passam a array do JSON. A versão que o fizer converte o `;`, e a conversão sai em 30/12/2026: uma exceção de uma semana à regra de não converter na 0.x. |
+| O `McpServer` acessível pela rede | Pode, com a opção de não ter token, por escolha do app. O padrão continua só neste computador e com token. É uma exceção à diretriz "Nenhuma porta para fora". |
+| Simular teclado e mouse em outros programas | Um componente do Aylis, que só entra no app que o usar. |
+| A queda num driver ou numa DLL não deixa relatório | O texto sempre, e o minidump por opção, desligado por padrão: ele pode levar dados da memória. |
+| Gravar vídeo sem recodificar | MP4 e MKV, com a mesma entrada. O MKV resiste a uma queda no meio da gravação. |
+| Vídeo que chega por pacotes | Um provedor escolhido pelo app: por padrão o decodificador do sistema, e o FFmpeg como alternativa. |
+| Copiar arquivos que ainda não estão no disco | Nos três sistemas de computador de uma vez. |
+| Brotli na API | Gzip continua o padrão. O modo, e se as respostas fora do site são compactadas, escolhem-se até a rota. |
+| O app bloqueado no firewall do Windows | O app lê e pede a liberação, com a confirmação do Windows. Só saem as regras de bloqueio dele, e a rede pública é escolha do app. |
+| Os itens pequenos e médios, e os recursos do Windows que respondiam errado | Todos. Primeiro os defeitos, depois o que dois apps repetiram. |
+
+Escolhas técnicas feitas ao implementar:
+
+- **O escritor do MP4 é nosso.** O `mp4-atom` só monta as caixas do arquivo, e o `muxide` não aceita os
+  formatos de entrada da mídia nem o PCM. O MKV usa a `webm-iterable`, atrás da feature `media-mkv`.
+- **O FFmpeg não vai junto.** As bibliotecas são carregadas em execução, da 4.4 à 8, e quem as distribui
+  é o app: a licença dele é outra.
+- **O Brotli tem dois níveis.** O máximo leva 8 s num wasm de 3,7 MB, então fica para a publicação; na
+  hora da resposta vai um nível médio, tão rápido quanto o gzip.
+- **O bloqueio da API nasce desligado e conta por cópia do programa.** Atrás de um proxy sem o
+  `trusted_proxies`, um só endereço seria o de todos.

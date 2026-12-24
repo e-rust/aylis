@@ -27,6 +27,49 @@ use aylis_core::{ComponentId, DesktopService, Image};
 #[cfg(not(any(web, mobile)))]
 pub(crate) struct Desktop;
 
+/// Outro programa está em tela cheia na frente (`None`: o sistema não diz).
+#[cfg(not(any(web, mobile)))]
+pub(crate) fn foreground_fullscreen() -> Option<bool> {
+    #[cfg(windows)]
+    return Some(crate::win_system_windows::foreground_fullscreen());
+    #[cfg(all(target_os = "linux", not(target_os = "android")))]
+    return x11::foreground_fullscreen();
+    #[allow(unreachable_code)]
+    None
+}
+
+/// As janelas de topo dos outros programas (`None`: o sistema não diz).
+#[cfg(not(any(web, mobile)))]
+pub(crate) fn system_windows() -> Option<Vec<aylis_core::system_windows::SystemWindow>> {
+    #[cfg(windows)]
+    return Some(crate::win_system_windows::system_windows());
+    #[cfg(all(target_os = "linux", not(target_os = "android")))]
+    return x11::system_windows();
+    #[cfg(target_os = "macos")]
+    return Some(crate::mac_system::system_windows());
+    #[allow(unreachable_code)]
+    None
+}
+
+/// A imagem da janela `id`, na thread de quem chama (espera a janela do outro programa).
+#[cfg(not(any(web, mobile)))]
+pub(crate) fn capture_window(id: u64, max_width: u32) -> Result<Image, String> {
+    #[cfg(windows)]
+    return crate::win_system_windows::capture_window(id, max_width);
+    #[cfg(all(target_os = "linux", not(target_os = "android")))]
+    return x11::capture_window(id, max_width);
+    #[cfg(target_os = "macos")]
+    return crate::mac_system::capture_window(id, max_width);
+}
+
+/// O que espera pelo usuário (o UAC) ou por outro programa: numa thread, com a resposta a `done`.
+#[cfg(not(any(web, mobile)))]
+fn in_thread<T: Send + 'static>(name: &str, done: Box<dyn FnOnce(Result<T, String>) + Send>, work: impl FnOnce() -> Result<T, String> + Send + 'static) {
+    if let Err(e) = std::thread::Builder::new().name(name.into()).spawn(move || done(work())) {
+        aylis_core::stderr_line!("aylis: {name}: a thread não começou ({e})");
+    }
+}
+
 #[cfg(not(any(web, mobile)))]
 impl DesktopService for Desktop {
     fn idle_seconds(&self) -> Option<f64> {
@@ -38,9 +81,34 @@ impl DesktopService for Desktop {
     }
 
     #[cfg(windows)]
-    fn drag_files(&mut self, form: aylis_core::ComponentId, paths: &[String]) -> Result<bool, String> {
+    fn drag_files(&mut self, form: aylis_core::ComponentId, files: &aylis_core::virtual_files::DraggedFiles, ended: Box<dyn FnOnce(bool) + Send>) -> Result<(), String> {
         let hwnd = crate::win32::hwnd(form).ok_or_else(|| aylis_core::messages::t("A janela do form ainda não existe."))?;
-        crate::win_drag_out::drag(hwnd, paths)
+        ended(crate::win_drag_out::drag(hwnd, files)?);
+        Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    fn drag_files(&mut self, _form: aylis_core::ComponentId, files: &aylis_core::virtual_files::DraggedFiles, ended: Box<dyn FnOnce(bool) + Send>) -> Result<(), String> {
+        crate::mac_drag::drag(files, ended)
+    }
+
+    #[cfg(feature = "virtual-files")]
+    fn virtual_files_support(&self) -> aylis_core::virtual_files::VirtualFilesSupport {
+        #[cfg(target_os = "linux")]
+        let (clipboard, drag) = (crate::virtual_files_linux::available(), false);
+        #[cfg(not(target_os = "linux"))]
+        let (clipboard, drag) = (true, true);
+        aylis_core::virtual_files::VirtualFilesSupport { clipboard, drag }
+    }
+
+    #[cfg(feature = "virtual-files")]
+    fn copy_virtual_files(&mut self, source: std::sync::Arc<dyn aylis_core::virtual_files::VirtualFileSource>) -> Result<(), String> {
+        #[cfg(windows)]
+        return crate::win_virtual_files::copy(source);
+        #[cfg(target_os = "linux")]
+        return crate::virtual_files_linux::copy(source);
+        #[cfg(target_os = "macos")]
+        return crate::mac_drag::copy(source);
     }
 
     fn lock_keys(&self) -> Option<aylis_core::LockKeys> {
@@ -130,6 +198,25 @@ impl DesktopService for Desktop {
         crate::elevation::run_elevated(std::path::Path::new(program), args)
     }
 
+    fn run_elevated_wait(&mut self, program: &str, args: &[String], hidden: bool, done: Box<dyn FnOnce(Result<i32, String>) + Send>) {
+        let (program, args) = (std::path::PathBuf::from(program), args.to_vec());
+        in_thread("aylis-elevated", done, move || crate::elevation::run_elevated_wait(&program, &args, hidden));
+    }
+
+    fn firewall_status(&self) -> Option<aylis_core::firewall::FirewallStatus> {
+        #[cfg(windows)]
+        return crate::firewall::status();
+        #[allow(unreachable_code)]
+        None
+    }
+
+    #[cfg(windows)]
+    fn firewall_allow(&mut self, public: bool, done: Box<dyn FnOnce(Result<aylis_core::firewall::FirewallStatus, String>) + Send>) {
+        // SAFETY: só lê a janela ativa desta thread (a da tela), para o UAC abrir na frente dela.
+        let owner = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow() }.0 as isize;
+        in_thread("aylis-firewall", done, move || crate::firewall::allow(public, &crate::firewall_rule_name(), owner));
+    }
+
     fn relaunch_elevated(&mut self, args: &[String]) -> Result<(), String> {
         crate::elevation::relaunch_elevated(args)
     }
@@ -146,34 +233,17 @@ impl DesktopService for Desktop {
     }
 
     fn foreground_fullscreen(&self) -> Option<bool> {
-        #[cfg(windows)]
-        return Some(crate::win_system_windows::foreground_fullscreen());
-        #[cfg(all(target_os = "linux", not(target_os = "android")))]
-        return x11::foreground_fullscreen();
-        #[allow(unreachable_code)]
-        None
+        foreground_fullscreen()
     }
 
     fn system_windows(&self) -> Option<Vec<aylis_core::system_windows::SystemWindow>> {
-        #[cfg(windows)]
-        return Some(crate::win_system_windows::system_windows());
-        #[cfg(all(target_os = "linux", not(target_os = "android")))]
-        return x11::system_windows();
-        #[cfg(target_os = "macos")]
-        return Some(crate::mac_system::system_windows());
-        #[allow(unreachable_code)]
-        None
+        system_windows()
     }
 
     fn capture_system_window(&mut self, id: u64, max_width: u32, done: Box<dyn FnOnce(Result<Image, String>) + Send>) {
         // Numa thread, como a do monitor: o `PrintWindow` espera a janela do outro programa.
         let spawned = std::thread::Builder::new().name("aylis-capture".into()).spawn(move || {
-            #[cfg(windows)]
-            let result = crate::win_system_windows::capture_window(id, max_width);
-            #[cfg(all(target_os = "linux", not(target_os = "android")))]
-            let result = x11::capture_window(id, max_width);
-            #[cfg(target_os = "macos")]
-            let result = crate::mac_system::capture_window(id, max_width);
+            let result = capture_window(id, max_width);
             #[cfg(not(any(windows, target_os = "macos", all(target_os = "linux", not(target_os = "android")))))]
             let result: Result<Image, String> = {
                 let _ = (id, max_width);
@@ -389,7 +459,7 @@ mod mac {
 }
 
 #[cfg(all(target_os = "linux", not(target_os = "android")))]
-mod x11 {
+pub(crate) mod x11 {
     use std::sync::OnceLock;
 
     use x11_dl::xlib::{Display, Xlib};
@@ -405,6 +475,21 @@ mod x11 {
     // thread da tela e da thread da captura (o `XInitThreads` é chamado antes de abrir).
     unsafe impl Send for X {}
     unsafe impl Sync for X {}
+
+    /// Os recursos do X dizem a escala (o `Xft.dpi`), que o winit usa antes de calcular a dele.
+    pub(crate) fn has_xft_dpi() -> bool {
+        let Some(x) = x() else { return false };
+        // SAFETY: a conexão está aberta; o texto é do Xlib, vale enquanto ela existir e o nulo é
+        // conferido.
+        let resources = unsafe {
+            let text = (x.lib.XResourceManagerString)(x.display as *mut Display);
+            if text.is_null() {
+                return false;
+            }
+            std::ffi::CStr::from_ptr(text).to_string_lossy()
+        };
+        resources.lines().any(|l| l.trim_start().starts_with("Xft.dpi"))
+    }
 
     fn x() -> Option<&'static X> {
         static X: OnceLock<Option<X>> = OnceLock::new();
@@ -430,7 +515,7 @@ mod x11 {
         .as_ref()
     }
 
-    pub(super) fn with<T>(f: impl FnOnce(&Xlib, *mut Display) -> T) -> Option<T> {
+    pub(crate) fn with<T>(f: impl FnOnce(&Xlib, *mut Display) -> T) -> Option<T> {
         let x = x()?;
         let display = x.display as *mut Display;
         // SAFETY: a conexão vive até o fim do processo; o lock a protege entre as threads.
@@ -452,7 +537,7 @@ mod x11 {
 
     /// A sessão é Wayland, com o app no X11 ou não: a raiz do XWayland não tem o que as janelas
     /// nativas mostram.
-    pub(super) fn wayland_desktop() -> bool {
+    pub(crate) fn wayland_desktop() -> bool {
         std::env::var_os("WAYLAND_DISPLAY").is_some_and(|d| !d.is_empty()) || std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t.eq_ignore_ascii_case("wayland"))
     }
 
@@ -1114,6 +1199,9 @@ mod x11 {
                 let frame = numbers(lib, display, window, a(c"_NET_FRAME_EXTENTS"));
                 let shadow = numbers(lib, display, window, a(c"_GTK_FRAME_EXTENTS"));
                 let side = |v: &[u64], i: usize| v.get(i).copied().unwrap_or(0) as i32;
+                // A área do cliente: a janela do app, sem a sombra que o GTK desenha dentro dela.
+                let client =
+                    (x + side(&shadow, 0), y + side(&shadow, 2), width - side(&shadow, 0) - side(&shadow, 1), height - side(&shadow, 2) - side(&shadow, 3));
                 if frame.len() == 4 {
                     x -= side(&frame, 0);
                     y -= side(&frame, 2);
@@ -1136,6 +1224,10 @@ mod x11 {
                     y,
                     width: width.max(0) as u32,
                     height: height.max(0) as u32,
+                    client_x: client.0,
+                    client_y: client.1,
+                    client_width: client.2.max(0) as u32,
+                    client_height: client.3.max(0) as u32,
                     minimized: state.contains(&hidden),
                 });
             }

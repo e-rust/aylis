@@ -50,7 +50,7 @@ fn copy(bank: Bank, server: Value, database: Value, route: Value, work: &Work) -
         server,
     );
     let database = merge(
-        json!({ "class": "Database", "name": "db", "provider": "driver", "url_env": bank.env(), "log_statements": "off", "session_variables": "app.user=@user;app.empresa=@user.empresa" }),
+        json!({ "class": "Database", "name": "db", "provider": "driver", "url_env": bank.env(), "log_statements": "off", "session_variables": ["app.user=@user", "app.empresa=@user.empresa"] }),
         database,
     );
     let body = json!([{ "name": "nome", "place": "body" }]);

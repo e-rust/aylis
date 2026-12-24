@@ -11,7 +11,7 @@
       {
         "class": "Stepper",
         "name": "stpPedido",
-        "items": "Recebido;Separando;Enviado;Entregue",
+        "items": ["Recebido", "Separando", "Enviado", "Entregue"],
         "step": 0,
         "align": "top"
       },

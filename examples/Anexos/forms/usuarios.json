@@ -14,7 +14,7 @@
           {
             "class": "ApiRoute",
             "name": "rotListarUsuarios",
-            "permission": "usuarios.gravar",
+            "permission": ["usuarios.gravar"],
             "handler": "listar",
             "summary": "Os usuários e as permissões deles",
             "replies": [
@@ -26,13 +26,13 @@
             ],
             "cache_time": 60000,
             "cache_by": "everyone",
-            "cache_names": "usuarios"
+            "cache_names": ["usuarios"]
           },
           {
             "class": "ApiRoute",
             "name": "rotCriarUsuario",
             "methods": ["post"],
-            "permission": "usuarios.gravar",
+            "permission": ["usuarios.gravar"],
             "handler": "criar",
             "summary": "Cria um usuário",
             "replies": [
@@ -68,7 +68,7 @@
                 "description": "De anexos.ler, anexos.enviar, anexos.administrar, usuarios.gravar"
               }
             ],
-            "cache_clear": "usuarios"
+            "cache_clear": ["usuarios"]
           }
         ]
       }

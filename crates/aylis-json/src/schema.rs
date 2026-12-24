@@ -165,11 +165,11 @@ fn common_members(ui: &Ui) -> (Vec<&'static str>, Vec<&'static str>) {
 /// Como escrever as propriedades de texto com estrutura (o `class_info` mostra): o tipo diz só
 /// "texto" (relatório do InsightDB, 11/11: `items` com quebra de linha sumia sem erro).
 const TEXT_FORMATS: &[(&str, &str)] = &[
-    ("items", "os itens separados por ; (ou um por linha): \"Ativo;Inativo;Pendente\""),
-    ("values", "os códigos dos itens, na mesma ordem, separados por ;"),
-    ("labels", "os rótulos separados por ;: \"Jan;Fev;Mar\""),
+    ("items", "os itens: [\"Ativo\", \"Inativo\", \"Pendente\"]"),
+    ("values", "os códigos dos itens, na mesma ordem: [\"A\", \"I\", \"P\"]"),
+    ("labels", "os rótulos: [\"Jan\", \"Fev\", \"Mar\"]"),
     ("sizes", "os tamanhos em ordem, separados por ;: \"80;120;80\""),
-    ("selected", "os índices separados por ;"),
+    ("selected", "os índices separados por ; (no ListBox) ou os textos escolhidos: [\"Ativo\"]"),
     ("colors", "as cores em ordem, separadas por ;: \"#2563EB;#16A34A\""),
 ];
 
@@ -185,7 +185,8 @@ fn kind_schema(kind: PropKind) -> Value {
             "type": "string",
             "examples": ["out_quad", "ease-in-out", "cubic-bezier(0.2, 0, 0, 1)"]
         }),
-        PropKind::String | PropKind::List | PropKind::NumberList | PropKind::ColorList | PropKind::PointList | PropKind::StyleName | PropKind::ThemeName | PropKind::FormName => json!({ "type": "string" }),
+        PropKind::String | PropKind::NumberList | PropKind::ColorList | PropKind::PointList | PropKind::StyleName | PropKind::ThemeName | PropKind::FormName => json!({ "type": "string" }),
+        PropKind::List => json!({ "type": ["array", "string"], "items": { "type": "string" } }),
         PropKind::Record(_) => json!({ "type": ["object", "string"] }),
         PropKind::RecordList(_) => json!({ "type": ["array", "string"] }),
         PropKind::Date => json!({ "type": "string", "examples": ["2026-10-24"] }),
@@ -232,7 +233,7 @@ fn kind_label(kind: PropKind) -> &'static str {
         PropKind::Date => "data em ISO (\"2026-10-24\")",
         PropKind::Time => "hora (\"14:30\")",
         PropKind::DateTime => "dia e hora em ISO (\"2026-11-12T14:30\")",
-        PropKind::List => "textos separados por ;",
+        PropKind::List => "lista de textos ([\"a\", \"b\"])",
         PropKind::NumberList => "números separados por ;",
         PropKind::ColorList => "cores separadas por ;",
         PropKind::PointList => "pontos x,y separados por espaço",

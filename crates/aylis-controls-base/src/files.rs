@@ -1,8 +1,8 @@
 //! Arquivos: `FileInput` (campo que abre o diálogo do sistema, o `v-file-input`) e
 //! `FileDropZone` (área para soltar arquivos ou clicar, o `v-file-upload`).
 //!
-//! `files` tem os caminhos escolhidos, separados por `;`. O `on_change` leva só os que
-//! entraram (separados por `;`; vazio quando um sai pelo "×"); a lista inteira fica em `files`.
+//! `files` tem a lista dos caminhos escolhidos. O `on_change` leva só os que
+//! entraram (uma lista; vazia quando um sai pelo "×"); a lista inteira fica em `files`.
 //! `filter` é o do `OpenDialog` (`Imagens|*.png;*.jpg|Todos|*.*`); o arquivo solto que não passa
 //! nele dispara `on_reject`, com os caminhos recusados.
 
@@ -16,8 +16,8 @@ use aylis_core::{
 
 use crate::leaf_control;
 
-fn split(items: &str) -> Vec<&str> {
-    if items.is_empty() { Vec::new() } else { items.split(';').collect() }
+fn split(items: &[String]) -> Vec<&str> {
+    items.iter().map(String::as_str).collect()
 }
 
 /// O que o mouse apertou no FileInput ou na FileDropZone: o "×" de um caminho (ou o de limpar,
@@ -52,8 +52,8 @@ fn file_name(path: &str) -> &str {
 }
 
 /// Junta `paths` à lista `current` (ou troca, sem `multiple`): a lista nova e os que entraram.
-fn add_files(current: &str, paths: Vec<String>, multiple: bool) -> (String, String) {
-    let mut all: Vec<String> = if multiple { split(current).into_iter().map(str::to_string).collect() } else { Vec::new() };
+fn add_files(current: &[String], paths: Vec<String>, multiple: bool) -> (Vec<String>, Vec<String>) {
+    let mut all: Vec<String> = if multiple { current.to_vec() } else { Vec::new() };
     let mut added = Vec::new();
     for p in paths {
         if !all.contains(&p) {
@@ -65,7 +65,7 @@ fn add_files(current: &str, paths: Vec<String>, multiple: bool) -> (String, Stri
         all.truncate(1);
         added.truncate(1);
     }
-    (all.join(";"), added.join(";"))
+    (all, added)
 }
 
 /// Abre o diálogo do sistema e grava a escolha em `files` do controle `id`.
@@ -84,15 +84,15 @@ pub(crate) fn choose_then(ui: &mut Ui, id: ComponentId, filter: &str, multiple: 
         }
         poster.post(move |ui| {
             let before = match ui.get_prop(id, "files") {
-                Ok(aylis_core::PropValue::String(s)) if append => s,
-                _ => String::new(),
+                Ok(aylis_core::PropValue::List(files)) if append => files,
+                _ => Vec::new(),
             };
             let (all, added) = add_files(&before, paths, true);
             if added.is_empty() && all == before {
                 return;
             }
             let _ = ui.set_prop_quiet(id, "files", all);
-            ui.fire(id, "on_change", &EventArgs::Text(added));
+            ui.fire(id, "on_change", &EventArgs::List(added));
             then(ui, id);
         });
     });
@@ -113,7 +113,7 @@ pub(crate) fn accepted(filter: &str, paths: &[String]) -> (Vec<String>, Vec<Stri
 
 /// O arquivo solto num `FileInput` ou num `FileDropZone`: os aceitos entram, os recusados
 /// disparam `on_reject` (o relatório do Tabernáculo, F02). Devolve `true` se algum entrou.
-fn drop_into(ctx: &mut EventCtx<'_>, files: &mut String, filter: &str, multiple: bool, paths: &[String]) -> bool {
+fn drop_into(ctx: &mut EventCtx<'_>, files: &mut Vec<String>, filter: &str, multiple: bool, paths: &[String]) -> bool {
     let (ok, rejected) = accepted(filter, paths);
     if !rejected.is_empty() {
         ctx.fire("on_reject", EventArgs::List(rejected));
@@ -124,7 +124,7 @@ fn drop_into(ctx: &mut EventCtx<'_>, files: &mut String, filter: &str, multiple:
     let (all, added) = add_files(files, ok, multiple);
     if all != *files {
         *files = all;
-        ctx.fire("on_change", EventArgs::Text(added));
+        ctx.fire("on_change", EventArgs::List(added));
         ctx.repaint();
     }
     true
@@ -138,8 +138,8 @@ fn drop_into(ctx: &mut EventCtx<'_>, files: &mut String, filter: &str, multiple:
 /// "×" limpa. Também aceita arquivos soltos sobre ele.
 pub struct FileInput {
     pub base: ControlBase,
-    /// Os caminhos escolhidos, separados por `;`; vazio: nenhum.
-    pub files: String,
+    /// Os caminhos escolhidos; vazio: nenhum.
+    pub files: Vec<String>,
     /// Os tipos aceitos, como no `OpenDialog` (`Imagens|*.png;*.jpg|Todos|*.*`); vazio: todos.
     pub filter: String,
     /// Aceita vários arquivos (senão, o novo troca o anterior).
@@ -154,7 +154,7 @@ impl Default for FileInput {
     fn default() -> Self {
         let mut base = ControlBase::new(260.0, 34.0);
         base.set_can_focus(true).set_cursor(CursorShape::Pointer);
-        Self { base, files: String::new(), filter: String::new(), multiple: false, placeholder: "Escolher arquivo…".into(), clear: Cell::new(RectF::default()), pressed: None }
+        Self { base, files: Vec::new(), filter: String::new(), multiple: false, placeholder: "Escolher arquivo…".into(), clear: Cell::new(RectF::default()), pressed: None }
     }
 }
 
@@ -169,17 +169,17 @@ impl Component for FileInput {
 
     // O `on_change` do valor mudado pelo código leva o mesmo que o do usuário.
     fn change_args(&self, _name: &str, _value: &aylis_core::PropValue) -> Option<EventArgs> {
-        Some(EventArgs::Text(self.files.clone()))
+        Some(EventArgs::List(self.files.clone()))
     }
 
     leaf_control!("FileInput");
 
     properties! {
-        files: String as List => "Data",
+        files: Vec<String> => "Data",
         filter: String => "Behavior",
         multiple: bool => "Behavior",
         placeholder: String => "Appearance";
-        events: on_change: String, on_reject: Vec<String>
+        events: on_change: Vec<String>, on_reject: Vec<String>
     }
 
     fn pointer_down(&mut self, _ctx: &mut EventCtx<'_>, event: &PointerEvent) {
@@ -194,7 +194,7 @@ impl Component for FileInput {
         }
         if pressed != Press::Open {
             self.files.clear();
-            ctx.fire("on_change", EventArgs::Text(String::new()));
+            ctx.fire("on_change", EventArgs::List(Vec::new()));
             ctx.repaint();
             return;
         }
@@ -252,8 +252,8 @@ impl FileInput {
 /// lista do que foi escolhido, cada um com "×".
 pub struct FileDropZone {
     pub base: ControlBase,
-    /// Os caminhos escolhidos, separados por `;`; vazio: nenhum.
-    pub files: String,
+    /// Os caminhos escolhidos; vazio: nenhum.
+    pub files: Vec<String>,
     /// Os tipos aceitos, como no `OpenDialog` (`Imagens|*.png;*.jpg|Todos|*.*`); vazio: todos.
     pub filter: String,
     /// Aceita vários arquivos (senão, o novo troca o anterior).
@@ -299,7 +299,7 @@ impl Default for FileDropZone {
         base.set_can_focus(true).set_cursor(CursorShape::Pointer);
         Self {
             base,
-            files: String::new(),
+            files: Vec::new(),
             filter: String::new(),
             multiple: true,
             title: "Arraste arquivos para cá ou clique para escolher".into(),
@@ -321,17 +321,17 @@ impl Component for FileDropZone {
 
     // O `on_change` do valor mudado pelo código leva o mesmo que o do usuário.
     fn change_args(&self, _name: &str, _value: &aylis_core::PropValue) -> Option<EventArgs> {
-        Some(EventArgs::Text(self.files.clone()))
+        Some(EventArgs::List(self.files.clone()))
     }
 
     leaf_control!("FileDropZone");
 
     properties! {
-        files: String as List => "Data",
+        files: Vec<String> => "Data",
         filter: String => "Behavior",
         multiple: bool => "Behavior",
         title: String => "Appearance";
-        events: on_change: String, on_reject: Vec<String>, on_file_enter: Vec<String>, on_file_leave: ()
+        events: on_change: Vec<String>, on_reject: Vec<String>, on_file_enter: Vec<String>, on_file_leave: ()
     }
 
     fn pointer_down(&mut self, _ctx: &mut EventCtx<'_>, event: &PointerEvent) {
@@ -345,9 +345,8 @@ impl Component for FileDropZone {
             return;
         }
         if let Press::Remove(path) = pressed {
-            let rest: Vec<&str> = split(&self.files).into_iter().filter(|p| *p != path).collect();
-            self.files = rest.join(";");
-            ctx.fire("on_change", EventArgs::Text(String::new()));
+            self.files.retain(|p| *p != path);
+            ctx.fire("on_change", EventArgs::List(Vec::new()));
             ctx.repaint();
             return;
         }
@@ -434,7 +433,7 @@ impl aylis_core::AccessibleItems for FileInput {
             return false;
         }
         self.files.clear();
-        ctx.fire("on_change", EventArgs::Text(String::new()));
+        ctx.fire("on_change", EventArgs::List(Vec::new()));
         ctx.repaint();
         true
     }
@@ -460,9 +459,8 @@ impl aylis_core::AccessibleItems for FileDropZone {
         if index % 2 == 0 {
             return false;
         }
-        let rest: Vec<&str> = split(&self.files).into_iter().filter(|p| *p != path).collect();
-        self.files = rest.join(";");
-        ctx.fire("on_change", EventArgs::Text(String::new()));
+        self.files.retain(|p| *p != path);
+        ctx.fire("on_change", EventArgs::List(Vec::new()));
         ctx.repaint();
         true
     }
@@ -480,7 +478,7 @@ mod tests {
         assert_eq!(accepted("Imagens|*.png;*.jpg", &paths), (vec!["a.PNG".to_string()], vec!["b.txt".to_string()]));
         assert_eq!(accepted("", &paths).0.len(), 2);
         assert_eq!(accepted("Imagens|*.png|Todos|*.*", &paths).0.len(), 2, "o *.* aceita todos");
-        assert_eq!(add_files("a;b", vec!["b".into(), "c".into()], true), ("a;b;c".to_string(), "c".to_string()));
+        assert_eq!(add_files(&aylis_core::texts(["a", "b; x"]), vec!["b; x".into(), "c".into()], true), (aylis_core::texts(["a", "b; x", "c"]), vec!["c".to_string()]));
     }
 }
 

@@ -26,7 +26,7 @@ O form:
       {
         "class": "SegmentedControl",
         "name": "sgPeriodo",
-        "items": "Hoje;Semana;Mês",
+        "items": ["Hoje", "Semana", "Mês"],
         "on_change": "sg_periodo_change",
         "height": 36,
         "align": "top"
@@ -72,13 +72,13 @@ impl FrmSegmentedControlPeriod {
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `icons` | Ícones | texto | Os ícones das opções, na mesma ordem, separados por `;`; vazio: só o texto. |
+| `icons` | Ícones | lista de textos (`["a", "b"]`) | Os ícones das opções, na mesma ordem; vazio: só o texto. |
 
 ### Dados
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `items` | Itens | texto | As opções, separadas por `;` (`Tela;Janela;Área`). |
+| `items` | Itens | lista de textos (`["a", "b"]`) | As opções (`["Tela", "Janela", "Área"]`). |
 | `item_index` | Item escolhido | inteiro | A opção escolhida (a partir de 0). |
 
 ## Eventos
@@ -100,8 +100,8 @@ E o handler, um método do form (`self.SegmentedControl1` já é um `SegmentedCo
 ```rust
 impl FrmPrincipal {
     pub fn segmented_control1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.SegmentedControl1.items(ui);
-        self.SegmentedControl1.set_items(ui, format!("{atual}!"));
+        let atual = self.SegmentedControl1.item_index(ui);
+        self.SegmentedControl1.set_item_index(ui, atual + 1);
     }
 }
 ```

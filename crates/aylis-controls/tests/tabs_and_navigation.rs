@@ -318,7 +318,7 @@ fn navigation_drawer_many_items_scroll() {
     let (mut ui, f) = setup();
     let nd = ui.add(NavigationDrawer::default(), f);
     let items: Vec<String> = (0..30).map(|i| format!("Destino {i}")).collect();
-    ui.set_prop(nd, "items", items.join(";")).unwrap();
+    ui.set_prop(nd, "items", items).unwrap();
     paint(&mut ui, f);
     ui.wheel(f, WheelEvent { position: PointF::new(100.0, 300.0), delta: PointF::new(0.0, -5000.0), ..Default::default() });
     paint(&mut ui, f);

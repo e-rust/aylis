@@ -290,10 +290,10 @@ pub struct Form {
     pub show_in_taskbar: bool,
     /// O controle que recebe o foco quando o form abre.
     pub active_control: Option<ComponentId>,
-    /// A ordem do Tab no form inteiro: nomes separados por `;` (`edtNome;edtEmail;btnSalvar`).
+    /// A ordem do Tab no form inteiro: nomes (`["edtNome", "edtEmail", "btnSalvar"]`).
     /// Pula entre níveis (de um campo num painel para outro num grupo); os controles fora
     /// da lista vêm depois, na ordem natural. Vazio: a ordem natural (a da árvore).
-    pub tab_order: String,
+    pub tab_order: Vec<String>,
     /// As teclas que fazem o papel do Tab (`"Enter"`, `"Enter;Down"`), como o Enter que pula
     /// de campo nos sistemas de cadastro. O controle que usa a tecla (o Enter num Memo) fica
     /// com ela.
@@ -403,27 +403,7 @@ pub struct Form {
     pub(crate) undocked_size: Option<(f32, f32)>,
 }
 
-/// O que o form aberto pede para o sistema não desligar (`keep_awake`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum KeepAwake {
-    /// Nada: o sistema apaga a tela e dorme como de costume (o padrão).
-    #[default]
-    Off,
-    /// O computador não dorme, mas a tela pode apagar (um download, um processamento).
-    System,
-    /// Nem o computador dorme nem a tela apaga (um painel, uma tela de parede, um vídeo).
-    Display,
-}
-
-impl PropEnum for KeepAwake {
-    const NAMES: &'static [&'static str] = &["off", "system", "display"];
-    fn from_index(index: usize) -> Option<Self> {
-        [Self::Off, Self::System, Self::Display].get(index).copied()
-    }
-    fn index(self) -> usize {
-        self as usize
-    }
-}
+pub use aylis_controls_system::KeepAwake;
 
 /// Onde o mouse fica preso enquanto a janela do form está ativa (`confine_cursor`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -550,7 +530,7 @@ impl Form {
             video_refresh: 0.0,
             show_in_taskbar: true,
             active_control: None,
-            tab_order: String::new(),
+            tab_order: Vec::new(),
             tab_keys: String::new(),
             back_tab_keys: String::new(),
             allowed_chars: String::new(),
@@ -652,7 +632,7 @@ impl Component for Form {
         video_refresh: f32 => "Layout",
         show_in_taskbar: bool => "Behavior",
         active_control: Option<ComponentId> => "Behavior",
-        tab_order: String as List => "Behavior",
+        tab_order: Vec<String> => "Behavior",
         tab_keys: String => "Keyboard",
         back_tab_keys: String => "Keyboard",
         allowed_chars: String => "Keyboard",
@@ -770,8 +750,8 @@ impl Component for Form {
             }
             // A placa em que a janela desenha agora (vazio: não se sabe, como na CPU).
             "gpu_adapter" => Ok(aylis_core::PropValue::String(ctx.ui.form_gpu(ctx.id).unwrap_or_default().to_string())),
-            // As placas da máquina, separadas por `;` (o texto que a propriedade `gpu` aceita).
-            "gpu_adapters" => Ok(aylis_core::PropValue::String(aylis_core::gpu::adapters().join(";"))),
+            // As placas da máquina (os textos que a propriedade `gpu` aceita).
+            "gpu_adapters" => Ok(aylis_core::PropValue::List(aylis_core::gpu::adapters().to_vec())),
             "drop_x" | "drop_y" => {
                 let at = ctx.ui.files_drop_position(ctx.id).unwrap_or_default();
                 Ok(aylis_core::PropValue::Float(f64::from(if method == "drop_x" { at.x } else { at.y })))
@@ -1380,6 +1360,13 @@ impl Component for Panel {
 
     fn class_name(&self) -> &'static str {
         "Panel"
+    }
+
+    /// Com `clip_children` e um `radius` próprio, os filhos são cortados pelos cantos, e não pelo
+    /// retângulo (um vídeo num painel arredondado).
+    fn clip_shape(&self) -> Option<aylis_core::ClipShape> {
+        let radius = self.base.radius.filter(|r| self.base.base.clip_children() && *r != Bounds::ZERO)?;
+        Some(aylis_core::ClipShape::from_corners(radius))
     }
 
     properties! {

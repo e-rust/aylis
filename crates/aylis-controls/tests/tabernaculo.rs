@@ -56,7 +56,7 @@ fn the_drop_zone_filter_rejects_with_an_event_and_reports_only_new_files() {
     ui.drop_files(form, at, vec!["C:\\b.png".into(), "C:\\notas.pdf".into()]);
     assert_eq!(*changes.borrow(), vec!["C:\\a.png".to_string(), "C:\\b.png".to_string()], "só os novos");
     assert_eq!(*rejects.borrow(), vec!["C:\\notas.pdf".to_string()]);
-    assert_eq!(ui.get_prop(zone, "files").unwrap(), PropValue::String("C:\\a.png;C:\\b.png".into()), "a lista inteira fica em `files`");
+    assert_eq!(ui.get_prop(zone, "files").unwrap(), PropValue::List(vec!["C:\\a.png".into(), "C:\\b.png".into()]), "a lista inteira fica em `files`");
     // Com o "Todos os arquivos", o PDF entra.
     ui.set_prop(zone, "filter", "Imagens|*.png|Todos os arquivos|*.*").unwrap();
     ui.drop_files(form, at, vec!["C:\\notas.pdf".into()]);

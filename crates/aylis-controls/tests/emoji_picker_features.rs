@@ -192,7 +192,7 @@ fn group_icons_and_empty_text_come_from_properties() {
     // Ícone do Aylis pelo nome (desenhado como ícone, não como texto), um texto qualquer e,
     // vazio, o de sempre.
     ui.set_prop(picker, "filter", "").unwrap();
-    ui.set_prop(picker, "group_icons", "clock;★;;").unwrap();
+    ui.set_prop(picker, "group_icons", ["clock", "★", "", ""]).unwrap();
     assert_eq!(ui.prop_info(picker, "group_icons").unwrap().kind, PropKind::List);
     let drawn = paint(&mut ui, form);
     assert!(!drawn.iter().any(|t| t == "clock" || t == "🕘"), "o ícone \"clock\" no lugar do 🕘");

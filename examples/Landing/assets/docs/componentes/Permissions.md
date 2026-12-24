@@ -10,7 +10,7 @@ Consulta e pede as permissões do aparelho (câmera, microfone, localização, n
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `permissions` | Permissões | lista de textos (separados por `;`) | As permissões que o app usa, separadas por `;` (`camera;location`): a publicação as declara e o `request_all` pede todas. |
+| `permissions` | Permissões | lista de textos (`["a", "b"]`) | As permissões que o app usa (`["camera", "location"]`): a publicação as declara e o `request_all` pede todas. |
 | `reasons` | Motivos | lista de `PermissionReason` | Por que o app usa cada uma (o iOS mostra ao pedir), em JSON (`PERMISSION_REASON`): `[{"permission": "camera", "reason": "Para a foto do perfil"}]`. |
 
 ## Eventos

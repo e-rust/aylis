@@ -2,7 +2,7 @@
 //! já passou pelo acesso, pela permissão e pelos limites: aqui só se evita rodar o handler de novo.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::Thread;
 use std::time::{Duration, Instant};
 
@@ -10,6 +10,7 @@ use hyper::body::Bytes;
 use serde_json::Value;
 use tokio::sync::watch;
 
+use crate::compression::{Encoding, Packed};
 use crate::context::{ApiContext, ApiError, ApiRequest, ApiResponse, Source};
 use crate::limits::code;
 use crate::model::ApiCacheBy;
@@ -77,21 +78,21 @@ pub(crate) fn names(patterns: &[String], request: &ApiRequest) -> Vec<String> {
 pub(crate) struct Saved {
     headers: Vec<(String, String)>,
     body: Bytes,
-    /// O mesmo corpo em gzip, feito para o primeiro que pede.
-    packed: OnceLock<Option<Bytes>>,
+    packed: Packed,
 }
 
 impl Saved {
-    /// `gzip`: quem chamou aceita a resposta compactada.
-    pub fn response(&self, gzip: bool) -> ApiResponse {
-        self.reply(gzip).with_header("cache-status", "Aylis; hit")
+    /// `encoding`: como compactar para quem chamou.
+    pub fn response(&self, encoding: Option<Encoding>) -> ApiResponse {
+        self.reply(encoding).with_header("cache-status", "Aylis; hit")
     }
 
-    fn reply(&self, gzip: bool) -> ApiResponse {
+    fn reply(&self, encoding: Option<Encoding>) -> ApiResponse {
         let r = ApiResponse { status: 200, headers: self.headers.clone(), body: Vec::new(), source: None };
-        let packed = if gzip && can_pack_response(&r) { self.packed.get_or_init(|| crate::files::gzip(&self.body)).clone() } else { None };
+        let encoding = encoding.filter(|_| can_pack_response(&r));
+        let packed = encoding.and_then(|e| Some((self.packed[e as usize].get_or_init(|| crate::compression::pack(&self.body, e)).clone()?, e)));
         match packed {
-            Some(bytes) => ApiResponse { source: Some(Source::Shared(bytes)), ..as_packed(r) },
+            Some((bytes, e)) => ApiResponse { source: Some(Source::Shared(bytes)), ..as_packed(r, e) },
             None => ApiResponse { source: Some(Source::Shared(self.body.clone())), ..r },
         }
     }
@@ -100,27 +101,29 @@ impl Saved {
 /// O corpo desta resposta pode ir compactado.
 fn can_pack_response(r: &ApiResponse) -> bool {
     let header = |name: &str| r.headers.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str());
-    r.source.is_none() && header("content-encoding").is_none() && header("content-type").is_some_and(crate::files::can_pack) && !header("cache-control").is_some_and(|v| v.contains("no-transform"))
+    // Uma parte (206) conta os bytes do original.
+    r.status != 206 && r.source.is_none() && header("content-encoding").is_none() && header("content-type").is_some_and(crate::files::can_pack) && !header("cache-control").is_some_and(|v| v.contains("no-transform"))
 }
 
-/// Os cabeçalhos de um corpo em gzip: é outro conteúdo, com outro `ETag`.
-fn as_packed(mut r: ApiResponse) -> ApiResponse {
+/// Os cabeçalhos de um corpo compactado: é outro conteúdo, com outro `ETag`.
+fn as_packed(mut r: ApiResponse, encoding: Encoding) -> ApiResponse {
     for (name, value) in &mut r.headers {
         if name.eq_ignore_ascii_case("etag") && value.ends_with('"') {
-            value.insert_str(value.len() - 1, "-gz");
+            value.insert_str(value.len() - 1, encoding.mark());
         }
     }
-    r.with_header("content-encoding", "gzip")
+    r.with_header("content-encoding", encoding.name())
 }
 
 /// Compacta a resposta, se vale a pena.
-pub(crate) fn pack(mut r: ApiResponse) -> ApiResponse {
+pub(crate) fn pack(mut r: ApiResponse, encoding: Option<Encoding>) -> ApiResponse {
+    let Some(encoding) = encoding else { return r };
     if !(200..300).contains(&r.status) || !can_pack_response(&r) {
         return r;
     }
-    let Some(bytes) = crate::files::gzip(&r.body) else { return r };
+    let Some(bytes) = crate::compression::pack(&r.body, encoding) else { return r };
     r.body = Vec::new();
-    ApiResponse { source: Some(Source::Shared(bytes)), ..as_packed(r) }
+    ApiResponse { source: Some(Source::Shared(bytes)), ..as_packed(r, encoding) }
 }
 
 /// Espera a resposta de quem já está rodando; some com ele se ela não serve para os outros.
@@ -280,7 +283,7 @@ impl Cache {
     fn keep(&self, key: &str, id: u64, saved: &Arc<Saved>, time: Duration) {
         let now = Instant::now();
         let mut state = self.state();
-        let size = OVERHEAD + key.len() + saved.body.len() + saved.packed.get().and_then(|p| p.as_ref()).map_or(0, Bytes::len) + saved.headers.iter().map(|(n, v)| n.len() + v.len()).sum::<usize>();
+        let size = OVERHEAD + key.len() + saved.body.len() + saved.packed.iter().filter_map(|p| p.get()?.as_ref()).map(Bytes::len).sum::<usize>() + saved.headers.iter().map(|(n, v)| n.len() + v.len()).sum::<usize>();
         // Uma resposta enorme não tira todas as outras.
         if size > state.limit / 4 {
             return;
@@ -311,7 +314,7 @@ pub(crate) struct Fill {
 
 impl Fill {
     /// A resposta do handler com os cabeçalhos do cache; guarda a que pode ser guardada.
-    pub fn finish(self, rule: &Rule, gzip: bool, result: Result<ApiResponse, ApiError>) -> Result<ApiResponse, ApiError> {
+    pub fn finish(self, rule: &Rule, encoding: Option<Encoding>, result: Result<ApiResponse, ApiError>) -> Result<ApiResponse, ApiError> {
         let mut r = result?;
         let has = |r: &ApiResponse, name: &str| r.headers.iter().any(|(n, _)| n.eq_ignore_ascii_case(name));
         // O que é de uma pessoa só, ou o que o handler mandou não guardar.
@@ -329,8 +332,8 @@ impl Fill {
         if !rule.vary.is_empty() {
             r = r.with_header("vary", rule.vary.clone());
         }
-        let saved = Arc::new(Saved { headers: r.headers, body: r.body.into(), packed: OnceLock::new() });
-        let reply = saved.reply(gzip);
+        let saved = Arc::new(Saved { headers: r.headers, body: r.body.into(), packed: Packed::default() });
+        let reply = saved.reply(encoding);
         self.cache.keep(&self.key, self.id, &saved, self.time);
         let _ = self.done.send(Some(saved.clone()));
         Ok(reply.with_header("cache-status", "Aylis; fwd=miss"))
@@ -358,7 +361,7 @@ mod tests {
 
     fn put(cache: &Arc<Cache>, key: &str, names: &[&str], body: &str, time: Duration) {
         let Found::Lead(fill) = cache.find(key, true, || names.iter().map(|n| n.to_string()).collect(), time) else { panic!("{key} já estava") };
-        fill.finish(&rule(), false, Ok(ApiResponse::text(body))).unwrap();
+        fill.finish(&rule(), None, Ok(ApiResponse::text(body))).unwrap();
     }
 
     fn get(cache: &Arc<Cache>, key: &str) -> Option<String> {
@@ -418,10 +421,10 @@ mod tests {
         // Limpo no meio: quem já esperava recebe, e quem chega depois roda de novo.
         cache.clear("x");
         let Found::Lead(second) = cache.find("a", true, names, MINUTE) else { panic!() };
-        fill.finish(&rule(), false, Ok(ApiResponse::text("velho"))).unwrap();
+        fill.finish(&rule(), None, Ok(ApiResponse::text("velho"))).unwrap();
         assert_eq!(&waiting.borrow().as_ref().unwrap().body[..], b"velho");
         assert!(matches!(cache.find("a", true, names, MINUTE), Found::Wait(_)), "o velho não entra no lugar do novo");
-        second.finish(&rule(), false, Ok(ApiResponse::text("novo"))).unwrap();
+        second.finish(&rule(), None, Ok(ApiResponse::text("novo"))).unwrap();
         assert_eq!(get(&cache, "a").as_deref(), Some("novo"));
 
         // Uma falha ou uma resposta que não se guarda solta quem espera.
@@ -429,7 +432,7 @@ mod tests {
             cache.clear(ALL);
             let Found::Lead(fill) = cache.find("a", true, names, MINUTE) else { panic!() };
             let Found::Wait(waiting) = cache.find("a", true, names, MINUTE) else { panic!() };
-            let _ = fill.finish(&rule(), false, refused);
+            let _ = fill.finish(&rule(), None, refused);
             assert!(waiting.has_changed().is_err() && waiting.borrow().is_none() && cache.is_empty());
         }
         consistent(&cache);

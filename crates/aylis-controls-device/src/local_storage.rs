@@ -28,7 +28,7 @@ use aylis_core::{Component, EventCtx, MethodInfo, PropValue, Ui, properties, sto
 /// ele pode refazer, que o sistema apaga quando falta espaço. As duas voltam já criadas, e vazias
 /// (o texto) no navegador, que não tem disco.
 ///
-/// A chave não pode ser vazia nem ter `;` (o separador da lista do `keys`).
+/// A chave não pode ser vazia.
 #[derive(Default)]
 pub struct LocalStorage {
     /// Vai na frente de toda chave deste componente.
@@ -39,9 +39,6 @@ impl LocalStorage {
     fn full(&self, key: &str) -> Result<String, String> {
         if key.is_empty() {
             return Err(aylis_core::messages::t("A chave não pode ser vazia."));
-        }
-        if key.contains(';') {
-            return Err(aylis_core::messages::t("A chave não pode ter ';'."));
         }
         Ok(format!("{}{key}", self.scope()))
     }
@@ -117,7 +114,7 @@ impl Component for LocalStorage {
             "write" => self.write(ctx.ui, &text(0), &text(1)).map(|_| PropValue::Null),
             "remove" => self.remove(ctx.ui, &text(0)).map(|_| PropValue::Null),
             "contains" => Ok(PropValue::Bool(self.contains(ctx.ui, &text(0)))),
-            "keys" => Ok(PropValue::String(self.keys(ctx.ui).join(";"))),
+            "keys" => Ok(PropValue::List(self.keys(ctx.ui))),
             "clear" => self.clear(ctx.ui).map(|_| PropValue::Null),
             "data_dir" => Ok(PropValue::String(storage::data_dir(ctx.ui).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default())),
             "cache_dir" => Ok(PropValue::String(storage::cache_dir(ctx.ui).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default())),

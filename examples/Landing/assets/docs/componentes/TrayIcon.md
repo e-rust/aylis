@@ -10,7 +10,7 @@
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `icons` | Ícones | texto | Arquivos dos quadros (PNG, ICO), separados por `;`: um = parado; vários = animação. |
+| `icons` | Ícones | lista de textos (`["a", "b"]`) | Arquivos dos quadros (PNG, ICO): um = parado; vários = animação. |
 | `interval` | Intervalo | duração (ms) | Tempo de cada quadro da animação (ms). |
 | `badge` | Selo | texto | Indicador: vazio, `•` ou um texto curto (`3`, `9+`). |
 | `badge_color` | Cor do selo | cor | A cor do fundo do indicador (vazia: o `danger` do tema). |

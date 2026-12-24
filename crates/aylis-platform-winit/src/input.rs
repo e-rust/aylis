@@ -31,7 +31,7 @@ pub(crate) fn key_event(event: &winit::event::KeyEvent, modifiers: Modifiers) ->
 /// A tecla física. Os nomes do `KeyCode` do winit são os do `code` do DOM (a web traduz o
 /// `KeyboardEvent.code`; o Android, o keycode do sistema), menos `SuperLeft`/`SuperRight`, que o
 /// `KeyCode::from_name` aceita.
-fn code(physical: PhysicalKey) -> KeyCode {
+pub(crate) fn code(physical: PhysicalKey) -> KeyCode {
     match physical {
         PhysicalKey::Code(code) => KeyCode::from_name(&format!("{code:?}")).unwrap_or_default(),
         PhysicalKey::Unidentified(_) => KeyCode::Unidentified,

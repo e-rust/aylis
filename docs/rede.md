@@ -90,7 +90,7 @@ ui.spawn_local(form, futuro, |ui, resposta| { /* Result<HttpResponse, String> */
 | Propriedade | O que é |
 |---|---|
 | `url` | O endereço `wss://` (o `ws://` só para este computador, ou com `allow_insecure`) |
-| `protocols` | Os subprotocolos oferecidos (separados por `;`) |
+| `protocols` | Os subprotocolos oferecidos |
 | `headers` | Os cabeçalhos da abertura (no navegador não valem: o `WebSocket` dele não deixa) |
 | `active` | Conecta (fora do designer); desligado, fecha |
 | `auto_reconnect` | Caiu sem o app pedir: tenta de novo (ligado) |

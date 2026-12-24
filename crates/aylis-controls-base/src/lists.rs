@@ -135,11 +135,6 @@ impl Rows {
     }
 }
 
-fn split_items(items: &str) -> Vec<String> {
-    // `;` ou quebra de linha.
-    if items.is_empty() { Vec::new() } else { items.split([';', '\n']).map(|s| s.trim_end_matches('\r').to_string()).collect() }
-}
-
 /// Moldura padrão (fundo e borda do estilo).
 fn frame(canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) -> RectF {
     let s = ctx.style;
@@ -171,7 +166,7 @@ fn key_index(key: Key, current: i64, count: usize, page: usize) -> Option<usize>
 // ---------------------------------------------------------------------------
 // ListBox
 
-/// Lista de opções: `items` separados por `;`, `item_index`
+/// Lista de opções: `items` são os itens e `item_index`, o
 /// escolhido. Setas, Home/End, PageUp/PageDown e a roda navegam; `on_change` traz o texto
 /// e `on_dbl_click` funciona como sempre.
 ///
@@ -181,8 +176,8 @@ fn key_index(key: Key, current: i64, count: usize, page: usize) -> Option<usize>
 /// `on_change` traz os textos selecionados separados por `;`. `item_index` é o item atual.
 pub struct ListBox {
     pub base: ControlBase,
-    /// Os itens, separados por `;`.
-    pub items: String,
+    /// Os itens.
+    pub items: Vec<String>,
     /// O item escolhido (o atual, com `multi_select`), a partir de 0; -1: nenhum.
     pub item_index: i64,
     /// Altura de cada linha, em pontos.
@@ -206,7 +201,7 @@ impl Default for ListBox {
         base.set_can_focus(true).set_cursor(CursorShape::Pointer);
         Self { overscroll: aylis_core::Overscroll::Auto,
             base,
-            items: String::new(),
+            items: Vec::new(),
             item_index: -1,
             item_height: 28.0,
             multi_select: false,
@@ -227,10 +222,10 @@ impl ListBox {
         l
     }
 
-    /// Troca os itens (pela API, sem o limite de usar `;` no texto).
+    /// Troca os itens.
     pub fn set_items(&mut self, items: &[String]) {
         self.list = items.to_vec();
-        self.items = items.join(";");
+        self.items = self.list.clone();
         if self.item_index >= self.list.len() as i64 {
             self.item_index = -1;
         }
@@ -241,7 +236,7 @@ impl ListBox {
 
     pub fn add_item(&mut self, item: &str) {
         self.list.push(item.to_string());
-        self.items = self.list.join(";");
+        self.items = self.list.clone();
         self.marks.push(false);
     }
 
@@ -299,7 +294,7 @@ impl ListBox {
 
     fn sync(&mut self, name: &str) {
         if name == "items" {
-            self.list = split_items(&self.items);
+            self.list = self.items.clone();
         }
         if self.item_index >= self.list.len() as i64 {
             self.item_index = -1;
@@ -405,7 +400,7 @@ impl Component for ListBox {
 
     properties! {
         overscroll: aylis_core::Overscroll => "Behavior",
-        items: String as List => "Data",
+        items: Vec<String> => "Data",
         item_index: i64 [index(count)] => "Data",
         item_height: f32 [min(0.0), max(10000.0)] => "Appearance",
         multi_select: bool => "Behavior",
@@ -575,13 +570,13 @@ impl aylis_core::DragDrop for ListBox {
 // RadioGroup
 
 /// Grupo de opções exclusivas com título e moldura. `items`
-/// separados por `;`, `item_index` escolhido, `columns` colunas. `on_change` traz o texto.
+/// são as opções, `item_index` a escolhida, `columns` colunas. `on_change` traz o texto.
 pub struct RadioGroup {
     pub base: ControlBase,
     /// O título na moldura.
     pub caption: String,
-    /// As opções, separadas por `;`.
-    pub items: String,
+    /// As opções.
+    pub items: Vec<String>,
     /// A opção escolhida, a partir de 0; -1: nenhuma.
     pub item_index: i64,
     /// Em quantas colunas as opções se distribuem.
@@ -593,7 +588,7 @@ impl Default for RadioGroup {
     fn default() -> Self {
         let mut base = ControlBase::new(200.0, 120.0);
         base.set_can_focus(true).set_cursor(CursorShape::Pointer);
-        Self { base, caption: String::new(), items: String::new(), item_index: -1, columns: 1, focus_index: Cell::new(0) }
+        Self { base, caption: String::new(), items: Vec::new(), item_index: -1, columns: 1, focus_index: Cell::new(0) }
     }
 }
 
@@ -602,11 +597,11 @@ const RADIO_ROW: f32 = 28.0;
 
 impl RadioGroup {
     pub fn new(caption: &str, items: &[&str]) -> Self {
-        Self { caption: caption.into(), items: items.join(";"), ..Default::default() }
+        Self { caption: caption.into(), items: aylis_core::texts(items.iter().copied()), ..Default::default() }
     }
 
     fn item_count(&self) -> usize {
-        split_items(&self.items).len()
+        self.items.len()
     }
 
     /// A opção marcada, lida e pintada: o `item_index` gravado cortado de -1 à última (o form
@@ -616,7 +611,7 @@ impl RadioGroup {
     }
 
     pub fn text(&self) -> String {
-        usize::try_from(self.current()).ok().and_then(|i| split_items(&self.items).get(i).cloned()).unwrap_or_default()
+        usize::try_from(self.current()).ok().and_then(|i| self.items.get(i).cloned()).unwrap_or_default()
     }
 
     /// Quantas linhas as opções ocupam: com `columns`, elas descem pela primeira coluna e depois
@@ -691,7 +686,7 @@ impl Component for RadioGroup {
 
     properties! {
         caption: String => "Appearance",
-        items: String => "Data",
+        items: Vec<String> => "Data",
         item_index: i64 [index(item_count)] => "Data",
         columns: u32 [min(1.0), max(64.0)] => "Appearance";
         events: on_change: String
@@ -700,7 +695,7 @@ impl Component for RadioGroup {
     // As opções para leitores de tela e automação.
 
     fn pointer_down(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
-        let count = split_items(&self.items).len();
+        let count = self.items.len();
         if let Some(i) = (0..count).find(|&i| self.cell(i).contains(event.position)) {
             self.choose(ctx, i);
         }
@@ -720,7 +715,7 @@ impl Component for RadioGroup {
         text.h_align = TextAlign::Leading;
         paint_group_frame(canvas, ctx, &self.caption);
         let primary = theme.color("primary");
-        for (i, item) in split_items(&self.items).iter().enumerate() {
+        for (i, item) in self.items.iter().enumerate() {
             let cell = self.cell(i);
             let dot = RectF::new(cell.x, cell.y + (RADIO_ROW - 18.0) / 2.0, 18.0, 18.0);
             let on = i as i64 == self.current();
@@ -747,7 +742,7 @@ impl aylis_core::LayoutHooks for RadioGroup {
 
 impl aylis_core::AccessibleItems for RadioGroup {
     fn access_items(&self, _: &aylis_core::Ui, _: aylis_core::ComponentId) -> Vec<AccessItem> {
-        split_items(&self.items)
+        self.items.clone()
             .into_iter()
             .enumerate()
             .map(|(i, t)| AccessItem::new(ItemRole::Radio, t).checked(i as i64 == self.current()).selected(i as i64 == self.current()).rect(self.cell(i)))
@@ -755,7 +750,7 @@ impl aylis_core::AccessibleItems for RadioGroup {
     }
 
     fn access_action(&mut self, ctx: &mut EventCtx<'_>, index: usize, _: ItemAction) -> bool {
-        if index >= split_items(&self.items).len() {
+        if index >= self.items.len() {
             return false;
         }
         self.choose(ctx, index);

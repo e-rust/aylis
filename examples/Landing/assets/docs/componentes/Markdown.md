@@ -75,8 +75,8 @@ impl FrmMarkdownPreview {
 |---|---|---|---|
 | `highlight_mode` | Modo de destaque | um de: `phrase`, `words` | Como o `highlight` acha o texto: a frase inteira ou cada termo. |
 | `selectable` | Selecionável | lógico | O texto pode ser selecionado e copiado (o padrão). Desligado: sem seleção e sem foco. |
-| `spans` | Trechos com estilo | lista de textos (separados por `;`) | Os esquemas de link que viram trecho com estilo (`mention` em `[Ana](mention:42)`): o estilo `Markdown.mention` do tema, e o clique dispara `on_span_click`. |
-| `code_renderers` | Desenhistas de bloco | lista de textos (separados por `;`) | As linguagens que o app desenha (`mermaid; plantuml`): o bloco vira a área de um componente filho do `Markdown` (o primeiro filho no primeiro desses blocos, e assim por diante), na altura do componente. |
+| `spans` | Trechos com estilo | lista de textos (`["a", "b"]`) | Os esquemas de link que viram trecho com estilo (`mention` em `[Ana](mention:42)`): o estilo `Markdown.mention` do tema, e o clique dispara `on_span_click`. |
+| `code_renderers` | Desenhistas de bloco | lista de textos (`["a", "b"]`) | As linguagens que o app desenha (`["mermaid", "plantuml"]`): o bloco vira a área de um componente filho do `Markdown` (o primeiro filho no primeiro desses blocos, e assim por diante), na altura do componente. |
 | `csv_separator` | Separador do CSV | um de: `auto`, `comma`, `semicolon`, `tab` | O separador das colunas na prévia dos blocos `csv` (`auto`: achado pelo texto). |
 
 ### Dados
@@ -90,7 +90,7 @@ impl FrmMarkdownPreview {
 | `highlight` | Destacar | texto | O texto a destacar na página (sem diferença de maiúsculas), como o achado de uma busca: cada ocorrência ganha um fundo, e a página rola até a primeira. |
 | `code_open` | Blocos abertos | lista de números (separados por `;`) | Os números dos blocos de código abertos (na ordem do texto, a partir de 0), separados por `;`: o app guarda (pelo `on_code_toggle`) e devolve no `on_bind` de uma lista. |
 | `code_raw` | Blocos como código | lista de números (separados por `;`) | Os números dos blocos com prévia que mostram o código (como o `code_open`). |
-| `visited_links` | Links visitados | lista de textos (separados por `;`) | Os links já abertos, separados por `;`: o controle acrescenta o que a pessoa clica, e o app pode pôr os de antes (ou limpar). Pintados com o estilo `Markdown.link_visited`. |
+| `visited_links` | Links visitados | lista de textos (`["a", "b"]`) | Os links já abertos: o controle acrescenta o que a pessoa clica, e o app pode pôr os de antes (ou limpar). Pintados com o estilo `Markdown.link_visited`. |
 
 ## Eventos
 

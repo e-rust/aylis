@@ -24,10 +24,9 @@ fn tone<'a>(variant: &'a str, default: &'a str) -> &'a str {
     }
 }
 
-/// Divide uma lista "a;b;c" (vazia = nenhum item).
-fn split_items(items: &str) -> Vec<&str> {
-    // `;` ou quebra de linha.
-    if items.is_empty() { Vec::new() } else { items.split([';', '\n']).map(|s| s.trim_end_matches('\r')).collect() }
+/// Os itens de uma lista.
+fn split_items(items: &[String]) -> Vec<&str> {
+    items.iter().map(String::as_str).collect()
 }
 
 // ===========================================================================
@@ -760,10 +759,10 @@ impl Component for Avatar {
 /// opção escolhida. Setas trocam a opção com o foco.
 pub struct SegmentedControl {
     pub base: ControlBase,
-    /// As opções, separadas por `;` (`Tela;Janela;Área`).
-    pub items: String,
-    /// Os ícones das opções, na mesma ordem, separados por `;`; vazio: só o texto.
-    pub icons: String,
+    /// As opções (`["Tela", "Janela", "Área"]`).
+    pub items: Vec<String>,
+    /// Os ícones das opções, na mesma ordem; vazio: só o texto.
+    pub icons: Vec<String>,
     /// A opção escolhida (a partir de 0).
     pub item_index: i64,
     /// Posição animada da marcação (de onde saiu, quando).
@@ -775,7 +774,7 @@ impl Default for SegmentedControl {
     fn default() -> Self {
         let mut base = ControlBase::new(240.0, 34.0);
         base.set_can_focus(true).set_cursor(CursorShape::Pointer);
-        Self { base, items: "Um;Dois;Três".into(), icons: String::new(), item_index: 0, slide: Cell::new((0.0, -1.0)), shown: Cell::new(0.0) }
+        Self { base, items: aylis_core::texts(["Um", "Dois", "Três"]), icons: Vec::new(), item_index: 0, slide: Cell::new((0.0, -1.0)), shown: Cell::new(0.0) }
     }
 }
 
@@ -837,8 +836,8 @@ impl SegmentedControl {
 }
 
 impl SegmentedControl {
-    pub fn new(items: &str) -> Self {
-        Self { items: items.into(), ..Default::default() }
+    pub fn new(items: &[&str]) -> Self {
+        Self { items: aylis_core::texts(items.iter().copied()), ..Default::default() }
     }
 
     fn count(&self) -> usize {
@@ -870,8 +869,8 @@ impl Component for SegmentedControl {
     leaf_control!("SegmentedControl");
 
     properties! {
-        items: String => "Data",
-        icons: String => "Appearance",
+        items: Vec<String> => "Data",
+        icons: Vec<String> => "Appearance",
         item_index: i64 [index(count)] => "Data";
         events: on_change: i64
     }
@@ -1290,8 +1289,8 @@ impl LevelMeter {
 /// escolhem a parte, Home/End vão às pontas, Enter ou Espaço navegam.
 pub struct Breadcrumb {
     pub base: ControlBase,
-    /// As partes da trilha, separadas por `;`; a última é a atual.
-    pub items: String,
+    /// As partes da trilha; a última é a atual.
+    pub items: Vec<String>,
     /// As partes desenhadas (o índice e o retângulo); as do começo que não couberam viram "…".
     hits: RefCell<Vec<(usize, RectF)>>,
     hover: Cell<Option<usize>>,
@@ -1305,7 +1304,7 @@ impl Default for Breadcrumb {
     fn default() -> Self {
         let mut base = ControlBase::new(320.0, 28.0);
         base.set_can_focus(true);
-        Self { base, items: "Início;Pasta;Atual".into(), hits: RefCell::default(), hover: Cell::new(None), pressed: None, focus: 0 }
+        Self { base, items: aylis_core::texts(["Início", "Pasta", "Atual"]), hits: RefCell::default(), hover: Cell::new(None), pressed: None, focus: 0 }
     }
 }
 
@@ -1336,7 +1335,7 @@ impl Component for Breadcrumb {
     }
 
     properties! {
-        items: String as List => "Data";
+        items: Vec<String> => "Data";
         events: on_change: i64
     }
 
@@ -1654,7 +1653,7 @@ impl Component for SeekBar {
         if played > 0.0 {
             canvas.fill_rect(RectF::new(track.x, track.y, played, thick), thick / 2.0, &Brush::Solid(primary));
         }
-        for m in split_items(&self.markers) {
+        for m in self.markers.split(';') {
             if let Ok(t) = m.trim().replace(',', ".").parse::<f64>() {
                 let x = track.x + track.width * frac(t);
                 canvas.fill_rect(RectF::new(x - 1.5, track.y - 3.0, 3.0, thick + 6.0), 1.5, &Brush::Solid(ctx.theme.color("warning")));

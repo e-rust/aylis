@@ -4,7 +4,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use aylis_core::{Brush, Canvas, Color, Component, ComponentId, ControlBase, EventArgs, EventCtx, Image, ImageFit, ImageSource, MethodInfo, PaintCtx, PropKind, PropValue, RectF, TextAlign, Ui, properties};
+use aylis_core::{Bounds, Brush, Canvas, Color, Component, ComponentId, ControlBase, EventArgs, EventCtx, Image, ImageFit, ImageSource, MethodInfo, PaintCtx, PropKind, PropValue, RectF, TextAlign, Ui, properties};
 
 use crate::camera::{CameraCaps, CameraQuality, CameraRequest};
 use crate::video::{Frame, Frames};
@@ -43,8 +43,9 @@ pub struct CameraView {
     /// Como a imagem ocupa o controle: `contain` (inteira), `cover` (cobre, cortando as
     /// bordas), `stretch`, `center` ou `original`.
     pub fit: ImageFit,
-    /// O raio dos cantos arredondados, em pontos (0: retos).
-    pub radius: f32,
+    /// O raio dos cantos, em pontos: um número ou `[cima-esquerda, cima-direita, baixo-direita,
+    /// baixo-esquerda]` (0: retos).
+    pub radius: Bounds,
     /// O tamanho pedido: `low` (até 640x480), `medium` (até 1280x960), `high` (até
     /// 1920x1440) ou `max` (o maior do aparelho).
     pub quality: CameraQuality,
@@ -85,7 +86,7 @@ impl Default for CameraView {
             active: false,
             mirror: false,
             fit: ImageFit::Cover,
-            radius: 0.0,
+            radius: Bounds::ZERO,
             quality: CameraQuality::default(),
             resolution: String::new(),
             torch: false,
@@ -113,9 +114,9 @@ impl CameraView {
         self.caps.lock().ok()?.clone()
     }
 
-    /// Os tamanhos da câmera aberta, do maior para o menor (`4032x3024;1920x1080;...`).
-    pub fn sizes(&self) -> String {
-        self.caps().map(|c| c.sizes.iter().map(|(w, h)| format!("{w}x{h}")).collect::<Vec<_>>().join(";")).unwrap_or_default()
+    /// Os tamanhos da câmera aberta, do maior para o menor (`["4032x3024", "1920x1080"]`).
+    pub fn sizes(&self) -> Vec<String> {
+        self.caps().map(|c| c.sizes.iter().map(|(w, h)| format!("{w}x{h}")).collect()).unwrap_or_default()
     }
 
     /// O tamanho dos quadros de agora (`1280x960`; vazio antes do primeiro).
@@ -134,7 +135,7 @@ impl CameraView {
         self.caps().is_some_and(|c| c.has_flash)
     }
 
-    fn set_sizes(&mut self, _: String) {}
+    fn set_sizes(&mut self, _: Vec<String>) {}
     fn set_frame_size(&mut self, _: String) {}
     fn set_has_flash(&mut self, _: bool) {}
 
@@ -618,14 +619,14 @@ impl Component for CameraView {
         active: bool => "Behavior",
         mirror: bool => "Appearance",
         fit: ImageFit => "Appearance",
-        radius: f32 => "Appearance",
+        radius: Bounds => "Appearance",
         quality: CameraQuality => "Behavior",
         resolution: String => "Behavior",
         torch: bool => "Behavior",
         record_audio: bool => "Behavior",
         microphone: String => "Behavior";
         events: on_error: String, on_ready: (), on_recorded: String, on_photo: String;
-        computed: sizes: String => sizes / set_sizes, frame_size: String => frame_size / set_frame_size, has_flash: bool => has_flash / set_has_flash
+        computed: sizes: Vec<String> => sizes / set_sizes, frame_size: String => frame_size / set_frame_size, has_flash: bool => has_flash / set_has_flash
     }
 
     fn methods(&self) -> &'static [MethodInfo] {
@@ -689,10 +690,10 @@ impl Component for CameraView {
             f.want = ((r.width * scale).round().max(0.0) as u32, (r.height * scale).round().max(0.0) as u32);
         }
         canvas.save();
-        if self.radius > 0.0 {
-            canvas.clip_round_rect(r, self.radius);
-        } else {
+        if self.radius == Bounds::ZERO {
             canvas.clip_rect(r);
+        } else {
+            aylis_core::ClipShape::from_corners(self.radius).clip(canvas, r);
         }
         canvas.fill_rect(r, 0.0, &Brush::Solid(ctx.colors.fill.unwrap_or(Color::rgb(0x11, 0x11, 0x11))));
         let frame = self.frames.lock().ok().and_then(|f| f.queue.back().cloned());

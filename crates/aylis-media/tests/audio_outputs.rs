@@ -104,11 +104,11 @@ fn audio_output_sound_and_mixer_as_components() {
 
     // A lista de saídas.
     let outputs = ui.add(AudioOutput::default(), root);
-    let names = ui.get_prop(outputs, "devices").unwrap().to_str().unwrap().to_string();
+    let names = ui.get_prop(outputs, "devices").unwrap().to_list().unwrap();
     assert!(!names.is_empty(), "devices");
     let default = ui.get_prop(outputs, "default_device").unwrap().to_str().unwrap().to_string();
-    assert!(names.split(';').any(|n| n == default), "{default} em {names}");
-    assert_eq!(AudioOutput::devices(&ui, outputs).len(), names.split(';').count());
+    assert!(names.contains(&default), "{default} em {names:?}");
+    assert_eq!(AudioOutput::devices(&ui, outputs).len(), names.len());
 
     // Um Sound toca por cima de si mesmo, até a polifonia.
     let sound = ui.add(Sound::default(), root);

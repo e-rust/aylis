@@ -23,7 +23,7 @@ fn load(server: Value, route: Value) -> (Ui, Calls) {
         base
     };
     let server = merge(json!({ "class": "ApiServer", "name": "apiServer", "port": 0, "base_path": "/api", "log": false, "auth": ["api_key"], "auth_handler": "conferir", "metrics": true }), &server);
-    let cache = merge(json!({ "cache_time": 60_000, "cache_names": "clientes;cliente {id}" }), &route);
+    let cache = merge(json!({ "cache_time": 60_000, "cache_names": ["clientes", "cliente {id}"] }), &route);
     let params = json!([{ "name": "id" }, { "name": "X-Idioma", "place": "header" }]);
     let read = merge(json!({ "class": "ApiRoute", "name": "rotLer", "path": "/clientes/{id}", "handler": "ler", "permission": "ler", "params": params }), &cache);
     let free = merge(json!({ "class": "ApiRoute", "name": "rotLivre", "path": "/livre/{id}", "handler": "ler", "access": "public", "params": params }), &cache);

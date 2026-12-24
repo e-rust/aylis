@@ -238,7 +238,7 @@ fn a_cancelled_request_fires_nothing_and_fetch_is_async() {
     assert!(!ui.get::<HttpClient>(id).unwrap().busy());
 
     // O `fetch` (Rust, async): a resposta no Future, sem os eventos.
-    let got: Rc<RefCell<Option<Result<aylis_core::providers::HttpResponse, String>>>> = Rc::default();
+    let got: Rc<RefCell<Option<Result<aylis_core::providers::HttpResponse, aylis_providers::net::HttpError>>>> = Rc::default();
     let future = HttpClient::fetch(&ui, id, HttpRequest::post("/echo").bearer("xyz").json_text(r#"{"a":1}"#));
     let form = ui.find("frmRede").unwrap();
     let out = got.clone();
@@ -590,8 +590,8 @@ fn http_blocking_works_in_a_worker_thread() {
     assert!(calls.load(Ordering::Relaxed) >= 1, "o aviso do fim");
     // As mesmas regras do componente: o limite, o esquema.
     let big = std::thread::spawn(move || http_blocking(HttpRequest::get(format!("http://127.0.0.1:{port}/big")).max_response_bytes(1000))).join().unwrap();
-    assert!(big.unwrap_err().contains("limite"));
-    assert!(http_blocking(HttpRequest::get("http://example.com/")).unwrap_err().contains("sem TLS"));
+    assert!(big.unwrap_err().message.contains("limite"));
+    assert!(http_blocking(HttpRequest::get("http://example.com/")).unwrap_err().message.contains("sem TLS"));
 }
 
 /// Pedido de um app de gravação: cancelar de outra thread fecha a conexão onde ela estiver
@@ -611,7 +611,7 @@ fn a_request_is_cancelled_from_another_thread() {
         std::thread::sleep(Duration::from_millis(300));
         cancel.cancel();
         let result = worker.join().unwrap();
-        assert_eq!(result.unwrap_err(), HTTP_CANCELLED, "{url}");
+        assert_eq!(result.unwrap_err().message, HTTP_CANCELLED, "{url}");
         assert!(started.elapsed() < Duration::from_millis(800), "{url}: {:?}", started.elapsed());
     }
     // Já cancelado: nem sai.
@@ -619,7 +619,7 @@ fn a_request_is_cancelled_from_another_thread() {
     cancel.cancel();
     let mut request = HttpRequest::get(format!("http://127.0.0.1:{port}/echo"));
     request.cancel = Some(cancel);
-    assert_eq!(std::thread::spawn(move || http_blocking(request)).join().unwrap().unwrap_err(), HTTP_CANCELLED);
+    assert_eq!(std::thread::spawn(move || http_blocking(request)).join().unwrap().unwrap_err().message, HTTP_CANCELLED);
     // O pedido sem cancelamento segue no agente comum.
     let ok = std::thread::spawn(move || http_blocking(HttpRequest::get(format!("http://127.0.0.1:{port}/echo")))).join().unwrap();
     assert_eq!(ok.unwrap().status, 200);

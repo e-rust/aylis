@@ -241,6 +241,16 @@ impl AudioInput {
         tap
     }
 
+    /// Como [`tap_with_limit`](Self::tap_with_limit), entregando noutra taxa e noutros canais, já
+    /// reamostrado: 16 kHz em mono para o reconhecimento de fala, 8 kHz para a telefonia
+    /// ([`g711_encode`](crate::g711_encode)).
+    pub fn tap_as(&self, limit: Option<f64>, rate: u32, channels: u16) -> Tap {
+        let (in_rate, in_channels) = self.format();
+        let tap = Tap::with_format(limit, rate, channels);
+        self.shared.taps.attach(tap.clone(), in_rate.max(1), in_channels.max(1), false);
+        tap
+    }
+
     pub fn is_recording(&self) -> bool {
         self.shared.recording.lock().is_ok_and(|r| r.is_some())
     }

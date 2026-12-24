@@ -26,12 +26,16 @@ mod auth;
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
 mod cache;
 mod components;
+#[cfg(all(feature = "server", not(target_arch = "wasm32")))]
+mod compression;
 mod context;
 mod crud;
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
 mod files;
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
 mod form;
+#[cfg(all(feature = "server", not(target_arch = "wasm32")))]
+mod guard;
 #[cfg(all(feature = "stats", not(target_arch = "wasm32")))]
 mod history;
 #[cfg(all(feature = "https", not(target_arch = "wasm32")))]
@@ -88,5 +92,5 @@ pub use context::ApiLock;
 pub use limits::{ApiRepeated, ApiSaved, ApiSharedStore};
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
 pub use metrics::{ApiMetric, TIME_BUCKETS};
-pub use model::{ApiAccess, ApiAuth, ApiBusy, ApiCacheBy, ApiDocs, ApiFilesSource, ApiInherit, ApiMethod, ApiParam, ApiRateBy, ApiRepeat, ApiReply, ApiRouteKind, ApiRule, ApiRuleKind, ParamPlace, ParamType};
+pub use model::{ApiAccess, ApiAuth, ApiBusy, ApiCacheBy, ApiCompression, ApiCompressionChoice, ApiDocs, ApiFilesSource, ApiInherit, ApiMethod, ApiParam, ApiRateBy, ApiRepeat, ApiReply, ApiRouteKind, ApiRule, ApiRuleKind, ApiStats, ParamPlace, ParamType};
 pub use sessions::{ApiSession, ApiSessionStore, ApiTokens};

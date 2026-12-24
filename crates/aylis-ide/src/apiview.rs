@@ -7,9 +7,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use aylis_api::model::{self, ApiPage, Module, Problem, Provider, Route, ServerInfo, Site};
-use aylis_api::{API_PARAM_RECORD, API_REPLY_RECORD, ApiAccess, ApiBusy, ApiCacheBy, ApiDocs, ApiFilesSource, ApiMethod, ApiParam, ApiRateBy, ApiRepeat, ApiRouteKind, ParamPlace};
+use aylis_api::{API_PARAM_RECORD, API_REPLY_RECORD, ApiAccess, ApiBusy, ApiCacheBy, ApiCompressionChoice, ApiDocs, ApiFilesSource, ApiMethod, ApiParam, ApiRateBy, ApiRepeat, ApiRouteKind, ParamPlace};
 use aylis_controls::{Button, CheckBox, ComboBox, Edit, Label, Layout, Memo, MenuItem, PopupMenu, ScrollBox};
-use aylis_core::{Align, ComponentId, ModalResult, PropEnum, Ui};
+use aylis_core::{Align, ComponentId, ModalResult, PropEnum, PropValue, Ui};
 use serde_json::{Value, json};
 
 use crate::app::{Ids, refresh};
@@ -128,7 +128,11 @@ fn change(state: &Shared, form: &str, f: impl FnOnce(&mut Document) -> Result<()
 /// Grava as propriedades sem abrir um passo do desfazer (quem chama já abriu).
 fn set_all(doc: &mut Document, id: ComponentId, values: &[(&str, Value)]) -> Result<(), String> {
     for (name, value) in values {
-        let value = aylis_json::prop_from_json(&doc.ui, id, name, value)?;
+        // Uma lista escrita numa linha do diálogo (`id; @user`) vai como lista.
+        let value = match (value.as_str(), doc.ui.get_prop(id, name)) {
+            (Some(line), Ok(PropValue::List(_))) => PropValue::List(aylis_core::list_from_line(line)),
+            _ => aylis_json::prop_from_json(&doc.ui, id, name, value)?,
+        };
         doc.ui.set_prop(id, name, value).map_err(|e| e.to_string())?;
     }
     Ok(())
@@ -200,6 +204,7 @@ pub fn save_route(state: &Shared, place: &Place, route: &Route) -> Result<Place,
             ("cache_names", json!(route.cache_names)),
             ("cache_browser", json!(route.cache_browser)),
             ("cache_clear", json!(route.cache_clear)),
+            ("compression", json!(route.compression.name())),
             ("enabled", json!(route.enabled)),
         ];
         set_all(doc, id, &values)?;
@@ -296,11 +301,11 @@ pub fn save_docs(state: &Shared, server: &ServerInfo) -> Result<(), String> {
 }
 
 /// Grava os sites que podem chamar a API pelo navegador.
-pub fn save_cors(state: &Shared, server: &ServerInfo, origins: &[String]) -> Result<(), String> {
+pub fn save_cors(state: &Shared, server: &ServerInfo, origins: &[String], headers: &str) -> Result<(), String> {
     change(state, &server.form, |doc| {
         let id = find(doc, &server.name)?;
         doc.begin_change();
-        set_all(doc, id, &[("cors_origins", json!(origins.join(";")))])?;
+        set_all(doc, id, &[("cors_origins", json!(origins)), ("cors_headers", json!(aylis_core::list_from_line(headers)))])?;
         doc.select(Some(id));
         Ok(())
     })
@@ -1224,7 +1229,7 @@ fn route_dialog(ui: &mut Ui, state: &Shared, routes: Routes, place: &Place, relo
             } else {
                 current
             };
-            let _ = ui.set_prop(handler, "items", known.join(";"));
+            let _ = ui.set_prop(handler, "items", aylis_core::texts(known.iter().map(|s| s.to_string())));
             let _ = ui.set_prop(handler, "value", text);
             let list = with_path_params(&params.borrow(), &m.full_path("", &now));
             let caption = ui.tr("Editar… ({})").replace("{}", &list.len().to_string());
@@ -1445,6 +1450,12 @@ fn cache_summary(ui: &Ui, r: &Route) -> String {
     if !r.cache_clear.trim().is_empty() {
         parts.push(ui.tr("limpa {}").replace("{}", r.cache_clear.trim()));
     }
+    match r.compression {
+        ApiCompressionChoice::Inherit => {}
+        ApiCompressionChoice::Gzip => parts.push("gzip".into()),
+        ApiCompressionChoice::Brotli => parts.push("Brotli".into()),
+        ApiCompressionChoice::None => parts.push(ui.tr("sem compactar")),
+    }
     if parts.is_empty() { ui.tr("não guarda") } else { parts.join(" · ") }
 }
 
@@ -1453,7 +1464,8 @@ fn cache_dialog(ui: &mut Ui, route: Route, done: Done) {
     const BY: [&str; 2] = ["Cada usuário tem a sua", "Uma para todos"];
     // Em segundos, com a fração que houver no form.
     let seconds = |ms: u32| if ms > 0 { (f64::from(ms) / 1000.0).to_string() } else { String::new() };
-    let d = new_dialog(ui, "Cache da rota", 620.0, 330.0);
+    const PACK: [&str; 4] = ["Como o módulo", "gzip", "Brotli", "Sem compactar"];
+    let d = new_dialog(ui, "Cache da rota", 620.0, 370.0);
     let line = field(ui, d.body, "Guardar por (segundos)");
     let time = edit(ui, line, &seconds(route.cache_time));
     let _ = ui.set_prop(time, "placeholder", "vazio: não guarda; só nas rotas GET");
@@ -1468,6 +1480,8 @@ fn cache_dialog(ui: &mut Ui, route: Route, done: Done) {
     let line = field(ui, d.body, "Ao dar certo, limpa");
     let clear = edit(ui, line, &route.cache_clear);
     let _ = ui.set_prop(clear, "placeholder", "os nomes das rotas de leitura; * limpa tudo");
+    let line = field(ui, d.body, "Compactação");
+    let pack = combo(ui, line, &PACK, PACK[route.compression.index()]);
     let read = move |ui: &Ui| -> Result<Route, String> {
         let ms = |id| {
             let text = text_of(ui, id).replace(',', ".");
@@ -1482,6 +1496,7 @@ fn cache_dialog(ui: &mut Ui, route: Route, done: Done) {
             cache_names: text_of(ui, names),
             cache_browser: ms(browser)?,
             cache_clear: text_of(ui, clear),
+            compression: ApiCompressionChoice::from_index(index_of(ui, pack)).unwrap_or_default(),
             ..route.clone()
         })
     };
@@ -1737,7 +1752,7 @@ fn module_dialog(ui: &mut Ui, state: &Shared, module: Option<Module>, reload: Re
 
 /// Os sites que podem chamar a API pelo navegador.
 fn cors_dialog(ui: &mut Ui, state: &Shared, server: ServerInfo, saved: Redraw) {
-    let d = new_dialog(ui, "Sites que podem chamar a API (CORS)", 640.0, 360.0);
+    let d = new_dialog(ui, "Sites que podem chamar a API (CORS)", 640.0, 400.0);
     let text = server.cors_origins.split(';').map(str::trim).filter(|o| !o.is_empty()).collect::<Vec<_>>().join("\n");
     let origins = memo(ui, d.body, "Sites", &text, 130.0);
     let _ = ui.set_prop(origins, "wrap", false);
@@ -1745,12 +1760,15 @@ fn cors_dialog(ui: &mut Ui, state: &Shared, server: ServerInfo, saved: Redraw) {
     let hint = label(ui, d.body, "Um por linha: o protocolo, o domínio e a porta, sem caminho. Vazio: nenhum outro site. Só um *: qualquer site. O site que a própria API entrega não precisa estar aqui.", Align::Top, 60.0);
     let _ = ui.set_prop(hint, "wrap", true);
     muted(ui, hint);
+    let line = field(ui, d.body, "Outros cabeçalhos");
+    let headers = edit(ui, line, &server.cors_headers);
+    let _ = ui.set_prop(headers, "placeholder", "X-Empresa; X-Versao, ou * para os que o navegador pedir");
     let state = state.clone();
     run(
         ui,
         d,
-        move |ui| model::cors_list(&memo_text(ui, origins)).map(|_| ()),
-        move |ui| match model::cors_list(&memo_text(ui, origins)).and_then(|list| save_cors(&state, &server, &list)) {
+        move |ui| model::cors_list(&memo_text(ui, origins)).and_then(|_| model::cors_header_list(&text_of(ui, headers))).map(|_| ()),
+        move |ui| match model::cors_list(&memo_text(ui, origins)).and_then(|list| save_cors(&state, &server, &list, &text_of(ui, headers))) {
             Ok(()) => saved(ui),
             Err(e) => state.borrow_mut().status = format!("⚠ {e}"),
         },

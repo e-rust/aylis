@@ -182,7 +182,7 @@ fn many_threads_writing_lose_nothing() {
 #[test]
 fn the_trigger_knows_who_is_calling() {
     let file = File::new("who");
-    let pool = file.open(|c| c.session_variables = "app.user=@user".into());
+    let pool = file.open(|c| c.session_variables = aylis_core::texts(["app.user=@user"]));
     pool.connect().unwrap().script("create table t (id int); create table audit (id int, who text); create trigger t_tr after insert on t begin insert into audit values (new.id, aylis_session('app.user')); end").unwrap();
     std::thread::scope(|s| {
         for i in 0..20 {

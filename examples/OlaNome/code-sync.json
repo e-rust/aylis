@@ -1,25 +1,8 @@
 {
-  "revisions": {
-    "frmPrincipal.btn_saudar_click": 1
+  "bindings": {
+    "frmPrincipal/btnSaudar.on_click": "btn_saudar_click"
   },
-  "languages": {
-    "rust": {
-      "bindings": {
-        "frmPrincipal/btnSaudar.on_click": "btn_saudar_click"
-      },
-      "handlers": {
-        "frmPrincipal.btn_saudar_click": {
-          "hash": "v2:481bff171f02218a",
-          "seen": 1
-        }
-      }
-    }
-  },
-  "components": [
-    "btnSaudar",
-    "edtNome",
-    "frmPrincipal",
-    "lblPergunta",
-    "lblResposta"
+  "handlers": [
+    "frmPrincipal.btn_saudar_click"
   ]
 }

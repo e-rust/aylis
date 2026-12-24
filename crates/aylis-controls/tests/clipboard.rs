@@ -138,7 +138,7 @@ fn the_paint_box_copies_to_another_paint_box_and_to_an_image() {
     assert_eq!(red(&ui, b), Color::rgb(0, 0, 255));
 }
 
-/// Os arquivos pelo nome: `copy_files` grava os caminhos (separados por `;`) e `paste_files`
+/// Os arquivos pelo nome: `copy_files` grava os caminhos (a lista) e `paste_files`
 /// devolve os copiados, também os de quem copiou pelo Rust.
 #[test]
 fn the_clipboard_component_copies_and_pastes_files_by_name() {
@@ -149,8 +149,7 @@ fn the_clipboard_component_copies_and_pastes_files_by_name() {
     assert_eq!(copied, PropValue::Bool(true));
     assert_eq!(clipboard::files(&mut ui).len(), 2);
     let pasted = ui.invoke(clip, "paste_files", &[]).unwrap();
-    let PropValue::String(list) = pasted else { panic!("{pasted:?}") };
-    let list: Vec<&str> = list.split(';').collect();
+    let PropValue::List(list) = pasted else { panic!("{pasted:?}") };
     assert_eq!(list.len(), 2, "{list:?}");
     assert!(list[0].ends_with("a b.txt") && list[1].ends_with("relatório.pdf"), "{list:?}");
     assert_eq!(ui.invoke(clip, "copy_files", &[PropValue::from("")]).unwrap(), PropValue::Bool(false), "nenhum caminho");

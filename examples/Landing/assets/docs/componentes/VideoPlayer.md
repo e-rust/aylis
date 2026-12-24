@@ -13,7 +13,7 @@ Mostra vídeo: **ele mesmo desenha cada quadro**, então dá para ter cantos arr
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
 | `fit` | Ajuste | um de: `contain`, `cover`, `stretch`, `center`, `original` | Como o quadro ocupa o controle: `contain` (inteiro), `cover` (cobre, cortando as bordas), `stretch`, `center` ou `original`. |
-| `radius` | Raio dos cantos | número | O raio dos cantos arredondados, em pontos (0: retos). |
+| `radius` | Raio dos cantos | número ou lista de números | O raio dos cantos, em pontos: um número ou `[cima-esquerda, cima-direita, baixo-direita, baixo-esquerda]` (0: retos). |
 | `mirror` | Espelhado | lógico | Espelha a imagem na horizontal (como no `CameraView`): o vídeo gravado com a câmera da tela, que parece "ao contrário" sem ele. |
 | `show_video` | Mostrar o vídeo | lógico | Pinta o quadro no próprio lugar (o padrão). Desligado, o player só decodifica e segue o relógio: o app pinta o `current_frame`(VideoPlayer::current_frame) onde quiser, na ordem da cena (a letra por cima do vídeo), avisado por `on_frame`. O relatório do Tabernáculo, W12. |
 

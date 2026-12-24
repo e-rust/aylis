@@ -2,7 +2,7 @@
 
 ![AvatarGroup](img/AvatarGroup.png)
 
-Avatares empilhados (o `v-avatar-group`): as iniciais de `names` (separados por `;`) sobrepostas; passando de `max`, o último mostra "+N".
+Avatares empilhados (o `v-avatar-group`): as iniciais de `names` sobrepostas; passando de `max`, o último mostra "+N".
 
 **Paleta:** Additional · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
@@ -25,7 +25,7 @@ Avatares empilhados (o `v-avatar-group`): as iniciais de `names` (separados por 
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `names` | Nomes | lista de textos (separados por `;`) | Os nomes das pessoas, separados por `;`: cada avatar mostra as iniciais. |
+| `names` | Nomes | lista de textos (`["a", "b"]`) | Os nomes das pessoas: cada avatar mostra as iniciais. |
 | `items` | Itens | lista de `AvatarItem` | As pessoas com mais detalhe, a lista de registros `AVATAR_ITEM`: o nome, as iniciais (vazio: as do nome), a cor (vazio: a do nome) e a dica sobre o avatar (vazio: o nome). Com algum item, vale no lugar do `names`. |
 
 ## Em código

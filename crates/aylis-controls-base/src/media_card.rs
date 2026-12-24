@@ -14,7 +14,7 @@ use crate::{Edit, leaf_control};
 ///
 /// Normal: a miniatura em cima ([`set_image`](MediaCard::set_image); sem ela, o `icon` no
 /// meio), a `duration` no canto de baixo, o `title` e embaixo o `subtitle` com os `badges`
-/// à direita (separados por `;`; `*` na frente destaca, `icon:nome` é um ícone). `compact`
+/// à direita (`*` na frente destaca, `icon:nome` é um ícone). `compact`
 /// é a linha de uma pasta: o `icon` à esquerda, o título e o subtítulo ao lado.
 ///
 /// Seleção: a caixa no canto (aparece com o mouse em cima, com `selection_mode` ou
@@ -41,9 +41,9 @@ pub struct MediaCard {
     pub subtitle: String,
     /// A duração no canto de baixo da miniatura (`"02:15"`); vazio: nenhuma.
     pub duration: String,
-    /// Os selos à direita do subtítulo, separados por `;` (`*` na frente destaca,
+    /// Os selos à direita do subtítulo (`*` na frente destaca,
     /// `icon:nome` é um ícone).
-    pub badges: String,
+    pub badges: Vec<String>,
     /// O ícone no meio quando não há miniatura (e à esquerda no `compact`).
     pub icon: String,
     /// A linha de uma pasta: o ícone à esquerda, o título e o subtítulo ao lado.
@@ -84,7 +84,7 @@ impl Default for MediaCard {
             title: String::new(),
             subtitle: String::new(),
             duration: String::new(),
-            badges: String::new(),
+            badges: Vec::new(),
             icon: String::new(),
             compact: false,
             selected: false,
@@ -282,7 +282,7 @@ impl Component for MediaCard {
         title: String => "Appearance",
         subtitle: String => "Appearance",
         duration: String => "Appearance",
-        badges: String => "Appearance",
+        badges: Vec<String> => "Appearance",
         icon: String => "Appearance",
         compact: bool => "Appearance",
         selected: bool => "Data",
@@ -490,7 +490,7 @@ impl Component for MediaCard {
             badge_style.v_align = TextAlign::Center;
             let by = row.y + (row.height - 15.0) / 2.0;
             let badge_fill = t.color("surface_2");
-            let badges: Vec<&str> = self.badges.split(';').filter(|b| !b.is_empty()).collect();
+            let badges: Vec<&str> = self.badges.iter().map(String::as_str).filter(|b| !b.is_empty()).collect();
             for b in badges.iter().rev() {
                 let (accent, text) = match b.strip_prefix('*') {
                     Some(rest) => (true, rest),

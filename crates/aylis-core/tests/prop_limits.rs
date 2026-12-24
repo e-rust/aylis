@@ -9,7 +9,7 @@ struct Shape {
     sides: i64,
     level: f64,
     strict: f32,
-    items: String,
+    items: Vec<String>,
     item_index: i64,
     min: f64,
     max: f64,
@@ -19,7 +19,7 @@ struct Shape {
 
 impl Shape {
     fn item_count(&self) -> usize {
-        self.items.split(';').filter(|s| !s.is_empty()).count()
+        self.items.len()
     }
 }
 
@@ -38,7 +38,7 @@ impl Component for Shape {
         sides: i64 [min(3.0), max(1000.0)] => "Appearance",
         level: f64 [min(0.0), max(1.0)] => "Data",
         strict: f32 [min(0.0), max(10.0), reject] => "Data",
-        items: String => "Data",
+        items: Vec<String> => "Data",
         item_index: i64 [index(item_count)] => "Data",
         min: f64 => "Data",
         max: f64 => "Data",
@@ -98,7 +98,7 @@ fn an_index_reads_from_minus_one_to_the_last_in_any_order() {
     // O form pode trazer o índice antes dos itens: grava o pedido.
     ui.set_prop(id, "item_index", 2).unwrap();
     assert_eq!(ui.get_prop(id, "item_index").unwrap(), PropValue::Int(-1));
-    ui.set_prop(id, "items", "A;B;C").unwrap();
+    ui.set_prop(id, "items", ["A", "B", "C"]).unwrap();
     assert_eq!(ui.get_prop(id, "item_index").unwrap(), PropValue::Int(2));
     ui.set_prop(id, "item_index", 7).unwrap();
     assert_eq!(ui.get_prop(id, "item_index").unwrap(), PropValue::Int(2));

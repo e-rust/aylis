@@ -81,7 +81,7 @@ fn sample(ui: &mut Ui, form: ComponentId, theme: &str, x: f32, y: f32) {
     let p = ui.add(ProgressBar::default(), panel);
     put(ui, p, 12.0, 268.0, W - 24.0, 6.0);
     ui.set_prop(p, "value", 45.0).unwrap();
-    let seg = ui.add(SegmentedControl::new("Dia;Semana;Mês"), panel);
+    let seg = ui.add(SegmentedControl::new(&["Dia", "Semana", "Mês"]), panel);
     put(ui, seg, 12.0, 286.0, W - 24.0, 32.0);
 }
 

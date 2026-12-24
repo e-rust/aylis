@@ -239,6 +239,10 @@ pub(crate) fn system_windows() -> Vec<SystemWindow> {
                     y: (rect.origin.y * scale).round() as i32,
                     width: (rect.size.width * scale).round() as u32,
                     height: (rect.size.height * scale).round() as u32,
+                    client_x: 0,
+                    client_y: 0,
+                    client_width: 0,
+                    client_height: 0,
                     minimized: false,
                 });
             }

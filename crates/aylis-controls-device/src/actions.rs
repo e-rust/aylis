@@ -177,8 +177,8 @@ fn messages_text(messages: &[NotificationMessage], user_name: &str, data: &str) 
 }
 
 /// Os ids que abrem o app (`*`: todos), em JSON.
-fn open_json(open: &str) -> String {
-    let items: Vec<String> = open.split(';').map(str::trim).filter(|s| !s.is_empty()).map(json_quote).collect();
+fn open_json(open: &[String]) -> String {
+    let items: Vec<String> = open.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).map(json_quote).collect();
     format!("[{}]", items.join(","))
 }
 
@@ -509,9 +509,9 @@ pub struct WakeAppAction {
     /// Os botões da notificação, em JSON ([`NOTIFICATION_BUTTON`]): `[{"id": "answer", "text":
     /// "Atender"}, {"id": "reject", "text": "Recusar"}]`.
     pub buttons: String,
-    /// Os botões (pelo id, separados por `;`) que abrem o app; `*`: todos. Os outros
+    /// Os botões (pelo id) que abrem o app; `*`: todos. Os outros
     /// respondem sem abrir.
-    pub open_buttons: String,
+    pub open_buttons: Vec<String>,
     /// O som enquanto espera a resposta: `default` (o toque de chamada), `notification`,
     /// `alarm` ou `none`.
     pub ringtone: Ringtone,
@@ -540,7 +540,7 @@ impl Default for WakeAppAction {
             title: "{title}".into(),
             text: "{body}".into(),
             buttons: String::new(),
-            open_buttons: "answer".into(),
+            open_buttons: aylis_core::texts(["answer"]),
             ringtone: Ringtone::Default,
             vibrate: true,
             timeout: 30.0,
@@ -659,7 +659,7 @@ impl Component for WakeAppAction {
         title: String => "Behavior",
         text: String => "Behavior",
         buttons: String as RecordList(&NOTIFICATION_BUTTON) => "Behavior",
-        open_buttons: String as List => "Behavior",
+        open_buttons: Vec<String> => "Behavior",
         ringtone: Ringtone => "Behavior",
         vibrate: bool => "Behavior",
         timeout: f32 => "Behavior",
@@ -764,9 +764,9 @@ pub struct NotifyAction {
     /// Os botões da notificação, em JSON ([`NOTIFICATION_BUTTON`]): `[{"id": "ver", "text":
     /// "Ver pedido {order}"}]`; o toque chega em `on_button` com o id.
     pub buttons: String,
-    /// Os botões (pelo id, separados por `;`) que abrem o app; `*`: todos. O botão de resposta
+    /// Os botões (pelo id) que abrem o app; `*`: todos. O botão de resposta
     /// (`reply`) nunca abre o app.
-    pub open_buttons: String,
+    pub open_buttons: Vec<String>,
     /// As mensagens da conversa, em JSON ([`NOTIFICATION_MESSAGE`]): `[{"sender": "{caller}",
     /// "text": "{body}"}]`; com elas, a notificação vem no estilo de conversa. Vazio: a
     /// notificação comum.
@@ -794,7 +794,7 @@ impl Default for NotifyAction {
             channel_name: String::new(),
             priority: NotificationPriority::Default,
             buttons: String::new(),
-            open_buttons: "*".into(),
+            open_buttons: aylis_core::texts(["*"]),
             messages: String::new(),
             user_name: String::new(),
             conversation_title: String::new(),
@@ -943,7 +943,7 @@ impl Component for NotifyAction {
         channel_name: String => "Behavior",
         priority: NotificationPriority => "Behavior",
         buttons: String as RecordList(&NOTIFICATION_BUTTON) => "Behavior",
-        open_buttons: String as List => "Behavior",
+        open_buttons: Vec<String> => "Behavior",
         messages: String as RecordList(&NOTIFICATION_MESSAGE) => "Behavior",
         user_name: String => "Behavior",
         conversation_title: String => "Behavior",
@@ -1053,7 +1053,7 @@ mod tests {
             [("answer".into(), "Atender".into()), ("reject".into(), "Recusar".into()), ("ok".into(), "ok".into())]
         );
         assert!(parse_buttons("answer:Atender").is_empty(), "o formato antigo não vale mais");
-        assert_eq!(open_json("answer; *"), r#"["answer","*"]"#);
+        assert_eq!(open_json(&aylis_core::texts(["answer", "*"])), r#"["answer","*"]"#);
     }
 
     #[test]

@@ -477,14 +477,14 @@ fn breadcrumb_keeps_current_visible_and_navigates_on_release() {
     let (mut ui, f) = setup();
     let b = ui.add(Breadcrumb::default(), f);
     place(&mut ui, b, 0.0, 0.0, 200.0, 28.0);
-    ui.set_prop(b, "items", "Início;Documentos;Projetos de 2026;Relatórios trimestrais;Dezembro").unwrap();
+    ui.set_prop(b, "items", ["Início", "Documentos", "Projetos de 2026", "Relatórios trimestrais", "Dezembro"]).unwrap();
     let changes = log(&mut ui, b, "on_change");
     let p = paint(&mut ui, f);
     let current = p.text("Dezembro").expect("a parte atual à vista");
     assert!(current.right() <= 200.0);
     assert!(p.text("…").is_some(), "o começo vira …");
 
-    ui.set_prop(b, "items", "Início;Pasta;Atual").unwrap();
+    ui.set_prop(b, "items", ["Início", "Pasta", "Atual"]).unwrap();
     place(&mut ui, b, 0.0, 0.0, 400.0, 28.0);
     let p = paint(&mut ui, f);
     let home = p.text("Início").unwrap().center();

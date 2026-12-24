@@ -41,7 +41,7 @@ fn cases() -> Vec<Case> {
         field("DateEdit", r#""class": "DateEdit""#),
         field("TimeEdit", r#""class": "TimeEdit""#),
         field("DateTimeEdit", r#""class": "DateTimeEdit""#),
-        field("ComboBox", r#""class": "ComboBox", "items": "Um;Dois;Três;Quatro;Cinco;Seis;Sete;Oito;Nove;Dez;Onze;Doze""#),
+        field("ComboBox", r#""class": "ComboBox", "items": ["Um", "Dois", "Três", "Quatro", "Cinco", "Seis", "Sete", "Oito", "Nove", "Dez", "Onze", "Doze"]"#),
         field("ColorEdit", r#""class": "ColorEdit""#),
         Case { class: "SpeedDial", owner: r#""class": "SpeedDial""#, extra: "", size: (56.0, 56.0), open: Open::ClickFromEnd(28.0, 28.0), anchored: true, freed: true },
         Case {

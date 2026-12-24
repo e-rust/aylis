@@ -751,7 +751,7 @@ impl Memo {
     /// Os destaques à vista: os do `set_highlights` e as `highlight_words` inteiras no texto
     /// (procuradas de novo só quando o texto ou as palavras mudam).
     pub(super) fn all_highlights(&self) -> (Vec<(usize, usize)>, std::rc::Rc<Vec<(usize, usize)>>) {
-        if self.highlight_words.trim().is_empty() {
+        if self.highlight_words.is_empty() {
             return (self.highlights.clone(), std::rc::Rc::new(Vec::new()));
         }
         let key = self.text_key();
@@ -761,7 +761,7 @@ impl Memo {
         };
         let words = cached.unwrap_or_else(|| {
             let mut found: Vec<(usize, usize)> = Vec::new();
-            for word in self.highlight_words.split(';').map(str::trim).filter(|w| !w.is_empty()) {
+            for word in self.highlight_words.iter().map(String::as_str).map(str::trim).filter(|w| !w.is_empty()) {
                 found.extend(self.find_all(word, false, true));
             }
             found.sort_unstable();

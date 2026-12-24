@@ -29,6 +29,9 @@ use windows::core::{GUID, HSTRING, Interface, PCWSTR};
 use crate::audio::{AudioOpener, AudioSource};
 use crate::video::{AUTO_CPU_MAX_PIXELS, Frame, GpuFrame, GpuFrameSource, MediaSource, VideoDecode, VideoDecoder, VideoDecoderFactory, VideoInfo};
 
+mod packets;
+pub(crate) use packets::open as open_packets;
+
 const VIDEO: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
 const AUDIO: u32 = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
 const ALL: u32 = MF_SOURCE_READER_ALL_STREAMS.0 as u32;

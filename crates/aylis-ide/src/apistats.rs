@@ -1,10 +1,13 @@
 //! As duas páginas que a API mostra (a documentação e as estatísticas), na tela Rotas: o cadastro das
 //! estatísticas e a escolha entre a página pronta e a personalizada, um projeto web dentro do projeto.
 
-use aylis_api::model::{DEFAULT_STATS_CALLS, DEFAULT_STATS_DAYS};
+use aylis_api::model::{ApiStats, DEFAULT_STATS_CALLS, DEFAULT_STATS_DAYS};
 use aylis_tools::apipages;
 
 use super::*;
+
+/// Na ordem do [`ApiStats`], sem o `off` (é a caixa do alto que desliga).
+const WHO: [&str; 3] = ["Quem tem o token (sem token, só este computador)", "Só este computador", "Público na rede, sem token"];
 
 const PAGE: [&str; 2] = ["A pronta do Aylis", "Personalizada"];
 
@@ -16,6 +19,7 @@ pub fn save_stats(state: &Shared, server: &ServerInfo) -> Result<(), String> {
         let values = [
             ("metrics", json!(server.metrics)),
             ("metrics_token_env", json!(server.metrics_token_env)),
+            ("stats", json!(server.stats.name())),
             ("stats_path", json!(server.stats_path)),
             ("stats_page", json!(server.stats_page)),
             ("stats_file", json!(server.stats_file)),
@@ -99,14 +103,16 @@ pub(super) fn page_chosen(ui: &Ui, choice: ComponentId, server: &ServerInfo, pag
 
 /// Os números da API: se ela os guarda, onde, por quanto tempo, e a página que os mostra.
 pub(super) fn stats_dialog(ui: &mut Ui, state: &Shared, server: ServerInfo, saved: Redraw) {
-    let d = new_dialog(ui, "Estatísticas da API", 640.0, 500.0);
-    let was_on = !server.stats_path.trim().is_empty();
+    let d = new_dialog(ui, "Estatísticas da API", 640.0, 540.0);
+    let was_on = server.stats != ApiStats::Off && !server.stats_path.trim().is_empty();
     let on = check_box(ui, d.body, "Mostrar a página das estatísticas", was_on);
     let line = field(ui, d.body, "Caminho");
     let path = edit(ui, line, if was_on { &server.stats_path } else { "/stats" });
+    let line = field(ui, d.body, "Quem vê a página");
+    let who = combo(ui, line, &WHO, WHO[server.stats.index().min(WHO.len() - 1)]);
     let line = field(ui, d.body, "Variável do token");
     let token = edit(ui, line, &server.metrics_token_env);
-    let _ = ui.set_prop(token, "placeholder", "vazia: a página só abre neste computador");
+    let _ = ui.set_prop(token, "placeholder", "o nome da variável de ambiente com a senha da página");
     let number = |ui: &mut Ui, caption: &str, value: u32, default: u32| {
         let line = field(ui, d.body, caption);
         let id = edit(ui, line, &value.to_string());
@@ -134,10 +140,13 @@ pub(super) fn stats_dialog(ui: &mut Ui, state: &Shared, server: ServerInfo, save
                 ui.tr("O programa não mostra as estatísticas")
             };
             let _ = ui.set_prop(address, "text", text);
+            // Só a primeira escolha usa o token.
+            let uses_token = index_of(ui, who) == ApiStats::Auto.index();
+            ui.control_mut(token).unwrap().set_enabled(uses_token);
         })
     };
     show(ui);
-    for id in [on, path] {
+    for id in [on, path, who] {
         let show = show.clone();
         ui.on(id, "on_change", move |ui, _, _| show(ui));
     }
@@ -155,6 +164,7 @@ pub(super) fn stats_dialog(ui: &mut Ui, state: &Shared, server: ServerInfo, save
             // Desligar a página não desliga as métricas, que outros podem ler.
             metrics: server.metrics || on,
             metrics_token_env: text_of(ui, token),
+            stats: ApiStats::from_index(index_of(ui, who)).unwrap_or_default(),
             stats_path: if on { path } else { String::new() },
             stats_page: page_chosen(ui, page, &server, ApiPage::Stats),
             stats_file: text_of(ui, file),

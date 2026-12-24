@@ -1,7 +1,7 @@
 //! TabControl sem a barra de abas (`show_tabs = false`): só as páginas, até as bordas,
 //! trocadas pelo `tab_index`.
 
-use aylis_controls::{Form, TabControl, TabItem};
+use aylis_controls::{Form, TabControl};
 use aylis_core::*;
 
 #[test]

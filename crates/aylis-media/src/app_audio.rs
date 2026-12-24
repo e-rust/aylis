@@ -73,19 +73,22 @@ fn wanted(pid: Option<u32>, target: Target, parents: &HashMap<u32, u32>) -> bool
 }
 
 /// Uma conexão com o servidor de som.
-struct Conn {
-    sock: BufReader<UnixStream>,
-    version: u16,
+pub(crate) struct Conn {
+    pub(crate) sock: BufReader<UnixStream>,
+    pub(crate) version: u16,
     seq: u32,
 }
 
 impl Conn {
-    fn open(name: &str) -> Result<Self, String> {
+    pub(crate) fn open(name: &str) -> Result<Self, String> {
         let path = pulseaudio::socket_path_from_env().ok_or_else(|| aylis_core::messages::t("o servidor de som não respondeu"))?;
         let stream = UnixStream::connect(path).map_err(|e| e.to_string())?;
         stream.set_read_timeout(Some(Duration::from_secs(5))).map_err(|e| e.to_string())?;
         let mut sock = BufReader::new(stream);
-        let cookie = pulseaudio::cookie_path_from_env().and_then(|p| std::fs::read(p).ok()).unwrap_or_default();
+        let mut cookie = pulseaudio::cookie_path_from_env().and_then(|p| std::fs::read(p).ok()).unwrap_or_default();
+        // O PulseAudio derruba a conexão com um cookie de outro tamanho; sem o arquivo, vão zeros (e
+        // o servidor aceita pelo usuário).
+        cookie.resize(256, 0);
         let auth = protocol::AuthParams { version: protocol::MAX_VERSION, supports_shm: false, supports_memfd: false, cookie };
         protocol::write_command_message(sock.get_mut(), 0, &Command::Auth(auth), protocol::MAX_VERSION).map_err(|e| e.to_string())?;
         let (_, reply) = protocol::read_reply_message::<protocol::AuthReply>(&mut sock, protocol::MAX_VERSION).map_err(|e| e.to_string())?;
@@ -97,13 +100,13 @@ impl Conn {
         Ok(Self { sock, version, seq: 2 })
     }
 
-    fn send(&mut self, command: &Command) -> Result<u32, String> {
+    pub(crate) fn send(&mut self, command: &Command) -> Result<u32, String> {
         self.seq += 1;
         protocol::write_command_message(self.sock.get_mut(), self.seq, command, self.version).map_err(|e| e.to_string())?;
         Ok(self.seq)
     }
 
-    fn ask<R: protocol::CommandReply>(&mut self, command: Command) -> Result<R, String> {
+    pub(crate) fn ask<R: protocol::CommandReply>(&mut self, command: Command) -> Result<R, String> {
         self.send(&command)?;
         protocol::read_reply_message::<R>(&mut self.sock, self.version).map(|(_, r)| r).map_err(|e| e.to_string())
     }
@@ -181,7 +184,7 @@ impl Mix {
 }
 
 /// Há o que ler em até `timeout` (o que já está no buffer conta).
-fn readable(sock: &BufReader<UnixStream>, timeout: Duration) -> bool {
+pub(crate) fn readable(sock: &BufReader<UnixStream>, timeout: Duration) -> bool {
     use std::os::fd::AsRawFd;
     if !sock.buffer().is_empty() {
         return true;
@@ -193,7 +196,7 @@ fn readable(sock: &BufReader<UnixStream>, timeout: Duration) -> bool {
 
 /// O pacote lido inteiro: um comando (o canal `u32::MAX`) ou o som de uma gravação. Só é
 /// chamado com algo para ler (sem prazo no meio de um pacote, que dessincronizaria a leitura).
-fn read_packet(sock: &mut BufReader<UnixStream>) -> Result<(protocol::Descriptor, Vec<u8>), String> {
+pub(crate) fn read_packet(sock: &mut BufReader<UnixStream>) -> Result<(protocol::Descriptor, Vec<u8>), String> {
     let descriptor = protocol::read_descriptor(sock).map_err(|e| e.to_string())?;
     let mut payload = vec![0u8; descriptor.length as usize];
     sock.read_exact(&mut payload).map_err(|e| e.to_string())?;

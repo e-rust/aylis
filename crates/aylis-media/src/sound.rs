@@ -18,7 +18,7 @@ use crate::output::{MIX_CHANNELS, MIX_RATE, OutputDevice, OutputSpec, Sink, Sink
 
 /// As saídas de áudio do sistema (como uma lista viva). Não visual.
 ///
-/// - `devices`: os nomes, separados por `;` (para o `items` de um ComboBox);
+/// - `devices`: a lista dos nomes (para o `items` de um ComboBox);
 ///   `default_device`: a saída padrão.
 /// - `on_devices_changed`: um fone ou uma caixa Bluetooth entrou ou saiu, ou a saída padrão mudou
 ///   (com `watch` ligado): pelo aviso do sistema onde ele avisa os aparelhos (o Windows, o Linux e
@@ -58,11 +58,11 @@ impl AudioOutput {
         self.list.borrow_mut().get_or_insert_with(output_devices).clone()
     }
 
-    fn device_names(&self) -> String {
-        self.current().iter().map(|d| d.name.clone()).collect::<Vec<_>>().join(";")
+    fn device_names(&self) -> Vec<String> {
+        self.current().into_iter().map(|d| d.name).collect()
     }
 
-    fn set_device_names(&mut self, _: String) {}
+    fn set_device_names(&mut self, _: Vec<String>) {}
 
     fn default_device(&self) -> String {
         self.current().into_iter().find(|d| d.is_default).map(|d| d.name).unwrap_or_default()
@@ -87,7 +87,7 @@ impl Component for AudioOutput {
     properties! {
         watch: bool => "Behavior";
         events: on_devices_changed: ();
-        computed: devices: String => device_names / set_device_names, default_device: String => default_device / set_default_device
+        computed: devices: Vec<String> => device_names / set_device_names, default_device: String => default_device / set_default_device
     }
 
     fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {

@@ -55,6 +55,12 @@ impl Image {
     pub fn set_image_quality(self, ui: &mut Ui, value: aylis::prelude::ImageQuality) {
         handles::write(ui, self.id, "image_quality", PropValue::enum_value(value))
     }
+    pub fn on_transform(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "on_transform"))
+    }
+    pub fn set_on_transform(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "on_transform", Into::<String>::into(value))
+    }
     pub fn left(self, ui: &Ui) -> f64 {
         handles::read(ui, self.id, "left").and_then(|v| v.to_f64().ok()).unwrap_or_default()
     }
@@ -725,6 +731,22 @@ impl Image {
     pub fn dominant_color(self, ui: &mut Ui) -> Result<aylis::prelude::Color, String> {
         let v = handles::try_call(ui, self.id, "dominant_color", &[])?;
         Ok(v.to_color().unwrap_or_default())
+    }
+    pub fn png(self, ui: &mut Ui) -> Result<String, String> {
+        let v = handles::try_call(ui, self.id, "png", &[])?;
+        Ok(handles::text(ui, Some(v)))
+    }
+    pub fn image_rect(self, ui: &mut Ui) -> Result<Option<ImageRect>, String> {
+        let v = handles::try_call(ui, self.id, "image_rect", &[])?;
+        Ok(v.to_str().ok().and_then(|t| aylis::json::serde_json::from_str::<aylis::json::serde_json::Value>(t).ok()).filter(|j| !j.is_null()).map(|j| ImageRect::from_json(&j)))
+    }
+    pub fn to_image(self, ui: &mut Ui, x: f64, y: f64) -> Result<Option<ImagePoint>, String> {
+        let v = handles::try_call(ui, self.id, "to_image", &[x.into(), y.into()])?;
+        Ok(v.to_str().ok().and_then(|t| aylis::json::serde_json::from_str::<aylis::json::serde_json::Value>(t).ok()).filter(|j| !j.is_null()).map(|j| ImagePoint::from_json(&j)))
+    }
+    pub fn to_view(self, ui: &mut Ui, x: f64, y: f64) -> Result<Option<ImagePoint>, String> {
+        let v = handles::try_call(ui, self.id, "to_view", &[x.into(), y.into()])?;
+        Ok(v.to_str().ok().and_then(|t| aylis::json::serde_json::from_str::<aylis::json::serde_json::Value>(t).ok()).filter(|j| !j.is_null()).map(|j| ImagePoint::from_json(&j)))
     }
     pub fn content_height(self, ui: &mut Ui, width: f64) -> Result<f64, String> {
         let v = handles::try_call(ui, self.id, "content_height", &[width.into()])?;

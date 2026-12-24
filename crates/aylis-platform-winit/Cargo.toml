@@ -49,16 +49,24 @@ nfc = ["dep:pcsc"]
 # Bluetooth BLE (o componente Bluetooth no desktop) pelo btleplug: WinRT no Windows, Core
 # Bluetooth no macOS e o BlueZ no Linux (precisa da libdbus-1-dev para compilar).
 bluetooth = ["dep:btleplug", "dep:tokio", "dep:futures", "dep:uuid"]
+# Teclado e mouse simulados em outros programas (o componente InputSimulator): o SendInput do
+# Windows, o XTEST e o portal RemoteDesktop do Linux e o Quartz do macOS. Fora do `default`: só o
+# app que usa a classe leva.
+input-simulation = []
+# Arquivos virtuais na área de transferência e no arrasto (o componente VirtualFiles): o
+# IDataObject do Windows, uma pasta do FUSE no Linux e a promessa de arquivo do macOS. Fora do
+# `default`: só o app que usa a classe leva.
+virtual-files = ["clipboard", "dep:fuser"]
 
 [dependencies]
-aylis-core = { version = "0.32.2", path = "../aylis-core" }
+aylis-core = { version = "=0.33.0", path = "../aylis-core" }
 winit = "0.30"
 web-time = "1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # A posição guardada dos forms (`remember_placement`).
 serde_json = "1"
-aylis-skia = { version = "0.32.2", path = "../aylis-skia", optional = true }
+aylis-skia = { version = "=0.33.0", path = "../aylis-skia", optional = true }
 # HTTP (o HttpService: blocos do mapa, imagens de endereços), com rustls (sem OpenSSL).
 ureq = "3"
 softbuffer = { version = "0.4", optional = true }
@@ -70,7 +78,7 @@ ureq = { version = "3", features = ["platform-verifier"] }
 trash = { version = "5", optional = true }
 
 [target.'cfg(windows)'.dependencies]
-aylis-d2d = { version = "0.32.2", path = "../aylis-d2d", optional = true }
+aylis-d2d = { version = "=0.33.0", path = "../aylis-d2d", optional = true }
 # A área de transferência do Windows: texto, HTML, imagem e os formatos do app gravados de uma
 # vez (o arboard grava um só; o clipboard-win já vinha com ele).
 clipboard-win = { version = "5", optional = true }
@@ -132,6 +140,12 @@ windows = { version = "0.62", features = [
     "Graphics_Display",
     # O fim da sessão (`session_end.rs`): a frase da recusa na tela de desligar do Windows.
     "Win32_System_Shutdown",
+    # O app no firewall do Windows (`firewall.rs`): INetFwPolicy2.
+    "Win32_NetworkManagement_WindowsFirewall",
+    # A área de transferência com arquivos virtuais.
+    "Win32_System_DataExchange",
+    # O módulo do endereço da queda nativa (`native_crash.rs`).
+    "Win32_System_LibraryLoader",
 ] }
 windows-numerics = "0.3"
 # O `#[implement]` do objeto COM que entrega a geometria à composição.
@@ -166,6 +180,9 @@ libc = "0.2"
 pulseaudio = "0.3"
 # Notificações push pelo UnifiedPush (D-Bus); o mesmo zbus que a acessibilidade já usa.
 zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+# A pasta dos arquivos virtuais (`virtual_files_linux.rs`): fala com o `/dev/fuse` em Rust, sem a
+# libfuse; quem monta é o `fusermount3` do sistema.
+fuser = { version = "0.23", optional = true, default-features = false }
 # A foto da tela no Wayland: o portal Screenshot grava um PNG (`screenshot_portal.rs`); o mesmo
 # `png` que o aylis-media já traz.
 png = "0.18"
@@ -247,6 +264,8 @@ objc2-quartz-core = { version = "0.3.2", optional = true, default-features = fal
 
 # O contêiner que recorta o `WebView` (`native.rs`), na versão que o wry usa.
 [target.'cfg(target_os = "macos")'.dependencies]
+# Os sinais da queda nativa (`native_crash.rs`).
+libc = "0.2"
 objc2-app-kit = { version = "0.3.2", optional = true, default-features = false, features = ["std", "objc2-core-foundation", "objc2-quartz-core", "NSResponder", "NSView"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
@@ -254,7 +273,7 @@ objc2-ui-kit = { version = "0.3.2", optional = true, default-features = false, f
 
 # No navegador as features acima não se aplicam: desenha sempre com Canvas 2D.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-aylis-web = { version = "0.32.2", path = "../aylis-web" }
+aylis-web = { version = "=0.33.0", path = "../aylis-web" }
 # A árvore de acessibilidade (vira elementos ARIA sobre o canvas).
 accesskit = "0.25"
 wasm-bindgen-futures = "0.4"
@@ -406,6 +425,12 @@ required-features = ["cpu"]
 # O primeiro quadro visível da janela aberta maximizada: janela real (fora do `test-all`).
 [[test]]
 name = "first_frame_maximized"
+harness = false
+required-features = ["cpu"]
+
+# O gancho de teclado com a janela do próprio app na frente (Windows): janela real (fora do `test-all`).
+[[test]]
+name = "keyboard_hook"
 harness = false
 required-features = ["cpu"]
 

@@ -37,6 +37,12 @@ impl HttpClient {
     pub fn set_request_timeout(self, ui: &mut Ui, value: f64) {
         handles::write(ui, self.id, "request_timeout", value)
     }
+    pub fn connect_timeout(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "connect_timeout").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_connect_timeout(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "connect_timeout", value)
+    }
     pub fn max_response_size(self, ui: &Ui) -> i64 {
         handles::read(ui, self.id, "max_response_size").and_then(|v| v.to_i64().ok()).unwrap_or_default()
     }
@@ -61,6 +67,24 @@ impl HttpClient {
     pub fn set_cancel_on_close(self, ui: &mut Ui, value: bool) {
         handles::write(ui, self.id, "cancel_on_close", value)
     }
+    pub fn resume_downloads(self, ui: &Ui) -> bool {
+        handles::read(ui, self.id, "resume_downloads").and_then(|v| v.to_bool().ok()).unwrap_or_default()
+    }
+    pub fn set_resume_downloads(self, ui: &mut Ui, value: bool) {
+        handles::write(ui, self.id, "resume_downloads", value)
+    }
+    pub fn proxy(self, ui: &Ui) -> aylis::prelude::HttpProxy {
+        handles::read_enum::<aylis::prelude::HttpProxy>(ui, self.id, "proxy")
+    }
+    pub fn set_proxy(self, ui: &mut Ui, value: aylis::prelude::HttpProxy) {
+        handles::write(ui, self.id, "proxy", PropValue::enum_value(value))
+    }
+    pub fn proxy_url(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "proxy_url"))
+    }
+    pub fn set_proxy_url(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "proxy_url", Into::<String>::into(value))
+    }
     pub fn provider(self, ui: &Ui) -> Option<ComponentId> {
         handles::read_ref(ui, self.id, "provider")
     }
@@ -78,6 +102,12 @@ impl HttpClient {
     }
     pub fn set_on_error(self, ui: &mut Ui, value: impl Into<String>) {
         handles::write(ui, self.id, "on_error", Into::<String>::into(value))
+    }
+    pub fn on_progress(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "on_progress"))
+    }
+    pub fn set_on_progress(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "on_progress", Into::<String>::into(value))
     }
     pub fn busy(self, ui: &Ui) -> bool {
         handles::read(ui, self.id, "busy").and_then(|v| v.to_bool().ok()).unwrap_or_default()
@@ -100,6 +130,14 @@ impl HttpClient {
     pub fn download(self, ui: &mut Ui, url: &str, path: &str) -> Result<i64, String> {
         let v = handles::try_call(ui, self.id, "download", &[PropValue::String(url.to_string()), PropValue::String(path.to_string())])?;
         Ok(v.to_i64().unwrap_or_default())
+    }
+    pub fn build_url(self, ui: &mut Ui, url: &str, params: &str) -> Result<String, String> {
+        let v = handles::try_call(ui, self.id, "build_url", &[PropValue::String(url.to_string()), PropValue::String(params.to_string())])?;
+        Ok(handles::text(ui, Some(v)))
+    }
+    pub fn percent_encode(self, ui: &mut Ui, text: &str) -> Result<String, String> {
+        let v = handles::try_call(ui, self.id, "percent_encode", &[PropValue::String(text.to_string())])?;
+        Ok(handles::text(ui, Some(v)))
     }
     pub fn cancel(self, ui: &mut Ui, request: i64) -> Result<(), String> {
         handles::try_call(ui, self.id, "cancel", &[request.into()]).map(|_| ())

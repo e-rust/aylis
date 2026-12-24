@@ -21,13 +21,15 @@ docs = ["server"]
 # As estatísticas: o arquivo SQLite delas (`stats`) e a página pronta (`stats-page`).
 stats = ["server", "aylis-db/sqlite"]
 stats-page = ["stats"]
+# O Brotli nas respostas (`compression = brotli`) e nos arquivos do site.
+brotli = ["server", "dep:brotli"]
 # O HTTPS direto na API (`tls_cert`), com o HTTP/2.
 https = ["server", "dep:tokio-rustls", "hyper/http2", "hyper-util/http2", "hyper-util/server-auto"]
 
 [dependencies]
-aylis-core = { version = "0.32.2", path = "../aylis-core" }
+aylis-core = { version = "=0.33.0", path = "../aylis-core" }
 # Sem os provedores: o programa liga os dos bancos que usa.
-aylis-db = { version = "0.32.2", path = "../aylis-db", optional = true }
+aylis-db = { version = "=0.33.0", path = "../aylis-db", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
@@ -47,6 +49,8 @@ ring = { version = "0.17", optional = true }
 base64 = { version = "0.22", optional = true }
 # Os arquivos do site compactados (o `ApiFiles`).
 flate2 = { version = "1", optional = true }
+# O Brotli (feature `brotli`; BSD-3-Clause e MIT, só Rust).
+brotli = { version = "8", optional = true }
 ureq = { version = "3", optional = true }
 tokio-rustls = { version = "0.26", optional = true, default-features = false, features = ["ring", "tls12"] }
 
@@ -55,6 +59,7 @@ tokio-rustls = { version = "0.26", optional = true, default-features = false, fe
 ureq = { version = "3", optional = true, features = ["platform-verifier"] }
 
 [dev-dependencies]
+brotli = "8"
 flate2 = "1"
 aylis-db = { path = "../aylis-db", features = ["postgres", "mysql", "sqlserver", "sqlite"] }
 aylis-json = { path = "../aylis-json" }

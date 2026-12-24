@@ -128,17 +128,38 @@ impl AylisSource {
     }
 }
 
+/// A versão do crates.io que o projeto usa agora (a do `Cargo.toml` dele). `None`: usa uma pasta.
+pub fn project_aylis_version(project: &Project) -> Option<String> {
+    let text = read(&project.code_dir().join("Cargo.toml"))?;
+    let line = text.lines().find(|l| l.trim_start().starts_with("aylis = {"))?;
+    let version = line.split_once("version = \"")?.1.split('"').next()?;
+    Some(version.trim_start_matches('=').to_string())
+}
+
+/// O aviso de um projeto fixado numa versão que não é a destas ferramentas: o código gerado pode
+/// citar o que ela não tem.
+pub fn pinned_version_note(project: &Project) -> Option<String> {
+    let (pinned, ours) = (project.sdk.trim(), env!("CARGO_PKG_VERSION"));
+    (crate::is_sdk_version(pinned) && pinned != ours).then(|| {
+        format!("o projeto está fixado no Aylis {pinned}, e o código foi gerado pelo {ours}: se faltar um tipo ou uma propriedade ao compilar, passe o projeto para a {ours} (Opções do projeto → Aylis do projeto) ou use as ferramentas da {pinned}")
+    })
+}
+
 /// De onde vem o Aylis para o crate em `crate_dir` do projeto: o crates.io (a versão desta
-/// IDE), a pasta fixa do `sdk`, ou a junção até o Aylis desta máquina ([`aylis_path_for`]).
+/// IDE ou a fixada no `sdk`), a pasta fixa do `sdk`, ou a junção até o Aylis desta máquina ([`aylis_path_for`]).
 pub fn aylis_source(project: &Project, crate_dir: &Path) -> AylisSource {
     match project.sdk.trim() {
         crate::SDK_CRATES_IO => AylisSource::Version(env!("CARGO_PKG_VERSION").to_string()),
+        // Com o `=`, nem o `cargo update` sai dela.
+        version if crate::is_sdk_version(version) => AylisSource::Version(format!("={version}")),
         "" | "local" => AylisSource::Path(aylis_path_for(crate_dir)),
         dir => {
+            // Os dois a partir da raiz: com o projeto aberto por um caminho relativo
+            // (`generate App.aylisproj`), a conta saía com um `../` a menos.
+            let full = |p: &Path| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf()).to_string_lossy().replace('\\', "/").trim_end_matches('/').to_string();
             let path = Path::new(dir);
-            let abs = if path.is_absolute() { path.to_path_buf() } else { project.dir().join(path) };
-            let abs = abs.to_string_lossy().replace('\\', "/").trim_end_matches('/').to_string();
-            let from = crate_dir.to_string_lossy().replace('\\', "/");
+            let abs = full(&if path.is_absolute() { path.to_path_buf() } else { project.dir().join(path) });
+            let from = full(crate_dir);
             AylisSource::Path(relative_path(&from, &abs).unwrap_or(abs))
         }
     }
@@ -735,8 +756,16 @@ fn features_for(project: &Project, mut classes: Vec<String>) -> Vec<&'static str
     features.extend(code_method_features(project));
     // As APIs que o projeto usa vão pelo `HttpClient` (e o `WebSocketClient`).
     features.extend(crate::apiclient::features(project));
-    if classes.iter().any(|c| c == "ApiServer") && uses_https(&project.dir().join("forms")) {
+    // Um `ApiServer` com o certificado do HTTPS.
+    if classes.iter().any(|c| c == "ApiServer") && forms_have(&project.dir().join("forms"), "tls_cert", |v| !v.trim().is_empty()) {
         features.push("api-https");
+    }
+    // O `PacketRecorder` que grava MKV (escolhido no código, os [`METHOD_FEATURES`]).
+    if classes.iter().any(|c| c == "PacketRecorder") && forms_have(&project.dir().join("forms"), "container", |v| v == "mkv") {
+        features.push("media-mkv");
+    }
+    if classes.iter().any(|c| c == "ApiServer") && crate::apigen::layouts(project).iter().any(|(_, layout)| uses_brotli(layout)) {
+        features.push("api-brotli");
     }
     // As páginas prontas da API (uma personalizada vem dos assets, e a pronta não vai junto).
     if classes.iter().any(|c| c == "ApiServer") {
@@ -778,7 +807,7 @@ fn features_for(project: &Project, mut classes: Vec<String>) -> Vec<&'static str
 /// Os métodos de componente que só funcionam com uma feature do `aylis` (sem ela, respondem que
 /// não está ligada), com a feature. O nome em minúsculas, como aparece no acesso
 /// tipado e no `invoke` pelo nome (`move_to_trash`) e sem os sublinhados.
-const METHOD_FEATURES: &[(&[&str], &str)] = &[(&["move_to_trash", "movetotrash"], "trash")];
+const METHOD_FEATURES: &[(&[&str], &str)] = &[(&["move_to_trash", "movetotrash"], "trash"), (&["packetcontainer::mkv"], "media-mkv")];
 
 /// As features dos [`METHOD_FEATURES`] citados no código do usuário do projeto (e no `src/`
 /// da raiz, do layout antigo; os mesmos arquivos do [`code_citations`]):
@@ -822,7 +851,7 @@ fn method_features_in(text: &str) -> Vec<&'static str> {
 }
 
 /// As features do `aylis` que trazem a tela junto (o `Cargo.toml` dele as liga à `ui`).
-const WINDOW_FEATURES: &[&str] = &["ui", "dbcontrols", "pdf", "markdown", "docview", "webview", "vector", "3d", "tray", "nfc", "bluetooth", "trash"];
+const WINDOW_FEATURES: &[&str] = &["ui", "dbcontrols", "pdf", "markdown", "docview", "webview", "vector", "3d", "tray", "nfc", "bluetooth", "trash", "input-simulation", "virtual-files"];
 
 /// O projeto leva a tela: todo app e biblioteca; o console e o serviço, só com um componente que
 /// precisa dela (sem ela, nenhum renderizador entra no `Cargo.toml`).
@@ -853,23 +882,33 @@ fn has_fonts(project: &Project) -> bool {
     })
 }
 
-/// Um `ApiServer` dos forms tem o certificado do HTTPS.
-fn uses_https(forms: &Path) -> bool {
-    fn has(value: &serde_json::Value) -> bool {
+/// Um componente dos forms tem a propriedade `name` com um valor que `wanted` aceita.
+fn forms_have(forms: &Path, name: &str, wanted: fn(&str) -> bool) -> bool {
+    fn has(value: &serde_json::Value, name: &str, wanted: fn(&str) -> bool) -> bool {
         match value {
-            serde_json::Value::Object(map) => map.iter().any(|(k, v)| k == "tls_cert" && v.as_str().is_some_and(|t| !t.trim().is_empty()) || has(v)),
-            serde_json::Value::Array(items) => items.iter().any(has),
+            serde_json::Value::Object(map) => map.iter().any(|(k, v)| k == name && v.as_str().is_some_and(wanted) || has(v, name, wanted)),
+            serde_json::Value::Array(items) => items.iter().any(|v| has(v, name, wanted)),
             _ => false,
         }
     }
     let Ok(entries) = std::fs::read_dir(forms) else { return false };
     entries.flatten().map(|e| e.path()).any(|p| {
         if p.is_dir() {
-            return uses_https(&p);
+            return forms_have(&p, name, wanted);
         }
         // Só abre o JSON que cita a propriedade.
-        p.extension().is_some_and(|x| x == "json") && std::fs::read_to_string(&p).is_ok_and(|t| t.contains("tls_cert") && serde_json::from_str(t.trim_start_matches('\u{feff}')).is_ok_and(|v| has(&v)))
+        p.extension().is_some_and(|x| x == "json")
+            && std::fs::read_to_string(&p).is_ok_and(|t| t.contains(name) && serde_json::from_str(t.trim_start_matches('\u{feff}')).is_ok_and(|v| has(&v, name, wanted)))
     })
+}
+
+/// O servidor, um módulo, uma rota ou uma tabela da API responde em Brotli.
+fn uses_brotli(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Object(map) => map.iter().any(|(k, v)| k == "compression" && v == "brotli" || uses_brotli(v)),
+        serde_json::Value::Array(items) => items.iter().any(uses_brotli),
+        _ => false,
+    }
 }
 
 /// O projeto tem dicionários do Hunspell em `assets/dictionaries` (`.dic`).
@@ -880,7 +919,7 @@ fn has_dictionaries(project: &Project) -> bool {
 
 /// As features do crate `aylis` que o `.aylisproj` pode pedir (`features`).
 pub const APP_FEATURES: &[&str] =
-    &["ui", "data", "dbcontrols", "providers", "media", "media-tags", "markdown", "tray", "trash", "nfc", "bluetooth", "docview", "hunspell", "webview", "vector", "3d", "remote", "mcp", "api", "api-openid", "api-https", "api-docs", "api-stats", "api-stats-page", "db", "db-postgres", "db-mysql", "db-sqlserver", "db-sqlite", "http", "websocket", "time-zones", "text-shaping"];
+    &["ui", "data", "dbcontrols", "providers", "media", "media-tags", "media-mkv", "media-ffmpeg", "markdown", "tray", "trash", "nfc", "bluetooth", "docview", "hunspell", "webview", "vector", "3d", "remote", "mcp", "api", "api-openid", "api-https", "api-brotli", "api-docs", "api-stats", "api-stats-page", "db", "db-postgres", "db-mysql", "db-sqlserver", "db-sqlite", "http", "websocket", "time-zones", "text-shaping"];
 
 /// A linha `features = [...]` da dependência do aylis.
 fn features_list(features: &[&str]) -> String {

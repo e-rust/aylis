@@ -9,9 +9,5 @@ repository.workspace = true
 rust-version.workspace = true
 
 # O pedido de parar (os sinais `SIGTERM`/`SIGINT`).
-# Sem testes na biblioteca: o cargo test não liga um executável vazio (os testes ficam em tests/).
-[lib]
-test = false
-
 [target.'cfg(all(unix, not(any(target_os = "android", target_os = "ios"))))'.dependencies]
 libc = "0.2"

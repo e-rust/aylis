@@ -26,6 +26,11 @@ detalhe de cada correção, está no git (`git show d033a451:docs/ajustes-penden
   igual ao padrão: quem gravou ligado sem escrever passaria a desligado). Caminhos: mudar o
   padrão (e os forms de exemplo que contam com ele) ou deixar como está.
 
+## Aprovado, a fazer
+
+- **Tirar a conversão do `;` para o array em 30/12/2026** e aceitar só o array (decidido junto, em
+  23/12/2026). A conversão é uma exceção de uma semana à regra de não converter formato na 0.x.
+
 ## Plataformas
 
 - **`keep_awake`, `window_opacity` e `full_screen_mode = exclusive` no macOS** (20/11): o Windows
@@ -289,8 +294,6 @@ O desenho aprovado está na seção 45 do histórico. O que falta:
   errada (Direct2D e Skia).
 - **texto-entrada O2, Markdown:** o conteúdo do `<script>` aparece como texto (o HTML da linha
   some, o miolo fica); não roda nada, mas é estranho na tela.
-- **texto-entrada O3, ComboBox:** uma opção com `;` ou quebra de linha não tem como entrar no
-  `items` (vira duas); aceitar a lista (`Set`/JSON) ou um escape.
 - **texto-entrada O4, a roda nas listas:** a lista aberta do ComboBox anda uma linha por dente,
   sem o `wheel_step` do app (o Markdown e o ChatView já seguem o passo).
 - **graficos-desenho F2, NodeGraph:** desfazer (Ctrl+Z) para apagar e ligar cabos, mover e

@@ -136,10 +136,10 @@ fn add_a_google_font_and_make_it_the_project_font() {
     // O combo da fonte do projeto ganhou "Roboto": escolhe.
     let combo = ids.iter().copied().find(|&id| ide.ui.get::<aylis_controls::ComboBox>(id).is_some()).unwrap();
     let items = match ide.ui.get_prop(combo, "items") {
-        Ok(PropValue::String(s)) => s,
-        _ => String::new(),
+        Ok(PropValue::List(items)) => items,
+        _ => Vec::new(),
     };
-    let index = items.split(';').position(|l| l == "Roboto").expect("Roboto no combo");
+    let index = items.iter().position(|l| l == "Roboto").expect("Roboto no combo");
     let _ = ide.ui.set_prop(combo, "item_index", index as i64);
     shot(&mut ide.ui, dialog, "fontes.png");
     ide.ui.set_modal_result(dialog, ModalResult::Ok);

@@ -21,6 +21,7 @@ use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use crate::screen_changes::{ChangeTracker, ChangedRegion};
 use aylis_core::{Canvas, Component, ComponentId, ControlBase, EventArgs, EventCtx, PaintCtx, RectF, Ui, properties};
 
 /// O que capturar.
@@ -73,11 +74,14 @@ pub struct CaptureOptions {
     /// Um pedaço do que foi escolhido (x, y, largura, altura, em pixels da fonte): a "área" no
     /// Wayland, onde o app não escolhe a área da tela.
     pub crop: Option<(u32, u32, u32, u32)>,
+    /// Dizer o que mudou em cada quadro ([`CapturedFrame::changed`]). Compara com o anterior na
+    /// thread da captura, e guarda uma cópia dele: desligado, não custa nada.
+    pub changes: bool,
 }
 
 impl Default for CaptureOptions {
     fn default() -> Self {
-        Self { target: CaptureTarget::Choose { monitors: true, windows: true }, cursor: CaptureCursor::Embedded, fps: 0, restore_token: String::new(), crop: None }
+        Self { target: CaptureTarget::Choose { monitors: true, windows: true }, cursor: CaptureCursor::Embedded, fps: 0, restore_token: String::new(), crop: None, changes: false }
     }
 }
 
@@ -94,6 +98,9 @@ pub struct CapturedFrame<'a> {
     pub index: u64,
     /// O cursor à parte (com `cursor = separate`, onde o sistema diz): `None` sem ele.
     pub cursor: Option<&'a CapturedCursor>,
+    /// As regiões que mudaram desde o quadro anterior (com `changes`; `None` sem ele). O primeiro
+    /// quadro, e o que muda de tamanho, vem inteiro; vazio: nada mudou.
+    pub changed: Option<&'a [ChangedRegion]>,
 }
 
 /// O cursor do mouse à parte do quadro: onde está e como é.
@@ -170,6 +177,7 @@ impl Drop for CaptureSession {
 /// sistema (chame fora da thread da tela). Os quadros vão para `handlers.frame` numa thread da
 /// captura, e o fim para `handlers.ended`.
 pub fn capture_screen(options: &CaptureOptions, handlers: CaptureHandlers) -> Result<CaptureSession, String> {
+    let handlers = if options.changes { with_changes(handlers) } else { handlers };
     #[cfg(target_os = "linux")]
     return linux::start(options, handlers);
     #[cfg(windows)]
@@ -181,6 +189,17 @@ pub fn capture_screen(options: &CaptureOptions, handlers: CaptureHandlers) -> Re
         let _ = (options, handlers);
         Err(aylis_core::messages::t("A captura da tela não existe neste sistema."))
     }
+}
+
+/// O mesmo destino, com as regiões que mudaram em cada quadro.
+fn with_changes(handlers: CaptureHandlers) -> CaptureHandlers {
+    let CaptureHandlers { mut frame, ended } = handlers;
+    let mut tracker = ChangeTracker::default();
+    let frame = Box::new(move |f: &CapturedFrame| {
+        let changed = tracker.update(f.width, f.height, f.pixels);
+        frame(&CapturedFrame { width: f.width, height: f.height, pixels: f.pixels, time_ns: f.time_ns, index: f.index, cursor: f.cursor, changed: Some(changed) });
+    });
+    CaptureHandlers { frame, ended }
 }
 
 /// O pipeline do GStreamer de cada fonte (o fim, de onde sai o BGRA, é o mesmo).
@@ -267,7 +286,7 @@ mod linux {
                     let mut deliver = |s: &crate::gst::ScreenSample| {
                         let index = frames_t.fetch_add(1, Ordering::Relaxed);
                         let cursor = cursors.as_mut().and_then(|c| c.read());
-                        frame(&CapturedFrame { width: s.width, height: s.height, pixels: s.pixels, time_ns: s.time_ns, index, cursor: cursor.as_ref() });
+                        frame(&CapturedFrame { width: s.width, height: s.height, pixels: s.pixels, time_ns: s.time_ns, index, cursor: cursor.as_ref(), changed: None });
                     };
                     match screen.pull(100, &mut deliver) {
                         Ok(()) | Err(ScreenPull::Idle) => {}
@@ -359,6 +378,8 @@ pub struct ScreenCapture {
     pub cursor: CaptureCursor,
     /// Quadros por segundo no máximo (0: os que o sistema mandar).
     pub fps: u32,
+    /// Dizer a quem recebe os quadros o que mudou em cada um ([`CapturedFrame::changed`]).
+    pub changes: bool,
     /// A autorização guardada do portal: com ela, não pergunta de novo.
     pub restore_token: String,
     /// Começa a capturar (e para, desligado).
@@ -385,6 +406,7 @@ impl Default for ScreenCapture {
             window: 0,
             cursor: CaptureCursor::Embedded,
             fps: 0,
+            changes: false,
             restore_token: String::new(),
             active: false,
             preview: true,
@@ -424,7 +446,7 @@ impl ScreenCapture {
             ScreenSource::Area => CaptureTarget::Area { x: self.area_x, y: self.area_y, width: self.area_width, height: self.area_height },
             ScreenSource::Window => CaptureTarget::Window(self.window.max(0) as u64),
         };
-        CaptureOptions { target, cursor: self.cursor, fps: self.fps, restore_token: self.restore_token.clone(), crop: None }
+        CaptureOptions { target, cursor: self.cursor, fps: self.fps, restore_token: self.restore_token.clone(), crop: None, changes: self.changes }
     }
 
     /// Liga ou desliga conforme `active`. A escolha no portal espera o usuário: numa thread, e
@@ -534,6 +556,7 @@ impl Component for ScreenCapture {
         window: i64 => "Behavior",
         cursor: CaptureCursor => "Behavior",
         fps: u32 => "Behavior",
+        changes: bool => "Behavior",
         restore_token: String => "Behavior",
         active: bool => "Behavior",
         preview: bool => "Appearance";

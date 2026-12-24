@@ -69,39 +69,40 @@ pub(crate) fn diff(before: &[ProcessInfo], after: &[ProcessInfo]) -> (Vec<Proces
 }
 
 /// Avisa quando um programa abre (`on_start`) ou fecha (`on_exit`), com o [`ProcessInfo`]. Só os
-/// de `names` (executáveis separados por `;`, como `zoom;teams;obs64.exe`; vazio: todos).
+/// de `names` (os executáveis, como `["zoom", "teams", "obs64.exe"]`; vazio: todos).
 /// `list()` devolve os que estão rodando (só os de `names`, se tiver).
 ///
 /// Compara a lista a cada `interval` milissegundos numa thread própria, só enquanto `enabled` e
 /// fora do designer; os que já rodavam quando ligou não avisam. No celular e no navegador o
 /// componente existe e não liga.
 pub struct ProcessWatcher {
-    /// Os executáveis vigiados, separados por `;` (sem diferenciar maiúsculas; o `.exe` é
+    /// Os executáveis vigiados (sem diferenciar maiúsculas; o `.exe` é
     /// opcional). Vazio: todos.
-    pub names: String,
+    pub names: Vec<String>,
     /// De quanto em quanto tempo olha a lista, em milissegundos (no mínimo 100).
     pub interval: u32,
     /// Vigiando; desligado, a thread para.
     pub enabled: bool,
-    applied: Option<(bool, String, u32)>,
+    applied: Option<(bool, Vec<String>, u32)>,
     designing: bool,
     watch: Option<Watch>,
 }
 
 impl Default for ProcessWatcher {
     fn default() -> Self {
-        Self { names: String::new(), interval: 1000, enabled: true, applied: None, designing: false, watch: None }
+        Self { names: Vec::new(), interval: 1000, enabled: true, applied: None, designing: false, watch: None }
     }
 }
 
-fn split_names(names: &str) -> Vec<String> {
-    names.split([';', ',']).map(str::trim).filter(|n| !n.is_empty()).map(str::to_string).collect()
+/// Os nomes preenchidos, sem os espaços em volta.
+fn filled(names: &[String]) -> Vec<String> {
+    names.iter().map(|n| n.trim()).filter(|n| !n.is_empty()).map(str::to_string).collect()
 }
 
 impl ProcessWatcher {
     /// Os processos rodando agora (só os de `names`, se tiver).
     pub fn list(&self) -> Vec<ProcessInfo> {
-        let names = split_names(&self.names);
+        let names = filled(&self.names);
         processes().into_iter().filter(|p| name_matches(&p.name, &names)).collect()
     }
 
@@ -112,7 +113,7 @@ impl ProcessWatcher {
 
     fn set_active(&mut self, _: bool) {}
 
-    fn wanted(&self) -> (bool, String, u32) {
+    fn wanted(&self) -> (bool, Vec<String>, u32) {
         (self.enabled, self.names.clone(), self.interval)
     }
 
@@ -132,7 +133,7 @@ impl ProcessWatcher {
         let wanted = self.wanted();
         self.watch = None;
         if wanted.0 && imp::SUPPORTED {
-            self.watch = Watch::start(split_names(&wanted.1), wanted.2.max(100), ctx.id, ctx.ui.poster());
+            self.watch = Watch::start(filled(&wanted.1), wanted.2.max(100), ctx.id, ctx.ui.poster());
         }
         self.applied = Some(wanted);
     }
@@ -152,7 +153,7 @@ impl Component for ProcessWatcher {
     }
 
     properties! {
-        names: String => "Behavior",
+        names: Vec<String> => "Behavior",
         interval: u32 => "Behavior",
         enabled: bool => "Behavior";
         events: on_start: ProcessInfo, on_exit: ProcessInfo;

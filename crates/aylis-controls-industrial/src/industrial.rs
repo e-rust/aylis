@@ -550,15 +550,15 @@ pub struct SignalLight {
     pub base: ControlBase,
     /// A luz acesa (`off`: nenhuma); vale quando `lights` está vazio.
     pub state: SignalState,
-    /// Várias luzes acesas ao mesmo tempo, separadas por `;` (`red;green`); vazio: vale o `state`.
-    pub lights: String,
+    /// Várias luzes acesas ao mesmo tempo (`["red", "green"]`); vazio: vale o `state`.
+    pub lights: Vec<String>,
     /// As luzes acesas piscam (duas vezes por segundo).
     pub blink: bool,
 }
 
 impl Default for SignalLight {
     fn default() -> Self {
-        Self { base: ControlBase::new(50.0, 140.0), state: SignalState::Green, lights: String::new(), blink: false }
+        Self { base: ControlBase::new(50.0, 140.0), state: SignalState::Green, lights: Vec::new(), blink: false }
     }
 }
 
@@ -568,16 +568,16 @@ impl Component for SignalLight {
 
     properties! {
         state: SignalState => "Data",
-        lights: String as List => "Data",
+        lights: Vec<String> => "Data",
         blink: bool => "Data",
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
         let r = ctx.rect;
-        let on: Vec<SignalState> = if self.lights.trim().is_empty() {
+        let on: Vec<SignalState> = if self.lights.is_empty() {
             vec![self.state]
         } else {
-            self.lights.split(';').filter_map(|s| SignalState::from_name(s.trim())).collect()
+            self.lights.iter().map(String::as_str).filter_map(|s| SignalState::from_name(s.trim())).collect()
         };
         let mut stack = vec![SignalState::Red, SignalState::Yellow, SignalState::Green];
         stack.extend([SignalState::Blue, SignalState::White].into_iter().filter(|s| on.contains(s)));
@@ -1029,8 +1029,8 @@ impl EmergencyStop {
 /// andam para um lado e para o outro. Cada mudança dispara `on_change`.
 pub struct SelectorSwitch {
     pub base: ControlBase,
-    /// As posições, separadas por `;` (`Man;0;Auto`), num arco da esquerda para a direita.
-    pub positions: String,
+    /// As posições (`["Man", "0", "Auto"]`), num arco da esquerda para a direita.
+    pub positions: Vec<String>,
     /// A posição escolhida (0 = a primeira).
     pub item_index: i64,
 }
@@ -1039,7 +1039,7 @@ impl Default for SelectorSwitch {
     fn default() -> Self {
         let mut base = ControlBase::new(110.0, 100.0);
         base.set_can_focus(true).set_cursor(CursorShape::Pointer);
-        Self { base, positions: "Man;0;Auto".into(), item_index: 1 }
+        Self { base, positions: aylis_core::texts(["Man", "0", "Auto"]), item_index: 1 }
     }
 }
 
@@ -1049,7 +1049,7 @@ impl SelectorSwitch {
     }
 
     fn list(&self) -> Vec<&str> {
-        self.positions.split(';').map(str::trim).filter(|s| !s.is_empty()).collect()
+        self.positions.iter().map(String::as_str).map(str::trim).filter(|s| !s.is_empty()).collect()
     }
 
     /// O centro e o tamanho da manopla em `r`, e o ângulo de cada posição (num arco de 90° em
@@ -1088,7 +1088,7 @@ impl Component for SelectorSwitch {
     paint_value_props!();
 
     properties! {
-        positions: String as List => "Data",
+        positions: Vec<String> => "Data",
         item_index: i64 [index(position_count)] => "Data";
         events: on_change: i64
     }

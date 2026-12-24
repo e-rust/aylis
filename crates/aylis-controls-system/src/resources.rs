@@ -13,13 +13,15 @@ pub const RESOURCE_USAGE_RECORD: aylis_core::RecordInfo = aylis_core::RecordInfo
         ("process_memory", PropKind::Float),
         ("process_cpu", PropKind::Float),
         ("cpu_count", PropKind::Int),
+        ("system_cpu", PropKind::Float),
     ],
 };
 
 /// A memória (em bytes) e a CPU: `memory_available` é o que ainda dá para usar sem o sistema
 /// apertar (0 no macOS, que não diz); `process_memory`, a memória do processo na RAM (o working
 /// set do Windows, o residente no Linux e no macOS); `process_cpu`, quanto da CPU da máquina
-/// inteira o processo usou desde a consulta anterior (0 a 100; a primeira consulta dá 0).
+/// inteira o processo usou desde a consulta anterior (0 a 100; a primeira consulta dá 0);
+/// `system_cpu`, quanto dela todos os programas usaram nesse tempo (-1 onde o sistema não diz).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ResourceUsage {
     pub memory_total: u64,
@@ -27,14 +29,15 @@ pub struct ResourceUsage {
     pub process_memory: u64,
     pub process_cpu: f64,
     pub cpu_count: u32,
+    pub system_cpu: f64,
 }
 
 impl ResourceUsage {
     /// Em JSON, como o `invoke` devolve.
     pub fn to_json(&self) -> String {
         format!(
-            "{{\"memory_total\":{},\"memory_available\":{},\"process_memory\":{},\"process_cpu\":{:.1},\"cpu_count\":{}}}",
-            self.memory_total, self.memory_available, self.process_memory, self.process_cpu, self.cpu_count
+            "{{\"memory_total\":{},\"memory_available\":{},\"process_memory\":{},\"process_cpu\":{:.1},\"cpu_count\":{},\"system_cpu\":{:.1}}}",
+            self.memory_total, self.memory_available, self.process_memory, self.process_cpu, self.cpu_count, self.system_cpu
         )
     }
 }
@@ -62,7 +65,25 @@ pub fn resource_usage() -> ResourceUsage {
         }
         None => 0.0,
     };
-    ResourceUsage { memory_total, memory_available, process_memory, process_cpu, cpu_count }
+    ResourceUsage { memory_total, memory_available, process_memory, process_cpu, cpu_count, system_cpu: system_cpu() }
+}
+
+/// A consulta anterior da máquina: o tempo ocupado e o total de todos os núcleos.
+static LAST_SYSTEM: std::sync::Mutex<Option<(u64, u64)>> = std::sync::Mutex::new(None);
+
+/// Quanto da CPU da máquina todos os programas usaram desde a consulta anterior.
+fn system_cpu() -> f64 {
+    let Some(now) = imp::system_times() else { return -1.0 };
+    match LAST_SYSTEM.lock().unwrap_or_else(|e| e.into_inner()).replace(now) {
+        Some(before) => busy_share(before, now),
+        None => 0.0,
+    }
+}
+
+/// O ocupado sobre o total entre duas leituras, de 0 a 100.
+fn busy_share(before: (u64, u64), now: (u64, u64)) -> f64 {
+    let total = now.1.saturating_sub(before.1);
+    if total == 0 { 0.0 } else { (now.0.saturating_sub(before.0) as f64 / total as f64 * 100.0).clamp(0.0, 100.0) }
 }
 
 #[cfg(target_os = "linux")]
@@ -93,6 +114,15 @@ mod imp {
         let stime: u64 = fields.next()?.parse().ok()?;
         Some(Duration::from_millis((utime + stime) * 10))
     }
+
+    /// A linha `cpu` do `/proc/stat`: (ocupado, total). O parado é o `idle` com o `iowait`; o
+    /// `guest` já está dentro do `user`.
+    pub fn system_times() -> Option<(u64, u64)> {
+        let text = std::fs::read_to_string("/proc/stat").ok()?;
+        let times: Vec<u64> = text.lines().next()?.strip_prefix("cpu ")?.split_whitespace().take(8).filter_map(|n| n.parse().ok()).collect();
+        let total: u64 = times.iter().sum();
+        Some((total.checked_sub(times.get(3)? + times.get(4)?)?, total))
+    }
 }
 
 #[cfg(windows)]
@@ -101,7 +131,7 @@ mod imp {
     use windows::Win32::Foundation::FILETIME;
     use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
     use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
-    use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+    use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes, GetSystemTimes};
 
     pub fn memory() -> (u64, u64) {
         let mut status = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
@@ -123,6 +153,16 @@ mod imp {
         let ticks = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
         // Em unidades de 100 ns.
         Some(Duration::from_nanos((ticks(kernel) + ticks(user)) * 100))
+    }
+
+    /// O `GetSystemTimes`: (ocupado, total). O tempo do núcleo já conta o parado.
+    pub fn system_times() -> Option<(u64, u64)> {
+        let (mut idle, mut kernel, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
+        // SAFETY: três estruturas locais.
+        unsafe { GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)) }.ok()?;
+        let ticks = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
+        let total = ticks(kernel) + ticks(user);
+        Some((total.checked_sub(ticks(idle))?, total))
     }
 }
 
@@ -158,6 +198,18 @@ mod imp {
         let time = |t: libc::timeval| Duration::from_secs(t.tv_sec as u64) + Duration::from_micros(t.tv_usec as u64);
         Some(time(usage.ru_utime) + time(usage.ru_stime))
     }
+
+    /// O `HOST_CPU_LOAD_INFO` do Mach: (ocupado, total), em tiques.
+    #[allow(deprecated)]
+    pub fn system_times() -> Option<(u64, u64)> {
+        let mut info = libc::host_cpu_load_info { cpu_ticks: [0; libc::CPU_STATE_MAX as usize] };
+        let mut count = libc::HOST_CPU_LOAD_INFO_COUNT;
+        // SAFETY: a estrutura local tem o tamanho dito no `count`; a porta do computador vale
+        // pelo processo inteiro.
+        let ok = unsafe { libc::host_statistics64(libc::mach_host_self(), libc::HOST_CPU_LOAD_INFO, (&raw mut info).cast(), &mut count) };
+        let total: u64 = info.cpu_ticks.iter().map(|&t| u64::from(t)).sum();
+        (ok == libc::KERN_SUCCESS).then(|| (total - u64::from(info.cpu_ticks[libc::CPU_STATE_IDLE as usize]), total))
+    }
 }
 
 #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
@@ -171,6 +223,10 @@ mod imp {
     }
 
     pub fn cpu_time() -> Option<std::time::Duration> {
+        None
+    }
+
+    pub fn system_times() -> Option<(u64, u64)> {
         None
     }
 }

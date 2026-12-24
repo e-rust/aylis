@@ -53,6 +53,13 @@ impl Date {
         Date::new(i32::try_from(y).ok()?, m, d)
     }
 
+    /// O dia da semana, de 0 (domingo) a 6 (sábado): o índice do `day_names` e do
+    /// `short_day_names` do [`Locale`](crate::Locale) e o mesmo número do `first_day_of_week`.
+    pub fn weekday(&self) -> u8 {
+        // 1970-01-01 foi uma quinta-feira.
+        (self.to_days() + 4).rem_euclid(7) as u8
+    }
+
     /// Hoje, no horário local: em Brasília, às 22h ainda é hoje.
     pub fn today() -> Date {
         DateTime::now().date

@@ -21,6 +21,8 @@ Os eventos da aplicação inteira, num componente não visual de qualquer form: 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
 | `idle_threshold` | Limite de inatividade (s) | número | Depois de quantos segundos sem uso do computador o `on_idle` avisa (0: desligado). |
+| `keep_awake` | Manter acordado | um de: `off`, `system`, `display` | Mantém o computador acordado, mesmo sem janela (o console, o serviço, o app na bandeja): o sistema não dorme (`system`) nem apaga a tela (`display`) enquanto estiver ligado. Com um form aberto, o `keep_awake` dele serve. Sem efeito no celular e no navegador. |
+| `crash_minidump` | Minidump da queda | lógico | Na queda nativa (num driver, numa DLL), grava também um minidump ao lado do relatório do `on_crash_report`, para abrir no depurador. Só no Windows. Desligado por padrão: o arquivo pode levar dados que estavam na memória; nada é enviado. |
 
 ### Outros
 
@@ -49,6 +51,8 @@ Os eventos da aplicação inteira, num componente não visual de qualquer form: 
 | `on_session_ending` | — | — | sim (recusar com a exceção) |
 | `on_session_end` | — | — |  |
 | `on_crash_report` | — | — |  |
+| `on_elevated_exit` | — | — |  |
+| `on_firewall_change` | — | — |  |
 
 **Veja também:** [Interceptar eventos num lugar só](../guias/interceptador.md)
 

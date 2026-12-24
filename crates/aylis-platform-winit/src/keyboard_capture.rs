@@ -3,7 +3,7 @@
 //! outros atalhos do sistema vão para ela. Ao perder o foco, ao desligar o pedido ou ao sair,
 //! solta tudo.
 //!
-//! - **Windows:** o gancho `WH_KEYBOARD_LL`, instalado só enquanto a janela está em foco. Ele
+//! - **Windows:** o gancho `WH_KEYBOARD_LL`, instalado só enquanto a janela está em foco, numa thread só dele. Ele
 //!   engole a tecla do sistema e a entrega à janela como `WM_KEYDOWN`/`WM_KEYUP` comuns (não os
 //!   `WM_SYS*`, que o `DefWindowProc` transformaria no menu da janela ou no fechar). O
 //!   Ctrl+Alt+Del e o Win+L ficam com o sistema (ele não deixa).
@@ -121,39 +121,66 @@ mod win {
 
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_F4, VK_LWIN, VK_RWIN, VK_SNAPSHOT, VK_SPACE, VK_TAB,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, GetForegroundWindow, HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, LLKHF_EXTENDED, LLKHF_INJECTED, LLKHF_UP, PostMessageW,
-        SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP,
+        CallNextHookEx, GetForegroundWindow, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, LLKHF_EXTENDED, LLKHF_INJECTED, LLKHF_UP, MSG, PM_NOREMOVE,
+        PeekMessageW, PostMessageW, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_QUIT,
     };
     use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use winit::window::Window;
 
     thread_local! {
-        /// A janela que recebe as teclas e se o Alt+F4 vai junto (o gancho roda nesta thread,
-        /// a da tela, que instalou).
+        /// A janela que recebe as teclas e se o Alt+F4 vai junto (o gancho roda na thread que o
+        /// instalou, a desta captura).
         static TARGET: Cell<(isize, bool)> = const { Cell::new((0, false)) };
     }
 
-    pub(crate) struct Hook(HHOOK);
+    /// O gancho, numa thread só dele: o Windows espera a resposta de cada tecla e tira, sem
+    /// avisar, o gancho de uma thread ocupada (a da tela, desenhando um vídeo).
+    pub(crate) struct Hook {
+        thread: u32,
+    }
 
     impl Hook {
         pub(super) fn install(window: &Window, alt_f4: bool) -> Option<Self> {
             let RawWindowHandle::Win32(handle) = window.window_handle().ok()?.as_raw() else { return None };
-            TARGET.set((handle.hwnd.get(), alt_f4));
-            // SAFETY: o gancho de teclado de baixo nível é global (thread 0) e roda nesta thread,
-            // que tem o laço de mensagens do winit; o módulo é o do executável.
-            let hook = unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(proc), GetModuleHandleW(None).ok().map(Into::into), 0) }.ok()?;
-            Some(Self(hook))
+            Self::spawn(handle.hwnd.get(), alt_f4)
+        }
+
+        pub(super) fn spawn(hwnd: isize, alt_f4: bool) -> Option<Self> {
+            let (ready, answer) = std::sync::mpsc::channel();
+            std::thread::Builder::new()
+                .name("aylis-keyboard".into())
+                .spawn(move || {
+                    TARGET.set((hwnd, alt_f4));
+                    let mut msg = MSG::default();
+                    // SAFETY: cria a fila de mensagens desta thread (o fim chega por ela) e instala
+                    // o gancho de baixo nível, global (thread 0), com o módulo do executável.
+                    let hook = unsafe {
+                        let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
+                        SetWindowsHookExW(WH_KEYBOARD_LL, Some(proc), GetModuleHandleW(None).ok().map(Into::into), 0)
+                    };
+                    // SAFETY: só pega o id desta thread.
+                    let _ = ready.send(hook.is_ok().then(|| unsafe { GetCurrentThreadId() }));
+                    let Ok(hook) = hook else { return };
+                    // SAFETY: o laço de mensagens desta thread (o gancho roda dentro dele), até o
+                    // `WM_QUIT` do `remove`; o gancho é o instalado acima.
+                    unsafe {
+                        while GetMessageW(&mut msg, None, 0, 0).as_bool() {}
+                        let _ = UnhookWindowsHookEx(hook);
+                    }
+                })
+                .ok()?;
+            answer.recv().ok()?.map(|thread| Self { thread })
         }
 
         pub(super) fn remove(self) {
-            TARGET.set((0, false));
-            // SAFETY: o gancho é o que este objeto instalou.
+            // SAFETY: só põe o fim na fila da thread do gancho.
             unsafe {
-                let _ = UnhookWindowsHookEx(self.0);
+                let _ = PostThreadMessageW(self.thread, WM_QUIT, WPARAM(0), LPARAM(0));
             }
         }
     }

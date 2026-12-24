@@ -247,9 +247,9 @@ pub struct MessageDialog {
     /// Com `input`, o OK fica desligado enquanto o campo está vazio (só espaços contam como
     /// vazio).
     pub required: bool,
-    /// Os textos dos botões, na ordem de `buttons`, separados por `;` (`Salvar;Descartar`); o
+    /// Os textos dos botões, na ordem de `buttons` (`["Salvar", "Descartar"]`); o
     /// que faltar ou ficar vazio: o texto padrão do botão.
-    pub captions: String,
+    pub captions: Vec<String>,
     /// Mostra o ícone redondo do tipo à esquerda (o padrão); desligado, só o texto.
     pub show_icon: bool,
     /// A confirmação de perigo (excluir, apagar): o primeiro botão em vermelho (o estilo
@@ -269,7 +269,7 @@ impl Default for MessageDialog {
             input: false,
             value: String::new(),
             required: false,
-            captions: String::new(),
+            captions: Vec::new(),
             show_icon: true,
             danger: false,
         }
@@ -321,7 +321,7 @@ impl MessageDialog {
             input: d.input.then(|| (d.value.clone(), d.required)),
             hide_icon: !d.show_icon,
         };
-        let captions: Vec<String> = if d.captions.trim().is_empty() { Vec::new() } else { d.captions.split(';').map(|c| c.trim().to_string()).collect() };
+        let captions: Vec<String> = d.captions.iter().map(|c| c.trim().to_string()).collect();
         let captions: Vec<&str> = captions.iter().map(String::as_str).collect();
         let danger = d.danger;
         Some(message_box(ui, &title, &text, kind, &buttons, &captions, danger, extras, move |ui, result, value| {
@@ -351,7 +351,7 @@ impl Component for MessageDialog {
         input: bool => "Behavior",
         value: String => "Data",
         required: bool => "Behavior",
-        captions: String as List => "Appearance",
+        captions: Vec<String> => "Appearance",
         show_icon: bool => "Appearance",
         danger: bool => "Appearance";
         events: on_close: aylis_core::ModalResult

@@ -159,7 +159,7 @@ pub struct Memo {
     pub suggest_triggers: String,
     /// As palavras destacadas onde aparecem inteiras (sem diferença de maiúsculas), separadas
     /// por `;`, no estilo `Memo.highlight` do tema, como o `set_highlights`.
-    pub highlight_words: String,
+    pub highlight_words: Vec<String>,
     /// A altura de cada linha, em vezes o tamanho da fonte (o `line-height` do CSS); 0: a do
     /// controle (1.45).
     pub line_height: f32,
@@ -375,7 +375,7 @@ pub struct Memo {
     highlights: Vec<(usize, usize)>,
     /// Onde estão as `highlight_words`, pela chave do texto e pelas palavras (só refeito
     /// quando um dos dois muda).
-    word_marks: RefCell<(u64, String, Rc<Vec<(usize, usize)>>)>,
+    word_marks: RefCell<(u64, Vec<String>, Rc<Vec<(usize, usize)>>)>,
     /// O trecho do gatilho (onde começa e o texto até o cursor) do último `on_suggest`.
     trigger: Option<(usize, String)>,
     /// A seleção aparece também sem o foco (os trechos do `BlockEditor` que a seleção
@@ -437,7 +437,7 @@ impl Default for Memo {
             keyboard_suggestions: true,
             text_menu: true,
             suggest_triggers: String::new(),
-            highlight_words: String::new(),
+            highlight_words: Vec::new(),
             caret_color: None,
             line_height: 0.0,
             selection_gap: 2.0,
@@ -536,7 +536,7 @@ impl Default for Memo {
             signature: None,
             diagnostics: Vec::new(),
             highlights: Vec::new(),
-            word_marks: RefCell::new((0, String::new(), Rc::new(Vec::new()))),
+            word_marks: RefCell::new((0, Vec::new(), Rc::new(Vec::new()))),
             trigger: None,
             keep_selection: false,
             hover_word: None,
@@ -2829,7 +2829,7 @@ impl MemoProps for Memo {
         keyboard_suggestions: bool => "Behavior",
         text_menu: bool => "Behavior",
         suggest_triggers: String => "Behavior",
-        highlight_words: String as List => "Text",
+        highlight_words: Vec<String> => "Text",
         line_height: f32 => "Text",
         selection_gap: f32 => "Appearance",
         selection_color: Option<aylis_core::Color> => "Appearance",

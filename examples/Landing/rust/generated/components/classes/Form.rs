@@ -1140,7 +1140,7 @@ impl Form {
     }
     pub fn gpu_adapters(self, ui: &mut Ui) -> Result<Vec<String>, String> {
         let v = handles::try_call(ui, self.id, "gpu_adapters", &[])?;
-        Ok(v.to_str().unwrap_or_default().split(';').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect())
+        Ok(v.to_list().unwrap_or_default())
     }
     pub fn drop_x(self, ui: &mut Ui) -> Result<f64, String> {
         let v = handles::try_call(ui, self.id, "drop_x", &[])?;

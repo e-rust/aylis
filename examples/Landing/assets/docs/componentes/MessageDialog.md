@@ -42,7 +42,7 @@ O form:
       {
         "class": "ListBox",
         "name": "lstClientes",
-        "items": "Ana Souza;Bruno Lima;Carla Dias",
+        "items": ["Ana Souza", "Bruno Lima", "Carla Dias"],
         "item_index": 0,
         "align": "client"
       }
@@ -94,7 +94,7 @@ impl FrmMessageDialogDelete {
 | `kind` | Tipo | um de: `information`, `warning`, `error`, `confirmation` | O tipo, que dá o ícone e o título padrão: `information`, `warning`, `error` ou `confirmation`. |
 | `icon` | Ícone | texto | O ícone no círculo (um nome de ícone, `"pacote:nome"`); vazio: o do tipo. |
 | `icon_color` | Cor do ícone | cor | A cor do círculo do ícone (um token do tema ou uma cor); vazio: a do tipo. |
-| `captions` | Textos dos botões | lista de textos (separados por `;`) | Os textos dos botões, na ordem de `buttons`, separados por `;` (`Salvar;Descartar`); o que faltar ou ficar vazio: o texto padrão do botão. |
+| `captions` | Textos dos botões | lista de textos (`["a", "b"]`) | Os textos dos botões, na ordem de `buttons` (`["Salvar", "Descartar"]`); o que faltar ou ficar vazio: o texto padrão do botão. |
 | `show_icon` | Mostrar o ícone | lógico | Mostra o ícone redondo do tipo à esquerda (o padrão); desligado, só o texto. |
 | `danger` | Perigoso | lógico | A confirmação de perigo (excluir, apagar): o primeiro botão em vermelho (o estilo `danger`), e o Esc e o Enter ficam no outro (não confirma sem querer). |
 

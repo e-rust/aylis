@@ -30,7 +30,7 @@ fn a_composed_window_draws_and_the_mode_changes_while_open() {
     let hwnd = unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!(""), WS_POPUP, 0, 0, 320, 200, None, None, None, None) }.expect("janela");
     let renderer = aylis_d2d::D2dRenderer::new().expect("Direct2D");
     let mut target = renderer.hwnd_target_with(hwnd.0 as isize, 320, 200, false, GpuChoice::Auto, PresentMode::Composed).expect("alvo no modelo de cópia");
-    let mut frame = |target: &mut aylis_d2d::HwndTarget| {
+    let frame = |target: &mut aylis_d2d::HwndTarget| {
         target
             .draw(&renderer, 320, 200, 1.0, Color::WHITE, None, |canvas, _| canvas.fill_rect(RectF::new(10.0, 10.0, 50.0, 50.0), 0.0, &Color::BLACK.into()))
             .expect("quadro")

@@ -749,10 +749,35 @@ fn the_sdk_key_chooses_where_aylis_comes_from() {
     assert!(cargo.contains("aylis = { path = \"../../aylis-fixo/crates/aylis\""), "{cargo}");
     assert!(cargo.contains("aylis-build = { path = \"../../aylis-fixo/crates/aylis-build\" }"), "{cargo}");
     assert!(!cargo.contains("version = \"0."), "{cargo}");
+    // Aberto por um caminho relativo (`aylis-tool generate Loja.aylisproj`), a conta é a mesma.
+    project.path = "Loja.aylisproj".into();
+    assert_eq!(codegen::aylis_source(&project, &project.code_dir()), codegen::AylisSource::Path("../../aylis-fixo".into()));
+    project.path = base.join("Loja/Loja.aylisproj");
     project.sdk = aylis_project::SDK_CRATES_IO.into();
     assert!(aylis_project::codegen::sync_cargo(&project).unwrap());
     let cargo = std::fs::read_to_string(base.join("Loja/rust/Cargo.toml")).unwrap();
     assert!(!cargo.contains("aylis-fixo"), "{cargo}");
+}
+
+/// Uma versão no `sdk` fixa o projeto nela: gerar de novo, por uma IDE de outra versão, não a troca.
+#[test]
+fn a_version_in_the_sdk_key_stays() {
+    let base = temp("sdk_version");
+    let mut project = create(&base, "Loja").unwrap();
+    let ours = codegen::project_aylis_version(&project).unwrap();
+    assert!(aylis_project::is_sdk_version(&ours) && codegen::pinned_version_note(&project).is_none());
+    project.sdk = "0.1.7".into();
+    codegen::generate(&project).unwrap();
+    let cargo = std::fs::read_to_string(base.join("Loja/rust/Cargo.toml")).unwrap();
+    assert_eq!(cargo.matches("version = \"=0.1.7\"").count(), cargo.lines().filter(|l| l.starts_with("aylis = {") || l.starts_with("aylis-build = {")).count(), "{cargo}");
+    assert_eq!(codegen::project_aylis_version(&project).as_deref(), Some("0.1.7"));
+    assert!(codegen::pinned_version_note(&project).unwrap().contains(&ours));
+    project.sdk = aylis_project::SDK_CRATES_IO.into();
+    codegen::generate(&project).unwrap();
+    assert_eq!(codegen::project_aylis_version(&project), Some(ours));
+    for (text, version) in [("1.0.0-beta.1", true), ("0.32", false), ("../aylis", false), ("0.32.x", false), ("1.2.3-", false), ("", false)] {
+        assert_eq!(aylis_project::is_sdk_version(text), version, "{text}");
+    }
 }
 
 /// G02 do Tabernáculo: a classe com nome errado é apontada, com a do Aylis parecida; a do

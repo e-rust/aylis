@@ -522,7 +522,7 @@ seletor de documentos do Android e do iOS. O caminho escolhido se lê e se grava
 | iOS | uma cópia no app | a pasta Documentos do app (o app Arquivos mostra) |
 
 **Permissões** (`Permissions`, não visual). `permissions` lista as que o app usa
-(`camera;microphone;location;notifications;photos;contacts;calendar;bluetooth`) e `reasons`
+(`camera`, `microphone`, `location`, `notifications`, `photos`, `contacts`, `calendar`, `bluetooth`) e `reasons`
 diz por que (`[{"permission": "camera", "reason": "Para a foto do perfil"}]`).
 `Permissions::state(ui, Permission::Camera)` responde `Granted`, `Denied`, `Prompt` (ainda
 não perguntada) ou `Unavailable`; `request`/`request_all` mostram as perguntas do sistema,
@@ -573,7 +573,7 @@ navegador (só o Chrome do Android, em `https`). No iOS ainda não.
 
 **Bluetooth** (`Bluetooth`, não visual). BLE e o clássico num componente só:
 
-- `start_scan` procura (filtrando por `service_filter`, uuids separados por `;`, e por parte
+- `start_scan` procura (filtrando por `service_filter`, uuids, e por parte
   do nome em `name_filter`); cada aparelho chega uma vez no `on_found` (um
   `BluetoothDevice`: `{"id", "name", "rssi"}`) e `devices` lista os achados (a lista deles);
 - `connect(id)`: o `on_connected` traz o id e `services` lista as características
@@ -637,8 +637,8 @@ Exemplo: `cargo run -p aylis-media --example camera`.
 
 ### Saídas de áudio, loopback e mixer
 
-- **Saídas.** O `AudioOutput` (não visual) lista as saídas do sistema: `devices` (nomes
-  separados por `;`, para o `items` de um ComboBox), `default_device` e
+- **Saídas.** O `AudioOutput` (não visual) lista as saídas do sistema: `devices` (os
+  nomes, para o `items` de um ComboBox), `default_device` e
   `AudioOutput::devices` (canais e taxa de cada uma). `on_devices_changed` avisa quando um
   fone ou uma caixa Bluetooth entra ou sai (confere a cada 2 s com `watch`).
 - **Tocar em uma ou várias.** `output` no `MediaPlayer`, no `VideoPlayer` e no `Sound`:
@@ -1158,7 +1158,7 @@ Para apps de gravação (o NoOBS usa todos):
 
 - **`MediaCard`** (Media): o cartão de um vídeo, foto ou pasta numa biblioteca. A
   miniatura (`set_image`) com a `duration` no canto, o `title`, o `subtitle` e os `badges`
-  (`;` entre eles, `*` destaca, `icon:nome` é um ícone); `compact` é a linha de uma pasta
+  (`*` destaca, `icon:nome` é um ícone); `compact` é a linha de uma pasta
   (ícone, título e subtítulo). A caixa do canto dispara `on_select` (`selected`, `order`
   mostra o número da ordem, `selection_mode` deixa a caixa sempre à vista); o resto,
   `on_click`; o botão direito, `on_context`. `dimmed` apaga (recortado), `progress` ≥ 0
@@ -1627,7 +1627,7 @@ clicado em `EventArgs::Value(Component)`.
 
 **Ordem de tabulação** (Editar → Ordem de tabulação…):
 - A lista de todos os controles focáveis do form, de qualquer nível, na ordem do Tab.
-  Fica no `tab_order` do form (nomes separados por `;`); os que não estão na lista vêm
+  Fica no `tab_order` do form (a lista dos nomes); os que não estão na lista vêm
   depois, na ordem natural.
 - O Tab nunca passa para outro form.
 - `active_control` é o focado ao abrir o form, antes do `on_show`.

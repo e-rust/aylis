@@ -249,9 +249,8 @@ impl Loader<'_> {
             return Ok(());
         }
         // Textos da tela: traduzidos para o idioma atual (o original fica lembrado).
-        if let (PropValue::String(text), true) = (&prop, aylis_core::i18n::TRANSLATABLE.contains(&key)) {
-            let text = text.clone();
-            return self.ui.set_translated(id, key, &text).map_err(|e| fail(strip_property(e)));
+        if matches!(prop, PropValue::String(_) | PropValue::List(_)) && aylis_core::i18n::TRANSLATABLE.contains(&key) {
+            return self.ui.set_translated(id, key, prop).map_err(|e| fail(strip_property(e)));
         }
         self.ui.set_prop(id, key, prop).map_err(|e| fail(strip_property(e)))
     }

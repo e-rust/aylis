@@ -173,7 +173,7 @@ fn media_card_selects_by_its_box_and_clicks_elsewhere() {
     let card = ui.create("MediaCard", Some(form)).unwrap();
     ui.control_mut(card).unwrap().set_rect(0.0, 0.0, 170.0, 148.0);
     ui.set_prop(card, "title", "Gravação").unwrap();
-    ui.set_prop(card, "badges", "*AV1;60fps;icon:list").unwrap();
+    ui.set_prop(card, "badges", ["*AV1", "60fps", "icon:list"]).unwrap();
     ui.layout();
     let clicks = clicks(&mut ui, card, "on_click");
     let selects = clicks_of(&mut ui, card);

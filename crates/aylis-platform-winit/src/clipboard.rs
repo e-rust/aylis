@@ -6,12 +6,11 @@
 //!   instância do Aylis cola o que esta copiou). O contador do Windows diz quando outro app
 //!   copiou por cima.
 //! - **Linux e macOS:** o `arboard` grava o texto, o HTML com o texto ou a imagem (um só por
-//!   vez: com texto, o texto e o HTML; sem, a imagem). Os formatos do app ficam na cópia do
-//!   processo (`aylis_core::clipboard`).
-//! - **Os arquivos** (`clipboard::FILES`, o `text/uri-list`): no Windows, o `CF_HDROP` (copiar e
-//!   colar com o Explorer). No Linux e no macOS o `arboard` não lê nem grava a lista de
-//!   arquivos: ficam na cópia do processo (colar dentro do app funciona; de e para o
-//!   gerenciador de arquivos, não).
+//!   vez: os arquivos; com texto, o texto e o HTML; sem, a imagem). Os formatos do app ficam na
+//!   cópia do processo (`aylis_core::clipboard`).
+//! - **Os arquivos** (`clipboard::FILES`, o `text/uri-list`): no Windows, o `CF_HDROP`; no Linux e
+//!   no macOS, a lista de arquivos do `arboard`. Copiar e colar com o Explorer, o Finder e os
+//!   gerenciadores de arquivos.
 
 use aylis_core::Image;
 use aylis_core::clipboard::ClipboardContent;
@@ -39,6 +38,18 @@ impl SystemClipboard {
         #[cfg(not(windows))]
         return arboard::Clipboard::new().ok().map(|board| Self { board });
     }
+}
+
+/// Os caminhos dos arquivos virtuais (a pasta do FUSE) na área de transferência. A conexão fica
+/// aberta: no Linux, quem copia é quem entrega.
+#[cfg(all(feature = "virtual-files", target_os = "linux", not(mobile)))]
+pub(crate) fn set_file_list(paths: &[std::path::PathBuf]) -> Result<(), String> {
+    static BOARD: std::sync::Mutex<Option<arboard::Clipboard>> = std::sync::Mutex::new(None);
+    let mut board = BOARD.lock().map_err(|e| e.to_string())?;
+    if board.is_none() {
+        *board = Some(arboard::Clipboard::new().map_err(|e| e.to_string())?);
+    }
+    board.as_mut().map_or(Ok(()), |b| b.set().file_list(paths).map_err(|e| e.to_string()))
 }
 
 #[cfg(windows)]
@@ -163,6 +174,12 @@ impl aylis_core::platform::ClipboardService for SystemClipboard {
         return win::set(content);
         #[cfg(not(windows))]
         {
+            if let Some(list) = content.get_data(aylis_core::clipboard::FILES) {
+                let paths = aylis_core::clipboard::paths_from_uri_list(&String::from_utf8_lossy(list));
+                if !paths.is_empty() {
+                    return self.board.set().file_list(&paths).map_err(|e| e.to_string());
+                }
+            }
             let text = content.text.clone().unwrap_or_default();
             let image = content.image.as_ref().filter(|_| content.text.is_none() && content.html.is_none()).and_then(pixels);
             let r = match (&content.html, image) {
@@ -203,8 +220,11 @@ impl aylis_core::platform::ClipboardService for SystemClipboard {
         return win::get(win::format(format)?);
         #[cfg(not(windows))]
         {
-            let _ = format;
-            return None;
+            if format != aylis_core::clipboard::FILES {
+                return None;
+            }
+            let paths: Vec<String> = self.board.get().file_list().ok()?.into_iter().map(|p| p.to_string_lossy().into_owned()).collect();
+            return (!paths.is_empty()).then(|| aylis_core::clipboard::uri_list(&paths).into_bytes());
         }
     }
 
@@ -220,6 +240,7 @@ impl aylis_core::platform::ClipboardService for SystemClipboard {
         return match format {
             aylis_core::clipboard::HTML => self.get_html().is_some(),
             aylis_core::clipboard::IMAGE => self.board.get_image().is_ok(),
+            aylis_core::clipboard::FILES => self.board.get().file_list().is_ok_and(|l| !l.is_empty()),
             _ => false,
         };
     }

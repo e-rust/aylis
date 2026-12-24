@@ -184,14 +184,14 @@ impl App {
                     self.ui.pointer_move(form, pointer_event(p, Default::default(), PointerKind::Mouse));
                     // Arquivos pedidos pelo `begin_drag_files` e o mouse saiu da janela com o botão
                     // apertado: o arrasto do sistema (soltar no Explorer).
-                    #[cfg(windows)]
+                    #[cfg(any(windows, target_os = "macos"))]
                     if self.pointer_down && self.ui.files_drag_pending(form) {
                         let size = self.windows[index].window.inner_size();
                         let outside = position.x < 0.0 || position.y < 0.0 || position.x >= f64::from(size.width) || position.y >= f64::from(size.height);
-                        if let Some((source, paths)) = outside.then(|| self.ui.take_files_drag(form)).flatten() {
+                        if let Some((source, files)) = outside.then(|| self.ui.take_files_drag(form)).flatten() {
                             self.pointer_down = false;
                             self.ui.pointer_cancel(form);
-                            if let Err(e) = self.ui.drag_files_now(source, &paths) {
+                            if let Err(e) = self.ui.drag_files_now(source, &files) {
                                 eprintln!("aylis: arrastar os arquivos para fora: {e}");
                             }
                         }
@@ -483,13 +483,11 @@ impl App {
         if aylis_core::secret::is_secret(&self.ui, f) {
             return 1;
         }
-        let rules = match self.ui.get_prop(f, "rules") {
-            Ok(PropValue::String(r)) => r,
-            _ => String::new(),
-        };
-        if rules.contains("number") || self.ui.component(f).map(|c| c.class_name()) == Some("NumberBox") {
+        let rules = self.ui.get_prop(f, "rules").and_then(|v| v.to_list()).unwrap_or_default();
+        let has = |rule: &str| rules.iter().any(|r| r.contains(rule));
+        if has("number") || self.ui.component(f).map(|c| c.class_name()) == Some("NumberBox") {
             2
-        } else if rules.contains("email") {
+        } else if has("email") {
             3
         } else if matches!(self.ui.get_prop(f, "keyboard_suggestions"), Ok(PropValue::Bool(false))) {
             4

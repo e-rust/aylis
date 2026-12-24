@@ -25,11 +25,6 @@ use crate::ui::Ui;
 /// tela fala) e o `helper` (a ajuda embaixo do `Edit`) também são texto para o usuário.
 pub const TRANSLATABLE: [&str; 11] = ["text", "caption", "placeholder", "title", "display_label", "hint", "items", "labels", "display_values", "accessible_name", "helper"];
 
-/// As listas (itens separados por `;`).
-fn is_list(prop: &str) -> bool {
-    matches!(prop, "items" | "labels" | "display_values")
-}
-
 /// As traduções de um idioma: os textos e as formas de plural (o `locales/<idioma>.json` lido).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Catalog {
@@ -86,7 +81,7 @@ pub(crate) struct Translations {
     pub(crate) plurals: HashMap<String, Vec<(PluralCategory, String)>>,
     pub(crate) language: String,
     /// Texto original de cada propriedade traduzida (para traduzir de novo).
-    pub(crate) sources: HashMap<(ComponentId, String), String>,
+    pub(crate) sources: HashMap<(ComponentId, String), PropValue>,
     /// Os modelos com valores (`"Form {} criado"` → `"Form {} created"`): as partes fixas e a
     /// tradução. Um texto já montado sem tradução própria é traduzido pelo modelo dele.
     pub(crate) templates: Vec<(Vec<String>, String)>,
@@ -327,27 +322,30 @@ impl Ui {
         !self.translations.map.is_empty()
     }
 
-    /// Traduz `text` para a propriedade `prop` (listas item a item).
-    pub fn translate_prop(&self, prop: &str, text: &str) -> String {
-        if is_list(prop) {
-            // Item a item, sem contexto (as colunas de uma lista usam a barra).
-            text.split(';').map(|item| lookup_in(&self.translations.map, &self.translations.templates, item, false)).collect::<Vec<_>>().join(";")
-        } else {
-            self.tr(text)
+    /// O valor de uma propriedade de texto traduzido: o texto, ou cada item da lista (sem
+    /// contexto: as colunas de uma lista usam a barra). Os outros valores voltam iguais.
+    pub fn translate_value(&self, value: &PropValue) -> PropValue {
+        match value {
+            PropValue::String(text) => PropValue::String(self.tr(text)),
+            PropValue::List(items) => {
+                PropValue::List(items.iter().map(|item| lookup_in(&self.translations.map, &self.translations.templates, item, false)).collect())
+            }
+            other => other.clone(),
         }
     }
 
     /// Grava uma propriedade de texto traduzida, lembrando o original (para
     /// [`retranslate`](Self::retranslate)). Usado ao carregar layouts.
-    pub fn set_translated(&mut self, id: ComponentId, prop: &str, original: &str) -> crate::Result<()> {
+    pub fn set_translated(&mut self, id: ComponentId, prop: &str, original: impl Into<PropValue>) -> crate::Result<()> {
+        let original = original.into();
         // Sem tradução (`translate` desligado), ou no designer (o texto como está escrito, com o
         // contexto que a O02 permite): o original.
         if self.design_mode || self.cb(id).is_some_and(|cb| !cb.translatable()) {
-            return self.set_prop_quiet(id, prop, PropValue::String(original.to_string()));
+            return self.set_prop_quiet(id, prop, original);
         }
-        let translated = self.translate_for(id, prop, original);
-        self.set_prop_quiet(id, prop, PropValue::String(translated))?;
-        self.translations.sources.insert((id, prop.to_string()), original.to_string());
+        let translated = self.translate_for(id, prop, &original);
+        self.set_prop_quiet(id, prop, translated)?;
+        self.translations.sources.insert((id, prop.to_string()), original);
         Ok(())
     }
 
@@ -365,26 +363,29 @@ impl Ui {
 
     /// A tradução do texto `original` na propriedade `prop` de `id`: a só dele, se houver;
     /// senão a da frase.
-    fn translate_for(&self, id: ComponentId, prop: &str, original: &str) -> String {
+    fn translate_for(&self, id: ComponentId, prop: &str, original: &PropValue) -> PropValue {
         if !self.translations.map.is_empty() {
             if let Some(own) = self.component_translation_key(id, prop).and_then(|k| self.translations.map.get(&k)).filter(|t| !t.is_empty()) {
-                return own.clone();
+                return match original {
+                    PropValue::List(_) => PropValue::List(crate::list_from_text(own)),
+                    _ => PropValue::String(own.clone()),
+                };
             }
         }
-        self.translate_prop(prop, original)
+        self.translate_value(original)
     }
 
     /// Aplica de novo as traduções nos textos que vieram dos layouts (depois de trocar o
     /// idioma). Textos mudados pelo código depois de carregados ficam como estão.
     pub fn retranslate(&mut self) {
-        let sources: Vec<((ComponentId, String), String)> = self.translations.sources.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        let sources: Vec<((ComponentId, String), PropValue)> = self.translations.sources.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
         for ((id, prop), original) in sources {
             if !self.contains(id) {
                 self.translations.sources.remove(&(id, prop));
                 continue;
             }
             let translated = self.translate_for(id, &prop, &original);
-            let _ = self.set_prop_quiet(id, &prop, PropValue::String(translated));
+            let _ = self.set_prop_quiet(id, &prop, translated);
             // `set_prop` esquece a origem (o código mudou o texto): lembra de novo.
             self.translations.sources.insert((id, prop), original);
         }
@@ -409,13 +410,16 @@ impl Ui {
                 if (prop == "text" && skip_text(class)) || self.translations.sources.contains_key(&(id, prop.to_string())) {
                     continue;
                 }
-                let Ok(PropValue::String(original)) = self.get_prop(id, prop) else { continue };
-                if original.is_empty() {
+                let original = match self.get_prop(id, prop) {
+                    Ok(v @ PropValue::String(_)) | Ok(v @ PropValue::List(_)) => v,
+                    _ => continue,
+                };
+                if matches!(&original, PropValue::String(s) if s.is_empty()) {
                     continue;
                 }
                 let translated = self.translate_for(id, prop, &original);
                 if translated != original {
-                    let _ = self.set_translated(id, prop, &original);
+                    let _ = self.set_translated(id, prop, original);
                 }
             }
         }

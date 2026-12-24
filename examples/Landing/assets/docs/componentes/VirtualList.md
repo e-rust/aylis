@@ -107,7 +107,7 @@ impl FrmVirtualListLog {
 | `item_bindings` | Ligações do item | lista de `ItemBinding` | O que cada componente do modelo mostra da fonte: a lista de `ITEM_BINDING` em JSON (`[{"component": "lblNome", "field": "nome"}, {"component": "pinEstado", "property": "fill", "field": "cor"}]`). Sem `property`: o texto, a imagem, o valor ou a marca (a primeira que o componente tiver). |
 | `swipe_actions` | Ações ao deslizar | texto | As ações que aparecem ao deslizar uma linha para a esquerda com o dedo (`Arquivar;Excluir`; vazio: sem). O toque numa dispara `on_swipe_action`. |
 | `selection` | Seleção | um de: `none`, `single`, `multiple` | Quantas linhas dá para escolher (`none`: nenhuma, como antes). |
-| `kinds` | Modelos dos itens | lista de textos (separados por `;`) | O modelo de cada item, pelo nome do filho (`pnlMusica;pnlMusica;pnlSecao`; o que falta e o nome desconhecido: o primeiro). Como o `sizes`, uma lista por item. |
+| `kinds` | Modelos dos itens | lista de textos (`["a", "b"]`) | O modelo de cada item, pelo nome do filho (`["pnlMusica", "pnlMusica", "pnlSecao"]`; o que falta e o nome desconhecido: o primeiro). Como o `sizes`, uma lista por item. |
 | `kind_field` | Campo do modelo | texto | O campo da fonte (o `DataRepeater`) com o nome do modelo de cada item, no lugar de `kinds`. |
 | `anchor` | Âncora | um de: `start`, `end` | Quando a lista começa a mostrar os itens: `start` (o normal) ou `end` (o chat: abre no fim e fica no fim quando chegam itens, se já estava lá). |
 | `load_more_at` | Carregar mais em | um de: `end`, `start`, `both` | De que lado pede mais itens: `end` (o `on_load_more`, o normal), `start` (o `on_load_previous`, as mensagens antigas de um chat) ou `both`. |
@@ -126,6 +126,9 @@ impl FrmVirtualListLog {
 |---|---|---|---|
 | `orientation` | Orientação | um de: `vertical`, `horizontal` | Para onde a lista rola: `vertical` (um embaixo do outro) ou `horizontal` (lado a lado). |
 | `columns` | Colunas | inteiro | Grade: quantos itens lado a lado (na horizontal, um embaixo do outro). 1 = lista. |
+| `min_column_width` | Largura mínima da coluna | número | Grade que se ajusta (0 = desligada): a largura mínima de cada coluna, em pontos. Cabem quantas colunas a largura permitir (pelo menos uma), esticadas por igual para preenchê-la; o `columns` não conta. Só na vertical. Quantas couberam: o `column_count`. |
+| `item_aspect_ratio` | Proporção do item | número | A altura de cada item pela largura dele (0 = desligada, vale o `item_height`): a largura dividida pela altura, como o `aspect_ratio` (`1.7778` = 16:9). Só na vertical; um tamanho próprio (`sizes`, o sizer, o medido) vence. |
+| `item_extra_height` | Altura extra do item | número | Com `item_aspect_ratio`, a altura fixa somada à da proporção: o rodapé com o nome. |
 
 ## Eventos
 
@@ -231,3 +234,22 @@ cor que vem do item, por exemplo): um sobrescreve o outro.
 
 O `ListHeader` é opcional e fica à parte: ele alinha cada título a um componente do modelo pelo
 nome (`part`), sem obrigar as linhas a terem as mesmas colunas.
+
+### A galeria que se ajusta à largura
+
+Com `min_column_width`, o número de colunas sai da largura: cabem quantas tiverem ao menos essa
+medida, e elas dividem o que sobra. `item_aspect_ratio` dá a altura pela largura (1 = quadrado, 1,5 =
+uma foto deitada), e `item_extra_height` soma um rodapé fixo, como o nome da foto. Nos três, 0
+desliga. Vale na lista vertical, e no `DataRepeater` também.
+
+```json
+{ "class": "VirtualList", "min_column_width": 160, "item_aspect_ratio": 1.0, "item_extra_height": 28 }
+```
+
+Ao redimensionar, o item do começo continua à vista. `column_count` diz quantas colunas há agora.
+
+### Mudar uma peça de uma linha
+
+`VirtualList::set_part_prop(ui, lista, índice, "lblNome", "text", "Ana")` muda uma propriedade de uma
+peça sem procurar a linha. Devolve `false` se a linha não está à vista: ela recebe o valor novo quando
+voltar, no `on_bind`.

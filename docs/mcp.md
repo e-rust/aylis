@@ -195,8 +195,12 @@ ferramenta.
 
 ## Segurança
 
-- Só aceita conexões deste computador (`127.0.0.1`), com o token. Uma página de outro site
-  (o `Origin` de fora) é recusada, mesmo daqui.
+- Por padrão, só aceita conexões deste computador (`127.0.0.1`), com o token. Uma página de outro
+  site (o `Origin` de fora) é recusada, mesmo daqui e mesmo com as duas opções abaixo mudadas.
+- `allow_network` atende também os outros aparelhos da rede; o `url` passa a mostrar o endereço
+  deste computador. O tráfego vai sem criptografia: use numa rede sua ou por uma VPN.
+- `require_token = false` dispensa o token. **Com as duas, qualquer aparelho da rede comanda o
+  app**: chama as ferramentas dele e, com as genéricas de tela ligadas, digita e clica nele.
 - `on_call` dispara antes de cada chamada, com o texto `{"tool": .., "arguments": ..}` (nas
   leituras, `{"resource": uri}` e `{"prompt": .., "arguments": ..}`). Use para registrar o que
   o agente fez, ou para recusar (`ui.refuse("...")`): o agente recebe a mensagem como erro.

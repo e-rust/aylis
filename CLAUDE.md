@@ -217,6 +217,9 @@ A base para decidir onde entra uma melhoria (aprovada em 15/11):
     recusando `Origin` de outro site; o canal de desenvolvimento também nasce em
     `127.0.0.1:7342` e só ouve na rede quando o projeto põe um IP no "Endereço da IDE" (o
     celular sem cabo), sempre com o Noise `NKpsk0` (chave da IDE e segredo do projeto);
+  - exceção decidida pelo autor (histórico, 62): o app pode pôr o `McpServer` dele na rede
+    (`allow_network`) e dispensar o token (`require_token = false`). As duas nascem fechadas, e a
+    documentação diz o risco: sem token, qualquer aparelho da rede comanda o app;
   - segredo em `%LOCALAPPDATA%\aylis`, nunca no repositório nem no projeto.
 - **Texto não vira código nem comando:**
   - nome de handler e de form passa por `is_identifier`;
@@ -328,7 +331,7 @@ verificação de ambiente guardada (`environment.json`) ficam em `%USERPROFILE%\
   a glibc mínima é a 2.35, conferida pelo `aylis_tools::glibc`); `AYLIS_WSL_DISTRO` escolhe
   outra. Para conferir de verdade, as VMs de teste (Fedora).
 - Web: a IDE lite é a mesma IDE sem a feature `desktop` (`crates/aylis-ide/src/lite.rs`).
-  O site, nesta ordem (o `publish` limpa a pasta): `aylis-tool publish
+  O site, numa pasta vazia (o `publish` só troca o que é dele): `aylis-tool publish
   examples/Landing/Landing.aylisproj --target web --out <página>`, depois `ide-web --out
   <página>/ide` e `demos --out <página>/demos` (crate `aylis-demos`: um wasm por categoria da
   paleta, carregado num `<iframe>` só na página do componente); `aylis-tool serve <página>`

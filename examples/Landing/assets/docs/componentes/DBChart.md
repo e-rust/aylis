@@ -57,9 +57,9 @@ O form:
         "name": "chVendas",
         "data_source": "dsVendas",
         "label_field": "mes",
-        "value_fields": "total",
+        "value_fields": ["total"],
         "kind": "bar",
-        "labels": "",
+        "labels": [],
         "series": [
           {
             "name": "total",
@@ -145,12 +145,13 @@ impl FrmDBChartSales {
 |---|---|---|---|
 | `data_source` | Fonte de dados | componente | O `DataSource` de onde vêm os registros (um ponto por registro). |
 | `label_field` | Campo dos rótulos | texto | O campo com o rótulo de cada ponto (o eixo X); vazio: sem rótulos. |
-| `value_fields` | Campos dos valores | lista de textos (separados por `;`) | Os campos com os valores, separados por `;` (`Vendas;Custos`): uma série por campo. |
-| `labels` | Rótulos | lista de textos (separados por `;`) | Os rótulos do eixo X (ou das fatias), separados por `;` (`Jan;Fev;Mar`). |
+| `value_fields` | Campos dos valores | lista de textos (`["a", "b"]`) | Os campos com os valores (`["Vendas", "Custos"]`): uma série por campo. |
+| `labels` | Rótulos | lista de textos (`["a", "b"]`) | Os rótulos do eixo X, ou das fatias (`["Jan", "Fev", "Mar"]`). |
 | `series` | Séries | lista de `ChartSeries` | As séries, em JSON (`CHART_SERIES`): `[{"name": "Custos", "values": [5, 8, 9], "kind": "line", "right_axis": true, "color": "#EF4444"}]`. |
 | `json` | Dados (JSON) | texto | Os dados no formato do Chart.js (vazio: `labels` e `series`). |
 | `clicked_series` | Série clicada | inteiro | O último ponto clicado (série e índice; -1 = nenhum). |
 | `clicked_index` | Item clicado | inteiro | O índice do último ponto clicado na série (-1 = nenhum). |
+| `legend_hints` | Dicas da legenda | lista de textos (`["a", "b"]`) | A dica de cada item da legenda, na ordem deles (as séries ou, nos tipos por rótulo, os rótulos): o nome por extenso, a fonte do dado. Sem texto, vale a dica do controle. |
 | `highlight_index` | Ponto destacado | inteiro | Destaca o ponto (a coluna) deste índice pelo código, com a dica, como o mouse em cima (-1: nenhum; o mouse no gráfico vale mais). |
 
 ### Posição e tamanho
@@ -169,6 +170,8 @@ impl FrmDBChartSales {
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
 | `on_hover` | — | — |  |
+| `on_legend_click` | — | — |  |
+| `on_legend_hover` | — | — |  |
 
 ## Em código
 

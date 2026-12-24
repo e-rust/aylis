@@ -132,6 +132,51 @@ impl ApiInherit {
 }
 
 choices! {
+    /// Como as respostas de texto vão compactadas, para quem aceita.
+    ApiCompression {
+        /// Em gzip, que todo cliente entende.
+        Gzip = "gzip",
+        /// Em Brotli, menor, para quem aceita (os navegadores, por HTTPS), e em gzip para os outros.
+        Brotli = "brotli",
+        /// Como estão.
+        None = "none",
+    }
+}
+
+choices! {
+    /// A compactação de um módulo, de uma rota ou de uma tabela, que pode tomar a do de cima.
+    ApiCompressionChoice {
+        /// Como o de cima diz.
+        Inherit = "inherit",
+        Gzip = "gzip",
+        Brotli = "brotli",
+        None = "none",
+    }
+}
+
+impl ApiCompressionChoice {
+    /// O modo que vale, dado o de cima.
+    pub fn resolve(self, above: ApiCompression) -> ApiCompression {
+        match self {
+            Self::Inherit => above,
+            Self::Gzip => ApiCompression::Gzip,
+            Self::Brotli => ApiCompression::Brotli,
+            Self::None => ApiCompression::None,
+        }
+    }
+}
+
+impl From<ApiCompression> for ApiCompressionChoice {
+    fn from(mode: ApiCompression) -> Self {
+        match mode {
+            ApiCompression::Gzip => Self::Gzip,
+            ApiCompression::Brotli => Self::Brotli,
+            ApiCompression::None => Self::None,
+        }
+    }
+}
+
+choices! {
     /// O que uma rota ocupada faz com o pedido que chega.
     ApiBusy {
         /// Recusa na hora (429 ou 409), e quem chama tenta de novo.
@@ -249,6 +294,19 @@ choices! {
         /// Só quem está neste computador, como no desenvolvimento.
         Local = "local",
         /// Quem alcança a API: ela mostra todas as rotas, com os parâmetros.
+        Public = "public",
+        Off = "off",
+    }
+}
+
+choices! {
+    /// Quem vê a página das estatísticas do servidor.
+    ApiStats {
+        /// Com o `metrics_token_env`, quem tem o token; sem ele, só quem está neste computador.
+        Auto = "auto",
+        /// Só quem está neste computador, sem token.
+        Local = "local",
+        /// Quem alcança a API, sem token: ela mostra os caminhos, os erros e os comandos do banco.
         Public = "public",
         Off = "off",
     }
@@ -734,6 +792,8 @@ pub struct Route {
     pub cache_browser: u32,
     /// O que esta rota limpa quando dá certo: os nomes do `cache_names` das outras, separados por `;`.
     pub cache_clear: String,
+    pub compression: ApiCompressionChoice,
+    pub compress_responses: ApiInherit,
     /// Para a documentação: o texto longo, as respostas e se ela está em desuso.
     pub description: String,
     pub replies: Vec<ApiReply>,
@@ -896,6 +956,8 @@ pub struct Module {
     pub case_insensitive_paths: ApiInherit,
     /// Os nomes dos parâmetros sem diferenciar maiúsculas (o de cima é o do servidor).
     pub case_insensitive_params: ApiInherit,
+    pub compression: ApiCompressionChoice,
+    pub compress_responses: ApiInherit,
     pub routes: Vec<Route>,
 }
 
@@ -908,6 +970,13 @@ impl Module {
     /// O caminho inteiro de uma rota, com o prefixo do servidor.
     pub fn full_path(&self, base: &str, route: &Route) -> String {
         join_path(&[base, &self.path, &route.path])
+    }
+
+    /// Como vão as respostas de uma rota: o modo que vale para ela, ou `none` se o
+    /// `compress_responses` as deixa de fora. O módulo já com o do servidor ([`with_server`]).
+    pub fn route_compression(&self, route: &Route) -> ApiCompression {
+        let mode = route.compression.resolve(self.compression.resolve(ApiCompression::default()));
+        if route.compress_responses.resolve(self.compress_responses.resolve(true)) { mode } else { ApiCompression::None }
     }
 }
 
@@ -1115,6 +1184,7 @@ pub struct ServerInfo {
     pub metrics: bool,
     pub metrics_token_env: String,
     pub metrics_days: u32,
+    pub stats: ApiStats,
     pub stats_path: String,
     pub stats_page: String,
     pub stats_file: String,
@@ -1122,6 +1192,8 @@ pub struct ServerInfo {
     pub stats_calls: u32,
     /// Os sites que podem chamar a API pelo navegador, separados por `;`.
     pub cors_origins: String,
+    /// Os cabeçalhos a mais que eles podem mandar, separados por `;`.
+    pub cors_headers: String,
     /// Os proxies que dizem o endereço de quem chama, separados por `;`.
     pub trusted_proxies: String,
     /// O caminho das rotas sem diferenciar maiúsculas (o módulo pode mudar).
@@ -1130,6 +1202,14 @@ pub struct ServerInfo {
     pub case_insensitive_params: bool,
     /// O `%2F` do caminho vale como barra para achar a rota.
     pub decode_slashes: bool,
+    pub compression: ApiCompression,
+    /// As respostas das rotas também vão compactadas (o módulo e a rota podem mudar).
+    pub compress_responses: bool,
+    /// Quantas recusas do mesmo endereço o bloqueiam (0: nenhuma), em quanto tempo e por
+    /// quanto tempo, em milissegundos.
+    pub block_after: u32,
+    pub block_window: u32,
+    pub block_time: u32,
 }
 
 /// Uma rede: o endereço e quantos bits dele contam.
@@ -1196,6 +1276,26 @@ pub fn cors_list(text: &str) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
+/// Os cabeçalhos do `cors_headers`, em minúsculas; `*`: os que o navegador pedir.
+pub fn cors_header_list(text: &str) -> Result<Vec<String>, String> {
+    let mut out: Vec<String> = Vec::new();
+    for item in text.split([';', ',', '\n', '\r']).map(str::trim).filter(|h| !h.is_empty()) {
+        if item != "*" && !header_name(item) {
+            return Err(format!("cors_headers: '{item}' não é o nome de um cabeçalho (o certo é como X-Empresa, ou * para qualquer um)"));
+        }
+        let name = item.to_ascii_lowercase();
+        if !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    Ok(out)
+}
+
+/// Um nome de cabeçalho HTTP (o `token` da RFC 9110; o `*` sozinho não conta).
+pub fn header_name(name: &str) -> bool {
+    !name.is_empty() && name != "*" && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+}
+
 /// Confere o que é do servidor.
 pub fn check_server(server: &ServerInfo) -> Vec<Problem> {
     let problem = |message| Problem { form: server.form.clone(), component: server.name.clone(), message, pending: false };
@@ -1206,7 +1306,8 @@ pub fn check_server(server: &ServerInfo) -> Vec<Problem> {
     let same = (stats.is_some() && stats == server.page_path(ApiPage::Docs)).then(|| "o docs_path e o stats_path não podem ser o mesmo".to_string());
     let schema = server.error_schema.trim();
     let schema = (!schema.is_empty() && !matches!(serde_json::from_str::<Value>(schema), Ok(Value::Object(_)))).then(|| "o error_schema é um JSON Schema: um objeto JSON, como {\"type\": \"object\"}".to_string());
-    cors_list(&server.cors_origins).err().into_iter().chain(proxy_list(&server.trusted_proxies).err()).chain(pages).chain(off).chain(same).chain(schema).map(problem).collect()
+    let block = (server.block_after > 0 && (server.block_window == 0 || server.block_time == 0)).then(|| "o block_after conta as recusas no block_window e bloqueia pelo block_time: os dois precisam de um tempo".to_string());
+    cors_list(&server.cors_origins).err().into_iter().chain(cors_header_list(&server.cors_headers).err()).chain(proxy_list(&server.trusted_proxies).err()).chain(pages).chain(off).chain(same).chain(schema).chain(block).map(problem).collect()
 }
 
 impl ServerInfo {
@@ -1259,16 +1360,23 @@ pub fn server_in(layout: &Value) -> Option<ServerInfo> {
         metrics: node["metrics"].as_bool().unwrap_or(false),
         metrics_token_env: text(node, "metrics_token_env"),
         metrics_days: node["metrics_days"].as_u64().and_then(|n| u32::try_from(n).ok()).unwrap_or(0),
+        stats: choice(node, "stats"),
         stats_path: text(node, "stats_path"),
         stats_page: text(node, "stats_page"),
         stats_file: text(node, "stats_file"),
         stats_days: node["stats_days"].as_u64().and_then(|n| u32::try_from(n).ok()).unwrap_or(DEFAULT_STATS_DAYS),
         stats_calls: node["stats_calls"].as_u64().and_then(|n| u32::try_from(n).ok()).unwrap_or(DEFAULT_STATS_CALLS),
         cors_origins: text(node, "cors_origins"),
+        cors_headers: text(node, "cors_headers"),
         trusted_proxies: text(node, "trusted_proxies"),
         case_insensitive_paths: node["case_insensitive_paths"].as_bool().unwrap_or(false),
         case_insensitive_params: node["case_insensitive_params"].as_bool().unwrap_or(false),
         decode_slashes: node["decode_slashes"].as_bool().unwrap_or(false),
+        compression: choice(node, "compression"),
+        compress_responses: node["compress_responses"].as_bool().unwrap_or(true),
+        block_after: number(node, "block_after"),
+        block_window: if node["block_window"].is_null() { DEFAULT_BLOCK_WINDOW } else { number(node, "block_window") },
+        block_time: if node["block_time"].is_null() { DEFAULT_BLOCK_TIME } else { number(node, "block_time") },
     })
 }
 
@@ -1277,6 +1385,9 @@ pub const DEFAULT_PORT: u16 = 8080;
 /// Por quantos dias um `ApiServer` novo guarda as estatísticas, e quantas chamadas de cada rota.
 pub const DEFAULT_STATS_DAYS: u32 = 30;
 pub const DEFAULT_STATS_CALLS: u32 = 10_000;
+/// Em quanto tempo contar as recusas de um endereço (um minuto) e por quanto tempo bloqueá-lo (15).
+pub const DEFAULT_BLOCK_WINDOW: u32 = 60_000;
+pub const DEFAULT_BLOCK_TIME: u32 = 15 * 60_000;
 /// O caminho da documentação de um `ApiServer` novo.
 pub const DEFAULT_DOCS_PATH: &str = "/docs";
 /// O cabeçalho da chave de um `ApiServer` novo.
@@ -1589,15 +1700,20 @@ pub struct Site {
     pub single_page: bool,
     /// Milissegundos.
     pub cache_browser: u32,
+    /// O `Content-Security-Policy` das respostas; vazio: nenhum.
+    pub content_security_policy: String,
     pub enabled: bool,
 }
+
+/// No `content_security_policy`, os hashes dos scripts escritos na própria página.
+pub const CSP_SCRIPTS: &str = "{scripts}";
 
 /// A página de um `ApiFiles` novo.
 pub const DEFAULT_INDEX: &str = "index.html";
 
 impl Default for Site {
     fn default() -> Self {
-        Self { form: String::new(), name: String::new(), path: "/".into(), source: ApiFilesSource::default(), folder: String::new(), index: DEFAULT_INDEX.into(), single_page: false, cache_browser: 0, enabled: true }
+        Self { form: String::new(), name: String::new(), path: "/".into(), source: ApiFilesSource::default(), folder: String::new(), index: DEFAULT_INDEX.into(), single_page: false, cache_browser: 0, content_security_policy: String::new(), enabled: true }
     }
 }
 
@@ -1661,7 +1777,7 @@ impl ServerInfo {
     pub fn page_path(&self, page: ApiPage) -> Option<String> {
         let (on, path) = match page {
             ApiPage::Docs => (self.docs != ApiDocs::Off, &self.docs_path),
-            ApiPage::Stats => (true, &self.stats_path),
+            ApiPage::Stats => (self.stats != ApiStats::Off, &self.stats_path),
         };
         (on && !path.trim().is_empty()).then(|| join_path(&[path])).map(|p| p.trim_end_matches('/').to_string())
     }
@@ -1698,6 +1814,10 @@ pub fn check_sites(sites: &[Site]) -> Vec<Problem> {
         if index.is_empty() || index.contains(['/', '\\', ':']) || index.starts_with('.') {
             problem(format!("index_page inválido: '{}' (o nome da página, como index.html)", s.index));
         }
+        // Um cabeçalho que não sai deixaria o site sem a proteção que alguém achou que pôs.
+        if !s.content_security_policy.chars().all(|c| c == ' ' || c.is_ascii_graphic()) {
+            problem("content_security_policy: numa linha só, sem acentos (default-src 'self'; img-src *)".into());
+        }
         if let Some(other) = sites[..i].iter().find(|o| o.enabled && o.full_path() == s.full_path()) {
             problem(format!("o caminho {} já é do {}", s.full_path(), other.name));
         }
@@ -1719,6 +1839,7 @@ pub fn sites_in(layout: &Value) -> Vec<Site> {
                 index: or("index_page", DEFAULT_INDEX),
                 single_page: node["single_page"].as_bool().unwrap_or(false),
                 cache_browser: number(node, "cache_browser"),
+                content_security_policy: text(node, "content_security_policy"),
                 enabled: node["enabled"].as_bool().unwrap_or(true),
             });
         }
@@ -1743,6 +1864,8 @@ pub fn modules_in(layout: &Value) -> Vec<Module> {
                 enabled: node["enabled"].as_bool().unwrap_or(true),
                 case_insensitive_paths: choice(node, "case_insensitive_paths"),
                 case_insensitive_params: choice(node, "case_insensitive_params"),
+                compression: choice(node, "compression"),
+                compress_responses: choice(node, "compress_responses"),
                 routes: children(node)
                     .flat_map(|c| match c["class"].as_str() {
                         Some("ApiRoute") => route_in(c).each_method(),
@@ -1761,13 +1884,16 @@ pub fn modules_in(layout: &Value) -> Vec<Module> {
     out
 }
 
-/// Os módulos com o que eles tomam do servidor já decidido (`inherit` vira `yes` ou `no`).
+/// Os módulos com o que eles tomam do servidor já decidido (o `inherit` vira o valor dele).
 pub fn with_server(server: Option<&ServerInfo>, mut modules: Vec<Module>) -> Vec<Module> {
     let (paths, params) = server.map_or((false, false), |s| (s.case_insensitive_paths, s.case_insensitive_params));
+    let (compression, responses) = server.map_or((ApiCompression::default(), true), |s| (s.compression, s.compress_responses));
     let fixed = |on: bool| if on { ApiInherit::Yes } else { ApiInherit::No };
     for m in &mut modules {
         m.case_insensitive_paths = fixed(m.case_insensitive_paths.resolve(paths));
         m.case_insensitive_params = fixed(m.case_insensitive_params.resolve(params));
+        m.compression = m.compression.resolve(compression).into();
+        m.compress_responses = fixed(m.compress_responses.resolve(responses));
     }
     modules
 }
@@ -1865,6 +1991,8 @@ fn route_in(node: &Value) -> Route {
         cache_names: text(node, "cache_names"),
         cache_browser: number(node, "cache_browser"),
         cache_clear: text(node, "cache_clear"),
+        compression: choice(node, "compression"),
+        compress_responses: choice(node, "compress_responses"),
         description: text(node, "description"),
         replies: match &node["replies"] {
             Value::String(s) => replies_from_text(s),
