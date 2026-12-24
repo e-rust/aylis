@@ -56,7 +56,7 @@ fn to_path(source: &MediaSource) -> Result<PathBuf, String> {
     match source {
         MediaSource::File(p) => Ok(p.clone()),
         MediaSource::Bytes { data, extension } => {
-            let path = cache_dir().join(format!("aylis-media-{}.{extension}", Arc::as_ptr(data) as usize));
+            let path = cache_dir().join(crate::video::temp_media_name(data, extension));
             if !path.exists() {
                 std::fs::write(&path, data.as_slice()).map_err(|e| e.to_string())?;
             }

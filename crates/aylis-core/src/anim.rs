@@ -403,8 +403,35 @@ impl Ui {
         self.repaint_requested = true;
     }
 
+    /// Outra passada do `frame` de `id` neste mesmo quadro, depois de entregues os eventos que ele
+    /// disparou: os handlers do componente só rodam quando o `frame` volta, e o que eles mudam
+    /// (o conteúdo de uma linha) ainda entra na mesma pintura.
+    pub fn repeat_frame(&mut self, id: ComponentId) {
+        if !self.repeat_frames.contains(&id) {
+            self.repeat_frames.push(id);
+        }
+    }
+
     fn tick_frame_hooks(&mut self) {
-        for id in std::mem::take(&mut self.frame_hooks) {
+        let hooks = std::mem::take(&mut self.frame_hooks);
+        self.run_frame_hooks(hooks);
+        // Até três repetições; o que ainda faltar pede o próximo quadro.
+        for _ in 0..3 {
+            let again = std::mem::take(&mut self.repeat_frames);
+            if again.is_empty() {
+                return;
+            }
+            self.process_events();
+            self.frame_hooks.retain(|id| !again.contains(id));
+            self.run_frame_hooks(again);
+        }
+        for id in std::mem::take(&mut self.repeat_frames) {
+            self.request_frames(id);
+        }
+    }
+
+    fn run_frame_hooks(&mut self, hooks: Vec<ComponentId>) {
+        for id in hooks {
             let more = self.with_component(id, |c, ctx| c.timed_mut().is_some_and(|t| t.frame(ctx))).unwrap_or(false);
             if more && self.contains(id) && !self.frame_hooks.contains(&id) {
                 self.frame_hooks.push(id);

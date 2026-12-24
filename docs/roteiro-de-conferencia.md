@@ -3822,5 +3822,41 @@ O que precisa de Mac, celular ou outro hardware está em
 
 503. **Continuar um download, o tipo da falha e os parâmetros do endereço** (23/12). No `HttpClient`: `resume_downloads`, `error_kind`, `build_url` e `percent_encode`. Em Rust, `fetch` e `http` passam a devolver `HttpError` em vez de texto.
 
-504. **O primeiro quadro da janela maximizada, com o monitor ligado** (24/12). O teste `first_frame_maximized` falhou com o monitor apagado, igual na 0.32.2, já publicada.
-     *Esperado:* com o monitor ligado, `cargo test -p aylis-platform-winit --features cpu --test first_frame_maximized` passa.
+505. **As listas com `;` no projeto inteiro** (24/12). Salvar só regravava o form mudado, então abrir e salvar não convertia. Agora o Salvar da IDE converte os forms e as traduções do projeto uma vez, o `aylis-tool convert-lists <projeto.aylisproj>` faz o mesmo sem a IDE, e a verificação avisa o que falta. Tudo sai em 30/12/2026. Testes `old_lists` e `save_before_build`.
+     *Esperado:* num projeto antigo, mudar um form e salvar deixa todos os outros com as listas em array.
+
+506. **O toque nos controles que se arrastam** (24/12). `pan_on_touch` virou propriedade, desligada por padrão no `PaintCanvas`, no `ColorPicker`, no `CropBox` e no `TimePicker`: o dedo desenha em vez de rolar a página. Teste `touch_drag`.
+
+507. **O desenho antigo do `Svg`** (24/12). Um SVG trocado pelo código podia mostrar o anterior, porque a memória guardava pelo endereço. Agora guarda pelo conteúdo, e o mesmo erro saiu da correção de cor e dos arquivos temporários do vídeo.
+
+508. **A `VirtualList`, a bandeja e o foco do `WebView`** (24/12).
+     - A linha só é medida depois do `on_bind`, sem o salto de altura. Teste `virtual_list_measure`.
+     - O menu da bandeja não é mais cortado com o app em zoom. Teste em `tray`.
+     - `ui.set_focus` com a página em foco devolve o teclado ao app. Conferido com o exemplo `webview_focus --set-focus`.
+
+509. **As janelas no Windows** (24/12). Teste `window_monitor_and_minimize`, com janelas de verdade; sem as correções, ele falha nos dois primeiros pontos.
+     - Minimizada, a janela com barra própria não refaz o layout nem pinta no tamanho de 160 × 28.
+     - A janela maior que a tela abre com a barra de título visível.
+     - A tela cheia fica no monitor em que a janela está. Só compilado: o teste rodou com um monitor.
+     *Esperado:* com dois monitores, abrir no primeiro, levar ao segundo e apertar F11 deixa a tela cheia no segundo.
+
+510. **A conferência do alvo web e o evento pelo MCP** (24/12).
+     - `thread::spawn` dentro de `#[cfg(not(target_arch = "wasm32"))]`, de um módulo deixado de fora ou de um comentário não bloqueia mais a compilação para o navegador.
+     - `null` ou vazio num evento declarado pela classe (o `on_change` do Edit) desliga o handler. Antes ligava um chamado "null".
+
+511. **Bloquear a captura no Android** (24/12). O `capture_excluded` do `WindowSettings` vale no Android: vale para o app inteiro enquanto o form estiver aberto. Conferido no emulador (Android 16): a captura de tela sai toda preta.
+
+512. **O Shift no campo de senha do Android** (24/12). A letra usa também o Shift que chegou como tecla própria. No emulador, Shift+a e Shift+2 de um teclado físico saem `A` e `@`. A perda relatada não apareceu nele, então falta conferir no aparelho em que ela acontecia (testes em dispositivos).
+
+513. **O vídeo pela placa que não responde** (24/12). Numa Intel, do terceiro player em diante nenhum quadro chegava, sem erro.
+     - O quadro da placa tem prazo de 2 s. Passou dele, ou a placa deu erro, o vídeo segue pelo processador do mesmo ponto, e por 1 minuto o `auto` não tenta a placa.
+     - A sessão do decodificador é solta assim que o player é liberado.
+     - Testado com uma placa que para de responder, simulada. Falta uma Intel (testes em dispositivos).
+
+514. **A janela que abre maximizada sem piscar em branco** (24/12). Ela aparecia vazia por cerca de 20 a 120 ms, sumia e voltava pintada: o sistema a mostrava ao maximizar, antes do primeiro quadro. Agora nasce encoberta e só depois é maximizada.
+     - Teste `maximized_never_uncovered`, no Direct2D e na CPU: sem a correção, a janela aparece, some e aparece de novo; com ela, aparece uma vez.
+     - O `first_frame_maximized`, que falhou na 0.33.0, também contava como visível a janela ainda encoberta. A falha não era do monitor apagado.
+     *Esperado:* fechar um app maximizado com `remember_placement` e abrir de novo não mostra branco nenhum.
+
+515. **A `VirtualList` que não pedia as anteriores de novo** (24/12). Com `load_more_at` em `start`, a lista esvaziada e enchida com a mesma quantidade não disparava mais o `on_load_previous`. Teste em `virtual_list_chat`.
+     *Esperado:* trocar de conversa na mesma lista e rolar até o começo carrega as mensagens anteriores.

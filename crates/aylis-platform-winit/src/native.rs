@@ -91,6 +91,7 @@ impl NativeViews {
     /// `windows`: cada form com a janela dele, onde o conteúdo começa nela (no navegador, as
     /// janelas flutuantes ficam no mesmo canvas) e se ele aparece (coberto por um maximizado, não).
     pub(crate) fn sync(&mut self, ui: &mut Ui, windows: &[(ComponentId, Rc<Window>, aylis_core::PointF, bool)]) {
+        self.follow_focus(ui);
         let mut seen = HashSet::new();
         // Com o layout pendente, a visibilidade e o lugar são os do último layout: na abertura,
         // os do tamanho de projeto do form (1200 de largura), antes de a vista do celular
@@ -206,6 +207,22 @@ impl NativeViews {
                 ui.fire(id, event, &EventArgs::Text(text));
             }
         }
+        self.follow_focus(ui);
+    }
+
+    /// O `set_focus` num controle do form com o teclado na página: o foco do sistema volta à
+    /// janela do form, como no clique. Pedido para outro form, a página fica com ele.
+    fn follow_focus(&self, ui: &mut Ui) {
+        let Some(id) = ui.take_focus_request() else { return };
+        #[cfg(native_webview)]
+        if !self.hosted.contains_key(&id) && ui.contains(id) {
+            let form = ui.root_of(id);
+            for (_, h) in self.hosted.iter().filter(|(view, h)| ui.contains(**view) && ui.root_of(**view) == form && holds_focus(h)) {
+                give_focus_back(h);
+            }
+        }
+        #[cfg(not(native_webview))]
+        let _ = id;
     }
 
     /// O clique caiu na janela do form, fora das vistas (o clique na página vai para a janela

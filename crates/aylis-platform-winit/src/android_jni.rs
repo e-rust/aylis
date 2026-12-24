@@ -357,6 +357,15 @@ pub(crate) fn set_system_bars(status: u32, navigation: u32, light_status: bool, 
     .is_some()
 }
 
+/// O `FLAG_SECURE` da janela (o `capture_excluded` do `WindowSettings`), na thread da interface do
+/// Java.
+pub(crate) fn set_secure(on: bool) -> bool {
+    if !STATE.get().is_some_and(|s| s.aylis_activity) {
+        return false;
+    }
+    with_env(|env, activity| env.call_method(activity, "setSecure", "(Z)V", &[JValue::Bool(on.into())]).map(|_| ())).is_some()
+}
+
 /// Pede a orientação da tela (`ActivityInfo.SCREEN_ORIENTATION_*`: -1 gira com o aparelho, 0
 /// deitado, 1 em pé, 6 e 7 deitado e em pé nos dois sentidos). Método da própria `Activity`:
 /// vale também sem a `AylisActivity`, e por cima do `screenOrientation` do manifesto.

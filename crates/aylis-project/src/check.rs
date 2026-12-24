@@ -409,10 +409,8 @@ fn platform_in(project: &Project, web: bool, code: &dyn Fn() -> Vec<(std::path::
         out.push(Issue::warning("", "", "o Cargo.toml usa panic = \"abort\": um erro num handler fecha o aplicativo em vez de aparecer na caixa de erro e continuar".into()));
     }
     if web {
-        for (path, text) in code() {
-            if path.extension().is_some_and(|e| e == "rs") && text.contains("thread::spawn(") {
-                out.push(Issue::error("", "", format!("{}: std::thread::spawn não funciona no navegador: use aylis::background (trabalho pesado) ou spawn_local", path.display())));
-            }
+        for path in crate::web_code::files_that_spawn(&code()) {
+            out.push(Issue::error("", "", format!("{}: std::thread::spawn não funciona no navegador: use aylis::background (trabalho pesado) ou spawn_local", path.display())));
         }
     }
     out
@@ -473,6 +471,26 @@ fn icons_in(layouts: &[(&crate::FormEntry, serde_json::Value)]) -> Vec<Issue> {
                         }
                     }
                 }
+            }
+        }
+    }
+    out
+}
+
+/// As listas de textos ainda no formato antigo (`"A;B"`), que deixa de ser lido em 30/12/2026: um
+/// aviso para cada uma, no form e nas variantes dele.
+fn old_lists_in(project: &Project, layouts: &[(&crate::FormEntry, serde_json::Value)]) -> Vec<Issue> {
+    let lists = crate::lists::ListProperties::shared();
+    let mut files = crate::FormFiles::default();
+    let mut out = Vec::new();
+    for (entry, layout) in layouts {
+        let variants = project.entry_variants(entry, &mut files).into_iter().filter_map(|v| {
+            let text = std::fs::read_to_string(project.file(&crate::variant_file(&entry.file, &v))).ok()?;
+            Some((format!(" (variante {v})"), serde_json::from_str(&text).ok()?))
+        });
+        for (place, mut layout) in std::iter::once((String::new(), layout.clone())).chain(variants) {
+            for (component, property) in lists.convert(&mut layout) {
+                out.push(Issue::warning(&entry.name, &component, format!("{property}{place}: a lista está no formato antigo, com \";\", que deixa de ser lido em 30/12/2026. Use o Salvar da IDE ou o aylis-tool convert-lists")));
             }
         }
     }
@@ -620,7 +638,7 @@ fn data_fields_in(layouts: &[(&crate::FormEntry, serde_json::Value)]) -> Vec<Iss
 /// Muda o que a verificação confere: mudar faz conferir tudo de novo.
 /// 2: o aviso do handler que nenhum evento chama.
 /// 3: os ícones que o pacote não tem (nos forms, no código e na lista `icons`).
-const CHECK_VERSION: u32 = 3;
+const CHECK_VERSION: u32 = 4;
 
 /// O que a última verificação achou em cada form, em `generated/components/checked.json`.
 #[derive(Default, serde::Serialize, serde::Deserialize)]
@@ -766,6 +784,7 @@ pub fn project_changed(project: &Project, mut ui: Option<&mut aylis_core::Ui>, w
     }
     found.extend(fonts_in(project, &fresh));
     found.extend(icons_in(&fresh));
+    found.extend(old_lists_in(project, &fresh));
     // Os de antes dos que não mudaram, os novos dos conferidos e os do projeto todo.
     let mut issues: Vec<Issue> = found.iter().filter(|i| i.form.is_empty() || rechecked(&i.form)).cloned().collect();
     for entry in project.forms.iter().filter(|e| !rechecked(&e.name)) {
@@ -804,6 +823,7 @@ fn project_all(project: &Project, ui: Option<&mut aylis_core::Ui>, web: bool, la
     out.extend(platform_in(project, web, &|| code.clone()));
     out.extend(fonts_in(project, layouts));
     out.extend(icons_in(layouts));
+    out.extend(old_lists_in(project, layouts));
     out.extend(icons_project(project, &code));
     out
 }

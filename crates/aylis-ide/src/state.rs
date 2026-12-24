@@ -21,6 +21,8 @@ pub struct State {
     pub no_form: bool,
     /// Projeto aberto (sem projeto, a IDE edita forms soltos).
     pub project: Option<Project>,
+    /// O projeto que já teve as listas com `;` passadas a array ao salvar (sai em 30/12/2026).
+    pub lists_converted: Option<PathBuf>,
     /// O projeto aberto é de fora e ainda não foi confiado: nada dele roda (veja `trust.rs`).
     pub restricted: bool,
     /// Classe escolhida na paleta, esperando o clique no form.
@@ -180,6 +182,7 @@ impl Default for State {
             no_form: false,
             active: 0,
             project: None,
+            lists_converted: None,
             restricted: false,
             pending: None,
             events_tab: false,

@@ -1480,6 +1480,7 @@ impl ControlBase {
         PropInfo::new("translate", PropKind::Bool, "Behavior"),
         PropInfo::new("captures_wheel", PropKind::Bool, "Behavior"),
         PropInfo::new("captures_gesture", PropKind::Bool, "Behavior"),
+        PropInfo::new("pan_on_touch", PropKind::Bool, "Behavior"),
         PropInfo::new("can_focus", PropKind::Bool, "Behavior"),
         PropInfo::new("draggable", PropKind::Bool, "Behavior"),
         PropInfo::new("accepts_drops", PropKind::Bool, "Behavior"),
@@ -2566,6 +2567,7 @@ impl ControlBase {
             "translate" => self.translatable.into(),
             "captures_wheel" => self.captures_wheel.into(),
             "captures_gesture" => self.captures_gesture.into(),
+            "pan_on_touch" => self.pan_on_touch.into(),
             "can_focus" => self.can_focus.into(),
             "draggable" => self.draggable.into(),
             "accepts_drops" => self.accepts_drops.into(),
@@ -2651,6 +2653,7 @@ impl ControlBase {
             "translate" => self.set_translatable(value.to_bool()?),
             "captures_wheel" => self.set_captures_wheel(value.to_bool()?),
             "captures_gesture" => self.set_captures_gesture(value.to_bool()?),
+            "pan_on_touch" => self.set_pan_on_touch(value.to_bool()?),
             "can_focus" => {
                 let on = value.to_bool()?;
                 self.focus_declined = !on && (self.can_focus || self.focus_declined);

@@ -1,9 +1,9 @@
 {
   "_": "aylis-tool test-all: o resultado de cada alvo de teste do workspace (sem os tempos: duas rodadas boas dão o mesmo arquivo).",
   "summary": {
-    "targets": 543,
+    "targets": 546,
     "failed": 0,
-    "tests": 3340,
+    "tests": 3353,
     "skipped": 45
   },
   "targets": {
@@ -1291,6 +1291,12 @@
       "failed": 0,
       "ignored": 0
     },
+    "aylis-controls/touch_drag": {
+      "status": "ok",
+      "passed": 2,
+      "failed": 0,
+      "ignored": 0
+    },
     "aylis-controls/touch_focus": {
       "status": "ok",
       "passed": 7,
@@ -1311,7 +1317,7 @@
     },
     "aylis-controls/tray": {
       "status": "ok",
-      "passed": 8,
+      "passed": 9,
       "failed": 0,
       "ignored": 0
     },
@@ -1359,7 +1365,13 @@
     },
     "aylis-controls/virtual_list_chat": {
       "status": "ok",
-      "passed": 22,
+      "passed": 23,
+      "failed": 0,
+      "ignored": 0
+    },
+    "aylis-controls/virtual_list_measure": {
+      "status": "ok",
+      "passed": 2,
       "failed": 0,
       "ignored": 0
     },
@@ -2235,7 +2247,7 @@
     },
     "aylis-ide/save_before_build": {
       "status": "ok",
-      "passed": 1,
+      "passed": 2,
       "failed": 0,
       "ignored": 0
     },
@@ -2439,7 +2451,7 @@
     },
     "aylis-media/lib": {
       "status": "ok",
-      "passed": 60,
+      "passed": 61,
       "failed": 0,
       "ignored": 1
     },
@@ -2589,13 +2601,19 @@
     },
     "aylis-project/lib": {
       "status": "ok",
-      "passed": 27,
+      "passed": 30,
       "failed": 0,
       "ignored": 0
     },
     "aylis-project/method_features": {
       "status": "ok",
       "passed": 2,
+      "failed": 0,
+      "ignored": 0
+    },
+    "aylis-project/old_lists": {
+      "status": "ok",
+      "passed": 1,
       "failed": 0,
       "ignored": 0
     },
@@ -2916,7 +2934,7 @@
     },
     "aylis-vector/svg": {
       "status": "ok",
-      "passed": 1,
+      "passed": 2,
       "failed": 0,
       "ignored": 0
     },

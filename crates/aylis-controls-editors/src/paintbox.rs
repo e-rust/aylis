@@ -574,7 +574,8 @@ const HANDLE_MARGIN: f32 = 12.0;
 impl Default for PaintCanvas {
     fn default() -> Self {
         let mut base = ControlBase::new(640.0, 400.0);
-        base.set_cursor(CursorShape::Crosshair).set_can_focus(true);
+        // O dedo desenha, em vez de rolar a tela.
+        base.set_cursor(CursorShape::Crosshair).set_can_focus(true).set_pan_on_touch(false);
         let mut c = Self {
             base,
             tool: PaintTool::Pencil,

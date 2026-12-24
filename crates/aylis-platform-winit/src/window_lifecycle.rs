@@ -217,11 +217,11 @@ impl App {
                     None => chosen.clone().or_else(|| event_loop.primary_monitor()).map(|m| self.work_rect(&m)),
                 };
                 let scale = if physical { 1.0 } else { chosen.clone().or_else(|| event_loop.primary_monitor()).map_or(1.0, |m| m.scale_factor()) };
-                area.map(|(origin, size)| {
-                    let w = (shown.0 * scale) as i32;
-                    let h = (shown.1 * scale) as i32;
-                    PhysicalPosition::new(origin.x + (size.width as i32 - w) / 2, origin.y + (size.height as i32 - h) / 2)
-                })
+                // Dentro da área útil: a janela maior que ela começa no canto, com a barra de título
+                // à vista (centrada, ficava acima da tela, sem como arrastar).
+                let monitor = owner.as_ref().filter(|_| choice == "center" && chosen.is_none()).and_then(|o| o.current_monitor());
+                let work = monitor.or_else(|| chosen.clone()).or_else(|| event_loop.primary_monitor()).map(|m| self.work_rect(&m));
+                area.map(|area| centered_inside(area, work.unwrap_or(area), ((shown.0 * scale) as i32, (shown.1 * scale) as i32)))
             }
         };
         if let Some(p) = position {
@@ -321,6 +321,10 @@ impl App {
         // e a janela não abre (o relatório do Tabernáculo, R01; na 0.1.0 caía no dxgi.dll).
         #[cfg(windows)]
         let fullscreen_later = attributes.fullscreen.take();
+        // Maximizada, também: o winit a maximiza com o `ShowWindow(SW_MAXIMIZE)`, que a mostra, e só
+        // depois a esconde. Ela piscava em branco antes do primeiro quadro.
+        #[cfg(windows)]
+        let maximized_later = std::mem::take(&mut attributes.maximized);
         // Com acessibilidade, a janela nasce invisível: o AccessKit se liga antes de ela
         // aparecer (exigência dele). `AYLIS_ACCESSIBILITY=0` desliga.
         #[cfg(not(web))]
@@ -399,6 +403,14 @@ impl App {
         if let Some(owner) = self.ui.form_owner(form).and_then(|o| self.window_of(o)).map(|o| o.window.clone()) {
             crate::desktop::set_x11_owner(&window, Some(&*owner));
         }
+        // Encoberta desde antes de maximizar (a que não vai aparecer agora é descoberta escondida).
+        #[cfg(windows)]
+        {
+            win32::set_cloaked(&window, true);
+            if maximized_later {
+                window.set_maximized(true);
+            }
+        }
         #[cfg(windows)]
         if let Some(fullscreen) = fullscreen_later.filter(|_| !self.spans_full_screen(form)) {
             window.set_fullscreen(Some(fullscreen));
@@ -414,8 +426,9 @@ impl App {
         let reveal = !hidden && !spanned && !cfg!(mobile);
         #[cfg(windows)]
         if reveal {
-            win32::set_cloaked(&window, true);
             window.set_visible(true);
+        } else {
+            win32::set_cloaked(&window, false);
         }
         // Nas gravações de uso: qual renderizador cada janela usa (e a placa, no OpenGL e no
         // Direct2D).
@@ -459,6 +472,7 @@ impl App {
             trail: Default::default(),
             last_draw: f64::NEG_INFINITY,
             minimized: false,
+            monitor_asked: crate::window_commands::monitor_index(&self.ui, form).into(),
             dark_title: self.ui.theme().dark,
             span: None,
             focused: false,

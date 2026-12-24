@@ -62,6 +62,11 @@ impl App {
             self.ui.set_form_minimized(form, minimized);
             self.ui.fire(form, if minimized { "on_minimize" } else { "on_restore" }, &aylis_core::EventArgs::None);
         }
+        // Minimizada, a janela com barra própria tem 160 × 28, e não zero: o form refazia o layout
+        // nesse tamanho, e o quadro pintado nele aparecia esticado na volta. Fica o último de antes.
+        if minimized {
+            return;
+        }
         self.sync_form_size(index);
         self.store_placement(index);
         #[cfg(any(windows, all(target_os = "linux", not(target_os = "android"))))]
@@ -260,10 +265,10 @@ impl App {
                 WindowCommand::SetFullscreen(on) => {
                     #[cfg(windows)]
                     win32::sync_shown(window);
-                    let monitor = match self.ui.get_prop(form, "monitor") {
-                        Ok(PropValue::Int(i)) if i >= 0 => window.available_monitors().nth(i as usize),
-                        _ => None,
-                    };
+                    // O monitor em que a janela está. O `monitor` do form é o de abrir: só vale aqui
+                    // se o app o trocou com a janela aberta (levar a tela cheia ao projetor).
+                    let asked = monitor_index(&self.ui, form);
+                    let monitor = asked.filter(|_| asked != w.monitor_asked.replace(asked)).and_then(|i| window.available_monitors().nth(i));
                     let monitor = monitor.or_else(|| window.current_monitor());
                     window.set_fullscreen(on.then(|| self.full_screen(form, monitor)));
                     // Na tela cheia, os cantos retos: com a barra própria (`custom`) o form pede
@@ -698,4 +703,12 @@ fn show_window(ui: &Ui, form: ComponentId, window: &Window, activate: bool) -> b
 pub(crate) fn request_size(window: &Window, size: winit::dpi::PhysicalSize<u32>) -> bool {
     let before = window.inner_size();
     window.request_inner_size(size).is_some_and(|now| now != before)
+}
+
+/// O `monitor` do form (o índice; `None`: -1, sem pedido).
+pub(crate) fn monitor_index(ui: &Ui, form: ComponentId) -> Option<usize> {
+    match ui.get_prop(form, "monitor") {
+        Ok(PropValue::Int(i)) => usize::try_from(i).ok(),
+        _ => None,
+    }
 }

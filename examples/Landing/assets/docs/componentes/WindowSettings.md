@@ -23,7 +23,7 @@ Configura a janela do form em que está (ou, com `scope` = `app`, as de todos os
 |---|---|---|---|
 | `scope` | Alcance | um de: `form`, `app` | A quem vale: `form` (a janela do form em que está) ou `app` (todas as janelas; o de um form ganha deste). |
 | `animation` | Animação | lógico | A animação do Windows ao abrir, minimizar e restaurar (`false`: aparece e some na hora, como o editor de um print sobre a tela congelada). |
-| `capture_excluded` | Fora das capturas | lógico | Fora das capturas de tela e das gravações (Windows e macOS): a janela sai preta ou some no que outro programa grava. |
+| `capture_excluded` | Fora das capturas | lógico | Fora das capturas de tela e das gravações (Windows, macOS e Android): a janela sai preta ou some no que outro programa grava. No Android vale para o app inteiro enquanto o form estiver aberto, e também esconde a imagem na lista de recentes. |
 | `click_through` | Clique atravessa | lógico | O mouse atravessa a janela: os cliques vão para o que está atrás (um HUD por cima). |
 | `minimize_button` | Botão minimizar | lógico | O botão minimizar da barra do sistema (Windows e macOS). |
 | `maximize_button` | Botão maximizar | lógico | O botão maximizar da barra do sistema (Windows e macOS). |

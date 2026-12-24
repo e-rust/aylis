@@ -5,10 +5,11 @@
 //! que o `Edit` recebe.
 //!
 //! ```text
-//! cargo run -p aylis-platform-winit --features webview --example webview_focus -- [--free | --click] [--close N]
+//! cargo run -p aylis-platform-winit --features webview --example webview_focus -- [--free | --click | --set-focus] [--close N]
 //! ```
 //!
-//! `--free` libera o WebView em vez de escondê-lo; `--click` o deixa à vista e clica no `Edit` (as
+//! `--set-focus` deixa o WebView à vista e chama `ui.set_focus(edit)`, como o app que leva o cursor
+//! da página para um campo dele. `--free` libera o WebView em vez de escondê-lo; `--click` o deixa à vista e clica no `Edit` (as
 //! mensagens do clique vão só à janela do exemplo): o teclado também tem de voltar ao form. Para conferir com o teclado simulado: clique
 //! no `Edit` (o app vai para a frente), espere o `passo:` e digite.
 
@@ -92,6 +93,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
     let free = args.iter().any(|a| a == "--free");
     let click = args.iter().any(|a| a == "--click");
+    let set_focus = args.iter().any(|a| a == "--set-focus");
     let mut ui = Ui::new();
     aylis_controls::register(&mut ui);
     aylis_webview::register(&mut ui);
@@ -110,7 +112,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.on(web, "on_message", move |ui, _, args| {
         let EventArgs::Text(text) = args else { return };
         say(format!("página: {text}"));
-        if click {
+        if click || set_focus {
             focus_the_view();
         }
         ui.set_timeout(1000, move |_| say(format!("foco antes: {}", system_focus())));
@@ -118,6 +120,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if click {
                 click_the_edit();
                 say("passo: clique no Edit".into());
+            } else if set_focus {
+                say(format!("passo: set_focus = {}", ui.set_focus(edit)));
             } else if free {
                 ui.free(web);
                 say("passo: liberado".into());

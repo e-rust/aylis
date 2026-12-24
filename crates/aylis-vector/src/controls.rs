@@ -395,7 +395,7 @@ impl Component for Svg {
         let key = {
             use std::hash::{Hash, Hasher};
             let mut h = std::collections::hash_map::DefaultHasher::new();
-            (Rc::as_ptr(&image) as usize, color, highlight_color, &highlight).hash(&mut h);
+            (image.uid(), color, highlight_color, &highlight).hash(&mut h);
             for v in [view.x, view.y, view.width, view.height, dest.x - ctx.rect.x, dest.y - ctx.rect.y, dest.width, dest.height] {
                 v.to_bits().hash(&mut h);
             }

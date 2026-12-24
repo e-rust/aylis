@@ -24,3 +24,26 @@ fn edited_code_is_saved_before_building() {
     assert_eq!(codewindow::save_all(&mut ide.ui), 0, "nada mais a salvar");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// O Salvar passa a array as listas com `;` dos forms sem mudança, que ele não regravava (a
+/// conversão ao ler sai em 30/12/2026), e não toma isso por mudança de outro programa.
+#[test]
+fn saving_converts_the_old_lists_of_unchanged_forms() {
+    let dir = std::env::temp_dir().join(format!("aylis-listas-antigas-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let project = aylis_project::create(&dir, "Listas").unwrap();
+    let entry = project.forms[0].clone();
+    let path = project.file(&entry.file);
+    let text = format!(r#"{{"aylis":1,"root":{{"class":"Form","name":"{}","children":[{{"class":"ListBox","name":"lst","items":"A;B"}}]}}}}"#, entry.name);
+    std::fs::write(&path, text).unwrap();
+    let state = shared(Document::open(&path).unwrap());
+    state.borrow_mut().doc.disk = aylis_project::FileStamp::read(&path);
+    state.borrow_mut().project = Some(project);
+    assert!(!state.borrow().doc.modified);
+    assert_eq!(aylis_ide::actions::save_all(&state), 0);
+    let saved: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(saved["root"]["children"][0]["items"], serde_json::json!(["A", "B"]));
+    assert_eq!(state.borrow().doc.disk, aylis_project::FileStamp::read(&path));
+    let _ = std::fs::remove_dir_all(&dir);
+}

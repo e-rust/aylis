@@ -1038,6 +1038,8 @@ fn run_on(
         keyboard: false,
         #[cfg(target_os = "android")]
         system_bars: None,
+        #[cfg(target_os = "android")]
+        secure: false,
         #[cfg(any(target_os = "ios", web))]
         system_bars_applied: 0,
         #[cfg(mobile)]
@@ -1354,6 +1356,8 @@ struct FormWindow {
     last_draw: f64,
     /// Estava minimizada (o `on_minimize` e o `on_restore` saem da mudança).
     minimized: bool,
+    /// O `monitor` do form ao abrir a janela (ou já atendido na tela cheia): outro é um pedido novo.
+    monitor_asked: std::cell::Cell<Option<usize>>,
     /// A barra de título escura (acompanha o tema).
     dark_title: bool,
     /// O form em vários monitores (`span_monitors`): o pedaço que esta janela mostra.
@@ -1402,6 +1406,9 @@ struct App {
     /// aparece); iOS e navegador: a versão do pedido (`SystemBars`) já aplicada.
     #[cfg(target_os = "android")]
     system_bars: Option<(aylis_core::Color, aylis_core::Color, bool, bool, bool, bool)>,
+    /// Android: o `FLAG_SECURE` ligado na janela (`capture_excluded`).
+    #[cfg(target_os = "android")]
+    secure: bool,
     #[cfg(any(target_os = "ios", web))]
     system_bars_applied: u64,
     /// Celular: a orientação já pedida ao sistema (`Ui::requested_orientation`).
@@ -1667,6 +1674,12 @@ impl App {
             }
         }
         let Some(w) = self.windows.get(index) else { return Ok(()) };
+        // Com a barra própria, a minimizada tem tamanho (160 × 28): não pinta, e o sistema mostra o
+        // último quadro de antes até sair o da volta.
+        #[cfg(windows)]
+        if w.window.is_minimized() == Some(true) {
+            return Ok(());
+        }
         let size = surface_size(&w.window);
         let (Some(width), Some(height)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height)) else {
             return Ok(()); // janela minimizada
@@ -2588,6 +2601,11 @@ impl ApplicationHandler for App {
                 self.ui.pointer_cancel(w.form);
             }
             self.windows.clear();
+            // A volta pode vir com outra activity (e outra janela do sistema): pede de novo.
+            #[cfg(target_os = "android")]
+            {
+                self.secure = false;
+            }
         }
     }
 
@@ -2729,6 +2747,9 @@ impl ApplicationHandler for App {
                 if win32::take_frames_paint() && self.frame_due().is_some() {
                     return;
                 }
+                // Antes do quadro: o conteúdo protegido não aparece desprotegido.
+                #[cfg(target_os = "android")]
+                self.sync_secure();
                 if let Err(e) = self.redraw(index) {
                     self.fail(event_loop, e);
                 }

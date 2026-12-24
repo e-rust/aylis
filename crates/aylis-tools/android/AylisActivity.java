@@ -4806,6 +4806,20 @@ public class AylisActivity extends NativeActivity {
         return new int[] { w.getStableInsetLeft(), 0, w.getStableInsetRight(), w.getStableInsetBottom() };
     }
 
+    /** O conteúdo fora das capturas, das gravações e da lista de recentes (`capture_excluded`). */
+    public void setSecure(final boolean on) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (on) {
+                    getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                } else {
+                    getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                }
+            }
+        });
+    }
+
     /**
      * As barras do sistema (o SystemBars do Aylis): a de status com statusColor e a de
      * navegação com navColor; light* = fundo claro (ícones escuros); show* = aparece (escondida,
@@ -4892,8 +4906,35 @@ public class AylisActivity extends NativeActivity {
      * manda cada mudança ao aylis como "apaga antes, apaga depois, insere".
      */
     static class Connection extends BaseInputConnection {
+        /** Os modificadores apertados que chegaram como tecla própria (o Shift antes da letra). */
+        private int held;
+
         Connection(View view) {
             super(view, true);
+        }
+
+        /** O lado do Shift, do Ctrl, do Alt ou da tecla Meta; 0: não é modificador. */
+        private static int modifier(int keyCode) {
+            switch (keyCode) {
+                case KeyEvent.KEYCODE_SHIFT_LEFT:
+                    return KeyEvent.META_SHIFT_LEFT_ON;
+                case KeyEvent.KEYCODE_SHIFT_RIGHT:
+                    return KeyEvent.META_SHIFT_RIGHT_ON;
+                case KeyEvent.KEYCODE_CTRL_LEFT:
+                    return KeyEvent.META_CTRL_LEFT_ON;
+                case KeyEvent.KEYCODE_CTRL_RIGHT:
+                    return KeyEvent.META_CTRL_RIGHT_ON;
+                case KeyEvent.KEYCODE_ALT_LEFT:
+                    return KeyEvent.META_ALT_LEFT_ON;
+                case KeyEvent.KEYCODE_ALT_RIGHT:
+                    return KeyEvent.META_ALT_RIGHT_ON;
+                case KeyEvent.KEYCODE_META_LEFT:
+                    return KeyEvent.META_META_LEFT_ON;
+                case KeyEvent.KEYCODE_META_RIGHT:
+                    return KeyEvent.META_META_RIGHT_ON;
+                default:
+                    return 0;
+            }
         }
 
         /** O trecho que a próxima edição troca: o texto em composição, ou a seleção. */
@@ -4934,9 +4975,16 @@ public class AylisActivity extends NativeActivity {
 
         @Override
         public boolean sendKeyEvent(KeyEvent event) {
+            int modifier = modifier(event.getKeyCode());
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                held |= modifier;
+            } else if (event.getAction() == KeyEvent.ACTION_UP) {
+                held &= ~modifier;
+            }
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
                 int code = event.getKeyCode();
-                int meta = event.getMetaState();
+                // Nem todo teclado repete o Shift no `metaState` da letra: vale também o apertado.
+                int meta = KeyEvent.normalizeMetaState(event.getMetaState() | held);
                 // O caractere com os modificadores (o Shift, o Caps Lock, o AltGr): sem o
                 // `metaState`, Shift+a chegava `a` e Shift+2 chegava `2` (o teclado físico nos
                 // campos de senha e sem sugestões, em que o teclado do sistema repassa a tecla crua).

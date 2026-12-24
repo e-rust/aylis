@@ -29,6 +29,7 @@ mod windows_main {
     use aylis_controls::{Form, Rectangle};
     use aylis_core::{Align, Color, Ui};
     use windows::Win32::Foundation::{HWND, RECT};
+    use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
     use windows::Win32::Graphics::Gdi::{
         BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GdiFlush, SelectObject,
     };
@@ -87,6 +88,14 @@ mod windows_main {
         }
     }
 
+    /// Encoberta: mostrada para o sistema, mas ainda não para o usuário (espera o primeiro quadro).
+    fn cloaked(hwnd: HWND) -> bool {
+        let mut value = 0u32;
+        // SAFETY: o atributo é um `u32`, lido na variável local.
+        let read = unsafe { DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, (&raw mut value).cast(), size_of::<u32>() as u32) };
+        read.is_ok() && value != 0
+    }
+
     /// A parte dos pontos do miolo da janela (de 30% a 70% nos dois sentidos, longe da barra de
     /// título e das bordas) com a cor do retângulo.
     fn filled(w: i32, h: i32, px: &[u8]) -> f64 {
@@ -117,6 +126,7 @@ mod windows_main {
                 && !h.is_invalid()
                 // SAFETY: só consulta a janela achada.
                 && unsafe { IsWindowVisible(h) }.as_bool()
+                && !cloaked(h)
             {
                 break h;
             }

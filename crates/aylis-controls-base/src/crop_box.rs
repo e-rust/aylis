@@ -124,7 +124,8 @@ pub struct CropBox {
 impl Default for CropBox {
     fn default() -> Self {
         let mut base = ControlBase::new(320.0, 180.0);
-        base.set_cursor(CursorShape::Move).set_can_focus(true);
+        // O dedo arrasta o recorte, em vez de rolar a tela.
+        base.set_cursor(CursorShape::Move).set_can_focus(true).set_pan_on_touch(false);
         Self {
             base,
             source_width: 1920.0,

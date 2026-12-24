@@ -28,6 +28,16 @@ impl App {
         }
     }
 
+    /// Android: o app inteiro é uma janela só, então o `capture_excluded` de um form aberto vale
+    /// para ela enquanto ele estiver aberto.
+    #[cfg(target_os = "android")]
+    pub(crate) fn sync_secure(&mut self) {
+        let on = self.ui.open_forms().iter().any(|&f| self.ui.window_options(f).capture_excluded);
+        if self.secure != on && android_jni::set_secure(on) {
+            self.secure = on;
+        }
+    }
+
     /// iOS: o pedido do `SystemBars` (os ícones e o esconder pelo sistema; as cores são as
     /// faixas que o núcleo pinta por baixo da barra de status e na área da barra de início).
     #[cfg(target_os = "ios")]

@@ -29,7 +29,10 @@ detalhe de cada correção, está no git (`git show d033a451:docs/ajustes-penden
 ## Aprovado, a fazer
 
 - **Tirar a conversão do `;` para o array em 30/12/2026** e aceitar só o array (decidido junto, em
-  23/12/2026). A conversão é uma exceção de uma semana à regra de não converter formato na 0.x.
+  23/12/2026). A conversão é uma exceção de uma semana à regra de não converter formato na 0.x. Saem
+  juntos: o `list_from_text` (`aylis-core/src/prop.rs`, com o teste `an_old_list_text_becomes_items`),
+  o `aylis-project/src/lists.rs` (e o teste `old_lists`), o aviso `old_lists_in` do `check.rs`, o
+  `convert_old_lists` e o `lists_converted` da IDE, e o `aylis-tool convert-lists`.
 
 ## Plataformas
 
@@ -57,6 +60,17 @@ detalhe de cada correção, está no git (`git show d033a451:docs/ajustes-penden
   acompanha a seleção que o Aylis muda (Shift+setas, Ctrl+A, toque). A edição seguinte do teclado
   de tela (a sugestão que troca a palavra) pode ser calculada sobre a posição antiga. Falta mandar
   a seleção ao Java (`updateSelection` do `InputMethodManager`) a cada mudança no campo com foco.
+- **O aviso de segundo plano no Android e no iOS** (24/12): um evento ao sair do primeiro plano e
+  outro ao voltar. O `suspended` da plataforma só solta as janelas, e o `on_suspend` do
+  `ApplicationEvents` vem só da suspensão do Windows. Sem ele, um app de vídeo segue baixando e
+  decodificando com a tela apagada. Na mesma leva, medir com o `top` se o laço do Android gira com o
+  app em segundo plano.
+- **O texto da permissão de rede local no iOS** (24/12): `NSLocalNetworkUsageDescription` no projeto,
+  ou chaves próprias do `Info.plist`.
+- **`on_safe_area_change` no form** (24/12): o `set_safe_area` refaz o layout sem avisar, e quem
+  posiciona pelo código fica com a medida velha (o giro de 180°, as barras que somem).
+- **A janela no F11** (24/12, a conferir): a maximizada que cobre a barra de tarefas ao sair da tela
+  cheia num monitor que não é o principal.
 - **Ao subir o `winit`**, conferir a janela sem barra: a marca do arrasto é limpa antes de cada
   pedido como contorno de um defeito do `winit` (07/12).
 - **Linux:** instalar o `.rpm` da IDE (`ide-package --target linux --rpm`) na VM do Fedora 45 (sai
@@ -70,6 +84,16 @@ detalhe de cada correção, está no git (`git show d033a451:docs/ajustes-penden
 
 ## Componentes
 
+- **A dica (`hint`) no controle desabilitado** (24/12): o `enabled_hit` devolve `None` para ele, e o
+  botão apagado não consegue dizer por quê.
+- **O `Badge` solto do tamanho do texto** (24/12): com `auto_size` ou `auto_width`, medir o texto, o
+  ícone, a bolinha e a folga; hoje fica com 72.
+- **`GridLayout` com colunas de larguras diferentes** (24/12): uma fixa e outra com o resto.
+- **`<text>` no `Svg`** (24/12).
+- **`line_height` e `letter_spacing` no `Markdown`** (24/12): os estilos do tema já têm os dois.
+- **Encolher à área útil a janela maior que a tela** (24/12), por opção: hoje ela abre com a barra de
+  título visível, e o resto passa da tela.
+- **O frame com `auto_size` que não toma a altura dos filhos** (24/12, a conferir): visto na 0.12.
 - **O resto do N7 da auditoria (faixas)** (09/12; o feito está no item 340 do roteiro): o
   `ComboBox.item_index` enorme (soma com estouro no `next_enabled`) e o `max_length`/índice do
   `Edit` e do `ComboBox` (os arquivos estavam com outra frente); o `TabControl` ao liberar a

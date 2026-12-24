@@ -119,7 +119,7 @@ pub(crate) struct Grader {
     params: ID3D11Buffer,
     rasterizer: ID3D11RasterizerState,
     /// O LUT como textura 3D (pelo endereço do `Arc`) e um vazio para quando não há LUT.
-    lut: Option<(usize, ID3D11ShaderResourceView)>,
+    lut: Option<(Arc<Lut3d>, ID3D11ShaderResourceView)>,
     empty: ID3D11ShaderResourceView,
     /// As vistas de alvo das texturas do vídeo (pelo id da textura).
     targets: HashMap<u64, ID3D11RenderTargetView>,
@@ -171,9 +171,9 @@ impl Grader {
     ) -> Result<(), String> {
         let lut = match grade.lut.as_ref().filter(|_| grade.lut_amount > 0.0) {
             Some(l) => {
-                let key = Arc::as_ptr(l) as usize;
-                if self.lut.as_ref().is_none_or(|(k, _)| *k != key) {
-                    self.lut = Some((key, lut_view(&self.device, l)?));
+                // O `Arc` guardado, e não o endereço: uma LUT nova pode cair no lugar da antiga.
+                if self.lut.as_ref().is_none_or(|(k, _)| !Arc::ptr_eq(k, l)) {
+                    self.lut = Some((l.clone(), lut_view(&self.device, l)?));
                 }
                 self.lut.as_ref().map(|(_, v)| v.clone())
             }

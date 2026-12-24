@@ -30,6 +30,7 @@ use crate::audio::{AudioOpener, AudioSource};
 use crate::video::{AUTO_CPU_MAX_PIXELS, Frame, GpuFrame, GpuFrameSource, MediaSource, VideoDecode, VideoDecoder, VideoDecoderFactory, VideoInfo};
 
 mod packets;
+mod samples;
 pub(crate) use packets::open as open_packets;
 
 const VIDEO: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
@@ -622,7 +623,7 @@ fn to_path(source: &MediaSource) -> Result<PathBuf, String> {
     match source {
         MediaSource::File(p) => Ok(p.clone()),
         MediaSource::Bytes { data, extension } => {
-            let path = std::env::temp_dir().join(format!("aylis-media-{}-{}.{extension}", std::process::id(), Arc::as_ptr(data) as usize));
+            let path = std::env::temp_dir().join(crate::video::temp_media_name(data, extension));
             if !path.exists() {
                 std::fs::write(&path, data.as_slice()).map_err(|e| e.to_string())?;
             }
@@ -699,6 +700,12 @@ struct MfVideo {
     /// Câmera (o "symbolic link" do dispositivo) no lugar do arquivo.
     camera: Option<String>,
     reader: Option<IMFSourceReader>,
+    /// Os quadros do leitor da placa, que chegam por aviso ([`samples`]). `None`: o leitor comum
+    /// (o processador, a câmera e os endereços, em que a demora é da rede).
+    samples: Option<std::sync::mpsc::Receiver<samples::Delivered>>,
+    /// O leitor já entregou um quadro, e de onde ele continua (para passar ao processador).
+    delivered: bool,
+    position: f64,
     /// O gerente do Media Foundation da placa em que o leitor decodifica.
     gpu: Option<IMFDXGIDeviceManager>,
     /// A placa (o mesmo dispositivo do gerente).
@@ -743,12 +750,50 @@ struct MfVideo {
     pool: aylis_core::PixelPool,
 }
 
+/// O que um vídeo segura da placa.
+struct GpuSession {
+    reader: Option<IMFSourceReader>,
+    manager: Option<IMFDXGIDeviceManager>,
+    texture: Option<TexturePath>,
+    device: Option<Arc<VideoGpu>>,
+}
+
+// SAFETY: os objetos do Media Foundation e do Direct3D 11 são livres de thread (o contexto é
+// protegido pelo `SetMultithreadProtected` e pela trava do `VideoGpu`), e a sessão muda de thread
+// inteira, para ser solta.
+unsafe impl Send for GpuSession {}
+
+impl Drop for GpuSession {
+    fn drop(&mut self) {
+        self.reader = None;
+        self.manager = None;
+        self.texture = None;
+        // O Direct3D 11 só destrói o que foi solto num `Flush`, e o dispositivo é o mesmo do processo
+        // inteiro: sem isto, a sessão do decodificador ficava na placa depois do vídeo liberado.
+        if let Some(gpu) = self.device.take()
+            && let Ok(_guard) = gpu.lock.lock()
+        {
+            // SAFETY: contexto vivo, com a trava dele.
+            unsafe { gpu.context.Flush() };
+        }
+    }
+}
+
+impl Drop for MfVideo {
+    fn drop(&mut self) {
+        self.release_gpu();
+    }
+}
+
 impl MfVideo {
     fn new(path: PathBuf, camera: Option<String>, request: crate::camera::CameraRequest) -> Self {
         Self {
             path,
             camera,
             reader: None,
+            samples: None,
+            delivered: false,
+            position: 0.0,
             gpu: None,
             device: None,
             luid: None,
@@ -802,7 +847,9 @@ impl MfVideo {
                 _ => self.reader = None,
             }
         }
-        if self.camera.is_none() && self.decode != VideoDecode::Cpu {
+        // A placa que parou de responder há pouco fica de fora do `auto`.
+        let rest = self.decode == VideoDecode::Auto && samples::resting();
+        if self.camera.is_none() && self.decode != VideoDecode::Cpu && !rest {
             if let Some((gpu, manager)) = VideoGpu::get(self.luid).and_then(|g| g.manager().map(|m| (g, m))) {
                 if self.open_with(Some(&manager)).is_ok() {
                     self.gpu = Some(manager);
@@ -816,6 +863,8 @@ impl MfVideo {
     }
 
     fn open_with(&mut self, gpu: Option<&IMFDXGIDeviceManager>) -> Result<(), String> {
+        self.samples = None;
+        self.delivered = false;
         // SAFETY: chamadas de COM com objetos válidos criados aqui mesmo.
         unsafe {
             let mut attrs = None;
@@ -826,6 +875,11 @@ impl MfVideo {
                     attrs.SetUnknown(&MF_SOURCE_READER_D3D_MANAGER, manager).map_err(err)?;
                     attrs.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1).map_err(err)?;
                     attrs.SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1).map_err(err)?;
+                    if !crate::video::is_url(&self.path) {
+                        let (callback, samples) = samples::callback();
+                        attrs.SetUnknown(&MF_SOURCE_READER_ASYNC_CALLBACK, &callback).map_err(err)?;
+                        self.samples = Some(samples);
+                    }
                 }
                 // Converte para RGB32 (o leitor faz a conversão de cor).
                 None => attrs.SetUINT32(&MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, 1).map_err(err)?,
@@ -973,13 +1027,36 @@ impl MfVideo {
         let _ = self.read_format();
     }
 
+    /// Solta o leitor e a sessão do decodificador da placa. Numa thread própria: num driver que não
+    /// responde, soltar também pode demorar.
+    fn release_gpu(&mut self) {
+        let held = GpuSession { reader: self.reader.take(), manager: self.gpu.take(), texture: self.texture.take(), device: self.device.take() };
+        self.samples = None;
+        if held.device.is_some() {
+            // Sem a thread, o `spawn` solta aqui mesmo (o fecho morre com o erro).
+            let _ = std::thread::Builder::new().name("aylis-video-gpu".into()).spawn(move || {
+                init();
+                drop(held);
+            });
+        }
+    }
+
+    /// Continua o arquivo pelo processador, do ponto em que a placa parou.
+    fn move_to_cpu(&mut self) -> Result<(), String> {
+        let at = self.skip_until.take().unwrap_or(self.position);
+        self.release_gpu();
+        self.decode = VideoDecode::Cpu;
+        self.open()?;
+        if at > 0.0 {
+            self.seek(at);
+        }
+        Ok(())
+    }
+
     /// Reabre o arquivo em outra placa (a do canvas), no mesmo lugar.
     fn reopen_on(&mut self, luid: i64) {
         let at = self.last_time;
-        self.reader = None;
-        self.gpu = None;
-        self.device = None;
-        self.texture = None;
+        self.release_gpu();
         self.luid = Some(luid);
         if self.ensure() {
             self.seek(at);
@@ -996,8 +1073,20 @@ impl MfVideo {
             let mut flags = 0u32;
             let mut timestamp = 0i64;
             let mut sample = None;
-            // SAFETY: os ponteiros apontam para variáveis locais vivas durante a chamada.
-            unsafe { reader.ReadSample(VIDEO, 0, None, Some(&mut flags), Some(&mut timestamp), Some(&mut sample)) }.map_err(err)?;
+            match &self.samples {
+                Some(samples) => {
+                    // SAFETY: leitor válido; por aviso, os quatro ponteiros têm de ser nulos.
+                    unsafe { reader.ReadSample(VIDEO, 0, None, None, None, None) }.map_err(err)?;
+                    let Some(d) = samples::wait(samples) else {
+                        samples::note_stall();
+                        return Err("Media Foundation: a placa não entregou o quadro no prazo".into());
+                    };
+                    d.status.ok().map_err(err)?;
+                    (flags, timestamp, sample) = (d.flags, d.timestamp, d.sample);
+                }
+                // SAFETY: os ponteiros apontam para variáveis locais vivas durante a chamada.
+                None => unsafe { reader.ReadSample(VIDEO, 0, None, Some(&mut flags), Some(&mut timestamp), Some(&mut sample)) }.map_err(err)?,
+            }
             if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
                 return Ok(None);
             }
@@ -1014,6 +1103,8 @@ impl MfVideo {
                 self.skip_until = None;
             }
             self.last_time = time;
+            self.delivered = true;
+            self.position = time + 1.0 / self.info.fps.unwrap_or(30.0).max(1.0);
             if let Some(path) = &mut self.texture {
                 let (cx, cy) = (self.crop.0 as i32, self.crop.1 as i32);
                 let source = RECT { left: cx, top: cy, right: cx + self.info.width as i32, bottom: cy + self.info.height as i32 };
@@ -1149,6 +1240,7 @@ impl VideoDecoder for MfVideo {
         if !self.ensure() {
             return;
         }
+        self.position = seconds;
         if let Some(reader) = &self.reader {
             let position = PROPVARIANT::from((seconds * 10_000_000.0) as i64);
             // SAFETY: GUID nulo = tempo em 100 ns; o PROPVARIANT vive durante a chamada.
@@ -1171,7 +1263,13 @@ impl VideoDecoder for MfVideo {
         if !self.ensure() {
             return None;
         }
-        match self.read() {
+        let mut read = self.read();
+        // A placa abriu e falhou (ou acabou sem entregar nenhum quadro): segue pelo processador, do
+        // mesmo ponto, e só o erro dele chega ao app.
+        if self.gpu.is_some() && (read.is_err() || matches!(read, Ok(None)) && !self.delivered) {
+            read = self.move_to_cpu().and_then(|()| self.read());
+        }
+        match read {
             Ok(frame) => frame,
             Err(e) => {
                 self.error = Some(e);

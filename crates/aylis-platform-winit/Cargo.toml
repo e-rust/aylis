@@ -59,14 +59,14 @@ input-simulation = []
 virtual-files = ["clipboard", "dep:fuser"]
 
 [dependencies]
-aylis-core = { version = "=0.33.0", path = "../aylis-core" }
+aylis-core = { version = "=0.33.1", path = "../aylis-core" }
 winit = "0.30"
 web-time = "1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # A posição guardada dos forms (`remember_placement`).
 serde_json = "1"
-aylis-skia = { version = "=0.33.0", path = "../aylis-skia", optional = true }
+aylis-skia = { version = "=0.33.1", path = "../aylis-skia", optional = true }
 # HTTP (o HttpService: blocos do mapa, imagens de endereços), com rustls (sem OpenSSL).
 ureq = "3"
 softbuffer = { version = "0.4", optional = true }
@@ -78,7 +78,7 @@ ureq = { version = "3", features = ["platform-verifier"] }
 trash = { version = "5", optional = true }
 
 [target.'cfg(windows)'.dependencies]
-aylis-d2d = { version = "=0.33.0", path = "../aylis-d2d", optional = true }
+aylis-d2d = { version = "=0.33.1", path = "../aylis-d2d", optional = true }
 # A área de transferência do Windows: texto, HTML, imagem e os formatos do app gravados de uma
 # vez (o arboard grava um só; o clipboard-win já vinha com ele).
 clipboard-win = { version = "5", optional = true }
@@ -273,7 +273,7 @@ objc2-ui-kit = { version = "0.3.2", optional = true, default-features = false, f
 
 # No navegador as features acima não se aplicam: desenha sempre com Canvas 2D.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-aylis-web = { version = "=0.33.0", path = "../aylis-web" }
+aylis-web = { version = "=0.33.1", path = "../aylis-web" }
 # A árvore de acessibilidade (vira elementos ARIA sobre o canvas).
 accesskit = "0.25"
 wasm-bindgen-futures = "0.4"
@@ -425,6 +425,18 @@ required-features = ["cpu"]
 # O primeiro quadro visível da janela aberta maximizada: janela real (fora do `test-all`).
 [[test]]
 name = "first_frame_maximized"
+harness = false
+required-features = ["cpu"]
+
+# A janela aberta maximizada sem piscar antes do primeiro quadro: janela real (fora do `test-all`).
+[[test]]
+name = "maximized_never_uncovered"
+harness = false
+required-features = ["cpu"]
+
+# A janela minimizada, a maior que a tela e o monitor da tela cheia: janela real (fora do `test-all`).
+[[test]]
+name = "window_monitor_and_minimize"
 harness = false
 required-features = ["cpu"]
 

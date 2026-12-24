@@ -238,8 +238,12 @@ pub struct Ui {
     /// para quando: na hora, só ele é repintado ([`Ui::take_due_frames`]), e não a janela
     /// inteira de cada form.
     pub(crate) timed_frames: std::cell::RefCell<HashMap<ComponentId, f64>>,
+    /// O último foco pedido pelo `set_focus` ([`Ui::take_focus_request`]).
+    pub(crate) focus_request: Option<ComponentId>,
     /// Os componentes que pediram os próximos quadros ([`Component::frame`]).
     pub(crate) frame_hooks: Vec<ComponentId>,
+    /// Os que pediram outra passada neste quadro ([`Ui::repeat_frame`]).
+    pub(crate) repeat_frames: Vec<ComponentId>,
     /// O que os controles pediram para desenhar por cima de tudo neste quadro (o balão do
     /// tempo da barra de mídia...): a posição no form e o desenho.
     pub(crate) overlays: std::cell::RefCell<Vec<(crate::geometry::PointF, crate::pages::Page)>>,
@@ -494,7 +498,9 @@ impl Ui {
             wake_at: Cell::new(None),
             frame_requests: Default::default(),
             timed_frames: Default::default(),
+            focus_request: None,
             frame_hooks: Vec::new(),
+            repeat_frames: Vec::new(),
             overlays: Default::default(),
             pending_focus: None,
             focus_reason: crate::FocusReason::Enter,

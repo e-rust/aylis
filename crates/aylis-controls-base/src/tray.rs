@@ -250,6 +250,9 @@ impl TrayIcon {
                 v => ui.set_prop(form, name, aylis_core::PropValue::Enum(v.into())),
             };
         }
+        // Sempre a 100%, como os menus da bandeja dos outros programas: com o zoom do app, o menu
+        // crescia e a janela, medida sem ele, cortava os últimos itens.
+        let _ = ui.set_prop(form, "zoom", f64::from(1.0 / ui.zoom()));
         let list = ui.add(MenuList { items, colors, sizes, ..Default::default() }, form);
         ui.control_mut(list).unwrap().set_align(aylis_core::Align::Client).set_can_focus(true);
         ui.set_focus(list);

@@ -1202,6 +1202,13 @@ fn event_value(value: Value) -> Value {
     if text.is_empty() || text == "null" { Value::Null } else { Value::String(text) }
 }
 
+/// `property` é um evento de `id`: um dos comuns (`on_click`) ou um declarado pela classe (o
+/// `on_change` do Edit), que também aparece entre as propriedades dela. O `null` deste ligava um
+/// handler chamado "null" (relatado por um app, 24/12).
+fn is_event(state: &Shared, id: aylis_core::ComponentId, property: &str) -> bool {
+    aylis_project::codegen::is_event_key(property) && state.borrow().doc.ui.prop_info(id, property).is_none_or(|i| i.kind == aylis_core::PropKind::Event)
+}
+
 /// Acha o componente pelo nome no form aberto (vazio: o form).
 fn component(state: &Shared, name: &str) -> Result<aylis_core::ComponentId, String> {
     let st = state.borrow();
@@ -1412,8 +1419,7 @@ fn run_tool_on(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value)
             // handler, como apagar no Object Inspector: antes dava erro ou ligava a um "null".
             // Uma propriedade com nome de evento (o `on_error_response` do `ApiServer`) é texto comum:
             // o vazio a limpa, e o `null` era recusado (relatado por um app, 22/12).
-            let is_event = aylis_project::codegen::is_event_key(property) && state.borrow().doc.ui.prop_info(id, property).is_none();
-            let value = if is_event { event_value(value) } else { value };
+            let value = if is_event(state, id, property) { event_value(value) } else { value };
             if property == "name" {
                 // Como renomear no Object Inspector: o designer, e depois o resto do projeto (o
                 // código e os outros forms; o relatório do Tabernáculo, M08: só mudava o form).
@@ -1476,10 +1482,13 @@ fn run_tool_on(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value)
             let names: Vec<String> = args.get("components").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
             let props = args.get("properties").and_then(Value::as_object).ok_or("informe `properties`: { \"propriedade\": valor, ... }")?;
             let targets: Vec<aylis_core::ComponentId> = if names.is_empty() { vec![component(state, "")?] } else { names.iter().map(|n| component(state, n)).collect::<Result<_, _>>()? };
-            let all: Vec<(String, Value)> = props.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+            let all: Vec<(String, Value)> = props
+                .iter()
+                .map(|(k, v)| (k.clone(), if targets.iter().all(|&t| is_event(state, t, k)) { event_value(v.clone()) } else { v.clone() }))
+                .collect();
             refuse_route_params(state, &targets, &all)?;
             let mut done = Vec::new();
-            for (property, value) in props {
+            for (property, value) in &all {
                 if property == "name" {
                     return Err("o `name` muda por set_property (um componente por vez, com o resto do projeto)".into());
                 }

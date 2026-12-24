@@ -9,9 +9,9 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-aylis-core = { version = "=0.33.0", path = "../aylis-core" }
+aylis-core = { version = "=0.33.1", path = "../aylis-core" }
 # Os não visuais (Timer, DataModule...), que o console e o serviço levam sem este crate.
-aylis-controls-system = { version = "=0.33.0", path = "../aylis-controls-system" }
+aylis-controls-system = { version = "=0.33.1", path = "../aylis-controls-system" }
 web-time = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

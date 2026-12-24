@@ -1724,6 +1724,26 @@ pub fn save_modified_forms(state: &Shared) -> usize {
     save_forms(state, false)
 }
 
+/// Passa a array as listas com `;` dos forms que não estão abertos (e dos abertos sem mudança, que
+/// o Salvar não regrava). Uma vez por projeto aberto: lê todos os forms.
+fn convert_old_lists(st: &mut crate::state::State) -> Result<(), String> {
+    let Some(project) = st.project.as_ref() else { return Ok(()) };
+    if st.lists_converted.as_ref() == Some(&project.path) {
+        return Ok(());
+    }
+    let found = aylis_project::lists::convert_project(project)?;
+    let changed: std::collections::HashSet<PathBuf> = found.iter().map(|l| project.file(&l.file)).collect();
+    st.lists_converted = Some(project.path.clone());
+    // O que está na memória já tem o array: a mudança do arquivo não é de outro programa.
+    let active = std::iter::once(&mut st.doc);
+    for doc in active.chain(st.tabs.iter_mut().flatten()) {
+        if let Some(path) = doc.path.as_ref().filter(|p| changed.contains(*p)) {
+            doc.disk = aylis_project::FileStamp::read(path);
+        }
+    }
+    Ok(())
+}
+
 /// Salva as abas modificadas. Com `project`, também o projeto, os ícones e as animações;
 /// sem, só se algum form foi salvo (o F12 não regrava o `.aylisproj` à toa).
 fn save_forms(state: &Shared, project: bool) -> usize {
@@ -1765,6 +1785,11 @@ fn save_forms(state: &Shared, project: bool) -> usize {
     }
     sync_form_name(&mut st);
     refresh_frames(&mut st);
+    if project {
+        if let Err(e) = convert_old_lists(&mut st) {
+            errors.push(e);
+        }
+    }
     if let Some(project) = st.project.as_ref().filter(|_| project || saved > 0) {
         if let Err(e) = project.save() {
             errors.push(e);

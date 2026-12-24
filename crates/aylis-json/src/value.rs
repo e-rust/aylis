@@ -93,8 +93,12 @@ pub(crate) fn to_prop(value: &Value, kind: PropKind, theme: &Theme) -> Result<Pr
         },
         PropKind::Bounds => PropValue::Bounds(bounds(value)?),
         PropKind::Event => {
+            // Vazio ou `null`: sem handler.
+            if value.is_null() || value.as_str() == Some("") {
+                return Ok(PropValue::Event(None));
+            }
             let handler = value.as_str().ok_or_else(|| wrong("nome do handler"))?;
-            if !handler.is_empty() && !aylis_core::is_identifier(handler) {
+            if !aylis_core::is_identifier(handler) {
                 return Err(format!("nome de handler inválido '{handler}' (letras, dígitos e _, sem começar por dígito)"));
             }
             PropValue::Event(Some(handler.to_string()))

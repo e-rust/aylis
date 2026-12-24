@@ -25,6 +25,7 @@ pub mod check;
 pub mod codegen;
 pub mod coverage;
 pub mod i18n;
+pub mod lists;
 pub mod new_project;
 pub mod packages;
 pub mod render;
@@ -32,6 +33,7 @@ pub mod rename;
 pub mod service;
 pub mod symbols;
 pub mod sync;
+mod web_code;
 
 pub use render::{Platform, RenderChoice, RenderOptions, TextChoice, TextOptions};
 

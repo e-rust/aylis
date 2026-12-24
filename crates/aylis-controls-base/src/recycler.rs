@@ -368,6 +368,8 @@ pub struct VirtualList {
     /// Os itens à vista cujo tamanho mudou (`invalidate_sizes`): a medida antiga continua na
     /// soma até a nova, para o item à vista não sair do lugar pela estimativa.
     stale: RefCell<std::collections::HashSet<usize>>,
+    /// Os itens com o `on_bind` disparado e ainda não entregue: a linha deles não é medida.
+    unbound: RefCell<std::collections::HashSet<usize>>,
     /// O primeiro item à vista quando todos já estavam medidos: ao medir os que aparecem acima
     /// dele, é ele que fica parado.
     seen: std::cell::Cell<Option<usize>>,
@@ -499,6 +501,7 @@ impl Default for VirtualList {
             parsed_sizes: RefCell::default(),
             measured: RefCell::default(),
             stale: RefCell::default(),
+            unbound: RefCell::default(),
             seen: std::cell::Cell::new(None),
             measure_width: std::cell::Cell::new(0.0),
             part_maps: RefCell::default(),
@@ -1042,6 +1045,9 @@ impl VirtualList {
         let rows: Vec<(ComponentId, usize)> = self.pool.borrow().iter().filter_map(|&(id, i)| Some((id, i?))).collect();
         let mut changed = Vec::new();
         for (row, item) in rows {
+            if self.unbound.borrow().contains(&item) {
+                continue;
+            }
             let known = self.measured.borrow().get(&item).copied();
             if known.is_some_and(|(w, _)| (w - width).abs() < 0.5) && !self.stale.borrow().contains(&item) {
                 continue;
@@ -1640,7 +1646,11 @@ impl VirtualList {
         let changed: Vec<ComponentId> = fresh.iter().map(|&(id, _)| id).collect();
         let instant = self.restart_animations(ctx, &fresh);
         self.mark_rows_with(ctx, &instant);
+        let handled = ctx.ui.listens(ctx.id, "on_bind");
         for (id, index) in fresh {
+            if handled {
+                self.unbound.borrow_mut().insert(index);
+            }
             self.bind(ctx, id, index);
             ctx.fire("on_bind", EventArgs::Value(PropValue::Int(index as i64)));
         }
@@ -2065,9 +2075,12 @@ impl Component for VirtualList {
                 if name != "item_count" {
                     self.tree.borrow_mut().valid = false;
                 }
-                if name == "item_count" && self.count(ctx.ui) < self.loaded_more_for.unwrap_or(0) {
-                    self.loaded_more_for = None; // a lista diminuiu (filtro, recarga)
-                    self.loaded_previous_for = None;
+                // A lista diminuiu (filtro, recarga): pede de novo, cada lado pela conta dele (com o
+                // `load_more_at` em `start`, só a das anteriores existe).
+                if name == "item_count" {
+                    let count = self.count(ctx.ui);
+                    self.loaded_more_for = self.loaded_more_for.filter(|&asked| count >= asked);
+                    self.loaded_previous_for = self.loaded_previous_for.filter(|&asked| count >= asked);
                 }
                 // Menos itens (filtro, recarga): os itens já não são os mesmos. Mais (a lista
                 // infinita carregando): os que já apareceram continuam.
@@ -2343,6 +2356,10 @@ impl aylis_core::Timed for VirtualList {
     /// `on_bind` delas) e anda o deslize do `scroll_to` animado.
     fn frame(&mut self, ctx: &mut EventCtx<'_>) -> bool {
         // As medidas: até três voltas (uma medida nova pode trazer outras linhas à vista).
+        // As linhas que apareceram numa volta só são medidas com o `on_bind` já entregue, o que
+        // espera este método voltar: a lista pede outra passada no mesmo quadro. Medidas antes,
+        // ficavam com a altura do item que a linha mostrava.
+        self.unbound.borrow_mut().clear();
         for round in 0..3 {
             if !self.measure_rows(ctx) {
                 // Nada mudou: as medidas pararam e o pedido de rolagem já valeu.
@@ -2352,6 +2369,10 @@ impl aylis_core::Timed for VirtualList {
                 break;
             }
             self.sync(ctx);
+            if !self.unbound.borrow().is_empty() {
+                ctx.ui.repeat_frame(ctx.id);
+                break;
+            }
             ctx.ui.process_events();
         }
         let Some(glide) = self.glide else { return false };

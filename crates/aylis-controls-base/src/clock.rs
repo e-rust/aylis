@@ -35,7 +35,8 @@ pub struct TimePicker {
 impl Default for TimePicker {
     fn default() -> Self {
         let mut base = ControlBase::new(280.0, 340.0);
-        base.set_can_focus(true).set_cursor(CursorShape::Pointer);
+        // O dedo gira o ponteiro, em vez de rolar a tela.
+        base.set_can_focus(true).set_cursor(CursorShape::Pointer).set_pan_on_touch(false);
         Self { base, time: "14:30".into(), minutes_mode: false, dragging: Cell::new(false), owner: None }
     }
 }

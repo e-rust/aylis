@@ -36,8 +36,9 @@ pub struct WindowSettings {
     /// A animação do Windows ao abrir, minimizar e restaurar (`false`: aparece e some na hora,
     /// como o editor de um print sobre a tela congelada).
     pub animation: bool,
-    /// Fora das capturas de tela e das gravações (Windows e macOS): a janela sai preta ou some
-    /// no que outro programa grava.
+    /// Fora das capturas de tela e das gravações (Windows, macOS e Android): a janela sai preta ou
+    /// some no que outro programa grava. No Android vale para o app inteiro enquanto o form estiver
+    /// aberto, e também esconde a imagem na lista de recentes.
     pub capture_excluded: bool,
     /// O mouse atravessa a janela: os cliques vão para o que está atrás (um HUD por cima).
     pub click_through: bool,

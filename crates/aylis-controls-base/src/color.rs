@@ -86,7 +86,8 @@ pub struct ColorPicker {
 impl Default for ColorPicker {
     fn default() -> Self {
         let mut base = ControlBase::new(260.0, 300.0);
-        base.set_can_focus(true).set_cursor(CursorShape::Crosshair);
+        // O dedo escolhe a cor, em vez de rolar a tela.
+        base.set_can_focus(true).set_cursor(CursorShape::Crosshair).set_pan_on_touch(false);
         let color = Color::rgb(0x21, 0x96, 0xF3);
         Self { base, color, alpha: true, swatches: true, hue: Cell::new(to_hsv(color).0), dragging: Cell::new(None), owner: None }
     }

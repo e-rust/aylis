@@ -81,6 +81,20 @@ fn an_agent_edits_the_open_form_over_mcp() {
     assert!(!call(&mut ide.ui, port, "set_property", json!({ "component": "btnSalvar", "property": "text", "value": "Salvar" })).0);
     let (_, props) = call(&mut ide.ui, port, "get_component", json!({ "component": "btnSalvar" }));
     assert!(props.contains("\"Salvar\""), "{props}");
+    // O evento declarado pela classe (o `on_change` do Edit) desliga com `null`, como os comuns.
+    assert!(!call(&mut ide.ui, port, "add_component", json!({ "class": "Edit", "name": "edtNome" })).0);
+    for (tool, off) in [("set_property", json!("null")), ("set_property", json!(null)), ("set_property", json!("")), ("set_properties", json!(null)), ("set_properties", json!("null"))] {
+        for event in ["on_change", "on_click"] {
+            for value in [json!("edt_nome_change"), off.clone()] {
+                let args = if tool == "set_property" { json!({ "component": "edtNome", "property": event, "value": value }) } else { json!({ "components": ["edtNome"], "properties": { event: value } }) };
+                let (err, msg) = call(&mut ide.ui, port, tool, args);
+                assert!(!err, "{tool} {event} {value}: {msg}");
+                let layout = call(&mut ide.ui, port, "get_layout", json!({})).1;
+                assert_eq!(layout.contains("edt_nome_change"), value == json!("edt_nome_change"), "{tool} {event} {value}: {layout}");
+                assert!(!layout.contains("\"null\""), "{tool} {event} {value}: {layout}");
+            }
+        }
+    }
     let (err, msg) = call(&mut ide.ui, port, "set_property", json!({ "component": "naoExiste", "property": "text", "value": "x" }));
     assert!(err && msg.contains("naoExiste"));
     assert!(!call(&mut ide.ui, port, "save", json!({})).0);

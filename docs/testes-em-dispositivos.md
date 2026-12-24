@@ -291,6 +291,11 @@ Anotar o que o leitor disse de diferente do esperado, com o controle e a tecla.
 
 **Os testes extremos de 26/11 (histórico, seção 23)**
 
+- **O vídeo pela placa numa Intel** (24/12, roteiro 513): com a placa integrada, abrir e fechar 5
+  players seguidos de um vídeo de 1080p (`play`, `seek`, `stop`, `free`). Todos têm de tocar; o que a
+  placa não atender passa ao processador em até 2 s, sem a tela parar.
+- **O Shift do teclado físico no campo de senha do Android** (24/12, roteiro 512), com um teclado em
+  que ele se perdia.
 - **A latência até o monitor:** o `input_latency` mede da mensagem postada ao quadro
   apresentado; falta o caminho do mouse até a fila (o driver, o USB) e o compositor e o
   monitor depois da apresentação. Com uma câmera de 240 quadros por segundo (o câmera lenta de

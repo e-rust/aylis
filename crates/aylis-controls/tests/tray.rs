@@ -223,3 +223,24 @@ fn the_classic_balloon_goes_with_the_tray_spec() {
         assert!(balloon.is_none(), "fora do Windows, cai no toast");
     }
 }
+
+/// Com zoom no app, o menu da bandeja fica a 100% e inteiro na janela dele (a janela saía com o
+/// tamanho de 100% e o conteúdo ampliado: os últimos itens sumiam).
+#[test]
+fn the_menu_ignores_the_app_zoom() {
+    for (zoom, scale) in [(1.0, 1.0), (1.5, 1.0), (2.0, 1.5), (0.75, 1.0)] {
+        let mut ui = Ui::new();
+        let form = ui.add_root(Form::new("app", 400.0, 300.0));
+        ui.show(form).unwrap();
+        ui.set_zoom(zoom);
+        let mut tray = TrayIcon::default();
+        tray.menu_items = r#"[{"text":"Abrir"},{"separator":true},{"text":"Sair"}]"#.into();
+        let tray = ui.add(tray, form);
+        ui.send_message(tray, &TrayEvent { kind: TrayEventKind::RightClick, screen: PointF::new(1800.0, 1050.0), scale });
+        ui.process_posted();
+        let menu = *ui.open_forms().last().unwrap();
+        assert!((ui.form_zoom(menu) - 1.0).abs() < 0.001, "zoom {zoom}: {}", ui.form_zoom(menu));
+        let p = ui.window_placement(menu).unwrap();
+        assert_eq!((p.width, p.height), ((220.0 * scale) as u32, (81.0 * scale) as u32), "zoom {zoom}");
+    }
+}

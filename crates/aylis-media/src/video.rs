@@ -349,6 +349,16 @@ impl MediaSource {
     }
 }
 
+/// O nome do arquivo temporário dos bytes de um vídeo, pelo conteúdo. Pelo endereço, um vídeo
+/// novo que caísse no lugar de um já fechado tocava o arquivo do antigo.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub(crate) fn temp_media_name(data: &[u8], extension: &str) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    data.hash(&mut h);
+    format!("aylis-media-{}-{}-{:016x}.{extension}", std::process::id(), data.len(), h.finish())
+}
+
 /// Abre vídeos (registre com [`register_decoder`]).
 pub trait VideoDecoderFactory: Send + Sync {
     fn name(&self) -> &str;

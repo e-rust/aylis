@@ -920,6 +920,12 @@ fn draw_group(canvas: &mut dyn Canvas, g: &Group, m: Affine, visible: Option<Rec
 }
 
 impl SvgImage {
+    /// Identifica o conteúdo: igual para o mesmo SVG e outro para outro. É a chave de quem guarda o
+    /// desenho, e não o endereço do `Rc`, que um SVG novo pode receber de um que saiu.
+    pub fn uid(&self) -> u64 {
+        self.uid
+    }
+
     /// Lê o texto do SVG.
     pub fn parse(text: &str) -> Result<SvgImage, String> {
         if nesting_depth(text) > MAX_NESTING {

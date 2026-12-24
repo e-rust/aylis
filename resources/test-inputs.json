@@ -266,6 +266,7 @@
   ],
   "aylis-controls/titlebar": "pure",
   "aylis-controls/touch_focus": "pure",
+  "aylis-controls/touch_drag": "pure",
   "aylis-controls/track_bar_commit": "pure",
   "aylis-controls/transitions": "pure",
   "aylis-controls/tray": "pure",
@@ -281,6 +282,7 @@
   "aylis-controls/virtual_list_chat": {
     "exclusive": "compara tempos de pintura"
   },
+  "aylis-controls/virtual_list_measure": "pure",
   "aylis-controls/virtual_list_selection": "pure",
   "aylis-controls/vuetify": "pure",
   "aylis-controls/window_settings": "pure",
@@ -599,7 +601,9 @@
     "exclusive": "GPU"
   },
   "aylis-media/http": "pure",
-  "aylis-media/lib": "pure",
+  "aylis-media/lib": {
+    "always": "decodifica o vídeo de teste na placa"
+  },
   "aylis-media/media": {
     "always": "Media Foundation e reprodução de áudio no VideoPlayer",
     "exclusive": "áudio da máquina"
@@ -689,7 +693,10 @@
     "resources/components.json",
     "resources/icons",
     "resources/lottie"
+  ],  "aylis-project/old_lists": [
+    "resources/components.json"
   ],
+
   "aylis-project/method_features": [
     "resources/components.json",
     "resources/icons",

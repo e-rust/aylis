@@ -508,6 +508,7 @@ impl App {
             trail: Default::default(),
             last_draw: f64::NEG_INFINITY,
             minimized: false,
+            monitor_asked: Default::default(),
             dark_title: dark,
             span: Some(SpanPiece { piece, main: false }),
             focused: false,

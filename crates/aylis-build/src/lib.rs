@@ -358,7 +358,7 @@ pub const CLASS_PLATFORMS: &[(&str, &[Platform])] = {
         // RegisterHotKey no Windows, XGrabKey no X11, o portal no Wayland e o RegisterEventHotKey
         // no macOS.
         ("GlobalHotkey", &[Windows, MacOs, Linux]),
-        ("WindowSettings", &[Windows, MacOs, Linux]),
+        ("WindowSettings", &[Windows, MacOs, Linux, Android]),
         // O número e o progresso também no dock do Linux (o LauncherEntry).
         ("Taskbar", &[Windows, Linux]),
         ("TitleBar", &[Windows, MacOs, Linux]),

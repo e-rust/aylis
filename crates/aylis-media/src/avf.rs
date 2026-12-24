@@ -92,7 +92,7 @@ impl VideoDecoderFactory for AvFoundation {
         let path = match source {
             MediaSource::File(p) => p.clone(),
             MediaSource::Bytes { data, extension } => {
-                let p = std::env::temp_dir().join(format!("aylis-media-{}-{}.{extension}", std::process::id(), Arc::as_ptr(data) as usize));
+                let p = std::env::temp_dir().join(crate::video::temp_media_name(data, extension));
                 if !p.exists() {
                     std::fs::write(&p, data.as_slice()).map_err(|e| e.to_string())?;
                 }

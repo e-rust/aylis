@@ -12,6 +12,7 @@
 //! aylis-tool load-library <biblioteca> [função]
 //! aylis-tool generate <projeto.aylisproj>
 //! aylis-tool rename-project <projeto.aylisproj> <nome novo> [--new-identifier]
+//! aylis-tool convert-lists <projeto.aylisproj>   as listas com `;` passadas a array
 //! aylis-tool script <projeto.aylisproj> <roteiro.json> [--output estado.json] [--profile]
 //! aylis-tool setup [--target android|web]...  instala o Rust, o depurador e o servidor de linguagem
 //! aylis-tool ibge <pasta> [--offline]     os dados do exemplo do IBGE (examples/IBGE/assets/dados)
@@ -418,6 +419,12 @@ fn main() -> ExitCode {
         Some("rename-project") => match (args.get(1), args.get(2)) {
             (Some(path), Some(name)) => rename_project(std::path::Path::new(path), name, args.iter().any(|a| a == "--new-identifier")),
             _ => Err("uso: aylis-tool rename-project <projeto.aylisproj> <nome novo> [--new-identifier]".into()),
+        },
+        // As listas de textos com `;` (até a 0.32) passadas a array, no projeto inteiro. Sai em
+        // 30/12/2026, com a conversão ao ler.
+        Some("convert-lists") => match args.get(1) {
+            Some(path) => convert_lists(std::path::Path::new(path)),
+            None => Err("uso: aylis-tool convert-lists <projeto.aylisproj>".into()),
         },
         // A ponte do MCP para o Claude Desktop e o Claude Code: stdio ↔ o servidor da IDE, com o
         // token lido de %LOCALAPPDATA%\aylis\mcp.json (nunca na configuração deles).
@@ -1064,6 +1071,21 @@ fn rename_project(path: &std::path::Path, name: &str, new_identifier: bool) -> R
         println!("ficou: {line}");
     }
     println!("pronto: {}", report.path.display());
+    Ok(())
+}
+
+/// O `convert-lists`: com o projeto aberto numa IDE, é o Salvar dela que converte (os forms abertos
+/// estão na memória).
+fn convert_lists(path: &std::path::Path) -> Result<(), String> {
+    if aylis_tools::instances::list().iter().any(|i| i.project.as_deref().is_some_and(|p| aylis_tools::instances::same_path(p, path))) {
+        return Err(format!("{} está aberto numa IDE do Aylis: use o Salvar dela ou feche o projeto antes", path.display()));
+    }
+    let project = Project::open(path)?;
+    let found = aylis_project::lists::convert_project(&project)?;
+    for list in &found {
+        println!("{}: {}.{}", list.file, list.component, list.property);
+    }
+    println!("{}: {} lista(s) convertida(s)", project.name, found.len());
     Ok(())
 }
 

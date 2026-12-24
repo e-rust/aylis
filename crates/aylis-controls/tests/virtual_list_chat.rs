@@ -685,3 +685,29 @@ fn the_rows_already_in_view_move_only_with_the_wheel() {
         assert!(moved > 20, "conferiu poucas linhas: {moved}");
     }
 }
+
+/// A mesma lista para outra conversa (esvaziada e enchida com a mesma quantidade): o começo e o fim
+/// voltam a pedir, cada um pela conta dele. Só com o começo, a das anteriores não era esquecida.
+#[test]
+fn an_emptied_list_asks_for_the_previous_ones_again() {
+    for (at, expected) in [("start", 2), ("both", 2)] {
+        let mut ui = Ui::new();
+        // Vazia ao escolher o lado, como num form: com itens, o padrão (`end`) já pediria as seguintes.
+        let (form, list) = scene(&mut ui, 0);
+        ui.set_prop(list, "anchor", "end").unwrap();
+        ui.set_prop(list, "load_more_at", at).unwrap();
+        let asked = Rc::new(RefCell::new(0));
+        let a = asked.clone();
+        ui.on(list, "on_load_previous", move |_, _, _| *a.borrow_mut() += 1);
+        for count in [40, 0, 40] {
+            ui.set_prop(list, "item_count", count).unwrap();
+            ui.layout();
+            ui.process_events();
+            if count > 0 {
+                wheel(&mut ui, form, -5000.0);
+                ui.process_events();
+            }
+        }
+        assert_eq!(*asked.borrow(), expected, "{at}");
+    }
+}

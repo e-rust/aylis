@@ -2316,7 +2316,18 @@ impl Ui {
     /// Dá o foco ao controle (como `SetFocus`). Devolve `false` se ele não pode receber
     /// foco (`can_focus` desligado, invisível ou desabilitado).
     pub fn set_focus(&mut self, id: ComponentId) -> bool {
-        self.focus(id, true)
+        let done = self.focus(id, true);
+        if done {
+            self.focus_request = Some(id);
+        }
+        done
+    }
+
+    /// O controle que o último [`set_focus`](Self::set_focus) pediu, uma vez. A plataforma tira o
+    /// teclado da página de um `WebView` do mesmo form: o foco do sistema está na janela dela, e o
+    /// `focused` pode já ser o controle pedido.
+    pub fn take_focus_request(&mut self) -> Option<ComponentId> {
+        self.focus_request.take()
     }
 
     /// O [`set_focus`](Self::set_focus); `reveal`: traz o controle à vista. O clique e o toque
@@ -2367,7 +2378,7 @@ impl Ui {
         let from_at = at(from);
         let next = order.iter().copied().find(|&c| at(c) > from_at).or_else(|| order.first().copied());
         match next {
-            Some(n) if self.set_focus(n) => {}
+            Some(n) if self.focus(n, true) => {}
             _ => self.clear_focus(root),
         }
     }
