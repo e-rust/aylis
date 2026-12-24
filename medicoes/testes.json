@@ -181,10 +181,13 @@
       ]
     },
     "aylis-api/limits": {
-      "status": "ok",
+      "status": "instável",
       "passed": 11,
       "failed": 0,
-      "ignored": 0
+      "ignored": 0,
+      "failures": [
+        "one_at_a_time"
+      ]
     },
     "aylis-api/live": {
       "status": "ok",

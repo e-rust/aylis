@@ -3860,3 +3860,6 @@ O que precisa de Mac, celular ou outro hardware está em
 
 515. **A `VirtualList` que não pedia as anteriores de novo** (24/12). Com `load_more_at` em `start`, a lista esvaziada e enchida com a mesma quantidade não disparava mais o `on_load_previous`. Teste em `virtual_list_chat`.
      *Esperado:* trocar de conversa na mesma lista e rolar até o começo carrega as mensagens anteriores.
+
+516. **As bandeiras da Inglaterra, da Escócia e do País de Gales** (24/12). Com `emoji_flags` em `embedded`, no Direct2D, saíam como "…" no `EmojiPicker` e como bandeiras de outros países num texto. Agora são uma figura só, do tamanho das outras. O Skia já estava certo. Teste `emoji_flags`.
+     *Esperado:* no `EmojiPicker`, pesquisar "inglaterra", "escócia" e "gales" mostra as três.

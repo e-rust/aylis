@@ -12,6 +12,8 @@ static FLAGS: &[u8] = include_bytes!("../../../resources/fonts/twemojiflags/Twem
 const BRAZIL: &str = "\u{1F1E7}\u{1F1F7}";
 const JAPAN: &str = "\u{1F1EF}\u{1F1F5}";
 const ENGLAND: &str = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}";
+const SCOTLAND: &str = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}";
+const WALES: &str = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0077}\u{E006C}\u{E0073}\u{E007F}";
 /// Sark, do Unicode 16: a fonte de bandeiras ainda não a tem.
 const SARK: &str = "\u{1F1E8}\u{1F1F6}";
 const PIRATE: &str = "\u{1F3F4}\u{200D}\u{2620}\u{FE0F}";
@@ -69,6 +71,18 @@ fn the_country_flags_come_from_the_font_of_the_app() {
         let [a, b] = widths(text);
         assert!((a - b).abs() <= 2.0, "{text:?}: largura Direct2D {a}, Skia {b}");
     }
+    // As regiões são uma figura só, do tamanho das outras: em pares de letras, a da Inglaterra saía
+    // "ZG", Bélgica, Nigéria e "Z", também com cor.
+    for flag in [ENGLAND, SCOTLAND, WALES] {
+        assert_eq!(drawn(flag), [Some(true); 2], "{flag:?}");
+        for text in [flag.to_string(), format!("a {flag}{BRAZIL} b"), format!("{flag}{flag}")] {
+            let expected = widths(&text.replace(flag, BRAZIL));
+            for ((name, w), e) in ["Direct2D", "Skia"].iter().zip(widths(&text)).zip(expected) {
+                assert!((w - e).abs() <= 1.0, "{name}: {text:?} com {w}, e não {e}");
+            }
+        }
+    }
+    assert!(paint(ENGLAND) != paint(SCOTLAND), "cada região com o desenho dela");
     // A que falta na fonte fica com o sistema, e os outros emojis não mudam.
     assert_eq!(drawn(SARK), [Some(false); 2]);
     for px in paint(SARK) {

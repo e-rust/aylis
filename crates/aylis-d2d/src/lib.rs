@@ -509,6 +509,7 @@ impl Text {
     fn new_layout(&self, text: &str, key: &FontKey) -> Option<(IDWriteTextLayout, f32)> {
         let format = self.format(key)?;
         // As bandeiras das regiões: o DirectWrite descarta as etiquetas delas.
+        let original = text;
         let text = &*if key.mono_emoji { text.into() } else { self.drawable_flags(text) };
         let w = wide(text);
         let layout = unsafe { self.dwrite.CreateTextLayout(&w, &format, 1.0e6, 1.0e6).ok()? };
@@ -518,7 +519,9 @@ impl Text {
         if key.mono_emoji {
             self.mono_emoji(&layout, text);
         } else {
-            self.country_flags(&layout, text);
+            // No texto original (a troca mantém as posições): no trocado, as letras da região
+            // seriam lidas em pares, como bandeiras de países.
+            self.country_flags(&layout, original);
         }
         let spacing = key.letter_spacing();
         if spacing != 0.0 {
