@@ -351,3 +351,54 @@ pub fn run_before_flush() -> bool {
     }
     ran
 }
+
+/// Como a placa está com um quadro já enviado (o que o [`after_flush`] recebe).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Submitted {
+    /// Terminou de ler.
+    Finished,
+    /// Ainda pode estar lendo: a cerca (o descritor de uma *sync fence* do Android) avisa quando
+    /// termina. Vale só durante a chamada; quem precisa dela depois duplica.
+    Fence(i32),
+}
+
+/// O que roda depois de um quadro enviado ([`after_flush`]).
+pub type AfterFlush = Box<dyn FnOnce(Submitted)>;
+
+thread_local! {
+    static AFTER_FLUSH: std::cell::RefCell<Vec<AfterFlush>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Pede que `f` rode depois de o canvas na GPU enviar o quadro em pintura. Quem entregou uma
+/// textura que é reaproveitada (o vídeo direto da placa) a segura em `f`: solta antes, o
+/// decodificador escreveria o quadro seguinte por cima do que a placa ainda lê.
+pub fn after_flush(f: impl FnOnce(Submitted) + 'static) {
+    let _ = AFTER_FLUSH.try_with(|list| list.borrow_mut().push(Box::new(f)));
+}
+
+/// O que foi pedido por [`after_flush`] neste quadro. O canvas chama depois do flush e roda cada um
+/// com a cerca, ou quando a placa terminar.
+pub fn take_after_flush() -> Vec<AfterFlush> {
+    AFTER_FLUSH.try_with(|list| std::mem::take(&mut *list.borrow_mut())).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod after_flush_tests {
+    use super::*;
+
+    /// O que segura a textura vive até o renderizador dizer que o quadro foi enviado.
+    #[test]
+    fn what_holds_the_texture_lives_until_the_frame_is_sent() {
+        let texture = std::rc::Rc::new(std::cell::Cell::new(None));
+        let held = texture.clone();
+        after_flush(move |s| held.set(Some(s)));
+        assert_eq!(std::rc::Rc::strong_count(&texture), 2);
+        let list = take_after_flush();
+        assert_eq!((list.len(), take_after_flush().len()), (1, 0), "uma vez só");
+        assert_eq!((std::rc::Rc::strong_count(&texture), texture.get()), (2, None));
+        for f in list {
+            f(Submitted::Fence(7));
+        }
+        assert_eq!((std::rc::Rc::strong_count(&texture), texture.get()), (1, Some(Submitted::Fence(7))));
+    }
+}

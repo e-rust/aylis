@@ -155,3 +155,27 @@ fn request_repaint_in_form_code_is_warned() {
     assert_eq!(warned.len(), 1, "{issues:#?}");
     assert!(warned[0].message.contains("repaint_window(self.form.id)") && warned[0].form == entry.name);
 }
+
+/// O projeto de antes de 07/12, com o iOS gravado em `cpu`, é avisado; o novo, o que não vai
+/// para o iPhone e o console, não. Vale também na verificação só do que mudou.
+#[test]
+fn the_iphone_drawing_on_the_cpu_is_warned() {
+    let mut project = create(&temp("ios-cpu"), "Grade").unwrap();
+    let warned = |p: &Project| check::project(p, None, false).iter().filter(|i| !i.error && i.message.contains("no iPhone")).count();
+    project.platforms.clear();
+    assert_eq!(warned(&project), 0, "o padrão é o automático");
+    project.render = Some(aylis_project::RenderOptions { ios: aylis_project::RenderChoice::Cpu, ..Default::default() });
+    assert_eq!(warned(&project), 1);
+    // A primeira guarda o resultado; a segunda confere só o que mudou.
+    for _ in 0..2 {
+        let issues = check::project_changed(&project, None, false, Some(&[]));
+        assert_eq!(issues.iter().filter(|i| i.message.contains("no iPhone")).count(), 1, "{issues:#?}");
+    }
+    project.platforms = vec!["windows".into(), "ios".into()];
+    assert_eq!(warned(&project), 1);
+    project.platforms = vec!["windows".into()];
+    assert_eq!(warned(&project), 0, "não vai para o iPhone");
+    project.platforms.clear();
+    project.kind = aylis_project::ProjectKind::Console;
+    assert_eq!(warned(&project), 0, "sem tela");
+}

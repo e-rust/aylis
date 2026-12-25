@@ -1,6 +1,7 @@
 //! AVFoundation (macOS e iOS): o decodificador de vídeo do sistema. O `AVAssetReader` lê
 //! a trilha de vídeo já em BGRA (com o hardware do aparelho); buscar recria o leitor a
-//! partir do tempo pedido. A trilha de áudio vai pelo symphonia, como nos outros sistemas.
+//! partir do tempo pedido. Com o canvas no Metal (o iPhone), o quadro vai como textura, sem
+//! cópia ([`texture`]). A trilha de áudio vai pelo symphonia, como nos outros sistemas.
 
 use std::ffi::c_void;
 use std::path::PathBuf;
@@ -78,6 +79,7 @@ unsafe extern "C" {
 }
 
 mod packets;
+mod texture;
 pub(crate) use packets::open as open_packets;
 
 /// A fábrica do decodificador do sistema no macOS e no iOS.
@@ -121,6 +123,8 @@ struct AvVideo {
     error: Option<String>,
     /// Os buffers dos quadros em pixels: voltam quando a tela solta o quadro.
     pool: aylis_core::PixelPool,
+    /// Os quadros como textura, com o canvas no Metal.
+    textures: texture::Textures,
 }
 
 impl AvVideo {
@@ -153,6 +157,7 @@ impl AvVideo {
                 info: VideoInfo::default(),
                 error: None,
                 pool: aylis_core::PixelPool::default(),
+                textures: texture::Textures::default(),
             };
             if count == 0 {
                 return Err(aylis_core::messages::t("o arquivo não tem vídeo"));
@@ -181,9 +186,7 @@ impl AvVideo {
             }
             let _: *mut AnyObject = msg_send![reader, retain];
             self.reader = reader;
-            // BGRA ('BGRA' = 0x42475241)
-            let format: *mut AnyObject = msg_send![class!(NSNumber), numberWithUnsignedInt: 0x4247_5241u32];
-            let settings: *mut AnyObject = msg_send![class!(NSDictionary), dictionaryWithObject: format, forKey: kCVPixelBufferPixelFormatTypeKey];
+            let settings = texture::attributes();
             let output: *mut AnyObject = msg_send![class!(AVAssetReaderTrackOutput), assetReaderTrackOutputWithTrack: self.track, outputSettings: settings];
             if output.is_null() {
                 return Err(aylis_core::messages::tf("formato de vídeo não suportado pelo sistema ({0})", &[&"AVFoundation"]));
@@ -246,30 +249,27 @@ impl VideoDecoder for AvVideo {
             let time = CMSampleBufferGetPresentationTimeStamp(sample).seconds().unwrap_or(0.0);
             let image = CMSampleBufferGetImageBuffer(sample);
             let mut frame = None;
-            if !image.is_null() && CVPixelBufferLockBaseAddress(image, 1) == 0 {
-                let (w, h) = (CVPixelBufferGetWidth(image), CVPixelBufferGetHeight(image));
-                let row = CVPixelBufferGetBytesPerRow(image);
-                let base = CVPixelBufferGetBaseAddress(image);
-                // Cada linha tem pelo menos `w * 4` bytes e todas cabem no buffer (o BGRA
-                // pedido garante; outro formato descarta o quadro em vez de ler fora).
-                let fits = w.checked_mul(4).is_some_and(|line| {
-                    row >= line && row.checked_mul(h.saturating_sub(1)).and_then(|r| r.checked_add(line)).is_some_and(|need| need <= CVPixelBufferGetDataSize(image))
-                });
-                if !base.is_null() && w > 0 && h > 0 && fits {
-                    // Todas as linhas são copiadas: o buffer reaproveitado não precisa ser zerado.
-                    let mut pixels = self.pool.take(w * h * 4);
-                    for (y, line) in pixels.chunks_exact_mut(w * 4).enumerate() {
-                        line.copy_from_slice(std::slice::from_raw_parts(base.add(y * row), w * 4));
-                    }
-                    frame = Some(Frame::bgra_in(w as u32, h as u32, pixels, time, &self.pool));
-                    self.info.width = w as u32;
-                    self.info.height = h as u32;
+            if !image.is_null() {
+                frame = self.textures.frame(image, time, &self.pool);
+                if frame.is_none() {
+                    frame = texture::pixels(image, &self.pool).map(|(w, h, px)| Frame::bgra_in(w, h, px, time, &self.pool));
                 }
-                CVPixelBufferUnlockBaseAddress(image, 1);
+                if let Some(size) = frame.as_ref().and_then(Frame::size) {
+                    (self.info.width, self.info.height) = (size.width as u32, size.height as u32);
+                }
             }
             CFRelease(sample);
             frame
         }
+    }
+
+    fn set_gpu_device(&mut self, device: Option<aylis_core::GpuDevice>) {
+        self.textures.set_device(device);
+    }
+
+    /// Cada quadro na fila segura um buffer do sistema.
+    fn max_queued(&self) -> Option<usize> {
+        self.textures.active().then_some(4)
     }
 
     fn audio(&mut self) -> Option<AudioOpener> {

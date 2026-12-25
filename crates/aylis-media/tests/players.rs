@@ -246,6 +246,25 @@ fn hidden_video_still_ends() {
     assert!(!VideoPlayer::is_playing(&ui, v));
 }
 
+/// O `play` num vídeo que já toca não mexe na posição: ela voltava ao último `play`, e a imagem
+/// ficava parada até o relógio alcançar os quadros.
+#[test]
+fn play_on_a_playing_video_keeps_the_position() {
+    let (mut ui, f) = setup();
+    let v = ui.add(VideoPlayer::default(), f);
+    ui.control_mut(v).unwrap().set_rect(0.0, 0.0, 320.0, 180.0);
+    ui.set_prop(v, "volume", 0.0f32).unwrap();
+    let start = Instant::now();
+    ui.set_prop(v, "file", sample_mp4().as_str()).unwrap();
+    assert!(pump(&mut ui, f, 10.0, start, |ui| VideoPlayer::is_ready(ui, v)));
+    VideoPlayer::play(&mut ui, v).unwrap();
+    assert!(pump(&mut ui, f, 5.0, start, |ui| VideoPlayer::position(ui, v) > 0.5), "o vídeo não andou");
+    let before = VideoPlayer::position(&ui, v);
+    VideoPlayer::play(&mut ui, v).unwrap();
+    let after = VideoPlayer::position(&ui, v);
+    assert!(VideoPlayer::is_playing(&ui, v) && after >= before - 0.05, "a posição foi de {before} para {after}");
+}
+
 #[test]
 fn video_keyboard_controls_are_opt_in() {
     let (mut ui, f) = setup();

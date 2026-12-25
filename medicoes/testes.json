@@ -3,7 +3,7 @@
   "summary": {
     "targets": 549,
     "failed": 0,
-    "tests": 3366,
+    "tests": 3369,
     "skipped": 45
   },
   "targets": {
@@ -1557,7 +1557,7 @@
     },
     "aylis-core/lib": {
       "status": "ok",
-      "passed": 70,
+      "passed": 71,
       "failed": 0,
       "ignored": 0
     },
@@ -2499,7 +2499,7 @@
     },
     "aylis-media/players": {
       "status": "ok",
-      "passed": 19,
+      "passed": 20,
       "failed": 0,
       "ignored": 0
     },
@@ -2589,7 +2589,7 @@
     },
     "aylis-project/check": {
       "status": "ok",
-      "passed": 7,
+      "passed": 8,
       "failed": 0,
       "ignored": 0
     },

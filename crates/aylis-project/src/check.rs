@@ -560,6 +560,18 @@ fn icons_project(project: &Project, code: &[(std::path::PathBuf, String)]) -> Ve
     out
 }
 
+/// O iPhone desenhando pela CPU: até 07/12 era o único renderizador de lá, e o projeto criado
+/// antes ficou com `"ios": "cpu"` gravado. No Android o mesmo app usa a placa de vídeo, e a
+/// diferença aparece ao rolar uma grade. Só no projeto que vai para o iOS (sem plataformas
+/// escolhidas, vai para todas).
+pub fn renderers(project: &Project) -> Vec<Issue> {
+    let to_ios = project.kind == crate::ProjectKind::App && (project.platforms.is_empty() || project.platforms.iter().any(|p| p == "ios"));
+    if !to_ios || project.render().ios != crate::RenderChoice::Cpu {
+        return Vec::new();
+    }
+    vec![Issue::warning("", "", "no iPhone, o app desenha pelo processador (o renderizador do iOS está em Skia CPU), e a rolagem pode ficar menos fluida: em Projeto → Opções, escolha o automático, que usa a placa de vídeo (Metal)".into())]
+}
+
 /// Todas as verificações, para "Executar", "Publicar" e o `aylis-tool check`. Com `ui` (as
 /// classes registradas), também as referências entre componentes; `web`: o que só vale no
 /// navegador.
@@ -638,7 +650,8 @@ fn data_fields_in(layouts: &[(&crate::FormEntry, serde_json::Value)]) -> Vec<Iss
 /// Muda o que a verificação confere: mudar faz conferir tudo de novo.
 /// 2: o aviso do handler que nenhum evento chama.
 /// 3: os ícones que o pacote não tem (nos forms, no código e na lista `icons`).
-const CHECK_VERSION: u32 = 4;
+/// 5: o iPhone desenhando pela CPU.
+const CHECK_VERSION: u32 = 5;
 
 /// O que a última verificação achou em cada form, em `generated/components/checked.json`.
 #[derive(Default, serde::Serialize, serde::Deserialize)]
@@ -783,6 +796,7 @@ pub fn project_changed(project: &Project, mut ui: Option<&mut aylis_core::Ui>, w
         found.extend(references_in(project, ui, &loaded));
     }
     found.extend(fonts_in(project, &fresh));
+    found.extend(renderers(project));
     found.extend(icons_in(&fresh));
     found.extend(old_lists_in(project, &fresh));
     // Os de antes dos que não mudaram, os novos dos conferidos e os do projeto todo.
@@ -822,6 +836,7 @@ fn project_all(project: &Project, ui: Option<&mut aylis_core::Ui>, web: bool, la
     out.extend(code_paths_in(project, layouts, &code));
     out.extend(platform_in(project, web, &|| code.clone()));
     out.extend(fonts_in(project, layouts));
+    out.extend(renderers(project));
     out.extend(icons_in(layouts));
     out.extend(old_lists_in(project, layouts));
     out.extend(icons_project(project, &code));

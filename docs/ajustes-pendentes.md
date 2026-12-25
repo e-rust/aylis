@@ -55,6 +55,14 @@ detalhe de cada correção, está no git (`git show d033a451:docs/ajustes-penden
   `CXAnswerCallAction`/`CXEndCallAction`/`CXSetHeldCallAction`/`CXPlayDTMFCallAction` como
   eventos e a rota pelo `AVAudioSession`; e o `CLASS_PLATFORMS` com o iOS. Hoje só o Android
   (o `ConnectionService` autogerenciado).
+- **A grade de vídeos ao vivo no iPhone** (25/12). Relatada a 15 a 20 quadros por segundo, com pelo
+  menos 6 vídeos. Medido neste computador, pelo Skia CPU numa tela de 1179 x 2556, só o desenho de 6
+  vídeos: 18 a 20 quadros por segundo em 720p e 1080p, 59 em 360p. Quase todo o tempo é reduzir as
+  imagens no processador (repintar só os vídeos custa o mesmo que a tela inteira). O primeiro passo é
+  o app usar o renderizador automático (roteiro, 526), que também liga o vídeo direto pela placa
+  (roteiro, 527), e medir de novo no aparelho. Se ainda faltar, é o ritmo: o quadro é pedido por um
+  timer, e não pelo `CADisplayLink`; a Apple não diz se a chave do `Info.plist` basta para passar de
+  60 Hz a quem desenha direto no `CAMetalLayer`, como o Aylis.
 - **O conteúdo termina acima do teclado no iPhone** (25/12): num print, uma tela de login com o
   teclado aberto acaba uns 70 pontos acima dele e corta o campo com foco ao meio. Oito desses pontos
   eram a janela menor que a tela, já corrigida; o resto pode ser o layout do app, a mola da rolagem ou

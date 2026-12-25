@@ -121,7 +121,8 @@ o `auto` do iOS); o `auto` cai para o Skia CPU se o Metal não abrir.
   escolha mostra o que esperar: tamanho do executável, tempo de quadro e memória
   medidos.
 - **No `.aylisproj`:** `"render": { "windows": "d2d", "linux": "auto", "macos": "auto",
-  "android": "auto", "ios": "cpu" }`. Valores: `d2d`, `gpu`, `cpu`, `auto`.
+  "android": "auto", "ios": "auto" }`. Valores: `d2d`, `gpu`, `cpu`, `auto`. O projeto criado
+  antes de 07/12 ficou com `"ios": "cpu"`, mais lento: a verificação avisa.
 - **No `Cargo.toml`:** a IDE escreve uma dependência do `aylis` por plataforma
   (`[target.'cfg(windows)'.dependencies]` com `features = ["d2d"]`, e assim por diante),
   entre os marcadores `# aylis:render` e `# aylis:render-end`. Cada sistema compila só o

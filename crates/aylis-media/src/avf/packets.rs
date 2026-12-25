@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use super::*;
 use crate::h26x::{self, PacketVideoCodec};
-use crate::packet_decoder::{PacketDecoder, PacketDecoderOptions};
+use crate::packet_decoder::{PacketDecoder, PacketDecoderOptions, PacketDecoderTarget};
 
 pub(crate) fn open(options: &PacketDecoderOptions) -> Result<Box<dyn PacketDecoder>, String> {
     Session::open(options).map(|s| Box::new(s) as Box<dyn PacketDecoder>)
@@ -44,6 +44,8 @@ struct Ready {
     frames: BTreeMap<i64, Frame>,
     error: Option<i32>,
     pool: aylis_core::PixelPool,
+    /// Os quadros como textura, com o canvas no Metal.
+    textures: texture::Textures,
 }
 
 /// Recebe cada quadro, numa thread do sistema ou na de quem entregou o pacote.
@@ -58,22 +60,11 @@ extern "C" fn decoded(context: *mut c_void, _: *mut c_void, status: i32, _: u32,
     if image.is_null() || time.timescale <= 0 {
         return; // o decodificador pulou o quadro
     }
-    // SAFETY: o quadro (BGRA, como pedido) fica travado enquanto é copiado, linha a linha.
+    let (time, pool) = (time.value as f64 / f64::from(time.timescale), ready.pool.clone());
+    // SAFETY: o quadro (BGRA, como pedido) está vivo durante a chamada; a textura o retém.
     let frame = unsafe {
-        if CVPixelBufferLockBaseAddress(image, 1) != 0 {
-            return;
-        }
-        let (w, h, stride) = (CVPixelBufferGetWidth(image), CVPixelBufferGetHeight(image), CVPixelBufferGetBytesPerRow(image));
-        let base = CVPixelBufferGetBaseAddress(image);
-        let frame = (!base.is_null() && stride >= w * 4).then(|| {
-            let mut pixels = ready.pool.take(w * h * 4);
-            for (y, row) in pixels.chunks_exact_mut((w * 4).max(1)).enumerate() {
-                row.copy_from_slice(std::slice::from_raw_parts(base.add(y * stride), w * 4));
-            }
-            Frame::bgra_in(w as u32, h as u32, pixels, time.value as f64 / f64::from(time.timescale), &ready.pool)
-        });
-        CVPixelBufferUnlockBaseAddress(image, 1);
-        frame
+        let direct = ready.textures.frame(image, time, &pool);
+        direct.or_else(|| texture::pixels(image, &pool).map(|(w, h, px)| Frame::bgra_in(w, h, px, time, &pool)))
     };
     if let Some(f) = frame {
         ready.frames.insert((f.time * 1e6).round() as i64, f);
@@ -110,9 +101,7 @@ impl Session {
                 PacketVideoCodec::H265 => CMVideoFormatDescriptionCreateFromHEVCParameterSets(null, sets.len(), pointers.as_ptr(), sizes.as_ptr(), 4, null, &mut me.format),
             };
             check("os parâmetros do vídeo", status)?;
-            // kCVPixelFormatType_32BGRA
-            let bgra: *mut AnyObject = msg_send![class!(NSNumber), numberWithUnsignedInt: 0x4247_5241u32];
-            let attributes: *mut AnyObject = msg_send![class!(NSDictionary), dictionaryWithObject: bgra, forKey: kCVPixelBufferPixelFormatTypeKey];
+            let attributes = texture::attributes();
             let record = CallbackRecord { callback: decoded, context: (&raw const *me.ready).cast_mut().cast() };
             check("abrir", VTDecompressionSessionCreate(null, me.format, null, attributes.cast_const().cast(), &record, &mut me.session))?;
         }
@@ -152,6 +141,10 @@ impl PacketDecoder for Session {
             CFRelease(block);
             check("decodificar", status)
         }
+    }
+
+    fn set_target(&mut self, target: &PacketDecoderTarget) {
+        self.lock().textures.set_device(target.gpu);
     }
 
     fn next_frame(&mut self, wait: Duration) -> Result<Option<Frame>, String> {

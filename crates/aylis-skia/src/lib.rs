@@ -500,6 +500,12 @@ thread_local! {
     static HDR_HEADROOM: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
 }
 
+#[cfg(feature = "metal")]
+thread_local! {
+    /// O `MTLDevice` do quadro sendo pintado (0: nenhum), para o vídeo entregar texturas dele.
+    static METAL_FRAME: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Canvas do aylis sobre um canvas do Skia.
 pub struct SkiaCanvas<'a> {
     canvas: &'a sk::Canvas,
@@ -564,36 +570,64 @@ impl<'a> Canvas for SkiaCanvas<'a> {
         HDR_HEADROOM.try_with(|h| h.get()).unwrap_or(1.0)
     }
 
-    #[cfg(feature = "gl")]
+    #[cfg(any(feature = "gl", feature = "metal"))]
     fn gpu_device(&self) -> Option<aylis_core::GpuDevice> {
-        let (loader, context) = GL_FRAME.try_with(|g| g.get()).ok().flatten()?;
         self.canvas.direct_context()?;
-        Some(aylis_core::GpuDevice::OpenGl { loader, context })
+        #[cfg(feature = "metal")]
+        if let Some(device) = METAL_FRAME.try_with(|m| m.get()).ok().filter(|d| *d != 0) {
+            return Some(aylis_core::GpuDevice::Metal { device });
+        }
+        #[cfg(feature = "gl")]
+        if let Some((loader, context)) = GL_FRAME.try_with(|g| g.get()).ok().flatten() {
+            return Some(aylis_core::GpuDevice::OpenGl { loader, context });
+        }
+        None
     }
 
-    #[cfg(feature = "gl")]
+    #[cfg(any(feature = "gl", feature = "metal"))]
     fn draw_gpu_surface(&mut self, dest: RectF, surface: &aylis_core::GpuSurface) -> bool {
         use skia_safe::gpu;
-        let aylis_core::GpuSurface::GlTexture { texture, width, height, .. } = *surface else { return false };
         let Some(mut context) = self.canvas.direct_context() else { return false };
-        // Quem desenhou mexeu no estado do OpenGL: o Skia não pode confiar no que guardou.
-        context.reset(None);
-        let info = gpu::gl::TextureInfo { target: 0x0DE1, id: texture, format: 0x8058, ..Default::default() };
-        let backend = unsafe { gpu::backend_textures::make_gl((width as i32, height as i32), gpu::Mipmapped::No, info, "aylis-3d") };
-        let Some(image) = gpu::images::borrow_texture_from(
-            &mut context,
-            &backend,
-            gpu::SurfaceOrigin::TopLeft,
-            sk::ColorType::RGBA8888,
-            sk::AlphaType::Premul,
-            None,
-        ) else {
+        // A textura, a ordem das cores e a parte visível (`None`: toda).
+        let (backend, color, visible): (gpu::BackendTexture, sk::ColorType, Option<sk::Rect>) = match *surface {
+            #[cfg(feature = "gl")]
+            aylis_core::GpuSurface::GlTexture { texture, width, height, .. } => {
+                // Quem desenhou mexeu no estado do OpenGL: o Skia não pode confiar no que guardou.
+                context.reset(None);
+                let info = gpu::gl::TextureInfo { target: 0x0DE1, id: texture, format: 0x8058, ..Default::default() };
+                // SAFETY: a textura é do contexto deste canvas e vive até o fim do quadro.
+                (unsafe { gpu::backend_textures::make_gl((width as i32, height as i32), gpu::Mipmapped::No, info, "aylis-3d") }, sk::ColorType::RGBA8888, None)
+            }
+            #[cfg(all(feature = "gl", target_os = "android"))]
+            aylis_core::GpuSurface::AndroidBuffer { buffer, width, height, left, top, buffer_width, buffer_height, .. } => {
+                let Some(texture) = android_buffer::texture(buffer) else { return false };
+                // A textura foi ligada por fora do Skia.
+                context.reset(None);
+                let info = gpu::gl::TextureInfo { target: android_buffer::TEXTURE_EXTERNAL, id: texture, format: 0x8058, ..Default::default() };
+                // SAFETY: a textura acabou de ser criada neste contexto e só sai depois do flush.
+                let backend = unsafe { gpu::backend_textures::make_gl((buffer_width as i32, buffer_height as i32), gpu::Mipmapped::No, info, "aylis-video") };
+                let whole = (left, top, width, height) == (0, 0, buffer_width, buffer_height);
+                (backend, sk::ColorType::RGBA8888, (!whole).then(|| sk::Rect::from_xywh(left as f32, top as f32, width as f32, height as f32)))
+            }
+            #[cfg(feature = "metal")]
+            aylis_core::GpuSurface::MetalTexture { texture, width, height, .. } => {
+                // SAFETY: quem entregou garante uma `MTLTexture` BGRA8 viva, do aparelho deste canvas.
+                let backend = unsafe {
+                    let info = gpu::mtl::TextureInfo::new(texture as gpu::mtl::Handle);
+                    gpu::backend_textures::make_mtl((width as i32, height as i32), gpu::Mipmapped::No, &info, "aylis-video")
+                };
+                (backend, sk::ColorType::BGRA8888, None)
+            }
+            _ => return false,
+        };
+        let Some(image) = gpu::images::borrow_texture_from(&mut context, &backend, gpu::SurfaceOrigin::TopLeft, color, sk::AlphaType::Premul, None) else {
             return false;
         };
         let paint = sk::Paint::default();
         self.canvas.draw_image_rect_with_sampling_options(
             image,
-            None,
+            // Sem ler além da borda visível: o resto do buffer é enchimento do decodificador.
+            visible.as_ref().map(|r| (r, sk::canvas::SrcRectConstraint::Strict)),
             sk::Rect::from_xywh(dest.x, dest.y, dest.width, dest.height),
             sk::SamplingOptions::new(sk::FilterMode::Linear, sk::MipmapMode::None),
             &paint,
@@ -1399,6 +1433,9 @@ fn read_rgba(surface: &mut sk::Surface, width: u32, height: u32) -> Option<Vec<u
         .then_some(pixels)
 }
 
+#[cfg(all(feature = "gl", target_os = "android"))]
+mod android_buffer;
+
 /// Desenho na GPU via OpenGL.
 #[cfg(feature = "gl")]
 pub mod gl {
@@ -1603,8 +1640,35 @@ pub mod gl {
             if aylis_core::gpu::run_before_flush() {
                 self.context.reset(None);
             }
-            self.context.flush_and_submit();
+            self.send();
             Some(partial)
+        }
+
+        /// Envia o quadro à placa e entrega a quem segura uma textura dele (o vídeo direto) a
+        /// cerca que diz quando a leitura acaba.
+        fn send(&mut self) {
+            let held = aylis_core::gpu::take_after_flush();
+            self.context.flush_and_submit();
+            #[cfg(target_os = "android")]
+            super::android_buffer::frame_sent();
+            if held.is_empty() {
+                return;
+            }
+            #[cfg(target_os = "android")]
+            {
+                if let Some(fence) = super::android_buffer::fence() {
+                    use std::os::fd::AsRawFd;
+                    for f in held {
+                        f(aylis_core::gpu::Submitted::Fence(fence.as_raw_fd()));
+                    }
+                    return;
+                }
+            }
+            // Sem a cerca: espera a placa terminar.
+            self.context.flush_submit_and_sync_cpu();
+            for f in held {
+                f(aylis_core::gpu::Submitted::Finished);
+            }
         }
 
         /// Pixels RGBA do último quadro pintado na janela (antes do `swap_buffers`). Serve
@@ -1644,7 +1708,7 @@ pub mod gl {
             if aylis_core::gpu::run_before_flush() {
                 self.context.reset(None);
             }
-            self.context.flush_and_submit();
+            self.send();
             crate::read_rgba(&mut surface, width, height)
         }
 
@@ -1690,6 +1754,10 @@ pub mod metal {
     pub struct MetalBackend {
         context: gpu::DirectContext,
         layer: Option<(sk::Surface, (i32, i32))>,
+        /// O `MTLDevice` (o endereço), para o vídeo entregar texturas dele.
+        device: usize,
+        /// O que segura as texturas dos quadros enviados ([`take_held`](Self::take_held)).
+        held: Vec<aylis_core::gpu::AfterFlush>,
     }
 
     impl MetalBackend {
@@ -1703,7 +1771,7 @@ pub mod metal {
             // `# Safety`); o `BackendContext` toma as próprias referências.
             let backend = unsafe { gpu::mtl::BackendContext::new(device as gpu::mtl::Handle, queue as gpu::mtl::Handle) };
             let context = gpu::direct_contexts::make_metal(&backend, None)?;
-            Some(Self { context, layer: None })
+            Some(Self { context, layer: None, device: device as usize, held: Vec::new() })
         }
 
         /// A imagem do quadro anterior está guardada, neste tamanho: o próximo quadro pode
@@ -1753,6 +1821,7 @@ pub mod metal {
                     .map(|surface| (surface, size));
                 parts = None;
             }
+            super::METAL_FRAME.with(|m| m.set(self.device));
             let partial = match self.layer.as_mut() {
                 Some((layer, _)) => {
                     match parts {
@@ -1772,9 +1841,17 @@ pub mod metal {
                     false
                 }
             };
+            super::METAL_FRAME.with(|m| m.set(0));
             self.context.flush_and_submit();
+            self.held.extend(aylis_core::gpu::take_after_flush());
             drop(surface);
             Some(partial)
+        }
+
+        /// O que segura as texturas dos quadros já enviados: quem chama roda cada um quando a placa
+        /// terminar (um buffer de comandos posterior, na mesma fila, concluído).
+        pub fn take_held(&mut self) -> Vec<aylis_core::gpu::AfterFlush> {
+            std::mem::take(&mut self.held)
         }
 
         /// Solta a imagem guardada (a janela foi para o fundo: o iOS pede menos memória).

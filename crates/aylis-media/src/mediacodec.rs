@@ -1,6 +1,7 @@
 //! MediaCodec (Android): o decodificador de vídeo do sistema, pelo NDK (`AMediaExtractor`
 //! separa as trilhas, `AMediaCodec` decodifica, com o hardware do aparelho quando houver).
-//! O quadro sai em YUV 4:2:0 e vira RGBA aqui; a trilha de áudio vai pelo symphonia.
+//! O quadro vai direto para a placa ([`surface`]) ou, no aparelho que não aceita e no HDR, sai em
+//! YUV 4:2:0 e vira RGBA aqui; a trilha de áudio vai pelo symphonia.
 //!
 //! As chaves do formato são escritas como texto ("width", "color-format"...): as
 //! constantes `AMEDIAFORMAT_KEY_*` do NDK nem todas existem no Android 8 (API 26), e um
@@ -17,6 +18,7 @@ use crate::audio::{AudioOpener, AudioSource, SymphoniaSource};
 use crate::video::{Frame, MediaSource, VideoDecoder, VideoDecoderFactory, VideoInfo};
 
 mod packets;
+mod surface;
 pub(crate) use packets::open as open_packets;
 
 /// A fábrica do decodificador do sistema no Android.
@@ -32,7 +34,11 @@ impl VideoDecoderFactory for MediaCodec {
         if !path.exists() {
             return Err(aylis_core::messages::tf("arquivo não encontrado: {0}", &[&path.display()]));
         }
-        let mut decoder = McVideo::open(path)?;
+        // Direto na placa; o aparelho que não aceita fica com os quadros na memória.
+        // O de hardware atende poucos vídeos ao mesmo tempo (quatro, em alguns aparelhos): os outros
+        // vão pelo de software.
+        let open = |software| McVideo::open(path.clone(), true, software).or_else(|_| McVideo::open(path.clone(), false, software));
+        let mut decoder = open(false).or_else(|_| open(true))?;
         decoder.audio_bytes = match source {
             MediaSource::Bytes { data, .. } => Some((data.clone(), source.extension())),
             MediaSource::File(_) => None,
@@ -62,6 +68,27 @@ fn to_path(source: &MediaSource) -> Result<PathBuf, String> {
             }
             Ok(path)
         }
+    }
+}
+
+/// O decodificador do sistema para `mime`; com `software`, o que não usa o hardware (pelo nome, no
+/// Android 10 ou mais novo; sem ele, o que o sistema escolher). Nulo: não há.
+///
+/// # Safety
+/// Quem chama solta o codec.
+unsafe fn create_decoder(mime: &CStr, software: bool) -> *mut sys::AMediaCodec {
+    let name = match mime.to_bytes() {
+        b"video/avc" => Some(c"c2.android.avc.decoder"),
+        b"video/hevc" => Some(c"c2.android.hevc.decoder"),
+        b"video/x-vnd.on2.vp8" => Some(c"c2.android.vp8.decoder"),
+        b"video/x-vnd.on2.vp9" => Some(c"c2.android.vp9.decoder"),
+        b"video/av01" => Some(c"c2.android.av1.decoder"),
+        _ => None,
+    };
+    // SAFETY: os nomes terminam em zero; o codec devolvido é de quem chama.
+    unsafe {
+        let named = name.filter(|_| software).map_or(std::ptr::null_mut(), |n| sys::AMediaCodec_createCodecByName(n.as_ptr()));
+        if named.is_null() { sys::AMediaCodec_createDecoderByType(mime.as_ptr()) } else { named }
     }
 }
 
@@ -153,10 +180,19 @@ struct McVideo {
     error: Option<String>,
     /// Os buffers dos quadros em pixels: voltam quando a tela solta o quadro.
     pool: aylis_core::PixelPool,
+    /// O destino na placa (`None`: os quadros saem na memória).
+    surface: Option<surface::Surface>,
+    /// A placa do canvas que mostra o vídeo (`None`: o player quer os pixels).
+    gpu: Option<aylis_core::GpuDevice>,
 }
 
+/// Quantos quadros podem estar fora do decodificador, e quantos deles na fila do player: sobram o da
+/// tela, os que a placa ainda lê e um para decodificar.
+const PICTURES: usize = 8;
+const QUEUED: usize = 4;
+
 impl McVideo {
-    fn open(path: PathBuf) -> Result<Self, String> {
+    fn open(path: PathBuf, direct: bool, software: bool) -> Result<Self, String> {
         let file = std::fs::File::open(&path).map_err(|e| e.to_string())?;
         let len = file.metadata().map_err(|e| e.to_string())?.len() as i64;
         // SAFETY: chamadas do NDK com ponteiros criados aqui; tudo é liberado no Drop (ou
@@ -178,6 +214,8 @@ impl McVideo {
                 skip_until: None,
                 error: None,
                 pool: aylis_core::PixelPool::default(),
+                surface: None,
+                gpu: None,
             };
             if sys::AMediaExtractor_setDataSourceFd(extractor, me._file.as_raw_fd(), 0, len).0 != 0 {
                 return Err("MediaCodec: formato de arquivo não reconhecido".into());
@@ -201,22 +239,29 @@ impl McVideo {
             me.info.height = get_i32(format, "height").unwrap_or(0).max(0) as u32;
             me.info.duration = get_i64(format, "durationUs").map(|d| d as f64 / 1_000_000.0);
             me.info.fps = get_i32(format, "frame-rate").map(f64::from);
-            // Pede YUV 4:2:0 em memória (o padrão sem superfície); o formato de saída diz
-            // qual veio.
-            sys::AMediaFormat_setInt32(format, key("color-format").as_ptr(), 0x7F42_0888);
+            // O HDR vai pela memória: o Aylis converte para SDR quando o aparelho não faz.
+            if direct && !matches!(get_i32(format, "color-transfer"), Some(6 | 7)) {
+                me.surface = surface::Surface::new(me.info.width, me.info.height, PICTURES);
+            }
+            if me.surface.is_none() {
+                // Pede YUV 4:2:0 em memória (o padrão sem superfície); o formato de saída diz
+                // qual veio.
+                sys::AMediaFormat_setInt32(format, key("color-format").as_ptr(), 0x7F42_0888);
+            }
             // O vídeo HDR (PQ, HLG) numa tela comum: pede o mapeamento de tons para o SDR
             // (`KEY_COLOR_TRANSFER_REQUEST` = `COLOR_TRANSFER_SDR_VIDEO`, Android 12+; os mais
             // velhos ignoram a chave). Se o aparelho não fizer, o formato de saída diz, e o Aylis
             // faz.
             sys::AMediaFormat_setInt32(format, key("color-transfer-request").as_ptr(), 3);
             let mime_c = CString::new(mime.clone()).map_err(|e| e.to_string())?;
-            let codec = sys::AMediaCodec_createDecoderByType(mime_c.as_ptr());
+            let codec = create_decoder(&mime_c, software);
             if codec.is_null() {
                 sys::AMediaFormat_delete(format);
                 return Err(aylis_core::messages::tf("formato de vídeo não suportado pelo sistema ({0})", &[&mime]));
             }
             me.codec = codec;
-            let configured = sys::AMediaCodec_configure(codec, format, std::ptr::null_mut(), std::ptr::null_mut(), 0).0 == 0;
+            let window = me.surface.as_ref().map_or(std::ptr::null_mut(), surface::Surface::window);
+            let configured = sys::AMediaCodec_configure(codec, format, window, std::ptr::null_mut(), 0).0 == 0;
             sys::AMediaFormat_delete(format);
             if !configured || sys::AMediaCodec_start(codec).0 != 0 {
                 return Err(aylis_core::messages::tf("formato de vídeo não suportado pelo sistema ({0})", &[&mime]));
@@ -231,6 +276,16 @@ impl McVideo {
             self.layout = layout;
             (self.info.width, self.info.height) = layout.visible();
         }
+    }
+
+    /// A placa recusou: abre de novo com os quadros na memória, no ponto `time`.
+    fn back_to_memory(&mut self, time: f64, error: &str) -> Result<(), String> {
+        crate::android_camera::log(&format!("vídeo direto recusado, os quadros vão pela memória: {error}"));
+        let mut other = Self::open(self.path.clone(), false, false).or_else(|_| Self::open(self.path.clone(), false, true))?;
+        (other.audio_bytes, other.gpu) = (self.audio_bytes.take(), self.gpu);
+        other.seek(time);
+        *self = other;
+        Ok(())
     }
 
     /// Entrega ao codec o próximo pedaço do arquivo, se ele tiver lugar.
@@ -338,6 +393,32 @@ impl VideoDecoder for McVideo {
                 let eos = info.flags & sys::AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM != 0;
                 let time = info.presentationTimeUs as f64 / 1_000_000.0;
                 let skip = self.skip_until.is_some_and(|t| time < t);
+                if let Some(s) = &self.surface {
+                    // Sem lugar por meio segundo, o app segura todos os quadros: este não aparece.
+                    let show = info.size > 0 && !skip && s.has_room(std::time::Duration::from_millis(500));
+                    // SAFETY: devolve o buffer ao codec; com `show`, a imagem vai para o leitor.
+                    let sent = unsafe { sys::AMediaCodec_releaseOutputBuffer(self.codec, idx, show) }.0;
+                    if show {
+                        let made = if sent == 0 { s.take() } else { Err(format!("MediaCodec: {sent}")) };
+                        match made.and_then(|p| surface::frame(p, time, self.gpu, &self.pool).ok_or_else(|| "formato de cor".into())) {
+                            Ok(frame) => {
+                                self.skip_until = None;
+                                return Some(frame);
+                            }
+                            Err(e) => {
+                                if let Err(e) = self.back_to_memory(time, &e) {
+                                    self.error = Some(e);
+                                    return None;
+                                }
+                                continue;
+                            }
+                        }
+                    }
+                    if eos {
+                        return None;
+                    }
+                    continue;
+                }
                 let pixels = if info.size > 0 && !skip {
                     let mut size = 0usize;
                     // SAFETY: o buffer devolvido tem `size` bytes; lemos só a parte válida.
@@ -373,7 +454,16 @@ impl VideoDecoder for McVideo {
                 continue;
             }
             match idx as i32 {
-                sys::AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED => self.read_output_format(),
+                sys::AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED => {
+                    self.read_output_format();
+                    if self.surface.is_some() && self.layout.hdr.is_some() {
+                        let time = self.skip_until.unwrap_or(0.0);
+                        if let Err(e) = self.back_to_memory(time, "vídeo HDR") {
+                            self.error = Some(e);
+                            return None;
+                        }
+                    }
+                }
                 sys::AMEDIACODEC_INFO_TRY_AGAIN_LATER => {
                     idle += 1;
                     // Sem nada na entrada nem na saída por ~3 s: o codec travou.
@@ -384,6 +474,14 @@ impl VideoDecoder for McVideo {
                 _ => {}
             }
         }
+    }
+
+    fn set_gpu_device(&mut self, device: Option<aylis_core::GpuDevice>) {
+        self.gpu = device;
+    }
+
+    fn max_queued(&self) -> Option<usize> {
+        self.surface.is_some().then_some(QUEUED)
     }
 
     fn audio(&mut self) -> Option<AudioOpener> {

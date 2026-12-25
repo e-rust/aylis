@@ -2715,7 +2715,8 @@ fn store_plist(plist: &str, version: &str, build: Option<&str>, toolchain: &crat
 }
 
 /// O `Info.plist` do app de iOS: o simulador ou o iPhone (`device`), com o ícone do catálogo,
-/// as orientações, as permissões e o push.
+/// as orientações, as permissões e o push. O `CADisableMinimumFrameDurationOnPhone` libera os
+/// 120 Hz: sem ele, o iPhone segura todo app em 60, mesmo na tela que vai além.
 fn ios_info_plist(project: &Project, package: &str, device: bool, icon: bool, push: bool) -> String {
     let forms = project.dir().join("forms");
     let mut extra = ios_orientation_plist(project.orientation(), &form_orientations(project));
@@ -2748,6 +2749,7 @@ fn ios_info_plist(project: &Project, package: &str, device: bool, icon: bool, pu
   <key>LSRequiresIPhoneOS</key><true/>
   <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
   <key>UILaunchScreen</key><dict/>
+  <key>CADisableMinimumFrameDurationOnPhone</key><true/>
   <key>UIRequiredDeviceCapabilities</key><array><string>arm64</string></array>
 {extra}</dict>
 </plist>
@@ -3064,6 +3066,7 @@ mod tests {
         assert_eq!(device["CFBundleSupportedPlatforms"][0], "iPhoneOS");
         assert_eq!(device["MinimumOSVersion"], crate::ios_device::MINIMUM_IOS);
         assert_eq!(device["UIDeviceFamily"], serde_json::json!([1, 2]));
+        assert_eq!(device["CADisableMinimumFrameDurationOnPhone"], true, "sem ela, o iPhone de 120 Hz fica em 60");
         assert_eq!(device["CFBundleIcons"]["CFBundlePrimaryIcon"]["CFBundleIconName"], "AppIcon");
         let sim = crate::ios_device::parse_plist(&ios_info_plist(&project, "meu_app", false, false, true)).unwrap();
         assert_eq!(sim["CFBundleSupportedPlatforms"][0], "iPhoneSimulator");

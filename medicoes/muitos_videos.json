@@ -1,5 +1,10 @@
 {
   "descricao": "Muitos vídeos ao vivo e a entrada (30/11): N VideoPlayer numa grade de 1280 x 800, cada um alimentado por um FrameSink numa thread própria (quadros BGRA de 320 x 180), e 5 cliques com o SendInput na faixa livre de cima. 'apertar'/'soltar': do SendInput ao on_pointer_down/on_pointer_up do form. 'acordes_por_s': o 'waker (bomba)' do AYLIS_WAKE_TRACE (mensagens postadas que acordaram o laço, num segundo típico). 'entrada_ao_quadro': o AYLIS_LATENCY. Direct2D, release, na máquina do autor (AMD RX 9070 XT). 'antes': cada post era um PostMessage, e o trabalho rodava no user_event; 'depois': os acordes se juntam (um pendente até o process_posted), o process_posted roda só o que já estava na fila, e o trabalho espera a entrada (about_to_wait, ou o user_event sem entrada na fila / depois de um quadro). cargo run --release -p aylis-media --example many_videos -- <videos> <fps> 5",
+  "video_direto_no_android_25_12": {
+    "descricao": "O quadro do MediaCodec como textura (AHardwareBuffer) no lugar da cópia pela memória: 4 vídeos H.264 de 1280 x 720 a 30 quadros por segundo numa grade, no emulador do Android 16 (x86_64), em release. Percentual de um núcleo gasto pelo processo do app, média de 12 s, duas rodadas alternadas com a 0.33.3 do crates.io. O decodificador roda noutro processo e não entra. Na segunda rodada do 'antes' com arquivos só 2 dos 4 vídeos abriram: ela ficou de fora",
+    "arquivos": { "antes_cpu_pct": [101], "depois_cpu_pct": [40, 38], "quadros_por_s": 120 },
+    "pacotes_ao_vivo": { "antes_cpu_pct": [84, 82], "depois_cpu_pct": [51, 51] }
+  },
   "buffers_dos_decodificadores_07_12": {
     "descricao": "O PixelPool nos decodificadores do Aylis (07/12): o Media Foundation pela CPU (o caminho 'pixels' do texture_bench, decodificando na placa e copiando o quadro) pega o buffer do pool em vez de um Vec novo por quadro. 'antes': o mf.rs do commit d033a451; 'depois': com o pool. Duas rodadas de cada executável, intercaladas duas vezes. 'alocacoes_grandes_por_quadro': as de 1 MB ou mais. make_mp4 hd.mp4 1920 1080 60 10 e 4k.mp4 3840 2160 60 6; texture_bench, release, AMD RX 9070 XT.",
     "1920x1080": {

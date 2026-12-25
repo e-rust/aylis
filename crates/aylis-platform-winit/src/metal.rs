@@ -51,6 +51,9 @@ pub(crate) struct MetalBackend {
     /// O próximo quadro repinta a janela inteira: um quadro foi pulado, e as áreas que o núcleo
     /// já deu por pintadas não chegaram à imagem guardada.
     full_next: bool,
+    /// Os quadros enviados que leem texturas de fora (o vídeo direto): o `MTLCommandBuffer` (a
+    /// referência é nossa) e o que as segura até ele terminar.
+    in_flight: Vec<(*mut AnyObject, Vec<aylis_core::gpu::AfterFlush>)>,
     /// A janela vive tanto quanto a camada (e o quadro pulado pede outro por ela).
     _window: Rc<Window>,
 }
@@ -97,7 +100,7 @@ pub(crate) fn create(event_loop: &ActiveEventLoop, attributes: WindowAttributes)
         let host: *mut AnyObject = msg_send![view, layer];
         let _: () = msg_send![host, insertSublayer: layer, atIndex: 0u32];
     }
-    Ok((window.clone(), MetalBackend { skia, device, queue, layer, view, size: (0, 0), full_next: true, _window: window }))
+    Ok((window.clone(), MetalBackend { skia, device, queue, layer, view, size: (0, 0), full_next: true, in_flight: Vec::new(), _window: window }))
 }
 
 /// O aparelho, a fila e a camada, soltos juntos se a criação parar no meio.
@@ -172,6 +175,31 @@ impl MetalBackend {
         });
     }
 
+    /// Solta as texturas dos quadros que a placa já leu (`all`: espera e solta todas).
+    fn release_finished(&mut self, all: bool) {
+        /// `MTLCommandBufferStatusCompleted`; acima dele, só o erro.
+        const COMPLETED: usize = 4;
+        let mut waiting = Vec::new();
+        for (buffer, held) in std::mem::take(&mut self.in_flight) {
+            // SAFETY: `buffer` é um `MTLCommandBuffer` já enviado, retido em `draw` e solto aqui.
+            unsafe {
+                if all {
+                    let _: () = msg_send![buffer, waitUntilCompleted];
+                }
+                let status: usize = msg_send![buffer, status];
+                if !all && status < COMPLETED {
+                    waiting.push((buffer, held));
+                    continue;
+                }
+                let _: () = msg_send![buffer, release];
+            }
+            for f in held {
+                f(aylis_core::gpu::Submitted::Finished);
+            }
+        }
+        self.in_flight = waiting;
+    }
+
     #[allow(clippy::type_complexity, clippy::too_many_arguments)]
     pub(crate) fn draw(
         &mut self,
@@ -184,6 +212,7 @@ impl MetalBackend {
         _capture: bool,
     ) -> Result<Option<Vec<u8>>, Error> {
         self.fit(width.get(), height.get());
+        self.release_finished(false);
         let full = std::mem::take(&mut self.full_next);
         let parts = parts.filter(|_| !full && self.skia.keeps_image(width.get(), height.get()));
         // Quadro que não sai (sem quadro livre, com o app indo para o fundo, ou o Skia que
@@ -214,6 +243,13 @@ impl MetalBackend {
                 }
                 let _: () = msg_send![buffer, presentDrawable: drawable];
                 let _: () = msg_send![buffer, commit];
+                // Este buffer vem depois do que o Skia enviou, na mesma fila: concluído, a placa já
+                // leu as texturas do quadro.
+                let held = self.skia.take_held();
+                if !held.is_empty() {
+                    let _: *mut AnyObject = msg_send![buffer, retain];
+                    self.in_flight.push((buffer, held));
+                }
             }
             true
         });
@@ -227,6 +263,7 @@ impl MetalBackend {
 
 impl Drop for MetalBackend {
     fn drop(&mut self) {
+        self.release_finished(true);
         self.skia.abandon();
         // SAFETY: as três referências são nossas (de `create`), soltas uma vez só; a camada sai
         // da view antes.

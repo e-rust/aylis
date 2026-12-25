@@ -983,6 +983,8 @@ pub enum GpuDevice {
     /// pelo nome; `context` identifica o contexto (quem desenha por fora cria os recursos
     /// nele, e por isso precisa de um por contexto).
     OpenGl { loader: usize, context: usize },
+    /// Metal (o Skia no iOS): o `id<MTLDevice>` em que o canvas desenha.
+    Metal { device: usize },
     /// Navegador (Canvas 2D): quem desenha por fora usa um `<canvas>` próprio (WebGPU ou
     /// WebGL), que o canvas copia na GPU com `drawImage`.
     Web,
@@ -1019,6 +1021,14 @@ pub enum GpuSurface {
     /// Textura do OpenGL (RGBA, alfa pré-multiplicado), no mesmo contexto do canvas: os
     /// comandos já estão em ordem, sem cercas.
     GlTexture { id: u64, texture: u32, width: u32, height: u32 },
+    /// Um `AHardwareBuffer` do Android (o quadro do decodificador de vídeo, em YUV ou RGB), que o
+    /// canvas no OpenGL lê como textura externa. Só a parte visível aparece: `width` × `height` a
+    /// partir de `left` e `top`, num buffer de `buffer_width` × `buffer_height`. Quem entrega
+    /// segura o buffer até a placa terminar de ler ([`gpu::after_flush`](crate::gpu::after_flush)).
+    AndroidBuffer { id: u64, buffer: usize, width: u32, height: u32, left: u32, top: u32, buffer_width: u32, buffer_height: u32 },
+    /// Um `id<MTLTexture>` BGRA (alfa pré-multiplicado) do mesmo aparelho do canvas. Quem entrega
+    /// segura a textura até a placa terminar de ler, como no `AndroidBuffer`.
+    MetalTexture { id: u64, texture: usize, width: u32, height: u32 },
     /// Um `<canvas>` da página com `id="aylis-3d-<element>"`, já desenhado neste quadro.
     WebCanvas { element: u32, width: u32, height: u32 },
 }

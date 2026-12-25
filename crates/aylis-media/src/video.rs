@@ -143,7 +143,11 @@ impl GpuFrame {
     /// Largura e altura da textura.
     pub fn size(&self) -> (u32, u32) {
         match self.surface {
-            GpuSurface::D3D12 { width, height, .. } | GpuSurface::GlTexture { width, height, .. } | GpuSurface::WebCanvas { width, height, .. } => (width, height),
+            GpuSurface::D3D12 { width, height, .. }
+            | GpuSurface::GlTexture { width, height, .. }
+            | GpuSurface::AndroidBuffer { width, height, .. }
+            | GpuSurface::MetalTexture { width, height, .. }
+            | GpuSurface::WebCanvas { width, height, .. } => (width, height),
         }
     }
 
@@ -433,10 +437,18 @@ pub fn open_video(source: &MediaSource) -> Result<Box<dyn VideoDecoder>, String>
 pub(crate) fn frame_key(frame: &Frame) -> (u64, u64) {
     let gpu = frame.gpu.as_ref().map_or(0, |g| match g.surface {
         GpuSurface::D3D12 { id, ready_value, .. } => id.wrapping_mul(1_000_003) ^ ready_value,
-        GpuSurface::GlTexture { id, .. } => id,
+        GpuSurface::GlTexture { id, .. } | GpuSurface::AndroidBuffer { id, .. } | GpuSurface::MetalTexture { id, .. } => id,
         GpuSurface::WebCanvas { element, .. } => element as u64,
     });
     (frame.image.id(), gpu)
+}
+
+/// O número de um quadro em textura (o `id` do `AndroidBuffer` e do `MetalTexture`): um por quadro,
+/// porque o endereço do buffer volta com outra imagem.
+#[cfg(any(target_os = "android", target_vendor = "apple"))]
+pub(crate) fn next_texture_id() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// A mesma correção (o mesmo `Arc`, sem comparar o LUT inteiro).

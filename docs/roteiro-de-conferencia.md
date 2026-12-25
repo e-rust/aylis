@@ -3887,3 +3887,18 @@ O que precisa de Mac, celular ou outro hardware está em
 
 524. **A cor do que aparece ao puxar a rolagem além do fim** (25/12). O `ScrollBox` ganhou `overscroll_start_color` e `overscroll_end_color`, para a mola do iOS mostrar a cor do cabeçalho e não o fundo claro do form. Sem elas, fica como era. Teste `overscroll_axes`.
      *Esperado:* num iPhone, com a cor do cabeçalho escuro no `overscroll_start_color`, puxar para baixo não abre uma faixa clara.
+
+525. **Os 120 Hz no iPhone** (25/12). O `Info.plist` gerado declara o `CADisableMinimumFrameDurationOnPhone`: sem ele, o iPhone segura todo app em 60 quadros por segundo. Vale nos modelos de 120 Hz. Teste `the_ios_plist_of_the_device_and_of_the_simulator`. Não conferido num iPhone.
+     *Esperado:* num iPhone de 120 Hz, fora da economia de bateria, rolar uma grade fica mais liso que na versão anterior.
+
+526. **O aviso do iPhone que desenha pelo processador** (25/12). O projeto criado antes de 07/12 ficou com `"ios": "cpu"`; a verificação (ao compilar, no `aylis-tool check` e no MCP) avisa e diz onde trocar. Não avisa quem não vai para o iOS. Teste `the_iphone_drawing_on_the_cpu_is_warned`.
+     *Esperado:* compilar um projeto antigo mostra o aviso; em Projeto → Opções, trocar o iOS para o automático o tira.
+
+527. **O vídeo direto pela placa no Android e no iPhone** (25/12). O quadro decodificado vai para a tela como textura, sem passar pela memória do app: `AHardwareBuffer` no Android e `CVPixelBuffer` no iPhone, no `VideoPlayer` com arquivo e no `VideoPacketDecoder`. Os pixels continuam quando o app os pede, com correção de cor, no vídeo HDR do Android, no Skia CPU e no aparelho que recusar. Medido no emulador do Android com 4 vídeos de 1280 x 720 a 30 quadros por segundo: o app foi de 101% para 40% de um núcleo com arquivos e de 83% para 51% com pacotes ao vivo (`medicoes/muitos_videos.json`). Conferido no emulador com 6 vídeos e três idas ao segundo plano. O do iPhone só passou na checagem de tipos: nunca rodou.
+     *Esperado:* no celular, uma grade com 6 vídeos fica fluida, com as cores de antes, e continua certa ao voltar do segundo plano.
+
+528. **Mais vídeos do que o hardware aceita, no Android** (25/12). O decodificador do aparelho atende poucos vídeos ao mesmo tempo (quatro no emulador), e os outros davam "formato de vídeo não suportado pelo sistema". Agora vão pelo decodificador de software.
+     *Esperado:* numa grade com muitos vídeos, todos aparecem.
+
+529. **O `play` num vídeo que já toca** (25/12). Ele voltava o relógio ao último `play`, e a imagem ficava parada até o relógio alcançar os quadros. Agora não muda nada. Teste `play_on_a_playing_video_keeps_the_position`.
+     *Esperado:* tocar duas vezes no botão de tocar não para o vídeo.

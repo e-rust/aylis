@@ -1015,8 +1015,12 @@ impl VideoPlayer {
                     a.seek(0.0);
                 }
             }
-            clock.playing = true;
-            clock.started = now;
+            // Já tocando, o relógio segue: recomeçar a contagem voltava a posição ao último `play`, e
+            // a imagem parava até ele alcançar os quadros (25/12).
+            if !clock.playing {
+                clock.playing = true;
+                clock.started = now;
+            }
             if let Some(a) = v.audio.as_ref().filter(|_| v.audio_only || clock.audio_follows()) {
                 a.play();
             }

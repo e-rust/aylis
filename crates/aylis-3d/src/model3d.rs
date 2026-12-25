@@ -633,7 +633,8 @@ impl Component for Model3D {
             frame.sample = st.sample;
         }
 
-        let device = canvas.gpu_device();
+        // O 3D ainda não divide texturas com o Metal: lá ele entrega pixels, como sem a placa.
+        let device = canvas.gpu_device().filter(|d| !matches!(d, aylis_core::GpuDevice::Metal { .. }));
         let share = device.is_some() && crate::diag::diagnostic_setting("AYLIS_3D_COPY").is_none();
         let mut tracing = false;
         let output = with_engine(device, |engine, generation| {
