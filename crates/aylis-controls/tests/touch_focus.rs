@@ -107,8 +107,10 @@ fn two_taps_apart_select_the_word_and_two_clicks_apart_do_not() {
     let near = select(PointerKind::Touch, 0.0);
     assert_ne!(near.0, near.1, "dois toques quase no mesmo ponto");
     assert_eq!(select(PointerKind::Touch, 12.0), near, "a 12 pontos um do outro");
-    let far = select(PointerKind::Touch, 60.0);
-    assert_eq!(far.0, far.1, "a 60 pontos são dois toques");
+    let apart = select(PointerKind::Touch, 60.0);
+    assert_ne!(apart.0, apart.1, "a 60 pontos ainda seleciona, como no campo do Android");
+    let far = select(PointerKind::Touch, 110.0);
+    assert_eq!(far.0, far.1, "a 110 pontos são dois toques");
     let mouse = select(PointerKind::Mouse, 12.0);
     assert_eq!(mouse.0, mouse.1, "o mouse continua com 4");
 }
@@ -129,4 +131,10 @@ fn a_swipe_does_not_count_as_the_first_tap() {
     ui.set_time(1.5);
     tap(&mut ui, f, PointerKind::Touch, 400.0, 350.0);
     assert_eq!(count.get(), 1, "dois toques de verdade");
+    // Fora de um campo de texto, 60 pontos são dois toques (os itens vizinhos de uma lista).
+    ui.set_time(3.0);
+    tap(&mut ui, f, PointerKind::Touch, 400.0, 350.0);
+    ui.set_time(3.2);
+    tap(&mut ui, f, PointerKind::Touch, 460.0, 350.0);
+    assert_eq!(count.get(), 1);
 }

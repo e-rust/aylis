@@ -1038,8 +1038,9 @@ impl Canvas for Canvas2d<'_> {
             draw_at_device(&self.ctx, &canvas, (x0, y0));
             return true;
         }
-        // Sem lugar no limite das camadas (`image_cache.layers_mb`): desenha direto.
-        if !aylis_core::LayerCache::<HtmlCanvasElement>::accepts(w as usize * h as usize * 4) {
+        // Sem lugar no limite das camadas (`image_cache.layers_mb`), ou um passo do zoom animado:
+        // desenha direto.
+        if !LAYERS.with(|l| l.borrow_mut().worth_keeping(key, full, w as usize * h as usize * 4)) {
             self.cached.push(None);
             return false;
         }

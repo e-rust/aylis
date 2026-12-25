@@ -3343,14 +3343,21 @@ impl Ui {
     /// texto é desenhado.
     /// A altura de linha do estilo do controle (`line_height`, em vezes a fonte; 0: a da fonte).
     pub fn style_line_height(&self, id: ComponentId) -> f32 {
+        self.style_text_spacing(id).0
+    }
+
+    /// A altura de linha ([`Ui::style_line_height`]) e o espaço a mais entre as letras
+    /// (`letter_spacing`) do estilo do controle, para medir fora da pintura.
+    pub fn style_text_spacing(&self, id: ComponentId) -> (f32, f32) {
         let theme = self.theme_of(id);
         match self.component(id).and_then(|c| c.control().map(|cb| (c, cb))) {
             Some((component, cb)) => {
                 let mut classes = Vec::new();
                 component.class_chain(&mut classes);
-                self.mixed_theme(theme, &classes).resolve(&classes, cb.style(), cb.state()).line_height
+                let style = self.mixed_theme(theme, &classes).resolve(&classes, cb.style(), cb.state());
+                (style.line_height, style.letter_spacing)
             }
-            None => 0.0,
+            None => (0.0, 0.0),
         }
     }
 

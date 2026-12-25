@@ -73,6 +73,18 @@ impl Markdown {
     pub fn set_font_size(self, ui: &mut Ui, value: f64) {
         handles::write(ui, self.id, "font_size", value)
     }
+    pub fn line_height(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "line_height").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_line_height(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "line_height", value)
+    }
+    pub fn letter_spacing(self, ui: &Ui) -> f64 {
+        handles::read(ui, self.id, "letter_spacing").and_then(|v| v.to_f64().ok()).unwrap_or_default()
+    }
+    pub fn set_letter_spacing(self, ui: &mut Ui, value: f64) {
+        handles::write(ui, self.id, "letter_spacing", value)
+    }
     pub fn editor_look(self, ui: &Ui) -> bool {
         handles::read(ui, self.id, "editor_look").and_then(|v| v.to_bool().ok()).unwrap_or_default()
     }

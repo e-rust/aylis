@@ -87,6 +87,11 @@ pub struct ScrollBox {
     pub char_map: String,
     /// O efeito de fim da rolagem no toque (`auto`: o do sistema; veja `aylis_core::overscroll`).
     pub overscroll: aylis_core::Overscroll,
+    /// A cor do que aparece ao puxar além do começo com a mola do iOS (`bounce`): a do cabeçalho,
+    /// numa tela de topo escuro. Transparente (o padrão): o que está atrás da caixa.
+    pub overscroll_start_color: aylis_core::Color,
+    /// Como `overscroll_start_color`, ao puxar além do fim.
+    pub overscroll_end_color: aylis_core::Color,
     /// A largura da barra: a do tema (`ScrollBar`, ou o `scroll_bar` do estilo) ou [`BAR`].
     /// Guardada para a calha, o clique e a repintura usarem a mesma.
     bar: f32,
@@ -101,7 +106,7 @@ impl Default for ScrollBox {
     fn default() -> Self {
         let mut base = ControlBase::new(200.0, 200.0);
         base.set_clip_children(true).set_padding([0.0, 0.0, BAR + 2.0, 0.0]);
-        Self { overscroll: aylis_core::Overscroll::Auto, base, horizontal: false, pull_to_refresh: false, refreshing: false, wheel_step: 0.0, smooth: SmoothScroll::Default, gutter: true, glide: None, dragging: None, exact: 0.0, pull: std::cell::Cell::new((0.0, 0.0)), end_fired_at: None, allowed_chars: String::new(), blocked_chars: String::new(), only_allowed: false, chars_override: false, char_map: String::new(), bar: BAR, bar_hover: false, bar_track: std::cell::Cell::new(false) }
+        Self { overscroll: aylis_core::Overscroll::Auto, overscroll_start_color: aylis_core::Color::TRANSPARENT, overscroll_end_color: aylis_core::Color::TRANSPARENT, base, horizontal: false, pull_to_refresh: false, refreshing: false, wheel_step: 0.0, smooth: SmoothScroll::Default, gutter: true, glide: None, dragging: None, exact: 0.0, pull: std::cell::Cell::new((0.0, 0.0)), end_fired_at: None, allowed_chars: String::new(), blocked_chars: String::new(), only_allowed: false, chars_override: false, char_map: String::new(), bar: BAR, bar_hover: false, bar_track: std::cell::Cell::new(false) }
     }
 }
 
@@ -326,6 +331,8 @@ impl Component for ScrollBox {
 
     properties! {
         overscroll: aylis_core::Overscroll => "Behavior",
+        overscroll_start_color: aylis_core::Color => "Appearance",
+        overscroll_end_color: aylis_core::Color => "Appearance",
         horizontal: bool => "Behavior",
         pull_to_refresh: bool => "Behavior",
         refreshing: bool => "Behavior",

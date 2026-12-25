@@ -25,6 +25,7 @@ use aylis_core::{
     WheelEvent, properties,
 };
 
+use layout::advance;
 pub use layout::{CodeBlock, CodeColors, CodeOptions, EditorCode, Heading, Item, Layout, Palette, Sep, SpanLook, TextPos, detect_separator, slug};
 pub use parse::{Block, Inline, parse};
 
@@ -101,6 +102,12 @@ pub struct Markdown {
     pub images_folder: String,
     /// Tamanho da fonte do corpo (0 = o do tema).
     pub font_size: f32,
+    /// A altura da linha do texto, em vezes o tamanho da fonte (1,8: mais folgado). 0: a do estilo
+    /// `Markdown` do tema (`line_height`) ou 1,5. Os blocos de código não mudam.
+    pub line_height: f32,
+    /// Espaço a mais entre as letras do texto, em unidades lógicas. 0: o do estilo `Markdown` do
+    /// tema (`letter_spacing`) ou nenhum. Os blocos de código não mudam.
+    pub letter_spacing: f32,
     /// Os blocos de código como no editor de código ([`EditorCode`]: as cores e o realce dele,
     /// a linha longa quebrando, sem o botão Copiar); `None`, como numa página. Pelo código (a
     /// dica do servidor de linguagem na IDE), ou pelas propriedades abaixo.
@@ -237,6 +244,8 @@ impl Default for Markdown {
             source: String::new(),
             images_folder: String::new(),
             font_size: 0.0,
+            line_height: 0.0,
+            letter_spacing: 0.0,
             editor_code: None,
             editor_look: false,
             code_theme: String::new(),
@@ -386,7 +395,7 @@ impl Markdown {
             if !rect.contains(at) {
                 return None;
             }
-            let width = |end: usize| ui.measure_text(&text[..end], style).width;
+            let width = |end: usize| advance(&text[..end], style, &mut |t, s| ui.measure_text(t, s).width);
             let x = at.x - rect.x;
             let (mut start, mut left) = (0, 0.0);
             while start < text.len() {
@@ -608,12 +617,13 @@ impl Markdown {
         if chosen && self.editor_code.is_none() {
             palette.mono = aylis_core::FontSpec { size: own.unwrap_or(palette.mono.size) * scale, ..base_font };
         }
+        palette.set_spacing(self.line_height, self.letter_spacing, ui.style_text_spacing(id));
         palette.editor = self.editor_code.clone();
         self.dress(&mut palette, theme, self.rendered_heights(ui, id));
         let text = self.markdown_with(|path| ui.services().resources.as_ref()?.read(path));
         let sizes = self.image_sizes.borrow().clone();
         let font_key = format!("{:?}{:?}{}{}{:?}{:?}{:?}{:?}", palette.body, palette.mono, theme.name, self.lang, palette.options, palette.spans, palette.link_look, palette.code);
-        let font_key = format!("{font_key}{:?}{:?}", palette.link_visited_look, palette.visited);
+        let font_key = format!("{font_key}{:?}{:?}{:?}", palette.link_visited_look, palette.visited, (palette.line_height, palette.letter_spacing));
         let key = hash(&text, palette.body.size, &font_key) ^ (sizes.len() as u64) << 7;
         let blocks = parse(&text);
         let mut measure = |s: &str, style: &TextStyle| ui.measure_text(s, style).width;
@@ -821,6 +831,8 @@ impl Component for Markdown {
         selectable: bool => "Behavior",
         spans: Vec<String> => "Behavior",
         font_size: f32 => "Appearance",
+        line_height: f32 => "Appearance",
+        letter_spacing: f32 => "Appearance",
         editor_look: bool => "Appearance",
         code_theme: String => "Appearance",
         code_language: String => "Appearance",
@@ -883,7 +895,7 @@ impl Component for Markdown {
     /// O texto (ou as linguagens desenhadas pelo app) mudou por nome: os componentes dos blocos
     /// vão para o lugar novo, e o app é avisado de cada bloco a desenhar.
     fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
-        if matches!(name, "text" | "source" | "code_renderers" | "font_size" | "code_open" | "code_raw" | "code_header" | "code_max_height" | "code_previews" | "code_renderer_header" | "csv_separator") {
+        if matches!(name, "text" | "source" | "code_renderers" | "font_size" | "line_height" | "letter_spacing" | "code_open" | "code_raw" | "code_header" | "code_max_height" | "code_previews" | "code_renderer_header" | "csv_separator") {
             self.prepare(ctx, true);
         }
     }
@@ -914,6 +926,7 @@ impl Component for Markdown {
         if mono.family != "monospace" && self.editor_code.is_none() {
             palette.mono = mono;
         }
+        palette.set_spacing(self.line_height, self.letter_spacing, (ctx.style.line_height, ctx.style.letter_spacing));
         palette.editor = self.editor_code.clone();
         let rendered = self.rendered_heights(ctx.ui, ctx.id);
         self.dress(&mut palette, ctx.theme, rendered.clone());
@@ -922,7 +935,7 @@ impl Component for Markdown {
             "{}{}{:?}{:?}{:?}{:?}{:?}{:?}",
             palette.body.family, palette.body.italic, palette.body.weight, palette.editor, palette.options, palette.spans, palette.link_look, palette.code
         );
-        let font_key = format!("{font_key}{:?}{:?}", palette.link_visited_look, palette.visited);
+        let font_key = format!("{font_key}{:?}{:?}{:?}", palette.link_visited_look, palette.visited, (palette.line_height, palette.letter_spacing));
         let key = hash(&text, palette.body.size, &format!("{}{font_key}{}", ctx.theme.name, self.lang)) ^ (palette.text.r as u64) << 1;
         let stale = self.cache.borrow().as_ref().is_none_or(|(k, w, _)| *k != key || (*w - inner.width).abs() > 0.5);
         // Uma imagem que ainda carrega (no navegador, a decodificação é assíncrona): o layout
@@ -1361,7 +1374,7 @@ impl aylis_core::LayoutHooks for Markdown {
             self.code_raw,
             self.code_renderers.join(";"),
             self.rendered_heights(ui, id),
-            (self.spans.join(";"), self.font_size, self.image_sizes.borrow().len()),
+            (self.spans.join(";"), self.font_size, self.line_height, self.letter_spacing, ui.style_text_spacing(id), self.image_sizes.borrow().len()),
             self.code_renderer_header,
             self.csv_separator,
         );
@@ -1428,8 +1441,8 @@ impl Markdown {
         // O trecho com fundo próprio (o `código` no meio do texto): o fundo vem antes, senão
         // cobriria a seleção.
         let own_background = matches!(item, Item::Text { background: Some(_), .. }) && item.rect().bottom() >= visible.y && item.rect().y <= visible.bottom();
-        if let (true, Item::Text { rect, background: Some(bg), .. }) = (own_background, item) {
-            canvas.fill_rect(rect.inflate(1.0), 3.0, &Brush::Solid(*bg));
+        if let (true, Item::Text { rect, style, background: Some(bg), .. }) = (own_background, item) {
+            canvas.fill_rect(background_rect(rect, style), 3.0, &Brush::Solid(*bg));
         }
         // A seleção, por baixo do texto: do caractere inicial ao final de cada trecho.
         if let (Some((from, to)), Item::Text { rect, text, style, .. }) = (look.selection, item) {
@@ -1487,7 +1500,7 @@ impl Markdown {
 
 /// A largura dos `c` primeiros caracteres de `text`.
 fn x_of(canvas: &mut dyn Canvas, text: &str, style: &TextStyle, c: usize) -> f32 {
-    if c == 0 { 0.0 } else { canvas.measure_text(&text.chars().take(c).collect::<String>(), style).width }
+    advance(&text.chars().take(c).collect::<String>(), style, &mut |t, s| canvas.measure_text(t, s).width)
 }
 
 /// O trecho desenhado em pedaços: os achados (`found`) com o estilo `Markdown.highlight` e o
@@ -1620,7 +1633,7 @@ fn ctx_measure(canvas: &mut dyn Canvas, s: &str, style: &TextStyle) -> f32 {
 /// para a borda mais perto (busca binária: as larguras dos prefixos crescem).
 fn char_at(ui: &Ui, text: &str, style: &TextStyle, x: f32) -> usize {
     let chars: Vec<char> = text.chars().collect();
-    let width = |n: usize| ui.measure_text(&chars[..n].iter().collect::<String>(), style).width;
+    let width = |n: usize| advance(&chars[..n].iter().collect::<String>(), style, &mut |t, s| ui.measure_text(t, s).width);
     let (mut lo, mut hi) = (0usize, chars.len());
     while lo < hi {
         let mid = (lo + hi) / 2;
@@ -1659,6 +1672,13 @@ fn draw_header_copy(canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, rect: RectF, ho
     canvas.draw_text(&aylis_core::messages::t(if copied { "Copiado!" } else { "Copiar" }), rect, &style);
 }
 
+/// O fundo de um trecho (o `código` no meio do texto): da altura da letra com folga, também com a
+/// linha mais alta (`line_height`), sem encostar no da linha de baixo.
+fn background_rect(rect: &RectF, style: &TextStyle) -> RectF {
+    let height = rect.height.min(style.font.size * 1.65);
+    RectF::new(rect.x, rect.y + (rect.height - height) / 2.0, rect.width, height).inflate(1.0)
+}
+
 fn draw_item(canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, item: &Item, visible: RectF, image_of: &dyn Fn(&str) -> Option<Image>) {
     let r = item.rect();
     if r.bottom() < visible.y || r.y > visible.bottom() {
@@ -1667,7 +1687,7 @@ fn draw_item(canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, item: &Item, visible: 
     match item {
         Item::Text { rect, text, style, strike, underline, background, .. } => {
             if let Some(bg) = background {
-                canvas.fill_rect(rect.inflate(1.0), 3.0, &Brush::Solid(*bg));
+                canvas.fill_rect(background_rect(rect, style), 3.0, &Brush::Solid(*bg));
             }
             canvas.draw_text(text, *rect, style);
             let y_mid = rect.y + rect.height / 2.0;
@@ -1810,6 +1830,16 @@ mod tests {
         } else {
             assert_eq!(path("/anexos", "file:///fotos/a.png").as_deref(), Some("/fotos/a.png"));
         }
+    }
+
+    #[test]
+    fn the_background_of_inline_code_keeps_its_height_in_a_taller_line() {
+        use super::{RectF, TextStyle};
+        let style = TextStyle { font: aylis_core::FontSpec::new("monospace", 13.0 * 0.92), ..Default::default() };
+        let of = |line: f32| super::background_rect(&RectF::new(0.0, 0.0, 50.0, 13.0 * line), &style);
+        assert_eq!(of(1.5), RectF::new(0.0, 0.0, 50.0, 13.0 * 1.5).inflate(1.0), "a linha de sempre: a linha toda");
+        let tall = of(2.5);
+        assert!(tall.height < 13.0 * 1.7 + 2.0 && (tall.y + tall.height / 2.0 - 13.0 * 1.25).abs() < 0.01, "{tall:?}");
     }
 
     #[test]

@@ -185,6 +185,11 @@ impl Ui {
     /// o cursor de texto. Junto com [`Ui::scroll_damage`], a faixa nova e a barra são pintadas
     /// sem repintar o controle inteiro.
     pub fn damage_part(&mut self, id: ComponentId, rect: RectF) {
+        // Minimizada, nenhum quadro leva as partes: um medidor de som as juntaria por horas. O
+        // controle inteiro basta para a volta, e a marca repetida não se acumula.
+        if !self.minimized_forms.is_empty() && self.is_minimized(id) {
+            return self.damage(id);
+        }
         self.repaint_requested = true;
         self.part_ids.borrow_mut().push((id, rect));
     }
@@ -210,6 +215,9 @@ impl Ui {
         // Não andou (a rolagem já no fim): nada a copiar nem a pintar.
         if delta.x == 0.0 && delta.y == 0.0 {
             return;
+        }
+        if !self.minimized_forms.is_empty() && self.is_minimized(id) {
+            return self.damage(id);
         }
         self.repaint_requested = true;
         self.scroll_moves.borrow_mut().push((id, rect, delta, children));

@@ -168,6 +168,13 @@ Ainda falta um aparelho para:
 | O seletor de fotos no `OpenDialog` (14/12: filtro só de imagens e vídeos) | no emulador (API 36): o filtro de fotos abre o seletor do sistema (várias, com `multiple`) e o de PDF abre o seletor de documentos, com os arquivos voltando pelo mesmo caminho | num Android 11 ou 12 com a extensão do SDK (o seletor pelo Google Play), e num Android 10 ou mais antigo (o seletor de documentos de antes) |
 | As issues de 15/12 no Android e no iPhone: abrir um endereço pelo `open_url` no iOS; o `theme_mode: system` trocando de claro para escuro com o app aberto; "reduzir transparência" e "reduzir movimento" no iOS; a faixa da barra de status num segundo form; a caixa de mensagem como alerta e a volta dela com a tecla Voltar; o `FormStack` com a tecla Voltar | no emulador (Android 16, API 36): o tema trocando com o app aberto, a faixa da barra de status com a cor da paleta, o alerta, o `FormStack` e a tecla Voltar; o iOS só foi conferido quanto aos tipos (sem ligar o app) | um Android de verdade e um iPhone, com um app de duas abas |
 
+- **Voltar do segundo plano (24/12):** num Android com GPU Mali, abrir uma tela com o teclado e
+  com SVGs em zoom animado, ir para a tela inicial, voltar e fechar o teclado: a tela continua
+  desenhada, e o `GL mtrack` do `dumpsys meminfo` fica estável. No emulador, a tela preta não
+  aparecia nem antes da correção.
+
+- **As bordas, os dois toques e a mola no iPhone (25/12):** os itens 522 a 524 do roteiro.
+
 ## PC com outro hardware ou periférico
 
 Feito e testado por código, mas a máquina do autor não tem o hardware para conferir até o fim:

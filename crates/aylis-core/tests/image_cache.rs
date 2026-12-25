@@ -2,7 +2,7 @@
 //! ou um clone dela), a saída pela usada há mais tempo e os limites do projeto.
 
 use aylis_core::Image;
-use aylis_core::image_cache::{self, ImageCache, ImageCacheLimits};
+use aylis_core::image_cache::{self, ImageCache, ImageCacheLimits, LayerCache};
 
 /// Os limites são do processo: os testes que os trocam esperam a vez.
 static LIMITS: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -199,4 +199,30 @@ fn a_shared_file_image_is_not_kept_alive_by_the_sharing() {
     assert!(!weak.is_alive(), "o compartilhamento não segura a imagem que ninguém usa");
     let again = Image::shared_file("assets/images/dropped_test.png", vec![4, 5]);
     assert!(again.downgrade().is_alive());
+}
+
+/// O zoom animado pede uma camada nova por quadro: nenhuma é guardada, só a do tamanho em que ele
+/// para. O mesmo desenho em vários tamanhos fixos fica guardado a partir do segundo quadro.
+#[test]
+fn an_animated_zoom_keeps_no_layers() {
+    let _turn = LIMITS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut cache = LayerCache::<u64>::default();
+    let mut draw = |owner: u64, key: u64| {
+        if cache.get(key).is_some() {
+            return "guardada";
+        }
+        if !cache.worth_keeping(owner, key, 4096) {
+            return "direto";
+        }
+        cache.insert(owner, key, key, 4096);
+        "montada"
+    };
+    assert_eq!((draw(1, 10), draw(1, 10)), ("montada", "guardada"), "parado, desde a primeira vez");
+    assert!((100..400).all(|step| draw(1, step) == "direto"), "cada quadro do zoom");
+    assert_eq!((draw(1, 399), draw(1, 399)), ("montada", "guardada"), "parou aqui");
+    let sizes: Vec<_> = (0..3).flat_map(|_| (500..520).map(|key| draw(2, key)).collect::<Vec<_>>()).collect();
+    assert!(sizes[40..].iter().all(|s| *s == "guardada"), "vinte tamanhos do mesmo desenho: {sizes:?}");
+    assert_eq!(cache.len(), 2 + 20);
+    cache.retain(|key| *key < 500);
+    assert_eq!((cache.len(), cache.bytes()), (2, 2 * 4096));
 }

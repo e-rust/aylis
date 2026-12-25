@@ -112,6 +112,7 @@
   "aylis-controls/auto_width": "pure",
   "aylis-controls/automation": "pure",
   "aylis-controls/background_service": "pure",
+  "aylis-controls/badge_auto_size": "pure",
   "aylis-controls/band_sizes": "pure",
   "aylis-controls/base_controls_fixes": "pure",
   "aylis-controls/bi_trader": "pure",
@@ -573,6 +574,7 @@
   "aylis-markdown/markdown": "pure",
   "aylis-markdown/sizing_focus_cursor": "pure",
   "aylis-markdown/streaming_text": "pure",
+  "aylis-markdown/text_spacing": "pure",
   "aylis-media/audio_devices": {
     "always": "aparelhos de áudio reais",
     "exclusive": "áudio da máquina"
@@ -814,6 +816,7 @@
     "resources/lottie/noto"
   ],
   "aylis-vector/svg": "pure",
+  "aylis-vector/svg_animated_zoom": "pure",
   "aylis-vector/svg_effects": "pure",
   "aylis-vector/svg_nesting": "pure",
   "aylis-web/browser:http_download": "pure",

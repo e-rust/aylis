@@ -60,6 +60,8 @@ impl FrmMarkdownPreview {
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
+| `line_height` | Altura da linha | número | A altura da linha do texto, em vezes o tamanho da fonte (1,8: mais folgado). 0: a do estilo `Markdown` do tema (`line_height`) ou 1,5. Os blocos de código não mudam. |
+| `letter_spacing` | Espaço entre letras | número | Espaço a mais entre as letras do texto, em unidades lógicas. 0: o do estilo `Markdown` do tema (`letter_spacing`) ou nenhum. Os blocos de código não mudam. |
 | `editor_look` | Código como no editor | lógico | Os blocos de código com a cara do editor (liga o `EditorCode` com as duas de baixo). |
 | `code_theme` | Tema do código | texto | O tema de cores dos blocos com a cara do editor (vazio: o do app). |
 | `code_language` | Linguagem do código | texto | A linguagem dos blocos sem linguagem na cerca (`rust`, `python`...). |

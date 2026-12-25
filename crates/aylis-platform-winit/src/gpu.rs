@@ -284,11 +284,11 @@ fn pick_config(configs: Box<dyn Iterator<Item = Config> + '_>) -> Config {
 /// Fechar uma janela (um diálogo) solta os recursos do Skia dela (texturas, buffers): o
 /// contexto dela precisa ser o atual nessa hora. Senão o Skia apaga os objetos por número
 /// no contexto da janela que desenhou por último (a principal), e ela passa a desenhar com
-/// texturas trocadas ou apagadas: tela vazia ou triângulos de lixo.
+/// texturas trocadas ou apagadas: tela vazia ou triângulos de lixo. O `release` solta também o
+/// que ficou guardado fora daqui (as camadas do renderizador, que é um só para todas as janelas).
 impl Drop for GpuBackend {
     fn drop(&mut self) {
-        let _ = self.make_current();
-        // Os campos (o Skia primeiro) caem depois daqui, com o contexto certo.
+        self.release_skia();
     }
 }
 
@@ -308,6 +308,14 @@ impl Gl {
 }
 
 impl GpuBackend {
+    /// Solta o Skia com o contexto dele ativo; se ele não ativa mais, sem chamar o OpenGL.
+    fn release_skia(&mut self) {
+        let current = self.make_current().is_ok();
+        if let Some(mut skia) = self.skia.take() {
+            if current { skia.release() } else { skia.abandon() }
+        }
+    }
+
     /// Com várias janelas, cada uma tem o seu contexto OpenGL: antes de mexer numa, o
     /// contexto dela precisa ser o atual.
     fn make_current(&self) -> Result<(), Error> {
@@ -421,8 +429,7 @@ impl GpuBackend {
             None => default_gl(&self.display, &self.config, window)?,
         };
         // O Skia de antes cai com o contexto dele; depois o contexto, e o novo assume.
-        let _ = self.make_current();
-        self.skia = None;
+        self.release_skia();
         self.gl = gl;
         self.make_current()?;
         let (samples, stencil) = match &self.gl {
@@ -519,6 +526,36 @@ pub fn with_offscreen_gl<R: 'static>(f: impl FnOnce(&mut GlBackend) -> R + 'stat
     }
 
     let mut app = OneShot { f: Some(f), result: None };
+    EventLoop::new()?.run_app(&mut app)?;
+    app.result.unwrap_or_else(|| Err("o sistema não iniciou o aplicativo".into()))
+}
+
+/// Como [`with_offscreen_gl`], com o contexto trocado no meio, como no Android quando o app vai
+/// para segundo plano e volta: `before` desenha na primeira janela, que fecha, e `after` na
+/// segunda, com um contexto novo. Para os testes.
+#[doc(hidden)]
+pub fn with_replaced_gl<R: 'static>(before: impl FnOnce(&mut GlBackend) + 'static, after: impl FnOnce(&mut GlBackend) -> R + 'static) -> Result<R, Error> {
+    struct TwoWindows<A, B, R> {
+        steps: Option<(A, B)>,
+        result: Option<Result<R, Error>>,
+    }
+
+    impl<A: FnOnce(&mut GlBackend), B: FnOnce(&mut GlBackend) -> R, R> ApplicationHandler for TwoWindows<A, B, R> {
+        fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+            let Some((before, after)) = self.steps.take() else { return };
+            let open = || create(event_loop, Window::default_attributes().with_visible(false), aylis_core::gpu::GpuChoice::Auto, aylis_core::gpu::ColorOutput::Standard);
+            self.result = Some(open().and_then(|(_window, mut backend)| {
+                before(backend.skia());
+                drop(backend);
+                open().map(|(_window, mut backend)| after(backend.skia()))
+            }));
+            event_loop.exit();
+        }
+
+        fn window_event(&mut self, _: &ActiveEventLoop, _: WindowId, _: WindowEvent) {}
+    }
+
+    let mut app = TwoWindows { steps: Some((before, after)), result: None };
     EventLoop::new()?.run_app(&mut app)?;
     app.result.unwrap_or_else(|| Err("o sistema não iniciou o aplicativo".into()))
 }

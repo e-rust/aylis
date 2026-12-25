@@ -186,6 +186,8 @@ struct Layer<T> {
 /// ([`accepts`](Self::accepts)).
 pub struct LayerCache<T> {
     entries: HashMap<u64, Layer<T>>,
+    /// As chaves completas pedidas há pouco, por chave do núcleo ([`worth_keeping`](Self::worth_keeping)).
+    asked: HashMap<u64, Vec<u64>>,
     clock: u64,
     bytes: usize,
     counters: Option<Arc<Counters>>,
@@ -193,7 +195,7 @@ pub struct LayerCache<T> {
 
 impl<T> Default for LayerCache<T> {
     fn default() -> Self {
-        Self { entries: HashMap::new(), clock: 0, bytes: 0, counters: None }
+        Self { entries: HashMap::new(), asked: HashMap::new(), clock: 0, bytes: 0, counters: None }
     }
 }
 
@@ -216,6 +218,50 @@ impl<T> LayerCache<T> {
     /// chama desenha direto, sem a imagem fora da tela).
     pub fn accepts(bytes: usize) -> bool {
         bytes > 0 && bytes <= limits().layers_bytes()
+    }
+
+    /// Se vale montar a camada que o [`get`](Self::get) não achou: cabe no limite
+    /// ([`accepts`](Self::accepts)) e não é só um passo de uma animação. O desenho `owner` pedido
+    /// noutra escala ou noutro tamanho só é guardado na segunda vez que a mesma `key` aparece: com
+    /// o zoom animado, cada quadro tem a sua, e guardar todas enchia a placa de imagens que
+    /// ninguém usava de novo (o relato do Android, 24/12). O mesmo desenho em vários tamanhos ao
+    /// mesmo tempo é guardado a partir do segundo quadro.
+    pub fn worth_keeping(&mut self, owner: u64, key: u64, bytes: usize) -> bool {
+        /// Quantas chaves cada desenho lembra, e quantos desenhos.
+        const KEYS: usize = 32;
+        const OWNERS: usize = 1024;
+        if !Self::accepts(bytes) {
+            return false;
+        }
+        if self.asked.len() >= OWNERS && !self.asked.contains_key(&owner) {
+            self.asked.clear();
+        }
+        let keys = self.asked.entry(owner).or_default();
+        if keys.is_empty() || keys.contains(&key) {
+            if keys.is_empty() {
+                keys.push(key);
+            }
+            return true;
+        }
+        if keys.len() >= KEYS {
+            keys.remove(0);
+        }
+        keys.push(key);
+        false
+    }
+
+    /// Fica só com as camadas em que `keep` devolve `true` (as que ainda valem na placa).
+    pub fn retain(&mut self, mut keep: impl FnMut(&T) -> bool) {
+        let mut freed = 0;
+        self.entries.retain(|_, e| {
+            let keeps = keep(&e.value);
+            if !keeps {
+                freed += e.bytes;
+            }
+            keeps
+        });
+        self.bytes -= freed;
+        self.publish();
     }
 
     /// A camada pela chave completa, marcada como usada agora. Se o limite baixou em execução
@@ -263,6 +309,7 @@ impl<T> LayerCache<T> {
     /// Solta as camadas montadas com a chave `owner` do núcleo (a camada deixou de valer: a
     /// transição acabou, o desenho de dentro mudou).
     pub fn forget(&mut self, owner: u64) {
+        self.asked.remove(&owner);
         let mut freed = 0;
         self.entries.retain(|_, e| {
             let keep = e.owner != owner;
@@ -279,6 +326,7 @@ impl<T> LayerCache<T> {
 
     pub fn clear(&mut self) {
         self.entries.clear();
+        self.asked.clear();
         self.bytes = 0;
         self.publish();
     }

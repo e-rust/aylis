@@ -124,6 +124,9 @@ impl Component for IconView {
 ///
 /// Com `target` (um controle irmão) ele fica preso ao canto dele (o `v-badge`): o "3"
 /// sobre o sino de notificações. `anchor` escolhe o canto; sem texto, vira uma bolinha.
+///
+/// Solto, com `auto_size` (a largura e a altura) ou `auto_width` (só a largura), fica do tamanho
+/// do texto, do ícone e da bolinha. Preso a um `target`, o tamanho já segue o texto.
 pub struct Badge {
     pub base: ControlBase,
     /// O texto curto do selo; vazio, preso a um `target`, vira uma bolinha.
@@ -188,10 +191,49 @@ impl Badge {
     fn attached_font_size(&self) -> f32 {
         self.base.font().size.filter(|s| *s > 0.0).unwrap_or(11.0)
     }
+
+    /// O lado do ícone, pela fonte do selo solto.
+    fn icon_side(font_size: f32) -> f32 {
+        (font_size * 1.1).round()
+    }
+
+    /// O que vem antes do texto no selo solto: a bolinha e o ícone, com os vãos.
+    fn lead(&self, font_size: f32) -> f32 {
+        let dot = if self.dot { 8.0 + 5.0 } else { 0.0 };
+        let icon = if self.icon.is_empty() { 0.0 } else { Self::icon_side(font_size) + 4.0 };
+        dot + icon
+    }
+}
+
+impl aylis_core::LayoutHooks for Badge {
+    /// `auto_size`: uma linha de texto (ou o ícone, se for maior) mais o padding do estilo. O selo
+    /// preso a um `target` tem o tamanho dele (`sync`).
+    fn auto_height(&self, ui: &aylis_core::Ui, id: ComponentId, _width: f32) -> Option<f32> {
+        if self.target.is_some() {
+            return None;
+        }
+        let style = aylis_core::TextStyle { font: ui.font_of(id), ..Default::default() };
+        let icon = if self.icon.is_empty() { 0.0 } else { Self::icon_side(style.font.size) };
+        Some((ui.measure_text("Ág", &style).height.max(icon) + ui.style_padding(id).vertical()).ceil())
+    }
+
+    /// `auto_size` e `auto_width`: o que a pintura desenha, mais o padding do estilo.
+    fn auto_width(&self, ui: &aylis_core::Ui, id: ComponentId) -> Option<f32> {
+        if self.target.is_some() {
+            return None;
+        }
+        let style = aylis_core::TextStyle { font: ui.font_of(id), ..Default::default() };
+        let text = if self.text.is_empty() { 0.0 } else { ui.measure_text(&self.text, &style).width + 1.0 };
+        Some((self.lead(style.font.size) + text + ui.style_padding(id).horizontal()).ceil())
+    }
 }
 
 impl Component for Badge {
     leaf_control!("Badge");
+
+    fn layout_hooks(&self) -> Option<&dyn aylis_core::LayoutHooks> {
+        Some(self)
+    }
 
     properties! {
         text: String => "Appearance",
@@ -259,14 +301,8 @@ impl Component for Badge {
         let mut text = ctx.text_style();
         text.h_align = TextAlign::Center;
         let inner = r.deflate(s.padding);
-        let side = (text.font.size * 1.1).round();
-        let mut lead = 0.0;
-        if self.dot {
-            lead += 8.0 + 5.0;
-        }
-        if !self.icon.is_empty() {
-            lead += side + 4.0;
-        }
+        let side = Self::icon_side(text.font.size);
+        let lead = self.lead(text.font.size);
         let tw = canvas.measure_text(&self.text, &text).width.min(inner.width - lead).max(0.0);
         let mut x = inner.x + ((inner.width - lead - tw) / 2.0).max(0.0);
         let cy = inner.y + inner.height / 2.0;

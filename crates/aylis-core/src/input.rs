@@ -48,6 +48,10 @@ const DOUBLE_CLICK_DISTANCE: f32 = 4.0;
 /// A do dedo, que nunca toca duas vezes no mesmo ponto: com a do mouse, selecionar uma palavra com
 /// dois toques era difícil (relatado num iPhone em 23/12).
 const DOUBLE_TAP_DISTANCE: f32 = 28.0;
+/// A do dedo num campo de texto, a do Android (`DOUBLE_TAP_SLOP`, 100 dp): dois toques rápidos e um
+/// pouco distantes selecionam a palavra, como no campo do aparelho (pedido em 25/12). Só no texto:
+/// numa lista, dois toques em itens vizinhos virariam um duplo clique.
+const TEXT_DOUBLE_TAP_DISTANCE: f32 = 100.0;
 /// Quanto o mouse anda, com o botão pressionado num controle `draggable`, até o arrasto começar.
 pub const DRAG_START: f32 = 5.0;
 
@@ -1034,7 +1038,11 @@ impl Ui {
         };
 
         let now = self.time;
-        let near = if touch { DOUBLE_TAP_DISTANCE } else { DOUBLE_CLICK_DISTANCE };
+        let near = match touch {
+            true if self.component(target).is_some_and(|c| c.accepts_text()) => TEXT_DOUBLE_TAP_DISTANCE,
+            true => DOUBLE_TAP_DISTANCE,
+            false => DOUBLE_CLICK_DISTANCE,
+        };
         let state = self.input_state(root);
         let click_count = match state.last_click {
             Some((id, time, pos, count))

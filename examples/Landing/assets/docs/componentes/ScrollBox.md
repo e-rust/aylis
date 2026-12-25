@@ -12,6 +12,8 @@
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
+| `overscroll_start_color` | Cor ao puxar além do começo | cor | A cor do que aparece ao puxar além do começo com a mola do iOS (`bounce`): a do cabeçalho, numa tela de topo escuro. Transparente (o padrão): o que está atrás da caixa. |
+| `overscroll_end_color` | Cor ao puxar além do fim | cor | Como `overscroll_start_color`, ao puxar além do fim. |
 | `gutter` | Reservar a calha da barra | lógico | A calha da barra: `true` (o padrão) reserva o lugar dela sempre (o `scrollbar-gutter: stable`); `false`, a barra passa por cima do conteúdo, que usa a largura toda (L01 do Tabernáculo). |
 
 ### Comportamento

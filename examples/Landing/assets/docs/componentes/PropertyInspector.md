@@ -15,6 +15,8 @@ As propriedades de um componente (`target`) numa lista com um editor para cada t
 | `categories` | Agrupar por categoria | lógico | Agrupa pelas categorias (Aparência, Layout, Dados...), com um título para cada. |
 | `name_width` | Largura dos nomes | número | A largura da coluna dos nomes. |
 | `row_height` | Altura da linha | número | A altura de cada linha. |
+| `overscroll_start_color` | Cor ao puxar além do começo | cor | A cor do que aparece ao puxar além do começo com a mola do iOS (`bounce`): a do cabeçalho, numa tela de topo escuro. Transparente (o padrão): o que está atrás da caixa. |
+| `overscroll_end_color` | Cor ao puxar além do fim | cor | Como `overscroll_start_color`, ao puxar além do fim. |
 | `gutter` | Reservar a calha da barra | lógico | A calha da barra: `true` (o padrão) reserva o lugar dela sempre (o `scrollbar-gutter: stable`); `false`, a barra passa por cima do conteúdo, que usa a largura toda (L01 do Tabernáculo). |
 
 ### Comportamento

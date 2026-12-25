@@ -1279,6 +1279,9 @@ impl Ui {
         if let Some((p, style)) = pulled.filter(|_| shifts) {
             canvas.save();
             canvas.clip_rect(ctx.rect);
+            if style == crate::Overscroll::Bounce {
+                self.overscroll_fill(id, canvas, ctx.rect, p);
+            }
             overscroll_shift(canvas, ctx.rect, p, style);
         }
         let layer = opacity < 1.0 || blend != crate::BlendMode::Normal;
@@ -1529,7 +1532,27 @@ impl Ui {
     }
 }
 
-/// O retângulo de um controle no pai, com o deslocamento (`translate`).
+impl Ui {
+    /// A faixa que a mola abre em `id`, na cor que ele der àquela ponta (`overscroll_start_color`,
+    /// `overscroll_end_color`): sem ela, aparece o que está atrás. Um ponto a mais por baixo do
+    /// conteúdo, para não sobrar um fio na emenda.
+    fn overscroll_fill(&self, id: ComponentId, canvas: &mut dyn Canvas, rect: RectF, p: PointF) {
+        let strips = [
+            (p.y, RectF::new(rect.x, rect.y, rect.width, p.y + 1.0), RectF::new(rect.x, rect.bottom() + p.y - 1.0, rect.width, 1.0 - p.y)),
+            (p.x, RectF::new(rect.x, rect.y, p.x + 1.0, rect.height), RectF::new(rect.right() + p.x - 1.0, rect.y, 1.0 - p.x, rect.height)),
+        ];
+        for (amount, start, end) in strips {
+            let (name, strip) = if amount > 0.0 { ("overscroll_start_color", start) } else { ("overscroll_end_color", end) };
+            if amount != 0.0
+                && let Ok(crate::PropValue::Color(color)) = self.get_prop(id, name)
+                && color.a > 0
+            {
+                canvas.fill_rect(strip, 0.0, &crate::Brush::Solid(color));
+            }
+        }
+    }
+}
+
 /// O conteúdo de um contêiner puxado além da ponta (`p`, o puxão): a mola o desloca; o
 /// esticar o amplia a partir da borda do lado puxado (`overscroll.rs`).
 fn overscroll_shift(canvas: &mut dyn Canvas, rect: RectF, p: PointF, style: crate::Overscroll) {

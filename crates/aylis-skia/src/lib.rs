@@ -27,6 +27,14 @@ pub struct SkiaRenderer {
     /// Os desenhos guardados como imagem (`Canvas::begin_cached`: o `cache_layer` de um
     /// controle, um mapa parado), pela chave.
     layers: Rc<RefCell<aylis_core::LayerCache<sk::Image>>>,
+    /// Quantos contextos da placa já tinham sido soltos na última limpeza das camadas.
+    released: Rc<std::cell::Cell<usize>>,
+}
+
+thread_local! {
+    /// Quantos contextos da placa esta thread já soltou (uma janela fechada, o app do Android em
+    /// segundo plano): as camadas guardadas deles não valem mais.
+    static RELEASED_CONTEXTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Até que geração do registro de fontes (`aylis_core::fonts`) a coleção está em dia.
@@ -211,7 +219,7 @@ impl SkiaRenderer {
     pub fn new() -> Self {
         let mut fonts = FontCollection::new();
         fonts.set_default_font_manager(sk::FontMgr::new(), None);
-        Self { fonts, images: Rc::default(), font_sync: Rc::default(), layers: Rc::new(RefCell::new(aylis_core::LayerCache::named("Skia · camadas guardadas"))) }
+        Self { fonts, images: Rc::default(), font_sync: Rc::default(), layers: Rc::new(RefCell::new(aylis_core::LayerCache::named("Skia · camadas guardadas"))), released: Rc::default() }
     }
 
     /// Embrulha um canvas do Skia como um canvas do aylis.
@@ -230,6 +238,11 @@ impl SkiaRenderer {
 
     fn make_canvas<'a>(&'a self, canvas: &'a sk::Canvas, reuse: bool) -> SkiaCanvas<'a> {
         sync_fonts(&self.fonts, &self.font_sync);
+        // As camadas de um contexto já solto: a placa não as tem mais, só o cache as conta.
+        let released = RELEASED_CONTEXTS.get();
+        if self.released.replace(released) != released {
+            self.layers.borrow_mut().retain(|image| image.is_valid(None));
+        }
         SkiaCanvas { canvas, fonts: &self.fonts, images: &self.images, masks: Vec::new(), layers: &self.layers, cached: Vec::new(), reuse_frames: reuse, image_quality: aylis_core::ImageQuality::Auto }
     }
 
@@ -718,8 +731,9 @@ impl<'a> Canvas for SkiaCanvas<'a> {
             draw_at_device(self.canvas, image, (x0, y0));
             return true;
         }
-        // Sem lugar no limite das camadas (`image_cache.layers_mb`): desenha direto.
-        if !aylis_core::LayerCache::<sk::Image>::accepts(w as usize * h as usize * 4) {
+        // Sem lugar no limite das camadas (`image_cache.layers_mb`), ou um passo do zoom animado:
+        // desenha direto.
+        if !self.layers.borrow_mut().worth_keeping(key, full, w as usize * h as usize * 4) {
             self.cached.push(None);
             return false;
         }
@@ -1634,10 +1648,25 @@ pub mod gl {
             crate::read_rgba(&mut surface, width, height)
         }
 
-        /// Libera recursos da GPU quando a superfície foi perdida (mobile, troca de driver).
-        pub fn abandon(&mut self) {
+        /// Solta tudo o que o Skia tem na placa por este contexto, que precisa ser o atual (a
+        /// janela foi fechada, o app foi para segundo plano). O que ainda guardar uma imagem dele
+        /// (as camadas do [`SkiaRenderer`]) pode soltá-la depois, com outro contexto ativo: antes,
+        /// o Skia apagava as texturas pelo número, e acertava as do contexto novo (a tela preta do
+        /// Android ao voltar do segundo plano; 24/12).
+        pub fn release(&mut self) {
             self.target = None;
+            self.layer = None;
+            self.context.release_resources_and_abandon();
+            super::RELEASED_CONTEXTS.set(super::RELEASED_CONTEXTS.get() + 1);
+        }
+
+        /// Como [`release`](Self::release) quando o contexto não pode mais ser ativado: nenhuma
+        /// chamada ao OpenGL (os objetos caem com ele).
+        pub fn abandon(&mut self) {
             self.context.abandon();
+            self.target = None;
+            self.layer = None;
+            super::RELEASED_CONTEXTS.set(super::RELEASED_CONTEXTS.get() + 1);
         }
     }
 }
@@ -1758,6 +1787,7 @@ pub mod metal {
         pub fn abandon(&mut self) {
             self.layer = None;
             self.context.abandon();
+            super::RELEASED_CONTEXTS.set(super::RELEASED_CONTEXTS.get() + 1);
         }
     }
 }

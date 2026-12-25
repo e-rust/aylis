@@ -414,7 +414,7 @@ use std::fmt;
 use std::num::NonZeroU32;
 use std::rc::Rc;
 #[cfg(native_gpu)]
-pub use gpu::with_offscreen_gl;
+pub use gpu::{with_offscreen_gl, with_replaced_gl};
 use aylis_core::{
     Bounds, ComponentId, CursorShape, Modifiers, PointF, PointerEvent, PointerKind, PropValue, Ui, WheelEvent,
 };
@@ -1676,8 +1676,7 @@ impl App {
         let Some(w) = self.windows.get(index) else { return Ok(()) };
         // Com a barra própria, a minimizada tem tamanho (160 × 28): não pinta, e o sistema mostra o
         // último quadro de antes até sair o da volta.
-        #[cfg(windows)]
-        if w.window.is_minimized() == Some(true) {
+        if rests_minimized(&w.window) {
             return Ok(());
         }
         let size = surface_size(&w.window);
@@ -2241,7 +2240,7 @@ impl App {
         // pinta, só a área dele. Sem dono (um pedido de fora de um controle), todas, como antes.
         let forms: Vec<ComponentId> = self.windows.iter().map(|w| w.form).collect();
         let paint = if self.ui.take_due_frames(now) { self.ui.forms_to_paint(&forms) } else { forms };
-        for w in self.windows.iter().filter(|w| paint.contains(&w.form) && !w.is_extra()) {
+        for w in self.windows.iter().filter(|w| paint.contains(&w.form) && !w.is_extra() && !rests_minimized(&w.window)) {
             w.window.request_redraw();
         }
     }
@@ -2836,10 +2835,12 @@ impl ApplicationHandler for App {
             // Limite de FPS: espera a vez do próximo quadro.
             event_loop.set_control_flow(ControlFlow::WaitUntil(at));
         } else if self.ui.needs_repaint() {
-            // Só as janelas com o que pintar (um quadro de câmera não repinta as outras).
+            // Só as janelas com o que pintar (um quadro de câmera não repinta as outras). A
+            // minimizada não: o quadro dela não sai, a marca continuaria, e o pedido se repetiria
+            // sem fim (um núcleo inteiro, 24/12). O que mudou espera a volta.
             let forms: Vec<ComponentId> = self.windows.iter().map(|w| w.form).collect();
             let paint = self.ui.forms_to_paint(&forms);
-            for w in self.windows.iter().filter(|w| paint.contains(&w.form) && !w.is_extra()) {
+            for w in self.windows.iter().filter(|w| paint.contains(&w.form) && !w.is_extra() && !rests_minimized(&w.window)) {
                 w.window.request_redraw();
             }
             // A janela escondida não pinta (o pedido de quadro não chega): os timers continuam
@@ -2902,6 +2903,12 @@ impl App {
         };
         event_loop.set_control_flow(ControlFlow::WaitUntil(at));
     }
+}
+
+/// A janela minimizada que não pinta (no Windows, a única plataforma em que ela tem um tamanho que
+/// não é o do form): quem pede quadro a pula, e o que mudou continua marcado até ela voltar.
+fn rests_minimized(window: &Window) -> bool {
+    cfg!(windows) && window.is_minimized() == Some(true)
 }
 
 /// O mais que o trabalho da fila vazia (`App::idle_work`) espera o `about_to_wait`: depois disso,

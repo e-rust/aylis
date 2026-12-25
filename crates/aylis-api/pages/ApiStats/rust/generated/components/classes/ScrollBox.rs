@@ -25,6 +25,18 @@ impl ScrollBox {
     pub fn set_overscroll(self, ui: &mut Ui, value: aylis::prelude::Overscroll) {
         handles::write(ui, self.id, "overscroll", PropValue::enum_value(value))
     }
+    pub fn overscroll_start_color(self, ui: &Ui) -> aylis::prelude::Color {
+        handles::read(ui, self.id, "overscroll_start_color").and_then(|v| v.to_color().ok()).unwrap_or_default()
+    }
+    pub fn set_overscroll_start_color(self, ui: &mut Ui, value: impl Into<handles::ColorRef>) {
+        handles::write(ui, self.id, "overscroll_start_color", Into::<handles::ColorRef>::into(value))
+    }
+    pub fn overscroll_end_color(self, ui: &Ui) -> aylis::prelude::Color {
+        handles::read(ui, self.id, "overscroll_end_color").and_then(|v| v.to_color().ok()).unwrap_or_default()
+    }
+    pub fn set_overscroll_end_color(self, ui: &mut Ui, value: impl Into<handles::ColorRef>) {
+        handles::write(ui, self.id, "overscroll_end_color", Into::<handles::ColorRef>::into(value))
+    }
     pub fn horizontal(self, ui: &Ui) -> bool {
         handles::read(ui, self.id, "horizontal").and_then(|v| v.to_bool().ok()).unwrap_or_default()
     }

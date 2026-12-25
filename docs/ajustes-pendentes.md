@@ -55,6 +55,11 @@ detalhe de cada correção, está no git (`git show d033a451:docs/ajustes-penden
   `CXAnswerCallAction`/`CXEndCallAction`/`CXSetHeldCallAction`/`CXPlayDTMFCallAction` como
   eventos e a rota pelo `AVAudioSession`; e o `CLASS_PLATFORMS` com o iOS. Hoje só o Android
   (o `ConnectionService` autogerenciado).
+- **O conteúdo termina acima do teclado no iPhone** (25/12): num print, uma tela de login com o
+  teclado aberto acaba uns 70 pontos acima dele e corta o campo com foco ao meio. Oito desses pontos
+  eram a janela menor que a tela, já corrigida; o resto pode ser o layout do app, a mola da rolagem ou
+  a altura que o sistema informa ao trocar para o campo de senha (a faixa de sugestões some). Medir
+  num iPhone o `COVERED` (`ios_keyboard.rs`) e a área segura, antes de mudar.
 - **O texto em composição no Android depois de mexer no cursor pelo teclado físico** (18/12): a
   `Connection` da `AylisActivity` guarda uma cópia do texto para o teclado do sistema, e ela não
   acompanha a seleção que o Aylis muda (Shift+setas, Ctrl+A, toque). A edição seguinte do teclado
@@ -86,11 +91,8 @@ detalhe de cada correção, está no git (`git show d033a451:docs/ajustes-penden
 
 - **A dica (`hint`) no controle desabilitado** (24/12): o `enabled_hit` devolve `None` para ele, e o
   botão apagado não consegue dizer por quê.
-- **O `Badge` solto do tamanho do texto** (24/12): com `auto_size` ou `auto_width`, medir o texto, o
-  ícone, a bolinha e a folga; hoje fica com 72.
 - **`GridLayout` com colunas de larguras diferentes** (24/12): uma fixa e outra com o resto.
 - **`<text>` no `Svg`** (24/12).
-- **`line_height` e `letter_spacing` no `Markdown`** (24/12): os estilos do tema já têm os dois.
 - **Encolher à área útil a janela maior que a tela** (24/12), por opção: hoje ela abre com a barra de
   título visível, e o resto passa da tela.
 - **O frame com `auto_size` que não toma a altura dos filhos** (24/12, a conferir): visto na 0.12.

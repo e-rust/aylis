@@ -3863,3 +3863,27 @@ O que precisa de Mac, celular ou outro hardware está em
 
 516. **As bandeiras da Inglaterra, da Escócia e do País de Gales** (24/12). Com `emoji_flags` em `embedded`, no Direct2D, saíam como "…" no `EmojiPicker` e como bandeiras de outros países num texto. Agora são uma figura só, do tamanho das outras. O Skia já estava certo. Teste `emoji_flags`.
      *Esperado:* no `EmojiPicker`, pesquisar "inglaterra", "escócia" e "gales" mostra as três.
+
+517. **O `Badge` solto do tamanho do conteúdo** (24/12). Com `auto_width` (só a largura) ou `auto_size` (também a altura), segue o texto, o ícone, a bolinha e o padding do estilo. O preso a um `target` fica como era. Teste `badge_auto_size`.
+     *Esperado:* num form, um `Badge` com `auto_width` cresce e encolhe ao mudar o texto.
+
+518. **`line_height` e `letter_spacing` no `Markdown`** (24/12). Em vezes a fonte e em unidades lógicas; em 0, valem os do estilo `Markdown` do tema ou os de sempre (1,5 e nenhum). Os blocos de código não mudam. Teste `text_spacing`.
+     *Esperado:* `line_height` 2 deixa o texto mais folgado; com `letter_spacing` 2, selecionar com o mouse continua pegando a letra certa.
+
+519. **A tela preta do Android ao voltar do segundo plano** (24/12). As camadas guardadas pelo Skia (`begin_cached`) eram do contexto OpenGL antigo e, ao sair do cache, apagavam as texturas do contexto novo. Agora a janela solta tudo o que tem na placa com o contexto dela ainda ativo, em qualquer sistema com OpenGL. Teste `gpu_context_replaced`: sem a correção, 65.536 de 65.536 pixels trocados; com ela, nenhum. No emulador do Android, a tela preta não apareceu nem com a versão anterior: falta conferir num aparelho.
+     *Esperado:* no aparelho, minimizar, voltar e fechar o teclado mantém a tela.
+
+520. **O `Svg` com o zoom animado não enche a memória da placa** (24/12). Cada quadro tinha a sua imagem guardada; agora o desenho noutra escala só é guardado quando a escala se repete (parou). Vale para o Skia, o Direct2D e o navegador. Testes `svg_animated_zoom` e `image_cache`. No emulador, abrir a tela com três ondas somou 340 MB na placa do computador, contra 760 MB antes (inclui o resto do app).
+     *Esperado:* uma tela com SVGs em zoom animado fica com a memória de vídeo estável.
+
+521. **A janela minimizada com algo para pintar não gasta processador** (Windows, 24/12). O laço pedia um quadro que a minimizada não desenha, sem fim: um núcleo inteiro. Agora o pedido espera a volta. Teste `minimized_sleeps`: de 953 ms para 0 ms de processador por segundo. As marcas de um medidor também não se acumulam mais enquanto a janela está minimizada (`frame_requests`).
+     *Esperado:* minimizar um app que muda a tela sozinho e ver, no Gerenciador de Tarefas, o processador perto de zero; ao restaurar, a tela aparece atualizada.
+
+522. **A faixa preta embaixo e à direita no iPhone** (25/12). A janela nascia do tamanho do form, e o iOS a mantinha: um form de 390 × 844 numa tela de 393 × 852 deixava 3 pontos pretos à direita e 8 embaixo. Agora ela nasce do tamanho da tela. Não conferido num iPhone.
+     *Esperado:* o app ocupa a tela até as bordas, num iPhone maior e num menor que o form.
+
+523. **Selecionar a palavra com dois toques mais fácil** (25/12). Num campo de texto, os dois toques podem estar a até 100 pontos um do outro, como no Android (eram 28). Fora do texto continuam 28, para dois itens vizinhos de uma lista não virarem um duplo clique. Teste `touch_focus`.
+     *Esperado:* no celular, dois toques rápidos e um pouco distantes selecionam a palavra.
+
+524. **A cor do que aparece ao puxar a rolagem além do fim** (25/12). O `ScrollBox` ganhou `overscroll_start_color` e `overscroll_end_color`, para a mola do iOS mostrar a cor do cabeçalho e não o fundo claro do form. Sem elas, fica como era. Teste `overscroll_axes`.
+     *Esperado:* num iPhone, com a cor do cabeçalho escuro no `overscroll_start_color`, puxar para baixo não abre uma faixa clara.

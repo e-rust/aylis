@@ -277,3 +277,30 @@ fn closing_a_window_does_not_hold_the_frames_of_the_others() {
         assert!(!ui.needs_repaint(), "quadro {n}: pintado o vídeo, nada mais");
     }
 }
+
+/// Minimizada, um medidor marca partes sem parar e nenhum quadro as leva: ficam numa marca só, a
+/// do controle inteiro, e a volta repinta a janela (24/12).
+#[test]
+fn a_minimized_window_joins_the_marks_of_a_meter() {
+    let mut ui = Ui::new();
+    let form = ui.add_root(Form::new("medidor", 400.0, 300.0));
+    let meter = ui.add(Label::new("nível"), form);
+    ui.control_mut(meter).unwrap().set_rect(100.0, 50.0, 200.0, 40.0);
+    ui.show(form).unwrap();
+    ui.update_layout();
+    ui.take_frame(form);
+    let part = |ui: &mut Ui| ui.damage_part(meter, RectF::new(0.0, 0.0, 10.0, 10.0));
+    let painted = |ui: &mut Ui| match ui.take_frame(form) {
+        FrameDamage::Parts { areas, .. } => areas.into_iter().reduce(|a, b| a.union(b)).map(|r| r.width),
+        FrameDamage::Whole => panic!("a janela inteira"),
+    };
+    part(&mut ui);
+    assert!(painted(&mut ui).is_some_and(|w| w < 50.0), "à vista, só a parte");
+    ui.set_form_minimized(form, true);
+    for _ in 0..1000 {
+        part(&mut ui);
+    }
+    assert!(painted(&mut ui).is_some_and(|w| w >= 200.0), "a marca é a do controle inteiro");
+    ui.set_form_minimized(form, false);
+    assert!(matches!(ui.take_frame(form), FrameDamage::Whole), "a volta repinta a janela inteira");
+}

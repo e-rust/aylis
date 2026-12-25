@@ -1,9 +1,9 @@
 {
   "_": "aylis-tool test-all: o resultado de cada alvo de teste do workspace (sem os tempos: duas rodadas boas dão o mesmo arquivo).",
   "summary": {
-    "targets": 546,
+    "targets": 549,
     "failed": 0,
-    "tests": 3353,
+    "tests": 3366,
     "skipped": 45
   },
   "targets": {
@@ -181,13 +181,10 @@
       ]
     },
     "aylis-api/limits": {
-      "status": "instável",
+      "status": "ok",
       "passed": 11,
       "failed": 0,
-      "ignored": 0,
-      "failures": [
-        "one_at_a_time"
-      ]
+      "ignored": 0
     },
     "aylis-api/live": {
       "status": "ok",
@@ -448,6 +445,12 @@
       "failed": 0,
       "ignored": 0
     },
+    "aylis-controls/badge_auto_size": {
+      "status": "ok",
+      "passed": 4,
+      "failed": 0,
+      "ignored": 0
+    },
     "aylis-controls/band_sizes": {
       "status": "ok",
       "passed": 4,
@@ -690,7 +693,7 @@
     },
     "aylis-controls/frame_requests": {
       "status": "ok",
-      "passed": 7,
+      "passed": 8,
       "failed": 0,
       "ignored": 0
     },
@@ -924,7 +927,7 @@
     },
     "aylis-controls/overscroll_axes": {
       "status": "ok",
-      "passed": 2,
+      "passed": 3,
       "failed": 0,
       "ignored": 0
     },
@@ -1518,7 +1521,7 @@
     },
     "aylis-core/image_cache": {
       "status": "ok",
-      "passed": 12,
+      "passed": 13,
       "failed": 0,
       "ignored": 0
     },
@@ -2382,7 +2385,7 @@
     },
     "aylis-markdown/lib": {
       "status": "ok",
-      "passed": 16,
+      "passed": 17,
       "failed": 0,
       "ignored": 0
     },
@@ -2401,6 +2404,12 @@
     "aylis-markdown/streaming_text": {
       "status": "ok",
       "passed": 1,
+      "failed": 0,
+      "ignored": 0
+    },
+    "aylis-markdown/text_spacing": {
+      "status": "ok",
+      "passed": 4,
       "failed": 0,
       "ignored": 0
     },
@@ -2938,6 +2947,12 @@
     "aylis-vector/svg": {
       "status": "ok",
       "passed": 2,
+      "failed": 0,
+      "ignored": 0
+    },
+    "aylis-vector/svg_animated_zoom": {
+      "status": "ok",
+      "passed": 1,
       "failed": 0,
       "ignored": 0
     },

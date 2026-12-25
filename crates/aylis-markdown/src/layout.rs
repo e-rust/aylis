@@ -12,6 +12,10 @@ use crate::parse::{Block, Emphasis, Inline};
 pub struct Palette {
     pub body: FontSpec,
     pub mono: FontSpec,
+    /// A altura da linha do texto, em vezes o tamanho da fonte (os blocos de código têm a deles).
+    pub line_height: f32,
+    /// O espaço a mais entre as letras do texto (os blocos de código ficam como são).
+    pub letter_spacing: f32,
     pub text: Color,
     pub muted: Color,
     pub link: Color,
@@ -290,6 +294,15 @@ impl EditorCode {
     }
 }
 
+/// A altura da linha do texto sem escolha do form nem do tema, em vezes o tamanho da fonte.
+const LINE_HEIGHT: f32 = 1.5;
+
+/// Quanto o texto anda na linha: a largura medida, que não conta o espaço da última letra
+/// (`letter_spacing`), mais esse espaço, para o que vem em seguida.
+pub(crate) fn advance(text: &str, style: &TextStyle, measure: &mut dyn FnMut(&str, &TextStyle) -> f32) -> f32 {
+    if text.is_empty() { 0.0 } else { measure(text, style) + style.letter_spacing }
+}
+
 impl Palette {
     /// `size` > 0 troca o tamanho do corpo.
     pub fn from_theme(theme: &Theme, size: f32) -> Palette {
@@ -302,6 +315,8 @@ impl Palette {
         Palette {
             body,
             mono,
+            line_height: LINE_HEIGHT,
+            letter_spacing: 0.0,
             text: theme.color("text"),
             muted: theme.color("text_muted"),
             link: theme.color("primary"),
@@ -316,6 +331,13 @@ impl Palette {
             spans: Vec::new(),
             options: CodeOptions::default(),
         }
+    }
+
+    /// A altura de linha e o espaço entre letras: os do controle (diferentes de 0), os do estilo
+    /// dele no tema ou os de sempre.
+    pub fn set_spacing(&mut self, line_height: f32, letter_spacing: f32, style: (f32, f32)) {
+        self.line_height = [line_height, style.0].into_iter().find(|h| *h > 0.0).unwrap_or(LINE_HEIGHT);
+        self.letter_spacing = if letter_spacing != 0.0 { letter_spacing } else { style.1 };
     }
 
     /// O fundo dos blocos e do `código` no meio do texto (`code_background`, ou o de sempre).
@@ -1108,7 +1130,7 @@ impl Builder<'_> {
                         y += self.gap() * 0.4;
                         self.sep(Sep::Lines(1));
                     }
-                    let line_h = body * 1.5;
+                    let line_h = body * self.pal.line_height;
                     match (task, start) {
                         (Some(done), _) => {
                             let side = body * 0.95;
@@ -1165,10 +1187,10 @@ impl Builder<'_> {
                     if r == 0 || emphasis.bold || ctx.bold {
                         font.weight = FontWeight::Bold;
                     }
-                    let style = TextStyle { font, ..Default::default() };
-                    line += (self.measure)(text, &style);
+                    let style = TextStyle { font, letter_spacing: self.pal.letter_spacing, ..Default::default() };
+                    line += advance(text, &style, self.measure);
                     for token in aylis_core::text::break_pieces(text).into_iter().map(str::trim).filter(|t| !t.is_empty()) {
-                        word = word.max((self.measure)(token, &style));
+                        word = word.max(advance(token, &style, self.measure));
                     }
                 }
                 natural[c] = natural[c].max(line + 2.0 * pad + 2.0);
@@ -1250,7 +1272,7 @@ impl Builder<'_> {
         if let Some(c) = look.as_ref().and_then(|l| l.text) {
             color = c;
         }
-        let style = TextStyle { font, color, trimming: Trimming::None, ..Default::default() };
+        let style = TextStyle { font, color, trimming: Trimming::None, letter_spacing: self.pal.letter_spacing, ..Default::default() };
         (style, look, span.is_some())
     }
 
@@ -1267,7 +1289,7 @@ impl Builder<'_> {
             }
             let Some(piece) = aylis_core::text::break_pieces(text).first().copied() else { continue };
             let (style, ..) = self.text_style(emphasis, link.as_deref(), ctx);
-            total += (self.measure)(piece.trim_end(), &style);
+            total += advance(piece.trim_end(), &style, self.measure);
             if total > limit || piece.len() < text.len() {
                 break;
             }
@@ -1279,7 +1301,7 @@ impl Builder<'_> {
     /// Texto corrido com quebra por palavra. Devolve o fim (y).
     fn inlines(&mut self, inlines: &[Inline], x: f32, width: f32, y: f32, ctx: Ctx) -> f32 {
         let size = self.pal.body.size * ctx.scale;
-        let line_h = size * 1.5;
+        let line_h = size * self.pal.line_height;
         let mut cx = x;
         let mut cy = y;
         let mut line_start = self.items.len();
@@ -1375,7 +1397,7 @@ impl Builder<'_> {
                             self.sep(Sep::Space);
                             continue;
                         }
-                        let w = (self.measure)(token, &style);
+                        let w = advance(token, &style, self.measure);
                         let tail = if n + 1 == count && w + glued <= width + 0.5 { glued } else { 0.0 };
                         let fits = cx + w.min(width) + tail <= x + width + 0.5 || cx == x;
                         if !fits {

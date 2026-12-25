@@ -4168,8 +4168,9 @@ impl Canvas for D2dCanvas<'_> {
             self.draw_layer(&bitmap, &dest);
             return true;
         }
-        // Sem lugar no limite das camadas (`image_cache.layers_mb`): desenha direto.
-        if !aylis_core::LayerCache::<ID2D1Bitmap>::accepts(w as usize * h as usize * 4) {
+        // Sem lugar no limite das camadas (`image_cache.layers_mb`), ou um passo do zoom animado:
+        // desenha direto.
+        if !self.cache.layers.worth_keeping(key, full, w as usize * h as usize * 4) {
             self.cached.push(None);
             return false;
         }

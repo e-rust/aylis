@@ -55,10 +55,14 @@ impl App {
         let size: winit::dpi::Size = if physical { PhysicalSize::new(width as f64, height as f64).into() } else { LogicalSize::new(window.0, window.1).into() };
         let mut attributes = Window::default_attributes()
             .with_title(self.title(form))
-            .with_inner_size(size)
             // A barra de título do sistema clara ou escura como o tema (no Windows, pelo DWM;
             // o relatório do Tabernáculo, J04).
             .with_theme(Some(if self.ui.theme().dark { winit::window::Theme::Dark } else { winit::window::Theme::Light }));
+        // No iOS, sem tamanho: a janela nasce do da tela. Com o do form, o winit o obedece, e um form
+        // de 390 × 844 num iPhone de 393 × 852 deixava uma faixa preta embaixo e à direita (25/12).
+        if !cfg!(target_os = "ios") {
+            attributes = attributes.with_inner_size(size);
+        }
         // Mostrar sem tomar o foco (`activate_on_show` desligado ou `no_activate`; J05). No
         // Windows, o winit guarda isto para sempre: sem ele, todo `ShowWindow` que ele faz (a
         // janela que volta depois de escondida, e até a troca do nível "sempre por cima") é um
