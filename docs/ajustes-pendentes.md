@@ -173,6 +173,9 @@ O desenho aprovado está na seção 45 do histórico. O que falta:
 - **As exceções do `deny.toml`**: tirar a RUSTSEC-2026-0543 (`chrono` via `trash`) e a
   RUSTSEC-2026-0594 (`cookie` via `wry`) quando o `trash` e o `wry` trocarem de dependência
   (23/11).
+- **O `zbus` 6.9 no Linux** (27/12): a RUSTSEC-2026-0724 (uma mensagem malformada corta o app do
+  D-Bus) está com exceção no `deny.toml`. Quando o `accesskit_unix` sair do `zbus` 5, subir junto o
+  `aylis-media`, o `aylis-platform-winit` e o `ksni` (o 0.4 já usa o 6) e tirar a exceção.
 
 ## Faltas da auditoria (10/12)
 
