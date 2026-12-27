@@ -522,6 +522,7 @@
   "O teclado e o mouse não podem ser simulados neste sistema.": "لا يمكن محاكاة لوحة المفاتيح والفأرة على هذا النظام.",
   "O sistema não permitiu simular o teclado e o mouse.": "لم يسمح النظام بمحاكاة لوحة المفاتيح والفأرة.",
   "O sistema não deu a posição da tela: o mouse só se move a partir de onde está.": "لم يقدّم النظام موضع الشاشة: تتحرك الفأرة من مكانها الحالي فقط.",
+  "O layout do teclado não escreve: {0}": "لا يستطيع تخطيط لوحة المفاتيح كتابة: {0}",
   "Permita o app em Ajustes do Sistema → Privacidade e Segurança → Acessibilidade para ele usar o teclado e o mouse, e tente de novo.": "اسمح للتطبيق في إعدادات النظام ← الخصوصية والأمن ← تسهيلات الاستخدام ليستخدم لوحة المفاتيح والفأرة، ثم حاول مرة أخرى.",
   "O Windows recusou o teclado e o mouse simulados: a janela em foco é de um programa aberto como administrador, ou a tela está bloqueada.": "رفض Windows محاكاة لوحة المفاتيح والفأرة: النافذة النشطة تعود لبرنامج مفتوح كمسؤول، أو أن الشاشة مقفلة.",
   "A janela não está respondendo.": "النافذة لا تستجيب.",

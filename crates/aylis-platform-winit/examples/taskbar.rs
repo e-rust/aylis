@@ -40,6 +40,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Ganchos nas mensagens do Windows: conta todas e impede maximizar pelo menu.
     let count = Rc::new(Cell::new(0u32));
+    #[cfg(windows)]
     {
         use aylis_platform_winit::win::{MessageReply, msg, on_message};
         let count = count.clone();

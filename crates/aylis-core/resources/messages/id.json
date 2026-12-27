@@ -522,6 +522,7 @@
   "O teclado e o mouse não podem ser simulados neste sistema.": "Keyboard dan mouse tidak dapat disimulasikan di sistem ini.",
   "O sistema não permitiu simular o teclado e o mouse.": "Sistem tidak mengizinkan simulasi keyboard dan mouse.",
   "O sistema não deu a posição da tela: o mouse só se move a partir de onde está.": "Sistem tidak memberikan posisi layar: mouse hanya bergerak dari posisinya saat ini.",
+  "O layout do teclado não escreve: {0}": "Tata letak papan ketik tidak dapat mengetik: {0}",
   "Permita o app em Ajustes do Sistema → Privacidade e Segurança → Acessibilidade para ele usar o teclado e o mouse, e tente de novo.": "Izinkan aplikasi di Pengaturan Sistem → Privasi & Keamanan → Aksesibilitas agar dapat memakai keyboard dan mouse, lalu coba lagi.",
   "O Windows recusou o teclado e o mouse simulados: a janela em foco é de um programa aberto como administrador, ou a tela está bloqueada.": "Windows menolak keyboard dan mouse simulasi: jendela aktif milik program yang dibuka sebagai administrator, atau layar terkunci.",
   "A janela não está respondendo.": "Jendela tidak merespons.",

@@ -3902,3 +3902,15 @@ O que precisa de Mac, celular ou outro hardware está em
 
 529. **O `play` num vídeo que já toca** (25/12). Ele voltava o relógio ao último `play`, e a imagem ficava parada até o relógio alcançar os quadros. Agora não muda nada. Teste `play_on_a_playing_video_keeps_the_position`.
      *Esperado:* tocar duas vezes no botão de tocar não para o vídeo.
+
+530. **O vídeo de arquivo no Mac e no iPhone, em depuração** (25/12). O `copyNextSampleBuffer` declarava o tipo errado de retorno: na compilação de depuração, o objc2 confere e derrubava a thread do vídeo no primeiro quadro; em release a conferência não existe. Rodado na VM do macOS 15 (Intel, sem placa e sem som): dos 10 testes de `players.rs` que falhavam sobraram 5, todos de som, e o `system.rs` passou.
+     *Esperado:* um app aberto pelo Executar da IDE no Mac ou no iPhone toca um MP4.
+
+531. **O exemplo `taskbar` no Linux e no Mac** (25/12). Não compilava fora do Windows: usava o gancho das mensagens da janela, que só existe lá. Conferido no WSL, com todos os exemplos do crate da janela.
+     *Esperado:* `cargo run -p aylis-platform-winit --example taskbar --features cpu` abre no Linux.
+
+532. **O app que não abria no Linux com o portal travado** (25/12). O tema do cursor e o claro/escuro eram pedidos ao portal antes da janela, sem prazo: com o `xdg-desktop-portal` preso ao iniciar (visto na VM do Ubuntu 26.04), a janela nunca aparecia. Agora a espera é de no máximo 2 segundos, e o claro/escuro que chegar depois ainda vale. Testes `a_portal_that_does_not_answer_does_not_hold_the_app` e `an_answer_in_time_is_returned`.
+     *Esperado:* no Linux, o app abre mesmo com o portal parado; com ele bom, o cursor e o tema são os do sistema.
+
+533. **Digitar com acentos pelo `InputSimulator` no Wayland** (25/12). O `á`, o `ã`, o `€`, o `Ü`, o `~` e o `^` sumiam: o GNOME só digita o que está numa tecla do layout, e com o nome que ela tem. Agora o Aylis lê o layout e manda o acento e a letra; o que o layout não escreve chega no `on_error`. Conferido na VM do Ubuntu 26.04 com o teclado brasileiro, junto com o `Ctrl+A`, o mouse e o clique. Teste `each_character_becomes_what_the_layout_has`.
+     *Esperado:* no GNOME ou no KDE em Wayland, o `type_text("Olá, ação € ~ ^")` sai igual no editor de texto.

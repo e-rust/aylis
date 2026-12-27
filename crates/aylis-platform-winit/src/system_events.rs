@@ -384,18 +384,19 @@ fn watch_network() {
 
 #[cfg(all(target_os = "linux", not(target_os = "android")))]
 pub(crate) fn appearance() -> Option<Appearance> {
-    let connection = zbus::blocking::Connection::session().ok()?;
-    let reply = connection
-        .call_method(Some("org.freedesktop.portal.Desktop"), "/org/freedesktop/portal/desktop", Some("org.freedesktop.portal.Settings"), "ReadOne", &("org.freedesktop.appearance", "color-scheme"))
-        .ok()?;
-    let value: zbus::zvariant::OwnedValue = reply.body().deserialize().ok()?;
-    let scheme = u32::try_from(value).ok()?;
-    // 1: prefere escuro; 2: prefere claro; 0: sem preferência.
-    match scheme {
-        1 => Some(Appearance::Dark),
-        2 => Some(Appearance::Light),
-        _ => None,
-    }
+    crate::portal_settings::read(
+        |conn| {
+            let value = crate::portal_settings::value(conn, "org.freedesktop.appearance", "color-scheme")?;
+            // 1: prefere escuro; 2: prefere claro; 0: sem preferência.
+            match u32::try_from(value).ok()? {
+                1 => Some(Appearance::Dark),
+                2 => Some(Appearance::Light),
+                _ => None,
+            }
+        },
+        // O portal respondeu com o app já aberto: o tema troca nele.
+        |a| push(SystemEvent::Appearance(a)),
+    )
 }
 
 // ---------------------------------------------------------------------------

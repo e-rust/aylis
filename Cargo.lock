@@ -1152,6 +1152,7 @@ dependencies = [
  "winit",
  "wry",
  "x11-dl",
+ "xkbcommon-dl",
  "zbus",
 ]
 

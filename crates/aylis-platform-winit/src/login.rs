@@ -369,11 +369,11 @@ mod platform {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A identidade do app é do processo: os testes que gravam rodam um por vez.
-    static SERIAL: Mutex<()> = Mutex::new(());
+    pub(crate) static SERIAL: Mutex<()> = Mutex::new(());
 
     /// Liga, confere, desliga: o registro do usuário (ou o arquivo) com um nome único, apagado no
     /// fim. Desligar o que não está ligado não é erro.

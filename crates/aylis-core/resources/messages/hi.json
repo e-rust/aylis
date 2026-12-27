@@ -522,6 +522,7 @@
   "O teclado e o mouse não podem ser simulados neste sistema.": "इस सिस्टम पर कीबोर्ड और माउस का सिमुलेशन नहीं हो सकता।",
   "O sistema não permitiu simular o teclado e o mouse.": "सिस्टम ने कीबोर्ड और माउस के सिमुलेशन की अनुमति नहीं दी।",
   "O sistema não deu a posição da tela: o mouse só se move a partir de onde está.": "सिस्टम ने स्क्रीन की स्थिति नहीं दी: माउस केवल अपनी वर्तमान जगह से हिलता है।",
+  "O layout do teclado não escreve: {0}": "कीबोर्ड लेआउट यह नहीं लिख सकता: {0}",
   "Permita o app em Ajustes do Sistema → Privacidade e Segurança → Acessibilidade para ele usar o teclado e o mouse, e tente de novo.": "ऐप कीबोर्ड और माउस का उपयोग कर सके, इसके लिए सिस्टम सेटिंग्स → गोपनीयता और सुरक्षा → एक्सेसिबिलिटी में अनुमति दें और फिर कोशिश करें।",
   "O Windows recusou o teclado e o mouse simulados: a janela em foco é de um programa aberto como administrador, ou a tela está bloqueada.": "Windows ने सिमुलेटेड कीबोर्ड और माउस को अस्वीकार किया: सक्रिय विंडो व्यवस्थापक के रूप में खुले प्रोग्राम की है, या स्क्रीन लॉक है।",
   "A janela não está respondendo.": "विंडो प्रतिक्रिया नहीं दे रही है।",

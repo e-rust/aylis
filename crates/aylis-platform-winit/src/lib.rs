@@ -150,6 +150,8 @@ mod mac_drag;
 mod input;
 #[cfg(all(feature = "input-simulation", any(windows, target_os = "macos", all(target_os = "linux", not(target_os = "android")))))]
 mod input_simulation;
+#[cfg(all(feature = "input-simulation", target_os = "linux"))]
+mod keyboard_layout_linux;
 mod cursor_images;
 mod system_events;
 #[cfg(any(windows, all(target_os = "linux", not(target_os = "android"))))]
@@ -366,6 +368,8 @@ mod win32;
 mod span;
 mod services;
 mod regional;
+#[cfg(all(target_os = "linux", not(target_os = "android")))]
+mod portal_settings;
 #[cfg(any(target_os = "android", test))]
 mod android_keys;
 pub use regional::system_formats;
@@ -724,25 +728,14 @@ fn wayland_cursor_theme() {
     if std::env::var_os("WAYLAND_DISPLAY").is_none() || std::env::var_os("XCURSOR_THEME").is_some() {
         return;
     }
-    let Ok(conn) = zbus::blocking::Connection::session() else { return };
-    let read = |key: &str| -> Option<zbus::zvariant::OwnedValue> {
-        let call = |method: &str| conn.call_method(Some("org.freedesktop.portal.Desktop"), "/org/freedesktop/portal/desktop", Some("org.freedesktop.portal.Settings"), method, &("org.gnome.desktop.interface", key)).ok();
-        // O `ReadOne` (versão 2) devolve o valor; o `Read` antigo, o valor dentro de outro.
-        let reply = call("ReadOne").or_else(|| call("Read"))?;
-        let mut value: zbus::zvariant::OwnedValue = reply.body().deserialize().ok()?;
-        loop {
-            let inner = match &*value {
-                zbus::zvariant::Value::Value(inner) => inner.try_clone().ok().and_then(|v| zbus::zvariant::OwnedValue::try_from(v).ok()),
-                _ => None,
-            };
-            match inner {
-                Some(v) => value = v,
-                None => return Some(value),
-            }
-        }
+    let read = |conn: &zbus::blocking::Connection| {
+        let get = |key: &str| portal_settings::value(conn, "org.gnome.desktop.interface", key);
+        let theme = get("cursor-theme").and_then(|v| String::try_from(v).ok()).filter(|t| !t.is_empty());
+        let size = get("cursor-size").and_then(|v| i32::try_from(v).ok()).filter(|s| *s > 0);
+        Some((theme, size))
     };
-    let theme = read("cursor-theme").and_then(|v| String::try_from(v).ok()).filter(|t| !t.is_empty());
-    let size = read("cursor-size").and_then(|v| i32::try_from(v).ok()).filter(|s| *s > 0);
+    // Depois do prazo não adianta: o winit lê as variáveis ao criar a janela.
+    let Some((theme, size)) = portal_settings::read(read, |_| ()) else { return };
     // SAFETY: na abertura do app, antes do laço e das threads de desenho existirem.
     unsafe {
         if let Some(theme) = theme {

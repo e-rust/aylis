@@ -522,6 +522,7 @@
   "O teclado e o mouse não podem ser simulados neste sistema.": "此系统无法模拟键盘和鼠标。",
   "O sistema não permitiu simular o teclado e o mouse.": "系统不允许模拟键盘和鼠标。",
   "O sistema não deu a posição da tela: o mouse só se move a partir de onde está.": "系统未提供屏幕位置：鼠标只能从当前位置移动。",
+  "O layout do teclado não escreve: {0}": "键盘布局无法输入：{0}",
   "Permita o app em Ajustes do Sistema → Privacidade e Segurança → Acessibilidade para ele usar o teclado e o mouse, e tente de novo.": "请在“系统设置 → 隐私与安全性 → 辅助功能”中允许该应用使用键盘和鼠标，然后重试。",
   "O Windows recusou o teclado e o mouse simulados: a janela em foco é de um programa aberto como administrador, ou a tela está bloqueada.": "Windows 拒绝了模拟的键盘和鼠标：当前窗口属于以管理员身份打开的程序，或屏幕已锁定。",
   "A janela não está respondendo.": "窗口没有响应。",

@@ -522,6 +522,7 @@
   "O teclado e o mouse não podem ser simulados neste sistema.": "В этой системе нельзя имитировать клавиатуру и мышь.",
   "O sistema não permitiu simular o teclado e o mouse.": "Система не разрешила имитировать клавиатуру и мышь.",
   "O sistema não deu a posição da tela: o mouse só se move a partir de onde está.": "Система не сообщила положение экрана: мышь движется только от текущего места.",
+  "O layout do teclado não escreve: {0}": "Раскладка клавиатуры не может ввести: {0}",
   "Permita o app em Ajustes do Sistema → Privacidade e Segurança → Acessibilidade para ele usar o teclado e o mouse, e tente de novo.": "Разрешите приложение в разделе «Системные настройки → Конфиденциальность и безопасность → Универсальный доступ», чтобы оно управляло клавиатурой и мышью, и повторите попытку.",
   "O Windows recusou o teclado e o mouse simulados: a janela em foco é de um programa aberto como administrador, ou a tela está bloqueada.": "Windows отклонила имитацию клавиатуры и мыши: активное окно принадлежит программе, запущенной от имени администратора, или экран заблокирован.",
   "A janela não está respondendo.": "Окно не отвечает.",

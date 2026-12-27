@@ -522,6 +522,7 @@
   "O teclado e o mouse não podem ser simulados neste sistema.": "El teclado y el ratón no se pueden simular en este sistema.",
   "O sistema não permitiu simular o teclado e o mouse.": "El sistema no permitió simular el teclado y el ratón.",
   "O sistema não deu a posição da tela: o mouse só se move a partir de onde está.": "El sistema no dio la posición de la pantalla: el ratón solo se mueve desde donde está.",
+  "O layout do teclado não escreve: {0}": "La distribución del teclado no escribe: {0}",
   "Permita o app em Ajustes do Sistema → Privacidade e Segurança → Acessibilidade para ele usar o teclado e o mouse, e tente de novo.": "Permita la aplicación en Ajustes del Sistema → Privacidad y seguridad → Accesibilidad para que use el teclado y el ratón, e inténtelo de nuevo.",
   "O Windows recusou o teclado e o mouse simulados: a janela em foco é de um programa aberto como administrador, ou a tela está bloqueada.": "Windows rechazó el teclado y el ratón simulados: la ventana activa es de un programa abierto como administrador, o la pantalla está bloqueada.",
   "A janela não está respondendo.": "La ventana no responde.",

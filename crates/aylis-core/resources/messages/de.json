@@ -522,6 +522,7 @@
   "O teclado e o mouse não podem ser simulados neste sistema.": "Tastatur und Maus können auf diesem System nicht simuliert werden.",
   "O sistema não permitiu simular o teclado e o mouse.": "Das System hat die Simulation von Tastatur und Maus nicht erlaubt.",
   "O sistema não deu a posição da tela: o mouse só se move a partir de onde está.": "Das System hat die Bildschirmposition nicht geliefert: Die Maus bewegt sich nur von ihrer aktuellen Position aus.",
+  "O layout do teclado não escreve: {0}": "Das Tastaturlayout kann Folgendes nicht schreiben: {0}",
   "Permita o app em Ajustes do Sistema → Privacidade e Segurança → Acessibilidade para ele usar o teclado e o mouse, e tente de novo.": "Erlauben Sie die App unter Systemeinstellungen → Datenschutz & Sicherheit → Bedienungshilfen, damit sie Tastatur und Maus verwenden kann, und versuchen Sie es erneut.",
   "O Windows recusou o teclado e o mouse simulados: a janela em foco é de um programa aberto como administrador, ou a tela está bloqueada.": "Windows hat die simulierte Tastatur und Maus abgelehnt: Das aktive Fenster gehört zu einem als Administrator geöffneten Programm, oder der Bildschirm ist gesperrt.",
   "A janela não está respondendo.": "Das Fenster reagiert nicht.",

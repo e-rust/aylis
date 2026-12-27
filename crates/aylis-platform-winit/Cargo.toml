@@ -52,7 +52,7 @@ bluetooth = ["dep:btleplug", "dep:tokio", "dep:futures", "dep:uuid"]
 # Teclado e mouse simulados em outros programas (o componente InputSimulator): o SendInput do
 # Windows, o XTEST e o portal RemoteDesktop do Linux e o Quartz do macOS. Fora do `default`: só o
 # app que usa a classe leva.
-input-simulation = []
+input-simulation = ["dep:xkbcommon-dl"]
 # Arquivos virtuais na área de transferência e no arrasto (o componente VirtualFiles): o
 # IDataObject do Windows, uma pasta do FUSE no Linux e a promessa de arquivo do macOS. Fora do
 # `default`: só o app que usa a classe leva.
@@ -197,6 +197,9 @@ wayland-client = "0.31"
 wayland-backend = { version = "0.3", features = ["client_system", "log"] }
 # O `unstable`: o inibidor de atalhos do compositor (o `KeyboardCapture`, `keyboard_capture.rs`).
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
+# O layout de teclado, para o texto do `InputSimulator` no Wayland (`keyboard_layout_linux.rs`): a
+# libxkbcommon do sistema, aberta na hora; a mesma versão que o winit já traz.
+xkbcommon-dl = { version = "0.4", optional = true }
 wayland-sys = { version = "0.31", features = ["client", "egl", "dlopen"], optional = true }
 # A bandeja (`tray`): o StatusNotifierItem pelo D-Bus, com o menu pelo dbusmenu (o `ksni` da
 # cópia, sem GTK; o painel do KDE, do Xfce, do Cinnamon e a extensão AppIndicator do GNOME).

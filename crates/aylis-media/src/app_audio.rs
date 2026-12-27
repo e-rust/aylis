@@ -319,16 +319,19 @@ mod tests {
 
     #[test]
     fn the_mix_sums_follows_the_clock_and_fills_silence() {
-        let mut mix = Mix { buffer: Vec::new(), sent: 0, started: Instant::now() - Duration::from_millis(160) };
+        let started = Instant::now() - Duration::from_millis(160);
+        let mut mix = Mix { buffer: Vec::new(), sent: 0, started };
         let mut streams = HashMap::from([(1, Stream { input: 5, at: 0 }), (2, Stream { input: 6, at: 0 })]);
         let a = vec![0.25f32; 960];
         mix.add(streams.get_mut(&1).unwrap(), &a);
         mix.add(streams.get_mut(&2).unwrap(), &a);
         let mut out = Vec::new();
         mix.flush(&mut streams, &mut |s| out.extend(s));
-        // 100 ms (160 − a folga de 60) a 48 kHz estéreo: 9600 amostras, a soma no começo e
-        // silêncio depois.
-        assert!((out.len() as i64 - 9600).abs() <= 2 * CHANNELS as i64, "{}", out.len());
+        // 100 ms (160 − a folga de 60) a 48 kHz estéreo: 9600 amostras, mais o que o relógio andou
+        // até aqui; a soma no começo e silêncio depois.
+        let most = (started.elapsed().as_secs_f64() - 0.060) * 48_000.0 * CHANNELS as f64;
+        let slack = 2.0 * CHANNELS as f64;
+        assert!(out.len() as f64 >= 9600.0 - slack && out.len() as f64 <= most + slack, "{} de {most}", out.len());
         assert_eq!(out[0], 0.5);
         assert_eq!(*out.last().unwrap(), 0.0);
         assert_eq!(streams[&1].at, 0);

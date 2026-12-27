@@ -7,7 +7,7 @@ use std::ffi::c_void;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use objc2::encode::{Encode, Encoding};
+use objc2::encode::{Encode, Encoding, RefEncode};
 use objc2::runtime::AnyObject;
 use objc2::{class, msg_send};
 use objc2_foundation::{CGSize, NSString};
@@ -39,6 +39,18 @@ struct CMTimeRange {
 // SAFETY: o mesmo leiaute do `CMTimeRange`.
 unsafe impl Encode for CMTimeRange {
     const ENCODING: Encoding = Encoding::Struct("?", &[CMTime::ENCODING, CMTime::ENCODING]);
+}
+
+/// O que o `copyNextSampleBuffer` devolve: em depuração, o objc2 confere o tipo do retorno e um
+/// `c_void` derruba a thread do vídeo.
+#[repr(C)]
+struct CMSampleBuffer {
+    _opaque: [u8; 0],
+}
+
+// SAFETY: a codificação de `CMSampleBufferRef`, um ponteiro para a struct opaca do CoreMedia.
+unsafe impl RefEncode for CMSampleBuffer {
+    const ENCODING_REF: Encoding = Encoding::Pointer(&Encoding::Struct("opaqueCMSampleBuffer", &[]));
 }
 
 impl CMTime {
@@ -242,7 +254,8 @@ impl VideoDecoder for AvVideo {
         // SAFETY: o sample buffer é nosso (copy...) até o CFRelease; o pixel buffer vale
         // enquanto ele existir, travado para leitura.
         unsafe {
-            let sample: *mut c_void = msg_send![self.output, copyNextSampleBuffer];
+            let sample: *mut CMSampleBuffer = msg_send![self.output, copyNextSampleBuffer];
+            let sample: *mut c_void = sample.cast();
             if sample.is_null() {
                 return None;
             }

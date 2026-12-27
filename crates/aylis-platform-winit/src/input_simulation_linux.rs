@@ -237,6 +237,7 @@ mod portal {
     use zbus::zvariant::{DynamicType, ObjectPath, OwnedObjectPath, OwnedValue, Value};
 
     use super::{PointerButton, SimulatedInput, keysym};
+    use crate::keyboard_layout_linux::Layout;
     use crate::global_hotkey::portal::{request_path, response, subscribe, token};
 
     const DESTINATION: &str = "org.freedesktop.portal.Desktop";
@@ -265,6 +266,7 @@ mod portal {
         session: OwnedObjectPath,
         streams: Vec<Stream>,
         wheel: super::super::WheelSteps,
+        layout: Option<Layout>,
         closed: Arc<AtomicBool>,
     }
 
@@ -314,7 +316,7 @@ mod portal {
             if let Some(Value::Str(new)) = results.get("restore_token").map(|v| &**v) {
                 save_token(new);
             }
-            Ok(Portal { remote, session, streams: streams(&results), wheel: Default::default(), closed })
+            Ok(Portal { remote, session, streams: streams(&results), wheel: Default::default(), layout: None, closed })
         }
 
         pub(super) fn closed(&self) -> bool {
@@ -362,11 +364,28 @@ mod portal {
                     self.notify("NotifyKeyboardKeycode", &(session, none(), native as i32, u32::from(*down)))
                 }
                 SimulatedInput::Text(text) => {
-                    for sym in text.chars().filter_map(keysym) {
-                        self.notify("NotifyKeyboardKeysym", &(session, none(), sym as i32, 1u32))?;
-                        self.notify("NotifyKeyboardKeysym", &(session, none(), sym as i32, 0u32))?;
+                    // O layout pode ter mudado desde o último texto.
+                    self.layout = Layout::current(self.layout.take());
+                    let mut missing = String::new();
+                    for c in text.chars() {
+                        let own = keysym(c);
+                        let symbols = match &self.layout {
+                            Some(layout) => layout.symbols(c),
+                            None => own.as_ref().map(std::slice::from_ref),
+                        };
+                        let Some(symbols) = symbols else {
+                            // O de controle (o `keysym` não o tem) sai calado, como nos outros sistemas.
+                            if own.is_some() && !missing.contains(c) {
+                                missing.push(c);
+                            }
+                            continue;
+                        };
+                        for &sym in symbols {
+                            self.notify("NotifyKeyboardKeysym", &(&self.session, none(), sym as i32, 1u32))?;
+                            self.notify("NotifyKeyboardKeysym", &(&self.session, none(), sym as i32, 0u32))?;
+                        }
                     }
-                    Ok(())
+                    if missing.is_empty() { Ok(()) } else { Err(aylis_core::messages::tf("O layout do teclado não escreve: {0}", &[&missing])) }
                 }
             }
         }

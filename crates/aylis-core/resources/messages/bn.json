@@ -522,6 +522,7 @@
   "O teclado e o mouse não podem ser simulados neste sistema.": "এই সিস্টেমে কীবোর্ড ও মাউস সিমুলেট করা যায় না।",
   "O sistema não permitiu simular o teclado e o mouse.": "সিস্টেম কীবোর্ড ও মাউস সিমুলেট করার অনুমতি দেয়নি।",
   "O sistema não deu a posição da tela: o mouse só se move a partir de onde está.": "সিস্টেম স্ক্রিনের অবস্থান দেয়নি: মাউস শুধু বর্তমান জায়গা থেকে নড়ে।",
+  "O layout do teclado não escreve: {0}": "কীবোর্ড লেআউট এটি লিখতে পারে না: {0}",
   "Permita o app em Ajustes do Sistema → Privacidade e Segurança → Acessibilidade para ele usar o teclado e o mouse, e tente de novo.": "অ্যাপটি যাতে কীবোর্ড ও মাউস ব্যবহার করতে পারে, সিস্টেম সেটিংস → গোপনীয়তা ও নিরাপত্তা → অ্যাক্সেসিবিলিটি-তে অনুমতি দিন এবং আবার চেষ্টা করুন।",
   "O Windows recusou o teclado e o mouse simulados: a janela em foco é de um programa aberto como administrador, ou a tela está bloqueada.": "Windows সিমুলেটেড কীবোর্ড ও মাউস প্রত্যাখ্যান করেছে: সক্রিয় উইন্ডোটি প্রশাসক হিসেবে খোলা প্রোগ্রামের, অথবা স্ক্রিন লক করা।",
   "A janela não está respondendo.": "উইন্ডোটি সাড়া দিচ্ছে না।",

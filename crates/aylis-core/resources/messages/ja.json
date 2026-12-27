@@ -522,6 +522,7 @@
   "O teclado e o mouse não podem ser simulados neste sistema.": "このシステムではキーボードとマウスをシミュレートできません。",
   "O sistema não permitiu simular o teclado e o mouse.": "システムがキーボードとマウスのシミュレーションを許可しませんでした。",
   "O sistema não deu a posição da tela: o mouse só se move a partir de onde está.": "システムから画面の位置を取得できませんでした。マウスは現在の位置からのみ動かせます。",
+  "O layout do teclado não escreve: {0}": "このキーボード配列では入力できません: {0}",
   "Permita o app em Ajustes do Sistema → Privacidade e Segurança → Acessibilidade para ele usar o teclado e o mouse, e tente de novo.": "「システム設定 → プライバシーとセキュリティ → アクセシビリティ」でアプリにキーボードとマウスの使用を許可してから、もう一度お試しください。",
   "O Windows recusou o teclado e o mouse simulados: a janela em foco é de um programa aberto como administrador, ou a tela está bloqueada.": "Windows がキーボードとマウスのシミュレーションを拒否しました。前面のウィンドウが管理者として開かれたプログラムのものか、画面がロックされています。",
   "A janela não está respondendo.": "ウィンドウが応答していません。",

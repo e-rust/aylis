@@ -358,6 +358,9 @@ mod tests {
 
     #[test]
     fn the_app_folders_exist_and_are_not_the_same() {
+        // Um teste do início com o sistema troca a pasta de configuração, de onde sai a do app.
+        #[cfg(all(target_os = "linux", not(mobile)))]
+        let _serial = crate::login::tests::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let data = app_data_dir().expect("a pasta de dados");
         let cache = app_cache_dir().expect("a pasta do que pode ser refeito");
         assert!(data.is_dir() && cache.is_dir());
