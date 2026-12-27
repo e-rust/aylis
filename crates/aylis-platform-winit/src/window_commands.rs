@@ -19,9 +19,7 @@ impl App {
     pub(crate) fn resize_edge(&self, index: usize, p: PointF) -> Option<winit::window::ResizeDirection> {
         use winit::window::ResizeDirection as D;
         let w = self.windows.get(index)?;
-        // Maximizada ou em tela cheia, não redimensiona pelas bordas (em tela cheia, a borda de
-        // 6 px mostrava a seta de redimensionar e puxar tirava da tela cheia; relatado em 20/11).
-        if SINGLE_SURFACE || w.span.is_some() || w.window.is_maximized() || w.window.fullscreen().is_some() || self.enum_prop(w.form, "border_style") != "custom" {
+        if SINGLE_SURFACE || w.span.is_some() || self.enum_prop(w.form, "border_style") != "custom" {
             return None;
         }
         // Com o botão apertado (a aba arrastada para fora pela borda) ou com o mouse fora da
@@ -30,11 +28,21 @@ impl App {
         if self.pointer_down || self.ui.dragging(w.form) {
             return None;
         }
+        // Longe da borda, sem perguntar nada ao sistema: isto roda a cada movimento do mouse, e no
+        // X11 cada pergunta espera o servidor (5 ms com ele ocupado mostrando a tela, e o mouse
+        // ficava segundos na fila).
+        if self.ui.control(w.form).is_some_and(|form| far_from_edges(form.width(), form.height(), p)) {
+            return None;
+        }
+        // Maximizada ou em tela cheia, não redimensiona pelas bordas (em tela cheia, a borda de
+        // 6 px mostrava a seta de redimensionar e puxar tirava da tela cheia; relatado em 20/11).
+        if w.window.is_maximized() || w.window.fullscreen().is_some() {
+            return None;
+        }
         let size = w.window.inner_size().to_logical::<f32>(self.system_scale(index) * self.ui.form_zoom(w.form) as f64);
         if p.x < 0.0 || p.y < 0.0 || p.x >= size.width || p.y >= size.height {
             return None;
         }
-        const EDGE: f32 = 6.0;
         let (left, right) = (p.x < EDGE, p.x > size.width - EDGE);
         let (top, bottom) = (p.y < EDGE, p.y > size.height - EDGE);
         Some(match (left, right, top, bottom) {
@@ -710,5 +718,28 @@ pub(crate) fn monitor_index(ui: &Ui, form: ComponentId) -> Option<usize> {
     match ui.get_prop(form, "monitor") {
         Ok(PropValue::Int(i)) => usize::try_from(i).ok(),
         _ => None,
+    }
+}
+
+/// A largura da borda que redimensiona a janela de barra própria.
+const EDGE: f32 = 6.0;
+
+/// O ponto está dentro do form e com folga das bordas (o dobro, para o tamanho da janela que
+/// ainda não chegou ao form).
+fn far_from_edges(width: f32, height: f32, p: PointF) -> bool {
+    let margin = EDGE * 2.0;
+    p.x > margin && p.y > margin && p.x < width - margin && p.y < height - margin
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_near_the_edge_the_system_is_asked() {
+        assert!(far_from_edges(800.0, 600.0, PointF::new(400.0, 300.0)));
+        for (x, y) in [(3.0, 300.0), (797.0, 300.0), (400.0, 5.0), (400.0, 599.0), (-10.0, 300.0), (900.0, 300.0)] {
+            assert!(!far_from_edges(800.0, 600.0, PointF::new(x, y)), "{x},{y}");
+        }
     }
 }

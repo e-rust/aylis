@@ -1067,6 +1067,7 @@ fn run_on(
         pump,
         woken: false,
         posted_at: 0.0,
+        painted: LastPaint::default(),
         idle_at: 0.0,
         wakes: setting("AYLIS_WAKE_TRACE").filter(|v| !v.is_empty() && v != "0").map(|_| WakeTrace::default()),
         display_hz: std::cell::Cell::new(None),
@@ -1304,6 +1305,69 @@ mod empty_frame_tests {
     }
 }
 
+#[cfg(test)]
+mod starved_paint_tests {
+    use super::LastPaint;
+
+    const FRAME: f64 = 1.0 / 60.0;
+
+    /// O laço do X11 com o mouse a `hz` durante `seconds`: cada movimento custa `event` e cada
+    /// pintura, `paint`. Devolve o atraso do último movimento até a tela o mostrar e o maior tempo
+    /// sem pintar durante o arraste.
+    fn drag(hz: f64, seconds: f64, event: f64, paint: f64) -> (f64, f64) {
+        let moves = (hz * seconds) as usize;
+        let arrival = |i: usize| (i + 1) as f64 / hz;
+        let (mut now, mut next, mut shown, mut started) = (0.0f64, 0, 0, 0.0);
+        let (mut last, mut gap) = (LastPaint::default(), 0.0f64);
+        while shown < moves {
+            let waiting = next < moves && arrival(next) <= now;
+            // Com a fila cheia, a regra do `paint_if_starved`; vazia, o quadro pedido sai.
+            let due = now - started >= FRAME && (!waiting || !last.queue_turn(now));
+            if shown < next && due {
+                gap = gap.max(now - last.end);
+                started = now;
+                now += paint;
+                last.add(started, now);
+                shown = next;
+            } else if waiting {
+                now += event;
+                next += 1;
+            } else {
+                now += 0.0001;
+            }
+        }
+        (now - arrival(moves - 1), gap)
+    }
+
+    /// Com a pintura mais longa que um quadro, a tela pula para a posição mais recente: o atraso
+    /// fica em poucas pinturas, seja qual for a taxa do mouse.
+    #[test]
+    fn a_slow_paint_does_not_fall_behind_the_mouse() {
+        for hz in [125.0, 500.0, 1000.0, 8000.0] {
+            let (lag, _) = drag(hz, 1.5, 0.000_05, 0.033);
+            assert!(lag < 0.1, "{hz} Hz: {lag:.3} s atrás do mouse");
+        }
+    }
+
+    /// A fila que nunca esvazia não deixa a tela parada.
+    #[test]
+    fn a_flood_of_input_still_paints() {
+        let (_, gap) = drag(8000.0, 1.5, 0.000_12, 0.002);
+        assert!(gap < 2.0 * FRAME, "{gap:.3} s sem pintar");
+    }
+
+    /// As janelas pintadas em seguida contam juntas; a pintura de depois, sozinha.
+    #[test]
+    fn windows_painted_in_a_row_count_together() {
+        let mut last = LastPaint::default();
+        last.add(1.0, 1.02);
+        last.add(1.02, 1.05);
+        assert!(last.queue_turn(1.09) && !last.queue_turn(1.11));
+        last.add(2.0, 2.01);
+        assert!(last.queue_turn(2.005 + 0.01) && !last.queue_turn(2.03));
+    }
+}
+
 /// A janela é do X11 (no Linux pelo `x11`; fora do Linux, nunca).
 fn on_x11(window: &Window) -> bool {
     #[cfg(all(target_os = "linux", not(target_os = "android")))]
@@ -1475,6 +1539,8 @@ struct App {
     woken: bool,
     /// Quando o trabalho de outras threads rodou pela última vez (segundos desde `started`).
     posted_at: f64,
+    /// Quando a última pintura terminou e quanto custou (veja `paint_if_starved`).
+    painted: LastPaint,
     /// Quando o trabalho da fila vazia (`idle_work`) rodou pela última vez (segundos desde
     /// `started`).
     idle_at: f64,
@@ -1619,7 +1685,18 @@ impl App {
         self.ui.control(form).map_or([0.0; 4], |cb| [cb.min_width(), cb.min_height(), cb.max_width(), cb.max_height()].map(|v| v as f64 * zoom))
     }
 
+    /// Pinta a janela e anota o custo (o `paint_if_starved` dá à fila o mesmo tempo).
     fn redraw(&mut self, index: usize) -> Result<(), Error> {
+        let (start, frame) = (self.started.elapsed().as_secs_f64(), self.ui.last_frame());
+        let result = self.draw_window(index);
+        // O que não chegou a pintar (minimizada, antes da vez) não conta.
+        if self.ui.last_frame() != frame {
+            self.painted.add(start, self.started.elapsed().as_secs_f64());
+        }
+        result
+    }
+
+    fn draw_window(&mut self, index: usize) -> Result<(), Error> {
         let Some(w) = self.windows.get(index) else { return Ok(()) };
         // Um form em vários monitores pinta os pedaços juntos (`span.rs`).
         if w.span.is_some() && self.spans.contains_key(&w.form) {
@@ -2254,6 +2331,10 @@ impl App {
     /// janela pararia de pintar enquanto o mouse se move (medido: 6 quadros em 2,4 s de
     /// arraste a 4000 Hz). Com algo para pintar e um quadro do monitor sem pintar, pinta aqui
     /// mesmo, no meio da entrada.
+    ///
+    /// Fora do Windows, que junta os movimentos do mouse na fila, a entrada tem a vez dela depois
+    /// de cada pintura (`LastPaint::queue_turn`): no X11 chegam todos, e com a pintura mais longa
+    /// que um quadro cada movimento virava uma pintura, com a tela segundos atrás do mouse.
     #[cfg(not(web))]
     fn paint_if_starved(&mut self, event_loop: &ActiveEventLoop) {
         self.ui.take_ready_frames();
@@ -2264,6 +2345,9 @@ impl App {
         let now = self.started.elapsed().as_secs_f64();
         // O limite mais curto antes de perguntar a taxa do monitor.
         if now - last < 1.0 / 500.0 || now - last < 1.0 / self.display_hz() {
+            return;
+        }
+        if !cfg!(windows) && self.painted.queue_turn(now) {
             return;
         }
         if self.frame_due().is_some() {
@@ -2907,6 +2991,29 @@ fn rests_minimized(window: &Window) -> bool {
 /// O mais que o trabalho da fila vazia (`App::idle_work`) espera o `about_to_wait`: depois disso,
 /// roda na vez seguinte de um acorde ou de uma entrada (segundos).
 const IDLE_EVERY: f64 = 0.1;
+
+/// A última pintura (segundos desde `App::started`). As janelas pintadas uma atrás da outra contam
+/// como uma só.
+#[derive(Default)]
+struct LastPaint {
+    end: f64,
+    cost: f64,
+}
+
+impl LastPaint {
+    fn add(&mut self, start: f64, end: f64) {
+        let together = start - self.end < 0.001;
+        self.cost = end - start + if together { self.cost } else { 0.0 };
+        self.end = end;
+    }
+
+    /// A vez da fila de entrada: tanto tempo quanto a pintura custou, para o que chegou enquanto
+    /// ela saía ser atendido antes da próxima.
+    #[cfg_attr(web, allow(dead_code))]
+    fn queue_turn(&self, now: f64) -> bool {
+        now - self.end < self.cost
+    }
+}
 
 /// Quem deu a vez de rodar o trabalho de outras threads (`App::run_posted_if_due`).
 #[derive(Clone, Copy, PartialEq, Eq)]
