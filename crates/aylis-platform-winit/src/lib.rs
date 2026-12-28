@@ -1413,8 +1413,14 @@ struct FormWindow {
     last_draw: f64,
     /// Estava minimizada (o `on_minimize` e o `on_restore` saem da mudança).
     minimized: bool,
-    /// O `monitor` do form ao abrir a janela (ou já atendido na tela cheia): outro é um pedido novo.
+    /// O `monitor` do form ao abrir a janela (ou já atendido na tela cheia, ou antes de ela mudar
+    /// de monitor): outro é um pedido novo.
     monitor_asked: std::cell::Cell<Option<usize>>,
+    /// Entrou em tela cheia maximizada, sem a moldura do sistema ([`enter_full_screen`]): a volta a
+    /// maximiza de novo.
+    ///
+    /// [`enter_full_screen`]: window_commands::enter_full_screen
+    maximized_before_full: std::cell::Cell<bool>,
     /// A barra de título escura (acompanha o tema).
     dark_title: bool,
     /// O form em vários monitores (`span_monitors`): o pedaço que esta janela mostra.
@@ -2661,6 +2667,9 @@ impl ApplicationHandler for App {
         }
         self.keyboard = false;
         self.watch_insets_until = Some(Instant::now() + Duration::from_millis(1500));
+        // Android: de volta do segundo plano, com a janela nova já aberta (o `on_foreground`).
+        #[cfg(target_os = "android")]
+        self.ui.system_event(aylis_core::system_state::SystemEvent::Foreground);
         self.after_input();
         if !self.started_once {
             self.started_once = true;
@@ -2681,6 +2690,10 @@ impl ApplicationHandler for App {
             #[cfg(target_os = "android")]
             {
                 self.secure = false;
+                // A conferência da área segura não acorda o laço sem janela.
+                self.watch_insets_until = None;
+                self.ui.set_time(self.started.elapsed().as_secs_f64());
+                self.ui.system_event(aylis_core::system_state::SystemEvent::Background);
             }
         }
     }
@@ -2897,6 +2910,13 @@ impl ApplicationHandler for App {
         }
         self.idle_at = self.started.elapsed().as_secs_f64();
         if !self.idle_work(event_loop) {
+            // Android em segundo plano (sem a janela): sair com o prazo de antes, já vencido, fazia
+            // o laço girar gastando um núcleo inteiro (medido em 28/12). E não dá para dormir de
+            // vez: pausado, o winit não acorda o laço pelos `post`, só pelo prazo.
+            #[cfg(target_os = "android")]
+            if self.windows.is_empty() && self.started_once && !event_loop.exiting() {
+                event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now() + BACKGROUND_TURN));
+            }
             return;
         }
         // Wayland: as marcas de um form escondido sem janela esperariam por ela para sempre, e
@@ -2987,6 +3007,11 @@ impl App {
 fn rests_minimized(window: &Window) -> bool {
     cfg!(windows) && window.is_minimized() == Some(true)
 }
+
+/// De quanto em quanto tempo o app em segundo plano no Android atende o que outras threads mandaram
+/// (`post`).
+#[cfg(target_os = "android")]
+const BACKGROUND_TURN: Duration = Duration::from_millis(500);
 
 /// O mais que o trabalho da fila vazia (`App::idle_work`) espera o `about_to_wait`: depois disso,
 /// roda na vez seguinte de um acorde ou de uma entrada (segundos).

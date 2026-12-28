@@ -258,6 +258,8 @@ pub struct Ui {
     pub(crate) limits: (usize, usize),
     /// Quem aponta para quem (veja `references.rs`); `None` = montar de novo.
     pub(crate) references: RefCell<Option<crate::references::Index>>,
+    /// Os componentes a reler no índice de referências.
+    pub(crate) stale_references: RefCell<std::collections::HashSet<ComponentId>>,
     /// Os `EventInterceptor` (veja `intercept.rs`).
     pub(crate) interceptors: crate::intercept::Interceptors,
     /// O índice de nomes (veja `names.rs`); `None` = montar de novo.
@@ -508,6 +510,7 @@ impl Ui {
             exceptions: Default::default(),
             limits: (MAX_TREE_DEPTH, MAX_EVENT_NESTING),
             references: RefCell::new(None),
+            stale_references: RefCell::default(),
             interceptors: Default::default(),
             names: RefCell::default(),
             tasks: Default::default(),
@@ -749,7 +752,7 @@ impl Ui {
             None => self.roots.push(id),
         }
         self.invalidate_form(id);
-        self.forget_references();
+        self.forget_references_of(id);
         self.sync_timer(id);
         // Entra sem nome: o índice de nomes não muda (o `set_name` avisa depois).
         if self.class_name(id) == Some(crate::intercept::INTERCEPTOR_CLASS) {
@@ -908,11 +911,15 @@ impl Ui {
         for state in self.input.values_mut() {
             state.forget(&doomed);
         }
-        for slot in &mut self.slots {
+        // Quem só vive com um dos liberados (a lista aberta de um ComboBox) vai junto. Na mesma
+        // volta: num app de 40 mil componentes, cada passada por todos custa uns 2 ms.
+        let mut dependents: Vec<ComponentId> = Vec::new();
+        for (index, slot) in self.slots.iter_mut().enumerate() {
             if let Some(c) = slot.entry.as_mut().and_then(|e| e.component.as_mut()) {
-                for &d in &doomed {
-                    c.notification(d);
+                if c.popup().and_then(|p| p.dies_with()).is_some_and(|o| gone(&o)) {
+                    dependents.push(ComponentId { index: index as u32, generation: slot.generation });
                 }
+                c.notifications(&doomed);
                 if let Some(cb) = c.control_mut() {
                     if cb.popup_menu.is_some_and(|m| gone(&m)) {
                         cb.popup_menu = None;
@@ -939,11 +946,6 @@ impl Ui {
                 let _ = self.set_prop(c, prop, PropValue::Component(None));
             }
         }
-        // Quem só vive com um dos liberados (a lista aberta de um ComboBox) vai junto.
-        let mut dependents: Vec<ComponentId> = self
-            .components()
-            .filter(|&c| self.component(c).and_then(|c| c.popup()).and_then(|p| p.dies_with()).is_some_and(|o| gone(&o)))
-            .collect();
         // E as camadas do serviço de popup cujo dono saiu.
         for p in self.popups_dying_with(&gone) {
             if !dependents.contains(&p) {
@@ -1392,7 +1394,7 @@ impl Ui {
         // Mexer no componente por fora pode mudar o que ele mostra nos filhos: a janela toda.
         self.invalidate_form(id);
         self.repaint_form(id);
-        self.forget_references();
+        self.forget_references_of(id);
         self.entry_mut(id)?.component.as_deref_mut()
     }
 
@@ -1406,7 +1408,7 @@ impl Ui {
         self.timer_touched(id);
         self.invalidate_form(id);
         self.repaint_form(id);
-        self.forget_references();
+        self.forget_references_of(id);
         find_layer_mut(self.entry_mut(id)?.component.as_deref_mut()?)
     }
 
@@ -1446,6 +1448,7 @@ impl Ui {
         if cb.safe_area != insets {
             cb.safe_area = insets;
             self.invalidate_form(root);
+            self.fire(root, "on_safe_area_change", &EventArgs::Value(PropValue::Bounds(insets)));
         }
     }
 
@@ -2308,7 +2311,7 @@ impl Ui {
             }
         }
         if info.kind == PropKind::Component {
-            self.forget_references();
+            self.forget_references_of(id);
         }
         let value = match info.kind {
             PropKind::Event => {
@@ -2916,6 +2919,8 @@ impl Ui {
         if let Some(entry) = self.entry_mut(id) {
             entry.component = Some(component);
         }
+        // O método pode ter trocado uma referência no próprio campo.
+        self.forget_references_of(id);
         let result = match result {
             Ok(r) => Some(r),
             Err(payload) => {
@@ -3185,6 +3190,11 @@ impl Ui {
             self.clone_node(child, Some(id), true, map)?;
         }
         Ok(id)
+    }
+
+    /// Os lugares da tabela de componentes (os vivos e os vagos), sem contar um por um.
+    pub(crate) fn slot_count(&self) -> usize {
+        self.slots.len()
     }
 
     /// Todos os componentes vivos, em qualquer ordem.

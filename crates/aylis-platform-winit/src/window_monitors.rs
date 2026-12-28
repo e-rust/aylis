@@ -50,8 +50,22 @@ impl App {
             .map(|w| (w.form, w.window.current_monitor().and_then(|m| monitors::index_of(self.ui.monitors(), &m))))
             .collect();
         for (form, index) in found {
-            self.ui.set_form_monitor(form, index);
+            self.note_form_monitor(form, index);
         }
+    }
+
+    /// A janela do form está no monitor `index`. Se ela mudou para outro que não é o `monitor` do
+    /// form (o usuário a arrastou, o app a pôs lá), o `monitor` trocado antes não vale mais: a
+    /// próxima tela cheia fica onde a janela está, e não no monitor pedido lá atrás.
+    pub(crate) fn note_form_monitor(&mut self, form: ComponentId, index: Option<usize>) {
+        let before = self.ui.form_monitor(form);
+        let asked = crate::window_commands::monitor_index(&self.ui, form);
+        if request_expired(before, index, asked) {
+            if let Some(w) = self.window_of(form) {
+                w.monitor_asked.set(asked);
+            }
+        }
+        self.ui.set_form_monitor(form, index);
     }
 
     /// O modo de apresentar do form: a propriedade `present` dele ou, vazia, o do projeto.
@@ -216,8 +230,8 @@ impl App {
         }
         let form = w.form;
         let mut p = self.ui.window_placement(form).unwrap_or_default();
-        p.maximized = w.window.is_maximized();
         let full = w.window.fullscreen().is_some();
+        p.maximized = w.window.is_maximized() || (full && w.maximized_before_full.get());
         // Só a tela cheia do `window_state` do form fica guardada: a pedida por código
         // (`WindowCommand::SetFullscreen`, um visualizador) reabria a janela comum em tela
         // cheia, sem moldura e sem o Maximizar (12/12).
@@ -247,7 +261,7 @@ impl App {
         self.recorded_placements.insert(form, p);
         // O monitor dela agora e, com `remember_placement`, a posição para reabrir igual.
         let monitor = w.window.current_monitor();
-        self.ui.set_form_monitor(form, monitor.as_ref().and_then(|m| monitors::index_of(self.ui.monitors(), m)));
+        self.note_form_monitor(form, monitor.as_ref().and_then(|m| monitors::index_of(self.ui.monitors(), m)));
         #[cfg(not(any(web, mobile)))]
         if let Some(m) = monitor.filter(|_| matches!(self.ui.get_prop(form, "remember_placement"), Ok(PropValue::Bool(true)))) {
             let name = self.ui.name(form).unwrap_or_default().to_string();
@@ -342,9 +356,26 @@ impl MonitorCheck {
 
 }
 
+/// A janela que foi do monitor `before` para o `now` deixa para trás o pedido do `monitor` do form
+/// (`asked`)? Só ao mudar para outro que não o pedido (a ida para ele é o pedido sendo atendido).
+fn request_expired(before: Option<usize>, now: Option<usize>, asked: Option<usize>) -> bool {
+    before.is_some() && now.is_some() && now != before && now != asked
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// O `monitor` trocado pelo app vale até a janela ser levada a outro monitor.
+    #[test]
+    fn moving_the_window_away_drops_the_asked_monitor() {
+        use super::request_expired;
+        assert!(!request_expired(Some(0), Some(1), Some(1)), "a ida ao monitor pedido");
+        assert!(!request_expired(Some(1), Some(1), Some(1)), "parada nele");
+        assert!(request_expired(Some(1), Some(0), Some(1)), "o usuário a levou para o outro");
+        assert!(!request_expired(None, Some(0), Some(1)), "a janela acabou de abrir");
+        assert!(!request_expired(Some(0), None, Some(1)), "o sistema ainda não disse o monitor");
+    }
 
     #[test]
     fn a_check_barred_by_the_lock_schedules_one_wake_at_its_end() {

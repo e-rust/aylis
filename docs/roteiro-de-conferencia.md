@@ -3917,3 +3917,36 @@ O que precisa de Mac, celular ou outro hardware está em
 
 534. **A tela que ficava segundos atrás do mouse no Linux** (27/12). No X11, com a pintura mais longa que um quadro, cada movimento virava uma pintura; e cada movimento ainda perguntava ao servidor gráfico se a janela estava maximizada (5 ms com ele ocupado). Agora a entrada tem, depois de cada pintura, tanto tempo quanto ela custou, e a pergunta só sai com o mouse perto da borda de uma janela de barra própria. Nenhum movimento é descartado. Medido na VM do Mint (X11, sem placa, 1920 x 1080, pintura de 33 ms), arrastando 1,5 s: a 125 movimentos por segundo, de 12,4 s de atraso para 0,17 s; a 500, de mais de 25 s para 0,12 s; a 4000, 0,16 s. Testes `starved_paint_tests` e `only_near_the_edge_the_system_is_asked`.
      *Esperado:* no Linux, arrastar uma seleção em tela cheia acompanha o mouse e para junto com ele; a janela de barra própria continua mostrando a seta de redimensionar nas bordas.
+
+535. **A lista que ficava lenta num app grande** (28/12). Tirar uma linha percorria o app inteiro uma vez por componente dela, e a primeira mudança depois disso refazia o índice de quem aponta para quem. Agora é uma passada só, e o índice lê apenas o que mudou. Medido em release com 42 mil componentes vivos: a primeira linha retirada, de 47 para 6 ms; as seguintes, de 23 para 5 ms; trocar uma conversa inteira, de 110 para 11 ms. Criar a linha custa o mesmo de antes. Medida: `large_app_rows`; testes em `indexes`.
+     *Esperado:* num app com muitas telas abertas, trocar o conteúdo de uma lista não trava.
+
+536. **O form do celular que rolava 8 pontos** (28/12). A soma das medidas passava da tela por milésimos, e o form ganhava a folga da rolagem. Diferença de até meio ponto não conta mais. Teste `a_form_that_fits_does_not_scroll_by_rounding`.
+     *Esperado:* no celular, uma tela que cabe inteira não se mexe ao arrastar o dedo.
+
+537. **O form que nunca rola** (28/12). A propriedade `fixed_content`, desligada por padrão. Teste `a_form_with_fixed_content_never_scrolls`.
+     *Esperado:* ligada, a tela não rola nem com o teclado aberto; as listas dentro dela continuam rolando.
+
+538. **A tela cheia pedida com a janela maximizada** (28/12). Com barra de título própria, o form ficava sem a faixa da barra de tarefas, e a volta deixava a janela por cima dela. Agora ocupa o monitor inteiro e volta maximizada como estava. Teste com janela de verdade, `fullscreen_from_maximized`, que falha nos dois pontos sem a correção.
+     *Esperado:* maximizar, F11 e F11 de novo: a tela cheia cobre tudo, e a volta mostra a barra de tarefas. Com dois monitores, conferir também no que não é o principal (nesta máquina só havia um).
+
+539. **A tela cheia no monitor errado** (28/12). O app trocava o `monitor` do form, o usuário levava a janela para o outro, e a primeira tela cheia ia para o monitor pedido lá atrás. Agora o pedido vale até a janela mudar de monitor. Teste da regra `moving_the_window_away_drops_the_asked_monitor`; com dois monitores de verdade, não conferido.
+     *Esperado:* arrastar a janela para o outro monitor e pedir a tela cheia: ela fica no monitor em que a janela está.
+
+540. **A janela que não cabe na tela** (28/12). A propriedade `fit_to_screen` do form, desligada por padrão: a janela abre no máximo do tamanho da área útil. Conferido com um form de 6000 x 5000 numa tela de 3840 x 2160.
+     *Esperado:* num notebook, um form maior que a tela abre inteiro, sem passar por baixo da barra de tarefas.
+
+541. **O gráfico com valores faltando** (28/12). O `null` virava zero. Agora a linha e a área param nele e recomeçam no próximo valor, e o ponto sozinho aparece; o `span_gaps` liga por cima. O `DBChart` faz o mesmo com o campo nulo. Testes em `chart_paint` e no `chart` do `aylis-dbcontrols`.
+     *Esperado:* um `Chart` de linha com `"values": [10, 20, null, 15]` mostra o buraco; ligando o `span_gaps`, ele some.
+
+542. **O vidro com os cantos do controle** (28/12). O `style: glass` seguia só o raio do tema, e as pontas do vidro apareciam fora de um painel mais arredondado. Agora segue o `radius` do controle, inclusive um por canto. Testes `the_glass_follows_the_corners_of_the_control` e, no Direct2D, `a_blur_inside_a_clip_stays_inside_it_in_both`.
+     *Esperado:* um `Panel` com `glass` e `radius` 40 tem o vidro com os mesmos cantos.
+
+543. **O app em segundo plano no celular** (28/12). O `ApplicationEvents` ganhou o `on_background` e o `on_foreground`. Na mesma medida apareceu um defeito: no Android, com a tela fora da frente, o app gastava um núcleo inteiro. No emulador, de 804 para 0 centésimos de segundo de processador em 8 s; o que as outras threads mandam ainda é atendido, em até meio segundo. O iPhone usa o aviso do sistema e nunca rodou.
+     *Esperado:* num celular, sair do app dispara o `on_background`, voltar dispara o `on_foreground`, e o app parado não aparece no consumo de bateria.
+
+544. **O aviso da área segura** (28/12). O `on_safe_area_change` do form, com as medidas novas. Conferido no emulador ao abrir e ao girar para os dois lados. Teste `the_form_tells_when_the_safe_area_changes`.
+     *Esperado:* girar o aparelho de um lado para o outro dispara o evento, com o entalhe do lado certo.
+
+545. **Texto no `Svg`** (28/12). O `<text>` e o `<tspan>`, com posição, tamanho, cor, negrito, alinhamento e giro. As letras são as do Aylis. Testes em `svg`.
+     *Esperado:* um SVG com rótulos (um mapa, um diagrama) mostra os textos no lugar.

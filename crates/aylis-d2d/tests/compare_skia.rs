@@ -240,3 +240,33 @@ fn a_checkerboard_of_dashed_lines_is_the_same_in_both() {
     assert_eq!(colors, [0xDD, 0xFF].into());
     assert!(d2d == skia, "o Direct2D e o Skia desenham diferente");
 }
+
+/// O vidro recortado numa forma (um raio por canto, 28/12): o desfoque respeita o recorte de fora
+/// nos dois, e fora dele o fundo fica intacto.
+#[test]
+fn a_blur_inside_a_clip_stays_inside_it_in_both() {
+    let r = RectF::new(20.0, 20.0, 160.0, 80.0);
+    let stripes = |c: &mut dyn Canvas| {
+        c.fill_rect(RectF::new(0.0, 0.0, 200.0, 120.0), 0.0, &Brush::Solid(Color::WHITE));
+        for i in 0..20 {
+            c.fill_rect(RectF::new(0.0, i as f32 * 6.0, 200.0, 3.0), 0.0, &Brush::Solid(Color::BLACK));
+        }
+    };
+    let (bare, _) = both(200, 120, stripes);
+    let (d2d, skia) = both(200, 120, |c| {
+        stripes(c);
+        c.save();
+        c.clip_path(&aylis_core::Path::corners(r, aylis_core::Bounds::new(40.0, 0.0, 40.0, 0.0)), false);
+        assert!(c.backdrop_blur(r, 0.0, 12.0));
+        c.restore();
+    });
+    let at = |px: &[u8], x: usize, y: usize| px[(y * 200 + x) * 4];
+    for (name, px) in [("Direct2D", &d2d), ("Skia", &skia)] {
+        for y in 20..28 {
+            assert_eq!(at(px, 22, y), at(&bare, 22, y), "{name}: o canto de cima à esquerda, arredondado, fica como estava (y {y})");
+        }
+        for (x, y) in [(100, 60), (100, 63), (176, 24), (176, 27)] {
+            assert!((60..200).contains(&at(px, x, y)), "{name}: desfocado em ({x}, {y}): {}", at(px, x, y));
+        }
+    }
+}

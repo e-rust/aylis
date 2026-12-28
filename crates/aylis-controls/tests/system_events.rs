@@ -375,3 +375,35 @@ fn new_theme_variants_apply_between_two_dark_themes() {
     ui.set_theme_variants(named("claro 3", false), named("escuro 3", true));
     assert_eq!(ui.theme().name, project);
 }
+
+/// Android e iPhone (28/12): o app sai da frente e volta, uma vez por mudança; o primeiro
+/// `Foreground` (o app abrindo) não conta como volta.
+#[test]
+fn background_and_foreground_fire_once_per_change() {
+    let (mut ui, _form, _app, log) = app(&["on_background", "on_foreground"]);
+    ui.system_event(SystemEvent::Foreground);
+    assert!(names(&log).is_empty(), "abrir não é voltar");
+    ui.system_event(SystemEvent::Background);
+    ui.system_event(SystemEvent::Background);
+    ui.system_event(SystemEvent::Foreground);
+    ui.system_event(SystemEvent::Foreground);
+    assert_eq!(names(&log), ["on_background", "on_foreground"]);
+}
+
+/// A área coberta pelo sistema (o entalhe, as barras, o teclado) mudou: o form avisa, com as faixas.
+#[test]
+fn the_form_tells_when_the_safe_area_changes() {
+    let (mut ui, form, _app, _) = app(&[]);
+    let log: Rc<RefCell<Vec<Bounds>>> = Rc::default();
+    let l = log.clone();
+    ui.on(form, "on_safe_area_change", move |ui, sender, args| {
+        let EventArgs::Value(PropValue::Bounds(b)) = args else { panic!("{args:?}") };
+        assert_eq!(ui.safe_area(sender), *b, "já vale dentro do evento");
+        l.borrow_mut().push(*b);
+    });
+    let (portrait, landscape) = (Bounds::new(0.0, 47.0, 0.0, 34.0), Bounds::new(47.0, 0.0, 47.0, 21.0));
+    ui.set_safe_area(form, portrait);
+    ui.set_safe_area(form, portrait);
+    ui.set_safe_area(form, landscape);
+    assert_eq!(*log.borrow(), [portrait, landscape], "só quando muda");
+}

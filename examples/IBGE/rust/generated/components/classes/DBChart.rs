@@ -79,6 +79,12 @@ impl DBChart {
     pub fn set_stepped(self, ui: &mut Ui, value: bool) {
         handles::write(ui, self.id, "stepped", value)
     }
+    pub fn span_gaps(self, ui: &Ui) -> bool {
+        handles::read(ui, self.id, "span_gaps").and_then(|v| v.to_bool().ok()).unwrap_or_default()
+    }
+    pub fn set_span_gaps(self, ui: &mut Ui, value: bool) {
+        handles::write(ui, self.id, "span_gaps", value)
+    }
     pub fn tension(self, ui: &Ui) -> f64 {
         handles::read(ui, self.id, "tension").and_then(|v| v.to_f64().ok()).unwrap_or_default()
     }

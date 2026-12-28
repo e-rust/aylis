@@ -91,6 +91,11 @@ O `Svg` desenha uma imagem SVG como vetor.
   alfa (`mask-type="alpha"`), com `maskUnits` e `maskContentUnits`;
 - `fill` (e `stroke`) com `<pattern>`: o ladrilho repetido, com `patternUnits`,
   `patternContentUnits`, `patternTransform`, `viewBox` e `href`;
+- `<text>` com `<tspan>`: `x`, `y`, `dx`, `dy`, `font-size`, `font-family`, `font-weight`,
+  `font-style`, `fill`, `text-anchor` e `dominant-baseline="middle"`, com o `transform`. As letras
+  são as do Aylis (as fontes do app e do sistema), e por isso o texto não vira contorno. O
+  gradiente dá a cor do meio dele; o contorno das letras (`stroke`), a posição letra por letra, o
+  `textPath` e o texto dentro de um `<clipPath>` são ignorados;
 - os atributos ou o `style="..."`.
 
 O recorte, a máscara e o padrão são desenhados pelo próprio Aylis, com as formas, os recortes
@@ -99,7 +104,7 @@ máscara custam a cada pintura, o desenho de um SVG com eles fica guardado como 
 o SVG, o tamanho e as cores não mudam (o controle `Svg` guarda sempre; o `svg.render` num
 `paint` próprio, quando o SVG tem um deles).
 
-Fica de fora: texto, filtros, imagens, marcadores e folhas `<style>`.
+Fica de fora: filtros, imagens, marcadores e folhas `<style>`.
 
 `SvgImage` e `Animation` também servem sozinhos, num `paint` próprio:
 `svg.render(canvas, rect, cor)` e `anim.render(canvas, quadro, rect)`.

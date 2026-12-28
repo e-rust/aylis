@@ -79,3 +79,23 @@ fn moving_the_cursor_does_not_reload_the_chart() {
     assert_eq!(c.data_labels().len(), 5);
     assert_eq!(c.data()[0].values[3], 40.0);
 }
+
+/// O campo nulo deixa o lugar vazio no gráfico (não é um zero).
+#[test]
+fn a_null_field_is_a_missing_value() {
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    aylis_data::register(&mut ui);
+    aylis_dbcontrols::register(&mut ui);
+    let form = ui.add_root(Form::new("dados", 600.0, 400.0));
+    let cds = ui.add(ClientDataSet::new(), form);
+    ui.add(Field::new("mes", FieldType::String), cds);
+    ui.add(Field::new("vendas", FieldType::Integer), cds);
+    let ds = ui.add(DataSource::new(cds), form);
+    let chart = ui.add(DBChart::new(ds, "mes", &["vendas"]), form);
+    data_set(&mut ui, cds).load_rows(vec![vec!["Jan".into(), 4.into()], vec!["Fev".into(), Value::Null], vec!["Mar".into(), 7.into()]]).unwrap();
+    ui.process_posted();
+    let s = &ui.get::<DBChart>(chart).unwrap().base.data()[0];
+    assert_eq!((s.value(0), s.value(1), s.value(2)), (Some(4.0), None, Some(7.0)));
+    assert_eq!(s.values.len(), 3);
+}

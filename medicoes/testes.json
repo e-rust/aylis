@@ -3,7 +3,7 @@
   "summary": {
     "targets": 549,
     "failed": 0,
-    "tests": 3369,
+    "tests": 3386,
     "skipped": 45
   },
   "targets": {
@@ -303,7 +303,7 @@
     },
     "aylis-controls-charts/chart_paint": {
       "status": "ok",
-      "passed": 2,
+      "passed": 7,
       "failed": 0,
       "ignored": 0
     },
@@ -567,7 +567,7 @@
     },
     "aylis-controls/controls": {
       "status": "ok",
-      "passed": 41,
+      "passed": 43,
       "failed": 0,
       "ignored": 0
     },
@@ -879,7 +879,7 @@
     },
     "aylis-controls/mobile_reports": {
       "status": "ok",
-      "passed": 5,
+      "passed": 6,
       "failed": 0,
       "ignored": 0
     },
@@ -1161,7 +1161,7 @@
     },
     "aylis-controls/system_events": {
       "status": "ok",
-      "passed": 15,
+      "passed": 17,
       "failed": 0,
       "ignored": 0
     },
@@ -1527,7 +1527,7 @@
     },
     "aylis-core/indexes": {
       "status": "ok",
-      "passed": 5,
+      "passed": 7,
       "failed": 0,
       "ignored": 0
     },
@@ -1683,7 +1683,7 @@
     },
     "aylis-d2d/compare_skia": {
       "status": "ok",
-      "passed": 4,
+      "passed": 5,
       "failed": 0,
       "ignored": 1
     },
@@ -1875,7 +1875,7 @@
     },
     "aylis-dbcontrols/chart": {
       "status": "ok",
-      "passed": 2,
+      "passed": 3,
       "failed": 0,
       "ignored": 0
     },
@@ -2946,7 +2946,7 @@
     },
     "aylis-vector/svg": {
       "status": "ok",
-      "passed": 2,
+      "passed": 5,
       "failed": 0,
       "ignored": 0
     },

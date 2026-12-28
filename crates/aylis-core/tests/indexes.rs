@@ -147,3 +147,50 @@ fn count_named_follows_the_changes() {
     assert_eq!(ui.count_named("lblTotal"), 0);
     assert_eq!(ui.count_named(""), 0);
 }
+
+/// Um que anota as mortes de que é avisado.
+#[derive(Default)]
+struct Witness {
+    calls: std::rc::Rc<std::cell::RefCell<Vec<usize>>>,
+}
+
+impl Component for Witness {
+    fn class_name(&self) -> &'static str {
+        "Witness"
+    }
+    fn notifications(&mut self, freed: &[ComponentId]) {
+        self.calls.borrow_mut().push(freed.len());
+    }
+}
+
+/// Liberar um componente com muitos dentro avisa cada um dos outros uma vez só, com a lista toda
+/// (antes, uma vez por componente liberado: a linha de uma lista custava pelo tamanho do app).
+#[test]
+fn freeing_a_branch_notifies_each_component_once() {
+    let mut ui = Ui::new();
+    let form = ui.add_root(boxy(400.0, 300.0));
+    let witness = Witness::default();
+    let calls = witness.calls.clone();
+    ui.add(witness, form);
+    let row = ui.add(boxy(100.0, 20.0), form);
+    let inside: Vec<_> = (0..5).map(|_| ui.add(boxy(10.0, 10.0), row)).collect();
+    let link = ui.add(Link { target: Some(inside[3]) }, form);
+    ui.free(row);
+    assert_eq!(*calls.borrow(), [6], "a linha e os cinco de dentro, num aviso só");
+    assert_eq!(ui.get_prop(link, "target"), Ok(PropValue::Component(None)));
+    assert!(ui.referrers(inside[3]).is_empty());
+}
+
+/// Um id liberado pode voltar com outro componente: o índice é o do novo.
+#[test]
+fn a_reused_slot_does_not_keep_the_old_references() {
+    let mut ui = Ui::new();
+    let form = ui.add_root(boxy(400.0, 300.0));
+    let (a, b) = (ui.add(boxy(10.0, 10.0), form), ui.add(boxy(10.0, 10.0), form));
+    let old = ui.add(Link { target: Some(a) }, form);
+    assert_eq!(ui.referrers(a), vec![(old, "target")]);
+    ui.free(old);
+    let new = ui.add(Link { target: Some(b) }, form);
+    assert!(ui.referrers(a).is_empty());
+    assert_eq!(ui.referrers(b), vec![(new, "target")]);
+}

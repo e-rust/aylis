@@ -968,11 +968,16 @@ impl Ui {
 
     /// O fundo do vidro: o que está atrás, desfocado; sem o desfoque ([`Ui::glass_blurs`]),
     /// uma cor quase opaca, para o texto continuar legível sobre o conteúdo que passa.
-    fn paint_backdrop(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, radius: f32) {
+    /// Nos cantos de `glass` (veja [`glass_shape`]).
+    fn paint_backdrop(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, glass: &GlassShape) {
+        let clipped = glass.begin(canvas, ctx.rect);
         if self.glass_blurs() {
-            canvas.backdrop_blur(ctx.rect, radius, ctx.style.material.blur());
+            canvas.backdrop_blur(ctx.rect, glass.radius, ctx.style.material.blur());
         } else {
-            canvas.fill_rect(ctx.rect, radius, &crate::Brush::Solid(ctx.theme.color("surface").with_opacity(0.85)));
+            canvas.fill_rect(ctx.rect, glass.radius, &crate::Brush::Solid(ctx.theme.color("surface").with_opacity(0.85)));
+        }
+        if clipped {
+            canvas.restore();
         }
     }
 
@@ -994,11 +999,11 @@ impl Ui {
         }
         // Vidro: o que está atrás aparece desfocado (o controle pinta o fundo translúcido).
         if style.material != crate::theme::Material::None {
-            self.paint_backdrop(canvas, ctx, radius);
+            self.paint_backdrop(canvas, ctx, &glass_shape(component, ctx));
         }
         component.paint(canvas, ctx);
         if style.material == crate::theme::Material::Glass {
-            paint_glass_light(canvas, ctx.rect, radius, ctx.theme.dark);
+            glass_shape(component, ctx).paint_light(canvas, ctx.rect, ctx.theme.dark);
         }
     }
 
@@ -1078,7 +1083,7 @@ impl Ui {
         }
         // Vidro: o que está atrás aparece desfocado (o controle pinta o fundo translúcido).
         if style.material != crate::theme::Material::None {
-            self.paint_backdrop(canvas, ctx, radius);
+            self.paint_backdrop(canvas, ctx, &glass_shape(component, ctx));
         }
         if flip {
             canvas.save();
@@ -1127,7 +1132,7 @@ impl Ui {
             canvas.restore();
         }
         if style.material == crate::theme::Material::Glass {
-            paint_glass_light(canvas, ctx.rect, radius, ctx.theme.dark);
+            glass_shape(component, ctx).paint_light(canvas, ctx.rect, ctx.theme.dark);
         }
     }
 
@@ -1595,8 +1600,40 @@ fn place_of(cb: &crate::component::ControlBase) -> RectF {
     cb.zoom_rect(cb.bounds()).offset(t.x, t.y)
 }
 
-/// A luz do Liquid Glass sobre o controle: brilho na metade de cima, borda clara em cima e
-/// mais escura embaixo (a "espessura" do vidro).
+/// Os cantos do vidro: os do que o controle pinta (o `radius` próprio, um por canto inclusive, ou
+/// a forma do form) e, sem eles, o raio do estilo. O desfoque e a luz seguem os mesmos; antes, só
+/// o raio do estilo valia, e as pontas do vidro apareciam fora do painel arredondado.
+struct GlassShape {
+    radius: f32,
+    /// A forma que não é um retângulo de um raio só: o vidro é recortado nela.
+    outline: Option<crate::ClipShape>,
+}
+
+fn glass_shape(component: &dyn crate::Component, ctx: &PaintCtx<'_>) -> GlassShape {
+    match component.painted_shape() {
+        Some(shape @ (crate::ClipShape::Corners(_) | crate::ClipShape::Path(_))) => GlassShape { radius: 0.0, outline: Some(shape) },
+        Some(shape) => GlassShape { radius: shape.radius(ctx.rect), outline: None },
+        None => GlassShape { radius: ctx.style.radius, outline: None },
+    }
+}
+
+impl GlassShape {
+    /// Recorta na forma, se é preciso (`true`: quem chamou faz o `restore`).
+    fn begin(&self, canvas: &mut dyn Canvas, rect: RectF) -> bool {
+        let Some(shape) = &self.outline else { return false };
+        canvas.save();
+        shape.clip(canvas, rect);
+        true
+    }
+
+    fn paint_light(&self, canvas: &mut dyn Canvas, rect: RectF, dark: bool) {
+        match &self.outline {
+            Some(shape) => paint_glass_light_in(canvas, rect, shape, dark),
+            None => paint_glass_light(canvas, rect, self.radius, dark),
+        }
+    }
+}
+
 /// O lugar de um componente que entrou em pânico ao pintar: vermelho translúcido, com um X.
 fn paint_failure(canvas: &mut dyn Canvas, rect: RectF) {
     let red = crate::color::Color::rgb(220, 38, 38);
@@ -1607,16 +1644,23 @@ fn paint_failure(canvas: &mut dyn Canvas, rect: RectF) {
     canvas.draw_line(PointF::new(rect.right(), rect.y), PointF::new(rect.x, rect.bottom()), &stroke);
 }
 
+/// A luz do Liquid Glass sobre o controle: brilho na metade de cima, borda clara em cima e
+/// mais escura embaixo (a "espessura" do vidro).
 pub fn paint_glass_light(canvas: &mut dyn Canvas, rect: crate::RectF, radius: f32, dark: bool) {
+    paint_glass_light_in(canvas, rect, &crate::ClipShape::RoundRect(radius), dark);
+}
+
+/// Como [`paint_glass_light`], pelos cantos de `shape` (um raio por canto).
+fn paint_glass_light_in(canvas: &mut dyn Canvas, rect: crate::RectF, shape: &crate::ClipShape, dark: bool) {
     use crate::canvas::{Brush, GradientStop, Stroke};
     use crate::{Color, PointF};
     if rect.width <= 2.0 || rect.height <= 2.0 {
         return;
     }
     let shine = if dark { 0.16 } else { 0.42 };
-    canvas.fill_rect(
+    shape.fill(
+        canvas,
         rect,
-        radius,
         &Brush::Linear {
             start: PointF::new(0.0, rect.y),
             end: PointF::new(0.0, rect.y + rect.height * 0.6),
@@ -1632,8 +1676,15 @@ pub fn paint_glass_light(canvas: &mut dyn Canvas, rect: crate::RectF, radius: f3
             GradientStop::new(1.0, if dark { Color::WHITE.with_opacity(0.18) } else { Color::BLACK.with_opacity(0.10) }),
         ],
     };
-    let r = (radius - 0.5).max(0.0);
-    canvas.stroke_rect(rect.inflate(-0.5), r, &Stroke::new(edge, 1.0));
+    let (inner, stroke) = (rect.inflate(-0.5), Stroke::new(edge, 1.0));
+    match shape {
+        crate::ClipShape::RoundRect(radius) => canvas.stroke_rect(inner, (radius - 0.5).max(0.0), &stroke),
+        crate::ClipShape::Corners(c) => {
+            let less = |r: f32| (r - 0.5).max(0.0);
+            canvas.stroke_path(&crate::Path::corners(inner, crate::Bounds::new(less(c.left), less(c.top), less(c.right), less(c.bottom))), &stroke);
+        }
+        other => canvas.stroke_path(&other.outline(inner), &stroke),
+    }
 }
 
 /// O desenho de um controle espelhado (interface da direita para a esquerda): a origem vai

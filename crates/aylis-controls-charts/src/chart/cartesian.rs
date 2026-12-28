@@ -133,6 +133,13 @@ struct Point {
     x: f64,
     y: f64,
     base: f64,
+    /// Falta valor entre o ponto anterior e este: a linha e a área recomeçam aqui.
+    gap: bool,
+}
+
+/// Os trechos de uma linha: os pontos seguidos, sem um valor faltando entre eles.
+fn runs(points: &[Point]) -> impl Iterator<Item = &[Point]> {
+    points.chunk_by(|_, next| !next.gap)
 }
 
 /// Acima de quantos pontos por pixel da largura uma linha é reduzida.
@@ -163,7 +170,7 @@ pub(crate) struct Reduced {
     range: (usize, usize),
     columns: usize,
     window: (u64, u64),
-    picked: Vec<usize>,
+    picked: Vec<Picked>,
 }
 
 /// O primeiro índice em `0..len` em que `before` deixa de valer (`before` é verdadeiro e depois
@@ -184,7 +191,7 @@ fn partition(len: usize, before: impl Fn(usize) -> bool) -> usize {
 /// Os extremos da série (guardados por versão dos dados).
 fn summary(values: &[f64]) -> (f64, f64, f64) {
     let (mut lo, mut hi, mut min_pos) = (f64::MAX, f64::MIN, f64::MAX);
-    for &v in values {
+    for &v in values.iter().filter(|v| v.is_finite()) {
         lo = lo.min(v);
         hi = hi.max(v);
         if v > 0.0 {
@@ -239,6 +246,11 @@ fn stacks(chart: &Chart, data: &[Series], animating: bool) -> std::rc::Rc<Stacks
         let mut top = Vec::with_capacity(s.values.len());
         let (mut lo, mut hi, mut min_pos) = (f64::MAX, f64::MIN, f64::MAX);
         for (i, &v) in s.values.iter().enumerate() {
+            // O que falta não soma nem tem topo.
+            if !v.is_finite() {
+                top.push(f64::NAN);
+                continue;
+            }
             let a = if v >= 0.0 { &mut pos[i] } else { &mut neg[i] };
             let base = *a;
             *a += v;
@@ -309,19 +321,19 @@ fn loop_point_by_point() -> bool {
     *ON.get_or_init(|| std::env::var_os("AYLIS_CHART_LOOP_POINTS").is_some_and(|v| v == "1"))
 }
 
-/// Duas listas de índices em ordem crescente numa só, sem repetir.
-fn merge(a: &[usize], b: &[usize]) -> Vec<usize> {
+/// Duas listas de pontos em ordem crescente numa só, sem repetir.
+fn merge(a: &[Picked], b: &[Picked]) -> Vec<Picked> {
     let mut out = Vec::with_capacity(a.len() + b.len());
     let (mut i, mut j) = (0, 0);
     while i < a.len() || j < b.len() {
-        let next = if j >= b.len() || (i < a.len() && a[i] <= b[j]) {
+        let next = if j >= b.len() || (i < a.len() && a[i].0 <= b[j].0) {
             i += 1;
             a[i - 1]
         } else {
             j += 1;
             b[j - 1]
         };
-        if out.last() != Some(&next) {
+        if out.last().is_none_or(|l: &Picked| l.0 != next.0) {
             out.push(next);
         }
     }
@@ -339,29 +351,38 @@ struct Pending {
     ordered: bool,
 }
 
+/// Um ponto escolhido pela redução: o índice, e se faltam valores entre a coluna anterior e a dele
+/// (o buraco dentro de uma coluna é menor que um pixel e não aparece).
+type Picked = (usize, bool);
+
 /// Os índices de um trecho (o primeiro, o do menor, o do maior e o último), na ordem e sem
 /// repetir.
-fn flush(b: &mut [usize; 4], picked: &mut Vec<usize>) {
+fn flush(b: &mut [usize; 4], picked: &mut Vec<Picked>) {
     b.sort_unstable();
     for (k, &i) in b.iter().enumerate() {
         if k == 0 || i != b[k - 1] {
-            picked.push(i);
+            picked.push((i, k == 0 && picked.last().is_some_and(|(last, _)| last + 1 != i)));
         }
     }
 }
 
 /// Os índices de `first..=last` que ficam, `columns` colunas, `value(i)` o valor de cada
 /// índice e `column(i)` a coluna dele (crescente).
-fn reduce(value: impl Fn(usize) -> f64, first: usize, last: usize, columns: usize, column: impl Fn(usize) -> usize) -> Vec<usize> {
+fn reduce(value: impl Fn(usize) -> f64, first: usize, last: usize, columns: usize, column: impl Fn(usize) -> usize) -> Vec<Picked> {
     let mut picked = Vec::with_capacity(columns * 4 + 2);
+    // O que falta fica de fora: a faixa começa no primeiro valor.
+    let Some(first) = (first..=last).find(|&i| value(i).is_finite()) else { return picked };
     // O primeiro, o menor, o maior e o último da coluna atual.
     let mut bucket = [first; 4];
     let mut current = column(first);
     // O menor e o maior valor da coluna (sem recalcular o `value` deles a cada índice).
     let (mut lo, mut hi) = (value(first), value(first));
     for i in first + 1..=last {
-        let c = column(i);
         let v = value(i);
+        if !v.is_finite() {
+            continue;
+        }
+        let c = column(i);
         if c != current {
             flush(&mut bucket, &mut picked);
             bucket = [i; 4];
@@ -389,17 +410,18 @@ fn reduce(value: impl Fn(usize) -> f64, first: usize, last: usize, columns: usiz
 /// voltas diferentes do laço; aqui só se junta o que já era seguido, e o trecho cabe numa coluna,
 /// então o desenho sai igual e o custo segue o caminho na tela, não a série. `column(i)`: a
 /// coluna do índice, `None` sem X finito (o ponto fica sozinho, como no ponto por ponto).
-fn reduce_runs(value: impl Fn(usize) -> f64, len: usize, column: impl Fn(usize) -> Option<i64>) -> Vec<usize> {
+fn reduce_runs(value: impl Fn(usize) -> f64, len: usize, column: impl Fn(usize) -> Option<i64>) -> Vec<Picked> {
     let mut picked = Vec::new();
-    if len == 0 {
-        return picked;
-    }
-    let mut bucket = [0; 4];
-    let mut current = column(0);
-    let (mut lo, mut hi) = (value(0), value(0));
-    for i in 1..len {
-        let c = column(i);
+    let Some(first) = (0..len).find(|&i| value(i).is_finite()) else { return picked };
+    let mut bucket = [first; 4];
+    let mut current = column(first);
+    let (mut lo, mut hi) = (value(first), value(first));
+    for i in first + 1..len {
         let v = value(i);
+        if !v.is_finite() {
+            continue;
+        }
+        let c = column(i);
         if c.is_none() || c != current {
             flush(&mut bucket, &mut picked);
             bucket = [i; 4];
@@ -495,11 +517,19 @@ pub(super) fn paint(chart: &Chart, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, 
             }
         }
         let tops = stack.as_ref().map(|st| st.tops[si].as_slice());
+        // O último índice com ponto: um salto depois dele é um valor que falta. Sem o X (a data que
+        // não se lê), o ponto só não aparece, como antes.
+        let mut missing = false;
+        let mut started = false;
         let pts = s
             .values
             .iter()
             .enumerate()
             .filter_map(|(i, v)| {
+                if !v.is_finite() {
+                    missing = true;
+                    return None;
+                }
                 let x = if legacy_x {
                     *data[0].values.get(i)?
                 } else if numeric {
@@ -509,9 +539,15 @@ pub(super) fn paint(chart: &Chart, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, 
                 } else {
                     i as f64
                 };
+                if !x.is_finite() {
+                    missing = true;
+                    return None;
+                }
+                let gap = std::mem::take(&mut missing) && started && !chart.span_gaps;
+                started = true;
                 Some(match tops {
-                    Some(t) => Point { index: i, x, y: t[i], base: t[i] - v },
-                    None => Point { index: i, x, y: *v, base: 0.0 },
+                    Some(t) => Point { index: i, x, y: t[i], base: t[i] - v, gap },
+                    None => Point { index: i, x, y: *v, base: 0.0, gap },
                 })
             })
             .collect();
@@ -684,11 +720,21 @@ pub(super) fn paint(chart: &Chart, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, 
                 }
                 picked
             });
+            // O ponto sem X (só no fora de ordem) não aparece, e a linha para nele.
+            let mut missing = false;
             series_pts[p.at].2 = picked
                 .into_iter()
-                .map(|i| match tops {
-                    Some(t) => Point { index: i, x: x_of(i), y: t[i], base: t[i] - values[i] },
-                    None => Point { index: i, x: x_of(i), y: values[i], base: 0.0 },
+                .filter_map(|(i, gap)| {
+                    let x = x_of(i);
+                    if !x.is_finite() {
+                        missing = true;
+                        return None;
+                    }
+                    let gap = (std::mem::take(&mut missing) || gap) && !chart.span_gaps;
+                    Some(match tops {
+                        Some(t) => Point { index: i, x, y: t[i], base: t[i] - values[i], gap },
+                        None => Point { index: i, x, y: values[i], base: 0.0, gap },
+                    })
                 })
                 .collect();
         }
@@ -748,7 +794,9 @@ pub(super) fn paint(chart: &Chart, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, 
     let slot = match x_axis {
         XAxis::Category(n) => plot.width / (n.max(1) as f64 * span) as f32,
         _ => {
-            let count = series_pts.iter().map(|(_, _, p)| p.len()).max().unwrap_or(1).max(1);
+            // (Os que faltam também têm lugar; nas reduzidas, os pontos que ficaram.)
+            let places = |k: usize| if pending.iter().any(|p| p.at == k) { series_pts[k].2.len() } else { data[series_pts[k].0].values.len() };
+            let count = (0..series_pts.len()).map(places).max().unwrap_or(1).max(1);
             plot.width / (count as f64 * span) as f32
         }
     };
@@ -846,31 +894,37 @@ pub(super) fn paint(chart: &Chart, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, 
         if fill == SeriesFill::None {
             continue;
         }
-        let top: Vec<PointF> = pts.iter().map(|p| pixel(*si, p)).collect();
-        let mut path = line_path(&top, chart.stepped, chart.tension);
         let axis = axis_of(*si);
-        let bottom: Vec<PointF> = match fill {
-            // Empilhado: até a série de baixo.
-            SeriesFill::Origin if stacked(kind) => pts.iter().map(|p| base_pixel(*si, p)).collect(),
-            SeriesFill::Origin => vec![PointF::new(top[top.len() - 1].x, y_px(axis, axis.base())), PointF::new(top[0].x, y_px(axis, axis.base()))],
-            SeriesFill::Start => vec![PointF::new(top[top.len() - 1].x, plot.bottom()), PointF::new(top[0].x, plot.bottom())],
-            SeriesFill::End => vec![PointF::new(top[top.len() - 1].x, plot.y), PointF::new(top[0].x, plot.y)],
-            SeriesFill::Series(j) => match series_pts.iter().find(|(sj, _, _)| *sj == j) {
-                Some((sj, _, other)) => other.iter().map(|p| pixel(*sj, p)).collect(),
-                None => continue,
-            },
-            SeriesFill::None => continue,
-        };
-        // A borda de baixo, de trás para a frente.
-        let mut back = bottom;
-        if back.len() > 2 || matches!(fill, SeriesFill::Series(_)) || (stacked(kind) && fill == SeriesFill::Origin) {
-            back.reverse();
+        // Um pedaço por trecho sem valores faltando.
+        let whole = pts.len();
+        for pts in runs(pts) {
+            let top: Vec<PointF> = pts.iter().map(|p| pixel(*si, p)).collect();
+            let mut path = line_path(&top, chart.stepped, chart.tension);
+            let (first, last) = (top[0], top[top.len() - 1]);
+            let flat = |y: f32| vec![PointF::new(last.x, y), PointF::new(first.x, y)];
+            // A borda de baixo, de trás para a frente.
+            let back: Vec<PointF> = match fill {
+                // Empilhado: até a série de baixo.
+                SeriesFill::Origin if stacked(kind) => pts.iter().rev().map(|p| base_pixel(*si, p)).collect(),
+                SeriesFill::Origin => flat(y_px(axis, axis.base())),
+                SeriesFill::Start => flat(plot.bottom()),
+                SeriesFill::End => flat(plot.y),
+                SeriesFill::Series(j) => match series_pts.iter().find(|(sj, _, _)| *sj == j) {
+                    // Só a parte da outra debaixo deste trecho (inteira, a outra inteira).
+                    Some((sj, _, other)) => {
+                        let (from, to) = (pts[0].index, pts[pts.len() - 1].index);
+                        other.iter().rev().filter(|p| pts.len() == whole || (from..=to).contains(&p.index)).map(|p| pixel(*sj, p)).collect()
+                    }
+                    None => continue,
+                },
+                SeriesFill::None => continue,
+            };
+            for p in &back {
+                path.line_to(p.x, p.y);
+            }
+            path.close();
+            canvas.fill_path(&path, &Brush::Solid(chart.color(ctx, *si).with_opacity(chart.area_opacity.clamp(0.0, 1.0))));
         }
-        for p in &back {
-            path.line_to(p.x, p.y);
-        }
-        path.close();
-        canvas.fill_path(&path, &Brush::Solid(chart.color(ctx, *si).with_opacity(chart.area_opacity.clamp(0.0, 1.0))));
     }
 
     // Barras: agrupadas no lugar do rótulo (empilhadas, uma por cima da outra).
@@ -912,12 +966,23 @@ pub(super) fn paint(chart: &Chart, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, 
         }
         let s = &data[*si];
         let color = chart.color(ctx, *si);
-        let screen: Vec<PointF> = pts.iter().map(|p| pixel(*si, p)).collect();
-        let path = line_path(&screen, chart.stepped, chart.tension);
-        canvas.stroke_path(&path, &Stroke::new(color, s.width.unwrap_or(2.5)).dashed(s.dash.clone()).round());
-        for (p, at) in pts.iter().zip(&screen) {
-            let rad = if hovered_column == Some(p.index) { 5.0 } else { 3.5 };
-            draw_point(canvas, s.point, *at, rad, color, ctx.style.fill);
+        let stroke = Stroke::new(color, s.width.unwrap_or(2.5)).dashed(s.dash.clone()).round();
+        // Um trecho por vez: a linha para no valor que falta e recomeça no próximo.
+        let whole = pts.len();
+        for pts in runs(pts) {
+            let screen: Vec<PointF> = pts.iter().map(|p| pixel(*si, p)).collect();
+            // O valor sozinho entre dois vazios: um ponto, mesmo na série sem marcadores (uma linha
+            // de um ponto só não aparece).
+            if screen.len() == 1 && whole > 1 && s.point == PointStyle::None {
+                let r = (stroke.width / 2.0 + 0.5).max(2.0);
+                canvas.fill_ellipse(RectF::new(screen[0].x - r, screen[0].y - r, r * 2.0, r * 2.0), &Brush::Solid(color));
+                continue;
+            }
+            canvas.stroke_path(&line_path(&screen, chart.stepped, chart.tension), &stroke);
+            for (p, at) in pts.iter().zip(&screen) {
+                let rad = if hovered_column == Some(p.index) { 5.0 } else { 3.5 };
+                draw_point(canvas, s.point, *at, rad, color, ctx.style.fill);
+            }
         }
     }
 
@@ -1010,7 +1075,7 @@ fn paint_horizontal(chart: &Chart, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, 
     }
     let (mut lo, mut hi, mut min_pos) = (f64::MAX, f64::MIN, f64::MAX);
     for &si in &visible {
-        for v in &data[si].values {
+        for v in data[si].values.iter().filter(|v| v.is_finite()) {
             lo = lo.min(*v);
             hi = hi.max(*v);
             if *v > 0.0 {
@@ -1021,7 +1086,7 @@ fn paint_horizontal(chart: &Chart, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, 
     // Empilhadas (`stacked`): a escala vai até a soma de cada linha.
     if chart.stacked {
         for i in 0..n {
-            let (neg, pos) = visible.iter().filter_map(|&si| data[si].values.get(i)).fold((0.0, 0.0), |(a, b), v| if *v < 0.0 { (a + v, b) } else { (a, b + v) });
+            let (neg, pos) = visible.iter().filter_map(|&si| data[si].value(i)).fold((0.0, 0.0), |(a, b), v| if v < 0.0 { (a + v, b) } else { (a, b + v) });
             lo = lo.min(neg);
             hi = hi.max(pos);
         }
@@ -1059,26 +1124,31 @@ fn paint_horizontal(chart: &Chart, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, 
         }
         let mut tip = PointF::new(plot.x, y + row / 2.0);
         let (mut pos, mut neg) = (axis.base(), axis.base());
+        let mut any = false;
         for (k, &si) in visible.iter().enumerate() {
-            let Some(v) = data[si].values.get(i) else { continue };
+            let Some(v) = data[si].value(i) else { continue };
+            any = true;
             let (top, height, from, to) = if chart.stacked {
                 // Uma barra só por linha, cada série continuando a anterior.
-                let from = if *v < 0.0 { neg } else { pos };
+                let from = if v < 0.0 { neg } else { pos };
                 let to = from + v;
-                if *v < 0.0 { neg = to } else { pos = to }
+                if v < 0.0 { neg = to } else { pos = to }
                 (y + (row - group) / 2.0, group, from, to)
             } else {
-                (y + (row - group) / 2.0 + bar_h * k as f32, bar_h, axis.base(), *v)
+                (y + (row - group) / 2.0 + bar_h * k as f32, bar_h, axis.base(), v)
             };
             let (x0, x1) = (x_px(from), x_px(to));
             let rect = RectF::from_points(PointF::new(x0, top + 1.0), PointF::new(x1, top + height - 1.0));
             canvas.fill_rect(rect, if chart.stacked { 0.0 } else { 3.0_f32.min(height / 3.0) }, &Brush::Solid(chart.color(ctx, si)));
             if chart.show_values {
-                values.push(BarValue { text: short(*v), bar: rect, color: chart.color(ctx, si), room: height, up: x1 >= x0, inside: chart.stacked });
+                values.push(BarValue { text: short(v), bar: rect, color: chart.color(ctx, si), room: height, up: x1 >= x0, inside: chart.stacked });
             }
             tip.x = tip.x.max(x1.max(x0));
         }
-        hits.push(Hit { shape: Shape::Column(RectF::new(plot.x, y, plot.width, row)), series: 0, index: i, at: tip });
+        // Sem valor em nenhuma série, a linha não tem dica.
+        if any {
+            hits.push(Hit { shape: Shape::Column(RectF::new(plot.x, y, plot.width, row)), series: 0, index: i, at: tip });
+        }
     }
     for v in &values {
         v.paint_lying(canvas, ctx, plot);
@@ -1478,10 +1548,17 @@ mod tests {
         let values = [5.0, 1.0, 9.0, 4.0, 3.0, 7.0, 2.0, 8.0, 6.0];
         let columns = [Some(0), Some(0), Some(0), Some(0), Some(1), Some(0), None, Some(0), Some(0)];
         let picked = super::reduce_runs(|i| values[i], values.len(), |i| columns[i]);
-        assert_eq!(picked, vec![0, 1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(picked, [0, 1, 2, 3, 4, 5, 6, 7, 8].map(|i| (i, false)));
         let values = [5.0, 1.0, 9.0, 4.0, 3.0, 2.0];
         let picked = super::reduce_runs(|i| values[i], values.len(), |_| Some(3));
-        assert_eq!(picked, vec![0, 1, 2, 5]);
+        assert_eq!(picked, [0, 1, 2, 5].map(|i| (i, false)));
+        // O que falta não é escolhido, e só conta como buraco entre dois trechos.
+        let values = [5.0, f64::NAN, 9.0, f64::NAN, 3.0, 2.0];
+        let picked = super::reduce_runs(|i| values[i], values.len(), |i| Some(i as i64 / 4));
+        assert_eq!(picked, [(0, false), (2, false), (4, true), (5, false)]);
+        let picked = super::reduce(|i| values[i], 0, 5, 2, |i| i / 4);
+        assert_eq!(picked, [(0, false), (2, false), (4, true), (5, false)]);
+        assert!(super::reduce(|_| f64::NAN, 0, 5, 2, |i| i / 4).is_empty());
     }
 
     /// O X em ordem, fora de ordem e sem nenhum finito.

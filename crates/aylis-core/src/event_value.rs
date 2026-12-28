@@ -100,6 +100,16 @@ impl EventValue for Color {
     }
 }
 
+impl EventValue for crate::Bounds {
+    const ARG: EventArg = EventArg::Value(PropKind::Bounds);
+    fn from_args(args: &EventArgs) -> Option<Self> {
+        match args {
+            EventArgs::Value(v) => v.to_bounds().ok(),
+            _ => None,
+        }
+    }
+}
+
 impl EventValue for Option<Date> {
     const ARG: EventArg = EventArg::Value(PropKind::Date);
     fn from_args(args: &EventArgs) -> Option<Self> {

@@ -12,6 +12,34 @@ fn zoom_that_fits(size: (f64, f64), work: (f64, f64)) -> f64 {
     fits(size.0, work.0 - FRAME.0).min(fits(size.1, work.1 - FRAME.1)).max(1.0)
 }
 
+/// Onde cabe a janela do form com `fit_to_screen`, em pixels.
+struct FitArea {
+    work: (PhysicalPosition<i32>, PhysicalSize<u32>),
+    scale: f64,
+    /// A largura e a altura da moldura (zero na janela sem ela).
+    frame: (f64, f64),
+}
+
+impl FitArea {
+    /// O tamanho de dentro da janela (`size`, na escala `scale`) limitado à área.
+    fn size(&self, size: (f64, f64), scale: f64) -> (f64, f64) {
+        let limit = |size: f64, work: u32, frame: f64| size.min(((f64::from(work) - frame) / scale).max(1.0));
+        (limit(size.0, self.work.1.width, self.frame.0), limit(size.1, self.work.1.height, self.frame.1))
+    }
+
+    /// O canto em que a janela de `size` por dentro fica inteira na área. Sem um pedido (`at`), só
+    /// a que ocupa a área toda numa direção tem o canto escolhido aqui; as outras ficam com o do
+    /// sistema.
+    fn position(&self, at: Option<PhysicalPosition<i32>>, size: (f64, f64), scale: f64) -> Option<PhysicalPosition<i32>> {
+        let (origin, work) = self.work;
+        let outer = ((size.0 * scale + self.frame.0).round() as i32, (size.1 * scale + self.frame.1).round() as i32);
+        let fills = outer.0 >= work.width as i32 || outer.1 >= work.height as i32;
+        let at = at.or_else(|| fills.then_some(origin))?;
+        let inside = |at: i32, origin: i32, work: u32, outer: i32| at.min(origin + work as i32 - outer).max(origin);
+        Some(PhysicalPosition::new(inside(at.x, origin.x, work.width, outer.0), inside(at.y, origin.y, work.height, outer.1)))
+    }
+}
+
 impl App {
     /// A área útil, em pontos, do monitor em que a janela de `form` vai abrir: o da janela dona ou
     /// o principal.
@@ -38,6 +66,21 @@ impl App {
         self.ui.set_form_zoom_limit(form, Some(zoom_that_fits(size, work) as f32));
     }
 
+    /// `fit_to_screen`: a área útil do monitor em que o form vai abrir (o `monitor` dele, o da dona
+    /// ou o principal) e a moldura da janela nele, em pixels. `None`: desligado.
+    fn fit_area(&self, event_loop: &ActiveEventLoop, form: ComponentId) -> Option<FitArea> {
+        if SINGLE_SURFACE || !matches!(self.ui.get_prop(form, "fit_to_screen"), Ok(PropValue::Bool(true))) {
+            return None;
+        }
+        let chosen = crate::window_commands::monitor_index(&self.ui, form).and_then(|i| event_loop.available_monitors().nth(i));
+        let owner = || self.ui.form_owner(form).and_then(|o| self.window_of(o)).and_then(|w| w.window.current_monitor());
+        let monitor = chosen.or_else(owner).or_else(|| event_loop.primary_monitor())?;
+        let framed = !matches!(self.enum_prop(form, "border_style").as_str(), "none" | "custom") && self.form_shape(form).is_none();
+        let scale = monitor.scale_factor();
+        let frame = if framed { (FRAME.0 * scale, FRAME.1 * scale) } else { (0.0, 0.0) };
+        Some(FitArea { work: self.work_rect(&monitor), scale, frame })
+    }
+
     /// Atributos da janela de um form: título, tamanho, borda e posição.
     pub(crate) fn attributes(&self, event_loop: &ActiveEventLoop, form: ComponentId) -> WindowAttributes {
         let (width, height) = self.ui.control(form).map_or((640.0, 480.0), |cb| (cb.width(), cb.height()));
@@ -52,7 +95,11 @@ impl App {
             room.map_or(size * zoom, |r| (size * zoom).min((r - frame).max(size)))
         };
         let window = (grown(width, room.map(|r| r.0), FRAME.0), grown(height, room.map(|r| r.1), FRAME.1));
-        let size: winit::dpi::Size = if physical { PhysicalSize::new(width as f64, height as f64).into() } else { LogicalSize::new(window.0, window.1).into() };
+        // Em pixels físicos, o tamanho desenhado, sem o zoom.
+        let window = if physical { (f64::from(width), f64::from(height)) } else { window };
+        let fit = self.fit_area(event_loop, form);
+        let window = fit.as_ref().map_or(window, |f| f.size(window, if physical { 1.0 } else { f.scale }));
+        let size: winit::dpi::Size = if physical { PhysicalSize::new(window.0, window.1).into() } else { LogicalSize::new(window.0, window.1).into() };
         let mut attributes = Window::default_attributes()
             .with_title(self.title(form))
             // A barra de título do sistema clara ou escura como o tema (no Windows, pelo DWM;
@@ -163,7 +210,7 @@ impl App {
             _ => {}
         }
         // O tamanho em que a janela aparece (com o zoom), para o centro e os cantos.
-        let shown = if physical { (f64::from(width), f64::from(height)) } else { window };
+        let shown = window;
         let position = match self.enum_prop(form, "position").as_str() {
             _ if saved.is_some() => saved.map(|p| PhysicalPosition::new(p.x, p.y)),
             // `left`/`top` a partir do canto do monitor pedido (sem ele, da área de trabalho).
@@ -227,6 +274,11 @@ impl App {
                 let work = monitor.or_else(|| chosen.clone()).or_else(|| event_loop.primary_monitor()).map(|m| self.work_rect(&m));
                 area.map(|area| centered_inside(area, work.unwrap_or(area), ((shown.0 * scale) as i32, (shown.1 * scale) as i32)))
             }
+        };
+        // `fit_to_screen`: a janela inteira dentro da área útil, com a moldura.
+        let position = match &fit {
+            Some(f) if saved.is_none() => f.position(position, shown, if physical { 1.0 } else { f.scale }),
+            _ => position,
         };
         if let Some(p) = position {
             attributes = attributes.with_position(p);
@@ -416,9 +468,12 @@ impl App {
             }
         }
         #[cfg(windows)]
-        if let Some(fullscreen) = fullscreen_later.filter(|_| !self.spans_full_screen(form)) {
-            window.set_fullscreen(Some(fullscreen));
-        }
+        let maximized_before_full = match fullscreen_later.filter(|_| !self.spans_full_screen(form)) {
+            Some(fullscreen) => crate::window_commands::enter_full_screen(&window, fullscreen),
+            None => false,
+        };
+        #[cfg(not(windows))]
+        let maximized_before_full = false;
         if self.enum_prop(form, "window_state") == "minimized" {
             window.set_minimized(true);
         }
@@ -477,6 +532,7 @@ impl App {
             last_draw: f64::NEG_INFINITY,
             minimized: false,
             monitor_asked: crate::window_commands::monitor_index(&self.ui, form).into(),
+            maximized_before_full: maximized_before_full.into(),
             dark_title: self.ui.theme().dark,
             span: None,
             focused: false,
@@ -827,6 +883,23 @@ fn centered_inside(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `fit_to_screen`: 1920 x 1040 de área útil a 150%, com a barra de tarefas em cima (40 px).
+    #[test]
+    fn a_window_larger_than_the_screen_opens_inside_it() {
+        let area = FitArea { work: (PhysicalPosition::new(100, 40), PhysicalSize::new(1920, 1040)), scale: 1.5, frame: (24.0, 60.0) };
+        // Só o que passa encolhe: 1920 - 24 = 1896 px = 1264 pontos; 980 px = 653,3.
+        let size = area.size((1500.0, 400.0), 1.5);
+        assert_eq!(size, (1264.0, 400.0));
+        assert_eq!(area.size((800.0, 600.0), 1.5), (800.0, 600.0));
+        assert!((area.size((800.0, 900.0), 1.5).1 - 653.33).abs() < 0.01);
+        // A que ocupa a largura toda começa no canto; a pedida para fora volta para dentro.
+        assert_eq!(area.position(None, size, 1.5), Some(PhysicalPosition::new(100, 40)));
+        assert_eq!(area.position(None, (800.0, 600.0), 1.5), None, "a que cabe fica onde o sistema põe");
+        assert_eq!(area.position(Some(PhysicalPosition::new(1900, 900)), (800.0, 600.0), 1.5), Some(PhysicalPosition::new(100 + 1920 - 1224, 40 + 1040 - 960)));
+        // Em pixels físicos, a escala é 1.
+        assert_eq!(area.size((3000.0, 500.0), 1.0), (1896.0, 500.0));
+    }
 
     #[test]
     fn a_zoomed_dialog_fits_the_screen() {

@@ -316,6 +316,16 @@ pub struct Form {
     pub char_map: String,
     /// O form recebe as teclas antes do controle com foco (`on_key_down` e `on_key_press`).
     pub key_preview: bool,
+    /// O conteúdo do form nunca rola: nem com o dedo ou a roda, nem para trazer à vista o campo
+    /// que o teclado do celular cobriria. Para a tela que o app mesmo organiza (um mapa, um jogo,
+    /// um vídeo, uma lista que já rola por dentro). Desligado (o padrão), o form rola quando o
+    /// conteúdo não cabe na parte visível. As caixas que rolam dentro dele não mudam.
+    pub fixed_content: bool,
+    /// Computador: a janela que passaria da área útil do monitor (a tela sem a barra de tarefas,
+    /// contando a escala e o zoom) abre do tamanho dela, e inteira dentro dela. O `min_width` e o
+    /// `min_height` valem mais. Desligado (o padrão), abre do tamanho desenhado. Não muda a janela
+    /// já aberta nem a que reabre no lugar guardado (`remember_placement`).
+    pub fit_to_screen: bool,
     /// O zoom deste form (1 = normal), vezes o do app ([`Ui::set_zoom`]): tudo nele fica
     /// maior ou menor e o layout se refaz no espaço da janela.
     pub zoom: f32,
@@ -539,6 +549,8 @@ impl Form {
             chars_override: false,
             char_map: String::new(),
             key_preview: false,
+            fixed_content: false,
+            fit_to_screen: false,
             zoom: 1.0,
             monitor: -1,
             remember_placement: false,
@@ -641,6 +653,8 @@ impl Component for Form {
         chars_override: bool => "Keyboard",
         char_map: String => "Keyboard",
         key_preview: bool => "Keyboard",
+        fixed_content: bool => "Behavior",
+        fit_to_screen: bool => "Layout",
         zoom: f32 => "Appearance",
         monitor: i64 [min(-1.0), max(64.0)] => "Layout",
         remember_placement: bool => "Behavior",
@@ -659,7 +673,7 @@ impl Component for Form {
         orientation: aylis_core::FormOrientation => "Layout",
         host: Option<ComponentId> => "Behavior",
         dockable: bool => "Behavior";
-        events: on_show: (), on_window_created: (), on_close: (), on_close_query, on_back, on_activate: (), on_deactivate: (), on_minimize: (), on_restore: (), on_navigate: String, on_gpu_change: String, on_dock: Option<ComponentId>, on_undock: (), on_files_drop: Vec<String>, on_view_change: String, on_topmost_lost: TopmostLost, on_scale_change: f64, on_monitor_change: i64, on_resize_end: (), on_visibility_change: aylis_core::FormVisibility;
+        events: on_show: (), on_window_created: (), on_close: (), on_close_query, on_back, on_activate: (), on_deactivate: (), on_minimize: (), on_restore: (), on_navigate: String, on_gpu_change: String, on_dock: Option<ComponentId>, on_undock: (), on_files_drop: Vec<String>, on_view_change: String, on_topmost_lost: TopmostLost, on_scale_change: f64, on_monitor_change: i64, on_resize_end: (), on_visibility_change: aylis_core::FormVisibility, on_safe_area_change: aylis_core::Bounds;
         computed: client_width: f32 => client_width / set_client_width, client_height: f32 => client_height / set_client_height
     }
 
@@ -763,6 +777,10 @@ impl Component for Form {
     fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
         if name == "zoom" {
             ctx.ui.mark_zoom_changed();
+        }
+        // O form já rolado volta ao começo.
+        if name == "fixed_content" {
+            ctx.ui.invalidate();
         }
         // A orientação com o app aberto: o pedido é calculado na hora, e a plataforma aplica no
         // próximo quadro.
@@ -2822,6 +2840,10 @@ impl Component for ProgressBar {
 impl aylis_core::LayoutHooks for Form {
     fn holds_children(&self) -> bool {
         true
+    }
+
+    fn scrolls_content(&self) -> bool {
+        !self.fixed_content
     }
 }
 

@@ -230,6 +230,15 @@ pub trait Component: Any {
         }
     }
 
+    /// O [`notification`](Component::notification) de todos os que saíram juntos, numa chamada
+    /// só por componente vivo: liberar uma linha de 300 peças num app de 40 mil fazia 12 milhões
+    /// de chamadas indiretas. Não precisa ser reescrito.
+    fn notifications(&mut self, freed: &[ComponentId]) {
+        for &id in freed {
+            self.notification(id);
+        }
+    }
+
     /// Pinta o controle. O canvas já está na origem do controle; `ctx.rect` é a área dele.
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
         if let Some(inner) = self.inner() {
@@ -788,6 +797,12 @@ pub trait LayoutHooks {
     /// própria altura (`auto_height`) fica com a altura declarada. Padrão: não é.
     fn holds_children(&self) -> bool {
         false
+    }
+
+    /// O form rola (o dedo, a roda, o "trazer à vista" do teclado) quando o conteúdo passa da
+    /// parte visível. `false` (o `fixed_content` do `Form`): nunca rola. Só vale no form.
+    fn scrolls_content(&self) -> bool {
+        true
     }
 
     /// Acompanha os filhos que mudam em execução: o núcleo chama o

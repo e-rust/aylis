@@ -449,6 +449,12 @@ name = "window_monitor_and_minimize"
 harness = false
 required-features = ["cpu"]
 
+# A tela cheia pedida com a janela maximizada, e a volta: janela real (fora do `test-all`).
+[[test]]
+name = "fullscreen_from_maximized"
+harness = false
+required-features = ["cpu"]
+
 # A janela minimizada com algo para pintar deixa o laço dormir: janela real (fora do `test-all`).
 [[test]]
 name = "minimized_sleeps"

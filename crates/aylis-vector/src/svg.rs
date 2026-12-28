@@ -8,17 +8,22 @@
 //! `<clipPath>`), máscara (`mask` com `<mask>`, de luminância ou de alfa), atributos ou
 //! `style="..."`.
 //!
+//! E o `<text>`, com `<tspan>`: `x`, `y`, `dx`, `dy`, `font-size`, `font-family`, `font-weight`,
+//! `font-style`, `fill`, `text-anchor` e o `dominant-baseline` do meio. As letras são as do
+//! [`Canvas`] (as fontes do app e do sistema). No texto, o gradiente vira a cor do meio dele, e o
+//! contorno, a posição por letra, o `textPath` e o texto dentro de um `<clipPath>` são ignorados.
+//!
 //! O recorte, a máscara e o padrão são feitos aqui, com as formas, os recortes e as máscaras do
 //! [`Canvas`] (e não rasterizados à parte): saem iguais no Direct2D, no Skia e no Canvas 2D.
 //! Um SVG com eles é guardado como imagem pelo [`render`](SvgImage::render) enquanto nada muda
 //! (o controle `Svg` guarda sempre).
 //!
-//! Fica de fora: texto, filtros, imagens, marcadores e folhas `<style>`.
+//! Fica de fora: filtros, imagens, marcadores e folhas `<style>`.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use aylis_core::{Brush, Canvas, Color, GradientStop, LineCap, LineJoin, Path, PointF, RectF, Stroke};
+use aylis_core::{Brush, Canvas, Color, FontSpec, FontWeight, GradientStop, LineCap, LineJoin, Path, PointF, RectF, Stroke, TextAlign, TextStyle, Trimming};
 use roxmltree::{Document, Node};
 
 use crate::geom::{Affine, has_figures, rect_path};
@@ -49,7 +54,61 @@ struct Shape {
 #[derive(Clone, Debug)]
 enum Item {
     Shape(Shape),
+    Text(Text),
     Group(Arc<Group>),
+}
+
+/// O ponto do texto que fica no `x` (o `text-anchor`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Anchor {
+    #[default]
+    Start,
+    Middle,
+    End,
+}
+
+/// Uma linha de texto: os trechos seguidos a partir de um ponto (o `<text>`, ou o `<tspan>` que
+/// tem `x` ou `y` próprio).
+#[derive(Clone, Debug)]
+struct Text {
+    /// A linha de base começa aqui (no meio ou no fim, pelo `anchor`), nas coordenadas do elemento.
+    at: PointF,
+    anchor: Anchor,
+    /// Das coordenadas do elemento para as da lista onde ele está.
+    to_parent: Affine,
+    runs: Vec<TextRun>,
+    id: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+struct TextRun {
+    text: String,
+    /// O `dx` e o `dy`, a partir do fim do trecho anterior.
+    shift: PointF,
+    font: FontSpec,
+    fill: Option<Paint>,
+    /// O `y` é o meio da linha, e não a linha de base (`dominant-baseline: middle`).
+    middle: bool,
+}
+
+/// Quanto da altura da linha fica acima da linha de base (a subida das fontes de interface: o
+/// `text_baseline` do `Label` usa a mesma).
+const ASCENT: f32 = 0.8;
+
+impl Text {
+    /// A caixa do texto nas coordenadas da lista, com `em` de largura por letra: a leitura não tem
+    /// as fontes, então é uma estimativa.
+    fn bounds(&self, em: f32) -> RectF {
+        let width: f32 = self.runs.iter().map(|r| r.text.chars().count() as f32 * r.font.size * em + r.shift.x.abs()).sum();
+        let size = self.runs.iter().map(|r| r.font.size).fold(0.0, f32::max);
+        let drop: f32 = self.runs.iter().map(|r| r.shift.y.abs()).sum();
+        let x = match self.anchor {
+            Anchor::Start => self.at.x,
+            Anchor::Middle => self.at.x - width / 2.0,
+            Anchor::End => self.at.x - width,
+        };
+        self.to_parent.bounds(RectF::new(x, self.at.y - size - drop, width, size * 1.25 + drop * 2.0))
+    }
 }
 
 /// Um elemento com `clip-path` ou `mask`: o que ele desenha e o que o recorta. Tudo nas
@@ -120,6 +179,9 @@ struct Inherited {
     color: Option<Color>,
     id: Option<String>,
     fixed_stroke: bool,
+    font: FontSpec,
+    anchor: Anchor,
+    middle: bool,
 }
 
 impl Default for Inherited {
@@ -138,6 +200,9 @@ impl Default for Inherited {
             color: None,
             id: None,
             fixed_stroke: false,
+            font: FontSpec::new("", 16.0),
+            anchor: Anchor::Start,
+            middle: false,
         }
     }
 }
@@ -172,6 +237,39 @@ fn length(s: &str, percent_of: f32) -> Option<f32> {
         "mm" => v * 96.0 / 25.4,
         "em" | "rem" => v * 16.0,
         _ => v,
+    })
+}
+
+/// Uma medida do texto: o `em` e o `%` são do tamanho da letra.
+fn text_length(s: &str, font_size: f32) -> Option<f32> {
+    // Uma lista (um valor por letra): só o primeiro.
+    let s = s.split([',', ' ']).find(|v| !v.is_empty())?;
+    match s.strip_suffix("em").filter(|v| !v.ends_with('r')) {
+        Some(em) => em.trim().parse::<f32>().ok().map(|v| v * font_size),
+        None => length(s, font_size),
+    }
+}
+
+/// A primeira família da lista do `font-family` (vazio, a do sistema: as genéricas).
+fn font_family(list: &str) -> String {
+    let first = list.split(',').map(|f| f.trim().trim_matches(['"', '\''])).find(|f| !f.is_empty()).unwrap_or("");
+    if matches!(first, "serif" | "sans-serif" | "monospace" | "cursive" | "fantasy" | "system-ui" | "inherit") { String::new() } else { first.to_string() }
+}
+
+fn font_weight(v: &str) -> Option<FontWeight> {
+    Some(match v {
+        "normal" => FontWeight::Normal,
+        "bold" | "bolder" => FontWeight::Bold,
+        "lighter" => FontWeight::Light,
+        n => match n.parse::<u32>().ok()? {
+            0..=250 => FontWeight::Thin,
+            251..=350 => FontWeight::Light,
+            351..=450 => FontWeight::Normal,
+            451..=550 => FontWeight::Medium,
+            551..=650 => FontWeight::SemiBold,
+            651..=800 => FontWeight::Bold,
+            _ => FontWeight::Black,
+        },
     })
 }
 
@@ -361,6 +459,7 @@ fn items_bounds(items: &[Item]) -> Option<RectF> {
     for item in items {
         match item {
             Item::Shape(s) => add(s.path.bounds()),
+            Item::Text(t) => add(t.bounds(0.55)),
             Item::Group(g) => {
                 if let Some(b) = items_bounds(&g.items) {
                     add(b);
@@ -377,6 +476,7 @@ fn items_reach(items: &[Item]) -> Option<RectF> {
     for item in items {
         let b = match item {
             Item::Shape(s) => Some(s.path.bounds().inflate(s.stroke.as_ref().map_or(0.0, |(_, st)| st.width / 2.0 * 1.5))),
+            Item::Text(t) => Some(t.bounds(1.0)),
             Item::Group(g) => items_reach(&g.items),
         };
         if let Some(b) = b {
@@ -400,6 +500,7 @@ fn unit_box(b: RectF) -> Affine {
 fn costly(items: &[Item]) -> bool {
     items.iter().any(|i| match i {
         Item::Group(_) => true,
+        Item::Text(_) => false,
         Item::Shape(s) => matches!(s.fill, Some(Paint::Pattern(..))) || matches!(s.stroke, Some((Paint::Pattern(..), _))),
     })
 }
@@ -517,7 +618,7 @@ impl<'a> Reader<'a> {
             .into_iter()
             .filter_map(|i| match i {
                 Item::Shape(s) => Some(s.path),
-                Item::Group(_) => None,
+                Item::Text(_) | Item::Group(_) => None,
             })
             .collect()
     }
@@ -588,7 +689,97 @@ impl<'a> Reader<'a> {
         if let Some(c) = prop(node, "color").and_then(css_color) {
             s.color = Some(c);
         }
+        if let Some(v) = prop(node, "font-size").and_then(|v| text_length(v, parent.font.size)).filter(|v| *v > 0.0) {
+            s.font.size = v;
+        }
+        if let Some(v) = prop(node, "font-family") {
+            s.font.family = font_family(v);
+        }
+        if let Some(v) = prop(node, "font-weight").and_then(font_weight) {
+            s.font.weight = v;
+        }
+        if let Some(v) = prop(node, "font-style") {
+            s.font.italic = matches!(v, "italic" | "oblique");
+        }
+        if let Some(v) = prop(node, "text-anchor") {
+            s.anchor = match v {
+                "middle" => Anchor::Middle,
+                "end" => Anchor::End,
+                _ => Anchor::Start,
+            };
+        }
+        if let Some(v) = prop(node, "dominant-baseline") {
+            s.middle = matches!(v, "middle" | "central");
+        }
         s
+    }
+
+    /// O `<text>`: os trechos dele e dos `<tspan>`, uma linha por ponto de partida.
+    fn text(&mut self, node: Node<'a, 'a>, m: Affine, style: &Inherited, opacity: f32, depth: usize) {
+        let start = Text { at: PointF::ZERO, anchor: style.anchor, to_parent: m, runs: Vec::new(), id: style.id.clone() };
+        let mut lines = vec![start];
+        self.text_runs(node, m, style, opacity, depth, &mut lines);
+        for mut line in lines {
+            // O espaço do fim da linha não conta (o `text-anchor` mede as letras).
+            while let Some(last) = line.runs.last_mut() {
+                last.text.truncate(last.text.trim_end().len());
+                if !last.text.is_empty() {
+                    break;
+                }
+                line.runs.pop();
+            }
+            if !line.runs.is_empty() {
+                self.items.push(Item::Text(line));
+            }
+        }
+    }
+
+    fn text_runs(&mut self, node: Node<'a, 'a>, m: Affine, style: &Inherited, opacity: f32, depth: usize, lines: &mut Vec<Text>) {
+        if depth > MAX_DEPTH {
+            return;
+        }
+        let size = style.font.size;
+        let num = |k: &str| node.attribute(k).and_then(|v| text_length(v, size));
+        let mut shift = PointF::new(num("dx").unwrap_or(0.0), num("dy").unwrap_or(0.0));
+        let (x, y) = (num("x"), num("y"));
+        if x.is_some() || y.is_some() {
+            // Sem `x`, a linha nova segue do `x` da anterior (a largura dela não se sabe aqui).
+            let last = &lines[lines.len() - 1];
+            // Sem `y`, a linha de base é a de antes, com os `dy` já somados.
+            let before = last.at.y + last.runs.iter().map(|r| r.shift.y).sum::<f32>();
+            let at = PointF::new(x.unwrap_or(last.at.x), y.unwrap_or(before));
+            lines.push(Text { at, anchor: style.anchor, to_parent: m, runs: Vec::new(), id: style.id.clone() });
+        }
+        for child in node.children() {
+            if child.is_text() {
+                let line = lines.len() - 1;
+                // Espaços e quebras de linha viram um espaço só, e nenhum no começo.
+                let mut spaced = lines[line].runs.last().is_none_or(|r| r.text.ends_with(' '));
+                let mut text = String::new();
+                for c in child.text().unwrap_or("").chars() {
+                    if !c.is_whitespace() {
+                        text.push(c);
+                    } else if !spaced {
+                        text.push(' ');
+                    }
+                    spaced = c.is_whitespace();
+                }
+                if text.is_empty() {
+                    continue;
+                }
+                let mut run = TextRun { text, shift: std::mem::replace(&mut shift, PointF::ZERO), font: style.font.clone(), fill: None, middle: style.middle };
+                let area = Text { runs: vec![run.clone()], to_parent: Affine::IDENTITY, ..lines[line].clone() }.bounds(0.55);
+                run.fill = self.paint(&style.fill, style.fill_opacity * opacity, area, m, depth).map(|p| match (p, style.color) {
+                    (Paint::Current(o), Some(c)) => Paint::Color(c.with_opacity(o)),
+                    (p, _) => p,
+                });
+                lines[line].runs.push(run);
+            } else if matches!(child.tag_name().name(), "tspan" | "a") && prop(child, "display") != Some("none") {
+                let style = self.inherit(child, style);
+                let opacity = opacity * prop(child, "opacity").and_then(|v| length(v, 1.0)).unwrap_or(1.0);
+                self.text_runs(child, m, &style, opacity, depth + 1, lines);
+            }
+        }
     }
 
     fn walk(&mut self, node: Node<'a, 'a>, m: Affine, style: &Inherited, opacity: f32, depth: usize) {
@@ -601,7 +792,7 @@ impl<'a> Reader<'a> {
         let name = node.tag_name().name();
         if matches!(
             name,
-            "defs" | "clipPath" | "mask" | "symbol" | "title" | "desc" | "metadata" | "style" | "linearGradient" | "radialGradient" | "pattern" | "filter" | "marker" | "text" | "image"
+            "defs" | "clipPath" | "mask" | "symbol" | "title" | "desc" | "metadata" | "style" | "linearGradient" | "radialGradient" | "pattern" | "filter" | "marker" | "image"
         ) {
             return;
         }
@@ -670,6 +861,12 @@ impl<'a> Reader<'a> {
                     } else {
                         self.walk(target, m, style, opacity, depth + 1);
                     }
+                }
+                return;
+            }
+            "text" => {
+                if !self.clip_mode {
+                    self.text(node, m, style, opacity, depth);
                 }
                 return;
             }
@@ -756,6 +953,7 @@ fn for_each_shape<'s>(items: &'s [Item], f: &mut dyn FnMut(&'s Shape)) {
     for item in items {
         match item {
             Item::Shape(s) => f(s),
+            Item::Text(_) => {}
             Item::Group(g) => for_each_shape(&g.items, f),
         }
     }
@@ -773,6 +971,16 @@ struct Look<'h> {
 }
 
 impl Look<'_> {
+    /// A cor das letras: o gradiente dá a do meio dele, e o padrão, a do controle.
+    fn text_color(&self, p: &Paint) -> Color {
+        match p {
+            Paint::Color(c) => *c,
+            Paint::Current(o) | Paint::Pattern(_, o) => self.current.with_opacity(*o),
+            Paint::Brush(Brush::Solid(c)) => *c,
+            Paint::Brush(Brush::Linear { stops, .. } | Brush::Radial { stops, .. } | Brush::Sweep { stops, .. }) => stops.get(stops.len() / 2).map_or(self.current, |s| s.color),
+        }
+    }
+
     fn brush(&self, p: &Paint, m: &Affine) -> Brush {
         match p {
             Paint::Color(c) => Brush::Solid(*c),
@@ -793,8 +1001,71 @@ fn draw_items(canvas: &mut dyn Canvas, items: &[Item], m: Affine, visible: Optio
     for item in items {
         match item {
             Item::Shape(shape) => draw_shape(canvas, shape, m, visible, look, depth),
+            Item::Text(text) => draw_text(canvas, text, m, visible, look),
             Item::Group(g) => draw_group(canvas, g, m, visible, look, depth),
         }
+    }
+}
+
+/// Desenha a linha com a letra já do tamanho final (nítida em qualquer zoom); só o giro, o espelho
+/// e a escala diferente nos dois eixos vão para o canvas. A inclinação (`skewX`) não aparece.
+fn draw_text(canvas: &mut dyn Canvas, text: &Text, m: Affine, visible: Option<RectF>, look: &Look<'_>) {
+    if visible.is_some_and(|v| !text.bounds(1.0).intersects(v)) {
+        return;
+    }
+    let m = m.then(text.to_parent);
+    let across = m.a.hypot(m.b);
+    if across < 1e-6 {
+        return;
+    }
+    let down = (m.a * m.d - m.b * m.c) / across;
+    let scale = down.abs();
+    if scale < 1e-6 {
+        return;
+    }
+    let highlighted = text.id.as_deref().is_some_and(|id| look.highlight.contains(&id));
+    let runs: Vec<(TextStyle, aylis_core::SizeF)> = text
+        .runs
+        .iter()
+        .map(|r| {
+            let font = FontSpec { size: r.font.size * scale, ..r.font.clone() };
+            let style = TextStyle { font, color: Color::TRANSPARENT, h_align: TextAlign::Leading, v_align: TextAlign::Leading, trimming: Trimming::None, ..Default::default() };
+            let size = canvas.measure_text(&r.text, &style);
+            (style, size)
+        })
+        .collect();
+    let width: f32 = text.runs.iter().zip(&runs).map(|(r, (_, size))| r.shift.x * scale + size.width).sum();
+    let origin = m.apply(text.at);
+    let (stretch, angle) = (across / scale, m.b.atan2(m.a).to_degrees());
+    // Sem giro nem distorção (quase sempre), sem mexer no canvas: o renderizador ajusta a letra à
+    // grade de pixels.
+    let straight = angle.abs() < 0.01 && (stretch - 1.0).abs() < 1e-3 && down > 0.0;
+    if !straight {
+        canvas.save();
+        canvas.translate(origin.x, origin.y);
+        canvas.rotate(angle);
+        canvas.scale(stretch, down.signum());
+    }
+    let from = if straight { origin } else { PointF::ZERO };
+    let mut x = from.x
+        - match text.anchor {
+            Anchor::Start => 0.0,
+            Anchor::Middle => width / 2.0,
+            Anchor::End => width,
+        };
+    let mut y = from.y;
+    for (run, (mut style, size)) in text.runs.iter().zip(runs) {
+        x += run.shift.x * scale;
+        y += run.shift.y * scale;
+        if let Some(fill) = &run.fill {
+            style.color = if highlighted { look.highlight_color } else { look.text_color(fill) };
+            let top = y - size.height * if run.middle { 0.5 } else { ASCENT };
+            canvas.draw_text(&run.text, RectF::new(x, top, size.width + 1.0, size.height), &style);
+        }
+        x += size.width;
+    }
+    if !straight {
+        canvas.restore();
     }
 }
 
@@ -1101,7 +1372,7 @@ mod tests {
                     <circle cx="50" cy="25" r="10" style="fill:url(#g);stroke:#000;stroke-width:2"/>
                 </g>
                 <path d="M0 0L10 10" stroke="black" fill="none"/>
-                <text>ignorado</text>
+                <text>não é uma forma</text>
             </svg>"##,
         )
         .unwrap();

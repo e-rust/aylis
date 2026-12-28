@@ -509,6 +509,7 @@ impl App {
             last_draw: f64::NEG_INFINITY,
             minimized: false,
             monitor_asked: Default::default(),
+            maximized_before_full: Default::default(),
             dark_title: dark,
             span: Some(SpanPiece { piece, main: false }),
             focused: false,

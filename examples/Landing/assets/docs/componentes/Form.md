@@ -110,6 +110,7 @@ impl FrmFormCloseQuery {
 | `show_in_taskbar` | Na barra de tarefas | lógico | Aparece na barra de tarefas (desligue para menus e janelas de ferramenta). |
 | `active_control` | Controle ativo | componente | O controle que recebe o foco quando o form abre. |
 | `tab_order` | Ordem de tabulação | lista de textos (`["a", "b"]`) | A ordem do Tab no form inteiro: nomes (`["edtNome", "edtEmail", "btnSalvar"]`). Pula entre níveis (de um campo num painel para outro num grupo); os controles fora da lista vêm depois, na ordem natural. Vazio: a ordem natural (a da árvore). |
+| `fixed_content` | Conteúdo fixo | lógico | O conteúdo do form nunca rola: nem com o dedo ou a roda, nem para trazer à vista o campo que o teclado do celular cobriria. Para a tela que o app mesmo organiza (um mapa, um jogo, um vídeo, uma lista que já rola por dentro). Desligado (o padrão), o form rola quando o conteúdo não cabe na parte visível. As caixas que rolam dentro dele não mudam. |
 | `remember_placement` | Lembrar a posição | lógico | Lembra onde a janela estava (o monitor, a posição, o tamanho e se estava maximizada) e reabre igual, num arquivo do app; se aquele monitor sumiu, abre como se não houvesse. |
 | `gpu` | Placa de vídeo | texto | A placa de vídeo da janela (vazio: a do projeto): `monitor` troca para a placa do monitor em que ela está (Windows e Linux com Wayland); `alto-desempenho`, `economia` ou parte do nome fixam uma. |
 | `present` | Apresentação na tela | um de: `project`, `window`, `composition`, `composed` | Como o quadro chega à janela no Windows (`project`: o do projeto): `window`, `composition` ou `composed`, sempre composta pelo DWM, fora do plano de overlay (o form em tela cheia por cima do resto, onde o cursor congelava em placas com MPO). |
@@ -146,6 +147,7 @@ impl FrmFormCloseQuery {
 | `video_width` | Largura do vídeo | inteiro | A largura em pixels do modo de vídeo da tela cheia exclusiva (0: a atual do monitor). Vale o modo do monitor mais perto da largura, da altura e da taxa pedidas. |
 | `video_height` | Altura do vídeo | inteiro | A altura em pixels do modo de vídeo da tela cheia exclusiva (0: a atual do monitor). |
 | `video_refresh` | Taxa de atualização | número | A taxa de atualização em Hz da tela cheia exclusiva (0: a atual do monitor). |
+| `fit_to_screen` | Caber na tela | lógico | Computador: a janela que passaria da área útil do monitor (a tela sem a barra de tarefas, contando a escala e o zoom) abre do tamanho dela, e inteira dentro dela. O `min_width` e o `min_height` valem mais. Desligado (o padrão), abre do tamanho desenhado. Não muda a janela já aberta nem a que reabre no lugar guardado (`remember_placement`). |
 | `monitor` | Retorno | inteiro | Em que monitor a janela abre (o índice do `Screen`; -1 = o do dono ou o principal). Com `position = designed`, o `left`/`top` contam do canto dele. |
 | `span_monitors` | Ocupar vários monitores | lógico | O form maior que um monitor vira uma janela por monitor, cada uma na placa de vídeo do seu (Windows; nas outras, sem efeito). Sem isso, com monitores em placas diferentes, o sistema copia cada quadro de uma placa para a outra. Com `window_state = full_screen`, o form cobre todos os monitores (um telão). |
 | `physical_pixels` | Pixels físicos | lógico | 1 unidade do form = 1 pixel físico da tela, sem a escala do monitor nem o zoom, em todas as janelas dele (num form em vários monitores, em todos os pedaços, mesmo com escalas diferentes). Um clique no pixel (x, y) chega como (x, y) do form (a partir do canto dele; com `full_screen` e `span_monitors`, do retângulo de todos os monitores), e uma imagem do tamanho do form em pixels (o print da tela) bate pixel a pixel. Mudar com a janela aberta não a move: o form passa a ter o tamanho dela na escala nova. |
@@ -174,6 +176,7 @@ impl FrmFormCloseQuery {
 | `on_monitor_change` | a janela foi para outro monitor, com o índice dele (o mesmo do `form_monitor` e da propriedade `monitor`) | — |  |
 | `on_resize_end` | o usuário parou de redimensionar a janela (no Windows, ao soltar a borda; fora dele, 300 ms sem tamanho novo) | — |  |
 | `on_visibility_change` | — | — |  |
+| `on_safe_area_change` | — | — |  |
 
 ## Em código
 

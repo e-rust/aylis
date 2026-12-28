@@ -42,6 +42,8 @@ Os eventos da aplicação inteira, num componente não visual de qualquer form: 
 | `on_notification` | — | — |  |
 | `on_suspend` | — | — |  |
 | `on_resume` | — | — |  |
+| `on_background` | — | — |  |
+| `on_foreground` | — | — |  |
 | `on_idle` | — | — |  |
 | `on_appearance_change` | — | — |  |
 | `on_do_not_disturb_change` | — | — |  |

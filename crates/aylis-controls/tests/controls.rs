@@ -1109,3 +1109,63 @@ fn combo_list_closes_on_a_press_outside() {
     click(&mut ui, 50.0, 20.0);
     assert!(!open(&ui));
 }
+
+// ---------------------------------------------------------------------------
+// A rolagem do form (28/12)
+
+/// Um form do tamanho de um celular, com um filho na área toda, num zoom de densidade 2,625: a
+/// soma das medidas passa do visível por milésimos, e isso não é conteúdo sobrando.
+#[test]
+fn a_form_that_fits_does_not_scroll_by_rounding() {
+    let d = 2.625_f32;
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    let f = ui.add_root(Form::new("celular", 400.0, 300.0));
+    let body = ui.add(Panel::new(0.0, 0.0), f);
+    ui.control_mut(body).unwrap().set_align(Align::Client);
+    ui.show(f).unwrap();
+    for (w, h) in [(2400.0, 1080.0), (1080.0, 2400.0), (2340.0, 1079.0)] {
+        ui.control_mut(f).unwrap().set_size(w / d, h / d);
+        ui.set_safe_area(f, Bounds::new(0.0, 74.0 / d, 136.0 / d, 63.0 / d));
+        ui.layout();
+        let before = ui.absolute_rect(body).unwrap();
+        drag_up(&mut ui, f, 60.0);
+        assert_eq!(ui.absolute_rect(body).unwrap(), before, "{w} x {h}");
+    }
+}
+
+/// Com o dedo, de baixo para cima.
+fn drag_up(ui: &mut Ui, form: ComponentId, by: f32) {
+    let at = |y: f32| finger(100.0, y);
+    ui.pointer_down(form, at(150.0));
+    for i in 1..=6 {
+        ui.pointer_move(form, at(150.0 - by * i as f32 / 6.0));
+    }
+    ui.pointer_up(form, at(150.0 - by));
+    ui.layout();
+}
+
+/// O `fixed_content`: o form com conteúdo sobrando não rola, e volta a rolar sem ele.
+#[test]
+fn a_form_with_fixed_content_never_scrolls() {
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    let f = ui.add_root(Form::new("celular", 400.0, 300.0));
+    let tall = ui.add(Panel::new(200.0, 900.0), f);
+    ui.show(f).unwrap();
+    // O teclado cobre a parte de baixo.
+    ui.set_safe_area(f, Bounds::new(0.0, 0.0, 0.0, 120.0));
+    ui.layout();
+    let top = |ui: &Ui| ui.absolute_rect(tall).unwrap().y;
+    drag_up(&mut ui, f, 80.0);
+    let scrolled = top(&ui);
+    ui.set_prop(f, "fixed_content", true).unwrap();
+    ui.layout();
+    assert_eq!(top(&ui), 0.0, "o que já tinha rolado volta ao começo (estava em {scrolled})");
+    drag_up(&mut ui, f, 80.0);
+    assert_eq!(top(&ui), 0.0);
+    ui.set_prop(f, "fixed_content", false).unwrap();
+    ui.layout();
+    drag_up(&mut ui, f, 80.0);
+    assert!(top(&ui) < -20.0, "sem a opção, rola ({})", top(&ui));
+}

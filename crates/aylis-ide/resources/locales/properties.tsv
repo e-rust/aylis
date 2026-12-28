@@ -1145,3 +1145,6 @@ open_inputs	Entradas abertas	Open inputs	Entradas abiertas	Entrées ouvertes	Ge�
 library_path	Pasta das bibliotecas	Library folder	Carpeta de bibliotecas	Dossier des bibliothèques	Bibliotheksordner	Папка библиотек	库文件夹	ライブラリのフォルダー	مجلد المكتبات	লাইব্রেরির ফোল্ডার	लाइब्रेरी फ़ोल्डर	Folder pustaka
 directory	Pasta de trabalho	Working folder	Carpeta de trabajo	Dossier de travail	Arbeitsordner	Рабочая папка	工作文件夹	作業フォルダー	مجلد العمل	কাজের ফোল্ডার	कार्य फ़ोल्डर	Folder kerja
 audio_config	Configuração do som	Audio configuration	Configuración del sonido	Configuration du son	Tonkonfiguration	Параметры звука	音频配置	音声の構成	إعدادات الصوت	শব্দের কনফিগারেশন	ध्वनि विन्यास	Konfigurasi suara
+span_gaps	Ligar por cima do que falta	Span gaps	Unir los huecos	Relier les vides	Lücken überbrücken	Соединять пропуски	连接缺失值	欠損をつなぐ	وصل الفجوات	ফাঁক জুড়ে দেওয়া	रिक्त मान जोड़ें	Sambungkan celah
+fixed_content	Conteúdo fixo	Fixed content	Contenido fijo	Contenu fixe	Fester Inhalt	Неподвижное содержимое	内容固定	コンテンツを固定	محتوى ثابت	স্থির বিষয়বস্তু	स्थिर सामग्री	Konten tetap
+fit_to_screen	Caber na tela	Fit to screen	Ajustar a la pantalla	Ajuster à l'écran	An Bildschirm anpassen	Уместить на экране	适应屏幕	画面に収める	ملاءمة الشاشة	পর্দায় মানানসই	स्क्रीन में फ़िट करें	Sesuaikan dengan layar

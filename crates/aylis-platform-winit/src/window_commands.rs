@@ -169,6 +169,7 @@ impl App {
                 WindowCommand::Minimize => window.set_minimized(true),
                 WindowCommand::Maximize => window.set_maximized(true),
                 WindowCommand::Restore => {
+                    w.maximized_before_full.set(false);
                     window.set_minimized(false);
                     window.set_maximized(false);
                 }
@@ -278,7 +279,16 @@ impl App {
                     let asked = monitor_index(&self.ui, form);
                     let monitor = asked.filter(|_| asked != w.monitor_asked.replace(asked)).and_then(|i| window.available_monitors().nth(i));
                     let monitor = monitor.or_else(|| window.current_monitor());
-                    window.set_fullscreen(on.then(|| self.full_screen(form, monitor)));
+                    if on {
+                        if enter_full_screen(window, self.full_screen(form, monitor)) {
+                            w.maximized_before_full.set(true);
+                        }
+                    } else {
+                        window.set_fullscreen(None);
+                        if w.maximized_before_full.take() {
+                            window.set_maximized(true);
+                        }
+                    }
                     // Na tela cheia, os cantos retos: com a barra própria (`custom`) o form pede
                     // os arredondados, e o DWM só os tira sozinho no padrão do sistema (12/12).
                     #[cfg(windows)]
@@ -287,6 +297,11 @@ impl App {
                 // No meio da área útil do monitor; maximizada, volta, muda e maximiza de novo.
                 WindowCommand::MoveToMonitor(index) => {
                     let Some(target) = window.available_monitors().nth(index) else { continue };
+                    // Levada a outro que não o `monitor` do form: o pedido de antes não vale mais.
+                    let asked = monitor_index(&self.ui, form);
+                    if asked != Some(index) {
+                        w.monitor_asked.set(asked);
+                    }
                     // Em tela cheia: sai dela, a janela comum vai para o outro monitor e entra em
                     // tela cheia lá. Trocando direto, o lugar guardado para a volta ao normal era o
                     // da tela cheia, e a janela voltava do tamanho do monitor (testado em 20/11).
@@ -294,7 +309,7 @@ impl App {
                     if full {
                         window.set_fullscreen(None);
                     }
-                    let maximized = window.is_maximized();
+                    let maximized = w.maximized_before_full.take() || window.is_maximized();
                     if maximized {
                         window.set_maximized(false);
                     }
@@ -307,7 +322,7 @@ impl App {
                         window.set_maximized(true);
                     }
                     if full {
-                        window.set_fullscreen(Some(self.full_screen(form, Some(target))));
+                        w.maximized_before_full.set(enter_full_screen(window, self.full_screen(form, Some(target))));
                     }
                 }
                 WindowCommand::MoveTo(x, y) => {
@@ -325,6 +340,8 @@ impl App {
                 // sem a tela cheia nem o maximizar, e sem tomar o foco, salvo com `activate`.
                 WindowCommand::Place { monitor, x, y, width, height, activate } => {
                     let origin = window.available_monitors().nth(monitor).filter(monitors::valid).map_or(PhysicalPosition::new(0, 0), |m| m.position());
+                    w.monitor_asked.set(monitor_index(&self.ui, form));
+                    w.maximized_before_full.set(false);
                     if window.fullscreen().is_some() {
                         window.set_fullscreen(None);
                     }
@@ -711,6 +728,19 @@ fn show_window(ui: &Ui, form: ComponentId, window: &Window, activate: bool) -> b
 pub(crate) fn request_size(window: &Window, size: winit::dpi::PhysicalSize<u32>) -> bool {
     let before = window.inner_size();
     window.request_inner_size(size).is_some_and(|now| now != before)
+}
+
+/// Põe a janela em tela cheia. No Windows, a maximizada sem a moldura do sistema (`custom`,
+/// `none`) deixa de estar maximizada antes, e `true` pede a quem chama que a maximize na volta: o
+/// winit prende o conteúdo dela à área útil do monitor enquanto ela está maximizada, então a tela
+/// cheia ficava sem a faixa da barra de tarefas, e a volta não a devolvia ao tamanho de antes.
+pub(crate) fn enter_full_screen(window: &Window, fullscreen: winit::window::Fullscreen) -> bool {
+    let unmaximize = cfg!(windows) && !window.is_decorated() && window.is_maximized();
+    if unmaximize {
+        window.set_maximized(false);
+    }
+    window.set_fullscreen(Some(fullscreen));
+    unmaximize
 }
 
 /// O `monitor` do form (o índice; `None`: -1, sem pedido).

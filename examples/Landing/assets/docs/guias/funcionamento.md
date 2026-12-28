@@ -174,6 +174,26 @@ Com `lines: true`, cada dente já vem multiplicado pelo `wheel_step` (um dente p
 padrão é `delta.y == 100`; para contar dentes, divida pelo `wheel_step`); com `lines: false`
 (o touchpad), são os pixels do gesto em unidades lógicas, sem o passo.
 
+### O app em segundo plano no celular
+
+No Android e no iPhone, o `ApplicationEvents` tem o `on_background` (o app saiu da frente: a tela de
+início, outro app, a tela apagada) e o `on_foreground` (voltou). É a hora de parar a câmera, os
+vídeos e as consultas: a janela já não aparece, e o sistema pode congelar ou encerrar o app logo
+depois. O Aylis para de desenhar sozinho, mas não para o que o app começou. No Android, os `Timer`
+param e voltam com a tela, e o que outras threads mandam (`post`) é atendido a cada meio segundo; o
+trabalho que precisa continuar vai no `BackgroundService`. A janela pequena (Picture-in-Picture)
+ainda conta como a frente. No computador e no navegador os dois não disparam;
+ali, o `on_visibility_change` do form diz se a janela aparece.
+
+### A área segura e a rolagem do form
+
+A área segura (o entalhe, as barras do sistema, o teclado) já entra no layout. Quem posiciona pelo
+código usa o `on_safe_area_change` do form, que traz as faixas novas (`Bounds`): ele dispara ao girar
+o aparelho, inclusive de um lado para o outro, e quando as barras somem ou o teclado abre.
+
+O form rola quando o conteúdo não cabe na parte visível. A tela que nunca deve rolar (um mapa, um
+jogo, um vídeo) liga o `fixed_content`; aí nem o campo que o teclado cobre é trazido à vista.
+
 ### Teclado do celular sobre os campos
 
 Quando o teclado do celular abre, o form encolhe (a área segura desconta o teclado) e o
@@ -253,6 +273,14 @@ pub fn form_topmost_lost(&mut self, ui: &mut Ui, sender: Form, value: TopmostLos
 
 O exemplo `desktop_checks topmost` mostra (e `desktop_checks cover` faz outra janela sempre por
 cima).
+
+### A janela maior que a tela
+
+O form desenhado para um monitor grande não cabe num notebook, ainda mais com a escala do Windows.
+Por padrão, a janela abre do tamanho desenhado, com a barra de título à vista, e o resto passa da
+tela. Com `fit_to_screen` no form, ela abre no máximo do tamanho da área útil do monitor (a tela sem
+a barra de tarefas) e inteira dentro dela; quem não cabe se ajeita pelos `Align` e pelos `Anchors`.
+O `min_width` e o `min_height` valem mais.
 
 ### A janela no Linux: Wayland e GNOME
 
@@ -1012,7 +1040,9 @@ Sankey e waffle.
   tema), a espessura, o tracejado, o estilo do ponto, o preenchimento (`origin`, `start`,
   `end` ou `series` com o índice em `fill_series`) e `hidden`; na dispersão, o `x` de cada
   ponto, e nas bolhas também o `radius`. Também aceita o JSON do Chart.js em `json`
-  (`{"labels": [...], "datasets": [...]}`).
+  (`{"labels": [...], "datasets": [...]}`). O valor que falta é o `null` (não é zero): a linha e a
+  área param nele e recomeçam no próximo, e o ponto sozinho aparece como um marcador; o `span_gaps`
+  liga por cima. A escala, a dica e o `on_hover` o ignoram. Em Rust, é o `Series::MISSING`.
 - **Escalas:** `y_min`/`y_max` (ou `auto_scale`), `log_scale`, `reverse`, `time_axis`
   (rótulos com datas viram um eixo de tempo), o eixo da direita.
 - **Linhas:** `stepped` (degraus) e `tension` (suavizada, monotônica: não passa dos pontos).

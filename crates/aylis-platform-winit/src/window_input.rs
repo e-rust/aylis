@@ -403,7 +403,16 @@ impl App {
             // O tema do sistema mudou (Windows, macOS, a web).
             WindowEvent::ThemeChanged(theme) => crate::system_events::theme(*theme),
             // A janela coberta por outras (onde o sistema avisa): para de animar.
-            WindowEvent::Occluded(occluded) => self.ui.set_form_occluded(form, *occluded),
+            WindowEvent::Occluded(occluded) => {
+                self.ui.set_form_occluded(form, *occluded);
+                // No iOS é o segundo plano do app inteiro (o `didEnterBackground` e o
+                // `willEnterForeground`), avisado na hora: o iOS o congela logo depois.
+                #[cfg(target_os = "ios")]
+                {
+                    use aylis_core::system_state::SystemEvent;
+                    self.ui.system_event(if *occluded { SystemEvent::Background } else { SystemEvent::Foreground });
+                }
+            }
             // Num form em vários monitores, o foco que passa de um pedaço para outro não sai do
             // form: quem perdeu espera o fim da volta do laço (`App::settle_deactivations`).
             WindowEvent::Focused(focused) if self.windows[index].span.is_some() => {

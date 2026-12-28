@@ -300,6 +300,11 @@ impl Component for DataModule {
 ///
 /// O sistema, por aviso (sem intervalo; o que o sistema não informa fica no padrão):
 /// - `on_suspend` e `on_resume`: o computador vai dormir e voltou;
+/// - `on_background` e `on_foreground`: no Android e no iPhone, o app saiu da frente (a tela de
+///   início, outro app, a tela apagada) e voltou. Pare aí o que gasta bateria e rede (a câmera, os
+///   vídeos, as consultas): o sistema pode congelar ou encerrar o app logo depois. A janela pequena
+///   (Picture-in-Picture) ainda é a frente. No computador e no navegador, não disparam (o
+///   `on_visibility_change` do form conta a janela escondida);
 /// - `on_idle` (com `idle_threshold`, em segundos): `true` quando o computador fica esse tempo
 ///   sem uso, em qualquer programa, e `false` quando alguém volta; `idle_seconds()` lê agora;
 /// - `on_appearance_change` (`light`/`dark`) e `appearance()`; com `theme_mode: system`, o tema
@@ -394,7 +399,7 @@ impl Component for ApplicationEvents {
         keep_awake: KeepAwake => "Behavior",
         crash_minidump: bool => "Behavior";
         events: on_key_down: aylis_core::KeyEvent, on_key_press, on_exception: ExceptionEvent, on_terminate: (), on_second_instance: Vec<String>, on_notification: NotificationEvent,
-            on_suspend: (), on_resume: (), on_idle: bool, on_appearance_change: String, on_do_not_disturb_change: bool,
+            on_suspend: (), on_resume: (), on_background: (), on_foreground: (), on_idle: bool, on_appearance_change: String, on_do_not_disturb_change: bool,
             on_network_change: aylis_core::NetworkState, on_zoom_change: f64, on_devices_change: (), on_session_ending: (), on_session_end: (), on_crash_report: CrashReportEvent,
             on_elevated_exit: ElevatedExit, on_firewall_change: FirewallChange
     }

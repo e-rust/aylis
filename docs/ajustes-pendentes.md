@@ -73,17 +73,8 @@ detalhe de cada correção, está no git (`git show d033a451:docs/ajustes-penden
   acompanha a seleção que o Aylis muda (Shift+setas, Ctrl+A, toque). A edição seguinte do teclado
   de tela (a sugestão que troca a palavra) pode ser calculada sobre a posição antiga. Falta mandar
   a seleção ao Java (`updateSelection` do `InputMethodManager`) a cada mudança no campo com foco.
-- **O aviso de segundo plano no Android e no iOS** (24/12): um evento ao sair do primeiro plano e
-  outro ao voltar. O `suspended` da plataforma só solta as janelas, e o `on_suspend` do
-  `ApplicationEvents` vem só da suspensão do Windows. Sem ele, um app de vídeo segue baixando e
-  decodificando com a tela apagada. Na mesma leva, medir com o `top` se o laço do Android gira com o
-  app em segundo plano.
 - **O texto da permissão de rede local no iOS** (24/12): `NSLocalNetworkUsageDescription` no projeto,
   ou chaves próprias do `Info.plist`.
-- **`on_safe_area_change` no form** (24/12): o `set_safe_area` refaz o layout sem avisar, e quem
-  posiciona pelo código fica com a medida velha (o giro de 180°, as barras que somem).
-- **A janela no F11** (24/12, a conferir): a maximizada que cobre a barra de tarefas ao sair da tela
-  cheia num monitor que não é o principal.
 - **Ao subir o `winit`**, conferir a janela sem barra: a marca do arrasto é limpa antes de cada
   pedido como contorno de um defeito do `winit` (07/12).
 - **Linux:** instalar o `.rpm` da IDE (`ide-package --target linux --rpm`) na VM do Fedora 45 (sai
@@ -100,9 +91,6 @@ detalhe de cada correção, está no git (`git show d033a451:docs/ajustes-penden
 - **A dica (`hint`) no controle desabilitado** (24/12): o `enabled_hit` devolve `None` para ele, e o
   botão apagado não consegue dizer por quê.
 - **`GridLayout` com colunas de larguras diferentes** (24/12): uma fixa e outra com o resto.
-- **`<text>` no `Svg`** (24/12).
-- **Encolher à área útil a janela maior que a tela** (24/12), por opção: hoje ela abre com a barra de
-  título visível, e o resto passa da tela.
 - **O frame com `auto_size` que não toma a altura dos filhos** (24/12, a conferir): visto na 0.12.
 - **O resto do N7 da auditoria (faixas)** (09/12; o feito está no item 340 do roteiro): o
   `ComboBox.item_index` enorme (soma com estouro no `next_enabled`) e o `max_length`/índice do
@@ -211,7 +199,6 @@ O desenho aprovado está na seção 45 do histórico. O que falta:
   ao `max_length` do `Edit`.
 - **dados O4, controles ligados:** o erro do `post` (`Nome é obrigatório`) não chega ao `error`
   de um `Edit` comum ligado ao campo; o `CellEditor` da grade mostra.
-- **dados O6, DBChart:** valor nulo vira ponto 0 (a linha cai ao zero); o esperado é uma lacuna.
 - **dados O7, Barcode:** o EAN-13 com espaço no começo é recusado (`só tem dígitos`); aparar
   antes.
 - **dados O8, DataModule:** não há página em `docs/componentes`; ao escrevê-la, dizer que o

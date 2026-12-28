@@ -27,6 +27,7 @@ mod windows_main {
 
     const MAIN: &str = "aylis — janela com barra própria";
     const HUGE: &str = "aylis — janela maior que a tela";
+    const FITTED: &str = "aylis — janela do tamanho da tela";
 
     type Failures = Rc<RefCell<Vec<String>>>;
 
@@ -63,6 +64,8 @@ mod windows_main {
         ui.add(Label::new("Conferência das janelas"), form);
         let huge = ui.add_root(Form::new(HUGE, 6000.0, 5000.0));
         ui.set_prop(huge, "position", "center").unwrap();
+        let fitted = ui.add_root(Form::new(FITTED, 6000.0, 5000.0));
+        ui.set_prop(fitted, "fit_to_screen", true).unwrap();
 
         let failures: Failures = Rc::default();
         let resized: Rc<RefCell<usize>> = Rc::default();
@@ -105,11 +108,27 @@ mod windows_main {
                 f.borrow_mut().push(format!("a janela maior que a tela abriu em {r:?}, com a barra de título para fora"));
             }
             ui.close(huge);
+            ui.show(fitted).unwrap();
             if ui.monitors().len() > 1 {
                 ui.window_command(form, WindowCommand::MoveToMonitor(1));
             }
         });
-        ui.set_timeout(4700, move |ui| ui.window_command(form, WindowCommand::SetFullscreen(true)));
+        let f = failures.clone();
+        ui.set_timeout(4600, move |ui| {
+            // Com `fit_to_screen`, a mesma janela cabe na área útil (a borda invisível do Windows
+            // passa uns pixels dos lados).
+            let (r, primary) = (rect(FITTED), ui.monitors().iter().find(|m| m.primary).cloned());
+            if let Some(m) = primary {
+                let (_, _, w, h) = m.work_area();
+                let slack = (12.0 * m.scale) as i32;
+                println!("fit_to_screen: {r:?} em {:?}, form {:?}", m.work_area(), size(ui, fitted));
+                if r.top < m.work_y || r.left < m.x - slack || r.right - r.left > w as i32 + slack || r.bottom > m.work_y + h as i32 + slack || r.bottom - r.top < h as i32 - 3 * slack {
+                    f.borrow_mut().push(format!("com fit_to_screen, a janela é {r:?} numa área útil de {w} x {h}"));
+                }
+            }
+            ui.close(fitted);
+        });
+        ui.set_timeout(4900, move |ui| ui.window_command(form, WindowCommand::SetFullscreen(true)));
         let f = failures.clone();
         ui.set_timeout(5700, move |ui| {
             if ui.monitors().len() > 1 {

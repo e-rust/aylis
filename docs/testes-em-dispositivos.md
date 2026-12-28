@@ -335,3 +335,6 @@ Anotar o que o leitor disse de diferente do esperado, com o controle e a tecla.
 - **Iniciar com o sistema com argumentos:** no macOS (o LaunchAgent) e numa VM Linux de
   verdade (o `.desktop` do autostart), conferir que o app abre com os argumentos.
 - **O id do toast:** no Android, tocar em duas notificações diferentes e conferir o id de cada.
+- **O segundo plano e a área segura no iPhone** (28/12): o `on_background` e o `on_foreground` do
+  `ApplicationEvents` (a tela de início, a tela apagada, outro app) e o `on_safe_area_change` do form ao
+  girar para os dois lados. No emulador do Android os três saíram certos; no iOS nunca rodaram.

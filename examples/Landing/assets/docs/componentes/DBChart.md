@@ -2,7 +2,7 @@
 
 ![DBChart](img/DBChart.png)
 
-Gráfico ligado a um DataSource: um ponto por registro, o rótulo de `label_field` e uma série por campo de `value_fields` (`Vendas;Custos`). Acompanha o dataset (abrir, filtrar, gravar). O tipo, as escalas e o resto são os do `Chart`.
+Gráfico ligado a um DataSource: um ponto por registro, o rótulo de `label_field` e uma série por campo de `value_fields` (`Vendas;Custos`). Acompanha o dataset (abrir, filtrar, gravar). O campo nulo deixa o lugar vazio (veja o `span_gaps`). O tipo, as escalas e o resto são os do `Chart`.
 
 **Paleta:** Data Controls · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
@@ -116,6 +116,7 @@ impl FrmDBChartSales {
 | `title` | Título | texto | O título em cima do gráfico; vazio: sem título. |
 | `legend` | Legenda | lógico | Mostra a legenda com o nome de cada série. |
 | `stepped` | Em degraus | lógico | Linhas em degraus. |
+| `span_gaps` | Ligar por cima do que falta | lógico | Liga os pontos por cima dos valores que faltam (`null`). Desligado (o padrão), a linha e a área param no que falta e recomeçam no próximo valor; o ponto sozinho entre dois vazios aparece como um marcador. |
 | `tension` | Curvatura | número | Linhas suavizadas (0 = retas; até 1), sem passar dos pontos (monotônica). |
 | `value_format` | Formato dos números | um de: `short`, `full`, `percent` | Números dos eixos e das dicas: vazio ou `short` (60k, 1.2M), `full` (60.000, com o separador do idioma) ou `percent` (60%). |
 | `label_angle` | Ângulo dos rótulos | número | Ângulo dos rótulos do eixo X, em graus (45: inclinados, para nomes longos). |

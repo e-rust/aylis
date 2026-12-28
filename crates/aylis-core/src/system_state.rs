@@ -150,6 +150,10 @@ pub enum SystemEvent {
     Suspend,
     /// Voltou de dormir.
     Resume,
+    /// O app saiu da frente no celular (a tela de início, outro app, a tela apagada).
+    Background,
+    /// O app voltou para a frente no celular.
+    Foreground,
     /// O tema claro ou escuro do sistema (ao abrir e quando muda).
     Appearance(Appearance),
     /// O sistema pede menos movimento (ao abrir e quando muda).
@@ -179,6 +183,8 @@ pub(crate) struct SystemState {
     do_not_disturb: Option<bool>,
     network: Option<NetworkState>,
     suspended: bool,
+    /// O app está em segundo plano (celular).
+    in_background: bool,
     motion: MotionPreference,
     glass: GlassEffect,
     dialogs_in_window: bool,
@@ -233,6 +239,16 @@ impl Ui {
             SystemEvent::Resume => {
                 if std::mem::replace(&mut self.system_state().suspended, false) {
                     fire(self, "on_resume", EventArgs::None);
+                }
+            }
+            SystemEvent::Background => {
+                if !std::mem::replace(&mut self.system_state().in_background, true) {
+                    fire(self, "on_background", EventArgs::None);
+                }
+            }
+            SystemEvent::Foreground => {
+                if std::mem::replace(&mut self.system_state().in_background, false) {
+                    fire(self, "on_foreground", EventArgs::None);
                 }
             }
             SystemEvent::Appearance(a) => {

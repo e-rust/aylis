@@ -311,7 +311,9 @@ pub const CHART_SERIES: aylis_core::RecordInfo = aylis_core::RecordInfo {
 #[serde(default)]
 struct SeriesRecord {
     name: String,
+    #[serde(deserialize_with = "numbers_or_missing")]
     values: Vec<f64>,
+    #[serde(deserialize_with = "numbers_or_missing")]
     x: Vec<f64>,
     radius: Vec<f64>,
     kind: String,
@@ -323,6 +325,12 @@ struct SeriesRecord {
     fill: String,
     fill_series: i64,
     hidden: bool,
+}
+
+/// Uma lista de números em que o `null` é o valor que falta ([`Series::MISSING`]).
+fn numbers_or_missing<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<f64>, D::Error> {
+    let list: Vec<Option<f64>> = serde::Deserialize::deserialize(d)?;
+    Ok(list.into_iter().map(|v| v.unwrap_or(Series::MISSING)).collect())
 }
 
 impl SeriesRecord {
@@ -396,6 +404,9 @@ impl SeriesFill {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Series {
     pub name: String,
+    /// Os valores, um por rótulo. O que falta é o [`Series::MISSING`] (no JSON, `null`): a linha e
+    /// a área param nele e recomeçam no próximo (veja o `span_gaps`), e a escala, a dica e o
+    /// `on_hover` o ignoram.
     pub values: Vec<f64>,
     /// Cor fixa; `None` usa a paleta (ou `color_name`).
     pub color: Option<Color>,
@@ -421,6 +432,14 @@ pub struct Series {
 }
 
 impl Series {
+    /// O valor que falta (o mês sem medição): não é zero, e o gráfico deixa o lugar vazio.
+    pub const MISSING: f64 = f64::NAN;
+
+    /// O valor no índice `i`; `None` no que falta.
+    pub fn value(&self, i: usize) -> Option<f64> {
+        self.values.get(i).copied().filter(|v| v.is_finite())
+    }
+
     pub fn new(name: impl Into<String>, values: Vec<f64>) -> Self {
         Self { name: name.into(), values, ..Default::default() }
     }
@@ -636,6 +655,10 @@ pub struct Chart {
     pub legend: bool,
     /// Linhas em degraus.
     pub stepped: bool,
+    /// Liga os pontos por cima dos valores que faltam (`null`). Desligado (o padrão), a linha e a
+    /// área param no que falta e recomeçam no próximo valor; o ponto sozinho entre dois vazios
+    /// aparece como um marcador.
+    pub span_gaps: bool,
     /// Linhas suavizadas (0 = retas; até 1), sem passar dos pontos (monotônica).
     pub tension: f32,
     /// Animação ao trocar os dados.
@@ -761,6 +784,7 @@ impl Default for Chart {
             json: String::new(),
             legend: true,
             stepped: false,
+            span_gaps: false,
             tension: 0.0,
             animate: true,
             zoom: false,
@@ -980,7 +1004,7 @@ impl Chart {
                 let old = from.get(si);
                 let mut s = s.clone();
                 for (i, v) in s.values.iter_mut().enumerate() {
-                    let a = old.and_then(|o| o.get(i)).copied().unwrap_or(0.0);
+                    let a = old.and_then(|o| o.get(i)).copied().filter(|v| v.is_finite()).unwrap_or(0.0);
                     *v = a + (*v - a) * e;
                 }
                 s
@@ -1066,7 +1090,7 @@ impl Chart {
                 .iter()
                 .enumerate()
                 .filter(|(_, s)| !s.hidden)
-                .filter_map(|(si, s)| s.values.get(hit.index).map(|v| (self.color(ctx, si), format!("{}: {}", name(s), short(*v)))))
+                .filter_map(|(si, s)| s.value(hit.index).map(|v| (self.color(ctx, si), format!("{}: {}", name(s), short(v)))))
                 .collect();
             return (label, lines);
         }
@@ -1143,8 +1167,8 @@ fn parse_series(text: &str) -> Vec<Series> {
 
 /// Os dados no formato do Chart.js: `labels` e `datasets` (com `label`, `data`, `type`,
 /// `color`/`borderColor`/`backgroundColor`, `yAxisID`/`axis` = `right`/`y1`, `borderWidth`,
-/// `borderDash`, `pointStyle`, `fill`, `hidden`). Os pontos podem ser números ou objetos
-/// `{x, y, r}`.
+/// `borderDash`, `pointStyle`, `fill`, `hidden`). Os pontos podem ser números, objetos
+/// `{x, y, r}` ou `null` (o valor que falta).
 fn parse_json(text: &str) -> Option<(Vec<String>, Vec<Series>)> {
     let root: serde_json::Value = serde_json::from_str(text).ok()?;
     let root = root.get("data").filter(|d| d.get("datasets").is_some()).unwrap_or(&root);
@@ -1159,21 +1183,23 @@ fn parse_json(text: &str) -> Option<(Vec<String>, Vec<Series>)> {
         .enumerate()
         .map(|(own, d)| {
             let mut s = Series::new(d.get("label").and_then(|l| l.as_str()).unwrap_or_default(), Vec::new());
-            for p in d.get("data").and_then(|v| v.as_array()).into_iter().flatten() {
-                match p {
-                    serde_json::Value::Object(o) => {
-                        let num = |k: &str| o.get(k).and_then(|v| v.as_f64());
-                        let Some(y) = num("y") else { continue };
-                        s.values.push(y);
-                        if let Some(x) = num("x") {
-                            s.x.push(x);
-                        }
-                        if let Some(r) = num("r") {
-                            s.radius.push(r);
-                        }
-                    }
-                    other => s.values.push(other.as_f64().unwrap_or(0.0)),
-                }
+            // O `null` (o ponto inteiro ou o `y` dele) é o valor que falta: ocupa o lugar, para os
+            // rótulos e os outros pontos continuarem nos seus.
+            let points = d.get("data").and_then(|v| v.as_array()).map_or(&[][..], Vec::as_slice);
+            let field = |p: &serde_json::Value, k: &str| p.get(k).and_then(|v| v.as_f64());
+            s.values = points
+                .iter()
+                .map(|p| match p {
+                    serde_json::Value::Null => Series::MISSING,
+                    serde_json::Value::Object(_) => field(p, "y").unwrap_or(Series::MISSING),
+                    other => other.as_f64().unwrap_or(0.0),
+                })
+                .collect();
+            if points.iter().any(|p| field(p, "x").is_some()) {
+                s.x = points.iter().map(|p| field(p, "x").unwrap_or(Series::MISSING)).collect();
+            }
+            if points.iter().any(|p| field(p, "r").is_some()) {
+                s.radius = points.iter().map(|p| field(p, "r").unwrap_or(6.0)).collect();
             }
             let text = |k: &str| d.get(k).and_then(|v| v.as_str());
             s.kind = text("type").and_then(SeriesKind::parse);
@@ -1284,6 +1310,7 @@ impl Component for Chart {
         json: String => "Data",
         legend: bool => "Appearance",
         stepped: bool => "Appearance",
+        span_gaps: bool => "Appearance",
         tension: f32 => "Appearance",
         animate: bool => "Behavior",
         zoom: bool => "Behavior",
@@ -1424,7 +1451,13 @@ impl Component for Chart {
         let click = match self.pressed.take() {
             Some(hit) => {
                 // Na coluna (todas as séries), a série é a primeira visível.
-                let series = if hit.is_column() { self.data.iter().position(|s| !s.hidden).unwrap_or(0) } else { hit.series };
+                // (com valor nesta coluna, se alguma tem).
+                let series = if hit.is_column() {
+                    let first = |with_value: bool| self.data.iter().position(|s| !s.hidden && (!with_value || s.value(hit.index).is_some()));
+                    first(true).or_else(|| first(false)).unwrap_or(0)
+                } else {
+                    hit.series
+                };
                 self.clicked_series = series as i64;
                 self.clicked_index = hit.index as i64;
                 let s = self.data.get(series);
@@ -1830,14 +1863,16 @@ impl Chart {
     /// A primeira série como linha suave, com a área embaixo e o último ponto marcado.
     fn paint_sparkline(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, data: &[Series]) {
         let r = ctx.rect.deflate(aylis_core::Bounds::all(4.0));
-        let Some(series) = data.first().filter(|s| s.values.len() > 1) else { return };
-        let (min, max) = series.values.iter().fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(*v), b.max(*v)));
+        // Os que faltam ficam de fora, e a linha pula por cima deles (é um resumo, sem eixo).
+        let Some(series) = data.first().filter(|s| s.values.iter().filter(|v| v.is_finite()).count() > 1) else { return };
+        let (min, max) = series.values.iter().filter(|v| v.is_finite()).fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(*v), b.max(*v)));
         let span = (max - min).max(1e-9);
         let n = series.values.len();
         let pts: Vec<PointF> = series
             .values
             .iter()
             .enumerate()
+            .filter(|(_, v)| v.is_finite())
             .map(|(i, v)| PointF::new(r.x + r.width * i as f32 / (n - 1) as f32, r.bottom() - r.height * ((v - min) / span) as f32))
             .collect();
         let color = self.color(ctx, 0);
@@ -1849,14 +1884,14 @@ impl Chart {
             line.cubic_to(mx, w[0].y, mx, w[1].y, w[1].x, w[1].y);
         }
         let mut area = line.clone();
-        area.line_to(r.right(), r.bottom()).line_to(r.x, r.bottom()).close();
+        let last = pts[pts.len() - 1];
+        area.line_to(last.x, r.bottom()).line_to(pts[0].x, r.bottom()).close();
         canvas.fill_path(&area, &Brush::Linear {
             start: PointF::new(0.0, r.y),
             end: PointF::new(0.0, r.bottom()),
             stops: vec![aylis_core::GradientStop::new(0.0, color.with_opacity(0.3)), aylis_core::GradientStop::new(1.0, color.with_opacity(0.0))],
         });
         canvas.stroke_path(&line, &Stroke::new(color, 2.0).round());
-        let last = pts[n - 1];
         canvas.fill_ellipse(RectF::new(last.x - 3.0, last.y - 3.0, 6.0, 6.0), &Brush::Solid(color));
     }
 
@@ -1873,7 +1908,7 @@ impl Chart {
         let bottom = if self.data_labels.is_empty() { 0.0 } else { 18.0 };
         let cell_w = (r.width - left) / cols as f32;
         let cell_h = (r.height - bottom) / rows as f32;
-        let (min, max) = data.iter().flat_map(|s| s.values.iter()).fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(*v), b.max(*v)));
+        let (min, max) = data.iter().flat_map(|s| s.values.iter()).filter(|v| v.is_finite()).fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(*v), b.max(*v)));
         let span = (max - min).max(1e-9);
         let hot = self.color(ctx, 0);
         let cold = ctx.theme.color("surface_2");
@@ -1881,7 +1916,8 @@ impl Chart {
         for (i, s) in data.iter().enumerate() {
             let y = r.y + i as f32 * cell_h;
             canvas.draw_text(&s.name, RectF::new(r.x, y, left - 6.0, cell_h), &small);
-            for (j, v) in s.values.iter().enumerate() {
+            // O que falta não tem célula.
+            for (j, v) in s.values.iter().enumerate().filter(|(_, v)| v.is_finite()) {
                 let t = ((v - min) / span) as f32;
                 let cell = RectF::new(r.x + left + j as f32 * cell_w + 1.0, y + 1.0, cell_w - 2.0, cell_h - 2.0);
                 canvas.fill_rect(cell, 3.0, &Brush::Solid(cold.lerp(hot, t)));

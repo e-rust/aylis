@@ -22,10 +22,16 @@ impl Ui {
     /// está coberta (pelo teclado, pela barra de início...).
     pub(crate) fn form_scroll_max(&self, root: ComponentId) -> f32 {
         let Some(cb) = self.cb(root) else { return 0.0 };
+        // O form que não rola nunca (`fixed_content`).
+        if self.component(root).and_then(|c| c.layout_hooks()).is_some_and(|h| !h.scrolls_content()) {
+            return 0.0;
+        }
         let visible = cb.bounds().height - cb.safe_area.bottom;
         let content = cb.content_size().height;
-        // Passando, sobra a folga embaixo (o último campo não encosta no teclado).
-        if content > visible { content + MARGIN - visible } else { 0.0 }
+        // Passando, sobra a folga embaixo (o último campo não encosta no teclado). Meio ponto de
+        // tolerância: a conta em `f32` de um conteúdo do tamanho exato da tela (densidade 2,625)
+        // passava 0,00003 dela, e a tela inteira rolava os 8 da folga.
+        if content > visible + 0.5 { content + MARGIN - visible } else { 0.0 }
     }
 
     /// Rola o necessário (os contêineres que rolam em volta e, por último, o form) para o

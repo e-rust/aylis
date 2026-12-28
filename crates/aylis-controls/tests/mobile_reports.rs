@@ -179,3 +179,31 @@ fn the_message_box_is_a_compact_alert_where_the_forms_fill_the_screen() {
     let buttons = inner(&ui, "Button", dialog);
     assert!(buttons[1].y >= buttons[0].bottom() && buttons[0].width == buttons[1].width, "{buttons:?}");
 }
+
+/// O vidro segue os cantos do controle (28/12): só o raio do estilo valia, e as pontas do vidro
+/// apareciam fora do painel arredondado.
+#[test]
+fn the_glass_follows_the_corners_of_the_control() {
+    let corner = |props: &[(&str, PropValue)]| {
+        let (mut ui, form, r) = setup("iOS 26 Light");
+        // Listras atrás: o desfoque as apaga, então o que ainda tem listra está fora do vidro.
+        for i in 0..40 {
+            add(&mut ui, form, "Rectangle", &[("left", 0.0.into()), ("top", (i as f64 * 6.0).into()), ("width", (W as f64).into()), ("height", 3.0.into()), ("fill", text("#000000")), ("stroke_width", 0.0.into())]);
+        }
+        let bare = paint(&mut ui, form, &r);
+        let panel = add(&mut ui, form, "Panel", &[("left", 40.0.into()), ("top", 40.0.into()), ("width", 200.0.into()), ("height", 120.0.into()), ("style", text("glass")), ("shadow", text("none"))]);
+        for (name, value) in props {
+            ui.set_prop(panel, name, value.clone()).unwrap();
+        }
+        let glass = paint(&mut ui, form, &r);
+        // Quanto muda nos quadrados de 8 x 8 dos dois cantos de cima.
+        let changed = |x0: usize| (0..64).filter(|i| at(&bare, x0 + i % 8, 40 + i / 8) != at(&glass, x0 + i % 8, 40 + i / 8)).count();
+        (changed(40), changed(232))
+    };
+    let (left, right) = corner(&[("radius", 60.0.into())]);
+    assert!(left <= 2 && right <= 2, "raio 60: nada nos cantos ({left}, {right})");
+    let (left, right) = corner(&[("radius", 0.0.into())]);
+    assert!(left > 40 && right > 40, "raio 0: o vidro vai até o canto ({left}, {right})");
+    let (left, right) = corner(&[("radius", PropValue::Bounds(Bounds::new(60.0, 0.0, 0.0, 0.0)))]);
+    assert!(left <= 2 && right > 40, "um raio por canto ({left}, {right})");
+}

@@ -168,7 +168,8 @@ impl Chart {
         let Some(s) = data.first() else { return };
         let mut running = 0.0;
         let mut steps = Vec::new();
-        for v in &s.values {
+        // O que falta não varia (o total passa direto).
+        for v in s.values.iter().map(|v| if v.is_finite() { *v } else { 0.0 }) {
             steps.push((running, running + v));
             running += v;
         }
@@ -200,7 +201,7 @@ impl Chart {
     /// Funil: as etapas da 1ª série, centradas e proporcionais, com a conversão.
     fn paint_funnel(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, area: RectF, data: &[Series]) {
         let Some(s) = data.first() else { return };
-        let steps: Vec<(usize, f64)> = s.values.iter().copied().enumerate().filter(|(i, _)| !self.label_hidden(*i)).collect();
+        let steps: Vec<(usize, f64)> = s.values.iter().copied().enumerate().filter(|(i, v)| v.is_finite() && !self.label_hidden(*i)).collect();
         let first = steps.first().map_or(0.0, |(_, v)| *v);
         let max = steps.iter().map(|(_, v)| *v).fold(0.0, f64::max);
         if max <= 0.0 {
@@ -294,14 +295,19 @@ impl Chart {
         let mut hits = self.hits.borrow_mut();
         for (si, s) in data.iter().enumerate().filter(|(_, s)| !s.hidden) {
             let color = self.color(ctx, si);
-            let pts: Vec<PointF> = (0..n).map(|i| at(i, (s.values.get(i).copied().unwrap_or(0.0) / max) as f32)).collect();
+            // O que falta não tem vértice nem dica: o polígono passa direto entre os vizinhos.
+            let points: Vec<(usize, PointF)> = (0..n)
+                .filter(|i| s.values.get(*i).is_none_or(|v| v.is_finite()))
+                .map(|i| (i, at(i, (s.values.get(i).copied().unwrap_or(0.0) / max) as f32)))
+                .collect();
+            let pts: Vec<PointF> = points.iter().map(|(_, p)| *p).collect();
             let mut p = Path::new();
             p.polygon(&pts, true);
             canvas.fill_path(&p, &Brush::Solid(color.with_opacity(0.22)));
             canvas.stroke_path(&p, &Stroke::new(color, s.width.unwrap_or(2.0)).dashed(s.dash.clone()));
-            for (i, p) in pts.iter().enumerate() {
+            for (i, p) in &points {
                 super::cartesian::draw_point(canvas, s.point, *p, 3.0, color, ctx.style.fill);
-                hits.push(Hit { shape: Shape::Circle(*p, 5.0), series: si, index: i, at: *p });
+                hits.push(Hit { shape: Shape::Circle(*p, 5.0), series: si, index: *i, at: *p });
             }
         }
     }

@@ -10,7 +10,7 @@ use crate::{data_message, link_of};
 
 /// Gráfico ligado a um DataSource: um ponto por registro, o rótulo de `label_field` e uma
 /// série por campo de `value_fields` (`Vendas;Custos`). Acompanha o dataset (abrir,
-/// filtrar, gravar). O tipo, as escalas e o resto são os do [`Chart`].
+/// filtrar, gravar). O campo nulo deixa o lugar vazio (veja o `span_gaps`). O tipo, as escalas e o resto são os do [`Chart`].
 #[derive(Default)]
 pub struct DBChart {
     pub base: Chart,
@@ -49,7 +49,8 @@ impl DBChart {
             // O rótulo como o campo exibe (`display_format`, `display_values`).
             labels.push(if self.label_field.is_empty() { (i + 1).to_string() } else { v.text_at(i, &self.label_field).unwrap_or_default() });
             for (s, f) in series.iter_mut().zip(&fields) {
-                s.values.push(v.value_at(i, f).ok().and_then(|x| x.as_f64()).unwrap_or(0.0));
+                // O campo nulo é um valor que falta (a linha para nele), e não um zero.
+                s.values.push(v.value_at(i, f).ok().and_then(|x| x.as_f64()).unwrap_or(Series::MISSING));
             }
         }
         self.base.set_data(labels, series);
